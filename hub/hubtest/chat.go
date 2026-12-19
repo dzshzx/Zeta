@@ -39,7 +39,7 @@ type ChatLink struct {
 	quotaWatches []Call
 	harnesses    func() (json.RawMessage, error)
 	onCall       func(Call) (json.RawMessage, error)
-	push         func([]byte)
+	push         func(kind string, line []byte)
 	hello        func(hostlink.Hello)
 	problem      func(string)
 	closed       bool
@@ -237,7 +237,11 @@ func (l *ChatLink) Push(line string) {
 	l.wire.Lock()
 	defer l.wire.Unlock()
 	l.pushed.Add(1)
-	l.push([]byte(line))
+	var head struct {
+		Type string `json:"type"`
+	}
+	_ = json.Unmarshal([]byte(line), &head)
+	l.push(head.Type, []byte(line))
 }
 
 // PushAll 按顺序推来多行核心推送。
@@ -277,7 +281,7 @@ func (l *ChatLink) Connect()        { l.problem("") }
 func (l *ChatLink) Drop(why string) { l.problem(why) }
 
 // OpenChat 见 hub.Connector：起一条内存连接桩，记下来，测试用 Chat 拿到它。
-func (d *Devices) OpenChat(h sshlink.Host, push func([]byte), hello func(hostlink.Hello), problem func(string)) host.ChatLink {
+func (d *Devices) OpenChat(h sshlink.Host, push func(string, []byte), hello func(hostlink.Hello), problem func(string)) host.ChatLink {
 	l := &ChatLink{Host: h.ID, devices: d, push: push, hello: hello, problem: problem}
 	d.mu.Lock()
 	d.chats = append(d.chats, l)
@@ -303,7 +307,7 @@ func (d *Devices) Chat(id string) *ChatLink {
 
 // OpenBulk 见 hub.Connector：起一条内存大块连接桩，不收推送；记下来，测试用 Bulks 拿到。
 func (d *Devices) OpenBulk(h sshlink.Host) host.ChatLink {
-	l := &ChatLink{Host: h.ID, devices: d, push: func([]byte) {}, problem: func(string) {}}
+	l := &ChatLink{Host: h.ID, devices: d, push: func(string, []byte) {}, problem: func(string) {}}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.bulks = append(d.bulks, l)

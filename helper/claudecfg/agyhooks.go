@@ -143,7 +143,7 @@ func (s *Store) mutateAgyHooks(cwd, scope string, validate func() error, fn func
 	if err := validate(); err != nil {
 		return AgyHooksView{}, err
 	}
-	if err := s.mutateJSONMap(s.fileEditor(path), path, fn); err != nil {
+	if err := s.mutateJSONMap(s.fileEditor(path), fn); err != nil {
 		return AgyHooksView{}, err
 	}
 	return s.agyReadHooksForRoot(wsRoot)

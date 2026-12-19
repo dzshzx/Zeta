@@ -254,13 +254,13 @@ class HtmlPreviewPolicyTest {
     @Test
     fun wrapsHtmlFragmentsWithThemeShellAndPreservesFullDocs() {
         val fragment = "<div id=\"chart\">Hello</div><script>console.log(1)</script>"
-        val wrappedDark = wrapHtmlFragmentIfNeeded(fragment, dark = true)
+        val wrappedDark = wrapHtmlFragment(fragment, dark = true)
         assertTrue(wrappedDark.contains("<!doctype html>"))
         assertTrue(wrappedDark.contains("color-scheme:dark"))
         assertTrue(wrappedDark.contains("img,svg,canvas{max-width:100%;height:auto;}"))
         assertTrue(wrappedDark.contains(fragment))
 
-        val wrappedLight = wrapHtmlFragmentIfNeeded(fragment, dark = false)
+        val wrappedLight = wrapHtmlFragment(fragment, dark = false)
         assertTrue(wrappedLight.contains("color-scheme:light"))
 
         // 切主题时就地替换的样式与直接按该主题套出的一致，且能放进单引号字符串
@@ -275,16 +275,14 @@ class HtmlPreviewPolicyTest {
 
         // 自定义标签 <html-widget> 与脚本字面量 "<html>" 不应被误判为完整文档
         val customTag = "<html-widget>Hi</html-widget>"
-        assertTrue(wrapHtmlFragmentIfNeeded(customTag, dark = true).contains("<!doctype html>"))
+        assertFalse(hasFullHtmlDocument(customTag))
         val scriptLiteral = "<div><script>const s = \"<html>\";</script></div>"
-        assertTrue(
-            wrapHtmlFragmentIfNeeded(scriptLiteral, dark = false).contains("<!doctype html>"),
-        )
+        assertFalse(hasFullHtmlDocument(scriptLiteral))
 
         val fullDoc = "<!DOCTYPE html><html><body><p>Full</p></body></html>"
-        assertEquals(fullDoc, wrapHtmlFragmentIfNeeded(fullDoc, dark = true))
+        assertTrue(hasFullHtmlDocument(fullDoc))
         val commentedFullDoc = "<!-- header -->\n<html lang=\"zh\"><body>ok</body></html>"
-        assertEquals(commentedFullDoc, wrapHtmlFragmentIfNeeded(commentedFullDoc, dark = false))
+        assertTrue(hasFullHtmlDocument(commentedFullDoc))
     }
 
     @Test

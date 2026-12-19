@@ -22,7 +22,7 @@ func TestAgySettingsConcurrentWritesPreserveAllFields(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			home := t.TempDir()
-			path := agySettingsPath(home)
+			path := agycfg.SettingsPath(home)
 			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 				t.Fatal(err)
 			}
@@ -181,7 +181,7 @@ func TestAgySettingsConcurrentWritesPreserveAllFields(t *testing.T) {
 // 探测模型目录可能要等很久，不能占着账号锁做；失败了也不在锁里重试。
 func TestAgyDefaultsProbesCatalogOutsideModelLock(t *testing.T) {
 	home := t.TempDir()
-	write(t, agySettingsPath(home), `{"model":"Gemini 4 Neon (High)"}`)
+	write(t, agycfg.SettingsPath(home), `{"model":"Gemini 4 Neon (High)"}`)
 	locked, probes := false, 0
 	s := NewWithOptions(home, Options{
 		ProbeAgyModels: func(context.Context, string) (agystore.ModelCatalog, error) {

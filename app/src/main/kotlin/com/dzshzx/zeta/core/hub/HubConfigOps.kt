@@ -58,35 +58,33 @@ internal constructor(
         timeoutMs: Long,
     ): JsonElement? = readyClient().callCore(backend, method, params, timeoutMs)
 
-    fun fetchModels(backend: String, harness: String): HubModelsReply {
-        val normalized = Harnesses.normalize(harness)
+    private fun callConfig(method: String, params: JsonObject, timeoutMs: Long): JsonObject {
         val client = readyClient()
-        val params = buildJsonObject {
-            put("backend", backend)
-            put("harness", normalized)
-        }
-        val result = runCatching {
-            client.call("claudecfg.models", params, MODELS_TIMEOUT_MS).jsonObject
+        return runCatching {
+            client.call(method, params, timeoutMs).jsonObject
         }
             .getOrElse { err ->
                 throw ServeError(err.message ?: err.javaClass.simpleName)
             }
+    }
+
+    fun fetchModels(backend: String, harness: String): HubModelsReply {
+        val normalized = Harnesses.normalize(harness)
+        val params = buildJsonObject {
+            put("backend", backend)
+            put("harness", normalized)
+        }
+        val result = callConfig("claudecfg.models", params, MODELS_TIMEOUT_MS)
         return HubConfigDecoder.decodeModelsReply(result)
     }
 
     fun fetchDeviceDefaults(backend: String, harness: String): HubDeviceDefaults {
         val normalized = Harnesses.normalize(harness)
-        val client = readyClient()
         val params = buildJsonObject {
             put("backend", backend)
             put("harness", normalized)
         }
-        val result = runCatching {
-            client.call("claudecfg.defaults", params, MODELS_TIMEOUT_MS).jsonObject
-        }
-            .getOrElse { err ->
-                throw ServeError(err.message ?: err.javaClass.simpleName)
-            }
+        val result = callConfig("claudecfg.defaults", params, MODELS_TIMEOUT_MS)
         return HubConfigDecoder.decodeDeviceDefaults(result)
     }
 
@@ -96,18 +94,12 @@ internal constructor(
         harness: String,
         model: String?,
     ): HubAssistantEffort {
-        val client = readyClient()
         val params = buildJsonObject {
             put("backend", backend)
             put("harness", Harnesses.normalize(harness))
             put("model", model.orEmpty())
         }
-        val result = runCatching {
-            client.call("claudecfg.assistant_effort", params, READ_WAIT_TIMEOUT_MS).jsonObject
-        }
-            .getOrElse { err ->
-                throw ServeError(err.message ?: err.javaClass.simpleName)
-            }
+        val result = callConfig("claudecfg.assistant_effort", params, READ_WAIT_TIMEOUT_MS)
         return HubConfigDecoder.decodeAssistantEffort(result)
     }
 
@@ -117,15 +109,9 @@ internal constructor(
         harness: String,
         change: HubDefaultsChange,
     ): HubDeviceDefaults {
-        val client = readyClient()
         val params =
             HubConfigDecoder.encodeDefaultsChange(backend, Harnesses.normalize(harness), change)
-        val result = runCatching {
-            client.call("claudecfg.setdefaults", params, MODELS_TIMEOUT_MS).jsonObject
-        }
-            .getOrElse { err ->
-                throw ServeError(err.message ?: err.javaClass.simpleName)
-            }
+        val result = callConfig("claudecfg.setdefaults", params, MODELS_TIMEOUT_MS)
         return HubConfigDecoder.decodeDeviceDefaults(result)
     }
 

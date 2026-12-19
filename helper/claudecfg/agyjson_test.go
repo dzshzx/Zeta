@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/internal/agycfg"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -34,7 +35,7 @@ func assertInvalidJSONError(t *testing.T, err error, wantPath string) {
 func TestAgyInvalidJSONNotTouched(t *testing.T) {
 	for _, content := range []string{"{broken", `["不是对象"]`} {
 		home := t.TempDir()
-		path := agySettingsPath(home)
+		path := agycfg.SettingsPath(home)
 		write(t, path, content)
 		store := New(home).ForHarness("agy")
 
@@ -67,7 +68,7 @@ func TestAgySidecarsAndHooksInvalidJSON(t *testing.T) {
 
 func TestAgyNullJSONTreatedAsEmpty(t *testing.T) {
 	home := t.TempDir()
-	path := agySettingsPath(home)
+	path := agycfg.SettingsPath(home)
 	write(t, path, "null\n")
 	policy := "agent-decides"
 	got, err := New(home).ForHarness("agy").UpdateAgySettings(context.Background(), AgySettingsPatch{ArtifactReviewPolicy: &policy})
@@ -87,7 +88,7 @@ func TestMutateJSONMapRetriesOnConcurrentWrite(t *testing.T) {
 	store := New(home).ForHarness("agy")
 	path := filepath.Join(home, "cfg", "settings.json")
 	calls := 0
-	err := store.mutateJSONMap(store.fileEditor(path), path, func(m map[string]any) error {
+	err := store.mutateJSONMap(store.fileEditor(path), func(m map[string]any) error {
 		calls++
 		if calls == 1 {
 			write(t, path, `{"other":"别人写的"}`)
@@ -110,7 +111,7 @@ func TestMutateJSONMapGivesUpOnPersistentConflict(t *testing.T) {
 	path := filepath.Join(home, "cfg", "settings.json")
 	write(t, path, `{}`)
 	calls := 0
-	err := store.mutateJSONMap(store.fileEditor(path), path, func(m map[string]any) error {
+	err := store.mutateJSONMap(store.fileEditor(path), func(m map[string]any) error {
 		calls++
 		write(t, path, `{"other":`+strconv.Itoa(calls)+`}`)
 		m["mine"] = true

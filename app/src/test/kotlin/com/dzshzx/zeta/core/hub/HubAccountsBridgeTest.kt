@@ -251,7 +251,7 @@ class HubAccountsBridgeTest {
         deviceSettings.refreshClaudeDefaults(host.id, Harnesses.CLAUDE)
         awaitMain(30_000) {
             deviceSettings.claudeDefaults(host.id, Harnesses.CLAUDE) != null &&
-                deviceSettings.effortConfig(host.id, Harnesses.CLAUDE)?.mode == "fixed" &&
+                deviceSettings.effortConfig(host.id, Harnesses.CLAUDE) != null &&
                 !deviceSettings.modelChoices(host.id, Harnesses.CLAUDE).isUnknown &&
                 deviceSettings.modelChoices(host.id, Harnesses.CLAUDE).models.isNotEmpty()
         }

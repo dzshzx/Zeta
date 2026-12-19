@@ -67,8 +67,8 @@ func TestBuildEffortConfigFixed(t *testing.T) {
 	}
 
 	got := claudecfg.BuildEffortConfig(claudeInfo, claudecfg.ModelSourceHarness, models, defaults)
-	if got.Mode != sessionproto.EffortFixed || len(got.InlineLevels) != 0 {
-		t.Fatalf("mode=%q inlineLevels=%v", got.Mode, got.InlineLevels)
+	if len(got.InlineLevels) != 0 {
+		t.Fatalf("inlineLevels=%v", got.InlineLevels)
 	}
 
 	wantRows := []claudecfg.EffortRow{

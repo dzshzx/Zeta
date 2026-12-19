@@ -220,23 +220,24 @@ class AgySupportTest {
             filterEffortLevels(listOf("low", "none")).map { it.first },
         )
         val decoded =
-            com.dzshzx.zeta.core.hub.HubConfigDecoder.decodeModels(
-                Json.parseToJsonElement(
-                        """
-                        {
-                          "source": "harness",
-                          "models": [
-                            {"value":"gemini-2.5-pro","label":"Gemini 2.5 Pro","id":"gemini-2.5-pro","effortLevels":["low","medium","high","xhigh"]},
-                            {"value":"gemini-2.5-flash","label":"Gemini 2.5 Flash","id":"gemini-2.5-flash"},
-                            {"value":"gpt-5","label":"GPT-5","id":"gpt-5"},
-                            {"value":"claude-sonnet-4-6","label":"Claude Sonnet 4.6","id":"claude-sonnet-4-6"}
-                          ]
-                        }
-                        """
-                            .trimIndent(),
-                    )
-                    .jsonObject,
-            )
+            com.dzshzx.zeta.core.hub.HubConfigDecoder.decodeModelsReply(
+                    Json.parseToJsonElement(
+                            """
+                            {
+                              "source": "harness",
+                              "models": [
+                                {"value":"gemini-2.5-pro","label":"Gemini 2.5 Pro","id":"gemini-2.5-pro","effortLevels":["low","medium","high","xhigh"]},
+                                {"value":"gemini-2.5-flash","label":"Gemini 2.5 Flash","id":"gemini-2.5-flash"},
+                                {"value":"gpt-5","label":"GPT-5","id":"gpt-5"},
+                                {"value":"claude-sonnet-4-6","label":"Claude Sonnet 4.6","id":"claude-sonnet-4-6"}
+                              ]
+                            }
+                            """
+                                .trimIndent(),
+                        )
+                        .jsonObject,
+                )
+                .choices
         val values = decoded.models.map { it.value }
         assertEquals(
             listOf("gemini-2.5-pro", "gemini-2.5-flash", "gpt-5", "claude-sonnet-4-6"),

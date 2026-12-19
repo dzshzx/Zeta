@@ -21,10 +21,6 @@ import (
 //   - 全局定制：~/.gemini/config/{rules,skills,agents,mcp_config.json,skills.json}
 //   - 工作区定制：<cwd>/AGENTS.md、<cwd>/GEMINI.md、<cwd>/.agents/{rules,skills}
 
-func agySettingsPath(home string) string {
-	return agycfg.SettingsPath(home)
-}
-
 func agyConfigDir(home string) string {
 	return agycfg.ConfigDir(home)
 }

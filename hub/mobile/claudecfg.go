@@ -62,8 +62,7 @@ type defaultsKey struct {
 type defaultsCache struct {
 	remote  *hub.Remote
 	next    uint64
-	applied uint64
-	known   bool
+	applied uint64 // 0 是还没读到过
 	value   coreapi.Defaults
 
 	// write 让同一工具的写入依次进行，回执的先后即落盘的先后
@@ -76,7 +75,7 @@ func (s *defaultsCache) beginRead() func(coreapi.Defaults) coreapi.Defaults {
 	version := s.next
 	return func(d coreapi.Defaults) coreapi.Defaults {
 		if s.applied < version {
-			s.applied, s.known, s.value = version, true, d
+			s.applied, s.value = version, d
 		}
 		return s.value
 	}
@@ -144,10 +143,8 @@ func modelChoicesOf(s *hub.ModelSource) (string, []ModelChoice) {
 }
 
 func (c *Core) buildEffortConfig(backend, harness string, defaults coreapi.Defaults) cfg.EffortConfig {
-	h := sessionproto.NormalizeHarness(harness)
-	info := c.hub.Harness(backend, h)
-	source, models := modelChoicesOf(c.hub.CachedModelSource(backend, h))
-	return cfg.BuildEffortConfig(info, source, models, defaults)
+	source, models := modelChoicesOf(c.hub.CachedModelSource(backend, harness))
+	return cfg.BuildEffortConfig(c.hub.Harness(backend, harness), source, models, defaults)
 }
 
 // defaultsFor 取设备上某个工具在连接 r 下的默认配置缓存，换了连接就重来。仅在主线程调用。
@@ -164,7 +161,7 @@ func (c *Core) defaultsFor(backend, harness string, r *hub.Remote) *defaultsCach
 // knownDefaults 返回最近确认的默认配置，没读到过时 ok 为假。仅在主线程调用。
 func (c *Core) knownDefaults(backend, harness string) (d coreapi.Defaults, ok bool) {
 	s := c.defaults[defaultsKey{backend, harness}]
-	if s == nil || !s.known || s.remote != c.hub.Remote(backend) {
+	if s == nil || s.applied == 0 || s.remote != c.hub.Remote(backend) {
 		return coreapi.Defaults{}, false
 	}
 	return s.value, true
@@ -174,7 +171,8 @@ func (c *Core) knownDefaults(backend, harness string) (d coreapi.Defaults, ok bo
 func (c *Core) assistantEffort(p assistantEffortParams) assistantEffort {
 	h := sessionproto.NormalizeHarness(p.Harness)
 	out := assistantEffort{Levels: []string{}}
-	if source, _ := modelChoicesOf(c.hub.CachedModelSource(p.Backend, h)); source == cfg.ModelSourceUnknown {
+	source, models := modelChoicesOf(c.hub.CachedModelSource(p.Backend, h))
+	if source == cfg.ModelSourceUnknown {
 		return out
 	}
 	model := p.Model
@@ -186,7 +184,8 @@ func (c *Core) assistantEffort(p assistantEffortParams) assistantEffort {
 		model = d.Model
 	}
 	out.Ready = true
-	out.Levels = append(out.Levels, c.buildEffortConfig(p.Backend, h, coreapi.Defaults{Model: model}).InlineLevels...)
+	effort := cfg.BuildEffortConfig(c.hub.Harness(p.Backend, h), source, models, coreapi.Defaults{Model: model})
+	out.Levels = append(out.Levels, effort.InlineLevels...)
 	return out
 }
 
@@ -199,10 +198,9 @@ func (c *Core) nextDefaultsRev() uint64 {
 func (c *Core) projectDefaults(backend, harness string, d coreapi.Defaults, cs sessionproto.CoreSettings) deviceDefaults {
 	return deviceDefaults{
 		DeviceDefaults: cfg.DeviceDefaults{
-			Defaults:     d,
-			Local:        cfg.ProjectLocal(cs, c.hub.AutoCompact(backend), c.hub.DefaultCwd(backend)),
-			CoreSettings: cs,
-			Effort:       c.buildEffortConfig(backend, harness, d),
+			Defaults: d,
+			Local:    cfg.ProjectLocal(cs, c.hub.AutoCompact(backend), c.hub.DefaultCwd(backend)),
+			Effort:   c.buildEffortConfig(backend, harness, d),
 		},
 		Rev: c.nextDefaultsRev(),
 	}
@@ -252,16 +250,6 @@ func (c *Core) setClaudeDefaults(p setDefaultsParams) (deviceDefaults, error) {
 }
 
 func (c *Core) claudeDefaults(backend, harness string) (deviceDefaults, error) {
-	var (
-		cwd string
-		err error
-	)
-	c.Do(func() {
-		cwd, err = c.deviceCwd(backend)
-	})
-	if err != nil {
-		return deviceDefaults{}, err
-	}
 	r, err := c.remote(backend)
 	if err != nil {
 		return deviceDefaults{}, err
@@ -279,19 +267,19 @@ func (c *Core) claudeDefaults(backend, harness string) (deviceDefaults, error) {
 		finishAuto = c.beginAutoCompactRead(backend, h, r)
 		finishDefaults = c.defaultsFor(backend, h, r).beginRead()
 	})
-	dd, err := cfg.ReadDefaults(ctx, r.CoreFor(h), cwd)
+	defaults, settings, err := cfg.ReadDefaults(ctx, r.CoreFor(h))
 	if err != nil {
 		return deviceDefaults{}, err
 	}
 	var out deviceDefaults
 	c.Do(func() {
-		cs, valid := finishRead(dd.CoreSettings)
+		cs, valid := finishRead(settings)
 		if !valid {
 			err = locales.Err(locales.MobileDeviceGone)
 			return
 		}
-		d := finishDefaults(dd.Defaults)
-		d.AutoCompactEnabled = finishAuto(dd.Defaults.AutoCompactEnabled)
+		d := finishDefaults(defaults)
+		d.AutoCompactEnabled = finishAuto(defaults.AutoCompactEnabled)
 		out = c.projectDefaults(backend, h, d, cs)
 	})
 	return out, err
@@ -377,7 +365,7 @@ func (c *Core) modelChoices(backend, harness string) (modelChoices, error) {
 			AgentModels: cfg.AgentModels(c.hub.Harness(backend, h), models), Speeds: chat.DefaultSpeedChoices(models),
 		}
 		if d, ok := c.knownDefaults(backend, h); ok {
-			out.Effort, out.Rev = new(c.buildEffortConfig(backend, h, d)), c.nextDefaultsRev()
+			out.Effort, out.Rev = new(cfg.BuildEffortConfig(c.hub.Harness(backend, h), source, models, d)), c.nextDefaultsRev()
 		}
 		return out
 	}

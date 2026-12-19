@@ -138,7 +138,7 @@ func offline(x sshlink.Host) error { return errors.New(locales.HubOffline(x.Name
 
 type gatedConn struct{ Connector }
 
-func (g gatedConn) OpenChat(x sshlink.Host, push func(line []byte), hello func(hostlink.Hello), problem func(why string)) host.ChatLink {
+func (g gatedConn) OpenChat(x sshlink.Host, push func(kind string, line []byte), hello func(hostlink.Hello), problem func(why string)) host.ChatLink {
 	if x.Off {
 		return offLink{offline(x)}
 	}

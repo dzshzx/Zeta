@@ -42,7 +42,7 @@ type Connector interface {
 	WatchSessions(h sshlink.Host, w host.SessionWatch) io.Closer
 	// OpenChat 起一条到设备 h 的 serve 连接给对话用：推送、招呼、连接的变化在后台 goroutine 上交给 push、hello、problem
 	// （见 host.Devices.OpenChat）。
-	OpenChat(h sshlink.Host, push func(line []byte), hello func(hostlink.Hello), problem func(why string)) host.ChatLink
+	OpenChat(h sshlink.Host, push func(kind string, line []byte), hello func(hostlink.Hello), problem func(why string)) host.ChatLink
 	// OpenBulk 另起一条到设备 h 的 serve 连接，只取大块数据（见 host.Devices.OpenBulk）。
 	OpenBulk(h sshlink.Host) host.ChatLink
 	// Retain 只留下 ids 这几台的直连连接。

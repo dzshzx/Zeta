@@ -133,8 +133,6 @@ internal object ScreenLock {
         mainActivityResumed = resumed
     }
 
-    internal fun isMainActivityResumed(): Boolean = mainActivityResumed
-
     /**
      * Zeta 的界面恢复了，[mainResumed] 表示主屏上有恢复着的界面。主屏界面恢复即已越过锁屏（依据见 [HubHost] 的
      * `hasResumedMainActivity`），这时不等 `isKeyguardLocked` 翻成假，也不等 `ACTION_USER_PRESENT`。

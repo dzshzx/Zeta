@@ -259,17 +259,17 @@ func (p *Page) RefreshDefaults() {
 	p.defaults, p.defaultsErr = nil, ""
 	finishRead := p.opts.Settings.BeginRead()
 	p.defaultsSlot.GoTimeout(timeout, func(ctx context.Context) func() {
-		dd, err := cfg.ReadDefaults(ctx, p.opts.Core, p.opts.Cwd)
+		defaults, settings, err := cfg.ReadDefaults(ctx, p.opts.Core)
 		return func() {
 			if err != nil {
 				p.defaultsErr = err.Error()
 				return
 			}
-			cs, valid := finishRead(dd.CoreSettings)
+			cs, valid := finishRead(settings)
 			if !valid {
 				return
 			}
-			p.defaults = &dd.Defaults
+			p.defaults = &defaults
 			p.coreSettings = &cs
 		}
 	})

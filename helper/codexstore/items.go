@@ -89,20 +89,23 @@ func (m sessionMetaPayload) nestedItems() bool {
 	return m.byItems() && (err != nil || minor >= 149)
 }
 
+// usageSource 解析来源：角色、派出它的线程、是不是子代理、是不是自动审查。
+func (m sessionMetaPayload) usageSource() (role, parentID string, isSubagent, isGuardian bool) {
+	var src any
+	_ = json.Unmarshal(m.Source, &src)
+	return parseUsageSource(src)
+}
+
 func (m sessionMetaPayload) isSubagent() bool {
 	if m.ThreadSource == "subagent" || m.ThreadSource == "guardian_review" {
 		return true
 	}
-	var src any
-	_ = json.Unmarshal(m.Source, &src)
-	_, _, sub, _ := parseUsageSource(src)
+	_, _, sub, _ := m.usageSource()
 	return sub
 }
 
 func (m sessionMetaPayload) parentThreadID() string {
-	var src any
-	_ = json.Unmarshal(m.Source, &src)
-	_, parentID, _, _ := parseUsageSource(src)
+	_, parentID, _, _ := m.usageSource()
 	return cmp.Or(m.ParentThreadID, parentID)
 }
 
@@ -110,9 +113,7 @@ func (m sessionMetaPayload) isAutoReview() bool {
 	if m.ThreadSource == "guardian_review" {
 		return true
 	}
-	var src any
-	_ = json.Unmarshal(m.Source, &src)
-	_, _, _, isGuardian := parseUsageSource(src)
+	_, _, _, isGuardian := m.usageSource()
 	return isGuardian
 }
 

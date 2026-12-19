@@ -93,10 +93,6 @@ func oauthTokenPath(home string) string {
 	return filepath.Join(AgyDir(home), "antigravity-oauth-token")
 }
 
-func agySettingsPath(home string) string {
-	return agycfg.SettingsPath(home)
-}
-
 func onAuthChanged(home string) {
 	agystore.InvalidateModelCatalog(home)
 	clearAccountCaches(home)
@@ -285,7 +281,7 @@ func parseGeminiOrOpenAIModels(body []byte) ([]accounts.RelayModel, error) {
 var errAgySettingsInvalid = locales.Err("cfgSettingsInvalid", "path", harnessdef.Agy.Info().Files.Settings)
 
 func checkAgySettings(home string) error {
-	data, err := os.ReadFile(agySettingsPath(home))
+	data, err := os.ReadFile(agycfg.SettingsPath(home))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}

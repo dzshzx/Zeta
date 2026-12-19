@@ -752,7 +752,14 @@ private fun rememberWorkGroupTitle(
             if (!expanded) {
                 val preview =
                     if (liveThinking != null) {
-                        key(running.id) { whileStarted { liveThinking(running).preview } }
+                        key(running.id) {
+                            // 流式输出逐段改思考内容，摘要多半没变，没变就不重组标题。
+                            val live =
+                                remember(running, liveThinking) {
+                                    derivedStateOf { liveThinking(running).preview }
+                                }
+                            whileStarted { live.value }
+                        }
                     } else {
                         running.preview
                     }

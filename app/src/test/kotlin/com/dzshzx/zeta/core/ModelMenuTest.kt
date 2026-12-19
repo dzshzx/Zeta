@@ -113,8 +113,8 @@ class ModelMenuTest {
                 """
                     .trimIndent(),
             )
-        val decoded = HubConfigDecoder.decodeModels(raw)
-        assertTrue(decoded.isHarness)
+        val decoded = HubConfigDecoder.decodeModelsReply(raw).choices
+        assertEquals(HubModelChoices.SOURCE_HARNESS, decoded.source)
         assertFalse(decoded.isRelay)
         assertFalse(decoded.isUnknown)
         assertEquals(3, decoded.models.size)
@@ -140,7 +140,8 @@ class ModelMenuTest {
         assertEquals("Opus 4.6", older.idName)
         assertEquals("", neon.idName)
 
-        val unknown = HubConfigDecoder.decodeModels(ZetaHubProtocol.parseObject("""{}"""))
+        val unknown =
+            HubConfigDecoder.decodeModelsReply(ZetaHubProtocol.parseObject("""{}""")).choices
         assertTrue(unknown.isUnknown)
         assertTrue(unknown.models.isEmpty())
     }

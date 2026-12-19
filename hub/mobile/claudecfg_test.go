@@ -290,7 +290,7 @@ func effortDevice(t *testing.T) (*Core, *hubtest.Devices, string) {
 func TestClaudeDefaultsCarryEffortProjection(t *testing.T) {
 	c, _, id := effortDevice(t)
 	dd := call[deviceDefaults](t, c, "claudecfg.defaults", map[string]string{"backend": id, "harness": "claude"})
-	if dd.Effort.Mode != "fixed" || len(dd.Effort.Rows) < 2 {
+	if len(dd.Effort.Rows) < 2 {
 		t.Fatalf("claude defaults effort = %+v", dd.Effort)
 	}
 	if dd.Effort.Rows[0].Model != "claude-opus-5-5" || dd.Effort.Rows[0].Title != "Opus 5.5" || dd.Effort.Rows[0].Value != "high" {

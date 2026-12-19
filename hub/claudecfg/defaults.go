@@ -130,10 +130,9 @@ func ApplyDefaults(ctx context.Context, core *coreapi.Client, patch DefaultsPatc
 
 // DeviceDefaults 是合并后的设备默认配置视图：包含远端 defaults、核心设置投影与默认思考强度配置。
 type DeviceDefaults struct {
-	Defaults     coreapi.Defaults          `json:"defaults"`
-	Local        LocalSettings             `json:"local"`
-	CoreSettings sessionproto.CoreSettings `json:"-"`
-	Effort       EffortConfig              `json:"effort"`
+	Defaults coreapi.Defaults `json:"defaults"`
+	Local    LocalSettings    `json:"local"`
+	Effort   EffortConfig     `json:"effort"`
 }
 
 // ProjectLocal 将核心设置快照、自动压缩开关与生效工作目录投影为 LocalSettings 视图。
@@ -154,10 +153,8 @@ func ProjectLocal(cs sessionproto.CoreSettings, autoCompactEnabled *bool, fallba
 }
 
 // ReadDefaults 并发读取远端 CLI defaults 与核心 settings，遇瞬态错误按退避仅重试未成功一侧。
-func ReadDefaults(ctx context.Context, core *coreapi.Client, fallbackCwd string) (DeviceDefaults, error) {
+func ReadDefaults(ctx context.Context, core *coreapi.Client) (d coreapi.Defaults, cs sessionproto.CoreSettings, err error) {
 	var (
-		d     coreapi.Defaults
-		cs    sessionproto.CoreSettings
 		gotD  bool
 		gotCS bool
 	)
@@ -191,23 +188,18 @@ func ReadDefaults(ctx context.Context, core *coreapi.Client, fallbackCwd string)
 		wg.Wait()
 		err := cmp.Or(dErr, csErr)
 		if err == nil {
-			break
+			return d, cs, nil
 		}
 		if attempt >= len(defaultsRetryDelays) || !shouldRetryDefaults(ctx, err) {
-			return DeviceDefaults{}, err
+			return d, cs, err
 		}
 		if !defaultsRetryWait(ctx, defaultsRetryDelays[attempt]) {
 			if ctx.Err() != nil {
-				return DeviceDefaults{}, ctx.Err()
+				return d, cs, ctx.Err()
 			}
-			return DeviceDefaults{}, err
+			return d, cs, err
 		}
 	}
-	return DeviceDefaults{
-		Defaults:     d,
-		Local:        ProjectLocal(cs, d.AutoCompactEnabled, fallbackCwd),
-		CoreSettings: cs,
-	}, nil
 }
 
 // ApplyPatch 只写请求指定的配置。两个文件独立生效，部分失败时也返回写成功的部分。

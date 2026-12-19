@@ -71,7 +71,7 @@ func loggedInAgy(t *testing.T) (string, *Host) {
 
 func writeAgySettings(t *testing.T, home, content string) {
 	t.Helper()
-	p := agySettingsPath(home)
+	p := agycfg.SettingsPath(home)
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func writeAgySettings(t *testing.T, home, content string) {
 
 func readAgySettings(t *testing.T, home string) map[string]any {
 	t.Helper()
-	data, err := os.ReadFile(agySettingsPath(home))
+	data, err := os.ReadFile(agycfg.SettingsPath(home))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,7 @@ func TestRelaySettingsPreservesSymlink(t *testing.T) {
 	if err := os.WriteFile(target, []byte(`{"model":"user-model","ui":{"theme":"dark"}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	linkPath := agySettingsPath(home)
+	linkPath := agycfg.SettingsPath(home)
 	if err := os.MkdirAll(filepath.Dir(linkPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -248,7 +248,7 @@ func TestRelayRefusedWhenAgySettingsInvalidOrUnreadable(t *testing.T) {
 		if !errors.As(err, &coded) || coded.Code() != "cfgSettingsInvalid" {
 			t.Fatalf("%s：%v", what, err)
 		}
-		if data, _ := os.ReadFile(agySettingsPath(home)); string(data) != "{broken" {
+		if data, _ := os.ReadFile(agycfg.SettingsPath(home)); string(data) != "{broken" {
 			t.Fatalf("%s 后 settings.json 被改写：%s", what, data)
 		}
 	}
@@ -274,7 +274,7 @@ func TestRelayRefusedWhenAgySettingsInvalidOrUnreadable(t *testing.T) {
 
 	home2, h2 := loggedInAgy(t)
 	saveRelays(t, h2, accounts.RelayInput{Name: "r1", Model: "gemini-2.5-pro"})
-	if err := os.MkdirAll(agySettingsPath(home2), 0o755); err != nil {
+	if err := os.MkdirAll(agycfg.SettingsPath(home2), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := h2.Switch(ctx, "r1"); err == nil {
@@ -520,7 +520,7 @@ func TestScanAgyProcsFiltersAndBlocks(t *testing.T) {
 func TestActiveRelayModelSyncAndRestore(t *testing.T) {
 	home, h := loggedInAgy(t)
 	ctx := context.Background()
-	settingsPath := agySettingsPath(home)
+	settingsPath := agycfg.SettingsPath(home)
 	if err := os.MkdirAll(filepath.Dir(settingsPath), 0o755); err != nil {
 		t.Fatal(err)
 	}

@@ -1,7 +1,6 @@
 package hub
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"slices"
@@ -159,51 +158,38 @@ func (h *Hub) drainSearchPosts(posts <-chan func(), done <-chan struct{}) {
 
 type searchOutcome struct{ complete, ok bool }
 
-func (c *chatConn) received(line []byte) {
-	if bytes.Contains(line, []byte(`"quota.snapshot"`)) {
-		var q struct {
-			Type string `json:"type"`
-			coreapi.QuotaState
+// received 按推送的种类 kind 分派一行，在读的 goroutine 上调用。
+func (c *chatConn) received(kind string, line []byte) {
+	switch {
+	case kind == "quota.snapshot":
+		var q coreapi.QuotaState
+		if c.onQuota != nil && json.Unmarshal(line, &q) == nil {
+			c.onQuota(q)
 		}
-		if json.Unmarshal(line, &q) == nil && q.Type == "quota.snapshot" {
-			if c.onQuota != nil {
-				c.onQuota(q.QuotaState)
-			}
-			return
+	case kind == coreapi.LoginSavedPush:
+		var l coreapi.LoginSaved
+		if c.onLoginSaved != nil && json.Unmarshal(line, &l) == nil {
+			c.onLoginSaved(l)
 		}
+	case isHostPhonePush(kind):
+		if c.onPhonePush != nil {
+			c.onPhonePush(kind, line)
+		}
+	case kind == "sessions.match":
+		c.receivedMatch(line)
+	default:
+		c.client.Handle(line)
 	}
-	if bytes.Contains(line, []byte(`"`+coreapi.LoginSavedPush+`"`)) {
-		var l struct {
-			Type string `json:"type"`
-			coreapi.LoginSaved
-		}
-		if json.Unmarshal(line, &l) == nil && l.Type == coreapi.LoginSavedPush {
-			if c.onLoginSaved != nil {
-				c.onLoginSaved(l.LoginSaved)
-			}
-			return
-		}
-	}
-	if bytes.Contains(line, []byte(`"phone.`)) {
-		var ph struct {
-			Type string `json:"type"`
-		}
-		if json.Unmarshal(line, &ph) == nil && isHostPhonePush(ph.Type) {
-			if c.onPhonePush != nil {
-				c.onPhonePush(ph.Type, line)
-			}
-			return
-		}
-	}
+}
+
+func (c *chatConn) receivedMatch(line []byte) {
 	var m struct {
-		Type    string            `json:"type"`
 		Search  int64             `json:"search"`
 		ID      string            `json:"id"`
 		Snippet string            `json:"snippet"`
 		Item    *hostlink.Session `json:"item"`
 	}
-	if !bytes.Contains(line, []byte(`"sessions.match"`)) || json.Unmarshal(line, &m) != nil || m.Type != "sessions.match" {
-		c.client.Handle(line)
+	if json.Unmarshal(line, &m) != nil {
 		return
 	}
 	c.searchMu.Lock()

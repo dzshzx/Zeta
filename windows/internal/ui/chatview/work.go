@@ -275,7 +275,7 @@ func workTitle(steps []items.Step, tools int, running *items.Step, locale string
 	case running != nil && running.Kind == items.Tool:
 		return locales.ChatWorkRunningStep(tools, lookOf(*running, locale).title)
 	case running != nil && running.Kind == items.Thinking && collapsed:
-		if preview := sessionproto.ThinkingPreviewLine(running.Text); preview != "" {
+		if preview := running.LivePreview(); preview != "" {
 			return preview
 		}
 		return locales.ChatThinking()
@@ -388,7 +388,7 @@ func stepLabel(s items.Step, title string, change *changeView, place stepPlace, 
 	if place == stepStandalone && s.Kind == items.Thinking && s.Thinking && open != nil {
 		stepTitleText(func() string {
 			if !open.Get() {
-				if preview := sessionproto.ThinkingPreviewLine(s.Text); preview != "" {
+				if preview := s.LivePreview(); preview != "" {
 					return preview
 				}
 			}

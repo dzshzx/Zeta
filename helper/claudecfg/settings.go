@@ -73,27 +73,31 @@ func (s *Store) readSettings() (*object, error) {
 }
 
 // fileEditor 加锁读、改、写一个配置文件（规则见 fsutil.EditFile）。
-type fileEditor func(edit func(raw []byte, exists bool) ([]byte, error)) error
+type fileEditor struct {
+	path string
+	edit func(fn func(raw []byte, exists bool) ([]byte, error)) error
+}
 
 // settingsEditor 改这个工具的 settings 文件。
 func (s *Store) settingsEditor() fileEditor {
+	e := s.fileEditor(s.settingsFile())
 	if edit := s.spec.paths.editSettings; edit != nil {
-		return func(fn func([]byte, bool) ([]byte, error)) error { return edit(s.Home(), fn) }
+		e.edit = func(fn func([]byte, bool) ([]byte, error)) error { return edit(s.Home(), fn) }
 	}
-	return s.fileEditor(s.settingsFile())
+	return e
 }
 
 // fileEditor 改 path，锁按路径取（见 configLockPath）。
 func (s *Store) fileEditor(path string) fileEditor {
-	return func(fn func([]byte, bool) ([]byte, error)) error {
+	return fileEditor{path, func(fn func([]byte, bool) ([]byte, error)) error {
 		return fsutil.EditFile(configLockPath(s.Home(), path), path, fn)
-	}
+	}}
 }
 
-// run 经 e 改 path：fn 的出错原样返回，读写文件的出错换成给用户看的说法。
-func (e fileEditor) run(path string, fn func(raw []byte, exists bool) ([]byte, error)) error {
+// run 加锁改这个文件：fn 的出错原样返回，读写文件的出错换成给用户看的说法。
+func (e fileEditor) run(fn func(raw []byte, exists bool) ([]byte, error)) error {
 	var fnErr error
-	err := e(func(raw []byte, exists bool) (next []byte, err error) {
+	err := e.edit(func(raw []byte, exists bool) (next []byte, err error) {
 		defer func() { fnErr = err }()
 		if len(raw) > MaxText {
 			return nil, locales.Err("cfgFileTooBig", "mib", MaxText>>20)
@@ -106,7 +110,7 @@ func (e fileEditor) run(path string, fn func(raw []byte, exists bool) ([]byte, e
 	case errors.Is(err, fsutil.ErrEditBusy):
 		return locales.Err("cfgSettingsBusy")
 	case errors.Is(err, fsutil.ErrEditRead):
-		return locales.Err("cfgCantRead", "name", filepath.Base(path))
+		return locales.Err("cfgCantRead", "name", filepath.Base(e.path))
 	}
 	return locales.Err("cfgWriteFailed", "reason", pathReason(err))
 }
@@ -118,7 +122,7 @@ func (s *Store) updateSettings(edit func(*object) error) (*object, error) {
 	if s.spec.paths.tomlSettings {
 		format = tomlFormat
 	}
-	return updateObjectFile(s.settingsEditor(), s.settingsFile(), s.settingsDisplayPath(), format, edit)
+	return updateObjectFile(s.settingsEditor(), s.settingsDisplayPath(), format, edit)
 }
 
 type objectFormat struct {
@@ -132,12 +136,12 @@ var (
 )
 
 func (s *Store) updateJSONFile(path, displayPath string, edit func(*object) error) (*object, error) {
-	return updateObjectFile(s.fileEditor(path), path, displayPath, jsonFormat, edit)
+	return updateObjectFile(s.fileEditor(path), displayPath, jsonFormat, edit)
 }
 
-func updateObjectFile(editor fileEditor, path, displayPath string, format objectFormat, edit func(*object) error) (*object, error) {
+func updateObjectFile(editor fileEditor, displayPath string, format objectFormat, edit func(*object) error) (*object, error) {
 	var root *object
-	err := editor.run(path, func(raw []byte, exists bool) ([]byte, error) {
+	err := editor.run(func(raw []byte, exists bool) ([]byte, error) {
 		var err error
 		if root, err = format.parse(raw, exists, displayPath); err != nil {
 			return nil, err

@@ -21,8 +21,7 @@ type SubagentFound struct {
 // SubagentRead 是一次增量读取子代理记录的结果。
 type SubagentRead struct {
 	Data       []byte
-	Offset     int64
-	NextOffset int64
+	NextOffset int64 // 下次从这里接着读
 	Line       int64
 	Full       bool
 }
@@ -276,12 +275,7 @@ func ReadJSONLSubagentChunk(path string, offset, line int64, chunk int) (Subagen
 		return SubagentRead{}, err
 	}
 	defer f.Close()
-	r, err := ReadSubagentChunk(f, offset, line, chunk)
-	if err != nil {
-		return SubagentRead{}, err
-	}
-	r.NextOffset = r.Offset + int64(len(r.Data))
-	return r, nil
+	return ReadSubagentChunk(f, offset, line, chunk)
 }
 
 // ReadSubagentChunk 从 offset（第 line 行）起读最多 chunk 字节，只交出写完了的整行，半行留给下次。
@@ -293,10 +287,10 @@ func ReadSubagentChunk(f *os.File, offset, line int64, chunk int) (SubagentRead,
 	if err != nil {
 		return SubagentRead{}, err
 	}
-	r := SubagentRead{Offset: offset, Line: line, Full: len(data) == chunk}
+	r := SubagentRead{NextOffset: offset, Line: line, Full: len(data) == chunk}
 	end := bytes.LastIndexByte(data, '\n') + 1
 	if end > 0 || !r.Full {
-		r.Data = data[:end]
+		r.Data, r.NextOffset = data[:end], offset+int64(end)
 		return r, nil
 	}
 	skip := int64(len(data))
@@ -309,7 +303,7 @@ func ReadSubagentChunk(f *os.File, offset, line int64, chunk int) (SubagentRead,
 			return r, nil
 		}
 		if i := bytes.IndexByte(piece, '\n'); i >= 0 {
-			r.Offset, r.Line = offset+skip+int64(i)+1, line+1
+			r.NextOffset, r.Line = offset+skip+int64(i)+1, line+1
 			return r, nil
 		}
 		skip += int64(len(piece))

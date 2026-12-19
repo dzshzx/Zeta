@@ -143,7 +143,7 @@ var (
 	agySpec = harnessSpec{
 		Harness: harnessdef.Agy,
 		paths: harnessPaths{
-			settings:           agySettingsPath,
+			settings:           agycfg.SettingsPath,
 			agentsDir:          agyAgentsDir,
 			skillsDir:          agySkillsDir,
 			agentKeys:          agyAgentKnown,

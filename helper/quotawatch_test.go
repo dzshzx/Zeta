@@ -139,8 +139,8 @@ func TestQuotaLoginEnded(t *testing.T) {
 	writeFile(t, credentials, `{"claudeAiOauth":{"accessToken":"","refreshToken":"","subscriptionType":"max"}}`)
 	other.ok("quota.event", event)
 	c.call("quota.get", "")
-	if snaps, relays := pushedRelays(c); len(snaps) != 1 || snaps[0] != nil || relays[0] != "" {
-		t.Fatalf("失效以后推的该是没有额度的一份：%v %v", snaps, relays)
+	if pushes := c.stashed("quota.snapshot"); len(pushes) != 1 || pushes[0]["snapshot"] != nil || pushes[0]["relay"] != "" || pushes[0]["loginEnded"] != true {
+		t.Fatalf("失效以后推的该是没有额度的一份：%v", pushes)
 	}
 	got := mustAccounts(t, e, "quota.get", ``)
 	if got["snapshot"] != nil || got["relay"] != "" || got["loginEnded"] != true {
@@ -157,10 +157,6 @@ func TestQuotaLoginEnded(t *testing.T) {
 	q := acctrpc.NewQuotaSink(harness.For("claude").Quota(e), nil)
 	if q.Subscribed() || q.ClaimQuery() {
 		t.Fatal("失效时对话不该顺便问额度")
-	}
-	w := acctrpc.NewQuotaWatch(harness.QuotaBackends(e), func(name string) string { return harness.For(name).Name() })
-	if push := w.Snapshot("claude"); push.Snapshot != nil || !push.LoginEnded || push.Relay != "" {
-		t.Fatalf("失效时推的：%+v", push)
 	}
 
 	fakeLogin(t, home, "uuid-a", "a@example.com")

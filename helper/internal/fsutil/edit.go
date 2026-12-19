@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -64,15 +65,18 @@ func EditFile(lockPath, path string, edit func(raw []byte, exists bool) ([]byte,
 }
 
 func readForEdit(path string) (raw []byte, mode fs.FileMode, exists bool, err error) {
-	st, err := os.Stat(path)
+	f, st, err := OpenForScan(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, 0, false, nil
 	}
-	if err == nil && !st.Mode().IsRegular() {
-		err = &os.PathError{Op: "read", Path: path, Err: fs.ErrInvalid}
+	if err != nil {
+		return nil, 0, false, fmt.Errorf("%w: %w", ErrEditRead, err)
 	}
-	if err == nil {
-		raw, err = os.ReadFile(path)
+	defer f.Close()
+	if !st.Mode().IsRegular() {
+		err = &os.PathError{Op: "read", Path: path, Err: fs.ErrInvalid}
+	} else {
+		raw, err = io.ReadAll(f)
 	}
 	if err != nil {
 		return nil, 0, false, fmt.Errorf("%w: %w", ErrEditRead, err)

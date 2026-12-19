@@ -282,14 +282,9 @@ object HtmlPreviewPolicy {
     }
 }
 
-internal fun wrapHtmlFragmentIfNeeded(
-    raw: String,
-    dark: Boolean,
-): String = if (hasFullHtmlDocument(raw)) raw else wrapHtmlFragment(raw, dark)
-
 private const val FRAGMENT_THEME_ID = "zeta-theme"
 
-private fun wrapHtmlFragment(raw: String, dark: Boolean): String =
+internal fun wrapHtmlFragment(raw: String, dark: Boolean): String =
     buildString(raw.length + 420) {
         append("<!doctype html>\n<html>\n<head>\n")
         append("<meta charset=\"utf-8\">\n")
@@ -327,7 +322,7 @@ private val FullHtmlDocumentRegex =
 
 private const val FULL_DOCUMENT_PROBE_BYTES = 16 * 1024
 
-private fun hasFullHtmlDocument(raw: String): Boolean {
+internal fun hasFullHtmlDocument(raw: String): Boolean {
     return FullHtmlDocumentRegex.containsMatchIn(raw.take(4096))
 }
 

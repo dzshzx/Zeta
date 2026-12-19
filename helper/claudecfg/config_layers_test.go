@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/internal/agycfg"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -202,7 +203,7 @@ func TestPermissionsSerializationVersionAndBulkSummary(t *testing.T) {
 
 func TestSaveAgySettingsDraft(t *testing.T) {
 	home := t.TempDir()
-	write(t, agySettingsPath(home), `{
+	write(t, agycfg.SettingsPath(home), `{
   "toolPermission": "proceed-in-sandbox",
   "unknownKey": "keep-me",
   "sandboxProxy": {"http": "http://old:8080", "password": "secret"}

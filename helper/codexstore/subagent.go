@@ -211,8 +211,10 @@ func (c *SubagentCache) SubagentArchiveEvents(path string) (events []conv.Subage
 	b.consumeChunk(raw)
 	lines = int64(b.line)
 	events = b.subagentEvents(false)
-	if c != nil {
-		c.zst.put(&subagentZstEntry{path: cleanPath, stat: st, anchors: anchors, cost: int64(len(raw)), events: cloneSubagentEvents(events), lines: lines})
+	if cost := int64(len(raw)); c != nil && cost > c.zst.maxItemBytes {
+		c.zst.invalidate(cleanPath) // 太大不缓存，也就不必先复制一份
+	} else if c != nil {
+		c.zst.put(&subagentZstEntry{path: cleanPath, stat: st, anchors: anchors, cost: cost, events: cloneSubagentEvents(events), lines: lines})
 	}
 	return events, lines, st.Size, nil
 }

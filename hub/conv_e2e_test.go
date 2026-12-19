@@ -202,8 +202,8 @@ type teeDevices struct {
 	tee func(line []byte)
 }
 
-func (d *teeDevices) OpenChat(h sshlink.Host, push func([]byte), hello func(hostlink.Hello), problem func(string)) host.ChatLink {
-	return d.Devices.OpenChat(h, func(line []byte) { d.tee(line); push(line) }, hello, problem)
+func (d *teeDevices) OpenChat(h sshlink.Host, push func(string, []byte), hello func(hostlink.Hello), problem func(string)) host.ChatLink {
+	return d.Devices.OpenChat(h, func(kind string, line []byte) { d.tee(line); push(kind, line) }, hello, problem)
 }
 
 func appendConvLine(mu *sync.Mutex, dst *[]string, line []byte) {

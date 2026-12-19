@@ -140,7 +140,7 @@ type serveLikeDevices struct {
 	link *serveLikeLink
 }
 
-func (d *serveLikeDevices) OpenChat(_ sshlink.Host, _ func([]byte), _ func(hostlink.Hello), problem func(string)) host.ChatLink {
+func (d *serveLikeDevices) OpenChat(_ sshlink.Host, _ func(string, []byte), _ func(hostlink.Hello), problem func(string)) host.ChatLink {
 	l := newServeLikeLink(problem)
 	d.mu.Lock()
 	d.link = l

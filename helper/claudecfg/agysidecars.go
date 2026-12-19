@@ -58,7 +58,7 @@ func (s *Store) SetSidecarEnabled(id string, enabled bool, projectID *string) ([
 		return nil, locales.Err("cfgSidecarIDEmpty")
 	}
 	path := agyGlobalConfigPath(s.home)
-	err := s.mutateJSONMap(s.fileEditor(path), path, func(cfg map[string]any) error {
+	err := s.mutateJSONMap(s.fileEditor(path), func(cfg map[string]any) error {
 		sidecars := ensureSubMap(cfg, "sidecars")
 		entry := ensureSubMap(sidecars, id)
 		entry["enabled"] = enabled
