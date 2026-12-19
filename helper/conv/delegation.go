@@ -507,18 +507,26 @@ func (m *Manager) FollowupDelegation(req DelegationFollowupRequest) (DelegationT
 		return DelegationTask{}, false, err
 	}
 
-	// 优先复用热态租约子会话；若核心刚重启且子会话未挂在内存则按原 ChildSession 复接
+	// 优先复用热态租约子会话；若核心刚重启或子会话已被闲置 sweep 回收，则按原 ChildSession 复接
 	m.delegMu.Lock()
 	var child *Conversation
 	if ad := m.activeDelegations[taskID]; ad != nil {
 		child = ad.childConv
 	}
 	m.delegMu.Unlock()
+	if child != nil {
+		m.mu.Lock()
+		if !m.all[child] {
+			child = nil
+		}
+		m.mu.Unlock()
+	}
 	if child == nil && cur.ChildSession != "" {
 		m.mu.Lock()
 		child = m.bySession[cur.ChildSession]
 		m.mu.Unlock()
 	}
+	reused := child != nil
 	if child == nil {
 		child = m.spawnDelegatedConversation(cur, profile)
 	}
@@ -556,7 +564,12 @@ func (m *Manager) FollowupDelegation(req DelegationFollowupRequest) (DelegationT
 		return DelegationTask{}, false, fmt.Errorf("failed to persist followup ledger: %w", err)
 	}
 
-	if err := m.startDelegatedRound(taskID, req.ParentSession, child, nextRound, nextGen, profile, msg, timeout); err != nil {
+	err = m.startDelegatedRound(taskID, req.ParentSession, child, nextRound, nextGen, profile, msg, timeout)
+	if reused && errors.Is(err, errClosed) {
+		child = m.spawnDelegatedConversation(cur, profile)
+		err = m.startDelegatedRound(taskID, req.ParentSession, child, nextRound, nextGen, profile, msg, timeout)
+	}
+	if err != nil {
 		failed := m.failDelegationRound(taskID, nextRound, nextGen, err)
 		m.refreshParentAgentTree(req.ParentSession)
 		return failed, false, err

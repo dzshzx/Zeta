@@ -847,4 +847,56 @@ func TestDelegationSecurityAndLifecycleHardening(t *testing.T) {
 	if crashed.ExecStatus != DelegationExecFailed {
 		t.Fatalf("忙碌子进程异常退出必须记为 failed（不得被 outcomeInterrupted 记为 cancelled），实际=%s err=%s", crashed.ExecStatus, crashed.Error)
 	}
+
+	// 5. 第一轮完成后空闲子会话被 sweep 回收关闭，随后发起 FollowupDelegation 必须按原 ChildSession 自动复接而非报 errClosed
+	task3, _, err := m.DelegateTask(DelegationRequest{
+		ParentSession: parentSid,
+		ParentHarness: sessionproto.HarnessClaude,
+		ParentCwd:     dir,
+		TargetHarness: sessionproto.HarnessClaude,
+		Task:          "首轮完成后等待闲置回收再追问",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	childLink3 := linksByKey[task3.ChildHostKey]
+	mu.Unlock()
+	emitChildTurnResult(childLink3, "child-swept-sid", "首轮结论", false)
+	waitForDelegation(t, m, task3.TaskID, func(d DelegationTask) bool {
+		return d.CurrentRound == 1 && d.ExecStatus == DelegationExecCompleted
+	})
+	// 模拟 releaseAfter 到期后 sweep 清理掉该空闲子会话
+	m.delegMu.Lock()
+	sweptConv := m.activeDelegations[task3.TaskID].childConv
+	m.delegMu.Unlock()
+	if sweptConv == nil {
+		t.Fatal("预期 activeDelegations 记录着首轮子会话")
+	}
+	m.mu.Lock()
+	delete(m.all, sweptConv)
+	if m.bySession["child-swept-sid"] == sweptConv {
+		delete(m.bySession, "child-swept-sid")
+	}
+	m.mu.Unlock()
+	sweptConv.close()
+
+	r2, _, err := m.FollowupDelegation(DelegationFollowupRequest{
+		ParentSession: parentSid,
+		TaskID:        task3.TaskID,
+		Message:       "闲置回收后的追问",
+	})
+	if err != nil || r2.CurrentRound != 2 {
+		t.Fatalf("空闲子会话被 sweep 回收后 FollowupDelegation 应按原 ChildSession 自动复接，实际 res=%+v err=%v", r2, err)
+	}
+	mu.Lock()
+	childLink3R2 := linksByKey[r2.ChildHostKey]
+	mu.Unlock()
+	emitChildTurnResult(childLink3R2, "child-swept-sid", "复接后第 2 轮结论", false)
+	done3 := waitForDelegation(t, m, task3.TaskID, func(d DelegationTask) bool {
+		return d.CurrentRound == 2 && d.ExecStatus == DelegationExecCompleted
+	})
+	if !strings.Contains(done3.Summary, "复接后第 2 轮结论") {
+		t.Fatalf("复接后第 2 轮摘要异常: %+v", done3)
+	}
 }
