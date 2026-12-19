@@ -408,13 +408,13 @@ func parsedRecorded(name string) *recordedBundle {
 				_ = json.Unmarshal(raw, &b.earlier)
 			}
 		case "conv.items":
-			if raw, ok := fields["epoch"]; ok && json.Unmarshal(raw, &b.epoch) == nil {
+			if raw, ok := fields["epoch"]; ok && json.Unmarshal(raw, &b.epoch) == nil && b.epoch != "" {
 				b.epochRaw = raw
 			}
-			if raw, ok := fields["digest"]; ok && json.Unmarshal(raw, &b.digest) == nil {
+			if raw, ok := fields["digest"]; ok && json.Unmarshal(raw, &b.digest) == nil && b.digest != "" {
 				b.digestRaw = raw
 			}
-			if raw, ok := fields["prev_digest"]; ok && json.Unmarshal(raw, &b.prevDigest) == nil {
+			if raw, ok := fields["prev_digest"]; ok && json.Unmarshal(raw, &b.prevDigest) == nil && b.prevDigest != "" {
 				b.prevDigestRaw = raw
 			}
 			if raw, ok := fields["items"]; ok {
@@ -451,7 +451,10 @@ func callSyncHint(v any) *coreapi.SyncHint {
 	return nil
 }
 
-var itemsSyncUnchangedRaw = json.RawMessage(`"unchanged"`)
+var (
+	itemsSyncUnchangedRaw = json.RawMessage(`"unchanged"`)
+	emptyStringRaw        = json.RawMessage(`""`)
+)
 
 // OpenRecorded 按真实核心的 conv.open 协议回放录音：接着旧会话打开时推冷客户端首次打开已有会话录的 history（含完整历史），
 // 新对话推 open；并按本次请求回显 conv、session、slot 与 fence，携带匹配 sync 游标时返回 items_sync:"unchanged" 并跳过 conv.items。
@@ -505,9 +508,13 @@ func recordedOpen(name string, c Call) []string {
 				msg["items_epoch"] = bundle.epochRaw
 				if bundle.digestRaw != nil {
 					msg["items_digest"] = bundle.digestRaw
+				} else {
+					msg["items_digest"] = emptyStringRaw
 				}
 				if bundle.prevDigestRaw != nil {
 					msg["items_prev_digest"] = bundle.prevDigestRaw
+				} else {
+					msg["items_prev_digest"] = emptyStringRaw
 				}
 			}
 		case "conv.items":
