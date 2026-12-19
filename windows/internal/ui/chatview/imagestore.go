@@ -125,6 +125,17 @@ func (s *ImageStore) Original(key string) []byte {
 	return it.entry.original
 }
 
+// Forget 从缓存里去掉键符合 match 的图，不等它们按用得最少淘汰。
+func (s *ImageStore) Forget(match func(key string) bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for k, it := range s.entries {
+		if it.elem != nil && match(k) {
+			s.removeLocked(it)
+		}
+	}
+}
+
 // Clear 清空缓存中的已完成位图（正在加载的项不受影响）。
 func (s *ImageStore) Clear() {
 	if s == nil {

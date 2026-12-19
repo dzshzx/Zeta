@@ -798,6 +798,12 @@ func TestDocImagesReloadPerOpenAndRespectRemoteSetting(t *testing.T) {
 	if _, err := f.app.loadDocImages(p, f.app.newDocImageScope(p, "/w/a.md", nil))("a.png"); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := f.app.loadDocImages(p, f.app.newDocImageScope(p, "/w/a.md", nil))("a.png"); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.app.imageStore.Len(); n != 1 {
+		t.Errorf("重新载入后上一份图还占着缓存，共 %d 张", n)
+	}
 	delete(f.devices.DownloadFiles, "/w/a.png")
 	if _, err := f.app.loadDocImages(p, f.app.newDocImageScope(p, "/w/a.md", nil))("a.png"); err == nil {
 		t.Error("重新载入文档后还在用旧图")

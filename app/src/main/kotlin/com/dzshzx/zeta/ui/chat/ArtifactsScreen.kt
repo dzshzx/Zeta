@@ -726,7 +726,9 @@ internal fun ArtifactDocumentPage(
     onBack: () -> Unit,
 ) {
     val hub = LocalHubBridge.current
-    val load = rememberPreviewLoad(target, hub) { loadRemoteDocument(hub, target) }
+    // 行号只管高亮：同一份文件换个行号打开，不重新取内容
+    val source = target.copy(startLine = null, endLine = null)
+    val load = rememberPreviewLoad(source, hub) { loadRemoteDocument(hub, target) }
     if (load.handedOverAsDownload(target.path, target.title, target.mime, onBack)) return
     val defaultMime =
         target.mime.ifBlank {
