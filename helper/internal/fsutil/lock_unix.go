@@ -10,8 +10,8 @@ import (
 
 var lockLoopErr = syscall.ELOOP
 
-// LockOSFile 打开 path 并加跨进程独占 flock（处理 EINTR 重试），返回解锁并关闭文件的回调。
-func LockOSFile(path string) (func(), error) {
+// lockOSFile 打开 path 并加跨进程独占 flock（处理 EINTR 重试），返回解锁并关闭文件的回调。
+func lockOSFile(path string) (func(), error) {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err

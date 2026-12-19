@@ -341,37 +341,20 @@ func (s *Store) saveDiskState(home string, ds DiskState) error {
 	return atomicfile.Write(s.StateFilePath(home), append(data, '\n'), 0o600)
 }
 
-func (s *Store) lockState(home string) (func(), error) {
-	return s.lockFile(home, s.spec.LockFile)
-}
-
 // lockRestart 拿重启锁：改登录的操作从开始一直拿到做完收尾（AfterAuthChanged，重启常驻服务）。前一次重启做完之前，
 // 下一次（同一进程或别的进程，如 zeta switch）不改登录文件、不起它的重启，重启看到的登录不会在中途被换走；
 // 不改登录的（List、额度、模型设置）不拿它，不被重启挡住。拿的顺序在 changing 之前。
 func (s *Store) lockRestart(home string) (func(), error) {
-	return s.lockFile(home, s.spec.LockFile+".restart")
-}
-
-func (s *Store) lockFile(home, name string) (func(), error) {
-	path := filepath.Join(s.StateDir(home), name)
-	writeErr := locales.Err("errRelayWrite", "path", path)
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return nil, writeErr
-	}
-	unlock, err := fsutil.LockOSFile(path)
+	path := filepath.Join(s.StateDir(home), s.spec.LockFile+".restart")
+	unlock, err := fsutil.LockFile(path)
 	if err != nil {
-		return nil, writeErr
+		return nil, locales.Err("errRelayWrite", "path", path)
 	}
 	return unlock, nil
 }
 
 func (s *Store) withFileLock(home string, fn func() error) error {
-	unlock, err := s.lockState(home)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	return fn()
+	return accounts.WithFileLock(filepath.Join(s.StateDir(home), s.spec.LockFile), fn)
 }
 
 func (s *Store) withStateLock(home string, fn func() error) error {
