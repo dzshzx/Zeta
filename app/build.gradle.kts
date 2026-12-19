@@ -500,10 +500,9 @@ tasks.withType<Test>().configureEach {
     // RobolectricTests（含 ComposeUiTest 子类与全部 Robolectric 测试），仅跑纯 JVM 单元测试。
     // 全部 Robolectric 测试改由全量检查（每晚 CI、打开 --gate 的发版）覆盖。不传时全跑。
     // 声明 zeta.gate 输入属性，确保在 fast 与 full 间切换时自动失效重跑并清空旧 TEST-*.xml，同时保留连续 fast 的增量跳过。
-    val gate = providers.gradleProperty("zeta.gate").orNull
-    require(gate == null || gate == "fast") { "zeta.gate 只认 fast（现在是 $gate）" }
-    inputs.property("zeta.gate", gate ?: "full")
-    if (gate == "fast") {
+    val fastGate: Boolean by rootProject.extra
+    inputs.property("zeta.gate", if (fastGate) "fast" else "full")
+    if (fastGate) {
         useJUnit { excludeCategories("com.dzshzx.zeta.RobolectricTests") }
     }
     environment("PATH", noRootPath)

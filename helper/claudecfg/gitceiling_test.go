@@ -30,11 +30,8 @@ func TestProjectTestsIgnoreGitAboveTempDir(t *testing.T) {
 	if err := os.Mkdir(inner, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// 父进程的 -short 与时限一并带下去：-short 时子进程也跳过长测试，父进程到时限时子进程随之结束
+	// 父进程的时限一并带下去：父进程到时限时子进程随之结束
 	args := []string{"-test.run", ".", "-test.count=1", "-test.v"}
-	if testing.Short() {
-		args = append(args, "-test.short")
-	}
 	ctx := t.Context()
 	if deadline, ok := t.Deadline(); ok {
 		var cancel context.CancelFunc

@@ -206,26 +206,30 @@ extract_misans() {
   printf '%s %s\n' "$misans_version" "$misans_ttf_sha256" >"$fonts_out/.stamp"
 }
 
+{
+  read -r go_version
+  read -r go_root
+} < <(cd "$root" && go env GOVERSION GOROOT)
+
 helper_stamp_value() {
-  local build_id go_ver src_hash
-  build_id=$("$root/tools/build-helper.sh" --build-id)
-  go_ver=$(cd "$root/helper" && go env GOVERSION)
-  src_hash=$(
-    {
-      printf '%s\n' "$root/go.mod" "$root/go.sum" "$root/tools/build-helper.sh"
-      find "$root/helper" -type f \
-        ! -name '*_test.go' \
-        ! -path '*/testdata/*' \
-        ! -path "$root/helper/tests/*" \
-        ! -name 'go-deps-allowlist.txt'
-    } | LC_ALL=C sort | xargs sha256sum | sha256sum | awk '{print $1}'
-  )
-  printf '%s %s %s\n' "$build_id" "$go_ver" "$src_hash"
+  local build_id=$1 src_hash
+  src_hash=$("$root/tools/build-helper.sh" --sources | xargs -d '\n' sha256sum | sha256sum | awk '{print $1}')
+  printf '%s %s %s\n' "$build_id" "$go_version" "$src_hash"
 }
 
 helper_ready() {
   local want=$1 stamp=$helper_out/.stamp
   [[ -f $stamp && $(cat "$stamp") == "$want" && -s $helper_out/zeta-helper/linux-arm64 && -s $helper_out/zeta-helper/linux-amd64 ]]
+}
+
+ensure_helper() {
+  local build_id want
+  build_id=$("$root/tools/build-helper.sh" --build-id)
+  want=$(helper_stamp_value "$build_id")
+  helper_ready "$want" && return 0
+  "$root/tools/build-helper.sh" --build "$build_id" -- "$tmp/helper"
+  sync_dir "$tmp/helper" "$helper_out"
+  printf '%s\n' "$want" >"$helper_out/.stamp"
 }
 
 ratex_was_ready=0
@@ -235,12 +239,6 @@ fi
 mermaid_was_ready=0
 if mermaid_ready; then
   mermaid_was_ready=1
-fi
-
-helper_want=$(helper_stamp_value)
-helper_need_build=1
-if helper_ready "$helper_want"; then
-  helper_need_build=0
 fi
 
 pids=()
@@ -255,24 +253,14 @@ spawn() {
   ) &
   pids+=("$!")
 }
-if ((helper_need_build == 1)); then
-  spawn "$root/tools/build-helper.sh" "$tmp/helper"
-fi
+spawn ensure_helper
 spawn extract_ratex
 spawn extract_mermaid
 spawn extract_misans
 wait_all "${pids[@]}"
-if ((helper_need_build == 1)); then
-  sync_dir "$tmp/helper" "$helper_out"
-  printf '%s\n' "$helper_want" >"$helper_out/.stamp"
-fi
 
 lic=$tmp/licenses
 cp "$root/LICENSE" "$lic/Zeta"
-{
-  read -r go_version
-  read -r go_root
-} < <(cd "$root/windows" && go env GOVERSION GOROOT)
 cp "$go_root/LICENSE" "$lic/Go"
 printf '%s\tGo\t%s\tGo\n' app "$go_version" host "$go_version" >"$lic/index.tsv"
 

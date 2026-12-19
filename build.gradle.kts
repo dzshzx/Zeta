@@ -28,7 +28,11 @@ fun run(vararg args: String): String? {
 
 // 合入前快速检查（-Pzeta.gate=fast）使用固定占位版本，避免每次新提交都让配置缓存、BuildConfig 与 Kotlin 全链失效；
 // 正常构建、装机、全量检查与发版均不传 fast，照常读取 tools/version.sh 与 tools/build-helper.sh。
-val fastGate = providers.gradleProperty("zeta.gate").orNull == "fast"
+val zetaGate = providers.gradleProperty("zeta.gate").orNull
+
+require(zetaGate == null || zetaGate == "fast") { "zeta.gate 只认 fast（现在是 $zetaGate）" }
+
+val fastGate by extra(zetaGate == "fast")
 val versionFields =
     if (fastGate) {
         listOf("1", "0.0.0-fast")
