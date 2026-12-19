@@ -100,12 +100,28 @@ func (w *QuotaWatch) WatchFor(c *core.Client, harness string, on bool) {
 	b.mu.Lock()
 	b.clients[c] = true
 	b.mu.Unlock()
+	b.push(c)
+}
+
+// push 把此刻的一份推给全部订阅者，和上次推的一样时只推给刚订阅的 joined（可以是 nil）。调用方拿着 syncMu。
+func (b *quotaBucket) push(joined *core.Client) {
 	encoded := b.current()
-	if len(encoded) > 0 {
-		b.mu.Lock()
+	if len(encoded) == 0 {
+		return
+	}
+	var targets []*core.Client
+	b.mu.Lock()
+	if !bytes.Equal(encoded, b.last) {
 		b.last = encoded
-		b.mu.Unlock()
-		_ = c.Send(json.RawMessage(encoded))
+		for c := range b.clients {
+			targets = append(targets, c)
+		}
+	} else if joined != nil {
+		targets = []*core.Client{joined}
+	}
+	b.mu.Unlock()
+	if len(targets) > 0 {
+		_ = core.SendAll(targets, json.RawMessage(encoded))
 	}
 }
 
@@ -135,20 +151,5 @@ func (w *QuotaWatch) ChangedFor(harness string) {
 	if !watched {
 		return
 	}
-	encoded := b.current()
-	if len(encoded) == 0 {
-		return
-	}
-	b.mu.Lock()
-	var targets []*core.Client
-	if !bytes.Equal(encoded, b.last) {
-		b.last = encoded
-		for c := range b.clients {
-			targets = append(targets, c)
-		}
-	}
-	b.mu.Unlock()
-	if len(targets) > 0 {
-		_ = core.SendAll(targets, json.RawMessage(encoded))
-	}
+	b.push(nil)
 }
