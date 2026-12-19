@@ -425,6 +425,114 @@ class HubWatchedExtrasRefreshTest {
         assertEquals("应包含首轮、重新订阅首拉以及新 rev 触发的一次刷新", 3, taskOutputCalls())
     }
 
+    @Test
+    fun watchedTasksAndSubagentsAreIsolatedAcrossConversations() {
+        val convA = conversations.current
+        bridge.conversations.watchSubagent(convA, "sub-a", watching = true)
+        // 标记对话 A 正在运行（busy = true），切到对话 B 时会保留在 parked
+        pushChat(FG, text = "活跃中")
+        settle()
+
+        // 切到第二个对话 B（绑定 BG），不退订对话 A 的 t1 / sub-a
+        transport.onCall("new") { buildJsonObject { put("conv_id", BG) } }
+        transport.onCall("open") { buildJsonObject { put("conv_id", BG) } }
+        conversations.startNew()
+        val convB = conversations.current
+        bridge.conversations.openSession(
+            convB,
+            backend = BACKEND,
+            sessionId = "sid-bg",
+            file = null,
+            cwd = "/workspace",
+            title = "后台",
+            harness = Harnesses.CLAUDE,
+        )
+        settle()
+        assertEquals(BG, bridge.convIdOf(convB))
+        transport.clearCalls()
+
+        // B 未订阅任何任务输出或子代理时，B 的 rev 变化绝不能拿 A 的 ID 去拉取 B
+        pushChat(BG, taskOutputRev = 1L, subagentRev = 1L)
+        settle()
+        assertEquals("对话 B 未订阅任务输出时不应拉取对话 A 的任务", 0, taskOutputCalls())
+        assertEquals("对话 B 未订阅子代理时不应拉取对话 A 的子代理", 0, transport.calls("subagent").size)
+
+        // 在 B 上订阅自己的任务与子代理后，只应拉取 B 自己的 ID
+        bridge.conversations.watchTaskOutput(convB, "t-b", watching = true)
+        bridge.conversations.watchSubagent(convB, "sub-b", watching = true)
+        settle()
+        transport.clearCalls()
+
+        pushChat(BG, taskOutputRev = 2L, subagentRev = 2L)
+        settle()
+        assertEquals(
+            listOf(BG to "t-b"),
+            transport.calls("taskoutput").map {
+                it.params["conv_id"]?.jsonPrimitive?.content to
+                    it.params["task"]?.jsonPrimitive?.content
+            },
+        )
+        assertEquals(
+            listOf(BG to "sub-b"),
+            transport.calls("subagent").map {
+                it.params["conv_id"]?.jsonPrimitive?.content to
+                    it.params["tool_use_id"]?.jsonPrimitive?.content
+            },
+        )
+
+        // 切回对话 A 后，只应拉取 A 自己的 t1 与 sub-a，不混入 B 的 ID
+        transport.onCall("open") { buildJsonObject { put("conv_id", FG) } }
+        conversations.openConversation(convA.openKey)
+        settle()
+        assertEquals(convA, conversations.current)
+        transport.clearCalls()
+
+        pushChat(FG, taskOutputRev = 1L, subagentRev = 1L)
+        settle()
+        assertEquals(
+            listOf(FG to "t1"),
+            transport.calls("taskoutput").map {
+                it.params["conv_id"]?.jsonPrimitive?.content to
+                    it.params["task"]?.jsonPrimitive?.content
+            },
+        )
+        assertEquals(
+            listOf(FG to "sub-a"),
+            transport.calls("subagent").map {
+                it.params["conv_id"]?.jsonPrimitive?.content to
+                    it.params["tool_use_id"]?.jsonPrimitive?.content
+            },
+        )
+    }
+
+    @Test
+    fun detachingBackendClearsConversationWatchedSets() {
+        val conv = conversations.current
+        bridge.conversations.watchSubagent(conv, "sub-1", watching = true)
+        settle()
+        transport.clearCalls()
+
+        bridge.conversations.detachBackend(conv.backend)
+        // 重新绑定同一对话后，旧订阅集合已清空，不应再按旧 ID 拉取
+        transport.onCall("open") { buildJsonObject { put("conv_id", FG) } }
+        bridge.conversations.openSession(
+            conv,
+            backend = BACKEND,
+            sessionId = "sid-fg",
+            file = null,
+            cwd = "/workspace",
+            title = "前台",
+            harness = Harnesses.CLAUDE,
+        )
+        settle()
+        transport.clearCalls()
+
+        pushChat(FG, taskOutputRev = 1L, subagentRev = 1L)
+        settle()
+        assertEquals("解绑后已清空该对话的任务输出订阅集合", 0, taskOutputCalls())
+        assertEquals("解绑后已清空该对话的子代理订阅集合", 0, transport.calls("subagent").size)
+    }
+
     private fun boardWatches(): List<String> =
         transport.calls("watch").map { call ->
             listOfNotNull(
