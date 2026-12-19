@@ -183,87 +183,51 @@ func parseSubagentSource(raw json.RawMessage) (role, nickname string) {
 	return src.Subagent.ThreadSpawn.AgentRole, src.Subagent.ThreadSpawn.AgentNickname
 }
 
-// ReadSubagentZstStat 解压读取 .jsonl.zst 全文并返回对应的文件元数据快照，避免调用方二次 stat 产生竞态。
-func (c *SubagentCache) ReadSubagentZstStat(path string) ([]byte, fsutil.FileStat, error) {
-	raw, st, err := c.readSubagentZst(path)
+// SubagentArchiveEvents 读出归档 .jsonl.zst 子线程的全部事件、行数与文件大小（下次从这个偏移接着看）。
+// 归档总是整份解析，文件没变时直接给缓存的解析结果，不再解压与比对原文。返回的事件归调用方，改动不影响缓存。
+func (c *SubagentCache) SubagentArchiveEvents(path string) (events []conv.SubagentEvent, lines, size int64, err error) {
+	cleanPath := filepath.Clean(path)
+	f, st, err := fsutil.OpenRegularFile(cleanPath)
 	if err != nil {
-		return nil, fsutil.FileStat{}, err
+		c.Invalidate(cleanPath)
+		return nil, 0, 0, err
 	}
-	return bytes.Clone(raw), st, nil
+	defer f.Close()
+	if c != nil {
+		if hit := c.zst.get(cleanPath); hit != nil && hit.stat == st && hit.anchors.Match(f, st.Size) {
+			c.metrics.zstHits.Add(1)
+			return cloneSubagentEvents(hit.events), hit.lines, st.Size, nil
+		}
+		c.metrics.zstMisses.Add(1)
+	}
+	anchors, _ := fsutil.ReadFileAnchors(f, st.Size, subagentAnchorBytes)
+	raw, err := decompressZstFile(f)
+	if err != nil {
+		c.Invalidate(cleanPath)
+		return nil, 0, 0, err
+	}
+	codexDir, sid, _ := ParseTranscriptPath(cleanPath)
+	b := newSubagentTimelineBuilder(codexDir, sid)
+	b.consumeChunk(raw)
+	lines = int64(b.line)
+	events = b.subagentEvents(false)
+	if c != nil {
+		c.zst.put(&subagentZstEntry{path: cleanPath, stat: st, anchors: anchors, cost: int64(len(raw)), events: cloneSubagentEvents(events), lines: lines})
+	}
+	return events, lines, st.Size, nil
 }
 
-// SubagentChunkEvents 将读取到的 Codex 子线程 rollout 整行块解析为强类型 SubagentEvent 流；
-// c 非空且 startLine > 0 时优先命中增量状态缓存续读，缓存未命中或文件发生截断/替换时安全回退从第 0 行重读。
-func (c *SubagentCache) SubagentChunkEvents(path string, data []byte, startLine int64) ([]conv.SubagentEvent, int64) {
-	if len(data) == 0 {
-		return nil, startLine
-	}
-	cleanPath := ""
-	isZst := false
-	if path != "" {
-		cleanPath = filepath.Clean(path)
-		isZst = strings.HasSuffix(cleanPath, ".zst")
-	}
-	if startLine == 0 && isZst {
-		if events, nextLine, ok := c.lookupZstParsed(cleanPath, data); ok {
-			return events, nextLine
-		}
-	}
-
-	codexDir, sid, _ := ParseTranscriptPath(path)
-	var (
-		b      *timelineBuilder
-		seeded subagentSeedOutcome
-	)
-	hasPrompt := false
-	if startLine > 0 && cleanPath != "" {
-		seeded = c.seedSubagentState(cleanPath, codexDir, sid, startLine)
-		b = seeded.builder
-		hasPrompt = seeded.hasPrompt
-	} else {
-		b = newSubagentTimelineBuilder(codexDir, sid)
-	}
-	b.tl.Events = nil
-	b.tl.Owners = nil
-	b.line = int(startLine)
-
-	chunkData := data
+func (b *timelineBuilder) consumeChunk(data []byte) {
 	for len(data) > 0 {
-		nl := bytes.IndexByte(data, '\n')
-		var raw []byte
-		if nl >= 0 {
-			raw, data = data[:nl], data[nl+1:]
-		} else {
-			raw, data = data, nil
-		}
+		raw, rest, _ := bytes.Cut(data, []byte{'\n'})
 		b.consumeRaw(raw, 0)
+		data = rest
 	}
-	endLine := int64(b.line)
-	hasPromptAfter := hasPrompt || slices.ContainsFunc(b.tl.Events, isUserPromptEvent)
+}
 
-	// 在 showPending() 之前抓取跨块状态快照：showPending 会推进 seq 并向 Events 追加临时调用，不能污染续读状态。
-	if c != nil && cleanPath != "" && !isZst && chunkData[len(chunkData)-1] == '\n' {
-		if startLine == 0 {
-			seeded = subagentSeedOutcome{stat: fsutil.StatFile(cleanPath)}
-			if st := seeded.stat; !st.Exists || !st.Regular || st.Size < int64(len(chunkData)) {
-				seeded.offset = -1
-				if !st.Exists || !st.Regular {
-					c.state.invalidate(cleanPath)
-				}
-			}
-		}
-		if seeded.offset >= 0 {
-			c.state.put(cleanPath, &subagentStateCheckpoint{
-				stat:      seeded.stat,
-				line:      endLine,
-				offset:    seeded.offset + int64(len(chunkData)),
-				anchors:   seeded.anchors.Extend(chunkData, subagentAnchorBytes),
-				hasPrompt: hasPromptAfter,
-				builder:   b.cloneSubagentState(),
-			}, seeded.matchedLine, seeded.invalidated)
-		}
-	}
-
+// subagentEvents 补上还没等到结果的调用，把攒下的事件转成查看页用的；hasPrompt 表示前面的块里已经出现过任务说明。
+// 会推进 b 的状态，续读用的快照要在这之前取。
+func (b *timelineBuilder) subagentEvents(hasPrompt bool) []conv.SubagentEvent {
 	b.showPending()
 	events := make([]conv.SubagentEvent, 0, len(b.tl.Events))
 	for _, he := range b.tl.Events {
@@ -282,11 +246,60 @@ func (c *SubagentCache) SubagentChunkEvents(path string, data []byte, startLine 
 		}
 		events = append(events, ev)
 	}
+	return events
+}
 
-	if startLine == 0 && isZst && c != nil {
-		c.zst.storeParsed(cleanPath, chunkData, events, endLine)
+// SubagentChunkEvents 将普通 .jsonl 子线程 rollout 的整行块解析为强类型 SubagentEvent 流（归档见 SubagentArchiveEvents）；
+// c 非空且 startLine > 0 时优先命中增量状态缓存续读，缓存未命中或文件发生截断/替换时安全回退从第 0 行重读。
+func (c *SubagentCache) SubagentChunkEvents(path string, data []byte, startLine int64) ([]conv.SubagentEvent, int64) {
+	if len(data) == 0 {
+		return nil, startLine
 	}
-	return events, endLine
+	cleanPath := ""
+	if path != "" {
+		cleanPath = filepath.Clean(path)
+	}
+	codexDir, sid, _ := ParseTranscriptPath(path)
+	var (
+		b      *timelineBuilder
+		seeded subagentSeedOutcome
+	)
+	hasPrompt := false
+	if startLine > 0 && cleanPath != "" {
+		seeded = c.seedSubagentState(cleanPath, codexDir, sid, startLine)
+		b = seeded.builder
+		hasPrompt = seeded.hasPrompt
+	} else {
+		b = newSubagentTimelineBuilder(codexDir, sid)
+	}
+	b.tl.Events = nil
+	b.tl.Owners = nil
+	b.line = int(startLine)
+	b.consumeChunk(data)
+	endLine := int64(b.line)
+
+	if c != nil && cleanPath != "" && data[len(data)-1] == '\n' {
+		if startLine == 0 {
+			seeded = subagentSeedOutcome{stat: fsutil.StatFile(cleanPath)}
+			if st := seeded.stat; !st.Exists || !st.Regular || st.Size < int64(len(data)) {
+				seeded.offset = -1
+				if !st.Exists || !st.Regular {
+					c.state.invalidate(cleanPath)
+				}
+			}
+		}
+		if seeded.offset >= 0 {
+			c.state.put(cleanPath, &subagentStateCheckpoint{
+				stat:      seeded.stat,
+				line:      endLine,
+				offset:    seeded.offset + int64(len(data)),
+				anchors:   seeded.anchors.Extend(data, subagentAnchorBytes),
+				hasPrompt: hasPrompt || slices.ContainsFunc(b.tl.Events, isUserPromptEvent),
+				builder:   b.cloneSubagentState(),
+			}, seeded.matchedLine, seeded.invalidated)
+		}
+	}
+	return b.subagentEvents(hasPrompt), endLine
 }
 
 func isUserPromptEvent(he conv.HistoryEvent) bool {

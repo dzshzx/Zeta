@@ -371,24 +371,23 @@ func (r codexRecord) SubagentUsages(*Env) SubagentUsages {
 	return SubagentUsages{NewModelSubagents("codex-children", codexstore.HistoryUsage(r.codexDir, r.path))}
 }
 
-func (r codexRecord) ReadSubagentChunk(e *Env, offset, line int64, chunk int) (claudestore.SubagentRead, error) {
+func (r codexRecord) ReadSubagentChunk(e *Env, offset, line int64, chunk int) (SubagentChunk, error) {
+	cache := e.codexSubagentCache()
 	if !strings.HasSuffix(r.path, ".zst") {
-		return claudestore.ReadJSONLSubagentChunk(r.path, offset, line, chunk)
+		return readJSONLSubagentChunk(r.path, offset, line, chunk, func(data []byte, line int64) ([]conv.SubagentEvent, int64) {
+			return cache.SubagentChunkEvents(r.path, data, line)
+		})
 	}
 	fi, err := os.Stat(r.path)
 	if err != nil {
-		return claudestore.SubagentRead{}, err
+		return SubagentChunk{}, err
 	}
 	if offset == fi.Size() {
-		return claudestore.SubagentRead{Offset: offset, NextOffset: offset, Line: line}, nil
+		return SubagentChunk{NextOffset: offset, NextLine: line}, nil
 	}
-	data, st, err := e.codexSubagentCache().ReadSubagentZstStat(r.path)
+	events, lines, size, err := cache.SubagentArchiveEvents(r.path)
 	if err != nil {
-		return claudestore.SubagentRead{}, err
+		return SubagentChunk{}, err
 	}
-	return claudestore.SubagentRead{Data: data, Offset: 0, NextOffset: st.Size, Line: 0, Reset: offset > 0}, nil
-}
-
-func (r codexRecord) SubagentEvents(e *Env, data []byte, line int64) ([]conv.SubagentEvent, int64) {
-	return e.codexSubagentCache().SubagentChunkEvents(r.path, data, line)
+	return SubagentChunk{Events: events, NextOffset: size, NextLine: lines, Reset: offset > 0}, nil
 }

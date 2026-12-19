@@ -447,10 +447,8 @@ func (r agyRecord) SubagentUsages(*Env) SubagentUsages {
 	return SubagentUsages{NewModelSubagents("agy-children", agystore.HistoryUsage(r.agyDir, r.path))}
 }
 
-func (r agyRecord) ReadSubagentChunk(_ *Env, offset, line int64, chunk int) (claudestore.SubagentRead, error) {
-	return claudestore.ReadJSONLSubagentChunk(r.path, offset, line, chunk)
-}
-
-func (r agyRecord) SubagentEvents(_ *Env, data []byte, line int64) ([]conv.SubagentEvent, int64) {
-	return agystore.SubagentChunkEventsWithSeed(r.path, data, line)
+func (r agyRecord) ReadSubagentChunk(_ *Env, offset, line int64, chunk int) (SubagentChunk, error) {
+	return readJSONLSubagentChunk(r.path, offset, line, chunk, func(data []byte, line int64) ([]conv.SubagentEvent, int64) {
+		return agystore.SubagentChunkEventsWithSeed(r.path, data, line)
+	})
 }

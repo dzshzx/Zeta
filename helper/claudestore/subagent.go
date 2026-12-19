@@ -25,7 +25,6 @@ type SubagentRead struct {
 	NextOffset int64
 	Line       int64
 	Full       bool
-	Reset      bool
 }
 
 func subagentDirsWithProjects(projectsDir string, sessions, projects []string) []string {

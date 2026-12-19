@@ -1,7 +1,6 @@
 package codexstore
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -19,11 +18,6 @@ import (
 
 func subagentChunkEventsUncached(path string, data []byte, startLine int64) ([]conv.SubagentEvent, int64) {
 	return (*SubagentCache)(nil).SubagentChunkEvents(path, data, startLine)
-}
-
-func (c *SubagentCache) ReadSubagentZst(path string) ([]byte, error) {
-	data, _, err := c.ReadSubagentZstStat(path)
-	return data, err
 }
 
 func writeRolloutLines(t *testing.T, path string, lines []string) []byte {
@@ -527,53 +521,52 @@ func TestSubagentZstCacheHitGrowthReplaceAndLRU(t *testing.T) {
 	v1Raw := strings.Join(v1Lines, "\n") + "\n"
 	writeZst(t, zstPath, v1Raw)
 
-	// 第 1 次解压：未命中
-	d1, st1, err := cache.ReadSubagentZstStat(zstPath)
-	if err != nil || string(d1) != v1Raw || !st1.Exists {
-		t.Fatalf("1st ReadSubagentZstStat = (%q, %+v, %v)", string(d1), st1, err)
-	}
-	if cache.metrics.zstMisses.Load() != 1 || cache.metrics.zstHits.Load() != 0 {
-		t.Fatalf("1st zst metrics: hits=%d misses=%d", cache.metrics.zstHits.Load(), cache.metrics.zstMisses.Load())
-	}
-
-	// 第 2 次解压：命中缓存且不受调用方篡改返回切片影响
-	d1[0] = 'X'
-	d2, err := cache.ReadSubagentZst(zstPath)
-	if err != nil || string(d2) != v1Raw {
-		t.Fatalf("2nd ReadSubagentZst = (%q, %v)", string(d2), err)
-	}
-	if cache.metrics.zstMisses.Load() != 1 || cache.metrics.zstHits.Load() != 1 {
-		t.Fatalf("2nd zst metrics: hits=%d misses=%d", cache.metrics.zstHits.Load(), cache.metrics.zstMisses.Load())
+	read := func(label string, wantHits, wantMisses int64) ([]conv.SubagentEvent, int64, int64) {
+		t.Helper()
+		events, lines, size, err := cache.SubagentArchiveEvents(zstPath)
+		if err != nil {
+			t.Fatalf("%s: %v", label, err)
+		}
+		if hits, misses := cache.metrics.zstHits.Load(), cache.metrics.zstMisses.Load(); hits != wantHits || misses != wantMisses {
+			t.Fatalf("%s: hits=%d misses=%d，要 %d、%d", label, hits, misses, wantHits, wantMisses)
+		}
+		return events, lines, size
 	}
 
-	// 全量解析缓存命中，且不受调用方篡改返回事件影响
-	ev1, l1 := cache.SubagentChunkEvents(zstPath, d2, 0)
-	if l1 != 4 || len(ev1) != 2 || !ev1[0].Prompt || ev1[1].Message.Model != "gpt-zst-1" {
-		t.Fatalf("1st zst events = (%+v, %d)", ev1, l1)
+	want, wantLines := subagentChunkEventsUncached(strings.TrimSuffix(zstPath, ".zst"), []byte(v1Raw), 0)
+	ev1, l1, size1 := read("首次读取", 0, 1)
+	if l1 != 4 || l1 != wantLines || len(ev1) != 2 || !ev1[0].Prompt || size1 != fsutil.StatFile(zstPath).Size {
+		t.Fatalf("首次读取 = (%+v, %d, %d)", ev1, l1, size1)
 	}
-	ev1[1].Message.Model = "mutated-by-caller"
-	ev2, l2 := cache.SubagentChunkEvents(zstPath, d2, 0)
-	if l2 != 4 || len(ev2) != 2 || ev2[1].Message.Model != "gpt-zst-1" {
-		t.Fatalf("2nd zst events = (%+v, %d)", ev2, l2)
+	assertSubagentEventsEqual(t, "归档与普通记录", ev1, want)
+
+	// 首次与命中缓存交出来的都归调用方，改了不影响之后读到的。
+	for i := range int64(2) {
+		ev1[0].Message.Content.Blocks[0].Text = "改掉"
+		ev1[1].Message.Model = "改掉"
+		ev1, l1, _ = read("命中缓存", i+1, 1)
+		if l1 != wantLines {
+			t.Fatalf("命中缓存后行数 = %d", l1)
+		}
+		assertSubagentEventsEqual(t, "命中缓存", ev1, want)
 	}
-	if cache.metrics.zstParseHits.Load() != 1 {
-		t.Fatalf("zstParseHits = %d，期望 1", cache.metrics.zstParseHits.Load())
+	if _, total := cache.zst.stats(); total != int64(len(v1Raw)) {
+		t.Fatalf("缓存计 %d 字节，要 %d", total, len(v1Raw))
 	}
 
-	// 解析出的事件也计入缓存预算
-	if _, total := cache.zst.stats(); total != 2*int64(len(v1Raw)) {
-		t.Fatalf("解析后缓存计 %d 字节，要 %d", total, 2*len(v1Raw))
+	// 大小和修改时刻都没变、内容换掉的，靠首尾锚点认出来。
+	st := fsutil.StatFile(zstPath)
+	other := strings.Replace(v1Raw, "首版回答", "换版回答", 1)
+	writeZst(t, zstPath, other)
+	if now := fsutil.StatFile(zstPath); now.Size == st.Size {
+		mtime := time.Unix(0, st.MtimeNs)
+		if err := os.Chtimes(zstPath, mtime, mtime); err != nil {
+			t.Fatal(err)
+		}
 	}
-
-	// 分块读取 .jsonl.zst 亦与全量等价
-	cut1 := []byte(strings.Join(v1Lines[:2], "\n") + "\n")
-	cut2 := []byte(strings.Join(v1Lines[2:], "\n") + "\n")
-	cEv1, cL1 := cache.SubagentChunkEvents(zstPath, cut1, 0)
-	cEv2, cL2 := cache.SubagentChunkEvents(zstPath, cut2, cL1)
-	if cL2 != l2 {
-		t.Fatalf("zst chunked line = %d，want %d", cL2, l2)
+	if ev, _, _ := read("同大小换内容", 2, 2); ev[1].Message.Content.Flatten() != "换版回答" {
+		t.Fatalf("换内容后读到 %+v", ev)
 	}
-	assertSubagentEventsEqual(t, "zst chunked vs full", append(cEv1, cEv2...), ev2)
 
 	// 文件增长后：必须触发重新解压并更新解析结果
 	v2Lines := append(slices.Clone(v1Lines),
@@ -582,23 +575,16 @@ func TestSubagentZstCacheHitGrowthReplaceAndLRU(t *testing.T) {
 	v2Raw := strings.Join(v2Lines, "\n") + "\n"
 	writeZst(t, zstPath, v2Raw)
 
-	d3, st3, err := cache.ReadSubagentZstStat(zstPath)
-	if err != nil || string(d3) != v2Raw || st3.Size <= st1.Size {
-		t.Fatalf("grown ReadSubagentZstStat = (%d bytes, %+v, %v)", len(d3), st3, err)
-	}
-	if cache.metrics.zstMisses.Load() != 2 {
-		t.Fatalf("文件增长后应重新解压: misses=%d", cache.metrics.zstMisses.Load())
-	}
-	ev3, l3 := cache.SubagentChunkEvents(zstPath, d3, 0)
-	if l3 != 5 || len(ev3) != 3 || ev3[2].Message.Content.Flatten() != "新增归档回答" {
-		t.Fatalf("grown zst events = (%+v, %d)", ev3, l3)
+	ev3, l3, size3 := read("文件增长", 2, 3)
+	if l3 != 5 || size3 <= size1 || len(ev3) != 3 || ev3[2].Message.Content.Flatten() != "新增归档回答" {
+		t.Fatalf("文件增长后 = (%+v, %d, %d)", ev3, l3, size3)
 	}
 
 	// 验证 .zst LRU 条目数上限
 	for i := 0; i < subagentZstCacheMaxEntries+6; i++ {
 		p := filepath.Join(codexDir, "archived_sessions", fmt.Sprintf("rollout-2026-12-15T15-01-%02d-019c8e12-8888-7000-8000-%012d.jsonl.zst", i%60, i+1))
 		writeZst(t, p, v1Raw)
-		if _, err := cache.ReadSubagentZst(p); err != nil {
+		if _, _, _, err := cache.SubagentArchiveEvents(p); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -657,21 +643,11 @@ func TestSubagentCachesConcurrentRace(t *testing.T) {
 		go func(id int) {
 			defer wg.Done()
 			for iter := 0; iter < 15; iter++ {
-				zraw, err := cache.ReadSubagentZst(zstPath)
-				if err != nil {
-					errCh <- fmt.Errorf("zst worker %d read err: %w", id, err)
+				gotEv, gotL, _, err := cache.SubagentArchiveEvents(zstPath)
+				if err != nil || gotL != wantLine || !reflect.DeepEqual(gotEv, wantFull) {
+					errCh <- fmt.Errorf("zst worker %d events mismatch: %v", id, err)
 					return
 				}
-				if !bytes.Equal(zraw, fullRaw) {
-					errCh <- fmt.Errorf("zst worker %d content mismatch", id)
-					return
-				}
-				gotEv, gotL := cache.SubagentChunkEvents(zstPath, zraw, 0)
-				if gotL != wantLine || !reflect.DeepEqual(gotEv, wantFull) {
-					errCh <- fmt.Errorf("zst worker %d events mismatch", id)
-					return
-				}
-				zraw[0] = '!'
 				if len(gotEv) > 0 {
 					gotEv[0].Message.Model = "mutated"
 				}
@@ -714,21 +690,6 @@ func TestSubagentCachesConcurrentRace(t *testing.T) {
 	}
 }
 
-func TestSubagentZstShortReplacementDoesNotCachePollutedCheckpoint(t *testing.T) {
-	cache := NewSubagentCache()
-	dir := t.TempDir()
-	zstPath := filepath.Join(Dir(dir), "archived_sessions", "rollout-2026-12-15T16-10-00-019c8e12-9999-7000-8000-000000000999.jsonl.zst")
-
-	// 磁盘上只有 1 行，却以 startLine=5 续读旧块：归档不写续读检查点。
-	shortRaw := `{"timestamp":"2026-12-15T16:10:00Z","type":"session_meta","payload":{"id":"019c8e12-9999-7000-8000-000000000999","cwd":"/repo"}}` + "\n"
-	writeZst(t, zstPath, shortRaw)
-	oldChunk := []byte(`{"timestamp":"2026-12-15T16:10:05Z","type":"event_msg","payload":{"type":"agent_message","message":"stale"}}` + "\n")
-	_, _ = cache.SubagentChunkEvents(zstPath, oldChunk, 5)
-	if n := cache.state.len(); n != 0 {
-		t.Fatalf("短归档未读满 stopLine 不得写入污染检查点：cache len=%d", n)
-	}
-}
-
 func TestSubagentCacheIsolationInvalidateAndNilSafety(t *testing.T) {
 	dir := t.TempDir()
 	plainPath, lines := buildRichPaginatedSubagentRollout(t, dir)
@@ -744,10 +705,16 @@ func TestSubagentCacheIsolationInvalidateAndNilSafety(t *testing.T) {
 	var nilCache *SubagentCache
 	want1, l1 := subagentChunkEventsUncached(plainPath, part1, 0)
 	want2, l2 := nilCache.SubagentChunkEvents(plainPath, part2, l1)
-	zRawNil, zStatNil, err := nilCache.ReadSubagentZstStat(zstPath)
-	if err != nil || string(zRawNil) != fullRaw || !zStatNil.Exists {
-		t.Fatalf("nilCache.ReadSubagentZstStat = (%d bytes, %+v, %v)", len(zRawNil), zStatNil, err)
+	wantAll, wantLines := subagentChunkEventsUncached(plainPath, []byte(fullRaw), 0)
+	readArchive := func(label string, c *SubagentCache) {
+		t.Helper()
+		got, lines, _, err := c.SubagentArchiveEvents(zstPath)
+		if err != nil || lines != wantLines {
+			t.Fatalf("%s 读归档 = (%d 行, %v)", label, lines, err)
+		}
+		assertSubagentEventsEqual(t, label, got, wantAll)
 	}
+	readArchive("nilCache", nilCache)
 	if s := nilCache.Stats(); s != (SubagentCacheStats{}) {
 		t.Fatalf("nilCache.Stats() = %+v, want zero", s)
 	}
@@ -765,15 +732,11 @@ func TestSubagentCacheIsolationInvalidateAndNilSafety(t *testing.T) {
 		t.Fatalf("c1 line=%d want %d", l1B, l2)
 	}
 
-	z1, err := c1.ReadSubagentZst(zstPath)
-	if err != nil || string(z1) != fullRaw {
-		t.Fatalf("c1.ReadSubagentZst = %v", err)
-	}
-	_, _ = c1.SubagentChunkEvents(zstPath, z1, 0)
-	_, _ = c1.SubagentChunkEvents(zstPath, z1, 0)
+	readArchive("c1 首次", c1)
+	readArchive("c1 再读", c1)
 
 	s1 := c1.Stats()
-	if s1.StatePaths != 1 || s1.StateHits != 1 || s1.ZstEntries != 1 || s1.ZstMisses != 1 || s1.ZstParseHits != 1 || s1.ZstBytes <= 0 {
+	if s1.StatePaths != 1 || s1.StateHits != 1 || s1.ZstEntries != 1 || s1.ZstMisses != 1 || s1.ZstHits != 1 || s1.ZstBytes <= 0 {
 		t.Fatalf("c1 stats unexpected: %+v", s1)
 	}
 	if s2 := c2.Stats(); s2 != (SubagentCacheStats{}) {
@@ -786,9 +749,7 @@ func TestSubagentCacheIsolationInvalidateAndNilSafety(t *testing.T) {
 	if l2B != l2 {
 		t.Fatalf("c2 line=%d want %d", l2B, l2)
 	}
-	if _, err := c2.ReadSubagentZst(zstPath); err != nil {
-		t.Fatal(err)
-	}
+	readArchive("c2", c2)
 	s2 := c2.Stats()
 	if s2.StateFullScans != 1 || s2.StateHits != 0 || s2.ZstMisses != 1 || s2.ZstHits != 0 {
 		t.Fatalf("c2 stats should be isolated from c1: %+v", s2)
@@ -807,7 +768,7 @@ func TestSubagentCacheIsolationInvalidateAndNilSafety(t *testing.T) {
 	if err := os.Remove(zstPath); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := c2.ReadSubagentZstStat(zstPath); err == nil {
+	if _, _, _, err := c2.SubagentArchiveEvents(zstPath); err == nil {
 		t.Fatal("已删除的 .zst 文件不应读取成功")
 	}
 	if afterDel := c2.Stats(); afterDel.ZstEntries != 0 || afterDel.ZstBytes != 0 {
