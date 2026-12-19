@@ -45,25 +45,28 @@ type StateDelta struct {
 }
 
 type convCursor struct {
-	Gen         uint64 `json:"g,omitempty"`
-	Meta        uint64 `json:"m,omitempty"`
-	ConnProb    uint64 `json:"p,omitempty"`
-	ItemSeq     uint64 `json:"i,omitempty"`
-	RecordSteps uint64 `json:"rs,omitempty"`
-	Core        uint64 `json:"c,omitempty"`
-	Conn        uint64 `json:"n,omitempty"`
-	Cmd         uint64 `json:"cm,omitempty"`
-	Usage       uint64 `json:"u,omitempty"`
-	Tasks       uint64 `json:"tk,omitempty"`
-	Todos       uint64 `json:"td,omitempty"`
-	Art         uint64 `json:"ar,omitempty"`
-	Swarm       uint64 `json:"sw,omitempty"`
-	AgentTree   uint64 `json:"at,omitempty"`
-	Watched     uint64 `json:"wt,omitempty"`
-	Workflow    uint64 `json:"wf,omitempty"`
-	Prompts     uint64 `json:"pr,omitempty"`
-	Queued      uint64 `json:"q,omitempty"`
-	Comp        uint64 `json:"cp,omitempty"`
+	Gen            uint64 `json:"g,omitempty"`
+	Meta           uint64 `json:"m,omitempty"`
+	ConnProb       uint64 `json:"p,omitempty"`
+	ItemSeq        uint64 `json:"i,omitempty"`
+	RecordSteps    uint64 `json:"rs,omitempty"`
+	Core           uint64 `json:"c,omitempty"`
+	Conn           uint64 `json:"n,omitempty"`
+	Cmd            uint64 `json:"cm,omitempty"`
+	Usage          uint64 `json:"u,omitempty"`
+	Tasks          uint64 `json:"tk,omitempty"`
+	Todos          uint64 `json:"td,omitempty"`
+	Art            uint64 `json:"ar,omitempty"`
+	Swarm          uint64 `json:"sw,omitempty"`
+	AgentTree      uint64 `json:"at,omitempty"`
+	TaskOutput     uint64 `json:"to,omitempty"`
+	Subagent       uint64 `json:"sa,omitempty"`
+	SwarmBoard     uint64 `json:"sb,omitempty"`
+	AgentTreeBoard uint64 `json:"ab,omitempty"`
+	Workflow       uint64 `json:"wf,omitempty"`
+	Prompts        uint64 `json:"pr,omitempty"`
+	Queued         uint64 `json:"q,omitempty"`
+	Comp           uint64 `json:"cp,omitempty"`
 }
 
 type deltaCursor struct {
@@ -279,7 +282,10 @@ func (c *Core) diffConversation(ch *hub.Chat, fgID string, prevCur deltaCursor, 
 	mask := convFieldMask(ch, prevCC, u, isFG, wasFG, env)
 	coreChanged := u.Revs.Core != prevCC.Core ||
 		u.Revs.Connected != prevCC.Conn ||
-		u.Revs.Watched != prevCC.Watched ||
+		u.Revs.TaskOutput != prevCC.TaskOutput ||
+		u.Revs.Subagent != prevCC.Subagent ||
+		u.Revs.SwarmBoard != prevCC.SwarmBoard ||
+		u.Revs.AgentTreeBoard != prevCC.AgentTreeBoard ||
 		u.Revs.Workflow != prevCC.Workflow ||
 		ch.MetaRev != prevCC.Meta ||
 		connProb != prevCC.ConnProb ||
@@ -319,25 +325,28 @@ func convCursorFromUpdate(gen, meta, connProb uint64, u chat.Update) convCursor 
 
 func convCursorFromRevs(gen, meta, connProb uint64, r chat.Revs, itemSeq uint64) convCursor {
 	return convCursor{
-		Gen:         gen,
-		Meta:        meta,
-		ConnProb:    connProb,
-		ItemSeq:     itemSeq,
-		RecordSteps: r.RecordSteps,
-		Core:        r.Core,
-		Conn:        r.Connected,
-		Cmd:         r.Commands,
-		Usage:       r.Usage,
-		Tasks:       r.Tasks,
-		Todos:       r.Todos,
-		Art:         r.Artifacts,
-		Swarm:       r.Swarm,
-		AgentTree:   r.AgentTree,
-		Watched:     r.Watched,
-		Workflow:    r.Workflow,
-		Prompts:     r.Prompts,
-		Queued:      r.Queued,
-		Comp:        r.Composer,
+		Gen:            gen,
+		Meta:           meta,
+		ConnProb:       connProb,
+		ItemSeq:        itemSeq,
+		RecordSteps:    r.RecordSteps,
+		Core:           r.Core,
+		Conn:           r.Connected,
+		Cmd:            r.Commands,
+		Usage:          r.Usage,
+		Tasks:          r.Tasks,
+		Todos:          r.Todos,
+		Art:            r.Artifacts,
+		Swarm:          r.Swarm,
+		AgentTree:      r.AgentTree,
+		TaskOutput:     r.TaskOutput,
+		Subagent:       r.Subagent,
+		SwarmBoard:     r.SwarmBoard,
+		AgentTreeBoard: r.AgentTreeBoard,
+		Workflow:       r.Workflow,
+		Prompts:        r.Prompts,
+		Queued:         r.Queued,
+		Comp:           r.Composer,
 	}
 }
 

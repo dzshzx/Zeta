@@ -231,6 +231,6 @@ func (c *Conversation) applySubagent(line []byte) bool {
 	next := msg.Subagent
 	next.Items, next.Rev, next.changes = list, cur.Rev+1, kept[max(0, len(kept)-keptChanges):]
 	c.watched[target] = &next
-	c.revs.Watched++
+	c.revs.Subagent++
 	return true
 }

@@ -114,36 +114,92 @@ class HubWatchedExtrasRefreshTest {
     fun currentConversationNonWatchedFieldChangesDoNotRefetch() {
         pushChat(FG, text = "标题变化", tasks = true)
         settle()
-        assertEquals("watched_rev 未变时不应靠字段嗅探触发拉取", 0, taskOutputCalls())
+        assertEquals("订阅序号未变时不应靠字段嗅探触发拉取", 0, taskOutputCalls())
 
         advance(Duration.ofSeconds(2))
-        assertEquals("watched_rev 未变时也不应延迟兜底补拉", 0, taskOutputCalls())
+        assertEquals("订阅序号未变时也不应延迟兜底补拉", 0, taskOutputCalls())
     }
 
     @Test
-    fun currentConversationWatchedRevChangeRefetchesWatchedExtrasImmediately() {
+    fun eachWatchedRevRefetchesOnlyItsOwnRpc() {
         val conv = conversations.current
         bridge.conversations.watchSubagent(conv, "sub-1", watching = true)
         bridge.conversations.watchSwarm(conv, watching = true, member = "member")
         bridge.conversations.watchAgentTree(conv, on = true, nodeId = "node")
+        bridge.conversations.watchWorkflow(conv, "w1", on = true)
         settle()
         transport.clearCalls()
 
-        pushChat(BG, text = "后台", watchedRev = 9L)
+        pushChat(
+            BG,
+            text = "后台",
+            taskOutputRev = 9L,
+            subagentRev = 9L,
+            swarmBoardRev = 9L,
+            agentTreeBoardRev = 9L,
+            workflowRev = 9L,
+        )
         settle()
-        assertEquals("非当前对话的 watched_rev 变化不触发拉取", 0, taskOutputCalls())
+        assertEquals(
+            "非当前对话的订阅序号变化不触发拉取",
+            emptyList<String>(),
+            transport.recordedCalls.map { it.method },
+        )
 
-        pushChat(FG, watchedRev = 1L)
+        pushChat(FG, taskOutputRev = 1L)
         settle()
-        assertEquals("当前对话 watched_rev 变化立刻拉取任务输出", 1, taskOutputCalls())
-        assertEquals("当前对话 watched_rev 变化立刻拉取子代理", 1, transport.calls("subagent").size)
-        assertEquals("当前对话 watched_rev 变化立刻拉取协同工作板", 1, transport.calls("swarm").size)
-        assertEquals("当前对话 watched_rev 变化立刻拉取执行树", 1, transport.calls("agent_tree").size)
+        assertEquals(listOf("taskoutput"), transport.recordedCalls.map { it.method })
+        transport.clearCalls()
 
-        pushChat(FG, text = "流式更新", watchedRev = 1L)
+        pushChat(FG, taskOutputRev = 1L, subagentRev = 1L)
+        settle()
+        assertEquals(listOf("subagent"), transport.recordedCalls.map { it.method })
+        transport.clearCalls()
+
+        pushChat(FG, taskOutputRev = 1L, subagentRev = 1L, swarmBoardRev = 1L)
+        settle()
+        assertEquals(listOf("swarm"), transport.recordedCalls.map { it.method })
+        transport.clearCalls()
+
+        pushChat(
+            FG,
+            taskOutputRev = 1L,
+            subagentRev = 1L,
+            swarmBoardRev = 1L,
+            agentTreeBoardRev = 1L,
+        )
+        settle()
+        assertEquals(listOf("agent_tree"), transport.recordedCalls.map { it.method })
+        transport.clearCalls()
+
+        pushChat(
+            FG,
+            taskOutputRev = 1L,
+            subagentRev = 1L,
+            swarmBoardRev = 1L,
+            agentTreeBoardRev = 1L,
+            workflowRev = 1L,
+        )
+        settle()
+        assertEquals(listOf("workflow"), transport.recordedCalls.map { it.method })
+        transport.clearCalls()
+
+        pushChat(
+            FG,
+            text = "流式更新",
+            taskOutputRev = 1L,
+            subagentRev = 1L,
+            swarmBoardRev = 1L,
+            agentTreeBoardRev = 1L,
+            workflowRev = 1L,
+        )
         settle()
         advance(Duration.ofSeconds(2))
-        assertEquals("watched_rev 相同且推进时间后不再重复拉取", 1, taskOutputCalls())
+        assertEquals(
+            "所有序号相同且推进时间后不再重复拉取",
+            emptyList<String>(),
+            transport.recordedCalls.map { it.method },
+        )
     }
 
     @Test
@@ -161,6 +217,14 @@ class HubWatchedExtrasRefreshTest {
 
     @Test
     fun fullSnapshotRefreshesWatchedExtrasEvenIfWatchedRevUnchanged() {
+        val conv = conversations.current
+        bridge.conversations.watchSubagent(conv, "sub-1", watching = true)
+        bridge.conversations.watchSwarm(conv, watching = true, member = "member")
+        bridge.conversations.watchAgentTree(conv, on = true, nodeId = "node")
+        bridge.conversations.watchWorkflow(conv, "w1", on = true)
+        settle()
+        transport.clearCalls()
+
         val nextSeq = transport.nextSeq()
         transport.pushDelta(
             buildJsonObject {
@@ -177,7 +241,11 @@ class HubWatchedExtrasRefreshTest {
             },
         )
         settle()
-        assertEquals("全量快照应刷新已订阅扩展", 1, taskOutputCalls())
+        assertEquals(
+            "全量快照应刷新全部已订阅扩展",
+            setOf("taskoutput", "subagent", "swarm", "agent_tree", "workflow"),
+            transport.recordedCalls.map { it.method }.toSet(),
+        )
     }
 
     @Test
@@ -223,7 +291,7 @@ class HubWatchedExtrasRefreshTest {
         assertEquals("工作流的进展只重拉工作流页", listOf("workflow"), transport.recordedCalls.map { it.method })
         transport.clearCalls()
 
-        pushChat(FG, watchedRev = 1L, workflowRev = 1L)
+        pushChat(FG, agentTreeBoardRev = 1L, workflowRev = 1L)
         settle()
         assertEquals(1, transport.calls("agent_tree").size)
         assertEquals("执行树的变化不重拉工作流页", 0, transport.calls("workflow").size)
@@ -271,7 +339,10 @@ class HubWatchedExtrasRefreshTest {
         convId: String,
         text: String? = null,
         tasks: Boolean = false,
-        watchedRev: Long? = null,
+        taskOutputRev: Long? = null,
+        subagentRev: Long? = null,
+        swarmBoardRev: Long? = null,
+        agentTreeBoardRev: Long? = null,
         workflowRev: Long? = null,
     ) {
         val chat = buildJsonObject {
@@ -280,7 +351,10 @@ class HubWatchedExtrasRefreshTest {
             put("busy", true)
             put("connected", true)
             if (text != null) put("title", text)
-            if (watchedRev != null) put("watched_rev", watchedRev)
+            if (taskOutputRev != null) put("task_output_rev", taskOutputRev)
+            if (subagentRev != null) put("subagent_rev", subagentRev)
+            if (swarmBoardRev != null) put("swarm_board_rev", swarmBoardRev)
+            if (agentTreeBoardRev != null) put("agent_tree_board_rev", agentTreeBoardRev)
             if (workflowRev != null) put("workflow_rev", workflowRev)
             if (tasks) {
                 put(

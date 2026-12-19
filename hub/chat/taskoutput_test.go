@@ -91,85 +91,130 @@ func TestWatchedRevUpdatesByTargetAndState(t *testing.T) {
 	_, client, conv, _ := opened(t)
 	ctx := context.Background()
 
-	rev := func() uint64 {
+	type watchRevs struct {
+		taskOutput, subagent, swarmBoard, agentTreeBoard, workflow uint64
+	}
+	revs := func() watchRevs {
 		r, _, _ := conv.Versions()
-		return r.Watched
+		return watchRevs{r.TaskOutput, r.Subagent, r.SwarmBoard, r.AgentTreeBoard, r.Workflow}
+	}
+	diff := func(before, after watchRevs) watchRevs {
+		return watchRevs{
+			taskOutput:     after.taskOutput - before.taskOutput,
+			subagent:       after.subagent - before.subagent,
+			swarmBoard:     after.swarmBoard - before.swarmBoard,
+			agentTreeBoard: after.agentTreeBoard - before.agentTreeBoard,
+			workflow:       after.workflow - before.workflow,
+		}
+	}
+	step := func(what string, want watchRevs, fn func()) {
+		t.Helper()
+		before := revs()
+		fn()
+		if got := diff(before, revs()); got != want {
+			t.Fatalf("%s：delta=%+v，要=%+v", what, got, want)
+		}
 	}
 
-	// 未订阅任何扩展时，conv.state 的 tasks/swarm/agent_tree 变化不推进 Watched。
-	base := rev()
-	client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,"tasks":[{"id":"t1","state":"running"}]}`))
-	if got := rev(); got != base {
-		t.Fatalf("未订阅时 conv.state 不应递增 Watched：before=%d after=%d", base, got)
-	}
+	// 未订阅任何扩展时，conv.state 的 tasks/swarm/agent_tree 变化不推进任何订阅序号。
+	step("未订阅 conv.state.tasks", watchRevs{}, func() {
+		client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,"tasks":[{"id":"t1","state":"running"}]}`))
+	})
 
-	// 仅订阅 OutputTarget 时，conv.state.tasks 不推进 Watched；conv.task_output 推进 Watched。
+	// 仅订阅 OutputTarget 时，conv.state.tasks 不推进；conv.task_output 只推进 TaskOutput。
 	if err := conv.Watch(ctx, OutputTarget("t1"), true); err != nil {
 		t.Fatal(err)
 	}
-	client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,"tasks":[{"id":"t1","state":"completed"}]}`))
-	if got := rev(); got != base {
-		t.Fatalf("仅订阅 OutputTarget 时 conv.state.tasks 不应递增 Watched：before=%d after=%d", base, got)
-	}
-	client.Handle(line(`{"type":"conv.task_output","conv":"w1","task":"t1","text":"hi\n"}`))
-	afterOut := rev()
-	if afterOut <= base {
-		t.Fatalf("conv.task_output 应递增 Watched：before=%d after=%d", base, afterOut)
-	}
+	step("仅订阅 OutputTarget conv.state.tasks", watchRevs{}, func() {
+		client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,"tasks":[{"id":"t1","state":"completed"}]}`))
+	})
+	step("conv.task_output", watchRevs{taskOutput: 1}, func() {
+		client.Handle(line(`{"type":"conv.task_output","conv":"w1","task":"t1","text":"hi\n"}`))
+	})
 	if err := conv.Watch(ctx, OutputTarget("t1"), false); err != nil {
 		t.Fatal(err)
 	}
 
-	// 订阅 SubagentTarget 时，conv.subagent 与 conv.state.tasks 均推进 Watched。
+	// 订阅 SubagentTarget 时，conv.subagent 与 conv.state.tasks 均只推进 Subagent。
 	if err := conv.Watch(ctx, SubagentTarget("tu1"), true); err != nil {
 		t.Fatal(err)
 	}
-	client.Handle(line(`{"type":"conv.subagent","conv":"w1","tool_use_id":"tu1","full":true,"items":[]}`))
-	afterSub := rev()
-	if afterSub <= afterOut {
-		t.Fatalf("conv.subagent 应递增 Watched：before=%d after=%d", afterOut, afterSub)
-	}
-	client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,"tasks":[{"id":"tu1","type":"local_agent","state":"failed","error":"boom"}]}`))
-	afterSubState := rev()
-	if afterSubState <= afterSub {
-		t.Fatalf("订阅 SubagentTarget 时 conv.state.tasks 应递增 Watched：before=%d after=%d", afterSub, afterSubState)
-	}
+	step("conv.subagent", watchRevs{subagent: 1}, func() {
+		client.Handle(line(`{"type":"conv.subagent","conv":"w1","tool_use_id":"tu1","full":true,"items":[]}`))
+	})
+	step("订阅 SubagentTarget conv.state.tasks", watchRevs{subagent: 1}, func() {
+		client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,"tasks":[{"id":"tu1","type":"local_agent","state":"failed","error":"boom"}]}`))
+	})
 	if err := conv.Watch(ctx, SubagentTarget("tu1"), false); err != nil {
 		t.Fatal(err)
 	}
 
-	// 订阅 SwarmTarget 时，首份 conv.swarm 到达前 conv.state.swarm 推进 Watched；Loaded 后由 conv.swarm 驱动。
+	// 订阅 SwarmTarget 时，首份 conv.swarm 到达前 conv.state.swarm 只推进 SwarmBoard；Loaded 后由 conv.swarm 驱动。
 	if err := conv.Watch(ctx, SwarmTarget(), true); err != nil {
 		t.Fatal(err)
 	}
-	client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,"swarm":{"id":"sw1","workingCount":1}}`))
-	afterSwarmFallback := rev()
-	if afterSwarmFallback <= afterSubState {
-		t.Fatalf("SwarmBoard 未 Loaded 时 conv.state.swarm 应递增 Watched：before=%d after=%d", afterSubState, afterSwarmFallback)
-	}
-	client.Handle(line(`{"type":"conv.swarm","conv":"w1","full":true,"id":"sw1","head":1,"total":1}`))
-	afterSwarmPush := rev()
-	if afterSwarmPush <= afterSwarmFallback {
-		t.Fatalf("conv.swarm 应递增 Watched：before=%d after=%d", afterSwarmFallback, afterSwarmPush)
-	}
-	client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,"swarm":{"id":"sw1","workingCount":2}}`))
-	if got := rev(); got != afterSwarmPush {
-		t.Fatalf("SwarmBoard 已 Loaded 后 conv.state.swarm 不应重复递增 Watched：before=%d after=%d", afterSwarmPush, got)
-	}
+	step("SwarmBoard 未 Loaded 时 conv.state.swarm", watchRevs{swarmBoard: 1}, func() {
+		client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,"swarm":{"id":"sw1","workingCount":1}}`))
+	})
+	step("conv.swarm", watchRevs{swarmBoard: 1}, func() {
+		client.Handle(line(`{"type":"conv.swarm","conv":"w1","full":true,"id":"sw1","head":1,"total":1}`))
+	})
+	step("SwarmBoard 已 Loaded 后 conv.state.swarm", watchRevs{}, func() {
+		client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,"swarm":{"id":"sw1","workingCount":2}}`))
+	})
 	if err := conv.Watch(ctx, SwarmTarget(), false); err != nil {
 		t.Fatal(err)
 	}
 
-	// 订阅 AgentTreeTarget 时，首份 conv.agent_tree 到达前看板按 conv.state 垫着，process 变更推进 Watched，任务变化与它无关。
+	// 订阅 AgentTreeTarget 时，首份 conv.agent_tree 到达前看板按 conv.state 垫着，process 变更只推进 AgentTreeBoard。
 	if err := conv.Watch(ctx, AgentTreeTarget(), true); err != nil {
 		t.Fatal(err)
 	}
-	client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,"tasks":[{"id":"wf1","type":"local_workflow","state":"running"}]}`))
-	if got := rev(); got != afterSwarmPush {
-		t.Fatalf("执行树看板不读任务：before=%d after=%d", afterSwarmPush, got)
+	step("执行树看板不读任务", watchRevs{}, func() {
+		client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,"tasks":[{"id":"wf1","type":"local_workflow","state":"running"}]}`))
+	})
+	step("订阅 AgentTreeTarget 时 process 变化", watchRevs{agentTreeBoard: 1}, func() {
+		client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,"process":true}`))
+	})
+
+	// 同时订阅全部 5 类目标时，各自推送和状态变化只推进受影响的序号，互不牵连。
+	for _, target := range []Target{OutputTarget("t1"), SubagentTarget("tu1"), SwarmTarget(), WorkflowTarget("wf1")} {
+		if err := conv.Watch(ctx, target, true); err != nil {
+			t.Fatal(err)
+		}
 	}
-	client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,"process":true}`))
-	if got := rev(); got <= afterSwarmPush {
-		t.Fatalf("订阅 AgentTreeTarget 时 process 变化应递增 Watched：before=%d after=%d", afterSwarmPush, got)
-	}
+	// 先推一份基线执行树，让执行树看板和工作流页都完成首次加载。
+	step("全订阅下首份 conv.agent_tree 基线", watchRevs{agentTreeBoard: 1, workflow: 1}, func() {
+		client.Handle(line(`{"type":"conv.agent_tree","conv":"w1","sessionId":"s1","nodes":[
+			{"id":"n1","depth":1,"status":"running","activity":"init"},
+			{"id":"wf1","depth":1,"typeName":"workflow","status":"running"},
+			{"id":"a1","parentId":"wf1","depth":2,"status":"running","activity":"init"}]}`))
+	})
+	step("全订阅下 conv.task_output", watchRevs{taskOutput: 1}, func() {
+		client.Handle(line(`{"type":"conv.task_output","conv":"w1","task":"t1","text":"only-out\n"}`))
+	})
+	step("全订阅下 conv.subagent", watchRevs{subagent: 1}, func() {
+		client.Handle(line(`{"type":"conv.subagent","conv":"w1","tool_use_id":"tu1","full":true,"items":[]}`))
+	})
+	step("全订阅下 conv.swarm", watchRevs{swarmBoard: 1}, func() {
+		client.Handle(line(`{"type":"conv.swarm","conv":"w1","full":true,"id":"sw1","head":2,"total":2}`))
+	})
+	step("全订阅下 conv.agent_tree 仅变更普通节点", watchRevs{agentTreeBoard: 1}, func() {
+		client.Handle(line(`{"type":"conv.agent_tree","conv":"w1","sessionId":"s1","nodes":[
+			{"id":"n1","depth":1,"status":"running","activity":"step2"},
+			{"id":"wf1","depth":1,"typeName":"workflow","status":"running"},
+			{"id":"a1","parentId":"wf1","depth":2,"status":"running","activity":"init"}]}`))
+	})
+	step("全订阅下 conv.agent_tree 仅变更工作流子代理", watchRevs{workflow: 1}, func() {
+		client.Handle(line(`{"type":"conv.agent_tree","conv":"w1","sessionId":"s1","nodes":[
+			{"id":"n1","depth":1,"status":"running","activity":"step2"},
+			{"id":"wf1","depth":1,"typeName":"workflow","status":"running"},
+			{"id":"a1","parentId":"wf1","depth":2,"status":"running","activity":"done"}]}`))
+	})
+	step("全订阅下 conv.state.tasks 仅变更无关任务", watchRevs{subagent: 1}, func() {
+		client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,"tasks":[{"id":"wf1","type":"local_workflow","state":"running"},{"id":"other","state":"running"}]}`))
+	})
+	step("全订阅下 conv.state.swarm（看板已 Loaded）", watchRevs{subagent: 1}, func() {
+		client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,"swarm":{"id":"sw1","workingCount":3}}`))
+	})
 }

@@ -781,7 +781,7 @@ class HubChatDecoderTest {
         val fullChat =
             HubChatDecoder.decodeDelta(
                     delta(
-                        """{"conv_id":"r1/w1","backend":"r1","key":"c1","title":"新对话","untitled":true,"connected":true,"active_tasks":3,"watched_rev":7,"background":{"active":true,"running":3,"rest":3,"total":5,"hasEntries":true,"agentsOnly":false,"tone":"warning","activity":"初版实现 · 运行测试"},""" +
+                        """{"conv_id":"r1/w1","backend":"r1","key":"c1","title":"新对话","untitled":true,"connected":true,"active_tasks":3,"task_output_rev":3,"subagent_rev":5,"swarm_board_rev":7,"agent_tree_board_rev":11,"workflow_rev":13,"background":{"active":true,"running":3,"rest":3,"total":5,"hasEntries":true,"agentsOnly":false,"tone":"warning","activity":"初版实现 · 运行测试"},""" +
                             """"agent_tree":{"mode":"boost","boostKind":"coding","title":"深度编码","hasNonSwarm":true,""" +
                             """"totalNodes":4,"activeCount":2,"alertCount":1,"activeLabel":"初版实现","activeAction":"运行测试",""" +
                             """"roots":[{"id":"n-root","typeName":"DeepCoder","role":"DeepCoder","status":"running","ongoing":true,"activity":"运行测试","activeCount":2,"startedAt":1767225600000,"statusText":"运行中","tone":"running","stageKind":"coordinator"},{"id":"n-done","status":"running","killed":true,"endedAt":1767225601000,"statusText":"已终止","groupStatusText":"已终止","tone":"disabled"}],""" +
@@ -795,7 +795,11 @@ class HubChatDecoderTest {
                 .single()
         assertTrue(conv.applyHubProjection(fullChat))
         assertEquals(3, conv.backgroundTasks)
-        assertEquals(7L, conv.view.state.watchedRev)
+        assertEquals(3L, conv.view.state.taskOutputRev)
+        assertEquals(5L, conv.view.state.subagentRev)
+        assertEquals(7L, conv.view.state.swarmBoardRev)
+        assertEquals(11L, conv.view.state.agentTreeBoardRev)
+        assertEquals(13L, conv.view.state.workflowRev)
         assertTrue("占位标题带 untitled", conv.untitled)
         assertEquals(
             BackgroundStatus(
@@ -835,7 +839,7 @@ class HubChatDecoderTest {
         val slim =
             HubChatDecoder.decodeDelta(
                     delta(
-                        """{"conv_id":"r1/w1","backend":"r1","key":"c1","connected":true,"active_tasks":3,"watched_rev":8}""",
+                        """{"conv_id":"r1/w1","backend":"r1","key":"c1","connected":true,"active_tasks":3,"task_output_rev":4,"subagent_rev":6,"swarm_board_rev":8,"agent_tree_board_rev":12,"workflow_rev":14}""",
                     ),
                 )
                 .conversations
@@ -843,7 +847,11 @@ class HubChatDecoderTest {
         assertTrue(ChatOmittedField.AgentTree in slim.omittedFields)
         assertTrue(conv.applyHubProjection(slim))
         assertEquals("深度编码", conv.agentTree?.title)
-        assertEquals(8L, conv.view.state.watchedRev)
+        assertEquals(4L, conv.view.state.taskOutputRev)
+        assertEquals(6L, conv.view.state.subagentRev)
+        assertEquals(8L, conv.view.state.swarmBoardRev)
+        assertEquals(12L, conv.view.state.agentTreeBoardRev)
+        assertEquals(14L, conv.view.state.workflowRev)
 
         val cleared =
             HubChatDecoder.decodeDelta(

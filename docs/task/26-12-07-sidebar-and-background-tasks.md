@@ -23,7 +23,7 @@
 
 ## 清理 Android 后台扩展状态兜底
 
-- **现状**：已完成（`3e4011d62`），统一由全量快照或 `watchedRev` 变化触发刷新。
+- **现状**：已完成（`3e4011d62`），现已按目标拆分为 `taskOutputRev`、`subagentRev`、`swarmBoardRev`、`agentTreeBoardRev` 与 `workflowRev`，统一由全量快照或对应序号变化触发刷新。
 - **验收**：`hub/chat`、`hub/mobile` 与 Android `HubWatchedExtrasRefreshTest` 单元测试全部通过。
 
 ## 侧栏与后台任务文案表收敛

@@ -915,7 +915,7 @@ func (c *Conversation) followAgentTreeLocked(source agentTreeSource) bool {
 	}
 	next := source.board(rev)
 	c.watched[target] = &next
-	c.revs.Watched++
+	c.revs.AgentTreeBoard++
 	return true
 }
 

@@ -82,8 +82,14 @@ internal constructor(
 
     private val watchedTasks = ConcurrentHashMap.newKeySet<String>()
     private val watchedSubagents = ConcurrentHashMap.newKeySet<String>()
-    private val extrasRefreshPending = AtomicBoolean(false)
-    private val pendingExtrasTarget = AtomicReference<Conversation?>(null)
+    private val taskOutputRefresher =
+        WatchedSetRefresher(watchedTasks) { client, target, id ->
+            fetchTaskOutput(client, target, id)
+        }
+    private val subagentRefresher =
+        WatchedSetRefresher(watchedSubagents) { client, target, id ->
+            fetchSubagent(client, target, id)
+        }
     private val swarmBoard = WatchedBoard("swarm", fetch = ::fetchSwarmNow)
     private val agentTreeBoard = WatchedBoard("agent_tree", fetch = ::fetchAgentTreeNow)
     private val workflowBoard = WatchedBoard("workflow", perItem = true, fetch = ::fetchWorkflowNow)
@@ -1219,22 +1225,32 @@ internal constructor(
             handleRemovedConvIds(patch.removedConvIds)
         }
         val current = conversations?.current
-        var currentExtrasChanged = false
-        var currentWorkflowChanged = false
+        var taskOutputChanged = false
+        var subagentChanged = false
+        var swarmBoardChanged = false
+        var agentTreeBoardChanged = false
+        var workflowChanged = false
         for (chat in patch.conversations) {
             val target = resolveOrCreateProjectionTarget(chat) ?: continue
             val prev = target.conv.view.state
             if (!applyProjectionOrResync(seq, patch, target, chat)) return
             if (target.conv !== current) continue
             val next = target.conv.view.state
-            if (patch.full || next.watchedRev != prev.watchedRev) currentExtrasChanged = true
-            if (patch.full || next.workflowRev != prev.workflowRev) currentWorkflowChanged = true
+            if (patch.full || next.taskOutputRev != prev.taskOutputRev) taskOutputChanged = true
+            if (patch.full || next.subagentRev != prev.subagentRev) subagentChanged = true
+            if (patch.full || next.swarmBoardRev != prev.swarmBoardRev) swarmBoardChanged = true
+            if (patch.full || next.agentTreeBoardRev != prev.agentTreeBoardRev) {
+                agentTreeBoardChanged = true
+            }
+            if (patch.full || next.workflowRev != prev.workflowRev) workflowChanged = true
         }
         if (current == null) return
-        if (currentExtrasChanged) refreshWatchedExtras(current)
-        if (currentWorkflowChanged) {
-            runtime.binding.running?.let { workflowBoard.refresh(it, current) }
-        }
+        val client = runtime.binding.running ?: return
+        if (taskOutputChanged) taskOutputRefresher.refresh(current)
+        if (subagentChanged) subagentRefresher.refresh(current)
+        if (swarmBoardChanged) swarmBoard.refresh(client, current)
+        if (agentTreeBoardChanged) agentTreeBoard.refresh(client, current)
+        if (workflowChanged) workflowBoard.refresh(client, current)
     }
 
     private fun trackServerConvIds(patch: HubChatPatch) {
@@ -1376,54 +1392,50 @@ internal constructor(
         }
     }
 
-    private fun refreshWatchedExtras(target: Conversation) {
-        val client = runtime.binding.running ?: return
-        if (watchedTasks.isNotEmpty() || watchedSubagents.isNotEmpty()) {
-            scheduleExtrasRefresh(target)
+    private inner class WatchedSetRefresher(
+        private val items: Set<String>,
+        private val fetchItem: (HubTransport, Conversation, String) -> Unit,
+    ) {
+        private val pending = AtomicBoolean(false)
+        private val pendingTarget = AtomicReference<Conversation?>(null)
+
+        fun refresh(target: Conversation) {
+            if (runtime.closed.get() || items.isEmpty()) return
+            pendingTarget.set(target)
+            if (!pending.compareAndSet(false, true)) return
+            dispatchNext()
         }
-        swarmBoard.refresh(client, target)
-        agentTreeBoard.refresh(client, target)
-    }
 
-    private fun scheduleExtrasRefresh(target: Conversation) {
-        if (runtime.closed.get()) return
-        pendingExtrasTarget.set(target)
-        if (!extrasRefreshPending.compareAndSet(false, true)) return
-        dispatchNextExtrasRefresh()
-    }
-
-    private fun dispatchNextExtrasRefresh() {
-        val target = pendingExtrasTarget.getAndSet(null)
-        if (target == null || runtime.closed.get()) {
-            extrasRefreshPending.set(false)
-            return
+        private fun dispatchNext() {
+            val target = pendingTarget.getAndSet(null)
+            if (target == null || runtime.closed.get()) {
+                pending.set(false)
+                return
+            }
+            val queued = runtime.executeTracked(laneFor(target)) { runOnce(target) }
+            if (!queued) pending.set(false)
         }
-        val queued = runtime.executeTracked(laneFor(target)) { runExtrasRefreshOnce(target) }
-        if (!queued) extrasRefreshPending.set(false)
-    }
 
-    private fun runExtrasRefreshOnce(target: Conversation) {
-        try {
-            if (runtime.closed.get()) return
-            val client = runtime.binding.running ?: return
-            watchedTasks.toList().forEach { fetchTaskOutput(client, target, it) }
-            watchedSubagents.toList().forEach { fetchSubagent(client, target, it) }
-        } finally {
-            val hasPending =
-                pendingExtrasTarget.get() != null &&
-                    !runtime.closed.get() &&
-                    (watchedTasks.isNotEmpty() || watchedSubagents.isNotEmpty())
-            if (hasPending) {
-                dispatchNextExtrasRefresh()
-            } else {
-                extrasRefreshPending.set(false)
-                if (
-                    pendingExtrasTarget.get() != null &&
-                        !runtime.closed.get() &&
-                        (watchedTasks.isNotEmpty() || watchedSubagents.isNotEmpty()) &&
-                        extrasRefreshPending.compareAndSet(false, true)
-                ) {
-                    dispatchNextExtrasRefresh()
+        private fun runOnce(target: Conversation) {
+            try {
+                if (runtime.closed.get()) return
+                val client = runtime.binding.running ?: return
+                items.toList().forEach { fetchItem(client, target, it) }
+            } finally {
+                val hasPending =
+                    pendingTarget.get() != null && !runtime.closed.get() && items.isNotEmpty()
+                if (hasPending) {
+                    dispatchNext()
+                } else {
+                    pending.set(false)
+                    if (
+                        pendingTarget.get() != null &&
+                            !runtime.closed.get() &&
+                            items.isNotEmpty() &&
+                            pending.compareAndSet(false, true)
+                    ) {
+                        dispatchNext()
+                    }
                 }
             }
         }
