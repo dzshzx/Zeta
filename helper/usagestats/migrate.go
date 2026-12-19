@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/accounts/agy"
@@ -20,6 +19,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/accounts/slotstore"
 	"github.com/dzshzx/Zeta/helper/acctlog"
 	"github.com/dzshzx/Zeta/helper/atomicfile"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/reading"
 )
 
@@ -170,18 +170,7 @@ func lockUsageDir(dataDir string) (func(), error) {
 	if err := os.MkdirAll(dataDir, 0o755); err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(filepath.Join(dataDir, "usage.lock"), os.O_RDWR|os.O_CREATE, 0o644)
-	if err != nil {
-		return nil, err
-	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
-		_ = f.Close()
-		return nil, err
-	}
-	return func() {
-		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
-		_ = f.Close()
-	}, nil
+	return fsutil.LockFile(filepath.Join(dataDir, "usage.lock"))
 }
 
 // migrationHome 在 DataDir 位于当前用户 HOME 下、或显式经 AGENT_USAGE_DATA_DIR 外置配置时返回 home；

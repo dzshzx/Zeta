@@ -19,11 +19,11 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/acctlog"
 	"github.com/dzshzx/Zeta/helper/atomicfile"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
 const (
@@ -314,14 +314,11 @@ func Append(dir string, e Entry, now time.Time) (recorded bool, err error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return false, err
 	}
-	lock, err := os.OpenFile(filepath.Join(dir, "rate-limits.lock"), os.O_RDWR|os.O_CREATE, 0o644)
+	unlock, err := fsutil.LockFile(filepath.Join(dir, "rate-limits.lock"))
 	if err != nil {
 		return false, err
 	}
-	defer lock.Close()
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
-		return false, err
-	}
+	defer unlock()
 	state := StatePath(dir, tool, acct, limitID, winMins)
 	last, err := readLastState(dir, state, tool, acct, limitID, winMins)
 	if err != nil {
