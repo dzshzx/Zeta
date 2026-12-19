@@ -197,20 +197,27 @@ func (s *Store) DeleteSkill(name string) error {
 	if err := s.checkSkillName(name); err != nil {
 		return err
 	}
-	path := s.skillsRoot() + "/" + name
-	st, err := os.Lstat(path)
-	switch {
-	case err != nil:
-		return locales.Err("cfgSkillNotFound")
-	case st.Mode()&os.ModeSymlink != 0:
-		err = os.Remove(path)
-	case st.IsDir():
-		err = os.RemoveAll(path)
-	default:
-		return locales.Err("cfgSkillNotFound")
-	}
+	root := s.skillsRoot()
+	err := withConfigLock(s.Home(), root, func() error {
+		path := root + "/" + name
+		st, err := os.Lstat(path)
+		switch {
+		case err != nil:
+			return locales.Err("cfgSkillNotFound")
+		case st.Mode()&os.ModeSymlink != 0:
+			err = os.Remove(path)
+		case st.IsDir():
+			err = os.RemoveAll(path)
+		default:
+			return locales.Err("cfgSkillNotFound")
+		}
+		if err != nil {
+			return locales.Err("cfgDeleteFailed", "reason", pathReason(err))
+		}
+		return nil
+	})
 	if err != nil {
-		return locales.Err("cfgDeleteFailed", "reason", pathReason(err))
+		return err
 	}
 	if !s.spec.Caps().SkillToggle || s.spec.memorySkills.cleanSkillConfig == nil {
 		return nil
@@ -235,48 +242,59 @@ func (s *Store) ImportSkill(fileName string, zipData []byte, replace bool) (Skil
 		return SkillImport{}, err
 	}
 	root := s.skillsRoot()
-	dest := root + "/" + pkg.name
-	_, statErr := os.Lstat(dest)
-	if statErr == nil && !replace {
-		out := SkillImport{Name: pkg.name, Exists: true}
-		if head, _, ok := readHead(dest+"/SKILL.md", 8192); ok {
-			text, _, _ := splitFront(string(head))
-			out.ExistingDescription = parseFront(text).get("description")
+	var out SkillImport
+	err = withConfigLock(s.Home(), root, func() error {
+		dest := root + "/" + pkg.name
+		_, statErr := os.Lstat(dest)
+		if statErr == nil && !replace {
+			out = SkillImport{Name: pkg.name, Exists: true}
+			if head, _, ok := readHead(dest+"/SKILL.md", 8192); ok {
+				text, _, _ := splitFront(string(head))
+				out.ExistingDescription = parseFront(text).get("description")
+			}
+			return nil
 		}
-		return out, nil
-	}
-	if err := os.MkdirAll(root, 0o777); err != nil {
-		return SkillImport{}, locales.Err("cfgMkdirFailed", "reason", pathReason(err))
-	}
-	stage, err := os.MkdirTemp(filepath.Dir(root), ".zeta-skill-")
+		if err := os.MkdirAll(root, 0o777); err != nil {
+			return locales.Err("cfgMkdirFailed", "reason", pathReason(err))
+		}
+		stage, err := os.MkdirTemp(filepath.Dir(root), ".zeta-skill-")
+		if err != nil {
+			return locales.Err("cfgMkdirFailed", "reason", pathReason(err))
+		}
+		defer os.RemoveAll(stage)
+		if err := os.Chmod(stage, 0o755); err != nil {
+			return locales.Err("cfgMkdirFailed", "reason", pathReason(err))
+		}
+		if err := pkg.unpack(stage); err != nil {
+			return err
+		}
+		replaced := statErr == nil
+		old := ""
+		if replaced {
+			old = stage + ".old"
+			if err := os.Rename(dest, old); err != nil {
+				return locales.Err("cfgSkillReplaceOld")
+			}
+			defer os.RemoveAll(old)
+		}
+		if err := os.Rename(stage, dest); err != nil {
+			if old != "" {
+				_ = os.Rename(old, dest)
+			}
+			return locales.Err("cfgSkillReplaceNew")
+		}
+		out = SkillImport{Name: pkg.name, Replaced: replaced}
+		return nil
+	})
 	if err != nil {
-		return SkillImport{}, locales.Err("cfgMkdirFailed", "reason", pathReason(err))
-	}
-	defer os.RemoveAll(stage)
-	if err := os.Chmod(stage, 0o755); err != nil {
-		return SkillImport{}, locales.Err("cfgMkdirFailed", "reason", pathReason(err))
-	}
-	if err := pkg.unpack(stage); err != nil {
 		return SkillImport{}, err
 	}
-	replaced := statErr == nil
-	old := ""
-	if replaced {
-		old = stage + ".old"
-		if err := os.Rename(dest, old); err != nil {
-			return SkillImport{}, locales.Err("cfgSkillReplaceOld")
-		}
-		defer os.RemoveAll(old)
+	if out.Exists {
+		return out, nil
 	}
-	if err := os.Rename(stage, dest); err != nil {
-		if old != "" {
-			_ = os.Rename(old, dest)
-		}
-		return SkillImport{}, locales.Err("cfgSkillReplaceNew")
-	}
-	enabled := true
+	out.Enabled = true
 	if s.spec.memorySkills.skillEnabled != nil {
-		enabled = s.spec.memorySkills.skillEnabled(s, pkg.name)
+		out.Enabled = s.spec.memorySkills.skillEnabled(s, pkg.name)
 	}
-	return SkillImport{Name: pkg.name, Replaced: replaced, Enabled: enabled}, nil
+	return out, nil
 }

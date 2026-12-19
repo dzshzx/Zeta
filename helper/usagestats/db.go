@@ -9,8 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	_ "modernc.org/sqlite"
 )
 
@@ -58,14 +58,11 @@ func openDB(dataDir string) (*DB, error) {
 	if err := os.MkdirAll(dataDir, 0o755); err != nil {
 		return nil, err
 	}
-	lock, err := os.OpenFile(filepath.Join(dataDir, "usage.lock"), os.O_RDWR|os.O_CREATE, 0o644)
+	unlock, err := fsutil.LockFile(filepath.Join(dataDir, "usage.lock"))
 	if err != nil {
 		return nil, err
 	}
-	defer lock.Close()
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
-		return nil, err
-	}
+	defer unlock()
 	path := filepath.Join(dataDir, "usage.db")
 	_, existedErr := os.Stat(path)
 	existed := existedErr == nil
