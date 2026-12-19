@@ -7,9 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -58,6 +60,23 @@ func (c Call) Str(key string) string { s, _ := c.Params[key].(string); return s 
 func (c Call) Strs(key string) []string {
 	v, _ := c.Params[key].([]string)
 	return v
+}
+
+// Uint64 是参数 key 的正无符号整数值（兼容内存传入的 uint64/int 与 JSON 解码的 float64）；缺失或非正数返回 0。
+func (c Call) Uint64(key string) uint64 {
+	switch n := c.Params[key].(type) {
+	case uint64:
+		return n
+	case int:
+		if n > 0 {
+			return uint64(n)
+		}
+	case float64:
+		if n > 0 {
+			return uint64(n)
+		}
+	}
+	return 0
 }
 
 // JSON 是参数的 JSON，键按字母排好。
@@ -318,6 +337,95 @@ func Recorded(name, conv string) []string {
 
 // RecordedConv 是录的时候的对话名。
 const RecordedConv = "w1"
+
+type recordedFrame struct {
+	raw    string
+	typ    string
+	fields map[string]json.RawMessage
+}
+
+var recordedFrameCache sync.Map // name -> []recordedFrame
+
+func parsedRecorded(name string) []recordedFrame {
+	if v, ok := recordedFrameCache.Load(name); ok {
+		return v.([]recordedFrame)
+	}
+	data, err := recorded.ReadFile("recorded/" + name + ".jsonl")
+	if err != nil {
+		panic(err)
+	}
+	var frames []recordedFrame
+	for _, line := range strings.Split(string(data), "\n") {
+		if line == "" {
+			continue
+		}
+		f := recordedFrame{raw: line}
+		var fields map[string]json.RawMessage
+		if json.Unmarshal([]byte(line), &fields) == nil {
+			f.fields = fields
+			_ = json.Unmarshal(fields["type"], &f.typ)
+		}
+		frames = append(frames, f)
+	}
+	actual, _ := recordedFrameCache.LoadOrStore(name, frames)
+	return actual.([]recordedFrame)
+}
+
+// OpenRecorded 按真实核心的 conv.open 协议回放录音：接着旧会话打开时推冷客户端首次打开已有会话录的 history（含完整历史），
+// 新对话推 open；并按本次请求回显 conv、session、slot 与 fence，避免多轮切换时旧 fence 被栅栏丢弃或覆写会话编号。
+func OpenRecorded(c Call) []string {
+	sid := c.Str("session")
+	name := "open"
+	if sid != "" {
+		name = "history"
+	}
+	frames := parsedRecorded(name)
+	convRaw, _ := json.Marshal(c.Conv())
+	var sidRaw, slotRaw, fenceRaw json.RawMessage
+	if sid != "" {
+		sidRaw, _ = json.Marshal(sid)
+	}
+	if slot := c.Str("slot"); slot != "" {
+		slotRaw, _ = json.Marshal(slot)
+	}
+	if fence := c.Uint64("fence"); fence > 0 {
+		fenceRaw = strconv.AppendUint(nil, fence, 10)
+	}
+
+	out := make([]string, 0, len(frames))
+	for _, f := range frames {
+		if f.fields == nil {
+			out = append(out, f.raw)
+			continue
+		}
+		msg := maps.Clone(f.fields)
+		msg["conv"] = convRaw
+		switch f.typ {
+		case "conv.state":
+			if sidRaw != nil {
+				msg["session"] = sidRaw
+			}
+		case "conv.items":
+			if slotRaw != nil {
+				msg["slot"] = slotRaw
+			} else {
+				delete(msg, "slot")
+			}
+			if fenceRaw != nil {
+				msg["fence"] = fenceRaw
+			} else {
+				delete(msg, "fence")
+			}
+		}
+		b, err := json.Marshal(msg)
+		if err != nil {
+			out = append(out, f.raw)
+			continue
+		}
+		out = append(out, string(b))
+	}
+	return out
+}
 
 // Upload 见 hub.Files：不连设备，内容读进 Uploaded，路径照真的格式编（/home/<名字>/.cache/zeta/files/<序号>/<名字>）。
 func (d *Devices) Upload(_ context.Context, h sshlink.Host, u host.Upload, progress func(int64)) (string, error) {
