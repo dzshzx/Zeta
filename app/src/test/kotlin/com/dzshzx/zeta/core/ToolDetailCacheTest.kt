@@ -237,4 +237,23 @@ class ToolDetailCacheTest {
             errNotice.isCompaction,
         )
     }
+
+    @Test
+    fun degradedDetailIsNotCached() {
+        val cache = ToolDetailCache()
+        val key =
+            ToolDetailCacheKey(
+                langTag = "zh-Hans",
+                subagentId = "",
+                stepId = "read-degraded",
+                promptId = "",
+                resultInDetail = true,
+                detailVer = "v1",
+                full = false,
+            )
+        cache.put(key, ToolDetailData(text = "{\"path\":\"/secret\"}", degraded = true))
+        assertNull("degraded detail must never enter ToolDetailCache", cache.get(key))
+        assertEquals(0, cache.entryCount)
+        assertEquals(0L, cache.sizeBytes)
+    }
 }

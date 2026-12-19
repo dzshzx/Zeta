@@ -56,15 +56,25 @@ type Hub struct {
 	notifMu sync.Mutex
 	cacheMu sync.Mutex
 
-	mu           sync.Mutex
-	providers    map[string]*deviceProvider
-	clientDevice map[*core.Client]string
-	regOrder     []string
-	lastDeviceID string
-	slotGen      map[string]uint64
-	cachePtrGen  uint64
-	seq          uint64
-	pending      map[string]*pendingCall
+	mu            sync.Mutex
+	providers     map[string]*deviceProvider
+	clientDevice  map[*core.Client]string
+	lastSnapshots map[string]ToolCache
+	regOrder      []string
+	lastDeviceID  string
+	slotGen       map[string]uint64
+	cachePtrGen   uint64
+	seq           uint64
+	pending       map[string]*pendingCall
+}
+
+// memoryDeviceKey 构造无损的内存设备索引键（仅小写与去首尾空白，空则回退 "default"），避免标点差异设备在内存中互相覆盖。
+func memoryDeviceKey(id string) string {
+	k := strings.ToLower(strings.TrimSpace(id))
+	if k == "" {
+		return "default"
+	}
+	return k
 }
 
 type deviceProvider struct {
@@ -84,15 +94,16 @@ func New(opts Options) *Hub {
 		name = "zeta"
 	}
 	return &Hub{
-		zetaName:     name,
-		cachePath:    opts.CachePath,
-		dataDir:      opts.DataDir,
-		lookup:       opts.Lookup,
-		now:          time.Now,
-		providers:    map[string]*deviceProvider{},
-		clientDevice: map[*core.Client]string{},
-		slotGen:      map[string]uint64{},
-		pending:      map[string]*pendingCall{},
+		zetaName:      name,
+		cachePath:     opts.CachePath,
+		dataDir:       opts.DataDir,
+		lookup:        opts.Lookup,
+		now:           time.Now,
+		providers:     map[string]*deviceProvider{},
+		clientDevice:  map[*core.Client]string{},
+		lastSnapshots: map[string]ToolCache{},
+		slotGen:       map[string]uint64{},
+		pending:       map[string]*pendingCall{},
 	}
 }
 
@@ -212,7 +223,7 @@ func (h *Hub) handleRegister(c *core.Client, raw []byte) (any, error) {
 		UpdatedAt:    h.now().UnixMilli(),
 	}
 
-	slotKey := SanitizeDeviceID(p.DeviceID)
+	slotKey := memoryDeviceKey(p.DeviceID)
 	var replaced []*pendingCall
 	h.mu.Lock()
 	h.cachePtrGen++
@@ -236,6 +247,7 @@ func (h *Hub) handleRegister(c *core.Client, raw []byte) (any, error) {
 		client:   c,
 		snapshot: snap,
 	}
+	h.lastSnapshots[slotKey] = snap
 	if c != nil {
 		h.clientDevice[c] = slotKey
 	}
@@ -305,7 +317,7 @@ func (h *Hub) allProvidersLocked() []*core.Client {
 
 func (h *Hub) resolveProviderLocked(wantDeviceID string) *deviceProvider {
 	if wantDeviceID != "" {
-		return h.providers[SanitizeDeviceID(wantDeviceID)]
+		return h.providers[memoryDeviceKey(wantDeviceID)]
 	}
 	if n := len(h.regOrder); n > 0 {
 		return h.providers[h.regOrder[n-1]]
@@ -379,6 +391,12 @@ func (h *Hub) handleTools(raw []byte) (any, error) {
 	lookupDeviceID := wantDeviceID
 	if lookupDeviceID == "" {
 		lookupDeviceID = h.lastDeviceID
+	}
+	if !hasSnap {
+		if prev, ok := h.lastSnapshots[memoryDeviceKey(lookupDeviceID)]; ok {
+			snap = prev
+			hasSnap = true
+		}
 	}
 	cachePath := h.cachePath
 	h.mu.Unlock()

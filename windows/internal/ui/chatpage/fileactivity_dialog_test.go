@@ -416,4 +416,74 @@ func TestFileActivityDialogSkipsCacheWhenDegradedOrLegacyFallback(t *testing.T) 
 		p.dialog.close()
 		p.src = savedSrc
 	})
+
+	// 3. 旧版 LoadToolDetail 适配器应标记 Degraded: true，绝不写入 ToolDetailStore 且不泄漏参数 JSON。
+	p.list.LoadToolDetailFull = nil
+	p.list.LoadToolDetail = func(stepID, locale string) (string, *items.Diff, error) {
+		return `{"path":"/home/box/web/legacy.go"}`, nil, nil
+	}
+	legacyStep := items.Step{
+		Kind:           items.Tool,
+		ID:             "read-legacy",
+		Name:           "Read",
+		Title:          "读 legacy.go",
+		Icon:           "code",
+		Path:           "/home/box/web/legacy.go",
+		Status:         items.ToolSuccess,
+		HasDetail:      true,
+		ResultInDetail: true,
+		FileActivity:   &items.FileActivity{Kind: items.FileActivityRead},
+	}
+	tester.Update(f.tt, func() {
+		p.src = nil
+		f.app.openFileActivityDialog(p, legacyStep, "")
+	})
+	if dlg := p.dialog.fileActivityState(); dlg == nil || !dlg.detail.Degraded {
+		t.Fatalf("旧版 LoadToolDetail 适配器应将结果标记为 Degraded=true：dlg=%+v", dlg)
+	}
+	f.see(t, locales.ChatFileActEmpty())
+	if f.tt.HasText(`{"path":"/home/box/web/legacy.go"}`) {
+		t.Fatalf("降级旧版结果不应把参数 JSON 渲染为正文：%q", f.tt.Texts())
+	}
+	legacyKey := chatview.ToolDetailKey{
+		Scope:          scope,
+		StepID:         "read-legacy",
+		Locale:         locale,
+		ResultInDetail: true,
+		Full:           true,
+	}
+	if _, ok := f.app.toolDetailStore.Get(legacyKey); ok {
+		t.Fatalf("旧版 LoadToolDetail 降级结果不应写入 ToolDetailStore")
+	}
+	tester.Update(f.tt, func() {
+		p.dialog.close()
+		p.src = savedSrc
+	})
+
+	// 4. 非降级且 View==nil 时应安全剥离 Head 并以等宽纯文本兜底显示，而不是误报 Empty。
+	p.list.LoadToolDetailFull = func(stepID, locale string, full bool) (chatview.ToolDetailValue, error) {
+		return chatview.ToolDetailValue{
+			Head: `{"path":"/home/box/web/raw.txt"}`,
+			Text: "{\"path\":\"/home/box/web/raw.txt\"}\n\nraw-fallback-line-1\nraw-fallback-line-2",
+		}, nil
+	}
+	rawStep := items.Step{
+		Kind:           items.Tool,
+		ID:             "read-raw-fallback",
+		Name:           "Read",
+		Title:          "读 raw.txt",
+		Icon:           "code",
+		Path:           "/home/box/web/raw.txt",
+		Status:         items.ToolSuccess,
+		HasDetail:      true,
+		ResultInDetail: true,
+		FileActivity:   &items.FileActivity{Kind: items.FileActivityRead},
+	}
+	tester.Update(f.tt, func() { f.app.openFileActivityDialog(p, rawStep, "") })
+	f.see(t, "raw-fallback-line-1")
+	f.see(t, "raw-fallback-line-2")
+	if f.tt.HasText(`{"path":"/home/box/web/raw.txt"}`) {
+		t.Fatalf("L3 纯文本兜底不应泄漏 Head：%q", f.tt.Texts())
+	}
+	tester.Update(f.tt, func() { p.dialog.close() })
 }

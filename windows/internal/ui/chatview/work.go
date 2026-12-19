@@ -681,7 +681,7 @@ type DetailEntry struct {
 func (e *DetailEntry) staleWhenUpdated() bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return e.done && (e.err != nil || e.wasRunning)
+	return e.done && (e.err != nil || e.val.Degraded || e.wasRunning)
 }
 
 func (e *DetailEntry) compatible(detailVer string, running bool) bool {
@@ -716,7 +716,7 @@ func (e *DetailEntry) reuseValue(id, locale, detailVer string, running bool, now
 	if !done {
 		return ToolDetailValue{}, true, true
 	}
-	if err != nil {
+	if err != nil || val.Degraded {
 		if nowFn == nil {
 			nowFn = time.Now
 		}
@@ -725,7 +725,7 @@ func (e *DetailEntry) reuseValue(id, locale, detailVer string, running bool, now
 			return ToolDetailValue{}, false, false
 		}
 		ui.OnCleanup(ui.Current().After(retryAt.Sub(now), func() { e.changed.Update(func(v uint64) uint64 { return v + 1 }); viewstate.Refresh() }))
-		return ToolDetailValue{}, false, true
+		return val, false, true
 	}
 	return val, false, true
 }
@@ -775,7 +775,7 @@ func startDetailValue(
 		next.mu.Lock()
 		next.val = val
 		next.err, next.done = err, true
-		if err != nil {
+		if err != nil || val.Degraded {
 			next.retryAt = nowFn().Add(toolDetailRetryDelay)
 		}
 		next.mu.Unlock()

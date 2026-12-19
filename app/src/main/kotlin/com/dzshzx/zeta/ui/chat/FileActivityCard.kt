@@ -185,14 +185,42 @@ private fun fileActivityViewItemCount(view: FileActivityView): Int {
     }
 }
 
-/** 选取复制用的纯结果正文：优先使用核心已剥离 `head` 的 `data.result`； 核心标明视图为空或已提供 `head` 时不把参数 JSON 当成正文漏出。 */
+private fun stripDetailHead(text: String, head: String): String {
+    if (head.isEmpty()) return text
+    if (text == head) return ""
+    if (!text.startsWith(head)) return text
+    val rest = text.substring(head.length)
+    return when {
+        rest.startsWith("\r\n\r\n") -> rest.substring(4)
+        rest.startsWith("\n\n") -> rest.substring(2)
+        rest.startsWith("\r\n") -> rest.substring(2)
+        rest.startsWith("\n") -> rest.substring(1)
+        else -> rest
+    }
+}
+
+/** 选取复制用的纯结果正文：优先使用核心已剥离 `head` 的 `data.result`；降级或视图为空时绝不把参数 JSON 当成正文漏出。 */
 internal fun fileActivityCopyText(step: ToolStep, data: ToolDetailData?): String =
     when {
         data == null -> step.resultSaid().orEmpty()
         data.result.isNotEmpty() -> data.result
         data.fileActivityView?.empty == true -> ""
-        data.head.isEmpty() && step.look.resultInDetail && step.status != ToolStatus.Running ->
-            data.text.ifEmpty { step.resultSaid().orEmpty() }
+        data.degraded && data.fileActivityView == null ->
+            if (!step.look.resultInDetail) step.resultSaid().orEmpty() else ""
+        !data.degraded &&
+            data.fileActivityView == null &&
+            data.head.isNotEmpty() &&
+            step.look.resultInDetail &&
+            step.status != ToolStatus.Running ->
+            if (data.text.startsWith(data.head)) {
+                stripDetailHead(data.text, data.head)
+            } else {
+                step.resultSaid().orEmpty()
+            }
+        !data.degraded &&
+            data.head.isEmpty() &&
+            step.look.resultInDetail &&
+            step.status != ToolStatus.Running -> data.text.ifEmpty { step.resultSaid().orEmpty() }
         else -> step.resultSaid().orEmpty()
     }.trimEnd('\r', '\n')
 
@@ -316,10 +344,18 @@ internal fun plainFileActivityLines(
     while (out.size < limit) {
         val nl = clean.indexOf('\n', start)
         if (nl < 0) {
-            out.add(FileActivityLine(primary = displayLine(clean.substring(start), maxLineChars)))
+            out.add(
+                FileActivityLine(
+                    primary = displayLine(clean.substring(start).removeSuffix("\r"), maxLineChars),
+                ),
+            )
             break
         }
-        out.add(FileActivityLine(primary = displayLine(clean.substring(start, nl), maxLineChars)))
+        out.add(
+            FileActivityLine(
+                primary = displayLine(clean.substring(start, nl).removeSuffix("\r"), maxLineChars),
+            ),
+        )
         start = nl + 1
     }
     return out
@@ -350,10 +386,18 @@ private fun plainFileActivityPreview(
     while (true) {
         val nl = clean.indexOf('\n', start)
         if (nl < 0) {
-            head.add(FileActivityLine(primary = displayLine(clean.substring(start), maxLineChars)))
+            head.add(
+                FileActivityLine(
+                    primary = displayLine(clean.substring(start).removeSuffix("\r"), maxLineChars),
+                ),
+            )
             break
         }
-        head.add(FileActivityLine(primary = displayLine(clean.substring(start, nl), maxLineChars)))
+        head.add(
+            FileActivityLine(
+                primary = displayLine(clean.substring(start, nl).removeSuffix("\r"), maxLineChars),
+            ),
+        )
         start = nl + 1
         if (head.size == FILE_ACTIVITY_PREVIEW_HEAD) {
             headEnd = start
@@ -379,7 +423,11 @@ private fun plainFileActivityPreview(
         val lineStart = if (nl < 0) 0 else nl + 1
         tail.add(
             FileActivityLine(
-                primary = displayLine(clean.substring(lineStart, tailEnd), maxLineChars),
+                primary =
+                    displayLine(
+                        clean.substring(lineStart, tailEnd).removeSuffix("\r"),
+                        maxLineChars,
+                    ),
             ),
         )
         tailStart = lineStart
@@ -442,6 +490,7 @@ internal fun FileActivityCard(
     val fetchInlineFull =
         inlineExpanded &&
             filePreview == null &&
+            step.status != ToolStatus.Running &&
             (detail?.fileActivityView?.omitted ?: step.fileActivityPreview?.omitted ?: 0) > 0 &&
             step.canFetchDetail() &&
             bridge != null
@@ -452,7 +501,11 @@ internal fun FileActivityCard(
     val activeView = effectiveDetail?.fileActivityView ?: step.fileActivityPreview
     val stepResult = step.resultSaid()
     val needFallback =
-        activeView == null || (inlineExpanded && filePreview == null && activeView.omitted > 0)
+        activeView == null ||
+            (inlineExpanded &&
+                filePreview == null &&
+                activeView.omitted > 0 &&
+                !(fetchInlineFull && inlineFullDetail == null))
     val fallbackText =
         remember(
             needFallback,
@@ -466,31 +519,30 @@ internal fun FileActivityCard(
     val preview =
         remember(activeView, fallbackText, inlineExpanded, filePreview != null) {
             if (inlineExpanded && filePreview == null) {
-                val (capped, totalLines) =
-                    when {
-                        activeView != null && activeView.omitted == 0 ->
-                            fileActivityLinesFromView(
-                                activeView,
-                                limit = MaxInlineFallbackLines,
-                            ) to fileActivityViewItemCount(activeView)
-                        fallbackText.isNotEmpty() ->
-                            plainFileActivityLines(
-                                fallbackText,
-                                limit = MaxInlineFallbackLines,
-                            ) to countPlainLines(fallbackText)
-                        activeView != null ->
-                            fileActivityLinesFromView(
-                                activeView,
-                                limit = MaxInlineFallbackLines,
-                            ) to (fileActivityViewItemCount(activeView) + activeView.omitted)
-                        else -> emptyList<FileActivityLine>() to 0
-                    }
-                FileActivityPreview(
-                    head = capped,
-                    tail = emptyList(),
-                    omitted = (totalLines - capped.size).coerceAtLeast(0),
-                    totalParsedLines = totalLines,
-                )
+                if (activeView != null && activeView.omitted > 0 && fallbackText.isEmpty()) {
+                    fileActivityPreviewFromView(activeView)
+                } else {
+                    val (capped, totalLines) =
+                        when {
+                            activeView != null && activeView.omitted == 0 ->
+                                fileActivityLinesFromView(
+                                    activeView,
+                                    limit = MaxInlineFallbackLines,
+                                ) to fileActivityViewItemCount(activeView)
+                            fallbackText.isNotEmpty() ->
+                                plainFileActivityLines(
+                                    fallbackText,
+                                    limit = MaxInlineFallbackLines,
+                                ) to countPlainLines(fallbackText)
+                            else -> emptyList<FileActivityLine>() to 0
+                        }
+                    FileActivityPreview(
+                        head = capped,
+                        tail = emptyList(),
+                        omitted = (totalLines - capped.size).coerceAtLeast(0),
+                        totalParsedLines = totalLines,
+                    )
+                }
             } else if (activeView != null) {
                 fileActivityPreviewFromView(activeView)
             } else {

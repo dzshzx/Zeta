@@ -342,7 +342,7 @@ private suspend fun loadToolDetailLoop(
             continue
         }
         val cacheKey = targetVersion.cacheKey
-        if (cacheKey != null && !targetVersion.running) {
+        if (cacheKey != null && !targetVersion.running && !data.degraded) {
             ctx.conversation?.toolDetailCache?.put(cacheKey, data)
         }
         loaded.value = LoadedToolDetail(data, targetVersion)

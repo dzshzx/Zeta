@@ -377,34 +377,32 @@ func (s *server) loadToolCache() phonehub.ToolCache {
 		if err != nil {
 			continue
 		}
-		if s.cacheLoaded && s.cacheStatPath == path && info.ModTime().Equal(s.cacheMod) && info.Size() == s.cacheSize {
+		isCompatFallback := s.deviceID != "" && path != s.deviceCachePath
+		if s.cacheMatchesStatLocked(path, info) {
+			if isCompatFallback && !s.fetchedOnce {
+				if fetched, ok := s.tryFetchLiveLocked(); ok {
+					return fetched
+				}
+			}
 			return s.cachedTools
 		}
-		if cached, rerr := phonehub.ReadCache(path); rerr == nil {
-			s.cachedTools = cached
-			s.cacheStatPath = path
-			s.cacheMod = info.ModTime()
-			s.cacheSize = info.Size()
-			s.cacheLoaded = true
-			return cached
+		cached, rerr := phonehub.ReadCache(path)
+		if rerr != nil {
+			continue
 		}
+		// 仅命中兼容指针且尚未尝试拉取时，向核心尝试一次以获取目标设备的实时工具清单，避免被其他设备的旧缓存遮蔽。
+		if isCompatFallback && !s.fetchedOnce {
+			if fetched, ok := s.tryFetchLiveLocked(); ok {
+				return fetched
+			}
+		}
+		s.setDiskCacheLocked(path, info, cached)
+		return cached
 	}
 	if !s.fetchedOnce {
 		s.fetchedOnce = true
-		if fetched, ok := s.fetchToolsOnce(); ok {
-			writePath := s.cachePath
-			if s.deviceCachePath != "" {
-				writePath = s.deviceCachePath
-			}
-			_ = phonehub.WriteCache(writePath, fetched)
-			s.cachedTools = fetched
-			s.cacheLoaded = true
-			if info, err := os.Stat(writePath); err == nil {
-				s.cacheStatPath = writePath
-				s.cacheMod = info.ModTime()
-				s.cacheSize = info.Size()
-			}
-			return fetched
+		if fetched, registered, err := s.fetchToolsOnce(); err == nil {
+			return s.saveFetchedLocked(fetched, registered)
 		}
 	}
 	if s.cacheLoaded {
@@ -416,11 +414,59 @@ func (s *server) loadToolCache() phonehub.ToolCache {
 	}
 }
 
-// fetchToolsOnce 仅在缓存文件尚未写入磁盘且核心恰好在线时，用短超时拉取一次工具定义并保存，不拉起孤立核心。
-func (s *server) fetchToolsOnce() (phonehub.ToolCache, bool) {
+func (s *server) cacheMatchesStatLocked(path string, info os.FileInfo) bool {
+	return s.cacheLoaded && s.cacheStatPath == path && info.ModTime().Equal(s.cacheMod) && info.Size() == s.cacheSize
+}
+
+func (s *server) setDiskCacheLocked(path string, info os.FileInfo, cached phonehub.ToolCache) {
+	s.cachedTools = cached
+	s.cacheStatPath = path
+	s.cacheMod = info.ModTime()
+	s.cacheSize = info.Size()
+	s.cacheLoaded = true
+}
+
+func (s *server) matchesTargetDevice(fetched phonehub.ToolCache) bool {
+	return phonehub.SanitizeDeviceID(fetched.DeviceID) == phonehub.SanitizeDeviceID(s.deviceID)
+}
+
+func (s *server) tryFetchLiveLocked() (phonehub.ToolCache, bool) {
+	s.fetchedOnce = true
+	fetched, registered, err := s.fetchToolsOnce()
+	if err != nil || !registered || !s.matchesTargetDevice(fetched) {
+		return phonehub.ToolCache{}, false
+	}
+	return s.saveFetchedLocked(fetched, registered), true
+}
+
+func (s *server) saveFetchedLocked(fetched phonehub.ToolCache, registered bool) phonehub.ToolCache {
+	writePath := s.cachePath
+	if s.deviceID != "" {
+		if !registered || !s.matchesTargetDevice(fetched) {
+			s.cachedTools = fetched
+			s.cacheStatPath = ""
+			s.cacheLoaded = true
+			return fetched
+		}
+		writePath = s.deviceCachePath
+	}
+	_ = phonehub.WriteCache(writePath, fetched)
+	s.cachedTools = fetched
+	s.cacheLoaded = true
+	s.cacheStatPath = ""
+	if info, err := os.Stat(writePath); err == nil {
+		s.cacheStatPath = writePath
+		s.cacheMod = info.ModTime()
+		s.cacheSize = info.Size()
+	}
+	return fetched
+}
+
+// fetchToolsOnce 仅在缺少目标缓存且核心恰好在线时，用短超时拉取一次工具定义，不拉起孤立核心。
+func (s *server) fetchToolsOnce() (phonehub.ToolCache, bool, error) {
 	conn, _, err := core.DialExisting(s.paths)
 	if err != nil {
-		return phonehub.ToolCache{}, false
+		return phonehub.ToolCache{}, false, err
 	}
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(s.opts.ToolsFetchTimeout))
@@ -434,11 +480,18 @@ func (s *server) fetchToolsOnce() (phonehub.ToolCache, bool) {
 	}
 	reqLine, _ := json.Marshal(req)
 	if _, err := conn.Write(append(reqLine, '\n')); err != nil {
-		return phonehub.ToolCache{}, false
+		return phonehub.ToolCache{}, false, err
 	}
 	reply, err := readCoreReply(conn)
-	if err != nil || !reply.OK {
-		return phonehub.ToolCache{}, false
+	if err != nil {
+		return phonehub.ToolCache{}, false, err
+	}
+	if !reply.OK {
+		msg := strings.TrimSpace(reply.Error)
+		if msg == "" {
+			msg = "phone.tools failed"
+		}
+		return phonehub.ToolCache{}, false, errors.New(msg)
 	}
 	var res struct {
 		DeviceID     string            `json:"device_id"`
@@ -447,11 +500,11 @@ func (s *server) fetchToolsOnce() (phonehub.ToolCache, bool) {
 		Instructions string            `json:"instructions"`
 		Registered   bool              `json:"registered"`
 	}
-	if json.Unmarshal(reply.Result, &res) != nil {
-		return phonehub.ToolCache{}, false
+	if err := json.Unmarshal(reply.Result, &res); err != nil {
+		return phonehub.ToolCache{}, false, err
 	}
 	if !res.Registered && len(res.Tools) == 0 {
-		return phonehub.ToolCache{}, false
+		return phonehub.ToolCache{}, false, errors.New("no registered phone tools")
 	}
 	if res.Tools == nil {
 		res.Tools = []json.RawMessage{}
@@ -465,7 +518,7 @@ func (s *server) fetchToolsOnce() (phonehub.ToolCache, bool) {
 		Device:       res.Device,
 		Tools:        res.Tools,
 		Instructions: res.Instructions,
-	}, true
+	}, res.Registered, nil
 }
 
 func (s *server) startToolCall(id json.RawMessage, rawMsg []byte) {

@@ -730,3 +730,127 @@ func TestDeviceIDFetchToolsOnceForwardsDeviceIDAndWritesSlotOnly(t *testing.T) {
 		t.Fatalf("device-scoped fetchToolsOnce should not overwrite compat cache, stat err=%v", err)
 	}
 }
+
+func TestOfflineDevBDoesNotPoisonSlotCacheWithCompatFallback(t *testing.T) {
+	coreDir := t.TempDir()
+	sockPath := filepath.Join(coreDir, "core.sock")
+	ln, err := net.Listen("unix", sockPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_, _ = io.WriteString(conn, `{"type":"core_hello","build":1,"version":"v1"}`+"\n")
+		if _, err := bufio.NewReader(conn).ReadBytes('\n'); err != nil {
+			return
+		}
+		_, _ = io.WriteString(conn, `{"type":"zeta_reply","id":"t1","ok":true,"result":{"registered":false,"device_id":"devA","device":"Phone A","tools":[{"name":"tool_a"}],"instructions":"instr-a"}}`+"\n")
+	}()
+
+	var out bytes.Buffer
+	code := Run(Options{
+		Version:  "1.0",
+		DeviceID: "devB",
+		Getenv: func(k string) string {
+			if k == core.DirEnv {
+				return coreDir
+			}
+			return ""
+		},
+		ToolsFetchTimeout: 500 * time.Millisecond,
+	}, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`+"\n"), &out, io.Discard)
+	if code != 0 {
+		t.Fatalf("Run exit=%d", code)
+	}
+	if !strings.Contains(out.String(), `"tool_a"`) {
+		t.Fatalf("expected compat fallback tool_a in response, got %s", out.String())
+	}
+	if _, err := os.Stat(phonehub.DeviceCachePath(coreDir, "devB")); !os.IsNotExist(err) {
+		t.Fatalf("offline compat fallback from devA must not be persisted into devb.json, stat err=%v", err)
+	}
+}
+
+func TestOnlineDevBFetchesLiveToolsDespiteCompatPointer(t *testing.T) {
+	coreDir := t.TempDir()
+	compatPath := phonehub.CachePath(coreDir)
+	if err := phonehub.WriteCache(compatPath, phonehub.ToolCache{
+		DeviceID:     "devA",
+		Device:       "Phone A",
+		Tools:        []json.RawMessage{json.RawMessage(`{"name":"tool_a"}`)},
+		Instructions: "instr-a",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	sockPath := filepath.Join(coreDir, "core.sock")
+	ln, err := net.Listen("unix", sockPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+
+	gotReq := make(chan map[string]any, 1)
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_, _ = io.WriteString(conn, `{"type":"core_hello","build":1,"version":"v1"}`+"\n")
+		line, err := bufio.NewReader(conn).ReadBytes('\n')
+		if err != nil {
+			return
+		}
+		var req map[string]any
+		if json.Unmarshal(line, &req) == nil {
+			gotReq <- req
+		}
+		_, _ = io.WriteString(conn, `{"type":"zeta_reply","id":"t1","ok":true,"result":{"registered":true,"device_id":"devB","device":"Phone B","tools":[{"name":"tool_b"}],"instructions":"instr-b"}}`+"\n")
+	}()
+
+	in := strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":"initialize"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
+	}, "\n") + "\n"
+	var out bytes.Buffer
+	code := Run(Options{
+		Version:  "1.0",
+		DeviceID: "devB",
+		Getenv: func(k string) string {
+			if k == core.DirEnv {
+				return coreDir
+			}
+			return ""
+		},
+		ToolsFetchTimeout: 500 * time.Millisecond,
+	}, strings.NewReader(in), &out, io.Discard)
+	if code != 0 {
+		t.Fatalf("Run exit=%d", code)
+	}
+	select {
+	case req := <-gotReq:
+		if req["method"] != "phone.tools" || req["device_id"] != "devB" {
+			t.Fatalf("unexpected phone.tools request: %v", req)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for phone.tools")
+	}
+	gotOut := out.String()
+	if !strings.Contains(gotOut, `"instr-b"`) || !strings.Contains(gotOut, `"tool_b"`) || strings.Contains(gotOut, `"tool_a"`) {
+		t.Fatalf("expected live devB tools instead of devA compat pointer, got %s", gotOut)
+	}
+	slot, err := phonehub.ReadCache(phonehub.DeviceCachePath(coreDir, "devB"))
+	if err != nil || slot.DeviceID != "devB" || len(slot.Tools) != 1 {
+		t.Fatalf("expected devb.json persisted, got %+v err=%v", slot, err)
+	}
+	compat, err := phonehub.ReadCache(compatPath)
+	if err != nil || compat.DeviceID != "devA" {
+		t.Fatalf("compat pointer should remain devA, got %+v err=%v", compat, err)
+	}
+}

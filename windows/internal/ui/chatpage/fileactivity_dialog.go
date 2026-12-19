@@ -85,7 +85,7 @@ func (a *Page) loadFileActivityFull(p *chatPane, dlg *fileActivityDialogState) {
 		base := p.list.LoadToolDetail
 		load = func(stepID, loc string, _ bool) (chatview.ToolDetailValue, error) {
 			text, diff, err := base(stepID, loc)
-			return chatview.ToolDetailValue{Text: text, Diff: diff}, err
+			return chatview.ToolDetailValue{Text: text, Diff: diff, Degraded: true}, err
 		}
 	}
 
@@ -131,12 +131,13 @@ func (a *Page) fileActivityDialog(p *chatPane) {
 	}
 
 	widget.WideDialog(&dlg.open, fileActivityDialogWidth, func() {
+		c := ui.Current()
 		type dlgKey struct {
 			rev    uint64
 			wrap   bool
 			locale string
 		}
-		chatBranch(func() dlgKey { return dlgKey{dlg.rev, a.wrapLines(), ui.Current().Locale()} }, func() {
+		chatBranch(func() dlgKey { return dlgKey{dlg.rev, a.wrapLines(), c.Locale()} }, func() {
 			a.fileActivityDialogContent(p, dlg, closeDlg)
 		})
 	}, closeDlg)
@@ -153,7 +154,7 @@ func (a *Page) fileActivityDialogContent(p *chatPane, dlg *fileActivityDialogSta
 	if subtitle == "" && fa != nil {
 		subtitle = locales.ChatFileActKindLabel(string(fa.Kind))
 	}
-	copyText := cmp.Or(dlg.detail.Result, step.ResultSaid(locale))
+	copyText := chatview.FileActivityPlainText(step, dlg.detail, locale)
 	canOpenRead := fa != nil && fa.Kind == items.FileActivityRead && step.Path != ""
 	wrap := a.wrapLines()
 	widget.DialogTitleWith(title, subtitle, func() {
@@ -242,7 +243,30 @@ func (a *Page) renderFileActivityDialogBody(p *chatPane, dlg *fileActivityDialog
 	if view == nil {
 		view = step.FileActivityPreview
 	}
-	if view == nil || view.Empty {
+	if view == nil {
+		lines := chatview.FileActivityPlainLines(copyText)
+		if len(lines) == 0 {
+			ui.Text(locales.ChatFileActEmpty()).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Tertiary), style.Padding(12, 0))
+			return
+		}
+		drawLines := func() {
+			ui.Column().Style(style.Width(style.Fill), style.Gap(1)).Selectable().Children(func() {
+				for _, ln := range lines {
+					t := ui.Text(ln).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.LineHeight(1.4), style.TextColor(k.Text), style.Width(style.Fill))
+					if !wrap {
+						t.Style(style.NoWrap(true))
+					}
+				}
+			})
+		}
+		if wrap {
+			drawLines()
+			return
+		}
+		widget.ScrollRow().Key("file-activity-plain-nowrap").Style(style.Width(style.Fill)).Children(drawLines)
+		return
+	}
+	if view.Empty {
 		ui.Text(locales.ChatFileActEmpty()).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Tertiary), style.Padding(12, 0))
 		return
 	}
@@ -355,20 +379,20 @@ func (a *Page) renderFileActivityDialogBody(p *chatPane, dlg *fileActivityDialog
 			if !entry.IsDir && step.Path != "" && entry.Name != "" {
 				fullPath = chatview.JoinPath(step.Path, entry.Name)
 			}
-			row := ui.Row().Style(style.Width(style.Fill), style.Padding(3, 6), style.Gap(8), style.Align(style.Center))
-			if fullPath != "" {
-				target := fullPath
-				b := widget.Surface{Shape: widget.ShapeMicro}.PaintInteractive(ui.ButtonBase().Label(label).Style(style.Width(style.Fill), style.Padding(3, 6), style.Gap(8), style.Align(style.Center)))
-				b.OnClick(viewstate.Action(func() {
-					p.dialog.close()
-					a.openFileLink(p, target)
-				}))
-				row = b
-			}
-			row.Children(func() {
+			draw := func() {
 				ui.Icon(ic).Style(style.Width(14), style.Height(14), style.TextColor(k.Tertiary), style.NoShrink(true))
 				ui.Text(label).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.TextColor(k.Text), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
-			})
+			}
+			if fullPath != "" {
+				target := fullPath
+				widget.Surface{Shape: widget.ShapeMicro}.PaintInteractive(ui.ButtonBase().Label(label).Style(style.Width(style.Fill), style.Padding(3, 6), style.Gap(8), style.Align(style.Center))).
+					OnClick(viewstate.Action(func() {
+						p.dialog.close()
+						a.openFileLink(p, target)
+					})).Children(draw)
+				return
+			}
+			ui.Row().Style(style.Width(style.Fill), style.Padding(3, 6), style.Gap(8), style.Align(style.Center)).Children(draw)
 		}, drawOmitted)
 
 	default: // FileActivityStat

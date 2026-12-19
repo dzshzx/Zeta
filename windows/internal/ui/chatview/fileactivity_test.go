@@ -411,3 +411,117 @@ func TestToolDetailStoreSkipsDegradedAndAsyncMissingDiff(t *testing.T) {
 		t.Fatalf("WantDiff=true 且返回 Diff==nil 时不应写入 ToolDetailStore")
 	}
 }
+
+func TestFileActivityPlainTextFallbackAndDegradedSafety(t *testing.T) {
+	stepInDetail := items.Step{
+		Kind:           items.Tool,
+		ID:             "st-plain",
+		Name:           "Read",
+		Status:         items.ToolSuccess,
+		Result:         "inline-fallback",
+		HasDetail:      true,
+		ResultInDetail: true,
+		FileActivity:   &items.FileActivity{Kind: items.FileActivityRead},
+	}
+
+	// 1. Degraded=true 且无 Result/View 时绝不泄漏 Head 或 Text（参数 JSON）。
+	if got := FileActivityPlainText(stepInDetail, ToolDetailValue{
+		Head:     `{"path":"/secret"}`,
+		Text:     `{"path":"/secret"}`,
+		Degraded: true,
+	}, "zh-CN"); got != "" {
+		t.Fatalf("Degraded=true 且 ResultInDetail=true 应返回空串，实际 %q", got)
+	}
+	stepInline := stepInDetail
+	stepInline.ResultInDetail = false
+	if got := FileActivityPlainText(stepInline, ToolDetailValue{
+		Text:     `{"path":"/secret"}`,
+		Degraded: true,
+	}, "zh-CN"); got != "inline-fallback" {
+		t.Fatalf("Degraded=true 且 ResultInDetail=false 应回退 ResultSaid，实际 %q", got)
+	}
+
+	// 2. 非降级且 View==nil、Result=="" 时安全剥离 Head 与换行分隔符。
+	for _, sep := range []string{"\r\n\r\n", "\n\n", "\r\n", "\n"} {
+		got := FileActivityPlainText(stepInDetail, ToolDetailValue{
+			Head: "HEAD",
+			Text: "HEAD" + sep + "alpha\r\nbeta\r\n",
+		}, "zh-CN")
+		if got != "alpha\r\nbeta\r\n" {
+			t.Fatalf("sep=%q 剥离 Head 失败，实际 %q", sep, got)
+		}
+	}
+	if got := FileActivityPlainText(stepInDetail, ToolDetailValue{Head: "HEAD", Text: "HEAD"}, "zh-CN"); got != "" {
+		t.Fatalf("Text==Head 应返回空串，实际 %q", got)
+	}
+
+	// 3. FileActivityPlainLines 去掉末尾 \r。
+	lines := FileActivityPlainLines("line1\r\nline2\r\n")
+	if len(lines) != 2 || lines[0] != "line1" || lines[1] != "line2" {
+		t.Fatalf("FileActivityPlainLines 结果不对：%q", lines)
+	}
+
+	// 4. L2 渲染：非降级纯文本兜底显示等宽文本行，降级空结果不泄漏参数 JSON。
+	ch := New()
+	ch.LoadToolDetailFull = func(stepID, locale string, full bool) (ToolDetailValue, error) {
+		if stepID == "st-plain-ok" {
+			return ToolDetailValue{
+				Head: `{"path":"/w/plain.txt"}`,
+				Text: "{\"path\":\"/w/plain.txt\"}\n\nplain-body-line-1\r\nplain-body-line-2",
+			}, nil
+		}
+		return ToolDetailValue{
+			Head:     `{"path":"/w/secret.txt"}`,
+			Text:     `{"path":"/w/secret.txt"}`,
+			Degraded: true,
+		}, nil
+	}
+	ch.SetItems([]items.Item{{
+		Kind: items.Work,
+		ID:   "wk-plain",
+		Steps: []items.Step{
+			{
+				Kind:           items.Tool,
+				ID:             "st-plain-ok",
+				Name:           "Read",
+				Title:          "读 plain.txt",
+				Icon:           "code",
+				Path:           "/w/plain.txt",
+				Status:         items.ToolSuccess,
+				HasDetail:      true,
+				ResultInDetail: true,
+				FileActivity:   &items.FileActivity{Kind: items.FileActivityRead},
+			},
+			{
+				Kind:           items.Tool,
+				ID:             "st-plain-deg",
+				Name:           "Read",
+				Title:          "读 secret.txt",
+				Icon:           "code",
+				Path:           "/w/secret.txt",
+				Status:         items.ToolSuccess,
+				HasDetail:      true,
+				ResultInDetail: true,
+				FileActivity:   &items.FileActivity{Kind: items.FileActivityRead},
+			},
+		},
+	}})
+	ch.flag("work:wk-plain", false).Set(true)
+	ch.flag("step:st-plain-ok", false).Set(true)
+	ch.flag("step:st-plain-deg", false).Set(true)
+	tt := tester.New(t, func() {
+		ui.Box().Style().Children(func() { ch.View() })
+	}, 900, 900)
+	tt.Frame()
+	ch.detailPending.Wait()
+	tt.Frame()
+	if !tt.HasText("plain-body-line-1") || !tt.HasText("plain-body-line-2") {
+		t.Fatalf("L2 无 View 时应渲染剥离 Head 后的纯文本兜底：%q", tt.Texts())
+	}
+	if tt.HasText(`{"path":"/w/plain.txt"}`) || tt.HasText(`{"path":"/w/secret.txt"}`) {
+		t.Fatalf("L2 不应泄漏 Head 或降级参数 JSON：%q", tt.Texts())
+	}
+	if !tt.HasText(locales.ChatFileActEmpty()) {
+		t.Fatalf("降级且无正文时应展示空态提示：%q", tt.Texts())
+	}
+}

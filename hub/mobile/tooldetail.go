@@ -60,13 +60,14 @@ func init() {
 				Truncated:        res.Truncated,
 				TotalLines:       res.TotalLines,
 				TotalBytes:       res.TotalBytes,
+				Degraded:         res.Degraded,
 			}, nil
 		}
 		tool := transcript.PresentTool(p.Name, p.Input, locale)
 		if p.StepID != "" {
-			return ToolDetailReply{Text: tool.StepDetail(p.Name)}, nil
+			return ToolDetailReply{Text: tool.StepDetail(p.Name), Degraded: true}, nil
 		}
-		return ToolDetailReply{Text: tool.Detail}, nil
+		return ToolDetailReply{Text: tool.Detail, Degraded: true}, nil
 	})
 
 	blocking("notice.detail", func(c *Core, p noticeDetailParams) (any, error) {

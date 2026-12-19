@@ -65,7 +65,7 @@ type PhoneSyncNotificationsResult struct {
 	Deduped     int   `json:"deduped"`
 }
 
-// PhoneRegister 将当前连接注册为主机唯一的活跃手机提供端，并原子刷新核心目录下的工具清单缓存。
+// PhoneRegister 将当前连接按 device_id 注册为手机提供端，并原子刷新按设备分槽与兼容指针的工具清单缓存。
 func (cl *Client) PhoneRegister(ctx context.Context, p PhoneRegisterParams) error {
 	tools := p.Tools
 	if tools == nil {

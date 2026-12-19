@@ -78,7 +78,9 @@ internal fun FileActivitySheet(
                 plainFileActivityLines(fullText, maxLineChars = MaxSheetLineChars)
             }
         }
-    val loading = shouldFetchFull && fullDetail == null && lines.isEmpty() && bridge != null
+    val waitingForFull = shouldFetchFull && fullDetail == null && bridge != null
+    val fallbackOmitted = waitingForFull && (activeView?.omitted ?: 0) > 0
+    val loading = waitingForFull && (lines.isEmpty() || fallbackOmitted)
     val isTruncated = fullDetail?.truncated == true || activity.truncated
     val totalLines =
         (fullDetail?.totalLines ?: 0).takeIf { it > 0 }
@@ -108,7 +110,7 @@ internal fun FileActivitySheet(
             null
         }
     val copyContentAction =
-        if (fullText.isNotEmpty()) {
+        if (!loading && fullText.isNotEmpty()) {
             ButtonBarAction(
                 text = Strings.fileActivityCopyContent(),
                 role = if (openSourceAction == null) ButtonRole.Primary else ButtonRole.Normal,

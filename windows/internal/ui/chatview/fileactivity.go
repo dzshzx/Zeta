@@ -116,12 +116,95 @@ func GrepLoc(e items.FileActivityGrepEntry) string {
 	return e.Path
 }
 
+const (
+	fileActivityPlainPreviewMax  = 10
+	fileActivityPlainPreviewHead = 6
+	fileActivityPlainPreviewTail = 3
+)
+
+func stripDetailHead(text, head string) string {
+	if head == "" {
+		return text
+	}
+	if text == head {
+		return ""
+	}
+	if !strings.HasPrefix(text, head) {
+		return ""
+	}
+	rest := text[len(head):]
+	switch {
+	case strings.HasPrefix(rest, "\r\n\r\n"):
+		return rest[4:]
+	case strings.HasPrefix(rest, "\n\n"):
+		return rest[2:]
+	case strings.HasPrefix(rest, "\r\n"):
+		return rest[2:]
+	case strings.HasPrefix(rest, "\n"):
+		return rest[1:]
+	default:
+		return rest
+	}
+}
+
+// FileActivityPlainText 选取用于复制或无结构化视图兜底显示的纯结果正文：
+// 优先返回 val.Result；降级或视图为空时绝不把 val.Head / 参数 JSON 泄漏为正文。
+func FileActivityPlainText(s items.Step, val ToolDetailValue, locale string) string {
+	if val.Result != "" {
+		return val.Result
+	}
+	if val.FileActivityView != nil && val.FileActivityView.Empty {
+		return ""
+	}
+	if val.Degraded {
+		if !s.ResultInDetail {
+			return s.ResultSaid(locale)
+		}
+		return ""
+	}
+	if s.ResultInDetail && s.Status != items.ToolRunning {
+		if val.Head == "" {
+			return cmp.Or(val.Text, s.ResultSaid(locale))
+		}
+		if strings.HasPrefix(val.Text, val.Head) {
+			return stripDetailHead(val.Text, val.Head)
+		}
+		return s.ResultSaid(locale)
+	}
+	return s.ResultSaid(locale)
+}
+
+// FileActivityPlainLines 将纯文本兜底内容拆为去掉末尾 \r 的行列表。
+func FileActivityPlainLines(text string) []string {
+	trimmed := strings.TrimRight(text, "\r\n")
+	if trimmed == "" {
+		return nil
+	}
+	raw := strings.Split(trimmed, "\n")
+	out := make([]string, len(raw))
+	for i, ln := range raw {
+		out[i] = strings.TrimSuffix(ln, "\r")
+	}
+	return out
+}
+
+func fileActivityItemRow(clickable bool, label string, padY, padX, gap float32, onClick func(), draw func()) {
+	if clickable && onClick != nil {
+		widget.Surface{Shape: widget.ShapeMicro}.PaintInteractive(
+			ui.ButtonBase().Label(label).Style(style.Width(style.Fill), style.Padding(padY, padX), style.Gap(gap), style.Align(style.Center)),
+		).OnClick(viewstate.Action(onClick)).Children(draw)
+		return
+	}
+	ui.Row().Style(style.Width(style.Fill), style.Gap(gap), style.Align(style.Center)).Children(draw)
+}
+
 type fileActivitySnap struct {
-	view      *items.FileActivityView
-	errText   string
-	pending   bool
-	truncated bool
-	wrap      bool
+	view         *items.FileActivityView
+	fallbackText string
+	errText      string
+	pending      bool
+	truncated    bool
+	wrap         bool
 }
 
 func (ch *Chat) fileActivitySnapshot(s items.Step, locale string) fileActivitySnap {
@@ -133,21 +216,31 @@ func (ch *Chat) fileActivitySnapshot(s items.Step, locale string) fileActivitySn
 		if s.Status == items.ToolFailed {
 			errText = cmp.Or(val.Result, s.ResultSaid(locale))
 		}
+		var fallbackText string
+		if val.FileActivityView == nil && !pending {
+			fallbackText = FileActivityPlainText(s, val, locale)
+		}
 		return fileActivitySnap{
-			view:      val.FileActivityView,
-			errText:   errText,
-			pending:   pending,
-			truncated: truncated || val.Truncated,
+			view:         val.FileActivityView,
+			fallbackText: fallbackText,
+			errText:      errText,
+			pending:      pending,
+			truncated:    truncated || val.Truncated,
 		}
 	}
 	var errText string
 	if s.Status == items.ToolFailed {
 		errText = s.ResultSaid(locale)
 	}
+	var fallbackText string
+	if s.FileActivityPreview == nil {
+		fallbackText = FileActivityPlainText(s, ToolDetailValue{}, locale)
+	}
 	return fileActivitySnap{
-		view:      s.FileActivityPreview,
-		errText:   errText,
-		truncated: truncated,
+		view:         s.FileActivityPreview,
+		fallbackText: fallbackText,
+		errText:      errText,
+		truncated:    truncated,
 	}
 }
 
@@ -235,7 +328,7 @@ func (ch *Chat) renderFileActivityCard(s items.Step, fa *items.FileActivity, sna
 			case s.Status == items.ToolFailed && snap.errText != "":
 				ui.Text(snap.errText).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.LineHeight(1.35), style.TextColor(k.Error))
 			default:
-				ch.fileActivityPreviewBody(s, fa, snap.view, snap.wrap)
+				ch.fileActivityPreviewBody(s, fa, snap.view, snap.fallbackText, snap.wrap)
 			}
 		})
 
@@ -262,16 +355,41 @@ func (ch *Chat) renderFileActivityCard(s items.Step, fa *items.FileActivity, sna
 	})
 }
 
-func (ch *Chat) fileActivityPreviewBody(s items.Step, fa *items.FileActivity, view *items.FileActivityView, wrap bool) {
-	if view == nil || view.Empty {
-		fileActivityEmptyLine()
-		return
-	}
+func (ch *Chat) fileActivityPreviewBody(s items.Step, fa *items.FileActivity, view *items.FileActivityView, fallbackText string, wrap bool) {
 	k := widget.Of()
 	openFull := func() {
 		if ch.OpenFileActivity != nil {
 			ch.OpenFileActivity(s)
 		}
+	}
+	if view == nil {
+		lines := FileActivityPlainLines(fallbackText)
+		if len(lines) == 0 {
+			fileActivityEmptyLine()
+			return
+		}
+		headCount, omitted := len(lines), 0
+		display := lines
+		if len(lines) > fileActivityPlainPreviewMax {
+			headCount = fileActivityPlainPreviewHead
+			omitted = len(lines) - fileActivityPlainPreviewHead - fileActivityPlainPreviewTail
+			display = make([]string, 0, fileActivityPlainPreviewHead+fileActivityPlainPreviewTail)
+			display = append(display, lines[:fileActivityPlainPreviewHead]...)
+			display = append(display, lines[len(lines)-fileActivityPlainPreviewTail:]...)
+		}
+		RenderViewWindow(display, headCount, omitted, func(ln string) {
+			t := ui.Text(ln).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.LineHeight(1.35), style.TextColor(k.Text), style.Width(style.Fill))
+			if !wrap {
+				t.Style(style.SingleLine(true), style.Ellipsis("…"))
+			}
+		}, func(n int) {
+			fileActivityOmittedRow(locales.ChatOmittedLines(n), ch.OpenFileActivity != nil, openFull)
+		})
+		return
+	}
+	if view.Empty {
+		fileActivityEmptyLine()
+		return
 	}
 	kind := view.Kind
 	if kind == "" {
@@ -313,13 +431,10 @@ func (ch *Chat) fileActivityPreviewBody(s items.Step, fa *items.FileActivity, vi
 		}
 		renderGrep := func(e items.FileActivityGrepEntry) {
 			loc := GrepLoc(e)
-			row := ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center))
-			if ch.canOpenWorkspaceFile() && e.Path != "" {
-				btn := widget.Surface{Shape: widget.ShapeMicro}.PaintInteractive(ui.ButtonBase().Label(loc).Style(style.Width(style.Fill), style.Padding(2, 4), style.Gap(8), style.Align(style.Center)))
-				btn.OnClick(viewstate.Action(func() { ch.openFileActivityPath(e.Path, e.Line, e.Line) }))
-				row = btn
-			}
-			row.Children(func() {
+			clickable := ch.canOpenWorkspaceFile() && e.Path != ""
+			fileActivityItemRow(clickable, loc, 2, 4, 8, func() {
+				ch.openFileActivityPath(e.Path, e.Line, e.Line)
+			}, func() {
 				ui.Icon(FileIcon(e.Path)).Style(style.Width(13), style.Height(13), style.TextColor(k.Tertiary), style.NoShrink(true))
 				ui.Text(loc).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.FontFeatures("tnum"), style.TextColor(k.PrimaryText), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0)).TruncateMiddle()
 				if e.Text != "" {
@@ -335,13 +450,9 @@ func (ch *Chat) fileActivityPreviewBody(s items.Step, fa *items.FileActivity, vi
 			return
 		}
 		renderGlob := func(p string) {
-			row := ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center))
-			if ch.canOpenWorkspaceFile() {
-				btn := widget.Surface{Shape: widget.ShapeMicro}.PaintInteractive(ui.ButtonBase().Label(p).Style(style.Width(style.Fill), style.Padding(2, 4), style.Gap(6), style.Align(style.Center)))
-				btn.OnClick(viewstate.Action(func() { ch.openFileActivityPath(p, 0, 0) }))
-				row = btn
-			}
-			row.Children(func() {
+			fileActivityItemRow(ch.canOpenWorkspaceFile(), p, 2, 4, 6, func() {
+				ch.openFileActivityPath(p, 0, 0)
+			}, func() {
 				ui.Icon(FileIcon(p)).Style(style.Width(13), style.Height(13), style.TextColor(k.Tertiary), style.NoShrink(true))
 				widget.PathLabel(p, widget.SizeBodyXS, k.Text).Style(style.Font(widget.Mono)).Tooltip(p)
 			})
@@ -362,13 +473,9 @@ func (ch *Chat) fileActivityPreviewBody(s items.Step, fa *items.FileActivity, vi
 			if !e.IsDir && s.Path != "" && e.Name != "" {
 				fullPath = JoinPath(s.Path, e.Name)
 			}
-			row := ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center))
-			if fullPath != "" && ch.canOpenWorkspaceFile() {
-				btn := widget.Surface{Shape: widget.ShapeMicro}.PaintInteractive(ui.ButtonBase().Label(e.Name).Style(style.Width(style.Fill), style.Padding(2, 4), style.Gap(6), style.Align(style.Center)))
-				btn.OnClick(viewstate.Action(func() { ch.openFileActivityPath(fullPath, 0, 0) }))
-				row = btn
-			}
-			row.Children(func() {
+			fileActivityItemRow(fullPath != "" && ch.canOpenWorkspaceFile(), e.Name, 2, 4, 6, func() {
+				ch.openFileActivityPath(fullPath, 0, 0)
+			}, func() {
 				ui.Icon(ic).Style(style.Width(13), style.Height(13), style.TextColor(k.Tertiary), style.NoShrink(true))
 				label := e.Name
 				if e.IsDir {

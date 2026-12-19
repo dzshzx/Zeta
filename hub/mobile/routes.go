@@ -48,6 +48,7 @@ type (
 		Truncated        bool                    `json:"truncated,omitempty"`
 		TotalLines       int                     `json:"total_lines,omitempty"`
 		TotalBytes       int                     `json:"total_bytes,omitempty"`
+		Degraded         bool                    `json:"degraded,omitempty"`
 	}
 	// NoticeDetailReply 是 notice.detail 的应答：携带懒加载压缩摘要 Markdown 与统计元信息。
 	NoticeDetailReply struct {

@@ -292,6 +292,8 @@ data class ToolDetailData(
     val totalLines: Int = 0,
     /** 原始总字节数（未知时为 0）。 */
     val totalBytes: Int = 0,
+    /** 是否来自降级路径（如会话未打开时回退参数）；为 true 时仅本次展示使用，不写入缓存。 */
+    val degraded: Boolean = false,
 )
 
 /** `notice.detail` 返回的压缩摘要 Markdown 与统计元信息。 */
@@ -346,6 +348,7 @@ internal class ToolDetailCache(
     fun get(key: ToolDetailCacheKey): ToolDetailData? = synchronized(lock) { entries[key]?.data }
 
     fun put(key: ToolDetailCacheKey, data: ToolDetailData) {
+        if (data.degraded) return
         val bytes = estimateBytes(data)
         synchronized(lock) {
             entries.remove(key)?.let { usedBytes -= it.bytes }

@@ -249,6 +249,57 @@ class FileActivityLogicTest {
         // Inline step with no ToolDetailData falls back to step.resultSaid().
         val inlineStep = grepStep.copy(result = "inline body\n")
         assertEquals("inline body", fileActivityCopyText(inlineStep, null))
+
+        // Degraded detail with empty result and null view must never leak data.text params JSON.
+        val degradedData =
+            ToolDetailData(
+                text = "{\n  \"pattern\": \"secret\"\n}",
+                head = "",
+                result = "",
+                fileActivityView = null,
+                degraded = true,
+            )
+        assertEquals("", fileActivityCopyText(grepStep, degradedData))
+        assertEquals(
+            "inline body",
+            fileActivityCopyText(
+                inlineStep.copy(look = grepStep.look.copy(resultInDetail = false)),
+                degradedData,
+            ),
+        )
+
+        // Non-degraded detail with empty result, null view, and head prefix strips head + single
+        // newline separator.
+        for (sep in listOf("\r\n\r\n", "\n\n", "\r\n", "\n")) {
+            val headData =
+                ToolDetailData(
+                    text = "HEAD${sep}body line 1\r\nbody line 2",
+                    head = "HEAD",
+                    result = "",
+                    fileActivityView = null,
+                    degraded = false,
+                )
+            assertEquals("body line 1\r\nbody line 2", fileActivityCopyText(grepStep, headData))
+        }
+        assertEquals(
+            "",
+            fileActivityCopyText(
+                grepStep,
+                ToolDetailData(
+                    text = "HEAD",
+                    head = "HEAD",
+                    result = "",
+                    fileActivityView = null,
+                    degraded = false,
+                ),
+            ),
+        )
+
+        // plainFileActivityLines strips trailing CR characters on CRLF input.
+        assertEquals(
+            listOf("alpha", "beta", "gamma"),
+            plainFileActivityLines("alpha\r\nbeta\r\ngamma\r\n").map { it.primary },
+        )
     }
 }
 
@@ -856,5 +907,243 @@ class FileActivityUiTest : ComposeUiTest() {
                 .isNotEmpty()
         }
         compose.onNodeWithText(Strings.chatCollapse()).assertExists()
+    }
+
+    @Test
+    fun degradedToolDetailFromHubIsDecodedAndNotCachedByLoop() {
+        val transport =
+            InMemoryHubTransport().installDefaultConvHandlers().onCall("tool.detail") {
+                buildJsonObject {
+                    put("text", "{\"path\":\"/workspace/Secret.kt\"}")
+                    put("head", "{\"path\":\"/workspace/Secret.kt\"}")
+                    put("result", "")
+                    put("degraded", true)
+                }
+            }
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        val conv = runtime.conversations.current
+        conv.ensureOpened()
+        runtime.bridge.flush()
+        awaitMain { runtime.bridge.convIdOf(conv) != null }
+
+        val readStep =
+            ToolStep(
+                id = "read-degraded-1",
+                name = "Read",
+                input = null,
+                status = ToolStatus.Success,
+                result = null,
+                look =
+                    ToolLook(
+                        icon = "code",
+                        title = "Read Secret.kt",
+                        path = "/workspace/Secret.kt",
+                        hasDetail = true,
+                        resultInDetail = true,
+                        detailVer = "deg-v1",
+                        fileActivity =
+                            FileActivity(FileActivityKind.Read, startLine = 1, endLine = 2),
+                    ),
+            )
+        runtime.showChat(
+            "Degraded Detail",
+            listOf(UserItem("u1", "open"), WorkItem("w1", listOf(readStep))),
+        )
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme {
+                    ChatScreen(onOpenPane = {}, onOpenSettings = {})
+                }
+            }
+        }
+        val groupHeader = CoreStrings.chatSummaryTools(1)
+        awaitUi(5_000) {
+            compose.onAllNodesWithText(groupHeader).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(groupHeader).performClick()
+        awaitUi(5_000) {
+            compose.onAllNodesWithText("Read Secret.kt").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Read Secret.kt").performClick()
+
+        awaitUi(5_000) {
+            compose
+                .onAllNodesWithText(Strings.fileActivityEmpty())
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        assertEquals(
+            "degraded params JSON must never leak into L2 card",
+            0,
+            compose.onAllNodesWithText("Secret.kt\"", substring = true).fetchSemanticsNodes().size,
+        )
+        val cacheKey =
+            ToolDetailCacheKey(
+                langTag = UiLanguage.current,
+                subagentId = "",
+                stepId = "read-degraded-1",
+                promptId = "",
+                resultInDetail = true,
+                detailVer = "deg-v1",
+                full = false,
+            )
+        assertNull(
+            "degraded tool.detail response must not be stored in toolDetailCache",
+            conv.toolDetailCache.get(cacheKey),
+        )
+    }
+
+    @Test
+    fun fileActivitySheetShowsLoadingInsteadOfGluedTruncatedPreviewAndCardKeepsHeadTailOrder() {
+        val gate = java.util.concurrent.CountDownLatch(1)
+        val transport =
+            InMemoryHubTransport().installDefaultConvHandlers().onCall("tool.detail") {
+                gate.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                buildJsonObject {
+                    put("text", "loaded line 1\nloaded line 2")
+                    put("result", "loaded line 1\nloaded line 2")
+                    put(
+                        "file_activity_view",
+                        buildJsonObject {
+                            put("kind", "read")
+                            put(
+                                "read_lines",
+                                JsonArray(
+                                    listOf(
+                                        buildJsonObject {
+                                            put("num", 1)
+                                            put("text", "loaded line 1")
+                                        },
+                                        buildJsonObject {
+                                            put("num", 2)
+                                            put("text", "loaded line 2")
+                                        },
+                                    ),
+                                ),
+                            )
+                        },
+                    )
+                }
+            }
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        val conv = runtime.conversations.current
+        conv.ensureOpened()
+        runtime.bridge.flush()
+        awaitMain { runtime.bridge.convIdOf(conv) != null }
+
+        val truncatedView =
+            FileActivityView(
+                kind = FileActivityKind.Read,
+                readLines =
+                    listOf(
+                        FileActivityReadLine(1, "head-line-1"),
+                        FileActivityReadLine(2, "head-line-2"),
+                        FileActivityReadLine(19, "tail-line-19"),
+                        FileActivityReadLine(20, "tail-line-20"),
+                    ),
+                headCount = 2,
+                omitted = 16,
+            )
+        val activityForTest =
+            FileActivity(
+                kind = FileActivityKind.Read,
+                startLine = 1,
+                endLine = 20,
+                totalLines = 20,
+            )
+        val step =
+            ToolStep(
+                id = "read-sheet-loading",
+                name = "Read",
+                input = null,
+                status = ToolStatus.Success,
+                result = "raw-fallback-should-not-flash",
+                look =
+                    ToolLook(
+                        icon = "code",
+                        title = "Read Loading.kt",
+                        path = "/workspace/Loading.kt",
+                        hasDetail = true,
+                        resultInDetail = true,
+                        detailVer = "load-v1",
+                        fileActivity = activityForTest,
+                    ),
+                fileActivityPreview = truncatedView,
+            )
+
+        val showSheetState = androidx.compose.runtime.mutableStateOf(false)
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                androidx.compose.runtime.CompositionLocalProvider(
+                    LocalToolDetailContext provides ToolDetailContext(conversation = conv),
+                ) {
+                    ZetaTheme {
+                        top.yukonga.miuix.kmp.basic.Scaffold {
+                            androidx.compose.foundation.layout.Column {
+                                FileActivityCard(
+                                    step = step,
+                                    activity = activityForTest,
+                                    detail = null,
+                                    place = StepPlace.Flat,
+                                )
+                                FileActivitySheet(
+                                    show = showSheetState.value,
+                                    step = step,
+                                    activity = activityForTest,
+                                    previewDetail =
+                                        ToolDetailData(
+                                            text = "head-line-1\ntail-line-20",
+                                            result = "head-line-1\ntail-line-20",
+                                            fileActivityView = truncatedView,
+                                        ),
+                                    onDismissRequest = {},
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Inline expand while full=true is blocked must NOT flash raw fallback text and must keep
+        // head-line-1 -> gap -> tail-line-20 ordering.
+        compose.onNodeWithText(Strings.chatExpand()).performClick()
+        assertEquals(
+            "raw fallback must not flash while full=true is loading",
+            0,
+            compose
+                .onAllNodesWithText("raw-fallback-should-not-flash", substring = true)
+                .fetchSemanticsNodes()
+                .size,
+        )
+        val headNode = compose.onNodeWithText("head-line-1").fetchSemanticsNode()
+        val tailNode = compose.onNodeWithText("tail-line-20").fetchSemanticsNode()
+        assertTrue(
+            "tail line must stay below head line",
+            tailNode.boundsInRoot.top > headNode.boundsInRoot.top,
+        )
+
+        // Open sheet while full=true is still blocked: must stay in loading state without
+        // rendering glued truncated preview lines or Copy action.
+        compose.runOnIdle { showSheetState.value = true }
+        compose.waitForIdle()
+        assertEquals(
+            "sheet must not show copy button while full=true is loading over omitted preview",
+            0,
+            compose
+                .onAllNodesWithText(Strings.fileActivityCopyContent())
+                .fetchSemanticsNodes()
+                .size,
+        )
+
+        gate.countDown()
+        awaitUi(5_000) {
+            compose.onAllNodesWithText("loaded line 2").fetchSemanticsNodes().isNotEmpty() &&
+                compose
+                    .onAllNodesWithText(Strings.fileActivityCopyContent())
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+        }
+        compose.onNodeWithText(Strings.fileActivityCopyContent()).assertExists()
     }
 }

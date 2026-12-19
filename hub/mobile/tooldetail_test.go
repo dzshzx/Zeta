@@ -72,10 +72,17 @@ func TestToolDetail(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return got.(ToolDetailReply).Text
+		rep := got.(ToolDetailReply)
+		if !rep.Degraded {
+			t.Errorf("离线回退应标记 Degraded=true: %+v", rep)
+		}
+		return rep.Text
 	}
 	if got := call(`{"name":"Write","input":{"file_path":"/w/a.txt","content":"整个文件"}}`); got != "/w/a.txt\n\n整个文件" {
 		t.Errorf("Write 的详情 = %q", got)
+	}
+	if got := call(`{"step_id":"s-off","name":"Bash","input":{"command":"echo hi"}}`); got != "echo hi" {
+		t.Errorf("带 step_id 的离线回退详情 = %q", got)
 	}
 	if got := call(`{"name":"call_mcp_tool","input":{"ServerName":"phone","ToolName":"shell","Arguments":{"command":"id"}}}`); got != "id" {
 		t.Errorf("手机命令行的详情 = %q", got)
@@ -125,18 +132,43 @@ func TestToolDetailFromConvRPC(t *testing.T) {
 		"step_id":     "s1",
 		"subagent_id": "sub1",
 	})
-	if reply.Text != "remote detail" || reply.Head != "remote" || reply.Diff != nil {
+	if reply.Text != "remote detail" || reply.Head != "remote" || reply.Diff != nil || reply.Degraded {
 		t.Fatalf("tool.detail = %+v", reply)
 	}
 	diffReply := call[ToolDetailReply](t, c, "tool.detail", map[string]any{
 		"conv_id": opened.ConvID,
 		"step_id": "diff-1",
 	})
-	if diffReply.Text != "remote diff detail" || diffReply.Diff == nil || diffReply.Diff.Deferred || len(diffReply.Diff.Hunks) != 1 || diffReply.Diff.Path != "/w/big.go" {
+	if diffReply.Text != "remote diff detail" || diffReply.Degraded || diffReply.Diff == nil || diffReply.Diff.Deferred || len(diffReply.Diff.Hunks) != 1 || diffReply.Diff.Path != "/w/big.go" {
 		t.Fatalf("tool.detail diff = %+v", diffReply)
 	}
 	if len(gotCalls) != 2 || !strings.Contains(gotCalls[0], `"step_id":"s1"`) || !strings.Contains(gotCalls[0], `"subagent_id":"sub1"`) {
 		t.Fatalf("conv.tool_detail 请求：%v", gotCalls)
+	}
+
+	// 验证 conv.Key() 为空走 hub 离线回退时，mobile.ToolDetailReply 原样透传 Degraded=true。
+	offOpened := call[OpenReply](t, c, "new", map[string]string{"backend": backend})
+	var offConvName string
+	until(t, c, changed, func() bool {
+		ch := c.hub.Conv(offOpened.ConvID)
+		if ch == nil || ch.Conv == nil {
+			return false
+		}
+		offConvName = ch.Conv.Name()
+		return d.Chat(backend) != nil
+	})
+	d.Chat(backend).Push(`{"type":"conv.state","conv":"` + offConvName + `","full":true,"key":""}`)
+	d.Chat(backend).Push(`{"type":"conv.items","conv":"` + offConvName + `","full":true,"items":[{"kind":"work","id":"w-off","steps":[{"kind":"tool","id":"off-step","name":"Bash","status":"success","input":{"command":"echo off"},"result":"off"}]}]}`)
+	until(t, c, changed, func() bool {
+		ch := c.hub.Conv(offOpened.ConvID)
+		return ch != nil && ch.Conv != nil && len(ch.Conv.Items()) > 0
+	})
+	offReply := call[ToolDetailReply](t, c, "tool.detail", map[string]any{
+		"conv_id": offOpened.ConvID,
+		"step_id": "off-step",
+	})
+	if !offReply.Degraded || !strings.Contains(offReply.Text, "echo off") {
+		t.Fatalf("offline conv tool.detail should forward Degraded=true: %+v", offReply)
 	}
 }
 

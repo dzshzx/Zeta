@@ -12,6 +12,7 @@ import (
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -1027,5 +1028,72 @@ func TestToolDetailStoreFileActivityViewCloneAndBudget(t *testing.T) {
 		},
 	}) {
 		t.Fatal("Result + FileActivityView 超预算时不应写入缓存")
+	}
+}
+
+func TestDegradedToolDetailEntryIsRetryableAndNotCached(t *testing.T) {
+	store := NewToolDetailStore(1 << 20)
+	now := time.Unix(1_700_000_000, 0)
+	var mu sync.Mutex
+	var calls int
+	var degraded atomic.Bool
+	degraded.Store(true)
+
+	ch := New()
+	ch.ToolDetails = store
+	ch.ToolDetailScope = func() string { return "srv/s-deg" }
+	ch.Now = func() time.Time { return now }
+	ch.LoadToolDetailFull = func(stepID, locale string, full bool) (ToolDetailValue, error) {
+		mu.Lock()
+		calls++
+		mu.Unlock()
+		if degraded.Load() {
+			return ToolDetailValue{Text: `{"path":"/tmp/x"}`, Degraded: true}, nil
+		}
+		return ToolDetailValue{Text: "fresh-core-body", Result: "fresh-core-body"}, nil
+	}
+
+	var got ToolDetailValue
+	var pending bool
+	tick := ui.NewSignal(uint64(0))
+	tt := tester.New(t, func() {
+		ui.Dynamic(func() {
+			tick.Get()
+			got, pending = ch.asyncStepDetailValue("st-deg", "zh-CN", false, true, false, "v1")
+		})
+	}, 200, 100)
+	tt.Frame()
+	ch.detailPending.Wait()
+	tester.Refresh(tt)
+
+	key := ToolDetailKey{Scope: "srv/s-deg", StepID: "st-deg", Locale: "zh-CN", ResultInDetail: true, DetailVer: "v1", Full: false}
+	if _, ok := store.Get(key); ok {
+		t.Fatal("Degraded=true 不应写入 ToolDetailStore")
+	}
+	if !got.Degraded || pending {
+		t.Fatalf("退避期内应返回降级结果且不再 pending：got=%+v pending=%v", got, pending)
+	}
+	if entry := ch.toolDetails["st-deg"]; entry == nil || !entry.staleWhenUpdated() {
+		t.Fatalf("Degraded=true 的 DetailEntry 应标记为 staleWhenUpdated/可重试：entry=%+v", entry)
+	}
+	mu.Lock()
+	c1 := calls
+	mu.Unlock()
+	if c1 != 1 {
+		t.Fatalf("退避期内不应重复发起 RPC，期望 1 次，实际 %d", c1)
+	}
+
+	// 会话打开并越过重试退避时间后，重新渲染应拉取新鲜核心详情并写入缓存。
+	degraded.Store(false)
+	now = now.Add(toolDetailRetryDelay + time.Second)
+	tester.Update(tt, func() { tick.Update(func(v uint64) uint64 { return v + 1 }) })
+	ch.detailPending.Wait()
+	tester.Refresh(tt)
+
+	if got.Degraded || got.Result != "fresh-core-body" {
+		t.Fatalf("重试后应拿到新鲜核心详情：got=%+v", got)
+	}
+	if cached, ok := store.Get(key); !ok || cached.Result != "fresh-core-body" {
+		t.Fatalf("新鲜核心详情应写入 ToolDetailStore：ok=%v cached=%+v", ok, cached)
 	}
 }

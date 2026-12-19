@@ -693,6 +693,7 @@ internal constructor(
                 truncated = obj.bool("truncated") == true,
                 totalLines = obj.int("total_lines") ?: 0,
                 totalBytes = obj.int("total_bytes") ?: 0,
+                degraded = obj.bool("degraded") == true,
             )
         }
         .getOrNull()

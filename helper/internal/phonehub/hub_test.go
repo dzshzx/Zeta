@@ -406,7 +406,7 @@ func TestPhoneHubMultiDeviceRoutingAndOfflineCache(t *testing.T) {
 
 	caller := dialTestCore(t, p)
 
-	// Online phone.tools with explicit device_id (case-insensitive via SanitizeDeviceID) and empty default.
+	// Online phone.tools with explicit device_id (case-insensitive via memoryDeviceKey) and empty default.
 	caller.send(t, map[string]any{"id": "ta", "method": "phone.tools", "device_id": "deva-01"})
 	assertToolsResp(t, caller.readMap(t), true, "tool_a", "instr-a")
 
@@ -478,7 +478,7 @@ func TestPhoneHubMultiDeviceRoutingAndOfflineCache(t *testing.T) {
 	_ = devA.c.Close()
 	for range 100 {
 		hub.mu.Lock()
-		_, still := hub.providers[SanitizeDeviceID("DevA-01")]
+		_, still := hub.providers[memoryDeviceKey("DevA-01")]
 		hub.mu.Unlock()
 		if !still {
 			break
@@ -595,4 +595,130 @@ func TestPhoneHubActiveFallbackAndMultiProviderCancel(t *testing.T) {
 	if ok, _ := c2.readMap(t)["ok"].(bool); !ok {
 		t.Fatal("expected fallback call reply ok")
 	}
+}
+
+func TestPhoneHubInMemoryDisconnectSnapshotRetention(t *testing.T) {
+	hub := New(Options{ZetaName: "zeta"})
+	var mux core.Mux
+	mux.Handle("phone.", hub)
+	p, _, _ := startTestCore(t, &mux, time.Minute)
+
+	devA := dialTestCore(t, p)
+	devA.send(t, map[string]any{
+		"id":           "ra",
+		"method":       "phone.register",
+		"tools":        []map[string]any{{"name": "tool_mem"}},
+		"instructions": "instr-mem",
+		"device":       "Mem Phone",
+		"device_id":    "mem-01",
+	})
+	if ok, _ := devA.readMap(t)["ok"].(bool); !ok {
+		t.Fatal("register failed")
+	}
+	_ = devA.c.Close()
+	for range 100 {
+		if !hub.Registered() {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if hub.Registered() {
+		t.Fatal("expected Registered() == false after disconnect")
+	}
+
+	caller := dialTestCore(t, p)
+	caller.send(t, map[string]any{"id": "t1", "method": "phone.tools", "device_id": "MEM-01"})
+	assertToolsResp(t, caller.readMap(t), false, "tool_mem", "instr-mem")
+
+	caller.send(t, map[string]any{"id": "t2", "method": "phone.tools"})
+	assertToolsResp(t, caller.readMap(t), false, "tool_mem", "instr-mem")
+
+	caller.send(t, map[string]any{
+		"id":        "c1",
+		"method":    "phone.call",
+		"device_id": "mem-01",
+		"message":   map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": "tool_mem"}},
+	})
+	rep := caller.readMap(t)
+	if ok, _ := rep["ok"].(bool); ok {
+		t.Fatalf("expected offline error for handleCall after disconnect, got %v", rep)
+	}
+}
+
+func TestPhoneHubDistinctPunctuationDeviceIDs(t *testing.T) {
+	coreDir := t.TempDir()
+	hub := New(Options{ZetaName: "zeta", CachePath: CachePath(coreDir)})
+	var mux core.Mux
+	mux.Handle("phone.", hub)
+	p, _, _ := startTestCore(t, &mux, time.Minute)
+
+	devDot := dialTestCore(t, p)
+	devDot.send(t, map[string]any{
+		"id":           "r1",
+		"method":       "phone.register",
+		"device_id":    "dev.1",
+		"tools":        []map[string]any{{"name": "tool_dot"}},
+		"instructions": "instr-dot",
+	})
+	if ok, _ := devDot.readMap(t)["ok"].(bool); !ok {
+		t.Fatal("register dev.1 failed")
+	}
+
+	devPlain := dialTestCore(t, p)
+	devPlain.send(t, map[string]any{
+		"id":           "r2",
+		"method":       "phone.register",
+		"device_id":    "dev1",
+		"tools":        []map[string]any{{"name": "tool_plain"}},
+		"instructions": "instr-plain",
+	})
+	if ok, _ := devPlain.readMap(t)["ok"].(bool); !ok {
+		t.Fatal("register dev1 failed")
+	}
+
+	caller := dialTestCore(t, p)
+	caller.send(t, map[string]any{"id": "tdot", "method": "phone.tools", "device_id": "dev.1"})
+	assertToolsResp(t, caller.readMap(t), true, "tool_dot", "instr-dot")
+
+	caller.send(t, map[string]any{"id": "tplain", "method": "phone.tools", "device_id": "dev1"})
+	assertToolsResp(t, caller.readMap(t), true, "tool_plain", "instr-plain")
+
+	// Routing to dev.1 must not hit dev1.
+	caller.send(t, map[string]any{
+		"id":        "cdot",
+		"method":    "phone.call",
+		"device_id": "dev.1",
+		"message":   map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": "tool_dot"}},
+	})
+	pushDot := devDot.readMap(t)
+	if pushDot["type"] != "phone.call" {
+		t.Fatalf("expected phone.call on dev.1, got %v", pushDot)
+	}
+	devDot.send(t, map[string]any{
+		"id":         "rpdot",
+		"method":     "phone.reply",
+		"request_id": pushDot["request_id"],
+		"response":   map[string]any{"jsonrpc": "2.0", "id": 1, "result": map[string]any{"from": "dev.1"}},
+	})
+	devDot.readMap(t)
+	rep := caller.readMap(t)
+	if got := rep["result"].(map[string]any)["response"].(map[string]any)["result"].(map[string]any)["from"]; got != "dev.1" {
+		t.Fatalf("expected reply from dev.1, got %v", rep)
+	}
+
+	// Disconnect dev.1: dev.1 retains its own snapshot while dev1 stays live.
+	_ = devDot.c.Close()
+	for range 100 {
+		hub.mu.Lock()
+		_, still := hub.providers[memoryDeviceKey("dev.1")]
+		hub.mu.Unlock()
+		if !still {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	caller.send(t, map[string]any{"id": "tdot-off", "method": "phone.tools", "device_id": "dev.1"})
+	assertToolsResp(t, caller.readMap(t), false, "tool_dot", "instr-dot")
+	caller.send(t, map[string]any{"id": "tplain-live", "method": "phone.tools", "device_id": "dev1"})
+	assertToolsResp(t, caller.readMap(t), true, "tool_plain", "instr-plain")
 }
