@@ -302,9 +302,6 @@ func (m *Manager) scanCodexPID(pid int, loadCmd func() ([]string, bool), codexPr
 //
 // 锁文件已删掉的（fd 目标带 " (deleted)"）不算：别的进程在原路径新建的锁是另一个文件，Codex 不会因此拒绝恢复。
 func (m *Manager) codexWriterHolders(pid int, cmdline []string, daemon bool, codexPrefix func() string, loadHosts func() []HostedProcess) []Holder {
-	if !daemon && m.hostsCodex(pid, loadHosts) {
-		return nil
-	}
 	targets := slices.DeleteFunc(m.proc.FDTargets(pid), func(target string) bool { return strings.HasSuffix(target, fsutil.DeletedProcSuffix) })
 	ids := fsutil.IDsIn(targets, codexPrefix(), ".lock", codexstore.IsSessionID)
 	if len(ids) == 0 {
@@ -312,6 +309,9 @@ func (m *Manager) codexWriterHolders(pid int, cmdline []string, daemon bool, cod
 	}
 	st, ok := m.proc.Stat(pid)
 	if !ok || !st.alive() {
+		return nil
+	}
+	if !daemon && m.hostsCodex(pid, cmdline, st, loadHosts) {
 		return nil
 	}
 	shared := harnessdef.IsCodexAppServerCmdline(cmdline)
@@ -420,16 +420,53 @@ func (m *Manager) markedHostDir(pid int) (string, bool) {
 	return filepath.Join(m.cfg.Home, ".cache", pkg, "hosts", key), true
 }
 
-// hostsCodex 报告 pid 是不是 Zeta 托管的 Codex 进程：ZETA_HOST 指向的托管记录托管的是 Codex。
-// 别的托管对话（Claude Code、agy）里运行的 codex 也带着 ZETA_HOST，不算。
-func (m *Manager) hostsCodex(pid int, loadHosts func() []HostedProcess) bool {
+// hostsCodex 报告 pid 是不是 Zeta 托管的 Codex app-server 进程：
+// 命令行须为 app-server，ZETA_HOST 指向正在运行且托管 Codex 的主机记录 hp，且进程父链直达 hp.PID
+// （允许中间隔薄启动包装如 node shim，途中不得经过另一个 codex app-server）。
+// 托管对话里再起的独立 codex resume、嵌套 codex app-server 或脱离父链的 IDE app-server 即使带着 ZETA_HOST 也不豁免。
+func (m *Manager) hostsCodex(pid int, cmdline []string, st procStatInfo, loadHosts func() []HostedProcess) bool {
+	if !harnessdef.IsCodexAppServerCmdline(cmdline) {
+		return false
+	}
 	dir, ok := m.markedHostDir(pid)
 	if !ok {
 		return false
 	}
-	return slices.ContainsFunc(loadHosts(), func(hp HostedProcess) bool {
-		return hp.Dir == dir && sessionproto.NormalizeHarness(hp.Harness) == sessionproto.HarnessCodex
-	})
+	var hostPID int
+	for _, hp := range loadHosts() {
+		if hp.Dir == dir && sessionproto.NormalizeHarness(hp.Harness) == sessionproto.HarnessCodex {
+			hostPID = hp.PID
+			break
+		}
+	}
+	if hostPID <= 1 {
+		return false
+	}
+	return m.isDirectHostedCodexChild(st.PPID, hostPID)
+}
+
+func (m *Manager) isDirectHostedCodexChild(ppid, hostPID int) bool {
+	const maxWrapperDepth = 8
+	seen := map[int]bool{}
+	cur := ppid
+	for range maxWrapperDepth {
+		if cur == hostPID {
+			return true
+		}
+		if cur <= 1 || seen[cur] {
+			return false
+		}
+		seen[cur] = true
+		if cmd, ok := m.proc.Cmdline(cur); ok && harnessdef.IsCodexAppServerCmdline(cmd) {
+			return false
+		}
+		pst, ok := m.proc.Stat(cur)
+		if !ok || !pst.alive() {
+			return false
+		}
+		cur = pst.PPID
+	}
+	return false
 }
 
 func (m *Manager) isOwnHost(hostDir string) bool {
