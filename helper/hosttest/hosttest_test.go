@@ -39,13 +39,20 @@ func ensureHelperBin(t testing.TB) string {
 		t.Skip("编译真实 zeta-helper 的端到端测试仅在全量检查执行")
 	}
 	helperOnce.Do(func() {
-		// check_main_deps 禁止 helper/ 依赖 client/testinput，直接遍历 helper/ 构建输入目录与仓根 go.mod/go.sum 登记缓存。
+		// 登记子进程 go build 会读取的构建环境变量，避免仅切环境参数时误命中旧缓存。
+		for _, k := range []string{"GOFLAGS", "GOWORK", "GOENV", "CGO_ENABLED", "GOTOOLCHAIN", "GOEXPERIMENT"} {
+			_ = os.Getenv(k)
+		}
+		// check_main_deps 禁止 helper/ 依赖 client/testinput，直接打开仓根 go.mod/go.sum 并遍历 helper/ 构建输入目录登记缓存。
 		for _, meta := range []string{filepath.Join("..", "..", "go.mod"), filepath.Join("..", "..", "go.sum")} {
-			if _, err := os.Stat(meta); err != nil {
+			f, err := os.Open(meta)
+			if err != nil {
 				helperBuildErr = err
 				return
 			}
+			_ = f.Close()
 		}
+		// 前提：helper/ 非测试构建不显式导入或 //go:embed testdata、隐藏目录、tests 与 hosttest。
 		if err := filepath.WalkDir(".."+string(filepath.Separator), func(path string, d fs.DirEntry, err error) error {
 			if err != nil || !d.IsDir() {
 				return err
@@ -82,6 +89,9 @@ func ensureHelperBin(t testing.TB) string {
 	})
 	if helperBuildErr != nil {
 		t.Fatal(helperBuildErr)
+	}
+	if helperBin == "" {
+		t.Fatal("zeta-helper 未构建")
 	}
 	return helperBin
 }
