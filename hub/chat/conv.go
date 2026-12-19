@@ -94,6 +94,8 @@ type Conversation struct {
 	turnLog               []turnLogEntry
 	revs                  Revs
 	watched               map[Target]any
+	watchStreams          map[Target]*watchStream
+	watchEpoch            uint64
 	wake                  chan struct{}
 	closeNotified         atomic.Bool
 	optMu                 sync.Mutex
@@ -193,7 +195,7 @@ func newConversation(client *Client, name string, spec Spec, slot string, fence 
 	spec.BeforeOpen = nil
 	spec.Seed = nil
 	c := &Conversation{client: client, name: name, gen: nextConvGen.Add(1), slot: slot, fence: fence, openedWithSlot: slot != "", api: client.api.Conv(name), spec: spec,
-		state: State{Harness: h}, watched: map[Target]any{}, wake: make(chan struct{})}
+		state: State{Harness: h}, watched: map[Target]any{}, watchStreams: map[Target]*watchStream{}, wake: make(chan struct{})}
 	if seed != nil {
 		seedItems := cloneItems(seed.Items)
 		seedState := sanitizeSeedState(seed.State)
@@ -546,6 +548,7 @@ func (c *Conversation) markOpened(drops int, optSeq uint64) (connected, wasClose
 		if c.sentOptSeq < optSeq {
 			c.sentOptSeq = optSeq
 		}
+		c.resetWatchStreamsLocked()
 	}
 	return c.connected, false
 }
@@ -569,6 +572,7 @@ func (c *Conversation) disconnected() {
 	c.drops++
 	c.stale = c.stale || c.opened
 	c.needCloseBeforeReopen = false
+	c.resetWatchStreamsLocked()
 	if prevConn {
 		c.revs.Connected++
 		c.revs.Core++
