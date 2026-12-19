@@ -4,40 +4,71 @@ package hosttest
 import (
 	"bytes"
 	"encoding/json"
-	"flag"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/host"
 )
 
-var helperBin string
+var (
+	helperOnce     sync.Once
+	helperTmpDir   string
+	helperBin      string
+	helperBuildErr error
+)
 
 func TestMain(m *testing.M) {
-	flag.Parse()
-	if testing.Short() {
-		os.Exit(m.Run())
-	}
-	tmp, err := os.MkdirTemp("", "zeta-hosttest-bin-*")
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-	helperBin = filepath.Join(tmp, "zeta-helper")
-	cmd := exec.Command("go", "build", "-o", helperBin, "..")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		fmt.Fprintf(os.Stderr, "build zeta-helper failed: %v\n%s\n", err, out)
-		_ = os.RemoveAll(tmp)
-		os.Exit(1)
-	}
 	code := m.Run()
-	_ = os.RemoveAll(tmp)
+	if helperTmpDir != "" {
+		_ = os.RemoveAll(helperTmpDir)
+	}
 	os.Exit(code)
+}
+
+// ensureHelperBin 在测试函数内按需编译真实 zeta-helper，并在首次编译前遍历 helper/ 目录与仓根 go.mod/go.sum，
+// 使 go test 缓存能感知子进程编译读取的本仓源码变更；-short 模式下直接跳过。
+func ensureHelperBin(t testing.TB) string {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("编译真实 zeta-helper 的端到端测试仅在全量检查执行")
+	}
+	helperOnce.Do(func() {
+		// helper/ 不可依赖 client/testinput，直接遍历本模块内的源码目录与 go.mod/go.sum 供 go test 缓存登记输入。
+		for _, meta := range []string{filepath.Join("..", "..", "go.mod"), filepath.Join("..", "..", "go.sum")} {
+			if _, err := os.Stat(meta); err != nil {
+				helperBuildErr = err
+				return
+			}
+		}
+		if err := filepath.WalkDir(".."+string(filepath.Separator), func(_ string, _ fs.DirEntry, err error) error { return err }); err != nil {
+			helperBuildErr = err
+			return
+		}
+		tmp, err := os.MkdirTemp("", "zeta-hosttest-bin-*")
+		if err != nil {
+			helperBuildErr = err
+			return
+		}
+		helperTmpDir = tmp
+		bin := filepath.Join(tmp, "zeta-helper")
+		cmd := exec.Command("go", "build", "-o", bin, "..")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			helperBuildErr = fmt.Errorf("build zeta-helper failed: %w\n%s", err, out)
+			return
+		}
+		helperBin = bin
+	})
+	if helperBuildErr != nil {
+		t.Fatal(helperBuildErr)
+	}
+	return helperBin
 }
 
 const fakeCLI = `#!/bin/bash
@@ -62,9 +93,7 @@ done
 
 func newTestManager(t *testing.T, home, name string) *host.Manager {
 	t.Helper()
-	if testing.Short() {
-		t.Skip("编译真实 zeta-helper 的端到端测试仅在全量检查执行")
-	}
+	bin := ensureHelperBin(t)
 	binDir := filepath.Join(home, "bin")
 	if err := os.MkdirAll(binDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -81,7 +110,7 @@ func newTestManager(t *testing.T, home, name string) *host.Manager {
 	mgr := &host.Manager{
 		Home:           home,
 		Name:           name,
-		HelperBin:      helperBin,
+		HelperBin:      bin,
 		SkipLoginShell: true,
 	}
 	t.Cleanup(func() {
@@ -167,7 +196,7 @@ func TestSessionStartReleasesHostedProcess(t *testing.T) {
 
 	// 模拟终端 claude --resume 触发 SessionStart hook
 	hookInput, _ := json.Marshal(map[string]string{"session_id": sid, "source": "resume"})
-	cmd := exec.Command(helperBin, "session-start")
+	cmd := exec.Command(ensureHelperBin(t), "session-start")
 	cmd.Env = append(os.Environ(), "HOME="+home, "ZETA_NAME=zeta")
 	cmd.Stdin = bytes.NewReader(hookInput)
 	if out, err := cmd.CombinedOutput(); err != nil {

@@ -64,7 +64,6 @@
 
 ### CI、测试与文档
 
-- [ ] **补齐 `helper/hosttest` 编译 `zeta-helper` 时的源码输入登记，使本地无 `-count=1` 测试也能正确失效缓存。**（起点 `helper/hosttest/hosttest_test.go` 的 `TestMain`）
 - [ ] **只为定位控件或核对固定提示的测试改为调用取字函数断言，测试里的中文字面量只留给协议录音、格式拼装和文字表对照，并加检查防回退。**（起点 `windows/internal/locales/literals_test.go`）
 - [ ] **更新 `README.md` 与 `docs/screenshots/` 截图，待界面改造告一段落后补充多工具及桌面端画面。**
 
