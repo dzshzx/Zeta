@@ -236,3 +236,67 @@ func TestToolDetailDiskReadEdgeCasesAndLiveCompactionTruncated(t *testing.T) {
 		t.Fatalf("live oversized compaction notice_detail unexpected: avail=%v trunc=%v len=%d", nd.Available, nd.Truncated, len(nd.Summary))
 	}
 }
+
+func TestToolDetailResultAndFileActivityView(t *testing.T) {
+	var body strings.Builder
+	body.WriteString("Showing lines 1-20 of 20\n")
+	for i := 1; i <= 20; i++ {
+		body.WriteString("line content\n")
+	}
+	rawBody := body.String()
+
+	h := newHarness(t)
+	h.call(1, "conv.open", map[string]any{"conv": "c", "cwd": "/repo"})
+	c := h.conv(1, "c")
+	key := h.state(1, "key").(string)
+	h.call(1, "conv.send", map[string]any{"conv": "c", "text": "read"})
+	l := h.link(0)
+
+	h.feed(c, l,
+		initLine("s1"),
+		`{"type":"assistant","message":{"id":"m1","content":[`+
+			`{"type":"tool_use","id":"r-inline","name":"read_file","input":{"Path":"/repo/a.go"}},`+
+			`{"type":"tool_use","id":"r-fail","name":"read_file","input":{"Path":"/repo/missing.go"}},`+
+			`{"type":"tool_use","id":"r-empty","name":"Glob","input":{"pattern":"*.none"}}`+
+			`]}}`,
+		`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"r-inline","content":`+mustJSONString(t, rawBody)+`}]}}`,
+		`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"r-fail","is_error":true,"content":"permission denied"}]}}`,
+		`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"r-empty","content":""}]}}`,
+	)
+
+	// 1. full=false returns pure Result + preview FileActivityView (head+tail sampled)
+	prev := h.call(1, "conv.tool_detail", map[string]any{"key": key, "step_id": "r-inline"}).(toolDetailReply)
+	if prev.Result != rawBody || prev.Head != "" {
+		t.Fatalf("read_file preview Result/Head unexpected: head=%q result=%q", prev.Head, prev.Result)
+	}
+	if prev.FileActivityView == nil || prev.FileActivityView.Kind != transcript.FileActivityRead || prev.FileActivityView.HeadCount != 6 || prev.FileActivityView.Omitted != 11 || len(prev.FileActivityView.ReadLines) != 9 {
+		t.Fatalf("preview FileActivityView unexpected: %+v", prev.FileActivityView)
+	}
+
+	// 2. full=true returns full FileActivityView even for inline steps
+	full := h.call(1, "conv.tool_detail", map[string]any{"key": key, "step_id": "r-inline", "full": true}).(toolDetailReply)
+	if full.Result != rawBody || full.FileActivityView == nil || full.FileActivityView.Omitted != 0 || len(full.FileActivityView.ReadLines) != 20 {
+		t.Fatalf("full FileActivityView unexpected: %+v", full.FileActivityView)
+	}
+
+	// 3. failed file activity tool returns pure error Result and nil FileActivityView
+	failRes := h.call(1, "conv.tool_detail", map[string]any{"key": key, "step_id": "r-fail"}).(toolDetailReply)
+	if failRes.Result != "permission denied" || failRes.FileActivityView != nil {
+		t.Fatalf("failed file activity reply unexpected: %+v", failRes)
+	}
+
+	// 4. empty successful file activity tool returns authoritative Empty: true view
+	emptyRes := h.call(1, "conv.tool_detail", map[string]any{"key": key, "step_id": "r-empty"}).(toolDetailReply)
+	if emptyRes.Result != "" || emptyRes.FileActivityView == nil || emptyRes.FileActivityView.Kind != transcript.FileActivityGlob || !emptyRes.FileActivityView.Empty {
+		t.Fatalf("empty file activity reply unexpected: %+v", emptyRes)
+	}
+}
+
+func mustJSONString(t *testing.T, s string) string {
+	t.Helper()
+	b, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}

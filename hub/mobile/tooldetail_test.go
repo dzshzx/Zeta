@@ -198,7 +198,7 @@ func TestMobileToolDetailFullAndNoticeDetail(t *testing.T) {
 	var gotNoticeReq string
 	d.Handle("conv.tool_detail", func(_ *hubtest.ChatLink, req hubtest.Call) (json.RawMessage, error) {
 		gotFullReq = req.JSON()
-		return json.RawMessage(`{"text":"full file body","truncated":true,"total_lines":2500,"total_bytes":300000}`), nil
+		return json.RawMessage(`{"text":"full file body","result":"full file body","file_activity_view":{"kind":"read","read_lines":[{"num":1,"text":"full file body"}]},"truncated":true,"total_lines":2500,"total_bytes":300000}`), nil
 	})
 	d.Handle("conv.notice_detail", func(_ *hubtest.ChatLink, req hubtest.Call) (json.RawMessage, error) {
 		gotNoticeReq = req.JSON()
@@ -226,7 +226,7 @@ func TestMobileToolDetailFullAndNoticeDetail(t *testing.T) {
 		"step_id": "step-1",
 		"full":    true,
 	})
-	if !strings.Contains(gotFullReq, `"full":true`) || td.Text != "full file body" || !td.Truncated || td.TotalLines != 2500 || td.TotalBytes != 300000 {
+	if !strings.Contains(gotFullReq, `"full":true`) || td.Text != "full file body" || td.Result != "full file body" || td.FileActivityView == nil || td.FileActivityView.Kind != items.FileActivityRead || len(td.FileActivityView.ReadLines) != 1 || !td.Truncated || td.TotalLines != 2500 || td.TotalBytes != 300000 {
 		t.Fatalf("tool.detail(full=true) req=%s reply=%+v", gotFullReq, td)
 	}
 

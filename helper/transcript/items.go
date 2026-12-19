@@ -213,6 +213,9 @@ type Step struct {
 	// Look：tool 这一步在列表里的样子（图标类别、标题、手机工具），核心按工具名和参数算好（present.go），名字或参数变了跟着重算。
 	// 标题是源语言，另带种类码；展开后的详情不在这里，客户端要看时另取（docs/core.md 的 conv.items）
 	Look
+	// FileActivityPreview 是只读文件工具在步骤内联携带结果（Result != "" && !ResultInDetail）时
+	// 由核心预解析的头尾预览（<=10 行）；精简推送剥离 Result 时置 nil，改由 conv.tool_detail 下发。
+	FileActivityPreview *FileActivityView `json:"file_activity_preview,omitempty"`
 	// agent 是那个子代理的 id，Claude Code 报了才有。技能起的子代理，记录的 meta 里没有调用 id，要靠它找记录
 	agent string
 	// exitCode 是命令步骤的结构化退出码源字段（来自 ToolUseResult 或 finishShell），与 Patch/agent 同级避免 derive 重建 Look 时丢失。

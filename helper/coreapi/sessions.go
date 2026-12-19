@@ -160,12 +160,14 @@ func (cl *Client) ConvImage(ctx context.Context, convKey, key string) (Image, er
 
 // ToolDetail 是 conv.tool_detail 返回的步骤或待确认请求展开详情（文本与按需延迟的 Diff 原文）。
 type ToolDetail struct {
-	Text       string          `json:"text"`
-	Head       string          `json:"head,omitempty"` // Text 里排在结果前面的那段
-	Diff       json.RawMessage `json:"diff,omitempty"`
-	Truncated  bool            `json:"truncated,omitempty"`
-	TotalLines int             `json:"total_lines,omitempty"`
-	TotalBytes int             `json:"total_bytes,omitempty"`
+	Text             string          `json:"text"`
+	Head             string          `json:"head,omitempty"`               // Text 里排在结果前面的那段
+	Result           string          `json:"result,omitempty"`             // 纯工具输出正文
+	FileActivityView json.RawMessage `json:"file_activity_view,omitempty"` // 5 类只读文件工具结构化解析视图
+	Diff             json.RawMessage `json:"diff,omitempty"`
+	Truncated        bool            `json:"truncated,omitempty"`
+	TotalLines       int             `json:"total_lines,omitempty"`
+	TotalBytes       int             `json:"total_bytes,omitempty"`
 }
 
 // ConvToolDetail 取核心里标识为 convKey 的对话中指定工具步骤或待确认请求的展开详情（conv.tool_detail）。

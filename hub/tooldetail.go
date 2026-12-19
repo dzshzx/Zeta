@@ -20,12 +20,15 @@ const toolDetailTimeout = 15 * time.Second
 type ToolDetailResult struct {
 	Text string `json:"text"`
 	// Head 是 Text 里排在结果前面的那段（命令、参数），没接结果时为空。
-	Head       string      `json:"head,omitempty"`
-	Diff       *items.Diff `json:"diff,omitempty"`
-	Truncated  bool        `json:"truncated,omitempty"`
-	TotalLines int         `json:"total_lines,omitempty"`
-	TotalBytes int         `json:"total_bytes,omitempty"`
-	Degraded   bool        `json:"degraded,omitempty"`
+	Head string `json:"head,omitempty"`
+	// Result 是纯工具输出正文，不与 Head 混拼。
+	Result           string                  `json:"result,omitempty"`
+	FileActivityView *items.FileActivityView `json:"file_activity_view,omitempty"`
+	Diff             *items.Diff             `json:"diff,omitempty"`
+	Truncated        bool                    `json:"truncated,omitempty"`
+	TotalLines       int                     `json:"total_lines,omitempty"`
+	TotalBytes       int                     `json:"total_bytes,omitempty"`
+	Degraded         bool                    `json:"degraded,omitempty"`
 }
 
 // NoticeDetailResult 是 conv.notice_detail 返回的压缩摘要 Markdown 与统计元信息。
@@ -84,16 +87,27 @@ func (h *Hub) ToolDetailFullCaller(backend string, conv *chat.Conversation) Tool
 				}
 				diff = &parsed
 			}
+			var view *items.FileActivityView
+			trimmedView := bytes.TrimSpace(raw.FileActivityView)
+			if len(trimmedView) > 0 && !bytes.Equal(trimmedView, []byte("null")) {
+				var parsed items.FileActivityView
+				if err := json.Unmarshal(trimmedView, &parsed); err != nil {
+					return ToolDetailResult{}, err
+				}
+				view = &parsed
+			}
 			return ToolDetailResult{
-				Text:       raw.Text,
-				Head:       raw.Head,
-				Diff:       diff,
-				Truncated:  raw.Truncated,
-				TotalLines: raw.TotalLines,
-				TotalBytes: raw.TotalBytes,
+				Text:             raw.Text,
+				Head:             raw.Head,
+				Result:           raw.Result,
+				FileActivityView: view,
+				Diff:             diff,
+				Truncated:        raw.Truncated,
+				TotalLines:       raw.TotalLines,
+				TotalBytes:       raw.TotalBytes,
 			}, nil
 		}
-		if res, ok := fallbackToolDetail(conv, stepID, subagentID, promptID, lang); ok {
+		if res, ok := fallbackToolDetail(conv, stepID, subagentID, promptID, lang, full); ok {
 			return res, nil
 		}
 		return ToolDetailResult{}, errors.New("conversation not open")
@@ -181,7 +195,7 @@ func (h *Hub) PromptDetailLoader(backend string, conv *chat.Conversation) func(p
 	}
 }
 
-func fallbackToolDetail(conv *chat.Conversation, stepID, subagentID, promptID, lang string) (ToolDetailResult, bool) {
+func fallbackToolDetail(conv *chat.Conversation, stepID, subagentID, promptID, lang string, full bool) (ToolDetailResult, bool) {
 	if promptID != "" {
 		text, ok := fallbackPromptDetail(conv, promptID, lang)
 		return ToolDetailResult{Text: text, Degraded: ok}, ok
@@ -203,24 +217,29 @@ func fallbackToolDetail(conv *chat.Conversation, stepID, subagentID, promptID, l
 		}
 		for _, s := range slices.Backward(it.Steps) {
 			if s.Kind == items.Tool && s.ID == stepID {
-				var text, head string
+				var text, head, result string
+				var view *items.FileActivityView
 				if s.HasInput() {
 					text = transcript.PresentTool(s.Name, s.Input, lang).StepDetail(s.Name)
 				}
 				if s.Result != "" && s.ResultCode == "" && s.Status != items.ToolRunning {
+					result = s.Result
 					if head = text; text != "" {
 						text += "\n\n"
 					}
 					text += s.Result
 				}
+				if s.FileActivity != nil && s.Status != items.ToolFailed && s.Status != items.ToolRunning && s.ResultCode == "" {
+					view = items.ParseFileActivityView(s.FileActivity.Kind, result, s.FileActivity.StartLine, !full)
+				}
 				var diff *items.Diff
 				if s.Diff != nil && !s.Diff.Deferred {
 					diff = s.Diff.Clone()
 				}
-				if text == "" && diff == nil {
+				if text == "" && diff == nil && view == nil {
 					return ToolDetailResult{}, false
 				}
-				return ToolDetailResult{Text: text, Head: head, Diff: diff, Degraded: true}, true
+				return ToolDetailResult{Text: text, Head: head, Result: result, FileActivityView: view, Diff: diff, Degraded: true}, true
 			}
 		}
 	}

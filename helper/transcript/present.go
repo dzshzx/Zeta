@@ -204,6 +204,7 @@ func (s *Step) deriveResult() {
 	}
 	if s.Status == ToolFailed && len(s.Images) == 0 {
 		s.Diff = nil
+		s.FileActivityPreview = nil
 		s.Outcome, s.ExitCode = s.outcomeAndExitCode()
 		if toolMayHaveFileActivity(s.Name) {
 			s.FileActivity = deriveFileActivity(s, parseInputObject(s.Input))
@@ -219,6 +220,7 @@ func (s *Step) deriveResultWith(in map[string]any) {
 	s.Diff = nil
 	s.Outcome, s.ExitCode = s.outcomeAndExitCode()
 	s.FileActivity = deriveFileActivity(s, in)
+	s.FileActivityPreview = deriveFileActivityPreview(s)
 	if s.Status != ToolFailed {
 		s.Diff = diffOf(s.Name, in, s.Patch, s.Clipped)
 	}

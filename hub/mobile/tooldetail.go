@@ -52,12 +52,14 @@ func init() {
 				return nil, err
 			}
 			return ToolDetailReply{
-				Text:       res.Text,
-				Head:       res.Head,
-				Diff:       res.Diff,
-				Truncated:  res.Truncated,
-				TotalLines: res.TotalLines,
-				TotalBytes: res.TotalBytes,
+				Text:             res.Text,
+				Head:             res.Head,
+				Result:           res.Result,
+				FileActivityView: res.FileActivityView,
+				Diff:             res.Diff,
+				Truncated:        res.Truncated,
+				TotalLines:       res.TotalLines,
+				TotalBytes:       res.TotalBytes,
 			}, nil
 		}
 		tool := transcript.PresentTool(p.Name, p.Input, locale)

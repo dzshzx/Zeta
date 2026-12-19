@@ -113,4 +113,18 @@ func TestEstimateItemBytesIncludesFileActivityAndCompaction(t *testing.T) {
 	if estimateItemBytes(faWork) <= estimateItemBytes(baseWork) {
 		t.Fatalf("estimateItemBytes should include FileActivity metadata")
 	}
+	faPreviewWork := faWork
+	faPreviewWork.Steps = []items.Step{{
+		Kind:         items.Tool,
+		ID:           "s1",
+		Name:         "Read",
+		FileActivity: faWork.Steps[0].FileActivity,
+		FileActivityPreview: &items.FileActivityView{
+			Kind:      items.FileActivityRead,
+			ReadLines: []items.FileActivityReadLine{{Num: 1, Text: strings.Repeat("x", 100)}},
+		},
+	}}
+	if estimateItemBytes(faPreviewWork) <= estimateItemBytes(faWork) {
+		t.Fatalf("estimateItemBytes should include FileActivityPreview bytes")
+	}
 }

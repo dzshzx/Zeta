@@ -80,6 +80,7 @@ func LeanStepWith(s *Step, stripImageData, leanInput bool) *Step {
 	}
 	if stripResult {
 		cp.Result = ""
+		cp.FileActivityPreview = nil
 		if cp.Diff == nil {
 			cp.ResultInDetail = true
 			cp.HasDetail = true

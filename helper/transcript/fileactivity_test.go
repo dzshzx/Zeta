@@ -230,3 +230,201 @@ func TestPhoneToolsSemanticIconsAndLocalizedTitles(t *testing.T) {
 		t.Errorf("expected rich semantic icons for phone tools, got only %d distinct icons: %v", len(distinctIcons), distinctIcons)
 	}
 }
+
+func TestParseFileActivityViewAllKindsAndPreview(t *testing.T) {
+	// 1. Read: Antigravity header + cat -n continuous numbering + CRLF + TruncMark
+	readBody := "Showing lines 10-15 of 42\r\n" +
+		"    10→alpha\r\n" +
+		"plain after 10\r\n" +
+		"    20\tbeta\r\n" +
+		"plain after 20\r\n" +
+		fsutil.TruncMark
+	rv := ParseFileActivityView(FileActivityRead, readBody, 1, false)
+	if rv.Kind != FileActivityRead || rv.Empty || rv.Omitted != 0 || rv.HeadCount != 0 || len(rv.ReadLines) != 4 {
+		t.Fatalf("read full view unexpected: %+v", rv)
+	}
+	wantRead := []FileActivityReadLine{
+		{Num: 10, Text: "alpha"},
+		{Num: 11, Text: "plain after 10"},
+		{Num: 20, Text: "beta"},
+		{Num: 21, Text: "plain after 20"},
+	}
+	for i, w := range wantRead {
+		if rv.ReadLines[i] != w {
+			t.Errorf("ReadLines[%d] = %+v, want %+v", i, rv.ReadLines[i], w)
+		}
+	}
+
+	// Read: leading blank line preserved when no header
+	leadBlank := ParseFileActivityView(FileActivityRead, "\nline2\nline3\n", 1, false)
+	if len(leadBlank.ReadLines) != 3 || leadBlank.ReadLines[0] != (FileActivityReadLine{Num: 1, Text: ""}) || leadBlank.ReadLines[1].Num != 2 {
+		t.Fatalf("leading blank line shifted: %+v", leadBlank.ReadLines)
+	}
+
+	// Read: previewOnly sampling (20 lines -> 6 head + 3 tail, 11 omitted) + long line clipped only in preview
+	longLine := strings.Repeat("a", 300)
+	var b strings.Builder
+	b.WriteString("Showing lines 50-69 of 100\n")
+	b.WriteString(longLine + "\n")
+	for i := 1; i < 20; i++ {
+		b.WriteString("line\n")
+	}
+	rp := ParseFileActivityView(FileActivityRead, b.String(), 1, true)
+	if rp.HeadCount != FileActivityPreviewHead || rp.Omitted != 11 || len(rp.ReadLines) != FileActivityPreviewHead+FileActivityPreviewTail {
+		t.Fatalf("read preview unexpected: head=%d omitted=%d len=%d", rp.HeadCount, rp.Omitted, len(rp.ReadLines))
+	}
+	if rp.ReadLines[0].Num != 50 || rp.ReadLines[6].Num != 67 || rp.ReadLines[8].Num != 69 {
+		t.Fatalf("read preview line numbers unexpected: first=%+v tail0=%+v last=%+v", rp.ReadLines[0], rp.ReadLines[6], rp.ReadLines[8])
+	}
+	if !strings.HasSuffix(rp.ReadLines[0].Text, "…") || len([]rune(rp.ReadLines[0].Text)) > fileActivityPreviewMaxLineRunes+1 {
+		t.Fatalf("read preview should clip oversized single line, len=%d", len([]rune(rp.ReadLines[0].Text)))
+	}
+	rf := ParseFileActivityView(FileActivityRead, b.String(), 1, false)
+	if rf.Omitted != 0 || rf.HeadCount != 0 || len(rf.ReadLines) != 20 || rf.ReadLines[0].Text != longLine {
+		t.Fatalf("read full should keep all lines verbatim: omitted=%d len=%d firstLen=%d", rf.Omitted, len(rf.ReadLines), len(rf.ReadLines[0].Text))
+	}
+
+	// Read: empty & header-only
+	if v := ParseFileActivityView(FileActivityRead, "", 1, false); !v.Empty || len(v.ReadLines) != 0 {
+		t.Fatalf("empty read unexpected: %+v", v)
+	}
+	if v := ParseFileActivityView(FileActivityRead, "Showing lines 1-0 of 0\n", 1, false); !v.Empty {
+		t.Fatalf("header-only read should be Empty: %+v", v)
+	}
+
+	// 2. Grep: col, line-only, Windows drive path, headers/separators skipped, match containing "Summary:" kept
+	grepBody := strings.Join([]string{
+		"Found 4 results",
+		"Summary: matched files",
+		"a.go:12:4:  hello: world  ",
+		"b.go:7:plain match",
+		"--",
+		`C:\repo\c.go:9:2:win hit`,
+		"Summary:1:keep this match",
+		"only/path.go",
+	}, "\n")
+	gv := ParseFileActivityView(FileActivityGrep, grepBody, 0, false)
+	if gv.Kind != FileActivityGrep || gv.Empty || len(gv.GrepEntries) != 5 {
+		t.Fatalf("grep view unexpected: %+v", gv)
+	}
+	if gv.GrepEntries[0] != (FileActivityGrepEntry{Path: "a.go", Line: 12, Col: 4, Text: "hello: world"}) {
+		t.Errorf("grep[0] = %+v", gv.GrepEntries[0])
+	}
+	if gv.GrepEntries[1] != (FileActivityGrepEntry{Path: "b.go", Line: 7, Col: 0, Text: "plain match"}) {
+		t.Errorf("grep[1] = %+v", gv.GrepEntries[1])
+	}
+	if gv.GrepEntries[2] != (FileActivityGrepEntry{Path: `C:\repo\c.go`, Line: 9, Col: 2, Text: "win hit"}) {
+		t.Errorf("grep[2] = %+v", gv.GrepEntries[2])
+	}
+	if gv.GrepEntries[3] != (FileActivityGrepEntry{Path: "Summary", Line: 1, Col: 0, Text: "keep this match"}) {
+		t.Errorf("grep[3] = %+v", gv.GrepEntries[3])
+	}
+	if gv.GrepEntries[4] != (FileActivityGrepEntry{Path: "only/path.go"}) {
+		t.Errorf("grep[4] = %+v", gv.GrepEntries[4])
+	}
+	for _, empty := range []string{"", "No matches found", "No matches found for foo", "Found 0 results"} {
+		if v := ParseFileActivityView(FileActivityGrep, empty, 0, true); !v.Empty || len(v.GrepEntries) != 0 {
+			t.Errorf("grep empty %q -> %+v", empty, v)
+		}
+	}
+
+	// 3. Glob: header skipped + preview sampling
+	var globBuf strings.Builder
+	globBuf.WriteString("Found 12 results\n")
+	for i := 1; i <= 12; i++ {
+		globBuf.WriteString("pkg/f" + string(rune('a'+i-1)) + ".go\n")
+	}
+	glp := ParseFileActivityView(FileActivityGlob, globBuf.String(), 0, true)
+	if glp.Kind != FileActivityGlob || glp.HeadCount != 6 || glp.Omitted != 3 || len(glp.GlobPaths) != 9 {
+		t.Fatalf("glob preview unexpected: %+v", glp)
+	}
+	if glp.GlobPaths[0] != "pkg/fa.go" || glp.GlobPaths[8] != "pkg/fl.go" {
+		t.Fatalf("glob preview bounds unexpected: %+v", glp.GlobPaths)
+	}
+	if v := ParseFileActivityView(FileActivityGlob, "No files found", 0, false); !v.Empty {
+		t.Fatalf("glob empty unexpected: %+v", v)
+	}
+
+	// 4. list_directory: ls -l meta + symlink stripping + total/Summary skip + plain dirs
+	lsBody := strings.Join([]string{
+		"total 24",
+		"Summary: 3 entries",
+		"drwxr-xr-x 2 ubuntu ubuntu 4096 Dec 19 16:50 conv",
+		"-rw-r--r-- 1 ubuntu ubuntu 1234 Dec 19 16:51 main.go",
+		"lrwxrwxrwx 1 ubuntu ubuntu 10 Dec 19 16:52 latest -> release-v2/",
+		"subdir/",
+	}, "\n")
+	lv := ParseFileActivityView(FileActivityListDir, lsBody, 0, false)
+	if lv.Kind != FileActivityListDir || lv.Empty || len(lv.DirEntries) != 4 {
+		t.Fatalf("list_dir view unexpected: %+v", lv)
+	}
+	if !lv.DirEntries[0].IsDir || lv.DirEntries[0].Name != "conv" || lv.DirEntries[0].Meta != "drwxr-xr-x 4096 Dec 19 16:50" {
+		t.Errorf("dir[0] = %+v", lv.DirEntries[0])
+	}
+	if lv.DirEntries[1].IsDir || lv.DirEntries[1].Name != "main.go" || lv.DirEntries[1].Meta != "-rw-r--r-- 1234 Dec 19 16:51" {
+		t.Errorf("dir[1] = %+v", lv.DirEntries[1])
+	}
+	if lv.DirEntries[2].IsDir || lv.DirEntries[2].Name != "latest" || lv.DirEntries[2].Meta != "lrwxrwxrwx 10 Dec 19 16:52" || !strings.Contains(lv.DirEntries[2].Raw, " -> release-v2/") {
+		t.Errorf("dir[2] symlink = %+v", lv.DirEntries[2])
+	}
+	if !lv.DirEntries[3].IsDir || lv.DirEntries[3].Name != "subdir" || lv.DirEntries[3].Meta != "" {
+		t.Errorf("dir[3] plain = %+v", lv.DirEntries[3])
+	}
+
+	// 5. Stat: Key: Value + plain line
+	statBody := "File: main.go\nSize: 1234\nplain note\n"
+	sv := ParseFileActivityView(FileActivityStat, statBody, 0, false)
+	if sv.Kind != FileActivityStat || sv.Empty || len(sv.StatFields) != 3 {
+		t.Fatalf("stat view unexpected: %+v", sv)
+	}
+	if sv.StatFields[0] != (FileActivityStatField{Key: "File", Value: "main.go"}) ||
+		sv.StatFields[1] != (FileActivityStatField{Key: "Size", Value: "1234"}) ||
+		sv.StatFields[2] != (FileActivityStatField{Value: "plain note"}) {
+		t.Fatalf("stat fields unexpected: %+v", sv.StatFields)
+	}
+}
+
+func TestStepInlineFileActivityPreviewAndLeanStripping(t *testing.T) {
+	var body strings.Builder
+	for i := 1; i <= 15; i++ {
+		body.WriteString("pkg/file.go\n")
+	}
+	st := &Step{
+		Kind:   StepTool,
+		ID:     "gl-inline",
+		Name:   "Glob",
+		Input:  rawJSON(`{"pattern":"**/*.go"}`),
+		Status: ToolSuccess,
+		Result: body.String(),
+	}
+	st.derive()
+	if st.FileActivityPreview == nil || st.FileActivityPreview.Kind != FileActivityGlob || st.FileActivityPreview.HeadCount != 6 || st.FileActivityPreview.Omitted != 6 {
+		t.Fatalf("inline FileActivityPreview unexpected: %+v", st.FileActivityPreview)
+	}
+
+	// Non-lean keeps inline preview
+	full := LeanStepWith(st, false, false)
+	if full.FileActivityPreview == nil {
+		t.Fatalf("non-lean step should retain FileActivityPreview")
+	}
+
+	// Lean strips Result AND FileActivityPreview (client loads FileActivityView via conv.tool_detail)
+	lean := LeanStepWith(st, false, true)
+	if lean.Result != "" || !lean.ResultInDetail || lean.FileActivityPreview != nil {
+		t.Fatalf("lean step should strip Result and FileActivityPreview: result=%q inDetail=%v preview=%+v", lean.Result, lean.ResultInDetail, lean.FileActivityPreview)
+	}
+
+	// Failed step must not attach FileActivityPreview
+	failStep := &Step{
+		Kind:   StepTool,
+		ID:     "r-fail",
+		Name:   "Read",
+		Input:  rawJSON(`{"file_path":"/nope"}`),
+		Status: ToolFailed,
+		Result: "file not found",
+	}
+	failStep.derive()
+	if failStep.FileActivityPreview != nil {
+		t.Fatalf("failed step must not populate FileActivityPreview: %+v", failStep.FileActivityPreview)
+	}
+}

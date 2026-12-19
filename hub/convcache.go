@@ -232,6 +232,7 @@ func estimateItemBytes(it items.Item) int {
 		if s.FileActivity != nil {
 			n += 64 + len(s.FileActivity.Kind)
 		}
+		n += s.FileActivityPreview.EstimateBytes()
 		n += estimateImageListBytes(s.Images)
 		n += len(s.Input)
 		n += s.Diff.EstimateBytes()
