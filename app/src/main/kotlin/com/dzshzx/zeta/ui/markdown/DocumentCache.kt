@@ -1,17 +1,21 @@
 package com.dzshzx.zeta.ui.markdown
 
 import androidx.collection.LruCache
+import java.lang.ref.WeakReference
 
 /**
  * 已完成文档的进程级缓存：按（原文，解析时用的行内样式）找文档，最近最少使用的先淘汰，界面线程查、后台线程存都安全。
  *
  * 容量按原文字符数计：总预算 [BUDGET] 字符，每条至少按预算的 1/96 计重（短文档最多存约 96 条）；超过 [MAX_ENTRY] 字符的文档不进缓存，
- * 免得一份巨型回复挤掉整批小文档。
+ * 免得一份巨型回复挤掉整批小文档。另保留分层的有界流式交接槽（[completeHandoffs] 与 [incompleteHandoffs]），owner 用弱引用去重， 避免强引用已回收的
+ * [StreamingMarkdownState]。
  */
 class StaticMarkdownDocumentCache internal constructor() {
     private data class Key(val content: String, val style: MarkdownInlineStyle)
 
-    private class HandoffEntry(val owner: Any, val snapshot: StreamingGfmSnapshot)
+    private class HandoffEntry(owner: Any, val snapshot: StreamingGfmSnapshot) {
+        val ownerRef = WeakReference(owner)
+    }
 
     private val cache =
         object : LruCache<Key, MarkdownDocument>(BUDGET) {
@@ -19,14 +23,19 @@ class StaticMarkdownDocumentCache internal constructor() {
                 maxOf(key.content.length, MIN_WEIGHT)
         }
 
-    // 保留最近几条流式会话的交接快照：超 MAX_ENTRY 的终态回答与刚展开的思考正文切到 StaticMarkdown 时直接复用，不挤占 LRU 预算。
-    private val handoffs = ArrayDeque<HandoffEntry>(MAX_HANDOFFS)
+    // 超 MAX_ENTRY 的终态交接与未完成流式交接分槽保存，防止高频未完成快照把超大终态回答挤出交接区。
+    private val completeHandoffs = ArrayDeque<HandoffEntry>(MAX_COMPLETE_HANDOFFS)
+    private val incompleteHandoffs = ArrayDeque<HandoffEntry>(MAX_INCOMPLETE_HANDOFFS)
+    private val handoffLock = Any()
 
     fun get(content: String, style: MarkdownInlineStyle): MarkdownDocument? =
-        cache[Key(content, style)]
+        cache[Key(content, style)] ?: findIn(completeHandoffs, content, style)?.document
 
     internal fun hasContent(content: String): Boolean =
-        cache.snapshot().keys.any { it.content == content }
+        cache.snapshot().keys.any { it.content == content } ||
+            synchronized(handoffLock) {
+                completeHandoffs.any { it.snapshot.originalSource == content }
+            }
 
     fun put(snapshot: StreamingGfmSnapshot) {
         if (!snapshot.isComplete) return
@@ -36,22 +45,29 @@ class StaticMarkdownDocumentCache internal constructor() {
     internal fun recordHandoff(owner: Any, snapshot: StreamingGfmSnapshot) {
         if (snapshot.isComplete) {
             store(snapshot.originalSource, snapshot.style, snapshot.document)
+            synchronized(handoffLock) {
+                removeByOwner(incompleteHandoffs, owner)
+                if (snapshot.originalSource.length > MAX_ENTRY) {
+                    upsert(completeHandoffs, MAX_COMPLETE_HANDOFFS, owner, snapshot)
+                } else {
+                    removeByOwner(completeHandoffs, owner)
+                }
+            }
+            return
         }
-        synchronized(handoffs) {
-            val idx = handoffs.indexOfFirst { it.owner === owner }
-            if (idx >= 0) handoffs.removeAt(idx)
-            else if (handoffs.size >= MAX_HANDOFFS) handoffs.removeFirst()
-            handoffs.addLast(HandoffEntry(owner, snapshot))
+        synchronized(handoffLock) {
+            upsert(incompleteHandoffs, MAX_INCOMPLETE_HANDOFFS, owner, snapshot)
         }
     }
 
+    internal fun removeIncompleteHandoff(owner: Any) {
+        synchronized(handoffLock) { removeByOwner(incompleteHandoffs, owner) }
+    }
+
     internal fun peekHandoff(content: String, style: MarkdownInlineStyle): StreamingGfmSnapshot? =
-        synchronized(handoffs) {
-            for (i in handoffs.lastIndex downTo 0) {
-                val snap = handoffs[i].snapshot
-                if (snap.originalSource == content && snap.style == style) return@synchronized snap
-            }
-            null
+        synchronized(handoffLock) {
+            findInLocked(completeHandoffs, content, style)
+                ?: findInLocked(incompleteHandoffs, content, style)
         }
 
     internal fun store(content: String, style: MarkdownInlineStyle, document: MarkdownDocument) {
@@ -59,11 +75,49 @@ class StaticMarkdownDocumentCache internal constructor() {
         cache.put(Key(content, style), document)
     }
 
+    private fun findIn(
+        deque: ArrayDeque<HandoffEntry>,
+        content: String,
+        style: MarkdownInlineStyle,
+    ): StreamingGfmSnapshot? = synchronized(handoffLock) { findInLocked(deque, content, style) }
+
+    private fun findInLocked(
+        deque: ArrayDeque<HandoffEntry>,
+        content: String,
+        style: MarkdownInlineStyle,
+    ): StreamingGfmSnapshot? {
+        for (i in deque.lastIndex downTo 0) {
+            val snap = deque[i].snapshot
+            if (snap.originalSource == content && snap.style == style) return snap
+        }
+        return null
+    }
+
+    private fun removeByOwner(deque: ArrayDeque<HandoffEntry>, owner: Any) {
+        val it = deque.iterator()
+        while (it.hasNext()) {
+            val current = it.next().ownerRef.get()
+            if (current == null || current === owner) it.remove()
+        }
+    }
+
+    private fun upsert(
+        deque: ArrayDeque<HandoffEntry>,
+        limit: Int,
+        owner: Any,
+        snapshot: StreamingGfmSnapshot,
+    ) {
+        removeByOwner(deque, owner)
+        while (deque.size >= limit) deque.removeFirst()
+        deque.addLast(HandoffEntry(owner, snapshot))
+    }
+
     private companion object {
         const val BUDGET = 512 * 1024
         const val MIN_WEIGHT = BUDGET / 96
         const val MAX_ENTRY = 128 * 1024
-        const val MAX_HANDOFFS = 4
+        const val MAX_COMPLETE_HANDOFFS = 2
+        const val MAX_INCOMPLETE_HANDOFFS = 4
     }
 }
 

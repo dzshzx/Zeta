@@ -143,10 +143,12 @@ internal class SelectionScrollViewport(
         if (height <= 1f) return 0f
         val topInWindow = coords.localToWindow(Offset.Zero).y
         val bottomInWindow = topInWindow + height
-        var topTrigger = topInWindow + topInsetPx + edgeZonePx
-        var bottomTrigger = bottomInWindow - bottomInsetPx - edgeZonePx
+        val topInset = topInsetPx
+        val bottomInset = bottomInsetPx
+        var topTrigger = topInWindow + topInset + edgeZonePx
+        var bottomTrigger = bottomInWindow - bottomInset - edgeZonePx
         if (topTrigger > bottomTrigger) {
-            val mid = (topInWindow + topInsetPx + bottomInWindow - bottomInsetPx) * 0.5f
+            val mid = (topInWindow + topInset + bottomInWindow - bottomInset) * 0.5f
             topTrigger = mid
             bottomTrigger = mid
         }

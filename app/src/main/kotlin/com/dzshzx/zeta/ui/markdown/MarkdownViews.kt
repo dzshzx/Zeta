@@ -126,23 +126,29 @@ fun StreamingMarkdown(
         placeholder?.invoke()
         return
     }
-    SideEffect { staticMarkdownDocumentCache.recordHandoff(state, snapshot) }
+    val lastRecorded = remember(state) { arrayOfNulls<StreamingGfmSnapshot>(1) }
+    if (lastRecorded[0] !== snapshot) {
+        SideEffect {
+            lastRecorded[0] = snapshot
+            staticMarkdownDocumentCache.recordHandoff(state, snapshot)
+        }
+    }
     if (reveal != null) {
         val epoch = reveal.epoch
         SideEffect { reveal.retain(snapshot.document) }
-        if (reveal.catchingUp) {
+        if (reveal.awaitingResumeShow) {
             LaunchedEffect(reveal, epoch) {
                 snapshotFlow { state.snapshot }
                     .filterNotNull()
                     .first { shown ->
-                        if (!reveal.catchingUp) return@first true
+                        if (!reveal.awaitingResumeShow) return@first true
                         withFrameNanos {}
                         reveal.onDocumentShown(
                             shown.originalSource,
                             epoch,
                             latestContentProvider.value(),
                         )
-                        !reveal.catchingUp
+                        !reveal.awaitingResumeShow
                     }
             }
         }

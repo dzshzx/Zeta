@@ -202,21 +202,23 @@ class ToolDetailRegressionTest : ComposeUiTest() {
             "完成保画面",
             listOf(UserItem("u1", "改文件"), diffItem(ToolStatus.Success, detailVer = "d2")),
         )
-        awaitUi(5_000) { refetchStarted.count == 0L }
-        assertTrue(
-            "终态重拉期间不应清掉已有预览",
-            compose
-                .onAllNodesWithText("running preview stays visible", substring = true)
-                .fetchSemanticsNodes()
-                .isNotEmpty(),
-        )
-        assertEquals(
-            "终态重拉期间不应闪回读取中提示",
-            0,
-            compose.onAllNodesWithText(Strings.commonReading()).fetchSemanticsNodes().size,
-        )
-
-        releaseRefetch.countDown()
+        try {
+            awaitUi(5_000) { refetchStarted.count == 0L }
+            assertTrue(
+                "终态重拉期间不应清掉已有预览",
+                compose
+                    .onAllNodesWithText("running preview stays visible", substring = true)
+                    .fetchSemanticsNodes()
+                    .isNotEmpty(),
+            )
+            assertEquals(
+                "终态重拉期间不应闪回读取中提示",
+                0,
+                compose.onAllNodesWithText(Strings.commonReading()).fetchSemanticsNodes().size,
+            )
+        } finally {
+            releaseRefetch.countDown()
+        }
         awaitUi(5_000) {
             compose
                 .onAllNodesWithText("final numbered line 99", substring = true)

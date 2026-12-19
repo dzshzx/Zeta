@@ -50,6 +50,9 @@ class RevealCoordinator internal constructor() {
     internal var catchingUp: Boolean = true
         private set
 
+    internal val awaitingResumeShow: Boolean
+        get() = catchingUp && resumedWith != null
+
     internal var durationScale: Float = 1f
 
     internal var epoch by mutableIntStateOf(0)

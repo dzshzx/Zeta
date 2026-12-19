@@ -96,6 +96,7 @@ class StreamingMarkdownStateCache {
             .collect { unused ->
                 for (id in unused) {
                     val state = map.remove(id) ?: continue
+                    staticMarkdownDocumentCache.removeIncompleteHandoff(state)
                     state.snapshot?.let(staticMarkdownDocumentCache::put)
                 }
             }

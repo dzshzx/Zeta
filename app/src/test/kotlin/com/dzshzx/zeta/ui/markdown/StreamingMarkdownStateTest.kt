@@ -154,6 +154,34 @@ class StreamingMarkdownStateTest {
         discarding.cancel()
     }
 
+    @Test
+    fun handoffSeparatesOversizedCompleteFromIncompleteAndPrefersComplete() {
+        val docCache = StaticMarkdownDocumentCache()
+        val bigText = "**超长终态**\n\n" + "x".repeat(130 * 1024)
+        val ownerBig = Any()
+        val completeSnap = StreamingGfmParserSession().parse(bigText, true, TestInlineStyle)
+        docCache.recordHandoff(ownerBig, completeSnap)
+
+        // 连续写入超过 4 个未完成快照不应挤掉超大终态交接，且同文未完成快照不应覆盖终态快照。
+        val otherOwners = List(6) { Any() }
+        otherOwners.forEachIndexed { idx, owner ->
+            val src = if (idx == 0) bigText else "流式思考 #$idx"
+            val snap = StreamingGfmParserSession().parse(src, false, TestInlineStyle)
+            docCache.recordHandoff(owner, snap)
+        }
+
+        assertSame(
+            "get 应命中超 128KB 终态交接快照",
+            completeSnap.document,
+            docCache.get(bigText, TestInlineStyle),
+        )
+        assertSame(
+            "peekHandoff 应优先返回终态快照而非同文未完成快照",
+            completeSnap,
+            docCache.peekHandoff(bigText, TestInlineStyle),
+        )
+    }
+
     private class SteppedDispatcher : CoroutineDispatcher() {
         private val tasks = LinkedBlockingQueue<Runnable>()
 

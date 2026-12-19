@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -26,7 +27,9 @@ import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.fileTypeIcon
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.JsonObject
 
 fun ToolLook.iconVector(): ImageVector =
@@ -171,6 +174,7 @@ private fun rememberCachedToolDetailData(
                 ?.let { ctx.conversation?.toolDetailCache?.get(it) }
                 ?.takeIf { !requireDiff || it.diff != null }
     val noDetail = !hasDetail && input.isNullOrEmpty()
+    val bridge = LocalHubBridge.current
     val targetVersion =
         remember(cacheKey, running, hasDetail) { ToolDetailVersion(cacheKey, running, hasDetail) }
     val loaded =
@@ -185,23 +189,34 @@ private fun rememberCachedToolDetailData(
             langTag,
             requireDiff,
         ) {
-            mutableStateOf(
-                initialToolDetail(cached, noDetail)?.let { LoadedToolDetail(it, targetVersion) },
-            )
+            mutableStateOf(cached?.let { LoadedToolDetail(it, targetVersion) })
         }
-    if (cached != null) {
-        val current = loaded.value
-        if (current == null || current.data != cached || current.version != targetVersion) {
-            loaded.value = LoadedToolDetail(cached, targetVersion)
+    val direct =
+        when {
+            cached != null -> cached
+            noDetail -> EmptyToolDetail
+            else -> null
         }
-    } else if (noDetail) {
-        val current = loaded.value
-        if (current == null || current.version != targetVersion) {
-            loaded.value = LoadedToolDetail(ToolDetailData(text = ""), targetVersion)
-        }
+    val currentLoaded = loaded.value
+    val canKeepStale =
+        direct == null &&
+            load &&
+            bridge != null &&
+            currentLoaded != null &&
+            currentLoaded.version.hasDetail
+    if (
+        cached != null && (currentLoaded?.data != cached || currentLoaded.version != targetVersion)
+    ) {
+        SideEffect { loaded.value = LoadedToolDetail(cached, targetVersion) }
+    } else if (
+        direct == null &&
+            !canKeepStale &&
+            currentLoaded != null &&
+            currentLoaded.version != targetVersion
+    ) {
+        SideEffect { loaded.value = null }
     }
-    if (load && !noDetail && loaded.value?.version != targetVersion) {
-        val bridge = LocalHubBridge.current
+    if (load && bridge != null && direct == null && currentLoaded?.version != targetVersion) {
         LaunchedEffect(
             loaded,
             targetVersion,
@@ -213,23 +228,28 @@ private fun rememberCachedToolDetailData(
             input,
             requireDiff,
         ) {
-            if (bridge != null) {
-                loadToolDetailLoop(
-                    bridge = bridge,
-                    loaded = loaded,
-                    targetVersion = targetVersion,
-                    ctx = ctx,
-                    stepId = stepId,
-                    promptId = promptId,
-                    name = name,
-                    input = input,
-                    requireDiff = requireDiff,
-                )
-            }
+            loadToolDetailLoop(
+                bridge = bridge,
+                loaded = loaded,
+                targetVersion = targetVersion,
+                ctx = ctx,
+                stepId = stepId,
+                promptId = promptId,
+                name = name,
+                input = input,
+                requireDiff = requireDiff,
+            )
         }
     }
-    return loaded.value?.data
+    return direct
+        ?: if (currentLoaded != null && (currentLoaded.version == targetVersion || canKeepStale)) {
+            currentLoaded.data
+        } else {
+            null
+        }
 }
+
+private val EmptyToolDetail = ToolDetailData(text = "")
 
 private data class ToolDetailVersion(
     val cacheKey: ToolDetailCacheKey?,
@@ -253,13 +273,6 @@ private fun toolDetailCacheKey(
         ToolDetailCacheKey(langTag, subagentId, stepId, promptId, resultInDetail, detailVer)
     }
 
-private fun initialToolDetail(cached: ToolDetailData?, noDetail: Boolean): ToolDetailData? =
-    when {
-        cached != null -> cached
-        noDetail -> ToolDetailData(text = "")
-        else -> null
-    }
-
 private suspend fun loadToolDetailLoop(
     bridge: HubBridge,
     loaded: MutableState<LoadedToolDetail?>,
@@ -281,6 +294,7 @@ private suspend fun loadToolDetailLoop(
                 name = name,
                 input = input,
             )
+        currentCoroutineContext().ensureActive()
         if (data == null || (requireDiff && data.diff == null && targetVersion.running)) {
             delay(DETAIL_RETRY_MS)
             continue

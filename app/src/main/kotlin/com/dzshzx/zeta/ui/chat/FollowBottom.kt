@@ -227,7 +227,9 @@ fun rememberFollowBottom(
  * 最后一项已在屏上（回答流式输出、贴底跟随时就是这样，每长一行来一次）时直接往下滚：定位会多强制测量一遍整个列表。
  */
 suspend fun LazyListState.scrollToEnd() {
-    val last = (layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
+    val total = layoutInfo.totalItemsCount
+    if (total <= 0) return
+    val last = total - 1
     if (layoutInfo.visibleItemsInfo.none { it.index == last }) {
         scrollToItem(last, ScrollToEndOffset)
     }
