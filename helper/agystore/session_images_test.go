@@ -174,10 +174,80 @@ func TestArtifactImageByRef(t *testing.T) {
 			t.Errorf("重写以后图片产物的位置没变：%+v", a.Image)
 		}
 	}
-	for _, ref := range []string{ArtifactImagePrefix + "plan.md", ArtifactImagePrefix + "../" + imageTestSID + "/mockup.png", ArtifactImagePrefix + ".system_generated", MediaImagePrefix + "../mockup.png", MediaImagePrefix + "none.png"} {
+	for _, ref := range []string{ArtifactImagePrefix + "plan.md", ArtifactImagePrefix + "../" + imageTestSID + "/mockup.png", ArtifactImagePrefix + ".system_generated", MediaImagePrefix + "../mockup.png", MediaImagePrefix + "none.png", TempMediaImagePrefix + "../mockup.png", TempMediaImagePrefix + "none.png"} {
 		if _, _, err := ReadSessionImage(agyDir, imageTestSID, ref); err == nil {
 			t.Errorf("位置 %q 应当被拒绝", ref)
 		}
+	}
+}
+
+// agy 1.6.1+ 把工具读到的图存在 brain/<sid>/.tempmediaStorage/，且 media[].uri 是无 file:// 前缀的本地绝对路径。
+// 同时兼容同一会话里混有旧版 logs/media 与新版 .tempmediaStorage，并拒绝 .user_uploaded、外链与未带点的 tempmediaStorage。
+func TestTempMediaStorageInTimelineAndLookup(t *testing.T) {
+	agyDir := t.TempDir()
+	transcript := TranscriptPath(agyDir, imageTestSID)
+	oldMedia := filepath.Join(filepath.Dir(transcript), "media")
+	tempMedia := filepath.Join(agyDir, "brain", imageTestSID, ".tempmediaStorage")
+	mustWrite(t, filepath.Join(oldMedia, "step_2_media_0.png"), testPNG("old"))
+	mustWrite(t, filepath.Join(tempMedia, "media_905b9053.jpg"), testPNG("new"))
+	mustWrite(t, filepath.Join(tempMedia, "media_win.png"), testPNG("win"))
+	lines := []string{
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>看图</USER_REQUEST>"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"read_file","args":{"Path":"\"/w/old.png\""}},{"name":"read_file","args":{"Path":"\"/w/new.jpg\""}},{"name":"read_file","args":{"Path":"\"/w/win.png\""}}]}`,
+		`{"step_index":2,"source":"MODEL","type":"GENERIC","status":"DONE","content":"Showing binary file of type image/png","media":[{"mime_type":"image/png","uri":"file:///home/other/.gemini/antigravity-cli/brain/` + imageTestSID + `/.system_generated/logs/media/step_2_media_0.png"}]}`,
+		`{"step_index":3,"source":"MODEL","type":"GENERIC","status":"DONE","content":"Showing binary file of type image/jpeg (MediaResolution=high)","media":[` +
+			`{"mime_type":"image/jpeg","uri":"/home/other/.gemini/antigravity-cli/brain/` + imageTestSID + `/.tempmediaStorage/media_905b9053.jpg"},` +
+			`{"mime_type":"image/jpeg","uri":"/home/other/.gemini/antigravity-cli/brain/` + imageTestSID + `/.user_uploaded/uploaded_media_1.jpg"},` +
+			`{"mime_type":"image/png","uri":"/home/other/.gemini/antigravity-cli/brain/tempmediaStorage/ignored.png"},` +
+			`{"mime_type":"image/png","uri":"https://example.com/.tempmediaStorage/remote.png"}]}`,
+		`{"step_index":4,"source":"MODEL","type":"GENERIC","status":"DONE","content":"Showing binary file of type image/png (MediaResolution=high)","media":[{"mime_type":"image/png","uri":"C:\\Users\\u\\.gemini\\antigravity-cli\\brain\\` + imageTestSID + `\\.tempmediaStorage\\media_win.png"}]}`,
+	}
+	mustWrite(t, transcript, []byte(strings.Join(lines, "\n")+"\n"))
+
+	tl, err := ReadTimeline(transcript)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var refs []string
+	for _, ev := range tl.Events {
+		if ev.Type != "user" || ev.Message == nil {
+			continue
+		}
+		for _, b := range ev.Message.Content.Blocks {
+			if b.Type != "tool_result" {
+				continue
+			}
+			for _, inner := range b.Content.Blocks {
+				if inner.Type == "image" {
+					refs = append(refs, inner.Ref)
+				}
+			}
+		}
+	}
+	wantRefs := []string{
+		MediaImagePrefix + "step_2_media_0.png",
+		TempMediaImagePrefix + "media_905b9053.jpg",
+		TempMediaImagePrefix + "media_win.png",
+	}
+	if strings.Join(refs, ",") != strings.Join(wantRefs, ",") {
+		t.Fatalf("时间线图片位置 = %v，应为 %v", refs, wantRefs)
+	}
+	for i, wantTail := range []string{"old", "new", "win"} {
+		mt, data, err := ReadSessionImage(agyDir, imageTestSID, refs[i])
+		if raw, _ := base64.StdEncoding.DecodeString(data); err != nil || mt != "image/png" || string(raw) != string(testPNG(wantTail)) {
+			t.Fatalf("按位置 %q 取图：类型 %q，内容 %q，err=%v", refs[i], mt, raw, err)
+		}
+	}
+
+	files := MediaFiles(agyDir, imageTestSID)
+	for _, want := range wantRefs {
+		if !strings.Contains(strings.Join(files, "\n"), want) {
+			t.Fatalf("MediaFiles = %v，缺少 %q", files, want)
+		}
+	}
+	steps := FindMediaStepsAfter(agyDir, imageTestSID, nil, 3, map[int]bool{4: true}, true)
+	if len(steps) != 1 || steps[0].StepIndex != 3 || len(steps[0].Images) != 1 || steps[0].Images[0].Ref != TempMediaImagePrefix+"media_905b9053.jpg" {
+		t.Fatalf("FindMediaStepsAfter(minStep=3, claimed={4}, includeAll=true) = %+v", steps)
 	}
 }
 

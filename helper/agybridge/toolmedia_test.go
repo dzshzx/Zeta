@@ -68,7 +68,7 @@ func isToolResultFor(callID string) func(map[string]any) bool {
 
 func TestToolMediaStopsWaitingForUnclaimedFiles(t *testing.T) {
 	var m toolMedia
-	m.baseline([]string{"old.png"})
+	m.baseline([]string{"old.png"}, 0)
 	if m.arrived([]string{"old.png"}) {
 		t.Fatal("开工前就在的文件不算新落盘")
 	}
@@ -91,7 +91,7 @@ func TestToolMediaStopsWaitingForUnclaimedFiles(t *testing.T) {
 func TestToolMediaAwaitsOnlyRecentCalls(t *testing.T) {
 	var m toolMedia
 	for i := range mediaAwaitingMax + 3 {
-		m.await(fmt.Sprintf("call-%d", i), &trackedTool{name: "read_file"})
+		m.await(fmt.Sprintf("call-%d", i), &trackedTool{name: "read_file"}, false)
 	}
 	if len(m.awaiting) != mediaAwaitingMax || m.awaiting[0].callID != "call-3" {
 		t.Fatalf("记着 %d 次，最早的是 %s；应是最近 %d 次、从 call-3 起", len(m.awaiting), m.awaiting[0].callID, mediaAwaitingMax)
@@ -130,7 +130,12 @@ func newMediaRig(t *testing.T) *mediaRig {
 }
 
 func (r *mediaRig) baseline() {
-	r.h.b.RunOnLoop(func() { r.h.b.media.baseline(agystore.MediaFiles(r.agyDir, testSwarmCoordSID)) })
+	r.h.b.RunOnLoop(func() {
+		r.h.b.media.baseline(
+			agystore.MediaFiles(r.agyDir, testSwarmCoordSID),
+			agystore.MaxTranscriptStepIndex(r.agyDir, testSwarmCoordSID)+1,
+		)
+	})
 }
 
 func (r *mediaRig) recheck() {
@@ -356,8 +361,75 @@ func TestToolImageWithUncomparableInputGoesToTheLatestCall(t *testing.T) {
 
 func TestToolMediaKeepsAwaitingCallsWithoutBaseline(t *testing.T) {
 	var m toolMedia
-	m.await("call-a", &trackedTool{name: "read_file"})
+	m.await("call-a", &trackedTool{name: "read_file"}, false)
 	if !m.arrived([]string{"a.png"}) || len(m.awaiting) != 1 {
 		t.Fatalf("新落盘的文件应当等着配调用，记下的调用应当还在：等着 %d 次", len(m.awaiting))
+	}
+}
+
+// agy 1.6.1+ 把 read_file 读到的图存到 brain/<sid>/.tempmediaStorage/（裸路径、按内容哈希命名），
+// 且返回文字带 "(MediaResolution=high)"。同一张图在同一会话内多次读取或并行读取时复用同名文件，仍应各自配上图片；
+// 上一轮结束后才落盘的 .tempmediaStorage 步骤也不能配给下一轮。
+func TestToolImageTempMediaStorageAndHashReuse(t *testing.T) {
+	r := newMediaRig(t)
+	tempDir := filepath.Join(r.agyDir, "brain", testSwarmCoordSID, ".tempmediaStorage")
+	if err := os.MkdirAll(tempDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const (
+		file   = "media_905b9053.jpg"
+		want   = agystore.TempMediaImagePrefix + file
+		outTxt = "Showing binary file of type image/jpeg (MediaResolution=high)"
+	)
+	tempLine := func(step int) string {
+		return fmt.Sprintf(`{"step_index":%d,"source":"MODEL","type":"GENERIC","status":"DONE","content":%q,"media":[{"mime_type":"image/jpeg","uri":%q}]}`,
+			step, outTxt, filepath.ToSlash(filepath.Join(tempDir, file)))
+	}
+	if err := os.WriteFile(filepath.Join(tempDir, file), pngBytes("hash-img"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// 第 1 轮：两次并行 read_file 读到内容相同的图（复用同一个 .tempmediaStorage 文件名）
+	first := r.prompt("u-temp-1")
+	r.start("call-a", "/w/a.jpg")
+	r.start("call-b", "/w/b.jpg")
+	r.record(plannerLine(1, "/w/a.jpg", "/w/b.jpg"), tempLine(2), tempLine(3))
+	if _, refs := r.complete("call-b", "/w/b.jpg", outTxt); !slices.Equal(refs, []string{want}) {
+		t.Fatalf("call-b 应带上 .tempmediaStorage 图：%q", refs)
+	}
+	if _, refs := r.complete("call-a", "/w/a.jpg", outTxt); !slices.Equal(refs, []string{want}) {
+		t.Fatalf("call-a 复用同名文件也应带上 .tempmediaStorage 图：%q", refs)
+	}
+	// 同轮内再读一次相同图片，结果晚落盘后经复查补发
+	if refs := r.read("call-c", "/w/a.jpg", outTxt); len(refs) != 0 {
+		t.Fatalf("call-c 的记录还没落盘，不该复用已认领的步骤：%q", refs)
+	}
+	r.record(plannerLine(4, "/w/a.jpg"), tempLine(5))
+	r.recheck()
+	text, refs := toolResultImages(t, r.h.waitOut("call-c 补发的结果", isToolResultFor("call-c")), "call-c")
+	if text != outTxt || !slices.Equal(refs, []string{want}) {
+		t.Fatalf("call-c 补发结果：文字 %q，图 %q；应为 %q + %q", text, refs, outTxt, want)
+	}
+	r.endTurn(first)
+	r.waitResult()
+
+	// 上一轮结束后才补写出的步骤不能被下一轮认领
+	r.record(plannerLine(6, "/w/a.jpg"), tempLine(7))
+	second := r.prompt("u-temp-2")
+	if refs := r.read("call-d", "/w/a.jpg", outTxt); len(refs) != 0 {
+		t.Fatalf("上一轮结束后才落盘的步骤不该配给这一轮：%q", refs)
+	}
+	r.record(plannerLine(8, "/w/a.jpg"), tempLine(9))
+	r.recheck()
+	text, refs = toolResultImages(t, r.h.waitOut("call-d 补发的结果", isToolResultFor("call-d")), "call-d")
+	if text != outTxt || !slices.Equal(refs, []string{want}) {
+		t.Fatalf("call-d 补发结果：文字 %q，图 %q；应为 %q + %q", text, refs, outTxt, want)
+	}
+	r.endTurn(second)
+	r.waitResult()
+
+	_, data, err := agystore.ReadSessionImage(r.agyDir, testSwarmCoordSID, want)
+	if raw, _ := base64.StdEncoding.DecodeString(data); err != nil || string(raw) != string(pngBytes("hash-img")) {
+		t.Fatalf("按位置 %q 读取 .tempmediaStorage 图失败：err=%v raw=%q", want, err, raw)
 	}
 }

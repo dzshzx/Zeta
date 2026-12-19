@@ -416,7 +416,7 @@ func (b *bridge) openSessionOnce() error {
 		b.allowAllLocked = settings.toolPermission == harnessdef.AgyToolAlwaysProceed
 		b.SetSessionID(res.SessionID)
 		b.resumed = resumed
-		b.media.baseline(mediaBefore)
+		b.media.baseline(mediaBefore, swarmBaseline)
 		b.swarmOutputs.baseline(swarmBaseline)
 		b.opts.Resume = ""
 		b.opts.ForkSession = false

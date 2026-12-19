@@ -376,7 +376,7 @@ func (b *bridge) mergeToolFields(ts *turnStream, callID string, tr *trackedTool,
 		b.fillSwarmToolFromTranscript(callID, tr, u)
 	}
 	if finished && !tr.done {
-		b.fillToolImagesFromDisk(callID, tr)
+		b.fillToolImagesFromDisk(callID, tr, toolResultText(tr, u.RawOutput))
 		b.claimSwarmOutputs(false)
 	}
 	if tr.name == "invoke_subagent" && tr.subagentID != "" && !tr.subagentStarted {
