@@ -17,12 +17,12 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/acctlog"
 	"github.com/dzshzx/Zeta/helper/atomicfile"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -133,8 +133,8 @@ type Store struct {
 	changing sync.Mutex
 	quotaMu  sync.Mutex
 
-	// afterAuth 由 changing 保护：这次持锁期间登录变动过的家目录，放开 changing 后对它们做 AfterAuthChanged（见 unlockChanging）
-	afterAuth map[string]bool
+	// afterAuth 由 changing 保护：这次持锁期间登录变动过的家目录，放开 changing 后对其做 AfterAuthChanged（见 unlockChanging）
+	afterAuth string
 }
 
 // New 按 spec 创建槽位存储实例。
@@ -358,18 +358,11 @@ func (s *Store) lockFile(home, name string) (func(), error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, writeErr
 	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	unlock, err := fsutil.LockOSFile(path)
 	if err != nil {
 		return nil, writeErr
 	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
-		_ = f.Close()
-		return nil, writeErr
-	}
-	return func() {
-		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
-		_ = f.Close()
-	}, nil
+	return unlock, nil
 }
 
 func (s *Store) withFileLock(home string, fn func() error) error {
@@ -396,24 +389,35 @@ func (s *Store) authChanged(home string) {
 	if s.spec.AfterAuthChanged == nil {
 		return
 	}
-	if s.afterAuth == nil {
-		s.afterAuth = map[string]bool{}
-	}
-	s.afterAuth[home] = true
+	s.afterAuth = home
 }
 
 // unlockChanging 放开 changing；这次持锁期间登录变动过的，放开之后再做 AfterAuthChanged，耗时的重启不挡住别的账号操作。
 // 调用方拿着 lockRestart，各次重启依次执行，最后一次总在最后一次变动之后。
 func (s *Store) unlockChanging() {
 	pending := s.afterAuth
-	s.afterAuth = nil
+	s.afterAuth = ""
 	s.changing.Unlock()
-	for home := range pending {
-		s.spec.AfterAuthChanged(home)
+	if pending != "" {
+		s.spec.AfterAuthChanged(pending)
 	}
 }
 
+// begin 进入不改活跃登录文件的操作（如 Save/Remove/SaveRelay/RemoveRelay）：只拿 Gate 与 changing，不被常驻服务重启挡住。
 func (h *Host) begin(ctx context.Context) (context.Context, func(), error) {
+	ctx, leave, err := h.Gate.Enter(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	h.Store.changing.Lock()
+	return ctx, func() {
+		h.Store.unlockChanging()
+		leave()
+	}, nil
+}
+
+// beginAuthChange 进入会改活跃登录文件的操作（Switch/PrepareLogin/FinishLogin/Logout）：先拿重启锁，再拿 changing。
+func (h *Host) beginAuthChange(ctx context.Context) (context.Context, func(), error) {
 	ctx, leave, err := h.Gate.Enter(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -1118,7 +1122,7 @@ func (h *Host) Switch(ctx context.Context, name string) error {
 	if name == "" {
 		return accounts.ErrMissing
 	}
-	ctx, done, err := h.begin(ctx)
+	ctx, done, err := h.beginAuthChange(ctx)
 	if err != nil {
 		return err
 	}
@@ -1217,7 +1221,7 @@ func (s *Store) activateRelayLocked(home string, r accounts.Relay, ds *DiskState
 
 // PrepareLogin 为登录新账号做准备：归档在用凭据、移走活跃凭据、清除中转，返回新账号将使用的名字。
 func (h *Host) PrepareLogin(ctx context.Context) (string, error) {
-	ctx, done, err := h.begin(ctx)
+	ctx, done, err := h.beginAuthChange(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -1316,7 +1320,7 @@ func (h *Host) FinishLogin(ctx context.Context, preferred string) (string, error
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	_, done, err := h.begin(ctx)
+	_, done, err := h.beginAuthChange(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -1354,7 +1358,7 @@ func (h *Host) FinishLogin(ctx context.Context, preferred string) (string, error
 
 // Logout 退出当前活跃的登录或中转，移除活跃凭据并恢复中转前的配置。
 func (h *Host) Logout(ctx context.Context) error {
-	ctx, done, err := h.begin(ctx)
+	ctx, done, err := h.beginAuthChange(ctx)
 	if err != nil {
 		return err
 	}

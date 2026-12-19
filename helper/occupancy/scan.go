@@ -19,7 +19,7 @@ import (
 )
 
 // HostMark 是托管进程环境变量名，值为 <包名>/<托管标识>（例如 zeta/abc 或 zeta-dev/abc）。
-const HostMark = "ZETA_HOST"
+const HostMark = fsutil.HostMark
 
 func (m *Manager) scanHolders(opts ScanOptions) []Holder {
 	var out []Holder
@@ -93,18 +93,41 @@ func (m *Manager) scanProcAndHosted(opts ScanOptions) []Holder {
 	seenCodex := map[string]bool{}
 	agyPaths, scanAgy := m.agyScanPaths()
 	self := m.proc.SelfPID()
+	var hosts []HostedProcess
+	if m.cfg.Host != nil {
+		hosts = m.cfg.Host.ListHosts()
+	}
+	var codexLockPrefix string
+	codexPrefix := func() string {
+		if codexLockPrefix == "" {
+			codexLockPrefix = fsutil.ResolvedPrefix(codexstore.Dir(m.cfg.Home), "thread-writer-locks")
+		}
+		return codexLockPrefix
+	}
 
 	for _, pid := range m.proc.PIDs() {
 		if pid <= 1 || pid == self {
 			continue
 		}
-		if scanAgy {
-			out = append(out, m.scanAgyPID(pid, agyPaths, opts, seenAgy)...)
+		var (
+			cmdLoaded bool
+			cmdline   []string
+			cmdOK     bool
+		)
+		loadCmd := func() ([]string, bool) {
+			if !cmdLoaded {
+				cmdline, cmdOK = m.proc.Cmdline(pid)
+				cmdLoaded = true
+			}
+			return cmdline, cmdOK
 		}
-		out = append(out, m.scanCodexPID(pid, opts, seenCodex)...)
+		if scanAgy {
+			out = append(out, m.scanAgyPID(pid, loadCmd, agyPaths, opts, seenAgy)...)
+		}
+		out = append(out, m.scanCodexPID(pid, loadCmd, codexPrefix, hosts, opts, seenCodex)...)
 	}
-	if m.cfg.Host != nil {
-		out = append(out, m.scanHostedOtherHarnesses(opts, seenAgy, seenCodex)...)
+	if len(hosts) > 0 {
+		out = append(out, m.scanHostedOtherHarnesses(hosts, opts, seenAgy, seenCodex)...)
 	}
 	return dropShadowedUnattached(out)
 }
@@ -147,23 +170,30 @@ func (m *Manager) agyScanPaths() (agyScanPaths, bool) {
 	}, true
 }
 
-func (m *Manager) scanAgyPID(pid int, paths agyScanPaths, opts ScanOptions, seenHosts map[string]bool) []Holder {
+func (m *Manager) scanAgyPID(pid int, loadCmd func() ([]string, bool), paths agyScanPaths, opts ScanOptions, seenHosts map[string]bool) []Holder {
 	targets := m.proc.FDTargets(pid)
 	// 每个进程都会走到这里，先用打开的文件排除绝大多数，再读命令行
 	if !slices.ContainsFunc(targets, paths.holdsSession) {
 		return nil
 	}
-	cmdline, _ := m.proc.Cmdline(pid)
+	cmdline, _ := loadCmd()
 	shared := agystore.IsSharedServer(cmdline, targets, paths.serverLock)
-	var matched, unattached []string
+	var (
+		matched, unattached []string
+		statuses            map[string]string
+	)
 	if shared {
+		statuses = map[string]string{}
 		matched, unattached = agystore.SharedServerSessions(targets, paths.presence, paths.conversations, func(id string) bool {
-			return m.agyStatus(m.cfg.AgyDir, id) == sessionproto.StatusBusy
+			st := m.agyStatus(m.cfg.AgyDir, id)
+			statuses[id] = st
+			return st == sessionproto.StatusBusy
 		})
-		matched = append(matched, unattached...)
 	} else {
 		matched = agystore.SessionIDsIn(targets, paths.presence, ".lock")
 	}
+	attachedLen := len(matched)
+	matched = append(matched, unattached...)
 	if len(matched) == 0 {
 		return nil
 	}
@@ -176,7 +206,7 @@ func (m *Manager) scanAgyPID(pid int, paths agyScanPaths, opts ScanOptions, seen
 		ep = "sdk-cli"
 	}
 	out := make([]Holder, 0, len(matched))
-	for _, sid := range matched {
+	for i, sid := range matched {
 		var hostDir string
 		// 共享 server 可能是某个 Zeta 会话里的命令拉起来的，带着那个会话的 ZETA_HOST，但它不归 Zeta 托管
 		if opts.WithHost && !shared {
@@ -188,7 +218,11 @@ func (m *Manager) scanAgyPID(pid int, paths agyScanPaths, opts ScanOptions, seen
 		}
 		var status string
 		if opts.WithStatus {
-			status = m.agyStatus(m.cfg.AgyDir, sid)
+			if cached, ok := statuses[sid]; ok {
+				status = cached
+			} else {
+				status = m.agyStatus(m.cfg.AgyDir, sid)
+			}
 		}
 		if hostDir != "" {
 			seenHosts[hostDir] = true
@@ -203,26 +237,26 @@ func (m *Manager) scanAgyPID(pid int, paths agyScanPaths, opts ScanOptions, seen
 			Harness:    sessionproto.HarnessAgy,
 			OwnHost:    m.isOwnHost(hostDir),
 			Shared:     shared,
-			unattached: slices.Contains(unattached, sid),
+			unattached: i >= attachedLen,
 		})
 	}
 	return out
 }
 
-func (m *Manager) scanCodexPID(pid int, opts ScanOptions, seenHosts map[string]bool) []Holder {
-	cmdline, ok := m.proc.Cmdline(pid)
+func (m *Manager) scanCodexPID(pid int, loadCmd func() ([]string, bool), codexPrefix func() string, hosts []HostedProcess, opts ScanOptions, seenHosts map[string]bool) []Holder {
+	cmdline, ok := loadCmd()
 	if !ok {
 		return nil
 	}
 	if harnessdef.IsCodexManagedDaemonCmdline(cmdline) {
-		return m.codexWriterHolders(pid, cmdline, true)
+		return m.codexWriterHolders(pid, cmdline, true, codexPrefix, hosts)
 	}
 	if !codexstore.IsCodexSessionCmdline(cmdline) {
 		return nil
 	}
 	sid := codexstore.SessionIDFromCmdline(cmdline)
 	if sid == "" {
-		return m.codexWriterHolders(pid, cmdline, false)
+		return m.codexWriterHolders(pid, cmdline, false, codexPrefix, hosts)
 	}
 	st, ok := m.proc.Stat(pid)
 	if !ok || !st.alive() {
@@ -260,13 +294,12 @@ func (m *Manager) scanCodexPID(pid int, opts ScanOptions, seenHosts map[string]b
 // 那个对话的 ZETA_HOST，却不是 Zeta 托管的。
 //
 // 锁文件已删掉的（fd 目标带 " (deleted)"）不算：别的进程在原路径新建的锁是另一个文件，Codex 不会因此拒绝恢复。
-func (m *Manager) codexWriterHolders(pid int, cmdline []string, daemon bool) []Holder {
-	if !daemon && m.hostsCodex(pid) {
+func (m *Manager) codexWriterHolders(pid int, cmdline []string, daemon bool, codexPrefix func() string, hosts []HostedProcess) []Holder {
+	if !daemon && m.hostsCodex(pid, hosts) {
 		return nil
 	}
-	prefix := fsutil.ResolvedPrefix(codexstore.Dir(m.cfg.Home), "thread-writer-locks")
-	targets := slices.DeleteFunc(slices.Clone(m.proc.FDTargets(pid)), func(target string) bool { return strings.HasSuffix(target, " (deleted)") })
-	ids := fsutil.IDsIn(targets, prefix, ".lock", codexstore.IsSessionID)
+	targets := slices.DeleteFunc(m.proc.FDTargets(pid), func(target string) bool { return strings.HasSuffix(target, fsutil.DeletedProcSuffix) })
+	ids := fsutil.IDsIn(targets, codexPrefix(), ".lock", codexstore.IsSessionID)
 	if len(ids) == 0 {
 		return nil
 	}
@@ -274,7 +307,7 @@ func (m *Manager) codexWriterHolders(pid int, cmdline []string, daemon bool) []H
 	if !ok || !st.alive() {
 		return nil
 	}
-	shared := slices.Contains(cmdline, "app-server")
+	shared := harnessdef.IsCodexAppServerCmdline(cmdline)
 	out := make([]Holder, 0, len(ids))
 	for _, id := range ids {
 		out = append(out, Holder{
@@ -289,9 +322,9 @@ func (m *Manager) codexWriterHolders(pid int, cmdline []string, daemon bool) []H
 	return out
 }
 
-func (m *Manager) scanHostedOtherHarnesses(opts ScanOptions, seenAgy, seenCodex map[string]bool) []Holder {
+func (m *Manager) scanHostedOtherHarnesses(hosts []HostedProcess, opts ScanOptions, seenAgy, seenCodex map[string]bool) []Holder {
 	var out []Holder
-	for _, hp := range m.cfg.Host.ListHosts() {
+	for _, hp := range hosts {
 		if hp.Session == "" || hp.Dir == "" {
 			continue
 		}
@@ -382,12 +415,15 @@ func (m *Manager) markedHostDir(pid int) (string, bool) {
 
 // hostsCodex 报告 pid 是不是 Zeta 托管的 Codex 进程：ZETA_HOST 指向的托管记录托管的是 Codex。
 // 别的托管对话（Claude Code、agy）里运行的 codex 也带着 ZETA_HOST，不算。
-func (m *Manager) hostsCodex(pid int) bool {
+func (m *Manager) hostsCodex(pid int, hosts []HostedProcess) bool {
+	if len(hosts) == 0 {
+		return false
+	}
 	dir, ok := m.markedHostDir(pid)
 	if !ok {
 		return false
 	}
-	return slices.ContainsFunc(m.cfg.Host.ListHosts(), func(hp HostedProcess) bool {
+	return slices.ContainsFunc(hosts, func(hp HostedProcess) bool {
 		return hp.Dir == dir && sessionproto.NormalizeHarness(hp.Harness) == sessionproto.HarnessCodex
 	})
 }

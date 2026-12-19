@@ -154,15 +154,8 @@ func SharedServerCommand(argv []string) (int, bool) {
 	if sub != "server" {
 		return 0, false
 	}
-	for _, arg := range argv[i+1:] {
-		if arg == "--help" || arg == "-h" {
-			return i, false
-		}
-		if !strings.HasPrefix(arg, "-") {
-			return i, arg == "run"
-		}
-	}
-	return i, true
+	arg, ok := subcommandTarget(argv[i+1:])
+	return i, ok && (arg == "" || arg == "run")
 }
 
 // IsSharedServer 报告命令行是 argv、打开着 targets 的进程是不是共享 server：命令行是 agy server（SharedServerCommand），
@@ -171,7 +164,7 @@ func IsSharedServer(argv, targets []string, serverLock string) bool {
 	if _, ok := SharedServerCommand(argv); ok {
 		return true
 	}
-	return slices.ContainsFunc(targets, func(target string) bool { return strings.TrimSuffix(target, " (deleted)") == serverLock })
+	return slices.ContainsFunc(targets, func(target string) bool { return fsutil.TrimDeletedPath(target) == serverLock })
 }
 
 // commandSandboxEnv 只出现在 agy 共享 server 执行命令时派生的沙箱进程里（agy 1.6.0 实测），它跑的命令不带。
@@ -212,22 +205,9 @@ func IsAgySessionCmdline(argv []string) bool {
 	case "remote-control":
 		// 远程控制的常驻进程（run / start）不会随换号重启，算作还在运行的 agy；
 		// status / stop / pair / unpair（1.6.1 新增）及帮助参数是短命令。
-		return isRemoteControlDaemon(argv[at+1:])
-	}
-	// -p、--print、--prompt 是单次调用，答完就退出（agy --help）
-	return !slices.ContainsFunc(argv[1:], func(arg string) bool {
-		name, _, _ := strings.Cut(arg, "=")
-		return name == "-p" || name == "--print" || name == "--prompt"
-	})
-}
-
-func isRemoteControlDaemon(rest []string) bool {
-	for _, arg := range rest {
-		if arg == "--help" || arg == "-h" {
+		arg, ok := subcommandTarget(argv[at+1:])
+		if !ok {
 			return false
-		}
-		if strings.HasPrefix(arg, "-") {
-			continue
 		}
 		switch arg {
 		case "status", "stop", "pair", "unpair":
@@ -236,7 +216,24 @@ func isRemoteControlDaemon(rest []string) bool {
 			return true
 		}
 	}
-	return true
+	// -p、--print、--prompt 是单次调用，答完就退出（agy --help）
+	return !slices.ContainsFunc(argv[1:], func(arg string) bool {
+		name, _, _ := strings.Cut(arg, "=")
+		return name == "-p" || name == "--print" || name == "--prompt"
+	})
+}
+
+// subcommandTarget 扫描子命令后的参数：遇到 --help/-h 返回 "", false；否则返回首个非选项位置参数（没有时为空串）与 true。
+func subcommandTarget(rest []string) (string, bool) {
+	for _, arg := range rest {
+		if arg == "--help" || arg == "-h" {
+			return "", false
+		}
+		if !strings.HasPrefix(arg, "-") {
+			return arg, true
+		}
+	}
+	return "", true
 }
 
 func isHostRunFor(argv []string, harness string) bool {

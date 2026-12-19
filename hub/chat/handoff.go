@@ -48,11 +48,9 @@ func BuildHandoffCard(o *sessionproto.Occupancy, handing bool, problem string, h
 	switch {
 	case handing:
 		button = msgs.HandoffTaking()
-	case o == nil || o.HandsOver:
+	case o == nil || o.HandsOver || o.Shared:
 		button = msgs.HandoffTakeOver()
-		enabled = o != nil
-	case o.Shared:
-		button = msgs.HandoffTakeOver()
+		enabled = o != nil && o.HandsOver
 	}
 	return HandoffCard{
 		Title:   title,
