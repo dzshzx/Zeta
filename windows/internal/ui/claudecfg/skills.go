@@ -47,7 +47,7 @@ func (p *Page) reloadSkills() {
 		s, err := p.opts.Core.Skills(ctx)
 		return func() {
 			if err != nil {
-				p.skills.load.fail(p, locales.ClaudecfgSkillsLoadFailed(), err)
+				p.skills.load.fail(p, locales.ClaudecfgSkillsLoadFailed, err)
 				return
 			}
 			p.skills.data = &s
@@ -64,7 +64,7 @@ func (p *Page) pickZip() {
 			return func() {
 				p.skills.importing = false
 				if err != nil {
-					p.failed(locales.ClaudecfgSkillInstallFailed(), err)
+					p.failed(locales.ClaudecfgSkillInstallFailed, err)
 				}
 			}
 		}
@@ -77,17 +77,18 @@ func (p *Page) installed(file string, data []byte, res coreapi.SkillImport, err 
 	p.skills.importing = false
 	switch {
 	case err != nil:
-		p.failed(locales.ClaudecfgSkillInstallFailed(), err)
+		p.failed(locales.ClaudecfgSkillInstallFailed, err)
 	case res.Exists:
 		p.skills.pending = &pendingZip{name: res.Name, existing: res.ExistingDescription, file: file, data: data, open: true}
 	default:
-		title := locales.ClaudecfgSkillInstalled()
+		title := locales.ClaudecfgSkillInstalled
 		if res.Replaced {
-			title = locales.ClaudecfgSkillReplaced()
+			title = locales.ClaudecfgSkillReplaced
 		}
-		message := locales.ClaudecfgSkillInstalledMessage(res.Name)
+		name := res.Name
+		message := func() string { return locales.ClaudecfgSkillInstalledMessage(name) }
 		if !res.Enabled {
-			message = locales.ClaudecfgSkillInstalledDisabled(res.Name)
+			message = func() string { return locales.ClaudecfgSkillInstalledDisabled(name) }
 		}
 		p.say(title, message)
 		p.reloadSkills()
@@ -190,11 +191,16 @@ func (p *Page) skillRow(l *widget.List, sk coreapi.Skill) {
 		summary = locales.ClaudecfgSkillMissingFile()
 	}
 	item(l, title, summary, func() {
-		description := orNone(sk.Description)
-		if !sk.Valid {
-			description = locales.ClaudecfgSkillMissingFileDetail()
+		name, desc, valid := sk.Name, sk.Description, sk.Valid
+		message := func() string {
+			if !valid {
+				return locales.ClaudecfgSkillMissingFileDetail()
+			}
+			return orNone(desc)
 		}
-		widget.SmallButton(locales.ClaudecfgSkillDetails()).Label(locales.ClaudecfgSkillDetailsOf(sk.Name)).OnClick(viewstate.Action(func() { p.skills.showing = &notice{title: sk.Name, message: description, open: true} }))
+		widget.SmallButton(locales.ClaudecfgSkillDetails()).Label(locales.ClaudecfgSkillDetailsOf(sk.Name)).OnClick(viewstate.Action(func() {
+			p.skills.showing = msgNotice(func() string { return name }, message)
+		}))
 		deleteItemButton(sk.Name, p.skills.working, func() { p.skills.deleting, p.skills.deleteAsk = &sk, true })
 		if p.harness().Caps.SkillToggle {
 			itemSwitch(locales.ClaudecfgEnableItem(sk.Name), sk.Enabled, p.skills.working, func(on bool) { p.toggleSkill(sk, on) })
@@ -215,9 +221,9 @@ func (p *Page) toggleSkill(sk coreapi.Skill, on bool) {
 				p.skills.working = false
 			}
 			if err != nil {
-				title := locales.ClaudecfgSkillDisableFailed()
+				title := locales.ClaudecfgSkillDisableFailed
 				if on {
-					title = locales.ClaudecfgSkillEnableFailed()
+					title = locales.ClaudecfgSkillEnableFailed
 				}
 				p.failed(title, err)
 			}
@@ -259,7 +265,7 @@ func (p *Page) skillDialogs() {
 							p.skills.working = false
 						}
 						if err != nil {
-							p.failed(locales.ClaudecfgDeleteFailed(), err)
+							p.failed(locales.ClaudecfgDeleteFailed, err)
 						}
 						p.reloadSkills()
 					}
@@ -269,10 +275,5 @@ func (p *Page) skillDialogs() {
 			s.deleting = nil
 		}
 	}
-	if n := s.showing; n != nil {
-		widget.Alert(&n.open, n.title, n.message, widget.Action{Label: locales.CommonClose(), Style: widget.Recommend})
-		if !n.open {
-			s.showing = nil
-		}
-	}
+	drawNoticeWith(&s.showing, locales.CommonClose)
 }

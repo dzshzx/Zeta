@@ -154,7 +154,7 @@ func (p *Page) reloadMcp(check bool) {
 		list, err := p.opts.Core.McpServers(ctx, p.opts.Cwd)
 		return func() {
 			if err != nil {
-				p.mcp.load.fail(p, locales.ClaudecfgMcpLoadFailed(), err)
+				p.mcp.load.fail(p, locales.ClaudecfgMcpLoadFailed, err)
 				return
 			}
 			p.mcp.servers = list
@@ -377,7 +377,7 @@ func (p *Page) addServer() {
 		return func() {
 			if !stay.Alive() {
 				if err != nil {
-					p.failed(locales.ClaudecfgChangeFailed(), err)
+					p.failed(locales.ClaudecfgChangeFailed, err)
 				}
 				return
 			}
@@ -538,7 +538,7 @@ func (p *Page) mcpServerDialogs() {
 						m.working = false
 					}
 					if err != nil {
-						p.failed(locales.ClaudecfgChangeFailed(), err)
+						p.failed(locales.ClaudecfgChangeFailed, err)
 						return
 					}
 					p.reloadMcp(true)
@@ -563,7 +563,7 @@ func (p *Page) mcpServerDialogs() {
 						m.working = false
 					}
 					if err != nil {
-						p.failed(locales.ClaudecfgDeleteFailed(), err)
+						p.failed(locales.ClaudecfgDeleteFailed, err)
 						return
 					}
 					p.backScope(stay)

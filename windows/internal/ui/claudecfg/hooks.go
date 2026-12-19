@@ -62,7 +62,7 @@ func (p *Page) reloadHooks() {
 		v, err := p.opts.Core.Hooks(ctx, p.opts.Cwd)
 		return func() {
 			if err != nil {
-				p.hooks.load.fail(p, locales.ClaudecfgAgyHooksLoadFailed(), err)
+				p.hooks.load.fail(p, locales.ClaudecfgAgyHooksLoadFailed, err)
 				return
 			}
 			p.hooks.view = &v
@@ -178,7 +178,7 @@ func (p *Page) hookCall(do func(ctx context.Context) (coreapi.AgyHooksView, erro
 		return func() {
 			if !inView() {
 				if err != nil && reportErr() {
-					p.failed(locales.ClaudecfgChangeFailed(), err)
+					p.failed(locales.ClaudecfgChangeFailed, err)
 				}
 				return
 			}
@@ -187,7 +187,7 @@ func (p *Page) hookCall(do func(ctx context.Context) (coreapi.AgyHooksView, erro
 				if p.hooks.editOpen {
 					p.hooks.editProblem = err.Error()
 				} else {
-					p.failed(locales.ClaudecfgChangeFailed(), err)
+					p.failed(locales.ClaudecfgChangeFailed, err)
 				}
 				if p.hooks.load.pending() {
 					p.reloadHooks()

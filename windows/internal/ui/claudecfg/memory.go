@@ -41,7 +41,7 @@ func (p *Page) reloadMemory() {
 		m, err := p.opts.Core.Memory(ctx, p.opts.Cwd, project)
 		return func() {
 			if err != nil {
-				p.memory.load.fail(p, locales.ClaudecfgMemoryLoadFailed(), err)
+				p.memory.load.fail(p, locales.ClaudecfgMemoryLoadFailed, err)
 				return
 			}
 			p.memory.data = &m
@@ -165,7 +165,7 @@ func (p *Page) runMemoryToggle(op func(context.Context) error) {
 		return func() {
 			p.memory.working = false
 			if err != nil {
-				p.failed(locales.ClaudecfgChangeFailed(), err)
+				p.failed(locales.ClaudecfgChangeFailed, err)
 			}
 			p.reloadMemory()
 		}
@@ -275,7 +275,7 @@ func (p *Page) openDocument(d document) {
 			p.doc.loading = false
 			if err != nil {
 				p.backScope(sc)
-				p.failed(locales.ClaudecfgReadFailed(), err)
+				p.failed(locales.ClaudecfgReadFailed, err)
 				return
 			}
 			p.doc.saved, p.doc.draft = got.Content, got.Content
@@ -305,7 +305,7 @@ func (p *Page) saveDocument(force bool) {
 			case errors.Is(err, coreapi.ErrConflict):
 				s.conflict = true
 			case err != nil:
-				p.failed(locales.ClaudecfgSaveError(), err)
+				p.failed(locales.ClaudecfgSaveError, err)
 			default:
 				s.saved, s.sha = content, newSHA
 			}
@@ -480,7 +480,7 @@ func (p *Page) documentDialogs() {
 						p.doc.saving = false
 					}
 					if err != nil {
-						p.failed(locales.ClaudecfgDeleteFailed(), err)
+						p.failed(locales.ClaudecfgDeleteFailed, err)
 					} else {
 						p.backScope(stay)
 					}

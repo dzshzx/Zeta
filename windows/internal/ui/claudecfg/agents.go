@@ -129,7 +129,7 @@ func (p *Page) reloadAgents() {
 		list, err := p.opts.Core.Agents(ctx)
 		return func() {
 			if err != nil {
-				p.agents.load.fail(p, locales.ClaudecfgAgentsLoadFailed(), err)
+				p.agents.load.fail(p, locales.ClaudecfgAgentsLoadFailed, err)
 				return
 			}
 			p.agents.list = list
@@ -385,7 +385,7 @@ func (p *Page) agentDialogs() {
 						a.saving = false
 					}
 					if err != nil {
-						p.failed(locales.ClaudecfgDeleteFailed(), err)
+						p.failed(locales.ClaudecfgDeleteFailed, err)
 						return
 					}
 					p.backScope(stay)

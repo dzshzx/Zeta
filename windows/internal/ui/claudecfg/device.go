@@ -168,7 +168,7 @@ func (p *Page) setDefaults(change func(ctx context.Context) (coreapi.Defaults, e
 				return
 			}
 			if err != nil {
-				p.failed(locales.ClaudecfgChangeFailed(), err)
+				p.failed(locales.ClaudecfgChangeFailed, err)
 				return
 			}
 			p.defaults = &d
@@ -636,7 +636,7 @@ func (p *Page) compactRows(l *widget.List, cs sessionproto.CoreSettings, csReady
 				p.compactWorking = false
 				p.compactSyncGen++
 				if err != nil {
-					p.failed(locales.ClaudecfgChangeFailed(), err)
+					p.failed(locales.ClaudecfgChangeFailed, err)
 					return
 				}
 				if p.defaults != nil {

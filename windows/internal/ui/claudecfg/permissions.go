@@ -173,7 +173,7 @@ func (p *Page) applyPermissions(op func(context.Context, coreapi.PermissionView)
 		return func() {
 			if !current() {
 				if err != nil && done == nil && s.writeGen == g && p.scope.Alive() {
-					p.failed(locales.ClaudecfgChangeFailed(), err)
+					p.failed(locales.ClaudecfgChangeFailed, err)
 				}
 				return
 			}
@@ -196,7 +196,7 @@ func (p *Page) finishPermissions(v coreapi.Permissions, err error, done func(err
 	case s.data == nil:
 		s.loadErr = err.Error()
 	default:
-		p.failed(locales.ClaudecfgChangeFailed(), err)
+		p.failed(locales.ClaudecfgChangeFailed, err)
 	}
 }
 

@@ -206,7 +206,7 @@ func (h *Host) applyPeerMcp(enable bool) {
 		return func() {
 			h.peerMcpWorking = false
 			if err != nil {
-				h.notice = &notice{title: locales.ClaudecfgChangeFailed(), message: err.Error(), open: true}
+				h.notice = errNotice(locales.ClaudecfgChangeFailed, err)
 				return
 			}
 			h.peerMcp = &st
@@ -254,7 +254,7 @@ func (h *Host) applyPhoneMcp(enable bool) {
 		return func() {
 			h.phoneMcpWorking = false
 			if err != nil {
-				h.notice = &notice{title: locales.ClaudecfgChangeFailed(), message: err.Error(), open: true}
+				h.notice = errNotice(locales.ClaudecfgChangeFailed, err)
 				return
 			}
 			h.phoneMcp = &st
@@ -341,7 +341,7 @@ func (h *Host) applySettings(working *bool, patch sessionproto.CoreSettingsPatch
 			*working = false
 			h.syncGen++
 			if err != nil {
-				h.notice = &notice{title: locales.ClaudecfgChangeFailed(), message: err.Error(), open: true}
+				h.notice = errNotice(locales.ClaudecfgChangeFailed, err)
 				return
 			}
 			if current, ok := finishWrite(cs); ok {

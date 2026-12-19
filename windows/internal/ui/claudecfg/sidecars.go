@@ -26,7 +26,7 @@ func (p *Page) reloadSidecars() {
 		list, err := p.opts.Core.Sidecars(ctx)
 		return func() {
 			if err != nil {
-				p.sidecars.load.fail(p, locales.ClaudecfgAgySidecarsLoadFailed(), err)
+				p.sidecars.load.fail(p, locales.ClaudecfgAgySidecarsLoadFailed, err)
 				return
 			}
 			p.sidecars.list = list
@@ -72,13 +72,13 @@ func (p *Page) toggleSidecar(id string, enabled bool) {
 		return func() {
 			if !inView() {
 				if err != nil && reportErr() {
-					p.failed(locales.ClaudecfgChangeFailed(), err)
+					p.failed(locales.ClaudecfgChangeFailed, err)
 				}
 				return
 			}
 			p.sidecars.working = false
 			if err != nil {
-				p.failed(locales.ClaudecfgChangeFailed(), err)
+				p.failed(locales.ClaudecfgChangeFailed, err)
 				return
 			}
 			p.sidecars.list = list

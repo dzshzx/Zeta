@@ -41,7 +41,7 @@ func (s *loadState) succeed() {
 	s.err = ""
 }
 
-func (s *loadState) fail(p *Page, title string, err error) {
+func (s *loadState) fail(p *Page, title func() string, err error) {
 	if s.received == 0 {
 		s.err = err.Error()
 		return

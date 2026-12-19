@@ -32,7 +32,7 @@ func (p *Page) reloadPlugins() {
 		list, err := p.opts.Core.Plugins(ctx)
 		return func() {
 			if err != nil {
-				p.plugins.load.fail(p, locales.ClaudecfgAgyPluginsLoadFailed(), err)
+				p.plugins.load.fail(p, locales.ClaudecfgAgyPluginsLoadFailed, err)
 				return
 			}
 			p.plugins.list = list
@@ -101,7 +101,7 @@ func (p *Page) pluginCall(do func(ctx context.Context) ([]coreapi.AgyPlugin, err
 		return func() {
 			if !inView() {
 				if err != nil && reportErr() {
-					p.failed(locales.ClaudecfgChangeFailed(), err)
+					p.failed(locales.ClaudecfgChangeFailed, err)
 				}
 				return
 			}
@@ -110,7 +110,7 @@ func (p *Page) pluginCall(do func(ctx context.Context) ([]coreapi.AgyPlugin, err
 				if p.plugins.addOpen {
 					p.plugins.addProblem = err.Error()
 				} else {
-					p.failed(locales.ClaudecfgChangeFailed(), err)
+					p.failed(locales.ClaudecfgChangeFailed, err)
 				}
 				if p.plugins.load.pending() {
 					p.reloadPlugins()

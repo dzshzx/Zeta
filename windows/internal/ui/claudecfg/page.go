@@ -15,6 +15,7 @@ import (
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/chat"
 	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
+	clientlocales "github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/async"
 	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
@@ -206,8 +207,29 @@ type Page struct {
 }
 
 type notice struct {
-	title, message string
-	open           bool
+	title   func() string
+	message func() string
+	err     error
+	open    bool
+}
+
+func (n *notice) titleText() string {
+	return clientlocales.Now(n.title)
+}
+
+func (n *notice) bodyText() string {
+	if n.err != nil {
+		return clientlocales.ErrorText(n.err)
+	}
+	return clientlocales.Now(n.message)
+}
+
+func errNotice(title func() string, err error) *notice {
+	return &notice{title: title, err: err, open: true}
+}
+
+func msgNotice(title, message func() string) *notice {
+	return &notice{title: title, message: message, open: true}
 }
 
 // New 建这台设备的页面状态；嵌进设备页时先调 Load。
@@ -296,7 +318,7 @@ func (p *Page) updateCoreSettings(patch sessionproto.CoreSettingsPatch) {
 		return func() {
 			p.settingsWorking = false
 			if err != nil {
-				p.failed(locales.ClaudecfgChangeFailed(), err)
+				p.failed(locales.ClaudecfgChangeFailed, err)
 				return
 			}
 			if current, ok := finishWrite(snap); ok {
@@ -350,12 +372,12 @@ func (p *Page) asyncTimeout(d time.Duration, work func(ctx context.Context) func
 	p.scope.GoTimeout(d, work)
 }
 
-func (p *Page) say(title, message string) {
-	p.notice = &notice{title: title, message: message, open: true}
+func (p *Page) say(title, message func() string) {
+	p.notice = msgNotice(title, message)
 }
 
-func (p *Page) failed(title string, err error) {
-	p.say(title, err.Error())
+func (p *Page) failed(title func() string, err error) {
+	p.notice = errNotice(title, err)
 }
 
 func (p *Page) push(v view) *async.Scope {
@@ -531,7 +553,19 @@ func (p *Page) subPage() {
 func (p *Page) noticeDialog() { drawNotice(&p.notice) }
 
 func drawNotice(n **notice) {
-	ui.DynamicOn(viewstate.Bind(func() *notice { return *n }), func(shown *notice) {
+	drawNoticeWith(n, locales.ClaudecfgOK)
+}
+
+func drawNoticeWith(n **notice, label func() string) {
+	c := ui.Current()
+	type key struct {
+		notice *notice
+		locale string
+	}
+	ui.DynamicOn(viewstate.Bind(func() key {
+		return key{notice: *n, locale: c.Locale()}
+	}), func(k key) {
+		shown := k.notice
 		if shown == nil {
 			return
 		}
@@ -540,8 +574,8 @@ func drawNotice(n **notice) {
 				*n = nil
 			}
 		}
-		widget.AlertWithDismiss(&shown.open, shown.title, shown.message, done,
-			widget.Action{Label: locales.ClaudecfgOK(), Style: widget.Recommend, Run: done})
+		widget.AlertWithDismiss(&shown.open, shown.titleText(), shown.bodyText(), done,
+			widget.Action{Label: label(), Style: widget.Recommend, Run: done})
 	})
 }
 

@@ -51,7 +51,7 @@ func (p *Page) reloadAgySettings() {
 		d, err := p.opts.Core.AgySettings(ctx)
 		return func() {
 			if err != nil {
-				p.agySet.load.fail(p, locales.ClaudecfgAgySettingsLoadFailed(), err)
+				p.agySet.load.fail(p, locales.ClaudecfgAgySettingsLoadFailed, err)
 				return
 			}
 			p.applyAgySettingsData(d)
@@ -187,13 +187,13 @@ func (p *Page) saveAgySettings() {
 		return func() {
 			if !inView() {
 				if err != nil && reportErr() {
-					p.failed(locales.ClaudecfgChangeFailed(), err)
+					p.failed(locales.ClaudecfgChangeFailed, err)
 				}
 				return
 			}
 			p.agySet.working = false
 			if err != nil {
-				p.failed(locales.ClaudecfgChangeFailed(), err)
+				p.failed(locales.ClaudecfgChangeFailed, err)
 				return
 			}
 			p.applyAgySettingsData(d)
