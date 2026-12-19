@@ -1096,11 +1096,12 @@ func (c *Conversation) turnFinished(outcome string) {
 		c.send(client, msg)
 	}
 	if c.delegatedTaskID != "" && !c.exitingProcess && c.mgr != nil {
-		round := cmp.Or(c.delegatedTurnRound, c.delegatedRound)
-		gen := cmp.Or(c.delegatedTurnGen, c.delegatedGeneration)
-		text := c.delegatedLastAnswerText()
+		round, gen := c.currentDelegatedRound()
+		var text string
 		if outcome == outcomeFailed {
-			text = cmp.Or(c.delegatedLastErrorText(), text)
+			text = cmp.Or(c.delegatedLastErrorText(), c.delegatedLastAnswerText())
+		} else {
+			text = c.delegatedLastAnswerText()
 		}
 		c.mgr.onDelegatedChildTurnFinished(c, c.delegatedTaskID, round, gen, outcome, text, c.usageView().Total.Total())
 	}

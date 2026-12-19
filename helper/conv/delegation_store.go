@@ -102,6 +102,33 @@ func (t DelegationTask) MatchesRound(round, generation int) bool {
 	return t.CurrentRound == round && t.Generation == generation
 }
 
+func (t DelegationTask) hasBlocked() bool {
+	return t.BlockedReason != "" || t.BlockedMsg != nil
+}
+
+// clearBlocked 按单调序号 clearSeq 清除任务顶层及对应轮次的受阻原因；
+// 当 clearSeq > 0 且已被更高或同序号覆盖时不做改动，返回值报告可见受阻字段是否发生变化。
+func (t *DelegationTask) clearBlocked(round, generation int, clearSeq uint64) bool {
+	if clearSeq == 0 || t.blockedSeq >= clearSeq {
+		return false
+	}
+	t.blockedSeq = clearSeq
+	changed := false
+	if t.hasBlocked() {
+		t.BlockedReason = ""
+		t.BlockedMsg = nil
+		changed = true
+	}
+	updateTaskRound(t, round, generation, func(r *DelegationRound) {
+		if r.BlockedReason != "" || r.BlockedMsg != nil {
+			r.BlockedReason = ""
+			r.BlockedMsg = nil
+			changed = true
+		}
+	})
+	return changed
+}
+
 type delegationStoreFile struct {
 	Tasks []DelegationTask `json:"tasks,omitempty"`
 }
@@ -341,9 +368,12 @@ func (s *DelegationStore) Update(taskID string, fn func(*DelegationTask) error) 
 		s.mu.Unlock()
 		return DelegationTask{}, err
 	}
-	if reflect.DeepEqual(cur, next) {
+	nextCheck := next
+	nextCheck.blockedSeq = cur.blockedSeq
+	if reflect.DeepEqual(cur, nextCheck) {
+		s.tasks[taskID] = next
 		s.mu.Unlock()
-		return next, nil
+		return cloneDelegationTask(next), nil
 	}
 	next.UpdatedAt = time.Now().UnixMilli()
 	s.tasks[taskID] = next

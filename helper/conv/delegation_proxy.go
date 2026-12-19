@@ -94,6 +94,7 @@ func (m *Manager) syncChildPromptsToParent(child *Conversation, taskID string, r
 		m.delegMu.Unlock()
 		return
 	}
+	clearedDenialSeq := ad.clearedDenialSeq
 	m.proxyMu.Lock()
 	if m.proxyByReqID == nil {
 		m.proxyByReqID = map[string]*proxyApprovalEntry{}
@@ -110,11 +111,12 @@ func (m *Manager) syncChildPromptsToParent(child *Conversation, taskID string, r
 	m.proxyMu.Unlock()
 	m.delegMu.Unlock()
 
-	// 更新任务等待审批状态（不覆盖已终结状态，未变更时跳过写盘）
+	// 更新任务等待审批状态并顺带合并已推进的拒绝清理（不覆盖已终结状态，未变更时跳过写盘）
 	_, _ = m.delegationsStore().Update(taskID, func(t *DelegationTask) error {
 		if !t.MatchesRound(round, generation) || !t.IsActive() {
 			return nil
 		}
+		t.clearBlocked(round, generation, clearedDenialSeq)
 		nextStatus := t.ExecStatus
 		if hasWaiting {
 			nextStatus = DelegationExecWaitingApproval
@@ -249,7 +251,11 @@ func (m *Manager) isProxyEntryActive(entry *proxyApprovalEntry) bool {
 // delegatedTaskFailure 归类委派任务终态失败详情：真实终态错误命中额度/限流时优先上报 quota，
 // 避免同轮较早的审批拒绝原因掩盖额度错误；其余情况优先展示尚未被后续步骤覆盖的本地化受阻原因。
 func delegatedTaskFailure(t DelegationTask) *sessionproto.AgentFailure {
-	if errFailure := sessionproto.ClassifyAgentFailure(t.Error); errFailure != nil && errFailure.Kind == "quota" {
+	errFailure := sessionproto.ClassifyAgentFailure(t.Error)
+	if errFailure != nil && errFailure.Kind == "quota" {
+		return errFailure
+	}
+	if (t.BlockedMsg == nil || t.BlockedMsg.Key == "") && t.BlockedReason == "" {
 		return errFailure
 	}
 	return sessionproto.ClassifyAgentFailureMsg(t.BlockedMsg, cmp.Or(t.BlockedReason, t.Error))
@@ -268,6 +274,10 @@ func (c *Conversation) markDelegatedDenial(reqID, toolUseID string) uint64 {
 }
 
 func (c *Conversation) noteDelegatedProgress() {
+	c.recordDelegatedProgress(true)
+}
+
+func (c *Conversation) recordDelegatedProgress(asyncClear bool) {
 	if c.delegatedTaskID == "" || !c.delegatedDenial.active {
 		return
 	}
@@ -280,11 +290,8 @@ func (c *Conversation) noteDelegatedProgress() {
 	if c.mgr == nil {
 		return
 	}
-	taskID := c.delegatedTaskID
-	parentSession := c.delegatedParentSession
-	round := cmp.Or(c.delegatedTurnRound, c.delegatedRound)
-	gen := cmp.Or(c.delegatedTurnGen, c.delegatedGeneration)
-	c.mgr.markDelegatedDenialCleared(taskID, parentSession, round, gen, clearSeq)
+	round, gen := c.currentDelegatedRound()
+	c.mgr.markDelegatedDenialCleared(c.delegatedTaskID, c.delegatedParentSession, round, gen, clearSeq, asyncClear)
 }
 
 func (c *Conversation) observeDelegatedStreamProgress(ev *transcript.StreamEvent) {
@@ -303,9 +310,7 @@ func (c *Conversation) observeDelegatedStreamProgress(ev *transcript.StreamEvent
 			c.noteDelegatedProgress()
 			return
 		}
-		if c.delegatedDenial.replyID == "" || c.lastReply != c.delegatedDenial.replyID {
-			c.noteDelegatedProgress()
-		}
+		fallthrough
 	case "content_block_delta":
 		if c.delegatedDenial.replyID == "" || c.lastReply != c.delegatedDenial.replyID {
 			c.noteDelegatedProgress()
@@ -360,11 +365,12 @@ func (c *Conversation) observeDelegatedPromptProgress(p *prompt.Prompt) {
 		return
 	}
 	if p.RequestID != c.delegatedDenial.reqID {
-		c.noteDelegatedProgress()
+		// enqueuePrompt 随后立即调用 syncDelegatedPrompts，合并在同一次落盘内清理旧拒绝原因
+		c.recordDelegatedProgress(false)
 	}
 }
 
-func (m *Manager) markDelegatedDenialCleared(taskID, parentSession string, round, generation int, clearSeq uint64) {
+func (m *Manager) markDelegatedDenialCleared(taskID, parentSession string, round, generation int, clearSeq uint64, asyncClear bool) {
 	if m == nil || taskID == "" || clearSeq == 0 {
 		return
 	}
@@ -373,47 +379,26 @@ func (m *Manager) markDelegatedDenialCleared(taskID, parentSession string, round
 		ad.clearedDenialSeq = max(ad.clearedDenialSeq, clearSeq)
 	}
 	m.delegMu.Unlock()
+	if !asyncClear {
+		return
+	}
 	m.runBg(func() {
 		m.clearProxyBlockedReason(taskID, parentSession, round, generation, clearSeq)
 	})
 }
 
 func (m *Manager) clearProxyBlockedReason(taskID, parentSession string, round, generation int, clearSeq uint64) {
-	if m == nil || taskID == "" {
-		return
-	}
 	changed := false
 	_, _ = m.delegationsStore().Update(taskID, func(t *DelegationTask) error {
 		if !t.MatchesRound(round, generation) || (!t.IsActive() && t.ExecStatus != DelegationExecFailed) {
 			return nil
 		}
-		if clearSeq > 0 && t.blockedSeq >= clearSeq {
-			return nil
-		}
-		if clearSeq > 0 {
-			t.blockedSeq = clearSeq
-		}
-		if t.BlockedReason != "" || t.BlockedMsg != nil {
-			t.BlockedReason = ""
-			t.BlockedMsg = nil
-			changed = true
-		}
-		updateTaskRound(t, round, generation, func(r *DelegationRound) {
-			if r.BlockedReason != "" || r.BlockedMsg != nil {
-				r.BlockedReason = ""
-				r.BlockedMsg = nil
-				changed = true
-			}
-		})
+		changed = t.clearBlocked(round, generation, clearSeq)
 		return nil
 	})
 	if changed {
 		m.refreshParentAgentTree(parentSession)
 	}
-}
-
-func (m *Manager) recordProxyBlockedReason(entry *proxyApprovalEntry, modelReason string, uiMsg locales.Msg) {
-	m.recordProxyBlockedReasonAt(entry, 0, modelReason, uiMsg)
 }
 
 func (m *Manager) recordProxyBlockedReasonAt(entry *proxyApprovalEntry, seq uint64, modelReason string, uiMsg locales.Msg) {

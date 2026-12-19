@@ -478,7 +478,6 @@ func (m *Manager) startDelegatedRound(
 // stripDelegationTaskInternal 在 store.Get / store.ByParent 已返回的独占克隆副本上原地剥离内部界面种类码。
 func stripDelegationTaskInternal(t DelegationTask) DelegationTask {
 	t.BlockedMsg = nil
-	t.blockedSeq = 0
 	for i := range t.Rounds {
 		t.Rounds[i].BlockedMsg = nil
 	}
@@ -716,8 +715,7 @@ func (m *Manager) checkDelegatedBackgroundDrain(c *Conversation) {
 		}
 		c.delegatedWaitingDrain = false
 		taskID = c.delegatedTaskID
-		round = cmp.Or(c.delegatedTurnRound, c.delegatedRound)
-		gen = cmp.Or(c.delegatedTurnGen, c.delegatedGeneration)
+		round, gen = c.currentDelegatedRound()
 		answerText = c.delegatedLastAnswerText()
 		tokens = c.usageView().Total.Total()
 		return nil, nil
@@ -823,12 +821,6 @@ func (m *Manager) settleDelegatedRound(taskID string, round, generation int, exe
 		if tokens > 0 {
 			t.Tokens = tokens
 		}
-		clearBlocked := clearedDenialSeq > 0 && clearedDenialSeq >= t.blockedSeq
-		if clearBlocked {
-			t.blockedSeq = clearedDenialSeq
-			t.BlockedReason = ""
-			t.BlockedMsg = nil
-		}
 		t.FinishedAt = now
 		updateTaskRound(t, round, generation, func(r *DelegationRound) {
 			r.ExecStatus = execStatus
@@ -836,12 +828,9 @@ func (m *Manager) settleDelegatedRound(taskID string, round, generation int, exe
 			r.OutputPath = outPath
 			r.Error = errText
 			r.Tokens = tokens
-			if clearBlocked {
-				r.BlockedReason = ""
-				r.BlockedMsg = nil
-			}
 			r.FinishedAt = now
 		})
+		t.clearBlocked(round, generation, clearedDenialSeq)
 		return nil
 	})
 	if persistErr != nil {
@@ -859,11 +848,7 @@ func (m *Manager) settleDelegatedRound(taskID string, round, generation int, exe
 		if tokens > 0 {
 			updated.Tokens = tokens
 		}
-		if clearedDenialSeq > 0 && clearedDenialSeq >= updated.blockedSeq {
-			updated.blockedSeq = clearedDenialSeq
-			updated.BlockedReason = ""
-			updated.BlockedMsg = nil
-		}
+		updated.clearBlocked(round, generation, clearedDenialSeq)
 		updated.FinishedAt = now
 	}
 	// 终态落盘后立即移除 activeDelegations（不留无回收出口的永久哨兵，同时通过消费 ad 避免 defer 二次加锁）
@@ -1057,10 +1042,33 @@ func applyDelegatedSpec(spec *Spec, task DelegationTask, busy bool, tasks int) {
 	} else if tasks > 0 {
 		spec.delegatedWaitingDrain = true
 	}
-	if task.BlockedReason != "" || task.BlockedMsg != nil {
+	if task.hasBlocked() {
 		spec.delegatedDenial = delegatedDenialState{seq: 1, active: true}
 	}
 	spec.leaseCount = 1
+}
+
+func (c *Conversation) restoreDelegatedFromTask(task DelegationTask, busy bool, tasks int) {
+	var spec Spec
+	applyDelegatedSpec(&spec, task, busy, tasks)
+	c.delegatedTaskID = spec.delegatedTaskID
+	c.delegatedParentSession = spec.delegatedParentSession
+	c.delegatedRound = spec.delegatedRound
+	c.delegatedGeneration = spec.delegatedGeneration
+	if busy {
+		c.delegatedTurnRound = spec.delegatedTurnRound
+		c.delegatedTurnGen = spec.delegatedTurnGen
+	}
+	c.delegatedWaitingDrain = spec.delegatedWaitingDrain
+	if spec.delegatedDenial.active {
+		c.delegatedDenial.active = true
+		c.delegatedDenial.seq = max(c.delegatedDenial.seq, spec.delegatedDenial.seq)
+	}
+	c.leaseCount = max(c.leaseCount, spec.leaseCount)
+}
+
+func (c *Conversation) currentDelegatedRound() (int, int) {
+	return cmp.Or(c.delegatedTurnRound, c.delegatedRound), cmp.Or(c.delegatedTurnGen, c.delegatedGeneration)
 }
 
 // adoptDelegatedTasks 在核心热升级 Adopt 时恢复仍在运行的委派子会话租约与超时预算，并补投尚未确认回传的结果。
@@ -1151,24 +1159,8 @@ func (m *Manager) adoptDelegatedTasks(hosted []Hosted) {
 
 		_, _ = m.registerActiveDelegation(task.TaskID, task.ParentSession, c, task.CurrentRound, task.Generation, remaining, false)
 
-		hasBlocked := task.BlockedReason != "" || task.BlockedMsg != nil
 		_, _ = c.Call(func() (any, error) {
-			c.delegatedTaskID = task.TaskID
-			c.delegatedParentSession = task.ParentSession
-			c.delegatedRound = task.CurrentRound
-			c.delegatedGeneration = task.Generation
-			if h.Busy {
-				c.delegatedTurnRound = task.CurrentRound
-				c.delegatedTurnGen = task.Generation
-				c.delegatedWaitingDrain = false
-			} else if h.Tasks > 0 {
-				c.delegatedWaitingDrain = true
-			}
-			if hasBlocked {
-				c.delegatedDenial.active = true
-				c.delegatedDenial.seq = max(c.delegatedDenial.seq, 1)
-			}
-			c.leaseCount = max(c.leaseCount, 1)
+			c.restoreDelegatedFromTask(task, h.Busy, h.Tasks)
 			c.syncDelegatedPrompts()
 			return nil, nil
 		})
@@ -1202,7 +1194,7 @@ func (c *Conversation) delegatedLastErrorText() string {
 		if it.Kind != transcript.KindNotice || !it.Error {
 			continue
 		}
-		txt := strings.TrimSpace(noticePreviewSource(it))
+		txt := noticePreviewSource(it)
 		if txt == "" {
 			continue
 		}
@@ -1216,7 +1208,7 @@ func (c *Conversation) delegatedLastErrorText() string {
 			fallback = txt
 		}
 	}
-	return cmp.Or(specific, fallback, strings.TrimSpace(c.turnPreview))
+	return cmp.Or(specific, fallback)
 }
 
 func (m *Manager) refreshParentAgentTree(parentSession string) {

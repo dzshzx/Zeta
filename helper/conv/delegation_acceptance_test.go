@@ -46,6 +46,21 @@ func waitForDelegation(t *testing.T, m *Manager, taskID string, pred func(Delega
 	return DelegationTask{}
 }
 
+func waitDelegatedProxyID(t *testing.T, m *Manager, parentSid, taskID string) string {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		for _, p := range m.delegatedPromptsForParent(parentSid) {
+			if p.DelegatedTaskID == taskID {
+				return p.RequestID
+			}
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("任务 %s 未收到代理审批卡", taskID)
+	return ""
+}
+
 // TestDelegationScenario1IdempotentRetryAndReconnect 覆盖验收表场景 1：
 // 收到请求后断线、父会话重试 -> 同幂等键仅创建一个子会话，重连能找回原任务。
 func TestDelegationScenario1IdempotentRetryAndReconnect(t *testing.T) {
@@ -1183,18 +1198,7 @@ func TestDelegationBlockedReasonSplitsModelDiagnosticAndUILocales(t *testing.T) 
 	childLink1 := linksByKey[taskTool.ChildHostKey]
 	mu.Unlock()
 	childLink1.emit(host.Line{N: 1, Data: []byte(`{"type":"control_request","request_id":"req-bash-1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"rm -rf /tmp/x"}}}`)})
-	var proxyID string
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if ps := m.delegatedPromptsForParent(parentSid); len(ps) == 1 {
-			proxyID = ps[0].RequestID
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	if proxyID == "" {
-		t.Fatal("未收到工具确认代理审批卡")
-	}
+	proxyID := waitDelegatedProxyID(t, m, parentSid, taskTool.TaskID)
 	if handled, err := m.tryAnswerProxyPrompt(parentConv, proxyID, prompt.Reply{Kind: prompt.ReplyDeny, Feedback: "不要删 429 临时目录"}); !handled || err != nil {
 		t.Fatalf("拒绝代理审批失败: handled=%v err=%v", handled, err)
 	}
@@ -1252,8 +1256,9 @@ func TestDelegationBlockedReasonSplitsModelDiagnosticAndUILocales(t *testing.T) 
 	if err != nil || r2Tool.BlockedMsg != nil || r2Tool.BlockedReason != "" {
 		t.Fatalf("FollowupDelegation 应清空顶层 BlockedReason/BlockedMsg: r2=%+v err=%v", r2Tool, err)
 	}
-	m.recordProxyBlockedReason(
+	m.recordProxyBlockedReasonAt(
 		&proxyApprovalEntry{taskID: taskTool.TaskID, round: 1, generation: 1},
+		0,
 		"stale round 1 block",
 		*doneTool.BlockedMsg,
 	)
@@ -1276,23 +1281,7 @@ func TestDelegationBlockedReasonSplitsModelDiagnosticAndUILocales(t *testing.T) 
 	childLink2 := linksByKey[taskForm.ChildHostKey]
 	mu.Unlock()
 	childLink2.emit(host.Line{N: 1, Data: []byte(`{"type":"control_request","request_id":"req-form-1","request":{"subtype":"elicitation","mcp_server_name":"github","message":"请输入令牌","requested_schema":{"type":"object","properties":{"tok":{"type":"string"}}}}}`)})
-	var formProxyID string
-	deadline = time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		for _, p := range m.delegatedPromptsForParent(parentSid) {
-			if p.DelegatedTaskID == taskForm.TaskID {
-				formProxyID = p.RequestID
-				break
-			}
-		}
-		if formProxyID != "" {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	if formProxyID == "" {
-		t.Fatal("未收到 MCP 表单代理审批卡")
-	}
+	formProxyID := waitDelegatedProxyID(t, m, parentSid, taskForm.TaskID)
 	if handled, _, err := m.tryElicitProxyPrompt(parentConv, 1, formProxyID, prompt.ElicitDecline, nil); !handled || err != nil {
 		t.Fatalf("拒绝 MCP 表单失败: handled=%v err=%v", handled, err)
 	}
@@ -1344,19 +1333,22 @@ func TestDelegationFailurePrecedenceAfterDenialProgressAndQuota(t *testing.T) {
 	}
 	parentConv := m.find(1, "p")
 
-	waitProxyID := func(taskID string) string {
+	startTask := func(desc string) (DelegationTask, *fakeLink) {
 		t.Helper()
-		deadline := time.Now().Add(2 * time.Second)
-		for time.Now().Before(deadline) {
-			for _, p := range m.delegatedPromptsForParent(parentSid) {
-				if p.DelegatedTaskID == taskID {
-					return p.RequestID
-				}
-			}
-			time.Sleep(5 * time.Millisecond)
+		task, _, err := m.DelegateTask(DelegationRequest{
+			ParentSession: parentSid,
+			ParentHarness: sessionproto.HarnessClaude,
+			ParentCwd:     dir,
+			TargetHarness: sessionproto.HarnessCodex,
+			Task:          desc,
+		})
+		if err != nil {
+			t.Fatal(err)
 		}
-		t.Fatalf("任务 %s 未收到代理审批卡", taskID)
-		return ""
+		mu.Lock()
+		link := linksByKey[task.ChildHostKey]
+		mu.Unlock()
+		return task, link
 	}
 	findNode := func(snap *sessionproto.AgentTreeSnapshot, taskID string) *sessionproto.AgentTreeNode {
 		t.Helper()
@@ -1374,23 +1366,11 @@ func TestDelegationFailurePrecedenceAfterDenialProgressAndQuota(t *testing.T) {
 
 	// 1. 拒绝审批后子会话继续推进后续步骤（新 assistant + tool_use + tool_result），随后因非额度错误失败：
 	//    旧拒绝原因必须清除，且终态错误不得被较早的助手文本或旧拒绝原因掩盖。
-	taskProgress, _, err := m.DelegateTask(DelegationRequest{
-		ParentSession: parentSid,
-		ParentHarness: sessionproto.HarnessClaude,
-		ParentCwd:     dir,
-		TargetHarness: sessionproto.HarnessCodex,
-		Task:          "验证拒绝后推进后续步骤再失败",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	mu.Lock()
-	link1 := linksByKey[taskProgress.ChildHostKey]
-	mu.Unlock()
+	taskProgress, link1 := startTask("验证拒绝后推进后续步骤再失败")
 	link1.emit(host.Line{N: 1, Data: []byte(`{"type":"system","subtype":"init","session_id":"child-prog-1"}`)})
 	link1.emit(host.Line{N: 2, Data: []byte(`{"type":"assistant","session_id":"child-prog-1","message":{"id":"m1","role":"assistant","content":[{"type":"text","text":"准备执行命令"},{"type":"tool_use","id":"tu-bash-1","name":"Bash","input":{"command":"rm -rf /tmp/x"}}]}}`)})
 	link1.emit(host.Line{N: 3, Data: []byte(`{"type":"control_request","request_id":"req-prog-1","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"tu-bash-1","input":{"command":"rm -rf /tmp/x"}}}`)})
-	if handled, err := m.tryAnswerProxyPrompt(parentConv, waitProxyID(taskProgress.TaskID), prompt.Reply{Kind: prompt.ReplyDeny, Feedback: "不要删，改读 README"}); !handled || err != nil {
+	if handled, err := m.tryAnswerProxyPrompt(parentConv, waitDelegatedProxyID(t, m, parentSid, taskProgress.TaskID), prompt.Reply{Kind: prompt.ReplyDeny, Feedback: "不要删，改读 README"}); !handled || err != nil {
 		t.Fatalf("拒绝审批失败: handled=%v err=%v", handled, err)
 	}
 	// 先回放被拒绝工具自身的 tool_result，再推进到新步骤并命中非额度终态错误
@@ -1428,23 +1408,11 @@ func TestDelegationFailurePrecedenceAfterDenialProgressAndQuota(t *testing.T) {
 	}
 
 	// 2. 拒绝审批后未推进后续步骤、紧接着命中额度错误（result 429）：quota 必须优先于旧拒绝原因与较早助手文本
-	taskQuota, _, err := m.DelegateTask(DelegationRequest{
-		ParentSession: parentSid,
-		ParentHarness: sessionproto.HarnessClaude,
-		ParentCwd:     dir,
-		TargetHarness: sessionproto.HarnessCodex,
-		Task:          "验证拒绝后立刻命中额度错误",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	mu.Lock()
-	link2 := linksByKey[taskQuota.ChildHostKey]
-	mu.Unlock()
+	taskQuota, link2 := startTask("验证拒绝后立刻命中额度错误")
 	link2.emit(host.Line{N: 1, Data: []byte(`{"type":"system","subtype":"init","session_id":"child-quota-1"}`)})
 	link2.emit(host.Line{N: 2, Data: []byte(`{"type":"assistant","session_id":"child-quota-1","message":{"id":"qm1","role":"assistant","content":[{"type":"text","text":"准备运行命令"},{"type":"tool_use","id":"tu-q-1","name":"Bash","input":{"command":"ls"}}]}}`)})
 	link2.emit(host.Line{N: 3, Data: []byte(`{"type":"control_request","request_id":"req-q-1","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"tu-q-1","input":{"command":"ls"}}}`)})
-	if handled, err := m.tryAnswerProxyPrompt(parentConv, waitProxyID(taskQuota.TaskID), prompt.Reply{Kind: prompt.ReplyDeny, Feedback: "改用只读方式"}); !handled || err != nil {
+	if handled, err := m.tryAnswerProxyPrompt(parentConv, waitDelegatedProxyID(t, m, parentSid, taskQuota.TaskID), prompt.Reply{Kind: prompt.ReplyDeny, Feedback: "改用只读方式"}); !handled || err != nil {
 		t.Fatalf("拒绝审批失败: handled=%v err=%v", handled, err)
 	}
 	link2.emit(host.Line{N: 4, Data: []byte(`{"type":"user","session_id":"child-quota-1","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu-q-1","is_error":true,"content":"User denied"}]}}`)})
@@ -1473,22 +1441,10 @@ func TestDelegationFailurePrecedenceAfterDenialProgressAndQuota(t *testing.T) {
 
 	// 3. 拒绝审批后仅收到被拒绝工具自身的 tool_result 与 permission_denied 随即报错退出：
 	//    属于真正的拒绝导致失败，仍应保留本地化拒绝原因（且用户反馈里的 429 不得误判为 quota）。
-	taskDeniedOnly, _, err := m.DelegateTask(DelegationRequest{
-		ParentSession: parentSid,
-		ParentHarness: sessionproto.HarnessClaude,
-		ParentCwd:     dir,
-		TargetHarness: sessionproto.HarnessCodex,
-		Task:          "验证仅被拒后失败保留拒绝原因",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	mu.Lock()
-	link3 := linksByKey[taskDeniedOnly.ChildHostKey]
-	mu.Unlock()
+	taskDeniedOnly, link3 := startTask("验证仅被拒后失败保留拒绝原因")
 	link3.emit(host.Line{N: 1, Data: []byte(`{"type":"system","subtype":"init","session_id":"child-deny-only"}`)})
 	link3.emit(host.Line{N: 2, Data: []byte(`{"type":"control_request","request_id":"req-deny-only","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"tu-deny-only","input":{"command":"rm -rf /tmp/429"}}}`)})
-	if handled, err := m.tryAnswerProxyPrompt(parentConv, waitProxyID(taskDeniedOnly.TaskID), prompt.Reply{Kind: prompt.ReplyDeny, Feedback: "禁止删除 429 目录"}); !handled || err != nil {
+	if handled, err := m.tryAnswerProxyPrompt(parentConv, waitDelegatedProxyID(t, m, parentSid, taskDeniedOnly.TaskID), prompt.Reply{Kind: prompt.ReplyDeny, Feedback: "禁止删除 429 目录"}); !handled || err != nil {
 		t.Fatalf("拒绝审批失败: handled=%v err=%v", handled, err)
 	}
 	link3.emit(host.Line{N: 3, Data: []byte(`{"type":"user","session_id":"child-deny-only","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu-deny-only","is_error":true,"content":"User denied"}]}}`)})
@@ -1505,22 +1461,10 @@ func TestDelegationFailurePrecedenceAfterDenialProgressAndQuota(t *testing.T) {
 	}
 
 	// 4. 拒绝审批后子会话推进到 api_error（空 result 正文）再失败：应提取 api_error 原文并清除旧拒绝原因
-	taskAPI, _, err := m.DelegateTask(DelegationRequest{
-		ParentSession: parentSid,
-		ParentHarness: sessionproto.HarnessClaude,
-		ParentCwd:     dir,
-		TargetHarness: sessionproto.HarnessCodex,
-		Task:          "验证拒绝后遇到 api_error",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	mu.Lock()
-	link4 := linksByKey[taskAPI.ChildHostKey]
-	mu.Unlock()
+	taskAPI, link4 := startTask("验证拒绝后遇到 api_error")
 	link4.emit(host.Line{N: 1, Data: []byte(`{"type":"system","subtype":"init","session_id":"child-api-err"}`)})
 	link4.emit(host.Line{N: 2, Data: []byte(`{"type":"control_request","request_id":"req-api-1","request":{"subtype":"elicitation","mcp_server_name":"github","message":"请输入令牌","requested_schema":{"type":"object","properties":{"tok":{"type":"string"}}}}}`)})
-	if handled, _, err := m.tryElicitProxyPrompt(parentConv, 1, waitProxyID(taskAPI.TaskID), prompt.ElicitDecline, nil); !handled || err != nil {
+	if handled, _, err := m.tryElicitProxyPrompt(parentConv, 1, waitDelegatedProxyID(t, m, parentSid, taskAPI.TaskID), prompt.ElicitDecline, nil); !handled || err != nil {
 		t.Fatalf("拒绝表单失败: handled=%v err=%v", handled, err)
 	}
 	link4.emit(host.Line{N: 3, Data: []byte(`{"type":"system","subtype":"api_error","error":{"message":"502 bad gateway"}}`)})
@@ -1539,25 +1483,13 @@ func TestDelegationFailurePrecedenceAfterDenialProgressAndQuota(t *testing.T) {
 	}
 
 	// 5. 拒绝首个审批 -> 发起新审批并拒绝第二个审批 -> 立即退出：应展示第二个拒绝原因而非第一个
-	taskSecondDeny, _, err := m.DelegateTask(DelegationRequest{
-		ParentSession: parentSid,
-		ParentHarness: sessionproto.HarnessClaude,
-		ParentCwd:     dir,
-		TargetHarness: sessionproto.HarnessCodex,
-		Task:          "验证第二次拒绝覆盖第一次拒绝",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	mu.Lock()
-	link5 := linksByKey[taskSecondDeny.ChildHostKey]
-	mu.Unlock()
+	taskSecondDeny, link5 := startTask("验证第二次拒绝覆盖第一次拒绝")
 	link5.emit(host.Line{N: 1, Data: []byte(`{"type":"control_request","request_id":"req-d1","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"tu-d1","input":{"command":"rm"}}}`)})
-	if handled, err := m.tryAnswerProxyPrompt(parentConv, waitProxyID(taskSecondDeny.TaskID), prompt.Reply{Kind: prompt.ReplyDeny, Feedback: "别用 Bash"}); !handled || err != nil {
+	if handled, err := m.tryAnswerProxyPrompt(parentConv, waitDelegatedProxyID(t, m, parentSid, taskSecondDeny.TaskID), prompt.Reply{Kind: prompt.ReplyDeny, Feedback: "别用 Bash"}); !handled || err != nil {
 		t.Fatalf("第一次拒绝失败: handled=%v err=%v", handled, err)
 	}
 	link5.emit(host.Line{N: 2, Data: []byte(`{"type":"control_request","request_id":"req-d2","request":{"subtype":"can_use_tool","tool_name":"WebFetch","tool_use_id":"tu-d2","input":{"url":"https://example.com"}}}`)})
-	if handled, err := m.tryAnswerProxyPrompt(parentConv, waitProxyID(taskSecondDeny.TaskID), prompt.Reply{Kind: prompt.ReplyDeny, Feedback: "别联网"}); !handled || err != nil {
+	if handled, err := m.tryAnswerProxyPrompt(parentConv, waitDelegatedProxyID(t, m, parentSid, taskSecondDeny.TaskID), prompt.Reply{Kind: prompt.ReplyDeny, Feedback: "别联网"}); !handled || err != nil {
 		t.Fatalf("第二次拒绝失败: handled=%v err=%v", handled, err)
 	}
 	link5.emit(host.Exit{Code: 1, Stderr: "permission denied"})
