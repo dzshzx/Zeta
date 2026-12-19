@@ -14,6 +14,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
+	"github.com/dzshzx/Zeta/helper/occupancy"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -90,6 +91,10 @@ type candidate struct {
 
 // 在文件锁外读记录。只有要保存位置时才加锁，期间有人拖拽或提交了续聊则重新核对。
 func workingSet(ctx context.Context, e *harness.Env, files []SessionFileMeta, cache map[string]position) ([]string, SessionMarks, error) {
+	return workingSetWith(ctx, e, files, cache, nil)
+}
+
+func workingSetWith(ctx context.Context, e *harness.Env, files []SessionFileMeta, cache map[string]position, pre *occupancy.ListMarks) ([]string, SessionMarks, error) {
 	var marks SessionMarks
 	var rows []candidate
 	var saveErr error
@@ -98,7 +103,8 @@ func workingSet(ctx context.Context, e *harness.Env, files []SessionFileMeta, ca
 			return nil, SessionMarks{}, ctx.Err()
 		}
 		base := ReadMarkLines(e.Order)
-		marks = readSessionMarks(e, positions(base))
+		marks = readSessionMarks(e, positions(base), pre)
+		pre = nil
 		rows = orderCandidates(ctx, files, marks, cache)
 		if ctx.Err() != nil {
 			return nil, SessionMarks{}, ctx.Err()

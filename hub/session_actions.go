@@ -61,6 +61,16 @@ func (h *Hub) occupantOfSession(s hostlink.Session) *sessionproto.Occupancy {
 	return nil
 }
 
+// CanEndSession 报告侧栏/列表中的会话 s 当前是否可由 Zeta 结束：未结束且未被多会话共享服务占用。
+// 优先采信已打开对话的实时占用状态，再回退到列表项透出的 s.Shared，与聊天页 State.CanEnd() 同口径。
+func (h *Hub) CanEndSession(s hostlink.Session) bool {
+	if s.ID == "" || s.Ended {
+		return false
+	}
+	occ := h.occupantOfSession(s)
+	return occ == nil || !occ.Shared
+}
+
 // splitSharedSessions 把运行中会话拆为可由 Zeta 结束的会话与共享服务占用的说明（取首个共享占用项）。
 // 共享服务（agy 共享 server、Codex app-server）一个进程托管多个对话，Zeta 不能向其发信号。
 func (h *Hub) splitSharedSessions(running []hostlink.Session) (endable []hostlink.Session, sharedOcc *sessionproto.Occupancy) {
@@ -161,7 +171,8 @@ func (h *Hub) RequestEndSessions(list []hostlink.Session, confirmed bool, locale
 	}
 	endable, sharedOcc := h.splitSharedSessions(running)
 	if len(endable) == 0 {
-		if sharedOcc != nil && failed != nil {
+		// len(running) > 0 时未进入 endable 的项必有 sharedOcc != nil
+		if failed != nil {
 			failed(errors.New(chat.SharedNote(*sharedOcc, locale)))
 		}
 		return nil

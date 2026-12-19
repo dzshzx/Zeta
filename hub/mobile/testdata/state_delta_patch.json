@@ -12,6 +12,7 @@
       "updated": 1700000001000,
       "pinned": false,
       "external": false,
+      "can_end": true,
       "ended": false,
       "archived": false,
       "activity": "",

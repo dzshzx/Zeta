@@ -104,9 +104,7 @@ type SessionWatch struct {
 	cache     map[string]cached
 	shown     map[string]string
 	blind     bool
-	live      map[string]string
-	external  map[string]bool
-	shared    map[string]occupancy.SharedMark
+	marks     occupancy.ListMarks
 	positions map[string]position
 }
 
@@ -201,6 +199,7 @@ func (w *SessionWatch) loop(events <-chan bool) {
 	var settle <-chan time.Time
 	for {
 		full := false
+		var polled *occupancy.ListMarks
 		select {
 		case <-w.stop:
 			return
@@ -223,15 +222,16 @@ func (w *SessionWatch) loop(events <-chan bool) {
 		case <-poll.C:
 			if !w.retry && !w.blind {
 				cur := w.e.OccupancyManager().SessionMarks()
-				if maps.Equal(cur.Owners, w.live) && maps.Equal(cur.External, w.external) && maps.Equal(cur.Shared, w.shared) {
+				if maps.Equal(cur.Owners, w.marks.Owners) && maps.Equal(cur.External, w.marks.External) && maps.Equal(cur.Shared, w.marks.Shared) {
 					continue
 				}
+				polled = &cur
 			}
 		case <-w.again:
 			full = true
 		}
 		w.ensureWatches(w.wantedDirs)
-		if w.publish(full) != nil {
+		if w.publishWith(full, polled) != nil {
 			return
 		}
 	}
@@ -356,15 +356,17 @@ func Snapshot(e *harness.Env) []fsutil.Obj {
 }
 
 func (w *SessionWatch) snapshot() []fsutil.Obj {
+	return w.snapshotWith(nil)
+}
+
+func (w *SessionWatch) snapshotWith(pre *occupancy.ListMarks) []fsutil.Obj {
 	ctx := w.ctx
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	files, marks, err := workingSet(ctx, w.e, sessionFiles(ctx, w.e), w.positions)
+	files, marks, err := workingSetWith(ctx, w.e, sessionFiles(ctx, w.e), w.positions, pre)
 	w.retry = err != nil
-	w.live = marks.Owners
-	w.external = marks.External
-	w.shared = marks.Shared
+	w.marks = marks.ListMarks
 	w.positions = marks.Order
 	seen := map[string]bool{}
 	kept := make(map[string]cached, len(files))
@@ -411,13 +413,17 @@ func (w *SessionWatch) summaryOf(path string, dbRows map[string]map[string]strin
 }
 
 func (w *SessionWatch) publish(full bool) error {
+	return w.publishWith(full, nil)
+}
+
+func (w *SessionWatch) publishWith(full bool, pre *occupancy.ListMarks) error {
 	forced := w.takeForced()
 	for p, c := range w.cache {
 		if forced[c.s.ID] {
 			delete(w.cache, p)
 		}
 	}
-	items := w.snapshot()
+	items := w.snapshotWith(pre)
 	if w.ctx != nil && w.ctx.Err() != nil {
 		return w.ctx.Err()
 	}

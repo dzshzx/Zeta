@@ -99,6 +99,7 @@
       "updated": 1700000000000,
       "pinned": true,
       "external": false,
+      "can_end": true,
       "ended": false,
       "archived": false,
       "activity": "answering",
