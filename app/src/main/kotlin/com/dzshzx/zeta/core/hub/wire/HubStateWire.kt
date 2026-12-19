@@ -122,6 +122,17 @@ internal data class SessionRenameParamsWire(
 )
 
 @Serializable
+internal data class SessionLookupParamsWire(
+    val backend: String,
+    val ids: List<String>,
+)
+
+@Serializable
+internal data class SessionLookupReplyWire(
+    val sessions: List<SessionWire> = emptyList(),
+)
+
+@Serializable
 internal data class SessionLookupAnyParamsWire(
     val id: String,
     @SerialName("preferred_backend") val preferredBackend: String = "",

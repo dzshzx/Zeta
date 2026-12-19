@@ -20,6 +20,8 @@ import com.dzshzx.zeta.core.hub.wire.SessionArchiveParamsWire
 import com.dzshzx.zeta.core.hub.wire.SessionBatchParamsWire
 import com.dzshzx.zeta.core.hub.wire.SessionLookupAnyParamsWire
 import com.dzshzx.zeta.core.hub.wire.SessionLookupAnyReplyWire
+import com.dzshzx.zeta.core.hub.wire.SessionLookupParamsWire
+import com.dzshzx.zeta.core.hub.wire.SessionLookupReplyWire
 import com.dzshzx.zeta.core.hub.wire.SessionMoveParamsWire
 import com.dzshzx.zeta.core.hub.wire.SessionRefWire
 import com.dzshzx.zeta.core.hub.wire.SessionRenameParamsWire
@@ -358,6 +360,32 @@ internal constructor(
             notifyOnError = true,
             resyncOnError = true,
         )
+
+    /** 在指定主机 [backend] 上经中枢按会话 id 批量查找投影概要（`sessions.lookup`）。失败返回 null，未命中返回空列表。耗时，别在主线程调用。 */
+    fun lookup(backend: String, ids: Collection<String>): List<SessionSummary>? {
+        if (backend.isEmpty()) return null
+        val clean = ids.asSequence().filter { it.isNotEmpty() }.distinct().toList()
+        if (clean.isEmpty()) return emptyList()
+        val client = runtime.ensureReadyClient("sessions") ?: return null
+        return runCatching {
+            val reply =
+                HubWireJson.decode(
+                    SessionLookupReplyWire.serializer(),
+                    client
+                        .call(
+                            "sessions.lookup",
+                            HubWireJson.encodeObject(
+                                SessionLookupParamsWire.serializer(),
+                                SessionLookupParamsWire(backend = backend, ids = clean),
+                            ),
+                        )
+                        .jsonObject,
+                    "sessions.lookup",
+                )
+            reply.sessions.mapNotNull(HubSessionDecoder::toSessionSummary)
+        }
+            .getOrNull()
+    }
 
     /** 跨全部已启用远程主机并行按会话 id 查找概要（`sessions.lookup_any`），任一命中即中断其余慢连。耗时，别在主线程调用。 */
     fun lookupAny(id: String, preferredBackend: String = ""): SessionSummary? {

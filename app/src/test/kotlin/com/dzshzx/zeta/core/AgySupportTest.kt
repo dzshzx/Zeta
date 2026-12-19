@@ -8,7 +8,9 @@ import com.dzshzx.zeta.core.claude.ClaudeConfigCore
 import com.dzshzx.zeta.core.claude.parseAgySettings
 import com.dzshzx.zeta.core.hub.AddedHost
 import com.dzshzx.zeta.core.hub.HubBridge
+import com.dzshzx.zeta.core.hub.HubSessionDecoder
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.core.hub.wire.SessionWire
 import com.dzshzx.zeta.core.notify.NotifyRules
 import com.dzshzx.zeta.core.notify.RuleDraft
 import com.dzshzx.zeta.core.schedule.ScheduleRecords
@@ -67,18 +69,21 @@ class AgySupportTest {
         }
 
         val agySession =
-            sessionSummaryOf(
-                Json.parseToJsonElement(
-                        """{"id":"agy-1","file":"/f/agy-1.jsonl","cwd":"/workspace","title":"Agy 会话","harness":"agy"}""",
-                    )
-                    .jsonObject,
-                backend,
+            HubSessionDecoder.toSessionSummary(
+                SessionWire(
+                    backend = backend,
+                    id = "agy-1",
+                    file = "/f/agy-1.jsonl",
+                    cwd = "/workspace",
+                    title = "Agy 会话",
+                    harness = "agy",
+                    canEnd = true,
+                ),
             )!!
         assertEquals(Harnesses.AGY, agySession.harness)
         val defaultSession =
-            sessionSummaryOf(
-                Json.parseToJsonElement("""{"id":"c-1","file":"/f/c-1.jsonl"}""").jsonObject,
-                backend,
+            HubSessionDecoder.toSessionSummary(
+                SessionWire(backend = backend, id = "c-1", file = "/f/c-1.jsonl", canEnd = true),
             )!!
         assertEquals(Harnesses.CLAUDE, defaultSession.harness)
     }

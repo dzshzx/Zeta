@@ -3,7 +3,6 @@ package com.dzshzx.zeta.core
 import androidx.compose.runtime.Immutable
 import com.dzshzx.zeta.i18n.coreSaid
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -316,32 +315,6 @@ data class SessionSummary(
         fun pinKey(backend: String, id: String): String = "$backend/$id"
     }
 }
-
-/** 会话概要的一项（serve 推来的 zeta_sessions、核心的 sessions.lookup 里的一项）；缺 id 或文件的是 null。 */
-fun sessionSummaryOf(o: JsonObject, backend: String): SessionSummary? {
-    val live = o.bool("live") != false
-    return SessionSummary(
-        id = o.str("id") ?: return null,
-        file = o.str("file") ?: return null,
-        cwd = o.str("cwd").orEmpty(),
-        title = o.str("title").orEmpty(),
-        preview = o.str("preview").orEmpty(),
-        previewCode = o.str("preview_code").orEmpty(),
-        updated = o.long("updated") ?: 0L,
-        external = o.bool("external") == true,
-        archived = o.bool("archived") == true,
-        backend = backend,
-        live = live,
-        canEnd = live && o.bool("shared") != true,
-        harness = Harnesses.normalize(o.str("harness")),
-    )
-}
-
-/** 核心的 `sessions.lookup` 的结果（会话摘要的数组）里的会话（[backend] 是在哪台主机上查的）；结果不成样子时是 null。 */
-fun lookedUpSessions(result: JsonElement, backend: String): List<SessionSummary>? =
-    (result as? JsonArray)?.mapNotNull { item ->
-        (item as? JsonObject)?.let { sessionSummaryOf(it, backend) }
-    }
 
 /** 存下来的条目在哪台远程主机上（`backend`）；旧版在手机 Linux 里跑的（没写或写 `local`）是 null，读到就丢弃。 */
 internal fun JsonObject.hostBackend(): String? =

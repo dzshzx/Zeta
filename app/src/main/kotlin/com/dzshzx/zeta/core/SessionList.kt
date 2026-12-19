@@ -9,8 +9,6 @@ import com.dzshzx.zeta.core.hub.HubSessionOps
 import com.dzshzx.zeta.core.hub.HubSessionPatch
 import com.dzshzx.zeta.core.hub.SessionRef
 import kotlin.concurrent.thread
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 
 /** 会话全文搜索进行到哪一步（对齐 `hub/mobile.Side.Search`）。 */
 enum class SessionSearchProgress {
@@ -367,28 +365,21 @@ class SessionList(
         patchSession(backend, sessionId) { it.copy(title = title) }
     }
 
-    /** 在主机 [backend] 上按 id 查会话概要（`sessions.lookup`）。耗时，别在主线程调用。 */
-    fun find(ids: Collection<String>, backend: String): List<SessionSummary>? = runCatching {
-        hubBridge?.callCore(
-            backend,
-            "sessions.lookup",
-            buildJsonObject { put("sessions", jsonStrings(ids)) },
-        )
-    }
-        .getOrNull()
-        ?.let { lookedUpSessions(it, backend) }
+    /** 在主机 [backend] 上经中枢按 id 批量查会话投影概要（`sessions.lookup`）。失败返回 null，未命中返回空列表。耗时，别在主线程调用。 */
+    fun find(ids: Collection<String>, backend: String): List<SessionSummary>? =
+        sessionOps?.lookup(backend, ids)
 
     /**
      * 按 id 查一个会话；[backend] 非空时只查该台主机，否则跨全部可用远程主机并行查找；查到了在主线程上交给 [then]。一台能用的远程主机都没有、没去查时返回 false。
      */
     fun lookup(id: String, backend: String? = null, then: (SessionSummary) -> Unit): Boolean {
+        val ops = sessionOps ?: return false
         val fetch: () -> SessionSummary? =
             if (!backend.isNullOrEmpty()) {
                 if (!deviceSettings.usable(backend)) return false
-                ({ find(listOf(id), backend)?.firstOrNull() })
+                ({ ops.lookup(backend, listOf(id))?.firstOrNull() })
             } else {
                 if (deviceSettings.remoteHosts.none { it.connected }) return false
-                val ops = sessionOps ?: return false
                 val preferred = deviceSettings.backend
                 ({ ops.lookupAny(id, preferred) })
             }

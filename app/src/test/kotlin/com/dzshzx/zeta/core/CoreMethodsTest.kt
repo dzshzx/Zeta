@@ -2,6 +2,7 @@ package com.dzshzx.zeta.core
 
 import com.dzshzx.zeta.ui.pane.exportedMarkdown
 import java.io.File
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -54,18 +55,15 @@ class CoreMethodsTest {
             },
         )
         val found =
-            lookedUpSessions(
-                call(
-                    "sessions.lookup",
-                    buildJsonObject { put("sessions", jsonStrings(listOf(A, B))) },
-                ),
-                "host-1",
+            call(
+                "sessions.lookup",
+                buildJsonObject { put("sessions", jsonStrings(listOf(A, B))) },
             )
-        val summary = found!!.single()
-        assertEquals(A, summary.id)
-        assertEquals("改过的名字", summary.title)
-        assertEquals("/w", summary.cwd)
-        assertEquals("host-1", summary.backend)
+                as JsonArray
+        val summary = found.single() as JsonObject
+        assertEquals(A, summary.str("id"))
+        assertEquals("改过的名字", summary.str("title"))
+        assertEquals("/w", summary.str("cwd"))
 
         val exported =
             exportedMarkdown(call("sessions.export", buildJsonObject { put("session", A) }))!!

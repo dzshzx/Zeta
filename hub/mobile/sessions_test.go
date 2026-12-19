@@ -2,6 +2,7 @@ package mobile
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -506,5 +507,79 @@ func TestConvStateSharedBlockedPushesSessionDelta(t *testing.T) {
 	deltaOwned := dc.pull(t, c)
 	if deltaOwned.Sessions == nil || len(*deltaOwned.Sessions) != 1 || !(*deltaOwned.Sessions)[0].CanEnd {
 		t.Fatalf("conv.state 解除共享占用后 state.delta 应下发 CanEnd=true：%+v", deltaOwned.Sessions)
+	}
+}
+
+func TestLookupSingleBackendProjectionAndErrors(t *testing.T) {
+	c, d := newCore(t)
+	d.OnChat = func(l *hubtest.ChatLink) { l.Connect() }
+
+	p := call[Probed](t, c, "probe", map[string]string{"target": "me@box"})
+	call[AddReply](t, c, "add", map[string]string{"token": p.Token})
+	devID := fullState(t, c).Devices[0].ID
+
+	// 1. 命中本地缓存时直接返回中枢投影（不发远端 sessions.lookup）
+	remoteCalls := 0
+	d.Handle("sessions.lookup", func(l *hubtest.ChatLink, req hubtest.Call) (json.RawMessage, error) {
+		remoteCalls++
+		rawParams, _ := json.Marshal(req.Params)
+		var params struct {
+			Sessions []string `json:"sessions"`
+		}
+		_ = json.Unmarshal(rawParams, &params)
+		var out []map[string]any
+		for _, id := range params.Sessions {
+			switch id {
+			case "s-shared":
+				out = append(out, map[string]any{
+					"id": "s-shared", "file": "/home/box/s-shared.jsonl", "cwd": "/w", "title": "共享",
+					"live": true, "external": true, "shared": true, "shared_note_code": "occupancySharedCodex", "harness": "codex",
+				})
+			case "s-boom":
+				return nil, errors.New("rpc boom")
+			}
+		}
+		if out == nil {
+			return json.RawMessage(`[]`), nil
+		}
+		b, _ := json.Marshal(out)
+		return b, nil
+	})
+	d.Push(devID, hostlink.SessionsUpdate{
+		Full:   true,
+		Upsert: []hostlink.Session{{Backend: devID, ID: "s-cached", File: "/home/box/s-cached.jsonl", Cwd: "/w", Title: "已缓存", Harness: "claude"}},
+	})
+	c.Do(func() {})
+
+	gotCached := call[LookupSessionsReply](t, c, "sessions.lookup", map[string]any{"backend": devID, "ids": []string{"s-cached"}})
+	if len(gotCached.Sessions) != 1 || !gotCached.Sessions[0].CanEnd || gotCached.Sessions[0].SessionLink == "" {
+		t.Fatalf("缓存命中投影不对：%+v", gotCached)
+	}
+	if remoteCalls != 0 {
+		t.Fatalf("缓存命中不应发起远端 sessions.lookup：calls=%d", remoteCalls)
+	}
+
+	// 2. 混合批量：缓存命中 + 远端回查（共享占用须投影为 CanEnd=false）+ 不存在项，保持请求顺序
+	gotMix := call[LookupSessionsReply](t, c, "sessions.lookup", map[string]any{
+		"backend": devID,
+		"ids":     []string{"s-shared", "s-missing", "s-cached"},
+	})
+	if len(gotMix.Sessions) != 2 || gotMix.Sessions[0].ID != "s-shared" || gotMix.Sessions[0].CanEnd || gotMix.Sessions[0].SessionLink == "" ||
+		gotMix.Sessions[1].ID != "s-cached" || !gotMix.Sessions[1].CanEnd {
+		t.Fatalf("混合批量投影不对：%+v", gotMix)
+	}
+
+	// 3. 远端明确不存在时返回空列表且无报错
+	gotMissing := call[LookupSessionsReply](t, c, "sessions.lookup", map[string]any{"backend": devID, "ids": []string{"s-missing"}})
+	if len(gotMissing.Sessions) != 0 {
+		t.Fatalf("不存在时应返回空列表：%+v", gotMissing)
+	}
+
+	// 4. 远端查询失败或主机不可用时返回错误（不能伪装为空列表）
+	if why := failure(c, "sessions.lookup", string(mustJSON(map[string]any{"backend": devID, "ids": []string{"s-boom"}}))); why == "" {
+		t.Fatal("远端 RPC 失败时 sessions.lookup 必须返回错误")
+	}
+	if why := failure(c, "sessions.lookup", string(mustJSON(map[string]any{"backend": "r-unknown", "ids": []string{"s-1"}}))); why == "" {
+		t.Fatal("未知主机时 sessions.lookup 必须返回错误")
 	}
 }
