@@ -398,6 +398,7 @@ internal object HubChatDecoder {
             background = wire.background?.let(::toBackgroundStatus) ?: BackgroundStatus(),
             untitled = wire.untitled,
             watchedRev = wire.watchedRev,
+            workflowRev = wire.workflowRev,
             sessionLink = wire.sessionLink,
         )
     }

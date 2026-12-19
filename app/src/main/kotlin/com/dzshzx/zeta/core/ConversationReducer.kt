@@ -565,6 +565,7 @@ internal object ConversationReducer {
                 swarmCrew = null,
                 activeTasks = 0,
                 watchedRev = 0L,
+                workflowRev = 0L,
                 rewinding = false,
                 canRewind = false,
                 canEnd = false,

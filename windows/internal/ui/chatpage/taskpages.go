@@ -134,8 +134,10 @@ func (s subpage) watching() (chat.Target, bool) {
 		return chat.OutputTarget(s.task.id), true
 	case s.swarm != nil:
 		return chat.SwarmTarget(), true
-	case s.agentTree != nil, s.workflow != nil:
+	case s.agentTree != nil:
 		return chat.AgentTreeTarget(), true
+	case s.workflow != nil:
+		return chat.WorkflowTarget(s.workflow.id), true
 	}
 	return chat.Target{}, false
 }

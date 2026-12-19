@@ -77,7 +77,7 @@ func TestWorkflowMergeOrder(t *testing.T) {
 	if !reflect.DeepEqual(titles, []string{"较新", "同时", "单独的任务", "第一条"}) {
 		t.Fatalf("工作流合并顺序错误 %q", titles)
 	}
-	if page, ok := s.WorkflowPage(AgentTreeBoard{}, "a", "zh-Hans"); !ok || !reflect.DeepEqual(page.WorkflowRun, runs[0]) {
+	if page, ok := s.WorkflowPage(WorkflowBoard{}, "a", "zh-Hans"); !ok || !reflect.DeepEqual(page.WorkflowRun, runs[0]) {
 		t.Errorf("详情与列表首条不符 %+v", page.WorkflowRun)
 	}
 }
@@ -154,11 +154,11 @@ func TestWorkflowPageSeparatesRepeatedPhaseNames(t *testing.T) {
 	}
 	w := tasks.WorkflowOf("check", progress)
 	s := State{Tasks: []tasks.Task{{ID: "w", Type: "local_workflow", State: tasks.StateCompleted, Workflow: w}}}
-	board := AgentTreeBoard{Loaded: true, workflowAgents: map[string][]coreapi.AgentTreeNode{"w": {
+	board := WorkflowBoard{Loaded: true, agents: []coreapi.AgentTreeNode{
 		{ID: "second", Phase: "核对", Status: sessionproto.AgentNodeFailed, StartedAt: 10000, UpdatedAt: 14000},
 		{ID: "first", Phase: "核对", Status: sessionproto.AgentNodeCompleted, StartedAt: 1000, UpdatedAt: 3000},
 		{ID: "extra", Status: sessionproto.AgentNodeCompleted},
-	}}}
+	}}
 	page, ok := s.WorkflowPage(board, "w", "zh-Hans")
 	if !ok || len(page.Groups) != 3 {
 		t.Fatalf("第零阶段与未分组成员合并 %+v", page)
@@ -181,14 +181,15 @@ func TestWorkflowPage(t *testing.T) {
 	}
 	failed := node("a2", "审查", sessionproto.AgentNodeFailed, 2000)
 	failed.Failure = &coreapi.AgentFailure{Kind: "error", Text: "接口返回 400"}
-	board := ProjectAgentTree(coreapi.AgentTreePush{SessionID: "s", Nodes: []coreapi.AgentTreeNode{
+	source, workflows := splitAgentTreePush(coreapi.AgentTreePush{SessionID: "s", Nodes: []coreapi.AgentTreeNode{
 		{ID: "w1", ParentID: "s", TypeName: sessionproto.AgentTypeWorkflow, Status: sessionproto.AgentNodeWaiting},
 		{ID: "x", ParentID: "s", Status: sessionproto.AgentNodeRunning},
 		node("a0", "修改", sessionproto.AgentNodeCompleted, 1000), node("a1", "审查", sessionproto.AgentNodeRunning, 2000), failed,
-	}, Alerts: []coreapi.AgentTreeAlert{{Kind: "error", NodeID: "a2"}}}, 1)
-	if len(board.Nodes) != 1 || board.Nodes[0].ID != "x" || len(board.Alerts) != 0 {
-		t.Fatalf("执行树看板里只剩普通子代理：%+v", board.Nodes)
+	}, Alerts: []coreapi.AgentTreeAlert{{Kind: "error", NodeID: "a2"}}})
+	if tree := source.board(1); len(tree.Nodes) != 1 || tree.Nodes[0].ID != "x" || len(tree.Alerts) != 0 {
+		t.Fatalf("执行树看板里只剩普通子代理：%+v", tree.Nodes)
 	}
+	board := WorkflowBoard{Loaded: true, agents: workflows[0].Agents}
 	s := State{Process: true, Tasks: []tasks.Task{workflowTask(tasks.StateRunning, coreapi.WorkflowPhase{Title: "修改", Total: 1, Done: 1},
 		coreapi.WorkflowPhase{Title: "审查", Total: 3, Failed: 1, Running: 1, Queued: []string{"审查:a3"}}, coreapi.WorkflowPhase{Title: "返修"})}}
 	page, ok := s.WorkflowPage(board, "w1", "zh-Hans")

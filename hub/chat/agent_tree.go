@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"log"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -90,24 +91,24 @@ type AgentTreeEntrySummary struct {
 // AgentTreeBoard 是 conv.agent_tree 推送合并并无状态投影后的多代理执行树看板快照，
 // 供桌面端直接读取，也供移动端中枢序列化下发。
 type AgentTreeBoard struct {
-	Watched        bool                    `json:"watched"`
-	Loaded         bool                    `json:"loaded"`
-	Rev            int                     `json:"rev"`
-	SessionID      string                  `json:"sessionId,omitempty"`
-	Mode           string                  `json:"mode"` // "boost" | "tree"
-	BoostKind      string                  `json:"boostKind,omitempty"`
-	Title          string                  `json:"title,omitempty"`
-	Nodes          []AgentTreeBoardNode    `json:"nodes"`
-	Pipelines      []BoostPipeline         `json:"pipelines,omitempty"`
-	Messages       []AgentTreeBoardMessage `json:"messages"`
-	Alerts         []AgentTreeBoardAlert   `json:"alerts,omitempty"`
-	TotalNodes     int                     `json:"totalNodes"`
-	ActiveCount    int                     `json:"activeCount,omitempty"`
-	AlertCount     int                     `json:"alertCount,omitempty"`
-	TotalMessages  int                     `json:"totalMessages,omitempty"`
-	ReadError      string                  `json:"readError,omitempty"`
-	Stale          bool                    `json:"stale,omitempty"`
-	workflowAgents map[string][]coreapi.AgentTreeNode
+	Watched       bool                    `json:"watched"`
+	Loaded        bool                    `json:"loaded"`
+	Rev           int                     `json:"rev"`
+	SessionID     string                  `json:"sessionId,omitempty"`
+	Mode          string                  `json:"mode"` // "boost" | "tree"
+	BoostKind     string                  `json:"boostKind,omitempty"`
+	Title         string                  `json:"title,omitempty"`
+	Nodes         []AgentTreeBoardNode    `json:"nodes"`
+	Pipelines     []BoostPipeline         `json:"pipelines,omitempty"`
+	Messages      []AgentTreeBoardMessage `json:"messages"`
+	Alerts        []AgentTreeBoardAlert   `json:"alerts,omitempty"`
+	TotalNodes    int                     `json:"totalNodes"`
+	ActiveCount   int                     `json:"activeCount,omitempty"`
+	AlertCount    int                     `json:"alertCount,omitempty"`
+	TotalMessages int                     `json:"totalMessages,omitempty"`
+	ReadError     string                  `json:"readError,omitempty"`
+	Stale         bool                    `json:"stale,omitempty"`
+	source        agentTreeSource
 }
 
 // BoostKindOf 根据节点 TypeName 识别其归属的 /boost 委托类型；非 /boost 节点返回空串。
@@ -876,31 +877,67 @@ func (c *Conversation) applyAgentTree(line []byte) bool {
 		log.Printf("chat: %s decode conv.agent_tree: %v", c.name, err)
 		return false
 	}
+	source, workflows := splitAgentTreePush(push)
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	tree := c.followAgentTreeLocked(source)
+	workflow := c.followWorkflowsLocked(workflows)
+	return tree || workflow
+}
+
+// followAgentTreeLocked 把看着的执行树看板换成 source 这一版；工作流的进展不在 source 里，只有它变时看板不动。
+func (c *Conversation) followAgentTreeLocked(source agentTreeSource) bool {
 	target := AgentTreeTarget()
 	cur, ok := watchedAs[AgentTreeBoard](c, target)
-	if !ok {
+	if !ok || cur != nil && reflect.DeepEqual(cur.source, source) {
 		return false
 	}
 	rev := 1
 	if cur != nil {
 		rev = cur.Rev + 1
 	}
-	next := ProjectAgentTree(push, rev)
+	next := source.board(rev)
 	c.watched[target] = &next
 	c.revs.Watched++
 	return true
+}
+
+// agentTreeSource 是执行树看板用到的那部分 conv.agent_tree 推送。
+type agentTreeSource struct {
+	push coreapi.AgentTreePush // Nodes 里已去掉工作流和它派出的子代理
+	// hadNodes：推送里原来有节点，这时只留和看板节点有关的消息。
+	hadNodes bool
+}
+
+func splitAgentTreePush(push coreapi.AgentTreePush) (agentTreeSource, []sessionproto.WorkflowNodes) {
+	hadNodes := len(push.Nodes) > 0
+	rest, workflows := sessionproto.SplitWorkflowNodes(push.Nodes)
+	push.Nodes = rest
+	// 这几个总数看板自己算；连同工作流子代理的告警，留着会让看板跟着工作流刷新。
+	push.TotalNodes, push.ActiveCount, push.AlertCount = 0, 0, 0
+	if len(workflows) > 0 {
+		push.Alerts = slices.DeleteFunc(slices.Clone(push.Alerts), func(a coreapi.AgentTreeAlert) bool {
+			return slices.ContainsFunc(workflows, func(w sessionproto.WorkflowNodes) bool {
+				return a.NodeID == w.Run.ID || slices.ContainsFunc(w.Agents, func(n coreapi.AgentTreeNode) bool { return n.ID == a.NodeID })
+			})
+		})
+	}
+	return agentTreeSource{push: push, hadNodes: hadNodes}, workflows
 }
 
 // ProjectAgentTree 无状态地将核心下发的通用 AgentTreePush 投影为看板视图：
 // 自动识别 DeepCoder / DeepInvestigator 节点并按协调者与重入轮次分组产出流水线视图；
 // 仅当最新顶层节点属于 /boost 流水线时顶栏采用 boost 模式，其余普通子代理仍保留在 Nodes 中供混合展示。
 func ProjectAgentTree(push coreapi.AgentTreePush, rev int) AgentTreeBoard {
+	source, _ := splitAgentTreePush(push)
+	return source.board(rev)
+}
+
+func (s agentTreeSource) board(rev int) AgentTreeBoard {
+	push := s.push
 	alerts, alertSevByNode := projectAgentTreeAlerts(push.Alerts)
-	rest, workflows := sessionproto.SplitWorkflowNodes(push.Nodes)
-	nodes, nodeMap := projectAgentTreeNodes(rest, alertSevByNode)
-	msgs := projectAgentTreeMessages(push.Messages, nodeMap, len(push.Nodes) > 0)
+	nodes, nodeMap := projectAgentTreeNodes(push.Nodes, alertSevByNode)
+	msgs := projectAgentTreeMessages(push.Messages, nodeMap, s.hadNodes)
 	pipelines := buildBoostPipelines(nodes)
 	activeCount := countActiveBoardNodes(nodes)
 	filteredAlerts := filterBoardAlerts(alerts, nodeMap)
@@ -921,12 +958,7 @@ func ProjectAgentTree(push coreapi.AgentTreePush, rev int) AgentTreeBoard {
 		TotalMessages: max(push.TotalMessages, len(msgs)),
 		ReadError:     push.ReadError,
 		Stale:         push.Stale,
-	}
-	if len(workflows) > 0 {
-		board.workflowAgents = make(map[string][]coreapi.AgentTreeNode, len(workflows))
-		for _, w := range workflows {
-			board.workflowAgents[w.Run.ID] = w.Agents
-		}
+		source:        s,
 	}
 	if len(pipelines) > 0 && !board.UnpipelinedFirst() {
 		board.Mode = AgentTreeModeBoost

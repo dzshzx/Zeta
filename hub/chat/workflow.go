@@ -2,6 +2,7 @@ package chat
 
 import (
 	"cmp"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -357,8 +358,76 @@ type WorkflowAgent struct {
 	Status string `json:"status"`
 }
 
-// WorkflowPage 是工作流 id 的页面，board 是执行树看板（要先看着）；没有这次工作流时 ok 为假。
-func (s State) WorkflowPage(board AgentTreeBoard, id, lang string, modelLists ...[]ModelOption) (page WorkflowPage, ok bool) {
+// WorkflowBoard 是看着的工作流（WorkflowTarget）派出的子代理，Rev 每换一版加一。
+type WorkflowBoard struct {
+	Loaded bool
+	Rev    int
+	agents []coreapi.AgentTreeNode
+}
+
+// WorkflowBoard 返回工作流 run 最近推来的子代理；没在看着或还没推来时 Loaded 为假。
+func (c *Conversation) WorkflowBoard(run string) WorkflowBoard {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if b, _ := watchedAs[WorkflowBoard](c, WorkflowTarget(run)); b != nil {
+		return *b
+	}
+	return WorkflowBoard{}
+}
+
+// followWorkflowsLocked 更新看着的各个工作流页，只动子代理有变化的那几个。
+func (c *Conversation) followWorkflowsLocked(workflows []sessionproto.WorkflowNodes) bool {
+	changed := false
+	for target, val := range c.watched {
+		if target.kind != watchWorkflow {
+			continue
+		}
+		next := WorkflowBoard{Loaded: true, Rev: 1}
+		if i := slices.IndexFunc(workflows, func(w sessionproto.WorkflowNodes) bool { return w.Run.ID == target.ID }); i >= 0 {
+			next.agents = workflows[i].Agents
+		}
+		if cur, _ := val.(*WorkflowBoard); cur != nil {
+			if reflect.DeepEqual(cur.agents, next.agents) {
+				continue
+			}
+			next.Rev = cur.Rev + 1
+		}
+		c.watched[target] = &next
+		changed = true
+	}
+	if changed {
+		c.revs.Workflow++
+	}
+	return changed
+}
+
+// sameWorkflowInputs 报告工作流 id 的页面从两份对话状态里读到的是不是一样。
+func sameWorkflowInputs(prev, next State, id string) bool {
+	runs := func(s State) (out []coreapi.WorkflowRunSummary) {
+		if s.AgentTree == nil {
+			return nil
+		}
+		for _, r := range s.AgentTree.Workflows {
+			if r.ID == id {
+				out = append(out, r)
+			}
+		}
+		return out
+	}
+	listed := func(s State) (out []tasks.Task) {
+		for _, t := range s.Tasks {
+			if t.ID == id {
+				out = append(out, t)
+			}
+		}
+		return out
+	}
+	return slices.EqualFunc(runs(prev), runs(next), coreapi.WorkflowRunSummary.Same) &&
+		reflect.DeepEqual(listed(prev), listed(next))
+}
+
+// WorkflowPage 是工作流 id 的页面，board 是它的子代理（要先看着）；没有这次工作流时 ok 为假。
+func (s State) WorkflowPage(board WorkflowBoard, id, lang string, modelLists ...[]ModelOption) (page WorkflowPage, ok bool) {
 	var selected WorkflowRun
 	s.eachWorkflow(func(r coreapi.WorkflowRunSummary, t *tasks.Task) {
 		if workflowID(r, t) != id {
@@ -375,8 +444,8 @@ func (s State) WorkflowPage(board AgentTreeBoard, id, lang string, modelLists ..
 	return selected.Page(board, lang, modelLists...), true
 }
 
-// Page 是这次工作流的页面，board 是执行树看板（要先看着）。
-func (r WorkflowRun) Page(board AgentTreeBoard, lang string, modelLists ...[]ModelOption) WorkflowPage {
+// Page 是这次工作流的页面，board 是它的子代理（要先看着）。
+func (r WorkflowRun) Page(board WorkflowBoard, lang string, modelLists ...[]ModelOption) WorkflowPage {
 	out := WorkflowPage{WorkflowRun: r, Loaded: board.Loaded}
 	msgs := locales.In(lang)
 	byAgent := map[string]int{}
@@ -390,7 +459,7 @@ func (r WorkflowRun) Page(board AgentTreeBoard, lang string, modelLists ...[]Mod
 		}
 	}
 	byPhase := make([][]coreapi.AgentTreeNode, len(r.Phases))
-	for _, n := range board.workflowAgents[r.ID] {
+	for _, n := range board.agents {
 		i, ok := byAgent[n.ID]
 		if !ok {
 			// 工作流日志可能只有阶段名，成员尚未出现在进度清单里。

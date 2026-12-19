@@ -86,8 +86,7 @@ internal constructor(
     private val pendingExtrasTarget = AtomicReference<Conversation?>(null)
     private val swarmBoard = WatchedBoard("swarm", fetch = ::fetchSwarmNow)
     private val agentTreeBoard = WatchedBoard("agent_tree", fetch = ::fetchAgentTreeNow)
-    private val workflowBoard =
-        WatchedBoard("agent_tree", detail = "workflow", fetch = ::fetchWorkflowNow)
+    private val workflowBoard = WatchedBoard("workflow", fetch = ::fetchWorkflowNow)
     private val watchedBoards = listOf(swarmBoard, agentTreeBoard, workflowBoard)
 
     private var watchingCount: Int = 0
@@ -834,7 +833,6 @@ internal constructor(
 
     private inner class WatchedBoard(
         private val kind: String,
-        private val detail: String = kind,
         private val fetch: (HubTransport, Conversation, String) -> Unit,
     ) {
         @Volatile private var target: Conversation? = null
@@ -842,21 +840,21 @@ internal constructor(
         private val refreshPending = AtomicBoolean(false)
 
         fun watch(conversation: Conversation, on: Boolean, id: String) {
-            updateDetailWatch(conversation, detail, on)
+            // 工作流按运行各订各的，别的看板一个对话只有一份，选中的节点或成员不进订阅。
+            val watchId = if (this === workflowBoard) id else ""
+            val watched = { target === conversation && (watchId.isEmpty() || selected == watchId) }
+            updateDetailWatch(conversation, "$kind:$watchId", on)
             if (on) {
                 target = conversation
                 selected = id
-            } else {
-                clearIf { it === conversation }
-            }
-            if (on) {
-                submitWatch(conversation, kind, true) { fetch(it, conversation, selected) }
-            } else {
-                submitConvWrite(conversation) { client ->
-                    if (watchedBoards.none { it.kind == kind && it.target === conversation }) {
-                        sendWatch(client, conversation, kind, false)
-                    }
+                submitWatch(conversation, kind, true, watchId) {
+                    if (watched()) fetch(it, conversation, selected)
                 }
+                return
+            }
+            if (watched()) clearIf { it === conversation }
+            submitConvWrite(conversation) { client ->
+                if (!watched()) sendWatch(client, conversation, kind, false, watchId)
             }
         }
 
@@ -1221,18 +1219,21 @@ internal constructor(
         }
         val current = conversations?.current
         var currentExtrasChanged = false
+        var currentWorkflowChanged = false
         for (chat in patch.conversations) {
             val target = resolveOrCreateProjectionTarget(chat) ?: continue
-            val prevWatchedRev = target.conv.view.state.watchedRev
+            val prev = target.conv.view.state
             if (!applyProjectionOrResync(seq, patch, target, chat)) return
-            if (
-                target.conv === current &&
-                    (patch.full || target.conv.view.state.watchedRev != prevWatchedRev)
-            ) {
-                currentExtrasChanged = true
-            }
+            if (target.conv !== current) continue
+            val next = target.conv.view.state
+            if (patch.full || next.watchedRev != prev.watchedRev) currentExtrasChanged = true
+            if (patch.full || next.workflowRev != prev.workflowRev) currentWorkflowChanged = true
         }
-        if (current != null && currentExtrasChanged) refreshWatchedExtras(current)
+        if (current == null) return
+        if (currentExtrasChanged) refreshWatchedExtras(current)
+        if (currentWorkflowChanged) {
+            runtime.binding.running?.let { workflowBoard.refresh(it, current) }
+        }
     }
 
     private fun trackServerConvIds(patch: HubChatPatch) {
@@ -1382,7 +1383,8 @@ internal constructor(
         if (watchedTasks.isNotEmpty() || watchedSubagents.isNotEmpty()) {
             scheduleExtrasRefresh(target)
         }
-        watchedBoards.forEach { it.refresh(client, target) }
+        swarmBoard.refresh(client, target)
+        agentTreeBoard.refresh(client, target)
     }
 
     private fun scheduleExtrasRefresh(target: Conversation) {
