@@ -354,7 +354,11 @@ func (d *daemon) stdinLoop() {
 			return
 		}
 		item := d.inQueue[0]
+		d.inQueue[0] = queuedInput{}
 		d.inQueue = d.inQueue[1:]
+		if len(d.inQueue) == 0 {
+			d.inQueue = d.inQueue[:0]
+		}
 		d.inMu.Unlock()
 		if _, err := stdin.Write(item.line); err != nil {
 			if item.ack != nil {

@@ -29,6 +29,7 @@ type Options struct {
 	HostName        string
 	SenderByHostKey func(hostKey string) (conv.PeerConvSummary, bool)
 	ActiveConvs     func() []conv.PeerConvSummary
+	LookupActive    func(sessionID string) (conv.PeerConvSummary, bool)
 	ListSessions    func(wantHarness string, limit int) []SessionEntry
 	LookupSession   func(sessionID string) (SessionEntry, bool)
 	ScanOccupancy   func() (liveClaude, blocked map[string]bool)
@@ -192,9 +193,10 @@ func (h *Hub) listConversations(sender conv.PeerConvSummary, raw json.RawMessage
 	}
 
 	seen := map[string]bool{}
-	out := h.collectActivePeers(filter, seen)
+	scopeCache := map[string]resolvedScope{}
+	out := h.collectActivePeers(filter, seen, scopeCache)
 	if includeOffline && len(out) < limit {
-		out = h.appendOfflinePeers(out, filter, seen, blockedSet, limit)
+		out = h.appendOfflinePeers(out, filter, seen, blockedSet, scopeCache, limit)
 	}
 	if len(out) > limit {
 		out = out[:limit]
@@ -246,7 +248,22 @@ func (h *Hub) scanListOccupancy(callerHarness string, includeNative, includeOffl
 	return skipNative, nil
 }
 
-func (h *Hub) collectActivePeers(f listFilter, seen map[string]bool) []listedPeer {
+type resolvedScope struct {
+	scope  peerScope
+	branch string
+}
+
+func (h *Hub) scopeAndBranch(cwd string, cache map[string]resolvedScope) (peerScope, string) {
+	key := strings.TrimSpace(cwd)
+	if r, ok := cache[key]; ok {
+		return r.scope, r.branch
+	}
+	sc, br := resolveScopeAndBranch(h.hostName, key)
+	cache[key] = resolvedScope{scope: sc, branch: br}
+	return sc, br
+}
+
+func (h *Hub) collectActivePeers(f listFilter, seen map[string]bool, cache map[string]resolvedScope) []listedPeer {
 	if h.opts.ActiveConvs == nil {
 		return nil
 	}
@@ -256,7 +273,7 @@ func (h *Hub) collectActivePeers(f listFilter, seen map[string]bool) []listedPee
 			continue
 		}
 		seen[c.SessionID] = true
-		scope, branch := resolveScopeAndBranch(h.hostName, c.Cwd)
+		scope, branch := h.scopeAndBranch(c.Cwd, cache)
 		out = append(out, listedPeer{
 			SessionID:   c.SessionID,
 			Harness:     c.Harness,
@@ -273,7 +290,7 @@ func (h *Hub) collectActivePeers(f listFilter, seen map[string]bool) []listedPee
 	return out
 }
 
-func (h *Hub) appendOfflinePeers(out []listedPeer, f listFilter, seen, blocked map[string]bool, limit int) []listedPeer {
+func (h *Hub) appendOfflinePeers(out []listedPeer, f listFilter, seen, blocked map[string]bool, cache map[string]resolvedScope, limit int) []listedPeer {
 	if h.opts.ListSessions == nil {
 		return out
 	}
@@ -285,7 +302,7 @@ func (h *Hub) appendOfflinePeers(out []listedPeer, f listFilter, seen, blocked m
 			continue
 		}
 		seen[s.SessionID] = true
-		scope, branch := resolveScopeAndBranch(h.hostName, s.Cwd)
+		scope, branch := h.scopeAndBranch(s.Cwd, cache)
 		out = append(out, listedPeer{
 			SessionID: s.SessionID,
 			Harness:   s.Harness,
@@ -343,7 +360,6 @@ func (h *Hub) sendToConversation(sender conv.PeerConvSummary, raw json.RawMessag
 			Harness: sender.Harness,
 		},
 		IdempotencyKey:  strings.TrimSpace(p.IdempotencyKey),
-		ReplyTo:         strings.TrimSpace(p.ReplyTo),
 		NotifyWhenIdle:  p.NotifyWhenIdle,
 		FromAutoApprove: sender.AutoApprove,
 		FromHop:         sender.HopCount,
@@ -353,7 +369,16 @@ func (h *Hub) sendToConversation(sender conv.PeerConvSummary, raw json.RawMessag
 }
 
 func (h *Hub) findTargetMeta(sessionID string) SessionEntry {
-	if h.opts.ActiveConvs != nil {
+	if h.opts.LookupActive != nil {
+		if c, ok := h.opts.LookupActive(sessionID); ok {
+			return SessionEntry{
+				SessionID: c.SessionID,
+				Harness:   c.Harness,
+				Title:     c.Title,
+				Cwd:       c.Cwd,
+			}
+		}
+	} else if h.opts.ActiveConvs != nil {
 		for _, c := range h.opts.ActiveConvs() {
 			if c.SessionID == sessionID {
 				return SessionEntry{

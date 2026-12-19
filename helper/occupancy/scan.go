@@ -49,9 +49,6 @@ func (m *Manager) scanClaude(opts ScanOptions) []Holder {
 	return out
 }
 
-// DelegatedMark 是 Zeta 核心注入给无头委派子会话的环境变量名，供占用扫描过滤掉其 sessions/<pid>.json。
-const DelegatedMark = sessionproto.DelegatedMark
-
 func (m *Manager) parseClaudeRegistration(path string, opts ScanOptions) (Holder, bool) {
 	info := readJSONObject(path)
 	if info == nil {
@@ -70,10 +67,17 @@ func (m *Manager) parseClaudeRegistration(path string, opts ScanOptions) (Holder
 	}
 	session, _ := info["sessionId"].(string)
 	var hostDir string
-	if opts.WithHost {
-		hostDir, _ = m.HostDirOf(pid, session)
+	var delegated bool
+	if opts.WithHost && m.cfg.Host != nil && session != "" {
+		envs := m.proc.Envs(pid, HostMark, sessionproto.DelegatedMark)
+		delegated = envs[sessionproto.DelegatedMark] == "1"
+		if dir, ok := m.hostDirFromMark(envs[HostMark]); ok && m.cfg.Host.SessionOf(dir) == session {
+			hostDir = dir
+		}
+	} else {
+		v, _ := m.proc.Env(pid, sessionproto.DelegatedMark)
+		delegated = v == "1"
 	}
-	delegatedVal, _ := m.proc.Env(pid, DelegatedMark)
 	peerProto, _ := jsonInt(info["peerProtocol"])
 	return Holder{
 		PID:             pid,
@@ -88,7 +92,7 @@ func (m *Manager) parseClaudeRegistration(path string, opts ScanOptions) (Holder
 		Entrypoint:      asString(info["entrypoint"]),
 		Harness:         sessionproto.HarnessClaude,
 		OwnHost:         m.isOwnHost(hostDir),
-		Delegated:       delegatedVal == "1",
+		Delegated:       delegated,
 	}, true
 }
 
@@ -430,6 +434,10 @@ func (m *Manager) markedHostDir(pid int) (string, bool) {
 	if !ok {
 		return "", false
 	}
+	return m.hostDirFromMark(mark)
+}
+
+func (m *Manager) hostDirFromMark(mark string) (string, bool) {
 	pkg, key, ok := strings.Cut(mark, "/")
 	if !ok || !strings.HasPrefix(pkg, "zeta") || key == "" || key[0] == '.' || strings.Contains(key, "/") {
 		return "", false

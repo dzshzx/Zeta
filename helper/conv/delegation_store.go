@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -22,14 +23,14 @@ const (
 	DelegationExecCancelled       = "cancelled"
 
 	DelegationDeliveryPending           = "pending"
-	DelegationDeliveryDelivered         = "delivered"
-	DelegationDeliveryQueued            = "queued"
-	DelegationDeliveryQueuedWaiting     = "queued_waiting"
-	DelegationDeliveryQueuedForOpen     = "queued_for_open"
-	DelegationDeliveryBlockedElsewhere  = "blocked_elsewhere"
+	DelegationDeliveryDelivered         = PeerStatusDelivered
+	DelegationDeliveryQueued            = PeerStatusQueued
+	DelegationDeliveryQueuedWaiting     = PeerStatusQueuedWaiting
+	DelegationDeliveryQueuedForOpen     = PeerStatusQueuedForOpen
+	DelegationDeliveryBlockedElsewhere  = PeerStatusBlockedElsewhere
 	DelegationDeliveryBlockedParentGone = "blocked_parent_gone"
-	DelegationDeliveryUnverified        = "unverified"
-	DelegationDeliveryFailed            = "failed"
+	DelegationDeliveryUnverified        = PeerStatusUnverified
+	DelegationDeliveryFailed            = PeerStatusFailed
 
 	maxDelegationTasks = 500
 )
@@ -248,7 +249,22 @@ func (s *DelegationStore) AllActive() []DelegationTask {
 	return out
 }
 
-// Update 在持锁下原地修改任务并原子写盘；若 fn 返回错误则放弃写入。
+// IsDelegatedSession 报告 sessionID 是否为台账中已知的委派子会话（供离线会话列表过滤）。
+func (s *DelegationStore) IsDelegatedSession(sessionID string) bool {
+	if s == nil || sessionID == "" {
+		return false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, t := range s.tasks {
+		if t.ChildSession == sessionID {
+			return true
+		}
+	}
+	return false
+}
+
+// Update 在持锁下原地修改任务并原子写盘；若 fn 返回错误或未修改任何字段则跳过落盘。
 func (s *DelegationStore) Update(taskID string, fn func(*DelegationTask) error) (DelegationTask, error) {
 	if s == nil || taskID == "" {
 		return DelegationTask{}, fmt.Errorf("delegated task %s not found", taskID)
@@ -264,13 +280,18 @@ func (s *DelegationStore) Update(taskID string, fn func(*DelegationTask) error) 
 		s.mu.Unlock()
 		return DelegationTask{}, err
 	}
+	if reflect.DeepEqual(cur, next) {
+		s.mu.Unlock()
+		return next, nil
+	}
 	next.UpdatedAt = time.Now().UnixMilli()
-	s.tasks[taskID] = cloneDelegationTask(next)
+	s.tasks[taskID] = next
+	ret := cloneDelegationTask(next)
 	s.mu.Unlock()
 	if err := s.persist(); err != nil {
-		return cloneDelegationTask(next), err
+		return ret, err
 	}
-	return cloneDelegationTask(next), nil
+	return ret, nil
 }
 
 // WriteRoundOutput 将单轮委派完整输出原子落盘，返回落盘路径引用；写盘失败显式上浮错误。
@@ -285,9 +306,6 @@ func (s *DelegationStore) WriteRoundOutput(taskID string, round int, content str
 		s.memOut[ref] = content
 		s.mu.Unlock()
 		return ref, nil
-	}
-	if err := os.MkdirAll(s.outputDir, 0o700); err != nil {
-		return "", fmt.Errorf("failed to create delegation output dir: %w", err)
 	}
 	outPath := filepath.Join(s.outputDir, fileName)
 	if err := atomicfile.Write(outPath, []byte(content), 0o600); err != nil {
@@ -344,9 +362,6 @@ func (s *DelegationStore) persist() error {
 	s.mu.RUnlock()
 	raw, err := json.Marshal(disk)
 	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
 		return err
 	}
 	return atomicfile.Write(s.path, raw, 0o600)

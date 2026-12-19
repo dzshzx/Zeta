@@ -9,11 +9,13 @@ import (
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/acctrpc"
 	"github.com/dzshzx/Zeta/helper/internal/configrpc"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
 	"github.com/dzshzx/Zeta/helper/internal/peerhub"
 	"github.com/dzshzx/Zeta/helper/internal/phonehub"
 	"github.com/dzshzx/Zeta/helper/internal/sessions"
 	"github.com/dzshzx/Zeta/helper/internal/sysops"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 func coreHandler(e *harness.Env) core.Handler {
@@ -91,6 +93,7 @@ func newPeerHub(e *harness.Env, mgr *conv.Manager) *peerhub.Hub {
 		ZetaName:        e.Name,
 		SenderByHostKey: mgr.PeerSenderByHostKey,
 		ActiveConvs:     mgr.PeerSnapshots,
+		LookupActive:    mgr.PeerLookupActive,
 		ScanOccupancy:   e.PeerOccupancy,
 		ListSessions: func(wantHarness string, limit int) []peerhub.SessionEntry {
 			files := sessions.ListedFiles(e)
@@ -103,12 +106,18 @@ func newPeerHub(e *harness.Env, mgr *conv.Manager) *peerhub.Hub {
 					continue
 				}
 				if s, ok, err := harness.Summarize(f); err == nil && ok {
+					if mgr.IsDelegatedSession(s.ID) {
+						continue
+					}
 					out = append(out, summaryToPeerEntry(s))
 				}
 			}
 			return out
 		},
 		LookupSession: func(sessionID string) (peerhub.SessionEntry, bool) {
+			if mgr.IsDelegatedSession(sessionID) {
+				return peerhub.SessionEntry{}, false
+			}
 			f := e.SessionFile(sessionID)
 			if f == "" {
 				return peerhub.SessionEntry{}, false
@@ -133,15 +142,11 @@ func summaryToPeerEntry(s harness.Summary) peerhub.SessionEntry {
 		title = s.Preview
 	}
 	cwd, _ := s.Cwd.(string)
-	summary := s.Preview
-	if len([]rune(summary)) > 140 {
-		summary = string([]rune(summary)[:140])
-	}
 	return peerhub.SessionEntry{
 		SessionID: s.ID,
 		Harness:   s.Harness,
 		Title:     title,
 		Cwd:       cwd,
-		Summary:   summary,
+		Summary:   fsutil.RunePrefix(s.Preview, sessionproto.MaxTurnPreviewRunes),
 	}
 }

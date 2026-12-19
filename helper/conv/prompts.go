@@ -116,12 +116,16 @@ func (c *Conversation) dropPrompt(requestID string) bool {
 	if len(c.prompts) == n {
 		return false
 	}
+	c.afterPromptsDropped()
+	return true
+}
+
+func (c *Conversation) afterPromptsDropped() {
 	c.changedUrgent()
 	c.syncDelegatedPrompts()
 	if len(c.prompts) == 0 {
 		c.scheduleDrainQueuedPeers()
 	}
-	return true
 }
 
 func (c *Conversation) syncDelegatedPrompts() {
@@ -142,11 +146,7 @@ func (c *Conversation) dropAnsweredPrompts(toolResultIDs []string) {
 		return p.Kind == prompt.KindPermission && slices.Contains(toolResultIDs, p.ToolUseID)
 	})
 	if len(c.prompts) != n {
-		c.changedUrgent()
-		c.syncDelegatedPrompts()
-		if len(c.prompts) == 0 {
-			c.scheduleDrainQueuedPeers()
-		}
+		c.afterPromptsDropped()
 	}
 }
 
@@ -157,11 +157,7 @@ func (c *Conversation) dropMainPrompts() {
 		return p.AgentID == "" && p.Kind != prompt.KindPeerHold
 	})
 	if len(c.prompts) != n {
-		c.changedUrgent()
-		c.syncDelegatedPrompts()
-		if len(c.prompts) == 0 {
-			c.scheduleDrainQueuedPeers()
-		}
+		c.afterPromptsDropped()
 	}
 }
 

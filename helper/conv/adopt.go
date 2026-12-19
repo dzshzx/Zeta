@@ -2,7 +2,6 @@ package conv
 
 import (
 	"encoding/json"
-	"strconv"
 
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -53,12 +52,7 @@ func (m *Manager) Adopt(hosted []Hosted) {
 			m.mu.Unlock()
 			continue
 		}
-		m.seq++
-		c := New("c"+strconv.Itoa(m.seq), Spec{Session: h.Session, File: h.File, Cwd: h.Cwd, Title: h.Title, Harness: h.Harness, attach: &h, stateRefs: m.stateRefs, isFenceStale: m.isFenceStale}, m.deps, m.send)
-		m.all[c] = true
-		if h.Session != "" {
-			m.bySession[h.Session] = c
-		}
+		m.registerConvLocked(Spec{Session: h.Session, File: h.File, Cwd: h.Cwd, Title: h.Title, Harness: h.Harness, attach: &h})
 		m.mu.Unlock()
 	}
 	m.adoptDelegatedTasks(hosted)

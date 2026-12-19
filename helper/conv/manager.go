@@ -778,6 +778,18 @@ func (c *Conversation) active() bool {
 	return c.busy || len(c.prompts) > 0 || c.activeBackgroundCount() > 0
 }
 
+func (m *Manager) registerConvLocked(spec Spec) *Conversation {
+	m.seq++
+	spec.stateRefs = m.stateRefs
+	spec.isFenceStale = m.isFenceStale
+	c := New("c"+strconv.Itoa(m.seq), spec, m.deps, m.send)
+	m.all[c] = true
+	if spec.Session != "" {
+		m.bySession[spec.Session] = c
+	}
+	return c
+}
+
 func (m *Manager) sessionChanged(c *Conversation, before, after string) {
 	m.mu.Lock()
 	if before != "" && m.bySession[before] == c {
@@ -789,6 +801,9 @@ func (m *Manager) sessionChanged(c *Conversation, before, after string) {
 	m.mu.Unlock()
 	if c != nil && c.delegatedTaskID != "" && strings.TrimSpace(after) != "" {
 		_, _ = m.delegationsStore().Update(c.delegatedTaskID, func(t *DelegationTask) error {
+			if t.ChildSession == after {
+				return nil
+			}
 			t.ChildSession = after
 			return nil
 		})

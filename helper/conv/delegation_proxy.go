@@ -10,15 +10,11 @@ import (
 )
 
 type proxyApprovalEntry struct {
-	proxyReqID    string
 	taskID        string
 	round         int
 	generation    int
 	parentSession string
 	childConv     *Conversation
-	childSession  string
-	childHarness  string
-	childTitle    string
 	origReqID     string
 	prompt        *prompt.Prompt
 }
@@ -50,9 +46,7 @@ func (m *Manager) syncChildPromptsToParent(child *Conversation, taskID string, r
 	if m == nil || taskID == "" || parentSession == "" {
 		return
 	}
-	childTitle := ""
-	childHarness := ""
-	childSession := ""
+	childTitle, childHarness, childSession := "", "", ""
 	if t, ok := m.delegationsStore().Get(taskID); ok {
 		childTitle = cmp.Or(t.Title, t.ChildHarness)
 		childHarness = t.ChildHarness
@@ -63,7 +57,6 @@ func (m *Manager) syncChildPromptsToParent(child *Conversation, taskID string, r
 	if m.proxyByReqID == nil {
 		m.proxyByReqID = map[string]*proxyApprovalEntry{}
 	}
-	// 移除该任务不再存在或旧轮次的代理审批项
 	wantIDs := make(map[string]bool, len(childPrompts))
 	for _, p := range childPrompts {
 		if p == nil || p.Kind == prompt.KindPeerHold {
@@ -72,15 +65,11 @@ func (m *Manager) syncChildPromptsToParent(child *Conversation, taskID string, r
 		pid := makeProxyReqID(taskID, round, p.RequestID)
 		wantIDs[pid] = true
 		m.proxyByReqID[pid] = &proxyApprovalEntry{
-			proxyReqID:    pid,
 			taskID:        taskID,
 			round:         round,
 			generation:    generation,
 			parentSession: parentSession,
 			childConv:     child,
-			childSession:  childSession,
-			childHarness:  childHarness,
-			childTitle:    childTitle,
 			origReqID:     p.RequestID,
 			prompt:        clonePromptForProxy(p, pid, taskID, childHarness, childSession, childTitle, round),
 		}
@@ -93,21 +82,22 @@ func (m *Manager) syncChildPromptsToParent(child *Conversation, taskID string, r
 	hasWaiting := len(wantIDs) > 0
 	m.proxyMu.Unlock()
 
-	// 更新任务等待审批状态（不覆盖已终结状态）
+	// 更新任务等待审批状态（不覆盖已终结状态，未变更时跳过写盘）
 	_, _ = m.delegationsStore().Update(taskID, func(t *DelegationTask) error {
 		if t.CurrentRound != round || t.Generation != generation || !t.IsActive() {
 			return nil
 		}
+		nextStatus := t.ExecStatus
 		if hasWaiting {
-			t.ExecStatus = DelegationExecWaitingApproval
+			nextStatus = DelegationExecWaitingApproval
 		} else if t.ExecStatus == DelegationExecWaitingApproval {
-			t.ExecStatus = DelegationExecRunning
+			nextStatus = DelegationExecRunning
 		}
-		for i := range t.Rounds {
-			if t.Rounds[i].Round == round && t.Rounds[i].Generation == generation {
-				t.Rounds[i].ExecStatus = t.ExecStatus
-			}
+		if nextStatus == t.ExecStatus {
+			return nil
 		}
+		t.ExecStatus = nextStatus
+		updateTaskRound(t, round, generation, func(r *DelegationRound) { r.ExecStatus = nextStatus })
 		return nil
 	})
 	m.refreshParentDelegatedPrompts(parentSession)
@@ -170,18 +160,14 @@ func (m *Manager) refreshParentDelegatedPrompts(parentSession string) {
 	})
 }
 
-// tryAnswerProxyPrompt 检查 requestID 是否属于独立代理审批路由表；若是则按 (子会话, 轮次, origReqID) 回传子进程并双端撤卡。
-func (m *Manager) tryAnswerProxyPrompt(parentConv *Conversation, requestID string, reply prompt.Reply) (handled bool, err error) {
-	if m == nil || !strings.HasPrefix(requestID, "del:") {
-		return false, nil
-	}
+// lookupAuthorizedProxyEntry 在不持有 m.proxyMu 的情况下核对父会话归属，避免锁内同步调 Conversation.Call。
+func (m *Manager) lookupAuthorizedProxyEntry(parentConv *Conversation, requestID string, remove bool) (*proxyApprovalEntry, error) {
 	m.proxyMu.Lock()
 	entry, ok := m.proxyByReqID[requestID]
+	m.proxyMu.Unlock()
 	if !ok {
-		m.proxyMu.Unlock()
-		return true, errNoPrompt
+		return nil, errNoPrompt
 	}
-	// 校验调用父会话归属，防止跨会话误答
 	parentSid := ""
 	if parentConv != nil {
 		if v, cerr := parentConv.Call(func() (any, error) { return parentConv.session, nil }); cerr == nil && v != nil {
@@ -189,38 +175,60 @@ func (m *Manager) tryAnswerProxyPrompt(parentConv *Conversation, requestID strin
 		}
 	}
 	if parentSid != "" && entry.parentSession != "" && parentSid != entry.parentSession {
+		return nil, errNoPrompt
+	}
+	if !remove {
+		return entry, nil
+	}
+	m.proxyMu.Lock()
+	cur, ok := m.proxyByReqID[requestID]
+	if !ok || cur != entry {
 		m.proxyMu.Unlock()
-		return true, errNoPrompt
+		return nil, errNoPrompt
 	}
 	delete(m.proxyByReqID, requestID)
 	m.proxyMu.Unlock()
+	return entry, nil
+}
 
+func (m *Manager) isProxyEntryActive(entry *proxyApprovalEntry) bool {
+	task, exists := m.delegationsStore().Get(entry.taskID)
+	return exists && task.CurrentRound == entry.round && task.Generation == entry.generation && task.IsActive()
+}
+
+func (m *Manager) recordProxyBlockedReason(entry *proxyApprovalEntry, reason string) {
+	_, _ = m.delegationsStore().Update(entry.taskID, func(t *DelegationTask) error {
+		t.BlockedReason = reason
+		updateTaskRound(t, entry.round, entry.generation, func(r *DelegationRound) {
+			r.BlockedReason = reason
+		})
+		return nil
+	})
+}
+
+// tryAnswerProxyPrompt 检查 requestID 是否属于独立代理审批路由表；若是则按 (子会话, 轮次, origReqID) 回传子进程并双端撤卡。
+func (m *Manager) tryAnswerProxyPrompt(parentConv *Conversation, requestID string, reply prompt.Reply) (handled bool, err error) {
+	if m == nil || !strings.HasPrefix(requestID, "del:") {
+		return false, nil
+	}
+	entry, err := m.lookupAuthorizedProxyEntry(parentConv, requestID, true)
+	if err != nil {
+		return true, err
+	}
 	// 立即从父会话全部持有者（Android 与 Windows）撤卡
 	m.refreshParentDelegatedPrompts(entry.parentSession)
 
-	// 核验该轮次仍处于有效代次
-	task, exists := m.delegationsStore().Get(entry.taskID)
-	if !exists || task.CurrentRound != entry.round || task.Generation != entry.generation || !task.IsActive() {
+	if !m.isProxyEntryActive(entry) {
 		return true, errNoPrompt
 	}
-
 	if reply.Kind == prompt.ReplyDeny {
 		toolName := cmp.Or(entry.prompt.ToolName, "tool")
 		reason := fmt.Sprintf("user denied delegated child tool request (%s)", toolName)
 		if msg := strings.TrimSpace(reply.Feedback); msg != "" {
 			reason += ": " + msg
 		}
-		_, _ = m.delegationsStore().Update(entry.taskID, func(t *DelegationTask) error {
-			t.BlockedReason = reason
-			for i := range t.Rounds {
-				if t.Rounds[i].Round == entry.round && t.Rounds[i].Generation == entry.generation {
-					t.Rounds[i].BlockedReason = reason
-				}
-			}
-			return nil
-		})
+		m.recordProxyBlockedReason(entry, reason)
 	}
-
 	if entry.childConv == nil {
 		return true, errClosed
 	}
@@ -236,26 +244,11 @@ func (m *Manager) tryElicitProxyPrompt(parentConv *Conversation, client int, req
 	if m == nil || !strings.HasPrefix(requestID, "del:") {
 		return false, nil, nil
 	}
-	m.proxyMu.Lock()
-	entry, ok := m.proxyByReqID[requestID]
-	if !ok {
-		m.proxyMu.Unlock()
-		return true, nil, errNoPrompt
+	entry, err := m.lookupAuthorizedProxyEntry(parentConv, requestID, false)
+	if err != nil {
+		return true, nil, err
 	}
-	parentSid := ""
-	if parentConv != nil {
-		if v, cerr := parentConv.Call(func() (any, error) { return parentConv.session, nil }); cerr == nil && v != nil {
-			parentSid, _ = v.(string)
-		}
-	}
-	if parentSid != "" && entry.parentSession != "" && parentSid != entry.parentSession {
-		m.proxyMu.Unlock()
-		return true, nil, errNoPrompt
-	}
-	m.proxyMu.Unlock()
-
-	task, exists := m.delegationsStore().Get(entry.taskID)
-	if !exists || task.CurrentRound != entry.round || task.Generation != entry.generation || !task.IsActive() {
+	if !m.isProxyEntryActive(entry) {
 		m.withdrawProxyPrompts(entry.taskID, entry.round)
 		return true, nil, errNoPrompt
 	}
@@ -282,22 +275,15 @@ func (m *Manager) tryElicitProxyPrompt(parentConv *Conversation, client int, req
 	}
 
 	m.proxyMu.Lock()
-	delete(m.proxyByReqID, requestID)
+	if cur, ok := m.proxyByReqID[requestID]; ok && cur == entry {
+		delete(m.proxyByReqID, requestID)
+	}
 	m.proxyMu.Unlock()
 	m.refreshParentDelegatedPrompts(entry.parentSession)
 
 	if action == prompt.ElicitDecline || action == prompt.ElicitCancel {
 		srv := cmp.Or(entry.prompt.Server, "MCP")
-		reason := fmt.Sprintf("user declined delegated child elicitation (%s)", srv)
-		_, _ = m.delegationsStore().Update(entry.taskID, func(t *DelegationTask) error {
-			t.BlockedReason = reason
-			for i := range t.Rounds {
-				if t.Rounds[i].Round == entry.round && t.Rounds[i].Generation == entry.generation {
-					t.Rounds[i].BlockedReason = reason
-				}
-			}
-			return nil
-		})
+		m.recordProxyBlockedReason(entry, fmt.Sprintf("user declined delegated child elicitation (%s)", srv))
 	}
 	m.refreshParentAgentTree(entry.parentSession)
 	return true, nil, nil
