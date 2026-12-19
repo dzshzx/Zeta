@@ -375,13 +375,16 @@ func TestToolMediaExpiresExpectedImageAndPrunesClaimedSteps(t *testing.T) {
 	m.await("call-doc", &trackedTool{name: "read_file"}, true)
 	for i := 1; i < mediaLookupTries; i++ {
 		m.rechecked()
-		if !m.hasExpectedImage() {
+		if !m.hasExpectedImage(false) {
 			t.Fatalf("才复查 %d 次，expectsImage 不应提前过期", i)
 		}
 	}
 	m.rechecked()
-	if m.hasExpectedImage() {
-		t.Fatal("复查达到上限后 expectsImage 应当过期")
+	if m.hasExpectedImage(false) {
+		t.Fatal("复查达到上限后定期扫描应停止 expectsImage 轮询")
+	}
+	if !m.hasExpectedImage(true) {
+		t.Fatal("轮末强制收尾仍应能为已过期的 expectsImage 调用兜底扫描")
 	}
 
 	m.claimed = map[int]bool{2: true, 5: true, 8: true}
@@ -389,6 +392,89 @@ func TestToolMediaExpiresExpectedImageAndPrunesClaimedSteps(t *testing.T) {
 	if m.claimed[2] || !m.claimed[5] || !m.claimed[8] {
 		t.Fatalf("advanceMinStep(5) 应清理 <5 的旧步骤键：%v", m.claimed)
 	}
+}
+
+// 验证轮内未认领步骤不泄漏给下一轮、expectsImage 过期后仍由 settleToolMedia 兜底、
+// 复用哈希图片文件晚写完时不会锁死 scanStat、以及 NameOnly 并列时优先配给 expectsImage 调用。
+func TestToolImageTempMediaEdgeCases(t *testing.T) {
+	r := newMediaRig(t)
+	tempDir := filepath.Join(r.agyDir, "brain", testSwarmCoordSID, ".tempmediaStorage")
+	if err := os.MkdirAll(tempDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const (
+		file   = "media_edge1234.jpg"
+		want   = agystore.TempMediaImagePrefix + file
+		outTxt = "Showing binary file of type image/jpeg (MediaResolution=high)"
+	)
+	tempPath := filepath.Join(tempDir, file)
+	tempLine := func(step int) string {
+		return fmt.Sprintf(`{"step_index":%d,"source":"MODEL","type":"GENERIC","status":"DONE","content":%q,"media":[{"mime_type":"image/jpeg","uri":%q}]}`,
+			step, outTxt, filepath.ToSlash(tempPath))
+	}
+	if err := os.WriteFile(tempPath, pngBytes("edge"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r.baseline()
+
+	// 1) 轮内未认领的带图步骤（被 claimToolMedia 扫到但未匹配任何调用），不应在下一轮被误认领
+	t1 := r.prompt("u-edge-1")
+	r.record(plannerLine(1, "/w/unclaimed.jpg"), tempLine(2))
+	if refs := r.read("call-other", "/w/other.jpg", outTxt); len(refs) != 0 {
+		t.Fatalf("不同路径不应误认领 step 2：%q", refs)
+	}
+	r.endTurn(t1)
+	r.waitResult()
+
+	t2 := r.prompt("u-edge-2")
+	if refs := r.read("call-turn2", "/w/unclaimed.jpg", outTxt); len(refs) != 0 {
+		t.Fatalf("第 1 轮轮内未认领的步骤 2 不应泄漏给第 2 轮：%q", refs)
+	}
+	// 2) 3 次复查过期后，记录行在 endTurn 前才落盘，settleToolMedia 仍应兜底补发
+	for range mediaLookupTries {
+		r.recheck()
+	}
+	r.record(plannerLine(3, "/w/unclaimed.jpg"), tempLine(4))
+	r.endTurn(t2)
+	text, refs := toolResultImages(t, r.h.waitOut("call-turn2 轮末兜底补发", isToolResultFor("call-turn2")), "call-turn2")
+	if text != outTxt || !slices.Equal(refs, []string{want}) {
+		t.Fatalf("轮末兜底补发失败：text=%q refs=%q", text, refs)
+	}
+	r.waitResult()
+
+	// 3) 复用哈希文件在记录落盘时暂为空/未写完，不锁死 scanStat，写完后下一次复查仍能配图
+	t3 := r.prompt("u-edge-3")
+	if err := os.WriteFile(tempPath, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r.record(plannerLine(5, "/w/flushing.jpg"), tempLine(6))
+	if refs := r.read("call-flush", "/w/flushing.jpg", outTxt); len(refs) != 0 {
+		t.Fatalf("空文件不应被当作图片：%q", refs)
+	}
+	if err := os.WriteFile(tempPath, pngBytes("flushed"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r.recheck()
+	text, refs = toolResultImages(t, r.h.waitOut("call-flush 补发", isToolResultFor("call-flush")), "call-flush")
+	if text != outTxt || !slices.Equal(refs, []string{want}) {
+		t.Fatalf("文件写完后复查补发失败：text=%q refs=%q", text, refs)
+	}
+
+	// 4) NameOnly 并列时，优先配给 expectsImage == true 的调用，而不是更晚完成的文本 read_file
+	if refs := r.read("call-img-trunc", "/w/trunc_target.jpg", outTxt); len(refs) != 0 {
+		t.Fatalf("记录未落盘不应带图：%q", refs)
+	}
+	if refs := r.read("call-txt-later", "/w/notes.txt", "hello"); len(refs) != 0 {
+		t.Fatalf("文本调用不应带图：%q", refs)
+	}
+	r.record(truncatedPlannerLine(7, "/w/trunc_target.jpg"), tempLine(8))
+	r.recheck()
+	text, refs = toolResultImages(t, r.h.waitOut("call-img-trunc 优先配图", isToolResultFor("call-img-trunc")), "call-img-trunc")
+	if text != outTxt || !slices.Equal(refs, []string{want}) {
+		t.Fatalf("NameOnly 并列时应优先配给 expectsImage 调用：text=%q refs=%q", text, refs)
+	}
+	r.endTurn(t3)
+	r.waitResult()
 }
 
 // agy 1.6.1+ 把 read_file 读到的图存到 brain/<sid>/.tempmediaStorage/（裸路径、按内容哈希命名），

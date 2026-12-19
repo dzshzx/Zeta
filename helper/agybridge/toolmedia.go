@@ -33,18 +33,20 @@ type awaitingTool struct {
 	tries        int
 }
 
-// toolMedia 记着会话媒体目录里哪些文件已经看过、哪些还没配上调用、已认领的记录步骤号、上次扫到的 transcript 状态，
-// 以及哪些调用还可能等到图。只在事件循环上用。
+// toolMedia 记着会话媒体目录里哪些文件已经看过、哪些还没配上调用、已认领的记录步骤号、
+// 轮间基线与轮内扫描各自的 transcript 状态缓存，以及哪些调用还可能等到图。只在事件循环上用。
 type toolMedia struct {
-	seen        map[string]bool
-	unclaimed   map[string]int
-	minStep     int
-	claimed     map[int]bool
-	lastStat    fsutil.FileStat
-	hasLastStat bool
-	awaiting    []awaitingTool
-	rechecks    int
-	stopRecheck func() bool
+	seen            map[string]bool
+	unclaimed       map[string]int
+	minStep         int
+	claimed         map[int]bool
+	baselineStat    fsutil.FileStat
+	hasBaselineStat bool
+	scanStat        fsutil.FileStat
+	hasScanStat     bool
+	awaiting        []awaitingTool
+	rechecks        int
+	stopRecheck     func() bool
 }
 
 // baseline 把目录里现有的文件和此前已落盘的步骤都算作看过：会话建好或接上、还没发出任何一轮时调用，
@@ -54,7 +56,7 @@ func (m *toolMedia) baseline(names []string, minStep int, stat fsutil.FileStat, 
 	m.reset()
 	m.markSeen(names)
 	m.advanceMinStep(minStep)
-	m.lastStat, m.hasLastStat = stat, hasStat
+	m.baselineStat, m.hasBaselineStat = stat, hasStat
 }
 
 func (m *toolMedia) markSeen(names []string) {
@@ -105,9 +107,9 @@ func (m *toolMedia) await(callID string, tr *trackedTool, expectsImage bool) {
 	m.awaiting = append(m.awaiting, awaitingTool{callID: callID, tr: tr, expectsImage: expectsImage})
 }
 
-func (m *toolMedia) hasExpectedImage() bool {
+func (m *toolMedia) hasExpectedImage(includeExpired bool) bool {
 	for _, a := range m.awaiting {
-		if a.expectsImage {
+		if a.expectsImage && (includeExpired || a.tries < mediaLookupTries) {
 			return true
 		}
 	}
@@ -121,7 +123,9 @@ func (m *toolMedia) claim(step agystore.MediaStep) (a awaitingTool, ok bool) {
 		case l > level:
 			best, level = i, l
 		case l == agystore.NameOnly && level == agystore.NameOnly:
-			best = i
+			if a.expectsImage || !m.awaiting[best].expectsImage {
+				best = i
+			}
 		}
 	}
 	if best < 0 {
@@ -148,12 +152,8 @@ func (m *toolMedia) rechecked() {
 		}
 	}
 	for i := range m.awaiting {
-		if !m.awaiting[i].expectsImage {
-			continue
-		}
-		m.awaiting[i].tries++
-		if m.awaiting[i].tries >= mediaLookupTries {
-			m.awaiting[i].expectsImage = false
+		if m.awaiting[i].expectsImage && m.awaiting[i].tries < mediaLookupTries {
+			m.awaiting[i].tries++
 		}
 	}
 }
@@ -181,19 +181,20 @@ func (b *bridge) claimToolMedia(force bool) {
 	m := &b.media
 	sid := b.SessionID()
 	hasNewFiles := m.arrived(agystore.MediaFiles(b.agyDir, sid))
-	wantsStepScan := m.hasExpectedImage()
+	wantsStepScan := m.hasExpectedImage(force)
 	if !hasNewFiles && !wantsStepScan {
 		return
 	}
 	st := fsutil.StatFile(agystore.TranscriptPath(b.agyDir, sid))
-	if !force && !hasNewFiles && m.hasLastStat && st == m.lastStat {
+	if !force && !hasNewFiles && m.hasScanStat && st == m.scanStat {
 		return
 	}
 	var refs []string
 	if !wantsStepScan {
 		refs = slices.Collect(maps.Keys(m.unclaimed))
 	}
-	for _, step := range agystore.FindMediaStepsAfter(b.agyDir, sid, refs, m.minStep, m.claimed, wantsStepScan) {
+	steps, complete := agystore.FindMediaStepsAfter(b.agyDir, sid, refs, m.minStep, m.claimed, wantsStepScan)
+	for _, step := range steps {
 		a, ok := m.claim(step)
 		if !ok {
 			continue
@@ -205,7 +206,9 @@ func (b *bridge) claimToolMedia(force bool) {
 			b.emitToolResult("", a.callID, a.tr)
 		}
 	}
-	m.lastStat, m.hasLastStat = st, true
+	if wantsStepScan && complete {
+		m.scanStat, m.hasScanStat = st, true
+	}
 }
 
 func (b *bridge) scheduleMediaRecheck() {
@@ -238,9 +241,12 @@ func (b *bridge) beginTurnToolMedia() {
 		sid := b.SessionID()
 		m.markSeen(agystore.MediaFiles(b.agyDir, sid))
 		st := fsutil.StatFile(agystore.TranscriptPath(b.agyDir, sid))
-		if !m.hasLastStat || st != m.lastStat {
-			m.advanceMinStep(agystore.MaxTranscriptStepIndex(b.agyDir, sid) + 1)
-			m.lastStat, m.hasLastStat = st, true
+		if !m.hasBaselineStat || st != m.baselineStat {
+			maxStep := agystore.MaxTranscriptStepIndex(b.agyDir, sid)
+			if maxStep >= 0 || !st.Exists || st.Size == 0 {
+				m.advanceMinStep(maxStep + 1)
+				m.baselineStat, m.hasBaselineStat = st, true
+			}
 		}
 	}
 }

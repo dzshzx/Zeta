@@ -105,27 +105,27 @@ const (
 
 // MaxTranscriptStepIndex 返回会话记录尾部窗口里最大的 step_index，读不到或为空时返回 -1。
 // 先探测较小的尾部窗口且仅反序列化 step_index，避免每轮基线采样在事件循环上解码整段 4 MiB 记录；
-// 若末行超过小窗口导致未命中，再回退到 toolOutputTailBytes。
+// 仅在文件被小窗口截断且未命中任何 step_index 时，才回退到 toolOutputTailBytes。
 func MaxTranscriptStepIndex(agyDir, sessionID string) int {
 	if agyDir == "" || !IsSessionID(sessionID) {
 		return -1
 	}
 	p := TranscriptPath(agyDir, sessionID)
-	for _, window := range []int64{stepIndexProbeTailBytes, toolOutputTailBytes} {
-		if maxIdx, ok := maxStepIndexInTail(p, window); ok {
-			return maxIdx
-		}
+	maxIdx, found, retryLarger := maxStepIndexInTail(p, stepIndexProbeTailBytes)
+	if found || !retryLarger {
+		return maxIdx
 	}
-	return -1
+	maxIdx, _, _ = maxStepIndexInTail(p, toolOutputTailBytes)
+	return maxIdx
 }
 
-func maxStepIndexInTail(path string, window int64) (int, bool) {
-	f, br, _, err := openTail(path, window)
+func maxStepIndexInTail(path string, window int64) (maxIdx int, found bool, retryLarger bool) {
+	f, br, skippedPrefix, err := openTail(path, window)
 	if err != nil {
-		return -1, false
+		return -1, false, false
 	}
 	defer f.Close()
-	maxIdx, found := -1, false
+	maxIdx = -1
 	for {
 		line, err := br.ReadBytes('\n')
 		if len(bytes.TrimSpace(line)) > 0 {
@@ -142,10 +142,10 @@ func maxStepIndexInTail(path string, window int64) (int, bool) {
 			if err == io.EOF {
 				break
 			}
-			return -1, false
+			return -1, false, false
 		}
 	}
-	return maxIdx, found
+	return maxIdx, found, !found && skippedPrefix
 }
 
 type sessionContextLoader struct {

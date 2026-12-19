@@ -5,13 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 
-	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -78,6 +78,9 @@ func tempMediaDir(agyDir, id string) string {
 func mediaFileByRef(agyDir, id, ref string) (file string, fi os.FileInfo, matched bool, err error) {
 	for _, src := range mediaSources {
 		if name, ok := strings.CutPrefix(ref, src.prefix); ok {
+			if agyDir == "" {
+				return "", nil, true, errors.New("bad agy image ref")
+			}
 			file, fi, err = sessionFileIn(src.dir(agyDir, id), id, name)
 			return file, fi, true, err
 		}
@@ -107,16 +110,37 @@ type rawMedia struct {
 	URI      string `json:"uri"`
 }
 
+func isWindowsDrivePath(p string) bool {
+	return len(p) >= 3 &&
+		((p[0] >= 'a' && p[0] <= 'z') || (p[0] >= 'A' && p[0] <= 'Z')) &&
+		p[1] == ':' && (p[2] == '\\' || p[2] == '/')
+}
+
 func localMediaPath(uri string) (string, bool) {
-	p := fsutil.LocalPath(uri)
-	if strings.HasPrefix(p, "/") {
-		return p, true
+	if strings.HasPrefix(uri, "/") {
+		if strings.HasPrefix(uri, "//") {
+			return "", false
+		}
+		return uri, true
 	}
-	if len(p) >= 3 && ((p[0] >= 'a' && p[0] <= 'z') || (p[0] >= 'A' && p[0] <= 'Z')) &&
-		p[1] == ':' && (p[2] == '\\' || p[2] == '/') {
-		return strings.ReplaceAll(p, `\`, "/"), true
+	if isWindowsDrivePath(uri) {
+		return strings.ReplaceAll(uri, `\`, "/"), true
 	}
-	return "", false
+	u, err := url.Parse(uri)
+	if err != nil || !strings.EqualFold(u.Scheme, "file") {
+		return "", false
+	}
+	if u.Host != "" && !strings.EqualFold(u.Host, "localhost") {
+		return "", false
+	}
+	p := u.Path
+	if len(p) >= 4 && p[0] == '/' && isWindowsDrivePath(p[1:]) {
+		p = "/" + strings.ReplaceAll(p[1:], `\`, "/")
+	}
+	if !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") {
+		return "", false
+	}
+	return p, true
 }
 
 // mediaImageRefs 是这一步结果里各张图的位置（前缀加文件名）。认 logs/media（agy <= 1.6.0，file:// URI）
@@ -214,21 +238,22 @@ func (s MediaStep) Match(toolName, callID string, rawInput json.RawMessage) Call
 // FindMediaStepsAfter 在会话记录尾部窗口找 step_index >= minStep 且尚未在 claimed 里的带图工具结果步骤，从旧到新。
 // includeAll 为真时，该范围内所有带图步骤都纳入（覆盖 agy 1.6.1+ .tempmediaStorage 按内容哈希复用同名文件的情况）；
 // 否则只纳入 media 指向 refs（带前缀的位置）中某个文件的步骤。
+// complete 为假表示读记录失败或存在指向尚未就绪/非图文件的候选步骤，调用方不应把当前 transcript 状态缓存为已完成扫描。
 // 找到的步骤里有调用的入参被截断时，再到 transcript_full.jsonl 的尾部窗口里补全。
 // 图不整张读：每张只看文件头认是不是图片，界面画到时再按位置取。记录行还没写上的文件不在结果里。
-func FindMediaStepsAfter(agyDir, sessionID string, refs []string, minStep int, claimed map[int]bool, includeAll bool) []MediaStep {
+func FindMediaStepsAfter(agyDir, sessionID string, refs []string, minStep int, claimed map[int]bool, includeAll bool) (out []MediaStep, complete bool) {
 	if agyDir == "" || !IsSessionID(sessionID) || (!includeAll && len(refs) == 0) {
-		return nil
+		return nil, true
 	}
 	transcriptPath := TranscriptPath(agyDir, sessionID)
 	steps, skippedPrefix, err := readStepsTail(transcriptPath, toolOutputTailBytes)
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	var found []pairedToolResult
-	var out []MediaStep
 	truncated := map[int]bool{}
 	checked := map[string]bool{}
+	complete = true
 	eachPairedToolResult(sessionID, steps, skippedPrefix, func(call queuedCall, plannerStep, st *rawStep) {
 		if st.StepIndex < minStep || claimed[st.StepIndex] {
 			return
@@ -245,6 +270,8 @@ func FindMediaStepsAfter(agyDir, sessionID string, refs []string, minStep int, c
 			}
 			if ok {
 				images = append(images, ToolImage{Ref: ref})
+			} else {
+				complete = false
 			}
 		}
 		if len(images) == 0 {
@@ -257,7 +284,7 @@ func FindMediaStepsAfter(agyDir, sessionID string, refs []string, minStep int, c
 		out = append(out, MediaStep{StepIndex: st.StepIndex, Images: images, callID: call.id, tool: call.tool})
 	})
 	if len(found) == 0 {
-		return nil
+		return nil, complete
 	}
 	home, cwd := resolveSessionContext(agyDir, sessionID, steps)
 	full := readFullStepsFor(transcriptPath, truncated, toolOutputFullTailBytes)
@@ -270,7 +297,7 @@ func FindMediaStepsAfter(agyDir, sessionID string, refs []string, minStep int, c
 			return st
 		})
 	}
-	return out
+	return out, complete
 }
 
 // imageHeadBytes：认图片类型看文件开头这么多字节（http.DetectContentType 最多看这么多）。
