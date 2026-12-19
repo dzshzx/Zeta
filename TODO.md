@@ -7,6 +7,7 @@
 ## 接下来做
 
 - [ ] **在单层只读跨工具委派跑稳后，引入 Go 核心托管 Git worktree 的受控可写并行委派（里程碑 3）。** [docs/task/26-12-13-agent-coordination.md](docs/task/26-12-13-agent-coordination.md)
+- [ ] **对照 Eta v4.0.0–v4.0.2 净室分阶段升级（P0 修复、全量通知同步与双坐标重构、操作内核、虚拟屏与超级岛闭环、跨端聊天展示含 Windows 全量同步）。** [docs/task/26-12-19-eta-v4-parity-upgrade.md](docs/task/26-12-19-eta-v4-parity-upgrade.md)
 
 ## 先核实
 
