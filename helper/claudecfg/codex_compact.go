@@ -167,8 +167,10 @@ func WithCodexRelayModel(home, previous, current string, commit func() error) er
 		return commit()
 	}
 	path := codexSettingsPath(home)
-	settingsMu.Lock()
-	defer settingsMu.Unlock()
+	return withConfigLock(home, path, func() error { return withCodexRelayModelLocked(home, path, previous, current, commit) })
+}
+
+func withCodexRelayModelLocked(home, path, previous, current string, commit func() error) error {
 	doc, err := load(path, MaxText)
 	if err != nil {
 		return err
@@ -200,12 +202,12 @@ func WithCodexRelayModel(home, previous, current string, commit func() error) er
 	if bytes.Equal(before, after) {
 		return commit()
 	}
-	sha, err := storeFile(path, after, writeOptions{expectedSHA: doc.SHA, private: true})
+	sha, err := storeFileLocked(path, after, writeOptions{expectedSHA: doc.SHA, private: true})
 	if err != nil {
 		return err
 	}
 	if err := commit(); err != nil {
-		_, rollback := storeFile(path, []byte(doc.Content), writeOptions{expectedSHA: sha, private: true})
+		_, rollback := storeFileLocked(path, []byte(doc.Content), writeOptions{expectedSHA: sha, private: true})
 		return errors.Join(err, rollback)
 	}
 	return nil

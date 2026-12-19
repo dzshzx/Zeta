@@ -18,7 +18,8 @@ type harnessPaths struct {
 	workspaceRoot  func(cwd, home string) string
 	// workspaceAgentsRel 是工作区根下 Subagent 的相对目录（例如 ".claude/agents"、".agents/agents" 或 ".codex/agents"）。
 	workspaceAgentsRel string
-	lockSettings       func(home string, fn func() error) error
+	// editSettings 不为空时 settings 指的文件由它加锁读改写（别的包也写这个文件，共用一把锁）。
+	editSettings func(home string, edit func(raw []byte, exists bool) ([]byte, error)) error
 }
 
 type harnessDefaults struct {
@@ -149,7 +150,7 @@ var (
 			agentToolsList:     true,
 			workspaceRoot:      agyWorkspaceRoot,
 			workspaceAgentsRel: ".agents/agents",
-			lockSettings:       agycfg.WithSettingsLock,
+			editSettings:       agycfg.EditSettings,
 		},
 		defaults: harnessDefaults{
 			read:         func(ctx context.Context, st *Store, s *object) Defaults { return st.agyDefaults(ctx, s) },

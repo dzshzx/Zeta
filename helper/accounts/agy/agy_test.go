@@ -910,7 +910,7 @@ func TestWithModelLockAndSettingsLockNoDeadlockAndConcurrentWrite(t *testing.T) 
 	writeAgySettings(t, home, `{"model":"orig-model","keep":"base"}`)
 	saveRelays(t, h, accounts.RelayInput{Name: "r1", Model: "gemini-2.5-pro"})
 
-	// 1. 验证同一 goroutine 在 WithModelLock 内调用 updateAgySettings 与 WithSettingsLock 不会嵌套死锁。
+	// 1. 验证同一 goroutine 在 WithModelLock 内调用 updateAgySettings 与 agycfg.EditSettings 不会嵌套死锁。
 	if err := store.WithModelLock(home, func() error {
 		if err := updateAgySettings(home, func(obj map[string]json.RawMessage, _ bool) bool {
 			obj["insideModelLock"], _ = json.Marshal(true)
@@ -918,14 +918,12 @@ func TestWithModelLockAndSettingsLockNoDeadlockAndConcurrentWrite(t *testing.T) 
 		}); err != nil {
 			return err
 		}
-		return agycfg.WithSettingsLock(home, func() error {
-			return nil
-		})
+		return agycfg.EditSettings(home, func([]byte, bool) ([]byte, error) { return nil, nil })
 	}); err != nil {
 		t.Fatalf("WithModelLock 内嵌套 settings 锁不应死锁：%v", err)
 	}
 
-	// 2. 验证 SetRelayDefaultModel / Switch 与外部持 WithSettingsLock 改不同字段并发时互不覆盖。
+	// 2. 验证 SetRelayDefaultModel / Switch 与外部经 agycfg.EditSettings 改不同字段并发时互不覆盖。
 	if err := h.Switch(ctx, "r1"); err != nil {
 		t.Fatalf("Switch r1: %v", err)
 	}
@@ -946,21 +944,13 @@ func TestWithModelLockAndSettingsLockNoDeadlockAndConcurrentWrite(t *testing.T) 
 	go func() {
 		defer wg.Done()
 		for i := range iterations {
-			err := agycfg.WithSettingsLock(home, func() error {
-				raw, err := os.ReadFile(agySettingsPath(home))
-				if err != nil {
-					return err
-				}
+			err := agycfg.EditSettings(home, func(raw []byte, _ bool) ([]byte, error) {
 				m := map[string]any{}
 				if err := json.Unmarshal(raw, &m); err != nil {
-					return err
+					return nil, err
 				}
 				m["extA"] = i
-				buf, err := json.MarshalIndent(m, "", "  ")
-				if err != nil {
-					return err
-				}
-				return os.WriteFile(agySettingsPath(home), append(buf, '\n'), 0o600)
+				return json.MarshalIndent(m, "", "  ")
 			})
 			if err != nil {
 				t.Errorf("worker extA %d: %v", i, err)

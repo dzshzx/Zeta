@@ -374,7 +374,7 @@ func TestPrivateConfigReplacement(t *testing.T) {
 	if err := os.Chmod(ordinary, 0o640); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := storeFile(ordinary, []byte("new"), writeOptions{force: true}); err != nil {
+	if _, err := s.storeFile(ordinary, []byte("new"), writeOptions{force: true}); err != nil {
 		t.Fatal(err)
 	}
 	if info, err := os.Stat(ordinary); err != nil || info.Mode().Perm() != 0o640 {

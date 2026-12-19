@@ -80,10 +80,14 @@ func TestAgyNullJSONTreatedAsEmpty(t *testing.T) {
 	}
 }
 
+func readJSONMap(path string) (map[string]any, error) { return readJSONMapFor(path, path) }
+
 func TestMutateJSONMapRetriesOnConcurrentWrite(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "settings.json")
+	home := t.TempDir()
+	store := New(home).ForHarness("agy")
+	path := filepath.Join(home, "cfg", "settings.json")
 	calls := 0
-	err := mutateJSONMap(path, func(m map[string]any) error {
+	err := store.mutateJSONMap(store.fileEditor(path), path, func(m map[string]any) error {
 		calls++
 		if calls == 1 {
 			write(t, path, `{"other":"别人写的"}`)
@@ -101,16 +105,19 @@ func TestMutateJSONMapRetriesOnConcurrentWrite(t *testing.T) {
 }
 
 func TestMutateJSONMapGivesUpOnPersistentConflict(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "settings.json")
+	home := t.TempDir()
+	store := New(home).ForHarness("agy")
+	path := filepath.Join(home, "cfg", "settings.json")
 	write(t, path, `{}`)
 	calls := 0
-	err := mutateJSONMap(path, func(m map[string]any) error {
+	err := store.mutateJSONMap(store.fileEditor(path), path, func(m map[string]any) error {
 		calls++
 		write(t, path, `{"other":`+strconv.Itoa(calls)+`}`)
 		m["mine"] = true
 		return nil
 	})
-	if !errors.Is(err, ErrConflict) || calls != 3 {
+	var said *locales.Error
+	if !errors.As(err, &said) || said.Msg.Key != "cfgSettingsBusy" || calls != 3 {
 		t.Fatalf("err=%v，改了 %d 遍", err, calls)
 	}
 	if got := read(t, path); got != `{"other":3}` {

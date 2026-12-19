@@ -58,9 +58,8 @@ func normalizeCodexMcpEntry(cfg *object) {
 }
 
 func (s *Store) updateCodexMcpFile(edit func(servers *object) error) error {
-	displayPath := s.settingsDisplayPath()
-	_, err := updateTOMLFile(codexSettingsPath(s.Home()), displayPath, &settingsMu, func(root *object) error {
-		servers, err := childObject(root, "mcp_servers", invalidSettingsErr(displayPath))
+	_, err := s.updateSettings(func(root *object) error {
+		servers, err := childObject(root, "mcp_servers", invalidSettingsErr(s.settingsDisplayPath()))
 		if err != nil {
 			return err
 		}

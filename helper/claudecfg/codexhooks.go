@@ -2,7 +2,6 @@ package claudecfg
 
 import (
 	"strings"
-	"sync"
 
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -11,11 +10,8 @@ import (
 // CodexHookEvents 是 Codex CLI 0.174.0 在 hooks.json 中支持的 14 种生命周期事件。
 var CodexHookEvents = sessionproto.CodexHookEvents
 
-var codexHooksMu sync.Mutex
-
 var codexMatcherHooks = matcherHooksSpec{
 	events:       CodexHookEvents,
-	mu:           &codexHooksMu,
 	userPath:     codexUserHooksPath,
 	projectPath:  codexProjectHooksPath,
 	readDisabled: (*Store).codexHooksDisabled,

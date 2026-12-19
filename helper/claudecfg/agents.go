@@ -326,10 +326,19 @@ func (s *Store) SaveAgent(original *Subagent, d SubagentDraft) (string, error) {
 			return "", err
 		}
 	}
-	dir := s.agentsRoot()
+	// 改名时同时动新旧两个文件，锁整个目录。
+	var target string
+	err := withConfigLock(s.Home(), s.agentsRoot(), func() error {
+		var err error
+		target, err = s.saveAgentLocked(original, d)
+		return err
+	})
+	return target, err
+}
+
+func (s *Store) saveAgentLocked(original *Subagent, d SubagentDraft) (string, error) {
+	dir, ext := s.agentsRoot(), s.agentExt()
 	target := agentTargetFor("", d.Name, ext)
-	storeMu.Lock()
-	defer storeMu.Unlock()
 	var originalText string
 	var opts writeOptions
 	if original != nil {
@@ -376,10 +385,6 @@ func (s *Store) DeleteAgent(file string) error {
 	if err := relativeProblemFor(file, s.agentExt()); err != nil {
 		return err
 	}
-	storeMu.Lock()
-	defer storeMu.Unlock()
-	if err := os.Remove(s.agentsRoot() + "/" + file); err != nil && !os.IsNotExist(err) {
-		return locales.Err("cfgDeleteFailed", "reason", pathReason(err))
-	}
-	return nil
+	dir := s.agentsRoot()
+	return withConfigLock(s.Home(), dir, func() error { return removeConfigFile(dir + "/" + file) })
 }

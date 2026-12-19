@@ -515,7 +515,6 @@ func (s *Store) Permissions() (Rules, error) {
 	if _, err := s.requirePermissions(); err != nil {
 		return nil, err
 	}
-	defer s.lockPermissions()()
 	settings, err := s.readSettings()
 	if err != nil {
 		return nil, err
@@ -524,13 +523,12 @@ func (s *Store) Permissions() (Rules, error) {
 	return rs, s.wrapPermissionsErr(err)
 }
 
-// ReadPermissionsView 在权限互斥锁下读取规则、持久化内容版本并生成完整视图。
+// ReadPermissionsView 读取规则、持久化内容版本并生成完整视图。
 func (s *Store) ReadPermissionsView(q PermissionsQuery) (PermissionsView, error) {
 	p, err := s.requirePermissions()
 	if err != nil {
 		return PermissionsView{}, err
 	}
-	defer s.lockPermissions()()
 	settings, err := s.readSettings()
 	if err != nil {
 		return PermissionsView{}, err
@@ -543,7 +541,6 @@ func (s *Store) ReadPermissionsView(q PermissionsQuery) (PermissionsView, error)
 }
 
 func (s *Store) editPermissionsChecked(expectedVersion string, edit func(*object) error) (*object, Rules, error) {
-	defer s.lockPermissions()()
 	settings, err := s.updateSettings(func(o *object) error {
 		if _, err := permissionsOf(o); err != nil {
 			return err
@@ -577,7 +574,7 @@ func (s *Store) mutatePermissionsView(q PermissionsQuery, edit func(*permissionS
 	return p.view(s, settings, rs, q.Cwd, q.Server, q.Tools), nil
 }
 
-// SetToolPermissionView 在互斥锁与可选持久化版本校验下修改单个工具权限并返回最新视图。
+// SetToolPermissionView 在文件锁与可选持久化版本校验下修改单个工具权限并返回最新视图。
 func (s *Store) SetToolPermissionView(q PermissionsQuery, tool string, b Behavior) (PermissionsView, error) {
 	if err := checkBehavior(b, true); err != nil {
 		return PermissionsView{}, err
@@ -587,7 +584,7 @@ func (s *Store) SetToolPermissionView(q PermissionsQuery, tool string, b Behavio
 	})
 }
 
-// AddPermissionRuleView 在互斥锁与可选持久化版本校验下添加规则并返回最新视图。
+// AddPermissionRuleView 在文件锁与可选持久化版本校验下添加规则并返回最新视图。
 func (s *Store) AddPermissionRuleView(q PermissionsQuery, r Rule) (PermissionsView, error) {
 	return s.mutatePermissionsView(q, func(p *permissionSpec, o *object) error {
 		if err := checkRuleFor(p, r); err != nil {
@@ -597,14 +594,14 @@ func (s *Store) AddPermissionRuleView(q PermissionsQuery, r Rule) (PermissionsVi
 	})
 }
 
-// RemovePermissionRuleView 在互斥锁与可选持久化版本校验下移除规则并返回最新视图。
+// RemovePermissionRuleView 在文件锁与可选持久化版本校验下移除规则并返回最新视图。
 func (s *Store) RemovePermissionRuleView(q PermissionsQuery, r Rule) (PermissionsView, error) {
 	return s.mutatePermissionsView(q, func(_ *permissionSpec, o *object) error {
 		return withoutRule(o, r.Behavior, r.Text)
 	})
 }
 
-// ReplacePermissionRuleView 在互斥锁与可选持久化版本校验下替换规则并返回最新视图。
+// ReplacePermissionRuleView 在文件锁与可选持久化版本校验下替换规则并返回最新视图。
 func (s *Store) ReplacePermissionRuleView(q PermissionsQuery, old, nw Rule) (PermissionsView, error) {
 	return s.mutatePermissionsView(q, func(p *permissionSpec, o *object) error {
 		if err := checkRuleFor(p, nw); err != nil {
@@ -614,7 +611,7 @@ func (s *Store) ReplacePermissionRuleView(q PermissionsQuery, old, nw Rule) (Per
 	})
 }
 
-// SetGroupPermissionView 在互斥锁与可选持久化版本校验下批量开关一组工具并返回最新视图。
+// SetGroupPermissionView 在文件锁与可选持久化版本校验下批量开关一组工具并返回最新视图。
 func (s *Store) SetGroupPermissionView(q PermissionsQuery, g PermissionGroup, enable bool) (PermissionsView, error) {
 	return s.mutatePermissionsView(q, func(p *permissionSpec, o *object) error {
 		return p.withBulk(o, g, enable)
@@ -632,7 +629,7 @@ func (s *Store) requireClaudePermissions() (*permissionSpec, error) {
 	return p, nil
 }
 
-// SetAutoModeView 在互斥锁与可选持久化版本校验下更新 autoMode 并返回最新视图。
+// SetAutoModeView 在文件锁与可选持久化版本校验下更新 autoMode 并返回最新视图。
 func (s *Store) SetAutoModeView(q PermissionsQuery, cfg *AutoModeConfig) (PermissionsView, error) {
 	if _, err := s.requireClaudePermissions(); err != nil {
 		return PermissionsView{}, err
@@ -642,7 +639,7 @@ func (s *Store) SetAutoModeView(q PermissionsQuery, cfg *AutoModeConfig) (Permis
 	})
 }
 
-// SetAdditionalDirectoriesView 在互斥锁与可选持久化版本校验下更新 additionalDirectories 并返回最新视图。
+// SetAdditionalDirectoriesView 在文件锁与可选持久化版本校验下更新 additionalDirectories 并返回最新视图。
 func (s *Store) SetAdditionalDirectoriesView(q PermissionsQuery, dirs []string) (PermissionsView, error) {
 	if _, err := s.requireClaudePermissions(); err != nil {
 		return PermissionsView{}, err
@@ -652,7 +649,7 @@ func (s *Store) SetAdditionalDirectoriesView(q PermissionsQuery, dirs []string) 
 	})
 }
 
-// SetDisableBypassPermissionsModeView 在互斥锁与可选持久化版本校验下更新 disableBypassPermissionsMode 并返回最新视图。
+// SetDisableBypassPermissionsModeView 在文件锁与可选持久化版本校验下更新 disableBypassPermissionsMode 并返回最新视图。
 func (s *Store) SetDisableBypassPermissionsModeView(q PermissionsQuery, val string) (PermissionsView, error) {
 	if _, err := s.requireClaudePermissions(); err != nil {
 		return PermissionsView{}, err

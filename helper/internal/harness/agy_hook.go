@@ -7,11 +7,8 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"os"
-	"path/filepath"
 	"strings"
 
-	"github.com/dzshzx/Zeta/helper/atomicfile"
 	"github.com/dzshzx/Zeta/helper/internal/agycfg"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
@@ -25,49 +22,32 @@ func ensureAgySessionStartHook(home string) error {
 	if strings.TrimSpace(home) == "" {
 		return nil
 	}
-	return agycfg.WithSettingsLock(home, func() error {
-		return ensureAgySessionStartHookLocked(home)
-	})
+	if err := agycfg.EditSettings(home, mergeAgySessionStartHook); err != nil {
+		return fmt.Errorf("merge %s: %w", agycfg.SettingsPath(home), err)
+	}
+	return nil
 }
 
-func ensureAgySessionStartHookLocked(home string) error {
-	settingsPath := filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")
-	writePath, err := fsutil.ResolveWritePath(settingsPath)
-	if err != nil {
-		return err
-	}
-
-	mode := os.FileMode(0o600)
+func mergeAgySessionStartHook(data []byte, _ bool) ([]byte, error) {
 	root := map[string]any{}
-	if fi, err := os.Stat(writePath); err == nil {
-		if fi.Mode().IsRegular() {
-			mode = fi.Mode().Perm()
+	if len(bytes.TrimSpace(data)) > 0 {
+		dec := json.NewDecoder(bytes.NewReader(data))
+		dec.UseNumber()
+		var parsed any
+		if err := dec.Decode(&parsed); err != nil {
+			return nil, err
 		}
-		data, err := os.ReadFile(writePath)
-		if err != nil {
-			return err
+		var extra any
+		if err := dec.Decode(&extra); err != io.EOF {
+			return nil, errors.New("trailing JSON content")
 		}
-		if len(bytes.TrimSpace(data)) > 0 {
-			dec := json.NewDecoder(bytes.NewReader(data))
-			dec.UseNumber()
-			var parsed any
-			if err := dec.Decode(&parsed); err != nil {
-				return fmt.Errorf("merge %s: %w", settingsPath, err)
-			}
-			var extra any
-			if err := dec.Decode(&extra); err != io.EOF {
-				return fmt.Errorf("merge %s: trailing JSON content", settingsPath)
-			}
-			switch v := parsed.(type) {
-			case nil:
-			case map[string]any:
-				root = v
-			default:
-				return fmt.Errorf("merge %s: expected JSON object", settingsPath)
-			}
+		switch v := parsed.(type) {
+		case nil:
+		case map[string]any:
+			root = v
+		default:
+			return nil, errors.New("expected JSON object")
 		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
 	}
 
 	hooks, ok := root["hooks"].(map[string]any)
@@ -93,11 +73,7 @@ func ensureAgySessionStartHookLocked(home string) error {
 	hooks["SessionStart"] = filtered
 	root["hooks"] = hooks
 
-	encoded, err := fsutil.MarshalIndentJSON(root)
-	if err != nil {
-		return err
-	}
-	return atomicfile.Write(writePath, encoded, mode)
+	return fsutil.MarshalIndentJSON(root)
 }
 
 func isZetaSessionStartCommand(cmd string) bool {

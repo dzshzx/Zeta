@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"slices"
 	"strconv"
-	"sync"
 
 	toml "github.com/pelletier/go-toml/v2"
 )
@@ -156,8 +155,4 @@ func parseTOMLSettingsFor(text []byte, exists bool, displayPath string) (*object
 		o.header = ""
 	}
 	return o, nil
-}
-
-func updateTOMLFile(path, displayPath string, mu *sync.Mutex, edit func(*object) error) (*object, error) {
-	return updateObjectFile(path, displayPath, mu, parseTOMLSettingsFor, renderTOMLSettings, edit)
 }

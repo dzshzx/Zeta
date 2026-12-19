@@ -7,7 +7,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -20,7 +19,6 @@ var ClaudeHookEvents = sessionproto.ClaudeHookEvents
 // JSON 格式的工具钩子读写参数，供 Claude Code 与 Codex 共用。
 type matcherHooksSpec struct {
 	events       []string
-	mu           *sync.Mutex
 	userPath     func(home string) string
 	projectPath  func(cwd, home string) string
 	useFileFlag  bool // true 时从各文件顶层 disableAllHooks 判定启用状态（Claude Code）
@@ -29,7 +27,6 @@ type matcherHooksSpec struct {
 
 var claudeMatcherHooks = matcherHooksSpec{
 	events:      ClaudeHookEvents,
-	mu:          &settingsMu,
 	userPath:    settingsPath,
 	projectPath: claudeProjectSettingsPath,
 	useFileFlag: true,
@@ -75,7 +72,7 @@ func (s *Store) claudeSetHookEnabled(cwd, scope, name string, enabled bool) (Agy
 	if name != "*" && name != "disableAllHooks" {
 		return AgyHooksView{}, rawError("Claude Code 仅支持通过 name=\"*\" 开关全部钩子，不支持单独启停单条钩子")
 	}
-	_, err = updateJSONFile(path, path, &settingsMu, func(root *object) error {
+	_, err = s.updateJSONFile(path, path, func(root *object) error {
 		if enabled {
 			root.del("disableAllHooks")
 		} else {
@@ -255,7 +252,7 @@ func (s *Store) saveMatcherHook(spec matcherHooksSpec, cwd string, draft AgyHook
 		return AgyHooksView{}, locales.Err("cfgHookUnsupportedEvent", "event", event)
 	}
 	item := encodeClaudeHookMatcher(draft, cmd)
-	_, err = updateJSONFile(path, path, spec.mu, func(root *object) error {
+	_, err = s.updateJSONFile(path, path, func(root *object) error {
 		hooksObj, err := childObject(root, "hooks", invalidSettingsErr(path))
 		if err != nil {
 			return err
@@ -306,7 +303,7 @@ func (s *Store) deleteMatcherHook(spec matcherHooksSpec, cwd, scope, name string
 	if !ok {
 		return AgyHooksView{}, locales.Err("cfgHookNotFound", "name", name)
 	}
-	_, err = updateJSONFile(path, path, spec.mu, func(root *object) error {
+	_, err = s.updateJSONFile(path, path, func(root *object) error {
 		hooksObj := root.obj("hooks")
 		if hooksObj == nil {
 			return locales.Err("cfgHookNotFound", "name", name)
