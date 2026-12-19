@@ -41,10 +41,6 @@
 - [ ] **核实看着多个看板时 `watched_rev` 一动就全部重取的开销，据此决定是否按目标拆分。**（起点 `hub/chat/conv.go` 的 `bumpWatchedByState`）
 - [ ] **核实用户在终端里跑着的会话要不要计入后台任务数。**（起点 `hub/chat/state.go` 的 `ActiveBackgroundCount`）
 
-### 多代理跨工具委派
-
-- [ ] **用真实模型在隔离临时 `HOME` 跑完六向跨工具委派与 `codex-plugin-cc` / `claude mcp serve` 对照，补齐原始事件与用量记录。**（起点 `helper/conv/delegation_acceptance_test.go`）
-
 ## 排队
 
 ### 会话、桥接与工具链

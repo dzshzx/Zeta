@@ -758,6 +758,13 @@ func (m *Manager) sweep() {
 			m.pushActivityLocked()
 		}
 		m.mu.Unlock()
+		m.delegMu.Lock()
+		for id, ad := range m.activeDelegations {
+			if ad != nil && ad.childConv == c && ad.settled {
+				delete(m.activeDelegations, id)
+			}
+		}
+		m.delegMu.Unlock()
 		c.close()
 	}
 }
