@@ -2,7 +2,6 @@ package chatpage
 
 import (
 	"cmp"
-	"container/list"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -14,7 +13,6 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
@@ -464,227 +462,21 @@ func (d docImageScope) resolve(rawURL string) (target string, remote bool) {
 	return d.local(u), false
 }
 
-func (d docImageScope) cacheKey(backend, target, rawURL string, remote bool) docImageCacheKey {
+// cacheKey 是图片在 ImageStore 里的键，doc: 前缀与聊天里的图（imageScopeFor）分开。
+func (d docImageScope) cacheKey(backend, target, rawURL string, remote bool) string {
 	if remote {
-		return docImageCacheKey{target: target}
+		return "doc:" + target
 	}
 	ver := lookupDocImageVersion(d.versions, target, rawURL)
 	if ver == "" {
 		ver = fmt.Sprintf("#%d", d.load)
 	}
-	return docImageCacheKey{backend: backend, target: target, version: ver}
+	return "doc:" + backend + "|" + target + "@" + ver
 }
 
 func isWebURL(u string) bool {
 	lower := strings.ToLower(u)
 	return strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")
-}
-
-const (
-	docImageCacheMaxEntries = 64
-	docImageCacheMaxBytes   = 32 << 20
-)
-
-type docImageCacheKey struct {
-	backend string
-	target  string
-	version string
-}
-
-type docImageCacheEntry struct {
-	src        ui.ImageSource
-	data       []byte
-	contentKey string
-}
-
-type docImageLRUItem struct {
-	key   docImageCacheKey
-	val   docImageCacheEntry
-	bytes int64
-	elem  *list.Element
-}
-
-type docImagePending struct {
-	done    chan struct{}
-	val     docImageCacheEntry
-	err     error
-	waiters int
-}
-
-type docImageCache struct {
-	mu         sync.Mutex
-	budget     int64
-	maxEntries int
-	used       int64
-	gen        uint64
-	entries    map[docImageCacheKey]*docImageLRUItem
-	order      *list.List // Front=MRU, Back=LRU
-	pending    map[docImageCacheKey]*docImagePending
-}
-
-func newDocImageCache() *docImageCache {
-	return newDocImageCacheWith(docImageCacheMaxEntries, docImageCacheMaxBytes)
-}
-
-func newDocImageCacheWith(maxEntries int, budgetBytes int64) *docImageCache {
-	if budgetBytes <= 0 {
-		budgetBytes = docImageCacheMaxBytes
-	}
-	return &docImageCache{
-		budget:     budgetBytes,
-		maxEntries: maxEntries,
-		entries:    map[docImageCacheKey]*docImageLRUItem{},
-		order:      list.New(),
-		pending:    map[docImageCacheKey]*docImagePending{},
-	}
-}
-
-func docImageEntryBytes(src ui.ImageSource, data []byte) int64 {
-	total := int64(len(data))
-	switch v := src.(type) {
-	case *ui.Bitmap:
-		if v != nil {
-			w, h := v.Size()
-			total += max(int64(w)*int64(h)*4, 1)
-		}
-	case *ui.SVG:
-		total += max(int64(len(data))*3, 4096)
-	default:
-		total = max(total, 4096)
-	}
-	return max(total, 1)
-}
-
-func (c *docImageCache) get(k docImageCacheKey) (docImageCacheEntry, bool) {
-	if c == nil {
-		return docImageCacheEntry{}, false
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	it, ok := c.entries[k]
-	if !ok {
-		return docImageCacheEntry{}, false
-	}
-	if it.elem != nil {
-		c.order.MoveToFront(it.elem)
-	}
-	return it.val, true
-}
-
-func (c *docImageCache) put(k docImageCacheKey, e docImageCacheEntry) {
-	if c == nil {
-		return
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.putLocked(k, e)
-}
-
-func (c *docImageCache) putLocked(k docImageCacheKey, e docImageCacheEntry) {
-	if c.entries == nil {
-		c.entries = map[docImageCacheKey]*docImageLRUItem{}
-	}
-	if c.order == nil {
-		c.order = list.New()
-	}
-	sz := docImageEntryBytes(e.src, e.data)
-	if old, ok := c.entries[k]; ok {
-		c.removeLocked(old)
-	}
-	if sz > c.budget {
-		return
-	}
-	it := &docImageLRUItem{key: k, val: e, bytes: sz}
-	it.elem = c.order.PushFront(it)
-	c.entries[k] = it
-	c.used += sz
-	for (c.used > c.budget || (c.maxEntries > 0 && c.order.Len() > c.maxEntries)) && c.order.Len() > 0 {
-		c.removeLocked(c.order.Back().Value.(*docImageLRUItem))
-	}
-}
-
-func (c *docImageCache) removeLocked(it *docImageLRUItem) {
-	if it == nil {
-		return
-	}
-	if c.entries[it.key] == it {
-		delete(c.entries, it.key)
-	}
-	if it.elem != nil {
-		c.order.Remove(it.elem)
-		it.elem = nil
-		c.used -= it.bytes
-		if c.used < 0 {
-			c.used = 0
-		}
-	}
-}
-
-func (c *docImageCache) clear() {
-	if c == nil {
-		return
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.gen++
-	clear(c.entries)
-	if c.order != nil {
-		c.order.Init()
-	}
-	c.used = 0
-}
-
-func (c *docImageCache) load(k docImageCacheKey, fetch func() (docImageCacheEntry, error)) (docImageCacheEntry, error) {
-	if c == nil {
-		return fetch()
-	}
-	c.mu.Lock()
-	if it, ok := c.entries[k]; ok {
-		if it.elem != nil {
-			c.order.MoveToFront(it.elem)
-		}
-		val := it.val
-		c.mu.Unlock()
-		return val, nil
-	}
-	if p, ok := c.pending[k]; ok {
-		p.waiters++
-		c.mu.Unlock()
-		<-p.done
-		return p.val, p.err
-	}
-	if c.pending == nil {
-		c.pending = map[docImageCacheKey]*docImagePending{}
-	}
-	p := &docImagePending{done: make(chan struct{})}
-	c.pending[k] = p
-	gen := c.gen
-	c.mu.Unlock()
-
-	var (
-		val     docImageCacheEntry
-		err     error
-		fetched bool
-	)
-	defer func() {
-		if !fetched && err == nil {
-			err = errors.New("doc image load aborted")
-		}
-		c.mu.Lock()
-		if c.pending[k] == p {
-			delete(c.pending, k)
-		}
-		if fetched && err == nil && c.gen == gen {
-			c.putLocked(k, val)
-		}
-		p.val, p.err = val, err
-		close(p.done)
-		c.mu.Unlock()
-	}()
-
-	val, err = fetch()
-	fetched = true
-	return val, err
 }
 
 func lookupDocImageVersion(versions map[string]string, target, rawURL string) string {
@@ -708,7 +500,7 @@ func (a *Page) loadDocImages(p *chatPane, images docImageScope) func(string) (ui
 	if conv != nil {
 		mdLoad = a.hub.MarkdownImageLoader(backend, conv, "")
 	}
-	cache, settings := a.docImages, a.hub.Settings()
+	store, settings := a.imageStore, a.hub.Settings()
 	return func(rawURL string) (ui.ImageSource, error) {
 		target, remote := images.resolve(rawURL)
 		if target == "" {
@@ -718,45 +510,21 @@ func (a *Page) loadDocImages(p *chatPane, images docImageScope) func(string) (ui
 		if remote && !settings.AutoLoadRemoteImages() {
 			return nil, errors.New("remote image not loaded")
 		}
-		key := images.cacheKey(backend, target, rawURL, remote)
-		entry, err := cache.load(key, func() (docImageCacheEntry, error) {
-			var data []byte
-			var fetchErr error
+		return store.Load(images.cacheKey(backend, target, rawURL, remote), func() ([]byte, error) {
 			if remote {
 				if mdLoad == nil {
-					return docImageCacheEntry{}, errors.ErrUnsupported
+					return nil, errors.ErrUnsupported
 				}
-				data, fetchErr = mdLoad(target)
-			} else {
-				ctx, cancel := context.WithTimeout(context.Background(), filePreviewReadTimeout)
-				data, fetchErr = files.ReadBytes(ctx, target, hub.MaxPreviewFileBytes)
-				cancel()
-				if fetchErr != nil && mdLoad != nil {
-					data, fetchErr = mdLoad(target)
-				}
+				return mdLoad(target)
 			}
-			if fetchErr != nil {
-				return docImageCacheEntry{}, fetchErr
+			ctx, cancel := context.WithTimeout(context.Background(), filePreviewReadTimeout)
+			data, err := files.ReadBytes(ctx, target, hub.MaxPreviewFileBytes)
+			cancel()
+			if err != nil && mdLoad != nil {
+				return mdLoad(target)
 			}
-			var src ui.ImageSource
-			if sessionproto.IsSVG(data) {
-				src, fetchErr = ui.ParseSVG(data)
-			} else {
-				src, fetchErr = ui.DecodeImage(data)
-			}
-			if fetchErr != nil {
-				return docImageCacheEntry{}, fetchErr
-			}
-			return docImageCacheEntry{
-				src:        src,
-				data:       data,
-				contentKey: previewContentKey(target+"@"+key.version, data),
-			}, nil
+			return data, err
 		})
-		if err != nil {
-			return nil, err
-		}
-		return entry.src, nil
 	}
 }
 
@@ -773,10 +541,10 @@ func (a *Page) openDocImage(p *chatPane, images docImageScope, rawURL string) {
 		return
 	}
 	ver := lookupDocImageVersion(images.versions, target, rawURL)
-	if p.src != nil && a.docImages != nil {
-		if cached, ok := a.docImages.get(images.cacheKey(p.src.Backend, target, rawURL, false)); ok && len(cached.data) > 0 {
+	if p.src != nil {
+		if data := a.imageStore.Original(images.cacheKey(p.src.Backend, target, rawURL, false)); len(data) > 0 {
 			a.async(func() func() {
-				im := inlineImageItem(cached.contentKey, target, cached.data)
+				im := inlineImageItem(previewContentKey(target+"@"+ver, data), target, data)
 				return func() {
 					if p == a.pane {
 						a.openImages(p.list, []items.Image{im}, 0)

@@ -19,22 +19,85 @@ import (
 	_ "golang.org/x/image/webp"
 )
 
-var errNoLoader = errors.New("没有取图片的办法")
+var (
+	errNoLoader    = errors.New("没有取图片的办法")
+	errLoadAborted = errors.New("image load aborted")
+)
 
-type imageEntry struct {
-	mu         sync.Mutex
+// loadedImage 是取到并解码的一张图。
+type loadedImage struct {
 	bmp        *ui.Bitmap
 	svg        *ui.SVG
 	src        ui.ImageSource
 	complexSVG bool
 	svgData    []byte
+	original   []byte // 原始数据，只有 ImageStore.Load 留
 	// mime 是按内容认出的类型（sessionproto.ImageMime 或 image/svg+xml），认不出时为空：这时不能复制、保存、打开、拖出去。
-	mime    string
+	mime string
+}
+
+type imageEntry struct {
+	mu sync.Mutex
+	loadedImage
 	err     error
 	done    bool
 	waiters []func()
 	// keep 是查看器请求保留原图时使用的文件服务，完成时释放。
 	keep ImageFiles
+}
+
+func decodeLoaded(data []byte) (loadedImage, error) {
+	var im loadedImage
+	if !sessionproto.IsSVG(data) {
+		bmp, err := ui.DecodeBitmap(data)
+		if err != nil {
+			return im, err
+		}
+		im.bmp, im.src, im.mime = bmp, bmp, sessionproto.ImageMime(data)
+		return im, nil
+	}
+	im.mime = "image/svg+xml"
+	decoded, err := ui.DecodeImage(data)
+	if err == nil {
+		im.src = decoded
+		switch v := decoded.(type) {
+		case *ui.SVG:
+			im.svg = v
+		case *ui.Bitmap:
+			im.bmp = v
+		}
+		im.complexSVG = isComplexSVG(data, im.svg)
+	} else {
+		if parsed, parseErr := ui.ParseSVG(data); parseErr == nil {
+			im.svg = parsed
+		}
+		im.complexSVG = true
+	}
+	if im.complexSVG {
+		im.svgData = data
+	}
+	return im, err
+}
+
+// publish 记下取图的结果，返回的函数通知等着它的各处。有查看器要留原图时，记下之前先把它的文件服务交给 keep；
+// 查看 e.keep 与标记完成在同一把锁里，不会漏掉刚登记的。
+func (e *imageEntry) publish(im loadedImage, err error, keep func(ImageFiles)) (notify func()) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if files := e.keep; files != nil && keep != nil {
+		e.mu.Unlock()
+		keep(files)
+		e.mu.Lock()
+	}
+	e.keep = nil
+	e.loadedImage, e.err, e.done = im, err, true
+	waiters := e.waiters
+	e.waiters = nil
+	return func() {
+		for _, fn := range waiters {
+			fn()
+		}
+	}
 }
 
 func (e *imageEntry) result() (*ui.Bitmap, bool, error) {
@@ -168,64 +231,16 @@ func (ch *Chat) ensureImage(im items.Image, keep ImageFiles) *imageEntry {
 	go func() {
 		defer ic.pending.Done()
 		data, err := fetch()
-		var bmp *ui.Bitmap
-		var svg *ui.SVG
-		var src ui.ImageSource
-		var complexSVG bool
-		var svgData []byte
-		var mime string
-		var rawBytes int64
+		var loaded loadedImage
 		if err == nil {
-			rawBytes = int64(len(data))
-			if sessionproto.IsSVG(data) {
-				mime = "image/svg+xml"
-				decoded, decErr := ui.DecodeImage(data)
-				if decErr == nil {
-					src = decoded
-					switch v := decoded.(type) {
-					case *ui.SVG:
-						svg = v
-					case *ui.Bitmap:
-						bmp = v
-					}
-					complexSVG = isComplexSVG(data, svg)
-				} else {
-					if parsed, parseErr := ui.ParseSVG(data); parseErr == nil {
-						svg = parsed
-					}
-					complexSVG = true
-					err = decErr
-				}
-				if complexSVG {
-					svgData = data
-				}
-			} else {
-				bmp, err = ui.DecodeBitmap(data)
-				if err == nil {
-					src = bmp
-					mime = sessionproto.ImageMime(data)
-				}
-			}
+			loaded, err = decodeLoaded(data)
 		}
-		e.mu.Lock()
-		if files := e.keep; mime != "" && files != nil {
-			e.mu.Unlock()
-			keepLoaded(files, key, im, data, mime)
-			e.mu.Lock()
-		}
-		e.keep = nil
-		e.bmp, e.svg, e.src, e.complexSVG, e.svgData = bmp, svg, src, complexSVG, svgData
-		e.mime, e.err, e.done = mime, err, true
-		waiters := e.waiters
-		e.waiters = nil
-		e.mu.Unlock()
+		notify := e.publish(loaded, err, func(files ImageFiles) { keepLoaded(files, key, im, data, loaded.mime) })
 		if store != nil && storeItem != nil {
-			store.finish(storeItem, src, rawBytes, err)
+			store.finish(storeItem, loaded.src, int64(len(data)), err)
 		}
 		c.Post(viewstate.Refresh)
-		for _, notify := range waiters {
-			notify()
-		}
+		notify()
 	}()
 	return e
 }

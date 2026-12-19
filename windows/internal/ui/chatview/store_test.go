@@ -1,6 +1,7 @@
 package chatview
 
 import (
+	"bytes"
 	"errors"
 	"slices"
 	"strings"
@@ -138,6 +139,96 @@ func TestImageStoreLRUEvictionAndInFlightPreserved(t *testing.T) {
 	settleImages(pRetry, renderOneFrame(t, pRetry, 700, 900))
 	if !store.HasCompleted("h1|session:/a.jsonl#flaky") {
 		t.Fatal("切换重试时失败项应能恢复并进入 ImageStore")
+	}
+}
+
+// 文档里的图经 Load 进同一份缓存：留着原始数据、按同一预算淘汰，同一个键同时取只取一次，取失败或 panic 都不留下、可重试。
+func TestImageStoreLoad(t *testing.T) {
+	small, huge := testPNG(t, 20, 20), testPNG(t, 80, 80) // 像素 1600B、25600B
+	store := NewImageStore(4000)
+	get := func(data []byte) func() ([]byte, error) { return func() ([]byte, error) { return data, nil } }
+	load := func(key string, data []byte) {
+		t.Helper()
+		if src, err := store.Load(key, get(data)); err != nil || isNilImageSource(src) {
+			t.Fatalf("取 %s：%v %v", key, src, err)
+		}
+	}
+	load("doc:1", small)
+	load("doc:2", small)
+	if !bytes.Equal(store.Original("doc:1"), small) { // 看过的 1 变成最近用的
+		t.Fatal("该留着原始数据")
+	}
+	load("doc:3", small)
+	if store.HasCompleted("doc:2") || !store.HasCompleted("doc:1") || !store.HasCompleted("doc:3") {
+		t.Fatal("该淘汰最久没用的 2")
+	}
+	load("doc:huge", huge)
+	if store.HasCompleted("doc:huge") || store.Original("doc:huge") != nil || !store.HasCompleted("doc:1") {
+		t.Fatal("超预算的图照样能显示，但不进缓存、不挤掉别的")
+	}
+	if src, err := store.Load("doc:1", func() ([]byte, error) { return nil, errors.New("不该再取") }); err != nil || src == nil {
+		t.Fatalf("命中缓存时不该再取：%v", err)
+	}
+
+	started, release := make(chan struct{}), make(chan struct{})
+	var fetches atomic.Int32
+	var wg sync.WaitGroup
+	shared := func() {
+		defer wg.Done()
+		src, err := store.Load("doc:shared", func() ([]byte, error) {
+			fetches.Add(1)
+			close(started)
+			<-release
+			return small, nil
+		})
+		if err != nil || src == nil {
+			t.Errorf("同时取同一张图：%v", err)
+		}
+	}
+	wg.Add(2)
+	go shared()
+	<-started
+	go shared()
+	close(release)
+	wg.Wait()
+	if n := fetches.Load(); n != 1 {
+		t.Fatalf("同时取同一张图取了 %d 次", n)
+	}
+
+	if _, err := store.Load("doc:flaky", func() ([]byte, error) { return nil, errors.New("断线") }); err == nil {
+		t.Fatal("取失败该报错")
+	}
+	panicking, boom := make(chan struct{}), make(chan struct{})
+	recovered, waited := make(chan any, 1), make(chan error, 1)
+	go func() {
+		defer func() { recovered <- recover() }()
+		_, _ = store.Load("doc:flaky", func() ([]byte, error) {
+			close(panicking)
+			<-boom
+			panic("坏图")
+		})
+	}()
+	<-panicking
+	entry, _, hit := store.acquire("doc:flaky")
+	if !hit {
+		t.Fatal("正在取的该能等")
+	}
+	entry.addNotify(func() {
+		_, _, _, err := entry.source()
+		waited <- err
+	})
+	close(boom)
+	if r := <-recovered; r == nil {
+		t.Fatal("panic 该照常往上抛")
+	}
+	if err := <-waited; err == nil {
+		t.Fatal("取图的 panic 了，等着的该收到错误")
+	}
+	load("doc:flaky", small)
+
+	sizeless := []byte(`<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0h8v8H0z"/></svg>`)
+	if src, err := store.Load("doc:svg", get(sizeless)); err != nil || isNilImageSource(src) {
+		t.Fatalf("没写尺寸的 SVG 在文档里照样显示：%v", err)
 	}
 }
 

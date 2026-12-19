@@ -16,7 +16,8 @@ type imageStoreItem struct {
 	elem  *list.Element
 }
 
-// ImageStore 是按解码后位图像素字节预算淘汰的跨会话 LRU 图片缓存（对齐 Android ImageStore）。
+// ImageStore 是按图片占的内存（像素加原始数据）淘汰的跨会话 LRU 图片缓存（对齐 Android ImageStore），聊天里的图与文档里的图
+// （Load）共用一份预算。
 // 进行中的加载项在同一缓存键下共享且不会被 LRU 淘汰；加载失败的项不占缓存预算，切换回来时可重试。
 type ImageStore struct {
 	mu      sync.Mutex
@@ -72,6 +73,56 @@ func (s *ImageStore) HasCompleted(key string) bool {
 	}
 	src, _, done, err := it.entry.source()
 	return done && err == nil && !isNilImageSource(src)
+}
+
+// Load 取 key 的图：有缓存时直接给，别人正在取时等它取完，都没有时用 fetch 取来解码。阻塞，在后台 goroutine 上调。
+// 给不经 Chat 画图的地方用（文档里的图），原始数据一并留着（见 Original）；key 不能与 Chat 的重（Chat.ImageScope）。
+func (s *ImageStore) Load(key string, fetch func() ([]byte, error)) (ui.ImageSource, error) {
+	e, it, hit := s.acquire(key)
+	if hit {
+		done := make(chan struct{})
+		e.addNotify(func() { close(done) })
+		<-done
+	} else {
+		s.fill(e, it, fetch)
+	}
+	src, _, _, err := e.source()
+	return src, err
+}
+
+func (s *ImageStore) fill(e *imageEntry, it *imageStoreItem, fetch func() ([]byte, error)) {
+	var (
+		data []byte
+		im   loadedImage
+		err  = errLoadAborted // fetch 或解码 panic 时，等着的别处也要放行
+	)
+	defer func() {
+		if im.src == nil && im.svg != nil { // 没写尺寸的 SVG，文档里按自己的排版给尺寸
+			im.src, err = im.svg, nil
+		}
+		im.original = data
+		notify := e.publish(im, err, nil)
+		s.finish(it, im.src, int64(len(data)), err)
+		notify()
+	}()
+	if data, err = fetch(); err == nil {
+		err = errLoadAborted
+		im, err = decodeLoaded(data)
+	}
+}
+
+// Original 是经 Load 取到、还在缓存里的图的原始数据；没有时为空。
+func (s *ImageStore) Original(key string) []byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	it := s.entries[key]
+	if it == nil || it.elem == nil {
+		return nil
+	}
+	s.order.MoveToFront(it.elem)
+	it.entry.mu.Lock()
+	defer it.entry.mu.Unlock()
+	return it.entry.original
 }
 
 // Clear 清空缓存中的已完成位图（正在加载的项不受影响）。
@@ -130,7 +181,7 @@ func (s *ImageStore) finish(it *imageStoreItem, src ui.ImageSource, rawBytes int
 	switch v := src.(type) {
 	case *ui.Bitmap:
 		w, h := v.Size()
-		sz = max(int64(w)*int64(h)*4, 1)
+		sz = max(int64(w)*int64(h)*4+rawBytes, 1) // 位图自己留着原始数据（ui.DecodeBitmap）
 	case *ui.SVG:
 		sz = max(rawBytes*4, 4096)
 	default:
