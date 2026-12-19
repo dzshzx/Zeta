@@ -109,17 +109,20 @@ var basePrices = map[string][]versionedPrice{
 	}}},
 	"claude-haiku-4-5": {{price: claudePrice(1.0, 0.10, 5.0)}},
 
-	// Gemini / Antigravity（输出价含思考 token，隐式缓存写入默认 1.25 倍；hydrogen-tiered 与 flash-worker 基础单价按 Gemini 4 Hydrogen）
-	"gemini-4-carbon":               {{price: geminiPrice(4.0, 0.20, 20.0)}},
-	"gemini-4-argon":                {{price: geminiPrice(4.0, 0.20, 20.0)}},
-	"gemini-4-neon":                 {{price: geminiPrice(3.0, 0.15, 15.0)}},
-	"gemini-4-hydrogen":             {{price: geminiPrice(1.5, 0.075, 7.5)}},
-	"gemini-4-hydrogen-tiered":      {{price: geminiPrice(1.5, 0.075, 7.5)}},
-	"gemini-flash-worker-agy":       {{price: geminiPrice(1.5, 0.075, 7.5)}},
-	"gemini-3.5-flash-lite":         {{price: geminiPrice(0.30, 0.03, 2.50)}},
-	"gemini-pro-orchestrator":       {{price: geminiPrice(4.0, 0.20, 20.0)}},
-	"gemini-pro-orchestrator-argon": {{price: geminiPrice(4.0, 0.20, 20.0)}},
-	"gemini-pro-orchestrator-neon":  {{price: geminiPrice(3.0, 0.15, 15.0)}},
+	// Gemini / Antigravity（输出价含思考 token，隐式缓存写入默认 1.25 倍；helium-tiered 按 Gemini Helium，hydrogen-tiered 与 flash-worker 基础单价按 Gemini 4 Hydrogen）
+	"gemini-4-carbon":                {{price: geminiPrice(4.0, 0.20, 20.0)}},
+	"gemini-4-argon":                 {{price: geminiPrice(4.0, 0.20, 20.0)}},
+	"gemini-4-neon":                  {{price: geminiPrice(3.0, 0.15, 15.0)}},
+	"gemini-helium":                  {{price: geminiPrice(1.5, 0.075, 7.5)}},
+	"gemini-helium-tiered":           {{price: geminiPrice(1.5, 0.075, 7.5)}},
+	"gemini-4-hydrogen":              {{price: geminiPrice(1.5, 0.075, 7.5)}},
+	"gemini-4-hydrogen-tiered":       {{price: geminiPrice(1.5, 0.075, 7.5)}},
+	"gemini-flash-worker-agy":        {{price: geminiPrice(1.5, 0.075, 7.5)}},
+	"gemini-3.5-flash-lite":          {{price: geminiPrice(0.30, 0.03, 2.50)}},
+	"gemini-pro-orchestrator":        {{price: geminiPrice(4.0, 0.20, 20.0)}},
+	"gemini-pro-orchestrator-argon":  {{price: geminiPrice(4.0, 0.20, 20.0)}},
+	"gemini-pro-orchestrator-neon":   {{price: geminiPrice(3.0, 0.15, 15.0)}},
+	"gemini-pro-orchestrator-helium": {{price: geminiPrice(1.5, 0.075, 7.5)}},
 
 	// OpenAI / Codex（来源：https://developers.openai.com/api/docs/pricing.md）
 	// gpt-5.6-sol 已于 2026-12-02 下架，下架前价格按实测修正为 5 / 0.5 / 30（非旧促销价 4 / 0.4 / 20）。
@@ -174,6 +177,9 @@ var modelAliases = map[string]string{
 	"codex-auto-review":        "gpt-5.4",
 	"gpt-daybreak-blue-latest": "gpt-5.6-sol",
 	"gpt-daybreak-red-latest":  "gpt-5.6-cyber",
+	"helium-tiered":            "gemini-helium-tiered",
+	"gemini-4-helium":          "gemini-helium",
+	"gemini-4-helium-tiered":   "gemini-helium-tiered",
 	"hydrogen-tiered":          "gemini-4-hydrogen-tiered",
 	"flash-worker":             "gemini-flash-worker-agy",
 }

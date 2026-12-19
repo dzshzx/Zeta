@@ -31,6 +31,12 @@ func TestNormalizeModelAndKeys(t *testing.T) {
 		{"codex", "gpt-daybreak-red-latest", "gpt-5.6-cyber", "gpt-5.6-cyber"},
 		{"codex", "gpt-5.3-codex-spark", "gpt-5.3-codex-spark", "gpt-5.3-codex-spark"},
 		{"agy", "Gemini 4 Neon (XHigh)", "gemini-4-neon", "gemini-4-neon"},
+		{"agy", "Gemini Helium (High)", "gemini-helium", "gemini-helium"},
+		{"agy", "Gemini Helium Tiered (XHigh)", "gemini-helium-tiered", "gemini-helium-tiered"},
+		{"agy", "gemini-helium-tiered-xhigh", "gemini-helium-tiered", "gemini-helium-tiered"},
+		{"agy", "helium-tiered", "gemini-helium-tiered", "gemini-helium-tiered"},
+		{"agy", "gemini-4-helium-high", "gemini-helium", "gemini-helium"},
+		{"agy", "gemini-4-helium-tiered-xhigh", "gemini-helium-tiered", "gemini-helium-tiered"},
 		{"agy", "Gemini 4 Hydrogen Tiered (High)", "gemini-4-hydrogen-tiered", "gemini-4-hydrogen-tiered"},
 		{"agy", "hydrogen-tiered", "gemini-4-hydrogen-tiered", "gemini-4-hydrogen-tiered"},
 		{"agy", "flash-worker", "gemini-flash-worker-agy", "gemini-flash-worker-agy"},
@@ -108,14 +114,19 @@ func TestAgyCarbonEffectiveDateAndMultipliers(t *testing.T) {
 		}
 	}
 
-	// Neon x1，Hydrogen / hydrogen-tiered / flash-worker x1（均按 Hydrogen 基础单价）
+	// Neon x1，Helium / Hydrogen（含 tiered、flash-worker 与 Orchestrator (Helium)）按 $1.5 / $0.075 / $7.5 与 x1 计价
 	gotNeon, ok := EstimateSubscriptionCost("agy", "gemini-4-neon-xhigh", "standard", toks, after, false)
 	wantNeon := (1_000_000*3.0 + 1_000_000*0.15 + 100_000*15.0) / 1e6
 	if !ok || math.Abs(gotNeon-wantNeon) > 1e-12 {
 		t.Fatalf("Neon = %v (ok=%v), want %v", gotNeon, ok, wantNeon)
 	}
 	wantHydrogen := (1_000_000*1.5 + 1_000_000*0.075 + 100_000*7.5) / 1e6
-	for _, model := range []string{"gemini-4-hydrogen", "gemini-4-hydrogen-tiered-high", "hydrogen-tiered", "gemini-flash-worker-agy", "flash-worker"} {
+	for _, model := range []string{
+		"gemini-helium", "gemini-helium-xhigh", "gemini-helium-tiered-high", "gemini-helium-tiered-xhigh",
+		"helium-tiered", "gemini-4-helium-high", "gemini-4-helium-tiered-xhigh",
+		"gemini-pro-orchestrator-helium", "Orchestrator (Helium)",
+		"gemini-4-hydrogen", "gemini-4-hydrogen-tiered-high", "hydrogen-tiered", "gemini-flash-worker-agy", "flash-worker",
+	} {
 		got, ok := EstimateSubscriptionCost("agy", model, "standard", toks, after, false)
 		if !ok || math.Abs(got-wantHydrogen) > 1e-12 {
 			t.Fatalf("%s = %v (ok=%v), want %v", model, got, ok, wantHydrogen)
