@@ -83,6 +83,16 @@ func (it Item) commandStep(s *Step) {
 			s.Input["read_path"] = fsutil.NormPath(fsutil.JoinPath(it.Cwd, a.Path))
 		case a.Type == "search" && a.Query != "":
 			s.Input["search_query"] = a.Query
+		case a.Type == "listFiles" || a.Type == "list_files":
+			p := a.Path
+			if p == "" {
+				p = it.Cwd
+			} else {
+				p = fsutil.NormPath(fsutil.JoinPath(it.Cwd, p))
+			}
+			if p != "" {
+				s.Input["list_path"] = p
+			}
 		}
 	}
 	s.Result = it.Output

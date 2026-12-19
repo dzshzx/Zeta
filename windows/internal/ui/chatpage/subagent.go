@@ -50,6 +50,8 @@ func (a *Page) newSubagentView(p *chatPane, toolUseID string) *subagentView {
 		return nil, errMarkdownImageUnbound
 	}
 	v.list.LoadToolDetail = a.toolDetailLoader(p.src.Backend, p.src.Conv, toolUseID)
+	v.list.LoadToolDetailFull = a.toolDetailFullLoader(p.src.Backend, p.src.Conv, toolUseID)
+	v.list.OpenFileActivity = func(step items.Step) { a.openFileActivityDialog(p, step, toolUseID) }
 	v.list.OpenLink = p.list.OpenLink
 	v.list.AutoLoadRemote = p.list.AutoLoadRemote
 	v.list.WrapLines = p.list.WrapLines
@@ -154,6 +156,7 @@ func (a *Page) subagentPage(p *chatPane, v *subagentView, inRail bool) {
 	} else {
 		ui.Shortcut(0, ui.KeyEscape, back)
 		a.workspaceAgentDialogs(p)
+		chatBranch(p.dialog.active, func() { a.paneDialogs(p) })
 	}
 	type controlsKey struct {
 		conv    *chat.Conversation
@@ -182,6 +185,7 @@ func (a *Page) subagentPage(p *chatPane, v *subagentView, inRail bool) {
 			fn := a.hub.MarkdownImageLoader(p.src.Backend, p.src.Conv, v.toolUseID)
 			v.mdLoader.Store(&fn)
 			l.LoadToolDetail = a.toolDetailLoader(p.src.Backend, p.src.Conv, v.toolUseID)
+			l.LoadToolDetailFull = a.toolDetailFullLoader(p.src.Backend, p.src.Conv, v.toolUseID)
 		}
 		if s := current(); s.Rev != v.rev {
 			if s.Rev > 0 && v.failed != "" {

@@ -1,0 +1,337 @@
+package com.dzshzx.zeta.ui.chat
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import com.dzshzx.zeta.core.Compaction
+import com.dzshzx.zeta.core.NoticeCode
+import com.dzshzx.zeta.core.NoticeDetailData
+import com.dzshzx.zeta.core.NoticeItem
+import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.app.ZetaTheme
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import top.yukonga.miuix.kmp.basic.Scaffold
+
+class CompactionSheetTest : ComposeUiTest() {
+    @Test
+    fun mergeCompactionMetadataPrefersDetailAndGuardsSystemPromptFlag() {
+        val merged =
+            mergeCompactionMetadata(
+                initial =
+                    Compaction(
+                        trigger = "auto",
+                        preTokens = 90_000L,
+                        postTokens = null,
+                        postTokensExcludesSystem = true,
+                        coveredTurns = 3,
+                    ),
+                detail =
+                    NoticeDetailData(
+                        available = true,
+                        trigger = "",
+                        preTokens = null,
+                        postTokens = 14_200L,
+                        postTokensExcludesSystem = true,
+                        coveredTurns = 5,
+                    ),
+            )
+        assertEquals("auto", merged.trigger)
+        assertEquals(90_000L, merged.preTokens)
+        assertEquals(14_200L, merged.postTokens)
+        assertTrue(merged.postTokensExcludesSystem)
+        assertEquals(5, merged.coveredTurns)
+        assertTrue(merged.hasAnyStat)
+
+        val noPost =
+            mergeCompactionMetadata(
+                initial = Compaction(preTokens = 50_000L, postTokensExcludesSystem = true),
+                detail = null,
+            )
+        assertFalse(noPost.postTokensExcludesSystem)
+
+        val legacy = mergeCompactionMetadata(initial = null, detail = null)
+        assertFalse(legacy.hasAnyStat)
+    }
+
+    @Test
+    fun lazyLoadsSummaryMarkdownShowsStatsAndTruncationNote() {
+        val gate = CompletableDeferred<NoticeDetailData?>()
+        val calls = AtomicInteger(0)
+        val notice =
+            NoticeItem(
+                id = "n-1",
+                text = "上下文已压缩",
+                error = false,
+                code = NoticeCode.COMPACTED,
+                compaction =
+                    Compaction(
+                        trigger = "manual",
+                        preTokens = 112_000L,
+                        postTokens = 21_500L,
+                        postTokensExcludesSystem = true,
+                        coveredTurns = 4,
+                        hasSummary = true,
+                    ),
+            )
+
+        compose.setContent {
+            ZetaTheme {
+                Scaffold {
+                    CompactionSheet(
+                        notice = notice,
+                        loadDetail = { id ->
+                            assertEquals("n-1", id)
+                            calls.incrementAndGet()
+                            gate.await()
+                        },
+                        onDismissRequest = {},
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        // Shows stats immediately and loading placeholder while notice.detail is in flight.
+        compose.onNodeWithText(Strings.compactionTriggerManual()).assertIsDisplayed()
+        compose.onNodeWithText(Strings.composerTurnCount(4)).assertIsDisplayed()
+        compose.onNodeWithText("112K").assertIsDisplayed()
+        compose.onNodeWithText("21.5K").assertIsDisplayed()
+        compose.onNodeWithText(Strings.compactionPostExcludesSystem()).assertIsDisplayed()
+        compose.onNodeWithText(Strings.compactionSummaryLoading()).assertIsDisplayed()
+        assertEquals(1, calls.get())
+
+        gate.complete(
+            NoticeDetailData(
+                summary = "## Handover\n\n- Fixed **parser** bug",
+                available = true,
+                truncated = true,
+                trigger = "manual",
+                preTokens = 112_000L,
+                postTokens = 21_500L,
+                postTokensExcludesSystem = true,
+                coveredTurns = 4,
+            ),
+        )
+
+        awaitUi(5_000) {
+            compose
+                .onAllNodesWithText("Fixed parser bug", substring = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        compose.onNodeWithText("Handover", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Fixed parser bug", substring = true).assertIsDisplayed()
+        compose.onNodeWithText(Strings.compactionSummaryTruncated()).assertIsDisplayed()
+        compose.onNodeWithContentDescription(Strings.commonCopy()).assertIsDisplayed()
+    }
+
+    @Test
+    fun legacyRecordWithoutMetadataDegradesSmoothlyWithoutRpc() {
+        val calls = AtomicInteger(0)
+        val legacyNotice =
+            NoticeItem(
+                id = "n-legacy",
+                text = "上下文已压缩",
+                error = false,
+                code = NoticeCode.COMPACTED,
+                compaction = null,
+            )
+
+        compose.setContent {
+            ZetaTheme {
+                Scaffold {
+                    CompactionSheet(
+                        notice = legacyNotice,
+                        loadDetail = {
+                            calls.incrementAndGet()
+                            null
+                        },
+                        onDismissRequest = {},
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        assertEquals(0, calls.get())
+        compose.onNodeWithText(Strings.compactionSheetTitle()).assertIsDisplayed()
+        compose.onNodeWithText("上下文已压缩").assertIsDisplayed()
+        compose.onNodeWithText(Strings.compactionSummaryUnavailable()).assertIsDisplayed()
+    }
+
+    @Test
+    fun unavailableSummaryFromServerDegradesSmoothlyWithoutError() {
+        val calls = AtomicInteger(0)
+        val notice =
+            NoticeItem(
+                id = "n-no-anchor",
+                text = "上下文已自动压缩",
+                error = false,
+                code = NoticeCode.AUTO_COMPACTED,
+                compaction =
+                    Compaction(
+                        trigger = "auto",
+                        preTokens = 84_000L,
+                        coveredTurns = 2,
+                        hasSummary = true,
+                    ),
+            )
+
+        compose.setContent {
+            ZetaTheme {
+                Scaffold {
+                    CompactionSheet(
+                        notice = notice,
+                        loadDetail = {
+                            calls.incrementAndGet()
+                            NoticeDetailData(
+                                summary = "",
+                                available = false,
+                                trigger = "auto",
+                                preTokens = 84_000L,
+                                coveredTurns = 2,
+                            )
+                        },
+                        onDismissRequest = {},
+                    )
+                }
+            }
+        }
+
+        awaitUi(5_000) {
+            compose
+                .onAllNodesWithText(Strings.compactionSummaryUnavailable())
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        assertEquals(1, calls.get())
+        compose.onNodeWithText("84K").assertIsDisplayed()
+        compose.onNodeWithText(Strings.composerTurnCount(2)).assertIsDisplayed()
+        assertEquals(
+            0,
+            compose
+                .onAllNodesWithText(Strings.compactionSummaryLoadFailed())
+                .fetchSemanticsNodes()
+                .size,
+        )
+    }
+
+    @Test
+    fun rpcFailureShowsErrorAndRetryRecoversSummary() {
+        val calls = AtomicInteger(0)
+        val notice =
+            NoticeItem(
+                id = "n-retry",
+                text = "上下文已压缩",
+                error = false,
+                code = NoticeCode.COMPACTED,
+                compaction = Compaction(trigger = "manual", hasSummary = true),
+            )
+
+        compose.setContent {
+            ZetaTheme {
+                Scaffold {
+                    CompactionSheet(
+                        notice = notice,
+                        loadDetail = {
+                            if (calls.incrementAndGet() == 1) null
+                            else
+                                NoticeDetailData(
+                                    summary = "Recovered summary body",
+                                    available = true,
+                                )
+                        },
+                        onDismissRequest = {},
+                    )
+                }
+            }
+        }
+
+        awaitUi(5_000) {
+            compose
+                .onAllNodesWithText(Strings.compactionSummaryLoadFailed())
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        compose.onNodeWithText(Strings.commonRetry()).assertIsDisplayed().performClick()
+
+        awaitUi(5_000) {
+            compose
+                .onAllNodesWithText("Recovered summary body", substring = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        assertEquals(2, calls.get())
+    }
+
+    @Test
+    fun switchingNoticePreventsCrossBoundarySummaryMixup() {
+        val firstGate = CompletableDeferred<NoticeDetailData?>()
+        val firstNotice =
+            NoticeItem(
+                id = "n-first",
+                text = "第一次压缩",
+                error = false,
+                code = NoticeCode.COMPACTED,
+                compaction = Compaction(trigger = "auto", coveredTurns = 2, hasSummary = true),
+            )
+        val secondNotice =
+            NoticeItem(
+                id = "n-second",
+                text = "第二次压缩",
+                error = false,
+                code = NoticeCode.COMPACTED,
+                compaction = Compaction(trigger = "manual", coveredTurns = 5, hasSummary = true),
+            )
+        var current by mutableStateOf<NoticeItem?>(firstNotice)
+
+        compose.setContent {
+            ZetaTheme {
+                Scaffold {
+                    CompactionSheet(
+                        notice = current,
+                        loadDetail = { id ->
+                            if (id == "n-first") firstGate.await()
+                            else
+                                NoticeDetailData(
+                                    summary = "Second compaction summary only",
+                                    available = true,
+                                )
+                        },
+                        onDismissRequest = {},
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        // Switch to second compaction while first is still loading.
+        current = secondNotice
+        firstGate.complete(NoticeDetailData(summary = "Stale first summary", available = true))
+
+        awaitUi(5_000) {
+            compose
+                .onAllNodesWithText("Second compaction summary only", substring = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        assertEquals(
+            0,
+            compose
+                .onAllNodesWithText("Stale first summary", substring = true)
+                .fetchSemanticsNodes()
+                .size,
+        )
+    }
+}

@@ -387,6 +387,7 @@ func TestCoreForwardContract(t *testing.T) {
 		"conv.send",
 		"conv.open",
 		"conv.tool_detail",
+		"conv.notice_detail",
 		"conv.agent_tree_message",
 		"sessions.delete",
 		"sessions.rename",

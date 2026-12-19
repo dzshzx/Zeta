@@ -21,7 +21,7 @@ import (
 // 协议一行一个 JSON，除 ping 外均原样转发给常驻核心进程 zeta-helper core。
 
 const (
-	serveProtocol    = 7
+	serveProtocol    = 8
 	serveIdle        = 90 * time.Second
 	coreWriteTimeout = 30 * time.Second
 	handoverWait     = 10 * time.Second

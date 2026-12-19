@@ -391,3 +391,11 @@ func (r codexRecord) ReadSubagentChunk(e *Env, offset, line int64, chunk int) (S
 	}
 	return SubagentChunk{Events: events, NextOffset: size, NextLine: lines, Reset: offset > 0}, nil
 }
+
+func (r codexRecord) FullToolResult(stepID string, maxBytes, maxLines int) (string, int, int, bool, bool, error) {
+	return codexstore.ReadFullToolResult(r.path, stepID, maxBytes, maxLines)
+}
+
+func (r codexRecord) CompactionSummary(boundaryAnchor, _ string, maxBytes int) (string, bool, bool, error) {
+	return codexstore.ReadCompactionSummary(r.path, boundaryAnchor, maxBytes)
+}

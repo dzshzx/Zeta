@@ -23,7 +23,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -58,7 +57,7 @@ import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.diffAdded
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import com.dzshzx.zeta.ui.components.isDark
-import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
+import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.FoldBlock
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderRow
@@ -70,8 +69,6 @@ import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
-import com.dzshzx.zeta.ui.components.miuix.SquircleShape
-import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.pageBlock
 import com.dzshzx.zeta.ui.components.miuix.rememberCopiedFeedback
@@ -156,8 +153,8 @@ internal fun FilePathBar(
     val colors = MiuixTheme.colorScheme
     val endPad =
         when {
-            hasCopyPath -> (inset - IconButtonSize.Mini.inset).coerceAtLeast(0.dp)
-            trailing != null -> 4.dp
+            hasCopyPath || trailing != null ->
+                (inset - IconButtonSize.Mini.inset).coerceAtLeast(0.dp)
             else -> inset
         }
     Row(
@@ -191,15 +188,37 @@ internal fun FilePathBar(
         } else {
             Spacer(Modifier.weight(1f))
         }
-        trailing?.invoke()
         if (hasCopyPath) {
-            CopyIconButton(
-                text = path,
-                size = IconButtonSize.Mini,
+            CopyPathIconButton(
+                path = path,
                 tint = colors.onSurfaceVariantSummary,
-                contentDescription = Strings.chatCopyFilePath(),
             )
         }
+        trailing?.invoke()
+    }
+}
+
+internal val copyPathButtonIcon
+    get() = MiuixSymbolIcons.Link
+
+internal val copyDiffContentButtonIcon
+    get() = MiuixSymbolIcons.Copy
+
+@Composable
+private fun CopyPathIconButton(
+    path: String,
+    tint: Color,
+) {
+    val context = LocalContext.current
+    val (copied, markCopied) = rememberCopiedFeedback(path)
+    FlatIconButton(
+        icon = if (copied) MiuixSymbolIcons.Ok else copyPathButtonIcon,
+        contentDescription = if (copied) Strings.commonCopied() else Strings.chatCopyFilePath(),
+        size = IconButtonSize.Mini,
+        tint = if (copied) MiuixTheme.colorScheme.primary else tint,
+    ) {
+        copyText(context, "path", path)
+        markCopied()
     }
 }
 
@@ -211,35 +230,17 @@ private fun DiffCopyContentButton(
 ) {
     val context = LocalContext.current
     val (copied, markCopied) = rememberCopiedFeedback(copyKey)
-    val label = if (copied) Strings.commonCopied() else Strings.chatCopyDiffContent()
-    val color = if (copied) MiuixTheme.colorScheme.primary else tint
-    Row(
-        modifier =
-            Modifier.heightIn(min = 32.dp)
-                .clip(SquircleShape(ZetaCorner.Control))
-                .clickable(role = Role.Button, onClickLabel = label) {
-                    val text = onCopyContent()
-                    if (text.isNotEmpty()) {
-                        copyText(context, "diff", text)
-                        markCopied()
-                    }
-                }
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    FlatIconButton(
+        icon = if (copied) MiuixSymbolIcons.Ok else copyDiffContentButtonIcon,
+        contentDescription = if (copied) Strings.commonCopied() else Strings.chatCopyDiffContent(),
+        size = IconButtonSize.Mini,
+        tint = if (copied) MiuixTheme.colorScheme.primary else tint,
     ) {
-        Icon(
-            imageVector = if (copied) MiuixSymbolIcons.Ok else MiuixSymbolIcons.Copy,
-            contentDescription = null,
-            modifier = Modifier.size(12.dp),
-            tint = color,
-        )
-        Text(
-            text = label,
-            style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp, lineHeight = 14.sp),
-            color = color,
-            maxLines = 1,
-        )
+        val text = onCopyContent()
+        if (text.isNotEmpty()) {
+            copyText(context, "diff", text)
+            markCopied()
+        }
     }
 }
 
@@ -344,7 +345,7 @@ fun FileChangeCard(
         FilePathBar(
             path = resolved.diff.path,
             label = kindLabel(resolved.diff),
-            showCopyPath = copyTrailing == null,
+            showCopyPath = true,
             trailing = copyTrailing,
         )
         if (resolved.diff.deferred) {
@@ -486,7 +487,10 @@ private fun HunkList(
     TextSelectionContainer(Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
             preview.head.forEachIndexed { index, hunk ->
-                if (index > 0) HunkGap(palette)
+                if (index > 0) {
+                    val gap = hunkGapLines(preview.head[index - 1], hunk, numbered)
+                    HunkGap(palette, hunkGapText(gap))
+                }
                 HunkText(hunk.lines, numbered, numberWidth, palette)
             }
             if (preview.omitted > 0) {
@@ -500,7 +504,10 @@ private fun HunkList(
                 )
             }
             preview.tail.forEachIndexed { index, hunk ->
-                if (index > 0) HunkGap(palette)
+                if (index > 0) {
+                    val gap = hunkGapLines(preview.tail[index - 1], hunk, numbered)
+                    HunkGap(palette, hunkGapText(gap))
+                }
                 HunkText(hunk.lines, numbered, numberWidth, palette)
             }
         }
@@ -681,7 +688,8 @@ private fun AnnotatedString.Builder.appendGutterLine(
     palette: DiffPalette,
 ) {
     if (numbered) {
-        val number = if (line.kind == DiffKind.Removed) line.oldLine else line.newLine
+        val number =
+            (if (line.kind == DiffKind.Removed) line.oldLine else line.newLine)?.takeIf { it > 0 }
         withStyle(SpanStyle(color = palette.number)) {
             append((number?.toString() ?: "").padStart(numberWidth))
         }
@@ -732,7 +740,9 @@ internal fun numberWidth(diff: FileDiff): Int =
     if (diff.numbered) maxLineNumber(diff.hunks).toString().length else 0
 
 private fun maxLineNumber(hunks: List<DiffHunk>): Int =
-    hunks.maxOfOrNull { hunk -> hunk.lines.maxOf { maxOf(it.oldLine ?: 0, it.newLine ?: 0) } } ?: 0
+    hunks.maxOfOrNull { hunk ->
+        hunk.lines.maxOfOrNull { maxOf(it.oldLine ?: 0, it.newLine ?: 0) } ?: 0
+    } ?: 0
 
 internal class DiffPalette(
     val added: Color,

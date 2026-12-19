@@ -54,6 +54,8 @@ type Item struct {
 	// Code、Args：notice 的种类码和参数（核心文字表的键，docs/i18n.md），有码时按界面语言出字，Text 是给不认识码时用的源语言文字。
 	Code string         `json:"code"`
 	Args map[string]any `json:"args"`
+	// Compaction：仅上下文压缩成功提示携带的轻量元信息（不含摘要正文；摘要正文经 conv.notice_detail 按需懒加载）。
+	Compaction *Compaction `json:"compaction,omitempty"`
 	// Steps：work 里的各步。
 	Steps []Step `json:"steps"`
 	// AnswerImages：answer 定稿后核心拆解好的 Markdown 图片（展示正文与按空行分组的图片列表）；无图时为 nil。
@@ -190,6 +192,41 @@ type Step struct {
 	LiveOutput bool `json:"live_output,omitempty"`
 	// ExitCode：命令非零退出时的退出码；成功、运行中或非命令步骤为 nil。
 	ExitCode *int `json:"exit_code,omitempty"`
+	// FileActivity：5 类只读文件工具（read/grep/glob/list_directory/stat）的轻量计数元数据（<120B）。
+	FileActivity *FileActivity `json:"file_activity,omitempty"`
+}
+
+// FileActivityKind 标识 5 类只读文件工具（stat 协议预留）。
+type FileActivityKind string
+
+const (
+	FileActivityRead    FileActivityKind = "read"
+	FileActivityGrep    FileActivityKind = "grep"
+	FileActivityGlob    FileActivityKind = "glob"
+	FileActivityListDir FileActivityKind = "list_directory"
+	FileActivityStat    FileActivityKind = "stat"
+)
+
+// FileActivity 是 5 类只读文件工具的轻量计数元数据（对应 helper/transcript.FileActivity）。
+type FileActivity struct {
+	Kind       FileActivityKind `json:"kind"`
+	StartLine  int              `json:"start_line,omitempty"`
+	EndLine    int              `json:"end_line,omitempty"`
+	TotalLines int              `json:"total_lines,omitempty"`
+	MatchCount int              `json:"match_count,omitempty"`
+	FileCount  int              `json:"file_count,omitempty"`
+	EntryCount int              `json:"entry_count,omitempty"`
+	Truncated  bool             `json:"truncated,omitempty"`
+}
+
+// Compaction 是上下文压缩成功提示携带的轻量元信息（对应 helper/transcript.Compaction）。
+type Compaction struct {
+	Trigger                  string `json:"trigger,omitempty"`
+	PreTokens                *int64 `json:"pre_tokens,omitempty"`
+	PostTokens               *int64 `json:"post_tokens,omitempty"`
+	PostTokensExcludesSystem bool   `json:"post_tokens_excludes_system,omitempty"`
+	CoveredTurns             int    `json:"covered_turns,omitempty"`
+	HasSummary               bool   `json:"has_summary,omitempty"`
 }
 
 // LivePreview 是还在想的这一步折叠起来时露出的最新一句，已去掉 Markdown 标记；想完了或不是思考时为空。
@@ -415,6 +452,49 @@ func (d *Diff) EstimateBytes() int {
 // Hunk 是一段连续的改动连同上下文。
 type Hunk struct {
 	Lines []Line `json:"lines"`
+}
+
+// HunkGapLines 计算两个相邻 hunk 之间被省略的未改动行数（跨端纯函数）：
+// 仅在 numbered 为真时计算；优先用新文件行号（New），若任一段为纯删除 hunk（无 New>0 行）则回退旧文件行号（Old）。
+func HunkGapLines(prev, next Hunk, numbered bool) int {
+	if !numbered || len(prev.Lines) == 0 || len(next.Lines) == 0 {
+		return 0
+	}
+	prevNew := 0
+	for i := len(prev.Lines) - 1; i >= 0; i-- {
+		if prev.Lines[i].New > 0 {
+			prevNew = prev.Lines[i].New
+			break
+		}
+	}
+	nextNew := 0
+	for i := 0; i < len(next.Lines); i++ {
+		if next.Lines[i].New > 0 {
+			nextNew = next.Lines[i].New
+			break
+		}
+	}
+	if prevNew > 0 && nextNew > 0 {
+		return max(nextNew-prevNew-1, 0)
+	}
+	prevOld := 0
+	for i := len(prev.Lines) - 1; i >= 0; i-- {
+		if prev.Lines[i].Old > 0 {
+			prevOld = prev.Lines[i].Old
+			break
+		}
+	}
+	nextOld := 0
+	for i := 0; i < len(next.Lines); i++ {
+		if next.Lines[i].Old > 0 {
+			nextOld = next.Lines[i].Old
+			break
+		}
+	}
+	if prevOld > 0 && nextOld > 0 {
+		return max(nextOld-prevOld-1, 0)
+	}
+	return 0
 }
 
 // LineKind 是对比里一行的种类。

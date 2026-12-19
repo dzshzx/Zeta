@@ -1,0 +1,183 @@
+package com.dzshzx.zeta.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ToolDetailCacheTest {
+    @Test
+    fun defaultMaxBytesIs8MiB() {
+        assertEquals(8L * 1024L * 1024L, ToolDetailCache.DEFAULT_MAX_BYTES)
+        val cache = ToolDetailCache()
+        assertEquals(8L * 1024L * 1024L, cache.maxBytes)
+    }
+
+    @Test
+    fun fullKeyIsolatesL2PreviewFromL3FullDetail() {
+        val cache = ToolDetailCache()
+        val l2Key =
+            ToolDetailCacheKey(
+                langTag = "zh-Hans",
+                subagentId = "",
+                stepId = "read-1",
+                promptId = "",
+                resultInDetail = true,
+                detailVer = "v1",
+                full = false,
+            )
+        val l3Key = l2Key.copy(full = true)
+
+        val l2Data = ToolDetailData(text = "clipped preview\n…", truncated = true)
+        val l3Data =
+            ToolDetailData(
+                text = "full 2000-line file content",
+                truncated = false,
+                totalLines = 2000,
+                totalBytes = 80_000,
+            )
+
+        cache.put(l2Key, l2Data)
+        assertEquals(l2Data, cache.get(l2Key))
+        assertNull("L3 key must not read L2 cached preview", cache.get(l3Key))
+
+        cache.put(l3Key, l3Data)
+        assertEquals(l2Data, cache.get(l2Key))
+        assertEquals(l3Data, cache.get(l3Key))
+        assertEquals(2, cache.entryCount)
+    }
+
+    @Test
+    fun lruEvictsLeastRecentlyUsedWhenExceedingByteBudget() {
+        val sample = ToolDetailData(text = "x".repeat(100))
+        val entryBytes = ToolDetailCache.estimateBytes(sample)
+        // Budget fits at most 2 entries, not 3.
+        val cache = ToolDetailCache(maxBytes = entryBytes * 2 + 10)
+
+        val k1 = ToolDetailCacheKey("zh-Hans", "", "s1", "", full = false)
+        val k2 = ToolDetailCacheKey("zh-Hans", "", "s2", "", full = false)
+        val k3 = ToolDetailCacheKey("zh-Hans", "", "s3", "", full = false)
+
+        cache.put(k1, sample.copy(text = "1".repeat(100)))
+        cache.put(k2, sample.copy(text = "2".repeat(100)))
+        assertEquals(2, cache.entryCount)
+
+        // Touch k1 so k2 becomes the least recently used entry.
+        assertNotNull(cache.get(k1))
+
+        cache.put(k3, sample.copy(text = "3".repeat(100)))
+        assertEquals(2, cache.entryCount)
+        assertTrue(cache.sizeBytes <= cache.maxBytes)
+        assertNotNull("k1 was recently accessed and should remain", cache.get(k1))
+        assertNull("k2 was LRU and should be evicted", cache.get(k2))
+        assertNotNull("k3 was newly inserted and should remain", cache.get(k3))
+
+        cache.clear()
+        assertEquals(0, cache.entryCount)
+        assertEquals(0L, cache.sizeBytes)
+    }
+
+    @Test
+    fun oversizedEntryDoesNotEvictExistingEntriesOrExceedBudget() {
+        val small = ToolDetailData(text = "a".repeat(20))
+        val smallBytes = ToolDetailCache.estimateBytes(small)
+        val cache = ToolDetailCache(maxBytes = smallBytes * 2)
+        val k1 = ToolDetailCacheKey("en", "", "s1", "")
+        cache.put(k1, small)
+
+        val huge = ToolDetailData(text = "z".repeat(2000))
+        val kHuge = ToolDetailCacheKey("en", "", "huge", "", full = true)
+        cache.put(kHuge, huge)
+
+        assertNull(cache.get(kHuge))
+        assertEquals(small, cache.get(k1))
+        assertEquals(smallBytes, cache.sizeBytes)
+    }
+
+    @Test
+    fun fileActivityAndCompactionRoundTripThroughChatItemJson() {
+        val kinds =
+            listOf(
+                FileActivity(
+                    kind = FileActivityKind.Read,
+                    startLine = 10,
+                    endLine = 40,
+                    totalLines = 200,
+                    truncated = true,
+                ),
+                FileActivity(
+                    kind = FileActivityKind.Grep,
+                    matchCount = 12,
+                    fileCount = 3,
+                ),
+                FileActivity(
+                    kind = FileActivityKind.Glob,
+                    fileCount = 8,
+                    truncated = true,
+                ),
+                FileActivity(
+                    kind = FileActivityKind.ListDirectory,
+                    entryCount = 15,
+                ),
+                FileActivity(
+                    kind = FileActivityKind.Stat,
+                    totalLines = 50,
+                ),
+            )
+        val steps = kinds.mapIndexed { idx, fa ->
+            ToolStep(
+                id = "fa-$idx",
+                name = "Tool$idx",
+                input = null,
+                status = ToolStatus.Success,
+                result = null,
+                look =
+                    ToolLook(
+                        icon = if (fa.kind == FileActivityKind.ListDirectory) "folder" else "file",
+                        title = "Step $idx",
+                        path = "/w/file$idx.kt",
+                        fileActivity = fa,
+                    ),
+            )
+        }
+        val work = WorkItem("w-fa", steps)
+        val decodedWork = chatItemOf(chatItemJson(work)) as WorkItem
+        assertEquals(kinds, decodedWork.steps.map { (it as ToolStep).look.fileActivity })
+
+        val compaction =
+            Compaction(
+                trigger = "auto",
+                preTokens = 148_200L,
+                postTokens = 21_400L,
+                postTokensExcludesSystem = true,
+                coveredTurns = 14,
+                hasSummary = true,
+            )
+        val okNotice =
+            NoticeItem(
+                id = "n-compact-ok",
+                text = "已自动压缩上下文",
+                error = false,
+                code = NoticeCode.AUTO_COMPACTED,
+                compaction = compaction,
+            )
+        val decodedNotice = chatItemOf(chatItemJson(okNotice)) as NoticeItem
+        assertTrue(decodedNotice.isCompaction)
+        assertEquals(compaction, decodedNotice.compaction)
+
+        val errNotice =
+            NoticeItem(
+                id = "n-compact-err",
+                text = "压缩失败",
+                error = true,
+                code = NoticeCode.COMPACTED,
+                compaction = compaction,
+            )
+        assertFalse(
+            "failed notice must never be treated as success compaction capsule",
+            errNotice.isCompaction,
+        )
+    }
+}

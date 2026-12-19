@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.dzshzx.zeta.core.ActionConfirm
+import com.dzshzx.zeta.core.NoticeItem
 import com.dzshzx.zeta.core.UserPrompt
 
 enum class StatusSheetTab {
@@ -36,6 +37,8 @@ sealed interface ChatOverlay {
     data object HostCpu : ChatOverlay
 
     data class StatusSheet(val initialTab: StatusSheetTab) : ChatOverlay
+
+    data class Compaction(val notice: NoticeItem) : ChatOverlay
 
     data object AgentDisplayViewer : ChatOverlay
 }
@@ -93,6 +96,12 @@ class ChatFlowState(private val remoteCwdKeys: RemoteCwdKeyCounter = RemoteCwdKe
         overlay = ChatOverlay.StatusSheet(tab)
     }
 
+    fun openCompaction(notice: NoticeItem) {
+        if (notice.isCompaction && !notice.error) {
+            overlay = ChatOverlay.Compaction(notice)
+        }
+    }
+
     fun openAgentDisplayViewer() {
         overlay = ChatOverlay.AgentDisplayViewer
     }
@@ -142,6 +151,7 @@ class ChatFlowState(private val remoteCwdKeys: RemoteCwdKeyCounter = RemoteCwdKe
             ChatOverlay.McpPanel -> if (mcpAvailable) current else ChatOverlay.None
             ChatOverlay.LaunchOptions -> if (usable) current else ChatOverlay.None
             is ChatOverlay.StatusSheet,
+            is ChatOverlay.Compaction,
             ChatOverlay.AgentDisplayViewer -> if (suppressed) ChatOverlay.None else current
             else -> current
         }

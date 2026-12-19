@@ -59,6 +59,8 @@ type Item struct {
 	// notice：核心文字表里的种类码和参数（docs/i18n.md），客户端按自己的语言出字；Text 是源语言。
 	Code string         `json:"code,omitempty"`
 	Args map[string]any `json:"args,omitempty"`
+	// Compaction：仅上下文压缩成功提示携带的轻量元信息（不含摘要正文；摘要正文经 conv.notice_detail 按需懒加载）。
+	Compaction *Compaction `json:"compaction,omitempty"`
 
 	Steps []*Step `json:"steps,omitempty"` // work
 
@@ -78,6 +80,23 @@ type Round struct {
 	Rewindable bool
 	Forkable   bool
 	Last       string
+}
+
+// SetCompactionSummary 在实时流收到 isCompactSummary 时回填摘要并推进条目修订号，仅核心内部使用。
+func (it *Item) SetCompactionSummary(summary, summaryAnchor string) bool {
+	if it == nil || it.Compaction == nil {
+		return false
+	}
+	changed := !it.Compaction.HasSummary
+	it.Compaction.Summary = summary
+	it.Compaction.HasSummary = true
+	if summaryAnchor != "" {
+		it.Compaction.SummaryAnchor = summaryAnchor
+	}
+	if changed {
+		touch(it)
+	}
+	return changed
 }
 
 // SetTurnID 记下用户消息所属的稳定轮次标识；变了才推进修订号以便增量推送。
@@ -197,7 +216,29 @@ type Step struct {
 	agent string
 	// exitCode 是命令步骤的结构化退出码源字段（来自 ToolUseResult 或 finishShell），与 Patch/agent 同级避免 derive 重建 Look 时丢失。
 	exitCode *int
+	// fileMeta 是文件工具的截断前富计数源字段（来自 ToolUseResult），与 Patch/exitCode 同级仅核心内部使用。
+	fileMeta *ToolUseResult
 	rev      int
+}
+
+// Compaction 是上下文压缩成功提示携带的轻量元信息（不含摘要 Markdown 正文，正文经 conv.notice_detail 懒加载）。
+type Compaction struct {
+	// Trigger 是触发方式（"auto" / "manual"），未知时为空。
+	Trigger string `json:"trigger,omitempty"`
+	// PreTokens 是压缩前的实测上下文 token 数；未知时为 nil。
+	PreTokens *int64 `json:"pre_tokens,omitempty"`
+	// PostTokens 是压缩后的 token 数；Claude Code 此值不含系统提示和工具定义（PostTokensExcludesSystem 为真）。
+	PostTokens *int64 `json:"post_tokens,omitempty"`
+	// PostTokensExcludesSystem 为真表示 PostTokens 不含系统提示与工具定义，界面展示须标注以免误解。
+	PostTokensExcludesSystem bool `json:"post_tokens_excludes_system,omitempty"`
+	// CoveredTurns 是本次压缩覆盖的历史对话轮数（跨分页统计）；未知时为 0。
+	CoveredTurns int `json:"covered_turns,omitempty"`
+	// HasSummary 为真表示可经 conv.notice_detail 拉取本次压缩的 Markdown 摘要正文。
+	HasSummary bool `json:"has_summary,omitempty"`
+	// Anchor、SummaryAnchor、Summary 仅核心内部用于精准回读与防止多次压缩串台，不随 conv.items 下发。
+	Anchor        string `json:"-"`
+	SummaryAnchor string `json:"-"`
+	Summary       string `json:"-"`
 }
 
 // Rev 返回这步被归约器改动过的次数。

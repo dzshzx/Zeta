@@ -20,4 +20,8 @@ var (
 	iconForward   = widget.IconForward
 	iconImage     = widget.IconImage
 	iconPhone     = widget.IconPhone
+	iconSettings  = widget.IconSettings
+	iconInfo      = widget.IconInfo
+	iconClipboard = widget.IconCopy
+	iconDelete    = widget.IconDelete
 )

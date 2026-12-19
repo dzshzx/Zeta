@@ -16043,4 +16043,249 @@ object Strings {
      * Codex 工具预算卡片中重新探测各 MCP 服务器工具数的按钮。
      */
     fun mcpBudgetRefresh(): String = catalog.say("mcpBudgetRefresh")
+
+    /**
+     * 「查看压缩摘要」
+     *
+     * 上下文压缩成功胶囊的点击读屏说明：打开压缩摘要面板。
+     */
+    fun compactionViewDetails(): String = catalog.say("compactionViewDetails")
+
+    /**
+     * 「上下文压缩」
+     *
+     * 上下文压缩详情底部面板的标题。
+     */
+    fun compactionSheetTitle(): String = catalog.say("compactionSheetTitle")
+
+    /**
+     * 「触发方式」
+     *
+     * 上下文压缩详情面板里触发方式字段的标签。
+     */
+    fun compactionTrigger(): String = catalog.say("compactionTrigger")
+
+    /**
+     * 「自动」
+     *
+     * 上下文压缩由系统自动触发时的标签。
+     */
+    fun compactionTriggerAuto(): String = catalog.say("compactionTriggerAuto")
+
+    /**
+     * 「手动」
+     *
+     * 上下文压缩由用户手动触发时的标签。
+     */
+    fun compactionTriggerManual(): String = catalog.say("compactionTriggerManual")
+
+    /**
+     * 「覆盖轮数」
+     *
+     * 上下文压缩详情面板里本次压缩覆盖历史轮数字段的标签。
+     */
+    fun compactionCoveredTurns(): String = catalog.say("compactionCoveredTurns")
+
+    /**
+     * 「压缩前」
+     *
+     * 上下文压缩详情面板里压缩前上下文 Token 数标签。
+     */
+    fun compactionPreTokens(): String = catalog.say("compactionPreTokens")
+
+    /**
+     * 「压缩后」
+     *
+     * 上下文压缩详情面板里压缩后上下文 Token 数标签。
+     */
+    fun compactionPostTokens(): String = catalog.say("compactionPostTokens")
+
+    /**
+     * 「压缩后 Token 数不含系统提示词与工具定义」
+     *
+     * 当压缩后 Token 统计不含系统提示词与工具定义时的说明。
+     */
+    fun compactionPostExcludesSystem(): String = catalog.say("compactionPostExcludesSystem")
+
+    /**
+     * 「压缩摘要」
+     *
+     * 上下文压缩详情面板里摘要正文分组的标题。
+     */
+    fun compactionSummaryTitle(): String = catalog.say("compactionSummaryTitle")
+
+    /**
+     * 「正在读取压缩摘要…」
+     *
+     * 上下文压缩详情面板懒加载摘要正文时的占位提示。
+     */
+    fun compactionSummaryLoading(): String = catalog.say("compactionSummaryLoading")
+
+    /**
+     * 「本次压缩未保存可读取的摘要详情。」
+     *
+     * 旧记录或无摘要锚点时上下文压缩详情面板的降级提示。
+     */
+    fun compactionSummaryUnavailable(): String = catalog.say("compactionSummaryUnavailable")
+
+    /**
+     * 「摘要过长，已截取前 64 KiB 显示。」
+     *
+     * 压缩摘要超过 64 KiB 上限被截断时的提示。
+     */
+    fun compactionSummaryTruncated(): String = catalog.say("compactionSummaryTruncated")
+
+    /**
+     * 「读取压缩摘要失败，请稍后重试。」
+     *
+     * 懒加载上下文压缩摘要失败时的提示。
+     */
+    fun compactionSummaryLoadFailed(): String = catalog.say("compactionSummaryLoadFailed")
+
+    /**
+     * 「{count} 行」
+     *
+     * 只读文件工具 L1 徽标与元数据里的行数统计。
+     */
+    fun fileActivityLines(count: Int): String = catalog.say("fileActivityLines", mapOf("count" to count))
+
+    /**
+     * 「{count} 处」
+     *
+     * 内容搜索工具 L1 徽标里的命中次数统计。
+     */
+    fun fileActivityMatches(count: Int): String = catalog.say("fileActivityMatches", mapOf("count" to count))
+
+    /**
+     * 「{matches} 处 · {files} 文件」
+     *
+     * 内容搜索工具 L1 徽标里的命中次数与文件数统计。
+     */
+    fun fileActivityMatchesInFiles(matches: Int, files: Int): String = catalog.say("fileActivityMatchesInFiles", mapOf("matches" to matches, "files" to files))
+
+    /**
+     * 「{count} 个文件」
+     *
+     * 文件查找或搜索工具 L1 徽标里的文件数统计。
+     */
+    fun fileActivityFiles(count: Int): String = catalog.say("fileActivityFiles", mapOf("count" to count))
+
+    /**
+     * 「{count} 项」
+     *
+     * 目录列举工具 L1 徽标里的条目数统计。
+     */
+    fun fileActivityEntries(count: Int): String = catalog.say("fileActivityEntries", mapOf("count" to count))
+
+    /**
+     * 「第 {start}–{end} 行」
+     *
+     * 读文件卡片与面板头部的起止行号范围。
+     */
+    fun fileActivityLineRange(start: Int, end: Int): String = catalog.say("fileActivityLineRange", mapOf("start" to start, "end" to end))
+
+    /**
+     * 「第 {start}–{end} / {total} 行」
+     *
+     * 读文件卡片与面板头部的起止行号与总行数。
+     */
+    fun fileActivityLineRangeOf(start: Int, end: Int, total: Int): String = catalog.say("fileActivityLineRangeOf", mapOf("start" to start, "end" to end, "total" to total))
+
+    /**
+     * 「查看完整内容」
+     *
+     * 文件工具 L2 预览卡片底部打开 L3 全量检视面板的入口。
+     */
+    fun fileActivityViewFull(): String = catalog.say("fileActivityViewFull")
+
+    /**
+     * 「打开原文件」
+     *
+     * 读文件工具 L2 卡片与 L3 面板一键直达文件预览页的按钮。
+     */
+    fun fileActivityOpenFile(): String = catalog.say("fileActivityOpenFile")
+
+    /**
+     * 「复制内容」
+     *
+     * 文件工具 L3 全量检视面板复制详情正文的按钮。
+     */
+    fun fileActivityCopyContent(): String = catalog.say("fileActivityCopyContent")
+
+    /**
+     * 「无内容」
+     *
+     * 文件工具结果为空时的占位文案。
+     */
+    fun fileActivityEmpty(): String = catalog.say("fileActivityEmpty")
+
+    /**
+     * 「未找到匹配项」
+     *
+     * 搜索或查找文件工具命中数为 0 时的占位文案。
+     */
+    fun fileActivityNoMatches(): String = catalog.say("fileActivityNoMatches")
+
+    /**
+     * 「内容过长，已按上限截取前段显示」
+     *
+     * 文件工具 L2/L3 展示被截断且未知总行数时的提示。
+     */
+    fun fileActivityTruncatedNote(): String = catalog.say("fileActivityTruncatedNote")
+
+    /**
+     * 「内容过长，已截取显示（共 {lines} 行）」
+     *
+     * 文件工具 L3 全量检视超过上限截断且已知总行数时的提示。
+     */
+    fun fileActivityTruncatedSummary(lines: Int): String = catalog.say("fileActivityTruncatedSummary", mapOf("lines" to lines))
+
+    /**
+     * 「另有 {lines} 行」
+     *
+     * 文件工具预览卡片底部提示完整内容中还有更多行。
+     */
+    fun fileActivityMoreLines(lines: Int): String = catalog.say("fileActivityMoreLines", mapOf("lines" to lines))
+
+    /**
+     * 「读取详情失败，请稍后重试」
+     *
+     * 文件工具 L3 全量检视拉取详情失败时的提示。
+     */
+    fun fileActivityLoadFailed(): String = catalog.say("fileActivityLoadFailed")
+
+    /**
+     * 「读取文件」
+     *
+     * read 文件工具 L2/L3 头部类别标签。
+     */
+    fun fileActivityKindRead(): String = catalog.say("fileActivityKindRead")
+
+    /**
+     * 「搜索内容」
+     *
+     * grep 文件工具 L2/L3 头部类别标签。
+     */
+    fun fileActivityKindGrep(): String = catalog.say("fileActivityKindGrep")
+
+    /**
+     * 「查找文件」
+     *
+     * glob 文件工具 L2/L3 头部类别标签。
+     */
+    fun fileActivityKindGlob(): String = catalog.say("fileActivityKindGlob")
+
+    /**
+     * 「目录列表」
+     *
+     * list_directory 文件工具 L2/L3 头部类别标签。
+     */
+    fun fileActivityKindListDir(): String = catalog.say("fileActivityKindListDir")
+
+    /**
+     * 「文件信息」
+     *
+     * stat 文件工具 L2/L3 头部类别标签。
+     */
+    fun fileActivityKindStat(): String = catalog.say("fileActivityKindStat")
 }

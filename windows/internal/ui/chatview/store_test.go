@@ -856,3 +856,110 @@ func TestImageStoreSizelessSVGDoesNotPolluteChatEntry(t *testing.T) {
 		t.Fatalf("无尺寸 SVG 应命中缓存不重拉：calls=%d want=1", got)
 	}
 }
+
+func TestToolDetailStoreFullKeyIsolationAndByteBudget(t *testing.T) {
+	// 1. 默认预算为 16 MiB，Full=false 与 Full=true 键严格隔离不互相污染。
+	defStore := NewToolDetailStore(0)
+	if got := defStore.BudgetBytes(); got != 16<<20 {
+		t.Fatalf("默认预算 = %d，期望 %d (16 MiB)", got, 16<<20)
+	}
+
+	previewKey := ToolDetailKey{Scope: "h|s1|", StepID: "st-read", Locale: "zh-CN", ResultInDetail: true, DetailVer: "v1", Full: false}
+	fullKey := ToolDetailKey{Scope: "h|s1|", StepID: "st-read", Locale: "zh-CN", ResultInDetail: true, DetailVer: "v1", Full: true}
+
+	if !defStore.PutDetail(previewKey, ToolDetailValue{Text: "preview-6k", Head: "head-l2", Truncated: true}) {
+		t.Fatal("写入 L2 预览失败")
+	}
+	if _, ok := defStore.Get(fullKey); ok {
+		t.Fatal("Full=false 缓存不应命中 Full=true 查询（L2 污染了 L3）")
+	}
+
+	fullBody := strings.Repeat("A", 200<<10) // 200 KiB
+	if !defStore.PutDetail(fullKey, ToolDetailValue{
+		Text:       fullBody,
+		Head:       "head-l3",
+		Truncated:  true,
+		TotalLines: 3200,
+		TotalBytes: 310 << 10,
+	}) {
+		t.Fatal("写入 L3 全量详情失败")
+	}
+	if defStore.Len() != 2 {
+		t.Fatalf("期望 L2 与 L3 各自独立占槽，实际 Len=%d", defStore.Len())
+	}
+	if used := defStore.UsedBytes(); used < int64(len(fullBody)) {
+		t.Fatalf("UsedBytes 未计入 L3 全量正文：used=%d body=%d", used, len(fullBody))
+	}
+
+	gotPreview, ok := defStore.Get(previewKey)
+	if !ok || gotPreview.Text != "preview-6k" || gotPreview.Head != "head-l2" {
+		t.Fatalf("L2 缓存被 L3 污染：ok=%v got=%+v", ok, gotPreview)
+	}
+	gotFull, ok := defStore.Get(fullKey)
+	if !ok || len(gotFull.Text) != len(fullBody) || gotFull.Head != "head-l3" || !gotFull.Truncated || gotFull.TotalLines != 3200 || gotFull.TotalBytes != 310<<10 {
+		t.Fatalf("L3 全量缓存字段不完整：ok=%v len=%d meta=%+v", ok, len(gotFull.Text), gotFull)
+	}
+
+	// 2. 小预算下，大体积 Full=true 条目按字节准确计费并触发 LRU 淘汰。
+	small := NewToolDetailStore(1024)
+	kA := ToolDetailKey{Scope: "h|s1|", StepID: "a", Locale: "zh-CN", Full: true}
+	kB := ToolDetailKey{Scope: "h|s1|", StepID: "b", Locale: "zh-CN", Full: true}
+	kC := ToolDetailKey{Scope: "h|s1|", StepID: "c", Locale: "zh-CN", Full: true}
+	if !small.PutDetail(kA, ToolDetailValue{Text: strings.Repeat("a", 300), Head: strings.Repeat("h", 50)}) {
+		t.Fatal("写入 kA 失败")
+	}
+	if !small.PutDetail(kB, ToolDetailValue{Text: strings.Repeat("b", 300), Head: strings.Repeat("h", 50)}) {
+		t.Fatal("写入 kB 失败")
+	}
+	if !small.PutDetail(kC, ToolDetailValue{Text: strings.Repeat("c", 300), Head: strings.Repeat("h", 50)}) {
+		t.Fatal("写入 kC 失败")
+	}
+	if _, ok := small.Get(kA); ok {
+		t.Fatal("超预算后最久未用的 Full=true 条目 kA 应被 LRU 淘汰")
+	}
+	if small.UsedBytes() > 1024 {
+		t.Fatalf("淘汰后仍超过预算：used=%d", small.UsedBytes())
+	}
+
+	// 3. Chat L2 展开经 LoadToolDetailFull 时显式传 full=false，仅写入 Full=false 槽。
+	store := NewToolDetailStore(1 << 20)
+	var mu sync.Mutex
+	var seenFull []bool
+	var seenLocale string
+	ch := New()
+	ch.ToolDetails = store
+	ch.ToolDetailScope = func() string { return "box|s-full|" }
+	ch.LoadToolDetailFull = func(stepID, locale string, full bool) (ToolDetailValue, error) {
+		mu.Lock()
+		seenFull = append(seenFull, full)
+		seenLocale = locale
+		mu.Unlock()
+		return ToolDetailValue{Text: "1→hello world", Truncated: false}, nil
+	}
+	ch.SetItems(decodeItems(t, `[{"kind":"work","id":"wk-r","steps":[
+		{"kind":"tool","id":"read-1","name":"Read","title":"读 main.go","icon":"code","path":"/w/main.go","status":"success","has_detail":true,"result_in_detail":true,"detail_ver":"v1","file_activity":{"kind":"read","start_line":1,"end_line":1,"total_lines":1}}
+	]}]`))
+	ch.flag("step:read-1", false).Set(true)
+	_ = renderOneFrame(t, ch, 800, 900)
+	ch.detailPending.Wait()
+	tt := renderOneFrame(t, ch, 800, 900)
+	if !tt.HasText("hello world") {
+		t.Fatalf("L2 预览未渲染正文：%q", tt.Texts())
+	}
+	mu.Lock()
+	gotFlags := slices.Clone(seenFull)
+	gotLocale := seenLocale
+	mu.Unlock()
+	if len(gotFlags) != 1 || gotFlags[0] != false {
+		t.Fatalf("L2 应仅以 full=false 请求详情，实际：%v", gotFlags)
+	}
+	l2Key := ToolDetailKey{Scope: "box|s-full|", StepID: "read-1", Locale: gotLocale, ResultInDetail: true, DetailVer: "v1", Full: false}
+	l3Key := l2Key
+	l3Key.Full = true
+	if _, ok := store.Get(l2Key); !ok {
+		t.Fatalf("L2 详情应写入 Full=false 缓存槽 (locale=%q)", gotLocale)
+	}
+	if _, ok := store.Get(l3Key); ok {
+		t.Fatal("L2 详情不应写入 Full=true 缓存槽")
+	}
+}

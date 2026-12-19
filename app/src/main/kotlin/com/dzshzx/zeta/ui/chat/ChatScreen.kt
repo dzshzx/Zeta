@@ -35,6 +35,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.NoticeItem
 import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.core.userTurns
 import com.dzshzx.zeta.i18n.Strings
@@ -392,6 +393,7 @@ private fun ConversationBody(
     DisposableEffect(backToBottom) { onDispose { backToBottom.visible = false } }
     val showEmpty = !conversation.loadingHistory && !hasItems
     val openUsage = remember(flow) { flow::openUsage }
+    val openCompaction = remember(flow) { flow::openCompaction }
     ChatBottomAwareLayout(
         modifier = Modifier.fillMaxSize().findViewport(find),
         topPadding = padding.calculateTopPadding(),
@@ -425,6 +427,7 @@ private fun ConversationBody(
                 markdownCache = markdownCache,
                 openSubagent = openSubagent,
                 openUsage = openUsage,
+                openCompaction = openCompaction,
                 listState = listState,
                 padding = padding,
                 bottomBarHeightPx = measuredBottomHeightPx,
@@ -555,6 +558,7 @@ private fun ConversationMessagesLayer(
     markdownCache: StreamingMarkdownStateCache,
     openSubagent: (String) -> Unit,
     openUsage: () -> Unit,
+    openCompaction: (NoticeItem) -> Unit,
     listState: LazyListState,
     padding: PaddingValues,
     bottomBarHeightPx: Int,
@@ -591,6 +595,7 @@ private fun ConversationMessagesLayer(
             markdownCache,
             openSubagent,
             openUsage,
+            openCompaction,
         ) {
             ChatRows(
                 conversation,
@@ -601,6 +606,7 @@ private fun ConversationMessagesLayer(
                 markdownCache,
                 openSubagent,
                 openUsage,
+                openCompaction = openCompaction,
                 bottomBarHeightPx = { currentBottomBarHeightPx.value },
             )
         }

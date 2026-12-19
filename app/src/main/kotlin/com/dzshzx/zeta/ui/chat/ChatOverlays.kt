@@ -15,6 +15,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Conversation
+import com.dzshzx.zeta.core.NoticeItem
 import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.hub.RemoteDirPickerMode
 import com.dzshzx.zeta.i18n.Strings
@@ -118,6 +119,16 @@ internal fun ChatScreenSheets(
             }
         },
         onDismissRequest = { flow.dismissIf<ChatOverlay.StatusSheet>() },
+    )
+    val compactionNotice =
+        (visible as? ChatOverlay.Compaction)?.notice?.let { clicked ->
+            conversation.messageRows.firstOrNull { it is NoticeItem && it.id == clicked.id }
+                as? NoticeItem ?: clicked
+        }
+    CompactionSheet(
+        notice = compactionNotice,
+        conversation = conversation,
+        onDismissRequest = { flow.dismissIf<ChatOverlay.Compaction>() },
     )
     val phoneTools = conversation.phoneTools
     if (visible is ChatOverlay.AgentDisplayViewer && phoneTools != null) {

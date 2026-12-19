@@ -2,6 +2,7 @@ package chatview
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -102,4 +103,99 @@ func displayLine(text string) string {
 func hunkRange(header string) (at [4]int, ok bool) {
 	_, err := fmt.Sscanf(header, "@@ -%d,%d +%d,%d @@", &at[0], &at[1], &at[2], &at[3])
 	return at, err == nil
+}
+
+// hasDiffLines 报告对比里是否已有可展示或可复制的改动行。
+func hasDiffLines(d *items.Diff) bool {
+	if d == nil || d.Deferred {
+		return false
+	}
+	for _, h := range d.Hunks {
+		if len(h.Lines) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// diffCopyText 拼出不含行号与文件头的纯改动文本，便于一键复制到剪贴板。
+func diffCopyText(d *items.Diff) string {
+	if !hasDiffLines(d) {
+		return ""
+	}
+	var b strings.Builder
+	written := 0
+	for _, h := range d.Hunks {
+		if len(h.Lines) == 0 {
+			continue
+		}
+		if written > 0 {
+			b.WriteString("\n\n")
+		}
+		for i, l := range h.Lines {
+			if i > 0 {
+				b.WriteByte('\n')
+			}
+			switch l.Kind {
+			case items.Added:
+				b.WriteByte('+')
+			case items.Removed:
+				b.WriteByte('-')
+			default:
+				b.WriteByte(' ')
+			}
+			b.WriteString(l.Text)
+		}
+		written++
+	}
+	return b.String()
+}
+
+// hunkFirstLine 返回一段改动在文件里的起始行号：优先用新文件行号，纯删除 hunk 回退旧文件行号。
+func hunkFirstLine(h items.Hunk) int {
+	for _, l := range h.Lines {
+		if l.New > 0 {
+			return l.New
+		}
+	}
+	for _, l := range h.Lines {
+		if l.Old > 0 {
+			return l.Old
+		}
+	}
+	return 0
+}
+
+// hunkSectionIndex 从 mygo SetPatch 生成的 "@@ -a,b +c,d @@ <idx>" 分隔条标题里取回段下标。
+func hunkSectionIndex(header string) (int, bool) {
+	const marker = " @@ "
+	pos := strings.LastIndex(header, marker)
+	if pos < 0 {
+		return 0, false
+	}
+	idx, err := strconv.Atoi(strings.TrimSpace(header[pos+len(marker):]))
+	return idx, err == nil
+}
+
+// hunkSeparatorText 计算第 idx 段改动上方分隔条的文字：
+// 首段带 firstOmitted 时显示预览省略行数；相邻两段经 items.HunkGapLines 计算真实省略行数（numbered 守卫 + 纯删除 hunk 回退 oldLine）；
+// 其余带真实行号时显示起始行号（纯删除 hunk 回退旧行号），无真实行号时显示 "⋯"。
+func hunkSeparatorText(shown []items.Hunk, idx int, numbered bool, firstOmitted int) string {
+	if idx == 0 && firstOmitted > 0 {
+		return locales.ChatOmittedLines(firstOmitted)
+	}
+	if idx > 0 && idx < len(shown) {
+		if gap := items.HunkGapLines(shown[idx-1], shown[idx], numbered); gap > 0 {
+			return locales.ChatOmittedLines(gap)
+		}
+	}
+	if !numbered {
+		return "⋯"
+	}
+	if idx >= 0 && idx < len(shown) {
+		if line := hunkFirstLine(shown[idx]); line > 0 {
+			return locales.ChatHunkLine(line)
+		}
+	}
+	return "⋯"
 }

@@ -40,9 +40,23 @@ type (
 	}
 	// ToolDetailReply 是 tool.detail 的应答：携带文本详情与（可选）完整 Diff。
 	ToolDetailReply struct {
-		Text string      `json:"text"`
-		Head string      `json:"head,omitempty"`
-		Diff *items.Diff `json:"diff,omitempty"`
+		Text       string      `json:"text"`
+		Head       string      `json:"head,omitempty"`
+		Diff       *items.Diff `json:"diff,omitempty"`
+		Truncated  bool        `json:"truncated,omitempty"`
+		TotalLines int         `json:"total_lines,omitempty"`
+		TotalBytes int         `json:"total_bytes,omitempty"`
+	}
+	// NoticeDetailReply 是 notice.detail 的应答：携带懒加载压缩摘要 Markdown 与统计元信息。
+	NoticeDetailReply struct {
+		Summary                  string `json:"summary,omitempty"`
+		Available                bool   `json:"available"`
+		Truncated                bool   `json:"truncated,omitempty"`
+		Trigger                  string `json:"trigger,omitempty"`
+		PreTokens                *int64 `json:"pre_tokens,omitempty"`
+		PostTokens               *int64 `json:"post_tokens,omitempty"`
+		PostTokensExcludesSystem bool   `json:"post_tokens_excludes_system,omitempty"`
+		CoveredTurns             int    `json:"covered_turns,omitempty"`
 	}
 )
 

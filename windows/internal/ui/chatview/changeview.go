@@ -2,6 +2,7 @@ package chatview
 
 import (
 	"strconv"
+	"time"
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
@@ -24,6 +25,7 @@ type changeView struct {
 	diff     *editor.DiffState // 整份，或预览的头几行
 	tail     *editor.DiffState // 预览的尾几行；没省掉行时为空
 	full     bool              // diff 画的是整份
+	copiedAt time.Time
 }
 
 func (ch *Chat) changeView(s items.Step) *changeView {
@@ -91,14 +93,14 @@ func emptyDiffState(numbered bool) *editor.DiffState {
 
 func newDiffState(shown []items.Hunk, numbered bool) *editor.DiffState {
 	d := emptyDiffState(numbered)
-	d.RenderSeparator = func(sep ui.Element, s *editor.DiffSeparator) {
-		hunkGap(sep, hunkGapText(s.Header, numbered))
-	}
 	if len(shown) == 1 && (!numbered || startsAtTop(shown[0])) {
 		// 只有一段、行号又从 1 起（或不显示行号）：直接给两边的文字，前面不用分隔条说明从哪行起
+		d.RenderSeparator = func(sep ui.Element, s *editor.DiffSeparator) {
+			hunkGap(sep, hunkGapText(s.Header, numbered))
+		}
 		d.Old, d.New = editor.NewBuffer(sideText(shown[0], items.Added)), editor.NewBuffer(sideText(shown[0], items.Removed))
 	} else {
-		d.SetPatch(toPatch(shown))
+		setDiffPatch(d, shown, numbered, 0)
 	}
 	return d
 }
@@ -107,18 +109,24 @@ func newTailState(shown []items.Hunk, numbered bool, omitted int) *editor.DiffSt
 	if len(shown) == 0 {
 		return nil
 	}
-	patch := toPatch(shown)
-	first := patch.Hunks[0]
 	d := emptyDiffState(numbered)
+	setDiffPatch(d, shown, numbered, omitted)
+	return d
+}
+
+func setDiffPatch(d *editor.DiffState, shown []items.Hunk, numbered bool, firstOmitted int) {
+	patch := toPatch(shown)
+	for i := range patch.Hunks {
+		patch.Hunks[i].Section = strconv.Itoa(i)
+	}
 	d.RenderSeparator = func(sep ui.Element, s *editor.DiffSeparator) {
-		if at, ok := hunkRange(s.Header); ok && at == [4]int{first.OldStart, first.OldLines, first.NewStart, first.NewLines} {
-			hunkGap(sep, locales.ChatOmittedLines(omitted))
+		if idx, ok := hunkSectionIndex(s.Header); ok && idx >= 0 && idx < len(shown) {
+			hunkGap(sep, hunkSeparatorText(shown, idx, numbered, firstOmitted))
 			return
 		}
 		hunkGap(sep, hunkGapText(s.Header, numbered))
 	}
 	d.SetPatch(patch)
-	return d
 }
 
 func startsAtTop(h items.Hunk) bool {
@@ -137,8 +145,13 @@ func sideText(h items.Hunk, skip items.LineKind) string {
 }
 
 func hunkGapText(header string, numbered bool) string {
-	if at, ok := hunkRange(header); ok && numbered && at[2] > 0 {
-		return locales.ChatHunkLine(at[2])
+	if at, ok := hunkRange(header); ok && numbered {
+		if at[2] > 0 {
+			return locales.ChatHunkLine(at[2])
+		}
+		if at[0] > 0 {
+			return locales.ChatHunkLine(at[0])
+		}
 	}
 	return "⋯"
 }
@@ -219,7 +232,12 @@ func (ch *Chat) changeCard(s items.Step, v *changeView, header bool) {
 				loading = pending
 			}
 		}
-		if bar := filePathBar(v.change.Path, label); bar.Valid() {
+		var copyContent func() string
+		if hasDiffLines(v.change) {
+			d := v.change
+			copyContent = func() string { return diffCopyText(d) }
+		}
+		if bar := fileChangePathBar(v.change.Path, label, copyContent, &v.copiedAt); bar.Valid() {
 			bar.Style(style.Padding(4, 6, 2, 10))
 		}
 		if v.change.Deferred {

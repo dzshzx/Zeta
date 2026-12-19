@@ -93,6 +93,12 @@ type Chat struct {
 	// LoadToolDetail 按步骤编号与界面语言从核心按需拉取工具展开详情及（可选的）完整 Diff（在后台 goroutine 调，同一会话缓存）。
 	// 没给时回退到本地参数 s.Input 同步计算（历史预览或离线测试）。
 	LoadToolDetail func(stepID, locale string) (string, *items.Diff, error)
+	// LoadToolDetailFull 支持显式传入 full=true 触发 256 KiB / 2000 行全量回读并返回结构化详情（头段、截断标记、总行数字节数）。
+	LoadToolDetailFull func(stepID, locale string, full bool) (ToolDetailValue, error)
+	// OpenFileActivity 在文件活动 L2 预览卡点击「查看完整内容」或折叠省略行时调，用于打开 L3 全量检视弹窗。
+	OpenFileActivity func(step items.Step)
+	// OpenCompaction 在聊天中点击上下文压缩成功胶囊时调，用于打开压缩详情弹窗。
+	OpenCompaction func(items.Item)
 	// WatchStepOutput 在展开态运行中命令步骤（或关联运行中可读后台命令的步骤）开始或停止看尾日志时调；没给时不订阅实时输出。
 	WatchStepOutput func(stepID string, watch bool)
 	// StepOutput 读取步骤 stepID 最近推来的实时输出（通常来自 conv.TaskOutput(stepID)）；没给时不显示实时尾日志块。
@@ -692,7 +698,7 @@ func (ch *Chat) item(row int) {
 	case items.Thought:
 		ch.thoughtBlock(it, row)
 	case items.Notice:
-		noticeRow(it)
+		ch.noticeRow(it)
 		ch.actionRow(row, 0)
 	case items.Work:
 		var recs []Record

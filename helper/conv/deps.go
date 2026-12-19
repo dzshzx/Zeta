@@ -78,6 +78,10 @@ type SessionStore struct {
 	Home string
 	// FileVersion 查询主机本地文件路径的版本串（mtime_ns-size，供回答内 Markdown 图片刷新缓存）；可以是 nil。
 	FileVersion func(path string) string
+	// FullToolResult 从原始会话记录按 stepID 回读完整工具输出（施加 maxBytes / maxLines 硬护栏）；可以是 nil。
+	FullToolResult func(file, stepID string, maxBytes, maxLines int) (text string, totalLines, totalBytes int, truncated, found bool, err error)
+	// CompactionSummary 按唯一锚点从原始会话记录回读压缩摘要 Markdown（不超过 maxBytes 字节）；可以是 nil。
+	CompactionSummary func(file, boundaryAnchor, summaryAnchor string, maxBytes int) (summary string, available, truncated bool, err error)
 }
 
 // SessionCoord 是对话与主机外部协调的端口：外部占用查询、交接、客户端设备与语言、手机取消及同机 Claude 对等会话解析。

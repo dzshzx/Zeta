@@ -53,11 +53,12 @@ fun chatItemOf(o: JsonObject, conv: String = ""): ChatItem {
             )
         "notice" ->
             NoticeItem(
-                id,
-                o.str("text").orEmpty(),
-                o.bool("error") == true,
+                id = id,
+                text = o.str("text").orEmpty(),
+                error = o.bool("error") == true,
                 code = o.str("code").orEmpty(),
                 args = o["args"] as? JsonObject,
+                compaction = o.obj("compaction")?.let(Compaction::of),
             )
         else -> NoticeItem(id, o.str("text").orEmpty(), o.bool("error") == true)
     }

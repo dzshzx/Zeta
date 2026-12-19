@@ -6,9 +6,11 @@ import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationStore
 import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.NoticeDetailData
 import com.dzshzx.zeta.core.PermissionReply
 import com.dzshzx.zeta.core.PhoneRegistry
 import com.dzshzx.zeta.core.ToolDetailData
+import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.conv.AgentTreeMessageContent
 import com.dzshzx.zeta.core.conv.ArtifactContent
 import com.dzshzx.zeta.core.conv.ConvImage
@@ -29,6 +31,8 @@ import com.dzshzx.zeta.core.fileDiffOf
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
 import com.dzshzx.zeta.core.hub.wire.HubWireJson
 import com.dzshzx.zeta.core.hub.wire.SetTimeZoneParamsWire
+import com.dzshzx.zeta.core.int
+import com.dzshzx.zeta.core.long
 import com.dzshzx.zeta.core.obj
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
@@ -654,6 +658,7 @@ internal constructor(
         promptId: String = "",
         name: String = "",
         input: JsonObject? = null,
+        full: Boolean = false,
         onResult: (ToolDetailData?) -> Unit,
     ) {
         submitOn(detailLane, onUnavailable = { runtime.main.post { onResult(null) } }) { client ->
@@ -665,6 +670,7 @@ internal constructor(
                     promptId = promptId,
                     name = name,
                     input = input,
+                    full = full,
                 )
             val data = params?.let { fetchToolDetail(client, it) }
             runtime.main.post { onResult(data) }
@@ -676,7 +682,14 @@ internal constructor(
             val obj = client.call("tool.detail", params) as? JsonObject ?: return@runCatching null
             val text = obj.str("text") ?: return@runCatching null
             val diff = obj.obj("diff")?.let(::fileDiffOf)
-            ToolDetailData(text = text, diff = diff, head = obj.str("head").orEmpty())
+            ToolDetailData(
+                text = text,
+                diff = diff,
+                head = obj.str("head").orEmpty(),
+                truncated = obj.bool("truncated") == true,
+                totalLines = obj.int("total_lines") ?: 0,
+                totalBytes = obj.int("total_bytes") ?: 0,
+            )
         }
         .getOrNull()
 
@@ -687,17 +700,19 @@ internal constructor(
         promptId: String,
         name: String,
         input: JsonObject?,
+        full: Boolean = false,
     ): JsonObject? {
         val hasTarget = stepId.isNotEmpty() || promptId.isNotEmpty()
         if (hasTarget) {
             if (!convId.isNullOrEmpty()) {
-                return buildIdToolDetailParams(convId, stepId, subagentId, promptId)
+                return buildIdToolDetailParams(convId, stepId, subagentId, promptId, full)
             }
             if (input.isNullOrEmpty()) return null
         }
         return buildJsonObject {
             put("name", name)
             put("input", input ?: JsonObject(emptyMap()))
+            if (full) put("full", true)
         }
     }
 
@@ -706,12 +721,57 @@ internal constructor(
         stepId: String,
         subagentId: String,
         promptId: String,
+        full: Boolean = false,
     ): JsonObject = buildJsonObject {
         put("conv_id", convId)
         if (stepId.isNotEmpty()) put("step_id", stepId)
         if (subagentId.isNotEmpty()) put("subagent_id", subagentId)
         if (promptId.isNotEmpty()) put("prompt_id", promptId)
+        if (full) put("full", true)
     }
+
+    fun noticeDetail(
+        conversation: Conversation?,
+        noticeId: String,
+        onResult: (NoticeDetailData?) -> Unit,
+    ) {
+        if (conversation == null || noticeId.isEmpty()) {
+            runtime.main.post { onResult(null) }
+            return
+        }
+        submitOn(detailLane, onUnavailable = { runtime.main.post { onResult(null) } }) { client ->
+            val convId = optionalConvId(conversation)
+            val data =
+                if (!convId.isNullOrEmpty()) {
+                    fetchNoticeDetail(
+                        client,
+                        buildJsonObject {
+                            put("conv_id", convId)
+                            put("notice_id", noticeId)
+                        },
+                    )
+                } else {
+                    null
+                }
+            runtime.main.post { onResult(data) }
+        }
+    }
+
+    private fun fetchNoticeDetail(client: HubTransport, params: JsonObject): NoticeDetailData? =
+        runCatching {
+            val obj = client.call("notice.detail", params) as? JsonObject ?: return@runCatching null
+            NoticeDetailData(
+                summary = obj.str("summary").orEmpty(),
+                available = obj.bool("available") == true,
+                truncated = obj.bool("truncated") == true,
+                trigger = obj.str("trigger").orEmpty(),
+                preTokens = obj.long("pre_tokens"),
+                postTokens = obj.long("post_tokens"),
+                postTokensExcludesSystem = obj.bool("post_tokens_excludes_system") == true,
+                coveredTurns = obj.int("covered_turns") ?: 0,
+            )
+        }
+        .getOrNull()
 
     fun restoreCode(conversation: Conversation, target: String, drop: Boolean) =
         submitChatRpc(

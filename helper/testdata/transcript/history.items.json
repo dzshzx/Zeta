@@ -102,7 +102,10 @@
           "pattern": "x"
         },
         "act": "search",
-        "has_detail": true
+        "has_detail": true,
+        "file_activity": {
+          "kind": "grep"
+        }
       }
     ]
   },

@@ -11744,5 +11744,202 @@
   "mcpBudgetRefresh": "刷新计数",
   "@mcpBudgetRefresh": {
     "description": "Codex 工具预算卡片中重新探测各 MCP 服务器工具数的按钮。"
+  },
+  "compactionViewDetails": "查看压缩摘要",
+  "@compactionViewDetails": {
+    "description": "上下文压缩成功胶囊的点击读屏说明：打开压缩摘要面板。"
+  },
+  "compactionSheetTitle": "上下文压缩",
+  "@compactionSheetTitle": {
+    "description": "上下文压缩详情底部面板的标题。"
+  },
+  "compactionTrigger": "触发方式",
+  "@compactionTrigger": {
+    "description": "上下文压缩详情面板里触发方式字段的标签。"
+  },
+  "compactionTriggerAuto": "自动",
+  "@compactionTriggerAuto": {
+    "description": "上下文压缩由系统自动触发时的标签。"
+  },
+  "compactionTriggerManual": "手动",
+  "@compactionTriggerManual": {
+    "description": "上下文压缩由用户手动触发时的标签。"
+  },
+  "compactionCoveredTurns": "覆盖轮数",
+  "@compactionCoveredTurns": {
+    "description": "上下文压缩详情面板里本次压缩覆盖历史轮数字段的标签。"
+  },
+  "compactionPreTokens": "压缩前",
+  "@compactionPreTokens": {
+    "description": "上下文压缩详情面板里压缩前上下文 Token 数标签。"
+  },
+  "compactionPostTokens": "压缩后",
+  "@compactionPostTokens": {
+    "description": "上下文压缩详情面板里压缩后上下文 Token 数标签。"
+  },
+  "compactionPostExcludesSystem": "压缩后 Token 数不含系统提示词与工具定义",
+  "@compactionPostExcludesSystem": {
+    "description": "当压缩后 Token 统计不含系统提示词与工具定义时的说明。"
+  },
+  "compactionSummaryTitle": "压缩摘要",
+  "@compactionSummaryTitle": {
+    "description": "上下文压缩详情面板里摘要正文分组的标题。"
+  },
+  "compactionSummaryLoading": "正在读取压缩摘要…",
+  "@compactionSummaryLoading": {
+    "description": "上下文压缩详情面板懒加载摘要正文时的占位提示。"
+  },
+  "compactionSummaryUnavailable": "本次压缩未保存可读取的摘要详情。",
+  "@compactionSummaryUnavailable": {
+    "description": "旧记录或无摘要锚点时上下文压缩详情面板的降级提示。"
+  },
+  "compactionSummaryTruncated": "摘要过长，已截取前 64 KiB 显示。",
+  "@compactionSummaryTruncated": {
+    "description": "压缩摘要超过 64 KiB 上限被截断时的提示。"
+  },
+  "compactionSummaryLoadFailed": "读取压缩摘要失败，请稍后重试。",
+  "@compactionSummaryLoadFailed": {
+    "description": "懒加载上下文压缩摘要失败时的提示。"
+  },
+  "fileActivityLines": "{count} 行",
+  "@fileActivityLines": {
+    "description": "只读文件工具 L1 徽标与元数据里的行数统计。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "fileActivityMatches": "{count} 处",
+  "@fileActivityMatches": {
+    "description": "内容搜索工具 L1 徽标里的命中次数统计。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "fileActivityMatchesInFiles": "{matches} 处 · {files} 文件",
+  "@fileActivityMatchesInFiles": {
+    "description": "内容搜索工具 L1 徽标里的命中次数与文件数统计。",
+    "placeholders": {
+      "matches": {
+        "type": "int"
+      },
+      "files": {
+        "type": "int"
+      }
+    }
+  },
+  "fileActivityFiles": "{count} 个文件",
+  "@fileActivityFiles": {
+    "description": "文件查找或搜索工具 L1 徽标里的文件数统计。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "fileActivityEntries": "{count} 项",
+  "@fileActivityEntries": {
+    "description": "目录列举工具 L1 徽标里的条目数统计。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "fileActivityLineRange": "第 {start}–{end} 行",
+  "@fileActivityLineRange": {
+    "description": "读文件卡片与面板头部的起止行号范围。",
+    "placeholders": {
+      "start": {
+        "type": "int"
+      },
+      "end": {
+        "type": "int"
+      }
+    }
+  },
+  "fileActivityLineRangeOf": "第 {start}–{end} / {total} 行",
+  "@fileActivityLineRangeOf": {
+    "description": "读文件卡片与面板头部的起止行号与总行数。",
+    "placeholders": {
+      "start": {
+        "type": "int"
+      },
+      "end": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "fileActivityViewFull": "查看完整内容",
+  "@fileActivityViewFull": {
+    "description": "文件工具 L2 预览卡片底部打开 L3 全量检视面板的入口。"
+  },
+  "fileActivityOpenFile": "打开原文件",
+  "@fileActivityOpenFile": {
+    "description": "读文件工具 L2 卡片与 L3 面板一键直达文件预览页的按钮。"
+  },
+  "fileActivityCopyContent": "复制内容",
+  "@fileActivityCopyContent": {
+    "description": "文件工具 L3 全量检视面板复制详情正文的按钮。"
+  },
+  "fileActivityEmpty": "无内容",
+  "@fileActivityEmpty": {
+    "description": "文件工具结果为空时的占位文案。"
+  },
+  "fileActivityNoMatches": "未找到匹配项",
+  "@fileActivityNoMatches": {
+    "description": "搜索或查找文件工具命中数为 0 时的占位文案。"
+  },
+  "fileActivityTruncatedNote": "内容过长，已按上限截取前段显示",
+  "@fileActivityTruncatedNote": {
+    "description": "文件工具 L2/L3 展示被截断且未知总行数时的提示。"
+  },
+  "fileActivityTruncatedSummary": "内容过长，已截取显示（共 {lines} 行）",
+  "@fileActivityTruncatedSummary": {
+    "description": "文件工具 L3 全量检视超过上限截断且已知总行数时的提示。",
+    "placeholders": {
+      "lines": {
+        "type": "int"
+      }
+    }
+  },
+  "fileActivityMoreLines": "另有 {lines} 行",
+  "@fileActivityMoreLines": {
+    "description": "文件工具预览卡片底部提示完整内容中还有更多行。",
+    "placeholders": {
+      "lines": {
+        "type": "int"
+      }
+    }
+  },
+  "fileActivityLoadFailed": "读取详情失败，请稍后重试",
+  "@fileActivityLoadFailed": {
+    "description": "文件工具 L3 全量检视拉取详情失败时的提示。"
+  },
+  "fileActivityKindRead": "读取文件",
+  "@fileActivityKindRead": {
+    "description": "read 文件工具 L2/L3 头部类别标签。"
+  },
+  "fileActivityKindGrep": "搜索内容",
+  "@fileActivityKindGrep": {
+    "description": "grep 文件工具 L2/L3 头部类别标签。"
+  },
+  "fileActivityKindGlob": "查找文件",
+  "@fileActivityKindGlob": {
+    "description": "glob 文件工具 L2/L3 头部类别标签。"
+  },
+  "fileActivityKindListDir": "目录列表",
+  "@fileActivityKindListDir": {
+    "description": "list_directory 文件工具 L2/L3 头部类别标签。"
+  },
+  "fileActivityKindStat": "文件信息",
+  "@fileActivityKindStat": {
+    "description": "stat 文件工具 L2/L3 头部类别标签。"
   }
 }

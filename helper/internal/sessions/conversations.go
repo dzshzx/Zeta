@@ -89,6 +89,18 @@ func NewConversations(e *harness.Env, quota *acctrpc.QuotaWatch, coreSettings *s
 			Commands:       conv.NewCommandStore(CommandsFile(e)).WithHome(e.Home),
 			Home:           e.Home,
 			FileVersion:    FileVersionOf,
+			FullToolResult: func(file, stepID string, maxBytes, maxLines int) (string, int, int, bool, bool, error) {
+				if !e.InsideRoot(file) {
+					return "", 0, 0, false, false, nil
+				}
+				return harness.OpenRecord(file).FullToolResult(stepID, maxBytes, maxLines)
+			},
+			CompactionSummary: func(file, boundaryAnchor, summaryAnchor string, maxBytes int) (string, bool, bool, error) {
+				if !e.InsideRoot(file) {
+					return "", false, false, nil
+				}
+				return harness.OpenRecord(file).CompactionSummary(boundaryAnchor, summaryAnchor, maxBytes)
+			},
 		},
 		Coord: conv.SessionCoord{
 			Occupant:          e.Occupancy,

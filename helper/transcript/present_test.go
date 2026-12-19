@@ -119,7 +119,7 @@ func TestPresentAntigravityTools(t *testing.T) {
 		{"run_command", "run_command", `{"CommandLine":"go test ./...","toolSummary":"Run unit tests"}`, "zh-Hans", IconTerminal, "Run unit tests", "go test ./...", "", ""},
 		{"read_file", "read_file", `{"Path":"/workspace/app/Main.kt"}`, "zh-Hans", IconCode, "读取 Main.kt", "/workspace/app/Main.kt", "", ""},
 		{"view_file-image", "read_file", `{"Path":"/workspace/shots/a.webp"}`, "en", IconImage, "Read a.webp", "/workspace/shots/a.webp", "", ""},
-		{"list_dir", "list_dir", `{"DirectoryPath":"/workspace/helper"}`, "en", IconFile, "Read helper", "/workspace/helper", "", ""},
+		{"list_dir", "list_dir", `{"DirectoryPath":"/workspace/helper"}`, "en", IconFolder, "List directory helper", "/workspace/helper", "", ""},
 		{"write_file", "write_file", `{"Path":"/workspace/New.kt","Content":"package app\n"}`, "zh-Hans", IconEdit, "写入 New.kt", "/workspace/New.kt\n\npackage app\n", "", ""},
 		{"edit_file", "edit_file", `{"Path":"/workspace/Main.kt","Target":"val a = 1","Replacement":"val a = 2"}`, "zh-Hans", IconEdit, "编辑 Main.kt", "/workspace/Main.kt\n\n- val a = 1\n+ val a = 2", "", ""},
 		{"edit_file-batch", "edit_file", `{"Path":"/workspace/Main.kt","Edits":[{"Target":"a = 1","Replacement":"a = 2"},{"Target":"b = 3","Replacement":"b = 4"}]}`, "zh-Hans", IconEdit, "编辑 Main.kt", "/workspace/Main.kt\n\n- a = 1\n+ a = 2\n\n- b = 3\n+ b = 4", "", ""},
@@ -177,22 +177,23 @@ func TestPhoneToolsAndMCPFallback(t *testing.T) {
 
 	runPresentCases(t, []presentCase{
 		{"zeta-phone-use-shell-zh", "mcp__zeta-phone-use__shell", `{"command":"pm list packages"}`, "zh-Hans", IconTerminal, "手机 · 命令行", "pm list packages", "", "shell"},
-		{"zeta-phone-use-codex-tap", "mcp__zeta_phone_use__tap", `{"match":"确定"}`, "zh-Hans", IconTap, "手机 · tap", "", `"match"`, "tap"},
-		{"call-mcp-zeta-phone-use-uri", "call_mcp_tool", `{"ServerName":"zeta-phone-use","ToolName":"open_app","Arguments":{"uri":"tel:10086"}}`, "zh-Hans", IconLink, "手机 · open_app", "", `"ServerName"`, "open_app"},
+		{"zeta-phone-use-codex-tap", "mcp__zeta_phone_use__tap", `{"match":"确定"}`, "zh-Hans", IconTap, "手机 · 点按", "", `"match"`, "tap"},
+		{"call-mcp-zeta-phone-use-uri", "call_mcp_tool", `{"ServerName":"zeta-phone-use","ToolName":"open_app","Arguments":{"uri":"tel:10086"}}`, "zh-Hans", IconLink, "手机 · 打开应用", "", `"ServerName"`, "open_app"},
 		{"call-mcp-zeta-phone-use-shell", "call_mcp_tool", `{"ServerName":"zeta-phone-use","ToolName":"shell","Arguments":{"command":"id"}}`, "en", IconTerminal, "Phone · Shell", "id", "", "shell"},
 		{"phone-shell-zh", "mcp__phone__shell", `{"command":"pm list packages"}`, "zh-Hans", IconTerminal, "手机 · 命令行", "pm list packages", "", "shell"},
 		{"phone-shell-en", "mcp__phone__shell", `{"command":"getprop"}`, "en", IconTerminal, "Phone · Shell", "getprop", "", "shell"},
-		{"phone-tap", "mcp__phone__tap", `{"match":"确定"}`, "zh-Hans", IconTap, "手机 · tap", "", `"match"`, "tap"},
-		{"phone-long-press", "mcp__phone__long_press", `{"node":2}`, "en", IconTap, "Phone · long_press", "", `"node"`, "long_press"},
-		{"phone-swipe", "mcp__phone__swipe", `{}`, "zh-Hans", IconSwipe, "手机 · swipe", "", "", "swipe"},
-		{"phone-scroll", "mcp__phone__scroll", `{"direction":"down"}`, "zh-Hans", IconSwipe, "手机 · scroll", "", `"direction"`, "scroll"},
-		{"phone-wait", "mcp__phone__wait", `{"seconds":2}`, "en", IconTimer, "Phone · wait", "", `"seconds"`, "wait"},
-		{"phone-open-app", "mcp__phone__open_app", `{"package":"com.demo"}`, "zh-Hans", IconPhone, "手机 · open_app", "", `"package"`, "open_app"},
-		{"phone-open-uri", "mcp__phone__open_app", `{"uri":"https://example.com"}`, "zh-Hans", IconLink, "手机 · open_app", "", `"uri"`, "open_app"},
-		{"phone-browser", "mcp__phone__browser", `{"action":"open"}`, "en", IconGlobe, "Phone · browser", "", `"action"`, "browser"},
-		{"phone-screen", "mcp__phone__screen", `{}`, "zh-Hans", IconPhone, "手机 · screen", "", "", "screen"},
-		{"call-mcp-phone-uri", "call_mcp_tool", `{"ServerName":"phone","ToolName":"open_app","Arguments":{"uri":"tel:10086"}}`, "zh-Hans", IconLink, "手机 · open_app", "", `"ServerName"`, "open_app"},
+		{"phone-tap", "mcp__phone__tap", `{"match":"确定"}`, "zh-Hans", IconTap, "手机 · 点按", "", `"match"`, "tap"},
+		{"phone-long-press", "mcp__phone__long_press", `{"node":2}`, "en", IconTap, "Phone · Long press", "", `"node"`, "long_press"},
+		{"phone-swipe", "mcp__phone__swipe", `{}`, "zh-Hans", IconSwipe, "手机 · 滑动", "", "", "swipe"},
+		{"phone-scroll", "mcp__phone__scroll", `{"direction":"down"}`, "zh-Hans", IconSwipe, "手机 · 滚动", "", `"direction"`, "scroll"},
+		{"phone-wait", "mcp__phone__wait", `{"seconds":2}`, "en", IconTimer, "Phone · Wait", "", `"seconds"`, "wait"},
+		{"phone-open-app", "mcp__phone__open_app", `{"package":"com.demo"}`, "zh-Hans", IconPhone, "手机 · 打开应用", "", `"package"`, "open_app"},
+		{"phone-open-uri", "mcp__phone__open_app", `{"uri":"https://example.com"}`, "zh-Hans", IconLink, "手机 · 打开应用", "", `"uri"`, "open_app"},
+		{"phone-browser", "mcp__phone__browser", `{"action":"open"}`, "en", IconGlobe, "Phone · Browser", "", `"action"`, "browser"},
+		{"phone-screen", "mcp__phone__screen", `{}`, "zh-Hans", IconPhone, "手机 · 读取屏幕", "", "", "screen"},
+		{"call-mcp-phone-uri", "call_mcp_tool", `{"ServerName":"phone","ToolName":"open_app","Arguments":{"uri":"tel:10086"}}`, "zh-Hans", IconLink, "手机 · 打开应用", "", `"ServerName"`, "open_app"},
 		{"call-mcp-phone-shell", "call_mcp_tool", `{"ServerName":"phone","ToolName":"shell","Arguments":{"command":"id"}}`, "en", IconTerminal, "Phone · Shell", "id", "", "shell"},
+		{"phone-unknown-fallback", "mcp__zeta-phone-use__custom_future", `{}`, "zh-Hans", IconPhone, "手机 · custom_future", "", "", "custom_future"},
 		{"mcp-double-underscore", "mcp__github__create_issue", `{"title":"bug"}`, "zh-Hans", IconPuzzle, "github · create_issue", "", `"title"`, ""},
 		{"generic-custom", "CustomTool", `{"k":1}`, "zh-Hans", IconWrench, "CustomTool", "", `"k"`, ""},
 		{"generic-blank", "   ", ``, "en", IconWrench, "Tool", "", "", ""},
@@ -219,7 +220,7 @@ func TestStepPresentAndJSON(t *testing.T) {
 	if err := json.Unmarshal(b, &decoded); err != nil {
 		t.Fatal(err)
 	}
-	if decoded["icon"] != "tap" || decoded["title"] != "手机 · tap" || decoded["phone_tool"] != "tap" {
+	if decoded["icon"] != "tap" || decoded["title"] != "手机 · 点按" || decoded["phone_tool"] != "tap" {
 		t.Fatalf("unexpected json: %s", b)
 	}
 	nonPhone, err := json.Marshal(PresentTool("Read", rawJSON(`{"file_path":"/a.go"}`), "en"))

@@ -19,18 +19,22 @@ const (
 	paneDialogMCP
 	paneDialogCwd
 	paneDialogDownload
+	paneDialogFileActivity
+	paneDialogCompaction
 )
 
-// paneDialog 统一管理聊天窗格上互斥的模态对话框状态（结束对话确认、消息操作确认、启动项、MCP 面板、工作目录选择），
+// paneDialog 统一管理聊天窗格上互斥的模态对话框状态（结束对话确认、消息操作确认、启动项、MCP 面板、工作目录选择、文件活动全量检视、上下文压缩详情），
 // 保证任意时刻至多一个对话框生效；切换或关闭时自动释放上一个对话框的异步状态。
 type paneDialog struct {
-	kind       paneDialogKind
-	endConfirm *hub.ActionConfirm
-	confirm    *confirm
-	launch     *launchState
-	mcp        *mcpPanel
-	cwd        dirpicker.Dialog
-	download   *downloadConfirm
+	kind         paneDialogKind
+	endConfirm   *hub.ActionConfirm
+	confirm      *confirm
+	launch       *launchState
+	mcp          *mcpPanel
+	cwd          dirpicker.Dialog
+	download     *downloadConfirm
+	fileActivity *fileActivityDialogState
+	compaction   *compactionDialogState
 }
 
 func (d *paneDialog) active() paneDialogKind {
@@ -50,6 +54,8 @@ func (d *paneDialog) close() {
 	d.launch = nil
 	d.mcp = nil
 	d.download = nil
+	d.fileActivity = nil
+	d.compaction = nil
 }
 
 func (d *paneDialog) openEndChat(cf *hub.ActionConfirm) {
@@ -89,6 +95,34 @@ func (d *paneDialog) openDownload(dc *downloadConfirm) {
 	d.close()
 	d.kind = paneDialogDownload
 	d.download = dc
+}
+
+func (d *paneDialog) openFileActivity(s *fileActivityDialogState) *fileActivityDialogState {
+	d.close()
+	d.kind = paneDialogFileActivity
+	d.fileActivity = s
+	return d.fileActivity
+}
+
+func (d *paneDialog) fileActivityState() *fileActivityDialogState {
+	if d.kind != paneDialogFileActivity || d.fileActivity == nil || !d.fileActivity.open {
+		return nil
+	}
+	return d.fileActivity
+}
+
+func (d *paneDialog) openCompaction(s *compactionDialogState) *compactionDialogState {
+	d.close()
+	d.kind = paneDialogCompaction
+	d.compaction = s
+	return d.compaction
+}
+
+func (d *paneDialog) compactionState() *compactionDialogState {
+	if d.kind != paneDialogCompaction {
+		return nil
+	}
+	return d.compaction
 }
 
 func (d *paneDialog) downloadState() *downloadConfirm {
@@ -137,6 +171,10 @@ func (a *Page) paneDialogs(p *chatPane) {
 		a.cwdDialog(p)
 	case paneDialogDownload:
 		a.downloadDialog(p)
+	case paneDialogFileActivity:
+		a.fileActivityDialog(p)
+	case paneDialogCompaction:
+		a.compactionDialog(p)
 	}
 }
 

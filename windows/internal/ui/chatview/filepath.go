@@ -3,6 +3,7 @@ package chatview
 import (
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -128,6 +129,42 @@ func filePathBar(path, label string) ui.Element {
 			widget.PathLabel(path, widget.SizeBodyXS, k.Secondary).Style(s.Font(widget.Mono)).Tooltip(path)
 			widget.FlatButton(widget.IconCopy, locales.ChatCopyFilePath(), widget.FlatSM).OnClick(func() {
 				CopyFilePath(path)
+			})
+		}
+	})
+	return row
+}
+
+// fileChangePathBar 是文件改动卡片的顶栏：左侧标签与路径，右侧并列两个不同纯图标按钮
+// （复制路径用 IconLink，复制改动内容用 IconCopy/FlatCopyButton）。
+func fileChangePathBar(path, label string, copyContent func() string, copiedAt *time.Time) ui.Element {
+	if path == "" && label == "" && copyContent == nil {
+		return ui.Element{}
+	}
+	k := widget.Of()
+	row := ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center))
+	row.Children(func() {
+		if label != "" {
+			ui.Text(label).Style(s.FontSize(widget.SizeBodyXS), s.TextColor(k.Secondary), s.SingleLine(true), s.NoShrink(true))
+		}
+		if path != "" {
+			widget.PathLabel(path, widget.SizeBodyXS, k.Secondary).Style(s.Font(widget.Mono)).Tooltip(path)
+		} else {
+			ui.Spacer()
+		}
+		if path != "" || copyContent != nil {
+			ui.Row().Style(s.Gap(2), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+				if path != "" {
+					widget.FlatButton(widget.IconLink, locales.ChatCopyFilePath(), widget.FlatSM).OnClick(func() {
+						CopyFilePath(path)
+					})
+				}
+				if copyContent != nil {
+					if copiedAt == nil {
+						copiedAt = new(time.Time)
+					}
+					widget.FlatCopyButton(copiedAt, locales.ChatCopyDiffContent(), copyContent, widget.FlatSM)
+				}
 			})
 		}
 	})

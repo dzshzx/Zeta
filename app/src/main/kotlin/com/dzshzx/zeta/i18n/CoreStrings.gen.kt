@@ -1156,6 +1156,13 @@ object CoreStrings {
     fun errNoToolDetail(): String = catalog.say("errNoToolDetail")
 
     /**
+     * 「该提示没有更多详情」
+     *
+     * 出错应答：按 notice_id 取压缩详情时找不到对应记录。
+     */
+    fun errNoNoticeDetail(): String = catalog.say("errNoNoticeDetail")
+
+    /**
      * 「无法获取原消息中的图片：{reason}」
      *
      * 出错应答：重新生成时取不回原消息里的图。
@@ -2950,9 +2957,23 @@ object CoreStrings {
     /**
      * 「读取 {name}」
      *
-     * 工具步骤的标题：读取文件或目录，name 是文件名或目录名。
+     * 工具步骤的标题：读取文件，name 是文件名。
      */
     fun chatToolRead(name: String): String = catalog.say("chatToolRead", mapOf("name" to name))
+
+    /**
+     * 「列出目录 {name}」
+     *
+     * 工具步骤的标题：列出目录内容，name 是目录名。
+     */
+    fun chatToolListDir(name: String): String = catalog.say("chatToolListDir", mapOf("name" to name))
+
+    /**
+     * 「列出目录」
+     *
+     * 工具步骤的标题：列出目录内容（未指定目录名）。
+     */
+    fun chatToolListDirEmpty(): String = catalog.say("chatToolListDirEmpty")
 
     /**
      * 「写入 {name}」
@@ -3079,6 +3100,237 @@ object CoreStrings {
      * 工具步骤的标题：释放手机虚拟屏控制。
      */
     fun chatToolPhoneReleaseGui(): String = catalog.say("chatToolPhoneReleaseGui")
+
+    /**
+     * 「手机 · 读取屏幕」
+     *
+     * 工具步骤的标题：读取手机屏幕。
+     */
+    fun chatToolPhoneScreen(): String = catalog.say("chatToolPhoneScreen")
+
+    /**
+     * 「手机 · 点按」
+     *
+     * 工具步骤的标题：点按手机屏幕。
+     */
+    fun chatToolPhoneTap(): String = catalog.say("chatToolPhoneTap")
+
+    /**
+     * 「手机 · 长按」
+     *
+     * 工具步骤的标题：长按手机屏幕。
+     */
+    fun chatToolPhoneLongPress(): String = catalog.say("chatToolPhoneLongPress")
+
+    /**
+     * 「手机 · 滑动」
+     *
+     * 工具步骤的标题：滑动手机屏幕。
+     */
+    fun chatToolPhoneSwipe(): String = catalog.say("chatToolPhoneSwipe")
+
+    /**
+     * 「手机 · 滚动」
+     *
+     * 工具步骤的标题：滚动手机列表。
+     */
+    fun chatToolPhoneScroll(): String = catalog.say("chatToolPhoneScroll")
+
+    /**
+     * 「手机 · 输入文字」
+     *
+     * 工具步骤的标题：在手机输入框输入文字。
+     */
+    fun chatToolPhoneTypeText(): String = catalog.say("chatToolPhoneTypeText")
+
+    /**
+     * 「手机 · 按键」
+     *
+     * 工具步骤的标题：按手机系统键。
+     */
+    fun chatToolPhonePressKey(): String = catalog.say("chatToolPhonePressKey")
+
+    /**
+     * 「手机 · 等待屏幕」
+     *
+     * 工具步骤的标题：等待手机屏幕变化。
+     */
+    fun chatToolPhoneWait(): String = catalog.say("chatToolPhoneWait")
+
+    /**
+     * 「手机 · 打开应用」
+     *
+     * 工具步骤的标题：打开手机应用、链接或设置页。
+     */
+    fun chatToolPhoneOpenApp(): String = catalog.say("chatToolPhoneOpenApp")
+
+    /**
+     * 「手机 · 移至主屏」
+     *
+     * 工具步骤的标题：将后台虚拟屏上的应用移至主屏显示。
+     */
+    fun chatToolPhoneShowToUser(): String = catalog.say("chatToolPhoneShowToUser")
+
+    /**
+     * 「手机 · 录屏」
+     *
+     * 工具步骤的标题：录制手机屏幕。
+     */
+    fun chatToolPhoneScreenRecord(): String = catalog.say("chatToolPhoneScreenRecord")
+
+    /**
+     * 「手机 · 浏览器」
+     *
+     * 工具步骤的标题：操作手机内置浏览器。
+     */
+    fun chatToolPhoneBrowser(): String = catalog.say("chatToolPhoneBrowser")
+
+    /**
+     * 「手机 · 剪贴板」
+     *
+     * 工具步骤的标题：读写手机剪贴板。
+     */
+    fun chatToolPhoneClipboard(): String = catalog.say("chatToolPhoneClipboard")
+
+    /**
+     * 「手机 · 查找应用」
+     *
+     * 工具步骤的标题：查找手机已安装应用。
+     */
+    fun chatToolPhoneFindApps(): String = catalog.say("chatToolPhoneFindApps")
+
+    /**
+     * 「手机 · 设备开关」
+     *
+     * 工具步骤的标题：查看或切换手机开关状态。
+     */
+    fun chatToolPhoneDeviceState(): String = catalog.say("chatToolPhoneDeviceState")
+
+    /**
+     * 「手机 · 音频与媒体」
+     *
+     * 工具步骤的标题：控制手机音量或媒体播放。
+     */
+    fun chatToolPhoneMedia(): String = catalog.say("chatToolPhoneMedia")
+
+    /**
+     * 「手机 · 闹钟与计时」
+     *
+     * 工具步骤的标题：查看或设置手机闹钟和倒计时。
+     */
+    fun chatToolPhoneClock(): String = catalog.say("chatToolPhoneClock")
+
+    /**
+     * 「手机 · 系统设置」
+     *
+     * 工具步骤的标题：读写手机系统设置。
+     */
+    fun chatToolPhoneSystemSetting(): String = catalog.say("chatToolPhoneSystemSetting")
+
+    /**
+     * 「手机 · 应用管理」
+     *
+     * 工具步骤的标题：管理手机应用。
+     */
+    fun chatToolPhoneAppControl(): String = catalog.say("chatToolPhoneAppControl")
+
+    /**
+     * 「手机 · 设备状态」
+     *
+     * 工具步骤的标题：查看手机设备信息与状态。
+     */
+    fun chatToolPhoneDeviceInfo(): String = catalog.say("chatToolPhoneDeviceInfo")
+
+    /**
+     * 「手机 · 系统日志」
+     *
+     * 工具步骤的标题：读取手机系统日志。
+     */
+    fun chatToolPhoneLogcat(): String = catalog.say("chatToolPhoneLogcat")
+
+    /**
+     * 「手机 · 应用工具」
+     *
+     * 工具步骤的标题：查看手机应用提供的工具。
+     */
+    fun chatToolPhoneAppTools(): String = catalog.say("chatToolPhoneAppTools")
+
+    /**
+     * 「手机 · 调用应用工具」
+     *
+     * 工具步骤的标题：调用手机系统应用提供的工具。
+     */
+    fun chatToolPhoneAppTool(): String = catalog.say("chatToolPhoneAppTool")
+
+    /**
+     * 「手机 · 编辑便签」
+     *
+     * 工具步骤的标题：新建或修改手机便签。
+     */
+    fun chatToolPhoneEditNote(): String = catalog.say("chatToolPhoneEditNote")
+
+    /**
+     * 「手机 · 个人检索」
+     *
+     * 工具步骤的标题：搜索手机上的个人数据。
+     */
+    fun chatToolPhoneSearchPersonal(): String = catalog.say("chatToolPhoneSearchPersonal")
+
+    /**
+     * 「手机 · 查看媒体」
+     *
+     * 工具步骤的标题：查看手机上的照片、视频或聊天图片。
+     */
+    fun chatToolPhoneViewMedia(): String = catalog.say("chatToolPhoneViewMedia")
+
+    /**
+     * 「手机 · 日程管理」
+     *
+     * 工具步骤的标题：管理手机日程。
+     */
+    fun chatToolPhoneEditCalendar(): String = catalog.say("chatToolPhoneEditCalendar")
+
+    /**
+     * 「手机 · 新建定时任务」
+     *
+     * 工具步骤的标题：新建手机定时任务。
+     */
+    fun chatToolPhoneCreateSchedule(): String = catalog.say("chatToolPhoneCreateSchedule")
+
+    /**
+     * 「手机 · 定时任务列表」
+     *
+     * 工具步骤的标题：查看手机定时任务列表。
+     */
+    fun chatToolPhoneListSchedules(): String = catalog.say("chatToolPhoneListSchedules")
+
+    /**
+     * 「手机 · 更新定时任务」
+     *
+     * 工具步骤的标题：修改手机定时任务。
+     */
+    fun chatToolPhoneUpdateSchedule(): String = catalog.say("chatToolPhoneUpdateSchedule")
+
+    /**
+     * 「手机 · 删除定时任务」
+     *
+     * 工具步骤的标题：删除手机定时任务。
+     */
+    fun chatToolPhoneDeleteSchedule(): String = catalog.say("chatToolPhoneDeleteSchedule")
+
+    /**
+     * 「手机 · 执行定时任务」
+     *
+     * 工具步骤的标题：立即执行手机定时任务。
+     */
+    fun chatToolPhoneRunSchedule(): String = catalog.say("chatToolPhoneRunSchedule")
+
+    /**
+     * 「手机 · 上报定时任务」
+     *
+     * 工具步骤的标题：上报定时任务运行结果。
+     */
+    fun chatToolPhoneReportSchedule(): String = catalog.say("chatToolPhoneReportSchedule")
 
     /**
      * 「更新步骤清单」

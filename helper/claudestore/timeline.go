@@ -51,13 +51,15 @@ type pendingHook struct {
 
 type historyReader struct {
 	Timeline
-	compacted  bool
-	hooks      []pendingHook
-	path       string
-	prompt     string
-	command    string
-	forked     map[string]string
-	seenAgents map[string]bool
+	compacted         bool
+	turnsSinceCompact int
+	pendingCompactIdx int
+	hooks             []pendingHook
+	path              string
+	prompt            string
+	command           string
+	forked            map[string]string
+	seenAgents        map[string]bool
 }
 
 // ReadTimeline 把 Claude Code 的会话记录 path 读成要显示的强类型时间线事件。
@@ -67,7 +69,7 @@ func ReadTimeline(path string) (*Timeline, error) {
 		return nil, err
 	}
 	defer f.Close()
-	r := &historyReader{path: path}
+	r := &historyReader{path: path, pendingCompactIdx: -1}
 	lr := fsutil.NewLineReader(f)
 	for number := 0; ; number++ {
 		line, ok := lr.Next()
@@ -79,6 +81,7 @@ func ReadTimeline(path string) (*Timeline, error) {
 		}
 		if cut, leaf, hasLeaf, ok := RewindCut(line); ok {
 			r.cut(cut, leaf, hasLeaf)
+			r.recountSinceCompact()
 			continue
 		}
 		if o, ok := fsutil.ParseObject(line); ok {
@@ -93,11 +96,37 @@ func ReadTimeline(path string) (*Timeline, error) {
 	return &r.Timeline, nil
 }
 
+func (r *historyReader) recountSinceCompact() {
+	r.pendingCompactIdx = -1
+	r.turnsSinceCompact = 0
+	for i := len(r.Events) - 1; i >= 0; i-- {
+		ev := r.Events[i]
+		if ev.Type == "system" && ev.Subtype == "compact_boundary" {
+			break
+		}
+		if ev.Type == "user" && ev.Message != nil && !isToolResultOnlyMessage(ev.Message) {
+			r.turnsSinceCompact++
+		}
+	}
+}
+
+func isToolResultOnlyMessage(m *transcript.Message) bool {
+	if len(m.Content.Blocks) == 0 {
+		return false
+	}
+	for _, b := range m.Content.Blocks {
+		if b.Type != "tool_result" {
+			return false
+		}
+	}
+	return true
+}
+
 func (r *historyReader) record(o fsutil.Obj, number int) {
 	kind := o["type"]
 	row := fsutil.AsString(o["uuid"])
 	if kind == "system" {
-		r.system(o, row)
+		r.system(o, row, number)
 		return
 	}
 	if kind == "attachment" {
@@ -112,6 +141,8 @@ func (r *historyReader) record(o fsutil.Obj, number int) {
 		if name, body, ok := PeerMessage(attachment); ok {
 			origin := fsutil.AsObj(attachment["origin"])
 			meta, _, _ := sessionproto.ParsePeerEnvelope(fsutil.AsString(attachment["prompt"]))
+			r.pendingCompactIdx = -1
+			r.turnsSinceCompact++
 			r.add(conv.HistoryEvent{
 				Type:        "user",
 				Peer:        name,
@@ -212,13 +243,25 @@ func (r *historyReader) flushHooks() {
 	r.hooks = nil
 }
 
-func (r *historyReader) system(o fsutil.Obj, row string) {
+func (r *historyReader) system(o fsutil.Obj, row string, number int) {
 	switch o["subtype"] {
 	case "compact_boundary":
 		meta := fsutil.AsObj(o["compactMetadata"])
+		anchor := cmp.Or(row, fmt.Sprintf("line:%d", number))
+		preTokens := optionalInt64(meta["preTokens"])
+		postTokens := optionalInt64(meta["postTokens"])
+		comp := &transcript.Compaction{
+			Trigger:                  fsutil.AsString(meta["trigger"]),
+			PreTokens:                preTokens,
+			PostTokens:               postTokens,
+			PostTokensExcludesSystem: postTokens != nil,
+			CoveredTurns:             r.turnsSinceCompact,
+			Anchor:                   anchor,
+		}
 		r.add(conv.HistoryEvent{
-			Type:    "system",
-			Subtype: "compact_boundary",
+			Type:       "system",
+			Subtype:    "compact_boundary",
+			Compaction: comp,
 			Raw: fsutil.MarshalRaw(fsutil.Obj{
 				"type":    "system",
 				"subtype": "compact_boundary",
@@ -229,6 +272,8 @@ func (r *historyReader) system(o fsutil.Obj, row string) {
 				},
 			}),
 		}, row)
+		r.pendingCompactIdx = len(r.Events) - 1
+		r.turnsSinceCompact = 0
 		r.compacted = true
 		r.HookSeen = nil
 	case "local_command":
@@ -390,6 +435,15 @@ func (r *historyReader) user(o fsutil.Obj, content any, number int, row string) 
 		return
 	}
 	if fsutil.Truthy(o["isCompactSummary"]) {
+		if r.pendingCompactIdx >= 0 && r.pendingCompactIdx < len(r.Events) {
+			if comp := r.Events[r.pendingCompactIdx].Compaction; comp != nil {
+				if strings.TrimSpace(RawUserText(content)) != "" {
+					comp.HasSummary = true
+					comp.SummaryAnchor = cmp.Or(row, fmt.Sprintf("line:%d", number))
+				}
+			}
+			r.pendingCompactIdx = -1
+		}
 		return
 	}
 	if m := ModelSet.FindStringSubmatch(CommandOutput(RawUserText(content))); m != nil {
@@ -448,6 +502,8 @@ func (r *historyReader) user(o fsutil.Obj, content any, number int, row string) 
 	if o["type"] == "user" && row != "" {
 		ev.UUID = row
 	}
+	r.pendingCompactIdx = -1
+	r.turnsSinceCompact++
 	r.add(ev, row)
 	r.flushHooks()
 }
@@ -573,7 +629,7 @@ func toolResultEvent(o fsutil.Obj, content []any, number int) conv.HistoryEvent 
 		Type:          "user",
 		Timestamp:     timestampMillis(o),
 		Message:       &transcript.Message{Content: transcript.Content{Blocks: blocks}},
-		ToolUseResult: editToolUseResult(o["toolUseResult"]),
+		ToolUseResult: extractToolUseResult(o["toolUseResult"]),
 	}
 }
 
@@ -649,10 +705,44 @@ func resultContent(content any, position string) transcript.Content {
 	return transcript.Content{Blocks: blocks}
 }
 
-func editToolUseResult(result any) *transcript.ToolUseResult {
+func extractToolUseResult(result any) *transcript.ToolUseResult {
 	m, ok := result.(fsutil.Obj)
 	if !ok {
 		return nil
+	}
+	out := &transcript.ToolUseResult{
+		Type:         fsutil.AsString(m["type"]),
+		AgentID:      fsutil.AsString(m["agentId"]),
+		Mode:         fsutil.AsString(m["mode"]),
+		NumFiles:     int(fsutil.ToInt64(m["numFiles"])),
+		NumLines:     int(fsutil.ToInt64(m["numLines"])),
+		NumMatches:   int(fsutil.ToInt64(m["numMatches"])),
+		Truncated:    fsutil.Truthy(m["truncated"]),
+		AppliedLimit: int(fsutil.ToInt64(m["appliedLimit"])),
+	}
+	has := out.AgentID != "" || out.Mode != "" || out.NumFiles > 0 || out.NumLines > 0 || out.NumMatches > 0 || out.Truncated || out.AppliedLimit > 0
+	if code := optionalInt64(m["exitCode"]); code != nil {
+		c := int(*code)
+		out.ExitCode = &c
+		has = true
+	}
+	if fileObj, ok := m["file"].(fsutil.Obj); ok {
+		f := &transcript.ToolUseResultFile{
+			FilePath:   fsutil.AsString(fileObj["filePath"]),
+			NumLines:   int(fsutil.ToInt64(fileObj["numLines"])),
+			StartLine:  int(fsutil.ToInt64(fileObj["startLine"])),
+			TotalLines: int(fsutil.ToInt64(fileObj["totalLines"])),
+		}
+		if f.FilePath != "" || f.NumLines > 0 || f.StartLine > 0 || f.TotalLines > 0 {
+			out.File = f
+			has = true
+		}
+	}
+	if names, ok := m["filenames"].([]any); ok && len(names) > 0 {
+		if out.NumFiles < len(names) {
+			out.NumFiles = len(names)
+		}
+		has = true
 	}
 	if patch, ok := m["structuredPatch"].([]any); ok {
 		lines := 0
@@ -662,17 +752,43 @@ func editToolUseResult(result any) *transcript.ToolUseResult {
 			}
 		}
 		if lines <= maxPatchLines {
-			out := &transcript.ToolUseResult{Type: fsutil.AsString(m["type"])}
 			for _, h := range fsutil.AsList(fsutil.Clip(patch)) {
 				if raw := fsutil.MarshalRaw(h); len(raw) > 0 {
 					out.StructuredPatch = append(out.StructuredPatch, raw)
 				}
 			}
-			return out
+			has = true
 		}
 	}
-	if agent := fsutil.AsString(m["agentId"]); agent != "" {
-		return &transcript.ToolUseResult{AgentID: agent}
+	if !has {
+		return nil
 	}
-	return nil
+	return out
+}
+
+func optionalInt64(v any) *int64 {
+	if v == nil {
+		return nil
+	}
+	switch x := v.(type) {
+	case int:
+		n := int64(x)
+		return &n
+	case int64:
+		n := x
+		return &n
+	case float64:
+		n := int64(x)
+		return &n
+	default:
+		if n := fsutil.ToInt64(v); n != 0 {
+			return &n
+		}
+		// 显式数字 0（如 json.Number("0")）
+		if fmt.Sprint(v) == "0" {
+			var zero int64
+			return &zero
+		}
+		return nil
+	}
 }

@@ -71,6 +71,8 @@ type HistoryEvent struct {
 	Models    []SubagentUsageModel
 	// Raw 供 usage.CompactNotice 与 usage.ObserveHistory 直接读取。
 	Raw json.RawMessage
+	// Compaction 是 compact_boundary 携带的轻量压缩元信息（不含摘要正文）。
+	Compaction *transcript.Compaction
 }
 
 // HistoryResult 是 Deps.Store.History 读出的一段历史及其表头信息。
@@ -121,7 +123,11 @@ func readHistoryWithLedger(res HistoryResult, file, sessionID, prefix string, ke
 		case ev.Type == "system" && ev.Subtype == "mcp_result":
 			r.ApplyMCPNotice(ev.Text)
 		case ev.Type == "system" && ev.Subtype == "compact_boundary":
-			r.AddNoticeMsg(usage.CompactNotice(ev.Raw), false)
+			comp := ev.Compaction
+			if comp == nil {
+				comp = compactionFromRaw(ev.Raw, 0, "")
+			}
+			r.AddCompactionNotice(usage.CompactNotice(ev.Raw), comp)
 		case ev.Type == "system" && ev.Subtype == "hook_context":
 			r.AddHookContext(ev.HookEvent, ev.Text)
 		case ev.Type == "assistant" && ev.Message != nil:

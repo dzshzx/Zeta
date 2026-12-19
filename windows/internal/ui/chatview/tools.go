@@ -47,6 +47,7 @@ func ToolDetail(name string, input json.RawMessage, locale string) string {
 var toolIcons = map[transcript.ToolIcon]*ui.SVG{
 	transcript.IconTerminal:  iconTerminal,
 	transcript.IconFile:      iconFile,
+	transcript.IconFolder:    iconFolder,
 	transcript.IconImage:     widget.IconImage,
 	transcript.IconVideo:     widget.IconVideo,
 	transcript.IconAudio:     widget.IconAudio,
@@ -68,6 +69,10 @@ var toolIcons = map[transcript.ToolIcon]*ui.SVG{
 	transcript.IconTap:       widget.IconTap,
 	transcript.IconSwipe:     widget.IconSwipe,
 	transcript.IconLink:      widget.IconLink,
+	transcript.IconSettings:  iconSettings,
+	transcript.IconInfo:      iconInfo,
+	transcript.IconClipboard: iconClipboard,
+	transcript.IconDelete:    iconDelete,
 	transcript.IconWrench:    iconWrench,
 }
 

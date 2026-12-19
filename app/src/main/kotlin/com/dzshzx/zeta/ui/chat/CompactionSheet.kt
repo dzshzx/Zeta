@@ -1,0 +1,267 @@
+package com.dzshzx.zeta.ui.chat
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.core.Compaction
+import com.dzshzx.zeta.core.Conversation
+import com.dzshzx.zeta.core.NoticeDetailData
+import com.dzshzx.zeta.core.NoticeItem
+import com.dzshzx.zeta.core.formatTokens
+import com.dzshzx.zeta.core.noticeDetail
+import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.LocalHubBridge
+import com.dzshzx.zeta.ui.components.TextSelectionContainer
+import com.dzshzx.zeta.ui.components.copyText
+import com.dzshzx.zeta.ui.components.miuix.GlassSectionCard
+import com.dzshzx.zeta.ui.components.miuix.IconActionButton
+import com.dzshzx.zeta.ui.components.miuix.LinkText
+import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
+import com.dzshzx.zeta.ui.components.miuix.SmallNote
+import com.dzshzx.zeta.ui.components.miuix.StatLine
+import com.dzshzx.zeta.ui.components.miuix.rememberCopiedFeedback
+import com.dzshzx.zeta.ui.components.rememberRetained
+import com.dzshzx.zeta.ui.markdown.MarkdownTone
+import com.dzshzx.zeta.ui.markdown.StaticMarkdown
+
+private val CompactionCardPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
+
+@Immutable
+internal data class CompactionMetadata(
+    val trigger: String = "",
+    val preTokens: Long? = null,
+    val postTokens: Long? = null,
+    val postTokensExcludesSystem: Boolean = false,
+    val coveredTurns: Int = 0,
+) {
+    val hasAnyStat: Boolean
+        get() = trigger.isNotEmpty() || coveredTurns > 0 || preTokens != null || postTokens != null
+}
+
+internal fun mergeCompactionMetadata(
+    initial: Compaction?,
+    detail: NoticeDetailData?,
+): CompactionMetadata {
+    val trigger = detail?.trigger?.ifEmpty { null } ?: initial?.trigger.orEmpty()
+    val preTokens = detail?.preTokens ?: initial?.preTokens
+    val postTokens = detail?.postTokens ?: initial?.postTokens
+    val postExcludesSystem =
+        (detail?.postTokensExcludesSystem == true) || (initial?.postTokensExcludesSystem == true)
+    val coveredTurns = detail?.coveredTurns?.takeIf { it > 0 } ?: initial?.coveredTurns ?: 0
+    return CompactionMetadata(
+        trigger = trigger,
+        preTokens = preTokens,
+        postTokens = postTokens,
+        postTokensExcludesSystem = postExcludesSystem && postTokens != null,
+        coveredTurns = coveredTurns,
+    )
+}
+
+internal fun compactionTriggerLabel(trigger: String): String? =
+    when (trigger) {
+        "auto" -> Strings.compactionTriggerAuto()
+        "manual" -> Strings.compactionTriggerManual()
+        else -> null
+    }
+
+private sealed interface CompactionSummaryState {
+    data object Idle : CompactionSummaryState
+
+    data object Loading : CompactionSummaryState
+
+    data class Loaded(val detail: NoticeDetailData) : CompactionSummaryState
+
+    data object Failed : CompactionSummaryState
+}
+
+/**
+ * 上下文压缩详情面板：仅由成功态压缩胶囊打开，按需经 `conv.notice_detail` 懒加载 64 KiB 上限内的 Markdown
+ * 摘要与统计元信息，不修改底栏上下文用量圆环；缺失锚点或无明文摘要的旧记录平滑降级展示。
+ */
+@Composable
+fun CompactionSheet(
+    notice: NoticeItem?,
+    conversation: Conversation?,
+    onDismissRequest: () -> Unit,
+) {
+    val bridge = LocalHubBridge.current
+    val loadDetail =
+        remember(bridge, conversation) {
+            suspend { noticeId: String -> bridge?.noticeDetail(conversation, noticeId) }
+        }
+    CompactionSheet(
+        notice = notice,
+        loadDetail = loadDetail,
+        onDismissRequest = onDismissRequest,
+    )
+}
+
+@Composable
+internal fun CompactionSheet(
+    notice: NoticeItem?,
+    loadDetail: suspend (String) -> NoticeDetailData?,
+    onDismissRequest: () -> Unit,
+) {
+    val show = notice != null
+    val shown = rememberRetained(notice)
+    val noticeId = notice?.id.orEmpty()
+    val hasSummary = notice?.compaction?.hasSummary == true
+    var reloadToken by remember(shown?.id) { mutableIntStateOf(0) }
+    var loadedToken by remember(shown?.id) { mutableIntStateOf(-1) }
+    var stateForId by remember(shown?.id) { mutableStateOf("") }
+    var summaryState by
+        remember(shown?.id) { mutableStateOf<CompactionSummaryState>(CompactionSummaryState.Idle) }
+
+    LaunchedEffect(show, noticeId, hasSummary, reloadToken, loadDetail) {
+        if (!show || noticeId.isEmpty() || !hasSummary) return@LaunchedEffect
+        val existing = summaryState
+        if (
+            stateForId == noticeId &&
+                existing is CompactionSummaryState.Loaded &&
+                loadedToken == reloadToken
+        ) {
+            return@LaunchedEffect
+        }
+        stateForId = noticeId
+        summaryState = CompactionSummaryState.Loading
+        val fetched = loadDetail(noticeId)
+        if (fetched != null) {
+            loadedToken = reloadToken
+            summaryState = CompactionSummaryState.Loaded(fetched)
+        } else {
+            summaryState = CompactionSummaryState.Failed
+        }
+    }
+
+    val activeState =
+        if (shown != null && stateForId == shown.id) summaryState else CompactionSummaryState.Idle
+    val loadedDetail = (activeState as? CompactionSummaryState.Loaded)?.detail
+    val summaryText =
+        loadedDetail?.takeIf { it.available && it.summary.isNotBlank() }?.summary.orEmpty()
+    val context = LocalContext.current
+
+    PageBottomSheet(
+        show = show,
+        onDismissRequest = onDismissRequest,
+        title = Strings.compactionSheetTitle(),
+        endAction =
+            if (summaryText.isNotEmpty()) {
+                {
+                    val (copied, markCopied) = rememberCopiedFeedback(summaryText)
+                    IconActionButton(
+                        icon = if (copied) MiuixSymbolIcons.Ok else MiuixSymbolIcons.Copy,
+                        contentDescription =
+                            if (copied) Strings.commonCopied() else Strings.commonCopy(),
+                    ) {
+                        copyText(context, "text", summaryText)
+                        markCopied()
+                    }
+                }
+            } else {
+                null
+            },
+    ) {
+        if (shown != null) {
+            val metadata = mergeCompactionMetadata(shown.compaction, loadedDetail)
+            CompactionStatsCard(shown, metadata)
+            CompactionSummaryCard(
+                hasSummary = shown.compaction?.hasSummary == true,
+                state = activeState,
+                onRetry = { reloadToken++ },
+            )
+        }
+    }
+}
+
+@Composable
+private fun CompactionStatsCard(notice: NoticeItem, metadata: CompactionMetadata) {
+    GlassSectionCard(insideMargin = CompactionCardPadding) {
+        if (!metadata.hasAnyStat) {
+            SmallNote(notice.said())
+            return@GlassSectionCard
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            compactionTriggerLabel(metadata.trigger)?.let { triggerLabel ->
+                StatLine(Strings.compactionTrigger(), triggerLabel)
+            }
+            if (metadata.coveredTurns > 0) {
+                StatLine(
+                    Strings.compactionCoveredTurns(),
+                    Strings.composerTurnCount(metadata.coveredTurns),
+                )
+            }
+            metadata.preTokens?.let { pre ->
+                StatLine(Strings.compactionPreTokens(), formatTokens(pre))
+            }
+            metadata.postTokens?.let { post ->
+                StatLine(Strings.compactionPostTokens(), formatTokens(post))
+            }
+        }
+        if (metadata.postTokensExcludesSystem) {
+            SmallNote(
+                text = Strings.compactionPostExcludesSystem(),
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun CompactionSummaryCard(
+    hasSummary: Boolean,
+    state: CompactionSummaryState,
+    onRetry: () -> Unit,
+) {
+    GlassSectionCard(insideMargin = CompactionCardPadding) {
+        UsageSectionHeader(Strings.compactionSummaryTitle(), null)
+        when {
+            !hasSummary -> SmallNote(Strings.compactionSummaryUnavailable())
+            state is CompactionSummaryState.Loading ->
+                LoadingPlaceholder(text = Strings.compactionSummaryLoading())
+            state is CompactionSummaryState.Failed -> {
+                SmallNote(Strings.compactionSummaryLoadFailed(), error = true)
+                LinkText(
+                    text = Strings.commonRetry(),
+                    onClick = onRetry,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+            state is CompactionSummaryState.Loaded -> {
+                val detail = state.detail
+                if (detail.available && detail.summary.isNotBlank()) {
+                    TextSelectionContainer(Modifier.fillMaxWidth()) {
+                        StaticMarkdown(
+                            content = detail.summary,
+                            tone = MarkdownTone.Answer,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    if (detail.truncated) {
+                        SmallNote(
+                            text = Strings.compactionSummaryTruncated(),
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
+                } else {
+                    SmallNote(Strings.compactionSummaryUnavailable())
+                }
+            }
+            else -> LoadingPlaceholder(text = Strings.compactionSummaryLoading())
+        }
+    }
+}

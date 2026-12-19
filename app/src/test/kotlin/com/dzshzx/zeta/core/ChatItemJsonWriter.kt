@@ -90,6 +90,19 @@ internal fun chatItemJson(item: ChatItem): JsonObject =
                 put("error", item.error)
                 put("code", item.code)
                 put("args", item.args ?: JsonNull)
+                item.compaction?.let { c ->
+                    put(
+                        "compaction",
+                        buildJsonObject {
+                            if (c.trigger.isNotEmpty()) put("trigger", c.trigger)
+                            c.preTokens?.let { put("pre_tokens", it) }
+                            c.postTokens?.let { put("post_tokens", it) }
+                            if (c.postTokensExcludesSystem) put("post_tokens_excludes_system", true)
+                            if (c.coveredTurns > 0) put("covered_turns", c.coveredTurns)
+                            if (c.hasSummary) put("has_summary", true)
+                        },
+                    )
+                }
             }
         is WorkItem ->
             buildJsonObject {
@@ -146,6 +159,21 @@ private fun JsonObjectBuilder.putLook(look: ToolLook) {
     if (look.resultInDetail) put("result_in_detail", true)
     if (look.detailVer.isNotEmpty()) put("detail_ver", look.detailVer)
     look.exitCode?.takeIf { it != 0 }?.let { put("exit_code", it) }
+    look.fileActivity?.let { fa ->
+        put(
+            "file_activity",
+            buildJsonObject {
+                put("kind", fa.kind.wire)
+                if (fa.startLine > 0) put("start_line", fa.startLine)
+                if (fa.endLine > 0) put("end_line", fa.endLine)
+                if (fa.totalLines > 0) put("total_lines", fa.totalLines)
+                if (fa.matchCount > 0) put("match_count", fa.matchCount)
+                if (fa.fileCount > 0) put("file_count", fa.fileCount)
+                if (fa.entryCount > 0) put("entry_count", fa.entryCount)
+                if (fa.truncated) put("truncated", true)
+            },
+        )
+    }
 }
 
 private fun imageRefJson(image: ImageRef): JsonObject {

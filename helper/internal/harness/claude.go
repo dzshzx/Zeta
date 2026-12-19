@@ -328,3 +328,11 @@ func (r claudeRecord) SubagentUsages(e *Env) SubagentUsages {
 func (r claudeRecord) ReadSubagentChunk(_ *Env, offset, line int64, chunk int) (SubagentChunk, error) {
 	return readJSONLSubagentChunk(r.path, offset, line, chunk, claudestore.SubagentChunkEvents)
 }
+
+func (r claudeRecord) FullToolResult(stepID string, maxBytes, maxLines int) (string, int, int, bool, bool, error) {
+	return claudestore.ReadFullToolResult(r.path, stepID, maxBytes, maxLines)
+}
+
+func (r claudeRecord) CompactionSummary(boundaryAnchor, summaryAnchor string, maxBytes int) (string, bool, bool, error) {
+	return claudestore.ReadCompactionSummary(r.path, boundaryAnchor, summaryAnchor, maxBytes)
+}

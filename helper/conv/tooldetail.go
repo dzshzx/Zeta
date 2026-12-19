@@ -6,11 +6,19 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
+)
+
+const (
+	// fullToolDetailMaxBytes 与 fullToolDetailMaxLines 是 conv.tool_detail(full=true) 的硬护栏（256 KiB / 2000 行）。
+	fullToolDetailMaxBytes = 256 << 10
+	fullToolDetailMaxLines = 2000
 )
 
 var errNoToolStep = locales.Err("errNoToolDetail")
@@ -18,12 +26,16 @@ var errNoToolStep = locales.Err("errNoToolDetail")
 type toolDetailReply struct {
 	Text string `json:"text"`
 	// Head 是 Text 里排在结果前面的那段（命令、参数），没接结果时为空；客户端据此把两段分开画。
-	Head string           `json:"head,omitempty"`
-	Diff *transcript.Diff `json:"diff,omitempty"`
+	Head       string           `json:"head,omitempty"`
+	Diff       *transcript.Diff `json:"diff,omitempty"`
+	Truncated  bool             `json:"truncated,omitempty"`
+	TotalLines int              `json:"total_lines,omitempty"`
+	TotalBytes int              `json:"total_bytes,omitempty"`
 }
 
 // toolDetail 答 conv.tool_detail：按对话 key 取出主对话、子代理步骤或待确认请求的完整展开详情文本（及按需延迟的 Diff）。
 // 不要求连接拿着该对话，走大块连接取详情，避免大参数步骤、长结果或大 Diff 堵塞推送流。
+// full=true 时施加 256 KiB / 2000 行硬护栏，并在历史结果被截断时按需回读远端原始 JSONL 会话记录。
 func (m *Manager) toolDetail(client int, r request) (any, error) {
 	m.mu.Lock()
 	c := m.byKeyLocked(r.Key)
@@ -40,29 +52,67 @@ func (m *Manager) toolDetail(client int, r request) (any, error) {
 	}
 	d := v.(toolDetail)
 	head := ""
-	if d.preview != "" {
+	var truncated bool
+	var totalLines, totalBytes int
+	if d.preview != "" || (r.Full && d.stepID != "" && d.allowDiskFull) {
 		head = d.text
 		result := d.preview
-		if d.expandMCP {
-			if match := savedMCP.FindStringSubmatch(d.preview); match != nil {
+		diskRead := false
+		if r.Full && d.stepID != "" && d.allowDiskFull && c.deps.Store.FullToolResult != nil {
+			if strings.HasSuffix(result, fsutil.TruncMark) || result == "" {
+				file := cmp.Or(d.sessionFile, c.deps.Store.sessionFile(d.session))
+				if file != "" {
+					if fullText, lines, bytesCount, trunc, found, ferr := c.deps.Store.FullToolResult(file, d.stepID, fullToolDetailMaxBytes, fullToolDetailMaxLines); ferr == nil && found {
+						result = fullText
+						totalLines = lines
+						totalBytes = bytesCount
+						truncated = trunc
+						diskRead = true
+					}
+				}
+			}
+		}
+		if !diskRead && d.expandMCP {
+			if match := savedMCP.FindStringSubmatch(result); match != nil {
 				file := cmp.Or(d.sessionFile, c.deps.Store.sessionFile(d.session))
 				if full := mcpFullResult(file, match[1], match[2]); full != "" {
 					result = match[1] + "\n\n" + full
 				}
 			}
 		}
-		if d.text != "" {
-			d.text += "\n\n"
+		if r.Full && !diskRead {
+			var trunc bool
+			result, totalLines, totalBytes, trunc = clipFullToolDetail(result, fullToolDetailMaxBytes, fullToolDetailMaxLines)
+			truncated = truncated || trunc
 		}
-		d.text += result
+		if diskRead {
+			if d.filePartial {
+				truncated = true
+			}
+		} else if d.fileTruncated {
+			truncated = true
+		}
+		if result != "" {
+			if d.text != "" {
+				d.text += "\n\n"
+			}
+			d.text += result
+		}
 	}
-	return toolDetailReply{Text: d.text, Head: head, Diff: d.diff}, nil
+	return toolDetailReply{
+		Text:       d.text,
+		Head:       head,
+		Diff:       d.diff,
+		Truncated:  truncated,
+		TotalLines: totalLines,
+		TotalBytes: totalBytes,
+	}, nil
 }
 
 type toolDetail struct {
-	text, preview, session, sessionFile string
-	expandMCP                           bool
-	diff                                *transcript.Diff
+	text, preview, session, sessionFile, stepID          string
+	expandMCP, allowDiskFull, fileTruncated, filePartial bool
+	diff                                                 *transcript.Diff
 }
 
 func (c *Conversation) toolDetailText(stepID, subagentID, promptID, lang string) (toolDetail, error) {
@@ -87,23 +137,72 @@ func (c *Conversation) toolDetailText(stepID, subagentID, promptID, lang string)
 }
 
 func (c *Conversation) stepToolDetail(s *transcript.Step, lang string) toolDetail {
-	return stepToolDetailFor(s, c.harness, c.session, "", lang)
+	return stepToolDetailFor(s, c.harness, c.session, cmp.Or(c.file, c.earlierFile), lang)
 }
 
 func stepToolDetailFor(s *transcript.Step, harness, session, sessionFile, lang string) toolDetail {
 	d := toolDetail{
-		text: s.Present(lang).StepDetail(s.Name),
-		diff: cloneDiff(s.Diff),
+		text:          s.Present(lang).StepDetail(s.Name),
+		diff:          cloneDiff(s.Diff),
+		stepID:        s.ID,
+		session:       session,
+		sessionFile:   sessionFile,
+		allowDiskFull: s.Status != transcript.ToolRunning && s.ResultCode == "",
+		fileTruncated: s.FileActivity != nil && s.FileActivity.Truncated,
+		filePartial:   s.FileActivity != nil && s.FileActivity.TotalLines > 0 && s.FileActivity.EndLine > 0 && s.FileActivity.EndLine < s.FileActivity.TotalLines,
 	}
 	if s.Result != "" && s.ResultCode == "" && s.Status != transcript.ToolRunning {
 		d.preview = s.Result
 		if harness == sessionproto.HarnessClaude && s.ResultInDetail {
-			d.expandMCP, d.session, d.sessionFile = true, session, sessionFile
+			d.expandMCP = true
 		}
 	} else if s.Result == "" && s.ResultCode == "" && s.Status == transcript.ToolFailed && s.ExitCode != nil && *s.ExitCode != 0 {
 		d.preview = locales.In(lang).StepShellNoOutputExit(strconv.Itoa(*s.ExitCode))
 	}
 	return d
+}
+
+func clipFullToolDetail(raw string, maxBytes, maxLines int) (text string, totalLines, totalBytes int, truncated bool) {
+	totalBytes = len(raw)
+	if raw == "" {
+		return "", 0, 0, false
+	}
+	totalLines = strings.Count(raw, "\n") + 1
+	if strings.HasSuffix(raw, "\n") {
+		totalLines--
+	}
+	out := raw
+	if maxLines > 0 && totalLines > maxLines {
+		pos := 0
+		lines := 0
+		for pos < len(out) {
+			nl := strings.IndexByte(out[pos:], '\n')
+			lines++
+			if lines == maxLines {
+				if nl >= 0 {
+					out = out[:pos+nl]
+				}
+				break
+			}
+			if nl < 0 {
+				break
+			}
+			pos += nl + 1
+		}
+		truncated = true
+	}
+	if maxBytes > 0 && len(out) > maxBytes {
+		cut := maxBytes
+		for cut > 0 && !utf8.RuneStart(out[cut]) {
+			cut--
+		}
+		out = out[:cut]
+		if !utf8.ValidString(out) {
+			out = strings.ToValidUTF8(out, "\uFFFD")
+		}
+		truncated = true
+	}
+	return out, totalLines, totalBytes, truncated
 }
 
 func cloneDiff(d *transcript.Diff) *transcript.Diff {
@@ -133,7 +232,7 @@ func (c *Conversation) subagentToolDetail(subagentID, stepID, lang string) (tool
 			}
 			return stepToolDetailFor(s, harness, "", l.t.file, lang), nil
 		}
-		return c.stepToolDetail(s, lang), nil
+		return stepToolDetailFor(s, c.harness, "", l.t.file, lang), nil
 	}
 	if name, input, ok := l.t.findToolStep(stepID); ok {
 		return toolDetail{text: transcript.PresentTool(name, input, lang).StepDetail(name)}, nil

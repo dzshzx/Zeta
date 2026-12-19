@@ -144,6 +144,8 @@ type request struct {
 	Operation   string                 `json:"operation"`
 	SubagentID  string                 `json:"subagent_id"`
 	PromptID    string                 `json:"prompt_id"`
+	Full        bool                   `json:"full"`
+	NoticeID    string                 `json:"notice_id"`
 	Lang        string                 `json:"lang"`
 	RequestID   string                 `json:"request_id"`
 	Reply       prompt.Reply           `json:"reply"`
@@ -204,6 +206,9 @@ func (m *Manager) Start(client int, method string, line []byte) (any, error) {
 	}
 	if method == "conv.tool_detail" {
 		return m.toolDetail(client, r)
+	}
+	if method == "conv.notice_detail" {
+		return m.noticeDetail(client, r)
 	}
 	if method == "conv.agent_tree_message" {
 		return m.agentTreeMessage(r)

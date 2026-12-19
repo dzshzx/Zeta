@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -566,6 +568,7 @@ fun NoticeRow(
     modifier: Modifier = Modifier,
     inset: Dp = LocalChatItemInsets.current.text,
     cardInset: Dp = LocalChatItemInsets.current.card,
+    onOpenCompaction: ((NoticeItem) -> Unit)? = null,
 ) {
     val colors = MiuixTheme.colorScheme
     if (item.error || item.isHookContext) {
@@ -581,6 +584,8 @@ fun NoticeRow(
                 )
         }
     } else if (item.isCompaction) {
+        val clickable = onOpenCompaction != null
+        val clickLabel = if (clickable) Strings.compactionViewDetails() else null
         Box(
             modifier = modifier.fillMaxWidth().padding(horizontal = inset, vertical = 8.dp),
             contentAlignment = Alignment.Center,
@@ -590,7 +595,24 @@ fun NoticeRow(
                     Modifier.clip(CircleShape)
                         .background(baseSurfaceColor(), CircleShape)
                         .border(0.5.dp, colors.outline.copy(alpha = 0.5f), CircleShape)
-                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                        .then(
+                            if (clickable) {
+                                Modifier.clickable(
+                                    role = Role.Button,
+                                    onClickLabel = clickLabel,
+                                ) {
+                                    onOpenCompaction(item)
+                                }
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .padding(
+                            start = 12.dp,
+                            end = if (clickable) 10.dp else 12.dp,
+                            top = 5.dp,
+                            bottom = 5.dp,
+                        ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -606,7 +628,16 @@ fun NoticeRow(
                     color = colors.onSurfaceVariantSummary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
+                if (clickable) {
+                    Icon(
+                        imageVector = MiuixSymbolIcons.ChevronForward,
+                        contentDescription = null,
+                        modifier = Modifier.size(11.dp),
+                        tint = colors.onSurfaceVariantSummary,
+                    )
+                }
             }
         }
     } else {
@@ -806,7 +837,14 @@ internal fun WorkStepRow(
     if (expanded) shownTail.value = tail
     val subagent = if (step is ToolStep && step.subagent) onOpenSubagent else null
     val summary = stepSummary(step, place)
-    val detail = rememberWorkStepDetail(step, expanded, place, liveThinking)
+    val fileActivity = (step as? ToolStep)?.look?.fileActivity
+    val loadToolDetail =
+        expanded &&
+            (fileActivity == null ||
+                (step.look.resultInDetail && step.status != ToolStatus.Running))
+    val toolDetailData =
+        if (step is ToolStep) rememberToolDetailData(step, load = loadToolDetail) else null
+    val detail = rememberWorkStepDetail(step, expanded, place, liveThinking, toolDetailData)
     val images = (step as? ToolStep)?.images.orEmpty()
     val filePath = (step as? ToolStep)?.filePath.orEmpty()
     val liveConversation =
@@ -814,7 +852,7 @@ internal fun WorkStepRow(
             LocalToolDetailContext.current.takeIf { it.subagentId.isEmpty() }?.conversation
         } else null
     if (liveConversation != null) WatchLiveCommandOutput(liveConversation, step.id)
-    val hasStaticBody = detail.isNotBlank() || images.isNotEmpty()
+    val hasStaticBody = detail.isNotBlank() || images.isNotEmpty() || fileActivity != null
     val hasLiveOutputBody =
         liveConversation != null &&
             !hasStaticBody &&
@@ -845,8 +883,15 @@ internal fun WorkStepRow(
                 { (liveThinking?.invoke(it) ?: it).text },
                 backdrop = place.backdrop(),
             )
+        } else if (step is ToolStep && fileActivity != null) {
+            FileActivityCard(
+                step = step,
+                activity = fileActivity,
+                detail = toolDetailData,
+                place = place,
+            )
         } else if (step is ToolStep && step.look.act == "run") {
-            CommandDetail(step, detail, rememberToolDetailData(step, load = expanded), place)
+            CommandDetail(step, detail, toolDetailData, place)
         } else if (detail.isNotBlank()) {
             WorkStepDetail(step, detail, place)
         }
@@ -925,6 +970,7 @@ private fun rememberWorkStepDetail(
     expanded: Boolean,
     place: StepPlace,
     liveThinking: ((ThinkingStep) -> ThinkingStep)?,
+    toolDetailData: ToolDetailData?,
 ): String =
     when (step) {
         is ThinkingStep ->
@@ -934,7 +980,7 @@ private fun rememberWorkStepDetail(
                 step.text
             }
         is ToolStep -> {
-            val presented = rememberToolDetail(step, load = expanded)
+            val presented = toolDetailData?.text
             val result =
                 step.resultSaid()?.takeIf {
                     step.hasExtraResult(place) || !presented.isNullOrBlank()
@@ -972,7 +1018,8 @@ private fun stepSummary(step: WorkStep, place: StepPlace): StepSummary =
                 step.look.hasDetail ||
                     !step.input.isNullOrEmpty() ||
                     step.hasExtraResult(place) ||
-                    step.look.liveOutput,
+                    step.look.liveOutput ||
+                    (step.look.fileActivity != null && step.status == ToolStatus.Success),
                 step.status,
             )
     }
@@ -1054,6 +1101,7 @@ private fun WorkStepHeaderRow(
         fillTitle = step !is ThinkingStep,
         onClickLabel = if (subagent != null) Strings.chatViewSubagentSteps() else null,
     ) {
+        if (step is ToolStep) FileActivityBadge(step)
         ToolStatusTrail(step, place)
         if (step is ToolStep && step.look.phoneTool == BrowserTools.NAME) BrowserStepButton()
         if (subagent != null) SubagentOpener()

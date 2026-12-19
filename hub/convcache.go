@@ -216,6 +216,9 @@ func estimateItemBytes(it items.Item) int {
 	for _, lk := range it.ConversationLinks {
 		n += len(lk.ID) + len(lk.Label) + 32
 	}
+	if it.Compaction != nil {
+		n += 64 + len(it.Compaction.Trigger)
+	}
 	if it.AnswerImages != nil {
 		n += len(it.AnswerImages.Text) + 32
 		for _, g := range it.AnswerImages.Groups {
@@ -226,6 +229,9 @@ func estimateItemBytes(it items.Item) int {
 		n += 128 + len(s.Kind) + len(s.ID) + len(s.Text) + len(s.Name) + len(s.Status) +
 			len(s.Result) + len(s.ResultCode) + len(s.Icon) + len(s.Title) + len(s.TitleCode) +
 			len(s.PhoneTool) + len(s.Path) + len(s.DetailVer)
+		if s.FileActivity != nil {
+			n += 64 + len(s.FileActivity.Kind)
+		}
 		n += estimateImageListBytes(s.Images)
 		n += len(s.Input)
 		n += s.Diff.EstimateBytes()

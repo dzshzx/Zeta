@@ -24,6 +24,7 @@ type ToolIcon string
 const (
 	IconTerminal  ToolIcon = "terminal"
 	IconFile      ToolIcon = "file"
+	IconFolder    ToolIcon = "folder"
 	IconImage     ToolIcon = "image"
 	IconVideo     ToolIcon = "video"
 	IconAudio     ToolIcon = "audio"
@@ -45,6 +46,10 @@ const (
 	IconTap       ToolIcon = "tap"
 	IconSwipe     ToolIcon = "swipe"
 	IconLink      ToolIcon = "link"
+	IconSettings  ToolIcon = "settings"
+	IconInfo      ToolIcon = "info"
+	IconClipboard ToolIcon = "clipboard"
+	IconDelete    ToolIcon = "delete"
 	IconWrench    ToolIcon = "wrench"
 )
 
@@ -98,6 +103,8 @@ type Look struct {
 	LiveOutput bool `json:"live_output,omitempty"`
 	// ExitCode 是命令非零退出时的退出码；成功、运行中或非命令步骤为 nil。
 	ExitCode *int `json:"exit_code,omitempty"`
+	// FileActivity 是 5 类只读文件工具（read/grep/glob/list_directory/stat）的轻量计数元数据（<120B）。
+	FileActivity *FileActivity `json:"file_activity,omitempty"`
 }
 
 // TitleIn 是标题在语言 lang 里怎么说：标题是原文时没有种类码，取字规则见 `locales.Msg.InOr`。
@@ -117,7 +124,7 @@ func (p ToolPresentation) StepDetail(name string) string {
 	if p.Path != "" {
 		t, _ := harnessdef.ToolNamed(name)
 		switch t.Kind {
-		case harnessdef.ToolRead:
+		case harnessdef.ToolRead, harnessdef.ToolListDir:
 			return ""
 		case harnessdef.ToolImageGen:
 			return strings.TrimSpace(strings.TrimSuffix(p.Detail, p.Path))
@@ -198,6 +205,7 @@ func (s *Step) deriveResult() {
 	if s.Status == ToolFailed && len(s.Images) == 0 {
 		s.Diff = nil
 		s.Outcome, s.ExitCode = s.outcomeAndExitCode()
+		s.FileActivity = deriveFileActivity(s, parseInputObject(s.Input))
 		return
 	}
 	s.deriveResultWith(parseInputObject(s.Input))
@@ -206,6 +214,7 @@ func (s *Step) deriveResult() {
 func (s *Step) deriveResultWith(in map[string]any) {
 	s.Diff = nil
 	s.Outcome, s.ExitCode = s.outcomeAndExitCode()
+	s.FileActivity = deriveFileActivity(s, in)
 	if s.Status != ToolFailed {
 		s.Diff = diffOf(s.Name, in, s.Patch, s.Clipped)
 	}
@@ -315,6 +324,8 @@ func presentKnown(t harnessdef.Tool, in map[string]any, pretty func() string, la
 	switch t.Kind {
 	case harnessdef.ToolRead:
 		return lookFileMsg(FileIcon(path), locales.M("chatToolRead", "name", baseName(path)), path, path, lang)
+	case harnessdef.ToolListDir:
+		return lookFileMsg(IconFolder, listDirTitle(path), path, path, lang)
 	case harnessdef.ToolWrite:
 		detail, hasDetail := writeDetail(path, in, t.Content, needDetail)
 		return lookFileMsgDetail(IconEdit, locales.M("chatToolWrite", "name", baseName(path)), path, detail, hasDetail, lang)
@@ -337,8 +348,8 @@ func presentKnown(t harnessdef.Tool, in map[string]any, pretty func() string, la
 		return lookFileMsg(FileIcon(cmp.Or(path, "image.png")), withDetail(locales.M("chatToolImageGen"), firstLine(text, 40)), path,
 			strings.TrimSpace(text+"\n"+path), lang)
 	case harnessdef.ToolCommand:
-		return presentCommandTool(firstNonEmpty(in, t.Label...), text, path, firstNonEmpty(in, t.Extra...), lang)
-	case harnessdef.ToolGrep:
+		return presentCommandTool(firstNonEmpty(in, t.Label...), text, path, firstNonEmpty(in, t.Extra...), strOf(in, "list_path"), lang)
+	case harnessdef.ToolGrep, harnessdef.ToolLookup:
 		return lookMsg(IconSearch, locales.M("chatToolGrep", "pattern", firstLine(text, 40)), pretty(), lang)
 	case harnessdef.ToolGlob:
 		return lookMsg(IconSearch, locales.M("chatToolGlob", "pattern", firstLine(cmp.Or(text, baseName(path)), 40)), pretty(), lang)
@@ -473,7 +484,14 @@ func presentCallMcpTool(in map[string]any, pretty func() string, lang string) To
 
 var leadingCd = regexp.MustCompile(`^\s*cd\s+(?:'[^']*'|"[^"]*"|[^\s;&|<>()'"]+)\s*(?:&&|;|\n)\s*`)
 
-func presentCommandTool(summary, command, readPath, query, lang string) ToolPresentation {
+func listDirTitle(path string) locales.Msg {
+	if name := baseName(path); name != "" {
+		return locales.M("chatToolListDir", "name", name)
+	}
+	return locales.M("chatToolListDirEmpty")
+}
+
+func presentCommandTool(summary, command, readPath, query, listPath, lang string) ToolPresentation {
 	if strings.TrimSpace(summary) == "" {
 		switch {
 		case readPath != "":
@@ -484,9 +502,13 @@ func presentCommandTool(summary, command, readPath, query, lang string) ToolPres
 			p := lookMsg(IconSearch, locales.M("chatToolGrep", "pattern", firstLine(query, 40)), command, lang)
 			p.Act = ActSearch
 			return p
+		case listPath != "":
+			p := lookFileMsg(IconFolder, listDirTitle(listPath), listPath, command, lang)
+			p.Act = ActSearch
+			return p
 		}
 	}
-	line := cmp.Or(firstLine(command[len(leadingCd.FindString(command)):], 80), firstLine(command, 80))
+	line := firstCommandLine(command, 80)
 	title := summary
 	if strings.ContainsAny(title, "\r\n") || (len(title) > 80 && utf8.RuneCountInString(title) > 80) {
 		title = firstLine(title, 80)
@@ -502,6 +524,37 @@ func presentCommandTool(summary, command, readPath, query, lang string) ToolPres
 		p.Hint = line
 	}
 	return p
+}
+
+// firstCommandLine 提取折叠态命令行首句：跳过前导空行、# 注释行与前导 cd 目录切换，全部为注释时回退 firstLine。
+func firstCommandLine(command string, maxRunes int) string {
+	rest := skipCommentLines(command)
+	if m := leadingCd.FindString(rest); m != "" {
+		rest = skipCommentLines(rest[len(m):])
+	}
+	if line := firstLine(rest, maxRunes); line != "" {
+		return line
+	}
+	return firstLine(command, maxRunes)
+}
+
+func skipCommentLines(s string) string {
+	for s != "" {
+		nl := strings.IndexByte(s, '\n')
+		line := s
+		if nl >= 0 {
+			line = s[:nl]
+		}
+		trimmed := strings.TrimSpace(line)
+		if trimmed != "" && !strings.HasPrefix(trimmed, "#") {
+			return s
+		}
+		if nl < 0 {
+			return ""
+		}
+		s = s[nl+1:]
+	}
+	return ""
 }
 
 func presentWebSearchTool(query, domain, lang string) ToolPresentation {
@@ -735,16 +788,11 @@ func phoneToolArgs(in map[string]any) (args, nested map[string]any) {
 // 或已规范成 mcp__phone__<工具>）手机工具自己的参数在 Arguments 里，记进 PhoneArgs。
 func presentPhoneTool(tool string, in map[string]any, pretty func() string, lang string) ToolPresentation {
 	args, nested := phoneToolArgs(in)
-	title := locales.M("chatToolPhone", "tool", tool)
+	title := phoneToolTitle(tool)
 	var detail string
-	switch tool {
-	case "shell":
-		title = locales.M("chatToolPhoneShell")
+	if tool == "shell" {
 		detail = strOf(args, "command")
-	case "release_gui":
-		title = locales.M("chatToolPhoneReleaseGui")
-		detail = pretty()
-	default:
+	} else {
 		detail = pretty()
 	}
 	p := lookMsg(phoneToolIcon(tool, args), title, detail, lang)
@@ -752,11 +800,87 @@ func presentPhoneTool(tool string, in map[string]any, pretty func() string, lang
 	return p
 }
 
+func phoneToolTitle(tool string) locales.Msg {
+	switch tool {
+	case "shell":
+		return locales.M("chatToolPhoneShell")
+	case "release_gui":
+		return locales.M("chatToolPhoneReleaseGui")
+	case "screen":
+		return locales.M("chatToolPhoneScreen")
+	case "tap":
+		return locales.M("chatToolPhoneTap")
+	case "long_press":
+		return locales.M("chatToolPhoneLongPress")
+	case "swipe":
+		return locales.M("chatToolPhoneSwipe")
+	case "scroll":
+		return locales.M("chatToolPhoneScroll")
+	case "type_text":
+		return locales.M("chatToolPhoneTypeText")
+	case "press_key":
+		return locales.M("chatToolPhonePressKey")
+	case "wait":
+		return locales.M("chatToolPhoneWait")
+	case "open_app":
+		return locales.M("chatToolPhoneOpenApp")
+	case "show_to_user":
+		return locales.M("chatToolPhoneShowToUser")
+	case "screen_record":
+		return locales.M("chatToolPhoneScreenRecord")
+	case BrowserTool:
+		return locales.M("chatToolPhoneBrowser")
+	case "clipboard":
+		return locales.M("chatToolPhoneClipboard")
+	case "find_apps":
+		return locales.M("chatToolPhoneFindApps")
+	case "device_state":
+		return locales.M("chatToolPhoneDeviceState")
+	case "media":
+		return locales.M("chatToolPhoneMedia")
+	case "clock":
+		return locales.M("chatToolPhoneClock")
+	case "system_setting":
+		return locales.M("chatToolPhoneSystemSetting")
+	case "app_control":
+		return locales.M("chatToolPhoneAppControl")
+	case "device_info":
+		return locales.M("chatToolPhoneDeviceInfo")
+	case "logcat":
+		return locales.M("chatToolPhoneLogcat")
+	case "app_tools":
+		return locales.M("chatToolPhoneAppTools")
+	case "app_tool":
+		return locales.M("chatToolPhoneAppTool")
+	case "edit_note":
+		return locales.M("chatToolPhoneEditNote")
+	case "search_personal":
+		return locales.M("chatToolPhoneSearchPersonal")
+	case "view_media":
+		return locales.M("chatToolPhoneViewMedia")
+	case "edit_calendar":
+		return locales.M("chatToolPhoneEditCalendar")
+	case "create_scheduled_task":
+		return locales.M("chatToolPhoneCreateSchedule")
+	case "list_scheduled_tasks":
+		return locales.M("chatToolPhoneListSchedules")
+	case "update_scheduled_task":
+		return locales.M("chatToolPhoneUpdateSchedule")
+	case "delete_scheduled_task":
+		return locales.M("chatToolPhoneDeleteSchedule")
+	case "run_scheduled_task":
+		return locales.M("chatToolPhoneRunSchedule")
+	case "report_scheduled_run":
+		return locales.M("chatToolPhoneReportSchedule")
+	}
+	return locales.M("chatToolPhone", "tool", tool)
+}
+
 func knownAct(kind harnessdef.ToolKind) ToolAct {
 	switch kind {
 	case harnessdef.ToolRead:
 		return ActRead
-	case harnessdef.ToolGrep, harnessdef.ToolGlob:
+	case harnessdef.ToolGrep, harnessdef.ToolGlob, harnessdef.ToolListDir, harnessdef.ToolLookup:
 		return ActSearch
 	case harnessdef.ToolCommand:
 		return ActRun
@@ -784,21 +908,45 @@ func phoneToolIcon(tool string, in map[string]any) ToolIcon {
 	switch tool {
 	case "shell":
 		return IconTerminal
-	case "tap", "long_press":
+	case "tap", "long_press", "press_key":
 		return IconTap
 	case "swipe", "scroll":
 		return IconSwipe
-	case "wait":
+	case "type_text", "edit_note":
+		return IconEdit
+	case "wait", "clock", "create_scheduled_task", "update_scheduled_task", "run_scheduled_task":
 		return IconTimer
 	case "open_app":
 		if _, hasURI := strPresent(in, "uri"); hasURI {
 			return IconLink
 		}
 		return IconPhone
+	case "screen", "show_to_user", "release_gui":
+		return IconPhone
+	case "screen_record":
+		return IconVideo
 	case BrowserTool:
 		return IconGlobe
-	case "release_gui":
-		return IconPhone
+	case "clipboard":
+		return IconClipboard
+	case "find_apps", "search_personal":
+		return IconSearch
+	case "device_state", "system_setting", "app_control":
+		return IconSettings
+	case "media":
+		return IconAudio
+	case "device_info":
+		return IconInfo
+	case "logcat":
+		return IconCode
+	case "app_tools", "app_tool":
+		return IconPuzzle
+	case "view_media":
+		return IconImage
+	case "edit_calendar", "list_scheduled_tasks", "report_scheduled_run":
+		return IconChecklist
+	case "delete_scheduled_task":
+		return IconDelete
 	}
 	return IconPhone
 }

@@ -35,6 +35,7 @@ import kotlinx.serialization.json.JsonObject
 fun ToolLook.iconVector(): ImageVector =
     fileTypeIcon(icon)
         ?: when (icon) {
+            "folder" -> MiuixSymbolIcons.Folder
             "terminal" -> ZetaIcons.Terminal
             "edit" -> MiuixSymbolIcons.Edit
             "search" -> ZetaIcons.SearchText
@@ -49,6 +50,10 @@ fun ToolLook.iconVector(): ImageVector =
             "tap" -> ZetaIcons.Tap
             "swipe" -> ZetaIcons.Swipe
             "link" -> MiuixSymbolIcons.Link
+            "settings" -> MiuixSymbolIcons.Settings
+            "info" -> MiuixSymbolIcons.Info
+            "clipboard" -> MiuixSymbolIcons.Copy
+            "delete" -> MiuixSymbolIcons.Delete
             else -> ZetaIcons.Wrench
         }
 
@@ -89,7 +94,11 @@ fun rememberToolDetail(step: ToolStep, load: Boolean = true): String? =
     rememberToolDetailData(step, load)?.text
 
 @Composable
-fun rememberToolDetailData(step: ToolStep, load: Boolean = true): ToolDetailData? =
+fun rememberToolDetailData(
+    step: ToolStep,
+    load: Boolean = true,
+    full: Boolean = false,
+): ToolDetailData? =
     rememberCachedToolDetailData(
         stepId = step.id,
         promptId = "",
@@ -100,6 +109,7 @@ fun rememberToolDetailData(step: ToolStep, load: Boolean = true): ToolDetailData
         detailVer = step.look.detailVer,
         running = step.status == ToolStatus.Running,
         load = load,
+        full = full,
     )
 
 @Composable
@@ -162,21 +172,32 @@ private fun rememberCachedToolDetailData(
     resultInDetail: Boolean = false,
     detailVer: String = "",
     requireDiff: Boolean = false,
+    full: Boolean = false,
 ): ToolDetailData? {
     val ctx = LocalToolDetailContext.current
     val langTag = UiLanguage.current
     val cacheKey =
-        toolDetailCacheKey(langTag, ctx.subagentId, stepId, promptId, resultInDetail, detailVer)
+        toolDetailCacheKey(
+            langTag = langTag,
+            subagentId = ctx.subagentId,
+            stepId = stepId,
+            promptId = promptId,
+            resultInDetail = resultInDetail,
+            detailVer = detailVer,
+            full = full,
+        )
     val cached =
         if (running) null
         else
             cacheKey
                 ?.let { ctx.conversation?.toolDetailCache?.get(it) }
                 ?.takeIf { !requireDiff || it.diff != null }
-    val noDetail = !hasDetail && input.isNullOrEmpty()
+    val noDetail = !full && !hasDetail && input.isNullOrEmpty()
     val bridge = LocalHubBridge.current
     val targetVersion =
-        remember(cacheKey, running, hasDetail) { ToolDetailVersion(cacheKey, running, hasDetail) }
+        remember(cacheKey, running, hasDetail, full) {
+            ToolDetailVersion(cacheKey, running, hasDetail, full)
+        }
     val loaded =
         remember(
             ctx.conversation,
@@ -188,6 +209,7 @@ private fun rememberCachedToolDetailData(
             resultInDetail,
             langTag,
             requireDiff,
+            full,
         ) {
             mutableStateOf(cached?.let { LoadedToolDetail(it, targetVersion) })
         }
@@ -203,7 +225,8 @@ private fun rememberCachedToolDetailData(
             load &&
             bridge != null &&
             currentLoaded != null &&
-            currentLoaded.version.hasDetail
+            currentLoaded.version.hasDetail &&
+            currentLoaded.version.full == full
     if (
         cached != null && (currentLoaded?.data != cached || currentLoaded.version != targetVersion)
     ) {
@@ -227,6 +250,7 @@ private fun rememberCachedToolDetailData(
             name,
             input,
             requireDiff,
+            full,
         ) {
             loadToolDetailLoop(
                 bridge = bridge,
@@ -238,6 +262,7 @@ private fun rememberCachedToolDetailData(
                 name = name,
                 input = input,
                 requireDiff = requireDiff,
+                full = full,
             )
         }
     }
@@ -255,6 +280,7 @@ private data class ToolDetailVersion(
     val cacheKey: ToolDetailCacheKey?,
     val running: Boolean,
     val hasDetail: Boolean,
+    val full: Boolean = false,
 )
 
 private class LoadedToolDetail(val data: ToolDetailData, val version: ToolDetailVersion)
@@ -266,11 +292,20 @@ private fun toolDetailCacheKey(
     promptId: String,
     resultInDetail: Boolean,
     detailVer: String,
+    full: Boolean = false,
 ): ToolDetailCacheKey? =
     if (stepId.isEmpty() && promptId.isEmpty()) {
         null
     } else {
-        ToolDetailCacheKey(langTag, subagentId, stepId, promptId, resultInDetail, detailVer)
+        ToolDetailCacheKey(
+            langTag = langTag,
+            subagentId = subagentId,
+            stepId = stepId,
+            promptId = promptId,
+            resultInDetail = resultInDetail,
+            detailVer = detailVer,
+            full = full,
+        )
     }
 
 private suspend fun loadToolDetailLoop(
@@ -283,6 +318,7 @@ private suspend fun loadToolDetailLoop(
     name: String,
     input: JsonObject?,
     requireDiff: Boolean,
+    full: Boolean = false,
 ) {
     while (loaded.value?.version != targetVersion) {
         val data =
@@ -293,6 +329,7 @@ private suspend fun loadToolDetailLoop(
                 promptId = promptId,
                 name = name,
                 input = input,
+                full = full,
             )
         currentCoroutineContext().ensureActive()
         if (data == null || (requireDiff && data.diff == null && targetVersion.running)) {

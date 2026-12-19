@@ -211,6 +211,29 @@ object NoticeCode {
         setOf(COMPACTED, AUTO_COMPACTED, COMPACTED_FROM, AUTO_COMPACTED_FROM)
 }
 
+/** 上下文压缩成功提示携带的轻量元信息（不含摘要正文，正文经 `notice.detail` 按需懒加载）。 */
+@Immutable
+data class Compaction(
+    val trigger: String = "",
+    val preTokens: Long? = null,
+    val postTokens: Long? = null,
+    val postTokensExcludesSystem: Boolean = false,
+    val coveredTurns: Int = 0,
+    val hasSummary: Boolean = false,
+) {
+    companion object {
+        fun of(o: JsonObject): Compaction =
+            Compaction(
+                trigger = o.str("trigger").orEmpty(),
+                preTokens = o.long("pre_tokens"),
+                postTokens = o.long("post_tokens"),
+                postTokensExcludesSystem = o.bool("post_tokens_excludes_system") == true,
+                coveredTurns = o.int("covered_turns") ?: 0,
+                hasSummary = o.bool("has_summary") == true,
+            )
+    }
+}
+
 /**
  * 一条提示（出错、已停止等）。[code]、[args] 是核心自己说的提示的种类码和参数（核心文字表的键，docs/i18n.md），有码时按界面语言出字（[said]）； [text]
  * 是核心附带的源语言文字，没有码（Claude Code 给的原文）或这边不认识这个码时显示它。
@@ -222,12 +245,13 @@ data class NoticeItem(
     val error: Boolean,
     val code: String = "",
     val args: JsonObject? = null,
+    val compaction: Compaction? = null,
 ) : ChatItem {
     /** 用界面语言说出来的文字。 */
     fun said(): String = coreSaid(code, args, text)
 
     val isCompaction: Boolean
-        get() = code in NoticeCode.compactionCodes
+        get() = !error && (compaction != null || code in NoticeCode.compactionCodes)
 
     val isHookContext: Boolean
         get() = code == NoticeCode.HOOK_CONTEXT

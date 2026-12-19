@@ -58,6 +58,7 @@ internal class ChatRows(
     val markdownCache: StreamingMarkdownStateCache,
     val openSubagent: (String) -> Unit,
     val openUsage: () -> Unit,
+    val openCompaction: (NoticeItem) -> Unit = {},
     val bottomBarHeightPx: () -> Int = { 0 },
 )
 
@@ -375,7 +376,7 @@ private fun ChatRow(index: Int, item: ChatItem, isLastShown: Boolean, rows: Chat
             }
         is NoticeItem ->
             Column {
-                NoticeRow(item)
+                NoticeRow(item, onOpenCompaction = rows.openCompaction)
                 TurnActionRow(
                     item.id,
                     turns,

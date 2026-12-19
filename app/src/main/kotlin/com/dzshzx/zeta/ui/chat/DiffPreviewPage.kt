@@ -62,18 +62,12 @@ internal sealed interface DiffPageRow {
 internal fun diffPageRows(diff: FileDiff): DiffPageRows {
     val rows = ArrayList<DiffPageRow>(diff.lineCount + diff.hunks.size)
     val starts = ArrayList<Int>(diff.hunks.size)
-    var lastLine: Int? = null
-    for (hunk in diff.hunks) {
-        if (starts.isNotEmpty()) {
-            val first = hunk.lines.firstNotNullOfOrNull { it.newLine }
-            val before = lastLine
-            val gap =
-                if (diff.numbered && first != null && before != null) first - before - 1 else 0
-            rows += DiffPageRow.Gap(gap.coerceAtLeast(0))
+    diff.hunks.forEachIndexed { index, hunk ->
+        if (index > 0) {
+            rows += DiffPageRow.Gap(hunkGapLines(diff.hunks[index - 1], hunk, diff.numbered))
         }
         starts += rows.size
         hunk.lines.mapTo(rows) { DiffPageRow.Line(it) }
-        lastLine = hunk.lines.lastOrNull { it.newLine != null }?.newLine ?: lastLine
     }
     return DiffPageRows(rows, starts)
 }
@@ -184,8 +178,7 @@ private fun DiffLines(
             contentType = { _, row -> row is DiffPageRow.Gap },
         ) { _, row ->
             when (row) {
-                is DiffPageRow.Gap ->
-                    HunkGap(palette, if (row.gap > 0) Strings.chatUnchangedLines(row.gap) else "⋯")
+                is DiffPageRow.Gap -> HunkGap(palette, hunkGapText(row.gap))
                 is DiffPageRow.Line ->
                     DiffLineRow(
                         row.line,

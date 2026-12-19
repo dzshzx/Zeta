@@ -10,6 +10,7 @@ import (
 const defaultToolDetailStoreBudget = 16 << 20 // 16 MiB
 
 // ToolDetailKey 唯一标识跨对话缓存中一条已结束步骤的展开详情。
+// Full 隔离 L2 预览（false）与 L3 全量检视（true），避免截断内容与完整内容互相污染。
 type ToolDetailKey struct {
 	Scope          string
 	StepID         string
@@ -17,12 +18,17 @@ type ToolDetailKey struct {
 	ResultInDetail bool
 	WantDiff       bool
 	DetailVer      string
+	Full           bool
 }
 
 // ToolDetailValue 是 ToolDetailStore 中缓存的不可变工具详情副本。
 type ToolDetailValue struct {
-	Text string
-	Diff *items.Diff
+	Text       string
+	Head       string
+	Diff       *items.Diff
+	Truncated  bool
+	TotalLines int
+	TotalBytes int
 }
 
 type toolDetailStoreItem struct {
@@ -88,17 +94,27 @@ func (s *ToolDetailStore) Get(key ToolDetailKey) (ToolDetailValue, bool) {
 	v := el.Value.(*toolDetailStoreItem).val
 	s.mu.Unlock()
 	return ToolDetailValue{
-		Text: v.Text,
-		Diff: v.Diff.Clone(),
+		Text:       v.Text,
+		Head:       v.Head,
+		Diff:       v.Diff.Clone(),
+		Truncated:  v.Truncated,
+		TotalLines: v.TotalLines,
+		TotalBytes: v.TotalBytes,
 	}, true
 }
 
 // Put 将已结束步骤的工具详情写入缓存；单条超出全部预算时跳过而不清空已有缓存。
 func (s *ToolDetailStore) Put(key ToolDetailKey, text string, diff *items.Diff) bool {
+	return s.PutDetail(key, ToolDetailValue{Text: text, Diff: diff})
+}
+
+// PutDetail 将包含完整元信息（含 Head、截断状态与行数字节数）的工具详情写入缓存；
+// L2（Full=false）与 L3（Full=true）按字节估算共占 16 MiB 预算并独立按键隔离。
+func (s *ToolDetailStore) PutDetail(key ToolDetailKey, val ToolDetailValue) bool {
 	if s == nil || key.Scope == "" || key.StepID == "" {
 		return false
 	}
-	size := estimateToolDetailBytes(text, diff)
+	size := estimateToolDetailBytes(val)
 	if size > s.budget {
 		s.mu.Lock()
 		if old, ok := s.entries[key]; ok {
@@ -107,18 +123,25 @@ func (s *ToolDetailStore) Put(key ToolDetailKey, text string, diff *items.Diff) 
 		s.mu.Unlock()
 		return false
 	}
-	val := ToolDetailValue{Text: text, Diff: diff.Clone()}
+	stored := ToolDetailValue{
+		Text:       val.Text,
+		Head:       val.Head,
+		Diff:       val.Diff.Clone(),
+		Truncated:  val.Truncated,
+		TotalLines: val.TotalLines,
+		TotalBytes: val.TotalBytes,
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if el, ok := s.entries[key]; ok {
 		it := el.Value.(*toolDetailStoreItem)
 		s.used -= it.bytes
-		it.val = val
+		it.val = stored
 		it.bytes = size
 		s.used += size
 		s.order.MoveToFront(el)
 	} else {
-		it := &toolDetailStoreItem{key: key, val: val, bytes: size}
+		it := &toolDetailStoreItem{key: key, val: stored, bytes: size}
 		el := s.order.PushFront(it)
 		s.entries[key] = el
 		s.used += size
@@ -139,7 +162,7 @@ func (s *ToolDetailStore) removeLocked(el *list.Element) {
 	s.order.Remove(el)
 }
 
-func estimateToolDetailBytes(text string, diff *items.Diff) int64 {
-	total := int64(128) + int64(len(text)) + int64(diff.EstimateBytes())
+func estimateToolDetailBytes(val ToolDetailValue) int64 {
+	total := int64(128) + int64(len(val.Text)) + int64(len(val.Head)) + int64(val.Diff.EstimateBytes())
 	return max(total, 1)
 }

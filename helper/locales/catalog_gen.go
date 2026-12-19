@@ -2858,6 +2858,22 @@ func (msgs Messages) ErrNoToolDetail() string {
 	return Catalog.Format(msgs.locale, "errNoToolDetail", nil)
 }
 
+// ErrNoNoticeDetail says "该提示没有更多详情"
+// in the language the app shows.
+//
+// 出错应答：按 notice_id 取压缩详情时找不到对应记录。
+func ErrNoNoticeDetail() string {
+	return i18n.Say(func(l string) string { return In(l).ErrNoNoticeDetail() })
+}
+
+// ErrNoNoticeDetail says "该提示没有更多详情"
+// in the language of msgs.
+//
+// 出错应答：按 notice_id 取压缩详情时找不到对应记录。
+func (msgs Messages) ErrNoNoticeDetail() string {
+	return Catalog.Format(msgs.locale, "errNoNoticeDetail", nil)
+}
+
 // ErrResendImage says "无法获取原消息中的图片：{reason}"
 // in the language the app shows.
 //
@@ -7101,8 +7117,7 @@ func (msgs Messages) ChatToolRunCommand() string {
 // ChatToolRead says "读取 {name}"
 // in the language the app shows.
 //
-// 工具步骤的标题：读取文件或目录，name
-// 是文件名或目录名。
+// 工具步骤的标题：读取文件，name 是文件名。
 func ChatToolRead(name string) string {
 	return i18n.Say(func(l string) string { return In(l).ChatToolRead(name) })
 }
@@ -7110,10 +7125,41 @@ func ChatToolRead(name string) string {
 // ChatToolRead says "读取 {name}"
 // in the language of msgs.
 //
-// 工具步骤的标题：读取文件或目录，name
-// 是文件名或目录名。
+// 工具步骤的标题：读取文件，name 是文件名。
 func (msgs Messages) ChatToolRead(name string) string {
 	return Catalog.Format(msgs.locale, "chatToolRead", map[string]any{"name": name})
+}
+
+// ChatToolListDir says "列出目录 {name}"
+// in the language the app shows.
+//
+// 工具步骤的标题：列出目录内容，name 是目录名。
+func ChatToolListDir(name string) string {
+	return i18n.Say(func(l string) string { return In(l).ChatToolListDir(name) })
+}
+
+// ChatToolListDir says "列出目录 {name}"
+// in the language of msgs.
+//
+// 工具步骤的标题：列出目录内容，name 是目录名。
+func (msgs Messages) ChatToolListDir(name string) string {
+	return Catalog.Format(msgs.locale, "chatToolListDir", map[string]any{"name": name})
+}
+
+// ChatToolListDirEmpty says "列出目录"
+// in the language the app shows.
+//
+// 工具步骤的标题：列出目录内容（未指定目录名）。
+func ChatToolListDirEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).ChatToolListDirEmpty() })
+}
+
+// ChatToolListDirEmpty says "列出目录"
+// in the language of msgs.
+//
+// 工具步骤的标题：列出目录内容（未指定目录名）。
+func (msgs Messages) ChatToolListDirEmpty() string {
+	return Catalog.Format(msgs.locale, "chatToolListDirEmpty", nil)
 }
 
 // ChatToolWrite says "写入 {name}"
@@ -7410,6 +7456,534 @@ func ChatToolPhoneReleaseGui() string {
 // 工具步骤的标题：释放手机虚拟屏控制。
 func (msgs Messages) ChatToolPhoneReleaseGui() string {
 	return Catalog.Format(msgs.locale, "chatToolPhoneReleaseGui", nil)
+}
+
+// ChatToolPhoneScreen says "手机 · 读取屏幕"
+// in the language the app shows.
+//
+// 工具步骤的标题：读取手机屏幕。
+func ChatToolPhoneScreen() string {
+	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneScreen() })
+}
+
+// ChatToolPhoneScreen says "手机 · 读取屏幕"
+// in the language of msgs.
+//
+// 工具步骤的标题：读取手机屏幕。
+func (msgs Messages) ChatToolPhoneScreen() string {
+	return Catalog.Format(msgs.locale, "chatToolPhoneScreen", nil)
+}
+
+// ChatToolPhoneTap says "手机 · 点按"
+// in the language the app shows.
+//
+// 工具步骤的标题：点按手机屏幕。
+func ChatToolPhoneTap() string {
+	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneTap() })
+}
+
+// ChatToolPhoneTap says "手机 · 点按"
+// in the language of msgs.
+//
+// 工具步骤的标题：点按手机屏幕。
+func (msgs Messages) ChatToolPhoneTap() string {
+	return Catalog.Format(msgs.locale, "chatToolPhoneTap", nil)
+}
+
+// ChatToolPhoneLongPress says "手机 · 长按"
+// in the language the app shows.
+//
+// 工具步骤的标题：长按手机屏幕。
+func ChatToolPhoneLongPress() string {
+	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneLongPress() })
+}
+
+// ChatToolPhoneLongPress says "手机 · 长按"
+// in the language of msgs.
+//
+// 工具步骤的标题：长按手机屏幕。
+func (msgs Messages) ChatToolPhoneLongPress() string {
+	return Catalog.Format(msgs.locale, "chatToolPhoneLongPress", nil)
+}
+
+// ChatToolPhoneSwipe says "手机 · 滑动"
+// in the language the app shows.
+//
+// 工具步骤的标题：滑动手机屏幕。
+func ChatToolPhoneSwipe() string {
+	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneSwipe() })
+}
+
+// ChatToolPhoneSwipe says "手机 · 滑动"
+// in the language of msgs.
+//
+// 工具步骤的标题：滑动手机屏幕。
+func (msgs Messages) ChatToolPhoneSwipe() string {
+	return Catalog.Format(msgs.locale, "chatToolPhoneSwipe", nil)
+}
+
+// ChatToolPhoneScroll says "手机 · 滚动"
+// in the language the app shows.
+//
+// 工具步骤的标题：滚动手机列表。
+func ChatToolPhoneScroll() string {
+	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneScroll() })
+}
+
+// ChatToolPhoneScroll says "手机 · 滚动"
+// in the language of msgs.
+//
+// 工具步骤的标题：滚动手机列表。
+func (msgs Messages) ChatToolPhoneScroll() string {
+	return Catalog.Format(msgs.locale, "chatToolPhoneScroll", nil)
+}
+
+// ChatToolPhoneTypeText says "手机 · 输入文字"
+// in the language the app shows.
+//
+// 工具步骤的标题：在手机输入框输入文字。
+func ChatToolPhoneTypeText() string {
+	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneTypeText() })
+}
+
+// ChatToolPhoneTypeText says "手机 · 输入文字"
+// in the language of msgs.
+//
+// 工具步骤的标题：在手机输入框输入文字。
+func (msgs Messages) ChatToolPhoneTypeText() string {
+	return Catalog.Format(msgs.locale, "chatToolPhoneTypeText", nil)
+}
+
+// ChatToolPhonePressKey says "手机 · 按键"
+// in the language the app shows.
+//
+// 工具步骤的标题：按手机系统键。
+func ChatToolPhonePressKey() string {
+	return i18n.Say(func(l string) string { return In(l).ChatToolPhonePressKey() })
+}
+
+// ChatToolPhonePressKey says "手机 · 按键"
+// in the language of msgs.
+//
+// 工具步骤的标题：按手机系统键。
+func (msgs Messages) ChatToolPhonePressKey() string {
+	return Catalog.Format(msgs.locale, "chatToolPhonePressKey", nil)
+}
+
+// ChatToolPhoneWait says "手机 · 等待屏幕"
+// in the language the app shows.
+//
+// 工具步骤的标题：等待手机屏幕变化。
+func ChatToolPhoneWait() string {
+	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneWait() })
+}
+
+// ChatToolPhoneWait says "手机 · 等待屏幕"
+// in the language of msgs.
+//
+// 工具步骤的标题：等待手机屏幕变化。
+func (msgs Messages) ChatToolPhoneWait() string {
+	return Catalog.Format(msgs.locale, "chatToolPhoneWait", nil)
+}
+
+// ChatToolPhoneOpenApp says "手机 · 打开应用"
+// in the language the app shows.
+//
+// 工具步骤的标题：打开手机应用、链接或设置页。
+func ChatToolPhoneOpenApp() string {
+	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneOpenApp() })
+}
+
+// ChatToolPhoneOpenApp says "手机 · 打开应用"
+// in the language of msgs.
+//
+// 工具步骤的标题：打开手机应用、链接或设置页。
+func (msgs Messages) ChatToolPhoneOpenApp() string {
+	return Catalog.Format(msgs.locale, "chatToolPhoneOpenApp", nil)
+}
+
+// ChatToolPhoneShowToUser says "手机 · 移至主屏"
+// in the language the app shows.
+//
+// 工具步骤的标题：将后台虚拟屏上的应用移至主屏显示。
+func ChatToolPhoneShowToUser() string {
+	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneShowToUser() })
+}
+
+// ChatToolPhoneShowToUser says "手机 · 移至主屏"
+// in the language of msgs.
+//
+// 工具步骤的标题：将后台虚拟屏上的应用移至主屏显示。
+func (msgs Messages) ChatToolPhoneShowToUser() string {
+	return Catalog.Format(msgs.locale, "chatToolPhoneShowToUser", nil)
+}
+
+// ChatToolPhoneScreenRecord says "手机 · 录屏"
+// in the language the app shows.
+//
+// 工具步骤的标题：录制手机屏幕。
+func ChatToolPhoneScreenRecord() string {
+	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneScreenRecord() })
+}
+
+// ChatToolPhoneScreenRecord says "手机 · 录屏"
+// in the language of msgs.
+//
+// 工具步骤的标题：录制手机屏幕。
+func (msgs Messages) ChatToolPhoneScreenRecord() string {
+	return Catalog.Format(msgs.locale, "chatToolPhoneScreenRecord", nil)
+}
+
+// ChatToolPhoneBrowser says "手机 · 浏览器"
+// in the language the app shows.
+//
+// 工具步骤的标题：操作手机内置浏览器。
+func ChatToolPhoneBrowser() string {
+	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneBrowser() })
+}
+
+// ChatToolPhoneBrowser says "手机 · 浏览器"
+// in the language of msgs.
+//
+// 工具步骤的标题：操作手机内置浏览器。
+func (msgs Messages) ChatToolPhoneBrowser() string {
+	return Catalog.Format(msgs.locale, "chatToolPhoneBrowser", nil)
+}
+
+// ChatToolPhoneClipboard says "手机 · 剪贴板"
+// in the language the app shows.
+//
+// 工具步骤的标题：读写手机剪贴板。
+func ChatToolPhoneClipboard() string {
+	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneClipboard() })
+}
+
+// ChatToolPhoneClipboard says "手机 · 剪贴板"
+// in the language of msgs.
+//
+// 工具步骤的标题：读写手机剪贴板。
+func (msgs Messages) ChatToolPhoneClipboard() string {
+	return Catalog.Format(msgs.locale, "chatToolPhoneClipboard", nil)
+}
+
+// ChatToolPhoneFindApps says "手机 · 查找应用"
+// in the language the app shows.
+//
+// 工具步骤的标题：查找手机已安装应用。
+func ChatToolPhoneFindApps() string {
+	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneFindApps() })
+}
+
+// ChatToolPhoneFindApps says "手机 · 查找应用"
+// in the language of msgs.
+//
+// 工具步骤的标题：查找手机已安装应用。
+func (msgs Messages) ChatToolPhoneFindApps() string {
+	return Catalog.Format(msgs.locale, "chatToolPhoneFindApps", nil)
+}
+
+// ChatToolPhoneDeviceState says "手机 · 设备开关"
+// in the language the app shows.
+//
+// 工具步骤的标题：查看或切换手机开关状态。
+func ChatToolPhoneDeviceState() string {
+	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneDeviceState() })
+}
+
+// ChatToolPhoneDeviceState says "手机 · 设备开关"
+// in the language of msgs.
+//
+// 工具步骤的标题：查看或切换手机开关状态。
+func (msgs Messages) ChatToolPhoneDeviceState() string {
+	return Catalog.Format(msgs.locale, "chatToolPhoneDeviceState", nil)
+}
+
+// ChatToolPhoneMedia says "手机 · 音频与媒体"
+// in the language the app shows.
+//
+// 工具步骤的标题：控制手机音量或媒体播放。
+func ChatToolPhoneMedia() string {
+	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneMedia() })
+}
+
+// ChatToolPhoneMedia says "手机 · 音频与媒体"
+// in the language of msgs.
+//
+// 工具步骤的标题：控制手机音量或媒体播放。
+func (msgs Messages) ChatToolPhoneMedia() string {
+	return Catalog.Format(msgs.locale, "chatToolPhoneMedia", nil)
+}
+
+// ChatToolPhoneClock says "手机 · 闹钟与计时"
+// in the language the app shows.
+//
+// 工具步骤的标题：查看或设置手机闹钟和倒计时。
+func ChatToolPhoneClock() string {
+	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneClock() })
+}
+
+// ChatToolPhoneClock says "手机 · 闹钟与计时"
+// in the language of msgs.
+//
+// 工具步骤的标题：查看或设置手机闹钟和倒计时。
+func (msgs Messages) ChatToolPhoneClock() string {
+	return Catalog.Format(msgs.locale, "chatToolPhoneClock", nil)
+}
+
+// ChatToolPhoneSystemSetting says "手机 · 系统设置"
+// in the language the app shows.
+//
+// 工具步骤的标题：读写手机系统设置。
+func ChatToolPhoneSystemSetting() string {
+	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneSystemSetting() })
+}
+
+// ChatToolPhoneSystemSetting says "手机 · 系统设置"
+// in the language of msgs.
+//
+// 工具步骤的标题：读写手机系统设置。
+func (msgs Messages) ChatToolPhoneSystemSetting() string {
+	return Catalog.Format(msgs.locale, "chatToolPhoneSystemSetting", nil)
+}
+
+// ChatToolPhoneAppControl says "手机 · 应用管理"
+// in the language the app shows.
+//
+// 工具步骤的标题：管理手机应用。
+func ChatToolPhoneAppControl() string {
+	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneAppControl() })
+}
+
+// ChatToolPhoneAppControl says "手机 · 应用管理"
+// in the language of msgs.
+//
+// 工具步骤的标题：管理手机应用。
+func (msgs Messages) ChatToolPhoneAppControl() string {
+	return Catalog.Format(msgs.locale, "chatToolPhoneAppControl", nil)
+}
+
+// ChatToolPhoneDeviceInfo says "手机 · 设备状态"
+// in the language the app shows.
+//
+// 工具步骤的标题：查看手机设备信息与状态。
+func ChatToolPhoneDeviceInfo() string {
+	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneDeviceInfo() })
+}
+
+// ChatToolPhoneDeviceInfo says "手机 · 设备状态"
+// in the language of msgs.
+//
+// 工具步骤的标题：查看手机设备信息与状态。
+func (msgs Messages) ChatToolPhoneDeviceInfo() string {
+	return Catalog.Format(msgs.locale, "chatToolPhoneDeviceInfo", nil)
+}
+
+// ChatToolPhoneLogcat says "手机 · 系统日志"
+// in the language the app shows.
+//
+// 工具步骤的标题：读取手机系统日志。
+func ChatToolPhoneLogcat() string {
+	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneLogcat() })
+}
+
+// ChatToolPhoneLogcat says "手机 · 系统日志"
+// in the language of msgs.
+//
+// 工具步骤的标题：读取手机系统日志。
+func (msgs Messages) ChatToolPhoneLogcat() string {
+	return Catalog.Format(msgs.locale, "chatToolPhoneLogcat", nil)
+}
+
+// ChatToolPhoneAppTools says "手机 · 应用工具"
+// in the language the app shows.
+//
+// 工具步骤的标题：查看手机应用提供的工具。
+func ChatToolPhoneAppTools() string {
+	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneAppTools() })
+}
+
+// ChatToolPhoneAppTools says "手机 · 应用工具"
+// in the language of msgs.
+//
+// 工具步骤的标题：查看手机应用提供的工具。
+func (msgs Messages) ChatToolPhoneAppTools() string {
+	return Catalog.Format(msgs.locale, "chatToolPhoneAppTools", nil)
+}
+
+// ChatToolPhoneAppTool says "手机 · 调用应用工具"
+// in the language the app shows.
+//
+// 工具步骤的标题：调用手机系统应用提供的工具。
+func ChatToolPhoneAppTool() string {
+	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneAppTool() })
+}
+
+// ChatToolPhoneAppTool says "手机 · 调用应用工具"
+// in the language of msgs.
+//
+// 工具步骤的标题：调用手机系统应用提供的工具。
+func (msgs Messages) ChatToolPhoneAppTool() string {
+	return Catalog.Format(msgs.locale, "chatToolPhoneAppTool", nil)
+}
+
+// ChatToolPhoneEditNote says "手机 · 编辑便签"
+// in the language the app shows.
+//
+// 工具步骤的标题：新建或修改手机便签。
+func ChatToolPhoneEditNote() string {
+	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneEditNote() })
+}
+
+// ChatToolPhoneEditNote says "手机 · 编辑便签"
+// in the language of msgs.
+//
+// 工具步骤的标题：新建或修改手机便签。
+func (msgs Messages) ChatToolPhoneEditNote() string {
+	return Catalog.Format(msgs.locale, "chatToolPhoneEditNote", nil)
+}
+
+// ChatToolPhoneSearchPersonal says "手机 · 个人检索"
+// in the language the app shows.
+//
+// 工具步骤的标题：搜索手机上的个人数据。
+func ChatToolPhoneSearchPersonal() string {
+	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneSearchPersonal() })
+}
+
+// ChatToolPhoneSearchPersonal says "手机 · 个人检索"
+// in the language of msgs.
+//
+// 工具步骤的标题：搜索手机上的个人数据。
+func (msgs Messages) ChatToolPhoneSearchPersonal() string {
+	return Catalog.Format(msgs.locale, "chatToolPhoneSearchPersonal", nil)
+}
+
+// ChatToolPhoneViewMedia says "手机 · 查看媒体"
+// in the language the app shows.
+//
+// 工具步骤的标题：查看手机上的照片、视频或聊天图片。
+func ChatToolPhoneViewMedia() string {
+	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneViewMedia() })
+}
+
+// ChatToolPhoneViewMedia says "手机 · 查看媒体"
+// in the language of msgs.
+//
+// 工具步骤的标题：查看手机上的照片、视频或聊天图片。
+func (msgs Messages) ChatToolPhoneViewMedia() string {
+	return Catalog.Format(msgs.locale, "chatToolPhoneViewMedia", nil)
+}
+
+// ChatToolPhoneEditCalendar says "手机 · 日程管理"
+// in the language the app shows.
+//
+// 工具步骤的标题：管理手机日程。
+func ChatToolPhoneEditCalendar() string {
+	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneEditCalendar() })
+}
+
+// ChatToolPhoneEditCalendar says "手机 · 日程管理"
+// in the language of msgs.
+//
+// 工具步骤的标题：管理手机日程。
+func (msgs Messages) ChatToolPhoneEditCalendar() string {
+	return Catalog.Format(msgs.locale, "chatToolPhoneEditCalendar", nil)
+}
+
+// ChatToolPhoneCreateSchedule says "手机 · 新建定时任务"
+// in the language the app shows.
+//
+// 工具步骤的标题：新建手机定时任务。
+func ChatToolPhoneCreateSchedule() string {
+	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneCreateSchedule() })
+}
+
+// ChatToolPhoneCreateSchedule says "手机 · 新建定时任务"
+// in the language of msgs.
+//
+// 工具步骤的标题：新建手机定时任务。
+func (msgs Messages) ChatToolPhoneCreateSchedule() string {
+	return Catalog.Format(msgs.locale, "chatToolPhoneCreateSchedule", nil)
+}
+
+// ChatToolPhoneListSchedules says "手机 · 定时任务列表"
+// in the language the app shows.
+//
+// 工具步骤的标题：查看手机定时任务列表。
+func ChatToolPhoneListSchedules() string {
+	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneListSchedules() })
+}
+
+// ChatToolPhoneListSchedules says "手机 · 定时任务列表"
+// in the language of msgs.
+//
+// 工具步骤的标题：查看手机定时任务列表。
+func (msgs Messages) ChatToolPhoneListSchedules() string {
+	return Catalog.Format(msgs.locale, "chatToolPhoneListSchedules", nil)
+}
+
+// ChatToolPhoneUpdateSchedule says "手机 · 更新定时任务"
+// in the language the app shows.
+//
+// 工具步骤的标题：修改手机定时任务。
+func ChatToolPhoneUpdateSchedule() string {
+	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneUpdateSchedule() })
+}
+
+// ChatToolPhoneUpdateSchedule says "手机 · 更新定时任务"
+// in the language of msgs.
+//
+// 工具步骤的标题：修改手机定时任务。
+func (msgs Messages) ChatToolPhoneUpdateSchedule() string {
+	return Catalog.Format(msgs.locale, "chatToolPhoneUpdateSchedule", nil)
+}
+
+// ChatToolPhoneDeleteSchedule says "手机 · 删除定时任务"
+// in the language the app shows.
+//
+// 工具步骤的标题：删除手机定时任务。
+func ChatToolPhoneDeleteSchedule() string {
+	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneDeleteSchedule() })
+}
+
+// ChatToolPhoneDeleteSchedule says "手机 · 删除定时任务"
+// in the language of msgs.
+//
+// 工具步骤的标题：删除手机定时任务。
+func (msgs Messages) ChatToolPhoneDeleteSchedule() string {
+	return Catalog.Format(msgs.locale, "chatToolPhoneDeleteSchedule", nil)
+}
+
+// ChatToolPhoneRunSchedule says "手机 · 执行定时任务"
+// in the language the app shows.
+//
+// 工具步骤的标题：立即执行手机定时任务。
+func ChatToolPhoneRunSchedule() string {
+	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneRunSchedule() })
+}
+
+// ChatToolPhoneRunSchedule says "手机 · 执行定时任务"
+// in the language of msgs.
+//
+// 工具步骤的标题：立即执行手机定时任务。
+func (msgs Messages) ChatToolPhoneRunSchedule() string {
+	return Catalog.Format(msgs.locale, "chatToolPhoneRunSchedule", nil)
+}
+
+// ChatToolPhoneReportSchedule says "手机 · 上报定时任务"
+// in the language the app shows.
+//
+// 工具步骤的标题：上报定时任务运行结果。
+func ChatToolPhoneReportSchedule() string {
+	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneReportSchedule() })
+}
+
+// ChatToolPhoneReportSchedule says "手机 · 上报定时任务"
+// in the language of msgs.
+//
+// 工具步骤的标题：上报定时任务运行结果。
+func (msgs Messages) ChatToolPhoneReportSchedule() string {
+	return Catalog.Format(msgs.locale, "chatToolPhoneReportSchedule", nil)
 }
 
 // ChatToolUpdateSteps says "更新步骤清单"

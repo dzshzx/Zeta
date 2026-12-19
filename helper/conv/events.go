@@ -106,6 +106,7 @@ type event struct {
 
 	// system peer_message_hold 与实时用户消息标识
 	UUID              string           `json:"uuid"`
+	IsCompactSummary  bool             `json:"isCompactSummary"`
 	MessageUUID       string           `json:"message_uuid"`
 	State             string           `json:"state"`
 	HoldID            string           `json:"hold_id"`
@@ -330,7 +331,11 @@ func (c *Conversation) handleSystem(p *process, e event, lf host.LifecycleFrame,
 	case "status":
 		return c.handleSystemStatus(e, lf)
 	case "compact_boundary":
-		c.r.AddNoticeMsg(usage.CompactNotice(line), false)
+		comp := compactionFromRaw(line, c.turnsSinceLastCompaction(), e.UUID)
+		if comp.Anchor != "" {
+			comp.HasSummary = true
+		}
+		c.r.AddCompactionNotice(usage.CompactNotice(line), comp)
 		c.hookContextCompacted(p)
 		// 压缩后的 post_tokens 不含系统提示和工具，问 Claude Code 要含这些的估算
 		c.queryUsage(p)
@@ -625,6 +630,21 @@ func (c *Conversation) handleUser(e event, lf host.LifecycleFrame, fromSubagent 
 	}
 	c.dropAnsweredPrompts(lf.ToolResultIDs)
 	if fromSubagent {
+		return false
+	}
+	if e.IsCompactSummary {
+		if summary := strings.TrimSpace(e.Message.Content.Flatten()); summary != "" {
+			for i := len(c.r.Items) - 1; i >= 0; i-- {
+				it := c.r.Items[i]
+				if it.Kind == transcript.KindUser {
+					break
+				}
+				if it.Kind == transcript.KindNotice && it.Compaction != nil && it.Compaction.Summary == "" {
+					clipped, _ := clipNoticeSummary(summary, noticeDetailMaxBytes)
+					return it.SetCompactionSummary(clipped, e.UUID)
+				}
+			}
+		}
 		return false
 	}
 	if e.Subtype == "async_question_reply" && c.harness == sessionproto.HarnessCodex && e.Message.Content.Text != "" {

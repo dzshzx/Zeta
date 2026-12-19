@@ -97,6 +97,13 @@ func (r *Reducer) AddNoticeMsg(m locales.Msg, isError bool) *Item {
 	return it
 }
 
+// AddCompactionNotice 加一条上下文压缩成功提示，附带轻量 Compaction 元信息（不含摘要正文）。
+func (r *Reducer) AddCompactionNotice(m locales.Msg, comp *Compaction) *Item {
+	it := r.AddNoticeMsg(m, false)
+	it.Compaction = comp
+	return it
+}
+
 func (r *Reducer) appendStep(s *Step) *Item {
 	if n := len(r.Items); n > 0 && r.Items[n-1].Kind == KindWork {
 		last := r.Items[n-1]
@@ -382,6 +389,7 @@ func (r *Reducer) ApplyUser(m Message, replay bool, opts UserOptions) {
 	var patch *Patch
 	var agent string
 	var exitCode *int
+	var fileMeta *ToolUseResult
 	if countResults(blocks) == 1 {
 		patch = ParsePatch(opts.Result)
 		if opts.Result != nil {
@@ -390,6 +398,7 @@ func (r *Reducer) ApplyUser(m Message, replay bool, opts UserOptions) {
 				code := *opts.Result.ExitCode
 				exitCode = &code
 			}
+			fileMeta = opts.Result
 		}
 	}
 	for _, b := range blocks {
@@ -413,7 +422,7 @@ func (r *Reducer) ApplyUser(m Message, replay bool, opts UserOptions) {
 		if opts.At > 0 && s.StartedAt > 0 && (s.EndedAt == 0 || s.Status == ToolRunning || s.ResultCode != "") {
 			s.EndedAt = opts.At
 		}
-		s.Status, s.Result, s.Images, s.Patch, s.exitCode = ToolSuccess, b.Content.Flatten(), images, patch, exitCode
+		s.Status, s.Result, s.Images, s.Patch, s.exitCode, s.fileMeta = ToolSuccess, b.Content.Flatten(), images, patch, exitCode, fileMeta
 		r.trackMCP(s)
 		s.ResultCode, s.ResultArgs = "", nil
 		if b.IsError {

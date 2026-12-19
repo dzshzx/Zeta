@@ -27,12 +27,13 @@ func (s *Step) outcome() string {
 // outcomeAndExitCode 单次扫描同时计算步骤摘要与命令非零退出码，避免失败命令重复扫描和两遍正则清洗。
 func (s *Step) outcomeAndExitCode() (string, *int) {
 	failed := s.Status == ToolFailed
+	isShell := s.Act == ActRun || s.PhoneTool == "shell"
 	if failed && s.exitCode != nil && *s.exitCode != 0 {
 		code := *s.exitCode
 		if s.ResultCode != "" || s.Result == "" {
 			return "", &code
 		}
-		if s.Act == ActRun {
+		if isShell {
 			outcome, _, _, _, _, _ := scanLastOutcome(s.Result)
 			return outcome, &code
 		}
@@ -42,7 +43,7 @@ func (s *Step) outcomeAndExitCode() (string, *int) {
 		}
 		return clipOutcome(line), &code
 	}
-	if failed && s.Act == ActRun && s.exitCode == nil && (s.ResultCode == "stepShellExit" || s.ResultCode == "stepShellNoOutputExit") {
+	if failed && isShell && s.exitCode == nil && (s.ResultCode == "stepShellExit" || s.ResultCode == "stepShellNoOutputExit") {
 		if n, ok := intArg(s.ResultArgs, "code"); ok && n != 0 && n >= math.MinInt && n <= math.MaxInt {
 			code := int(n)
 			return "", &code
@@ -52,10 +53,10 @@ func (s *Step) outcomeAndExitCode() (string, *int) {
 	if s.Status == ToolRunning || s.ResultCode != "" || s.Result == "" {
 		return "", nil
 	}
-	if !failed && (s.Subagent || s.Act != ActRun && s.Act != ActSearch && s.Act != "") {
+	if !failed && (s.Subagent || (!isShell && s.Act != ActSearch && s.Act != "")) {
 		return "", nil
 	}
-	if s.Act == ActRun {
+	if isShell {
 		outcome, first, last, lastCode, lastCodeOK, sawFirst := scanLastOutcome(s.Result)
 		if !failed {
 			return outcome, nil

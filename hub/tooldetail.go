@@ -20,25 +20,57 @@ const toolDetailTimeout = 15 * time.Second
 type ToolDetailResult struct {
 	Text string `json:"text"`
 	// Head 是 Text 里排在结果前面的那段（命令、参数），没接结果时为空。
-	Head string      `json:"head,omitempty"`
-	Diff *items.Diff `json:"diff,omitempty"`
+	Head       string      `json:"head,omitempty"`
+	Diff       *items.Diff `json:"diff,omitempty"`
+	Truncated  bool        `json:"truncated,omitempty"`
+	TotalLines int         `json:"total_lines,omitempty"`
+	TotalBytes int         `json:"total_bytes,omitempty"`
+}
+
+// NoticeDetailResult 是 conv.notice_detail 返回的压缩摘要 Markdown 与统计元信息。
+type NoticeDetailResult struct {
+	Summary                  string `json:"summary,omitempty"`
+	Available                bool   `json:"available"`
+	Truncated                bool   `json:"truncated,omitempty"`
+	Trigger                  string `json:"trigger,omitempty"`
+	PreTokens                *int64 `json:"pre_tokens,omitempty"`
+	PostTokens               *int64 `json:"post_tokens,omitempty"`
+	PostTokensExcludesSystem bool   `json:"post_tokens_excludes_system,omitempty"`
+	CoveredTurns             int    `json:"covered_turns,omitempty"`
 }
 
 // ToolDetailCaller 是按需从设备核心拉取工具详情（conv.tool_detail）的调用函数。
 // 须在 Hub 主线程构造（绑定 bulkCall 连接与 conv），之后可在后台 goroutine 并发安全调用。
 type ToolDetailCaller func(ctx context.Context, stepID, subagentID, promptID, lang string) (ToolDetailResult, error)
 
-// ToolDetailCaller 返回对会话 conv 调用 conv.tool_detail 的线程安全函数；conv 为空时返回 nil。
-// 尚未拿到核心标识时用已收到的完整参数计算详情。
+// ToolDetailFullCaller 支持显式传入 full=true 触发 256 KiB / 2000 行原始 JSONL 回读。
+type ToolDetailFullCaller func(ctx context.Context, stepID, subagentID, promptID, lang string, full bool) (ToolDetailResult, error)
+
+// NoticeDetailCaller 是按需从设备核心拉取压缩摘要详情（conv.notice_detail）的调用函数。
+type NoticeDetailCaller func(ctx context.Context, noticeID, lang string) (NoticeDetailResult, error)
+
+// ToolDetailCaller 返回对会话 conv 调用 conv.tool_detail(full=false) 的线程安全函数；conv 为空时返回 nil。
 func (h *Hub) ToolDetailCaller(backend string, conv *chat.Conversation) ToolDetailCaller {
+	fullCaller := h.ToolDetailFullCaller(backend, conv)
+	if fullCaller == nil {
+		return nil
+	}
+	return func(ctx context.Context, stepID, subagentID, promptID, lang string) (ToolDetailResult, error) {
+		return fullCaller(ctx, stepID, subagentID, promptID, lang, false)
+	}
+}
+
+// ToolDetailFullCaller 返回支持 full 参数的 conv.tool_detail 线程安全调用函数；conv 为空时返回 nil。
+// 尚未拿到核心标识时用已收到的完整参数计算详情。
+func (h *Hub) ToolDetailFullCaller(backend string, conv *chat.Conversation) ToolDetailFullCaller {
 	if conv == nil {
 		return nil
 	}
 	core := h.bulkCall(backend)
-	return func(ctx context.Context, stepID, subagentID, promptID, lang string) (ToolDetailResult, error) {
+	return func(ctx context.Context, stepID, subagentID, promptID, lang string, full bool) (ToolDetailResult, error) {
 		key := conv.Key()
 		if key != "" {
-			raw, err := core.ConvToolDetail(ctx, key, stepID, subagentID, promptID, lang)
+			raw, err := core.ConvToolDetailFull(ctx, key, stepID, subagentID, promptID, lang, full)
 			if err != nil {
 				return ToolDetailResult{}, err
 			}
@@ -51,7 +83,14 @@ func (h *Hub) ToolDetailCaller(backend string, conv *chat.Conversation) ToolDeta
 				}
 				diff = &parsed
 			}
-			return ToolDetailResult{Text: raw.Text, Head: raw.Head, Diff: diff}, nil
+			return ToolDetailResult{
+				Text:       raw.Text,
+				Head:       raw.Head,
+				Diff:       diff,
+				Truncated:  raw.Truncated,
+				TotalLines: raw.TotalLines,
+				TotalBytes: raw.TotalBytes,
+			}, nil
 		}
 		if res, ok := fallbackToolDetail(conv, stepID, subagentID, promptID, lang); ok {
 			return res, nil
@@ -70,6 +109,60 @@ func (h *Hub) ToolDetailLoader(backend string, conv *chat.Conversation, subagent
 		ctx, cancel := context.WithTimeout(context.Background(), toolDetailTimeout)
 		defer cancel()
 		return caller(ctx, stepID, subagentID, "", locale)
+	}
+}
+
+// ToolDetailFullLoader 返回支持 full 参数的后台拉取工具详情函数（供桌面端 L3 全量检视使用）。
+func (h *Hub) ToolDetailFullLoader(backend string, conv *chat.Conversation, subagentID string) func(stepID, locale string, full bool) (ToolDetailResult, error) {
+	caller := h.ToolDetailFullCaller(backend, conv)
+	if caller == nil {
+		return nil
+	}
+	return func(stepID, locale string, full bool) (ToolDetailResult, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), toolDetailTimeout)
+		defer cancel()
+		return caller(ctx, stepID, subagentID, "", locale, full)
+	}
+}
+
+// NoticeDetailCaller 返回对会话 conv 调用 conv.notice_detail 的线程安全函数；conv 为空时返回 nil。
+func (h *Hub) NoticeDetailCaller(backend string, conv *chat.Conversation) NoticeDetailCaller {
+	if conv == nil {
+		return nil
+	}
+	core := h.bulkCall(backend)
+	return func(ctx context.Context, noticeID, lang string) (NoticeDetailResult, error) {
+		key := conv.Key()
+		if key == "" {
+			return NoticeDetailResult{}, errors.New("conversation not open")
+		}
+		raw, err := core.ConvNoticeDetail(ctx, key, noticeID, lang)
+		if err != nil {
+			return NoticeDetailResult{}, err
+		}
+		return NoticeDetailResult{
+			Summary:                  raw.Summary,
+			Available:                raw.Available,
+			Truncated:                raw.Truncated,
+			Trigger:                  raw.Trigger,
+			PreTokens:                raw.PreTokens,
+			PostTokens:               raw.PostTokens,
+			PostTokensExcludesSystem: raw.PostTokensExcludesSystem,
+			CoveredTurns:             raw.CoveredTurns,
+		}, nil
+	}
+}
+
+// NoticeDetailLoader 返回在后台按提示编号与界面语言拉取压缩摘要详情的函数（供桌面端压缩详情弹窗使用）。
+func (h *Hub) NoticeDetailLoader(backend string, conv *chat.Conversation) func(noticeID, locale string) (NoticeDetailResult, error) {
+	caller := h.NoticeDetailCaller(backend, conv)
+	if caller == nil {
+		return nil
+	}
+	return func(noticeID, locale string) (NoticeDetailResult, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), toolDetailTimeout)
+		defer cancel()
+		return caller(ctx, noticeID, locale)
 	}
 }
 

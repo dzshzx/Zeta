@@ -88,6 +88,10 @@ type Record interface {
 	SubagentUsages(e *Env) SubagentUsages
 	// ReadSubagentChunk 从 offset（第 line 行）起读子代理记录的一段，普通记录一次最多 chunk 字节。
 	ReadSubagentChunk(e *Env, offset, line int64, chunk int) (SubagentChunk, error)
+	// FullToolResult 从原始会话记录按 stepID 回读未经截断的工具结果正文（施加 maxBytes / maxLines 硬护栏）。
+	FullToolResult(stepID string, maxBytes, maxLines int) (text string, totalLines, totalBytes int, truncated, found bool, err error)
+	// CompactionSummary 按唯一边界锚点/摘要锚点回读该次压缩的 Markdown 摘要正文（不超过 maxBytes 字节）。
+	CompactionSummary(boundaryAnchor, summaryAnchor string, maxBytes int) (summary string, available, truncated bool, err error)
 }
 
 // SubagentChunk 是子代理记录的一段事件与下次接着读的位置。

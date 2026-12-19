@@ -8,6 +8,56 @@ import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.json.JsonObject
 
+/** 5 类只读文件工具标识（`stat` 协议预留），对应 `helper/transcript/fileactivity.go`。 */
+enum class FileActivityKind(val wire: String) {
+    Read("read"),
+    Grep("grep"),
+    Glob("glob"),
+    ListDirectory("list_directory"),
+    Stat("stat");
+
+    companion object {
+        fun fromWire(value: String?): FileActivityKind? =
+            when (value) {
+                "read" -> Read
+                "grep" -> Grep
+                "glob" -> Glob
+                "list_directory" -> ListDirectory
+                "stat" -> Stat
+                else -> null
+            }
+    }
+}
+
+/** 5 类只读文件工具在步骤列表携带的轻量计数元数据（`<120B`），不含正文。 */
+@Immutable
+data class FileActivity(
+    val kind: FileActivityKind,
+    val startLine: Int = 0,
+    val endLine: Int = 0,
+    val totalLines: Int = 0,
+    val matchCount: Int = 0,
+    val fileCount: Int = 0,
+    val entryCount: Int = 0,
+    val truncated: Boolean = false,
+) {
+    companion object {
+        fun of(o: JsonObject): FileActivity? {
+            val kind = FileActivityKind.fromWire(o.str("kind")) ?: return null
+            return FileActivity(
+                kind = kind,
+                startLine = o.int("start_line") ?: 0,
+                endLine = o.int("end_line") ?: 0,
+                totalLines = o.int("total_lines") ?: 0,
+                matchCount = o.int("match_count") ?: 0,
+                fileCount = o.int("file_count") ?: 0,
+                entryCount = o.int("entry_count") ?: 0,
+                truncated = o.bool("truncated") == true,
+            )
+        }
+    }
+}
+
 /**
  * 一次工具调用的样子，核心按工具名和参数算好、随工具步骤和工具确认下发（helper/transcript 的 Look）。这边照着画，不认工具名；展开后的详情不在这里，要看时用
  * [toolDetail] 取。
@@ -42,6 +92,8 @@ data class ToolLook(
     val liveOutput: Boolean = false,
     /** 命令非零退出时的退出码（仅命令非零退出时由核心下发）。 */
     val exitCode: Int? = null,
+    /** 5 类只读文件工具（read/grep/glob/list_directory/stat）的轻量计数元数据。 */
+    val fileActivity: FileActivity? = null,
 ) {
     /** 标题用界面语言说出来；核心没给标题时是「工具」。 */
     fun titleSaid(): String =
@@ -69,17 +121,37 @@ data class ToolLook(
                 detailVer = o.str("detail_ver").orEmpty(),
                 liveOutput = o.bool("live_output") == true,
                 exitCode = o.int("exit_code")?.takeIf { it != 0 },
+                fileActivity = o.obj("file_activity")?.let(FileActivity::of),
             )
     }
 }
 
-/** `tool.detail` 返回的展开详情（文本与按需延迟取回的完整 Diff）。 */
+/** `tool.detail` 返回的展开详情（文本、按需延迟取回的完整 Diff 与全量截断信息）。 */
 @Immutable
 data class ToolDetailData(
     val text: String,
     val diff: FileDiff? = null,
     /** [text] 里排在结果前面的那段（命令、参数），没接结果或核心没分开给时为空。 */
     val head: String = "",
+    /** 返回内容是否因上限（256 KiB / 2000 行）被截断。 */
+    val truncated: Boolean = false,
+    /** 原始总行数（未知时为 0）。 */
+    val totalLines: Int = 0,
+    /** 原始总字节数（未知时为 0）。 */
+    val totalBytes: Int = 0,
+)
+
+/** `notice.detail` 返回的压缩摘要 Markdown 与统计元信息。 */
+@Immutable
+data class NoticeDetailData(
+    val summary: String = "",
+    val available: Boolean = false,
+    val truncated: Boolean = false,
+    val trigger: String = "",
+    val preTokens: Long? = null,
+    val postTokens: Long? = null,
+    val postTokensExcludesSystem: Boolean = false,
+    val coveredTurns: Int = 0,
 )
 
 internal data class ToolDetailCacheKey(
@@ -89,26 +161,73 @@ internal data class ToolDetailCacheKey(
     val promptId: String,
     val resultInDetail: Boolean = false,
     val detailVer: String = "",
+    val full: Boolean = false,
 )
 
-internal class ToolDetailCache {
-    private val lock = Any()
-    private val entries = HashMap<ToolDetailCacheKey, ToolDetailData>()
+/** 工具详情内存缓存：按估算字节数做 8 MiB LRU 淘汰，防止 L3 全量检视长期驻留导致 OOM。 */
+internal class ToolDetailCache(
+    val maxBytes: Long = DEFAULT_MAX_BYTES,
+) {
+    private class Entry(val data: ToolDetailData, val bytes: Long)
 
-    fun get(key: ToolDetailCacheKey): ToolDetailData? = synchronized(lock) { entries[key] }
+    private val lock = Any()
+    private val entries = LinkedHashMap<ToolDetailCacheKey, Entry>(16, 0.75f, true)
+    private var usedBytes: Long = 0L
+
+    val sizeBytes: Long
+        get() = synchronized(lock) { usedBytes }
+
+    val entryCount: Int
+        get() = synchronized(lock) { entries.size }
+
+    fun get(key: ToolDetailCacheKey): ToolDetailData? = synchronized(lock) { entries[key]?.data }
 
     fun put(key: ToolDetailCacheKey, data: ToolDetailData) {
-        synchronized(lock) { entries[key] = data }
+        val bytes = estimateBytes(data)
+        synchronized(lock) {
+            entries.remove(key)?.let { usedBytes -= it.bytes }
+            if (bytes > maxBytes) return
+            entries[key] = Entry(data, bytes)
+            usedBytes += bytes
+            val iter = entries.entries.iterator()
+            while (usedBytes > maxBytes && iter.hasNext()) {
+                val eldest = iter.next()
+                usedBytes -= eldest.value.bytes
+                iter.remove()
+            }
+        }
     }
 
     fun clear() {
-        synchronized(lock) { entries.clear() }
+        synchronized(lock) {
+            entries.clear()
+            usedBytes = 0L
+        }
+    }
+
+    companion object {
+        const val DEFAULT_MAX_BYTES: Long = 8L * 1024L * 1024L
+
+        internal fun estimateBytes(data: ToolDetailData): Long {
+            var n = 64L + data.text.length.toLong() * 2L + data.head.length.toLong() * 2L
+            val diff = data.diff
+            if (diff != null) {
+                n += 64L + diff.path.length.toLong() * 2L
+                for (hunk in diff.hunks) {
+                    for (line in hunk.lines) {
+                        n += 32L + line.text.length.toLong() * 2L
+                    }
+                }
+            }
+            return n
+        }
     }
 }
 
 /**
  * 工具调用展开后的详情（整份参数、命令、Write 的整个文件、计划正文与按需延迟取回的完整 Diff），经中枢的 `tool.detail` 按界面语言算， [onResult]
  * 在主线程上拿到。当绑定到已打开对话且给出 [stepId] 或 [promptId] 时仅上传会话与编号，不回传完整 [input]；离线或兼容场景回退 [name]、[input]。
+ * [full] 为 true 时请求全量检视（256 KiB / 2000 行硬护栏并按需回读远端原始 JSONL）。
  */
 fun HubBridge.toolDetail(
     conversation: Conversation? = null,
@@ -117,9 +236,19 @@ fun HubBridge.toolDetail(
     promptId: String = "",
     name: String = "",
     input: JsonObject? = null,
+    full: Boolean = false,
     onResult: (ToolDetailData?) -> Unit,
 ) {
-    conversations.toolDetail(conversation, stepId, subagentId, promptId, name, input, onResult)
+    conversations.toolDetail(
+        conversation = conversation,
+        stepId = stepId,
+        subagentId = subagentId,
+        promptId = promptId,
+        name = name,
+        input = input,
+        full = full,
+        onResult = onResult,
+    )
 }
 
 /** 同上，挂起等结果。 */
@@ -130,8 +259,26 @@ suspend fun HubBridge.toolDetail(
     promptId: String = "",
     name: String = "",
     input: JsonObject? = null,
+    full: Boolean = false,
 ): ToolDetailData? = suspendCancellableCoroutine { cont ->
-    toolDetail(conversation, stepId, subagentId, promptId, name, input) {
+    toolDetail(conversation, stepId, subagentId, promptId, name, input, full) {
         if (cont.isActive) cont.resume(it)
     }
+}
+
+/** 按需经中枢 `notice.detail` 懒加载压缩提示的摘要 Markdown 与统计元信息，[onResult] 在主线程上拿到。 */
+fun HubBridge.noticeDetail(
+    conversation: Conversation?,
+    noticeId: String,
+    onResult: (NoticeDetailData?) -> Unit,
+) {
+    conversations.noticeDetail(conversation, noticeId, onResult)
+}
+
+/** 同上，挂起等结果。 */
+suspend fun HubBridge.noticeDetail(
+    conversation: Conversation?,
+    noticeId: String,
+): NoticeDetailData? = suspendCancellableCoroutine { cont ->
+    noticeDetail(conversation, noticeId) { if (cont.isActive) cont.resume(it) }
 }

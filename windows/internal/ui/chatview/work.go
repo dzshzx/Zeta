@@ -373,6 +373,12 @@ func (ch *Chat) stepRow(s items.Step, row int, place stepPlace, card ui.Element)
 		panel.Style(style.Width(style.Fill), style.Padding(2, 0, 8, left))
 		if change != nil {
 			ch.changeCard(s, change, false)
+		} else if s.FileActivity != nil && s.Kind == items.Tool {
+			panel.Style(style.Gap(4))
+			ch.fileActivityCard(s, locale)
+			if s.ID != "" && s.LiveOutput && ch.StepOutput != nil {
+				ch.liveStepOutputView(s)
+			}
 		} else {
 			panel.Style(style.Gap(4))
 			ui.DynamicOn(func() string { return ch.stepBody(s, locale) }, func(text string) { ch.stepDetailView(s, text) })
@@ -419,6 +425,8 @@ func stepLabel(s items.Step, title string, change *changeView, place stepPlace, 
 	})
 	if change != nil {
 		changeCounts(change.added, change.removed)
+	} else if s.FileActivity != nil {
+		fileActivityCountBadge(FileActivityBadge(s.FileActivity, s.Status))
 	}
 }
 
@@ -437,7 +445,7 @@ func stepText(s items.Step, locale string) (title string, expandable bool) {
 		}
 		return title, strings.TrimSpace(s.Text) != ""
 	}
-	return lookOf(s, locale).title, s.HasDetail || s.HasInput() || len(s.Images) > 0 || strings.TrimSpace(s.ResultSaid(locale)) != "" || s.Path != "" || s.LiveOutput
+	return lookOf(s, locale).title, s.HasDetail || s.HasInput() || len(s.Images) > 0 || strings.TrimSpace(s.ResultSaid(locale)) != "" || s.Path != "" || s.LiveOutput || (s.FileActivity != nil && s.Status != items.ToolRunning)
 }
 
 func (ch *Chat) liveStepOutputView(s items.Step) {
@@ -664,7 +672,11 @@ type DetailEntry struct {
 	id             string
 	locale         string
 	text           string
+	head           string
 	diff           *items.Diff
+	truncated      bool
+	totalLines     int
+	totalBytes     int
 	done           bool
 	retryAt        time.Time
 	wasRunning     bool
@@ -691,22 +703,30 @@ func (e *DetailEntry) readyDiff(running bool, detailVer string) (*items.Diff, bo
 	return diff, ok
 }
 
-func (e *DetailEntry) reuse(id, locale, detailVer string, running bool, nowFn func() time.Time) (string, *items.Diff, bool, bool) {
+func (e *DetailEntry) reuseValue(id, locale, detailVer string, running bool, nowFn func() time.Time) (ToolDetailValue, bool, bool) {
 	if e == nil {
-		return "", nil, false, false
+		return ToolDetailValue{}, false, false
 	}
 	if e.changed != nil {
 		e.changed.Get()
 	}
 	e.mu.Lock()
 	compat := e.id == id && e.locale == locale && e.compatible(detailVer, running)
-	text, diff, done, retryAt, err := e.text, e.diff, e.done, e.retryAt, e.err
+	val := ToolDetailValue{
+		Text:       e.text,
+		Head:       e.head,
+		Diff:       e.diff,
+		Truncated:  e.truncated,
+		TotalLines: e.totalLines,
+		TotalBytes: e.totalBytes,
+	}
+	done, retryAt, err := e.done, e.retryAt, e.err
 	e.mu.Unlock()
 	if !compat {
-		return "", nil, false, false
+		return ToolDetailValue{}, false, false
 	}
 	if !done {
-		return "", nil, true, true
+		return ToolDetailValue{}, true, true
 	}
 	if err != nil {
 		if nowFn == nil {
@@ -714,12 +734,17 @@ func (e *DetailEntry) reuse(id, locale, detailVer string, running bool, nowFn fu
 		}
 		now := nowFn()
 		if !now.Before(retryAt) {
-			return "", nil, false, false
+			return ToolDetailValue{}, false, false
 		}
 		ui.OnCleanup(ui.Current().After(retryAt.Sub(now), func() { e.changed.Update(func(v uint64) uint64 { return v + 1 }); viewstate.Refresh() }))
-		return "", nil, false, true
+		return ToolDetailValue{}, false, true
 	}
-	return text, diff, false, true
+	return val, false, true
+}
+
+func (e *DetailEntry) reuse(id, locale, detailVer string, running bool, nowFn func() time.Time) (string, *items.Diff, bool, bool) {
+	val, pending, ok := e.reuseValue(id, locale, detailVer, running, nowFn)
+	return val.Text, val.Diff, pending, ok
 }
 
 // Resolve 复用兼容当前请求与语言的文本缓存项（供待确认/计划请求卡片使用）。
@@ -736,19 +761,19 @@ func (e *DetailEntry) Resolve(
 	if load == nil {
 		return "", nil
 	}
-	fullLoad := func(id, locale string) (string, *items.Diff, error) {
+	fullLoad := func(id, locale string) (ToolDetailValue, error) {
 		text, err := load(id, locale)
-		return text, nil, err
+		return ToolDetailValue{Text: text}, err
 	}
-	return "", startDetail(id, locale, "", running, nowFn, wg, fullLoad)
+	return "", startDetailValue(id, locale, "", running, nowFn, wg, fullLoad)
 }
 
-func startDetail(
+func startDetailValue(
 	id, locale, detailVer string,
 	running bool,
 	nowFn func() time.Time,
 	wg *sync.WaitGroup,
-	load func(id, locale string) (string, *items.Diff, error),
+	load func(id, locale string) (ToolDetailValue, error),
 ) *DetailEntry {
 	c := ui.Current()
 	if nowFn == nil {
@@ -763,9 +788,11 @@ func startDetail(
 		if wg != nil {
 			defer wg.Done()
 		}
-		text, diff, err := load(id, locale)
+		val, err := load(id, locale)
 		next.mu.Lock()
-		next.text, next.diff, next.err, next.done = text, diff, err, true
+		next.text, next.head, next.diff = val.Text, val.Head, val.Diff
+		next.truncated, next.totalLines, next.totalBytes = val.Truncated, val.TotalLines, val.TotalBytes
+		next.err, next.done = err, true
 		if err != nil {
 			next.retryAt = nowFn().Add(toolDetailRetryDelay)
 		}
@@ -778,13 +805,13 @@ func startDetail(
 	return next
 }
 
-// stepBody 缓存单步展开文本：当存在 LoadToolDetail 且步骤标明 has_detail 时按需异步拉取并在会话内缓存；
+// stepBody 缓存单步展开文本：当存在 LoadToolDetail / LoadToolDetailFull 且步骤标明 has_detail 时按需异步拉取并在会话内缓存；
 // 离线时保留同步计算与 ch.details 缓存。
 func (ch *Chat) stepBody(s items.Step, locale string) string {
 	if s.Kind == items.Thinking {
 		return s.Text
 	}
-	if ch.LoadToolDetail != nil && s.ID != "" && s.HasDetail {
+	if ch.hasToolDetailLoader() && s.ID != "" && s.HasDetail {
 		detail := ch.asyncToolDetail(s, locale)
 		if s.ResultInDetail && detail != "" {
 			return detail
@@ -802,6 +829,10 @@ func (ch *Chat) stepBody(s items.Step, locale string) string {
 	return text
 }
 
+func (ch *Chat) hasToolDetailLoader() bool {
+	return ch.LoadToolDetailFull != nil || ch.LoadToolDetail != nil
+}
+
 func (ch *Chat) toolDetailScope() string {
 	if ch.ToolDetailScope == nil {
 		return ""
@@ -809,7 +840,7 @@ func (ch *Chat) toolDetailScope() string {
 	return ch.ToolDetailScope()
 }
 
-func (ch *Chat) asyncStepDetailEntry(stepID, locale string, running, resultInDetail, needDiff bool, detailVer string) (string, *items.Diff, bool) {
+func (ch *Chat) asyncStepDetailValue(stepID, locale string, running, resultInDetail, needDiff bool, detailVer string) (ToolDetailValue, bool) {
 	if ch.toolDetails == nil {
 		ch.toolDetails = map[string]*DetailEntry{}
 	}
@@ -817,8 +848,8 @@ func (ch *Chat) asyncStepDetailEntry(stepID, locale string, running, resultInDet
 	if prev != nil && (prev.resultInDetail != resultInDetail || !prev.compatible(detailVer, running)) {
 		prev = nil
 	}
-	if text, diff, pending, ok := prev.reuse(stepID, locale, detailVer, running, ch.Now); ok {
-		return text, diff, pending
+	if val, pending, ok := prev.reuseValue(stepID, locale, detailVer, running, ch.Now); ok {
+		return val, pending
 	}
 	var scope string
 	if ch.ToolDetails != nil && !running {
@@ -834,6 +865,7 @@ func (ch *Chat) asyncStepDetailEntry(stepID, locale string, running, resultInDet
 			ResultInDetail: resultInDetail,
 			WantDiff:       needDiff,
 			DetailVer:      detailVer,
+			Full:           false,
 		}
 	}
 	if prev == nil && useStore {
@@ -844,28 +876,52 @@ func (ch *Chat) asyncStepDetailEntry(stepID, locale string, running, resultInDet
 				id:             stepID,
 				locale:         locale,
 				text:           cached.Text,
+				head:           cached.Head,
 				diff:           cached.Diff,
+				truncated:      cached.Truncated,
+				totalLines:     cached.TotalLines,
+				totalBytes:     cached.TotalBytes,
 				done:           true,
 			}
-			return cached.Text, cached.Diff, false
+			return cached, false
 		}
 	}
-	load := ch.LoadToolDetail
-	if useStore && load != nil {
+	var load func(id, loc string) (ToolDetailValue, error)
+	if ch.LoadToolDetailFull != nil {
+		base := ch.LoadToolDetailFull
+		load = func(id, loc string) (ToolDetailValue, error) {
+			return base(id, loc, false)
+		}
+	} else if ch.LoadToolDetail != nil {
+		base := ch.LoadToolDetail
+		load = func(id, loc string) (ToolDetailValue, error) {
+			text, diff, err := base(id, loc)
+			return ToolDetailValue{Text: text, Diff: diff}, err
+		}
+	}
+	if load == nil {
+		return ToolDetailValue{}, false
+	}
+	if useStore {
 		store := ch.ToolDetails
 		base := load
-		load = func(id, loc string) (string, *items.Diff, error) {
-			text, diff, err := base(id, loc)
+		load = func(id, loc string) (ToolDetailValue, error) {
+			val, err := base(id, loc)
 			if err == nil {
-				store.Put(key, text, diff)
+				store.PutDetail(key, val)
 			}
-			return text, diff, err
+			return val, err
 		}
 	}
-	entry := startDetail(stepID, locale, detailVer, running, ch.Now, &ch.detailPending, load)
+	entry := startDetailValue(stepID, locale, detailVer, running, ch.Now, &ch.detailPending, load)
 	entry.resultInDetail = resultInDetail
 	ch.toolDetails[stepID] = entry
-	return "", nil, true
+	return ToolDetailValue{}, true
+}
+
+func (ch *Chat) asyncStepDetailEntry(stepID, locale string, running, resultInDetail, needDiff bool, detailVer string) (string, *items.Diff, bool) {
+	val, pending := ch.asyncStepDetailValue(stepID, locale, running, resultInDetail, needDiff, detailVer)
+	return val.Text, val.Diff, pending
 }
 
 func (ch *Chat) asyncToolDetail(s items.Step, locale string) string {

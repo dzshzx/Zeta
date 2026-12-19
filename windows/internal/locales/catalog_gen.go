@@ -23398,3 +23398,477 @@ func PreviewArchiveHint() string {
 func (msgs Messages) PreviewArchiveHint() string {
 	return Catalog.Format(msgs.locale, "previewArchiveHint", nil)
 }
+
+// ChatFileActLines says "{count, plural, other {# 行}}"
+// in the language the app shows.
+//
+// 文件活动行尾计数徽标：读取行数。
+func ChatFileActLines(count int) string {
+	return i18n.Say(func(l string) string { return In(l).ChatFileActLines(count) })
+}
+
+// ChatFileActLines says "{count, plural, other {# 行}}"
+// in the language of msgs.
+//
+// 文件活动行尾计数徽标：读取行数。
+func (msgs Messages) ChatFileActLines(count int) string {
+	return Catalog.Format(msgs.locale, "chatFileActLines", map[string]any{"count": count})
+}
+
+// ChatFileActLineRange says "L{start}–{end}"
+// in the language the app shows.
+//
+// 文件活动行尾计数徽标：起止行号范围。
+func ChatFileActLineRange(start int, end int) string {
+	return i18n.Say(func(l string) string { return In(l).ChatFileActLineRange(start, end) })
+}
+
+// ChatFileActLineRange says "L{start}–{end}"
+// in the language of msgs.
+//
+// 文件活动行尾计数徽标：起止行号范围。
+func (msgs Messages) ChatFileActLineRange(start int, end int) string {
+	return Catalog.Format(msgs.locale, "chatFileActLineRange", map[string]any{"start": start, "end": end})
+}
+
+// ChatFileActLineRangeOf says "L{start}–{end} / {total}"
+// in the language the app shows.
+//
+// 文件活动行尾计数徽标：起止行号与总行数。
+func ChatFileActLineRangeOf(start int, end int, total int) string {
+	return i18n.Say(func(l string) string { return In(l).ChatFileActLineRangeOf(start, end, total) })
+}
+
+// ChatFileActLineRangeOf says "L{start}–{end} / {total}"
+// in the language of msgs.
+//
+// 文件活动行尾计数徽标：起止行号与总行数。
+func (msgs Messages) ChatFileActLineRangeOf(start int, end int, total int) string {
+	return Catalog.Format(msgs.locale, "chatFileActLineRangeOf", map[string]any{"start": start, "end": end, "total": total})
+}
+
+// ChatFileActMatches says "{count, plural, other {# 处}}"
+// in the language the app shows.
+//
+// 文件活动行尾计数徽标：搜索命中数。
+func ChatFileActMatches(count int) string {
+	return i18n.Say(func(l string) string { return In(l).ChatFileActMatches(count) })
+}
+
+// ChatFileActMatches says "{count, plural, other {# 处}}"
+// in the language of msgs.
+//
+// 文件活动行尾计数徽标：搜索命中数。
+func (msgs Messages) ChatFileActMatches(count int) string {
+	return Catalog.Format(msgs.locale, "chatFileActMatches", map[string]any{"count": count})
+}
+
+// ChatFileActFiles says "{count, plural, other {# 文件}}"
+// in the language the app shows.
+//
+// 文件活动行尾计数徽标：匹配或涉及的文件数。
+func ChatFileActFiles(count int) string {
+	return i18n.Say(func(l string) string { return In(l).ChatFileActFiles(count) })
+}
+
+// ChatFileActFiles says "{count, plural, other {# 文件}}"
+// in the language of msgs.
+//
+// 文件活动行尾计数徽标：匹配或涉及的文件数。
+func (msgs Messages) ChatFileActFiles(count int) string {
+	return Catalog.Format(msgs.locale, "chatFileActFiles", map[string]any{"count": count})
+}
+
+// ChatFileActMatchesInFiles says "{matches, plural, other {# 处}} · {files, plural, other {# 文件}}"
+// in the language the app shows.
+//
+// 文件活动行尾计数徽标：搜索命中数与文件数。
+func ChatFileActMatchesInFiles(matches int, files int) string {
+	return i18n.Say(func(l string) string { return In(l).ChatFileActMatchesInFiles(matches, files) })
+}
+
+// ChatFileActMatchesInFiles says "{matches, plural, other {# 处}} · {files, plural, other {# 文件}}"
+// in the language of msgs.
+//
+// 文件活动行尾计数徽标：搜索命中数与文件数。
+func (msgs Messages) ChatFileActMatchesInFiles(matches int, files int) string {
+	return Catalog.Format(msgs.locale, "chatFileActMatchesInFiles", map[string]any{"matches": matches, "files": files})
+}
+
+// ChatFileActEntries says "{count, plural, other {# 项}}"
+// in the language the app shows.
+//
+// 文件活动行尾计数徽标：目录条目数。
+func ChatFileActEntries(count int) string {
+	return i18n.Say(func(l string) string { return In(l).ChatFileActEntries(count) })
+}
+
+// ChatFileActEntries says "{count, plural, other {# 项}}"
+// in the language of msgs.
+//
+// 文件活动行尾计数徽标：目录条目数。
+func (msgs Messages) ChatFileActEntries(count int) string {
+	return Catalog.Format(msgs.locale, "chatFileActEntries", map[string]any{"count": count})
+}
+
+// ChatFileActEmpty says "无输出内容"
+// in the language the app shows.
+//
+// 文件活动预览卡或全量检视弹窗为空时的提示。
+func ChatFileActEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).ChatFileActEmpty() })
+}
+
+// ChatFileActEmpty says "无输出内容"
+// in the language of msgs.
+//
+// 文件活动预览卡或全量检视弹窗为空时的提示。
+func (msgs Messages) ChatFileActEmpty() string {
+	return Catalog.Format(msgs.locale, "chatFileActEmpty", nil)
+}
+
+// ChatFileActInspectFull says "查看完整内容"
+// in the language the app shows.
+//
+// 文件活动预览卡按钮：打开 L3 全量检视弹窗。
+func ChatFileActInspectFull() string {
+	return i18n.Say(func(l string) string { return In(l).ChatFileActInspectFull() })
+}
+
+// ChatFileActInspectFull says "查看完整内容"
+// in the language of msgs.
+//
+// 文件活动预览卡按钮：打开 L3 全量检视弹窗。
+func (msgs Messages) ChatFileActInspectFull() string {
+	return Catalog.Format(msgs.locale, "chatFileActInspectFull", nil)
+}
+
+// ChatFileActOpenInWorkspace says "在工作区打开"
+// in the language the app shows.
+//
+// 读取文件活动卡片与全量弹窗的按钮：一键在右侧工作区标签打开原文件。
+func ChatFileActOpenInWorkspace() string {
+	return i18n.Say(func(l string) string { return In(l).ChatFileActOpenInWorkspace() })
+}
+
+// ChatFileActOpenInWorkspace says "在工作区打开"
+// in the language of msgs.
+//
+// 读取文件活动卡片与全量弹窗的按钮：一键在右侧工作区标签打开原文件。
+func (msgs Messages) ChatFileActOpenInWorkspace() string {
+	return Catalog.Format(msgs.locale, "chatFileActOpenInWorkspace", nil)
+}
+
+// ChatFileActTruncatedHint says "预览已截断，可查看完整内容"
+// in the language the app shows.
+//
+// 文件活动 L2 预览卡底部的截断提示。
+func ChatFileActTruncatedHint() string {
+	return i18n.Say(func(l string) string { return In(l).ChatFileActTruncatedHint() })
+}
+
+// ChatFileActTruncatedHint says "预览已截断，可查看完整内容"
+// in the language of msgs.
+//
+// 文件活动 L2 预览卡底部的截断提示。
+func (msgs Messages) ChatFileActTruncatedHint() string {
+	return Catalog.Format(msgs.locale, "chatFileActTruncatedHint", nil)
+}
+
+// ChatFileActFullTruncated says "内容较长，仅展示前段（共 {lines} 行，{size}）"
+// in the language the app shows.
+//
+// 文件活动 L3 全量弹窗在 256 KiB / 2000
+// 行上限截断时的提示（带总行数与总大小）。
+func ChatFileActFullTruncated(lines int, size string) string {
+	return i18n.Say(func(l string) string { return In(l).ChatFileActFullTruncated(lines, size) })
+}
+
+// ChatFileActFullTruncated says "内容较长，仅展示前段（共 {lines} 行，{size}）"
+// in the language of msgs.
+//
+// 文件活动 L3 全量弹窗在 256 KiB / 2000
+// 行上限截断时的提示（带总行数与总大小）。
+func (msgs Messages) ChatFileActFullTruncated(lines int, size string) string {
+	return Catalog.Format(msgs.locale, "chatFileActFullTruncated", map[string]any{"lines": lines, "size": size})
+}
+
+// ChatFileActFullTruncatedSimple says "内容较长，仅展示允许上限内的部分"
+// in the language the app shows.
+//
+// 文件活动 L3
+// 全量弹窗截断但缺少总行数或总大小时的兜底提示。
+func ChatFileActFullTruncatedSimple() string {
+	return i18n.Say(func(l string) string { return In(l).ChatFileActFullTruncatedSimple() })
+}
+
+// ChatFileActFullTruncatedSimple says "内容较长，仅展示允许上限内的部分"
+// in the language of msgs.
+//
+// 文件活动 L3
+// 全量弹窗截断但缺少总行数或总大小时的兜底提示。
+func (msgs Messages) ChatFileActFullTruncatedSimple() string {
+	return Catalog.Format(msgs.locale, "chatFileActFullTruncatedSimple", nil)
+}
+
+// ChatFileActOmittedEntries says "{count, plural, other {⋯  省略 # 项}}"
+// in the language the app shows.
+//
+// 文件活动 L2 头尾预览卡中折叠隐藏的匹配或条目数。
+func ChatFileActOmittedEntries(count int) string {
+	return i18n.Say(func(l string) string { return In(l).ChatFileActOmittedEntries(count) })
+}
+
+// ChatFileActOmittedEntries says "{count, plural, other {⋯  省略 # 项}}"
+// in the language of msgs.
+//
+// 文件活动 L2 头尾预览卡中折叠隐藏的匹配或条目数。
+func (msgs Messages) ChatFileActOmittedEntries(count int) string {
+	return Catalog.Format(msgs.locale, "chatFileActOmittedEntries", map[string]any{"count": count})
+}
+
+// ChatFileActKindLabel says "{kind, select, read {读取文件} grep {搜索内容} glob {匹配文件} list_directory {列出目录} stat {…"
+// in the language the app shows.
+//
+// 文件活动类型标签。
+func ChatFileActKindLabel(kind string) string {
+	return i18n.Say(func(l string) string { return In(l).ChatFileActKindLabel(kind) })
+}
+
+// ChatFileActKindLabel says "{kind, select, read {读取文件} grep {搜索内容} glob {匹配文件} list_directory {列出目录} stat {…"
+// in the language of msgs.
+//
+// 文件活动类型标签。
+func (msgs Messages) ChatFileActKindLabel(kind string) string {
+	return Catalog.Format(msgs.locale, "chatFileActKindLabel", map[string]any{"kind": kind})
+}
+
+// ChatCopyDiffContent says "复制内容"
+// in the language the app shows.
+//
+// 文件改动卡片顶栏复制改动内容的纯图标按钮提示。
+func ChatCopyDiffContent() string {
+	return i18n.Say(func(l string) string { return In(l).ChatCopyDiffContent() })
+}
+
+// ChatCopyDiffContent says "复制内容"
+// in the language of msgs.
+//
+// 文件改动卡片顶栏复制改动内容的纯图标按钮提示。
+func (msgs Messages) ChatCopyDiffContent() string {
+	return Catalog.Format(msgs.locale, "chatCopyDiffContent", nil)
+}
+
+// ChatCompactionTitle says "上下文压缩"
+// in the language the app shows.
+//
+// 上下文压缩详情弹窗标题。
+func ChatCompactionTitle() string {
+	return i18n.Say(func(l string) string { return In(l).ChatCompactionTitle() })
+}
+
+// ChatCompactionTitle says "上下文压缩"
+// in the language of msgs.
+//
+// 上下文压缩详情弹窗标题。
+func (msgs Messages) ChatCompactionTitle() string {
+	return Catalog.Format(msgs.locale, "chatCompactionTitle", nil)
+}
+
+// ChatCompactionOpenTip says "查看压缩摘要"
+// in the language the app shows.
+//
+// 聊天中居中上下文压缩成功胶囊的悬停提示与无障碍说明。
+func ChatCompactionOpenTip() string {
+	return i18n.Say(func(l string) string { return In(l).ChatCompactionOpenTip() })
+}
+
+// ChatCompactionOpenTip says "查看压缩摘要"
+// in the language of msgs.
+//
+// 聊天中居中上下文压缩成功胶囊的悬停提示与无障碍说明。
+func (msgs Messages) ChatCompactionOpenTip() string {
+	return Catalog.Format(msgs.locale, "chatCompactionOpenTip", nil)
+}
+
+// ChatCompactionTrigger says "触发方式"
+// in the language the app shows.
+//
+// 上下文压缩详情弹窗统计行标签：触发方式。
+func ChatCompactionTrigger() string {
+	return i18n.Say(func(l string) string { return In(l).ChatCompactionTrigger() })
+}
+
+// ChatCompactionTrigger says "触发方式"
+// in the language of msgs.
+//
+// 上下文压缩详情弹窗统计行标签：触发方式。
+func (msgs Messages) ChatCompactionTrigger() string {
+	return Catalog.Format(msgs.locale, "chatCompactionTrigger", nil)
+}
+
+// ChatCompactionTriggerAuto says "自动"
+// in the language the app shows.
+//
+// 上下文压缩触发方式值：自动压缩。
+func ChatCompactionTriggerAuto() string {
+	return i18n.Say(func(l string) string { return In(l).ChatCompactionTriggerAuto() })
+}
+
+// ChatCompactionTriggerAuto says "自动"
+// in the language of msgs.
+//
+// 上下文压缩触发方式值：自动压缩。
+func (msgs Messages) ChatCompactionTriggerAuto() string {
+	return Catalog.Format(msgs.locale, "chatCompactionTriggerAuto", nil)
+}
+
+// ChatCompactionTriggerManual says "手动"
+// in the language the app shows.
+//
+// 上下文压缩触发方式值：手动压缩。
+func ChatCompactionTriggerManual() string {
+	return i18n.Say(func(l string) string { return In(l).ChatCompactionTriggerManual() })
+}
+
+// ChatCompactionTriggerManual says "手动"
+// in the language of msgs.
+//
+// 上下文压缩触发方式值：手动压缩。
+func (msgs Messages) ChatCompactionTriggerManual() string {
+	return Catalog.Format(msgs.locale, "chatCompactionTriggerManual", nil)
+}
+
+// ChatCompactionCoveredTurns says "覆盖轮数"
+// in the language the app shows.
+//
+// 上下文压缩详情弹窗统计行标签：覆盖的历史对话轮数。
+func ChatCompactionCoveredTurns() string {
+	return i18n.Say(func(l string) string { return In(l).ChatCompactionCoveredTurns() })
+}
+
+// ChatCompactionCoveredTurns says "覆盖轮数"
+// in the language of msgs.
+//
+// 上下文压缩详情弹窗统计行标签：覆盖的历史对话轮数。
+func (msgs Messages) ChatCompactionCoveredTurns() string {
+	return Catalog.Format(msgs.locale, "chatCompactionCoveredTurns", nil)
+}
+
+// ChatCompactionTurns says "{turns, plural, other {# 轮}}"
+// in the language the app shows.
+//
+// 上下文压缩覆盖的历史对话轮数数值。
+func ChatCompactionTurns(turns int) string {
+	return i18n.Say(func(l string) string { return In(l).ChatCompactionTurns(turns) })
+}
+
+// ChatCompactionTurns says "{turns, plural, other {# 轮}}"
+// in the language of msgs.
+//
+// 上下文压缩覆盖的历史对话轮数数值。
+func (msgs Messages) ChatCompactionTurns(turns int) string {
+	return Catalog.Format(msgs.locale, "chatCompactionTurns", map[string]any{"turns": turns})
+}
+
+// ChatCompactionPreTokens says "压缩前"
+// in the language the app shows.
+//
+// 上下文压缩详情弹窗统计行标签：压缩前上下文 Token
+// 数。
+func ChatCompactionPreTokens() string {
+	return i18n.Say(func(l string) string { return In(l).ChatCompactionPreTokens() })
+}
+
+// ChatCompactionPreTokens says "压缩前"
+// in the language of msgs.
+//
+// 上下文压缩详情弹窗统计行标签：压缩前上下文 Token
+// 数。
+func (msgs Messages) ChatCompactionPreTokens() string {
+	return Catalog.Format(msgs.locale, "chatCompactionPreTokens", nil)
+}
+
+// ChatCompactionPostTokens says "压缩后"
+// in the language the app shows.
+//
+// 上下文压缩详情弹窗统计行标签：压缩后上下文 Token
+// 数。
+func ChatCompactionPostTokens() string {
+	return i18n.Say(func(l string) string { return In(l).ChatCompactionPostTokens() })
+}
+
+// ChatCompactionPostTokens says "压缩后"
+// in the language of msgs.
+//
+// 上下文压缩详情弹窗统计行标签：压缩后上下文 Token
+// 数。
+func (msgs Messages) ChatCompactionPostTokens() string {
+	return Catalog.Format(msgs.locale, "chatCompactionPostTokens", nil)
+}
+
+// ChatCompactionPostExcludesSystem says "压缩后 Token 数不含系统提示与工具定义"
+// in the language the app shows.
+//
+// 当 PostTokens
+// 不含系统提示与工具定义时在压缩弹窗显示的说明。
+func ChatCompactionPostExcludesSystem() string {
+	return i18n.Say(func(l string) string { return In(l).ChatCompactionPostExcludesSystem() })
+}
+
+// ChatCompactionPostExcludesSystem says "压缩后 Token 数不含系统提示与工具定义"
+// in the language of msgs.
+//
+// 当 PostTokens
+// 不含系统提示与工具定义时在压缩弹窗显示的说明。
+func (msgs Messages) ChatCompactionPostExcludesSystem() string {
+	return Catalog.Format(msgs.locale, "chatCompactionPostExcludesSystem", nil)
+}
+
+// ChatCompactionTruncated says "摘要超过 64 KiB 上限，已截断显示"
+// in the language the app shows.
+//
+// 压缩摘要超过 64 KiB 截断时的提示。
+func ChatCompactionTruncated() string {
+	return i18n.Say(func(l string) string { return In(l).ChatCompactionTruncated() })
+}
+
+// ChatCompactionTruncated says "摘要超过 64 KiB 上限，已截断显示"
+// in the language of msgs.
+//
+// 压缩摘要超过 64 KiB 截断时的提示。
+func (msgs Messages) ChatCompactionTruncated() string {
+	return Catalog.Format(msgs.locale, "chatCompactionTruncated", nil)
+}
+
+// ChatCompactionUnavailable says "本次压缩未保存可读取的明文摘要（历史记录无锚点或为加密摘要）"
+// in the language the app shows.
+//
+// 旧记录无锚点或加密摘要不可读取时的降级说明。
+func ChatCompactionUnavailable() string {
+	return i18n.Say(func(l string) string { return In(l).ChatCompactionUnavailable() })
+}
+
+// ChatCompactionUnavailable says "本次压缩未保存可读取的明文摘要（历史记录无锚点或为加密摘要）"
+// in the language of msgs.
+//
+// 旧记录无锚点或加密摘要不可读取时的降级说明。
+func (msgs Messages) ChatCompactionUnavailable() string {
+	return Catalog.Format(msgs.locale, "chatCompactionUnavailable", nil)
+}
+
+// ChatCompactionLoadFailed says "读取压缩摘要失败"
+// in the language the app shows.
+//
+// 懒加载压缩摘要失败时的错误标题。
+func ChatCompactionLoadFailed() string {
+	return i18n.Say(func(l string) string { return In(l).ChatCompactionLoadFailed() })
+}
+
+// ChatCompactionLoadFailed says "读取压缩摘要失败"
+// in the language of msgs.
+//
+// 懒加载压缩摘要失败时的错误标题。
+func (msgs Messages) ChatCompactionLoadFailed() string {
+	return Catalog.Format(msgs.locale, "chatCompactionLoadFailed", nil)
+}

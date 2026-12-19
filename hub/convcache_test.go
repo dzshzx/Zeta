@@ -95,3 +95,22 @@ func TestConvSnapshotCacheLRUEvictionAndOversizedSkip(t *testing.T) {
 		t.Fatal("DeleteBackend 不应误删其它主机条目")
 	}
 }
+
+func TestEstimateItemBytesIncludesFileActivityAndCompaction(t *testing.T) {
+	baseNotice := items.Item{Kind: items.Notice, ID: "n1", Text: "上下文已压缩"}
+	pre := int64(50000)
+	compNotice := baseNotice
+	compNotice.Compaction = &items.Compaction{Trigger: "auto", PreTokens: &pre, CoveredTurns: 3, HasSummary: true}
+	if estimateItemBytes(compNotice) <= estimateItemBytes(baseNotice) {
+		t.Fatalf("estimateItemBytes should include Compaction metadata")
+	}
+
+	baseWork := items.Item{Kind: items.Work, ID: "w1", Steps: []items.Step{{Kind: items.Tool, ID: "s1", Name: "Read"}}}
+	faWork := items.Item{Kind: items.Work, ID: "w1", Steps: []items.Step{{
+		Kind: items.Tool, ID: "s1", Name: "Read",
+		FileActivity: &items.FileActivity{Kind: items.FileActivityRead, StartLine: 1, EndLine: 100, TotalLines: 200},
+	}}}
+	if estimateItemBytes(faWork) <= estimateItemBytes(baseWork) {
+		t.Fatalf("estimateItemBytes should include FileActivity metadata")
+	}
+}

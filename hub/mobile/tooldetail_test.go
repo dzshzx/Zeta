@@ -186,3 +186,55 @@ func TestStepPatchLocalizationAndDeltaMerge(t *testing.T) {
 		t.Fatalf("mergeChatItems StepPatch 结果不对：%#v", gotSteps)
 	}
 }
+
+func TestMobileToolDetailFullAndNoticeDetail(t *testing.T) {
+	c, d, changed := newWatchedCore(t)
+	d.OnChat = func(l *hubtest.ChatLink) { l.Connect() }
+	p := call[Probed](t, c, "probe", map[string]string{"target": "me@box"})
+	added := call[AddReply](t, c, "add", map[string]string{"token": p.Token})
+	backend := added.ID
+
+	var gotFullReq string
+	var gotNoticeReq string
+	d.Handle("conv.tool_detail", func(_ *hubtest.ChatLink, req hubtest.Call) (json.RawMessage, error) {
+		gotFullReq = req.JSON()
+		return json.RawMessage(`{"text":"full file body","truncated":true,"total_lines":2500,"total_bytes":300000}`), nil
+	})
+	d.Handle("conv.notice_detail", func(_ *hubtest.ChatLink, req hubtest.Call) (json.RawMessage, error) {
+		gotNoticeReq = req.JSON()
+		return json.RawMessage(`{"summary":"# Summary\nOK","available":true,"trigger":"auto","pre_tokens":80000,"post_tokens":12000,"post_tokens_excludes_system":true,"covered_turns":5}`), nil
+	})
+
+	opened := call[OpenReply](t, c, "new", map[string]string{"backend": backend})
+	var convName string
+	until(t, c, changed, func() bool {
+		ch := c.hub.Conv(opened.ConvID)
+		if ch == nil || ch.Conv == nil {
+			return false
+		}
+		convName = ch.Conv.Name()
+		return d.Chat(backend) != nil
+	})
+	d.Chat(backend).Push(`{"type":"conv.state","conv":"` + convName + `","full":true,"key":"k-p2"}`)
+	until(t, c, changed, func() bool {
+		ch := c.hub.Conv(opened.ConvID)
+		return ch != nil && ch.Conv != nil && ch.Conv.Key() == "k-p2"
+	})
+
+	td := call[ToolDetailReply](t, c, "tool.detail", map[string]any{
+		"conv_id": opened.ConvID,
+		"step_id": "step-1",
+		"full":    true,
+	})
+	if !strings.Contains(gotFullReq, `"full":true`) || td.Text != "full file body" || !td.Truncated || td.TotalLines != 2500 || td.TotalBytes != 300000 {
+		t.Fatalf("tool.detail(full=true) req=%s reply=%+v", gotFullReq, td)
+	}
+
+	nd := call[NoticeDetailReply](t, c, "notice.detail", map[string]any{
+		"conv_id":   opened.ConvID,
+		"notice_id": "n-1",
+	})
+	if !strings.Contains(gotNoticeReq, `"notice_id":"n-1"`) || !nd.Available || nd.Summary != "# Summary\nOK" || !nd.PostTokensExcludesSystem || nd.CoveredTurns != 5 || nd.PreTokens == nil || *nd.PreTokens != 80000 {
+		t.Fatalf("notice.detail req=%s reply=%+v", gotNoticeReq, nd)
+	}
+}

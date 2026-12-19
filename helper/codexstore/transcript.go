@@ -329,20 +329,22 @@ func Summarize(codexDir, path string) (Summary, bool, error) {
 }
 
 type timelineBuilder struct {
-	collectUsage    bool
-	tl              *Timeline
-	codexDir        string
-	threads         subAgentThreads
-	seq             int
-	turnID          string
-	pendingSubagent map[string]subagentCallSpec
-	own             ownLines
-	items           itemState
-	line            int
-	refPrefix       string
-	forkDepth       int
-	autoReview      bool
-	auth            rolloutAuthMeta
+	collectUsage      bool
+	tl                *Timeline
+	codexDir          string
+	threads           subAgentThreads
+	seq               int
+	turnID            string
+	pendingSubagent   map[string]subagentCallSpec
+	own               ownLines
+	items             itemState
+	line              int
+	refPrefix         string
+	forkDepth         int
+	autoReview        bool
+	auth              rolloutAuthMeta
+	lastContextTokens int64
+	turnsSinceCompact int
 }
 
 // 用量与可见消息分开记录。请求可能只调用工具，也可能在最后一条文字回复之后才上报用量。
@@ -493,12 +495,41 @@ func (b *timelineBuilder) consumeLine(rl rolloutLine) {
 		if b.collectUsage {
 			b.tl.usageEvents = append(b.tl.usageEvents, usageEvent{compact: true})
 		}
+		var cp struct {
+			Message string `json:"message"`
+		}
+		_ = json.Unmarshal(rl.Payload, &cp)
+		var preTokens *int64
+		if b.lastContextTokens > 0 {
+			n := b.lastContextTokens
+			preTokens = &n
+		}
+		hasSummary := isPlaintextCompactionSummary(cp.Message)
+		comp := &transcript.Compaction{
+			PreTokens:    preTokens,
+			CoveredTurns: b.turnsSinceCompact,
+			HasSummary:   hasSummary,
+			Anchor:       fmt.Sprintf("codex-line:%d", b.line),
+		}
+		raw := json.RawMessage(compactBoundary)
+		if preTokens != nil {
+			raw = fsutil.MarshalRaw(fsutil.Obj{
+				"type":    "system",
+				"subtype": "compact_boundary",
+				"compact_metadata": fsutil.Obj{
+					"pre_tokens": *preTokens,
+				},
+			})
+		}
 		b.addEvent(conv.HistoryEvent{
-			Type:      "system",
-			Subtype:   "compact_boundary",
-			Timestamp: ts,
-			Raw:       json.RawMessage(compactBoundary),
+			Type:       "system",
+			Subtype:    "compact_boundary",
+			Timestamp:  ts,
+			Raw:        raw,
+			Compaction: comp,
 		})
+		b.turnsSinceCompact = 0
+		b.lastContextTokens = 0
 	case "event_msg":
 		b.threads.observe(rl.Payload)
 		if bytes.Contains(rl.Payload, []byte(`"item_completed"`)) {
@@ -591,6 +622,11 @@ func (b *timelineBuilder) consumeTokenCount(ts int64, raw json.RawMessage) {
 		Tier: b.tl.Speed, AtMs: ts, AutoApproved: b.autoReview,
 		Last: ev.Info.LastTokenUsage.tokens(), Total: ev.Info.TotalTokenUsage.tokens(),
 	}
+	if sample.Last != nil && sample.Last.Total() > 0 {
+		b.lastContextTokens = sample.Last.Total()
+	} else if sample.Total != nil && sample.Total.Total() > 0 && b.lastContextTokens == 0 {
+		b.lastContextTokens = sample.Total.Total()
+	}
 	if sample.Total != nil {
 		b.tl.mainTokens = *sample.Total
 	} else if sample.Last != nil {
@@ -630,6 +666,7 @@ func (b *timelineBuilder) addUserMessage(ts int64, text string, images []transcr
 	if b.turnID == "" || strings.HasPrefix(b.turnID, "legacy-") {
 		b.turnID = fmt.Sprintf("legacy-%d", b.seq+1)
 	}
+	b.turnsSinceCompact++
 	b.addEvent(conv.HistoryEvent{
 		Type:            "user",
 		TurnID:          b.turnID,

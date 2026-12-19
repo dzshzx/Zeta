@@ -1,0 +1,273 @@
+package chatpage
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/dzshzx/Zeta/hub/chat/items"
+	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/chatview"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
+	"github.com/egoist/mygo/i18n"
+)
+
+func TestFileActivityDialogFullFetchCacheIsolationAndWorkspaceJump(t *testing.T) {
+	f := newChatFixture(t)
+	f.click(t, "修登录页")
+	p := f.app.pane
+
+	// 预塞一条 L2 (Full=false) 截断缓存，确保 L3 打开时不命中 L2 缓存，必须以 full=true 拉取完整内容。
+	scope := toolDetailScopeFor(p.src.Backend, "", paneSessionFn(p))()
+	locale := i18n.Locale()
+	l2Key := chatview.ToolDetailKey{
+		Scope:          scope,
+		StepID:         "read-long",
+		Locale:         locale,
+		ResultInDetail: true,
+		DetailVer:      "ver-1",
+		Full:           false,
+	}
+	f.app.toolDetailStore.PutDetail(l2Key, chatview.ToolDetailValue{
+		Text:      "     1→L2-truncated-preview",
+		Truncated: true,
+	})
+
+	var mu sync.Mutex
+	var fullCalls []bool
+	var fullBody strings.Builder
+	for i := 1; i <= 30; i++ {
+		fmt.Fprintf(&fullBody, "%5d→full-line-%02d-payload\n", i, i)
+	}
+
+	p.list.LoadToolDetailFull = func(stepID, locale string, full bool) (chatview.ToolDetailValue, error) {
+		mu.Lock()
+		fullCalls = append(fullCalls, full)
+		mu.Unlock()
+		return chatview.ToolDetailValue{
+			Text:       fullBody.String(),
+			Truncated:  true,
+			TotalLines: 2500,
+			TotalBytes: 300 << 10,
+		}, nil
+	}
+
+	readStep := items.Step{
+		Kind:           items.Tool,
+		ID:             "read-long",
+		Name:           "Read",
+		Title:          "读 server.go",
+		Icon:           "code",
+		Path:           "/home/box/web/server.go",
+		Status:         items.ToolSuccess,
+		HasDetail:      true,
+		ResultInDetail: true,
+		DetailVer:      "ver-1",
+		FileActivity: &items.FileActivity{
+			Kind:       items.FileActivityRead,
+			StartLine:  10,
+			EndLine:    40,
+			TotalLines: 2500,
+			Truncated:  true,
+		},
+	}
+
+	// 1. 打开 L3 弹窗：必须以 full=true 请求，展示完整内容与截断说明，且不污染 L2 缓存。
+	tester.Update(f.tt, func() {
+		f.app.openFileActivityDialog(p, readStep, "")
+	})
+	f.see(t, "full-line-01-payload")
+	f.see(t, "full-line-30-payload")
+	f.see(t, locales.ChatFileActOpenInWorkspace())
+
+	mu.Lock()
+	callsAfterFirst := append([]bool(nil), fullCalls...)
+	mu.Unlock()
+	if len(callsAfterFirst) != 1 || !callsAfterFirst[0] {
+		t.Fatalf("L3 弹窗必须以 full=true 拉取，实际调用：%v", callsAfterFirst)
+	}
+	if v, ok := f.app.toolDetailStore.Get(l2Key); !ok || v.Text != "     1→L2-truncated-preview" {
+		t.Fatalf("L3 拉取污染了 L2 (Full=false) 缓存：ok=%v val=%+v", ok, v)
+	}
+	l3Key := l2Key
+	l3Key.Full = true
+	if v, ok := f.app.toolDetailStore.Get(l3Key); !ok || !strings.Contains(v.Text, "full-line-30-payload") {
+		t.Fatalf("L3 详情未写入 Full=true 缓存槽：ok=%v", ok)
+	}
+
+	// 2. 关闭后再次打开同一 read 步骤：命中 Full=true 缓存，0 次额外请求。
+	tester.Update(f.tt, func() { p.dialog.close() })
+	tester.Update(f.tt, func() { f.app.openFileActivityDialog(p, readStep, "") })
+	f.see(t, "full-line-30-payload")
+
+	mu.Lock()
+	callsAfterReopen := len(fullCalls)
+	mu.Unlock()
+	if callsAfterReopen != 1 {
+		t.Fatalf("再次打开同一 L3 弹窗应命中 Full=true 缓存，期望 1 次拉取，实际 %d", callsAfterReopen)
+	}
+
+	// 3. 点击「在工作区打开」：关闭 L3 弹窗并直接打开右侧工作区标签页（U9=A）。
+	uitest.Click(t, f.tt, locales.ChatFileActOpenInWorkspace())
+	if p.dialog.active() != paneDialogNone {
+		t.Fatalf("点击在工作区打开后 L3 弹窗未关闭：active=%v", p.dialog.active())
+	}
+	tab := p.ws.current()
+	if tab == nil || tab.path != "/home/box/web/server.go" {
+		t.Fatalf("read 一键跳转未打开右侧工作区目标文件标签：tab=%+v", tab)
+	}
+}
+
+func TestFileActivityDialogOtherKindsAndRetry(t *testing.T) {
+	f := newChatFixture(t)
+	f.click(t, "修登录页")
+	p := f.app.pane
+
+	// 1. 首次拉取失败显示重试按钮，点击重试成功展示 grep 命中列表，点命中行跳到右侧工作区。
+	attempt := 0
+	p.list.LoadToolDetailFull = func(stepID, locale string, full bool) (chatview.ToolDetailValue, error) {
+		attempt++
+		if attempt == 1 {
+			return chatview.ToolDetailValue{}, errors.New("boom")
+		}
+		return chatview.ToolDetailValue{
+			Head: `{"pattern":"Handle"}`,
+			Text: "{\"pattern\":\"Handle\"}\n\n/home/box/web/handler.go:42:func Handle() {}",
+		}, nil
+	}
+
+	grepStep := items.Step{
+		Kind:           items.Tool,
+		ID:             "grep-1",
+		Name:           "Grep",
+		Title:          "搜 Handle",
+		Icon:           "search",
+		Status:         items.ToolSuccess,
+		HasDetail:      true,
+		ResultInDetail: true,
+		FileActivity:   &items.FileActivity{Kind: items.FileActivityGrep, MatchCount: 1, FileCount: 1},
+	}
+
+	tester.Update(f.tt, func() { f.app.openFileActivityDialog(p, grepStep, "") })
+	f.see(t, locales.ClaudecfgReadFailed())
+	uitest.Click(t, f.tt, locales.CommonRetry())
+	f.see(t, "/home/box/web/handler.go:42")
+
+	// 点击 grep 命中行关闭弹窗并跳到右侧工作区标签。
+	uitest.Click(t, f.tt, "/home/box/web/handler.go:42")
+	if p.dialog.active() != paneDialogNone {
+		t.Fatalf("点击 grep 命中行后弹窗未关闭：active=%v", p.dialog.active())
+	}
+	if tab := p.ws.current(); tab == nil || tab.path != "/home/box/web/handler.go" {
+		t.Fatalf("点击 grep 命中行未打开右侧工作区标签：tab=%+v", tab)
+	}
+
+	// 2. glob / list_directory / stat 在 L3 弹窗中均能干净渲染。
+	for _, tc := range []struct {
+		step items.Step
+		want string
+	}{
+		{
+			step: items.Step{
+				Kind:         items.Tool,
+				ID:           "glob-1",
+				Name:         "Glob",
+				Title:        "找 *.go",
+				Icon:         "search",
+				Status:       items.ToolSuccess,
+				Result:       "/home/box/web/a.go\n/home/box/web/b.go",
+				FileActivity: &items.FileActivity{Kind: items.FileActivityGlob, FileCount: 2},
+			},
+			want: "/home/box/web/a.go",
+		},
+		{
+			step: items.Step{
+				Kind:         items.Tool,
+				ID:           "ls-1",
+				Name:         "list_dir",
+				Title:        "列目录 web",
+				Icon:         "folder",
+				Path:         "/home/box/web",
+				Status:       items.ToolSuccess,
+				Result:       "pkg/\nREADME.md",
+				FileActivity: &items.FileActivity{Kind: items.FileActivityListDir, EntryCount: 2},
+			},
+			want: "pkg/",
+		},
+		{
+			step: items.Step{
+				Kind:         items.Tool,
+				ID:           "stat-1",
+				Name:         "stat",
+				Title:        "查看文件信息",
+				Icon:         "info",
+				Path:         "/home/box/web/README.md",
+				Status:       items.ToolSuccess,
+				Result:       "Size: 512\nMode: -rw-r--r--",
+				FileActivity: &items.FileActivity{Kind: items.FileActivityStat, EntryCount: 2},
+			},
+			want: "512",
+		},
+	} {
+		tester.Update(f.tt, func() { f.app.openFileActivityDialog(p, tc.step, "") })
+		f.see(t, tc.want)
+		tester.Update(f.tt, func() { p.dialog.close() })
+	}
+}
+
+func TestFileActivityDialogRunningSkipsRPCAndSubagentWiring(t *testing.T) {
+	f := newChatFixture(t)
+	f.click(t, "修登录页")
+	p := f.app.pane
+
+	// 1. 运行中且 ResultInDetail=false 时 L3 不应发起 tool_detail(full=true) RPC 泄漏参数。
+	calls := 0
+	p.list.LoadToolDetailFull = func(stepID, locale string, full bool) (chatview.ToolDetailValue, error) {
+		calls++
+		return chatview.ToolDetailValue{Text: `{"path":"/secret"}`}, nil
+	}
+	runningStep := items.Step{
+		Kind:           items.Tool,
+		ID:             "read-running",
+		Name:           "Read",
+		Title:          "读 running.go",
+		Icon:           "code",
+		Path:           "/home/box/web/running.go",
+		Status:         items.ToolRunning,
+		HasDetail:      true,
+		ResultInDetail: false,
+		FileActivity:   &items.FileActivity{Kind: items.FileActivityRead},
+	}
+	tester.Update(f.tt, func() { f.app.openFileActivityDialog(p, runningStep, "") })
+	if calls != 0 {
+		t.Fatalf("running 且 ResultInDetail=false 不应触发 L3 RPC，实际 calls=%d", calls)
+	}
+	f.see(t, locales.ChatFileActEmpty())
+	tester.Update(f.tt, func() { p.dialog.close() })
+
+	// 2. 子代理视图必须接线 LoadToolDetailFull 与 OpenFileActivity，并在非分栏整页子代理里正常挂载 L3 弹窗。
+	sub := f.app.newSubagentView(p, "sub-tool-1")
+	if sub.list.LoadToolDetailFull == nil || sub.list.OpenFileActivity == nil {
+		t.Fatalf("newSubagentView 未接线 LoadToolDetailFull / OpenFileActivity: full=%v open=%v", sub.list.LoadToolDetailFull != nil, sub.list.OpenFileActivity != nil)
+	}
+	p.pages.stack = append(p.pages.stack, subpage{agent: sub})
+	subStep := items.Step{
+		Kind:         items.Tool,
+		ID:           "sub-read-1",
+		Name:         "Read",
+		Title:        "读 sub.go",
+		Icon:         "code",
+		Path:         "/home/box/web/sub.go",
+		Status:       items.ToolSuccess,
+		Result:       "     1→subagent-file-body",
+		FileActivity: &items.FileActivity{Kind: items.FileActivityRead, StartLine: 1, EndLine: 1, TotalLines: 1},
+	}
+	tester.Update(f.tt, func() { sub.list.OpenFileActivity(subStep) })
+	if dlg := p.dialog.fileActivityState(); dlg == nil || dlg.subagentID != "sub-tool-1" {
+		t.Fatalf("子代理触发的 L3 弹窗未携带 subagentID：dlg=%+v", dlg)
+	}
+	f.see(t, "subagent-file-body")
+}

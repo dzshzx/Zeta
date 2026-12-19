@@ -127,13 +127,29 @@ type StreamEvent struct {
 	} `json:"delta"` // content_block_delta
 }
 
-// ToolUseResult 是 user 事件上的 tool_use_result 里归约要用的部分：改文件的工具在这里给出结构化的改动。
-// Claude Code 在工具出错时把它写成一个字符串，那时什么也没有。
+// ToolUseResultFile 是 Claude Code Read 工具在 tool_use_result.file 里给的文件行号统计（截断前提取）。
+type ToolUseResultFile struct {
+	FilePath   string `json:"filePath,omitempty"`
+	NumLines   int    `json:"numLines,omitempty"`
+	StartLine  int    `json:"startLine,omitempty"`
+	TotalLines int    `json:"totalLines,omitempty"`
+}
+
+// ToolUseResult 是 user 事件上的 tool_use_result 里归约要用的部分：改文件的工具在这里给出结构化的改动，
+// 文件工具（Read/Grep/Glob）给出截断前的富计数。Claude Code 在工具出错时把它写成一个字符串，那时什么也没有。
 type ToolUseResult struct {
-	Type            string            `json:"type"`
-	StructuredPatch []json.RawMessage `json:"structuredPatch"` // 一段一项，解不出的段跳过
-	AgentID         string            `json:"agentId"`         // 这次调用起的子代理（Agent 一类的工具、在子代理里跑的技能）
-	ExitCode        *int              `json:"exitCode,omitempty"`
+	Type            string             `json:"type"`
+	StructuredPatch []json.RawMessage  `json:"structuredPatch"` // 一段一项，解不出的段跳过
+	AgentID         string             `json:"agentId"`         // 这次调用起的子代理（Agent 一类的工具、在子代理里跑的技能）
+	ExitCode        *int               `json:"exitCode,omitempty"`
+	File            *ToolUseResultFile `json:"file,omitempty"`
+	Mode            string             `json:"mode,omitempty"`
+	NumFiles        int                `json:"numFiles,omitempty"`
+	NumLines        int                `json:"numLines,omitempty"`
+	NumMatches      int                `json:"numMatches,omitempty"`
+	Filenames       []string           `json:"filenames,omitempty"`
+	Truncated       bool               `json:"truncated,omitempty"`
+	AppliedLimit    int                `json:"appliedLimit,omitempty"`
 }
 
 // UnmarshalJSON 只认对象，别的当作没有。

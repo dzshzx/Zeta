@@ -664,6 +664,10 @@
   "@errNoToolDetail": {
     "description": "出错应答：按 step_id 取工具详情时找不到。"
   },
+  "errNoNoticeDetail": "该提示没有更多详情",
+  "@errNoNoticeDetail": {
+    "description": "出错应答：按 notice_id 取压缩详情时找不到对应记录。"
+  },
   "errResendImage": "无法获取原消息中的图片：{reason}",
   "@errResendImage": {
     "description": "出错应答：重新生成时取不回原消息里的图。"
@@ -1700,7 +1704,15 @@
   },
   "chatToolRead": "读取 {name}",
   "@chatToolRead": {
-    "description": "工具步骤的标题：读取文件或目录，name 是文件名或目录名。"
+    "description": "工具步骤的标题：读取文件，name 是文件名。"
+  },
+  "chatToolListDir": "列出目录 {name}",
+  "@chatToolListDir": {
+    "description": "工具步骤的标题：列出目录内容，name 是目录名。"
+  },
+  "chatToolListDirEmpty": "列出目录",
+  "@chatToolListDirEmpty": {
+    "description": "工具步骤的标题：列出目录内容（未指定目录名）。"
   },
   "chatToolWrite": "写入 {name}",
   "@chatToolWrite": {
@@ -1773,6 +1785,138 @@
   "chatToolPhoneReleaseGui": "手机 · 释放屏幕",
   "@chatToolPhoneReleaseGui": {
     "description": "工具步骤的标题：释放手机虚拟屏控制。"
+  },
+  "chatToolPhoneScreen": "手机 · 读取屏幕",
+  "@chatToolPhoneScreen": {
+    "description": "工具步骤的标题：读取手机屏幕。"
+  },
+  "chatToolPhoneTap": "手机 · 点按",
+  "@chatToolPhoneTap": {
+    "description": "工具步骤的标题：点按手机屏幕。"
+  },
+  "chatToolPhoneLongPress": "手机 · 长按",
+  "@chatToolPhoneLongPress": {
+    "description": "工具步骤的标题：长按手机屏幕。"
+  },
+  "chatToolPhoneSwipe": "手机 · 滑动",
+  "@chatToolPhoneSwipe": {
+    "description": "工具步骤的标题：滑动手机屏幕。"
+  },
+  "chatToolPhoneScroll": "手机 · 滚动",
+  "@chatToolPhoneScroll": {
+    "description": "工具步骤的标题：滚动手机列表。"
+  },
+  "chatToolPhoneTypeText": "手机 · 输入文字",
+  "@chatToolPhoneTypeText": {
+    "description": "工具步骤的标题：在手机输入框输入文字。"
+  },
+  "chatToolPhonePressKey": "手机 · 按键",
+  "@chatToolPhonePressKey": {
+    "description": "工具步骤的标题：按手机系统键。"
+  },
+  "chatToolPhoneWait": "手机 · 等待屏幕",
+  "@chatToolPhoneWait": {
+    "description": "工具步骤的标题：等待手机屏幕变化。"
+  },
+  "chatToolPhoneOpenApp": "手机 · 打开应用",
+  "@chatToolPhoneOpenApp": {
+    "description": "工具步骤的标题：打开手机应用、链接或设置页。"
+  },
+  "chatToolPhoneShowToUser": "手机 · 移至主屏",
+  "@chatToolPhoneShowToUser": {
+    "description": "工具步骤的标题：将后台虚拟屏上的应用移至主屏显示。"
+  },
+  "chatToolPhoneScreenRecord": "手机 · 录屏",
+  "@chatToolPhoneScreenRecord": {
+    "description": "工具步骤的标题：录制手机屏幕。"
+  },
+  "chatToolPhoneBrowser": "手机 · 浏览器",
+  "@chatToolPhoneBrowser": {
+    "description": "工具步骤的标题：操作手机内置浏览器。"
+  },
+  "chatToolPhoneClipboard": "手机 · 剪贴板",
+  "@chatToolPhoneClipboard": {
+    "description": "工具步骤的标题：读写手机剪贴板。"
+  },
+  "chatToolPhoneFindApps": "手机 · 查找应用",
+  "@chatToolPhoneFindApps": {
+    "description": "工具步骤的标题：查找手机已安装应用。"
+  },
+  "chatToolPhoneDeviceState": "手机 · 设备开关",
+  "@chatToolPhoneDeviceState": {
+    "description": "工具步骤的标题：查看或切换手机开关状态。"
+  },
+  "chatToolPhoneMedia": "手机 · 音频与媒体",
+  "@chatToolPhoneMedia": {
+    "description": "工具步骤的标题：控制手机音量或媒体播放。"
+  },
+  "chatToolPhoneClock": "手机 · 闹钟与计时",
+  "@chatToolPhoneClock": {
+    "description": "工具步骤的标题：查看或设置手机闹钟和倒计时。"
+  },
+  "chatToolPhoneSystemSetting": "手机 · 系统设置",
+  "@chatToolPhoneSystemSetting": {
+    "description": "工具步骤的标题：读写手机系统设置。"
+  },
+  "chatToolPhoneAppControl": "手机 · 应用管理",
+  "@chatToolPhoneAppControl": {
+    "description": "工具步骤的标题：管理手机应用。"
+  },
+  "chatToolPhoneDeviceInfo": "手机 · 设备状态",
+  "@chatToolPhoneDeviceInfo": {
+    "description": "工具步骤的标题：查看手机设备信息与状态。"
+  },
+  "chatToolPhoneLogcat": "手机 · 系统日志",
+  "@chatToolPhoneLogcat": {
+    "description": "工具步骤的标题：读取手机系统日志。"
+  },
+  "chatToolPhoneAppTools": "手机 · 应用工具",
+  "@chatToolPhoneAppTools": {
+    "description": "工具步骤的标题：查看手机应用提供的工具。"
+  },
+  "chatToolPhoneAppTool": "手机 · 调用应用工具",
+  "@chatToolPhoneAppTool": {
+    "description": "工具步骤的标题：调用手机系统应用提供的工具。"
+  },
+  "chatToolPhoneEditNote": "手机 · 编辑便签",
+  "@chatToolPhoneEditNote": {
+    "description": "工具步骤的标题：新建或修改手机便签。"
+  },
+  "chatToolPhoneSearchPersonal": "手机 · 个人检索",
+  "@chatToolPhoneSearchPersonal": {
+    "description": "工具步骤的标题：搜索手机上的个人数据。"
+  },
+  "chatToolPhoneViewMedia": "手机 · 查看媒体",
+  "@chatToolPhoneViewMedia": {
+    "description": "工具步骤的标题：查看手机上的照片、视频或聊天图片。"
+  },
+  "chatToolPhoneEditCalendar": "手机 · 日程管理",
+  "@chatToolPhoneEditCalendar": {
+    "description": "工具步骤的标题：管理手机日程。"
+  },
+  "chatToolPhoneCreateSchedule": "手机 · 新建定时任务",
+  "@chatToolPhoneCreateSchedule": {
+    "description": "工具步骤的标题：新建手机定时任务。"
+  },
+  "chatToolPhoneListSchedules": "手机 · 定时任务列表",
+  "@chatToolPhoneListSchedules": {
+    "description": "工具步骤的标题：查看手机定时任务列表。"
+  },
+  "chatToolPhoneUpdateSchedule": "手机 · 更新定时任务",
+  "@chatToolPhoneUpdateSchedule": {
+    "description": "工具步骤的标题：修改手机定时任务。"
+  },
+  "chatToolPhoneDeleteSchedule": "手机 · 删除定时任务",
+  "@chatToolPhoneDeleteSchedule": {
+    "description": "工具步骤的标题：删除手机定时任务。"
+  },
+  "chatToolPhoneRunSchedule": "手机 · 执行定时任务",
+  "@chatToolPhoneRunSchedule": {
+    "description": "工具步骤的标题：立即执行手机定时任务。"
+  },
+  "chatToolPhoneReportSchedule": "手机 · 上报定时任务",
+  "@chatToolPhoneReportSchedule": {
+    "description": "工具步骤的标题：上报定时任务运行结果。"
   },
   "chatToolUpdateSteps": "更新步骤清单",
   "@chatToolUpdateSteps": {

@@ -15,8 +15,10 @@ type ToolKind string
 const (
 	// ToolCommand 执行命令：Label 是命令说明，Text 是命令。没有说明时按命令做的事写标题：Path 是它读的文件，Extra 是它搜的词。
 	ToolCommand ToolKind = "command"
-	// ToolRead 读文件、看大纲或列目录：Path。Image 为真的读的是图片时结果里带着那张图。
+	// ToolRead 读文件或看大纲：Path。Image 为真的读的是图片时结果里带着那张图。
 	ToolRead ToolKind = "read"
+	// ToolListDir 列出目录内容：Path。
+	ToolListDir ToolKind = "list_dir"
 	// ToolWrite 整份写文件：Path、Content。
 	ToolWrite ToolKind = "write"
 	// ToolEdit 改一处：Path、Edits、ReplaceAll；只给新内容（Content）的当作整段加上的（改笔记本的一格）。
@@ -31,6 +33,8 @@ const (
 	ToolGrep ToolKind = "grep"
 	// ToolGlob 按文件名找：Text 是模式，没有时取 Path（搜索的目录）的末段。
 	ToolGlob ToolKind = "glob"
+	// ToolLookup 工具搜索、语言服务等非文件 grep 检索：Text 是检索词或操作，Path 可选。
+	ToolLookup ToolKind = "lookup"
 	// ToolWebSearch 网络搜索：Text 是搜索词，Extra 是限定的网站。
 	ToolWebSearch ToolKind = "web_search"
 	// ToolWebFetch 抓取网页：Text 是网址，Extra 是对网页提的要求。
@@ -211,8 +215,8 @@ var claudeTools = []Tool{
 	tool("Edit", ToolEdit, Tool{Path: []string{"file_path"}, Edits: [][2]string{{"old_string", "new_string"}},
 		ReplaceAll: []string{"replace_all"}}).called(locales.M("harnessToolEdit"), true),
 	tool("Write", ToolWrite, Tool{Path: []string{"file_path"}, Content: []string{"content"}}).called(locales.M("harnessToolWrite"), true),
-	tool("Glob", ToolGlob, Tool{Text: []string{"pattern"}}).called(locales.M("harnessToolGlob"), true),
-	tool("Grep", ToolGrep, Tool{Text: []string{"pattern"}}).called(locales.M("harnessToolGrep"), true),
+	tool("Glob", ToolGlob, Tool{Text: []string{"pattern"}, Path: []string{"path"}}).called(locales.M("harnessToolGlob"), true),
+	tool("Grep", ToolGrep, Tool{Text: []string{"pattern"}, Path: []string{"path"}}).called(locales.M("harnessToolGrep"), true),
 	tool("Bash", ToolCommand, Tool{Label: []string{"description"}, Text: []string{"command"}}).called(locales.M("harnessToolBash"), true),
 	tool("WebFetch", ToolWebFetch, Tool{Text: []string{"url"}, Extra: []string{"prompt"}}).called(locales.M("harnessToolWebFetch"), true),
 	tool("WebSearch", ToolWebSearch, Tool{Text: []string{"query"}}).called(locales.M("harnessToolWebSearch"), true),
@@ -233,7 +237,7 @@ var claudeTools = []Tool{
 	tool("EnterPlanMode", ToolPlan, Tool{}),
 	tool("SendMessage", ToolSendMessage, Tool{Label: []string{"to", "recipient"}, Text: []string{"message", "content"}}),
 	tool("SendUserMessage", ToolSendMessage, Tool{Text: []string{"message", "content"}}),
-	tool("ToolSearch", ToolGrep, Tool{Text: []string{"query"}}),
+	tool("ToolSearch", ToolLookup, Tool{Text: []string{"query"}}),
 	tool("TaskStop", ToolManageTask, Tool{Text: []string{"task_id", "shell_id"}}),
 	tool("TaskOutput", ToolManageTask, Tool{Text: []string{"task_id"}}),
 	tool("ListAgents", ToolManageSubagent, Tool{}),
@@ -246,7 +250,7 @@ var claudeTools = []Tool{
 	tool("Workflow", ToolWorkflow, Tool{Text: []string{"script", "scriptPath", "name", "description"}, Path: []string{"scriptPath"}}),
 	tool("EnterWorktree", ToolManageTask, Tool{Label: []string{"name"}, Text: []string{"path"}}),
 	tool("ExitWorktree", ToolManageTask, Tool{Label: []string{"action"}}),
-	tool("LSP", ToolGrep, Tool{Text: []string{"operation"}, Path: []string{"filePath"}}),
+	tool("LSP", ToolLookup, Tool{Text: []string{"operation"}, Path: []string{"filePath"}}),
 	tool("RemoteTrigger", ToolManageTask, Tool{Label: []string{"action"}, Text: []string{"trigger_id"}}),
 }
 
@@ -286,7 +290,7 @@ var agyTools = []Tool{
 	tool("multi_replace_file_content", ToolMultiEdit, Tool{Path: agyPath, Chunks: []string{"ReplacementChunks", "Edits", "edits"},
 		Edits: agyEdits, ReplaceAll: agyAll}).called(locales.M("harnessToolEdit"), false),
 	tool("write_to_file", ToolWrite, agyWrite).called(locales.M("harnessToolWrite"), false),
-	tool("list_dir", ToolRead, agyRead).called(locales.M("harnessToolListDir"), false),
+	tool("list_dir", ToolListDir, agyRead).called(locales.M("harnessToolListDir"), false),
 	tool("read_url_content", ToolWebFetch, Tool{Text: []string{"Url", "url"}}).called(locales.M("harnessToolWebFetch"), false),
 	tool("define_subagent", ToolManageSubagent, agyManageSubagent).called(locales.M("harnessToolDefineSubagent"), false),
 	tool("manage_subagents", ToolManageSubagent, agyManageSubagent).called(locales.M("harnessToolManageSubagents"), false),

@@ -50,6 +50,11 @@ class ToolLooksTest {
         assertEquals(MiuixSymbolIcons.Ppt, ToolLook(icon = "slide").iconVector())
         assertEquals(MiuixSymbolIcons.GeneratePdf, ToolLook(icon = "pdf").iconVector())
         assertEquals(MiuixSymbolIcons.Compress, ToolLook(icon = "archive").iconVector())
+        assertEquals(MiuixSymbolIcons.Folder, ToolLook(icon = "folder").iconVector())
+        assertEquals(MiuixSymbolIcons.Settings, ToolLook(icon = "settings").iconVector())
+        assertEquals(MiuixSymbolIcons.Info, ToolLook(icon = "info").iconVector())
+        assertEquals(MiuixSymbolIcons.Copy, ToolLook(icon = "clipboard").iconVector())
+        assertEquals(MiuixSymbolIcons.Delete, ToolLook(icon = "delete").iconVector())
 
         assertEquals(MiuixSymbolIcons.Video, fileIconFor("/tmp/Screenrecorder.mp4"))
         assertEquals(MiuixSymbolIcons.Music1, fileIconFor("meeting.m4a"))

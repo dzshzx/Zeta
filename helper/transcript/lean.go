@@ -162,6 +162,20 @@ func stepDetailVer(s *Step) string {
 			}
 		}
 	}
+	if s.FileActivity != nil {
+		b1[0] = 1
+		if s.FileActivity.Truncated {
+			b1[0] |= 1 << 1
+		}
+		_, _ = h.Write(b1[:])
+		writeString(string(s.FileActivity.Kind))
+		writeInt(s.FileActivity.StartLine)
+		writeInt(s.FileActivity.EndLine)
+		writeInt(s.FileActivity.TotalLines)
+		writeInt(s.FileActivity.MatchCount)
+		writeInt(s.FileActivity.FileCount)
+		writeInt(s.FileActivity.EntryCount)
+	}
 	var sumBuf [sha256.Size]byte
 	sum := h.Sum(sumBuf[:0])
 	var hexBuf [8]byte

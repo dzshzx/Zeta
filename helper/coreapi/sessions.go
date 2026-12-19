@@ -160,14 +160,22 @@ func (cl *Client) ConvImage(ctx context.Context, convKey, key string) (Image, er
 
 // ToolDetail 是 conv.tool_detail 返回的步骤或待确认请求展开详情（文本与按需延迟的 Diff 原文）。
 type ToolDetail struct {
-	Text string          `json:"text"`
-	Head string          `json:"head,omitempty"` // Text 里排在结果前面的那段
-	Diff json.RawMessage `json:"diff,omitempty"`
+	Text       string          `json:"text"`
+	Head       string          `json:"head,omitempty"` // Text 里排在结果前面的那段
+	Diff       json.RawMessage `json:"diff,omitempty"`
+	Truncated  bool            `json:"truncated,omitempty"`
+	TotalLines int             `json:"total_lines,omitempty"`
+	TotalBytes int             `json:"total_bytes,omitempty"`
 }
 
 // ConvToolDetail 取核心里标识为 convKey 的对话中指定工具步骤或待确认请求的展开详情（conv.tool_detail）。
 // subagentID 为空时查主对话工作组步骤；promptID 非空时查待确认请求；lang 为空时沿用当前连接语言。
 func (cl *Client) ConvToolDetail(ctx context.Context, convKey, stepID, subagentID, promptID, lang string) (ToolDetail, error) {
+	return cl.ConvToolDetailFull(ctx, convKey, stepID, subagentID, promptID, lang, false)
+}
+
+// ConvToolDetailFull 同 ConvToolDetail，full=true 时按需回读远端原始会话记录并施加 256 KiB / 2000 行硬护栏。
+func (cl *Client) ConvToolDetailFull(ctx context.Context, convKey, stepID, subagentID, promptID, lang string, full bool) (ToolDetail, error) {
 	p := params{"key": convKey}
 	if stepID != "" {
 		p["step_id"] = stepID
@@ -181,7 +189,31 @@ func (cl *Client) ConvToolDetail(ctx context.Context, convKey, stepID, subagentI
 	if lang != "" {
 		p["lang"] = lang
 	}
+	if full {
+		p["full"] = true
+	}
 	return get[ToolDetail](ctx, cl.c, "conv.tool_detail", p)
+}
+
+// NoticeDetail 是 conv.notice_detail 返回的上下文压缩详情（64 KiB 懒加载 Markdown 摘要与统计元信息）。
+type NoticeDetail struct {
+	Summary                  string `json:"summary,omitempty"`
+	Available                bool   `json:"available"`
+	Truncated                bool   `json:"truncated,omitempty"`
+	Trigger                  string `json:"trigger,omitempty"`
+	PreTokens                *int64 `json:"pre_tokens,omitempty"`
+	PostTokens               *int64 `json:"post_tokens,omitempty"`
+	PostTokensExcludesSystem bool   `json:"post_tokens_excludes_system,omitempty"`
+	CoveredTurns             int    `json:"covered_turns,omitempty"`
+}
+
+// ConvNoticeDetail 按需拉取核心对话 convKey 中指定压缩提示（noticeID）的 Markdown 摘要与统计详情（conv.notice_detail）。
+func (cl *Client) ConvNoticeDetail(ctx context.Context, convKey, noticeID, lang string) (NoticeDetail, error) {
+	p := params{"key": convKey, "notice_id": noticeID}
+	if lang != "" {
+		p["lang"] = lang
+	}
+	return get[NoticeDetail](ctx, cl.c, "conv.notice_detail", p)
 }
 
 // HandOffSession 把会话从别处接过来（sessions.handoff），最多十几秒。

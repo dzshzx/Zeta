@@ -225,6 +225,8 @@ func (a *Page) Sync() {
 		p.list.OnOpenFile = func(path string) { a.openFileLink(p, path) }
 		p.list.OnOpenFileAt = func(path string, startLine, endLine int) { a.openFileAt(p, path, startLine, endLine) }
 		p.list.OnOpenEmbed = func(embed sessionproto.WebEmbed) { a.openWebEmbed(p, embed) }
+		p.list.OpenFileActivity = func(step items.Step) { a.openFileActivityDialog(p, step, "") }
+		p.list.OpenCompaction = func(it items.Item) { a.openCompactionDialog(p, it) }
 		p.list.ResolveBase = func() (string, string) { return a.resolveBaseDirs(p) }
 		p.list.RenderMermaid = a.renderMermaidDiagram
 		p.list.NewSVGWebView = a.newSVGWebView
@@ -259,6 +261,7 @@ func (a *Page) Sync() {
 		fn := a.hub.MarkdownImageLoader(c.Backend, c.Conv, "")
 		p.mdLoader.Store(&fn)
 		p.list.LoadToolDetail = a.toolDetailLoader(c.Backend, c.Conv, "")
+		p.list.LoadToolDetailFull = a.toolDetailFullLoader(c.Backend, c.Conv, "")
 		a.rewatchStepOutputs(p)
 	}
 	u := c.Conv.ReadSince(p.itemSeq, p.turnSeq, !p.synced)
@@ -822,5 +825,26 @@ func (a *Page) toolDetailLoader(backend string, conv *chat.Conversation, subagen
 	return func(stepID, locale string) (string, *items.Diff, error) {
 		res, err := load(stepID, locale)
 		return res.Text, res.Diff, err
+	}
+}
+
+func (a *Page) toolDetailFullLoader(backend string, conv *chat.Conversation, subagentID string) func(stepID, locale string, full bool) (chatview.ToolDetailValue, error) {
+	load := a.hub.ToolDetailFullLoader(backend, conv, subagentID)
+	if load == nil {
+		return nil
+	}
+	return func(stepID, locale string, full bool) (chatview.ToolDetailValue, error) {
+		res, err := load(stepID, locale, full)
+		if err != nil {
+			return chatview.ToolDetailValue{}, err
+		}
+		return chatview.ToolDetailValue{
+			Text:       res.Text,
+			Head:       res.Head,
+			Diff:       res.Diff,
+			Truncated:  res.Truncated,
+			TotalLines: res.TotalLines,
+			TotalBytes: res.TotalBytes,
+		}, nil
 	}
 }

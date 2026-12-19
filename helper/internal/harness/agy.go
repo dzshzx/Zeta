@@ -452,3 +452,11 @@ func (r agyRecord) ReadSubagentChunk(_ *Env, offset, line int64, chunk int) (Sub
 		return agystore.SubagentChunkEventsWithSeed(r.path, data, line)
 	})
 }
+
+func (r agyRecord) FullToolResult(stepID string, maxBytes, maxLines int) (string, int, int, bool, bool, error) {
+	return agystore.ReadFullToolResult(r.path, stepID, maxBytes, maxLines)
+}
+
+func (r agyRecord) CompactionSummary(_, _ string, _ int) (string, bool, bool, error) {
+	return "", false, false, nil
+}

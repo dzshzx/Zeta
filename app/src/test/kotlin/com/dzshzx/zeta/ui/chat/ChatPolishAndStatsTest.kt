@@ -216,16 +216,17 @@ class ChatPolishAndStatsTest : ComposeUiTest() {
                 .label
         assertEquals(Strings.chatExpand(), footerClickLabel)
 
-        compose.onNodeWithContentDescription(Strings.chatCopyFilePath()).assertDoesNotExist()
-        compose.onNodeWithText(Strings.chatCopyDiffContent()).performClick()
+        compose.onNodeWithContentDescription(Strings.chatCopyFilePath()).assertIsDisplayed()
+        compose.onNodeWithText(Strings.chatCopyDiffContent()).assertDoesNotExist()
+        compose.onNodeWithContentDescription(Strings.chatCopyDiffContent()).performClick()
         val copied = clipboard.primaryClip?.getItemAt(0)?.text?.toString()
         assertEquals(diffCopyText(diff), copied)
-        compose.onNodeWithText(Strings.commonCopied()).assertIsDisplayed()
+        compose.onNodeWithContentDescription(Strings.commonCopied()).assertIsDisplayed()
 
         // 仅元数据变化且 hunks 内容未变时，已复制勾号不应被重置。
         compose.runOnUiThread { diffState.value = diff.copy(truncated = true, overwrite = true) }
         compose.waitForIdle()
-        compose.onNodeWithText(Strings.commonCopied()).assertIsDisplayed()
+        compose.onNodeWithContentDescription(Strings.commonCopied()).assertIsDisplayed()
 
         compose.onNodeWithText(Strings.chatOmittedLines(4)).assertIsDisplayed()
         compose.onNodeWithText(Strings.chatViewFullDiff()).performClick()
