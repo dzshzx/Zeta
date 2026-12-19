@@ -46,8 +46,6 @@
 ### 跨端界面、侧栏与交互
 
 - [ ] **缩短 Android 长篇 PDF 首屏等待时间，确保混合纸张尺寸的文档滚动时不跳页。**（起点 `PdfPreviewPage.kt` 的 `openPdfSession`）
-- [ ] **对话被共享服务（Codex 远程控制或 IDE、agy Agent View）占着时，「别处运行」卡片不再一律说在终端里。**（起点 `helper/occupancy/scan.go` 的 `appOf`）
-- [ ] **「登录已记下新号」从额度推送拆成独立的账号推送，中枢的额度对象不再替账号服务转发。**（起点 `helper/internal/acctrpc/quotawatch.go`）
 - [ ] **Antigravity 在用账号套餐未知时自动补问套餐名，覆盖非网页登录路径。**（起点 `helper/accounts/agy/agy.go`）
 - [ ] **设备页工具列表的 CLI 版本与「版本 · 额度」摘要收进中枢按设备与工具缓存，两端只渲染。**（起点 `hub/harnesses.go`）
 - [ ] **Android 设备页改按远端设备下发的工具描述列工具，与桌面版一致。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/settings/HostSettingsScreen.kt`）
@@ -64,7 +62,6 @@
 - [ ] **将 Windows 端嵌入与音视频卡片从源文本改写合成代码块迁移为 `mygo/ui/markdown` 原生块渲染，避免选中复制泄露内部围栏标记。**（起点 `windows/internal/ui/chatview/richblocks.go`）
 - [ ] **为 Android `ImageStore` 补充本地文件直读路径并优化 `HtmlPreviewPage` 主题切换复用现有 WebView，避免大图 Base64 内存放大与切主题重读磁盘。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/chat/ArchivePreviewPage.kt`）
 - [ ] **合并 Android 各文件预览页重复的加载、失败与重试流程。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/chat/FilePreviewHost.kt`）
-- [ ] **将 Windows 产物文档图片缓存 `docImageCache` 统一收口到 `chatview.ImageStore`。**（起点 `windows/internal/ui/chatpage/filepreview.go`）
 - [ ] **将 `HubHost` 的亮息屏解锁广播与解锁提示收口到 `ScreenLock` 统一派发，消除双轨监听与监听出口重复。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/core/ScreenLock.kt`）
 
 ### 安全、配置与远端连接
@@ -73,7 +70,6 @@
 
 ### CI、测试与文档
 
-- [ ] **发版时校验 APK 与 MSI 内嵌的 `zeta-helper` 为同一份构建产物。**（起点 `.github/workflows/release.yml`）
 - [ ] **只为定位控件或核对固定提示的测试改为调用取字函数断言，测试里的中文字面量只留给协议录音、格式拼装和文字表对照，并加检查防回退。**（起点 `windows/internal/locales/literals_test.go`）
 - [ ] **更新 `README.md` 与 `docs/screenshots/` 截图，待界面改造告一段落后补充多工具及桌面端画面。**
 
