@@ -1,6 +1,7 @@
 package chatview
 
 import (
+	"cmp"
 	"strconv"
 	"strings"
 
@@ -130,10 +131,7 @@ func (ch *Chat) fileActivitySnapshot(s items.Step, locale string) fileActivitySn
 		val, pending := ch.asyncStepDetailValue(s.ID, locale, s.Status == items.ToolRunning, s.ResultInDetail, false, s.DetailVer)
 		var errText string
 		if s.Status == items.ToolFailed {
-			errText = val.Result
-			if errText == "" {
-				errText = s.ResultSaid(locale)
-			}
+			errText = cmp.Or(val.Result, s.ResultSaid(locale))
 		}
 		return fileActivitySnap{
 			view:      val.FileActivityView,
@@ -279,6 +277,13 @@ func (ch *Chat) fileActivityPreviewBody(s items.Step, fa *items.FileActivity, vi
 	if kind == "" {
 		kind = fa.Kind
 	}
+	omittedRow := func(omitted int) {
+		label := locales.ChatFileActOmittedEntries(omitted)
+		if kind == items.FileActivityRead {
+			label = locales.ChatOmittedLines(omitted)
+		}
+		fileActivityOmittedRow(label, ch.OpenFileActivity != nil, openFull)
+	}
 	switch kind {
 	case items.FileActivityRead:
 		if len(view.ReadLines) == 0 {
@@ -299,9 +304,7 @@ func (ch *Chat) fileActivityPreviewBody(s items.Step, fa *items.FileActivity, vi
 				}
 			})
 		}
-		renderViewWindow(view.ReadLines, view.HeadCount, view.Omitted, renderRead, func(omitted int) {
-			fileActivityOmittedRow(locales.ChatOmittedLines(omitted), ch.OpenFileActivity != nil, openFull)
-		})
+		RenderViewWindow(view.ReadLines, view.HeadCount, view.Omitted, renderRead, omittedRow)
 
 	case items.FileActivityGrep:
 		if len(view.GrepEntries) == 0 {
@@ -324,9 +327,7 @@ func (ch *Chat) fileActivityPreviewBody(s items.Step, fa *items.FileActivity, vi
 				}
 			})
 		}
-		renderViewWindow(view.GrepEntries, view.HeadCount, view.Omitted, renderGrep, func(omitted int) {
-			fileActivityOmittedRow(locales.ChatFileActOmittedEntries(omitted), ch.OpenFileActivity != nil, openFull)
-		})
+		RenderViewWindow(view.GrepEntries, view.HeadCount, view.Omitted, renderGrep, omittedRow)
 
 	case items.FileActivityGlob:
 		if len(view.GlobPaths) == 0 {
@@ -345,9 +346,7 @@ func (ch *Chat) fileActivityPreviewBody(s items.Step, fa *items.FileActivity, vi
 				widget.PathLabel(p, widget.SizeBodyXS, k.Text).Style(style.Font(widget.Mono)).Tooltip(p)
 			})
 		}
-		renderViewWindow(view.GlobPaths, view.HeadCount, view.Omitted, renderGlob, func(omitted int) {
-			fileActivityOmittedRow(locales.ChatFileActOmittedEntries(omitted), ch.OpenFileActivity != nil, openFull)
-		})
+		RenderViewWindow(view.GlobPaths, view.HeadCount, view.Omitted, renderGlob, omittedRow)
 
 	case items.FileActivityListDir:
 		if len(view.DirEntries) == 0 {
@@ -378,9 +377,7 @@ func (ch *Chat) fileActivityPreviewBody(s items.Step, fa *items.FileActivity, vi
 				ui.Text(label).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.TextColor(k.Text), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
 			})
 		}
-		renderViewWindow(view.DirEntries, view.HeadCount, view.Omitted, renderDir, func(omitted int) {
-			fileActivityOmittedRow(locales.ChatFileActOmittedEntries(omitted), ch.OpenFileActivity != nil, openFull)
-		})
+		RenderViewWindow(view.DirEntries, view.HeadCount, view.Omitted, renderDir, omittedRow)
 
 	default: // FileActivityStat 或未来扩展类型
 		if len(view.StatFields) == 0 {
@@ -395,28 +392,23 @@ func (ch *Chat) fileActivityPreviewBody(s items.Step, fa *items.FileActivity, vi
 				ui.Text(f.Value).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.TextColor(k.Text), style.Grow(1), style.MinWidth(0))
 			})
 		}
-		renderViewWindow(view.StatFields, view.HeadCount, view.Omitted, renderStat, func(omitted int) {
-			fileActivityOmittedRow(locales.ChatFileActOmittedEntries(omitted), ch.OpenFileActivity != nil, openFull)
-		})
+		RenderViewWindow(view.StatFields, view.HeadCount, view.Omitted, renderStat, omittedRow)
 	}
 }
 
-func splitFileActivitySlice[T any](list []T, headCount, omitted int) (head, tail []T, showOmitted int) {
+// RenderViewWindow 按 headCount/omitted 分段渲染头尾窗口列表；omitted > 0 且 headCount 合法时插入省略条。
+func RenderViewWindow[T any](list []T, headCount, omitted int, draw func(T), drawOmitted func(int)) {
 	if omitted <= 0 || headCount < 0 || headCount > len(list) {
-		return list, nil, 0
+		for _, item := range list {
+			draw(item)
+		}
+		return
 	}
-	return list[:headCount], list[headCount:], omitted
-}
-
-func renderViewWindow[T any](list []T, headCount, omitted int, draw func(T), drawOmitted func(int)) {
-	head, tail, omit := splitFileActivitySlice(list, headCount, omitted)
-	for _, item := range head {
+	for _, item := range list[:headCount] {
 		draw(item)
 	}
-	if omit > 0 {
-		drawOmitted(omit)
-	}
-	for _, item := range tail {
+	drawOmitted(omitted)
+	for _, item := range list[headCount:] {
 		draw(item)
 	}
 }

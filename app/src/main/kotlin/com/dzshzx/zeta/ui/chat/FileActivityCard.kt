@@ -171,6 +171,20 @@ internal fun FileActivity.fileLinkTarget(path: String): FileLinkTarget =
         endLine = endLine.takeIf { it > 0 },
     )
 
+internal fun ToolStep.canFetchDetail(): Boolean =
+    look.resultInDetail || (id.isNotEmpty() && look.hasDetail)
+
+private fun fileActivityViewItemCount(view: FileActivityView): Int {
+    if (view.empty) return 0
+    return when (view.kind) {
+        FileActivityKind.Read -> view.readLines.size
+        FileActivityKind.Grep -> view.grepEntries.size
+        FileActivityKind.Glob -> view.globPaths.size
+        FileActivityKind.ListDirectory -> view.dirEntries.size
+        FileActivityKind.Stat -> view.statFields.size
+    }
+}
+
 /** 选取复制用的纯结果正文：优先使用核心已剥离 `head` 的 `data.result`； 核心标明视图为空或已提供 `head` 时不把参数 JSON 当成正文漏出。 */
 internal fun fileActivityCopyText(step: ToolStep, data: ToolDetailData?): String =
     when {
@@ -186,49 +200,79 @@ internal fun fileActivityCopyText(step: ToolStep, data: ToolDetailData?): String
 internal fun fileActivityLinesFromView(
     view: FileActivityView,
     maxLineChars: Int = MaxPreviewLineChars,
+    limit: Int = Int.MAX_VALUE,
 ): List<FileActivityLine> {
-    if (view.empty) return emptyList()
+    if (view.empty || limit <= 0) return emptyList()
     return when (view.kind) {
-        FileActivityKind.Read ->
-            view.readLines.map { line ->
-                FileActivityLine(
-                    lineNumber = line.num.takeIf { it > 0 }?.toString(),
-                    primary = displayLine(line.text, maxLineChars),
-                )
-            }
-        FileActivityKind.Grep ->
-            view.grepEntries.map { entry ->
-                if (entry.line > 0) {
-                    val lineNo = entry.line.toString()
-                    FileActivityLine(
-                        lineNumber = lineNo,
-                        primary = "${entry.path}:$lineNo",
-                        secondary =
-                            entry.text
-                                .takeIf { it.isNotEmpty() }
-                                ?.let {
-                                    displayLine(it, maxLineChars)
-                                },
+        FileActivityKind.Read -> {
+            val count = minOf(view.readLines.size, limit)
+            ArrayList<FileActivityLine>(count).apply {
+                for (i in 0 until count) {
+                    val line = view.readLines[i]
+                    add(
+                        FileActivityLine(
+                            lineNumber = line.num.takeIf { it > 0 }?.toString(),
+                            primary = displayLine(line.text, maxLineChars),
+                        ),
                     )
-                } else {
-                    FileActivityLine(primary = displayLine(entry.path, maxLineChars))
                 }
             }
-        FileActivityKind.Glob ->
-            view.globPaths.map { path ->
-                FileActivityLine(primary = displayLine(path, maxLineChars))
+        }
+        FileActivityKind.Grep -> {
+            val count = minOf(view.grepEntries.size, limit)
+            ArrayList<FileActivityLine>(count).apply {
+                for (i in 0 until count) {
+                    val entry = view.grepEntries[i]
+                    if (entry.line > 0) {
+                        val lineNo = entry.line.toString()
+                        add(
+                            FileActivityLine(
+                                lineNumber = lineNo,
+                                primary = "${entry.path}:$lineNo",
+                                secondary =
+                                    entry.text
+                                        .takeIf { it.isNotEmpty() }
+                                        ?.let {
+                                            displayLine(it, maxLineChars)
+                                        },
+                            ),
+                        )
+                    } else {
+                        add(FileActivityLine(primary = displayLine(entry.path, maxLineChars)))
+                    }
+                }
             }
-        FileActivityKind.ListDirectory ->
-            view.dirEntries.map { entry ->
-                val text = entry.raw.ifEmpty { if (entry.isDir) "${entry.name}/" else entry.name }
-                FileActivityLine(primary = displayLine(text, maxLineChars))
+        }
+        FileActivityKind.Glob -> {
+            val count = minOf(view.globPaths.size, limit)
+            ArrayList<FileActivityLine>(count).apply {
+                for (i in 0 until count) {
+                    add(FileActivityLine(primary = displayLine(view.globPaths[i], maxLineChars)))
+                }
             }
-        FileActivityKind.Stat ->
-            view.statFields.map { field ->
-                val text =
-                    if (field.key.isNotEmpty()) "${field.key}: ${field.value}" else field.value
-                FileActivityLine(primary = displayLine(text, maxLineChars))
+        }
+        FileActivityKind.ListDirectory -> {
+            val count = minOf(view.dirEntries.size, limit)
+            ArrayList<FileActivityLine>(count).apply {
+                for (i in 0 until count) {
+                    val entry = view.dirEntries[i]
+                    val text =
+                        entry.raw.ifEmpty { if (entry.isDir) "${entry.name}/" else entry.name }
+                    add(FileActivityLine(primary = displayLine(text, maxLineChars)))
+                }
             }
+        }
+        FileActivityKind.Stat -> {
+            val count = minOf(view.statFields.size, limit)
+            ArrayList<FileActivityLine>(count).apply {
+                for (i in 0 until count) {
+                    val field = view.statFields[i]
+                    val text =
+                        if (field.key.isNotEmpty()) "${field.key}: ${field.value}" else field.value
+                    add(FileActivityLine(primary = displayLine(text, maxLineChars)))
+                }
+            }
+        }
     }
 }
 
@@ -262,33 +306,95 @@ internal fun fileActivityPreviewFromView(
 internal fun plainFileActivityLines(
     rawText: String,
     maxLineChars: Int = MaxPreviewLineChars,
+    limit: Int = Int.MAX_VALUE,
 ): List<FileActivityLine> {
+    if (limit <= 0) return emptyList()
     val clean = rawText.removeSuffix(TruncMark).trimEnd('\r', '\n')
     if (clean.isEmpty()) return emptyList()
-    return clean.split('\n').map { FileActivityLine(primary = displayLine(it, maxLineChars)) }
+    val out = ArrayList<FileActivityLine>(minOf(limit, 16))
+    var start = 0
+    while (out.size < limit) {
+        val nl = clean.indexOf('\n', start)
+        if (nl < 0) {
+            out.add(FileActivityLine(primary = displayLine(clean.substring(start), maxLineChars)))
+            break
+        }
+        out.add(FileActivityLine(primary = displayLine(clean.substring(start, nl), maxLineChars)))
+        start = nl + 1
+    }
+    return out
+}
+
+private fun countPlainLines(rawText: String): Int {
+    val clean = rawText.removeSuffix(TruncMark).trimEnd('\r', '\n')
+    if (clean.isEmpty()) return 0
+    var count = 1
+    for (i in 0 until clean.length) {
+        if (clean[i] == '\n') count++
+    }
+    return count
 }
 
 private fun plainFileActivityPreview(
     rawText: String,
     maxLineChars: Int = MaxPreviewLineChars,
 ): FileActivityPreview {
-    val lines = plainFileActivityLines(rawText, maxLineChars)
-    if (lines.isEmpty()) {
+    val clean = rawText.removeSuffix(TruncMark).trimEnd('\r', '\n')
+    if (clean.isEmpty()) {
         return FileActivityPreview(emptyList(), emptyList(), omitted = 0, totalParsedLines = 0)
     }
-    if (lines.size <= FILE_ACTIVITY_PREVIEW_MAX) {
+    val head = ArrayList<FileActivityLine>(FILE_ACTIVITY_PREVIEW_MAX)
+    var start = 0
+    var headEnd = 0
+    var truncated = false
+    while (true) {
+        val nl = clean.indexOf('\n', start)
+        if (nl < 0) {
+            head.add(FileActivityLine(primary = displayLine(clean.substring(start), maxLineChars)))
+            break
+        }
+        head.add(FileActivityLine(primary = displayLine(clean.substring(start, nl), maxLineChars)))
+        start = nl + 1
+        if (head.size == FILE_ACTIVITY_PREVIEW_HEAD) {
+            headEnd = start
+        }
+        if (head.size == FILE_ACTIVITY_PREVIEW_MAX) {
+            truncated = true
+            break
+        }
+    }
+    if (!truncated) {
         return FileActivityPreview(
-            head = lines,
+            head = head,
             tail = emptyList(),
             omitted = 0,
-            totalParsedLines = lines.size,
+            totalParsedLines = head.size,
         )
     }
+    val tail = ArrayList<FileActivityLine>(FILE_ACTIVITY_PREVIEW_TAIL)
+    var tailEnd = clean.length
+    var tailStart = clean.length
+    repeat(FILE_ACTIVITY_PREVIEW_TAIL) {
+        val nl = clean.lastIndexOf('\n', tailEnd - 1)
+        val lineStart = if (nl < 0) 0 else nl + 1
+        tail.add(
+            FileActivityLine(
+                primary = displayLine(clean.substring(lineStart, tailEnd), maxLineChars),
+            ),
+        )
+        tailStart = lineStart
+        tailEnd = nl
+    }
+    tail.reverse()
+    var omitted = 0
+    for (i in headEnd until tailStart) {
+        if (clean[i] == '\n') omitted++
+    }
     return FileActivityPreview(
-        head = lines.subList(0, FILE_ACTIVITY_PREVIEW_HEAD),
-        tail = lines.subList(lines.size - FILE_ACTIVITY_PREVIEW_TAIL, lines.size),
-        omitted = lines.size - FILE_ACTIVITY_PREVIEW_HEAD - FILE_ACTIVITY_PREVIEW_TAIL,
-        totalParsedLines = lines.size,
+        head = head.subList(0, FILE_ACTIVITY_PREVIEW_HEAD),
+        tail = tail,
+        omitted = omitted,
+        totalParsedLines = FILE_ACTIVITY_PREVIEW_HEAD + omitted + FILE_ACTIVITY_PREVIEW_TAIL,
     )
 }
 
@@ -337,45 +443,64 @@ internal fun FileActivityCard(
         inlineExpanded &&
             filePreview == null &&
             (detail?.fileActivityView?.omitted ?: step.fileActivityPreview?.omitted ?: 0) > 0 &&
-            (step.look.resultInDetail || (step.id.isNotEmpty() && step.look.hasDetail)) &&
+            step.canFetchDetail() &&
             bridge != null
-    val inlineFullDetail = rememberToolDetailData(step, load = fetchInlineFull, full = true)
+    val inlineFullDetail =
+        if (fetchInlineFull) rememberToolDetailData(step, load = true, full = true) else null
     val effectiveDetail =
         if (fetchInlineFull && inlineFullDetail != null) inlineFullDetail else detail
     val activeView = effectiveDetail?.fileActivityView ?: step.fileActivityPreview
     val stepResult = step.resultSaid()
-    val copyText =
-        remember(stepResult, step.status, step.look.resultInDetail, effectiveDetail) {
-            fileActivityCopyText(step, effectiveDetail)
+    val needFallback =
+        activeView == null || (inlineExpanded && filePreview == null && activeView.omitted > 0)
+    val fallbackText =
+        remember(
+            needFallback,
+            stepResult,
+            step.status,
+            step.look.resultInDetail,
+            effectiveDetail,
+        ) {
+            if (needFallback) fileActivityCopyText(step, effectiveDetail) else ""
         }
     val preview =
-        remember(activeView, copyText, inlineExpanded, filePreview != null) {
+        remember(activeView, fallbackText, inlineExpanded, filePreview != null) {
             if (inlineExpanded && filePreview == null) {
-                val expandedLines =
+                val (capped, totalLines) =
                     when {
                         activeView != null && activeView.omitted == 0 ->
-                            fileActivityLinesFromView(activeView)
-                        copyText.isNotEmpty() -> plainFileActivityLines(copyText)
-                        activeView != null -> fileActivityLinesFromView(activeView)
-                        else -> emptyList()
+                            fileActivityLinesFromView(
+                                activeView,
+                                limit = MaxInlineFallbackLines,
+                            ) to fileActivityViewItemCount(activeView)
+                        fallbackText.isNotEmpty() ->
+                            plainFileActivityLines(
+                                fallbackText,
+                                limit = MaxInlineFallbackLines,
+                            ) to countPlainLines(fallbackText)
+                        activeView != null ->
+                            fileActivityLinesFromView(
+                                activeView,
+                                limit = MaxInlineFallbackLines,
+                            ) to (fileActivityViewItemCount(activeView) + activeView.omitted)
+                        else -> emptyList<FileActivityLine>() to 0
                     }
-                val capped = expandedLines.take(MaxInlineFallbackLines)
                 FileActivityPreview(
                     head = capped,
                     tail = emptyList(),
-                    omitted = (expandedLines.size - capped.size).coerceAtLeast(0),
-                    totalParsedLines = expandedLines.size,
+                    omitted = (totalLines - capped.size).coerceAtLeast(0),
+                    totalParsedLines = totalLines,
                 )
             } else if (activeView != null) {
                 fileActivityPreviewFromView(activeView)
             } else {
-                plainFileActivityPreview(copyText)
+                plainFileActivityPreview(fallbackText)
             }
         }
     val loading =
         effectiveDetail == null &&
             activeView == null &&
-            copyText.isEmpty() &&
+            fallbackText.isEmpty() &&
             bridge != null &&
             step.look.resultInDetail &&
             step.status != ToolStatus.Running
@@ -418,11 +543,7 @@ internal fun FileActivityCard(
     val showFooter =
         !loading &&
             if (filePreview != null) {
-                preview.omitted > 0 ||
-                    isTruncated ||
-                    extraLines > 0 ||
-                    preview.totalParsedLines > 0 ||
-                    canOpenFile
+                isTruncated || extraLines > 0 || preview.totalParsedLines > 0 || canOpenFile
             } else {
                 preview.omitted > 0 || inlineExpanded
             }
@@ -471,7 +592,7 @@ internal fun FileActivityCard(
                     extraLines = extraLines,
                     onClick = openSheetOrExpand,
                 )
-            } else if (preview.omitted > 0 || inlineExpanded) {
+            } else {
                 FoldToggleRow(
                     text = if (inlineExpanded) Strings.chatCollapse() else Strings.chatExpand(),
                     expanded = inlineExpanded,

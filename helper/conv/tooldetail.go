@@ -103,16 +103,14 @@ func (m *Manager) toolDetail(client int, r request) (any, error) {
 			head = d.text
 			resultOut = result
 			if d.text != "" {
-				d.text += "\n\n"
-			}
-			d.text += result
-			if d.fileKind != "" && !d.failed {
-				view = transcript.ParseFileActivityView(d.fileKind, result, d.startLine, !r.Full)
+				d.text = d.text + "\n\n" + result
+			} else {
+				d.text = result
 			}
 		}
 	}
-	if d.fileKind != "" && !d.failed && d.allowDiskFull && view == nil && resultOut == "" {
-		view = &transcript.FileActivityView{Kind: d.fileKind, Empty: true}
+	if d.fileKind != "" && !d.failed && d.allowDiskFull {
+		view = transcript.ParseFileActivityView(d.fileKind, resultOut, d.startLine, !r.Full)
 	}
 	return toolDetailReply{
 		Text:             d.text,

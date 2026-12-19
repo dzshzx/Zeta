@@ -2,7 +2,6 @@ package chatview
 
 import (
 	"container/list"
-	"slices"
 	"sync"
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
@@ -36,22 +35,9 @@ type ToolDetailValue struct {
 	Degraded         bool
 }
 
-func cloneFileActivityView(v *items.FileActivityView) *items.FileActivityView {
-	if v == nil {
-		return nil
-	}
-	cp := *v
-	cp.ReadLines = slices.Clone(v.ReadLines)
-	cp.GrepEntries = slices.Clone(v.GrepEntries)
-	cp.GlobPaths = slices.Clone(v.GlobPaths)
-	cp.DirEntries = slices.Clone(v.DirEntries)
-	cp.StatFields = slices.Clone(v.StatFields)
-	return &cp
-}
-
 func (v ToolDetailValue) clone() ToolDetailValue {
 	v.Diff = v.Diff.Clone()
-	v.FileActivityView = cloneFileActivityView(v.FileActivityView)
+	v.FileActivityView = v.FileActivityView.Clone()
 	return v
 }
 

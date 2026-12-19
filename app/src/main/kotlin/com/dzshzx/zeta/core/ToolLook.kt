@@ -119,6 +119,17 @@ data class FileActivityStatField(
     }
 }
 
+/** 从 JSON 对象数组 [key] 单次遍历解码对象项，缺失或为空时返回 [emptyList]。 */
+inline fun <T> JsonObject.mapObjects(key: String, transform: (JsonObject) -> T): List<T> {
+    val arr = arr(key) ?: return emptyList()
+    if (arr.isEmpty()) return emptyList()
+    val out = ArrayList<T>(arr.size)
+    for (item in arr) {
+        if (item is JsonObject) out.add(transform(item))
+    }
+    return out
+}
+
 /**
  * 5 类只读文件工具输出经核心统一解析后的结构化视图，对应 `helper/transcript/fileactivity.go`。 [omitted] == 0
  * 表示完整列表；[omitted] > 0 表示前 [headCount] 项为头部，其余为尾部，中间省略 [omitted] 项。
@@ -150,17 +161,48 @@ data class FileActivityView(
     companion object {
         fun of(o: JsonObject): FileActivityView? {
             val kind = FileActivityKind.fromWire(o.str("kind")) ?: return null
-            return FileActivityView(
-                kind = kind,
-                empty = o.bool("empty") == true,
-                readLines = o.objects("read_lines").map(FileActivityReadLine::of),
-                grepEntries = o.objects("grep_entries").map(FileActivityGrepEntry::of),
-                globPaths = o.strings("glob_paths"),
-                dirEntries = o.objects("dir_entries").map(FileActivityDirEntry::of),
-                statFields = o.objects("stat_fields").map(FileActivityStatField::of),
-                headCount = o.int("head_count") ?: 0,
-                omitted = o.int("omitted") ?: 0,
-            )
+            if (o.bool("empty") == true) {
+                return FileActivityView(kind = kind, empty = true)
+            }
+            val headCount = o.int("head_count") ?: 0
+            val omitted = o.int("omitted") ?: 0
+            return when (kind) {
+                FileActivityKind.Read ->
+                    FileActivityView(
+                        kind = kind,
+                        readLines = o.mapObjects("read_lines", FileActivityReadLine::of),
+                        headCount = headCount,
+                        omitted = omitted,
+                    )
+                FileActivityKind.Grep ->
+                    FileActivityView(
+                        kind = kind,
+                        grepEntries = o.mapObjects("grep_entries", FileActivityGrepEntry::of),
+                        headCount = headCount,
+                        omitted = omitted,
+                    )
+                FileActivityKind.Glob ->
+                    FileActivityView(
+                        kind = kind,
+                        globPaths = o.strings("glob_paths"),
+                        headCount = headCount,
+                        omitted = omitted,
+                    )
+                FileActivityKind.ListDirectory ->
+                    FileActivityView(
+                        kind = kind,
+                        dirEntries = o.mapObjects("dir_entries", FileActivityDirEntry::of),
+                        headCount = headCount,
+                        omitted = omitted,
+                    )
+                FileActivityKind.Stat ->
+                    FileActivityView(
+                        kind = kind,
+                        statFields = o.mapObjects("stat_fields", FileActivityStatField::of),
+                        headCount = headCount,
+                        omitted = omitted,
+                    )
+            }
         }
     }
 }

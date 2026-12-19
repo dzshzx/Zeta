@@ -236,32 +236,16 @@ type FileActivity struct {
 }
 
 // FileActivityReadLine 是 read 工具输出解析出的一行源码及行号（对应 helper/transcript.FileActivityReadLine）。
-type FileActivityReadLine struct {
-	Num  int    `json:"num,omitempty"`
-	Text string `json:"text"`
-}
+type FileActivityReadLine = transcript.FileActivityReadLine
 
 // FileActivityGrepEntry 是 grep 工具输出解析出的一条命中（对应 helper/transcript.FileActivityGrepEntry）。
-type FileActivityGrepEntry struct {
-	Path string `json:"path"`
-	Line int    `json:"line,omitempty"`
-	Col  int    `json:"col,omitempty"`
-	Text string `json:"text,omitempty"`
-}
+type FileActivityGrepEntry = transcript.FileActivityGrepEntry
 
 // FileActivityDirEntry 是 list_directory 输出解析出的单个目录或文件项（对应 helper/transcript.FileActivityDirEntry）。
-type FileActivityDirEntry struct {
-	Name  string `json:"name"`
-	IsDir bool   `json:"is_dir,omitempty"`
-	Meta  string `json:"meta,omitempty"`
-	Raw   string `json:"raw,omitempty"`
-}
+type FileActivityDirEntry = transcript.FileActivityDirEntry
 
 // FileActivityStatField 是 stat 工具输出解析出的一行键值对（对应 helper/transcript.FileActivityStatField）。
-type FileActivityStatField struct {
-	Key   string `json:"key,omitempty"`
-	Value string `json:"value"`
-}
+type FileActivityStatField = transcript.FileActivityStatField
 
 // FileActivityView 是 5 类只读文件工具输出经核心统一解析后的结构化视图（对应 helper/transcript.FileActivityView）。
 // Omitted == 0 表示完整列表；Omitted > 0 表示切片 [:HeadCount] 为头部、[HeadCount:] 为尾部，中间省略 Omitted 项。
@@ -275,6 +259,24 @@ type FileActivityView struct {
 	StatFields  []FileActivityStatField `json:"stat_fields,omitempty"`
 	HeadCount   int                     `json:"head_count,omitempty"`
 	Omitted     int                     `json:"omitted,omitempty"`
+}
+
+// Clone 深拷贝 FileActivityView 及其全部切片；nil 时返回 nil。
+func (v *FileActivityView) Clone() *FileActivityView {
+	if v == nil {
+		return nil
+	}
+	return &FileActivityView{
+		Kind:        v.Kind,
+		Empty:       v.Empty,
+		ReadLines:   slices.Clone(v.ReadLines),
+		GrepEntries: slices.Clone(v.GrepEntries),
+		GlobPaths:   slices.Clone(v.GlobPaths),
+		DirEntries:  slices.Clone(v.DirEntries),
+		StatFields:  slices.Clone(v.StatFields),
+		HeadCount:   v.HeadCount,
+		Omitted:     v.Omitted,
+	}
 }
 
 // EstimateBytes 估算 FileActivityView 占用的近似内存字节数，供跨会话缓存预算淘汰使用；nil 时返回 0。
@@ -308,40 +310,17 @@ func ParseFileActivityView(kind FileActivityKind, body string, startLine int, pr
 	if tv == nil {
 		return nil
 	}
-	v := &FileActivityView{
-		Kind:      FileActivityKind(tv.Kind),
-		Empty:     tv.Empty,
-		HeadCount: tv.HeadCount,
-		Omitted:   tv.Omitted,
+	return &FileActivityView{
+		Kind:        FileActivityKind(tv.Kind),
+		Empty:       tv.Empty,
+		ReadLines:   tv.ReadLines,
+		GrepEntries: tv.GrepEntries,
+		GlobPaths:   tv.GlobPaths,
+		DirEntries:  tv.DirEntries,
+		StatFields:  tv.StatFields,
+		HeadCount:   tv.HeadCount,
+		Omitted:     tv.Omitted,
 	}
-	if len(tv.ReadLines) > 0 {
-		v.ReadLines = make([]FileActivityReadLine, len(tv.ReadLines))
-		for i, ln := range tv.ReadLines {
-			v.ReadLines[i] = FileActivityReadLine{Num: ln.Num, Text: ln.Text}
-		}
-	}
-	if len(tv.GrepEntries) > 0 {
-		v.GrepEntries = make([]FileActivityGrepEntry, len(tv.GrepEntries))
-		for i, e := range tv.GrepEntries {
-			v.GrepEntries[i] = FileActivityGrepEntry{Path: e.Path, Line: e.Line, Col: e.Col, Text: e.Text}
-		}
-	}
-	if len(tv.GlobPaths) > 0 {
-		v.GlobPaths = slices.Clone(tv.GlobPaths)
-	}
-	if len(tv.DirEntries) > 0 {
-		v.DirEntries = make([]FileActivityDirEntry, len(tv.DirEntries))
-		for i, e := range tv.DirEntries {
-			v.DirEntries[i] = FileActivityDirEntry{Name: e.Name, IsDir: e.IsDir, Meta: e.Meta, Raw: e.Raw}
-		}
-	}
-	if len(tv.StatFields) > 0 {
-		v.StatFields = make([]FileActivityStatField, len(tv.StatFields))
-		for i, f := range tv.StatFields {
-			v.StatFields[i] = FileActivityStatField{Key: f.Key, Value: f.Value}
-		}
-	}
-	return v
 }
 
 // Compaction 是上下文压缩成功提示携带的轻量元信息（对应 helper/transcript.Compaction）。

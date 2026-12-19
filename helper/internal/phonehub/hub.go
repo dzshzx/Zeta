@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -55,23 +56,20 @@ type Hub struct {
 	notifMu sync.Mutex
 	cacheMu sync.Mutex
 
-	mu             sync.Mutex
-	providers      map[string]*deviceProvider
-	clientDevice   map[*core.Client]string
-	regOrder       []string
-	activeDeviceID string
-	lastDeviceID   string
-	regGen         uint64
-	seq            uint64
-	pending        map[string]*pendingCall
+	mu           sync.Mutex
+	providers    map[string]*deviceProvider
+	clientDevice map[*core.Client]string
+	regOrder     []string
+	lastDeviceID string
+	slotGen      map[string]uint64
+	cachePtrGen  uint64
+	seq          uint64
+	pending      map[string]*pendingCall
 }
 
 type deviceProvider struct {
 	client   *core.Client
-	device   string
-	deviceID string
 	snapshot ToolCache
-	hasSnap  bool
 }
 
 type cancelPush struct {
@@ -93,6 +91,7 @@ func New(opts Options) *Hub {
 		now:          time.Now,
 		providers:    map[string]*deviceProvider{},
 		clientDevice: map[*core.Client]string{},
+		slotGen:      map[string]uint64{},
 		pending:      map[string]*pendingCall{},
 	}
 }
@@ -216,8 +215,10 @@ func (h *Hub) handleRegister(c *core.Client, raw []byte) (any, error) {
 	slotKey := SanitizeDeviceID(p.DeviceID)
 	var replaced []*pendingCall
 	h.mu.Lock()
-	h.regGen++
-	gen := h.regGen
+	h.cachePtrGen++
+	ptrGen := h.cachePtrGen
+	sGen := h.slotGen[slotKey] + 1
+	h.slotGen[slotKey] = sGen
 	if c != nil {
 		if oldKey, ok := h.clientDevice[c]; ok && oldKey != slotKey {
 			if oldDP := h.providers[oldKey]; oldDP != nil && oldDP.client == c {
@@ -229,25 +230,16 @@ func (h *Hub) handleRegister(c *core.Client, raw []byte) (any, error) {
 	if existing := h.providers[slotKey]; existing != nil && existing.client != nil && existing.client != c {
 		prev := existing.client
 		delete(h.clientDevice, prev)
-		for id, call := range h.pending {
-			if call.provider == prev {
-				replaced = append(replaced, call)
-				delete(h.pending, id)
-			}
-		}
+		replaced = h.popPendingForProviderLocked(prev)
 	}
 	h.providers[slotKey] = &deviceProvider{
 		client:   c,
-		device:   p.Device,
-		deviceID: p.DeviceID,
 		snapshot: snap,
-		hasSnap:  true,
 	}
 	if c != nil {
 		h.clientDevice[c] = slotKey
 	}
 	h.touchRegOrderLocked(slotKey)
-	h.activeDeviceID = slotKey
 	h.lastDeviceID = p.DeviceID
 	cachePath := h.cachePath
 	h.mu.Unlock()
@@ -255,19 +247,24 @@ func (h *Hub) handleRegister(c *core.Client, raw []byte) (any, error) {
 	if cachePath != "" {
 		h.cacheMu.Lock()
 		h.mu.Lock()
-		isLatest := gen == h.regGen
+		writeSlot := sGen == h.slotGen[slotKey]
+		writePtr := ptrGen == h.cachePtrGen
 		h.mu.Unlock()
-		if isLatest {
-			devPath := DeviceCachePath(filepath.Dir(cachePath), p.DeviceID)
-			_ = ensurePrivateDir(filepath.Dir(devPath))
+		if writeSlot || writePtr {
 			if data, err := marshalToolCache(snap); err != nil {
 				log.Printf("phonehub: 序列化手机工具缓存失败: %v", err)
 			} else {
-				if err := writeCacheBytes(devPath, data); err != nil {
-					log.Printf("phonehub: 写入设备手机工具缓存失败: %v", err)
+				if writeSlot {
+					devPath := DeviceCachePath(filepath.Dir(cachePath), p.DeviceID)
+					_ = ensurePrivateDir(filepath.Dir(devPath))
+					if err := writeCacheBytes(devPath, data); err != nil {
+						log.Printf("phonehub: 写入设备手机工具缓存失败: %v", err)
+					}
 				}
-				if err := writeCacheBytes(cachePath, data); err != nil {
-					log.Printf("phonehub: 写入手机工具缓存失败: %v", err)
+				if writePtr {
+					if err := writeCacheBytes(cachePath, data); err != nil {
+						log.Printf("phonehub: 写入手机工具缓存失败: %v", err)
+					}
 				}
 			}
 		}
@@ -288,11 +285,8 @@ func (h *Hub) touchRegOrderLocked(slotKey string) {
 }
 
 func (h *Hub) removeRegOrderLocked(slotKey string) {
-	for i := 0; i < len(h.regOrder); i++ {
-		if h.regOrder[i] == slotKey {
-			h.regOrder = append(h.regOrder[:i], h.regOrder[i+1:]...)
-			return
-		}
+	if i := slices.Index(h.regOrder, slotKey); i >= 0 {
+		h.regOrder = slices.Delete(h.regOrder, i, i+1)
 	}
 }
 
@@ -313,10 +307,28 @@ func (h *Hub) resolveProviderLocked(wantDeviceID string) *deviceProvider {
 	if wantDeviceID != "" {
 		return h.providers[SanitizeDeviceID(wantDeviceID)]
 	}
-	if h.activeDeviceID != "" {
-		return h.providers[h.activeDeviceID]
+	if n := len(h.regOrder); n > 0 {
+		return h.providers[h.regOrder[n-1]]
 	}
 	return nil
+}
+
+func (h *Hub) resolveClientLocked(wantDeviceID string) *core.Client {
+	if dp := h.resolveProviderLocked(wantDeviceID); dp != nil {
+		return dp.client
+	}
+	return nil
+}
+
+func (h *Hub) popPendingForProviderLocked(prov *core.Client) []*pendingCall {
+	var failCalls []*pendingCall
+	for id, call := range h.pending {
+		if call.provider == prov {
+			failCalls = append(failCalls, call)
+			delete(h.pending, id)
+		}
+	}
+	return failCalls
 }
 
 func (h *Hub) detachClientLocked(c *core.Client) []*pendingCall {
@@ -326,22 +338,8 @@ func (h *Hub) detachClientLocked(c *core.Client) []*pendingCall {
 			delete(h.providers, slotKey)
 			h.removeRegOrderLocked(slotKey)
 		}
-		if h.activeDeviceID == slotKey {
-			if n := len(h.regOrder); n > 0 {
-				h.activeDeviceID = h.regOrder[n-1]
-			} else {
-				h.activeDeviceID = ""
-			}
-		}
 	}
-	var failCalls []*pendingCall
-	for id, call := range h.pending {
-		if call.provider == c {
-			failCalls = append(failCalls, call)
-			delete(h.pending, id)
-		}
-	}
-	return failCalls
+	return h.popPendingForProviderLocked(c)
 }
 
 func (h *Hub) handleUnregister(c *core.Client) (any, error) {
@@ -373,9 +371,9 @@ func (h *Hub) handleTools(raw []byte) (any, error) {
 	h.mu.Lock()
 	dp := h.resolveProviderLocked(wantDeviceID)
 	registered := dp != nil
-	hasSnap := dp != nil && dp.hasSnap
+	hasSnap := dp != nil
 	var snap ToolCache
-	if hasSnap {
+	if dp != nil {
 		snap = dp.snapshot
 	}
 	lookupDeviceID := wantDeviceID
@@ -435,10 +433,7 @@ func (h *Hub) handleCall(c *core.Client, r core.Request) (any, error) {
 	}
 
 	h.mu.Lock()
-	var prov *core.Client
-	if dp := h.resolveProviderLocked(wantDeviceID); dp != nil {
-		prov = dp.client
-	}
+	prov := h.resolveClientLocked(wantDeviceID)
 	h.mu.Unlock()
 
 	provID := 0
@@ -469,10 +464,7 @@ func (h *Hub) handleCall(c *core.Client, r core.Request) (any, error) {
 	}
 
 	h.mu.Lock()
-	prov = nil
-	if dp := h.resolveProviderLocked(wantDeviceID); dp != nil {
-		prov = dp.client
-	}
+	prov = h.resolveClientLocked(wantDeviceID)
 	if prov == nil {
 		h.mu.Unlock()
 		return nil, offlineErr()
@@ -482,10 +474,7 @@ func (h *Hub) handleCall(c *core.Client, r core.Request) (any, error) {
 		h.mu.Unlock()
 		binding, hasBinding = h.lookup(hostKey, int(prov.ID()))
 		h.mu.Lock()
-		prov = nil
-		if dp := h.resolveProviderLocked(wantDeviceID); dp != nil {
-			prov = dp.client
-		}
+		prov = h.resolveClientLocked(wantDeviceID)
 		if prov == nil {
 			h.mu.Unlock()
 			return nil, offlineErr()
@@ -567,8 +556,8 @@ func (h *Hub) handleClientClosed(raw []byte) (any, error) {
 	h.mu.Lock()
 	var provs []*core.Client
 	if wantDeviceID != "" {
-		if dp := h.providers[SanitizeDeviceID(wantDeviceID)]; dp != nil && dp.client != nil {
-			provs = []*core.Client{dp.client}
+		if cl := h.resolveClientLocked(wantDeviceID); cl != nil {
+			provs = []*core.Client{cl}
 		}
 	} else {
 		provs = h.allProvidersLocked()

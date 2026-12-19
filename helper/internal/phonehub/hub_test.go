@@ -114,10 +114,10 @@ func TestPhoneHubRegisterRoundTripAndCache(t *testing.T) {
 		t.Fatalf("register failed: %v", rep)
 	}
 	hub.mu.Lock()
-	active := hub.providers[hub.activeDeviceID]
+	active := hub.resolveProviderLocked("")
 	var gotDevice, gotDeviceID string
 	if active != nil {
-		gotDevice, gotDeviceID = active.device, active.deviceID
+		gotDevice, gotDeviceID = active.snapshot.Device, active.snapshot.DeviceID
 	}
 	hub.mu.Unlock()
 	if gotDevice != "phone-1" || gotDeviceID != "0123456789ab" {

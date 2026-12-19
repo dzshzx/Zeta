@@ -90,15 +90,20 @@ func Run(opts Options, stdin io.Reader, stdout, stderr io.Writer) int {
 		deviceID = strings.TrimSpace(opts.Getenv("ZETA_PHONE_DEVICE_ID"))
 	}
 	coreDir := filepath.Dir(paths.Socket)
+	var deviceCachePath string
+	if deviceID != "" {
+		deviceCachePath = phonehub.DeviceCachePath(coreDir, deviceID)
+	}
 	s := &server{
-		opts:      opts,
-		paths:     paths,
-		coreDir:   coreDir,
-		cachePath: phonehub.CachePath(coreDir),
-		deviceID:  deviceID,
-		hostEnv:   strings.TrimSpace(opts.Getenv("ZETA_HOST")),
-		stdout:    stdout,
-		inFlight:  map[string]*activeCall{},
+		opts:            opts,
+		paths:           paths,
+		coreDir:         coreDir,
+		cachePath:       phonehub.CachePath(coreDir),
+		deviceCachePath: deviceCachePath,
+		deviceID:        deviceID,
+		hostEnv:         strings.TrimSpace(opts.Getenv("ZETA_HOST")),
+		stdout:          stdout,
+		inFlight:        map[string]*activeCall{},
 	}
 	// Claude Code 结束 MCP 服务器时直接发 SIGINT，不先关 stdin：两种结束都要走收尾，手机端才知道这个客户端不会再来。
 	ctx, release := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -208,12 +213,13 @@ func (a *activeCall) isCanceled() bool {
 }
 
 type server struct {
-	opts      Options
-	paths     core.Paths
-	coreDir   string
-	cachePath string
-	deviceID  string
-	hostEnv   string
+	opts            Options
+	paths           core.Paths
+	coreDir         string
+	cachePath       string
+	deviceCachePath string
+	deviceID        string
+	hostEnv         string
 
 	writeMu sync.Mutex
 	stdout  io.Writer
@@ -362,28 +368,21 @@ func (s *server) handleToolsList(id json.RawMessage) {
 	})
 }
 
-func (s *server) activeCacheStatPath() string {
-	if s.deviceID != "" {
-		slotPath := phonehub.DeviceCachePath(s.coreDir, s.deviceID)
-		if _, err := os.Stat(slotPath); err == nil {
-			return slotPath
-		}
-	}
-	return s.cachePath
-}
-
 func (s *server) loadToolCache() phonehub.ToolCache {
 	s.cacheMu.Lock()
 	defer s.cacheMu.Unlock()
 
-	statPath := s.activeCacheStatPath()
-	if info, err := os.Stat(statPath); err == nil {
-		if s.cacheLoaded && s.cacheStatPath == statPath && info.ModTime().Equal(s.cacheMod) && info.Size() == s.cacheSize {
+	for _, path := range phonehub.CacheCandidates(s.coreDir, s.deviceID) {
+		info, err := os.Stat(path)
+		if err != nil {
+			continue
+		}
+		if s.cacheLoaded && s.cacheStatPath == path && info.ModTime().Equal(s.cacheMod) && info.Size() == s.cacheSize {
 			return s.cachedTools
 		}
-		if cached, rerr := phonehub.ReadCacheForDevice(s.coreDir, s.deviceID); rerr == nil {
+		if cached, rerr := phonehub.ReadCache(path); rerr == nil {
 			s.cachedTools = cached
-			s.cacheStatPath = statPath
+			s.cacheStatPath = path
 			s.cacheMod = info.ModTime()
 			s.cacheSize = info.Size()
 			s.cacheLoaded = true
@@ -394,8 +393,8 @@ func (s *server) loadToolCache() phonehub.ToolCache {
 		s.fetchedOnce = true
 		if fetched, ok := s.fetchToolsOnce(); ok {
 			writePath := s.cachePath
-			if s.deviceID != "" {
-				writePath = phonehub.DeviceCachePath(s.coreDir, s.deviceID)
+			if s.deviceCachePath != "" {
+				writePath = s.deviceCachePath
 			}
 			_ = phonehub.WriteCache(writePath, fetched)
 			s.cachedTools = fetched

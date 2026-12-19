@@ -428,3 +428,35 @@ func TestStepInlineFileActivityPreviewAndLeanStripping(t *testing.T) {
 		t.Fatalf("failed step must not populate FileActivityPreview: %+v", failStep.FileActivityPreview)
 	}
 }
+
+func TestReadActivityClaudeCatLinesWithoutMeta(t *testing.T) {
+	st := &Step{
+		Kind:   StepTool,
+		ID:     "r-cat",
+		Name:   "Read",
+		Input:  rawJSON(`{"file_path":"/repo/main.go","offset":15}`),
+		Status: ToolSuccess,
+		Result: "    15→package main\n    16→\n    17→func main() {}\n",
+	}
+	st.derive()
+	if st.FileActivity == nil || st.FileActivity.Kind != FileActivityRead {
+		t.Fatalf("read cat -n FileActivity = %+v", st.FileActivity)
+	}
+	if st.FileActivity.StartLine != 15 || st.FileActivity.EndLine != 17 || st.FileActivity.TotalLines != 0 {
+		t.Fatalf("unexpected cat -n line range without meta.File: %+v", st.FileActivity)
+	}
+
+	// 从第 1 行起且未截断时应推断 TotalLines。
+	stTop := &Step{
+		Kind:   StepTool,
+		ID:     "r-cat-top",
+		Name:   "Read",
+		Input:  rawJSON(`{"file_path":"/repo/main.go"}`),
+		Status: ToolSuccess,
+		Result: "     1\talpha\n     2\tbeta\n",
+	}
+	stTop.derive()
+	if stTop.FileActivity == nil || stTop.FileActivity.StartLine != 1 || stTop.FileActivity.EndLine != 2 || stTop.FileActivity.TotalLines != 2 {
+		t.Fatalf("unexpected cat -n top range without meta.File: %+v", stTop.FileActivity)
+	}
+}

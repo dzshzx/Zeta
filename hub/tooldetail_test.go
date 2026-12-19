@@ -99,4 +99,17 @@ func TestToolDetailCallerAndFallback(t *testing.T) {
 	if got.Degraded {
 		t.Fatalf("live conv.tool_detail should have Degraded=false: %+v", got)
 	}
+
+	// Offline leaned step (result == "" && result_in_detail == true) must NOT fabricate FileActivityView{Empty: true}.
+	leanID := f.hub.NewChat()
+	leanCh := f.hub.Conv(leanID)
+	f.link().Push(`{"type":"conv.state","conv":"` + leanCh.Conv.Name() + `","full":true,"key":""}`)
+	f.link().Push(`{"type":"conv.items","conv":"` + leanCh.Conv.Name() + `","full":true,"items":[{"kind":"work","id":"w2","steps":[{"kind":"tool","id":"lean-read","name":"Read","status":"success","input":{"file_path":"/w/lean.txt"},"result":"","result_in_detail":true,"file_activity":{"kind":"read","start_line":1,"end_line":5,"total_lines":5}},{"kind":"tool","id":"lean-grep","name":"Grep","status":"success","input":{"pattern":"needle"},"result":"","result_in_detail":true,"file_activity":{"kind":"grep","match_count":3,"file_count":1}}]}]}`)
+	leanLoad := f.hub.ToolDetailFullLoader(leanCh.Backend, leanCh.Conv, "")
+	if leanReadRes, err := leanLoad("lean-read", "en", false); err == nil || leanReadRes.FileActivityView != nil {
+		t.Fatalf("offline leaned Read step must not fabricate empty FileActivityView: %+v err=%v", leanReadRes, err)
+	}
+	if leanGrepRes, err := leanLoad("lean-grep", "en", false); err != nil || !leanGrepRes.Degraded || leanGrepRes.FileActivityView != nil {
+		t.Fatalf("offline leaned Grep step must not fabricate empty FileActivityView: %+v err=%v", leanGrepRes, err)
+	}
 }

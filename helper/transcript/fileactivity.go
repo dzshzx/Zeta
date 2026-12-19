@@ -216,6 +216,30 @@ func fillReadActivity(fa *FileActivity, raw string, clipped bool, meta *ToolUseR
 	}
 }
 
+func matchClaudeCatLine(ln string) (num int, text string, ok bool) {
+	m := claudeCatLineRe.FindStringSubmatch(ln)
+	if len(m) != 3 {
+		return 0, "", false
+	}
+	n, err := strconv.Atoi(m[1])
+	if err != nil || n <= 0 {
+		return 0, "", false
+	}
+	return n, m[2], true
+}
+
+func matchGrepMatchLine(ln string) (path string, line, col int, text string, ok bool) {
+	m := grepMatchLineRe.FindStringSubmatch(ln)
+	if len(m) != 5 {
+		return "", 0, 0, "", false
+	}
+	lineNum, _ := strconv.Atoi(m[2])
+	if m[3] != "" {
+		col, _ = strconv.Atoi(m[3])
+	}
+	return m[1], lineNum, col, m[4], true
+}
+
 func fillReadActivityBody(fa *FileActivity, raw string, clipped bool, meta *ToolUseResult) {
 	if meta != nil && meta.File != nil {
 		f := meta.File
@@ -262,14 +286,12 @@ func fillReadActivityBody(fa *FileActivity, raw string, clipped bool, meta *Tool
 	firstNum, lastNum, numberedCount, total := 0, 0, 0, 0
 	forEachLine(clean, func(ln string) {
 		total++
-		if m := claudeCatLineRe.FindStringSubmatch(ln); len(m) == 2 {
-			if n, err := strconv.Atoi(m[1]); err == nil && n > 0 {
-				if firstNum == 0 {
-					firstNum = n
-				}
-				lastNum = n
-				numberedCount++
+		if n, _, ok := matchClaudeCatLine(ln); ok {
+			if firstNum == 0 {
+				firstNum = n
 			}
+			lastNum = n
+			numberedCount++
 		}
 	})
 	if numberedCount > 0 {
@@ -316,8 +338,8 @@ func fillGrepActivity(fa *FileActivity, raw string, meta *ToolUseResult) {
 		if ln == "" || ln == "--" {
 			return
 		}
-		if m := grepMatchLineRe.FindStringSubmatch(ln); len(m) == 5 {
-			files[m[1]] = struct{}{}
+		if path, _, _, _, ok := matchGrepMatchLine(ln); ok {
+			files[path] = struct{}{}
 			matches++
 		} else if !isGrepHeaderLine(ln) {
 			pathOnly++
@@ -346,7 +368,7 @@ func fillGlobActivity(fa *FileActivity, raw string, meta *ToolUseResult) {
 	count := 0
 	forEachLine(clean, func(rawLine string) {
 		ln := strings.TrimSpace(rawLine)
-		if ln == "" || foundResultsHeaderRe.MatchString(ln) {
+		if ln == "" || isGlobHeaderLine(ln) {
 			return
 		}
 		count++
@@ -362,7 +384,7 @@ func fillListDirActivity(fa *FileActivity, raw string) {
 	count := 0
 	forEachLine(clean, func(rawLine string) {
 		ln := strings.TrimSpace(rawLine)
-		if ln == "" || lsTotalLineRe.MatchString(ln) || strings.HasPrefix(ln, "Summary:") {
+		if ln == "" || isListDirHeaderLine(ln) {
 			return
 		}
 		count++
@@ -370,13 +392,27 @@ func fillListDirActivity(fa *FileActivity, raw string) {
 	fa.EntryCount = count
 }
 
+func hasPrefixFold(s, prefix string) bool {
+	return len(s) >= len(prefix) && strings.EqualFold(s[:len(prefix)], prefix)
+}
+
 func isEmptySearchText(s string) bool {
-	lower := strings.ToLower(strings.TrimSpace(s))
-	return lower == "no files found" || strings.HasPrefix(lower, "no matches found") || strings.HasPrefix(lower, "found 0 ")
+	trimmed := strings.TrimSpace(s)
+	return strings.EqualFold(trimmed, "no files found") ||
+		hasPrefixFold(trimmed, "no matches found") ||
+		hasPrefixFold(trimmed, "found 0 ")
+}
+
+func isGlobHeaderLine(ln string) bool {
+	return strings.HasPrefix(ln, "Found ") && foundResultsHeaderRe.MatchString(ln)
 }
 
 func isGrepHeaderLine(ln string) bool {
-	return foundResultsHeaderRe.MatchString(ln) || strings.HasPrefix(ln, "Summary:")
+	return strings.HasPrefix(ln, "Summary:") || isGlobHeaderLine(ln)
+}
+
+func isListDirHeaderLine(ln string) bool {
+	return strings.HasPrefix(ln, "Summary:") || (strings.HasPrefix(ln, "total") && lsTotalLineRe.MatchString(ln))
 }
 
 func deriveFileActivityPreview(s *Step) *FileActivityView {
@@ -403,8 +439,6 @@ func ParseFileActivityView(kind FileActivityKind, body string, startLine int, pr
 		return parseGlobView(raw, previewOnly)
 	case FileActivityListDir:
 		return parseListDirView(raw, previewOnly)
-	case FileActivityStat:
-		return parseStatView(raw, previewOnly)
 	default:
 		return parseStatViewWithKind(kind, raw, previewOnly)
 	}
@@ -426,14 +460,10 @@ type indexedViewLine struct {
 func sampleViewLines(body string, previewOnly bool, skipFirst func(string) bool, keep func(string) bool) (head, tail []indexedViewLine, omitted int) {
 	first := true
 	idx := 0
-	keepAll := !previewOnly
+	keepAll := true
 	var all []indexedViewLine
-	var ring []indexedViewLine
+	var ring [FileActivityPreviewTail]indexedViewLine
 	ringPos := 0
-	if previewOnly {
-		keepAll = true
-		ring = make([]indexedViewLine, 0, FileActivityPreviewTail)
-	}
 	forEachLine(body, func(raw string) {
 		if first {
 			first = false
@@ -451,7 +481,7 @@ func sampleViewLines(body string, previewOnly bool, skipFirst func(string) bool,
 			if previewOnly && len(all) > FileActivityPreviewMax {
 				keepAll = false
 				head = append([]indexedViewLine(nil), all[:FileActivityPreviewHead]...)
-				ring = append(ring, all[len(all)-FileActivityPreviewTail:]...)
+				copy(ring[:], all[len(all)-FileActivityPreviewTail:])
 				all = nil
 			}
 			return
@@ -462,32 +492,86 @@ func sampleViewLines(body string, previewOnly bool, skipFirst func(string) bool,
 	if keepAll {
 		return all, nil, 0
 	}
-	tail = make([]indexedViewLine, len(ring))
-	for i := range ring {
-		tail[i] = ring[(ringPos+i)%len(ring)]
+	tail = make([]indexedViewLine, FileActivityPreviewTail)
+	for i := range FileActivityPreviewTail {
+		tail[i] = ring[(ringPos+i)%FileActivityPreviewTail]
 	}
 	return head, tail, idx - len(head) - len(tail)
 }
 
-func parseReadHeaderLine(first string, startLine int) (start int, skipped bool) {
-	start = 1
-	if startLine > 0 {
-		start = startLine
+// sampleParsedItems 流式解析并可选头尾采样：非 previewOnly 时直接写入结果切片；
+// previewOnly 时使用栈上环形缓冲保留尾部项，避免中间 []indexedViewLine 分配。
+func sampleParsedItems[T any](body string, previewOnly bool, parse func(string) (T, bool)) (items []T, headCount, omitted int) {
+	if !previewOnly {
+		forEachLine(body, func(raw string) {
+			if item, ok := parse(raw); ok {
+				items = append(items, item)
+			}
+		})
+		return items, 0, 0
 	}
+	var head []T
+	var ring [FileActivityPreviewTail]T
+	ringPos := 0
+	total := 0
+	keepAll := true
+	forEachLine(body, func(raw string) {
+		item, ok := parse(raw)
+		if !ok {
+			return
+		}
+		if keepAll {
+			head = append(head, item)
+			total++
+			if len(head) > FileActivityPreviewMax {
+				keepAll = false
+				copy(ring[:], head[len(head)-FileActivityPreviewTail:])
+				head = head[:FileActivityPreviewHead]
+			}
+			return
+		}
+		ring[ringPos] = item
+		ringPos = (ringPos + 1) % FileActivityPreviewTail
+		total++
+	})
+	if keepAll {
+		return head, 0, 0
+	}
+	items = make([]T, len(head)+FileActivityPreviewTail)
+	copy(items, head)
+	for i := range FileActivityPreviewTail {
+		items[len(head)+i] = ring[(ringPos+i)%FileActivityPreviewTail]
+	}
+	return items, len(head), total - len(head) - FileActivityPreviewTail
+}
+
+func buildSampledView[T any](kind FileActivityKind, body string, previewOnly bool, parse func(string) (T, bool), assign func(*FileActivityView, []T)) *FileActivityView {
+	items, headCount, omitted := sampleParsedItems(body, previewOnly, parse)
+	if len(items) == 0 {
+		return &FileActivityView{Kind: kind, Empty: true}
+	}
+	view := &FileActivityView{Kind: kind}
+	assign(view, items)
+	if omitted > 0 {
+		view.HeadCount = headCount
+		view.Omitted = omitted
+	}
+	return view
+}
+
+func parseReadHeaderLine(first string) (start int, skipped bool) {
 	if m := agyShowingLinesRe.FindStringSubmatch(strings.TrimSpace(first)); len(m) == 4 {
 		if a, err := strconv.Atoi(m[1]); err == nil && a > 0 {
 			start = a
 		}
 		return start, true
 	}
-	return start, false
+	return 0, false
 }
 
 func parseReadViewLine(ln string, fallback int, previewOnly bool) FileActivityReadLine {
-	if m := claudeCatLineRe.FindStringSubmatch(ln); len(m) == 3 {
-		if n, err := strconv.Atoi(m[1]); err == nil && n > 0 {
-			return FileActivityReadLine{Num: n, Text: previewClip(m[2], previewOnly)}
-		}
+	if n, text, ok := matchClaudeCatLine(ln); ok {
+		return FileActivityReadLine{Num: n, Text: previewClip(text, previewOnly)}
 	}
 	return FileActivityReadLine{Num: fallback, Text: previewClip(ln, previewOnly)}
 }
@@ -496,13 +580,12 @@ func parseReadView(raw string, startLine int, previewOnly bool) *FileActivityVie
 	if raw == "" {
 		return &FileActivityView{Kind: FileActivityRead, Empty: true}
 	}
-	start := 1
-	if startLine > 0 {
-		start = startLine
-	}
+	start := max(startLine, 1)
 	headRaw, tailRaw, omitted := sampleViewLines(raw, previewOnly, func(first string) bool {
-		var skipped bool
-		start, skipped = parseReadHeaderLine(first, startLine)
+		hdrStart, skipped := parseReadHeaderLine(first)
+		if hdrStart > 0 {
+			start = hdrStart
+		}
 		return skipped
 	}, nil)
 	if len(headRaw) == 0 && len(tailRaw) == 0 {
@@ -536,21 +619,23 @@ func parseReadView(raw string, startLine int, previewOnly bool) *FileActivityVie
 	return view
 }
 
-func parseGrepViewLine(ln string, previewOnly bool) FileActivityGrepEntry {
-	if m := grepMatchLineRe.FindStringSubmatch(ln); len(m) == 5 {
-		lineNum, _ := strconv.Atoi(m[2])
-		col := 0
-		if m[3] != "" {
-			col, _ = strconv.Atoi(m[3])
-		}
+func parseGrepLine(line string, previewOnly bool) (FileActivityGrepEntry, bool) {
+	ln := strings.TrimSpace(line)
+	if ln == "" || ln == "--" {
+		return FileActivityGrepEntry{}, false
+	}
+	if path, lineNum, col, text, ok := matchGrepMatchLine(ln); ok {
 		return FileActivityGrepEntry{
-			Path: m[1],
+			Path: path,
 			Line: lineNum,
 			Col:  col,
-			Text: previewClip(strings.TrimSpace(m[4]), previewOnly),
-		}
+			Text: previewClip(strings.TrimSpace(text), previewOnly),
+		}, true
 	}
-	return FileActivityGrepEntry{Path: ln}
+	if isGrepHeaderLine(ln) {
+		return FileActivityGrepEntry{}, false
+	}
+	return FileActivityGrepEntry{Path: ln}, true
 }
 
 func parseGrepView(raw string, previewOnly bool) *FileActivityView {
@@ -558,35 +643,14 @@ func parseGrepView(raw string, previewOnly bool) *FileActivityView {
 	if trimmed == "" || isEmptySearchText(trimmed) {
 		return &FileActivityView{Kind: FileActivityGrep, Empty: true}
 	}
-	headRaw, tailRaw, omitted := sampleViewLines(raw, previewOnly, nil, func(line string) bool {
-		ln := strings.TrimSpace(line)
-		if ln == "" || ln == "--" {
-			return false
-		}
-		if grepMatchLineRe.MatchString(ln) {
-			return true
-		}
-		return !isGrepHeaderLine(ln)
-	})
-	if len(headRaw) == 0 && len(tailRaw) == 0 {
-		return &FileActivityView{Kind: FileActivityGrep, Empty: true}
-	}
-	entries := make([]FileActivityGrepEntry, 0, len(headRaw)+len(tailRaw))
-	for _, item := range headRaw {
-		entries = append(entries, parseGrepViewLine(strings.TrimSpace(item.text), previewOnly))
-	}
-	for _, item := range tailRaw {
-		entries = append(entries, parseGrepViewLine(strings.TrimSpace(item.text), previewOnly))
-	}
-	view := &FileActivityView{
-		Kind:        FileActivityGrep,
-		GrepEntries: entries,
-	}
-	if omitted > 0 {
-		view.HeadCount = len(headRaw)
-		view.Omitted = omitted
-	}
-	return view
+	return buildSampledView(FileActivityGrep, raw, previewOnly,
+		func(line string) (FileActivityGrepEntry, bool) {
+			return parseGrepLine(line, previewOnly)
+		},
+		func(v *FileActivityView, items []FileActivityGrepEntry) {
+			v.GrepEntries = items
+		},
+	)
 }
 
 func parseGlobView(raw string, previewOnly bool) *FileActivityView {
@@ -594,29 +658,18 @@ func parseGlobView(raw string, previewOnly bool) *FileActivityView {
 	if trimmed == "" || isEmptySearchText(trimmed) {
 		return &FileActivityView{Kind: FileActivityGlob, Empty: true}
 	}
-	headRaw, tailRaw, omitted := sampleViewLines(raw, previewOnly, nil, func(line string) bool {
-		ln := strings.TrimSpace(line)
-		return ln != "" && !foundResultsHeaderRe.MatchString(ln)
-	})
-	if len(headRaw) == 0 && len(tailRaw) == 0 {
-		return &FileActivityView{Kind: FileActivityGlob, Empty: true}
-	}
-	paths := make([]string, 0, len(headRaw)+len(tailRaw))
-	for _, item := range headRaw {
-		paths = append(paths, strings.TrimSpace(item.text))
-	}
-	for _, item := range tailRaw {
-		paths = append(paths, strings.TrimSpace(item.text))
-	}
-	view := &FileActivityView{
-		Kind:      FileActivityGlob,
-		GlobPaths: paths,
-	}
-	if omitted > 0 {
-		view.HeadCount = len(headRaw)
-		view.Omitted = omitted
-	}
-	return view
+	return buildSampledView(FileActivityGlob, raw, previewOnly,
+		func(line string) (string, bool) {
+			ln := strings.TrimSpace(line)
+			if ln == "" || isGlobHeaderLine(ln) {
+				return "", false
+			}
+			return ln, true
+		},
+		func(v *FileActivityView, items []string) {
+			v.GlobPaths = items
+		},
+	)
 }
 
 func parseDirViewLine(ln string, previewOnly bool) FileActivityDirEntry {
@@ -649,29 +702,18 @@ func parseListDirView(raw string, previewOnly bool) *FileActivityView {
 	if strings.TrimSpace(raw) == "" {
 		return &FileActivityView{Kind: FileActivityListDir, Empty: true}
 	}
-	headRaw, tailRaw, omitted := sampleViewLines(raw, previewOnly, nil, func(line string) bool {
-		ln := strings.TrimSpace(line)
-		return ln != "" && !lsTotalLineRe.MatchString(ln) && !strings.HasPrefix(ln, "Summary:")
-	})
-	if len(headRaw) == 0 && len(tailRaw) == 0 {
-		return &FileActivityView{Kind: FileActivityListDir, Empty: true}
-	}
-	entries := make([]FileActivityDirEntry, 0, len(headRaw)+len(tailRaw))
-	for _, item := range headRaw {
-		entries = append(entries, parseDirViewLine(strings.TrimSpace(item.text), previewOnly))
-	}
-	for _, item := range tailRaw {
-		entries = append(entries, parseDirViewLine(strings.TrimSpace(item.text), previewOnly))
-	}
-	view := &FileActivityView{
-		Kind:       FileActivityListDir,
-		DirEntries: entries,
-	}
-	if omitted > 0 {
-		view.HeadCount = len(headRaw)
-		view.Omitted = omitted
-	}
-	return view
+	return buildSampledView(FileActivityListDir, raw, previewOnly,
+		func(line string) (FileActivityDirEntry, bool) {
+			ln := strings.TrimSpace(line)
+			if ln == "" || isListDirHeaderLine(ln) {
+				return FileActivityDirEntry{}, false
+			}
+			return parseDirViewLine(ln, previewOnly), true
+		},
+		func(v *FileActivityView, items []FileActivityDirEntry) {
+			v.DirEntries = items
+		},
+	)
 }
 
 func parseStatViewLine(ln string, previewOnly bool) FileActivityStatField {
@@ -684,34 +726,20 @@ func parseStatViewLine(ln string, previewOnly bool) FileActivityStatField {
 	return FileActivityStatField{Value: previewClip(ln, previewOnly)}
 }
 
-func parseStatView(raw string, previewOnly bool) *FileActivityView {
-	return parseStatViewWithKind(FileActivityStat, raw, previewOnly)
-}
-
 func parseStatViewWithKind(kind FileActivityKind, raw string, previewOnly bool) *FileActivityView {
 	if strings.TrimSpace(raw) == "" {
 		return &FileActivityView{Kind: kind, Empty: true}
 	}
-	headRaw, tailRaw, omitted := sampleViewLines(raw, previewOnly, nil, func(line string) bool {
-		return strings.TrimSpace(line) != ""
-	})
-	if len(headRaw) == 0 && len(tailRaw) == 0 {
-		return &FileActivityView{Kind: kind, Empty: true}
-	}
-	fields := make([]FileActivityStatField, 0, len(headRaw)+len(tailRaw))
-	for _, item := range headRaw {
-		fields = append(fields, parseStatViewLine(strings.TrimSpace(item.text), previewOnly))
-	}
-	for _, item := range tailRaw {
-		fields = append(fields, parseStatViewLine(strings.TrimSpace(item.text), previewOnly))
-	}
-	view := &FileActivityView{
-		Kind:       kind,
-		StatFields: fields,
-	}
-	if omitted > 0 {
-		view.HeadCount = len(headRaw)
-		view.Omitted = omitted
-	}
-	return view
+	return buildSampledView(kind, raw, previewOnly,
+		func(line string) (FileActivityStatField, bool) {
+			ln := strings.TrimSpace(line)
+			if ln == "" {
+				return FileActivityStatField{}, false
+			}
+			return parseStatViewLine(ln, previewOnly), true
+		},
+		func(v *FileActivityView, items []FileActivityStatField) {
+			v.StatFields = items
+		},
+	)
 }

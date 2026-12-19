@@ -388,51 +388,114 @@ func TestPhoneSyncNotificationsArchiveResetFallbackKeyCapAndPartialFailure(t *te
 }
 
 func TestPhoneHubHandleRegisterGenerationGuard(t *testing.T) {
-	cachePath := CachePath(t.TempDir())
-	hub := New(Options{ZetaName: "zeta", CachePath: cachePath})
-	hub.cacheMu.Lock()
+	// 1. Back-to-back registers from two DIFFERENT phones A and B:
+	// both must persist their own per-device slot files, while only the latest updates the compat pointer.
+	t.Run("distinct-devices-both-persist-slots", func(t *testing.T) {
+		cachePath := CachePath(t.TempDir())
+		hub := New(Options{ZetaName: "zeta", CachePath: cachePath})
+		hub.cacheMu.Lock()
 
-	done1 := make(chan struct{})
-	done2 := make(chan struct{})
-	go func() {
-		defer close(done1)
-		_, _ = hub.handleRegister(nil, []byte(`{"device":"Old","device_id":"dev-a","tools":[{"name":"old"}],"instructions":"old"}`))
-	}()
-	// Wait until register #1 records gen=1 and blocks on cacheMu.
-	for range 1000 {
-		hub.mu.Lock()
-		g := hub.regGen
-		hub.mu.Unlock()
-		if g == 1 {
-			break
+		doneA := make(chan struct{})
+		doneB := make(chan struct{})
+		go func() {
+			defer close(doneA)
+			_, _ = hub.handleRegister(nil, []byte(`{"device":"Phone A","device_id":"dev-a","tools":[{"name":"tool_a"}],"instructions":"instr-a"}`))
+		}()
+		for range 1000 {
+			hub.mu.Lock()
+			g := hub.cachePtrGen
+			hub.mu.Unlock()
+			if g == 1 {
+				break
+			}
+			time.Sleep(time.Millisecond)
 		}
-		time.Sleep(time.Millisecond)
-	}
-	go func() {
-		defer close(done2)
-		_, _ = hub.handleRegister(nil, []byte(`{"device":"New","device_id":"dev-b","tools":[{"name":"new"}],"instructions":"new"}`))
-	}()
-	for range 1000 {
-		hub.mu.Lock()
-		g := hub.regGen
-		hub.mu.Unlock()
-		if g == 2 {
-			break
+		go func() {
+			defer close(doneB)
+			_, _ = hub.handleRegister(nil, []byte(`{"device":"Phone B","device_id":"dev-b","tools":[{"name":"tool_b"}],"instructions":"instr-b"}`))
+		}()
+		for range 1000 {
+			hub.mu.Lock()
+			g := hub.cachePtrGen
+			hub.mu.Unlock()
+			if g == 2 {
+				break
+			}
+			time.Sleep(time.Millisecond)
 		}
-		time.Sleep(time.Millisecond)
-	}
-	hub.cacheMu.Unlock()
-	<-done1
-	<-done2
+		hub.cacheMu.Unlock()
+		<-doneA
+		<-doneB
 
-	got, err := ReadCache(cachePath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.DeviceID != "dev-b" || got.Device != "New" || got.Instructions != "new" {
-		t.Fatalf("stale register overwrote newer cache: %+v", got)
-	}
-	if _, err := ReadCache(DeviceCachePath(filepath.Dir(cachePath), "dev-a")); err == nil {
-		t.Fatalf("stale register should not have written dev-a cache")
-	}
+		compat, err := ReadCache(cachePath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if compat.DeviceID != "dev-b" || compat.Device != "Phone B" || compat.Instructions != "instr-b" {
+			t.Fatalf("compat pointer should hold latest device dev-b: %+v", compat)
+		}
+		slotA, err := ReadCache(DeviceCachePath(filepath.Dir(cachePath), "dev-a"))
+		if err != nil || slotA.DeviceID != "dev-a" || slotA.Device != "Phone A" || slotA.Instructions != "instr-a" {
+			t.Fatalf("dev-a slot must still be persisted: %+v err=%v", slotA, err)
+		}
+		slotB, err := ReadCache(DeviceCachePath(filepath.Dir(cachePath), "dev-b"))
+		if err != nil || slotB.DeviceID != "dev-b" || slotB.Device != "Phone B" || slotB.Instructions != "instr-b" {
+			t.Fatalf("dev-b slot must be persisted: %+v err=%v", slotB, err)
+		}
+	})
+
+	// 2. Back-to-back registers from the SAME device:
+	// stale registration must overwrite neither the per-device slot nor the compat pointer.
+	t.Run("same-device-stale-dropped", func(t *testing.T) {
+		cachePath := CachePath(t.TempDir())
+		hub := New(Options{ZetaName: "zeta", CachePath: cachePath})
+		hub.cacheMu.Lock()
+
+		done1 := make(chan struct{})
+		done2 := make(chan struct{})
+		go func() {
+			defer close(done1)
+			_, _ = hub.handleRegister(nil, []byte(`{"device":"Old","device_id":"dev-a","tools":[{"name":"old"}],"instructions":"old"}`))
+		}()
+		for range 1000 {
+			hub.mu.Lock()
+			g := hub.slotGen["dev-a"]
+			hub.mu.Unlock()
+			if g == 1 {
+				break
+			}
+			time.Sleep(time.Millisecond)
+		}
+		go func() {
+			defer close(done2)
+			_, _ = hub.handleRegister(nil, []byte(`{"device":"New","device_id":"dev-a","tools":[{"name":"new"}],"instructions":"new"}`))
+		}()
+		for range 1000 {
+			hub.mu.Lock()
+			g := hub.slotGen["dev-a"]
+			hub.mu.Unlock()
+			if g == 2 {
+				break
+			}
+			time.Sleep(time.Millisecond)
+		}
+		hub.cacheMu.Unlock()
+		<-done1
+		<-done2
+
+		compat, err := ReadCache(cachePath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if compat.Device != "New" || compat.Instructions != "new" {
+			t.Fatalf("stale register overwrote compat cache: %+v", compat)
+		}
+		slot, err := ReadCache(DeviceCachePath(filepath.Dir(cachePath), "dev-a"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if slot.Device != "New" || slot.Instructions != "new" {
+			t.Fatalf("stale register overwrote dev-a slot: %+v", slot)
+		}
+	})
 }

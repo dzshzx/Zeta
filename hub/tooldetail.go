@@ -78,23 +78,13 @@ func (h *Hub) ToolDetailFullCaller(backend string, conv *chat.Conversation) Tool
 			if err != nil {
 				return ToolDetailResult{}, err
 			}
-			var diff *items.Diff
-			trimmedDiff := bytes.TrimSpace(raw.Diff)
-			if len(trimmedDiff) > 0 && !bytes.Equal(trimmedDiff, []byte("null")) {
-				var parsed items.Diff
-				if err := json.Unmarshal(trimmedDiff, &parsed); err != nil {
-					return ToolDetailResult{}, err
-				}
-				diff = &parsed
+			diff, err := unmarshalOptionalJSON[items.Diff](raw.Diff)
+			if err != nil {
+				return ToolDetailResult{}, err
 			}
-			var view *items.FileActivityView
-			trimmedView := bytes.TrimSpace(raw.FileActivityView)
-			if len(trimmedView) > 0 && !bytes.Equal(trimmedView, []byte("null")) {
-				var parsed items.FileActivityView
-				if err := json.Unmarshal(trimmedView, &parsed); err != nil {
-					return ToolDetailResult{}, err
-				}
-				view = &parsed
+			view, err := unmarshalOptionalJSON[items.FileActivityView](raw.FileActivityView)
+			if err != nil {
+				return ToolDetailResult{}, err
 			}
 			return ToolDetailResult{
 				Text:             raw.Text,
@@ -229,7 +219,7 @@ func fallbackToolDetail(conv *chat.Conversation, stepID, subagentID, promptID, l
 					}
 					text += s.Result
 				}
-				if s.FileActivity != nil && s.Status != items.ToolFailed && s.Status != items.ToolRunning && s.ResultCode == "" {
+				if s.FileActivity != nil && s.Status != items.ToolFailed && s.Status != items.ToolRunning && s.ResultCode == "" && !s.ResultInDetail {
 					view = items.ParseFileActivityView(s.FileActivity.Kind, result, s.FileActivity.StartLine, !full)
 				}
 				var diff *items.Diff
@@ -244,6 +234,18 @@ func fallbackToolDetail(conv *chat.Conversation, stepID, subagentID, promptID, l
 		}
 	}
 	return ToolDetailResult{}, false
+}
+
+func unmarshalOptionalJSON[T any](raw json.RawMessage) (*T, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return nil, nil
+	}
+	var parsed T
+	if err := json.Unmarshal(trimmed, &parsed); err != nil {
+		return nil, err
+	}
+	return &parsed, nil
 }
 
 func fallbackPromptDetail(conv *chat.Conversation, promptID, lang string) (string, bool) {

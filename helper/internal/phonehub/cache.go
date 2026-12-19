@@ -75,14 +75,26 @@ func ReadCache(path string) (ToolCache, error) {
 	return c, nil
 }
 
+// CacheCandidates 返回读取手机工具缓存的候选路径列表（deviceID 非空时优先按设备分槽，再回退兼容指针）。
+func CacheCandidates(coreDir, deviceID string) []string {
+	compat := CachePath(coreDir)
+	if strings.TrimSpace(deviceID) != "" {
+		return []string{DeviceCachePath(coreDir, deviceID), compat}
+	}
+	return []string{compat}
+}
+
 // ReadCacheForDevice 优先按设备分槽读取手机工具缓存（deviceID 非空时），未命中时回退至兼容指针 CachePath(coreDir)。
 func ReadCacheForDevice(coreDir, deviceID string) (ToolCache, error) {
-	if strings.TrimSpace(deviceID) != "" {
-		if c, err := ReadCache(DeviceCachePath(coreDir, deviceID)); err == nil {
+	var lastErr error
+	for _, path := range CacheCandidates(coreDir, deviceID) {
+		c, err := ReadCache(path)
+		if err == nil {
 			return c, nil
 		}
+		lastErr = err
 	}
-	return ReadCache(CachePath(coreDir))
+	return ToolCache{}, lastErr
 }
 
 func marshalToolCache(cache ToolCache) ([]byte, error) {

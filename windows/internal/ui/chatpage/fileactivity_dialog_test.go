@@ -131,6 +131,12 @@ func TestFileActivityDialogFullFetchCacheIsolationAndWorkspaceJump(t *testing.T)
 		t.Fatalf("再次打开同一 L3 弹窗应命中 Full=true 缓存，期望 1 次拉取，实际 %d", callsAfterReopen)
 	}
 
+	// 切换界面语言后，已打开的 L3 弹窗应立即重建文案。
+	t.Cleanup(func() { f.tt.SetLocale("") })
+	f.tt.SetLocale("en")
+	f.see(t, "Open in workspace")
+	f.tt.SetLocale("")
+
 	// 3. 点击「在工作区打开」：关闭 L3 弹窗并直接打开右侧工作区标签页（U9=A）。
 	uitest.Click(t, f.tt, locales.ChatFileActOpenInWorkspace())
 	if p.dialog.active() != paneDialogNone {

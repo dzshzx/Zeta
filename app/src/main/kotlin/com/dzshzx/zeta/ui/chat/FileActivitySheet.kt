@@ -61,10 +61,7 @@ internal fun FileActivitySheet(
     val context = LocalContext.current
     val filePreview = LocalFilePreviewHost.current
     val bridge = LocalHubBridge.current
-    val shouldFetchFull =
-        show &&
-            step.status != ToolStatus.Running &&
-            (step.look.resultInDetail || (step.id.isNotEmpty() && step.look.hasDetail))
+    val shouldFetchFull = show && step.status != ToolStatus.Running && step.canFetchDetail()
     val fullDetail = rememberToolDetailData(step, load = shouldFetchFull, full = true)
     val activeView =
         fullDetail?.fileActivityView ?: previewDetail?.fileActivityView ?: step.fileActivityPreview
@@ -74,7 +71,7 @@ internal fun FileActivitySheet(
             fileActivityCopyText(step, fullDetail ?: previewDetail)
         }
     val lines =
-        remember(activeView, fullText) {
+        remember(activeView, if (activeView == null) fullText else null) {
             if (activeView != null) {
                 fileActivityLinesFromView(activeView, maxLineChars = MaxSheetLineChars)
             } else {
