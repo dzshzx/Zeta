@@ -16,6 +16,8 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.experimental.categories.Category
@@ -209,23 +211,60 @@ class HubWatchedExtrasRefreshTest {
     }
 
     @Test
-    fun closingOneBoardKeepsTheSharedSubscription() {
+    fun treeBoardAndWorkflowPageRefreshOnTheirOwnRevs() {
         val conv = conversations.current
         bridge.conversations.watchWorkflow(conv, "w1", on = true)
         bridge.conversations.watchAgentTree(conv, on = true)
         settle()
-        bridge.conversations.watchAgentTree(conv, on = false)
+        transport.clearCalls()
+
+        pushChat(FG, workflowRev = 1L)
         settle()
-        assertEquals("工作流页还开着", 0, boardStops())
-        bridge.conversations.watchWorkflow(conv, "w1", on = false)
+        assertEquals("工作流的进展只重拉工作流页", listOf("workflow"), transport.recordedCalls.map { it.method })
+        transport.clearCalls()
+
+        pushChat(FG, watchedRev = 1L, workflowRev = 1L)
         settle()
-        assertEquals(1, boardStops())
+        assertEquals(1, transport.calls("agent_tree").size)
+        assertEquals("执行树的变化不重拉工作流页", 0, transport.calls("workflow").size)
     }
 
-    private fun boardStops(): Int =
-        transport.calls("watch").count {
-            it.params["kind"]?.jsonPrimitive?.content == "agent_tree" &&
-                it.params["on"]?.jsonPrimitive?.boolean == false
+    @Test
+    fun eachBoardStopsItsOwnSubscription() {
+        val conv = conversations.current
+        bridge.conversations.watchWorkflow(conv, "w1", on = true)
+        bridge.conversations.watchAgentTree(conv, on = true)
+        settle()
+        transport.clearCalls()
+        bridge.conversations.watchAgentTree(conv, on = false)
+        // 换看另一次工作流时，新页先打开、旧页后关掉，停的只能是旧的那次。
+        bridge.conversations.watchWorkflow(conv, "w2", on = true)
+        bridge.conversations.watchWorkflow(conv, "w1", on = false)
+        settle()
+        assertEquals(listOf("agent_tree off", "workflow w2 on", "workflow w1 off"), boardWatches())
+        assertTrue(bridge.conversations.isConversationWatched(conv))
+
+        transport.clearCalls()
+        pushChat(FG, workflowRev = 1L)
+        settle()
+        assertEquals(
+            "w2",
+            transport.calls("workflow").single().params["task"]?.jsonPrimitive?.content,
+        )
+        bridge.conversations.watchWorkflow(conv, "w2", on = false)
+        bridge.conversations.watchTaskOutput(conv, "t1", watching = false)
+        settle()
+        assertFalse(bridge.conversations.isConversationWatched(conv))
+    }
+
+    private fun boardWatches(): List<String> =
+        transport.calls("watch").map { call ->
+            listOfNotNull(
+                    call.params["kind"]?.jsonPrimitive?.content,
+                    call.params["id"]?.jsonPrimitive?.content,
+                    if (call.params["on"]?.jsonPrimitive?.boolean == true) "on" else "off",
+                )
+                .joinToString(" ")
         }
 
     private fun pushChat(
@@ -233,6 +272,7 @@ class HubWatchedExtrasRefreshTest {
         text: String? = null,
         tasks: Boolean = false,
         watchedRev: Long? = null,
+        workflowRev: Long? = null,
     ) {
         val chat = buildJsonObject {
             put("conv_id", convId)
@@ -241,6 +281,7 @@ class HubWatchedExtrasRefreshTest {
             put("connected", true)
             if (text != null) put("title", text)
             if (watchedRev != null) put("watched_rev", watchedRev)
+            if (workflowRev != null) put("workflow_rev", workflowRev)
             if (tasks) {
                 put(
                     "tasks",

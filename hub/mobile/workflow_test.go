@@ -60,6 +60,21 @@ func TestWorkflowsAndCrewFollowState(t *testing.T) {
 		t.Errorf("不认识的工作流：%q", why)
 	}
 
+	call[OKReply](t, c, "watch", map[string]any{"kind": "workflow", "id": "w1", "on": true})
+	until(t, c, changed, func() bool { return took(l, "conv.agent_tree") })
+	dc.pull(t, c)
+	prev := dc.state.ForegroundChat()
+	watchedRev, workflowRev := prev.WatchedRev, prev.WorkflowRev
+	l.Push(`{"type":"conv.agent_tree","conv":"` + conv.Name() + `","sessionId":"s","nodes":[{"id":"w1","depth":1,"typeName":"workflow","status":"running"},` +
+		`{"id":"a1","parentId":"w1","depth":2,"label":"a","phase":"修改","status":"running"}]}`)
+	until(t, c, changed, func() bool { return conv.WorkflowBoard("w1").Loaded })
+	if dl := dc.pull(t, c); len(dl.Conversations) != 1 || dl.Conversations[0].WorkflowRev <= workflowRev || dl.Conversations[0].WatchedRev != watchedRev {
+		t.Fatalf("工作流的进展只推进 workflow_rev：%d %d %+v", watchedRev, workflowRev, dl)
+	}
+	if page := call[chat.WorkflowPage](t, c, "workflow", map[string]string{"task": "w1"}); !page.Loaded || len(page.Groups[0].Agents) != 2 || page.Groups[0].Agents[0].ID != "a1" {
+		t.Errorf("推来以后的工作流页：%+v", page)
+	}
+
 	_, delta := push(`"title":"换了标题"`)
 	if delta.Workflows.Set {
 		t.Errorf("没有执行树和队伍、工作流也没变：不重写 %+v", delta.Workflows)

@@ -67,6 +67,7 @@ internal data class ChatWire(
     val background: BackgroundStatusWire? = null,
     val untitled: Boolean = false,
     @SerialName("watched_rev") val watchedRev: Long = 0L,
+    @SerialName("workflow_rev") val workflowRev: Long = 0L,
     val prompts: OptionalField<List<JsonObject>?> = OptionalField.Absent,
     @SerialName("raw_queued")
     val rawQueued: OptionalField<List<ConvMessageWire>?> = OptionalField.Absent,

@@ -151,8 +151,10 @@ data class ConvState(
     val background: BackgroundStatus = BackgroundStatus(),
     /** 对话还没有标题：[title] 是中枢补的占位字（「新对话」），顶栏改写「工具 · 模型」。 */
     val untitled: Boolean = false,
-    /** 订阅态单调序号（中枢 `watched_rev`），变化时触发已订阅看板/详情刷新。 */
+    /** 订阅态单调序号（中枢 `watched_rev`），变化时触发已订阅看板/详情刷新，工作流页除外。 */
     val watchedRev: Long = 0L,
+    /** 看着的工作流页的单调序号（中枢 `workflow_rev`），变化时只刷新工作流页。 */
+    val workflowRev: Long = 0L,
     /** 「复制会话链接」的文字（`session_link`，中枢按对话状态给的）；还没有会话号时为空。 */
     val sessionLink: String = "",
 ) {

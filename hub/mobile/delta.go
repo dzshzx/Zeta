@@ -60,6 +60,7 @@ type convCursor struct {
 	Swarm       uint64 `json:"sw,omitempty"`
 	AgentTree   uint64 `json:"at,omitempty"`
 	Watched     uint64 `json:"wt,omitempty"`
+	Workflow    uint64 `json:"wf,omitempty"`
 	Prompts     uint64 `json:"pr,omitempty"`
 	Queued      uint64 `json:"q,omitempty"`
 	Comp        uint64 `json:"cp,omitempty"`
@@ -279,6 +280,7 @@ func (c *Core) diffConversation(ch *hub.Chat, fgID string, prevCur deltaCursor, 
 	coreChanged := u.Revs.Core != prevCC.Core ||
 		u.Revs.Connected != prevCC.Conn ||
 		u.Revs.Watched != prevCC.Watched ||
+		u.Revs.Workflow != prevCC.Workflow ||
 		ch.MetaRev != prevCC.Meta ||
 		connProb != prevCC.ConnProb ||
 		env.devices
@@ -332,6 +334,7 @@ func convCursorFromRevs(gen, meta, connProb uint64, r chat.Revs, itemSeq uint64)
 		Swarm:       r.Swarm,
 		AgentTree:   r.AgentTree,
 		Watched:     r.Watched,
+		Workflow:    r.Workflow,
 		Prompts:     r.Prompts,
 		Queued:      r.Queued,
 		Comp:        r.Composer,

@@ -194,7 +194,7 @@ type AgentTreePage struct {
 
 func init() {
 	convReading("workflow", func(c *Core, conv *chat.Conversation, p taskParams) (any, error) {
-		page, ok := conv.State().WorkflowPage(conv.AgentTreeBoard(), p.Task, i18n.Locale(), c.convModelLists(conv)...)
+		page, ok := conv.State().WorkflowPage(conv.WorkflowBoard(p.Task), p.Task, i18n.Locale(), c.convModelLists(conv)...)
 		if !ok {
 			return nil, locales.Err(locales.MobileWorkflowGone)
 		}

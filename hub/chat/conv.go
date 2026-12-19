@@ -46,6 +46,7 @@ type Revs struct {
 	Swarm       uint64
 	AgentTree   uint64
 	Watched     uint64
+	Workflow    uint64 // 看着的工作流页（WorkflowTarget），不计入 Watched
 	Prompts     uint64
 	Queued      uint64
 	Composer    uint64
@@ -670,9 +671,7 @@ func (c *Conversation) applyState(line []byte) bool {
 	}
 	prevRevs := c.revs
 	bumpStateRevs(&c.revs, prev, state, msg.present, msg.Full)
-	if c.watchedAffectedByState(prevRevs, c.revs, prev.Process != state.Process) {
-		c.revs.Watched++
-	}
+	c.bumpWatchedByState(prevRevs, prev, state)
 	c.mu.Unlock()
 	if fn := c.client.eventsSnapshot().OnState; fn != nil {
 		fn(c, prev, state)
@@ -778,35 +777,39 @@ func bumpStateRevs(r *Revs, prev, next State, present map[string]json.RawMessage
 	}
 }
 
-// watchedAffectedByState 报告这次 conv.state 变化是否会影响已订阅扩展视图的读取结果：
-// TaskOutput 仅依赖 conv.task_output；Subagent/未加载看板/WorkflowPage 还会读取 state.Tasks/Swarm/AgentTree/Process。
-func (c *Conversation) watchedAffectedByState(prev, next Revs, processChanged bool) bool {
-	if len(c.watched) == 0 {
-		return false
-	}
-	tasksChanged := next.Tasks != prev.Tasks
-	swarmChanged := next.Swarm != prev.Swarm
-	agentTreeChanged := next.AgentTree != prev.AgentTree
+// bumpWatchedByState 在这次 conv.state 变化影响已订阅扩展视图的读取结果时推进 Watched 或 Workflow：
+// TaskOutput 仅依赖 conv.task_output；Subagent 与未加载的看板还会读取 state.Tasks/Swarm/AgentTree/Process；
+// 工作流页只看自己那次运行的摘要、任务和进程。
+func (c *Conversation) bumpWatchedByState(prevRevs Revs, prev, next State) {
+	tasksChanged := c.revs.Tasks != prevRevs.Tasks
+	swarmChanged := c.revs.Swarm != prevRevs.Swarm
+	agentTreeChanged := c.revs.AgentTree != prevRevs.AgentTree
+	processChanged := prev.Process != next.Process
 	if !tasksChanged && !swarmChanged && !agentTreeChanged && !processChanged {
-		return false
+		return
 	}
+	watched, workflow := false, false
 	for target, val := range c.watched {
 		switch target.kind {
 		case watchSubagent:
-			if tasksChanged || swarmChanged || agentTreeChanged {
-				return true
-			}
+			watched = watched || tasksChanged || swarmChanged || agentTreeChanged
 		case watchSwarm:
-			if swarmChanged {
-				if b, _ := val.(*SwarmBoard); b == nil || !b.Loaded {
-					return true
-				}
-			}
+			b, _ := val.(*SwarmBoard)
+			watched = watched || swarmChanged && (b == nil || !b.Loaded)
 		case watchAgentTree:
-			return true
+			b, _ := val.(*AgentTreeBoard)
+			watched = watched || b == nil && (swarmChanged || agentTreeChanged || processChanged)
+		case watchWorkflow:
+			workflow = workflow || processChanged ||
+				(tasksChanged || agentTreeChanged) && !sameWorkflowInputs(prev, next, target.ID)
 		}
 	}
-	return false
+	if watched {
+		c.revs.Watched++
+	}
+	if workflow {
+		c.revs.Workflow++
+	}
 }
 
 func (c *Conversation) applyItems(line []byte) bool {

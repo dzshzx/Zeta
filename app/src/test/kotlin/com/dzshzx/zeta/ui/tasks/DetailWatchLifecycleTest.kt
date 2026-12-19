@@ -436,26 +436,38 @@ class DetailWatchLifecycleTest : ComposeUiTest() {
             }
         }
         settle(runtime)
-        assertEquals(listOf(WatchEvent("agent_tree", true)), watchEvents(transport, "agent_tree"))
+        assertEquals(
+            listOf(WatchEvent("workflow", true, "wf-1")),
+            watchEvents(transport, "workflow"),
+        )
         assertEquals("wf-1", transport.calls("workflow").single().params.str("task"))
         compose.onNodeWithText("清理四个仓").assertExists()
 
         transport.clearCalls()
         compose.runOnUiThread { owner.registry.currentState = Lifecycle.State.CREATED }
         settle(runtime)
-        assertEquals(listOf(WatchEvent("agent_tree", false)), watchEvents(transport, "agent_tree"))
+        assertEquals(
+            listOf(WatchEvent("workflow", false, "wf-1")),
+            watchEvents(transport, "workflow"),
+        )
         assertNotNull("退到后台不清已读到的", conversation.workflowPage)
 
         transport.clearCalls()
         compose.runOnUiThread { owner.registry.currentState = Lifecycle.State.RESUMED }
         settle(runtime)
-        assertEquals(listOf(WatchEvent("agent_tree", true)), watchEvents(transport, "agent_tree"))
+        assertEquals(
+            listOf(WatchEvent("workflow", true, "wf-1")),
+            watchEvents(transport, "workflow"),
+        )
         assertEquals("wf-1", transport.calls("workflow").single().params.str("task"))
 
         transport.clearCalls()
         compose.runOnUiThread { visible = false }
         settle(runtime)
-        assertEquals(listOf(WatchEvent("agent_tree", false)), watchEvents(transport, "agent_tree"))
+        assertEquals(
+            listOf(WatchEvent("workflow", false, "wf-1")),
+            watchEvents(transport, "workflow"),
+        )
         assertNull("离开后清掉", conversation.workflowPage)
     }
 

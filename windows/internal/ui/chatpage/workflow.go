@@ -30,7 +30,7 @@ type workflowPageKey struct {
 	models, devices uint64
 }
 
-func (v *workflowView) page(a *Page, p *chatPane, r chat.WorkflowRun, board chat.AgentTreeBoard, lang string) chat.WorkflowPage {
+func (v *workflowView) page(a *Page, p *chatPane, r chat.WorkflowRun, board chat.WorkflowBoard, lang string) chat.WorkflowPage {
 	key := workflowPageKey{crews: p.crews.key, board: board.Rev, models: p.revs.Composer}
 	if a.hub != nil {
 		key.devices = a.hub.StateRevs().Models
@@ -48,7 +48,7 @@ func (a *Page) openWorkflow(p *chatPane, id string) {
 	v := &workflowView{id: id, folds: map[string]bool{}}
 	p.pages.stack = append(p.pages.stack, subpage{workflow: v})
 	a.runOnPane(p, func(ctx context.Context, conv *chat.Conversation) error {
-		return conv.Watch(ctx, chat.AgentTreeTarget(), true)
+		return conv.Watch(ctx, chat.WorkflowTarget(id), true)
 	}, func(err error) { v.watchFailed = err.Error() })
 }
 
@@ -61,9 +61,9 @@ func (a *Page) workflowPage(p *chatPane, v *workflowView) {
 		if at < 0 {
 			return chat.WorkflowPage{}, false
 		}
-		var board chat.AgentTreeBoard
+		var board chat.WorkflowBoard
 		if p.src.Conv != nil {
-			board = p.src.Conv.AgentTreeBoard()
+			board = p.src.Conv.WorkflowBoard(v.id)
 		}
 		return v.page(a, p, p.crews.runs[at], board, c.Locale()), true
 	}

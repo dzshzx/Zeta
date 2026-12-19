@@ -27,7 +27,8 @@ type (
 	}
 	watchParams struct {
 		// Kind 是 output（后台命令的输出，ID 是任务）、subagent（ID 是发起它的 tool_use_id 或执行树节点 ID）、
-		// swarm（协同工作板看板，ID 可空）或 agent_tree（多代理执行树看板，ID 可空）。
+		// workflow（工作流页，ID 是运行）、swarm（协同工作板看板，ID 可空）或 agent_tree（多代理执行树看板，ID 可空）。
+		// workflow 的变化记在 workflow_rev，其余记在 watched_rev。
 		Kind string `json:"kind"`
 		ID   string `json:"id"`
 		On   bool   `json:"on"`
@@ -69,6 +70,8 @@ func init() {
 			target = chat.OutputTarget(p.ID)
 		case "subagent":
 			target = chat.SubagentTarget(p.ID)
+		case "workflow":
+			target = chat.WorkflowTarget(p.ID)
 		case "swarm":
 			target = chat.SwarmTarget()
 		case "agent_tree":

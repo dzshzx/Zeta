@@ -189,6 +189,7 @@ type Chat struct {
 	ActiveTasks    int                                      `json:"active_tasks,omitempty"`
 	Background     *chat.BackgroundStatus                   `json:"background,omitempty"`
 	WatchedRev     uint64                                   `json:"watched_rev,omitempty"`
+	WorkflowRev    uint64                                   `json:"workflow_rev,omitempty"`
 	Process        bool                                     `json:"process"`
 	CanEnd         bool                                     `json:"can_end,omitempty"`
 	Composer       OptionalField[*Composer]                 `json:"composer,omitzero"`
@@ -362,6 +363,7 @@ func (c *Core) buildChat(ch *hub.Chat, isFG bool, u *chat.Update, mask chatField
 	bg := u.Background
 	out.Background = &bg
 	out.WatchedRev = u.Revs.Watched
+	out.WorkflowRev = u.Revs.Workflow
 
 	fillAndroidScalarFields(&out, s)
 	appendChatDeltas(&out, u, fullItems, locale)

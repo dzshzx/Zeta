@@ -160,18 +160,16 @@ func TestWatchedRevUpdatesByTargetAndState(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 订阅 AgentTreeTarget（执行树与工作流共用）时，conv.state.tasks 与 process 变更应推进 Watched。
+	// 订阅 AgentTreeTarget 时，首份 conv.agent_tree 到达前看板按 conv.state 垫着，process 变更推进 Watched，任务变化与它无关。
 	if err := conv.Watch(ctx, AgentTreeTarget(), true); err != nil {
 		t.Fatal(err)
 	}
-	client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,"process":true,"tasks":[{"id":"wf1","type":"workflow","state":"running"}]}`))
-	afterWfTask := rev()
-	if afterWfTask <= afterSwarmPush {
-		t.Fatalf("订阅 AgentTreeTarget 时 conv.state.tasks 应递增 Watched：before=%d after=%d", afterSwarmPush, afterWfTask)
+	client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,"tasks":[{"id":"wf1","type":"local_workflow","state":"running"}]}`))
+	if got := rev(); got != afterSwarmPush {
+		t.Fatalf("执行树看板不读任务：before=%d after=%d", afterSwarmPush, got)
 	}
-	client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,"process":false}`))
-	afterProcess := rev()
-	if afterProcess <= afterWfTask {
-		t.Fatalf("订阅 AgentTreeTarget 时 process 变化应递增 Watched：before=%d after=%d", afterWfTask, afterProcess)
+	client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,"process":true}`))
+	if got := rev(); got <= afterSwarmPush {
+		t.Fatalf("订阅 AgentTreeTarget 时 process 变化应递增 Watched：before=%d after=%d", afterSwarmPush, got)
 	}
 }
