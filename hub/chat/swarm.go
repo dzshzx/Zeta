@@ -873,13 +873,7 @@ func (c *Conversation) LoadSwarmEarlier(ctx context.Context, beforeSeq, limit, f
 }
 
 func (c *Conversation) rewatchSwarmIfWatched(ctx context.Context) {
-	c.mu.Lock()
-	_, watched := c.watched[SwarmTarget()]
-	c.mu.Unlock()
-	if !watched {
-		return
-	}
-	_ = c.do(func(v coreapi.Conv) error { return v.WatchSwarm(ctx, true) })
+	_ = c.syncWatchedStream(ctx, SwarmTarget(), true)
 }
 
 func (c *Conversation) mergeSwarmEarlier(beforeSeq int, res coreapi.SwarmEarlier) (staleEpoch, merged bool) {
