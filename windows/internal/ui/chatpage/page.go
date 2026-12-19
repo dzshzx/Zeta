@@ -87,7 +87,6 @@ type Page struct {
 	images    *imageFiles
 	tempFiles *imageFiles
 	mermaid   *mermaidRenderer
-	docImages *docImageCache
 	// docImageLoads 给每次载入的文档编号，区分没有版本号的图片。
 	docImageLoads uint64
 	// imageStore 与 toolDetailStore 为跨对话切换复用的字节预算 LRU 不可变缓存（窗口生命周期内有效）。
@@ -123,7 +122,6 @@ func New(h *hub.Hub, run, post func(func()), now func() time.Time, shell Shell, 
 		images:          newImageFiles(tempImages, sys),
 		tempFiles:       newImageFiles(tempFilesDirFor(tempImages), sys),
 		mermaid:         &mermaidRenderer{},
-		docImages:       newDocImageCache(),
 		imageStore:      chatview.NewImageStore(0),
 		mermaidCache:    chatview.NewMermaidCache(0),
 		toolDetailStore: chatview.NewToolDetailStore(0),
@@ -189,8 +187,8 @@ func (a *Page) Close() {
 	if a.mermaidCache != nil {
 		a.mermaidCache.Clear()
 	}
-	if a.docImages != nil {
-		a.docImages.clear()
+	if a.imageStore != nil {
+		a.imageStore.Clear()
 	}
 	if a.scope != nil {
 		a.scope.Close()
