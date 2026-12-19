@@ -206,16 +206,23 @@ func (d *teeDevices) OpenChat(h sshlink.Host, push func([]byte), hello func(host
 	return d.Devices.OpenChat(h, func(line []byte) { d.tee(line); push(line) }, hello, problem)
 }
 
-func (e *e2e) received(line []byte) {
+func appendConvLine(mu *sync.Mutex, dst *[]string, line []byte) {
+	if !bytes.Contains(line, []byte(`"conv"`)) {
+		return
+	}
 	var head struct {
 		Conv *string `json:"conv"`
 	}
 	if json.Unmarshal(line, &head) != nil || head.Conv == nil {
 		return
 	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	e.lines = append(e.lines, string(line))
+	mu.Lock()
+	defer mu.Unlock()
+	*dst = append(*dst, string(line))
+}
+
+func (e *e2e) received(line []byte) {
+	appendConvLine(&e.mu, &e.lines, line)
 }
 
 func (e *e2e) until(t *testing.T, what string, done func() bool) {
@@ -527,25 +534,24 @@ func (e *e2e) verifyRecorded(t *testing.T) {
 	e.mu.Lock()
 	liveLines := maps.Clone(e.recorded)
 	e.mu.Unlock()
-	storedLines := make(map[string][]string, len(recordedStages))
-	for _, stage := range recordedStages {
-		storedLines[stage] = hubtest.Recorded(stage, hubtest.RecordedConv)
-	}
-	live := replayStageSnapshots(t, recordedStages, liveLines, e.server.Home)
-	stored := replayStageSnapshots(t, recordedStages, storedLines, "")
-	for _, stage := range recordedStages {
-		if live[stage] != stored[stage] {
-			t.Errorf("录音阶段 %q 终态与真实核心输出不一致（若协议有意变动，请跑 ZETA_RECORD_DIR=hubtest/recorded go test ./hub -run TestConversationThroughCore 更新录音）：\n实际：%s\n录音：%s",
-				stage, live[stage], stored[stage])
+	check := func(label string, stages []string) {
+		t.Helper()
+		storedLines := make(map[string][]string, len(stages))
+		for _, stage := range stages {
+			storedLines[stage] = hubtest.Recorded(stage, hubtest.RecordedConv)
+		}
+		live := replayStageSnapshots(t, stages, liveLines, e.server.Home)
+		stored := replayStageSnapshots(t, stages, storedLines, "")
+		for _, stage := range stages {
+			if live[stage] != stored[stage] {
+				t.Errorf("%s %q 终态与真实核心输出不一致（若协议有意变动，请跑 ZETA_RECORD_DIR=hubtest/recorded go test ./hub -run TestConversationThroughCore 更新录音）：\n实际：%s\n录音：%s",
+					label, stage, live[stage], stored[stage])
+			}
 		}
 	}
+	check("录音阶段", recordedStages)
 	for _, stage := range recordedStandaloneStages {
-		liveOne := replayStageSnapshots(t, []string{stage}, map[string][]string{stage: liveLines[stage]}, e.server.Home)
-		storedOne := replayStageSnapshots(t, []string{stage}, map[string][]string{stage: hubtest.Recorded(stage, hubtest.RecordedConv)}, "")
-		if liveOne[stage] != storedOne[stage] {
-			t.Errorf("独立录音阶段 %q 终态与真实核心输出不一致（若协议有意变动，请跑 ZETA_RECORD_DIR=hubtest/recorded go test ./hub -run TestConversationThroughCore 更新录音）：\n实际：%s\n录音：%s",
-				stage, liveOne[stage], storedOne[stage])
-		}
+		check("独立录音阶段", []string{stage})
 	}
 }
 
@@ -556,25 +562,17 @@ func (e *e2e) recordColdOpen(t *testing.T, name, session string, wantItems int) 
 		lines []string
 	)
 	cold := e.anotherTee(t, func(line []byte) {
-		var head struct {
-			Conv *string `json:"conv"`
-		}
-		if json.Unmarshal(line, &head) != nil || head.Conv == nil {
-			return
-		}
-		mu.Lock()
-		defer mu.Unlock()
-		lines = append(lines, string(line))
+		appendConvLine(&mu, &lines, line)
 	})
 	coldID := cold.OpenSession(hostlink.Session{ID: session, Backend: "r-e2e", Cwd: e.server.Home})
 	e.until(t, "冷客户端打开已有会话", func() bool {
 		c := cold.Conv(coldID)
-		return c != nil && !c.Opening && c.Conv != nil && len(c.Conv.Items()) == wantItems && c.Conv.State().Session == session
+		return c != nil && !c.Opening && c.Conv != nil && c.Conv.HasItems() && len(c.Conv.Items()) == wantItems && c.Conv.State().Session == session
 	})
 	mu.Lock()
-	captured := slices.Clone(lines)
+	captured := lines
+	lines = nil
 	mu.Unlock()
-	cold.CloseChat()
 	_ = cold.SetConnected("r-e2e", false)
 	e.mu.Lock()
 	e.recorded[name] = captured
@@ -595,18 +593,15 @@ func (e *e2e) flush(t *testing.T) {
 	}
 	ids := map[string]string{}
 	// 先按字典序输出主流程阶段，再输出独立冷开阶段，保证已有录音的 UUID 稳定编号不漂移。
-	var names []string
+	var names, standalone []string
 	for _, name := range slices.Sorted(maps.Keys(e.recorded)) {
-		if !slices.Contains(recordedStandaloneStages, name) {
+		if slices.Contains(recordedStandaloneStages, name) {
+			standalone = append(standalone, name)
+		} else {
 			names = append(names, name)
 		}
 	}
-	for _, name := range slices.Sorted(slices.Values(recordedStandaloneStages)) {
-		if _, ok := e.recorded[name]; ok {
-			names = append(names, name)
-		}
-	}
-	for _, name := range names {
+	for _, name := range append(names, standalone...) {
 		lines := e.recorded[name]
 		var b bytes.Buffer
 		for _, line := range lines {

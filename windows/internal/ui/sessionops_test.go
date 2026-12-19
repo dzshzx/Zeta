@@ -15,7 +15,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
-	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/hubfix"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -475,11 +474,11 @@ func TestDeleteSessionForgetsDraftAndPreservesActiveDraft(t *testing.T) {
 			switch c.Method {
 			case "conv.open":
 				sid := c.Str("session")
-				for _, line := range hubfix.OpenRecorded(c) {
+				for _, line := range hubtest.OpenRecorded(c) {
 					l.Push(line)
 				}
 				if sid != "" {
-					l.Push(`{"type":"conv.state","conv":"` + c.Conv() + `","session":"` + sid + `","title":"` + titles[sid] + `"}`)
+					l.Push(`{"type":"conv.state","conv":"` + c.Conv() + `","title":"` + titles[sid] + `"}`)
 				}
 			case "config.models.read":
 				return json.RawMessage(`{}`), nil
