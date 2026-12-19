@@ -237,24 +237,6 @@
   "@chatFailed": {
     "description": "步骤失败的标记（读屏说明）。"
   },
-  "chatEarlierSteps": "前面还有 {count} 步",
-  "@chatEarlierSteps": {
-    "description": "工作组在跑、自动展开时只列最近几行，顶上这一行点开看全部。",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "chatMoreSteps": "另外 {count} 项",
-  "@chatMoreSteps": {
-    "description": "时间轴上合并的一行展开后，前几项下面点开其余项的按钮。",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "chatOmittedLines": "省略中间 {lines} 行",
   "@chatOmittedLines": {
     "description": "改动预览头尾之间的一行，说明中间省掉了多少行。",
@@ -284,15 +266,6 @@
   "chatDiffPlaces": "{count} 处改动",
   "@chatDiffPlaces": {
     "description": "整页看改动时顶栏副标题里的改动处数。",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "chatMoreChanges": "还有 {count} 处改动，展开查看",
-  "@chatMoreChanges": {
-    "description": "改文件卡片收起时下面的链接：还有几处改动没显示。",
     "placeholders": {
       "count": {
         "type": "int"
@@ -1368,6 +1341,18 @@
   "composerTotals": "本对话累计",
   "@composerTotals": {
     "description": "用量对话框的一节：本对话累计用了多少。"
+  },
+  "composerTurnDuration": "用时",
+  "@composerTurnDuration": {
+    "description": "单轮统计浮卡的一行：这一轮总共耗时。"
+  },
+  "composerViewAllUsage": "查看全部用量",
+  "@composerViewAllUsage": {
+    "description": "单轮统计浮卡底部的入口按钮：打开完整用量面板。"
+  },
+  "composerTurnStatsAction": "查看本轮性能详情",
+  "@composerTurnStatsAction": {
+    "description": "回答底栏性能读数胶囊的读屏操作说明。"
   },
   "composerTurnCount": "{count} 轮",
   "@composerTurnCount": {

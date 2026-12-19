@@ -187,16 +187,14 @@ class ChatCoreImagesTest : ComposeUiTest() {
         assertEquals(ref, fetched.str("ref"))
     }
 
-    @Test fun chatShowsOnlyAnswerImageUntilStepOpens() = checkStepImages(expandedByDefault = false)
+    @Test fun chatShowsOnlyAnswerImageUntilStepOpens() = checkStepImages(live = false)
+
+    @Test fun liveWorkGroupShowsOnlyAnswerImageUntilStepOpens() = checkStepImages(live = true)
 
     @Test
-    fun subagentShowsOnlyAnswerImageUntilStepOpens() = checkStepImages(expandedByDefault = true)
+    fun launchStepKeepsImagesAndSubagentNavigation() = checkStepImages(live = false, launch = true)
 
-    @Test
-    fun launchStepKeepsImagesAndSubagentNavigation() =
-        checkStepImages(expandedByDefault = false, launch = true)
-
-    private fun checkStepImages(expandedByDefault: Boolean, launch: Boolean = false) {
+    private fun checkStepImages(live: Boolean, launch: Boolean = false) {
         val runtime = Fixtures.readyRuntime(app)
         var opened: String? = null
         val step =
@@ -224,8 +222,8 @@ class ChatCoreImagesTest : ComposeUiTest() {
                     Column(Modifier.width(220.dp)) {
                         WorkGroup(
                             WorkItem("w1", listOf(step)),
-                            expandedByDefault = expandedByDefault,
                             onOpenSubagent = { opened = it },
+                            live = live,
                         )
                         AnswerBlock(answer, remember { StreamingMarkdownStateCache() })
                     }
@@ -235,7 +233,7 @@ class ChatCoreImagesTest : ComposeUiTest() {
         val images = compose.onAllNodesWithContentDescription(Strings.chatImage())
         awaitPicture()
         images.assertCountEquals(1)
-        if (!expandedByDefault) {
+        if (!live) {
             compose.onNodeWithText(CoreStrings.chatSummaryTools(1)).performClick()
             images.assertCountEquals(1)
         }
@@ -253,11 +251,8 @@ class ChatCoreImagesTest : ComposeUiTest() {
         images.assertCountEquals(1)
     }
 
-    @Test fun editImagesStayInsideStep() = checkEditImages(false)
-
-    @Test fun editImagesStayInsideFilePreview() = checkEditImages(true)
-
-    private fun checkEditImages(preview: Boolean) {
+    @Test
+    fun editImagesStayInsideStep() {
         val runtime = Fixtures.readyRuntime(app)
         val step =
             ToolStep(
@@ -273,21 +268,12 @@ class ChatCoreImagesTest : ComposeUiTest() {
         compose.setContent {
             ProvideAppModules(runtime) {
                 ZetaTheme {
-                    if (preview) {
-                        FileChangeCard(
-                            diff = step.diff!!,
-                            header = true,
-                            images = step.images,
-                            stepId = step.id,
-                        )
-                    } else {
-                        WorkStepRow(step, null)
-                    }
+                    WorkStepRow(step, null)
                 }
             }
         }
         val images = compose.onAllNodesWithContentDescription(Strings.chatImage())
-        val header = compose.onNodeWithText(if (preview) "a.png" else "编辑图片")
+        val header = compose.onNodeWithText("编辑图片")
         images.assertCountEquals(0)
         header.performClick()
         awaitPicture()

@@ -323,20 +323,6 @@ object Strings {
     fun chatFailed(): String = catalog.say("chatFailed")
 
     /**
-     * 「前面还有 {count} 步」
-     *
-     * 工作组在跑、自动展开时只列最近几行，顶上这一行点开看全部。
-     */
-    fun chatEarlierSteps(count: Int): String = catalog.say("chatEarlierSteps", mapOf("count" to count))
-
-    /**
-     * 「另外 {count} 项」
-     *
-     * 时间轴上合并的一行展开后，前几项下面点开其余项的按钮。
-     */
-    fun chatMoreSteps(count: Int): String = catalog.say("chatMoreSteps", mapOf("count" to count))
-
-    /**
      * 「省略中间 {lines} 行」
      *
      * 改动预览头尾之间的一行，说明中间省掉了多少行。
@@ -370,13 +356,6 @@ object Strings {
      * 整页看改动时顶栏副标题里的改动处数。
      */
     fun chatDiffPlaces(count: Int): String = catalog.say("chatDiffPlaces", mapOf("count" to count))
-
-    /**
-     * 「还有 {count} 处改动，展开查看」
-     *
-     * 改文件卡片收起时下面的链接：还有几处改动没显示。
-     */
-    fun chatMoreChanges(count: Int): String = catalog.say("chatMoreChanges", mapOf("count" to count))
 
     /**
      * 「内容过长，记录仅保留了前半部分，对比仅显示至截断处」
@@ -1742,6 +1721,27 @@ object Strings {
      * 用量对话框的一节：本对话累计用了多少。
      */
     fun composerTotals(): String = catalog.say("composerTotals")
+
+    /**
+     * 「用时」
+     *
+     * 单轮统计浮卡的一行：这一轮总共耗时。
+     */
+    fun composerTurnDuration(): String = catalog.say("composerTurnDuration")
+
+    /**
+     * 「查看全部用量」
+     *
+     * 单轮统计浮卡底部的入口按钮：打开完整用量面板。
+     */
+    fun composerViewAllUsage(): String = catalog.say("composerViewAllUsage")
+
+    /**
+     * 「查看本轮性能详情」
+     *
+     * 回答底栏性能读数胶囊的读屏操作说明。
+     */
+    fun composerTurnStatsAction(): String = catalog.say("composerTurnStatsAction")
 
     /**
      * 「{count} 轮」

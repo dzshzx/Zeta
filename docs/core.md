@@ -17,6 +17,7 @@ RPC 方法、参数结构与状态机以源码为准（`helper/corehandlers.go`�
 - **协同成员的身份取自协调者交办的原话**（`helper/agystore/swarm_identity.go`）：`identity` 原样下发，`kind` 只决定头像画哪种；读不出时身份留空、按普通成员画，不按名字猜。
 - **主机级配置（`system.settings` / `system.set_settings` / `system.settings_watch`）**：归属某台主机的配置（`default_harness`、`auto_title`、`auto_compact_percent`、`default_cwd`、`idle_minutes`）统一存放在该主机 `~/.config/<ZETA_NAME>/settings.json`，由核心在起进程与生成标题时直接生效并经 `system.settings_watch` 实时推送给所有已连接端；修改时支持 `if_unset` 仅填未显式设过项（用于旧客户端首次上迁）。`autoCompactEnabled` 直接读写 `~/.claude/settings.json`，各端不另存副本。
 - **工具描述排序唯一来源**：`helper/harnessdef.Infos` 按 `names.title` 字母序排列并经 `system.harnesses` 下发，两端照此顺序展示；`harnessdef.All` 保持原序以决定钩子认领与默认推荐。
+- **用量计时与提示种类码**：Claude 原生流式计时仅在 `content_block_start` 直接携带正文/思考文本或首个非空 `text_delta`/`thinking_delta`/`input_json_delta` 到达时记录 TTFT（空 `tool_use` 块头不抢先计时）；`usage.turn_stats` 按稳定 `turn_id` 下发全量轮次预格式化读数，`usage.turns` 截断保留最近 50 轮结构化明细（含 `turn_id`/`ttft`/`speed`），客户端查不到对应 `turns` 项时回退展示 `turn_stats` 文本。`NoticeItem` 种类码（如 `noticeCompacted*`、`noticeHookContext`）在核心侧与 `core/ChatModels.kt` 的 `NoticeCode` 集中定义，UI 层不裸写字符串。
 
 ## 侧栏会话顺序
 

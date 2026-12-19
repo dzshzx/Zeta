@@ -238,11 +238,13 @@ fun pingPong(elapsed: Long, halfMs: Int, from: Float, to: Float, delayMs: Int = 
 
 private const val SweepMs = 1_600
 
-/** 一行文字上自左向右扫过的高光 [highlight]，表示这件事正在进行；只给单行文字用，离屏层就这一行大。同屏几行同相位，跟共用时钟走，不每帧重画。 */
+/**
+ * 一行文字上自左向右扫过的高光 [highlight]，表示这件事正在进行；只给单行文字用，离屏层就这一行大。同屏几行同相位，跟慢速共用时钟（10 fps）走，不把整窗时钟拉高到 20 fps。
+ */
 @Composable
 fun Modifier.sweeping(active: Boolean, highlight: Color): Modifier {
     if (!active) return this
-    val clock = rememberIndicatorClock(IndicatorPace.Fast)
+    val clock = rememberIndicatorClock(IndicatorPace.Slow)
     return graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
         .drawWithContent {
             drawContent()

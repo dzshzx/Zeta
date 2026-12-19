@@ -60,17 +60,18 @@ func TestFormatSpeedAndTTFT(t *testing.T) {
 		want string
 	}{
 		{"zh-Hans", -1, ""},
-		{"zh-Hans", 0, "0 秒"},
-		{"zh-Hans", 45, "0 秒"},
-		{"zh-Hans", 80, "0.1 秒"},
+		{"zh-Hans", 0, "0 ms"},
+		{"zh-Hans", 45, "45 ms"},
+		{"zh-Hans", 99, "99 ms"},
+		{"zh-Hans", 100, "0.1 秒"},
 		{"zh-Hans", 820, "0.8 秒"},
 		{"zh-Hans", 1250, "1.3 秒"},
 		{"zh-Hans", 5000, "5 秒"},
 		{"zh-Hans", 59949, "59.9 秒"},
 		{"zh-Hans", 59950, "1 分 00 秒"},
 		{"zh-Hans", 65000, "1 分 05 秒"},
-		{"en", 45, "0 s"},
-		{"en", 80, "0.1 s"},
+		{"en", 45, "45 ms"},
+		{"en", 100, "0.1 s"},
 		{"en", 820, "0.8 s"},
 		{"en", 5000, "5 s"},
 		{"en", 65000, "1 min 05 s"},
@@ -214,4 +215,20 @@ func TestExternalTimingCodexAndAgyAggregation(t *testing.T) {
 	if fin.Turns[0].TokensPerSecond() == nil || math.Abs(*fin.Turns[0].TokensPerSecond()-50) > 0.01 {
 		t.Fatalf("agy turn tps = %v, want 50", fin.Turns[0].TokensPerSecond())
 	}
+}
+
+func TestClaudeEmptyToolUseStartWaitsForFirstTokenDelta(t *testing.T) {
+	tr := New()
+	tr.MarkRequestStart(1000)
+	tr.ObserveAt([]byte(`{"type":"stream_event","event":{"type":"message_start","message":{"id":"m-tool"}}}`), 1200)
+	if tr.ObserveAt([]byte(`{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"tu1","name":"Bash"}}}`), 1500) {
+		t.Fatal("空的 tool_use content_block_start 不应提前记录首字延迟")
+	}
+	if got := tr.Snapshot(nil).AvgTTFTMs; got != nil {
+		t.Fatalf("空 tool_use 块头后不应有 TTFT，实际 %v", *got)
+	}
+	if !tr.ObserveAt([]byte(`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"input_json_delta","partial_json":"{\"cmd\":\"ls\"}"}}}`), 1900) {
+		t.Fatal("首个非空 input_json_delta 应触发首字延迟记录")
+	}
+	eqPtr(t, "tool input delta ttft", tr.Snapshot(nil).AvgTTFTMs, 900)
 }

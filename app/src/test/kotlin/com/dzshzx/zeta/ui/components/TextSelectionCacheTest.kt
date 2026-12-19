@@ -378,7 +378,7 @@ class TextSelectionCacheTest : ComposeUiTest() {
                             state = listState,
                             modifier = Modifier.fillMaxSize().testTag("diff-list"),
                         ) {
-                            item { FileChangeCard(diff = diff, header = false) }
+                            item { FileChangeCard(diff = diff) }
                         }
                     }
                 }

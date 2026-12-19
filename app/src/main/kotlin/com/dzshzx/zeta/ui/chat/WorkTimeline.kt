@@ -35,8 +35,10 @@ import com.dzshzx.zeta.ui.components.miuix.FoldHeaderRow
 import com.dzshzx.zeta.ui.components.miuix.NestedBulletGutter
 import com.dzshzx.zeta.ui.components.miuix.StepGutter
 import com.dzshzx.zeta.ui.components.miuix.StepGutterGap
+import com.dzshzx.zeta.ui.components.miuix.StepRailWidth
 import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
 import com.dzshzx.zeta.ui.components.miuix.stepLineHeight
+import com.dzshzx.zeta.ui.components.miuix.stepRailGap
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -228,7 +230,7 @@ internal fun WorkTimeline(
         rows.forEachIndexed { index, row ->
             key(row.id.ifEmpty { index }) {
                 TimelineNode(
-                    above = true,
+                    above = index > 0,
                     below = index < rows.lastIndex,
                     halo = if (row.merged) row.highlighted else row.steps.first().highlighted(),
                 ) {
@@ -259,13 +261,12 @@ internal fun WorkTimeline(
 internal fun WorkStep.highlighted(): Boolean =
     running || (this is ToolStep && status == ToolStatus.Failed)
 
-/** 给一行画上下两段竖线，在图标处断开（[icon] 为假时连着画下来）；图标的位置由标题首行定（[stepLineHeight]），和下面展开了多少无关。 */
+/** 给一行画上下两段竖线，在图标处断开；图标的位置由标题首行定（[stepLineHeight]），线宽与断口半径由 `FoldHeader.kt` 统一定义，和下面展开了多少无关。 */
 @Composable
 internal fun TimelineNode(
     above: Boolean,
     below: Boolean,
     halo: Boolean = false,
-    icon: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val color = rememberWorkInk().rail
@@ -273,13 +274,12 @@ internal fun TimelineNode(
     Box(
         Modifier.fillMaxWidth().drawBehind {
             val x = StepGutter.toPx() / 2
-            val width = 1.dp.toPx()
+            val width = StepRailWidth.toPx()
             fun rail(from: Float, to: Float) {
                 if (to > from)
                     drawLine(color, Offset(x, from), Offset(x, to), width, StrokeCap.Round)
             }
-            if (!icon) return@drawBehind rail(0f, size.height)
-            val gap = (if (halo) 11.5.dp else 10.25.dp).toPx()
+            val gap = stepRailGap(halo).toPx()
             if (above) rail(0f, center.toPx() - gap)
             if (below) rail(center.toPx() + gap, size.height)
         },
@@ -317,9 +317,6 @@ private fun MergedStepRow(
                 level = FoldHeaderLevel.Step,
                 active = running != null,
                 hint = hint,
-                hintColor =
-                    if (running == null && failed > 0) MiuixTheme.colorScheme.error
-                    else Color.Unspecified,
                 halo = row.highlighted,
                 iconTint =
                     if (running == null && failed > 0) MiuixTheme.colorScheme.error

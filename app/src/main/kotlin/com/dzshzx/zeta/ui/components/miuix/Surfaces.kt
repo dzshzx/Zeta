@@ -66,25 +66,23 @@ private fun nestedBlockColor(): Color {
 
 private val NestedBlockShape: Shape = SquircleShape(NestedBlockCorner)
 
-private val PageBlockShape: Shape = SquircleShape(10.dp)
-
 /** 卡片里再圈一块（等宽块、文件改动、Markdown 代码块）：12dp 硬件圆角（[NestedBlockCorner]）、[nestedBlockColor] 的底，不描边。 */
 @Composable
 fun Modifier.nestedBlock(): Modifier = clip(NestedBlockShape).background(nestedBlockColor())
 
-/** 直接在页面底色上的一块：输出、对比用卡片色的实底（[outlined] 为假），命令这类输入用页面底色描一圈细边；10dp 紧凑圆角。 */
+/** 直接在页面底色上的一块：输出、对比用卡片色的实底（[outlined] 为假），命令这类输入用页面底色描一圈细边；复用 [NestedBlockCorner]（12dp）圆角。 */
 @Composable
 fun Modifier.pageBlock(outlined: Boolean = false): Modifier =
     if (outlined) {
-        clip(PageBlockShape)
+        clip(NestedBlockShape)
             .background(baseSurfaceColor())
             .border(
                 0.5.dp,
                 MiuixTheme.colorScheme.outline.copy(alpha = 0.5f),
-                PageBlockShape,
+                NestedBlockShape,
             )
     } else {
-        clip(PageBlockShape).background(cardSurfaceColor())
+        clip(NestedBlockShape).background(cardSurfaceColor())
     }
 
 @Composable @ReadOnlyComposable fun floatSurfaceColor(): Color = cardSurfaceColor()

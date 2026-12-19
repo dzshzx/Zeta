@@ -415,6 +415,8 @@ func (t *Tracker) observeClaudeStreamTiming(ev *streamEventPayload, now int64) b
 			t.claudeStep.msgID = ev.Message.ID
 		}
 	case "content_block_start":
+		// 仅在块头已直接携带正文/思考文本时记首字；空的 tool_use 块头不含生成参数，
+		// 等后续首个非空 input_json_delta / text_delta / thinking_delta 到达再记首字。
 		b := &ev.ContentBlock
 		if b.Text || b.Thinking {
 			return t.recordClaudeToken(now)

@@ -2,14 +2,8 @@ package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,7 +11,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -45,11 +38,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -87,10 +77,9 @@ import com.dzshzx.zeta.ui.components.StatusDotLabel
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.WatchWhileStarted
-import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.copyText
-import com.dzshzx.zeta.ui.components.isDark
-import com.dzshzx.zeta.ui.components.miuix.Chevron
+import com.dzshzx.zeta.ui.components.foldEnter
+import com.dzshzx.zeta.ui.components.foldExit
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
 import com.dzshzx.zeta.ui.components.miuix.FoldBlock
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
@@ -105,20 +94,15 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.MonoBlock
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
-import com.dzshzx.zeta.ui.components.miuix.StepGutter
-import com.dzshzx.zeta.ui.components.miuix.StepGutterGap
+import com.dzshzx.zeta.ui.components.miuix.StatusTag
 import com.dzshzx.zeta.ui.components.miuix.TypingIndicator
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
-import com.dzshzx.zeta.ui.components.miuix.stepLineHeight
 import com.dzshzx.zeta.ui.components.rememberNow
-import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.components.statusTextColor
-import com.dzshzx.zeta.ui.components.sweeping
-import com.dzshzx.zeta.ui.components.tintFill
 import com.dzshzx.zeta.ui.components.userBubble
 import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.markdown.FindableText
@@ -443,10 +427,8 @@ fun DiscardFinishedMarkdownStates(
     LaunchedEffect(cache, streamingIds) { cache.discardWhenUnused(streamingIds) }
 }
 
-private val AnswerActionsEnter =
-    fadeIn(tween(160)) + expandVertically(tween(160), expandFrom = Alignment.Top)
-private val AnswerActionsExit =
-    fadeOut(tween(120)) + shrinkVertically(tween(120), shrinkTowards = Alignment.Top)
+private val AnswerActionsEnter = foldEnter(expandFrom = Alignment.Top)
+private val AnswerActionsExit = foldExit(shrinkTowards = Alignment.Top)
 
 @Composable
 fun AnswerBlock(
@@ -584,14 +566,6 @@ private fun AnswerImageGroups(groups: List<List<ImageRef>>) {
     }
 }
 
-private val CompactionNoticeCodes =
-    setOf(
-        "noticeCompacted",
-        "noticeAutoCompacted",
-        "noticeCompactedFrom",
-        "noticeAutoCompactedFrom",
-    )
-
 @Composable
 fun NoticeRow(
     item: NoticeItem,
@@ -600,7 +574,7 @@ fun NoticeRow(
     cardInset: Dp = LocalChatItemInsets.current.card,
 ) {
     val colors = MiuixTheme.colorScheme
-    if (item.error || item.code == "noticeHookContext") {
+    if (item.error || item.isHookContext) {
         val horizontal = if (item.error) cardInset else inset
         TextSelectionContainer(
             modifier = modifier.fillMaxWidth().padding(horizontal = horizontal, vertical = 6.dp),
@@ -612,7 +586,7 @@ fun NoticeRow(
                     modifier = Modifier.fillMaxWidth(),
                 )
         }
-    } else if (item.code in CompactionNoticeCodes) {
+    } else if (item.isCompaction) {
         Box(
             modifier = modifier.fillMaxWidth().padding(horizontal = inset, vertical = 8.dp),
             contentAlignment = Alignment.Center,
@@ -627,7 +601,7 @@ fun NoticeRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Icon(
-                    imageVector = ZetaIcons.Compress,
+                    imageVector = ZetaIcons.CompactContext,
                     contentDescription = null,
                     modifier = Modifier.size(13.dp),
                     tint = colors.onSurfaceVariantSummary,
@@ -686,7 +660,6 @@ fun WorkCard(
 fun WorkGroup(
     item: WorkItem,
     modifier: Modifier = Modifier,
-    expandedByDefault: Boolean = false,
     onOpenSubagent: ((String) -> Unit)? = null,
     inset: Dp = LocalChatItemInsets.current.card,
     liveThinkingText: ((ThinkingStep) -> String)? = null,
@@ -694,7 +667,7 @@ fun WorkGroup(
 ) {
     // 没点过时跟着进展走：这一轮还在这一组里干活时展开，开始回答就收起。直接在组合里推出来，和回答出现落在同一帧
     var chosen by rememberSaveable(item.id) { mutableStateOf<Boolean?>(null) }
-    val expanded = chosen ?: (expandedByDefault || live)
+    val expanded = chosen ?: live
     val folds = rememberWorkFolds(item.id)
     val running = item.steps.lastOrNull { it.running }
     val toolCount = item.steps.count { it is ToolStep }
@@ -743,7 +716,7 @@ fun WorkGroup(
     }
 }
 
-/** 工作组的一行摘要：图标和灰字，箭头紧跟在后面；在跑时是当前这一步的蓝色图标，后面带用时。 */
+/** 工作组的一行摘要：复用 [FoldHeaderRow]（Step 级）保持与时间轴一致的槽宽、首行高度、运行态高亮与扫光。 */
 @Composable
 private fun WorkSummaryRow(
     title: String,
@@ -752,45 +725,16 @@ private fun WorkSummaryRow(
     expanded: Boolean?,
     onToggle: () -> Unit,
 ) {
-    val ink = rememberWorkInk()
-    val press =
-        if (expanded == null) Modifier
-        else
-            Modifier.clip(SquircleShape(ZetaCorner.Control))
-                .clickable(
-                    onClickLabel = if (expanded) Strings.chatCollapse() else Strings.chatExpand(),
-                    onClick = onToggle,
-                )
-    Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = stepLineHeight()).then(press),
-        verticalAlignment = Alignment.CenterVertically,
+    FoldHeaderRow(
+        icon = icon,
+        title = title,
+        expanded = expanded,
+        onClick = if (expanded != null) onToggle else null,
+        level = FoldHeaderLevel.Step,
+        active = running != null,
+        fillTitle = false,
     ) {
-        Box(Modifier.width(StepGutter), contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(14.5.dp),
-                tint = if (running != null) MiuixTheme.colorScheme.primary else ink.icon,
-            )
-        }
-        Spacer(Modifier.width(StepGutterGap))
-        Text(
-            text = title,
-            style = MiuixTheme.textStyles.body2.copy(fontSize = 13.5.sp),
-            color = ink.muted,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false).sweeping(running != null, ink.sweep),
-        )
         if (running != null) StepElapsedLabel(running)
-        if (expanded != null) {
-            Chevron(
-                expanded = expanded,
-                modifier = Modifier.padding(start = 4.dp, end = 4.dp),
-                size = FoldHeaderLevel.Step.chevron,
-                tint = ink.chevron,
-            )
-        }
     }
 }
 
@@ -995,7 +939,7 @@ internal fun WorkStepRow(
             LinkText(Strings.chatViewSubagentSteps(), onClick = { subagent(step.id) })
         }
         if (shownTail.value && step is ThinkingStep) {
-            ThinkingTail(step, liveThinkingText ?: { it.text })
+            ThinkingTail(step, liveThinkingText ?: { it.text }, backdrop = place.backdrop())
         } else if (step is ToolStep && step.look.act == "run") {
             CommandDetail(step, detail, rememberToolDetailData(step, load = expanded), place)
         } else if (detail.isNotBlank()) {
@@ -1184,15 +1128,12 @@ private fun WorkStepHeaderRow(
 ) {
     val tool = step as? ToolStep
     val outcome = tool?.outcomeSaid().orEmpty()
-    val failed = tool?.status == ToolStatus.Failed
     FoldHeaderRow(
         icon = summary.icon.takeIf { place != StepPlace.Nested },
         title = place.stepTitle(summary.title, tool?.filePath.orEmpty()),
         hint = tool?.let(place::stepHint).orEmpty(),
         hintFromEnd = outcome.isEmpty() && !tool?.filePath.isNullOrEmpty(),
         hintMono = tool?.look?.act == "run" && tool.resultCode.isEmpty(),
-        hintColor =
-            if (failed && outcome.isNotEmpty()) MiuixTheme.colorScheme.error else Color.Unspecified,
         halo = place == StepPlace.Timeline && step.highlighted(),
         bullet = place == StepPlace.Nested,
         iconTint = place.iconTint(step),
@@ -1248,9 +1189,9 @@ internal fun ToolStatusTrail(step: WorkStep, place: StepPlace) {
     val tool = step as? ToolStep
     if (tool?.status != ToolStatus.Failed) return StepElapsedLabel(step)
     val elapsed = rememberStepElapsed(tool)
-    val exitCode = tool.look.exitCode?.takeIf { it != 0 }
+    val exitCode = tool.look.exitCode
     if (exitCode != null) {
-        ExitCodePill(exitCode, Modifier.padding(start = 8.dp))
+        StatusTag(Strings.chatExitCode(exitCode), StatusTone.Error, Modifier.padding(start = 8.dp))
         if (elapsed != null) ElapsedText(elapsed)
         return
     }
@@ -1264,47 +1205,16 @@ internal fun ToolStatusTrail(step: WorkStep, place: StepPlace) {
         return
     }
     if (tool.outcomeSaid().isEmpty()) {
-        // 原因已经用红字写在标题下面，行尾不再重复「失败」
+        // 没有展开原因时在行尾用简短状态词点出失败；有原因时图标与红晕已标出失败，不重复写
         Text(
             text = Strings.chatFailed(),
             style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp),
-            color = MiuixTheme.colorScheme.error,
+            color = statusTextColor(StatusTone.Error),
             maxLines = 1,
             modifier = Modifier.padding(start = 8.dp),
         )
     }
     if (elapsed != null) ElapsedText(elapsed)
-}
-
-@Composable
-internal fun ExitCodePill(code: Int, modifier: Modifier = Modifier) {
-    val colors = MiuixTheme.colorScheme
-    Box(
-        modifier =
-            modifier
-                .background(
-                    colors.tintFill(
-                        statusColor(StatusTone.Error),
-                        if (colors.isDark) 0.18f else 0.11f,
-                    ),
-                    CircleShape,
-                )
-                .padding(horizontal = 7.dp, vertical = 2.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = Strings.chatExitCode(code),
-            style =
-                MiuixTheme.textStyles.footnote2.copy(
-                    fontSize = 11.sp,
-                    lineHeight = 14.sp,
-                    fontWeight = ZetaFontWeight.Label,
-                    fontFeatureSettings = "tnum",
-                ),
-            color = statusTextColor(StatusTone.Error),
-            maxLines = 1,
-        )
-    }
 }
 
 @Composable
@@ -1348,35 +1258,35 @@ private fun CommandDetail(step: ToolStep, detail: String, data: ToolDetailData?,
 
 private const val ThinkingTailLines = 4
 
-/** 正在想的内容只露最后几行：底端对齐，超出的从顶上裁掉，裁口用透明 alpha 遮罩渐隐以适配任意底色。高度封顶，想得再多也不推着页面往上跑。 */
+/** 正在想的内容只露最后几行：底端对齐，超出的从顶上裁掉，裁口用已知实底色 [backdrop] 主画布渐变覆盖渐隐（跳过 `saveLayer`）。高度封顶，想得再多也不推着页面往上跑。 */
 @Composable
-private fun ThinkingTail(step: ThinkingStep, text: (ThinkingStep) -> String) {
+private fun ThinkingTail(
+    step: ThinkingStep,
+    text: (ThinkingStep) -> String,
+    backdrop: Color,
+) {
     val state = remember(step.id) { StreamingMarkdownState() }
     DisposableEffect(state) {
         state.attachContent()
         onDispose { state.detachContent() }
     }
-    val maxHeight = with(LocalDensity.current) { 19.sp.toDp() } * ThinkingTailLines
+    val lineHeight = rememberMarkdownStyle(MarkdownTone.Thinking).body.lineHeight
+    val maxHeight = with(LocalDensity.current) { lineHeight.toDp() } * ThinkingTailLines
     Box(
-        Modifier.fillMaxWidth()
-            .heightIn(max = maxHeight)
-            .clipToBounds()
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .drawWithContent {
-                drawContent()
-                if (size.height >= maxHeight.toPx() - 1f) {
-                    val fade = size.height * 0.4f
-                    drawRect(
-                        Brush.verticalGradient(
-                            0f to Color.Transparent,
-                            1f to Color.Black,
-                            endY = fade,
-                        ),
-                        size = Size(size.width, fade),
-                        blendMode = BlendMode.DstIn,
-                    )
-                }
-            },
+        Modifier.fillMaxWidth().heightIn(max = maxHeight).clipToBounds().drawWithContent {
+            drawContent()
+            if (size.height >= maxHeight.toPx() - 1f) {
+                val fade = size.height * 0.4f
+                drawRect(
+                    Brush.verticalGradient(
+                        0f to backdrop,
+                        1f to backdrop.copy(alpha = 0f),
+                        endY = fade,
+                    ),
+                    size = Size(size.width, fade),
+                )
+            }
+        },
     ) {
         Box(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Bottom, unbounded = true)) {
             StreamingMarkdown(

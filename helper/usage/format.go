@@ -79,10 +79,13 @@ func FormatSpeed(tps float64) string {
 	return trimZeros(fixed(tps, 1)) + " tok/s"
 }
 
-// FormatTTFT 按界面语言格式化首字延迟：60 秒内统一按秒展示（留至多一位小数，整值去 .0），满 1 分钟起按分秒展示。
+// FormatTTFT 按界面语言格式化首字延迟：100ms 内写毫秒（避免极快响应四舍五入成 0 秒），60 秒内按秒留至多一位小数（整值去 .0），满 1 分钟起按分秒展示。
 func FormatTTFT(lang string, ms int64) string {
 	if ms < 0 {
 		return ""
+	}
+	if ms < 100 {
+		return strconv.FormatInt(ms, 10) + " ms"
 	}
 	if ms < 59_950 {
 		return locales.M("elapsedSeconds", "s", trimZeros(fixed(float64(ms)/1000, 1))).In(lang)
