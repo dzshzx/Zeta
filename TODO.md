@@ -42,9 +42,6 @@
 - [ ] **确认是否重新开放 Antigravity 的上下文自动压缩阈值设置。**（起点 `helper/agybridge/compactwindow.go`）
 - [ ] **统一 Antigravity 与 Claude Code 在实时与历史中的 hook 附加上下文显示、指纹去重与 `!` 首条提示位置。** [docs/task/26-12-07-hook-context-consistency.md](docs/task/26-12-07-hook-context-consistency.md)
 - [ ] **为工作流页在中枢拆分独立的扩展订阅目标，避免执行树看板与工作流页互拖 `watched_rev` 刷新。**（起点 `hub/chat/watch.go`）
-- [ ] **在 `codexstore` 内维护内存级父子路径索引以省去删会话时的磁盘回溯，并让 `Env.ForgetSession` 同步清理 Agy 与 Claude 缓存。**（起点 `helper/internal/harness/env.go`）
-- [ ] **为 `codexstore` 已缓存的 `.jsonl.zst` 子线程读取补充直返解析结果路径，避免命中缓存时仍做全文拷贝与二次校验。**（起点 `helper/codexstore/subagent.go`）
-- [ ] **`codexbridge` 在开轮时透出原生 `turn_id` 生命周期事件，由 `conv` 直接绑定用户消息轮次标识并移除经 `usage.Tracker` 反向回传。**（起点 `helper/codexbridge/stream.go`）
 
 ### 跨端界面、侧栏与交互
 
