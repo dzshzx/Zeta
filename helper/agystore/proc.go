@@ -119,7 +119,7 @@ func ReadCmdline(pid int) []string {
 	return fsutil.ProcCmdline(pid)
 }
 
-// globalValueFlags 是 agy 子命令前可以出现、且值可能写成下一个参数的全局参数（agy 1.6.0 的 agy --help）。
+// globalValueFlags 是 agy 子命令前可以出现、且值可能写成下一个参数的全局参数（agy 1.6.0 / 1.6.1 的 agy --help）。
 var globalValueFlags = map[string]bool{
 	"--add-dir": true, "--agent": true, "--conversation": true, "--resume": true, "-r": true, "--effort": true,
 	"--hub-port": true, "--input-format": true, "--json-schema": true, "--log-file": true, "--mode": true,
@@ -203,18 +203,40 @@ func IsAgySessionCmdline(argv []string) bool {
 			return false
 		}
 	}
-	switch sub, _ := agySubcommand(argv); sub {
+	switch sub, at := agySubcommand(argv); sub {
 	case "agent", "agents", "changelog", "conversations", "help", "install", "login", "logout", "mcp", "mic-serve",
 		"models", "plugin", "plugins", "server", "update", "usage":
 		return false
 	case "acp":
 		return !slices.Contains(argv[1:], "--login")
+	case "remote-control":
+		// 远程控制的常驻进程（run / start）不会随换号重启，算作还在运行的 agy；
+		// status / stop / pair / unpair（1.6.1 新增）及帮助参数是短命令。
+		return isRemoteControlDaemon(argv[at+1:])
 	}
 	// -p、--print、--prompt 是单次调用，答完就退出（agy --help）
 	return !slices.ContainsFunc(argv[1:], func(arg string) bool {
 		name, _, _ := strings.Cut(arg, "=")
 		return name == "-p" || name == "--print" || name == "--prompt"
 	})
+}
+
+func isRemoteControlDaemon(rest []string) bool {
+	for _, arg := range rest {
+		if arg == "--help" || arg == "-h" {
+			return false
+		}
+		if strings.HasPrefix(arg, "-") {
+			continue
+		}
+		switch arg {
+		case "status", "stop", "pair", "unpair":
+			return false
+		default:
+			return true
+		}
+	}
+	return true
 }
 
 func isHostRunFor(argv []string, harness string) bool {

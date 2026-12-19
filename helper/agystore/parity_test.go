@@ -91,8 +91,14 @@ func TestIsAgySessionCmdline(t *testing.T) {
 		{[]string{"agy", "--log-file", "/l", "usage", "--json"}, false},
 		{[]string{"agy", "conversations", "list"}, false},
 		{[]string{"/b/agy", "--bg-updater", "--app_data_dir=antigravity-cli", "--gemini_dir=.gemini"}, false},
-		// 远程控制的常驻进程不会随换号重启，算作还在运行的 agy
+		// 远程控制的常驻进程不会随换号重启，算作还在运行的 agy；status/stop/pair/unpair（1.6.1）是短命令
 		{[]string{"agy", "remote-control", "run"}, true},
+		{[]string{"agy", "remote-control", "start"}, true},
+		{[]string{"agy", "remote-control", "status"}, false},
+		{[]string{"agy", "remote-control", "stop"}, false},
+		{[]string{"agy", "remote-control", "pair", "--no-qr"}, false},
+		{[]string{"agy", "remote-control", "unpair", "1"}, false},
+		{[]string{"agy", "remote-control", "--help"}, false},
 		// 全局参数的值和提问不是子命令
 		{[]string{"agy", "--add-dir", "server"}, true},
 		{[]string{"agy", "-i", "usage"}, true},
