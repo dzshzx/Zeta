@@ -4,9 +4,9 @@ import android.app.Application
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
+import com.dzshzx.zeta.core.hub.HubSessionDecoder
+import com.dzshzx.zeta.core.hub.wire.SessionWire
 import com.dzshzx.zeta.i18n.UiLanguage
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
@@ -59,25 +59,31 @@ class SessionListTest {
         )
 
     @Test
-    fun liveDefaultsToRunning() {
-        fun parsed(extra: String) =
-            sessionSummaryOf(
-                Json.parseToJsonElement("""{"id":"s1","file":"/f/s1.jsonl"$extra}""").jsonObject,
-                "r-1",
+    fun decodedSessionRespectsEndedAndCanEndFromHub() {
+        fun decoded(ended: Boolean, canEnd: Boolean) =
+            HubSessionDecoder.toSessionSummary(
+                SessionWire(
+                    backend = "r-1",
+                    id = "s1",
+                    file = "/f/s1.jsonl",
+                    ended = ended,
+                    canEnd = canEnd,
+                ),
             )!!
-        assertFalse(parsed(""","live":false""").live)
-        assertTrue(parsed(""","live":true""").live)
-        assertTrue(parsed("").live)
+        val ended = decoded(ended = true, canEnd = true)
+        assertFalse(ended.live)
+        assertFalse(ended.canEnd)
+        val shared = decoded(ended = false, canEnd = false)
+        assertTrue(shared.live)
+        assertFalse(shared.canEnd)
+        val running = decoded(ended = false, canEnd = true)
+        assertTrue(running.live)
+        assertTrue(running.canEnd)
     }
 
     @Test
     fun imageOnlyPreviewIsSaidInTheUiLanguage() {
-        val o =
-            Json.parseToJsonElement(
-                    """{"id":"s1","file":"/f/s1.jsonl","preview":"[图片]","preview_code":"previewImage"}""",
-                )
-                .jsonObject
-        val image = sessionSummaryOf(o, "r-1")!!
+        val image = summary("s1").copy(preview = "[图片]", previewCode = "previewImage")
         assertEquals("[图片]", image.shownPreview)
         UiLanguage.current = UiLanguage.ENGLISH
         try {

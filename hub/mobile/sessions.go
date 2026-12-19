@@ -2,6 +2,7 @@ package mobile
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 
@@ -153,11 +154,20 @@ type (
 		TargetPinned *bool       `json:"target_pinned,omitempty"`
 		Below        bool        `json:"below"`
 	}
+	lookupParams struct {
+		Backend string   `json:"backend"`
+		IDs     []string `json:"ids"`
+	}
 	lookupAnyParams struct {
 		ID               string `json:"id"`
 		PreferredBackend string `json:"preferred_backend,omitempty"`
 	}
 )
+
+// LookupSessionsReply 是 sessions.lookup 的应答：返回命中的中枢投影会话列表。
+type LookupSessionsReply struct {
+	Sessions []Session `json:"sessions"`
+}
 
 // LookupAnyReply 是 sessions.lookup_any 的应答：命中时 Found 为真并带 Session。
 type LookupAnyReply struct {
@@ -268,39 +278,23 @@ func init() {
 		}
 		return OKReply{OK: c.hub.Move(s, target, targetPinned, p.Below, c.failed(""))}, nil
 	})
+	blocking("sessions.lookup", func(c *Core, p lookupParams) (any, error) {
+		return c.lookupSessions(p.Backend, p.IDs)
+	})
 	blocking("sessions.lookup_any", func(c *Core, p lookupAnyParams) (any, error) {
 		return c.lookupAnySession(p.ID, p.PreferredBackend)
 	})
 }
 
-func (c *Core) lookupAnySession(id, preferredBackend string) (LookupAnyReply, error) {
-	if id == "" {
-		return LookupAnyReply{}, nil
-	}
-	var (
-		cached       hostlink.Session
-		cachedCanEnd bool
-		hit          bool
-		targets      []hub.RemoteSessionTarget
-	)
-	if !c.doOK(func() {
-		cached, hit, targets = c.hub.PrepareSessionLookup(id, preferredBackend)
-		if hit {
-			cachedCanEnd = c.hub.CanEndSession(cached)
-		}
-	}) {
-		return LookupAnyReply{}, errClosed
-	}
-	if hit {
-		sess := mobileSessionFromHostlink(cached)
-		sess.CanEnd = cachedCanEnd
-		return LookupAnyReply{Found: true, Session: &sess}, nil
-	}
-	if len(targets) == 0 {
-		return LookupAnyReply{}, nil
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), sessionLookupAnyTimeout)
-	defer cancel()
+func (c *Core) projectSession(s hostlink.Session) Session {
+	sess := mobileSessionFromHostlink(s)
+	sess.CanEnd = c.hub.CanEndSession(s)
+	sess.SessionLink = c.hub.RowLink(s)
+	return sess
+}
+
+func (c *Core) lookupContext(timeout time.Duration) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	go func() {
 		select {
 		case <-c.loopDone:
@@ -308,6 +302,107 @@ func (c *Core) lookupAnySession(id, preferredBackend string) (LookupAnyReply, er
 		case <-ctx.Done():
 		}
 	}()
+	return ctx, cancel
+}
+
+func (c *Core) lookupSessions(backend string, ids []string) (LookupSessionsReply, error) {
+	if backend == "" {
+		return LookupSessionsReply{}, errors.New("backend required")
+	}
+	clean := make([]string, 0, len(ids))
+	seen := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		if id == "" {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		clean = append(clean, id)
+	}
+	if len(clean) == 0 {
+		return LookupSessionsReply{Sessions: []Session{}}, nil
+	}
+	var (
+		byID      = make(map[string]Session, len(clean))
+		missing   []string
+		remote    *hub.Remote
+		remoteErr error
+	)
+	if !c.doOK(func() {
+		if !c.hub.Usable(backend) {
+			remoteErr = errors.New(c.hub.Unavailable(backend))
+			return
+		}
+		for _, id := range clean {
+			if s, ok := c.hub.Session(backend, id); ok && s.File != "" {
+				byID[id] = c.projectSession(s)
+			} else {
+				missing = append(missing, id)
+			}
+		}
+		if len(missing) > 0 {
+			remote, remoteErr = c.loopRemote(backend)
+		}
+	}) {
+		return LookupSessionsReply{}, errClosed
+	}
+	if remoteErr != nil {
+		return LookupSessionsReply{}, remoteErr
+	}
+	if len(missing) > 0 {
+		ctx, cancel := c.lookupContext(sessionLookupAnyTimeout)
+		defer cancel()
+		fetched, err := hub.LookupRemoteSessions(ctx, remote, backend, missing)
+		if err != nil {
+			return LookupSessionsReply{}, err
+		}
+		if len(fetched) > 0 {
+			if !c.doOK(func() {
+				for _, s := range fetched {
+					byID[s.ID] = c.projectSession(s)
+				}
+			}) {
+				return LookupSessionsReply{}, errClosed
+			}
+		}
+	}
+	out := make([]Session, 0, len(byID))
+	for _, id := range clean {
+		if s, ok := byID[id]; ok {
+			out = append(out, s)
+		}
+	}
+	return LookupSessionsReply{Sessions: out}, nil
+}
+
+func (c *Core) lookupAnySession(id, preferredBackend string) (LookupAnyReply, error) {
+	if id == "" {
+		return LookupAnyReply{}, nil
+	}
+	var (
+		projected Session
+		hit       bool
+		targets   []hub.RemoteSessionTarget
+	)
+	if !c.doOK(func() {
+		var cached hostlink.Session
+		cached, hit, targets = c.hub.PrepareSessionLookup(id, preferredBackend)
+		if hit {
+			projected = c.projectSession(cached)
+		}
+	}) {
+		return LookupAnyReply{}, errClosed
+	}
+	if hit {
+		return LookupAnyReply{Found: true, Session: &projected}, nil
+	}
+	if len(targets) == 0 {
+		return LookupAnyReply{}, nil
+	}
+	ctx, cancel := c.lookupContext(sessionLookupAnyTimeout)
+	defer cancel()
 	s, ok, err := hub.LookupSessionTargets(ctx, targets, id)
 	if err != nil {
 		return LookupAnyReply{}, err
@@ -315,9 +410,9 @@ func (c *Core) lookupAnySession(id, preferredBackend string) (LookupAnyReply, er
 	if !ok {
 		return LookupAnyReply{}, nil
 	}
-	sess := mobileSessionFromHostlink(s)
+	var sess Session
 	if !c.doOK(func() {
-		sess.CanEnd = c.hub.CanEndSession(s)
+		sess = c.projectSession(s)
 	}) {
 		return LookupAnyReply{}, errClosed
 	}

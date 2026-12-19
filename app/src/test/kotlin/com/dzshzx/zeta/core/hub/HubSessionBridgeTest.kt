@@ -15,6 +15,7 @@ import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.TestDeps
 import com.dzshzx.zeta.core.TestDir
 import com.dzshzx.zeta.core.ZetaRuntime
+import com.dzshzx.zeta.core.arr
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.encodeKey
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.objectList
@@ -37,6 +38,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -573,5 +575,56 @@ class HubSessionBridgeTest {
         val refs =
             endCall.params.objectList("sessions").map { "${it.str("backend")}/${it.str("id")}" }
         assertEquals(listOf("r-1/s-live1", "r-2/s-ext"), refs)
+    }
+
+    @Test
+    fun lookupSingleBackendReturnsProjectedFoundNotFoundAndFailed() {
+        val transport =
+            InMemoryHubTransport().onCall("sessions.lookup") { params ->
+                val ids = params.arr("ids").orEmpty().map { it.toString().trim('"') }
+                if ("s-boom" in ids) throw IllegalStateException("host offline")
+                val items = buildList {
+                    if ("s-shared" in ids) {
+                        add(
+                            """{"backend":"r-1","id":"s-shared","harness":"codex","file":"/home/u/s.jsonl","cwd":"/w","title":"共享","external":true,"can_end":false,"ended":false}""",
+                        )
+                    }
+                    if ("s-live" in ids) {
+                        add(
+                            """{"backend":"r-1","id":"s-live","harness":"claude","file":"/home/u/l.jsonl","cwd":"/w","title":"活跃","external":false,"can_end":true,"ended":false}""",
+                        )
+                    }
+                }
+                Json.parseToJsonElement("""{"sessions":[${items.joinToString(",")}]}""")
+            }
+        lateinit var bridge: HubBridge
+        val deviceSettings = DeviceSettingsStore(Settings.of(app), bridgeProvider = { bridge })
+        val sessionList = SessionList(deviceSettings)
+        val conversations =
+            ConversationStore(
+                deviceSettings = deviceSettings,
+                bridgeProvider = { bridge },
+                sessionListProvider = { sessionList },
+            )
+        bridge =
+            HubBridge(
+                    deviceSettings = deviceSettings,
+                    conversations = conversations,
+                    sessionList = sessionList,
+                ) {
+                    transport
+                }
+                .also(bridges::add)
+        sessionList.attachHubBridge(bridge)
+
+        val batch = sessionList.find(listOf("s-shared", "s-missing", "s-live"), "r-1")!!
+        assertEquals(listOf("s-shared", "s-live"), batch.map { it.id })
+        assertTrue(batch[0].live)
+        assertFalse(batch[0].canEnd)
+        assertTrue(batch[1].live)
+        assertTrue(batch[1].canEnd)
+
+        assertEquals(emptyList<SessionSummary>(), sessionList.find(listOf("s-missing"), "r-1"))
+        assertNull(sessionList.find(listOf("s-boom"), "r-1"))
     }
 }

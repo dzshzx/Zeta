@@ -755,19 +755,37 @@ func LookupSessionTargets(ctx context.Context, targets []RemoteSessionTarget, id
 
 // LookupRemoteSession 经已取到的远端核心句柄 r 向 backend 发起 sessions.lookup 查询单个会话 id，供界面后台 goroutine 调用。
 func LookupRemoteSession(ctx context.Context, r *Remote, backend, id string) (hostlink.Session, bool, error) {
-	if r == nil || backend == "" || id == "" {
+	if id == "" {
 		return hostlink.Session{}, false, nil
 	}
-	list, err := r.Core.LookupSessions(ctx, []string{id})
+	list, err := LookupRemoteSessions(ctx, r, backend, []string{id})
 	if err != nil {
 		return hostlink.Session{}, false, err
 	}
-	for _, sum := range list {
-		if sum.ID == id && sum.File != "" {
-			return sessionSummaryToHostlink(backend, sum), true, nil
+	for _, s := range list {
+		if s.ID == id {
+			return s, true, nil
 		}
 	}
 	return hostlink.Session{}, false, nil
+}
+
+// LookupRemoteSessions 经已取到的远端核心句柄 r 向 backend 批量发起 sessions.lookup 查询多个会话，供界面后台 goroutine 调用。
+func LookupRemoteSessions(ctx context.Context, r *Remote, backend string, ids []string) ([]hostlink.Session, error) {
+	if r == nil || backend == "" || len(ids) == 0 {
+		return nil, nil
+	}
+	list, err := r.Core.LookupSessions(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]hostlink.Session, 0, len(list))
+	for _, sum := range list {
+		if sum.ID != "" && sum.File != "" {
+			out = append(out, sessionSummaryToHostlink(backend, sum))
+		}
+	}
+	return out, nil
 }
 
 func sessionSummaryToHostlink(backend string, sum coreapi.SessionSummary) hostlink.Session {
