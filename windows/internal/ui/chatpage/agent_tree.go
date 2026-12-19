@@ -314,7 +314,7 @@ func (a *Page) agentTreeNodesCard(p *chatPane, nodes []chat.AgentTreeBoardNode, 
 						open = func() { a.openSubagent(p, n.ID) }
 					}
 					agentGroupRow("node/"+key, primary, statuses[i], key, float32(depth)*20, open, nil, func() {
-						agentTreeNodeLeft(n, primary, tag, secondary, models)
+						agentTreeNodeLeft(n, p.tool(), primary, tag, secondary, models)
 						agentGroupedTrailing(specs[i], now)
 					})
 				}
@@ -342,17 +342,17 @@ func (a *Page) agentTreeNodeRow(l *widget.List, p *chatPane, n chat.AgentTreeBoa
 		if indent > 0 {
 			ui.Row().Style(style.Padding(0, 0, 0, indent), style.Gap(16), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
 				agentAvatar(nodeID, 24)
-				agentTreeNodeLeft(n, primary, tag, secondary, modelLists)
+				agentTreeNodeLeft(n, p.tool(), primary, tag, secondary, modelLists)
 			})
 		} else {
 			agentAvatar(nodeID, 24)
-			agentTreeNodeLeft(n, primary, tag, secondary, modelLists)
+			agentTreeNodeLeft(n, p.tool(), primary, tag, secondary, modelLists)
 		}
 		a.agentTreeNodeRight(n, nodeID != "")
 	})
 }
 
-func agentTreeNodeLeft(n chat.AgentTreeBoardNode, primary, tag, secondary string, modelLists [][]chat.ModelOption) {
+func agentTreeNodeLeft(n chat.AgentTreeBoardNode, harness, primary, tag, secondary string, modelLists [][]chat.ModelOption) {
 	c := ui.Current()
 	k := widget.Of()
 	lang := c.Locale()
@@ -373,7 +373,7 @@ func agentTreeNodeLeft(n chat.AgentTreeBoardNode, primary, tag, secondary string
 		if detail := tasks.SingleLine(n.DetailText()); detail != "" {
 			ui.Text(detail).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Secondary), style.SingleLine(true), style.Ellipsis("…"))
 		}
-		if meta := n.MetaLine(chat.ModelName(n.Model, modelLists...), lang); meta != "" {
+		if meta := n.MetaLine(chat.SubagentModelText(cmp.Or(n.Harness, harness), n.Model, n.Effort, lang, modelLists...), lang); meta != "" {
 			ui.Text(meta).Style(style.FontSize(widget.SizeBodyXS), style.FontFeatures("tnum"), style.TextColor(k.Secondary), style.SingleLine(true), style.Ellipsis("…"))
 		}
 	})

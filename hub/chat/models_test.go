@@ -472,3 +472,47 @@ func TestStateDeltaFieldsClassifiedForComposer(t *testing.T) {
 		}
 	}
 }
+
+func TestSubagentModelDisplayAndEffort(t *testing.T) {
+	opts := []ModelOption{
+		{Value: "gemini-4-neon", DisplayName: "Gemini 4 Neon"},
+		{Value: "gemini-4-hydrogen-tiered-high", DisplayName: "Gemini 4 Hydrogen Tiered (High)"},
+		{Value: "gemini-helium", DisplayName: "Gemini Helium"},
+		{Value: "claude-haiku-4-5", DisplayName: "Haiku 4.5"},
+	}
+	if !ModelShowsEffort("gemini-4-hydrogen-tiered-high") || !ModelShowsEffort("Gemini 4 Neon (High)") {
+		t.Fatal("ModelShowsEffort 应识别带思考强度后缀的模型 ID 与展示名")
+	}
+	if ModelShowsEffort("gemini-4-neon") || ModelShowsEffort("claude-haiku-4-5") {
+		t.Fatal("ModelShowsEffort 不应误判无思考强度后缀的模型")
+	}
+	// Antigravity 子代理保留远程完整模型名，模型名已带思考强度时不重复拼思考强度。
+	if got := SubagentModelText(sessionproto.HarnessAgy, "gemini-4-hydrogen-tiered-high", "", "zh-Hans", opts); got != "gemini-4-hydrogen-tiered-high" {
+		t.Fatalf("agy 分档变体应保留完整模型名，got %q", got)
+	}
+	if got := SubagentModelText(sessionproto.HarnessAgy, "gemini-4-hydrogen-tiered-high", "high", "zh-Hans", opts); got != "gemini-4-hydrogen-tiered-high" {
+		t.Fatalf("agy 模型名已含思考强度时不应重复拼接，got %q", got)
+	}
+	if got := SubagentModelText(sessionproto.HarnessAgy, "gemini-helium-tiered-xhigh", "", "en", opts); got != "gemini-helium-tiered-xhigh" {
+		t.Fatalf("agy helium 分档变体应保留完整模型名，got %q", got)
+	}
+	if got := SubagentModelText(sessionproto.HarnessAgy, "gemini-4-neon", "high", "zh-Hans", opts); got != "gemini-4-neon · 高" {
+		t.Fatalf("agy 模型名不含思考强度时应追加本地化思考强度，got %q", got)
+	}
+	if got := SubagentModelText(sessionproto.HarnessAgy, "gemini-4-neon", "xhigh", "en", opts); got != "gemini-4-neon · Extra high" {
+		t.Fatalf("agy 英文思考强度拼接不对，got %q", got)
+	}
+	if name, eff := SubagentModelParts(sessionproto.HarnessAgy, "gemini-4-neon-high", "high", opts); name != "gemini-4-neon-high" || eff != "" {
+		t.Fatalf("SubagentModelParts 应省去重复思考强度：name=%q eff=%q", name, eff)
+	}
+	if name, eff := SubagentModelParts(sessionproto.HarnessAgy, "gemini-4-neon", "medium", opts); name != "gemini-4-neon" || eff != "medium" {
+		t.Fatalf("SubagentModelParts 应保留未体现在模型名里的思考强度：name=%q eff=%q", name, eff)
+	}
+	// Claude Code 与 Codex 保持原有可读名规则，并在有 effort 时补拼。
+	if got := SubagentModelText(sessionproto.HarnessClaude, "claude-haiku-4-5", "high", "zh-Hans", opts); got != "Haiku 4.5 · 高" {
+		t.Fatalf("claude 子代理模型名+思考强度不对，got %q", got)
+	}
+	if got := SubagentModelText(sessionproto.HarnessCodex, "gpt-5.4", "medium", "zh-Hans", opts); got != "GPT-5.4 · 中" {
+		t.Fatalf("codex 子代理模型名+思考强度不对，got %q", got)
+	}
+}

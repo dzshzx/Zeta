@@ -927,7 +927,7 @@ func computeNodeStatus(
 	return sessionproto.AgentNodeCompleted, ""
 }
 
-func resolveNodeIdentity(agyDir string, dn *discoveredNode, row dbSummaryRow, hasRow bool, tr *transcriptSummary) (typeName, role, label, model string) {
+func resolveNodeIdentity(agyDir string, dn *discoveredNode, row dbSummaryRow, hasRow bool, tr *transcriptSummary) (typeName, role, label, model, effort string) {
 	if dn.reg != nil {
 		typeName = strings.TrimSpace(dn.reg.Descriptor.TypeName)
 		role = strings.TrimSpace(dn.reg.Descriptor.Role)
@@ -950,13 +950,14 @@ func resolveNodeIdentity(agyDir string, dn *discoveredNode, row dbSummaryRow, ha
 	}
 	if tr != nil {
 		model = tr.Model
+		effort = tr.Effort
 	}
 	if model == "" && dn.rawCallArgs != nil {
 		if m := trimmedDecodedArg(dn.rawCallArgs, "Model"); m != "" && m != "inherit" {
 			model = m
 		}
 	}
-	return typeName, role, label, model
+	return typeName, role, label, model, effort
 }
 
 func decodedArgString(raw map[string]any, key string) string {
@@ -992,7 +993,7 @@ func assembleTreeNode(
 	isKilled bool,
 	failure *sessionproto.AgentFailure,
 ) sessionproto.AgentTreeNode {
-	typeName, role, label, model := resolveNodeIdentity(agyDir, dn, row, hasRow, tr)
+	typeName, role, label, model, effort := resolveNodeIdentity(agyDir, dn, row, hasRow, tr)
 	steps, activity, activityKind, summary, trMtimeMs, updatedAt := nodeTranscriptMetrics(row, hasRow, tr, status)
 	if status == sessionproto.AgentNodeCompleted {
 		if summary == "" && nodeSig.replySummary != "" {
@@ -1021,6 +1022,7 @@ func assembleTreeNode(
 		Role:            role,
 		Label:           label,
 		Model:           model,
+		Effort:          effort,
 		Status:          status,
 		WaitReason:      waitReason,
 		Killed:          isKilled,
@@ -1864,6 +1866,7 @@ func (r *AgentTreeReader) subagentFoundFromID(
 		meta.AgentType = node.TypeName
 		meta.Description = cmp.Or(node.Role, node.Label)
 		meta.Model = node.Model
+		meta.Effort = node.Effort
 	}
 	if meta.AgentType == "" {
 		if t := decodedArgString(rawCallArgs, "TypeName"); t != "" {

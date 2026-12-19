@@ -1096,3 +1096,34 @@ func TestAgentTreeSystemMessagesAndZeroStepDBFallback(t *testing.T) {
 		}
 	})
 }
+
+func TestAgentTreePropagatesModelAndEffort(t *testing.T) {
+	agyDir := t.TempDir()
+	rootID := "76000000-0000-4000-8000-000000000001"
+	childID := "76000000-0000-4000-8000-000000000002"
+
+	writeTestTranscript(t, agyDir, rootID,
+		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T08:00:00Z","tool_calls":[{"id":"c1","name":"invoke_subagent","args":{"TypeName":"\"research\"","Role":"\"Scout\""}}]}`,
+		`{"step_index":1,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-12-08T08:00:01Z","content":"Created the following subagent:\n{\"conversationId\":\"`+childID+`\"}"}`,
+	)
+	writeTestTranscript(t, agyDir, childID,
+		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T08:00:02Z","model":"gemini-4-neon","effort":"xhigh","content":"done"}`,
+	)
+
+	r := NewAgentTreeReader(nil, nil)
+	snap := r.ReadSummary(agyDir, rootID)
+	if snap == nil || len(snap.Nodes) != 1 {
+		t.Fatalf("snap = %+v", snap)
+	}
+	if n := snap.Nodes[0]; n.Model != "gemini-4-neon" || n.Effort != "xhigh" {
+		t.Fatalf("节点模型与思考强度未透传：model=%q effort=%q", n.Model, n.Effort)
+	}
+	st := snap.State()
+	if st == nil || len(st.Roots) != 1 || st.Roots[0].Model != "gemini-4-neon" || st.Roots[0].Effort != "xhigh" {
+		t.Fatalf("根节点摘要未透传模型与思考强度：%+v", st)
+	}
+	found, ok := r.FindSubagent(agyDir, childID, childID, []string{rootID})
+	if !ok || found.Meta.Model != "gemini-4-neon" || found.Meta.Effort != "xhigh" {
+		t.Fatalf("FindSubagent Meta 未透传模型与思考强度：ok=%v meta=%+v", ok, found.Meta)
+	}
+}

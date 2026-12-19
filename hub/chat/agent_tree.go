@@ -232,6 +232,7 @@ func AgentTreeRootNode(r coreapi.AgentTreeRootSummary, processAlive bool) AgentT
 			Role:        r.Role,
 			Label:       r.Label,
 			Model:       r.Model,
+			Effort:      r.Effort,
 			Status:      r.Status,
 			Killed:      r.Killed,
 			SwarmMember: r.Swarm,
@@ -474,7 +475,7 @@ func (n AgentTreeBoardNode) DetailText() string {
 func (n AgentTreeBoardNode) MetaLine(modelName, lang string) string {
 	msgs := locales.In(lang)
 	var parts []string
-	if model := strings.TrimSpace(cmp.Or(modelName, ModelName(n.Model))); model != "" {
+	if model := strings.TrimSpace(cmp.Or(modelName, SubagentModelText(n.Harness, n.Model, n.Effort, lang))); model != "" {
 		parts = append(parts, model)
 	}
 	if n.Steps > 0 {

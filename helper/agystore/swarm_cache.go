@@ -291,6 +291,7 @@ type transcriptSummary struct {
 	Activity     string
 	ActivityKind string
 	Model        string
+	Effort       string
 	LastAnswer   string
 	SwarmWait    bool
 	HasLast      bool
@@ -319,6 +320,7 @@ type swarmTranscriptStep struct {
 	Source    string                `json:"source"`
 	Status    string                `json:"status"`
 	Model     string                `json:"model"`
+	Effort    string                `json:"effort"`
 	CreatedAt string                `json:"created_at"`
 	Error     string                `json:"error"`
 	Thinking  string                `json:"thinking"`
@@ -503,6 +505,7 @@ type transcriptSummaryAcc struct {
 	activity     string
 	activityKind string
 	model        string
+	effort       string
 	lastAnswer   string
 	hasLast      bool
 	last         transcriptLastStep
@@ -552,6 +555,11 @@ func (a *transcriptSummaryAcc) applyPlanner(step swarmTranscriptStep) bool {
 	if a.model == "" && !isInternalWorkerModel(step.Model) && realModelName(step.Model) {
 		a.model = step.Model
 	}
+	if a.effort == "" {
+		if eff := strings.TrimSpace(step.Effort); eff != "" {
+			a.effort = eff
+		}
+	}
 	if a.lastAnswer == "" && len(step.ToolCalls) == 0 {
 		if txt := strings.TrimSpace(step.Content); txt != "" {
 			a.lastAnswer = txt
@@ -593,6 +601,7 @@ func summarizeTranscriptLines(lines []string, totalLines int, mtimeNs int64, isP
 		Activity:     acc.activity,
 		ActivityKind: acc.activityKind,
 		Model:        acc.model,
+		Effort:       acc.effort,
 		LastAnswer:   acc.lastAnswer,
 		SwarmWait:    acc.turn.swarmWait,
 		HasLast:      acc.hasLast,

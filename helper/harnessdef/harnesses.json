@@ -40,6 +40,7 @@
         "tool_permission": true,
         "permission_rules": true,
         "subagent_tools": true,
+        "subagent_raw_model": true,
         "in_process_quota": true,
         "catalog_models": true,
         "effort": "per_model",

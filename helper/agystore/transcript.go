@@ -554,6 +554,7 @@ func plannerEventFor(st rawStep, sessionID string, mcp *mcpNameResolver) (conv.H
 		Type:      "assistant",
 		Timestamp: ts,
 		Message:   &msg,
+		Effort:    strings.TrimSpace(st.Effort),
 	}
 	if msg.Model != "" || usage != nil {
 		ev.Raw = fsutil.MarshalRaw(map[string]any{

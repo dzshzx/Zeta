@@ -243,3 +243,69 @@ func TestAgentTreePageGenericOrderAndFallback(t *testing.T) {
 		t.Fatalf("移动端看板节点 Killed 投影不对：%+v", killedPage.Nodes)
 	}
 }
+
+func TestAgyAgentTreeAndSubagentPageShowFullModelAndEffort(t *testing.T) {
+	t.Cleanup(func() { i18n.SetLocaleFunc(nil) })
+	i18n.SetLocaleFunc(func() string { return "zh-Hans" })
+
+	c, d, changed := newWatchedCore(t)
+	d.OnChat = func(l *hubtest.ChatLink) {
+		l.Connect()
+		l.OnCall(func(req hubtest.Call) (json.RawMessage, error) {
+			if req.Method == "conv.open" {
+				l.PushAll(hubtest.OpenEmpty(req))
+			}
+			return nil, nil
+		})
+	}
+	id := addDevice(t, c, d)
+	call[OpenReply](t, c, "new", map[string]string{"backend": id})
+	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && !ch.Opening && ch.Conv != nil })
+
+	convName := ""
+	c.Do(func() { convName = c.hub.Conv(c.hub.ForegroundID()).Conv.Name() })
+	l := d.Chat(id)
+	l.Push(`{"type":"conv.state","conv":"` + convName + `","full":false,"harness":"agy","process":true,` +
+		`"models":[{"value":"gemini-4-neon","displayName":"Gemini 4 Neon"},{"value":"gemini-4-hydrogen-tiered-high","displayName":"Gemini 4 Hydrogen Tiered (High)"}],` +
+		`"agent_tree":{"totalNodes":2,"activeCount":1,"roots":[` +
+		`{"id":"ag-tiered","typeName":"worker","role":"分档子代理","model":"gemini-4-hydrogen-tiered-high","status":"running"},` +
+		`{"id":"ag-plain","typeName":"worker","role":"基础子代理","model":"gemini-4-neon","effort":"high","status":"completed"}]}}`)
+	until(t, c, changed, func() bool { return c.hub.Conv(c.hub.ForegroundID()).Conv.State().AgentTree != nil })
+
+	dc := newDeltaClient(t, c)
+	fb := dc.state.ForegroundChat().AgentTree.Value.Fallback
+	if fb == nil || len(fb.Nodes) != 2 {
+		t.Fatalf("兜底看板节点缺失：%+v", fb)
+	}
+	if fb.Nodes[0].ModelName != "gemini-4-neon · 高" || fb.Nodes[1].ModelName != "gemini-4-hydrogen-tiered-high" {
+		t.Fatalf("兜底看板应保留 agy 完整模型名与未内嵌思考强度：%+v", fb.Nodes)
+	}
+
+	call[OKReply](t, c, "watch", map[string]any{"kind": "agent_tree", "on": true})
+	until(t, c, changed, func() bool { return took(l, coreapi.MethodConvAgentTree) })
+	l.Push(`{"type":"conv.agent_tree","conv":"` + convName + `","sessionId":"s1","totalNodes":2,"activeCount":1,"nodes":[` +
+		`{"id":"ag-tiered","parentId":"s1","depth":1,"typeName":"worker","role":"分档子代理","model":"gemini-4-hydrogen-tiered-high","effort":"high","status":"running","steps":3,"spawnStepIndex":2,"startedAt":2000},` +
+		`{"id":"ag-plain","parentId":"s1","depth":1,"typeName":"worker","role":"基础子代理","model":"gemini-4-neon","effort":"high","status":"completed","steps":2,"spawnStepIndex":1,"startedAt":1000,"updatedAt":5000}]}`)
+	until(t, c, changed, func() bool { return c.hub.Conv(c.hub.ForegroundID()).Conv.AgentTreeBoard().Loaded })
+
+	page := call[AgentTreePage](t, c, "agent_tree", nil)
+	if len(page.Nodes) != 2 ||
+		page.Nodes[0].ModelName != "gemini-4-hydrogen-tiered-high" || page.Nodes[0].MetaLine != "gemini-4-hydrogen-tiered-high · 3 步" ||
+		page.Nodes[1].ModelName != "gemini-4-neon · 高" || page.Nodes[1].MetaLine != "gemini-4-neon · 高 · 2 步 · 4 秒" {
+		t.Fatalf("执行树节点模型展示不对：%+v", page.Nodes)
+	}
+
+	call[OKReply](t, c, "watch", map[string]any{"kind": "subagent", "id": "ag-tiered", "on": true})
+	until(t, c, changed, func() bool { _, ok := c.hub.Conv(c.hub.ForegroundID()).Conv.Subagent("ag-tiered"); return ok })
+	spTiered := call[SubagentPage](t, c, "subagent", map[string]string{"tool_use_id": "ag-tiered"})
+	if spTiered.ModelName != "gemini-4-hydrogen-tiered-high" || spTiered.Meta == nil || spTiered.Meta.Effort != "" {
+		t.Fatalf("模型名已含思考强度时详情页应保留完整名且不重复给 effort：%+v meta=%+v", spTiered, spTiered.Meta)
+	}
+
+	call[OKReply](t, c, "watch", map[string]any{"kind": "subagent", "id": "ag-plain", "on": true})
+	until(t, c, changed, func() bool { _, ok := c.hub.Conv(c.hub.ForegroundID()).Conv.Subagent("ag-plain"); return ok })
+	spPlain := call[SubagentPage](t, c, "subagent", map[string]string{"tool_use_id": "ag-plain"})
+	if spPlain.ModelName != "gemini-4-neon" || spPlain.Meta == nil || spPlain.Meta.Effort != "high" {
+		t.Fatalf("模型名不含思考强度时详情页应保留完整名并带 effort：%+v meta=%+v", spPlain, spPlain.Meta)
+	}
+}

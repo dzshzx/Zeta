@@ -94,7 +94,13 @@ func init() {
 		}
 		var modelName string
 		if s.Meta != nil && s.Meta.Model != "" {
-			modelName = chat.ModelName(s.Meta.Model, c.convModelLists(conv)...)
+			var extraEffort string
+			modelName, extraEffort = chat.SubagentModelParts(conv.SubagentHarness(p.ToolUseID), s.Meta.Model, s.Meta.Effort, c.convModelLists(conv)...)
+			if extraEffort != s.Meta.Effort {
+				meta := *s.Meta
+				meta.Effort = extraEffort
+				s.Meta = &meta
+			}
 		}
 		return SubagentPage{Subagent: s, Items: said(list, i18n.Locale()), Rev: s.Rev, Watched: watched,
 			SwarmStatusText: chat.SwarmStatusText(s.SwarmStatus, i18n.Locale()), ModelName: modelName}, nil

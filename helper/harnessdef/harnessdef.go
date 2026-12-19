@@ -199,10 +199,10 @@ func (agy) DisplayName() string { return "Antigravity" }
 func (agy) Caps() Caps {
 	return Caps{Fork: true, ForkAtTurn: true, StepInjectNonCancellable: true, ExternalTiming: true, HarnessCaps: sessionproto.HarnessCaps{
 		Sandbox: true, AllowAll: true, ToolPermission: true, PermissionRules: true, RuleFiles: true, InProcessQuota: true, CatalogModels: true,
-		SubagentTools: true,
-		Effort:        sessionproto.EffortPerModel,
-		HookToggle:    sessionproto.HookTogglePerEntry,
-		Pages:         []string{sessionproto.PageAgySettings, sessionproto.PageAgyPlugins, sessionproto.PageAgyHooks, sessionproto.PageAgySidecars},
+		SubagentTools: true, SubagentRawModel: true,
+		Effort:     sessionproto.EffortPerModel,
+		HookToggle: sessionproto.HookTogglePerEntry,
+		Pages:      []string{sessionproto.PageAgySettings, sessionproto.PageAgyPlugins, sessionproto.PageAgyHooks, sessionproto.PageAgySidecars},
 	}}
 }
 

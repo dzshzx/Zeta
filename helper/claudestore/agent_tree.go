@@ -45,6 +45,7 @@ type claudeAgentMeta struct {
 	AgentType     string `json:"agentType"`
 	Description   string `json:"description"`
 	Model         string `json:"model"`
+	Effort        string `json:"effort"`
 	ToolUseID     string `json:"toolUseId"`
 	ParentAgentID string `json:"parentAgentId"`
 	SpawnDepth    int    `json:"spawnDepth"`
@@ -776,6 +777,7 @@ func buildClaudeTreeNode(
 		Role:            strings.TrimSpace(m.Description),
 		Label:           label,
 		Model:           model,
+		Effort:          strings.TrimSpace(m.Effort),
 		Status:          status,
 		WaitReason:      waitReason,
 		Steps:           steps,

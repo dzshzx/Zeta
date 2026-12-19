@@ -315,5 +315,11 @@
   "turnQueueWaitTask": "Will send after background task finishes",
   "turnQueueWaitReply": "Will send after this reply",
   "speedStandard": "Standard",
-  "turnQueueWaitFullTurn": "Waiting for full reply to finish"
+  "turnQueueWaitFullTurn": "Waiting for full reply to finish",
+  "effortNone": "None",
+  "effortLow": "Low",
+  "effortMedium": "Medium",
+  "effortHigh": "High",
+  "effortXHigh": "Extra high",
+  "effortMax": "Max"
 }
