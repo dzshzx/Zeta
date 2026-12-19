@@ -179,6 +179,8 @@ data class HarnessCaps(
     val subagentEffort: Boolean = false,
     val subagentDeviceModels: Boolean = false,
     val subagentTools: Boolean = false,
+    /** 子代理面板直接保留远程返回的完整模型名，不按输入栏精简规则映射 */
+    val subagentRawModel: Boolean = false,
     /** 思考强度怎么分档：[EFFORT_FIXED]、[EFFORT_PER_MODEL]，空串是不能设 */
     val effort: String = "",
     val effortLevels: List<String> = emptyList(),
@@ -444,6 +446,7 @@ data class HarnessDesc(
                     subagentEffort = c.subagentEffort,
                     subagentDeviceModels = c.subagentDeviceModels,
                     subagentTools = c.subagentTools,
+                    subagentRawModel = c.subagentRawModel,
                     effort = c.effort,
                     effortLevels = c.effortLevels.orEmpty(),
                     hookToggle = c.hookToggle,

@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.BackgroundTask
 import com.dzshzx.zeta.core.ChatItem
+import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.NoticeItem
 import com.dzshzx.zeta.core.TaskKind
 import com.dzshzx.zeta.core.TaskState
@@ -163,7 +164,12 @@ fun SubagentScreen(
                 onBack,
                 onOpenSubagent = { nested = it },
                 root = root,
-                modelName = models::idName,
+                modelName =
+                    if (Harnesses.desc(conversation.harness).caps.subagentRawModel) {
+                        { it }
+                    } else {
+                        models::idName
+                    },
                 onRetry = {
                     conversation.clearSubagent(toolUseId)
                     conversation.watchSubagent(toolUseId, false)

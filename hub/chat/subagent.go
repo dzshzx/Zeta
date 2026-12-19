@@ -110,16 +110,35 @@ func (c *Conversation) fillSubagentFromTask(toolUseID string, s *Subagent, meta 
 	}
 }
 
+// SubagentHarness 返回子代理所属的工具（跨工具委派节点以执行树节点声明的 Harness 为准，否则跟随当前对话的 Harness）。
+func (c *Conversation) SubagentHarness(toolUseID string) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	agentID := ""
+	if p, _ := watchedAs[Subagent](c, SubagentTarget(toolUseID)); p != nil && p.Meta != nil {
+		agentID = p.Meta.AgentID
+	}
+	if b, _ := watchedAs[AgentTreeBoard](c, AgentTreeTarget()); b != nil {
+		for _, n := range b.Nodes {
+			if n.Harness != "" && (n.ID == toolUseID || (agentID != "" && n.ID == agentID)) {
+				return n.Harness
+			}
+		}
+	}
+	return c.state.Harness
+}
+
 func (c *Conversation) fillSubagentFromAgentTree(toolUseID string, s *Subagent, meta *SubagentMeta) {
 	if b, _ := watchedAs[AgentTreeBoard](c, AgentTreeTarget()); b != nil {
 		for _, n := range b.Nodes {
-			if n.ID != toolUseID {
+			if n.ID != toolUseID && (meta.AgentID == "" || n.ID != meta.AgentID) {
 				continue
 			}
 			meta.AgentID = cmp.Or(meta.AgentID, n.ID)
 			meta.Description = cmp.Or(meta.Description, n.Role, n.Label)
 			meta.AgentType = cmp.Or(meta.AgentType, n.TypeName)
 			meta.Model = cmp.Or(meta.Model, n.Model)
+			meta.Effort = cmp.Or(meta.Effort, n.Effort)
 			if s.Error == "" && n.Failure != nil && n.Failure.Text != "" && (s.State == "" || s.State == sessionproto.SubagentFailed) {
 				s.Error = n.Failure.Text
 			}
@@ -130,13 +149,14 @@ func (c *Conversation) fillSubagentFromAgentTree(toolUseID string, s *Subagent, 
 		return
 	}
 	for _, r := range c.state.AgentTree.Roots {
-		if r.ID != toolUseID {
+		if r.ID != toolUseID && (meta.AgentID == "" || r.ID != meta.AgentID) {
 			continue
 		}
 		meta.AgentID = cmp.Or(meta.AgentID, r.ID)
 		meta.Description = cmp.Or(meta.Description, r.Role, r.Label)
 		meta.AgentType = cmp.Or(meta.AgentType, r.TypeName)
 		meta.Model = cmp.Or(meta.Model, r.Model)
+		meta.Effort = cmp.Or(meta.Effort, r.Effort)
 		break
 	}
 }

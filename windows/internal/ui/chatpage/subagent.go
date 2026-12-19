@@ -13,7 +13,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/chatview"
-	"github.com/dzshzx/Zeta/windows/internal/ui/claudecfg"
 	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/i18n"
@@ -240,14 +239,14 @@ func (a *Page) subagentPage(p *chatPane, v *subagentView, inRail bool) {
 				crews: p.crews.key, controls: p.agentControls(v.toolUseID), stopping: p.agents.control.stopping,
 				state: s.State, swarmStatus: s.SwarmStatus, toolUses: s.ToolUses, watchFailed: v.failed != "",
 			}
-			model := key.controls.Model
+			model, effort := key.controls.Model, key.controls.Effort
 			if m := s.Meta; m != nil {
-				key.agentID, key.kind, key.description, key.effort = m.AgentID, m.AgentType, m.Description, m.Effort
+				key.agentID, key.kind, key.description = m.AgentID, m.AgentType, m.Description
 				model = cmp.Or(m.Model, model)
+				effort = cmp.Or(m.Effort, effort)
 			}
-			if model != "" {
-				key.model = a.modelDisplayName(p, model)
-			}
+			key.effort = effort
+			key.model = a.subagentModelText(p, v.toolUseID, model, effort, i18n.Locale())
 			return key
 		}, func() { a.subagentHeader(p, v, current(), inRail, back) })
 		ui.DynamicOn(viewstate.Bind(func() string { return v.failed }), func(failure string) {
@@ -303,13 +302,7 @@ func (a *Page) subagentHeader(p *chatPane, v *subagentView, s chat.Subagent, inR
 			}
 		}
 	}
-	var model []string
-	if meta.Model != "" {
-		model = append(model, a.modelDisplayName(p, meta.Model))
-	}
-	if meta.Effort != "" {
-		model = append(model, claudecfg.EffortLabel(meta.Effort))
-	}
+	modelText := a.subagentModelText(p, v.toolUseID, meta.Model, meta.Effort, i18n.Locale())
 	hint := name
 	if meta.AgentType != "" && meta.AgentType != name {
 		hint += "\n" + locales.SubagentKind(meta.AgentType)
@@ -329,9 +322,8 @@ func (a *Page) subagentHeader(p *chatPane, v *subagentView, s chat.Subagent, inR
 		widget.FlatButton(widget.IconBack, locales.WidgetBack(), widget.FlatMD).OnClick(back)
 		agentAvatar(id, agentRowAvatar)
 		widget.RowLabel(name, widget.SizeBodyM, k.Text).Style(style.FontWeight(style.Weight(widget.WeightPageTitle))).Tooltip(hint)
-		if len(model) > 0 {
-			text := strings.Join(model, " · ")
-			ui.Text(text).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.MaxWidth(style.Percent(46)), style.NoShrink(true), style.SingleLine(true), style.Ellipsis("…")).Tooltip(text)
+		if modelText != "" {
+			ui.Text(modelText).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.MaxWidth(style.Percent(46)), style.NoShrink(true), style.SingleLine(true), style.Ellipsis("…")).Tooltip(modelText)
 		}
 	})
 	state, tone := subagentState(s)

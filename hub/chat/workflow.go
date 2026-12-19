@@ -435,11 +435,15 @@ func (s State) WorkflowPage(board WorkflowBoard, id, lang string, modelLists ...
 	if !ok {
 		return WorkflowPage{}, false
 	}
-	return selected.Page(board, lang, modelLists...), true
+	return selected.page(board, s.Harness, lang, modelLists...), true
 }
 
 // Page 是这次工作流的页面，board 是它的子代理（要先看着）。
 func (r WorkflowRun) Page(board WorkflowBoard, lang string, modelLists ...[]ModelOption) WorkflowPage {
+	return r.page(board, "", lang, modelLists...)
+}
+
+func (r WorkflowRun) page(board WorkflowBoard, harness, lang string, modelLists ...[]ModelOption) WorkflowPage {
 	out := WorkflowPage{WorkflowRun: r, Loaded: board.Loaded}
 	msgs := locales.In(lang)
 	byAgent := map[string]int{}
@@ -467,7 +471,7 @@ func (r WorkflowRun) Page(board WorkflowBoard, lang string, modelLists ...[]Mode
 		g := WorkflowPageGroup{WorkflowPhase: p, Agents: []WorkflowAgent{}}
 		var from, to int64
 		for _, n := range byPhase[i] {
-			g.Agents = append(g.Agents, workflowAgentOf(n, r.Running(), lang, modelLists...))
+			g.Agents = append(g.Agents, workflowAgentOf(n, harness, r.Running(), lang, modelLists...))
 			if n.StartedAt > 0 && (from == 0 || n.StartedAt < from) {
 				from = n.StartedAt
 			}
@@ -511,7 +515,7 @@ func workflowAgentRank(m WorkflowMark) int {
 }
 
 // workflowAgentOf 是工作流页上的一个子代理；running 为假（这次运行已结束）时，停在运行或等待的归为已停止。
-func workflowAgentOf(n coreapi.AgentTreeNode, running bool, lang string, modelLists ...[]ModelOption) WorkflowAgent {
+func workflowAgentOf(n coreapi.AgentTreeNode, harness string, running bool, lang string, modelLists ...[]ModelOption) WorkflowAgent {
 	msgs := locales.In(lang)
 	a := WorkflowAgent{ID: n.ID, Label: tasks.SingleLine(cmp.Or(n.Label, n.ID)), Detail: n.Summary}
 	switch n.Status {
@@ -533,7 +537,7 @@ func workflowAgentOf(n coreapi.AgentTreeNode, running bool, lang string, modelLi
 	a.Status = a.Mark.Text(lang)
 	a.Detail = tasks.SingleLine(a.Detail)
 	var meta []string
-	if model := strings.TrimSpace(ModelName(n.Model, modelLists...)); model != "" {
+	if model := strings.TrimSpace(SubagentModelText(cmp.Or(n.Harness, harness), n.Model, n.Effort, lang, modelLists...)); model != "" {
 		meta = append(meta, model)
 	}
 	if n.StartedAt > 0 && n.UpdatedAt > n.StartedAt {

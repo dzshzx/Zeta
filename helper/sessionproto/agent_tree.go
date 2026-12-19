@@ -61,6 +61,7 @@ type AgentTreeNode struct {
 	Workflow     *Workflow `json:"workflow,omitempty"`
 	Tokens       int64     `json:"tokens,omitempty"` // 工作流子代理的用量（口径见 Workflow.Tokens）
 	Model        string    `json:"model,omitempty"`
+	Effort       string    `json:"effort,omitempty"`
 	Status       string    `json:"status"` // running | waiting | completed | failed | stopped | killed
 	WaitReason   string    `json:"waitReason,omitempty"`
 	Killed       bool      `json:"killed,omitempty"`
@@ -125,6 +126,7 @@ type AgentTreeRootSummary struct {
 	Role             string `json:"role,omitempty"`
 	Label            string `json:"label,omitempty"`
 	Model            string `json:"model,omitempty"`
+	Effort           string `json:"effort,omitempty"`
 	Status           string `json:"status"`
 	Killed           bool   `json:"killed,omitempty"`
 	Swarm            bool   `json:"swarm,omitempty"`
@@ -433,6 +435,7 @@ func (s *AgentTreeSnapshot) State() *AgentTreeState {
 			Role:             n.Role,
 			Label:            n.Label,
 			Model:            n.Model,
+			Effort:           n.Effort,
 			Status:           n.Status,
 			Killed:           n.Killed,
 			Swarm:            n.SwarmMember,

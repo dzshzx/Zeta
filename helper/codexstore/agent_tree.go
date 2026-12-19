@@ -699,12 +699,13 @@ func buildCodexTreeNode(
 	trMtime := st.MtimeNs / int64(time.Millisecond)
 
 	var steps, toolUses int
-	var activity, activityKind, summary string
+	var effort, activity, activityKind, summary string
 	var startedAt, updatedAt int64
 	if sc != nil {
 		typeName = cmp.Or(sc.metaRole, typeName)
 		role = cmp.Or(sc.metaNickname, role)
 		model = cmp.Or(sc.model, model)
+		effort = sc.effort
 		steps = sc.steps
 		toolUses = sc.toolUses
 		startedAt = sc.startedAt
@@ -735,6 +736,7 @@ func buildCodexTreeNode(
 		Role:            role,
 		Label:           label,
 		Model:           model,
+		Effort:          effort,
 		Status:          status,
 		WaitReason:      waitReason,
 		Steps:           steps,

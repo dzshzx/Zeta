@@ -63,7 +63,7 @@ type ChatAgentTree struct {
 	Fallback *AgentTreePage              `json:"fallback,omitempty"`
 }
 
-func chatAgentTree(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState, processAlive bool, locale string) *ChatAgentTree {
+func chatAgentTree(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState, harness string, processAlive bool, locale string) *ChatAgentTree {
 	if s == nil {
 		return nil
 	}
@@ -93,7 +93,7 @@ func chatAgentTree(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState, process
 	)
 	if hasNonSwarm {
 		entry = chat.AgentTreeEntryFromRoots(s, nonSwarmRoots, mode, boostKind, processAlive, locale)
-		page := buildAgentTreePage(chat.AgentTreeBoardFromRoots(s, nonSwarmRoots, mode, boostKind, processAlive), "", locale, time.Local)
+		page := buildAgentTreePage(chat.AgentTreeBoardFromRoots(s, nonSwarmRoots, mode, boostKind, processAlive), harness, "", locale, time.Local)
 		fallback = &page
 		title = entry.Title
 	} else {
@@ -206,7 +206,7 @@ func init() {
 		return page, nil
 	})
 	convReading("agent_tree", func(c *Core, conv *chat.Conversation, p agentTreeParams) (any, error) {
-		return buildAgentTreePage(conv.AgentTreeBoard(), p.NodeID, i18n.Locale(), c.Now().Location(), c.convModelLists(conv)...), nil
+		return buildAgentTreePage(conv.AgentTreeBoard(), conv.State().Harness, p.NodeID, i18n.Locale(), c.Now().Location(), c.convModelLists(conv)...), nil
 	})
 	blocking("agent_tree.message", func(c *Core, p agentTreeMessageParams) (any, error) {
 		rawCaller, err := c.chatConvLoader(p.ConvID, func(ch *hub.Chat) any {
@@ -228,8 +228,8 @@ func init() {
 	})
 }
 
-func projectAgentTreeNode(n chat.AgentTreeBoardNode, boostKind, locale string, modelLists ...[]chat.ModelOption) AgentTreeNodeView {
-	modelName := chat.ModelName(n.Model, modelLists...)
+func projectAgentTreeNode(n chat.AgentTreeBoardNode, harness, boostKind, locale string, modelLists ...[]chat.ModelOption) AgentTreeNodeView {
+	modelName := chat.SubagentModelText(cmp.Or(n.Harness, harness), n.Model, n.Effort, locale, modelLists...)
 	stageLabel := chat.AgentTreeStageLabel(n.StageKind, cmp.Or(chat.BoostKindOf(n.TypeName), boostKind), locale)
 	primary, tag, secondary := n.TitleParts(stageLabel)
 	return AgentTreeNodeView{
@@ -253,12 +253,12 @@ func projectAgentTreeNode(n chat.AgentTreeBoardNode, boostKind, locale string, m
 	}
 }
 
-func buildAgentTreePage(b chat.AgentTreeBoard, nodeID, locale string, zone *time.Location, modelLists ...[]chat.ModelOption) AgentTreePage {
+func buildAgentTreePage(b chat.AgentTreeBoard, harness, nodeID, locale string, zone *time.Location, modelLists ...[]chat.ModelOption) AgentTreePage {
 	msgs := locales.In(locale)
 	nodes := make([]AgentTreeNodeView, len(b.Nodes))
 	nodeIdxByID := make(map[string]int, len(b.Nodes))
 	for i, n := range b.Nodes {
-		nodes[i] = projectAgentTreeNode(n, b.BoostKind, locale, modelLists...)
+		nodes[i] = projectAgentTreeNode(n, harness, b.BoostKind, locale, modelLists...)
 		if n.ID != "" {
 			nodeIdxByID[n.ID] = i
 		}
@@ -267,7 +267,7 @@ func buildAgentTreePage(b chat.AgentTreeBoard, nodeID, locale string, zone *time
 		if idx, ok := nodeIdxByID[n.ID]; ok && (plKind == b.BoostKind || chat.BoostKindOf(n.TypeName) != "") {
 			return nodes[idx]
 		}
-		return projectAgentTreeNode(n, plKind, locale, modelLists...)
+		return projectAgentTreeNode(n, harness, plKind, locale, modelLists...)
 	}
 
 	pipelines := make([]BoostPipelineView, len(b.Pipelines))

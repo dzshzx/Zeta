@@ -33,7 +33,7 @@ type agentPanelRow struct {
 	active, waiting                          bool
 	root                                     bool
 	taskID                                   string
-	role, model                              string
+	role, model, effort                      string
 	task                                     *tasks.Task // 没有发起调用 ID 时只能开任务详情。
 }
 
@@ -91,7 +91,7 @@ func buildAgentPanel(s chat.State) agentPanel {
 			}
 		}
 		r := agentPanelRow{
-			id: root.ID, root: true, role: root.TypeName, model: root.Model, taskID: t.ID,
+			id: root.ID, root: true, role: root.TypeName, model: root.Model, effort: root.Effort, taskID: t.ID,
 			name:          tasks.SingleLine(cmp.Or(root.Role, root.Label, t.Description, root.TypeName, locales.SubagentTitle())),
 			status:        status,
 			displayStatus: node.GroupStatusText(active, i18n.Locale()),
@@ -414,8 +414,9 @@ func (a *Page) agentTooltip(p *chatPane, r agentPanelRow) string {
 	if tooltip == r.name {
 		tooltip = ""
 	}
-	if model := cmp.Or(r.model, p.agentControls(r.id).Model); model != "" {
-		tooltip = strings.TrimSpace(tooltip + "\n" + a.modelDisplayName(p, model))
+	controls := p.agentControls(r.id)
+	if text := a.subagentModelText(p, r.id, cmp.Or(r.model, controls.Model), cmp.Or(r.effort, controls.Effort), i18n.Locale()); text != "" {
+		tooltip = strings.TrimSpace(tooltip + "\n" + text)
 	}
 	return tooltip
 }

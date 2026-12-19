@@ -444,7 +444,7 @@ func (c *Core) fillChatLargeFields(out *Chat, ch *hub.Chat, isFG bool, u *chat.U
 		out.Swarm = SomeField(chatSwarm(s.Swarm))
 	}
 	if mask.agentTree {
-		out.AgentTree = SomeField(chatAgentTree(s.AgentTree, s.Swarm, s.SessionAlive(), locale))
+		out.AgentTree = SomeField(chatAgentTree(s.AgentTree, s.Swarm, s.Harness, s.SessionAlive(), locale))
 	}
 	if mask.crews {
 		out.Workflows = SomeSlice(s.WorkflowRuns(locale))

@@ -145,6 +145,8 @@ type HarnessCaps struct {
 	// 子代理可在固定项之外选择设备模型，或在定义里指定工具白名单。
 	SubagentDeviceModels bool `json:"subagent_device_models,omitempty"`
 	SubagentTools        bool `json:"subagent_tools,omitempty"`
+	// SubagentRawModel：子代理面板直接展示远程返回的完整模型名/ID，不按输入栏精简规则折叠（如 Antigravity 的 gemini-4-hydrogen-tiered-high）。
+	SubagentRawModel bool `json:"subagent_raw_model,omitempty"`
 	// AutoTitle：新对话一轮答完后请工具起标题（设备设置的自动标题对它起作用）
 	AutoTitle bool `json:"auto_title,omitempty"`
 	// Ultracode：有 Claude Code 的 Ultracode（每个任务都用 Workflow 工具编排多个子代理），对话里能开关（conv.ultracode）

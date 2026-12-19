@@ -29,8 +29,12 @@ func (a *Page) modelLists(p *chatPane) [][]chat.ModelOption {
 	return nil
 }
 
-func (a *Page) modelDisplayName(p *chatPane, id string) string {
-	return chat.ModelName(id, a.modelLists(p)...)
+func (a *Page) subagentModelText(p *chatPane, toolUseID, model, effort, lang string) string {
+	harness := p.tool()
+	if p != nil && p.src != nil && p.src.Conv != nil {
+		harness = cmp.Or(p.src.Conv.SubagentHarness(toolUseID), harness)
+	}
+	return chat.SubagentModelText(harness, model, effort, lang, a.modelLists(p)...)
 }
 
 type modelFeed struct {

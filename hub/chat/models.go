@@ -11,6 +11,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/hub/locales"
 )
 
 func harnessInfo(name string) sessionproto.HarnessInfo { return harnessdef.For(name).Info() }
@@ -448,6 +449,78 @@ func lookupModelName(id string, lists ...[]ModelOption) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// EffortLabelIn 返回思考强度档位 effort 按语言 lang 本地化后的显示名；未知非空值原样返回。
+func EffortLabelIn(effort, lang string) string {
+	v := strings.TrimSpace(effort)
+	if v == "" {
+		return ""
+	}
+	msgs := locales.In(lang)
+	switch strings.ToLower(v) {
+	case "none":
+		return msgs.EffortNone()
+	case "low":
+		return msgs.EffortLow()
+	case "medium":
+		return msgs.EffortMedium()
+	case "high":
+		return msgs.EffortHigh()
+	case "xhigh":
+		return msgs.EffortXHigh()
+	case "max":
+		return msgs.EffortMax()
+	default:
+		return v
+	}
+}
+
+// ModelShowsEffort 报告模型名或模型 ID 是否已包含思考强度后缀（如 -high、-xhigh 或 (High)）。
+func ModelShowsEffort(model string) bool {
+	trimmed := strings.TrimSpace(model)
+	if trimmed == "" {
+		return false
+	}
+	if _, _, ok := sessionproto.SplitEffortVariant(strings.ToLower(trimmed)); ok {
+		return true
+	}
+	return sessionproto.StripDisplayEffortSuffix(trimmed) != trimmed
+}
+
+// SubagentModelName 返回子代理面板显示的模型名：
+// 声明了 SubagentRawModel 能力的工具直接保留远程返回的完整模型名/ID（不做元素名精简，也不剥离 -tiered 或思考强度后缀）；
+// 其余工具沿用 ModelName 的常规展示名。
+func SubagentModelName(harness, id string, lists ...[]ModelOption) string {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return ""
+	}
+	if harness != "" && harnessInfo(harness).Caps.SubagentRawModel {
+		return id
+	}
+	return ModelName(id, lists...)
+}
+
+// SubagentModelParts 返回子代理面板要展示的模型名与需额外补显的思考强度：
+// 若展示模型名本身已体现思考强度，extraEffort 置空以免重复显示。
+func SubagentModelParts(harness, model, effort string, lists ...[]ModelOption) (modelName, extraEffort string) {
+	modelName = SubagentModelName(harness, model, lists...)
+	eff := strings.TrimSpace(effort)
+	if eff != "" && !ModelShowsEffort(modelName) {
+		extraEffort = eff
+	}
+	return modelName, extraEffort
+}
+
+// SubagentModelText 将子代理的模型名与（在模型名未体现时）本地化思考强度拼为单段摘要文本。
+func SubagentModelText(harness, model, effort, lang string, lists ...[]ModelOption) string {
+	name, extraEffort := SubagentModelParts(harness, model, effort, lists...)
+	effLabel := EffortLabelIn(extraEffort, lang)
+	if name != "" && effLabel != "" {
+		return name + " · " + effLabel
+	}
+	return cmp.Or(name, effLabel)
 }
 
 // IsOrchestratorModel 报告 id 是否为 Antigravity 的 Orchestrator 预设模型。

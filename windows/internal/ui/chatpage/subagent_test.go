@@ -500,3 +500,40 @@ func TestSubagentFooterSuppressionAndReadFailedRetry(t *testing.T) {
 		t.Fatalf("点重试应重新订阅 conv.subagent：%v", got)
 	}
 }
+
+func TestAgySubagentShowsFullModelAndEffortWithoutDuplicate(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.push(`"harness":"agy","process":true,` +
+		`"models":[{"value":"gemini-4-neon","displayName":"Gemini 4 Neon"},{"value":"gemini-4-hydrogen-tiered-high","displayName":"Gemini 4 Hydrogen Tiered (High)"}],` +
+		`"agent_tree":{"totalNodes":2,"activeCount":1,"roots":[` +
+		`{"id":"ag-tiered","typeName":"worker","role":"分档子代理","model":"gemini-4-hydrogen-tiered-high","effort":"high","status":"running"},` +
+		`{"id":"ag-plain","typeName":"worker","role":"基础子代理","model":"gemini-4-neon","effort":"high","status":"completed"}]}`)
+
+	// 执行树看板节点行展示完整模型名；模型名已带 -high 时不重复拼思考强度，不含思考强度时补拼。
+	f.agentList(t)
+	if tip := f.app.agentTooltip(f.app.pane, agentPanelRow{id: "ag-tiered", role: "worker", model: "gemini-4-hydrogen-tiered-high", effort: "high"}); tip != "worker\ngemini-4-hydrogen-tiered-high" {
+		t.Fatalf("子代理面板悬浮提示应保留完整模型名且不重复拼强度，got %q", tip)
+	}
+	if tip := f.app.agentTooltip(f.app.pane, agentPanelRow{id: "ag-plain", role: "worker", model: "gemini-4-neon", effort: "high"}); tip != "worker\ngemini-4-neon · 高" {
+		t.Fatalf("子代理面板悬浮提示应在模型名不含强度时补拼强度，got %q", tip)
+	}
+	f.click(t, "查看多代理执行树")
+	f.pushEvent(`{"type":"conv.agent_tree","conv":"w1","sessionId":"s1","totalNodes":2,"activeCount":1,"nodes":[` +
+		`{"id":"ag-tiered","parentId":"s1","depth":1,"typeName":"worker","role":"分档子代理","model":"gemini-4-hydrogen-tiered-high","effort":"high","status":"running","steps":3,"spawnStepIndex":2,"startedAt":1700000002000},` +
+		`{"id":"ag-plain","parentId":"s1","depth":1,"typeName":"worker","role":"基础子代理","model":"gemini-4-neon","effort":"high","status":"completed","steps":2,"spawnStepIndex":1,"startedAt":1700000000000,"updatedAt":1700000004000}]}`)
+	f.see(t, "gemini-4-hydrogen-tiered-high · 3 步", "gemini-4-neon · 高 · 2 步 · 4 秒")
+	f.notSee(t, "gemini-4-hydrogen-tiered-high · 高")
+
+	// 子代理详情页顶栏同样显示完整模型名且不重复拼思考强度。
+	f.app.openSubagent(f.app.pane, "ag-tiered")
+	f.link().Push(`{"type":"conv.subagent","conv":"w1","tool_use_id":"ag-tiered","full":true,"items":[],"meta":{"agent_id":"ag-tiered","agent_type":"worker","description":"分档子代理","model":"gemini-4-hydrogen-tiered-high","effort":"high"},"running":true,"loaded":true,"state":"running"}`)
+	f.tt.Frame()
+	f.see(t, "gemini-4-hydrogen-tiered-high")
+	f.notSee(t, "gemini-4-hydrogen-tiered-high · 高")
+
+	f.app.openSubagent(f.app.pane, "ag-plain")
+	f.link().Push(`{"type":"conv.subagent","conv":"w1","tool_use_id":"ag-plain","full":true,"items":[],"meta":{"agent_id":"ag-plain","agent_type":"worker","description":"基础子代理","model":"gemini-4-neon","effort":"high"},"running":false,"loaded":true,"state":"completed"}`)
+	f.tt.Frame()
+	f.see(t, "gemini-4-neon · 高")
+}
