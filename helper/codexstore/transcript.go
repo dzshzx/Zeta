@@ -77,6 +77,7 @@ type sessionMetaPayload struct {
 	AgentNickname    string          `json:"agent_nickname"`
 	AgentRole        string          `json:"agent_role"`
 	ThreadSource     string          `json:"thread_source"`
+	ParentThreadID   string          `json:"parent_thread_id"`
 	Source           json.RawMessage `json:"source"`
 	CLIVersion       string          `json:"cli_version"`
 	HistoryMode      string          `json:"history_mode"`

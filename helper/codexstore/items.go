@@ -99,6 +99,13 @@ func (m sessionMetaPayload) isSubagent() bool {
 	return sub
 }
 
+func (m sessionMetaPayload) parentThreadID() string {
+	var src any
+	_ = json.Unmarshal(m.Source, &src)
+	_, parentID, _, _ := parseUsageSource(src)
+	return cmp.Or(m.ParentThreadID, parentID)
+}
+
 func (m sessionMetaPayload) isAutoReview() bool {
 	if m.ThreadSource == "guardian_review" {
 		return true

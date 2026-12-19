@@ -3,7 +3,6 @@ package codexstore
 import (
 	"bytes"
 	"cmp"
-	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -136,6 +135,8 @@ type codexRolloutScan struct {
 	lineNo            int64
 	metaRole          string
 	metaNickname      string
+	parentID          string // 开头写明的父线程
+	root              bool   // 开头写明不是子代理
 	model             string
 	effort            string
 	steps             int
@@ -197,6 +198,8 @@ type AgentTreeReader struct {
 	snapMu   sync.Mutex
 	snaps    map[string]*codexTreeSnapEntry
 	rebuilds int
+
+	threads threadIndex
 }
 
 // NewAgentTreeReader 构造 Codex 多层执行树读取器。
@@ -1067,6 +1070,7 @@ func (r *AgentTreeReader) readRolloutScan(codexDir, path string, st fsutil.FileS
 	}
 	r.scanCache[path] = &codexScanCacheEntry{committed: committed, view: view}
 	r.scanMu.Unlock()
+	r.threads.observe(path, view)
 	return view
 }
 
@@ -1300,6 +1304,8 @@ func applyCodexScanSessionMeta(payload json.RawMessage, st *codexRolloutScan) {
 	role, nick := parseSubagentSource(sm.Source)
 	st.metaRole = cmp.Or(st.metaRole, role, sm.AgentRole)
 	st.metaNickname = cmp.Or(st.metaNickname, nick, sm.AgentNickname)
+	st.parentID = sm.parentThreadID()
+	st.root = st.parentID == "" && !sm.isSubagent()
 	if mts := parseTimestampMillis(sm.Timestamp); mts > 0 && (st.startedAt == 0 || mts < st.startedAt) {
 		st.startedAt = mts
 	}
@@ -1995,190 +2001,60 @@ func (r *AgentTreeReader) ReadMessageContent(
 	return readCodexMessageFromRollout(codexDir, realPath, nodeID, messageID)
 }
 
-// InvalidateSession 清理 codexDir 下 sessionID 及其已缓存后代子线程的快照、路径与扫描缓存，
-// 并返回关联到的 rollout 文件路径列表。
-func (r *AgentTreeReader) InvalidateSession(codexDir, sessionID string) (paths []string) {
-	if r == nil || codexDir == "" || !IsSessionID(sessionID) {
+// ForgetSession 清掉 sessionID 及其后代子线程的快照、路径与扫描缓存，并从 candidates（别处缓存着的 rollout 路径）里挑出属于这棵子树的返回。
+// 归属先查内存里的父子索引；有候选的上级没记全时，才读一次 codexDir 下的执行树补上，所以要在删记录之前调用。
+func (r *AgentTreeReader) ForgetSession(codexDir, sessionID string, candidates []string) (cached []string) {
+	if r == nil || !IsSessionID(sessionID) {
 		return nil
 	}
-	cleanDir := filepath.Clean(codexDir)
-	lowerID := strings.ToLower(sessionID)
-	baseKey := cleanDir + "\x00" + lowerID
-
-	ids := map[string]bool{lowerID: true}
-	pathSet := map[string]bool{}
-	addPath := func(p string) {
-		if p != "" && !pathSet[p] {
-			pathSet[p] = true
-			paths = append(paths, p)
-		}
-	}
+	rootID := strings.ToLower(sessionID)
+	ids := r.subtreeIDs(codexDir, rootID, candidates)
 
 	r.snapMu.Lock()
-	for _, bit := range []string{"0", "1"} {
-		snapKey := baseKey + "\x00" + bit
-		if entry := r.snaps[snapKey]; entry != nil {
-			for p := range entry.fileStats {
-				addPath(p)
-			}
-			if entry.snap != nil {
-				for _, n := range entry.snap.Nodes {
-					if IsSessionID(n.ID) {
-						ids[strings.ToLower(n.ID)] = true
-					}
-				}
-			}
-			delete(r.snaps, snapKey)
-		}
-	}
+	maps.DeleteFunc(r.snaps, func(key string, _ *codexTreeSnapEntry) bool { return ids[strings.Split(key, "\x00")[1]] })
 	r.snapMu.Unlock()
-
 	r.pathMu.Lock()
-	for id := range ids {
-		key := cleanDir + "\x00" + id
-		if p := r.pathCache[key]; p != "" {
-			addPath(p)
-		}
-		delete(r.pathCache, key)
-	}
+	maps.DeleteFunc(r.pathCache, func(key, _ string) bool { return ids[strings.Split(key, "\x00")[1]] })
 	r.pathMu.Unlock()
-
 	r.scanMu.Lock()
-	for p := range pathSet {
-		delete(r.scanCache, p)
-	}
+	maps.DeleteFunc(r.scanCache, func(p string, _ *codexScanCacheEntry) bool { return ids[rolloutID(p)] })
 	r.scanMu.Unlock()
+	r.threads.forget(ids)
 
-	return paths
+	for _, p := range candidates {
+		if ids[rolloutID(p)] {
+			cached = append(cached, p)
+		}
+	}
+	return cached
 }
 
-// DiscoverCachedTreePaths 从 seedPaths（调用方已按会话 ID 查到的记录）出发顺着 spawn_agent / SubAgentActivity 向下追踪，
-// 找出 candidatePaths（来自 SubagentCache）中属于 sessionID 后代子树的 rollout 路径，避免扫描无关目录。
-// knownPaths 提供调用方已知路径（如执行树回收路径），便于未在 candidatePaths 中命中的中间节点直接复用而无需回盘查找。
-func DiscoverCachedTreePaths(codexDir, sessionID string, seedPaths, knownPaths, candidatePaths []string) []string {
-	if !IsSessionID(sessionID) || len(candidatePaths) == 0 {
-		return nil
+func (r *AgentTreeReader) subtreeIDs(codexDir, rootID string, candidates []string) map[string]bool {
+	ids := map[string]bool{rootID: true}
+	for _, id := range r.threads.descendants(rootID) {
+		ids[id] = true
 	}
-	byID := map[string][]string{}
-	for _, p := range candidatePaths {
-		if _, sid, ok := ParseTranscriptPath(p); ok {
-			low := strings.ToLower(sid)
-			byID[low] = append(byID[low], p)
+	for _, p := range candidates {
+		id := rolloutID(p)
+		if id == "" || ids[id] {
+			continue
 		}
-	}
-	if len(byID) == 0 {
-		return nil
-	}
-	var knownByID map[string][]string
-	if len(knownPaths) > 0 {
-		knownByID = make(map[string][]string, len(knownPaths))
-		for _, p := range knownPaths {
-			if _, sid, ok := ParseTranscriptPath(p); ok {
-				low := strings.ToLower(sid)
-				knownByID[low] = append(knownByID[low], p)
+		if _, known := r.threads.relation(id, rootID); known {
+			continue
+		}
+		if snap := r.ReadSummary(codexDir, rootID); snap != nil {
+			for _, n := range snap.Nodes {
+				ids[strings.ToLower(n.ID)] = true
 			}
 		}
+		break
 	}
-
-	rootID := strings.ToLower(sessionID)
-	visited := map[string]bool{rootID: true}
-	out := slices.Clone(byID[rootID])
-	delete(byID, rootID)
-	if len(byID) == 0 {
-		return out
-	}
-
-	level := seedPaths
-	for len(level) > 0 && len(byID) > 0 {
-		var nextLevel []string
-		var missing map[string][]string
-		var missingIDs []string
-		for _, p := range level {
-			for _, cid := range scanRolloutSpawnedChildren(codexDir, p) {
-				if visited[cid] {
-					continue
-				}
-				visited[cid] = true
-				nextPaths := byID[cid]
-				out = append(out, nextPaths...)
-				delete(byID, cid)
-				if len(byID) == 0 {
-					break
-				}
-				if len(nextPaths) == 0 {
-					nextPaths = knownByID[cid]
-				}
-				if len(nextPaths) > 0 {
-					nextLevel = append(nextLevel, nextPaths...)
-				} else if codexDir != "" {
-					if missing == nil {
-						missing = map[string][]string{}
-					}
-					missing[cid] = nil
-					missingIDs = append(missingIDs, cid)
-				}
-			}
-			if len(byID) == 0 {
-				break
-			}
-		}
-		if len(byID) > 0 && len(missing) > 0 {
-			AppendRecordsNamed(context.Background(), codexDir, missing)
-			for _, cid := range missingIDs {
-				nextLevel = append(nextLevel, missing[cid]...)
-			}
-		}
-		level = nextLevel
-	}
-	return out
+	return ids
 }
 
-func scanRolloutSpawnedChildren(codexDir, path string) []string {
-	rr, err := openRollout(path)
-	if err != nil {
-		return nil
-	}
-	defer rr.Close()
-
-	var (
-		threads  subAgentThreads
-		own      ownLines
-		children []string
-	)
-	pending := map[string]bool{}
-	seen := map[string]bool{}
-	addChild := func(cid string) {
-		if !IsSessionID(cid) {
-			return
-		}
-		low := strings.ToLower(cid)
-		if !seen[low] {
-			seen[low] = true
-			children = append(children, low)
-		}
-	}
-
-	for {
-		raw, rerr := rr.nextLine()
-		if len(raw) > 0 && fsutil.HasAny(raw, `"session_meta"`, `"SubAgentActivity"`, `"function_call"`, `"function_call_output"`, `"custom_tool_call"`, `"custom_tool_call_output"`) {
-			var rl rolloutLine
-			if json.Unmarshal(raw, &rl) == nil && !own.skips(rl) {
-				switch rl.Type {
-				case "event_msg":
-					if act, ok := parseSubAgentActivity(rl.Payload); ok {
-						threads.record(act)
-						addChild(act.threadID)
-					}
-				case "response_item":
-					addChild(threads.spawnedChild(codexDir, rl.Payload, pending))
-				}
-			}
-		}
-		if rerr != nil {
-			break
-		}
-	}
-	return children
+func rolloutID(path string) string {
+	_, id, _ := ParseTranscriptPath(path)
+	return strings.ToLower(id)
 }
 
 func (r *AgentTreeReader) nodeInSessions(codexDir string, rootSessions []string, nodeID string) bool {

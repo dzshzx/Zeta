@@ -145,12 +145,15 @@ func (e *Env) CodexSubagentCacheStats() codexstore.SubagentCacheStats {
 	return e.codexSubagentCache().Stats()
 }
 
-// ForgetSession 清理当前 Env 中与会话 id 关联的运行时缓存（即使磁盘记录已提前删除也能释放内存）。
+// ForgetSession 清掉当前 Env 里会话 id（连同它派出的子代理）在各工具读取器中的缓存，记录已经先从磁盘上删掉也清得到。
 func (e *Env) ForgetSession(id string) {
-	if e == nil || id == "" || (e.Home == "" && e.trees == nil) {
+	if e == nil || id == "" || e.trees == nil {
 		return
 	}
-	e.prepareCodexSessionInvalidation(codexstore.Dir(e.Home), id, "")
+	e.claudeAgentTree().Forget(id)
+	_, agyTree := e.agyAgentTree()
+	agyTree.Forget(e.Agy, id)
+	e.forgetCodexSession(codexstore.Dir(e.Home), id)
 }
 
 func NewEnv() *Env {

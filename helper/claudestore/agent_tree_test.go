@@ -1084,3 +1084,37 @@ func mustJSON(t *testing.T, v any) string {
 	}
 	return string(b)
 }
+
+func TestAgentTreeForgetClearsOnlyThatSession(t *testing.T) {
+	projDir := ProjectsDir(Dir(t.TempDir()))
+	r := NewAgentTreeReader()
+	ids := []string{"22222222-2222-4333-8444-000000000001", "22222222-2222-4333-8444-000000000002"}
+	for _, id := range ids {
+		sessDir := filepath.Join(projDir, "-demo", id)
+		subDir := filepath.Join(sessDir, "subagents")
+		const line = `{"type":"user","uuid":"u1","timestamp":"2026-12-08T02:00:00Z","message":{"content":"run"}}` + "\n"
+		writeClaudeFile(t, sessDir+".jsonl", line)
+		writeClaudeMeta(t, subDir, "a1", map[string]any{"agentType": "revise", "spawnDepth": 1})
+		writeClaudeFile(t, filepath.Join(subDir, "agent-a1.jsonl"), line)
+		writeClaudeFile(t, filepath.Join(subDir, "workflows", "wf_1", "journal.jsonl"), `{"type":"started","agentId":"w1"}`+"\n")
+		writeClaudeFile(t, filepath.Join(subDir, "workflows", "wf_2", "journal.jsonl"), "")
+		writeClaudeFile(t, filepath.Join(sessDir, "workflows", "wf_2.json"), `{"status":"completed"}`)
+		_ = r.Read(projDir, id)
+		_ = r.ReadSummary(projDir, id)
+	}
+	counts := func() [6]int {
+		return [6]int{len(r.snaps), len(r.dirCache), len(r.metaCache), len(r.fileCache), len(r.workflowResults.m), len(r.workflowJournals.m)}
+	}
+	full := counts()
+	r.Forget(ids[0])
+	half := counts()
+	for i := range full {
+		if full[i] == 0 || half[i] != full[i]/2 {
+			t.Fatalf("清掉一个会话后各缓存条数 %v → %v，应各剩一半", full, half)
+		}
+	}
+	r.Forget(ids[1])
+	if got := counts(); got != [6]int{} {
+		t.Fatalf("全清后仍有 %v", got)
+	}
+}

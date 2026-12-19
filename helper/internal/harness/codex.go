@@ -7,8 +7,6 @@ import (
 	"maps"
 	"math"
 	"os"
-	"path/filepath"
-	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -216,12 +214,11 @@ func (codexHarness) DeleteUnrecorded(e *Env, id string) (DeletedRecord, bool, er
 	}
 	dir := codexstore.Dir(e.Home)
 	filesList := codexstore.RecordsNamed(dir, id)
-	paths := e.prepareCodexSessionInvalidation(dir, id, "")
 	if len(filesList) == 0 {
 		return DeletedRecord{}, false, nil
 	}
+	e.forgetCodexSession(dir, id)
 	had, err := codexstore.Delete(dir, id)
-	e.codexSubagentCache().Invalidate(paths...)
 	return DeletedRecord{File: filesList[0], Dir: had}, true, err
 }
 
@@ -295,98 +292,15 @@ func (r codexRecord) Rename(title string) error {
 }
 
 func (r codexRecord) Delete(e *Env) (DeletedRecord, error) {
-	dir := r.codexDir
-	if dir == "" && e != nil && (e.Home != "" || e.trees != nil) {
-		dir = codexstore.Dir(e.Home)
-	}
-	if r.id == "" || dir == "" {
-		paths := collectCodexPathVariants(r.path)
-		e.codexSubagentCache().Invalidate(paths...)
-		return DeletedRecord{File: r.path}, nil
-	}
-	paths := e.prepareCodexSessionInvalidation(dir, r.id, r.path)
-	had, err := codexstore.Delete(dir, r.id)
-	e.codexSubagentCache().Invalidate(paths...)
+	e.forgetCodexSession(r.codexDir, r.id)
+	had, err := codexstore.Delete(r.codexDir, r.id)
 	return DeletedRecord{File: r.path, Dir: had}, err
 }
 
-func collectCodexPathVariants(p string) []string {
-	if p == "" {
-		return nil
-	}
-	clean := filepath.Clean(p)
-	real := fsutil.RealPath(p)
-	if real != "" && real != clean {
-		return []string{clean, real}
-	}
-	return []string{clean}
-}
-
-func (e *Env) prepareCodexSessionInvalidation(codexDir, sessionID, extraPath string) []string {
-	seen := map[string]bool{}
-	var paths []string
-	add := func(p string) {
-		for _, cand := range collectCodexPathVariants(p) {
-			if !seen[cand] {
-				seen[cand] = true
-				paths = append(paths, cand)
-			}
-		}
-	}
-	add(extraPath)
-	if e == nil {
-		return paths
-	}
-	var dirs []string
-	addDir := func(d string) {
-		if d == "" {
-			return
-		}
-		clean := filepath.Clean(d)
-		if !slices.Contains(dirs, clean) {
-			dirs = append(dirs, clean)
-		}
-	}
-	addDir(codexDir)
-	if e.Home != "" || e.trees != nil {
-		addDir(codexstore.Dir(e.Home))
-	}
-
-	tree, subCache := e.codexCaches()
-	cachedPaths := subCache.CachedPaths()
-	for _, d := range dirs {
-		for _, p := range tree.InvalidateSession(d, sessionID) {
-			add(p)
-		}
-		// 找同号记录要遍历整个会话目录，只为清子线程缓存；缓存是空的就不找。
-		if len(cachedPaths) == 0 {
-			continue
-		}
-		var seeds []string
-		if codexstore.IsSessionID(sessionID) {
-			seeds = codexstore.RecordsNamed(d, sessionID)
-			for _, p := range seeds {
-				add(p)
-			}
-		}
-		var remaining []string
-		for _, p := range cachedPaths {
-			if !seen[p] {
-				remaining = append(remaining, p)
-			}
-		}
-		if len(remaining) == 0 {
-			continue
-		}
-		if extraPath != "" && !slices.Contains(seeds, extraPath) {
-			seeds = append(seeds, extraPath)
-		}
-		for _, p := range codexstore.DiscoverCachedTreePaths(d, sessionID, seeds, paths, remaining) {
-			add(p)
-		}
-	}
-	subCache.Invalidate(paths...)
-	return paths
+// forgetCodexSession 清掉会话 id 与它派出的子线程的执行树和分段读取缓存；在删记录之前调用，父子关系没记全时还要读它。
+func (e *Env) forgetCodexSession(codexDir, id string) {
+	tree, cache := e.codexCaches()
+	cache.Invalidate(tree.ForgetSession(codexDir, id, cache.CachedPaths())...)
 }
 
 func (r codexRecord) SessionID() string { return r.id }

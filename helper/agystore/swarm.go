@@ -230,14 +230,8 @@ func (r *SwarmReader) Forget(agyDir, sessionID string) {
 	defer r.mu.Unlock()
 	key := filepath.Clean(agyDir) + "\x00" + sessionID
 	delete(r.swarms, key)
-	dir := swarmDirPath(agyDir, sessionID)
-	r.cache.DeleteSmallFile(filepath.Join(dir, "swarm.json"))
-	r.cache.DeleteSmallFile(filepath.Join(dir, "members.json"))
-	r.cache.DeleteSmallFile(filepath.Join(dir, "plan.json"))
-	msgDir := messagesDirPath(agyDir, sessionID)
-	r.cache.DeleteDir(msgDir)
-	r.cache.DeleteMessages(msgDir)
-	delete(r.boards, filepath.Join(dir, "board.jsonl"))
+	r.cache.deleteSwarmSession(agyDir, sessionID)
+	delete(r.boards, filepath.Join(swarmDirPath(agyDir, sessionID), "board.jsonl"))
 }
 
 // State 读取会话 sessionID 的慢变 SwarmState（供 conv.state.swarm）；无 swarm 时返回 nil。

@@ -164,11 +164,9 @@ func (r *AgentTreeReader) Forget(agyDir, sessionID string) {
 	allNodes := append([]string{sessionID}, nodes...)
 	for _, nid := range allNodes {
 		subDir := subagentsDirPath(agyDir, nid)
-		msgDir := messagesDirPath(agyDir, nid)
 		r.cache.DeleteDir(subDir)
-		r.cache.DeleteDir(msgDir)
 		r.cache.DeleteTranscript(TranscriptPath(agyDir, nid))
-		r.cache.DeleteMessages(msgDir)
+		r.cache.deleteSwarmSession(agyDir, nid)
 
 		prefix := subDir + string(os.PathSeparator)
 		r.regMu.Lock()
