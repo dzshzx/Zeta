@@ -2,8 +2,6 @@ package sessionproto
 
 import (
 	"cmp"
-	"maps"
-	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -48,9 +46,23 @@ func (f *AgentFailure) TextIn(lang string) string {
 	return f.Msg.InOr(lang, f.Text)
 }
 
-// Equal 报告两份失败归类在类型、原文与本地化种类码上是否完全一致。
+// Equal 报告两份失败归类在类型、原文与本地化种类码上是否等价（无反射快路径）。
 func (f *AgentFailure) Equal(other *AgentFailure) bool {
-	return reflect.DeepEqual(f, other)
+	if f == other {
+		return true
+	}
+	if f == nil || other == nil {
+		return false
+	}
+	return f.Kind == other.Kind && f.Text == other.Text && f.Msg.Equal(other.Msg)
+}
+
+// In 返回按界面语言 lang 渲染好并剥离内部 Msg 的副本；未带种类码时直接复用原指针，零额外分配。
+func (f *AgentFailure) In(lang string) *AgentFailure {
+	if f == nil || f.Msg == nil {
+		return f
+	}
+	return &AgentFailure{Kind: f.Kind, Text: f.TextIn(lang)}
 }
 
 // AgentTreeAlert 是基于执行树节点状态与记录活跃时间推导的系统告警项。
@@ -70,6 +82,15 @@ func (a AgentTreeAlert) DetailIn(lang string) string {
 		return a.Detail
 	}
 	return a.DetailMsg.InOr(lang, a.Detail)
+}
+
+// In 返回告警详情按语言 lang 说好并剥离内部 DetailMsg 的一份（不改 a）。
+func (a AgentTreeAlert) In(lang string) AgentTreeAlert {
+	if a.DetailMsg != nil {
+		a.Detail = a.DetailIn(lang)
+		a.DetailMsg = nil
+	}
+	return a
 }
 
 // AgentTreeNode 是多代理执行树中的单个子代理节点（不含顶层主会话本身）。
@@ -115,6 +136,16 @@ func (n AgentTreeNode) ActivityIn(lang string) string {
 		return n.Activity
 	}
 	return n.ActivityMsg.InOr(lang, n.Activity)
+}
+
+// In 返回节点中携带种类码的文本（Activity、Failure）都按语言 lang 说好并剥离内部 Msg 的一份（不改 n）。
+func (n AgentTreeNode) In(lang string) AgentTreeNode {
+	if n.ActivityMsg != nil {
+		n.Activity = n.ActivityIn(lang)
+		n.ActivityMsg = nil
+	}
+	n.Failure = n.Failure.In(lang)
+	return n
 }
 
 // FailureAlert 是节点失败对应的告警；没失败时 ok 为 false。
@@ -631,8 +662,6 @@ func ClassifyAgentFailureMsg(msg *locales.Msg, fallbackText string) *AgentFailur
 	if f == nil {
 		return nil
 	}
-	cp := *msg
-	cp.Args = maps.Clone(msg.Args)
-	f.Msg = &cp
+	f.Msg = msg.Clone()
 	return f
 }

@@ -237,12 +237,13 @@ func (m *Manager) isProxyEntryActive(entry *proxyApprovalEntry) bool {
 }
 
 func (m *Manager) recordProxyBlockedReason(entry *proxyApprovalEntry, modelReason string, uiMsg locales.Msg) {
+	msgCopy := uiMsg.Clone()
 	_, _ = m.delegationsStore().Update(entry.taskID, func(t *DelegationTask) error {
 		t.BlockedReason = modelReason
-		t.BlockedMsg = cloneLocalesMsg(&uiMsg)
+		t.BlockedMsg = msgCopy
 		updateTaskRound(t, entry.round, entry.generation, func(r *DelegationRound) {
 			r.BlockedReason = modelReason
-			r.BlockedMsg = cloneLocalesMsg(&uiMsg)
+			r.BlockedMsg = msgCopy
 		})
 		return nil
 	})

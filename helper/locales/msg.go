@@ -131,6 +131,159 @@ func List(items ...any) any {
 // String 是这句话的源语言，写日志。
 func (m Msg) String() string { return m.In("") }
 
+// Clone 返回 m 的深拷贝（m 为 nil 时返回 nil），按 Args 约定递归复制嵌套的 Msg、[]Msg 与 map[string]any。
+func (m *Msg) Clone() *Msg {
+	if m == nil {
+		return nil
+	}
+	cp := m.cloneValue()
+	return &cp
+}
+
+func (m Msg) cloneValue() Msg {
+	if len(m.Args) == 0 {
+		m.Args = nil
+		return m
+	}
+	args := make(map[string]any, len(m.Args))
+	for k, v := range m.Args {
+		args[k] = cloneArg(v)
+	}
+	m.Args = args
+	return m
+}
+
+func cloneArg(v any) any {
+	switch x := v.(type) {
+	case Msg:
+		return x.cloneValue()
+	case *Msg:
+		return x.Clone()
+	case []Msg:
+		out := make([]Msg, len(x))
+		for i, it := range x {
+			out[i] = it.cloneValue()
+		}
+		return out
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, val := range x {
+			out[k] = cloneArg(val)
+		}
+		return out
+	default:
+		return v
+	}
+}
+
+// Equal 报告两份消息种类码与参数是否等价（无反射快路径，兼容 JSON 解回的 float64 与嵌套对象）。
+func (m *Msg) Equal(other *Msg) bool {
+	if m == other {
+		return true
+	}
+	if m == nil || other == nil {
+		return false
+	}
+	return m.equalValue(*other)
+}
+
+func (m Msg) equalValue(other Msg) bool {
+	if m.Key != other.Key || len(m.Args) != len(other.Args) {
+		return false
+	}
+	for k, av := range m.Args {
+		bv, ok := other.Args[k]
+		if !ok || !argEqual(av, bv) {
+			return false
+		}
+	}
+	return true
+}
+
+func argEqual(a, b any) bool {
+	switch x := a.(type) {
+	case string:
+		y, ok := b.(string)
+		return ok && x == y
+	case int:
+		switch y := b.(type) {
+		case int:
+			return x == y
+		case int64:
+			return int64(x) == y
+		case float64:
+			return float64(x) == y
+		}
+		return false
+	case int64:
+		switch y := b.(type) {
+		case int64:
+			return x == y
+		case int:
+			return x == int64(y)
+		case float64:
+			return float64(x) == y
+		}
+		return false
+	case float64:
+		switch y := b.(type) {
+		case float64:
+			return x == y
+		case int:
+			return x == float64(y)
+		case int64:
+			return x == float64(y)
+		}
+		return false
+	case bool:
+		y, ok := b.(bool)
+		return ok && x == y
+	case Msg:
+		switch y := b.(type) {
+		case Msg:
+			return x.equalValue(y)
+		case map[string]any:
+			dm, ok := decoded(y)
+			return ok && x.equalValue(dm)
+		}
+		return false
+	case *Msg:
+		y, ok := b.(*Msg)
+		return ok && x.Equal(y)
+	case []Msg:
+		y, ok := b.([]Msg)
+		if !ok || len(x) != len(y) {
+			return false
+		}
+		for i := range x {
+			if !x[i].equalValue(y[i]) {
+				return false
+			}
+		}
+		return true
+	case map[string]any:
+		switch y := b.(type) {
+		case map[string]any:
+			if len(x) != len(y) {
+				return false
+			}
+			for k, xv := range x {
+				yv, ok := y[k]
+				if !ok || !argEqual(xv, yv) {
+					return false
+				}
+			}
+			return true
+		case Msg:
+			dm, ok := decoded(x)
+			return ok && dm.equalValue(y)
+		}
+		return false
+	default:
+		return a == nil && b == nil
+	}
+}
+
 // Error 是给客户端看的出错：Error() 是源语言，core.Client.Reply 按那条连接的语言出字，并带上种类码和参数。
 // 用指针（Err 给的就是）：哨兵错误能用 == 和 errors.Is 比较。
 type Error struct{ Msg }

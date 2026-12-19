@@ -456,11 +456,6 @@ func (n AgentTreeBoardNode) Tone() string {
 	return "neutral"
 }
 
-// DetailText 返回节点详情行（源语言）：运行中优先当前动作，其次阶段摘要、失败原因与最后动作。
-func (n AgentTreeBoardNode) DetailText() string {
-	return n.DetailTextIn("")
-}
-
 // DetailTextIn 返回按界面语言 lang 本地化的节点详情行：运行中优先当前动作，其次阶段摘要、失败原因与最后动作。
 func (n AgentTreeBoardNode) DetailTextIn(lang string) string {
 	if n.State == AgentStateRunning {

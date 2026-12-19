@@ -232,15 +232,9 @@ func projectAgentTreeNode(n chat.AgentTreeBoardNode, harness, boostKind, locale 
 	modelName := chat.SubagentModelText(cmp.Or(n.Harness, harness), n.Model, n.Effort, locale, modelLists...)
 	stageLabel := chat.AgentTreeStageLabel(n.StageKind, cmp.Or(chat.BoostKindOf(n.TypeName), boostKind), locale)
 	primary, tag, secondary := n.TitleParts(stageLabel)
-	rawNode := n.AgentTreeNode
-	if rawNode.Failure != nil {
-		rawNode.Failure = &coreapi.AgentFailure{
-			Kind: rawNode.Failure.Kind,
-			Text: rawNode.Failure.TextIn(locale),
-		}
-	}
+	n.AgentTreeNode = n.AgentTreeNode.In(locale)
 	return AgentTreeNodeView{
-		AgentTreeNode:     rawNode,
+		AgentTreeNode:     n.AgentTreeNode,
 		StageKind:         n.StageKind,
 		StageLabel:        stageLabel,
 		StageTag:          tag,
@@ -322,9 +316,10 @@ func buildAgentTreePageWithModels(b chat.AgentTreeBoard, harness, nodeID, locale
 
 	alerts := make([]AgentTreeAlertView, len(b.Alerts))
 	for i, a := range b.Alerts {
+		localized := a.AgentTreeAlert.In(locale)
 		alerts[i] = AgentTreeAlertView{
-			AgentTreeAlert: a.AgentTreeAlert,
-			Text:           b.AlertText(a.AgentTreeAlert, locale),
+			AgentTreeAlert: localized,
+			Text:           b.AlertText(localized, locale),
 			Severity:       a.Severity,
 		}
 	}

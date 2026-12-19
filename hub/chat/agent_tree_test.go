@@ -274,8 +274,8 @@ func TestAgentTreeFilterChoicesNodeProjectionAndFallback(t *testing.T) {
 		t.Fatalf("英文消歧芯片不对：%+v", enChoices)
 	}
 
-	if got := board.Nodes[2].DetailText(); got != "运行单测" {
-		t.Fatalf("运行中 DetailText = %q, want 运行单测", got)
+	if got := board.Nodes[2].DetailTextIn("zh-Hans"); got != "运行单测" {
+		t.Fatalf("运行中 DetailTextIn = %q, want 运行单测", got)
 	}
 	if got := board.Nodes[1].MetaLine("", "zh-Hans"); got != "4 次工具调用" {
 		t.Fatalf("toolUses 兜底 MetaLine = %q, want 4 次工具调用", got)
@@ -884,8 +884,8 @@ func TestAgentTreeKilledProjection(t *testing.T) {
 			t.Errorf("%s 展示态 %q，中断应为 %v", tc.id, n.State, tc.wantTerm)
 		}
 	}
-	if got := byID["run-killed"].DetailText(); got != "终止前摘要" {
-		t.Errorf("run-killed 已终止后 DetailText 应优先摘要而非运行动作：got=%q", got)
+	if got := byID["run-killed"].DetailTextIn("zh-Hans"); got != "终止前摘要" {
+		t.Errorf("run-killed 已终止后 DetailTextIn 应优先摘要而非运行动作：got=%q", got)
 	}
 	if got := board.Subtitle("zh-Hans"); got != "1 出错 · 1 已完成 · 4 已停止" {
 		t.Errorf("Subtitle 应按 Killed 归并统计：got=%q", got)

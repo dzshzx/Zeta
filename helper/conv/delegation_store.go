@@ -163,24 +163,9 @@ func validDelegationTaskID(taskID string) bool {
 	return fsutil.IsSafePathSegment(taskID)
 }
 
-func cloneLocalesMsg(m *locales.Msg) *locales.Msg {
-	if m == nil {
-		return nil
-	}
-	cp := *m
-	cp.Args = maps.Clone(m.Args)
-	return &cp
-}
-
+// cloneDelegationTask 复制任务快照（BlockedMsg 在写入入口深拷贝后视为不可变，读路径不再重复分配）。
 func cloneDelegationTask(t DelegationTask) DelegationTask {
-	t.BlockedMsg = cloneLocalesMsg(t.BlockedMsg)
-	if t.Rounds != nil {
-		rounds := slices.Clone(t.Rounds)
-		for i := range rounds {
-			rounds[i].BlockedMsg = cloneLocalesMsg(rounds[i].BlockedMsg)
-		}
-		t.Rounds = rounds
-	}
+	t.Rounds = slices.Clone(t.Rounds)
 	return t
 }
 

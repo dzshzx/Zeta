@@ -57,6 +57,15 @@ func (s Subagent) ErrorIn(lang string) string {
 	return s.ErrorMsg.InOr(lang, s.Error)
 }
 
+// In 返回失败原因按语言 lang 说好并剥离内部 ErrorMsg 的一份（不改 s）。
+func (s Subagent) In(lang string) Subagent {
+	if s.ErrorMsg != nil {
+		s.Error = s.ErrorIn(lang)
+		s.ErrorMsg = nil
+	}
+	return s
+}
+
 // ChangesSince 是从 rev 那一版到现在的条目变化，依次套上（Full 的整份换，别的 Splice）就是 Items；
 // ok 为假时差得太多、已经没记着了，调用方整份换成 Items。
 func (s Subagent) ChangesSince(rev int) (changes []ItemsChange, ok bool) {

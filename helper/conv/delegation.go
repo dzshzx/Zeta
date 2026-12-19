@@ -472,14 +472,11 @@ func (m *Manager) startDelegatedRound(
 	return updated, nil
 }
 
+// stripDelegationTaskInternal 在 store.Get / store.ByParent 已返回的独占克隆副本上原地剥离内部界面种类码。
 func stripDelegationTaskInternal(t DelegationTask) DelegationTask {
 	t.BlockedMsg = nil
-	if len(t.Rounds) > 0 {
-		rounds := slices.Clone(t.Rounds)
-		for i := range rounds {
-			rounds[i].BlockedMsg = nil
-		}
-		t.Rounds = rounds
+	for i := range t.Rounds {
+		t.Rounds[i].BlockedMsg = nil
 	}
 	return t
 }
