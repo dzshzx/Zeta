@@ -58,15 +58,24 @@ func TestTimelineMergesSameActs(t *testing.T) {
 func TestExpandedStepStaysOpenWhenMerged(t *testing.T) {
 	ch := New()
 	running := strings.Replace(readStep(2), `"status":"success"`, `"status":"running"`, 1)
-	ch.SetItems(timelineItems(t, readStep(1), running))
+	ch.SetItems(timelineItems(t, readStep(1)))
 	tt := newTester(t, ch, 900, 1200, false)
 	tt.Frame()
-	uitest.Click(t, tt, "正在处理第 2 步 · 读取 f2.go")
-	uitest.Click(t, tt, "读取 f2.go")
+	uitest.Click(t, tt, "读取 f1.go")
+	if !tt.HasText("内容 1") {
+		t.Fatalf("单步点不开：%q", tt.Texts())
+	}
+	// 第二步仍在跑时就和第一步并组，正看着的第一步与合并行都应保持展开。
+	ch.SetItems(timelineItems(t, readStep(1), running))
+	tt.Frame()
+	if !tt.HasText("读取 2 个文件") || !tt.HasText("内容 1") {
+		t.Fatalf("看着的一步并进合并行后不该收起：%q", tt.Texts())
+	}
+	uitest.Click(t, tt, "f2.go")
 	ch.SetItems(timelineItems(t, readStep(1), readStep(2)))
 	tt.Frame()
 	if !tt.HasText("读取 2 个文件") || !tt.HasText("内容 2") {
-		t.Fatalf("看着的一步做完并进合并行后不该收起：%q", tt.Texts())
+		t.Fatalf("运行中展开的子步做完后不该收起：%q", tt.Texts())
 	}
 	uitest.Click(t, tt, "读取 2 个文件")
 	if tt.HasText("内容 2") || tt.HasText("f1.go") {

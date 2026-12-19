@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -27,16 +28,16 @@ import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.WorkStep
 import com.dzshzx.zeta.core.formatElapsed
 import com.dzshzx.zeta.i18n.CoreStrings
-import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.browser.BrowserStepButton
 import com.dzshzx.zeta.ui.components.miuix.FoldBlock
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderRow
-import com.dzshzx.zeta.ui.components.miuix.LinkText
+import com.dzshzx.zeta.ui.components.miuix.NestedBulletGutter
 import com.dzshzx.zeta.ui.components.miuix.StepGutter
 import com.dzshzx.zeta.ui.components.miuix.StepGutterGap
 import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
 import com.dzshzx.zeta.ui.components.miuix.stepLineHeight
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 时间轴上的一行：一步，或相邻的几步同类操作合成的一行（[act] 非空）。合并与标题规则同 `hub/chat/items/timeline.go`，两边都跑
@@ -50,12 +51,24 @@ internal class TimelineRow(val act: String, val steps: List<WorkStep>) {
 
     val merged: Boolean
         get() = steps.size > 1
+
+    val runningStep: ToolStep?
+        get() = steps.lastOrNull { it.running } as? ToolStep
+
+    val running: Boolean
+        get() = runningStep != null
+
+    val failedCount: Int
+        get() = steps.count { it is ToolStep && it.status == ToolStatus.Failed }
+
+    val highlighted: Boolean
+        get() = running || failedCount > 0
 }
 
-/** 在跑的、失败的、带图的、起了子代理的、还在输出的都单独成行。 */
+/** 带图与起了子代理的步骤保持独立，其余同类工具（含运行中、失败与实时输出）相邻时并成一行。 */
 private fun mergeAct(step: WorkStep): String {
-    if (step !is ToolStep || step.id.isEmpty() || step.status != ToolStatus.Success) return ""
-    if (step.images.isNotEmpty() || step.subagent || step.look.liveOutput) return ""
+    if (step !is ToolStep || step.id.isEmpty()) return ""
+    if (step.images.isNotEmpty() || step.subagent) return ""
     return step.look.act
 }
 
@@ -155,15 +168,16 @@ internal enum class StepPlace {
     Nested,
 }
 
-/** 展开的内容离左缘多远：时间轴上对齐标题文字（让出图标槽），别处与标题行同宽。 */
+/** 展开的内容离左缘多远：时间轴上让出图标槽对齐标题文字，合并组子项让出圆点槽对齐标题文字，浮窗里与标题行同宽。 */
 internal val StepPlace.bodyStart: Dp
-    get() = if (this == StepPlace.Timeline) TimelineInset else 0.dp
+    get() =
+        when (this) {
+            StepPlace.Timeline -> TimelineInset
+            StepPlace.Nested -> NestedBulletGutter
+            StepPlace.Flat -> 0.dp
+        }
 
 internal val TimelineInset = StepGutter + StepGutterGap
-private const val MergedPreview = 3
-
-/** 自动展开着的时候最多列最后几行，再早的收在顶上一行里：长任务一路跑下来不铺满几屏。 */
-private const val LiveRows = 8
 
 /** 一个工作组里各行的展开状态，按步骤标识记：一步做完并进合并行时，正展开着的不丢。 */
 @Stable
@@ -185,24 +199,7 @@ internal class WorkFolds(initial: List<String> = emptyList()) {
         if (!value) row.steps.forEach { set(it.id, false) }
     }
 
-    /** 「还有 N 处改动」点开时，把合并的改文件行也一并点开。 */
-    fun openChanges(steps: List<WorkStep>) {
-        for (row in timelineRows(steps)) {
-            if (row.merged && row.act == "edit") {
-                set(mergedKey(row), true)
-                showAll(row)
-            }
-        }
-    }
-
-    fun showsAll(row: TimelineRow): Boolean =
-        isOpen(moreKey(row)) || row.steps.drop(MergedPreview).any { isOpen(it.id) }
-
-    fun showAll(row: TimelineRow) = set(moreKey(row), true)
-
     private fun mergedKey(row: TimelineRow) = "rows:${row.id}"
-
-    private fun moreKey(row: TimelineRow) = "more:${row.id}"
 
     companion object {
         val Saver =
@@ -225,27 +222,15 @@ internal fun WorkTimeline(
     onOpenSubagent: ((String) -> Unit)?,
     liveThinkingText: ((ThinkingStep) -> String)?,
     live: Boolean = false,
-    onShowAll: () -> Unit = {},
 ) {
     val rows = remember(steps) { timelineRows(steps) }
-    val earlier = if (live) rows.size - LiveRows else 0
     Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
-        if (earlier > 1) {
-            TimelineNode(above = true, below = true, icon = false) {
-                LinkText(
-                    text = Strings.chatEarlierSteps(rows.take(earlier).sumOf { it.steps.size }),
-                    onClick = onShowAll,
-                    modifier = Modifier.padding(start = TimelineInset),
-                )
-            }
-        }
         rows.forEachIndexed { index, row ->
-            if (earlier > 1 && index < earlier) return@forEachIndexed
             key(row.id.ifEmpty { index }) {
                 TimelineNode(
                     above = true,
                     below = index < rows.lastIndex,
-                    halo = !row.merged && row.steps.first().highlighted(),
+                    halo = if (row.merged) row.highlighted else row.steps.first().highlighted(),
                 ) {
                     if (row.merged) {
                         MergedStepRow(row, folds, onOpenSubagent)
@@ -312,6 +297,14 @@ private fun MergedStepRow(
     val open = folds.rowOpen(row)
     val diffs = row.steps.mapNotNull { (it as? ToolStep)?.diff }
     val elapsed = row.steps.sumOf { it.elapsedMs(0L) ?: 0L }
+    val running = row.runningStep
+    val failed = row.failedCount
+    val hint =
+        when {
+            running != null -> running.titleSaid()
+            failed > 0 -> CoreStrings.chatSummaryFailed(failed)
+            else -> ""
+        }
     FoldBlock(
         open = open,
         bodyStart = StepPlace.Timeline.bodyStart,
@@ -322,6 +315,15 @@ private fun MergedStepRow(
                 expanded = open,
                 onClick = { folds.setRow(row, !open) },
                 level = FoldHeaderLevel.Step,
+                active = running != null,
+                hint = hint,
+                hintColor =
+                    if (running == null && failed > 0) MiuixTheme.colorScheme.error
+                    else Color.Unspecified,
+                halo = row.highlighted,
+                iconTint =
+                    if (running == null && failed > 0) MiuixTheme.colorScheme.error
+                    else Color.Unspecified,
             ) {
                 if (diffs.isNotEmpty()) {
                     ChangeCounts(
@@ -336,10 +338,7 @@ private fun MergedStepRow(
         },
     ) {
         Column {
-            // 只剩一项时直接列出来，不为它多点一次
-            val all = folds.showsAll(row) || row.steps.size <= MergedPreview + 1
-            val shown = if (all) row.steps else row.steps.take(MergedPreview)
-            shown.forEach { step ->
+            row.steps.forEach { step ->
                 key(step.id) {
                     WorkStepRow(
                         step = step,
@@ -349,12 +348,6 @@ private fun MergedStepRow(
                         place = StepPlace.Nested,
                     )
                 }
-            }
-            if (!all) {
-                LinkText(
-                    text = Strings.chatMoreSteps(row.steps.size - shown.size),
-                    onClick = { folds.showAll(row) },
-                )
             }
         }
     }

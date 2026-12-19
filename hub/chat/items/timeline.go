@@ -19,9 +19,38 @@ func (r Row) ID() string { return r.Steps[0].ID }
 // Merged 报告这一行是不是几步合成的。
 func (r Row) Merged() bool { return len(r.Steps) > 1 }
 
-// mergeable 报告这一步能不能和相邻的同类合并：在跑的、失败的、带图的、起了子代理的都单独成行。
+// mergeable 报告这一步能不能和相邻的同类合并：带图和起了子代理的保持独立，其余同类步骤（含运行中、失败与实时输出）相邻时并成一行。
 func (s Step) mergeable() bool {
-	return s.Kind == Tool && s.Act != "" && s.ID != "" && s.Status == ToolSuccess && len(s.Images) == 0 && !s.Subagent && !s.LiveOutput
+	return s.Kind == Tool && s.Act != "" && s.ID != "" && len(s.Images) == 0 && !s.Subagent
+}
+
+// Running 返回这一行里最后一个仍在运行的步骤，没有时为 nil。
+func (r Row) Running() *Step {
+	for i := len(r.Steps) - 1; i >= 0; i-- {
+		if r.Steps[i].Running() {
+			return &r.Steps[i]
+		}
+	}
+	return nil
+}
+
+// FailedCount 返回这一行里失败的步骤数。
+func (r Row) FailedCount() int {
+	n := 0
+	for _, s := range r.Steps {
+		if s.Status == ToolFailed {
+			n++
+		}
+	}
+	return n
+}
+
+// FailedSaid 返回这一行失败步骤数的本地化文本，没有失败时为空串。
+func (r Row) FailedSaid(locale string) string {
+	if n := r.FailedCount(); n > 0 {
+		return locales.M("chatSummaryFailed", "count", n).In(locale)
+	}
+	return ""
 }
 
 // Timeline 把工作组的各步排成时间轴：只合并相邻且同类的，不改先后。

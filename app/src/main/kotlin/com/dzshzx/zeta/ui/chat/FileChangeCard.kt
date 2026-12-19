@@ -19,7 +19,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -50,7 +49,6 @@ import com.dzshzx.zeta.core.DiffLine
 import com.dzshzx.zeta.core.FileDiff
 import com.dzshzx.zeta.core.ImageRef
 import com.dzshzx.zeta.core.ToolStep
-import com.dzshzx.zeta.core.WorkStep
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.FoldEnter
 import com.dzshzx.zeta.ui.components.FoldExit
@@ -91,8 +89,6 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 private const val MaxShownLines = 1500
 
 private const val MaxLineChars = 400
-
-private const val CollapsedCards = 3
 
 private val DiffAccentBarWidth = 2.5.dp
 
@@ -153,12 +149,19 @@ internal fun FilePathBar(
     modifier: Modifier = Modifier,
     label: String? = null,
     inset: Dp = 8.dp,
+    showCopyPath: Boolean = true,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val hasPath = path.isNotBlank()
+    val hasCopyPath = hasPath && showCopyPath
     if (!hasPath && label.isNullOrBlank() && trailing == null) return
     val colors = MiuixTheme.colorScheme
-    val endPad = if (hasPath) (inset - IconButtonSize.Small.inset).coerceAtLeast(0.dp) else inset
+    val endPad =
+        when {
+            hasCopyPath -> (inset - IconButtonSize.Mini.inset).coerceAtLeast(0.dp)
+            trailing != null -> 4.dp
+            else -> inset
+        }
     Row(
         modifier =
             modifier.fillMaxWidth().padding(start = inset, end = endPad, top = 4.dp, bottom = 2.dp),
@@ -191,10 +194,10 @@ internal fun FilePathBar(
             Spacer(Modifier.weight(1f))
         }
         trailing?.invoke()
-        if (hasPath) {
+        if (hasCopyPath) {
             CopyIconButton(
                 text = path,
-                size = IconButtonSize.Small,
+                size = IconButtonSize.Mini,
                 tint = colors.onSurfaceVariantSummary,
                 contentDescription = Strings.chatCopyFilePath(),
             )
@@ -281,41 +284,6 @@ internal fun FileEditStepRow(
             running = step.running,
             detailVer = step.look.detailVer,
         )
-    }
-}
-
-@Composable
-fun CollapsedFileChanges(steps: List<WorkStep>, onShowAll: () -> Unit) {
-    val changes = steps.mapNotNull {
-        (it as? ToolStep)?.let { step ->
-            step.diff?.let { diff -> Triple(step, diff, step.images) }
-        }
-    }
-    if (changes.isEmpty()) return
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        changes.take(CollapsedCards).forEachIndexed { index, (step, diff, images) ->
-            key(step.id.ifEmpty { "${diff.path}:$index" }) {
-                FileChangeCard(
-                    diff = diff,
-                    header = true,
-                    images = images,
-                    stepId = step.id,
-                    running = step.running,
-                    detailVer = step.look.detailVer,
-                )
-            }
-        }
-        if (changes.size > CollapsedCards) {
-            FoldToggleRow(
-                text = Strings.chatMoreChanges(changes.size - CollapsedCards),
-                expanded = false,
-                contentPadding = PaddingValues(vertical = 4.dp),
-                onToggle = onShowAll,
-            )
-        }
     }
 }
 
@@ -409,6 +377,7 @@ private fun FileChangeCardTop(
         FilePathBar(
             path = diff.path,
             label = kindLabel(diff),
+            showCopyPath = trailing == null,
             trailing = trailing,
         )
     }
@@ -429,6 +398,7 @@ private fun FileChangeCardBody(
             WorkCardDivider()
             FilePathBar(
                 path = diff.path,
+                showCopyPath = trailing == null,
                 trailing = trailing,
             )
         }

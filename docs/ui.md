@@ -31,8 +31,8 @@ FilterPillRow(nodeFilter, onSelectNode, Modifier.weight(1f)) {
 - **仅纵向局部滚动加 `overflowFade`**：横向滚动区（`horizontalScrollOnOverflow`、代码块、公式、宽表格与横向标签栏）直接在视口边界裁切、不加左右边缘渐隐；`Modifier.overflowFade` 仅用于有边界的纵向滚动区（`MonoBlock`、`ChatStrip`、对话框、底部面板、`PromptSheet`、`ResultCard`），纯实底容器传入 `fadeColor` 改走主画布渐变覆盖、跳过 `saveLayer`。
 - **图标选义不选名**：优先用 `MiuixSymbolIcons`（注意 `ExpandMore1` 是全屏四角，向下折角用 `ZetaIcons.ChevronDown`，玻璃顶栏返回用 `MiuixSymbolIcons.ChevronBackward`）；自绘图标放 `ZetaIcons.kt`。
 
-- **工具步骤的合并规则两端共用**：改 `hub/chat/items/timeline.go` 的合并、标题或头尾预览规则时，同步改 `ui/chat/WorkTimeline.kt` 并更新共用用例 `hub/chat/items/testdata/timeline.json`。看着的一步做完并进合并行时保持展开。
-- **步骤标题行的尺寸只在 `FoldHeader.kt` 定**：图标槽、首行高度（`stepLineHeight`）和竖线断口共用一份，图标对齐首行标题，不随下面的小字挪。页面底色上的块用 `pageBlock`（输出与对比是卡片色实底，命令是描边），卡片里的用 `nestedBlock`。正在跑的标题用 `sweeping`，不用每帧重画的无限动画。
+- **工具步骤的合并规则两端共用**：改 `hub/chat/items/timeline.go` 的合并、标题或头尾预览规则时，同步改 `ui/chat/WorkTimeline.kt` 并更新共用用例 `hub/chat/items/testdata/timeline.json`。相邻同类步骤（含运行中、失败与实时输出）并成一行，仅带图与子代理保持独立；看着的一步并进合并行时保持展开。Android 工作组折叠态只留单行摘要，不挂折叠思考预览或 Diff 卡片。
+- **步骤标题行的尺寸与层级只在 `FoldHeader.kt` 定**：图标槽、首行高度（`stepLineHeight`）、嵌套圆点槽（`NestedBulletGutter`）和竖线断口共用一份，图标对齐首行标题，不随下面的小字挪；已完成步骤保持柔灰退后，运行态提亮并带呼吸光晕与统一扫光。页面底色上的块用 `pageBlock`（10dp 圆角；输出与对比是卡片色实底 + 次要灰字，命令是描边 + 深字），卡片里的用 `nestedBlock`。正在跑的标题用 `sweeping`，不用每帧重画的无限动画。
 - **三种多代理各有样子**：普通子代理按会话 ID 固定彩色头像，聊天条展开后就能打开对话，完整列表分进行中（含等待）和已结束两组，工作流是状态图标加进度条，协同队伍是带身份图标的头像（`ui/components/CrewParts.kt`）。进展只在输入框上方更新，翻历史、接着聊天都不收起；聊天里只留一行记录。成员「正在做什么」那一行用进行中的蓝字，是上面「不把整句染色」的唯一例外。
 - **麦克风是单独一个键**：一直在发送键左边，草稿有字、带附件、正在回答时都能用。状态条（`ui/voice/TalkBar.kt`）放在输入框上面，录音时不换掉输入栏里的控件，换了正按着的手指就收不到松手。
 - **输入框上方的状态只占一行**（`ComposerStatusLane`）：工作流或协同队伍占主位，待办和其余代理（`background.rest`）缩成右侧的圆形标记，不往上叠第二条胶囊；主位点开后只剩它自己。单独展示的子代理点开后在输入框上方展开，底部进入完整列表。

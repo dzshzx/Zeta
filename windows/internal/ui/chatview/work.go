@@ -123,9 +123,24 @@ func (ch *Chat) mergedRow(r items.Row, row int) {
 		}
 		ch.list.HoldPlace()
 	})
+	running := r.Running()
+	failed := r.FailedCount()
 	timelineHeader(p.Trigger).Children(func() {
-		stepLeadIcon(stepIcon(r.Steps[0]), false, k.Tertiary)
-		stepTitleText(title).Style(style.TextColor(k.Text), style.Grow(1))
+		iconColor := k.Tertiary
+		if running == nil && failed > 0 {
+			iconColor = k.Error
+		}
+		stepLeadIcon(stepIcon(r.Steps[0]), running != nil && !ch.WaitingPrompt, iconColor)
+		ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(8), style.Align(style.Center)).Children(func() {
+			stepTitleText(title).Style(style.TextColor(k.Text))
+			if running != nil {
+				if hint := lookOf(*running, locale).title; hint != "" {
+					ui.Text(hint).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Tertiary), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(50), style.MinWidth(0))
+				}
+			} else if failedText := r.FailedSaid(locale); failedText != "" {
+				ui.Text(failedText).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Error), style.SingleLine(true))
+			}
+		})
 		if added, removed, ok := r.Counts(); ok {
 			changeCounts(added, removed)
 		}

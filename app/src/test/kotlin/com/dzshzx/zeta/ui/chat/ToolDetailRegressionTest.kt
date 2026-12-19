@@ -465,20 +465,25 @@ class ToolDetailRegressionTest : ComposeUiTest() {
             }
         }
 
-        // Expand collapsed file card while tool is still Running.
+        // Expand WorkGroup and open the file edit step while tool is still Running.
+        val groupHeader = Strings.chatWorkRunningStep(1, "Edit big.kt")
         runCatching {
             awaitUi(3_000) {
-                compose.onAllNodesWithText("big.kt").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithText(groupHeader).fetchSemanticsNodes().isNotEmpty()
             }
         }
             .onFailure { err ->
                 throw AssertionError(
-                    "missing big.kt tree:\n" +
+                    "missing groupHeader tree:\n" +
                         compose.onRoot(useUnmergedTree = true).printToString(),
                     err,
                 )
             }
-        compose.onNodeWithText("big.kt").performClick()
+        compose.onNodeWithText(groupHeader).performClick()
+        awaitUi(3_000) {
+            compose.onAllNodesWithText("Edit big.kt").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Edit big.kt").performClick()
         awaitUi(5_000) {
             compose
                 .onAllNodesWithText("running preview line", substring = true)
