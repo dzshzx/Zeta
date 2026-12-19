@@ -6945,6 +6945,13 @@ object Strings {
     fun voiceProviderOpenAI(): String = catalog.say("voiceProviderOpenAI")
 
     /**
+     * 「DeepSeek」
+     *
+     * 语音识别服务：DeepSeek 的语音识别接口。
+     */
+    fun voiceProviderDeepSeek(): String = catalog.say("voiceProviderDeepSeek")
+
+    /**
      * 「不用配置，声音交给系统的识别服务处理。」
      *
      * 设置页语音输入：手机自带识别的说明。
@@ -6964,6 +6971,13 @@ object Strings {
      * 设置页语音输入：OpenAI 兼容接口的说明。
      */
     fun voiceProviderOpenAINote(): String = catalog.say("voiceProviderOpenAINote")
+
+    /**
+     * 「说完一次识别，没有实时文字。录音会压成 Ogg Opus 后发给 DeepSeek，按音频时长计费。」
+     *
+     * 设置页语音输入：DeepSeek 的说明。
+     */
+    fun voiceProviderDeepSeekNote(): String = catalog.say("voiceProviderDeepSeekNote")
 
     /**
      * 「连接」
@@ -6999,6 +7013,13 @@ object Strings {
      * 设置页语音输入：OpenAI 兼容接口连接的说明。
      */
     fun voiceOpenAIUrlFooter(): String = catalog.say("voiceOpenAIUrlFooter")
+
+    /**
+     * 「密钥加密存在本机，不进备份。地址空着用 DeepSeek 官方接口；自建代理时可填自定义地址。」
+     *
+     * 设置页语音输入：DeepSeek 连接的说明。
+     */
+    fun voiceDeepSeekUrlFooter(): String = catalog.say("voiceDeepSeekUrlFooter")
 
     /**
      * 「模型」
@@ -7048,6 +7069,13 @@ object Strings {
      * 设置页语音输入：云端识别上限的说明。
      */
     fun voiceLimitsFooter(): String = catalog.say("voiceLimitsFooter")
+
+    /**
+     * 「到了上限，或接连失败 3 次后的 10 分钟里，改用手机自带的识别。一次最多录 2 分钟。」
+     *
+     * 设置页语音输入：DeepSeek 云端识别上限的说明（服务端单次上限 120 秒）。
+     */
+    fun voiceLimitsFooterDeepSeek(): String = catalog.say("voiceLimitsFooterDeepSeek")
 
     /**
      * 「允许不加密的内网地址」
@@ -7132,6 +7160,13 @@ object Strings {
      * 选 OpenAI 兼容接口时的确认说明。
      */
     fun voiceConsentOpenAI(): String = catalog.say("voiceConsentOpenAI")
+
+    /**
+     * 「开启后，按麦克风说的话会在说完时发给 DeepSeek 识别，费用由你的账号承担。只在你说话时录音，Zeta 不保存录音。」
+     *
+     * 选 DeepSeek 时的确认说明。
+     */
+    fun voiceConsentDeepSeek(): String = catalog.say("voiceConsentDeepSeek")
 
     /**
      * 「使用」
@@ -13271,6 +13306,13 @@ object Strings {
      * 开源许可页 golang.org/x/net 一条的说明。
      */
     fun thirdPartyXNetNote(): String = catalog.say("thirdPartyXNetNote")
+
+    /**
+     * 「纯 Go 实现的 Opus 编解码与 Ogg 容器库，zeta-hub 上传 DeepSeek 语音识别音频时压成 Ogg Opus，静态链接进 lib/arm64-v8a/libzeta_hub.so。」
+     *
+     * 开源许可页 github.com/thesyncim/gopus 一条的说明。
+     */
+    fun thirdPartyGopusNote(): String = catalog.say("thirdPartyGopusNote")
 
     /**
      * 「Go 团队维护的图像编解码与缩放库，zeta-helper（静态链接进 assets/zeta-helper/linux-arm64、linux-amd64）与 zeta-hub（静态链接进 lib/arm64-v8a/libzeta_hub.so）处理对话图片附件时用（BMP、WebP 与缩放）。」

@@ -25,6 +25,7 @@ class SpeechConfigTest {
             provider = SpeechProvider.OpenAI,
             dashScope = CloudSpeechService(key = "sk-dash"),
             openAI = CloudSpeechService(url = "https://example.com/v1", key = "sk-open"),
+            deepSeek = CloudSpeechService(key = "sk-deep"),
             terms = "配森=Python",
         )
 
@@ -58,6 +59,16 @@ class SpeechConfigTest {
         val changed = moved.withCloud(moved.cloud!!.copy(model = "m"))
         assertEquals("m", changed.dashScope.model)
         assertEquals(config.openAI, changed.openAI)
+        val ds = config.copy(provider = SpeechProvider.DeepSeek)
+        assertEquals("sk-deep", ds.cloud!!.key)
+        assertEquals(
+            "https://proxy.example.com",
+            ds.withCloud(ds.cloud!!.copy(url = "https://proxy.example.com")).deepSeek.url,
+        )
+        assertEquals(
+            config.openAI,
+            ds.withCloud(ds.cloud!!.copy(url = "https://proxy.example.com")).openAI,
+        )
     }
 
     @Test

@@ -1,4 +1,4 @@
-// Package speech 把手机录的音实时转成文字：百炼的流式识别（WebSocket）和 OpenAI 兼容的整段转写（HTTP）两条路。
+// Package speech 把手机录的音实时转成文字：百炼的流式识别（WebSocket）、OpenAI 兼容和 DeepSeek 的整段转写（HTTP）三条路。
 // 录音、权限、音频焦点和凭据存放在 app 那边；这里管协议、地址核对、时长与静音上限。凭据只在内存里经过，不写日志、不落盘。
 package speech
 
@@ -21,6 +21,7 @@ import (
 const (
 	ProviderDashScope = "dashscope"
 	ProviderOpenAI    = "openai"
+	ProviderDeepSeek  = "deepseek"
 )
 
 // 录音一律是 16 kHz 单声道 16 位小端 PCM。
@@ -108,10 +109,11 @@ func Start(cfg Config) (*Session, error) {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Session{cancel: cancel, done: make(chan struct{}), wake: make(chan struct{}, 1), limit: audioBytes(MaxDuration), endQuiet: cfg.EndSilenceMS * bytesPerSecond / 1000}
+	limit := audioBytes(providerMaxDuration(cfg.Provider))
 	if cfg.MaxSeconds > 0 {
-		s.limit = min(s.limit, cfg.MaxSeconds*bytesPerSecond)
+		limit = min(limit, cfg.MaxSeconds*bytesPerSecond)
 	}
+	s := &Session{cancel: cancel, done: make(chan struct{}), wake: make(chan struct{}, 1), limit: limit, endQuiet: cfg.EndSilenceMS * bytesPerSecond / 1000}
 	s.idle = time.AfterFunc(idleTimeout, s.Close)
 	go func() {
 		defer close(s.done)
@@ -157,8 +159,23 @@ func prepare(cfg *Config) (func(context.Context, *Session, Config) error, error)
 		}
 		// 私网里自己架的服务可以没有密钥
 		return runOpenAI, CheckURL(cfg.URL, "http", cfg.AllowPlain)
+	case ProviderDeepSeek:
+		if cfg.Key == "" {
+			return nil, locales.Err(locales.SpeechNoKey)
+		}
+		if cfg.URL == "" {
+			cfg.URL = DefaultDeepSeekURL
+		}
+		return runDeepSeek, CheckURL(cfg.URL, "http", cfg.AllowPlain)
 	}
 	return nil, locales.Err(locales.SpeechBadProvider)
+}
+
+func providerMaxDuration(provider string) time.Duration {
+	if provider == ProviderDeepSeek {
+		return DeepSeekMaxDuration
+	}
+	return MaxDuration
 }
 
 // CheckURL 核对识别服务的地址：只收加密的（scheme 加 s）；allowPlain 时回环和私网可以不加密。

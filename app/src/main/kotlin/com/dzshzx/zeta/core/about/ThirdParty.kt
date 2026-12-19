@@ -302,6 +302,14 @@ internal object ThirdParty {
         get() =
             listOf(
                 Component(
+                    name = "github.com/thesyncim/gopus",
+                    version = "v0.2.11",
+                    license = "BSD-3-Clause",
+                    url = "https://github.com/thesyncim/gopus",
+                    copyright = listOf("Copyright (c) 2026, The gopus Authors"),
+                    note = Strings.thirdPartyGopusNote(),
+                ),
+                Component(
                     name = "golang.org/x/crypto",
                     version = "v0.59.0",
                     license = "BSD-3-Clause",

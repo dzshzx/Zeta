@@ -27,6 +27,9 @@ enum class SpeechProvider(val wire: String) {
 
     /** OpenAI 兼容的转写接口，说完一次识别。 */
     @SerialName("openai") OpenAI("openai"),
+
+    /** DeepSeek 语音识别接口，说完一次识别。 */
+    @SerialName("deepseek") DeepSeek("deepseek"),
 }
 
 /** 一家云端识别服务怎么连，[url]、[model] 空着用默认的。每家各存一份，换一家时密钥不会发到别家去。 */
@@ -49,6 +52,7 @@ data class SpeechConfig(
     val provider: SpeechProvider = SpeechProvider.System,
     val dashScope: CloudSpeechService = CloudSpeechService(),
     val openAI: CloudSpeechService = CloudSpeechService(),
+    val deepSeek: CloudSpeechService = CloudSpeechService(),
     /** 术语表原文，见 [SpeechTerms]。 */
     val terms: String = "",
     /** 云端识别一天最多录多少分钟。 */
@@ -63,6 +67,7 @@ data class SpeechConfig(
             SpeechProvider.System -> null
             SpeechProvider.DashScope -> dashScope
             SpeechProvider.OpenAI -> openAI
+            SpeechProvider.DeepSeek -> deepSeek
         }
 
     fun withCloud(service: CloudSpeechService): SpeechConfig =
@@ -70,6 +75,7 @@ data class SpeechConfig(
             SpeechProvider.System -> this
             SpeechProvider.DashScope -> copy(dashScope = service)
             SpeechProvider.OpenAI -> copy(openAI = service)
+            SpeechProvider.DeepSeek -> copy(deepSeek = service)
         }
 
     companion object {
