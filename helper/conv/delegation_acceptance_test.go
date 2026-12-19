@@ -904,4 +904,46 @@ func TestDelegationSecurityAndLifecycleHardening(t *testing.T) {
 	if !strings.Contains(done3.Summary, "复接后第 2 轮结论") {
 		t.Fatalf("复接后第 2 轮摘要异常: %+v", done3)
 	}
+
+	// 6. 模拟 sweep 刚把子会话置为 closing 但尚未从 m.bySession 移除的竞态窗口：
+	// FollowupDelegation 必须安全退回复接，既不向 closing 对话发消息也不双发。
+	hotConv := m.openSession("child-swept-sid")
+	if hotConv == nil {
+		t.Fatal("预期第 2 轮完成后子会话仍在 m.bySession 中")
+	}
+	_, _ = hotConv.Call(func() (any, error) {
+		hotConv.closing = true
+		return nil, nil
+	})
+	r3, _, err := m.FollowupDelegation(DelegationFollowupRequest{
+		ParentSession: parentSid,
+		TaskID:        task3.TaskID,
+		Message:       "closing 空窗期追问",
+	})
+	if err != nil || r3.CurrentRound != 3 {
+		t.Fatalf("closing 竞态窗口追问应自动复接成功，实际 res=%+v err=%v", r3, err)
+	}
+	mu.Lock()
+	childLink3R3 := linksByKey[r3.ChildHostKey]
+	mu.Unlock()
+	emitChildTurnResult(childLink3R3, "child-swept-sid", "closing 空窗期复接结论", false)
+	done3R3 := waitForDelegation(t, m, task3.TaskID, func(d DelegationTask) bool {
+		return d.CurrentRound == 3 && d.ExecStatus == DelegationExecCompleted && d.DeliveryStatus != DelegationDeliveryPending
+	})
+	if !strings.Contains(done3R3.Summary, "closing 空窗期复接结论") {
+		t.Fatalf("closing 空窗期第 3 轮摘要异常: %+v", done3R3)
+	}
+
+	// 7. Manager.Release() 交班后再调用 FollowupDelegation 必须拒绝且不得泄漏任何新对话进 m.all
+	m.Release()
+	if _, _, err := m.FollowupDelegation(DelegationFollowupRequest{
+		ParentSession: parentSid,
+		TaskID:        task3.TaskID,
+		Message:       "交班后追问",
+	}); err == nil {
+		t.Fatal("交班后 FollowupDelegation 应返回 errClosed")
+	}
+	if !m.Idle() {
+		t.Fatal("交班后 FollowupDelegation 不得向已释放 Manager 泄漏新对话")
+	}
 }

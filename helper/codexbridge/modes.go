@@ -153,17 +153,19 @@ func (p permissions) sandboxPolicy(roots []string) map[string]any {
 		return map[string]any{"type": "readOnly", "networkAccess": false}
 	case harnessdef.CodexSandboxWorkspace:
 		w := p.workspace
-		policy := map[string]any{
+		// codex app-server 要求 writableRoots 为数组（slices.Concat 空结果返回 nil 会序列化成 null 报错；
+		// 显式传空数组 [] 可同时满足 turn/start 与 thread/settings/update 清零旧目录）
+		writableRoots := slices.Concat(w.WritableRoots, roots)
+		if writableRoots == nil {
+			writableRoots = []string{}
+		}
+		return map[string]any{
 			"type":                "workspaceWrite",
+			"writableRoots":       writableRoots,
 			"networkAccess":       w.NetworkAccess,
 			"excludeTmpdirEnvVar": w.ExcludeTmpdirEnvVar,
 			"excludeSlashTmp":     w.ExcludeSlashTmp,
 		}
-		// codex app-server 要求 writableRoots 为数组或省略（传 null 会报 invalid type: null, expected a sequence）
-		if writableRoots := slices.Concat(w.WritableRoots, roots); len(writableRoots) > 0 {
-			policy["writableRoots"] = writableRoots
-		}
-		return policy
 	default:
 		return map[string]any{"type": "dangerFullAccess"}
 	}

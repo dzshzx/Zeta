@@ -154,8 +154,8 @@ func TestBuiltinProfileIgnoresWorkspaceTable(t *testing.T) {
 		got.SandboxPolicy["networkAccess"] != false {
 		t.Fatalf("turn/start 沙箱 = %+v", got.SandboxPolicy)
 	}
-	if _, hasRoots := got.SandboxPolicy["writableRoots"]; hasRoots {
-		t.Fatalf("空 writableRoots 不得序列化为 null 键：%#v", got.SandboxPolicy)
+	if roots, ok := got.SandboxPolicy["writableRoots"].([]any); !ok || len(roots) != 0 {
+		t.Fatalf("空 writableRoots 必须序列化为空数组 [] 而非 null：%#v", got.SandboxPolicy)
 	}
 }
 
