@@ -143,6 +143,12 @@ internal data class EffortConfigWire(
 
 @Serializable internal data class ModelEffortWire(val model: String = "", val level: String = "")
 
+@Serializable
+internal data class AssistantEffortWire(
+    val ready: Boolean = false,
+    val levels: List<String>? = null,
+)
+
 @Serializable internal data class PermissionFieldPatchWire(val key: String, val value: String)
 
 /** `claudecfg.setdefaults` 的参数：一次只带一个改动字段，字段含义同 `hub/claudecfg.DefaultsPatch`。 */

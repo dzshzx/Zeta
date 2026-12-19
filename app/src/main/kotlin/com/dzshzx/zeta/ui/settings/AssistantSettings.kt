@@ -18,14 +18,14 @@ import com.dzshzx.zeta.assistant.PowerKeyStatus
 import com.dzshzx.zeta.assistant.assistantHarness
 import com.dzshzx.zeta.assistant.assistantHost
 import com.dzshzx.zeta.core.AppVariant
-import com.dzshzx.zeta.core.Conversation
-import com.dzshzx.zeta.core.DeviceSettingsStore
-import com.dzshzx.zeta.core.EffortLevels
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.hub.HubModelChoice
+import com.dzshzx.zeta.core.claude.ClaudeDefaults
+import com.dzshzx.zeta.core.hub.HubAssistantEffort
+import com.dzshzx.zeta.core.hub.HubModelChoices
 import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
+import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
@@ -119,17 +119,44 @@ private fun AssistantConversationGroup(
     LaunchedEffect(backend, effectiveHarness) {
         if (backend != null) deviceSettings.ensureClaudeDefaults(backend, effectiveHarness)
     }
-    val allowedEfforts =
-        if (backend != null) {
-            assistantAllowedEfforts(
-                deviceSettings,
-                backend,
-                effectiveHarness,
-                model,
+    val choices = backend?.let { deviceSettings.modelChoices(it, effectiveHarness) }
+    val config = LocalHubBridge.current?.config
+    val effortTarget =
+        if (backend != null && Harnesses.desc(effectiveHarness).caps.effortPerModel) {
+            AssistantEffortTarget(
+                backend = backend,
+                harness = effectiveHarness,
+                model = model,
+                defaults = deviceSettings.claudeDefaults(backend, effectiveHarness),
+                choices = choices,
             )
         } else {
             null
         }
+    // 最近一次问中枢的结果和它对应的条件；条件变了而新结果没回来时照旧显示，只是不可选
+    var projected by remember {
+        mutableStateOf<Pair<AssistantEffortTarget, HubAssistantEffort?>?>(null)
+    }
+    var modelPicked by remember { mutableStateOf(false) }
+    LaunchedEffect(config, effortTarget) {
+        val target = effortTarget ?: return@LaunchedEffect
+        val next =
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    config?.fetchAssistantEffort(target.backend, target.harness, target.model)
+                }
+                    .getOrNull()
+            }
+        projected = target to next
+        // 已存的档位只在用户刚换了模型、且中枢确认新模型不支持时才清
+        if (modelPicked && next?.ready == true) {
+            modelPicked = false
+            if (effort != null && effort !in next.levels) {
+                effort = null
+                settings.assistantEffort = null
+            }
+        }
+    }
     val hosts = deviceSettings.remoteHosts
     PreferenceGroup(
         title = Strings.settingsAssistantConversations(),
@@ -177,19 +204,30 @@ private fun AssistantConversationGroup(
         if (backend != null) {
             item {
                 ModelPreference(backend, model, effectiveHarness) { value ->
-                    model = value
-                    settings.assistantModel = value
-                    val nextAllowed =
-                        assistantAllowedEfforts(deviceSettings, backend, effectiveHarness, value)
-                    if (nextAllowed != null && effort != null && effort !in nextAllowed) {
-                        effort = null
-                        settings.assistantEffort = null
+                    if (value != model) {
+                        modelPicked = true
+                        model = value
+                        settings.assistantModel = value
                     }
                 }
             }
-            if (allowedEfforts == null || allowedEfforts.isNotEmpty()) {
+            val known = projected?.second?.takeIf { effortTarget != null && it.ready }
+            if (known == null || known.levels.isNotEmpty()) {
                 item {
-                    EffortPreference(effort, effectiveHarness, allowedEfforts) { value ->
+                    EffortPreference(
+                        effort = effort,
+                        harness = effectiveHarness,
+                        allowed = if (effortTarget == null) null else known?.levels.orEmpty(),
+                        enabled =
+                            effortTarget == null ||
+                                (known != null && projected?.first == effortTarget),
+                        summary =
+                            if (effortTarget != null && choices?.isUnknown == true) {
+                                modelListPending(deviceSettings, backend)
+                            } else {
+                                null
+                            },
+                    ) { value ->
                         effort = value
                         settings.assistantEffort = value
                     }
@@ -199,49 +237,14 @@ private fun AssistantConversationGroup(
     }
 }
 
-internal fun assistantAllowedEfforts(
-    deviceSettings: DeviceSettingsStore,
-    backend: String,
-    effectiveHarness: String,
-    model: String?,
-): List<String>? {
-    val caps = Harnesses.desc(effectiveHarness).caps
-    if (!caps.effortPerModel) return null
-    val active =
-        model
-            ?: deviceSettings.claudeDefaults(backend, effectiveHarness)?.model?.takeUnless {
-                it == Conversation.DEFAULT_MODEL
-            }
-    val choices = deviceSettings.modelChoices(backend, effectiveHarness)
-    val choice = active?.let { matchAssistantModelChoice(choices.models, it) }
-    if (!caps.effortStandalone) {
-        if (!choices.isHarness || choice == null || choice.orchestrator) return emptyList()
-        return choice.effortLevels.orEmpty()
-    }
-    if (choice?.orchestrator == true) return emptyList()
-    return choice?.effortLevels
-}
-
-private fun matchAssistantModelChoice(
-    models: List<HubModelChoice>,
-    target: String,
-): HubModelChoice? {
-    models
-        .firstOrNull { it.value == target || (it.id.isNotEmpty() && it.id == target) }
-        ?.let {
-            return it
-        }
-    val base =
-        EffortLevels.firstNotNullOfOrNull { (lv, _) ->
-            val suffix = "-$lv"
-            if (target.endsWith(suffix) && target.length > suffix.length) {
-                target.removeSuffix(suffix)
-            } else {
-                null
-            }
-        } ?: return null
-    return models.firstOrNull { it.value == base || (it.id.isNotEmpty() && it.id == base) }
-}
+/** 算数字助理可选思考强度要用到的条件，任何一项变了都重问中枢。[defaults] 要整份放进来：设备没设默认模型时， 只看模型分不出「还没读到」和「读到了、没设」。 */
+private data class AssistantEffortTarget(
+    val backend: String,
+    val harness: String,
+    val model: String?,
+    val defaults: ClaudeDefaults?,
+    val choices: HubModelChoices?,
+)
 
 @Composable
 private fun DefaultAssistantPreference(current: AssistantOwner?) {

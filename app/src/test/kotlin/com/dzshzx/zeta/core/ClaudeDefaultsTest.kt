@@ -16,7 +16,6 @@ import com.dzshzx.zeta.core.hub.HubOrchestratorModel
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.hub.findOrchestratorModel
 import com.dzshzx.zeta.ui.Fixtures
-import com.dzshzx.zeta.ui.settings.assistantAllowedEfforts
 import com.dzshzx.zeta.ui.settings.effortSummary
 import com.dzshzx.zeta.ui.settings.hostDefaultsSummary
 import java.util.concurrent.CountDownLatch
@@ -589,101 +588,6 @@ class ClaudeDefaultsTest {
             shadowOf(Looper.getMainLooper()).idle()
             assertEquals("orchestrator", store.claudeDefaults(backendA, Harnesses.AGY)?.model)
             assertEquals(listOf("medium"), levels())
-        }
-    }
-
-    @Test
-    fun assistantEffortFollowsModelChoices() {
-        testDeviceHarness(app, transport = InMemoryHubTransport()).use { h ->
-            h.deviceSettings.updateRemoteHosts(listOf(hostA))
-            h.deviceSettings.updateModelChoices(
-                backendA,
-                HubModelChoices(
-                    source = HubModelChoices.SOURCE_HARNESS,
-                    models =
-                        listOf(
-                            HubModelChoice("gpt-5.4", "GPT-5.4", "gpt-5.4", effortLevels = null),
-                            HubModelChoice(
-                                "gpt-no-effort",
-                                "No Effort",
-                                "gpt-no-effort",
-                                effortLevels = emptyList(),
-                            ),
-                        ),
-                ),
-                Harnesses.CODEX,
-            )
-            assertNull(
-                assistantAllowedEfforts(h.deviceSettings, backendA, Harnesses.CODEX, "gpt-5.4"),
-            )
-            assertEquals(
-                emptyList<String>(),
-                assistantAllowedEfforts(
-                    h.deviceSettings,
-                    backendA,
-                    Harnesses.CODEX,
-                    "gpt-no-effort",
-                ),
-            )
-            h.deviceSettings.updateModelChoices(
-                backendA,
-                HubModelChoices(
-                    source = HubModelChoices.SOURCE_HARNESS,
-                    models =
-                        listOf(
-                            HubModelChoice(
-                                "gemini-plain",
-                                "Gemini Plain",
-                                "gemini-plain",
-                                effortLevels = null,
-                            ),
-                            HubModelChoice(
-                                "gemini-4-neon",
-                                "Neon",
-                                "gemini-4-neon",
-                                effortLevels = listOf("low", "high"),
-                            ),
-                        ),
-                ),
-                Harnesses.AGY,
-            )
-            assertEquals(
-                emptyList<String>(),
-                assistantAllowedEfforts(h.deviceSettings, backendA, Harnesses.AGY, "gemini-plain"),
-            )
-            assertEquals(
-                emptyList<String>(),
-                assistantAllowedEfforts(h.deviceSettings, backendA, Harnesses.AGY, null),
-            )
-            assertEquals(
-                listOf("low", "high"),
-                assistantAllowedEfforts(
-                    h.deviceSettings,
-                    backendA,
-                    Harnesses.AGY,
-                    "gemini-4-neon-high",
-                ),
-            )
-            h.deviceSettings.updateModelChoices(
-                backendA,
-                HubModelChoices(
-                    source = HubModelChoices.SOURCE_RELAY,
-                    models =
-                        listOf(
-                            HubModelChoice(
-                                "gemini-4-neon",
-                                "Neon",
-                                "gemini-4-neon",
-                                effortLevels = listOf("low", "high"),
-                            ),
-                        ),
-                ),
-                Harnesses.AGY,
-            )
-            assertEquals(
-                emptyList<String>(),
-                assistantAllowedEfforts(h.deviceSettings, backendA, Harnesses.AGY, "gemini-4-neon"),
-            )
         }
     }
 }
