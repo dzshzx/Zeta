@@ -384,10 +384,7 @@ func TestAddAccountCallbackAutoFinish(t *testing.T) {
 	f.host.mu.Unlock()
 
 	tester.Update(tt, func() {
-		f.page.Quota.ApplyState(coreapi.QuotaState{
-			Login:     &coreapi.SavedLogin{ID: "boot-7", Name: "claude-c"},
-			LoginOnly: true,
-		})
+		f.page.Accounts.ApplyLoginSaved(coreapi.SavedLogin{ID: "boot-7", Name: "claude-c"})
 	})
 	f.until(t, tt, "回调登录完成", func() bool {
 		st, _ := f.page.Accounts.State()
@@ -412,10 +409,7 @@ func TestAddAccountCallbackAutoFinish(t *testing.T) {
 	f.host.mu.Unlock()
 
 	tester.Update(tt, func() {
-		f.page.Quota.ApplyState(coreapi.QuotaState{
-			Login:     &coreapi.SavedLogin{ID: "boot-7", Name: "claude-d"},
-			LoginOnly: true,
-		})
+		f.page.Accounts.ApplyLoginSaved(coreapi.SavedLogin{ID: "boot-7", Name: "claude-d"})
 	})
 	f.until(t, tt, "无邮箱回调登录完成", func() bool {
 		st, _ := f.page.Accounts.State()
@@ -486,10 +480,7 @@ func TestAddAccountLoginSuccessDoesNotLeakAcrossPages(t *testing.T) {
 	f.host.current = "claude-d"
 	f.host.mu.Unlock()
 	tester.Update(tt, func() {
-		page.Quota.ApplyState(coreapi.QuotaState{
-			Login:     &coreapi.SavedLogin{ID: "boot-7", Name: "claude-d"},
-			LoginOnly: true,
-		})
+		page.Accounts.ApplyLoginSaved(coreapi.SavedLogin{ID: "boot-7", Name: "claude-d"})
 	})
 	f.until(t, tt, "第二次回调登录成", func() bool {
 		st, _ := page.Accounts.State()

@@ -121,6 +121,40 @@ func TestRemoteDualAccountsAndQuotaPush(t *testing.T) {
 	}
 }
 
+// 登录在浏览器里完成时手机版在后台（静默，额度已退订），账号推送照样收尾登录；别的工具、别的登录的推送不理。
+func TestLoginSavedPushFinishesLoginWhileSilent(t *testing.T) {
+	f, until := queuedFixture(t)
+	r := f.hub.Remote(f.id)
+	f.link().OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+		switch c.Method {
+		case "accounts.login_start":
+			return json.RawMessage(`{"url":"https://example.com/auth","id":"boot-7"}`), nil
+		case "accounts.list":
+			return json.RawMessage(`{"current":{"name":"agy-b","current":true},"accounts":[{"name":"agy-b","current":true}]}`), nil
+		case "quota.get":
+			return json.RawMessage(`{"snapshot":null}`), nil
+		}
+		return json.RawMessage(`{}`), nil
+	})
+	svc := r.AccountsFor(sessionproto.HarnessAgy)
+	svc.StartLogin()
+	until("开始登录", func() bool { _, ok := svc.Login(); return ok && svc.Working() == "" })
+
+	f.hub.SetSilent(true)
+	seq := f.hub.QuotaSeq()
+	f.link().Push(`{"type":"accounts.login_saved","harness":"codex","login":{"id":"boot-7","name":"codex-b"}}`)
+	f.link().Push(`{"type":"accounts.login_saved","harness":"agy","login":{"id":"boot-6","name":"agy-a"}}`)
+	until("别的登录的推送处理完", func() bool { return f.hub.QuotaSeq() == seq+2 })
+	if _, ok := svc.Login(); !ok {
+		t.Fatal("别的登录不该结束这次登录")
+	}
+	f.link().Push(`{"type":"accounts.login_saved","harness":"agy","login":{"id":"boot-7","name":"agy-b"}}`)
+	until("登录收尾", func() bool { _, ok := svc.Login(); return !ok && svc.Working() == "" })
+	if svc.LoginSaved() != "agy-b" {
+		t.Fatalf("记下的新号 = %q", svc.LoginSaved())
+	}
+}
+
 func TestAgyQuotaQueriesCoreDirectlyWhenIdle(t *testing.T) {
 	f, until := queuedFixture(t)
 	r := f.hub.Remote(f.id)

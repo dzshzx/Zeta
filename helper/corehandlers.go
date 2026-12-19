@@ -23,7 +23,8 @@ func coreHandler(e *harness.Env) core.Handler {
 func newCoreHandler(e *harness.Env, watch sessions.WatchOptions) core.Handler {
 	var m core.Mux
 	quota := acctrpc.NewQuotaWatch(harness.QuotaBackends(e), func(name string) string { return harness.For(name).Name() })
-	harness.WatchLogins(e, quota.ChangedFor, quota.AbortedFor)
+	logins := acctrpc.NewLoginWatch(harness.LoginSources(e))
+	harness.WatchLogins(e, logins.Saved, quota.ChangedFor)
 
 	coreSettings := sysops.NewSettingsStore(e.Settings, e.Idle, e.DetectDefaultHarness)
 
@@ -64,8 +65,9 @@ func newCoreHandler(e *harness.Env, watch sessions.WatchOptions) core.Handler {
 	m.HandleAsync("system.", ops)
 	m.HandleAsync("diag.", ops)
 
-	accts := acctrpc.Handler{Resolver: harness.AccountsResolver(e), Quota: quota}
+	accts := acctrpc.Handler{Resolver: harness.AccountsResolver(e), Quota: quota, Logins: logins}
 	m.HandleAsync("accounts.", accts)
+	m.Handle("accounts.watch", accts)
 	m.Handle("quota.watch", accts)
 	m.HandleAsync("quota.", accts)
 

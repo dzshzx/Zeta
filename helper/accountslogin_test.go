@@ -231,8 +231,8 @@ func TestAccountsLoginSavedNotifiesAndLogs(t *testing.T) {
 	e := accountsHome(t)
 	fakeLoginClaude(t, e)
 	t.Cleanup(e.ClaudeLogin.Cancel)
-	changed := make(chan string, 4)
-	harness.WatchLogins(e, func(h string) { changed <- h })
+	told := make(chan string, 4)
+	harness.WatchLogins(e, func(h string) { told <- "saved " + h }, func(h string) { told <- "changed " + h })
 
 	start := mustAccounts(t, e, "accounts.login_start", ``)
 	id, _ := start["id"].(string)
@@ -242,26 +242,24 @@ func TestAccountsLoginSavedNotifiesAndLogs(t *testing.T) {
 	if got := mustAccounts(t, e, "accounts.login_code", `{"code":"good#code"}`); got["name"] != "claude-b" {
 		t.Fatalf("登录成功：%v", got)
 	}
-	select {
-	case h := <-changed:
-		if h != "claude" {
-			t.Fatalf("通知的工具 = %q", h)
+	for _, want := range []string{"saved claude", "changed claude"} {
+		select {
+		case got := <-told:
+			if got != want {
+				t.Fatalf("登录收尾的通知 = %q, want %q", got, want)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("登录收尾后没有通知 %q", want)
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("登录收尾后没通知额度推送")
 	}
 	var last clilogin.Saved
-	for _, b := range harness.QuotaBackends(e) {
-		if b.Harness == "claude" {
-			last = b.LastLogin()
+	for _, s := range harness.LoginSources(e) {
+		if s.Harness == "claude" {
+			last = s.Last()
 		}
 	}
 	if last.ID != id || last.Name != "claude-b" {
-		t.Fatalf("额度推送里的登录 = %+v, want id %s claude-b", last, id)
-	}
-	w := acctrpc.NewQuotaWatch(harness.QuotaBackends(e), func(name string) string { return harness.For(name).Name() })
-	if push := w.Snapshot("claude"); push.Login == nil || *push.Login != last {
-		t.Fatalf("额度推送 = %+v", push)
+		t.Fatalf("最近一次登录 = %+v, want id %s claude-b", last, id)
 	}
 	entries, _, err := acctlog.ReadSwitches(acctlog.DataDir(e.Home), acctlog.ToolClaude)
 	if err != nil {

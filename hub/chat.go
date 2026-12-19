@@ -70,6 +70,7 @@ type chatConn struct {
 	link            host.ChatLink
 	client          *chat.Client
 	onQuota         func(coreapi.QuotaState)
+	onLoginSaved    func(coreapi.LoginSaved)
 	onPhonePush     func(kind string, raw []byte)
 	phoneRegMu      sync.Mutex
 	phoneRegGen     uint64
@@ -660,6 +661,20 @@ func (h *Hub) quotaUpdater(id string, c *chatConn) func(coreapi.QuotaState) {
 	}
 }
 
+func (h *Hub) loginSavedUpdater(id string, c *chatConn) func(coreapi.LoginSaved) {
+	return func(p coreapi.LoginSaved) {
+		h.post(func() {
+			if h.conns[id] != c {
+				return
+			}
+			if r := h.Remote(id); r != nil {
+				r.AccountsFor(p.Harness).ApplyLoginSaved(p.Login)
+				h.quotaSeq.Add(1)
+			}
+		})
+	}
+}
+
 func defaultReconnectRetry(attempt int) time.Duration {
 	switch {
 	case attempt <= 1:
@@ -768,6 +783,10 @@ func (c *chatConn) runConnected(h *Hub, ctx context.Context, gen uint64) {
 	}
 	qctx, qcancel := context.WithTimeout(ctx, chat.OpenTimeout)
 	defer qcancel()
+	// 静默时也不退订：登录常在浏览器里完成，那时手机版正在后台
+	if err := api.WatchAccounts(qctx, true); err != nil {
+		log.Printf("chat: conn[%s] accounts.watch: %v", c.id, err)
+	}
 	c.syncQuotaWatch(qctx, func() bool { return !h.Silent() })
 }
 
@@ -844,6 +863,7 @@ func (h *Hub) chatConn(id string) *chatConn {
 	x, _ := h.Host(id)
 	c := &chatConn{id: id}
 	c.onQuota = h.quotaUpdater(id, c)
+	c.onLoginSaved = h.loginSavedUpdater(id, c)
 	c.onPhonePush = func(kind string, raw []byte) {
 		if !h.hasEventHandler.Load() {
 			return

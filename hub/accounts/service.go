@@ -51,7 +51,6 @@ func NewServiceFor(harness string, core *coreapi.Client, convs Conversations, qu
 	requireHash := harnessdef.For(harness).Info().Login == sessionproto.LoginCodeWithState
 	s := &Service{core: core, convs: convs, quota: quota, loop: loop, requireHash: requireHash}
 	if quota != nil {
-		quota.onLogin = s.loginSaved
 		quota.refreshAccounts = s.Refresh
 	}
 	return s
