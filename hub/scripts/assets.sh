@@ -17,7 +17,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 rm -rf "$root/hub/assets/gen/zeta-helper" "$root/hub/assets/gen/fonts"
-mkdir -p "$tmp/helper/zeta-helper" "$tmp/licenses"
+mkdir -p "$tmp/licenses"
 
 wait_all() {
   local pid fail=0
@@ -53,8 +53,6 @@ sync_dir() {
     fi
   done < <(cd "$dst" && find . -mindepth 1 -depth -print0)
 }
-
-build=$(git -C "$root" log -1 --format=%ct -- helper go.mod go.sum 2>/dev/null || true)
 
 read_toml_version() {
   local key=$1 val
@@ -144,15 +142,6 @@ ratex_ready() {
   return 0
 }
 
-build_helper() {
-  local arch=$1
-  (
-    cd "$root/helper"
-    export CGO_ENABLED=0 GOOS=linux GOARCH=$arch
-    go build -trimpath -buildvcs=false -ldflags="-s -w -buildid= -X=main.build=${build:-0}" -o "$tmp/helper/zeta-helper/linux-$arch" .
-  )
-}
-
 extract_ratex() {
   ratex_ready && return 0
   ensure_ratex_tgz
@@ -227,21 +216,18 @@ if mermaid_ready; then
 fi
 
 pids=()
-# spawn 在子 shell 里后台跑 $1，各自清理自己的临时路径。
+# spawn 在子 shell 里后台跑命令，各自清理自己的临时路径。
 spawn() {
   (
     cleanup_paths=()
     trap cleanup EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM
-    "$1"
+    "$@"
   ) &
   pids+=("$!")
 }
-build_helper arm64 &
-pids+=("$!")
-build_helper amd64 &
-pids+=("$!")
+spawn "$root/tools/build-helper.sh" "$tmp/helper"
 spawn extract_ratex
 spawn extract_mermaid
 spawn extract_misans

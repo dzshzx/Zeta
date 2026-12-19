@@ -49,5 +49,5 @@ gh release view --repo dzshzx/Zeta --json tagName,url
 ## 排障与人工核对
 
 - **签名/打包报证书或公钥不匹配**：Secret 与 `release/` 文件不是同一套；切勿只改仓内公钥了事（会破坏旧桌面版验签）。
-- **核对 `zeta-helper` 报不是同一份**：APK 与 MSI 各编一次 `zeta-helper`，对齐 `app/build.gradle.kts` 的 `GoProgramTask` 与 `hub/scripts/assets.sh` 的 `build_helper` 的编译参数、构建序号和 Go 版本后重跑。
+- **核对 `zeta-helper` 报不是同一份**：APK（`app/build.gradle.kts` 的 `zetaHelper`）与 MSI（`hub/scripts/assets.sh`）共用 `tools/build-helper.sh` 各编一次 `zeta-helper`，对齐构建序号与 Go 版本后重跑。
 - **模拟器试测应用内更新**：测试版可用 `vd prefs-set updateDevManifest=http://10.0.2.2:<端口>/update.json updateDevCert=<调试证书SHA256>`（`BuildConfig.TEST_BUILD` 守门，正式版 R8 裁剪）。
