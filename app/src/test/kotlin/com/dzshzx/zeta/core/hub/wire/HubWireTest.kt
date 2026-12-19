@@ -5,9 +5,7 @@ import com.dzshzx.zeta.core.DraftImage
 import com.dzshzx.zeta.core.DraftRecord
 import com.dzshzx.zeta.core.HarnessDesc
 import com.dzshzx.zeta.core.PathKind
-import com.dzshzx.zeta.core.ServeError
 import com.dzshzx.zeta.core.claude.AutoCompactChoice
-import com.dzshzx.zeta.core.claude.parseDefaults
 import com.dzshzx.zeta.core.hub.BusySendModes
 import com.dzshzx.zeta.core.hub.ChatOmittedField
 import com.dzshzx.zeta.core.hub.DeviceCheckResult
@@ -353,16 +351,19 @@ class HubWireTest {
         }
 
         val coercedDefaults =
-            HubConfigDecoder.decodeDefaults(
-                HubWireJson.parseObject(
-                    """{"model":null,"compactWindow":null,"efforts":[null,{"model":"opus","level":"high"}]}""",
-                ),
-            )
+            HubConfigDecoder.decodeDeviceDefaults(
+                    HubWireJson.parseObject(
+                        """{"defaults":{"model":null,"compactWindow":null,"efforts":[null,{"model":"opus","level":"high"}]}}""",
+                    ),
+                )
+                .defaults
         assertNull(coercedDefaults.model)
         assertNull(coercedDefaults.compactWindow)
         assertEquals(mapOf("opus" to "high"), coercedDefaults.efforts)
-        assertThrows(ServeError::class.java) {
-            parseDefaults(HubWireJson.parseObject("""{"compactWindow":"not-a-number"}"""))
+        assertThrows(HubFormatException::class.java) {
+            HubConfigDecoder.decodeDeviceDefaults(
+                HubWireJson.parseObject("""{"defaults":{"compactWindow":"not-a-number"}}"""),
+            )
         }
     }
 
@@ -411,7 +412,11 @@ class HubWireTest {
         assertTrue(defaults.defaults.autoCompactChoices.isEmpty())
         assertEquals("total", defaults.defaults.autoCompactTokenLimitScope)
         assertEquals(true, defaults.defaults.autoCompactEnabled)
-        assertEquals("high", defaults.effort?.inlineValue)
+        assertEquals("high", defaults.effort.inlineValue)
+        assertEquals(7L, defaults.rev)
+        val modelsReply = HubConfigDecoder.decodeModelsReply(parseFixture("claudecfg_models.json"))
+        assertEquals(listOf("low", "high"), modelsReply.effort?.inlineLevels)
+        assertEquals(8L, modelsReply.rev)
         assertEquals("priority", defaults.defaults.speed)
 
         val accountsWire =

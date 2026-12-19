@@ -256,18 +256,20 @@ class HubAccountsBridgeTest {
                 deviceSettings.modelChoices(host.id, Harnesses.CLAUDE).models.isNotEmpty()
         }
         val configClient = ClaudeConfigCore.of(bridge, host.id, Harnesses.CLAUDE)
-        val afterModel = configClient.setDefaultModel("opus")
-        assertEquals("opus", afterModel.model)
-        val afterMode = configClient.setDefaultPermissionMode("acceptEdits")
-        assertEquals("acceptEdits", afterMode.permissionMode)
-        val afterEffort = configClient.setDefaultEffort("claude-opus-4-6", "high")
-        assertEquals("high", afterEffort.efforts["claude-opus-4-6"])
-        deviceSettings.updateClaudeDefaults(host.id, afterEffort, Harnesses.CLAUDE)
-        awaitMain(30_000) {
-            deviceSettings.effortConfig(host.id, Harnesses.CLAUDE)?.rows?.any {
+        fun setDefaults(change: HubDefaultsChange) =
+            bridge.config.setDefaults(host.id, Harnesses.CLAUDE, change)
+        val afterModel = setDefaults(HubDefaultsChange.Model("opus"))
+        assertEquals("opus", afterModel.defaults.model)
+        val afterMode = setDefaults(HubDefaultsChange.PermissionMode("acceptEdits"))
+        assertEquals("acceptEdits", afterMode.defaults.permissionMode)
+        val afterEffort = setDefaults(HubDefaultsChange.Effort("claude-opus-4-6", "high"))
+        assertEquals("high", afterEffort.defaults.efforts["claude-opus-4-6"])
+        deviceSettings.acceptDefaults(host.id, Harnesses.CLAUDE, afterEffort)
+        assertTrue(
+            deviceSettings.effortConfig(host.id, Harnesses.CLAUDE)!!.rows.any {
                 it.model == "claude-opus-4-6" && it.value == "high"
-            } == true
-        }
+            },
+        )
 
         bridge.config.setLocalClaude(
             backend = host.id,

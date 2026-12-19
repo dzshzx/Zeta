@@ -5,7 +5,6 @@ import com.dzshzx.zeta.core.ServeError
 import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.hub.HubException
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
-import com.dzshzx.zeta.core.long
 import com.dzshzx.zeta.core.obj
 import com.dzshzx.zeta.core.str
 import java.util.Base64
@@ -43,89 +42,6 @@ class ClaudeConfigCoreTest {
         val envelope = calls("core").last().params
         return envelope.str("method").orEmpty() to
             (envelope.obj("params") ?: JsonObject(emptyMap()))
-    }
-
-    @Test
-    fun defaultsEncodeParamsDecodeResponseAndForwardHarness() {
-        val (client, transport) = setup()
-        val defaultsJson =
-            """
-            {
-              "model": "claude-opus-5-5",
-              "permissionMode": "bypassPermissions",
-              "efforts": [{"model": "claude-opus-5-5", "level": "high"}],
-              "effort": "low",
-              "compactWindow": 400000
-            }
-            """
-                .trimIndent()
-        transport.replyCore { _, _ -> defaultsJson }
-
-        val parsed = client.defaults()
-        assertEquals(
-            ClaudeDefaults(
-                model = "claude-opus-5-5",
-                permissionMode = "bypassPermissions",
-                efforts = mapOf("claude-opus-5-5" to "high"),
-                effort = "low",
-                compactWindow = 400_000L,
-            ),
-            parsed,
-        )
-        assertNull(transport.lastCore().second.str("harness"))
-
-        client.setDefaultModel(null)
-        assertEquals("", transport.lastCore().second.str("value"))
-
-        client.setDefaultPermissionMode("plan")
-        assertEquals("plan", transport.lastCore().second.str("value"))
-
-        client.setDefaultEffort("claude-opus-5-5", null)
-        val (effortMethod, effortParams) = transport.lastCore()
-        assertEquals("config.defaults.setEffort", effortMethod)
-        assertEquals("claude-opus-5-5", effortParams.str("model"))
-        assertEquals("", effortParams.str("value"))
-
-        client.setCompactWindow(null)
-        assertEquals(0L, transport.lastCore().second.long("value"))
-
-        transport.onCall("core") { throw HubException("上下文窗口最小为 100000") }
-        val err = assertThrows(ServeError::class.java) { client.setCompactWindow(50_000) }
-        assertEquals("上下文窗口最小为 100000", err.message)
-
-        val (agy, agyTransport) = setup(Harnesses.AGY)
-        agyTransport.replyCore { _, _ ->
-            """{"permissionMode":"auto","toolPermission":"always-proceed"}"""
-        }
-        val agyDefaults = agy.setDefaultToolPermission("always-proceed")
-        assertEquals("auto", agyDefaults.permissionMode)
-        assertEquals("always-proceed", agyDefaults.toolPermission)
-        val (agyMethod, agyParams) = agyTransport.lastCore()
-        assertEquals("config.defaults.setToolPermission", agyMethod)
-        assertEquals(Harnesses.AGY, agyParams.str("harness"))
-        assertEquals("always-proceed", agyParams.str("value"))
-
-        val (codex, codexTransport) = setup(Harnesses.CODEX)
-        codexTransport.replyCore { _, _ ->
-            """{"autoCompactPercent":90,"autoCompactChoices":[{"percent":90,"tokens":180000}],"autoCompactTokenLimit":180000,"autoCompactTokenLimitScope":"body_after_prefix"}"""
-        }
-        val codexDefaults = codex.setAutoCompactLimit(90)
-        assertEquals(90, codexDefaults.autoCompactPercent)
-        assertEquals(listOf(AutoCompactChoice(90, 180_000L)), codexDefaults.autoCompactChoices)
-        assertEquals(180_000L, codexDefaults.autoCompactTokenLimit)
-        assertEquals("body_after_prefix", codexDefaults.autoCompactTokenLimitScope)
-        val (limitMethod, limitParams) = codexTransport.lastCore()
-        assertEquals("config.defaults.setAutoCompactLimit", limitMethod)
-        assertEquals(Harnesses.CODEX, limitParams.str("harness"))
-        assertEquals(90L, limitParams.long("percent"))
-        assertTrue("scope" !in limitParams)
-        codex.setAutoCompactScope("total")
-        val (_, scopeParams) = codexTransport.lastCore()
-        assertEquals("total", scopeParams.str("scope"))
-        assertTrue("percent" !in scopeParams && "value" !in scopeParams)
-        codex.setAutoCompactLimit(null)
-        val (_, clearLimitParams) = codexTransport.lastCore()
-        assertEquals(0L, clearLimitParams.long("percent"))
     }
 
     @Test

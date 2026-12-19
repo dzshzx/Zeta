@@ -7,8 +7,6 @@ import com.dzshzx.zeta.core.arr
 import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.callCore
 import com.dzshzx.zeta.core.hub.HubBridge
-import com.dzshzx.zeta.core.hub.HubConfigDecoder
-import com.dzshzx.zeta.core.hub.HubFormatException
 import com.dzshzx.zeta.core.hub.HubTransport
 import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.jsonStrings
@@ -29,8 +27,8 @@ import kotlinx.serialization.json.putJsonObject
 
 /**
  * 经一台主机上的核心读写那台 Claude Code 自己的配置（docs/core.md「Claude Code 配置」的
- * config.*）：新对话默认、记忆、Skills、MCP、Subagent、工具权限。
- * 解析、校验、路径、改写文件都在核心里（helper/claudecfg），桌面版用的也是同一套；这里只发请求、把结果读成界面要的样子。
+ * config.*）：记忆、Skills、MCP、Subagent、工具权限。 新对话默认值经中枢的 `HubConfigOps`
+ * 读写，不在这里。解析、校验、路径、改写文件都在核心里（helper/claudecfg），桌面版用的也是同一套；这里只发请求、把结果读成界面要的样子。
  *
  * 出错时抛 [ServeError]，message 是核心给的中文说明（不含 Token）。全是阻塞调用，别在主线程上用。
  */
@@ -102,54 +100,6 @@ class ClaudeConfigCore(
         timeoutMs: Long = DEFAULT_CORE_TIMEOUT_MS,
         params: JsonObjectBuilder.() -> Unit = {},
     ): List<JsonObject> = (request(method, timeoutMs, params) as? JsonArray).objects()
-
-    fun defaults(): ClaudeDefaults = parseDefaults(result("config.defaults.read"))
-
-    /** 默认模型由核心按来源写入；null 是删掉当前来源的覆盖。 */
-    fun setDefaultModel(value: String?): ClaudeDefaults =
-        parseDefaults(result("config.defaults.setModel") { put("value", value.orEmpty()) })
-
-    /** 上下文窗口（token 数）；null 是删掉，按模型本身的窗口。比核心肯认的最小值小时出错。 */
-    fun setCompactWindow(tokens: Long?): ClaudeDefaults =
-        parseDefaults(result("config.defaults.setCompactWindow") { put("value", tokens ?: 0L) })
-
-    fun setAutoCompactLimit(percent: Int?): ClaudeDefaults =
-        parseDefaults(
-            result("config.defaults.setAutoCompactLimit") { put("percent", percent ?: 0) },
-        )
-
-    fun setAutoCompactScope(scope: String): ClaudeDefaults =
-        parseDefaults(result("config.defaults.setAutoCompactLimit") { put("scope", scope) })
-
-    /** 设置这台设备上新对话的默认权限模式。 */
-    fun setDefaultPermissionMode(mode: String): ClaudeDefaults =
-        parseDefaults(result("config.defaults.setPermissionMode") { put("value", mode) })
-
-    /** 设置工具描述里 permission_fields 的一项（Codex 的审批策略、审批方、沙箱）。 */
-    fun setPermissionField(key: String, value: String): ClaudeDefaults =
-        parseDefaults(
-            result("config.defaults.setPermissionField") {
-                put("key", key)
-                put("value", value)
-            },
-        )
-
-    /** Antigravity 的默认工具放行（toolPermission），agentMode 不动；Claude Code 的核心答出错。 */
-    fun setDefaultToolPermission(value: String): ClaudeDefaults =
-        parseDefaults(result("config.defaults.setToolPermission") { put("value", value) })
-
-    /** Codex 的默认速度档（config.toml 的 service_tier）。 */
-    fun setDefaultSpeed(value: String): ClaudeDefaults =
-        parseDefaults(result("config.defaults.setSpeed") { put("value", value) })
-
-    /** 默认思考强度：[model] 是完整模型 ID 时只改这个模型的，null 时改没单独设的模型用的那一档；[level] 为 null 是删掉。 */
-    fun setDefaultEffort(model: String?, level: String?): ClaudeDefaults =
-        parseDefaults(
-            result("config.defaults.setEffort") {
-                put("model", model.orEmpty())
-                put("value", level.orEmpty())
-            },
-        )
 
     /** 记忆页：[cwd] 是默认工作目录，[project] 是要看的项目（null 时选默认工作目录所在的）。 */
     fun memory(cwd: String, project: String?): MemoryOverview =
@@ -513,13 +463,6 @@ private fun JsonArray?.objects(): List<JsonObject> = orEmpty().mapNotNull { it a
 
 private fun JsonArray?.strings(): List<String> =
     orEmpty().mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
-
-internal fun parseDefaults(o: JsonObject): ClaudeDefaults =
-    try {
-        HubConfigDecoder.decodeDefaults(o)
-    } catch (_: HubFormatException) {
-        throw ServeError(Strings.coreConfigBadReply("config.defaults"))
-    }
 
 private fun configFile(o: JsonObject?): ConfigFile? = o?.let {
     ConfigFile(it.str("path").orEmpty(), it.bool("exists") == true, it.long("size") ?: 0)

@@ -380,6 +380,10 @@ func forwardable(method string) bool {
 	if forwardedExact[method] {
 		return true
 	}
+	// 新对话默认配置只走 claudecfg.defaults / claudecfg.setdefaults：绕过去的写入中枢不知道，后面的思考强度投影会按旧值算
+	if strings.HasPrefix(method, "config.defaults.") {
+		return false
+	}
 	for _, prefix := range forwarded {
 		if strings.HasPrefix(method, prefix) {
 			return true

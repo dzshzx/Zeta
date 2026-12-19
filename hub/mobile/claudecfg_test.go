@@ -3,8 +3,10 @@ package mobile
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -220,7 +222,7 @@ func TestClaudeDefaultsMergeAndAutoCompactSync(t *testing.T) {
 			return nil, nil
 		}
 	})
-	merged := call[cfg.DeviceDefaults](t, c, "claudecfg.defaults", map[string]string{"backend": id, "harness": "claude"})
+	merged := call[deviceDefaults](t, c, "claudecfg.defaults", map[string]string{"backend": id, "harness": "claude"})
 	if merged.Defaults.Model != "opus" || merged.Local.AutoCompact {
 		t.Fatalf("merged defaults = %+v", merged)
 	}
@@ -229,7 +231,7 @@ func TestClaudeDefaultsMergeAndAutoCompactSync(t *testing.T) {
 	if out := string(c.Call("claudecfg.setlocal", raw)); !strings.Contains(out, `"error"`) {
 		t.Fatalf("expected sync error, got %s", out)
 	}
-	afterFail := call[cfg.DeviceDefaults](t, c, "claudecfg.defaults", map[string]string{"backend": id, "harness": "claude"})
+	afterFail := call[deviceDefaults](t, c, "claudecfg.defaults", map[string]string{"backend": id, "harness": "claude"})
 	if afterFail.Local.AutoCompact {
 		t.Fatalf("autoCompact should stay false after remote write failure: %+v", afterFail.Local)
 	}
@@ -243,9 +245,19 @@ func TestClaudeDefaultsMergeAndAutoCompactSync(t *testing.T) {
 	}
 }
 
-func TestClaudeEffortConfigRPC(t *testing.T) {
+func effortDevice(t *testing.T) (*Core, *hubtest.Devices, string) {
+	t.Helper()
 	c, d := newCore(t)
+	var mu sync.Mutex
+	stored := map[string]map[string]any{
+		"":      {"model": "opus", "permissionMode": "default", "efforts": []any{map[string]any{"model": "claude-opus-5-5", "level": "high"}}, "effort": "medium"},
+		"agy":   {"model": "gemini-4-neon", "permissionMode": "auto", "efforts": []any{}, "effort": "xhigh"},
+		"codex": {"model": "", "permissionMode": "config", "efforts": []any{}, "effort": "high"},
+	}
 	id := addAnswering(t, c, d, func(call hubtest.Call) (json.RawMessage, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		defaults := stored[call.Str("harness")]
 		switch call.Method {
 		case "config.models.read":
 			switch call.Str("harness") {
@@ -261,19 +273,23 @@ func TestClaudeEffortConfigRPC(t *testing.T) {
 			}
 			return json.RawMessage(`{"relay":"","model":"","models":[]}`), nil
 		case "config.defaults.read":
-			switch call.Str("harness") {
-			case "agy":
-				return json.RawMessage(`{"model":"gemini-4-neon","permissionMode":"auto","efforts":[],"effort":"xhigh"}`), nil
-			case "codex":
-				return json.RawMessage(`{"model":"","permissionMode":"config","efforts":[],"effort":"high"}`), nil
-			}
-			return json.RawMessage(`{"model":"opus","permissionMode":"default","efforts":[{"model":"claude-opus-5-5","level":"high"}],"effort":"medium"}`), nil
+		case "config.defaults.setModel":
+			defaults["model"], defaults["effort"] = call.Str("value"), ""
+		case "config.defaults.setEffort":
+			defaults["effort"] = call.Str("value")
+		case "config.defaults.setPermissionMode":
+			defaults["permissionMode"] = call.Str("value")
 		default:
 			return nil, nil
 		}
+		return json.Marshal(defaults)
 	})
+	return c, d, id
+}
 
-	dd := call[cfg.DeviceDefaults](t, c, "claudecfg.defaults", map[string]string{"backend": id, "harness": "claude"})
+func TestClaudeDefaultsCarryEffortProjection(t *testing.T) {
+	c, _, id := effortDevice(t)
+	dd := call[deviceDefaults](t, c, "claudecfg.defaults", map[string]string{"backend": id, "harness": "claude"})
 	if dd.Effort.Mode != "fixed" || len(dd.Effort.Rows) < 2 {
 		t.Fatalf("claude defaults effort = %+v", dd.Effort)
 	}
@@ -284,41 +300,107 @@ func TestClaudeEffortConfigRPC(t *testing.T) {
 		t.Fatalf("claude other-models row = %+v", last)
 	}
 
-	agyModels := call[modelChoices](t, c, "claudecfg.models", map[string]string{"backend": id, "harness": "agy"})
-	if len(agyModels.AgentModels) != 0 {
-		t.Fatalf("Antigravity 子代理只支持固定档位：%+v", agyModels.AgentModels)
+	models := call[modelChoices](t, c, "claudecfg.models", map[string]string{"backend": id, "harness": "agy"})
+	if len(models.AgentModels) != 0 {
+		t.Fatalf("Antigravity 子代理只支持固定档位：%+v", models.AgentModels)
 	}
-	agyDD := call[cfg.DeviceDefaults](t, c, "claudecfg.defaults", map[string]string{"backend": id, "harness": "agy"})
-	if agyDD.Effort.InlineValue != "xhigh" || len(agyDD.Effort.InlineLevels) != 4 {
-		t.Fatalf("agy defaults effort = %+v", agyDD.Effort)
+	if models.Effort != nil || models.Rev != 0 {
+		t.Fatalf("默认配置还没读到，不该有思考强度投影：%+v", models.Effort)
 	}
-	orchEffort := call[cfg.EffortConfig](t, c, "claudecfg.effort", map[string]any{
-		"backend": id,
-		"harness": "agy",
-		"defaults": map[string]any{
-			"model":  "gemini-pro-orchestrator-neon",
-			"effort": "",
-		},
-	})
-	if len(orchEffort.InlineLevels) != 0 {
-		t.Fatalf("Orchestrator 不应展示内联思考强度：%+v", orchEffort)
+	agy := call[deviceDefaults](t, c, "claudecfg.defaults", map[string]string{"backend": id, "harness": "agy"})
+	if agy.Effort.InlineValue != "xhigh" || len(agy.Effort.InlineLevels) != 4 {
+		t.Fatalf("agy defaults effort = %+v", agy.Effort)
 	}
 
-	codexDD := call[cfg.DeviceDefaults](t, c, "claudecfg.defaults", map[string]string{"backend": id, "harness": "codex"})
-	if !codexDD.Effort.InlineClearable || codexDD.Effort.InlineValue != "high" || len(codexDD.Effort.InlineLevels) == 0 {
-		t.Fatalf("codex defaults effort = %+v", codexDD.Effort)
+	codex := call[deviceDefaults](t, c, "claudecfg.defaults", map[string]string{"backend": id, "harness": "codex"})
+	if !codex.Effort.InlineClearable || codex.Effort.InlineValue != "high" || len(codex.Effort.InlineLevels) == 0 {
+		t.Fatalf("codex defaults effort = %+v", codex.Effort)
 	}
+}
+
+func TestSetDefaultsReturnsFreshEffortProjection(t *testing.T) {
+	c, d, id := effortDevice(t)
+	set := func(harness string, change map[string]any) deviceDefaults {
+		t.Helper()
+		params := map[string]any{"backend": id, "harness": harness}
+		maps.Copy(params, change)
+		return call[deviceDefaults](t, c, "claudecfg.setdefaults", params)
+	}
+	_ = call[modelChoices](t, c, "claudecfg.models", map[string]string{"backend": id, "harness": "agy"})
+	first := call[deviceDefaults](t, c, "claudecfg.defaults", map[string]string{"backend": id, "harness": "agy"})
+
+	lower := set("agy", map[string]any{"effort": map[string]any{"model": "", "level": "low"}})
+	if lower.Defaults.Effort != "low" || lower.Effort.InlineValue != "low" || len(lower.Effort.InlineLevels) != 4 || lower.Rev <= first.Rev {
+		t.Fatalf("改思考强度后 %+v", lower)
+	}
+	orchestrator := set("agy", map[string]any{"model": "gemini-pro-orchestrator-neon"})
+	if orchestrator.Defaults.Model != "gemini-pro-orchestrator-neon" || len(orchestrator.Effort.InlineLevels) != 0 || orchestrator.Rev <= lower.Rev {
+		t.Fatalf("Orchestrator 不应展示内联思考强度：%+v", orchestrator)
+	}
+	var catalogModel string
+	c.Do(func() { catalogModel = c.hub.CachedModelSource(id, "agy").Catalog().Model })
+	if catalogModel != "gemini-pro-orchestrator-neon" {
+		t.Fatalf("输入栏的默认模型没跟上：%q", catalogModel)
+	}
+	if mode := set("agy", map[string]any{"permissionMode": "plan"}); mode.Defaults.PermissionMode != "plan" || len(mode.Effort.InlineLevels) != 0 {
+		t.Fatalf("改权限模式后 %+v", mode)
+	}
+
 	_ = call[modelChoices](t, c, "claudecfg.models", map[string]string{"backend": id, "harness": "codex"})
-	codexRelayEffort := call[cfg.EffortConfig](t, c, "claudecfg.effort", map[string]any{
-		"backend": id,
-		"harness": "codex",
-		"defaults": map[string]any{
-			"model":  "gpt-5.4-mini",
-			"effort": "",
-		},
+	mini := set("codex", map[string]any{"model": "gpt-5.4-mini"})
+	if !mini.Effort.InlineClearable || mini.Effort.InlineValue != "" || len(mini.Effort.InlineLevels) != 3 {
+		t.Fatalf("codex relay mini effort = %+v", mini.Effort)
+	}
+
+	d.FailMethod("config.defaults.setEffort", errors.New("disk full"))
+	for _, change := range []map[string]any{
+		{"effort": map[string]any{"level": "high"}},
+		{},
+		{"model": "a", "speed": "b"},
+	} {
+		params := map[string]any{"backend": id, "harness": "agy"}
+		maps.Copy(params, change)
+		raw, _ := json.Marshal(params)
+		if out := string(c.Call("claudecfg.setdefaults", raw)); !strings.Contains(out, `"error"`) {
+			t.Fatalf("%v 应报错，得到 %s", change, out)
+		}
+	}
+	raw, _ := json.Marshal(map[string]any{"backend": id, "method": "config.defaults.setModel", "params": map[string]any{"value": "x"}})
+	if out := string(c.Call("core", raw)); !strings.Contains(out, `"error"`) {
+		t.Fatalf("默认配置不应能绕过中枢写入：%s", out)
+	}
+}
+
+func TestModelChoicesReprojectEffortWithKnownDefaults(t *testing.T) {
+	c, _, id := effortDevice(t)
+	before := call[deviceDefaults](t, c, "claudecfg.defaults", map[string]string{"backend": id, "harness": "agy"})
+	if len(before.Effort.InlineLevels) != 0 {
+		t.Fatalf("模型清单还没读到，Antigravity 不该有档位：%+v", before.Effort)
+	}
+	models := call[modelChoices](t, c, "claudecfg.models", map[string]string{"backend": id, "harness": "agy"})
+	if models.Effort == nil || models.Effort.InlineValue != "xhigh" || len(models.Effort.InlineLevels) != 4 || models.Rev <= before.Rev {
+		t.Fatalf("清单读到后应带重算的投影：%+v，编号 %d → %d", models.Effort, before.Rev, models.Rev)
+	}
+}
+
+func TestDefaultsReadDoesNotUndoNewerWrite(t *testing.T) {
+	c, d, id := effortDevice(t)
+	d.Handle("config.defaults.read", func(_ *hubtest.ChatLink, _ hubtest.Call) (json.RawMessage, error) {
+		written, err := c.setClaudeDefaults(setDefaultsParams{
+			backendParams: backendParams{Backend: id, Harness: "codex"},
+			DefaultsPatch: cfg.DefaultsPatch{Effort: &cfg.EffortPatch{Level: "low"}},
+		})
+		if err != nil || written.Effort.InlineValue != "low" {
+			t.Errorf("写入 %+v %v", written, err)
+		}
+		return json.RawMessage(`{"model":"","permissionMode":"config","efforts":[],"effort":"high"}`), nil
 	})
-	if !codexRelayEffort.InlineClearable || codexRelayEffort.InlineValue != "" || len(codexRelayEffort.InlineLevels) != 3 {
-		t.Fatalf("codex relay mini effort = %+v", codexRelayEffort)
+	got, err := c.claudeDefaults(id, "codex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Defaults.Effort != "low" || got.Effort.InlineValue != "low" {
+		t.Fatalf("写入前发起的读取撤销了写入：%+v", got)
 	}
 }
 
@@ -341,11 +423,11 @@ func TestAutoCompactPreservedAcrossNonAutoCompactHarnessAndClearedOnNil(t *testi
 		}
 		return nil, nil
 	})
-	dd := call[cfg.DeviceDefaults](t, c, "claudecfg.defaults", map[string]string{"backend": id, "harness": "claude"})
+	dd := call[deviceDefaults](t, c, "claudecfg.defaults", map[string]string{"backend": id, "harness": "claude"})
 	if dd.Local.AutoCompact {
 		t.Fatalf("Claude autoCompact=false 应生效：%+v", dd.Local)
 	}
-	codexDD := call[cfg.DeviceDefaults](t, c, "claudecfg.defaults", map[string]string{"backend": id, "harness": "codex"})
+	codexDD := call[deviceDefaults](t, c, "claudecfg.defaults", map[string]string{"backend": id, "harness": "codex"})
 	if codexDD.Local.AutoCompact {
 		t.Fatalf("读取 Codex defaults 不应把已关闭的 autoCompact 覆盖为 true：%+v", codexDD.Local)
 	}
@@ -354,7 +436,7 @@ func TestAutoCompactPreservedAcrossNonAutoCompactHarnessAndClearedOnNil(t *testi
 		t.Fatalf("修改 Codex autoTitle 不应把 autoCompact 翻回 true：%+v", afterCodexSet)
 	}
 	claudeAutoCompact = nil
-	ddReset := call[cfg.DeviceDefaults](t, c, "claudecfg.defaults", map[string]string{"backend": id, "harness": "claude"})
+	ddReset := call[deviceDefaults](t, c, "claudecfg.defaults", map[string]string{"backend": id, "harness": "claude"})
 	if !ddReset.Local.AutoCompact {
 		t.Fatalf("外部删掉 autoCompactEnabled 后应恢复默认 true：%+v", ddReset.Local)
 	}

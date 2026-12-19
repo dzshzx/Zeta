@@ -143,18 +143,22 @@ internal data class EffortConfigWire(
 
 @Serializable internal data class ModelEffortWire(val model: String = "", val level: String = "")
 
-@Serializable
-internal data class EffortDefaultsWire(
-    val model: String = "",
-    val effort: String = "",
-    val efforts: List<ModelEffortWire> = emptyList(),
-)
+@Serializable internal data class PermissionFieldPatchWire(val key: String, val value: String)
 
+/** `claudecfg.setdefaults` 的参数：一次只带一个改动字段，字段含义同 `hub/claudecfg.DefaultsPatch`。 */
 @Serializable
-internal data class EffortConfigParamsWire(
+internal data class SetDefaultsParamsWire(
     val backend: String,
     val harness: String,
-    val defaults: EffortDefaultsWire,
+    val model: String? = null,
+    val effort: ModelEffortWire? = null,
+    val speed: String? = null,
+    val permissionMode: String? = null,
+    val permissionField: PermissionFieldPatchWire? = null,
+    val toolPermission: String? = null,
+    val compactWindow: Long? = null,
+    val autoCompactLimit: Int? = null,
+    val autoCompactScope: String? = null,
 )
 
 @Serializable internal data class AutoCompactChoiceWire(val percent: Int, val tokens: Long)
@@ -182,6 +186,7 @@ internal data class DeviceDefaultsWire(
     val local: ClaudeLocalWire = ClaudeLocalWire(),
     val defaults: ClaudeDefaultsWire? = null,
     val effort: EffortConfigWire? = null,
+    val rev: Long = 0L,
 )
 
 @Serializable
@@ -214,4 +219,6 @@ internal data class ModelChoicesWire(
     val agentModels: List<ModelChoiceWire>? = null,
     val orchestratorModels: List<OrchestratorModelWire>? = null,
     val speeds: List<ComposerChoiceWire>? = null,
+    val effort: EffortConfigWire? = null,
+    val rev: Long = 0L,
 )

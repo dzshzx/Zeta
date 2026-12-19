@@ -12,6 +12,7 @@ import com.dzshzx.zeta.core.hub.BusySendModes
 import com.dzshzx.zeta.core.hub.DeviceCheckResult
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.hub.HubClaudeLocal
+import com.dzshzx.zeta.core.hub.HubDeviceDefaults
 import com.dzshzx.zeta.core.hub.HubDevicesPatch
 import com.dzshzx.zeta.core.hub.HubEffortConfig
 import com.dzshzx.zeta.core.hub.HubModelChoices
@@ -683,9 +684,6 @@ internal constructor(
     fun effortConfig(backend: String, harness: String = Harnesses.DEFAULT): HubEffortConfig? =
         modelStates[harnessKey(backend, harness)]?.effortConfig
 
-    fun effortConfigError(backend: String, harness: String = Harnesses.DEFAULT): String? =
-        modelStates[harnessKey(backend, harness)]?.effortError
-
     fun claudeDefaultsError(backend: String, harness: String = Harnesses.DEFAULT): String? =
         modelStates[harnessKey(backend, harness)]?.defaultsError
 
@@ -694,75 +692,26 @@ internal constructor(
             it.permissionMode ?: Harnesses.desc(harness).defaultMode.ifEmpty { "default" }
         }
 
+    /** 测试直接塞入某台设备的默认配置与思考强度投影，并作废在途的读取；生产代码只采用中枢的回包（[acceptDefaults]）。 */
+    @VisibleForTesting
     fun updateClaudeDefaults(
         backend: String,
         defaults: ClaudeDefaults,
         harness: String = Harnesses.DEFAULT,
-        effortConfig: HubEffortConfig? = null,
-        preserveEffort: Boolean = false,
+        effortConfig: HubEffortConfig = HubEffortConfig(),
     ) {
         val state = modelState(backend, harness)
         state.readingDefaults = null
         state.defaultsError = null
         state.defaults = defaults
-        when {
-            effortConfig != null -> {
-                state.readingEffort = null
-                state.effortError = null
-                state.effortConfig = effortConfig
-            }
-            preserveEffort -> {
-                if (state.effortConfig == null) {
-                    refreshEffortConfig(backend, harness, defaults)
-                }
-            }
-            else -> {
-                state.effortConfig = null
-                state.effortError = null
-                refreshEffortConfig(backend, harness, defaults)
-            }
-        }
+        state.effortConfig = effortConfig
     }
 
-    /** 在后台线程向中枢请求当前默认思考强度投影；中枢不可用或测试未模拟 `claudecfg.effort` 时返回 null。 */
-    internal fun fetchEffortConfigOrNull(
-        backend: String,
-        harness: String,
-        defaults: ClaudeDefaults,
-    ): HubEffortConfig? {
-        val activeBridge = bridgeProvider()?.config ?: return null
-        return runCatching { activeBridge.fetchEffortConfig(backend, harness, defaults) }
-            .getOrNull()
-    }
-
-    fun retryEffortConfig(backend: String, harness: String = Harnesses.DEFAULT) {
-        val state = modelStates[harnessKey(backend, harness)] ?: return
-        val cur = state.defaults ?: return
-        refreshEffortConfig(backend, harness, cur)
-    }
-
-    private fun refreshEffortConfig(
-        backend: String,
-        harness: String,
-        defaults: ClaudeDefaults,
-    ) {
-        val activeBridge = bridgeProvider()?.config ?: return
-        modelState(backend, harness).effortError = null
-        readOnce(
-            backend,
-            harness,
-            "zeta-effort",
-            { activeBridge.fetchEffortConfig(backend, harness, defaults) },
-            DeviceModelState::readingEffort,
-            onFailure = { err ->
-                effortError = err.message?.trim().orEmpty().ifEmpty { err.javaClass.simpleName }
-            },
-        ) { next ->
-            if (this.defaults == defaults) {
-                effortError = null
-                effortConfig = next
-            }
-        }
+    /** 采用一次默认配置写入的回包。 */
+    fun acceptDefaults(backend: String, harness: String, next: HubDeviceDefaults) {
+        val state = modelState(backend, harness)
+        state.readingDefaults = null
+        state.adopt(next)
     }
 
     fun ensureClaudeDefaults(
@@ -790,7 +739,6 @@ internal constructor(
         val state = modelState(backend, harness)
         state.defaultsError = null
         val localGen = writeGens.current(SettingsWriteGenerations.localClaude(backend))
-        val choicesGenAtStart = state.choicesGen
         readOnce(
             backend,
             harness,
@@ -801,26 +749,13 @@ internal constructor(
                 defaultsError = err.message?.trim().orEmpty().ifEmpty { err.javaClass.simpleName }
             },
         ) { merged ->
-            defaultsError = null
-            defaults = merged.defaults
-            if (merged.effort != null && choicesGen == choicesGenAtStart) {
-                readingEffort = null
-                effortError = null
-                effortConfig = merged.effort
-            } else {
-                effortConfig = null
-                effortError = null
-                refreshEffortConfig(backend, harness, merged.defaults)
-            }
+            adopt(merged)
             merged.local?.let { applyHubClaudeLocal(backend, it, localGen) }
         }
     }
 
     fun modelEpoch(backend: String, harness: String = Harnesses.DEFAULT): Any =
         writeGens.current(SettingsWriteGenerations.model(backend, harness))
-
-    internal fun choicesGen(backend: String, harness: String = Harnesses.DEFAULT): Long =
-        modelStates[harnessKey(backend, harness)]?.choicesGen ?: 0L
 
     fun isCurrentModelEpoch(
         backend: String,
@@ -869,17 +804,6 @@ internal constructor(
         if (modelChoices(backend, harness).isUnknown) refreshModelChoices(backend, harness)
     }
 
-    fun ensureEffortConfig(backend: String, harness: String = Harnesses.DEFAULT) {
-        val state = modelStates[harnessKey(backend, harness)] ?: return
-        if (
-            state.effortConfig != null || state.readingEffort != null || state.effortError != null
-        ) {
-            return
-        }
-        val cur = state.defaults ?: return
-        refreshEffortConfig(backend, harness, cur)
-    }
-
     fun refreshModelChoices(backend: String, harness: String = Harnesses.DEFAULT) {
         val key = harnessKey(backend, harness)
         if (modelStates[key]?.readingChoices != null || !usable(backend)) return
@@ -890,20 +814,19 @@ internal constructor(
             "zeta-models",
             { activeBridge.fetchModels(backend, harness) },
             DeviceModelState::readingChoices,
-        ) { next ->
+        ) { reply ->
             val prev = choices
+            val next = reply.choices
             choices = next
-            if (prev != next) {
-                choicesGen++
-            }
             if (prev != null && !prev.isUnknown && !next.isUnknown && prev.source != next.source) {
                 writeGens.advance(SettingsWriteGenerations.model(backend, harness))
                 defaults = null
                 effortConfig = null
-                effortError = null
+                // 在途的读取属于旧来源，上面换了代次后会被丢弃；不清掉这一格，重读就发不出去
+                readingDefaults = null
                 readClaudeDefaults(backend, harness)
-            } else if (effortConfig == null || prev != next) {
-                defaults?.let { refreshEffortConfig(backend, harness, it) }
+            } else if (reply.effort != null) {
+                adoptEffort(reply.effort, reply.rev)
             }
         }
     }
@@ -949,12 +872,28 @@ internal constructor(
     private class DeviceModelState {
         var defaults by mutableStateOf<ClaudeDefaults?>(null)
         var effortConfig by mutableStateOf<HubEffortConfig?>(null)
-        var effortError by mutableStateOf<String?>(null)
         var defaultsError by mutableStateOf<String?>(null)
         var choices by mutableStateOf<HubModelChoices?>(null)
-        var choicesGen: Long = 0L
         var readingDefaults by mutableStateOf<Any?>(null)
         var readingChoices by mutableStateOf<Any?>(null)
-        var readingEffort by mutableStateOf<Any?>(null)
+
+        // 最近采用的默认配置与思考强度投影各自的中枢编号（HubDeviceDefaults.rev）：模型清单的回包只带后一样，两个分开比
+        private var defaultsRev = 0L
+        private var effortRev = 0L
+
+        fun adopt(next: HubDeviceDefaults) {
+            defaultsError = null
+            if (next.rev >= defaultsRev) {
+                defaultsRev = next.rev
+                defaults = next.defaults
+            }
+            adoptEffort(next.effort, next.rev)
+        }
+
+        fun adoptEffort(next: HubEffortConfig, rev: Long) {
+            if (rev < effortRev) return
+            effortRev = rev
+            effortConfig = next
+        }
     }
 }

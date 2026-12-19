@@ -7,6 +7,7 @@ import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.hub.HubConfigDecoder
+import com.dzshzx.zeta.core.hub.HubDefaultsChange
 import com.dzshzx.zeta.core.hub.HubEffortConfig
 import com.dzshzx.zeta.core.hub.HubEffortRow
 import com.dzshzx.zeta.core.hub.HubModelChoice
@@ -23,13 +24,13 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -313,88 +314,46 @@ class ClaudeDefaultsTest {
     }
 
     @Test
-    fun effortSummaryReadsPerModel() {
-        val choices = Fixtures.modelChoices
-        assertEquals(
-            "未设置，使用 Claude Code 默认值",
-            effortSummary(ClaudeDefaults(null, null, emptyMap(), null), choices, Harnesses.CLAUDE),
-        )
-        assertEquals(
-            "高",
-            effortSummary(
-                ClaudeDefaults(null, null, emptyMap(), "high"),
-                choices,
-                Harnesses.CLAUDE,
-            ),
-        )
-        assertEquals(
-            "Opus 5.5 超高，Fable 5.2 高",
-            effortSummary(
-                ClaudeDefaults(
-                    null,
-                    null,
-                    mapOf("claude-opus-5-5" to "xhigh", "claude-fable-5-2" to "high"),
-                    null,
-                ),
-                choices,
-                Harnesses.CLAUDE,
-            ),
-        )
+    fun effortSummaryReadsProjectedRows() {
+        fun summary(vararg rows: HubEffortRow) =
+            effortSummary(HubEffortConfig("fixed", rows.toList()), Harnesses.CLAUDE)
+        val opus = HubEffortRow("claude-opus-5-5", "Opus 5.5", "xhigh")
+        val fable = HubEffortRow("claude-fable-5-2", "Fable 5.2", "high")
+        val sonnet = HubEffortRow("claude-sonnet-5-5", "Sonnet 5.5")
+        assertEquals("未设置，使用 Claude Code 默认值", summary(sonnet, HubEffortRow("")))
+        assertEquals("高", summary(sonnet, HubEffortRow("", value = "high")))
+        assertEquals("Opus 5.5 超高，Fable 5.2 高", summary(opus, fable, HubEffortRow("")))
         assertEquals(
             "Opus 5.5 超高，其他模型 中",
-            effortSummary(
-                ClaudeDefaults(null, null, mapOf("claude-opus-5-5" to "xhigh"), "medium"),
-                choices,
-                Harnesses.CLAUDE,
-            ),
+            summary(opus, sonnet, HubEffortRow("", value = "medium")),
         )
     }
 
     @Test
-    fun effortConfigDecodesAndEncodesWithHub() {
-        val raw =
-            Json.parseToJsonElement(
-                    """
-                    {
-                      "mode": "fixed",
-                      "rows": [
-                        {"model": "claude-opus-5-5", "title": "Opus 5.5", "value": "xhigh", "levels": ["low", "medium", "high", "xhigh", "max"]},
-                        {"model": "claude-fable-5-2", "title": "Fable 5.2", "value": "", "levels": ["low", "high"]},
-                        {"model": "claude-legacy-off-1", "title": "Legacy Off", "value": "high", "levels": []},
-                        {"model": "", "value": "medium", "levels": ["low", "medium", "high", "xhigh", "max"]}
-                      ]
-                    }
-                    """,
-                )
-                .let { it as kotlinx.serialization.json.JsonObject }
-        val decoded = HubConfigDecoder.decodeEffortConfig(raw)
-        assertEquals("fixed", decoded.mode)
-        assertEquals(
-            listOf(
-                "claude-opus-5-5",
-                "claude-fable-5-2",
-                "claude-legacy-off-1",
-                "",
-            ),
-            decoded.rows.map { it.model },
-        )
-        assertEquals(listOf("low", "high"), decoded.rows[1].levels)
-        assertTrue(decoded.rows[2].levels.isEmpty())
-        assertEquals("medium", decoded.rows[3].value)
-
-        val encoded =
-            HubConfigDecoder.encodeEffortConfigParams(
-                backend = backendA,
-                harness = Harnesses.CLAUDE,
-                defaults =
-                    ClaudeDefaults("opus", null, mapOf("claude-opus-5-5" to "xhigh"), "medium"),
+    fun defaultsChangesEncodeOneFieldEach() {
+        fun encode(change: HubDefaultsChange) =
+            HubConfigDecoder.encodeDefaultsChange(backendA, Harnesses.AGY, change).toString()
+        val target = """"backend":"$backendA","harness":"agy""""
+        mapOf(
+                HubDefaultsChange.Model(null) to """"model":""""",
+                HubDefaultsChange.Effort("claude-opus-5-5", "max") to
+                    """"effort":{"model":"claude-opus-5-5","level":"max"}""",
+                HubDefaultsChange.Effort(null, null) to """"effort":{}""",
+                HubDefaultsChange.Speed("priority") to """"speed":"priority"""",
+                HubDefaultsChange.PermissionMode("plan") to """"permissionMode":"plan"""",
+                HubDefaultsChange.PermissionField("sandbox_mode", "read-only") to
+                    """"permissionField":{"key":"sandbox_mode","value":"read-only"}""",
+                HubDefaultsChange.ToolPermission("strict") to """"toolPermission":"strict"""",
+                HubDefaultsChange.CompactWindow(null) to """"compactWindow":0""",
+                HubDefaultsChange.AutoCompactLimit(90) to """"autoCompactLimit":90""",
+                HubDefaultsChange.AutoCompactLimit(null) to """"autoCompactLimit":0""",
+                HubDefaultsChange.AutoCompactScope("") to """"autoCompactScope":""""",
             )
-        assertEquals(backendA, encoded.str("backend"))
-        assertEquals(Harnesses.CLAUDE, encoded.str("harness"))
+            .forEach { (change, field) -> assertEquals("{$target,$field}", encode(change)) }
     }
 
     @Test
-    fun agyRelayModelAndDefaultEffortChoices() {
+    fun agyRelayModelDecodesEffortLevels() {
         val neon =
             relayModel(
                 Json.parseToJsonElement(
@@ -412,70 +371,6 @@ class ClaudeDefaultsTest {
         assertEquals(listOf("low", "medium", "high", "xhigh"), neon?.effortLevels)
         assertEquals(emptyList<String>(), orch?.effortLevels)
         assertNull(plain?.effortLevels)
-
-        val transport =
-            InMemoryHubTransport()
-                .onCall("claudecfg.models") {
-                    Json.parseToJsonElement(
-                        """{"source":"harness","models":[""" +
-                            """{"value":"gemini-4-neon","label":"Gemini 4 Neon","id":"gemini-4-neon","effortLevels":["low","medium","high","xhigh"]},""" +
-                            """{"value":"gemini-pro-orchestrator-neon","label":"Orchestrator (Neon)","id":"gemini-pro-orchestrator-neon","effortLevels":[],"orchestrator":true,"preset":"Neon"}""" +
-                            """]}""",
-                    )
-                }
-                .onCall("claudecfg.effort") { params ->
-                    val defs = params["defaults"] as kotlinx.serialization.json.JsonObject
-                    val model = defs.str("model").orEmpty()
-                    val effort = defs.str("effort").orEmpty()
-                    if (model == "gemini-4-neon") {
-                        Json.parseToJsonElement(
-                            """{"mode":"per_model","rows":[],"inlineValue":"$effort","inlineLevels":["low","medium","high","xhigh"]}""",
-                        )
-                    } else {
-                        Json.parseToJsonElement(
-                            """{"mode":"per_model","rows":[]}""",
-                        )
-                    }
-                }
-        testDeviceHarness(app, transport = transport).use { h ->
-            h.bridge.start()
-            h.flush()
-            h.deviceSettings.updateRemoteHosts(listOf(hostA))
-            h.deviceSettings.updateClaudeDefaults(
-                backendA,
-                ClaudeDefaults("gemini-4-neon", "auto", emptyMap(), "xhigh"),
-                Harnesses.AGY,
-            )
-            awaitCore {
-                h.deviceSettings
-                    .effortConfig(backendA, Harnesses.AGY)
-                    ?.inlineLevels
-                    ?.isNotEmpty() == true
-            }
-            val neonEffort = checkNotNull(h.deviceSettings.effortConfig(backendA, Harnesses.AGY))
-            assertEquals(listOf("low", "medium", "high", "xhigh"), neonEffort.inlineLevels)
-            assertEquals("xhigh", neonEffort.inlineValue)
-
-            h.deviceSettings.updateClaudeDefaults(
-                backendA,
-                ClaudeDefaults("gemini-pro-orchestrator-neon", "auto", emptyMap(), null),
-                Harnesses.AGY,
-            )
-            awaitCore {
-                h.deviceSettings.effortConfig(backendA, Harnesses.AGY)?.inlineLevels?.isEmpty() ==
-                    true
-            }
-
-            h.deviceSettings.updateClaudeDefaults(
-                backendA,
-                ClaudeDefaults(null, "auto", emptyMap(), null),
-                Harnesses.AGY,
-            )
-            awaitCore {
-                h.deviceSettings.effortConfig(backendA, Harnesses.AGY)?.inlineLevels?.isEmpty() ==
-                    true
-            }
-        }
     }
 
     @Test
@@ -628,133 +523,79 @@ class ClaudeDefaultsTest {
     }
 
     @Test
-    fun concurrentModelsBeforeDefaultsAndEffortFailureRetry() {
-        val defaultsGate = CountDownLatch(1)
-        val failEffort = java.util.concurrent.atomic.AtomicBoolean(false)
+    fun effortProjectionComesWithEveryReplyAndIgnoresStaleRevisions() {
+        fun effort(vararg levels: String) =
+            """{"mode":"per_model","rows":[],"inlineLevels":[${levels.joinToString { "\"$it\"" }}]}"""
+        fun defaults(model: String, effort: String, rev: Long) =
+            Json.parseToJsonElement(
+                """{"defaults":{"model":"$model","permissionMode":"auto"},""" +
+                    """"local":{"autoCompact":true,"cwd":"/w"},"effort":$effort,"rev":$rev}""",
+            )
+        fun models(rev: Long, effort: String) =
+            Json.parseToJsonElement(
+                """{"source":"harness","models":[{"value":"gemini-4-neon","label":"Neon"}],"effort":$effort,"rev":$rev}""",
+            )
+        val modelsReply = AtomicReference(models(12, effort("low", "high")))
+        val defaultsReply = AtomicReference(defaults("gemini-4-neon", effort(), 11))
         val transport =
             InMemoryHubTransport()
-                .onCall("claudecfg.models") {
-                    Json.parseToJsonElement(
-                        """{"source":"harness","models":[{"value":"gemini-4-neon","label":"Gemini 4 Neon","id":"gemini-4-neon","effortLevels":["low","medium","high","xhigh"]}]}""",
-                    )
-                }
-                .onCall("claudecfg.defaults") {
-                    defaultsGate.await(5, TimeUnit.SECONDS)
-                    Json.parseToJsonElement(
-                        """{"defaults":{"model":"gemini-4-neon","permissionMode":"auto","efforts":[],"effort":"xhigh"},""" +
-                            """"local":{"autoCompact":true,"compactPercent":0,"compactPercents":[50,70],"autoTitle":true,"cwd":"/w"},""" +
-                            """"effort":{"mode":"per_model","rows":[]}}""",
-                    )
-                }
-                .onCall("claudecfg.effort") { params ->
-                    if (failEffort.get()) error("hub effort failed")
-                    val defs = params["defaults"] as kotlinx.serialization.json.JsonObject
-                    val model = defs.str("model").orEmpty()
-                    if (model == "gemini-4-neon") {
-                        Json.parseToJsonElement(
-                            """{"mode":"per_model","rows":[],"inlineValue":"xhigh","inlineLevels":["low","medium","high","xhigh"]}""",
-                        )
-                    } else {
-                        Json.parseToJsonElement("""{"mode":"per_model","rows":[]}""")
-                    }
-                }
+                .onCall("claudecfg.models") { modelsReply.get() }
+                .onCall("claudecfg.defaults") { defaultsReply.get() }
+                .onCall("claudecfg.setdefaults") { defaults("orchestrator", effort(), 20) }
         testDeviceHarness(app, transport = transport).use { h ->
+            val store = h.deviceSettings
+            fun levels() = store.effortConfig(backendA, Harnesses.AGY)?.inlineLevels
             h.bridge.start()
             h.flush()
-            h.deviceSettings.updateRemoteHosts(listOf(hostA))
-            h.deviceSettings.refreshClaudeDefaults(backendA, Harnesses.AGY)
-            awaitCore { !h.deviceSettings.modelChoices(backendA, Harnesses.AGY).isUnknown }
-            defaultsGate.countDown()
+            store.updateRemoteHosts(listOf(hostA))
+            store.refreshClaudeDefaults(backendA, Harnesses.AGY)
             awaitCore {
-                h.deviceSettings.effortConfig(backendA, Harnesses.AGY)?.inlineLevels ==
-                    listOf("low", "medium", "high", "xhigh")
+                store.claudeDefaults(backendA, Harnesses.AGY) != null &&
+                    levels() == listOf("low", "high")
             }
+            assertEquals("gemini-4-neon", store.claudeDefaults(backendA, Harnesses.AGY)?.model)
 
-            val fresh = checkNotNull(h.deviceSettings.effortConfig(backendA, Harnesses.AGY))
-            h.deviceSettings.updateClaudeDefaults(
-                backendA,
-                ClaudeDefaults("gemini-4-neon", "plan", emptyMap(), "xhigh"),
-                Harnesses.AGY,
-                preserveEffort = true,
-            )
-            assertEquals(fresh, h.deviceSettings.effortConfig(backendA, Harnesses.AGY))
+            val written =
+                h.bridge.config.setDefaults(
+                    backendA,
+                    Harnesses.AGY,
+                    HubDefaultsChange.Model("orchestrator"),
+                )
+            store.acceptDefaults(backendA, Harnesses.AGY, written)
+            assertEquals("orchestrator", store.claudeDefaults(backendA, Harnesses.AGY)?.model)
+            assertEquals(emptyList<String>(), levels())
+            val reads = transport.calls("claudecfg.defaults").size
 
-            failEffort.set(true)
-            h.deviceSettings.updateClaudeDefaults(
-                backendA,
-                ClaudeDefaults("gemini-pro-orchestrator-neon", "plan", emptyMap(), null),
-                Harnesses.AGY,
-            )
-            assertNull(h.deviceSettings.effortConfig(backendA, Harnesses.AGY))
-            awaitCore { h.deviceSettings.effortConfigError(backendA, Harnesses.AGY) != null }
+            // 写入之前算出的清单回包晚到：清单照收，旧投影不采用
+            modelsReply.set(models(15, effort("low", "high")))
+            store.refreshModelChoices(backendA, Harnesses.AGY)
+            awaitCore { transport.calls("claudecfg.models").size == 2 }
+            joinThreadsNamed("zeta-models")
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(emptyList<String>(), levels())
 
-            failEffort.set(false)
-            h.deviceSettings.retryEffortConfig(backendA, Harnesses.AGY)
-            awaitCore {
-                h.deviceSettings.effortConfig(backendA, Harnesses.AGY) != null &&
-                    h.deviceSettings.effortConfigError(backendA, Harnesses.AGY) == null
-            }
-            assertTrue(
-                h.deviceSettings.effortConfig(backendA, Harnesses.AGY)?.inlineLevels?.isEmpty() ==
-                    true,
-            )
+            // 写入之后重算的投影照收；全程不为思考强度另发请求
+            modelsReply.set(models(21, effort("medium")))
+            store.refreshModelChoices(backendA, Harnesses.AGY)
+            awaitCore { levels() == listOf("medium") }
+            assertEquals(reads, transport.calls("claudecfg.defaults").size)
+
+            // 写入之前发起的读取晚到：默认配置和投影都不倒退
+            defaultsReply.set(defaults("gemini-4-neon", effort("low"), 19))
+            store.refreshClaudeDefaults(backendA, Harnesses.AGY)
+            awaitCore { transport.calls("claudecfg.defaults").size == reads + 1 }
+            joinThreadsNamed("zeta-defaults")
+            joinThreadsNamed("zeta-models")
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals("orchestrator", store.claudeDefaults(backendA, Harnesses.AGY)?.model)
+            assertEquals(listOf("medium"), levels())
         }
     }
 
     @Test
-    fun codexStandaloneEffortDecodesAndSupportsClearable() {
-        val decoded =
-            HubConfigDecoder.decodeEffortConfig(
-                Json.parseToJsonElement(
-                        """{"mode":"per_model","rows":[],"inlineValue":"high","inlineLevels":["low","medium","high","xhigh"],"inlineClearable":true}""",
-                    )
-                    .let { it as kotlinx.serialization.json.JsonObject },
-            )
-        assertTrue(decoded.inlineClearable)
-        assertEquals("high", decoded.inlineValue)
-        assertEquals(listOf("low", "medium", "high", "xhigh"), decoded.inlineLevels)
-
-        val transport =
-            InMemoryHubTransport()
-                .onCall("claudecfg.models") {
-                    Json.parseToJsonElement(
-                        """{"source":"relay","models":[{"value":"gpt-5.4-mini","label":"GPT-5.4 Mini","id":"gpt-5.4-mini"}]}""",
-                    )
-                }
-                .onCall("claudecfg.defaults") {
-                    Json.parseToJsonElement(
-                        """{"defaults":{"model":"","permissionMode":"config","efforts":[],"effort":"high"},""" +
-                            """"local":{"autoCompact":true,"compactPercent":0,"compactPercents":[50,70],"autoTitle":true,"cwd":"/w"},""" +
-                            """"effort":{"mode":"per_model","rows":[],"inlineValue":"high","inlineLevels":["low","medium","high","xhigh","max","ultra"],"inlineClearable":true}}""",
-                    )
-                }
-                .onCall("claudecfg.effort") { params ->
-                    val defs = params["defaults"] as kotlinx.serialization.json.JsonObject
-                    val effort = defs.str("effort").orEmpty()
-                    Json.parseToJsonElement(
-                        """{"mode":"per_model","rows":[],"inlineValue":"$effort","inlineLevels":["low","medium","high"],"inlineClearable":true}""",
-                    )
-                }
-        testDeviceHarness(app, transport = transport).use { h ->
-            h.bridge.start()
-            h.flush()
+    fun assistantEffortFollowsModelChoices() {
+        testDeviceHarness(app, transport = InMemoryHubTransport()).use { h ->
             h.deviceSettings.updateRemoteHosts(listOf(hostA))
-            h.deviceSettings.refreshClaudeDefaults(backendA, Harnesses.CODEX)
-            awaitCore {
-                h.deviceSettings.effortConfig(backendA, Harnesses.CODEX)?.inlineClearable == true
-            }
-            h.deviceSettings.updateClaudeDefaults(
-                backendA,
-                ClaudeDefaults("gpt-5.4-mini", "config", emptyMap(), null),
-                Harnesses.CODEX,
-            )
-            awaitCore {
-                val ec = h.deviceSettings.effortConfig(backendA, Harnesses.CODEX)
-                ec?.inlineClearable == true &&
-                    ec.inlineValue.isEmpty() &&
-                    ec.inlineLevels == listOf("low", "medium", "high")
-            }
-
             h.deviceSettings.updateModelChoices(
                 backendA,
                 HubModelChoices(
@@ -842,38 +683,6 @@ class ClaudeDefaultsTest {
             assertEquals(
                 emptyList<String>(),
                 assistantAllowedEfforts(h.deviceSettings, backendA, Harnesses.AGY, "gemini-4-neon"),
-            )
-            val codexFallback =
-                h.deviceSettings.fetchEffortConfigOrNull(
-                    backendA,
-                    Harnesses.CODEX,
-                    ClaudeDefaults(
-                        model = null,
-                        permissionMode = null,
-                        efforts = emptyMap(),
-                        effort = null,
-                    ),
-                )
-            assertNotNull(codexFallback)
-            assertEquals(
-                codexFallback!!.inlineLevels,
-                assistantAllowedEfforts(
-                    h.deviceSettings,
-                    backendA,
-                    Harnesses.CODEX,
-                    null,
-                    projected = codexFallback,
-                ),
-            )
-            assertFalse("max" in codexFallback.inlineLevels)
-            assertFalse("ultra" in codexFallback.inlineLevels)
-            val genBefore = h.deviceSettings.choicesGen(backendA, Harnesses.CODEX)
-            h.deviceSettings.refreshModelChoices(backendA, Harnesses.CODEX)
-            awaitCore {
-                h.deviceSettings.choicesGen(backendA, Harnesses.CODEX) > genBefore
-            }
-            assertTrue(
-                h.deviceSettings.choicesGen(backendA, Harnesses.CODEX) > genBefore,
             )
         }
     }

@@ -66,6 +66,68 @@ type LocalPatch struct {
 	AutoTitle      *bool `json:"autoTitle,omitempty"`
 }
 
+// EffortPatch 是改一档默认思考强度：Model 是完整模型 ID，空是「其他模型」共用的那一档；Level 空是清回工具默认。
+type EffortPatch struct {
+	Model string `json:"model"`
+	Level string `json:"level"`
+}
+
+// FieldPatch 是改 HarnessInfo.PermissionFields 里的一项。
+type FieldPatch struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
+}
+
+// DefaultsPatch 是改一项新对话默认配置，一次只许带一个字段：每个字段在目标主机上各是一次写盘，合并提交时说不清哪项没写成。
+type DefaultsPatch struct {
+	Model            *string      `json:"model,omitempty"`
+	Effort           *EffortPatch `json:"effort,omitempty"`
+	Speed            *string      `json:"speed,omitempty"`
+	PermissionMode   *string      `json:"permissionMode,omitempty"`
+	PermissionField  *FieldPatch  `json:"permissionField,omitempty"`
+	ToolPermission   *string      `json:"toolPermission,omitempty"`
+	CompactWindow    *int64       `json:"compactWindow,omitempty"`
+	AutoCompactLimit *int         `json:"autoCompactLimit,omitempty"`
+	AutoCompactScope *string      `json:"autoCompactScope,omitempty"`
+}
+
+var errDefaultsPatch = errors.New("defaults patch must change exactly one field")
+
+// ApplyDefaults 把 patch 写到目标主机，返回写后的整份默认配置。
+func ApplyDefaults(ctx context.Context, core *coreapi.Client, patch DefaultsPatch) (coreapi.Defaults, error) {
+	var writes []func() (coreapi.Defaults, error)
+	add := func(set bool, write func() (coreapi.Defaults, error)) {
+		if set {
+			writes = append(writes, write)
+		}
+	}
+	add(patch.Model != nil, func() (coreapi.Defaults, error) { return core.SetDefaultModel(ctx, *patch.Model) })
+	add(patch.Effort != nil, func() (coreapi.Defaults, error) {
+		return core.SetDefaultEffort(ctx, patch.Effort.Model, patch.Effort.Level)
+	})
+	add(patch.Speed != nil, func() (coreapi.Defaults, error) { return core.SetDefaultSpeed(ctx, *patch.Speed) })
+	add(patch.PermissionMode != nil, func() (coreapi.Defaults, error) {
+		return core.SetDefaultPermissionMode(ctx, *patch.PermissionMode)
+	})
+	add(patch.PermissionField != nil, func() (coreapi.Defaults, error) {
+		return core.SetPermissionField(ctx, patch.PermissionField.Key, patch.PermissionField.Value)
+	})
+	add(patch.ToolPermission != nil, func() (coreapi.Defaults, error) {
+		return core.SetDefaultToolPermission(ctx, *patch.ToolPermission)
+	})
+	add(patch.CompactWindow != nil, func() (coreapi.Defaults, error) { return core.SetCompactWindow(ctx, *patch.CompactWindow) })
+	add(patch.AutoCompactLimit != nil, func() (coreapi.Defaults, error) {
+		return core.SetAutoCompactLimit(ctx, *patch.AutoCompactLimit)
+	})
+	add(patch.AutoCompactScope != nil, func() (coreapi.Defaults, error) {
+		return core.SetAutoCompactScope(ctx, *patch.AutoCompactScope)
+	})
+	if len(writes) != 1 {
+		return coreapi.Defaults{}, errDefaultsPatch
+	}
+	return writes[0]()
+}
+
 // DeviceDefaults 是合并后的设备默认配置视图：包含远端 defaults、核心设置投影与默认思考强度配置。
 type DeviceDefaults struct {
 	Defaults     coreapi.Defaults          `json:"defaults"`
