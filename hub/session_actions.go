@@ -2,6 +2,7 @@ package hub
 
 import (
 	"cmp"
+	"errors"
 	"slices"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
@@ -49,7 +50,30 @@ func (h *Hub) occupantOfSession(s hostlink.Session) *sessionproto.Occupancy {
 			return st.Occupant
 		}
 	}
+	if s.Shared {
+		return &sessionproto.Occupancy{
+			Shared:         true,
+			SharedNoteCode: s.SharedNoteCode,
+			SharedNote:     s.SharedNote,
+			Harness:        s.Harness,
+		}
+	}
 	return nil
+}
+
+// splitSharedSessions 把运行中会话拆为可由 Zeta 结束的会话与共享服务占用的说明（取首个共享占用项）。
+// 共享服务（agy 共享 server、Codex app-server）一个进程托管多个对话，Zeta 不能向其发信号。
+func (h *Hub) splitSharedSessions(running []hostlink.Session) (endable []hostlink.Session, sharedOcc *sessionproto.Occupancy) {
+	for _, s := range running {
+		if occ := h.occupantOfSession(s); occ != nil && occ.Shared {
+			if sharedOcc == nil {
+				sharedOcc = occ
+			}
+			continue
+		}
+		endable = append(endable, s)
+	}
+	return endable, sharedOcc
 }
 
 func externalEndSummary(o *sessionproto.Occupancy, harnesses []sessionproto.HarnessInfo, locale string) string {
@@ -127,32 +151,41 @@ func (h *Hub) TryExitChat(convID, text string, attachments int, locale string, d
 	return true, h.RequestEndChat(convID, false, locale, done)
 }
 
-// RequestEndSessions 按统一口径结束 list 中仍在运行的会话：
-// 未确认且其中存在正在进行或外部占用会话时返回 ActionConfirm；否则立即调用 End 并返回 nil。
+// RequestEndSessions 按统一口径结束 list 中仍在运行且可由 Zeta 结束的会话：
+// 跳过共享服务占用的会话；若全部被共享服务占用，不弹必败的结束确认，直接通过 failed 告知原因并返回 nil；
+// 否则未确认且其中存在正在进行或普通外部占用会话时返回 ActionConfirm；已确认或空闲时调用 End 并返回 nil。
 func (h *Hub) RequestEndSessions(list []hostlink.Session, confirmed bool, locale string, failed func(error)) *ActionConfirm {
 	running := runningSessions(list)
 	if len(running) == 0 {
 		return nil
 	}
-	if !confirmed && slices.ContainsFunc(running, h.sessionStopsWork) {
+	endable, sharedOcc := h.splitSharedSessions(running)
+	if len(endable) == 0 {
+		if sharedOcc != nil && failed != nil {
+			failed(errors.New(chat.SharedNote(*sharedOcc, locale)))
+		}
+		return nil
+	}
+	if !confirmed && slices.ContainsFunc(endable, h.sessionStopsWork) {
 		msgs := locales.In(locale)
-		title := msgs.SessionBatchEndTitle(len(running))
-		if len(running) == 1 {
+		title := msgs.SessionBatchEndTitle(len(endable))
+		if len(endable) == 1 {
 			title = msgs.SessionEndTitle()
 		}
 		return &ActionConfirm{
 			Title:   title,
-			Summary: h.sessionsEndSummary(running, locale),
+			Summary: h.sessionsEndSummary(endable, locale),
 			Button:  msgs.SessionEndButton(),
 		}
 	}
-	h.End(running, failed)
+	h.End(endable, failed)
 	return nil
 }
 
 // RequestArchiveSessions 按统一口径归档或取消归档 list，并编排归档前的停进程逻辑：
-// 归档时若未确认且运行中会话包含进行中或外部占用项，返回 ActionConfirm 且不做任何变更；
-// 否则对仍在运行的会话先收口已打开的普通对话并结束进程，再写入归档状态。取消归档直接执行，不弹窗不停进程。
+// 归档时仅对可由 Zeta 结束的运行中会话（排除共享服务占用）判断是否弹出结束确认与调用 End；
+// 若运行中会话全部被共享服务占用，不弹必败的结束确认、不向共享服务发结束请求，直接收口本地条目并写入归档状态。
+// 取消归档直接执行，不弹窗不停进程。
 func (h *Hub) RequestArchiveSessions(list []hostlink.Session, archived, confirmed bool, locale string, endFailed, archiveFailed func(error)) *ActionConfirm {
 	changing := slices.DeleteFunc(slices.Clone(list), func(s hostlink.Session) bool {
 		return s.Archived == archived || s.ID == ""
@@ -165,7 +198,8 @@ func (h *Hub) RequestArchiveSessions(list []hostlink.Session, archived, confirme
 		return nil
 	}
 	running := runningSessions(changing)
-	if !confirmed && slices.ContainsFunc(running, h.sessionStopsWork) {
+	endable, _ := h.splitSharedSessions(running)
+	if !confirmed && slices.ContainsFunc(endable, h.sessionStopsWork) {
 		msgs := locales.In(locale)
 		title := msgs.SessionBatchArchiveTitle(len(changing))
 		if len(changing) == 1 {
@@ -173,20 +207,20 @@ func (h *Hub) RequestArchiveSessions(list []hostlink.Session, archived, confirme
 		}
 		return &ActionConfirm{
 			Title:   title,
-			Summary: h.sessionsEndSummary(running, locale),
+			Summary: h.sessionsEndSummary(endable, locale),
 			Button:  msgs.SessionArchiveButton(),
 		}
 	}
-	if len(running) > 0 {
+	for _, s := range running {
+		if e := h.convs.findByIdentity(s.Backend, s.ID, "", false); e != nil && !e.keepAlive {
+			h.closeEntry(e, "archived", nil)
+		}
+	}
+	if len(endable) > 0 {
 		if endFailed == nil {
 			endFailed = archiveFailed
 		}
-		for _, s := range running {
-			if e := h.convs.findByIdentity(s.Backend, s.ID, "", false); e != nil && !e.keepAlive {
-				h.closeEntry(e, "archived", nil)
-			}
-		}
-		h.End(running, endFailed)
+		h.End(endable, endFailed)
 	}
 	h.SetArchived(changing, true, archiveFailed)
 	return nil

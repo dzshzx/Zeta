@@ -167,29 +167,53 @@ func (m *Manager) HostedHolders(session string) []Holder {
 	return out
 }
 
-// SessionOwners 与订阅使用相同的托管去重规则，避免将 host-run 和工具进程当成两次启动。
-func (m *Manager) SessionOwners() map[string]string {
-	owners, _ := m.SessionMarks()
-	return owners
+// SharedMark 是会话列表里共享服务占用的说明码与源语言原文（与 sessionproto.Occupancy 同口径）。
+type SharedMark struct {
+	Code string
+	Note string
 }
 
-// SessionMarks 同一次扫描同时取得进程身份和外部占用集合。
-func (m *Manager) SessionMarks() (map[string]string, map[string]bool) {
-	owners := map[string]string{}
-	external := map[string]bool{}
+// ListMarks 是单次占用扫描产出的列表标记：各会话的进程身份、外部占用集合与共享服务占用集合。
+type ListMarks struct {
+	Owners   map[string]string
+	External map[string]bool
+	Shared   map[string]SharedMark
+}
+
+// SessionOwners 与订阅使用相同的托管去重规则，避免将 host-run 和工具进程当成两次启动。
+func (m *Manager) SessionOwners() map[string]string {
+	return m.SessionMarks().Owners
+}
+
+// SessionMarks 同一次扫描同时取得进程身份、外部占用集合与共享服务占用集合。
+func (m *Manager) SessionMarks() ListMarks {
+	out := ListMarks{
+		Owners:   map[string]string{},
+		External: map[string]bool{},
+		Shared:   map[string]SharedMark{},
+	}
 	for _, h := range m.scanHolders(ScanOptions{WithHost: true}) {
 		if h.Session == "" {
 			continue
 		}
 		if !h.OwnHost {
-			external[h.Session] = true
+			out.External[h.Session] = true
+		}
+		if h.Shared {
+			if _, exists := out.Shared[h.Session]; !exists {
+				var sm SharedMark
+				if code, _ := sharedServer(h.Harness); code != "" {
+					sm = SharedMark{Code: code, Note: locales.Msg{Key: code}.String()}
+				}
+				out.Shared[h.Session] = sm
+			}
 		}
 		owner := strconv.Itoa(h.PID) + "/" + h.Start
-		if prev := owners[h.Session]; prev == "" || owner < prev {
-			owners[h.Session] = owner
+		if prev := out.Owners[h.Session]; prev == "" || owner < prev {
+			out.Owners[h.Session] = owner
 		}
 	}
-	return owners, external
+	return out
 }
 
 // Query 查询会话 session 被本包之外占用的状态、应用与设备归属。

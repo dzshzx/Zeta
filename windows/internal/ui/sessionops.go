@@ -99,7 +99,7 @@ func (a *App) sessionMenu(m *ui.Menu, s hostlink.Session) {
 	item(archive, current, ui.Ctrl|ui.Shift, ui.KeyA).OnClick(viewstate.Action(func() {
 		a.archive(s)
 	}))
-	if !s.Ended {
+	if !s.Ended && !s.Shared {
 		m.Item(locales.SessionEnd()).OnClick(viewstate.Action(func() { a.end([]hostlink.Session{s}) }))
 	}
 	m.Separator()
@@ -397,7 +397,7 @@ func (a *App) selectionActions(vis []hostlink.Session) {
 	if !archive {
 		archIcon, archLabel = widget.IconUnarchive, locales.SessionUnarchive()
 	}
-	hasRunning := slices.ContainsFunc(chosen, func(s hostlink.Session) bool { return !s.Ended })
+	hasRunning := slices.ContainsFunc(chosen, func(s hostlink.Session) bool { return !s.Ended && !s.Shared })
 	ui.Row().Style(style.Width(style.Fill), style.Padding(6, 8), style.Gap(2), style.Align(style.Center), style.NoShrink(true), style.BorderColor(k.Divider), style.BorderWidth(1, 0, 0, 0)).Children(func() {
 		selectionActionButton(archIcon, archLabel, enabled, false, func() {
 			a.archiveList(chosen, archive)
@@ -513,9 +513,9 @@ func (a *App) sessionDialogs() {
 	})
 }
 
-// runningOf 是 list 里还在运行（有活着的 Claude Code 进程）的会话。
+// runningOf 是 list 里还在运行且可由 Zeta 结束的会话（排除已结束与共享服务占用的会话）。
 func runningOf(list []hostlink.Session) []hostlink.Session {
-	return slices.DeleteFunc(slices.Clone(list), func(s hostlink.Session) bool { return s.Ended })
+	return slices.DeleteFunc(slices.Clone(list), func(s hostlink.Session) bool { return s.Ended || s.Shared })
 }
 
 func (a *App) end(list []hostlink.Session) {

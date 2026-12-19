@@ -16,6 +16,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
+	"github.com/dzshzx/Zeta/helper/occupancy"
 )
 
 // WatchOptions 是会话列表订阅的节奏。
@@ -104,6 +105,8 @@ type SessionWatch struct {
 	shown     map[string]string
 	blind     bool
 	live      map[string]string
+	external  map[string]bool
+	shared    map[string]occupancy.SharedMark
 	positions map[string]position
 }
 
@@ -218,8 +221,11 @@ func (w *SessionWatch) loop(events <-chan bool) {
 			settle = nil
 		case <-w.now:
 		case <-poll.C:
-			if !w.retry && !w.blind && maps.Equal(w.e.OccupancyManager().SessionOwners(), w.live) {
-				continue
+			if !w.retry && !w.blind {
+				cur := w.e.OccupancyManager().SessionMarks()
+				if maps.Equal(cur.Owners, w.live) && maps.Equal(cur.External, w.external) && maps.Equal(cur.Shared, w.shared) {
+					continue
+				}
 			}
 		case <-w.again:
 			full = true
@@ -357,6 +363,8 @@ func (w *SessionWatch) snapshot() []fsutil.Obj {
 	files, marks, err := workingSet(ctx, w.e, sessionFiles(ctx, w.e), w.positions)
 	w.retry = err != nil
 	w.live = marks.Owners
+	w.external = marks.External
+	w.shared = marks.Shared
 	w.positions = marks.Order
 	seen := map[string]bool{}
 	kept := make(map[string]cached, len(files))

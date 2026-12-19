@@ -170,3 +170,84 @@ func TestExternalEndSummaryForSharedServer(t *testing.T) {
 		t.Fatalf("普通外部占用的说明不应变：%q", plain)
 	}
 }
+
+func TestRequestEndAndArchiveSessionsSkipSharedServers(t *testing.T) {
+	d := hubtest.NewDevices()
+	h, _ := newHub(t, d)
+	x, err := h.AddHost("box", "", d.Found("box"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sShared := hostlink.Session{
+		Backend:        x.ID,
+		ID:             "s-shared",
+		Title:          "共享服务",
+		External:       true,
+		Shared:         true,
+		SharedNoteCode: "occupancySharedAgy",
+		SharedNote:     "共享原文",
+	}
+	sShared2 := sShared
+	sShared2.ID = "s-shared-2"
+	sBusy := hostlink.Session{Backend: x.ID, ID: "s-busy", Title: "回答中"}
+	d.Push(x.ID, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{sShared, sShared2, sBusy}})
+	d.PushActivity(x.ID, map[string]hostlink.Activity{"s-busy": {State: "answering"}})
+
+	// 单条共享服务（未在 h.convs 打开）：不弹必败确认，不发 sessions.end_elsewhere，通过 failed 告知原因
+	var gotErr error
+	if cf := h.RequestEndSessions([]hostlink.Session{sShared}, false, "zh-Hans", func(err error) { gotErr = err }); cf != nil {
+		t.Fatalf("共享服务会话结束不应弹确认框：%+v", cf)
+	}
+	if gotErr == nil || !strings.Contains(gotErr.Error(), "agy 共享服务") || !strings.Contains(gotErr.Error(), "无法接管或结束") {
+		t.Fatalf("共享服务结束应返回按工具说明：%v", gotErr)
+	}
+	if calls := d.TakeCallStrings("sessions."); len(calls) != 0 {
+		t.Fatalf("共享服务结束不应发 RPC：%v", calls)
+	}
+
+	// 批量结束混合共享服务与可结束会话：仅针对可结束的 1 条弹确认，确认后仅结束 sBusy
+	cfMixEnd := h.RequestEndSessions([]hostlink.Session{sShared, sBusy}, false, "zh-Hans", nil)
+	if cfMixEnd == nil || cfMixEnd.Title != locales.In("zh-Hans").SessionEndTitle() {
+		t.Fatalf("混合批量结束应只计可结束条目：%+v", cfMixEnd)
+	}
+	if cf := h.RequestEndSessions([]hostlink.Session{sShared, sBusy}, true, "zh-Hans", func(err error) { t.Error(err) }); cf != nil {
+		t.Fatalf("confirmed=true 不应再弹窗：%+v", cf)
+	}
+	if calls := d.TakeCallStrings("sessions."); len(calls) != 1 || !strings.Contains(calls[0], "sessions.end ") || !strings.Contains(calls[0], "s-busy") {
+		t.Fatalf("混合批量结束应只对 s-busy 发 sessions.end：%v", calls)
+	}
+
+	// 单条共享服务归档：不弹必败的结束确认，不发 sessions.end_elsewhere，直接归档
+	if cf := h.RequestArchiveSessions([]hostlink.Session{sShared}, true, false, "zh-Hans", func(err error) { t.Error(err) }, func(err error) { t.Error(err) }); cf != nil {
+		t.Fatalf("共享服务归档不应弹结束确认：%+v", cf)
+	}
+	gotSharedArch := strings.Join(d.TakeCallStrings("sessions."), "\n")
+	if strings.Contains(gotSharedArch, "sessions.end") || !strings.Contains(gotSharedArch, "sessions.archive ") {
+		t.Fatalf("共享服务归档应仅发 sessions.archive：%s", gotSharedArch)
+	}
+
+	// 批量归档混合共享服务与可结束进行中会话：确认后仅对 sBusy 发 sessions.end，并对两条都发 sessions.archive
+	cfMixArch := h.RequestArchiveSessions([]hostlink.Session{sShared2, sBusy}, true, false, "zh-Hans", nil, nil)
+	if cfMixArch == nil || cfMixArch.Title != locales.In("zh-Hans").SessionBatchArchiveTitle(2) || cfMixArch.Summary != locales.In("zh-Hans").SessionEndBusySummary() {
+		t.Fatalf("混合批量归档确认文案不对：%+v", cfMixArch)
+	}
+	if cf := h.RequestArchiveSessions([]hostlink.Session{sShared2, sBusy}, true, true, "zh-Hans", func(err error) { t.Error(err) }, func(err error) { t.Error(err) }); cf != nil {
+		t.Fatalf("confirmed=true 不应再弹窗：%+v", cf)
+	}
+	callsMixArch := d.TakeCallStrings("sessions.")
+	endCalls, archCalls := 0, 0
+	for _, c := range callsMixArch {
+		if strings.Contains(c, "sessions.end_elsewhere") {
+			t.Fatalf("混合批量归档不应对共享服务发 end_elsewhere：%v", callsMixArch)
+		}
+		if strings.Contains(c, "sessions.end ") {
+			endCalls++
+		}
+		if strings.Contains(c, "sessions.archive ") {
+			archCalls++
+		}
+	}
+	if endCalls != 1 || archCalls != 2 {
+		t.Fatalf("混合批量归档调用数不对：end=%d arch=%d calls=%v", endCalls, archCalls, callsMixArch)
+	}
+}

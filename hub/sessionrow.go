@@ -130,6 +130,7 @@ type SessionRow struct {
 	Pinned   bool
 	Current  bool
 	External bool
+	Shared   bool
 	Ended    bool
 	Archived bool
 	Status   Status
@@ -156,6 +157,7 @@ func (h *Hub) SessionRow(s, current hostlink.Session, local Local, locale, draft
 		Pinned:   h.Pinned(s),
 		Current:  isCurrent,
 		External: s.External,
+		Shared:   s.Shared,
 		Ended:    s.Ended,
 		Archived: s.Archived,
 		Status:   status,
