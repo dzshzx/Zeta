@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -25,6 +26,7 @@ import (
 type subagentView struct {
 	toolUseID string
 	conv      *chat.Conversation
+	mdLoader  atomic.Pointer[func(string) ([]byte, error)]
 	list      *chatview.Chat
 	// rev 是套给列表的那一版（chat.Subagent.Rev）；failed 是没看上的原因。
 	rev    int
@@ -39,7 +41,14 @@ func (a *Page) newSubagentView(p *chatPane, toolUseID string) *subagentView {
 	v := &subagentView{toolUseID: toolUseID, conv: p.src.Conv, list: chatview.New()}
 	v.list.Now = a.now
 	v.list.LoadImage, v.list.LoadInlineImage = p.list.LoadImage, p.list.LoadInlineImage
-	v.list.LoadMarkdownImage = a.hub.MarkdownImageLoader(p.src.Backend, p.src.Conv, toolUseID)
+	fn := a.hub.MarkdownImageLoader(p.src.Backend, p.src.Conv, toolUseID)
+	v.mdLoader.Store(&fn)
+	v.list.LoadMarkdownImage = func(target string) ([]byte, error) {
+		if f := v.mdLoader.Load(); f != nil && *f != nil {
+			return (*f)(target)
+		}
+		return nil, errMarkdownImageUnbound
+	}
 	v.list.LoadToolDetail = a.toolDetailLoader(p.src.Backend, p.src.Conv, toolUseID)
 	v.list.OpenLink = p.list.OpenLink
 	v.list.AutoLoadRemote = p.list.AutoLoadRemote
@@ -170,7 +179,8 @@ func (a *Page) subagentPage(p *chatPane, v *subagentView, inRail bool) {
 		if p.src.Conv != v.conv {
 			v.conv = p.src.Conv
 			l.LoadInlineImage = p.list.LoadInlineImage
-			l.LoadMarkdownImage = a.hub.MarkdownImageLoader(p.src.Backend, p.src.Conv, v.toolUseID)
+			fn := a.hub.MarkdownImageLoader(p.src.Backend, p.src.Conv, v.toolUseID)
+			v.mdLoader.Store(&fn)
 			l.LoadToolDetail = a.toolDetailLoader(p.src.Backend, p.src.Conv, v.toolUseID)
 		}
 		if s := current(); s.Rev != v.rev {

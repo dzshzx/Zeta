@@ -792,8 +792,11 @@ func TestChatMarkdownImageUsesImageStore(t *testing.T) {
 		t.Fatalf("远端被拒时不应调用 loader 或写入缓存：calls=%d cached=%v", remoteCalls, store.HasCompleted(remoteKey))
 	}
 
-	// 4. ch.Images == nil 回退路径正常解码位图与无尺寸 SVG。
+	// 4. ch.Images == nil 回退路径走有界 fallbackImages，正常解码位图与无尺寸 SVG。
 	chNil := New()
+	if chNil.fallbackImages == nil || chNil.fallbackImages.BudgetBytes() <= 0 {
+		t.Fatalf("fallbackImages 应初始化为有界 ImageStore：%v", chNil.fallbackImages)
+	}
 	chNil.LoadMarkdownImage = func(target string) ([]byte, error) {
 		if target == "/w/sizeless.svg" {
 			return sizelessSVG, nil
@@ -805,5 +808,51 @@ func TestChatMarkdownImageUsesImageStore(t *testing.T) {
 	}
 	if src, err := chNil.thinking.LoadImage("/w/sizeless.svg"); err != nil || isNilImageSource(src) {
 		t.Fatalf("无 ImageStore 回退解码无尺寸 SVG 失败：src=%v err=%v", src, err)
+	}
+}
+
+func TestImageStoreSizelessSVGDoesNotPolluteChatEntry(t *testing.T) {
+	sizelessSVG := []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0"><path d="M0 0h8v8H0z"/></svg>`)
+	store := NewImageStore(1 << 20)
+	key := "box1|file:/w/sizeless.svg"
+	var calls atomic.Int32
+	fetch := func() ([]byte, error) {
+		calls.Add(1)
+		return sizelessSVG, nil
+	}
+
+	// 1. 首次经 store.Load 加载无尺寸 SVG，应返回可用 *ui.SVG 且进入 LRU 缓存。
+	src1, err := store.Load(key, fetch)
+	if err != nil {
+		t.Fatalf("store.Load 无尺寸 SVG 失败：%v", err)
+	}
+	svg1, ok := src1.(*ui.SVG)
+	if !ok || svg1 == nil {
+		t.Fatalf("store.Load 应返回非空 *ui.SVG，实际 %T %v", src1, src1)
+	}
+	if !store.HasCompleted(key) || store.UsedBytes() <= 0 || store.Len() != 1 {
+		t.Fatalf("无尺寸 SVG 应正常入缓存：has=%v len=%d used=%d", store.HasCompleted(key), store.Len(), store.UsedBytes())
+	}
+
+	// 2. 同一共享条目的 e.source() 必须保持 src == nil && complexSVG == true，不得被覆写为 0×0 非空图。
+	e, _, hit := store.acquire(key)
+	if !hit || e == nil {
+		t.Fatalf("store.acquire 未命中已缓存的无尺寸 SVG：hit=%v entry=%v", hit, e)
+	}
+	entrySrc, complexSVG, done, entryErr := e.source()
+	if !done || !isNilImageSource(entrySrc) || !complexSVG || entryErr == nil {
+		t.Fatalf("共享条目被污染：src=%v complexSVG=%v done=%v err=%v", entrySrc, complexSVG, done, entryErr)
+	}
+
+	// 3. 再次经 store.Load 读取应直接命中缓存，不重复 fetch，仍返回可用 *ui.SVG。
+	src2, err := store.Load(key, fetch)
+	if err != nil {
+		t.Fatalf("二次 store.Load 无尺寸 SVG 失败：%v", err)
+	}
+	if svg2, ok := src2.(*ui.SVG); !ok || svg2 == nil {
+		t.Fatalf("二次 store.Load 应返回非空 *ui.SVG，实际 %T %v", src2, src2)
+	}
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("无尺寸 SVG 应命中缓存不重拉：calls=%d want=1", got)
 	}
 }

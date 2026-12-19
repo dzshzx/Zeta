@@ -153,6 +153,8 @@ type Chat struct {
 	outputWatchActive map[string]bool
 	outputWatchQueued bool
 	images            imageCache
+	// fallbackImages 在未配置共享 Images 时为 Markdown 图片提供有界 LRU 缓存。
+	fallbackImages *ImageStore
 	// allowed 是用户点过「加载图片」的网络图（按缓存键）。
 	allowed map[string]bool
 	// saved 记着各张图（按缓存键）这次存到了本机的哪，右键菜单据此给「在文件夹中显示」。
@@ -180,7 +182,7 @@ const loadAhead = 3
 func New() *Chat {
 	ch := &Chat{open: map[string]*ui.Signal[bool]{}, changes: map[string]*changeView{}, rounds: map[string]int{}, allowed: map[string]bool{},
 		details: map[string]detailText{}, toolDetails: map[string]*DetailEntry{}, outputWatchRefs: map[string]int{}, outputWatchActive: map[string]bool{},
-		marks: map[string]*widget.MarkdownCache{}, MermaidCache: NewMermaidCache(0),
+		marks: map[string]*widget.MarkdownCache{}, MermaidCache: NewMermaidCache(0), fallbackImages: NewImageStore(0),
 		saved: map[string]string{}, thumbnails: map[string]ui.Element{}, workLen: map[string]int{}, workRunning: map[int]ui.Element{},
 		wrapFallback: true, scroll: ui.NewScrollState(), streams: map[string]*ui.Signal[string]{}, revision: ui.NewSignal(uint64(0)), hidden: ui.NewSignal(""), pendingRow: -1}
 	ch.turns.dialog = ui.NewSignal[*outline](nil)
@@ -221,17 +223,6 @@ func New() *Chat {
 			ch.OpenImages([]items.Image{mermaidInlineImage(png, name)}, 0)
 		}
 	}
-	fallbackCache := rememberImages(func(target string) (ui.ImageSource, error) {
-		load := ch.LoadMarkdownImage
-		if load == nil {
-			return nil, errNoLoader
-		}
-		data, err := load(target)
-		if err != nil {
-			return nil, err
-		}
-		return decodeMarkdownImage(data)
-	})
 	loadChatMDImage := func(rawURL string) (ui.ImageSource, error) {
 		load := ch.LoadMarkdownImage
 		if load == nil {
@@ -244,10 +235,8 @@ func New() *Chat {
 			return nil, errNoLoader
 		}
 		target := cmp.Or(im.URL, im.Path)
-		if store := ch.Images; store != nil {
-			return store.Load(ch.scopedImageKey(im), func() ([]byte, error) { return load(target) })
-		}
-		return fallbackCache(target)
+		store := cmp.Or(ch.Images, ch.fallbackImages)
+		return store.Load(ch.scopedImageKey(im), func() ([]byte, error) { return load(target) })
 	}
 	ch.answer.LoadImage = loadChatMDImage
 	ch.thinking.LoadImage = loadChatMDImage
@@ -311,27 +300,6 @@ func markdownImageItem(rawURL string) items.Image {
 		return items.Image{Kind: items.Remote, URL: rawURL}
 	}
 	return items.Image{Kind: items.File, Path: rawURL}
-}
-
-// rememberImages 记住取到的图，无共享 ImageStore 时来回翻页不重新下载；没取到的下次再取。
-func rememberImages(load func(string) (ui.ImageSource, error)) func(string) (ui.ImageSource, error) {
-	var mu sync.Mutex
-	loaded := map[string]ui.ImageSource{}
-	return func(rawURL string) (ui.ImageSource, error) {
-		mu.Lock()
-		src, ok := loaded[rawURL]
-		mu.Unlock()
-		if ok {
-			return src, nil
-		}
-		src, err := load(rawURL)
-		if err == nil {
-			mu.Lock()
-			loaded[rawURL] = src
-			mu.Unlock()
-		}
-		return src, err
-	}
 }
 
 func (ch *Chat) resolveBase() (string, string) {

@@ -79,18 +79,6 @@ func decodeLoaded(data []byte) (loadedImage, error) {
 	return im, err
 }
 
-func finalizeMarkdownImage(im loadedImage, err error) (loadedImage, error) {
-	if im.src == nil && im.svg != nil { // 没写尺寸的 SVG，按自己的排版给尺寸
-		im.src, err = im.svg, nil
-	}
-	return im, err
-}
-
-func decodeMarkdownImage(data []byte) (ui.ImageSource, error) {
-	im, err := finalizeMarkdownImage(decodeLoaded(data))
-	return im.src, err
-}
-
 // publish 记下取图的结果，返回的函数通知等着它的各处。有查看器要留原图时，记下之前先把它的文件服务交给 keep；
 // 查看 e.keep 与标记完成在同一把锁里，不会漏掉刚登记的。
 func (e *imageEntry) publish(im loadedImage, err error, keep func(ImageFiles)) (notify func()) {
@@ -122,6 +110,20 @@ func (e *imageEntry) source() (src ui.ImageSource, complexSVG, done bool, err er
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.src, e.complexSVG, e.done, e.err
+}
+
+// loadSource 返回供 ImageStore 使用的图像源：无尺寸但成功解析的 SVG 回退返回 e.svg，
+// 不覆写共享条目的 e.src 与 e.err，以免污染聊天图片的 complexSVG 占位徽章。
+func (e *imageEntry) loadSource() (src ui.ImageSource, done bool, err error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if !isNilImageSource(e.src) {
+		return e.src, e.done, e.err
+	}
+	if e.svg != nil {
+		return e.svg, e.done, nil
+	}
+	return nil, e.done, e.err
 }
 
 func (e *imageEntry) viewerState() (src ui.ImageSource, svg *ui.SVG, bmp *ui.Bitmap, complexSVG bool, svgData []byte, done bool, err error) {

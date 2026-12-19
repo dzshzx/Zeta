@@ -276,7 +276,11 @@ func (c *Conversation) Close(ctx context.Context) error {
 	}
 	c.connected, c.opened, c.stale, c.turnRunning, c.closed = false, false, false, false, true
 	c.resetWatchStreamsLocked()
-	clear(c.watchStreams)
+	for key, s := range c.watchStreams {
+		if s.refs == 0 {
+			delete(c.watchStreams, key)
+		}
+	}
 	if connected {
 		c.revs.Connected++
 		c.revs.Core++

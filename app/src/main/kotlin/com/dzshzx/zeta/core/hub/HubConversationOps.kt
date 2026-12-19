@@ -35,11 +35,9 @@ import com.dzshzx.zeta.i18n.Strings
 import java.util.Collections
 import java.util.IdentityHashMap
 import java.util.concurrent.CompletableFuture
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -1387,40 +1385,55 @@ internal constructor(
     private inner class WatchedSetRefresher(
         private val fetchItem: (HubTransport, Conversation, String) -> Unit,
     ) {
-        private val items = ConcurrentHashMap.newKeySet<String>()
-        private val pending = AtomicBoolean(false)
-        private val pendingTarget = AtomicReference<Conversation?>(null)
+        private val lock = Any()
+        private val items: MutableSet<String> = LinkedHashSet()
+        private var running: Boolean = false
+        private var pendingTarget: Conversation? = null
 
         fun setWatched(id: String, watching: Boolean) {
-            if (watching) items.add(id) else items.remove(id)
+            synchronized(lock) {
+                if (watching) {
+                    items.add(id)
+                } else {
+                    items.remove(id)
+                    if (items.isEmpty()) pendingTarget = null
+                }
+            }
         }
 
         fun clearPendingIf(predicate: (Conversation) -> Boolean) {
-            while (true) {
-                val cur = pendingTarget.get() ?: return
-                if (!predicate(cur)) return
-                if (pendingTarget.compareAndSet(cur, null)) return
+            synchronized(lock) {
+                if (pendingTarget?.let(predicate) == true) {
+                    pendingTarget = null
+                }
             }
         }
 
         fun refresh(target: Conversation) {
-            if (!canRefresh()) return
-            pendingTarget.set(target)
-            if (!pending.compareAndSet(false, true)) return
-            dispatchNext()
+            if (runtime.closed.get()) return
+            val shouldDispatch =
+                synchronized(lock) {
+                    if (items.isEmpty()) {
+                        false
+                    } else if (running) {
+                        pendingTarget = target
+                        false
+                    } else {
+                        running = true
+                        pendingTarget = null
+                        true
+                    }
+                }
+            if (shouldDispatch) dispatch(target)
         }
 
-        private fun canRefresh(): Boolean = !runtime.closed.get() && items.isNotEmpty()
-
-        private fun dispatchNext(target: Conversation? = pendingTarget.getAndSet(null)) {
-            if (target == null || !canRefresh()) {
-                pending.set(false)
-                return
-            }
+        private fun dispatch(target: Conversation) {
             val queued = runtime.executeTracked(laneFor(target)) { runOnce(target) }
             if (!queued) {
-                pending.set(false)
-                if (runtime.closed.get()) pendingTarget.set(null)
+                synchronized(lock) {
+                    running = false
+                    pendingTarget = null
+                }
             }
         }
 
@@ -1428,21 +1441,18 @@ internal constructor(
             try {
                 if (runtime.closed.get()) return
                 val client = runtime.binding.running ?: return
-                items.toList().forEach { fetchItem(client, target, it) }
+                val snapshot = synchronized(lock) { items.toList() }
+                snapshot.forEach { fetchItem(client, target, it) }
             } finally {
-                val next = pendingTarget.getAndSet(null)
-                if (next != null && canRefresh()) {
-                    dispatchNext(next)
-                } else {
-                    pending.set(false)
-                    if (canRefresh()) {
-                        if (pendingTarget.get() != null && pending.compareAndSet(false, true)) {
-                            dispatchNext()
-                        }
-                    } else {
-                        clearPendingIf { !canRefresh() }
+                val next =
+                    synchronized(lock) {
+                        val candidate =
+                            if (!runtime.closed.get() && items.isNotEmpty()) pendingTarget else null
+                        pendingTarget = null
+                        if (candidate == null) running = false
+                        candidate
                     }
-                }
+                if (next != null) dispatch(next)
             }
         }
     }

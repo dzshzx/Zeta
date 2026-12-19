@@ -98,6 +98,7 @@ type Document struct {
 	OnOpenConversation func(id string)
 	OnOpenEmbed        func(embed sessionproto.WebEmbed)
 	ResolveBase        func() (cwd, home string)
+	// LoadImage 取文档 Markdown 里的图片；调用方应由缓存（如 ImageStore.Load）支撑，避免重复下载。
 	LoadImage          func(url string) (ui.ImageSource, error)
 	OnOpenImage        func(url string)
 	RenderMermaid      func(code string, dark bool) ([]byte, error)

@@ -547,12 +547,12 @@ func TestRewatchAndSwarmRewatchDoNotResurrectUnsubscribed(t *testing.T) {
 			t.Fatal(err)
 		}
 		link.took()
-		link.hook = func(_ context.Context, method string, _ map[string]any) (json.RawMessage, error) {
+		link.setHook(func(_ context.Context, method string, _ map[string]any) (json.RawMessage, error) {
 			if method == coreapi.MethodConvSwarmEarlier {
 				return json.RawMessage(`{"stale":true,"messages":[]}`), nil
 			}
 			return nil, nil
-		}
+		})
 		if _, err := conv.LoadSwarmEarlier(ctx, 5, 0, 0); err != nil {
 			t.Fatal(err)
 		}
@@ -560,4 +560,74 @@ func TestRewatchAndSwarmRewatchDoNotResurrectUnsubscribed(t *testing.T) {
 			t.Fatalf("订阅中 stale 应触发重订，实际 %v", got)
 		}
 	})
+}
+
+func TestWatchConcurrentWithClose(t *testing.T) {
+	ctx := context.Background()
+	target := SubagentTarget("tu-close")
+	other := SubagentTarget("tu-other")
+
+	link, _, conv := openedWithHook(t)
+	entered := make(chan struct{}, 1)
+	release := make(chan struct{})
+	link.setHook(func(_ context.Context, method string, params map[string]any) (json.RawMessage, error) {
+		if method == "conv.subagent" && params["watch"] == true {
+			entered <- struct{}{}
+			<-release
+		}
+		return nil, nil
+	})
+
+	watchErr := make(chan error, 1)
+	go func() {
+		watchErr <- conv.Watch(ctx, target, true)
+	}()
+	<-entered
+
+	// Close 期间旧流 refs > 0，不应被提前从流表清掉；无在途引用的条目应立即清空。
+	conv.mu.Lock()
+	idleKey := OutputTarget("idle").streamKey()
+	conv.watchStreams[idleKey] = &watchStream{}
+	conv.mu.Unlock()
+
+	if err := conv.Close(ctx); err != nil {
+		t.Fatalf("Close 失败：%v", err)
+	}
+	if got := streamCount(conv); got != 1 {
+		t.Fatalf("Close 后应仅保留仍在途的旧流等待退出回收，实际 streams=%d", got)
+	}
+
+	// Close 后再调 Watch 必须返回 errNotConnected，且不向 watched/watchStreams 写入孤立项。
+	if err := conv.Watch(ctx, other, true); !errors.Is(err, errNotConnected) {
+		t.Fatalf("Close 后 Watch(other) 期望 errNotConnected，实际 %v", err)
+	}
+	if err := conv.Watch(ctx, target, false); !errors.Is(err, errNotConnected) {
+		t.Fatalf("Close 后 Watch(target, false) 期望 errNotConnected，实际 %v", err)
+	}
+	if isWatched(conv, other) || streamCount(conv) != 1 {
+		t.Fatalf("Close 后 Watch 不应写入孤立项：otherWatched=%v streams=%d", isWatched(conv, other), streamCount(conv))
+	}
+
+	// 放行在途旧流，退出时 releaseWatchStream 应回收旧流并使流表为空。
+	close(release)
+	if err := <-watchErr; err != nil {
+		t.Fatalf("在途 Watch 返回意外错误：%v", err)
+	}
+	if got := streamCount(conv); got != 0 {
+		t.Fatalf("在途旧流退出后流表应为空，实际 streams=%d", got)
+	}
+
+	// 校验 releaseWatchStream 身份检查：若流表项已被替换为新流，旧流释放不得误删新流。
+	replacement := &watchStream{refs: 1}
+	stale := &watchStream{refs: 1}
+	conv.mu.Lock()
+	conv.watchStreams[target.streamKey()] = replacement
+	conv.mu.Unlock()
+	conv.releaseWatchStream(target.streamKey(), stale)
+	conv.mu.Lock()
+	gotStream := conv.watchStreams[target.streamKey()]
+	conv.mu.Unlock()
+	if gotStream != replacement {
+		t.Fatalf("旧流释放误删了替换后的新流：got=%p want=%p", gotStream, replacement)
+	}
 }
