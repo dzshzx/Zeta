@@ -7,12 +7,12 @@
 ## 接下来做
 
 - [ ] **在单层只读跨工具委派跑稳后，引入 Go 核心托管 Git worktree 的受控可写并行委派（里程碑 3）。** [docs/task/26-12-13-agent-coordination.md](docs/task/26-12-13-agent-coordination.md)
-- [ ] **对照 Eta v4.0.0–v4.0.2 净室分阶段升级（P0 修复、全量通知同步与双坐标重构、操作内核、虚拟屏与超级岛闭环、跨端聊天展示含 Windows 全量同步）。** [docs/task/26-12-19-eta-v4-parity-upgrade.md](docs/task/26-12-19-eta-v4-parity-upgrade.md)
 
 ## 先核实
 
 ### Android 平台行为
 
+- [ ] **在 Xiaomi 17 真机补跑 Eta v4 升级的真机手动核对项与 `ZETA_R8=1` 冒烟（待配置 `zeta.phoneSerial`）。** [docs/task/26-12-19-eta-v4-parity-upgrade.md](docs/task/26-12-19-eta-v4-parity-upgrade.md)
 - [ ] **在 Android 15 核实个人热点的开关和状态查询能否使用系统共享网络接口。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/phone/tools/HotspotHelper.kt`）
 - [ ] **查清数字助理答完后按返回键偶尔不收起浮窗（`AssistantTest` 在模拟器上偶发失败）。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/assistant/AssistantActivity.kt`）
 
