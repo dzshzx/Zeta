@@ -16,7 +16,7 @@ type HandoffCard struct {
 }
 
 // SharedNote 是对话被一个进程托管多个对话的服务占着时的说明：核心按工具给出（Occupancy.SharedNoteCode），
-// 这一端还不认识时用核心带来的源语言原文，核心旧、没给时用不点名工具的说法。
+// 这一端还不认识时用核心带来的源语言原文，未给出具体工具说明时用不点名工具的说法。
 func SharedNote(o sessionproto.Occupancy, locale string) string {
 	return o.SharedNoteIn(locale, locales.In(locale).HandoffShared())
 }
@@ -50,7 +50,7 @@ func BuildHandoffCard(o *sessionproto.Occupancy, handing bool, problem string, h
 		button = msgs.HandoffTaking()
 	case o == nil || o.HandsOver || o.Shared:
 		button = msgs.HandoffTakeOver()
-		enabled = o != nil && o.HandsOver
+		enabled = o != nil && o.HandsOver && !o.Shared
 	}
 	return HandoffCard{
 		Title:   title,

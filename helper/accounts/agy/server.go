@@ -47,9 +47,11 @@ func restartSharedServer(home string) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, accounts.ServiceBinary(pid, "agy", home), serverRestartArgs(globals)...)
 	cmd.Env = env
-	// 新 server 也继承执行 restart 的进程的工作目录
-	if cwd, err := os.Readlink("/proc/" + strconv.Itoa(pid) + "/cwd"); err == nil {
-		cmd.Dir = cwd
+	// 新 server 也继承执行 restart 的进程的工作目录；原目录已被删除（带 " (deleted)" 或不存在）时留空回退当前目录
+	if cwd, err := os.Readlink("/proc/" + strconv.Itoa(pid) + "/cwd"); err == nil && !strings.HasSuffix(cwd, fsutil.DeletedProcSuffix) {
+		if st, err := os.Stat(cwd); err == nil && st.IsDir() {
+			cmd.Dir = cwd
+		}
 	}
 	cmd.WaitDelay = time.Second
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -59,7 +61,7 @@ func restartSharedServer(home string) {
 
 // findSharedServer 找属于该家目录的共享 server，返回其进程号及子命令前的参数（含 argv[0]）。
 // 只认命令行（SharedServerCommand）：远程控制的常驻进程也持有 server 锁，
-// 但这里不重启它，换号时 scanAgyBridgeProcs 把它当作还在运行的 agy 挡住，请用户自己退出。
+// 但这里不重启它，换号时 scanAgyBridgeAndServerProcs 把它当作还在运行的 agy 挡住，请用户自己退出。
 func findSharedServer(home string) (int, []string) {
 	cleanHome := filepath.Clean(home)
 	for _, pid := range fsutil.ProcIDs() {
@@ -73,8 +75,10 @@ func findSharedServer(home string) (int, []string) {
 
 // busySharedServerFor 检查属于该家目录的共享 server（pid）是否有托管的会话还在回答；没有时返回 0。
 // 重启会打断那一轮，所以这时挡住换号；闲着的不挡，换完由 restartSharedServer 重启它。
-// 附着着它的终端另有进程，由 scanAgyBridgeProcs 认出来。
-func busySharedServerFor(home string, pid int) int {
+// heldSessions 是已被其他占用者持锁的会话集合：退出终端后约 30 秒内 server 仍开着会话库，
+// 期间由 Zeta 或独立终端续聊的会话不算 server 在忙（与 occupancy.dropShadowedUnattached 同口径）。
+// 附着着它的终端另有进程，由 scanAgyBridgeAndServerProcs 认出来。
+func busySharedServerFor(home string, pid int, heldSessions map[string]bool) int {
 	if pid <= 0 {
 		return 0
 	}
@@ -82,7 +86,7 @@ func busySharedServerFor(home string, pid int) int {
 	running := func(id string) bool { return agystore.SessionRunStatus(agyDir, id) == sessionproto.StatusBusy }
 	attached, unattached := agystore.SharedServerSessions(fsutil.ProcFDTargets(pid),
 		fsutil.ResolvedPrefix(agyDir, "presence"), fsutil.ResolvedPrefix(agyDir, "conversations"), running)
-	if len(unattached) > 0 || slices.ContainsFunc(attached, running) {
+	if slices.ContainsFunc(unattached, func(id string) bool { return !heldSessions[id] }) || slices.ContainsFunc(attached, running) {
 		return pid
 	}
 	return 0
@@ -110,11 +114,21 @@ func serverRestartArgs(globals []string) []string {
 // 去掉 ZETA_HOST：server 若是在某个 Zeta 托管的会话里拉起的，会带着那个会话的标记，托管进程结束时会按标记把它当后代一起结束。
 func serverRestartEnv(pid int) (env []string, ok bool) {
 	data, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/environ")
-	if err != nil || len(data) == 0 {
+	if err != nil {
 		return nil, false
 	}
-	for item := range bytes.SplitSeq(bytes.TrimRight(data, "\x00"), []byte{0}) {
-		env = append(env, string(item))
+	trimmed := bytes.TrimRight(data, "\x00")
+	if len(trimmed) == 0 {
+		return nil, false
 	}
-	return accounts.WithoutEnv(env, tokenSeededEnv), true
+	for item := range bytes.SplitSeq(trimmed, []byte{0}) {
+		if len(item) > 0 {
+			env = append(env, string(item))
+		}
+	}
+	env = accounts.WithoutEnv(env, tokenSeededEnv)
+	if len(env) == 0 {
+		return nil, false
+	}
+	return env, true
 }

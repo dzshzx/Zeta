@@ -94,11 +94,14 @@ func TestIsAgySessionCmdline(t *testing.T) {
 		// 远程控制的常驻进程不会随换号重启，算作还在运行的 agy；status/stop/pair/unpair（1.6.1）是短命令
 		{[]string{"agy", "remote-control", "run"}, true},
 		{[]string{"agy", "remote-control", "start"}, true},
+		{[]string{"agy", "remote-control", "run", "--help"}, false},
+		{[]string{"agy", "remote-control", "--log-file", "/tmp/rc.log", "status"}, false},
 		{[]string{"agy", "remote-control", "status"}, false},
 		{[]string{"agy", "remote-control", "stop"}, false},
 		{[]string{"agy", "remote-control", "pair", "--no-qr"}, false},
 		{[]string{"agy", "remote-control", "unpair", "1"}, false},
 		{[]string{"agy", "remote-control", "--help"}, false},
+		{[]string{"agy", "--", "login"}, true},
 		// 全局参数的值和提问不是子命令
 		{[]string{"agy", "--add-dir", "server"}, true},
 		{[]string{"agy", "-i", "usage"}, true},
@@ -125,6 +128,8 @@ func TestSharedServerCommand(t *testing.T) {
 		{[]string{"/b/agy", "--add-dir=/w", "--log-file=/l", "server", "run"}, 3, true},
 		{[]string{"agy", "server"}, 1, true},
 		{[]string{"agy", "--add-dir", "/w", "server", "run"}, 3, true},
+		{[]string{"agy", "server", "--log-file", "/tmp/s.log", "run"}, 1, true},
+		{[]string{"agy", "server", "run", "--help"}, 1, false},
 		{[]string{"agy", "server", "status"}, 1, false},
 		{[]string{"agy", "server", "restart", "--force"}, 1, false},
 		{[]string{"agy", "server", "--help"}, 1, false},

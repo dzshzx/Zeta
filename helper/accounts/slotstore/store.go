@@ -411,8 +411,8 @@ func (h *Host) begin(ctx context.Context) (context.Context, func(), error) {
 	}
 	h.Store.changing.Lock()
 	return ctx, func() {
+		defer leave()
 		h.Store.unlockChanging()
-		leave()
 	}, nil
 }
 
@@ -429,9 +429,9 @@ func (h *Host) beginAuthChange(ctx context.Context) (context.Context, func(), er
 	}
 	h.Store.changing.Lock()
 	return ctx, func() {
+		defer leave()
+		defer unlockRestart()
 		h.Store.unlockChanging()
-		unlockRestart()
-		leave()
 	}, nil
 }
 

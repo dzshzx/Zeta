@@ -201,7 +201,8 @@ func (m *Manager) Query(session string) sessionproto.Occupancy {
 	status := statusOf(top)
 	where := m.DeviceOf(top)
 	harness := sessionproto.NormalizeHarness(top.Harness)
-	shared := slices.ContainsFunc(holders, isShared)
+	sharedIdx := slices.IndexFunc(holders, isShared)
+	shared := sharedIdx >= 0
 	res := sessionproto.Occupancy{
 		Status:    &status,
 		HandsOver: !shared && handsOver(harness, status),
@@ -212,7 +213,7 @@ func (m *Manager) Query(session string) sessionproto.Occupancy {
 	}
 	if shared {
 		res.Shared = true
-		if code, _ := sharedServer(harness); code != "" {
+		if code, _ := sharedServer(holders[sharedIdx].Harness); code != "" {
 			res.SharedNoteCode, res.SharedNote = code, locales.Msg{Key: code}.String()
 		}
 	}

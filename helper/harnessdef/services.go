@@ -12,6 +12,19 @@ import (
 // AgyServerLock 是 agy 共享 server 持有的锁文件在 agy 数据目录（~/.gemini/antigravity-cli）下的位置。
 const AgyServerLock = "daemon/cli-server.lock"
 
+// codexGlobalValueFlags 是 codex 子命令前可出现且值可写成下一个参数的全局选项。
+var codexGlobalValueFlags = map[string]bool{
+	"-c": true, "--config": true,
+	"-C": true, "--cd": true,
+	"-m": true, "--model": true,
+	"-p": true, "--profile": true,
+	"-s": true, "--sandbox": true,
+	"-a": true, "--ask-for-approval": true,
+	"-i": true, "--image": true,
+	"--add-dir": true, "--local-provider": true,
+	"--enable": true, "--disable": true,
+}
+
 func codexAppServerIndex(argv []string) int {
 	if len(argv) == 0 {
 		return -1
@@ -19,7 +32,23 @@ func codexAppServerIndex(argv []string) int {
 	if base := filepath.Base(argv[0]); base != "codex" && !strings.HasPrefix(base, "codex-") {
 		return -1
 	}
-	return slices.Index(argv[1:], "app-server")
+	for i := 1; i < len(argv); i++ {
+		arg := argv[i]
+		if arg == "--" {
+			return -1
+		}
+		if strings.HasPrefix(arg, "-") {
+			if codexGlobalValueFlags[arg] {
+				i++
+			}
+			continue
+		}
+		if arg == "app-server" {
+			return i - 1
+		}
+		return -1
+	}
+	return -1
 }
 
 // IsCodexAppServerCmdline 判断 argv 是否为 Codex 的 app-server 进程（含常驻后台服务与 IDE 起的 app-server）。

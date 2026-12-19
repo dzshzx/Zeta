@@ -39,6 +39,9 @@ func compactWindow(size int64, override string) int64 {
 
 // parseCompactOverride 把 AGY_CLI_AUTO_COMPACT_OVERRIDE 的值换成 token 数；agy 不认的写法、不足 1 或超过模型窗口 size 时是 0。
 func parseCompactOverride(text string, size int64) int64 {
+	if size <= 0 {
+		return 0
+	}
 	m := compactOverridePattern.FindStringSubmatch(strings.TrimSpace(text))
 	if m == nil {
 		return 0
@@ -57,6 +60,9 @@ func parseCompactOverride(text string, size int64) int64 {
 		return 0
 	}
 	if n := v * scale; n <= float64(size) {
+		if n == float64(size) {
+			return size
+		}
 		return int64(n)
 	}
 	return 0

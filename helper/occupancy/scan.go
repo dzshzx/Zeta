@@ -93,9 +93,16 @@ func (m *Manager) scanProcAndHosted(opts ScanOptions) []Holder {
 	seenCodex := map[string]bool{}
 	agyPaths, scanAgy := m.agyScanPaths()
 	self := m.proc.SelfPID()
-	var hosts []HostedProcess
-	if m.cfg.Host != nil {
-		hosts = m.cfg.Host.ListHosts()
+	var (
+		hostsLoaded bool
+		hosts       []HostedProcess
+	)
+	loadHosts := func() []HostedProcess {
+		if !hostsLoaded && m.cfg.Host != nil {
+			hosts = m.cfg.Host.ListHosts()
+			hostsLoaded = true
+		}
+		return hosts
 	}
 	var codexLockPrefix string
 	codexPrefix := func() string {
@@ -124,10 +131,10 @@ func (m *Manager) scanProcAndHosted(opts ScanOptions) []Holder {
 		if scanAgy {
 			out = append(out, m.scanAgyPID(pid, loadCmd, agyPaths, opts, seenAgy)...)
 		}
-		out = append(out, m.scanCodexPID(pid, loadCmd, codexPrefix, hosts, opts, seenCodex)...)
+		out = append(out, m.scanCodexPID(pid, loadCmd, codexPrefix, loadHosts, opts, seenCodex)...)
 	}
-	if len(hosts) > 0 {
-		out = append(out, m.scanHostedOtherHarnesses(hosts, opts, seenAgy, seenCodex)...)
+	if m.cfg.Host != nil {
+		out = append(out, m.scanHostedOtherHarnesses(loadHosts(), opts, seenAgy, seenCodex)...)
 	}
 	return dropShadowedUnattached(out)
 }
@@ -243,20 +250,20 @@ func (m *Manager) scanAgyPID(pid int, loadCmd func() ([]string, bool), paths agy
 	return out
 }
 
-func (m *Manager) scanCodexPID(pid int, loadCmd func() ([]string, bool), codexPrefix func() string, hosts []HostedProcess, opts ScanOptions, seenHosts map[string]bool) []Holder {
+func (m *Manager) scanCodexPID(pid int, loadCmd func() ([]string, bool), codexPrefix func() string, loadHosts func() []HostedProcess, opts ScanOptions, seenHosts map[string]bool) []Holder {
 	cmdline, ok := loadCmd()
 	if !ok {
 		return nil
 	}
 	if harnessdef.IsCodexManagedDaemonCmdline(cmdline) {
-		return m.codexWriterHolders(pid, cmdline, true, codexPrefix, hosts)
+		return m.codexWriterHolders(pid, cmdline, true, codexPrefix, loadHosts)
 	}
 	if !codexstore.IsCodexSessionCmdline(cmdline) {
 		return nil
 	}
 	sid := codexstore.SessionIDFromCmdline(cmdline)
 	if sid == "" {
-		return m.codexWriterHolders(pid, cmdline, false, codexPrefix, hosts)
+		return m.codexWriterHolders(pid, cmdline, false, codexPrefix, loadHosts)
 	}
 	st, ok := m.proc.Stat(pid)
 	if !ok || !st.alive() {
@@ -294,8 +301,8 @@ func (m *Manager) scanCodexPID(pid int, loadCmd func() ([]string, bool), codexPr
 // 那个对话的 ZETA_HOST，却不是 Zeta 托管的。
 //
 // 锁文件已删掉的（fd 目标带 " (deleted)"）不算：别的进程在原路径新建的锁是另一个文件，Codex 不会因此拒绝恢复。
-func (m *Manager) codexWriterHolders(pid int, cmdline []string, daemon bool, codexPrefix func() string, hosts []HostedProcess) []Holder {
-	if !daemon && m.hostsCodex(pid, hosts) {
+func (m *Manager) codexWriterHolders(pid int, cmdline []string, daemon bool, codexPrefix func() string, loadHosts func() []HostedProcess) []Holder {
+	if !daemon && m.hostsCodex(pid, loadHosts) {
 		return nil
 	}
 	targets := slices.DeleteFunc(m.proc.FDTargets(pid), func(target string) bool { return strings.HasSuffix(target, fsutil.DeletedProcSuffix) })
@@ -415,15 +422,12 @@ func (m *Manager) markedHostDir(pid int) (string, bool) {
 
 // hostsCodex 报告 pid 是不是 Zeta 托管的 Codex 进程：ZETA_HOST 指向的托管记录托管的是 Codex。
 // 别的托管对话（Claude Code、agy）里运行的 codex 也带着 ZETA_HOST，不算。
-func (m *Manager) hostsCodex(pid int, hosts []HostedProcess) bool {
-	if len(hosts) == 0 {
-		return false
-	}
+func (m *Manager) hostsCodex(pid int, loadHosts func() []HostedProcess) bool {
 	dir, ok := m.markedHostDir(pid)
 	if !ok {
 		return false
 	}
-	return slices.ContainsFunc(hosts, func(hp HostedProcess) bool {
+	return slices.ContainsFunc(loadHosts(), func(hp HostedProcess) bool {
 		return hp.Dir == dir && sessionproto.NormalizeHarness(hp.Harness) == sessionproto.HarnessCodex
 	})
 }
