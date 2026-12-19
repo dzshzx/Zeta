@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import com.dzshzx.zeta.core.EffortLevels
 import com.dzshzx.zeta.core.claude.AutoCompactChoice
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
+import com.dzshzx.zeta.core.hub.wire.AssistantEffortWire
 import com.dzshzx.zeta.core.hub.wire.ClaudeDefaultsWire
 import com.dzshzx.zeta.core.hub.wire.ClaudeLocalWire
 import com.dzshzx.zeta.core.hub.wire.DeviceDefaultsWire
@@ -146,6 +147,12 @@ data class HubDeviceDefaults(
     val effort: HubEffortConfig = HubEffortConfig(),
     val rev: Long = 0L,
 )
+
+/**
+ * 从 `zeta-hub` 的 `claudecfg.assistant_effort` 返回的数字助理可选思考强度。[ready] 为 false
+ * 时中枢还没读到模型清单或默认配置，[levels] 不作数。
+ */
+data class HubAssistantEffort(val ready: Boolean, val levels: List<String>)
 
 /** 从 `zeta-hub` 的 `claudecfg.models` 返回的清单，以及按它重算的思考强度投影（中枢还没读到默认配置时为 null）。 */
 data class HubModelsReply(
@@ -293,6 +300,12 @@ internal object HubConfigDecoder {
             permissionFields = w.permissionFields.orEmpty(),
             speed = w.speed.ifEmpty { null },
         )
+    }
+
+    fun decodeAssistantEffort(obj: JsonObject): HubAssistantEffort {
+        val wire =
+            HubWireJson.decode(AssistantEffortWire.serializer(), obj, "claudecfg.assistant_effort")
+        return HubAssistantEffort(wire.ready, wire.levels.orEmpty())
     }
 
     fun encodeDefaultsChange(

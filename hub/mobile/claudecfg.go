@@ -40,6 +40,18 @@ type deviceDefaults struct {
 	Rev uint64 `json:"rev"`
 }
 
+type assistantEffortParams struct {
+	backendParams
+	Model string `json:"model"`
+}
+
+// assistantEffort 是手机数字助理按所选模型能选的思考强度。Ready 为假时模型清单或默认配置还没读到，Levels 不作数，
+// 界面端不能拿它判断已存的档位能不能用。
+type assistantEffort struct {
+	Ready  bool     `json:"ready"`
+	Levels []string `json:"levels"`
+}
+
 type defaultsKey struct {
 	backend string
 	harness string
@@ -106,6 +118,9 @@ func (c *Core) claudeLocal(backend string) (claudeLocal, error) {
 
 func init() {
 	reading("claudecfg.local", func(c *Core, p backendParams) (any, error) { return c.claudeLocal(p.Backend) })
+	reading("claudecfg.assistant_effort", func(c *Core, p assistantEffortParams) (any, error) {
+		return c.assistantEffort(p), nil
+	})
 	blocking("claudecfg.defaults", func(c *Core, p backendParams) (any, error) {
 		return c.claudeDefaults(p.Backend, p.Harness)
 	})
@@ -153,6 +168,26 @@ func (c *Core) knownDefaults(backend, harness string) (d coreapi.Defaults, ok bo
 		return coreapi.Defaults{}, false
 	}
 	return s.value, true
+}
+
+// assistantEffort 按数字助理选的模型算能选的思考强度；没单独选模型时跟随设备的默认模型。仅在主线程调用。
+func (c *Core) assistantEffort(p assistantEffortParams) assistantEffort {
+	h := sessionproto.NormalizeHarness(p.Harness)
+	out := assistantEffort{Levels: []string{}}
+	if source, _ := modelChoicesOf(c.hub.CachedModelSource(p.Backend, h)); source == cfg.ModelSourceUnknown {
+		return out
+	}
+	model := p.Model
+	if model == "" {
+		d, ok := c.knownDefaults(p.Backend, h)
+		if !ok {
+			return out
+		}
+		model = d.Model
+	}
+	out.Ready = true
+	out.Levels = append(out.Levels, c.buildEffortConfig(p.Backend, h, coreapi.Defaults{Model: model}).InlineLevels...)
+	return out
 }
 
 func (c *Core) nextDefaultsRev() uint64 {

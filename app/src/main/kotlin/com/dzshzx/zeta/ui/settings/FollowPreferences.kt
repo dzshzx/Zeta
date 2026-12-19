@@ -187,6 +187,8 @@ internal fun EffortPreference(
     effort: String?,
     harness: String = Harnesses.DEFAULT,
     allowed: List<String>? = null,
+    enabled: Boolean = true,
+    summary: String? = null,
     onChange: (String?) -> Unit,
 ) {
     val lang = UiLanguage.current
@@ -200,6 +202,8 @@ internal fun EffortPreference(
         effort,
         unknown = { effortLabel(it) ?: it },
         followLabel = harnessFollowLabel(harness),
+        summary = summary,
+        enabled = enabled,
         onChange = onChange,
     )
 }
