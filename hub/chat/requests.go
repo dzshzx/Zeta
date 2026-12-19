@@ -275,6 +275,8 @@ func (c *Conversation) Close(ctx context.Context) error {
 		prevSession = c.spec.Session
 	}
 	c.connected, c.opened, c.stale, c.turnRunning, c.closed = false, false, false, false, true
+	c.resetWatchStreamsLocked()
+	clear(c.watchStreams)
 	if connected {
 		c.revs.Connected++
 		c.revs.Core++

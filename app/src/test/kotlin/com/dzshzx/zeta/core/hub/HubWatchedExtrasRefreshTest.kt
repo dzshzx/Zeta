@@ -8,6 +8,9 @@ import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.Settings
 import java.time.Duration
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonArray
@@ -323,6 +326,70 @@ class HubWatchedExtrasRefreshTest {
         bridge.conversations.watchTaskOutput(conv, "t1", watching = false)
         settle()
         assertFalse(bridge.conversations.isConversationWatched(conv))
+    }
+
+    @Test
+    fun detachingConversationClearsPendingTaskOutputRefresh() {
+        val conv = conversations.current
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val calls = AtomicInteger(0)
+        transport.onCall("taskoutput") {
+            if (calls.incrementAndGet() == 1) {
+                started.countDown()
+                check(release.await(5, TimeUnit.SECONDS)) { "等待放行首轮 taskoutput 超时" }
+            }
+            buildJsonObject {
+                put("got", true)
+                put("text", "out")
+            }
+        }
+
+        pushChat(FG, taskOutputRev = 1L)
+        shadowOf(app.mainLooper).idle()
+        assertTrue("首轮 taskoutput 应已进入在途状态", started.await(5, TimeUnit.SECONDS))
+
+        pushChat(FG, taskOutputRev = 2L)
+        shadowOf(app.mainLooper).idle()
+        bridge.conversations.detachBackend(conv.backend)
+
+        release.countDown()
+        settle()
+        assertEquals("解绑对话后不应再补拉待派发的 taskoutput 刷新", 1, taskOutputCalls())
+    }
+
+    @Test
+    fun unwatchingLastTaskDropsPendingRefreshWithoutStaleRefetch() {
+        val conv = conversations.current
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val calls = AtomicInteger(0)
+        transport.onCall("taskoutput") {
+            if (calls.incrementAndGet() == 1) {
+                started.countDown()
+                check(release.await(5, TimeUnit.SECONDS)) { "等待放行首轮 taskoutput 超时" }
+            }
+            buildJsonObject {
+                put("got", true)
+                put("text", "out")
+            }
+        }
+
+        pushChat(FG, taskOutputRev = 1L)
+        shadowOf(app.mainLooper).idle()
+        assertTrue("首轮 taskoutput 应已进入在途状态", started.await(5, TimeUnit.SECONDS))
+
+        pushChat(FG, taskOutputRev = 2L)
+        shadowOf(app.mainLooper).idle()
+        bridge.conversations.watchTaskOutput(conv, "t1", watching = false)
+
+        release.countDown()
+        settle()
+        assertEquals("取消最后一个订阅后不应再执行滞留的待派发刷新", 1, taskOutputCalls())
+
+        bridge.conversations.watchTaskOutput(conv, "t1", watching = true)
+        settle()
+        assertEquals("重新订阅后只应触发本次首拉，不应重放已丢弃的旧刷新", 2, taskOutputCalls())
     }
 
     private fun boardWatches(): List<String> =

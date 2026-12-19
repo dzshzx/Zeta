@@ -854,33 +854,6 @@ func TestCarouselCodeFollowsWrapSetting(t *testing.T) {
 
 func TestCarouselUsesSharedImageStoreAndLRU(t *testing.T) {
 	pngBytes := testPNGBytes(t, 20, 20) // 像素 1600B + 原始 PNG 约 100B
-	waitFetch := func(t *testing.T, tt *ui.Tester, mu *sync.Mutex, counts map[string]int, path string, want int) {
-		t.Helper()
-		deadline := time.Now().Add(2 * time.Second)
-		for time.Now().Before(deadline) {
-			tt.Frame()
-			mu.Lock()
-			got := counts[path]
-			mu.Unlock()
-			if got >= want {
-				return
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
-		t.Fatalf("等待加载图片 %s 达到 %d 次超时", path, want)
-	}
-	waitCompleted := func(t *testing.T, tt *ui.Tester, store *ImageStore, key string) {
-		t.Helper()
-		deadline := time.Now().Add(2 * time.Second)
-		for time.Now().Before(deadline) {
-			if store.HasCompleted(key) {
-				return
-			}
-			tt.Frame()
-			time.Sleep(10 * time.Millisecond)
-		}
-		t.Fatalf("等待图片 %s 进入 ImageStore 超时", key)
-	}
 
 	t.Run("shared_store_no_refetch_on_flip", func(t *testing.T) {
 		store := NewImageStore(1 << 20)
@@ -907,16 +880,22 @@ func TestCarouselUsesSharedImageStoreAndLRU(t *testing.T) {
 
 		k1 := "b1|" + (items.Image{Kind: items.File, Path: "/a/c1.png"}).CacheKey()
 		k2 := "b1|" + (items.Image{Kind: items.File, Path: "/a/c2.png"}).CacheKey()
-		waitFetch(t, tt, &mu, counts, "/a/c1.png", 1)
-		waitCompleted(t, tt, store, k1)
+		waitFor(t, tt, func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			return counts["/a/c1.png"] >= 1 && store.HasCompleted(k1)
+		})
 		if store.UsedBytes() <= 0 || store.Len() <= 0 {
 			t.Fatalf("轮播图片应进入 ImageStore：len=%d used=%d", store.Len(), store.UsedBytes())
 		}
 		if err := tt.Click(locales.PreviewCarouselNext()); err != nil {
 			t.Fatalf("翻到第 2 页失败：%v", err)
 		}
-		waitFetch(t, tt, &mu, counts, "/a/c2.png", 1)
-		waitCompleted(t, tt, store, k2)
+		waitFor(t, tt, func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			return counts["/a/c2.png"] >= 1 && store.HasCompleted(k2)
+		})
 		if err := tt.Click(locales.PreviewCarouselPrev()); err != nil {
 			t.Fatalf("翻回第 1 页失败：%v", err)
 		}
@@ -961,13 +940,19 @@ func TestCarouselUsesSharedImageStoreAndLRU(t *testing.T) {
 
 		k1 := "b1|" + (items.Image{Kind: items.File, Path: "/a/l1.png"}).CacheKey()
 		k2 := "b1|" + (items.Image{Kind: items.File, Path: "/a/l2.png"}).CacheKey()
-		waitFetch(t, tt, &mu, counts, "/a/l1.png", 1)
-		waitCompleted(t, tt, store, k1)
+		waitFor(t, tt, func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			return counts["/a/l1.png"] >= 1 && store.HasCompleted(k1)
+		})
 		if err := tt.Click(locales.PreviewCarouselNext()); err != nil {
 			t.Fatalf("翻到第 2 页失败：%v", err)
 		}
-		waitFetch(t, tt, &mu, counts, "/a/l2.png", 1)
-		waitCompleted(t, tt, store, k2)
+		waitFor(t, tt, func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			return counts["/a/l2.png"] >= 1 && store.HasCompleted(k2)
+		})
 		if store.HasCompleted(k1) {
 			t.Fatalf("受 LRU 预算约束，第 2 页图应淘汰第 1 页图：hasK1=%v hasK2=%v used=%d budget=%d", store.HasCompleted(k1), store.HasCompleted(k2), store.UsedBytes(), store.BudgetBytes())
 		}

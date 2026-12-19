@@ -173,7 +173,7 @@ func (c *Conversation) flushWatchStream(ctx context.Context, t Target, key Targe
 		return err
 	}
 	c.mu.Lock()
-	if c.watchEpoch == epoch && snapSeq >= s.sentSeq {
+	if c.watchEpoch == epoch {
 		s.sentKnown = true
 		s.sentOn = want
 		s.sentSeq = snapSeq

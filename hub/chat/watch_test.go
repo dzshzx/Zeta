@@ -8,7 +8,6 @@ import (
 	"reflect"
 	"runtime"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -137,25 +136,7 @@ func TestWorkflowPageFollowsItsOwnState(t *testing.T) {
 	}
 }
 
-type watchHookLink struct {
-	mu    sync.Mutex
-	calls []call
-	hook  func(ctx context.Context, method string, params map[string]any) (json.RawMessage, error)
-}
-
-func (l *watchHookLink) Call(ctx context.Context, method string, params map[string]any) (json.RawMessage, error) {
-	b, _ := json.Marshal(params)
-	l.mu.Lock()
-	l.calls = append(l.calls, call{method, string(b)})
-	hook := l.hook
-	l.mu.Unlock()
-	if hook != nil {
-		return hook(ctx, method, params)
-	}
-	return nil, nil
-}
-
-func (l *watchHookLink) watchBools(method string) []bool {
+func (l *fakeLink) watchBools(method string) []bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	var out []bool
@@ -167,15 +148,9 @@ func (l *watchHookLink) watchBools(method string) []bool {
 	return out
 }
 
-func (l *watchHookLink) clear() {
-	l.mu.Lock()
-	l.calls = nil
-	l.mu.Unlock()
-}
-
-func openedWithHook(t *testing.T) (*watchHookLink, *Client, *Conversation) {
+func openedWithHook(t *testing.T) (*fakeLink, *Client, *Conversation) {
 	t.Helper()
-	link := &watchHookLink{}
+	link := &fakeLink{}
 	client := NewClient(link, nil)
 	link.hook = func(_ context.Context, method string, params map[string]any) (json.RawMessage, error) {
 		if method == "conv.open" {
@@ -188,8 +163,81 @@ func openedWithHook(t *testing.T) (*watchHookLink, *Client, *Conversation) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	link.clear()
+	link.took()
 	return link, client, conv
+}
+
+func runBlockedWatchRace(
+	t *testing.T,
+	link *fakeLink,
+	method string,
+	blockWatch bool,
+	hookErr error,
+	extra func(method string, params map[string]any) (json.RawMessage, bool),
+	first, second func() error,
+	readyDesc string,
+	ready func() bool,
+	onBlocked func(),
+) {
+	t.Helper()
+	entered := make(chan struct{}, 1)
+	release := make(chan struct{})
+	link.hook = func(_ context.Context, m string, params map[string]any) (json.RawMessage, error) {
+		if extra != nil {
+			if msg, ok := extra(m, params); ok {
+				return msg, nil
+			}
+		}
+		if m == method && params["watch"] == blockWatch {
+			entered <- struct{}{}
+			<-release
+			return nil, hookErr
+		}
+		return nil, nil
+	}
+
+	err1 := make(chan error, 1)
+	go func() { err1 <- first() }()
+	<-entered
+
+	err2 := make(chan error, 1)
+	go func() { err2 <- second() }()
+	waitCond(t, readyDesc, ready)
+	if onBlocked != nil {
+		onBlocked()
+	}
+
+	close(release)
+	if err := <-err1; !errors.Is(err, hookErr) {
+		t.Fatalf("期望首个调用返回 %v，实际 %v", hookErr, err)
+	}
+	if err := <-err2; err != nil {
+		t.Fatalf("期望第二个调用成功，实际 %v", err)
+	}
+}
+
+func runPreemptedFlush(
+	t *testing.T,
+	conv *Conversation,
+	queued Target,
+	onlyIfWatched bool,
+	prepare func(s *watchStream),
+	preempt func() error,
+) {
+	t.Helper()
+	key := queued.streamKey()
+	conv.mu.Lock()
+	s := conv.acquireWatchStreamLocked(key)
+	prepare(s)
+	conv.mu.Unlock()
+
+	if err := preempt(); err != nil {
+		t.Fatal(err)
+	}
+	if err := conv.flushWatchStream(context.Background(), queued, key, s, onlyIfWatched); err != nil {
+		t.Fatal(err)
+	}
+	conv.releaseWatchStream(key, s)
 }
 
 func waitCond(t *testing.T, what string, cond func() bool) {
@@ -232,34 +280,17 @@ func TestWatchConcurrentTrueThenFalse(t *testing.T) {
 
 	t.Run("阻塞中的true之后退订必收尾为false", func(t *testing.T) {
 		link, _, conv := openedWithHook(t)
-		enteredTrue := make(chan struct{}, 1)
-		releaseTrue := make(chan struct{})
-		link.hook = func(_ context.Context, method string, params map[string]any) (json.RawMessage, error) {
-			if method == "conv.subagent" && params["watch"] == true {
-				enteredTrue <- struct{}{}
-				<-releaseTrue
-			}
-			return nil, nil
-		}
-
-		err1 := make(chan error, 1)
-		go func() { err1 <- conv.Watch(ctx, target, true) }()
-		<-enteredTrue
-
-		err2 := make(chan error, 1)
-		go func() { err2 <- conv.Watch(ctx, target, false) }()
-		waitCond(t, "退订已登记 seq", func() bool { return !isWatched(conv, target) && streamSeqOf(conv, target) == 2 })
-
-		if got := link.watchBools("conv.subagent"); !reflect.DeepEqual(got, []bool{true}) {
-			t.Fatalf("流锁未串行化 RPC：%v", got)
-		}
-		close(releaseTrue)
-		if err := <-err1; err != nil {
-			t.Fatal(err)
-		}
-		if err := <-err2; err != nil {
-			t.Fatal(err)
-		}
+		runBlockedWatchRace(t, link, "conv.subagent", true, nil, nil,
+			func() error { return conv.Watch(ctx, target, true) },
+			func() error { return conv.Watch(ctx, target, false) },
+			"退订已登记 seq",
+			func() bool { return !isWatched(conv, target) && streamSeqOf(conv, target) == 2 },
+			func() {
+				if got := link.watchBools("conv.subagent"); !reflect.DeepEqual(got, []bool{true}) {
+					t.Fatalf("流锁未串行化 RPC：%v", got)
+				}
+			},
+		)
 		if got := link.watchBools("conv.subagent"); !reflect.DeepEqual(got, []bool{true, false}) {
 			t.Fatalf("应按 true→false 到达核心，实际 %v", got)
 		}
@@ -270,33 +301,14 @@ func TestWatchConcurrentTrueThenFalse(t *testing.T) {
 
 	t.Run("true失败时等待中的false仍正常下发", func(t *testing.T) {
 		link, _, conv := openedWithHook(t)
-		enteredTrue := make(chan struct{}, 1)
-		releaseTrue := make(chan struct{})
 		boom := errors.New("watch boom")
-		link.hook = func(_ context.Context, method string, params map[string]any) (json.RawMessage, error) {
-			if method == "conv.subagent" && params["watch"] == true {
-				enteredTrue <- struct{}{}
-				<-releaseTrue
-				return nil, boom
-			}
-			return nil, nil
-		}
-
-		err1 := make(chan error, 1)
-		go func() { err1 <- conv.Watch(ctx, target, true) }()
-		<-enteredTrue
-
-		err2 := make(chan error, 1)
-		go func() { err2 <- conv.Watch(ctx, target, false) }()
-		waitCond(t, "退订已登记 seq", func() bool { return !isWatched(conv, target) && streamSeqOf(conv, target) == 2 })
-
-		close(releaseTrue)
-		if err := <-err1; !errors.Is(err, boom) {
-			t.Fatalf("期望返回 boom，实际 %v", err)
-		}
-		if err := <-err2; err != nil {
-			t.Fatalf("退订应成功，实际 %v", err)
-		}
+		runBlockedWatchRace(t, link, "conv.subagent", true, boom, nil,
+			func() error { return conv.Watch(ctx, target, true) },
+			func() error { return conv.Watch(ctx, target, false) },
+			"退订已登记 seq",
+			func() bool { return !isWatched(conv, target) && streamSeqOf(conv, target) == 2 },
+			nil,
+		)
 		if got := link.watchBools("conv.subagent"); !reflect.DeepEqual(got, []bool{true, false}) {
 			t.Fatalf("核心最终状态必须为 false，实际 %v", got)
 		}
@@ -307,22 +319,12 @@ func TestWatchConcurrentTrueThenFalse(t *testing.T) {
 
 	t.Run("先入队true被抢占后不再补发迟到true", func(t *testing.T) {
 		link, _, conv := openedWithHook(t)
-		key := target.streamKey()
-		conv.mu.Lock()
-		conv.watched[target] = nil
-		s := conv.acquireWatchStreamLocked(key)
-		s.seq++
-		s.wantPushSeq = s.seq
-		conv.mu.Unlock()
-
 		// 模拟后发起的退订抢先拿到流锁并发完 false。
-		if err := conv.Watch(ctx, target, false); err != nil {
-			t.Fatal(err)
-		}
-		if err := conv.flushWatchStream(ctx, target, key, s, false); err != nil {
-			t.Fatal(err)
-		}
-		conv.releaseWatchStream(key, s)
+		runPreemptedFlush(t, conv, target, false, func(s *watchStream) {
+			conv.watched[target] = nil
+			s.seq++
+			s.wantPushSeq = s.seq
+		}, func() error { return conv.Watch(ctx, target, false) })
 
 		if got := link.watchBools("conv.subagent"); !reflect.DeepEqual(got, []bool{false}) {
 			t.Fatalf("迟到的 true 不应再下发，实际 %v", got)
@@ -342,33 +344,15 @@ func TestWatchConcurrentFalseThenTrue(t *testing.T) {
 		if err := conv.Watch(ctx, target, true); err != nil {
 			t.Fatal(err)
 		}
-		link.clear()
+		link.took()
 
-		enteredFalse := make(chan struct{}, 1)
-		releaseFalse := make(chan struct{})
-		link.hook = func(_ context.Context, method string, params map[string]any) (json.RawMessage, error) {
-			if method == "conv.task_output" && params["watch"] == false {
-				enteredFalse <- struct{}{}
-				<-releaseFalse
-			}
-			return nil, nil
-		}
-
-		err1 := make(chan error, 1)
-		go func() { err1 <- conv.Watch(ctx, target, false) }()
-		<-enteredFalse
-
-		err2 := make(chan error, 1)
-		go func() { err2 <- conv.Watch(ctx, target, true) }()
-		waitCond(t, "重订已登记 seq", func() bool { return isWatched(conv, target) && streamSeqOf(conv, target) == 3 })
-
-		close(releaseFalse)
-		if err := <-err1; err != nil {
-			t.Fatal(err)
-		}
-		if err := <-err2; err != nil {
-			t.Fatal(err)
-		}
+		runBlockedWatchRace(t, link, "conv.task_output", false, nil, nil,
+			func() error { return conv.Watch(ctx, target, false) },
+			func() error { return conv.Watch(ctx, target, true) },
+			"重订已登记 seq",
+			func() bool { return isWatched(conv, target) && streamSeqOf(conv, target) == 3 },
+			nil,
+		)
 		if got := link.watchBools("conv.task_output"); !reflect.DeepEqual(got, []bool{false, true}) {
 			t.Fatalf("应按 false→true 到达核心，实际 %v", got)
 		}
@@ -382,23 +366,13 @@ func TestWatchConcurrentFalseThenTrue(t *testing.T) {
 		if err := conv.Watch(ctx, target, true); err != nil {
 			t.Fatal(err)
 		}
-		link.clear()
-
-		key := target.streamKey()
-		conv.mu.Lock()
-		delete(conv.watched, target)
-		s := conv.acquireWatchStreamLocked(key)
-		s.seq++
-		conv.mu.Unlock()
+		link.took()
 
 		// 模拟后发起的重订抢先拿到流锁并发完 true。
-		if err := conv.Watch(ctx, target, true); err != nil {
-			t.Fatal(err)
-		}
-		if err := conv.flushWatchStream(ctx, target, key, s, false); err != nil {
-			t.Fatal(err)
-		}
-		conv.releaseWatchStream(key, s)
+		runPreemptedFlush(t, conv, target, false, func(s *watchStream) {
+			delete(conv.watched, target)
+			s.seq++
+		}, func() error { return conv.Watch(ctx, target, true) })
 
 		if got := link.watchBools("conv.task_output"); !reflect.DeepEqual(got, []bool{true}) {
 			t.Fatalf("迟到的 false 不应再下发，实际 %v", got)
@@ -419,33 +393,15 @@ func TestWatchSharedAgentTreeConcurrentCloseAndReopen(t *testing.T) {
 		if err := conv.Watch(ctx, run1, true); err != nil {
 			t.Fatal(err)
 		}
-		link.clear()
+		link.took()
 
-		enteredFalse := make(chan struct{}, 1)
-		releaseFalse := make(chan struct{})
-		link.hook = func(_ context.Context, method string, params map[string]any) (json.RawMessage, error) {
-			if method == "conv.agent_tree" && params["watch"] == false {
-				enteredFalse <- struct{}{}
-				<-releaseFalse
-			}
-			return nil, nil
-		}
-
-		err1 := make(chan error, 1)
-		go func() { err1 <- conv.Watch(ctx, run1, false) }()
-		<-enteredFalse
-
-		err2 := make(chan error, 1)
-		go func() { err2 <- conv.Watch(ctx, run2, true) }()
-		waitCond(t, "run2 已登记订阅", func() bool { return isWatched(conv, run2) && streamSeqOf(conv, run2) == 3 })
-
-		close(releaseFalse)
-		if err := <-err1; err != nil {
-			t.Fatal(err)
-		}
-		if err := <-err2; err != nil {
-			t.Fatal(err)
-		}
+		runBlockedWatchRace(t, link, "conv.agent_tree", false, nil, nil,
+			func() error { return conv.Watch(ctx, run1, false) },
+			func() error { return conv.Watch(ctx, run2, true) },
+			"run2 已登记订阅",
+			func() bool { return isWatched(conv, run2) && streamSeqOf(conv, run2) == 3 },
+			nil,
+		)
 		if got := link.watchBools("conv.agent_tree"); !reflect.DeepEqual(got, []bool{false, true}) {
 			t.Fatalf("共享流应按 false→true 收尾为订阅，实际 %v", got)
 		}
@@ -459,23 +415,13 @@ func TestWatchSharedAgentTreeConcurrentCloseAndReopen(t *testing.T) {
 		if err := conv.Watch(ctx, run1, true); err != nil {
 			t.Fatal(err)
 		}
-		link.clear()
-
-		key := run1.streamKey()
-		conv.mu.Lock()
-		delete(conv.watched, run1)
-		s := conv.acquireWatchStreamLocked(key)
-		s.seq++
-		conv.mu.Unlock()
+		link.took()
 
 		// 模拟 run2 抢先拿到共享流锁并发完 true。
-		if err := conv.Watch(ctx, run2, true); err != nil {
-			t.Fatal(err)
-		}
-		if err := conv.flushWatchStream(ctx, run1, key, s, false); err != nil {
-			t.Fatal(err)
-		}
-		conv.releaseWatchStream(key, s)
+		runPreemptedFlush(t, conv, run1, false, func(s *watchStream) {
+			delete(conv.watched, run1)
+			s.seq++
+		}, func() error { return conv.Watch(ctx, run2, true) })
 
 		if got := link.watchBools("conv.agent_tree"); !reflect.DeepEqual(got, []bool{true}) {
 			t.Fatalf("共享流不应被迟到的 false 错停，实际 %v", got)
@@ -496,26 +442,16 @@ func TestRewatchAndSwarmRewatchDoNotResurrectUnsubscribed(t *testing.T) {
 			t.Fatal(err)
 		}
 		client.Disconnected()
-		link.clear()
+		link.took()
 		if err := client.Reconnected(ctx); err != nil {
 			t.Fatal(err)
 		}
-		link.clear()
+		link.took()
 
 		// 模拟重开后 sentKnown 被清空、rewatch 刚取出流但尚未加流锁时被并发退订抢先。
-		key := swarm.streamKey()
-		conv.mu.Lock()
-		conv.resetWatchStreamsLocked()
-		s := conv.acquireWatchStreamLocked(key)
-		conv.mu.Unlock()
-
-		if err := conv.Watch(ctx, swarm, false); err != nil {
-			t.Fatal(err)
-		}
-		if err := conv.flushWatchStream(ctx, swarm, key, s, true); err != nil {
-			t.Fatal(err)
-		}
-		conv.releaseWatchStream(key, s)
+		runPreemptedFlush(t, conv, swarm, true, func(_ *watchStream) {
+			conv.resetWatchStreamsLocked()
+		}, func() error { return conv.Watch(ctx, swarm, false) })
 
 		if got := link.watchBools("conv.swarm"); !reflect.DeepEqual(got, []bool{false}) {
 			t.Fatalf("rewatch 不应复活已退订的协同工作板，实际 %v", got)
@@ -531,37 +467,22 @@ func TestRewatchAndSwarmRewatchDoNotResurrectUnsubscribed(t *testing.T) {
 			t.Fatal(err)
 		}
 		client.Disconnected()
-		link.clear()
+		link.took()
 
-		enteredTrue := make(chan struct{}, 1)
-		releaseTrue := make(chan struct{})
-		link.hook = func(_ context.Context, method string, params map[string]any) (json.RawMessage, error) {
+		runBlockedWatchRace(t, link, "conv.swarm", true, nil, func(method string, params map[string]any) (json.RawMessage, bool) {
 			if method == "conv.open" {
 				name := params["conv"].(string)
 				client.Handle(line(`{"type":"conv.state","conv":"` + name + `","full":true,"session":"s1","busy":false}`))
+				return nil, true
 			}
-			if method == "conv.swarm" && params["watch"] == true {
-				enteredTrue <- struct{}{}
-				<-releaseTrue
-			}
-			return nil, nil
-		}
-
-		err1 := make(chan error, 1)
-		go func() { err1 <- client.Reconnected(ctx) }()
-		<-enteredTrue
-
-		err2 := make(chan error, 1)
-		go func() { err2 <- conv.Watch(ctx, swarm, false) }()
-		waitCond(t, "退订已登记", func() bool { return !isWatched(conv, swarm) && streamSeqOf(conv, swarm) == 2 })
-
-		close(releaseTrue)
-		if err := <-err1; err != nil {
-			t.Fatal(err)
-		}
-		if err := <-err2; err != nil {
-			t.Fatal(err)
-		}
+			return nil, false
+		},
+			func() error { return client.Reconnected(ctx) },
+			func() error { return conv.Watch(ctx, swarm, false) },
+			"退订已登记",
+			func() bool { return !isWatched(conv, swarm) && streamSeqOf(conv, swarm) == 2 },
+			nil,
+		)
 		if got := link.watchBools("conv.swarm"); !reflect.DeepEqual(got, []bool{true, false}) {
 			t.Fatalf("rewatch 后退订应收尾为 false，实际 %v", got)
 		}
@@ -575,39 +496,23 @@ func TestRewatchAndSwarmRewatchDoNotResurrectUnsubscribed(t *testing.T) {
 		if err := conv.Watch(ctx, swarm, true); err != nil {
 			t.Fatal(err)
 		}
-		link.clear()
+		link.took()
 
-		enteredTrue := make(chan struct{}, 1)
-		releaseTrue := make(chan struct{})
-		link.hook = func(_ context.Context, method string, params map[string]any) (json.RawMessage, error) {
+		runBlockedWatchRace(t, link, "conv.swarm", true, nil, func(method string, _ map[string]any) (json.RawMessage, bool) {
 			if method == coreapi.MethodConvSwarmEarlier {
-				return json.RawMessage(`{"stale":true,"messages":[]}`), nil
+				return json.RawMessage(`{"stale":true,"messages":[]}`), true
 			}
-			if method == "conv.swarm" && params["watch"] == true {
-				enteredTrue <- struct{}{}
-				<-releaseTrue
-			}
-			return nil, nil
-		}
-
-		err1 := make(chan error, 1)
-		go func() {
-			_, err := conv.LoadSwarmEarlier(ctx, 5, 0, 0)
-			err1 <- err
-		}()
-		<-enteredTrue
-
-		err2 := make(chan error, 1)
-		go func() { err2 <- conv.Watch(ctx, swarm, false) }()
-		waitCond(t, "退订已登记", func() bool { return !isWatched(conv, swarm) && streamSeqOf(conv, swarm) == 3 })
-
-		close(releaseTrue)
-		if err := <-err1; err != nil {
-			t.Fatal(err)
-		}
-		if err := <-err2; err != nil {
-			t.Fatal(err)
-		}
+			return nil, false
+		},
+			func() error {
+				_, err := conv.LoadSwarmEarlier(ctx, 5, 0, 0)
+				return err
+			},
+			func() error { return conv.Watch(ctx, swarm, false) },
+			"退订已登记",
+			func() bool { return !isWatched(conv, swarm) && streamSeqOf(conv, swarm) == 3 },
+			nil,
+		)
 		if got := link.watchBools("conv.swarm"); !reflect.DeepEqual(got, []bool{true, false}) {
 			t.Fatalf("stale 重订与退订并发应以 false 收尾，实际 %v", got)
 		}
@@ -621,22 +526,12 @@ func TestRewatchAndSwarmRewatchDoNotResurrectUnsubscribed(t *testing.T) {
 		if err := conv.Watch(ctx, swarm, true); err != nil {
 			t.Fatal(err)
 		}
-		link.clear()
+		link.took()
 
-		key := swarm.streamKey()
-		conv.mu.Lock()
-		s := conv.acquireWatchStreamLocked(key)
-		s.seq++
-		s.wantPushSeq = s.seq
-		conv.mu.Unlock()
-
-		if err := conv.Watch(ctx, swarm, false); err != nil {
-			t.Fatal(err)
-		}
-		if err := conv.flushWatchStream(ctx, swarm, key, s, true); err != nil {
-			t.Fatal(err)
-		}
-		conv.releaseWatchStream(key, s)
+		runPreemptedFlush(t, conv, swarm, true, func(s *watchStream) {
+			s.seq++
+			s.wantPushSeq = s.seq
+		}, func() error { return conv.Watch(ctx, swarm, false) })
 
 		if got := link.watchBools("conv.swarm"); !reflect.DeepEqual(got, []bool{false}) {
 			t.Fatalf("stale 重订不应复活已退订的协同工作板，实际 %v", got)
@@ -651,7 +546,7 @@ func TestRewatchAndSwarmRewatchDoNotResurrectUnsubscribed(t *testing.T) {
 		if err := conv.Watch(ctx, swarm, true); err != nil {
 			t.Fatal(err)
 		}
-		link.clear()
+		link.took()
 		link.hook = func(_ context.Context, method string, _ map[string]any) (json.RawMessage, error) {
 			if method == coreapi.MethodConvSwarmEarlier {
 				return json.RawMessage(`{"stale":true,"messages":[]}`), nil

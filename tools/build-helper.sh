@@ -4,7 +4,7 @@
 #   tools/build-helper.sh --build-id
 #   tools/build-helper.sh [--build <id>] <out_dir> [arch...]
 # 省略 arch... 时默认编译 arm64 amd64；产物输出到 <out_dir>/zeta-helper/linux-<arch>。
-# 构建序号优先取 --build，其次取环境变量 HELPER_BUILD，否则取 helper/ 与仓根 go.mod/go.sum 最后一次提交的 Unix 秒（没有时为 0）。
+# 构建序号优先取 --build，否则取 helper/ 与仓根 go.mod/go.sum 最后一次提交的 Unix 秒（没有时为 0）。
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -67,9 +67,6 @@ fi
 mkdir -p "$out_dir/zeta-helper"
 out_dir=$(cd "$out_dir" && pwd)
 
-if [[ -z $build ]]; then
-  build=${HELPER_BUILD:-}
-fi
 if [[ -z $build ]]; then
   build=$(helper_build_id)
 fi

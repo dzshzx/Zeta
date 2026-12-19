@@ -79,11 +79,15 @@ func decodeLoaded(data []byte) (loadedImage, error) {
 	return im, err
 }
 
-func decodeMarkdownImage(data []byte) (ui.ImageSource, error) {
-	im, err := decodeLoaded(data)
+func finalizeMarkdownImage(im loadedImage, err error) (loadedImage, error) {
 	if im.src == nil && im.svg != nil { // 没写尺寸的 SVG，按自己的排版给尺寸
-		return im.svg, nil
+		im.src, err = im.svg, nil
 	}
+	return im, err
+}
+
+func decodeMarkdownImage(data []byte) (ui.ImageSource, error) {
+	im, err := finalizeMarkdownImage(decodeLoaded(data))
 	return im.src, err
 }
 
