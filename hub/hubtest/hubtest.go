@@ -180,7 +180,7 @@ func (d *Devices) recordCall(hostID string, c Call) {
 }
 
 // TakeCalls 取走并返回截至目前各连接上收到的、方法名以任一 prefix 开头的请求（无参数时取走全部）；
-// 未匹配的调用留在队列中。不包含 system.cpu / system.harnesses / quota.watch / accounts.watch。
+// 未匹配的调用留在队列中。不包含 system.cpu / system.harnesses / quota.watch。
 func (d *Devices) TakeCalls(prefixes ...string) []RecordedCall {
 	d.mu.Lock()
 	defer d.mu.Unlock()

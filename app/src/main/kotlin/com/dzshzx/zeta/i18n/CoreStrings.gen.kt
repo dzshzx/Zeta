@@ -1968,11 +1968,11 @@ object CoreStrings {
     fun cfgSettingsInvalid(path: String): String = catalog.say("cfgSettingsInvalid", mapOf("path" to path))
 
     /**
-     * 「settings.json 正在被持续修改，请稍后再试」
+     * 「{name} 正在被持续修改，请稍后再试」
      *
-     * 配置页出错：settings.json 一直在变。
+     * 配置页出错：文件一直在被别的程序改。
      */
-    fun cfgSettingsBusy(): String = catalog.say("cfgSettingsBusy")
+    fun cfgSettingsBusy(name: String): String = catalog.say("cfgSettingsBusy", mapOf("name" to name))
 
     /**
      * 「无法修改该文件」

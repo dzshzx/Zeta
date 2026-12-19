@@ -1128,9 +1128,9 @@
   "@cfgSettingsInvalid": {
     "description": "配置页出错：settings.json 坏了。"
   },
-  "cfgSettingsBusy": "settings.json 正在被持续修改，请稍后再试",
+  "cfgSettingsBusy": "{name} 正在被持续修改，请稍后再试",
   "@cfgSettingsBusy": {
-    "description": "配置页出错：settings.json 一直在变。"
+    "description": "配置页出错：文件一直在被别的程序改。"
   },
   "cfgAgentNotEditable": "无法修改该文件",
   "@cfgAgentNotEditable": {

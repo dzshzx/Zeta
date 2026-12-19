@@ -298,7 +298,7 @@ func (s *Store) DeleteMemory(path string) error {
 				return err
 			}
 		}
-		return nil
+		return locales.Err("cfgSettingsBusy", "name", baseName(index))
 	})
 }
 

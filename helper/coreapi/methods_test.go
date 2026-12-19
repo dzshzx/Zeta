@@ -169,7 +169,9 @@ func apiMethods(t *testing.T) map[string]bool {
 
 // serverOnlyMethods 是服务端有意处理但不经 coreapi 封装的少数方法（例如兼容旧路由或仅内部直连）。
 // 任何条目若已补进 coreapi 或已从服务端移除，测试会自动报错提示删掉过时豁免。
-var serverOnlyMethods = map[string]string{}
+var serverOnlyMethods = map[string]string{
+	"accounts.watch": "客户端连上时由 hostlink.ServeOptions.Subscriptions 发（hub/host 的 OpenChat）",
+}
 
 func TestMethodsMatchServerHandlers(t *testing.T) {
 	srv, api := serverMethods(t), apiMethods(t)
