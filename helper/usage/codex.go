@@ -75,9 +75,6 @@ func (t *Tracker) observeCodexEvent(e event) bool {
 		if !t.ObserveCodex(s) {
 			return false
 		}
-		if s.TurnID != "" {
-			t.observedCodexTurn = s.TurnID
-		}
 		if turn := t.lastTurn(); turn != nil && turn.TurnID == t.codexTurn {
 			turn.InFlight = true
 		}
@@ -85,9 +82,6 @@ func (t *Tracker) observeCodexEvent(e event) bool {
 	}
 	if e.CodexTurnID == "" && e.Type != "result" {
 		return false
-	}
-	if e.CodexTurnID != "" {
-		t.observedCodexTurn = e.CodexTurnID
 	}
 	return t.settleCodexTurn(e.CodexTurnID, e.DurationMs)
 }
@@ -100,16 +94,8 @@ func (t *Tracker) ResumeCodexTurn(id string) {
 	}
 }
 
-// TakeObservedCodexTurnID 读出并清空最近一次实时事件流确认观测到的非空 Codex 轮次标识（单次消费，不含历史预填）。
-func (t *Tracker) TakeObservedCodexTurnID() string {
-	id := t.observedCodexTurn
-	t.observedCodexTurn = ""
-	return id
-}
-
-// FinishLiveTurn 在本轮结束或进程中断时收尾实时轮次状态，避免 Codex 中断后残留 InFlight 标记与待绑定轮次标识。
+// FinishLiveTurn 在本轮结束或进程中断时收尾实时轮次状态，避免 Codex 中断后残留 InFlight 标记。
 func (t *Tracker) FinishLiveTurn() bool {
-	t.observedCodexTurn = ""
 	if turn := t.lastTurn(); turn != nil && turn.InFlight {
 		turn.InFlight = false
 		return t.changed()
@@ -129,7 +115,6 @@ func (t *Tracker) observeLegacyCodexResult(e event) bool {
 		s.Last = &last
 	}
 	changed := t.ObserveCodex(s)
-	t.observedCodexTurn = id
 	if t.settleCodexTurn(id, e.DurationMs) {
 		changed = true
 	}

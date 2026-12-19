@@ -2017,6 +2017,10 @@ func TestSteerBeforeTurnIDWaitsForTurnStarted(t *testing.T) {
 	})
 	h.srv.notify("turn/completed", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "turn-early-1", "status": "completed"}})
 	h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" && m["stop_reason"] == "end_turn" })
+	want := []string{"started u-1", "u-1=turn-early-1", "started u-early", "u-early=turn-early-1"}
+	if got := boundTurns(h.outBuf.Lines()); !slices.Equal(got, want) {
+		t.Fatalf("轮次标识 = %v，要 %v", got, want)
+	}
 }
 
 func TestSteerRPCFailureFallsBackToQueueAndNextTurn(t *testing.T) {

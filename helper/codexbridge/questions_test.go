@@ -2,6 +2,7 @@ package codexbridge
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/bridgekit"
@@ -106,6 +107,9 @@ func TestAsyncQuestionsSyncAndReplay(t *testing.T) {
 		case "control_cancel_request":
 			cancels++
 		}
+	}
+	if got, want := boundTurns(h.outBuf.Lines()), []string{"started u", "u=t", "reply=t", "started local", "local=t"}; !slices.Equal(got, want) {
+		t.Fatalf("轮次标识 = %v，要 %v", got, want)
 	}
 	if remote != 1 {
 		t.Fatalf("远端回答应只显示一次，得到 %d 次", remote)

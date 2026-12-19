@@ -213,8 +213,17 @@ func (b *bridge) onTurnStarted(raw json.RawMessage) {
 	}
 }
 
+// emitTurnBound 报出用户消息 uuid 归入哪一个原生轮次，核心据此标记那条消息。开轮的在轮次编号确定时报（编号更正时再报一次），
+// 中途追加的在 Codex 收下时报。
+func (b *bridge) emitTurnBound(uuid, turnID string) {
+	if turnID != "" {
+		b.Emit(map[string]any{"type": "system", "subtype": "turn_bound", "turn_id": turnID, "command_uuid": uuid})
+	}
+}
+
 func (b *bridge) setTurnIDLocked(t *turnState, id string) {
 	t.turnID = id
+	b.emitTurnBound(t.q.UUID, id)
 	sid := b.SessionID()
 	switch {
 	case t.finished || sid == "":
@@ -397,6 +406,7 @@ func (b *bridge) onUserMessageStarted(ts *turnStream) {
 	}
 	if st.q.UUID != "" {
 		b.Emit(map[string]any{"type": "command_lifecycle", "command_uuid": st.q.UUID, "state": "started"})
+		b.emitTurnBound(st.q.UUID, t.turnID)
 	}
 }
 

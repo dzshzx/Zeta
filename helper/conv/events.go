@@ -34,6 +34,10 @@ type event struct {
 	// system init：没加载上的插件
 	PluginErrors []pluginError `json:"plugin_errors"`
 
+	// system turn_bound：用户消息归入的原生轮次（Codex 的桥接报）
+	TurnID      string `json:"turn_id"`
+	CommandUUID string `json:"command_uuid"`
+
 	// stream_event、assistant、user
 	Event           *transcript.StreamEvent   `json:"event"`
 	Message         *transcript.Message       `json:"message"`
@@ -144,9 +148,6 @@ func (c *Conversation) receive(p *process, line []byte) {
 	}
 	if c.usage.ObserveAt(line, now) {
 		c.changed()
-	}
-	if tid := c.usage.TakeObservedCodexTurnID(); tid != "" {
-		c.bindCodexTurnID(tid)
 	}
 	if c.tasks.Observe(line, now) {
 		c.changed()
@@ -301,6 +302,8 @@ func (c *Conversation) handleSystem(p *process, e event, lf host.LifecycleFrame,
 		return c.noticePluginErrors(p, e.PluginErrors) || hooks
 	case "hook_response":
 		p.collectHookContext(e)
+	case "turn_bound":
+		c.bindTurn(e.CommandUUID, e.TurnID)
 	case "task_notification":
 		if e.ParentToolUseID == "" {
 			c.refreshMCP()
@@ -1017,20 +1020,31 @@ func (c *Conversation) latestUserTurnID() string {
 	return ""
 }
 
-func (c *Conversation) bindCodexTurnID(tid string) {
-	if tid == "" {
+// bindTurn 把工具的原生轮次编号 turnID 记到用户消息 uuid 上，按轮统计的用量靠它对上。列表里找不到这个 uuid
+// （打断重发换过、或 ! 命令交回去的输出）时，记到最后一条还没归轮的。同一轮中途追加了消息时只留在后一条上，与用量显示的位置一致。
+func (c *Conversation) bindTurn(uuid, turnID string) {
+	if turnID == "" {
 		return
 	}
-	lastIdx, last := c.lastUserItem()
-	if last == nil || last.TurnID != "" {
-		return
+	var target *transcript.Item
+	for _, it := range c.r.Items {
+		if uuid != "" && isUser(it) && it.UUID == uuid {
+			target = it
+		}
 	}
-	for i := lastIdx - 1; i >= 0; i-- {
-		if it := c.r.Items[i]; isUser(it) && it.TurnID == tid {
+	if target == nil {
+		_, last := c.lastUserItem()
+		if last == nil || last.TurnID != "" {
+			return
+		}
+		target = last
+	}
+	for _, it := range c.r.Items {
+		if it != target && isUser(it) && it.TurnID == turnID {
 			it.SetTurnID("")
 		}
 	}
-	last.SetTurnID(tid)
+	target.SetTurnID(turnID)
 	c.changed()
 }
 
