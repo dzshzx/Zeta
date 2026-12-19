@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
 	"github.com/dzshzx/Zeta/hub/hubtest"
@@ -404,7 +405,7 @@ func TestAssistantEffortFollowsChosenOrDefaultModel(t *testing.T) {
 		}
 	}
 	d.Handle("config.defaults.read", func(*hubtest.ChatLink, hubtest.Call) (json.RawMessage, error) {
-		return nil, errors.New("读不了")
+		return nil, &hostlink.ReplyError{Message: "读不了"}
 	})
 	if got := levels("codex", ""); got.Ready || len(got.Levels) != 0 {
 		t.Fatalf("默认配置读不到，不该当成读好了：%+v", got)

@@ -168,11 +168,15 @@ func (b *bridge) controlInitialize(reqID string) {
 		return
 	}
 	if !hasCmds {
+		wait := b.commandsWait
+		if wait <= 0 {
+			wait = 250 * time.Millisecond
+		}
 		select {
 		case <-b.commandsReady:
 		case <-b.acpDone():
 			return
-		case <-time.After(250 * time.Millisecond):
+		case <-time.After(wait):
 		}
 	}
 	b.RunOnLoop(func() {

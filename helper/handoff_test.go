@@ -262,7 +262,7 @@ func TestSessionStartHookAgyBusyOutputsProtoJSON(t *testing.T) {
 
 func TestHandoffThroughCoreDoesNotHoldTheConnection(t *testing.T) {
 	old := harness.HandoffGrace()
-	harness.SetHandoffGrace(2 * time.Second)
+	harness.SetHandoffGrace(250 * time.Millisecond)
 	t.Cleanup(func() { harness.SetHandoffGrace(old) })
 	e := testEnv(t)
 	inProcessCore(t, e, fastWatch)

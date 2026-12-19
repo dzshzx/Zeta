@@ -4,6 +4,7 @@ package hosttest
 import (
 	"bytes"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"os"
 	"os/exec"
@@ -18,6 +19,10 @@ import (
 var helperBin string
 
 func TestMain(m *testing.M) {
+	flag.Parse()
+	if testing.Short() {
+		os.Exit(m.Run())
+	}
 	tmp, err := os.MkdirTemp("", "zeta-hosttest-bin-*")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -57,6 +62,9 @@ done
 
 func newTestManager(t *testing.T, home, name string) *host.Manager {
 	t.Helper()
+	if testing.Short() {
+		t.Skip("编译真实 zeta-helper 的端到端测试仅在全量检查执行")
+	}
 	binDir := filepath.Join(home, "bin")
 	if err := os.MkdirAll(binDir, 0o755); err != nil {
 		t.Fatal(err)

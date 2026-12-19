@@ -93,7 +93,11 @@ func longSession(t *testing.T, file string, turns int) int {
 func TestHistoryPagesBackToTheStart(t *testing.T) {
 	e := testEnv(t)
 	file := e.Root + "/-p/22222222-2222-2222-2222-222222222222.jsonl"
-	total := longSession(t, file, 900)
+	turns := 900
+	if testing.Short() {
+		turns = 120
+	}
+	total := longSession(t, file, turns)
 	res := mustHistory(t, e, conv.HistoryRequest{File: file})
 	var pages [][]conv.HistoryEvent
 	pages = append(pages, res.Events)

@@ -136,6 +136,7 @@ type bridge struct {
 	models                     json.RawMessage
 	commands                   json.RawMessage
 	commandsReady              chan struct{}
+	commandsWait               time.Duration
 
 	// allowAll 是这个对话的「本对话全部放行」开关：开着时工具确认自动批准（提问类除外），和模式无关。
 	// allowAllLocked：会话开始时设置里的 toolPermission 已是 always-proceed，开关当开着、关不掉。

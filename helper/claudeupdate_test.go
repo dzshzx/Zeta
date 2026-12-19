@@ -45,6 +45,9 @@ esac
 }
 
 func TestSystemClaude(t *testing.T) {
+	if testing.Short() {
+		t.Skip("起外部假 CLI 脚本的测试仅在全量检查执行")
+	}
 	e, c := startOneShots(t)
 	t.Setenv("PATH", "/usr/bin:/bin")
 	if v := result(c, "system.claude", ""); v["version"] != nil {
@@ -77,6 +80,9 @@ func TestSystemClaude(t *testing.T) {
 }
 
 func TestSystemCLIInstall(t *testing.T) {
+	if testing.Short() {
+		t.Skip("起外部安装脚本的测试仅在全量检查执行")
+	}
 	e, c := startOneShots(t)
 	t.Setenv("PATH", "/usr/bin:/bin")
 	t.Setenv("NO_PROXY", "127.0.0.1,localhost")
@@ -214,6 +220,9 @@ echo "Installed codex 0.173.0"
 }
 
 func TestSystemCLIInstallTimeoutKillsProcessGroupAndUnlocks(t *testing.T) {
+	if testing.Short() {
+		t.Skip("起外部安装脚本超时的测试仅在全量检查执行")
+	}
 	e := testEnv(t)
 	t.Setenv("PATH", "/usr/bin:/bin")
 	t.Setenv("NO_PROXY", "127.0.0.1,localhost")

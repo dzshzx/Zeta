@@ -206,6 +206,28 @@ extract_misans() {
   printf '%s %s\n' "$misans_version" "$misans_ttf_sha256" >"$fonts_out/.stamp"
 }
 
+helper_stamp_value() {
+  local build_id go_ver src_hash
+  build_id=$("$root/tools/build-helper.sh" --build-id)
+  go_ver=$(cd "$root/helper" && go env GOVERSION)
+  src_hash=$(
+    {
+      printf '%s\n' "$root/go.mod" "$root/go.sum" "$root/tools/build-helper.sh"
+      find "$root/helper" -type f \
+        ! -name '*_test.go' \
+        ! -path '*/testdata/*' \
+        ! -path "$root/helper/tests/*" \
+        ! -name 'go-deps-allowlist.txt'
+    } | LC_ALL=C sort | xargs sha256sum | sha256sum | awk '{print $1}'
+  )
+  printf '%s %s %s\n' "$build_id" "$go_ver" "$src_hash"
+}
+
+helper_ready() {
+  local want=$1 stamp=$helper_out/.stamp
+  [[ -f $stamp && $(cat "$stamp") == "$want" && -s $helper_out/zeta-helper/linux-arm64 && -s $helper_out/zeta-helper/linux-amd64 ]]
+}
+
 ratex_was_ready=0
 if ratex_ready; then
   ratex_was_ready=1
@@ -213,6 +235,12 @@ fi
 mermaid_was_ready=0
 if mermaid_ready; then
   mermaid_was_ready=1
+fi
+
+helper_want=$(helper_stamp_value)
+helper_need_build=1
+if helper_ready "$helper_want"; then
+  helper_need_build=0
 fi
 
 pids=()
@@ -227,12 +255,17 @@ spawn() {
   ) &
   pids+=("$!")
 }
-spawn "$root/tools/build-helper.sh" "$tmp/helper"
+if ((helper_need_build == 1)); then
+  spawn "$root/tools/build-helper.sh" "$tmp/helper"
+fi
 spawn extract_ratex
 spawn extract_mermaid
 spawn extract_misans
 wait_all "${pids[@]}"
-sync_dir "$tmp/helper" "$helper_out"
+if ((helper_need_build == 1)); then
+  sync_dir "$tmp/helper" "$helper_out"
+  printf '%s\n' "$helper_want" >"$helper_out/.stamp"
+fi
 
 lic=$tmp/licenses
 cp "$root/LICENSE" "$lic/Zeta"

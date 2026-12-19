@@ -5,7 +5,8 @@
 # tools/vdisplay 的虚拟屏驱动 tools/vd、client/、hub/ 的客户端共用代码和 windows/ 的 Go 桌面版（版本、
 # vet、staticcheck、测试、第三方模块与本仓目录依赖方向只许各自清单里的）；
 # 再构建 debug 包（Kotlin 编译、资源、dex，含编 zeta-helper），跑单元测试；跑完后已跟踪文件须与开始时一致。
-# 合入时（wt land）单元测试仅跑纯 JVM 测试，通过 JUnit 4 分类排除 Robolectric 测试（依据见 app/build.gradle.kts 的测试任务）。
+# 合入时（wt land）单元测试仅跑纯 JVM 测试，通过 JUnit 4 分类排除 Robolectric 测试（依据见 app/build.gradle.kts 的测试任务），
+# 且快速档使用固定占位版本号避免每提交失效配置缓存，未改动 *.kt/*.kts 时跳过 ktfmt。
 # 构建和单元测试在改动全落在它们读不到的路径里时整个跳过（见下面的 gradle_blind）。别的检查每次都跑。
 # ZETA_GATE_FULL=1 是全量：构建照跑，单元测试一个不落，Go 的测试带 -count=1 且对 helper/client/hub 开 -race，不跳过端到端与契约测试。每晚的 CI 和发版前跑的是它。
 # 默认合入前检查对 Go 测试带 -short 且不开 -race，保留持久化测试缓存，跳过起真实 SSH、假 Claude 与上游 CLI 的端到端测试。
@@ -43,18 +44,37 @@ gradle_blind() {
   esac
 }
 
+changed_ok=0
+changed_list=
+if changed_list=$(changed_files) && [[ -n $changed_list ]]; then
+  changed_ok=1
+fi
+
 # 要跑 Gradle 时输出为空；可以跳过时输出这次改动的文件（以顿号分隔）。改动为空或算不出时都要跑。
 gradle_skip_reason() {
-  local files f
+  local f
   [[ ${ZETA_GATE_FULL:-} == 1 ]] && return 0
-  files=$(changed_files) || return 0
-  [[ -n $files ]] || return 0
+  ((changed_ok == 1)) || return 0
   while IFS= read -r f; do
     gradle_blind "$f" || return 0
-  done <<<"$files"
-  sort -u <<<"$files" | paste -sd '、'
+  done <<<"$changed_list"
+  sort -u <<<"$changed_list" | paste -sd '、'
 }
 skip_gradle=$(gradle_skip_reason)
+
+# 未改动 Kotlin 文件与本脚本时，快速档跳过全仓 ktfmt 扫描。
+ktfmt_skip_reason() {
+  local f
+  [[ ${ZETA_GATE_FULL:-} == 1 ]] && return 0
+  ((changed_ok == 1)) || return 0
+  while IFS= read -r f; do
+    case $f in
+      *.kt | *.kts | scripts/check.sh) return 0 ;;
+    esac
+  done <<<"$changed_list"
+  printf 'skip'
+}
+skip_ktfmt=$(ktfmt_skip_reason)
 
 check_no_python() {
   local py
@@ -211,11 +231,33 @@ if [[ ${ZETA_GATE_FULL:-} == 1 ]]; then
   go_race_flags=(-race)
 fi
 
-par_start check_ktfmt
-par_start check_gofmt "$go_root/bin/gofmt"
-par_start check_sh_syntax
-par_start scripts/harness-count.sh --check
+check_catalogs() {
+  local out
+  if ! out=$(go tool mygo i18n check "$1" 2>&1) || grep -q 'warning:' <<<"$out"; then
+    printf 'check: %s 的文字表没过核对：\n%s\n' "$1" "$out" >&2
+    return 1
+  fi
+  [[ ${2:-} == go ]] || return 0
+  if ! out=$(go tool mygo generate "$1" 2>&1); then
+    printf 'check: %s 的取字代码生成失败：\n%s\n' "$1" "$out" >&2
+    return 1
+  fi
+}
+check_ktlocales() {
+  local out
+  if ! out=$(go run ./helper/cmd/ktlocales 2>&1); then
+    printf 'check: 手机版的取字代码生成失败：\n%s\n' "$out" >&2
+    return 1
+  fi
+}
+
+# 先并行准备内嵌资产与多语言生成文件，避免与后续 Go 静态检查、测试争读写。
 par_start hub/scripts/assets.sh
+par_start check_catalogs windows go
+par_start check_catalogs hub go
+par_start check_catalogs helper go
+par_start check_catalogs app
+par_start check_ktlocales
 par_wait
 
 check_main_deps() {
@@ -275,13 +317,20 @@ check_desktop_no_cli_protocol() {
   fi
 }
 
-par_start "$go_root/bin/go" vet "${main_pkgs[@]}"
-par_start env GOPROXY="$staticcheck_goproxy" "$go_root/bin/go" run "$STATICCHECK" "${main_pkgs[@]}"
-par_start env GOOS=windows GOARCH=amd64 "$go_root/bin/go" vet ./client/... ./hub/... ./windows/...
-par_start env GOPROXY="$staticcheck_goproxy" "$go_root/bin/go" run -exec "env GOOS=windows GOARCH=amd64" "$STATICCHECK" ./client/... ./hub/... ./windows/...
+# 重任务先入队以尽快占满并发槽，其余静态与格式检查合并到同一批并行完成。
 par_start run_go_test_tmpdir "$go_root/bin/go" test "${go_race_flags[@]}" "${go_test_flags[@]}" -timeout=3m -vet=off ./helper/... ./client/... ./hub/...
 par_start run_go_test_tmpdir "$go_root/bin/go" test "${go_test_flags[@]}" -timeout=3m -vet=off ./tools/release/... ./tools/vdisplay/... ./windows/...
+par_start env GOPROXY="$staticcheck_goproxy" "$go_root/bin/go" run "$STATICCHECK" "${main_pkgs[@]}"
+par_start env GOPROXY="$staticcheck_goproxy" "$go_root/bin/go" run -exec "env GOOS=windows GOARCH=amd64" "$STATICCHECK" ./client/... ./hub/... ./windows/...
+if [[ -z $skip_ktfmt ]]; then
+  par_start check_ktfmt
+fi
+par_start "$go_root/bin/go" vet "${main_pkgs[@]}"
+par_start env GOOS=windows GOARCH=amd64 "$go_root/bin/go" vet ./client/... ./hub/... ./windows/...
 par_start run_go_test_tmpdir "$go_root/bin/go" test -count=1 -vet=off ./tools/todogate/...
+par_start check_gofmt "$go_root/bin/gofmt"
+par_start check_sh_syntax
+par_start scripts/harness-count.sh --check
 par_start check_main_deps helper linux helper
 par_start check_main_deps tools/release linux tools/release
 par_start check_main_deps tools/vdisplay linux tools/vdisplay
@@ -291,32 +340,6 @@ par_start check_main_deps hub linux hub client helper
 par_start check_main_deps hub windows hub client helper
 par_start check_main_deps windows windows windows hub client helper
 par_start check_desktop_no_cli_protocol
-par_wait
-
-check_catalogs() {
-  local out
-  if ! out=$(go tool mygo i18n check "$1" 2>&1) || grep -q 'warning:' <<<"$out"; then
-    printf 'check: %s 的文字表没过核对：\n%s\n' "$1" "$out" >&2
-    return 1
-  fi
-  [[ ${2:-} == go ]] || return 0
-  if ! out=$(go tool mygo generate "$1" 2>&1); then
-    printf 'check: %s 的取字代码生成失败：\n%s\n' "$1" "$out" >&2
-    return 1
-  fi
-}
-check_ktlocales() {
-  local out
-  if ! out=$(go run ./helper/cmd/ktlocales 2>&1); then
-    printf 'check: 手机版的取字代码生成失败：\n%s\n' "$out" >&2
-    return 1
-  fi
-}
-par_start check_catalogs windows go
-par_start check_catalogs hub go
-par_start check_catalogs helper go
-par_start check_catalogs app
-par_start check_ktlocales
 par_wait
 
 results=app/build/test-results/testDebugUnitTest

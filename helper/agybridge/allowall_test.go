@@ -66,6 +66,17 @@ func (r *allowAllRun) serveACP() {
 					},
 				},
 			})
+			r.h.sendACP(map[string]any{
+				"jsonrpc": "2.0",
+				"method":  "session/update",
+				"params": map[string]any{
+					"sessionId": allowAllSID,
+					"update": map[string]any{
+						"sessionUpdate":     "available_commands_update",
+						"availableCommands": []any{},
+					},
+				},
+			})
 		case "session/set_config_option":
 			var p struct {
 				ConfigID string `json:"configId"`

@@ -60,6 +60,7 @@ func startInProcBridgeWithOpts(t *testing.T, sid string, opts RunOptions) *inPro
 		allowAll:      opts.AllowAll,
 		title:         opts.Title,
 		commandsReady: make(chan struct{}, 1),
+		commandsWait:  20 * time.Millisecond,
 	}
 	b.SetSessionID(sid)
 	b.sessionReady = sid != ""

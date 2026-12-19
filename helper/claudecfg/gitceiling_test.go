@@ -16,6 +16,9 @@ const nestedRunEnv = "ZETA_CLAUDECFG_NESTED_GIT_RUN"
 const fakeClaudeEnv = "ZETA_CLAUDECFG_FAKE_CLAUDE"
 
 func TestProjectTestsIgnoreGitAboveTempDir(t *testing.T) {
+	if testing.Short() {
+		t.Skip("嵌套重跑整包的测试仅在全量检查执行")
+	}
 	if os.Getenv(nestedRunEnv) != "" {
 		t.Skip("已在嵌套运行里")
 	}

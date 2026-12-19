@@ -302,6 +302,9 @@ func assertContractSessionStart(t *testing.T, fx harnessContractFixture) {
 }
 
 func TestSystemCLIParameterizedRPC(t *testing.T) {
+	if testing.Short() {
+		t.Skip("起外部假 CLI 脚本的测试仅在全量检查执行")
+	}
 	e, c := startOneShots(t)
 	t.Setenv("PATH", "/usr/bin:/bin")
 

@@ -146,6 +146,9 @@ func TestAgyAccountsAndQuotaWatch(t *testing.T) {
 }
 
 func TestAgySystemVersionAndUpdate(t *testing.T) {
+	if testing.Short() {
+		t.Skip("起外部假 CLI 脚本的测试仅在全量检查执行")
+	}
 	dir := t.TempDir()
 	verFile := filepath.Join(dir, "ver")
 	writeFile(t, verFile, "1.5.18")
