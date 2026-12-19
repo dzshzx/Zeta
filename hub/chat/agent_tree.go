@@ -42,12 +42,52 @@ type AgentTreeBoardMessage struct {
 	ShortTime string `json:"shortTime,omitempty"`
 }
 
-// AgentTreeBoardNode 是执行树看板中的单个节点视图，补充阶段种类、已终止标记与归并告警严重度。
+// AgentNodeState 是节点的展示态，由原始状态码、是否被结束和进程在不在归并而来。界面据此分组、计时和出字，不读原始状态码。
+type AgentNodeState string
+
+const (
+	AgentStateRunning   AgentNodeState = "running"
+	AgentStateWaiting   AgentNodeState = "waiting"
+	AgentStateCompleted AgentNodeState = "completed"
+	AgentStateFailed    AgentNodeState = "failed"
+	AgentStateStopped   AgentNodeState = "stopped"
+	AgentStateKilled    AgentNodeState = "killed"
+	// AgentStateEnded：记录停在运行或等待，但跑它的进程已经没了，结局不明。
+	AgentStateEnded AgentNodeState = "ended"
+	// AgentStateUnknown 是认不出的状态码（核心以后加的）：不算进行中，字照原样。
+	AgentStateUnknown AgentNodeState = "unknown"
+)
+
+// Ongoing 报告节点自己还没完：在跑或在等（等子代理、等工作板）。
+func (s AgentNodeState) Ongoing() bool { return s == AgentStateRunning || s == AgentStateWaiting }
+
+// Interrupted 报告节点没做完就被停止或终止。
+func (s AgentNodeState) Interrupted() bool { return s == AgentStateStopped || s == AgentStateKilled }
+
+// agentNodeState 归并展示态：已完成或已失败的保留原结局，其余被结束的归入 AgentStateKilled；live 为假时没有在跑的节点。
+func agentNodeState(status string, killed, live bool) AgentNodeState {
+	s := AgentNodeState(strings.ToLower(strings.TrimSpace(status)))
+	switch {
+	case s == AgentStateCompleted || s == AgentStateFailed:
+		return s
+	case killed:
+		return AgentStateKilled
+	case s == AgentStateStopped || s == AgentStateKilled:
+		return s
+	case !s.Ongoing():
+		return AgentStateUnknown
+	case !live:
+		return AgentStateEnded
+	}
+	return s
+}
+
+// AgentTreeBoardNode 是执行树看板中的单个节点视图，补充阶段种类、展示态与归并告警严重度。
 type AgentTreeBoardNode struct {
 	coreapi.AgentTreeNode
-	StageKind  string `json:"stageKind,omitempty"` // coordinator | l0 | improve | worker
-	Terminated bool   `json:"terminated,omitempty"`
-	// BranchActive 标记整棵根子树，父子始终同组；单个节点的状态仍读 Status。
+	StageKind string         `json:"stageKind,omitempty"` // coordinator | l0 | improve | worker
+	State     AgentNodeState `json:"state"`
+	// BranchActive 标记整棵根子树，父子始终同组；单个节点的状态读 State。
 	BranchActive  bool   `json:"branchActive,omitempty"`
 	AlertSeverity string `json:"alertSeverity,omitempty"`
 	DurationMs    int64  `json:"durationMs,omitempty"`
@@ -178,11 +218,31 @@ func AgentTreeRootsNewestFirst(s *coreapi.AgentTreeState) []coreapi.AgentTreeRoo
 // AgentTreeRootOngoing 报告根节点这一摊活还没完：进程在、没被结束、根节点在跑或在等（等子代理、等工作板）。
 // 面板按此分为进行中和已结束两组。
 func AgentTreeRootOngoing(r coreapi.AgentTreeRootSummary, processAlive bool) bool {
-	return processAlive && agentNodeOngoing(r.Status, r.Killed)
+	return agentNodeState(r.Status, r.Killed, processAlive).Ongoing()
 }
 
-func agentNodeOngoing(status string, killed bool) bool {
-	return !killed && (status == sessionproto.AgentNodeRunning || status == sessionproto.AgentNodeWaiting)
+// AgentTreeRootNode 把根节点摘要投影成看板节点，根节点列表与看板共用同一套状态、色码和文字。
+func AgentTreeRootNode(r coreapi.AgentTreeRootSummary, processAlive bool) AgentTreeBoardNode {
+	state := agentNodeState(r.Status, r.Killed, processAlive)
+	return AgentTreeBoardNode{
+		AgentTreeNode: coreapi.AgentTreeNode{
+			ID:          r.ID,
+			Depth:       1,
+			TypeName:    r.TypeName,
+			Role:        r.Role,
+			Label:       r.Label,
+			Model:       r.Model,
+			Status:      r.Status,
+			Killed:      r.Killed,
+			SwarmMember: r.Swarm,
+			StartedAt:   r.StartedAt,
+			UpdatedAt:   r.EndedAt,
+			Activity:    r.Activity,
+		},
+		StageKind:    BoostStageKindOf(r.TypeName),
+		State:        state,
+		BranchActive: state.Ongoing() || (processAlive && r.ActiveCount > 0),
+	}
 }
 
 // NonSwarmAgentTreeRoots 返回 conv.state.agent_tree 中除纯 /swarm 成员外的顶层根节点（新节点在前，旧节点在后）。
@@ -234,79 +294,26 @@ func agentTreeModeFromState(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState
 	return AgentTreeModeTree, ""
 }
 
-// normalizedAgentNodeStatus 把执行树节点一维状态码规范化为小写并归并 Killed 标记：
-// 已正常完成或已失败的节点保留原结局，其余被终止节点统一归入 AgentNodeKilled。
-func normalizedAgentNodeStatus(status string, killed bool) string {
-	norm := strings.ToLower(strings.TrimSpace(status))
-	if killed && norm != sessionproto.AgentNodeCompleted && norm != sessionproto.AgentNodeFailed {
-		return sessionproto.AgentNodeKilled
-	}
-	return norm
-}
-
-// effectiveAgentNodeStatus 返回用于出字的有效状态码，未触发 Killed 覆写时保留原串以便未知状态原样兜底。
-func effectiveAgentNodeStatus(status string, killed bool) string {
-	if norm := normalizedAgentNodeStatus(status, killed); norm == sessionproto.AgentNodeKilled {
-		return norm
-	}
-	return status
-}
-
-func agentNodeTone(status string, killed bool) (tone string, hollow bool) {
-	switch normalizedAgentNodeStatus(status, killed) {
-	case sessionproto.AgentNodeFailed:
-		return "error", false
-	case sessionproto.AgentNodeRunning:
-		return "running", false
-	case sessionproto.AgentNodeWaiting:
-		return "neutral", true
-	case sessionproto.AgentNodeCompleted:
-		return "success", false
-	case sessionproto.AgentNodeStopped, sessionproto.AgentNodeKilled:
-		return "disabled", false
-	default:
-		return "neutral", false
-	}
-}
-
-// AgentTreeRootStatusText 返回顶层根节点按含 Killed 归并后的有效状态出字。
-func AgentTreeRootStatusText(r coreapi.AgentTreeRootSummary, lang string) string {
-	return AgentTreeStatusText(effectiveAgentNodeStatus(r.Status, r.Killed), lang)
-}
-
-// AgentTreeRootTerminated 报告顶层根节点是否因被停止或被终止而中断。
-func AgentTreeRootTerminated(r coreapi.AgentTreeRootSummary) bool {
-	return isAgentNodeTerminated(r.Status, r.Killed)
-}
-
-// AgentTreeRootTone 返回顶层根节点的语义色码（失活的历史残留 running/waiting 归中性）。
-func AgentTreeRootTone(r coreapi.AgentTreeRootSummary, processAlive bool) (tone string, hollow bool) {
-	tone, hollow = agentNodeTone(r.Status, r.Killed)
-	if !AgentTreeRootOngoing(r, processAlive) && (tone == "running" || hollow) {
-		return "neutral", false
-	}
-	return tone, hollow
-}
-
-// AgentTreeStatusText 把执行树节点一维状态码转为界面语言 lang 的展示词。
-func AgentTreeStatusText(status, lang string) string {
+// Text 是展示态在界面语言 lang 里的说法；AgentStateUnknown 没有，用原始状态码。
+func (s AgentNodeState) Text(lang string) string {
 	msgs := locales.In(lang)
-	switch strings.ToLower(strings.TrimSpace(status)) {
-	case sessionproto.AgentNodeRunning:
+	switch s {
+	case AgentStateRunning:
 		return msgs.AgentTreeStatusRunning()
-	case sessionproto.AgentNodeWaiting:
+	case AgentStateWaiting:
 		return msgs.AgentTreeStatusWaiting()
-	case sessionproto.AgentNodeCompleted:
+	case AgentStateCompleted:
 		return msgs.AgentTreeStatusCompleted()
-	case sessionproto.AgentNodeFailed:
+	case AgentStateFailed:
 		return msgs.AgentTreeStatusFailed()
-	case sessionproto.AgentNodeStopped:
+	case AgentStateStopped:
 		return msgs.AgentTreeStatusStopped()
-	case sessionproto.AgentNodeKilled:
+	case AgentStateKilled:
 		return msgs.AgentTreeStatusKilled()
-	default:
-		return status
+	case AgentStateEnded:
+		return msgs.AgentTreeStatusEnded()
 	}
+	return ""
 }
 
 // AgentTreeStageLabel 返回 /boost 阶段种类按界面语言 lang 本地化的短标题。
@@ -375,12 +382,24 @@ func AgentTreeTitle(mode, boostKind, fallbackTitle, lang string) string {
 	return msgs.AgentTreeDefaultTitle()
 }
 
-// DisplayStatusText 返回节点在卡片上展示的状态词：额度耗尽时优先说「额度用完」，否则按含 Killed 归并后的有效状态出字。
+// DisplayStatusText 返回节点在卡片上展示的状态词：额度耗尽时优先说「额度用完」，否则按展示态出字，认不出的状态码照原样。
 func (n AgentTreeBoardNode) DisplayStatusText(lang string) string {
 	if n.AlertSeverity == SwarmAlertSeverityWarning {
 		return locales.In(lang).SwarmMemberOutOfQuota()
 	}
-	return AgentTreeStatusText(effectiveAgentNodeStatus(n.Status, n.Killed), lang)
+	return cmp.Or(n.State.Text(lang), strings.TrimSpace(n.Status))
+}
+
+// GroupStatusText 返回节点列在「进行中 / 已结束」分组里时行尾的状态词，组名已经说了的留空：
+// 告警、出错与中断始终写明；进行中的组（activeGroup）里另写等待中的，以及夹在子树里已经完成的和认不出的。
+func (n AgentTreeBoardNode) GroupStatusText(activeGroup bool, lang string) string {
+	tone := n.Tone()
+	switch {
+	case tone == "error" || tone == "warning" || n.State.Interrupted():
+	case n.State == AgentStateRunning || n.State == AgentStateEnded || !activeGroup:
+		return ""
+	}
+	return n.DisplayStatusText(lang)
 }
 
 // DisplayTitle 返回执行树节点展示的主名称（单行化）：优先角色，其次标签、类型名、节点 ID。
@@ -416,20 +435,26 @@ func (n AgentTreeBoardNode) TitleParts(stageLabel string) (primary, tag, seconda
 	return primary, "", secondary
 }
 
-// Tone 返回执行树节点的统一语义色码（"error" | "warning" | "running" | "success" | "disabled" | "neutral"）及是否空心圆点。
-func (n AgentTreeBoardNode) Tone() (tone string, hollow bool) {
-	if n.AlertSeverity == SwarmAlertSeverityError {
-		return "error", false
+// Tone 返回执行树节点的语义色码（"error" | "warning" | "running" | "disabled" | "neutral"）；正常完成不单独着色。
+func (n AgentTreeBoardNode) Tone() string {
+	switch {
+	case n.AlertSeverity == SwarmAlertSeverityError:
+		return "error"
+	case n.AlertSeverity == SwarmAlertSeverityWarning:
+		return "warning"
+	case n.State == AgentStateFailed:
+		return "error"
+	case n.State == AgentStateRunning:
+		return "running"
+	case n.State.Interrupted():
+		return "disabled"
 	}
-	if n.AlertSeverity == SwarmAlertSeverityWarning {
-		return "warning", false
-	}
-	return agentNodeTone(n.Status, n.Killed)
+	return "neutral"
 }
 
 // DetailText 返回节点详情行：运行中优先当前动作，其次阶段摘要、失败原因与最后动作。
 func (n AgentTreeBoardNode) DetailText() string {
-	if normalizedAgentNodeStatus(n.Status, n.Killed) == sessionproto.AgentNodeRunning {
+	if n.State == AgentStateRunning {
 		if act := strings.TrimSpace(n.Activity); act != "" {
 			return act
 		}
@@ -456,7 +481,7 @@ func (n AgentTreeBoardNode) MetaLine(modelName, lang string) string {
 		parts = append(parts, msgs.AgentTreeNodeSteps(n.Steps))
 	}
 	// 进行中的行尾有实时计时，最近一次更新时的静态用时会与它冲突。
-	if n.DurationMs > 0 && !(n.BranchActive && agentNodeOngoing(n.Status, n.Killed)) {
+	if n.DurationMs > 0 && !n.State.Ongoing() {
 		parts = append(parts, tasks.FormatElapsedIn(lang, n.DurationMs))
 	}
 	if len(parts) == 0 && n.ToolUses > 0 {
@@ -747,6 +772,13 @@ func (b AgentTreeBoard) AlertText(a coreapi.AgentTreeAlert, lang string) string 
 	}, lang)
 }
 
+// HasSetback 报告有没有节点出错或被中断，这时要把副摘要行亮出来。
+func (b AgentTreeBoard) HasSetback() bool {
+	return b.AlertCount > 0 || slices.ContainsFunc(b.Nodes, func(n AgentTreeBoardNode) bool {
+		return n.State == AgentStateFailed || n.State.Interrupted()
+	})
+}
+
 // Subtitle 返回执行树看板顶栏副摘要行（按 lang 出字）。
 func (b AgentTreeBoard) Subtitle(lang string) string {
 	msgs := locales.In(lang)
@@ -755,14 +787,14 @@ func (b AgentTreeBoard) Subtitle(lang string) string {
 	}
 	var running, completed, failed, stopped int
 	for _, n := range b.Nodes {
-		switch normalizedAgentNodeStatus(n.Status, n.Killed) {
-		case sessionproto.AgentNodeRunning:
+		switch n.State {
+		case AgentStateRunning:
 			running++
-		case sessionproto.AgentNodeCompleted:
+		case AgentStateCompleted:
 			completed++
-		case sessionproto.AgentNodeFailed:
+		case AgentStateFailed:
 			failed++
-		case sessionproto.AgentNodeStopped, sessionproto.AgentNodeKilled:
+		case AgentStateStopped, AgentStateKilled:
 			stopped++
 		}
 	}
@@ -819,26 +851,9 @@ func AgentTreeBoardFromRoots(s *coreapi.AgentTreeState, roots []coreapi.AgentTre
 	}
 	nodes := make([]AgentTreeBoardNode, 0, len(roots))
 	for i, r := range roots {
-		nodes = append(nodes, AgentTreeBoardNode{
-			AgentTreeNode: coreapi.AgentTreeNode{
-				ID:          r.ID,
-				Depth:       1,
-				TypeName:    r.TypeName,
-				Role:        r.Role,
-				Label:       r.Label,
-				Model:       r.Model,
-				Status:      r.Status,
-				Killed:      r.Killed,
-				SwarmMember: r.Swarm,
-				StartedAt:   r.StartedAt,
-				UpdatedAt:   r.EndedAt,
-				Activity:    r.Activity,
-			},
-			StageKind:    BoostStageKindOf(r.TypeName),
-			Terminated:   isAgentNodeTerminated(r.Status, r.Killed),
-			BranchActive: AgentTreeRootOngoing(r, processAlive) || (processAlive && r.ActiveCount > 0),
-			chronOrder:   len(roots) - i,
-		})
+		n := AgentTreeRootNode(r, processAlive)
+		n.chronOrder = len(roots) - i
+		nodes = append(nodes, n)
 	}
 	activeCount := 0
 	if processAlive {
@@ -880,6 +895,7 @@ func (c *Conversation) applyAgentTree(line []byte) bool {
 	source, workflows := splitAgentTreePush(push)
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	source.live = c.state.sessionAlive()
 	tree := c.followAgentTreeLocked(source)
 	workflow := c.followWorkflowsLocked(workflows)
 	return tree || workflow
@@ -907,6 +923,8 @@ type agentTreeSource struct {
 	push coreapi.AgentTreePush // Nodes 里已去掉工作流和它派出的子代理
 	// hadNodes：推送里原来有节点，这时只留和看板节点有关的消息。
 	hadNodes bool
+	// live：会话有进程在跑（见 State.sessionAlive），没有时停在运行或等待的节点都算已结束。
+	live bool
 }
 
 func splitAgentTreePush(push coreapi.AgentTreePush) (agentTreeSource, []sessionproto.WorkflowNodes) {
@@ -925,18 +943,13 @@ func splitAgentTreePush(push coreapi.AgentTreePush) (agentTreeSource, []sessionp
 	return agentTreeSource{push: push, hadNodes: hadNodes}, workflows
 }
 
-// ProjectAgentTree 无状态地将核心下发的通用 AgentTreePush 投影为看板视图：
+// board 无状态地把推送投影为看板视图：
 // 自动识别 DeepCoder / DeepInvestigator 节点并按协调者与重入轮次分组产出流水线视图；
 // 仅当最新顶层节点属于 /boost 流水线时顶栏采用 boost 模式，其余普通子代理仍保留在 Nodes 中供混合展示。
-func ProjectAgentTree(push coreapi.AgentTreePush, rev int) AgentTreeBoard {
-	source, _ := splitAgentTreePush(push)
-	return source.board(rev)
-}
-
 func (s agentTreeSource) board(rev int) AgentTreeBoard {
 	push := s.push
 	alerts, alertSevByNode := projectAgentTreeAlerts(push.Alerts)
-	nodes, nodeMap := projectAgentTreeNodes(push.Nodes, alertSevByNode)
+	nodes, nodeMap := projectAgentTreeNodes(push.Nodes, alertSevByNode, s.live)
 	msgs := projectAgentTreeMessages(push.Messages, nodeMap, s.hadNodes)
 	pipelines := buildBoostPipelines(nodes)
 	activeCount := countActiveBoardNodes(nodes)
@@ -968,11 +981,6 @@ func (s agentTreeSource) board(rev int) AgentTreeBoard {
 	return board
 }
 
-func isAgentNodeTerminated(status string, killed bool) bool {
-	eff := normalizedAgentNodeStatus(status, killed)
-	return eff == sessionproto.AgentNodeKilled || eff == sessionproto.AgentNodeStopped
-}
-
 func projectAgentTreeAlerts(raw []coreapi.AgentTreeAlert) ([]AgentTreeBoardAlert, map[string]string) {
 	sevByNode := map[string]string{}
 	alerts := make([]AgentTreeBoardAlert, 0, len(raw))
@@ -989,7 +997,7 @@ func projectAgentTreeAlerts(raw []coreapi.AgentTreeAlert) ([]AgentTreeBoardAlert
 	return alerts, sevByNode
 }
 
-func projectAgentTreeNodes(raw []coreapi.AgentTreeNode, alertSevByNode map[string]string) ([]AgentTreeBoardNode, map[string]AgentTreeBoardNode) {
+func projectAgentTreeNodes(raw []coreapi.AgentTreeNode, alertSevByNode map[string]string, live bool) ([]AgentTreeBoardNode, map[string]AgentTreeBoardNode) {
 	nonSwarmNodes := filterBoardNodes(raw)
 	nodes := make([]AgentTreeBoardNode, 0, len(nonSwarmNodes))
 	nodeMap := make(map[string]AgentTreeBoardNode, len(nonSwarmNodes))
@@ -1005,7 +1013,7 @@ func projectAgentTreeNodes(raw []coreapi.AgentTreeNode, alertSevByNode map[strin
 		bn := AgentTreeBoardNode{
 			AgentTreeNode: n,
 			StageKind:     BoostStageKindOf(n.TypeName),
-			Terminated:    isAgentNodeTerminated(n.Status, n.Killed),
+			State:         agentNodeState(n.Status, n.Killed, live),
 			AlertSeverity: sev,
 			DurationMs:    dur,
 			chronOrder:    i + 1,
@@ -1019,7 +1027,7 @@ func projectAgentTreeNodes(raw []coreapi.AgentTreeNode, alertSevByNode map[strin
 func orderAgentTreeNodes(nodes []AgentTreeBoardNode) []AgentTreeBoardNode {
 	if len(nodes) <= 1 {
 		if len(nodes) == 1 {
-			nodes[0].BranchActive = agentNodeOngoing(nodes[0].Status, nodes[0].Killed)
+			nodes[0].BranchActive = nodes[0].State.Ongoing()
 		}
 		return nodes
 	}
@@ -1042,7 +1050,7 @@ func orderAgentTreeNodes(nodes []AgentTreeBoardNode) []AgentTreeBoardNode {
 		visit(root)
 		branch := out[start:]
 		if slices.ContainsFunc(branch, func(n AgentTreeBoardNode) bool {
-			return agentNodeOngoing(n.Status, n.Killed)
+			return n.State.Ongoing()
 		}) {
 			for i := range branch {
 				branch[i].BranchActive = true
@@ -1144,7 +1152,7 @@ func messageHitsNodes(m coreapi.AgentTreeMessage, nodeMap map[string]AgentTreeBo
 func countActiveBoardNodes(nodes []AgentTreeBoardNode) int {
 	n := 0
 	for _, node := range nodes {
-		if node.Status == sessionproto.AgentNodeRunning && !node.Killed {
+		if node.State == AgentStateRunning {
 			n++
 		}
 	}

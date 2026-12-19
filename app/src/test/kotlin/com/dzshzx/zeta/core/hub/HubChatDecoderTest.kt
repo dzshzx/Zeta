@@ -773,7 +773,7 @@ class HubChatDecoderTest {
                         """{"conv_id":"r1/w1","backend":"r1","key":"c1","title":"新对话","untitled":true,"connected":true,"active_tasks":3,"watched_rev":7,"background":{"active":true,"running":3,"rest":3,"total":5,"hasEntries":true,"agentsOnly":false,"tone":"warning","activity":"初版实现 · 运行测试"},""" +
                             """"agent_tree":{"mode":"boost","boostKind":"coding","title":"深度编码","hasNonSwarm":true,""" +
                             """"totalNodes":4,"activeCount":2,"alertCount":1,"activeLabel":"初版实现","activeAction":"运行测试",""" +
-                            """"roots":[{"id":"n-root","typeName":"DeepCoder","role":"DeepCoder","status":"running","activity":"运行测试","activeCount":2,"startedAt":1767225600000,"statusText":"运行中","tone":"running","stageKind":"coordinator"},{"id":"n-done","status":"running","killed":true,"endedAt":1767225601000,"statusText":"已终止","tone":"disabled","terminated":true}],""" +
+                            """"roots":[{"id":"n-root","typeName":"DeepCoder","role":"DeepCoder","status":"running","ongoing":true,"activity":"运行测试","activeCount":2,"startedAt":1767225600000,"statusText":"运行中","tone":"running","stageKind":"coordinator"},{"id":"n-done","status":"running","killed":true,"endedAt":1767225601000,"statusText":"已终止","groupStatusText":"已终止","tone":"disabled"}],""" +
                             """"entry":{"title":"深度编码","primaryRootTitle":"DeepCoder","running":true,""" +
                             """"activeDetail":"初版实现 · 运行测试","idleDetail":"DeepCoder",""" +
                             """"entrySummary":"共 4 个节点 · 初版实现 · 运行测试","entryEndText":"1 条告警","entryEndTone":"warning"},""" +
@@ -808,12 +808,12 @@ class HubChatDecoderTest {
         assertEquals(1, tree.alertCount)
         assertEquals("n-root", tree.roots.first().id)
         assertEquals("running", tree.roots.first().tone)
-        assertFalse(tree.roots.first().terminated)
+        assertTrue(tree.roots.first().ongoing)
         assertEquals(0L, tree.roots.first().endedAt)
         assertEquals(1767225601000L, tree.roots.last().endedAt)
         assertEquals("已终止", tree.roots.last().statusText)
         assertEquals("disabled", tree.roots.last().tone)
-        assertTrue(tree.roots.last().terminated)
+        assertEquals("已终止", tree.roots.last().groupStatusText)
         assertEquals(true, tree.entry?.running)
         assertEquals("运行测试", tree.roots.first().activity)
         assertEquals(2, tree.roots.first().activeCount)
@@ -848,10 +848,10 @@ class HubChatDecoderTest {
         val pageObj =
             ZetaHubProtocol.parseObject(
                 """{"watched":true,"loaded":true,"rev":2,"sessionId":"s1","mode":"boost","boostKind":"coding","title":"深度编码",""" +
-                    """"subtitle":"1 运行中 · 1 已完成","totalNodes":2,"activeCount":1,"alertCount":1,"totalMessages":1,""" +
+                    """"subtitle":"1 运行中 · 1 已完成","totalNodes":2,"activeCount":1,"alertCount":1,"totalMessages":1,"setback":true,""" +
                     """"filterChoices":[{"id":"n1","label":"协调调度"},{"id":"n2","label":"初版实现"}],""" +
                     """"nodes":[{"id":"n1","depth":1,"typeName":"DeepCoder","role":"协调者","displayTitle":"协调者","detailText":"调度中","metaLine":"Gemini 3 Pro · 5 步 · 12 秒","model":"gemini-3-pro","modelName":"Gemini 3 Pro",""" +
-                    """"status":"running","statusText":"运行中","displayStatusText":"运行中","stageKind":"coordinator","stageLabel":"协调调度","steps":5,"durationMs":12000}],""" +
+                    """"status":"waiting","displayStatusText":"等待中","groupStatusText":"等待中","ongoing":true,"waiting":true,"branchActive":true,"stageKind":"coordinator","stageLabel":"协调调度","steps":5,"durationMs":12000}],""" +
                     """"pipelines":[{"kind":"coding","title":"深度编码","coordinator":{"id":"n1","displayTitle":"协调者","status":"running","statusText":"运行中","displayStatusText":"运行中"},""" +
                     """"rounds":[{"index":1,"label":"第 1 轮","stages":[{"id":"n2","parentId":"n1","depth":2,"displayTitle":"初版实现","status":"completed","statusText":"已完成","displayStatusText":"已完成","stageKind":"l0","stageLabel":"初版实现"}]}]}],""" +
                     """"messages":[{"id":"m1","nodeId":"n1","fromId":"n2","fromLabel":"初版实现","toId":"n1","toLabel":"协调者","kind":"report","kindText":"汇报","preview":"摘要","truncated":true,"shortTime":"21:35"}],""" +
@@ -862,7 +862,11 @@ class HubChatDecoderTest {
         assertEquals("boost", page.mode)
         assertEquals(listOf("协调调度", "初版实现"), page.filterChoices.map { it.label })
         assertEquals("协调者", page.nodes.single().displayTitle)
-        assertEquals("调度中", page.nodes.single().detailText)
+        assertTrue(page.setback)
+        val node = page.nodes.single()
+        assertTrue(node.branchActive && node.ongoing && node.waiting)
+        assertEquals("等待中", node.groupStatusText)
+        assertEquals("调度中", node.detailText)
         assertEquals("Gemini 3 Pro · 5 步 · 12 秒", page.nodes.single().metaLine)
         assertEquals(1, page.pipelines.size)
         assertEquals("第 1 轮", page.pipelines.single().rounds.single().label)

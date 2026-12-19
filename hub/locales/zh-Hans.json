@@ -1548,6 +1548,10 @@
   "@agentTreeStatusCompleted": {
     "description": "执行树节点状态：正常完成。"
   },
+  "agentTreeStatusEnded": "已结束",
+  "@agentTreeStatusEnded": {
+    "description": "执行树节点状态：记录停在运行或等待，但进程已经没了。"
+  },
   "agentTreeStatusFailed": "出错",
   "@agentTreeStatusFailed": {
     "description": "执行树节点状态：执行报错。"

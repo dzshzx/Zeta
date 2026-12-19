@@ -234,6 +234,9 @@ func (s State) CanEnd() bool {
 	return s.Process || (s.Blocked && !shared)
 }
 
+// sessionAlive 报告会话有没有进程在跑，不论是 Zeta 的还是别处的（终端、共享服务）。执行树看板据此认节点是不是还在动。
+func (s State) sessionAlive() bool { return s.Process || s.Blocked }
+
 // HasRunningWork 报告对话是否正在进行（回答中、等待确认/提问、存在运行中的后台任务、执行树节点或协同工作板工作中成员）。
 func (s State) HasRunningWork() bool {
 	return s.Busy || len(s.Prompts) > 0 || s.ActiveBackgroundCount() > 0 || (s.Swarm != nil && s.Swarm.WorkingCount > 0)

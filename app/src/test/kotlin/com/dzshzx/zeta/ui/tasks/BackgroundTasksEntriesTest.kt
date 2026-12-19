@@ -40,8 +40,8 @@ class BackgroundTasksEntriesTest : ComposeUiTest() {
             totalNodes = 2,
             roots =
                 listOf(
-                    ChatAgentTreeRoot(id = "a", status = "completed", statusText = "已完成"),
-                    ChatAgentTreeRoot(id = "b", status = "completed", statusText = "已完成"),
+                    ChatAgentTreeRoot(id = "a", statusText = "已完成"),
+                    ChatAgentTreeRoot(id = "b", statusText = "已完成"),
                 ),
             entry = AgentTreeEntrySummary(title = "多代理执行树", entrySummary = "共 2 个节点"),
         )
@@ -200,8 +200,7 @@ class BackgroundTasksEntriesTest : ComposeUiTest() {
                 id = "coord",
                 depth = 0,
                 displayTitle = "协调者",
-                status = "completed",
-                statusText = "已完成",
+                displayStatusText = "已完成",
                 branchActive = false,
             )
         val stage =
@@ -209,8 +208,8 @@ class BackgroundTasksEntriesTest : ComposeUiTest() {
                 id = "stage-1",
                 depth = 1,
                 displayTitle = "编码阶段",
-                status = "running",
-                statusText = "运行中",
+                ongoing = true,
+                displayStatusText = "运行中",
                 branchActive = true,
             )
         val board =
@@ -243,8 +242,7 @@ class BackgroundTasksEntriesTest : ComposeUiTest() {
                 id = "parent",
                 depth = 1,
                 displayTitle = "已交接任务",
-                status = "completed",
-                statusText = "已完成",
+                displayStatusText = "已完成",
                 branchActive = true,
             )
         val child =
@@ -253,8 +251,10 @@ class BackgroundTasksEntriesTest : ComposeUiTest() {
                 parentId = "parent",
                 depth = 2,
                 displayTitle = "等待反馈",
-                status = "waiting",
-                statusText = "等待中",
+                ongoing = true,
+                waiting = true,
+                groupStatusText = "等待中",
+                displayStatusText = "等待中",
                 branchActive = true,
                 detailText = "确认接口返回值",
                 startedAt = TestNow - 42_000L,
@@ -298,8 +298,7 @@ class BackgroundTasksEntriesTest : ComposeUiTest() {
             AgentTreeNode(
                 id = "finished",
                 displayTitle = "Audit startup",
-                status = "completed",
-                statusText = "Completed",
+                displayStatusText = "Completed",
                 updatedAt = TestNow - 120_000L,
             )
         val board =

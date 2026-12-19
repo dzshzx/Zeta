@@ -46,6 +46,16 @@ object TaskLabels {
             TaskState.Ended -> Strings.tasksStateEnded()
         }
 
+    /** 子代理任务列在「进行中 / 已结束」分组里时的行尾状态：组名已经说了的留空，只写正在停止、失败和已停止（规则同中枢的 `GroupStatusText`）。 */
+    fun groupState(task: BackgroundTask): String =
+        when (task.state) {
+            TaskState.Running -> if (task.stopping) Strings.tasksStopping() else ""
+            TaskState.Failed,
+            TaskState.Stopped -> state(task.state)
+            TaskState.Completed,
+            TaskState.Ended -> ""
+        }
+
     fun hasElapsed(task: BackgroundTask): Boolean =
         task.startedAt > 0L && (task.running || task.endedAt != null)
 

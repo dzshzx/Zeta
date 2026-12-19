@@ -224,8 +224,8 @@ func TestAgentTreePageGenericOrderAndFallback(t *testing.T) {
 	dc.pull(t, c)
 	roots := dc.state.ForegroundChat().AgentTree.Value.Roots
 	if len(roots) != 2 ||
-		roots[0].ID != "run-k" || roots[0].StatusText != "已终止" || roots[0].Tone != "disabled" || !roots[0].Terminated || roots[0].Ongoing ||
-		roots[1].ID != "done-k" || roots[1].StatusText != "已完成" || roots[1].Tone != "success" || roots[1].Terminated || roots[1].Ongoing {
+		roots[0].ID != "run-k" || roots[0].StatusText != "已终止" || roots[0].GroupStatusText != "已终止" || roots[0].Tone != "disabled" || roots[0].Ongoing ||
+		roots[1].ID != "done-k" || roots[1].StatusText != "已完成" || roots[1].GroupStatusText != "" || roots[1].Tone != "neutral" || roots[1].Ongoing {
 		t.Fatalf("移动端根节点 Killed 投影不对：%+v", roots)
 	}
 
@@ -238,8 +238,8 @@ func TestAgentTreePageGenericOrderAndFallback(t *testing.T) {
 	})
 	killedPage := call[AgentTreePage](t, c, "agent_tree", nil)
 	if len(killedPage.Nodes) != 2 ||
-		killedPage.Nodes[0].DisplayStatusText != "已终止" || killedPage.Nodes[0].Tone != "disabled" || !killedPage.Nodes[0].Terminated ||
-		killedPage.Nodes[1].DisplayStatusText != "已完成" || killedPage.Nodes[1].Tone != "success" || killedPage.Nodes[1].Terminated {
+		killedPage.Nodes[0].DisplayStatusText != "已终止" || killedPage.Nodes[0].GroupStatusText != "已终止" || killedPage.Nodes[0].Tone != "disabled" ||
+		killedPage.Nodes[1].DisplayStatusText != "已完成" || killedPage.Nodes[1].GroupStatusText != "" || killedPage.Nodes[1].Tone != "neutral" || !killedPage.Setback {
 		t.Fatalf("移动端看板节点 Killed 投影不对：%+v", killedPage.Nodes)
 	}
 }

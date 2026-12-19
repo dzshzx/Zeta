@@ -3,12 +3,10 @@ package chatpage
 import (
 	"cmp"
 	"context"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/hub/chat"
 	clientlocales "github.com/dzshzx/Zeta/hub/locales"
@@ -144,7 +142,7 @@ func (a *Page) agentTreePage(p *chatPane, v *agentTreeView) {
 			right = func() { widget.Badge(badge, widget.StatusRunning) }
 		}
 		var subtitle string
-		if !head.Loaded || head.Mode == chat.AgentTreeModeBoost || head.AlertCount > 0 || slices.ContainsFunc(head.Nodes, func(n chat.AgentTreeBoardNode) bool { return n.Status == sessionproto.AgentNodeFailed || n.Terminated }) {
+		if !head.Loaded || head.Mode == chat.AgentTreeModeBoost || head.HasSetback() {
 			subtitle = head.Subtitle(c.Locale())
 		}
 		widget.HeaderSubtitle(title, subtitle, func() { a.back(p) }, right)
@@ -272,14 +270,10 @@ func (a *Page) agentTreeNodesCard(p *chatPane, nodes []chat.AgentTreeBoardNode, 
 			ended++
 			continue
 		}
-		if n.Killed {
-			continue
+		if n.State.Ongoing() {
+			active++
 		}
-		switch n.Status {
-		case sessionproto.AgentNodeRunning:
-			active++
-		case sessionproto.AgentNodeWaiting:
-			active++
+		if n.State == chat.AgentStateWaiting {
 			waiting++
 		}
 	}
@@ -363,7 +357,7 @@ func agentTreeNodeLeft(n chat.AgentTreeBoardNode, primary, tag, secondary string
 	k := widget.Of()
 	lang := c.Locale()
 	nameColor := k.Text
-	if n.Terminated {
+	if n.State.Interrupted() {
 		nameColor = k.EndedText
 	}
 	ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
@@ -386,29 +380,19 @@ func agentTreeNodeLeft(n chat.AgentTreeBoardNode, primary, tag, secondary string
 }
 
 func agentNodeStatusAndTone(n chat.AgentTreeBoardNode, lang string) (status string, tone widget.StatusTone) {
-	raw, _ := n.Tone()
-	tone = agentTreeStatusTone(raw)
-	if tone == widget.StatusSuccess {
-		tone = widget.StatusNeutral
-	}
-	return n.DisplayStatusText(lang), tone
-}
-
-func agentNodeLiveTimer(n chat.AgentTreeBoardNode) bool {
-	return n.BranchActive && !n.Killed && (n.Status == sessionproto.AgentNodeRunning || n.Status == sessionproto.AgentNodeWaiting)
+	return n.DisplayStatusText(lang), agentTreeStatusTone(n.Tone())
 }
 
 func agentNodeGroupedSpec(n chat.AgentTreeBoardNode, lang string) (agentGroupedTrailingSpec, string) {
 	status, tone := agentNodeStatusAndTone(n, lang)
-	showInActive := n.Status == sessionproto.AgentNodeWaiting || n.Status == sessionproto.AgentNodeCompleted
 	ended := int64(0)
 	if !n.BranchActive {
 		ended = cmp.Or(n.UpdatedAt, n.TranscriptMtime)
 	}
 	return agentGroupedTrailingSpec{
-		status:    agentGroupedDisplayStatus(n.BranchActive, showInActive, n.Terminated, tone, status),
+		status:    n.GroupStatusText(n.BranchActive, lang),
 		tone:      tone,
-		liveTimer: agentNodeLiveTimer(n),
+		liveTimer: n.State.Ongoing(),
 		started:   n.StartedAt,
 		ended:     ended,
 	}, status
@@ -418,7 +402,7 @@ func (a *Page) agentTreeNodeRight(n chat.AgentTreeBoardNode, clickable bool) {
 	k := widget.Of()
 	lang := ui.Current().Locale()
 	status, tone := agentNodeStatusAndTone(n, lang)
-	live := agentNodeLiveTimer(n) && n.StartedAt > 0
+	live := n.State.Ongoing() && n.StartedAt > 0
 	if status == "" && !live && !clickable {
 		return
 	}
@@ -439,7 +423,7 @@ func (a *Page) agentTreeNodeRight(n chat.AgentTreeBoardNode, clickable bool) {
 }
 
 func agentTreeStageTagTone(n chat.AgentTreeBoardNode) widget.StatusTone {
-	if raw, _ := n.Tone(); raw == "running" {
+	if n.State == chat.AgentStateRunning {
 		return widget.StatusRunning
 	}
 	return widget.StatusNeutral

@@ -176,12 +176,12 @@ class TurnAlertsTest {
         val (rt, _) = newRuntime()
         rt.conversations.foreground = false
         val chat = rt.conversations.current
-        chat.core { it.copy(tasks = List(3) { i -> running(i) }) }
+        chat.core { it.copy(tasks = List(3) { i -> running(i) }, activeTasks = 3) }
         rt.platform.alerts.turnFinished(chat, stopped = false)
         assertNull("后台任务仍在跑，不另发完成通知", completedNotification())
         assertEquals("全应用最多 1 条通知", 1, allNotifications().size)
 
-        chat.core { it.copy(tasks = emptyList()) }
+        chat.core { it.copy(tasks = emptyList(), activeTasks = 0) }
         rt.platform.alerts.turnFinished(chat, stopped = false)
         assertEquals("已完成", text(completedNotification()))
         assertNotEquals("都做完了才响铃", "silent", completedNotification()!!.group)

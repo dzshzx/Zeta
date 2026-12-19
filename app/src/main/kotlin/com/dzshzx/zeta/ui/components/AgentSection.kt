@@ -59,57 +59,6 @@ internal fun AgentEmptyActiveNote(modifier: Modifier = Modifier) {
     )
 }
 
-/** 非「进行中 / 已结束」分组（如协同/阶段分组）的子代理行状态归一化： 保留中枢投影的状态词，仅处理失去活跃分支且未终止的残留 running/waiting。 */
-internal fun agentUngroupedRowStatus(
-    statusCode: String,
-    statusText: String,
-    ongoing: Boolean,
-    terminated: Boolean = false,
-    tone: StatusTone? = null,
-): String {
-    val code = statusCode.trim().lowercase()
-    if (tone == StatusTone.Error || tone == StatusTone.Warning || terminated) {
-        return statusText
-    }
-    if (!ongoing && (code == "running" || code == "waiting")) {
-        return Strings.tasksStateEnded()
-    }
-    return statusText
-}
-
-/**
- * 统一「进行中 / 已结束」分组内的子代理行状态显隐规则：
- * - 在「进行中」分组内（[activeGroup] = true）：去掉泛化「运行中 / 正在工作」兜底；保留等待中、正在停止、告警态，以及活跃子树内已完成的非运行子节点。
- * - 在「已结束」分组内（[activeGroup] = false）：去掉泛化「已结束」与「已完成」；仅保留异常/中断结局（失败、出错、已停止、已终止、告警）。
- */
-internal fun agentGroupedRowStatus(
-    activeGroup: Boolean,
-    statusCode: String,
-    statusText: String,
-    ongoing: Boolean = activeGroup,
-    stopping: Boolean = false,
-    terminated: Boolean = false,
-    tone: StatusTone? = null,
-): String {
-    val code = statusCode.trim().lowercase()
-    if (tone == StatusTone.Error || tone == StatusTone.Warning || terminated) {
-        return statusText
-    }
-    if (activeGroup) {
-        if (stopping) return Strings.tasksStopping()
-        if (code == "waiting") return Strings.agentTreeStatusWaiting()
-        if (!ongoing || (code.isNotEmpty() && code != "running")) return statusText
-        return ""
-    }
-    return when (code) {
-        "failed",
-        "error",
-        "stopped",
-        "killed" -> statusText
-        else -> ""
-    }
-}
-
 @Composable
 internal fun agentTimeText(startedAt: Long, endedAt: Long, active: Boolean): String {
     if (active) return if (startedAt > 0) formatElapsed(rememberNow() - startedAt) else ""

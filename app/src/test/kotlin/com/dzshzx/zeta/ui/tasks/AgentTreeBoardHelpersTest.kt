@@ -3,7 +3,10 @@ package com.dzshzx.zeta.ui.tasks
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
+import com.dzshzx.zeta.core.BackgroundTask
 import com.dzshzx.zeta.core.Conversation
+import com.dzshzx.zeta.core.TaskKind
+import com.dzshzx.zeta.core.TaskState
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.conv.AgentTreeEntrySummary
 import com.dzshzx.zeta.core.conv.ChatAgentTree
@@ -11,11 +14,9 @@ import com.dzshzx.zeta.core.conv.ChatAgentTreeRoot
 import com.dzshzx.zeta.core.conv.SwarmMember
 import com.dzshzx.zeta.core.conv.SwarmState
 import com.dzshzx.zeta.core.core
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.chat.buildLaneAgentSummary
-import com.dzshzx.zeta.ui.components.StatusTone
-import com.dzshzx.zeta.ui.components.agentGroupedRowStatus
-import com.dzshzx.zeta.ui.components.agentUngroupedRowStatus
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -57,7 +58,6 @@ class AgentTreeBoardHelpersTest {
                         ChatAgentTreeRoot(
                             id = "coord-1",
                             role = "DeepCoder",
-                            status = "running",
                         ),
                     ),
                 entry =
@@ -94,7 +94,6 @@ class AgentTreeBoardHelpersTest {
                 swarm = swarm,
             )
         }
-        assertEquals(0, conv.swarmWorkingCount)
         assertEquals(0, conv.backgroundTasks)
         assertNull(buildLaneAgentSummary(conv, hasScreen = false, screenAsleep = false))
         assertFalse(
@@ -103,59 +102,27 @@ class AgentTreeBoardHelpersTest {
     }
 
     @Test
-    fun agentRowStatusFollowsHubTerminatedAndDisplayStatusWithoutKilledOverride() {
-        assertEquals(
-            "已终止",
-            agentGroupedRowStatus(
-                activeGroup = false,
-                statusCode = "running",
-                statusText = "已终止",
-                ongoing = false,
-                terminated = true,
-                tone = StatusTone.Disabled,
-            ),
-        )
-        assertEquals(
-            "已终止",
-            agentUngroupedRowStatus(
-                statusCode = "running",
-                statusText = "已终止",
-                ongoing = false,
-                terminated = true,
-                tone = StatusTone.Disabled,
-            ),
-        )
-        assertEquals(
-            "",
-            agentGroupedRowStatus(
-                activeGroup = false,
-                statusCode = "completed",
-                statusText = "已完成",
-                ongoing = false,
-                terminated = false,
-                tone = StatusTone.Success,
-            ),
-        )
-        assertEquals(
-            "已完成",
-            agentUngroupedRowStatus(
-                statusCode = "completed",
-                statusText = "已完成",
-                ongoing = false,
-                terminated = false,
-                tone = StatusTone.Success,
-            ),
-        )
-        assertEquals(
-            "出错",
-            agentGroupedRowStatus(
-                activeGroup = false,
-                statusCode = "failed",
-                statusText = "出错",
-                ongoing = false,
-                terminated = false,
-                tone = StatusTone.Error,
-            ),
-        )
+    fun groupedAgentTaskOnlySaysWhatTheGroupDoesNot() {
+        fun said(state: TaskState, stopping: Boolean = false) =
+            TaskLabels.groupState(
+                BackgroundTask(
+                    id = "t",
+                    type = "local_agent",
+                    kind = TaskKind.Agent,
+                    description = "审查",
+                    command = null,
+                    agentType = null,
+                    toolUseId = null,
+                    startedAt = 1_000L,
+                    state = state,
+                    stopping = stopping,
+                ),
+            )
+        assertEquals("", said(TaskState.Running))
+        assertEquals(Strings.tasksStopping(), said(TaskState.Running, stopping = true))
+        assertEquals("", said(TaskState.Completed))
+        assertEquals("", said(TaskState.Ended))
+        assertEquals(Strings.tasksStateFailed(), said(TaskState.Failed))
+        assertEquals(Strings.tasksStateStopped(), said(TaskState.Stopped))
     }
 }

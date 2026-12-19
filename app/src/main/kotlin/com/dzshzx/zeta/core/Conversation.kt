@@ -182,22 +182,9 @@ class Conversation(
     val busy: Boolean
         get() = !slots.released && (slots.busyCore || slots.sending || slots.turnRunning)
 
-    /** 协同工作板里正在工作的成员数（无存活进程时为 0）。 */
-    val swarmWorkingCount: Int
-        get() = if (slots.released || !slots.process) 0 else slots.swarm?.workingCount ?: 0
-
-    /** 还在跑的后台任务数（优先使用中枢去重后的活跃任务数）。 */
+    /** 还在跑的后台任务数（中枢去重后的活跃任务数）。 */
     val backgroundTasks: Int
-        get() =
-            if (slots.released) 0
-            else
-                dedupActiveTasks(
-                    activeTasks = slots.activeTasks,
-                    process = slots.process,
-                    tasks = slots.tasks,
-                    swarm = slots.swarm,
-                    agentTree = slots.agentTree,
-                )
+        get() = if (slots.released) 0 else slots.activeTasks
 
     /** 中枢算好的「后台与多代理」状态；释放后为空状态。 */
     val background: BackgroundStatus
