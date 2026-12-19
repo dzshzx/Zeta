@@ -33,6 +33,54 @@ func AgyElements() []AgyElement {
 	return out
 }
 
+// ParseGeminiElement 解析 Gemini 元素模型 ID（支持 gemini-<element>、gemini-<ver>-<element> 与可选 -tiered 后缀，大小写不敏感）。
+// version 返回解析出的版本号段（无版本号时为空串）；版本号须由数字与非首尾、非连续小数点组成（如 4、4.1）；非元素模型（如 gemini-3.8-flash、gemini-4-pro）返回 false。
+func ParseGeminiElement(id string) (el AgyElement, version string, tiered, ok bool) {
+	s := strings.ToLower(strings.TrimSpace(id))
+	rest, cut := strings.CutPrefix(s, "gemini-")
+	if !cut || rest == "" {
+		return AgyElement{}, "", false, false
+	}
+	if base, cutTier := strings.CutSuffix(rest, "-tiered"); cutTier {
+		tiered = true
+		rest = base
+	}
+	if found, exists := agyElements[rest]; exists {
+		return found, "", tiered, true
+	}
+	ver, tail, hasDash := strings.Cut(rest, "-")
+	if !hasDash || !isGeminiVersionSegment(ver) {
+		return AgyElement{}, "", false, false
+	}
+	found, exists := agyElements[tail]
+	if !exists {
+		return AgyElement{}, "", false, false
+	}
+	return found, ver, tiered, true
+}
+
+func isGeminiVersionSegment(s string) bool {
+	if s == "" || s[0] == '.' || s[len(s)-1] == '.' {
+		return false
+	}
+	prevDot := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == '.' {
+			if prevDot {
+				return false
+			}
+			prevDot = true
+			continue
+		}
+		if c < '0' || c > '9' {
+			return false
+		}
+		prevDot = false
+	}
+	return true
+}
+
 // HasAgyElementToken 报告模型字符串 s（按空白、连字符、下划线、斜杠、点号、冒号与括号切分后的独立词元）是否命中已知 Antigravity 元素名。
 func HasAgyElementToken(s string) bool {
 	lower := strings.ToLower(strings.TrimSpace(s))

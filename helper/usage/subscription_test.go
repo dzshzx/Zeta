@@ -4,6 +4,8 @@ import (
 	"math"
 	"testing"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 func TestNormalizeModelAndKeys(t *testing.T) {
@@ -101,9 +103,9 @@ func TestAgyCarbonEffectiveDateAndMultipliers(t *testing.T) {
 	before := time.Date(2026, 11, 30, 23, 59, 59, 0, time.UTC)
 	after := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 
-	// Carbon: 2026-11-30 为 1.5x，2026-12-01 起为 3x（含 Orchestrator (Carbon)）
+	// Carbon: 2026-11-30 为 1.5x，2026-12-01 起为 3x（含 -tiered 与 Orchestrator (Carbon)）
 	baseCarbon := (1_000_000*4.0 + 1_000_000*0.20 + 100_000*20.0) / 1e6
-	for _, model := range []string{"gemini-4-carbon-high", "gemini-pro-orchestrator", "Orchestrator (Carbon)"} {
+	for _, model := range []string{"gemini-4-carbon-high", "gemini-4-carbon-tiered-high", "carbon-tiered", "gemini-pro-orchestrator", "Orchestrator (Carbon)"} {
 		gotBefore, ok := EstimateSubscriptionCost("agy", model, "standard", toks, before, false)
 		if !ok || math.Abs(gotBefore-baseCarbon*1.5) > 1e-12 {
 			t.Fatalf("%s before = %v (ok=%v), want %v", model, gotBefore, ok, baseCarbon*1.5)
@@ -120,17 +122,57 @@ func TestAgyCarbonEffectiveDateAndMultipliers(t *testing.T) {
 	if !ok || math.Abs(gotNeon-wantNeon) > 1e-12 {
 		t.Fatalf("Neon = %v (ok=%v), want %v", gotNeon, ok, wantNeon)
 	}
-	wantHydrogen := (1_000_000*1.5 + 1_000_000*0.075 + 100_000*7.5) / 1e6
+	wantMidTier := (1_000_000*1.5 + 1_000_000*0.075 + 100_000*7.5) / 1e6
 	for _, model := range []string{
-		"gemini-helium", "gemini-helium-xhigh", "gemini-helium-tiered-high", "gemini-helium-tiered-xhigh",
-		"helium-tiered", "gemini-4-helium-high", "gemini-4-helium-tiered-xhigh",
+		"gemini-helium", "gemini-helium-tiered-xhigh", "helium-tiered",
+		"gemini-4-helium-high", "gemini-4-helium-tiered-xhigh",
 		"gemini-pro-orchestrator-helium", "Orchestrator (Helium)",
-		"gemini-4-hydrogen", "gemini-4-hydrogen-tiered-high", "hydrogen-tiered", "gemini-flash-worker-agy", "flash-worker",
+		"gemini-4-hydrogen", "gemini-4-hydrogen-tiered-high", "hydrogen-tiered",
+		"gemini-pro-orchestrator-hydrogen", "gemini-flash-worker-agy", "flash-worker",
 	} {
 		got, ok := EstimateSubscriptionCost("agy", model, "standard", toks, after, false)
-		if !ok || math.Abs(got-wantHydrogen) > 1e-12 {
-			t.Fatalf("%s = %v (ok=%v), want %v", model, got, ok, wantHydrogen)
+		if !ok || math.Abs(got-wantMidTier) > 1e-12 {
+			t.Fatalf("%s = %v (ok=%v), want %v", model, got, ok, wantMidTier)
 		}
+	}
+
+	// 守卫：sessionproto.AgyElements() 中的每个元素都必须能查到本体、-tiered 与 Orchestrator 基础单价及一致的订阅倍率
+	for _, el := range sessionproto.AgyElements() {
+		canonical, ok := agyElementBaseModel[el.Key]
+		if !ok {
+			t.Fatalf("AgyElement %q 缺少 agyElementBaseModel 映射", el.Key)
+		}
+		basePrice, ok := LookupBasePrice("agy", canonical, after)
+		if !ok {
+			t.Fatalf("AgyElement %q (%s) 缺少基础单价", el.Key, canonical)
+		}
+		baseRule := SubscriptionRuleFor("agy", canonical, "standard", after)
+		for _, variant := range []string{canonical + "-tiered", el.Key + "-tiered", "Orchestrator (" + el.Name + ")"} {
+			if got, ok := LookupBasePrice("agy", variant, after); !ok || got != basePrice {
+				t.Fatalf("AgyElement %q 变体 %q 单价 = (%+v, %v), want (%+v, true)", el.Key, variant, got, ok, basePrice)
+			}
+			if gotRule := SubscriptionRuleFor("agy", variant, "standard", after); gotRule.ModelFactor != baseRule.ModelFactor {
+				t.Fatalf("AgyElement %q 变体 %q 倍率 = %v, want %v", el.Key, variant, gotRule.ModelFactor, baseRule.ModelFactor)
+			}
+		}
+	}
+
+	// 守卫：非元素模型的 -tiered、未知代际与非规范 Orchestrator 键不得误命中定价
+	for _, tc := range []struct{ tool, model string }{
+		{"codex", "gpt-6.2-astra-tiered"},
+		{"claude", "claude-sonnet-5-5-tiered"},
+		{"agy", "gemini-3.5-flash-lite-tiered"},
+		{"agy", "gemini-flash-worker-agy-tiered"},
+		{"agy", "gemini-5-helium"},
+		{"agy", "gemini-5-carbon"},
+		{"agy", "gemini-3.5-neon"},
+	} {
+		if _, ok := LookupBasePrice(tc.tool, tc.model, after); ok {
+			t.Errorf("LookupBasePrice(%q, %q) 不应命中", tc.tool, tc.model)
+		}
+	}
+	if _, ok := LookupBasePriceNormalized("gemini-pro-orchestrator-carbon", after); ok {
+		t.Error("LookupBasePriceNormalized(gemini-pro-orchestrator-carbon) 不应绕过规范键命中")
 	}
 
 	// agy 下 claude_gpt 池按 1x 计，不套用 Claude Code 订阅倍率

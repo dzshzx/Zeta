@@ -377,7 +377,6 @@ func TestEstimatedCostFollowsThePriceTable(t *testing.T) {
 		"gemini-4-neon-xhigh":            3,
 		"gemini-helium":                  1.5,
 		"gemini-helium-xhigh":            1.5,
-		"gemini-helium-tiered-high":      1.5,
 		"gemini-helium-tiered-xhigh":     1.5,
 		"gemini-4-helium-medium":         1.5,
 		"gemini-4-hydrogen-medium":       1.5,

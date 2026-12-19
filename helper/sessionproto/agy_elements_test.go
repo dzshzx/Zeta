@@ -30,6 +30,39 @@ func TestAgyElementLookupAndTokens(t *testing.T) {
 			t.Errorf("HasAgyElementToken(%q) = true, want false", s)
 		}
 	}
+
+	parseCases := []struct {
+		id         string
+		wantKey    string
+		wantVer    string
+		wantTiered bool
+		wantOK     bool
+	}{
+		{"gemini-helium", "helium", "", false, true},
+		{"gemini-helium-tiered", "helium", "", true, true},
+		{"Gemini-4-Helium", "helium", "4", false, true},
+		{"gemini-4-helium-tiered", "helium", "4", true, true},
+		{"gemini-4.5-hydrogen-tiered", "hydrogen", "4.5", true, true},
+		{"gemini-4-neon", "neon", "4", false, true},
+		{"gemini-3.8-flash", "", "", false, false},
+		{"gemini-4-pro", "", "", false, false},
+		{"gemini-pro-orchestrator-neon", "", "", false, false},
+		{"gemini-", "", "", false, false},
+		{"gemini--tiered", "", "", false, false},
+		{"gemini--helium", "", "", false, false},
+		{"gemini-.4-helium", "", "", false, false},
+		{"gemini-4.-helium", "", "", false, false},
+		{"gemini-4..1-helium", "", "", false, false},
+		{"gemini-helium-tiered-tiered", "", "", false, false},
+		{"gemini-4-helium-tiered-tiered", "", "", false, false},
+		{"gemini-tiered", "", "", false, false},
+	}
+	for _, tc := range parseCases {
+		el, ver, tiered, ok := ParseGeminiElement(tc.id)
+		if ok != tc.wantOK || ver != tc.wantVer || tiered != tc.wantTiered || el.Key != tc.wantKey {
+			t.Errorf("ParseGeminiElement(%q) = (%q, %q, %v, %v), want (%q, %q, %v, %v)", tc.id, el.Key, ver, tiered, ok, tc.wantKey, tc.wantVer, tc.wantTiered, tc.wantOK)
+		}
+	}
 }
 
 func TestOrchestratorPresetHelpers(t *testing.T) {

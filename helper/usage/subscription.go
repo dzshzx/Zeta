@@ -280,7 +280,7 @@ func agySubscriptionRule(norm, normTier string, at time.Time) SubscriptionRule {
 	if normTier == "fast" {
 		rule.TierFactor = 2.0
 	}
-	if norm == "gemini-4-carbon" || norm == "gemini-pro-orchestrator" {
+	if strings.TrimSuffix(norm, "-tiered") == "gemini-4-carbon" || norm == "gemini-pro-orchestrator" {
 		if !at.IsZero() && at.Before(agyCarbonIncreaseAt) {
 			rule.ModelFactor = 1.5
 		} else {

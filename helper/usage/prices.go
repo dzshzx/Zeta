@@ -109,20 +109,14 @@ var basePrices = map[string][]versionedPrice{
 	}}},
 	"claude-haiku-4-5": {{price: claudePrice(1.0, 0.10, 5.0)}},
 
-	// Gemini / Antigravity（输出价含思考 token，隐式缓存写入默认 1.25 倍；helium-tiered 按 Gemini Helium，hydrogen-tiered 与 flash-worker 基础单价按 Gemini 4 Hydrogen）
-	"gemini-4-carbon":                {{price: geminiPrice(4.0, 0.20, 20.0)}},
-	"gemini-4-argon":                 {{price: geminiPrice(4.0, 0.20, 20.0)}},
-	"gemini-4-neon":                  {{price: geminiPrice(3.0, 0.15, 15.0)}},
-	"gemini-helium":                  {{price: geminiPrice(1.5, 0.075, 7.5)}},
-	"gemini-helium-tiered":           {{price: geminiPrice(1.5, 0.075, 7.5)}},
-	"gemini-4-hydrogen":              {{price: geminiPrice(1.5, 0.075, 7.5)}},
-	"gemini-4-hydrogen-tiered":       {{price: geminiPrice(1.5, 0.075, 7.5)}},
-	"gemini-flash-worker-agy":        {{price: geminiPrice(1.5, 0.075, 7.5)}},
-	"gemini-3.5-flash-lite":          {{price: geminiPrice(0.30, 0.03, 2.50)}},
-	"gemini-pro-orchestrator":        {{price: geminiPrice(4.0, 0.20, 20.0)}},
-	"gemini-pro-orchestrator-argon":  {{price: geminiPrice(4.0, 0.20, 20.0)}},
-	"gemini-pro-orchestrator-neon":   {{price: geminiPrice(3.0, 0.15, 15.0)}},
-	"gemini-pro-orchestrator-helium": {{price: geminiPrice(1.5, 0.075, 7.5)}},
+	// Gemini / Antigravity（输出价含思考 token，隐式缓存写入默认 1.25 倍；-tiered 与 Orchestrator 预设按元素本体推导，flash-worker 按 Gemini 4 Hydrogen）
+	"gemini-4-carbon":         {{price: geminiPrice(4.0, 0.20, 20.0)}},
+	"gemini-4-argon":          {{price: geminiPrice(4.0, 0.20, 20.0)}},
+	"gemini-4-neon":           {{price: geminiPrice(3.0, 0.15, 15.0)}},
+	"gemini-helium":           {{price: geminiPrice(1.5, 0.075, 7.5)}},
+	"gemini-4-hydrogen":       {{price: geminiPrice(1.5, 0.075, 7.5)}},
+	"gemini-flash-worker-agy": {{price: geminiPrice(1.5, 0.075, 7.5)}},
+	"gemini-3.5-flash-lite":   {{price: geminiPrice(0.30, 0.03, 2.50)}},
 
 	// OpenAI / Codex（来源：https://developers.openai.com/api/docs/pricing.md）
 	// gpt-5.6-sol 已于 2026-12-02 下架，下架前价格按实测修正为 5 / 0.5 / 30（非旧促销价 4 / 0.4 / 20）。
@@ -173,15 +167,63 @@ var basePrices = map[string][]versionedPrice{
 	"o1-pro":            {{price: openaiPrice(150.0, 150.0, 600.0)}},
 }
 
+// agyElementBaseModel 记录 Antigravity 各元素在 basePrices 中的规范本体模型 ID。
+var agyElementBaseModel = map[string]string{
+	"carbon":   "gemini-4-carbon",
+	"argon":    "gemini-4-argon",
+	"neon":     "gemini-4-neon",
+	"helium":   "gemini-helium",
+	"hydrogen": "gemini-4-hydrogen",
+}
+
 var modelAliases = map[string]string{
 	"codex-auto-review":        "gpt-5.4",
 	"gpt-daybreak-blue-latest": "gpt-5.6-sol",
 	"gpt-daybreak-red-latest":  "gpt-5.6-cyber",
-	"helium-tiered":            "gemini-helium-tiered",
-	"gemini-4-helium":          "gemini-helium",
-	"gemini-4-helium-tiered":   "gemini-helium-tiered",
-	"hydrogen-tiered":          "gemini-4-hydrogen-tiered",
 	"flash-worker":             "gemini-flash-worker-agy",
+}
+
+func resolveAgyElementAlias(s string) (string, bool) {
+	if base, ok := strings.CutSuffix(s, "-tiered"); ok {
+		if canonical, found := agyElementBaseModel[base]; found {
+			return canonical + "-tiered", true
+		}
+	}
+	// 计价侧仅放行无版本号与已核实的 4 代写法，避免未知代际（如 gemini-5-*）被静默借价并跳过 RepriceMissing。
+	if el, ver, tiered, ok := sessionproto.ParseGeminiElement(s); ok && (ver == "" || ver == "4") {
+		if canonical, found := agyElementBaseModel[el.Key]; found {
+			if tiered {
+				return canonical + "-tiered", true
+			}
+			return canonical, true
+		}
+	}
+	return "", false
+}
+
+func lookupBasePriceVersions(norm string) ([]versionedPrice, bool) {
+	if versions, ok := basePrices[norm]; ok && len(versions) > 0 {
+		return versions, true
+	}
+	// 仅对已知 Antigravity 元素模型的规范本体 ID 回退 -tiered，避免非元素模型带 -tiered 被误判为有价。
+	if base, ok := strings.CutSuffix(norm, "-tiered"); ok {
+		if el, ver, tiered, ok := sessionproto.ParseGeminiElement(base); ok && !tiered && (ver == "" || ver == "4") && agyElementBaseModel[el.Key] == base {
+			if versions, ok := basePrices[base]; ok && len(versions) > 0 {
+				return versions, true
+			}
+		}
+	}
+	// Orchestrator 仅接受规范键（例如 gemini-pro-orchestrator 而非 gemini-pro-orchestrator-carbon），与 agySubscriptionRule 保持一致。
+	if normalized, ok := sessionproto.NormalizeOrchestratorModel(norm); ok && normalized == norm {
+		if el, ok := sessionproto.OrchestratorPresetElement(norm, ""); ok {
+			if canonical, found := agyElementBaseModel[el.Key]; found {
+				if versions, ok := basePrices[canonical]; ok && len(versions) > 0 {
+					return versions, true
+				}
+			}
+		}
+	}
+	return nil, false
 }
 
 func normTool(tool string) string {
@@ -256,29 +298,37 @@ func NormalizeModel(tool, model string) string {
 		if norm, ok := sessionproto.NormalizeOrchestratorModel(s); ok {
 			return norm, true
 		}
-		if _, ok := basePrices[s]; ok {
+		if canonical, ok := resolveAgyElementAlias(s); ok {
+			return canonical, true
+		}
+		if _, ok := lookupBasePriceVersions(s); ok {
 			return s, true
 		}
 		return "", false
 	}
+	resolveWithEffort := func(s string) (string, string, bool) {
+		if resolved, ok := resolveKnown(s); ok {
+			return resolved, s, true
+		}
+		s = stripEffortSuffix(s)
+		if resolved, ok := resolveKnown(s); ok {
+			return resolved, s, true
+		}
+		return "", s, false
+	}
 	name := collapseHyphens(stripped)
-	if resolved, ok := resolveKnown(name); ok {
+	resolved, next, ok := resolveWithEffort(name)
+	if ok {
 		return resolved
 	}
-	name = stripEffortSuffix(name)
-	if resolved, ok := resolveKnown(name); ok {
-		return resolved
-	}
+	name = next
 	if n := len(name); n >= 9 && name[n-1] >= '0' && name[n-1] <= '9' {
-		if trimmed := reTrailingDate.ReplaceAllString(name, ""); trimmed != "" {
-			name = trimmed
-		}
-		if resolved, ok := resolveKnown(name); ok {
-			return resolved
-		}
-		name = stripEffortSuffix(name)
-		if resolved, ok := resolveKnown(name); ok {
-			return resolved
+		if trimmed := reTrailingDate.ReplaceAllString(name, ""); trimmed != "" && trimmed != name {
+			resolved, next, ok = resolveWithEffort(trimmed)
+			if ok {
+				return resolved
+			}
+			name = next
 		}
 	}
 	return name
@@ -332,8 +382,8 @@ func LookupBasePrice(tool, model string, at time.Time) (ModelPrice, bool) {
 
 // LookupBasePriceNormalized 按已归一化的模型名查询时刻 at 生效的官方 API 基础单价；at 为零值时取最新版本。
 func LookupBasePriceNormalized(norm string, at time.Time) (ModelPrice, bool) {
-	versions, ok := basePrices[norm]
-	if !ok || len(versions) == 0 {
+	versions, ok := lookupBasePriceVersions(norm)
+	if !ok {
 		return ModelPrice{}, false
 	}
 	if at.IsZero() {
