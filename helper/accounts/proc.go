@@ -63,7 +63,7 @@ func InspectSessionProc(pid int, m SessionProcMatch) (Proc, bool) {
 func ServiceBinary(pid int, cli, home string) string {
 	if exe, err := os.Readlink("/proc/" + strconv.Itoa(pid) + "/exe"); err == nil {
 		exe = fsutil.TrimDeletedPath(exe)
-		if _, err := os.Stat(exe); err == nil {
+		if info, err := os.Stat(exe); err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
 			return exe
 		}
 	}

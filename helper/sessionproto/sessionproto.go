@@ -95,12 +95,15 @@ type Occupancy struct {
 	Local  bool   `json:"local,omitempty"`
 }
 
-// SharedNoteIn 是共享占用的说明在语言 lang 里怎么说；核心旧、没给说明时是 fallback。
+// SharedNoteIn 是共享占用的说明在语言 lang 里怎么说；未提供种类码与说明原文时回退到 fallback。
 func (o Occupancy) SharedNoteIn(lang, fallback string) string {
-	if o.SharedNote == "" {
+	if o.SharedNoteCode == "" && o.SharedNote == "" {
 		return fallback
 	}
-	return locales.Msg{Key: o.SharedNoteCode}.InOr(lang, o.SharedNote)
+	if o.SharedNote != "" {
+		fallback = o.SharedNote
+	}
+	return locales.Msg{Key: o.SharedNoteCode}.InOr(lang, fallback)
 }
 
 // Occupancy.App 的取值里 Zeta 自己认的几个。

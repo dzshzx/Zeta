@@ -131,6 +131,9 @@ var globalValueFlags = map[string]bool{
 // 共享 server 的后台进程就把全局参数写在子命令前面：agy --add-dir=… --log-file=… server run。
 func agySubcommand(argv []string) (string, int) {
 	for i := 1; i < len(argv); i++ {
+		if argv[i] == "--" {
+			return "", -1
+		}
 		if !strings.HasPrefix(argv[i], "-") {
 			return argv[i], i
 		}
@@ -163,6 +166,9 @@ func SharedServerCommand(argv []string) (int, bool) {
 func IsSharedServer(argv, targets []string, serverLock string) bool {
 	if _, ok := SharedServerCommand(argv); ok {
 		return true
+	}
+	if serverLock == "" {
+		return false
 	}
 	return slices.ContainsFunc(targets, func(target string) bool { return fsutil.TrimDeletedPath(target) == serverLock })
 }
@@ -223,17 +229,34 @@ func IsAgySessionCmdline(argv []string) bool {
 	})
 }
 
-// subcommandTarget 扫描子命令后的参数：遇到 --help/-h 返回 "", false；否则返回首个非选项位置参数（没有时为空串）与 true。
+// subcommandTarget 扫描子命令后的参数：跳过已知带值选项的参数值、遇 "--" 停止选项解析；
+// 任意选项位出现 --help/-h 返回 "", false；否则返回首个非选项位置参数（没有时为空串）与 true。
 func subcommandTarget(rest []string) (string, bool) {
-	for _, arg := range rest {
+	var target string
+	hasTarget := false
+	for i := 0; i < len(rest); i++ {
+		arg := rest[i]
+		if arg == "--" {
+			if !hasTarget && i+1 < len(rest) {
+				target = rest[i+1]
+			}
+			break
+		}
 		if arg == "--help" || arg == "-h" {
 			return "", false
 		}
-		if !strings.HasPrefix(arg, "-") {
-			return arg, true
+		if strings.HasPrefix(arg, "-") {
+			if globalValueFlags[arg] {
+				i++
+			}
+			continue
+		}
+		if !hasTarget {
+			target = arg
+			hasTarget = true
 		}
 	}
-	return "", true
+	return target, true
 }
 
 func isHostRunFor(argv []string, harness string) bool {

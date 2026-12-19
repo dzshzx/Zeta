@@ -28,6 +28,15 @@ func TestCodexManagedDaemonCmdline(t *testing.T) {
 	if !IsCodexAppServerCmdline([]string{"codex", "app-server", "--listen", "stdio://"}) {
 		t.Error("IsCodexAppServerCmdline should match codex app-server")
 	}
+	if !IsCodexAppServerCmdline([]string{"codex", "-C", "/work", "app-server", "--managed-daemon"}) {
+		t.Error("IsCodexAppServerCmdline should match codex -C /work app-server")
+	}
+	if IsCodexAppServerCmdline([]string{"codex", "resume", "--last", "app-server"}) {
+		t.Error("IsCodexAppServerCmdline should not match app-server as non-subcommand arg")
+	}
+	if IsCodexAppServerCmdline([]string{"codex", "-C", "app-server", "resume", "--last"}) {
+		t.Error("IsCodexAppServerCmdline should not match app-server as flag value")
+	}
 	if IsCodexAppServerCmdline([]string{"bash", "-c", "codex app-server"}) {
 		t.Error("IsCodexAppServerCmdline should not match non-codex binary")
 	}

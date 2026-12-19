@@ -33,6 +33,7 @@ func restartManagedDaemon(home string) {
 	if codexHome := accounts.ReadProcEnv(pid, "CODEX_HOME"); codexHome != "" {
 		cmd.Env = append(cmd.Env, "CODEX_HOME="+codexHome)
 	}
+	cmd.WaitDelay = time.Second
 	if out, err := cmd.CombinedOutput(); err != nil {
 		log.Printf("codex: 换登录后重启常驻后台服务失败: %v: %s", err, accounts.LastLine(string(out)))
 	}

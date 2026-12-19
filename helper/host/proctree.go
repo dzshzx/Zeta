@@ -90,7 +90,7 @@ func hostedPIDs(mark string, root int, rootStart string) []int {
 		return nil
 	}
 	// 仅在存在待结束候选进程时才扫描共享服务并重算，避免已清空的后续轮次重复读全系统 /proc/<pid>/cmdline。
-	if excludeSharedServices(procs, excluded, nil) {
+	if excludeSharedServices(procs, excluded) {
 		in = hostedSeeds(procs, excluded, mark, root, rootStart)
 		growHosted(procs, excluded, in, leader, self)
 	}
@@ -116,7 +116,7 @@ func killAbortedSession(sid int) {
 		in := make(map[int]bool)
 		excluded := excludedPIDs(procs, os.Getpid(), sid)
 		growHosted(procs, excluded, in, true, sid)
-		if len(in) > 0 && excludeSharedServices(procs, excluded, in) {
+		if len(in) > 0 && excludeSharedServices(procs, excluded) {
 			in = make(map[int]bool)
 			growHosted(procs, excluded, in, true, sid)
 		}
@@ -159,22 +159,13 @@ func excludedPIDs(procs map[int]procLink, self, root int) map[int]bool {
 const agyServerLock = "/" + harnessdef.AgyServerLock
 
 // excludeSharedServices 把工具自管的常驻服务和它们的子孙（替各个对话执行的命令）加进 excluded，返回是否命中了常驻服务。
-// candidates 非空时仅检查该集合内的进程（用于无外部种子的 killAbortedSession），为空时扫描全部 procs。
 // 服务自成会话或进程组时，同一会话、进程组里的也算：它替对话起的后台命令在中间那层退出、被收养后断了父子链，还在这里面。
 // 服务不是会话首进程、也不是组长时，这种被收养的命令和托管的后代分不出来，照旧算后代。
-func excludeSharedServices(procs map[int]procLink, excluded map[int]bool, candidates map[int]bool) bool {
+func excludeSharedServices(procs map[int]procLink, excluded map[int]bool) bool {
 	var stack []int
-	if candidates != nil {
-		for pid := range candidates {
-			if l, ok := procs[pid]; ok && !l.zombie && !excluded[pid] && isSharedService(pid) {
-				stack = append(stack, pid)
-			}
-		}
-	} else {
-		for pid, l := range procs {
-			if !l.zombie && !excluded[pid] && isSharedService(pid) {
-				stack = append(stack, pid)
-			}
+	for pid, l := range procs {
+		if !l.zombie && !excluded[pid] && isSharedService(pid) {
+			stack = append(stack, pid)
 		}
 	}
 	if len(stack) == 0 {
