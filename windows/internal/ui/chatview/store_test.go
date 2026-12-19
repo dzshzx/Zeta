@@ -677,3 +677,133 @@ func TestDeferredDiffRunningPreviewReFetchesAfterCompletion(t *testing.T) {
 		})
 	}
 }
+
+func TestChatMarkdownImageUsesImageStore(t *testing.T) {
+	png := testPNG(t, 20, 20)
+	sizelessSVG := []byte(`<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0h8v8H0z"/></svg>`)
+	store := NewImageStore(1 << 20)
+
+	var mu sync.Mutex
+	counts := map[string]int{}
+	makeChat := func(backend string, autoRemote bool) *Chat {
+		ch := New()
+		ch.Images = store
+		ch.ImageScope = func(im items.Image) string { return backend + "|" + im.CacheKey() }
+		ch.AutoLoadRemote = func() bool { return autoRemote }
+		ch.LoadMarkdownImage = func(target string) ([]byte, error) {
+			mu.Lock()
+			counts[backend+":"+target]++
+			mu.Unlock()
+			if target == "/w/sizeless.svg" {
+				return sizelessSVG, nil
+			}
+			return png, nil
+		}
+		return ch
+	}
+
+	// 1. 正文、思考区与另一个共享 ImageStore 的 Chat 实例复用同一缓存键，只拉一次并保留原始数据。
+	ch1 := makeChat("box1", false)
+	ch2 := makeChat("box1", false)
+	for i, load := range []func(string) (ui.ImageSource, error){
+		ch1.answer.LoadImage,
+		ch1.thinking.LoadImage,
+		ch2.answer.LoadImage,
+		ch2.thinking.LoadImage,
+	} {
+		src, err := load("/w/shared.png")
+		if err != nil || isNilImageSource(src) {
+			t.Fatalf("第 %d 次加载失败：src=%v err=%v", i+1, src, err)
+		}
+	}
+	sharedKey := "box1|" + (items.Image{Kind: items.File, Path: "/w/shared.png"}).CacheKey()
+	if !store.HasCompleted(sharedKey) || !bytes.Equal(store.Original(sharedKey), png) {
+		t.Fatalf("Markdown 图片未写入 ImageStore 或未保留原始数据：has=%v origLen=%d", store.HasCompleted(sharedKey), len(store.Original(sharedKey)))
+	}
+	if store.UsedBytes() <= 0 || store.Len() != 1 {
+		t.Fatalf("ImageStore 统计异常：len=%d used=%d", store.Len(), store.UsedBytes())
+	}
+	mu.Lock()
+	sharedCalls := counts["box1:/w/shared.png"]
+	mu.Unlock()
+	if sharedCalls != 1 {
+		t.Fatalf("正文/思考区/跨 Chat 同图应只拉取 1 次，实际 %d", sharedCalls)
+	}
+
+	// 不同作用域互相隔离，不会串用。
+	chOther := makeChat("box2", false)
+	if src, err := chOther.answer.LoadImage("/w/shared.png"); err != nil || isNilImageSource(src) {
+		t.Fatalf("另一主机加载失败：src=%v err=%v", src, err)
+	}
+	mu.Lock()
+	otherCalls := counts["box2:/w/shared.png"]
+	mu.Unlock()
+	if otherCalls != 1 || store.Len() != 2 {
+		t.Fatalf("不同作用域应独立拉取：calls=%d len=%d", otherCalls, store.Len())
+	}
+
+	// 2. 并发同时请求同一 Markdown 图片时经 ImageStore 在途去重只拉一次。
+	started, release := make(chan struct{}), make(chan struct{})
+	var dedupCalls atomic.Int32
+	var startOnce sync.Once
+	chCon1 := New()
+	chCon2 := New()
+	for _, ch := range []*Chat{chCon1, chCon2} {
+		ch.Images = store
+		ch.ImageScope = func(im items.Image) string { return "box1|" + im.CacheKey() }
+		ch.LoadMarkdownImage = func(string) ([]byte, error) {
+			dedupCalls.Add(1)
+			startOnce.Do(func() { close(started) })
+			<-release
+			return png, nil
+		}
+	}
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		if src, err := chCon1.answer.LoadImage("/w/inflight.png"); err != nil || isNilImageSource(src) {
+			t.Errorf("并发请求 1 失败：src=%v err=%v", src, err)
+		}
+	}()
+	<-started
+	go func() {
+		defer wg.Done()
+		if src, err := chCon2.thinking.LoadImage("/w/inflight.png"); err != nil || isNilImageSource(src) {
+			t.Errorf("并发请求 2 失败：src=%v err=%v", src, err)
+		}
+	}()
+	close(release)
+	wg.Wait()
+	if got := dedupCalls.Load(); got != 1 {
+		t.Fatalf("并发同图应去重为 1 次拉取，实际 %d", got)
+	}
+
+	// 3. 关闭远端自动加载时，不调用 loader 也不进入 ImageStore。
+	remoteURL := "https://example.com/blocked.png"
+	remoteKey := "box1|" + (items.Image{Kind: items.Remote, URL: remoteURL}).CacheKey()
+	if src, err := ch1.answer.LoadImage(remoteURL); !errors.Is(err, errNoLoader) || src != nil {
+		t.Fatalf("关闭远端自动加载时应返回 errNoLoader：src=%v err=%v", src, err)
+	}
+	mu.Lock()
+	remoteCalls := counts["box1:"+remoteURL]
+	mu.Unlock()
+	if remoteCalls != 0 || store.HasCompleted(remoteKey) {
+		t.Fatalf("远端被拒时不应调用 loader 或写入缓存：calls=%d cached=%v", remoteCalls, store.HasCompleted(remoteKey))
+	}
+
+	// 4. ch.Images == nil 回退路径正常解码位图与无尺寸 SVG。
+	chNil := New()
+	chNil.LoadMarkdownImage = func(target string) ([]byte, error) {
+		if target == "/w/sizeless.svg" {
+			return sizelessSVG, nil
+		}
+		return png, nil
+	}
+	if src, err := chNil.answer.LoadImage("/w/local.png"); err != nil || isNilImageSource(src) {
+		t.Fatalf("无 ImageStore 回退解码位图失败：src=%v err=%v", src, err)
+	}
+	if src, err := chNil.thinking.LoadImage("/w/sizeless.svg"); err != nil || isNilImageSource(src) {
+		t.Fatalf("无 ImageStore 回退解码无尺寸 SVG 失败：src=%v err=%v", src, err)
+	}
+}

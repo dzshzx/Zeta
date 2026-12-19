@@ -79,6 +79,14 @@ func decodeLoaded(data []byte) (loadedImage, error) {
 	return im, err
 }
 
+func decodeMarkdownImage(data []byte) (ui.ImageSource, error) {
+	im, err := decodeLoaded(data)
+	if im.src == nil && im.svg != nil { // 没写尺寸的 SVG，按自己的排版给尺寸
+		return im.svg, nil
+	}
+	return im.src, err
+}
+
 // publish 记下取图的结果，返回的函数通知等着它的各处。有查看器要留原图时，记下之前先把它的文件服务交给 keep；
 // 查看 e.keep 与标记完成在同一把锁里，不会漏掉刚登记的。
 func (e *imageEntry) publish(im loadedImage, err error, keep func(ImageFiles)) (notify func()) {
@@ -181,8 +189,8 @@ func (e *imageEntry) addNotify(fn func()) {
 }
 
 func (ch *Chat) scopedImageKey(im items.Image) string {
-	if ch.ImageScope != nil {
-		if k := ch.ImageScope(im); k != "" {
+	if scope := ch.ImageScope; scope != nil {
+		if k := scope(im); k != "" {
 			return k
 		}
 	}
