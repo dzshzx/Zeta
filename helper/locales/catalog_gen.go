@@ -4784,20 +4784,20 @@ func (msgs Messages) CfgSettingsInvalid(path string) string {
 	return Catalog.Format(msgs.locale, "cfgSettingsInvalid", map[string]any{"path": path})
 }
 
-// CfgSettingsBusy says "settings.json 正在被持续修改，请稍后再试"
+// CfgSettingsBusy says "{name} 正在被持续修改，请稍后再试"
 // in the language the app shows.
 //
-// 配置页出错：settings.json 一直在变。
-func CfgSettingsBusy() string {
-	return i18n.Say(func(l string) string { return In(l).CfgSettingsBusy() })
+// 配置页出错：文件一直在被别的程序改。
+func CfgSettingsBusy(name string) string {
+	return i18n.Say(func(l string) string { return In(l).CfgSettingsBusy(name) })
 }
 
-// CfgSettingsBusy says "settings.json 正在被持续修改，请稍后再试"
+// CfgSettingsBusy says "{name} 正在被持续修改，请稍后再试"
 // in the language of msgs.
 //
-// 配置页出错：settings.json 一直在变。
-func (msgs Messages) CfgSettingsBusy() string {
-	return Catalog.Format(msgs.locale, "cfgSettingsBusy", nil)
+// 配置页出错：文件一直在被别的程序改。
+func (msgs Messages) CfgSettingsBusy(name string) string {
+	return Catalog.Format(msgs.locale, "cfgSettingsBusy", map[string]any{"name": name})
 }
 
 // CfgAgentNotEditable says "无法修改该文件"

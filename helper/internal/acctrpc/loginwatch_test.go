@@ -79,10 +79,10 @@ func TestLoginWatchIsIndependentOfQuota(t *testing.T) {
 		}
 		return m
 	}
-	// call 发一个请求，返回应答之前收到的推送
-	call := func(c client, method string, watch bool) (pushes []map[string]any) {
+	// send 发一个请求，返回应答之前收到的推送
+	send := func(c client, req map[string]any) (pushes []map[string]any) {
 		t.Helper()
-		b, _ := json.Marshal(map[string]any{"id": "1", "method": method, "harness": "claude", "watch": watch})
+		b, _ := json.Marshal(req)
 		if _, err := c.conn.Write(append(b, '\n')); err != nil {
 			t.Fatal(err)
 		}
@@ -93,6 +93,10 @@ func TestLoginWatchIsIndependentOfQuota(t *testing.T) {
 			}
 			pushes = append(pushes, m)
 		}
+	}
+	call := func(c client, method string, watch bool) []map[string]any {
+		t.Helper()
+		return send(c, map[string]any{"id": "1", "method": method, "harness": "claude", "watch": watch})
 	}
 	wantLogin := func(m map[string]any, id, name string) {
 		t.Helper()
@@ -119,7 +123,7 @@ func TestLoginWatchIsIndependentOfQuota(t *testing.T) {
 	}
 
 	later := dial()
-	got := call(later, "accounts.watch", true)
+	got := send(later, map[string]any{"id": "1", "method": "accounts.watch"}) // 客户端连上时发的订阅不带参数
 	if len(got) != 1 {
 		t.Fatalf("订阅时该补推最近一次登录：%v", got)
 	}

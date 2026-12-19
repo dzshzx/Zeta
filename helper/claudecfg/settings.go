@@ -108,7 +108,7 @@ func (e fileEditor) run(fn func(raw []byte, exists bool) ([]byte, error)) error 
 	case err == nil || fnErr != nil:
 		return err
 	case errors.Is(err, fsutil.ErrEditBusy):
-		return locales.Err("cfgSettingsBusy")
+		return locales.Err("cfgSettingsBusy", "name", filepath.Base(e.path))
 	case errors.Is(err, fsutil.ErrEditRead):
 		return locales.Err("cfgCantRead", "name", filepath.Base(e.path))
 	}

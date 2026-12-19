@@ -280,7 +280,7 @@
   "cfgContentTooBig": "The content is over 1 MiB",
   "cfgCantDelete": "This file can't be deleted",
   "cfgSettingsInvalid": "{path} isn't valid JSON. Fix it in a terminal first.",
-  "cfgSettingsBusy": "settings.json keeps changing. Try again later.",
+  "cfgSettingsBusy": "{name} keeps changing. Try again later.",
   "cfgAgentNotEditable": "This file can't be changed",
   "cfgAgentChanged": "This Subagent was changed while you were editing it (perhaps by {tool}). Go back to the list and open it again.",
   "cfgDirOrDelete": "Couldn't create the directory or delete the file",

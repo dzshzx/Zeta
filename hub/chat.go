@@ -783,10 +783,6 @@ func (c *chatConn) runConnected(h *Hub, ctx context.Context, gen uint64) {
 	}
 	qctx, qcancel := context.WithTimeout(ctx, chat.OpenTimeout)
 	defer qcancel()
-	// 静默时也不退订：登录常在浏览器里完成，那时手机版正在后台
-	if err := api.WatchAccounts(qctx, true); err != nil {
-		log.Printf("chat: conn[%s] accounts.watch: %v", c.id, err)
-	}
 	c.syncQuotaWatch(qctx, func() bool { return !h.Silent() })
 }
 

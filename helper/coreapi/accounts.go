@@ -472,19 +472,13 @@ type QuotaState struct {
 	LoginEnded bool           `json:"loginEnded"`
 }
 
-// LoginSavedPush 是推送 accounts.login_saved 的类型名。
+// LoginSavedPush 是推送 accounts.login_saved 的类型名。订阅用 accounts.watch，订阅时先补推各工具最近一次的。
 const LoginSavedPush = "accounts.login_saved"
 
 // LoginSaved 是推送 accounts.login_saved 的样子：工具 Harness 最近一次收尾记下了新号的登录。
 type LoginSaved struct {
 	Harness string     `json:"harness"`
 	Login   SavedLogin `json:"login"`
-}
-
-// WatchAccounts 订阅（on 为真）或退订这台主机上全部工具的账号推送 accounts.login_saved（accounts.watch）；订阅时先补推各工具
-// 最近一次的。推送由客户端自己解。
-func (cl *Client) WatchAccounts(ctx context.Context, on bool) error {
-	return call(ctx, cl.c, "accounts.watch", params{"watch": on})
 }
 
 // SavedLogin 是一次收尾记下了新号的登录，ID 同 LoginStart.ID。

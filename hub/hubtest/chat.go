@@ -114,10 +114,6 @@ func (l *ChatLink) Call(ctx context.Context, method string, params map[string]an
 		l.mu.Unlock()
 		return json.RawMessage(`{}`), nil
 	}
-	if method == "accounts.watch" {
-		l.mu.Unlock()
-		return json.RawMessage(`{}`), nil
-	}
 	if method == "system.harnesses" {
 		answer := l.harnesses
 		l.mu.Unlock()
