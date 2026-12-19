@@ -88,7 +88,7 @@ func ReadSavedImage(agyDir, id, ref string) (mediaType, data string, err error) 
 	if !ok {
 		return "", "", errors.New("bad agy image ref")
 	}
-	p, err := sessionFileIn(filepath.Join(agyDir, "brain", id, ".zeta_images"), id, name)
+	p, _, err := sessionFileIn(filepath.Join(agyDir, "brain", id, ".zeta_images"), id, name)
 	if err != nil {
 		return "", "", err
 	}

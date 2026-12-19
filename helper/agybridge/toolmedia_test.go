@@ -11,6 +11,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
 func pngBytes(tail string) []byte { return append([]byte("\x89PNG\r\n\x1a\n"), tail...) }
@@ -68,7 +69,7 @@ func isToolResultFor(callID string) func(map[string]any) bool {
 
 func TestToolMediaStopsWaitingForUnclaimedFiles(t *testing.T) {
 	var m toolMedia
-	m.baseline([]string{"old.png"}, 0)
+	m.baseline([]string{"old.png"}, 0, fsutil.FileStat{}, false)
 	if m.arrived([]string{"old.png"}) {
 		t.Fatal("开工前就在的文件不算新落盘")
 	}
@@ -134,6 +135,8 @@ func (r *mediaRig) baseline() {
 		r.h.b.media.baseline(
 			agystore.MediaFiles(r.agyDir, testSwarmCoordSID),
 			agystore.MaxTranscriptStepIndex(r.agyDir, testSwarmCoordSID)+1,
+			fsutil.StatFile(r.transcript),
+			true,
 		)
 	})
 }
@@ -364,6 +367,27 @@ func TestToolMediaKeepsAwaitingCallsWithoutBaseline(t *testing.T) {
 	m.await("call-a", &trackedTool{name: "read_file"}, false)
 	if !m.arrived([]string{"a.png"}) || len(m.awaiting) != 1 {
 		t.Fatalf("新落盘的文件应当等着配调用，记下的调用应当还在：等着 %d 次", len(m.awaiting))
+	}
+}
+
+func TestToolMediaExpiresExpectedImageAndPrunesClaimedSteps(t *testing.T) {
+	var m toolMedia
+	m.await("call-doc", &trackedTool{name: "read_file"}, true)
+	for i := 1; i < mediaLookupTries; i++ {
+		m.rechecked()
+		if !m.hasExpectedImage() {
+			t.Fatalf("才复查 %d 次，expectsImage 不应提前过期", i)
+		}
+	}
+	m.rechecked()
+	if m.hasExpectedImage() {
+		t.Fatal("复查达到上限后 expectsImage 应当过期")
+	}
+
+	m.claimed = map[int]bool{2: true, 5: true, 8: true}
+	m.advanceMinStep(5)
+	if m.claimed[2] || !m.claimed[5] || !m.claimed[8] {
+		t.Fatalf("advanceMinStep(5) 应清理 <5 的旧步骤键：%v", m.claimed)
 	}
 }
 

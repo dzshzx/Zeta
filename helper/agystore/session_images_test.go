@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -229,7 +230,7 @@ func TestTempMediaStorageInTimelineAndLookup(t *testing.T) {
 		TempMediaImagePrefix + "media_905b9053.jpg",
 		TempMediaImagePrefix + "media_win.png",
 	}
-	if strings.Join(refs, ",") != strings.Join(wantRefs, ",") {
+	if !slices.Equal(refs, wantRefs) {
 		t.Fatalf("时间线图片位置 = %v，应为 %v", refs, wantRefs)
 	}
 	for i, wantTail := range []string{"old", "new", "win"} {
@@ -241,7 +242,7 @@ func TestTempMediaStorageInTimelineAndLookup(t *testing.T) {
 
 	files := MediaFiles(agyDir, imageTestSID)
 	for _, want := range wantRefs {
-		if !strings.Contains(strings.Join(files, "\n"), want) {
+		if !slices.Contains(files, want) {
 			t.Fatalf("MediaFiles = %v，缺少 %q", files, want)
 		}
 	}
@@ -304,8 +305,8 @@ func TestToolResultMediaInTimeline(t *testing.T) {
 		t.Fatalf("按位置取工具结果里的图：类型 %q，err=%v", mt, err)
 	}
 
-	steps := FindMediaSteps(agyDir, imageTestSID, []string{"step_2_media_0.png", "not-in-record.png"})
-	if len(steps) != 1 || len(steps[0].Images) != 1 || steps[0].Images[0].Name != "step_2_media_0.png" || steps[0].Images[0].Ref != blocks[1].Ref {
+	steps := FindMediaStepsAfter(agyDir, imageTestSID, []string{MediaImagePrefix + "step_2_media_0.png", MediaImagePrefix + "not-in-record.png"}, 0, nil, false)
+	if len(steps) != 1 || steps[0].StepIndex != 2 || len(steps[0].Images) != 1 || steps[0].Images[0].Ref != blocks[1].Ref {
 		t.Fatalf("按文件找步骤 = %+v，应只有读图的那一步，位置和读历史时给的相同", steps)
 	}
 	step := steps[0]
@@ -323,11 +324,11 @@ func TestToolResultMediaInTimeline(t *testing.T) {
 			t.Errorf("Match(%s, %s, %s) = %d，应为 %d", c.tool, c.call, c.input, got, c.want)
 		}
 	}
-	if got := FindMediaSteps(agyDir, imageTestSID, []string{"other.png"}); len(got) != 0 {
+	if got := FindMediaStepsAfter(agyDir, imageTestSID, []string{MediaImagePrefix + "other.png"}, 0, nil, false); len(got) != 0 {
 		t.Fatalf("没问到的文件不该给出步骤：%+v", got)
 	}
 	mustWrite(t, filepath.Join(media, "step_2_media_0.png"), []byte("not an image"))
-	if got := FindMediaSteps(agyDir, imageTestSID, []string{"step_2_media_0.png"}); len(got) != 0 {
+	if got := FindMediaStepsAfter(agyDir, imageTestSID, []string{MediaImagePrefix + "step_2_media_0.png"}, 0, nil, false); len(got) != 0 {
 		t.Fatalf("不是图片的文件不该给出位置：%+v", got)
 	}
 }
@@ -364,7 +365,7 @@ func TestMediaStepArgsFromFullRecord(t *testing.T) {
 			if c.full != "" {
 				mustWrite(t, filepath.Join(filepath.Dir(transcript), "transcript_full.jsonl"), []byte(c.full+"\n"))
 			}
-			steps := FindMediaSteps(agyDir, imageTestSID, []string{"step_2_media_0.png"})
+			steps := FindMediaStepsAfter(agyDir, imageTestSID, []string{MediaImagePrefix + "step_2_media_0.png"}, 0, nil, false)
 			if len(steps) != 1 {
 				t.Fatalf("应找到带图的那一步：%+v", steps)
 			}

@@ -1,12 +1,14 @@
 package agybridge
 
 import (
+	"encoding/json"
 	"maps"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
 // agy 的 ACP 不带工具读到的图片数据：read_file 读一张图片，完成时只推一句「Showing binary file of type image/...」，
@@ -28,14 +30,18 @@ type awaitingTool struct {
 	callID       string
 	tr           *trackedTool
 	expectsImage bool
+	tries        int
 }
 
-// toolMedia 记着会话媒体目录里哪些文件已经看过、哪些还没配上调用、已认领的记录步骤号，以及哪些调用还可能等到图。只在事件循环上用。
+// toolMedia 记着会话媒体目录里哪些文件已经看过、哪些还没配上调用、已认领的记录步骤号、上次扫到的 transcript 状态，
+// 以及哪些调用还可能等到图。只在事件循环上用。
 type toolMedia struct {
 	seen        map[string]bool
 	unclaimed   map[string]int
 	minStep     int
 	claimed     map[int]bool
+	lastStat    fsutil.FileStat
+	hasLastStat bool
 	awaiting    []awaitingTool
 	rechecks    int
 	stopRecheck func() bool
@@ -44,10 +50,11 @@ type toolMedia struct {
 // baseline 把目录里现有的文件和此前已落盘的步骤都算作看过：会话建好或接上、还没发出任何一轮时调用，
 // 接着用的旧会话里以前的图和步骤不算新写入的。
 // 不能等到第一个工具开始时再记：读文件这类工具从开始到写入磁盘只隔几毫秒，轮到处理「开始」的通知时图可能已经在盘上了。
-func (m *toolMedia) baseline(names []string, minStep int) {
+func (m *toolMedia) baseline(names []string, minStep int, stat fsutil.FileStat, hasStat bool) {
 	m.reset()
 	m.markSeen(names)
 	m.advanceMinStep(minStep)
+	m.lastStat, m.hasLastStat = stat, hasStat
 }
 
 func (m *toolMedia) markSeen(names []string) {
@@ -56,8 +63,14 @@ func (m *toolMedia) markSeen(names []string) {
 }
 
 func (m *toolMedia) advanceMinStep(step int) {
-	if step > m.minStep {
-		m.minStep = step
+	if step <= m.minStep {
+		return
+	}
+	m.minStep = step
+	for k := range m.claimed {
+		if k < step {
+			delete(m.claimed, k)
+		}
 	}
 }
 
@@ -122,7 +135,6 @@ func (m *toolMedia) claim(step agystore.MediaStep) (a awaitingTool, ok bool) {
 	m.claimed[step.StepIndex] = true
 	for _, img := range step.Images {
 		delete(m.unclaimed, img.Ref)
-		delete(m.unclaimed, img.Name)
 	}
 	return a, true
 }
@@ -135,6 +147,15 @@ func (m *toolMedia) rechecked() {
 			m.unclaimed[n] = tries + 1
 		}
 	}
+	for i := range m.awaiting {
+		if !m.awaiting[i].expectsImage {
+			continue
+		}
+		m.awaiting[i].tries++
+		if m.awaiting[i].tries >= mediaLookupTries {
+			m.awaiting[i].expectsImage = false
+		}
+	}
 }
 
 func toolExpectsDiskImage(outputText string) bool {
@@ -143,19 +164,20 @@ func toolExpectsDiskImage(outputText string) bool {
 
 // fillToolImagesFromDisk 在工具完成、结果还没发出时调用：ACP 没带图的，这次调用写出的图已经在盘上就把位置补进 tr.images，
 // 还不在就记着并排上复查。图不在这里读：结果里只带位置（同会话记录里读出来的工具结果），界面画到时经 sessions.image 取。
-func (b *bridge) fillToolImagesFromDisk(callID string, tr *trackedTool, outputText string) {
+func (b *bridge) fillToolImagesFromDisk(callID string, tr *trackedTool, rawOutput json.RawMessage) {
 	if len(tr.images) > 0 {
 		return
 	}
-	b.media.await(callID, tr, toolExpectsDiskImage(outputText))
-	b.claimToolMedia()
+	expectsImage := toolExpectsDiskImage(toolResultText(tr, rawOutput))
+	b.media.await(callID, tr, expectsImage)
+	b.claimToolMedia(expectsImage)
 	if len(tr.images) == 0 {
 		b.media.rechecks = mediaLookupTries
 		b.scheduleMediaRecheck()
 	}
 }
 
-func (b *bridge) claimToolMedia() {
+func (b *bridge) claimToolMedia(force bool) {
 	m := &b.media
 	sid := b.SessionID()
 	hasNewFiles := m.arrived(agystore.MediaFiles(b.agyDir, sid))
@@ -163,7 +185,14 @@ func (b *bridge) claimToolMedia() {
 	if !hasNewFiles && !wantsStepScan {
 		return
 	}
-	refs := slices.Sorted(maps.Keys(m.unclaimed))
+	st := fsutil.StatFile(agystore.TranscriptPath(b.agyDir, sid))
+	if !force && !hasNewFiles && m.hasLastStat && st == m.lastStat {
+		return
+	}
+	var refs []string
+	if !wantsStepScan {
+		refs = slices.Collect(maps.Keys(m.unclaimed))
+	}
 	for _, step := range agystore.FindMediaStepsAfter(b.agyDir, sid, refs, m.minStep, m.claimed, wantsStepScan) {
 		a, ok := m.claim(step)
 		if !ok {
@@ -176,6 +205,7 @@ func (b *bridge) claimToolMedia() {
 			b.emitToolResult("", a.callID, a.tr)
 		}
 	}
+	m.lastStat, m.hasLastStat = st, true
 }
 
 func (b *bridge) scheduleMediaRecheck() {
@@ -193,7 +223,7 @@ func (b *bridge) onMediaRecheck() {
 	}
 	m.stopRecheck = nil
 	m.rechecks--
-	b.claimToolMedia()
+	b.claimToolMedia(false)
 	m.rechecked()
 	if len(m.awaiting) > 0 {
 		b.scheduleMediaRecheck()
@@ -207,11 +237,15 @@ func (b *bridge) beginTurnToolMedia() {
 	if m := &b.media; len(m.awaiting) == 0 {
 		sid := b.SessionID()
 		m.markSeen(agystore.MediaFiles(b.agyDir, sid))
-		m.advanceMinStep(agystore.MaxTranscriptStepIndex(b.agyDir, sid) + 1)
+		st := fsutil.StatFile(agystore.TranscriptPath(b.agyDir, sid))
+		if !m.hasLastStat || st != m.lastStat {
+			m.advanceMinStep(agystore.MaxTranscriptStepIndex(b.agyDir, sid) + 1)
+			m.lastStat, m.hasLastStat = st, true
+		}
 	}
 }
 
 func (b *bridge) settleToolMedia() {
-	b.claimToolMedia()
+	b.claimToolMedia(true)
 	b.media.stopWaiting()
 }

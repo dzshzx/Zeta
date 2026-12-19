@@ -16,6 +16,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/bridgekit"
 	"github.com/dzshzx/Zeta/helper/claudecfg"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
 // RunOptions 是进程内启动 agy 桥接的完整配置，不依赖包级全局变量。
@@ -398,9 +399,11 @@ func (b *bridge) openSessionOnce() error {
 	inherited := resume != ""
 	resumed := resume != "" && (!forkSession || res.SessionID == resume)
 	mediaBefore := agystore.MediaFiles(b.agyDir, res.SessionID)
-	swarmBaseline := 0
+	transcriptBaseline := 0
+	var transcriptStat fsutil.FileStat
 	if resumed {
-		swarmBaseline = agystore.MaxTranscriptStepIndex(b.agyDir, res.SessionID) + 1
+		transcriptStat = fsutil.StatFile(agystore.TranscriptPath(b.agyDir, res.SessionID))
+		transcriptBaseline = agystore.MaxTranscriptStepIndex(b.agyDir, res.SessionID) + 1
 	}
 	settings := b.readAgySettings()
 	relay, settingsModel := settings.relay, settings.model
@@ -416,8 +419,8 @@ func (b *bridge) openSessionOnce() error {
 		b.allowAllLocked = settings.toolPermission == harnessdef.AgyToolAlwaysProceed
 		b.SetSessionID(res.SessionID)
 		b.resumed = resumed
-		b.media.baseline(mediaBefore, swarmBaseline)
-		b.swarmOutputs.baseline(swarmBaseline)
+		b.media.baseline(mediaBefore, transcriptBaseline, transcriptStat, resumed)
+		b.swarmOutputs.baseline(transcriptBaseline)
 		b.opts.Resume = ""
 		b.opts.ForkSession = false
 		b.opts.ForkMessageID = ""
