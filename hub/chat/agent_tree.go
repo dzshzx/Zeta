@@ -710,7 +710,7 @@ func AgentTreeEntryFromRoots(s *coreapi.AgentTreeState, roots []coreapi.AgentTre
 
 // AgentTreeEntry 返回当前对话状态的多代理执行树入口摘要；不存在非 swarm 节点时返回 nil。
 func (s State) AgentTreeEntry(lang string) *AgentTreeEntrySummary {
-	return AgentTreeEntry(s.AgentTree, s.Swarm, s.Process, lang)
+	return AgentTreeEntry(s.AgentTree, s.Swarm, s.SessionAlive(), lang)
 }
 
 func agentTreeDistinctRootNames(roots []coreapi.AgentTreeRootSummary) []string {
@@ -876,10 +876,10 @@ func (c *Conversation) AgentTreeBoard() AgentTreeBoard {
 	defer c.mu.Unlock()
 	p, ok := watchedAs[AgentTreeBoard](c, AgentTreeTarget())
 	if !ok {
-		return AgentTreeBoardFromState(c.state.AgentTree, c.state.Swarm, c.state.Process)
+		return AgentTreeBoardFromState(c.state.AgentTree, c.state.Swarm, c.state.SessionAlive())
 	}
 	if p == nil {
-		b := AgentTreeBoardFromState(c.state.AgentTree, c.state.Swarm, c.state.Process)
+		b := AgentTreeBoardFromState(c.state.AgentTree, c.state.Swarm, c.state.SessionAlive())
 		b.Watched = true
 		return b
 	}
@@ -895,7 +895,7 @@ func (c *Conversation) applyAgentTree(line []byte) bool {
 	source, workflows := splitAgentTreePush(push)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	source.live = c.state.sessionAlive()
+	source.live = c.state.SessionAlive()
 	tree := c.followAgentTreeLocked(source)
 	workflow := c.followWorkflowsLocked(workflows)
 	return tree || workflow
@@ -923,7 +923,7 @@ type agentTreeSource struct {
 	push coreapi.AgentTreePush // Nodes 里已去掉工作流和它派出的子代理
 	// hadNodes：推送里原来有节点，这时只留和看板节点有关的消息。
 	hadNodes bool
-	// live：会话有进程在跑（见 State.sessionAlive），没有时停在运行或等待的节点都算已结束。
+	// live：会话有进程在跑（见 State.SessionAlive），没有时停在运行或等待的节点都算已结束。
 	live bool
 }
 

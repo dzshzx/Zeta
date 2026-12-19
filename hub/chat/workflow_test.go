@@ -96,6 +96,25 @@ func TestWorkflowRunBetweenBatches(t *testing.T) {
 	}
 }
 
+// 在终端里跑着的会话（Blocked）：没有 Zeta 的进程，记录里还没结束的工作流照样在跑。
+func TestWorkflowRunInOccupiedSession(t *testing.T) {
+	s := State{Blocked: true, AgentTree: &coreapi.AgentTreeState{Workflows: []coreapi.WorkflowRunSummary{
+		{ID: "w1", Status: sessionproto.AgentNodeWaiting, StartedAt: 900, Workflow: &coreapi.Workflow{Name: "cleanup"}}}}}
+	if r := s.WorkflowRuns("zh-Hans")[0]; r.Mark != WorkflowRunning {
+		t.Errorf("标记 %s", r.Mark)
+	}
+	for _, listed := range [][]tasks.Task{nil, {{ID: "sh", Kind: tasks.KindCommand, State: tasks.StateCompleted}}} {
+		s.Tasks = listed
+		if bg := s.BackgroundStatus(false); s.ActiveBackgroundCount() != 0 || bg.Active || bg.Running != 0 {
+			t.Errorf("在终端里跑的不算 Zeta 的后台（列着 %d 个任务）：%d，%+v", len(listed), s.ActiveBackgroundCount(), bg)
+		}
+	}
+	s.Blocked, s.Tasks = false, nil
+	if r := s.WorkflowRuns("zh-Hans")[0]; r.Mark != WorkflowStopped {
+		t.Errorf("没有进程了：标记 %s", r.Mark)
+	}
+}
+
 func TestWorkflowRunRecord(t *testing.T) {
 	done := coreapi.WorkflowRunSummary{ID: "w1", Title: "清理", Status: sessionproto.AgentNodeCompleted, StartedAt: 1000, EndedAt: 321_000,
 		Workflow: &coreapi.Workflow{Name: "cleanup", Phases: []coreapi.WorkflowPhase{{Title: "修改", Total: 11, Done: 10, Failed: 1}, {Title: "返修"}}}}
@@ -217,6 +236,15 @@ func TestWorkflowPage(t *testing.T) {
 	}
 	if a := page.Groups[1].Agents[0]; a.Detail != "没有问题 第二行" || a.Status != "已完成" {
 		t.Errorf("做完的写结果：%+v", a)
+	}
+	s.Tasks[0].State = tasks.StateStopped
+	page, _ = s.WorkflowPage(board, "w1", "zh-Hans")
+	for _, g := range page.Groups {
+		for _, a := range g.Agents {
+			if a.ID == "a1" && (a.Mark != WorkflowStopped || a.Detail != "没有问题 第二行" || a.Status != WorkflowStopped.Text("zh-Hans")) {
+				t.Errorf("整次运行停了，没写完的子代理也算停了：%+v", a)
+			}
+		}
 	}
 	if _, ok := s.WorkflowPage(board, "没有", "zh-Hans"); ok {
 		t.Error("不认识的 id")

@@ -297,7 +297,7 @@ func (a *Page) subagentHeader(p *chatPane, v *subagentView, s chat.Subagent, inR
 				name = cmp.Or(tasks.SingleLine(r.Role), tasks.SingleLine(r.Label), name)
 				if !listed {
 					started, ended = r.StartedAt, r.EndedAt
-					running = chat.AgentTreeRootOngoing(r, p.state.Process)
+					running = chat.AgentTreeRootOngoing(r, p.state.SessionAlive())
 				}
 				break
 			}

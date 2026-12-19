@@ -153,7 +153,7 @@ func (s State) workflowStats() workflowStats {
 			}
 		}
 		stats.total += max(total, 1)
-		if mark == WorkflowRunning {
+		if mark == WorkflowRunning && (s.Process || t != nil && t.Running()) { // 在终端里跑的不算 Zeta 的后台
 			stats.running += max(running, 1)
 		}
 	})
@@ -182,7 +182,7 @@ func (s State) workflowLive(r coreapi.WorkflowRunSummary, t *tasks.Task) (Workfl
 	case sessionproto.AgentNodeFailed:
 		return WorkflowFailed, r.Workflow
 	case sessionproto.AgentNodeRunning, sessionproto.AgentNodeWaiting:
-		if s.Process {
+		if s.SessionAlive() {
 			return WorkflowRunning, r.Workflow
 		}
 	}
@@ -467,7 +467,7 @@ func (r WorkflowRun) Page(board WorkflowBoard, lang string, modelLists ...[]Mode
 		g := WorkflowPageGroup{WorkflowPhase: p, Agents: []WorkflowAgent{}}
 		var from, to int64
 		for _, n := range byPhase[i] {
-			g.Agents = append(g.Agents, workflowAgentOf(n, lang, modelLists...))
+			g.Agents = append(g.Agents, workflowAgentOf(n, r.Running(), lang, modelLists...))
 			if n.StartedAt > 0 && (from == 0 || n.StartedAt < from) {
 				from = n.StartedAt
 			}
@@ -510,12 +510,16 @@ func workflowAgentRank(m WorkflowMark) int {
 	return slices.Index([]WorkflowMark{WorkflowFailed, WorkflowRunning, WorkflowPending, WorkflowDone, WorkflowStopped}, m)
 }
 
-func workflowAgentOf(n coreapi.AgentTreeNode, lang string, modelLists ...[]ModelOption) WorkflowAgent {
+// workflowAgentOf 是工作流页上的一个子代理；running 为假（这次运行已结束）时，停在运行或等待的归为已停止。
+func workflowAgentOf(n coreapi.AgentTreeNode, running bool, lang string, modelLists ...[]ModelOption) WorkflowAgent {
 	msgs := locales.In(lang)
 	a := WorkflowAgent{ID: n.ID, Label: tasks.SingleLine(cmp.Or(n.Label, n.ID)), Detail: n.Summary}
 	switch n.Status {
 	case sessionproto.AgentNodeRunning, sessionproto.AgentNodeWaiting:
-		a.Mark, a.Detail = WorkflowRunning, n.ActivityIn(lang)
+		a.Mark = WorkflowStopped
+		if running {
+			a.Mark, a.Detail = WorkflowRunning, n.ActivityIn(lang)
+		}
 	case sessionproto.AgentNodeCompleted:
 		a.Mark = WorkflowDone
 	case sessionproto.AgentNodeFailed:
