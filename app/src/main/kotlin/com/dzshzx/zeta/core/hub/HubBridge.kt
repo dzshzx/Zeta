@@ -39,6 +39,8 @@ class HubBridge private constructor(private val parts: Parts) {
         accounts: AccountsStore? = null,
         phoneToolsEnabled: () -> Boolean = { false },
         phoneRegistry: PhoneRegistry? = null,
+        deviceName: () -> String = { "" },
+        deviceId: () -> String = { "" },
         isForeground: () -> Boolean = { conversations?.foreground == true },
         toast: (String, Boolean) -> Unit = { _, _ -> },
         tempUploadDir: File = File(System.getProperty("java.io.tmpdir"), "hub-uploads"),
@@ -52,6 +54,8 @@ class HubBridge private constructor(private val parts: Parts) {
             accounts = accounts,
             phoneToolsEnabled = phoneToolsEnabled,
             phoneRegistry = phoneRegistry,
+            deviceName = deviceName,
+            deviceId = deviceId,
             isForeground = isForeground,
             toast = toast,
             tempUploadDir = tempUploadDir,
@@ -151,6 +155,8 @@ class HubBridge private constructor(private val parts: Parts) {
             accounts: AccountsStore?,
             phoneToolsEnabled: () -> Boolean,
             phoneRegistry: PhoneRegistry?,
+            deviceName: () -> String,
+            deviceId: () -> String,
             isForeground: () -> Boolean,
             toast: (String, Boolean) -> Unit,
             tempUploadDir: File,
@@ -172,6 +178,8 @@ class HubBridge private constructor(private val parts: Parts) {
                     phoneToolsEnabled = phoneToolsEnabled,
                     phoneRegistry = phoneRegistry,
                     runtime = runtime,
+                    deviceName = deviceName,
+                    deviceId = deviceId,
                 )
             val sessionOps =
                 HubSessionOps(

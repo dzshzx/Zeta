@@ -44,6 +44,7 @@ type PhoneProviderConfig struct {
 	Tools        []json.RawMessage `json:"tools,omitempty"`
 	Instructions string            `json:"instructions,omitempty"`
 	Device       string            `json:"device,omitempty"`
+	DeviceID     string            `json:"device_id,omitempty"`
 }
 
 // Unattended 标识一次后台无界面运行（定时任务或通知触发）的运行元数据。

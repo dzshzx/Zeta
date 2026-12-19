@@ -249,15 +249,20 @@ func TestTrackRunningOpensBackgroundFromActivity(t *testing.T) {
 		Enabled:      true,
 		Tools:        []json.RawMessage{json.RawMessage(`{"name":"screen"}`)},
 		Instructions: "phone instructions",
+		Device:       "Xiaomi 17",
+		DeviceID:     "a1b2c3d4e5f6",
 	})
 	foundRegister := false
 	for _, c := range d.Chat(remote.ID).Took() {
-		if c.Method == "phone.register" && strings.Contains(c.JSON(), `"phone instructions"`) {
+		if c.Method == "phone.register" &&
+			strings.Contains(c.JSON(), `"phone instructions"`) &&
+			strings.Contains(c.JSON(), `"device":"Xiaomi 17"`) &&
+			strings.Contains(c.JSON(), `"device_id":"a1b2c3d4e5f6"`) {
 			foundRegister = true
 		}
 	}
 	if !foundRegister {
-		t.Fatal("SetPhoneProvider did not send phone.register to connected core")
+		t.Fatal("SetPhoneProvider did not send phone.register with device and device_id to connected core")
 	}
 	h.SetPhoneProvider(PhoneProviderConfig{Enabled: false})
 	foundUnregister := false

@@ -620,6 +620,9 @@ internal constructor(
 
         /** 暂停、接管时用户补充了一句：等着的调用作废，Claude Code 才会在这个间隙把那句话交给 Claude。 */
         const val SUPPLEMENTED = "用户暂停时补充了新的要求，这次手机操作没有执行：先看用户的补充，再看清屏幕继续"
+
+        /** 无障碍浮层断开，暂停/接管已失去交互入口：作废挂起调用，避免卡死或无人看管误放行。 */
+        const val OVERLAY_DETACHED = "无障碍悬浮控制已断开，暂停或接管中的手机操作已取消且未执行。请先告知用户当前进度，不要自动重试危险操作"
         private const val USER_TAP_MS = 55L
         private const val USER_LONG_PRESS_MS = 650L
 

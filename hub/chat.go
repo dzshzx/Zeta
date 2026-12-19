@@ -125,6 +125,7 @@ func (c *chatConn) syncPhoneProvider(ctx context.Context, h *Hub, timeout time.D
 				Tools:        cfg.Tools,
 				Instructions: cfg.Instructions,
 				Device:       cfg.Device,
+				DeviceID:     cfg.DeviceID,
 			})
 		} else {
 			err = coreapi.New(c).PhoneUnregister(rctx)

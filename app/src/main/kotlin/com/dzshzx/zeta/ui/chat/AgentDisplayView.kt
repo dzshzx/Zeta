@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,6 +31,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.PhoneTools
 import com.dzshzx.zeta.phone.VirtualScreen
@@ -165,7 +166,7 @@ private fun LiveScreen(
     keepAwake: Boolean = false,
 ) {
     LiveFrames(screen, rate, keepAwake)
-    val frame by screen.frames.collectAsState()
+    val frame by screen.frames.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.STARTED)
     Canvas(modifier.background(Color.Black)) {
         frame?.let { drawFrame(it, Rect(Offset.Zero, size)) }
     }

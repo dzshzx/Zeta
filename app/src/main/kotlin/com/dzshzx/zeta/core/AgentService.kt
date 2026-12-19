@@ -164,6 +164,7 @@ internal object Notifier {
 
     /** 撤掉通知栏里所有对话完成提醒（含跨进程或升级遗留的带 tag 通知）。 */
     fun clearAlerts(context: Context) {
+        LockRedactedNoticeRegistry.removeAllById(ID_ALERT)
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.cancel(null, ID_ALERT)
         manager.activeNotifications
@@ -194,26 +195,30 @@ internal object Notifier {
             return
         val manager = context.getSystemService(NotificationManager::class.java)
         if (manager.getNotificationChannel(channel) == null) ensureChannels(context)
+        val redactForLock =
+            lockPrivacy != null &&
+                LockRedactedNoticeRegistry.supports(id) &&
+                ScreenLock.refresh(context)
+        val shownTitle = if (redactForLock) lockPrivacy.title else title
+        val shownText = if (redactForLock) lockPrivacy.text else text
+        val shownBigText = if (redactForLock) null else bigText
         val notification =
             Notification.Builder(context, channel)
                 .setSmallIcon(R.drawable.ic_stat_zeta)
-                .setContentTitle(AppVariant.current.notificationTitle(title))
-                .setContentText(text)
+                .setContentTitle(AppVariant.current.notificationTitle(shownTitle))
+                .setContentText(shownText)
                 .apply {
-                    if (!bigText.isNullOrBlank())
-                        setStyle(Notification.BigTextStyle().bigText(bigText))
+                    if (!shownBigText.isNullOrBlank())
+                        setStyle(Notification.BigTextStyle().bigText(shownBigText))
                     if (lockPrivacy != null) {
-                        setVisibility(Notification.VISIBILITY_PRIVATE)
-                            .setPublicVersion(
-                                publicNotification(
-                                    context = context,
-                                    channel = channel,
-                                    title = lockPrivacy.title,
-                                    text = lockPrivacy.text,
-                                    open = open,
-                                    silent = silent,
-                                ),
-                            )
+                        applyLockPrivacy(
+                            context = context,
+                            channel = channel,
+                            locked = redactForLock,
+                            privacy = lockPrivacy,
+                            open = open,
+                            silent = silent,
+                        )
                     }
                 }
                 .applySilent(silent)
@@ -221,9 +226,27 @@ internal object Notifier {
                 .setAutoCancel(true)
                 .build()
         manager.notify(tag, id, notification)
+        if (redactForLock) {
+            LockRedactedNoticeRegistry.record(
+                context,
+                LockRedactedNoticeRegistry.Pending(
+                    tag = tag,
+                    id = id,
+                    title = title,
+                    text = text,
+                    open = open,
+                    bigText = bigText,
+                    channel = channel,
+                    lockPrivacy = lockPrivacy,
+                ),
+            )
+        } else if (LockRedactedNoticeRegistry.supports(id)) {
+            LockRedactedNoticeRegistry.remove(tag, id)
+        }
     }
 
     fun cancel(context: Context, tag: String?, id: Int) {
+        LockRedactedNoticeRegistry.remove(tag, id)
         context.getSystemService(NotificationManager::class.java).cancel(tag, id)
     }
 }
@@ -393,7 +416,7 @@ class AgentService : Service() {
     ): Notification {
         val open = Notifier.conversationOpen(this, key)
         val quiet = silent || lockRefresh
-        val shownIsland = if (lockRefresh) island.copy(float = false) else island
+        val shownIsland = if (locked || lockRefresh) island.copy(float = false) else island
         val builder =
             Notification.Builder(this, Notifier.CHANNEL_ALERT)
                 .setSmallIcon(R.drawable.ic_stat_zeta)
@@ -441,7 +464,7 @@ class AgentService : Service() {
             }
         val island =
             if (locked) {
-                FocusParam.redacted(privacy.title, privacy.text, float = !focus.silent)
+                FocusParam.redacted(privacy.title, privacy.text, float = false)
             } else {
                 FocusParam.waiting(
                     focus.title,
@@ -485,7 +508,7 @@ class AgentService : Service() {
         val shownText = if (locked) privacy.text else fullText
         val island =
             if (locked) {
-                FocusParam.redacted(privacy.title, privacy.text, float = live.kind.needsUser)
+                FocusParam.redacted(privacy.title, privacy.text, float = false)
             } else {
                 FocusParam.of(live, fullText)
             }
@@ -554,6 +577,7 @@ class AgentService : Service() {
                         else Strings.coreStatusStop(),
                         stop,
                     )
+                    .setAuthenticationRequired(true)
                     .build(),
             )
         }
@@ -570,6 +594,7 @@ class AgentService : Service() {
                     Strings.coreStatusCapture(),
                     capture,
                 )
+                .setAuthenticationRequired(true)
                 .build(),
         )
         return builder.build()
@@ -614,6 +639,7 @@ class AgentService : Service() {
          * 叫起过一次，[starting] 就一直是 true，后面的用例既叫不起服务也停不掉它。测试的 Application 每个用例开始时调用。
          */
         internal fun forgetState() {
+            LockRedactedNoticeRegistry.resetForTest()
             instance?.let { ScreenLock.detach(it.lockOwner) }
             instance = null
             starting = false

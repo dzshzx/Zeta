@@ -14,7 +14,9 @@ import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
+import com.dzshzx.zeta.core.voice.ReadAloudService
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.phone.AccessibilityGuard
 import com.dzshzx.zeta.phone.PhoneTools
 import com.dzshzx.zeta.phone.ZetaAccessibilityService
 import com.dzshzx.zeta.ui.Fixtures
@@ -60,6 +62,7 @@ class LiveNotificationTest {
     fun resetLockAndService() {
         shadowOf(app.getSystemService(KeyguardManager::class.java)).setKeyguardLocked(false)
         shadowOf(app.getSystemService(PowerManager::class.java)).setIsInteractive(true)
+        LockRedactedNoticeRegistry.resetForTest()
         AgentService.forgetState()
         ScreenLock.resetForTest()
     }
@@ -254,6 +257,16 @@ class LiveNotificationTest {
             "锁屏焦点参数不附带按钮 Bundle",
             lockedWaiting.extras.getBundle(FocusParam.ACTIONS)!!.isEmpty,
         )
+        assertEquals(
+            "锁屏态等待焦点通知不得自动弹岛",
+            false,
+            lockedWaitingFocus["enableFloat"]?.jsonPrimitive?.boolean,
+        )
+        assertEquals(
+            "锁屏态等待焦点通知不得首次浮窗",
+            false,
+            lockedWaitingFocus["islandFirstFloat"]?.jsonPrimitive?.boolean,
+        )
         assertFalse(lockedWaitingFocus.toString().contains(waiting.short))
         assertFalse(lockedWaitingFocus.toString().contains("rm -rf /tmp/demo"))
 
@@ -269,7 +282,7 @@ class LiveNotificationTest {
         assertEquals("锁屏态隐藏带明文选项的 Answer 按钮", 0, lockedQuestion.actions?.size ?: 0)
         assertFalse(focus(lockedQuestion).toString().contains("删除生产数据库"))
 
-        // 完成通知始终保留真实内容并设 VISIBILITY_PRIVATE + 脱敏 publicVersion，避免解锁后卡在占位文案
+        // 锁屏下发出的 ID_ALERT 主动脱敏且不附 BigText，解锁仍在列时静默还原（U8=A）
         Notifier.completed(
             app,
             key = "s-secret",
@@ -280,37 +293,26 @@ class LiveNotificationTest {
         val manager = shadowOf(app.getSystemService(NotificationManager::class.java))
         val lockedCompleted =
             manager.activeNotifications.single { it.id == Notifier.ID_ALERT }.notification
-        assertEquals(Notification.VISIBILITY_PRIVATE, lockedCompleted.visibility)
+        assertEquals(Notification.VISIBILITY_PUBLIC, lockedCompleted.visibility)
+        assertNull(lockedCompleted.publicVersion)
         assertEquals(
-            AppVariant.current.notificationTitle("机密完成标题"),
+            AppVariant.current.notificationTitle(Strings.notifyLockedAlertTitle()),
             lockedCompleted.extras.getCharSequence(Notification.EXTRA_TITLE).toString(),
         )
         assertEquals(
-            "已完成：机密结论",
+            Strings.notifyLockedAlertBody(),
             lockedCompleted.extras.getCharSequence(Notification.EXTRA_TEXT).toString(),
         )
-        assertEquals(
-            "展开后的机密详情",
-            lockedCompleted.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString(),
-        )
-        val publicCompleted = lockedCompleted.publicVersion
-        assertNotNull(publicCompleted)
-        assertEquals(Notification.VISIBILITY_PUBLIC, publicCompleted.visibility)
-        assertEquals(
-            AppVariant.current.notificationTitle(Strings.notifyLockedAlertTitle()),
-            publicCompleted.extras.getCharSequence(Notification.EXTRA_TITLE).toString(),
-        )
-        assertEquals(
-            Strings.notifyLockedAlertBody(),
-            publicCompleted.extras.getCharSequence(Notification.EXTRA_TEXT).toString(),
-        )
         assertFalse(
-            publicCompleted.extras
+            lockedCompleted.extras
                 .getCharSequence(Notification.EXTRA_TEXT)
                 .toString()
                 .contains("机密结论"),
         )
-        assertNull(publicCompleted.extras.getCharSequence(Notification.EXTRA_BIG_TEXT))
+        assertNull(
+            "锁屏态 ID_ALERT 不得附加 BigText",
+            lockedCompleted.extras.getCharSequence(Notification.EXTRA_BIG_TEXT),
+        )
 
         // 前台服务随解锁/息屏广播自动切换原文与脱敏版本
         val controller =
@@ -340,6 +342,36 @@ class LiveNotificationTest {
                 .getCharSequence(Notification.EXTRA_TEXT)
                 .toString(),
         )
+        // 解锁后仍在列的 ID_ALERT 已静默还原为真实正文与 BigText，并附 VISIBILITY_PRIVATE + publicVersion
+        val restoredCompleted =
+            manager.activeNotifications.single { it.id == Notifier.ID_ALERT }.notification
+        assertEquals(Notification.VISIBILITY_PRIVATE, restoredCompleted.visibility)
+        assertTrue(restoredCompleted.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+        assertEquals(Notifier.SILENT_GROUP, restoredCompleted.group)
+        assertEquals(
+            AppVariant.current.notificationTitle("机密完成标题"),
+            restoredCompleted.extras.getCharSequence(Notification.EXTRA_TITLE).toString(),
+        )
+        assertEquals(
+            "已完成：机密结论",
+            restoredCompleted.extras.getCharSequence(Notification.EXTRA_TEXT).toString(),
+        )
+        assertEquals(
+            "展开后的机密详情",
+            restoredCompleted.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString(),
+        )
+        val publicCompleted = restoredCompleted.publicVersion
+        assertNotNull(publicCompleted)
+        assertEquals(Notification.VISIBILITY_PUBLIC, publicCompleted.visibility)
+        assertEquals(
+            AppVariant.current.notificationTitle(Strings.notifyLockedAlertTitle()),
+            publicCompleted.extras.getCharSequence(Notification.EXTRA_TITLE).toString(),
+        )
+        assertEquals(
+            Strings.notifyLockedAlertBody(),
+            publicCompleted.extras.getCharSequence(Notification.EXTRA_TEXT).toString(),
+        )
+        assertNull(publicCompleted.extras.getCharSequence(Notification.EXTRA_BIG_TEXT))
         keyguard.setKeyguardLocked(true)
         app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
         shadowOf(Looper.getMainLooper()).idle()
@@ -868,6 +900,10 @@ class LiveNotificationTest {
         )
         assertEquals("修 bug", n.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
         assertEquals(listOf("停止", "截屏"), n.actions.map { it.title.toString() })
+        assertTrue(
+            "保活通知的停止与截屏按钮须强制解锁认证",
+            n.actions.all { it.isAuthenticationRequired },
+        )
         val idle =
             service().notification(StatusNotice(active = true, busy = false, running = emptyList()))
         assertEquals(
@@ -935,6 +971,180 @@ class LiveNotificationTest {
         val focus = focus(n)
         assertNull(focus["progressInfo"])
         assertEquals(false, focus["enableFloat"]?.jsonPrimitive?.boolean)
+    }
+
+    @Test
+    fun lockRedactedNoticeRegistryRestoresOnlyActiveNoticesAndNeverResurrectsDismissed() {
+        val keyguard = shadowOf(app.getSystemService(KeyguardManager::class.java))
+        val nm = app.getSystemService(NotificationManager::class.java)
+        val shadowNm = shadowOf(nm)
+
+        keyguard.setKeyguardLocked(true)
+        // 锁屏下发 1 条 ID_ALERT 和 2 条不同 tag 的 ID_SCHEDULE
+        Notifier.completed(
+            app,
+            key = "conv-dismissed",
+            title = "机密对话A",
+            text = "机密总结A",
+            bigText = "机密全文A",
+        )
+        Notifier.post(
+            app,
+            tag = "schedule:keep",
+            id = Notifier.ID_SCHEDULE,
+            title = "早报任务",
+            text = "今日机密汇总",
+            open = Notifier.openAppIntent(app),
+            bigText = "今日机密详细汇总",
+            lockPrivacy = LockPrivacy.alert(),
+        )
+        Notifier.post(
+            app,
+            tag = "schedule:swiped",
+            id = Notifier.ID_SCHEDULE,
+            title = "被滑掉任务",
+            text = "不应复活的机密内容",
+            open = Notifier.openAppIntent(app),
+            bigText = "不应复活的详情",
+            lockPrivacy = LockPrivacy.alert(),
+        )
+
+        // 锁屏期间全部脱敏且无 BigText
+        assertEquals(3, shadowNm.activeNotifications.size)
+        for (sbn in shadowNm.activeNotifications) {
+            val n = sbn.notification
+            assertEquals(Notification.VISIBILITY_PUBLIC, n.visibility)
+            assertEquals(
+                AppVariant.current.notificationTitle(Strings.notifyLockedAlertTitle()),
+                n.extras.getCharSequence(Notification.EXTRA_TITLE).toString(),
+            )
+            assertEquals(
+                Strings.notifyLockedAlertBody(),
+                n.extras.getCharSequence(Notification.EXTRA_TEXT).toString(),
+            )
+            assertNull(n.extras.getCharSequence(Notification.EXTRA_BIG_TEXT))
+        }
+
+        // 模拟用户在锁屏上直接滑掉了 ID_ALERT 和 schedule:swiped（直接经系统 nm.cancel，不经过 Notifier.cancel）
+        nm.cancel(null, Notifier.ID_ALERT)
+        nm.cancel("schedule:swiped", Notifier.ID_SCHEDULE)
+        assertEquals(1, shadowNm.activeNotifications.size)
+
+        // 解锁后仅仍在列的 schedule:keep 静默还原，已滑掉的两条绝不复活
+        keyguard.setKeyguardLocked(false)
+        app.sendBroadcast(Intent(Intent.ACTION_USER_PRESENT))
+        shadowOf(Looper.getMainLooper()).idle()
+
+        val active = shadowNm.activeNotifications
+        assertEquals("已滑掉的锁屏通知不得在解锁时复活", 1, active.size)
+        assertEquals("schedule:keep", active.single().tag)
+        assertEquals(Notifier.ID_SCHEDULE, active.single().id)
+        val restored = active.single().notification
+        assertEquals(Notification.VISIBILITY_PRIVATE, restored.visibility)
+        assertNotNull(restored.publicVersion)
+        assertTrue(restored.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+        assertEquals(Notifier.SILENT_GROUP, restored.group)
+        assertEquals(
+            AppVariant.current.notificationTitle("早报任务"),
+            restored.extras.getCharSequence(Notification.EXTRA_TITLE).toString(),
+        )
+        assertEquals(
+            "今日机密汇总",
+            restored.extras.getCharSequence(Notification.EXTRA_TEXT).toString(),
+        )
+        assertEquals(
+            "今日机密详细汇总",
+            restored.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString(),
+        )
+    }
+
+    @Test
+    fun unlockedCompletedAlertKeepsPlaintextWithPrivateVisibility() {
+        val keyguard = shadowOf(app.getSystemService(KeyguardManager::class.java))
+        keyguard.setKeyguardLocked(false)
+        Notifier.completed(
+            app,
+            key = "conv-open",
+            title = "亮屏完成标题",
+            text = "亮屏完成正文",
+            bigText = "亮屏完成详情",
+        )
+        val manager = shadowOf(app.getSystemService(NotificationManager::class.java))
+        val note = manager.activeNotifications.single { it.id == Notifier.ID_ALERT }.notification
+        assertEquals(Notification.VISIBILITY_PRIVATE, note.visibility)
+        assertNotNull(note.publicVersion)
+        assertEquals(
+            AppVariant.current.notificationTitle("亮屏完成标题"),
+            note.extras.getCharSequence(Notification.EXTRA_TITLE).toString(),
+        )
+        assertEquals("亮屏完成正文", note.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+        assertEquals(
+            "亮屏完成详情",
+            note.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString(),
+        )
+    }
+
+    @Test
+    fun lockedProgressNeedsUserNeverFloatsAndAccessibilityAndReadAloudSetVisibility() {
+        val keyguard = shadowOf(app.getSystemService(KeyguardManager::class.java))
+        keyguard.setKeyguardLocked(true)
+
+        val pausedLive =
+            LiveStatus(
+                key = "s-paused",
+                title = "机密暂停会话",
+                text = "已暂停，等你继续",
+                kind = StepKind.PAUSED,
+                startedAt = 2_000L,
+            )
+        val lockedPaused =
+            service()
+                .notification(
+                    StatusNotice(
+                        active = true,
+                        busy = true,
+                        running = listOf("机密暂停会话"),
+                        focus = AgentFocus.Progress(pausedLive),
+                    ),
+                )
+        assertEquals(false, focus(lockedPaused)["enableFloat"]?.jsonPrimitive?.boolean)
+        assertEquals(false, focus(lockedPaused)["islandFirstFloat"]?.jsonPrimitive?.boolean)
+
+        // AccessibilityGuard.notice 须携带 LockPrivacy.alert()（VISIBILITY_PRIVATE + publicVersion）
+        val noticeMethod =
+            AccessibilityGuard::class
+                .java
+                .getDeclaredMethod(
+                    "notice",
+                    android.content.Context::class.java,
+                    String::class.java,
+                    String::class.java,
+                )
+        noticeMethod.isAccessible = true
+        noticeMethod.invoke(AccessibilityGuard, app, "无障碍已关闭", "请重新开启无障碍服务")
+        val a11yNote =
+            shadowOf(app.getSystemService(NotificationManager::class.java))
+                .activeNotifications
+                .single { it.id == Notifier.ID_ACCESSIBILITY }
+                .notification
+        assertEquals(Notification.VISIBILITY_PRIVATE, a11yNote.visibility)
+        assertNotNull(a11yNote.publicVersion)
+        assertEquals(
+            Strings.notifyLockedAlertBody(),
+            a11yNote.publicVersion.extras.getCharSequence(Notification.EXTRA_TEXT).toString(),
+        )
+
+        // ReadAloudService 前台通知须显式声明 VISIBILITY_PUBLIC
+        val readAloudController =
+            Robolectric.buildService(
+                ReadAloudService::class.java,
+                Intent(app, ReadAloudService::class.java),
+            )
+        readAloudController.create().startCommand(0, 1)
+        val readAloudNote = shadowOf(readAloudController.get()).lastForegroundNotification
+        assertNotNull(readAloudNote)
+        assertEquals(Notification.VISIBILITY_PUBLIC, readAloudNote.visibility)
+        readAloudController.destroy()
     }
 
     @Test

@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.provider.Settings
 import com.dzshzx.zeta.core.AppVariant
+import com.dzshzx.zeta.core.LockPrivacy
 import com.dzshzx.zeta.core.Notifier
 import com.dzshzx.zeta.core.RootExec
 import com.dzshzx.zeta.core.Settings as ZetaSettings
@@ -454,7 +455,15 @@ object AccessibilityGuard {
                     open,
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 )
-            Notifier.post(context, null, Notifier.ID_ACCESSIBILITY, title, text, pending)
+            Notifier.post(
+                context,
+                null,
+                Notifier.ID_ACCESSIBILITY,
+                title,
+                text,
+                pending,
+                lockPrivacy = LockPrivacy.alert(),
+            )
         }
     }
 

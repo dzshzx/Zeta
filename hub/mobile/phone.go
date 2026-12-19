@@ -13,6 +13,7 @@ type (
 		Tools        []json.RawMessage `json:"tools"`
 		Instructions string            `json:"instructions"`
 		Device       string            `json:"device"`
+		DeviceID     string            `json:"device_id"`
 	}
 	phoneReplyParams struct {
 		Backend   string          `json:"backend"`
@@ -28,6 +29,7 @@ func init() {
 			Tools:        p.Tools,
 			Instructions: p.Instructions,
 			Device:       p.Device,
+			DeviceID:     p.DeviceID,
 		})
 		return ok, nil
 	})

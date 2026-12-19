@@ -12,6 +12,7 @@ type PhoneRegisterParams struct {
 	Tools        []json.RawMessage
 	Instructions string
 	Device       string
+	DeviceID     string
 }
 
 // PhoneToolsResult 是核心当前记着的手机工具清单快照（phone.tools）。
@@ -45,6 +46,9 @@ func (cl *Client) PhoneRegister(ctx context.Context, p PhoneRegisterParams) erro
 	}
 	if p.Device != "" {
 		args["device"] = p.Device
+	}
+	if p.DeviceID != "" {
+		args["device_id"] = p.DeviceID
 	}
 	return call(ctx, cl.c, "phone.register", args)
 }

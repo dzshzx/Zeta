@@ -135,6 +135,19 @@ internal constructor(
             ?.ifEmpty { null } ?: Build.MODEL
     }
 
+    /** 稳定匿名设备标识：`sha256(ANDROID_ID + ":" + packageName)[:12]`，区分同主机多台手机。 */
+    val deviceId: String by lazy {
+        val androidId = runCatching {
+            android.provider.Settings.Secure.getString(
+                app.contentResolver,
+                android.provider.Settings.Secure.ANDROID_ID,
+            )
+        }
+            .getOrNull()
+            .orEmpty()
+        HubPhoneBridge.computeDeviceId(androidId, app.packageName)
+    }
+
     /** SSH 密钥管理、主机探测与连接回收（惰性代理到 `zeta-hub`，在访问公钥/密钥库时不提前拉起子进程）。 */
     val ssh: SshBridge =
         object : SshBridge {
@@ -294,6 +307,8 @@ internal constructor(
                 accounts = accountsProvider(),
                 phoneToolsEnabled = { settings.phoneTools },
                 phoneRegistry = platform.phoneRegistry,
+                deviceName = { deviceName },
+                deviceId = { deviceId },
                 isForeground = { conversations.foreground },
                 toast = platform::toast,
                 tempUploadDir = File(app.cacheDir, "hub-uploads"),
@@ -459,10 +474,12 @@ internal constructor(
 
     private fun buildHubInitConfig(): HubInitConfig {
         val phoneSpec =
-            hubBridge?.currentPhoneConfig() ?: HubPhoneBridge.phoneConfigFor(settings.phoneTools)
+            hubBridge?.currentPhoneConfig()
+                ?: HubPhoneBridge.phoneConfigFor(settings.phoneTools, deviceName, deviceId)
         return HubInitConfig(
             dir = hubDir.path,
             device = deviceName,
+            deviceId = deviceId,
             lang = UiLanguage.current,
             assetsDir = HubAssets.extract(app).path,
             timeZone = TimeZone.getDefault().id,

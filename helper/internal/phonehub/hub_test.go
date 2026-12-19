@@ -107,10 +107,17 @@ func TestPhoneHubRegisterRoundTripAndCache(t *testing.T) {
 		"tools":        []map[string]any{{"name": "screen", "description": "Read screen"}},
 		"instructions": "Use phone tools carefully",
 		"device":       "phone-1",
+		"device_id":    "0123456789ab",
 	})
 	rep := provider.readMap(t)
 	if ok, _ := rep["ok"].(bool); !ok {
 		t.Fatalf("register failed: %v", rep)
+	}
+	hub.mu.Lock()
+	gotDevice, gotDeviceID := hub.device, hub.deviceID
+	hub.mu.Unlock()
+	if gotDevice != "phone-1" || gotDeviceID != "0123456789ab" {
+		t.Fatalf("device/deviceID = (%q, %q), want (phone-1, 0123456789ab)", gotDevice, gotDeviceID)
 	}
 
 	cached, err := ReadCache(cachePath)

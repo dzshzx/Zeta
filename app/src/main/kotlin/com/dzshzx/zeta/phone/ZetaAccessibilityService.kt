@@ -94,6 +94,7 @@ class ZetaAccessibilityService : AccessibilityService() {
             main.removeCallbacks(restoreCapsule)
             OverlayBridge.yielded.value = false
         }
+        ZetaRuntime.ifCreated()?.platform?.phoneHost?.releaseOrphanedOverlayPauses()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {

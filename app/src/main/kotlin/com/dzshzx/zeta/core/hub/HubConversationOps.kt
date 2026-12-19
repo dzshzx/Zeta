@@ -58,6 +58,8 @@ internal constructor(
     phoneToolsEnabled: () -> Boolean,
     phoneRegistry: PhoneRegistry?,
     private val runtime: HubBridgeRuntime,
+    deviceName: () -> String = { "" },
+    deviceId: () -> String = { "" },
 ) {
     private val mapLock = Any()
     private val detailLane = runtime.newLane()
@@ -98,6 +100,8 @@ internal constructor(
             resolveConversation = ::resolveConversationForEvent,
             sendMcpReply = ::sendMcpReply,
             onConvClosed = { unregisterConvId(it) },
+            deviceName = deviceName,
+            deviceId = deviceId,
         )
 
     fun currentPhoneConfig(): PhoneConfigSpec = phoneBridge.currentPhoneConfig()

@@ -124,6 +124,7 @@ type request struct {
 type initParams struct {
 	Dir               string            `json:"dir"`
 	Device            string            `json:"device"`
+	DeviceID          string            `json:"device_id"`
 	Lang              string            `json:"lang"`
 	AssetsDir         string            `json:"assets_dir"`
 	AssetFiles        map[string]string `json:"asset_files"`
@@ -365,6 +366,7 @@ func (s *server) handleInit(r request) {
 			Tools:        p.PhoneTools,
 			Instructions: p.PhoneInstructions,
 			Device:       p.Device,
+			DeviceID:     p.DeviceID,
 		}
 		c.Do(func() { c.Hub().SetPhoneProvider(cfg) })
 	}

@@ -50,6 +50,7 @@ type Hub struct {
 	mu       sync.Mutex
 	provider *core.Client
 	device   string
+	deviceID string
 	hasSnap  bool
 	snapshot ToolCache
 	seq      uint64
@@ -170,6 +171,7 @@ func (h *Hub) handleRegister(c *core.Client, raw []byte) (any, error) {
 		Tools        []json.RawMessage `json:"tools"`
 		Instructions string            `json:"instructions"`
 		Device       string            `json:"device"`
+		DeviceID     string            `json:"device_id"`
 	}
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return nil, err
@@ -187,6 +189,7 @@ func (h *Hub) handleRegister(c *core.Client, raw []byte) (any, error) {
 	prev := h.provider
 	h.provider = c
 	h.device = p.Device
+	h.deviceID = p.DeviceID
 	h.snapshot = snap
 	h.hasSnap = true
 	if prev != nil && prev != c {
@@ -217,6 +220,7 @@ func (h *Hub) handleRegister(c *core.Client, raw []byte) (any, error) {
 func (h *Hub) detachProviderLocked(c *core.Client) []*pendingCall {
 	h.provider = nil
 	h.device = ""
+	h.deviceID = ""
 	var failCalls []*pendingCall
 	for id, call := range h.pending {
 		if call.provider == c {

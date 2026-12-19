@@ -31,6 +31,7 @@ typealias PhoneConfigSpec = com.dzshzx.zeta.core.hub.wire.PhoneConfigSpec
 data class HubInitConfig(
     val dir: String,
     val device: String,
+    val deviceId: String = "",
     val lang: String = "zh-Hans",
     val assetsDir: String = "",
     val assetFiles: Map<String, String> = emptyMap(),
@@ -106,6 +107,8 @@ internal object ZetaHubProtocol {
                     InitParamsWire(
                         dir = config.dir,
                         device = config.device,
+                        deviceId =
+                            config.deviceId.ifEmpty { config.phoneConfig?.deviceId.orEmpty() },
                         lang = config.lang,
                         assetsDir = config.assetsDir,
                         assetFiles = config.assetFiles,

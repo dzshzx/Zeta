@@ -63,6 +63,7 @@ class ReadAloudService : Service() {
             .setContentIntent(Notifier.openAppIntent(this))
             .setOngoing(true)
             .setCategory(Notification.CATEGORY_TRANSPORT)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
             .addAction(
                 Notification.Action.Builder(
                         Icon.createWithResource(this, R.drawable.ic_stat_zeta),

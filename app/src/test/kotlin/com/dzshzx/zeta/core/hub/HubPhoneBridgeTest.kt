@@ -379,30 +379,76 @@ class HubPhoneBridgeTest {
 
     @Test
     fun phoneConfigFollowsPhoneToolsToggle() {
-        val disabled = HubPhoneBridge.phoneConfigFor(false)
+        val disabled =
+            HubPhoneBridge.phoneConfigFor(false, device = "Xiaomi 17", deviceId = "a1b2c3d4e5f6")
         assertFalse(disabled.phone)
         assertTrue(disabled.tools.isEmpty())
         assertEquals("", disabled.instructions)
+        assertEquals("Xiaomi 17", disabled.device)
+        assertEquals("a1b2c3d4e5f6", disabled.deviceId)
 
-        val enabled = HubPhoneBridge.phoneConfigFor(true)
+        val enabled =
+            HubPhoneBridge.phoneConfigFor(true, device = "Xiaomi 17", deviceId = "a1b2c3d4e5f6")
         assertTrue(enabled.phone)
         assertEquals(PhoneToolCatalog.definitions, enabled.tools)
         assertTrue(enabled.tools.isNotEmpty())
         assertEquals(PhoneToolCatalog.INSTRUCTIONS, enabled.instructions)
         assertTrue(enabled.instructions.isNotBlank())
+        assertEquals("Xiaomi 17", enabled.device)
+        assertEquals("a1b2c3d4e5f6", enabled.deviceId)
 
+        var toggle = true
         val bridge =
             HubPhoneBridge(
-                phoneToolsEnabled = { true },
+                phoneToolsEnabled = { toggle },
                 phoneRegistry = null,
                 main = MainHandler(),
                 resolveConversation = { null },
                 sendMcpReply = { _, _, _ -> },
+                deviceName = { "Xiaomi 17" },
+                deviceId = { "a1b2c3d4e5f6" },
             )
-        val params = bridge.buildSetConfigParams()
-        assertEquals(true, params.bool("enabled"))
-        assertEquals(PhoneToolCatalog.definitions.size, (params["tools"] as JsonArray).size)
-        assertEquals(PhoneToolCatalog.INSTRUCTIONS, params.str("instructions"))
+        val enabledParams = bridge.buildSetConfigParams()
+        assertEquals(true, enabledParams.bool("enabled"))
+        assertEquals(PhoneToolCatalog.definitions.size, (enabledParams["tools"] as JsonArray).size)
+        assertEquals(PhoneToolCatalog.INSTRUCTIONS, enabledParams.str("instructions"))
+        assertEquals("Xiaomi 17", enabledParams.str("device"))
+        assertEquals("a1b2c3d4e5f6", enabledParams.str("device_id"))
+
+        toggle = false
+        val disabledParams = bridge.buildSetConfigParams()
+        assertEquals(false, disabledParams.bool("enabled"))
+        assertEquals("Xiaomi 17", disabledParams.str("device"))
+        assertEquals("a1b2c3d4e5f6", disabledParams.str("device_id"))
+    }
+
+    @Test
+    fun computeDeviceIdIsStableAnonymous12HexAndIsolatedByPackage() {
+        val id1 = HubPhoneBridge.computeDeviceId("android-id-123", "com.dzshzx.zeta")
+        val id2 = HubPhoneBridge.computeDeviceId("android-id-123", "com.dzshzx.zeta")
+        val devId = HubPhoneBridge.computeDeviceId("android-id-123", "com.dzshzx.zeta.dev")
+        val otherDevice = HubPhoneBridge.computeDeviceId("android-id-456", "com.dzshzx.zeta")
+
+        assertEquals(id1, id2)
+        assertEquals(12, id1.length)
+        assertTrue(id1.all { it in '0'..'9' || it in 'a'..'f' })
+        assertFalse(id1 == devId)
+        assertFalse(id1 == otherDevice)
+
+        val initWire =
+            ZetaHubProtocol.encodeInit(
+                id = 1L,
+                config =
+                    HubInitConfig(
+                        dir = "/tmp/hub",
+                        device = "Xiaomi 17",
+                        deviceId = id1,
+                        phoneConfig = HubPhoneBridge.phoneConfigFor(true, "Xiaomi 17", id1),
+                    ),
+            )
+        val initParams = initWire["params"]!!.jsonObject
+        assertEquals("Xiaomi 17", initParams.str("device"))
+        assertEquals(id1, initParams.str("device_id"))
     }
 
     @Test

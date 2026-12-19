@@ -26,6 +26,7 @@ import com.dzshzx.zeta.core.clipChars
 import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.obj
 import com.dzshzx.zeta.core.str
+import java.io.File
 import java.lang.reflect.InvocationTargetException
 import kotlin.system.exitProcess
 import kotlinx.serialization.json.Json
@@ -73,6 +74,8 @@ object ProviderHelper {
 
     /** 通知历史最多交回这么多条（新的在前）。 */
     private const val HISTORY_CAP = 500
+    private const val MAX_HISTORY_SCAN = 10_000
+    private const val MAX_PROTO_FILE_BYTES = 16 * 1024 * 1024
 
     @JvmStatic
     fun main(args: Array<String>) {
@@ -116,7 +119,7 @@ object ProviderHelper {
             "query" -> query(op, user)
             "batch" -> batch(op, user)
             "image" -> image(op, user)
-            "notifications" -> notifications(op)
+            "notifications" -> notifications(op, user)
             "appTool" -> AppToolCall.handle(op)
             "wake" -> {
                 Lease(op.str("authority") ?: throw IllegalArgumentException("no authority"), user)
@@ -374,7 +377,7 @@ object ProviderHelper {
         }
     }
 
-    private fun notifications(op: JsonObject): JsonObject {
+    private fun notifications(op: JsonObject, user: Int): JsonObject {
         val binder =
             Class.forName("android.os.ServiceManager")
                 .getMethod("getService", String::class.java)
@@ -411,9 +414,9 @@ object ProviderHelper {
                 }
                     .getOrNull()
         val history =
-            if (op.bool("history") != true) null
-            else
-                runCatching {
+            if (op.bool("history") != true) emptyList()
+            else {
+                val binderHistory = runCatching {
                     val result =
                         api.getMethod(
                                 "getNotificationHistory",
@@ -421,10 +424,17 @@ object ProviderHelper {
                                 String::class.java,
                             )
                             .invoke(manager, "root", null)
-                    result?.javaClass?.getMethod("getNotificationsToWrite")?.invoke(result)
-                        as? List<*>
+                    drainNotificationHistory(result, since, maxChars)
                 }
-                    .getOrNull()
+                    .getOrDefault(emptyList())
+                binderHistory.ifEmpty {
+                    readNotificationHistoryProtoDir(
+                        File("/data/system_ce/$user/notification_history/history"),
+                        since,
+                        maxChars,
+                    )
+                }
+            }
         return buildJsonObject {
             put("ok", true)
             putJsonArray("items") {
@@ -437,13 +447,217 @@ object ProviderHelper {
                     .filter { it.postTime >= since }
                     .forEach { add(notification(it, "removed", maxChars)) }
                 history
-                    .orEmpty()
-                    .filterNotNull()
-                    .mapNotNull { historical(it, since, maxChars) }
+                    .distinct()
                     .sortedByDescending { (it["time"] as JsonPrimitive).long }
                     .take(HISTORY_CAP)
                     .forEach { add(it) }
             }
+        }
+    }
+
+    /**
+     * 迭代消费跨 Binder 返回的 `NotificationHistory`：跨进程反序列化后 `getNotificationsToWrite()` 为空， 必须经
+     * `hasNextNotification()` / `getNextNotification()` 逐条读取。
+     */
+    internal fun drainNotificationHistory(
+        historyObj: Any?,
+        since: Long,
+        maxChars: Int,
+    ): List<JsonObject> {
+        if (historyObj == null) return emptyList()
+        val cls = historyObj.javaClass
+        val hasNext = cls.getMethod("hasNextNotification")
+        val getNext = cls.getMethod("getNextNotification")
+        val items = ArrayList<JsonObject>()
+        var steps = 0
+        while (steps < MAX_HISTORY_SCAN && (hasNext.invoke(historyObj) as? Boolean) == true) {
+            steps++
+            val next = getNext.invoke(historyObj) ?: break
+            historical(next, since, maxChars)?.let(items::add)
+        }
+        return items
+    }
+
+    /**
+     * root 只读兜底：直接解析系统 `/data/system_ce/<user>/notification_history/history/` 下的 AOSP
+     * `NotificationHistoryProto` 二进制文件，不写入也不修改任何系统文件。
+     */
+    internal fun readNotificationHistoryProtoDir(
+        dir: File,
+        since: Long,
+        maxChars: Int,
+    ): List<JsonObject> {
+        if (!dir.isDirectory) return emptyList()
+        val files =
+            dir.listFiles()
+                ?.filter { f ->
+                    f.isFile &&
+                        !f.name.endsWith(".bak") &&
+                        !f.name.endsWith(".tmp") &&
+                        f.length() in 1..MAX_PROTO_FILE_BYTES
+                }
+                ?.sortedByDescending { it.name } ?: return emptyList()
+        val items = ArrayList<JsonObject>()
+        for (file in files) {
+            val bytes = runCatching { file.readBytes() }.getOrNull() ?: continue
+            runCatching { parseNotificationHistoryProto(bytes, since, maxChars) }
+                .getOrNull()
+                ?.let(items::addAll)
+        }
+        return items
+    }
+
+    private data class RawProtoNotification(
+        val pkg: String?,
+        val pkgIndex: Int?,
+        val postedTimeMs: Long?,
+        val title: String?,
+        val text: String?,
+    )
+
+    /** 净室解码 AOSP `NotificationHistoryProto`（字段号见 `notificationhistory.proto`）。 */
+    internal fun parseNotificationHistoryProto(
+        bytes: ByteArray,
+        since: Long,
+        maxChars: Int,
+    ): List<JsonObject> {
+        val stringPool = ArrayList<String>()
+        val raw = ArrayList<RawProtoNotification>()
+        val reader = ProtoCursor(bytes, 0, bytes.size)
+        while (!reader.eof) {
+            val tag = reader.readVarint() ?: break
+            val fieldNumber = (tag ushr 3).toInt()
+            val wireType = (tag and 0x7L).toInt()
+            when {
+                fieldNumber == 1 && wireType == WIRE_LENGTH_DELIMITED -> {
+                    val sub = reader.readSubMessage() ?: break
+                    parseStringPool(sub, stringPool)
+                }
+                fieldNumber == 3 && wireType == WIRE_LENGTH_DELIMITED -> {
+                    val sub = reader.readSubMessage() ?: break
+                    raw += parseProtoNotification(sub)
+                }
+                else -> if (!reader.skipField(wireType)) break
+            }
+        }
+        val items = ArrayList<JsonObject>(raw.size)
+        for (entry in raw) {
+            val time = entry.postedTimeMs ?: continue
+            if (time < since) continue
+            val pkg =
+                entry.pkg ?: entry.pkgIndex?.let { idx -> stringPool.getOrNull(idx - 1) } ?: ""
+            items += buildJsonObject {
+                put("pkg", pkg)
+                put("time", time)
+                put("state", "history")
+                entry.title?.let { put("title", it.clipChars(maxChars)) }
+                entry.text?.let { put("text", it.clipChars(maxChars)) }
+            }
+        }
+        return items
+    }
+
+    private fun parseStringPool(cursor: ProtoCursor, out: MutableList<String>) {
+        while (!cursor.eof) {
+            val tag = cursor.readVarint() ?: break
+            val fieldNumber = (tag ushr 3).toInt()
+            val wireType = (tag and 0x7L).toInt()
+            if (fieldNumber == 2 && wireType == WIRE_LENGTH_DELIMITED) {
+                val value = cursor.readString() ?: break
+                out += value
+            } else if (!cursor.skipField(wireType)) {
+                break
+            }
+        }
+    }
+
+    private fun parseProtoNotification(cursor: ProtoCursor): RawProtoNotification {
+        var pkg: String? = null
+        var pkgIndex: Int? = null
+        var postedTimeMs: Long? = null
+        var title: String? = null
+        var text: String? = null
+        while (!cursor.eof) {
+            val tag = cursor.readVarint() ?: break
+            val fieldNumber = (tag ushr 3).toInt()
+            val wireType = (tag and 0x7L).toInt()
+            when {
+                fieldNumber == 1 && wireType == WIRE_LENGTH_DELIMITED ->
+                    pkg = cursor.readString() ?: break
+                fieldNumber == 2 && wireType == WIRE_VARINT ->
+                    pkgIndex = (cursor.readVarint() ?: break).toInt()
+                fieldNumber == 9 && wireType == WIRE_VARINT ->
+                    postedTimeMs = cursor.readVarint() ?: break
+                fieldNumber == 10 && wireType == WIRE_LENGTH_DELIMITED ->
+                    title = cursor.readString() ?: break
+                fieldNumber == 11 && wireType == WIRE_LENGTH_DELIMITED ->
+                    text = cursor.readString() ?: break
+                else -> if (!cursor.skipField(wireType)) break
+            }
+        }
+        return RawProtoNotification(pkg, pkgIndex, postedTimeMs, title, text)
+    }
+
+    private const val WIRE_VARINT = 0
+    private const val WIRE_FIXED64 = 1
+    private const val WIRE_LENGTH_DELIMITED = 2
+    private const val WIRE_FIXED32 = 5
+
+    private class ProtoCursor(
+        private val data: ByteArray,
+        private var pos: Int,
+        private val limit: Int,
+    ) {
+        val eof: Boolean
+            get() = pos >= limit
+
+        fun readVarint(): Long? {
+            var result = 0L
+            var shift = 0
+            while (shift < 64) {
+                if (pos >= limit) return null
+                val b = data[pos++].toInt()
+                result = result or ((b and 0x7f).toLong() shl shift)
+                if ((b and 0x80) == 0) return result
+                shift += 7
+            }
+            return null
+        }
+
+        fun readSubMessage(): ProtoCursor? {
+            val len = readVarint() ?: return null
+            if (len < 0L || len > (limit - pos).toLong()) return null
+            val start = pos
+            val n = len.toInt()
+            pos += n
+            return ProtoCursor(data, start, start + n)
+        }
+
+        fun readString(): String? {
+            val len = readVarint() ?: return null
+            if (len < 0L || len > (limit - pos).toLong()) return null
+            val start = pos
+            val n = len.toInt()
+            pos += n
+            return String(data, start, n, Charsets.UTF_8)
+        }
+
+        fun skipField(wireType: Int): Boolean =
+            when (wireType) {
+                WIRE_VARINT -> readVarint() != null
+                WIRE_FIXED64 -> skipBytes(8L)
+                WIRE_LENGTH_DELIMITED -> {
+                    val len = readVarint() ?: return false
+                    skipBytes(len)
+                }
+                WIRE_FIXED32 -> skipBytes(4L)
+                else -> false
+            }
+
+        private fun skipBytes(count: Long): Boolean {
+            if (count < 0L || count > (limit - pos).toLong()) return false
+            pos += count.toInt()
+            return true
         }
     }
 

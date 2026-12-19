@@ -351,6 +351,17 @@ internal class PhoneHost(
         allPhones().forEach { it.slot.sleepIfIdle() }
     }
 
+    /**
+     * 无障碍悬浮控制断开后，暂停与接管态已无交互入口：作废闸门前挂起的手机工具调用并清零暂停/接管态 （严禁调用 resumeByUser()
+     * 放行，避免无人看管误执行高危操作）。在主线程上调用。
+     */
+    fun releaseOrphanedOverlayPauses() {
+        val affected = allPhones().filter { it.paused || it.userControlling || it.gate.held }
+        if (affected.isEmpty()) return
+        affected.forEach { it.cancelWaiting(PhoneTools.OVERLAY_DETACHED) }
+        conversationsProvider().onActivityChanged()
+    }
+
     private fun makeRoom(phone: PhoneTools) {
         val others = allPhones().filter { it !== phone && it.slot.alive != null }
         ScreenRoom.toFree(

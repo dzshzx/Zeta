@@ -11,6 +11,8 @@ data class PhoneConfigSpec(
     val phone: Boolean = false,
     val tools: List<JsonElement> = emptyList(),
     val instructions: String = "",
+    val device: String = "",
+    @SerialName("device_id") val deviceId: String = "",
 )
 
 /** `app.set_timezone` RPC 参数。 */
@@ -22,6 +24,8 @@ internal data class PhoneSetConfigParamsWire(
     val enabled: Boolean,
     val tools: List<JsonElement> = emptyList(),
     val instructions: String = "",
+    val device: String = "",
+    @SerialName("device_id") val deviceId: String = "",
 )
 
 @Serializable
@@ -39,6 +43,7 @@ internal data class AwayParamsWire(
 internal data class InitParamsWire(
     val dir: String,
     val device: String,
+    @SerialName("device_id") val deviceId: String = "",
     val lang: String = "",
     @SerialName("assets_dir") val assetsDir: String = "",
     @SerialName("asset_files") val assetFiles: Map<String, String> = emptyMap(),

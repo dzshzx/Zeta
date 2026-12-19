@@ -27,6 +27,7 @@ internal object ScreenLock {
     const val OWNER_ACCESSIBILITY = "accessibility"
     const val OWNER_AGENT_SERVICE = "agent-service"
     const val OWNER_HUB_HOST = "hub-host"
+    const val OWNER_LOCK_REDACTED = "lock-redacted-notices"
 
     /** 亮息屏与解锁事件，在触发它的线程（广播与界面回调都是主线程）上同步调用。 */
     interface Listener {

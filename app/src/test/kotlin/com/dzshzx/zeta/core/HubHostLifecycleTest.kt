@@ -194,8 +194,18 @@ class HubHostLifecycleTest {
 
         runtime.settings.phoneTools = false
         runtime.host.flushSync()
-        val phoneCall = transport.calls("phone.set_config").single()
-        assertEquals(false, phoneCall.params.bool("enabled"))
+        val offCall = transport.calls("phone.set_config").single()
+        assertEquals(false, offCall.params.bool("enabled"))
+        assertEquals(runtime.host.deviceName, offCall.params.str("device"))
+        assertEquals(runtime.host.deviceId, offCall.params.str("device_id"))
+        assertEquals(12, runtime.host.deviceId.length)
+
+        runtime.settings.phoneTools = true
+        runtime.host.flushSync()
+        val onCall = transport.calls("phone.set_config").last()
+        assertEquals(true, onCall.params.bool("enabled"))
+        assertEquals(runtime.host.deviceName, onCall.params.str("device"))
+        assertEquals(runtime.host.deviceId, onCall.params.str("device_id"))
     }
 
     @Test

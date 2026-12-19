@@ -298,3 +298,28 @@ func TestRunConvCallConcurrentStormWithClose(t *testing.T) {
 		t.Fatal("runConvCall storm workers did not exit promptly after Core.Close")
 	}
 }
+
+func TestPhoneSetConfigPreservesDeviceAndDeviceID(t *testing.T) {
+	c, _ := newCore(t)
+	call[map[string]any](t, c, "phone.set_config", map[string]any{
+		"enabled":      true,
+		"tools":        []map[string]any{{"name": "screen"}},
+		"instructions": "phone instr",
+		"device":       "Xiaomi 17",
+		"device_id":    "0123456789ab",
+	})
+	got := c.Hub().PhoneProvider()
+	if !got.Enabled || got.Device != "Xiaomi 17" || got.DeviceID != "0123456789ab" || len(got.Tools) != 1 {
+		t.Fatalf("enabled PhoneProvider = %+v", got)
+	}
+
+	call[map[string]any](t, c, "phone.set_config", map[string]any{
+		"enabled":   false,
+		"device":    "Xiaomi 17",
+		"device_id": "0123456789ab",
+	})
+	got = c.Hub().PhoneProvider()
+	if got.Enabled || got.Device != "Xiaomi 17" || got.DeviceID != "0123456789ab" || len(got.Tools) != 0 {
+		t.Fatalf("disabled PhoneProvider = %+v", got)
+	}
+}

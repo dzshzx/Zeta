@@ -11,6 +11,7 @@ import com.dzshzx.zeta.core.hub.wire.HubWireJson
 import com.dzshzx.zeta.core.hub.wire.PhoneSetConfigParamsWire
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.phone.PhoneToolCatalog
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -37,6 +38,8 @@ internal class HubPhoneBridge(
     private val sendMcpReply: (event: HubEvent, requestId: String, response: JsonElement) -> Unit,
     private val onConvClosed: (String) -> Unit = {},
     private val mainOpenWaitMs: Long = MAIN_OPEN_WAIT_MS,
+    private val deviceName: () -> String = { "" },
+    private val deviceId: () -> String = { "" },
 ) {
     private data class ResolvedPhoneCall(
         val phone: PhoneSession?,
@@ -48,24 +51,46 @@ internal class HubPhoneBridge(
     private val bridgedInFlight = ConcurrentHashMap<String, Int>()
 
     /** 构造传给 `zeta-hub` `init` 或 `phone.set_config` 的手机提供端快照。 */
-    fun currentPhoneConfig(): PhoneConfigSpec = phoneConfigFor(phoneToolsEnabled())
+    fun currentPhoneConfig(): PhoneConfigSpec =
+        phoneConfigFor(phoneToolsEnabled(), device = deviceName(), deviceId = deviceId())
 
     companion object {
         private const val MAIN_OPEN_WAIT_MS = 5_000L
         private const val OPEN_PENDING = 0
         private const val OPEN_OWNED = 1
         private const val OPEN_ABANDONED = 2
+        private const val HEX_DIGITS = "0123456789abcdef"
 
-        /** 按 [enabled] 构造手机工具提供端快照：关闭时清空工具清单以触发 `phone.unregister`。 */
-        fun phoneConfigFor(enabled: Boolean): PhoneConfigSpec =
+        /** 计算稳定匿名设备标识：`sha256(ANDROID_ID + ":" + packageName)[:12]`。 */
+        fun computeDeviceId(androidId: String, packageName: String): String {
+            val digest =
+                MessageDigest.getInstance("SHA-256")
+                    .digest("$androidId:$packageName".toByteArray(Charsets.UTF_8))
+            return buildString(12) {
+                for (i in 0 until 6) {
+                    val b = digest[i].toInt() and 0xff
+                    append(HEX_DIGITS[b ushr 4])
+                    append(HEX_DIGITS[b and 0x0f])
+                }
+            }
+        }
+
+        /** 按 [enabled] 构造手机工具提供端快照：关闭时清空工具清单以触发 `phone.unregister`，同时保留设备标识。 */
+        fun phoneConfigFor(
+            enabled: Boolean,
+            device: String = "",
+            deviceId: String = "",
+        ): PhoneConfigSpec =
             if (enabled) {
                 PhoneConfigSpec(
                     phone = true,
                     tools = PhoneToolCatalog.definitions,
                     instructions = PhoneToolCatalog.INSTRUCTIONS,
+                    device = device,
+                    deviceId = deviceId,
                 )
             } else {
-                PhoneConfigSpec(phone = false)
+                PhoneConfigSpec(phone = false, device = device, deviceId = deviceId)
             }
     }
 
@@ -78,6 +103,8 @@ internal class HubPhoneBridge(
                 enabled = spec.phone,
                 tools = spec.tools,
                 instructions = spec.instructions,
+                device = spec.device,
+                deviceId = spec.deviceId,
             ),
         )
     }
