@@ -92,6 +92,11 @@ func (t DelegationTask) IsActive() bool {
 		t.ExecStatus == DelegationExecWaitingApproval
 }
 
+// MatchesRound 报告任务当前是否仍处于指定 (round, generation)。
+func (t DelegationTask) MatchesRound(round, generation int) bool {
+	return t.CurrentRound == round && t.Generation == generation
+}
+
 type delegationStoreFile struct {
 	Tasks []DelegationTask `json:"tasks,omitempty"`
 }
