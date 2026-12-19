@@ -493,6 +493,53 @@ func TestToolImageTempMediaEdgeCases(t *testing.T) {
 	r.waitResult()
 }
 
+// ACP 工具输出含 [Resource offloaded to .../.system_generated/steps/<N>/media_0.png] 时：
+// 1) 落盘已就绪时首份结果直接带图并移除占位行（即便是纯占位行也不回退 rawOutput）；
+// 2) 文件晚几毫秒才写完时先保原文发出，复查命中后清理占位行并补发带图结果。
+func TestToolImageOffloadedStepMediaLiveAndDelayed(t *testing.T) {
+	r := newMediaRig(t)
+	step10Dir := filepath.Join(r.agyDir, "brain", testSwarmCoordSID, ".system_generated", "steps", "10")
+	step12Dir := filepath.Join(r.agyDir, "brain", testSwarmCoordSID, ".system_generated", "steps", "12")
+	if err := os.MkdirAll(step10Dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	shot10 := filepath.Join(step10Dir, "media_0.png")
+	shot12 := filepath.Join(step12Dir, "media_0.png")
+	if err := os.WriteFile(shot10, pngBytes("mcp-10"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	prompt := r.prompt("u-offload")
+	// 1) 纯占位行且文件已在盘上：首份结果无残余文本且直接带 agy-stepmedia:10/media_0.png
+	onlyOffload := "[Resource offloaded to file://" + filepath.ToSlash(shot10) + "]"
+	r.start("call-mcp-1", "/w/ignored")
+	text, refs := r.complete("call-mcp-1", "/w/ignored", onlyOffload)
+	if text != "" || !slices.Equal(refs, []string{agystore.StepMediaImagePrefix + "10/media_0.png"}) {
+		t.Fatalf("即刻命中的纯 offload 结果：text=%q refs=%q", text, refs)
+	}
+
+	// 2) 文件尚未落盘：首份结果保留原文，写盘后复查清理占位行并补发
+	delayedOut := "截图说明\n[Resource offloaded to file://" + filepath.ToSlash(shot12) + "]"
+	r.start("call-mcp-2", "/w/ignored")
+	text, refs = r.complete("call-mcp-2", "/w/ignored", delayedOut)
+	if text != delayedOut || len(refs) != 0 {
+		t.Fatalf("未落盘时应保留原文：text=%q refs=%q", text, refs)
+	}
+	if err := os.MkdirAll(step12Dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(shot12, pngBytes("mcp-12"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r.recheck()
+	text, refs = toolResultImages(t, r.h.waitOut("call-mcp-2 offload 补发", isToolResultFor("call-mcp-2")), "call-mcp-2")
+	if text != "截图说明" || !slices.Equal(refs, []string{agystore.StepMediaImagePrefix + "12/media_0.png"}) {
+		t.Fatalf("延迟 offload 补发结果：text=%q refs=%q", text, refs)
+	}
+	r.endTurn(prompt)
+	r.waitResult()
+}
+
 // agy 1.6.1+ 把 read_file 读到的图存到 brain/<sid>/.tempmediaStorage/（裸路径、按内容哈希命名），
 // 且返回文字带 "(MediaResolution=high)"。同一张图在同一会话内多次读取或并行读取时复用同名文件，仍应各自配上图片；
 // 上一轮结束后才落盘的 .tempmediaStorage 步骤也不能配给下一轮。

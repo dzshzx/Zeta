@@ -42,19 +42,21 @@ type subagentEnds struct {
 }
 
 type endsScan struct {
-	stat     fsutil.FileStat
-	offset   int64
-	anchors  fsutil.FileAnchors
-	calls    []pendingEndCall // 最近一个 PLANNER_RESPONSE 里还没见到结果的调用队列
-	children []string
-	bgTasks  []string
-	ends     subagentEnds
+	stat        fsutil.FileStat
+	offset      int64
+	anchors     fsutil.FileAnchors
+	calls       []pendingEndCall // 最近一个 PLANNER_RESPONSE 里还没见到结果的调用队列
+	children    []string
+	bgTasks     []string
+	bgWorkflows map[string]bool
+	ends        subagentEnds
 }
 
 type pendingEndCall struct {
-	id      string
-	kill    *killCall
-	command string
+	id         string
+	kill       *killCall
+	command    string
+	isWorkflow bool
 }
 
 type killCall struct {
@@ -69,13 +71,14 @@ var endsCache struct {
 
 func (sc *endsScan) cloneForAppend() *endsScan {
 	return &endsScan{
-		stat:     sc.stat,
-		offset:   sc.offset,
-		anchors:  sc.anchors,
-		calls:    slices.Clone(sc.calls),
-		children: slices.Clone(sc.children),
-		bgTasks:  slices.Clone(sc.bgTasks),
-		ends:     sc.ends,
+		stat:        sc.stat,
+		offset:      sc.offset,
+		anchors:     sc.anchors,
+		calls:       slices.Clone(sc.calls),
+		children:    slices.Clone(sc.children),
+		bgTasks:     slices.Clone(sc.bgTasks),
+		bgWorkflows: maps.Clone(sc.bgWorkflows),
+		ends:        sc.ends,
 	}
 }
 
@@ -154,6 +157,7 @@ var (
 	markPlanner      = []byte(`"type":"PLANNER_RESPONSE"`)
 	markGeneric      = []byte(`"type":"GENERIC"`)
 	markManage       = []byte(`manage_subagents`)
+	markWorkflow     = []byte(`run_workflow`)
 	markErrored      = []byte(`encountered an error`)
 	markAsyncReceipt = []byte(`Created the following subagent:`)
 	markBgCmdReceipt = []byte(`Tool is running as a background task with task id:`)
@@ -297,7 +301,7 @@ func (sc *endsScan) apply(line []byte) {
 		sc.calls = sc.calls[:0]
 	}
 	switch {
-	case isPlanner && (bytes.Contains(line, markManage) || bytes.Contains(line, []byte("manage_task"))):
+	case isPlanner && (bytes.Contains(line, markManage) || bytes.Contains(line, []byte("manage_task")) || bytes.Contains(line, markWorkflow)):
 		sc.applyPlanner(line)
 	case bytes.Contains(line, markGeneric) && (len(sc.calls) > 0 || bytes.Contains(line, markAsyncReceipt) || bytes.Contains(line, markBgCmdReceipt)):
 		sc.applyGeneric(line)
@@ -319,7 +323,7 @@ func (sc *endsScan) applyPlanner(line []byte) {
 		if kc, ok := parseKillCall(tc); ok {
 			kp = &kc
 		}
-		call := pendingEndCall{id: tc.ID, kill: kp}
+		call := pendingEndCall{id: tc.ID, kill: kp, isWorkflow: tc.Name == "run_workflow"}
 		if tc.Name == "manage_task" {
 			args := DecodeToolArgs(tc.Args)
 			if args["Action"] == "kill" {
@@ -336,7 +340,7 @@ func (sc *endsScan) applyGeneric(line []byte) {
 		return
 	}
 	out := st.genericOutput()
-	sc.consumeGenericCall(st, out)
+	isWorkflow := sc.consumeGenericCall(st, out)
 	if strings.Contains(out, "Created the following subagent:") {
 		if id := FindUUID(out); id != "" {
 			sc.children = append(sc.children, id)
@@ -345,6 +349,12 @@ func (sc *endsScan) applyGeneric(line []byte) {
 	if id := ParseBgCommandID(out); id != "" {
 		if !slices.Contains(sc.bgTasks, id) {
 			sc.bgTasks = append(sc.bgTasks, id)
+		}
+		if isWorkflow {
+			if sc.bgWorkflows == nil {
+				sc.bgWorkflows = map[string]bool{}
+			}
+			sc.bgWorkflows[id] = true
 		}
 		if sc.ends.bgEnded[id] != "" {
 			ended := maps.Clone(sc.ends.bgEnded)
@@ -386,7 +396,11 @@ func (sc *endsScan) applySystemNotices(st rawStep) {
 			if next := strings.Index(seg, "\n[Message] "); next >= 0 {
 				seg = seg[:next]
 			}
-			if outcome := BgCommandExitStatus(seg); outcome != "" && ended[id] != "stopped" {
+			outcome := BgCommandExitStatus(seg)
+			if outcome == "" && sc.bgWorkflows[id] {
+				outcome = workflowFinishedStatus(seg)
+			}
+			if outcome != "" && ended[id] != "stopped" {
 				ended[id] = outcome
 			}
 		}
@@ -394,9 +408,19 @@ func (sc *endsScan) applySystemNotices(st rawStep) {
 	}
 }
 
-func (sc *endsScan) consumeGenericCall(st rawStep, out string) {
+func workflowFinishedStatus(seg string) string {
+	first := firstBgCommandBodyLine(seg)
+	if strings.HasPrefix(first, "Error") ||
+		strings.HasPrefix(first, "Workflow failed") ||
+		strings.HasPrefix(first, "Traceback ") {
+		return "failed"
+	}
+	return "completed"
+}
+
+func (sc *endsScan) consumeGenericCall(st rawStep, out string) bool {
 	if st.Source != "MODEL" || len(sc.calls) == 0 {
-		return
+		return false
 	}
 	idx := 0
 	if st.ToolCallID != "" {
@@ -408,7 +432,7 @@ func (sc *endsScan) consumeGenericCall(st rawStep, out string) {
 			}
 		}
 		if idx < 0 {
-			return
+			return false
 		}
 	}
 	call := sc.calls[idx]
@@ -424,6 +448,7 @@ func (sc *endsScan) consumeGenericCall(st rawStep, out string) {
 	if call.kill != nil && st.Status != "ERROR" && KillSucceeded(out) {
 		sc.applyKill(*call.kill)
 	}
+	return call.isWorkflow
 }
 
 func (sc *endsScan) applyKill(kc killCall) {

@@ -17,10 +17,13 @@ import (
 
 // MediaImagePrefix 是旧版 agy（<= 1.6.0）工具结果图在 sessions.image 里的位置前缀，后面跟会话 logs/media 目录下的文件名。
 // TempMediaImagePrefix 是 agy 1.6.1+ 工具结果图的位置前缀，后面跟会话 .tempmediaStorage 目录下的文件名。
-// agy 把工具读到的图（read_file 读图片、截图）存在这两个目录之一，会话记录的 media 字段指过去，ACP 实时流不带图片数据。
+// StepMediaImagePrefix 是 agy 将 MCP 工具返回图片 offload 到 .system_generated/steps/<步号>/<文件名> 时的位置前缀。
+// UserUploadedImagePrefix 是用户通过终端原生或客户端发送、由 agy 存到 .user_uploaded/<文件名> 时的位置前缀。
 const (
-	MediaImagePrefix     = "agy-media:"
-	TempMediaImagePrefix = "agy-tempmedia:"
+	MediaImagePrefix        = "agy-media:"
+	TempMediaImagePrefix    = "agy-tempmedia:"
+	StepMediaImagePrefix    = "agy-stepmedia:"
+	UserUploadedImagePrefix = "agy-upload:"
 )
 
 const maxSessionImageBytes = 30 * 1024 * 1024
@@ -46,7 +49,7 @@ func ReadSessionImage(agyDir, id, ref string) (mediaType, data string, err error
 		// 文件名后面的「/版本」只是让位置跟着文件变，取图不看它
 		name, _, _ = strings.Cut(name, "/")
 		file, fi, err = artifactFile(agyDir, id, name)
-	} else if mf, mfi, matched, merr := mediaFileByRef(agyDir, id, ref); matched {
+	} else if mf, mfi, matched, merr := sessionMediaFileByRef(agyDir, id, ref); matched {
 		file, fi, err = mf, mfi, merr
 	} else {
 		return ReadSavedImage(agyDir, id, ref)
@@ -75,6 +78,33 @@ func tempMediaDir(agyDir, id string) string {
 	return filepath.Join(agyDir, "brain", id, ".tempmediaStorage")
 }
 
+func userUploadedDir(agyDir, id string) string {
+	return filepath.Join(agyDir, "brain", id, ".user_uploaded")
+}
+
+func stepMediaFile(agyDir, id, spec string) (string, os.FileInfo, error) {
+	if agyDir == "" {
+		return "", nil, errors.New("bad agy image ref")
+	}
+	step, name, ok := strings.Cut(spec, "/")
+	if !ok || !isASCIIPositiveDigits(step) {
+		return "", nil, errors.New("bad agy image ref")
+	}
+	return sessionFileIn(filepath.Join(agyDir, "brain", id, ".system_generated", "steps", step), id, name)
+}
+
+func isASCIIPositiveDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := range len(s) {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
 func mediaFileByRef(agyDir, id, ref string) (file string, fi os.FileInfo, matched bool, err error) {
 	for _, src := range mediaSources {
 		if name, ok := strings.CutPrefix(ref, src.prefix); ok {
@@ -84,6 +114,24 @@ func mediaFileByRef(agyDir, id, ref string) (file string, fi os.FileInfo, matche
 			file, fi, err = sessionFileIn(src.dir(agyDir, id), id, name)
 			return file, fi, true, err
 		}
+	}
+	if spec, ok := strings.CutPrefix(ref, StepMediaImagePrefix); ok {
+		file, fi, err = stepMediaFile(agyDir, id, spec)
+		return file, fi, true, err
+	}
+	return "", nil, false, nil
+}
+
+func sessionMediaFileByRef(agyDir, id, ref string) (file string, fi os.FileInfo, matched bool, err error) {
+	if file, fi, matched, err = mediaFileByRef(agyDir, id, ref); matched {
+		return file, fi, true, err
+	}
+	if name, ok := strings.CutPrefix(ref, UserUploadedImagePrefix); ok {
+		if agyDir == "" {
+			return "", nil, true, errors.New("bad agy image ref")
+		}
+		file, fi, err = sessionFileIn(userUploadedDir(agyDir, id), id, name)
+		return file, fi, true, err
 	}
 	return "", nil, false, nil
 }
@@ -168,6 +216,107 @@ func mediaImageRefs(media []rawMedia) []string {
 		}
 	}
 	return refs
+}
+
+// userUploadedImageRefs 提取 USER_INPUT 的 media 字段里指向 .user_uploaded/ 的图片位置。
+// 与工具媒体（mediaImageRefs）严格隔离，避免工具结果误认用户图，也不被 MediaFiles 扫入工具流。
+func userUploadedImageRefs(media []rawMedia) []string {
+	var refs []string
+	for _, m := range media {
+		if !strings.HasPrefix(m.MimeType, "image/") {
+			continue
+		}
+		p, ok := localMediaPath(m.URI)
+		if !ok {
+			continue
+		}
+		dir, name := path.Split(p)
+		if strings.HasSuffix(dir, "/.user_uploaded/") && safeMediaName(name) {
+			refs = append(refs, UserUploadedImagePrefix+name)
+		}
+	}
+	return refs
+}
+
+func stepMediaRefFromPath(p string) (string, bool) {
+	const marker = "/.system_generated/steps/"
+	idx := strings.LastIndex(p, marker)
+	if idx < 0 {
+		return "", false
+	}
+	rest := p[idx+len(marker):]
+	step, name, ok := strings.Cut(rest, "/")
+	if !ok || !isASCIIPositiveDigits(step) || !safeMediaName(name) {
+		return "", false
+	}
+	return StepMediaImagePrefix + step + "/" + name, true
+}
+
+// ExtractOffloadedStepImages 从工具输出文本里提取 agy offload 到 .system_generated/steps/<步号>/<文件> 的图片。
+// 仅当目标文件在本会话目录内实际存在且为受支持图片时才返回 ref 并移除对应占位行；
+// 文件尚未刷盘、缺失或非图片时保留原文，避免“既无图又无字”，同时通过 hasUnready 提示调用方复查。
+func ExtractOffloadedStepImages(agyDir, id, output string) (cleanText string, refs []string, hasUnready bool) {
+	const prefix = "[Resource offloaded to "
+	if !strings.Contains(output, prefix) {
+		return output, nil, false
+	}
+	lines := strings.Split(output, "\n")
+	kept := make([]string, 0, len(lines))
+	seen := map[string]bool{}
+	stripped := false
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		rest, ok := strings.CutPrefix(trimmed, prefix)
+		if !ok || !strings.HasSuffix(rest, "]") {
+			kept = append(kept, line)
+			continue
+		}
+		rawURI := strings.TrimSpace(strings.TrimSuffix(rest, "]"))
+		p, ok := localMediaPath(rawURI)
+		if !ok {
+			kept = append(kept, line)
+			continue
+		}
+		ref, ok := stepMediaRefFromPath(p)
+		if !ok {
+			kept = append(kept, line)
+			continue
+		}
+		if agyDir == "" || !IsSessionID(id) || !mediaIsImageRef(agyDir, id, ref) {
+			hasUnready = true
+			kept = append(kept, line)
+			continue
+		}
+		stripped = true
+		if !seen[ref] {
+			seen[ref] = true
+			refs = append(refs, ref)
+		}
+	}
+	if !stripped {
+		return output, nil, hasUnready
+	}
+	for len(kept) > 0 && strings.TrimSpace(kept[len(kept)-1]) == "" {
+		kept = kept[:len(kept)-1]
+	}
+	return strings.Join(kept, "\n"), refs, hasUnready
+}
+
+// resolveGenericToolMedia 合并 GENERIC 步骤的 media 字段与正文中的 offload 截图占位行。
+// 当 media 字段已提供图片时仍清理正文里的重复占位行，但不把同一张图挂两份。
+func resolveGenericToolMedia(agyDir, id string, media []rawMedia, output string) (cleanText string, refs []string) {
+	refs = mediaImageRefs(media)
+	cleanText, offloaded, _ := ExtractOffloadedStepImages(agyDir, id, output)
+	if len(offloaded) == 0 {
+		return cleanText, refs
+	}
+	if len(refs) == 0 {
+		return cleanText, offloaded
+	}
+	if len(offloaded) > len(refs) {
+		refs = append(refs, offloaded[len(refs):]...)
+	}
+	return cleanText, refs
 }
 
 // ToolImage 是工具结果里写入磁盘的一张图：Ref 是取它的位置（前缀加文件名，原样交给 sessions.image）。
@@ -259,7 +408,8 @@ func FindMediaStepsAfter(agyDir, sessionID string, refs []string, minStep int, c
 			return
 		}
 		var images []ToolImage
-		for _, ref := range mediaImageRefs(st.Media) {
+		mediaRefs := mediaImageRefs(st.Media)
+		for _, ref := range mediaRefs {
 			if !includeAll && !slices.Contains(refs, ref) {
 				continue
 			}
@@ -272,6 +422,21 @@ func FindMediaStepsAfter(agyDir, sessionID string, refs []string, minStep int, c
 				images = append(images, ToolImage{Ref: ref})
 			} else {
 				complete = false
+			}
+		}
+		if includeAll {
+			_, offloaded, hasUnready := ExtractOffloadedStepImages(agyDir, sessionID, st.genericOutput())
+			if hasUnready {
+				complete = false
+			}
+			if len(images) == 0 {
+				for _, ref := range offloaded {
+					images = append(images, ToolImage{Ref: ref})
+				}
+			} else if len(offloaded) > len(images) {
+				for _, ref := range offloaded[len(images):] {
+					images = append(images, ToolImage{Ref: ref})
+				}
 			}
 		}
 		if len(images) == 0 {
@@ -315,5 +480,5 @@ func mediaIsImageRef(agyDir, id, ref string) bool {
 	defer f.Close()
 	head := make([]byte, imageHeadBytes)
 	n, _ := io.ReadFull(f, head)
-	return sessionproto.ImageMime(head[:n]) != ""
+	return sessionproto.ImageOrSVGMime(head[:n]) != ""
 }

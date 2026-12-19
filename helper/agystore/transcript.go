@@ -271,6 +271,7 @@ func ReadTimeline(path string) (*Timeline, error) {
 	}
 	var home, cwd string
 	if agyDir, sid, ok := ParseTranscriptPath(path); ok {
+		tb.agyDir = agyDir
 		tb.sessionID = sid
 		zmeta := ReadZetaMeta(agyDir, sid)
 		tb.tl.Model = zmeta.Model
@@ -290,6 +291,7 @@ func ReadTimeline(path string) (*Timeline, error) {
 }
 
 type timelineBuilder struct {
+	agyDir       string
 	sessionID    string
 	mcp          *mcpNameResolver
 	tl           *Timeline
@@ -355,12 +357,19 @@ func (tb *timelineBuilder) applyUserInput(st rawStep, owner string) {
 	turn := tb.userTurn
 	tb.userTurn++
 	text := ExtractUserRequest(st.Content)
-	imgs := tb.imagesByIdx[turn]
-	if text == "" && len(imgs) == 0 {
+	// 优先用 agy 写入 USER_INPUT.media 的 .user_uploaded/ 图（覆盖终端原生发图且天然绑定本步），
+	// 缺失时回退到 Zeta 自存的 .zeta_images/，避免 Zeta 自发图重复显示两份。
+	imgRefs := userUploadedImageRefs(st.Media)
+	if len(imgRefs) == 0 {
+		for _, img := range tb.imagesByIdx[turn] {
+			imgRefs = append(imgRefs, "agy:"+img.File)
+		}
+	}
+	if text == "" && len(imgRefs) == 0 {
 		return
 	}
 	tb.curUserIdx = len(tb.tl.Events)
-	tb.tl.add(userEvent(text, imgs, owner), owner)
+	tb.tl.add(userEvent(text, imgRefs, owner), owner)
 }
 
 func (tb *timelineBuilder) applyPlanner(st rawStep, owner string) {
@@ -385,7 +394,8 @@ func (tb *timelineBuilder) applyPlanner(st rawStep, owner string) {
 
 func (tb *timelineBuilder) applyGeneric(st rawStep, owner string) {
 	if call, ok := tb.pendingCalls.pop(st); ok {
-		tb.tl.add(genericToolResultEvent(call.id, st.Status, st.genericOutput(), mediaImageRefs(st.Media), parseISOMillis(st.CreatedAt)), owner)
+		out, imgs := resolveGenericToolMedia(tb.agyDir, tb.sessionID, st.Media, st.genericOutput())
+		tb.tl.add(genericToolResultEvent(call.id, st.Status, out, imgs, parseISOMillis(st.CreatedAt)), owner)
 		tb.bumpForkAnchor(owner)
 	}
 }
@@ -466,7 +476,7 @@ func parseHookStep(st rawStep) (conv.HistoryEvent, bool) {
 	}, true
 }
 
-func userEvent(text string, imgs []SavedImage, owner string) conv.HistoryEvent {
+func userEvent(text string, imgRefs []string, owner string) conv.HistoryEvent {
 	var peerMeta sessionproto.PeerMeta
 	var rawEnvelope string
 	if meta, body, ok := sessionproto.ParseZetaPeerEnvelope(text); ok {
@@ -474,9 +484,9 @@ func userEvent(text string, imgs []SavedImage, owner string) conv.HistoryEvent {
 		rawEnvelope = text
 		text = body
 	}
-	blocks := make([]transcript.Block, 0, len(imgs)+1)
-	for _, img := range imgs {
-		blocks = append(blocks, transcript.Block{Type: "image", Ref: "agy:" + img.File})
+	blocks := make([]transcript.Block, 0, len(imgRefs)+1)
+	for _, ref := range imgRefs {
+		blocks = append(blocks, transcript.Block{Type: "image", Ref: ref})
 	}
 	if text != "" || rawEnvelope != "" {
 		blocks = append(blocks, transcript.Block{Type: "text", Text: clipString(text)})
@@ -659,10 +669,13 @@ func stepUsage(st rawStep) map[string]any {
 
 func genericToolResultMessage(callID, status, output string, images []string) transcript.Message {
 	isErr := status == "ERROR" || status == "FAILED" || status == "CANCELED" || status == "INVALID"
-	content := transcript.Content{Text: clipString(output)}
+	clipped := clipString(output)
+	content := transcript.Content{Text: clipped}
 	if len(images) > 0 {
 		blocks := make([]transcript.Block, 0, len(images)+1)
-		blocks = append(blocks, transcript.Block{Type: "text", Text: clipString(output)})
+		if strings.TrimSpace(clipped) != "" {
+			blocks = append(blocks, transcript.Block{Type: "text", Text: clipped})
+		}
 		for _, ref := range images {
 			blocks = append(blocks, transcript.Block{Type: "image", Ref: ref})
 		}
@@ -738,8 +751,26 @@ func mergeFullStep(st, full rawStep) rawStep {
 	if len(full.ToolCalls) > 0 {
 		st.ToolCalls = full.ToolCalls
 	}
+	if len(st.Media) == 0 && len(full.Media) > 0 {
+		st.Media = full.Media
+	}
 	st.TruncatedFields = nil
 	return st
+}
+
+// CountUserInputs 返回 transcript.jsonl 中的 USER_INPUT 步骤数，与 applyUserInput 的 userTurn 计数一致。
+func CountUserInputs(path string) int {
+	steps, err := readSteps(path)
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, st := range steps {
+		if st.Type == "USER_INPUT" {
+			n++
+		}
+	}
+	return n
 }
 
 func readSteps(path string) ([]rawStep, error) {

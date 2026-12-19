@@ -115,7 +115,7 @@ func copyableLink(raw string) (string, bool) {
 	return "", false
 }
 
-func filePathBar(path, label string) ui.Element {
+func filePathBar(path, label string, onOpen func(string)) ui.Element {
 	if path == "" && label == "" {
 		return ui.Element{}
 	}
@@ -126,7 +126,11 @@ func filePathBar(path, label string) ui.Element {
 			ui.Text(label).Style(s.FontSize(widget.SizeBodyXS), s.TextColor(k.Secondary), s.SingleLine(true), s.NoShrink(true))
 		}
 		if path != "" {
-			widget.PathLabel(path, widget.SizeBodyXS, k.Secondary).Style(s.Font(widget.Mono)).Tooltip(path)
+			pl := widget.PathLabel(path, widget.SizeBodyXS, k.Secondary).Style(s.Font(widget.Mono)).Tooltip(path)
+			if onOpen != nil {
+				p := path
+				pl.Style(widget.PointerCursor()).OnClick(func() { onOpen(p) })
+			}
 			widget.FlatButton(widget.IconCopy, locales.ChatCopyFilePath(), widget.FlatSM).OnClick(func() {
 				CopyFilePath(path)
 			})
@@ -137,7 +141,7 @@ func filePathBar(path, label string) ui.Element {
 
 // fileChangePathBar 是文件改动卡片的顶栏：左侧标签与路径，右侧并列两个不同纯图标按钮
 // （复制路径用 IconLink，复制改动内容用 IconCopy/FlatCopyButton）。
-func fileChangePathBar(path, label string, copyContent func() string, copiedAt *time.Time) ui.Element {
+func fileChangePathBar(path, label string, onOpen func(string), copyContent func() string, copiedAt *time.Time) ui.Element {
 	if path == "" && label == "" && copyContent == nil {
 		return ui.Element{}
 	}
@@ -148,7 +152,11 @@ func fileChangePathBar(path, label string, copyContent func() string, copiedAt *
 			ui.Text(label).Style(s.FontSize(widget.SizeBodyXS), s.TextColor(k.Secondary), s.SingleLine(true), s.NoShrink(true))
 		}
 		if path != "" {
-			widget.PathLabel(path, widget.SizeBodyXS, k.Secondary).Style(s.Font(widget.Mono)).Tooltip(path)
+			pl := widget.PathLabel(path, widget.SizeBodyXS, k.Secondary).Style(s.Font(widget.Mono)).Tooltip(path)
+			if onOpen != nil {
+				p := path
+				pl.Style(widget.PointerCursor()).OnClick(func() { onOpen(p) })
+			}
 		} else {
 			ui.Spacer()
 		}

@@ -61,6 +61,27 @@ func TestMCPResultReplayAndFile(t *testing.T) {
 	if mcpFullResult(file, path, filepath.Base(path)) != "" {
 		t.Fatal("不应跟随符号链接")
 	}
+
+	// 后台 MCP 返回图片落盘到当前会话 tool-results/ 时，ApplyMCPNoticeFor 应挂载 claude-tool-result: 会话图
+	imgPath := filepath.Join(dir, "session", "tool-results", "mcp-task-result-99-shot.png")
+	if err := os.WriteFile(imgPath, []byte("\x89PNG\r\n\x1a\nshot"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	otherImg := filepath.Join(dir, "other", "tool-results", "mcp-task-result-99-evil.png")
+	imgNotice := "<task-notification>\n<task-id>k2</task-id>\n<status>completed</status>\n<summary>MCP task k2 (probe/shot) completed.</summary>\n<result>\nSaved screenshot to " + imgPath + " (ignore " + otherImg + ")\n</result>\n</task-notification>"
+	imgEvents := []HistoryEvent{
+		histToolUse("msg2", "tool-img", "mcp__probe__shot", "{}"),
+		histToolResult("tool-img", `MCP tool "probe/shot" is still running after 1s. It was moved to the background as task k2 and keeps running`, false, ""),
+	}
+	imgRed := readHistory(HistoryResult{Events: imgEvents}, file, "", false).reducer
+	if !imgRed.ApplyMCPNoticeFor(imgNotice, file) {
+		t.Fatal("图片通知应成功命中后台 MCP 步骤")
+	}
+	imgStep, ok := findWorkToolStep(imgRed.Items, "", "tool-img")
+	if !ok || len(imgStep.Images) != 1 || imgStep.Images[0].Kind != "session" ||
+		imgStep.Images[0].File != file || imgStep.Images[0].Ref != "claude-tool-result:mcp-task-result-99-shot.png" {
+		t.Fatalf("后台 MCP 图片挂载不符合预期：%+v", imgStep.Images)
+	}
 }
 
 func TestBackgroundMCPDetailRPC(t *testing.T) {

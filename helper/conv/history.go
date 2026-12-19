@@ -121,7 +121,7 @@ func readHistoryWithLedger(res HistoryResult, file, sessionID, prefix string, ke
 	for i, ev := range res.Events {
 		switch {
 		case ev.Type == "system" && ev.Subtype == "mcp_result":
-			r.ApplyMCPNotice(ev.Text)
+			r.ApplyMCPNoticeFor(ev.Text, file)
 		case ev.Type == "system" && ev.Subtype == "compact_boundary":
 			comp := ev.Compaction
 			if comp == nil {
@@ -153,7 +153,7 @@ func readHistoryWithLedger(res HistoryResult, file, sessionID, prefix string, ke
 		if !r.PendingMCP() {
 			break
 		}
-		r.ApplyMCPNotice(notice)
+		r.ApplyMCPNoticeFor(notice, file)
 	}
 	r.FinishTurn(keepRunningTools)
 	return historyRead{res: res, reducer: r, userIDs: userIDs}

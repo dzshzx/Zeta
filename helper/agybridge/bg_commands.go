@@ -3,11 +3,16 @@ package agybridge
 import (
 	"cmp"
 	"encoding/json"
+	"path/filepath"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
+
+func isBackgroundableTaskTool(name string) bool {
+	return name == "run_command" || name == "run_workflow"
+}
 
 func decodeRawToolArgs(raw json.RawMessage) map[string]any {
 	if len(raw) == 0 {
@@ -20,9 +25,19 @@ func decodeRawToolArgs(raw json.RawMessage) map[string]any {
 	return agystore.DecodeToolArgs(in)
 }
 
-func runCommandDescription(raw json.RawMessage) string {
+func bgTaskDescription(name string, raw json.RawMessage) string {
 	decoded := decodeRawToolArgs(raw)
 	if decoded == nil {
+		return ""
+	}
+	if name == "run_workflow" {
+		if d, _ := decoded["Description"].(string); strings.TrimSpace(d) != "" {
+			first, _, _ := strings.Cut(strings.TrimSpace(d), "\n")
+			return strings.TrimSpace(first)
+		}
+		if sp, _ := decoded["ScriptPath"].(string); strings.TrimSpace(sp) != "" {
+			return filepath.Base(strings.TrimSpace(sp))
+		}
 		return ""
 	}
 	if s, _ := decoded["toolSummary"].(string); strings.TrimSpace(s) != "" {
@@ -77,7 +92,8 @@ func (b *bridge) settleBackgroundCommand(callID string, tr *trackedTool, taskID 
 	b.registerActiveTask(&bgTask{
 		id:          taskID,
 		taskType:    "local_bash",
-		description: runCommandDescription(tr.rawInput),
+		isWorkflow:  tr.name == "run_workflow",
+		description: bgTaskDescription(tr.name, tr.rawInput),
 		async:       true,
 	}, callID, true)
 	b.ensureAsyncWatch()
@@ -108,13 +124,13 @@ func (b *bridge) applyManageTaskUpdate(tr *trackedTool, resText string) {
 			b.finishActiveTask(taskID, "stopped", "")
 		}
 	case "status":
-		if st, done := parseManageTaskStatus(resText); done {
+		if st, done := parseManageTaskStatus(resText, t.isWorkflow); done {
 			b.finishActiveTask(taskID, st, "")
 		}
 	}
 }
 
-func parseManageTaskStatus(out string) (string, bool) {
+func parseManageTaskStatus(out string, isWorkflow bool) (string, bool) {
 	for _, line := range strings.Split(out, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "Output:" || line == "Command output:" {
@@ -126,8 +142,13 @@ func parseManageTaskStatus(out string) (string, bool) {
 		}
 		switch strings.ToUpper(strings.TrimSpace(rest)) {
 		case "DONE", "COMPLETED":
-			st := agystore.BgCommandExitStatus(out)
-			return st, st != ""
+			if st := agystore.BgCommandExitStatus(out); st != "" {
+				return st, true
+			}
+			if isWorkflow {
+				return "completed", true
+			}
+			return "", false
 		case "FAILED", "ERROR":
 			return "failed", true
 		case "KILLED", "STOPPED", "CANCELLED":
@@ -143,13 +164,13 @@ func activeTaskType(t *bgTask) string {
 	return cmp.Or(t.taskType, "local_agent")
 }
 
-// ACP 有时只在进程结束时发送 run_command 的终态，转后台的回执先写在会话记录中。
+// ACP 有时只在进程结束时发送 run_command/run_workflow 的终态，转后台的回执先写在会话记录中。
 func (b *bridge) pendingCommands(yield func(string, *trackedTool) bool) {
 	if b.curStream == nil || b.agyDir == "" {
 		return
 	}
 	for id, tr := range b.curStream.tools {
-		if tr.name == "run_command" && !tr.done && tr.backgroundID == "" && len(tr.rawInput) > 0 {
+		if isBackgroundableTaskTool(tr.name) && !tr.done && tr.backgroundID == "" && len(tr.rawInput) > 0 {
 			if !yield(id, tr) {
 				return
 			}

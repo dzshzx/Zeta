@@ -237,7 +237,7 @@ func (ch *Chat) changeCard(s items.Step, v *changeView, header bool) {
 			d := v.change
 			copyContent = func() string { return diffCopyText(d) }
 		}
-		if bar := fileChangePathBar(v.change.Path, label, copyContent, &v.copiedAt); bar.Valid() {
+		if bar := fileChangePathBar(v.change.Path, label, ch.OnOpenFile, copyContent, &v.copiedAt); bar.Valid() {
 			bar.Style(style.Padding(4, 6, 2, 10))
 		}
 		if v.change.Deferred {

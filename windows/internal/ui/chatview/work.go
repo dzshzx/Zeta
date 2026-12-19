@@ -949,7 +949,7 @@ func (ch *Chat) stepDetailView(s items.Step, detail string) {
 		widget.TextButton(locales.ChatViewSubagentSteps()).Style(style.AlignSelf(style.Start)).OnClick(func() { open(id) })
 	}
 	if path := s.Path; path != "" {
-		filePathBar(path, "")
+		filePathBar(path, "", ch.OnOpenFile)
 	}
 	if detail != "" {
 		ch.stepDetailText(detail)

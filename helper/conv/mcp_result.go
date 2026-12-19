@@ -31,13 +31,17 @@ func (c *Conversation) refreshMCP() {
 
 func (c *Conversation) readMCP() {
 	r, session, store := c.r, c.session, c.deps.Store
-	var notices []string
+	var (
+		file    string
+		notices []string
+	)
 	c.mcpPoll.startAsync(c.do, c.bg.Add, c.bg.Done, func() {
-		notices = mcpNotices(store.sessionFile(session))
+		file = store.sessionFile(session)
+		notices = mcpNotices(file)
 	}, func(_ uint64) {
 		if c.r == r && c.session == session {
 			for _, text := range notices {
-				if r.ApplyMCPNotice(text) {
+				if r.ApplyMCPNoticeFor(text, file) {
 					c.changed()
 				}
 			}

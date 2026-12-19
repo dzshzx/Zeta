@@ -852,7 +852,10 @@ internal fun WorkStepRow(
             LocalToolDetailContext.current.takeIf { it.subagentId.isEmpty() }?.conversation
         } else null
     if (liveConversation != null) WatchLiveCommandOutput(liveConversation, step.id)
-    val hasStaticBody = detail.isNotBlank() || images.isNotEmpty() || fileActivity != null
+    val showFilePathBar =
+        step is ToolStep && filePath.isNotBlank() && step.look.act != "run" && fileActivity == null
+    val hasStaticBody =
+        detail.isNotBlank() || images.isNotEmpty() || fileActivity != null || showFilePathBar
     val hasLiveOutputBody =
         liveConversation != null &&
             !hasStaticBody &&
@@ -865,7 +868,7 @@ internal fun WorkStepRow(
                 WorkStepHeaderRow(
                     step = step,
                     summary = summary,
-                    expandable = summary.expandable || images.isNotEmpty(),
+                    expandable = summary.expandable || images.isNotEmpty() || showFilePathBar,
                     expanded = expanded,
                     subagent = subagent.takeIf { images.isEmpty() },
                     place = place,
@@ -876,6 +879,9 @@ internal fun WorkStepRow(
     ) {
         if (subagent != null && images.isNotEmpty()) {
             LinkText(Strings.chatViewSubagentSteps(), onClick = { subagent(step.id) })
+        }
+        if (showFilePathBar) {
+            FilePathBar(path = filePath, inset = 0.dp)
         }
         if (shownTail.value && step is ThinkingStep) {
             ThinkingTail(

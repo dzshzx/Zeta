@@ -505,14 +505,7 @@ func (b *bridge) savePromptImages(sid string, blocks []bridgekit.InboundBlock) {
 	if len(imgs) == 0 {
 		return
 	}
-	turn := 0
-	if tl, err := agystore.ReadTimeline(agystore.TranscriptPath(b.agyDir, sid)); err == nil {
-		for _, ev := range tl.Events {
-			if ev.Type == "user" && ev.UUID != "" {
-				turn++
-			}
-		}
-	}
+	turn := agystore.CountUserInputs(agystore.TranscriptPath(b.agyDir, sid))
 	agystore.SaveUserImages(b.agyDir, sid, turn, imgs)
 }
 

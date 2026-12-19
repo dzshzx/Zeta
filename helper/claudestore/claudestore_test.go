@@ -140,6 +140,21 @@ func TestClaudeStoreRoundTrip(t *testing.T) {
 	if err != nil || mt != "image/png" || data != "aGVsbG8=" {
 		t.Fatalf("ReadSessionImage = (%v, %v, %v)", mt, data, err)
 	}
+	// tool-results/ 下的后台 MCP 图片可通过 claude-tool-result: 前缀安全读取
+	toolResults := filepath.Join(strings.TrimSuffix(path, ".jsonl"), "tool-results")
+	if err := os.MkdirAll(toolResults, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	pngRaw := append([]byte("\x89PNG\r\n\x1a\n"), []byte("shot")...)
+	if err := os.WriteFile(filepath.Join(toolResults, "mcp-task-result-1-shot.png"), pngRaw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if mt, data, err := ReadSessionImage(path, ToolResultImagePrefix+"mcp-task-result-1-shot.png"); err != nil || mt != "image/png" || data == "" {
+		t.Fatalf("ReadSessionImage(tool-result) = (%v, %v, %v)", mt, data, err)
+	}
+	if _, _, err := ReadSessionImage(path, ToolResultImagePrefix+"../escape.png"); err == nil {
+		t.Fatal("路径穿越应被拒绝")
+	}
 	blocks, _, err := ExportBlocks(path)
 	if err != nil || len(blocks) < 2 {
 		t.Fatalf("ExportBlocks = (%+v, %v)", blocks, err)

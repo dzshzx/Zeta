@@ -102,6 +102,71 @@ func TestInspectParentBgCommandsFromTranscript(t *testing.T) {
 	}
 }
 
+func TestBackgroundRunWorkflowLifecycleAndCompletion(t *testing.T) {
+	agyDir := t.TempDir()
+	parentID := "11111111-2222-3333-4444-555555555556"
+	var out, acpOut bytes.Buffer
+	b := newTestBridge(&out, &acpOut)
+	b.agyDir = agyDir
+	b.SetSessionID(parentID)
+	ts := b.newTurnStream()
+	b.curStream = ts
+
+	// 1) run_workflow 转后台后登记为可读后台任务并取 Description 作为标题
+	b.onToolUpdate(json.RawMessage(`{"toolCallId":"wf-bg-1","name":"run_workflow","status":"in_progress","kind":"other","rawInput":{"ScriptPath":"/w/audit.py","Description":"Parallel module audit"}}`))
+	b.onToolUpdate(json.RawMessage(`{"toolCallId":"wf-bg-1","name":"run_workflow","status":"completed","kind":"other","rawOutput":{"output":"Tool is running as a background task with task id: ` + parentID + `/task-7\nTask logs are available at: file:///tmp/task-7.log"}}`))
+
+	lines := decodeLines(t, &out)
+	out.Reset()
+	var sawStarted bool
+	for _, ev := range lines {
+		if ev["subtype"] == "task_started" &&
+			ev["task_id"] == parentID+"/task-7" &&
+			ev["tool_use_id"] == "wf-bg-1" &&
+			ev["task_type"] == "local_bash" &&
+			ev["is_backgrounded"] == true &&
+			ev["description"] == "Parallel module audit" {
+			sawStarted = true
+		}
+	}
+	if !sawStarted {
+		t.Fatalf("run_workflow 转后台未发出 task_started：lines=%v", lines)
+	}
+
+	// 2) manage_task(status) 对 run_workflow 的 Status: DONE（不含退出码）应正确收尾
+	b.onToolUpdate(json.RawMessage(`{"toolCallId":"st-1","name":"manage_task","status":"completed","rawInput":{"Action":"status","TaskId":"` + parentID + `/task-7"},"rawOutput":{"output":"Task: ` + parentID + `/task-7\nStatus: DONE\nLogs: ok"}}`))
+	lines = decodeLines(t, &out)
+	var sawDone bool
+	for _, ev := range lines {
+		if ev["subtype"] == "task_notification" && ev["task_id"] == parentID+"/task-7" && ev["status"] == "completed" {
+			sawDone = true
+		}
+	}
+	if !sawDone {
+		t.Fatalf("run_workflow manage_task(status=DONE) 未发 completed 通知：lines=%v", lines)
+	}
+
+	// 3) ParentBgCommandEnds 对无退出码的 run_workflow SYSTEM_MESSAGE 完成与报错通知均能识别
+	tp := agystore.TranscriptPath(agyDir, parentID)
+	if err := os.MkdirAll(filepath.Dir(tp), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	content := strings.Join([]string{
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"run_workflow","args":{"Description":"\"wf ok\""}},{"name":"run_workflow","args":{"Description":"\"wf err\""}}]}`,
+		`{"step_index":2,"source":"MODEL","type":"GENERIC","status":"DONE","content":"Tool is running as a background task with task id: ` + parentID + `/task-8"}`,
+		`{"step_index":3,"source":"MODEL","type":"GENERIC","status":"DONE","content":"Tool is running as a background task with task id: ` + parentID + `/task-9"}`,
+		`{"step_index":4,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","content":"[Message] sender=` + parentID + `/task-8 content=Task id \"` + parentID + `/task-8\" finished with result:\nLogs:\nall good\nOutput:\ndone"}`,
+		`{"step_index":5,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","content":"[Message] sender=` + parentID + `/task-9 content=Task id \"` + parentID + `/task-9\" finished with result:\nWorkflow failed: boom"}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(tp, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := agystore.ParentBgCommandEnds(agyDir, parentID, []string{parentID + "/task-8", parentID + "/task-9"})
+	if got[parentID+"/task-8"] != "completed" || got[parentID+"/task-9"] != "failed" {
+		t.Fatalf("run_workflow 终态识别错误：%v", got)
+	}
+}
+
 func TestBgCommandParsingAndTranscriptEdgeCases(t *testing.T) {
 	t.Run("exit_status_strict_code_and_stdout", func(t *testing.T) {
 		if st := agystore.BgCommandExitStatus("Command exited with code 01.\n"); st != "failed" {
@@ -167,14 +232,17 @@ func TestBgCommandParsingAndTranscriptEdgeCases(t *testing.T) {
 }
 
 func TestManageTaskStatusInferSubagentIsolationAndClear(t *testing.T) {
-	if st, done := parseManageTaskStatus("Status: RUNNING\nOutput:\nStatus: DONE\n"); done || st != "" {
+	if st, done := parseManageTaskStatus("Status: RUNNING\nOutput:\nStatus: DONE\n", false); done || st != "" {
 		t.Fatalf("RUNNING header with stdout DONE = (%q, %v), want empty/false", st, done)
 	}
-	if st, done := parseManageTaskStatus("Status: DONE\nCommand exited with code 2.\n"); !done || st != "failed" {
+	if st, done := parseManageTaskStatus("Status: DONE\nCommand exited with code 2.\n", false); !done || st != "failed" {
 		t.Fatalf("DONE with code 2 = (%q, %v), want failed/true", st, done)
 	}
-	if st, done := parseManageTaskStatus("Status: DONE\nLog: file:///tmp/task.log"); done || st != "" {
+	if st, done := parseManageTaskStatus("Status: DONE\nLog: file:///tmp/task.log", false); done || st != "" {
 		t.Fatalf("缺退出码不应判成功: %q", st)
+	}
+	if st, done := parseManageTaskStatus("Status: DONE\nLog: file:///tmp/task.log", true); !done || st != "completed" {
+		t.Fatalf("workflow DONE 应判成功: (%q, %v)", st, done)
 	}
 	if got := inferFromInputKeysFor(map[string]any{"Action": "kill", "TaskId": "s/task-1"}, "other", "", ""); got != "manage_task" {
 		t.Fatalf("infer manage_task = %q", got)

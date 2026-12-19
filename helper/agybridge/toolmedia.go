@@ -159,7 +159,25 @@ func (m *toolMedia) rechecked() {
 }
 
 func toolExpectsDiskImage(outputText string) bool {
-	return strings.Contains(outputText, "Showing binary file of type image/")
+	return strings.Contains(outputText, "Showing binary file of type image/") ||
+		strings.Contains(outputText, "[Resource offloaded to ")
+}
+
+func applyOffloadedImagesToTool(agyDir, sid string, tr *trackedTool, rawText string) (matched bool, hasUnready bool) {
+	cleanText, refs, unready := agystore.ExtractOffloadedStepImages(agyDir, sid, rawText)
+	if len(refs) == 0 {
+		return false, unready
+	}
+	for _, ref := range refs {
+		tr.images = append(tr.images, toolImage{ref: ref})
+	}
+	if cleanText == "" {
+		tr.texts = nil
+	} else {
+		tr.texts = []string{cleanText}
+	}
+	tr.textsCleaned = true
+	return true, unready
 }
 
 // fillToolImagesFromDisk 在工具完成、结果还没发出时调用：ACP 没带图的，这次调用写出的图已经在盘上就把位置补进 tr.images，
@@ -168,7 +186,13 @@ func (b *bridge) fillToolImagesFromDisk(callID string, tr *trackedTool, rawOutpu
 	if len(tr.images) > 0 {
 		return
 	}
-	expectsImage := toolExpectsDiskImage(toolResultText(tr, rawOutput))
+	outputText := toolResultText(tr, rawOutput)
+	if strings.Contains(outputText, "[Resource offloaded to ") {
+		if matched, hasUnready := applyOffloadedImagesToTool(b.agyDir, b.SessionID(), tr, outputText); matched && !hasUnready {
+			return
+		}
+	}
+	expectsImage := toolExpectsDiskImage(outputText)
 	b.media.await(callID, tr, expectsImage)
 	b.claimToolMedia(expectsImage)
 	if len(tr.images) == 0 {
@@ -180,6 +204,20 @@ func (b *bridge) fillToolImagesFromDisk(callID string, tr *trackedTool, rawOutpu
 func (b *bridge) claimToolMedia(force bool) {
 	m := &b.media
 	sid := b.SessionID()
+	// 先直接尝试解析仍在等待的 offload 截图占位行（文件刚刷完时无需等 transcript.jsonl 变更）。
+	for i := len(m.awaiting) - 1; i >= 0; i-- {
+		a := m.awaiting[i]
+		joined := strings.Join(a.tr.texts, "\n")
+		if !strings.Contains(joined, "[Resource offloaded to ") {
+			continue
+		}
+		if matched, _ := applyOffloadedImagesToTool(b.agyDir, sid, a.tr, joined); matched {
+			m.awaiting = slices.Delete(m.awaiting, i, i+1)
+			if a.tr.done {
+				b.emitToolResult("", a.callID, a.tr)
+			}
+		}
+	}
 	hasNewFiles := m.arrived(agystore.MediaFiles(b.agyDir, sid))
 	wantsStepScan := m.hasExpectedImage(force)
 	if !hasNewFiles && !wantsStepScan {
@@ -198,6 +236,15 @@ func (b *bridge) claimToolMedia(force bool) {
 		a, ok := m.claim(step)
 		if !ok {
 			continue
+		}
+		if joined := strings.Join(a.tr.texts, "\n"); strings.Contains(joined, "[Resource offloaded to ") {
+			if clean, _, _ := agystore.ExtractOffloadedStepImages(b.agyDir, sid, joined); clean != joined {
+				if clean == "" {
+					a.tr.texts = nil
+				} else {
+					a.tr.texts = []string{clean}
+				}
+			}
 		}
 		for _, img := range step.Images {
 			a.tr.images = append(a.tr.images, toolImage{ref: img.Ref})

@@ -44,6 +44,7 @@ import com.dzshzx.zeta.core.DiffHunk
 import com.dzshzx.zeta.core.DiffKind
 import com.dzshzx.zeta.core.DiffLine
 import com.dzshzx.zeta.core.FileDiff
+import com.dzshzx.zeta.core.FileLinkTarget
 import com.dzshzx.zeta.core.ImageRef
 import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.i18n.Strings
@@ -76,6 +77,7 @@ import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
 import com.dzshzx.zeta.ui.components.monoTextStyle
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.success
+import com.dzshzx.zeta.ui.markdown.LocalOpenFileLink
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -172,9 +174,18 @@ internal fun FilePathBar(
             )
         }
         if (hasPath) {
+            val openFileLink = LocalOpenFileLink.current
             CopyPathMenu(path = path, modifier = Modifier.weight(1f)) {
                 Text(
                     text = path,
+                    modifier =
+                        if (openFileLink != null) {
+                            Modifier.clickable(role = Role.Button) {
+                                openFileLink(FileLinkTarget(path))
+                            }
+                        } else {
+                            Modifier
+                        },
                     style =
                         MiuixTheme.textStyles.footnote2.copy(
                             fontFamily = MonoFont,

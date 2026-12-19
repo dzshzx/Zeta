@@ -262,6 +262,119 @@ func TestTempMediaStorageInTimelineAndLookup(t *testing.T) {
 	}
 }
 
+// MCP offload 截图（.system_generated/steps/<步号>/media_0.png）与终端原生用户上传图（.user_uploaded/）：
+//   - offload 占位行在文件可读时转成 agy-stepmedia:<步号>/<文件> 并清理占位文本；文件缺失或非图时保留原文。
+//   - 当 st.Media 已给出图片且正文含同一步 offload 占位行时，清理占位行且不重复挂图。
+//   - USER_INPUT 的 .user_uploaded/ 在历史主时间线与子代理页均回显；若同轮已有 .zeta_images/ 则不重复两份，
+//     且 .user_uploaded/ 绝不被 MediaFiles 扫入工具媒体。
+func TestOffloadedStepMediaAndUserUploadedHistory(t *testing.T) {
+	agyDir := t.TempDir()
+	transcript := TranscriptPath(agyDir, imageTestSID)
+	brain := filepath.Join(agyDir, "brain", imageTestSID)
+	step25Dir := filepath.Join(brain, ".system_generated", "steps", "25")
+	step27Dir := filepath.Join(brain, ".system_generated", "steps", "27")
+	logsMediaDir := filepath.Join(filepath.Dir(transcript), "media")
+	uploadDir := filepath.Join(brain, ".user_uploaded")
+	mustWrite(t, filepath.Join(step25Dir, "media_0.png"), testPNG("mcp-shot"))
+	mustWrite(t, filepath.Join(step27Dir, "media_0.png"), testPNG("dup-shot"))
+	mustWrite(t, filepath.Join(logsMediaDir, "step_27_media_0.png"), testPNG("dup-shot"))
+	mustWrite(t, filepath.Join(uploadDir, "uploaded_media_1.jpg"), testPNG("native-upload"))
+	mustWrite(t, filepath.Join(uploadDir, "uploaded_media_2.jpg"), testPNG("zeta-upload"))
+	// 第 1 轮同时写 .zeta_images/，验证去重不显示两份；第 2 轮仅写 .zeta_images/，验证旧版回退。
+	SaveUserImages(agyDir, imageTestSID, 1, []ImageInput{{MediaType: "image/png", Data: base64.StdEncoding.EncodeToString(testPNG("zeta-upload"))}})
+	SaveUserImages(agyDir, imageTestSID, 2, []ImageInput{{MediaType: "image/png", Data: base64.StdEncoding.EncodeToString(testPNG("legacy-zeta"))}})
+
+	lines := []string{
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>终端发的图</USER_REQUEST>","media":[{"mime_type":"image/jpeg","uri":"/home/other/.gemini/antigravity-cli/brain/` + imageTestSID + `/.user_uploaded/uploaded_media_1.jpg"}]}`,
+		`{"step_index":1,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>Zeta 发的图</USER_REQUEST>","media":[{"mime_type":"image/jpeg","uri":"/home/other/.gemini/antigravity-cli/brain/` + imageTestSID + `/.user_uploaded/uploaded_media_2.jpg"}]}`,
+		`{"step_index":2,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>旧版无 media</USER_REQUEST>"}`,
+		`{"step_index":24,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[` +
+			`{"name":"call_mcp_tool","args":{"ServerName":"\"zeta-phone-use\"","ToolName":"\"screen\""}},` +
+			`{"name":"call_mcp_tool","args":{"ServerName":"\"zeta-phone-use\"","ToolName":"\"tap\""}},` +
+			`{"name":"call_mcp_tool","args":{"ServerName":"\"zeta-phone-use\"","ToolName":"\"missing\""}}]}`,
+		`{"step_index":25,"source":"MODEL","type":"GENERIC","status":"DONE","content":"屏幕节点\n[Resource offloaded to file:///home/other/.gemini/antigravity-cli/brain/` + imageTestSID + `/.system_generated/steps/25/media_0.png]"}`,
+		`{"step_index":27,"source":"MODEL","type":"GENERIC","status":"DONE","content":"已点击\n[Resource offloaded to file:///home/other/.gemini/antigravity-cli/brain/` + imageTestSID + `/.system_generated/steps/27/media_0.png]","media":[{"mime_type":"image/png","uri":"file:///home/other/.gemini/antigravity-cli/brain/` + imageTestSID + `/.system_generated/logs/media/step_27_media_0.png"}]}`,
+		`{"step_index":29,"source":"MODEL","type":"GENERIC","status":"DONE","content":"缺失图\n[Resource offloaded to file:///home/other/.gemini/antigravity-cli/brain/` + imageTestSID + `/.system_generated/steps/29/media_0.png]"}`,
+	}
+	mustWrite(t, transcript, []byte(strings.Join(lines, "\n")+"\n"))
+
+	tl, err := ReadTimeline(transcript)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var userImgs [][]string
+	var toolResults []tx.Content
+	for _, ev := range tl.Events {
+		if ev.Type != "user" || ev.Message == nil {
+			continue
+		}
+		if ev.UUID != "" {
+			var refs []string
+			for _, b := range ev.Message.Content.Blocks {
+				if b.Type == "image" {
+					refs = append(refs, b.Ref)
+				}
+			}
+			userImgs = append(userImgs, refs)
+			continue
+		}
+		for _, b := range ev.Message.Content.Blocks {
+			if b.Type == "tool_result" {
+				toolResults = append(toolResults, b.Content)
+			}
+		}
+	}
+	if len(userImgs) != 3 ||
+		!slices.Equal(userImgs[0], []string{UserUploadedImagePrefix + "uploaded_media_1.jpg"}) ||
+		!slices.Equal(userImgs[1], []string{UserUploadedImagePrefix + "uploaded_media_2.jpg"}) ||
+		!slices.Equal(userImgs[2], []string{"agy:t2-0.png"}) {
+		t.Fatalf("用户图回显/去重不符合预期：%v", userImgs)
+	}
+	if len(toolResults) != 3 {
+		t.Fatalf("工具结果数 = %d, want 3", len(toolResults))
+	}
+	// step 25: offload 截图成功提取且占位行已清理
+	if len(toolResults[0].Blocks) != 2 || toolResults[0].Blocks[0].Text != "屏幕节点" ||
+		toolResults[0].Blocks[1].Type != "image" || toolResults[0].Blocks[1].Ref != StepMediaImagePrefix+"25/media_0.png" {
+		t.Fatalf("step 25 offload 结果 = %+v", toolResults[0].Blocks)
+	}
+	// step 27: st.Media 与 offload 同时存在，只保留 1 张图且清理占位行
+	if len(toolResults[1].Blocks) != 2 || toolResults[1].Blocks[0].Text != "已点击" ||
+		toolResults[1].Blocks[1].Ref != MediaImagePrefix+"step_27_media_0.png" {
+		t.Fatalf("step 27 去重结果 = %+v", toolResults[1].Blocks)
+	}
+	// step 29: 文件不存在，保留原占位文本且不挂图
+	if !strings.Contains(toolResults[2].Text, "[Resource offloaded to ") || len(toolResults[2].Blocks) != 0 {
+		t.Fatalf("step 29 缺失文件应保留原文：%+v", toolResults[2])
+	}
+
+	// ReadSessionImage 读取 stepmedia 与 upload，并拒绝路径穿越
+	for _, c := range []struct{ ref, tail string }{
+		{StepMediaImagePrefix + "25/media_0.png", "mcp-shot"},
+		{UserUploadedImagePrefix + "uploaded_media_1.jpg", "native-upload"},
+	} {
+		mt, data, err := ReadSessionImage(agyDir, imageTestSID, c.ref)
+		if raw, _ := base64.StdEncoding.DecodeString(data); err != nil || mt != "image/png" || string(raw) != string(testPNG(c.tail)) {
+			t.Fatalf("ReadSessionImage(%q) = (%q, %q, %v)", c.ref, mt, raw, err)
+		}
+	}
+	for _, bad := range []string{
+		StepMediaImagePrefix + "../25/media_0.png",
+		StepMediaImagePrefix + "25/../media_0.png",
+		StepMediaImagePrefix + "abc/media_0.png",
+		UserUploadedImagePrefix + "../uploaded_media_1.jpg",
+	} {
+		if _, _, err := ReadSessionImage(agyDir, imageTestSID, bad); err == nil {
+			t.Errorf("非法 ref %q 应被拒绝", bad)
+		}
+	}
+	for _, f := range MediaFiles(agyDir, imageTestSID) {
+		if strings.HasPrefix(f, UserUploadedImagePrefix) {
+			t.Fatalf("MediaFiles 不应扫入 .user_uploaded：%q", f)
+		}
+	}
+}
+
 // 会话记录里一步工具结果的 media 字段指向 logs/media 下的图：读历史时结果带上图的位置，按位置取得到；
 // 实时一侧按新写入的文件找到同一步，再认是哪次调用。
 func TestToolResultMediaInTimeline(t *testing.T) {

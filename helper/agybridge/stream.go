@@ -105,6 +105,7 @@ type toolImage struct {
 type bgTask struct {
 	id            string
 	taskType      string
+	isWorkflow    bool
 	description   string
 	agentType     string
 	async         bool
@@ -124,6 +125,7 @@ type trackedTool struct {
 	rawInput        json.RawMessage
 	patch           map[string]any
 	texts           []string
+	textsCleaned    bool
 	failed          bool
 	images          []toolImage
 	subagentID      string
@@ -372,7 +374,7 @@ func (b *bridge) mergeToolFields(ts *turnStream, callID string, tr *trackedTool,
 	}
 	if tr.name == "invoke_subagent" && finished && !tr.done {
 		b.fillSubagentFromTranscript(tr, u)
-	} else if (agystore.IsSwarmTool(tr.name) || tr.name == "manage_task") && finished && !tr.done {
+	} else if (agystore.IsSwarmTool(tr.name) || tr.name == "manage_task" || tr.name == "run_workflow") && finished && !tr.done {
 		b.fillSwarmToolFromTranscript(callID, tr, u)
 	}
 	if finished && !tr.done {
@@ -382,7 +384,7 @@ func (b *bridge) mergeToolFields(ts *turnStream, callID string, tr *trackedTool,
 	if tr.name == "invoke_subagent" && tr.subagentID != "" && !tr.subagentStarted {
 		b.emitSubagentStarted(callID, tr)
 	}
-	if !finished && tr.name == "run_command" && len(tr.rawInput) > 0 && b.agyDir != "" {
+	if !finished && isBackgroundableTaskTool(tr.name) && len(tr.rawInput) > 0 && b.agyDir != "" {
 		b.ensureAsyncWatch()
 	}
 	if !finished || tr.done {
@@ -547,11 +549,14 @@ func findUUIDInAny(v any) string {
 }
 
 func (b *bridge) emitFinishedToolResult(callID string, tr *trackedTool, u acpToolUpdate) {
-	resText := toolResultText(tr, u.RawOutput)
+	resText := strings.Join(tr.texts, "\n")
+	if !tr.textsCleaned {
+		resText = toolResultText(tr, u.RawOutput)
+	}
 	tr.texts, tr.failed = []string{resText}, u.Status == "failed"
 	b.emitToolResult("", callID, tr)
 	switch tr.name {
-	case "run_command":
+	case "run_command", "run_workflow":
 		b.settleBackgroundCommand(callID, tr, agystore.ParseBgCommandID(resText))
 		return
 	case "manage_task":
@@ -800,6 +805,8 @@ func inferFromInputKeysFor(in map[string]any, kind, home, cwd string) string {
 		return "manage_task"
 	case in["CommandLine"] != nil:
 		return "run_command"
+	case in["Script"] != nil || in["ScriptPath"] != nil:
+		return "run_workflow"
 	case (in["Target"] != nil && in["Replacement"] != nil) || (in["Path"] != nil && in["Edits"] != nil):
 		return "edit_file"
 	case in["Content"] != nil && in["Path"] != nil:

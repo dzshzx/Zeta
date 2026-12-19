@@ -625,7 +625,7 @@ func pendingStateBeforeLine(path, sessionID string, stopLine int64) (callQueue, 
 			if cwd == "" {
 				cwd = ExtractWorkspaceFromContent(st.Content)
 			}
-			if ExtractUserRequest(st.Content) != "" {
+			if ExtractUserRequest(st.Content) != "" || len(userUploadedImageRefs(st.Media)) > 0 {
 				hasPrompt = true
 			}
 		case "SYSTEM_MESSAGE":
@@ -675,39 +675,46 @@ func subagentChunkEvents(path, agyDir, sessionID, seedCwd string, data []byte, s
 	mcp := &mcpNameResolver{home: home, cwd: cwd}
 	var events []conv.SubagentEvent
 	for _, st := range steps {
-		events, pendingCalls, hasPrompt = appendSubagentStep(sessionID, mcp, events, pendingCalls, st, hasPrompt)
+		events, pendingCalls, hasPrompt = appendSubagentStep(agyDir, sessionID, mcp, events, pendingCalls, st, hasPrompt)
 	}
 	return events, line
 }
 
-func appendSubagentUserText(events []conv.SubagentEvent, txt string, hasPrompt bool) ([]conv.SubagentEvent, bool) {
+func appendSubagentUserBlocks(events []conv.SubagentEvent, txt string, imgRefs []string, hasPrompt bool) ([]conv.SubagentEvent, bool) {
+	blocks := make([]transcript.Block, 0, len(imgRefs)+1)
+	for _, ref := range imgRefs {
+		blocks = append(blocks, transcript.Block{Type: "image", Ref: ref})
+	}
+	if txt != "" {
+		blocks = append(blocks, transcript.Block{Type: "text", Text: clipString(txt)})
+	}
+	if len(blocks) == 0 {
+		return events, hasPrompt
+	}
 	ev := conv.SubagentEvent{
 		Type:   "user",
 		Prompt: !hasPrompt,
 		Message: transcript.Message{
-			Content: transcript.Content{
-				Blocks: []transcript.Block{{Type: "text", Text: clipString(txt)}},
-			},
+			Content: transcript.Content{Blocks: blocks},
 		},
 	}
-	if !hasPrompt {
-		hasPrompt = true
-	}
-	return append(events, ev), hasPrompt
+	return append(events, ev), true
 }
 
-func appendSubagentStep(sessionID string, mcp *mcpNameResolver, events []conv.SubagentEvent, pending callQueue, st rawStep, hasPrompt bool) ([]conv.SubagentEvent, callQueue, bool) {
+func appendSubagentStep(agyDir, sessionID string, mcp *mcpNameResolver, events []conv.SubagentEvent, pending callQueue, st rawStep, hasPrompt bool) ([]conv.SubagentEvent, callQueue, bool) {
 	switch st.Type {
 	case "USER_INPUT":
 		pending = nil
-		if txt := ExtractUserRequest(st.Content); txt != "" {
-			events, hasPrompt = appendSubagentUserText(events, txt, hasPrompt)
+		txt := ExtractUserRequest(st.Content)
+		imgs := userUploadedImageRefs(st.Media)
+		if txt != "" || len(imgs) > 0 {
+			events, hasPrompt = appendSubagentUserBlocks(events, txt, imgs, hasPrompt)
 		}
 		return events, pending, hasPrompt
 	case "SYSTEM_MESSAGE":
 		if st.Source == "SYSTEM" {
 			if body, ok := ExtractSystemMessageBody(st.Content); ok {
-				events, hasPrompt = appendSubagentUserText(events, body, hasPrompt)
+				events, hasPrompt = appendSubagentUserBlocks(events, body, nil, hasPrompt)
 			}
 		}
 		return events, pending, hasPrompt
@@ -729,10 +736,11 @@ func appendSubagentStep(sessionID string, mcp *mcpNameResolver, events []conv.Su
 		return events, pending, hasPrompt
 	case "GENERIC":
 		if call, ok := pending.pop(st); ok {
+			out, imgs := resolveGenericToolMedia(agyDir, sessionID, st.Media, st.genericOutput())
 			events = append(events, conv.SubagentEvent{
 				Type:      "user",
 				Timestamp: parseISOMillis(st.CreatedAt),
-				Message:   genericToolResultMessage(call.id, st.Status, st.genericOutput(), mediaImageRefs(st.Media)),
+				Message:   genericToolResultMessage(call.id, st.Status, out, imgs),
 			})
 		}
 		return events, pending, hasPrompt
