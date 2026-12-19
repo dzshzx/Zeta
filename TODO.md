@@ -30,10 +30,16 @@
 
 - [ ] **实测以工具结果收尾的一轮，实时结果的分叉锚点与重开历史算出的锚点是否一致，不一致时统一取法。**（起点 `helper/agystore/transcript.go` 的 `bumpForkAnchor`）
 - [ ] **实测 Antigravity 里 Claude 模型的默认自动压缩窗口是不是 512000。**（起点 `helper/agybridge/compactwindow.go`）
+- [ ] **核实 Antigravity 钩子是否支持 `command` 以外的类型或额外字段，支持时换事件保存不能丢掉它们。**（起点 `helper/claudecfg/agyhooks.go`）
 
 ### 设备连接
 
 - [ ] **实测 CLI 更新途中断开连接会不会留下装到一半的工具，据此决定断线时是否仍中止更新。**（起点 `helper/internal/sysops/cli.go`）
+
+### 会话与后台任务
+
+- [ ] **核实看着多个看板时 `watched_rev` 一动就全部重取的开销，据此决定是否按目标拆分。**（起点 `hub/chat/conv.go` 的 `bumpWatchedByState`）
+- [ ] **核实用户在终端里跑着的会话要不要计入后台任务数。**（起点 `hub/chat/state.go` 的 `ActiveBackgroundCount`）
 
 ### 多代理跨工具委派
 
@@ -49,6 +55,8 @@
 - [ ] **将 `Manager` 与 `Conversation` 内部的委派回调迁出对外端口 `SessionCoord` 并补齐 `subagentObserver` 对委派节点的兼容。**（起点 `helper/conv/deps.go` 的 `SessionCoord`）
 - [ ] **合并 `peerhub`、`agycfg` 与 `claudecfg` 重复的 `.git` 工作区与 `HEAD` 探测实现为共用内部包。**（起点 `helper/internal/peerhub/scope.go` 的 `findGitDir`）
 - [ ] **将 `codexbridge` 与 `agybridge` 重复的禁用工具及 MCP 表单匹配逻辑收口至 `helper/bridgekit`。**（起点 `helper/codexbridge/prompts.go` 的 `isElicitationDenied`）
+- [ ] **让同一目标的订阅与退订按发起顺序生效。**（起点 `hub/chat/watch.go`）
+- [ ] **合并 `zeta-helper` 的两份编译配方。**（起点 `hub/scripts/assets.sh`）
 
 ### 跨端界面、侧栏与交互
 
@@ -63,15 +71,19 @@
 - [ ] **将 Android 端重复实现的本地文件链接解析、嵌入标记、轮播拆页、CSV 解析、压缩包目录树、扩展名 MIME 映射与 HTML 片段外壳收口至 Go 核心 `hub/mobile` 统一提供。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/core/FileUrlPath.kt`）
 - [ ] **将 Windows 端嵌入与音视频卡片从源文本改写合成代码块迁移为 `mygo/ui/markdown` 原生块渲染，避免选中复制泄露内部围栏标记。**（起点 `windows/internal/ui/chatview/richblocks.go`）
 - [ ] **将主对话审批与委派代理审批的展示投影统一收口至中枢单轨字段，消除双端 `EffectivePrompts` 分支。**（起点 `hub/chat/state.go` 的 `EffectivePrompts`）
+- [ ] **桌面端聊天正文里的 Markdown 图片改用共用图片缓存。**（起点 `windows/internal/ui/chatview/chat.go`）
 
 ### 安全、配置与远端连接
 
 - [ ] **两端添加远程主机统一改为先确认指纹再认证的两步 TOFU。**（起点 `hub/mobile/devices.go`）
+- [ ] **核心里其余的阻塞式文件锁统一用 `fsutil.LockFile`。**（起点 `helper/usagestats/db.go`）
+- [ ] **技能的导入与删除加上配置锁。**（起点 `helper/claudecfg/skills.go`）
 
 ### CI、测试与文档
 
 - [ ] **只为定位控件或核对固定提示的测试改为调用取字函数断言，测试里的中文字面量只留给协议录音、格式拼装和文字表对照，并加检查防回退。**（起点 `windows/internal/locales/literals_test.go`）
 - [ ] **更新 `README.md` 与 `docs/screenshots/` 截图，待界面改造告一段落后补充多工具及桌面端画面。**
+- [ ] **清理代码注释里指向文档中已不存在小节的引用。**（起点 `helper/coreapi/`）
 
 ## 延后
 
