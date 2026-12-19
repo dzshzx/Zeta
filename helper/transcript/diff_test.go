@@ -349,6 +349,8 @@ func TestEditDiffs(t *testing.T) {
 			diffWant{path: "/a", replaceAll: true, added: 2, removed: 2}},
 		{"edit_file", `{"Path":"/w/Main.kt","Target":"val a = 1","Replacement":"val a = 2","ReplaceAll":true}`, false,
 			diffWant{path: "/w/Main.kt", replaceAll: true, added: 1, removed: 1}},
+		{"edit_file", `{"Path":"/w/Main.kt","Edits":[{"Target":"val a = 1","Replacement":"val a = 2"},{"Target":"val b = 3","Replacement":"val b = 4"}]}`, false,
+			diffWant{path: "/w/Main.kt", added: 2, removed: 2}},
 		{"replace_file_content", `{"TargetFile":"/w/b.go","TargetContent":"x","ReplacementContent":"y","AllowMultiple":true}`, false,
 			diffWant{path: "/w/b.go", replaceAll: true, added: 1, removed: 1}},
 		{"multi_replace_file_content", `{"TargetFile":"/w/a.go","ReplacementChunks":[{"TargetContent":"x","ReplacementContent":"y","AllowMultiple":true},{"TargetContent":"p","ReplacementContent":"q"}]}`, false,

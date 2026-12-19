@@ -97,6 +97,9 @@ func diffOf(name string, input map[string]any, patch *Patch, clipped bool) *Diff
 		p = writeAsNewFile(t, path, input, clipped)
 	case harnessdef.ToolEdit:
 		p = singleEditChange(t, path, input, clipped)
+		if p == nil && len(t.Chunks) > 0 {
+			p = multiEditChange(t, path, input, clipped)
+		}
 	case harnessdef.ToolMultiEdit:
 		p = multiEditChange(t, path, input, clipped)
 	case harnessdef.ToolDelete:

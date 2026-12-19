@@ -319,7 +319,7 @@ func presentKnown(t harnessdef.Tool, in map[string]any, pretty func() string, la
 		detail, hasDetail := writeDetail(path, in, t.Content, needDetail)
 		return lookFileMsgDetail(IconEdit, locales.M("chatToolWrite", "name", baseName(path)), path, detail, hasDetail, lang)
 	case harnessdef.ToolEdit, harnessdef.ToolMultiEdit:
-		detail, hasDetail := editDetail(path, in, t.Edits, needDetail)
+		detail, hasDetail := editDetail(path, in, t.Edits, t.Chunks, needDetail)
 		return lookFileMsgDetail(IconEdit, locales.M("chatToolEdit", "name", baseName(path)), path, detail, hasDetail, lang)
 	case harnessdef.ToolDelete:
 		detail, hasDetail := writeDetail(path, in, t.Content, needDetail)
@@ -393,13 +393,39 @@ func writeDetail(path string, in map[string]any, contentKeys []string, needDetai
 	return path + "\n\n" + content, false
 }
 
-func editDetail(path string, in map[string]any, edits [][2]string, needDetail bool) (string, bool) {
-	oldText, newText, ok := editPair(in, edits)
-	if !needDetail {
-		return "", ok || strings.TrimSpace(path) != ""
-	}
-	if ok {
+func editDetail(path string, in map[string]any, edits [][2]string, chunkKeys []string, needDetail bool) (string, bool) {
+	if oldText, newText, ok := editPair(in, edits); ok {
+		if !needDetail {
+			return "", true
+		}
 		return path + "\n\n- " + oldText + "\n+ " + newText, false
+	}
+	var chunks []any
+	for _, key := range chunkKeys {
+		if chunks, _ = in[key].([]any); len(chunks) > 0 {
+			break
+		}
+	}
+	if len(chunks) > 0 {
+		if !needDetail {
+			return "", true
+		}
+		var parts []string
+		for _, elem := range chunks {
+			m, ok := elem.(map[string]any)
+			if !ok {
+				continue
+			}
+			if oldText, newText, ok := editPair(m, edits); ok {
+				parts = append(parts, "- "+oldText+"\n+ "+newText)
+			}
+		}
+		if len(parts) > 0 {
+			return path + "\n\n" + strings.Join(parts, "\n\n"), false
+		}
+	}
+	if !needDetail {
+		return "", strings.TrimSpace(path) != ""
 	}
 	return path, false
 }
@@ -515,13 +541,17 @@ func presentUpdateStepsTool(in map[string]any, pretty func() string, lang string
 	lines := make([]string, len(steps))
 	for i, step := range steps {
 		mark := "[ ]"
-		switch strOf(step, "status") {
+		switch strings.ToLower(strings.TrimSpace(strOf(step, "status"))) {
 		case "done", "completed":
 			mark = "[x]"
-		case "in_progress":
+		case "in_progress", "in-progress", "inprogress":
 			mark = "[~]"
+		case "skipped", "cancelled", "canceled":
+			mark = "[-]"
+		case "failed":
+			mark = "[!]"
 		}
-		lines[i] = mark + " " + strOf(step, "title")
+		lines[i] = mark + " " + cmp.Or(strOf(step, "title"), strOf(step, "content"))
 	}
 	return lookMsg(IconChecklist, title, strings.Join(lines, "\n"), lang)
 }

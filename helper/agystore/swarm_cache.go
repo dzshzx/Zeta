@@ -408,9 +408,14 @@ func describeSwarmToolCall(tc swarmTranscriptCall) string {
 			return "Edit " + filepath.Base(pathVal)
 		}
 	}
-	if tc.Name == "code_search" {
+	switch tc.Name {
+	case "code_search", "grep_search":
 		if q := unquoteToolArg(tc.Args["Query"]); q != "" {
 			return oneLineText("Search "+q, 96)
+		}
+	case "find_by_name":
+		if pat := unquoteToolArg(tc.Args["Pattern"]); pat != "" {
+			return oneLineText("Find "+pat, 96)
 		}
 	}
 	if tc.Name == "swarm" {
@@ -472,7 +477,7 @@ func (t *turnEndedTracker) feed(step swarmTranscriptStep) {
 		t.genericStatuses = append(t.genericStatuses, step.Status)
 		return
 	}
-	if step.Type == "SYSTEM_MESSAGE" && step.Source == "SYSTEM_SDK" {
+	if (step.Type == "SYSTEM_MESSAGE" && step.Source == "SYSTEM_SDK") || step.Type == "CHECKPOINT" {
 		return
 	}
 	t.decided = true
@@ -518,7 +523,7 @@ func (a *transcriptSummaryAcc) recordLast(step swarmTranscriptStep, tailOffset i
 	if step.StepIndex != nil && *step.StepIndex >= 0 {
 		a.steps = max(a.steps, *step.StepIndex+1+tailOffset)
 	}
-	if step.Type == "SYSTEM_MESSAGE" && step.Source == "SYSTEM_SDK" {
+	if (step.Type == "SYSTEM_MESSAGE" && step.Source == "SYSTEM_SDK") || step.Type == "CHECKPOINT" {
 		return
 	}
 	if a.lastStepAt == "" && step.CreatedAt != "" {

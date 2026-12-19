@@ -342,7 +342,7 @@ func rawToolMatchesNameWith(tc rawTool, wantName string, get func() *mcpNameReso
 	if tc.Name == wantName {
 		return true
 	}
-	if strings.HasPrefix(tc.Name, "mcp_") || strings.HasPrefix(tc.Name, "phone:") || strings.HasPrefix(tc.Name, "zeta-phone-use:") {
+	if strings.HasPrefix(tc.Name, "mcp_") || strings.HasPrefix(tc.Name, "phone:") || strings.HasPrefix(tc.Name, "zeta-phone-use:") || strings.HasPrefix(tc.Name, "zeta-peers:") {
 		return get().normalizeMCP(tc.Name) == wantName
 	}
 	if tc.Name == "call_mcp_tool" {

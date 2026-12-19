@@ -237,3 +237,28 @@ func TestFindSubagentsByCallsParallelTruncatedClaimed(t *testing.T) {
 		t.Fatalf("一次认几个时各认各的：%+v", got)
 	}
 }
+
+func TestAgy161InvalidStatusCheckpointAndToolLabels(t *testing.T) {
+	msg := genericToolResultMessage("c1", "INVALID", "Error invalid tool call", nil)
+	if len(msg.Content.Blocks) != 1 || !msg.Content.Blocks[0].IsError {
+		t.Fatalf("INVALID 状态应标为工具报错：%+v", msg.Content.Blocks)
+	}
+
+	if !rawToolMatchesName(rawTool{Name: "zeta-peers:list_conversations"}, "mcp__zeta-peers__list_conversations", "", "") {
+		t.Error("rawToolMatchesName 应识别 zeta-peers: 前缀")
+	}
+
+	if got := describeSwarmToolCall(swarmTranscriptCall{Name: "grep_search", Args: map[string]json.RawMessage{"Query": json.RawMessage(`"\"foo\""`)}}); got != "Search foo" {
+		t.Errorf("grep_search 摘要 = %q, want Search foo", got)
+	}
+	if got := describeSwarmToolCall(swarmTranscriptCall{Name: "find_by_name", Args: map[string]json.RawMessage{"Pattern": json.RawMessage(`"\"*.go\""`)}}); got != "Find *.go" {
+		t.Errorf("find_by_name 摘要 = %q, want Find *.go", got)
+	}
+
+	var tr turnEndedTracker
+	tr.feed(swarmTranscriptStep{Type: "CHECKPOINT", Source: "SYSTEM", Status: "DONE"})
+	tr.feed(swarmTranscriptStep{Type: "PLANNER_RESPONSE", Source: "MODEL", Status: "DONE"})
+	if !tr.decided || !tr.idle {
+		t.Fatalf("CHECKPOINT 不应阻断已结束轮次的 idle 判定：decided=%v idle=%v", tr.decided, tr.idle)
+	}
+}

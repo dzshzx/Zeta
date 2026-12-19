@@ -658,7 +658,7 @@ func stepUsage(st rawStep) map[string]any {
 }
 
 func genericToolResultMessage(callID, status, output string, images []string) transcript.Message {
-	isErr := status == "ERROR" || status == "FAILED" || status == "CANCELED"
+	isErr := status == "ERROR" || status == "FAILED" || status == "CANCELED" || status == "INVALID"
 	content := transcript.Content{Text: clipString(output)}
 	if len(images) > 0 {
 		blocks := make([]transcript.Block, 0, len(images)+1)

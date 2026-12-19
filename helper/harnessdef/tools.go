@@ -263,7 +263,7 @@ var (
 	agyRead  = Tool{Path: agyPath}
 	agyImage = Tool{Path: agyPath, Image: true}
 	agyWrite = Tool{Path: agyPath, Content: []string{"Content", "CodeContent", "content"}}
-	agyEdit  = Tool{Path: agyPath, Edits: agyEdits, ReplaceAll: agyAll}
+	agyEdit  = Tool{Path: agyPath, Chunks: []string{"Edits"}, Edits: agyEdits, ReplaceAll: agyAll}
 )
 
 var agyTools = []Tool{
@@ -283,7 +283,7 @@ var agyTools = []Tool{
 	tool("view_file_outline", ToolRead, agyRead).called(locales.M("harnessToolOutline"), false),
 	tool("view_code_item", ToolRead, agyRead).called(locales.M("harnessToolSymbol"), false),
 	tool("replace_file_content", ToolEdit, agyEdit).called(locales.M("harnessToolEdit"), false),
-	tool("multi_replace_file_content", ToolMultiEdit, Tool{Path: agyPath, Chunks: []string{"ReplacementChunks", "edits"},
+	tool("multi_replace_file_content", ToolMultiEdit, Tool{Path: agyPath, Chunks: []string{"ReplacementChunks", "Edits", "edits"},
 		Edits: agyEdits, ReplaceAll: agyAll}).called(locales.M("harnessToolEdit"), false),
 	tool("write_to_file", ToolWrite, agyWrite).called(locales.M("harnessToolWrite"), false),
 	tool("list_dir", ToolRead, agyRead).called(locales.M("harnessToolListDir"), false),

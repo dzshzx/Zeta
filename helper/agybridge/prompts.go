@@ -60,6 +60,11 @@ func (b *bridge) onPermissionRequest(rpcID json.RawMessage, rawParams json.RawMe
 		_ = b.acp.ReplyError(rpcID, -32602, "Invalid params")
 		return
 	}
+	if !hasNonEmptyJSONObject(p.ToolCall.RawInput) && len(p.ToolCall.Locations) > 0 && strings.TrimSpace(p.ToolCall.Locations[0].Path) != "" {
+		if raw, err := json.Marshal(map[string]string{"Path": p.ToolCall.Locations[0].Path}); err == nil {
+			p.ToolCall.RawInput = raw
+		}
+	}
 	toolName := b.inferToolName(p.ToolCall)
 	input := normalizeInputObj(p.ToolCall.RawInput)
 
@@ -510,11 +515,11 @@ func extractCommandInput(input map[string]any) string {
 }
 
 func extractPathInput(input map[string]any) string {
-	return firstMetaString(input, "Path", "TargetFile", "AbsolutePath", "file_path", "path", "DirectoryPath", "SearchPath", "SearchDirectory")
+	return firstMetaString(input, "Path", "TargetFile", "AbsolutePath", "File", "file_path", "path", "DirectoryPath", "SearchPath", "SearchDirectory")
 }
 
 func extractURLInput(input map[string]any) string {
-	return firstMetaString(input, "Url", "url", "URL", "query", "Query")
+	return firstMetaString(input, "Url", "url", "URL", "query", "Query", "domain")
 }
 
 func isUnsandboxedInput(input map[string]any) bool {
@@ -562,6 +567,9 @@ func extractMCPIdentity(toolName string, input map[string]any) (server, tool str
 	if srv := firstMetaString(input, "ServerName", "server_name"); srv != "" {
 		if tl := firstMetaString(input, "ToolName", "tool_name"); tl != "" {
 			return srv, tl, true
+		}
+		if toolName == "list_resources" || toolName == "read_resource" {
+			return srv, toolName, true
 		}
 	}
 	if strings.HasPrefix(toolName, "mcp_") {

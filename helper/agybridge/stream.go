@@ -800,7 +800,7 @@ func inferFromInputKeysFor(in map[string]any, kind, home, cwd string) string {
 		return "manage_task"
 	case in["CommandLine"] != nil:
 		return "run_command"
-	case in["Target"] != nil && in["Replacement"] != nil:
+	case (in["Target"] != nil && in["Replacement"] != nil) || (in["Path"] != nil && in["Edits"] != nil):
 		return "edit_file"
 	case in["Content"] != nil && in["Path"] != nil:
 		return "write_file"
@@ -814,7 +814,7 @@ func inferFromInputKeysFor(in map[string]any, kind, home, cwd string) string {
 		}
 	case in["Path"] != nil && kind == "read":
 		return "read_file"
-	case in["query"] != nil:
+	case in["query"] != nil || in["Query"] != nil:
 		return "search_web"
 	}
 	return ""

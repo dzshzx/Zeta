@@ -320,3 +320,47 @@ func TestAskQuestionRoundTripThroughBridgeAndPrompt(t *testing.T) {
 		t.Fatalf("updatedInput.answers = %v, want 快速, 完整", answers)
 	}
 }
+
+func TestAgy161PermissionAndInferenceParity(t *testing.T) {
+	// 1) list_resources / read_resource 命中 mcp(server/*) 规则，File/domain 命中对应通配规则
+	rules := parsePermRules([]string{
+		"mcp(docs/*)",
+		"read_file(/workspace/*)",
+		"search_web(example.com)",
+	})
+	for _, c := range []struct {
+		name, tool string
+		input      string
+	}{
+		{"list_resources", "list_resources", `{"ServerName":"docs"}`},
+		{"read_resource", "read_resource", `{"ServerName":"docs","Uri":"doc://1"}`},
+		{"read_file File", "read_file", `{"File":"/workspace/a.go"}`},
+		{"search_web domain", "search_web", `{"domain":"example.com"}`},
+	} {
+		in := lazyPermInput{raw: json.RawMessage(c.input)}
+		if !matchesParsedPermRules(c.tool, &in, rules) {
+			t.Errorf("%s 应命中权限规则：tool=%s input=%s", c.name, c.tool, c.input)
+		}
+	}
+
+	// 2) onPermissionRequest 在 rawInput 为空时使用 locations[0].path 兜底参与路径权限匹配
+	var out, acpOut bytes.Buffer
+	b := newTestBridge(&out, &acpOut)
+	b.allowedTools = parsePermRules([]string{"read_file(/workspace/*)"})
+	b.onPermissionRequest(json.RawMessage("30"), json.RawMessage(`{
+		"sessionId":"s1",
+		"toolCall":{"toolCallId":"tc-loc","kind":"read","locations":[{"path":"/workspace/a.go"}]},
+		"options":[{"optionId":"opt-allow","kind":"allow_once"},{"optionId":"opt-deny","kind":"reject_once"}]
+	}`))
+	if replies := decodeLines(t, &acpOut); len(replies) != 1 {
+		t.Fatalf("locations 兜底路径应自动放行，收到 ACP 回复 %d 条", len(replies))
+	}
+
+	// 3) inferFromInputKeysFor 识别批量 edit_file（Path+Edits）与大写 Query 的 search_web
+	if got := inferFromInputKeysFor(map[string]any{"Path": "/w/a.go", "Edits": []any{}}, "edit", "", ""); got != "edit_file" {
+		t.Errorf("批量 edit_file 推断 = %q, want edit_file", got)
+	}
+	if got := inferFromInputKeysFor(map[string]any{"Query": "golang"}, "fetch", "", ""); got != "search_web" {
+		t.Errorf("大写 Query search_web 推断 = %q, want search_web", got)
+	}
+}
