@@ -20,12 +20,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -37,7 +34,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.BoundedTextRead
 import com.dzshzx.zeta.core.FileExport
-import com.dzshzx.zeta.core.errorReason
 import com.dzshzx.zeta.core.formatBytes
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.hub.HubFileOps
@@ -51,7 +47,6 @@ import com.dzshzx.zeta.ui.components.LocalWrapLines
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.fill8
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
-import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
@@ -60,8 +55,6 @@ import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
 import com.dzshzx.zeta.ui.components.mono
 import com.dzshzx.zeta.ui.components.tonalFill
 import java.io.File
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -195,21 +188,12 @@ internal fun csvColumnWidthsDp(table: DelimitedTable): List<Dp> {
     }
 }
 
-private sealed interface CsvLoadState {
-    data object Loading : CsvLoadState
-
-    data class Failed(val reason: String) : CsvLoadState
-
-    /** 主机上的文件内容不是文字。 */
-    data class Binary(val size: Long) : CsvLoadState
-
-    class Ready(
-        val rawText: String,
-        val rawLines: List<String>,
-        val table: DelimitedTable,
-        val truncatedNote: String?,
-    ) : CsvLoadState
-}
+private class CsvContent(
+    val rawText: String,
+    val rawLines: List<String>,
+    val table: DelimitedTable,
+    val truncatedNote: String?,
+)
 
 @Composable
 internal fun CsvPreviewPage(target: CsvPreviewTarget, onBack: () -> Unit) {
@@ -218,38 +202,12 @@ internal fun CsvPreviewPage(target: CsvPreviewTarget, onBack: () -> Unit) {
     val wrapLines = LocalWrapLines.current
     val setWrapLines = LocalSetWrapLines.current
 
-    var retryKey by remember(target.backend, target.path, target.localFile) { mutableIntStateOf(0) }
     var sourceChosen by
         rememberSaveable(target.backend, target.path, target.localFile) { mutableStateOf(false) }
-    val state by
-        produceState<CsvLoadState>(
-            CsvLoadState.Loading,
-            target.backend,
-            target.path,
-            target.localFile,
-            retryKey,
-        ) {
-            value = CsvLoadState.Loading
-            value = withContext(Dispatchers.IO) { loadCsvPreview(hub, target) }
-        }
+    val load = rememberPreviewLoad(target) { loadCsvPreview(hub, target) }
+    if (load.handedOverAsDownload(target.path, target.title, target.mime, onBack)) return
 
-    val preview = LocalFilePreviewHost.current
-    val binary = state as? CsvLoadState.Binary
-    if (binary != null && preview != null) {
-        LaunchedEffect(target, binary) {
-            onBack()
-            preview.promptDownload(
-                path = target.path,
-                name = target.title,
-                size = binary.size,
-                mime = target.mime,
-                tooLargeForPreview = false,
-            )
-        }
-        return
-    }
-
-    val ready = state as? CsvLoadState.Ready
+    val ready = load.ready
     val sourceOnly = ready?.table?.tooWide == true
     val showSource = sourceChosen || sourceOnly
     val tableListState = rememberLazyListState()
@@ -317,48 +275,33 @@ internal fun CsvPreviewPage(target: CsvPreviewTarget, onBack: () -> Unit) {
             }
         },
     ) { scope ->
-        when (val current = state) {
-            CsvLoadState.Loading ->
-                LoadingPlaceholder(Modifier.padding(scope.contentPadding), fill = true)
-            is CsvLoadState.Failed ->
-                FilePreviewFailure(
-                    message = current.reason,
-                    modifier = Modifier.padding(scope.contentPadding),
-                    onRetry = { retryKey += 1 },
+        PreviewLoadBody(load, scope.contentPadding) { current ->
+            if (showSource) {
+                ArtifactPlainTextBody(
+                    lines = current.rawLines,
+                    truncated = current.truncatedNote,
+                    scope = scope,
+                    padding = documentPadding(scope.contentPadding),
+                    wrapLines = wrapLines,
+                    listState = sourceListState,
+                    horizontalScrollState = sourceHScroll,
+                    languageHint = null,
                 )
-            is CsvLoadState.Binary ->
+            } else if (current.table.isEmpty) {
                 PageMessage(
-                    message = Strings.filePreviewNotText(),
+                    message = Strings.filePreviewCsvEmpty(),
                     modifier = Modifier.padding(scope.contentPadding),
                 )
-            is CsvLoadState.Ready -> {
-                if (showSource) {
-                    ArtifactPlainTextBody(
-                        lines = current.rawLines,
-                        truncated = current.truncatedNote,
-                        scope = scope,
-                        padding = documentPadding(scope.contentPadding),
-                        wrapLines = wrapLines,
-                        listState = sourceListState,
-                        horizontalScrollState = sourceHScroll,
-                        languageHint = null,
-                    )
-                } else if (current.table.isEmpty) {
-                    PageMessage(
-                        message = Strings.filePreviewCsvEmpty(),
-                        modifier = Modifier.padding(scope.contentPadding),
-                    )
-                } else {
-                    CsvStickyTableBody(
-                        table = current.table,
-                        truncatedNote =
-                            if (current.table.rowsTruncated)
-                                Strings.filePreviewCsvRowsTruncated(current.table.rows.size)
-                            else current.truncatedNote,
-                        listState = tableListState,
-                        contentPadding = scope.contentPadding,
-                    )
-                }
+            } else {
+                CsvStickyTableBody(
+                    table = current.table,
+                    truncatedNote =
+                        if (current.table.rowsTruncated)
+                            Strings.filePreviewCsvRowsTruncated(current.table.rows.size)
+                        else current.truncatedNote,
+                    listState = tableListState,
+                    contentPadding = scope.contentPadding,
+                )
             }
         }
     }
@@ -485,44 +428,30 @@ internal fun CsvStickyTableBody(
     }
 }
 
-private fun loadCsvPreview(hub: HubBridge?, target: CsvPreviewTarget): CsvLoadState {
+private fun loadCsvPreview(hub: HubBridge?, target: CsvPreviewTarget): PreviewState<CsvContent> {
     target.localFile
         ?.takeIf { it.isFile }
         ?.let { local ->
-            return runCatching { readFileTextBounded(local) }
-                .fold(
-                    onSuccess = {
-                        if (it.binary) CsvLoadState.Failed(Strings.filePreviewNotText())
-                        else csvReady(target, it.text, fileNote(it.truncated, it.totalBytes))
-                    },
-                    onFailure = {
-                        CsvLoadState.Failed(Strings.filePreviewLoadFailed(errorReason(it)))
-                    },
-                )
+            val read = readFileTextBounded(local)
+            if (read.binary) return PreviewState.Failed(Strings.filePreviewNotText())
+            return csvReady(target, read.text, fileNote(read.truncated, read.totalBytes))
         }
-    val files = hub?.files
     val remote =
-        if (files != null && target.path.isNotBlank()) {
-            files.read(target.backend, target.path, HubFileOps.DEFAULT_TEXT_READ_BYTES)
-        } else {
-            null
-        }
-    if (remote != null && remote.isSuccess) {
-        val text = remote.getOrThrow()
+        hub?.files
+            ?.takeIf { target.path.isNotBlank() }
+            ?.read(target.backend, target.path, HubFileOps.DEFAULT_TEXT_READ_BYTES)
+    remote?.getOrNull()?.let { text ->
         val size = if (text.size > 0L) text.size else target.size
-        if (text.isBinary) return CsvLoadState.Binary(size)
+        if (text.isBinary) return PreviewState.NotText(size)
         return csvReady(target, text.text, fileNote(text.truncated, size))
     }
-    val fallback = target.fallbackReadText?.let { runCatching(it).getOrNull() }
-    if (fallback != null) {
-        val note =
-            if (fallback.truncated) Strings.chatArtifactTruncated(formatBytes(fallback.totalBytes))
-            else null
-        return csvReady(target, fallback.text, note)
-    }
-    val reason =
-        remote?.exceptionOrNull()?.message?.takeIf { it.isNotBlank() } ?: Strings.sshNoResponse()
-    return CsvLoadState.Failed(Strings.filePreviewLoadFailed(reason))
+    val fallback =
+        target.fallbackReadText?.let { runCatching(it).getOrNull() }
+            ?: return previewLoadFailed(remote?.exceptionOrNull())
+    val note =
+        if (fallback.truncated) Strings.chatArtifactTruncated(formatBytes(fallback.totalBytes))
+        else null
+    return csvReady(target, fallback.text, note)
 }
 
 private fun fileNote(truncated: Boolean, size: Long): String? =
@@ -532,10 +461,12 @@ private fun csvReady(
     target: CsvPreviewTarget,
     text: String,
     truncatedNote: String?,
-): CsvLoadState.Ready =
-    CsvLoadState.Ready(
-        rawText = text,
-        rawLines = text.lines(),
-        table = parseDelimitedTable(text, if (target.isTsv) '\t' else ','),
-        truncatedNote = truncatedNote,
+): PreviewState.Ready<CsvContent> =
+    PreviewState.Ready(
+        CsvContent(
+            rawText = text,
+            rawLines = text.lines(),
+            table = parseDelimitedTable(text, if (target.isTsv) '\t' else ','),
+            truncatedNote = truncatedNote,
+        ),
     )

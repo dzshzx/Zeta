@@ -13,9 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -43,7 +41,6 @@ import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.miuix.CardRowPadding
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
-import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
@@ -144,13 +141,7 @@ internal fun visibleArchiveNodes(
 private fun normalizeArchiveEntryPath(raw: String): String =
     raw.replace('\\', '/').split('/').filter { it.isNotEmpty() && it != "." }.joinToString("/")
 
-private sealed interface ArchiveLoadState {
-    data object Loading : ArchiveLoadState
-
-    data class Failed(val reason: String) : ArchiveLoadState
-
-    class Ready(val listing: ArchiveListing, val root: ArchiveNode) : ArchiveLoadState
-}
+private class ArchiveContent(val listing: ArchiveListing, val root: ArchiveNode)
 
 @Composable
 internal fun ArchivePreviewPage(target: ArchivePreviewTarget, onBack: () -> Unit) {
@@ -160,7 +151,6 @@ internal fun ArchivePreviewPage(target: ArchivePreviewTarget, onBack: () -> Unit
     val exporter = entryPreview.exporter
     val coroutineScope = rememberCoroutineScope()
 
-    var retryKey by remember(target.backend, target.path, target.mtime) { mutableIntStateOf(0) }
     var expandedDirs by remember(target.backend, target.path) { mutableStateOf(emptySet<String>()) }
     var extractingEntry by remember { mutableStateOf<String?>(null) }
     var oversizedEntry by
@@ -168,19 +158,8 @@ internal fun ArchivePreviewPage(target: ArchivePreviewTarget, onBack: () -> Unit
             mutableStateOf<ArchiveNode?>(null)
         }
 
-    val state by
-        produceState<ArchiveLoadState>(
-            ArchiveLoadState.Loading,
-            target.backend,
-            target.path,
-            target.mtime,
-            retryKey,
-        ) {
-            value = ArchiveLoadState.Loading
-            value = withContext(Dispatchers.IO) { loadArchiveListing(hub, target) }
-        }
-
-    val ready = state as? ArchiveLoadState.Ready
+    val load = rememberPreviewLoad(target) { loadArchiveListing(hub, target) }
+    val ready = load.ready
     val visibleNodes =
         remember(ready, expandedDirs) {
             ready?.let { visibleArchiveNodes(it.root, expandedDirs) }.orEmpty()
@@ -320,65 +299,53 @@ internal fun ArchivePreviewPage(target: ArchivePreviewTarget, onBack: () -> Unit
             }
         },
     ) { scope ->
-        when (val current = state) {
-            ArchiveLoadState.Loading ->
-                LoadingPlaceholder(Modifier.padding(scope.contentPadding), fill = true)
-            is ArchiveLoadState.Failed ->
-                FilePreviewFailure(
-                    message = current.reason,
+        PreviewLoadBody(load, scope.contentPadding) { current ->
+            if (visibleNodes.isEmpty()) {
+                PageMessage(
+                    message = Strings.filePreviewArchiveEmpty(),
                     modifier = Modifier.padding(scope.contentPadding),
-                    onRetry = { retryKey += 1 },
                 )
-            is ArchiveLoadState.Ready -> {
-                if (visibleNodes.isEmpty()) {
-                    PageMessage(
-                        message = Strings.filePreviewArchiveEmpty(),
-                        modifier = Modifier.padding(scope.contentPadding),
-                    )
-                } else {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.miuixPageScroll(),
-                        contentPadding = scope.contentPadding,
-                    ) {
-                        if (current.listing.truncated) {
-                            item(key = "truncated") {
-                                val shown = current.listing.entries.size
-                                val total = current.listing.total
-                                SmallNote(
-                                    if (total > shown)
-                                        Strings.filePreviewArchiveTruncated(shown, total)
-                                    else Strings.filePreviewArchivePartial(shown),
-                                    modifier =
-                                        Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                )
-                            }
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.miuixPageScroll(),
+                    contentPadding = scope.contentPadding,
+                ) {
+                    if (current.listing.truncated) {
+                        item(key = "truncated") {
+                            val shown = current.listing.entries.size
+                            val total = current.listing.total
+                            SmallNote(
+                                if (total > shown) Strings.filePreviewArchiveTruncated(shown, total)
+                                else Strings.filePreviewArchivePartial(shown),
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            )
                         }
-                        cardListGroup(key = "archive-entries") {
-                            items(
-                                visibleNodes,
-                                key = { _, node ->
-                                    "${if (node.isDir) "d" else "f"}:${node.fullPath}"
+                    }
+                    cardListGroup(key = "archive-entries") {
+                        items(
+                            visibleNodes,
+                            key = { _, node ->
+                                "${if (node.isDir) "d" else "f"}:${node.fullPath}"
+                            },
+                        ) { _, node ->
+                            ArchiveTreeRow(
+                                node = node,
+                                expanded = node.fullPath in expandedDirs,
+                                busy = extractingEntry == node.fullPath,
+                                onClick = {
+                                    if (node.isDir) {
+                                        expandedDirs =
+                                            if (node.fullPath in expandedDirs) {
+                                                expandedDirs - node.fullPath
+                                            } else {
+                                                expandedDirs + node.fullPath
+                                            }
+                                    } else {
+                                        openArchiveEntry(node)
+                                    }
                                 },
-                            ) { _, node ->
-                                ArchiveTreeRow(
-                                    node = node,
-                                    expanded = node.fullPath in expandedDirs,
-                                    busy = extractingEntry == node.fullPath,
-                                    onClick = {
-                                        if (node.isDir) {
-                                            expandedDirs =
-                                                if (node.fullPath in expandedDirs) {
-                                                    expandedDirs - node.fullPath
-                                                } else {
-                                                    expandedDirs + node.fullPath
-                                                }
-                                        } else {
-                                            openArchiveEntry(node)
-                                        }
-                                    },
-                                )
-                            }
+                            )
                         }
                     }
                 }
@@ -472,15 +439,16 @@ private fun ArchiveTreeRow(
     }
 }
 
-private fun loadArchiveListing(hub: HubBridge?, target: ArchivePreviewTarget): ArchiveLoadState {
-    val files = hub?.files ?: return ArchiveLoadState.Failed(Strings.sshNoResponse())
+private fun loadArchiveListing(
+    hub: HubBridge?,
+    target: ArchivePreviewTarget,
+): PreviewState<ArchiveContent> {
+    val files = hub?.files ?: return previewLoadFailed()
     return files
         .archiveList(target.backend, target.path)
         .fold(
-            onSuccess = { ArchiveLoadState.Ready(it, buildArchiveTree(it.entries)) },
-            onFailure = { err ->
-                ArchiveLoadState.Failed(Strings.filePreviewLoadFailed(errorReason(err)))
-            },
+            onSuccess = { PreviewState.Ready(ArchiveContent(it, buildArchiveTree(it.entries))) },
+            onFailure = ::previewLoadFailed,
         )
 }
 

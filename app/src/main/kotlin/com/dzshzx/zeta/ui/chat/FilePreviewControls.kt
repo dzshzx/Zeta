@@ -2,19 +2,14 @@ package com.dzshzx.zeta.ui.chat
 
 import android.content.Context
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.FileExporter
 import com.dzshzx.zeta.ui.components.copyText
-import com.dzshzx.zeta.ui.components.miuix.ButtonBar
-import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
-import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
-import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import java.io.File
@@ -101,32 +96,6 @@ internal class FilePreviewMenuScope(
                 exporter.withDocumentFile(backend, path, fileName, text, localFile) {
                     exporter.shareLocalFile(it, mime, title)
                 }
-            },
-        )
-    }
-}
-
-/** 文件已缓存但应用内无法预览时，优先提供交给其他应用打开的入口。 */
-@Composable
-internal fun FilePreviewFailure(
-    message: String,
-    modifier: Modifier,
-    onRetry: () -> Unit,
-    onOpenOther: (() -> Unit)? = null,
-) {
-    PageMessage(message = message, modifier = modifier) {
-        ButtonBar(
-            ButtonBarAction(
-                Strings.commonRetry(),
-                role = if (onOpenOther == null) ButtonRole.Primary else ButtonRole.Normal,
-                onClick = onRetry,
-            ),
-            onOpenOther?.let {
-                ButtonBarAction(
-                    Strings.fileOpenWithOtherApp(),
-                    role = ButtonRole.Primary,
-                    onClick = it,
-                )
             },
         )
     }

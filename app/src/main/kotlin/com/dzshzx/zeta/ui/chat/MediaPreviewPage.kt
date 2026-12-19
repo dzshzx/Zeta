@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.ui.chat
 
-import android.content.Context
 import android.graphics.SurfaceTexture
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
@@ -27,12 +26,9 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableLongState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -47,16 +43,12 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.dzshzx.zeta.core.FileExport
-import com.dzshzx.zeta.core.PreviewFileCache
-import com.dzshzx.zeta.core.errorReason
 import com.dzshzx.zeta.core.formatBytes
-import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.rememberOptionalFileExporter
 import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
-import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
@@ -65,9 +57,7 @@ import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.mono
 import com.dzshzx.zeta.ui.components.tonalFill
 import java.io.File
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
@@ -85,33 +75,25 @@ data class MediaPreviewTarget(
     val localFile: File? = null,
 )
 
-private sealed interface MediaLoadState {
-    data object Loading : MediaLoadState
-
-    data class Failed(val reason: String) : MediaLoadState
-
-    data class Ready(val file: File) : MediaLoadState
-}
-
 @Composable
 internal fun MediaPreviewPage(target: MediaPreviewTarget, onBack: () -> Unit) {
     val context = LocalContext.current
     val hub = LocalHubBridge.current
     val exporter = rememberOptionalFileExporter()
 
-    var retryKey by remember(target.backend, target.path, target.mtime) { mutableIntStateOf(0) }
-    val state by
-        produceState<MediaLoadState>(
-            MediaLoadState.Loading,
-            target.backend,
-            target.path,
-            target.mtime,
-            target.size,
-            target.localFile,
-            retryKey,
-        ) {
-            value = MediaLoadState.Loading
-            value = withContext(Dispatchers.IO) { loadMediaFile(context, hub, target) }
+    val load =
+        rememberPreviewLoad(target) {
+            openPreviewFile(
+                context = context,
+                hub = hub,
+                localFile = target.localFile,
+                backend = target.backend,
+                path = target.path,
+                mtime = target.mtime,
+                size = target.size,
+            ) {
+                PreviewState.Ready(it)
+            }
         }
 
     val pageTitle = target.title.ifBlank { Strings.filePreviewFallbackTitle() }
@@ -124,7 +106,7 @@ internal fun MediaPreviewPage(target: MediaPreviewTarget, onBack: () -> Unit) {
         }
     val mime =
         remember(target.mime, fileName) { FileExport.normalizeMimeType(target.mime, fileName) }
-    val activeFile = (state as? MediaLoadState.Ready)?.file
+    val activeFile = load.ready
     val subtitle =
         listOfNotNull(
                 if (target.isVideo) Strings.filePreviewVideoBadge()
@@ -161,29 +143,16 @@ internal fun MediaPreviewPage(target: MediaPreviewTarget, onBack: () -> Unit) {
             }
         },
     ) { scope ->
-        when (val current = state) {
-            MediaLoadState.Loading ->
-                LoadingPlaceholder(Modifier.padding(scope.contentPadding), fill = true)
-            is MediaLoadState.Failed ->
-                FilePreviewFailure(
-                    message = current.reason,
-                    modifier = Modifier.padding(scope.contentPadding),
-                    onRetry = { retryKey += 1 },
-                )
-            is MediaLoadState.Ready ->
-                // 换文件或重试都从头来过，播放器里的状态不必各自带键。
-                key(current.file.absolutePath, retryKey) {
-                    NativeMediaPlayerView(
-                        file = current.file,
-                        title = pageTitle,
-                        isVideo = target.isVideo,
-                        modifier = Modifier.fillMaxSize().padding(scope.contentPadding),
-                        onOpenOther = {
-                            exporter?.openLocalWithOtherApp(current.file, mime, pageTitle)
-                        },
-                        onRetry = { retryKey += 1 },
-                    )
-                }
+        // 换文件或重试都先回到载入中、播放器离开组合，里面的状态不必带键
+        PreviewLoadBody(load, scope.contentPadding) { file ->
+            NativeMediaPlayerView(
+                file = file,
+                title = pageTitle,
+                isVideo = target.isVideo,
+                modifier = Modifier.fillMaxSize().padding(scope.contentPadding),
+                onOpenOther = { exporter?.openLocalWithOtherApp(file, mime, pageTitle) },
+                onRetry = load.retry,
+            )
         }
     }
 }
@@ -512,27 +481,4 @@ internal fun formatMediaTime(ms: Long): String {
     val seconds = totalSeconds % 60L
     return if (hours > 0L) "%d:%02d:%02d".format(hours, minutes, seconds)
     else "%02d:%02d".format(minutes, seconds)
-}
-
-private fun loadMediaFile(
-    context: Context,
-    hub: HubBridge?,
-    target: MediaPreviewTarget,
-): MediaLoadState {
-    val loaded =
-        PreviewFileCache.localOrDownload(
-            context = context,
-            files = hub?.files,
-            localFile = target.localFile,
-            backend = target.backend,
-            path = target.path,
-            mtime = target.mtime,
-            size = target.size,
-        ) ?: return MediaLoadState.Failed(Strings.sshNoResponse())
-    return loaded.fold(
-        onSuccess = { MediaLoadState.Ready(it) },
-        onFailure = { err ->
-            MediaLoadState.Failed(Strings.filePreviewLoadFailed(errorReason(err)))
-        },
-    )
 }
