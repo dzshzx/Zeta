@@ -138,7 +138,7 @@ class QueueStripAndThinkingPreviewTest : ComposeUiTest() {
 
     @Test
     fun collapsedWorkGroupSubscribesToLiveThinkingPreviewAndSwitchesWhenExpanded() {
-        var liveText by mutableStateOf("")
+        var livePreview by mutableStateOf("")
         compose.setContent {
             ZetaTheme {
                 Scaffold {
@@ -148,7 +148,7 @@ class QueueStripAndThinkingPreviewTest : ComposeUiTest() {
                                 "w1",
                                 listOf(ThinkingStep("t1", "占位", running = true, seconds = null)),
                             ),
-                        liveThinkingText = { liveText },
+                        liveThinking = { it.copy(preview = livePreview) },
                     )
                 }
             }
@@ -156,7 +156,7 @@ class QueueStripAndThinkingPreviewTest : ComposeUiTest() {
         compose.waitForIdle()
         compose.onNodeWithText(Strings.chatThinking()).assertExists()
 
-        liveText = "### **先检查** `QueueStrip.kt` 里的权限控制逻辑。"
+        livePreview = "先检查 QueueStrip.kt 里的权限控制逻辑。"
         compose.waitForIdle()
         compose.onNodeWithText("先检查 QueueStrip.kt 里的权限控制逻辑。").assertExists()
 

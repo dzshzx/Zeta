@@ -570,7 +570,7 @@ internal object HubChatDecoder {
             wire.id?.takeIf { it.isNotEmpty() }
                 ?: throw HubFormatException("items[].append.id", "a non-empty string")
         val text = wire.text ?: throw HubFormatException("items[].append.text", "a string")
-        return ItemAppend(id = id, stepId = wire.stepId, text = text)
+        return ItemAppend(id = id, stepId = wire.stepId, text = text, preview = wire.preview)
     }
 
     private fun toTodos(list: List<TodoWire>?): TodoList? =

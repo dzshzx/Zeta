@@ -1,6 +1,7 @@
 package sessionproto
 
 import (
+	"cmp"
 	"regexp"
 	"strings"
 	"unicode"
@@ -101,7 +102,21 @@ func cleanPreviewLine(raw string) string {
 	if line == "" || isPreviewDivider(line) {
 		return ""
 	}
-	return cleanPreviewInline(line)
+	return cleanPreviewInline(joinTableCells(line))
+}
+
+// joinTableCells 把两头都有竖线的表格行换成「甲 · 乙」，别的行原样返回。
+func joinTableCells(line string) string {
+	if len(line) < 2 || line[0] != '|' || line[len(line)-1] != '|' {
+		return line
+	}
+	var cells []string
+	for cell := range strings.SplitSeq(line[1:len(line)-1], "|") {
+		if cell = strings.TrimSpace(cell); cell != "" {
+			cells = append(cells, cell)
+		}
+	}
+	return strings.Join(cells, " · ")
 }
 
 func cleanPreviewInline(line string) string {
@@ -192,7 +207,7 @@ func hasMeaningfulThinkingRune(s string) bool {
 	return false
 }
 
-// ClipRunes 按 Unicode 码点上限 limit 截断字符串，超出时去除尾空白并补省略号。
+// ClipRunes 按 Unicode 码点上限 limit 截断字符串，超出时去除尾空白并补省略号；切口退到字符簇的边界，不切开表情和组合字。
 func ClipRunes(s string, limit int) string {
 	if limit <= 0 || len(s) <= limit {
 		return s
@@ -203,11 +218,47 @@ func ClipRunes(s string, limit int) string {
 			cut = i
 		}
 		if count == limit {
-			return strings.TrimSpace(s[:cut]) + "…"
+			return strings.TrimSpace(s[:clusterBoundary(s, cut)]) + "…"
 		}
 		count++
 	}
 	return s
+}
+
+// clusterBoundary 把切口 cut 往回退到不切开字符簇的位置；整段都连成一簇时只能照原处切。
+func clusterBoundary(s string, cut int) int {
+	const zwj = '\u200d'
+	for at := cut; at > 0; {
+		next, _ := utf8.DecodeRuneInString(s[at:])
+		prev, size := utf8.DecodeLastRuneInString(s[:at])
+		if !extendsCluster(next) && next != zwj && prev != zwj && !splitsFlag(s[:at], next) {
+			return at
+		}
+		at -= size
+	}
+	return cut
+}
+
+// extendsCluster 报告 r 是不是附在前一个字符上：组合符号与变体选择符、表情肤色、旗帜标签。
+func extendsCluster(r rune) bool {
+	return unicode.Is(unicode.M, r) || r >= 0x1F3FB && r <= 0x1F3FF || r >= 0xE0020 && r <= 0xE007F
+}
+
+// splitsFlag 报告在 head 和 next 之间切会不会拆开两个地区字母拼成的旗帜。
+func splitsFlag(head string, next rune) bool {
+	if !unicode.Is(unicode.Regional_Indicator, next) {
+		return false
+	}
+	odd := false
+	for head != "" {
+		r, size := utf8.DecodeLastRuneInString(head)
+		if !unicode.Is(unicode.Regional_Indicator, r) {
+			break
+		}
+		odd = !odd
+		head = head[:len(head)-size]
+	}
+	return odd
 }
 
 const (
@@ -216,14 +267,20 @@ const (
 	thinkingPreviewMaxScanLines     = 8
 	thinkingPreviewMaxRawLines      = 64
 
+	// MaxThinkingPreviewRunes 是 ThinkingPreviewLine 的最大字符数（按 Unicode 码点计）：够铺满最宽的一行，又不让没有断句的长段随每个流式增量整段重发。
+	MaxThinkingPreviewRunes = 160
 	// MaxThinkingExcerptRunes 是纯思考卡片折叠态多行摘录的最大字符数（按 Unicode 码点计）。
 	MaxThinkingExcerptRunes = 240
 )
 
 // ThinkingPreviewLine 从思考正文中提取适合折叠卡片标题行或混合工作组单行摘要展示的最新 1 句语义预览。
 // 从尾部逆向扫描剥离 Markdown 标记与纯标点/空列表行，在有界窗口内优先找足够长的有效行，
-// 再在长段落中取最新一句。
+// 再在长段落中取最新一句，超过 MaxThinkingPreviewRunes 时截断。
 func ThinkingPreviewLine(text string) string {
+	return ClipRunes(latestThinkingSentence(latestThinkingLine(text)), MaxThinkingPreviewRunes)
+}
+
+func latestThinkingLine(text string) string {
 	var latest, prev string
 	meaningful := 0
 	rem := strings.TrimRight(text, "\r\n \t")
@@ -238,7 +295,7 @@ func ThinkingPreviewLine(text string) string {
 		}
 		if line := cleanThinkingLine(raw); line != "" {
 			if utf8.RuneCountInString(line) >= thinkingPreviewMinLineRunes {
-				return latestThinkingSentence(line)
+				return line
 			}
 			if latest == "" {
 				latest = line
@@ -251,14 +308,7 @@ func ThinkingPreviewLine(text string) string {
 			}
 		}
 	}
-	if latest == "" {
-		return ""
-	}
-	chosen := latest
-	if prev != "" {
-		chosen = prev
-	}
-	return latestThinkingSentence(chosen)
+	return cmp.Or(prev, latest)
 }
 
 // ThinkingPreviewExcerpt 从思考正文开头提取适合纯思考卡片折叠态展示的纯文本多行摘录：

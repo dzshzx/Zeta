@@ -584,7 +584,7 @@ class ChatPolishAndStatsTest : ComposeUiTest() {
                     steps = steps,
                     folds = rememberWorkFolds("w-merge"),
                     onOpenSubagent = null,
-                    liveThinkingText = null,
+                    liveThinking = null,
                     live = true,
                 )
             }

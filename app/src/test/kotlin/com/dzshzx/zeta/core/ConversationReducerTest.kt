@@ -665,7 +665,7 @@ class ConversationReducerTest {
         val afterBlank = conv.listItems
         assertEquals("", ((conv.items[1] as WorkItem).steps.single() as ThinkingStep).text)
 
-        fun appendThinking(seq: Long, delta: String) {
+        fun appendThinking(seq: Long, delta: String, preview: String = "") {
             assertTrue(
                 conv.applyHubProjection(
                     chatState(
@@ -677,7 +677,13 @@ class ConversationReducerTest {
                                     at = 1,
                                     remove = 0,
                                     items = emptyList(),
-                                    append = ItemAppend(id = "w1", stepId = "t1", text = delta),
+                                    append =
+                                        ItemAppend(
+                                            id = "w1",
+                                            stepId = "t1",
+                                            text = delta,
+                                            preview = preview,
+                                        ),
                                 ),
                             ),
                     ),
@@ -696,16 +702,17 @@ class ConversationReducerTest {
         assertSame(afterFirstNonBlank, conv.listItems)
         appendThinking(4L, "，再算")
         assertSame(afterFirstNonBlank, conv.listItems)
-        appendThinking(5L, "一下")
+        appendThinking(5L, "一下", preview = "先想一步")
         assertSame("连续非空白思考追加应保持同一 listItems 引用", afterFirstNonBlank, conv.listItems)
         assertEquals(
             "先想一步，再算一下",
             ((conv.items[1] as WorkItem).steps.single() as ThinkingStep).text,
         )
-        assertEquals(
-            "先想一步，再算一下",
-            conv.liveThinkingText("w1", "t1", fallback = ""),
-        )
+        val stale = ThinkingStep("t1", "", running = true, seconds = null)
+        val live = conv.liveThinking("w1", stale)
+        assertEquals("先想一步，再算一下", live.text)
+        assertEquals("列表不刷新时折叠行仍读得到最新摘要", "先想一步", live.preview)
+        assertSame("找不到时用手上的这一步", stale, conv.liveThinking("w9", stale))
 
         val finishPatch =
             ItemsChange(
@@ -955,7 +962,13 @@ class ConversationReducerTest {
         )
         assertEquals(
             "先分析问题",
-            conv.liveSubagentThinkingText("agent-1", "w1", "t1", fallback = ""),
+            conv
+                .liveSubagentThinking(
+                    "agent-1",
+                    "w1",
+                    ThinkingStep("t1", "", running = true, seconds = null),
+                )
+                .text,
         )
 
         conv.applySubagent(

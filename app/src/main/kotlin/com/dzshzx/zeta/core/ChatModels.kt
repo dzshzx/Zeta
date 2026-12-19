@@ -233,6 +233,8 @@ data class ThinkingStep(
     override val running: Boolean,
     val seconds: Int?,
     override val startedAt: Long = 0L,
+    /** 还在想时折叠起来的那一行，中枢已去掉 Markdown 标记；想完了或还没有可读内容时为空。 */
+    val preview: String = "",
 ) : WorkStep {
     override fun elapsedMs(now: Long): Long? =
         if (running && startedAt > 0L) (now - startedAt).coerceAtLeast(0L) else null

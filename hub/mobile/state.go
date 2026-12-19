@@ -513,15 +513,15 @@ func saidInPlace(list []items.Item, locale string) {
 		cloned := false
 		for j := range it.Steps {
 			s := it.Steps[j]
-			result, title := s.ResultSaid(locale), s.TitleSaid(locale)
-			if result == s.Result && title == s.Title {
+			said := stepSaid(s, locale)
+			if said.Result == s.Result && said.Title == s.Title && said.Preview == s.Preview {
 				continue
 			}
 			if !cloned {
 				it.Steps = slices.Clone(it.Steps)
 				cloned = true
 			}
-			it.Steps[j].Result, it.Steps[j].Title = result, title
+			it.Steps[j] = said
 		}
 	}
 }
@@ -549,5 +549,6 @@ func saidStepPatch(sp *items.StepPatch, locale string) *items.StepPatch {
 func stepSaid(s items.Step, locale string) items.Step {
 	s.Result = s.ResultSaid(locale)
 	s.Title = s.TitleSaid(locale)
+	s.Preview = s.LivePreview()
 	return s
 }

@@ -169,9 +169,9 @@ class Conversation(
         return if (notices.isEmpty()) base else base + notices
     }
 
-    /** 按工作组与思考步骤 id 取完整实时思考正文（包含被 [listItems] 隔离的流式追加），仅在思考行展开且运行中时订阅。 */
-    internal fun liveThinkingText(workId: String, stepId: String, fallback: String): String =
-        slots.viewItems.findThinkingText(workId, stepId, fallback)
+    /** 取工作组 [workId] 里 [step] 此刻的样子（包含被 [listItems] 隔离的流式追加），仅在它还在想时订阅。 */
+    internal fun liveThinking(workId: String, step: ThinkingStep): ThinkingStep =
+        slots.viewItems.findThinking(workId, step.id) ?: step
 
     /** 有没有条目。只在空和非空之间翻转时变：界面上只看有没有的地方读它，不随流式回答的每次更新重组。 */
     val hasItems by derivedStateOf {
@@ -881,13 +881,12 @@ class Conversation(
     /** 供子代理详情页列表订阅的过滤快照：折叠思考或已有非空流式正文纯追加期间保持引用稳定。 */
     internal fun subagentListView(toolUseId: String): ConvSubagent? = subagentListViews[toolUseId]
 
-    /** 按工作组与步骤 id 取子代理的完整实时思考正文，仅在对应思考行展开且运行中时订阅。 */
-    internal fun liveSubagentThinkingText(
+    /** 取子代理的工作组 [workId] 里 [step] 此刻的样子，仅在它还在想时订阅。 */
+    internal fun liveSubagentThinking(
         toolUseId: String,
         workId: String,
-        stepId: String,
-        fallback: String,
-    ): String = subagents[toolUseId]?.items?.findThinkingText(workId, stepId, fallback) ?: fallback
+        step: ThinkingStep,
+    ): ThinkingStep = subagents[toolUseId]?.items?.findThinking(workId, step.id) ?: step
 
     /** 按下标优先、其次按条目 id 取子代理的最新展示正文，供流式回答或中间说明直接订阅。 */
     internal fun liveSubagentItemText(toolUseId: String, index: Int, item: ChatItem): String {
@@ -1371,15 +1370,9 @@ private fun List<ChatItem>.findWorkItem(workId: String): WorkItem? {
     return lastOrNull { it is WorkItem && it.id == workId } as? WorkItem
 }
 
-private fun List<ChatItem>.findThinkingText(
-    workId: String,
-    stepId: String,
-    fallback: String,
-): String {
-    val work = findWorkItem(workId) ?: return fallback
-    val step = work.steps.lastOrNull { it is ThinkingStep && it.id == stepId } as? ThinkingStep
-    return step?.text ?: fallback
-}
+private fun List<ChatItem>.findThinking(workId: String, stepId: String): ThinkingStep? =
+    findWorkItem(workId)?.steps?.lastOrNull { it is ThinkingStep && it.id == stepId }
+        as? ThinkingStep
 
 private enum class SubagentChange {
     Unchanged,

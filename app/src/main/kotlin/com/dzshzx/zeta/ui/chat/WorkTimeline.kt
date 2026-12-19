@@ -222,7 +222,7 @@ internal fun WorkTimeline(
     steps: List<WorkStep>,
     folds: WorkFolds,
     onOpenSubagent: ((String) -> Unit)?,
-    liveThinkingText: ((ThinkingStep) -> String)?,
+    liveThinking: ((ThinkingStep) -> ThinkingStep)?,
     live: Boolean = false,
 ) {
     val rows = remember(steps) { timelineRows(steps) }
@@ -246,7 +246,7 @@ internal fun WorkTimeline(
                             expanded = tail || folds.isOpen(step.id),
                             onExpandedChange = { folds.set(step.id, tail || it) },
                             onOpenSubagent = onOpenSubagent,
-                            liveThinkingText = liveThinkingText,
+                            liveThinking = liveThinking,
                             place = StepPlace.Timeline,
                             tail = tail,
                         )

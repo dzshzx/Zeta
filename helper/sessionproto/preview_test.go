@@ -159,3 +159,91 @@ func TestThinkingPreviewExcerpt(t *testing.T) {
 		t.Fatalf("ThinkingStepsExcerpt got %q", got)
 	}
 }
+
+func TestThinkingPreviewLineMarkdownAndSentences(t *testing.T) {
+	cases := []struct{ name, in, want string }{
+		{"blank", "   \n\t  ", ""},
+		{"fence only", "```kotlin\n```", ""},
+		{"fences dividers and table rule", "~~~\n---\n***\n___\n- - -\n| --- | :--- |", ""},
+		{
+			"quote heading link and inline marks",
+			"> ### **检查** `[QueueStrip.kt](file:///a)` 和 __ChatItems.kt__ 里的 `wait_mode` 字段",
+			"检查 QueueStrip.kt 和 ChatItems.kt 里的 wait_mode 字段",
+		},
+		{"image alt text", "1. 查看![流程图](https://example.com/flow.png)确认节点状态", "查看流程图确认节点状态"},
+		{"ordered list and spaces", "  1) 先检查配置项，  再核对默认选项", "先检查配置项， 再核对默认选项"},
+		{"nested quote then plus list", "> > + 处理 + 号列表前缀与引用嵌套", "处理 + 号列表前缀与引用嵌套"},
+		{"dash list", "- 保留无序列表中的普通文本内容", "保留无序列表中的普通文本内容"},
+		{"star list", "* 保留星号列表中的普通文本内容", "保留星号列表中的普通文本内容"},
+		{"plus list", "+ 保留加号列表中的普通文本内容", "保留加号列表中的普通文本内容"},
+		{"bold list item", "- **加粗列表项**", "加粗列表项"},
+		{
+			"code inside a fence stays readable",
+			"首先确认 SettingsBackupCore 的规范化行为是否覆盖全部三种模式\n---\n```kotlin\nval mode = BusySendModes.AFTER_STEP\n```\n~~~",
+			"val mode = BusySendModes.AFTER_STEP",
+		},
+		{
+			"ends with a fence",
+			"检查 SettingsBackupCore 的规范化行为是否覆盖旧别名\n```",
+			"检查 SettingsBackupCore 的规范化行为是否覆盖旧别名",
+		},
+		{"table row", "改动如下：\n| 文件 | 用途 |\n| --- | :---: |\n| `preview.go` | **清洗** 思考摘要 |", "preview.go · 清洗 思考摘要"},
+		{"table row still being written", "| 文件 | 用途 |\n| --- | --- |\n| `preview.go` | 清洗思考摘要", "| preview.go | 清洗思考摘要"},
+		{
+			"last line too short",
+			"先检查 SettingsScreen 里的下拉框选项顺序是否正确\n再看一眼",
+			"先检查 SettingsScreen 里的下拉框选项顺序是否正确",
+		},
+		{"twelve runes are enough", "上一行完整的思考过程描述\n刚好十二个字符的一行内容", "刚好十二个字符的一行内容"},
+		{"emoji counts as one rune", "上一行已经写清楚了接下来的步骤\n🔍1234567890", "上一行已经写清楚了接下来的步骤"},
+		{"repeated punctuation", "之前的说明。怎么了！？", "怎么了！"},
+		{"spaces between sentences", "前文！  中间一句。\t 还没说完", "中间一句。"},
+		{"version number does not end a sentence", "Note. Check v1.2!\tShort.", "Check v1.2!"},
+		{"fifteen rune tail", "保留上句。🔍12345678901234", "保留上句。"},
+		{"sixteen rune tail", "保留上句。🔍123456789012345", "🔍123456789012345"},
+		{"exclamation", "这一步必须保持单行截断不换行！再试试", "这一步必须保持单行截断不换行！"},
+		{"question", "为什么这里需要处理 can_cancel？因为", "为什么这里需要处理 can_cancel？"},
+		{"file names and !important", "Inspect ChatItems.kt and v1.2 for !important rules. Short", "Inspect ChatItems.kt and v1.2 for !important rules."},
+		{"file name in the last sentence", "First sentence here. Check QueueStrip.kt next and verify the layout", "Check QueueStrip.kt next and verify the layout"},
+		{"unbroken long line is clipped", strings.Repeat("想", 500), strings.Repeat("想", MaxThinkingPreviewRunes-1) + "…"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := ThinkingPreviewLine(tc.in); got != tc.want {
+				t.Errorf("ThinkingPreviewLine(%q) = %q, want %q", tc.in, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestClipRunesKeepsClustersWhole(t *testing.T) {
+	const family = "👨‍👩‍👧"
+	cases := []struct {
+		name, in string
+		limit    int
+		want     string
+	}{
+		{"cjk", "一二三四五", 4, "一二三…"},
+		{"joined emoji", "看" + family + "好了", 5, "看…"},
+		{"joined emoji fits", "看" + family + "好了", 7, "看" + family + "…"},
+		{"skin tone", "行👍🏽好的", 3, "行…"},
+		{"variation selector", "爱❤️你们", 3, "爱…"},
+		{"combining mark", "cafe\u0301 ok", 5, "caf…"},
+		{"flag", "去🇨🇳🇯🇵玩", 5, "去🇨🇳…"},
+		{"one cluster longer than the limit", family + "啊", 3, "👨\u200d…"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := ClipRunes(tc.in, tc.limit); got != tc.want {
+				t.Errorf("ClipRunes(%q, %d) = %q, want %q", tc.in, tc.limit, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestThinkingPreviewExcerptKeepsTablesAndLinksReadable(t *testing.T) {
+	in := "见 [说明](https://example.com/a)：\n\n| 文件 | 用途 |\n|---|---|\n| `a.go` | 入口 |\n\n```go\nrun()\n```"
+	if got, want := ThinkingPreviewExcerpt(in, MaxThinkingExcerptRunes), "见 说明： 文件 · 用途 a.go · 入口 run()"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}

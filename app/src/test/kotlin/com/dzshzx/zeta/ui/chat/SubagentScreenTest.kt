@@ -245,6 +245,7 @@ class SubagentScreenTest : ComposeUiTest() {
                                             text,
                                             running = running,
                                             seconds = seconds,
+                                            preview = if (running) text else "",
                                         ),
                                     ),
                                 ),
