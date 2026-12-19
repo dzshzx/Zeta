@@ -316,6 +316,11 @@ func (c *Core) lookupAnySession(id, preferredBackend string) (LookupAnyReply, er
 		return LookupAnyReply{}, nil
 	}
 	sess := mobileSessionFromHostlink(s)
+	if !c.doOK(func() {
+		sess.CanEnd = c.hub.CanEndSession(s)
+	}) {
+		return LookupAnyReply{}, errClosed
+	}
 	return LookupAnyReply{Found: true, Session: &sess}, nil
 }
 

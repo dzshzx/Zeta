@@ -282,6 +282,10 @@ func (h *Hub) findTrackedConv(backend, sessionID, convKey string) *chat.Conversa
 	return nil
 }
 
+func isSharedBlocked(st chat.State) bool {
+	return st.Blocked && st.Occupant != nil && st.Occupant.Shared
+}
+
 func (h *Hub) syncForegroundState(e *convEntry, prev, next chat.State) {
 	if next.Key != "" && e.key != next.Key {
 		e.key = next.Key
@@ -328,6 +332,13 @@ func (h *Hub) handleStateEvent(backend string, conv *chat.Conversation, prev, ne
 		e.syncBackgroundState(next)
 	} else {
 		h.syncForegroundState(e, prev, next)
+	}
+	if sid := cmp.Or(next.Session, e.session.ID); sid != "" {
+		sharedChanged := isSharedBlocked(prev) != isSharedBlocked(next)
+		ownedChanged := (!prev.Blocked && prev.Process) != (!next.Blocked && next.Process)
+		if sharedChanged || (ownedChanged && func() bool { s, ok := h.Session(backend, sid); return ok && s.Shared }()) {
+			h.revs.Sessions++
+		}
 	}
 
 	gainedSession := prev.Session == "" && next.Session != ""

@@ -452,3 +452,67 @@ func TestBrokenSettingsMarksDevicesDegraded(t *testing.T) {
 		t.Fatalf("adding host should clear devices_degraded: degraded=%v devices=%d", dc.state.DevicesDegraded, len(dc.state.Devices))
 	}
 }
+
+func TestLookupAnyRemoteSharedSetsCanEndFalse(t *testing.T) {
+	c, d := newCore(t)
+	d.OnChat = func(l *hubtest.ChatLink) { l.Connect() }
+
+	p := call[Probed](t, c, "probe", map[string]string{"target": "me@box"})
+	call[AddReply](t, c, "add", map[string]string{"token": p.Token})
+	devID := fullState(t, c).Devices[0].ID
+
+	d.Handle("sessions.lookup", func(l *hubtest.ChatLink, req hubtest.Call) (json.RawMessage, error) {
+		return json.RawMessage(`[{"id":"s-remote-shared","file":"/home/box/s.jsonl","cwd":"/w","title":"共享对话","live":true,"external":true,"shared":true,"shared_note_code":"occupancySharedCodex","harness":"codex"}]`), nil
+	})
+
+	got := call[LookupAnyReply](t, c, "sessions.lookup_any", map[string]string{
+		"id":                "s-remote-shared",
+		"preferred_backend": devID,
+	})
+	if !got.Found || got.Session == nil {
+		t.Fatalf("lookup_any 未命中：%+v", got)
+	}
+	if got.Session.CanEnd {
+		t.Fatalf("远端共享服务占用的会话 CanEnd 应为 false：%+v", got.Session)
+	}
+}
+
+func TestConvStateSharedBlockedPushesSessionDelta(t *testing.T) {
+	c, d, _ := newWatchedCore(t)
+	var link *hubtest.ChatLink
+	d.OnChat = func(l *hubtest.ChatLink) {
+		link = l
+		l.Connect()
+		l.OnCall(func(call hubtest.Call) (json.RawMessage, error) {
+			if call.Method == "conv.open" {
+				l.PushAll(hubtest.OpenEmpty(call))
+			}
+			return nil, nil
+		})
+	}
+	p := call[Probed](t, c, "probe", map[string]string{"target": "me@box"})
+	call[AddReply](t, c, "add", map[string]string{"token": p.Token})
+	devID := fullState(t, c).Devices[0].ID
+
+	d.Push(devID, hostlink.SessionsUpdate{
+		Full:   true,
+		Upsert: []hostlink.Session{{Backend: devID, ID: "s-1", Title: "对话一"}},
+	})
+	call[any](t, c, "open", map[string]string{"backend": devID, "id": "s-1"})
+	dc := newDeltaClient(t, c)
+	if len(dc.state.Sessions) != 1 || !dc.state.Sessions[0].CanEnd {
+		t.Fatalf("初始 CanEnd 应为 true：%+v", dc.state.Sessions)
+	}
+
+	link.Push(`{"type":"conv.state","conv":"w1","session":"s-1","process":false,"blocked":true,"occupant":{"shared":true,"shared_note_code":"occupancySharedAgy"}}`)
+	deltaShared := dc.pull(t, c)
+	if deltaShared.Sessions == nil || len(*deltaShared.Sessions) != 1 || (*deltaShared.Sessions)[0].CanEnd {
+		t.Fatalf("conv.state 切入共享占用后 state.delta 应下发 CanEnd=false：%+v", deltaShared.Sessions)
+	}
+
+	link.Push(`{"type":"conv.state","conv":"w1","session":"s-1","process":true,"blocked":false}`)
+	deltaOwned := dc.pull(t, c)
+	if deltaOwned.Sessions == nil || len(*deltaOwned.Sessions) != 1 || !(*deltaOwned.Sessions)[0].CanEnd {
+		t.Fatalf("conv.state 解除共享占用后 state.delta 应下发 CanEnd=true：%+v", deltaOwned.Sessions)
+	}
+}

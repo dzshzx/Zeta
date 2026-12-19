@@ -458,7 +458,7 @@ func (m *Manager) isDirectHostedCodexChild(ppid, hostPID int) bool {
 	const maxWrapperDepth = 8
 	seen := map[int]bool{}
 	cur := ppid
-	for range maxWrapperDepth {
+	for range maxWrapperDepth + 1 {
 		if cur == hostPID {
 			return true
 		}
@@ -466,7 +466,7 @@ func (m *Manager) isDirectHostedCodexChild(ppid, hostPID int) bool {
 			return false
 		}
 		seen[cur] = true
-		if cmd, ok := m.proc.Cmdline(cur); ok && harnessdef.IsCodexAppServerCmdline(cmd) {
+		if cmd, ok := m.proc.Cmdline(cur); !ok || harnessdef.IsCodexAppServerCmdline(cmd) {
 			return false
 		}
 		pst, ok := m.proc.Stat(cur)

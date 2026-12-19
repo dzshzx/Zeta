@@ -26,16 +26,20 @@ func runningSessions(list []hostlink.Session) []hostlink.Session {
 }
 
 func (h *Hub) sessionStopsWork(s hostlink.Session) bool {
-	if s.External {
-		return true
-	}
-	var local Local
+	var (
+		local    Local
+		ownAlive bool
+	)
 	if e := h.convs.findByIdentity(s.Backend, s.ID, "", false); e != nil && e.conv != nil {
 		st := e.conv.State()
 		if st.EndNeedsConfirm() {
 			return true
 		}
+		ownAlive = !st.Blocked && st.Process
 		local = LocalFromState(st)
+	}
+	if s.External && !ownAlive {
+		return true
 	}
 	switch h.Status(s, local).Activity {
 	case Waiting, Answering, Background:
@@ -46,8 +50,13 @@ func (h *Hub) sessionStopsWork(s hostlink.Session) bool {
 
 func (h *Hub) occupantOfSession(s hostlink.Session) *sessionproto.Occupancy {
 	if e := h.convs.findByIdentity(s.Backend, s.ID, "", false); e != nil && e.conv != nil {
-		if st := e.conv.State(); st.Blocked {
-			return st.Occupant
+		st := e.conv.State()
+		if st.Blocked {
+			if st.Occupant != nil {
+				return st.Occupant
+			}
+		} else if st.Process {
+			return nil
 		}
 	}
 	if s.Shared {

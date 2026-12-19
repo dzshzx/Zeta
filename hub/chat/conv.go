@@ -761,8 +761,11 @@ func bumpStateRevs(r *Revs, prev, next State, present map[string]json.RawMessage
 			r.Swarm++
 		}
 	}
+	prevSharedBlocked := prev.Blocked && prev.Occupant != nil && prev.Occupant.Shared
+	nextSharedBlocked := next.Blocked && next.Occupant != nil && next.Occupant.Shared
 	urgent := prev.Busy != next.Busy ||
 		prev.Blocked != next.Blocked ||
+		prevSharedBlocked != nextSharedBlocked ||
 		prev.Rewinding != next.Rewinding ||
 		prev.Status != next.Status ||
 		prev.StatusCode != next.StatusCode ||

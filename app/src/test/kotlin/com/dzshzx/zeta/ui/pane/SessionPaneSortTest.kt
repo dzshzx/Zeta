@@ -63,6 +63,8 @@ class SessionPaneSortTest : ComposeUiTest() {
             place = cwd,
             updated = updated,
             pinned = pinned,
+            canEnd = canEnd,
+            ended = !live,
             file = file,
             cwd = cwd,
             preview = preview,
