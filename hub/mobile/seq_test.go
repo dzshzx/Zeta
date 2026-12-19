@@ -20,7 +20,7 @@ func TestUnifiedSeqAcrossChangedAndEventsDoesNotBreakDelta(t *testing.T) {
 		l.Connect()
 		l.OnCall(func(req hubtest.Call) (json.RawMessage, error) {
 			if req.Method == "conv.open" {
-				for _, line := range hubtest.Recorded("open", req.Conv()) {
+				for _, line := range hubtest.RecordedOpen("open", req) {
 					l.Push(line)
 				}
 			}
@@ -141,7 +141,7 @@ func (e *gatedSeqEnv) handleCall(l *hubtest.ChatLink, req hubtest.Call) (json.Ra
 		if err != nil {
 			return nil, err
 		}
-		for _, line := range hubtest.Recorded("open", req.Conv()) {
+		for _, line := range hubtest.RecordedOpen("open", req) {
 			l.Push(line)
 		}
 	case "conv.fork":

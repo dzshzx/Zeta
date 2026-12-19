@@ -25,7 +25,7 @@ func withPrepare(f *settingsFixture) func() []string {
 			mu.Unlock()
 			switch c.Method {
 			case "conv.open":
-				for _, line := range hubtest.Recorded("open", c.Conv()) {
+				for _, line := range hubtest.RecordedOpen("open", c) {
 					l.Push(line)
 				}
 				return nil, nil

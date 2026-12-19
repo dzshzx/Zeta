@@ -130,4 +130,37 @@ func TestOpenRecordedSyncAndEcho(t *testing.T) {
 	if _, ok := bgItems["fence"]; ok {
 		t.Fatalf("后台打开不应带 fence：%s", bg[1])
 	}
+
+	// RecordedOpen("open", c) 即使带 session 也保持空条目，但正确回显 session、slot 与 fence
+	emptyExisting := RecordedOpen("open", Call{Params: map[string]any{
+		"conv":    "w12",
+		"session": "s-empty",
+		"slot":    "fg",
+		"fence":   uint64(6),
+	}})
+	if len(emptyExisting) != 2 {
+		t.Fatalf("RecordedOpen(open) 期望 2 帧，实际 %d", len(emptyExisting))
+	}
+	var emptySt struct {
+		Conv    string `json:"conv"`
+		Session string `json:"session"`
+	}
+	if err := json.Unmarshal([]byte(emptyExisting[0]), &emptySt); err != nil {
+		t.Fatal(err)
+	}
+	if emptySt.Conv != "w12" || emptySt.Session != "s-empty" {
+		t.Fatalf("RecordedOpen(open) conv.state 回显不对：%+v", emptySt)
+	}
+	var emptyIt struct {
+		Conv  string            `json:"conv"`
+		Slot  string            `json:"slot"`
+		Fence uint64            `json:"fence"`
+		Items []json.RawMessage `json:"items"`
+	}
+	if err := json.Unmarshal([]byte(emptyExisting[1]), &emptyIt); err != nil {
+		t.Fatal(err)
+	}
+	if emptyIt.Conv != "w12" || emptyIt.Slot != "fg" || emptyIt.Fence != 6 || len(emptyIt.Items) != 0 {
+		t.Fatalf("RecordedOpen(open) conv.items 回显不对：%+v", emptyIt)
+	}
 }

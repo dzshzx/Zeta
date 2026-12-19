@@ -42,7 +42,7 @@ func newChatFixture(t *testing.T) *chatFixture {
 		l.Connect()
 		l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
 			if c.Method == "conv.open" {
-				pushAll(l, hubtest.Recorded("open", c.Conv()))
+				pushAll(l, hubtest.RecordedOpen("open", c))
 			}
 			return nil, nil
 		})
@@ -339,8 +339,11 @@ func TestReconnectReopensTheConversation(t *testing.T) {
 	f := newChatFixture(t)
 	f.hub.NewChat()
 	f.take()
-	f.replay("turn")
+	for _, stage := range []string{"turn", "permission", "permission-answered", "queued", "steered", "stopped"} {
+		f.replay(stage)
+	}
 	session := f.state.Session
+	beforeCursor := f.hub.Conv(f.hub.ForegroundID()).Conv.SyncCursor()
 	f.link().Took()
 	f.link().Drop("连接断了：EOF")
 	if got := f.hub.ConvLinkProblem(f.hub.ForegroundID()); got != "连接断了：EOF" {
@@ -356,7 +359,7 @@ func TestReconnectReopensTheConversation(t *testing.T) {
 	}
 	f.link().OnCall(func(c hubtest.Call) (json.RawMessage, error) {
 		if c.Method == "conv.open" {
-			pushAll(f.link(), hubtest.Recorded("reopened", c.Conv()))
+			pushAll(f.link(), hubtest.OpenRecorded(c))
 		}
 		return nil, nil
 	})
@@ -366,8 +369,12 @@ func TestReconnectReopensTheConversation(t *testing.T) {
 		t.Fatalf("重连后：%+v", calls)
 	}
 	f.take()
-	if f.hub.ConvLinkProblem(f.hub.ForegroundID()) != "" || !f.hub.Conv(f.hub.ForegroundID()).Conv.Connected() || !strings.HasPrefix(f.texts(), "user:你好，介绍一下自己") {
+	conv := f.hub.Conv(f.hub.ForegroundID()).Conv
+	if f.hub.ConvLinkProblem(f.hub.ForegroundID()) != "" || !conv.Connected() || !strings.HasPrefix(f.texts(), "user:你好，介绍一下自己") {
 		t.Fatalf("重新打开后：%q %s", f.hub.ConvLinkProblem(f.hub.ForegroundID()), f.texts())
+	}
+	if afterCursor := conv.SyncCursor(); afterCursor != beforeCursor || afterCursor.Count != 13 {
+		t.Fatalf("重连后同步游标错配：before=%+v after=%+v", beforeCursor, afterCursor)
 	}
 }
 

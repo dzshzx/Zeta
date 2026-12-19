@@ -33,7 +33,7 @@ func TestChatItemsAndAnswer(t *testing.T) {
 		l.Connect()
 		l.OnCall(func(call hubtest.Call) (json.RawMessage, error) {
 			if call.Method == "conv.open" {
-				for _, line := range hubtest.Recorded("open", call.Conv()) {
+				for _, line := range hubtest.RecordedOpen("open", call) {
 					l.Push(line)
 				}
 			}
@@ -114,7 +114,7 @@ func TestChatSwitchClearsItemsAndReportsOff(t *testing.T) {
 				if blockOpen {
 					<-releaseOpen
 				}
-				for _, line := range hubtest.Recorded("open", x.Conv()) {
+				for _, line := range hubtest.RecordedOpen("open", x) {
 					l.Push(line)
 				}
 			}
