@@ -56,14 +56,37 @@ type Manager struct {
 	fenceMu         sync.Mutex
 	clientSlotFence map[int]map[string]uint64
 
-	released  atomic.Bool
-	stopOnce  sync.Once
-	stopSweep chan struct{}
-	sweepDone chan struct{}
+	released    atomic.Bool
+	bgMu        sync.Mutex
+	bgClosing   bool
+	bgWG        sync.WaitGroup
+	releaseOnce sync.Once
+	releaseCh   chan struct{}
+	stopOnce    sync.Once
+	stopSweep   chan struct{}
+	sweepDone   chan struct{}
 }
 
 func (m *Manager) isReleased() bool {
 	return m == nil || m.released.Load()
+}
+
+func (m *Manager) runBg(fn func()) bool {
+	if m == nil {
+		return false
+	}
+	m.bgMu.Lock()
+	if m.released.Load() || m.bgClosing {
+		m.bgMu.Unlock()
+		return false
+	}
+	m.bgWG.Add(1)
+	m.bgMu.Unlock()
+	go func() {
+		defer m.bgWG.Done()
+		fn()
+	}()
+	return true
 }
 
 // NewManager 建一个空的对话表，并开始定时收掉没人拿着的闲对话。
@@ -74,6 +97,7 @@ func NewManager(deps Deps, send Send) *Manager {
 		idleWatches:      map[string][]peerIdleWatch{},
 		stateRefs:        newStateRefCache(),
 		clientSlotFence:  map[int]map[string]uint64{},
+		releaseCh:        make(chan struct{}),
 		stopSweep:        make(chan struct{}), sweepDone: make(chan struct{})}
 	go func() {
 		defer close(m.sweepDone)

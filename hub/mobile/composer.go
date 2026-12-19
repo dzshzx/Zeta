@@ -129,18 +129,35 @@ func (c *Core) convModelLists(conv *chat.Conversation) [][]chat.ModelOption {
 	return c.convModelListsForState(conv, conv.State())
 }
 
+func (c *Core) convBackend(conv *chat.Conversation) string {
+	if conv == nil {
+		return ""
+	}
+	for _, ch := range c.hub.Convs() {
+		if ch.Conv == conv {
+			return ch.Backend
+		}
+	}
+	return ""
+}
+
 func (c *Core) convModelListsForState(conv *chat.Conversation, s chat.State) [][]chat.ModelOption {
 	if conv == nil {
 		return nil
 	}
-	var backend string
-	for _, ch := range c.hub.Convs() {
-		if ch.Conv == conv {
-			backend = ch.Backend
-			break
-		}
+	return c.modelLists(c.convBackend(conv), s)
+}
+
+func (c *Core) convModelListsForHarness(conv *chat.Conversation, s chat.State, targetHarness string) [][]chat.ModelOption {
+	if conv == nil {
+		return nil
 	}
-	return c.modelLists(backend, s)
+	backend := c.convBackend(conv)
+	h := sessionproto.NormalizeHarness(cmp.Or(targetHarness, s.Harness))
+	if h == sessionproto.NormalizeHarness(s.Harness) {
+		return c.hub.ModelLists(backend, h, s.Models)
+	}
+	return c.hub.ModelLists(backend, h, nil)
 }
 
 func toMenuChoices(list []chat.MenuChoice) []Choice {

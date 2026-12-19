@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -977,4 +978,40 @@ func TestLinkSendErrorsAndInputAck(t *testing.T) {
 		t.Fatalf("Leave 后 SendTracked 应返回 ErrLinkClosed，实际: %v", err)
 	}
 	_ = mgr.Stop("ack1", true)
+}
+
+func TestLinkDisconnectDuringTrackedSendDoesNotPanicDaemon(t *testing.T) {
+	mgr, _ := setupDaemonTest(t, true)
+	cwd := t.TempDir()
+
+	s, err := mgr.Start(StartOptions{Key: "ack-race", Cwd: cwd})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	_ = waitEvent(t, s.Events())
+	_ = waitEvent(t, s.Events())
+
+	for round := range 8 {
+		if round > 0 {
+			s, err = mgr.Attach("ack-race", 1)
+			if err != nil {
+				t.Fatalf("第 %d 轮 Attach 失败（守护进程可能已崩溃）: %v", round, err)
+			}
+			_ = waitEvent(t, s.Events())
+		}
+		for i := range 16 {
+			_, _ = s.SendTracked([]byte(`{"burst":` + strconv.Itoa(i) + `}`))
+		}
+		s.Leave()
+	}
+
+	check, err := mgr.Attach("ack-race", 1)
+	if err != nil {
+		t.Fatalf("并发断连压测后守护进程应仍存活可附着: %v", err)
+	}
+	_ = waitEvent(t, check.Events())
+	check.Leave()
+	if err := mgr.Stop("ack-race", true); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
 }

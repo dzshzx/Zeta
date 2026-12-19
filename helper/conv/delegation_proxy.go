@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/prompt"
 )
 
@@ -35,7 +36,8 @@ func clonePromptForProxy(src *prompt.Prompt, proxyReqID, taskID, harness, sessio
 	cp.DelegatedSession = session
 	cp.DelegatedRound = round
 	cp.DelegatedTitle = title
-	// 只读委派子会话绝不暴露「总是允许」提权建议
+	// 只读委派子会话绝不暴露「总是允许」或计划模式提权建议
+	cp.IsPlan = false
 	cp.Suggestions = nil
 	cp.SuggestionLines = nil
 	cp.SuggestionMsgs = nil
@@ -76,6 +78,12 @@ func (m *Manager) syncChildPromptsToParent(child *Conversation, taskID string, r
 		}
 	}
 
+	m.delegMu.Lock()
+	ad := m.activeDelegations[taskID]
+	if ad == nil || ad.settled || ad.round != round || ad.generation != generation {
+		m.delegMu.Unlock()
+		return
+	}
 	m.proxyMu.Lock()
 	if m.proxyByReqID == nil {
 		m.proxyByReqID = map[string]*proxyApprovalEntry{}
@@ -84,12 +92,13 @@ func (m *Manager) syncChildPromptsToParent(child *Conversation, taskID string, r
 		m.proxyByReqID[pid] = entry
 	}
 	for id, e := range m.proxyByReqID {
-		if e.taskID == taskID && prepared[id] == nil {
+		if e.taskID == taskID && (e.round < round || (e.round == round && e.generation <= generation)) && prepared[id] == nil {
 			delete(m.proxyByReqID, id)
 		}
 	}
 	hasWaiting := len(prepared) > 0
 	m.proxyMu.Unlock()
+	m.delegMu.Unlock()
 
 	// 更新任务等待审批状态（不覆盖已终结状态，未变更时跳过写盘）
 	_, _ = m.delegationsStore().Update(taskID, func(t *DelegationTask) error {
@@ -243,7 +252,7 @@ func (m *Manager) tryAnswerProxyPrompt(parentConv *Conversation, requestID strin
 		return false, nil
 	}
 	if reply.Kind == prompt.ReplyAllowAlways || reply.Kind == prompt.ReplyApprovePlan {
-		return true, errors.New("delegated read-only child cannot accept allow_always or plan mode elevation")
+		return true, locales.Err("errDelegatedElevationDenied")
 	}
 	entry, err := m.resolveActiveProxyEntry(parentConv, requestID)
 	if err != nil {

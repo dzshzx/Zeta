@@ -151,7 +151,11 @@ func (c *Conversation) fillSubagentFromAgentTree(toolUseID string, s *Subagent, 
 				continue
 			}
 			meta.AgentID = cmp.Or(meta.AgentID, n.ID)
-			meta.Description = cmp.Or(meta.Description, n.Role, n.Label)
+			if n.Delegated {
+				meta.Description = cmp.Or(meta.Description, n.Label, n.Role)
+			} else {
+				meta.Description = cmp.Or(meta.Description, n.Role, n.Label)
+			}
 			meta.AgentType = cmp.Or(meta.AgentType, n.TypeName)
 			meta.Model = cmp.Or(meta.Model, n.Model)
 			meta.Effort = cmp.Or(meta.Effort, n.Effort)
@@ -170,7 +174,11 @@ func (c *Conversation) fillSubagentFromAgentTree(toolUseID string, s *Subagent, 
 			continue
 		}
 		meta.AgentID = cmp.Or(meta.AgentID, r.ID)
-		meta.Description = cmp.Or(meta.Description, r.Role, r.Label)
+		if r.Delegated {
+			meta.Description = cmp.Or(meta.Description, r.Label, r.Role)
+		} else {
+			meta.Description = cmp.Or(meta.Description, r.Role, r.Label)
+		}
 		meta.AgentType = cmp.Or(meta.AgentType, r.TypeName)
 		meta.Model = cmp.Or(meta.Model, r.Model)
 		meta.Effort = cmp.Or(meta.Effort, r.Effort)

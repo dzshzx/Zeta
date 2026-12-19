@@ -516,6 +516,37 @@ class HubWatchedExtrasRefreshTest {
         assertEquals("改绑新 conv_id 后不应再拉取原 conv_id 的子代理", 0, transport.calls("subagent").size)
     }
 
+    @Test
+    fun rapidUnboundWatchThenUnwatchDuringPendingOpenDoesNotLeakServerSubscription() {
+        val openEntered = CountDownLatch(1)
+        val releaseOpen = CountDownLatch(1)
+        transport.onCall("new") { buildJsonObject { put("conv_id", BG) } }
+        transport.onCall("open") {
+            openEntered.countDown()
+            check(releaseOpen.await(5, TimeUnit.SECONDS)) { "等待放行 open 超时" }
+            buildJsonObject { put("conv_id", BG) }
+        }
+
+        conversations.startNew()
+        val conv = conversations.current
+        openSession(conv, sessionId = "sid-bg-race", title = "未绑定竞态")
+        assertTrue("open 应已进入控制队列在途状态", openEntered.await(5, TimeUnit.SECONDS))
+        transport.clearCalls()
+
+        // 对话尚未完成绑定时快速订阅并立即退订，open 完成后不得在服务端残留孤儿 watch(on) 订阅
+        bridge.conversations.watchSubagent(conv, "sub-race", watching = true)
+        bridge.conversations.watchSubagent(conv, "sub-race", watching = false)
+        bridge.conversations.watchAgentTree(conv, on = true)
+        bridge.conversations.watchAgentTree(conv, on = false)
+
+        releaseOpen.countDown()
+        settle()
+        assertEquals(BG, bridge.convIdOf(conv))
+        assertFalse("退订后不应残留活跃订阅状态", bridge.conversations.isConversationWatched(conv))
+        assertEquals("未绑定期间已撤回的订阅不应在绑定完成后向服务端漏发 watch(on)", emptyList<String>(), boardWatches())
+        assertEquals("已撤回的订阅不应触发首拉", 0, transport.calls("subagent").size)
+    }
+
     private fun openSession(conv: Conversation, sessionId: String, title: String) {
         bridge.conversations.openSession(
             conv,

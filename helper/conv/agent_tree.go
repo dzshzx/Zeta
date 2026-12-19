@@ -531,13 +531,18 @@ func (m *Manager) agentTreeMessage(r request) (any, error) {
 		return nil, errGone
 	}
 	var (
-		callerSession string
-		sessions      []string
-		readFn        func([]string, string, string) (sessionproto.AgentTreeMessageContent, error)
-		snap          *sessionproto.AgentTreeSnapshot
+		callerSessions []string
+		sessions       []string
+		readFn         func([]string, string, string) (sessionproto.AgentTreeMessageContent, error)
+		snap           *sessionproto.AgentTreeSnapshot
 	)
 	if _, err := c.Call(func() (any, error) {
-		callerSession = c.session
+		if c.session != "" {
+			callerSessions = append(callerSessions, c.session)
+		}
+		if c.forkSource != "" && c.forkSource != c.session {
+			callerSessions = append(callerSessions, c.forkSource)
+		}
 		sessions = c.subagents.allSessions()
 		readFn = c.tool().ReadAgentTreeMessage
 		snap = c.agentTree.snap
@@ -545,7 +550,7 @@ func (m *Manager) agentTreeMessage(r request) (any, error) {
 	}); err != nil {
 		return nil, err
 	}
-	if res, handled, err := m.readDelegatedAgentTreeMessage(callerSession, r.NodeID, r.MessageID); handled {
+	if res, handled, err := m.readDelegatedAgentTreeMessage(callerSessions, r.NodeID, r.MessageID); handled {
 		return res, err
 	}
 	if readFn == nil {

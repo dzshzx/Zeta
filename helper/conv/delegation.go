@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/agycfg"
+	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
@@ -163,9 +165,10 @@ func (m *Manager) prepareReadOnlyProfile(targetHarness string) (delegatedLaunchP
 	case sessionproto.HarnessClaude:
 		return delegatedLaunchProfile{
 			mode:  "default",
-			rules: marshalDenyRules("Edit", "MultiEdit", "Write", "NotebookEdit", "Agent", "SendMessage", "ListAgents"),
+			rules: marshalDenyRules("Edit", "MultiEdit", "Write", "NotebookEdit", "Agent", "SendMessage", "ListAgents", "EnterPlanMode", "ExitPlanMode"),
 			disallowedTools: []string{
 				"Edit", "MultiEdit", "Write", "NotebookEdit", "Agent", "SendMessage", "ListAgents",
+				"EnterPlanMode", "ExitPlanMode",
 				"mcp__zeta-peers__delegate_task",
 				"mcp__zeta-peers__send_to_conversation",
 				"mcp__zeta-peers__followup_delegation",
@@ -318,10 +321,12 @@ func (m *Manager) failDelegationRound(taskID string, round, generation int, err 
 			return nil
 		}
 		t.ExecStatus = DelegationExecFailed
+		t.DeliveryStatus = DelegationDeliveryFailed
 		t.Error = err.Error()
 		t.FinishedAt = m.deps.now()
 		updateTaskRound(t, round, generation, func(r *DelegationRound) {
 			r.ExecStatus = DelegationExecFailed
+			r.DeliveryStatus = DelegationDeliveryFailed
 			r.Error = err.Error()
 			r.FinishedAt = t.FinishedAt
 		})
@@ -369,7 +374,9 @@ func (m *Manager) registerActiveDelegation(taskID, parentSession string, child *
 	}
 	m.activeDelegations[taskID] = ad
 	ad.timer = time.AfterFunc(timeout, func() {
-		m.settleDelegatedRound(taskID, round, generation, DelegationExecFailed, "", fmt.Sprintf("delegated task exceeded %s timeout budget", timeout), 0)
+		m.runBg(func() {
+			m.settleDelegatedRound(taskID, round, generation, DelegationExecFailed, "", fmt.Sprintf("delegated task exceeded %s timeout budget", timeout), 0)
+		})
 	})
 	return ad, nil
 }
@@ -504,9 +511,10 @@ func (m *Manager) FollowupDelegation(req DelegationFollowupRequest) (DelegationT
 		return DelegationTask{}, false, fmt.Errorf("delegated task %s not found for current session", taskID)
 	}
 	// 追问幂等去重
-	if req.IdempotencyKey != "" {
+	idemKey := strings.TrimSpace(req.IdempotencyKey)
+	if idemKey != "" {
 		for _, r := range cur.Rounds {
-			if r.IdempotencyKey == req.IdempotencyKey {
+			if r.IdempotencyKey == idemKey {
 				return cur, true, nil
 			}
 		}
@@ -525,10 +533,22 @@ func (m *Manager) FollowupDelegation(req DelegationFollowupRequest) (DelegationT
 	now := m.deps.now()
 	timeout := clampDelegationTimeout(req.TimeoutSeconds)
 	deadlineAt := now + timeout.Milliseconds()
+	var dedupTask DelegationTask
+	errFollowupDedup := errors.New("followup deduplicated")
 	_, err = store.Update(taskID, func(t *DelegationTask) error {
+		if idemKey != "" {
+			for _, r := range t.Rounds {
+				if r.IdempotencyKey == idemKey {
+					dedupTask = cloneDelegationTask(*t)
+					return errFollowupDedup
+				}
+			}
+		}
 		if t.IsActive() {
 			return fmt.Errorf("delegated task %s is still active", taskID)
 		}
+		nextRound = t.CurrentRound + 1
+		nextGen = t.Generation + 1
 		t.CurrentRound = nextRound
 		t.Generation = nextGen
 		t.ExecStatus = DelegationExecStarting
@@ -540,7 +560,7 @@ func (m *Manager) FollowupDelegation(req DelegationFollowupRequest) (DelegationT
 		t.Rounds = append(t.Rounds, DelegationRound{
 			Round:          nextRound,
 			Generation:     nextGen,
-			IdempotencyKey: strings.TrimSpace(req.IdempotencyKey),
+			IdempotencyKey: idemKey,
 			Prompt:         msg,
 			ExecStatus:     DelegationExecStarting,
 			DeliveryStatus: DelegationDeliveryPending,
@@ -549,6 +569,9 @@ func (m *Manager) FollowupDelegation(req DelegationFollowupRequest) (DelegationT
 		})
 		return nil
 	})
+	if errors.Is(err, errFollowupDedup) {
+		return dedupTask, true, nil
+	}
 	if err != nil {
 		return DelegationTask{}, false, fmt.Errorf("failed to persist followup ledger: %w", err)
 	}
@@ -623,8 +646,10 @@ func (m *Manager) CancelDelegation(req DelegationCancelRequest) (DelegationTask,
 	m.settleDelegatedRound(taskID, round, gen, DelegationExecCancelled, "", reason, 0)
 	if child != nil {
 		child.do(func() {
-			child.interrupt()
-			child.flush()
+			if child.delegatedTaskID == taskID && child.delegatedRound == round && child.delegatedGeneration == gen {
+				child.interrupt()
+				child.flush()
+			}
 		})
 	}
 	out, _ := store.Get(taskID)
@@ -652,7 +677,9 @@ func (m *Manager) onDelegatedChildTurnFinished(c *Conversation, taskID string, r
 		execStatus = DelegationExecCancelled
 		errText = "delegated child turn interrupted"
 	}
-	go m.settleDelegatedRound(taskID, round, generation, execStatus, answerText, errText, tokens)
+	m.runBg(func() {
+		m.settleDelegatedRound(taskID, round, generation, execStatus, answerText, errText, tokens)
+	})
 }
 
 // checkDelegatedBackgroundDrain 在子会话后台子代理数量归零且主轮已空闲时异步完成延迟排水结算。
@@ -692,7 +719,9 @@ func (m *Manager) onDelegatedChildExited(taskID string, round, generation int, d
 		return
 	}
 	msg := cmp.Or(strings.TrimSpace(detail), "delegated child process exited unexpectedly")
-	go m.settleDelegatedRound(taskID, round, generation, DelegationExecFailed, "", msg, 0)
+	m.runBg(func() {
+		m.settleDelegatedRound(taskID, round, generation, DelegationExecFailed, "", msg, 0)
+	})
 }
 
 func (m *Manager) settleDelegatedRound(taskID string, round, generation int, execStatus, rawOutput, errText string, tokens int64) {
@@ -781,7 +810,21 @@ func (m *Manager) settleDelegatedRound(taskID string, round, generation int, exe
 		return nil
 	})
 	if persistErr != nil {
-		updated.Error = strings.TrimSpace(updated.Error + "; " + persistErr.Error())
+		updated = cloneDelegationTask(cur)
+		updated.ExecStatus = execStatus
+		updated.Summary = summary
+		if outPath != "" {
+			updated.OutputPath = outPath
+		}
+		if errText != "" {
+			updated.Error = errText + "; " + persistErr.Error()
+		} else {
+			updated.Error = persistErr.Error()
+		}
+		if tokens > 0 {
+			updated.Tokens = tokens
+		}
+		updated.FinishedAt = now
 	}
 	// 终态落盘后立即移除 activeDelegations（不留无回收出口的永久哨兵，同时通过消费 ad 避免 defer 二次加锁）
 	cleanupActive()
@@ -792,14 +835,15 @@ func (m *Manager) settleDelegatedRound(taskID string, round, generation int, exe
 
 func (m *Manager) setDelegationDeliveryStatus(taskID string, round, generation int, status, errNote string) {
 	_, _ = m.delegationsStore().Update(taskID, func(t *DelegationTask) error {
-		if t.MatchesRound(round, generation) {
-			t.DeliveryStatus = status
-			if errNote != "" {
-				if t.Error != "" {
-					t.Error += "; " + errNote
-				} else {
-					t.Error = errNote
-				}
+		if !t.MatchesRound(round, generation) || t.IsActive() {
+			return nil
+		}
+		t.DeliveryStatus = status
+		if errNote != "" {
+			if t.Error != "" {
+				t.Error += "; " + errNote
+			} else {
+				t.Error = errNote
 			}
 		}
 		updateTaskRound(t, round, generation, func(r *DelegationRound) {
@@ -992,9 +1036,12 @@ func (m *Manager) adoptDelegatedTasks(hosted []Hosted) {
 	}
 	now := m.deps.now()
 	for _, task := range active {
+		task := task
 		if !task.IsActive() {
 			if task.DeliveryStatus == DelegationDeliveryPending {
-				go m.deliverDelegationResultToParent(task, task.CurrentRound, task.Generation)
+				m.runBg(func() {
+					m.deliverDelegationResultToParent(task, task.CurrentRound, task.Generation)
+				})
 			}
 			continue
 		}
@@ -1004,14 +1051,18 @@ func (m *Manager) adoptDelegatedTasks(hosted []Hosted) {
 		}
 		if !ok || !h.Active() {
 			// 核心交班时托管子进程已经不存在或已空闲：标记为失败而非悬空或误记成功
-			go m.settleDelegatedRound(task.TaskID, task.CurrentRound, task.Generation, DelegationExecFailed, "", "delegated child process missing after core handover", 0)
+			m.runBg(func() {
+				m.settleDelegatedRound(task.TaskID, task.CurrentRound, task.Generation, DelegationExecFailed, "", "delegated child process missing after core handover", 0)
+			})
 			continue
 		}
 		remaining := delegationDefaultTimeout
 		if task.DeadlineAt > 0 {
 			remaining = time.Duration(task.DeadlineAt-now) * time.Millisecond
 			if remaining <= 0 {
-				go m.settleDelegatedRound(task.TaskID, task.CurrentRound, task.Generation, DelegationExecFailed, "", "delegated task exceeded timeout budget during core handover", 0)
+				m.runBg(func() {
+					m.settleDelegatedRound(task.TaskID, task.CurrentRound, task.Generation, DelegationExecFailed, "", "delegated task exceeded timeout budget during core handover", 0)
+				})
 				continue
 			}
 		}
@@ -1232,27 +1283,27 @@ func delegatedAgentTreeSnapshotFromStore(store *DelegationStore, parentSession s
 	return sessionproto.NewAgentTreeSnapshot(parentSession, nodes, msgs, alerts, len(msgs))
 }
 
-func (m *Manager) readDelegatedAgentTreeMessage(callerSession, nodeID, messageID string) (sessionproto.AgentTreeMessageContent, bool, error) {
+func (m *Manager) readDelegatedAgentTreeMessage(callerSessions []string, nodeID, messageID string) (sessionproto.AgentTreeMessageContent, bool, error) {
 	taskID, ok := strings.CutPrefix(nodeID, delegatedNodePrefix)
 	if !ok || taskID == "" {
 		return sessionproto.AgentTreeMessageContent{}, false, nil
 	}
 	t, exists := m.delegationsStore().Get(taskID)
-	if !exists || callerSession == "" || t.ParentSession != callerSession {
-		return sessionproto.AgentTreeMessageContent{}, true, fmt.Errorf("delegated task %s not found", taskID)
+	if !exists || t.ParentSession == "" || !slices.Contains(callerSessions, t.ParentSession) {
+		return sessionproto.AgentTreeMessageContent{}, true, locales.Err("errAgentTreeNodeNotInConv")
 	}
 	// messageID 格式必须严格匹配：<taskID>:r<N>:prompt 或 <taskID>:r<N>:result
 	rest, ok := strings.CutPrefix(messageID, taskID+":r")
 	if !ok {
-		return sessionproto.AgentTreeMessageContent{}, true, fmt.Errorf("invalid delegated message id %q", messageID)
+		return sessionproto.AgentTreeMessageContent{}, true, locales.Err("errAgentTreeInvalidMessage")
 	}
 	numStr, kind, ok := strings.Cut(rest, ":")
 	if !ok || (kind != "prompt" && kind != "result") {
-		return sessionproto.AgentTreeMessageContent{}, true, fmt.Errorf("invalid delegated message id %q", messageID)
+		return sessionproto.AgentTreeMessageContent{}, true, locales.Err("errAgentTreeInvalidMessage")
 	}
 	round, err := strconv.Atoi(numStr)
 	if err != nil || round <= 0 {
-		return sessionproto.AgentTreeMessageContent{}, true, fmt.Errorf("invalid delegated message round in %q", messageID)
+		return sessionproto.AgentTreeMessageContent{}, true, locales.Err("errAgentTreeInvalidMessage")
 	}
 	var matched DelegationRound
 	found := false
@@ -1264,7 +1315,7 @@ func (m *Manager) readDelegatedAgentTreeMessage(callerSession, nodeID, messageID
 		}
 	}
 	if !found {
-		return sessionproto.AgentTreeMessageContent{}, true, fmt.Errorf("delegated task %s round %d not found", taskID, round)
+		return sessionproto.AgentTreeMessageContent{}, true, locales.Err("errAgentTreeMessageNotFound")
 	}
 	parentLabel := cmp.Or(t.ParentTitle, t.ParentHarness)
 	childLabel := cmp.Or(t.Title, t.ChildHarness)
@@ -1281,7 +1332,7 @@ func (m *Manager) readDelegatedAgentTreeMessage(callerSession, nodeID, messageID
 	}
 	content, err := m.delegationsStore().ReadRoundOutput(taskID, round)
 	if err != nil {
-		return sessionproto.AgentTreeMessageContent{}, true, err
+		return sessionproto.AgentTreeMessageContent{}, true, locales.Err("errAgentTreeMessageReadFailed", "detail", err.Error())
 	}
 	msg.FromID, msg.FromLabel = nodeID, childLabel
 	msg.ToID, msg.ToLabel = t.ParentSession, parentLabel

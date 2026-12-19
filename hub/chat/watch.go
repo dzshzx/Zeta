@@ -175,6 +175,11 @@ func (c *Conversation) flushWatchStream(ctx context.Context, t Target, key Targe
 		return nil
 	}
 	if err := c.do(func(v coreapi.Conv) error { return t.watch(ctx, v, want) }); err != nil {
+		c.mu.Lock()
+		if c.watchEpoch == epoch {
+			s.sentKnown = false
+		}
+		c.mu.Unlock()
 		return err
 	}
 	c.mu.Lock()

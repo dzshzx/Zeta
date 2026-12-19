@@ -9600,6 +9600,22 @@ func (msgs Messages) ErrAgentTreeMessageReadFailed(detail string) string {
 	return Catalog.Format(msgs.locale, "errAgentTreeMessageReadFailed", map[string]any{"detail": detail})
 }
 
+// ErrDelegatedElevationDenied says "只读委派子会话不允许授予长期权限或批准计划提权"
+// in the language the app shows.
+//
+// 出错应答：用户或客户端对只读跨工具委派子会话的代理审批请求尝试回复「总是允许」或批准计划模式提权时被拒绝。
+func ErrDelegatedElevationDenied() string {
+	return i18n.Say(func(l string) string { return In(l).ErrDelegatedElevationDenied() })
+}
+
+// ErrDelegatedElevationDenied says "只读委派子会话不允许授予长期权限或批准计划提权"
+// in the language of msgs.
+//
+// 出错应答：用户或客户端对只读跨工具委派子会话的代理审批请求尝试回复「总是允许」或批准计划模式提权时被拒绝。
+func (msgs Messages) ErrDelegatedElevationDenied() string {
+	return Catalog.Format(msgs.locale, "errDelegatedElevationDenied", nil)
+}
+
 // EffortNone says "不思考"
 // in the language the app shows.
 //

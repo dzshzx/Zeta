@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/tasks"
 )
@@ -1004,5 +1005,14 @@ func TestDelegatedAgentTreeStaysLiveWithoutParentProcess(t *testing.T) {
 	b := conv.AgentTreeBoard()
 	if b.ActiveCount != 1 || len(b.Nodes) != 1 || b.Nodes[0].State != AgentStateRunning || !b.Nodes[0].BranchActive {
 		t.Fatalf("委派节点在父进程未附着时仍应为 AgentStateRunning: %+v", b)
+	}
+	sub, _ := conv.Subagent("delegation:del-1")
+	if sub.Meta == nil || sub.Meta.Description != "审查代码" || sub.Harness != "codex" {
+		t.Fatalf("委派节点子代理回填标题应优先用任务标题 Label 而非工具名 Role，实际 Meta=%+v Harness=%q", sub.Meta, sub.Harness)
+	}
+
+	withDelegatedPrompt := State{DelegatedPrompts: []prompt.Prompt{{RequestID: "del:1:r1:p1"}}}
+	if !withDelegatedPrompt.HasRunningWork() || !withDelegatedPrompt.EndNeedsConfirm() {
+		t.Fatal("存在待审批的跨工具委派请求时 HasRunningWork 与 EndNeedsConfirm 应为 true")
 	}
 }

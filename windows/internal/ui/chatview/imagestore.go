@@ -94,6 +94,14 @@ func (s *ImageStore) Load(key string, fetch func() ([]byte, error)) (ui.ImageSou
 	return src, err
 }
 
+func storeFinishArgs(im loadedImage, err error) (ui.ImageSource, error) {
+	if isNilImageSource(im.src) && im.svg != nil {
+		// 无尺寸 SVG 不覆写共享条目的 im.src/err，但仍作为可用 SVG 计入 LRU 缓存。
+		return im.svg, nil
+	}
+	return im.src, err
+}
+
 func (s *ImageStore) fill(e *imageEntry, it *imageStoreItem, fetch func() ([]byte, error)) {
 	var (
 		data []byte
@@ -103,11 +111,7 @@ func (s *ImageStore) fill(e *imageEntry, it *imageStoreItem, fetch func() ([]byt
 	defer func() {
 		im.original = data
 		notify := e.publish(im, err, nil)
-		finishSrc, finishErr := im.src, err
-		if isNilImageSource(finishSrc) && im.svg != nil {
-			// 无尺寸 SVG 不覆写共享条目的 im.src/err，但仍作为可用 SVG 计入 LRU 缓存。
-			finishSrc, finishErr = im.svg, nil
-		}
+		finishSrc, finishErr := storeFinishArgs(im, err)
 		s.finish(it, finishSrc, int64(len(data)), finishErr)
 		notify()
 	}()

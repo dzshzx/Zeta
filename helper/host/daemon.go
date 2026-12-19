@@ -584,24 +584,28 @@ func (d *daemon) handleAttach(conn net.Conn, r *bufio.Reader, from int) {
 		return
 	}
 
+	clientGone := make(chan struct{})
 	ackCh := make(chan sockResp, 64)
 	ackDone := make(chan struct{})
 	go func() {
 		defer close(ackDone)
-		for resp := range ackCh {
-			if send(resp) != nil {
+		for {
+			select {
+			case <-clientGone:
 				return
+			case resp := <-ackCh:
+				if send(resp) != nil {
+					return
+				}
 			}
 		}
 	}()
 
-	clientGone := make(chan struct{})
 	go d.readAttachInput(r, clientGone, ackCh)
 
 	d.streamOutput(from, clientGone, send)
 	_ = conn.Close()
 	<-clientGone
-	close(ackCh)
 	<-ackDone
 }
 
@@ -630,6 +634,11 @@ func (d *daemon) readAttachInput(r *bufio.Reader, clientGone chan struct{}, ackC
 					var msg string
 					if werr != nil {
 						msg = werr.Error()
+					}
+					select {
+					case <-clientGone:
+						return
+					default:
 					}
 					select {
 					case <-clientGone:

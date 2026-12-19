@@ -144,9 +144,12 @@ func (c *Conversation) attach(h *Hosted) {
 	c.changed()
 }
 
-// Release 交班时用：停止清扫定时器、关掉每个对话到托管进程的连接（进程照跑，新核心起来时接回在干活的），关掉全部对话。
+// Release 交班时用：停止清扫定时器、关掉每个对话到托管进程的连接（进程照跑，新核心起来时接回在干活的），关掉全部对话并收齐后台任务。
 func (m *Manager) Release() {
+	m.bgMu.Lock()
 	m.released.Store(true)
+	m.bgClosing = true
+	m.bgMu.Unlock()
 	m.stopSweeper()
 	m.delegMu.Lock()
 	for _, ad := range m.activeDelegations {
@@ -177,5 +180,12 @@ func (m *Manager) Release() {
 			return nil, nil
 		})
 		c.close()
+		c.bg.Wait()
 	}
+	m.releaseOnce.Do(func() {
+		if m.releaseCh != nil {
+			close(m.releaseCh)
+		}
+	})
+	m.bgWG.Wait()
 }

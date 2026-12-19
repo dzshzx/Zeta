@@ -434,13 +434,15 @@ func (l *PeerLedger) enqueuePending(targetSession string, q QueuedPeerMessage, c
 	rawA, errA := l.marshalAuditLocked()
 	l.mu.Unlock()
 
-	if errQ == nil {
-		errQ = l.writeQueueRawLocked(rawQ)
-	}
-	if errA == nil {
+	auditWritten := false
+	if errA == nil && errQ == nil {
 		errA = l.writeAuditRawLocked(rawA)
+		if errA == nil {
+			auditWritten = true
+			errQ = l.writeQueueRawLocked(rawQ)
+		}
 	}
-	if err := errors.Join(errQ, errA); err != nil {
+	if err := errors.Join(errA, errQ); err != nil {
 		l.mu.Lock()
 		if prevHasQueue {
 			l.pending[targetSession] = prevQueue
@@ -448,8 +450,20 @@ func (l *PeerLedger) enqueuePending(targetSession string, q QueuedPeerMessage, c
 			delete(l.pending, targetSession)
 		}
 		l.restoreAuditLocked(prevAudit)
+		var rbRaw []byte
+		var rbErr error
+		if auditWritten {
+			rbRaw, rbErr = l.marshalAuditLocked()
+		}
 		l.mu.Unlock()
-		return entry, false, err
+		if auditWritten {
+			if rbErr != nil {
+				err = errors.Join(err, rbErr)
+			} else if werr := l.writeAuditRawLocked(rbRaw); werr != nil {
+				err = errors.Join(err, werr)
+			}
+		}
+		return PeerLedgerEntry{}, false, err
 	}
 	return entry, false, nil
 }

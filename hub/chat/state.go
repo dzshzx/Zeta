@@ -238,9 +238,9 @@ func (s State) CanEnd() bool {
 // 能不能从 Zeta 停掉它们另看 Process。
 func (s State) SessionAlive() bool { return s.Process || s.Blocked }
 
-// HasRunningWork 报告对话是否正在进行（回答中、等待确认/提问、存在运行中的后台任务、执行树节点或协同工作板工作中成员）。
+// HasRunningWork 报告对话是否正在进行（回答中、等待确认/提问、存在待审批的委派请求、运行中的后台任务、执行树节点或协同工作板工作中成员）。
 func (s State) HasRunningWork() bool {
-	return s.Busy || len(s.Prompts) > 0 || s.ActiveBackgroundCount() > 0 || (s.Swarm != nil && s.Swarm.WorkingCount > 0)
+	return s.Busy || len(s.Prompts) > 0 || len(s.DelegatedPrompts) > 0 || s.ActiveBackgroundCount() > 0 || (s.Swarm != nil && s.Swarm.WorkingCount > 0)
 }
 
 // EndNeedsConfirm 报告手动结束对话前是否需要二次确认：正在进行或被外部占用时需要确认，本端托管且空闲时直接结束。
@@ -285,14 +285,14 @@ func (s State) ExtraTasks() []tasks.Task {
 
 // ActiveBackgroundCount 返回按代理 ID 去重后的活跃后台计数（工作流里在跑的 + 非代理任务 + 去重后的在跑子代理/协同成员/执行树节点）。
 func (s State) ActiveBackgroundCount() int {
-	if !s.Process && len(s.Tasks) == 0 && effectiveAgentTreeActiveCount(s.AgentTree, false) == 0 {
+	if !s.Process && len(s.Tasks) == 0 && EffectiveAgentTreeActiveCount(s.AgentTree, false) == 0 {
 		return 0
 	}
 	return s.activeBackgroundCount(s.workflowStats().running)
 }
 
 func (s State) activeBackgroundCount(workflows int) int {
-	treeActive := effectiveAgentTreeActiveCount(s.AgentTree, s.Process)
+	treeActive := EffectiveAgentTreeActiveCount(s.AgentTree, s.Process)
 	if len(s.Tasks) == 0 && (s.Swarm == nil || s.Swarm.WorkingCount <= 0) {
 		return workflows + treeActive
 	}

@@ -154,7 +154,7 @@ func (m *Manager) activityChanged(c *Conversation, session string, a Activity) {
 	}
 	// Codex 嵌套 collabAgentToolCall 子线程排水完毕且主轮空闲时，异步核验并触发延迟终态结算（避免 c.loop 内反向阻塞 c.do）
 	if c != nil && a.State == "idle" && a.Tasks == 0 {
-		go m.checkDelegatedBackgroundDrain(c)
+		m.runBg(func() { m.checkDelegatedBackgroundDrain(c) })
 	}
 }
 

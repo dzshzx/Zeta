@@ -801,35 +801,32 @@ internal constructor(
         fetch: (HubTransport) -> Unit,
     ) {
         var released = false
-        var bound = false
+        var boundOrOpening = false
         synchronized(mapLock) {
             refresher.setWatched(conversation, id, watching)
             released = updateDetailWatchLocked(conversation, "$detailPrefix:$id", watching)
-            bound = idByConv.containsKey(conversation)
+            boundOrOpening =
+                idByConv.containsKey(conversation) || pendingOpenIds.containsKey(conversation)
         }
         if (released) {
             conversations?.onWatchOrOverlayReleased(conversation)
         }
-        if (!watching && !bound) return
-        submitWatch(conversation, kind, watching, id, fetch)
-    }
-
-    private fun submitWatch(
-        conversation: Conversation,
-        kind: String,
-        on: Boolean,
-        id: String = "",
-        fetch: (HubTransport) -> Unit,
-    ) =
-        submitConvWrite(conversation) { client ->
-            if (!on && optionalConvId(conversation) == null) return@submitConvWrite
-            sendWatch(client, conversation, kind, on, id)
-            if (on) fetch(client)
+        if (!watching && !boundOrOpening) return
+        submitConvWrite(conversation, awaitControl = true) { client ->
+            val convId = optionalConvId(conversation) ?: return@submitConvWrite
+            if (watching) {
+                if (!refresher.markSentIfWatched(conversation, id)) return@submitConvWrite
+                sendWatch(client, convId, kind, true, id)
+                if (refresher.isWatched(conversation, id)) fetch(client)
+            } else if (refresher.consumeUnwatch(conversation, id)) {
+                sendWatch(client, convId, kind, false, id)
+            }
         }
+    }
 
     private fun sendWatch(
         client: HubTransport,
-        conversation: Conversation,
+        convId: String,
         kind: String,
         on: Boolean,
         id: String = "",
@@ -841,7 +838,7 @@ internal constructor(
                     if (id.isNotEmpty()) put("id", id)
                     put("on", on)
                 }
-                .onConv(optionalConvId(conversation)),
+                .onConv(convId),
         )
     }
 
@@ -854,6 +851,7 @@ internal constructor(
         private val lock = Any()
         private var target: Conversation? = null
         private var selected: String = ""
+        private val sentItems = IdentityHashMap<Conversation, MutableSet<String>>()
         private val refreshPending = AtomicBoolean(false)
 
         private fun isWatchedLocked(conversation: Conversation, watchId: String): Boolean =
@@ -862,7 +860,7 @@ internal constructor(
         fun watch(conversation: Conversation, on: Boolean, id: String) {
             val watchId = if (perItem) id else ""
             var released = false
-            var bound = false
+            var boundOrOpening = false
             synchronized(mapLock) {
                 released = updateDetailWatchLocked(conversation, "$kind:$watchId", on)
                 synchronized(lock) {
@@ -874,26 +872,50 @@ internal constructor(
                         selected = ""
                     }
                 }
-                bound = idByConv.containsKey(conversation)
+                boundOrOpening =
+                    idByConv.containsKey(conversation) || pendingOpenIds.containsKey(conversation)
             }
             if (released) {
                 conversations?.onWatchOrOverlayReleased(conversation)
             }
             if (on) {
-                submitWatch(conversation, kind, true, watchId) {
+                submitConvWrite(conversation, awaitControl = true) { client ->
+                    val convId = optionalConvId(conversation) ?: return@submitConvWrite
+                    val shouldSend =
+                        synchronized(lock) {
+                            if (!isWatchedLocked(conversation, watchId)) {
+                                false
+                            } else {
+                                sentItems.getOrPut(conversation) { HashSet() }.add(watchId)
+                                true
+                            }
+                        }
+                    if (!shouldSend) return@submitConvWrite
+                    sendWatch(client, convId, kind, true, watchId)
                     val snap =
                         synchronized(lock) {
                             if (isWatchedLocked(conversation, watchId)) selected else null
                         }
-                    if (snap != null) fetch(it, conversation, snap)
+                    if (snap != null) fetch(client, conversation, snap)
                 }
                 return
             }
-            if (!bound) return
-            submitConvWrite(conversation) { client ->
-                val stillWatched = synchronized(lock) { isWatchedLocked(conversation, watchId) }
-                if (!stillWatched && optionalConvId(conversation) != null) {
-                    sendWatch(client, conversation, kind, false, watchId)
+            if (!boundOrOpening) return
+            submitConvWrite(conversation, awaitControl = true) { client ->
+                val convId = optionalConvId(conversation) ?: return@submitConvWrite
+                val shouldUnwatch =
+                    synchronized(lock) {
+                        if (isWatchedLocked(conversation, watchId)) {
+                            false
+                        } else {
+                            val set = sentItems[conversation]
+                            val removed = set?.remove(watchId) == true
+                            if (set != null && set.isEmpty()) sentItems.remove(conversation)
+                            removed
+                        }
+                    }
+                if (shouldUnwatch) {
+                    sendWatch(client, convId, kind, false, watchId)
                 }
             }
         }
@@ -907,6 +929,7 @@ internal constructor(
 
         fun clear(conversation: Conversation) {
             synchronized(lock) {
+                sentItems.remove(conversation)
                 if (target === conversation) {
                     target = null
                     selected = ""
@@ -916,6 +939,7 @@ internal constructor(
 
         fun clearIf(predicate: (Conversation) -> Boolean) {
             synchronized(lock) {
+                sentItems.keys.removeIf(predicate)
                 if (target?.let(predicate) == true) {
                     target = null
                     selected = ""
@@ -923,7 +947,10 @@ internal constructor(
             }
         }
 
-        fun refresh(client: HubTransport, conversation: Conversation) {
+        fun refresh(
+            @Suppress("UNUSED_PARAMETER") client: HubTransport,
+            conversation: Conversation,
+        ) {
             if (runtime.closed.get()) return
             if (synchronized(lock) { target !== conversation }) return
             if (!refreshPending.compareAndSet(false, true)) return
@@ -936,11 +963,12 @@ internal constructor(
                 runtime.executeTracked(lane) {
                     refreshPending.set(false)
                     if (runtime.closed.get()) return@executeTracked
+                    val active = runtime.binding.running ?: return@executeTracked
                     val snap =
                         synchronized(lock) { target?.let { it to selected } }
                             ?: return@executeTracked
                     if (snap.first === conversations?.current) {
-                        fetch(client, snap.first, snap.second)
+                        fetch(active, snap.first, snap.second)
                     }
                 }
             if (!queued) refreshPending.set(false)
@@ -1456,6 +1484,32 @@ internal constructor(
     ) {
         private val lock = Any()
         private val states = IdentityHashMap<Conversation, WatchedSetState>()
+        private val sentItems = IdentityHashMap<Conversation, MutableSet<String>>()
+
+        fun isWatched(conversation: Conversation, id: String): Boolean =
+            synchronized(lock) { states[conversation]?.items?.contains(id) == true }
+
+        fun markSentIfWatched(conversation: Conversation, id: String): Boolean =
+            synchronized(lock) {
+                if (states[conversation]?.items?.contains(id) != true) {
+                    false
+                } else {
+                    sentItems.getOrPut(conversation) { HashSet() }.add(id)
+                    true
+                }
+            }
+
+        fun consumeUnwatch(conversation: Conversation, id: String): Boolean =
+            synchronized(lock) {
+                if (states[conversation]?.items?.contains(id) == true) {
+                    false
+                } else {
+                    val set = sentItems[conversation]
+                    val removed = set?.remove(id) == true
+                    if (set != null && set.isEmpty()) sentItems.remove(conversation)
+                    removed
+                }
+            }
 
         fun setWatched(conversation: Conversation, id: String, watching: Boolean) {
             synchronized(lock) {
@@ -1473,11 +1527,17 @@ internal constructor(
         }
 
         fun clear(conversation: Conversation) {
-            synchronized(lock) { states.remove(conversation) }
+            synchronized(lock) {
+                states.remove(conversation)
+                sentItems.remove(conversation)
+            }
         }
 
         fun clearIf(predicate: (Conversation) -> Boolean) {
-            synchronized(lock) { states.keys.removeIf(predicate) }
+            synchronized(lock) {
+                states.keys.removeIf(predicate)
+                sentItems.keys.removeIf(predicate)
+            }
         }
 
         fun refresh(target: Conversation) {

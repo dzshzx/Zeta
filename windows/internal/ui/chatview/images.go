@@ -249,9 +249,13 @@ func (ch *Chat) ensureImage(im items.Image, keep ImageFiles) *imageEntry {
 		if err == nil {
 			loaded, err = decodeLoaded(data)
 		}
+		if store != nil && storeItem != nil {
+			loaded.original = data
+		}
 		notify := e.publish(loaded, err, func(files ImageFiles) { keepLoaded(files, key, im, data, loaded.mime) })
 		if store != nil && storeItem != nil {
-			store.finish(storeItem, loaded.src, int64(len(data)), err)
+			finishSrc, finishErr := storeFinishArgs(loaded, err)
+			store.finish(storeItem, finishSrc, int64(len(data)), finishErr)
 		}
 		c.Post(viewstate.Refresh)
 		notify()

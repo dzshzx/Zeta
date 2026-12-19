@@ -474,3 +474,94 @@ func TestPeerLedgerScopingRequeueMigrationAndRollback(t *testing.T) {
 		t.Fatal("写盘失败后 byIdem 不应残留脏索引")
 	}
 }
+
+func TestPeerLedgerEnqueuePendingTwoFileRollback(t *testing.T) {
+	dir := t.TempDir()
+	auditPath := filepath.Join(dir, "peer-ledger.json")
+	queuePath := peerQueuePathFor(auditPath)
+	// 把 queuePath 预先占成目录，制造 audit 写成功但 queue 必然写失败的半边故障
+	if err := os.MkdirAll(queuePath, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	l := LoadPeerLedger(auditPath)
+	_, _, err := l.EnqueuePending("s-target", QueuedPeerMessage{
+		MsgID:          "m-half",
+		IdempotencyKey: "idem-half",
+		From:           sessionproto.PeerMeta{MsgID: "m-half", Session: "s-src"},
+		Text:           "不应残留的半边消息",
+	})
+	if err == nil {
+		t.Fatal("queue 写盘失败时 EnqueuePending 应返回错误")
+	}
+	if _, ok := l.Lookup("m-half"); ok || len(l.PeekPending("s-target")) != 0 {
+		t.Fatal("内存状态应完整回滚")
+	}
+	// 移除故障目录后重新加载，验证磁盘 audit 文件也已回滚，不含幽灵审计记录或幂等键
+	if err := os.Remove(queuePath); err != nil {
+		t.Fatal(err)
+	}
+	reloaded := LoadPeerLedger(auditPath)
+	if _, ok := reloaded.Lookup("m-half"); ok {
+		t.Fatal("queue 写盘失败后磁盘 audit 文件不应残留未入队的幽灵记录")
+	}
+	if _, ok := reloaded.LookupByIdempotency("s-src", "s-target", "idem-half"); ok {
+		t.Fatal("queue 写盘失败后磁盘 audit 文件不应残留幂等键锁定")
+	}
+}
+
+func TestDrainQueuedPeersDeduplicatesInFlightDuringAsyncAck(t *testing.T) {
+	ledgerPath := filepath.Join(t.TempDir(), "peer-ledger.json")
+	ledger := LoadPeerLedger(ledgerPath)
+	link := newFakeLink("hk-inflight-dedup")
+	link.deferAck = true
+	m := NewManager(Deps{
+		Host:  HostRuntime{Start: func(host.StartOptions) (Link, error) { return link, nil }},
+		Store: SessionStore{PeerLedger: ledger},
+	}, func(int, any) {})
+	defer m.Release()
+
+	const sid = "inflight-dedup-1"
+	if _, _, err := ledger.EnqueuePending(sid, QueuedPeerMessage{
+		MsgID:           "m-dedup-1",
+		IdempotencyKey:  "idem-dedup-1",
+		From:            sessionproto.PeerMeta{MsgID: "m-dedup-1", Name: "Codex", Session: "src-1", Harness: sessionproto.HarnessCodex},
+		FromAutoApprove: true,
+		Text:            "只应投递一次的补投消息",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := m.Request(1, "conv.open", []byte(`{"conv":"d","session":"`+sid+`","cwd":"/repo","harness":"claude"}`)); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(time.Second)
+	for len(link.lines("user")) == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if got := len(link.lines("user")); got != 1 {
+		t.Fatalf("打开会话后应首次补投 1 次，实际 %d", got)
+	}
+
+	// InputAck 尚未到达（队列项仍在 PeekPending 中）时再次触发 drainQueuedPeers，不得重复写入 stdin
+	c := m.bySession[sid]
+	_, _ = c.Call(func() (any, error) {
+		c.drainQueuedPeers()
+		return nil, nil
+	})
+	if got := len(link.lines("user")); got != 1 {
+		t.Fatalf("异步等 InputAck 期间重入 drainQueuedPeers 不得双发，实际 user 行数=%d", got)
+	}
+
+	link.mu.Lock()
+	seq := link.seq
+	link.mu.Unlock()
+	link.emit(host.InputAck{Seq: seq})
+
+	deadline = time.Now().Add(time.Second)
+	for len(ledger.PeekPending(sid)) != 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if pending := ledger.PeekPending(sid); len(pending) != 0 {
+		t.Fatalf("收到 InputAck 后应清空队列，残留=%+v", pending)
+	}
+}

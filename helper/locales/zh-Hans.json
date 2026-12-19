@@ -2470,6 +2470,10 @@
       }
     }
   },
+  "errDelegatedElevationDenied": "只读委派子会话不允许授予长期权限或批准计划提权",
+  "@errDelegatedElevationDenied": {
+    "description": "出错应答：用户或客户端对只读跨工具委派子会话的代理审批请求尝试回复「总是允许」或批准计划模式提权时被拒绝。"
+  },
   "effortNone": "不思考",
   "@effortNone": {
     "description": "思考强度的一档（Antigravity CLI 的 none：不思考）。"

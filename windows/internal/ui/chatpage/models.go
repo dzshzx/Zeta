@@ -31,17 +31,52 @@ func (a *Page) modelLists(p *chatPane) [][]chat.ModelOption {
 	return nil
 }
 
+func (a *Page) modelListsForHarness(p *chatPane, targetHarness string) [][]chat.ModelOption {
+	if p == nil {
+		return nil
+	}
+	parentTool := p.tool()
+	h := sessionproto.NormalizeHarness(cmp.Or(targetHarness, parentTool))
+	if h != parentTool {
+		if a != nil && a.hub != nil && p.src != nil {
+			return a.hub.ModelLists(p.src.Backend, h, nil)
+		}
+		return nil
+	}
+	return a.modelLists(p)
+}
+
 type agentTooltipCtx struct {
-	harness   string
-	harnesses map[string]string
-	lists     [][]chat.ModelOption
-	lang      string
+	harness        string
+	harnesses      map[string]string
+	lists          [][]chat.ModelOption
+	listsByHarness map[string][][]chat.ModelOption
+	lang           string
+}
+
+func (c agentTooltipCtx) listsFor(harness string) [][]chat.ModelOption {
+	h := sessionproto.NormalizeHarness(cmp.Or(harness, c.harness))
+	if h != sessionproto.NormalizeHarness(c.harness) {
+		return c.listsByHarness[h]
+	}
+	return c.lists
 }
 
 func (a *Page) agentTooltipContext(p *chatPane) agentTooltipCtx {
 	ctx := agentTooltipCtx{harness: p.tool(), lists: a.modelLists(p), lang: i18n.Locale()}
 	if p != nil && p.src != nil && p.src.Conv != nil {
 		ctx.harnesses = p.src.Conv.SubagentHarnesses()
+		for _, rawH := range ctx.harnesses {
+			h := sessionproto.NormalizeHarness(rawH)
+			if h != "" && h != ctx.harness {
+				if ctx.listsByHarness == nil {
+					ctx.listsByHarness = map[string][][]chat.ModelOption{}
+				}
+				if _, ok := ctx.listsByHarness[h]; !ok {
+					ctx.listsByHarness[h] = a.modelListsForHarness(p, h)
+				}
+			}
+		}
 	}
 	return ctx
 }
@@ -50,7 +85,8 @@ func (a *Page) subagentModelText(p *chatPane, harness, model, effort, lang strin
 	if strings.TrimSpace(model) == "" && strings.TrimSpace(effort) == "" {
 		return ""
 	}
-	return chat.SubagentModelText(cmp.Or(harness, p.tool()), model, effort, lang, a.modelLists(p)...)
+	target := cmp.Or(harness, p.tool())
+	return chat.SubagentModelText(target, model, effort, lang, a.modelListsForHarness(p, target)...)
 }
 
 type modelFeed struct {

@@ -523,3 +523,17 @@ func TestContentInEnglish(t *testing.T) {
 		t.Errorf("%q，期望 %q", problems, want)
 	}
 }
+
+func TestPromptCloneDeepCopiesExitCode(t *testing.T) {
+	code := 127
+	orig := &Prompt{Kind: KindPermission, RequestID: "r1"}
+	orig.Look.ExitCode = &code
+	cp := orig.Clone()
+	if cp == nil || cp.Look.ExitCode == nil || cp.Look.ExitCode == orig.Look.ExitCode || *cp.Look.ExitCode != 127 {
+		t.Fatalf("Clone 未深拷贝 ExitCode: orig=%p cp=%+v", orig.Look.ExitCode, cp)
+	}
+	*cp.Look.ExitCode = 1
+	if *orig.Look.ExitCode != 127 {
+		t.Fatalf("修改克隆体的 ExitCode 污染了原对象: got=%d", *orig.Look.ExitCode)
+	}
+}

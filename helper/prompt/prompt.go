@@ -155,6 +155,10 @@ func (p *Prompt) Clone() *Prompt {
 	}
 	cp.Look.TitleArgs = maps.Clone(p.Look.TitleArgs)
 	cp.Look.PhoneArgs = maps.Clone(p.Look.PhoneArgs)
+	if p.Look.ExitCode != nil {
+		v := *p.Look.ExitCode
+		cp.Look.ExitCode = &v
+	}
 	if p.Fields != nil {
 		cp.Fields = make([]Field, len(p.Fields))
 		for i, f := range p.Fields {

@@ -4012,6 +4012,13 @@ object CoreStrings {
     fun errAgentTreeMessageReadFailed(detail: String): String = catalog.say("errAgentTreeMessageReadFailed", mapOf("detail" to detail))
 
     /**
+     * 「只读委派子会话不允许授予长期权限或批准计划提权」
+     *
+     * 出错应答：用户或客户端对只读跨工具委派子会话的代理审批请求尝试回复「总是允许」或批准计划模式提权时被拒绝。
+     */
+    fun errDelegatedElevationDenied(): String = catalog.say("errDelegatedElevationDenied")
+
+    /**
      * 「不思考」
      *
      * 思考强度的一档（Antigravity CLI 的 none：不思考）。

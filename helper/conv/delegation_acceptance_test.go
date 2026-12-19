@@ -2,6 +2,7 @@ package conv
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -384,7 +385,7 @@ func TestDelegationScenario3CancelSuccessRaceAndFollowup(t *testing.T) {
 	if snap == nil || len(snap.Nodes) != 2 {
 		t.Fatalf("跨工具执行树应投影 2 个委派节点，实际: %+v", snap)
 	}
-	msgContent, handled, err := m.readDelegatedAgentTreeMessage(parentSid, "delegation:"+taskB.TaskID, taskB.TaskID+":r2:result")
+	msgContent, handled, err := m.readDelegatedAgentTreeMessage([]string{parentSid}, "delegation:"+taskB.TaskID, taskB.TaskID+":r2:result")
 	if !handled || err != nil || !strings.Contains(msgContent.Content, "foo.go:47") {
 		t.Fatalf("执行树按需读取委派消息全文失败: handled=%v err=%v content=%+v", handled, err, msgContent)
 	}
@@ -945,5 +946,196 @@ func TestDelegationSecurityAndLifecycleHardening(t *testing.T) {
 	}
 	if !m.Idle() {
 		t.Fatal("交班后 FollowupDelegation 不得向已释放 Manager 泄漏新对话")
+	}
+}
+
+func TestDelegationReviewRegressions(t *testing.T) {
+	dir := t.TempDir()
+
+	// 1. DelegationStore.Update 写盘失败回滚时，返回值必须与回滚后的内存一致（不得返回未生效的新状态）
+	storePath := filepath.Join(dir, "delegations.json")
+	store := LoadDelegationStore(storePath)
+	created, _, err := store.Create(DelegationTask{
+		TaskID:         "del-rollback1",
+		ParentSession:  "p-1",
+		ChildHarness:   sessionproto.HarnessCodex,
+		Cwd:            dir,
+		CurrentRound:   1,
+		Generation:     1,
+		ExecStatus:     DelegationExecRunning,
+		DeliveryStatus: DelegationDeliveryPending,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(storePath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(storePath, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ret, updErr := store.Update(created.TaskID, func(task *DelegationTask) error {
+		task.ExecStatus = DelegationExecCompleted
+		return nil
+	})
+	if updErr == nil {
+		t.Fatal("目标路径被占成目录时 Update 应报错")
+	}
+	if ret.ExecStatus != DelegationExecRunning {
+		t.Fatalf("Update 写盘失败回滚后返回值应为回滚后的 running，实际=%s", ret.ExecStatus)
+	}
+	_ = os.Remove(storePath)
+
+	// 2. 启动同步失败时 failDelegationRound 必须同步收口 DeliveryStatus，避免 AllActive 残留死任务
+	failMgr := NewManager(Deps{
+		Host: HostRuntime{
+			Start: func(host.StartOptions) (Link, error) {
+				return nil, errors.New("boom on start")
+			},
+		},
+		Store: SessionStore{
+			Delegations: LoadDelegationStore(filepath.Join(dir, "fail-delegations.json")),
+			PeerLedger:  LoadPeerLedger(filepath.Join(dir, "fail-peers.json")),
+		},
+	}, func(int, any) {})
+	failedTask, _, startErr := failMgr.DelegateTask(DelegationRequest{
+		ParentSession: "p-fail",
+		ParentHarness: sessionproto.HarnessClaude,
+		ParentCwd:     dir,
+		TargetHarness: sessionproto.HarnessCodex,
+		Task:          "同步启动失败测试",
+	})
+	if startErr == nil {
+		t.Fatal("Start 失败时 DelegateTask 应报错")
+	}
+	if failedTask.DeliveryStatus != DelegationDeliveryFailed {
+		t.Fatalf("同步启动失败应将 DeliveryStatus 置为 failed，实际=%s", failedTask.DeliveryStatus)
+	}
+	if active := failMgr.delegationsStore().AllActive(); len(active) != 0 {
+		t.Fatalf("同步启动失败的任务不应滞留 AllActive: %+v", active)
+	}
+	failMgr.Release()
+
+	// 3. clonePromptForProxy 必须清除 IsPlan；追问幂等去重需裁空白；fork 子对话可读原父会话委派执行树消息
+	var mu sync.Mutex
+	linksByKey := map[string]*fakeLink{}
+	m := NewManager(Deps{
+		Host: HostRuntime{
+			Start: func(opts host.StartOptions) (Link, error) {
+				l := newFakeLink(opts.Key)
+				mu.Lock()
+				linksByKey[opts.Key] = l
+				mu.Unlock()
+				return l, nil
+			},
+		},
+		Store: SessionStore{
+			Delegations: LoadDelegationStore(filepath.Join(dir, "reg-delegations.json")),
+			PeerLedger:  LoadPeerLedger(filepath.Join(dir, "reg-peers.json")),
+		},
+	}, func(int, any) {})
+	defer m.Release()
+
+	cp := clonePromptForProxy(&prompt.Prompt{Kind: prompt.KindPermission, RequestID: "orig", IsPlan: true}, "del:t:r1:orig", "t", "claude", "s", "标题", 1)
+	if cp.IsPlan {
+		t.Fatal("只读委派代理审批克隆体必须清除 IsPlan")
+	}
+
+	const parentSid = "parent-reg-1"
+	if _, err := m.Request(1, "conv.open", []byte(`{"conv":"p","session":"`+parentSid+`","cwd":"`+dir+`","harness":"claude"}`)); err != nil {
+		t.Fatal(err)
+	}
+	task, _, err := m.DelegateTask(DelegationRequest{
+		ParentSession: parentSid,
+		ParentHarness: sessionproto.HarnessClaude,
+		ParentCwd:     dir,
+		TargetHarness: sessionproto.HarnessCodex,
+		Task:          "第一轮检查",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	link1 := linksByKey[task.ChildHostKey]
+	mu.Unlock()
+	emitChildTurnResult(link1, "child-reg-sid", "第一轮结论", false)
+	waitForDelegation(t, m, task.TaskID, func(d DelegationTask) bool {
+		return d.ExecStatus == DelegationExecCompleted && d.DeliveryStatus != DelegationDeliveryPending
+	})
+
+	// Followup 传入首尾带空白的相同幂等键应命中去重且只启动一轮
+	r2, dedup1, err := m.FollowupDelegation(DelegationFollowupRequest{
+		ParentSession:  parentSid,
+		TaskID:         task.TaskID,
+		Message:        "第二轮追问",
+		IdempotencyKey: "followup-key-1",
+	})
+	if err != nil || dedup1 || r2.CurrentRound != 2 {
+		t.Fatalf("首次追问异常: r2=%+v dedup=%v err=%v", r2, dedup1, err)
+	}
+	r2Dup, dedup2, err := m.FollowupDelegation(DelegationFollowupRequest{
+		ParentSession:  parentSid,
+		TaskID:         task.TaskID,
+		Message:        "第二轮追问重试",
+		IdempotencyKey: "  followup-key-1  ",
+	})
+	if err != nil || !dedup2 || r2Dup.CurrentRound != 2 {
+		t.Fatalf("带首尾空白的相同追问幂等键应命中去重: r2Dup=%+v dedup=%v err=%v", r2Dup, dedup2, err)
+	}
+
+	// 第 2 轮挂起审批期间，迟到的第 1 轮空同步调用不得误删第 2 轮卡片
+	m.syncChildPromptsToParent(nil, task.TaskID, 2, 2, parentSid, []*prompt.Prompt{{
+		Kind:      prompt.KindPermission,
+		RequestID: "r2-perm",
+		ToolName:  "Bash",
+	}})
+	if got := len(m.delegatedPromptsForParent(parentSid)); got != 1 {
+		t.Fatalf("第 2 轮应挂起 1 张代理审批卡，实际=%d", got)
+	}
+	m.syncChildPromptsToParent(nil, task.TaskID, 1, 1, parentSid, nil)
+	if got := len(m.delegatedPromptsForParent(parentSid)); got != 1 {
+		t.Fatalf("迟到的第 1 轮空同步不得删除第 2 轮代理审批卡，实际=%d", got)
+	}
+
+	// 从父会话 fork 出的新分支（尚未换号或已换新会话号但 forkSource 指向原父会话）均应允许读取原父会话委派消息
+	if _, err := m.CancelDelegation(DelegationCancelRequest{ParentSession: parentSid, TaskID: task.TaskID}); err != nil {
+		t.Fatal(err)
+	}
+	parentConv := m.find(1, "p")
+	var lastItemID string
+	_, _ = parentConv.Call(func() (any, error) {
+		parentConv.busy = false
+		if len(parentConv.r.Items) > 0 {
+			lastItemID = parentConv.r.Items[len(parentConv.r.Items)-1].ID
+		}
+		return nil, nil
+	})
+	if lastItemID == "" {
+		t.Fatal("父对话应已收到第 1 轮回传消息条目")
+	}
+	if _, err := m.Request(1, "conv.fork", []byte(`{"conv":"p","as":"pfork","last":"`+lastItemID+`"}`)); err != nil {
+		t.Fatal(err)
+	}
+	forkConv := m.find(1, "pfork")
+	if forkConv == nil {
+		t.Fatal("未找到 fork 出的对话")
+	}
+	if _, err := m.agentTreeMessage(request{
+		Key:       forkConv.ID,
+		NodeID:    "delegation:" + task.TaskID,
+		MessageID: task.TaskID + ":r1:result",
+	}); err != nil {
+		t.Fatalf("未换号 fork 分支对话读取原父会话委派消息应放行，实际报错: %v", err)
+	}
+	_, _ = forkConv.Call(func() (any, error) {
+		forkConv.setSession("forked-child-sid")
+		return nil, nil
+	})
+	if _, err := m.agentTreeMessage(request{
+		Key:       forkConv.ID,
+		NodeID:    "delegation:" + task.TaskID,
+		MessageID: task.TaskID + ":r1:result",
+	}); err != nil {
+		t.Fatalf("已换号但 forkSource 指向原父会话的分支对话读取委派消息应放行，实际报错: %v", err)
 	}
 }

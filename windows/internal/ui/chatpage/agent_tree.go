@@ -227,7 +227,6 @@ func (a *Page) agentTreeAlertsCard(p *chatPane, board chat.AgentTreeBoard) {
 func (a *Page) agentTreePipelines(p *chatPane, board chat.AgentTreeBoard, showFooter bool) {
 	c := ui.Current()
 	lang := c.Locale()
-	modelLists := a.modelLists(p)
 	for pi, pl := range board.Pipelines {
 		lastPipeline := showFooter && pi == len(board.Pipelines)-1
 		coordFooter := ""
@@ -235,7 +234,7 @@ func (a *Page) agentTreePipelines(p *chatPane, board chat.AgentTreeBoard, showFo
 			coordFooter = locales.AgentTreeNodesFooter()
 		}
 		widget.Group(locales.AgentTreeCoordinatorGroup(), coordFooter, func(l *widget.List) {
-			a.agentTreeNodeRow(l, p, pl.Coordinator, "", 0, modelLists)
+			a.agentTreeNodeRow(l, p, pl.Coordinator, "", 0)
 		})
 		stageBaseDepth := pl.Coordinator.Depth + 1
 		for ri, round := range pl.Rounds {
@@ -251,7 +250,7 @@ func (a *Page) agentTreePipelines(p *chatPane, board chat.AgentTreeBoard, showFo
 						stageLabel = chat.AgentTreeStageLabel(stage.StageKind, pl.Kind, lang)
 					}
 					indent := float32(min(extraDepth, 4)) * 20
-					a.agentTreeNodeRow(l, p, stage, stageLabel, indent, modelLists)
+					a.agentTreeNodeRow(l, p, stage, stageLabel, indent)
 				}
 			})
 		}
@@ -263,7 +262,6 @@ func (a *Page) agentTreeNodesCard(p *chatPane, nodes []chat.AgentTreeBoardNode, 
 		widget.Group(locales.AgentTreeNodesGroup(), "", func(l *widget.List) { l.Message(locales.AgentTreeNodesEmpty()) })
 		return
 	}
-	models := a.modelLists(p)
 	active, waiting, ended := 0, 0, 0
 	for _, n := range nodes {
 		if !n.BranchActive {
@@ -314,7 +312,7 @@ func (a *Page) agentTreeNodesCard(p *chatPane, nodes []chat.AgentTreeBoardNode, 
 						open = func() { a.openSubagent(p, n.ID) }
 					}
 					agentGroupRow("node/"+key, primary, statuses[i], key, float32(depth)*20, open, nil, func() {
-						agentTreeNodeLeft(n, p.tool(), primary, tag, secondary, models)
+						a.agentTreeNodeLeft(p, n, primary, tag, secondary)
 						agentGroupedTrailing(specs[i], now)
 					})
 				}
@@ -326,7 +324,7 @@ func (a *Page) agentTreeNodesCard(p *chatPane, nodes []chat.AgentTreeBoardNode, 
 	})
 }
 
-func (a *Page) agentTreeNodeRow(l *widget.List, p *chatPane, n chat.AgentTreeBoardNode, stageLabel string, indent float32, modelLists [][]chat.ModelOption) {
+func (a *Page) agentTreeNodeRow(l *widget.List, p *chatPane, n chat.AgentTreeBoardNode, stageLabel string, indent float32) {
 	nodeID := strings.TrimSpace(n.ID)
 	primary, tag, secondary := n.TitleParts(stageLabel)
 	btnLabel := primary
@@ -342,17 +340,17 @@ func (a *Page) agentTreeNodeRow(l *widget.List, p *chatPane, n chat.AgentTreeBoa
 		if indent > 0 {
 			ui.Row().Style(style.Padding(0, 0, 0, indent), style.Gap(16), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
 				agentAvatar(nodeID, 24)
-				agentTreeNodeLeft(n, p.tool(), primary, tag, secondary, modelLists)
+				a.agentTreeNodeLeft(p, n, primary, tag, secondary)
 			})
 		} else {
 			agentAvatar(nodeID, 24)
-			agentTreeNodeLeft(n, p.tool(), primary, tag, secondary, modelLists)
+			a.agentTreeNodeLeft(p, n, primary, tag, secondary)
 		}
 		a.agentTreeNodeRight(n, nodeID != "")
 	})
 }
 
-func agentTreeNodeLeft(n chat.AgentTreeBoardNode, harness, primary, tag, secondary string, modelLists [][]chat.ModelOption) {
+func (a *Page) agentTreeNodeLeft(p *chatPane, n chat.AgentTreeBoardNode, primary, tag, secondary string) {
 	c := ui.Current()
 	k := widget.Of()
 	lang := c.Locale()
@@ -373,7 +371,7 @@ func agentTreeNodeLeft(n chat.AgentTreeBoardNode, harness, primary, tag, seconda
 		if detail := tasks.SingleLine(n.DetailText()); detail != "" {
 			ui.Text(detail).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Secondary), style.SingleLine(true), style.Ellipsis("…"))
 		}
-		if meta := n.MetaLine(chat.SubagentModelText(cmp.Or(n.Harness, harness), n.Model, n.Effort, lang, modelLists...), lang); meta != "" {
+		if meta := n.MetaLine(a.subagentModelText(p, n.Harness, n.Model, n.Effort, lang), lang); meta != "" {
 			ui.Text(meta).Style(style.FontSize(widget.SizeBodyXS), style.FontFeatures("tnum"), style.TextColor(k.Secondary), style.SingleLine(true), style.Ellipsis("…"))
 		}
 	})

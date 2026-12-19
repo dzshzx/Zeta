@@ -112,7 +112,7 @@ object ImageStore {
     fun allow(ref: ImageRef) {
         val key = cacheKey(ref, "")
         failed.remove(key)
-        failedDecodes.remove(key)
+        synchronized(failedDecodes) { failedDecodes.remove(key) }
         allowed[ref.key] = true
     }
 
@@ -168,7 +168,7 @@ object ImageStore {
         cache.evictAll()
         originals.evictAll()
         failed.clear()
-        failedDecodes.evictAll()
+        synchronized(failedDecodes) { failedDecodes.evictAll() }
     }
 
     /**
@@ -190,7 +190,11 @@ object ImageStore {
             cached(key, cropPx)?.let {
                 return it
             }
-            if (key in failed || failedDecodes.get(key)?.contains(cropPx) == true) return null
+            if (
+                key in failed ||
+                    synchronized(failedDecodes) { failedDecodes.get(key)?.contains(cropPx) == true }
+            )
+                return null
             val job =
                 loading.computeIfAbsent(key) {
                     newLoad(key, ref, cropPx) {
@@ -244,12 +248,15 @@ object ImageStore {
                 Picture(original.decode(decodeMaxEdge(ref), cropPx), original, cropPx)
             }
                 .onFailure {
-                    if (it is Exception)
-                        failedDecodes.put(key, failedDecodes.get(key).orEmpty() + cropPx)
+                    if (it is Exception) {
+                        synchronized(failedDecodes) {
+                            failedDecodes.put(key, failedDecodes.get(key).orEmpty() + cropPx)
+                        }
+                    }
                 }
                 .getOrNull() ?: return null
         // 新取得的原图已经能解码，先前损坏响应留下的失败记录不再适用。
-        if (cached == null) failedDecodes.remove(key)
+        if (cached == null) synchronized(failedDecodes) { failedDecodes.remove(key) }
         // 大图解码失败不影响已有缩略图；超出预算的单张图不能把整批其他位图挤掉。
         if (loaded.size <= PICTURE_BUDGET) {
             originals.remove(key)

@@ -351,8 +351,9 @@ func (s *DelegationStore) Update(taskID string, fn func(*DelegationTask) error) 
 	if err != nil {
 		s.mu.Lock()
 		s.tasks[taskID] = cur
+		rolled := cloneDelegationTask(cur)
 		s.mu.Unlock()
-		return ret, err
+		return rolled, err
 	}
 	return ret, nil
 }

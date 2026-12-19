@@ -848,6 +848,10 @@ func (c *Conversation) scheduleDrainQueuedPeers() {
 	})
 }
 
+func peerInFlightKey(sessionID, msgID string) string {
+	return sessionID + "\x00" + msgID
+}
+
 func (c *Conversation) drainQueuedPeers() {
 	if c.blocked || c.loadingHistory || c.rewind != nil || c.session == "" || len(c.holders) == 0 || len(c.prompts) > 0 {
 		return
@@ -858,6 +862,10 @@ func (c *Conversation) drainQueuedPeers() {
 	now := c.deps.now()
 	queued := c.deps.Store.PeerLedger.PeekPending(c.session)
 	for _, q := range queued {
+		inFlightKey := peerInFlightKey(c.session, q.MsgID)
+		if q.MsgID != "" && c.inFlightPeers[inFlightKey] {
+			continue
+		}
 		if q.ExpiresAt > 0 && now > q.ExpiresAt {
 			if err := c.deps.Store.PeerLedger.UpdateStatus(q.MsgID, PeerStatusExpired, "expired_in_queue"); err != nil {
 				c.surfaceLedgerError(err)
@@ -885,13 +893,34 @@ func (c *Conversation) drainQueuedPeers() {
 		if ackCh != nil && res.Status == PeerStatusSending {
 			// 异步写入子进程：仅在收到 InputAck（或明确进入 unverified 防双发）后再从队列 Ack；若写失败则保留队列项
 			sid, msgID, ledger := c.session, q.MsgID, c.deps.Store.PeerLedger
+			if msgID != "" {
+				if c.inFlightPeers == nil {
+					c.inFlightPeers = map[string]bool{}
+				}
+				c.inFlightPeers[inFlightKey] = true
+			}
+			c.bg.Add(1)
 			go func() {
+				defer c.bg.Done()
+				if msgID != "" {
+					defer c.do(func() {
+						delete(c.inFlightPeers, inFlightKey)
+					})
+				}
 				select {
 				case out := <-ackCh:
 					if out.err != nil {
 						return
 					}
 					_ = ledger.AckPending(sid, msgID)
+				case <-c.quit:
+					select {
+					case out := <-ackCh:
+						if out.err == nil {
+							_ = ledger.AckPending(sid, msgID)
+						}
+					default:
+					}
 				case <-time.After(peerAckTimeout):
 					_ = ledger.UpdateStatus(msgID, PeerStatusUnverified, "timed out waiting for stdin confirmation")
 					_ = ledger.AckPending(sid, msgID)
@@ -1061,7 +1090,8 @@ func (m *Manager) fireIdleWatches(watches []peerIdleWatch) {
 		return
 	}
 	for _, w := range watches {
-		go func(w peerIdleWatch) {
+		w := w
+		m.runBg(func() {
 			if m.isReleased() {
 				return
 			}
@@ -1081,7 +1111,7 @@ func (m *Manager) fireIdleWatches(watches []peerIdleWatch) {
 				Text:            body,
 				BusyMode:        sessionproto.BusySendAfterTurn,
 			})
-		}(w)
+		})
 	}
 }
 
@@ -1154,6 +1184,19 @@ func (m *Manager) DeliverPeer(sessionID, harness, title string, req PeerDelivery
 						return res, out.err
 					}
 					res.Status = out.status
+				case <-m.releaseCh:
+					select {
+					case out := <-cr.ackCh:
+						if out.err != nil {
+							res.Status = out.status
+							res.Detail = out.err.Error()
+							return res, out.err
+						}
+						res.Status = out.status
+					default:
+						res.Status = PeerStatusUnverified
+						res.Detail = "core handover before stdin confirmation"
+					}
 				case <-time.After(peerAckTimeout):
 					res.Status = PeerStatusUnverified
 					res.Detail = "timed out waiting for stdin confirmation"

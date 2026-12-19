@@ -420,7 +420,7 @@ func (h HarnessInfo) PermissionModeRisk(value string) string {
 }
 
 // FindHarness 是 list 里名字为 name 的那一项，没有时 ok 为假。不认识的名字不归成默认工具（比自己新的核心下发的工具也找得到），
-// 只是大小写和首尾空白不算（同 NormalizeHarness）；空串（旧数据里没写工具）是默认工具。
+// 只规整大小写与首尾空白（不接受工具别名）；空串（旧数据里没写工具）是默认工具。
 func FindHarness(list []HarnessInfo, name string) (HarnessInfo, bool) {
 	if name = strings.ToLower(strings.TrimSpace(name)); name == "" {
 		name = HarnessClaude

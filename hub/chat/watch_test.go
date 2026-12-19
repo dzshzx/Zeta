@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -629,5 +630,36 @@ func TestWatchConcurrentWithClose(t *testing.T) {
 	conv.mu.Unlock()
 	if gotStream != replacement {
 		t.Fatalf("旧流释放误删了替换后的新流：got=%p want=%p", gotStream, replacement)
+	}
+}
+
+func TestFailedResubscribeStillSendsFallbackUnwatch(t *testing.T) {
+	link, _, conv := openedWithHook(t)
+	ctx := context.Background()
+	target := SubagentTarget("sub-1")
+
+	if err := conv.Watch(ctx, target, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := conv.Watch(ctx, target, false); err != nil {
+		t.Fatal(err)
+	}
+	link.took()
+
+	rpcErr := errors.New("watch rpc timed out")
+	link.hook = func(_ context.Context, method string, params map[string]any) (json.RawMessage, error) {
+		if method == "conv.subagent" && params["watch"] == true {
+			return nil, rpcErr
+		}
+		return nil, nil
+	}
+	if err := conv.Watch(ctx, target, true); !errors.Is(err, rpcErr) {
+		t.Fatalf("重订失败应返回 %v，实际 %v", rpcErr, err)
+	}
+	if err := conv.Watch(ctx, target, false); err != nil {
+		t.Fatalf("重订失败后退订不应报错：%v", err)
+	}
+	if got := link.watchBools("conv.subagent"); !slices.Equal(got, []bool{true, false}) {
+		t.Fatalf("重订超时/失败后再次退订必须补发一次 watch=false 兜底，实际调用序列=%v", got)
 	}
 }

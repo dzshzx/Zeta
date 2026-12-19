@@ -425,7 +425,7 @@ func (a *Page) agentTooltipWith(p *chatPane, r agentPanelRow, ctx agentTooltipCt
 		return tooltip
 	}
 	harness := cmp.Or(ctx.harnesses[r.id], ctx.harness)
-	if text := chat.SubagentModelText(harness, model, effort, ctx.lang, ctx.lists...); text != "" {
+	if text := chat.SubagentModelText(harness, model, effort, ctx.lang, ctx.listsFor(harness)...); text != "" {
 		tooltip = strings.TrimSpace(tooltip + "\n" + text)
 	}
 	return tooltip

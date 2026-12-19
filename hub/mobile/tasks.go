@@ -96,7 +96,7 @@ func init() {
 		}
 		var modelName, modelText string
 		if s.Meta != nil && (strings.TrimSpace(s.Meta.Model) != "" || strings.TrimSpace(s.Meta.Effort) != "") {
-			lists := c.convModelLists(conv)
+			lists := c.convModelListsForHarness(conv, conv.State(), s.Harness)
 			modelName, _ = chat.SubagentModelParts(s.Harness, s.Meta.Model, s.Meta.Effort, lists...)
 			modelText = chat.SubagentModelText(s.Harness, s.Meta.Model, s.Meta.Effort, i18n.Locale(), lists...)
 		}

@@ -121,6 +121,7 @@ type Conversation struct {
 	allowPeerAlways        bool
 	peerHopCount           int // 无人工介入时的连续自动跨对话触发跳数，用于防止互发死循环
 	seenLivePeers          map[string]bool
+	inFlightPeers          map[string]bool // drainQueuedPeers 异步等 InputAck 期间在途的 (session\x00msgID) 集合，防重入双发
 	launchHint             string
 	liveOutputReducer      *transcript.Reducer
 	liveOutputActive       map[*transcript.Step]*transcript.Item

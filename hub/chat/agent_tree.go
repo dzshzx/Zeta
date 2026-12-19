@@ -670,7 +670,8 @@ func AgentTreeEntry(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState, proces
 	return AgentTreeEntryFromRoots(s, roots, mode, boostKind, processAlive, lang)
 }
 
-func effectiveAgentTreeActiveCount(s *coreapi.AgentTreeState, processAlive bool) int {
+// EffectiveAgentTreeActiveCount 返回考虑父进程存活与独立托管跨工具委派节点后的活跃节点数。
+func EffectiveAgentTreeActiveCount(s *coreapi.AgentTreeState, processAlive bool) int {
 	if s == nil {
 		return 0
 	}
@@ -704,7 +705,7 @@ func AgentTreeEntryFromRoots(s *coreapi.AgentTreeState, roots []coreapi.AgentTre
 	if idleDetail == "" {
 		idleDetail = msgs.AgentTreeHistoryHint()
 	}
-	activeCount := effectiveAgentTreeActiveCount(s, processAlive)
+	activeCount := EffectiveAgentTreeActiveCount(s, processAlive)
 	running := activeCount > 0
 	entrySummary := agentTreeEntryCardSummary(msgs, nodeCount, running, activeDetail, rootNames)
 	endText, endTone := agentTreeEntryEndStatus(msgs, activeCount, s.AlertCount, running)
@@ -872,7 +873,7 @@ func AgentTreeBoardFromRoots(s *coreapi.AgentTreeState, roots []coreapi.AgentTre
 		n.chronOrder = len(roots) - i
 		nodes = append(nodes, n)
 	}
-	activeCount := effectiveAgentTreeActiveCount(s, processAlive)
+	activeCount := EffectiveAgentTreeActiveCount(s, processAlive)
 	return AgentTreeBoard{
 		Mode:        mode,
 		BoostKind:   boostKind,
