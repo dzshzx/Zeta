@@ -392,6 +392,39 @@ class HubWatchedExtrasRefreshTest {
         assertEquals("重新订阅后只应触发本次首拉，不应重放已丢弃的旧刷新", 2, taskOutputCalls())
     }
 
+    @Test
+    fun unwatchingLastTaskThenResubscribingAndBumpingRevRefreshesOnce() {
+        val conv = conversations.current
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val calls = AtomicInteger(0)
+        transport.onCall("taskoutput") {
+            if (calls.incrementAndGet() == 1) {
+                started.countDown()
+                check(release.await(5, TimeUnit.SECONDS)) { "等待放行首轮 taskoutput 超时" }
+            }
+            buildJsonObject {
+                put("got", true)
+                put("text", "out")
+            }
+        }
+
+        pushChat(FG, taskOutputRev = 1L)
+        shadowOf(app.mainLooper).idle()
+        assertTrue("首轮 taskoutput 应已进入在途状态", started.await(5, TimeUnit.SECONDS))
+
+        pushChat(FG, taskOutputRev = 2L)
+        shadowOf(app.mainLooper).idle()
+        bridge.conversations.watchTaskOutput(conv, "t1", watching = false)
+        bridge.conversations.watchTaskOutput(conv, "t1", watching = true)
+        pushChat(FG, taskOutputRev = 3L)
+        shadowOf(app.mainLooper).idle()
+
+        release.countDown()
+        settle()
+        assertEquals("应包含首轮、重新订阅首拉以及新 rev 触发的一次刷新", 3, taskOutputCalls())
+    }
+
     private fun boardWatches(): List<String> =
         transport.calls("watch").map { call ->
             listOfNotNull(

@@ -3,7 +3,9 @@ package chatpage
 import (
 	"cmp"
 	"context"
+	"errors"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	clientlocales "github.com/dzshzx/Zeta/hub/locales"
@@ -29,6 +31,8 @@ type chatPane struct {
 	convID      string
 	src         *hub.Chat
 	conv        *chat.Conversation
+	sessionID   atomic.Value
+	mdLoader    atomic.Pointer[func(string) ([]byte, error)]
 	revs        chat.Revs
 	itemSeq     uint64
 	turnChanges *[]chat.TurnChange
@@ -115,14 +119,25 @@ func toolDetailScopeFor(backend, subagentID string, sessionFn func() string) fun
 	}
 }
 
+var errMarkdownImageUnbound = errors.New("markdown image loader unbound")
+
+func (p *chatPane) syncSessionID() {
+	var sid string
+	if p.conv != nil {
+		sid = p.conv.Session()
+	}
+	if sid == "" && p.src != nil {
+		sid = p.src.Session.ID
+	}
+	p.sessionID.Store(sid)
+}
+
 func paneSessionFn(p *chatPane) func() string {
 	return func() string {
-		if p.conv != nil {
-			if sid := p.conv.Session(); sid != "" {
-				return sid
-			}
+		if sid, ok := p.sessionID.Load().(string); ok {
+			return sid
 		}
-		return p.src.Session.ID
+		return ""
 	}
 }
 
@@ -137,7 +152,15 @@ func (a *Page) wireStores(list *chatview.Chat, backend, convKey, subagentID stri
 func newChatPane(c *hub.Chat, loadImage func(file, ref string, maxEdge, minEdge int) ([]byte, error)) *chatPane {
 	list := chatview.New()
 	list.LoadImage = loadImage
-	return &chatPane{convID: c.ConvID, src: c, list: list, focusDraft: c.Fresh()}
+	p := &chatPane{convID: c.ConvID, src: c, list: list, focusDraft: c.Fresh()}
+	p.syncSessionID()
+	p.list.LoadMarkdownImage = func(target string) ([]byte, error) {
+		if fn := p.mdLoader.Load(); fn != nil && *fn != nil {
+			return (*fn)(target)
+		}
+		return nil, errMarkdownImageUnbound
+	}
+	return p
 }
 
 func (a *Page) leavePane(p *chatPane) {
@@ -220,6 +243,7 @@ func (a *Page) Sync() {
 		}
 	} else {
 		a.pane.src = c
+		a.pane.syncSessionID()
 	}
 	p := a.pane
 	if c.Conv == nil {
@@ -228,14 +252,17 @@ func (a *Page) Sync() {
 	}
 	if p.conv != c.Conv {
 		p.conv = c.Conv
+		p.syncSessionID()
 		p.turnChanges = nil
 		p.itemSeq, p.turnSeq, p.synced = 0, 0, false
 		p.list.LoadInlineImage = a.hub.InlineImageLoader(c.Backend, c.Conv)
-		p.list.LoadMarkdownImage = a.hub.MarkdownImageLoader(c.Backend, c.Conv, "")
+		fn := a.hub.MarkdownImageLoader(c.Backend, c.Conv, "")
+		p.mdLoader.Store(&fn)
 		p.list.LoadToolDetail = a.toolDetailLoader(c.Backend, c.Conv, "")
 		a.rewatchStepOutputs(p)
 	}
 	u := c.Conv.ReadSince(p.itemSeq, p.turnSeq, !p.synced)
+	p.syncSessionID()
 	p.revs = u.Revs
 	if p.itemSeq != u.ItemSeq {
 		p.turnChanges = nil

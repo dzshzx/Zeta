@@ -78,7 +78,7 @@ func (c *Conversation) acquireWatchStreamLocked(key Target) *watchStream {
 func (c *Conversation) releaseWatchStream(key Target, s *watchStream) {
 	c.mu.Lock()
 	s.refs--
-	if s.refs == 0 && !c.streamWatchedLocked(key) {
+	if s.refs == 0 && c.watchStreams[key] == s && (c.closed || !c.streamWatchedLocked(key)) {
 		delete(c.watchStreams, key)
 	}
 	c.mu.Unlock()
@@ -111,6 +111,10 @@ func (t Target) watch(ctx context.Context, v coreapi.Conv, watch bool) error {
 func (c *Conversation) Watch(ctx context.Context, t Target, watch bool) error {
 	key := t.streamKey()
 	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return errNotConnected
+	}
 	if _, ok := c.watched[t]; watch && !ok {
 		c.watched[t] = nil
 	} else if !watch {
@@ -162,6 +166,7 @@ func (c *Conversation) flushWatchStream(ctx context.Context, t Target, key Targe
 	if want {
 		needSend = !s.sentKnown || !s.sentOn || wantPushSeq > s.sentSeq
 	} else {
+		// sentKnown == false 时发一次退订，为此前可能失败或超时的 watch=true 兜底。
 		needSend = !s.sentKnown || s.sentOn
 	}
 	c.mu.Unlock()

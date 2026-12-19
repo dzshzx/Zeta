@@ -23,7 +23,14 @@ type fakeLink struct {
 	results map[string]string
 	errs    map[string]error
 	onCall  func(method string, params map[string]any)
-	hook    func(ctx context.Context, method string, params map[string]any) (json.RawMessage, error)
+	// hook 非空时短路 onCall、results 与 errs。
+	hook func(ctx context.Context, method string, params map[string]any) (json.RawMessage, error)
+}
+
+func (l *fakeLink) setHook(fn func(ctx context.Context, method string, params map[string]any) (json.RawMessage, error)) {
+	l.mu.Lock()
+	l.hook = fn
+	l.mu.Unlock()
 }
 
 type call struct {

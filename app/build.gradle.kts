@@ -251,6 +251,7 @@ abstract class HelperBuildTask : DefaultTask() {
                 script.get().asFile.path,
                 "--build",
                 buildId.get(),
+                "--",
                 out.path,
             )
         }

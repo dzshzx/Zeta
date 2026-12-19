@@ -7,7 +7,7 @@
 # 构建序号优先取 --build，否则取 helper/ 与仓根 go.mod/go.sum 最后一次提交的 Unix 秒（没有时为 0）。
 set -euo pipefail
 
-root=$(cd "$(dirname "$0")/.." && pwd)
+root=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)
 
 helper_build_id() {
   local id
@@ -25,6 +25,7 @@ if [[ ${1:-} == --build-id ]]; then
 fi
 
 build=
+build_set=0
 while (($# > 0)); do
   case $1 in
   --build)
@@ -33,10 +34,12 @@ while (($# > 0)); do
       exit 2
     fi
     build=$2
+    build_set=1
     shift 2
     ;;
   --build=*)
     build=${1#--build=}
+    build_set=1
     shift
     ;;
   --)
@@ -64,10 +67,10 @@ if [[ -z $out_dir ]]; then
   echo "build-helper.sh: out_dir 不能为空" >&2
   exit 2
 fi
-mkdir -p "$out_dir/zeta-helper"
-out_dir=$(cd "$out_dir" && pwd)
+mkdir -p -- "$out_dir/zeta-helper"
+out_dir=$(CDPATH='' cd -- "$out_dir" && pwd)
 
-if [[ -z $build ]]; then
+if ((build_set == 0)); then
   build=$(helper_build_id)
 fi
 
@@ -88,6 +91,19 @@ build_arch() {
 }
 
 pids=()
+# shellcheck disable=SC2329
+terminate() {
+  local code=$1
+  trap - INT TERM
+  if ((${#pids[@]} > 0)); then
+    kill -TERM "${pids[@]}" 2>/dev/null || true
+    wait "${pids[@]}" 2>/dev/null || true
+  fi
+  exit "$code"
+}
+trap 'terminate 130' INT
+trap 'terminate 143' TERM
+
 for arch in "${arches[@]}"; do
   build_arch "$arch" &
   pids+=("$!")
@@ -97,4 +113,5 @@ fail=0
 for pid in "${pids[@]}"; do
   wait "$pid" || fail=1
 done
+trap - INT TERM
 exit "$fail"

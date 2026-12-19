@@ -71,7 +71,7 @@ func (s *ImageStore) HasCompleted(key string) bool {
 	if it == nil {
 		return false
 	}
-	src, _, done, err := it.entry.source()
+	src, done, err := it.entry.loadSource()
 	return done && err == nil && !isNilImageSource(src)
 }
 
@@ -81,16 +81,16 @@ func (s *ImageStore) Load(key string, fetch func() ([]byte, error)) (ui.ImageSou
 	e, it, hit := s.acquire(key)
 	if !hit {
 		s.fill(e, it, fetch)
-		src, _, _, err := e.source()
+		src, _, err := e.loadSource()
 		return src, err
 	}
-	if src, _, done, err := e.source(); done {
+	if src, done, err := e.loadSource(); done {
 		return src, err
 	}
 	done := make(chan struct{})
 	e.addNotify(func() { close(done) })
 	<-done
-	src, _, _, err := e.source()
+	src, _, err := e.loadSource()
 	return src, err
 }
 
@@ -101,10 +101,14 @@ func (s *ImageStore) fill(e *imageEntry, it *imageStoreItem, fetch func() ([]byt
 		err  = errLoadAborted // fetch 或解码 panic 时，等着的别处也要放行
 	)
 	defer func() {
-		im, err = finalizeMarkdownImage(im, err)
 		im.original = data
 		notify := e.publish(im, err, nil)
-		s.finish(it, im.src, int64(len(data)), err)
+		finishSrc, finishErr := im.src, err
+		if isNilImageSource(finishSrc) && im.svg != nil {
+			// 无尺寸 SVG 不覆写共享条目的 im.src/err，但仍作为可用 SVG 计入 LRU 缓存。
+			finishSrc, finishErr = im.svg, nil
+		}
+		s.finish(it, finishSrc, int64(len(data)), finishErr)
 		notify()
 	}()
 	if data, err = fetch(); err == nil {
@@ -159,7 +163,7 @@ func (s *ImageStore) acquire(key string) (entry *imageEntry, storeItem *imageSto
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if it, ok := s.entries[key]; ok {
-		src, _, done, err := it.entry.source()
+		src, done, err := it.entry.loadSource()
 		if !done {
 			return it.entry, it, true
 		}
