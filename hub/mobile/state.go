@@ -183,32 +183,35 @@ type Chat struct {
 	Swarm        OptionalField[*coreapi.SwarmState]    `json:"swarm,omitzero"`
 	AgentTree    OptionalField[*ChatAgentTree]         `json:"agent_tree,omitzero"`
 	// Workflows、SwarmCrew 是对话里的各次工作流和协同队伍（chat.WorkflowRun、chat.SwarmCrew），画输入框上方的进度条和聊天里的记录行。
-	Workflows      OptionalField[[]chat.WorkflowRun]        `json:"workflows,omitzero"`
-	SwarmCrew      OptionalField[*chat.SwarmCrew]           `json:"swarm_crew,omitzero"`
-	CrewRecords    OptionalField[map[string]chat.CrewGroup] `json:"crew_records,omitzero"`
-	ActiveTasks    int                                      `json:"active_tasks,omitempty"`
-	Background     *chat.BackgroundStatus                   `json:"background,omitempty"`
-	WatchedRev     uint64                                   `json:"watched_rev,omitempty"`
-	WorkflowRev    uint64                                   `json:"workflow_rev,omitempty"`
-	Process        bool                                     `json:"process"`
-	CanEnd         bool                                     `json:"can_end,omitempty"`
-	Composer       OptionalField[*Composer]                 `json:"composer,omitzero"`
-	CanRewind      bool                                     `json:"can_rewind"`
-	Rewinding      bool                                     `json:"rewinding"`
-	EarlierLoading bool                                     `json:"earlier_loading"`
-	Occupant       *sessionproto.Occupancy                  `json:"occupant"`
-	Handing        bool                                     `json:"handing"`
-	HandoffProblem string                                   `json:"handoff_problem"`
-	Handoff        *chat.HandoffCard                        `json:"handoff,omitempty"`
-	SessionLink    string                                   `json:"session_link,omitempty"`
-	Key            string                                   `json:"key,omitempty"`
-	LoadingHistory bool                                     `json:"loading_history,omitempty"`
-	ChosenModel    string                                   `json:"chosen_model,omitempty"`
-	ConvMode       *chat.Mode                               `json:"conv_mode,omitempty"`
-	Commands       OptionalField[[]chat.Command]            `json:"commands,omitzero"`
-	LastActivity   int64                                    `json:"last_activity,omitempty"`
-	RawQueued      OptionalField[[]coreapi.Message]         `json:"raw_queued,omitzero"`
-	Recalled       *coreapi.Message                         `json:"recalled,omitempty"`
+	Workflows         OptionalField[[]chat.WorkflowRun]        `json:"workflows,omitzero"`
+	SwarmCrew         OptionalField[*chat.SwarmCrew]           `json:"swarm_crew,omitzero"`
+	CrewRecords       OptionalField[map[string]chat.CrewGroup] `json:"crew_records,omitzero"`
+	ActiveTasks       int                                      `json:"active_tasks,omitempty"`
+	Background        *chat.BackgroundStatus                   `json:"background,omitempty"`
+	TaskOutputRev     uint64                                   `json:"task_output_rev,omitempty"`
+	SubagentRev       uint64                                   `json:"subagent_rev,omitempty"`
+	SwarmBoardRev     uint64                                   `json:"swarm_board_rev,omitempty"`
+	AgentTreeBoardRev uint64                                   `json:"agent_tree_board_rev,omitempty"`
+	WorkflowRev       uint64                                   `json:"workflow_rev,omitempty"`
+	Process           bool                                     `json:"process"`
+	CanEnd            bool                                     `json:"can_end,omitempty"`
+	Composer          OptionalField[*Composer]                 `json:"composer,omitzero"`
+	CanRewind         bool                                     `json:"can_rewind"`
+	Rewinding         bool                                     `json:"rewinding"`
+	EarlierLoading    bool                                     `json:"earlier_loading"`
+	Occupant          *sessionproto.Occupancy                  `json:"occupant"`
+	Handing           bool                                     `json:"handing"`
+	HandoffProblem    string                                   `json:"handoff_problem"`
+	Handoff           *chat.HandoffCard                        `json:"handoff,omitempty"`
+	SessionLink       string                                   `json:"session_link,omitempty"`
+	Key               string                                   `json:"key,omitempty"`
+	LoadingHistory    bool                                     `json:"loading_history,omitempty"`
+	ChosenModel       string                                   `json:"chosen_model,omitempty"`
+	ConvMode          *chat.Mode                               `json:"conv_mode,omitempty"`
+	Commands          OptionalField[[]chat.Command]            `json:"commands,omitzero"`
+	LastActivity      int64                                    `json:"last_activity,omitempty"`
+	RawQueued         OptionalField[[]coreapi.Message]         `json:"raw_queued,omitzero"`
+	Recalled          *coreapi.Message                         `json:"recalled,omitempty"`
 }
 
 type chatFieldMask struct {
@@ -362,7 +365,10 @@ func (c *Core) buildChat(ch *hub.Chat, isFG bool, u *chat.Update, mask chatField
 	out.ActiveTasks = s.ActiveBackgroundCount()
 	bg := u.Background
 	out.Background = &bg
-	out.WatchedRev = u.Revs.Watched
+	out.TaskOutputRev = u.Revs.TaskOutput
+	out.SubagentRev = u.Revs.Subagent
+	out.SwarmBoardRev = u.Revs.SwarmBoard
+	out.AgentTreeBoardRev = u.Revs.AgentTreeBoard
 	out.WorkflowRev = u.Revs.Workflow
 
 	fillAndroidScalarFields(&out, s)

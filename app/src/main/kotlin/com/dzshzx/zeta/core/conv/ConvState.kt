@@ -151,8 +151,14 @@ data class ConvState(
     val background: BackgroundStatus = BackgroundStatus(),
     /** 对话还没有标题：[title] 是中枢补的占位字（「新对话」），顶栏改写「工具 · 模型」。 */
     val untitled: Boolean = false,
-    /** 订阅态单调序号（中枢 `watched_rev`），变化时触发已订阅看板/详情刷新，工作流页除外。 */
-    val watchedRev: Long = 0L,
+    /** 看着的后台命令输出的单调序号（中枢 `task_output_rev`），变化时只刷新已订阅的任务输出。 */
+    val taskOutputRev: Long = 0L,
+    /** 看着的子代理记录的单调序号（中枢 `subagent_rev`），变化时只刷新已订阅的子代理。 */
+    val subagentRev: Long = 0L,
+    /** 看着的协同工作板看板的单调序号（中枢 `swarm_board_rev`），变化时只刷新协同工作板。 */
+    val swarmBoardRev: Long = 0L,
+    /** 看着的多代理执行树看板的单调序号（中枢 `agent_tree_board_rev`），变化时只刷新执行树看板。 */
+    val agentTreeBoardRev: Long = 0L,
     /** 看着的工作流页的单调序号（中枢 `workflow_rev`），变化时只刷新工作流页。 */
     val workflowRev: Long = 0L,
     /** 「复制会话链接」的文字（`session_link`，中枢按对话状态给的）；还没有会话号时为空。 */

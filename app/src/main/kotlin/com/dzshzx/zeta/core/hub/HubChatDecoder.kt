@@ -397,7 +397,10 @@ internal object HubChatDecoder {
             activeTasks = wire.activeTasks,
             background = wire.background?.let(::toBackgroundStatus) ?: BackgroundStatus(),
             untitled = wire.untitled,
-            watchedRev = wire.watchedRev,
+            taskOutputRev = wire.taskOutputRev,
+            subagentRev = wire.subagentRev,
+            swarmBoardRev = wire.swarmBoardRev,
+            agentTreeBoardRev = wire.agentTreeBoardRev,
             workflowRev = wire.workflowRev,
             sessionLink = wire.sessionLink,
         )

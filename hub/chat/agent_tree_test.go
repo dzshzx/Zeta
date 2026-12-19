@@ -57,8 +57,8 @@ func TestAgentTreeWatchPushAndReconnect(t *testing.T) {
 		]
 	}`))
 	revsWatched, _, _ := conv.Versions()
-	if revsWatched.Watched <= revsState.Watched {
-		t.Fatalf("conv.agent_tree 推送应递增 Revs.Watched：before=%d after=%d", revsState.Watched, revsWatched.Watched)
+	if revsWatched.AgentTreeBoard <= revsState.AgentTreeBoard {
+		t.Fatalf("conv.agent_tree 推送应递增 Revs.AgentTreeBoard：before=%d after=%d", revsState.AgentTreeBoard, revsWatched.AgentTreeBoard)
 	}
 
 	b := conv.AgentTreeBoard()
@@ -972,7 +972,7 @@ func TestLoadedBoardFollowsProcess(t *testing.T) {
 	before, _, _ := conv.Versions()
 	client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,"process":false}`))
 	check("进程没了", 2, 0, AgentStateEnded)
-	if after, _, _ := conv.Versions(); after.Watched == before.Watched {
+	if after, _, _ := conv.Versions(); after.AgentTreeBoard == before.AgentTreeBoard {
 		t.Error("分组变了要让界面重取")
 	}
 	if got := conv.AgentTreeBoard().Nodes[1].MetaLine("", "zh-Hans"); got != "2 秒" {

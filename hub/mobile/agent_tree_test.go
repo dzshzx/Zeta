@@ -61,7 +61,7 @@ func TestAgentTreeWatchDeltaPageAndMessage(t *testing.T) {
 	call[OKReply](t, c, "watch", map[string]any{"kind": "agent_tree", "on": true})
 	until(t, c, changed, func() bool { return took(l, coreapi.MethodConvAgentTree) })
 
-	prevWatchedRev := fg.WatchedRev
+	prevAgentTreeBoardRev := fg.AgentTreeBoardRev
 	l.Push(`{"type":"conv.agent_tree","conv":"` + convName + `","sessionId":"s1","totalNodes":2,"activeCount":1,"totalMessages":1,` +
 		`"nodes":[` +
 		`{"id":"dc-1","parentId":"s1","depth":1,"typeName":"DeepCoder","role":"编码协调","label":"DeepCoder","status":"waiting","spawnStepIndex":1},` +
@@ -70,11 +70,11 @@ func TestAgentTreeWatchDeltaPageAndMessage(t *testing.T) {
 	until(t, c, changed, func() bool { return c.hub.Conv(c.hub.ForegroundID()).Conv.AgentTreeBoard().Loaded })
 
 	delta2 := dc.pull(t, c)
-	if delta2.Full || len(delta2.Conversations) != 1 || delta2.Conversations[0].WatchedRev <= prevWatchedRev {
-		t.Fatalf("conv.agent_tree 推送应经 WatchedRev 触发增量 StateDelta：prev=%d delta=%+v", prevWatchedRev, delta2)
+	if delta2.Full || len(delta2.Conversations) != 1 || delta2.Conversations[0].AgentTreeBoardRev <= prevAgentTreeBoardRev {
+		t.Fatalf("conv.agent_tree 推送应经 AgentTreeBoardRev 触发增量 StateDelta：prev=%d delta=%+v", prevAgentTreeBoardRev, delta2)
 	}
 	if delta2.Conversations[0].AgentTree.Set {
-		t.Fatalf("仅 WatchedRev 变化时不应重复写出未变的 agent_tree：%+v", delta2.Conversations[0].AgentTree)
+		t.Fatalf("仅 AgentTreeBoardRev 变化时不应重复写出未变的 agent_tree：%+v", delta2.Conversations[0].AgentTree)
 	}
 	if fg2 := dc.state.ForegroundChat(); fg2 == nil || fg2.AgentTree.Value == nil {
 		t.Fatalf("ApplyDelta 后应保留先前 agent_tree：%+v", fg2)

@@ -188,7 +188,7 @@ func (a *Page) Sync() {
 			}
 			return p.src.Conv.TaskOutput(stepID)
 		}
-		p.list.StepOutputRevision = viewstate.Bind(func() uint64 { return p.revs.Watched })
+		p.list.StepOutputRevision = viewstate.Bind(func() uint64 { return p.revs.TaskOutput })
 		p.list.Records = func(it items.Item) (items.Item, []chatview.Record) { return a.records(p, it) }
 		p.list.RecordsRevision = func() uint64 { return p.crews.revision }
 		p.list.OpenConversation = func(id string) { a.openConversationLink(p, id) }

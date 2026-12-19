@@ -780,7 +780,7 @@ func (c *Conversation) applySwarm(line []byte) bool {
 	}
 	next := buildSwarmBoardFromPush(cur, push)
 	c.watched[target] = &next
-	c.revs.Watched++
+	c.revs.SwarmBoard++
 	return true
 }
 
@@ -910,7 +910,7 @@ func (c *Conversation) mergeSwarmEarlier(beforeSeq int, res coreapi.SwarmEarlier
 		next.BoardEpoch = res.BoardEpoch
 	}
 	c.watched[target] = &next
-	c.revs.Watched++
+	c.revs.SwarmBoard++
 	return false, true
 }
 

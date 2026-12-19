@@ -34,8 +34,8 @@ func TestTreeAndWorkflowWatchIndependently(t *testing.T) {
 		}
 		return strings.Join(got, ",")
 	}
-	// push 推一份执行树：普通子代理 tree、w1 和 w2 各自的子代理此刻在做的事；返回两个序号各推进了多少。
-	push := func(tree, w1, w2 string) (watched, workflow uint64) {
+	// push 推一份执行树：普通子代理 tree、w1 和 w2 各自的子代理此刻在做的事；返回执行树看板和工作流两个序号各推进了多少。
+	push := func(tree, w1, w2 string) (agentTreeBoard, workflow uint64) {
 		t.Helper()
 		before, _, _ := conv.Versions()
 		client.Handle(line(`{"type":"conv.agent_tree","conv":"w1","sessionId":"s1","totalNodes":5,"nodes":[
@@ -46,12 +46,15 @@ func TestTreeAndWorkflowWatchIndependently(t *testing.T) {
 			{"id":"a2","parentId":"run2","depth":2,"status":"running","activity":"` + w2 + `"}],
 			"alerts":[{"id":"k","kind":"stuck","nodeId":"a1","detail":"` + w1 + `"}]}`))
 		after, _, _ := conv.Versions()
-		return after.Watched - before.Watched, after.Workflow - before.Workflow
+		if after.TaskOutput != before.TaskOutput || after.Subagent != before.Subagent || after.SwarmBoard != before.SwarmBoard {
+			t.Errorf("执行树推送不应牵连其他序号：before=%+v after=%+v", before, after)
+		}
+		return after.AgentTreeBoard - before.AgentTreeBoard, after.Workflow - before.Workflow
 	}
-	expect := func(what string, watched, workflow, wantWatched, wantWorkflow uint64) {
+	expect := func(what string, agentTreeBoard, workflow, wantTree, wantWorkflow uint64) {
 		t.Helper()
-		if watched != wantWatched || workflow != wantWorkflow {
-			t.Errorf("%s：watched +%d workflow +%d，要 +%d +%d", what, watched, workflow, wantWatched, wantWorkflow)
+		if agentTreeBoard != wantTree || workflow != wantWorkflow {
+			t.Errorf("%s：agentTreeBoard +%d workflow +%d，要 +%d +%d", what, agentTreeBoard, workflow, wantTree, wantWorkflow)
 		}
 	}
 
@@ -105,11 +108,14 @@ func TestWorkflowPageFollowsItsOwnState(t *testing.T) {
 		}
 	}
 	client.Handle(line(`{"type":"conv.agent_tree","conv":"w1","sessionId":"s1","totalNodes":1,"nodes":[{"id":"x","depth":1,"status":"running"}]}`))
-	state := func(fields string) (watched, workflow bool) {
+	state := func(fields string) (agentTreeBoard, workflow bool) {
 		before, _, _ := conv.Versions()
 		client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,` + fields + `}`))
 		after, _, _ := conv.Versions()
-		return after.Watched != before.Watched, after.Workflow != before.Workflow
+		if after.TaskOutput != before.TaskOutput || after.Subagent != before.Subagent || after.SwarmBoard != before.SwarmBoard {
+			t.Errorf("状态变化不应牵连其他序号：before=%+v after=%+v", before, after)
+		}
+		return after.AgentTreeBoard != before.AgentTreeBoard, after.Workflow != before.Workflow
 	}
 	const run = `{"id":"w","type":"local_workflow","state":"running","workflow":{"phases":[{"title":"改","total":1}]}}`
 	for _, tc := range []struct {
@@ -122,8 +128,8 @@ func TestWorkflowPageFollowsItsOwnState(t *testing.T) {
 		{"运行摘要", `"agent_tree":{"totalNodes":1,"roots":[{"id":"x","status":"completed"}],"workflows":[{"id":"w","status":"running"}]}`, true},
 		{"别的工作流", `"agent_tree":{"totalNodes":1,"roots":[{"id":"x","status":"completed"}],"workflows":[{"id":"w","status":"running"},{"id":"v","status":"running"}]}`, false},
 	} {
-		if watched, workflow := state(tc.fields); watched || workflow != tc.workflow {
-			t.Errorf("%s：watched %v workflow %v", tc.what, watched, workflow)
+		if agentTreeBoard, workflow := state(tc.fields); agentTreeBoard || workflow != tc.workflow {
+			t.Errorf("%s：agentTreeBoard %v workflow %v", tc.what, agentTreeBoard, workflow)
 		}
 	}
 	if _, workflow := state(`"process":true`); !workflow {

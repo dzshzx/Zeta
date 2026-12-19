@@ -30,16 +30,10 @@
 
 - [ ] **实测以工具结果收尾的一轮，实时结果的分叉锚点与重开历史算出的锚点是否一致，不一致时统一取法。**（起点 `helper/agystore/transcript.go` 的 `bumpForkAnchor`）
 - [ ] **实测 Antigravity 里 Claude 模型的默认自动压缩窗口是不是 512000。**（起点 `helper/agybridge/compactwindow.go`）
-- [ ] **核实 Antigravity 钩子是否支持 `command` 以外的类型或额外字段，支持时换事件保存不能丢掉它们。**（起点 `helper/claudecfg/agyhooks.go`）
 
 ### 设备连接
 
 - [ ] **实测 CLI 更新途中断开连接会不会留下装到一半的工具，据此决定断线时是否仍中止更新。**（起点 `helper/internal/sysops/cli.go`）
-
-### 会话与后台任务
-
-- [ ] **核实看着多个看板时 `watched_rev` 一动就全部重取的开销，据此决定是否按目标拆分。**（起点 `hub/chat/conv.go` 的 `bumpWatchedByState`）
-- [ ] **核实用户在终端里跑着的会话要不要计入后台任务数。**（起点 `hub/chat/state.go` 的 `ActiveBackgroundCount`）
 
 ## 排队
 

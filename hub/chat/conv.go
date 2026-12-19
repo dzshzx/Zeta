@@ -37,23 +37,26 @@ type turnLogEntry struct {
 
 // Revs 是对话各状态块与退后台唤醒源头的单调版本号快照，由真实写点（applyState、applyItems、applyTurn、连接通断）推进。
 type Revs struct {
-	Core        uint64
-	Commands    uint64
-	Usage       uint64
-	Tasks       uint64
-	Todos       uint64
-	Artifacts   uint64
-	Swarm       uint64
-	AgentTree   uint64
-	Watched     uint64
-	Workflow    uint64 // 看着的工作流页（WorkflowTarget），不计入 Watched
-	Prompts     uint64
-	Queued      uint64
-	Composer    uint64
-	StateUrgent uint64
-	ItemsStruct uint64
-	RecordSteps uint64 // 只在可能改变记录位置或隐藏步骤时推进
-	Connected   uint64
+	Core           uint64
+	Commands       uint64
+	Usage          uint64
+	Tasks          uint64
+	Todos          uint64
+	Artifacts      uint64
+	Swarm          uint64
+	AgentTree      uint64
+	TaskOutput     uint64
+	Subagent       uint64
+	SwarmBoard     uint64
+	AgentTreeBoard uint64
+	Workflow       uint64 // 看着的工作流页（WorkflowTarget）
+	Prompts        uint64
+	Queued         uint64
+	Composer       uint64
+	StateUrgent    uint64
+	ItemsStruct    uint64
+	RecordSteps    uint64 // 只在可能改变记录位置或隐藏步骤时推进
+	Connected      uint64
 }
 
 // Conversation 是 Client 上打开的一个对话。界面按游标用 ReadSince 无副作用地读取推送带来的变化；别的方法把用户的操作发给核心，
@@ -816,7 +819,7 @@ func bumpStateRevs(r *Revs, prev, next State, present map[string]json.RawMessage
 	}
 }
 
-// bumpWatchedByState 在这次 conv.state 变化影响已订阅扩展视图的读取结果时推进 Watched 或 Workflow：
+// bumpWatchedByState 在这次 conv.state 变化影响已订阅扩展视图的读取结果时推进对应目标的序号：
 // TaskOutput 仅依赖 conv.task_output；Subagent 与未加载的看板还会读取 state.Tasks/Swarm/AgentTree/SessionAlive；
 // 工作流页只看自己那次运行的摘要、任务和会话有没有进程在跑。
 func (c *Conversation) bumpWatchedByState(prevRevs Revs, prev, next State) {
@@ -827,24 +830,30 @@ func (c *Conversation) bumpWatchedByState(prevRevs Revs, prev, next State) {
 	if !tasksChanged && !swarmChanged && !agentTreeChanged && !aliveChanged {
 		return
 	}
-	watched, workflow := false, false
+	subagent, swarmBoard, agentTreeBoard, workflow := false, false, false, false
 	for target, val := range c.watched {
 		switch target.kind {
 		case watchSubagent:
-			watched = watched || tasksChanged || swarmChanged || agentTreeChanged
+			subagent = subagent || tasksChanged || swarmChanged || agentTreeChanged
 		case watchSwarm:
 			b, _ := val.(*SwarmBoard)
-			watched = watched || swarmChanged && (b == nil || !b.Loaded)
+			swarmBoard = swarmBoard || swarmChanged && (b == nil || !b.Loaded)
 		case watchAgentTree:
 			b, _ := val.(*AgentTreeBoard)
-			watched = watched || b == nil && (swarmChanged || agentTreeChanged || aliveChanged)
+			agentTreeBoard = agentTreeBoard || b == nil && (swarmChanged || agentTreeChanged || aliveChanged)
 		case watchWorkflow:
 			workflow = workflow || aliveChanged ||
 				(tasksChanged || agentTreeChanged) && !sameWorkflowInputs(prev, next, target.ID)
 		}
 	}
-	if watched {
-		c.revs.Watched++
+	if subagent {
+		c.revs.Subagent++
+	}
+	if swarmBoard {
+		c.revs.SwarmBoard++
+	}
+	if agentTreeBoard {
+		c.revs.AgentTreeBoard++
 	}
 	if workflow {
 		c.revs.Workflow++

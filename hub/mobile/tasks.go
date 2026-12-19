@@ -11,7 +11,8 @@ import (
 )
 
 // 聊天页里对话的后台任务、子代理和任务清单（同桌面版 taskpages.go、subagent.go、todostrip.go）：任务和清单跟着 state.delta 交，
-// 任务的输出、子代理的记录要先 watch 看着，核心推来后经 watched_rev 通知界面用 taskoutput、subagent 取，不看了再 watch 关掉。
+// 任务的输出、子代理的记录、协同工作板、执行树看板和工作流页要先 watch 看着，核心推来后经
+// task_output_rev、subagent_rev、swarm_board_rev、agent_tree_board_rev、workflow_rev 各自通知界面按需取，不看了再 watch 关掉。
 
 // Todo 是任务清单的一项，字已按界面语言出好；Status 是 pending、in_progress、completed。
 type Todo struct {
@@ -28,7 +29,7 @@ type (
 	watchParams struct {
 		// Kind 是 output（后台命令的输出，ID 是任务）、subagent（ID 是发起它的 tool_use_id 或执行树节点 ID）、
 		// workflow（工作流页，ID 是运行）、swarm（协同工作板看板，ID 可空）或 agent_tree（多代理执行树看板，ID 可空）。
-		// workflow 的变化记在 workflow_rev，其余记在 watched_rev。
+		// 5 类变化各自记在 task_output_rev、subagent_rev、swarm_board_rev、agent_tree_board_rev、workflow_rev。
 		Kind string `json:"kind"`
 		ID   string `json:"id"`
 		On   bool   `json:"on"`

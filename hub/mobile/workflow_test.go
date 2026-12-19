@@ -64,16 +64,65 @@ func TestWorkflowsAndCrewFollowState(t *testing.T) {
 	until(t, c, changed, func() bool { return took(l, "conv.agent_tree") })
 	dc.pull(t, c)
 	prev := dc.state.ForegroundChat()
-	watchedRev, workflowRev := prev.WatchedRev, prev.WorkflowRev
+	prevRevs := [5]uint64{prev.TaskOutputRev, prev.SubagentRev, prev.SwarmBoardRev, prev.AgentTreeBoardRev, prev.WorkflowRev}
 	l.Push(`{"type":"conv.agent_tree","conv":"` + conv.Name() + `","sessionId":"s","nodes":[{"id":"w1","depth":1,"typeName":"workflow","status":"running"},` +
 		`{"id":"a1","parentId":"w1","depth":2,"label":"a","phase":"修改","status":"running"}]}`)
 	until(t, c, changed, func() bool { return conv.WorkflowBoard("w1").Loaded })
-	if dl := dc.pull(t, c); len(dl.Conversations) != 1 || dl.Conversations[0].WorkflowRev <= workflowRev || dl.Conversations[0].WatchedRev != watchedRev {
-		t.Fatalf("工作流的进展只推进 workflow_rev：%d %d %+v", watchedRev, workflowRev, dl)
+	dl := dc.pull(t, c)
+	if len(dl.Conversations) != 1 {
+		t.Fatalf("应有一条增量：%+v", dl)
+	}
+	got := dl.Conversations[0]
+	if got.WorkflowRev <= prevRevs[4] || got.TaskOutputRev != prevRevs[0] || got.SubagentRev != prevRevs[1] || got.SwarmBoardRev != prevRevs[2] || got.AgentTreeBoardRev != prevRevs[3] {
+		t.Fatalf("工作流的进展只推进 workflow_rev：prev=%v got=%+v", prevRevs, got)
 	}
 	if page := call[chat.WorkflowPage](t, c, "workflow", map[string]string{"task": "w1"}); !page.Loaded || len(page.Groups[0].Agents) != 2 || page.Groups[0].Agents[0].ID != "a1" {
 		t.Errorf("推来以后的工作流页：%+v", page)
 	}
+
+	// 同时订阅其余 4 类目标后，各自推送只推进对应 rev，不牵连另外 4 个。
+	call[OKReply](t, c, "watch", map[string]any{"kind": "output", "id": "t1", "on": true})
+	until(t, c, changed, func() bool { return took(l, "conv.task_output") })
+	call[OKReply](t, c, "watch", map[string]any{"kind": "subagent", "id": "tu1", "on": true})
+	until(t, c, changed, func() bool { _, ok := conv.Subagent("tu1"); return ok })
+	call[OKReply](t, c, "watch", map[string]any{"kind": "swarm", "on": true})
+	until(t, c, changed, func() bool { return conv.SwarmBoard().Watched })
+	call[OKReply](t, c, "watch", map[string]any{"kind": "agent_tree", "on": true})
+	until(t, c, changed, func() bool { return conv.AgentTreeBoard().Watched })
+	dc.pull(t, c)
+	checkOnly := func(what string, wantIdx int, pushLine string, wait func() bool) {
+		t.Helper()
+		p := dc.state.ForegroundChat()
+		before := [5]uint64{p.TaskOutputRev, p.SubagentRev, p.SwarmBoardRev, p.AgentTreeBoardRev, p.WorkflowRev}
+		l.Push(pushLine)
+		until(t, c, changed, wait)
+		dl := dc.pull(t, c)
+		if len(dl.Conversations) != 1 {
+			t.Fatalf("%s：应有一条增量：%+v", what, dl)
+		}
+		d0 := dl.Conversations[0]
+		after := [5]uint64{d0.TaskOutputRev, d0.SubagentRev, d0.SwarmBoardRev, d0.AgentTreeBoardRev, d0.WorkflowRev}
+		for i := range after {
+			if i == wantIdx && after[i] <= before[i] {
+				t.Fatalf("%s：索引 %d 未递增：before=%v after=%v", what, i, before, after)
+			}
+			if i != wantIdx && after[i] != before[i] {
+				t.Fatalf("%s：索引 %d 不应被牵连：before=%v after=%v", what, i, before, after)
+			}
+		}
+	}
+	checkOnly("task_output", 0,
+		`{"type":"conv.task_output","conv":"`+conv.Name()+`","task":"t1","text":"hi\n"}`,
+		func() bool { out, ok := conv.TaskOutput("t1"); return ok && out.Text == "hi\n" })
+	checkOnly("subagent", 1,
+		`{"type":"conv.subagent","conv":"`+conv.Name()+`","tool_use_id":"tu1","full":true,"items":[]}`,
+		func() bool { s, ok := conv.Subagent("tu1"); return ok && s.Rev == 1 })
+	checkOnly("swarm", 2,
+		`{"type":"conv.swarm","conv":"`+conv.Name()+`","full":true,"id":"sw1","head":1,"total":1}`,
+		func() bool { return conv.SwarmBoard().Loaded })
+	checkOnly("agent_tree", 3,
+		`{"type":"conv.agent_tree","conv":"`+conv.Name()+`","sessionId":"s","nodes":[{"id":"x","depth":1,"status":"running"},{"id":"w1","depth":1,"typeName":"workflow","status":"running"},{"id":"a1","parentId":"w1","depth":2,"label":"a","phase":"修改","status":"running"}]}`,
+		func() bool { return conv.AgentTreeBoard().Loaded })
 
 	_, delta := push(`"title":"换了标题"`)
 	if delta.Workflows.Set {
