@@ -57,6 +57,7 @@ internal class ChatRows(
     val markdownCache: StreamingMarkdownStateCache,
     val openSubagent: (String) -> Unit,
     val openUsage: () -> Unit,
+    val bottomBarHeightPx: () -> Int = { 0 },
 )
 
 internal fun listIndexOf(shown: List<ChatItem>, key: Any, leading: Int): Int =
@@ -167,7 +168,7 @@ private fun ConversationList(
                 key = { _, item -> item.id },
                 contentType = { _, item -> item::class },
             ) { index, item ->
-                ChatRow(index, item, rows)
+                ChatRow(index, item, index == shown.lastIndex, rows)
             }
             if (waiting) {
                 item(key = WaitingRowKey) {
@@ -270,7 +271,7 @@ private inline fun <reified T : ChatItem> Conversation.liveRow(index: Int, item:
     (liveMessageAt(index) as? T)?.takeIf { it.id == item.id } ?: item
 
 @Composable
-private fun ChatRow(index: Int, item: ChatItem, rows: ChatRows) {
+private fun ChatRow(index: Int, item: ChatItem, isLastShown: Boolean, rows: ChatRows) {
     val conversation = rows.conversation
     val turns = rows.turns
     val actions = rows.actions
@@ -309,7 +310,13 @@ private fun ChatRow(index: Int, item: ChatItem, rows: ChatRows) {
                 },
                 trailing =
                     if (statsData != null) {
-                        { TurnStatsButton(data = statsData, onOpenUsage = rows.openUsage) }
+                        {
+                            TurnStatsButton(
+                                data = statsData,
+                                onOpenUsage = rows.openUsage,
+                                bottomMarginPx = rows.bottomBarHeightPx,
+                            )
+                        }
                     } else null,
             )
         }
@@ -323,7 +330,14 @@ private fun ChatRow(index: Int, item: ChatItem, rows: ChatRows) {
                             { conversation.liveRow(index, item).displayText }
                         } else null,
                 )
-                TurnActionRow(item.id, turns, conversation, actions, onOpenUsage = rows.openUsage)
+                TurnActionRow(
+                    item.id,
+                    turns,
+                    conversation,
+                    actions,
+                    onOpenUsage = rows.openUsage,
+                    bottomMarginPx = rows.bottomBarHeightPx,
+                )
             }
         is WorkItem ->
             Column {
@@ -342,16 +356,30 @@ private fun ChatRow(index: Int, item: ChatItem, rows: ChatRows) {
                         visible,
                         onOpenSubagent = rows.openSubagent,
                         liveThinkingText = liveThinkingText,
-                        live = conversation.busy && index == conversation.items.lastIndex,
+                        live = conversation.busy && isLastShown,
                     )
                 }
                 if (group != null) CrewRecords(group, conversation)
-                TurnActionRow(item.id, turns, conversation, actions, onOpenUsage = rows.openUsage)
+                TurnActionRow(
+                    item.id,
+                    turns,
+                    conversation,
+                    actions,
+                    onOpenUsage = rows.openUsage,
+                    bottomMarginPx = rows.bottomBarHeightPx,
+                )
             }
         is NoticeItem ->
             Column {
                 NoticeRow(item)
-                TurnActionRow(item.id, turns, conversation, actions, onOpenUsage = rows.openUsage)
+                TurnActionRow(
+                    item.id,
+                    turns,
+                    conversation,
+                    actions,
+                    onOpenUsage = rows.openUsage,
+                    bottomMarginPx = rows.bottomBarHeightPx,
+                )
             }
     }
 }

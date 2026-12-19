@@ -665,7 +665,7 @@ class UiAlignmentContractTest : ComposeUiTest() {
                         ),
                     ),
             )
-        setThemedContent { FileChangeCard(diff = diff, header = false) }
+        setThemedContent { FileChangeCard(diff = diff) }
 
         val pathBounds =
             compose

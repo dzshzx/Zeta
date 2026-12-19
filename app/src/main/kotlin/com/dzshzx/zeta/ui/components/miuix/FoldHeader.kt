@@ -81,7 +81,8 @@ fun rememberWorkInk(): WorkInk {
     }
 }
 
-private val HaloRadius = 9.dp
+internal val StepHaloRadius = 9.dp
+internal val StepRailWidth = 1.dp
 private val BulletSize = 5.dp
 private val BulletGap = 8.dp
 
@@ -89,6 +90,9 @@ private val BulletGap = 8.dp
 internal val StepGutter = 18.dp
 internal val StepGutterGap = 8.dp
 internal val NestedBulletGutter = BulletSize + BulletGap
+
+/** 时间轴竖线在图标处的上下断口半径：从 [StepHaloRadius] 推导，有光晕时多留一圈空隙。 */
+internal fun stepRailGap(halo: Boolean): Dp = StepHaloRadius + if (halo) 2.5.dp else 1.25.dp
 
 private val StepTextPad = 6.dp
 private val StepTitleLine = 18.sp
@@ -140,7 +144,7 @@ fun FoldBlock(
  * 可折叠块的标题行：15dp 图标、标题（[active] 时有一道高光扫过）、[trailing]（用时、增删行数、跳转键），末尾是展开箭头 [Chevron]。 [expanded] 为
  * null 时不画箭头（不能展开，或点了是跳到别处）；[onClick] 为 null 时整行不能点。图标平时是 [rememberWorkInk] 的图标色，[active] 时是主题色， 给了
  * [iconTint] 时用它；[icon] 为 null 时不占图标位。[bullet] 时改画一个小圆点。[hint] 是标题下面的一行小字（路径、命令），[hintFromEnd]
- * 时放不下先省略开头，[hintMono] 时用等宽字，颜色可用 [hintColor] 换。[halo] 时图标后面衬一圈淡色（在跑、失败）。
+ * 时放不下先省略开头，[hintMono] 时用等宽字，始终用柔灰不整句染色。[halo] 时图标后面衬一圈淡色（在跑、失败）。
  */
 @Composable
 fun FoldHeaderRow(
@@ -156,7 +160,6 @@ fun FoldHeaderRow(
     hint: String = "",
     hintFromEnd: Boolean = false,
     hintMono: Boolean = false,
-    hintColor: Color = Color.Unspecified,
     halo: Boolean = false,
     bullet: Boolean = false,
     iconTint: Color = Color.Unspecified,
@@ -217,9 +220,7 @@ fun FoldHeaderRow(
             title = title,
             hint = hint,
             hintStyle =
-                (if (hintMono) small.mono(fontSize = 11.sp) else small).copy(
-                    color = hintColor.takeOrElse { ink.subtle },
-                ),
+                (if (hintMono) small.mono(fontSize = 11.sp) else small).copy(color = ink.subtle),
             hintFromEnd = hintFromEnd,
             color = titleColor,
             sweepColor = ink.sweep,
@@ -256,7 +257,7 @@ private fun RowScope.StepNodeIcon(
         else
             Modifier.drawBehind {
                 val pulse = clock?.let { pingPong(it.value, 820, 0.55f, 1f) } ?: 1f
-                drawCircle(tint.copy(alpha = haloAlpha * pulse), radius = HaloRadius.toPx())
+                drawCircle(tint.copy(alpha = haloAlpha * pulse), radius = StepHaloRadius.toPx())
             }
     val iconModifier =
         Modifier.size(if (halo) 12.dp else 13.5.dp).let { base ->

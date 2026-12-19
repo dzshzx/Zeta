@@ -663,7 +663,7 @@ class ChatSelectionAutoScrollTest : ComposeUiTest() {
                                 },
                                 onBack = {},
                             )
-                        else -> FileChangeCard(diff = diff, header = false)
+                        else -> FileChangeCard(diff = diff)
                     }
                 }
             }

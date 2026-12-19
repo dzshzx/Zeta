@@ -45,8 +45,10 @@ import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.Fixtures.showChat
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
+import com.dzshzx.zeta.ui.components.miuix.AnchoredCardPopup
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderRow
+import com.dzshzx.zeta.ui.components.miuix.LocalOnGlassPanel
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -117,10 +119,10 @@ class ChatPolishAndStatsTest : ComposeUiTest() {
         var s3: String? = null
         var s4: String? = null
         compose.setContent {
-            s1 = rememberTurnStats("a1", turns, runtime.conversations.current)
-            s2 = rememberTurnStats("a2", turns, runtime.conversations.current)
-            s3 = rememberTurnStats("a3", turns, runtime.conversations.current)
-            s4 = rememberTurnStats("a4", turns, runtime.conversations.current)
+            s1 = rememberTurnStatsData("a1", turns, runtime.conversations.current)?.text
+            s2 = rememberTurnStatsData("a2", turns, runtime.conversations.current)?.text
+            s3 = rememberTurnStatsData("a3", turns, runtime.conversations.current)?.text
+            s4 = rememberTurnStatsData("a4", turns, runtime.conversations.current)?.text
         }
         compose.waitForIdle()
         assertEquals("4 秒", s1)
@@ -201,7 +203,7 @@ class ChatPolishAndStatsTest : ComposeUiTest() {
         compose.setContent {
             ZetaTheme(darkTheme = false) {
                 CompositionLocalProvider(LocalFilePreviewHost provides null) {
-                    FileChangeCard(diff = diffState.value, header = false)
+                    FileChangeCard(diff = diffState.value)
                 }
             }
         }
@@ -258,8 +260,8 @@ class ChatPolishAndStatsTest : ComposeUiTest() {
         var firstStats: String? = null
         var secondStats: String? = null
         compose.setContent {
-            firstStats = rememberTurnStats("a1", turns, runtime.conversations.current)
-            secondStats = rememberTurnStats("a2", turns, runtime.conversations.current)
+            firstStats = rememberTurnStatsData("a1", turns, runtime.conversations.current)?.text
+            secondStats = rememberTurnStatsData("a2", turns, runtime.conversations.current)?.text
         }
         compose.waitForIdle()
         assertEquals("7 秒", firstStats)
@@ -594,8 +596,9 @@ class ChatPolishAndStatsTest : ComposeUiTest() {
         compose.waitForIdle()
         compose.onNodeWithText("a.kt").assertIsDisplayed()
         compose.onNodeWithText("b.kt").assertIsDisplayed()
+        compose.onNodeWithText("c.kt").assertIsDisplayed()
+        compose.onNodeWithText("d.kt").assertIsDisplayed()
         compose.onNodeWithText("e.kt").assertIsDisplayed()
-        compose.onNodeWithText(Strings.chatMoreSteps(2)).assertDoesNotExist()
     }
 
     @Test
@@ -625,14 +628,33 @@ class ChatPolishAndStatsTest : ComposeUiTest() {
         compose.onNodeWithText("1.2 秒 · 42 tok/s").performClick()
         advanceUi(400)
         compose.onNodeWithText(Strings.composerTurnNumber("3")).assertIsDisplayed()
+        compose.onNodeWithText(Strings.composerTurnDuration()).assertIsDisplayed()
         compose.onNodeWithText("4 秒").assertIsDisplayed()
         compose.onNodeWithText("1.2 秒").assertIsDisplayed()
         compose.onNodeWithText("42 tok/s").assertIsDisplayed()
         compose.onNodeWithText("$0.012").assertIsDisplayed()
         compose.onNodeWithText("输入 1K · 输出 200").assertDoesNotExist()
-        compose.onNodeWithText(Strings.composerTotals()).performClick()
+        compose.onNodeWithText(Strings.composerViewAllUsage()).performClick()
         advanceUi(400)
-        assertTrue("点击浮卡底部累计用量入口应触发打开完整用量面板", openedUsage)
+        assertTrue("点击浮卡底部查看全部用量入口应触发打开完整用量面板", openedUsage)
+    }
+
+    @Test
+    fun anchoredCardPopupProvidesOnGlassPanelContext() {
+        var onGlass: Boolean? = null
+        compose.setContent {
+            ZetaTheme {
+                Scaffold {
+                    Box {
+                        AnchoredCardPopup(show = true, onDismiss = {}) {
+                            onGlass = LocalOnGlassPanel.current
+                        }
+                    }
+                }
+            }
+        }
+        advanceUi(300)
+        assertEquals(true, onGlass)
     }
 
     @Test

@@ -229,15 +229,7 @@ func usageView(u usage.Usage, earlier int, busy, supportsAutoCompact bool, local
 		}
 		if t.TurnID != "" && !(t.InFlight && busy) {
 			if _, exists := turnStats[t.TurnID]; !exists {
-				var stats string
-				if shown {
-					noDur := t
-					noDur.DurationMs = nil
-					stats = cmp.Or(comp.FormatTurnStats(locale, noDur), duration)
-				} else {
-					stats = comp.FormatTurnStats(locale, t)
-				}
-				if stats != "" {
+				if stats := comp.FormatTurnStats(locale, t); stats != "" {
 					if turnStats == nil {
 						turnStats = make(map[string]string, len(u.Turns))
 					}

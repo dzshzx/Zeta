@@ -183,6 +183,18 @@ data class WorkItem(override val id: String, val steps: List<WorkStep>) : ChatIt
         get() = steps.any { it.running }
 }
 
+/** 核心约定的提示种类码（见 `helper/locales` 与 `docs/i18n.md`），统一在核心模型层集中定义，不在界面层散落裸字符串。 */
+object NoticeCode {
+    const val HOOK_CONTEXT = "noticeHookContext"
+    const val COMPACTED = "noticeCompacted"
+    const val AUTO_COMPACTED = "noticeAutoCompacted"
+    const val COMPACTED_FROM = "noticeCompactedFrom"
+    const val AUTO_COMPACTED_FROM = "noticeAutoCompactedFrom"
+
+    internal val compactionCodes =
+        setOf(COMPACTED, AUTO_COMPACTED, COMPACTED_FROM, AUTO_COMPACTED_FROM)
+}
+
 /**
  * 一条提示（出错、已停止等）。[code]、[args] 是核心自己说的提示的种类码和参数（核心文字表的键，docs/i18n.md），有码时按界面语言出字（[said]）； [text]
  * 是核心附带的源语言文字，没有码（Claude Code 给的原文）或这边不认识这个码时显示它。
@@ -197,6 +209,12 @@ data class NoticeItem(
 ) : ChatItem {
     /** 用界面语言说出来的文字。 */
     fun said(): String = coreSaid(code, args, text)
+
+    val isCompaction: Boolean
+        get() = code in NoticeCode.compactionCodes
+
+    val isHookContext: Boolean
+        get() = code == NoticeCode.HOOK_CONTEXT
 }
 
 @Immutable

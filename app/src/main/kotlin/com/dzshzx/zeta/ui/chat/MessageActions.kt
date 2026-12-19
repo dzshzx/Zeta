@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -31,6 +31,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -71,7 +73,6 @@ import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.StatLine
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
-import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.components.whileStarted
 import java.util.Base64
@@ -80,8 +81,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Immutable
@@ -97,13 +100,6 @@ internal data class TurnStatsData(
     val text: String,
     val turn: UsageTurnView? = null,
 )
-
-@Composable
-internal fun rememberTurnStats(
-    itemId: String,
-    turns: TurnIndex,
-    conversation: Conversation,
-): String? = rememberTurnStatsData(itemId, turns, conversation)?.text
 
 @Composable
 internal fun rememberTurnStatsData(
@@ -133,6 +129,7 @@ internal fun TurnStatsButton(
     data: TurnStatsData,
     onOpenUsage: () -> Unit,
     modifier: Modifier = Modifier,
+    bottomMarginPx: () -> Int = { 0 },
 ) {
     var open by remember { mutableStateOf(false) }
     Box(modifier = modifier) {
@@ -145,6 +142,7 @@ internal fun TurnStatsButton(
             show = open,
             onDismiss = { open = false },
             anchorCorner = ZetaCorner.Control,
+            bottomMarginPx = bottomMarginPx,
         ) {
             TurnStatsPopoverContent(
                 data = data,
@@ -158,7 +156,7 @@ internal fun TurnStatsButton(
 }
 
 @Composable
-fun TurnStatsPill(
+internal fun TurnStatsPill(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -167,15 +165,17 @@ fun TurnStatsPill(
     val colors = MiuixTheme.colorScheme
     val tint = colors.onSurfaceVariantSummary.copy(alpha = 0.78f)
     val fill = if (active) colors.onBackground.copy(alpha = 0.06f) else Color.Transparent
+    val stateLabel = if (active) Strings.chatCollapse() else Strings.chatExpand()
     Row(
         modifier =
             modifier
-                .height(IconButtonSize.Small.box)
+                .heightIn(min = 32.dp)
                 .clip(TurnStatsShape)
                 .background(fill, TurnStatsShape)
+                .semantics { stateDescription = stateLabel }
                 .clickable(
                     role = Role.Button,
-                    onClickLabel = Strings.composerUsageTitle(),
+                    onClickLabel = Strings.composerTurnStatsAction(),
                     onClick = onClick,
                 )
                 .padding(horizontal = 6.dp),
@@ -210,7 +210,6 @@ private fun TurnStatsPopoverContent(
     onOpenUsage: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    val ink = rememberWorkInk()
     val turn = data.turn
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -256,11 +255,9 @@ private fun TurnStatsPopoverContent(
             )
         }
     }
-    Box(
-        Modifier.fillMaxWidth()
-            .padding(top = 8.dp, bottom = 10.dp)
-            .height(0.5.dp)
-            .background(ink.border),
+    HorizontalDivider(
+        modifier = Modifier.padding(top = 8.dp, bottom = 10.dp),
+        thickness = GlassPopupDefaults.DividerThickness,
     )
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         val hasStructured =
@@ -271,7 +268,7 @@ private fun TurnStatsPopoverContent(
                     turn.cost.isNotEmpty())
         if (hasStructured) {
             if (turn.duration.isNotEmpty()) {
-                StatLine(Strings.tasksElapsedTook(), turn.duration)
+                StatLine(Strings.composerTurnDuration(), turn.duration)
             }
             if (turn.ttft.isNotEmpty()) {
                 StatLine(Strings.composerTTFT(), turn.ttft)
@@ -295,23 +292,22 @@ private fun TurnStatsPopoverContent(
             )
         }
     }
-    Box(
-        Modifier.fillMaxWidth()
-            .padding(top = 10.dp, bottom = 8.dp)
-            .height(0.5.dp)
-            .background(ink.border),
+    HorizontalDivider(
+        modifier = Modifier.padding(top = 10.dp, bottom = 4.dp),
+        thickness = GlassPopupDefaults.DividerThickness,
     )
     Row(
         modifier =
             Modifier.fillMaxWidth()
+                .heightIn(min = 36.dp)
                 .clip(TurnStatsShape)
                 .clickable(role = Role.Button, onClick = onOpenUsage)
-                .padding(vertical = 2.dp),
+                .padding(horizontal = 4.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Text(
-            text = Strings.composerTotals(),
+            text = Strings.composerViewAllUsage(),
             style =
                 MiuixTheme.textStyles.footnote1.copy(
                     fontSize = 12.sp,
@@ -321,9 +317,9 @@ private fun TurnStatsPopoverContent(
             maxLines = 1,
         )
         Icon(
-            imageVector = MiuixSymbolIcons.Forward,
+            imageVector = MiuixSymbolIcons.ChevronForward,
             contentDescription = null,
-            modifier = Modifier.size(13.dp),
+            modifier = Modifier.size(15.dp),
             tint = colors.primary,
         )
     }
@@ -561,13 +557,23 @@ fun TurnActionRow(
     conversation: Conversation,
     actions: MessageActions,
     onOpenUsage: () -> Unit,
+    bottomMarginPx: () -> Int = { 0 },
 ) {
     if (itemId !in turns.byLast) return
     val inset = LocalChatItemInsets.current.text
     val statsData = rememberTurnStatsData(itemId, turns, conversation)
     ChatActionBar(
         modifier = Modifier.padding(start = inset, end = inset, top = 2.dp, bottom = 4.dp),
-        trailing = statsData?.let { { TurnStatsButton(data = it, onOpenUsage = onOpenUsage) } },
+        trailing =
+            statsData?.let {
+                {
+                    TurnStatsButton(
+                        data = it,
+                        onOpenUsage = onOpenUsage,
+                        bottomMarginPx = bottomMarginPx,
+                    )
+                }
+            },
     ) {
         TurnActionButtons(itemId, turns, conversation, actions)
     }

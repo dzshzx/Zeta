@@ -580,6 +580,7 @@ private fun ConversationMessagesLayer(
         bottomInsetPx = { bottomBarHeightPx },
         onJump = follow::pause,
     )
+    val currentBottomBarHeightPx = rememberUpdatedState(bottomBarHeightPx)
     val rows =
         remember(
             conversation,
@@ -600,6 +601,7 @@ private fun ConversationMessagesLayer(
                 markdownCache,
                 openSubagent,
                 openUsage,
+                bottomBarHeightPx = { currentBottomBarHeightPx.value },
             )
         }
     if (!showEmpty) {

@@ -768,8 +768,8 @@ object ZetaIcons {
         }
     }
 
-    /** 上下文压缩：上下向中线收拢的双向箭头。 */
-    val Compress: ImageVector by lazy {
+    /** 上下文压缩：上下向中线收拢的双向箭头（区别于归档包图标 `MiuixSymbolIcons.Compress`）。 */
+    val CompactContext: ImageVector by lazy {
         icon {
             line(
                 "M4.5 12h15M12 3.2v5.4M9.3 6.1 12 8.6l2.7-2.5M12 20.8v-5.4M9.3 17.9 12 15.4l2.7 2.5",

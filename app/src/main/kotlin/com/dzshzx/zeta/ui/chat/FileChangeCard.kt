@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.ui.chat
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -10,7 +9,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -50,18 +48,16 @@ import com.dzshzx.zeta.core.FileDiff
 import com.dzshzx.zeta.core.ImageRef
 import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.FoldEnter
-import com.dzshzx.zeta.ui.components.FoldExit
 import com.dzshzx.zeta.ui.components.LocalWrapLines
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.SelectableText
+import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.diffAdded
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import com.dzshzx.zeta.ui.components.isDark
-import com.dzshzx.zeta.ui.components.miuix.Chevron
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
 import com.dzshzx.zeta.ui.components.miuix.FoldBlock
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
@@ -81,7 +77,9 @@ import com.dzshzx.zeta.ui.components.miuix.pageBlock
 import com.dzshzx.zeta.ui.components.miuix.rememberCopiedFeedback
 import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
 import com.dzshzx.zeta.ui.components.monoTextStyle
+import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.success
+import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -217,7 +215,8 @@ private fun DiffCopyContentButton(
     val color = if (copied) MiuixTheme.colorScheme.primary else tint
     Row(
         modifier =
-            Modifier.clip(SquircleShape(ZetaCorner.Control))
+            Modifier.heightIn(min = 32.dp)
+                .clip(SquircleShape(ZetaCorner.Control))
                 .clickable(role = Role.Button, onClickLabel = label) {
                     val text = onCopyContent()
                     if (text.isNotEmpty()) {
@@ -225,9 +224,9 @@ private fun DiffCopyContentButton(
                         markCopied()
                     }
                 }
-                .padding(horizontal = 6.dp, vertical = 4.dp),
+                .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Icon(
             imageVector = if (copied) MiuixSymbolIcons.Ok else MiuixSymbolIcons.Copy,
@@ -278,7 +277,6 @@ internal fun FileEditStepRow(
     ) {
         FileChangeCard(
             diff = diff,
-            header = false,
             images = step.images,
             stepId = step.id,
             running = step.running,
@@ -300,12 +298,11 @@ internal fun ChangeCounts(added: Int, removed: Int, modifier: Modifier = Modifie
 
 /**
  * 一处文件改动的红绿对比：行号、增删记号、内容；长的只露头尾几行（[previewHunks]），点「查看全部」进整页（[DiffPreviewPage]），没有整页可用的地方（数字助理浮窗）在原位展开。
- * [header] 时是工作组折叠时露出的卡片：顶上一行文件名和增删行数， 点它展开或收起对比，默认收成这一行；不带 [header] 的在时间线里，标题行已经管着收起展开。
+ * 放在时间线步骤详情内，外层标题行已管着收起展开。
  */
 @Composable
 fun FileChangeCard(
     diff: FileDiff,
-    header: Boolean,
     modifier: Modifier = Modifier,
     images: List<ImageRef> = emptyList(),
     stepId: String = "",
@@ -313,7 +310,6 @@ fun FileChangeCard(
     detailVer: String = "",
 ) {
     val saveKey = stepId.ifEmpty { "${diff.path}:${diff.lineCount}:${diff.added}" }
-    var open by rememberSaveable(saveKey, header) { mutableStateOf(!header) }
     // 提升到 FileChangeCard 层保存，避免延迟对比重拉期间短暂切到 DeferredDiffNote 时卸载 ChangeBody 重置展开态。
     var expanded by rememberSaveable(saveKey) { mutableStateOf(false) }
     val resolved =
@@ -321,7 +317,7 @@ fun FileChangeCard(
             stepId = stepId,
             diff = diff,
             running = running,
-            load = open,
+            load = true,
             detailVer = detailVer,
         )
     val copyKey = resolved.diff.hunks
@@ -330,82 +326,35 @@ fun FileChangeCard(
             if (resolved.diff.hunks.any { it.lines.isNotEmpty() }) ({ diffCopyText(resolved.diff) })
             else null
         }
-    val copyTrailing: (@Composable () -> Unit)? = onCopyContent?.let { copy ->
-        {
-            DiffCopyContentButton(
-                onCopyContent = copy,
-                copyKey = copyKey,
-                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
+    val copyTrailing: (@Composable () -> Unit)? =
+        remember(onCopyContent, copyKey) {
+            onCopyContent?.let { copy ->
+                {
+                    DiffCopyContentButton(
+                        onCopyContent = copy,
+                        copyKey = copyKey,
+                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                }
+            }
         }
-    }
     Column(
         modifier = modifier.fillMaxWidth().pageBlock(),
     ) {
-        FileChangeCardTop(
-            resolved.diff,
-            header,
-            open,
+        FilePathBar(
+            path = resolved.diff.path,
+            label = kindLabel(resolved.diff),
+            showCopyPath = copyTrailing == null,
             trailing = copyTrailing,
-        ) {
-            open = !open
-        }
-        AnimatedVisibility(visible = open, enter = FoldEnter, exit = FoldExit) {
-            FileChangeCardBody(
+        )
+        if (resolved.diff.deferred) {
+            DeferredDiffNote(loading = resolved.loading)
+        } else {
+            ChangeBody(
                 resolved.diff,
-                header,
-                images,
                 expanded = expanded,
                 onToggleExpanded = { expanded = !expanded },
-                loading = resolved.loading,
-                trailing = copyTrailing,
             )
-        }
-    }
-}
-
-@Composable
-private fun FileChangeCardTop(
-    diff: FileDiff,
-    header: Boolean,
-    open: Boolean,
-    trailing: (@Composable () -> Unit)?,
-    onToggle: () -> Unit,
-) {
-    if (header) FileChangeHeader(diff, open, onToggle)
-    else {
-        FilePathBar(
-            path = diff.path,
-            label = kindLabel(diff),
-            showCopyPath = trailing == null,
-            trailing = trailing,
-        )
-    }
-}
-
-@Composable
-private fun FileChangeCardBody(
-    diff: FileDiff,
-    header: Boolean,
-    images: List<ImageRef>,
-    expanded: Boolean,
-    onToggleExpanded: () -> Unit,
-    loading: Boolean = false,
-    trailing: (@Composable () -> Unit)? = null,
-) {
-    Column {
-        if (header) {
-            WorkCardDivider()
-            FilePathBar(
-                path = diff.path,
-                showCopyPath = trailing == null,
-                trailing = trailing,
-            )
-        }
-        if (diff.deferred) {
-            DeferredDiffNote(loading = loading)
-        } else {
-            ChangeBody(diff, expanded, onToggleExpanded)
         }
         images.forEach { ChatImage(it) }
     }
@@ -433,9 +382,7 @@ private fun ChangeBody(diff: FileDiff, expanded: Boolean, onToggleExpanded: () -
     val numberWidth = remember(diff) { numberWidth(diff) }
     val showAll = { if (page != null) page.openDiff = diff else onToggleExpanded() }
     if (diff.hunks.isEmpty()) NoLinesNote(diff)
-    // 紧凑预览态默认单行横滑不折行，原位全量展开与整页 DiffPreviewPage 仍遵循 LocalWrapLines。
-    val wrap = inPlace && LocalWrapLines.current
-    HunkList(preview, diff.numbered, numberWidth, palette, wrap, showAll)
+    HunkList(preview, diff.numbered, numberWidth, palette, showAll)
     val hidden = diff.lineCount - MaxShownLines
     if (long) {
         WorkCardDivider()
@@ -464,12 +411,13 @@ private fun DiffCardFooter(omitted: Int, opensPage: Boolean, onClick: () -> Unit
     Row(
         modifier =
             Modifier.fillMaxWidth()
+                .heightIn(min = 40.dp)
                 .clickable(
                     role = Role.Button,
                     onClickLabel = if (opensPage) null else Strings.chatExpand(),
                     onClick = onClick,
                 )
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .padding(horizontal = 10.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -498,9 +446,9 @@ private fun DiffCardFooter(omitted: Int, opensPage: Boolean, onClick: () -> Unit
             )
         }
         Icon(
-            imageVector = if (opensPage) MiuixSymbolIcons.Forward else ZetaIcons.ChevronDown,
+            imageVector = if (opensPage) MiuixSymbolIcons.ChevronForward else ZetaIcons.ChevronDown,
             contentDescription = null,
-            modifier = Modifier.size(if (opensPage) 13.dp else 17.dp),
+            modifier = Modifier.size(if (opensPage) 15.dp else 17.dp),
             tint = colors.onSurfaceVariantSummary,
         )
     }
@@ -515,8 +463,8 @@ internal fun TruncatedNote() {
 }
 
 @Composable
-fun WorkCardDivider() {
-    Box(Modifier.fillMaxWidth().height(0.5.dp).background(rememberWorkInk().border))
+private fun WorkCardDivider() {
+    HorizontalDivider(thickness = 0.5.dp, color = rememberWorkInk().border)
 }
 
 @Composable
@@ -533,14 +481,13 @@ private fun HunkList(
     numbered: Boolean,
     numberWidth: Int,
     palette: DiffPalette,
-    wrap: Boolean,
     onShowAll: () -> Unit,
 ) {
     TextSelectionContainer(Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
             preview.head.forEachIndexed { index, hunk ->
                 if (index > 0) HunkGap(palette)
-                HunkText(hunk.lines, numbered, numberWidth, palette, wrap)
+                HunkText(hunk.lines, numbered, numberWidth, palette)
             }
             if (preview.omitted > 0) {
                 HunkGap(
@@ -554,62 +501,8 @@ private fun HunkList(
             }
             preview.tail.forEachIndexed { index, hunk ->
                 if (index > 0) HunkGap(palette)
-                HunkText(hunk.lines, numbered, numberWidth, palette, wrap)
+                HunkText(hunk.lines, numbered, numberWidth, palette)
             }
-        }
-    }
-}
-
-@Composable
-private fun FileChangeHeader(diff: FileDiff, open: Boolean, onToggle: () -> Unit) {
-    val colors = MiuixTheme.colorScheme
-    CopyPathMenu(path = diff.path) {
-        Row(
-            modifier =
-                Modifier.fillMaxWidth()
-                    .clickable(
-                        onClickLabel = if (open) Strings.chatCollapse() else Strings.chatExpand(),
-                        onClick = onToggle,
-                    )
-                    .padding(start = 10.dp, end = 10.dp, top = 7.dp, bottom = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = MiuixSymbolIcons.Edit,
-                contentDescription = null,
-                modifier = Modifier.size(14.dp),
-                tint = rememberWorkInk().icon,
-            )
-            Spacer(Modifier.width(7.dp))
-            Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = diff.path.substringAfterLast('/'),
-                    style =
-                        MiuixTheme.textStyles.body2.copy(
-                            fontSize = 13.sp,
-                            fontWeight = ZetaFontWeight.ItemTitle,
-                        ),
-                    color = colors.onBackground.copy(alpha = 0.86f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                kindLabel(diff)?.let { label ->
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        label,
-                        style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp),
-                        color = colors.onSurfaceVariantSummary,
-                        maxLines = 1,
-                    )
-                }
-            }
-            Spacer(Modifier.width(8.dp))
-            ChangeCounts(diff.added, diff.removed)
-            Chevron(open)
         }
     }
 }
@@ -661,10 +554,9 @@ private fun HunkText(
     numbered: Boolean,
     numberWidth: Int,
     palette: DiffPalette,
-    wrap: Boolean,
 ) {
     val style = rememberDiffTextStyle()
-    if (wrap) {
+    if (LocalWrapLines.current) {
         Column(modifier = Modifier.fillMaxWidth()) {
             lines.forEach { DiffLineRow(it, numbered, numberWidth, palette, style) }
         }
@@ -856,7 +748,7 @@ internal class DiffPalette(
 internal fun rememberDiffPalette(): DiffPalette {
     val dark = MiuixTheme.colorScheme.isDark
     val ink = MiuixTheme.colorScheme.onBackground
-    val error = MiuixTheme.colorScheme.error
+    val error = statusTextColor(StatusTone.Error)
     val success = MiuixTheme.colorScheme.success
     val added = MiuixTheme.colorScheme.diffAdded
     return remember(dark, ink, error, success, added) {

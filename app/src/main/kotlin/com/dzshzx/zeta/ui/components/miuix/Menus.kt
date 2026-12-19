@@ -133,7 +133,9 @@ fun BoxScope.AnchoredMenu(
 
 /**
  * 挂在旁边元素上的玻璃弹出卡片（与 [AnchoredMenu] 共用 `GlassTransformPopup` + [ClearGlass.popupVisuals]
- * 的圆角、描边、投影与变形动效）。放进同一个 Box：`Box { 元素; AnchoredCardPopup(show, onDismiss) { 内容 } }`。
+ * 的圆角、描边、投影与变形动效）。放进同一个 Box：`Box { 元素; AnchoredCardPopup(show, onDismiss) { 内容 } }`。 内部经
+ * [OnGlassPanel] 标记玻璃面板上下文，并由 [bottomMarginPx] 避让底部浮岛。仅限 Miuix `Scaffold` 内部使用
+ * （`renderInRootScaffold = true`），悬浮窗等无 `Scaffold` 宿主不可直接调用。
  */
 @Composable
 fun BoxScope.AnchoredCardPopup(
@@ -142,18 +144,55 @@ fun BoxScope.AnchoredCardPopup(
     anchorCorner: Dp = MenuAnchorCorner,
     minWidth: Dp = 248.dp,
     maxWidth: Dp = 316.dp,
+    maxHeight: Dp = 416.dp,
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    horizontalAlignment: Alignment.Horizontal = Alignment.CenterHorizontally,
+    bottomMarginPx: () -> Int = { 0 },
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val glass = rememberGlassPopupAnchor()
     Box(Modifier.matchParentSize().glassPopupAnchor(glass, anchorCorner))
+    ScaffoldPopupHost(show = show, bottomReservedPx = bottomMarginPx) { visible ->
+        val sizing =
+            remember(minWidth, maxWidth, maxHeight) {
+                GlassPopupSizing(minWidth = minWidth, maxWidth = maxWidth, maxHeight = maxHeight)
+            }
+        GlassTransformPopup(
+            show = visible,
+            onDismissRequest = onDismiss,
+            anchor = glass,
+            backdrop = null,
+            anchorContent = {},
+            visuals = ClearGlass.popupVisuals(),
+            sizing = sizing,
+            contentPadding = contentPadding,
+            horizontalAlignment = horizontalAlignment,
+        ) {
+            OnGlassPanel { content() }
+        }
+    }
+}
+
+/** 承载根 `Scaffold` 玻璃弹层的公共宿主：统一挂载/退出延时（[MENU_EXIT_MILLIS]）、首帧展开动画过渡与键盘/底部浮岛避让。 */
+@Composable
+private fun ScaffoldPopupHost(
+    show: Boolean,
+    bottomReservedPx: () -> Int = { 0 },
+    onBeforeExit: () -> Unit = {},
+    onExitFinished: () -> Unit = {},
+    content: @Composable BoxScope.(visible: Boolean) -> Unit,
+) {
     val mounted = remember { mutableStateOf(show) }
     if (show) mounted.value = true
     if (!mounted.value) return
+    val onBeforeExitLatest by rememberUpdatedState(onBeforeExit)
+    val onExitFinishedLatest by rememberUpdatedState(onExitFinished)
     LaunchedEffect(show) {
         if (!show) {
+            onBeforeExitLatest()
             scaledDelay(MENU_EXIT_MILLIS)
             mounted.value = false
+            onExitFinishedLatest()
         }
     }
     PopupLayout(
@@ -164,25 +203,20 @@ fun BoxScope.AnchoredCardPopup(
         enableBackHandler = false,
         renderInRootScaffold = true,
     ) {
+        // Miuix 的弹层只避开状态栏和导航栏，不避开输入法，但会把菜单收在宿主里：
+        // 宿主底下让出键盘的高度，键盘升起时菜单就往上弹，不被盖住（MenuPopupImeTest）。
+        // 用 imePadding 不手算：设置类页面的最外层 Scaffold 已经让出过键盘（MiuixPage），这里只补还没让出的那部分
+        // 弹出动画要看到 show 从假变真：Miuix 的 GlassPopup 用 animateFloatAsState，初值就是它第一次组合时的目标值，而这块内容由最外层
+        // Scaffold 在打开之后才组合，直接传 show 就没有弹出动画（收起时有）。所以先按收着组合，下一帧再打开。
+        // GlassPopup 的进度改成从 0 起步、或首次组合就打开也有弹出动画后，删掉 entered
         var entered by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { entered = true }
-        val sizing =
-            remember(minWidth, maxWidth) {
-                GlassPopupSizing(minWidth = minWidth, maxWidth = maxWidth)
-            }
-        Box(Modifier.fillMaxSize().imePadding()) {
-            GlassTransformPopup(
-                show = show && entered,
-                onDismissRequest = onDismiss,
-                anchor = glass,
-                backdrop = null,
-                anchorContent = {},
-                visuals = ClearGlass.popupVisuals(),
-                sizing = sizing,
-                contentPadding = contentPadding,
-                horizontalAlignment = Alignment.CenterHorizontally,
-                content = content,
-            )
+        val density = LocalDensity.current
+        val imeBottomPx = WindowInsets.ime.getBottom(density)
+        val extraBottom =
+            with(density) { (bottomReservedPx() - imeBottomPx).coerceAtLeast(0).toDp() }
+        Box(Modifier.fillMaxSize().imePadding().padding(bottom = extraBottom)) {
+            content(show && entered)
         }
     }
 }
@@ -316,88 +350,64 @@ private fun MenuPopup(
             content: @Composable ColumnScope.() -> Unit,
         ) -> Unit,
 ) {
-    val mounted = remember { mutableStateOf(show) }
-    if (show) mounted.value = true
-    if (!mounted.value) return
     val groups = remember(entries) { entries.nonEmpty() }
     val onClosed by rememberUpdatedState(onDismissFinished)
     var child by remember { mutableStateOf<MenuItem?>(null) }
     var childOpen by remember { mutableStateOf(false) }
     var childBounds by remember { mutableStateOf(Rect.Zero) }
     var primaryWidth by remember { mutableStateOf(0.dp) }
-    LaunchedEffect(show) {
-        if (!show) {
-            childOpen = false
-            scaledDelay(MENU_EXIT_MILLIS)
-            child = null
-            mounted.value = false
-            onClosed()
-        }
-    }
     val headerArrow = CascadingPopupDefaults.arrowRotation(LocalLayoutDirection.current)
     val pick: (MenuItem) -> Unit = { item ->
         onPicked()
         item.onClick?.invoke()
         onDismiss()
     }
-    PopupLayout(
-        visible = mounted,
-        enterTransition = EnterTransition.None,
-        exitTransition = ExitTransition.None,
-        enableWindowDim = false,
-        enableBackHandler = false,
-        renderInRootScaffold = true,
-    ) {
-        // Miuix 的弹层只避开状态栏和导航栏，不避开输入法，但会把菜单收在宿主里：
-        // 宿主底下让出键盘的高度，键盘升起时菜单就往上弹，不被盖住（MenuPopupImeTest）。
-        // 用 imePadding 不手算：设置类页面的最外层 Scaffold 已经让出过键盘（MiuixPage），这里只补还没让出的那部分
-        // 弹出动画要看到 show 从假变真：Miuix 的 GlassPopup 用 animateFloatAsState，初值就是它第一次组合时的目标值，而这块内容由最外层
-        // Scaffold 在打开之后才组合，直接传 show 就没有弹出动画（收起时有）。所以先按收着组合，下一帧再打开。
-        // GlassPopup 的进度改成从 0 起步、或首次组合就打开也有弹出动画后，删掉 entered
-        var entered by remember { mutableStateOf(false) }
-        LaunchedEffect(Unit) { entered = true }
+    ScaffoldPopupHost(
+        show = show,
+        bottomReservedPx = bottomReservedPx,
+        onBeforeExit = { childOpen = false },
+        onExitFinished = {
+            child = null
+            onClosed()
+        },
+    ) { visible ->
         val density = LocalDensity.current
-        val imeBottomPx = WindowInsets.ime.getBottom(density)
-        val extraBottom =
-            with(density) { (bottomReservedPx() - imeBottomPx).coerceAtLeast(0).toDp() }
-        Box(Modifier.fillMaxSize().imePadding().padding(bottom = extraBottom)) {
-            primary(show && entered, show && childOpen) {
-                // 全部包成一列：Miuix 的玻璃菜单估算高度时只量前 8 个子项，多出来的要滚动才看得到，逐行放的话七项加一条分隔线就把删除挤进了滚动区。
-                // 量的是撑满面板的这一列，给二级菜单定最小宽度
-                Column(
-                    Modifier.fillMaxWidth().onSizeChanged {
-                        primaryWidth = with(density) { it.width.toDp() }
-                    },
-                ) {
-                    MenuRows(groups, onPick = pick) { item, rowBounds ->
-                        child = item
-                        childBounds = rowBounds
-                        childOpen = true
-                    }
+        primary(visible, visible && childOpen) {
+            // 全部包成一列：Miuix 的玻璃菜单估算高度时只量前 8 个子项，多出来的要滚动才看得到，逐行放的话七项加一条分隔线就把删除挤进了滚动区。
+            // 量的是撑满面板的这一列，给二级菜单定最小宽度
+            Column(
+                Modifier.fillMaxWidth().onSizeChanged {
+                    primaryWidth = with(density) { it.width.toDp() }
+                },
+            ) {
+                MenuRows(groups, onPick = pick) { item, rowBounds ->
+                    child = item
+                    childBounds = rowBounds
+                    childOpen = true
                 }
             }
-            val secondarySizing =
-                remember(primaryWidth) {
-                    MenuSizing.copy(minWidth = maxOf(MenuSizing.minWidth, primaryWidth))
-                }
-            GlassSecondaryPopup(
-                show = show && childOpen,
-                onDismissRequest = { childOpen = false },
-                anchorBounds = childBounds,
-                backdrop = null,
-                materialAnchor = null,
-                visuals = ClearGlass.secondaryPopupVisuals(),
-                sizing = secondarySizing,
-                onDismissFinished = { if (!childOpen) child = null },
-            ) {
-                child?.let { parent ->
-                    SecondaryMenuItems(
-                        parent = parent,
-                        headerArrow = headerArrow,
-                        onBack = { childOpen = false },
-                        onPick = pick,
-                    )
-                }
+        }
+        val secondarySizing =
+            remember(primaryWidth) {
+                MenuSizing.copy(minWidth = maxOf(MenuSizing.minWidth, primaryWidth))
+            }
+        GlassSecondaryPopup(
+            show = visible && childOpen,
+            onDismissRequest = { childOpen = false },
+            anchorBounds = childBounds,
+            backdrop = null,
+            materialAnchor = null,
+            visuals = ClearGlass.secondaryPopupVisuals(),
+            sizing = secondarySizing,
+            onDismissFinished = { if (!childOpen) child = null },
+        ) {
+            child?.let { parent ->
+                SecondaryMenuItems(
+                    parent = parent,
+                    headerArrow = headerArrow,
+                    onBack = { childOpen = false },
+                    onPick = pick,
+                )
             }
         }
     }

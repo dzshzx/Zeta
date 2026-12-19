@@ -1,11 +1,8 @@
 package com.dzshzx.zeta.ui.components.miuix
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -15,7 +12,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.isSpecified
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.safeCut
@@ -26,7 +22,7 @@ import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import com.dzshzx.zeta.ui.components.mono
 import com.dzshzx.zeta.ui.components.overflowFade
-import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val MonoBlockMaxHeight = 260.dp
@@ -93,29 +89,17 @@ fun MonoBlock(
                         ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (onPage) {
-                    Text(
-                        text = title,
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = colors.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                } else {
-                    SmallNote(title, modifier = Modifier.weight(1f))
-                }
+                SmallNote(title, maxLines = 1, modifier = Modifier.weight(1f))
                 CopyIconButton(
                     text = text,
                     size = if (onPage) IconButtonSize.Mini else IconButtonSize.Small,
                     tint = colors.onSurfaceVariantSummary,
                 )
             }
-            Box(
-                Modifier.fillMaxWidth()
-                    .padding(horizontal = horizontalPad)
-                    .height(0.5.dp)
-                    .background(rememberWorkInk().border),
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = horizontalPad),
+                thickness = 0.5.dp,
+                color = rememberWorkInk().border,
             )
         }
         ProvideSelectionScrollViewport(
