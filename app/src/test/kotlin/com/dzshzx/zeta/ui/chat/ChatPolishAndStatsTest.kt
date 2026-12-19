@@ -139,18 +139,38 @@ class ChatPolishAndStatsTest : ComposeUiTest() {
     private fun assertFoldHeaderContrast(dark: Boolean) {
         compose.setContent {
             ZetaTheme(darkTheme = dark) {
-                FoldHeaderRow(
-                    icon = MiuixSymbolIcons.Edit,
-                    title = "MainTitle-$dark",
-                    hint = "SubHint-$dark",
-                    expanded = false,
-                    onClick = {},
-                    level = FoldHeaderLevel.Step,
-                )
+                Column {
+                    FoldHeaderRow(
+                        icon = MiuixSymbolIcons.Edit,
+                        title = "MainTitle-$dark",
+                        hint = "SubHint-$dark",
+                        expanded = false,
+                        onClick = {},
+                        level = FoldHeaderLevel.Step,
+                    )
+                    FoldHeaderRow(
+                        icon = MiuixSymbolIcons.Edit,
+                        title = "ActiveTitle-$dark",
+                        hint = "ActiveHint-$dark",
+                        expanded = false,
+                        onClick = {},
+                        level = FoldHeaderLevel.Step,
+                        active = true,
+                    )
+                }
             }
         }
         val titleColor = resolvedTextColor("MainTitle-$dark")
         val hintColor = resolvedTextColor("SubHint-$dark")
+        val activeTitleColor = resolvedTextColor("ActiveTitle-$dark")
+        assertTrue(
+            "dark=$dark 已完成主标题应保持退后柔灰 ($titleColor)",
+            titleColor.alpha < 0.65f,
+        )
+        assertTrue(
+            "dark=$dark 运行中主标题对比度应高于已完成主标题 ($activeTitleColor vs $titleColor)",
+            activeTitleColor.alpha > titleColor.alpha,
+        )
         assertTrue(
             "dark=$dark 主标题透明度应高于副标题 ($titleColor vs $hintColor)",
             titleColor.alpha > hintColor.alpha,
@@ -191,6 +211,7 @@ class ChatPolishAndStatsTest : ComposeUiTest() {
                 .label
         assertEquals(Strings.chatExpand(), footerClickLabel)
 
+        compose.onNodeWithContentDescription(Strings.chatCopyFilePath()).assertDoesNotExist()
         compose.onNodeWithText(Strings.chatCopyDiffContent()).performClick()
         val copied = clipboard.primaryClip?.getItemAt(0)?.text?.toString()
         assertEquals(diffCopyText(diff), copied)
@@ -500,6 +521,78 @@ class ChatPolishAndStatsTest : ComposeUiTest() {
         compose.onNodeWithText(Strings.chatExitCode(7)).assertDoesNotExist()
         compose.onNodeWithText("1.2 秒 · 42 tok/s").performClick()
         assertTrue("点击统计胶囊应触发回调", clicked)
+    }
+
+    @Test
+    fun mergedRunningAndFailedGroupListsAllStepsWithoutTruncation() {
+        val steps =
+            listOf(
+                ToolStep(
+                    id = "r1",
+                    name = "Read",
+                    input = null,
+                    status = ToolStatus.Success,
+                    result = "ok1",
+                    look =
+                        ToolLook(icon = "file", title = "读取 a.kt", path = "/w/a.kt", act = "read"),
+                ),
+                ToolStep(
+                    id = "r2",
+                    name = "Read",
+                    input = null,
+                    status = ToolStatus.Failed,
+                    result = "missing",
+                    look =
+                        ToolLook(icon = "file", title = "读取 b.kt", path = "/w/b.kt", act = "read"),
+                ),
+                ToolStep(
+                    id = "r3",
+                    name = "Read",
+                    input = null,
+                    status = ToolStatus.Success,
+                    result = "ok3",
+                    look =
+                        ToolLook(icon = "file", title = "读取 c.kt", path = "/w/c.kt", act = "read"),
+                ),
+                ToolStep(
+                    id = "r4",
+                    name = "Read",
+                    input = null,
+                    status = ToolStatus.Success,
+                    result = "ok4",
+                    look =
+                        ToolLook(icon = "file", title = "读取 d.kt", path = "/w/d.kt", act = "read"),
+                ),
+                ToolStep(
+                    id = "r5",
+                    name = "Read",
+                    input = null,
+                    status = ToolStatus.Running,
+                    result = null,
+                    look =
+                        ToolLook(icon = "file", title = "读取 e.kt", path = "/w/e.kt", act = "read"),
+                ),
+            )
+        compose.setContent {
+            ZetaTheme(darkTheme = false) {
+                WorkTimeline(
+                    steps = steps,
+                    folds = rememberWorkFolds("w-merge"),
+                    onOpenSubagent = null,
+                    liveThinkingText = null,
+                    live = true,
+                )
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("读取 5 个文件").assertIsDisplayed()
+        compose.onNodeWithText("读取 e.kt").assertIsDisplayed()
+        compose.onNodeWithText("读取 5 个文件").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("a.kt").assertIsDisplayed()
+        compose.onNodeWithText("b.kt").assertIsDisplayed()
+        compose.onNodeWithText("e.kt").assertIsDisplayed()
+        compose.onNodeWithText(Strings.chatMoreSteps(2)).assertDoesNotExist()
     }
 
     private fun resolvedTextColor(text: String) =

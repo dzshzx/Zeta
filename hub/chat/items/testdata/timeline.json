@@ -19,8 +19,8 @@
       ]
     },
     {
-      "name": "失败、在跑、带图、子代理、还在输出的单独成行",
-      "summary": "调用 7 个工具 · 1 个失败", "summary_en": "Used 7 tools · 1 failed",
+      "name": "运行中、失败与实时输出同类别合并，带图与子代理保持独立",
+      "summary": "调用 8 个工具 · 1 个失败", "summary_en": "Used 8 tools · 1 failed",
       "steps": [
         {"kind": "tool", "id": "c1", "status": "success", "act": "run"},
         {"kind": "tool", "id": "c2", "status": "success", "act": "run"},
@@ -28,15 +28,14 @@
         {"kind": "tool", "id": "c4", "status": "success", "act": "run", "live_output": true},
         {"kind": "tool", "id": "p1", "status": "success", "act": "screen", "images": [{"kind": "inline", "key": "k"}]},
         {"kind": "tool", "id": "p2", "status": "success", "act": "screen", "subagent": true},
-        {"kind": "tool", "id": "c5", "status": "running", "act": "run"}
+        {"kind": "tool", "id": "c5", "status": "running", "act": "run"},
+        {"kind": "tool", "id": "c6", "status": "running", "act": "run"}
       ],
       "rows": [
-        {"ids": ["c1", "c2"], "title": "运行 2 条命令", "title_en": "Ran 2 commands"},
-        {"ids": ["c3"]},
-        {"ids": ["c4"]},
+        {"ids": ["c1", "c2", "c3", "c4"], "title": "运行 4 条命令", "title_en": "Ran 4 commands"},
         {"ids": ["p1"]},
         {"ids": ["p2"]},
-        {"ids": ["c5"]}
+        {"ids": ["c5", "c6"], "title": "运行 2 条命令", "title_en": "Ran 2 commands"}
       ]
     },
     {

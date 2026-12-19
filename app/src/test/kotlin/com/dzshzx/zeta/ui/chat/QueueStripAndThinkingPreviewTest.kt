@@ -166,7 +166,7 @@ class QueueStripAndThinkingPreviewTest : ComposeUiTest() {
     }
 
     @Test
-    fun toolAndCompletedWorkGroupKeepExistingHeaderTextAndShowThinkingPreview() {
+    fun toolAndCompletedWorkGroupShowCleanSingleSummaryLineWhenCollapsed() {
         var toolStatus by mutableStateOf(ToolStatus.Running)
         compose.setContent {
             ZetaTheme {
@@ -198,26 +198,25 @@ class QueueStripAndThinkingPreviewTest : ComposeUiTest() {
         }
         compose.waitForIdle()
         compose.onNodeWithText(Strings.chatWorkRunningStep(1, "读取 ChatItems.kt")).assertExists()
-        compose.onNodeWithText("接下来检查工具调用衔接时的中文摘要露出。").assertExists()
+        compose.onNodeWithText("接下来检查工具调用衔接时的中文摘要露出。").assertDoesNotExist()
 
         toolStatus = ToolStatus.Success
         compose.waitForIdle()
-        compose
-            .onNodeWithText(
-                "${CoreStrings.chatSummaryThinking(1)} · ${CoreStrings.chatSummaryTools(1)}",
-            )
-            .assertExists()
-        compose.onNodeWithText("接下来检查工具调用衔接时的中文摘要露出。").assertExists()
+        val summary = "${CoreStrings.chatSummaryThinking(1)} · ${CoreStrings.chatSummaryTools(1)}"
+        compose.onNodeWithText(summary).assertExists()
+        compose.onNodeWithText("接下来检查工具调用衔接时的中文摘要露出。").assertDoesNotExist()
 
-        // 点击混合工作组的思考预览行，一步展开工作组并直接展开该思考步骤全文。
-        compose.onNodeWithText("接下来检查工具调用衔接时的中文摘要露出。").performClick()
+        // 点击摘要行展开时间轴，再点思考步骤查看全文。
+        compose.onNodeWithText(summary).performClick()
         advanceUi(400)
         compose.onNodeWithText("读取 ChatItems.kt").assertExists()
+        compose.onNodeWithText(Strings.chatThinkingDoneIn(2)).performClick()
+        advanceUi(400)
         compose.onNodeWithText("第一段思考：核对折叠卡片展示边界。", substring = true).assertExists()
     }
 
     @Test
-    fun pureFinishedThinkingShowsExcerptWithTextAndStaysPlainWhenEmpty() {
+    fun pureFinishedThinkingStaysSingleLineWhenCollapsedAndTogglesBody() {
         compose.setContent {
             ZetaTheme {
                 Scaffold {
@@ -228,7 +227,7 @@ class QueueStripAndThinkingPreviewTest : ComposeUiTest() {
                                 listOf(
                                     ThinkingStep(
                                         "th1",
-                                        "## 检查实现\n先核对纯思考卡片折叠后的中文摘要露出，点一下直接展开全文。",
+                                        "## 检查实现\n先核对纯思考卡片折叠后的展示，点一下标题展开全文。",
                                         running = false,
                                         seconds = 5,
                                     ),
@@ -239,18 +238,16 @@ class QueueStripAndThinkingPreviewTest : ComposeUiTest() {
             }
         }
         compose.waitForIdle()
-        val excerpt = "检查实现 先核对纯思考卡片折叠后的中文摘要露出，点一下直接展开全文。"
         compose.onNodeWithText(Strings.chatThinkingDoneIn(5)).assertExists()
-        compose.onNodeWithText(excerpt).assertExists()
-
-        compose.onNodeWithText(excerpt).performClick()
-        advanceUi(400)
-        compose.onNodeWithText(excerpt).assertDoesNotExist()
-        compose.onNodeWithText("先核对纯思考卡片折叠后的中文摘要露出，点一下直接展开全文。", substring = true).assertExists()
+        compose.onNodeWithText("先核对纯思考卡片折叠后的展示，点一下标题展开全文。", substring = true).assertDoesNotExist()
 
         compose.onNodeWithText(Strings.chatThinkingDoneIn(5)).performClick()
         advanceUi(400)
-        compose.onNodeWithText(excerpt).assertExists()
+        compose.onNodeWithText("先核对纯思考卡片折叠后的展示，点一下标题展开全文。", substring = true).assertExists()
+
+        compose.onNodeWithText(Strings.chatThinkingDoneIn(5)).performClick()
+        advanceUi(400)
+        compose.onNodeWithText("先核对纯思考卡片折叠后的展示，点一下标题展开全文。", substring = true).assertDoesNotExist()
     }
 
     @Test

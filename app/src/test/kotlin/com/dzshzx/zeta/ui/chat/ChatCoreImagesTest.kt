@@ -273,7 +273,16 @@ class ChatCoreImagesTest : ComposeUiTest() {
         compose.setContent {
             ProvideAppModules(runtime) {
                 ZetaTheme {
-                    if (preview) CollapsedFileChanges(listOf(step)) {} else WorkStepRow(step, null)
+                    if (preview) {
+                        FileChangeCard(
+                            diff = step.diff!!,
+                            header = true,
+                            images = step.images,
+                            stepId = step.id,
+                        )
+                    } else {
+                        WorkStepRow(step, null)
+                    }
                 }
             }
         }

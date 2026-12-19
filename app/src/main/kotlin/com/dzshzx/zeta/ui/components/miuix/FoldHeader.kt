@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -37,8 +38,12 @@ import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.FoldEnter
 import com.dzshzx.zeta.ui.components.FoldExit
+import com.dzshzx.zeta.ui.components.IndicatorPace
+import com.dzshzx.zeta.ui.components.breathing
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.mono
+import com.dzshzx.zeta.ui.components.pingPong
+import com.dzshzx.zeta.ui.components.rememberIndicatorClock
 import com.dzshzx.zeta.ui.components.sweeping
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -47,9 +52,13 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 class WorkInk(
     val border: Color,
     val muted: Color,
+    val subtle: Color,
     val icon: Color,
     val title: Color,
+    val active: Color,
+    val sweep: Color,
     val rail: Color,
+    val chevron: Color,
 )
 
 @Composable
@@ -61,18 +70,25 @@ fun rememberWorkInk(): WorkInk {
         WorkInk(
             border = ink.copy(alpha = if (dark) 0.10f else 0.065f),
             muted = ink.copy(alpha = if (dark) 0.56f else 0.52f),
-            icon = ink.copy(alpha = if (dark) 0.50f else 0.45f),
+            subtle = ink.copy(alpha = if (dark) 0.40f else 0.38f),
+            icon = ink.copy(alpha = if (dark) 0.46f else 0.40f),
             title = ink.copy(alpha = if (dark) 0.88f else 0.84f),
-            rail = ink.copy(alpha = if (dark) 0.14f else 0.10f),
+            active = ink.copy(alpha = if (dark) 0.72f else 0.68f),
+            sweep = ink,
+            rail = ink.copy(alpha = if (dark) 0.12f else 0.085f),
+            chevron = ink.copy(alpha = if (dark) 0.34f else 0.30f),
         )
     }
 }
 
 private val HaloRadius = 9.dp
+private val BulletSize = 5.dp
+private val BulletGap = 8.dp
 
-/** 步骤一级标题行的图标槽宽（图标居中）和它到文字的距离。 */
+/** 步骤一级标题行的图标槽宽（图标居中）和它到文字的距离；合并组子项的小圆点槽宽由 [NestedBulletGutter] 定。 */
 internal val StepGutter = 18.dp
 internal val StepGutterGap = 8.dp
+internal val NestedBulletGutter = BulletSize + BulletGap
 
 private val StepTextPad = 6.dp
 private val StepTitleLine = 18.sp
@@ -135,6 +151,7 @@ fun FoldHeaderRow(
     modifier: Modifier = Modifier,
     level: FoldHeaderLevel = FoldHeaderLevel.Card,
     active: Boolean = false,
+    fillTitle: Boolean = true,
     onClickLabel: String? = null,
     hint: String = "",
     hintFromEnd: Boolean = false,
@@ -169,50 +186,88 @@ fun FoldHeaderRow(
         if (icon != null) {
             val tint =
                 if (active) MiuixTheme.colorScheme.primary else iconTint.takeOrElse { ink.icon }
-            val ring =
-                if (!halo) Modifier
-                else
-                    Modifier.drawBehind {
-                        drawCircle(tint.copy(alpha = 0.12f), radius = HaloRadius.toPx())
-                    }
             if (step) {
-                Box(
-                    Modifier.align(Alignment.Top).size(StepGutter, stepLineHeight()).then(ring),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(icon, null, Modifier.size(if (halo) 12.dp else 13.5.dp), tint)
-                }
+                StepNodeIcon(icon = icon, tint = tint, halo = halo, pulsing = halo && active)
                 Spacer(Modifier.width(StepGutterGap))
             } else {
                 Icon(icon, null, Modifier.size(15.dp), tint)
                 Spacer(Modifier.width(10.dp))
             }
         } else if (bullet) {
+            val dotTint =
+                if (active) MiuixTheme.colorScheme.primary else iconTint.takeOrElse { ink.icon }
             Box(
                 Modifier.align(Alignment.Top).height(stepLineHeight()),
                 contentAlignment = Alignment.Center,
             ) {
-                Box(Modifier.size(5.dp).background(iconTint.takeOrElse { ink.icon }, CircleShape))
+                Box(
+                    Modifier.size(BulletSize).breathing(active).background(dotTint, CircleShape),
+                )
             }
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(BulletGap))
         }
         val small = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.5.sp, lineHeight = 15.sp)
-        val dark = MiuixTheme.colorScheme.isDark
-        val sweep = MiuixTheme.colorScheme.surface.copy(alpha = if (dark) 0.42f else 0.58f)
+        val titleColor =
+            when {
+                !step -> ink.title
+                active -> ink.active
+                else -> ink.muted
+            }
         FoldHeaderTitle(
             title = title,
             hint = hint,
             hintStyle =
                 (if (hintMono) small.mono(fontSize = 11.sp) else small).copy(
-                    color = hintColor.takeOrElse { ink.muted },
+                    color = hintColor.takeOrElse { ink.subtle },
                 ),
             hintFromEnd = hintFromEnd,
-            color = ink.title,
-            sweepColor = sweep,
+            color = titleColor,
+            sweepColor = ink.sweep,
             active = active,
+            fillTitle = fillTitle,
         )
         trailing?.invoke(this)
-        if (expanded != null) Chevron(expanded, size = level.chevron)
+        if (expanded != null) {
+            if (step) {
+                Chevron(
+                    expanded = expanded,
+                    modifier = Modifier.padding(start = if (fillTitle) 6.dp else 4.dp, end = 4.dp),
+                    size = level.chevron,
+                    tint = ink.chevron,
+                )
+            } else {
+                Chevron(expanded, size = level.chevron)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.StepNodeIcon(
+    icon: ImageVector,
+    tint: Color,
+    halo: Boolean,
+    pulsing: Boolean,
+) {
+    val clock = if (pulsing) rememberIndicatorClock(IndicatorPace.Slow) else null
+    val haloAlpha = if (pulsing) 0.12f else 0.10f
+    val ring =
+        if (!halo) Modifier
+        else
+            Modifier.drawBehind {
+                val pulse = clock?.let { pingPong(it.value, 820, 0.55f, 1f) } ?: 1f
+                drawCircle(tint.copy(alpha = haloAlpha * pulse), radius = HaloRadius.toPx())
+            }
+    val iconModifier =
+        Modifier.size(if (halo) 12.dp else 13.5.dp).let { base ->
+            if (clock == null) base
+            else base.graphicsLayer { alpha = pingPong(clock.value, 820, 0.55f, 1f) }
+        }
+    Box(
+        Modifier.align(Alignment.Top).size(StepGutter, stepLineHeight()).then(ring),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, null, iconModifier, tint)
     }
 }
 
@@ -225,6 +280,7 @@ private fun RowScope.FoldHeaderTitle(
     color: Color,
     sweepColor: Color,
     active: Boolean,
+    fillTitle: Boolean,
 ) {
     val style = MiuixTheme.textStyles.body2.copy(fontSize = 13.5.sp, lineHeight = StepTitleLine)
     if (hint.isEmpty()) {
@@ -234,11 +290,11 @@ private fun RowScope.FoldHeaderTitle(
             color = color,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).sweeping(active, sweepColor),
+            modifier = Modifier.weight(1f, fill = fillTitle).sweeping(active, sweepColor),
         )
         return
     }
-    Column(modifier = Modifier.weight(1f).padding(vertical = StepTextPad)) {
+    Column(modifier = Modifier.weight(1f, fill = fillTitle).padding(vertical = StepTextPad)) {
         Text(
             text = title,
             style = style,
