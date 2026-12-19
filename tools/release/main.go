@@ -8,6 +8,8 @@
 //	    用正式发版密钥加 release/lineage.bin 只签 APK 签名方案 v3，签完核对签名
 //	verify -apk <包> -version X.Y.Z -version-code N
 //	    核对签名、证书、对齐、包名、版本名和 versionCode
+//	check-helpers -apk <包> -msi <桌面版安装包>
+//	    核对两个安装包带的 zeta-helper 逐字节相同（要 msitools 的 msiextract）
 //	package -apk <签好的包> -msi <桌面版安装包> -version X.Y.Z -version-code N -commit <提交> -repo <owner/name> -out <空目录>
 //	    核对后写出 Release 的全部资产：APK、桌面版的 MSI、各自的 .sha256 和应用内更新用的 update.json，并写运行摘要
 //	publish -version X.Y.Z -assets <package 的输出目录>
@@ -35,6 +37,7 @@ func main() {
 		"next-version":   runNextVersion,
 		"sign":           runSign,
 		"verify":         runVerify,
+		"check-helpers":  runCheckHelpers,
 		"package":        runPackage,
 		"publish":        runPublish,
 		"check-download": runCheckDownload,
@@ -50,7 +53,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: release next-version|sign|verify|package|publish|check-download [flags]")
+	fmt.Fprintln(os.Stderr, "usage: release next-version|sign|verify|check-helpers|package|publish|check-download [flags]")
 	os.Exit(2)
 }
 
