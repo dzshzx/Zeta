@@ -181,6 +181,7 @@ func (c *Conversation) handle(p *process, e event, lf host.LifecycleFrame, line 
 		if fromSubagent {
 			return false
 		}
+		c.observeDelegatedStreamProgress(e.Event)
 		c.r.ApplyStream(*e.Event, c.deps.now())
 		return true
 	case "assistant":
@@ -191,6 +192,7 @@ func (c *Conversation) handle(p *process, e event, lf host.LifecycleFrame, line 
 		if fromSubagent {
 			return false
 		}
+		c.observeDelegatedAssistantProgress(e.Message)
 		c.r.ApplyAssistantAt(*e.Message, false, c.deps.now())
 		c.swarm.observeAssistant(e.Message)
 		return true
@@ -358,6 +360,7 @@ func (c *Conversation) handleSystem(p *process, e event, lf host.LifecycleFrame,
 		return true
 	case "api_error":
 		c.status = locales.Msg{}
+		c.noteDelegatedProgress()
 		c.addErrorNotice(apiErrorNotice(e))
 		return true
 	case "permission_denied":
@@ -627,6 +630,7 @@ func (c *Conversation) handleUser(e event, lf host.LifecycleFrame, fromSubagent 
 		c.shellIntoContext(e.Message.Content.Text)
 		return true
 	}
+	c.observeDelegatedUserProgress(e.Message)
 	opts := transcript.UserOptions{Result: e.ToolUseResult, At: c.deps.now()}
 	if hasImageRef(e.Message) {
 		// 工具结果里写入磁盘的图只带位置时（Antigravity 的桥给的 agy-media:），同会话记录里读出来的一样按这份记录去取
@@ -1094,7 +1098,11 @@ func (c *Conversation) turnFinished(outcome string) {
 	if c.delegatedTaskID != "" && !c.exitingProcess && c.mgr != nil {
 		round := cmp.Or(c.delegatedTurnRound, c.delegatedRound)
 		gen := cmp.Or(c.delegatedTurnGen, c.delegatedGeneration)
-		c.mgr.onDelegatedChildTurnFinished(c, c.delegatedTaskID, round, gen, outcome, c.delegatedLastAnswerText(), c.usageView().Total.Total())
+		text := c.delegatedLastAnswerText()
+		if outcome == outcomeFailed {
+			text = cmp.Or(c.delegatedLastErrorText(), text)
+		}
+		c.mgr.onDelegatedChildTurnFinished(c, c.delegatedTaskID, round, gen, outcome, text, c.usageView().Total.Total())
 	}
 }
 

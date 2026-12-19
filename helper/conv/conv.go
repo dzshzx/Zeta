@@ -113,6 +113,8 @@ type Conversation struct {
 	delegatedTurnRound     int // 当前正在执行的委派轮次/代次（随 transmit 推进，避免旧轮迟到中断误杀新轮）
 	delegatedTurnGen       int
 	delegatedProfile       *delegatedLaunchProfile
+	delegatedDenial        delegatedDenialState
+	delegatedWaitingDrain  bool                      // 委派子会话主轮已完成但仍在等待嵌套后台子代理排水
 	exitingProcess         bool                      // closeProcess/onExit/handedAway 清理期间避免 turnFinished(interrupted) 与 DelegatedExited 竞态
 	closing                bool                      // sweep 判定 releasable 为真后置位，阻止回收空窗期内被复接拉起新进程
 	leaseCount             int                       // 核心租约计数：>0 时不被 sweep 闲置回收
@@ -236,6 +238,8 @@ type Spec struct {
 	delegatedGeneration    int
 	delegatedTurnRound     int
 	delegatedTurnGen       int
+	delegatedDenial        delegatedDenialState
+	delegatedWaitingDrain  bool
 	leaseCount             int
 	mgr                    *Manager
 	stateRefs              *stateRefCache                                   // 同连接跨对话复用的 conv.state 静态字段缓存
@@ -263,6 +267,8 @@ func New(id string, spec Spec, deps Deps, send Send) *Conversation {
 		delegatedGeneration:    spec.delegatedGeneration,
 		delegatedTurnRound:     spec.delegatedTurnRound,
 		delegatedTurnGen:       spec.delegatedTurnGen,
+		delegatedDenial:        spec.delegatedDenial,
+		delegatedWaitingDrain:  spec.delegatedWaitingDrain,
 		leaseCount:             spec.leaseCount,
 		mgr:                    spec.mgr,
 		stateRefs:              stateRefs, isFenceStale: spec.isFenceStale,

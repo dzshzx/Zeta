@@ -87,6 +87,7 @@ type DelegationTask struct {
 	UpdatedAt      int64             `json:"updated_at,omitempty"`
 	FinishedAt     int64             `json:"finished_at,omitempty"`
 	Rounds         []DelegationRound `json:"rounds,omitempty"`
+	blockedSeq     uint64
 }
 
 // IsActive 报告该任务当前轮次是否仍在执行中或等待审批。

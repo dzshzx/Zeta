@@ -60,13 +60,14 @@ type DelegationCancelRequest struct {
 }
 
 type activeDelegation struct {
-	taskID        string
-	parentSession string
-	childConv     *Conversation
-	round         int
-	generation    int
-	settled       bool
-	timer         *time.Timer
+	taskID           string
+	parentSession    string
+	childConv        *Conversation
+	round            int
+	generation       int
+	settled          bool
+	timer            *time.Timer
+	clearedDenialSeq uint64
 }
 
 type delegatedLaunchProfile struct {
@@ -415,6 +416,8 @@ func (m *Manager) startDelegatedRound(
 		child.delegatedRound = round
 		child.delegatedGeneration = generation
 		child.delegatedProfile = &profile
+		child.delegatedDenial = delegatedDenialState{}
+		child.delegatedWaitingDrain = false
 		child.sandbox = profile.sandbox
 		child.allow.user = false
 		child.modes.user = child.modes.normalize(profile.mode)
@@ -475,6 +478,7 @@ func (m *Manager) startDelegatedRound(
 // stripDelegationTaskInternal 在 store.Get / store.ByParent 已返回的独占克隆副本上原地剥离内部界面种类码。
 func stripDelegationTaskInternal(t DelegationTask) DelegationTask {
 	t.BlockedMsg = nil
+	t.blockedSeq = 0
 	for i := range t.Rounds {
 		t.Rounds[i].BlockedMsg = nil
 	}
@@ -568,6 +572,7 @@ func (m *Manager) FollowupDelegation(req DelegationFollowupRequest) (DelegationT
 		t.DeadlineAt = deadlineAt
 		t.BlockedReason = ""
 		t.BlockedMsg = nil
+		t.blockedSeq = 0
 		t.Error = ""
 		t.FinishedAt = 0
 		t.Rounds = append(t.Rounds, DelegationRound{
@@ -677,9 +682,11 @@ func (m *Manager) onDelegatedChildTurnFinished(c *Conversation, taskID string, r
 	// 若仍有嵌套后台子代理（如 Codex collabAgentToolCall）在跑且并非出错/打断，等待子线程排水后再终态结算
 	if outcome != outcomeFailed && outcome != outcomeInterrupted && outcome != outcomeStopped {
 		if bg := c.activeBackgroundCount(); bg > 0 {
+			c.delegatedWaitingDrain = true
 			return
 		}
 	}
+	c.delegatedWaitingDrain = false
 	execStatus := DelegationExecCompleted
 	errText := ""
 	switch outcome {
@@ -704,9 +711,10 @@ func (m *Manager) checkDelegatedBackgroundDrain(c *Conversation) {
 	var round, gen int
 	var tokens int64
 	_, err := c.Call(func() (any, error) {
-		if c.delegatedTaskID == "" || c.busy || c.activeBackgroundCount() > 0 {
+		if c.delegatedTaskID == "" || !c.delegatedWaitingDrain || c.busy || c.activeBackgroundCount() > 0 {
 			return nil, nil
 		}
+		c.delegatedWaitingDrain = false
 		taskID = c.delegatedTaskID
 		round = cmp.Or(c.delegatedTurnRound, c.delegatedRound)
 		gen = cmp.Or(c.delegatedTurnGen, c.delegatedGeneration)
@@ -742,7 +750,10 @@ func (m *Manager) settleDelegatedRound(taskID string, round, generation int, exe
 		return
 	}
 	// 原子抢占 (taskID, round, generation) 终态：同一轮次只结算一次，迟到的结果或迟到的取消均被忽略
-	var childConv *Conversation
+	var (
+		childConv        *Conversation
+		clearedDenialSeq uint64
+	)
 	m.delegMu.Lock()
 	ad := m.activeDelegations[taskID]
 	if ad != nil && (ad.round != round || ad.generation != generation || ad.settled) {
@@ -751,6 +762,7 @@ func (m *Manager) settleDelegatedRound(taskID string, round, generation int, exe
 	}
 	if ad != nil {
 		ad.settled = true
+		clearedDenialSeq = ad.clearedDenialSeq
 		childConv = ad.childConv
 		if ad.timer != nil {
 			ad.timer.Stop()
@@ -811,6 +823,12 @@ func (m *Manager) settleDelegatedRound(taskID string, round, generation int, exe
 		if tokens > 0 {
 			t.Tokens = tokens
 		}
+		clearBlocked := clearedDenialSeq > 0 && clearedDenialSeq >= t.blockedSeq
+		if clearBlocked {
+			t.blockedSeq = clearedDenialSeq
+			t.BlockedReason = ""
+			t.BlockedMsg = nil
+		}
 		t.FinishedAt = now
 		updateTaskRound(t, round, generation, func(r *DelegationRound) {
 			r.ExecStatus = execStatus
@@ -818,6 +836,10 @@ func (m *Manager) settleDelegatedRound(taskID string, round, generation int, exe
 			r.OutputPath = outPath
 			r.Error = errText
 			r.Tokens = tokens
+			if clearBlocked {
+				r.BlockedReason = ""
+				r.BlockedMsg = nil
+			}
 			r.FinishedAt = now
 		})
 		return nil
@@ -836,6 +858,11 @@ func (m *Manager) settleDelegatedRound(taskID string, round, generation int, exe
 		}
 		if tokens > 0 {
 			updated.Tokens = tokens
+		}
+		if clearedDenialSeq > 0 && clearedDenialSeq >= updated.blockedSeq {
+			updated.blockedSeq = clearedDenialSeq
+			updated.BlockedReason = ""
+			updated.BlockedMsg = nil
 		}
 		updated.FinishedAt = now
 	}
@@ -1019,7 +1046,7 @@ func (idx activeDelegationIndex) match(h Hosted) (DelegationTask, bool) {
 	return DelegationTask{}, false
 }
 
-func applyDelegatedSpec(spec *Spec, task DelegationTask, busy bool) {
+func applyDelegatedSpec(spec *Spec, task DelegationTask, busy bool, tasks int) {
 	spec.delegatedTaskID = task.TaskID
 	spec.delegatedParentSession = task.ParentSession
 	spec.delegatedRound = task.CurrentRound
@@ -1027,6 +1054,11 @@ func applyDelegatedSpec(spec *Spec, task DelegationTask, busy bool) {
 	if busy {
 		spec.delegatedTurnRound = task.CurrentRound
 		spec.delegatedTurnGen = task.Generation
+	} else if tasks > 0 {
+		spec.delegatedWaitingDrain = true
+	}
+	if task.BlockedReason != "" || task.BlockedMsg != nil {
+		spec.delegatedDenial = delegatedDenialState{seq: 1, active: true}
 	}
 	spec.leaseCount = 1
 }
@@ -1111,7 +1143,7 @@ func (m *Manager) adoptDelegatedTasks(hosted []Hosted) {
 					Harness: cmp.Or(h.Harness, task.ChildHarness),
 					attach:  &h,
 				}
-				applyDelegatedSpec(&spec, task, h.Busy)
+				applyDelegatedSpec(&spec, task, h.Busy, h.Tasks)
 				c = m.registerConvLocked(spec)
 			}
 			m.mu.Unlock()
@@ -1119,6 +1151,7 @@ func (m *Manager) adoptDelegatedTasks(hosted []Hosted) {
 
 		_, _ = m.registerActiveDelegation(task.TaskID, task.ParentSession, c, task.CurrentRound, task.Generation, remaining, false)
 
+		hasBlocked := task.BlockedReason != "" || task.BlockedMsg != nil
 		_, _ = c.Call(func() (any, error) {
 			c.delegatedTaskID = task.TaskID
 			c.delegatedParentSession = task.ParentSession
@@ -1127,6 +1160,13 @@ func (m *Manager) adoptDelegatedTasks(hosted []Hosted) {
 			if h.Busy {
 				c.delegatedTurnRound = task.CurrentRound
 				c.delegatedTurnGen = task.Generation
+				c.delegatedWaitingDrain = false
+			} else if h.Tasks > 0 {
+				c.delegatedWaitingDrain = true
+			}
+			if hasBlocked {
+				c.delegatedDenial.active = true
+				c.delegatedDenial.seq = max(c.delegatedDenial.seq, 1)
 			}
 			c.leaseCount = max(c.leaseCount, 1)
 			c.syncDelegatedPrompts()
@@ -1148,6 +1188,35 @@ func (c *Conversation) delegatedLastAnswerText() string {
 		}
 	}
 	return strings.TrimSpace(c.turnPreview)
+}
+
+// delegatedLastErrorText 在失败轮次收尾时优先提取末尾出错提示原文（result / api_error），
+// 避免同轮较早的助手发言或兜底 noticeTurnAbnormal 掩盖真实终态错误。
+func (c *Conversation) delegatedLastErrorText() string {
+	var specific, fallback string
+	for i := len(c.r.Items) - 1; i >= 0; i-- {
+		it := c.r.Items[i]
+		if it.Kind == transcript.KindUser || it.Kind == transcript.KindAnswer || it.Kind == transcript.KindWork {
+			break
+		}
+		if it.Kind != transcript.KindNotice || !it.Error {
+			continue
+		}
+		txt := strings.TrimSpace(noticePreviewSource(it))
+		if txt == "" {
+			continue
+		}
+		if it.Code == "" {
+			return txt
+		}
+		if it.Code != "noticeTurnAbnormal" && specific == "" {
+			specific = txt
+		}
+		if fallback == "" {
+			fallback = txt
+		}
+	}
+	return cmp.Or(specific, fallback, strings.TrimSpace(c.turnPreview))
 }
 
 func (m *Manager) refreshParentAgentTree(parentSession string) {
@@ -1256,7 +1325,7 @@ func delegatedAgentTreeSnapshotFromStore(store *DelegationStore, parentSession s
 			node.WaitReason = "waiting_approval"
 		}
 		if t.ExecStatus == DelegationExecFailed {
-			node.Failure = sessionproto.ClassifyAgentFailureMsg(t.BlockedMsg, cmp.Or(t.BlockedReason, t.Error))
+			node.Failure = delegatedTaskFailure(t)
 			if alert, ok := node.FailureAlert(); ok {
 				alerts = append(alerts, alert)
 			}

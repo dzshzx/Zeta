@@ -27,6 +27,7 @@ func (c *Conversation) enqueuePrompt(p *prompt.Prompt) {
 			return
 		}
 	}
+	c.observeDelegatedPromptProgress(p)
 	if p.AgentID != "" && p.AgentLabel == "" {
 		p.AgentLabel, p.AgentLabelCode = c.subagentLabel(p.AgentID)
 	}

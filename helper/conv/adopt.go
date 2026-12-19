@@ -55,7 +55,7 @@ func (m *Manager) Adopt(hosted []Hosted) {
 		}
 		spec := Spec{Session: h.Session, File: h.File, Cwd: h.Cwd, Title: h.Title, Harness: h.Harness, attach: &h}
 		if task, ok := activeDeleg.match(h); ok {
-			applyDelegatedSpec(&spec, task, h.Busy)
+			applyDelegatedSpec(&spec, task, h.Busy, h.Tasks)
 		}
 		m.registerConvLocked(spec)
 		m.mu.Unlock()
