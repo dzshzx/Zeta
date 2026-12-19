@@ -45,7 +45,7 @@ type assistantEffortParams struct {
 	Model string `json:"model"`
 }
 
-// assistantEffort 是手机数字助理按所选模型能选的思考强度。Ready 为假时模型清单或默认配置还没读到，Levels 不作数，
+// assistantEffort 是手机数字助理按所选模型能选的思考强度。Ready 为假时模型清单或默认配置读不到，Levels 不作数，
 // 界面端不能拿它判断已存的档位能不能用。
 type assistantEffort struct {
 	Ready  bool     `json:"ready"`
@@ -60,7 +60,7 @@ type defaultsKey struct {
 // defaultsCache 是一台设备上某个工具最近确认的默认配置，模型清单变了时拿它重算思考强度投影，不必让界面端把默认配置再传回来。
 // 除 write 外只在主线程读写。
 type defaultsCache struct {
-	remote  *hub.Remote
+	bound   hub.CoreSettingsBinding // 还是不是读的时候那台主机；同一台断线重连后照旧有效
 	next    uint64
 	applied uint64 // 0 是还没读到过
 	value   coreapi.Defaults
@@ -117,9 +117,7 @@ func (c *Core) claudeLocal(backend string) (claudeLocal, error) {
 
 func init() {
 	reading("claudecfg.local", func(c *Core, p backendParams) (any, error) { return c.claudeLocal(p.Backend) })
-	reading("claudecfg.assistant_effort", func(c *Core, p assistantEffortParams) (any, error) {
-		return c.assistantEffort(p), nil
-	})
+	blocking("claudecfg.assistant_effort", func(c *Core, p assistantEffortParams) (any, error) { return c.assistantEffort(p), nil })
 	blocking("claudecfg.defaults", func(c *Core, p backendParams) (any, error) {
 		return c.claudeDefaults(p.Backend, p.Harness)
 	})
@@ -147,12 +145,12 @@ func (c *Core) buildEffortConfig(backend, harness string, defaults coreapi.Defau
 	return cfg.BuildEffortConfig(c.hub.Harness(backend, harness), source, models, defaults)
 }
 
-// defaultsFor 取设备上某个工具在连接 r 下的默认配置缓存，换了连接就重来。仅在主线程调用。
+// defaultsFor 取设备上某个工具的默认配置缓存，r 连的已经不是原来那台主机时重来。仅在主线程调用。
 func (c *Core) defaultsFor(backend, harness string, r *hub.Remote) *defaultsCache {
 	k := defaultsKey{backend, harness}
 	s := c.defaults[k]
-	if s == nil || s.remote != r {
-		s = &defaultsCache{remote: r}
+	if s == nil || !s.bound.Valid() {
+		s = &defaultsCache{bound: r.Settings}
 		c.defaults[k] = s
 	}
 	return s
@@ -161,30 +159,50 @@ func (c *Core) defaultsFor(backend, harness string, r *hub.Remote) *defaultsCach
 // knownDefaults 返回最近确认的默认配置，没读到过时 ok 为假。仅在主线程调用。
 func (c *Core) knownDefaults(backend, harness string) (d coreapi.Defaults, ok bool) {
 	s := c.defaults[defaultsKey{backend, harness}]
-	if s == nil || s.applied == 0 || s.remote != c.hub.Remote(backend) {
+	if s == nil || s.applied == 0 || !s.bound.Valid() {
 		return coreapi.Defaults{}, false
 	}
 	return s.value, true
 }
 
-// assistantEffort 按数字助理选的模型算能选的思考强度；没单独选模型时跟随设备的默认模型。仅在主线程调用。
-func (c *Core) assistantEffort(p assistantEffortParams) assistantEffort {
-	h := sessionproto.NormalizeHarness(p.Harness)
+// assistantEffort 按数字助理选的模型算能选的思考强度；没单独选模型时跟随设备的默认模型。模型清单和默认配置缺哪份先读哪份：
+// 界面端手上留着旧的一份时不会再来要，不能等它。
+func (c *Core) assistantEffort(p assistantEffortParams) (out assistantEffort) {
+	p.Harness = sessionproto.NormalizeHarness(p.Harness)
+	var noModels, noDefaults bool
+	c.Do(func() {
+		source, _ := modelChoicesOf(c.hub.CachedModelSource(p.Backend, p.Harness))
+		_, known := c.knownDefaults(p.Backend, p.Harness)
+		noModels, noDefaults = source == cfg.ModelSourceUnknown, p.Model == "" && !known
+	})
+	if noModels {
+		if m, err := c.modelChoices(p.Backend, p.Harness); err != nil || m.Source == cfg.ModelSourceUnknown {
+			return assistantEffort{Levels: []string{}}
+		}
+	}
+	if noDefaults {
+		_, _ = c.claudeDefaults(p.Backend, p.Harness)
+	}
+	c.Do(func() { out = c.projectAssistantEffort(p.Backend, p.Harness, p.Model) })
+	return out
+}
+
+// projectAssistantEffort 用手上的模型清单和默认配置算，缺了就是没就绪。仅在主线程调用。
+func (c *Core) projectAssistantEffort(backend, h, model string) assistantEffort {
 	out := assistantEffort{Levels: []string{}}
-	source, models := modelChoicesOf(c.hub.CachedModelSource(p.Backend, h))
+	source, models := modelChoicesOf(c.hub.CachedModelSource(backend, h))
 	if source == cfg.ModelSourceUnknown {
 		return out
 	}
-	model := p.Model
 	if model == "" {
-		d, ok := c.knownDefaults(p.Backend, h)
+		d, ok := c.knownDefaults(backend, h)
 		if !ok {
 			return out
 		}
 		model = d.Model
 	}
 	out.Ready = true
-	effort := cfg.BuildEffortConfig(c.hub.Harness(p.Backend, h), source, models, coreapi.Defaults{Model: model})
+	effort := cfg.BuildEffortConfig(c.hub.Harness(backend, h), source, models, coreapi.Defaults{Model: model})
 	out.Levels = append(out.Levels, effort.InlineLevels...)
 	return out
 }

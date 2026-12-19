@@ -99,7 +99,7 @@ internal constructor(
             put("harness", Harnesses.normalize(harness))
             put("model", model.orEmpty())
         }
-        val result = callConfig("claudecfg.assistant_effort", params, READ_WAIT_TIMEOUT_MS)
+        val result = callConfig("claudecfg.assistant_effort", params, MODELS_TIMEOUT_MS)
         return HubConfigDecoder.decodeAssistantEffort(result)
     }
 
