@@ -42,7 +42,8 @@ func (b *bridge) readPermissions(mode string) permissions {
 	if v := picks[harnessdef.CodexKeySandbox]; v != "" {
 		p.sandbox, p.profile = v, ""
 	}
-	b.autoAccept.Store(p.approval == harnessdef.CodexApprovalNever || p.sandbox == harnessdef.CodexSandboxOff)
+	b.readOnly.Store(p.sandbox == harnessdef.CodexSandboxReadOnly)
+	b.autoAccept.Store(!b.readOnly.Load() && (p.approval == harnessdef.CodexApprovalNever || p.sandbox == harnessdef.CodexSandboxOff))
 	return p
 }
 
@@ -149,7 +150,7 @@ func (p permissions) fill(params map[string]any, key string, sandbox any) {
 func (p permissions) sandboxPolicy(roots []string) map[string]any {
 	switch p.sandbox {
 	case harnessdef.CodexSandboxReadOnly:
-		return map[string]any{"type": "readOnly"}
+		return map[string]any{"type": "readOnly", "networkAccess": false}
 	case harnessdef.CodexSandboxWorkspace:
 		w := p.workspace
 		return map[string]any{

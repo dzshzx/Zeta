@@ -61,6 +61,7 @@ func (m *Manager) Adopt(hosted []Hosted) {
 		}
 		m.mu.Unlock()
 	}
+	m.adoptDelegatedTasks(hosted)
 }
 
 func (m *Manager) attached(key string) bool {
@@ -157,7 +158,9 @@ func (m *Manager) Release() {
 	m.mu.Unlock()
 	for _, c := range all {
 		_, _ = c.Call(func() (any, error) {
+			c.persistPeerStateOnHandover()
 			if c.proc != nil {
+				c.proc.failUnacked(errPeerDeliveryUnverified)
 				c.proc.link.Leave()
 				c.proc = nil
 			}

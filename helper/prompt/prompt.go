@@ -91,6 +91,13 @@ type Prompt struct {
 	PeerCanDeliver bool   `json:"peer_can_deliver,omitempty"`
 	PeerCanAlways  bool   `json:"peer_can_always,omitempty"`
 
+	// 下面是跨工具委派子会话代理审批（独立代理审批路由表经父会话推送至双端，与父会话 c.prompts 隔离）。
+	DelegatedTaskID  string `json:"delegated_task_id,omitempty"`
+	DelegatedHarness string `json:"delegated_harness,omitempty"`
+	DelegatedSession string `json:"delegated_session,omitempty"`
+	DelegatedRound   int    `json:"delegated_round,omitempty"`
+	DelegatedTitle   string `json:"delegated_title,omitempty"`
+
 	// Notice 是通知里的一句：在等什么（源语言）。NoticeCode、NoticeArgs 是它的种类码和参数，
 	// 客户端按自己的语言出字（NoticeIn）。
 	Notice     string         `json:"notice"`
@@ -99,6 +106,9 @@ type Prompt struct {
 	// AsksInput：要用户回答（提问、MCP 表单），不只是点允许或拒绝。界面据此说「需要你回答」还是「需要你确认」。
 	AsksInput bool `json:"asks_input,omitempty"`
 }
+
+// IsDelegated 报告该请求是否来自跨工具委派子会话的代理审批（双端通知不得提供快捷同意/拒绝按钮）。
+func (p *Prompt) IsDelegated() bool { return p != nil && p.DelegatedTaskID != "" }
 
 // Question 是 AskUserQuestion 的一个问题。
 type Question struct {

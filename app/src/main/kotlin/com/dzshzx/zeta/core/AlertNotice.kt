@@ -111,6 +111,7 @@ internal object AlertNotice {
      * 每个选项一个按钮；多选、几道题、计划（要看完整份）都不给，点开对话处理。
      */
     fun replies(prompt: UserPrompt): List<AlertReply> {
+        if (prompt.delegatedTaskId.isNotEmpty()) return emptyList()
         val request = prompt as? PermissionRequest ?: return emptyList()
         return when {
             request.isPlan -> emptyList()

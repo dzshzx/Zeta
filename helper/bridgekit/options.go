@@ -23,6 +23,7 @@ type Options struct {
 	ExtraDirs      []string
 	Sandbox        bool
 	AllowAll       bool
+	CliDirName     string
 	HelperBin      string
 	Home           string
 	ClientVersion  string
@@ -70,6 +71,8 @@ func ParseFlags(args []string) Options {
 			o.Sandbox = true
 		case "--allow-all":
 			o.AllowAll = true
+		case "--cli-dir-name", "--cli_dir_name":
+			o.CliDirName = next()
 		case "--settings", "--name":
 			_ = next()
 		}

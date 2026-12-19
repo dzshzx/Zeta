@@ -41,4 +41,20 @@ func TestResolveClaudePeerAndLiveClaudePeers(t *testing.T) {
 	if !live[testSessA] || live[testSessB] || live["33333333-3333-4333-8333-333333333333"] {
 		t.Fatalf("LiveClaudePeers 应仅包含有 messagingSocketPath 且 peerProtocol>=1 的会话，got=%v", live)
 	}
+
+	// 无头委派子会话（ZETA_DELEGATED=1）必须从顶层对等发现（LiveClaudePeers 与 PeerOccupancy）中过滤掉
+	proc.add(504, &fakeProcEntry{
+		stat: procStatInfo{State: 'S', Start: "1504"},
+		env:  map[string]string{DelegatedMark: "1"},
+	})
+	const delSess = "44444444-4444-4444-8444-444444444444"
+	write("504.json", `{"pid":504,"procStart":"1504","sessionId":"`+delSess+`","name":"delegated-child","peerProtocol":1,"messagingSocketPath":"/run/user/1000/cc-socks/504.sock","status":"idle"}`)
+	live2 := m.LiveClaudePeers()
+	if live2[delSess] {
+		t.Fatalf("无头委派子会话 %s 不得泄漏进 LiveClaudePeers", delSess)
+	}
+	liveOcc, extOcc := m.PeerOccupancy()
+	if liveOcc[delSess] || extOcc[delSess] {
+		t.Fatalf("无头委派子会话 %s 不得泄漏进 PeerOccupancy: live=%v ext=%v", delSess, liveOcc, extOcc)
+	}
 }

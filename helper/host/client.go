@@ -51,7 +51,10 @@ type StartOptions struct {
 	HeldElsewhere func(harness, session string) bool
 }
 
-// Event 是连接交给调用方的事件：Attached、Line 或 Exit。
+// ErrLinkClosed 在连接已关闭或断开后仍尝试发送输入时返回。
+var ErrLinkClosed = errors.New("host link closed")
+
+// Event 是连接交给调用方的事件：Attached、Line、InputAck 或 Exit。
 type Event interface{ event() }
 
 // Attached 表示连接已附着到托管进程，之后开始按序推送 Line。
@@ -67,6 +70,12 @@ type Line struct {
 	Data []byte
 }
 
+// InputAck 表示一条带序号的输入帧已由 host-run 写入子进程标准输入（Err 为空）或写入失败（Err 非空）。
+type InputAck struct {
+	Seq uint64
+	Err string
+}
+
 // ExitDisconnected 是连接意外断开（没收到退出帧）时的 Exit.Code：进程可能还活着。
 const ExitDisconnected = -1
 
@@ -79,6 +88,7 @@ type Exit struct {
 
 func (Attached) event() {}
 func (Line) event()     {}
+func (InputAck) event() {}
 func (Exit) event()     {}
 
 // Exit.Reason 的固定取值。
@@ -471,6 +481,7 @@ type Link struct {
 	mu       sync.Mutex
 	wake     *sync.Cond
 	key      string
+	seq      uint64
 	queue    []sockReq
 	attached bool
 	closed   bool
@@ -542,28 +553,46 @@ func (s *Link) Key() string {
 	return s.key
 }
 
-// Send 排队发送一行 stream-json 消息给托管进程。
-func (s *Link) Send(line []byte) {
+// Send 排队发送一行 stream-json 消息给托管进程；连接已关闭或断开时返回 ErrLinkClosed。
+func (s *Link) Send(line []byte) error {
 	if len(line) == 0 {
-		return
+		return nil
 	}
-	s.enqueue(sockReq{Type: frameInput, Data: cloneRaw(line)})
+	return s.enqueue(sockReq{Type: frameInput, Data: cloneRaw(line)})
+}
+
+// SendTracked 排队发送一行带确认序号的消息；host-run 写完子进程标准输入后经 Events() 回推 InputAck。
+func (s *Link) SendTracked(line []byte) (uint64, error) {
+	if len(line) == 0 {
+		return 0, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed || s.ended {
+		return 0, ErrLinkClosed
+	}
+	s.seq++
+	seq := s.seq
+	s.queue = append(s.queue, sockReq{Type: frameInput, Seq: seq, Data: cloneRaw(line)})
+	s.wake.Signal()
+	return seq, nil
 }
 
 // UpdateMeta 经当前连接原子更新托管目录的 meta.json。
 func (s *Link) UpdateMeta(patch MetaPatch) {
 	p := patch
-	s.enqueue(sockReq{Type: frameMeta, Patch: &p})
+	_ = s.enqueue(sockReq{Type: frameMeta, Patch: &p})
 }
 
-func (s *Link) enqueue(req sockReq) {
+func (s *Link) enqueue(req sockReq) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed || s.ended {
-		return
+		return ErrLinkClosed
 	}
 	s.queue = append(s.queue, req)
 	s.wake.Signal()
+	return nil
 }
 
 // Stop 关闭连接并请求托管进程优雅退出。
@@ -618,6 +647,13 @@ func (s *Link) writeLoop() {
 			return
 		}
 		if writeFrame(s.conn, req) != nil {
+			s.mu.Lock()
+			s.ended = true
+			s.wake.Broadcast()
+			s.mu.Unlock()
+			if s.conn != nil {
+				_ = s.conn.Close()
+			}
 			return
 		}
 	}
@@ -670,6 +706,8 @@ func (s *Link) readLoop() {
 			s.handleAttached(resp)
 		case frameLine:
 			s.deliver(Line{N: resp.N, Data: resp.Data})
+		case frameInputAck:
+			s.deliver(InputAck{Seq: resp.Seq, Err: resp.Error})
 		case frameExit:
 			ev := Exit{Code: resp.Code, Stderr: resp.Stderr, Reason: resp.Reason}
 			exitEv = &ev

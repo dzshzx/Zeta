@@ -407,6 +407,7 @@ internal fun userPromptOf(o: JsonObject): UserPrompt? {
                 noticeCode = o.str("notice_code").orEmpty(),
                 noticeArgs = o.obj("notice_args"),
                 asksInput = o.bool("asks_input") == true,
+                delegatedTaskId = o.str("delegated_task_id").orEmpty(),
             )
         "elicitation" ->
             ElicitationRequest(
@@ -420,6 +421,7 @@ internal fun userPromptOf(o: JsonObject): UserPrompt? {
                 noticeCode = o.str("notice_code").orEmpty(),
                 noticeArgs = o.obj("notice_args"),
                 asksInput = o.bool("asks_input") != false,
+                delegatedTaskId = o.str("delegated_task_id").orEmpty(),
             )
         "peer_hold" ->
             PeerHoldRequest(

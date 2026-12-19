@@ -1,0 +1,393 @@
+package conv
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/dzshzx/Zeta/helper/host"
+	"github.com/dzshzx/Zeta/helper/prompt"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
+)
+
+func TestPeerLedgerSplitPersistErrorIdempotencyAndTwoPhaseAck(t *testing.T) {
+	dir := t.TempDir()
+	auditPath := filepath.Join(dir, "peer-ledger.json")
+	ledger := LoadPeerLedger(auditPath)
+
+	from := sessionproto.PeerMeta{Name: "Claude A", Session: "s-from", Harness: sessionproto.HarnessClaude}
+	entry, dedup, err := ledger.EnqueuePending("s-to", QueuedPeerMessage{
+		MsgID:          "m-1",
+		IdempotencyKey: "idem-1",
+		ReplyTo:        "orig-0",
+		From:           from,
+		Text:           "第一个问题",
+		BusyMode:       sessionproto.BusySendAfterTurn,
+	})
+	if err != nil || dedup || entry.MsgID != "m-1" {
+		t.Fatalf("首次入队应成功且非去重: entry=%+v dedup=%v err=%v", entry, dedup, err)
+	}
+	// 验证审计台账与投递队列拆分落盘为两个独立文件
+	if _, err := os.Stat(auditPath); err != nil {
+		t.Fatalf("缺少审计台账文件: %v", err)
+	}
+	queuePath := filepath.Join(dir, "peer-ledger.queue.json")
+	if _, err := os.Stat(queuePath); err != nil {
+		t.Fatalf("缺少独立投递队列文件: %v", err)
+	}
+
+	// 同幂等键重试不得重复入队
+	entry2, dedup2, err := ledger.EnqueuePending("s-to", QueuedPeerMessage{
+		MsgID:          "m-2",
+		IdempotencyKey: "idem-1",
+		From:           from,
+		Text:           "重复问题",
+	})
+	if err != nil || !dedup2 || entry2.MsgID != "m-1" {
+		t.Fatalf("同幂等键重试应返回原 msg_id 并标记去重: entry=%+v dedup=%v err=%v", entry2, dedup2, err)
+	}
+
+	// Peek 不得破坏队列，重加载后仍在；Ack 后移除
+	reloaded := LoadPeerLedger(auditPath)
+	peeked := reloaded.PeekPending("s-to")
+	if len(peeked) != 1 || peeked[0].MsgID != "m-1" || peeked[0].ReplyTo != "orig-0" {
+		t.Fatalf("PeekPending 应保留消息及 reply_to: %+v", peeked)
+	}
+	if len(reloaded.PeekPending("s-to")) != 1 {
+		t.Fatalf("多次 PeekPending 不应清空队列")
+	}
+	if err := reloaded.AckPending("s-to", "m-1"); err != nil {
+		t.Fatalf("AckPending 失败: %v", err)
+	}
+	if got := LoadPeerLedger(auditPath).PeekPending("s-to"); len(got) != 0 {
+		t.Fatalf("AckPending 后队列应清空: %+v", got)
+	}
+
+	// 落盘错误必须显式上浮（把父路径占成普通文件制造必然写失败）
+	blocker := filepath.Join(dir, "not-a-dir")
+	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	badLedger := LoadPeerLedger(filepath.Join(blocker, "ledger.json"))
+	if err := badLedger.Record(PeerLedgerEntry{MsgID: "m-fail", Status: PeerStatusSending}); err == nil {
+		t.Fatal("写盘失败时 Record 必须返回错误，不得静默吞掉")
+	}
+	if _, _, err := badLedger.EnqueuePending("s-to", QueuedPeerMessage{MsgID: "m-qfail", From: from, Text: "x"}); err == nil {
+		t.Fatal("写盘失败时 EnqueuePending 必须返回错误，不得静默吞掉")
+	}
+}
+
+func TestDeliverPeerWaitingGuardAndAutoDrainAfterPrompt(t *testing.T) {
+	ledgerPath := filepath.Join(t.TempDir(), "peer-ledger.json")
+	link := newFakeLink("hk-agy-wait")
+	m := NewManager(Deps{
+		Host: HostRuntime{
+			Start: func(host.StartOptions) (Link, error) { return link, nil },
+		},
+		Store: SessionStore{PeerLedger: LoadPeerLedger(ledgerPath)},
+	}, func(int, any) {})
+	defer m.Release()
+
+	const targetSid = "agy-wait-1"
+	if _, err := m.Request(1, "conv.open", []byte(`{"conv":"a","session":"`+targetSid+`","cwd":"/repo","harness":"agy"}`)); err != nil {
+		t.Fatal(err)
+	}
+	c := m.bySession[targetSid]
+	// 启动进程并挂入一条等待用户确认的工具权限请求（waiting 态）
+	_, _ = c.Call(func() (any, error) {
+		p := c.authorize("", false, nil)
+		if p == nil {
+			t.Fatal("启动进程失败")
+		}
+		c.enqueuePrompt(&prompt.Prompt{
+			Kind:      prompt.KindPermission,
+			RequestID: "perm-1",
+			ToolName:  "run_command",
+		})
+		return nil, nil
+	})
+	sentBefore := len(link.lines("user"))
+
+	// 在 waiting 态投递对等消息：必须被守卫拦截为 queued_waiting，不得写入子进程 stdin（防撤销 Agy 挂起确认）
+	res, err := m.DeliverPeer(targetSid, sessionproto.HarnessAgy, "Agy 等待态", PeerDeliveryRequest{
+		From:            sessionproto.PeerMeta{Name: "Codex", Session: "codex-1", Harness: sessionproto.HarnessCodex},
+		IdempotencyKey:  "wait-guard-1",
+		ReplyTo:         "q-001",
+		FromAutoApprove: true,
+		Text:            "接口字段已确定",
+	})
+	if err != nil {
+		t.Fatalf("DeliverPeer 失败: %v", err)
+	}
+	if res.Status != PeerStatusQueuedWaiting {
+		t.Fatalf("waiting 态投递应返回 queued_waiting，实际: %+v", res)
+	}
+	if got := len(link.lines("user")); got != sentBefore {
+		t.Fatalf("waiting 态禁止自动注入进程，got user lines=%d want=%d", got, sentBefore)
+	}
+
+	// 同幂等键重试应返回原记录且不重复入队
+	dup, err := m.DeliverPeer(targetSid, sessionproto.HarnessAgy, "Agy 等待态", PeerDeliveryRequest{
+		From:            sessionproto.PeerMeta{Name: "Codex", Session: "codex-1", Harness: sessionproto.HarnessCodex},
+		IdempotencyKey:  "wait-guard-1",
+		FromAutoApprove: true,
+		Text:            "接口字段已确定",
+	})
+	if err != nil || !dup.Deduplicated || dup.MsgID != res.MsgID {
+		t.Fatalf("重复幂等键应去重，got=%+v err=%v", dup, err)
+	}
+
+	// 用户答复完权限确认退出 waiting 态后，应自动从持久化队列两阶段补投且 Ack 清空
+	if _, err := m.Request(1, "conv.answer", []byte(`{"conv":"a","request_id":"perm-1","reply":{"kind":"allow"}}`)); err != nil {
+		t.Fatalf("答复权限失败: %v", err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for len(link.lines("user")) == sentBefore && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	userLines := link.lines("user")
+	if len(userLines) != sentBefore+1 {
+		t.Fatalf("退出 waiting 态后应自动补投 1 条消息，实际 %d", len(userLines)-sentBefore)
+	}
+	// 用 c.Call 同步等待 drainQueuedPeers 里的 AckPending 写盘完成
+	_, _ = c.Call(func() (any, error) { return nil, nil })
+	if pending := LoadPeerLedger(ledgerPath).PeekPending(targetSid); len(pending) != 0 {
+		t.Fatalf("补投后应 Ack 清空投递队列，残留: %+v", pending)
+	}
+}
+
+func TestDeliverPeerConfirmationUnverifiedAndSendFailure(t *testing.T) {
+	t.Run("disconnect_before_ack_marks_unverified", func(t *testing.T) {
+		ledgerPath := filepath.Join(t.TempDir(), "peer-ledger.json")
+		link := newFakeLink("hk-unverified")
+		link.deferAck = true // 不自动回 InputAck，模拟发出后连接断开
+		m := NewManager(Deps{
+			Host:  HostRuntime{Start: func(host.StartOptions) (Link, error) { return link, nil }},
+			Store: SessionStore{PeerLedger: LoadPeerLedger(ledgerPath)},
+		}, func(int, any) {})
+		defer m.Release()
+
+		const sid = "unverified-1"
+		if _, err := m.Request(1, "conv.open", []byte(`{"conv":"u","session":"`+sid+`","cwd":"/repo","harness":"claude"}`)); err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			deadline := time.Now().Add(time.Second)
+			for len(link.lines("user")) == 0 && time.Now().Before(deadline) {
+				time.Sleep(5 * time.Millisecond)
+			}
+			link.emit(host.Exit{Code: host.ExitDisconnected})
+		}()
+
+		res, err := m.DeliverPeer(sid, sessionproto.HarnessClaude, "目标", PeerDeliveryRequest{
+			From:            sessionproto.PeerMeta{Name: "Codex", Session: "src-1", Harness: sessionproto.HarnessCodex},
+			FromAutoApprove: true,
+			Text:            "请确认",
+		})
+		if err != nil {
+			t.Fatalf("连接断开未确认应标 unverified 而非抛错，err=%v", err)
+		}
+		if res.Status != PeerStatusUnverified {
+			t.Fatalf("发出后未确认断开应标 unverified，实际: %+v", res)
+		}
+		entry, ok := LoadPeerLedger(ledgerPath).Lookup(res.MsgID)
+		if !ok || entry.Status != PeerStatusUnverified {
+			t.Fatalf("台账应记录 unverified，实际: ok=%v entry=%+v", ok, entry)
+		}
+	})
+
+	t.Run("closed_link_fails_without_false_delivered", func(t *testing.T) {
+		ledgerPath := filepath.Join(t.TempDir(), "peer-ledger.json")
+		link := newFakeLink("hk-closed")
+		m := NewManager(Deps{
+			Host:  HostRuntime{Start: func(host.StartOptions) (Link, error) { return link, nil }},
+			Store: SessionStore{PeerLedger: LoadPeerLedger(ledgerPath)},
+		}, func(int, any) {})
+		defer m.Release()
+
+		const sid = "closed-1"
+		if _, err := m.Request(1, "conv.open", []byte(`{"conv":"c","session":"`+sid+`","cwd":"/repo","harness":"codex"}`)); err != nil {
+			t.Fatal(err)
+		}
+		c := m.bySession[sid]
+		_, _ = c.Call(func() (any, error) {
+			_ = c.authorize("", false, nil)
+			return nil, nil
+		})
+		link.mu.Lock()
+		link.sendErr = errors.New("broken pipe")
+		link.mu.Unlock()
+
+		res, err := m.DeliverPeer(sid, sessionproto.HarnessCodex, "目标", PeerDeliveryRequest{
+			From:            sessionproto.PeerMeta{Name: "Claude", Session: "src-2", Harness: sessionproto.HarnessClaude},
+			FromAutoApprove: true,
+			Text:            "不可静默丢弃",
+		})
+		if err == nil {
+			t.Fatalf("Link 写入失败必须报错，实际 res=%+v", res)
+		}
+		if res.Status == PeerStatusDelivered {
+			t.Fatalf("写入失败绝不能标为 delivered: %+v", res)
+		}
+		entry, ok := LoadPeerLedger(ledgerPath).Lookup(res.MsgID)
+		if !ok || entry.Status != PeerStatusFailed {
+			t.Fatalf("台账应记录 failed，实际: ok=%v entry=%+v", ok, entry)
+		}
+	})
+}
+
+func TestHandoverPersistsCoreHeldPeersAndRecovers(t *testing.T) {
+	ledgerPath := filepath.Join(t.TempDir(), "peer-ledger.json")
+	m1 := NewManager(Deps{
+		Host:  HostRuntime{Start: func(host.StartOptions) (Link, error) { return newFakeLink("hk-h1"), nil }},
+		Store: SessionStore{PeerLedger: LoadPeerLedger(ledgerPath)},
+	}, func(int, any) {})
+
+	const sid = "handover-1"
+	if _, err := m1.Request(1, "conv.open", []byte(`{"conv":"h","session":"`+sid+`","cwd":"/repo","harness":"agy"}`)); err != nil {
+		t.Fatal(err)
+	}
+	c := m1.bySession[sid]
+	_, _ = c.Call(func() (any, error) {
+		c.modes.user = "auto"
+		return nil, nil
+	})
+	held, err := m1.DeliverPeer(sid, sessionproto.HarnessAgy, "高权限目标", PeerDeliveryRequest{
+		From:            sessionproto.PeerMeta{Name: "低权限源", Session: "low-1", Harness: sessionproto.HarnessClaude},
+		FromAutoApprove: false,
+		Text:            "交班前扣留的消息",
+	})
+	if err != nil || held.Status != PeerStatusHeld {
+		t.Fatalf("应进入扣留: res=%+v err=%v", held, err)
+	}
+
+	// 核心交班：Release 必须把 coreHeldPeers 回写持久化投递队列
+	m1.Release()
+
+	pending := LoadPeerLedger(ledgerPath).PeekPending(sid)
+	if len(pending) != 1 || pending[0].Text != "交班前扣留的消息" {
+		t.Fatalf("核心交班后扣留消息必须保留在持久化队列中，got=%+v", pending)
+	}
+}
+
+func TestSixWayMatrixOutOfOrderCorrelationAndNotifyWhenIdle(t *testing.T) {
+	ledgerPath := filepath.Join(t.TempDir(), "peer-ledger.json")
+	var mu sync.Mutex
+	links := map[string]*fakeLink{}
+	m := NewManager(Deps{
+		Host: HostRuntime{
+			Start: func(opts host.StartOptions) (Link, error) {
+				mu.Lock()
+				defer mu.Unlock()
+				l := newFakeLink(opts.Key)
+				links[opts.Key] = l
+				return l, nil
+			},
+		},
+		Store: SessionStore{PeerLedger: LoadPeerLedger(ledgerPath)},
+	}, func(int, any) {})
+	defer m.Release()
+
+	// 三家工具各开 2 个隔离会话（同工具 3 组 + 跨工具 3 组，覆盖全部双向互通）
+	type sessSpec struct {
+		conv    string
+		sid     string
+		harness string
+	}
+	specs := []sessSpec{
+		{"c1", "claude-1", sessionproto.HarnessClaude},
+		{"c2", "claude-2", sessionproto.HarnessClaude},
+		{"x1", "codex-1", sessionproto.HarnessCodex},
+		{"x2", "codex-2", sessionproto.HarnessCodex},
+		{"a1", "agy-1", sessionproto.HarnessAgy},
+		{"a2", "agy-2", sessionproto.HarnessAgy},
+	}
+	for _, s := range specs {
+		raw := `{"conv":"` + s.conv + `","session":"` + s.sid + `","cwd":"/repo","harness":"` + s.harness + `"}`
+		if _, err := m.Request(1, "conv.open", []byte(raw)); err != nil {
+			t.Fatalf("open %s: %v", s.sid, err)
+		}
+	}
+
+	// 双向矩阵：3 组同工具 + 3 组跨工具
+	pairs := [][2]sessSpec{
+		{specs[0], specs[1]}, // claude <-> claude
+		{specs[2], specs[3]}, // codex <-> codex
+		{specs[4], specs[5]}, // agy <-> agy
+		{specs[0], specs[2]}, // claude <-> codex
+		{specs[0], specs[4]}, // claude <-> agy
+		{specs[2], specs[4]}, // codex <-> agy
+	}
+	for _, pair := range pairs {
+		for _, dir := range [][2]sessSpec{{pair[0], pair[1]}, {pair[1], pair[0]}} {
+			from, to := dir[0], dir[1]
+			// 并发发出两个带不同 msg_id 的问题，再倒序回复带 reply_to 验证关联
+			q1, err := m.DeliverPeer(to.sid, to.harness, to.sid, PeerDeliveryRequest{
+				From:            sessionproto.PeerMeta{MsgID: "q1-" + from.sid + "-" + to.sid, Name: from.sid, Session: from.sid, Harness: from.harness},
+				FromAutoApprove: true,
+				Text:            "问题一[TAG-1]",
+			})
+			if err != nil || (q1.Status != PeerStatusDelivered && q1.Status != PeerStatusQueued) {
+				t.Fatalf("%s->%s q1 失败: res=%+v err=%v", from.sid, to.sid, q1, err)
+			}
+			q2, err := m.DeliverPeer(to.sid, to.harness, to.sid, PeerDeliveryRequest{
+				From:            sessionproto.PeerMeta{MsgID: "q2-" + from.sid + "-" + to.sid, Name: from.sid, Session: from.sid, Harness: from.harness},
+				FromAutoApprove: true,
+				Text:            "问题二[TAG-2]",
+			})
+			if err != nil || (q2.Status != PeerStatusDelivered && q2.Status != PeerStatusQueued) {
+				t.Fatalf("%s->%s q2 失败: res=%+v err=%v", from.sid, to.sid, q2, err)
+			}
+			// 倒序回复 q2，验证 reply_to 准确关联原问题
+			r2, err := m.DeliverPeer(from.sid, from.harness, from.sid, PeerDeliveryRequest{
+				From:            sessionproto.PeerMeta{MsgID: "r2-" + to.sid + "-" + from.sid, ReplyTo: q2.MsgID, Name: to.sid, Session: to.sid, Harness: to.harness},
+				ReplyTo:         q2.MsgID,
+				FromAutoApprove: true,
+				Text:            "回复问题二",
+			})
+			if err != nil || (r2.Status != PeerStatusDelivered && r2.Status != PeerStatusQueued) {
+				t.Fatalf("%s->%s r2 失败: res=%+v err=%v", to.sid, from.sid, r2, err)
+			}
+			entry, ok := LoadPeerLedger(ledgerPath).Lookup(r2.MsgID)
+			if !ok || entry.ReplyTo != q2.MsgID {
+				t.Fatalf("台账应记录 reply_to=%s，实际: ok=%v entry=%+v", q2.MsgID, ok, entry)
+			}
+		}
+	}
+
+	// 验证 notify_when_idle：对 agy-2 订阅空闲通知，目标从 answering -> idle 后源 claude-1 收到一次性空闲提醒
+	resIdle, err := m.DeliverPeer("agy-2", sessionproto.HarnessAgy, "agy-2", PeerDeliveryRequest{
+		From:            sessionproto.PeerMeta{MsgID: "watch-1", Name: "claude-1", Session: "claude-1", Harness: sessionproto.HarnessClaude},
+		FromAutoApprove: true,
+		NotifyWhenIdle:  true,
+		Text:            "干完告诉我空闲",
+	})
+	if err != nil || !resIdle.IdleWatchRegistered {
+		t.Fatalf("应成功登记 notify_when_idle: res=%+v err=%v", resIdle, err)
+	}
+	targetConv := m.bySession["agy-2"]
+	// 模拟目标完成本轮进入 idle
+	_, _ = targetConv.Call(func() (any, error) {
+		targetConv.busy = false
+		targetConv.turnActive = false
+		targetConv.reportActivity()
+		return nil, nil
+	})
+	// 等待一次性空闲通知投递回 claude-1 的台账
+	deadline := time.Now().Add(2 * time.Second)
+	var notified bool
+	for time.Now().Before(deadline) {
+		if e, ok := m.deps.Store.PeerLedger.LookupByIdempotency("idle-notify:watch-1:claude-1"); ok && strings.TrimSpace(e.MsgID) != "" {
+			notified = true
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if !notified {
+		t.Fatal("目标进入空闲后应触发一次性 notify_when_idle 通知回源会话")
+	}
+}

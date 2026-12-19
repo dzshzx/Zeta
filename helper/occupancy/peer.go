@@ -43,6 +43,9 @@ func (m *Manager) LiveClaudePeers() map[string]bool {
 	}
 	out := make(map[string]bool, len(holders))
 	for _, h := range holders {
+		if h.Delegated {
+			continue
+		}
 		if h.Session != "" && h.MessagingSocket != "" && h.PeerProtocol >= 1 {
 			out[h.Session] = true
 		}
@@ -57,7 +60,7 @@ func (m *Manager) PeerOccupancy() (liveClaude, external map[string]bool) {
 	}
 	liveClaude, external = map[string]bool{}, map[string]bool{}
 	for _, h := range m.scanHolders(ScanOptions{WithHost: true}) {
-		if h.Session == "" {
+		if h.Session == "" || h.Delegated {
 			continue
 		}
 		if h.MessagingSocket != "" && h.PeerProtocol >= 1 {

@@ -85,6 +85,7 @@ func NewConversations(e *harness.Env, quota *acctrpc.QuotaWatch, coreSettings *s
 			Windows:        windows,
 			Efforts:        efforts,
 			PeerLedger:     conv.LoadPeerLedger(filepath.Join(e.Home, ".cache", e.Name, "core", "peer-ledger.json")),
+			Delegations:    conv.LoadDelegationStore(filepath.Join(e.Home, ".cache", e.Name, "core", "delegations.json")),
 			Commands:       conv.NewCommandStore(CommandsFile(e)).WithHome(e.Home),
 			Home:           e.Home,
 			FileVersion:    FileVersionOf,

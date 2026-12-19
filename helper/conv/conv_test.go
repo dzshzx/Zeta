@@ -16,14 +16,18 @@ import (
 )
 
 type fakeLink struct {
-	mu      sync.Mutex
-	sent    [][]byte
-	stopped bool
-	left    bool
-	key     string
-	events  chan host.Event
-	done    chan struct{}
-	once    sync.Once
+	mu       sync.Mutex
+	sent     [][]byte
+	stopped  bool
+	left     bool
+	key      string
+	seq      uint64
+	sendErr  error
+	deferAck bool
+	ackErr   string
+	events   chan host.Event
+	done     chan struct{}
+	once     sync.Once
 }
 
 func newFakeLink(key string) *fakeLink {
@@ -43,10 +47,40 @@ func (l *fakeLink) emit(ev host.Event) {
 	}
 }
 
-func (l *fakeLink) Send(line []byte) {
+func (l *fakeLink) Send(line []byte) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.sendErr != nil {
+		return l.sendErr
+	}
+	if l.stopped || l.left {
+		return host.ErrLinkClosed
+	}
 	l.sent = append(l.sent, line)
+	return nil
+}
+
+func (l *fakeLink) SendTracked(line []byte) (uint64, error) {
+	l.mu.Lock()
+	if l.sendErr != nil {
+		err := l.sendErr
+		l.mu.Unlock()
+		return 0, err
+	}
+	if l.stopped || l.left {
+		l.mu.Unlock()
+		return 0, host.ErrLinkClosed
+	}
+	l.seq++
+	seq := l.seq
+	deferAck := l.deferAck
+	ackErr := l.ackErr
+	l.sent = append(l.sent, line)
+	l.mu.Unlock()
+	if !deferAck {
+		go l.emit(host.InputAck{Seq: seq, Err: ackErr})
+	}
+	return seq, nil
 }
 
 func (l *fakeLink) Stop() <-chan struct{} {

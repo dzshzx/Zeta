@@ -22,6 +22,7 @@ func (c *Conversation) enqueuePrompt(p *prompt.Prompt) {
 			if p.AsyncQuestion && q.AsyncQuestion && len(p.Questions) < len(q.Questions) {
 				c.prompts[i] = p
 				c.changedUrgent()
+				c.syncDelegatedPrompts()
 			}
 			return
 		}
@@ -48,6 +49,7 @@ func (c *Conversation) enqueuePrompt(p *prompt.Prompt) {
 	}
 	c.prompts = slices.Insert(c.prompts, at, p)
 	c.changedUrgent()
+	c.syncDelegatedPrompts()
 }
 
 // subagentLabel 是后台子代理 agentID 在确认框上的叫法：发起它的 Agent 调用写的说明（code 为空），找不到时是「后台子代理」
@@ -115,7 +117,18 @@ func (c *Conversation) dropPrompt(requestID string) bool {
 		return false
 	}
 	c.changedUrgent()
+	c.syncDelegatedPrompts()
+	if len(c.prompts) == 0 {
+		c.scheduleDrainQueuedPeers()
+	}
 	return true
+}
+
+func (c *Conversation) syncDelegatedPrompts() {
+	if c.delegatedTaskID == "" || c.deps.Coord.DelegatedPromptsChanged == nil {
+		return
+	}
+	c.deps.Coord.DelegatedPromptsChanged(c, c.delegatedTaskID, c.delegatedRound, c.delegatedGeneration, c.delegatedParentSession, slices.Clone(c.prompts))
 }
 
 // dropAnsweredPrompts：别的客户端（或别的版本的核心）答了的确认。Claude Code 不通知没答的这边，这边看到那次工具调用有了结果
@@ -130,6 +143,10 @@ func (c *Conversation) dropAnsweredPrompts(toolResultIDs []string) {
 	})
 	if len(c.prompts) != n {
 		c.changedUrgent()
+		c.syncDelegatedPrompts()
+		if len(c.prompts) == 0 {
+			c.scheduleDrainQueuedPeers()
+		}
 	}
 }
 
@@ -141,6 +158,10 @@ func (c *Conversation) dropMainPrompts() {
 	})
 	if len(c.prompts) != n {
 		c.changedUrgent()
+		c.syncDelegatedPrompts()
+		if len(c.prompts) == 0 {
+			c.scheduleDrainQueuedPeers()
+		}
 	}
 }
 

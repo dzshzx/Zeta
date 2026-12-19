@@ -75,46 +75,53 @@ type Conversation struct {
 	lastActiveBg   bool
 	urgentFlush    bool
 
-	busy               bool
-	turnStartedAt      int64 // 本轮开始（忙碌由假变真）的主机 Unix 毫秒；接回进程时不知道，为 0
-	turnActive         bool
-	status             locales.Msg             // 等待指示旁的一句（正在压缩、正在重试），没有时 Key 为空；推送见 stateFields
-	blocked            bool                    // 会话正被 Zeta 之外的 Claude Code 占着
-	occupant           *sessionproto.Occupancy // blocked 时占着会话的那个进程的样子，还没查到时为 nil（occupant.go）
-	watchingOccupant   bool
-	blockedRecord      recordStamp
-	loadingHistory     bool
-	afterHistory       []func(error) // 打开会话期间收到的发送请求，按到达顺序执行
-	earlier            int
-	earlierAnchor      string // 已载入那段之前的一行（uuid），要更早一页时交回去
-	earlierFile        string // 还没载入的那段在哪份会话记录里（分支是原会话的）
-	earlierLoading     bool
-	deferredEarlier    func()             // 剪的期间读出来的更早一页，剪完再接上
-	todoSeed           []*transcript.Step // 没载入的更早历史里的清单工具调用（读历史时给的 todo_seed）还原成的工具步骤，任务清单先套用它们
-	livePlan           livePlanState      // 仅存于内存的实时计划（如 Antigravity 不落盘 ACP plan 通知），有效时优先喂给 conv.state.todos
-	swarm              swarmObserver
-	agentTree          agentTreeObserver
-	liveUsage          liveUsageState
-	queued             []*outgoing
-	steeringUUID       string
-	recalled           *outgoing
-	interruptRequested bool
-	shellCommands      map[string]bool // 在跑的 ! 命令（bash_command 的 uuid）：它们没有 result
-	shellInput         string          // 回放出来、还没等到输出的 ! 命令那一行（<bash-input>…）
-	contextNotes       map[string]bool // 交回去只进上下文的 ! 命令那一行（shouldQuery 为假的用户消息的 uuid）：它不算一轮
-	inFlight           []*outgoing     // 已离开排队列表，尚在等开始回执或新会话号，按发送顺序排列
-	hookSeen           map[string]bool // 这个会话的记录里已有的 hook 附加上下文（HookContextKey），见 hookcontext.go
-	prompts            []*prompt.Prompt
-	claudeHeldPeers    map[string]claudeHeldPeer // Claude 原生 peer_message_hold 待决项（键为 requestID）
-	coreHeldPeers      map[string]*coreHeldPeer
-	allowPeerAlways    bool
-	peerHopCount       int // 无人工介入时的连续自动跨对话触发跳数，用于防止互发死循环
-	seenLivePeers      map[string]bool
-	launchHint         string
-	liveOutputReducer  *transcript.Reducer
-	liveOutputActive   map[*transcript.Step]*transcript.Item
-	liveOutputRev      map[*transcript.Item]int
-	liveOutputBg       map[string]bool
+	busy                   bool
+	turnStartedAt          int64 // 本轮开始（忙碌由假变真）的主机 Unix 毫秒；接回进程时不知道，为 0
+	turnActive             bool
+	status                 locales.Msg             // 等待指示旁的一句（正在压缩、正在重试），没有时 Key 为空；推送见 stateFields
+	blocked                bool                    // 会话正被 Zeta 之外的 Claude Code 占着
+	occupant               *sessionproto.Occupancy // blocked 时占着会话的那个进程的样子，还没查到时为 nil（occupant.go）
+	watchingOccupant       bool
+	blockedRecord          recordStamp
+	loadingHistory         bool
+	afterHistory           []func(error) // 打开会话期间收到的发送请求，按到达顺序执行
+	earlier                int
+	earlierAnchor          string // 已载入那段之前的一行（uuid），要更早一页时交回去
+	earlierFile            string // 还没载入的那段在哪份会话记录里（分支是原会话的）
+	earlierLoading         bool
+	deferredEarlier        func()             // 剪的期间读出来的更早一页，剪完再接上
+	todoSeed               []*transcript.Step // 没载入的更早历史里的清单工具调用（读历史时给的 todo_seed）还原成的工具步骤，任务清单先套用它们
+	livePlan               livePlanState      // 仅存于内存的实时计划（如 Antigravity 不落盘 ACP plan 通知），有效时优先喂给 conv.state.todos
+	swarm                  swarmObserver
+	agentTree              agentTreeObserver
+	liveUsage              liveUsageState
+	queued                 []*outgoing
+	steeringUUID           string
+	recalled               *outgoing
+	interruptRequested     bool
+	shellCommands          map[string]bool // 在跑的 ! 命令（bash_command 的 uuid）：它们没有 result
+	shellInput             string          // 回放出来、还没等到输出的 ! 命令那一行（<bash-input>…）
+	contextNotes           map[string]bool // 交回去只进上下文的 ! 命令那一行（shouldQuery 为假的用户消息的 uuid）：它不算一轮
+	inFlight               []*outgoing     // 已离开排队列表，尚在等开始回执或新会话号，按发送顺序排列
+	hookSeen               map[string]bool // 这个会话的记录里已有的 hook 附加上下文（HookContextKey），见 hookcontext.go
+	prompts                []*prompt.Prompt
+	delegatedPrompts       []*prompt.Prompt // 独立代理审批表投影：与 c.prompts / waiting 态 / dismissPrompts 彻底隔离
+	delegatedTaskID        string           // 非空时表示本对话是核心托管的单层只读跨工具委派子会话
+	delegatedParentSession string
+	delegatedRound         int
+	delegatedGeneration    int
+	delegatedProfile       *delegatedLaunchProfile
+	leaseCount             int                       // 核心租约计数：>0 时不被 sweep 闲置回收
+	claudeHeldPeers        map[string]claudeHeldPeer // Claude 原生 peer_message_hold 待决项（键为 requestID）
+	coreHeldPeers          map[string]*coreHeldPeer
+	allowPeerAlways        bool
+	peerHopCount           int // 无人工介入时的连续自动跨对话触发跳数，用于防止互发死循环
+	seenLivePeers          map[string]bool
+	launchHint             string
+	liveOutputReducer      *transcript.Reducer
+	liveOutputActive       map[*transcript.Step]*transcript.Item
+	liveOutputRev          map[*transcript.Item]int
+	liveOutputBg           map[string]bool
 
 	model                  *string // 这个对话指定的模型；nil 是不指定
 	reportedModel          string  // Claude Code 报的、实际在用的模型
@@ -305,7 +312,7 @@ func (c *Conversation) initObservers() {
 		poll:        c.deps.Poll,
 		session:     func() string { return c.session },
 		allSessions: func() []string { return c.subagents.allSessions() },
-		reader:      func() func(string, bool) *sessionproto.AgentTreeSnapshot { return c.tool().AgentTree },
+		reader:      c.mergedAgentTreeReader,
 		context: func() (bool, bool, bool, bool, bool, int) {
 			return c.proc != nil, c.busy, c.loadingHistory, c.blocked, c.allHoldersAway(), len(c.holders)
 		},
@@ -792,9 +799,27 @@ func (c *Conversation) HoldWithSyncFence(client int, name string, opts Options, 
 	return err
 }
 
+func (c *Conversation) mergedAgentTreeReader() func(string, bool) *sessionproto.AgentTreeSnapshot {
+	native := c.tool().AgentTree
+	delegated := c.deps.Coord.DelegatedAgentTree
+	if native == nil && delegated == nil {
+		return nil
+	}
+	return func(session string, includeMessages bool) *sessionproto.AgentTreeSnapshot {
+		var nSnap, dSnap *sessionproto.AgentTreeSnapshot
+		if native != nil {
+			nSnap = native(session, includeMessages)
+		}
+		if delegated != nil {
+			dSnap = delegated(session, includeMessages)
+		}
+		return mergeAgentTreeSnapshots(nSnap, dSnap)
+	}
+}
+
 func isSilentCriticalField(k string, activeBgToggled bool) bool {
 	switch k {
-	case "prompts", "blocked", "session", "title", "process", "busy", "turn_started_at", "status", "status_code", "status_args":
+	case "prompts", "delegated_prompts", "blocked", "session", "title", "process", "busy", "turn_started_at", "status", "status_code", "status_args":
 		return true
 	case "tasks", "swarm", "agent_tree":
 		return activeBgToggled
@@ -821,6 +846,9 @@ func (c *Conversation) sendStateToClient(client int, name string, fields map[str
 	fields["conv"] = raw(name)
 	if _, hasPrompts := fields["prompts"]; hasPrompts && len(c.prompts) > 0 && opts.LeanSteps {
 		fields["prompts"] = raw(leanPrompts(c.prompts))
+	}
+	if _, hasDel := fields["delegated_prompts"]; hasDel && len(c.delegatedPrompts) > 0 && opts.LeanSteps {
+		fields["delegated_prompts"] = raw(leanPrompts(c.delegatedPrompts))
 	}
 	if opts.StateRefs && c.stateRefs != nil {
 		c.stateRefs.sendState(client, fields, c.send)

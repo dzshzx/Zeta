@@ -518,6 +518,9 @@ func (m *Manager) agentTreeMessage(r request) (any, error) {
 	if r.NodeID == "" || r.MessageID == "" {
 		return nil, errors.New("缺 node_id 或 message_id")
 	}
+	if res, handled, err := m.readDelegatedAgentTreeMessage(r.NodeID, r.MessageID); handled {
+		return res, err
+	}
 	m.mu.Lock()
 	c := m.byKeyLocked(r.Key)
 	m.mu.Unlock()

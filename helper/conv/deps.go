@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/host"
+	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/usage"
 )
@@ -70,6 +71,8 @@ type SessionStore struct {
 	Efforts *EffortStore
 	// PeerLedger 跨对话互通的持久化投递台账（防伪造信封、卡片跳转、待打开队列与本对话始终放行）；可以是 nil。
 	PeerLedger *PeerLedger
+	// Delegations 跨工具只读委派子会话的持久化执行与回传台账；可以是 nil（退回内存运行）。
+	Delegations *DelegationStore
 	// Commands 记着这台主机上各工作目录最近一次拿到的斜杠命令，还没起进程时打开对话也给得出来；可以是 nil。
 	Commands *CommandStore
 	// Home 是这台主机的用户家目录，用于回答内 Markdown 图片路径的 ~/ 展开；为空时保留 ~/。
@@ -91,8 +94,16 @@ type SessionCoord struct {
 	ClientLang func(client int) string
 	// SessionChanged：对话拿到了（或换了）会话号；由 Manager 填。
 	SessionChanged func(c *Conversation, before, after string)
+	// SessionReset：对话执行了 /clear 换号；由 Manager 填，供跨工具委派拦截向旧会话串流结果。
+	SessionReset func(before string)
 	// ActivityChanged：对话的会话号或忙闲变了（conv.activity）；由 Manager 填。
 	ActivityChanged func(c *Conversation, session string, a Activity)
+	// DelegatedPromptsChanged / DelegatedTurnFinished / DelegatedExited / DelegatedAgentTree：
+	// 委派子会话与 Manager 之间的内部协调钩子，由 Manager 填。
+	DelegatedPromptsChanged func(c *Conversation, taskID string, round, generation int, parentSession string, prompts []*prompt.Prompt)
+	DelegatedTurnFinished   func(c *Conversation, taskID string, round, generation int, outcome, answer string, tokens int64)
+	DelegatedExited         func(taskID string, round, generation int, detail string)
+	DelegatedAgentTree      func(parentSession string, includeMessages bool) *sessionproto.AgentTreeSnapshot
 	// PhoneCancel：当前回合被打断或插话，通知主机级手机提供端取消挂起等待；可以是 nil。
 	PhoneCancel func(ev PhoneHostEvent)
 	// ResolveClaudePeer 按 PID（校验 procStart）或对等来源（uds:<sock>）反查存活 Claude 会话号与展示名；可以是 nil。
@@ -167,15 +178,17 @@ type Quota interface {
 
 // Link 是和一个托管进程的连接（*host.Link 直接满足此接口）。
 type Link interface {
-	// Send 写一行进 CLI 的标准输入；接上之前写的存着，接上后按序写。
-	Send(line []byte)
+	// Send 写一行进 CLI 的标准输入；接上之前写的存着，接上后按序写；连接已关闭时返回错误。
+	Send(line []byte) error
+	// SendTracked 写一行带确认序号的消息；host-run 写入子进程标准输入后经 Events() 回推 host.InputAck。
+	SendTracked(line []byte) (uint64, error)
 	// Stop 结束进程（等于终端里 /exit）；Leave 只关掉这条连接、不动进程：没有别的一方接着、又闲着时，
 	// 看门狗过这台主机设的闲置时长后收掉它（docs/core.md「主机」的 system.settings）。都立即返回，之后不再投递事件。
 	Stop() <-chan struct{}
 	Leave()
 	// Key 是托管标识：接上本包现成的进程时换成那个进程的。
 	Key() string
-	// Events 返回按到达顺序投递的托管事件通道（host.Attached、host.Line、host.Exit）。
+	// Events 返回按到达顺序投递的托管事件通道（host.Attached、host.Line、host.InputAck、host.Exit）。
 	Events() <-chan host.Event
 }
 

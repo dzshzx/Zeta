@@ -730,7 +730,7 @@ func bumpStateRevs(r *Revs, prev, next State, present map[string]json.RawMessage
 			r.Swarm++
 		case "agent_tree":
 			r.AgentTree++
-		case "prompts":
+		case "prompts", "delegated_prompts":
 			r.Prompts++
 			promptsTouched = true
 		case "queued":
@@ -772,7 +772,7 @@ func bumpStateRevs(r *Revs, prev, next State, present map[string]json.RawMessage
 		prev.ActiveBackgroundCount() != next.ActiveBackgroundCount() ||
 		swarmWorkingCount(prev) != swarmWorkingCount(next) ||
 		agentTreeActiveCount(prev) != agentTreeActiveCount(next) ||
-		(promptsTouched && (len(prev.Prompts) > 0 || len(next.Prompts) > 0))
+		(promptsTouched && (len(prev.Prompts) > 0 || len(next.Prompts) > 0 || len(prev.DelegatedPrompts) > 0 || len(next.DelegatedPrompts) > 0))
 	if urgent {
 		r.StateUrgent++
 	}

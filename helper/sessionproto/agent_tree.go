@@ -45,13 +45,17 @@ type AgentTreeAlert struct {
 
 // AgentTreeNode 是多代理执行树中的单个子代理节点（不含顶层主会话本身）。
 type AgentTreeNode struct {
-	ID       string `json:"id"`
-	ParentID string `json:"parentId,omitempty"`
-	Depth    int    `json:"depth"`
-	TypeName string `json:"typeName,omitempty"`
-	Role     string `json:"role,omitempty"`
-	Label    string `json:"label,omitempty"`
-	Phase    string `json:"phase,omitempty"` // 工作流子代理所在的阶段
+	ID        string `json:"id"`
+	ParentID  string `json:"parentId,omitempty"`
+	Depth     int    `json:"depth"`
+	TypeName  string `json:"typeName,omitempty"`
+	Role      string `json:"role,omitempty"`
+	Label     string `json:"label,omitempty"`
+	Harness   string `json:"harness,omitempty"`
+	SessionID string `json:"sessionId,omitempty"`
+	Delegated bool   `json:"delegated,omitempty"`
+	Round     int    `json:"round,omitempty"`
+	Phase     string `json:"phase,omitempty"` // 工作流子代理所在的阶段
 	// ToolUseID 是发起这次工作流的工具调用，Workflow 是它各阶段的进度；只有工作流节点有。
 	ToolUseID    string    `json:"toolUseId,omitempty"`
 	Workflow     *Workflow `json:"workflow,omitempty"`

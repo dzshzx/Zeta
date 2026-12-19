@@ -318,7 +318,8 @@ func (h *Hub) handleStateEvent(backend string, conv *chat.Conversation, prev, ne
 		e.lastIdent = newIdent
 	}
 
-	nextSig := promptSignature(next.Prompts)
+	effPrompts := next.EffectivePrompts()
+	nextSig := promptSignature(effPrompts)
 	promptsChanged := !slices.Equal(e.lastPrompts, nextSig)
 	if promptsChanged {
 		e.lastPrompts = nextSig
@@ -361,7 +362,7 @@ func (h *Hub) handleStateEvent(backend string, conv *chat.Conversation, prev, ne
 			})
 		}
 		if promptsChanged {
-			list := slices.Clone(next.Prompts)
+			list := slices.Clone(effPrompts)
 			if list == nil {
 				list = []prompt.Prompt{}
 			}

@@ -88,8 +88,8 @@ func (c *Core) bgInfoFrom(ch *hub.Chat) BackgroundInfo {
 		info.Cwd = cmp.Or(st.Cwd, info.Cwd)
 		info.Harness = cmp.Or(st.Harness, info.Harness)
 		info.Busy = ch.Conv.Busy()
-		if st.Prompts != nil {
-			info.Prompts = promptsSaid(st.Prompts, i18n.Locale())
+		if eff := st.EffectivePrompts(); eff != nil {
+			info.Prompts = promptsSaid(eff, i18n.Locale())
 		}
 	}
 	return info

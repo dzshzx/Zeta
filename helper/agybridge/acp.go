@@ -69,6 +69,9 @@ func buildACPArgs(opts bridgekit.Options) []string {
 	if opts.Sandbox {
 		args = append(args, "--sandbox")
 	}
+	if opts.CliDirName != "" {
+		args = append(args, "--cli_dir_name", opts.CliDirName)
+	}
 	return args
 }
 
