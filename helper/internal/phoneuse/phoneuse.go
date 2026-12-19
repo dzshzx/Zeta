@@ -47,6 +47,7 @@ type Options struct {
 	HandoverRetryDelay time.Duration
 	CloseNotifyTimeout time.Duration
 	ClientKey          string
+	DeviceID           string // 可选：目标手机设备 ID；为空时读环境变量 ZETA_PHONE_DEVICE_ID
 }
 
 // Run 以 stdio JSON-RPC 运行 zeta-phone-use，直到 stdin 结束或收到 SIGINT / SIGTERM，返回进程退出码。
@@ -84,10 +85,17 @@ func Run(opts Options, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 1
 	}
 
+	deviceID := strings.TrimSpace(opts.DeviceID)
+	if deviceID == "" {
+		deviceID = strings.TrimSpace(opts.Getenv("ZETA_PHONE_DEVICE_ID"))
+	}
+	coreDir := filepath.Dir(paths.Socket)
 	s := &server{
 		opts:      opts,
 		paths:     paths,
-		cachePath: phonehub.CachePath(filepath.Dir(paths.Socket)),
+		coreDir:   coreDir,
+		cachePath: phonehub.CachePath(coreDir),
+		deviceID:  deviceID,
 		hostEnv:   strings.TrimSpace(opts.Getenv("ZETA_HOST")),
 		stdout:    stdout,
 		inFlight:  map[string]*activeCall{},
@@ -202,18 +210,21 @@ func (a *activeCall) isCanceled() bool {
 type server struct {
 	opts      Options
 	paths     core.Paths
+	coreDir   string
 	cachePath string
+	deviceID  string
 	hostEnv   string
 
 	writeMu sync.Mutex
 	stdout  io.Writer
 
-	cacheMu     sync.Mutex
-	cacheLoaded bool
-	cacheMod    time.Time
-	cacheSize   int64
-	cachedTools phonehub.ToolCache
-	fetchedOnce bool
+	cacheMu       sync.Mutex
+	cacheLoaded   bool
+	cacheStatPath string
+	cacheMod      time.Time
+	cacheSize     int64
+	cachedTools   phonehub.ToolCache
+	fetchedOnce   bool
 
 	mu       sync.Mutex
 	inFlight map[string]*activeCall
@@ -351,16 +362,28 @@ func (s *server) handleToolsList(id json.RawMessage) {
 	})
 }
 
+func (s *server) activeCacheStatPath() string {
+	if s.deviceID != "" {
+		slotPath := phonehub.DeviceCachePath(s.coreDir, s.deviceID)
+		if _, err := os.Stat(slotPath); err == nil {
+			return slotPath
+		}
+	}
+	return s.cachePath
+}
+
 func (s *server) loadToolCache() phonehub.ToolCache {
 	s.cacheMu.Lock()
 	defer s.cacheMu.Unlock()
 
-	if info, err := os.Stat(s.cachePath); err == nil {
-		if s.cacheLoaded && info.ModTime().Equal(s.cacheMod) && info.Size() == s.cacheSize {
+	statPath := s.activeCacheStatPath()
+	if info, err := os.Stat(statPath); err == nil {
+		if s.cacheLoaded && s.cacheStatPath == statPath && info.ModTime().Equal(s.cacheMod) && info.Size() == s.cacheSize {
 			return s.cachedTools
 		}
-		if cached, rerr := phonehub.ReadCache(s.cachePath); rerr == nil {
+		if cached, rerr := phonehub.ReadCacheForDevice(s.coreDir, s.deviceID); rerr == nil {
 			s.cachedTools = cached
+			s.cacheStatPath = statPath
 			s.cacheMod = info.ModTime()
 			s.cacheSize = info.Size()
 			s.cacheLoaded = true
@@ -370,10 +393,15 @@ func (s *server) loadToolCache() phonehub.ToolCache {
 	if !s.fetchedOnce {
 		s.fetchedOnce = true
 		if fetched, ok := s.fetchToolsOnce(); ok {
-			_ = phonehub.WriteCache(s.cachePath, fetched)
+			writePath := s.cachePath
+			if s.deviceID != "" {
+				writePath = phonehub.DeviceCachePath(s.coreDir, s.deviceID)
+			}
+			_ = phonehub.WriteCache(writePath, fetched)
 			s.cachedTools = fetched
 			s.cacheLoaded = true
-			if info, err := os.Stat(s.cachePath); err == nil {
+			if info, err := os.Stat(writePath); err == nil {
+				s.cacheStatPath = writePath
 				s.cacheMod = info.ModTime()
 				s.cacheSize = info.Size()
 			}
@@ -398,10 +426,14 @@ func (s *server) fetchToolsOnce() (phonehub.ToolCache, bool) {
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(s.opts.ToolsFetchTimeout))
 
-	reqLine, _ := json.Marshal(map[string]any{
+	req := map[string]any{
 		"id":     "t1",
 		"method": "phone.tools",
-	})
+	}
+	if s.deviceID != "" {
+		req["device_id"] = s.deviceID
+	}
+	reqLine, _ := json.Marshal(req)
 	if _, err := conn.Write(append(reqLine, '\n')); err != nil {
 		return phonehub.ToolCache{}, false
 	}
@@ -410,6 +442,8 @@ func (s *server) fetchToolsOnce() (phonehub.ToolCache, bool) {
 		return phonehub.ToolCache{}, false
 	}
 	var res struct {
+		DeviceID     string            `json:"device_id"`
+		Device       string            `json:"device"`
 		Tools        []json.RawMessage `json:"tools"`
 		Instructions string            `json:"instructions"`
 		Registered   bool              `json:"registered"`
@@ -423,7 +457,13 @@ func (s *server) fetchToolsOnce() (phonehub.ToolCache, bool) {
 	if res.Tools == nil {
 		res.Tools = []json.RawMessage{}
 	}
+	devID := res.DeviceID
+	if devID == "" {
+		devID = s.deviceID
+	}
 	return phonehub.ToolCache{
+		DeviceID:     devID,
+		Device:       res.Device,
 		Tools:        res.Tools,
 		Instructions: res.Instructions,
 	}, true
@@ -468,13 +508,17 @@ func (s *server) runToolCall(ac *activeCall, id json.RawMessage, rawMsg []byte) 
 	}
 	defer conn.Close()
 
-	reqLine, err := json.Marshal(map[string]any{
+	req := map[string]any{
 		"id":         "call",
 		"method":     "phone.call",
 		"host":       s.hostEnv,
 		"client_key": s.opts.ClientKey,
 		"message":    json.RawMessage(rawMsg),
-	})
+	}
+	if s.deviceID != "" {
+		req["device_id"] = s.deviceID
+	}
+	reqLine, err := json.Marshal(req)
 	if err != nil {
 		s.writeToolError(id, "构造手机工具请求失败："+err.Error())
 		return
@@ -591,12 +635,16 @@ func (s *server) notifyClientClosed() {
 	}
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(s.opts.CloseNotifyTimeout))
-	reqLine, _ := json.Marshal(map[string]any{
+	req := map[string]any{
 		"id":         "closed",
 		"method":     "phone.client_closed",
 		"host":       s.hostEnv,
 		"client_key": s.opts.ClientKey,
-	})
+	}
+	if s.deviceID != "" {
+		req["device_id"] = s.deviceID
+	}
+	reqLine, _ := json.Marshal(req)
 	if _, err := conn.Write(append(reqLine, '\n')); err != nil {
 		return
 	}

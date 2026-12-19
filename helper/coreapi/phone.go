@@ -17,6 +17,8 @@ type PhoneRegisterParams struct {
 
 // PhoneToolsResult 是核心当前记着的手机工具清单快照（phone.tools）。
 type PhoneToolsResult struct {
+	DeviceID     string            `json:"device_id,omitempty"`
+	Device       string            `json:"device,omitempty"`
 	Tools        []json.RawMessage `json:"tools"`
 	Instructions string            `json:"instructions"`
 	Registered   bool              `json:"registered"`
@@ -26,6 +28,7 @@ type PhoneToolsResult struct {
 type PhoneCallParams struct {
 	Host      string
 	ClientKey string
+	DeviceID  string
 	Message   json.RawMessage
 }
 
@@ -99,6 +102,9 @@ func (cl *Client) PhoneCall(ctx context.Context, p PhoneCallParams) (PhoneCallRe
 	}
 	if p.ClientKey != "" {
 		args["client_key"] = p.ClientKey
+	}
+	if p.DeviceID != "" {
+		args["device_id"] = p.DeviceID
 	}
 	return get[PhoneCallResult](ctx, cl.c, "phone.call", args)
 }

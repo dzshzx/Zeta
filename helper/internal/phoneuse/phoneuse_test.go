@@ -519,3 +519,214 @@ func TestReadLineRejectsOversizedLine(t *testing.T) {
 		t.Fatal("expected error for oversized line")
 	}
 }
+
+func TestDeviceIDLoadsPerSlotCacheAndForwardsRPC(t *testing.T) {
+	coreDir := t.TempDir()
+	// Seed compat cache (generic) and per-device slot cache for devA.
+	if err := phonehub.WriteCache(phonehub.CachePath(coreDir), phonehub.ToolCache{
+		DeviceID:     "compat-dev",
+		Tools:        []json.RawMessage{json.RawMessage(`{"name":"tool_compat"}`)},
+		Instructions: "compat instructions",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := phonehub.WriteCache(phonehub.DeviceCachePath(coreDir, "devA"), phonehub.ToolCache{
+		DeviceID:     "devA",
+		Tools:        []json.RawMessage{json.RawMessage(`{"name":"tool_a"}`)},
+		Instructions: "devA instructions",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Capture RPC requests sent to core socket.
+	sockPath := filepath.Join(coreDir, "core.sock")
+	ln, err := net.Listen("unix", sockPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+
+	gotMethods := make(chan map[string]any, 8)
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				_, _ = io.WriteString(c, `{"type":"core_hello","build":1,"version":"v1"}`+"\n")
+				line, err := bufio.NewReader(c).ReadBytes('\n')
+				if err != nil {
+					return
+				}
+				var req map[string]any
+				if json.Unmarshal(line, &req) != nil {
+					return
+				}
+				gotMethods <- req
+				switch req["method"] {
+				case "phone.call":
+					_, _ = io.WriteString(c, `{"type":"zeta_reply","id":"call","ok":true,"result":{"response":{"jsonrpc":"2.0","id":2,"result":{"ok":true}}}}`+"\n")
+				case "phone.client_closed":
+					_, _ = io.WriteString(c, `{"type":"zeta_reply","id":"closed","ok":true,"result":{}}`+"\n")
+				}
+			}(conn)
+		}
+	}()
+
+	// 1. Options.DeviceID="devA" loads devA slot cache and forwards device_id on phone.call and phone.client_closed.
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	runDone := make(chan int, 1)
+	go func() {
+		runDone <- Run(Options{
+			Version:  "1.0",
+			DeviceID: "devA",
+			Getenv: func(k string) string {
+				if k == core.DirEnv {
+					return coreDir
+				}
+				return ""
+			},
+			CloseNotifyTimeout: 200 * time.Millisecond,
+		}, inR, outW, io.Discard)
+		_ = outW.Close()
+	}()
+
+	in := strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":"initialize"}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/list"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"tool_a"}}`,
+	}, "\n") + "\n"
+	_, _ = io.WriteString(inW, in)
+	br := bufio.NewReader(outR)
+	lines := make([]string, 0, 3)
+	for range 3 {
+		line, err := br.ReadString('\n')
+		if err != nil {
+			t.Fatalf("read response %d: %v", len(lines), err)
+		}
+		lines = append(lines, strings.TrimSpace(line))
+	}
+	_ = inW.Close()
+	if code := <-runDone; code != 0 {
+		t.Fatalf("Run exit=%d", code)
+	}
+	if !strings.Contains(lines[0], "devA instructions") {
+		t.Fatalf("initialize did not use devA slot cache: %s", lines[0])
+	}
+	if !strings.Contains(lines[1], `"tool_a"`) || strings.Contains(lines[1], `"tool_compat"`) {
+		t.Fatalf("tools/list did not use devA slot cache: %s", lines[1])
+	}
+	if !strings.Contains(lines[2], `"ok":true`) {
+		t.Fatalf("tools/call failed: %s", lines[2])
+	}
+
+	var sawCall, sawClosed bool
+	for range 2 {
+		select {
+		case req := <-gotMethods:
+			if req["device_id"] != "devA" {
+				t.Fatalf("expected device_id=devA on %v", req)
+			}
+			switch req["method"] {
+			case "phone.call":
+				sawCall = true
+			case "phone.client_closed":
+				sawClosed = true
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for core RPC")
+		}
+	}
+	if !sawCall || !sawClosed {
+		t.Fatalf("missing expected RPCs: sawCall=%v sawClosed=%v", sawCall, sawClosed)
+	}
+
+	// 2. ZETA_PHONE_DEVICE_ID="missing" falls back to compat cache via ReadCacheForDevice.
+	var fbOut bytes.Buffer
+	code := Run(Options{
+		Version: "1.0",
+		Getenv: func(k string) string {
+			switch k {
+			case core.DirEnv:
+				return coreDir
+			case "ZETA_PHONE_DEVICE_ID":
+				return "missing"
+			}
+			return ""
+		},
+	}, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`+"\n"), &fbOut, io.Discard)
+	if code != 0 {
+		t.Fatalf("fallback Run exit=%d", code)
+	}
+	if !strings.Contains(fbOut.String(), `"tool_compat"`) {
+		t.Fatalf("expected fallback to compat cache, got: %s", fbOut.String())
+	}
+}
+
+func TestDeviceIDFetchToolsOnceForwardsDeviceIDAndWritesSlotOnly(t *testing.T) {
+	coreDir := t.TempDir()
+	sockPath := filepath.Join(coreDir, "core.sock")
+	ln, err := net.Listen("unix", sockPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+
+	gotToolsReq := make(chan map[string]any, 1)
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_, _ = io.WriteString(conn, `{"type":"core_hello","build":1,"version":"v1"}`+"\n")
+		line, err := bufio.NewReader(conn).ReadBytes('\n')
+		if err != nil {
+			return
+		}
+		var req map[string]any
+		if json.Unmarshal(line, &req) == nil {
+			gotToolsReq <- req
+		}
+		_, _ = io.WriteString(conn, `{"type":"zeta_reply","id":"t1","ok":true,"result":{"registered":true,"device_id":"devB","device":"Pixel B","tools":[{"name":"tool_b"}],"instructions":"instr-b"}}`+"\n")
+	}()
+
+	var out bytes.Buffer
+	code := Run(Options{
+		Version: "1.0",
+		Getenv: func(k string) string {
+			switch k {
+			case core.DirEnv:
+				return coreDir
+			case "ZETA_PHONE_DEVICE_ID":
+				return "devB"
+			}
+			return ""
+		},
+		ToolsFetchTimeout: 500 * time.Millisecond,
+	}, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`+"\n"), &out, io.Discard)
+	if code != 0 {
+		t.Fatalf("Run exit=%d", code)
+	}
+	select {
+	case req := <-gotToolsReq:
+		if req["method"] != "phone.tools" || req["device_id"] != "devB" {
+			t.Fatalf("unexpected phone.tools request: %v", req)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for phone.tools")
+	}
+	if !strings.Contains(out.String(), `"tool_b"`) {
+		t.Fatalf("expected tool_b in response, got %s", out.String())
+	}
+	slot, err := phonehub.ReadCache(phonehub.DeviceCachePath(coreDir, "devB"))
+	if err != nil || len(slot.Tools) != 1 || slot.DeviceID != "devB" {
+		t.Fatalf("expected devB slot cache written, got %+v err=%v", slot, err)
+	}
+	if _, err := os.Stat(phonehub.CachePath(coreDir)); !os.IsNotExist(err) {
+		t.Fatalf("device-scoped fetchToolsOnce should not overwrite compat cache, stat err=%v", err)
+	}
+}

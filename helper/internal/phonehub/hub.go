@@ -44,7 +44,7 @@ type pendingCall struct {
 	clientKey string
 }
 
-// Hub 挂在 core.Mux 的 "phone." 前缀上，管理单一活跃手机提供端与在途工具调用。
+// Hub 挂在 core.Mux 的 "phone." 前缀上，管理按 device_id 注册的手机提供端与在途工具调用。
 type Hub struct {
 	zetaName  string
 	cachePath string
@@ -55,15 +55,28 @@ type Hub struct {
 	notifMu sync.Mutex
 	cacheMu sync.Mutex
 
-	mu       sync.Mutex
-	provider *core.Client
+	mu             sync.Mutex
+	providers      map[string]*deviceProvider
+	clientDevice   map[*core.Client]string
+	regOrder       []string
+	activeDeviceID string
+	lastDeviceID   string
+	regGen         uint64
+	seq            uint64
+	pending        map[string]*pendingCall
+}
+
+type deviceProvider struct {
+	client   *core.Client
 	device   string
 	deviceID string
-	hasSnap  bool
 	snapshot ToolCache
-	regGen   uint64
-	seq      uint64
-	pending  map[string]*pendingCall
+	hasSnap  bool
+}
+
+type cancelPush struct {
+	prov *core.Client
+	msg  map[string]any
 }
 
 // New 建一个新的手机工具中转处理器。
@@ -73,12 +86,14 @@ func New(opts Options) *Hub {
 		name = "zeta"
 	}
 	return &Hub{
-		zetaName:  name,
-		cachePath: opts.CachePath,
-		dataDir:   opts.DataDir,
-		lookup:    opts.Lookup,
-		now:       time.Now,
-		pending:   map[string]*pendingCall{},
+		zetaName:     name,
+		cachePath:    opts.CachePath,
+		dataDir:      opts.DataDir,
+		lookup:       opts.Lookup,
+		now:          time.Now,
+		providers:    map[string]*deviceProvider{},
+		clientDevice: map[*core.Client]string{},
+		pending:      map[string]*pendingCall{},
 	}
 }
 
@@ -90,7 +105,7 @@ func (h *Hub) Request(c *core.Client, r core.Request) (any, error) {
 	case "phone.unregister":
 		return h.handleUnregister(c)
 	case "phone.tools":
-		return h.handleTools()
+		return h.handleTools(r.Raw)
 	case "phone.call":
 		return h.handleCall(c, r)
 	case "phone.reply":
@@ -108,19 +123,20 @@ func (h *Hub) Request(c *core.Client, r core.Request) (any, error) {
 // 提供端断连立即失败结束全部在途 phone.call；调用方断连则清理等待并通知提供端取消。
 func (h *Hub) Gone(c *core.Client) {
 	var failCalls []*pendingCall
-	var cancelPushes []map[string]any
-	var provForCancel *core.Client
+	var cancels []cancelPush
 
 	h.mu.Lock()
-	if h.provider == c {
-		failCalls = h.detachProviderLocked(c)
+	if _, isProvider := h.clientDevice[c]; isProvider {
+		failCalls = h.detachClientLocked(c)
 	} else {
 		for id, p := range h.pending {
 			if p.caller == c {
 				delete(h.pending, id)
-				if h.provider != nil && p.provider == h.provider {
-					provForCancel = h.provider
-					cancelPushes = append(cancelPushes, p.pushBase("phone.cancel"))
+				if p.provider != nil && h.clientDevice[p.provider] != "" {
+					cancels = append(cancels, cancelPush{
+						prov: p.provider,
+						msg:  p.pushBase("phone.cancel"),
+					})
 				}
 			}
 		}
@@ -131,10 +147,8 @@ func (h *Hub) Gone(c *core.Client) {
 	for _, p := range failCalls {
 		p.caller.Reply(p.replyID, nil, errGone)
 	}
-	if provForCancel != nil {
-		for _, msg := range cancelPushes {
-			_ = provForCancel.Send(msg)
-		}
+	for _, cp := range cancels {
+		_ = cp.prov.Send(cp.msg)
 	}
 }
 
@@ -149,34 +163,33 @@ func (h *Hub) Idle() bool {
 func (h *Hub) Registered() bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.provider != nil
+	return len(h.providers) > 0
 }
 
 // OnCancel 把对话被打断/插话事件推给当前注册的手机提供端。
 func (h *Hub) OnCancel(ev conv.PhoneHostEvent) {
 	h.mu.Lock()
-	prov := h.provider
+	provs := h.allProvidersLocked()
 	h.mu.Unlock()
-	if prov == nil {
-		return
+	for _, prov := range provs {
+		msg := map[string]any{
+			"type":     "phone.cancel",
+			"conv_key": ev.ConvKey,
+		}
+		if ev.HostKey != "" {
+			msg["host_key"] = ev.HostKey
+		}
+		if ev.SessionID != "" {
+			msg["session_id"] = ev.SessionID
+		}
+		if ev.Harness != "" {
+			msg["harness"] = ev.Harness
+		}
+		if name := ev.Holders[int(prov.ID())]; name != "" {
+			msg["conv"] = name
+		}
+		_ = prov.Send(msg)
 	}
-	msg := map[string]any{
-		"type":     "phone.cancel",
-		"conv_key": ev.ConvKey,
-	}
-	if ev.HostKey != "" {
-		msg["host_key"] = ev.HostKey
-	}
-	if ev.SessionID != "" {
-		msg["session_id"] = ev.SessionID
-	}
-	if ev.Harness != "" {
-		msg["harness"] = ev.Harness
-	}
-	if name := ev.Holders[int(prov.ID())]; name != "" {
-		msg["conv"] = name
-	}
-	_ = prov.Send(msg)
 }
 
 func (h *Hub) handleRegister(c *core.Client, raw []byte) (any, error) {
@@ -200,17 +213,22 @@ func (h *Hub) handleRegister(c *core.Client, raw []byte) (any, error) {
 		UpdatedAt:    h.now().UnixMilli(),
 	}
 
+	slotKey := SanitizeDeviceID(p.DeviceID)
 	var replaced []*pendingCall
 	h.mu.Lock()
 	h.regGen++
 	gen := h.regGen
-	prev := h.provider
-	h.provider = c
-	h.device = p.Device
-	h.deviceID = p.DeviceID
-	h.snapshot = snap
-	h.hasSnap = true
-	if prev != nil && prev != c {
+	if c != nil {
+		if oldKey, ok := h.clientDevice[c]; ok && oldKey != slotKey {
+			if oldDP := h.providers[oldKey]; oldDP != nil && oldDP.client == c {
+				delete(h.providers, oldKey)
+				h.removeRegOrderLocked(oldKey)
+			}
+		}
+	}
+	if existing := h.providers[slotKey]; existing != nil && existing.client != nil && existing.client != c {
+		prev := existing.client
+		delete(h.clientDevice, prev)
 		for id, call := range h.pending {
 			if call.provider == prev {
 				replaced = append(replaced, call)
@@ -218,6 +236,19 @@ func (h *Hub) handleRegister(c *core.Client, raw []byte) (any, error) {
 			}
 		}
 	}
+	h.providers[slotKey] = &deviceProvider{
+		client:   c,
+		device:   p.Device,
+		deviceID: p.DeviceID,
+		snapshot: snap,
+		hasSnap:  true,
+	}
+	if c != nil {
+		h.clientDevice[c] = slotKey
+	}
+	h.touchRegOrderLocked(slotKey)
+	h.activeDeviceID = slotKey
+	h.lastDeviceID = p.DeviceID
 	cachePath := h.cachePath
 	h.mu.Unlock()
 
@@ -251,10 +282,58 @@ func (h *Hub) handleRegister(c *core.Client, raw []byte) (any, error) {
 	return map[string]any{}, nil
 }
 
-func (h *Hub) detachProviderLocked(c *core.Client) []*pendingCall {
-	h.provider = nil
-	h.device = ""
-	h.deviceID = ""
+func (h *Hub) touchRegOrderLocked(slotKey string) {
+	h.removeRegOrderLocked(slotKey)
+	h.regOrder = append(h.regOrder, slotKey)
+}
+
+func (h *Hub) removeRegOrderLocked(slotKey string) {
+	for i := 0; i < len(h.regOrder); i++ {
+		if h.regOrder[i] == slotKey {
+			h.regOrder = append(h.regOrder[:i], h.regOrder[i+1:]...)
+			return
+		}
+	}
+}
+
+func (h *Hub) allProvidersLocked() []*core.Client {
+	if len(h.providers) == 0 {
+		return nil
+	}
+	out := make([]*core.Client, 0, len(h.providers))
+	for _, key := range h.regOrder {
+		if dp := h.providers[key]; dp != nil && dp.client != nil {
+			out = append(out, dp.client)
+		}
+	}
+	return out
+}
+
+func (h *Hub) resolveProviderLocked(wantDeviceID string) *deviceProvider {
+	if wantDeviceID != "" {
+		return h.providers[SanitizeDeviceID(wantDeviceID)]
+	}
+	if h.activeDeviceID != "" {
+		return h.providers[h.activeDeviceID]
+	}
+	return nil
+}
+
+func (h *Hub) detachClientLocked(c *core.Client) []*pendingCall {
+	if slotKey, ok := h.clientDevice[c]; ok {
+		delete(h.clientDevice, c)
+		if dp := h.providers[slotKey]; dp != nil && dp.client == c {
+			delete(h.providers, slotKey)
+			h.removeRegOrderLocked(slotKey)
+		}
+		if h.activeDeviceID == slotKey {
+			if n := len(h.regOrder); n > 0 {
+				h.activeDeviceID = h.regOrder[n-1]
+			} else {
+				h.activeDeviceID = ""
+			}
+		}
+	}
 	var failCalls []*pendingCall
 	for id, call := range h.pending {
 		if call.provider == c {
@@ -268,8 +347,8 @@ func (h *Hub) detachProviderLocked(c *core.Client) []*pendingCall {
 func (h *Hub) handleUnregister(c *core.Client) (any, error) {
 	var failCalls []*pendingCall
 	h.mu.Lock()
-	if h.provider == c {
-		failCalls = h.detachProviderLocked(c)
+	if _, ok := h.clientDevice[c]; ok {
+		failCalls = h.detachClientLocked(c)
 	}
 	h.mu.Unlock()
 
@@ -280,16 +359,34 @@ func (h *Hub) handleUnregister(c *core.Client) (any, error) {
 	return map[string]any{}, nil
 }
 
-func (h *Hub) handleTools() (any, error) {
+func (h *Hub) handleTools(raw []byte) (any, error) {
+	var req struct {
+		DeviceID string `json:"device_id"`
+	}
+	if len(bytes.TrimSpace(raw)) > 0 {
+		if err := json.Unmarshal(raw, &req); err != nil {
+			return nil, err
+		}
+	}
+	wantDeviceID := strings.TrimSpace(req.DeviceID)
+
 	h.mu.Lock()
-	registered := h.provider != nil
-	hasSnap := h.hasSnap
-	snap := h.snapshot
+	dp := h.resolveProviderLocked(wantDeviceID)
+	registered := dp != nil
+	hasSnap := dp != nil && dp.hasSnap
+	var snap ToolCache
+	if hasSnap {
+		snap = dp.snapshot
+	}
+	lookupDeviceID := wantDeviceID
+	if lookupDeviceID == "" {
+		lookupDeviceID = h.lastDeviceID
+	}
 	cachePath := h.cachePath
 	h.mu.Unlock()
 
 	if !hasSnap && cachePath != "" {
-		if cached, err := ReadCache(cachePath); err == nil {
+		if cached, err := ReadCacheForDevice(filepath.Dir(cachePath), lookupDeviceID); err == nil {
 			snap = cached
 			hasSnap = true
 		}
@@ -302,17 +399,25 @@ func (h *Hub) handleTools() (any, error) {
 	if instructions == "" && !hasSnap {
 		instructions = DefaultInstructions
 	}
-	return map[string]any{
+	res := map[string]any{
 		"tools":        tools,
 		"instructions": instructions,
 		"registered":   registered,
-	}, nil
+	}
+	if snap.DeviceID != "" {
+		res["device_id"] = snap.DeviceID
+	}
+	if snap.Device != "" {
+		res["device"] = snap.Device
+	}
+	return res, nil
 }
 
 func (h *Hub) handleCall(c *core.Client, r core.Request) (any, error) {
 	var p struct {
 		Host      string          `json:"host"`
 		ClientKey string          `json:"client_key"`
+		DeviceID  string          `json:"device_id"`
 		Message   json.RawMessage `json:"message"`
 	}
 	if err := json.Unmarshal(r.Raw, &p); err != nil {
@@ -321,9 +426,19 @@ func (h *Hub) handleCall(c *core.Client, r core.Request) (any, error) {
 	if len(bytes.TrimSpace(p.Message)) == 0 {
 		return nil, errors.New("缺 message")
 	}
+	wantDeviceID := strings.TrimSpace(p.DeviceID)
+	offlineErr := func() error {
+		if wantDeviceID != "" {
+			return fmt.Errorf("手机设备 %s 未连接或未开启手机工具", wantDeviceID)
+		}
+		return errors.New("手机端未连接或未开启手机工具")
+	}
 
 	h.mu.Lock()
-	prov := h.provider
+	var prov *core.Client
+	if dp := h.resolveProviderLocked(wantDeviceID); dp != nil {
+		prov = dp.client
+	}
 	h.mu.Unlock()
 
 	provID := 0
@@ -354,20 +469,26 @@ func (h *Hub) handleCall(c *core.Client, r core.Request) (any, error) {
 	}
 
 	h.mu.Lock()
-	prov = h.provider
+	prov = nil
+	if dp := h.resolveProviderLocked(wantDeviceID); dp != nil {
+		prov = dp.client
+	}
 	if prov == nil {
 		h.mu.Unlock()
-		return nil, errors.New("手机端未连接或未开启手机工具")
+		return nil, offlineErr()
 	}
 	// 如果在 lookup 之后恰好换了提供端，重算一次 conv 字段即可
 	if hasBinding && int(prov.ID()) != provID && h.lookup != nil {
 		h.mu.Unlock()
 		binding, hasBinding = h.lookup(hostKey, int(prov.ID()))
 		h.mu.Lock()
-		prov = h.provider
+		prov = nil
+		if dp := h.resolveProviderLocked(wantDeviceID); dp != nil {
+			prov = dp.client
+		}
 		if prov == nil {
 			h.mu.Unlock()
-			return nil, errors.New("手机端未连接或未开启手机工具")
+			return nil, offlineErr()
 		}
 	}
 	h.seq++
@@ -437,14 +558,23 @@ func (h *Hub) handleClientClosed(raw []byte) (any, error) {
 	var p struct {
 		Host      string `json:"host"`
 		ClientKey string `json:"client_key"`
+		DeviceID  string `json:"device_id"`
 	}
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return nil, err
 	}
+	wantDeviceID := strings.TrimSpace(p.DeviceID)
 	h.mu.Lock()
-	prov := h.provider
+	var provs []*core.Client
+	if wantDeviceID != "" {
+		if dp := h.providers[SanitizeDeviceID(wantDeviceID)]; dp != nil && dp.client != nil {
+			provs = []*core.Client{dp.client}
+		}
+	} else {
+		provs = h.allProvidersLocked()
+	}
 	h.mu.Unlock()
-	if prov == nil {
+	if len(provs) == 0 {
 		return map[string]any{}, nil
 	}
 	msg := map[string]any{
@@ -454,7 +584,9 @@ func (h *Hub) handleClientClosed(raw []byte) (any, error) {
 	if hostKey := h.extractHostKey(p.Host); hostKey != "" {
 		msg["host_key"] = hostKey
 	}
-	_ = prov.Send(msg)
+	for _, prov := range provs {
+		_ = prov.Send(msg)
+	}
 	return map[string]any{}, nil
 }
 

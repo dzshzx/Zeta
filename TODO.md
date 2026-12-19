@@ -44,7 +44,6 @@
 - [ ] **将各工具只读委派启动档与禁用工具清单收口进 `harnessdef.Harness`，并把 `zeta-peers` 工具名常量统一到 `helper/sessionproto`。**（起点 `helper/conv/delegation.go` 的 `prepareReadOnlyProfile`）
 - [ ] **合并 `peerhub`、`agycfg` 与 `claudecfg` 重复的 `.git` 工作区与 `HEAD` 探测实现为共用内部包。**（起点 `helper/internal/peerhub/scope.go` 的 `findGitDir`）
 - [ ] **将 `codexbridge` 与 `agybridge` 重复的禁用工具及 MCP 表单匹配逻辑收口至 `helper/bridgekit`。**（起点 `helper/codexbridge/prompts.go` 的 `isElicitationDenied`）
-- [ ] **将手机工具缓存分槽读取 `ReadCacheForDevice` 接入 `phonehub.handleTools` 与 `phoneuse`，支持多台手机按设备选路。**（起点 `helper/internal/phonehub/cache.go`）
 
 ### 跨端界面、侧栏与交互
 

@@ -114,7 +114,11 @@ func TestPhoneHubRegisterRoundTripAndCache(t *testing.T) {
 		t.Fatalf("register failed: %v", rep)
 	}
 	hub.mu.Lock()
-	gotDevice, gotDeviceID := hub.device, hub.deviceID
+	active := hub.providers[hub.activeDeviceID]
+	var gotDevice, gotDeviceID string
+	if active != nil {
+		gotDevice, gotDeviceID = active.device, active.deviceID
+	}
 	hub.mu.Unlock()
 	if gotDevice != "phone-1" || gotDeviceID != "0123456789ab" {
 		t.Fatalf("device/deviceID = (%q, %q), want (phone-1, 0123456789ab)", gotDevice, gotDeviceID)
@@ -345,5 +349,250 @@ func TestPhoneHubHostEventsDeliveredWithoutHoldingConv(t *testing.T) {
 	cancelPush := provider.readMap(t)
 	if cancelPush["type"] != "phone.cancel" || cancelPush["conv_key"] != "c2" {
 		t.Fatalf("unexpected cancel push: %v", cancelPush)
+	}
+}
+
+func assertToolsResp(t *testing.T, rep map[string]any, wantReg bool, wantTool, wantInstr string) {
+	t.Helper()
+	if ok, _ := rep["ok"].(bool); !ok {
+		t.Fatalf("phone.tools failed: %v", rep)
+	}
+	res := rep["result"].(map[string]any)
+	if gotReg, _ := res["registered"].(bool); gotReg != wantReg {
+		t.Fatalf("registered = %v, want %v (full: %v)", gotReg, wantReg, res)
+	}
+	if gotInstr, _ := res["instructions"].(string); gotInstr != wantInstr {
+		t.Fatalf("instructions = %q, want %q (full: %v)", gotInstr, wantInstr, res)
+	}
+	tools := res["tools"].([]any)
+	if len(tools) != 1 || tools[0].(map[string]any)["name"] != wantTool {
+		t.Fatalf("tools = %v, want single tool %q", tools, wantTool)
+	}
+}
+
+func TestPhoneHubMultiDeviceRoutingAndOfflineCache(t *testing.T) {
+	coreDir := t.TempDir()
+	cachePath := CachePath(coreDir)
+	hub := New(Options{ZetaName: "zeta", CachePath: cachePath})
+	var mux core.Mux
+	mux.Handle("phone.", hub)
+	p, _, _ := startTestCore(t, &mux, time.Minute)
+
+	devA := dialTestCore(t, p)
+	devA.send(t, map[string]any{
+		"id":           "ra",
+		"method":       "phone.register",
+		"tools":        []map[string]any{{"name": "tool_a"}},
+		"instructions": "instr-a",
+		"device":       "Phone A",
+		"device_id":    "DevA-01",
+	})
+	if ok, _ := devA.readMap(t)["ok"].(bool); !ok {
+		t.Fatal("register devA failed")
+	}
+
+	devB := dialTestCore(t, p)
+	devB.send(t, map[string]any{
+		"id":           "rb",
+		"method":       "phone.register",
+		"tools":        []map[string]any{{"name": "tool_b"}},
+		"instructions": "instr-b",
+		"device":       "Phone B",
+		"device_id":    "DevB-02",
+	})
+	if ok, _ := devB.readMap(t)["ok"].(bool); !ok {
+		t.Fatal("register devB failed")
+	}
+
+	caller := dialTestCore(t, p)
+
+	// Online phone.tools with explicit device_id (case-insensitive via SanitizeDeviceID) and empty default.
+	caller.send(t, map[string]any{"id": "ta", "method": "phone.tools", "device_id": "deva-01"})
+	assertToolsResp(t, caller.readMap(t), true, "tool_a", "instr-a")
+
+	caller.send(t, map[string]any{"id": "tb", "method": "phone.tools", "device_id": "DevB-02"})
+	assertToolsResp(t, caller.readMap(t), true, "tool_b", "instr-b")
+
+	caller.send(t, map[string]any{"id": "tdef", "method": "phone.tools"})
+	assertToolsResp(t, caller.readMap(t), true, "tool_b", "instr-b")
+
+	// phone.call with explicit device_id routes strictly to target device.
+	caller.send(t, map[string]any{
+		"id":        "ca",
+		"method":    "phone.call",
+		"device_id": "deva-01",
+		"message":   map[string]any{"jsonrpc": "2.0", "id": 11, "method": "tools/call", "params": map[string]any{"name": "tool_a"}},
+	})
+	pushA := devA.readMap(t)
+	if pushA["type"] != "phone.call" {
+		t.Fatalf("expected phone.call on devA, got %v", pushA)
+	}
+	devA.send(t, map[string]any{
+		"id":         "rpa",
+		"method":     "phone.reply",
+		"request_id": pushA["request_id"],
+		"response":   map[string]any{"jsonrpc": "2.0", "id": 11, "result": map[string]any{"from": "devA"}},
+	})
+	devA.readMap(t)
+	repA := caller.readMap(t)
+	if got := repA["result"].(map[string]any)["response"].(map[string]any)["result"].(map[string]any)["from"]; got != "devA" {
+		t.Fatalf("expected reply from devA, got %v", repA)
+	}
+
+	// Default empty device_id routes to active device (devB).
+	caller.send(t, map[string]any{
+		"id":      "cb",
+		"method":  "phone.call",
+		"message": map[string]any{"jsonrpc": "2.0", "id": 12, "method": "tools/call", "params": map[string]any{"name": "tool_b"}},
+	})
+	pushB := devB.readMap(t)
+	if pushB["type"] != "phone.call" {
+		t.Fatalf("expected phone.call on devB, got %v", pushB)
+	}
+	devB.send(t, map[string]any{
+		"id":         "rpb",
+		"method":     "phone.reply",
+		"request_id": pushB["request_id"],
+		"response":   map[string]any{"jsonrpc": "2.0", "id": 12, "result": map[string]any{"from": "devB"}},
+	})
+	devB.readMap(t)
+	repB := caller.readMap(t)
+	if got := repB["result"].(map[string]any)["response"].(map[string]any)["result"].(map[string]any)["from"]; got != "devB" {
+		t.Fatalf("expected reply from devB, got %v", repB)
+	}
+
+	// phone.client_closed with device_id goes strictly to devA.
+	caller.send(t, map[string]any{
+		"id":         "cc-a",
+		"method":     "phone.client_closed",
+		"device_id":  "deva-01",
+		"client_key": "ext-only-a",
+	})
+	caller.readMap(t)
+	closedA := devA.readMap(t)
+	if closedA["type"] != "phone.client_closed" || closedA["client_key"] != "ext-only-a" {
+		t.Fatalf("expected phone.client_closed on devA, got %v", closedA)
+	}
+
+	// Disconnect devA: devA tools fall back to ReadCacheForDevice, devA call returns clear offline error, devB stays live.
+	_ = devA.c.Close()
+	for range 100 {
+		hub.mu.Lock()
+		_, still := hub.providers[SanitizeDeviceID("DevA-01")]
+		hub.mu.Unlock()
+		if !still {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	caller.send(t, map[string]any{"id": "ta-off", "method": "phone.tools", "device_id": "DevA-01"})
+	assertToolsResp(t, caller.readMap(t), false, "tool_a", "instr-a")
+
+	caller.send(t, map[string]any{
+		"id":        "ca-off",
+		"method":    "phone.call",
+		"device_id": "DevA-01",
+		"message":   map[string]any{"jsonrpc": "2.0", "id": 13, "method": "tools/call", "params": map[string]any{"name": "tool_a"}},
+	})
+	offRep := caller.readMap(t)
+	if ok, _ := offRep["ok"].(bool); ok {
+		t.Fatalf("expected error calling offline devA, got %v", offRep)
+	}
+	if errMsg, _ := offRep["error"].(string); !strings.Contains(errMsg, "DevA-01") {
+		t.Fatalf("expected offline error mentioning DevA-01, got %q", errMsg)
+	}
+
+	caller.send(t, map[string]any{"id": "tb-still", "method": "phone.tools", "device_id": "DevB-02"})
+	assertToolsResp(t, caller.readMap(t), true, "tool_b", "instr-b")
+
+	// Disconnect devB: both offline; devA reads devA slot, devB reads devB slot, empty reads compat/last cache (devB).
+	_ = devB.c.Close()
+	for range 100 {
+		if !hub.Registered() {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	caller.send(t, map[string]any{"id": "ta-off2", "method": "phone.tools", "device_id": "DevA-01"})
+	assertToolsResp(t, caller.readMap(t), false, "tool_a", "instr-a")
+
+	caller.send(t, map[string]any{"id": "tb-off2", "method": "phone.tools", "device_id": "DevB-02"})
+	assertToolsResp(t, caller.readMap(t), false, "tool_b", "instr-b")
+
+	caller.send(t, map[string]any{"id": "tdef-off", "method": "phone.tools"})
+	assertToolsResp(t, caller.readMap(t), false, "tool_b", "instr-b")
+}
+
+func TestPhoneHubActiveFallbackAndMultiProviderCancel(t *testing.T) {
+	hub := New(Options{ZetaName: "zeta"})
+	var mux core.Mux
+	mux.Handle("phone.", hub)
+	p, _, _ := startTestCore(t, &mux, time.Minute)
+
+	devA := dialTestCore(t, p)
+	devA.send(t, map[string]any{"id": "ra", "method": "phone.register", "device_id": "devA", "tools": []map[string]any{{"name": "a"}}})
+	devA.readMap(t)
+
+	devB := dialTestCore(t, p)
+	devB.send(t, map[string]any{"id": "rb", "method": "phone.register", "device_id": "devB", "tools": []map[string]any{{"name": "b"}}})
+	devB.readMap(t)
+
+	// One caller sends in-flight calls to BOTH devices, then disconnects -> both providers get phone.cancel.
+	caller := dialTestCore(t, p)
+	caller.send(t, map[string]any{
+		"id":         "c-a",
+		"method":     "phone.call",
+		"device_id":  "devA",
+		"client_key": "ext-dual",
+		"message":    map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": "a"}},
+	})
+	devA.readMap(t)
+	caller.send(t, map[string]any{
+		"id":         "c-b",
+		"method":     "phone.call",
+		"device_id":  "devB",
+		"client_key": "ext-dual",
+		"message":    map[string]any{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": map[string]any{"name": "b"}},
+	})
+	devB.readMap(t)
+
+	_ = caller.c.Close()
+	cancelA := devA.readMap(t)
+	cancelB := devB.readMap(t)
+	if cancelA["type"] != "phone.cancel" || cancelA["client_key"] != "ext-dual" {
+		t.Fatalf("devA expected phone.cancel, got %v", cancelA)
+	}
+	if cancelB["type"] != "phone.cancel" || cancelB["client_key"] != "ext-dual" {
+		t.Fatalf("devB expected phone.cancel, got %v", cancelB)
+	}
+
+	// Disconnect active device devB -> activeDeviceID falls back to still-connected devA.
+	devB.send(t, map[string]any{"id": "ub", "method": "phone.unregister"})
+	devB.readMap(t)
+
+	c2 := dialTestCore(t, p)
+	c2.send(t, map[string]any{"id": "t-def", "method": "phone.tools"})
+	assertToolsResp(t, c2.readMap(t), true, "a", "")
+
+	c2.send(t, map[string]any{
+		"id":      "c-def",
+		"method":  "phone.call",
+		"message": map[string]any{"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": map[string]any{"name": "a"}},
+	})
+	pushA := devA.readMap(t)
+	if pushA["type"] != "phone.call" {
+		t.Fatalf("expected fallback call on devA, got %v", pushA)
+	}
+	devA.send(t, map[string]any{
+		"id":         "rp-a",
+		"method":     "phone.reply",
+		"request_id": pushA["request_id"],
+		"response":   map[string]any{"jsonrpc": "2.0", "id": 3, "result": map[string]any{"ok": true}},
+	})
+	devA.readMap(t)
+	if ok, _ := c2.readMap(t)["ok"].(bool); !ok {
+		t.Fatal("expected fallback call reply ok")
 	}
 }
