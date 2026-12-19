@@ -43,6 +43,13 @@ func TestQuotaWatch(t *testing.T) {
 	if pushes := snapshots(c); len(pushes) != 0 {
 		t.Fatalf("只读了一下却推了：%v", pushes)
 	}
+	fakeLogin(t, home, "uuid-b", "b@example.com") // 别的程序换了号，核心没收到通知
+	other.call("quota.watch", "")
+	c.call("quota.get", "")
+	if joined, pushes := snapshots(other), snapshots(c); len(joined) != 1 || joined[0] != nil || len(pushes) != 1 || pushes[0] != nil {
+		t.Fatalf("新来的订阅读到了新内容，早先订阅的也要收到：新 %v，旧 %v", joined, pushes)
+	}
+	other.call("quota.watch", `"watch":false`)
 	c.call("quota.watch", `"watch":false`)
 	other.ok("quota.event", event(60))
 	c.call("quota.get", "")
