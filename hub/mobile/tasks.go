@@ -100,7 +100,10 @@ func init() {
 			modelName, _ = chat.SubagentModelParts(s.Harness, s.Meta.Model, s.Meta.Effort, lists...)
 			modelText = chat.SubagentModelText(s.Harness, s.Meta.Model, s.Meta.Effort, i18n.Locale(), lists...)
 		}
-		return SubagentPage{Subagent: s, Items: said(list, i18n.Locale()), Rev: s.Rev, Watched: watched,
-			SwarmStatusText: chat.SwarmStatusText(s.SwarmStatus, i18n.Locale()), ModelName: modelName, ModelText: modelText}, nil
+		lang := i18n.Locale()
+		s.Error = s.ErrorIn(lang)
+		s.ErrorMsg = nil
+		return SubagentPage{Subagent: s, Items: said(list, lang), Rev: s.Rev, Watched: watched,
+			SwarmStatusText: chat.SwarmStatusText(s.SwarmStatus, lang), ModelName: modelName, ModelText: modelText}, nil
 	})
 }

@@ -1015,4 +1015,24 @@ func TestDelegatedAgentTreeStaysLiveWithoutParentProcess(t *testing.T) {
 	if !withDelegatedPrompt.HasRunningWork() || !withDelegatedPrompt.EndNeedsConfirm() {
 		t.Fatal("存在待审批的跨工具委派请求时 HasRunningWork 与 EndNeedsConfirm 应为 true")
 	}
+
+	// 验证带本地化种类码的失败节点与告警在中英文下分别按界面语言渲染，且子代理查看页同步回填 ErrorMsg
+	client.Handle(line(`{"type":"conv.agent_tree","conv":"w1","sessionId":"s1","totalNodes":1,"nodes":[{"id":"delegation:del-1","parentId":"s1","depth":1,"typeName":"codex","role":"Codex","label":"审查代码","harness":"codex","delegated":true,"status":"failed","failure":{"kind":"error","text":"已拒绝工具请求（Bash）","msg":{"code":"delegatedToolDenied","args":{"tool":"Bash"}}},"startedAt":1000,"updatedAt":2000}],"alerts":[{"id":"sys-delegation:del-1-error","kind":"error","nodeId":"delegation:del-1","label":"审查代码","detail":"已拒绝工具请求（Bash）","detailMsg":{"code":"delegatedToolDenied","args":{"tool":"Bash"}}}]}`))
+	failedBoard := conv.AgentTreeBoard()
+	if got := failedBoard.Nodes[0].DetailTextIn("zh-Hans"); got != "已拒绝工具请求（Bash）" {
+		t.Fatalf("DetailTextIn(zh-Hans) = %q", got)
+	}
+	if got := failedBoard.Nodes[0].DetailTextIn("en"); got != "Denied tool request (Bash)" {
+		t.Fatalf("DetailTextIn(en) = %q", got)
+	}
+	if got := failedBoard.AlertText(failedBoard.Alerts[0].AgentTreeAlert, "en"); !strings.Contains(got, "Denied tool request (Bash)") {
+		t.Fatalf("AlertText(en) 应包含英文拒绝原因，实际=%q", got)
+	}
+	if err := conv.Watch(context.Background(), SubagentTarget("delegation:del-1"), true); err != nil {
+		t.Fatal(err)
+	}
+	failedSub, _ := conv.Subagent("delegation:del-1")
+	if failedSub.ErrorIn("zh-Hans") != "已拒绝工具请求（Bash）" || failedSub.ErrorIn("en") != "Denied tool request (Bash)" {
+		t.Fatalf("Subagent.ErrorIn 多语言渲染异常: zh=%q en=%q", failedSub.ErrorIn("zh-Hans"), failedSub.ErrorIn("en"))
+	}
 }

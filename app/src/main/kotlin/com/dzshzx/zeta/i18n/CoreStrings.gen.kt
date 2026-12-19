@@ -4019,6 +4019,27 @@ object CoreStrings {
     fun errDelegatedElevationDenied(): String = catalog.say("errDelegatedElevationDenied")
 
     /**
+     * 「已拒绝工具请求（{tool}）」
+     *
+     * 执行树与子代理查看页：用户拒绝了跨工具委派子会话的工具确认请求（无附加说明），tool 是工具名。
+     */
+    fun delegatedToolDenied(tool: String): String = catalog.say("delegatedToolDenied", mapOf("tool" to tool))
+
+    /**
+     * 「已拒绝工具请求（{tool}）：{feedback}」
+     *
+     * 执行树与子代理查看页：用户拒绝了跨工具委派子会话的工具确认请求并填写了说明，tool 是工具名，feedback 是用户说明。
+     */
+    fun delegatedToolDeniedWithFeedback(tool: String, feedback: String): String = catalog.say("delegatedToolDeniedWithFeedback", mapOf("tool" to tool, "feedback" to feedback))
+
+    /**
+     * 「已拒绝填写表单（{server}）」
+     *
+     * 执行树与子代理查看页：用户拒绝或取消了跨工具委派子会话的 MCP 表单请求，server 是服务器名。
+     */
+    fun delegatedElicitationDeclined(server: String): String = catalog.say("delegatedElicitationDeclined", mapOf("server" to server))
+
+    /**
      * 「不思考」
      *
      * 思考强度的一档（Antigravity CLI 的 none：不思考）。

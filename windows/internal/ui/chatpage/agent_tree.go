@@ -368,7 +368,7 @@ func (a *Page) agentTreeNodeLeft(p *chatPane, n chat.AgentTreeBoardNode, primary
 				ui.Text(secondary).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Secondary), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1))
 			}
 		})
-		if detail := tasks.SingleLine(n.DetailText()); detail != "" {
+		if detail := tasks.SingleLine(n.DetailTextIn(lang)); detail != "" {
 			ui.Text(detail).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Secondary), style.SingleLine(true), style.Ellipsis("…"))
 		}
 		if meta := n.MetaLine(a.subagentModelText(p, n.Harness, n.Model, n.Effort, lang), lang); meta != "" {

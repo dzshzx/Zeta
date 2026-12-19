@@ -2474,6 +2474,36 @@
   "@errDelegatedElevationDenied": {
     "description": "出错应答：用户或客户端对只读跨工具委派子会话的代理审批请求尝试回复「总是允许」或批准计划模式提权时被拒绝。"
   },
+  "delegatedToolDenied": "已拒绝工具请求（{tool}）",
+  "@delegatedToolDenied": {
+    "description": "执行树与子代理查看页：用户拒绝了跨工具委派子会话的工具确认请求（无附加说明），tool 是工具名。",
+    "placeholders": {
+      "tool": {
+        "type": "String"
+      }
+    }
+  },
+  "delegatedToolDeniedWithFeedback": "已拒绝工具请求（{tool}）：{feedback}",
+  "@delegatedToolDeniedWithFeedback": {
+    "description": "执行树与子代理查看页：用户拒绝了跨工具委派子会话的工具确认请求并填写了说明，tool 是工具名，feedback 是用户说明。",
+    "placeholders": {
+      "tool": {
+        "type": "String"
+      },
+      "feedback": {
+        "type": "String"
+      }
+    }
+  },
+  "delegatedElicitationDeclined": "已拒绝填写表单（{server}）",
+  "@delegatedElicitationDeclined": {
+    "description": "执行树与子代理查看页：用户拒绝或取消了跨工具委派子会话的 MCP 表单请求，server 是服务器名。",
+    "placeholders": {
+      "server": {
+        "type": "String"
+      }
+    }
+  },
   "effortNone": "不思考",
   "@effortNone": {
     "description": "思考强度的一档（Antigravity CLI 的 none：不思考）。"

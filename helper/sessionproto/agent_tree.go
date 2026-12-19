@@ -2,6 +2,8 @@ package sessionproto
 
 import (
 	"cmp"
+	"maps"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -28,19 +30,46 @@ const AgentTypeWorkflow = "workflow"
 const AgentNodeSummaryMaxRunes = 200
 
 // AgentFailure 是执行树节点失败时的归类详情（与协同工作板一致，仅含 error / quota）。
+// Msg 非空时带面向界面的本地化种类码与参数（Text 保留源语言兜底原文）。
 type AgentFailure struct {
-	Kind string `json:"kind"` // "error" | "quota"
-	Text string `json:"text"`
+	Kind string       `json:"kind"` // "error" | "quota"
+	Text string       `json:"text"`
+	Msg  *locales.Msg `json:"msg,omitempty"`
+}
+
+// TextIn 返回失败原因在界面语言 lang 下的展示文案；无种类码时原样返回 Text。
+func (f *AgentFailure) TextIn(lang string) string {
+	if f == nil {
+		return ""
+	}
+	if f.Msg == nil {
+		return f.Text
+	}
+	return f.Msg.InOr(lang, f.Text)
+}
+
+// Equal 报告两份失败归类在类型、原文与本地化种类码上是否完全一致。
+func (f *AgentFailure) Equal(other *AgentFailure) bool {
+	return reflect.DeepEqual(f, other)
 }
 
 // AgentTreeAlert 是基于执行树节点状态与记录活跃时间推导的系统告警项。
 type AgentTreeAlert struct {
-	ID     string `json:"id"`
-	Kind   string `json:"kind"` // "error" | "quota" | "stuck"
-	NodeID string `json:"nodeId"`
-	Label  string `json:"label,omitempty"`
-	Detail string `json:"detail,omitempty"`
-	Since  int64  `json:"since,omitempty"`
+	ID        string       `json:"id"`
+	Kind      string       `json:"kind"` // "error" | "quota" | "stuck"
+	NodeID    string       `json:"nodeId"`
+	Label     string       `json:"label,omitempty"`
+	Detail    string       `json:"detail,omitempty"`
+	DetailMsg *locales.Msg `json:"detailMsg,omitempty"`
+	Since     int64        `json:"since,omitempty"`
+}
+
+// DetailIn 返回告警详情在界面语言 lang 下的展示文案；无种类码时原样返回 Detail。
+func (a AgentTreeAlert) DetailIn(lang string) string {
+	if a.DetailMsg == nil {
+		return a.Detail
+	}
+	return a.DetailMsg.InOr(lang, a.Detail)
 }
 
 // AgentTreeNode 是多代理执行树中的单个子代理节点（不含顶层主会话本身）。
@@ -94,11 +123,12 @@ func (n AgentTreeNode) FailureAlert() (a AgentTreeAlert, ok bool) {
 		return a, false
 	}
 	return AgentTreeAlert{
-		ID:     "sys-" + n.ID + "-" + n.Failure.Kind,
-		Kind:   n.Failure.Kind,
-		NodeID: n.ID,
-		Label:  n.Label,
-		Detail: n.Failure.Text,
+		ID:        "sys-" + n.ID + "-" + n.Failure.Kind,
+		Kind:      n.Failure.Kind,
+		NodeID:    n.ID,
+		Label:     n.Label,
+		Detail:    n.Failure.Text,
+		DetailMsg: n.Failure.Msg,
 	}, true
 }
 
@@ -589,4 +619,20 @@ func ClassifyAgentFailure(text string) *AgentFailure {
 		kind = "quota"
 	}
 	return &AgentFailure{Kind: kind, Text: text}
+}
+
+// ClassifyAgentFailureMsg 从本地化种类码构造执行树失败详情（Text 取源语言兜底原文，Msg 供各端按界面语言渲染）；
+// msg 为空时回退按 fallbackText 归类。
+func ClassifyAgentFailureMsg(msg *locales.Msg, fallbackText string) *AgentFailure {
+	if msg == nil || msg.Key == "" {
+		return ClassifyAgentFailure(fallbackText)
+	}
+	f := ClassifyAgentFailure(msg.InOr("", fallbackText))
+	if f == nil {
+		return nil
+	}
+	cp := *msg
+	cp.Args = maps.Clone(msg.Args)
+	f.Msg = &cp
+	return f
 }

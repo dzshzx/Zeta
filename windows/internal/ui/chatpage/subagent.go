@@ -215,7 +215,7 @@ func (a *Page) subagentPage(p *chatPane, v *subagentView, inRail bool) {
 			if len(s.Items) != 0 && s.Items[0].Kind == items.User && s.Items[0].Peer == "" && s.Items[0].Text == prompt {
 				prompt = ""
 			}
-			return head{prompt, s.Error, s.Skipped, v.promptOpen}
+			return head{prompt, s.ErrorIn(i18n.Locale()), s.Skipped, v.promptOpen}
 		}), func(h head) {
 			if h.problem != "" {
 				textBlock(locales.TasksError(), h.problem, false, true)

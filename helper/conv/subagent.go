@@ -155,6 +155,7 @@ type subagentStatus struct {
 	Missing  bool          `json:"missing"`
 	Failure  string        `json:"failure,omitempty"`
 	Error    string        `json:"error,omitempty"`
+	ErrorMsg *locales.Msg  `json:"error_msg,omitempty"`
 	File     string        `json:"file"`
 	Skipped  int           `json:"skipped"`
 	// Outcome 是结局：completed、failed、stopped；还没结束时省掉
@@ -692,7 +693,7 @@ func treeNodeChanged(prev *sessionproto.AgentTreeNode, next sessionproto.AgentTr
 		prev.SessionID != next.SessionID ||
 		prev.Round != next.Round ||
 		prev.Steps != next.Steps ||
-		agentFailureText(prev.Failure) != agentFailureText(next.Failure)
+		!prev.Failure.Equal(next.Failure)
 }
 
 func (s *subagentObserver) reconcileTreeEnded(l *subagentLog, aid, prevStatus string, n sessionproto.AgentTreeNode) bool {
@@ -792,13 +793,6 @@ func treeNodeTerminalOutcome(status string) string {
 	default:
 		return ""
 	}
-}
-
-func agentFailureText(f *sessionproto.AgentFailure) string {
-	if f == nil {
-		return ""
-	}
-	return f.Text
 }
 
 func (s *subagentObserver) follow(l *subagentLog) {
@@ -1106,7 +1100,7 @@ func (s *subagentObserver) publish(l *subagentLog) {
 		SwarmStatus: l.swarm.status,
 	}
 	status.State = subagentStateWithWaiting(status, nodeWaiting)
-	status.Error = s.subagentStatusError(l, status.State)
+	status.Error, status.ErrorMsg = s.subagentStatusError(l, status.State)
 	s.fillStatus(l, &status)
 	encoded := raw(status)
 	var leanItems []json.RawMessage
@@ -1132,21 +1126,21 @@ func (s *subagentObserver) publish(l *subagentLog) {
 	}
 }
 
-func (s *subagentObserver) subagentStatusError(l *subagentLog, state string) string {
+func (s *subagentObserver) subagentStatusError(l *subagentLog, state string) (string, *locales.Msg) {
 	if state == sessionproto.SubagentFailed {
-		var nodeErr, endErr string
-		if l.treeNode != nil {
-			nodeErr = agentFailureText(l.treeNode.Failure)
+		if l.treeNode != nil && l.treeNode.Failure != nil && l.treeNode.Failure.Text != "" {
+			return l.treeNode.Failure.Text, l.treeNode.Failure.Msg
 		}
+		var endErr string
 		if aid := s.agentID(l); aid != "" {
 			endErr = s.endErr.get(aid)
 		}
-		return cmp.Or(nodeErr, l.swarm.failure, endErr)
+		return cmp.Or(l.swarm.failure, endErr), nil
 	}
 	if l.swarmMember && l.swarm.failure != "" {
-		return l.swarm.failure
+		return l.swarm.failure, nil
 	}
-	return ""
+	return "", nil
 }
 
 func buildLeanSubagentItems(items []*transcript.Item, rawItems []json.RawMessage) []json.RawMessage {

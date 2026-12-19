@@ -1139,3 +1139,153 @@ func TestDelegationReviewRegressions(t *testing.T) {
 		t.Fatalf("已换号但 forkSource 指向原父会话的分支对话读取委派消息应放行，实际报错: %v", err)
 	}
 }
+
+func TestDelegationBlockedReasonSplitsModelDiagnosticAndUILocales(t *testing.T) {
+	dir := t.TempDir()
+	var mu sync.Mutex
+	linksByKey := map[string]*fakeLink{}
+	m := NewManager(Deps{
+		Host: HostRuntime{
+			Start: func(opts host.StartOptions) (Link, error) {
+				l := newFakeLink(opts.Key)
+				mu.Lock()
+				linksByKey[opts.Key] = l
+				mu.Unlock()
+				return l, nil
+			},
+		},
+		Store: SessionStore{
+			Delegations: LoadDelegationStore(filepath.Join(dir, "split-delegations.json")),
+			PeerLedger:  LoadPeerLedger(filepath.Join(dir, "split-peers.json")),
+		},
+	}, func(int, any) {})
+	defer m.Release()
+
+	const parentSid = "parent-split-i18n"
+	if _, err := m.Request(1, "conv.open", []byte(`{"conv":"p","session":"`+parentSid+`","cwd":"`+dir+`","harness":"claude"}`)); err != nil {
+		t.Fatal(err)
+	}
+	parentConv := m.find(1, "p")
+
+	// 1. 工具确认被拒绝（带反馈）：父模型回传保持英文诊断，界面执行树失败带本地化种类码
+	taskTool, _, err := m.DelegateTask(DelegationRequest{
+		ParentSession: parentSid,
+		ParentHarness: sessionproto.HarnessClaude,
+		ParentCwd:     dir,
+		TargetHarness: sessionproto.HarnessCodex,
+		Task:          "验证工具拒绝多语言拆分",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	childLink1 := linksByKey[taskTool.ChildHostKey]
+	mu.Unlock()
+	childLink1.emit(host.Line{N: 1, Data: []byte(`{"type":"control_request","request_id":"req-bash-1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"rm -rf /tmp/x"}}}`)})
+	var proxyID string
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if ps := m.delegatedPromptsForParent(parentSid); len(ps) == 1 {
+			proxyID = ps[0].RequestID
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if proxyID == "" {
+		t.Fatal("未收到工具确认代理审批卡")
+	}
+	if handled, err := m.tryAnswerProxyPrompt(parentConv, proxyID, prompt.Reply{Kind: prompt.ReplyDeny, Feedback: "不要删临时目录"}); !handled || err != nil {
+		t.Fatalf("拒绝代理审批失败: handled=%v err=%v", handled, err)
+	}
+	childLink1.emit(host.Exit{Code: 1, Stderr: "permission denied"})
+	doneTool := waitForDelegation(t, m, taskTool.TaskID, func(d DelegationTask) bool {
+		return d.ExecStatus == DelegationExecFailed && d.DeliveryStatus != DelegationDeliveryPending
+	})
+	if doneTool.BlockedReason != "user denied delegated child tool request (Bash): 不要删临时目录" {
+		t.Fatalf("台账面向父模型的 BlockedReason 应保持英文诊断，实际=%q", doneTool.BlockedReason)
+	}
+	// GetDelegationStatus 返回给父模型 MCP 的状态不得泄漏内部 BlockedMsg
+	stRaw, err := m.GetDelegationStatus(parentSid, taskTool.TaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stTask := stRaw.(DelegationTask); stTask.BlockedMsg != nil || (len(stTask.Rounds) > 0 && stTask.Rounds[0].BlockedMsg != nil) {
+		t.Fatalf("GetDelegationStatus 应剥离内部界面种类码: %+v", stTask)
+	}
+	// 父会话收到的回执信封仍携带英文 BlockedReason
+	var parentEnvelope string
+	_, _ = parentConv.Call(func() (any, error) {
+		if len(parentConv.r.Items) > 0 {
+			parentEnvelope = parentConv.r.Items[len(parentConv.r.Items)-1].Text
+		}
+		return nil, nil
+	})
+	if !strings.Contains(parentEnvelope, "user denied delegated child tool request (Bash): 不要删临时目录") {
+		t.Fatalf("回传父模型的信封应保留英文受阻诊断，实际=%q", parentEnvelope)
+	}
+
+	// 执行树快照与告警同时支持中英文按语言渲染
+	snap := delegatedAgentTreeSnapshotFromStore(m.delegationsStore(), parentSid, true)
+	if snap == nil || len(snap.Nodes) != 1 || snap.Nodes[0].Failure == nil || snap.Nodes[0].Failure.Msg == nil {
+		t.Fatalf("执行树节点应带本地化 Failure.Msg，实际=%+v", snap)
+	}
+	if gotZh := snap.Nodes[0].Failure.TextIn("zh-Hans"); gotZh != "已拒绝工具请求（Bash）：不要删临时目录" {
+		t.Fatalf("中文失败原因异常: %q", gotZh)
+	}
+	if gotEn := snap.Nodes[0].Failure.TextIn("en"); gotEn != "Denied tool request (Bash): 不要删临时目录" {
+		t.Fatalf("英文失败原因异常: %q", gotEn)
+	}
+	if len(snap.Alerts) != 1 || snap.Alerts[0].DetailIn("en") != "Denied tool request (Bash): 不要删临时目录" {
+		t.Fatalf("告警详情英文渲染异常: %+v", snap.Alerts)
+	}
+
+	// 2. MCP 表单被拒绝：验证 delegatedElicitationDeclined 种类码
+	taskForm, _, err := m.DelegateTask(DelegationRequest{
+		ParentSession: parentSid,
+		ParentHarness: sessionproto.HarnessClaude,
+		ParentCwd:     dir,
+		TargetHarness: sessionproto.HarnessCodex,
+		Task:          "验证表单拒绝多语言拆分",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	childLink2 := linksByKey[taskForm.ChildHostKey]
+	mu.Unlock()
+	childLink2.emit(host.Line{N: 1, Data: []byte(`{"type":"control_request","request_id":"req-form-1","request":{"subtype":"elicitation","mcp_server_name":"github","message":"请输入令牌","requested_schema":{"type":"object","properties":{"tok":{"type":"string"}}}}}`)})
+	var formProxyID string
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		for _, p := range m.delegatedPromptsForParent(parentSid) {
+			if p.DelegatedTaskID == taskForm.TaskID {
+				formProxyID = p.RequestID
+				break
+			}
+		}
+		if formProxyID != "" {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if formProxyID == "" {
+		t.Fatal("未收到 MCP 表单代理审批卡")
+	}
+	if handled, _, err := m.tryElicitProxyPrompt(parentConv, 1, formProxyID, prompt.ElicitDecline, nil); !handled || err != nil {
+		t.Fatalf("拒绝 MCP 表单失败: handled=%v err=%v", handled, err)
+	}
+	childLink2.emit(host.Exit{Code: 1, Stderr: "elicitation declined"})
+	waitForDelegation(t, m, taskForm.TaskID, func(d DelegationTask) bool {
+		return d.ExecStatus == DelegationExecFailed && d.DeliveryStatus != DelegationDeliveryPending
+	})
+	snap2 := delegatedAgentTreeSnapshotFromStore(m.delegationsStore(), parentSid, false)
+	var formFailure *sessionproto.AgentFailure
+	for _, n := range snap2.Nodes {
+		if n.ID == "delegation:"+taskForm.TaskID {
+			formFailure = n.Failure
+		}
+	}
+	if formFailure == nil || formFailure.TextIn("zh-Hans") != "已拒绝填写表单（github）" || formFailure.TextIn("en") != "Declined form request (github)" {
+		t.Fatalf("MCP 表单拒绝失败文案中英文渲染异常: zh=%q en=%q", formFailure.TextIn("zh-Hans"), formFailure.TextIn("en"))
+	}
+}

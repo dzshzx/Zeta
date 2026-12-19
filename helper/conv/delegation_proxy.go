@@ -236,11 +236,13 @@ func (m *Manager) isProxyEntryActive(entry *proxyApprovalEntry) bool {
 	return exists && task.MatchesRound(entry.round, entry.generation) && task.IsActive()
 }
 
-func (m *Manager) recordProxyBlockedReason(entry *proxyApprovalEntry, reason string) {
+func (m *Manager) recordProxyBlockedReason(entry *proxyApprovalEntry, modelReason string, uiMsg locales.Msg) {
 	_, _ = m.delegationsStore().Update(entry.taskID, func(t *DelegationTask) error {
-		t.BlockedReason = reason
+		t.BlockedReason = modelReason
+		t.BlockedMsg = cloneLocalesMsg(&uiMsg)
 		updateTaskRound(t, entry.round, entry.generation, func(r *DelegationRound) {
-			r.BlockedReason = reason
+			r.BlockedReason = modelReason
+			r.BlockedMsg = cloneLocalesMsg(&uiMsg)
 		})
 		return nil
 	})
@@ -275,10 +277,12 @@ func (m *Manager) tryAnswerProxyPrompt(parentConv *Conversation, requestID strin
 	if reply.Kind == prompt.ReplyDeny {
 		toolName := cmp.Or(entry.prompt.ToolName, "tool")
 		reason := fmt.Sprintf("user denied delegated child tool request (%s)", toolName)
+		uiMsg := locales.M("delegatedToolDenied", "tool", toolName)
 		if msg := strings.TrimSpace(reply.Feedback); msg != "" {
 			reason += ": " + msg
+			uiMsg = locales.M("delegatedToolDeniedWithFeedback", "tool", toolName, "feedback", msg)
 		}
-		m.recordProxyBlockedReason(entry, reason)
+		m.recordProxyBlockedReason(entry, reason, uiMsg)
 	}
 	m.refreshParentAgentTree(entry.parentSession)
 	return true, nil
@@ -323,7 +327,11 @@ func (m *Manager) tryElicitProxyPrompt(parentConv *Conversation, client int, req
 
 	if action == prompt.ElicitDecline || action == prompt.ElicitCancel {
 		srv := cmp.Or(entry.prompt.Server, "MCP")
-		m.recordProxyBlockedReason(entry, fmt.Sprintf("user declined delegated child elicitation (%s)", srv))
+		m.recordProxyBlockedReason(
+			entry,
+			fmt.Sprintf("user declined delegated child elicitation (%s)", srv),
+			locales.M("delegatedElicitationDeclined", "server", srv),
+		)
 	}
 	m.refreshParentAgentTree(entry.parentSession)
 	return true, nil, nil

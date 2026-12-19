@@ -14,6 +14,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/atomicfile"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/locales"
 )
 
 const (
@@ -39,20 +40,21 @@ const (
 
 // DelegationRound 记录单次委派任务中某一轮（首轮或后续追问）的执行结果与回传状态。
 type DelegationRound struct {
-	Round          int    `json:"round"`
-	Generation     int    `json:"generation"`
-	IdempotencyKey string `json:"idempotency_key,omitempty"`
-	Prompt         string `json:"prompt"`
-	ExecStatus     string `json:"exec_status"`
-	DeliveryStatus string `json:"delivery_status,omitempty"`
-	Summary        string `json:"summary,omitempty"`
-	OutputPath     string `json:"output_path,omitempty"`
-	BlockedReason  string `json:"blocked_reason,omitempty"`
-	Error          string `json:"error,omitempty"`
-	Tokens         int64  `json:"tokens,omitempty"`
-	StartedAt      int64  `json:"started_at,omitempty"`
-	DeadlineAt     int64  `json:"deadline_at,omitempty"`
-	FinishedAt     int64  `json:"finished_at,omitempty"`
+	Round          int          `json:"round"`
+	Generation     int          `json:"generation"`
+	IdempotencyKey string       `json:"idempotency_key,omitempty"`
+	Prompt         string       `json:"prompt"`
+	ExecStatus     string       `json:"exec_status"`
+	DeliveryStatus string       `json:"delivery_status,omitempty"`
+	Summary        string       `json:"summary,omitempty"`
+	OutputPath     string       `json:"output_path,omitempty"`
+	BlockedReason  string       `json:"blocked_reason,omitempty"`
+	BlockedMsg     *locales.Msg `json:"blocked_msg,omitempty"`
+	Error          string       `json:"error,omitempty"`
+	Tokens         int64        `json:"tokens,omitempty"`
+	StartedAt      int64        `json:"started_at,omitempty"`
+	DeadlineAt     int64        `json:"deadline_at,omitempty"`
+	FinishedAt     int64        `json:"finished_at,omitempty"`
 }
 
 // DelegationTask 记录一条核心托管的单层只读跨工具委派任务的完整台账。
@@ -77,6 +79,7 @@ type DelegationTask struct {
 	Summary        string            `json:"summary,omitempty"`
 	OutputPath     string            `json:"output_path,omitempty"`
 	BlockedReason  string            `json:"blocked_reason,omitempty"`
+	BlockedMsg     *locales.Msg      `json:"blocked_msg,omitempty"`
 	Error          string            `json:"error,omitempty"`
 	Tokens         int64             `json:"tokens,omitempty"`
 	CreatedAt      int64             `json:"created_at,omitempty"`
@@ -160,8 +163,24 @@ func validDelegationTaskID(taskID string) bool {
 	return fsutil.IsSafePathSegment(taskID)
 }
 
+func cloneLocalesMsg(m *locales.Msg) *locales.Msg {
+	if m == nil {
+		return nil
+	}
+	cp := *m
+	cp.Args = maps.Clone(m.Args)
+	return &cp
+}
+
 func cloneDelegationTask(t DelegationTask) DelegationTask {
-	t.Rounds = slices.Clone(t.Rounds)
+	t.BlockedMsg = cloneLocalesMsg(t.BlockedMsg)
+	if t.Rounds != nil {
+		rounds := slices.Clone(t.Rounds)
+		for i := range rounds {
+			rounds[i].BlockedMsg = cloneLocalesMsg(rounds[i].BlockedMsg)
+		}
+		t.Rounds = rounds
+	}
 	return t
 }
 

@@ -7,6 +7,7 @@ import (
 	"log"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/hub/chat/items"
@@ -18,8 +19,9 @@ type Subagent struct {
 	Meta *SubagentMeta `json:"meta"`
 	// Outcome 是结局：completed、failed、stopped，还没结束时为空。
 	Outcome string `json:"outcome"`
-	// Error 是子代理执行失败的原因，区别于读记录失败的 Failure。
-	Error string `json:"error,omitempty"`
+	// Error 是子代理执行失败的原因（源语言或原文），ErrorMsg 是面向界面的本地化种类码；区别于读记录失败的 Failure。
+	Error    string       `json:"error,omitempty"`
+	ErrorMsg *locales.Msg `json:"error_msg,omitempty"`
 	// State 是核心给的查看页状态（sessionproto 的 Subagent*），还没推来时为空。
 	State string `json:"state"`
 	// SwarmStatus 是协同工作板成员在看板上的状态（working、waiting、killed），界面照看板的说法显示（SwarmStatusText）；
@@ -46,6 +48,14 @@ type Subagent struct {
 }
 
 const keptChanges = 64
+
+// ErrorIn 返回子代理执行失败原因在界面语言 lang 下的展示文案；无种类码时原样返回 Error。
+func (s Subagent) ErrorIn(lang string) string {
+	if s.ErrorMsg == nil {
+		return s.Error
+	}
+	return s.ErrorMsg.InOr(lang, s.Error)
+}
 
 // ChangesSince 是从 rev 那一版到现在的条目变化，依次套上（Full 的整份换，别的 Splice）就是 Items；
 // ok 为假时差得太多、已经没记着了，调用方整份换成 Items。
@@ -162,6 +172,7 @@ func (c *Conversation) fillSubagentFromAgentTree(toolUseID string, s *Subagent, 
 			nodeHarness = n.Harness
 			if s.Error == "" && n.Failure != nil && n.Failure.Text != "" && (s.State == "" || s.State == sessionproto.SubagentFailed) {
 				s.Error = n.Failure.Text
+				s.ErrorMsg = n.Failure.Msg
 			}
 			break
 		}

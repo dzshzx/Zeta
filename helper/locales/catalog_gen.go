@@ -9616,6 +9616,60 @@ func (msgs Messages) ErrDelegatedElevationDenied() string {
 	return Catalog.Format(msgs.locale, "errDelegatedElevationDenied", nil)
 }
 
+// DelegatedToolDenied says "已拒绝工具请求（{tool}）"
+// in the language the app shows.
+//
+// 执行树与子代理查看页：用户拒绝了跨工具委派子会话的工具确认请求（无附加说明），tool
+// 是工具名。
+func DelegatedToolDenied(tool string) string {
+	return i18n.Say(func(l string) string { return In(l).DelegatedToolDenied(tool) })
+}
+
+// DelegatedToolDenied says "已拒绝工具请求（{tool}）"
+// in the language of msgs.
+//
+// 执行树与子代理查看页：用户拒绝了跨工具委派子会话的工具确认请求（无附加说明），tool
+// 是工具名。
+func (msgs Messages) DelegatedToolDenied(tool string) string {
+	return Catalog.Format(msgs.locale, "delegatedToolDenied", map[string]any{"tool": tool})
+}
+
+// DelegatedToolDeniedWithFeedback says "已拒绝工具请求（{tool}）：{feedback}"
+// in the language the app shows.
+//
+// 执行树与子代理查看页：用户拒绝了跨工具委派子会话的工具确认请求并填写了说明，tool
+// 是工具名，feedback 是用户说明。
+func DelegatedToolDeniedWithFeedback(tool string, feedback string) string {
+	return i18n.Say(func(l string) string { return In(l).DelegatedToolDeniedWithFeedback(tool, feedback) })
+}
+
+// DelegatedToolDeniedWithFeedback says "已拒绝工具请求（{tool}）：{feedback}"
+// in the language of msgs.
+//
+// 执行树与子代理查看页：用户拒绝了跨工具委派子会话的工具确认请求并填写了说明，tool
+// 是工具名，feedback 是用户说明。
+func (msgs Messages) DelegatedToolDeniedWithFeedback(tool string, feedback string) string {
+	return Catalog.Format(msgs.locale, "delegatedToolDeniedWithFeedback", map[string]any{"tool": tool, "feedback": feedback})
+}
+
+// DelegatedElicitationDeclined says "已拒绝填写表单（{server}）"
+// in the language the app shows.
+//
+// 执行树与子代理查看页：用户拒绝或取消了跨工具委派子会话的
+// MCP 表单请求，server 是服务器名。
+func DelegatedElicitationDeclined(server string) string {
+	return i18n.Say(func(l string) string { return In(l).DelegatedElicitationDeclined(server) })
+}
+
+// DelegatedElicitationDeclined says "已拒绝填写表单（{server}）"
+// in the language of msgs.
+//
+// 执行树与子代理查看页：用户拒绝或取消了跨工具委派子会话的
+// MCP 表单请求，server 是服务器名。
+func (msgs Messages) DelegatedElicitationDeclined(server string) string {
+	return Catalog.Format(msgs.locale, "delegatedElicitationDeclined", map[string]any{"server": server})
+}
+
 // EffortNone says "不思考"
 // in the language the app shows.
 //

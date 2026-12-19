@@ -529,7 +529,7 @@ func workflowAgentOf(n coreapi.AgentTreeNode, harness string, running bool, lang
 	case sessionproto.AgentNodeFailed:
 		a.Mark = WorkflowFailed
 		if n.Failure != nil {
-			a.Detail = cmp.Or(n.Failure.Text, a.Detail)
+			a.Detail = cmp.Or(n.Failure.TextIn(lang), a.Detail)
 		}
 	default:
 		a.Mark = WorkflowStopped

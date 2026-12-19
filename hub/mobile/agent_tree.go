@@ -232,15 +232,22 @@ func projectAgentTreeNode(n chat.AgentTreeBoardNode, harness, boostKind, locale 
 	modelName := chat.SubagentModelText(cmp.Or(n.Harness, harness), n.Model, n.Effort, locale, modelLists...)
 	stageLabel := chat.AgentTreeStageLabel(n.StageKind, cmp.Or(chat.BoostKindOf(n.TypeName), boostKind), locale)
 	primary, tag, secondary := n.TitleParts(stageLabel)
+	rawNode := n.AgentTreeNode
+	if rawNode.Failure != nil {
+		rawNode.Failure = &coreapi.AgentFailure{
+			Kind: rawNode.Failure.Kind,
+			Text: rawNode.Failure.TextIn(locale),
+		}
+	}
 	return AgentTreeNodeView{
-		AgentTreeNode:     n.AgentTreeNode,
+		AgentTreeNode:     rawNode,
 		StageKind:         n.StageKind,
 		StageLabel:        stageLabel,
 		StageTag:          tag,
 		PrimaryTitle:      primary,
 		SecondaryTitle:    secondary,
 		DisplayTitle:      n.DisplayTitle(),
-		DetailText:        n.DetailText(),
+		DetailText:        n.DetailTextIn(locale),
 		MetaLine:          n.MetaLine(modelName, locale),
 		DisplayStatusText: n.DisplayStatusText(locale),
 		GroupStatusText:   n.GroupStatusText(n.BranchActive, locale),

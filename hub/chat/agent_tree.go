@@ -456,22 +456,25 @@ func (n AgentTreeBoardNode) Tone() string {
 	return "neutral"
 }
 
-// DetailText 返回节点详情行：运行中优先当前动作，其次阶段摘要、失败原因与最后动作。
+// DetailText 返回节点详情行（源语言）：运行中优先当前动作，其次阶段摘要、失败原因与最后动作。
 func (n AgentTreeBoardNode) DetailText() string {
+	return n.DetailTextIn("")
+}
+
+// DetailTextIn 返回按界面语言 lang 本地化的节点详情行：运行中优先当前动作，其次阶段摘要、失败原因与最后动作。
+func (n AgentTreeBoardNode) DetailTextIn(lang string) string {
 	if n.State == AgentStateRunning {
-		if act := strings.TrimSpace(n.Activity); act != "" {
+		if act := strings.TrimSpace(n.ActivityIn(lang)); act != "" {
 			return act
 		}
 	}
 	if sum := strings.TrimSpace(n.Summary); sum != "" {
 		return sum
 	}
-	if n.Failure != nil {
-		if txt := strings.TrimSpace(n.Failure.Text); txt != "" {
-			return txt
-		}
+	if txt := strings.TrimSpace(n.Failure.TextIn(lang)); txt != "" {
+		return txt
 	}
-	return strings.TrimSpace(n.Activity)
+	return strings.TrimSpace(n.ActivityIn(lang))
 }
 
 // MetaLine 返回节点行底部的本地化元信息：「模型 · N 步 · 耗时」，全空且有工具调用时回退「N 次工具」。
@@ -785,7 +788,7 @@ func (b AgentTreeBoard) AlertText(a coreapi.AgentTreeAlert, lang string) string 
 		Kind:           a.Kind,
 		Member:         cmp.Or(a.Label, a.NodeID),
 		ConversationID: a.NodeID,
-		Detail:         a.Detail,
+		Detail:         a.DetailIn(lang),
 		Since:          a.Since,
 	}, lang)
 }

@@ -472,7 +472,19 @@ func (m *Manager) startDelegatedRound(
 	return updated, nil
 }
 
-// GetDelegationStatus 查询单个任务或父会话名下的全部委派任务状态。
+func stripDelegationTaskInternal(t DelegationTask) DelegationTask {
+	t.BlockedMsg = nil
+	if len(t.Rounds) > 0 {
+		rounds := slices.Clone(t.Rounds)
+		for i := range rounds {
+			rounds[i].BlockedMsg = nil
+		}
+		t.Rounds = rounds
+	}
+	return t
+}
+
+// GetDelegationStatus 查询单个任务或父会话名下的全部委派任务状态（仅暴露面向父模型的诊断字段，剥离内部界面种类码）。
 func (m *Manager) GetDelegationStatus(parentSession, taskID string) (any, error) {
 	if strings.TrimSpace(parentSession) == "" {
 		return nil, errors.New("missing parent session id")
@@ -483,11 +495,14 @@ func (m *Manager) GetDelegationStatus(parentSession, taskID string) (any, error)
 		if !ok || t.ParentSession != parentSession {
 			return nil, fmt.Errorf("delegated task %s not found for current session", taskID)
 		}
-		return t, nil
+		return stripDelegationTaskInternal(t), nil
 	}
 	tasks := store.ByParent(parentSession)
 	if tasks == nil {
 		tasks = []DelegationTask{}
+	}
+	for i := range tasks {
+		tasks[i] = stripDelegationTaskInternal(tasks[i])
 	}
 	return map[string]any{"tasks": tasks}, nil
 }
@@ -555,6 +570,7 @@ func (m *Manager) FollowupDelegation(req DelegationFollowupRequest) (DelegationT
 		t.DeliveryStatus = DelegationDeliveryPending
 		t.DeadlineAt = deadlineAt
 		t.BlockedReason = ""
+		t.BlockedMsg = nil
 		t.Error = ""
 		t.FinishedAt = 0
 		t.Rounds = append(t.Rounds, DelegationRound{
@@ -1243,7 +1259,7 @@ func delegatedAgentTreeSnapshotFromStore(store *DelegationStore, parentSession s
 			node.WaitReason = "waiting_approval"
 		}
 		if t.ExecStatus == DelegationExecFailed {
-			node.Failure = sessionproto.ClassifyAgentFailure(cmp.Or(t.BlockedReason, t.Error))
+			node.Failure = sessionproto.ClassifyAgentFailureMsg(t.BlockedMsg, cmp.Or(t.BlockedReason, t.Error))
 			if alert, ok := node.FailureAlert(); ok {
 				alerts = append(alerts, alert)
 			}
