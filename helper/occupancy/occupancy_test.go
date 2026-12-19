@@ -320,12 +320,12 @@ func TestPIDReuseAndZombieFilteringAcrossAllHarnesses(t *testing.T) {
 		cmdline: []string{"codex", "--version", testSessC},
 	})
 
-	live, external := rig.mgr.SessionMarks()
-	if live[testSessA] != "101/5001" || !external[testSessA] {
-		t.Fatalf("存活 Claude 会话应被识别：live=%v external=%v", live, external)
+	marks := rig.mgr.SessionMarks()
+	if marks.Owners[testSessA] != "101/5001" || !marks.External[testSessA] {
+		t.Fatalf("存活 Claude 会话应被识别：live=%v external=%v", marks.Owners, marks.External)
 	}
-	if live[testSessB] != "" || live[testSessC] != "" {
-		t.Fatalf("僵尸进程、PID 复用与短命令不应被算作存活：live=%v", live)
+	if marks.Owners[testSessB] != "" || marks.Owners[testSessC] != "" {
+		t.Fatalf("僵尸进程、PID 复用与短命令不应被算作存活：live=%v", marks.Owners)
 	}
 }
 
@@ -626,8 +626,8 @@ func TestAgySharedServerOccupiesWithoutBeingSignaled(t *testing.T) {
 			if got := rig.proc.received(300); len(got) != 0 {
 				t.Fatalf("共享 server 收到了信号：%v", got)
 			}
-			if _, external := rig.mgr.SessionMarks(); !external[testSessA] || !external[testSessB] {
-				t.Fatalf("两个会话都应标成在别处运行：%v", external)
+			if m := rig.mgr.SessionMarks(); !m.External[testSessA] || !m.External[testSessB] || m.Shared[testSessA].Code != "occupancySharedAgy" || m.Shared[testSessB].Code != "occupancySharedAgy" {
+				t.Fatalf("两个会话都应标成在别处共享运行：external=%v shared=%v", m.External, m.Shared)
 			}
 			if !rig.mgr.Active(testSessB) {
 				t.Fatal("共享 server 里的会话应算占用中")
@@ -689,8 +689,8 @@ func TestAgyUnattachedSharedServerYieldsToOtherHolders(t *testing.T) {
 	if occ := rig.mgr.Query(testSessA); occ.Status != nil || occ.Shared {
 		t.Fatalf("自己在跑的会话不应报被占用：%+v", occ)
 	}
-	if _, external := rig.mgr.SessionMarks(); external[testSessA] {
-		t.Fatal("自己在跑的会话不应标成在别处运行")
+	if m := rig.mgr.SessionMarks(); m.External[testSessA] || len(m.Shared) != 0 {
+		t.Fatalf("自己在跑的会话不应标成在别处或共享运行：external=%v shared=%v", m.External, m.Shared)
 	}
 
 	// 换成独立终端接着跑：照旧能交接
@@ -863,6 +863,7 @@ func TestCodexWriterHoldersByKind(t *testing.T) {
 	rig.host.hosts[dir] = HostedProcess{Dir: dir, Package: "zeta", PID: 220, Harness: sessionproto.HarnessCodex, Session: testSessC}
 	rig.proc.add(220, &fakeProcEntry{cmdline: []string{"zeta-helper", "host-run", "--harness", "codex"}, env: map[string]string{HostMark: "zeta/cx"}})
 	rig.proc.add(221, &fakeProcEntry{
+		stat:      procStatInfo{PPID: 220},
 		cmdline:   []string{"codex", "app-server"},
 		env:       map[string]string{HostMark: "zeta/cx"},
 		fdTargets: []string{filepath.Join(locks, testSessB+".lock"), filepath.Join(locks, testSessC+".lock")},
@@ -878,8 +879,56 @@ func TestCodexWriterHoldersByKind(t *testing.T) {
 	if occ := rig.mgr.Query(testSessB); occ.Status != nil {
 		t.Fatalf("Zeta 托管的 app-server 持着的旧会话不应算别处占着：%+v", occ)
 	}
-	if _, external := rig.mgr.SessionMarks(); external[testSessB] || external[testSessC] {
-		t.Fatalf("Zeta 托管的不应标成在别处运行：%v", external)
+	if m := rig.mgr.SessionMarks(); m.External[testSessB] || m.External[testSessC] {
+		t.Fatalf("Zeta 托管的不应标成在别处运行：%v", m.External)
+	}
+
+	// 托管 Codex 对话里经薄 shim（如 node 包装脚本）启动的直系 app-server 仍应豁免
+	const sessShim = "11111111-1111-4222-8333-444444444444"
+	rig.proc.add(225, &fakeProcEntry{stat: procStatInfo{PPID: 220}, cmdline: []string{"node", "/opt/codex/bin/codex.js", "app-server"}})
+	rig.proc.add(226, &fakeProcEntry{
+		stat:      procStatInfo{PPID: 225},
+		cmdline:   []string{"codex", "app-server", "--listen", "stdio://"},
+		env:       map[string]string{HostMark: "zeta/cx"},
+		fdTargets: []string{filepath.Join(locks, sessShim+".lock")},
+	})
+	if occ := rig.mgr.Query(sessShim); occ.Status != nil {
+		t.Fatalf("经薄 shim 启动的 Zeta 托管 app-server 应豁免：%+v", occ)
+	}
+
+	// 托管 Codex 对话内嵌套启动的独立 codex resume 与嵌套 app-server（经过 221 -> bash -> 子进程）均不得豁免
+	const (
+		sessNestedCLI = "22222222-1111-4222-8333-444444444444"
+		sessNestedApp = "33333333-1111-4222-8333-444444444444"
+		sessDetached  = "44444444-1111-4222-8333-444444444444"
+	)
+	rig.proc.add(222, &fakeProcEntry{stat: procStatInfo{PPID: 221}, cmdline: []string{"bash", "-c", "codex"}})
+	rig.proc.add(223, &fakeProcEntry{
+		stat:      procStatInfo{PPID: 222},
+		cmdline:   []string{"codex", "resume", "--last"},
+		env:       map[string]string{HostMark: "zeta/cx"},
+		fdTargets: []string{filepath.Join(locks, sessNestedCLI+".lock")},
+	})
+	rig.proc.add(224, &fakeProcEntry{
+		stat:      procStatInfo{PPID: 222},
+		cmdline:   []string{"codex", "app-server", "--listen", "stdio://"},
+		env:       map[string]string{HostMark: "zeta/cx"},
+		fdTargets: []string{filepath.Join(locks, sessNestedApp+".lock")},
+	})
+	rig.proc.add(227, &fakeProcEntry{
+		stat:      procStatInfo{PPID: 1},
+		cmdline:   []string{"codex", "app-server", "--listen", "stdio://"},
+		env:       map[string]string{HostMark: "zeta/cx"},
+		fdTargets: []string{filepath.Join(locks, sessDetached+".lock")},
+	})
+	if occ := rig.mgr.Query(sessNestedCLI); occ.Status == nil || occ.Shared {
+		t.Fatalf("托管 Codex 会话内嵌套运行的 codex resume 应算普通外部占用：%+v", occ)
+	}
+	if occ := rig.mgr.Query(sessNestedApp); occ.Status == nil || !occ.Shared || occ.HandsOver {
+		t.Fatalf("托管 Codex 会话内嵌套运行的 codex app-server 应算共享占用：%+v", occ)
+	}
+	if occ := rig.mgr.Query(sessDetached); occ.Status == nil || !occ.Shared || occ.HandsOver {
+		t.Fatalf("脱离托管父链的 codex app-server 即使带 ZETA_HOST 也应算共享占用：%+v", occ)
 	}
 
 	// 在托管的对话里拉起的常驻后台服务带着 ZETA_HOST，却不是 Zeta 托管的：照算共享占用
@@ -945,11 +994,11 @@ func TestListOwnersUseHostedCLIAndNativeCodexWriter(t *testing.T) {
 	rig.proc.add(203, &fakeProcEntry{cmdline: []string{"codex", "resume", "--last"}})
 	locks := filepath.Join(rig.home, ".codex", "thread-writer-locks")
 	rig.proc.add(204, &fakeProcEntry{cmdline: []string{"codex", "app-server", "--listen", "unix://", "--managed-daemon"}, fdTargets: []string{filepath.Join(locks, testSessB+".lock"), filepath.Join(locks, ".coordination.lock"), filepath.Join(rig.home, "other", testSessC+".lock")}})
-	owners, external := rig.mgr.SessionMarks()
-	if len(owners) != 2 || owners[testSessA] != "102/1102" || owners[testSessB] != "204/1204" || !external[testSessB] || external[testSessA] {
-		t.Fatalf("会话占用 %v，外部 %v", owners, external)
+	marks := rig.mgr.SessionMarks()
+	if len(marks.Owners) != 2 || marks.Owners[testSessA] != "102/1102" || marks.Owners[testSessB] != "204/1204" || !marks.External[testSessB] || marks.External[testSessA] || marks.Shared[testSessB].Code != "occupancySharedCodex" {
+		t.Fatalf("会话占用 %v，外部 %v，共享 %v", marks.Owners, marks.External, marks.Shared)
 	}
-	if got := rig.mgr.SessionOwners(); got[testSessA] != owners[testSessA] || got[testSessB] != owners[testSessB] {
+	if got := rig.mgr.SessionOwners(); got[testSessA] != marks.Owners[testSessA] || got[testSessB] != marks.Owners[testSessB] {
 		t.Fatalf("拖动和订阅使用的身份不同：%v", got)
 	}
 	// 常驻后台服务占着的会话：照报被占用，但不能接管、结束时报错，不向它发信号（Codex 拒绝别的进程恢复这个会话）

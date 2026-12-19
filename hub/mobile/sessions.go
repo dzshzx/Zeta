@@ -323,6 +323,7 @@ func mobileSessionFromHostlink(s hostlink.Session) Session {
 		Updated:     s.Updated,
 		Pinned:      s.Pinned,
 		External:    s.External,
+		Shared:      s.Shared,
 		Ended:       s.Ended,
 		Archived:    s.Archived,
 		File:        s.File,

@@ -284,8 +284,10 @@ data class SessionSummary(
     val title: String,
     val preview: String,
     val updated: Long,
-    /** 正被别的 Claude Code 进程占用（比如终端里开着）。 */
+    /** 正被别的进程占用（比如终端或共享服务里开着）。 */
     val external: Boolean = false,
+    /** 正被同时托管多个对话的共享服务占用，Zeta 无法单独结束它。 */
+    val shared: Boolean = false,
     /** 已归档：不在主列表里显示。 */
     val archived: Boolean = false,
     /** 会话记录在哪台远程主机上（[RemoteHost.id]）。 */
@@ -326,6 +328,7 @@ fun sessionSummaryOf(o: JsonObject, backend: String): SessionSummary? {
         previewCode = o.str("preview_code").orEmpty(),
         updated = o.long("updated") ?: 0L,
         external = o.bool("external") == true,
+        shared = o.bool("shared") == true,
         archived = o.bool("archived") == true,
         backend = backend,
         live = o.bool("live") != false,

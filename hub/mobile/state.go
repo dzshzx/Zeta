@@ -133,6 +133,7 @@ type Session struct {
 	Updated  int64  `json:"updated"`
 	Pinned   bool   `json:"pinned"`
 	External bool   `json:"external"`
+	Shared   bool   `json:"shared,omitempty"`
 	Ended    bool   `json:"ended"`
 	Archived bool   `json:"archived"`
 	// Activity、Tasks 是行尾的状态（hub.Status，见 sessions.go 的 activityName）；Snippet 是搜索时内容里命中处的片段。
@@ -296,6 +297,7 @@ func (c *Core) buildSessions(locale string) []Session {
 		s.Updated = r.Updated
 		s.Pinned = r.Pinned
 		s.External = r.External
+		s.Shared = r.Shared
 		s.Ended = r.Ended
 		s.Archived = r.Archived
 		s.Activity = r.Activity

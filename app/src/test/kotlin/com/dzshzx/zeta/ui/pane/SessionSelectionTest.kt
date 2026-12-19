@@ -91,7 +91,8 @@ class SessionSelectionTest {
     @Test
     fun endableFiltersOutEndedSessions() {
         val ended = session("d").copy(live = false)
-        assertEquals(listOf(a, b), endable(listOf(a, ended, b)))
+        val shared = session("e").copy(live = true, external = true, shared = true)
+        assertEquals(listOf(a, b), endable(listOf(a, ended, shared, b)))
     }
 
     @Test

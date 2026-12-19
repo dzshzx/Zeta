@@ -56,7 +56,9 @@ fun chosenSessions(scope: List<SessionSummary>, selected: Set<String>): List<Ses
 fun archiveAction(chosen: List<SessionSummary>): Boolean =
     chosen.isEmpty() || !chosen.all { it.archived }
 
-fun endable(chosen: List<SessionSummary>): List<SessionSummary> = chosen.filter { it.live }
+fun endable(chosen: List<SessionSummary>): List<SessionSummary> = chosen.filter {
+    it.live && !it.shared
+}
 
 class ConfirmPrompt(
     val title: String,

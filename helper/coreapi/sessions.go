@@ -36,10 +36,14 @@ type SessionSummary struct {
 	Replied int64   `json:"replied"`
 	Rank    float64 `json:"rank"`
 	RankRev uint64  `json:"rank_rev"`
-	// External：正被 Zeta 之外的 Claude Code 进程占着（比如终端里开着）
+	// External：正被 Zeta 之外的进程占着（比如终端或共享服务里开着）
 	External bool `json:"external"`
-	Archived bool `json:"archived"`
-	Pinned   bool `json:"pinned"`
+	// Shared：由同时托管多个对话的共享服务占用，Zeta 无法单独结束它
+	Shared         bool   `json:"shared,omitempty"`
+	SharedNoteCode string `json:"shared_note_code,omitempty"`
+	SharedNote     string `json:"shared_note,omitempty"`
+	Archived       bool   `json:"archived"`
+	Pinned         bool   `json:"pinned"`
 	// Live：有还活着的 Claude Code 进程登记着它；为假是已结束的会话
 	Live bool `json:"live"`
 }

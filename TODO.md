@@ -40,7 +40,6 @@
 ### 会话、桥接与工具链
 
 - [ ] **确认是否重新开放 Antigravity 的上下文自动压缩阈值设置。**（起点 `helper/agybridge/compactwindow.go`）
-- [ ] **收紧 Codex 写锁的托管进程豁免条件，避免托管会话内再起独立 `codex` 漏报占用。**（起点 `helper/occupancy/scan.go` 的 `hostsCodex`）
 - [ ] **统一 Antigravity 与 Claude Code 在实时与历史中的 hook 附加上下文显示、指纹去重与 `!` 首条提示位置。** [docs/task/26-12-07-hook-context-consistency.md](docs/task/26-12-07-hook-context-consistency.md)
 - [ ] **为工作流页在中枢拆分独立的扩展订阅目标，避免执行树看板与工作流页互拖 `watched_rev` 刷新。**（起点 `hub/chat/watch.go`）
 - [ ] **在 `codexstore` 内维护内存级父子路径索引以省去删会话时的磁盘回溯，并让 `Env.ForgetSession` 同步清理 Agy 与 Claude 缓存。**（起点 `helper/internal/harness/env.go`）
@@ -51,7 +50,6 @@
 
 - [ ] **缩短 Android 长篇 PDF 首屏等待时间，确保混合纸张尺寸的文档滚动时不跳页。**（起点 `PdfPreviewPage.kt` 的 `openPdfSession`）
 - [ ] **对话被共享服务（Codex 远程控制或 IDE、agy Agent View）占着时，「别处运行」卡片不再一律说在终端里。**（起点 `helper/occupancy/scan.go` 的 `appOf`）
-- [ ] **列表与批量结束、归档区分共享服务占用的对话，不再弹出必败的结束确认。**（起点 `hub/session_actions.go` 的 `RequestEndSessions`）
 - [ ] **「登录已记下新号」从额度推送拆成独立的账号推送，中枢的额度对象不再替账号服务转发。**（起点 `helper/internal/acctrpc/quotawatch.go`）
 - [ ] **Antigravity 在用账号套餐未知时自动补问套餐名，覆盖非网页登录路径。**（起点 `helper/accounts/agy/agy.go`）
 - [ ] **设备页工具列表的 CLI 版本与「版本 · 额度」摘要收进中枢按设备与工具缓存，两端只渲染。**（起点 `hub/harnesses.go`）

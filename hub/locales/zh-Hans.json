@@ -1370,7 +1370,7 @@
   },
   "handoffShared": "该对话开在一个同时托管多个对话的服务中，Zeta 无法接管或结束它。请在打开它的终端或应用中退出该对话，之后可在 Zeta 继续。",
   "@handoffShared": {
-    "description": "别处运行卡片与结束确认里的说明，核心没给出按工具的说法（Occupancy.SharedNote，核心旧）时用：占着的是一个进程托管多个对话的服务，Zeta 不能让它退出。"
+    "description": "别处运行卡片与结束提示里未给出具体工具说明时的通用兜底：占着的是一个进程托管多个对话的服务，Zeta 不能让它退出。"
   },
   "handoffEffectZeta": "接管后原设备上的对话将停止运行，并转至此设备继续。",
   "@handoffEffectZeta": {

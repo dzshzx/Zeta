@@ -15,6 +15,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/claudestore"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
+	"github.com/dzshzx/Zeta/helper/occupancy"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -23,6 +24,7 @@ const ListLimit = harness.ListLimit
 // SessionMarks 是列表每一项要带的几样标记，按会话 id。
 type SessionMarks struct {
 	External map[string]bool
+	Shared   map[string]occupancy.SharedMark
 	Archived map[string]bool
 	Pinned   map[string]bool
 	Order    map[string]position
@@ -39,7 +41,7 @@ func SummaryItem(s harness.Summary, marks SessionMarks) fsutil.Obj {
 	if !ok {
 		pos.Rank = float64(s.Created)
 	}
-	return fsutil.Obj{
+	item := fsutil.Obj{
 		"id": s.ID, "file": s.File, "cwd": s.Cwd, "title": s.Title,
 		"preview": s.Preview, "preview_code": s.PreviewCode(),
 		"updated": s.Updated, "created": s.Created, "replied": cmp.Or(s.Replied, s.Created),
@@ -47,6 +49,16 @@ func SummaryItem(s harness.Summary, marks SessionMarks) fsutil.Obj {
 		"external": marks.External[s.ID], "archived": archived, "pinned": pinned,
 		"live": marks.Owners[s.ID] != "",
 	}
+	if sm, ok := marks.Shared[s.ID]; ok {
+		item["shared"] = true
+		if sm.Code != "" {
+			item["shared_note_code"] = sm.Code
+		}
+		if sm.Note != "" {
+			item["shared_note"] = sm.Note
+		}
+	}
+	return item
 }
 
 func ReadSessionMarks(e *harness.Env) SessionMarks {
@@ -54,8 +66,15 @@ func ReadSessionMarks(e *harness.Env) SessionMarks {
 }
 
 func readSessionMarks(e *harness.Env, order map[string]position) SessionMarks {
-	owners, external := e.OccupancyManager().SessionMarks()
-	return SessionMarks{Owners: owners, External: external, Archived: ArchivedSessions(e), Pinned: PinnedSessions(e), Order: order}
+	m := e.OccupancyManager().SessionMarks()
+	return SessionMarks{
+		Owners:   m.Owners,
+		External: m.External,
+		Shared:   m.Shared,
+		Archived: ArchivedSessions(e),
+		Pinned:   PinnedSessions(e),
+		Order:    order,
+	}
 }
 
 func ArchivedSessions(e *harness.Env) map[string]bool { return ReadMarks(e.Archive) }

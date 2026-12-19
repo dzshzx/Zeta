@@ -126,6 +126,7 @@ internal object HubSessionDecoder {
             previewCode = item.previewCode,
             updated = item.updated,
             external = item.external,
+            shared = item.shared,
             archived = item.archived,
             backend = backend,
             live = !item.ended,

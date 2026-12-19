@@ -14,16 +14,19 @@ type Session struct {
 	Preview string `json:"preview"`
 	// PreviewCode 是 Preview 是核心写的占位（只发了图时的「[图片]」）时它的种类码（核心文字表的键，docs/i18n.md），
 	// 界面按自己的语言出字；预览是用户原话时为空
-	PreviewCode string  `json:"preview_code"`
-	Harness     string  `json:"harness"`
-	Updated     int64   `json:"updated"`  // 毫秒
-	Created     int64   `json:"created"`  // 发起时间（毫秒）：记录里第一条带时刻的
-	Replied     int64   `json:"replied"`  // 最新回答时间（毫秒）：最后一次回答完的时刻，还没回答过时同 Created
-	Rank        float64 `json:"rank"`     // 位置越大越靠前，拖拽与结束后续聊共享同一顺序
-	RankRev     uint64  `json:"rank_rev"` // 主机上该位置的提交版本
-	External    bool    `json:"external"` // 正被 Zeta 之外的 Claude Code 进程占着（比如终端里开着）
-	Archived    bool    `json:"archived"`
-	Pinned      bool    `json:"pinned"` // 置顶了（标记在那台的核心里，sessions.pin）
+	PreviewCode    string  `json:"preview_code"`
+	Harness        string  `json:"harness"`
+	Updated        int64   `json:"updated"`  // 毫秒
+	Created        int64   `json:"created"`  // 发起时间（毫秒）：记录里第一条带时刻的
+	Replied        int64   `json:"replied"`  // 最新回答时间（毫秒）：最后一次回答完的时刻，还没回答过时同 Created
+	Rank           float64 `json:"rank"`     // 位置越大越靠前，拖拽与结束后续聊共享同一顺序
+	RankRev        uint64  `json:"rank_rev"` // 主机上该位置的提交版本
+	External       bool    `json:"external"` // 正被 Zeta 之外的进程占着（比如终端或共享服务里开着）
+	Shared         bool    `json:"shared,omitempty"`
+	SharedNoteCode string  `json:"shared_note_code,omitempty"`
+	SharedNote     string  `json:"shared_note,omitempty"`
+	Archived       bool    `json:"archived"`
+	Pinned         bool    `json:"pinned"` // 置顶了（标记在那台的核心里，sessions.pin）
 	// Ended：没有活着的进程登记着它（核心给的 live 为假）。客户端本地构造的会话默认为零值（未结束）。
 	Ended   bool   `json:"-"`
 	Backend string `json:"-"` // 在哪台设备上，读的一方填
