@@ -64,6 +64,23 @@ func TestFindToolOutputAfterFiltersMinStepClaimedAndInputMismatch(t *testing.T) 
 	if got := MaxTranscriptStepIndex(agyDir, sid); got != 5 {
 		t.Fatalf("MaxTranscriptStepIndex = %d, want 5", got)
 	}
+	// 末行超过 64 KiB 小窗口时应回退到 4 MiB 窗口正确取到最大 step_index
+	big := strings.Repeat("x", stepIndexProbeTailBytes+1024)
+	writeTestTranscript(t, agyDir, sid,
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","content":"hi"}`,
+		`{"step_index":9,"source":"MODEL","type":"GENERIC","status":"DONE","content":"`+big+`"}`,
+	)
+	if got := MaxTranscriptStepIndex(agyDir, sid); got != 9 {
+		t.Fatalf("末行超小窗口时 MaxTranscriptStepIndex = %d, want 9", got)
+	}
+	writeTestTranscript(t, agyDir, sid,
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>/swarm</USER_REQUEST>"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"swarm","args":{"action":"\"title\"","title":"\"p\""}},{"name":"swarm_wait","args":{}}]}`,
+		`{"step_index":2,"source":"MODEL","type":"GENERIC","status":"DONE","content":"{\"title\":\"p\"}"}`,
+		`{"step_index":3,"source":"MODEL","type":"GENERIC","status":"DONE","content":"{\"head\":1}"}`,
+		`{"step_index":4,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"swarm_wait","args":{}}]}`,
+		`{"step_index":5,"source":"MODEL","type":"GENERIC","status":"DONE","content":"{\"head\":2}"}`,
+	)
 	if out, _, ok := FindToolOutputAfter(agyDir, sid, "swarm", "c-status", []byte(`{"action":"status"}`), 0, nil); ok || out != "" {
 		t.Fatalf("入参不匹配不应错退旧输出：ok=%v out=%q", ok, out)
 	}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
+	"io"
 	"maps"
 	"os"
 	"regexp"
@@ -97,26 +98,54 @@ type pairedToolResult struct {
 // 它在桥的事件队列上、工具刚完成时调用，要找的这一步就在文件末尾附近；协调者的记录在长时间的 swarm 里能到几十 MB，
 // 不能每完成一个工具就整份读一遍。这一步的那一行比窗口还大时找不到，工具输出照 ACP 报的（空）。
 const (
+	stepIndexProbeTailBytes = 64 << 10
 	toolOutputTailBytes     = 4 << 20
 	toolOutputFullTailBytes = 8 << 20
 )
 
 // MaxTranscriptStepIndex 返回会话记录尾部窗口里最大的 step_index，读不到或为空时返回 -1。
+// 先探测较小的尾部窗口且仅反序列化 step_index，避免每轮基线采样在事件循环上解码整段 4 MiB 记录；
+// 若末行超过小窗口导致未命中，再回退到 toolOutputTailBytes。
 func MaxTranscriptStepIndex(agyDir, sessionID string) int {
 	if agyDir == "" || !IsSessionID(sessionID) {
 		return -1
 	}
-	steps, _, err := readStepsTail(TranscriptPath(agyDir, sessionID), toolOutputTailBytes)
-	if err != nil || len(steps) == 0 {
-		return -1
-	}
-	maxIdx := -1
-	for _, st := range steps {
-		if st.StepIndex > maxIdx {
-			maxIdx = st.StepIndex
+	p := TranscriptPath(agyDir, sessionID)
+	for _, window := range []int64{stepIndexProbeTailBytes, toolOutputTailBytes} {
+		if maxIdx, ok := maxStepIndexInTail(p, window); ok {
+			return maxIdx
 		}
 	}
-	return maxIdx
+	return -1
+}
+
+func maxStepIndexInTail(path string, window int64) (int, bool) {
+	f, br, _, err := openTail(path, window)
+	if err != nil {
+		return -1, false
+	}
+	defer f.Close()
+	maxIdx, found := -1, false
+	for {
+		line, err := br.ReadBytes('\n')
+		if len(bytes.TrimSpace(line)) > 0 {
+			var probe struct {
+				StepIndex *int `json:"step_index"`
+			}
+			if json.Unmarshal(line, &probe) == nil && probe.StepIndex != nil {
+				if !found || *probe.StepIndex > maxIdx {
+					maxIdx, found = *probe.StepIndex, true
+				}
+			}
+		}
+		if err != nil {
+			if err == io.EOF {
+				break
+			}
+			return -1, false
+		}
+	}
+	return maxIdx, found
 }
 
 type sessionContextLoader struct {
