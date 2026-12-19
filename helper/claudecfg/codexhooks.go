@@ -46,8 +46,8 @@ func (s *Store) codexSaveHook(cwd string, draft AgyHookDraft) (AgyHooksView, err
 	return s.saveMatcherHook(codexMatcherHooks, cwd, draft)
 }
 
-func (s *Store) codexDeleteHook(cwd, scope, name string) (AgyHooksView, error) {
-	return s.deleteMatcherHook(codexMatcherHooks, cwd, scope, name)
+func (s *Store) codexDeleteHook(cwd, scope, name, rev string) (AgyHooksView, error) {
+	return s.deleteMatcherHook(codexMatcherHooks, cwd, scope, name, rev)
 }
 
 func (s *Store) codexSetHookEnabled(cwd, name string, enabled bool) (AgyHooksView, error) {

@@ -6882,6 +6882,38 @@ func (msgs Messages) CfgHookNotFound(name string) string {
 	return Catalog.Format(msgs.locale, "cfgHookNotFound", map[string]any{"name": name})
 }
 
+// CfgHookNameTaken says "已存在名为 {name} 的 hook"
+// in the language the app shows.
+//
+// 钩子配置出错：新建或改名时和已有的重名。
+func CfgHookNameTaken(name string) string {
+	return i18n.Say(func(l string) string { return In(l).CfgHookNameTaken(name) })
+}
+
+// CfgHookNameTaken says "已存在名为 {name} 的 hook"
+// in the language of msgs.
+//
+// 钩子配置出错：新建或改名时和已有的重名。
+func (msgs Messages) CfgHookNameTaken(name string) string {
+	return Catalog.Format(msgs.locale, "cfgHookNameTaken", map[string]any{"name": name})
+}
+
+// CfgHookChanged says "hook {name} 已被修改，请重新打开本页后再试"
+// in the language the app shows.
+//
+// 钩子配置出错：打开页面之后这条钩子被改过或删掉了，这次没写。
+func CfgHookChanged(name string) string {
+	return i18n.Say(func(l string) string { return In(l).CfgHookChanged(name) })
+}
+
+// CfgHookChanged says "hook {name} 已被修改，请重新打开本页后再试"
+// in the language of msgs.
+//
+// 钩子配置出错：打开页面之后这条钩子被改过或删掉了，这次没写。
+func (msgs Messages) CfgHookChanged(name string) string {
+	return Catalog.Format(msgs.locale, "cfgHookChanged", map[string]any{"name": name})
+}
+
 // CfgHookNameCmdEmpty says "hook 名称和命令不能为空"
 // in the language the app shows.
 //

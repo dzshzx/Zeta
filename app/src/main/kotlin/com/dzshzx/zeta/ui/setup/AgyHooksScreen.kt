@@ -128,7 +128,9 @@ internal fun AgyHooksScreen(
                     val h = deleting
                     deleting = null
                     if (h != null) {
-                        state.change(key = hookKey(h)) { client.deleteHook(cwd, h.scope, h.name) }
+                        state.change(key = hookKey(h)) {
+                            client.deleteHook(cwd, h.scope, h.name, h.rev)
+                        }
                     }
                 },
                 onDismissRequest = { deleting = null },
@@ -242,6 +244,7 @@ private fun AgyHookEntry.toDraft(defaultEvent: String): AgyHookDraft =
         matcher = matcher,
         command = command,
         timeout = timeout,
+        originalRev = rev,
     )
 
 @Composable

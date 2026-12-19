@@ -2857,6 +2857,20 @@ object CoreStrings {
     fun cfgHookNotFound(name: String): String = catalog.say("cfgHookNotFound", mapOf("name" to name))
 
     /**
+     * 「已存在名为 {name} 的 hook」
+     *
+     * 钩子配置出错：新建或改名时和已有的重名。
+     */
+    fun cfgHookNameTaken(name: String): String = catalog.say("cfgHookNameTaken", mapOf("name" to name))
+
+    /**
+     * 「hook {name} 已被修改，请重新打开本页后再试」
+     *
+     * 钩子配置出错：打开页面之后这条钩子被改过或删掉了，这次没写。
+     */
+    fun cfgHookChanged(name: String): String = catalog.say("cfgHookChanged", mapOf("name" to name))
+
+    /**
      * 「hook 名称和命令不能为空」
      *
      * Antigravity 钩子配置出错：名称或命令为空。

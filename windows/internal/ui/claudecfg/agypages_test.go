@@ -46,7 +46,7 @@ func (a *fakeAgy) answer(method string, params map[string]any) (any, bool, error
 		record()
 		d := params["draft"].(coreapi.AgyHookDraft)
 		a.hooks = slices.DeleteFunc(a.hooks, func(h coreapi.AgyHookEntry) bool { return h.Name == d.OriginalName && h.Scope == d.Scope })
-		a.hooks = append(a.hooks, coreapi.AgyHookEntry{Name: d.Name, Scope: d.Scope, Enabled: d.Enabled, Event: d.Event, Command: d.Command, Timeout: d.Timeout})
+		a.hooks = append(a.hooks, coreapi.AgyHookEntry{Name: d.Name, Scope: d.Scope, Enabled: d.Enabled, Event: d.Event, Command: d.Command, Timeout: d.Timeout, Rev: "r2"})
 		return coreapi.AgyHooksView{Hooks: a.hooks}, true, nil
 	case "config.hooks.delete":
 		record()
@@ -131,7 +131,7 @@ func (f *fixture) switchOn(name string) bool {
 
 func TestAgyHooksPage(t *testing.T) {
 	a := &fakeAgy{hooks: []coreapi.AgyHookEntry{
-		{Name: "lint", Scope: "user", Enabled: true, Event: "PreToolUse", Command: "npm run lint"},
+		{Name: "lint", Scope: "user", Enabled: true, Event: "PreToolUse", Command: "npm run lint", Rev: "r1"},
 		{Name: "fmt", Scope: "plugin", Plugin: "acme", ReadOnly: true, Events: []string{"Stop"}},
 	}}
 	f := newAgyFixture(t, a)
@@ -166,14 +166,14 @@ func TestAgyHooksPage(t *testing.T) {
 	f.press(locales.ClaudecfgEditItem("lint"))
 	f.typeInto(locales.ClaudecfgAgyHookFieldTimeout(), "45")
 	f.click(locales.CommonSave())
-	if m, p := a.last(t); m != "config.hooks.save" || p != `{"cwd":"","draft":{"originalName":"lint","name":"lint","scope":"user","enabled":false,"event":"PreToolUse","command":"npm run lint","timeout":45},"harness":"agy"}` {
+	if m, p := a.last(t); m != "config.hooks.save" || p != `{"cwd":"","draft":{"originalName":"lint","originalRev":"r1","name":"lint","scope":"user","enabled":false,"event":"PreToolUse","command":"npm run lint","timeout":45},"harness":"agy"}` {
 		t.Errorf("编辑：%s %s", m, p)
 	}
 
 	f.press(locales.ClaudecfgDeleteItem("lint"))
 	f.see(locales.CommonDelete(), "lint")
 	f.clickButtonN(locales.CommonDelete(), 0) // 确认框开着时只按得到它里面的按钮
-	if m, p := a.last(t); m != "config.hooks.delete" || p != `{"cwd":"","harness":"agy","name":"lint","scope":"user"}` {
+	if m, p := a.last(t); m != "config.hooks.delete" || p != `{"cwd":"","harness":"agy","name":"lint","rev":"r2","scope":"user"}` {
 		t.Errorf("删除：%s %s", m, p)
 	}
 	if f.tt.HasText(userScope + " · npm run lint") {

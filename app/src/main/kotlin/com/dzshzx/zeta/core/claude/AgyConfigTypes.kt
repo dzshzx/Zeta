@@ -128,6 +128,8 @@ data class AgyHookEntry(
     val timeout: Int = 0,
     val events: List<String> = emptyList(),
     val commandCount: Int = 0,
+    /** 内容校验值，编辑和删除时原样带回，核心据此认出这条被改过。 */
+    val rev: String = "",
 )
 
 data class AgyHooksView(
@@ -146,6 +148,7 @@ data class AgyHookDraft(
     val matcher: String = "",
     val command: String,
     val timeout: Int = 0,
+    val originalRev: String = "",
 )
 
 data class AgySidecar(
@@ -233,6 +236,7 @@ class AgyConfigCore(
                     "draft",
                     buildJsonObject {
                         put("originalName", draft.originalName)
+                        put("originalRev", draft.originalRev)
                         put("name", draft.name)
                         put("scope", draft.scope)
                         put("enabled", draft.enabled)
@@ -245,12 +249,13 @@ class AgyConfigCore(
             },
         )
 
-    fun deleteHook(cwd: String, scope: String, name: String): AgyHooksView =
+    fun deleteHook(cwd: String, scope: String, name: String, rev: String): AgyHooksView =
         parseAgyHooks(
             core.result("config.hooks.delete") {
                 put("cwd", cwd)
                 put("scope", scope)
                 put("name", name)
+                put("rev", rev)
             },
         )
 
@@ -337,6 +342,7 @@ private fun parseAgyHooks(o: JsonObject): AgyHooksView =
                     timeout = h.int("timeout") ?: 0,
                     events = h.arr("events").stringItems(),
                     commandCount = h.int("commandCount") ?: 0,
+                    rev = h.str("rev").orEmpty(),
                 )
             },
         disabled = o.bool("disabled") == true,

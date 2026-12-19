@@ -629,7 +629,7 @@ func TestCodexHooksCRUDAndGlobalToggle(t *testing.T) {
 	if err != nil || view.Disabled || !view.Hooks[0].Enabled {
 		t.Fatalf("全局开启失败：%+v (%v)", view, err)
 	}
-	view, err = st.DeleteHook(ws, "project", "Interrupt#1")
+	view, err = st.DeleteHook(ws, "project", "Interrupt#1", "")
 	if err != nil || len(view.Hooks) != 1 {
 		t.Fatalf("DeleteHook: %+v (%v)", view, err)
 	}

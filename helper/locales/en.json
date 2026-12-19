@@ -407,6 +407,8 @@
   "errCodexRelayName": "Relay names may only use lowercase letters, digits and hyphens, start with a letter or digit, be at most 32 characters, and can't be codex",
   "cfgHookNameEmpty": "Hook name can't be empty",
   "cfgHookNotFound": "Hook not found: {name}",
+  "cfgHookNameTaken": "A hook named {name} already exists",
+  "cfgHookChanged": "Hook {name} was changed. Reopen this page and try again",
   "cfgHookNameCmdEmpty": "Hook name and command can't be empty",
   "cfgHookUnsupportedEvent": "Unsupported hook event: {event}",
   "cfgHookNoCwd": "No working directory provided; can't write project-level hook",

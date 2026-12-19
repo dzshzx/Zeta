@@ -425,7 +425,7 @@ class ClaudeConfigCoreTest {
     fun agyConfigCoreForwardsHarnessAndParsesHooksDisabled() {
         val transport = InMemoryHubTransport()
         transport.replyCore { _, _ ->
-            """{"userPath":"/h/.codex/hooks.json","disabled":true,"hooks":[{"name":"h1","scope":"user","enabled":true,"event":"PreToolUse","command":"echo hi"}]}"""
+            """{"userPath":"/h/.codex/hooks.json","disabled":true,"hooks":[{"name":"h1","scope":"user","enabled":true,"event":"PreToolUse","command":"echo hi","rev":"r1"}]}"""
         }
         val codexClient = AgyConfigCore.of(transport, "r-1", Harnesses.CODEX)
         val view = codexClient.hooks("/work")
@@ -435,6 +435,24 @@ class ClaudeConfigCoreTest {
         assertEquals("config.hooks.read", method)
         assertEquals(Harnesses.CODEX, params.str("harness"))
         assertEquals("/work", params.str("cwd"))
+
+        // 编辑、删除都带回读到的 rev，核心据此认出条目被改过或挪了位置
+        val hook = view.hooks.single()
+        codexClient.saveHook(
+            "/work",
+            AgyHookDraft(
+                originalName = hook.name,
+                name = hook.name,
+                scope = hook.scope,
+                enabled = true,
+                event = hook.event,
+                command = "echo new",
+                originalRev = hook.rev,
+            ),
+        )
+        assertEquals("r1", transport.lastCore().second.obj("draft")?.str("originalRev"))
+        codexClient.deleteHook("/work", hook.scope, hook.name, hook.rev)
+        assertEquals("r1", transport.lastCore().second.str("rev"))
 
         val claudeClient = AgyConfigCore.of(transport, "r-1", Harnesses.CLAUDE)
         claudeClient.setHookEnabled("/work", "user", "*", false)
