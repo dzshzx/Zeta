@@ -3,10 +3,12 @@ package com.dzshzx.zeta.core.hub
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
+import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationStore
 import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.Settings
+import com.dzshzx.zeta.core.str
 import java.time.Duration
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -77,15 +79,7 @@ class HubWatchedExtrasRefreshTest {
         transport.ensureInitialSnapshot()
         settle()
         val current = conversations.current
-        bridge.conversations.openSession(
-            current,
-            backend = BACKEND,
-            sessionId = "sid-fg",
-            file = null,
-            cwd = "/workspace",
-            title = "前台",
-            harness = Harnesses.CLAUDE,
-        )
+        openSession(current, sessionId = "sid-fg", title = "前台")
         settle()
         assertEquals(FG, bridge.convIdOf(current))
         bridge.conversations.watchTaskOutput(current, "t1", watching = true)
@@ -438,15 +432,7 @@ class HubWatchedExtrasRefreshTest {
         transport.onCall("open") { buildJsonObject { put("conv_id", BG) } }
         conversations.startNew()
         val convB = conversations.current
-        bridge.conversations.openSession(
-            convB,
-            backend = BACKEND,
-            sessionId = "sid-bg",
-            file = null,
-            cwd = "/workspace",
-            title = "后台",
-            harness = Harnesses.CLAUDE,
-        )
+        openSession(convB, sessionId = "sid-bg", title = "后台")
         settle()
         assertEquals(BG, bridge.convIdOf(convB))
         transport.clearCalls()
@@ -465,20 +451,8 @@ class HubWatchedExtrasRefreshTest {
 
         pushChat(BG, taskOutputRev = 2L, subagentRev = 2L)
         settle()
-        assertEquals(
-            listOf(BG to "t-b"),
-            transport.calls("taskoutput").map {
-                it.params["conv_id"]?.jsonPrimitive?.content to
-                    it.params["task"]?.jsonPrimitive?.content
-            },
-        )
-        assertEquals(
-            listOf(BG to "sub-b"),
-            transport.calls("subagent").map {
-                it.params["conv_id"]?.jsonPrimitive?.content to
-                    it.params["tool_use_id"]?.jsonPrimitive?.content
-            },
-        )
+        assertEquals(listOf(BG to "t-b"), callTargets("taskoutput", "task"))
+        assertEquals(listOf(BG to "sub-b"), callTargets("subagent", "tool_use_id"))
 
         // 切回对话 A 后，只应拉取 A 自己的 t1 与 sub-a，不混入 B 的 ID
         transport.onCall("open") { buildJsonObject { put("conv_id", FG) } }
@@ -489,20 +463,8 @@ class HubWatchedExtrasRefreshTest {
 
         pushChat(FG, taskOutputRev = 1L, subagentRev = 1L)
         settle()
-        assertEquals(
-            listOf(FG to "t1"),
-            transport.calls("taskoutput").map {
-                it.params["conv_id"]?.jsonPrimitive?.content to
-                    it.params["task"]?.jsonPrimitive?.content
-            },
-        )
-        assertEquals(
-            listOf(FG to "sub-a"),
-            transport.calls("subagent").map {
-                it.params["conv_id"]?.jsonPrimitive?.content to
-                    it.params["tool_use_id"]?.jsonPrimitive?.content
-            },
-        )
+        assertEquals(listOf(FG to "t1"), callTargets("taskoutput", "task"))
+        assertEquals(listOf(FG to "sub-a"), callTargets("subagent", "tool_use_id"))
     }
 
     @Test
@@ -510,20 +472,13 @@ class HubWatchedExtrasRefreshTest {
         val conv = conversations.current
         bridge.conversations.watchSubagent(conv, "sub-1", watching = true)
         settle()
+        assertTrue(bridge.conversations.isConversationWatched(conv))
         transport.clearCalls()
 
         bridge.conversations.detachBackend(conv.backend)
+        assertFalse("解绑后应同步清理活跃详情订阅状态", bridge.conversations.isConversationWatched(conv))
         // 重新绑定同一对话后，旧订阅集合已清空，不应再按旧 ID 拉取
-        transport.onCall("open") { buildJsonObject { put("conv_id", FG) } }
-        bridge.conversations.openSession(
-            conv,
-            backend = BACKEND,
-            sessionId = "sid-fg",
-            file = null,
-            cwd = "/workspace",
-            title = "前台",
-            harness = Harnesses.CLAUDE,
-        )
+        openSession(conv, sessionId = "sid-fg", title = "前台")
         settle()
         transport.clearCalls()
 
@@ -532,6 +487,21 @@ class HubWatchedExtrasRefreshTest {
         assertEquals("解绑后已清空该对话的任务输出订阅集合", 0, taskOutputCalls())
         assertEquals("解绑后已清空该对话的子代理订阅集合", 0, transport.calls("subagent").size)
     }
+
+    private fun openSession(conv: Conversation, sessionId: String, title: String) {
+        bridge.conversations.openSession(
+            conv,
+            backend = BACKEND,
+            sessionId = sessionId,
+            file = null,
+            cwd = "/workspace",
+            title = title,
+            harness = Harnesses.CLAUDE,
+        )
+    }
+
+    private fun callTargets(method: String, idKey: String): List<Pair<String?, String?>> =
+        transport.calls(method).map { it.params.str("conv_id") to it.params.str(idKey) }
 
     private fun boardWatches(): List<String> =
         transport.calls("watch").map { call ->

@@ -860,6 +860,13 @@ internal constructor(
             submitConvWrite(conversation) { client -> fetch(client, conversation, id) }
         }
 
+        fun clear(conversation: Conversation) {
+            if (target === conversation) {
+                target = null
+                selected = ""
+            }
+        }
+
         fun clearIf(predicate: (Conversation) -> Boolean) {
             if (target?.let(predicate) == true) {
                 target = null
@@ -1099,7 +1106,7 @@ internal constructor(
             }
             convWriteLanes.keys.filter(predicate).forEach(convWriteLanes::remove)
             awaitingFullSyncConvs.removeIf(predicate)
-            clearWatchedBoardsWhere(predicate)
+            clearDetailWatchesWhere(predicate)
         }
         droppedFutures.forEach { it.complete(Unit) }
     }
@@ -1382,86 +1389,99 @@ internal constructor(
         }
     }
 
+    private class WatchedSetState {
+        val items: MutableSet<String> = LinkedHashSet()
+        var running: Boolean = false
+        var pending: Boolean = false
+    }
+
     private inner class WatchedSetRefresher(
         private val fetchItem: (HubTransport, Conversation, String) -> Unit,
     ) {
         private val lock = Any()
-        private val itemsByConv = IdentityHashMap<Conversation, MutableSet<String>>()
-        private var running: Boolean = false
-        private var pendingTarget: Conversation? = null
+        private val states = IdentityHashMap<Conversation, WatchedSetState>()
 
         fun setWatched(conversation: Conversation, id: String, watching: Boolean) {
             synchronized(lock) {
                 if (watching) {
-                    itemsByConv.getOrPut(conversation) { LinkedHashSet() }.add(id)
+                    states.getOrPut(conversation) { WatchedSetState() }.items.add(id)
                 } else {
-                    val set = itemsByConv[conversation] ?: return
-                    set.remove(id)
-                    if (set.isEmpty()) {
-                        itemsByConv.remove(conversation)
-                        if (pendingTarget === conversation) pendingTarget = null
+                    val state = states[conversation] ?: return
+                    state.items.remove(id)
+                    if (state.items.isEmpty()) {
+                        state.pending = false
+                        if (!state.running) states.remove(conversation)
                     }
                 }
             }
         }
 
+        fun clear(conversation: Conversation) {
+            synchronized(lock) { states.remove(conversation) }
+        }
+
         fun clearIf(predicate: (Conversation) -> Boolean) {
-            synchronized(lock) {
-                val it = itemsByConv.keys.iterator()
-                while (it.hasNext()) {
-                    if (predicate(it.next())) it.remove()
-                }
-                if (pendingTarget?.let(predicate) == true) {
-                    pendingTarget = null
-                }
-            }
+            synchronized(lock) { states.keys.removeIf(predicate) }
         }
 
         fun refresh(target: Conversation) {
             if (runtime.closed.get()) return
-            val shouldDispatch =
+            val state =
                 synchronized(lock) {
-                    if (itemsByConv[target].isNullOrEmpty()) {
-                        false
-                    } else if (running) {
-                        pendingTarget = target
-                        false
+                    val cur = states[target] ?: return
+                    if (cur.items.isEmpty()) {
+                        return
+                    } else if (cur.running) {
+                        cur.pending = true
+                        return
                     } else {
-                        running = true
-                        pendingTarget = null
-                        true
+                        cur.running = true
+                        cur.pending = false
+                        cur
                     }
                 }
-            if (shouldDispatch) dispatch(target)
+            dispatch(target, state)
         }
 
-        private fun dispatch(target: Conversation) {
-            val queued = runtime.executeTracked(laneFor(target)) { runOnce(target) }
+        private fun dispatch(target: Conversation, state: WatchedSetState) {
+            val queued = runtime.executeTracked(laneFor(target)) { runOnce(target, state) }
             if (!queued) {
                 synchronized(lock) {
-                    running = false
-                    pendingTarget = null
+                    state.running = false
+                    state.pending = false
+                    if (states[target] === state && state.items.isEmpty()) {
+                        states.remove(target)
+                    }
                 }
             }
         }
 
-        private fun runOnce(target: Conversation) {
+        private fun runOnce(target: Conversation, state: WatchedSetState) {
             try {
                 if (runtime.closed.get()) return
                 val client = runtime.binding.running ?: return
-                val snapshot = synchronized(lock) { itemsByConv[target]?.toList().orEmpty() }
+                val snapshot =
+                    synchronized(lock) {
+                        if (states[target] === state) state.items.toList() else emptyList()
+                    }
                 snapshot.forEach { fetchItem(client, target, it) }
             } finally {
-                val next =
+                val shouldRedispatch =
                     synchronized(lock) {
-                        val candidate = pendingTarget?.takeIf {
-                            !runtime.closed.get() && !itemsByConv[it].isNullOrEmpty()
+                        val active = states[target] === state
+                        val redispatch =
+                            active &&
+                                !runtime.closed.get() &&
+                                state.pending &&
+                                state.items.isNotEmpty()
+                        state.pending = false
+                        if (!redispatch) {
+                            state.running = false
+                            if (active && state.items.isEmpty()) states.remove(target)
                         }
-                        pendingTarget = null
-                        if (candidate == null) running = false
-                        candidate
+                        redispatch
                     }
-                if (next != null) dispatch(next)
+                if (shouldRedispatch) dispatch(target, state)
             }
         }
     }
@@ -1730,26 +1750,28 @@ internal constructor(
                 if (!isFg) {
                     DetachForegroundResult(wasForeground = false, convId = null)
                 } else {
-                    if (!id.isNullOrEmpty() && hubForegroundConvId == id) hubForegroundConvId = ""
                     pendingOpenIds.remove(current)
                     droppedFuture = pendingOpenFutures.remove(current)
-                    clearWatchedBoards(current)
+                    unregisterConvLocked(current)
                     DetachForegroundResult(wasForeground = true, convId = id)
                 }
             }
         droppedFuture?.complete(Unit)
-        if (result.wasForeground) unregisterConv(current)
         return result
     }
 
-    private fun clearWatchedBoards(conversation: Conversation) = clearWatchedBoardsWhere {
-        it === conversation
+    private fun clearDetailWatches(conversation: Conversation) {
+        watchedBoards.forEach { it.clear(conversation) }
+        taskOutputRefresher.clear(conversation)
+        subagentRefresher.clear(conversation)
+        activeDetailWatchers.remove(conversation)
     }
 
-    private fun clearWatchedBoardsWhere(predicate: (Conversation) -> Boolean) {
+    private fun clearDetailWatchesWhere(predicate: (Conversation) -> Boolean) {
         watchedBoards.forEach { it.clearIf(predicate) }
         taskOutputRefresher.clearIf(predicate)
         subagentRefresher.clearIf(predicate)
+        activeDetailWatchers.keys.removeIf(predicate)
     }
 
     private fun chatTarget(client: HubTransport, conversation: Conversation): String? {
@@ -1824,24 +1846,28 @@ internal constructor(
         val prevConv = convById.put(convId, conversation)
         if (prevConv != null && prevConv !== conversation) {
             if (idByConv[prevConv] == convId) idByConv.remove(prevConv)
+            convWriteLanes.remove(prevConv)
             awaitingFullSyncConvs.remove(prevConv)
+            clearDetailWatches(prevConv)
             return prevConv
         }
         return null
     }
 
     private fun unregisterConv(conversation: Conversation): String? =
-        synchronized(mapLock) {
-            val id = idByConv.remove(conversation)
-            if (id != null) {
-                convById.remove(id, conversation)
-                if (hubForegroundConvId == id) hubForegroundConvId = ""
-            }
-            convWriteLanes.remove(conversation)
-            awaitingFullSyncConvs.remove(conversation)
-            clearWatchedBoards(conversation)
-            id
+        synchronized(mapLock) { unregisterConvLocked(conversation) }
+
+    private fun unregisterConvLocked(conversation: Conversation): String? {
+        val id = idByConv.remove(conversation)
+        if (id != null) {
+            convById.remove(id, conversation)
+            if (hubForegroundConvId == id) hubForegroundConvId = ""
         }
+        convWriteLanes.remove(conversation)
+        awaitingFullSyncConvs.remove(conversation)
+        clearDetailWatches(conversation)
+        return id
+    }
 
     private fun unregisterConvId(convId: String): Conversation? {
         if (convId.isEmpty()) return null
@@ -1851,7 +1877,7 @@ internal constructor(
                 idByConv.remove(conv)
                 convWriteLanes.remove(conv)
                 awaitingFullSyncConvs.remove(conv)
-                clearWatchedBoards(conv)
+                clearDetailWatches(conv)
             }
             if (hubForegroundConvId == convId) hubForegroundConvId = ""
             conv
