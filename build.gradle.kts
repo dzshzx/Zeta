@@ -26,8 +26,6 @@ fun run(vararg args: String): String? {
     }
 }
 
-fun git(vararg args: String): String? = run("git", *args)
-
 val versionFields =
     run("bash", rootDir.resolve("tools/version.sh").path)?.split(" ")
         ?: error("tools/version.sh 没算出版本号")
@@ -36,6 +34,6 @@ val versionLabel by extra(versionFields[1])
 
 // zeta-helper 的构建序号：helper/ 与仓根 go.mod/go.sum 最后一次提交的时刻（Unix
 // 秒），编进程序（main.build）。主机上同一个包只留一个核心，
-// 构建序号大的 serve 让旧核心交班（见 docs/core.md「架构」）；手机版和桌面版从同一个提交编出来的相同。
+// 构建序号大的 serve 让旧核心交班（见 docs/core.md「托管进程与核心交班」）；手机版和桌面版从同一个提交编出来的相同。
 val helperBuild by
-    extra(git("log", "-1", "--format=%ct", "--", "helper", "go.mod", "go.sum") ?: "0")
+    extra(run("bash", rootDir.resolve("tools/build-helper.sh").path, "--build-id") ?: "0")

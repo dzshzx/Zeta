@@ -150,9 +150,9 @@ android {
 }
 
 /**
- * 编一个 Go 程序：按 [targets] 各编一份，不用 cgo、去掉调试信息和构建号，同样的源码每次编出一样的字节。在 go.mod 所在的 [module] 里编 [pkg]。 在
- * Linux 一侧跑的（zeta-helper）编 linux 的 arm64、amd64 两份，输出 <outputDir>/<程序名>/linux-<架构>， 作为 assets
- * 打进包里，单元测试直接跑本机架构的那一份；应用自己起的 zeta-hub 编 android/arm64，当原生库打进包里，单元测试另编一份本机的。要有 PATH 上的 go。
+ * 编一个 Go 程序：按 [targets] 各编一份，不用 cgo、去掉调试信息和构建号，同样的源码每次编出一样的字节。在 go.mod 所在的 [module] 里编 [pkg]。
+ * 应用自己起的 zeta-hub 编 android/arm64，当原生库打进包里，单元测试另编一份本机的；Linux 一侧跑的 zeta-helper 改由 [HelperBuildTask] 调
+ * tools/build-helper.sh 编译。要有 PATH 上的 go。
  */
 @CacheableTask
 abstract class GoProgramTask : DefaultTask() {
@@ -220,41 +220,67 @@ abstract class GoProgramTask : DefaultTask() {
     }
 }
 
-val rootGoMod = rootProject.layout.projectDirectory.files("go.mod", "go.sum")
-val helperModule: Directory = rootProject.layout.projectDirectory.dir("helper")
-
 /**
- * APK 里带的 Linux 程序，程序名 → 编它的任务：
- * - zeta-helper：仓根 helper/ 本身，Zeta 在 Linux 一侧读写会话记录、管理账号与统计用量用。
+ * 经仓根 tools/build-helper.sh 编译 Linux 侧 zeta-helper（arm64 与 amd64 两份），与桌面版 hub/scripts/assets.sh
+ * 共用同一份编译配方。输出 <outputDir>/zeta-helper/linux-<架构>，作为 assets 打进包里，单元测试直接跑本机架构的那一份。
  */
-val goPrograms: Map<String, TaskProvider<GoProgramTask>> =
-    mapOf(
-        "zeta-helper" to
-            tasks.register<GoProgramTask>("zetaHelper") {
-                pkg.set(".")
-                module.set(helperModule)
-                sources.from(
-                    fileTree(helperModule) {
-                        exclude(
-                            "**/*_test.go",
-                            "**/testdata/**",
-                            "tests/**",
-                            "go-deps-allowlist.txt",
-                        )
-                    },
-                    rootGoMod,
-                )
-                linkVars.put("main.build", rootProject.extra["helperBuild"].toString())
-            },
-    )
+@CacheableTask
+abstract class HelperBuildTask : DefaultTask() {
+    /** 编译脚本 tools/build-helper.sh。 */
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val script: RegularFileProperty
 
-goPrograms.forEach { (name, task) ->
-    task.configure {
-        targets.set(listOf("arm64", "amd64").associate { "linux/$it" to "$name/linux-$it" })
-        outputDir.set(layout.buildDirectory.dir("generated/$name"))
-        linkVars.convention(emptyMap())
+    /** 决定编出什么的源码文件（helper/ 排除测试与 testdata、仓根 go.mod/go.sum）。 */
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sources: ConfigurableFileCollection
+
+    /** 编进 main.build 的构建序号。 */
+    @get:Input abstract val buildId: Property<String>
+
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+
+    @get:Inject abstract val exec: ExecOperations
+
+    @TaskAction
+    fun build() {
+        val out = outputDir.get().asFile
+        out.deleteRecursively()
+        exec.exec {
+            commandLine(
+                "bash",
+                script.get().asFile.path,
+                "--build",
+                buildId.get(),
+                out.path,
+            )
+        }
     }
 }
+
+val rootGoMod = rootProject.layout.projectDirectory.files("go.mod", "go.sum")
+val helperModule: Directory = rootProject.layout.projectDirectory.dir("helper")
+val helperBuildScript = rootProject.layout.projectDirectory.file("tools/build-helper.sh")
+
+/** APK 里带的 Linux 程序 zeta-helper：仓根 helper/ 本身，Zeta 在 Linux 一侧读写会话记录、管理账号与统计用量用。 */
+val zetaHelper =
+    tasks.register<HelperBuildTask>("zetaHelper") {
+        script.set(helperBuildScript)
+        sources.from(
+            fileTree(helperModule) {
+                exclude(
+                    "**/*_test.go",
+                    "**/testdata/**",
+                    "tests/**",
+                    "go-deps-allowlist.txt",
+                )
+            },
+            rootGoMod,
+        )
+        buildId.set(rootProject.extra["helperBuild"].toString())
+        outputDir.set(layout.buildDirectory.dir("generated/zeta-helper"))
+    }
 
 val clientModule: Directory = rootProject.layout.projectDirectory.dir("client")
 val hubModule: Directory = rootProject.layout.projectDirectory.dir("hub")
@@ -424,15 +450,19 @@ tasks.withType<Test>().configureEach {
         )
         .withPropertyName("goTestdata")
         .withPathSensitivity(PathSensitivity.RELATIVE)
-    goPrograms.forEach { (name, task) ->
-        val dir = task.flatMap { it.outputDir }
-        inputs.dir(dir).withPropertyName(task.name).withPathSensitivity(PathSensitivity.RELATIVE)
-        jvmArgumentProviders.add(
-            CommandLineArgumentProvider {
-                listOf("-Dzeta.programs.$name=" + dir.get().asFile.resolve(name).path)
-            },
-        )
-    }
+    val zetaHelperDir = zetaHelper.flatMap { it.outputDir }
+    inputs
+        .dir(zetaHelperDir)
+        .withPropertyName("zetaHelper")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    jvmArgumentProviders.add(
+        CommandLineArgumentProvider {
+            listOf(
+                "-Dzeta.programs.zeta-helper=" +
+                    zetaHelperDir.get().asFile.resolve("zeta-helper").path,
+            )
+        },
+    )
     val zetaHubDir = zetaHubHost.flatMap { it.outputDir }
     inputs
         .dir(zetaHubDir)
@@ -495,9 +525,10 @@ tasks.withType<Test>().configureEach {
 androidComponents {
     onVariants { variant ->
         variant.sources.kotlin?.addStaticSourceDirectory(file("src/shared/kotlin").path)
-        goPrograms.values.forEach {
-            variant.sources.assets?.addGeneratedSourceDirectory(it, GoProgramTask::outputDir)
-        }
+        variant.sources.assets?.addGeneratedSourceDirectory(
+            zetaHelper,
+            HelperBuildTask::outputDir,
+        )
     }
     onVariants(selector().withBuildType("debug")) { variant ->
         // 测试版的原生库不压缩（安装时照样解出来，见 packaging）：压缩着时系统核对不了包里的库，每次冷启动都在真屏上弹
