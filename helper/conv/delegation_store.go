@@ -321,6 +321,7 @@ func (s *DelegationStore) IsDelegatedSession(sessionID string) bool {
 }
 
 // Update 在持锁下原地修改任务并原子写盘；若 fn 返回错误或未修改任何字段则跳过落盘，写盘失败回滚内存。
+// 注意：BlockedMsg 视为不可变值，fn 更新时须整体替换指针（如经 Clone），不得就地改写 Args map。
 func (s *DelegationStore) Update(taskID string, fn func(*DelegationTask) error) (DelegationTask, error) {
 	if s == nil || taskID == "" {
 		return DelegationTask{}, fmt.Errorf("delegated task %s not found", taskID)

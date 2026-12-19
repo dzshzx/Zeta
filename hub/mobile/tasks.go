@@ -94,13 +94,13 @@ func init() {
 		if list == nil {
 			list = []items.Item{}
 		}
+		lang := i18n.Locale()
 		var modelName, modelText string
 		if s.Meta != nil && (strings.TrimSpace(s.Meta.Model) != "" || strings.TrimSpace(s.Meta.Effort) != "") {
 			lists := c.convModelListsForHarness(conv, conv.State(), s.Harness)
 			modelName, _ = chat.SubagentModelParts(s.Harness, s.Meta.Model, s.Meta.Effort, lists...)
-			modelText = chat.SubagentModelText(s.Harness, s.Meta.Model, s.Meta.Effort, i18n.Locale(), lists...)
+			modelText = chat.SubagentModelText(s.Harness, s.Meta.Model, s.Meta.Effort, lang, lists...)
 		}
-		lang := i18n.Locale()
 		return SubagentPage{Subagent: s.In(lang), Items: said(list, lang), Rev: s.Rev, Watched: watched,
 			SwarmStatusText: chat.SwarmStatusText(s.SwarmStatus, lang), ModelName: modelName, ModelText: modelText}, nil
 	})

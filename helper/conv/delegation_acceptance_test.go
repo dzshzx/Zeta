@@ -1194,14 +1194,14 @@ func TestDelegationBlockedReasonSplitsModelDiagnosticAndUILocales(t *testing.T) 
 	if proxyID == "" {
 		t.Fatal("未收到工具确认代理审批卡")
 	}
-	if handled, err := m.tryAnswerProxyPrompt(parentConv, proxyID, prompt.Reply{Kind: prompt.ReplyDeny, Feedback: "不要删临时目录"}); !handled || err != nil {
+	if handled, err := m.tryAnswerProxyPrompt(parentConv, proxyID, prompt.Reply{Kind: prompt.ReplyDeny, Feedback: "不要删 429 临时目录"}); !handled || err != nil {
 		t.Fatalf("拒绝代理审批失败: handled=%v err=%v", handled, err)
 	}
 	childLink1.emit(host.Exit{Code: 1, Stderr: "permission denied"})
 	doneTool := waitForDelegation(t, m, taskTool.TaskID, func(d DelegationTask) bool {
 		return d.ExecStatus == DelegationExecFailed && d.DeliveryStatus != DelegationDeliveryPending
 	})
-	if doneTool.BlockedReason != "user denied delegated child tool request (Bash): 不要删临时目录" {
+	if doneTool.BlockedReason != "user denied delegated child tool request (Bash): 不要删 429 临时目录" {
 		t.Fatalf("台账面向父模型的 BlockedReason 应保持英文诊断，实际=%q", doneTool.BlockedReason)
 	}
 	// GetDelegationStatus 返回给父模型 MCP 的状态不得泄漏内部 BlockedMsg
@@ -1220,23 +1220,44 @@ func TestDelegationBlockedReasonSplitsModelDiagnosticAndUILocales(t *testing.T) 
 		}
 		return nil, nil
 	})
-	if !strings.Contains(parentEnvelope, "user denied delegated child tool request (Bash): 不要删临时目录") {
+	if !strings.Contains(parentEnvelope, "user denied delegated child tool request (Bash): 不要删 429 临时目录") {
 		t.Fatalf("回传父模型的信封应保留英文受阻诊断，实际=%q", parentEnvelope)
 	}
 
-	// 执行树快照与告警同时支持中英文按语言渲染
+	// 执行树快照与告警同时支持中英文按语言渲染，且用户反馈含 "429" 不得误判为 quota
 	snap := delegatedAgentTreeSnapshotFromStore(m.delegationsStore(), parentSid, true)
 	if snap == nil || len(snap.Nodes) != 1 || snap.Nodes[0].Failure == nil || snap.Nodes[0].Failure.Msg == nil {
 		t.Fatalf("执行树节点应带本地化 Failure.Msg，实际=%+v", snap)
 	}
-	if gotZh := snap.Nodes[0].Failure.TextIn("zh-Hans"); gotZh != "已拒绝工具请求（Bash）：不要删临时目录" {
+	if snap.Nodes[0].Failure.Kind != "error" {
+		t.Fatalf("用户拒绝说明含 429 不应被误归类为 quota，实际 Kind=%q", snap.Nodes[0].Failure.Kind)
+	}
+	if gotZh := snap.Nodes[0].Failure.TextIn("zh-Hans"); gotZh != "已拒绝工具请求（Bash）：不要删 429 临时目录" {
 		t.Fatalf("中文失败原因异常: %q", gotZh)
 	}
-	if gotEn := snap.Nodes[0].Failure.TextIn("en"); gotEn != "Denied tool request (Bash): 不要删临时目录" {
+	if gotEn := snap.Nodes[0].Failure.TextIn("en"); gotEn != "Denied tool request (Bash): 不要删 429 临时目录" {
 		t.Fatalf("英文失败原因异常: %q", gotEn)
 	}
-	if len(snap.Alerts) != 1 || snap.Alerts[0].DetailIn("en") != "Denied tool request (Bash): 不要删临时目录" {
+	if len(snap.Alerts) != 1 || snap.Alerts[0].DetailIn("en") != "Denied tool request (Bash): 不要删 429 临时目录" {
 		t.Fatalf("告警详情英文渲染异常: %+v", snap.Alerts)
+	}
+
+	// 追问新一轮时必须清空任务顶层 BlockedMsg，且迟到的旧轮 recordProxyBlockedReason 不得覆盖新轮次
+	r2Tool, _, err := m.FollowupDelegation(DelegationFollowupRequest{
+		ParentSession: parentSid,
+		TaskID:        taskTool.TaskID,
+		Message:       "改用只读查看",
+	})
+	if err != nil || r2Tool.BlockedMsg != nil || r2Tool.BlockedReason != "" {
+		t.Fatalf("FollowupDelegation 应清空顶层 BlockedReason/BlockedMsg: r2=%+v err=%v", r2Tool, err)
+	}
+	m.recordProxyBlockedReason(
+		&proxyApprovalEntry{taskID: taskTool.TaskID, round: 1, generation: 1},
+		"stale round 1 block",
+		*doneTool.BlockedMsg,
+	)
+	if latest, ok := m.delegationsStore().Get(taskTool.TaskID); !ok || latest.BlockedReason != "" || latest.BlockedMsg != nil {
+		t.Fatalf("迟到的第 1 轮 recordProxyBlockedReason 不得污染第 2 轮顶层字段: %+v", latest)
 	}
 
 	// 2. MCP 表单被拒绝：验证 delegatedElicitationDeclined 种类码
@@ -1287,5 +1308,10 @@ func TestDelegationBlockedReasonSplitsModelDiagnosticAndUILocales(t *testing.T) 
 	}
 	if formFailure == nil || formFailure.TextIn("zh-Hans") != "已拒绝填写表单（github）" || formFailure.TextIn("en") != "Declined form request (github)" {
 		t.Fatalf("MCP 表单拒绝失败文案中英文渲染异常: zh=%q en=%q", formFailure.TextIn("zh-Hans"), formFailure.TextIn("en"))
+	}
+
+	// 3. 旧盘无 BlockedMsg 的失败任务仍回退按 BlockedReason / Error 归类（含 429 quota 识别）
+	if legacy := sessionproto.ClassifyAgentFailureMsg(nil, "429 rate limit exceeded"); legacy == nil || legacy.Kind != "quota" || legacy.Msg != nil {
+		t.Fatalf("无 BlockedMsg 回退归类异常: %+v", legacy)
 	}
 }

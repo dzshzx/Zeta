@@ -3,6 +3,8 @@ package locales
 import (
 	"errors"
 	"maps"
+	"math"
+	"slices"
 	"strings"
 )
 
@@ -54,6 +56,10 @@ func (m Msg) known() bool {
 			if !v.known() {
 				return false
 			}
+		case *Msg:
+			if v != nil && !v.known() {
+				return false
+			}
 		case []Msg:
 			for _, n := range v {
 				if !n.known() {
@@ -84,6 +90,11 @@ func (m Msg) argsIn(lang string) map[string]any {
 		var said string
 		switch v := v.(type) {
 		case Msg:
+			said = v.In(lang)
+		case *Msg:
+			if v == nil {
+				continue
+			}
 			said = v.In(lang)
 		case []Msg:
 			said = joinIn(lang, v)
@@ -165,6 +176,14 @@ func cloneArg(v any) any {
 			out[i] = it.cloneValue()
 		}
 		return out
+	case []string:
+		return slices.Clone(x)
+	case []any:
+		out := make([]any, len(x))
+		for i, it := range x {
+			out[i] = cloneArg(it)
+		}
+		return out
 	case map[string]any:
 		out := make(map[string]any, len(x))
 		for k, val := range x {
@@ -176,7 +195,7 @@ func cloneArg(v any) any {
 	}
 }
 
-// Equal 报告两份消息种类码与参数是否等价（无反射快路径，兼容 JSON 解回的 float64 与嵌套对象）。
+// Equal 报告两份消息种类码与参数是否等价（无反射快路径，兼容 JSON 解回的 float64、切片与嵌套对象）。
 func (m *Msg) Equal(other *Msg) bool {
 	if m == other {
 		return true
@@ -200,88 +219,201 @@ func (m Msg) equalValue(other Msg) bool {
 	return true
 }
 
-func argEqual(a, b any) bool {
-	switch x := a.(type) {
-	case string:
-		y, ok := b.(string)
-		return ok && x == y
-	case int:
-		switch y := b.(type) {
-		case int:
-			return x == y
-		case int64:
-			return int64(x) == y
-		case float64:
-			return float64(x) == y
+func isNilArg(v any) bool {
+	if v == nil {
+		return true
+	}
+	p, ok := v.(*Msg)
+	return ok && p == nil
+}
+
+func decodedStrict(v map[string]any) (Msg, bool) {
+	code, ok := v["code"].(string)
+	if !ok {
+		return Msg{}, false
+	}
+	var args map[string]any
+	for k, val := range v {
+		switch k {
+		case "code":
+		case "args":
+			if val != nil {
+				m, ok := val.(map[string]any)
+				if !ok {
+					return Msg{}, false
+				}
+				args = m
+			}
+		default:
+			return Msg{}, false
 		}
-		return false
-	case int64:
-		switch y := b.(type) {
-		case int64:
-			return x == y
-		case int:
-			return x == int64(y)
-		case float64:
-			return float64(x) == y
-		}
-		return false
-	case float64:
-		switch y := b.(type) {
-		case float64:
-			return x == y
-		case int:
-			return x == float64(y)
-		case int64:
-			return x == float64(y)
-		}
-		return false
-	case bool:
-		y, ok := b.(bool)
-		return ok && x == y
+	}
+	return Msg{Key: code, Args: args}, true
+}
+
+func asStrictMsg(v any) (Msg, bool) {
+	switch x := v.(type) {
 	case Msg:
-		switch y := b.(type) {
-		case Msg:
-			return x.equalValue(y)
-		case map[string]any:
-			dm, ok := decoded(y)
-			return ok && x.equalValue(dm)
-		}
-		return false
+		return x, true
 	case *Msg:
-		y, ok := b.(*Msg)
-		return ok && x.Equal(y)
+		if x == nil {
+			return Msg{}, false
+		}
+		return *x, true
+	case map[string]any:
+		return decodedStrict(x)
+	default:
+		return Msg{}, false
+	}
+}
+
+func asArgSlice(v any) (int, func(int) any, bool) {
+	switch x := v.(type) {
+	case []any:
+		return len(x), func(i int) any { return x[i] }, true
 	case []Msg:
-		y, ok := b.([]Msg)
-		if !ok || len(x) != len(y) {
+		return len(x), func(i int) any { return x[i] }, true
+	case []string:
+		return len(x), func(i int) any { return x[i] }, true
+	default:
+		return 0, nil, false
+	}
+}
+
+type numVal struct {
+	kind int // 1: int64, 2: uint64, 3: float64
+	i    int64
+	u    uint64
+	f    float64
+}
+
+func asNumVal(v any) (numVal, bool) {
+	switch x := v.(type) {
+	case int:
+		return numVal{kind: 1, i: int64(x)}, true
+	case int8:
+		return numVal{kind: 1, i: int64(x)}, true
+	case int16:
+		return numVal{kind: 1, i: int64(x)}, true
+	case int32:
+		return numVal{kind: 1, i: int64(x)}, true
+	case int64:
+		return numVal{kind: 1, i: x}, true
+	case uint:
+		return numVal{kind: 2, u: uint64(x)}, true
+	case uint8:
+		return numVal{kind: 2, u: uint64(x)}, true
+	case uint16:
+		return numVal{kind: 2, u: uint64(x)}, true
+	case uint32:
+		return numVal{kind: 2, u: uint64(x)}, true
+	case uint64:
+		return numVal{kind: 2, u: x}, true
+	case float32:
+		return numVal{kind: 3, f: float64(x)}, true
+	case float64:
+		return numVal{kind: 3, f: x}, true
+	default:
+		return numVal{}, false
+	}
+}
+
+func int64FloatEqual(i int64, f float64) bool {
+	if math.IsNaN(f) || math.IsInf(f, 0) || math.Trunc(f) != f {
+		return false
+	}
+	return f >= -0x1p63 && f < 0x1p63 && int64(f) == i
+}
+
+func uint64FloatEqual(u uint64, f float64) bool {
+	if math.IsNaN(f) || math.IsInf(f, 0) || math.Trunc(f) != f {
+		return false
+	}
+	return f >= 0 && f < 0x1p64 && uint64(f) == u
+}
+
+func numValEqual(a, b numVal) bool {
+	switch a.kind {
+	case 1:
+		switch b.kind {
+		case 1:
+			return a.i == b.i
+		case 2:
+			return a.i >= 0 && uint64(a.i) == b.u
+		case 3:
+			return int64FloatEqual(a.i, b.f)
+		}
+	case 2:
+		switch b.kind {
+		case 1:
+			return b.i >= 0 && a.u == uint64(b.i)
+		case 2:
+			return a.u == b.u
+		case 3:
+			return uint64FloatEqual(a.u, b.f)
+		}
+	case 3:
+		switch b.kind {
+		case 1:
+			return int64FloatEqual(b.i, a.f)
+		case 2:
+			return uint64FloatEqual(b.u, a.f)
+		case 3:
+			return a.f == b.f
+		}
+	}
+	return false
+}
+
+func argEqual(a, b any) bool {
+	if isNilArg(a) || isNilArg(b) {
+		return isNilArg(a) && isNilArg(b)
+	}
+	if na, okA := asNumVal(a); okA {
+		nb, okB := asNumVal(b)
+		return okB && numValEqual(na, nb)
+	}
+	if sa, ok := a.(string); ok {
+		sb, okB := b.(string)
+		return okB && sa == sb
+	}
+	if ba, ok := a.(bool); ok {
+		bb, okB := b.(bool)
+		return okB && ba == bb
+	}
+	if ma, okA := asStrictMsg(a); okA {
+		mb, okB := asStrictMsg(b)
+		return okB && ma.equalValue(mb)
+	}
+	if _, isStrictB := asStrictMsg(b); isStrictB {
+		return false
+	}
+	if lenA, atA, okA := asArgSlice(a); okA {
+		lenB, atB, okB := asArgSlice(b)
+		if !okB || lenA != lenB {
 			return false
 		}
-		for i := range x {
-			if !x[i].equalValue(y[i]) {
+		for i := range lenA {
+			if !argEqual(atA(i), atB(i)) {
 				return false
 			}
 		}
 		return true
-	case map[string]any:
-		switch y := b.(type) {
-		case map[string]any:
-			if len(x) != len(y) {
+	}
+	if ma, okA := a.(map[string]any); okA {
+		mb, okB := b.(map[string]any)
+		if !okB || len(ma) != len(mb) {
+			return false
+		}
+		for k, av := range ma {
+			bv, exists := mb[k]
+			if !exists || !argEqual(av, bv) {
 				return false
 			}
-			for k, xv := range x {
-				yv, ok := y[k]
-				if !ok || !argEqual(xv, yv) {
-					return false
-				}
-			}
-			return true
-		case Msg:
-			dm, ok := decoded(x)
-			return ok && dm.equalValue(y)
 		}
-		return false
-	default:
-		return a == nil && b == nil
+		return true
 	}
+	return false
 }
 
 // Error 是给客户端看的出错：Error() 是源语言，core.Client.Reply 按那条连接的语言出字，并带上种类码和参数。

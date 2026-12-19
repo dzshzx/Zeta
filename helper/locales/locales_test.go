@@ -177,3 +177,57 @@ func TestList(t *testing.T) {
 		t.Errorf("不认得拼接的码时应退回原文：%q", got)
 	}
 }
+
+func TestMsgCloneAndEqualEdgeCases(t *testing.T) {
+	nested := M("noticeStopped")
+	orig := M(
+		"noticeNotSent",
+		"reason", &nested,
+		"arr", []any{map[string]any{"k": "v"}, "x"},
+		"count", uint32(7),
+		"nilPtr", (*Msg)(nil),
+	)
+	cp := orig.Clone()
+	if !orig.Equal(cp) {
+		t.Fatal("Clone 后的对象应与原对象 Equal")
+	}
+	// 修改原对象的 []any 内部 map 不得污染克隆体
+	orig.Args["arr"].([]any)[0].(map[string]any)["k"] = "mutated"
+	if orig.Equal(cp) {
+		t.Fatal("修改原对象嵌套 []any 内 map 后不应与克隆体 Equal")
+	}
+
+	// JSON 往返后（*Msg -> map[string]any，uint32 -> float64，(*Msg)(nil) -> nil，[]Msg -> []any）仍应双向对称判等
+	roundTripSrc := M(
+		"noticeNotSent",
+		"reason", &nested,
+		"items", []Msg{M("noticeStopped")},
+		"n", int64(42),
+		"nilPtr", (*Msg)(nil),
+	)
+	raw, err := json.Marshal(roundTripSrc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decodedMsg Msg
+	if err := json.Unmarshal(raw, &decodedMsg); err != nil {
+		t.Fatal(err)
+	}
+	if !roundTripSrc.Equal(&decodedMsg) || !decodedMsg.Equal(&roundTripSrc) {
+		t.Fatalf("JSON 往返后应双向 Equal: src=%+v decoded=%+v", roundTripSrc, decodedMsg)
+	}
+
+	// 大整数（> 1<<53）与 float64 比较不得因浮点舍入误判相等
+	bigIntMsg := M("noticeStopped", "big", int64((1<<53)+1))
+	bigFloatMsg := M("noticeStopped", "big", float64(1<<53))
+	if bigIntMsg.Equal(&bigFloatMsg) || bigFloatMsg.Equal(&bigIntMsg) {
+		t.Fatal("相差 1 的 2^53+1 与 float64(2^53) 不得因精度丢失误判相等")
+	}
+
+	// 含多余键的 map[string]any 不得误判等于 Msg（保证等价关系传递性）
+	msgOnly := M("noticeNotSent", "reason", M("noticeStopped"))
+	withExtra := M("noticeNotSent", "reason", map[string]any{"code": "noticeStopped", "extra": 1})
+	if msgOnly.Equal(&withExtra) || withExtra.Equal(&msgOnly) {
+		t.Fatal("带多余键的 map 不应与 Msg 误判相等")
+	}
+}

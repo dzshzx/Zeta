@@ -652,16 +652,19 @@ func ClassifyAgentFailure(text string) *AgentFailure {
 	return &AgentFailure{Kind: kind, Text: text}
 }
 
-// ClassifyAgentFailureMsg 从本地化种类码构造执行树失败详情（Text 取源语言兜底原文，Msg 供各端按界面语言渲染）；
-// msg 为空时回退按 fallbackText 归类。
+// ClassifyAgentFailureMsg 从本地化种类码构造执行树失败详情（固定归类为 error，避免用户反馈文本误触发额度正则；
+// Text 取源语言兜底原文，Msg 供各端按界面语言渲染）；msg 为空时回退按 fallbackText 归类。
 func ClassifyAgentFailureMsg(msg *locales.Msg, fallbackText string) *AgentFailure {
 	if msg == nil || msg.Key == "" {
 		return ClassifyAgentFailure(fallbackText)
 	}
-	f := ClassifyAgentFailure(msg.InOr("", fallbackText))
-	if f == nil {
+	text := strings.TrimSpace(msg.InOr("", fallbackText))
+	if text == "" {
 		return nil
 	}
-	f.Msg = msg.Clone()
-	return f
+	return &AgentFailure{
+		Kind: "error",
+		Text: text,
+		Msg:  msg.Clone(),
+	}
 }
