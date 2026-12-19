@@ -2,6 +2,8 @@ package conv
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -124,5 +126,113 @@ func TestToolDetailFullAndNoticeDetail(t *testing.T) {
 	}
 	if compactCalls != 1 {
 		t.Fatalf("expected 1 CompactionSummary disk call (legacy skips disk), got %d", compactCalls)
+	}
+}
+
+func TestToolDetailDiskReadEdgeCasesAndLiveCompactionTruncated(t *testing.T) {
+	dir := t.TempDir()
+	sessionFile := filepath.Join(dir, "sess.jsonl")
+	savedDir := filepath.Join(dir, "sess", "tool-results")
+	if err := os.MkdirAll(savedDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	savedName := "mcp-task-result-1-abc.txt"
+	savedPath := filepath.Join(savedDir, savedName)
+	bigExpanded := strings.Repeat("mcp-line\n", 2100) // > fullToolDetailMaxLines (2000)
+	if err := os.WriteFile(savedPath, []byte(bigExpanded), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mcpPointer := "summary prefix\n\n[The complete 12345-character output was saved to " + savedPath + "; read or search it for the portion truncated above.]"
+
+	h := newHarness(t)
+	h.m.deps.Store.SessionFile = func(session string) string { return sessionFile }
+	h.m.deps.Store.FullToolResult = func(file, stepID string, maxBytes, maxLines int) (string, int, int, bool, bool, error) {
+		switch stepID {
+		case "empty-disk":
+			return "", 0, 0, false, true, nil
+		case "grep-1":
+			return "a.go:1:hit\nb.go:2:hit", 2, 22, false, true, nil
+		case "mcp-1":
+			return mcpPointer, 3, len(mcpPointer), false, true, nil
+		default:
+			return "", 0, 0, false, false, nil
+		}
+	}
+
+	h.call(1, "conv.open", map[string]any{"conv": "c", "session": "sess", "file": sessionFile, "cwd": "/repo"})
+	c := h.conv(1, "c")
+	key := h.state(1, "key").(string)
+	h.call(1, "conv.send", map[string]any{"conv": "c", "text": "go"})
+	l := h.link(0)
+
+	h.feed(c, l,
+		initLine("s1"),
+		`{"type":"assistant","message":{"id":"m1","content":[`+
+			`{"type":"tool_use","id":"empty-disk","name":"Bash","input":{"command":"echo hi"}},`+
+			`{"type":"tool_use","id":"grep-1","name":"Grep","input":{"pattern":"hit"}},`+
+			`{"type":"tool_use","id":"mcp-1","name":"mcp__demo__run","input":{}}`+
+			`]}}`,
+		`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"empty-disk","content":"keep-preview\n…"}]}}`,
+		`{"type":"user","tool_use_result":{"mode":"content","numMatches":2,"appliedLimit":2},"message":{"content":[{"type":"tool_result","tool_use_id":"grep-1","content":"clipped\n…"}]}}`,
+		`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"mcp-1","content":"MCP tool \"demo/run\" moved to the background as task task-1."}]}}`,
+	)
+	notice := "<task-notification>\n<task-id>task-1</task-id>\n<status>completed</status>\n<summary>MCP task task-1 (demo/run) completed.</summary>\n<result>\nsummary prefix\n…\n</result>\n</task-notification>"
+	_, _ = c.Call(func() (any, error) {
+		if !c.r.ApplyMCPNotice(notice) {
+			t.Error("ApplyMCPNotice did not match mcp-1")
+		}
+		c.changed()
+		return nil, nil
+	})
+
+	// 1. diskRead returning empty fullText must NOT clobber non-empty preview.
+	keepRes := h.call(1, "conv.tool_detail", map[string]any{"key": key, "step_id": "empty-disk", "full": true}).(toolDetailReply)
+	if !strings.Contains(keepRes.Text, "keep-preview") || keepRes.Head == "" {
+		t.Fatalf("empty diskRead clobbered preview: %+v", keepRes)
+	}
+
+	// 2. diskRead must preserve upstream Grep appliedLimit/truncated flag.
+	grepRes := h.call(1, "conv.tool_detail", map[string]any{"key": key, "step_id": "grep-1", "full": true}).(toolDetailReply)
+	if !grepRes.Truncated || !strings.Contains(grepRes.Text, "a.go:1:hit") {
+		t.Fatalf("grep upstream truncation lost after diskRead: %+v", grepRes)
+	}
+
+	// 3. expandMCP still runs after diskRead and clips output to hard guardrails.
+	mcpRes := h.call(1, "conv.tool_detail", map[string]any{"key": key, "step_id": "mcp-1", "full": true}).(toolDetailReply)
+	if !mcpRes.Truncated || !strings.Contains(mcpRes.Text, "mcp-line") || strings.Count(mcpRes.Text, "\n") > fullToolDetailMaxLines+20 {
+		t.Fatalf("expandMCP after diskRead failed: trunc=%v lines=%d totalLines=%d", mcpRes.Truncated, strings.Count(mcpRes.Text, "\n")+1, mcpRes.TotalLines)
+	}
+
+	// 4. Empty result leaves Head empty (no dangling Head when no result is appended).
+	h.feed(c, l,
+		`{"type":"assistant","message":{"id":"m2","content":[{"type":"tool_use","id":"no-out","name":"Bash","input":{"command":"true"}}]}}`,
+		`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"no-out","content":""}]}}`,
+	)
+	noOutRes := h.call(1, "conv.tool_detail", map[string]any{"key": key, "step_id": "no-out", "full": true}).(toolDetailReply)
+	if noOutRes.Head != "" {
+		t.Fatalf("empty result must leave Head empty, got head=%q text=%q", noOutRes.Head, noOutRes.Text)
+	}
+
+	// 5. Live compaction summary > 64 KiB must report Truncated: true from conv.notice_detail.
+	oversized := strings.Repeat("Z", noticeDetailMaxBytes+1024)
+	h.feed(c, l,
+		`{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"auto","pre_tokens":50000}}`,
+		`{"type":"user","uuid":"sum-big","isCompactSummary":true,"message":{"content":"`+oversized+`"}}`,
+	)
+	var liveNoticeID string
+	_, _ = c.Call(func() (any, error) {
+		for _, it := range c.r.Items {
+			if it.Kind == transcript.KindNotice && it.Compaction != nil {
+				liveNoticeID = it.ID
+			}
+		}
+		return nil, nil
+	})
+	if liveNoticeID == "" {
+		t.Fatal("missing live compaction notice")
+	}
+	nd := h.call(1, "conv.notice_detail", map[string]any{"key": key, "notice_id": liveNoticeID}).(noticeDetailReply)
+	if !nd.Available || !nd.Truncated || len(nd.Summary) > noticeDetailMaxBytes {
+		t.Fatalf("live oversized compaction notice_detail unexpected: avail=%v trunc=%v len=%d", nd.Available, nd.Truncated, len(nd.Summary))
 	}
 }

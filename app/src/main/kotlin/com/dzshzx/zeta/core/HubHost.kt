@@ -332,6 +332,7 @@ internal constructor(
                 deviceId = { deviceId },
                 phoneInstructions = ::currentPhoneInstructions,
                 onPhoneProviderReady = { backend -> syncController?.onProviderReady(backend) },
+                onClosed = { syncController?.onDisconnected() },
                 isForeground = { conversations.foreground },
                 toast = platform::toast,
                 tempUploadDir = File(app.cacheDir, "hub-uploads"),

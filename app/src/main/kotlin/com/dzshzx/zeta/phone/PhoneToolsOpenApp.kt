@@ -40,22 +40,33 @@ internal fun PhoneTools.openApp(a: JsonObject): JsonObject {
             resolved.value
         } else null
     val target = screen?.displayId ?: mainDisplay
-    if (screen != null && handler != null)
-        slot.audio.mute(handler, screen.displayId, ::foregroundOnMain)
-    rootError(startCommand(request, opening, target))?.let {
-        return toolFailure(it)
+    val launchAndObserve: () -> JsonObject = {
+        if (screen != null && handler != null)
+            slot.audio.mute(handler, screen.displayId, ::foregroundOnMain)
+        val launchErr = rootError(startCommand(request, opening, target))
+        if (launchErr != null) {
+            toolFailure(launchErr)
+        } else {
+            if (screen == null && handler != null) slot.audio.movedToMain(handler)
+            onAgentDisplay = screen != null
+            val opened =
+                if (request.isIntent) (request.uri ?: request.action) + "（由 $label 处理）" else label
+            if (screen != null) {
+                notes += "已在后台屏幕上打开 $opened"
+                slot.opened(screen, label)
+            } else if (request.isIntent) {
+                notes += "已在主屏上打开 $opened"
+            }
+            sleep(OPEN_SETTLE_MS)
+            observe(screenshot = a.bool("screenshot") == true, maxNodes = 60, notes = notes)
+        }
     }
-    if (screen == null && handler != null) slot.audio.movedToMain(handler)
-    onAgentDisplay = screen != null
-    val opened = if (request.isIntent) (request.uri ?: request.action) + "（由 $label 处理）" else label
-    if (screen != null) {
-        notes += "已在后台屏幕上打开 $opened"
-        slot.opened(screen, label)
-    } else if (request.isIntent) {
-        notes += "已在主屏上打开 $opened"
+    val gate = mainDisplayGate
+    return if (screen == null && gate != null) {
+        gate.withDisplay(onAgentDisplay = false, block = launchAndObserve)
+    } else {
+        launchAndObserve()
     }
-    sleep(OPEN_SETTLE_MS)
-    return observe(screenshot = a.bool("screenshot") == true, maxNodes = 60, notes = notes)
 }
 
 private class OpeningApp(val launcher: InstalledApps.Launcher?, val packageName: String?)

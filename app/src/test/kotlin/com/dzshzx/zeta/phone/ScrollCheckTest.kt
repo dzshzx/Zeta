@@ -460,4 +460,56 @@ class ScrollCheckTest {
             ),
         )
     }
+
+    @Test
+    fun normalizesUnsetMinusOneScrollDeltaSentinel() {
+        val container = Box(0, 0, 1000, 2000)
+        assertEquals(0, ScrollCheck.normalizeDelta(-1))
+        assertEquals(120, ScrollCheck.normalizeDelta(120))
+        assertEquals(-120, ScrollCheck.normalizeDelta(-120))
+
+        // (-1, -1) 未设置哨兵不得被误判为 Backward(1) / Moved(1)
+        assertEquals(
+            ScrollResult.Changed,
+            ScrollCheck.resolveWithEvents(
+                compared = ScrollResult.Still,
+                events = listOf(ScrollEventSample(container, deltaX = -1, deltaY = -1)),
+                containerBox = container,
+                direction = ScrollDirection.DOWN,
+            ),
+        )
+
+        // 竖向滚动时 deltaY=-1（未设置）且 deltaX=240 应按正交轴过滤
+        assertEquals(
+            ScrollResult.Still,
+            ScrollCheck.resolveWithEvents(
+                compared = ScrollResult.Still,
+                events = listOf(ScrollEventSample(container, deltaX = 240, deltaY = -1)),
+                containerBox = container,
+                direction = ScrollDirection.DOWN,
+            ),
+        )
+
+        // 横向滚动时 deltaX=-1（未设置）且 deltaY=300 应按正交轴过滤
+        assertEquals(
+            ScrollResult.Still,
+            ScrollCheck.resolveWithEvents(
+                compared = ScrollResult.Still,
+                events = listOf(ScrollEventSample(container, deltaX = -1, deltaY = 300)),
+                containerBox = container,
+                direction = ScrollDirection.RIGHT,
+            ),
+        )
+
+        // 竖向滚动时 deltaX=-1 不影响 deltaY=300 正常归属
+        assertEquals(
+            ScrollResult.Moved(300),
+            ScrollCheck.resolveWithEvents(
+                compared = ScrollResult.Still,
+                events = listOf(ScrollEventSample(container, deltaX = -1, deltaY = 300)),
+                containerBox = container,
+                direction = ScrollDirection.DOWN,
+            ),
+        )
+    }
 }

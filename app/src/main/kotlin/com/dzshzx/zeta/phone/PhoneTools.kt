@@ -403,6 +403,11 @@ internal constructor(
         ZetaAccessibilityService.instance?.dismissIndicatorIfMain(targetDisplay)
         val summary =
             synchronized(lock) {
+                val currentDisplay = display
+                if (currentDisplay != targetDisplay) {
+                    UiSettleTracker.cancel(currentDisplay)
+                    ZetaAccessibilityService.instance?.dismissIndicatorIfMain(currentDisplay)
+                }
                 val screen = screenRef?.takeIf { it.alive }
                 when {
                     screen == null -> "已释放屏幕控制并收起悬浮胶囊。"

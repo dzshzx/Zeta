@@ -35,6 +35,7 @@ import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
 import com.dzshzx.zeta.ui.components.rememberRetained
+import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.setup.LoginScreen
 import com.dzshzx.zeta.ui.setup.RemoteDirPickerScreen
 import top.yukonga.miuix.kmp.basic.Icon
@@ -144,8 +145,10 @@ private fun CompactionNoticeSheet(
     onDismissRequest: () -> Unit,
 ) {
     val notice = clicked?.let {
-        conversation.messageRows.firstOrNull { row -> row is NoticeItem && row.id == it.id }
-            as? NoticeItem ?: it
+        whileStarted {
+            conversation.messageRows.firstOrNull { row -> row is NoticeItem && row.id == it.id }
+                as? NoticeItem ?: it
+        }
     }
     CompactionSheet(
         notice = notice,

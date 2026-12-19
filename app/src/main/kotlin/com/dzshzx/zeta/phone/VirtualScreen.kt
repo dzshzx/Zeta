@@ -15,6 +15,8 @@ import android.os.HandlerThread
 import android.os.SystemClock
 import android.util.Log
 import com.dzshzx.zeta.core.RootExec
+import com.dzshzx.zeta.core.diag.DiagLog
+import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.exitsWithin
 import com.dzshzx.zeta.phone.tools.appProcess
 import java.util.ArrayDeque
@@ -178,6 +180,9 @@ internal constructor(
     /** 无人观察时从最后一张硬件帧冻存的软件兜底帧：释放全部硬件缓冲后仍可立即重新 watch 或 capture；来新帧、休眠或释放时清除。 */
     private var frozenFrame: Frame? = null
 
+    /** 与 [hardwareQueue]/[softwarePool] 生命周期严格同步的已发布帧（仅在 [lock] 内读写）。 */
+    private var latestPublished: Frame? = null
+
     private val commandLock = Any()
     private val replies = LinkedBlockingQueue<String>()
     @Volatile private var frameWaiter: CountDownLatch? = null
@@ -248,11 +253,15 @@ internal constructor(
         val frame =
             synchronized(lock) {
                 val image = latest
-                if (image == null) {
-                    hardwareQueue.peekLast()?.frame ?: frozenFrame ?: snapshot
-                } else {
-                    tryPromoteHardwareLocked(image) ?: copySoftwarePoolLocked(image, spec.maxHeight)
-                }
+                val next =
+                    if (image == null) {
+                        hardwareQueue.peekLast()?.frame ?: frozenFrame ?: snapshot
+                    } else {
+                        tryPromoteHardwareLocked(image)
+                            ?: copySoftwarePoolLocked(image, spec.maxHeight)
+                    } ?: return@synchronized null
+                latestPublished = next
+                next
             } ?: return
         _frames.value = frame
     }
@@ -308,6 +317,46 @@ internal constructor(
             )
         return target
     }
+
+    /**
+     * 在 [lock] 内安全拷贝当前已发布帧为独立软件 `ARGB_8888` 位图，避免录屏线程在 `HardwareSlot.close()` 或 `softwarePool`
+     * 复用后绘制失效缓冲。若无新帧或序号等于 [afterSequence] 返回 null。
+     */
+    internal fun acquireFrameSnapshot(afterSequence: Long = -1L): Frame? =
+        synchronized(lock) {
+            val current =
+                latestPublished
+                    ?: hardwareQueue.peekLast()?.frame
+                    ?: frozenFrame
+                    ?: snapshot
+                    ?: return@synchronized null
+            if (current.sequence == afterSequence) return@synchronized null
+            val src = current.bitmap
+            if (src.isRecycled) return@synchronized null
+            val visibleW = minOf(current.width, src.width)
+            val visibleH = minOf(current.height, src.height)
+            if (visibleW <= 0 || visibleH <= 0) return@synchronized null
+            val copy =
+                runCatching {
+                    if (src.config == Bitmap.Config.HARDWARE) {
+                        val software =
+                            src.copy(Bitmap.Config.ARGB_8888, false) ?: return@runCatching null
+                        if (software.width == visibleW && software.height == visibleH) {
+                            software
+                        } else {
+                            try {
+                                Bitmap.createBitmap(software, 0, 0, visibleW, visibleH)
+                            } finally {
+                                software.recycle()
+                            }
+                        }
+                    } else {
+                        Bitmap.createBitmap(src, 0, 0, visibleW, visibleH)
+                    }
+                }
+                    .getOrNull() ?: return@synchronized null
+            Frame(copy, visibleW, visibleH, current.sequence)
+        }
 
     private fun freezeActiveHardwareLocked() {
         if (!alive || _asleep.value || latest != null) return
@@ -379,6 +428,7 @@ internal constructor(
                         freezeActiveHardwareLocked()
                         clearHardwareQueueLocked()
                         softwarePool.fill(null)
+                        latestPublished = frozenFrame
                     }
                     _frames.value = null
                 }
@@ -415,6 +465,7 @@ internal constructor(
             latest?.close()
             latest = null
             frozenFrame = null
+            latestPublished = snapshot
             clearHardwareQueueLocked()
             softwarePool.fill(null)
         }
@@ -569,6 +620,7 @@ internal constructor(
                 clearHardwareQueueLocked()
                 frozenFrame = null
                 snapshot = null
+                latestPublished = null
                 softwarePool.fill(null)
             }
             synchronized(watchers) {
@@ -702,6 +754,12 @@ internal constructor(
                     HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE,
                 )
             }
+                .onFailure { err ->
+                    DiagLog.warn(
+                        DiagTopic.Phone,
+                        "5 参数 ImageReader(USAGE_GPU_SAMPLED_IMAGE) 创建失败，回退 4 参数：${err.message ?: err.javaClass.simpleName}",
+                    )
+                }
                 .getOrElse {
                     ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, MAX_IMAGES)
                 }

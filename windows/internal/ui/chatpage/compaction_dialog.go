@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
-	"github.com/dzshzx/Zeta/helper/conv"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/usage"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	clientlocales "github.com/dzshzx/Zeta/hub/locales"
@@ -22,7 +22,7 @@ const compactionDialogWidth float32 = 680
 
 type compactionDialogState struct {
 	noticeID                 string
-	noticeTitle              string
+	notice                   items.Item
 	trigger                  string
 	preTokens                *int64
 	postTokens               *int64
@@ -80,9 +80,9 @@ func (a *Page) openCompactionDialog(p *chatPane, it items.Item) {
 		return
 	}
 	s := &compactionDialogState{
-		noticeID:    it.ID,
-		noticeTitle: it.Said(i18n.Locale()),
-		doc:         a.newCompactionDocument(p),
+		noticeID: it.ID,
+		notice:   it,
+		doc:      a.newCompactionDocument(p),
 	}
 	if it.Compaction != nil {
 		s.trigger = it.Compaction.Trigger
@@ -163,7 +163,7 @@ func (a *Page) loadCompactionDetail(p *chatPane, s *compactionDialogState) {
 
 func isLegacyNoticeDetailError(err error) bool {
 	code, ok := hostlink.ReplyCode(err)
-	return ok && code == conv.ErrNoNoticeDetail
+	return ok && code == sessionproto.CodeNoNoticeDetail
 }
 
 func (a *Page) compactionDialog(p *chatPane) {
@@ -173,7 +173,11 @@ func (a *Page) compactionDialog(p *chatPane) {
 	}
 	open := true
 	widget.WideDialog(&open, compactionDialogWidth, func() {
-		chatBranch(func() uint64 { return s.rev }, func() {
+		type dlgKey struct {
+			rev    uint64
+			locale string
+		}
+		chatBranch(func() dlgKey { return dlgKey{s.rev, ui.Current().Locale()} }, func() {
 			a.compactionDialogView(p, s)
 		})
 	}, func() {
@@ -190,7 +194,7 @@ func (a *Page) compactionDialogView(p *chatPane, s *compactionDialogState) {
 			widget.CopyButton(&s.copiedAt, locales.CommonCopy(), summary)
 		}
 	}
-	widget.DialogTitleWith(locales.ChatCompactionTitle(), s.noticeTitle, right)
+	widget.DialogTitleWith(locales.ChatCompactionTitle(), s.notice.Said(ui.Current().Locale()), right)
 	widget.ScrollBody().Key("compaction-body").Style(widget.ScrollHeightLimit(480, 0.6)).Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(3, widget.DialogPadding, 8, widget.DialogPadding), style.Gap(12)).Children(func() {
 			if s.hasStats() {

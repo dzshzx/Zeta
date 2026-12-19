@@ -44,6 +44,7 @@ class HubBridge private constructor(private val parts: Parts) {
         deviceId: () -> String = { "" },
         phoneInstructions: () -> String = { PhoneToolCatalog.INSTRUCTIONS },
         onPhoneProviderReady: (String) -> Unit = {},
+        onClosed: () -> Unit = {},
         isForeground: () -> Boolean = { conversations?.foreground == true },
         toast: (String, Boolean) -> Unit = { _, _ -> },
         tempUploadDir: File = File(System.getProperty("java.io.tmpdir"), "hub-uploads"),
@@ -61,6 +62,7 @@ class HubBridge private constructor(private val parts: Parts) {
             deviceId = deviceId,
             phoneInstructions = phoneInstructions,
             onPhoneProviderReady = onPhoneProviderReady,
+            onClosed = onClosed,
             isForeground = isForeground,
             toast = toast,
             tempUploadDir = tempUploadDir,
@@ -97,6 +99,7 @@ class HubBridge private constructor(private val parts: Parts) {
         private val hasAccounts: Boolean,
         private val hasConfig: Boolean,
         private val hasDrafts: Boolean,
+        private val onClosedExtra: () -> Unit,
         val runtime: HubBridgeRuntime,
         val sessionOps: HubSessionOps,
         val conversationOps: HubConversationOps,
@@ -133,6 +136,7 @@ class HubBridge private constructor(private val parts: Parts) {
             accountsOps.onClosed()
             configOps.onClosed()
             conversationOps.onClosed()
+            onClosedExtra()
         }
 
         private fun dispatchDecodedDelta(
@@ -164,6 +168,7 @@ class HubBridge private constructor(private val parts: Parts) {
             deviceId: () -> String,
             phoneInstructions: () -> String,
             onPhoneProviderReady: (String) -> Unit,
+            onClosed: () -> Unit,
             isForeground: () -> Boolean,
             toast: (String, Boolean) -> Unit,
             tempUploadDir: File,
@@ -224,6 +229,7 @@ class HubBridge private constructor(private val parts: Parts) {
                     hasAccounts = accounts != null,
                     hasConfig = deviceSettings != null,
                     hasDrafts = drafts != null,
+                    onClosedExtra = onClosed,
                     runtime = runtime,
                     sessionOps = sessionOps,
                     conversationOps = conversationOps,

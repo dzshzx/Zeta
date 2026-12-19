@@ -368,11 +368,12 @@ internal object PersonalTools : PhoneToolGroup {
                     done.countDown()
                 }
             }
-        val mediaResult = RootProvider.one(context, PersonalQueries.ops(request).single())
-        val rows = RootProvider.rows(mediaResult)
-        val mediaText = PersonalQueries.formatFiles(rows, more(mediaResult), request, zone, now)
+        val mediaText: String
         val hits =
             try {
+                val mediaResult = RootProvider.one(context, PersonalQueries.ops(request).single())
+                val rows = RootProvider.rows(mediaResult)
+                mediaText = PersonalQueries.formatFiles(rows, more(mediaResult), request, zone, now)
                 if (done.await(20, TimeUnit.SECONDS)) hitsRef.get() else emptyList()
             } finally {
                 if (worker.isAlive) worker.interrupt()

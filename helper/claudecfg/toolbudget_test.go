@@ -295,3 +295,81 @@ func TestMcpToolBudgetCodexTiers(t *testing.T) {
 		})
 	}
 }
+
+func TestMcpToolBudgetProjectAndLocalCacheIsolatedByCwd(t *testing.T) {
+	home := t.TempDir()
+	repoA := filepath.Join(home, "repo-a")
+	repoB := filepath.Join(home, "repo-b")
+	for _, dir := range []string{repoA, repoB} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	srvA, hitsA := startFakeMcpHTTPServer(t, []string{"a1", "a2"})
+	srvB, hitsB := startFakeMcpHTTPServer(t, []string{"b1", "b2", "b3", "b4"})
+
+	// Same server name "shared" in both repos with project scope and local scope.
+	if err := os.WriteFile(filepath.Join(repoA, ".mcp.json"), []byte(fmt.Sprintf(`{"mcpServers":{"proj_srv":{"type":"http","url":%q}}}`, srvA.URL)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repoB, ".mcp.json"), []byte(fmt.Sprintf(`{"mcpServers":{"proj_srv":{"type":"http","url":%q}}}`, srvB.URL)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	claudeJSON := fmt.Sprintf(`{
+		"projects": {
+			%q: {"mcpServers": {"local_srv": {"type": "http", "url": %q}}},
+			%q: {"mcpServers": {"local_srv": {"type": "http", "url": %q}}}
+		}
+	}`, repoA, srvA.URL, repoB, srvB.URL)
+	if err := os.WriteFile(filepath.Join(home, ".claude.json"), []byte(claudeJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	st := NewWithOptions(home, Options{ZetaName: "zeta"}).ForHarness("claude")
+	ctx := context.Background()
+
+	// Refresh repo A (2 + 2 = 4 tools) and repo B (4 + 4 = 8 tools).
+	ba, err := st.McpToolBudget(ctx, repoA, true, true)
+	if err != nil || ba.TotalTools != 4 {
+		t.Fatalf("repoA refresh = %+v err=%v, want total=4", ba, err)
+	}
+	bb, err := st.McpToolBudget(ctx, repoB, true, true)
+	if err != nil || bb.TotalTools != 8 {
+		t.Fatalf("repoB refresh = %+v err=%v, want total=8", bb, err)
+	}
+
+	// Passive reads must hit each repo's OWN cache without cross-repo poisoning or re-probing.
+	hitsABefore, hitsBBefore := hitsA.Load(), hitsB.Load()
+	baCached, err := st.McpToolBudget(ctx, repoA, false, true)
+	if err != nil || baCached.TotalTools != 4 || baCached.UnknownServers != 0 {
+		t.Fatalf("repoA cached = %+v err=%v, want total=4 unknown=0", baCached, err)
+	}
+	bbCached, err := st.McpToolBudget(ctx, repoB, false, true)
+	if err != nil || bbCached.TotalTools != 8 || bbCached.UnknownServers != 0 {
+		t.Fatalf("repoB cached = %+v err=%v, want total=8 unknown=0", bbCached, err)
+	}
+	if hitsA.Load() != hitsABefore || hitsB.Load() != hitsBBefore {
+		t.Fatalf("passive reads should hit per-cwd cache without probing")
+	}
+
+	// Also verify key & fingerprint differ by cwd for project/local scopes even with identical config.
+	sameEntry := mcpEntry{scope: "project", name: "shared", config: &object{keys: []string{"url"}, vals: map[string]any{"url": srvA.URL}}}
+	if mcpToolCountCacheKey("claude", "project", repoA, "shared") == mcpToolCountCacheKey("claude", "project", repoB, "shared") {
+		t.Fatal("project cache key must include cleaned cwd")
+	}
+	if mcpServerFingerprint("claude", repoA, sameEntry) == mcpServerFingerprint("claude", repoB, sameEntry) {
+		t.Fatal("project fingerprint must include cleaned cwd")
+	}
+	localEntry := mcpEntry{scope: "local", name: "shared", config: sameEntry.config}
+	if mcpToolCountCacheKey("claude", "local", repoA, "shared") == mcpToolCountCacheKey("claude", "local", repoB, "shared") {
+		t.Fatal("local cache key must include cleaned cwd")
+	}
+	if mcpServerFingerprint("claude", repoA, localEntry) == mcpServerFingerprint("claude", repoB, localEntry) {
+		t.Fatal("local fingerprint must include cleaned cwd")
+	}
+	// Clean path equivalence: repoA vs repoA/.
+	if mcpToolCountCacheKey("claude", "project", repoA, "shared") != mcpToolCountCacheKey("claude", "project", repoA+string(filepath.Separator)+".", "shared") {
+		t.Fatal("cache key must clean cwd")
+	}
+}

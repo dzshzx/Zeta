@@ -23,6 +23,8 @@ const (
 	CodeHistoryChanged = "history_changed"
 	// CodeNoSubscription：conv.quota 时这台主机在用中转（claude-switch 的非账号目标）或在用的登录已经结束，没有订阅额度可问（读 quota.get 分得清是哪种）；客户端不显示额度、不再自己起进程问
 	CodeNoSubscription = "errNoSubscription"
+	// CodeNoNoticeDetail：conv.notice_detail 未找到对应压缩摘要条目
+	CodeNoNoticeDetail = "errNoNoticeDetail"
 )
 
 // TitleMax 是会话标题最多几个字（按字符数）。

@@ -22,10 +22,11 @@ type (
 		Response  json.RawMessage `json:"response"`
 	}
 	phoneSyncNotificationsParams struct {
-		Backend  string                          `json:"backend"`
-		DeviceID string                          `json:"device_id"`
-		Device   string                          `json:"device"`
-		Items    []coreapi.PhoneNotificationItem `json:"items"`
+		Backend   string                          `json:"backend"`
+		DeviceID  string                          `json:"device_id"`
+		Device    string                          `json:"device"`
+		ArchiveID string                          `json:"archive_id"`
+		Items     []coreapi.PhoneNotificationItem `json:"items"`
 	}
 )
 
@@ -55,9 +56,10 @@ func init() {
 		}
 		return awaitValue(c, func(done func(coreapi.PhoneSyncNotificationsResult, error)) {
 			c.hub.PhoneSyncNotifications(p.Backend, coreapi.PhoneSyncNotificationsParams{
-				DeviceID: p.DeviceID,
-				Device:   p.Device,
-				Items:    p.Items,
+				DeviceID:  p.DeviceID,
+				Device:    p.Device,
+				ArchiveID: p.ArchiveID,
+				Items:     p.Items,
 			}, done)
 		})
 	})

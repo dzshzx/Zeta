@@ -189,9 +189,65 @@ class NotificationArchiveTest {
             assertEquals(1, sent.size)
             assertEquals(seq1, archive.lastAckedSeq("devbox"))
             assertFalse(archive.hasPending("devbox"))
+            assertEquals(archive.archiveId(), sent[0]["archive_id"]!!.jsonPrimitive.content)
+
+            // 断连后清空就绪主机：新通知不触发防抖同步
+            sync.onDisconnected()
+            val seq2 = archive.recordSync(sample(postTime = 1_700_000_020_000L, body = "离线通知2"))!!
+            sync.onNotificationArchived()
+            assertEquals(1, sent.size)
+            assertEquals(seq1, archive.lastAckedSeq("devbox"))
+            assertTrue(seq2 > seq1)
         } finally {
             sync.close()
             archive.close()
+        }
+    }
+
+    @Test
+    fun dropReasonIsReadOnlyAndArchiveIdPersistsAcrossReopenAndSyncClampsAck() {
+        val filter = NotificationArchiveFilter(isSelfPackage = { false }, lruCapacity = 2)
+        val ongoing = sample(ongoing = true, sbnKey = "k-rw", body = "step 1")
+        assertNull(filter.dropReason(ongoing))
+        assertNull("仅 dropReason 不得提前写入 LRU", filter.dropReason(ongoing))
+        filter.markRecorded(ongoing)
+        assertEquals("unchanged_ongoing", filter.dropReason(ongoing))
+
+        val dbFile = File(tempDir.file, "meta.db")
+        val firstId: String
+        val first = NotificationArchive(context, dbFile = dbFile)
+        try {
+            firstId = first.archiveId()
+            assertTrue(firstId.isNotBlank())
+            val seq1 = first.recordSync(sample(postTime = 1_700_000_100_000L, body = "第一条"))!!
+            val sync =
+                NotificationSyncController(
+                    archive = first,
+                    deviceName = { "Xiaomi 17" },
+                    deviceId = { "abcdef012345" },
+                    sendBatch = { _, _ ->
+                        buildJsonObject {
+                            put("acked_max_seq", seq1 + 999L)
+                            put("accepted", 1)
+                            put("deduped", 0)
+                        }
+                    },
+                    main = MainHandler(),
+                    runAsync = { it() },
+                    debounceMs = 0L,
+                )
+            sync.syncBackend("devbox")
+            assertEquals("水位必须钳位到本批最后一条 seq", seq1, first.lastAckedSeq("devbox"))
+            sync.close()
+        } finally {
+            first.close()
+        }
+
+        val reopened = NotificationArchive(context, dbFile = dbFile)
+        try {
+            assertEquals("重开同库必须保留 archive_id", firstId, reopened.archiveId())
+        } finally {
+            reopened.close()
         }
     }
 }

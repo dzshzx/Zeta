@@ -116,6 +116,7 @@ internal constructor(
 
     /** 终态原子收尾屏障：进入期间跳过中间 sync，退出后合并为单次 sync，消除胶囊退场与结果卡之间的超级岛闪现。 */
     private var finalizingDepth = 0
+    private var pendingInteractiveOverride: Boolean? = null
 
     private fun pickFocus(): OverlayFocus? {
         fun visible(c: Conversation) =
@@ -239,12 +240,23 @@ internal constructor(
     }
 
     override fun endTurnFinalizing(conversation: Conversation) {
-        if (finalizingDepth > 0) finalizingDepth--
-        if (finalizingDepth == 0) sync()
+        if (finalizingDepth == 0) return
+        finalizingDepth--
+        if (finalizingDepth == 0) {
+            val override = pendingInteractiveOverride
+            pendingInteractiveOverride = null
+            sync(override)
+        }
     }
 
     internal fun sync(interactiveOverride: Boolean? = null) {
-        if (finalizingDepth > 0) return
+        if (finalizingDepth > 0) {
+            if (interactiveOverride != null) {
+                pendingInteractiveOverride =
+                    if (pendingInteractiveOverride == false || !interactiveOverride) false else true
+            }
+            return
+        }
         dropStaleEnding()
         var snap = snapshot(interactiveOverride)
         var decision = coordinator.reconcile(snap)

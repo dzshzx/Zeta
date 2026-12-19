@@ -646,4 +646,56 @@ class FileActivityUiTest : ComposeUiTest() {
         assertEquals(true, nd?.postTokensExcludesSystem)
         assertEquals(9, nd?.coveredTurns)
     }
+
+    @Test
+    fun fileActivityCardFallsBackToInlineExpandWithoutFilePreviewHost() {
+        val longRead = (1..20).joinToString("\n") { "   $it→inline line $it" }
+        val step =
+            ToolStep(
+                id = "read-inline-1",
+                name = "Read",
+                input = null,
+                status = ToolStatus.Success,
+                result = longRead,
+                look =
+                    ToolLook(
+                        icon = "code",
+                        title = "Read Inline.kt",
+                        path = "/workspace/Inline.kt",
+                        fileActivity =
+                            FileActivity(
+                                kind = FileActivityKind.Read,
+                                startLine = 1,
+                                endLine = 20,
+                                totalLines = 20,
+                            ),
+                    ),
+            )
+        compose.setContent {
+            ZetaTheme {
+                FileActivityCard(
+                    step = step,
+                    activity = step.look.fileActivity!!,
+                    detail = null,
+                    place = StepPlace.Flat,
+                )
+            }
+        }
+        compose.onNodeWithText("inline line 1").assertExists()
+        assertEquals(
+            0,
+            compose
+                .onAllNodesWithText("inline line 10", substring = true)
+                .fetchSemanticsNodes()
+                .size,
+        )
+        compose.onNodeWithText(Strings.chatExpand()).performClick()
+        awaitUi(5_000) {
+            compose
+                .onAllNodesWithText("inline line 10", substring = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        compose.onNodeWithText(Strings.chatCollapse()).assertExists()
+    }
 }

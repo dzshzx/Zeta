@@ -271,3 +271,70 @@ func TestFileActivityDialogRunningSkipsRPCAndSubagentWiring(t *testing.T) {
 	}
 	f.see(t, "subagent-file-body")
 }
+
+func TestFileActivityDialogSkipsCacheWhenDegradedOrLegacyFallback(t *testing.T) {
+	f := newChatFixture(t)
+	f.click(t, "修登录页")
+	p := f.app.pane
+
+	scope := toolDetailScopeFor(p.src.Backend, "", paneSessionFn(p))()
+	locale := i18n.Locale()
+
+	// 1. Degraded=true 返回绝不写入 ToolDetailStore（Full=true 槽必须保持未命中）。
+	p.list.LoadToolDetailFull = func(stepID, locale string, full bool) (chatview.ToolDetailValue, error) {
+		return chatview.ToolDetailValue{Text: "degraded-body", Degraded: true}, nil
+	}
+	degradedStep := items.Step{
+		Kind:           items.Tool,
+		ID:             "read-degraded",
+		Name:           "Read",
+		Title:          "读 degraded.go",
+		Icon:           "code",
+		Path:           "/home/box/web/degraded.go",
+		Status:         items.ToolSuccess,
+		HasDetail:      true,
+		ResultInDetail: true,
+		FileActivity:   &items.FileActivity{Kind: items.FileActivityRead, StartLine: 1, EndLine: 1},
+	}
+	tester.Update(f.tt, func() { f.app.openFileActivityDialog(p, degradedStep, "") })
+	f.see(t, "degraded-body")
+	degradedKey := chatview.ToolDetailKey{
+		Scope:          scope,
+		StepID:         "read-degraded",
+		Locale:         locale,
+		ResultInDetail: true,
+		Full:           true,
+	}
+	if _, ok := f.app.toolDetailStore.Get(degradedKey); ok {
+		t.Fatalf("Degraded=true 结果不应写入 ToolDetailStore")
+	}
+	tester.Update(f.tt, func() { p.dialog.close() })
+
+	// 2. 离线/无 loader 回退时不把 step.ResultSaid 冻结到 dlg.detail.Text。
+	p.list.LoadToolDetailFull = nil
+	p.list.LoadToolDetail = nil
+	savedSrc := p.src
+	offlineStep := items.Step{
+		Kind:         items.Tool,
+		ID:           "read-offline",
+		Name:         "Read",
+		Title:        "读 offline.go",
+		Icon:         "code",
+		Path:         "/home/box/web/offline.go",
+		Status:       items.ToolSuccess,
+		Result:       "offline-result",
+		FileActivity: &items.FileActivity{Kind: items.FileActivityRead, StartLine: 1, EndLine: 1},
+	}
+	tester.Update(f.tt, func() {
+		p.src = nil
+		f.app.openFileActivityDialog(p, offlineStep, "")
+	})
+	if dlg := p.dialog.fileActivityState(); dlg == nil || dlg.detail.Text != "" {
+		t.Fatalf("离线回退不应冻结 step.ResultSaid 到 dlg.detail.Text：dlg=%+v", dlg)
+	}
+	f.see(t, "offline-result")
+	tester.Update(f.tt, func() {
+		p.dialog.close()
+		p.src = savedSrc
+	})
+}

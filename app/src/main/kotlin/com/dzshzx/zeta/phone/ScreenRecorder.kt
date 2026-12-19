@@ -479,10 +479,14 @@ private constructor(
         var last = -1L
         try {
             while (!stopping && SystemClock.uptimeMillis() < deadline) {
-                val frame = screen.frames.value
-                if (frame != null && frame.sequence != last) {
+                val frame = screen.acquireFrameSnapshot(last)
+                if (frame != null) {
                     last = frame.sequence
-                    draw(frame)
+                    try {
+                        draw(frame)
+                    } finally {
+                        if (!frame.bitmap.isRecycled) frame.bitmap.recycle()
+                    }
                 }
                 drain(info, untilEnd = false)
                 Thread.sleep(FRAME_MS / 2)

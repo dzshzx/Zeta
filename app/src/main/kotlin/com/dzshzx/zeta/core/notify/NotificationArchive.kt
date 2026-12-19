@@ -11,6 +11,7 @@ import android.service.notification.StatusBarNotification
 import com.dzshzx.zeta.core.AppVariant
 import java.io.File
 import java.security.MessageDigest
+import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.atomic.AtomicBoolean
@@ -103,9 +104,9 @@ internal class NotificationArchiveFilter(
             ): Boolean = size > lruCapacity
         }
 
-    /** 返回应丢弃的原因；返回 null 表示应当入库。 */
+    /** 只读判定应丢弃的原因（不修改常驻通知 LRU）；返回 null 表示应当入库。 */
     @Synchronized
-    fun shouldDrop(input: ArchiveInput): String? {
+    fun dropReason(input: ArchiveInput): String? {
         if (input.pkg.isBlank() || isSelfPackage(input.pkg)) return "self"
         if (input.groupSummary) return "group_summary"
         val title = input.title?.trim().orEmpty()
@@ -126,10 +127,27 @@ internal class NotificationArchiveFilter(
                 return it
             }
         if (input.ongoing && input.sbnKey.isNotEmpty()) {
-            val content = title to body
-            if (ongoingLru[input.sbnKey] == content) return "unchanged_ongoing"
-            ongoingLru[input.sbnKey] = content
+            if (ongoingLru[input.sbnKey] == (title to body)) return "unchanged_ongoing"
         }
+        return null
+    }
+
+    /** 在确认入队或落盘成功后记录常驻通知 LRU 状态。 */
+    @Synchronized
+    fun markRecorded(input: ArchiveInput) {
+        if (!input.ongoing || input.sbnKey.isEmpty()) return
+        val title = input.title?.trim().orEmpty()
+        val body = input.body?.trim().orEmpty()
+        ongoingLru[input.sbnKey] = title to body
+    }
+
+    /** 返回应丢弃的原因并登记已通过的常驻通知（兼容纯过滤器单测入口）。 */
+    @Synchronized
+    fun shouldDrop(input: ArchiveInput): String? {
+        dropReason(input)?.let {
+            return it
+        }
+        markRecorded(input)
         return null
     }
 
@@ -193,6 +211,55 @@ internal constructor(
     private val writerStarted = AtomicBoolean(false)
     private val closed = AtomicBoolean(false)
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
+    private val archiveIdLock = Any()
+    @Volatile private var cachedArchiveId: String? = null
+
+    /** 当前归档库的持久化 UUID（首次读取时生成并写入 `meta` 表，删库重建后自动更换）。 */
+    fun archiveId(): String {
+        if (closed.get()) return ""
+        cachedArchiveId?.let {
+            return it
+        }
+        return synchronized(archiveIdLock) {
+            if (closed.get()) return@synchronized ""
+            cachedArchiveId?.let {
+                return@synchronized it
+            }
+            val db = helper.writableDatabase
+            ensureMetaTable(db)
+            val existing =
+                db.query(
+                        "meta",
+                        arrayOf("value"),
+                        "key = ?",
+                        arrayOf(META_ARCHIVE_ID),
+                        null,
+                        null,
+                        null,
+                        "1",
+                    )
+                    .use { c ->
+                        if (c.moveToFirst()) c.getString(0)?.takeIf { it.isNotBlank() } else null
+                    }
+            val resolved =
+                existing
+                    ?: UUID.randomUUID().toString().also { generated ->
+                        val cv =
+                            ContentValues().apply {
+                                put("key", META_ARCHIVE_ID)
+                                put("value", generated)
+                            }
+                        db.insertWithOnConflict(
+                            "meta",
+                            null,
+                            cv,
+                            SQLiteDatabase.CONFLICT_IGNORE,
+                        )
+                    }
+            cachedArchiveId = resolved
+            resolved
+        }
+    }
 
     fun addOnInsertedListener(listener: () -> Unit) {
         listeners += listener
@@ -202,19 +269,23 @@ internal constructor(
         listeners -= listener
     }
 
-    /** 异步入库（在通知监听回调中调用，不阻塞主线程）；通过过滤规则时懒启动单写线程。 */
+    /** 异步入库（在通知监听回调中调用，不阻塞主线程）；仅在入队成功后更新常驻 LRU 并懒启动单写线程。 */
     fun record(input: ArchiveInput) {
         if (closed.get()) return
-        if (filter.shouldDrop(input) != null) return
+        if (filter.dropReason(input) != null) return
         if (!queue.offer(input)) return
+        filter.markRecorded(input)
         ensureWriter()
     }
 
-    /** 同步入库（单测或直接导入用）；被过滤或去重忽略时返回 null，新入库返回 seq。 */
+    /** 同步入库（单测或直接导入用）；被过滤或去重忽略时返回 null，新入库后更新常驻 LRU 并返回 seq。 */
     fun recordSync(input: ArchiveInput): Long? {
         if (closed.get()) return null
-        if (filter.shouldDrop(input) != null) return null
-        return insertRow(input)?.also { notifyInserted() }
+        if (filter.dropReason(input) != null) return null
+        val seq = insertRow(input) ?: return null
+        filter.markRecorded(input)
+        notifyInserted()
+        return seq
     }
 
     private fun ensureWriter() {
@@ -451,17 +522,35 @@ internal constructor(
                 """
                     .trimIndent(),
             )
+            ensureMetaTable(db)
         }
 
-        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+            if (oldVersion < 2) {
+                ensureMetaTable(db)
+            }
+        }
     }
 
     companion object {
         const val DB_NAME = "notifications.db"
-        const val DB_VERSION = 1
+        const val DB_VERSION = 2
+        const val META_ARCHIVE_ID = "archive_id"
         const val MAX_BATCH_ITEMS = 100
         const val MAX_BATCH_BYTES = 240 * 1024
         private const val WRITE_QUEUE_CAP = 1_024
+
+        private fun ensureMetaTable(db: SQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS meta (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
+                )
+                """
+                    .trimIndent(),
+            )
+        }
 
         private val COLUMNS =
             arrayOf(

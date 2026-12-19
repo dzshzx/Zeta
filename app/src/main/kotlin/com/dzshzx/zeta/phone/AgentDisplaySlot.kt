@@ -177,8 +177,8 @@ internal class AgentDisplaySlot(
             registerVirtualTracking(created)
             muteApps(created)
         }
-        registerVirtualTracking(created)
         current = created
+        registerVirtualTracking(created)
         main.post {
             uiDisplay = created
             agentDisplayApp = null

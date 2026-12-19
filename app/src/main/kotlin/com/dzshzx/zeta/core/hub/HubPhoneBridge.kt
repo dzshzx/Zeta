@@ -9,6 +9,8 @@ import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.hub.wire.HubWireJson
 import com.dzshzx.zeta.core.hub.wire.PhoneSetConfigParamsWire
+import com.dzshzx.zeta.core.hub.wire.PhoneSyncNotificationsParamsWire
+import com.dzshzx.zeta.core.obj
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.phone.PhoneToolCatalog
 import java.security.MessageDigest
@@ -73,6 +75,25 @@ internal class HubPhoneBridge(
                 .digest("$androidId:$packageName".toByteArray(Charsets.UTF_8))
                 .toHexString()
                 .take(12)
+
+        /** 构造 `phone.sync_notifications` RPC 参数（含持久化 [archiveId]）。 */
+        fun buildSyncNotificationsParams(
+            backend: String,
+            deviceId: String,
+            device: String,
+            archiveId: String,
+            items: List<JsonObject>,
+        ): JsonObject =
+            HubWireJson.encodeObject(
+                PhoneSyncNotificationsParamsWire.serializer(),
+                PhoneSyncNotificationsParamsWire(
+                    backend = backend,
+                    deviceId = deviceId,
+                    device = device,
+                    archiveId = archiveId,
+                    items = items,
+                ),
+            )
 
         /** 按 [enabled] 构造手机工具提供端快照：关闭时清空工具清单以触发 `phone.unregister`，同时保留设备标识。 */
         fun phoneConfigFor(
@@ -156,6 +177,9 @@ internal class HubPhoneBridge(
         val explicitHarness = payload.str("harness").orEmpty()
         val backend = bridgeBackendOf(event)
         val externalKey = externalKeyOf(event, payload)
+        val isReleaseGui =
+            message.str("method") == "tools/call" &&
+                message.obj("params")?.str("name") == "release_gui"
 
         thread(name = "zeta-hub-phone", isDaemon = true) {
             val resolved =
@@ -166,9 +190,16 @@ internal class HubPhoneBridge(
                         bridged = false,
                     )
                 } else {
-                    resolveOnMainOrOpenBridged(event, explicitHarness, backend, externalKey)
+                    resolveOnMainOrOpenBridged(
+                        event,
+                        explicitHarness,
+                        backend,
+                        externalKey,
+                        isReleaseGui,
+                    )
                 }
-            val reply = executeCall(resolved, message, messageId, backend, externalKey)
+            val reply =
+                executeCall(resolved, message, messageId, backend, externalKey, isReleaseGui)
             sendMcpReply(event, requestId, reply)
         }
     }
@@ -179,6 +210,7 @@ internal class HubPhoneBridge(
         messageId: String?,
         backend: String,
         externalKey: String,
+        isReleaseGui: Boolean,
     ): JsonElement {
         val phone = resolved.phone ?: return mcpErrorReply(message, "Phone tools unavailable")
         return try {
@@ -195,7 +227,7 @@ internal class HubPhoneBridge(
                 }
         } finally {
             if (resolved.bridged) {
-                finishBridgedCall(backend, externalKey)
+                finishBridgedCall(backend, externalKey, isReleaseGui)
             }
         }
     }
@@ -205,6 +237,7 @@ internal class HubPhoneBridge(
         val explicitHarness: String,
         val backend: String,
         val externalKey: String,
+        val isReleaseGui: Boolean,
     ) {
         val fallbackHarness: String = explicitHarness.ifEmpty { Harnesses.DEFAULT }
         val ref = AtomicReference<ResolvedPhoneCall?>()
@@ -216,9 +249,10 @@ internal class HubPhoneBridge(
         explicitHarness: String,
         backend: String,
         externalKey: String,
+        isReleaseGui: Boolean,
     ): ResolvedPhoneCall {
         bridgedInFlight.merge(bridgedKey(backend, externalKey), 1, Int::plus)
-        val pending = PendingMainOpen(event, explicitHarness, backend, externalKey)
+        val pending = PendingMainOpen(event, explicitHarness, backend, externalKey, isReleaseGui)
         val latch = CountDownLatch(1)
         main.post {
             try {
@@ -264,14 +298,20 @@ internal class HubPhoneBridge(
                 pending.externalKey,
                 started = true,
                 backend = pending.backend,
+                isReleaseGui = pending.isReleaseGui,
             )
         }
     }
 
-    private fun finishBridgedCall(backend: String, externalKey: String) {
+    private fun finishBridgedCall(backend: String, externalKey: String, isReleaseGui: Boolean) {
         bridgedCallDone(backend, externalKey)
         main.post {
-            phoneRegistry?.onBridgeCall(externalKey, started = false, backend = backend)
+            phoneRegistry?.onBridgeCall(
+                externalKey,
+                started = false,
+                backend = backend,
+                isReleaseGui = isReleaseGui,
+            )
         }
     }
 

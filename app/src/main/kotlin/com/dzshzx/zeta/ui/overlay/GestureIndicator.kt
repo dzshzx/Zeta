@@ -107,14 +107,26 @@ internal object GestureIndicator {
                 generation
             }
         main.post {
-            if (SystemClock.uptimeMillis() - startedAtUptimeMs >= totalMs) return@post
+            if (SystemClock.uptimeMillis() - startedAtUptimeMs >= totalMs) {
+                synchronized(stateLock) {
+                    if (token == generation && activeCount == 0) visibleUntil = 0L
+                }
+                return@post
+            }
             synchronized(stateLock) {
                 // 防止前一手势的 onAllAnimationsFinished() 在本回调执行前清零 visibleUntil，导致新指示可见但 showing=false
                 if (token != generation || captureHideCount > 0) return@post
                 visibleUntil = maxOf(visibleUntil, startedAtUptimeMs + totalMs + 100L)
             }
             main.removeCallbacks(idleDetachRunnable)
-            val targetHost = ensureHost(service, displayId) ?: return@post
+            val targetHost =
+                ensureHost(service, displayId)
+                    ?: run {
+                        synchronized(stateLock) {
+                            if (token == generation && activeCount == 0) visibleUntil = 0L
+                        }
+                        return@post
+                    }
             val view = targetHost.view
             view.accentColor = resolveAccentColor(view.context)
             if (view.visibility != View.VISIBLE) {
@@ -370,6 +382,11 @@ internal class GestureCanvasView(
         for (i in 0 until slots.size) {
             slots[i].reset()
         }
+    }
+
+    override fun onDetachedFromWindow() {
+        clearAll()
+        super.onDetachedFromWindow()
     }
 
     private fun acquireSlot(): GestureSlot {

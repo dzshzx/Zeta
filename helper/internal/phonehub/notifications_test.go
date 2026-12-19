@@ -268,3 +268,171 @@ func TestPhoneSyncNotifications(t *testing.T) {
 		t.Fatalf("expected error for >256 KiB payload, got %v", rep5)
 	}
 }
+
+func TestPhoneSyncNotificationsArchiveResetFallbackKeyCapAndPartialFailure(t *testing.T) {
+	dataDir := t.TempDir()
+	now := time.Date(2026, 6, 15, 10, 0, 0, 0, time.Local)
+	hub := New(Options{ZetaName: "zeta", DataDir: dataDir})
+	hub.now = func() time.Time { return now }
+
+	sync := func(req map[string]any) (SyncNotificationsResult, error) {
+		b, err := json.Marshal(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, err := hub.handleSyncNotifications(b)
+		if err != nil {
+			return SyncNotificationsResult{}, err
+		}
+		return v.(SyncNotificationsResult), nil
+	}
+
+	// 1. Archive reset & migration: empty DedupKey uses deterministic fallback key; ArchiveID change resets watermark but keeps 48h RecentKeys.
+	res1, err := sync(map[string]any{
+		"device_id": "dev-1",
+		"device":    "Phone",
+		"items": []NotificationItem{
+			{Seq: 50, DedupKey: "k-keep", Pkg: "com.a", PostTime: now.UnixMilli(), Title: "T1", Body: "B1"},
+			{Seq: 51, DedupKey: "", SbnKey: "sbn-1", Pkg: "com.a", PostTime: now.UnixMilli(), Title: "NoKey", Body: "Body"},
+		},
+	})
+	if err != nil || res1.AckedMaxSeq != 51 || res1.Accepted != 2 || res1.Deduped != 0 {
+		t.Fatalf("res1 = %+v err=%v", res1, err)
+	}
+
+	// Migration from empty ArchiveID -> "arch-2" with maxBatchSeq(5) < LastAckedSeq(51) resets watermark while preserving dedup keys.
+	res2, err := sync(map[string]any{
+		"device_id":  "dev-1",
+		"device":     "Phone",
+		"archive_id": "arch-2",
+		"items": []NotificationItem{
+			{Seq: 1, DedupKey: "k-keep", Pkg: "com.a", PostTime: now.UnixMilli(), Title: "T1", Body: "B1"},
+			{Seq: 2, DedupKey: "", SbnKey: "sbn-1", Pkg: "com.a", PostTime: now.UnixMilli(), Title: "NoKey", Body: "Body"},
+			{Seq: 3, DedupKey: "k-new", Pkg: "com.a", PostTime: now.UnixMilli(), Title: "Fresh", Body: "B3"},
+		},
+	})
+	if err != nil || res2.AckedMaxSeq != 3 || res2.Accepted != 1 || res2.Deduped != 2 {
+		t.Fatalf("migration res2 = %+v err=%v", res2, err)
+	}
+
+	// Explicit ArchiveID change ("arch-2" -> "arch-3") resets watermark even when seq is small.
+	res3, err := sync(map[string]any{
+		"device_id":  "dev-1",
+		"device":     "Phone",
+		"archive_id": "arch-3",
+		"items": []NotificationItem{
+			{Seq: 1, DedupKey: "k-arch3", Pkg: "com.a", PostTime: now.UnixMilli(), Title: "A3", Body: "B"},
+		},
+	})
+	if err != nil || res3.AckedMaxSeq != 1 || res3.Accepted != 1 || res3.Deduped != 0 {
+		t.Fatalf("archive change res3 = %+v err=%v", res3, err)
+	}
+
+	// 2. Partial multi-day failure: make day-2 path a directory so append fails after day-1 succeeds.
+	devDir := filepath.Join(dataDir, "notifications", "dev-1")
+	day1 := time.Date(2026, 6, 16, 12, 0, 0, 0, time.Local)
+	day2 := time.Date(2026, 6, 17, 12, 0, 0, 0, time.Local)
+	day2Path := filepath.Join(devDir, day2.Format("2006-01-02")+".jsonl")
+	if err := os.Mkdir(day2Path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sync(map[string]any{
+		"device_id":  "dev-1",
+		"device":     "Phone",
+		"archive_id": "arch-3",
+		"items": []NotificationItem{
+			{Seq: 10, DedupKey: "k-day1", Pkg: "com.a", PostTime: day1.UnixMilli(), Title: "Day1", Body: "One"},
+			{Seq: 11, DedupKey: "k-day2", Pkg: "com.a", PostTime: day2.UnixMilli(), Title: "Day2", Body: "Two"},
+		},
+	}); err == nil {
+		t.Fatal("expected partial multi-day failure when day2 is a directory")
+	}
+
+	// Repair day2 path and retry exact same batch: day1 must NOT be duplicated, LastAckedSeq must advance to 11.
+	if err := os.Remove(day2Path); err != nil {
+		t.Fatal(err)
+	}
+	resRetry, err := sync(map[string]any{
+		"device_id":  "dev-1",
+		"device":     "Phone",
+		"archive_id": "arch-3",
+		"items": []NotificationItem{
+			{Seq: 10, DedupKey: "k-day1", Pkg: "com.a", PostTime: day1.UnixMilli(), Title: "Day1", Body: "One"},
+			{Seq: 11, DedupKey: "k-day2", Pkg: "com.a", PostTime: day2.UnixMilli(), Title: "Day2", Body: "Two"},
+		},
+	})
+	if err != nil || resRetry.AckedMaxSeq != 11 || resRetry.Accepted != 1 || resRetry.Deduped != 1 {
+		t.Fatalf("retry res = %+v err=%v", resRetry, err)
+	}
+	day1Bytes, err := os.ReadFile(filepath.Join(devDir, day1.Format("2006-01-02")+".jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Count(string(day1Bytes), "\n"); got != 1 {
+		t.Fatalf("day1 jsonl duplicated on retry: %d lines (%s)", got, day1Bytes)
+	}
+
+	// 3. RecentKeys cap at 10,000 entries evicts oldest timestamps.
+	keys := make(map[string]int64, maxNotificationRecentKeys+50)
+	for i := range maxNotificationRecentKeys + 50 {
+		keys[string(rune('a'+(i%26)))+strings.Repeat("k", 1)+time.UnixMilli(int64(i)).UTC().Format("150405.000")] = int64(i)
+	}
+	capRecentKeys(keys, maxNotificationRecentKeys)
+	if len(keys) != maxNotificationRecentKeys {
+		t.Fatalf("capRecentKeys left %d entries, want %d", len(keys), maxNotificationRecentKeys)
+	}
+	oldestKey := string(rune('a')) + "k" + time.UnixMilli(0).UTC().Format("150405.000")
+	if _, still := keys[oldestKey]; still {
+		t.Fatalf("expected oldest key to be evicted")
+	}
+}
+
+func TestPhoneHubHandleRegisterGenerationGuard(t *testing.T) {
+	cachePath := CachePath(t.TempDir())
+	hub := New(Options{ZetaName: "zeta", CachePath: cachePath})
+	hub.cacheMu.Lock()
+
+	done1 := make(chan struct{})
+	done2 := make(chan struct{})
+	go func() {
+		defer close(done1)
+		_, _ = hub.handleRegister(nil, []byte(`{"device":"Old","device_id":"dev-a","tools":[{"name":"old"}],"instructions":"old"}`))
+	}()
+	// Wait until register #1 records gen=1 and blocks on cacheMu.
+	for range 1000 {
+		hub.mu.Lock()
+		g := hub.regGen
+		hub.mu.Unlock()
+		if g == 1 {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	go func() {
+		defer close(done2)
+		_, _ = hub.handleRegister(nil, []byte(`{"device":"New","device_id":"dev-b","tools":[{"name":"new"}],"instructions":"new"}`))
+	}()
+	for range 1000 {
+		hub.mu.Lock()
+		g := hub.regGen
+		hub.mu.Unlock()
+		if g == 2 {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	hub.cacheMu.Unlock()
+	<-done1
+	<-done2
+
+	got, err := ReadCache(cachePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.DeviceID != "dev-b" || got.Device != "New" || got.Instructions != "new" {
+		t.Fatalf("stale register overwrote newer cache: %+v", got)
+	}
+	if _, err := ReadCache(DeviceCachePath(filepath.Dir(cachePath), "dev-a")); err == nil {
+		t.Fatalf("stale register should not have written dev-a cache")
+	}
+}

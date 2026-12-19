@@ -239,6 +239,11 @@ private fun rememberCachedToolDetailData(
     ) {
         SideEffect { loaded.value = null }
     }
+    if (cached != null && cacheKey != null) {
+        LaunchedEffect(ctx.conversation, cacheKey) {
+            ctx.conversation?.toolDetailCache?.touch(cacheKey)
+        }
+    }
     if (load && bridge != null && direct == null && currentLoaded?.version != targetVersion) {
         LaunchedEffect(
             loaded,

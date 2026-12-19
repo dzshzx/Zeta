@@ -2289,7 +2289,7 @@
   "mcpBudgetSummaryCaution": "Approaching Codex's 128-tool cap (≥96); consider pruning unused MCP servers.",
   "mcpBudgetSummaryWarning": "Close to Codex's 128-tool cap (≥115); adding more tools may truncate availability.",
   "mcpBudgetSummaryExceeded": "At or over Codex's 128-tool cap; some tools will fail to load.",
-  "mcpBudgetUnknownNote": "{count} server(s) have unknown tool counts (tap Refresh to probe).",
+  "mcpBudgetUnknownNote": "{count, plural, one {# server has unknown tool counts (tap Refresh to probe).} other {# servers have unknown tool counts (tap Refresh to probe).}}",
   "mcpBudgetRefresh": "Refresh count",
   "compactionViewDetails": "View compaction summary",
   "compactionSheetTitle": "Context compaction",

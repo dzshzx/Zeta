@@ -15,10 +15,7 @@ import (
 // noticeDetailMaxBytes 是 conv.notice_detail 懒加载压缩摘要 Markdown 的字节硬上限（64 KiB）。
 const noticeDetailMaxBytes = 64 << 10
 
-// ErrNoNoticeDetail 是 conv.notice_detail 未找到对应压缩摘要条目时的错误码。
-const ErrNoNoticeDetail = "errNoNoticeDetail"
-
-var errNoNoticeDetail = locales.Err(ErrNoNoticeDetail)
+var errNoNoticeDetail = locales.Err("errNoNoticeDetail")
 
 type noticeDetailReply struct {
 	Summary                  string `json:"summary,omitempty"`
@@ -67,7 +64,7 @@ func (m *Manager) noticeDetail(client int, r request) (any, error) {
 		clipped, trunc := fsutil.ClipBytesUTF8(summary, noticeDetailMaxBytes)
 		reply.Summary = clipped
 		reply.Available = true
-		reply.Truncated = trunc
+		reply.Truncated = info.comp.SummaryTruncated || trunc
 		return reply, nil
 	}
 	if (info.comp.Anchor != "" || info.comp.SummaryAnchor != "") && c.deps.Store.CompactionSummary != nil {

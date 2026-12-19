@@ -177,6 +177,12 @@ internal class ToolDetailCache(
     /** 无锁读取缓存但不改变 LRU 访问顺序，供 Compose 重组热路径避免争锁与无效链表改写。 */
     fun peek(key: ToolDetailCacheKey): ToolDetailData? = lookup[key]?.data
 
+    /** 仅刷新既有缓存条目的 LRU 访问顺序，供热路径在 LaunchedEffect 中异步维护热度。 */
+    fun touch(key: ToolDetailCacheKey) {
+        if (!lookup.containsKey(key)) return
+        synchronized(lock) { entries[key] }
+    }
+
     fun get(key: ToolDetailCacheKey): ToolDetailData? = synchronized(lock) { entries[key]?.data }
 
     fun put(key: ToolDetailCacheKey, data: ToolDetailData) {

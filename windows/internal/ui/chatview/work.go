@@ -884,7 +884,7 @@ func (ch *Chat) asyncStepDetailValue(stepID, locale string, running, resultInDet
 		base := load
 		load = func(id, loc string) (ToolDetailValue, error) {
 			val, err := base(id, loc)
-			if err == nil {
+			if err == nil && !val.Degraded && !(needDiff && val.Diff == nil) {
 				store.PutDetail(key, val)
 			}
 			return val, err

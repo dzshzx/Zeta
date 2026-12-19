@@ -2,6 +2,9 @@ package phonehub
 
 import (
 	"bytes"
+	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,6 +23,8 @@ const (
 	maxNotificationBatchItems = 100
 	// notificationDedupWindow 是 dedup_key 去重窗口（48 小时）。
 	notificationDedupWindow = 48 * time.Hour
+	// maxNotificationRecentKeys 是 sync-state.json 中保留的去重键上限。
+	maxNotificationRecentKeys = 10000
 )
 
 // NotificationItem 是手机端同步到主机的单条完整通知记录。
@@ -36,9 +41,10 @@ type NotificationItem struct {
 }
 
 type syncNotificationsRequest struct {
-	DeviceID string             `json:"device_id"`
-	Device   string             `json:"device"`
-	Items    []NotificationItem `json:"items"`
+	DeviceID  string             `json:"device_id"`
+	Device    string             `json:"device"`
+	ArchiveID string             `json:"archive_id,omitempty"`
+	Items     []NotificationItem `json:"items"`
 }
 
 // SyncNotificationsResult 是 phone.sync_notifications 的应答。
@@ -55,6 +61,7 @@ type notifDeviceMeta struct {
 }
 
 type notifSyncState struct {
+	ArchiveID    string           `json:"archive_id,omitempty"`
 	LastAckedSeq int64            `json:"last_acked_seq"`
 	UpdatedAt    int64            `json:"updated_at"`
 	RecentKeys   map[string]int64 `json:"recent_keys"`
@@ -83,10 +90,10 @@ func (h *Hub) handleSyncNotifications(raw []byte) (any, error) {
 
 	notifRoot := filepath.Join(h.dataDir, "notifications")
 	devDir := filepath.Join(notifRoot, SanitizeDeviceID(req.DeviceID))
-	if err := ensurePrivateDir(devDir); err != nil {
+	if err := ensurePrivateDir(notifRoot); err != nil {
 		return nil, err
 	}
-	if err := ensurePrivateMode(notifRoot, 0o700); err != nil {
+	if err := ensurePrivateDir(devDir); err != nil {
 		return nil, err
 	}
 
@@ -114,11 +121,28 @@ func (h *Hub) handleSyncNotifications(raw []byte) (any, error) {
 		}
 	}
 
+	var maxBatchSeq int64
+	for _, item := range req.Items {
+		if item.Seq > maxBatchSeq {
+			maxBatchSeq = item.Seq
+		}
+	}
+	if req.ArchiveID != "" {
+		if state.ArchiveID != "" && state.ArchiveID != req.ArchiveID {
+			state.LastAckedSeq = 0
+		} else if state.ArchiveID == "" && state.LastAckedSeq > 0 && len(req.Items) > 0 && maxBatchSeq < state.LastAckedSeq {
+			state.LastAckedSeq = 0
+		}
+		state.ArchiveID = req.ArchiveID
+	}
+
 	watermark := state.LastAckedSeq
 	maxSeq := state.LastAckedSeq
 	accepted := 0
 	deduped := 0
 	byDate := map[string][]byte{}
+	keysByDate := map[string][]string{}
+	seenInBatch := map[string]struct{}{}
 	var dateOrder []string
 
 	for _, item := range req.Items {
@@ -129,11 +153,14 @@ func (h *Hub) handleSyncNotifications(raw []byte) (any, error) {
 			deduped++
 			continue
 		}
-		if item.DedupKey != "" {
-			if _, exists := state.RecentKeys[item.DedupKey]; exists {
-				deduped++
-				continue
-			}
+		key := notificationDedupKey(item)
+		if _, exists := state.RecentKeys[key]; exists {
+			deduped++
+			continue
+		}
+		if _, dup := seenInBatch[key]; dup {
+			deduped++
+			continue
 		}
 
 		line, err := json.Marshal(item)
@@ -146,10 +173,8 @@ func (h *Hub) handleSyncNotifications(raw []byte) (any, error) {
 		}
 		buf := append(byDate[day], line...)
 		byDate[day] = append(buf, '\n')
-
-		if item.DedupKey != "" {
-			state.RecentKeys[item.DedupKey] = nowMs
-		}
+		keysByDate[day] = append(keysByDate[day], key)
+		seenInBatch[key] = struct{}{}
 		accepted++
 	}
 
@@ -158,15 +183,20 @@ func (h *Hub) handleSyncNotifications(raw []byte) (any, error) {
 		if err := appendPrivateFile(filepath.Join(devDir, day+".jsonl"), byDate[day]); err != nil {
 			return nil, err
 		}
+		for _, k := range keysByDate[day] {
+			state.RecentKeys[k] = nowMs
+		}
+		capRecentKeys(state.RecentKeys, maxNotificationRecentKeys)
+		state.UpdatedAt = nowMs
+		if err := saveNotifSyncState(statePath, state); err != nil {
+			return nil, err
+		}
 	}
 
+	capRecentKeys(state.RecentKeys, maxNotificationRecentKeys)
 	state.LastAckedSeq = maxSeq
 	state.UpdatedAt = nowMs
-	stateBytes, err := json.Marshal(state)
-	if err != nil {
-		return nil, err
-	}
-	if err := atomicfile.Write(statePath, append(stateBytes, '\n'), 0o600); err != nil {
+	if err := saveNotifSyncState(statePath, state); err != nil {
 		return nil, err
 	}
 
@@ -175,6 +205,47 @@ func (h *Hub) handleSyncNotifications(raw []byte) (any, error) {
 		Accepted:    accepted,
 		Deduped:     deduped,
 	}, nil
+}
+
+func notificationDedupKey(item NotificationItem) string {
+	if item.DedupKey != "" {
+		return item.DedupKey
+	}
+	sum := sha256.New()
+	fmt.Fprintf(sum, "%s\x00%s\x00%d\x00%s\x00%s\x00%t\x00%s",
+		item.SbnKey, item.Pkg, item.PostTime, item.Title, item.Body, item.Ongoing, item.Category)
+	return "fallback:" + hex.EncodeToString(sum.Sum(nil))
+}
+
+func capRecentKeys(keys map[string]int64, limit int) {
+	if limit <= 0 || len(keys) <= limit {
+		return
+	}
+	type entry struct {
+		key string
+		ts  int64
+	}
+	all := make([]entry, 0, len(keys))
+	for k, ts := range keys {
+		all = append(all, entry{key: k, ts: ts})
+	}
+	slices.SortFunc(all, func(a, b entry) int {
+		if c := cmp.Compare(a.ts, b.ts); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.key, b.key)
+	})
+	for i := range len(all) - limit {
+		delete(keys, all[i].key)
+	}
+}
+
+func saveNotifSyncState(path string, state notifSyncState) error {
+	stateBytes, err := json.Marshal(state)
+	if err != nil {
+		return err
+	}
+	return atomicfile.Write(path, append(stateBytes, '\n'), 0o600)
 }
 
 func notificationDay(postTimeMs int64, now time.Time) string {

@@ -22,6 +22,7 @@ type ToolDetailKey struct {
 }
 
 // ToolDetailValue 是 ToolDetailStore 中缓存的不可变工具详情副本。
+// Degraded 表示该次返回来自降级路径，仅在本次展示使用，不写入持久化缓存。
 type ToolDetailValue struct {
 	Text       string
 	Head       string
@@ -29,6 +30,7 @@ type ToolDetailValue struct {
 	Truncated  bool
 	TotalLines int
 	TotalBytes int
+	Degraded   bool
 }
 
 func (v ToolDetailValue) clone() ToolDetailValue {
@@ -109,7 +111,7 @@ func (s *ToolDetailStore) Put(key ToolDetailKey, text string, diff *items.Diff) 
 // PutDetail 将包含完整元信息（含 Head、截断状态与行数字节数）的工具详情写入缓存；
 // L2（Full=false）与 L3（Full=true）按字节估算共占 16 MiB 预算并独立按键隔离。
 func (s *ToolDetailStore) PutDetail(key ToolDetailKey, val ToolDetailValue) bool {
-	if s == nil || key.Scope == "" || key.StepID == "" {
+	if s == nil || key.Scope == "" || key.StepID == "" || val.Degraded {
 		return false
 	}
 	size := estimateToolDetailBytes(val)

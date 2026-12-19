@@ -5,6 +5,7 @@ import android.net.LocalSocket
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import com.dzshzx.zeta.core.obj
 import com.dzshzx.zeta.core.str
 import java.io.BufferedReader
 import java.io.ByteArrayOutputStream
@@ -42,7 +43,7 @@ internal class PhoneBridge(
     /** 客户端 key 的一条连接断了（在主线程上调用）。 */
     private val closed: (key: String) -> Unit,
     /** 客户端 key 的一个工具调用（tools/call）开始了（[started] 为 true）或结束了，在主线程上按先后调用。顶部胶囊据此显示它。 */
-    private val calling: (key: String, started: Boolean) -> Unit,
+    private val calling: (key: String, started: Boolean, isReleaseGui: Boolean) -> Unit,
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val clients = AtomicInteger()
@@ -84,11 +85,13 @@ internal class PhoneBridge(
             clients.incrementAndGet()
             try {
                 val phone = onMain { open(key) { calls.get() > 0 } }
-                serve(
+                serveWithMeta(
                     input,
                     it.outputStream,
                     calls,
-                    onCall = { started -> main.post { calling(key, started) } },
+                    onCall = { started, isReleaseGui ->
+                        main.post { calling(key, started, isReleaseGui) }
+                    },
                 ) { message ->
                     phone.handle(message)
                 }
@@ -145,6 +148,15 @@ internal class PhoneBridge(
             inFlight: AtomicInteger,
             onCall: (started: Boolean) -> Unit = {},
             handle: (JsonObject) -> JsonObject,
+        ) = serveWithMeta(input, output, inFlight, { started, _ -> onCall(started) }, handle)
+
+        /** 同 [serve]，额外传递本次调用是否为 `release_gui` 供外部胶囊跳过停留。 */
+        fun serveWithMeta(
+            input: InputStream,
+            output: OutputStream,
+            inFlight: AtomicInteger,
+            onCall: (started: Boolean, isReleaseGui: Boolean) -> Unit,
+            handle: (JsonObject) -> JsonObject,
         ) {
             val writer = output.bufferedWriter(Charsets.UTF_8)
             val workers = mutableListOf<Thread>()
@@ -152,8 +164,9 @@ internal class PhoneBridge(
                 for (message in messages(reader)) {
                     if (message["id"] == null) continue
                     val tool = message.str("method") == "tools/call"
+                    val isReleaseGui = tool && message.obj("params")?.str("name") == "release_gui"
                     inFlight.incrementAndGet()
-                    if (tool) onCall(true)
+                    if (tool) onCall(true, isReleaseGui)
                     workers.removeAll { !it.isAlive }
                     workers +=
                         thread(name = "zeta-phone-bridge-call", isDaemon = true) {
@@ -162,7 +175,7 @@ internal class PhoneBridge(
                             }
                                 .getOrElse { failed(message, it) }
                             inFlight.decrementAndGet()
-                            if (tool) onCall(false)
+                            if (tool) onCall(false, isReleaseGui)
                             write(writer, reply)
                         }
                 }

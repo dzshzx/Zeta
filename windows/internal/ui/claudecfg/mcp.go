@@ -419,6 +419,7 @@ func (p *Page) loadTools() {
 			if tools == nil {
 				m.tools = []coreapi.McpTool{}
 			}
+			p.loadBudget(false)
 		}
 	})
 }

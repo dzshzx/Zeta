@@ -642,8 +642,8 @@ func (c *Conversation) handleUser(e event, lf host.LifecycleFrame, fromSubagent 
 					break
 				}
 				if it.Kind == transcript.KindNotice && it.Compaction != nil && it.Compaction.Summary == "" {
-					clipped, _ := fsutil.ClipBytesUTF8(summary, noticeDetailMaxBytes)
-					return it.SetCompactionSummary(clipped, e.UUID)
+					clipped, trunc := fsutil.ClipBytesUTF8(summary, noticeDetailMaxBytes)
+					return it.SetCompactionSummary(clipped, e.UUID, trunc)
 				}
 			}
 		}

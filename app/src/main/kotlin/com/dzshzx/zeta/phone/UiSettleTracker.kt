@@ -434,6 +434,9 @@ internal object UiSettleTracker {
     val isAttached: Boolean
         get() = engine.isAttached
 
+    val isMaskExpanded: Boolean
+        get() = engine.isMaskExpanded
+
     fun isScrollTrackingActive(displayId: Int): Boolean = engine.isScrollTrackingActive(displayId)
 
     fun onConnected(

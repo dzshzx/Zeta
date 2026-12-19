@@ -28,6 +28,16 @@ internal data class PhoneSetConfigParamsWire(
     @SerialName("device_id") val deviceId: String = "",
 )
 
+/** `phone.sync_notifications` RPC 参数。 */
+@Serializable
+internal data class PhoneSyncNotificationsParamsWire(
+    val backend: String,
+    @SerialName("device_id") val deviceId: String,
+    val device: String,
+    @SerialName("archive_id") val archiveId: String = "",
+    val items: List<JsonObject>,
+)
+
 @Serializable
 internal data class AwayParamsWire(
     val away: Boolean,

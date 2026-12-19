@@ -3,15 +3,13 @@ package com.dzshzx.zeta.core.notify
 import com.dzshzx.zeta.core.MainHandler
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
+import com.dzshzx.zeta.core.hub.HubPhoneBridge
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.longOrNull
-import kotlinx.serialization.json.put
 
 /**
  * 零轮询远程通知增量同步控制器（U2）：
@@ -93,12 +91,14 @@ internal class NotificationSyncController(
             while (!closed.get() && batches < MAX_BATCHES_PER_FLUSH) {
                 val items = archive.pendingBatch(backend)
                 if (items.isEmpty()) break
-                val params = buildJsonObject {
-                    put("backend", backend)
-                    put("device_id", deviceId())
-                    put("device", deviceName())
-                    put("items", JsonArray(items.map { it.toWireJson() }))
-                }
+                val params =
+                    HubPhoneBridge.buildSyncNotificationsParams(
+                        backend = backend,
+                        deviceId = deviceId(),
+                        device = deviceName(),
+                        archiveId = archive.archiveId(),
+                        items = items.map { it.toWireJson() },
+                    )
                 val reply =
                     runCatching { sendBatch(backend, params) }
                         .onFailure { err ->
@@ -109,10 +109,11 @@ internal class NotificationSyncController(
                         }
                         .getOrNull() ?: break
                 val acked = (reply["acked_max_seq"] as? JsonPrimitive)?.longOrNull ?: break
-                if (acked > 0L) {
-                    archive.ackWatermark(backend, acked)
+                val safeAcked = minOf(acked, items.last().seq)
+                if (safeAcked > 0L) {
+                    archive.ackWatermark(backend, safeAcked)
                 }
-                if (acked < items.last().seq) break
+                if (safeAcked < items.last().seq) break
                 batches++
             }
             if (!closed.get() && batches >= MAX_BATCHES_PER_FLUSH && archive.hasPending(backend)) {

@@ -31,6 +31,8 @@ internal class BridgeFocus(
 
     private var lingering by mutableStateOf(false)
 
+    private var releasedThisCycle = false
+
     internal var clock: () -> Long = System::currentTimeMillis
 
     /** 最近一个调用开始的时间（墙上时钟），和对话一起在用手机时据此挑最近的那个。 */
@@ -46,19 +48,30 @@ internal class BridgeFocus(
     val shown: Boolean
         get() = calls > 0 || lingering || phone.paused || phone.userControlling
 
-    /** 一个工具调用开始了。在主线程上调用。 */
-    fun callStarted() {
+    /** 一个工具调用开始了。在主线程上调用。[isReleaseGui] 为 true 时不重置本周期已释放标记。 */
+    fun callStarted(isReleaseGui: Boolean = false) {
+        if (!isReleaseGui) releasedThisCycle = false
         calls++
         usedAt = clock()
     }
 
-    /** 一个工具调用结束了：最后一个结束时开始停留，停留期间又有调用就接着显示，重新计时。在主线程上调用。 */
-    fun callEnded() {
+    /**
+     * 一个工具调用结束了：最后一个结束时若本周期刚调用过 `release_gui` 则直接收起、不重启停留； 否则开始停留，停留期间又有调用就接着显示，重新计时。 在主线程上调用。返回
+     * true 表示正常进入停留（调用方应安排后台屏闲置休眠）。
+     */
+    fun callEnded(): Boolean {
         if (calls > 0) calls--
-        if (calls > 0) return
+        if (calls > 0) return false
+        if (releasedThisCycle) {
+            releasedThisCycle = false
+            main.removeCallbacks(endLinger)
+            lingering = false
+            return false
+        }
         lingering = true
         main.removeCallbacks(endLinger)
         main.postDelayed(endLinger, TestTimer.BridgeLinger.ms(LINGER_MS))
+        return true
     }
 
     override val title: String
@@ -97,6 +110,7 @@ internal class BridgeFocus(
 
     /** `release_gui` 主动释放 GUI：立即终止 30 秒停留并收起外部胶囊（不影响挂起的暂停/接管闸门逻辑）。在主线程上调用。 */
     fun releaseGui() {
+        releasedThisCycle = true
         main.removeCallbacks(endLinger)
         lingering = false
     }

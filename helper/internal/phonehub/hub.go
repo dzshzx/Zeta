@@ -53,6 +53,7 @@ type Hub struct {
 	now       func() time.Time
 
 	notifMu sync.Mutex
+	cacheMu sync.Mutex
 
 	mu       sync.Mutex
 	provider *core.Client
@@ -60,6 +61,7 @@ type Hub struct {
 	deviceID string
 	hasSnap  bool
 	snapshot ToolCache
+	regGen   uint64
 	seq      uint64
 	pending  map[string]*pendingCall
 }
@@ -200,6 +202,8 @@ func (h *Hub) handleRegister(c *core.Client, raw []byte) (any, error) {
 
 	var replaced []*pendingCall
 	h.mu.Lock()
+	h.regGen++
+	gen := h.regGen
 	prev := h.provider
 	h.provider = c
 	h.device = p.Device
@@ -218,18 +222,25 @@ func (h *Hub) handleRegister(c *core.Client, raw []byte) (any, error) {
 	h.mu.Unlock()
 
 	if cachePath != "" {
-		devPath := DeviceCachePath(filepath.Dir(cachePath), p.DeviceID)
-		_ = ensurePrivateDir(filepath.Dir(devPath))
-		if data, err := marshalToolCache(snap); err != nil {
-			log.Printf("phonehub: 序列化手机工具缓存失败: %v", err)
-		} else {
-			if err := writeCacheBytes(devPath, data); err != nil {
-				log.Printf("phonehub: 写入设备手机工具缓存失败: %v", err)
-			}
-			if err := writeCacheBytes(cachePath, data); err != nil {
-				log.Printf("phonehub: 写入手机工具缓存失败: %v", err)
+		h.cacheMu.Lock()
+		h.mu.Lock()
+		isLatest := gen == h.regGen
+		h.mu.Unlock()
+		if isLatest {
+			devPath := DeviceCachePath(filepath.Dir(cachePath), p.DeviceID)
+			_ = ensurePrivateDir(filepath.Dir(devPath))
+			if data, err := marshalToolCache(snap); err != nil {
+				log.Printf("phonehub: 序列化手机工具缓存失败: %v", err)
+			} else {
+				if err := writeCacheBytes(devPath, data); err != nil {
+					log.Printf("phonehub: 写入设备手机工具缓存失败: %v", err)
+				}
+				if err := writeCacheBytes(cachePath, data); err != nil {
+					log.Printf("phonehub: 写入手机工具缓存失败: %v", err)
+				}
 			}
 		}
+		h.cacheMu.Unlock()
 	}
 	if len(replaced) > 0 {
 		errReplaced := errors.New("手机端已重新连接，上一笔调用已中止")

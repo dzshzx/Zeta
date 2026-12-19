@@ -215,9 +215,36 @@ internal object SoundRecorder {
         val flat = text.singleLine()
         if (flat.length <= SNIPPET_CAP) return flat
         val idx = flat.indexOf(query, ignoreCase = true)
-        if (idx < 0) return flat.take(SNIPPET_CAP) + "…"
-        val start = (idx - 40).coerceAtLeast(0)
-        val end = (start + SNIPPET_CAP).coerceAtMost(flat.length)
+        if (idx < 0) {
+            var end = SNIPPET_CAP.coerceAtMost(flat.length)
+            if (
+                end > 0 &&
+                    end < flat.length &&
+                    Character.isLowSurrogate(flat[end]) &&
+                    Character.isHighSurrogate(flat[end - 1])
+            ) {
+                end--
+            }
+            return flat.substring(0, end) + "…"
+        }
+        var start = (idx - 40).coerceAtLeast(0)
+        if (
+            start > 0 &&
+                start < flat.length &&
+                Character.isLowSurrogate(flat[start]) &&
+                Character.isHighSurrogate(flat[start - 1])
+        ) {
+            start--
+        }
+        var end = (start + SNIPPET_CAP).coerceAtMost(flat.length)
+        if (
+            end > start &&
+                end < flat.length &&
+                Character.isLowSurrogate(flat[end]) &&
+                Character.isHighSurrogate(flat[end - 1])
+        ) {
+            end--
+        }
         return (if (start > 0) "…" else "") +
             flat.substring(start, end) +
             if (end < flat.length) "…" else ""

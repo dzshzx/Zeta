@@ -9,6 +9,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestFixUTF8ReplacesMaximalSubparts(t *testing.T) {
@@ -299,5 +300,52 @@ func TestLinkExecutableAndFallbackCopy(t *testing.T) {
 	gotBytes, err := os.ReadFile(copied)
 	if err != nil || string(gotBytes) != "#!/bin/sh\necho hi\n" {
 		t.Fatalf("copied content = %q, err=%v", gotBytes, err)
+	}
+}
+
+func TestClipBytesUTF8AndClipFullDetailSanitizeWithoutInflation(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name     string
+		in       string
+		maxBytes int
+		wantClip bool
+	}{
+		{"invalid fits after sanitize", "a\xffb", 10, false},
+		{"invalid inflates past limit", "a\xffb\xffc", 6, true},
+		{"single invalid byte smaller than replacement", "\xff", 2, true},
+		{"valid multibyte boundary", "a\xf0\x9f\x98\x80", 4, true},
+		{"continuation byte run", "a\x80\x80\x80\x80\x80", 4, true},
+		{"invalid prefix longer than limit", "\xff\xfe\xfd\xfc\xfb", 4, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, trunc := ClipBytesUTF8(tc.in, tc.maxBytes)
+			if !utf8.ValidString(got) {
+				t.Fatalf("ClipBytesUTF8(%q, %d) produced invalid UTF-8: %q", tc.in, tc.maxBytes, got)
+			}
+			if tc.maxBytes > 0 && len(got) > tc.maxBytes {
+				t.Fatalf("ClipBytesUTF8(%q, %d) inflated to %d bytes: %q", tc.in, tc.maxBytes, len(got), got)
+			}
+			if trunc != tc.wantClip {
+				t.Fatalf("ClipBytesUTF8(%q, %d) trunc=%v, want %v (got=%q)", tc.in, tc.maxBytes, trunc, tc.wantClip, got)
+			}
+
+			gotFull, totalLines, totalBytes, truncFull := ClipFullDetail(tc.in, tc.maxBytes, 100)
+			if !utf8.ValidString(gotFull) {
+				t.Fatalf("ClipFullDetail(%q, %d) produced invalid UTF-8: %q", tc.in, tc.maxBytes, gotFull)
+			}
+			if tc.maxBytes > 0 && len(gotFull) > tc.maxBytes {
+				t.Fatalf("ClipFullDetail(%q, %d) inflated to %d bytes: %q", tc.in, tc.maxBytes, len(gotFull), gotFull)
+			}
+			if totalBytes != len(tc.in) || totalLines != 1 || truncFull != tc.wantClip {
+				t.Fatalf("ClipFullDetail(%q, %d) = (lines=%d bytes=%d trunc=%v)", tc.in, tc.maxBytes, totalLines, totalBytes, truncFull)
+			}
+		})
+	}
+
+	gotUnbounded, trunc := ClipBytesUTF8("ok\xffend", 0)
+	if !utf8.ValidString(gotUnbounded) || trunc || gotUnbounded != "ok\uFFFDend" {
+		t.Fatalf("unbounded ClipBytesUTF8 = (%q, %v)", gotUnbounded, trunc)
 	}
 }

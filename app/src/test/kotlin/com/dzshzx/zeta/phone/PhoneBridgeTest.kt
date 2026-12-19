@@ -118,4 +118,27 @@ class PhoneBridgeTest {
     fun socketNameFollowsPackage() {
         assertEquals("com.dzshzx.zeta.dev.phone", PhoneBridge.socketName("com.dzshzx.zeta.dev"))
     }
+
+    @Test
+    fun serveWithMetaFlagsReleaseGuiCalls() {
+        val events = java.util.Collections.synchronizedList(mutableListOf<Pair<Boolean, Boolean>>())
+        val input =
+            """
+            {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"tap"}}
+            {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"release_gui"}}
+            """
+                .trimIndent()
+        val out = ByteArrayOutputStream()
+        PhoneBridge.serveWithMeta(
+            ByteArrayInputStream(input.toByteArray()),
+            out,
+            AtomicInteger(),
+            onCall = { started, isReleaseGui -> events += started to isReleaseGui },
+            handle = ::reply,
+        )
+        assertEquals(2, events.count { it == (true to false) || it == (false to false) })
+        assertEquals(2, events.count { it == (true to true) || it == (false to true) })
+        assertEquals(1, events.count { it == (true to true) })
+        assertEquals(1, events.count { it == (false to true) })
+    }
 }

@@ -1,7 +1,6 @@
 package chatview
 
 import (
-	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -190,9 +189,7 @@ func sampleIndexedLines(body string, skipFirst func(string) bool, keep func(stri
 			if len(all) > fileActPreviewMax {
 				keepAll = false
 				head = append([]indexedLine(nil), all[:fileActPreviewHead]...)
-				for _, e := range all[len(all)-fileActPreviewTail:] {
-					ring = append(ring, e)
-				}
+				ring = append(ring, all[len(all)-fileActPreviewTail:]...)
 				all = nil
 			}
 			return
@@ -292,9 +289,15 @@ func parseReadPreview(body string, fa *items.FileActivity) previewWindow[ReadLin
 		next = rl.Num + 1
 	}
 	tail := make([]ReadLine, 0, len(tailRaw))
-	for _, item := range tailRaw {
-		rl := parseReadLine(item.text, start+item.idx)
+	tailNext := 0
+	for i, item := range tailRaw {
+		fallback := start + item.idx
+		if i > 0 {
+			fallback = tailNext
+		}
+		rl := parseReadLine(item.text, fallback)
 		tail = append(tail, rl)
+		tailNext = rl.Num + 1
 	}
 	return previewWindow[ReadLine]{
 		head:    head,
@@ -395,11 +398,36 @@ type DirEntry struct {
 func parseDirLine(ln string) DirEntry {
 	if m := fileActLsLongRe.FindStringSubmatch(ln); len(m) == 3 {
 		name := strings.TrimSpace(m[2])
+		if strings.HasPrefix(m[1], "l") {
+			if linkName, _, ok := strings.Cut(name, " -> "); ok {
+				name = strings.TrimSpace(linkName)
+			}
+		}
 		isDir := strings.HasPrefix(m[1], "d") || strings.HasSuffix(name, "/")
 		return DirEntry{Name: strings.TrimSuffix(name, "/"), IsDir: isDir, Raw: ln}
 	}
 	isDir := strings.HasSuffix(ln, "/")
 	return DirEntry{Name: strings.TrimSuffix(ln, "/"), IsDir: isDir, Raw: ln}
+}
+
+// JoinPath 拼接目录路径与目录项名称：保留 POSIX 与 Windows 分隔符写法，避免 path.Join 误规整反斜杠或前缀双斜杠。
+func JoinPath(dir, name string) string {
+	if name == "" {
+		return dir
+	}
+	if strings.HasPrefix(name, "/") || strings.HasPrefix(name, `\\`) || (len(name) >= 3 && name[1] == ':' && (name[2] == '\\' || name[2] == '/')) {
+		return name
+	}
+	if dir == "" {
+		return name
+	}
+	if strings.HasSuffix(dir, "/") || strings.HasSuffix(dir, `\`) {
+		return dir + name
+	}
+	if strings.Contains(dir, `\`) && !strings.Contains(dir, "/") {
+		return dir + `\` + name
+	}
+	return dir + "/" + name
 }
 
 // ParseDirEntries 解析目录列表输出，兼容普通名称列表与 ls -l 输出格式。
@@ -466,12 +494,10 @@ func (ch *Chat) fileActivitySnapshot(s items.Step, locale string) fileActivitySn
 		return fileActivitySnap{
 			val:     val,
 			pending: pending,
-			wrap:    ch.wrapLines(),
 		}
 	}
 	return fileActivitySnap{
-		val:  ToolDetailValue{Text: s.ResultSaid(locale)},
-		wrap: ch.wrapLines(),
+		val: ToolDetailValue{Text: s.ResultSaid(locale)},
 	}
 }
 
@@ -502,7 +528,12 @@ func (ch *Chat) fileActivityCard(s items.Step, locale string) {
 	if fa == nil {
 		return
 	}
-	ui.DynamicOn(func() fileActivitySnap { return ch.fileActivitySnapshot(s, locale) }, func(snap fileActivitySnap) {
+	wrap := viewstate.Bind(ch.wrapLines)
+	ui.DynamicOn(func() fileActivitySnap {
+		snap := ch.fileActivitySnapshot(s, locale)
+		snap.wrap = wrap()
+		return snap
+	}, func(snap fileActivitySnap) {
 		body, clipped := FileActivityBody(s, snap.val, locale)
 		truncated := fa.Truncated || clipped
 		ch.renderFileActivityCard(s, fa, body, snap.pending, truncated, snap.wrap)
@@ -679,7 +710,7 @@ func (ch *Chat) fileActivityPreviewBody(s items.Step, fa *items.FileActivity, bo
 			}
 			fullPath := ""
 			if !e.IsDir && s.Path != "" && e.Name != "" {
-				fullPath = path.Join(s.Path, e.Name)
+				fullPath = JoinPath(s.Path, e.Name)
 			}
 			row := ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center))
 			if fullPath != "" && ch.canOpenWorkspaceFile() {

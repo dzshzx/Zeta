@@ -8,6 +8,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
@@ -225,7 +226,14 @@ internal object CalendarWrites {
         return array.mapIndexed { idx, element ->
             val obj = element as? JsonObject ?: throw BadInput("items[${idx + 1}] 必须是对象")
             val calId =
-                (obj["calendar_id"] as? JsonPrimitive)?.content?.toLongOrNull() ?: defaultCalendarId
+                when (val raw = obj["calendar_id"]) {
+                    null,
+                    JsonNull -> defaultCalendarId
+                    is JsonPrimitive ->
+                        raw.content.toLongOrNull()?.takeIf { it > 0L }
+                            ?: throw BadInput("items[${idx + 1}]：calendar_id 必须是正整数")
+                    else -> throw BadInput("items[${idx + 1}]：calendar_id 必须是正整数")
+                }
             try {
                 BatchEntry(createValues(obj, calId, zone), reminders(obj).orEmpty())
             } catch (e: BadInput) {

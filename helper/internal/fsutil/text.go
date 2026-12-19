@@ -138,19 +138,40 @@ func TruncateRunes(s string, maxRunes int) string {
 }
 
 // ClipBytesUTF8 按字节上限裁剪 s，避免切在多字节 UTF-8 字符中间，并将非法字节替换为 U+FFFD。
+// 当 maxBytes > 0 时保证返回值是合法 UTF-8 且 len(res) <= maxBytes。
 func ClipBytesUTF8(s string, maxBytes int) (string, bool) {
-	if maxBytes <= 0 || len(s) <= maxBytes {
+	if maxBytes <= 0 {
+		if !utf8.ValidString(s) {
+			return strings.ToValidUTF8(s, "\uFFFD"), false
+		}
 		return s, false
 	}
-	cut := maxBytes
-	for cut > 0 && !utf8.RuneStart(s[cut]) {
-		cut--
+	truncated := false
+	if len(s) > maxBytes {
+		s = s[:clampUTF8Cut(s, maxBytes)]
+		truncated = true
 	}
-	res := s[:cut]
-	if !utf8.ValidString(res) {
-		res = strings.ToValidUTF8(res, "\uFFFD")
+	if !utf8.ValidString(s) {
+		s = strings.ToValidUTF8(s, "\uFFFD")
+		if len(s) > maxBytes {
+			s = s[:clampUTF8Cut(s, maxBytes)]
+			truncated = true
+		}
 	}
-	return res, true
+	return s, truncated
+}
+
+func clampUTF8Cut(s string, maxBytes int) int {
+	for cut := maxBytes; cut >= 0 && maxBytes-cut < utf8.UTFMax; cut-- {
+		if !utf8.RuneStart(s[cut]) {
+			continue
+		}
+		if cut == maxBytes || !utf8.FullRuneInString(s[cut:maxBytes]) {
+			return cut
+		}
+		return maxBytes
+	}
+	return maxBytes
 }
 
 // ClipFullDetail 对完整详情文本施加字节与行数双重硬护栏，并单遍统计原始总行数与总字节数。
@@ -179,11 +200,8 @@ func ClipFullDetail(raw string, maxBytes, maxLines int) (text string, totalLines
 		out = raw[:cutoff]
 		truncated = true
 	}
-	if maxBytes > 0 && len(out) > maxBytes {
-		var byteTrunc bool
-		out, byteTrunc = ClipBytesUTF8(out, maxBytes)
-		truncated = truncated || byteTrunc
-	}
+	out, byteTrunc := ClipBytesUTF8(out, maxBytes)
+	truncated = truncated || byteTrunc
 	return out, totalLines, totalBytes, truncated
 }
 

@@ -2,7 +2,6 @@ package chatpage
 
 import (
 	"cmp"
-	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -122,11 +121,13 @@ func (a *Page) loadFileActivityFull(p *chatPane, dlg *fileActivityDialogState) {
 	}
 
 	var load func(stepID, loc string, full bool) (chatview.ToolDetailValue, error)
+	isFull := true
 	if dlg.subagentID == "" && p.list != nil && p.list.LoadToolDetailFull != nil {
 		load = p.list.LoadToolDetailFull
 	} else if p.src != nil && p.src.Conv != nil {
 		load = a.toolDetailFullLoader(p.src.Backend, p.src.Conv, dlg.subagentID)
 	} else if dlg.subagentID == "" && p.list != nil && p.list.LoadToolDetail != nil {
+		isFull = false
 		base := p.list.LoadToolDetail
 		load = func(stepID, loc string, _ bool) (chatview.ToolDetailValue, error) {
 			text, diff, err := base(stepID, loc)
@@ -135,7 +136,8 @@ func (a *Page) loadFileActivityFull(p *chatPane, dlg *fileActivityDialogState) {
 	}
 
 	if load == nil || step.ID == "" || !step.HasDetail || (running && !step.ResultInDetail) {
-		dlg.detail = chatview.ToolDetailValue{Text: step.ResultSaid(locale)}
+		// 不冻结 step.ResultSaid(locale) 到 dlg.detail.Text，交由 ensureParsed 按当前界面语言动态读取。
+		dlg.detail = chatview.ToolDetailValue{}
 		dlg.parsed = fileActivityDialogParsed{}
 		dlg.loading = false
 		dlg.err = nil
@@ -149,8 +151,8 @@ func (a *Page) loadFileActivityFull(p *chatPane, dlg *fileActivityDialogState) {
 	dlg.rev++
 	store := a.toolDetailStore
 	a.async(func() func() {
-		res, err := load(step.ID, locale, true)
-		if err == nil && scope != "" && !running && store != nil {
+		res, err := load(step.ID, locale, isFull)
+		if err == nil && scope != "" && !running && store != nil && isFull && !res.Degraded {
 			store.PutDetail(key, res)
 		}
 		return func() {
@@ -383,7 +385,7 @@ func (a *Page) renderFileActivityDialogBody(p *chatPane, dlg *fileActivityDialog
 			}
 			fullPath := ""
 			if !entry.IsDir && step.Path != "" && entry.Name != "" {
-				fullPath = path.Join(step.Path, entry.Name)
+				fullPath = chatview.JoinPath(step.Path, entry.Name)
 			}
 			row := ui.Row().Style(style.Width(style.Fill), style.Padding(3, 6), style.Gap(8), style.Align(style.Center))
 			if fullPath != "" {

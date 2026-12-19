@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -112,117 +113,122 @@ internal fun ClaudeMcpScreen(
     onBack: () -> Unit,
     harness: String = Harnesses.DEFAULT,
 ) {
-    val client = rememberConfigClient(backend, harness)
-    val scope = rememberCoroutineScope()
-    val cwd = LocalDeviceSettings.current.defaultCwd(backend)
-    val state = rememberConfigState<List<McpServer>>()
-    var status by remember { mutableStateOf<McpStatus?>(null) }
-    var statusError by remember { mutableStateOf<String?>(null) }
-    var budget by remember { mutableStateOf<McpToolBudget?>(null) }
-    var budgetBusy by remember { mutableStateOf(false) }
-    var showAdd by remember { mutableStateOf(false) }
-    var detail by remember { mutableStateOf<McpServer?>(null) }
+    key(backend, harness) {
+        val client = rememberConfigClient(backend, harness)
+        val scope = rememberCoroutineScope()
+        val cwd = LocalDeviceSettings.current.defaultCwd(backend)
+        val state = rememberConfigState<List<McpServer>>()
+        var status by remember { mutableStateOf<McpStatus?>(null) }
+        var statusError by remember { mutableStateOf<String?>(null) }
+        var budget by remember { mutableStateOf<McpToolBudget?>(null) }
+        var budgetBusy by remember { mutableStateOf(false) }
+        var showAdd by remember { mutableStateOf(false) }
+        var detail by remember { mutableStateOf<McpServer?>(null) }
 
-    val loadBudget: (Boolean) -> Unit = { refresh ->
-        budgetBusy = true
-        scope.runConfig({ client.mcpToolBudget(cwd, refresh = refresh) }) { result ->
-            budgetBusy = false
-            result.onSuccess { budget = it.takeIf { b -> b.limit > 0 } }
+        val loadBudget: (Boolean) -> Unit = { refresh ->
+            budgetBusy = true
+            scope.runConfig({ client.mcpToolBudget(cwd, refresh = refresh) }) { result ->
+                budgetBusy = false
+                result.onSuccess { budget = it.takeIf { b -> b.limit > 0 } }
+            }
         }
-    }
 
-    val reload: () -> Unit = {
-        state.load(Strings.setupMcpLoadFailed()) { client.mcpServers(cwd) }
-        status = null
-        statusError = null
-        scope.runConfig({ client.mcpStatus(cwd) }) { result ->
-            result.onSuccess { status = it }.onFailure { statusError = it.problem() }
+        val reload: () -> Unit = {
+            state.load(Strings.setupMcpLoadFailed()) { client.mcpServers(cwd) }
+            status = null
+            statusError = null
+            budget = null
+            scope.runConfig({ client.mcpStatus(cwd) }) { result ->
+                result.onSuccess { status = it }.onFailure { statusError = it.problem() }
+            }
+            loadBudget(false)
         }
-        loadBudget(false)
-    }
-    LaunchedEffect(harness) { reload() }
+        LaunchedEffect(harness) { reload() }
 
-    MiuixPage(
-        title = Strings.setupMcpTitle(),
-        onBack = onBack,
-        actions = {
-            if (state.value != null) {
-                IconActionButton(
-                    MiuixSymbolIcons.Refresh,
-                    Strings.setupMcpRecheck(),
-                    enabled = status != null || statusError != null,
-                    onClick = reload,
+        MiuixPage(
+            title = Strings.setupMcpTitle(),
+            onBack = onBack,
+            actions = {
+                if (state.value != null) {
+                    IconActionButton(
+                        MiuixSymbolIcons.Refresh,
+                        Strings.setupMcpRecheck(),
+                        enabled = status != null || statusError != null,
+                        onClick = reload,
+                    )
+                    IconActionButton(
+                        MiuixSymbolIcons.Add,
+                        Strings.setupMcpAdd(),
+                        onClick = { showAdd = true },
+                    )
+                }
+            },
+            dialogs = {
+                ConfigNoticeDialog(state.notice) { state.notice = null }
+                AddServerDialog(
+                    visible = showAdd,
+                    onDismiss = { showAdd = false },
+                    onAdd = { draft, done ->
+                        scope.runConfig({ client.addFromDraft(draft) }) { result ->
+                            done(result.exceptionOrNull()?.problem())
+                            if (result.isSuccess) {
+                                showAdd = false
+                                reload()
+                            }
+                        }
+                    },
                 )
-                IconActionButton(
-                    MiuixSymbolIcons.Add,
-                    Strings.setupMcpAdd(),
-                    onClick = { showAdd = true },
+            },
+        ) {
+            val list = state.value
+            budget
+                ?.takeIf { it.limit > 0 }
+                ?.let { b ->
+                    item(key = "codex-budget") {
+                        McpToolBudgetGroup(
+                            budget = b,
+                            busy = budgetBusy,
+                            onRefresh = { loadBudget(true) },
+                        )
+                    }
+                }
+            statusError
+                ?.takeIf { list != null }
+                ?.let { error ->
+                    item(key = "status-error") {
+                        ListNotice(Strings.setupMcpStatusFailed(error), StatusTone.Error)
+                    }
+                }
+            item(key = "servers") {
+                ServersGroup(
+                    list,
+                    status,
+                    statusError != null,
+                    loadError = state.loadError,
+                    onRetry = reload,
+                    onOpen = { detail = it },
                 )
             }
-        },
-        dialogs = {
-            ConfigNoticeDialog(state.notice) { state.notice = null }
-            AddServerDialog(
-                visible = showAdd,
-                onDismiss = { showAdd = false },
-                onAdd = { draft, done ->
-                    scope.runConfig({ client.addFromDraft(draft) }) { result ->
-                        done(result.exceptionOrNull()?.problem())
-                        if (result.isSuccess) {
-                            showAdd = false
-                            reload()
-                        }
-                    }
+            val connectors = status?.connectors.orEmpty()
+            if (connectors.isNotEmpty()) {
+                item(key = "connectors") { ConnectorsGroup(connectors, Harnesses.desc(harness)) }
+            }
+        }
+
+        SlideInPage(detail, onBack = { detail = null }) { server ->
+            McpServerDetail(
+                backend = backend,
+                harness = harness,
+                server = server,
+                state = status.of(server, statusError != null),
+                onBack = { detail = null },
+                onChanged = reload,
+                onRemoved = {
+                    detail = null
+                    reload()
                 },
             )
-        },
-    ) {
-        val list = state.value
-        budget?.let { b ->
-            item(key = "codex-budget") {
-                McpToolBudgetGroup(
-                    budget = b,
-                    busy = budgetBusy,
-                    onRefresh = { loadBudget(true) },
-                )
-            }
         }
-        statusError
-            ?.takeIf { list != null }
-            ?.let { error ->
-                item(key = "status-error") {
-                    ListNotice(Strings.setupMcpStatusFailed(error), StatusTone.Error)
-                }
-            }
-        item(key = "servers") {
-            ServersGroup(
-                list,
-                status,
-                statusError != null,
-                loadError = state.loadError,
-                onRetry = reload,
-                onOpen = { detail = it },
-            )
-        }
-        val connectors = status?.connectors.orEmpty()
-        if (connectors.isNotEmpty()) {
-            item(key = "connectors") { ConnectorsGroup(connectors, Harnesses.desc(harness)) }
-        }
-    }
-
-    SlideInPage(detail, onBack = { detail = null }) { server ->
-        McpServerDetail(
-            backend = backend,
-            harness = harness,
-            server = server,
-            state = status.of(server, statusError != null),
-            onBack = { detail = null },
-            onChanged = reload,
-            onRemoved = {
-                detail = null
-                reload()
-            },
-        )
     }
 }
 

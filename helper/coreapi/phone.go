@@ -49,9 +49,10 @@ type PhoneNotificationItem struct {
 
 // PhoneSyncNotificationsParams 是 phone.sync_notifications 的请求参数。
 type PhoneSyncNotificationsParams struct {
-	DeviceID string                  `json:"device_id,omitempty"`
-	Device   string                  `json:"device,omitempty"`
-	Items    []PhoneNotificationItem `json:"items"`
+	DeviceID  string                  `json:"device_id,omitempty"`
+	Device    string                  `json:"device,omitempty"`
+	ArchiveID string                  `json:"archive_id,omitempty"`
+	Items     []PhoneNotificationItem `json:"items"`
 }
 
 // PhoneSyncNotificationsResult 是 phone.sync_notifications 的应答。
@@ -131,6 +132,9 @@ func (cl *Client) PhoneSyncNotifications(ctx context.Context, p PhoneSyncNotific
 	}
 	if p.Device != "" {
 		args["device"] = p.Device
+	}
+	if p.ArchiveID != "" {
+		args["archive_id"] = p.ArchiveID
 	}
 	return get[PhoneSyncNotificationsResult](ctx, cl.c, "phone.sync_notifications", args)
 }

@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,6 +41,7 @@ import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
+import com.dzshzx.zeta.ui.components.miuix.FoldToggleRow
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
@@ -57,6 +60,7 @@ internal const val FILE_ACTIVITY_PREVIEW_MAX = 10
 internal const val FILE_ACTIVITY_PREVIEW_HEAD = 6
 internal const val FILE_ACTIVITY_PREVIEW_TAIL = 3
 private const val MaxPreviewLineChars = 240
+private const val MaxInlineFallbackLines = 80
 private const val TruncMark = "\n…"
 
 private val AgyShowingLinesRegex = Regex("""^Showing lines (\d+)-(\d+) of (\d+)""")
@@ -488,15 +492,32 @@ internal fun FileActivityCard(
     val bridge = LocalHubBridge.current
     val saveKey = step.id.ifEmpty { "${activity.kind.wire}:${step.filePath}" }
     var showSheet by rememberSaveable(saveKey) { mutableStateOf(false) }
-    var sheetMounted by remember(saveKey) { mutableStateOf(false) }
-    if (showSheet && !sheetMounted) sheetMounted = true
+    var sheetMounted by remember(saveKey) { mutableStateOf(showSheet) }
+    var inlineExpanded by rememberSaveable(saveKey) { mutableStateOf(false) }
+    LaunchedEffect(showSheet) {
+        if (showSheet) sheetMounted = true
+    }
 
     val stepResult = step.resultSaid()
     val resultText =
         remember(stepResult, step.status, step.look.resultInDetail, detail) {
             extractFileActivityResult(step, detail)
         }
-    val preview = remember(activity, resultText) { parseFileActivityPreview(activity, resultText) }
+    val preview =
+        remember(activity, resultText, inlineExpanded, filePreview != null) {
+            if (inlineExpanded && filePreview == null) {
+                val all = parseFileActivityLines(activity, resultText)
+                val capped = all.take(MaxInlineFallbackLines)
+                FileActivityPreview(
+                    head = capped,
+                    tail = emptyList(),
+                    omitted = (all.size - capped.size).coerceAtLeast(0),
+                    totalParsedLines = all.size,
+                )
+            } else {
+                parseFileActivityPreview(activity, resultText)
+            }
+        }
     val loading =
         detail == null &&
             resultText.isEmpty() &&
@@ -517,7 +538,14 @@ internal fun FileActivityCard(
                 preview.totalParsedLines > 0 -> detail.totalLines - preview.totalParsedLines
             else -> 0
         }
-    val openSheet = { showSheet = true }
+    val openSheetOrExpand = {
+        if (filePreview != null) {
+            sheetMounted = true
+            showSheet = true
+        } else {
+            inlineExpanded = !inlineExpanded
+        }
+    }
     val openSourceFile = {
         if (canOpenFile) {
             filePreview.openFileLink(activity.fileLinkTarget(step.filePath))
@@ -533,11 +561,15 @@ internal fun FileActivityCard(
         }
     val showFooter =
         !loading &&
-            (preview.omitted > 0 ||
-                isTruncated ||
-                extraLines > 0 ||
-                preview.totalParsedLines > 0 ||
-                canOpenFile)
+            if (filePreview != null) {
+                preview.omitted > 0 ||
+                    isTruncated ||
+                    extraLines > 0 ||
+                    preview.totalParsedLines > 0 ||
+                    canOpenFile
+            } else {
+                preview.omitted > 0 || inlineExpanded
+            }
 
     Column(modifier = modifier.fillMaxWidth().then(surface)) {
         FileActivityHeader(
@@ -565,7 +597,7 @@ internal fun FileActivityCard(
                     kind = activity.kind,
                     preview = preview,
                     numberWidth = numberWidth,
-                    onClickOmitted = openSheet,
+                    onClickOmitted = openSheetOrExpand,
                 )
             }
         }
@@ -577,15 +609,24 @@ internal fun FileActivityCard(
         }
         if (showFooter) {
             HorizontalDivider(thickness = 0.5.dp, color = rememberWorkInk().border)
-            FileActivityFooter(
-                omitted = preview.omitted,
-                extraLines = extraLines,
-                onClick = openSheet,
-            )
+            if (filePreview != null) {
+                FileActivityFooter(
+                    omitted = preview.omitted,
+                    extraLines = extraLines,
+                    onClick = openSheetOrExpand,
+                )
+            } else if (preview.omitted > 0 || inlineExpanded) {
+                FoldToggleRow(
+                    text = if (inlineExpanded) Strings.chatCollapse() else Strings.chatExpand(),
+                    expanded = inlineExpanded,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
+                    onToggle = openSheetOrExpand,
+                )
+            }
         }
     }
 
-    if (sheetMounted) {
+    if (filePreview != null && sheetMounted) {
         FileActivitySheet(
             show = showSheet,
             step = step,

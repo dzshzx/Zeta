@@ -101,7 +101,12 @@ class HubPhoneBridgeTest {
 
         override fun bridgeSession(key: String, backend: String): PhoneSession? = bridged
 
-        override fun onBridgeCall(key: String, started: Boolean, backend: String) {
+        override fun onBridgeCall(
+            key: String,
+            started: Boolean,
+            backend: String,
+            isReleaseGui: Boolean,
+        ) {
             calls += Triple(key, started, backend)
         }
 

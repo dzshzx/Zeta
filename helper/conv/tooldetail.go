@@ -54,7 +54,6 @@ func (m *Manager) toolDetail(client int, r request) (any, error) {
 	var truncated bool
 	var totalLines, totalBytes int
 	if d.preview != "" || (r.Full && d.stepID != "" && d.allowDiskFull) {
-		head = d.text
 		result := d.preview
 		diskRead := false
 		if r.Full && d.stepID != "" && d.allowDiskFull && c.deps.Store.FullToolResult != nil {
@@ -62,36 +61,41 @@ func (m *Manager) toolDetail(client int, r request) (any, error) {
 				file := cmp.Or(d.sessionFile, c.deps.Store.sessionFile(d.session))
 				if file != "" {
 					if fullText, lines, bytesCount, trunc, found, ferr := c.deps.Store.FullToolResult(file, d.stepID, fullToolDetailMaxBytes, fullToolDetailMaxLines); ferr == nil && found {
-						result = fullText
-						totalLines = lines
-						totalBytes = bytesCount
-						truncated = trunc
-						diskRead = true
+						if fullText != "" || result == "" {
+							result = fullText
+							totalLines = lines
+							totalBytes = bytesCount
+							truncated = trunc
+							diskRead = true
+						}
 					}
 				}
 			}
 		}
-		if !diskRead && d.expandMCP {
+		expandedMCP := false
+		if d.expandMCP {
 			if match := savedMCP.FindStringSubmatch(result); match != nil {
 				file := cmp.Or(d.sessionFile, c.deps.Store.sessionFile(d.session))
 				if full := mcpFullResult(file, match[1], match[2]); full != "" {
 					result = match[1] + "\n\n" + full
+					expandedMCP = true
 				}
 			}
 		}
-		if r.Full && !diskRead {
+		if r.Full && (!diskRead || expandedMCP) {
 			var trunc bool
 			result, totalLines, totalBytes, trunc = fsutil.ClipFullDetail(result, fullToolDetailMaxBytes, fullToolDetailMaxLines)
 			truncated = truncated || trunc
 		}
 		if diskRead {
-			if d.filePartial {
+			if d.upstreamTruncated {
 				truncated = true
 			}
 		} else if d.fileTruncated {
 			truncated = true
 		}
 		if result != "" {
+			head = d.text
 			if d.text != "" {
 				d.text += "\n\n"
 			}
@@ -109,9 +113,9 @@ func (m *Manager) toolDetail(client int, r request) (any, error) {
 }
 
 type toolDetail struct {
-	text, preview, session, sessionFile, stepID          string
-	expandMCP, allowDiskFull, fileTruncated, filePartial bool
-	diff                                                 *transcript.Diff
+	text, preview, session, sessionFile, stepID                string
+	expandMCP, allowDiskFull, fileTruncated, upstreamTruncated bool
+	diff                                                       *transcript.Diff
 }
 
 func (c *Conversation) toolDetailText(stepID, subagentID, promptID, lang string) (toolDetail, error) {
@@ -141,14 +145,14 @@ func (c *Conversation) stepToolDetail(s *transcript.Step, lang string) toolDetai
 
 func stepToolDetailFor(s *transcript.Step, harness, session, sessionFile, lang string) toolDetail {
 	d := toolDetail{
-		text:          s.Present(lang).StepDetail(s.Name),
-		diff:          cloneDiff(s.Diff),
-		stepID:        s.ID,
-		session:       session,
-		sessionFile:   sessionFile,
-		allowDiskFull: s.Status != transcript.ToolRunning && s.ResultCode == "",
-		fileTruncated: s.FileActivity != nil && s.FileActivity.Truncated,
-		filePartial:   s.FileActivity != nil && s.FileActivity.TotalLines > 0 && s.FileActivity.EndLine > 0 && s.FileActivity.EndLine < s.FileActivity.TotalLines,
+		text:              s.Present(lang).StepDetail(s.Name),
+		diff:              cloneDiff(s.Diff),
+		stepID:            s.ID,
+		session:           session,
+		sessionFile:       sessionFile,
+		allowDiskFull:     s.Status != transcript.ToolRunning && s.ResultCode == "",
+		fileTruncated:     s.FileActivity != nil && s.FileActivity.Truncated,
+		upstreamTruncated: s.UpstreamTruncated(),
 	}
 	if s.Result != "" && s.ResultCode == "" && s.Status != transcript.ToolRunning {
 		d.preview = s.Result

@@ -349,7 +349,7 @@ private fun openFullscreen(
     val location = IntArray(2).also(view::getLocationOnScreen)
     onFullscreen(
         placed.boundsInRoot().translate(location[0].toFloat(), location[1].toFloat()),
-        frame,
+        frame?.let(::freezeFrame),
     )
 }
 

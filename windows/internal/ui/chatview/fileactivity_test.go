@@ -111,9 +111,46 @@ func TestFileActivityParsers(t *testing.T) {
 		}
 	})
 	t.Run("list_dir_entries", func(t *testing.T) {
-		entries := ParseDirEntries("total 16\ndrwxr-xr-x 2 u g 4096 Jan 1 00:00 cmd\nREADME.md\nSummary: 2 items")
-		if len(entries) != 2 || !entries[0].IsDir || entries[0].Name != "cmd" || entries[1].IsDir || entries[1].Name != "README.md" {
+		entries := ParseDirEntries("total 16\ndrwxr-xr-x 2 u g 4096 Jan 1 00:00 cmd\nlrwxrwxrwx 1 u g 10 Jan 1 00:00 link -> real.go\nREADME.md\nSummary: 3 items")
+		if len(entries) != 3 || !entries[0].IsDir || entries[0].Name != "cmd" || entries[1].IsDir || entries[1].Name != "link" || entries[2].IsDir || entries[2].Name != "README.md" {
 			t.Fatalf("unexpected ParseDirEntries: %+v", entries)
+		}
+	})
+	t.Run("join_path_posix_and_windows", func(t *testing.T) {
+		if got := JoinPath("/w/src", "main.go"); got != "/w/src/main.go" {
+			t.Fatalf("JoinPath posix = %q", got)
+		}
+		if got := JoinPath("/w/src/", "main.go"); got != "/w/src/main.go" {
+			t.Fatalf("JoinPath posix trailing slash = %q", got)
+		}
+		if got := JoinPath(`C:\work\src`, "main.go"); got != `C:\work\src\main.go` {
+			t.Fatalf("JoinPath windows = %q", got)
+		}
+		if got := JoinPath(`C:\work\src\`, "main.go"); got != `C:\work\src\main.go` {
+			t.Fatalf("JoinPath windows trailing backslash = %q", got)
+		}
+		if got := JoinPath(`C:\work`, `D:\other.go`); got != `D:\other.go` {
+			t.Fatalf("JoinPath windows abs = %q", got)
+		}
+	})
+	t.Run("read_preview_tail_preserves_running_line_number", func(t *testing.T) {
+		var buf strings.Builder
+		for i := 1; i <= 16; i++ {
+			if i == 14 {
+				buf.WriteString("   50→jumped-line\n")
+			} else if i > 14 {
+				fmt.Fprintf(&buf, "plain-after-%d\n", i)
+			} else {
+				fmt.Fprintf(&buf, "line-%d\n", i)
+			}
+		}
+		win := parseReadPreview(strings.TrimSuffix(buf.String(), "\n"), &items.FileActivity{Kind: items.FileActivityRead, StartLine: 1})
+		if len(win.tail) != fileActPreviewTail {
+			t.Fatalf("unexpected tail len: %d", len(win.tail))
+		}
+		// tail 包含第 13, 14(50→), 15(51), 16(52) 行
+		if win.tail[1].Num != 50 || win.tail[2].Num != 51 || win.tail[3].Num != 52 {
+			t.Fatalf("tail running line number not preserved: %+v", win.tail)
 		}
 	})
 	t.Run("stat_fields", func(t *testing.T) {
@@ -311,5 +348,32 @@ func TestFileActivityL2SkipsRPCWhenResultNotInDetail(t *testing.T) {
 	}
 	if !tt.HasText(locales.ChatFileActEmpty()) {
 		t.Fatalf("空输出应展示空态提示 %q；界面文字：%q", locales.ChatFileActEmpty(), tt.Texts())
+	}
+}
+
+func TestToolDetailStoreSkipsDegradedAndAsyncMissingDiff(t *testing.T) {
+	store := NewToolDetailStore(1 << 20)
+	k := ToolDetailKey{Scope: "s1", StepID: "st1", Locale: "zh-CN", Full: false}
+	if store.PutDetail(k, ToolDetailValue{Text: "tmp", Degraded: true}) {
+		t.Fatalf("PutDetail 不应缓存 Degraded=true 条目")
+	}
+	if store.Len() != 0 {
+		t.Fatalf("Degraded=true 后缓存应为空，实际 Len=%d", store.Len())
+	}
+
+	ch := New()
+	ch.ToolDetails = store
+	ch.ToolDetailScope = func() string { return "s1" }
+	ch.LoadToolDetailFull = func(stepID, locale string, full bool) (ToolDetailValue, error) {
+		return ToolDetailValue{Text: "diff-missing", Diff: nil}, nil
+	}
+	tt := tester.New(t, func() {
+		ch.asyncStepDetailValue("st-diff", "zh-CN", false, false, true, "v1")
+	}, 200, 100)
+	tt.Frame()
+	ch.detailPending.Wait()
+	diffKey := ToolDetailKey{Scope: "s1", StepID: "st-diff", Locale: "zh-CN", WantDiff: true, DetailVer: "v1", Full: false}
+	if _, ok := store.Get(diffKey); ok {
+		t.Fatalf("WantDiff=true 且返回 Diff==nil 时不应写入 ToolDetailStore")
 	}
 }

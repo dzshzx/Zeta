@@ -33,30 +33,26 @@ func readFullToolResultFromFile(filePath, canonicalTranscriptPath, stepID string
 	defer f.Close()
 
 	lr := fsutil.NewLineReader(f)
-	var queue []string
-	head := 0
+	var pending callQueue
 	for {
 		line, ok := lr.Next()
 		if !ok {
 			break
 		}
-		if !bytes.Contains(line, []byte("PLANNER_RESPONSE")) && !bytes.Contains(line, []byte("GENERIC")) {
+		if !bytes.Contains(line, []byte("USER_INPUT")) && !bytes.Contains(line, []byte("PLANNER_RESPONSE")) && !bytes.Contains(line, []byte("GENERIC")) {
 			continue
 		}
 		var st rawStep
 		if json.Unmarshal(line, &st) != nil {
 			continue
 		}
-		if st.Type == "PLANNER_RESPONSE" && len(st.ToolCalls) > 0 {
-			for i, tc := range st.ToolCalls {
-				queue = append(queue, toolCallIDFor(sessionID, st.StepIndex, i, tc))
-			}
-			continue
-		}
-		if st.Type == "GENERIC" && head < len(queue) {
-			callID := queue[head]
-			head++
-			if callID == stepID {
+		switch st.Type {
+		case "USER_INPUT":
+			pending = nil
+		case "PLANNER_RESPONSE":
+			pending.push(sessionID, st)
+		case "GENERIC":
+			if call, ok := pending.pop(st); ok && call.id == stepID {
 				t, lines, bytesCount, trunc := fsutil.ClipFullDetail(st.genericOutput(), maxBytes, maxLines)
 				return t, lines, bytesCount, trunc, true, nil
 			}

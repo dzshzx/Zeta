@@ -83,13 +83,14 @@ type Round struct {
 }
 
 // SetCompactionSummary 在实时流收到 isCompactSummary 时回填摘要并推进条目修订号，仅核心内部使用。
-func (it *Item) SetCompactionSummary(summary, summaryAnchor string) bool {
+func (it *Item) SetCompactionSummary(summary, summaryAnchor string, truncated bool) bool {
 	if it == nil || it.Compaction == nil {
 		return false
 	}
-	changed := !it.Compaction.HasSummary
+	changed := !it.Compaction.HasSummary || it.Compaction.SummaryTruncated != truncated
 	it.Compaction.Summary = summary
 	it.Compaction.HasSummary = true
+	it.Compaction.SummaryTruncated = truncated
 	if summaryAnchor != "" {
 		it.Compaction.SummaryAnchor = summaryAnchor
 	}
@@ -235,10 +236,32 @@ type Compaction struct {
 	CoveredTurns int `json:"covered_turns,omitempty"`
 	// HasSummary 为真表示可经 conv.notice_detail 拉取本次压缩的 Markdown 摘要正文。
 	HasSummary bool `json:"has_summary,omitempty"`
-	// Anchor、SummaryAnchor、Summary 仅核心内部用于精准回读与防止多次压缩串台，不随 conv.items 下发。
-	Anchor        string `json:"-"`
-	SummaryAnchor string `json:"-"`
-	Summary       string `json:"-"`
+	// Anchor、SummaryAnchor、Summary、SummaryTruncated 仅核心内部用于精准回读与防止多次压缩串台，不随 conv.items 下发。
+	Anchor           string `json:"-"`
+	SummaryAnchor    string `json:"-"`
+	Summary          string `json:"-"`
+	SummaryTruncated bool   `json:"-"`
+}
+
+// UpstreamTruncated 报告工具上游（Read 未读完整个文件，或 Grep/Glob 命中 toolUseResult.truncated/appliedLimit）
+// 是否已截断结果；不含 Zeta 自身的预览字符裁剪。
+func (s *Step) UpstreamTruncated() bool {
+	if s == nil || s.FileActivity == nil {
+		return false
+	}
+	fa := s.FileActivity
+	if fa.TotalLines > 0 && fa.EndLine > 0 && fa.EndLine < fa.TotalLines {
+		return true
+	}
+	if m := s.fileMeta; m != nil && (fa.Kind == FileActivityGrep || fa.Kind == FileActivityGlob) {
+		if m.Truncated {
+			return true
+		}
+		if m.AppliedLimit > 0 && (fa.FileCount >= m.AppliedLimit || fa.MatchCount >= m.AppliedLimit) {
+			return true
+		}
+	}
+	return false
 }
 
 // Rev 返回这步被归约器改动过的次数。

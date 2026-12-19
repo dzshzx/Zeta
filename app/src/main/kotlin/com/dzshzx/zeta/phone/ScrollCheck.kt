@@ -373,6 +373,9 @@ internal object ScrollPlan {
 
 /** 比滚动前后的控件位置，判断滚没滚、往哪边滚了多少。 */
 internal object ScrollCheck {
+    /** 将 Android `AccessibilityEvent.scrollDeltaX/Y` 的未设置哨兵 `-1` 归一化为 `0`。 */
+    fun normalizeDelta(delta: Int): Int = if (delta == -1) 0 else delta
+
     /** 两个矩形的重叠面积是否达到较小矩形面积的 50% 以上（嵌套滚动容器归属判定）。 */
     fun overlapsAtLeastHalf(a: Box, b: Box): Boolean {
         if (a.isEmpty || b.isEmpty) return false
@@ -410,14 +413,16 @@ internal object ScrollCheck {
                     ev.bounds != null && overlapsAtLeastHalf(ev.bounds, containerBox)
                 }
             if (!boxOk) return@filter false
+            val dx = normalizeDelta(ev.deltaX)
+            val dy = normalizeDelta(ev.deltaY)
             // 过滤严格属于另一条轴的滚动事件（例如竖列表内自动横滚的公告栏）
-            val orthogonalOnly =
-                if (direction.vertical) ev.deltaY == 0 && ev.deltaX != 0
-                else ev.deltaX == 0 && ev.deltaY != 0
+            val orthogonalOnly = if (direction.vertical) dy == 0 && dx != 0 else dx == 0 && dy != 0
             !orthogonalOnly
         }
         if (attributed.isEmpty()) return compared
-        val totalDelta = attributed.sumOf { if (direction.vertical) it.deltaY else it.deltaX }
+        val totalDelta = attributed.sumOf { ev ->
+            normalizeDelta(if (direction.vertical) ev.deltaY else ev.deltaX)
+        }
         if (totalDelta != 0) {
             return if (totalDelta * direction.sign > 0) ScrollResult.Moved(abs(totalDelta))
             else ScrollResult.Backward(abs(totalDelta))

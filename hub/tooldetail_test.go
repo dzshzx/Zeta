@@ -74,4 +74,18 @@ func TestToolDetailCallerAndFallback(t *testing.T) {
 	if _, err := stepLoad("step-1", "en"); err == nil {
 		t.Fatal("丢失核心错误")
 	}
+
+	// Offline fallback (conv.Key() == "") must mark Degraded: true.
+	offlineID := f.hub.NewChat()
+	offlineCh := f.hub.Conv(offlineID)
+	f.link().Push(`{"type":"conv.state","conv":"` + offlineCh.Conv.Name() + `","full":true,"key":""}`)
+	f.link().Push(`{"type":"conv.items","conv":"` + offlineCh.Conv.Name() + `","full":true,"items":[{"kind":"work","id":"w1","steps":[{"kind":"tool","id":"off-1","name":"Read","status":"success","input":{"file_path":"/w/off.txt"},"result":"offline content"}]}]}`)
+	offlineLoad := f.hub.ToolDetailLoader(offlineCh.Backend, offlineCh.Conv, "")
+	offRes, err := offlineLoad("off-1", "en")
+	if err != nil || !offRes.Degraded || !strings.Contains(offRes.Text, "offline content") {
+		t.Fatalf("offline fallback should set Degraded=true: %+v err=%v", offRes, err)
+	}
+	if got.Degraded {
+		t.Fatalf("live conv.tool_detail should have Degraded=false: %+v", got)
+	}
 }

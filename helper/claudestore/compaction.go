@@ -69,7 +69,7 @@ func ReadCompactionSummary(path, boundaryAnchor, summaryAnchor string, maxBytes 
 		}
 
 		// 已定位到目标 compact_boundary，仅接收紧随其后的本轮 isCompactSummary，遇下一个边界或普通用户消息即停防串台。
-		if !fsutil.HasAny(line, `"isCompactSummary"`, `"compact_boundary"`, `"type":"user"`) {
+		if !fsutil.HasAny(line, `"isCompactSummary"`, `"compact_boundary"`, `"type":"user"`, `"type": "user"`) {
 			continue
 		}
 		o, parsed := fsutil.ParseObject(line)
@@ -122,13 +122,14 @@ func ReadFullToolResult(path, toolUseID string, maxBytes, maxLines int) (text st
 			continue
 		}
 		content := fsutil.AsObj(o["message"])["content"]
-		for _, rawBlock := range fsutil.AsList(content) {
+		blocks := fsutil.AsList(content)
+		for _, rawBlock := range blocks {
 			blk, ok := rawBlock.(fsutil.Obj)
 			if !ok || blk["type"] != "tool_result" || fsutil.AsString(blk["tool_use_id"]) != toolUseID {
 				continue
 			}
 			rawText := unclippedResultText(blk["content"])
-			if rawText == "" {
+			if rawText == "" && len(blocks) == 1 {
 				if tur, ok := o["toolUseResult"].(fsutil.Obj); ok {
 					if fileObj, ok := tur["file"].(fsutil.Obj); ok {
 						rawText = fsutil.AsString(fileObj["content"])

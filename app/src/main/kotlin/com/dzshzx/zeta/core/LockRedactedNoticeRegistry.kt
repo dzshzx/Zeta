@@ -27,6 +27,8 @@ internal object LockRedactedNoticeRegistry {
 
     private val lock = Any()
     private val pending = LinkedHashMap<Key, Pending>()
+    private val generations = HashMap<Key, Long>()
+    private var nextGeneration = 0L
     private var appContext: Context? = null
 
     private val lockListener =
@@ -44,9 +46,11 @@ internal object LockRedactedNoticeRegistry {
 
     fun record(context: Context, entry: Pending) {
         val app = context.applicationContext ?: context
+        val key = Key(entry.tag, entry.id)
         synchronized(lock) {
             appContext = app
-            pending[Key(entry.tag, entry.id)] = entry
+            pending[key] = entry
+            generations[key] = ++nextGeneration
         }
         ScreenLock.attach(app, ScreenLock.OWNER_LOCK_REDACTED, lockListener)
         synchronized(lock) {
@@ -61,8 +65,11 @@ internal object LockRedactedNoticeRegistry {
     }
 
     fun remove(tag: String?, id: Int) {
+        val key = Key(tag, id)
         synchronized(lock) {
-            pending.remove(Key(tag, id))
+            pending.remove(key)
+            generations.remove(key)
+            nextGeneration++
             clearIfEmptyLocked()
         }
     }
@@ -72,6 +79,13 @@ internal object LockRedactedNoticeRegistry {
             val it = pending.keys.iterator()
             while (it.hasNext()) {
                 if (it.next().id == id) it.remove()
+            }
+            val genIt = generations.keys.iterator()
+            while (genIt.hasNext()) {
+                if (genIt.next().id == id) {
+                    genIt.remove()
+                    nextGeneration++
+                }
             }
             clearIfEmptyLocked()
         }
@@ -89,7 +103,8 @@ internal object LockRedactedNoticeRegistry {
             synchronized(lock) {
                 if (pending.isEmpty() || ScreenLock.locked.value) return
                 val ctx = appContext ?: return
-                val snapshot = pending.values.toList()
+                val snapshot =
+                    pending.entries.map { (key, entry) -> entry to (generations[key] ?: 0L) }
                 pending.clear()
                 clearIfEmptyLocked()
                 ctx to snapshot
@@ -98,12 +113,24 @@ internal object LockRedactedNoticeRegistry {
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
                 PackageManager.PERMISSION_GRANTED
         ) {
+            synchronized(lock) {
+                for ((entry, gen) in entries) {
+                    val key = Key(entry.tag, entry.id)
+                    if (generations[key] == gen) generations.remove(key)
+                }
+            }
             return
         }
         val manager = context.getSystemService(NotificationManager::class.java)
         val active = manager.activeNotifications.mapTo(HashSet()) { Key(it.tag, it.id) }
-        for (entry in entries) {
-            if (Key(entry.tag, entry.id) !in active) continue
+        for ((entry, gen) in entries) {
+            val key = Key(entry.tag, entry.id)
+            if (key !in active) {
+                synchronized(lock) {
+                    if (generations[key] == gen) generations.remove(key)
+                }
+                continue
+            }
             if (manager.getNotificationChannel(entry.channel) == null) {
                 Notifier.ensureChannels(context)
             }
@@ -120,13 +147,22 @@ internal object LockRedactedNoticeRegistry {
                     redactForLock = false,
                     onlyAlertOnce = true,
                 )
-            manager.notify(entry.tag, entry.id, restored)
+            synchronized(lock) {
+                if (!ScreenLock.locked.value && generations[key] == gen) {
+                    manager.notify(entry.tag, entry.id, restored)
+                }
+                if (generations[key] == gen) {
+                    generations.remove(key)
+                }
+            }
         }
     }
 
     internal fun resetForTest() {
         synchronized(lock) {
             pending.clear()
+            generations.clear()
+            nextGeneration++
             appContext = null
             ScreenLock.detach(ScreenLock.OWNER_LOCK_REDACTED)
         }

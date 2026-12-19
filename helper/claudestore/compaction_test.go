@@ -122,3 +122,32 @@ func TestExtractToolUseResultBeforeClipAndReadFullToolResult(t *testing.T) {
 		t.Fatalf("ReadFullToolResult line guard = (lines:%d, clippedLines:%d, trunc:%v, err:%v)", linesCount, strings.Count(clipped, "\n")+1, trunc2, err)
 	}
 }
+
+func TestReadCompactionSummarySpacedUserAndMultiToolResultFallback(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "spaced.jsonl")
+	lines := []string{
+		`{"type": "system", "subtype": "compact_boundary", "uuid": "cb1"}`,
+		`{"type": "user", "uuid": "u-next", "message": {"content": "regular user message"}}`,
+		`{"type": "user", "uuid": "sum-next", "isCompactSummary": true, "message": {"content": "WRONG SUMMARY"}}`,
+		`{"type":"user","uuid":"u-multi","message":{"content":[{"type":"tool_result","tool_use_id":"tu-empty","content":""},{"type":"tool_result","tool_use_id":"tu-other","content":"other"}]},"toolUseResult":{"file":{"content":"SHOULD NOT LEAK"}}}`,
+		`{"type":"user","uuid":"u-single","message":{"content":[{"type":"tool_result","tool_use_id":"tu-single","content":""}]},"toolUseResult":{"file":{"content":"SINGLE FALLBACK"}}}`,
+	}
+	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if sum, ok, _, err := ReadCompactionSummary(path, "cb1", "", 64<<10); err != nil || ok || sum != "" {
+		t.Fatalf("spaced JSON user message failed to stop compaction lookup: (%q, %v, %v)", sum, ok, err)
+	}
+
+	gotMulti, _, _, _, foundMulti, err := ReadFullToolResult(path, "tu-empty", 256<<10, 2000)
+	if err != nil || !foundMulti || gotMulti != "" {
+		t.Fatalf("multi tool_result must not fall back to toolUseResult.file.content: (%q, found=%v, err=%v)", gotMulti, foundMulti, err)
+	}
+
+	gotSingle, _, _, _, foundSingle, err := ReadFullToolResult(path, "tu-single", 256<<10, 2000)
+	if err != nil || !foundSingle || gotSingle != "SINGLE FALLBACK" {
+		t.Fatalf("single tool_result should fall back to toolUseResult.file.content: (%q, found=%v, err=%v)", gotSingle, foundSingle, err)
+	}
+}

@@ -25,6 +25,7 @@ type ToolDetailResult struct {
 	Truncated  bool        `json:"truncated,omitempty"`
 	TotalLines int         `json:"total_lines,omitempty"`
 	TotalBytes int         `json:"total_bytes,omitempty"`
+	Degraded   bool        `json:"degraded,omitempty"`
 }
 
 // NoticeDetailResult 是 conv.notice_detail 返回的压缩摘要 Markdown 与统计元信息。
@@ -183,7 +184,7 @@ func (h *Hub) PromptDetailLoader(backend string, conv *chat.Conversation) func(p
 func fallbackToolDetail(conv *chat.Conversation, stepID, subagentID, promptID, lang string) (ToolDetailResult, bool) {
 	if promptID != "" {
 		text, ok := fallbackPromptDetail(conv, promptID, lang)
-		return ToolDetailResult{Text: text}, ok
+		return ToolDetailResult{Text: text, Degraded: ok}, ok
 	}
 	if stepID == "" {
 		return ToolDetailResult{}, false
@@ -219,7 +220,7 @@ func fallbackToolDetail(conv *chat.Conversation, stepID, subagentID, promptID, l
 				if text == "" && diff == nil {
 					return ToolDetailResult{}, false
 				}
-				return ToolDetailResult{Text: text, Head: head, Diff: diff}, true
+				return ToolDetailResult{Text: text, Head: head, Diff: diff, Degraded: true}, true
 			}
 		}
 	}

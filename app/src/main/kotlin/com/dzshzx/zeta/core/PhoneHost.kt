@@ -60,7 +60,12 @@ interface PhoneRegistry {
     fun bridgeSession(key: String, backend: String): PhoneSession? = null
 
     /** 通知外部客户端工具调用开始或结束，驱动外部胶囊展示与停留收起。需在主线程上调用。 */
-    fun onBridgeCall(key: String, started: Boolean, backend: String) {}
+    fun onBridgeCall(
+        key: String,
+        started: Boolean,
+        backend: String,
+        isReleaseGui: Boolean = false,
+    ) {}
 
     /** 通知外部客户端已退出：它的标识不会再来，手机工具和后台虚拟屏收掉，还有调用在处理的等最后一个结束。需在主线程上调用。 */
     fun onBridgeClosed(key: String, backend: String) {}
@@ -120,7 +125,7 @@ internal class PhoneHost(
             PhoneBridge.socketName(app.packageName),
             { key, busy -> openLocalBridged(key, busy) },
             { onLocalBridgeClosed() },
-            { key, started -> onLocalBridgeCall(key, started) },
+            { key, started, isReleaseGui -> onLocalBridgeCall(key, started, isReleaseGui) },
         )
     }
 
@@ -155,7 +160,8 @@ internal class PhoneHost(
     fun localBridgeSession(key: String): PhoneSession? = focusOf(localBridgeKey(key))?.phone
 
     /** 通知本机 root 桥接客户端 [key] 的工具调用开始或结束。需在主线程上调用。 */
-    fun onLocalBridgeCall(key: String, started: Boolean) = focusCall(localBridgeKey(key), started)
+    fun onLocalBridgeCall(key: String, started: Boolean, isReleaseGui: Boolean = false) =
+        focusCall(localBridgeKey(key), started, isReleaseGui)
 
     /**
      * 本机 root 桥接的一条连接断开：保活跟着更新（[externalClientConnected]）。手机工具和后台屏幕留着：一次调用连一次，
@@ -207,8 +213,12 @@ internal class PhoneHost(
     override fun bridgeSession(key: String, backend: String): PhoneSession? =
         focusOf(remoteBridgeKey(backend, key))?.phone
 
-    override fun onBridgeCall(key: String, started: Boolean, backend: String) =
-        focusCall(remoteBridgeKey(backend, key), started)
+    override fun onBridgeCall(
+        key: String,
+        started: Boolean,
+        backend: String,
+        isReleaseGui: Boolean,
+    ) = focusCall(remoteBridgeKey(backend, key), started, isReleaseGui)
 
     override fun onBridgeClosed(key: String, backend: String) {
         val focus = focusOf(remoteBridgeKey(backend, key)) ?: return
@@ -224,11 +234,13 @@ internal class PhoneHost(
      * 外部客户端的一个工具调用开始（[started]）或结束了：胶囊据此显示、停留、收起。它没有“一轮”，后台屏幕的闲置就从调用结束算，
      * 这期间又有调用就不睡；只碰后台屏幕，不复位手机工具的暂停与接管：同一个客户端可能还有别的调用在处理。
      */
-    private fun focusCall(focusKey: String, started: Boolean) {
+    private fun focusCall(focusKey: String, started: Boolean, isReleaseGui: Boolean = false) {
         val focus = focusOf(focusKey) ?: return
-        if (started) return focus.callStarted()
-        focus.callEnded()
-        focus.phone.slot.onTurnEnded()
+        if (started) {
+            focus.callStarted(isReleaseGui)
+            return
+        }
+        if (focus.callEnded()) focus.phone.slot.onTurnEnded()
         dropIfClosed(focus)
     }
 

@@ -44,6 +44,7 @@
 - [ ] **将各工具只读委派启动档与禁用工具清单收口进 `harnessdef.Harness`，并把 `zeta-peers` 工具名常量统一到 `helper/sessionproto`。**（起点 `helper/conv/delegation.go` 的 `prepareReadOnlyProfile`）
 - [ ] **合并 `peerhub`、`agycfg` 与 `claudecfg` 重复的 `.git` 工作区与 `HEAD` 探测实现为共用内部包。**（起点 `helper/internal/peerhub/scope.go` 的 `findGitDir`）
 - [ ] **将 `codexbridge` 与 `agybridge` 重复的禁用工具及 MCP 表单匹配逻辑收口至 `helper/bridgekit`。**（起点 `helper/codexbridge/prompts.go` 的 `isElicitationDenied`）
+- [ ] **将手机工具缓存分槽读取 `ReadCacheForDevice` 接入 `phonehub.handleTools` 与 `phoneuse`，支持多台手机按设备选路。**（起点 `helper/internal/phonehub/cache.go`）
 
 ### 跨端界面、侧栏与交互
 
@@ -57,6 +58,8 @@
 - [ ] **将 Android 端重复实现的本地文件链接解析、嵌入标记、轮播拆页、CSV 解析、压缩包目录树、扩展名 MIME 映射与 HTML 片段外壳收口至 Go 核心 `hub/mobile` 统一提供。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/core/FileUrlPath.kt`）
 - [ ] **将 Windows 端嵌入与音视频卡片从源文本改写合成代码块迁移为 `mygo/ui/markdown` 原生块渲染，避免选中复制泄露内部围栏标记。**（起点 `windows/internal/ui/chatview/richblocks.go`）
 - [ ] **将主对话审批与委派代理审批的展示投影统一收口至中枢单轨字段，消除双端 `EffectivePrompts` 分支。**（起点 `hub/chat/state.go` 的 `EffectivePrompts`）
+- [ ] **将双端重复的 5 类文件工具输出解析与头部剥离收口至核心下发，Android 与桌面端只负责渲染。**（起点 `helper/transcript/fileactivity.go`）
+- [ ] **将桌面端 `claudecfg` 弹窗滞留提示改为存 `func() string` 与 `error`，切换界面语言时即时更新。**（起点 `windows/internal/ui/claudecfg/page.go`）
 
 ### 安全、配置与远端连接
 

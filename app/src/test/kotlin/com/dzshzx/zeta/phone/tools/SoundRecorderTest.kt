@@ -138,4 +138,32 @@ class SoundRecorderTest {
         assertEquals(listOf("b.mp3", "a.mp3", "c.mp3"), hits.map { it.fileName })
         assertEquals(listOf("大纲摘要", "摘要", "转写"), hits.map { it.field })
     }
+
+    @Test
+    fun snippetAroundNeverSplitsSurrogatePairs() {
+        val emoji = "\uD83D\uDE00" // 😀
+        val text = "a".repeat(3) + emoji.repeat(120) + "关键词" + emoji.repeat(120)
+        val around = SoundRecorder.snippetAround(text, "关键词")
+        assertFalseOrValidSurrogates(around)
+
+        val fallback = SoundRecorder.snippetAround("b".repeat(179) + emoji + "tail", "不存在")
+        assertFalseOrValidSurrogates(fallback)
+    }
+
+    private fun assertFalseOrValidSurrogates(value: String) {
+        var i = 0
+        while (i < value.length) {
+            val ch = value[i]
+            if (Character.isHighSurrogate(ch)) {
+                org.junit.Assert.assertTrue(
+                    "高代理后必须紧跟低代理：$i",
+                    i + 1 < value.length && Character.isLowSurrogate(value[i + 1]),
+                )
+                i += 2
+            } else {
+                org.junit.Assert.assertFalse("不得出现孤立低代理：$i", Character.isLowSurrogate(ch))
+                i++
+            }
+        }
+    }
 }

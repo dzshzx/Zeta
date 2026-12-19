@@ -75,6 +75,19 @@ class ToolDetailCacheTest {
         assertNull("k2 was LRU and peek must not promote it", cache.get(k2))
         assertNotNull("k3 was newly inserted and should remain", cache.get(k3))
 
+        // touch() promotes k3 so k1 becomes LRU when k4 is inserted.
+        cache.touch(k3)
+        val k4 = ToolDetailCacheKey("zh-Hans", "", "s4", "", full = false)
+        cache.put(k4, sample.copy(text = "4".repeat(100)))
+        assertEquals(2, cache.entryCount)
+        assertNull("k1 should be evicted after touch(k3)", cache.get(k1))
+        assertNotNull("k3 was promoted by touch() and should remain", cache.get(k3))
+        assertNotNull("k4 was newly inserted and should remain", cache.get(k4))
+
+        // touch() on missing key is a safe no-op.
+        cache.touch(ToolDetailCacheKey("zh-Hans", "", "missing", "", full = false))
+        assertEquals(2, cache.entryCount)
+
         cache.clear()
         assertEquals(0, cache.entryCount)
         assertEquals(0L, cache.sizeBytes)

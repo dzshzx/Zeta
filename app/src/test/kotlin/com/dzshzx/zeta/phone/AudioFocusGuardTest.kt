@@ -294,4 +294,73 @@ class AudioFocusGuardTest {
         assertFalse(guard(phone).mute("x; reboot", 7) { null })
         assertTrue(phone.log.isEmpty())
     }
+
+    @Test
+    fun onWindowShownRetriesAfterTransientFailureAndDedupesMainForeground() {
+        val phone = FakePhone()
+        val guard = guard(phone)
+        var mainFg: String? = null
+        val seen = java.util.Collections.synchronizedList(mutableListOf<String>())
+        guard.registerVirtualDisplay(7, { mainFg }) { seen += it }
+
+        // 1. 临时 appops 失败后应清除 attemptedUnmuted，下次同包事件会重试并静音成功
+        phone.rootWorks = false
+        guard.onWindowShown(music, 7) { 0 }
+        joinThreadsNamed("zeta-audio-focus")
+        assertNull(phone.modes[music])
+
+        phone.rootWorks = true
+        guard.onWindowShown(music, 7) { 0 }
+        joinThreadsNamed("zeta-audio-focus")
+        assertEquals("ignore", phone.mode(music))
+
+        // 2. 切回主屏后清理虚拟屏缓存，再次回到虚拟屏会重新静音
+        guard.movedToMain(music)
+        assertEquals(usual, phone.mode(music))
+        guard.onWindowShown(music, 7) { 0 }
+        joinThreadsNamed("zeta-audio-focus")
+        assertEquals("ignore", phone.mode(music))
+
+        // 3. 主屏前台同包时跳过静音但不反复起线程/查 appops
+        mainFg = video
+        val beforeCmds = phone.log.size
+        guard.onWindowShown(video, 7) { 0 }
+        joinThreadsNamed("zeta-audio-focus")
+        val afterFirstCmds = phone.log.size
+        guard.onWindowShown(video, 7) { 0 }
+        joinThreadsNamed("zeta-audio-focus")
+        assertEquals(beforeCmds, afterFirstCmds)
+        assertEquals(afterFirstCmds, phone.log.size)
+        assertNull(phone.modes[video])
+    }
+
+    @Test
+    fun onWindowShownDropsStaleGenerationCallback() {
+        val firstEntered = java.util.concurrent.CountDownLatch(1)
+        val releaseFirst = java.util.concurrent.CountDownLatch(1)
+        val blockedShell =
+            object : com.dzshzx.zeta.phone.tools.Shell {
+                private val delegate = FakePhone()
+
+                override fun run(command: String, timeoutMs: Long): CommandResult {
+                    if (music in command && "get" in command) {
+                        firstEntered.countDown()
+                        releaseFirst.await(2, java.util.concurrent.TimeUnit.SECONDS)
+                    }
+                    return delegate.run(command, timeoutMs)
+                }
+            }
+        val guard = AudioFocusGuard(blockedShell, FakeAudioStore(), user = 0)
+        val seen = java.util.Collections.synchronizedList(mutableListOf<String>())
+        guard.registerVirtualDisplay(7, { null }) { seen += it }
+
+        guard.onWindowShown(music, 7) { 0 }
+        assertTrue(firstEntered.await(2, java.util.concurrent.TimeUnit.SECONDS))
+        // 在 music 仍在跑 appops 时，同屏切到了 video（更高 gen）
+        guard.onWindowShown(video, 7) { 0 }
+        releaseFirst.countDown()
+        joinThreadsNamed("zeta-audio-focus")
+
+        assertEquals(listOf(video), seen.toList())
+    }
 }

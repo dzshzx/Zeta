@@ -209,4 +209,28 @@ class BridgeFocusTest {
         idle(BridgeFocus.LINGER_MS + 1_000)
         assertNull(rt.platform.alerts.overlayFocus)
     }
+
+    @Test
+    fun releaseGuiClearsExternalCapsuleImmediatelyWithoutLinger() {
+        val rt = newRuntime()
+        val client = rt.client("workstation")
+        rt.platform.phoneHost.onLocalBridgeCall("workstation", started = true)
+        assertSame(client, rt.platform.alerts.overlayFocus)
+
+        // release_gui 结束周期：直接收起胶囊且不触发 30 秒停留
+        rt.platform.phoneHost.onLocalBridgeCall("workstation", started = true, isReleaseGui = true)
+        client.releaseGui()
+        rt.platform.phoneHost.onLocalBridgeCall("workstation", started = false, isReleaseGui = true)
+        rt.platform.phoneHost.onLocalBridgeCall("workstation", started = false)
+        assertFalse("release_gui 后外部胶囊必须立刻收起", client.shown)
+        assertNull(rt.platform.alerts.overlayFocus)
+
+        // 之后的普通调用应恢复正常的显示与停留
+        rt.platform.phoneHost.onLocalBridgeCall("workstation", started = true)
+        assertSame(client, rt.platform.alerts.overlayFocus)
+        rt.platform.phoneHost.onLocalBridgeCall("workstation", started = false)
+        assertSame("新一轮普通调用结束后仍正常停留", client, rt.platform.alerts.overlayFocus)
+        idle(BridgeFocus.LINGER_MS + 1_000)
+        assertNull(rt.platform.alerts.overlayFocus)
+    }
 }

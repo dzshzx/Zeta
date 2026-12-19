@@ -845,6 +845,7 @@ func (a *Page) toolDetailFullLoader(backend string, conv *chat.Conversation, sub
 			Truncated:  res.Truncated,
 			TotalLines: res.TotalLines,
 			TotalBytes: res.TotalBytes,
+			Degraded:   res.Degraded,
 		}, nil
 	}
 }

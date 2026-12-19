@@ -73,7 +73,10 @@ func (s *Store) mcpToolCountsCachePath() string {
 	return filepath.Join(s.Home(), ".cache", s.zetaName(), "mcp-tool-counts.json")
 }
 
-func mcpToolCountCacheKey(harness, scope, name string) string {
+func mcpToolCountCacheKey(harness, scope, cwd, name string) string {
+	if scope == "project" || scope == "local" {
+		return harness + ":" + scope + ":" + filepath.Clean(cwd) + "/" + name
+	}
 	return harness + ":" + scope + "/" + name
 }
 
@@ -93,10 +96,10 @@ func (s *Store) loadMcpToolCountCache() mcpToolCountCache {
 }
 
 // recordMcpToolsCache 把一次成功探测到的服务器工具名列表连同配置指纹写入本地缓存（不含任何密钥原文）。
-func (s *Store) recordMcpToolsCache(e mcpEntry, tools []McpTool) {
+func (s *Store) recordMcpToolsCache(e mcpEntry, tools []McpTool, cwd string) {
 	path := s.mcpToolCountsCachePath()
-	key := mcpToolCountCacheKey(s.Harness().Name(), e.scope, e.name)
-	fp := mcpServerFingerprint(s.Harness().Name(), e)
+	key := mcpToolCountCacheKey(s.Harness().Name(), e.scope, cwd, e.name)
+	fp := mcpServerFingerprint(s.Harness().Name(), cwd, e)
 	names := mcpToolNames(tools)
 	_ = withConfigLock(s.Home(), path, func() error {
 		cache := s.loadMcpToolCountCache()
@@ -124,7 +127,7 @@ func mcpToolNames(tools []McpTool) []string {
 	return out
 }
 
-func mcpServerFingerprint(harness string, e mcpEntry) string {
+func mcpServerFingerprint(harness, cwd string, e mcpEntry) string {
 	type kv struct {
 		K string `json:"k"`
 		V string `json:"v"`
@@ -145,11 +148,16 @@ func mcpServerFingerprint(harness string, e mcpEntry) string {
 		}
 		return out
 	}
+	var scopeCwd string
+	if e.scope == "project" || e.scope == "local" {
+		scopeCwd = filepath.Clean(cwd)
+	}
 	u, _ := e.config.str("url")
 	cmd, _ := e.config.str("command")
 	payload := struct {
 		Harness     string   `json:"harness"`
 		Scope       string   `json:"scope"`
+		Cwd         string   `json:"cwd,omitempty"`
 		Name        string   `json:"name"`
 		Type        string   `json:"type"`
 		URL         string   `json:"url"`
@@ -162,6 +170,7 @@ func mcpServerFingerprint(harness string, e mcpEntry) string {
 	}{
 		Harness:     harness,
 		Scope:       e.scope,
+		Cwd:         scopeCwd,
 		Name:        e.name,
 		Type:        e.typ(),
 		URL:         u,
@@ -284,8 +293,8 @@ func (s *Store) McpToolBudget(ctx context.Context, cwd string, refresh, includeP
 				source = "phone_cache"
 			}
 		} else if !refresh {
-			key := mcpToolCountCacheKey(harness, e.scope, e.name)
-			fp := mcpServerFingerprint(harness, e)
+			key := mcpToolCountCacheKey(harness, e.scope, cwd, e.name)
+			fp := mcpServerFingerprint(harness, cwd, e)
 			if ce, ok := cache.Entries[key]; ok && ce.Fingerprint == fp {
 				names, hasNames, source = ce.Tools, true, "cache"
 			}

@@ -6,7 +6,6 @@ import com.dzshzx.zeta.core.RootExec
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.phone.tools.RootShell
 import com.dzshzx.zeta.phone.tools.Shell
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
 
 /**
@@ -49,7 +48,15 @@ internal class AudioFocusGuard(
         LATER,
     }
 
+    private enum class MuteOutcome {
+        MUTED,
+        SKIPPED_MAIN_FOREGROUND,
+        SKIPPED_POLICY,
+        TRANSIENT_FAILURE,
+    }
+
     private val lock = Any()
+    private val stateLock = Any()
 
     private var loaded: MutableMap<String, String>? = null
 
@@ -59,8 +66,11 @@ internal class AudioFocusGuard(
     )
 
     private val owners = HashMap<String, MutableSet<Int>>()
-    private val virtualDisplays = ConcurrentHashMap<Int, VirtualDisplayHook>()
-    private val lastVirtualPackage = ConcurrentHashMap<Int, String>()
+    private val virtualDisplays = HashMap<Int, VirtualDisplayHook>()
+    private val lastVirtualPackage = HashMap<Int, String>()
+    private val attemptedUnmuted = HashMap<Int, MutableSet<String>>()
+    private val displayGen = HashMap<Int, Long>()
+    private var nextVirtualGen = 0L
 
     @Volatile private var mutedNow: Set<String> = emptySet()
 
@@ -81,34 +91,39 @@ internal class AudioFocusGuard(
      * 给出主屏前台的应用，正好是它（用户正在用）就不改。返回禁着没有。
      */
     fun mute(packageName: String, display: Int, mainForeground: () -> String?): Boolean =
-        synchronized(lock) { muteLocked(packageName, display, mainForeground) }
+        synchronized(lock) {
+            muteAttemptLocked(packageName, display, mainForeground) == MuteOutcome.MUTED
+        }
 
-    private fun muteLocked(
+    private fun muteAttemptLocked(
         packageName: String,
         display: Int,
         mainForeground: () -> String?,
-    ): Boolean {
-        if (!validPackage(packageName)) return false
+    ): MuteOutcome {
+        if (!validPackage(packageName)) return MuteOutcome.SKIPPED_POLICY
         val records = records()
         if (packageName !in records) {
-            if (mainForeground() == packageName) return false
-            val original = originalMode(parse(appops("get", packageName).stdout)) ?: return false
+            if (mainForeground() == packageName) return MuteOutcome.SKIPPED_MAIN_FOREGROUND
+            val modes =
+                parse(appops("get", packageName).stdout) ?: return MuteOutcome.TRANSIENT_FAILURE
+            val original = originalMode(modes) ?: return MuteOutcome.SKIPPED_POLICY
             // 先记下再改：改完马上被杀，下次启动也知道要改回什么
             records[packageName] = original
             save(records)
             if (appops("set", packageName, IGNORE).exitCode != 0) {
                 // 没改成也可能其实改了：按留下的记录处理，还是 ignore 就改回去
                 restoreLocked(packageName)
-                return false
+                return MuteOutcome.TRANSIENT_FAILURE
             }
         }
         owners.getOrPut(packageName, ::HashSet) += display
-        return true
+        return MuteOutcome.MUTED
     }
 
-    /** [packageName] 到了主屏上：不管为哪块后台屏幕改的，都改回去。没改过它就什么也不做。 */
+    /** [packageName] 到了主屏上：不管为哪块后台屏幕改的，都改回去。同时清掉虚拟屏侧的同包缓存，下次回到虚拟屏时会重新静音。 */
     fun movedToMain(packageName: String): Unit =
         synchronized(lock) {
+            clearVirtualPackageLocked(packageName)
             if (packageName !in records()) return
             owners.remove(packageName)
             restoreLocked(packageName)
@@ -117,8 +132,7 @@ internal class AudioFocusGuard(
     /** 后台屏幕 [display] 睡下或关了：只为它改的改回去，顺带补上留下来的。 */
     fun screenGone(display: Int) =
         synchronized(lock) {
-            virtualDisplays.remove(display)
-            lastVirtualPackage.remove(display)
+            clearVirtualDisplayLocked(display)
             owners.values.forEach { it.remove(display) }
             owners.values.removeAll { it.isEmpty() }
             restoreLeftoversLocked()
@@ -133,22 +147,36 @@ internal class AudioFocusGuard(
         mainForeground: () -> String?,
         onForegroundPackage: (String) -> Unit,
     ) =
-        synchronized(lock) {
+        synchronized(stateLock) {
             virtualDisplays[displayId] = VirtualDisplayHook(mainForeground, onForegroundPackage)
             lastVirtualPackage.remove(displayId)
+            attemptedUnmuted.remove(displayId)
+            displayGen[displayId] = ++nextVirtualGen
         }
 
     /** 虚拟屏休眠或释放后注销跨应用追踪。 */
-    fun unregisterVirtualDisplay(displayId: Int) =
-        synchronized(lock) {
+    fun unregisterVirtualDisplay(displayId: Int) = clearVirtualDisplayLocked(displayId)
+
+    private fun clearVirtualDisplayLocked(displayId: Int) =
+        synchronized(stateLock) {
             virtualDisplays.remove(displayId)
             lastVirtualPackage.remove(displayId)
+            attemptedUnmuted.remove(displayId)
+            displayGen.remove(displayId)
+        }
+
+    private fun clearVirtualPackageLocked(packageName: String) =
+        synchronized(stateLock) {
+            lastVirtualPackage.entries.removeAll { it.value == packageName }
+            attemptedUnmuted.values.forEach { it.remove(packageName) }
+            attemptedUnmuted.entries.removeAll { it.value.isEmpty() }
         }
 
     /**
      * 无障碍服务看到 [packageName] 的窗口出现在 [displayId] 上：
      * - 主屏（[mainDisplay]）：若是已禁音频焦点的包，另起线程改回去（用户自己在主屏打开了它）；
-     * - 活跃虚拟屏：若是跨应用跳出的新有效包，另起线程自动补静音并回调刷新顶层应用名。 可以在界面线程上调用，未命中热路径不做任何分配或起线程。
+     * - 活跃虚拟屏：按 `(displayId, packageName)` 跟踪已尝试状态与单调序号 `gen`，避免主屏前台同包时反复起线程， 同时在临时 `appops`
+     *   失败时清理重试标记，且仅当 `gen` 仍为当前值时刷新顶层应用名。
      */
     fun onWindowShown(packageName: String?, displayId: Int, mainDisplay: () -> Int) {
         if (packageName == null) return
@@ -157,18 +185,48 @@ internal class AudioFocusGuard(
             thread(name = "zeta-audio-focus", isDaemon = true) { movedToMain(packageName) }
             return
         }
-        val hook = virtualDisplays[displayId] ?: return
         if (!validPackage(packageName) || packageName in VIRTUAL_IGNORED_PACKAGES) return
-        val prev = lastVirtualPackage.put(displayId, packageName)
-        if (prev == packageName) return
-        thread(name = "zeta-audio-focus", isDaemon = true) {
-            val active =
-                synchronized(lock) {
-                    if (virtualDisplays[displayId] !== hook) return@synchronized false
-                    muteLocked(packageName, displayId, hook.mainForeground)
-                    true
+        val (hook, gen) =
+            synchronized(stateLock) {
+                val activeHook = virtualDisplays[displayId] ?: return
+                val prev = lastVirtualPackage[displayId]
+                if (prev == packageName) {
+                    if (
+                        packageName in mutedNow ||
+                            packageName in attemptedUnmuted[displayId].orEmpty()
+                    ) {
+                        return
+                    }
+                } else {
+                    lastVirtualPackage[displayId] = packageName
+                    attemptedUnmuted.remove(displayId)
                 }
-            if (active) hook.onForegroundPackage(packageName)
+                attemptedUnmuted.getOrPut(displayId, ::HashSet) += packageName
+                val currentGen = ++nextVirtualGen
+                displayGen[displayId] = currentGen
+                activeHook to currentGen
+            }
+        thread(name = "zeta-audio-focus", isDaemon = true) {
+            val notify =
+                synchronized(lock) {
+                    val stillActive =
+                        synchronized(stateLock) { virtualDisplays[displayId] === hook }
+                    if (!stillActive) return@synchronized false
+                    val outcome = muteAttemptLocked(packageName, displayId, hook.mainForeground)
+                    synchronized(stateLock) {
+                        if (
+                            outcome == MuteOutcome.TRANSIENT_FAILURE &&
+                                lastVirtualPackage[displayId] == packageName
+                        ) {
+                            attemptedUnmuted[displayId]?.remove(packageName)
+                            if (attemptedUnmuted[displayId]?.isEmpty() == true) {
+                                attemptedUnmuted.remove(displayId)
+                            }
+                        }
+                        virtualDisplays[displayId] === hook && displayGen[displayId] == gen
+                    }
+                }
+            if (notify) hook.onForegroundPackage(packageName)
         }
     }
 

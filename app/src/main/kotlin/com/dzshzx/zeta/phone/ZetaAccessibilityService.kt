@@ -49,8 +49,7 @@ import kotlin.math.abs
 class ZetaAccessibilityService : AccessibilityService() {
     private val main = Handler(Looper.getMainLooper())
     private val executor = Executors.newSingleThreadExecutor()
-    private val expandMaskTask = Runnable { applyEventMask(active = true) }
-    private val collapseMaskTask = Runnable { applyEventMask(active = false) }
+    private val syncMaskTask = Runnable { applyEventMask(active = UiSettleTracker.isMaskExpanded) }
     private val lockListener =
         object : ScreenLock.Listener {
             override fun onLockedChanged(locked: Boolean) {
@@ -66,10 +65,9 @@ class ZetaAccessibilityService : AccessibilityService() {
         instance = this
         UiSettleTracker.onConnected(
             packageName = packageName,
-            applyMask = { active ->
-                main.removeCallbacks(expandMaskTask)
-                main.removeCallbacks(collapseMaskTask)
-                main.post(if (active) expandMaskTask else collapseMaskTask)
+            applyMask = { _ ->
+                main.removeCallbacks(syncMaskTask)
+                main.post(syncMaskTask)
             },
             scheduleIdle = { delayMs, task -> main.postDelayed(task, delayMs) },
             cancelIdle = { task -> main.removeCallbacks(task) },
@@ -106,8 +104,7 @@ class ZetaAccessibilityService : AccessibilityService() {
     private fun detachOverlays() {
         if (instance !== this) return
         instance = null
-        main.removeCallbacks(expandMaskTask)
-        main.removeCallbacks(collapseMaskTask)
+        main.removeCallbacks(syncMaskTask)
         UiSettleTracker.onDisconnected()
         OverlayHost.detach()
         EdgeGlowHost.detach()
@@ -173,8 +170,8 @@ class ZetaAccessibilityService : AccessibilityService() {
                 displayId = displayId,
                 packageName = pkg,
                 bounds = bounds,
-                deltaX = event.scrollDeltaX,
-                deltaY = event.scrollDeltaY,
+                deltaX = ScrollCheck.normalizeDelta(event.scrollDeltaX),
+                deltaY = ScrollCheck.normalizeDelta(event.scrollDeltaY),
             )
         }
 

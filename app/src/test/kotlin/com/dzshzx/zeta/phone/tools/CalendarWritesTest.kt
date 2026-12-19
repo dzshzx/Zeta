@@ -372,5 +372,51 @@ class CalendarWritesTest {
                 zone,
             )
         }
+        for (badCalId in
+            listOf(
+                JsonPrimitive("abc"),
+                JsonPrimitive(0),
+                JsonPrimitive(-3),
+                JsonPrimitive(true),
+            )) {
+            val badPayload = buildJsonObject {
+                put(
+                    "items",
+                    JsonArray(
+                        listOf(
+                            buildJsonObject {
+                                put("title", "日程")
+                                put("start", "2026-11-20T09:00")
+                                put("calendar_id", badCalId)
+                            },
+                        ),
+                    ),
+                )
+            }
+            assertThrows(BadInput::class.java) {
+                CalendarWrites.parseBatchItems(badPayload, 1L, zone)
+            }
+        }
+        val nullCalPayload = buildJsonObject {
+            put(
+                "items",
+                JsonArray(
+                    listOf(
+                        buildJsonObject {
+                            put("title", "日程")
+                            put("start", "2026-11-20T09:00")
+                            put("calendar_id", JsonNull)
+                        },
+                    ),
+                ),
+            )
+        }
+        assertEquals(
+            1L,
+            CalendarWrites.parseBatchItems(nullCalPayload, 1L, zone)
+                .single()
+                .values
+                .long("calendar_id"),
+        )
     }
 }
