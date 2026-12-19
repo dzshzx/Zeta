@@ -47,28 +47,15 @@ func TestCallUint64(t *testing.T) {
 }
 
 func TestOpenRecordedSyncAndEcho(t *testing.T) {
-	lines := OpenRecorded(Call{Params: map[string]any{
-		"conv":    "w9",
-		"session": "s-custom",
-		"slot":    "fg",
-		"fence":   uint64(4),
-	}})
-	if len(lines) != 2 {
-		t.Fatalf("冷开历史期望 2 帧，实际 %d", len(lines))
+	type stateFrame struct {
+		Type       string `json:"type"`
+		Conv       string `json:"conv"`
+		Session    string `json:"session"`
+		Earlier    int    `json:"earlier"`
+		ItemsSync  string `json:"items_sync"`
+		ItemsEpoch string `json:"items_epoch"`
 	}
-	var st struct {
-		Type    string `json:"type"`
-		Conv    string `json:"conv"`
-		Session string `json:"session"`
-		Earlier int    `json:"earlier"`
-	}
-	if err := json.Unmarshal([]byte(lines[0]), &st); err != nil {
-		t.Fatal(err)
-	}
-	if st.Type != "conv.state" || st.Conv != "w9" || st.Session != "s-custom" {
-		t.Fatalf("conv.state 回显不对：%+v", st)
-	}
-	var it struct {
+	type itemsFrame struct {
 		Type       string            `json:"type"`
 		Conv       string            `json:"conv"`
 		Slot       string            `json:"slot"`
@@ -78,9 +65,29 @@ func TestOpenRecordedSyncAndEcho(t *testing.T) {
 		PrevDigest string            `json:"prev_digest"`
 		Items      []json.RawMessage `json:"items"`
 	}
-	if err := json.Unmarshal([]byte(lines[1]), &it); err != nil {
-		t.Fatal(err)
+	decode := func(line string, dst any) {
+		t.Helper()
+		if err := json.Unmarshal([]byte(line), dst); err != nil {
+			t.Fatal(err)
+		}
 	}
+
+	lines := OpenRecorded(Call{Params: map[string]any{
+		"conv":    "w9",
+		"session": "s-custom",
+		"slot":    "fg",
+		"fence":   uint64(4),
+	}})
+	if len(lines) != 2 {
+		t.Fatalf("冷开历史期望 2 帧，实际 %d", len(lines))
+	}
+	var st stateFrame
+	decode(lines[0], &st)
+	if st.Type != "conv.state" || st.Conv != "w9" || st.Session != "s-custom" {
+		t.Fatalf("conv.state 回显不对：%+v", st)
+	}
+	var it itemsFrame
+	decode(lines[1], &it)
 	if it.Type != "conv.items" || it.Conv != "w9" || it.Slot != "fg" || it.Fence != 4 || len(it.Items) == 0 {
 		t.Fatalf("conv.items 回显不对：%+v (items=%d)", it, len(it.Items))
 	}
@@ -102,15 +109,8 @@ func TestOpenRecordedSyncAndEcho(t *testing.T) {
 	if len(unchanged) != 1 {
 		t.Fatalf("游标匹配时应跳过 conv.items，实际返回 %d 帧", len(unchanged))
 	}
-	var st2 struct {
-		Conv       string `json:"conv"`
-		Session    string `json:"session"`
-		ItemsSync  string `json:"items_sync"`
-		ItemsEpoch string `json:"items_epoch"`
-	}
-	if err := json.Unmarshal([]byte(unchanged[0]), &st2); err != nil {
-		t.Fatal(err)
-	}
+	var st2 stateFrame
+	decode(unchanged[0], &st2)
 	if st2.Conv != "w10" || st2.Session != "s-custom" || st2.ItemsSync != "unchanged" || st2.ItemsEpoch != it.Epoch {
 		t.Fatalf("unchanged 状态不对：%+v", st2)
 	}
@@ -121,9 +121,7 @@ func TestOpenRecordedSyncAndEcho(t *testing.T) {
 		t.Fatalf("新对话期望 2 帧，实际 %d", len(bg))
 	}
 	var bgItems map[string]any
-	if err := json.Unmarshal([]byte(bg[1]), &bgItems); err != nil {
-		t.Fatal(err)
-	}
+	decode(bg[1], &bgItems)
 	if _, ok := bgItems["slot"]; ok {
 		t.Fatalf("后台打开不应带 slot：%s", bg[1])
 	}
@@ -131,36 +129,24 @@ func TestOpenRecordedSyncAndEcho(t *testing.T) {
 		t.Fatalf("后台打开不应带 fence：%s", bg[1])
 	}
 
-	// RecordedOpen("open", c) 即使带 session 也保持空条目，但正确回显 session、slot 与 fence
-	emptyExisting := RecordedOpen("open", Call{Params: map[string]any{
+	// OpenEmpty 即使带 session 也保持空条目，但正确回显 session、slot 与 fence
+	emptyExisting := OpenEmpty(Call{Params: map[string]any{
 		"conv":    "w12",
 		"session": "s-empty",
 		"slot":    "fg",
 		"fence":   uint64(6),
 	}})
 	if len(emptyExisting) != 2 {
-		t.Fatalf("RecordedOpen(open) 期望 2 帧，实际 %d", len(emptyExisting))
+		t.Fatalf("OpenEmpty 期望 2 帧，实际 %d", len(emptyExisting))
 	}
-	var emptySt struct {
-		Conv    string `json:"conv"`
-		Session string `json:"session"`
-	}
-	if err := json.Unmarshal([]byte(emptyExisting[0]), &emptySt); err != nil {
-		t.Fatal(err)
-	}
+	var emptySt stateFrame
+	decode(emptyExisting[0], &emptySt)
 	if emptySt.Conv != "w12" || emptySt.Session != "s-empty" {
-		t.Fatalf("RecordedOpen(open) conv.state 回显不对：%+v", emptySt)
+		t.Fatalf("OpenEmpty conv.state 回显不对：%+v", emptySt)
 	}
-	var emptyIt struct {
-		Conv  string            `json:"conv"`
-		Slot  string            `json:"slot"`
-		Fence uint64            `json:"fence"`
-		Items []json.RawMessage `json:"items"`
-	}
-	if err := json.Unmarshal([]byte(emptyExisting[1]), &emptyIt); err != nil {
-		t.Fatal(err)
-	}
+	var emptyIt itemsFrame
+	decode(emptyExisting[1], &emptyIt)
 	if emptyIt.Conv != "w12" || emptyIt.Slot != "fg" || emptyIt.Fence != 6 || len(emptyIt.Items) != 0 {
-		t.Fatalf("RecordedOpen(open) conv.items 回显不对：%+v", emptyIt)
+		t.Fatalf("OpenEmpty conv.items 回显不对：%+v", emptyIt)
 	}
 }

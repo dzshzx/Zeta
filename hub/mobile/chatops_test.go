@@ -18,9 +18,7 @@ func openChat(t *testing.T, answer func(hubtest.Call) (json.RawMessage, error)) 
 		l.Connect()
 		l.OnCall(func(x hubtest.Call) (json.RawMessage, error) {
 			if x.Method == "conv.open" {
-				for _, line := range hubtest.RecordedOpen("open", x) {
-					l.Push(line)
-				}
+				l.PushAll(hubtest.OpenEmpty(x))
 				return nil, nil
 			}
 			if answer != nil {

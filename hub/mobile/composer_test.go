@@ -60,9 +60,7 @@ func openComposer(t *testing.T, dir string) *composerChat {
 				x.mu.Lock()
 				x.conv = call.Conv()
 				x.mu.Unlock()
-				for _, line := range hubtest.RecordedOpen("open", call) {
-					l.Push(line)
-				}
+				l.PushAll(hubtest.OpenEmpty(call))
 			case "config.models.read":
 				return json.RawMessage(`{"relay":"","model":"","models":[]}`), nil
 			case "conv.take_recalled":

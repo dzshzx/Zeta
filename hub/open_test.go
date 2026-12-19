@@ -50,9 +50,7 @@ func TestSharedDeadConnFailureDoesNotStrandOtherOpening(t *testing.T) {
 				<-releaseB
 				return nil, errors.New("和 zeta-helper serve 的连接已关闭")
 			default:
-				for _, line := range hubtest.RecordedOpen("open", c) {
-					l.Push(line)
-				}
+				l.PushAll(hubtest.OpenEmpty(c))
 				return nil, nil
 			}
 		})

@@ -19,9 +19,7 @@ func TestWorkflowsAndCrewFollowState(t *testing.T) {
 		l.Connect()
 		l.OnCall(func(req hubtest.Call) (json.RawMessage, error) {
 			if req.Method == "conv.open" {
-				for _, line := range hubtest.RecordedOpen("open", req) {
-					l.Push(line)
-				}
+				l.PushAll(hubtest.OpenEmpty(req))
 			}
 			return nil, nil
 		})
