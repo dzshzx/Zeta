@@ -45,5 +45,15 @@
       "value": "priority",
       "name": "Fast"
     }
-  ]
+  ],
+  "effort": {
+    "mode": "per_model",
+    "rows": [],
+    "inlineValue": "high",
+    "inlineLevels": [
+      "low",
+      "high"
+    ]
+  },
+  "rev": 8
 }

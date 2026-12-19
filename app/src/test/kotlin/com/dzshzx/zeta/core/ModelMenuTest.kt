@@ -78,29 +78,6 @@ internal val ReportedComposerModelMenu: ComposerModelMenu =
 
 class ModelMenuTest {
     @Test
-    fun effortConfigDecoderPreservesRowsAndInlineFields() {
-        val raw =
-            ZetaHubProtocol.parseObject(
-                """
-                {
-                  "mode": "fixed",
-                  "rows": [
-                    {"model": "claude-opus-5-5", "title": "Opus 5.5", "value": "", "levels": ["low", "medium", "high", "xhigh", "max"]},
-                    {"model": "claude-opus-4-6", "title": "Opus 4.6", "value": "high", "levels": ["low", "medium", "high", "xhigh", "max"]},
-                    {"model": "", "value": "", "levels": ["low", "medium", "high", "xhigh", "max"]}
-                  ]
-                }
-                """,
-            )
-        val decoded = HubConfigDecoder.decodeEffortConfig(raw)
-        assertEquals(
-            listOf("claude-opus-5-5", "claude-opus-4-6", ""),
-            decoded.rows.map { it.model },
-        )
-        assertEquals("high", decoded.rows[1].value)
-    }
-
-    @Test
     fun configDecoderPreservesFullHubModelChoices() {
         val raw =
             ZetaHubProtocol.parseObject(

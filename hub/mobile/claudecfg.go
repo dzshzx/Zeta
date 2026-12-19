@@ -3,6 +3,7 @@ package mobile
 import (
 	"cmp"
 	"context"
+	"sync"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -27,11 +28,49 @@ type setLocalParams struct {
 	AutoTitle      *bool  `json:"autoTitle"`
 }
 
-type effortConfigParams struct {
-	Backend  string           `json:"backend"`
-	Harness  string           `json:"harness"`
-	Defaults coreapi.Defaults `json:"defaults"`
+type setDefaultsParams struct {
+	backendParams
+	cfg.DefaultsPatch
 }
+
+// deviceDefaults 是读写默认配置的回包。Rev 在中枢内单调递增，按算出投影的先后编号：
+// 回包各走各的线程，先算的可能后到，界面端收到比手上小的就不采用。
+type deviceDefaults struct {
+	cfg.DeviceDefaults
+	Rev uint64 `json:"rev"`
+}
+
+type defaultsKey struct {
+	backend string
+	harness string
+}
+
+// defaultsCache 是一台设备上某个工具最近确认的默认配置，模型清单变了时拿它重算思考强度投影，不必让界面端把默认配置再传回来。
+// 除 write 外只在主线程读写。
+type defaultsCache struct {
+	remote  *hub.Remote
+	next    uint64
+	applied uint64
+	known   bool
+	value   coreapi.Defaults
+
+	// write 让同一工具的写入依次进行，回执的先后即落盘的先后
+	write sync.Mutex
+}
+
+// beginRead 给读取按发起顺序编号；期间有写入或后发的读取先确认时，以已确认的为准。
+func (s *defaultsCache) beginRead() func(coreapi.Defaults) coreapi.Defaults {
+	s.next++
+	version := s.next
+	return func(d coreapi.Defaults) coreapi.Defaults {
+		if s.applied < version {
+			s.applied, s.known, s.value = version, true, d
+		}
+		return s.value
+	}
+}
+
+func (s *defaultsCache) wrote(d coreapi.Defaults) { s.beginRead()(d) }
 
 // ModelChoice 是默认模型下拉的一项，复用 hub/chat.ModelChoice 保持跨端口径一致。
 type ModelChoice = chat.ModelChoice
@@ -43,6 +82,9 @@ type modelChoices struct {
 	OrchestratorModels []cfg.OrchestratorModel `json:"orchestratorModels,omitempty"`
 	// Speeds 是「默认速度」的选项（chat.DefaultSpeedChoices）；没有时不显示那一行
 	Speeds []chat.MenuChoice `json:"speeds,omitempty"`
+	// Effort 是按这份清单和已确认的默认配置算的思考强度投影，Rev 同 deviceDefaults.Rev；默认配置还没读到时没有这两项
+	Effort *cfg.EffortConfig `json:"effort,omitempty"`
+	Rev    uint64            `json:"rev,omitempty"`
 }
 
 func (c *Core) deviceCwd(backend string) (string, error) {
@@ -64,9 +106,11 @@ func (c *Core) claudeLocal(backend string) (claudeLocal, error) {
 
 func init() {
 	reading("claudecfg.local", func(c *Core, p backendParams) (any, error) { return c.claudeLocal(p.Backend) })
-	reading("claudecfg.effort", func(c *Core, p effortConfigParams) (any, error) { return c.effortConfig(p), nil })
 	blocking("claudecfg.defaults", func(c *Core, p backendParams) (any, error) {
 		return c.claudeDefaults(p.Backend, p.Harness)
+	})
+	blocking("claudecfg.setdefaults", func(c *Core, p setDefaultsParams) (any, error) {
+		return c.setClaudeDefaults(p)
 	})
 	blocking("claudecfg.setlocal", func(c *Core, p setLocalParams) (any, error) {
 		return c.setClaudeLocal(p)
@@ -91,11 +135,88 @@ func (c *Core) buildEffortConfig(backend, harness string, defaults coreapi.Defau
 	return cfg.BuildEffortConfig(info, source, models, defaults)
 }
 
-func (c *Core) effortConfig(p effortConfigParams) cfg.EffortConfig {
-	return c.buildEffortConfig(p.Backend, p.Harness, p.Defaults)
+// defaultsFor 取设备上某个工具在连接 r 下的默认配置缓存，换了连接就重来。仅在主线程调用。
+func (c *Core) defaultsFor(backend, harness string, r *hub.Remote) *defaultsCache {
+	k := defaultsKey{backend, harness}
+	s := c.defaults[k]
+	if s == nil || s.remote != r {
+		s = &defaultsCache{remote: r}
+		c.defaults[k] = s
+	}
+	return s
 }
 
-func (c *Core) claudeDefaults(backend, harness string) (cfg.DeviceDefaults, error) {
+// knownDefaults 返回最近确认的默认配置，没读到过时 ok 为假。仅在主线程调用。
+func (c *Core) knownDefaults(backend, harness string) (d coreapi.Defaults, ok bool) {
+	s := c.defaults[defaultsKey{backend, harness}]
+	if s == nil || !s.known || s.remote != c.hub.Remote(backend) {
+		return coreapi.Defaults{}, false
+	}
+	return s.value, true
+}
+
+func (c *Core) nextDefaultsRev() uint64 {
+	c.defaultsRev++
+	return c.defaultsRev
+}
+
+// projectDefaults 拼出默认配置 d 的回包。仅在主线程调用。
+func (c *Core) projectDefaults(backend, harness string, d coreapi.Defaults, cs sessionproto.CoreSettings) deviceDefaults {
+	return deviceDefaults{
+		DeviceDefaults: cfg.DeviceDefaults{
+			Defaults:     d,
+			Local:        cfg.ProjectLocal(cs, c.hub.AutoCompact(backend), c.hub.DefaultCwd(backend)),
+			CoreSettings: cs,
+			Effort:       c.buildEffortConfig(backend, harness, d),
+		},
+		Rev: c.nextDefaultsRev(),
+	}
+}
+
+func (c *Core) beginAutoCompactRead(backend, harness string, r *hub.Remote) func(*bool) *bool {
+	if !c.hub.Harness(backend, harness).Caps.AutoCompact {
+		return func(enabled *bool) *bool { return enabled }
+	}
+	return r.Settings.BeginAutoCompactRead()
+}
+
+func (c *Core) setClaudeDefaults(p setDefaultsParams) (deviceDefaults, error) {
+	r, err := c.remote(p.Backend)
+	if err != nil {
+		return deviceDefaults{}, err
+	}
+	h := sessionproto.NormalizeHarness(p.Harness)
+	var cache *defaultsCache
+	c.Do(func() { cache = c.defaultsFor(p.Backend, h, r) })
+	if cache == nil {
+		return deviceDefaults{}, errClosed
+	}
+	cache.write.Lock()
+	defer cache.write.Unlock()
+	var finishAuto func(*bool) *bool
+	c.Do(func() { finishAuto = c.beginAutoCompactRead(p.Backend, h, r) })
+	ctx, cancel := context.WithTimeout(context.Background(), coreTimeout)
+	defer cancel()
+	d, err := cfg.ApplyDefaults(ctx, r.CoreFor(h), p.DefaultsPatch)
+	if err != nil {
+		return deviceDefaults{}, err
+	}
+	var out deviceDefaults
+	c.Do(func() {
+		if !r.Settings.Valid() {
+			err = locales.Err(locales.MobileDeviceGone)
+			return
+		}
+		d.AutoCompactEnabled = finishAuto(d.AutoCompactEnabled)
+		cache.wrote(d)
+		c.hub.SetDefaultModel(p.Backend, h, r, d.Model)
+		cs, _ := c.hub.CoreSettings(p.Backend)
+		out = c.projectDefaults(p.Backend, h, d, cs)
+	})
+	return out, err
+}
+
+func (c *Core) claudeDefaults(backend, harness string) (deviceDefaults, error) {
 	var (
 		cwd string
 		err error
@@ -104,41 +225,41 @@ func (c *Core) claudeDefaults(backend, harness string) (cfg.DeviceDefaults, erro
 		cwd, err = c.deviceCwd(backend)
 	})
 	if err != nil {
-		return cfg.DeviceDefaults{}, err
+		return deviceDefaults{}, err
 	}
 	r, err := c.remote(backend)
 	if err != nil {
-		return cfg.DeviceDefaults{}, err
+		return deviceDefaults{}, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), coreTimeout)
 	defer cancel()
 	h := sessionproto.NormalizeHarness(harness)
-	var finishRead hub.FinishCoreSettings
-	var finishAuto func(*bool) *bool
+	var (
+		finishRead     hub.FinishCoreSettings
+		finishAuto     func(*bool) *bool
+		finishDefaults func(coreapi.Defaults) coreapi.Defaults
+	)
 	c.Do(func() {
 		finishRead = r.Settings.BeginRead()
-		if c.hub.Harness(backend, h).Caps.AutoCompact {
-			finishAuto = r.Settings.BeginAutoCompactRead()
-		}
+		finishAuto = c.beginAutoCompactRead(backend, h, r)
+		finishDefaults = c.defaultsFor(backend, h, r).beginRead()
 	})
 	dd, err := cfg.ReadDefaults(ctx, r.CoreFor(h), cwd)
 	if err != nil {
-		return cfg.DeviceDefaults{}, err
+		return deviceDefaults{}, err
 	}
+	var out deviceDefaults
 	c.Do(func() {
-		var valid bool
-		dd.CoreSettings, valid = finishRead(dd.CoreSettings)
+		cs, valid := finishRead(dd.CoreSettings)
 		if !valid {
 			err = locales.Err(locales.MobileDeviceGone)
 			return
 		}
-		if finishAuto != nil {
-			dd.Defaults.AutoCompactEnabled = finishAuto(dd.Defaults.AutoCompactEnabled)
-		}
-		dd.Local = cfg.ProjectLocal(dd.CoreSettings, c.hub.AutoCompact(backend), c.hub.DefaultCwd(backend))
-		dd.Effort = c.buildEffortConfig(backend, h, dd.Defaults)
+		d := finishDefaults(dd.Defaults)
+		d.AutoCompactEnabled = finishAuto(dd.Defaults.AutoCompactEnabled)
+		out = c.projectDefaults(backend, h, d, cs)
 	})
-	return dd, err
+	return out, err
 }
 
 func (c *Core) setClaudeLocal(p setLocalParams) (claudeLocal, error) {
@@ -216,10 +337,14 @@ func (c *Core) modelChoices(backend, harness string) (modelChoices, error) {
 		if source == cfg.ModelSourceUnknown {
 			return unknown
 		}
-		return modelChoices{
+		out := modelChoices{
 			Source: source, Models: models, OrchestratorModels: cfg.OrchestratorModels(models),
 			AgentModels: cfg.AgentModels(c.hub.Harness(backend, h), models), Speeds: chat.DefaultSpeedChoices(models),
 		}
+		if d, ok := c.knownDefaults(backend, h); ok {
+			out.Effort, out.Rev = new(c.buildEffortConfig(backend, h, d)), c.nextDefaultsRev()
+		}
+		return out
 	}
 	c.Do(func() {
 		if !s.Available() {

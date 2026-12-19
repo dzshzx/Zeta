@@ -22,8 +22,6 @@ import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.EffortLevels
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.claude.ClaudeDefaults
-import com.dzshzx.zeta.core.hub.HubEffortConfig
 import com.dzshzx.zeta.core.hub.HubModelChoice
 import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
@@ -121,37 +119,6 @@ private fun AssistantConversationGroup(
     LaunchedEffect(backend, effectiveHarness) {
         if (backend != null) deviceSettings.ensureClaudeDefaults(backend, effectiveHarness)
     }
-    val caps = Harnesses.desc(effectiveHarness).caps
-    val defaults = backend?.let { deviceSettings.claudeDefaults(it, effectiveHarness) }
-    val choices = backend?.let { deviceSettings.modelChoices(it, effectiveHarness) }
-    val activeModel = model ?: defaults?.model?.takeUnless { it == Conversation.DEFAULT_MODEL }
-    val projectedEffort by
-        produceState<HubEffortConfig?>(
-            initialValue = null,
-            backend,
-            effectiveHarness,
-            activeModel,
-            choices,
-            caps.effortPerModel,
-        ) {
-            value =
-                if (backend != null && caps.effortPerModel) {
-                    withContext(Dispatchers.IO) {
-                        deviceSettings.fetchEffortConfigOrNull(
-                            backend,
-                            effectiveHarness,
-                            ClaudeDefaults(
-                                model = activeModel,
-                                permissionMode = null,
-                                efforts = emptyMap(),
-                                effort = null,
-                            ),
-                        )
-                    }
-                } else {
-                    null
-                }
-        }
     val allowedEfforts =
         if (backend != null) {
             assistantAllowedEfforts(
@@ -159,7 +126,6 @@ private fun AssistantConversationGroup(
                 backend,
                 effectiveHarness,
                 model,
-                projectedEffort,
             )
         } else {
             null
@@ -238,13 +204,9 @@ internal fun assistantAllowedEfforts(
     backend: String,
     effectiveHarness: String,
     model: String?,
-    projected: HubEffortConfig? = null,
 ): List<String>? {
     val caps = Harnesses.desc(effectiveHarness).caps
     if (!caps.effortPerModel) return null
-    if (projected != null && projected.mode == "per_model") {
-        return projected.inlineLevels
-    }
     val active =
         model
             ?: deviceSettings.claudeDefaults(backend, effectiveHarness)?.model?.takeUnless {

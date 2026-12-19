@@ -8,11 +8,12 @@ import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.HarnessField
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.claude.ClaudeConfigCore
+import com.dzshzx.zeta.core.ServeError
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
 import com.dzshzx.zeta.core.effortChoices
 import com.dzshzx.zeta.core.effortLabel
 import com.dzshzx.zeta.core.formatTokens
+import com.dzshzx.zeta.core.hub.HubDefaultsChange
 import com.dzshzx.zeta.core.hub.HubEffortConfig
 import com.dzshzx.zeta.core.hub.HubEffortRow
 import com.dzshzx.zeta.core.hub.HubModelChoices
@@ -22,6 +23,7 @@ import com.dzshzx.zeta.ui.chat.permissionModeLabel
 import com.dzshzx.zeta.ui.chat.permissionModesOf
 import com.dzshzx.zeta.ui.chat.toolPermissionsOf
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
+import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.ErrorRow
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
@@ -30,7 +32,6 @@ import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
 import com.dzshzx.zeta.ui.components.miuix.ValuePickerRow
 import com.dzshzx.zeta.ui.setup.problem
-import com.dzshzx.zeta.ui.setup.rememberConfigClient
 import com.dzshzx.zeta.ui.setup.runConfig
 
 private fun notReadFor(harness: String): String =
@@ -56,48 +57,25 @@ internal fun effortFooter(waiting: Boolean, harness: String): String {
 private fun rememberDefaultsWriter(
     backend: String,
     harness: String = Harnesses.DEFAULT,
-): (ClaudeConfigCore.() -> ClaudeDefaults) -> Unit {
+): (HubDefaultsChange) -> Unit {
     val deviceSettings = LocalDeviceSettings.current
-    val client = rememberConfigClient(backend, harness)
+    val config = LocalHubBridge.current?.config
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     return { change ->
         val epoch = deviceSettings.modelEpoch(backend, harness)
-        val choicesGenAtStart = deviceSettings.choicesGen(backend, harness)
-        val prevDefaults = deviceSettings.claudeDefaults(backend, harness)
         scope.runConfig(
             {
-                val updated = client.change()
-                val effortInputsUnchanged =
-                    prevDefaults != null &&
-                        prevDefaults.model == updated.model &&
-                        prevDefaults.effort == updated.effort &&
-                        prevDefaults.efforts == updated.efforts
-                val effort =
-                    if (effortInputsUnchanged) {
-                        null
-                    } else {
-                        deviceSettings.fetchEffortConfigOrNull(backend, harness, updated)
-                    }
-                Triple(updated, effort, effortInputsUnchanged)
+                val ops = config ?: throw ServeError(Strings.coreNotConnected())
+                ops.setDefaults(backend, harness, change)
             },
         ) { result ->
             result
-                .onSuccess { (updated, effort, effortInputsUnchanged) ->
-                    if (
-                        deviceSettings.isCurrentModelEpoch(backend, epoch, harness) &&
-                            backend in deviceSettings.backends
-                    ) {
-                        val choicesUnchanged =
-                            deviceSettings.choicesGen(backend, harness) == choicesGenAtStart
-                        deviceSettings.updateClaudeDefaults(
-                            backend,
-                            updated,
-                            harness,
-                            effortConfig = effort.takeIf { choicesUnchanged },
-                            preserveEffort = effortInputsUnchanged && choicesUnchanged,
-                        )
-                    } else if (backend in deviceSettings.backends) {
+                .onSuccess { updated ->
+                    if (backend !in deviceSettings.backends) return@onSuccess
+                    if (deviceSettings.isCurrentModelEpoch(backend, epoch, harness)) {
+                        deviceSettings.acceptDefaults(backend, harness, updated)
+                    } else {
                         deviceSettings.refreshClaudeDefaults(backend, harness)
                     }
                 }
@@ -133,7 +111,7 @@ internal fun DefaultModelPreference(
         enabled = !unavailable,
     ) { value ->
         if (deviceSettings.modelChoiceSelectable(backend, value, harness)) {
-            write { setDefaultModel(value) }
+            write(HubDefaultsChange.Model(value))
         }
     }
 }
@@ -155,7 +133,7 @@ internal fun PerModelEffortPreference(
         followLabel = if (clearable) harnessFollowLabel(harness) else null,
     ) { picked ->
         if (clearable || picked != null) {
-            write { setDefaultEffort(null, picked) }
+            write(HubDefaultsChange.Effort(null, picked))
         }
     }
 }
@@ -172,7 +150,7 @@ internal fun DefaultSpeedPreference(backend: String, harness: String) {
         unknown = { it.replaceFirstChar(Char::uppercase) },
         followLabel = null,
     ) { value ->
-        value?.let { write { setDefaultSpeed(it) } }
+        value?.let { write(HubDefaultsChange.Speed(it)) }
     }
 }
 
@@ -234,7 +212,7 @@ internal fun AutoCompactLimitPreference(
             },
     ) { value ->
         if (value != current) {
-            write { setAutoCompactLimit(value?.toInt()) }
+            write(HubDefaultsChange.AutoCompactLimit(value?.toInt()))
         }
     }
 }
@@ -260,7 +238,7 @@ internal fun AutoCompactLimitScopePreference(
         summary = if (canPick) null else pendingSummary,
         enabled = canPick,
     ) { value ->
-        write { setAutoCompactScope(value.orEmpty()) }
+        write(HubDefaultsChange.AutoCompactScope(value.orEmpty()))
     }
 }
 
@@ -287,7 +265,7 @@ internal fun CompactWindowPreference(
         enabled = canPick,
     ) { tokens ->
         if (tokens == null || tokens >= (defaults?.compactWindowMin ?: 0L))
-            write { setCompactWindow(tokens) }
+            write(HubDefaultsChange.CompactWindow(tokens))
     }
 }
 
@@ -307,7 +285,7 @@ internal fun DefaultPermissionModePreference(
         unknown = ::permissionModeLabel,
         followLabel = null,
     ) { value ->
-        value?.let { mode -> write { setDefaultPermissionMode(mode) } }
+        value?.let { mode -> write(HubDefaultsChange.PermissionMode(mode)) }
     }
 }
 
@@ -322,7 +300,7 @@ internal fun PermissionFieldPreference(backend: String, harness: String, field: 
         unknown = field::unlistedLabel,
         followLabel = null,
     ) { value ->
-        value?.let { write { setPermissionField(field.key, it) } }
+        value?.let { write(HubDefaultsChange.PermissionField(field.key, it)) }
     }
 }
 
@@ -340,7 +318,7 @@ internal fun DefaultToolPermissionPreference(
         value = defaults?.toolPermission,
         followLabel = null,
     ) { value ->
-        value?.let { write { setDefaultToolPermission(it) } }
+        value?.let { write(HubDefaultsChange.ToolPermission(it)) }
     }
 }
 
@@ -351,12 +329,10 @@ internal fun DefaultEffortEntry(
     onOpen: () -> Unit,
 ) {
     val deviceSettings = LocalDeviceSettings.current
-    val defaults = deviceSettings.claudeDefaults(backend, harness) ?: return
-    val choices = deviceSettings.modelChoices(backend, harness)
-    val effortConfig = deviceSettings.effortConfig(backend, harness)
+    val effortConfig = deviceSettings.effortConfig(backend, harness) ?: return
     ValuePickerRow(
         Strings.settingsDefaultsEffort(),
-        effortSummary(defaults, choices, harness, effortConfig),
+        effortSummary(effortConfig, harness),
         onOpen,
     )
 }
@@ -370,41 +346,19 @@ internal fun DefaultEffortScreen(
 ) {
     val deviceSettings = LocalDeviceSettings.current
     val write = rememberDefaultsWriter(backend, harness)
-    val defaults = deviceSettings.claudeDefaults(backend, harness)
     val effortConfig = deviceSettings.effortConfig(backend, harness)
-    val effortError = deviceSettings.effortConfigError(backend, harness)
-    val choices = deviceSettings.modelChoices(backend, harness)
-    val waiting = choices.isUnknown
+    val waiting = deviceSettings.modelChoices(backend, harness).isUnknown
     val usable = deviceSettings.usable(backend)
-    LaunchedEffect(deviceSettings, backend, harness, usable, defaults) {
-        if (usable) {
-            deviceSettings.ensureModelChoices(backend, harness)
-            deviceSettings.ensureEffortConfig(backend, harness)
-        }
+    LaunchedEffect(deviceSettings, backend, harness, usable) {
+        if (usable) deviceSettings.ensureModelChoices(backend, harness)
     }
     MiuixPage(title = Strings.settingsDefaultsEffort(), onBack = onBack) {
         item(key = "efforts") {
             PreferenceGroup(footer = effortFooter(waiting, harness)) {
-                when {
-                    defaults == null -> item { DefaultsGroupPending(backend, harness, problem) }
-                    effortConfig != null ->
-                        effortItems(
-                            effortConfig.rows,
-                            harnessFollowLabel(harness),
-                            write,
-                        )
-                    effortError != null ->
-                        item {
-                            ErrorRow(
-                                title = notReadFor(harness),
-                                summary = effortError,
-                                onRetry = { deviceSettings.retryEffortConfig(backend, harness) },
-                            )
-                        }
-                    else ->
-                        item {
-                            LoadingRow(Strings.settingsDefaultsReading(Harnesses.title(harness)))
-                        }
+                if (effortConfig == null) {
+                    item { DefaultsGroupPending(backend, harness, problem) }
+                } else {
+                    effortItems(effortConfig.rows, harnessFollowLabel(harness), write)
                 }
             }
         }
@@ -414,7 +368,7 @@ internal fun DefaultEffortScreen(
 private fun PreferenceGroupScope.effortItems(
     rows: List<HubEffortRow>,
     followLabel: String,
-    write: (ClaudeConfigCore.() -> ClaudeDefaults) -> Unit,
+    write: (HubDefaultsChange) -> Unit,
 ) {
     for (row in rows) {
         item {
@@ -426,46 +380,25 @@ private fun PreferenceGroupScope.effortItems(
                 unknown = { effortLabel(it) ?: it },
                 followLabel = followLabel,
             ) { level ->
-                write { setDefaultEffort(row.model.ifEmpty { null }, level) }
+                write(HubDefaultsChange.Effort(row.model, level))
             }
         }
     }
 }
 
-internal fun effortSummary(
-    defaults: ClaudeDefaults,
-    choices: HubModelChoices,
-    harness: String,
-    effortConfig: HubEffortConfig? = null,
-): String {
-    val perModel: List<String>
-    val rest: String?
-    if (effortConfig != null) {
-        perModel =
-            effortConfig.rows
-                .filter { it.model.isNotEmpty() && it.value.isNotEmpty() }
-                .map { row ->
-                    Strings.settingsDefaultsModelEffort(
-                        row.title,
-                        effortLabel(row.value) ?: row.value,
-                    )
-                }
-        rest =
-            effortConfig.rows
-                .firstOrNull { it.model.isEmpty() }
-                ?.value
-                ?.ifEmpty { null }
-                ?.let { effortLabel(it) ?: it }
-    } else {
-        perModel =
-            defaults.efforts.map { (model, level) ->
-                Strings.settingsDefaultsModelEffort(
-                    choices.idName(model),
-                    effortLabel(level) ?: level,
-                )
+internal fun effortSummary(effortConfig: HubEffortConfig, harness: String): String {
+    val perModel =
+        effortConfig.rows
+            .filter { it.model.isNotEmpty() && it.value.isNotEmpty() }
+            .map { row ->
+                Strings.settingsDefaultsModelEffort(row.title, effortLabel(row.value) ?: row.value)
             }
-        rest = defaults.effort?.let { effortLabel(it) ?: it }
-    }
+    val rest =
+        effortConfig.rows
+            .firstOrNull { it.model.isEmpty() }
+            ?.value
+            ?.ifEmpty { null }
+            ?.let { effortLabel(it) ?: it }
     return when {
         perModel.isEmpty() -> rest ?: Strings.settingsDefaultsEffortUnset(Harnesses.title(harness))
         rest == null -> perModel.joinToString(Strings.settingsDefaultsCommaSeparator())

@@ -5,7 +5,6 @@ import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.ServeError
 import com.dzshzx.zeta.core.SettingsWriteGenerations
 import com.dzshzx.zeta.core.callCore
-import com.dzshzx.zeta.core.claude.ClaudeDefaults
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.hub.wire.ClaudeLocalSetParamsWire
@@ -59,7 +58,7 @@ internal constructor(
         timeoutMs: Long,
     ): JsonElement? = readyClient().callCore(backend, method, params, timeoutMs)
 
-    fun fetchModels(backend: String, harness: String): HubModelChoices {
+    fun fetchModels(backend: String, harness: String): HubModelsReply {
         val normalized = Harnesses.normalize(harness)
         val client = readyClient()
         val params = buildJsonObject {
@@ -72,7 +71,7 @@ internal constructor(
             .getOrElse { err ->
                 throw ServeError(err.message ?: err.javaClass.simpleName)
             }
-        return HubConfigDecoder.decodeModels(result)
+        return HubConfigDecoder.decodeModelsReply(result)
     }
 
     fun fetchDeviceDefaults(backend: String, harness: String): HubDeviceDefaults {
@@ -91,21 +90,22 @@ internal constructor(
         return HubConfigDecoder.decodeDeviceDefaults(result)
     }
 
-    fun fetchEffortConfig(
+    /** 改一项新对话默认配置，返回写后的整份配置与思考强度投影。阻塞调用，出错抛 [ServeError]。 */
+    fun setDefaults(
         backend: String,
         harness: String,
-        defaults: ClaudeDefaults,
-    ): HubEffortConfig {
-        val normalized = Harnesses.normalize(harness)
+        change: HubDefaultsChange,
+    ): HubDeviceDefaults {
         val client = readyClient()
-        val params = HubConfigDecoder.encodeEffortConfigParams(backend, normalized, defaults)
+        val params =
+            HubConfigDecoder.encodeDefaultsChange(backend, Harnesses.normalize(harness), change)
         val result = runCatching {
-            client.call("claudecfg.effort", params, READ_WAIT_TIMEOUT_MS).jsonObject
+            client.call("claudecfg.setdefaults", params, MODELS_TIMEOUT_MS).jsonObject
         }
             .getOrElse { err ->
                 throw ServeError(err.message ?: err.javaClass.simpleName)
             }
-        return HubConfigDecoder.decodeEffortConfig(result)
+        return HubConfigDecoder.decodeDeviceDefaults(result)
     }
 
     fun refreshPrefs() {

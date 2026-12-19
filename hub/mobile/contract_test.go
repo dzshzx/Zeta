@@ -33,7 +33,7 @@ func TestRegisteredMethodsIncludesCoreProtocol(t *testing.T) {
 		"dirpicker.open", "dirpicker.go", "dirpicker.set", "dirpicker.confirm", "dirpicker.close", "device.setcwd",
 		"prefs", "prefs.set", "pins.list", "pins.import",
 		"composer.suggest", "composer.complete", "composer.settings_command",
-		"core", "sessions.lookup", "sessions.lookup_any", "claudecfg.defaults", "claudecfg.effort", "claudecfg.local", "claudecfg.setlocal", "claudecfg.models",
+		"core", "sessions.lookup", "sessions.lookup_any", "claudecfg.defaults", "claudecfg.setdefaults", "claudecfg.local", "claudecfg.setlocal", "claudecfg.models",
 		"watch", "swarm", "swarm.earlier", "agent_tree", "agent_tree.message",
 		"files.stat", "files.read", "files.download", "files.archive_ls", "files.archive_entry",
 		"speech.check", "speech.open", "speech.push", "speech.finish", "speech.cancel",
@@ -141,7 +141,7 @@ func TestJSONContractFixtures(t *testing.T) {
 			Button:  "结束",
 		}}, make: func() any { return new(ActionReply) }},
 		{file: "claudecfg_models.json", value: contractClaudeCfgModels(), make: func() any { return new(modelChoices) }},
-		{file: "claudecfg_defaults.json", value: contractClaudeCfgDefaults(), make: func() any { return new(cfg.DeviceDefaults) }},
+		{file: "claudecfg_defaults.json", value: contractClaudeCfgDefaults(), make: func() any { return new(deviceDefaults) }},
 		{file: "accounts.json", value: contractAccounts(), make: func() any { return new(Accounts) }},
 		{file: "dirpicker.json", value: contractDirPicker(), make: func() any { return new(DirPickerSnapshot) }},
 		{file: "speech_push.json", value: speech.Status{Text: "打开 Zeta 的设置", Level: 0.5, Stop: speech.StopSilence}, make: func() any { return new(speech.Status) }},
@@ -497,12 +497,17 @@ func contractClaudeCfgModels() modelChoices {
 			EffortLevels: []string{"low", "medium", "high"}, DefaultEffort: "high",
 		}},
 		Speeds: []chat.MenuChoice{{Value: "default", Name: "标准"}, {Value: "priority", Name: "Fast"}},
+		Effort: &cfg.EffortConfig{
+			Mode: sessionproto.EffortPerModel, Rows: []cfg.EffortRow{},
+			InlineValue: "high", InlineLevels: []string{"low", "high"},
+		},
+		Rev: 8,
 	}
 }
 
-func contractClaudeCfgDefaults() cfg.DeviceDefaults {
+func contractClaudeCfgDefaults() deviceDefaults {
 	autoCompact := true
-	return cfg.DeviceDefaults{
+	return deviceDefaults{Rev: 7, DeviceDefaults: cfg.DeviceDefaults{
 		Defaults: coreapi.Defaults{
 			Model: "opus", PermissionMode: "default",
 			Efforts:                    []coreapi.ModelEffort{{Model: "claude-opus-5-5", Level: "high"}},
@@ -530,7 +535,7 @@ func contractClaudeCfgDefaults() cfg.DeviceDefaults {
 			InlineLevels:    []string{"low", "medium", "high"},
 			InlineClearable: true,
 		},
-	}
+	}}
 }
 
 func contractAccounts() Accounts {

@@ -4,7 +4,6 @@ import android.app.Application
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
-import com.dzshzx.zeta.core.claude.ClaudeConfigCore
 import com.dzshzx.zeta.core.claude.parseAgySettings
 import com.dzshzx.zeta.core.hub.AddedHost
 import com.dzshzx.zeta.core.hub.HubBridge
@@ -23,7 +22,6 @@ import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.settings.choiceEntries
 import java.time.LocalTime
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
@@ -252,15 +250,6 @@ class AgySupportTest {
 
     @Test
     fun configAccountsLoginRelayAndSystemAgyProtocol() {
-        val calls = mutableListOf<Pair<String, JsonObject>>()
-        val cfg =
-            ClaudeConfigCore(Harnesses.AGY) { method, params, _ ->
-                calls += method to params
-                Json.parseToJsonElement("""{"model":"gemini-2.5-pro","permissionMode":"auto"}""")
-            }
-        assertEquals("gemini-2.5-pro", cfg.defaults().model)
-        assertEquals(Harnesses.AGY, calls.single().second.str("harness"))
-
         val geminiDraft = RelayDraft("gemini-key", "", "AIzaSyTestKey0001", "gemini-2.5-pro")
         assertNull(geminiDraft.problem(create = true, taken = emptySet(), harness = Harnesses.AGY))
         assertTrue(

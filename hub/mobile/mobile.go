@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -94,6 +95,9 @@ type Core struct {
 	awayDigest      uint64
 	awayDigestValid bool
 	accountsSeq     uint64
+
+	defaults    map[defaultsKey]*defaultsCache
+	defaultsRev uint64
 }
 
 type job struct {
@@ -164,6 +168,9 @@ func New(s *settings.Settings, p hub.Ports, changed func()) *Core {
 		probes:      map[string]probed{},
 		said:        map[string]saidHarnesses{},
 		modelTokens: map[string]*modelToken{},
+		defaults:    map[defaultsKey]*defaultsCache{},
+		// 界面端活得比中枢进程久：从当前时刻起编号，重启后的编号仍比它手上的大
+		defaultsRev: uint64(time.Now().UnixMilli()),
 		wake:        make(chan struct{}, 1),
 		loopDone:    make(chan struct{}),
 	}
@@ -184,6 +191,7 @@ func New(s *settings.Settings, p hub.Ports, changed func()) *Core {
 				delete(c.modelTokens, k)
 			}
 		}
+		maps.DeleteFunc(c.defaults, func(k defaultsKey, _ *defaultsCache) bool { return k.backend == id })
 	})
 	go c.loop()
 	return c
