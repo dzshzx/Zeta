@@ -2,6 +2,7 @@ package com.dzshzx.zeta.core
 
 import android.app.Activity
 import android.app.Application
+import android.app.KeyguardManager
 import android.content.Intent
 import android.os.PowerManager
 import androidx.test.core.app.ApplicationProvider
@@ -48,7 +49,6 @@ class ScreenOffThreeStateTest {
 
     private fun createHost(
         transport: HubTransport,
-        keyguardLocked: () -> Boolean,
         lockGraceMs: Long = HubHost.LOCK_GRACE_MS,
         acquireWakeLock: () -> (() -> Unit)? = { null },
     ): Pair<ZetaRuntime, HubHost> {
@@ -77,7 +77,6 @@ class ScreenOffThreeStateTest {
                     attachHubBridge = true,
                     startAndroidServices = true,
                     transportOverride = transport,
-                    isKeyguardLocked = keyguardLocked,
                     lockGraceMs = lockGraceMs,
                     acquireLockGraceWakeLock = acquireWakeLock,
                 )
@@ -88,14 +87,13 @@ class ScreenOffThreeStateTest {
 
     @Test
     fun lockedDisplayOnNeverOverwritesSilentOrWakesAgentService() {
-        var locked = false
         val transport = InMemoryHubTransport()
-        val (runtime, host) = createHost(transport = transport, keyguardLocked = { locked })
+        val (runtime, host) = createHost(transport = transport)
 
         val fg = Robolectric.buildActivity(Activity::class.java).create().start()
         flushMain(host)
 
-        locked = true
+        setKeyguardLocked(true)
         shadowOf(app.getSystemService(PowerManager::class.java)).setIsInteractive(false)
         app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
         fg.stop()
@@ -123,7 +121,7 @@ class ScreenOffThreeStateTest {
         )
         assertNull("LockedDisplayOn 不得拉活 AgentService", shadowOf(app).nextStartedService)
 
-        locked = false
+        setKeyguardLocked(false)
         app.sendBroadcast(Intent(Intent.ACTION_USER_PRESENT))
         flushMain(host)
 
@@ -138,14 +136,12 @@ class ScreenOffThreeStateTest {
 
     @Test
     fun lockGraceHoldsShortWakeLockOnlyForRemoteAndExpiresAt10s() {
-        var locked = false
         var wakeAcquireCount = 0
         var wakeReleaseCount = 0
         val transport = InMemoryHubTransport()
         val (runtime, host) =
             createHost(
                 transport = transport,
-                keyguardLocked = { locked },
                 lockGraceMs = 10_000L,
                 acquireWakeLock = {
                     wakeAcquireCount++
@@ -167,7 +163,7 @@ class ScreenOffThreeStateTest {
             )
         runtime.conversations.park(remote)
 
-        locked = true
+        setKeyguardLocked(true)
         shadowOf(app.getSystemService(PowerManager::class.java)).setIsInteractive(false)
         app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
         fg.stop()
@@ -197,10 +193,8 @@ class ScreenOffThreeStateTest {
      */
     @Test
     fun resumeWhileKeyguardStillReportedLockedRestoresPresenceWithoutUserPresent() {
-        var locked = false
         val transport = InMemoryHubTransport()
-        val (runtime, host) =
-            createHost(transport = transport, keyguardLocked = { locked }, lockGraceMs = 10_000L)
+        val (runtime, host) = createHost(transport = transport, lockGraceMs = 10_000L)
 
         val fg = Robolectric.buildActivity(Activity::class.java).create().start().resume()
         flushMain(host)
@@ -214,7 +208,7 @@ class ScreenOffThreeStateTest {
             ),
         )
 
-        locked = true
+        setKeyguardLocked(true)
         setScreenInteractive(false, Intent.ACTION_SCREEN_OFF)
         fg.pause().stop()
         flushMain(host)
@@ -253,16 +247,37 @@ class ScreenOffThreeStateTest {
         fg.pause().stop().destroy()
     }
 
+    /** 冻结过收不到 ACTION_USER_PRESENT、解锁后又没打开 Zeta：无障碍报窗口切换时也得退出静默，但仍算离开。 */
+    @Test
+    fun windowChangeAfterMissedUserPresentLeavesSilentWithoutForeground() {
+        val transport = InMemoryHubTransport()
+        val (runtime, host) = createHost(transport = transport)
+        setKeyguardLocked(true)
+        setScreenInteractive(false, Intent.ACTION_SCREEN_OFF)
+        setScreenInteractive(true, Intent.ACTION_SCREEN_ON)
+        flushMain(host)
+        assertEquals(
+            true,
+            transport.lastCall("away")?.params?.get("silent")?.jsonPrimitive?.booleanOrNull,
+        )
+
+        setKeyguardLocked(false)
+        ScreenLock.onWindowChanged()
+        flushMain(host)
+        val unlocked = transport.lastCall("away")
+        assertEquals(true, unlocked?.params?.get("away")?.jsonPrimitive?.booleanOrNull)
+        assertEquals(false, unlocked?.params?.get("silent")?.jsonPrimitive?.booleanOrNull)
+        assertFalse(runtime.conversations.foreground)
+    }
+
     @Test
     fun lockGraceCancelledOnEarlyUnlockAndSkippedWithoutRemote() {
-        var locked = false
         var wakeAcquireCount = 0
         var wakeReleaseCount = 0
         val transport = InMemoryHubTransport()
         val (runtime, host) =
             createHost(
                 transport = transport,
-                keyguardLocked = { locked },
                 lockGraceMs = 10_000L,
                 acquireWakeLock = {
                     wakeAcquireCount++
@@ -274,7 +289,7 @@ class ScreenOffThreeStateTest {
         flushMain(host)
         transport.clearCalls()
 
-        locked = true
+        setKeyguardLocked(true)
         shadowOf(app.getSystemService(PowerManager::class.java)).setIsInteractive(false)
         app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
         flushMain(host)
@@ -284,7 +299,7 @@ class ScreenOffThreeStateTest {
             transport.lastCall("away")?.params?.get("grace")?.jsonPrimitive?.booleanOrNull,
         )
 
-        locked = false
+        setKeyguardLocked(false)
         shadowOf(app.getSystemService(PowerManager::class.java)).setIsInteractive(true)
         app.sendBroadcast(Intent(Intent.ACTION_USER_PRESENT))
         flushMain(host)
@@ -300,7 +315,7 @@ class ScreenOffThreeStateTest {
         runtime.conversations.park(remote)
         transport.clearCalls()
 
-        locked = true
+        setKeyguardLocked(true)
         shadowOf(app.getSystemService(PowerManager::class.java)).setIsInteractive(false)
         app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
         flushMain(host)
@@ -308,7 +323,7 @@ class ScreenOffThreeStateTest {
         assertEquals(0, wakeReleaseCount)
 
         shadowOf(app.mainLooper).idleFor(Duration.ofMillis(3_000L))
-        locked = false
+        setKeyguardLocked(false)
         shadowOf(app.getSystemService(PowerManager::class.java)).setIsInteractive(true)
         app.sendBroadcast(Intent(Intent.ACTION_USER_PRESENT))
         flushMain(host)
@@ -477,6 +492,10 @@ class ScreenOffThreeStateTest {
         shadowOf(app.mainLooper).idle()
     }
 
+    private fun setKeyguardLocked(locked: Boolean) {
+        shadowOf(app.getSystemService(KeyguardManager::class.java)).setKeyguardLocked(locked)
+    }
+
     private fun setScreenInteractive(interactive: Boolean, action: String) {
         shadowOf(app.getSystemService(PowerManager::class.java)).setIsInteractive(interactive)
         app.sendBroadcast(Intent(action))
@@ -484,14 +503,12 @@ class ScreenOffThreeStateTest {
 
     @Test
     fun lockedScreenOffAgainDoesNotReenterGraceOrExtendExistingGrace() {
-        var locked = false
         var wakeAcquireCount = 0
         var wakeReleaseCount = 0
         val transport = InMemoryHubTransport()
         val (runtime, host) =
             createHost(
                 transport = transport,
-                keyguardLocked = { locked },
                 lockGraceMs = 10_000L,
                 acquireWakeLock = {
                     wakeAcquireCount++
@@ -512,7 +529,7 @@ class ScreenOffThreeStateTest {
         runtime.conversations.park(remote)
         transport.clearCalls()
 
-        locked = true
+        setKeyguardLocked(true)
         setScreenInteractive(false, Intent.ACTION_SCREEN_OFF)
         fg.stop()
         flushMain(host)
@@ -535,12 +552,12 @@ class ScreenOffThreeStateTest {
             },
         )
 
-        locked = false
+        setKeyguardLocked(false)
         setScreenInteractive(true, Intent.ACTION_USER_PRESENT)
         flushMain(host)
         transport.clearCalls()
 
-        locked = true
+        setKeyguardLocked(true)
         setScreenInteractive(false, Intent.ACTION_SCREEN_OFF)
         flushMain(host)
         assertEquals(2, wakeAcquireCount)

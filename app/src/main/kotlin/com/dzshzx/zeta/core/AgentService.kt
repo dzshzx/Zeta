@@ -280,7 +280,10 @@ class AgentService : Service() {
     private var lastShownLocked: Boolean? = null
     private val lockOwner = "${ScreenLock.OWNER_AGENT_SERVICE}:${nextOwnerId.incrementAndGet()}"
 
-    private val lockListener: (Boolean) -> Unit = { locked -> refreshForLockState(locked) }
+    private val lockListener =
+        object : ScreenLock.Listener {
+            override fun onLockedChanged(locked: Boolean) = refreshForLockState(locked)
+        }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -288,9 +291,7 @@ class AgentService : Service() {
         super.onCreate()
         instance = this
         Notifier.ensureChannels(this)
-        // 先按系统真值同步 ScreenLock，再订阅后续状态翻转，避免 onCreate 内误触 startForeground
-        ScreenLock.attach(this, lockOwner)
-        ScreenLock.addListener(lockListener)
+        ScreenLock.attach(this, lockOwner, lockListener)
     }
 
     private fun refreshForLockState(locked: Boolean) {
@@ -575,7 +576,6 @@ class AgentService : Service() {
     }
 
     override fun onDestroy() {
-        ScreenLock.removeListener(lockListener)
         ScreenLock.detach(lockOwner)
         // 只有当前仍是活跃实例时才清 starting：避免上一实例延迟到达的 onDestroy
         // 清掉新一轮 startForegroundService 设下的 starting，导致 onStartCommand 前被 stopService。
@@ -614,10 +614,7 @@ class AgentService : Service() {
          * 叫起过一次，[starting] 就一直是 true，后面的用例既叫不起服务也停不掉它。测试的 Application 每个用例开始时调用。
          */
         internal fun forgetState() {
-            instance?.let {
-                ScreenLock.removeListener(it.lockListener)
-                ScreenLock.detach(it.lockOwner)
-            }
+            instance?.let { ScreenLock.detach(it.lockOwner) }
             instance = null
             starting = false
             published = null
@@ -632,23 +629,14 @@ class AgentService : Service() {
             if (state == published) {
                 val service = instance ?: return
                 if (!state.active) return
-                val locked =
-                    ScreenLock.refresh(
-                        context,
-                        assumeUnlocked = ScreenLock.isMainActivityResumed(),
-                        interactive = interactive,
-                    )
+                val locked = ScreenLock.refresh(context, interactive)
                 service.refreshForLockState(locked)
                 return
             }
             published = state
             val locked =
                 if (instance != null && state.active) {
-                    ScreenLock.refresh(
-                        context,
-                        assumeUnlocked = ScreenLock.isMainActivityResumed(),
-                        interactive = interactive,
-                    )
+                    ScreenLock.refresh(context, interactive)
                 } else {
                     ScreenLock.locked.value
                 }

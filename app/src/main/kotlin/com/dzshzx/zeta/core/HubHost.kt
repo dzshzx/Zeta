@@ -2,7 +2,6 @@ package com.dzshzx.zeta.core
 
 import android.app.Activity
 import android.app.Application
-import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -81,9 +80,6 @@ internal constructor(
     private val activityDisplay: (Activity) -> Display? = {
         runCatching { it.display }.getOrNull()
     },
-    private val isKeyguardLocked: () -> Boolean = {
-        app.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
-    },
     private val lockGraceMs: Long = LOCK_GRACE_MS,
     private val acquireLockGraceWakeLock: () -> (() -> Unit)? = {
         acquireDefaultLockGraceWakeLock(app)
@@ -100,7 +96,24 @@ internal constructor(
     internal var directStarted: Boolean = false
         private set
 
-    private var systemReceiver: BroadcastReceiver? = null
+    private var timeZoneReceiver: BroadcastReceiver? = null
+
+    /** 测试会同时起多个实例，各占一个持有者名，互不注销对方的监听。 */
+    private val lockOwner = "${ScreenLock.OWNER_HUB_HOST}:${System.identityHashCode(this)}"
+    private val lockListener =
+        object : ScreenLock.Listener {
+            override fun onScreenOff() = handleScreenOff()
+
+            override fun onScreenOn() {
+                browserScreenOn()
+                if (isUiInteractive(screenInteractive = true)) leaveSilent()
+            }
+
+            override fun onUnlocked() {
+                browserScreenOn()
+                leaveSilent()
+            }
+        }
     private var started = false
     private val lockGraceHandler = Handler(Looper.getMainLooper())
     private var lockGraceRunnable: Runnable? = null
@@ -195,7 +208,8 @@ internal constructor(
         started = true
         activateHubBridge()
         if (startAndroidServices) {
-            registerSystemReceiver()
+            registerTimeZoneReceiver()
+            ScreenLock.attach(app, lockOwner, lockListener)
             registerLifecycleCallbacks()
             platformProvider().startServices()
             AccessibilityGuard.start(app)
@@ -233,9 +247,10 @@ internal constructor(
         cancelLockGrace()
         resumedActivities.clear()
         ScreenLock.setMainActivityResumed(false)
-        systemReceiver?.let {
+        ScreenLock.detach(lockOwner)
+        timeZoneReceiver?.let {
             runCatching { app.unregisterReceiver(it) }
-            systemReceiver = null
+            timeZoneReceiver = null
         }
         detachHubBridge()
         if (zetaHubLazy.isInitialized()) {
@@ -327,7 +342,8 @@ internal constructor(
     private fun isUiInteractive(
         screenInteractive: Boolean = ScreenLock.isScreenInteractive(app),
     ): Boolean =
-        (screenInteractive && (hasResumedMainActivity() || !isKeyguardLocked())) ||
+        (screenInteractive &&
+            (hasResumedMainActivity() || !ScreenLock.isLocked(app, interactive = true))) ||
             hasInteractiveSecondaryActivity()
 
     private fun hasReleasableRemoteConnection(): Boolean {
@@ -422,11 +438,7 @@ internal constructor(
         platformProvider().turnEvents.activityChanged(interactiveOverride = false)
     }
 
-    private fun handleScreenOnOrUnlocked(isUserPresent: Boolean) {
-        browserScreenOn()
-        if (!isUserPresent && !isUiInteractive(screenInteractive = true)) {
-            return
-        }
+    private fun leaveSilent() {
         silentState = false
         cancelLockGrace()
         val foreground = startedActivities.isNotEmpty()
@@ -461,33 +473,22 @@ internal constructor(
         )
     }
 
-    private fun registerSystemReceiver() {
-        if (systemReceiver != null) return
+    private fun registerTimeZoneReceiver() {
+        if (timeZoneReceiver != null) return
         val receiver =
             object : BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: Intent) {
-                    when (intent.action) {
-                        Intent.ACTION_TIMEZONE_CHANGED -> {
-                            val zone =
-                                intent.getStringExtra(Intent.EXTRA_TIMEZONE)
-                                    ?: TimeZone.getDefault().id
-                            hubBridge?.conversations?.syncTimeZone(zone)
-                        }
-                        Intent.ACTION_SCREEN_OFF -> handleScreenOff()
-                        Intent.ACTION_SCREEN_ON -> handleScreenOnOrUnlocked(isUserPresent = false)
-                        Intent.ACTION_USER_PRESENT -> handleScreenOnOrUnlocked(isUserPresent = true)
-                    }
+                    val zone =
+                        intent.getStringExtra(Intent.EXTRA_TIMEZONE) ?: TimeZone.getDefault().id
+                    hubBridge?.conversations?.syncTimeZone(zone)
                 }
             }
-        val filter =
-            IntentFilter().apply {
-                addAction(Intent.ACTION_TIMEZONE_CHANGED)
-                addAction(Intent.ACTION_SCREEN_OFF)
-                addAction(Intent.ACTION_SCREEN_ON)
-                addAction(Intent.ACTION_USER_PRESENT)
-            }
-        app.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        systemReceiver = receiver
+        app.registerReceiver(
+            receiver,
+            IntentFilter(Intent.ACTION_TIMEZONE_CHANGED),
+            Context.RECEIVER_NOT_EXPORTED,
+        )
+        timeZoneReceiver = receiver
     }
 
     private fun onActivitiesChanged() {
@@ -541,24 +542,8 @@ internal constructor(
                     Unit
 
                 override fun onActivityResumed(activity: Activity) {
-                    val screenInteractive = ScreenLock.isScreenInteractive(app)
-                    val wasInteractive = isUiInteractive(screenInteractive)
-                    val wasScreenLocked = ScreenLock.locked.value
                     resumedActivities.add(activity)
-                    val mainResumed = hasResumedMainActivity()
-                    ScreenLock.setMainActivityResumed(mainResumed)
-                    val isScreenLocked =
-                        ScreenLock.refresh(
-                            app,
-                            assumeUnlocked = mainResumed,
-                            interactive = screenInteractive,
-                        )
-                    val unlockedByResume = wasScreenLocked && !isScreenLocked
-                    if (!wasInteractive && isUiInteractive(screenInteractive)) {
-                        handleScreenOnOrUnlocked(isUserPresent = true)
-                    } else if (unlockedByResume) {
-                        platformProvider().turnEvents.activityChanged()
-                    }
+                    ScreenLock.onActivityResumed(app, mainResumed = hasResumedMainActivity())
                 }
 
                 override fun onActivityPaused(activity: Activity) {
