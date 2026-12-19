@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.devicetest
 
+import com.dzshzx.zeta.devicetest.kit.ColdStart
 import com.dzshzx.zeta.devicetest.kit.Device
 import com.dzshzx.zeta.devicetest.kit.FakeClaude
 import com.dzshzx.zeta.devicetest.kit.FakeLog
@@ -7,6 +8,7 @@ import com.dzshzx.zeta.devicetest.kit.SETTINGS_APP
 import com.dzshzx.zeta.devicetest.kit.Step
 import com.dzshzx.zeta.devicetest.kit.WindowFrame
 import com.dzshzx.zeta.devicetest.kit.Zeta
+import com.dzshzx.zeta.devicetest.kit.ZetaPrefs
 import com.dzshzx.zeta.devicetest.kit.ZetaRule
 import com.dzshzx.zeta.devicetest.kit.turn
 import com.dzshzx.zeta.devicetest.kit.waitFor
@@ -17,13 +19,15 @@ import org.junit.Test
 
 /**
  * 调手机工具以后顶部胶囊的窗口真的挂出来、能挪开（悬浮窗挂在无障碍服务上，原生 Android 就能代表）：假 Claude 经 Zeta 真调一次手机工具在后台屏幕上开系统设置，主屏上应出现标题
- * ZetaCapsule 的窗口；推到右边停靠成小标记，点开后在画面上划是操作后台屏幕、窗口不跟着走，
- * 收起回到停靠处，再拖回顶部正中。剧本等标记，测试做完再放。胶囊显示着这个对话时那条通知撤掉、不上岛由 ConversationNoticeTest 管，超级岛上不重复出现要在手机上看。
+ * ZetaCapsule 的窗口；推到右边收成贴边的耳标，点开后在画面上划是操作后台屏幕、窗口不跟着走，
+ * 划过就算接管，收起后探出成侧边的画中画挂件，再拖回顶部正中。剧本等标记，测试做完再放。胶囊显示着这个对话时那条通知撤掉、不上岛由 ConversationNoticeTest
+ * 管，超级岛上不重复出现要在手机上看。
  */
 class CapsuleLiveTest {
     @get:Rule val zeta = ZetaRule()
 
     @Test
+    @ColdStart
     fun capsuleAppearsDocksAndComesBack() {
         FakeClaude.play(
             turn(
@@ -34,6 +38,9 @@ class CapsuleLiveTest {
                 Step.text("好了。"),
             ),
         )
+        // 停靠的位置记在设置里，上次没跑完会留着
+        ZetaPrefs.set("capsuleSpot" to "")
+        Zeta.coldStart()
         Zeta.send("capsule-live")
         val width = Device.ui.displayWidth
         val home = settled("调过手机工具后胶囊窗口（ZetaCapsule）挂在顶部正中", 30_000) { it.centerX == width / 2 }
@@ -43,8 +50,8 @@ class CapsuleLiveTest {
 
         Device.ui.swipe(home.centerX, home.centerY, width - 1, Device.ui.displayHeight / 3, 60)
         val docked =
-            settled("推到右边后停靠成小标记", 10_000) {
-                it.width < home.width / 2 && it.right > width * 9 / 10
+            settled("推到右边后收成贴边的耳标", 10_000) {
+                it.width < home.width / 2 && it.right == width
             }
 
         Device.ui.click(docked.centerX, docked.centerY)
@@ -54,10 +61,13 @@ class CapsuleLiveTest {
         assertEquals("在画面上划是操作后台屏幕，窗口不该跟着走", open, settled("划过画面后窗口还在", 10_000) { true })
 
         Device.ui.click(width / 8, Device.ui.displayHeight * 19 / 20)
-        assertEquals("收起后回到停靠处", docked, settled("点空白处收起", 10_000) { it.width < home.width / 2 })
+        val mini =
+            settled("点空白处收起后探出成侧边挂件", 10_000) {
+                it.width in docked.width + 1 until open.width && it.centerX > width * 3 / 4
+            }
 
-        Device.ui.swipe(docked.centerX, docked.centerY, home.centerX, home.centerY, 60)
-        assertEquals("拖回顶部正中后归位", home, settled("从停靠处拖出来", 10_000) { it.width == home.width })
+        Device.ui.swipe(mini.centerX, mini.centerY, home.centerX, home.centerY, 60)
+        assertEquals("拖回顶部正中后归位", home, settled("从侧边拖出来", 10_000) { it.width == home.width })
         FakeClaude.mark("capsule")
         FakeLog().awaitResult(1, 20_000)
     }
