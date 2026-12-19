@@ -86,8 +86,26 @@ type Record interface {
 	MetaStamp(dbRows map[string]map[string]string) string
 	Image(position string) (files.RecordImage, error)
 	SubagentUsages(e *Env) SubagentUsages
-	ReadSubagentChunk(e *Env, offset, line int64, chunk int) (claudestore.SubagentRead, error)
-	SubagentEvents(e *Env, data []byte, line int64) ([]conv.SubagentEvent, int64)
+	// ReadSubagentChunk 从 offset（第 line 行）起读子代理记录的一段，普通记录一次最多 chunk 字节。
+	ReadSubagentChunk(e *Env, offset, line int64, chunk int) (SubagentChunk, error)
+}
+
+// SubagentChunk 是子代理记录的一段事件与下次接着读的位置。
+type SubagentChunk struct {
+	Events     []conv.SubagentEvent
+	NextOffset int64
+	NextLine   int64
+	More       bool // 后面还有没读的
+	Reset      bool // 没法从 offset 续读，给的是从头整份的事件
+}
+
+func readJSONLSubagentChunk(path string, offset, line int64, chunk int, parse func(data []byte, line int64) ([]conv.SubagentEvent, int64)) (SubagentChunk, error) {
+	read, err := claudestore.ReadJSONLSubagentChunk(path, offset, line, chunk)
+	if err != nil {
+		return SubagentChunk{}, err
+	}
+	events, next := parse(read.Data, read.Line)
+	return SubagentChunk{Events: events, NextOffset: read.NextOffset, NextLine: next, More: read.Full && read.NextOffset > offset}, nil
 }
 
 // Summary 是会话列表里的一项概要。

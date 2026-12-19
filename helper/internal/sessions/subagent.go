@@ -50,10 +50,8 @@ func ReadSubagent(e *harness.Env, req conv.SubagentRequest, chunk int) (conv.Sub
 	if err != nil {
 		return conv.SubagentResult{}, err
 	}
-	reset = reset || read.Reset
-	rawEvents, next := rec.SubagentEvents(e, read.Data, read.Line)
-	skipped := max(0, len(rawEvents)-MaxEvents)
-	events := rawEvents[skipped:]
+	skipped := max(0, len(read.Events)-MaxEvents)
+	events := read.Events[skipped:]
 	if events == nil {
 		events = []conv.SubagentEvent{}
 	}
@@ -61,10 +59,10 @@ func ReadSubagent(e *harness.Env, req conv.SubagentRequest, chunk int) (conv.Sub
 		File:          found.Path,
 		Meta:          found.Meta,
 		Offset:        read.NextOffset,
-		Line:          next,
-		More:          read.Full && read.NextOffset > offset,
+		Line:          read.NextLine,
+		More:          read.More,
 		Skipped:       skipped,
-		Reset:         reset,
+		Reset:         reset || read.Reset,
 		IdleMs:        IdleMillis(found.Path),
 		Events:        events,
 		FileVersions:  collectMessageImageVersions(req.Cwd, e.Home, assistantTextsFromSubagent(events)),

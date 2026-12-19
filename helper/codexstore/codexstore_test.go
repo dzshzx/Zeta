@@ -325,11 +325,10 @@ func TestSubagentIncrementalSeedZstAndUsage(t *testing.T) {
 	if !ok || gf.Path != grandPath || gf.Meta.AgentID != grandChildID {
 		t.Fatalf("FindSubagent(grandchild) = (%+v, %v)", gf, ok)
 	}
-	zdata, err := (*SubagentCache)(nil).ReadSubagentZst(grandPath)
+	zev, _, _, err := (*SubagentCache)(nil).SubagentArchiveEvents(grandPath)
 	if err != nil {
-		t.Fatalf("ReadSubagentZst: %v", err)
+		t.Fatalf("SubagentArchiveEvents: %v", err)
 	}
-	zev, _ := subagentChunkEventsUncached(grandPath, zdata, 0)
 	if len(zev) != 2 || !zev[0].Prompt || zev[1].Message.Content.Flatten() != "Nested done" {
 		t.Fatalf("zst subagent events = %+v", zev)
 	}

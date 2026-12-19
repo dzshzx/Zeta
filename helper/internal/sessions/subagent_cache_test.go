@@ -98,7 +98,7 @@ func TestReadSubagentAndDeleteSessionIsolateAndReleaseCodexCaches(t *testing.T) 
 	}
 
 	st1 := e1.CodexSubagentCacheStats()
-	if st1.StatePaths != 1 || st1.StateHits != 1 || st1.ZstEntries != 1 || st1.ZstHits != 1 || st1.ZstParseHits != 1 || st1.ZstBytes <= 0 {
+	if st1.StatePaths != 1 || st1.StateHits != 1 || st1.ZstEntries != 1 || st1.ZstHits != 1 || st1.ZstBytes <= 0 {
 		t.Fatalf("e1 cache stats unexpected: %+v", st1)
 	}
 	if st2 := e2.CodexSubagentCacheStats(); st2.StatePaths != 0 || st2.ZstEntries != 0 || st2.ZstBytes != 0 {
