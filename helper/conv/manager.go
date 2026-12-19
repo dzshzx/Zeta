@@ -550,13 +550,22 @@ func (m *Manager) open(client int, r request) error {
 	}
 	m.byName[client][r.Conv] = c
 	m.mu.Unlock()
+	rollbackName := func() {
+		m.mu.Lock()
+		if m.byName[client][r.Conv] == c {
+			delete(m.byName[client], r.Conv)
+		}
+		m.mu.Unlock()
+	}
 	if blocked && c == existing {
 		if err := c.blockReopened(occupant); err != nil {
+			rollbackName()
 			return err
 		}
 	}
 	if r.Choices != nil {
 		if _, err := c.Call(func() (any, error) { c.restoreChoices(*r.Choices); return nil, nil }); err != nil {
+			rollbackName()
 			return err
 		}
 	}
@@ -565,11 +574,7 @@ func (m *Manager) open(client int, r request) error {
 		opts = *r.Options
 	}
 	if err := c.HoldWithSyncFence(client, r.Conv, opts, r.Sync, r.Slot, r.Fence); err != nil {
-		m.mu.Lock()
-		if m.byName[client][r.Conv] == c {
-			delete(m.byName[client], r.Conv)
-		}
-		m.mu.Unlock()
+		rollbackName()
 		return err
 	}
 	if r.Session != "" {
