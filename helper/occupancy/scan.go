@@ -120,6 +120,8 @@ func (m *Manager) scanProcAndHosted(opts ScanOptions) []Holder {
 			cmdLoaded bool
 			cmdline   []string
 			cmdOK     bool
+			fdsLoaded bool
+			fdTargets []string
 		)
 		loadCmd := func() ([]string, bool) {
 			if !cmdLoaded {
@@ -128,10 +130,17 @@ func (m *Manager) scanProcAndHosted(opts ScanOptions) []Holder {
 			}
 			return cmdline, cmdOK
 		}
-		if scanAgy {
-			out = append(out, m.scanAgyPID(pid, loadCmd, agyPaths, opts, seenAgy)...)
+		loadFDs := func() []string {
+			if !fdsLoaded {
+				fdTargets = m.proc.FDTargets(pid)
+				fdsLoaded = true
+			}
+			return fdTargets
 		}
-		out = append(out, m.scanCodexPID(pid, loadCmd, codexPrefix, loadHosts, opts, seenCodex)...)
+		if scanAgy {
+			out = append(out, m.scanAgyPID(pid, loadCmd, loadFDs, agyPaths, opts, seenAgy)...)
+		}
+		out = append(out, m.scanCodexPID(pid, loadCmd, loadFDs, codexPrefix, loadHosts, opts, seenCodex)...)
 	}
 	if m.cfg.Host != nil {
 		out = append(out, m.scanHostedOtherHarnesses(loadHosts(), opts, seenAgy, seenCodex)...)
@@ -177,8 +186,8 @@ func (m *Manager) agyScanPaths() (agyScanPaths, bool) {
 	}, true
 }
 
-func (m *Manager) scanAgyPID(pid int, loadCmd func() ([]string, bool), paths agyScanPaths, opts ScanOptions, seenHosts map[string]bool) []Holder {
-	targets := m.proc.FDTargets(pid)
+func (m *Manager) scanAgyPID(pid int, loadCmd func() ([]string, bool), loadFDs func() []string, paths agyScanPaths, opts ScanOptions, seenHosts map[string]bool) []Holder {
+	targets := loadFDs()
 	// 每个进程都会走到这里，先用打开的文件排除绝大多数，再读命令行
 	if !slices.ContainsFunc(targets, paths.holdsSession) {
 		return nil
@@ -250,20 +259,20 @@ func (m *Manager) scanAgyPID(pid int, loadCmd func() ([]string, bool), paths agy
 	return out
 }
 
-func (m *Manager) scanCodexPID(pid int, loadCmd func() ([]string, bool), codexPrefix func() string, loadHosts func() []HostedProcess, opts ScanOptions, seenHosts map[string]bool) []Holder {
+func (m *Manager) scanCodexPID(pid int, loadCmd func() ([]string, bool), loadFDs func() []string, codexPrefix func() string, loadHosts func() []HostedProcess, opts ScanOptions, seenHosts map[string]bool) []Holder {
 	cmdline, ok := loadCmd()
 	if !ok {
 		return nil
 	}
 	if harnessdef.IsCodexManagedDaemonCmdline(cmdline) {
-		return m.codexWriterHolders(pid, cmdline, true, codexPrefix, loadHosts)
+		return m.codexWriterHolders(pid, cmdline, true, loadFDs, codexPrefix, loadHosts)
 	}
 	if !codexstore.IsCodexSessionCmdline(cmdline) {
 		return nil
 	}
 	sid := codexstore.SessionIDFromCmdline(cmdline)
 	if sid == "" {
-		return m.codexWriterHolders(pid, cmdline, false, codexPrefix, loadHosts)
+		return m.codexWriterHolders(pid, cmdline, false, loadFDs, codexPrefix, loadHosts)
 	}
 	st, ok := m.proc.Stat(pid)
 	if !ok || !st.alive() {
@@ -301,8 +310,11 @@ func (m *Manager) scanCodexPID(pid int, loadCmd func() ([]string, bool), codexPr
 // 那个对话的 ZETA_HOST，却不是 Zeta 托管的。
 //
 // 锁文件已删掉的（fd 目标带 " (deleted)"）不算：别的进程在原路径新建的锁是另一个文件，Codex 不会因此拒绝恢复。
-func (m *Manager) codexWriterHolders(pid int, cmdline []string, daemon bool, codexPrefix func() string, loadHosts func() []HostedProcess) []Holder {
-	targets := slices.DeleteFunc(m.proc.FDTargets(pid), func(target string) bool { return strings.HasSuffix(target, fsutil.DeletedProcSuffix) })
+func (m *Manager) codexWriterHolders(pid int, cmdline []string, daemon bool, loadFDs func() []string, codexPrefix func() string, loadHosts func() []HostedProcess) []Holder {
+	targets := loadFDs()
+	if slices.ContainsFunc(targets, func(target string) bool { return strings.HasSuffix(target, fsutil.DeletedProcSuffix) }) {
+		targets = slices.DeleteFunc(slices.Clone(targets), func(target string) bool { return strings.HasSuffix(target, fsutil.DeletedProcSuffix) })
+	}
 	ids := fsutil.IDsIn(targets, codexPrefix(), ".lock", codexstore.IsSessionID)
 	if len(ids) == 0 {
 		return nil
@@ -311,10 +323,10 @@ func (m *Manager) codexWriterHolders(pid int, cmdline []string, daemon bool, cod
 	if !ok || !st.alive() {
 		return nil
 	}
-	if !daemon && m.hostsCodex(pid, cmdline, st, loadHosts) {
+	shared := daemon || harnessdef.IsCodexAppServerCmdline(cmdline)
+	if !daemon && shared && m.hostsCodex(pid, st.PPID, loadHosts) {
 		return nil
 	}
-	shared := harnessdef.IsCodexAppServerCmdline(cmdline)
 	out := make([]Holder, 0, len(ids))
 	for _, id := range ids {
 		out = append(out, Holder{
@@ -420,14 +432,11 @@ func (m *Manager) markedHostDir(pid int) (string, bool) {
 	return filepath.Join(m.cfg.Home, ".cache", pkg, "hosts", key), true
 }
 
-// hostsCodex 报告 pid 是不是 Zeta 托管的 Codex app-server 进程：
-// 命令行须为 app-server，ZETA_HOST 指向正在运行且托管 Codex 的主机记录 hp，且进程父链直达 hp.PID
+// hostsCodex 报告 pid（调用方已确认为 Codex app-server）是不是 Zeta 托管的 Codex 进程：
+// ZETA_HOST 指向正在运行且托管 Codex 的主机记录 hp，且进程父链从 ppid 向上直达 hp.PID
 // （允许中间隔薄启动包装如 node shim，途中不得经过另一个 codex app-server）。
-// 托管对话里再起的独立 codex resume、嵌套 codex app-server 或脱离父链的 IDE app-server 即使带着 ZETA_HOST 也不豁免。
-func (m *Manager) hostsCodex(pid int, cmdline []string, st procStatInfo, loadHosts func() []HostedProcess) bool {
-	if !harnessdef.IsCodexAppServerCmdline(cmdline) {
-		return false
-	}
+// 托管对话里再起的嵌套 codex app-server 或脱离父链的 IDE app-server 即使带着 ZETA_HOST 也不豁免。
+func (m *Manager) hostsCodex(pid, ppid int, loadHosts func() []HostedProcess) bool {
 	dir, ok := m.markedHostDir(pid)
 	if !ok {
 		return false
@@ -442,7 +451,7 @@ func (m *Manager) hostsCodex(pid int, cmdline []string, st procStatInfo, loadHos
 	if hostPID <= 1 {
 		return false
 	}
-	return m.isDirectHostedCodexChild(st.PPID, hostPID)
+	return m.isDirectHostedCodexChild(ppid, hostPID)
 }
 
 func (m *Manager) isDirectHostedCodexChild(ppid, hostPID int) bool {

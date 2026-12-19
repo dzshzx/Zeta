@@ -626,7 +626,7 @@ func TestAgySharedServerOccupiesWithoutBeingSignaled(t *testing.T) {
 			if got := rig.proc.received(300); len(got) != 0 {
 				t.Fatalf("共享 server 收到了信号：%v", got)
 			}
-			if m := rig.mgr.SessionMarks(); !m.External[testSessA] || !m.External[testSessB] || m.Shared[testSessA].Code != "occupancySharedAgy" || m.Shared[testSessB].Code != "occupancySharedAgy" {
+			if m := rig.mgr.SessionMarks(); !m.External[testSessA] || !m.External[testSessB] || m.Shared[testSessA] != "occupancySharedAgy" || m.Shared[testSessB] != "occupancySharedAgy" {
 				t.Fatalf("两个会话都应标成在别处共享运行：external=%v shared=%v", m.External, m.Shared)
 			}
 			if !rig.mgr.Active(testSessB) {
@@ -995,7 +995,7 @@ func TestListOwnersUseHostedCLIAndNativeCodexWriter(t *testing.T) {
 	locks := filepath.Join(rig.home, ".codex", "thread-writer-locks")
 	rig.proc.add(204, &fakeProcEntry{cmdline: []string{"codex", "app-server", "--listen", "unix://", "--managed-daemon"}, fdTargets: []string{filepath.Join(locks, testSessB+".lock"), filepath.Join(locks, ".coordination.lock"), filepath.Join(rig.home, "other", testSessC+".lock")}})
 	marks := rig.mgr.SessionMarks()
-	if len(marks.Owners) != 2 || marks.Owners[testSessA] != "102/1102" || marks.Owners[testSessB] != "204/1204" || !marks.External[testSessB] || marks.External[testSessA] || marks.Shared[testSessB].Code != "occupancySharedCodex" {
+	if len(marks.Owners) != 2 || marks.Owners[testSessA] != "102/1102" || marks.Owners[testSessB] != "204/1204" || !marks.External[testSessB] || marks.External[testSessA] || marks.Shared[testSessB] != "occupancySharedCodex" {
 		t.Fatalf("会话占用 %v，外部 %v，共享 %v", marks.Owners, marks.External, marks.Shared)
 	}
 	if got := rig.mgr.SessionOwners(); got[testSessA] != marks.Owners[testSessA] || got[testSessB] != marks.Owners[testSessB] {

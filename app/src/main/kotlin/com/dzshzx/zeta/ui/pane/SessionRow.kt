@@ -358,7 +358,7 @@ private fun sessionMenu(
                         { actions().select(session) },
                     ),
                     MenuItem(Strings.sidebarEnd(), ZetaIcons.Exit, { actions().end(session) })
-                        .takeIf { session.live && !session.shared },
+                        .takeIf { session.canEnd },
                     MenuItem(
                         if (session.archived) Strings.sidebarUnarchive()
                         else Strings.sidebarArchive(),

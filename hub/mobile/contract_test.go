@@ -75,7 +75,7 @@ func TestJSONContractFixtures(t *testing.T) {
 		Sessions: []Session{
 			{
 				Backend: "dev-1", ID: "s1", Harness: "claude", Title: "修 Bug", Place: "proj",
-				Updated: 1700000000000, Pinned: true, Activity: "answering", Tasks: 1,
+				Updated: 1700000000000, Pinned: true, CanEnd: true, Activity: "answering", Tasks: 1,
 			},
 		},
 		Problem:          "",
@@ -114,7 +114,7 @@ func TestJSONContractFixtures(t *testing.T) {
 	}
 
 	patchSessions := []Session{
-		{Backend: "dev-1", ID: "s1", Harness: "claude", Title: "新标题", Place: "proj", Updated: 1700000001000},
+		{Backend: "dev-1", ID: "s1", Harness: "claude", Title: "新标题", Place: "proj", Updated: 1700000001000, CanEnd: true},
 	}
 	emptyFullState := State{
 		Seq: 5, Devices: []Device{}, Sessions: []Session{},
@@ -260,7 +260,7 @@ func androidState() State {
 		Listed:  "",
 		Backend: "dev-2",
 		Sessions: []Session{{
-			Backend: "dev-2", ID: "s2", Harness: "agy", Title: "整理笔记", Place: "notes", Updated: 1700000002000,
+			Backend: "dev-2", ID: "s2", Harness: "agy", Title: "整理笔记", Place: "notes", Updated: 1700000002000, CanEnd: true,
 			File: "/home/me/.gemini/antigravity/conversations/s2.pb", Cwd: "/home/me/notes",
 			Preview: "[图片]", PreviewCode: "previewImage", SessionLink: notes,
 		}},

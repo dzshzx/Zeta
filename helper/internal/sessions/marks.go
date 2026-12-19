@@ -15,6 +15,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/claudestore"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
+	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/occupancy"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
@@ -23,12 +24,10 @@ const ListLimit = harness.ListLimit
 
 // SessionMarks 是列表每一项要带的几样标记，按会话 id。
 type SessionMarks struct {
-	External map[string]bool
-	Shared   map[string]occupancy.SharedMark
+	occupancy.ListMarks
 	Archived map[string]bool
 	Pinned   map[string]bool
 	Order    map[string]position
-	Owners   map[string]string
 }
 
 // SummaryItem 把会话概要和标记合成推送/查询项。
@@ -49,31 +48,32 @@ func SummaryItem(s harness.Summary, marks SessionMarks) fsutil.Obj {
 		"external": marks.External[s.ID], "archived": archived, "pinned": pinned,
 		"live": marks.Owners[s.ID] != "",
 	}
-	if sm, ok := marks.Shared[s.ID]; ok {
+	if code, ok := marks.Shared[s.ID]; ok {
 		item["shared"] = true
-		if sm.Code != "" {
-			item["shared_note_code"] = sm.Code
-		}
-		if sm.Note != "" {
-			item["shared_note"] = sm.Note
+		if code != "" {
+			item["shared_note_code"] = code
+			item["shared_note"] = locales.Msg{Key: code}.String()
 		}
 	}
 	return item
 }
 
 func ReadSessionMarks(e *harness.Env) SessionMarks {
-	return readSessionMarks(e, positions(ReadMarkLines(e.Order)))
+	return readSessionMarks(e, positions(ReadMarkLines(e.Order)), nil)
 }
 
-func readSessionMarks(e *harness.Env, order map[string]position) SessionMarks {
-	m := e.OccupancyManager().SessionMarks()
+func readSessionMarks(e *harness.Env, order map[string]position, pre *occupancy.ListMarks) SessionMarks {
+	var m occupancy.ListMarks
+	if pre != nil {
+		m = *pre
+	} else {
+		m = e.OccupancyManager().SessionMarks()
+	}
 	return SessionMarks{
-		Owners:   m.Owners,
-		External: m.External,
-		Shared:   m.Shared,
-		Archived: ArchivedSessions(e),
-		Pinned:   PinnedSessions(e),
-		Order:    order,
+		ListMarks: m,
+		Archived:  ArchivedSessions(e),
+		Pinned:    PinnedSessions(e),
+		Order:     order,
 	}
 }
 

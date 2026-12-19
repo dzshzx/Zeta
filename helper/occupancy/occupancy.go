@@ -167,17 +167,11 @@ func (m *Manager) HostedHolders(session string) []Holder {
 	return out
 }
 
-// SharedMark 是会话列表里共享服务占用的说明码与源语言原文（与 sessionproto.Occupancy 同口径）。
-type SharedMark struct {
-	Code string
-	Note string
-}
-
-// ListMarks 是单次占用扫描产出的列表标记：各会话的进程身份、外部占用集合与共享服务占用集合。
+// ListMarks 是单次占用扫描产出的列表标记：各会话的进程身份、外部占用集合与共享服务占用（sessionID -> 说明文案键，未知工具为空串）。
 type ListMarks struct {
 	Owners   map[string]string
 	External map[string]bool
-	Shared   map[string]SharedMark
+	Shared   map[string]string
 }
 
 // SessionOwners 与订阅使用相同的托管去重规则，避免将 host-run 和工具进程当成两次启动。
@@ -190,7 +184,7 @@ func (m *Manager) SessionMarks() ListMarks {
 	out := ListMarks{
 		Owners:   map[string]string{},
 		External: map[string]bool{},
-		Shared:   map[string]SharedMark{},
+		Shared:   map[string]string{},
 	}
 	for _, h := range m.scanHolders(ScanOptions{WithHost: true}) {
 		if h.Session == "" {
@@ -201,11 +195,8 @@ func (m *Manager) SessionMarks() ListMarks {
 		}
 		if h.Shared {
 			if _, exists := out.Shared[h.Session]; !exists {
-				var sm SharedMark
-				if code, _ := sharedServer(h.Harness); code != "" {
-					sm = SharedMark{Code: code, Note: locales.Msg{Key: code}.String()}
-				}
-				out.Shared[h.Session] = sm
+				code, _ := sharedServer(h.Harness)
+				out.Shared[h.Session] = code
 			}
 		}
 		owner := strconv.Itoa(h.PID) + "/" + h.Start

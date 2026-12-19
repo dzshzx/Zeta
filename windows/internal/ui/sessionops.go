@@ -99,7 +99,7 @@ func (a *App) sessionMenu(m *ui.Menu, s hostlink.Session) {
 	item(archive, current, ui.Ctrl|ui.Shift, ui.KeyA).OnClick(viewstate.Action(func() {
 		a.archive(s)
 	}))
-	if !s.Ended && !s.Shared {
+	if a.hub.CanEndSession(s) {
 		m.Item(locales.SessionEnd()).OnClick(viewstate.Action(func() { a.end([]hostlink.Session{s}) }))
 	}
 	m.Separator()
@@ -341,7 +341,7 @@ func (a *App) batchMenu(m *ui.Menu, chosen []hostlink.Session) {
 	m.Item(locales.SessionBatchExport(n)).OnClick(viewstate.Action(func() {
 		a.export(chosen)
 	}))
-	if running := runningOf(chosen); len(running) > 0 {
+	if running := a.endableOf(chosen); len(running) > 0 {
 		m.Item(locales.SessionBatchEnd(len(running))).OnClick(viewstate.Action(func() {
 			a.end(running)
 			a.clearSelection()
@@ -397,7 +397,7 @@ func (a *App) selectionActions(vis []hostlink.Session) {
 	if !archive {
 		archIcon, archLabel = widget.IconUnarchive, locales.SessionUnarchive()
 	}
-	hasRunning := slices.ContainsFunc(chosen, func(s hostlink.Session) bool { return !s.Ended && !s.Shared })
+	hasRunning := slices.ContainsFunc(chosen, a.hub.CanEndSession)
 	ui.Row().Style(style.Width(style.Fill), style.Padding(6, 8), style.Gap(2), style.Align(style.Center), style.NoShrink(true), style.BorderColor(k.Divider), style.BorderWidth(1, 0, 0, 0)).Children(func() {
 		selectionActionButton(archIcon, archLabel, enabled, false, func() {
 			a.archiveList(chosen, archive)
@@ -407,7 +407,7 @@ func (a *App) selectionActions(vis []hostlink.Session) {
 			a.export(chosen)
 		})
 		selectionActionButton(widget.IconExit, locales.SessionEndShort(), hasRunning, false, func() {
-			a.end(runningOf(chosen))
+			a.end(a.endableOf(chosen))
 			a.clearSelection()
 		})
 		selectionActionButton(widget.IconDelete, locales.CommonDelete(), enabled, true, func() {
@@ -513,9 +513,9 @@ func (a *App) sessionDialogs() {
 	})
 }
 
-// runningOf 是 list 里还在运行且可由 Zeta 结束的会话（排除已结束与共享服务占用的会话）。
-func runningOf(list []hostlink.Session) []hostlink.Session {
-	return slices.DeleteFunc(slices.Clone(list), func(s hostlink.Session) bool { return s.Ended || s.Shared })
+// endableOf 是 list 里还在运行且可由 Zeta 结束的会话（与中枢 CanEndSession 同口径）。
+func (a *App) endableOf(list []hostlink.Session) []hostlink.Session {
+	return slices.DeleteFunc(slices.Clone(list), func(s hostlink.Session) bool { return !a.hub.CanEndSession(s) })
 }
 
 func (a *App) end(list []hostlink.Session) {

@@ -278,17 +278,22 @@ func (c *Core) lookupAnySession(id, preferredBackend string) (LookupAnyReply, er
 		return LookupAnyReply{}, nil
 	}
 	var (
-		cached  hostlink.Session
-		hit     bool
-		targets []hub.RemoteSessionTarget
+		cached       hostlink.Session
+		cachedCanEnd bool
+		hit          bool
+		targets      []hub.RemoteSessionTarget
 	)
 	if !c.doOK(func() {
 		cached, hit, targets = c.hub.PrepareSessionLookup(id, preferredBackend)
+		if hit {
+			cachedCanEnd = c.hub.CanEndSession(cached)
+		}
 	}) {
 		return LookupAnyReply{}, errClosed
 	}
 	if hit {
 		sess := mobileSessionFromHostlink(cached)
+		sess.CanEnd = cachedCanEnd
 		return LookupAnyReply{Found: true, Session: &sess}, nil
 	}
 	if len(targets) == 0 {
@@ -323,7 +328,7 @@ func mobileSessionFromHostlink(s hostlink.Session) Session {
 		Updated:     s.Updated,
 		Pinned:      s.Pinned,
 		External:    s.External,
-		Shared:      s.Shared,
+		CanEnd:      !s.Ended && !s.Shared,
 		Ended:       s.Ended,
 		Archived:    s.Archived,
 		File:        s.File,
