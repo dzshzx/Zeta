@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -129,6 +130,62 @@ fun BoxScope.AnchoredMenu(
         coverAnchor = coverAnchor,
         bottomMarginPx = bottomMarginPx,
     )
+
+/**
+ * 挂在旁边元素上的玻璃弹出卡片（与 [AnchoredMenu] 共用 `GlassTransformPopup` + [ClearGlass.popupVisuals]
+ * 的圆角、描边、投影与变形动效）。放进同一个 Box：`Box { 元素; AnchoredCardPopup(show, onDismiss) { 内容 } }`。
+ */
+@Composable
+fun BoxScope.AnchoredCardPopup(
+    show: Boolean,
+    onDismiss: () -> Unit,
+    anchorCorner: Dp = MenuAnchorCorner,
+    minWidth: Dp = 248.dp,
+    maxWidth: Dp = 316.dp,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val glass = rememberGlassPopupAnchor()
+    Box(Modifier.matchParentSize().glassPopupAnchor(glass, anchorCorner))
+    val mounted = remember { mutableStateOf(show) }
+    if (show) mounted.value = true
+    if (!mounted.value) return
+    LaunchedEffect(show) {
+        if (!show) {
+            scaledDelay(MENU_EXIT_MILLIS)
+            mounted.value = false
+        }
+    }
+    PopupLayout(
+        visible = mounted,
+        enterTransition = EnterTransition.None,
+        exitTransition = ExitTransition.None,
+        enableWindowDim = false,
+        enableBackHandler = false,
+        renderInRootScaffold = true,
+    ) {
+        var entered by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { entered = true }
+        val sizing =
+            remember(minWidth, maxWidth) {
+                GlassPopupSizing(minWidth = minWidth, maxWidth = maxWidth)
+            }
+        Box(Modifier.fillMaxSize().imePadding()) {
+            GlassTransformPopup(
+                show = show && entered,
+                onDismissRequest = onDismiss,
+                anchor = glass,
+                backdrop = null,
+                anchorContent = {},
+                visuals = ClearGlass.popupVisuals(),
+                sizing = sizing,
+                contentPadding = contentPadding,
+                horizontalAlignment = Alignment.CenterHorizontally,
+                content = content,
+            )
+        }
+    }
+}
 
 @Composable
 private fun BoxScope.anchoredMenu(

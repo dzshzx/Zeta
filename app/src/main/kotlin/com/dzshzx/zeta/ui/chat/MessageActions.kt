@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -31,19 +30,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntRect
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupPositionProvider
-import androidx.compose.ui.window.PopupProperties
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.Attachment
 import com.dzshzx.zeta.core.Attachments
@@ -67,9 +57,9 @@ import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.core.voice.ReadAloud
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.miuix.AnchoredCardPopup
 import com.dzshzx.zeta.ui.components.miuix.ChatStrip
 import com.dzshzx.zeta.ui.components.miuix.ChatStripAction
-import com.dzshzx.zeta.ui.components.miuix.ClearGlass
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionKind
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionRow
@@ -81,8 +71,6 @@ import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.StatLine
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
-import com.dzshzx.zeta.ui.components.miuix.clearGlass
-import com.dzshzx.zeta.ui.components.miuix.clearGlassShape
 import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.components.whileStarted
@@ -94,7 +82,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Immutable
@@ -140,7 +127,6 @@ internal fun rememberTurnStatsData(
 }
 
 private val TurnStatsShape = SquircleShape(ZetaCorner.Control)
-private val TurnStatsPopoverShape = clearGlassShape(GlassPopupDefaults.CornerRadius)
 
 @Composable
 internal fun TurnStatsButton(
@@ -155,10 +141,13 @@ internal fun TurnStatsButton(
             onClick = { open = !open },
             active = open,
         )
-        if (open) {
-            TurnStatsPopover(
+        AnchoredCardPopup(
+            show = open,
+            onDismiss = { open = false },
+            anchorCorner = ZetaCorner.Control,
+        ) {
+            TurnStatsPopoverContent(
                 data = data,
-                onDismissRequest = { open = false },
                 onOpenUsage = {
                     open = false
                     onOpenUsage()
@@ -216,186 +205,127 @@ fun TurnStatsPill(
 }
 
 @Composable
-private fun TurnStatsPopover(
+private fun TurnStatsPopoverContent(
     data: TurnStatsData,
-    onDismissRequest: () -> Unit,
     onOpenUsage: () -> Unit,
 ) {
-    val density = LocalDensity.current
-    val positionProvider = remember(density) { TurnStatsPositionProvider(density) }
     val colors = MiuixTheme.colorScheme
     val ink = rememberWorkInk()
     val turn = data.turn
-    Popup(
-        popupPositionProvider = positionProvider,
-        onDismissRequest = onDismissRequest,
-        properties = PopupProperties(focusable = true),
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Column(
-            modifier =
-                Modifier.widthIn(min = 248.dp, max = 316.dp)
-                    .clearGlass(
-                        shape = TurnStatsPopoverShape,
-                        fill = ClearGlass.secondaryPopupFill(),
-                        stroke = ClearGlass.smallStroke(),
-                        shadow = ClearGlass.shadow(),
-                    )
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.weight(1f, fill = false),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.weight(1f, fill = false),
-                ) {
-                    Icon(
-                        imageVector = ZetaIcons.SpeedGauge,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp),
-                        tint = colors.onBackground,
-                    )
-                    Text(
-                        text = Strings.composerUsageTitle(),
-                        style =
-                            MiuixTheme.textStyles.footnote1.copy(
-                                fontSize = 13.sp,
-                                lineHeight = 18.sp,
-                                fontWeight = ZetaFontWeight.ItemTitle,
-                            ),
-                        color = colors.onBackground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (turn != null && turn.n > 0) {
-                    Spacer(Modifier.width(12.dp))
-                    Text(
-                        text = Strings.composerTurnNumber(turn.n.toString()),
-                        style =
-                            MiuixTheme.textStyles.footnote1.copy(
-                                fontSize = 12.sp,
-                                lineHeight = 18.sp,
-                                fontFeatureSettings = "tnum",
-                            ),
-                        color = colors.onSurfaceVariantSummary,
-                        maxLines = 1,
-                    )
-                }
-            }
-            Box(
-                Modifier.fillMaxWidth()
-                    .padding(top = 8.dp, bottom = 10.dp)
-                    .height(0.5.dp)
-                    .background(ink.border),
+            Icon(
+                imageVector = ZetaIcons.SpeedGauge,
+                contentDescription = null,
+                modifier = Modifier.size(14.dp),
+                tint = colors.onBackground,
             )
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                val hasStructured =
-                    turn != null &&
-                        (turn.duration.isNotEmpty() ||
-                            turn.ttft.isNotEmpty() ||
-                            turn.speed.isNotEmpty() ||
-                            turn.cost.isNotEmpty())
-                if (hasStructured) {
-                    if (turn.duration.isNotEmpty()) {
-                        StatLine(Strings.tasksElapsedTook(), turn.duration)
-                    }
-                    if (turn.ttft.isNotEmpty()) {
-                        StatLine(Strings.composerTTFT(), turn.ttft)
-                    }
-                    if (turn.speed.isNotEmpty()) {
-                        StatLine(Strings.composerOutputSpeed(), turn.speed)
-                    }
-                    if (turn.cost.isNotEmpty()) {
-                        StatLine(Strings.composerCost(), turn.cost)
-                    }
-                } else {
-                    Text(
-                        text = data.text,
-                        style =
-                            MiuixTheme.textStyles.footnote1.copy(
-                                fontSize = 12.sp,
-                                lineHeight = 18.sp,
-                                fontFeatureSettings = "tnum",
-                            ),
-                        color = colors.onBackground,
-                    )
-                }
-            }
-            Box(
-                Modifier.fillMaxWidth()
-                    .padding(top = 10.dp, bottom = 8.dp)
-                    .height(0.5.dp)
-                    .background(ink.border),
+            Text(
+                text = Strings.composerUsageTitle(),
+                style =
+                    MiuixTheme.textStyles.footnote1.copy(
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        fontWeight = ZetaFontWeight.ItemTitle,
+                    ),
+                color = colors.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            Row(
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .clip(TurnStatsShape)
-                        .clickable(role = Role.Button, onClick = onOpenUsage)
-                        .padding(vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = Strings.composerTotals(),
-                    style =
-                        MiuixTheme.textStyles.footnote1.copy(
-                            fontSize = 12.sp,
-                            fontWeight = ZetaFontWeight.Label,
-                        ),
-                    color = colors.primary,
-                    maxLines = 1,
-                )
-                Icon(
-                    imageVector = MiuixSymbolIcons.Forward,
-                    contentDescription = null,
-                    modifier = Modifier.size(13.dp),
-                    tint = colors.primary,
-                )
-            }
+        }
+        if (turn != null && turn.n > 0) {
+            Spacer(Modifier.width(12.dp))
+            Text(
+                text = Strings.composerTurnNumber(turn.n.toString()),
+                style =
+                    MiuixTheme.textStyles.footnote1.copy(
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                        fontFeatureSettings = "tnum",
+                    ),
+                color = colors.onSurfaceVariantSummary,
+                maxLines = 1,
+            )
         }
     }
-}
-
-private class TurnStatsPositionProvider(density: Density) : PopupPositionProvider {
-    private val marginPx = with(density) { 12.dp.roundToPx() }
-    private val verticalGapPx = with(density) { 8.dp.roundToPx() }
-
-    override fun calculatePosition(
-        anchorBounds: IntRect,
-        windowSize: IntSize,
-        layoutDirection: LayoutDirection,
-        popupContentSize: IntSize,
-    ): IntOffset {
-        val minX = marginPx
-        val maxX = (windowSize.width - popupContentSize.width - marginPx).coerceAtLeast(minX)
-        val preferredX =
-            if (layoutDirection == LayoutDirection.Rtl) {
-                anchorBounds.right - popupContentSize.width
-            } else {
-                anchorBounds.left
+    Box(
+        Modifier.fillMaxWidth()
+            .padding(top = 8.dp, bottom = 10.dp)
+            .height(0.5.dp)
+            .background(ink.border),
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val hasStructured =
+            turn != null &&
+                (turn.duration.isNotEmpty() ||
+                    turn.ttft.isNotEmpty() ||
+                    turn.speed.isNotEmpty() ||
+                    turn.cost.isNotEmpty())
+        if (hasStructured) {
+            if (turn.duration.isNotEmpty()) {
+                StatLine(Strings.tasksElapsedTook(), turn.duration)
             }
-        val x = preferredX.coerceIn(minX, maxX)
-        val aboveY = anchorBounds.top - popupContentSize.height - verticalGapPx
-        val belowY = anchorBounds.bottom + verticalGapPx
-        val y =
-            if (
-                aboveY >= marginPx ||
-                    belowY + popupContentSize.height > windowSize.height - marginPx
-            ) {
-                aboveY.coerceAtLeast(marginPx)
-            } else {
-                belowY.coerceAtMost(
-                    (windowSize.height - popupContentSize.height - marginPx).coerceAtLeast(
-                        marginPx,
+            if (turn.ttft.isNotEmpty()) {
+                StatLine(Strings.composerTTFT(), turn.ttft)
+            }
+            if (turn.speed.isNotEmpty()) {
+                StatLine(Strings.composerOutputSpeed(), turn.speed)
+            }
+            if (turn.cost.isNotEmpty()) {
+                StatLine(Strings.composerCost(), turn.cost)
+            }
+        } else {
+            Text(
+                text = data.text,
+                style =
+                    MiuixTheme.textStyles.footnote1.copy(
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                        fontFeatureSettings = "tnum",
                     ),
-                )
-            }
-        return IntOffset(x, y)
+                color = colors.onBackground,
+            )
+        }
+    }
+    Box(
+        Modifier.fillMaxWidth()
+            .padding(top = 10.dp, bottom = 8.dp)
+            .height(0.5.dp)
+            .background(ink.border),
+    )
+    Row(
+        modifier =
+            Modifier.fillMaxWidth()
+                .clip(TurnStatsShape)
+                .clickable(role = Role.Button, onClick = onOpenUsage)
+                .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = Strings.composerTotals(),
+            style =
+                MiuixTheme.textStyles.footnote1.copy(
+                    fontSize = 12.sp,
+                    fontWeight = ZetaFontWeight.Label,
+                ),
+            color = colors.primary,
+            maxLines = 1,
+        )
+        Icon(
+            imageVector = MiuixSymbolIcons.Forward,
+            contentDescription = null,
+            modifier = Modifier.size(13.dp),
+            tint = colors.primary,
+        )
     }
 }
 

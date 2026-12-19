@@ -56,6 +56,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.GraphicsMode
+import top.yukonga.miuix.kmp.basic.Scaffold
 
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ChatPolishAndStatsTest : ComposeUiTest() {
@@ -616,11 +617,13 @@ class ChatPolishAndStatsTest : ComposeUiTest() {
             )
         compose.setContent {
             ZetaTheme {
-                TurnStatsButton(data = data, onOpenUsage = { openedUsage = true })
+                Scaffold {
+                    TurnStatsButton(data = data, onOpenUsage = { openedUsage = true })
+                }
             }
         }
         compose.onNodeWithText("1.2 秒 · 42 tok/s").performClick()
-        compose.waitForIdle()
+        advanceUi(400)
         compose.onNodeWithText(Strings.composerTurnNumber("3")).assertIsDisplayed()
         compose.onNodeWithText("4 秒").assertIsDisplayed()
         compose.onNodeWithText("1.2 秒").assertIsDisplayed()
@@ -628,7 +631,7 @@ class ChatPolishAndStatsTest : ComposeUiTest() {
         compose.onNodeWithText("$0.012").assertIsDisplayed()
         compose.onNodeWithText("输入 1K · 输出 200").assertDoesNotExist()
         compose.onNodeWithText(Strings.composerTotals()).performClick()
-        compose.waitForIdle()
+        advanceUi(400)
         assertTrue("点击浮卡底部累计用量入口应触发打开完整用量面板", openedUsage)
     }
 
