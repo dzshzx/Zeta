@@ -51,6 +51,120 @@ data class FileActivity(
     }
 }
 
+/** `read` 输出解析出的一行源码及行号（`num <= 0` 表示无行号）。 */
+@Immutable
+data class FileActivityReadLine(
+    val num: Int = 0,
+    val text: String = "",
+) {
+    companion object {
+        fun of(o: JsonObject): FileActivityReadLine =
+            FileActivityReadLine(
+                num = o.int("num") ?: 0,
+                text = o.str("text").orEmpty(),
+            )
+    }
+}
+
+/** `grep` 输出解析出的一条命中（`line <= 0` 表示仅文件路径）。 */
+@Immutable
+data class FileActivityGrepEntry(
+    val path: String = "",
+    val line: Int = 0,
+    val col: Int = 0,
+    val text: String = "",
+) {
+    companion object {
+        fun of(o: JsonObject): FileActivityGrepEntry =
+            FileActivityGrepEntry(
+                path = o.str("path").orEmpty(),
+                line = o.int("line") ?: 0,
+                col = o.int("col") ?: 0,
+                text = o.str("text").orEmpty(),
+            )
+    }
+}
+
+/** `list_directory` 输出解析出的单个目录或文件项。 */
+@Immutable
+data class FileActivityDirEntry(
+    val name: String = "",
+    val isDir: Boolean = false,
+    val meta: String = "",
+    val raw: String = "",
+) {
+    companion object {
+        fun of(o: JsonObject): FileActivityDirEntry =
+            FileActivityDirEntry(
+                name = o.str("name").orEmpty(),
+                isDir = o.bool("is_dir") == true,
+                meta = o.str("meta").orEmpty(),
+                raw = o.str("raw").orEmpty(),
+            )
+    }
+}
+
+/** `stat` 输出解析出的一行键值对（或纯文本行）。 */
+@Immutable
+data class FileActivityStatField(
+    val key: String = "",
+    val value: String = "",
+) {
+    companion object {
+        fun of(o: JsonObject): FileActivityStatField =
+            FileActivityStatField(
+                key = o.str("key").orEmpty(),
+                value = o.str("value").orEmpty(),
+            )
+    }
+}
+
+/**
+ * 5 类只读文件工具输出经核心统一解析后的结构化视图，对应 `helper/transcript/fileactivity.go`。 [omitted] == 0
+ * 表示完整列表；[omitted] > 0 表示前 [headCount] 项为头部，其余为尾部，中间省略 [omitted] 项。
+ */
+@Immutable
+data class FileActivityView(
+    val kind: FileActivityKind,
+    val empty: Boolean = false,
+    val readLines: List<FileActivityReadLine> = emptyList(),
+    val grepEntries: List<FileActivityGrepEntry> = emptyList(),
+    val globPaths: List<String> = emptyList(),
+    val dirEntries: List<FileActivityDirEntry> = emptyList(),
+    val statFields: List<FileActivityStatField> = emptyList(),
+    val headCount: Int = 0,
+    val omitted: Int = 0,
+) {
+    /** 估算缓存字节占用（供 [ToolDetailCache] 使用）。 */
+    internal fun estimatedBytes(): Long {
+        var n = 64L
+        for (l in readLines) n += 24L + l.text.length.toLong() * 2L
+        for (e in grepEntries) n += 32L + (e.path.length + e.text.length).toLong() * 2L
+        for (p in globPaths) n += 16L + p.length.toLong() * 2L
+        for (d in dirEntries) n +=
+            32L + (d.name.length + d.meta.length + d.raw.length).toLong() * 2L
+        for (f in statFields) n += 24L + (f.key.length + f.value.length).toLong() * 2L
+        return n
+    }
+
+    companion object {
+        fun of(o: JsonObject): FileActivityView? {
+            val kind = FileActivityKind.fromWire(o.str("kind")) ?: return null
+            return FileActivityView(
+                kind = kind,
+                empty = o.bool("empty") == true,
+                readLines = o.objects("read_lines").map(FileActivityReadLine::of),
+                grepEntries = o.objects("grep_entries").map(FileActivityGrepEntry::of),
+                globPaths = o.strings("glob_paths"),
+                dirEntries = o.objects("dir_entries").map(FileActivityDirEntry::of),
+                statFields = o.objects("stat_fields").map(FileActivityStatField::of),
+                headCount = o.int("head_count") ?: 0,
+                omitted = o.int("omitted") ?: 0,
+            )
+        }
+    }
+}
+
 /**
  * 一次工具调用的样子，核心按工具名和参数算好、随工具步骤和工具确认下发（helper/transcript 的 Look）。这边照着画，不认工具名；展开后的详情不在这里，要看时用
  * [toolDetail] 取。
@@ -119,13 +233,17 @@ data class ToolLook(
     }
 }
 
-/** `tool.detail` 返回的展开详情（文本、按需延迟取回的完整 Diff 与全量截断信息）。 */
+/** `tool.detail` 返回的展开详情（文本、按需延迟取回的完整 Diff、文件工具结构化视图与全量截断信息）。 */
 @Immutable
 data class ToolDetailData(
     val text: String,
     val diff: FileDiff? = null,
     /** [text] 里排在结果前面的那段（命令、参数），没接结果或核心没分开给时为空。 */
     val head: String = "",
+    /** 纯工具输出正文（已剥离 [head]），无结果时为空。 */
+    val result: String = "",
+    /** 5 类只读文件工具输出经核心解析后的结构化视图（`full=false` 为预览，`full=true` 为全量）。 */
+    val fileActivityView: FileActivityView? = null,
     /** 返回内容是否因上限（256 KiB / 2000 行）被截断。 */
     val truncated: Boolean = false,
     /** 原始总行数（未知时为 0）。 */
@@ -217,7 +335,12 @@ internal class ToolDetailCache(
         const val DEFAULT_MAX_BYTES: Long = 8L * 1024L * 1024L
 
         internal fun estimateBytes(data: ToolDetailData): Long {
-            var n = 64L + data.text.length.toLong() * 2L + data.head.length.toLong() * 2L
+            var n =
+                64L +
+                    data.text.length.toLong() * 2L +
+                    data.head.length.toLong() * 2L +
+                    data.result.length.toLong() * 2L
+            data.fileActivityView?.let { n += it.estimatedBytes() }
             val diff = data.diff
             if (diff != null) {
                 n += 64L + diff.path.length.toLong() * 2L

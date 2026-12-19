@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.FileActivity
 import com.dzshzx.zeta.core.FileActivityKind
+import com.dzshzx.zeta.core.ToolDetailData
 import com.dzshzx.zeta.core.ToolStatus
 import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.i18n.Strings
@@ -53,6 +54,7 @@ internal fun FileActivitySheet(
     show: Boolean,
     step: ToolStep,
     activity: FileActivity,
+    previewDetail: ToolDetailData? = null,
     onDismissRequest: () -> Unit,
     onDismissFinished: (() -> Unit)? = null,
 ) {
@@ -64,16 +66,22 @@ internal fun FileActivitySheet(
             step.status != ToolStatus.Running &&
             (step.look.resultInDetail || (step.id.isNotEmpty() && step.look.hasDetail))
     val fullDetail = rememberToolDetailData(step, load = shouldFetchFull, full = true)
+    val activeView =
+        fullDetail?.fileActivityView ?: previewDetail?.fileActivityView ?: step.fileActivityPreview
     val stepResult = step.resultSaid()
     val fullText =
-        remember(stepResult, step.status, step.look.resultInDetail, fullDetail) {
-            extractFileActivityResult(step, fullDetail)
+        remember(stepResult, step.status, step.look.resultInDetail, fullDetail, previewDetail) {
+            fileActivityCopyText(step, fullDetail ?: previewDetail)
         }
     val lines =
-        remember(activity, fullText) {
-            parseFileActivityLines(activity, fullText, maxLineChars = MaxSheetLineChars)
+        remember(activeView, fullText) {
+            if (activeView != null) {
+                fileActivityLinesFromView(activeView, maxLineChars = MaxSheetLineChars)
+            } else {
+                plainFileActivityLines(fullText, maxLineChars = MaxSheetLineChars)
+            }
         }
-    val loading = shouldFetchFull && fullDetail == null && fullText.isEmpty() && bridge != null
+    val loading = shouldFetchFull && fullDetail == null && lines.isEmpty() && bridge != null
     val isTruncated = fullDetail?.truncated == true || activity.truncated
     val totalLines =
         (fullDetail?.totalLines ?: 0).takeIf { it > 0 }

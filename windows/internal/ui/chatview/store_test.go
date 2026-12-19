@@ -934,7 +934,15 @@ func TestToolDetailStoreFullKeyIsolationAndByteBudget(t *testing.T) {
 		seenFull = append(seenFull, full)
 		seenLocale = locale
 		mu.Unlock()
-		return ToolDetailValue{Text: "1→hello world", Truncated: false}, nil
+		return ToolDetailValue{
+			Text:   "1→hello world",
+			Result: "hello world",
+			FileActivityView: &items.FileActivityView{
+				Kind:      items.FileActivityRead,
+				ReadLines: []items.FileActivityReadLine{{Num: 1, Text: "hello world"}},
+			},
+			Truncated: false,
+		}, nil
 	}
 	ch.SetItems(decodeItems(t, `[{"kind":"work","id":"wk-r","steps":[
 		{"kind":"tool","id":"read-1","name":"Read","title":"读 main.go","icon":"code","path":"/w/main.go","status":"success","has_detail":true,"result_in_detail":true,"detail_ver":"v1","file_activity":{"kind":"read","start_line":1,"end_line":1,"total_lines":1}}
@@ -961,5 +969,63 @@ func TestToolDetailStoreFullKeyIsolationAndByteBudget(t *testing.T) {
 	}
 	if _, ok := store.Get(l3Key); ok {
 		t.Fatal("L2 详情不应写入 Full=true 缓存槽")
+	}
+}
+
+func TestToolDetailStoreFileActivityViewCloneAndBudget(t *testing.T) {
+	store := NewToolDetailStore(1 << 20)
+	key := ToolDetailKey{Scope: "h|s-fa|", StepID: "st-fa", Locale: "zh-CN", ResultInDetail: true, Full: true}
+	orig := ToolDetailValue{
+		Head:   `{"path":"/w/a.go"}`,
+		Result: "line-1\nline-2",
+		FileActivityView: &items.FileActivityView{
+			Kind:        items.FileActivityRead,
+			ReadLines:   []items.FileActivityReadLine{{Num: 1, Text: "line-1"}},
+			GrepEntries: []items.FileActivityGrepEntry{{Path: "a.go", Line: 1, Text: "hit"}},
+			GlobPaths:   []string{"a.go"},
+			DirEntries:  []items.FileActivityDirEntry{{Name: "src", IsDir: true}},
+			StatFields:  []items.FileActivityStatField{{Key: "Size", Value: "42"}},
+		},
+	}
+	if !store.PutDetail(key, orig) {
+		t.Fatal("写入含 FileActivityView 的详情失败")
+	}
+	wantBytes := int64(128) + int64(len(orig.Head)) + int64(len(orig.Result)) + int64(orig.FileActivityView.EstimateBytes())
+	if store.UsedBytes() != wantBytes {
+		t.Fatalf("UsedBytes = %d, want %d", store.UsedBytes(), wantBytes)
+	}
+
+	// 修改原对象与 Get 返回对象均不得污染缓存内部副本。
+	orig.FileActivityView.ReadLines[0].Text = "mutated-orig"
+	orig.FileActivityView.GlobPaths[0] = "mutated-orig"
+	got, ok := store.Get(key)
+	if !ok || got.FileActivityView == nil || got.Result != "line-1\nline-2" {
+		t.Fatalf("Get 返回异常：ok=%v got=%+v", ok, got)
+	}
+	if got.FileActivityView.ReadLines[0].Text != "line-1" || got.FileActivityView.GlobPaths[0] != "a.go" {
+		t.Fatalf("PutDetail 未深拷贝 FileActivityView：%#v", got.FileActivityView)
+	}
+	got.FileActivityView.ReadLines[0].Text = "mutated-get"
+	got.FileActivityView.GrepEntries[0].Path = "mutated-get"
+	got.FileActivityView.DirEntries[0].Name = "mutated-get"
+	got.FileActivityView.StatFields[0].Value = "mutated-get"
+	gotAgain, _ := store.Get(key)
+	if gotAgain.FileActivityView.ReadLines[0].Text != "line-1" ||
+		gotAgain.FileActivityView.GrepEntries[0].Path != "a.go" ||
+		gotAgain.FileActivityView.DirEntries[0].Name != "src" ||
+		gotAgain.FileActivityView.StatFields[0].Value != "42" {
+		t.Fatalf("Get 返回的 FileActivityView 未深拷贝隔离：%#v", gotAgain.FileActivityView)
+	}
+
+	// 超大 Result + FileActivityView 计入字节预算，超预算不入池。
+	small := NewToolDetailStore(500)
+	if small.PutDetail(key, ToolDetailValue{
+		Result: strings.Repeat("r", 300),
+		FileActivityView: &items.FileActivityView{
+			Kind:      items.FileActivityGlob,
+			GlobPaths: []string{strings.Repeat("p", 200)},
+		},
+	}) {
+		t.Fatal("Result + FileActivityView 超预算时不应写入缓存")
 	}
 }

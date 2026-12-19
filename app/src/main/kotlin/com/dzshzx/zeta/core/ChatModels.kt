@@ -308,6 +308,8 @@ data class ToolStep(
     override val startedAt: Long = 0L,
     val endedAt: Long = 0L,
     val look: ToolLook = ToolLook(),
+    /** 只读文件工具在内联携带结果时由核心预解析的头尾预览（<=10 行）；精简推送时为 null。 */
+    val fileActivityPreview: FileActivityView? = null,
 ) : WorkStep {
     /** 结果用界面语言说出来：核心写的按种类码出字，Claude Code 给的原样。 */
     fun resultSaid(): String? =

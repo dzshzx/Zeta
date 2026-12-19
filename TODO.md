@@ -57,7 +57,6 @@
 - [ ] **将 Android 端重复实现的本地文件链接解析、嵌入标记、轮播拆页、CSV 解析、压缩包目录树、扩展名 MIME 映射与 HTML 片段外壳收口至 Go 核心 `hub/mobile` 统一提供。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/core/FileUrlPath.kt`）
 - [ ] **将 Windows 端嵌入与音视频卡片从源文本改写合成代码块迁移为 `mygo/ui/markdown` 原生块渲染，避免选中复制泄露内部围栏标记。**（起点 `windows/internal/ui/chatview/richblocks.go`）
 - [ ] **将主对话审批与委派代理审批的展示投影统一收口至中枢单轨字段，消除双端 `EffectivePrompts` 分支。**（起点 `hub/chat/state.go` 的 `EffectivePrompts`）
-- [ ] **将双端重复的 5 类文件工具输出解析与头部剥离收口至核心下发，Android 与桌面端只负责渲染。**（起点 `helper/transcript/fileactivity.go`）
 
 ### 安全、配置与远端连接
 

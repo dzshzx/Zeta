@@ -349,6 +349,58 @@ class ChatItemJsonTest {
         assertEquals(dropZero(o), dropZero(chatItemJson(work)))
     }
 
+    @Test
+    fun fileActivityPreviewRoundTripsAllFiveKinds() {
+        val o =
+            Json.parseToJsonElement(
+                    """{"kind":"work","id":"w-fav","steps":[""" +
+                        """{"kind":"tool","id":"r1","name":"Read","status":"success","file_activity":{"kind":"read","start_line":10,"end_line":25,"total_lines":100},"file_activity_preview":{"kind":"read","read_lines":[{"num":10,"text":"val a = 1"},{"num":25,"text":"val z = 2"}],"head_count":1,"omitted":14}},""" +
+                        """{"kind":"tool","id":"g1","name":"Grep","status":"success","file_activity":{"kind":"grep","match_count":1,"file_count":1},"file_activity_preview":{"kind":"grep","grep_entries":[{"path":"src/A.kt","line":12,"col":5,"text":"fun main()"}]}},""" +
+                        """{"kind":"tool","id":"gl1","name":"Glob","status":"success","file_activity":{"kind":"glob","file_count":2},"file_activity_preview":{"kind":"glob","glob_paths":["src/A.kt","src/B.kt"]}},""" +
+                        """{"kind":"tool","id":"ls1","name":"list_dir","status":"success","file_activity":{"kind":"list_directory","entry_count":2},"file_activity_preview":{"kind":"list_directory","dir_entries":[{"name":"src","is_dir":true},{"name":"README.md","meta":"-rw-r--r-- 128 Dec 19 10:00","raw":"-rw-r--r-- 1 u g 128 Dec 19 10:00 README.md"}]}},""" +
+                        """{"kind":"tool","id":"st1","name":"stat","status":"success","file_activity":{"kind":"stat"},"file_activity_preview":{"kind":"stat","stat_fields":[{"key":"size","value":"4096"},{"value":"regular file"}]}},""" +
+                        """{"kind":"tool","id":"g-empty","name":"Grep","status":"success","file_activity":{"kind":"grep"},"file_activity_preview":{"kind":"grep","empty":true}}""" +
+                        """]}""",
+                )
+                .jsonObject
+        val work = chatItemOf(o) as WorkItem
+        val steps = work.steps.map { it as ToolStep }
+        val readPreview = steps[0].fileActivityPreview!!
+        assertEquals(FileActivityKind.Read, readPreview.kind)
+        assertEquals(1, readPreview.headCount)
+        assertEquals(14, readPreview.omitted)
+        assertEquals(
+            listOf(FileActivityReadLine(10, "val a = 1"), FileActivityReadLine(25, "val z = 2")),
+            readPreview.readLines,
+        )
+        assertEquals(
+            listOf(FileActivityGrepEntry("src/A.kt", 12, 5, "fun main()")),
+            steps[1].fileActivityPreview!!.grepEntries,
+        )
+        assertEquals(listOf("src/A.kt", "src/B.kt"), steps[2].fileActivityPreview!!.globPaths)
+        assertEquals(
+            listOf(
+                FileActivityDirEntry(name = "src", isDir = true),
+                FileActivityDirEntry(
+                    name = "README.md",
+                    isDir = false,
+                    meta = "-rw-r--r-- 128 Dec 19 10:00",
+                    raw = "-rw-r--r-- 1 u g 128 Dec 19 10:00 README.md",
+                ),
+            ),
+            steps[3].fileActivityPreview!!.dirEntries,
+        )
+        assertEquals(
+            listOf(
+                FileActivityStatField("size", "4096"),
+                FileActivityStatField("", "regular file"),
+            ),
+            steps[4].fileActivityPreview!!.statFields,
+        )
+        assertTrue(steps[5].fileActivityPreview!!.empty)
+        assertEquals(dropZero(o), dropZero(chatItemJson(work)))
+    }
+
     private fun dropZero(element: JsonElement): JsonElement =
         when (element) {
             is JsonObject ->

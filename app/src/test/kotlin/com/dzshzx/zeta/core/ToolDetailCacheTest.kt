@@ -111,6 +111,49 @@ class ToolDetailCacheTest {
     }
 
     @Test
+    fun estimateBytesIncludesResultAndFileActivityView() {
+        val base = ToolDetailData(text = "head")
+        val withResult = base.copy(result = "r".repeat(500))
+        val view =
+            FileActivityView(
+                kind = FileActivityKind.Read,
+                readLines = (1..20).map { FileActivityReadLine(it, "line-$it-content") },
+                headCount = 6,
+                omitted = 11,
+            )
+        val withView = withResult.copy(fileActivityView = view)
+        val baseBytes = ToolDetailCache.estimateBytes(base)
+        val withResultBytes = ToolDetailCache.estimateBytes(withResult)
+        val withViewBytes = ToolDetailCache.estimateBytes(withView)
+        assertTrue(withResultBytes > baseBytes)
+        assertEquals(1000L, withResultBytes - baseBytes)
+        assertTrue(withViewBytes > withResultBytes)
+        assertEquals(view.estimatedBytes(), withViewBytes - withResultBytes)
+
+        val grepView =
+            FileActivityView(
+                kind = FileActivityKind.Grep,
+                grepEntries = listOf(FileActivityGrepEntry("src/A.kt", 10, 2, "match")),
+            )
+        val globView = FileActivityView(kind = FileActivityKind.Glob, globPaths = listOf("a.kt"))
+        val dirView =
+            FileActivityView(
+                kind = FileActivityKind.ListDirectory,
+                dirEntries =
+                    listOf(FileActivityDirEntry("dir", isDir = true, raw = "drwxr-xr-x dir")),
+            )
+        val statView =
+            FileActivityView(
+                kind = FileActivityKind.Stat,
+                statFields = listOf(FileActivityStatField("size", "4096")),
+            )
+        assertTrue(grepView.estimatedBytes() > 64L)
+        assertTrue(globView.estimatedBytes() > 64L)
+        assertTrue(dirView.estimatedBytes() > 64L)
+        assertTrue(statView.estimatedBytes() > 64L)
+    }
+
+    @Test
     fun fileActivityAndCompactionRoundTripThroughChatItemJson() {
         val kinds =
             listOf(

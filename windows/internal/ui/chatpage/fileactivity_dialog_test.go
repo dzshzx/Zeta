@@ -32,15 +32,24 @@ func TestFileActivityDialogFullFetchCacheIsolationAndWorkspaceJump(t *testing.T)
 		Full:           false,
 	}
 	f.app.toolDetailStore.PutDetail(l2Key, chatview.ToolDetailValue{
-		Text:      "     1→L2-truncated-preview",
+		Text:   "     1→L2-truncated-preview",
+		Result: "L2-truncated-preview",
+		FileActivityView: &items.FileActivityView{
+			Kind:      items.FileActivityRead,
+			ReadLines: []items.FileActivityReadLine{{Num: 1, Text: "L2-truncated-preview"}},
+		},
 		Truncated: true,
 	})
 
 	var mu sync.Mutex
 	var fullCalls []bool
-	var fullBody strings.Builder
+	fullLines := make([]items.FileActivityReadLine, 30)
+	var fullResult strings.Builder
 	for i := 1; i <= 30; i++ {
-		fmt.Fprintf(&fullBody, "%5d→full-line-%02d-payload\n", i, i)
+		line := fmt.Sprintf("full-line-%02d-payload", i)
+		fullLines[i-1] = items.FileActivityReadLine{Num: i, Text: line}
+		fullResult.WriteString(line)
+		fullResult.WriteByte('\n')
 	}
 
 	p.list.LoadToolDetailFull = func(stepID, locale string, full bool) (chatview.ToolDetailValue, error) {
@@ -48,7 +57,13 @@ func TestFileActivityDialogFullFetchCacheIsolationAndWorkspaceJump(t *testing.T)
 		fullCalls = append(fullCalls, full)
 		mu.Unlock()
 		return chatview.ToolDetailValue{
-			Text:       fullBody.String(),
+			Head:   `{"path":"/home/box/web/server.go"}`,
+			Text:   "{\"path\":\"/home/box/web/server.go\"}\n\n" + fullResult.String(),
+			Result: fullResult.String(),
+			FileActivityView: &items.FileActivityView{
+				Kind:      items.FileActivityRead,
+				ReadLines: fullLines,
+			},
 			Truncated:  true,
 			TotalLines: 2500,
 			TotalBytes: 300 << 10,
@@ -89,13 +104,19 @@ func TestFileActivityDialogFullFetchCacheIsolationAndWorkspaceJump(t *testing.T)
 	if len(callsAfterFirst) != 1 || !callsAfterFirst[0] {
 		t.Fatalf("L3 弹窗必须以 full=true 拉取，实际调用：%v", callsAfterFirst)
 	}
-	if v, ok := f.app.toolDetailStore.Get(l2Key); !ok || v.Text != "     1→L2-truncated-preview" {
+	if v, ok := f.app.toolDetailStore.Get(l2Key); !ok || v.Result != "L2-truncated-preview" {
 		t.Fatalf("L3 拉取污染了 L2 (Full=false) 缓存：ok=%v val=%+v", ok, v)
 	}
 	l3Key := l2Key
 	l3Key.Full = true
-	if v, ok := f.app.toolDetailStore.Get(l3Key); !ok || !strings.Contains(v.Text, "full-line-30-payload") {
+	if v, ok := f.app.toolDetailStore.Get(l3Key); !ok || !strings.Contains(v.Result, "full-line-30-payload") || v.FileActivityView == nil {
 		t.Fatalf("L3 详情未写入 Full=true 缓存槽：ok=%v", ok)
+	}
+
+	// 复制按钮应复制纯 Result，不混入 Head。
+	uitest.Click(t, f.tt, locales.CommonCopy())
+	if clip := f.tt.Clipboard(); clip != fullResult.String() {
+		t.Fatalf("复制内容应为纯 Result，实际 %q", clip)
 	}
 
 	// 2. 关闭后再次打开同一 read 步骤：命中 Full=true 缓存，0 次额外请求。
@@ -134,8 +155,14 @@ func TestFileActivityDialogOtherKindsAndRetry(t *testing.T) {
 			return chatview.ToolDetailValue{}, errors.New("boom")
 		}
 		return chatview.ToolDetailValue{
-			Head: `{"pattern":"Handle"}`,
-			Text: "{\"pattern\":\"Handle\"}\n\n/home/box/web/handler.go:42:func Handle() {}",
+			Head:   `{"pattern":"Handle"}`,
+			Result: "/home/box/web/handler.go:42:func Handle() {}",
+			FileActivityView: &items.FileActivityView{
+				Kind: items.FileActivityGrep,
+				GrepEntries: []items.FileActivityGrepEntry{
+					{Path: "/home/box/web/handler.go", Line: 42, Text: "func Handle() {}"},
+				},
+			},
 		}, nil
 	}
 
@@ -165,7 +192,7 @@ func TestFileActivityDialogOtherKindsAndRetry(t *testing.T) {
 		t.Fatalf("点击 grep 命中行未打开右侧工作区标签：tab=%+v", tab)
 	}
 
-	// 2. glob / list_directory / stat 在 L3 弹窗中均能干净渲染。
+	// 2. glob / list_directory / stat / Empty 在 L3 弹窗中均能干净渲染。
 	for _, tc := range []struct {
 		step items.Step
 		want string
@@ -178,8 +205,11 @@ func TestFileActivityDialogOtherKindsAndRetry(t *testing.T) {
 				Title:        "找 *.go",
 				Icon:         "search",
 				Status:       items.ToolSuccess,
-				Result:       "/home/box/web/a.go\n/home/box/web/b.go",
 				FileActivity: &items.FileActivity{Kind: items.FileActivityGlob, FileCount: 2},
+				FileActivityPreview: &items.FileActivityView{
+					Kind:      items.FileActivityGlob,
+					GlobPaths: []string{"/home/box/web/a.go", "/home/box/web/b.go"},
+				},
 			},
 			want: "/home/box/web/a.go",
 		},
@@ -192,8 +222,14 @@ func TestFileActivityDialogOtherKindsAndRetry(t *testing.T) {
 				Icon:         "folder",
 				Path:         "/home/box/web",
 				Status:       items.ToolSuccess,
-				Result:       "pkg/\nREADME.md",
 				FileActivity: &items.FileActivity{Kind: items.FileActivityListDir, EntryCount: 2},
+				FileActivityPreview: &items.FileActivityView{
+					Kind: items.FileActivityListDir,
+					DirEntries: []items.FileActivityDirEntry{
+						{Name: "pkg", IsDir: true},
+						{Name: "README.md", IsDir: false},
+					},
+				},
 			},
 			want: "pkg/",
 		},
@@ -206,10 +242,32 @@ func TestFileActivityDialogOtherKindsAndRetry(t *testing.T) {
 				Icon:         "info",
 				Path:         "/home/box/web/README.md",
 				Status:       items.ToolSuccess,
-				Result:       "Size: 512\nMode: -rw-r--r--",
 				FileActivity: &items.FileActivity{Kind: items.FileActivityStat, EntryCount: 2},
+				FileActivityPreview: &items.FileActivityView{
+					Kind: items.FileActivityStat,
+					StatFields: []items.FileActivityStatField{
+						{Key: "Size", Value: "512"},
+						{Key: "Mode", Value: "-rw-r--r--"},
+					},
+				},
 			},
 			want: "512",
+		},
+		{
+			step: items.Step{
+				Kind:         items.Tool,
+				ID:           "grep-empty",
+				Name:         "Grep",
+				Title:        "搜 无结果",
+				Icon:         "search",
+				Status:       items.ToolSuccess,
+				FileActivity: &items.FileActivity{Kind: items.FileActivityGrep},
+				FileActivityPreview: &items.FileActivityView{
+					Kind:  items.FileActivityGrep,
+					Empty: true,
+				},
+			},
+			want: locales.ChatFileActEmpty(),
 		},
 	} {
 		tester.Update(f.tt, func() { f.app.openFileActivityDialog(p, tc.step, "") })
@@ -262,8 +320,12 @@ func TestFileActivityDialogRunningSkipsRPCAndSubagentWiring(t *testing.T) {
 		Icon:         "code",
 		Path:         "/home/box/web/sub.go",
 		Status:       items.ToolSuccess,
-		Result:       "     1→subagent-file-body",
+		Result:       "subagent-file-body",
 		FileActivity: &items.FileActivity{Kind: items.FileActivityRead, StartLine: 1, EndLine: 1, TotalLines: 1},
+		FileActivityPreview: &items.FileActivityView{
+			Kind:      items.FileActivityRead,
+			ReadLines: []items.FileActivityReadLine{{Num: 1, Text: "subagent-file-body"}},
+		},
 	}
 	tester.Update(f.tt, func() { sub.list.OpenFileActivity(subStep) })
 	if dlg := p.dialog.fileActivityState(); dlg == nil || dlg.subagentID != "sub-tool-1" {
@@ -282,7 +344,14 @@ func TestFileActivityDialogSkipsCacheWhenDegradedOrLegacyFallback(t *testing.T) 
 
 	// 1. Degraded=true 返回绝不写入 ToolDetailStore（Full=true 槽必须保持未命中）。
 	p.list.LoadToolDetailFull = func(stepID, locale string, full bool) (chatview.ToolDetailValue, error) {
-		return chatview.ToolDetailValue{Text: "degraded-body", Degraded: true}, nil
+		return chatview.ToolDetailValue{
+			Result: "degraded-body",
+			FileActivityView: &items.FileActivityView{
+				Kind:      items.FileActivityRead,
+				ReadLines: []items.FileActivityReadLine{{Num: 1, Text: "degraded-body"}},
+			},
+			Degraded: true,
+		}, nil
 	}
 	degradedStep := items.Step{
 		Kind:           items.Tool,
@@ -310,7 +379,7 @@ func TestFileActivityDialogSkipsCacheWhenDegradedOrLegacyFallback(t *testing.T) 
 	}
 	tester.Update(f.tt, func() { p.dialog.close() })
 
-	// 2. 离线/无 loader 回退时不把 step.ResultSaid 冻结到 dlg.detail.Text。
+	// 2. 离线/无 loader 回退时不把 step.ResultSaid 冻结到 dlg.detail.Text/Result，并回退渲染 FileActivityPreview。
 	p.list.LoadToolDetailFull = nil
 	p.list.LoadToolDetail = nil
 	savedSrc := p.src
@@ -324,13 +393,17 @@ func TestFileActivityDialogSkipsCacheWhenDegradedOrLegacyFallback(t *testing.T) 
 		Status:       items.ToolSuccess,
 		Result:       "offline-result",
 		FileActivity: &items.FileActivity{Kind: items.FileActivityRead, StartLine: 1, EndLine: 1},
+		FileActivityPreview: &items.FileActivityView{
+			Kind:      items.FileActivityRead,
+			ReadLines: []items.FileActivityReadLine{{Num: 1, Text: "offline-result"}},
+		},
 	}
 	tester.Update(f.tt, func() {
 		p.src = nil
 		f.app.openFileActivityDialog(p, offlineStep, "")
 	})
-	if dlg := p.dialog.fileActivityState(); dlg == nil || dlg.detail.Text != "" {
-		t.Fatalf("离线回退不应冻结 step.ResultSaid 到 dlg.detail.Text：dlg=%+v", dlg)
+	if dlg := p.dialog.fileActivityState(); dlg == nil || dlg.detail.Text != "" || dlg.detail.Result != "" {
+		t.Fatalf("离线回退不应冻结 step.ResultSaid 到 dlg.detail：dlg=%+v", dlg)
 	}
 	f.see(t, "offline-result")
 	tester.Update(f.tt, func() {

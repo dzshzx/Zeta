@@ -142,6 +142,73 @@ private fun toolStepJson(step: ToolStep): JsonObject = buildJsonObject {
     if (step.resultCode.isNotEmpty()) put("result_code", step.resultCode)
     step.resultArgs?.let { put("result_args", it) }
     putLook(step.look)
+    step.fileActivityPreview?.let { put("file_activity_preview", fileActivityViewJson(it)) }
+}
+
+private fun fileActivityViewJson(view: FileActivityView): JsonObject = buildJsonObject {
+    put("kind", view.kind.wire)
+    if (view.empty) put("empty", true)
+    if (view.readLines.isNotEmpty()) {
+        put(
+            "read_lines",
+            JsonArray(
+                view.readLines.map { line ->
+                    buildJsonObject {
+                        if (line.num > 0) put("num", line.num)
+                        put("text", line.text)
+                    }
+                },
+            ),
+        )
+    }
+    if (view.grepEntries.isNotEmpty()) {
+        put(
+            "grep_entries",
+            JsonArray(
+                view.grepEntries.map { entry ->
+                    buildJsonObject {
+                        put("path", entry.path)
+                        if (entry.line > 0) put("line", entry.line)
+                        if (entry.col > 0) put("col", entry.col)
+                        if (entry.text.isNotEmpty()) put("text", entry.text)
+                    }
+                },
+            ),
+        )
+    }
+    if (view.globPaths.isNotEmpty()) {
+        put("glob_paths", JsonArray(view.globPaths.map(::JsonPrimitive)))
+    }
+    if (view.dirEntries.isNotEmpty()) {
+        put(
+            "dir_entries",
+            JsonArray(
+                view.dirEntries.map { entry ->
+                    buildJsonObject {
+                        put("name", entry.name)
+                        if (entry.isDir) put("is_dir", true)
+                        if (entry.meta.isNotEmpty()) put("meta", entry.meta)
+                        if (entry.raw.isNotEmpty()) put("raw", entry.raw)
+                    }
+                },
+            ),
+        )
+    }
+    if (view.statFields.isNotEmpty()) {
+        put(
+            "stat_fields",
+            JsonArray(
+                view.statFields.map { field ->
+                    buildJsonObject {
+                        if (field.key.isNotEmpty()) put("key", field.key)
+                        put("value", field.value)
+                    }
+                },
+            ),
+        )
+    }
+    if (view.headCount > 0) put("head_count", view.headCount)
+    if (view.omitted > 0) put("omitted", view.omitted)
 }
 
 private fun JsonObjectBuilder.putLook(look: ToolLook) {

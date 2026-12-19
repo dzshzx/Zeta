@@ -2,7 +2,6 @@ package chatview
 
 import (
 	"fmt"
-	"strings"
 	"testing"
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
@@ -83,39 +82,7 @@ func TestFileActivityBadgesAllFiveKinds(t *testing.T) {
 	}
 }
 
-func TestFileActivityParsers(t *testing.T) {
-	t.Run("read_claude_cat_n", func(t *testing.T) {
-		lines := ParseReadLines("     10→package main\n     11→func main() {}", &items.FileActivity{Kind: items.FileActivityRead, StartLine: 10})
-		if len(lines) != 2 || lines[0].Num != 10 || lines[0].Text != "package main" || lines[1].Num != 11 {
-			t.Fatalf("unexpected ParseReadLines: %+v", lines)
-		}
-	})
-	t.Run("read_agy_header", func(t *testing.T) {
-		lines := ParseReadLines("Showing lines 5-6 of 20\nalpha\nbeta", &items.FileActivity{Kind: items.FileActivityRead})
-		if len(lines) != 2 || lines[0].Num != 5 || lines[0].Text != "alpha" || lines[1].Num != 6 {
-			t.Fatalf("unexpected Agy ParseReadLines: %+v", lines)
-		}
-	})
-	t.Run("grep_entries", func(t *testing.T) {
-		entries := ParseGrepEntries("a.go:12:foo := 1\n--\nb.go:3:4:bar := 2\nc.go")
-		if len(entries) != 3 || entries[0].File != "a.go" || entries[0].Line != 12 || entries[0].Text != "foo := 1" ||
-			entries[1].File != "b.go" || entries[1].Line != 3 || entries[1].Text != "bar := 2" ||
-			entries[2].File != "c.go" || entries[2].Line != 0 {
-			t.Fatalf("unexpected ParseGrepEntries: %+v", entries)
-		}
-	})
-	t.Run("glob_paths", func(t *testing.T) {
-		paths := ParseGlobPaths("Found 2 results\nsrc/a.go\nsrc/b.go")
-		if len(paths) != 2 || paths[0] != "src/a.go" || paths[1] != "src/b.go" {
-			t.Fatalf("unexpected ParseGlobPaths: %+v", paths)
-		}
-	})
-	t.Run("list_dir_entries", func(t *testing.T) {
-		entries := ParseDirEntries("total 16\ndrwxr-xr-x 2 u g 4096 Jan 1 00:00 cmd\nlrwxrwxrwx 1 u g 10 Jan 1 00:00 link -> real.go\nREADME.md\nSummary: 3 items")
-		if len(entries) != 3 || !entries[0].IsDir || entries[0].Name != "cmd" || entries[1].IsDir || entries[1].Name != "link" || entries[2].IsDir || entries[2].Name != "README.md" {
-			t.Fatalf("unexpected ParseDirEntries: %+v", entries)
-		}
-	})
+func TestFileActivityDisplayHelpers(t *testing.T) {
 	t.Run("join_path_posix_and_windows", func(t *testing.T) {
 		if got := JoinPath("/w/src", "main.go"); got != "/w/src/main.go" {
 			t.Fatalf("JoinPath posix = %q", got)
@@ -133,48 +100,19 @@ func TestFileActivityParsers(t *testing.T) {
 			t.Fatalf("JoinPath windows abs = %q", got)
 		}
 	})
-	t.Run("read_preview_tail_preserves_running_line_number", func(t *testing.T) {
-		var buf strings.Builder
-		for i := 1; i <= 16; i++ {
-			if i == 14 {
-				buf.WriteString("   50→jumped-line\n")
-			} else if i > 14 {
-				fmt.Fprintf(&buf, "plain-after-%d\n", i)
-			} else {
-				fmt.Fprintf(&buf, "line-%d\n", i)
-			}
+	t.Run("grep_loc", func(t *testing.T) {
+		if got := GrepLoc(items.FileActivityGrepEntry{Path: "a.go", Line: 42}); got != "a.go:42" {
+			t.Fatalf("GrepLoc with line = %q", got)
 		}
-		win := parseReadPreview(strings.TrimSuffix(buf.String(), "\n"), &items.FileActivity{Kind: items.FileActivityRead, StartLine: 1})
-		if len(win.tail) != fileActPreviewTail {
-			t.Fatalf("unexpected tail len: %d", len(win.tail))
-		}
-		// tail 包含第 13, 14(50→), 15(51), 16(52) 行
-		if win.tail[1].Num != 50 || win.tail[2].Num != 51 || win.tail[3].Num != 52 {
-			t.Fatalf("tail running line number not preserved: %+v", win.tail)
+		if got := GrepLoc(items.FileActivityGrepEntry{Path: "a.go"}); got != "a.go" {
+			t.Fatalf("GrepLoc without line = %q", got)
 		}
 	})
-	t.Run("stat_fields", func(t *testing.T) {
-		fields := ParseStatLines("Size: 4096\nMode: -rw-r--r--\nplain note")
-		if len(fields) != 3 || fields[0].Key != "Size" || fields[0].Value != "4096" || fields[2].Key != "" || fields[2].Value != "plain note" {
-			t.Fatalf("unexpected ParseStatLines: %+v", fields)
-		}
-	})
-	t.Run("body_strips_head_and_trunc_mark", func(t *testing.T) {
-		val := ToolDetailValue{Head: `{"pattern":"foo"}`, Text: "{\"pattern\":\"foo\"}\n\na.go:1:foo\n…"}
-		body, clipped := FileActivityBody(items.Step{}, val, "zh-CN")
-		if body != "a.go:1:foo" || !clipped {
-			t.Fatalf("FileActivityBody = (%q, %v), want (%q, true)", body, clipped, "a.go:1:foo")
-		}
-	})
-	t.Run("body_preserves_leading_blank_lines", func(t *testing.T) {
-		val := ToolDetailValue{Head: `{"path":"/w/a.go"}`, Text: "{\"path\":\"/w/a.go\"}\n\n\npackage main"}
-		body, clipped := FileActivityBody(items.Step{}, val, "zh-CN")
-		if clipped || body != "\npackage main" {
-			t.Fatalf("FileActivityBody = (%q, %v), want (%q, false)", body, clipped, "\npackage main")
-		}
-		lines := ParseReadLines(body, &items.FileActivity{Kind: items.FileActivityRead, StartLine: 1})
-		if len(lines) != 2 || lines[0].Num != 1 || lines[0].Text != "" || lines[1].Num != 2 || lines[1].Text != "package main" {
-			t.Fatalf("leading blank line shifted line numbers: %+v", lines)
+	t.Run("read_gutter_width", func(t *testing.T) {
+		w2 := ReadGutterWidth([]items.FileActivityReadLine{{Num: 5}}, 6)
+		w4 := ReadGutterWidth([]items.FileActivityReadLine{{Num: 1024}}, 6)
+		if w2 != 22 || w4 != 38 {
+			t.Fatalf("ReadGutterWidth = (%v, %v), want (22, 38)", w2, w4)
 		}
 	})
 }
@@ -191,9 +129,12 @@ func TestFileActivityL1BadgeL2HeadTailAndCallbacks(t *testing.T) {
 		inspected = s
 	}
 
-	var readBuf strings.Builder
-	for i := 1; i <= 20; i++ {
-		fmt.Fprintf(&readBuf, "%5d→line-%02d-content\n", i, i)
+	readLines := make([]items.FileActivityReadLine, 0, 10)
+	for i := 1; i <= 6; i++ {
+		readLines = append(readLines, items.FileActivityReadLine{Num: i, Text: fmt.Sprintf("line-%02d-content", i)})
+	}
+	for i := 17; i <= 20; i++ {
+		readLines = append(readLines, items.FileActivityReadLine{Num: i, Text: fmt.Sprintf("line-%02d-content", i)})
 	}
 
 	ch.SetItems([]items.Item{{
@@ -208,8 +149,13 @@ func TestFileActivityL1BadgeL2HeadTailAndCallbacks(t *testing.T) {
 				Icon:         "code",
 				Path:         "/w/main.go",
 				Status:       items.ToolSuccess,
-				Result:       readBuf.String(),
 				FileActivity: &items.FileActivity{Kind: items.FileActivityRead, StartLine: 1, EndLine: 20, TotalLines: 100, Truncated: true},
+				FileActivityPreview: &items.FileActivityView{
+					Kind:      items.FileActivityRead,
+					ReadLines: readLines,
+					HeadCount: 6,
+					Omitted:   10,
+				},
 			},
 			{
 				Kind:         items.Tool,
@@ -218,8 +164,14 @@ func TestFileActivityL1BadgeL2HeadTailAndCallbacks(t *testing.T) {
 				Title:        "搜 foo",
 				Icon:         "search",
 				Status:       items.ToolSuccess,
-				Result:       "src/a.go:12:foo()\nsrc/b.go:8:foo()",
 				FileActivity: &items.FileActivity{Kind: items.FileActivityGrep, MatchCount: 2, FileCount: 2},
+				FileActivityPreview: &items.FileActivityView{
+					Kind: items.FileActivityGrep,
+					GrepEntries: []items.FileActivityGrepEntry{
+						{Path: "src/a.go", Line: 12, Text: "foo()"},
+						{Path: "src/b.go", Line: 8, Text: "foo()"},
+					},
+				},
 			},
 			{
 				Kind:         items.Tool,
@@ -228,8 +180,11 @@ func TestFileActivityL1BadgeL2HeadTailAndCallbacks(t *testing.T) {
 				Title:        "找 *.go",
 				Icon:         "search",
 				Status:       items.ToolSuccess,
-				Result:       "cmd/app/main.go\npkg/util.go",
 				FileActivity: &items.FileActivity{Kind: items.FileActivityGlob, FileCount: 2},
+				FileActivityPreview: &items.FileActivityView{
+					Kind:      items.FileActivityGlob,
+					GlobPaths: []string{"cmd/app/main.go", "pkg/util.go"},
+				},
 			},
 			{
 				Kind:         items.Tool,
@@ -239,8 +194,14 @@ func TestFileActivityL1BadgeL2HeadTailAndCallbacks(t *testing.T) {
 				Icon:         "folder",
 				Path:         "/w/src",
 				Status:       items.ToolSuccess,
-				Result:       "internal/\nmain.go",
 				FileActivity: &items.FileActivity{Kind: items.FileActivityListDir, EntryCount: 2},
+				FileActivityPreview: &items.FileActivityView{
+					Kind: items.FileActivityListDir,
+					DirEntries: []items.FileActivityDirEntry{
+						{Name: "internal", IsDir: true},
+						{Name: "main.go", IsDir: false},
+					},
+				},
 			},
 			{
 				Kind:         items.Tool,
@@ -250,8 +211,14 @@ func TestFileActivityL1BadgeL2HeadTailAndCallbacks(t *testing.T) {
 				Icon:         "info",
 				Path:         "/w/main.go",
 				Status:       items.ToolSuccess,
-				Result:       "Size: 1024\nLines: 100",
 				FileActivity: &items.FileActivity{Kind: items.FileActivityStat, EntryCount: 2},
+				FileActivityPreview: &items.FileActivityView{
+					Kind: items.FileActivityStat,
+					StatFields: []items.FileActivityStatField{
+						{Key: "Size", Value: "1024"},
+						{Key: "Lines", Value: "100"},
+					},
+				},
 			},
 		},
 	}})
@@ -308,6 +275,73 @@ func TestFileActivityL1BadgeL2HeadTailAndCallbacks(t *testing.T) {
 		if !tt.HasText(want) {
 			t.Fatalf("L2 预览缺少 %q；界面文字：%q", want, tt.Texts())
 		}
+	}
+}
+
+func TestFileActivityL2EmptyViewAndWrapToggleReactivity(t *testing.T) {
+	wrap := false
+	ch := New()
+	ch.WrapLines = func() bool { return wrap }
+	ch.SetItems([]items.Item{{
+		Kind: items.Work,
+		ID:   "wk-wrap",
+		Steps: []items.Step{
+			{
+				Kind:         items.Tool,
+				ID:           "st-empty",
+				Name:         "Grep",
+				Title:        "搜 empty",
+				Icon:         "search",
+				Status:       items.ToolSuccess,
+				FileActivity: &items.FileActivity{Kind: items.FileActivityGrep},
+				FileActivityPreview: &items.FileActivityView{
+					Kind:  items.FileActivityGrep,
+					Empty: true,
+				},
+			},
+			{
+				Kind:         items.Tool,
+				ID:           "st-read-wrap",
+				Name:         "Read",
+				Title:        "读 long.go",
+				Icon:         "code",
+				Path:         "/w/long.go",
+				Status:       items.ToolSuccess,
+				FileActivity: &items.FileActivity{Kind: items.FileActivityRead, StartLine: 1, EndLine: 1, TotalLines: 1},
+				FileActivityPreview: &items.FileActivityView{
+					Kind: items.FileActivityRead,
+					ReadLines: []items.FileActivityReadLine{
+						{Num: 1, Text: "const message = \"a very long line that responds to wrap toggle reactivity\""},
+					},
+				},
+			},
+		},
+	}})
+	ch.flag("work:wk-wrap", false).Set(true)
+	ch.flag("step:st-empty", false).Set(true)
+	ch.flag("step:st-read-wrap", false).Set(true)
+
+	tt := tester.New(t, func() {
+		ui.Box().Style().Children(func() { ch.View() })
+	}, 360, 600)
+	tt.Frame()
+	if !tt.HasText(locales.ChatFileActEmpty()) {
+		t.Fatalf("Empty=true 应展示空态提示 %q；界面文字：%q", locales.ChatFileActEmpty(), tt.Texts())
+	}
+
+	const longLine = `const message = "a very long line that responds to wrap toggle reactivity"`
+	lineUnwrapped, ok := tt.AccessNamed(longLine)
+	if !ok {
+		t.Fatalf("未找到 read 测试行；界面文字：%q", tt.Texts())
+	}
+	wrap = true
+	tester.Refresh(tt)
+	lineWrapped, ok := tt.AccessNamed(longLine)
+	if !ok {
+		t.Fatalf("切换换行后未找到 read 测试行；界面文字：%q", tt.Texts())
+	}
+	if lineWrapped.Bounds.H <= lineUnwrapped.Bounds.H {
+		t.Fatalf("开启换行后长行高度应增大：unwrapped=%+v wrapped=%+v", lineUnwrapped.Bounds, lineWrapped.Bounds)
 	}
 }
 

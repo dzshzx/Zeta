@@ -5,6 +5,7 @@ import com.dzshzx.zeta.core.CodeRewind
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationStore
 import com.dzshzx.zeta.core.DeviceSettingsStore
+import com.dzshzx.zeta.core.FileActivityView
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.NoticeDetailData
 import com.dzshzx.zeta.core.PermissionReply
@@ -682,10 +683,13 @@ internal constructor(
             val obj = client.call("tool.detail", params) as? JsonObject ?: return@runCatching null
             val text = obj.str("text") ?: return@runCatching null
             val diff = obj.obj("diff")?.let(::fileDiffOf)
+            val fileActivityView = obj.obj("file_activity_view")?.let(FileActivityView::of)
             ToolDetailData(
                 text = text,
                 diff = diff,
                 head = obj.str("head").orEmpty(),
+                result = obj.str("result").orEmpty(),
+                fileActivityView = fileActivityView,
                 truncated = obj.bool("truncated") == true,
                 totalLines = obj.int("total_lines") ?: 0,
                 totalBytes = obj.int("total_bytes") ?: 0,

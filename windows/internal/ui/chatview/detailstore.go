@@ -2,6 +2,7 @@ package chatview
 
 import (
 	"container/list"
+	"slices"
 	"sync"
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
@@ -24,17 +25,33 @@ type ToolDetailKey struct {
 // ToolDetailValue 是 ToolDetailStore 中缓存的不可变工具详情副本。
 // Degraded 表示该次返回来自降级路径，仅在本次展示使用，不写入持久化缓存。
 type ToolDetailValue struct {
-	Text       string
-	Head       string
-	Diff       *items.Diff
-	Truncated  bool
-	TotalLines int
-	TotalBytes int
-	Degraded   bool
+	Text             string
+	Head             string
+	Result           string
+	FileActivityView *items.FileActivityView
+	Diff             *items.Diff
+	Truncated        bool
+	TotalLines       int
+	TotalBytes       int
+	Degraded         bool
+}
+
+func cloneFileActivityView(v *items.FileActivityView) *items.FileActivityView {
+	if v == nil {
+		return nil
+	}
+	cp := *v
+	cp.ReadLines = slices.Clone(v.ReadLines)
+	cp.GrepEntries = slices.Clone(v.GrepEntries)
+	cp.GlobPaths = slices.Clone(v.GlobPaths)
+	cp.DirEntries = slices.Clone(v.DirEntries)
+	cp.StatFields = slices.Clone(v.StatFields)
+	return &cp
 }
 
 func (v ToolDetailValue) clone() ToolDetailValue {
 	v.Diff = v.Diff.Clone()
+	v.FileActivityView = cloneFileActivityView(v.FileActivityView)
 	return v
 }
 
@@ -156,6 +173,7 @@ func (s *ToolDetailStore) removeLocked(el *list.Element) {
 }
 
 func estimateToolDetailBytes(val ToolDetailValue) int64 {
-	total := int64(128) + int64(len(val.Text)) + int64(len(val.Head)) + int64(val.Diff.EstimateBytes())
+	total := int64(128) + int64(len(val.Text)) + int64(len(val.Head)) + int64(len(val.Result)) +
+		int64(val.Diff.EstimateBytes()) + int64(val.FileActivityView.EstimateBytes())
 	return max(total, 1)
 }

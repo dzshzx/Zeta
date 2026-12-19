@@ -6,7 +6,12 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.dzshzx.zeta.core.FileActivity
+import com.dzshzx.zeta.core.FileActivityDirEntry
+import com.dzshzx.zeta.core.FileActivityGrepEntry
 import com.dzshzx.zeta.core.FileActivityKind
+import com.dzshzx.zeta.core.FileActivityReadLine
+import com.dzshzx.zeta.core.FileActivityStatField
+import com.dzshzx.zeta.core.FileActivityView
 import com.dzshzx.zeta.core.NoticeDetailData
 import com.dzshzx.zeta.core.ToolDetailCacheKey
 import com.dzshzx.zeta.core.ToolDetailData
@@ -31,6 +36,7 @@ import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
@@ -87,58 +93,108 @@ class FileActivityLogicTest {
     }
 
     @Test
-    fun parserHandlesReadGrepGlobListDirStatAndHeadTailPreview() {
-        val readRaw =
-            "Showing lines 10-25 of 100\n" +
-                (10..25).joinToString("\n") { "   $it→val line$it = $it" }
-        val readLines =
-            parseFileActivityLines(
-                FileActivity(FileActivityKind.Read, startLine = 10, endLine = 25, totalLines = 100),
-                readRaw,
+    fun viewMapperHandlesAllFiveKindsAndHeadCountOmittedSplit() {
+        val readHeadTail =
+            (10..15).map { FileActivityReadLine(it, "head $it") } +
+                (23..25).map { FileActivityReadLine(it, "tail $it") }
+        val readView =
+            FileActivityView(
+                kind = FileActivityKind.Read,
+                readLines = readHeadTail,
+                headCount = 6,
+                omitted = 7,
             )
-        assertEquals(16, readLines.size)
-        assertEquals("10", readLines.first().lineNumber)
-        assertEquals("val line10 = 10", readLines.first().primary)
-
-        val preview = previewFileActivityLines(readLines)
-        assertEquals(FILE_ACTIVITY_PREVIEW_HEAD, preview.head.size)
-        assertEquals(FILE_ACTIVITY_PREVIEW_TAIL, preview.tail.size)
-        assertEquals(16 - FILE_ACTIVITY_PREVIEW_HEAD - FILE_ACTIVITY_PREVIEW_TAIL, preview.omitted)
+        val preview = fileActivityPreviewFromView(readView)
+        assertEquals(6, preview.head.size)
+        assertEquals(3, preview.tail.size)
+        assertEquals(7, preview.omitted)
+        assertEquals(16, preview.totalParsedLines)
+        assertEquals("10", preview.head.first().lineNumber)
+        assertEquals("head 10", preview.head.first().primary)
+        assertEquals("25", preview.tail.last().lineNumber)
+        assertEquals("tail 25", preview.tail.last().primary)
 
         val grepLines =
-            parseFileActivityLines(
-                FileActivity(FileActivityKind.Grep, matchCount = 2, fileCount = 1),
-                "app/Main.kt:12:fun main()\n--\napp/Main.kt:24:println(1)\n",
+            fileActivityLinesFromView(
+                FileActivityView(
+                    kind = FileActivityKind.Grep,
+                    grepEntries =
+                        listOf(
+                            FileActivityGrepEntry(
+                                "app/Main.kt",
+                                line = 12,
+                                col = 4,
+                                text = "fun main()",
+                            ),
+                            FileActivityGrepEntry("app/OnlyPath.kt"),
+                        ),
+                ),
             )
         assertEquals(2, grepLines.size)
         assertEquals("app/Main.kt:12", grepLines[0].primary)
         assertEquals("fun main()", grepLines[0].secondary)
+        assertEquals("app/OnlyPath.kt", grepLines[1].primary)
+        assertNull(grepLines[1].secondary)
 
         val globLines =
-            parseFileActivityLines(
-                FileActivity(FileActivityKind.Glob, fileCount = 2),
-                "Found 2 results\nsrc/A.kt\nsrc/B.kt",
+            fileActivityLinesFromView(
+                FileActivityView(
+                    kind = FileActivityKind.Glob,
+                    globPaths = listOf("src/A.kt", "src/B.kt"),
+                ),
             )
         assertEquals(listOf("src/A.kt", "src/B.kt"), globLines.map { it.primary })
 
-        val listLines =
-            parseFileActivityLines(
-                FileActivity(FileActivityKind.ListDirectory, entryCount = 2),
-                "total 16\nSummary: 2 entries\nREADME.md\nsrc/",
+        val dirLines =
+            fileActivityLinesFromView(
+                FileActivityView(
+                    kind = FileActivityKind.ListDirectory,
+                    dirEntries =
+                        listOf(
+                            FileActivityDirEntry(name = "README.md", isDir = false),
+                            FileActivityDirEntry(name = "src", isDir = true),
+                            FileActivityDirEntry(
+                                name = "link",
+                                isDir = false,
+                                meta = "lrwxrwxrwx 5 Dec 19 10:00",
+                                raw = "lrwxrwxrwx 1 u g 5 Dec 19 10:00 link -> src",
+                            ),
+                        ),
+                ),
             )
-        assertEquals(listOf("README.md", "src/"), listLines.map { it.primary })
+        assertEquals(
+            listOf("README.md", "src/", "lrwxrwxrwx 1 u g 5 Dec 19 10:00 link -> src"),
+            dirLines.map { it.primary },
+        )
 
         val statLines =
-            parseFileActivityLines(
-                FileActivity(FileActivityKind.Stat),
-                "size: 4096\nmtime: 2026-12-19",
+            fileActivityLinesFromView(
+                FileActivityView(
+                    kind = FileActivityKind.Stat,
+                    statFields =
+                        listOf(
+                            FileActivityStatField("size", "4096"),
+                            FileActivityStatField("", "regular file"),
+                        ),
+                ),
             )
-        assertEquals(listOf("size: 4096", "mtime: 2026-12-19"), statLines.map { it.primary })
+        assertEquals(listOf("size: 4096", "regular file"), statLines.map { it.primary })
+
+        val emptyGrep =
+            fileActivityPreviewFromView(
+                FileActivityView(
+                    kind = FileActivityKind.Grep,
+                    empty = true,
+                    grepEntries = listOf(FileActivityGrepEntry("ignored")),
+                ),
+            )
+        assertEquals(0, emptyGrep.totalParsedLines)
+        assertTrue(emptyGrep.head.isEmpty())
     }
 
     @Test
-    fun extractFileActivityResultStripsHeadParamsForGrep() {
-        val step =
+    fun fileActivityCopyTextPrefersCoreResultAndNeverLeaksHeadOrEmptyParams() {
+        val grepStep =
             ToolStep(
                 id = "grep-1",
                 name = "Grep",
@@ -159,41 +215,11 @@ class FileActivityLogicTest {
             ToolDetailData(
                 text = "{\n  \"pattern\": \"foo\"\n}\n\nsrc/Foo.kt:7:val foo = 1",
                 head = "{\n  \"pattern\": \"foo\"\n}",
+                result = "src/Foo.kt:7:val foo = 1\n",
             )
-        assertEquals("src/Foo.kt:7:val foo = 1", extractFileActivityResult(step, data))
+        assertEquals("src/Foo.kt:7:val foo = 1", fileActivityCopyText(grepStep, data))
 
-        // Preserve leading blank line when head + "\n\n" precedes a file starting with an empty
-        // line.
-        val readStep =
-            ToolStep(
-                id = "read-leading-blank",
-                name = "Read",
-                input = null,
-                status = ToolStatus.Success,
-                result = null,
-                look =
-                    ToolLook(
-                        icon = "code",
-                        title = "Read Blank.kt",
-                        path = "/w/Blank.kt",
-                        hasDetail = true,
-                        resultInDetail = true,
-                        fileActivity =
-                            FileActivity(FileActivityKind.Read, startLine = 1, endLine = 2),
-                    ),
-            )
-        val blankHeadData =
-            ToolDetailData(
-                text = "head\n\n\nsecond line",
-                head = "head",
-            )
-        val extractedBlank = extractFileActivityResult(readStep, blankHeadData)
-        assertEquals("\nsecond line", extractedBlank)
-        val parsedBlank = parseFileActivityLines(readStep.look.fileActivity!!, extractedBlank)
-        assertEquals(listOf("1", "2"), parsedBlank.map { it.lineNumber })
-        assertEquals(listOf("", "second line"), parsedBlank.map { it.primary })
-
-        // Empty-output grep/glob with resultInDetail=false must NOT leak input params as body.
+        // Core view marked empty must not leak input params JSON in data.text.
         val emptyGrep =
             ToolStep(
                 id = "grep-empty",
@@ -211,8 +237,18 @@ class FileActivityLogicTest {
                             FileActivity(FileActivityKind.Grep, matchCount = 0, fileCount = 0),
                     ),
             )
-        val inputOnlyData = ToolDetailData(text = "{\n  \"pattern\": \"missing\"\n}", head = "")
-        assertEquals("", extractFileActivityResult(emptyGrep, inputOnlyData))
+        val inputOnlyData =
+            ToolDetailData(
+                text = "{\n  \"pattern\": \"missing\"\n}",
+                head = "",
+                result = "",
+                fileActivityView = FileActivityView(kind = FileActivityKind.Grep, empty = true),
+            )
+        assertEquals("", fileActivityCopyText(emptyGrep, inputOnlyData))
+
+        // Inline step with no ToolDetailData falls back to step.resultSaid().
+        val inlineStep = grepStep.copy(result = "inline body\n")
+        assertEquals("inline body", fileActivityCopyText(inlineStep, null))
     }
 }
 
@@ -230,9 +266,46 @@ class FileActivityUiTest : ComposeUiTest() {
                 .onCall("tool.detail") { params ->
                     val isFull = params.bool("full") == true
                     detailCalls += isFull
+                    val view =
+                        if (isFull) {
+                            buildJsonObject {
+                                put("kind", "read")
+                                put(
+                                    "read_lines",
+                                    JsonArray(
+                                        (1..20).map { i ->
+                                            buildJsonObject {
+                                                put("num", i)
+                                                put("text", "full detail line $i")
+                                            }
+                                        },
+                                    ),
+                                )
+                            }
+                        } else {
+                            val sampled = (1..6).toList() + (18..20).toList()
+                            buildJsonObject {
+                                put("kind", "read")
+                                put(
+                                    "read_lines",
+                                    JsonArray(
+                                        sampled.map { i ->
+                                            buildJsonObject {
+                                                put("num", i)
+                                                put("text", "preview line $i")
+                                            }
+                                        },
+                                    ),
+                                )
+                                put("head_count", 6)
+                                put("omitted", 11)
+                            }
+                        }
                     buildJsonObject {
                         put("text", if (isFull) fullLines else previewLines)
                         put("head", "")
+                        put("result", if (isFull) fullLines else previewLines)
+                        put("file_activity_view", view)
                         put("truncated", false)
                         put("total_lines", 20)
                     }
@@ -306,6 +379,15 @@ class FileActivityUiTest : ComposeUiTest() {
                                 fileCount = 2,
                             ),
                     ),
+                fileActivityPreview =
+                    FileActivityView(
+                        kind = FileActivityKind.Grep,
+                        grepEntries =
+                            listOf(
+                                FileActivityGrepEntry("src/A.kt", 5, 0, "match one"),
+                                FileActivityGrepEntry("src/B.kt", 8, 0, "match two"),
+                            ),
+                    ),
             )
         val listStep =
             ToolStep(
@@ -324,6 +406,15 @@ class FileActivityUiTest : ComposeUiTest() {
                             FileActivity(
                                 kind = FileActivityKind.ListDirectory,
                                 entryCount = 2,
+                            ),
+                    ),
+                fileActivityPreview =
+                    FileActivityView(
+                        kind = FileActivityKind.ListDirectory,
+                        dirEntries =
+                            listOf(
+                                FileActivityDirEntry(name = "README.md"),
+                                FileActivityDirEntry(name = "src", isDir = true),
                             ),
                     ),
             )
@@ -482,6 +573,12 @@ class FileActivityUiTest : ComposeUiTest() {
                             fileActivity =
                                 FileActivity(FileActivityKind.Grep, matchCount = 1, fileCount = 1),
                         ),
+                    fileActivityPreview =
+                        FileActivityView(
+                            kind = FileActivityKind.Grep,
+                            grepEntries =
+                                listOf(FileActivityGrepEntry("src/Foo.kt", 12, 0, "fun foo()")),
+                        ),
                 ),
                 ToolStep(
                     id = "s-glob",
@@ -494,6 +591,11 @@ class FileActivityUiTest : ComposeUiTest() {
                             icon = "search",
                             title = "Glob *.kt",
                             fileActivity = FileActivity(FileActivityKind.Glob, fileCount = 2),
+                        ),
+                    fileActivityPreview =
+                        FileActivityView(
+                            kind = FileActivityKind.Glob,
+                            globPaths = listOf("src/Foo.kt", "src/Bar.kt"),
                         ),
                 ),
                 ToolStep(
@@ -510,6 +612,15 @@ class FileActivityUiTest : ComposeUiTest() {
                             fileActivity =
                                 FileActivity(FileActivityKind.ListDirectory, entryCount = 2),
                         ),
+                    fileActivityPreview =
+                        FileActivityView(
+                            kind = FileActivityKind.ListDirectory,
+                            dirEntries =
+                                listOf(
+                                    FileActivityDirEntry(name = "README.md"),
+                                    FileActivityDirEntry(name = "app", isDir = true),
+                                ),
+                        ),
                 ),
                 ToolStep(
                     id = "s-stat",
@@ -523,6 +634,11 @@ class FileActivityUiTest : ComposeUiTest() {
                             title = "Stat file",
                             path = "/workspace/README.md",
                             fileActivity = FileActivity(FileActivityKind.Stat, totalLines = 30),
+                        ),
+                    fileActivityPreview =
+                        FileActivityView(
+                            kind = FileActivityKind.Stat,
+                            statFields = listOf(FileActivityStatField("size", "1024")),
                         ),
                 ),
             )
@@ -591,8 +707,32 @@ class FileActivityUiTest : ComposeUiTest() {
                 .onCall("tool.detail") { params ->
                     lastToolParams.set(params)
                     buildJsonObject {
-                        put("text", "full line 1\nfull line 2")
-                        put("head", "")
+                        put("text", "head\n\nfull line 1\nfull line 2")
+                        put("head", "head")
+                        put("result", "full line 1\nfull line 2")
+                        put(
+                            "file_activity_view",
+                            buildJsonObject {
+                                put("kind", "read")
+                                put(
+                                    "read_lines",
+                                    JsonArray(
+                                        listOf(
+                                            buildJsonObject {
+                                                put("num", 1)
+                                                put("text", "full line 1")
+                                            },
+                                            buildJsonObject {
+                                                put("num", 2)
+                                                put("text", "full line 2")
+                                            },
+                                        ),
+                                    ),
+                                )
+                                put("head_count", 1)
+                                put("omitted", 5)
+                            },
+                        )
                         put("truncated", true)
                         put("total_lines", 2500)
                         put("total_bytes", 131_072)
@@ -624,7 +764,18 @@ class FileActivityUiTest : ComposeUiTest() {
         awaitMain { toolResult.get() != null }
         assertEquals(true, lastToolParams.get()?.bool("full"))
         assertEquals("step-read-1", lastToolParams.get()?.str("step_id"))
-        assertEquals("full line 1\nfull line 2", toolResult.get()?.text)
+        assertEquals("head\n\nfull line 1\nfull line 2", toolResult.get()?.text)
+        assertEquals("head", toolResult.get()?.head)
+        assertEquals("full line 1\nfull line 2", toolResult.get()?.result)
+        val view = toolResult.get()?.fileActivityView
+        assertNotNull(view)
+        assertEquals(FileActivityKind.Read, view?.kind)
+        assertEquals(1, view?.headCount)
+        assertEquals(5, view?.omitted)
+        assertEquals(
+            listOf(FileActivityReadLine(1, "full line 1"), FileActivityReadLine(2, "full line 2")),
+            view?.readLines,
+        )
         assertEquals(true, toolResult.get()?.truncated)
         assertEquals(2500, toolResult.get()?.totalLines)
         assertEquals(131_072, toolResult.get()?.totalBytes)
@@ -649,7 +800,8 @@ class FileActivityUiTest : ComposeUiTest() {
 
     @Test
     fun fileActivityCardFallsBackToInlineExpandWithoutFilePreviewHost() {
-        val longRead = (1..20).joinToString("\n") { "   $it→inline line $it" }
+        val longRead = (1..20).joinToString("\n") { "inline line $it" }
+        val sampled = (1..6).toList() + (18..20).toList()
         val step =
             ToolStep(
                 id = "read-inline-1",
@@ -669,6 +821,13 @@ class FileActivityUiTest : ComposeUiTest() {
                                 endLine = 20,
                                 totalLines = 20,
                             ),
+                    ),
+                fileActivityPreview =
+                    FileActivityView(
+                        kind = FileActivityKind.Read,
+                        readLines = sampled.map { FileActivityReadLine(it, "inline line $it") },
+                        headCount = 6,
+                        omitted = 11,
                     ),
             )
         compose.setContent {

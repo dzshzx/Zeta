@@ -839,13 +839,15 @@ func (a *Page) toolDetailFullLoader(backend string, conv *chat.Conversation, sub
 			return chatview.ToolDetailValue{}, err
 		}
 		return chatview.ToolDetailValue{
-			Text:       res.Text,
-			Head:       res.Head,
-			Diff:       res.Diff,
-			Truncated:  res.Truncated,
-			TotalLines: res.TotalLines,
-			TotalBytes: res.TotalBytes,
-			Degraded:   res.Degraded,
+			Text:             res.Text,
+			Head:             res.Head,
+			Result:           res.Result,
+			FileActivityView: res.FileActivityView,
+			Diff:             res.Diff,
+			Truncated:        res.Truncated,
+			TotalLines:       res.TotalLines,
+			TotalBytes:       res.TotalBytes,
+			Degraded:         res.Degraded,
 		}, nil
 	}
 }

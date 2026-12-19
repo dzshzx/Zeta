@@ -93,6 +93,7 @@ internal fun workStepOf(o: JsonObject, conv: String): WorkStep? {
                 startedAt = o.long("started_at") ?: 0L,
                 endedAt = o.long("ended_at") ?: 0L,
                 look = ToolLook.of(o),
+                fileActivityPreview = o.obj("file_activity_preview")?.let(FileActivityView::of),
             )
         else -> null
     }

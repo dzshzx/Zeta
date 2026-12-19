@@ -3,7 +3,6 @@ package chatpage
 import (
 	"cmp"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/dzshzx/Zeta/hub/attach"
@@ -20,18 +19,6 @@ import (
 
 const fileActivityDialogWidth float32 = 780
 
-type fileActivityDialogParsed struct {
-	ready       bool
-	locale      string
-	body        string
-	read        []chatview.ReadLine
-	gutterWidth float32
-	grep        []chatview.GrepEntry
-	glob        []string
-	dir         []chatview.DirEntry
-	stat        []chatview.StatField
-}
-
 type fileActivityDialogState struct {
 	open       bool
 	step       items.Step
@@ -39,39 +26,9 @@ type fileActivityDialogState struct {
 	loading    bool
 	err        error
 	detail     chatview.ToolDetailValue
-	parsed     fileActivityDialogParsed
 	copiedAt   time.Time
 	loaded     bool
 	rev        uint64
-}
-
-func (dlg *fileActivityDialogState) ensureParsed(locale string) string {
-	if dlg.parsed.ready && dlg.parsed.locale == locale {
-		return dlg.parsed.body
-	}
-	body, _ := chatview.FileActivityBody(dlg.step, dlg.detail, locale)
-	p := fileActivityDialogParsed{ready: true, locale: locale, body: body}
-	if dlg.step.Status != items.ToolFailed && strings.TrimSpace(body) != "" {
-		kind := items.FileActivityStat
-		if dlg.step.FileActivity != nil {
-			kind = dlg.step.FileActivity.Kind
-		}
-		switch kind {
-		case items.FileActivityRead:
-			p.read = chatview.ParseReadLines(body, dlg.step.FileActivity)
-			p.gutterWidth = chatview.ReadGutterWidth(p.read, 8)
-		case items.FileActivityGrep:
-			p.grep = chatview.ParseGrepEntries(body)
-		case items.FileActivityGlob:
-			p.glob = chatview.ParseGlobPaths(body)
-		case items.FileActivityListDir:
-			p.dir = chatview.ParseDirEntries(body)
-		default:
-			p.stat = chatview.ParseStatLines(body)
-		}
-	}
-	dlg.parsed = p
-	return body
 }
 
 func (a *Page) openFileActivityDialog(p *chatPane, step items.Step, subagentID string) {
@@ -111,7 +68,6 @@ func (a *Page) loadFileActivityFull(p *chatPane, dlg *fileActivityDialogState) {
 	if scope != "" && a.toolDetailStore != nil {
 		if cached, ok := a.toolDetailStore.Get(key); ok {
 			dlg.detail = cached
-			dlg.parsed = fileActivityDialogParsed{}
 			dlg.loading = false
 			dlg.err = nil
 			dlg.loaded = true
@@ -136,9 +92,8 @@ func (a *Page) loadFileActivityFull(p *chatPane, dlg *fileActivityDialogState) {
 	}
 
 	if load == nil || step.ID == "" || !step.HasDetail || (running && !step.ResultInDetail) {
-		// 不冻结 step.ResultSaid(locale) 到 dlg.detail.Text，交由 ensureParsed 按当前界面语言动态读取。
+		// 离线/无 loader 时不冻结 step.ResultSaid(locale)，渲染与复制按当前界面语言动态读取。
 		dlg.detail = chatview.ToolDetailValue{}
-		dlg.parsed = fileActivityDialogParsed{}
 		dlg.loading = false
 		dlg.err = nil
 		dlg.loaded = true
@@ -163,7 +118,6 @@ func (a *Page) loadFileActivityFull(p *chatPane, dlg *fileActivityDialogState) {
 			dlg.err = err
 			if err == nil {
 				dlg.detail = res
-				dlg.parsed = fileActivityDialogParsed{}
 				dlg.loaded = true
 			}
 			dlg.rev++
@@ -202,7 +156,10 @@ func (a *Page) fileActivityDialogContent(p *chatPane, dlg *fileActivityDialogSta
 	if subtitle == "" && fa != nil {
 		subtitle = locales.ChatFileActKindLabel(string(fa.Kind))
 	}
-	body := dlg.ensureParsed(locale)
+	copyText := dlg.detail.Result
+	if copyText == "" {
+		copyText = step.ResultSaid(locale)
+	}
 	canOpenRead := fa != nil && fa.Kind == items.FileActivityRead && step.Path != ""
 	wrap := a.wrapLines()
 	widget.DialogTitleWith(title, subtitle, func() {
@@ -248,7 +205,7 @@ func (a *Page) fileActivityDialogContent(p *chatPane, dlg *fileActivityDialogSta
 			})
 		default:
 			ui.Column().Style(style.Width(style.Fill), style.Padding(10, widget.DialogPadding), style.Gap(2)).Children(func() {
-				a.renderFileActivityDialogBody(p, dlg, body, wrap)
+				a.renderFileActivityDialogBody(p, dlg, locale, wrap)
 			})
 		}
 	})
@@ -256,8 +213,8 @@ func (a *Page) fileActivityDialogContent(p *chatPane, dlg *fileActivityDialogSta
 	ui.Divider().Style(style.NoShrink(true))
 
 	widget.ButtonBarWith(func() {
-		if !dlg.loading && dlg.err == nil && body != "" {
-			widget.CopyButton(&dlg.copiedAt, locales.CommonCopy(), body)
+		if !dlg.loading && dlg.err == nil && copyText != "" {
+			widget.CopyButton(&dlg.copiedAt, locales.CommonCopy(), copyText)
 		}
 	}, func() {
 		closeStyle := widget.Recommend
@@ -276,39 +233,60 @@ func (a *Page) fileActivityDialogContent(p *chatPane, dlg *fileActivityDialogSta
 	})
 }
 
-func (a *Page) renderFileActivityDialogBody(p *chatPane, dlg *fileActivityDialogState, body string, wrap bool) {
+func (a *Page) renderFileActivityDialogBody(p *chatPane, dlg *fileActivityDialogState, locale string, wrap bool) {
 	k := widget.Of()
 	step := dlg.step
 	fa := step.FileActivity
-	if step.Status == items.ToolFailed && body != "" {
-		ui.Box().Style(style.Width(style.Fill)).Selectable().Children(func() {
-			ui.Text(body).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.LineHeight(1.4), style.TextColor(k.Error), style.Width(style.Fill))
-		})
-		return
+	if step.Status == items.ToolFailed {
+		errText := dlg.detail.Result
+		if errText == "" {
+			errText = step.ResultSaid(locale)
+		}
+		if errText != "" {
+			ui.Box().Style(style.Width(style.Fill)).Selectable().Children(func() {
+				ui.Text(errText).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.LineHeight(1.4), style.TextColor(k.Error), style.Width(style.Fill))
+			})
+			return
+		}
 	}
-	if strings.TrimSpace(body) == "" {
+
+	view := dlg.detail.FileActivityView
+	if view == nil {
+		view = step.FileActivityPreview
+	}
+	if view == nil || view.Empty {
 		ui.Text(locales.ChatFileActEmpty()).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Tertiary), style.Padding(12, 0))
 		return
 	}
 
-	kind := items.FileActivityStat
-	if fa != nil {
+	kind := view.Kind
+	if kind == "" && fa != nil {
 		kind = fa.Kind
+	}
+	if kind == "" {
+		kind = items.FileActivityStat
 	}
 
 	switch kind {
 	case items.FileActivityRead:
-		lines := dlg.parsed.read
+		lines := view.ReadLines
 		if len(lines) == 0 {
 			ui.Text(locales.ChatFileActEmpty()).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Tertiary))
 			return
 		}
-		gutterWidth := dlg.parsed.gutterWidth
+		gutterWidth := chatview.ReadGutterWidth(lines, 8)
 		drawLines := func() {
 			ui.Column().Style(style.Width(style.Fill), style.Gap(1)).Selectable().Children(func() {
-				for _, ln := range lines {
+				for i, ln := range lines {
+					if view.Omitted > 0 && i == view.HeadCount {
+						ui.Text(locales.ChatOmittedLines(view.Omitted)).Style(style.FontSize(widget.SizeBodyXS), style.FontFeatures("tnum"), style.TextColor(k.Tertiary), style.Padding(3, 0))
+					}
+					numText := ""
+					if ln.Num > 0 {
+						numText = strconv.Itoa(ln.Num)
+					}
 					ui.Row().Style(style.Width(style.Fill), style.Gap(10), style.Align(style.Start)).Children(func() {
-						ui.Text(strconv.Itoa(ln.Num)).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.FontFeatures("tnum"), style.TextColor(k.Tertiary), style.Width(gutterWidth), style.TextAlign(style.End), style.SingleLine(true), style.NoShrink(true))
+						ui.Text(numText).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.FontFeatures("tnum"), style.TextColor(k.Tertiary), style.Width(gutterWidth), style.TextAlign(style.End), style.SingleLine(true), style.NoShrink(true))
 						t := ui.Text(ln.Text).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.LineHeight(1.4), style.TextColor(k.Text), style.Grow(1), style.MinWidth(0))
 						if !wrap {
 							t.Style(style.NoWrap(true))
@@ -324,23 +302,23 @@ func (a *Page) renderFileActivityDialogBody(p *chatPane, dlg *fileActivityDialog
 		widget.ScrollRow().Key("file-activity-read-nowrap").Style(style.Width(style.Fill)).Children(drawLines)
 
 	case items.FileActivityGrep:
-		entries := dlg.parsed.grep
+		entries := view.GrepEntries
 		if len(entries) == 0 {
 			ui.Text(locales.ChatFileActEmpty()).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Tertiary))
 			return
 		}
-		for _, e := range entries {
-			entry := e
-			loc := entry.File
-			if entry.Line > 0 {
-				loc = entry.File + ":" + strconv.Itoa(entry.Line)
+		for i, e := range entries {
+			if view.Omitted > 0 && i == view.HeadCount {
+				ui.Text(locales.ChatFileActOmittedEntries(view.Omitted)).Style(style.FontSize(widget.SizeBodyXS), style.FontFeatures("tnum"), style.TextColor(k.Tertiary), style.Padding(3, 0))
 			}
+			entry := e
+			loc := chatview.GrepLoc(entry)
 			b := widget.Surface{Shape: widget.ShapeMicro}.PaintInteractive(ui.ButtonBase().Label(loc).Style(style.Width(style.Fill), style.Padding(3, 6), style.Gap(8), style.Align(style.Center)))
 			b.OnClick(viewstate.Action(func() {
 				p.dialog.close()
-				a.openFileAt(p, entry.File, entry.Line, entry.Line)
+				a.openFileAt(p, entry.Path, entry.Line, entry.Line)
 			})).Children(func() {
-				ui.Icon(chatview.FileIcon(entry.File)).Style(style.Width(14), style.Height(14), style.TextColor(k.Tertiary), style.NoShrink(true))
+				ui.Icon(chatview.FileIcon(entry.Path)).Style(style.Width(14), style.Height(14), style.TextColor(k.Tertiary), style.NoShrink(true))
 				ui.Text(loc).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.FontFeatures("tnum"), style.TextColor(k.PrimaryText), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0)).TruncateMiddle()
 				if entry.Text != "" {
 					t := ui.Text(entry.Text).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.Grow(1), style.MinWidth(0))
@@ -352,12 +330,15 @@ func (a *Page) renderFileActivityDialogBody(p *chatPane, dlg *fileActivityDialog
 		}
 
 	case items.FileActivityGlob:
-		paths := dlg.parsed.glob
+		paths := view.GlobPaths
 		if len(paths) == 0 {
 			ui.Text(locales.ChatFileActEmpty()).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Tertiary))
 			return
 		}
-		for _, filePath := range paths {
+		for i, filePath := range paths {
+			if view.Omitted > 0 && i == view.HeadCount {
+				ui.Text(locales.ChatFileActOmittedEntries(view.Omitted)).Style(style.FontSize(widget.SizeBodyXS), style.FontFeatures("tnum"), style.TextColor(k.Tertiary), style.Padding(3, 0))
+			}
 			target := filePath
 			b := widget.Surface{Shape: widget.ShapeMicro}.PaintInteractive(ui.ButtonBase().Label(target).Style(style.Width(style.Fill), style.Padding(3, 6), style.Gap(8), style.Align(style.Center)))
 			b.OnClick(viewstate.Action(func() {
@@ -370,12 +351,15 @@ func (a *Page) renderFileActivityDialogBody(p *chatPane, dlg *fileActivityDialog
 		}
 
 	case items.FileActivityListDir:
-		entries := dlg.parsed.dir
+		entries := view.DirEntries
 		if len(entries) == 0 {
 			ui.Text(locales.ChatFileActEmpty()).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Tertiary))
 			return
 		}
-		for _, e := range entries {
+		for i, e := range entries {
+			if view.Omitted > 0 && i == view.HeadCount {
+				ui.Text(locales.ChatFileActOmittedEntries(view.Omitted)).Style(style.FontSize(widget.SizeBodyXS), style.FontFeatures("tnum"), style.TextColor(k.Tertiary), style.Padding(3, 0))
+			}
 			entry := e
 			ic := chatview.FileIcon(entry.Name)
 			label := entry.Name
@@ -404,13 +388,16 @@ func (a *Page) renderFileActivityDialogBody(p *chatPane, dlg *fileActivityDialog
 		}
 
 	default: // FileActivityStat
-		fields := dlg.parsed.stat
+		fields := view.StatFields
 		if len(fields) == 0 {
 			ui.Text(locales.ChatFileActEmpty()).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Tertiary))
 			return
 		}
 		ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Selectable().Children(func() {
-			for _, f := range fields {
+			for i, f := range fields {
+				if view.Omitted > 0 && i == view.HeadCount {
+					ui.Text(locales.ChatFileActOmittedEntries(view.Omitted)).Style(style.FontSize(widget.SizeBodyXS), style.FontFeatures("tnum"), style.TextColor(k.Tertiary), style.Padding(3, 0))
+				}
 				ui.Row().Style(style.Width(style.Fill), style.Gap(10), style.Align(style.Start)).Children(func() {
 					if f.Key != "" {
 						ui.Text(f.Key).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Tertiary), style.SingleLine(true), style.NoShrink(true))
