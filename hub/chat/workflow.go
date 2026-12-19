@@ -403,27 +403,21 @@ func (c *Conversation) followWorkflowsLocked(workflows []sessionproto.WorkflowNo
 
 // sameWorkflowInputs 报告工作流 id 的页面从两份对话状态里读到的是不是一样。
 func sameWorkflowInputs(prev, next State, id string) bool {
-	runs := func(s State) (out []coreapi.WorkflowRunSummary) {
-		if s.AgentTree == nil {
-			return nil
-		}
-		for _, r := range s.AgentTree.Workflows {
-			if r.ID == id {
-				out = append(out, r)
+	read := func(s State) (runs []coreapi.WorkflowRunSummary, listed []tasks.Task) {
+		s.eachWorkflow(func(r coreapi.WorkflowRunSummary, t *tasks.Task) {
+			if workflowID(r, t) != id {
+				return
 			}
-		}
-		return out
-	}
-	listed := func(s State) (out []tasks.Task) {
-		for _, t := range s.Tasks {
-			if t.ID == id {
-				out = append(out, t)
+			runs = append(runs, r)
+			if t != nil {
+				listed = append(listed, *t)
 			}
-		}
-		return out
+		})
+		return runs, listed
 	}
-	return slices.EqualFunc(runs(prev), runs(next), coreapi.WorkflowRunSummary.Same) &&
-		reflect.DeepEqual(listed(prev), listed(next))
+	prevRuns, prevTasks := read(prev)
+	nextRuns, nextTasks := read(next)
+	return slices.EqualFunc(prevRuns, nextRuns, coreapi.WorkflowRunSummary.Same) && reflect.DeepEqual(prevTasks, nextTasks)
 }
 
 // WorkflowPage 是工作流 id 的页面，board 是它的子代理（要先看着）；没有这次工作流时 ok 为假。

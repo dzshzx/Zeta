@@ -264,7 +264,7 @@ func agentEmptyActiveNote() {
 // taskGroupStatus 是后台任务在「进行中 / 已结束」分组里的行尾状态，规则同 chat.AgentTreeBoardNode.GroupStatusText：
 // 组名已经说了的「运行中」「已完成」留空，只写异常、中断和正在停止。
 func taskGroupStatus(t tasks.Task, tone widget.StatusTone, label string) string {
-	if tone == widget.StatusError || tone == widget.StatusWarning || t.State == tasks.StateStopped || t.Running() && t.Stopping {
+	if tone == widget.StatusError || t.State == tasks.StateStopped || t.Running() && t.Stopping {
 		return label
 	}
 	return ""

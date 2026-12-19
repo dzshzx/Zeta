@@ -78,7 +78,7 @@ func TestDevicesTracksConnectedEndpointAndOpenBulkFailsFast(t *testing.T) {
 	b.server.Close()
 	offlineDevices := &Devices{Links: b.links}
 	offlineDevices.markConnected(b.host)
-	chatLink := offlineDevices.OpenChat(b.host, func([]byte) {}, nil, func(string) {})
+	chatLink := offlineDevices.OpenChat(b.host, func(string, []byte) {}, nil, func(string) {})
 	defer chatLink.Close()
 	if _, err := chatLink.Call(context.Background(), "files.ls", nil); err == nil {
 		t.Fatal("离线主机上的 OpenChat.Call 应立即失败")

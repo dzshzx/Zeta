@@ -890,17 +890,17 @@ func (c *Conversation) handleResult(e event, lf host.LifecycleFrame) bool {
 	return true
 }
 
-func (c *Conversation) lastUserItem() (int, *transcript.Item) {
+func (c *Conversation) lastUserItem() *transcript.Item {
 	for i := len(c.r.Items) - 1; i >= 0; i-- {
 		if isUser(c.r.Items[i]) {
-			return i, c.r.Items[i]
+			return c.r.Items[i]
 		}
 	}
-	return -1, nil
+	return nil
 }
 
 func (c *Conversation) setLastUserForkAnchor(anchor string) {
-	if _, it := c.lastUserItem(); it != nil {
+	if it := c.lastUserItem(); it != nil {
 		it.ForkAnchor = anchor
 	}
 }
@@ -1021,7 +1021,7 @@ func (c *Conversation) endTurn(outcome string) {
 }
 
 func (c *Conversation) latestUserTurnID() string {
-	if _, it := c.lastUserItem(); it != nil {
+	if it := c.lastUserItem(); it != nil {
 		return cmp.Or(it.TurnID, it.ID)
 	}
 	return ""
@@ -1040,7 +1040,7 @@ func (c *Conversation) bindTurn(uuid, turnID string) {
 		}
 	}
 	if target == nil {
-		_, last := c.lastUserItem()
+		last := c.lastUserItem()
 		if last == nil || last.TurnID != "" {
 			return
 		}

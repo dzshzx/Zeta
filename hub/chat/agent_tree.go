@@ -46,12 +46,12 @@ type AgentTreeBoardMessage struct {
 type AgentNodeState string
 
 const (
-	AgentStateRunning   AgentNodeState = "running"
-	AgentStateWaiting   AgentNodeState = "waiting"
-	AgentStateCompleted AgentNodeState = "completed"
-	AgentStateFailed    AgentNodeState = "failed"
-	AgentStateStopped   AgentNodeState = "stopped"
-	AgentStateKilled    AgentNodeState = "killed"
+	AgentStateRunning   AgentNodeState = sessionproto.AgentNodeRunning
+	AgentStateWaiting   AgentNodeState = sessionproto.AgentNodeWaiting
+	AgentStateCompleted AgentNodeState = sessionproto.AgentNodeCompleted
+	AgentStateFailed    AgentNodeState = sessionproto.AgentNodeFailed
+	AgentStateStopped   AgentNodeState = sessionproto.AgentNodeStopped
+	AgentStateKilled    AgentNodeState = sessionproto.AgentNodeKilled
 	// AgentStateEnded：记录停在运行或等待，但跑它的进程已经没了，结局不明。
 	AgentStateEnded AgentNodeState = "ended"
 	// AgentStateUnknown 是认不出的状态码（核心以后加的）：不算进行中，字照原样。

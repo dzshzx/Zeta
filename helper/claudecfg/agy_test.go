@@ -10,6 +10,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/internal/agycfg"
 )
 
 func TestAgyDefaultsAndNoClaudeKeys(t *testing.T) {
@@ -264,7 +265,7 @@ func TestAgyDefaultModeAndToolPermissionIndependent(t *testing.T) {
 func TestAgyPathsUnderRootHome(t *testing.T) {
 	s := New("/")
 	for _, c := range []struct{ name, got, want string }{
-		{"agySettingsPath", agySettingsPath(s.home), "/.gemini/antigravity-cli/settings.json"},
+		{"agycfg.SettingsPath", agycfg.SettingsPath(s.home), "/.gemini/antigravity-cli/settings.json"},
 		{"agyConfigDir", agyConfigDir(s.home), "/.gemini/config"},
 		{"agyMcpConfigPath", agyMcpConfigPath(s.home), "/.gemini/config/mcp_config.json"},
 		{"agyUserHooksPath", agyUserHooksPath(s.home), "/.gemini/config/hooks.json"},

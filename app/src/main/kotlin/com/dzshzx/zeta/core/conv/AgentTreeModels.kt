@@ -9,8 +9,6 @@ data class ChatAgentTreeRoot(
     val typeName: String = "",
     val role: String = "",
     val label: String = "",
-    val swarm: Boolean = false,
-    val hasNonSwarmChild: Boolean = false,
     /** 该根子树里最深一层运行中节点的当前动作（逐根进度句），无运行节点时为空。 */
     val activity: String = "",
     /** 该根子树里运行中的节点数。 */
@@ -178,7 +176,6 @@ data class AgentTreePage(
     val subtitle: String = "",
     val totalNodes: Int = 0,
     val activeCount: Int = 0,
-    val alertCount: Int = 0,
     val totalMessages: Int = 0,
     val readError: String = "",
     val readNotice: String = "",

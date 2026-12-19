@@ -364,7 +364,6 @@ class ScreenLockTest {
 
         // detach 只移除接收器持有者，不得清除由 HubHost 维护的 mainActivityResumed
         ScreenLock.detach(ScreenLock.OWNER_AGENT_SERVICE)
-        assertTrue(ScreenLock.isMainActivityResumed())
 
         // 重新附着与迟到的 ACTION_SCREEN_ON 都须保留前台 MainActivity 已确立的解锁态
         ScreenLock.attach(app, ScreenLock.OWNER_AGENT_SERVICE)
@@ -376,7 +375,9 @@ class ScreenLockTest {
         // 息屏广播仍须清除 mainActivityResumed 并立即锁上
         app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
         idle()
-        assertFalse(ScreenLock.isMainActivityResumed())
+        assertTrue(ScreenLock.locked.value)
+        app.sendBroadcast(Intent(Intent.ACTION_SCREEN_ON))
+        idle()
         assertTrue(ScreenLock.locked.value)
     }
 }

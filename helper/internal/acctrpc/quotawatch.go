@@ -71,7 +71,8 @@ func (w *QuotaWatch) bucket(harness string) *quotaBucket {
 	return w.buckets[name]
 }
 
-func (b *quotaBucket) current() (QuotaPush, []byte) {
+// current 读出此刻该推的一行；编码失败时为空。
+func (b *quotaBucket) current() []byte {
 	push, err := b.read()
 	if err != nil {
 		log.Print("读额度（"+b.harness+"）：", err)
@@ -79,19 +80,9 @@ func (b *quotaBucket) current() (QuotaPush, []byte) {
 	encoded, err := json.Marshal(push)
 	if err != nil {
 		log.Print("编码额度（"+b.harness+"）：", err)
-		return push, nil
+		return nil
 	}
-	return push, encoded
-}
-
-// Snapshot 读取指定 harness 当前应推送的额度快照。
-func (w *QuotaWatch) Snapshot(harness string) QuotaPush {
-	b := w.bucket(harness)
-	if b == nil {
-		return QuotaPush{}
-	}
-	push, _ := b.current()
-	return push
+	return encoded
 }
 
 // WatchFor：客户端 c 订阅或退订指定 harness 的额度推送。
@@ -101,9 +92,7 @@ func (w *QuotaWatch) WatchFor(c *core.Client, harness string, on bool) {
 		return
 	}
 	if !on {
-		b.mu.Lock()
-		delete(b.clients, c)
-		b.mu.Unlock()
+		b.gone(c)
 		return
 	}
 	b.syncMu.Lock()
@@ -111,7 +100,7 @@ func (w *QuotaWatch) WatchFor(c *core.Client, harness string, on bool) {
 	b.mu.Lock()
 	b.clients[c] = true
 	b.mu.Unlock()
-	_, encoded := b.current()
+	encoded := b.current()
 	if len(encoded) > 0 {
 		b.mu.Lock()
 		b.last = encoded
@@ -146,7 +135,7 @@ func (w *QuotaWatch) ChangedFor(harness string) {
 	if !watched {
 		return
 	}
-	_, encoded := b.current()
+	encoded := b.current()
 	if len(encoded) == 0 {
 		return
 	}

@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/internal/agycfg"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -124,7 +125,7 @@ type catalogLoader func() agystore.ModelCatalog
 
 // ReadAgySettings 读取 ~/.gemini/antigravity-cli/settings.json 的 Antigravity 专有设置。
 func (s *Store) ReadAgySettings(ctx context.Context) (AgySettings, error) {
-	path := agySettingsPath(s.home)
+	path := agycfg.SettingsPath(s.home)
 	raw, err := s.readJSONMap(path)
 	if err != nil {
 		return AgySettings{}, err
@@ -140,7 +141,7 @@ func (s *Store) UpdateAgySettings(ctx context.Context, patch AgySettingsPatch) (
 }
 
 func (s *Store) mutateAgySettings(ctx context.Context, apply func(map[string]any, catalogLoader) error) (AgySettings, error) {
-	path := agySettingsPath(s.Home())
+	path := agycfg.SettingsPath(s.Home())
 	var (
 		once sync.Once
 		cat  agystore.ModelCatalog
@@ -154,7 +155,7 @@ func (s *Store) mutateAgySettings(ctx context.Context, apply func(map[string]any
 		_ = parseAgySettings(raw, loadCatalog)
 	}
 	var out AgySettings
-	err := s.mutateJSONMap(s.settingsEditor(), path, func(raw map[string]any) error {
+	err := s.mutateJSONMap(s.settingsEditor(), func(raw map[string]any) error {
 		if err := apply(raw, loadCatalog); err != nil {
 			return err
 		}
@@ -198,10 +199,10 @@ func parseJSONMap(text []byte, displayPath string) (map[string]any, error) {
 	return m, nil
 }
 
-// mutateJSONMap 经 editor 加锁改 path 里的 JSON 对象，保留 fn 没动的键。
-func (s *Store) mutateJSONMap(editor fileEditor, path string, fn func(map[string]any) error) error {
-	return editor.run(path, func(raw []byte, exists bool) ([]byte, error) {
-		m, err := parseJSONMap(raw, displayConfigPath(s.home, path))
+// mutateJSONMap 经 editor 加锁改文件里的 JSON 对象，保留 fn 没动的键。
+func (s *Store) mutateJSONMap(editor fileEditor, fn func(map[string]any) error) error {
+	return editor.run(func(raw []byte, exists bool) ([]byte, error) {
+		m, err := parseJSONMap(raw, displayConfigPath(s.home, editor.path))
 		if err != nil {
 			return nil, err
 		}

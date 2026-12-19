@@ -12,12 +12,13 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/internal/agycfg"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
 func TestAgySettingsRoundTripAndProxyPasswordRedaction(t *testing.T) {
 	home := t.TempDir()
-	path := agySettingsPath(home)
+	path := agycfg.SettingsPath(home)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -812,7 +813,7 @@ func strPtr(s string) *string { return &s }
 
 func TestAgySettingsOrchestratorStructuredPatch(t *testing.T) {
 	home := t.TempDir()
-	path := agySettingsPath(home)
+	path := agycfg.SettingsPath(home)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -972,7 +973,7 @@ func TestAgyRejectsClaudeExclusivePermissionExtras(t *testing.T) {
 	if _, err := s.SetDisableBypassPermissionsModeView(PermissionsQuery{}, "disable"); err == nil {
 		t.Fatal("agy 不应允许写入 disableBypassPermissionsMode")
 	}
-	if _, err := os.Stat(agySettingsPath(home)); !os.IsNotExist(err) {
+	if _, err := os.Stat(agycfg.SettingsPath(home)); !os.IsNotExist(err) {
 		t.Fatalf("被拒后不应写出 agy settings.json，err=%v", err)
 	}
 }

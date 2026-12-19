@@ -19,14 +19,14 @@ import (
 // 连上（空）、断开或连不上（原因）交给 problem，都在读的 goroutine 上调用；
 // 请求用返回的连接（一个 *Serve）的 Call。首次就没连上时保持快速失败（RetryInitial=false），避免复用的目录/搜索/侧栏操作在主机离线时长时间阻塞；
 // 成功后仍经 trackConnected 记录端点，供 WatchSessions 冷拆唤醒重试并通过 Hello 自动重开前台失败对话。
-func (d *Devices) OpenChat(h sshlink.Host, push func(line []byte), hello func(hostlink.Hello), problem func(why string)) ChatLink {
+func (d *Devices) OpenChat(h sshlink.Host, push func(kind string, line []byte), hello func(hostlink.Hello), problem func(why string)) ChatLink {
 	return d.startServe(h, false, true, hostlink.ServeOptions{
 		Name:   "chat:" + h.ID,
 		Device: d.Device,
 		Hello:  hello,
 		Message: func(kind string, line []byte) {
 			if strings.HasPrefix(kind, "conv.") || strings.HasPrefix(kind, "phone.") || kind == "sessions.match" || kind == "quota.snapshot" || kind == coreapi.LoginSavedPush {
-				push(line)
+				push(kind, line)
 			}
 		},
 		Problem: problem,

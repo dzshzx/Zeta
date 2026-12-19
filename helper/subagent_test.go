@@ -96,7 +96,7 @@ func TestSubagentSkipsAnOverlongLineAndWaitsForAnUnfinishedOne(t *testing.T) {
 	_, _ = f.WriteString(`{"type":"user","message":{"content":"` + strings.Repeat("w", 300))
 	f.Close()
 	read, err := readSubagentChunkAt(t, path, fi.Size(), 3, 100)
-	if err != nil || read.Offset != fi.Size() || read.Line != 3 || !read.Full || len(read.Data) != 0 {
+	if err != nil || read.NextOffset != fi.Size() || read.Line != 3 || !read.Full || len(read.Data) != 0 {
 		t.Errorf("unfinished long line: %+v %v", read, err)
 	}
 	req := conv.SubagentRequest{Offset: fi.Size(), Line: 3, ToolUse: "toolu_2", Sessions: []string{testSession}}

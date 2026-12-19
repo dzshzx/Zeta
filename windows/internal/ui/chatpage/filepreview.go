@@ -540,40 +540,34 @@ func (a *Page) openDocImage(p *chatPane, images docImageScope, rawURL string) {
 		a.openImages(p.list, []items.Image{{Kind: items.Remote, URL: target}}, 0)
 		return
 	}
-	ver := lookupDocImageVersion(images.versions, target, rawURL)
+	im := items.Image{Kind: items.File, Path: target, Version: lookupDocImageVersion(images.versions, target, rawURL)}
+	var data []byte
 	if p.src != nil {
-		if data := a.imageStore.Original(images.cacheKey(p.src.Backend, target, rawURL, false)); len(data) > 0 {
-			a.async(func() func() {
-				im := inlineImageItem(previewContentKey(target+"@"+ver, data), target, data)
-				return func() {
-					if p == a.pane {
-						a.openImages(p.list, []items.Image{im}, 0)
-					}
-				}
-			})
-			return
-		}
+		data = a.imageStore.Original(images.cacheKey(p.src.Backend, target, rawURL, false))
 	}
-	if p.src != nil && a.hub != nil {
-		files := a.hub.FileClient(p.src.Backend)
-		a.async(func() func() {
-			ctx, cancel := context.WithTimeout(context.Background(), filePreviewReadTimeout)
-			data, err := files.ReadBytes(ctx, target, hub.MaxPreviewFileBytes)
-			cancel()
-			im := items.Image{Kind: items.File, Path: target, Version: ver}
-			if err == nil {
-				im = inlineImageItem(previewContentKey(target+"@"+ver, data), target, data)
-			}
-			return func() {
-				if p != a.pane {
-					return
-				}
-				a.openImages(p.list, []items.Image{im}, 0)
-			}
-		})
+	if len(data) == 0 && (p.src == nil || a.hub == nil) {
+		a.openImages(p.list, []items.Image{im}, 0)
 		return
 	}
-	a.openImages(p.list, []items.Image{{Kind: items.File, Path: target, Version: ver}}, 0)
+	read := func() ([]byte, error) { return data, nil }
+	if len(data) == 0 {
+		files := a.hub.FileClient(p.src.Backend)
+		read = func() ([]byte, error) {
+			ctx, cancel := context.WithTimeout(context.Background(), filePreviewReadTimeout)
+			defer cancel()
+			return files.ReadBytes(ctx, target, hub.MaxPreviewFileBytes)
+		}
+	}
+	a.async(func() func() {
+		if data, err := read(); err == nil {
+			im = inlineImageItem(previewContentKey(target+"@"+im.Version, data), target, data)
+		}
+		return func() {
+			if p == a.pane {
+				a.openImages(p.list, []items.Image{im}, 0)
+			}
+		}
+	})
 }
 
 func previewKindForArtifact(fileKind string) previewKind {

@@ -86,7 +86,7 @@ internal constructor(
     private val pendingExtrasTarget = AtomicReference<Conversation?>(null)
     private val swarmBoard = WatchedBoard("swarm", fetch = ::fetchSwarmNow)
     private val agentTreeBoard = WatchedBoard("agent_tree", fetch = ::fetchAgentTreeNow)
-    private val workflowBoard = WatchedBoard("workflow", fetch = ::fetchWorkflowNow)
+    private val workflowBoard = WatchedBoard("workflow", perItem = true, fetch = ::fetchWorkflowNow)
     private val watchedBoards = listOf(swarmBoard, agentTreeBoard, workflowBoard)
 
     private var watchingCount: Int = 0
@@ -833,6 +833,8 @@ internal constructor(
 
     private inner class WatchedBoard(
         private val kind: String,
+        /** 每个条目各订各的；否则一个对话只有一份，选中的节点或成员不进订阅。 */
+        private val perItem: Boolean = false,
         private val fetch: (HubTransport, Conversation, String) -> Unit,
     ) {
         @Volatile private var target: Conversation? = null
@@ -840,8 +842,7 @@ internal constructor(
         private val refreshPending = AtomicBoolean(false)
 
         fun watch(conversation: Conversation, on: Boolean, id: String) {
-            // 工作流按运行各订各的，别的看板一个对话只有一份，选中的节点或成员不进订阅。
-            val watchId = if (this === workflowBoard) id else ""
+            val watchId = if (perItem) id else ""
             val watched = { target === conversation && (watchId.isEmpty() || selected == watchId) }
             updateDetailWatch(conversation, "$kind:$watchId", on)
             if (on) {
@@ -1321,10 +1322,7 @@ internal constructor(
         val fgId = synchronized(mapLock) { hubForegroundConvId }
         if (chat.backend.isEmpty() || chat.convId == fgId) return false
         if (deviceSettings?.remoteHost(chat.backend)?.connected == false) return false
-        val boardActive =
-            chat.state.process &&
-                ((chat.state.swarm?.workingCount ?: 0) > 0 ||
-                    (chat.state.agentTree?.activeCount ?: 0) > 0)
+        val boardActive = chat.state.process && (chat.state.swarm?.workingCount ?: 0) > 0
         return chat.opening ||
             chat.state.busy ||
             chat.state.prompts.isNotEmpty() ||

@@ -17,11 +17,10 @@ type threadIndex struct {
 }
 
 func (x *threadIndex) observe(path string, sc *codexRolloutScan) {
-	_, id, ok := ParseTranscriptPath(path)
-	if !ok || sc == nil {
+	id := rolloutID(path)
+	if id == "" || sc == nil {
 		return
 	}
-	id = strings.ToLower(id)
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	if x.parents == nil || len(x.parents)+len(x.roots) >= threadIndexMaxEntries {

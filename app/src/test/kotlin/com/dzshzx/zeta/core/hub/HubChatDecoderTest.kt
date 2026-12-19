@@ -859,7 +859,7 @@ class HubChatDecoderTest {
         val pageObj =
             ZetaHubProtocol.parseObject(
                 """{"watched":true,"loaded":true,"rev":2,"sessionId":"s1","mode":"boost","boostKind":"coding","title":"深度编码",""" +
-                    """"subtitle":"1 运行中 · 1 已完成","totalNodes":2,"activeCount":1,"alertCount":1,"totalMessages":1,"setback":true,""" +
+                    """"subtitle":"1 运行中 · 1 已完成","totalNodes":2,"activeCount":1,"totalMessages":1,"setback":true,""" +
                     """"filterChoices":[{"id":"n1","label":"协调调度"},{"id":"n2","label":"初版实现"}],""" +
                     """"nodes":[{"id":"n1","depth":1,"typeName":"DeepCoder","role":"协调者","displayTitle":"协调者","detailText":"调度中","metaLine":"Gemini 3 Pro · 5 步 · 12 秒","model":"gemini-3-pro","modelName":"Gemini 3 Pro",""" +
                     """"status":"waiting","displayStatusText":"等待中","groupStatusText":"等待中","ongoing":true,"waiting":true,"branchActive":true,"stageKind":"coordinator","stageLabel":"协调调度","steps":5,"durationMs":12000}],""" +

@@ -130,7 +130,6 @@ data class HubEffortRow(
  */
 @Immutable
 data class HubEffortConfig(
-    val mode: String = "",
     val rows: List<HubEffortRow> = emptyList(),
     val inlineValue: String = "",
     val inlineLevels: List<String> = emptyList(),
@@ -203,9 +202,6 @@ data class HubModelChoices(
     val speeds: List<Pair<String, String>> = emptyList(),
     val agentModels: List<HubModelChoice> = emptyList(),
 ) {
-    val isHarness: Boolean
-        get() = source == SOURCE_HARNESS
-
     val isRelay: Boolean
         get() = source == SOURCE_RELAY
 
@@ -344,7 +340,6 @@ internal object HubConfigDecoder {
 
     private fun decodeEffortConfigWire(wire: EffortConfigWire): HubEffortConfig =
         HubEffortConfig(
-            mode = wire.mode,
             rows =
                 wire.rows.orEmpty().map { row ->
                     HubEffortRow(
@@ -358,8 +353,6 @@ internal object HubConfigDecoder {
             inlineLevels = wire.inlineLevels.orEmpty(),
             inlineClearable = wire.inlineClearable,
         )
-
-    fun decodeModels(obj: JsonObject): HubModelChoices = decodeModelsReply(obj).choices
 
     fun decodeModelsReply(obj: JsonObject): HubModelsReply {
         val wire = HubWireJson.decode(ModelChoicesWire.serializer(), obj, "claudecfg.models")

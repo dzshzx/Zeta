@@ -68,12 +68,13 @@ func TestReadDefaultsAndApplyPatchUseCoreAsSourceOfTruth(t *testing.T) {
 	}
 	client := coreapi.New(fc)
 
-	dd, err := claudecfg.ReadDefaults(context.Background(), client, "/home/fallback")
+	defaults, cs, err := claudecfg.ReadDefaults(context.Background(), client)
 	if err != nil {
 		t.Fatalf("ReadDefaults 失败：%v", err)
 	}
-	if dd.Local.AutoCompact || dd.Local.AutoTitle || dd.Local.CompactPercent != 70 || dd.Local.Cwd != "/workspace/demo" {
-		t.Fatalf("ReadDefaults 投影不对：%+v", dd.Local)
+	local := claudecfg.ProjectLocal(cs, defaults.AutoCompactEnabled, "/home/fallback")
+	if local.AutoCompact || local.AutoTitle || local.CompactPercent != 70 || local.Cwd != "/workspace/demo" {
+		t.Fatalf("ReadDefaults 投影不对：%+v", local)
 	}
 
 	on := true
@@ -98,7 +99,7 @@ func TestReadDefaultsDoesNotRetryReplyError(t *testing.T) {
 			return nil, &hostlink.ReplyError{Message: "rejected"}
 		},
 	}
-	_, err := claudecfg.ReadDefaults(context.Background(), coreapi.New(fc), "/home/u")
+	_, _, err := claudecfg.ReadDefaults(context.Background(), coreapi.New(fc))
 	if err == nil {
 		t.Fatal("期望返回错误")
 	}

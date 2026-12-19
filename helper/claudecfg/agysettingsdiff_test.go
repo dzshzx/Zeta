@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/internal/agycfg"
 )
 
 func draftOf(base AgySettings) AgySettingsDraft {
@@ -112,7 +114,7 @@ func TestAgySettingsDraftPatchRules(t *testing.T) {
 
 func TestSaveAgySettingsFromWithoutChangesLeavesFile(t *testing.T) {
 	home := t.TempDir()
-	path := agySettingsPath(home)
+	path := agycfg.SettingsPath(home)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}

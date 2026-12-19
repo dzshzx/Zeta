@@ -315,7 +315,7 @@ class ClaudeDefaultsTest {
     @Test
     fun effortSummaryReadsProjectedRows() {
         fun summary(vararg rows: HubEffortRow) =
-            effortSummary(HubEffortConfig("fixed", rows.toList()), Harnesses.CLAUDE)
+            effortSummary(HubEffortConfig(rows.toList()), Harnesses.CLAUDE)
         val opus = HubEffortRow("claude-opus-5-5", "Opus 5.5", "xhigh")
         val fable = HubEffortRow("claude-fable-5-2", "Fable 5.2", "high")
         val sonnet = HubEffortRow("claude-sonnet-5-5", "Sonnet 5.5")
@@ -458,7 +458,6 @@ class ClaudeDefaultsTest {
                             "cwd": "/work"
                           },
                           "effort": {
-                            "mode": "fixed",
                             "rows": [
                               {"model": "claude-opus-5-5", "title": "Opus 5.5", "value": "", "levels": ["low", "medium", "high", "xhigh", "max"]},
                               {"model": "claude-legacy-1", "title": "Legacy 1", "value": "high", "levels": ["low", "medium", "high", "xhigh", "max"]},
@@ -479,7 +478,6 @@ class ClaudeDefaultsTest {
         effort.rows.forEach { row -> assertEquals(expectedClaude, row.levels) }
         assertEquals(
             HubEffortConfig(
-                mode = "fixed",
                 rows =
                     listOf(
                         HubEffortRow("claude-opus-5-5", "Opus 5.5", "", expectedClaude),
@@ -524,7 +522,7 @@ class ClaudeDefaultsTest {
     @Test
     fun effortProjectionComesWithEveryReplyAndIgnoresStaleRevisions() {
         fun effort(vararg levels: String) =
-            """{"mode":"per_model","rows":[],"inlineLevels":[${levels.joinToString { "\"$it\"" }}]}"""
+            """{"rows":[],"inlineLevels":[${levels.joinToString { "\"$it\"" }}]}"""
         fun defaults(model: String, effort: String, rev: Long) =
             Json.parseToJsonElement(
                 """{"defaults":{"model":"$model","permissionMode":"auto"},""" +

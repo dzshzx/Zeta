@@ -134,7 +134,6 @@ internal data class EffortRowWire(
 
 @Serializable
 internal data class EffortConfigWire(
-    val mode: String = "",
     val rows: List<EffortRowWire>? = null,
     val inlineValue: String = "",
     val inlineLevels: List<String>? = null,

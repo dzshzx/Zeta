@@ -52,7 +52,7 @@ type ctxAwareConnector struct {
 	onCancel func(method string, params map[string]any)
 }
 
-func (c *ctxAwareConnector) OpenChat(h sshlink.Host, push func(line []byte), hello func(hostlink.Hello), problem func(why string)) host.ChatLink {
+func (c *ctxAwareConnector) OpenChat(h sshlink.Host, push func(kind string, line []byte), hello func(hostlink.Hello), problem func(why string)) host.ChatLink {
 	inner := c.Devices.OpenChat(h, push, hello, problem).(*hubtest.ChatLink)
 	return &ctxAwareChatLink{inner: inner, onCancel: c.onCancel}
 }

@@ -457,7 +457,6 @@ func TestCoreForwardContract(t *testing.T) {
 			AutoTitle: true, Cwd: "/work",
 		},
 		Effort: cfg.EffortConfig{
-			Mode: sessionproto.EffortFixed,
 			Rows: []cfg.EffortRow{
 				{Model: "claude-opus-5-5", Title: "Opus 5.5", Value: "high", Levels: []string{"low", "medium", "high"}},
 				{Model: "", Value: "", Levels: []string{"low", "medium", "high"}},
@@ -498,7 +497,7 @@ func contractClaudeCfgModels() modelChoices {
 		}},
 		Speeds: []chat.MenuChoice{{Value: "default", Name: "标准"}, {Value: "priority", Name: "Fast"}},
 		Effort: &cfg.EffortConfig{
-			Mode: sessionproto.EffortPerModel, Rows: []cfg.EffortRow{},
+			Rows:        []cfg.EffortRow{},
 			InlineValue: "high", InlineLevels: []string{"low", "high"},
 		},
 		Rev: 8,
@@ -526,7 +525,6 @@ func contractClaudeCfgDefaults() deviceDefaults {
 			AutoTitle: true, Cwd: "/work",
 		},
 		Effort: cfg.EffortConfig{
-			Mode: sessionproto.EffortFixed,
 			Rows: []cfg.EffortRow{
 				{Model: "claude-opus-5-5", Title: "Opus 5.5", Value: "high", Levels: []string{"low", "medium", "high"}},
 				{Model: "", Value: "", Levels: []string{"low", "medium", "high"}},

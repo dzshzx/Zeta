@@ -136,11 +136,10 @@ type AgentTreeNodeView struct {
 	Tone              string `json:"tone,omitempty"`
 	ModelName         string `json:"modelName,omitempty"`
 	// BranchActive 是整棵根子树还有没完的（分组用），Ongoing 是节点自己还没完（计时用），Waiting 是其中在等的。
-	BranchActive  bool   `json:"branchActive,omitempty"`
-	Ongoing       bool   `json:"ongoing,omitempty"`
-	Waiting       bool   `json:"waiting,omitempty"`
-	AlertSeverity string `json:"alertSeverity,omitempty"`
-	DurationMs    int64  `json:"durationMs,omitempty"`
+	BranchActive bool  `json:"branchActive,omitempty"`
+	Ongoing      bool  `json:"ongoing,omitempty"`
+	Waiting      bool  `json:"waiting,omitempty"`
+	DurationMs   int64 `json:"durationMs,omitempty"`
 }
 
 // BoostRoundView 是移动端 /boost 流水线的单个执行轮次视图。
@@ -185,7 +184,6 @@ type AgentTreePage struct {
 	Subtitle      string                       `json:"subtitle,omitempty"`
 	TotalNodes    int                          `json:"totalNodes"`
 	ActiveCount   int                          `json:"activeCount,omitempty"`
-	AlertCount    int                          `json:"alertCount,omitempty"`
 	TotalMessages int                          `json:"totalMessages,omitempty"`
 	ReadError     string                       `json:"readError,omitempty"`
 	ReadNotice    string                       `json:"readNotice,omitempty"`
@@ -251,7 +249,6 @@ func projectAgentTreeNode(n chat.AgentTreeBoardNode, boostKind, locale string, m
 		BranchActive:      n.BranchActive,
 		Ongoing:           n.State.Ongoing(),
 		Waiting:           n.State == chat.AgentStateWaiting,
-		AlertSeverity:     n.AlertSeverity,
 		DurationMs:        n.DurationMs,
 	}
 }
@@ -330,7 +327,6 @@ func buildAgentTreePage(b chat.AgentTreeBoard, nodeID, locale string, zone *time
 		Subtitle:      b.Subtitle(locale),
 		TotalNodes:    b.TotalNodes,
 		ActiveCount:   b.ActiveCount,
-		AlertCount:    b.AlertCount,
 		TotalMessages: b.TotalMessages,
 		ReadError:     b.ReadError,
 		ReadNotice:    b.ReadNotice(locale),

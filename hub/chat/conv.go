@@ -286,15 +286,22 @@ func (c *Conversation) fillAppendPreviewsLocked(changes []ItemsChange) {
 		if ap == nil || ap.StepID == "" {
 			continue
 		}
-		at := slices.IndexFunc(c.items, func(it items.Item) bool { return it.ID == ap.ID })
+		// 追加的几乎总在末尾，从后往前找
+		at := len(c.items) - 1
+		for at >= 0 && c.items[at].ID != ap.ID {
+			at--
+		}
 		if at < 0 {
 			continue
 		}
 		steps := c.items[at].Steps
-		if j := slices.IndexFunc(steps, func(s items.Step) bool { return s.ID == ap.StepID }); j >= 0 {
-			filled := *ap // 变化记录还要给别的读者，不能就地改
-			filled.Preview = steps[j].LivePreview()
-			changes[i].Append = &filled
+		for j := len(steps) - 1; j >= 0; j-- {
+			if steps[j].ID == ap.StepID {
+				filled := *ap // 变化记录还要给别的读者，不能就地改
+				filled.Preview = steps[j].LivePreview()
+				changes[i].Append = &filled
+				break
+			}
 		}
 	}
 }

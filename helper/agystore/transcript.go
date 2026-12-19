@@ -29,7 +29,7 @@ const (
 
 // Dir 返回家目录 home 下的 agy 数据根目录 ~/.gemini/antigravity-cli。
 func Dir(home string) string {
-	return filepath.Join(cmp.Or(home, "/"), ".gemini", "antigravity-cli")
+	return agycfg.Dir(home)
 }
 
 // ConfigDir 返回家目录 home 下 agy 的全局定制目录 ~/.gemini/config（规则、技能、MCP 配置等）。

@@ -5,6 +5,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/clilogin"
 	"github.com/dzshzx/Zeta/helper/core"
+	"github.com/dzshzx/Zeta/helper/coreapi"
 )
 
 // LoginSource 是一种工具的登录：Last 报最近一次收尾记下了新号的登录，还没有过时 ID 为空。
@@ -83,5 +84,5 @@ func (w *LoginWatch) Saved(harness string) {
 
 func (s LoginSource) push() (LoginPush, bool) {
 	last := s.Last()
-	return LoginPush{Type: "accounts.login_saved", Harness: s.Harness, Login: last}, last.ID != ""
+	return LoginPush{Type: coreapi.LoginSavedPush, Harness: s.Harness, Login: last}, last.ID != ""
 }

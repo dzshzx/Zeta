@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
-	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/tasks"
 )
 
@@ -258,7 +257,7 @@ func (s State) hasFailedAgent(roots []coreapi.AgentTreeRootSummary) bool {
 		return true
 	}
 	for _, r := range roots {
-		if strings.EqualFold(r.Status, sessionproto.AgentNodeFailed) {
+		if agentNodeState(r.Status, r.Killed, s.Process) == AgentStateFailed {
 			return true
 		}
 	}

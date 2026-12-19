@@ -88,7 +88,6 @@ type EffortRow struct {
 // EffortConfig 是默认思考强度配置页（EffortFixed）与内联下拉（EffortPerModel）的跨端统一投影。
 // InlineLevels 非空即表示内联思考强度下拉可见；InlineClearable 为真表示允许选空串清回工具内置默认。
 type EffortConfig struct {
-	Mode            string      `json:"mode,omitempty"`
 	Rows            []EffortRow `json:"rows"`
 	InlineValue     string      `json:"inlineValue,omitempty"`
 	InlineLevels    []string    `json:"inlineLevels,omitempty"`
@@ -102,7 +101,6 @@ type EffortConfig struct {
 //     2) 否则（如 Antigravity，思考强度编码在默认模型名中）：仅在非中转且默认模型明确支持可调思考强度时返回非空 InlineLevels（精确匹配与变体后缀回落两轮匹配）。
 func BuildEffortConfig(info sessionproto.HarnessInfo, source string, models []chat.ModelChoice, defaults coreapi.Defaults) EffortConfig {
 	out := EffortConfig{
-		Mode: info.Caps.Effort,
 		Rows: []EffortRow{},
 	}
 	switch info.Caps.Effort {
