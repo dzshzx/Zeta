@@ -955,6 +955,7 @@ func resolveNodeIdentity(agyDir string, dn *discoveredNode, row dbSummaryRow, ha
 	if model == "" && dn.rawCallArgs != nil {
 		if m := trimmedDecodedArg(dn.rawCallArgs, "Model"); m != "" && m != "inherit" {
 			model = m
+			effort = ""
 		}
 	}
 	return typeName, role, label, model, effort
@@ -1881,6 +1882,7 @@ func (r *AgentTreeReader) subagentFoundFromID(
 	if meta.Model == "" {
 		if m := decodedArgString(rawCallArgs, "Model"); m != "" && m != "inherit" {
 			meta.Model = m
+			meta.Effort = ""
 		}
 	}
 	if row, ok := rows[id]; ok && row.Title != "" && meta.Description == "" {

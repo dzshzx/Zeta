@@ -796,7 +796,7 @@ func bumpStateRevs(r *Revs, prev, next State, present map[string]json.RawMessage
 	if composerDirty {
 		r.Composer++
 	}
-	if prev.SessionAlive() != next.SessionAlive() && next.AgentTree != nil {
+	if (prev.SessionAlive() != next.SessionAlive() || prev.Harness != next.Harness) && next.AgentTree != nil {
 		r.AgentTree++
 	}
 	if prev.Process != next.Process && next.Swarm != nil {
@@ -827,13 +827,14 @@ func (c *Conversation) bumpWatchedByState(prevRevs Revs, prev, next State) {
 	swarmChanged := c.revs.Swarm != prevRevs.Swarm
 	agentTreeChanged := c.revs.AgentTree != prevRevs.AgentTree
 	aliveChanged := prev.SessionAlive() != next.SessionAlive()
-	if !tasksChanged && !swarmChanged && !agentTreeChanged && !aliveChanged {
+	harnessChanged := prev.Harness != next.Harness
+	if !tasksChanged && !swarmChanged && !agentTreeChanged && !aliveChanged && !harnessChanged {
 		return
 	}
 	for target, val := range c.watched {
 		switch target.kind {
 		case watchSubagent:
-			if tasksChanged || swarmChanged || agentTreeChanged {
+			if tasksChanged || swarmChanged || agentTreeChanged || harnessChanged {
 				c.revs.Subagent = prevRevs.Subagent + 1
 			}
 		case watchSwarm:
@@ -843,11 +844,11 @@ func (c *Conversation) bumpWatchedByState(prevRevs Revs, prev, next State) {
 				}
 			}
 		case watchAgentTree:
-			if b, _ := val.(*AgentTreeBoard); b == nil && (swarmChanged || agentTreeChanged || aliveChanged) {
+			if b, _ := val.(*AgentTreeBoard); harnessChanged || (b == nil && (swarmChanged || agentTreeChanged || aliveChanged)) {
 				c.revs.AgentTreeBoard = prevRevs.AgentTreeBoard + 1
 			}
 		case watchWorkflow:
-			if c.revs.Workflow == prevRevs.Workflow && (aliveChanged ||
+			if c.revs.Workflow == prevRevs.Workflow && (aliveChanged || harnessChanged ||
 				(tasksChanged || agentTreeChanged) && !sameWorkflowInputs(prev, next, target.ID)) {
 				c.revs.Workflow = prevRevs.Workflow + 1
 			}

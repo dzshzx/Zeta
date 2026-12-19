@@ -686,10 +686,15 @@ func appendSubagentStep(sessionID string, mcp *mcpNameResolver, events []conv.Su
 		pending.push(sessionID, st)
 		msg, ts := plannerMessageFor(st, sessionID, mcp)
 		if len(msg.Content.Blocks) > 0 {
+			effort := ""
+			if !isInternalWorkerModel(st.Model) && realModelName(st.Model) {
+				effort = strings.TrimSpace(st.Effort)
+			}
 			events = append(events, conv.SubagentEvent{
 				Type:      "assistant",
 				Timestamp: ts,
 				Message:   msg,
+				Effort:    effort,
 			})
 		}
 		return events, pending, hasPrompt

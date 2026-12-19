@@ -10,8 +10,8 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	helperlocales "github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
-	"github.com/dzshzx/Zeta/hub/locales"
 )
 
 func harnessInfo(name string) sessionproto.HarnessInfo { return harnessdef.For(name).Info() }
@@ -457,7 +457,7 @@ func EffortLabelIn(effort, lang string) string {
 	if v == "" {
 		return ""
 	}
-	msgs := locales.In(lang)
+	msgs := helperlocales.In(lang)
 	switch strings.ToLower(v) {
 	case "none":
 		return msgs.EffortNone()
@@ -476,21 +476,45 @@ func EffortLabelIn(effort, lang string) string {
 	}
 }
 
+var displayEffortSuffixes = []struct {
+	suffix string
+	level  string
+}{
+	{" (none)", "none"},
+	{" (low)", "low"},
+	{" (medium)", "medium"},
+	{" (high)", "high"},
+	{" (xhigh)", "xhigh"},
+	{" (extra)", "xhigh"},
+	{" (extra high)", "xhigh"},
+	{" (max)", "max"},
+}
+
+// modelEffortSuffix 提取模型 ID 或展示名末尾附带的思考强度规范档位（none..max）；不含时返回空串。
+func modelEffortSuffix(model string) string {
+	lower := strings.ToLower(strings.TrimSpace(model))
+	if lower == "" {
+		return ""
+	}
+	if _, lv, ok := sessionproto.SplitEffortVariant(lower); ok {
+		return lv
+	}
+	for _, s := range displayEffortSuffixes {
+		if base, ok := strings.CutSuffix(lower, s.suffix); ok && strings.TrimSpace(base) != "" {
+			return s.level
+		}
+	}
+	return ""
+}
+
 // ModelShowsEffort 报告模型名或模型 ID 是否已包含思考强度后缀（如 -high、-xhigh 或 (High)）。
 func ModelShowsEffort(model string) bool {
-	trimmed := strings.TrimSpace(model)
-	if trimmed == "" {
-		return false
-	}
-	if _, _, ok := sessionproto.SplitEffortVariant(strings.ToLower(trimmed)); ok {
-		return true
-	}
-	return sessionproto.StripDisplayEffortSuffix(trimmed) != trimmed
+	return modelEffortSuffix(model) != ""
 }
 
 // SubagentModelParts 返回子代理面板要展示的模型名与需额外补显的思考强度：
 // 声明了 SubagentRawModel 能力的工具直接保留远程返回的完整模型名/ID（不做元素名精简，也不剥离 -tiered 或思考强度后缀），其余工具沿用 ModelName；
-// 若展示模型名本身已体现思考强度，extraEffort 置空以免重复显示。
+// 仅当展示模型名本身已体现同一思考强度档位时才省去 extraEffort，避免把如 qwen-max + high 或不匹配的真实思考强度静默吞掉。
 func SubagentModelParts(harness, model, effort string, lists ...[]ModelOption) (modelName, extraEffort string) {
 	id := strings.TrimSpace(model)
 	if id != "" {
@@ -501,7 +525,7 @@ func SubagentModelParts(harness, model, effort string, lists ...[]ModelOption) (
 		}
 	}
 	eff := strings.TrimSpace(effort)
-	if eff != "" && !ModelShowsEffort(modelName) {
+	if eff != "" && modelEffortSuffix(modelName) != strings.ToLower(eff) {
 		extraEffort = eff
 	}
 	return modelName, extraEffort

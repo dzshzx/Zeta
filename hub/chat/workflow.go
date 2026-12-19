@@ -404,6 +404,9 @@ func (c *Conversation) followWorkflowsLocked(workflows []sessionproto.WorkflowNo
 
 // sameWorkflowInputs 报告工作流 id 的页面从两份对话状态里读到的是不是一样。
 func sameWorkflowInputs(prev, next State, id string) bool {
+	if prev.Harness != next.Harness {
+		return false
+	}
 	read := func(s State) (runs []coreapi.WorkflowRunSummary, listed []tasks.Task) {
 		s.eachWorkflow(func(r coreapi.WorkflowRunSummary, t *tasks.Task) {
 			if workflowID(r, t) != id {

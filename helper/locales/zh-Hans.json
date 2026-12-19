@@ -2469,5 +2469,29 @@
         "type": "String"
       }
     }
+  },
+  "effortNone": "不思考",
+  "@effortNone": {
+    "description": "思考强度的一档（Antigravity CLI 的 none：不思考）。"
+  },
+  "effortLow": "低",
+  "@effortLow": {
+    "description": "思考强度的一档。"
+  },
+  "effortMedium": "中",
+  "@effortMedium": {
+    "description": "思考强度的一档。"
+  },
+  "effortHigh": "高",
+  "@effortHigh": {
+    "description": "思考强度的一档。"
+  },
+  "effortXHigh": "超高",
+  "@effortXHigh": {
+    "description": "思考强度的一档。"
+  },
+  "effortMax": "最高",
+  "@effortMax": {
+    "description": "思考强度的一档。"
   }
 }

@@ -554,8 +554,6 @@ func isTranscriptTurnBoundary(step swarmTranscriptStep) bool {
 func (a *transcriptSummaryAcc) applyPlanner(step swarmTranscriptStep) bool {
 	if a.model == "" && !isInternalWorkerModel(step.Model) && realModelName(step.Model) {
 		a.model = step.Model
-	}
-	if a.effort == "" {
 		a.effort = strings.TrimSpace(step.Effort)
 	}
 	if a.lastAnswer == "" && len(step.ToolCalls) == 0 {

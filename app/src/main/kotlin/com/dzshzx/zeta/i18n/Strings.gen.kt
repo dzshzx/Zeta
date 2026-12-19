@@ -4026,48 +4026,6 @@ object Strings {
     fun coreAccountsBadReply(): String = catalog.say("coreAccountsBadReply")
 
     /**
-     * 「不思考」
-     *
-     * 思考强度的一档（Antigravity CLI 的 none：不思考）。 ¦
-     */
-    fun coreEffortNone(): String = catalog.say("coreEffortNone")
-
-    /**
-     * 「低」
-     *
-     * 思考强度的一档。 ¦
-     */
-    fun coreEffortLow(): String = catalog.say("coreEffortLow")
-
-    /**
-     * 「中」
-     *
-     * 思考强度的一档。 ¦
-     */
-    fun coreEffortMedium(): String = catalog.say("coreEffortMedium")
-
-    /**
-     * 「高」
-     *
-     * 思考强度的一档。 ¦
-     */
-    fun coreEffortHigh(): String = catalog.say("coreEffortHigh")
-
-    /**
-     * 「超高」
-     *
-     * 思考强度的一档。 ¦
-     */
-    fun coreEffortXHigh(): String = catalog.say("coreEffortXHigh")
-
-    /**
-     * 「最高」
-     *
-     * 思考强度的一档。 ¦
-     */
-    fun coreEffortMax(): String = catalog.say("coreEffortMax")
-
-    /**
      * 「名称过长」
      *
      * 给设备起的名字超过 40 个字。 ¦

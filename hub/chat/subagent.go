@@ -117,23 +117,29 @@ func matchesSubagentID(id, toolUseID, agentID string) bool {
 	return id == toolUseID || (agentID != "" && id == agentID)
 }
 
-// SubagentHarnesses 返回当前执行树中显式声明了 Harness 的节点映射（nodeID -> harness），供列表批量渲染避免逐行加锁遍历。
+// SubagentHarnesses 返回当前执行树与根节点摘要中显式声明了 Harness 的节点映射（nodeID -> harness），供列表批量渲染避免逐行加锁遍历。
 func (c *Conversation) SubagentHarnesses() map[string]string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	b, _ := watchedAs[AgentTreeBoard](c, AgentTreeTarget())
-	if b == nil {
-		return nil
-	}
 	var out map[string]string
-	for _, n := range b.Nodes {
-		if n.Harness == "" || n.ID == "" {
-			continue
+	set := func(id, harness string) {
+		if id == "" || harness == "" {
+			return
 		}
 		if out == nil {
 			out = make(map[string]string)
 		}
-		out[n.ID] = n.Harness
+		out[id] = harness
+	}
+	if c.state.AgentTree != nil {
+		for _, r := range c.state.AgentTree.Roots {
+			set(r.ID, r.Harness)
+		}
+	}
+	if b, _ := watchedAs[AgentTreeBoard](c, AgentTreeTarget()); b != nil {
+		for _, n := range b.Nodes {
+			set(n.ID, n.Harness)
+		}
 	}
 	return out
 }
@@ -168,6 +174,7 @@ func (c *Conversation) fillSubagentFromAgentTree(toolUseID string, s *Subagent, 
 		meta.AgentType = cmp.Or(meta.AgentType, r.TypeName)
 		meta.Model = cmp.Or(meta.Model, r.Model)
 		meta.Effort = cmp.Or(meta.Effort, r.Effort)
+		nodeHarness = cmp.Or(nodeHarness, r.Harness)
 		break
 	}
 	return nodeHarness

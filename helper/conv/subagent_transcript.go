@@ -59,6 +59,11 @@ func (m *SubagentMeta) ApplyTreeNode(n sessionproto.AgentTreeNode, activeHolder 
 	}
 	if m.Model == "" {
 		m.Model = n.Model
+		if m.Effort == "" {
+			m.Effort = n.Effort
+		}
+	} else if m.Effort == "" && m.Model == n.Model {
+		m.Effort = n.Effort
 	}
 	switch n.Status {
 	case sessionproto.AgentNodeFailed:
