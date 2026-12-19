@@ -1,6 +1,6 @@
 // Package mobile 是 Android（经 hub/androidbridge 与 cmd/zeta-hub）的移动端核心桥：
 // 把桌面版的中枢（hub）跑在手机上，SSH 认证经 Android 注入的密钥库端口完成（不读 ~/.ssh），向上层只露按方法名调用的 JSON
-// Call 和「有变化了」回调；协议写在 docs/core.md「移动端中枢（hub/mobile）」与「Android 共用中枢（zeta-hub）」。
+// Call 和「有变化了」回调。
 //
 // 中枢的方法要在同一个线程上调（见 hub 的包说明）。这里自己起一个 goroutine 当那个线程：中枢的 post 和界面的每次 Call
 // 都排进它，逐个跑完后通知界面一次。会阻塞的（探测）不进这个 goroutine，在调用方的线程上跑。
@@ -420,7 +420,7 @@ func (c *Core) await(start func(done func(error))) (any, error) {
 }
 
 // Call 调一个方法：params 是参数的 JSON（没有参数时可以是空），结果是结果的 JSON；出错时结果是 {"error":"原因"}。
-// 方法见 docs/core.md「移动端中枢（hub/mobile）」。可以在任意线程上调；probe 会阻塞到探测完（最多约 45 秒），别的很快返回。
+// 可以在任意线程上调；probe 会阻塞到探测完（最多约 45 秒），别的很快返回。
 func (c *Core) Call(method string, params []byte) (out []byte) {
 	c.CallWith(method, params, func(b []byte) { out = b })
 	return out

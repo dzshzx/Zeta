@@ -8,7 +8,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-// 这一组是 docs/core.md「Claude Code 配置」的 config.* 方法：读写那台主机上 Claude Code 自己的配置（~/.claude、~/.claude.json），
+// 这一组是 config.* 方法：读写那台主机上 Claude Code 自己的配置（~/.claude、~/.claude.json），
 // 逻辑在 helper/claudecfg，结果类型照它的 JSON。要按工作目录找的（记忆的默认项目、MCP 的本地配置、权限页列的 MCP 服务器）
 // 由调用方给 cwd（设备的默认工作目录），空串是那边的家目录。标「慢」的要跑 claude 或连 MCP 服务器，十几秒到一分钟。
 

@@ -3,7 +3,7 @@
 # 日志调用（DiagLog、Log、xposed 的 log.info）的参数和 UiLanguage.forClaude { … } 里的字面量测试自己认，不用登记。
 # 条目对不上任何字面量时测试失败：字面量改掉了就删掉条目；界面上显示的字放进 app/src/main/locales，不加在这里。
 
-# 手机工具：结果、出错和参数说明是交给 Claude 的，固定用源语言（docs/i18n.md「哪些不翻译」）。界面上的工具名和标题已在文字表里。
+# 手机工具：结果、出错和参数说明是交给 Claude 的，固定用源语言（docs/i18n.md「不翻译的范围」）。界面上的工具名和标题已在文字表里。
 app/src/main/kotlin/com/dzshzx/zeta/phone/AgentDisplaySlot.kt | * | 手机工具交给 Claude 的结果和出错
 app/src/main/kotlin/com/dzshzx/zeta/phone/browser/AgentBrowser.kt | * | 手机工具交给 Claude 的结果和出错
 app/src/main/kotlin/com/dzshzx/zeta/phone/browser/BrowserPage.kt | * | 手机工具交给 Claude 的结果和出错
@@ -60,7 +60,7 @@ app/src/main/kotlin/com/dzshzx/zeta/core/BridgeFocus.kt | 用户在手机上点�
 app/src/main/kotlin/com/dzshzx/zeta/assistant/ScreenDigest.kt | * | 数字助理随消息交给 Claude 的屏幕内容说明
 app/src/main/kotlin/com/dzshzx/zeta/core/notify/NotifyRules.kt | ，、;； | 认用户输入的关键词分隔符（中英文标点都认），不显示
 
-# 日志、诊断包和只进日志的内部出错（docs/i18n.md「哪些不翻译」）。
+# 日志、诊断包和只进日志的内部出错（docs/i18n.md「不翻译的范围」）。
 app/src/main/kotlin/com/dzshzx/zeta/phone/AccessibilityGuard.kt | * | 加回无障碍服务的原因和结果，只进诊断日志
 app/src/main/kotlin/com/dzshzx/zeta/core/PermissionHealthCore.kt | 权限健康页 | 交给 AccessibilityGuard 的原因，只进诊断日志
 app/src/main/kotlin/com/dzshzx/zeta/ui/settings/PhoneScreen.kt | 手机操作页 | 交给 AccessibilityGuard 的原因，只进诊断日志

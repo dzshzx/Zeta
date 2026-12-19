@@ -12,7 +12,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/chat/items"
 )
 
-// Subagent 是子代理查看页看着的一个子代理：conv.subagent 推送合并到现在的样子（字段见 docs/core.md「对话」）。
+// Subagent 是子代理查看页看着的一个子代理：conv.subagent 推送合并到现在的样子。
 type Subagent struct {
 	// Meta 是它记录旁边的说明，还没读到时为 nil。
 	Meta *SubagentMeta `json:"meta"`

@@ -6,7 +6,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-// 这一组是 docs/core.md「主机」的 system.* 方法：这台主机的负载、闲置超时和 Claude Code 版本。
+// 这一组是 system.* 方法：这台主机的负载、闲置超时和 Claude Code 版本。
 
 // CPU 是这台主机整机的 CPU 负载（helper/cpu.go）。
 type CPU struct {

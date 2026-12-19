@@ -8,7 +8,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
-// ToolLooks 给测试里手写的协议消息 js 补上核心随工具调用下发的样子（docs/core.md「工具调用的样子」），同核心的算法：
+// ToolLooks 给测试里手写的协议消息 js 补上核心随工具调用下发的样子，同核心的算法：
 // 工具步骤（kind 为 tool）按 name、input，工具确认（kind 为 permission）按 tool_name、input，用源语言算。
 // 已带 icon 的照原样。手写的条目照核心推来的 JSON 写，只是不逐个抄这几项。
 func ToolLooks(js string) string {

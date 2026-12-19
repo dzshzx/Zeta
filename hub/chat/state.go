@@ -15,7 +15,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
-// State 是 conv.state 合并到现在的样子（字段见 docs/core.md「对话」）。核心没推来的字段是零值。
+// State 是 conv.state 合并到现在的样子。核心没推来的字段是零值。
 // 每次推送都解出一份新的，界面拿到的 State 不会被后来的推送改掉；界面只读它。
 type State struct {
 	Session string `json:"session"`

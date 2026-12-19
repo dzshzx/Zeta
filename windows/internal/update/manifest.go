@@ -26,7 +26,7 @@ type Package struct {
 	SHA256 string // 小写十六进制
 }
 
-// Manifest 是每次发版 Release 里的 update.json（tools/release 的 package 写的，字段见 docs/release.md「Release 的资产」）。
+// Manifest 是每次发版 Release 里的 update.json（tools/release 的 package 写的，字段见 tools/release/package.go）。
 // 桌面版只取用得到的几项，不认识的忽略：以后加字段只加不改。
 type Manifest struct {
 	VersionCode int

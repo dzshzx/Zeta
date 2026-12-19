@@ -1,8 +1,7 @@
 package com.dzshzx.zeta.core
 
 /**
- * 设备测试（devicetest/）要等的产品计时器：测试版里可以经设置（zeta.xml）的整数项 [key]（毫秒）调短，测试照样验同一件系统行为，只是不用干等； 怎么设见
- * docs/testing.md「仪器测试」。
+ * 设备测试（devicetest/）要等的产品计时器：测试版里可以经设置（zeta.xml）的整数项 [key]（毫秒）调短，测试照样验同一件系统行为，只是不用干等。
  *
  * 本文件所在的 app/src/shared/kotlin 同时编进应用和设备测试（两边的 build.gradle.kts 都把它加进源码目录），键名只此一份：应用照它读
  * （core/TestTimers.kt），设备测试照它写（devicetest 的 kit/Prefs.kt）。这里只放两边都要的名字，不引用应用里的别的类。

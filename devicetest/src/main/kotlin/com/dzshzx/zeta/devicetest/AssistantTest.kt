@@ -20,7 +20,7 @@ import org.junit.Test
 
 /**
  * 数字助理的系统接线：ASSIST 在主屏上打开浮窗（预填问题），点发送后假 Claude 答的那句显示在面板上。 清单注册、设置里单独定的模型传进对话、面板流式出字和停止键、 「在 Zeta
- * 中继续」由 AssistantEntryTest 管；默认助理和长按电源键在手机上手动核对（docs/assistant.md「用户要做的」）。
+ * 中继续」由 AssistantEntryTest 管；默认助理和长按电源键在手机上手动核对（docs/assistant.md「用户手动设置步骤」）。
  */
 class AssistantTest {
     @get:Rule val zeta = ZetaRule()

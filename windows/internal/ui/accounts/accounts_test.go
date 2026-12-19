@@ -1,6 +1,6 @@
 package accounts
 
-// 界面测试：账号页和额度明细在无窗口的 ui.Tester 里画，点、看字。主机上的 serve 是假的，照 docs/core.md「账号与额度」
+// 界面测试：账号页和额度明细在无窗口的 ui.Tester 里画，点、看字。主机上的 serve 是假的，按 coreapi 约定
 // 回 JSON（方法本身在 helper 的测试里对着真的登录状态跑）。邮箱都是 example.com 的假数据。
 
 import (

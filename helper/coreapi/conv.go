@@ -7,7 +7,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-// 对话的请求方法（docs/core.md「对话」）。除了 conv.activity，请求都带 conv：客户端给对话起的名字，在一条连接里不重复，
+// 对话的请求方法。除了 conv.activity，请求都带 conv：客户端给对话起的名字，在一条连接里不重复，
 // conv.open 时起好。Conv 是一个名字的句柄，各方法自动带上它。推送（conv.state、conv.items 等）不经这里。
 
 // Conv 是这条连接上名为 name 的对话。零值不能用，用 Client.Conv。
@@ -30,7 +30,7 @@ func (v Conv) p(p params) params {
 	return p
 }
 
-// Options 是客户端按连接给的会话推送与进程附加设置（conv.open、conv.options、conv.fork 的 options），都可省，各项见 docs/core.md「对话」。
+// Options 是客户端按连接给的会话推送与进程附加设置（conv.open、conv.options、conv.fork 的 options），都可省。
 type Options struct {
 	// Env 是只给这个对话进程的附加环境变量。
 	Env map[string]string `json:"env,omitempty"`
@@ -103,7 +103,7 @@ func (m Message) Cancellable() bool {
 // ReplyKind 是对工具确认、计划审批、提问的哪种回应（Reply.Kind）。
 type ReplyKind string
 
-// 回应的种类，含义见 docs/core.md「对话」的 reply。
+// 回应的种类。
 const (
 	ReplyAllow       ReplyKind = "allow"
 	ReplyAllowAlways ReplyKind = "allow_always"

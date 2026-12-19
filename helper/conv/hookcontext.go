@@ -10,7 +10,7 @@ import (
 // SessionStart hook 的附加上下文（hook 输出的 JSON 里的 hookSpecificOutput.additionalContext）：读历史时照会话记录里的
 // hook_additional_context 附件显示（claudestore 的 hookContext）；进程在跑时记录还没写，这里从输出里的 hook_response
 // 得出同样的结果。Claude Code 什么时候跑 hook、什么时候写附件、哪些不再写，见 docs/claude-protocol.md
-// 「SessionStart hook 的附加上下文」。
+// 「SessionStart hook 附加上下文（5 项尚未入契约测试的边界）」。
 
 // HookContextKey 是一段附加上下文的指纹：读历史的一方（history 的 hook_seen）和对话靠它认同一段，不把原文传来传去。
 func HookContextKey(text string) string {

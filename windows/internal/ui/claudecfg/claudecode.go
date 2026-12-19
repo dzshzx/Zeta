@@ -10,7 +10,7 @@ import (
 )
 
 // 设备页里的 CLI 一行：那台主机上的版本，未安装时点「安装」通过官方脚本安装，已安装时点「更新」跑
-// claude update / agy update（docs/core.md「主机」的 system.claude*、system.agy*，同手机版的 ClaudeCodeUpdateRow）。
+// claude update / agy update（system.claude*、system.agy*，同手机版的 ClaudeCodeUpdateRow）。
 // 已经在跑的对话不受影响，之后起的用新版本。
 
 type cliAction int

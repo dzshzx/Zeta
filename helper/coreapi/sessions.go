@@ -7,7 +7,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-// 会话列表的订阅和侧栏对会话的操作（sessions.*），见 docs/core.md「协议」里的会话列表与「会话」。出错时认得出的 code
+// 会话列表的订阅和侧栏对会话的操作（sessions.*）。出错时认得出的 code
 // （sessionproto.CodeNoSession、CodeActive）在错误里，客户端照它连接的写法取（hostlink.ReplyCode）。
 
 // WatchSessions 订阅会话列表（sessions.watch）：之后推来的 zeta_sessions 由客户端自己解；已经订阅着时再要一份整份的。
@@ -101,7 +101,7 @@ type Export struct {
 }
 
 // ExportSessions 把同一台主机上的几个会话导出成 Markdown（sessions.export，总是带 sessions）。utcOffset 是客户端所在时区
-// 比 UTC 快多少分钟，文件名里的时刻照它。几台设备的怎么合成见 docs/core.md「会话」。
+// 比 UTC 快多少分钟，文件名里的时刻照它。几台设备的怎么合成见 sessionproto.CombineExports。
 func (cl *Client) ExportSessions(ctx context.Context, sessions []string, utcOffset int) (Export, error) {
 	return get[Export](ctx, cl.c, "sessions.export", params{"sessions": sessions, "utc_offset": utcOffset})
 }
