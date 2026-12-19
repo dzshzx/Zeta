@@ -12,6 +12,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -467,11 +468,23 @@ func (d docImageScope) cacheKey(backend, target, rawURL string, remote bool) str
 	if remote {
 		return "doc:" + target
 	}
-	ver := lookupDocImageVersion(d.versions, target, rawURL)
-	if ver == "" {
-		ver = fmt.Sprintf("#%d", d.load)
+	if ver := lookupDocImageVersion(d.versions, target, rawURL); ver != "" {
+		return "doc:" + backend + "|" + target + "@" + ver
 	}
-	return "doc:" + backend + "|" + target + "@" + ver
+	return loadKeyPrefix(backend, target) + strconv.FormatUint(d.load, 10)
+}
+
+// loadKeyPrefix 是不知道版本的图在 ImageStore 里的键去掉载入序号后的部分。
+func loadKeyPrefix(backend, target string) string { return "doc:" + backend + "|" + target + "@#" }
+
+// forgetOlder 去掉 target 在更早几次载入文档时取的、不知道版本的图：重新载入后不会再用到它们。
+func (d docImageScope) forgetOlder(store *chatview.ImageStore, backend, target string) {
+	prefix := loadKeyPrefix(backend, target)
+	store.Forget(func(key string) bool {
+		load, ok := strings.CutPrefix(key, prefix)
+		n, err := strconv.ParseUint(load, 10, 64)
+		return ok && err == nil && n < d.load
+	})
 }
 
 func isWebURL(u string) bool {
@@ -517,6 +530,7 @@ func (a *Page) loadDocImages(p *chatPane, images docImageScope) func(string) (ui
 				}
 				return mdLoad(target)
 			}
+			images.forgetOlder(store, backend, target)
 			ctx, cancel := context.WithTimeout(context.Background(), filePreviewReadTimeout)
 			data, err := files.ReadBytes(ctx, target, hub.MaxPreviewFileBytes)
 			cancel()

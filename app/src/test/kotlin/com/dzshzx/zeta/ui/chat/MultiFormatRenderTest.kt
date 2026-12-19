@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -79,11 +81,13 @@ class MultiFormatRenderTest : ComposeUiTest() {
     @Test
     fun codeViewerDisplaysLineNumbersSyntaxHighlightTargetRangeAndRendersBitmap() {
         val transport = InMemoryHubTransport().also(transports::add)
+        val reads = java.util.concurrent.atomic.AtomicInteger()
         val sourceCode =
             (1..40).joinToString("\n") { i ->
                 if (i == 20) "func targetLine() { return 42 }" else "val line$i = \"value_$i\""
             }
         transport.onCall("files.read") {
+            reads.incrementAndGet()
             buildJsonObject {
                 put("size", sourceCode.length.toLong())
                 put("truncated", false)
@@ -95,6 +99,7 @@ class MultiFormatRenderTest : ComposeUiTest() {
         bridge.bindClient(transport)
         assertTrue(bridge.start())
 
+        var lines by mutableStateOf(19..21)
         compose.mainClock.autoAdvance = false
         compose.setContent {
             ZetaTheme(darkTheme = true) {
@@ -107,8 +112,8 @@ class MultiFormatRenderTest : ComposeUiTest() {
                                 path = "/srv/sample.kt",
                                 size = sourceCode.length.toLong(),
                                 kind = ArtifactKind.TEXT,
-                                startLine = 19,
-                                endLine = 21,
+                                startLine = lines.first,
+                                endLine = lines.last,
                             ),
                         onBack = {},
                     )
@@ -122,6 +127,11 @@ class MultiFormatRenderTest : ComposeUiTest() {
         compose.onNodeWithText("20").assertIsDisplayed()
         val shot = compose.onRoot().captureToImage().asAndroidBitmap()
         assertTrue(shot.width > 0 && shot.height > 0)
+
+        lines = 18..20
+        advanceUi(400)
+        compose.onNodeWithText(Strings.filePreviewLineRange(18, 20)).assertIsDisplayed()
+        assertEquals("换行号不重新取文件", 1, reads.get())
     }
 
     @Test
