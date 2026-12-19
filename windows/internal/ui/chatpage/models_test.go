@@ -13,6 +13,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/claudecfg"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/hubfix"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
@@ -294,7 +295,7 @@ func TestComposerEffortGaugeScalingAndOutOfRangeChosen(t *testing.T) {
 
 	f.push(`"effort":"max"`)
 	f.click(t, "思考强度：高")
-	f.notSee(t, locales.ClaudecfgEffortMax())
+	f.notSee(t, claudecfg.EffortLabel("max"))
 }
 
 // Claude Code 对话的思考强度菜单：核心报了能用才在分隔线下多一项 Ultracode；读屏看到的是勾选框项（开着时勾着），档位那组照旧只有一个勾；

@@ -236,14 +236,15 @@ func (a *Page) subagentPage(p *chatPane, v *subagentView, inRail bool) {
 	}
 	ui.Column().Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Background(widget.Of().Window)).Children(func() {
 		type headerKey struct {
-			crews                              crewsKey
-			controls                           chat.SubagentControls
-			agentID, kind, description, effort string
-			model, state, swarmStatus          string
-			toolUses                           int
-			stopping, watchFailed              bool
+			crews                     crewsKey
+			controls                  chat.SubagentControls
+			agentID, kind             string
+			description               string
+			model, state, swarmStatus string
+			toolUses                  int
+			stopping, watchFailed     bool
 		}
-		chatBranch(func() headerKey {
+		ui.DynamicOn(viewstate.Bind(func() headerKey {
 			s := current()
 			key := headerKey{
 				crews: p.crews.key, controls: p.agentControls(v.toolUseID), stopping: p.agents.control.stopping,
@@ -255,10 +256,9 @@ func (a *Page) subagentPage(p *chatPane, v *subagentView, inRail bool) {
 				model = cmp.Or(m.Model, model)
 				effort = cmp.Or(m.Effort, effort)
 			}
-			key.effort = effort
-			key.model = a.subagentModelText(p, v.toolUseID, model, effort, i18n.Locale())
+			key.model = a.subagentModelText(p, s.Harness, model, effort, i18n.Locale())
 			return key
-		}, func() { a.subagentHeader(p, v, current(), inRail, back) })
+		}), func(k headerKey) { a.subagentHeader(p, v, current(), k.controls, k.model, inRail, back) })
 		ui.DynamicOn(viewstate.Bind(func() string { return v.failed }), func(failure string) {
 			if failure != "" {
 				widget.Notice(locales.SubagentWatchFailed(failure), widget.Failure)
@@ -282,15 +282,12 @@ func (a *Page) subagentPage(p *chatPane, v *subagentView, inRail bool) {
 	})
 }
 
-func (a *Page) subagentHeader(p *chatPane, v *subagentView, s chat.Subagent, inRail bool, back func()) {
+func (a *Page) subagentHeader(p *chatPane, v *subagentView, s chat.Subagent, controls chat.SubagentControls, modelText string, inRail bool, back func()) {
 	k := widget.Of()
 	var meta chat.SubagentMeta
 	if s.Meta != nil {
 		meta = *s.Meta
 	}
-	controls := p.agentControls(v.toolUseID)
-	meta.Model = cmp.Or(meta.Model, controls.Model)
-	meta.Effort = cmp.Or(meta.Effort, controls.Effort)
 	id := v.toolUseID
 	name := cmp.Or(tasks.SingleLine(meta.Description), meta.AgentType, locales.SubagentTitle())
 	task, listed := p.state.AgentTask(id)
@@ -312,7 +309,6 @@ func (a *Page) subagentHeader(p *chatPane, v *subagentView, s chat.Subagent, inR
 			}
 		}
 	}
-	modelText := a.subagentModelText(p, v.toolUseID, meta.Model, meta.Effort, i18n.Locale())
 	hint := name
 	if meta.AgentType != "" && meta.AgentType != name {
 		hint += "\n" + locales.SubagentKind(meta.AgentType)

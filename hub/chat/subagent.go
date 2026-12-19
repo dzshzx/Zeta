@@ -36,6 +36,8 @@ type Subagent struct {
 	File    string `json:"file"`
 	// Skipped 是只留最近一段时前面略去的条数。
 	Skipped int `json:"skipped"`
+	// Harness 是子代理所属的工具（跨工具委派节点以执行树节点声明为准，否则跟随当前对话），仅在内存中供界面展示模型使用。
+	Harness string `json:"-"`
 	// Items 是它的记录，和聊天条目同格式。每次推送换成新的切片，拿到的不会被后来的推送改掉；只读。
 	Items []items.Item `json:"-"`
 	// Rev 每收到一次推送加一：界面据此知道要不要换条目（ChangesSince）。
@@ -84,8 +86,9 @@ func (c *Conversation) Subagent(toolUseID string) (s Subagent, ok bool) {
 		meta = *s.Meta
 	}
 	c.fillSubagentFromTask(toolUseID, &s, &meta)
-	c.fillSubagentFromAgentTree(toolUseID, &s, &meta)
+	nodeHarness := c.fillSubagentFromAgentTree(toolUseID, &s, &meta)
 	c.fillSubagentFromSwarm(toolUseID, &s, &meta)
+	s.Harness = cmp.Or(nodeHarness, c.state.Harness)
 	if meta != (SubagentMeta{}) {
 		s.Meta = &meta
 	}
@@ -110,28 +113,35 @@ func (c *Conversation) fillSubagentFromTask(toolUseID string, s *Subagent, meta 
 	}
 }
 
-// SubagentHarness 返回子代理所属的工具（跨工具委派节点以执行树节点声明的 Harness 为准，否则跟随当前对话的 Harness）。
-func (c *Conversation) SubagentHarness(toolUseID string) string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	agentID := ""
-	if p, _ := watchedAs[Subagent](c, SubagentTarget(toolUseID)); p != nil && p.Meta != nil {
-		agentID = p.Meta.AgentID
-	}
-	if b, _ := watchedAs[AgentTreeBoard](c, AgentTreeTarget()); b != nil {
-		for _, n := range b.Nodes {
-			if n.Harness != "" && (n.ID == toolUseID || (agentID != "" && n.ID == agentID)) {
-				return n.Harness
-			}
-		}
-	}
-	return c.state.Harness
+func matchesSubagentID(id, toolUseID, agentID string) bool {
+	return id == toolUseID || (agentID != "" && id == agentID)
 }
 
-func (c *Conversation) fillSubagentFromAgentTree(toolUseID string, s *Subagent, meta *SubagentMeta) {
+// SubagentHarnesses 返回当前执行树中显式声明了 Harness 的节点映射（nodeID -> harness），供列表批量渲染避免逐行加锁遍历。
+func (c *Conversation) SubagentHarnesses() map[string]string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	b, _ := watchedAs[AgentTreeBoard](c, AgentTreeTarget())
+	if b == nil {
+		return nil
+	}
+	var out map[string]string
+	for _, n := range b.Nodes {
+		if n.Harness == "" || n.ID == "" {
+			continue
+		}
+		if out == nil {
+			out = make(map[string]string)
+		}
+		out[n.ID] = n.Harness
+	}
+	return out
+}
+
+func (c *Conversation) fillSubagentFromAgentTree(toolUseID string, s *Subagent, meta *SubagentMeta) (nodeHarness string) {
 	if b, _ := watchedAs[AgentTreeBoard](c, AgentTreeTarget()); b != nil {
 		for _, n := range b.Nodes {
-			if n.ID != toolUseID && (meta.AgentID == "" || n.ID != meta.AgentID) {
+			if !matchesSubagentID(n.ID, toolUseID, meta.AgentID) {
 				continue
 			}
 			meta.AgentID = cmp.Or(meta.AgentID, n.ID)
@@ -139,6 +149,7 @@ func (c *Conversation) fillSubagentFromAgentTree(toolUseID string, s *Subagent, 
 			meta.AgentType = cmp.Or(meta.AgentType, n.TypeName)
 			meta.Model = cmp.Or(meta.Model, n.Model)
 			meta.Effort = cmp.Or(meta.Effort, n.Effort)
+			nodeHarness = n.Harness
 			if s.Error == "" && n.Failure != nil && n.Failure.Text != "" && (s.State == "" || s.State == sessionproto.SubagentFailed) {
 				s.Error = n.Failure.Text
 			}
@@ -146,10 +157,10 @@ func (c *Conversation) fillSubagentFromAgentTree(toolUseID string, s *Subagent, 
 		}
 	}
 	if c.state.AgentTree == nil {
-		return
+		return nodeHarness
 	}
 	for _, r := range c.state.AgentTree.Roots {
-		if r.ID != toolUseID && (meta.AgentID == "" || r.ID != meta.AgentID) {
+		if !matchesSubagentID(r.ID, toolUseID, meta.AgentID) {
 			continue
 		}
 		meta.AgentID = cmp.Or(meta.AgentID, r.ID)
@@ -159,6 +170,7 @@ func (c *Conversation) fillSubagentFromAgentTree(toolUseID string, s *Subagent, 
 		meta.Effort = cmp.Or(meta.Effort, r.Effort)
 		break
 	}
+	return nodeHarness
 }
 
 func (c *Conversation) fillSubagentFromSwarm(toolUseID string, s *Subagent, meta *SubagentMeta) {

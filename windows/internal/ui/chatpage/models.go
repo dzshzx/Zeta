@@ -3,6 +3,7 @@ package chatpage
 import (
 	"cmp"
 	"context"
+	"strings"
 
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -12,6 +13,7 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/ui/claudecfg"
 	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -29,12 +31,26 @@ func (a *Page) modelLists(p *chatPane) [][]chat.ModelOption {
 	return nil
 }
 
-func (a *Page) subagentModelText(p *chatPane, toolUseID, model, effort, lang string) string {
-	harness := p.tool()
+type agentTooltipCtx struct {
+	harness   string
+	harnesses map[string]string
+	lists     [][]chat.ModelOption
+	lang      string
+}
+
+func (a *Page) agentTooltipContext(p *chatPane) agentTooltipCtx {
+	ctx := agentTooltipCtx{harness: p.tool(), lists: a.modelLists(p), lang: i18n.Locale()}
 	if p != nil && p.src != nil && p.src.Conv != nil {
-		harness = cmp.Or(p.src.Conv.SubagentHarness(toolUseID), harness)
+		ctx.harnesses = p.src.Conv.SubagentHarnesses()
 	}
-	return chat.SubagentModelText(harness, model, effort, lang, a.modelLists(p)...)
+	return ctx
+}
+
+func (a *Page) subagentModelText(p *chatPane, harness, model, effort, lang string) string {
+	if strings.TrimSpace(model) == "" && strings.TrimSpace(effort) == "" {
+		return ""
+	}
+	return chat.SubagentModelText(cmp.Or(harness, p.tool()), model, effort, lang, a.modelLists(p)...)
 }
 
 type modelFeed struct {

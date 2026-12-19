@@ -488,24 +488,18 @@ func ModelShowsEffort(model string) bool {
 	return sessionproto.StripDisplayEffortSuffix(trimmed) != trimmed
 }
 
-// SubagentModelName 返回子代理面板显示的模型名：
-// 声明了 SubagentRawModel 能力的工具直接保留远程返回的完整模型名/ID（不做元素名精简，也不剥离 -tiered 或思考强度后缀）；
-// 其余工具沿用 ModelName 的常规展示名。
-func SubagentModelName(harness, id string, lists ...[]ModelOption) string {
-	id = strings.TrimSpace(id)
-	if id == "" {
-		return ""
-	}
-	if harness != "" && harnessInfo(harness).Caps.SubagentRawModel {
-		return id
-	}
-	return ModelName(id, lists...)
-}
-
 // SubagentModelParts 返回子代理面板要展示的模型名与需额外补显的思考强度：
+// 声明了 SubagentRawModel 能力的工具直接保留远程返回的完整模型名/ID（不做元素名精简，也不剥离 -tiered 或思考强度后缀），其余工具沿用 ModelName；
 // 若展示模型名本身已体现思考强度，extraEffort 置空以免重复显示。
 func SubagentModelParts(harness, model, effort string, lists ...[]ModelOption) (modelName, extraEffort string) {
-	modelName = SubagentModelName(harness, model, lists...)
+	id := strings.TrimSpace(model)
+	if id != "" {
+		if harness != "" && harnessInfo(harness).Caps.SubagentRawModel {
+			modelName = id
+		} else {
+			modelName = ModelName(id, lists...)
+		}
+	}
 	eff := strings.TrimSpace(effort)
 	if eff != "" && !ModelShowsEffort(modelName) {
 		extraEffort = eff

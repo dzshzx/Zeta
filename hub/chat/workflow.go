@@ -66,6 +66,7 @@ type WorkflowRun struct {
 	// Phases 按脚本里的先后；Current 是正在做的那个的下标，没有时为 -1。
 	Phases  []WorkflowPhase `json:"phases"`
 	Current int             `json:"current"`
+	harness string
 }
 
 func (r WorkflowRun) Running() bool { return r.Mark == WorkflowRunning }
@@ -199,7 +200,7 @@ func workflowID(r coreapi.WorkflowRunSummary, t *tasks.Task) string {
 func (s State) workflowRun(r coreapi.WorkflowRunSummary, t *tasks.Task, lang string) WorkflowRun {
 	msgs := locales.In(lang)
 	mark, progress := s.workflowLive(r, t)
-	out := WorkflowRun{ID: workflowID(r, t), Title: r.Title, Mark: mark, StartedAt: r.StartedAt, EndedAt: r.EndedAt, Current: -1}
+	out := WorkflowRun{ID: workflowID(r, t), Title: r.Title, Mark: mark, StartedAt: r.StartedAt, EndedAt: r.EndedAt, Current: -1, harness: s.Harness}
 	if t != nil {
 		out.Title = cmp.Or(out.Title, t.Description)
 		out.StartedAt = cmp.Or(out.StartedAt, t.StartedAt)
@@ -435,15 +436,11 @@ func (s State) WorkflowPage(board WorkflowBoard, id, lang string, modelLists ...
 	if !ok {
 		return WorkflowPage{}, false
 	}
-	return selected.page(board, s.Harness, lang, modelLists...), true
+	return selected.Page(board, lang, modelLists...), true
 }
 
 // Page 是这次工作流的页面，board 是它的子代理（要先看着）。
 func (r WorkflowRun) Page(board WorkflowBoard, lang string, modelLists ...[]ModelOption) WorkflowPage {
-	return r.page(board, "", lang, modelLists...)
-}
-
-func (r WorkflowRun) page(board WorkflowBoard, harness, lang string, modelLists ...[]ModelOption) WorkflowPage {
 	out := WorkflowPage{WorkflowRun: r, Loaded: board.Loaded}
 	msgs := locales.In(lang)
 	byAgent := map[string]int{}
@@ -471,7 +468,7 @@ func (r WorkflowRun) page(board WorkflowBoard, harness, lang string, modelLists 
 		g := WorkflowPageGroup{WorkflowPhase: p, Agents: []WorkflowAgent{}}
 		var from, to int64
 		for _, n := range byPhase[i] {
-			g.Agents = append(g.Agents, workflowAgentOf(n, harness, r.Running(), lang, modelLists...))
+			g.Agents = append(g.Agents, workflowAgentOf(n, r.harness, r.Running(), lang, modelLists...))
 			if n.StartedAt > 0 && (from == 0 || n.StartedAt < from) {
 				from = n.StartedAt
 			}

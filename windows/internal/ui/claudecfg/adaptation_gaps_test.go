@@ -149,7 +149,7 @@ func TestCodexSubagentEffortMenu(t *testing.T) {
 	f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgSubagents()))
 	f.press(locales.ClaudecfgAgentNew())
 	f.see(locales.ClaudecfgAgentEffort())
-	f.pick(locales.ClaudecfgAgentEffort(), locales.ClaudecfgEffortHigh())
+	f.pick(locales.ClaudecfgAgentEffort(), EffortLabel("high"))
 	if f.page.agents.draft.effort != "high" {
 		t.Fatalf("选中思考强度后 draft.effort=%q，期望 high", f.page.agents.draft.effort)
 	}

@@ -126,6 +126,13 @@ func (c *Core) convModelLists(conv *chat.Conversation) [][]chat.ModelOption {
 	if conv == nil {
 		return nil
 	}
+	return c.convModelListsForState(conv, conv.State())
+}
+
+func (c *Core) convModelListsForState(conv *chat.Conversation, s chat.State) [][]chat.ModelOption {
+	if conv == nil {
+		return nil
+	}
 	var backend string
 	for _, ch := range c.hub.Convs() {
 		if ch.Conv == conv {
@@ -133,7 +140,7 @@ func (c *Core) convModelLists(conv *chat.Conversation) [][]chat.ModelOption {
 			break
 		}
 	}
-	return c.modelLists(backend, conv.State())
+	return c.modelLists(backend, s)
 }
 
 func toMenuChoices(list []chat.MenuChoice) []Choice {

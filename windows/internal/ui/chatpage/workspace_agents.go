@@ -75,8 +75,11 @@ func (a *Page) workspaceAgentSummary(p *chatPane) {
 				ui.Text(label).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Text), style.MinWidth(0), style.Shrink(1), style.MaxLines(2), style.Ellipsis("…"))
 			})
 		}
-		for _, r := range extras {
-			a.agentShortcut(p, r, "summary")
+		if len(extras) > 0 {
+			tipCtx := a.agentTooltipContext(p)
+			for _, r := range extras {
+				a.agentShortcut(p, r, "summary", tipCtx)
+			}
 		}
 	})
 }
