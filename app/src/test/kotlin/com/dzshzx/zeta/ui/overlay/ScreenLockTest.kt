@@ -252,6 +252,21 @@ class ScreenLockTest {
     }
 
     @Test
+    fun windowChangeRereadsWhenUserPresentArrivesBeforeKeyguardClears() {
+        ScreenLock.attach(app)
+        shadowOf(keyguardManager).setKeyguardLocked(true)
+        app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
+        app.sendBroadcast(Intent(Intent.ACTION_SCREEN_ON))
+        app.sendBroadcast(Intent(Intent.ACTION_USER_PRESENT))
+        idle()
+        assertTrue(ScreenLock.locked.value)
+
+        shadowOf(keyguardManager).setKeyguardLocked(false)
+        ScreenLock.onWindowChanged()
+        assertFalse(ScreenLock.locked.value)
+    }
+
+    @Test
     fun screenOffGuardSurvivesRefreshWhileScreenReportedDark() {
         ScreenLock.attach(app, ScreenLock.OWNER_AGENT_SERVICE)
         app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))

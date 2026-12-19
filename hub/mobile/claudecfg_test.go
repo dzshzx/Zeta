@@ -384,19 +384,15 @@ func TestModelChoicesReprojectEffortWithKnownDefaults(t *testing.T) {
 }
 
 func TestAssistantEffortFollowsChosenOrDefaultModel(t *testing.T) {
-	c, _, id := effortDevice(t)
+	c, d, id := effortDevice(t)
 	levels := func(harness, model string) assistantEffort {
 		t.Helper()
 		return call[assistantEffort](t, c, "claudecfg.assistant_effort", map[string]string{"backend": id, "harness": harness, "model": model})
 	}
-	if got := levels("agy", "gemini-4-neon"); got.Ready || len(got.Levels) != 0 {
-		t.Fatalf("模型清单还没读到，不该当成读好了：%+v", got)
-	}
-	_ = call[modelChoices](t, c, "claudecfg.models", map[string]string{"backend": id, "harness": "agy"})
-	if got := levels("agy", ""); got.Ready {
-		t.Fatalf("跟随默认模型而默认配置还没读到：%+v", got)
-	}
 	all := []string{"low", "medium", "high", "xhigh"}
+	if got := levels("agy", ""); !got.Ready || !slices.Equal(got.Levels, all) {
+		t.Fatalf("模型清单和默认配置都没读过，该自己读来再答：%+v", got)
+	}
 	for _, model := range []string{"gemini-4-neon", "gemini-4-neon-high"} {
 		if got := levels("agy", model); !got.Ready || !slices.Equal(got.Levels, all) {
 			t.Fatalf("%s：%+v", model, got)
@@ -407,12 +403,12 @@ func TestAssistantEffortFollowsChosenOrDefaultModel(t *testing.T) {
 			t.Fatalf("%s 不能选思考强度：%+v", model, got)
 		}
 	}
-	_ = call[deviceDefaults](t, c, "claudecfg.defaults", map[string]string{"backend": id, "harness": "agy"})
-	if got := levels("agy", ""); !got.Ready || !slices.Equal(got.Levels, all) {
-		t.Fatalf("跟随默认模型：%+v", got)
+	d.Handle("config.defaults.read", func(*hubtest.ChatLink, hubtest.Call) (json.RawMessage, error) {
+		return nil, errors.New("读不了")
+	})
+	if got := levels("codex", ""); got.Ready || len(got.Levels) != 0 {
+		t.Fatalf("默认配置读不到，不该当成读好了：%+v", got)
 	}
-
-	_ = call[modelChoices](t, c, "claudecfg.models", map[string]string{"backend": id, "harness": "codex"})
 	if got := levels("codex", "gpt-5.4-mini"); !got.Ready || !slices.Equal(got.Levels, []string{"low", "medium", "high"}) {
 		t.Fatalf("Codex 中转：%+v", got)
 	}

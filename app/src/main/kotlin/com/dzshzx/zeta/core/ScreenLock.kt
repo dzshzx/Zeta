@@ -250,7 +250,8 @@ internal object ScreenLock {
     }
 
     private fun dispatchUnlocked() {
-        synchronized(lock) { unlockPending = false }
+        // 广播到了系统还可能报锁着：留着标记，等下一次窗口切换再重读
+        synchronized(lock) { unlockPending = state.value }
         listeners().forEach { it.onUnlocked() }
     }
 
