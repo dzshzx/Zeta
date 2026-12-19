@@ -53,7 +53,7 @@ type AgyHookEntry struct {
 // AgyHookDraft 用于新建或修改 user/project 级钩子。
 type AgyHookDraft struct {
 	OriginalName string `json:"originalName,omitempty"` // 空是新建
-	OriginalRev  string `json:"originalRev,omitempty"`  // 打开编辑时的 Rev；空时只按名字找
+	OriginalRev  string `json:"originalRev,omitempty"`  // 打开编辑时的 Rev，改已有的必带
 	Name         string `json:"name"`
 	Scope        string `json:"scope"` // "user" | "project"
 	Enabled      bool   `json:"enabled"`
@@ -193,7 +193,7 @@ func (s *Store) agySaveHook(cwd string, draft AgyHookDraft) (AgyHooksView, error
 			if existing = subMap(m, orig); existing == nil {
 				return locales.Err("cfgHookNotFound", "name", orig)
 			}
-			if draft.OriginalRev != "" && hookRev(existing) != draft.OriginalRev {
+			if hookRev(existing) != draft.OriginalRev {
 				return locales.Err("cfgHookChanged", "name", orig)
 			}
 		}
@@ -208,7 +208,7 @@ func (s *Store) agySaveHook(cwd string, draft AgyHookDraft) (AgyHooksView, error
 	})
 }
 
-// DeleteHook 按 harnessSpec 删除 user 或 project 级钩子；rev 是列出时的 AgyHookEntry.Rev，空时只按名字找。
+// DeleteHook 按 harnessSpec 删除 user 或 project 级钩子；rev 是列出时的 AgyHookEntry.Rev。
 func (s *Store) DeleteHook(cwd, scope, name, rev string) (AgyHooksView, error) {
 	if s.spec.hooks == nil {
 		return AgyHooksView{}, locales.Err("errAgyConfigUnsupported")
@@ -224,7 +224,7 @@ func (s *Store) agyDeleteHook(cwd, scope, name, rev string) (AgyHooksView, error
 		}
 		return nil
 	}, func(m map[string]any) error {
-		if existing := subMap(m, name); existing != nil && rev != "" && hookRev(existing) != rev {
+		if existing := subMap(m, name); existing != nil && hookRev(existing) != rev {
 			return locales.Err("cfgHookChanged", "name", name)
 		}
 		delete(m, name)

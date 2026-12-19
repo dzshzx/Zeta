@@ -166,8 +166,8 @@ func (c *chatConn) received(kind string, line []byte) {
 		if c.onQuota != nil && json.Unmarshal(line, &q) == nil {
 			c.onQuota(q)
 		}
-	case kind == coreapi.LoginSavedPush:
-		var l coreapi.LoginSaved
+	case kind == sessionproto.LoginSavedType:
+		var l sessionproto.LoginSavedPush
 		if c.onLoginSaved != nil && json.Unmarshal(line, &l) == nil {
 			c.onLoginSaved(l)
 		}

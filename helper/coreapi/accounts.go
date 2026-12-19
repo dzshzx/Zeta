@@ -203,7 +203,7 @@ const (
 )
 
 // LoginStart 是开始登录的结果：授权网址，和登录后新号会记成的名字（没登录过时为空）；ID 是这次登录的编号，
-// 额度推送的 Login 报到它时登录已经完成。
+// 推送 accounts.login_saved（sessionproto.LoginSavedPush）报到它时登录已经完成。
 type LoginStart struct {
 	URL  string `json:"url"`
 	Name string `json:"name"`
@@ -472,20 +472,8 @@ type QuotaState struct {
 	LoginEnded bool           `json:"loginEnded"`
 }
 
-// LoginSavedPush 是推送 accounts.login_saved 的类型名。订阅用 accounts.watch，订阅时先补推各工具最近一次的。
-const LoginSavedPush = "accounts.login_saved"
-
-// LoginSaved 是推送 accounts.login_saved 的样子：工具 Harness 最近一次收尾记下了新号的登录。
-type LoginSaved struct {
-	Harness string     `json:"harness"`
-	Login   SavedLogin `json:"login"`
-}
-
 // SavedLogin 是一次收尾记下了新号的登录，ID 同 LoginStart.ID。
-type SavedLogin struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-}
+type SavedLogin = sessionproto.SavedLogin
 
 // Subscribed 是在用订阅账号（不是中转）：只有这时才有订阅额度一节（登录失效时这一节只说「登录已失效」）。
 func (s QuotaState) Subscribed() bool { return s.Relay == "" }

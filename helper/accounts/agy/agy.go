@@ -336,13 +336,20 @@ func clearRelaySettings(home string, clearProvider, clearModel bool, prevModel s
 }
 
 func updateAgySettings(home string, mutate func(obj map[string]json.RawMessage, existed bool) bool) error {
-	return agycfg.EditSettings(home, func(raw []byte, existed bool) ([]byte, error) {
+	err := agycfg.EditSettings(home, func(raw []byte, existed bool) ([]byte, error) {
 		obj, err := parseAgySettingsMap(raw)
 		if err != nil || !mutate(obj, existed) {
 			return nil, err
 		}
 		return fsutil.MarshalIndentJSON(obj)
 	})
+	switch name := filepath.Base(agycfg.SettingsPath(home)); {
+	case errors.Is(err, fsutil.ErrEditBusy):
+		return locales.Err("cfgSettingsBusy", "name", name)
+	case errors.Is(err, fsutil.ErrEditRead):
+		return locales.Err("cfgCantRead", "name", name)
+	}
+	return err
 }
 
 func parseAgySettingsMap(data []byte) (map[string]json.RawMessage, error) {

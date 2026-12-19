@@ -5,21 +5,13 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/clilogin"
 	"github.com/dzshzx/Zeta/helper/core"
-	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 // LoginSource 是一种工具的登录：Last 报最近一次收尾记下了新号的登录，还没有过时 ID 为空。
 type LoginSource struct {
 	Harness string
 	Last    func() clilogin.Saved
-}
-
-// LoginPush 是推给订阅了 accounts.watch 的客户端的一行：这种工具最近一次收尾记下了新号的登录，id 同 accounts.login_start
-// 结果里的 id。客户端看到自己开始的那次登录在这里，就知道登录已经完成，不必等用户贴码。
-type LoginPush struct {
-	Type    string         `json:"type"`
-	Harness string         `json:"harness"`
-	Login   clilogin.Saved `json:"login"`
 }
 
 // LoginWatch 管账号的订阅（accounts.watch）：一次订阅管这台主机上的全部工具。
@@ -82,7 +74,8 @@ func (w *LoginWatch) Saved(harness string) {
 	}
 }
 
-func (s LoginSource) push() (LoginPush, bool) {
+func (s LoginSource) push() (sessionproto.LoginSavedPush, bool) {
 	last := s.Last()
-	return LoginPush{Type: coreapi.LoginSavedPush, Harness: s.Harness, Login: last}, last.ID != ""
+	login := sessionproto.SavedLogin{ID: last.ID, Name: last.Name}
+	return sessionproto.LoginSavedPush{Type: sessionproto.LoginSavedType, Harness: s.Harness, Login: login}, last.ID != ""
 }
