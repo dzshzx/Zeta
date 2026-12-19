@@ -9599,3 +9599,99 @@ func ErrAgentTreeMessageReadFailed(detail string) string {
 func (msgs Messages) ErrAgentTreeMessageReadFailed(detail string) string {
 	return Catalog.Format(msgs.locale, "errAgentTreeMessageReadFailed", map[string]any{"detail": detail})
 }
+
+// EffortNone says "不思考"
+// in the language the app shows.
+//
+// 思考强度的一档（Antigravity CLI 的 none：不思考）。
+func EffortNone() string {
+	return i18n.Say(func(l string) string { return In(l).EffortNone() })
+}
+
+// EffortNone says "不思考"
+// in the language of msgs.
+//
+// 思考强度的一档（Antigravity CLI 的 none：不思考）。
+func (msgs Messages) EffortNone() string {
+	return Catalog.Format(msgs.locale, "effortNone", nil)
+}
+
+// EffortLow says "低"
+// in the language the app shows.
+//
+// 思考强度的一档。
+func EffortLow() string {
+	return i18n.Say(func(l string) string { return In(l).EffortLow() })
+}
+
+// EffortLow says "低"
+// in the language of msgs.
+//
+// 思考强度的一档。
+func (msgs Messages) EffortLow() string {
+	return Catalog.Format(msgs.locale, "effortLow", nil)
+}
+
+// EffortMedium says "中"
+// in the language the app shows.
+//
+// 思考强度的一档。
+func EffortMedium() string {
+	return i18n.Say(func(l string) string { return In(l).EffortMedium() })
+}
+
+// EffortMedium says "中"
+// in the language of msgs.
+//
+// 思考强度的一档。
+func (msgs Messages) EffortMedium() string {
+	return Catalog.Format(msgs.locale, "effortMedium", nil)
+}
+
+// EffortHigh says "高"
+// in the language the app shows.
+//
+// 思考强度的一档。
+func EffortHigh() string {
+	return i18n.Say(func(l string) string { return In(l).EffortHigh() })
+}
+
+// EffortHigh says "高"
+// in the language of msgs.
+//
+// 思考强度的一档。
+func (msgs Messages) EffortHigh() string {
+	return Catalog.Format(msgs.locale, "effortHigh", nil)
+}
+
+// EffortXHigh says "超高"
+// in the language the app shows.
+//
+// 思考强度的一档。
+func EffortXHigh() string {
+	return i18n.Say(func(l string) string { return In(l).EffortXHigh() })
+}
+
+// EffortXHigh says "超高"
+// in the language of msgs.
+//
+// 思考强度的一档。
+func (msgs Messages) EffortXHigh() string {
+	return Catalog.Format(msgs.locale, "effortXHigh", nil)
+}
+
+// EffortMax says "最高"
+// in the language the app shows.
+//
+// 思考强度的一档。
+func EffortMax() string {
+	return i18n.Say(func(l string) string { return In(l).EffortMax() })
+}
+
+// EffortMax says "最高"
+// in the language of msgs.
+//
+// 思考强度的一档。
+func (msgs Messages) EffortMax() string {
+	return Catalog.Format(msgs.locale, "effortMax", nil)
+}

@@ -4010,4 +4010,46 @@ object CoreStrings {
      * 出错应答：读取或解析执行树消息文件失败，detail 是原因原文。
      */
     fun errAgentTreeMessageReadFailed(detail: String): String = catalog.say("errAgentTreeMessageReadFailed", mapOf("detail" to detail))
+
+    /**
+     * 「不思考」
+     *
+     * 思考强度的一档（Antigravity CLI 的 none：不思考）。
+     */
+    fun effortNone(): String = catalog.say("effortNone")
+
+    /**
+     * 「低」
+     *
+     * 思考强度的一档。
+     */
+    fun effortLow(): String = catalog.say("effortLow")
+
+    /**
+     * 「中」
+     *
+     * 思考强度的一档。
+     */
+    fun effortMedium(): String = catalog.say("effortMedium")
+
+    /**
+     * 「高」
+     *
+     * 思考强度的一档。
+     */
+    fun effortHigh(): String = catalog.say("effortHigh")
+
+    /**
+     * 「超高」
+     *
+     * 思考强度的一档。
+     */
+    fun effortXHigh(): String = catalog.say("effortXHigh")
+
+    /**
+     * 「最高」
+     *
+     * 思考强度的一档。
+     */
+    fun effortMax(): String = catalog.say("effortMax")
 }

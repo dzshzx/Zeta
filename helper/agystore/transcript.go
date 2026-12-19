@@ -365,8 +365,11 @@ func (tb *timelineBuilder) applyUserInput(st rawStep, owner string) {
 
 func (tb *timelineBuilder) applyPlanner(st rawStep, owner string) {
 	worker := isInternalWorkerModel(st.Model)
-	if worker && tb.tl.Model != "" {
-		st.Model = tb.tl.Model
+	if worker {
+		st.Effort = ""
+		if tb.tl.Model != "" {
+			st.Model = tb.tl.Model
+		}
 	}
 	tb.pendingCalls.push(tb.sessionID, st)
 	ev, ok := plannerEventFor(st, tb.sessionID, tb.mcp)
@@ -550,11 +553,15 @@ func plannerEventFor(st rawStep, sessionID string, mcp *mcpNameResolver) (conv.H
 	if len(msg.Content.Blocks) == 0 && usage == nil {
 		return conv.HistoryEvent{}, false
 	}
+	effort := ""
+	if !isInternalWorkerModel(st.Model) && realModelName(st.Model) {
+		effort = strings.TrimSpace(st.Effort)
+	}
 	ev := conv.HistoryEvent{
 		Type:      "assistant",
 		Timestamp: ts,
 		Message:   &msg,
-		Effort:    strings.TrimSpace(st.Effort),
+		Effort:    effort,
 	}
 	if msg.Model != "" || usage != nil {
 		ev.Raw = fsutil.MarshalRaw(map[string]any{

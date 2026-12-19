@@ -298,14 +298,14 @@ func TestAgyAgentTreeAndSubagentPageShowFullModelAndEffort(t *testing.T) {
 	call[OKReply](t, c, "watch", map[string]any{"kind": "subagent", "id": "ag-tiered", "on": true})
 	until(t, c, changed, func() bool { _, ok := c.hub.Conv(c.hub.ForegroundID()).Conv.Subagent("ag-tiered"); return ok })
 	spTiered := call[SubagentPage](t, c, "subagent", map[string]string{"tool_use_id": "ag-tiered"})
-	if spTiered.ModelName != "gemini-4-hydrogen-tiered-high" || spTiered.Meta == nil || spTiered.Meta.Effort != "" {
-		t.Fatalf("模型名已含思考强度时详情页应保留完整名且不重复给 effort：%+v meta=%+v", spTiered, spTiered.Meta)
+	if spTiered.ModelName != "gemini-4-hydrogen-tiered-high" || spTiered.ModelText != "gemini-4-hydrogen-tiered-high" || spTiered.Meta == nil || spTiered.Meta.Effort != "high" {
+		t.Fatalf("模型名已含同一思考强度时顶栏应去重且保留原始 meta.effort：%+v meta=%+v", spTiered, spTiered.Meta)
 	}
 
 	call[OKReply](t, c, "watch", map[string]any{"kind": "subagent", "id": "ag-plain", "on": true})
 	until(t, c, changed, func() bool { _, ok := c.hub.Conv(c.hub.ForegroundID()).Conv.Subagent("ag-plain"); return ok })
 	spPlain := call[SubagentPage](t, c, "subagent", map[string]string{"tool_use_id": "ag-plain"})
-	if spPlain.ModelName != "gemini-4-neon" || spPlain.Meta == nil || spPlain.Meta.Effort != "high" {
-		t.Fatalf("模型名不含思考强度时详情页应保留完整名并带 effort：%+v meta=%+v", spPlain, spPlain.Meta)
+	if spPlain.ModelName != "gemini-4-neon" || spPlain.ModelText != "gemini-4-neon · 高" || spPlain.Meta == nil || spPlain.Meta.Effort != "high" {
+		t.Fatalf("模型名不含思考强度时详情页应保留完整名、补拼 modelText 并保留 effort：%+v meta=%+v", spPlain, spPlain.Meta)
 	}
 }

@@ -508,6 +508,15 @@ func TestSubagentModelDisplayAndEffort(t *testing.T) {
 	if name, eff := SubagentModelParts(sessionproto.HarnessAgy, "gemini-4-neon", "medium", opts); name != "gemini-4-neon" || eff != "medium" {
 		t.Fatalf("SubagentModelParts 应保留未体现在模型名里的思考强度：name=%q eff=%q", name, eff)
 	}
+	if got := SubagentModelText(sessionproto.HarnessAgy, "qwen-max", "high", "zh-Hans", opts); got != "qwen-max · 高" {
+		t.Fatalf("模型名后缀与实际思考强度不同时不应吞掉真实思考强度，got %q", got)
+	}
+	if got := SubagentModelText(sessionproto.HarnessAgy, "gemini-4-hydrogen-tiered-high", "low", "zh-Hans", opts); got != "gemini-4-hydrogen-tiered-high · 低" {
+		t.Fatalf("模型名档位与实际思考强度不一致时应保留实际思考强度，got %q", got)
+	}
+	if got := SubagentModelText(sessionproto.HarnessAgy, "Gemini 4 Neon (Extra high)", "xhigh", "zh-Hans", opts); got != "Gemini 4 Neon (Extra high)" {
+		t.Fatalf("英文 Extra high 展示后缀匹配 xhigh 时不应重复拼接，got %q", got)
+	}
 	// Claude Code 与 Codex 保持原有可读名规则，并在有 effort 时补拼。
 	if got := SubagentModelText(sessionproto.HarnessClaude, "claude-haiku-4-5", "high", "zh-Hans", opts); got != "Haiku 4.5 · 高" {
 		t.Fatalf("claude 子代理模型名+思考强度不对，got %q", got)

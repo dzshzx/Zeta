@@ -50,7 +50,7 @@ type TaskOutput struct {
 
 // SubagentPage 是 subagent 答的：chat.Subagent 的字段，条目整份（Rev 没变时界面不用换）。
 // SwarmStatusText 是协同工作板成员在看板上的状态按界面语言出好的字（同看板上的说法），不是成员时为空。
-// ModelName 是由中枢统一解析好的模型显示名（查不到时同原 model ID）。
+// ModelName 是由中枢统一解析好的模型显示名（查不到时同原 model ID）；ModelText 是顶栏摘要用的「模型名（及未内嵌时的思考强度）」。
 type SubagentPage struct {
 	chat.Subagent
 	Items           []items.Item `json:"items"`
@@ -58,6 +58,7 @@ type SubagentPage struct {
 	Watched         bool         `json:"watched"`
 	SwarmStatusText string       `json:"swarmStatusText,omitempty"`
 	ModelName       string       `json:"modelName,omitempty"`
+	ModelText       string       `json:"modelText,omitempty"`
 }
 
 func init() {
@@ -93,17 +94,13 @@ func init() {
 		if list == nil {
 			list = []items.Item{}
 		}
-		var modelName string
-		if s.Meta != nil && s.Meta.Model != "" {
-			var extraEffort string
-			modelName, extraEffort = chat.SubagentModelParts(s.Harness, s.Meta.Model, s.Meta.Effort, c.convModelLists(conv)...)
-			if extraEffort != s.Meta.Effort {
-				meta := *s.Meta
-				meta.Effort = extraEffort
-				s.Meta = &meta
-			}
+		var modelName, modelText string
+		if s.Meta != nil && (strings.TrimSpace(s.Meta.Model) != "" || strings.TrimSpace(s.Meta.Effort) != "") {
+			lists := c.convModelLists(conv)
+			modelName, _ = chat.SubagentModelParts(s.Harness, s.Meta.Model, s.Meta.Effort, lists...)
+			modelText = chat.SubagentModelText(s.Harness, s.Meta.Model, s.Meta.Effort, i18n.Locale(), lists...)
 		}
 		return SubagentPage{Subagent: s, Items: said(list, i18n.Locale()), Rev: s.Rev, Watched: watched,
-			SwarmStatusText: chat.SwarmStatusText(s.SwarmStatus, i18n.Locale()), ModelName: modelName}, nil
+			SwarmStatusText: chat.SwarmStatusText(s.SwarmStatus, i18n.Locale()), ModelName: modelName, ModelText: modelText}, nil
 	})
 }

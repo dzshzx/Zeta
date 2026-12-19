@@ -2099,29 +2099,5 @@
   "turnQueueWaitFullTurn": "等待整轮回复完成后发送",
   "@turnQueueWaitFullTurn": {
     "description": "排队条副说明：排队消息设置为等待整轮回复彻底完成后再发送。"
-  },
-  "effortNone": "不思考",
-  "@effortNone": {
-    "description": "思考强度档位：不思考。"
-  },
-  "effortLow": "低",
-  "@effortLow": {
-    "description": "思考强度档位：低。"
-  },
-  "effortMedium": "中",
-  "@effortMedium": {
-    "description": "思考强度档位：中。"
-  },
-  "effortHigh": "高",
-  "@effortHigh": {
-    "description": "思考强度档位：高。"
-  },
-  "effortXHigh": "超高",
-  "@effortXHigh": {
-    "description": "思考强度档位：超高。"
-  },
-  "effortMax": "最高",
-  "@effortMax": {
-    "description": "思考强度档位：最高。"
   }
 }

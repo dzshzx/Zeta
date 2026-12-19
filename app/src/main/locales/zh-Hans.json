@@ -3137,30 +3137,6 @@
   "@coreAccountsBadReply": {
     "description": "账号页：核心给的账号清单认不出。 ¦"
   },
-  "coreEffortNone": "不思考",
-  "@coreEffortNone": {
-    "description": "思考强度的一档（Antigravity CLI 的 none：不思考）。 ¦"
-  },
-  "coreEffortLow": "低",
-  "@coreEffortLow": {
-    "description": "思考强度的一档。 ¦"
-  },
-  "coreEffortMedium": "中",
-  "@coreEffortMedium": {
-    "description": "思考强度的一档。 ¦"
-  },
-  "coreEffortHigh": "高",
-  "@coreEffortHigh": {
-    "description": "思考强度的一档。 ¦"
-  },
-  "coreEffortXHigh": "超高",
-  "@coreEffortXHigh": {
-    "description": "思考强度的一档。 ¦"
-  },
-  "coreEffortMax": "最高",
-  "@coreEffortMax": {
-    "description": "思考强度的一档。 ¦"
-  },
   "coreHostNameTooLong": "名称过长",
   "@coreHostNameTooLong": {
     "description": "给设备起的名字超过 40 个字。 ¦"

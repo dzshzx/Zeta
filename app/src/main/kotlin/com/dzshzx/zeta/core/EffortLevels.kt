@@ -1,6 +1,6 @@
 package com.dzshzx.zeta.core
 
-import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.i18n.CoreStrings
 
 /**
  * 认得的全部思考强度档位与显示名（从低到高，含 Antigravity 的 none，同核心的 KnownEffortLevels）： 认档位、按它排序和过滤模型声明的档位都用这份；null
@@ -9,12 +9,12 @@ import com.dzshzx.zeta.i18n.Strings
 val EffortLevels: List<Pair<String, String>>
     get() =
         listOf(
-            "none" to Strings.coreEffortNone(),
-            "low" to Strings.coreEffortLow(),
-            "medium" to Strings.coreEffortMedium(),
-            "high" to Strings.coreEffortHigh(),
-            "xhigh" to Strings.coreEffortXHigh(),
-            "max" to Strings.coreEffortMax(),
+            "none" to CoreStrings.effortNone(),
+            "low" to CoreStrings.effortLow(),
+            "medium" to CoreStrings.effortMedium(),
+            "high" to CoreStrings.effortHigh(),
+            "xhigh" to CoreStrings.effortXHigh(),
+            "max" to CoreStrings.effortMax(),
         )
 
 /** 工具 [harness] 的工具级思考强度菜单（工具描述的 effortMenu，核心按工具算好），还不知道是哪个模型、或模型没声明档位时用；先后照核心给的，本版不认得的档位照原值显示。 */

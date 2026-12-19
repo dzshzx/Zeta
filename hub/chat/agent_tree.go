@@ -231,6 +231,7 @@ func AgentTreeRootNode(r coreapi.AgentTreeRootSummary, processAlive bool) AgentT
 			TypeName:    r.TypeName,
 			Role:        r.Role,
 			Label:       r.Label,
+			Harness:     r.Harness,
 			Model:       r.Model,
 			Effort:      r.Effort,
 			Status:      r.Status,

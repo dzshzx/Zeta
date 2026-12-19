@@ -1391,7 +1391,8 @@ private fun sameSubagentMeta(a: ConvSubagent, b: ConvSubagent): Boolean =
         a.file == b.file &&
         a.skipped == b.skipped &&
         a.swarmStatusText == b.swarmStatusText &&
-        a.modelName == b.modelName
+        a.modelName == b.modelName &&
+        a.modelText == b.modelText
 
 /** 逆序比对子代理条目，尾部流式追加正文时在首项即快速返回 false。 */
 private fun sameSubagent(a: ConvSubagent, b: ConvSubagent): Boolean {

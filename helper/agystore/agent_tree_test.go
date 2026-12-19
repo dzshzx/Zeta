@@ -1126,4 +1126,15 @@ func TestAgentTreePropagatesModelAndEffort(t *testing.T) {
 	if !ok || found.Meta.Model != "gemini-4-neon" || found.Meta.Effort != "xhigh" {
 		t.Fatalf("FindSubagent Meta 未透传模型与思考强度：ok=%v meta=%+v", ok, found.Meta)
 	}
+
+	// 末尾内部 worker 步骤的 effort 不得串到前一步真实模型上。
+	writeTestTranscript(t, agyDir, childID,
+		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T08:00:02Z","model":"gemini-4-neon","effort":"xhigh","content":"plan"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T08:00:03Z","model":"gemini-flash-worker-agy","effort":"low","content":"done"}`,
+	)
+	r2 := NewAgentTreeReader(nil, nil)
+	snap2 := r2.ReadSummary(agyDir, rootID)
+	if snap2 == nil || len(snap2.Nodes) != 1 || snap2.Nodes[0].Model != "gemini-4-neon" || snap2.Nodes[0].Effort != "xhigh" {
+		t.Fatalf("内部 worker 步骤的 effort 不应覆盖真实模型思考强度：%+v", snap2)
+	}
 }

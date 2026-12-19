@@ -558,6 +558,8 @@ data class ConvSubagent(
     val swarmStatusText: String = "",
     /** 由中枢统一解析好的模型显示名，缺省时回退 meta.model。 */
     val modelName: String = "",
+    /** 顶栏摘要用的「模型名 · 思考强度」（模型名已含同一强度时由中枢去重）；缺省时回退本地拼接。 */
+    val modelText: String = "",
 )
 
 /**
@@ -578,6 +580,7 @@ internal fun convSubagentOf(toolUseId: String, o: JsonObject, items: List<ChatIt
         items = items,
         swarmStatusText = o.str("swarmStatusText").orEmpty(),
         modelName = o.str("modelName").orEmpty(),
+        modelText = o.str("modelText").orEmpty(),
     )
 
 private fun parseSubagentState(raw: String?): SubagentState =

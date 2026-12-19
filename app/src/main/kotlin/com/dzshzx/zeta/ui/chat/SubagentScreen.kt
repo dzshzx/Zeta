@@ -423,7 +423,10 @@ private fun SubagentInfoLine(
     val colors = MiuixTheme.colorScheme
     val secondary = colors.onSurfaceVariantSummary
     val (state, color) = stateLabel(log)
-    val modelLabel = listOf(model, effort).filter(String::isNotBlank).joinToString(" · ")
+    val modelLabel =
+        log.modelText.ifBlank {
+            listOf(model, effort).filter(String::isNotBlank).joinToString(" · ")
+        }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = CardTextInset),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
