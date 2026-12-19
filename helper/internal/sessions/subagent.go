@@ -26,18 +26,41 @@ func FindSubagent(e *harness.Env, toolUse, hint string, sessions []string) (harn
 
 // ReadSubagent 是子代理查看页的一次增量读：找不到记录时 Missing 为 true；否则返回元数据、读到的位置与强类型事件。
 func ReadSubagent(e *harness.Env, req conv.SubagentRequest, chunk int) (conv.SubagentResult, error) {
-	if req.Offset < 0 || req.Line < 0 || req.ToolUse == "" || len(req.Sessions) == 0 || !fsutil.AllOf(req.Sessions, fsutil.IsSessionID) {
+	if req.Offset < 0 || req.Line < 0 || req.ToolUse == "" {
 		return conv.SubagentResult{}, ErrReadArgs
 	}
-	found, ok, err := FindSubagent(e, req.ToolUse, req.AgentID, req.Sessions)
-	if err != nil {
-		return conv.SubagentResult{}, err
-	}
-	if !ok {
-		return conv.SubagentResult{Missing: true}, nil
+	var found harness.SubagentFound
+	if req.DelegatedSession != "" {
+		if !fsutil.IsSessionID(req.DelegatedSession) || !fsutil.AllOf(req.Sessions, fsutil.IsSessionID) {
+			return conv.SubagentResult{}, ErrReadArgs
+		}
+		path := e.SessionFileFor(req.DelegatedHarness, req.DelegatedSession)
+		if path == "" {
+			return conv.SubagentResult{Missing: true}, nil
+		}
+		found = harness.SubagentFound{
+			Path: path,
+			Meta: conv.SubagentMeta{AgentID: req.ToolUse},
+		}
+	} else {
+		if len(req.Sessions) == 0 || !fsutil.AllOf(req.Sessions, fsutil.IsSessionID) {
+			return conv.SubagentResult{}, ErrReadArgs
+		}
+		var ok bool
+		var err error
+		found, ok, err = FindSubagent(e, req.ToolUse, req.AgentID, req.Sessions)
+		if err != nil {
+			return conv.SubagentResult{}, err
+		}
+		if !ok {
+			return conv.SubagentResult{Missing: true}, nil
+		}
 	}
 	fi, err := os.Stat(found.Path)
 	if err != nil {
+		if os.IsNotExist(err) && req.DelegatedSession != "" {
+			return conv.SubagentResult{Missing: true}, nil
+		}
 		return conv.SubagentResult{}, err
 	}
 	offset, line := req.Offset, req.Line

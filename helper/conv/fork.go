@@ -263,7 +263,7 @@ func (m *Manager) fork(client int, r request, src *Conversation) error {
 	m.seq++
 	id := "c" + strconv.Itoa(m.seq)
 	m.mu.Unlock()
-	c := New(id, Spec{Cwd: plan.cwd, Title: branchTitle(plan.title, taken, m.deps.Coord.langOf(client)), Harness: plan.harness, stateRefs: m.stateRefs, isFenceStale: m.isFenceStale}, m.deps, m.send)
+	c := m.newConv(id, Spec{Cwd: plan.cwd, Title: branchTitle(plan.title, taken, m.deps.Coord.langOf(client)), Harness: plan.harness})
 	if _, err := c.Call(func() (any, error) { c.startFork(plan); return nil, nil }); err != nil {
 		return err
 	}

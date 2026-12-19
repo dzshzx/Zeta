@@ -94,10 +94,16 @@ func (a *agentTreeObserver) activeAgentIDs() []string {
 		return nil
 	}
 	hasProc, _, _, _, _, _ := a.host.context()
-	if !hasProc {
-		return nil
+	if hasProc {
+		return a.snap.ActiveNodeIDs()
 	}
-	return a.snap.ActiveNodeIDs()
+	var delegated []string
+	for _, n := range a.snap.Nodes {
+		if n.Delegated && !n.Killed && n.Status == sessionproto.AgentNodeRunning && n.ID != "" {
+			delegated = append(delegated, n.ID)
+		}
+	}
+	return delegated
 }
 
 // ensureLoaded 在 conv.Hold 或需要首读时异步加载执行树摘要，不阻塞 Hold 且与 loadHistory 去重。

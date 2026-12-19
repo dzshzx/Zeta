@@ -126,6 +126,7 @@ type AgentTreeRootSummary struct {
 	Role             string `json:"role,omitempty"`
 	Label            string `json:"label,omitempty"`
 	Harness          string `json:"harness,omitempty"`
+	Delegated        bool   `json:"delegated,omitempty"`
 	Model            string `json:"model,omitempty"`
 	Effort           string `json:"effort,omitempty"`
 	Status           string `json:"status"`
@@ -436,6 +437,7 @@ func (s *AgentTreeSnapshot) State() *AgentTreeState {
 			Role:             n.Role,
 			Label:            n.Label,
 			Harness:          n.Harness,
+			Delegated:        n.Delegated,
 			Model:            n.Model,
 			Effort:           n.Effort,
 			Status:           n.Status,

@@ -285,17 +285,14 @@ func (s State) ExtraTasks() []tasks.Task {
 
 // ActiveBackgroundCount 返回按代理 ID 去重后的活跃后台计数（工作流里在跑的 + 非代理任务 + 去重后的在跑子代理/协同成员/执行树节点）。
 func (s State) ActiveBackgroundCount() int {
-	if !s.Process && len(s.Tasks) == 0 {
+	if !s.Process && len(s.Tasks) == 0 && effectiveAgentTreeActiveCount(s.AgentTree, false) == 0 {
 		return 0
 	}
 	return s.activeBackgroundCount(s.workflowStats().running)
 }
 
 func (s State) activeBackgroundCount(workflows int) int {
-	treeActive := 0
-	if s.Process && s.AgentTree != nil {
-		treeActive = s.AgentTree.ActiveCount
-	}
+	treeActive := effectiveAgentTreeActiveCount(s.AgentTree, s.Process)
 	if len(s.Tasks) == 0 && (s.Swarm == nil || s.Swarm.WorkingCount <= 0) {
 		return workflows + treeActive
 	}

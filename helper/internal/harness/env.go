@@ -473,7 +473,25 @@ func (e *Env) SessionFile(session string) string {
 	if !fsutil.IsSessionID(session) {
 		return ""
 	}
-	files := e.SessionFilesNamed(session)
+	return pickSessionFile(e.SessionFilesNamed(session))
+}
+
+// SessionFileFor 按指定工具名优先定位会话号 session 的记录路径，查不到时回退到全工具查找。
+func (e *Env) SessionFileFor(harnessName, session string) string {
+	if !fsutil.IsSessionID(session) {
+		return ""
+	}
+	if harnessName != "" {
+		files := map[string][]string{session: nil}
+		For(harnessName).AppendRecordsNamed(context.Background(), e, files)
+		if picked := pickSessionFile(files[session]); picked != "" {
+			return picked
+		}
+	}
+	return e.SessionFile(session)
+}
+
+func pickSessionFile(files []string) string {
 	if len(files) == 1 {
 		return files[0]
 	}

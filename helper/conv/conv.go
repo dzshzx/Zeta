@@ -196,6 +196,7 @@ type Conversation struct {
 
 	// lastActivity 是最近一次有动静的时刻（Unix 毫秒）：发出消息、一轮开始、输出改了列表、重试、压缩。客户端据此显示「已等待 N 秒」
 	lastActivity int64
+	mgr          *Manager
 	stateRefs    *stateRefCache
 	isFenceStale func(client int, slot string, fence uint64) bool
 }
@@ -235,6 +236,7 @@ type Spec struct {
 	delegatedTurnRound     int
 	delegatedTurnGen       int
 	leaseCount             int
+	mgr                    *Manager
 	stateRefs              *stateRefCache                                   // 同连接跨对话复用的 conv.state 静态字段缓存
 	isFenceStale           func(client int, slot string, fence uint64) bool // 槽位令牌过期判定（Manager 注入）
 }
@@ -261,6 +263,7 @@ func New(id string, spec Spec, deps Deps, send Send) *Conversation {
 		delegatedTurnRound:     spec.delegatedTurnRound,
 		delegatedTurnGen:       spec.delegatedTurnGen,
 		leaseCount:             spec.leaseCount,
+		mgr:                    spec.mgr,
 		stateRefs:              stateRefs, isFenceStale: spec.isFenceStale,
 	}
 	c.usage = c.newUsageTracker()
@@ -391,6 +394,7 @@ func (c *Conversation) initObservers() {
 		runState:        func() (bool, bool, int) { return c.proc != nil, c.busy, c.activeBackgroundCount() },
 		lookupSwarm:     c.swarm.lookupMember,
 		lookupAgentTree: c.agentTree.lookupNode,
+		lookupDelegated: c.lookupDelegatedSubagent,
 		onForkedCommand: func(taskID, name string, at int64) {
 			c.r.ApplyAssistantAt(transcript.ForkedCommandCall(taskID, name), false, at)
 		},
@@ -828,10 +832,17 @@ func (c *Conversation) HoldWithSyncFence(client int, name string, opts Options, 
 	return err
 }
 
+func (c *Conversation) delegationsStore() *DelegationStore {
+	if c.mgr != nil {
+		return c.mgr.delegationsStore()
+	}
+	return c.deps.Store.Delegations
+}
+
 func (c *Conversation) mergedAgentTreeReader() func(string, bool) *sessionproto.AgentTreeSnapshot {
 	native := c.tool().AgentTree
-	delegated := c.deps.Coord.DelegatedAgentTree
-	if native == nil && delegated == nil {
+	store := c.delegationsStore()
+	if native == nil && store == nil {
 		return nil
 	}
 	return func(session string, includeMessages bool) *sessionproto.AgentTreeSnapshot {
@@ -839,8 +850,8 @@ func (c *Conversation) mergedAgentTreeReader() func(string, bool) *sessionproto.
 		if native != nil {
 			nSnap = native(session, includeMessages)
 		}
-		if delegated != nil {
-			dSnap = delegated(session, includeMessages)
+		if store != nil {
+			dSnap = delegatedAgentTreeSnapshotFromStore(store, session, includeMessages)
 		}
 		return mergeAgentTreeSnapshots(nSnap, dSnap)
 	}

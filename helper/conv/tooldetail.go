@@ -45,7 +45,7 @@ func (m *Manager) toolDetail(client int, r request) (any, error) {
 		result := d.preview
 		if d.expandMCP {
 			if match := savedMCP.FindStringSubmatch(d.preview); match != nil {
-				file := c.deps.Store.sessionFile(d.session)
+				file := cmp.Or(d.sessionFile, c.deps.Store.sessionFile(d.session))
 				if full := mcpFullResult(file, match[1], match[2]); full != "" {
 					result = match[1] + "\n\n" + full
 				}
@@ -60,9 +60,9 @@ func (m *Manager) toolDetail(client int, r request) (any, error) {
 }
 
 type toolDetail struct {
-	text, preview, session string
-	expandMCP              bool
-	diff                   *transcript.Diff
+	text, preview, session, sessionFile string
+	expandMCP                           bool
+	diff                                *transcript.Diff
 }
 
 func (c *Conversation) toolDetailText(stepID, subagentID, promptID, lang string) (toolDetail, error) {
@@ -87,14 +87,18 @@ func (c *Conversation) toolDetailText(stepID, subagentID, promptID, lang string)
 }
 
 func (c *Conversation) stepToolDetail(s *transcript.Step, lang string) toolDetail {
+	return stepToolDetailFor(s, c.harness, c.session, "", lang)
+}
+
+func stepToolDetailFor(s *transcript.Step, harness, session, sessionFile, lang string) toolDetail {
 	d := toolDetail{
 		text: s.Present(lang).StepDetail(s.Name),
 		diff: cloneDiff(s.Diff),
 	}
 	if s.Result != "" && s.ResultCode == "" && s.Status != transcript.ToolRunning {
 		d.preview = s.Result
-		if c.harness == sessionproto.HarnessClaude && s.ResultInDetail {
-			d.expandMCP, d.session = true, c.session
+		if harness == sessionproto.HarnessClaude && s.ResultInDetail {
+			d.expandMCP, d.session, d.sessionFile = true, session, sessionFile
 		}
 	} else if s.Result == "" && s.ResultCode == "" && s.Status == transcript.ToolFailed && s.ExitCode != nil && *s.ExitCode != 0 {
 		d.preview = locales.In(lang).StepShellNoOutputExit(strconv.Itoa(*s.ExitCode))
@@ -117,6 +121,18 @@ func (c *Conversation) subagentToolDetail(subagentID, stepID, lang string) (tool
 		return toolDetail{}, errNoToolStep
 	}
 	if s, ok := findWorkToolStep(l.t.items(l.running), l.t.agentID, stepID); ok {
+		if isDelegatedLog(l) {
+			harness := ""
+			if l.treeNode != nil {
+				harness = l.treeNode.Harness
+			}
+			if harness == "" {
+				if target, ok := c.lookupDelegatedSubagent(cmp.Or(l.callID, l.key)); ok {
+					harness = target.harness
+				}
+			}
+			return stepToolDetailFor(s, harness, "", l.t.file, lang), nil
+		}
 		return c.stepToolDetail(s, lang), nil
 	}
 	if name, input, ok := l.t.findToolStep(stepID); ok {

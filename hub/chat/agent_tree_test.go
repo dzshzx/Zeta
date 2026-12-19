@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
@@ -980,4 +981,28 @@ func TestLoadedBoardFollowsProcess(t *testing.T) {
 	}
 	client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,"blocked":true}`))
 	check("在终端里接着跑", 3, 1, AgentStateRunning)
+}
+
+func TestDelegatedAgentTreeStaysLiveWithoutParentProcess(t *testing.T) {
+	_, client, conv, _ := opened(t)
+	if err := conv.Watch(context.Background(), AgentTreeTarget(), true); err != nil {
+		t.Fatal(err)
+	}
+	client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,"process":false,"agent_tree":{"totalNodes":1,"activeCount":1,"roots":[{"id":"delegation:del-1","typeName":"codex","role":"Codex","label":"审查代码","harness":"codex","delegated":true,"status":"running","activeCount":1,"activity":"Read calc.go"}]}}`))
+	if got := conv.State().ActiveBackgroundCount(); got != 1 {
+		t.Fatalf("父进程未附着但跨工具委派子会话仍在跑时 ActiveBackgroundCount = %d, want 1", got)
+	}
+	bg := conv.Background()
+	if bg.Running != 1 || !strings.Contains(bg.Activity, "Codex") {
+		t.Fatalf("BackgroundStatus 应保留委派运行态: %+v", bg)
+	}
+	entry := conv.State().AgentTreeEntry("zh-Hans")
+	if entry == nil || !entry.Running {
+		t.Fatalf("AgentTreeEntry 应保持 Running=true: %+v", entry)
+	}
+	client.Handle(line(`{"type":"conv.agent_tree","conv":"w1","sessionId":"s1","totalNodes":1,"nodes":[{"id":"delegation:del-1","parentId":"s1","depth":1,"typeName":"codex","role":"Codex","label":"审查代码","harness":"codex","delegated":true,"status":"running","startedAt":1000}]}`))
+	b := conv.AgentTreeBoard()
+	if b.ActiveCount != 1 || len(b.Nodes) != 1 || b.Nodes[0].State != AgentStateRunning || !b.Nodes[0].BranchActive {
+		t.Fatalf("委派节点在父进程未附着时仍应为 AgentStateRunning: %+v", b)
+	}
 }

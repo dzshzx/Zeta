@@ -1147,12 +1147,68 @@ func (m *Manager) refreshParentAgentTree(parentSession string) {
 	})
 }
 
+const delegatedNodePrefix = "delegation:"
+
+type delegatedSubagentTarget struct {
+	harness string
+	session string
+	cwd     string
+	prompt  string
+	meta    SubagentMeta
+}
+
+func (c *Conversation) lookupDelegatedSubagent(nodeID string) (delegatedSubagentTarget, bool) {
+	taskID, ok := strings.CutPrefix(nodeID, delegatedNodePrefix)
+	if !ok || taskID == "" {
+		return delegatedSubagentTarget{}, false
+	}
+	store := c.delegationsStore()
+	if store == nil {
+		return delegatedSubagentTarget{}, false
+	}
+	t, exists := store.Get(taskID)
+	if !exists || t.ParentSession == "" {
+		return delegatedSubagentTarget{}, false
+	}
+	if t.ParentSession != c.session && (c.forkSource == "" || t.ParentSession != c.forkSource) {
+		return delegatedSubagentTarget{}, false
+	}
+	var prompt string
+	if len(t.Rounds) > 0 {
+		prompt = t.Rounds[0].Prompt
+	}
+	status := delegationNodeStatus(t.ExecStatus)
+	meta := SubagentMeta{
+		AgentID:     nodeID,
+		AgentType:   t.ChildHarness,
+		Description: cmp.Or(t.Title, harnessdef.For(t.ChildHarness).DisplayName(), t.ChildHarness),
+		Model:       t.Model,
+		Finished:    status == sessionproto.AgentNodeCompleted,
+		Failed:      status == sessionproto.AgentNodeFailed,
+		Stopped:     status == sessionproto.AgentNodeStopped || status == sessionproto.AgentNodeKilled,
+	}
+	return delegatedSubagentTarget{
+		harness: t.ChildHarness,
+		session: t.ChildSession,
+		cwd:     t.Cwd,
+		prompt:  prompt,
+		meta:    meta,
+	}, true
+}
+
 // delegatedAgentTreeSnapshot 将归属 parentSession 的跨工具委派子任务投影为标准 AgentTreeSnapshot 节点与消息。
 func (m *Manager) delegatedAgentTreeSnapshot(parentSession string, includeMessages bool) *sessionproto.AgentTreeSnapshot {
-	if m == nil || parentSession == "" {
+	if m == nil {
 		return nil
 	}
-	tasks := m.delegationsStore().ByParent(parentSession)
+	return delegatedAgentTreeSnapshotFromStore(m.delegationsStore(), parentSession, includeMessages)
+}
+
+func delegatedAgentTreeSnapshotFromStore(store *DelegationStore, parentSession string, includeMessages bool) *sessionproto.AgentTreeSnapshot {
+	if store == nil || parentSession == "" {
+		return nil
+	}
+	tasks := store.ByParent(parentSession)
 	if len(tasks) == 0 {
 		return nil
 	}
@@ -1160,7 +1216,7 @@ func (m *Manager) delegatedAgentTreeSnapshot(parentSession string, includeMessag
 	var msgs []sessionproto.AgentTreeMessage
 	var alerts []sessionproto.AgentTreeAlert
 	for idx, t := range tasks {
-		nodeID := "delegation:" + t.TaskID
+		nodeID := delegatedNodePrefix + t.TaskID
 		node := sessionproto.AgentTreeNode{
 			ID:             nodeID,
 			ParentID:       parentSession,
@@ -1225,7 +1281,7 @@ func (m *Manager) delegatedAgentTreeSnapshot(parentSession string, includeMessag
 }
 
 func (m *Manager) readDelegatedAgentTreeMessage(callerSession, nodeID, messageID string) (sessionproto.AgentTreeMessageContent, bool, error) {
-	taskID, ok := strings.CutPrefix(nodeID, "delegation:")
+	taskID, ok := strings.CutPrefix(nodeID, delegatedNodePrefix)
 	if !ok || taskID == "" {
 		return sessionproto.AgentTreeMessageContent{}, false, nil
 	}

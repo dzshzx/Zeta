@@ -42,7 +42,6 @@
 - [ ] **确认是否重新开放 Antigravity 的上下文自动压缩阈值设置。**（起点 `helper/agybridge/compactwindow.go`）
 - [ ] **统一 Antigravity 与 Claude Code 在实时与历史中的 hook 附加上下文显示、指纹去重与 `!` 首条提示位置。** [docs/task/26-12-07-hook-context-consistency.md](docs/task/26-12-07-hook-context-consistency.md)
 - [ ] **将各工具只读委派启动档与禁用工具清单收口进 `harnessdef.Harness`，并把 `zeta-peers` 工具名常量统一到 `helper/sessionproto`。**（起点 `helper/conv/delegation.go` 的 `prepareReadOnlyProfile`）
-- [ ] **将 `Manager` 与 `Conversation` 内部的委派回调迁出对外端口 `SessionCoord` 并补齐 `subagentObserver` 对委派节点的兼容。**（起点 `helper/conv/deps.go` 的 `SessionCoord`）
 - [ ] **合并 `peerhub`、`agycfg` 与 `claudecfg` 重复的 `.git` 工作区与 `HEAD` 探测实现为共用内部包。**（起点 `helper/internal/peerhub/scope.go` 的 `findGitDir`）
 - [ ] **将 `codexbridge` 与 `agybridge` 重复的禁用工具及 MCP 表单匹配逻辑收口至 `helper/bridgekit`。**（起点 `helper/codexbridge/prompts.go` 的 `isElicitationDenied`）
 

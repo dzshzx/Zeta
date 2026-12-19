@@ -75,13 +75,6 @@ func NewManager(deps Deps, send Send) *Manager {
 		stateRefs:        newStateRefCache(),
 		clientSlotFence:  map[int]map[string]uint64{},
 		stopSweep:        make(chan struct{}), sweepDone: make(chan struct{})}
-	m.deps.Coord.SessionChanged = m.sessionChanged
-	m.deps.Coord.SessionReset = m.markSessionReset
-	m.deps.Coord.ActivityChanged = m.activityChanged
-	m.deps.Coord.DelegatedPromptsChanged = m.syncChildPromptsToParent
-	m.deps.Coord.DelegatedTurnFinished = m.onDelegatedChildTurnFinished
-	m.deps.Coord.DelegatedExited = m.onDelegatedChildExited
-	m.deps.Coord.DelegatedAgentTree = m.delegatedAgentTreeSnapshot
 	go func() {
 		defer close(m.sweepDone)
 		t := time.NewTicker(5 * time.Second)
@@ -537,13 +530,8 @@ func (m *Manager) open(client int, r request) error {
 		if cwd == "" && r.Session == "" && r.File == "" {
 			cwd = getCS().DefaultCwd
 		}
-		m.seq++
-		c = New("c"+strconv.Itoa(m.seq), Spec{Session: r.Session, File: r.File, Cwd: cwd, Title: r.Title, Preview: r.Preview,
-			Harness: harness, Blocked: blocked, Occupant: &occupant, Ultracode: ultracode, stateRefs: m.stateRefs, isFenceStale: m.isFenceStale}, m.deps, m.send)
-		m.all[c] = true
-		if r.Session != "" {
-			m.bySession[r.Session] = c
-		}
+		c = m.registerConvLocked(Spec{Session: r.Session, File: r.File, Cwd: cwd, Title: r.Title, Preview: r.Preview,
+			Harness: harness, Blocked: blocked, Occupant: &occupant, Ultracode: ultracode})
 	}
 	if m.byName[client] == nil {
 		m.byName[client] = map[string]*Conversation{}
@@ -791,11 +779,16 @@ func (c *Conversation) active() bool {
 	return c.busy || len(c.prompts) > 0 || c.activeBackgroundCount() > 0
 }
 
-func (m *Manager) registerConvLocked(spec Spec) *Conversation {
-	m.seq++
+func (m *Manager) newConv(id string, spec Spec) *Conversation {
+	spec.mgr = m
 	spec.stateRefs = m.stateRefs
 	spec.isFenceStale = m.isFenceStale
-	c := New("c"+strconv.Itoa(m.seq), spec, m.deps, m.send)
+	return New(id, spec, m.deps, m.send)
+}
+
+func (m *Manager) registerConvLocked(spec Spec) *Conversation {
+	m.seq++
+	c := m.newConv("c"+strconv.Itoa(m.seq), spec)
 	m.all[c] = true
 	if spec.Session != "" {
 		m.bySession[spec.Session] = c

@@ -64,6 +64,7 @@ type subagentHost struct {
 	runState         func() (hasProc, busy bool, backgroundTasks int)
 	lookupSwarm      func(convID string) (*sessionproto.SwarmSnapshot, sessionproto.SwarmMemberDetail, bool)
 	lookupAgentTree  func(nodeID string) (sessionproto.AgentTreeNode, bool)
+	lookupDelegated  func(nodeID string) (delegatedSubagentTarget, bool)
 	onForkedCommand  func(taskID, name string, at int64)
 	onForkedFinished func(taskID string, failed bool, at int64)
 	onMarkSubagent   func(toolUse, taskID string)
@@ -525,6 +526,9 @@ func (s *subagentObserver) resolveTreeOrSwarmDescendant(toolUseID string) (resol
 				treeNode: &node,
 			}, nil
 		}
+		if strings.HasPrefix(toolUseID, delegatedNodePrefix) {
+			return resolvedDescendant{}, locales.Err("errSubagentNotInTree")
+		}
 		return resolvedDescendant{callID: toolUseID}, nil
 	}
 	var res resolvedDescendant
@@ -682,8 +686,11 @@ func treeNodeChanged(prev *sessionproto.AgentTreeNode, next sessionproto.AgentTr
 		prev.Status != next.Status ||
 		prev.Killed != next.Killed ||
 		prev.Model != next.Model ||
+		prev.Effort != next.Effort ||
 		prev.Label != next.Label ||
 		prev.TypeName != next.TypeName ||
+		prev.SessionID != next.SessionID ||
+		prev.Round != next.Round ||
 		prev.Steps != next.Steps ||
 		agentFailureText(prev.Failure) != agentFailureText(next.Failure)
 }
@@ -826,9 +833,25 @@ func subagentSettled(l *subagentLog) bool {
 	return !l.running && (!l.t.loaded || l.t.settled() || l.failure != "")
 }
 
+func isDelegatedLog(l *subagentLog) bool {
+	if l == nil {
+		return false
+	}
+	return (l.treeNode != nil && l.treeNode.Delegated) || strings.HasPrefix(cmp.Or(l.callID, l.key), delegatedNodePrefix)
+}
+
 func (s *subagentObserver) read(l *subagentLog) {
 	if !s.hasNonSilentWatcher(l) {
 		stopSubagentTimer(l)
+		return
+	}
+	lookupKey := cmp.Or(l.callID, l.key)
+	var cwd string
+	if s.host.cwd != nil {
+		cwd = s.host.cwd()
+	}
+	if isDelegatedLog(l) {
+		s.readDelegated(l, lookupKey, cwd)
 		return
 	}
 	sessions := s.allSessions()
@@ -843,14 +866,9 @@ func (s *subagentObserver) read(l *subagentLog) {
 		return
 	}
 	// 输出流里没见过（载入历史后再看）时用那一步结果里带的
-	lookupKey := cmp.Or(l.callID, l.key)
 	var fallbackID string
 	if s.host.subagentID != nil {
 		fallbackID = s.host.subagentID(lookupKey)
-	}
-	var cwd string
-	if s.host.cwd != nil {
-		cwd = s.host.cwd()
 	}
 	req := SubagentRequest{
 		Offset:   l.t.offset,
@@ -859,6 +877,60 @@ func (s *subagentObserver) read(l *subagentLog) {
 		AgentID:  cmp.Or(s.agentID(l), fallbackID),
 		Sessions: sessions,
 		Cwd:      cwd,
+	}
+	l.reading = true
+	go func() {
+		res, err := readFn(req)
+		s.host.do(func() {
+			s.handleReadDone(l, req.Offset, res, err)
+		})
+	}()
+}
+
+func (s *subagentObserver) readDelegated(l *subagentLog, nodeID, fallbackCwd string) {
+	if s.host.lookupDelegated == nil {
+		l.t.more = false
+		l.failure = locales.Err("errSubagentNotInTree").Error()
+		s.publish(l)
+		s.schedule(l)
+		return
+	}
+	target, ok := s.host.lookupDelegated(nodeID)
+	if !ok {
+		l.t.more = false
+		l.failure = locales.Err("errSubagentNotInTree").Error()
+		s.publish(l)
+		s.schedule(l)
+		return
+	}
+	var readFn func(SubagentRequest) (SubagentResult, error)
+	if s.host.reader != nil {
+		readFn = s.host.reader()
+	}
+	if target.session == "" || readFn == nil {
+		_, running := s.outcomeAndRunning(l)
+		if !running && target.session == "" {
+			applySubagentReadResult(l, l.t.offset, SubagentResult{
+				Meta:   target.meta,
+				IdleMs: subagentSettleMs,
+			})
+		} else {
+			l.t.more = false
+		}
+		s.publish(l)
+		s.schedule(l)
+		return
+	}
+	sessions := s.allSessions()
+	req := SubagentRequest{
+		Offset:           l.t.offset,
+		Line:             l.t.line,
+		ToolUse:          nodeID,
+		AgentID:          nodeID,
+		DelegatedHarness: target.harness,
+		DelegatedSession: target.session,
+		Sessions:         sessions,
+		Cwd:              cmp.Or(target.cwd, fallbackCwd),
 	}
 	l.reading = true
 	go func() {
@@ -991,7 +1063,7 @@ func (s *subagentObserver) outcomeAndRunning(l *subagentLog) (string, bool) {
 		}
 		switch l.treeNode.Status {
 		case sessionproto.AgentNodeRunning:
-			return "", hasProc
+			return "", hasProc || l.treeNode.Delegated
 		case sessionproto.AgentNodeWaiting:
 			return "", false
 		case sessionproto.AgentNodeCompleted:
@@ -1027,9 +1099,11 @@ func (s *subagentObserver) publish(l *subagentLog) {
 		l.items[i] = raw(it)
 	}
 	nodeWaiting := l.treeNode != nil && l.treeNode.Status == sessionproto.AgentNodeWaiting
+	missing := l.t.missing && l.t.meta == nil &&
+		!(isDelegatedLog(l) && (outcome == sessionproto.SubagentFailed || outcome == sessionproto.SubagentStopped))
 	status := subagentStatus{
 		Prompt: l.t.prompt, ToolUses: l.t.toolUses(), Running: l.running, Loaded: l.t.loaded,
-		Missing: l.t.missing && l.t.meta == nil, Failure: l.failure, File: l.t.file, Skipped: l.t.skipped, Outcome: outcome,
+		Missing: missing, Failure: l.failure, File: l.t.file, Skipped: l.t.skipped, Outcome: outcome,
 		SwarmStatus: l.swarm.status,
 	}
 	status.State = subagentStateWithWaiting(status, nodeWaiting)
@@ -1188,6 +1262,11 @@ func (s *subagentObserver) applyMarkdown(l *subagentLog, list []*transcript.Item
 	var cwd string
 	if s.host.cwd != nil {
 		cwd = s.host.cwd()
+	}
+	if isDelegatedLog(l) && s.host.lookupDelegated != nil {
+		if target, ok := s.host.lookupDelegated(cmp.Or(l.callID, l.key)); ok && target.cwd != "" {
+			cwd = target.cwd
+		}
 	}
 	for _, it := range list {
 		s.applySubagentAnswerItem(l, it, cwd)

@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/host"
-	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/usage"
 )
@@ -81,7 +80,7 @@ type SessionStore struct {
 	FileVersion func(path string) string
 }
 
-// SessionCoord 是对话与主机外部协调的端口：外部占用查询、交接、客户端设备与语言及生命周期回调。
+// SessionCoord 是对话与主机外部协调的端口：外部占用查询、交接、客户端设备与语言、手机取消及同机 Claude 对等会话解析。
 type SessionCoord struct {
 	// Occupant 查 Zeta 之外有没有进程占着会话 session；可以是 nil，那时当没人占着。
 	Occupant func(session string) sessionproto.Occupancy
@@ -92,18 +91,6 @@ type SessionCoord struct {
 	// ClientLang 是客户端 client 界面的语言（core.client 报的 lang，没报过时为空）：会存下来的字（分支标题、新对话的临时标题）
 	// 按发起操作的那个客户端的语言写；可以是 nil，那时用源语言。
 	ClientLang func(client int) string
-	// SessionChanged：对话拿到了（或换了）会话号；由 Manager 填。
-	SessionChanged func(c *Conversation, before, after string)
-	// SessionReset：对话执行了 /clear 换号；由 Manager 填，供跨工具委派拦截向旧会话串流结果。
-	SessionReset func(before string)
-	// ActivityChanged：对话的会话号或忙闲变了（conv.activity）；由 Manager 填。
-	ActivityChanged func(c *Conversation, session string, a Activity)
-	// DelegatedPromptsChanged / DelegatedTurnFinished / DelegatedExited / DelegatedAgentTree：
-	// 委派子会话与 Manager 之间的内部协调钩子，由 Manager 填。
-	DelegatedPromptsChanged func(c *Conversation, taskID string, round, generation int, parentSession string, prompts []*prompt.Prompt)
-	DelegatedTurnFinished   func(c *Conversation, taskID string, round, generation int, outcome, answer string, tokens int64)
-	DelegatedExited         func(taskID string, round, generation int, detail string)
-	DelegatedAgentTree      func(parentSession string, includeMessages bool) *sessionproto.AgentTreeSnapshot
 	// PhoneCancel：当前回合被打断或插话，通知主机级手机提供端取消挂起等待；可以是 nil。
 	PhoneCancel func(ev PhoneHostEvent)
 	// ResolveClaudePeer 按 PID（校验 procStart）或对等来源（uds:<sock>）反查存活 Claude 会话号与展示名；可以是 nil。

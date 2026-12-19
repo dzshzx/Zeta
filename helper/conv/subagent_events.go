@@ -177,7 +177,12 @@ func (s *subagentObserver) fillStatus(l *subagentLog, status *subagentStatus) {
 	}
 	call := s.agentCallOf(l)
 	tn := l.treeNode
-	if l.t.meta == nil && call == nil && tn == nil {
+	var delegated delegatedSubagentTarget
+	var hasDelegated bool
+	if isDelegatedLog(l) && s.host.lookupDelegated != nil {
+		delegated, hasDelegated = s.host.lookupDelegated(cmp.Or(l.callID, l.key))
+	}
+	if l.t.meta == nil && call == nil && tn == nil && !hasDelegated {
 		return
 	}
 	var meta SubagentMeta
@@ -193,11 +198,25 @@ func (s *subagentObserver) fillStatus(l *subagentLog, status *subagentStatus) {
 			status.Prompt = call.Prompt
 		}
 	}
+	if hasDelegated {
+		if status.Prompt == "" {
+			status.Prompt = delegated.prompt
+		}
+		meta.AgentID = cmp.Or(meta.AgentID, delegated.meta.AgentID)
+		meta.Description = cmp.Or(meta.Description, delegated.meta.Description)
+		meta.AgentType = cmp.Or(meta.AgentType, delegated.meta.AgentType)
+		meta.Model = cmp.Or(meta.Model, delegated.meta.Model)
+	}
 	if tn != nil {
 		meta.AgentID = cmp.Or(meta.AgentID, tn.ID)
-		meta.Description = cmp.Or(meta.Description, tn.Role, tn.Label)
+		if tn.Delegated {
+			meta.Description = cmp.Or(meta.Description, tn.Label, tn.Role)
+		} else {
+			meta.Description = cmp.Or(meta.Description, tn.Role, tn.Label)
+		}
 		meta.AgentType = cmp.Or(meta.AgentType, tn.TypeName)
 		meta.Model = cmp.Or(meta.Model, tn.Model)
+		meta.Effort = cmp.Or(meta.Effort, tn.Effort)
 	}
 	if l.t.meta != nil && l.t.model != "" {
 		meta.Model, meta.Effort = l.t.model, cmp.Or(l.t.effort, meta.Effort)

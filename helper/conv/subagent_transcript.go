@@ -27,12 +27,14 @@ const (
 
 // SubagentRequest 是增量读一段子代理记录的请求（Deps.Store.Subagent）。
 type SubagentRequest struct {
-	Offset   int64    // 从记录的这个字节起读
-	Line     int64    // 对应第几行（图片的位置要用行号）
-	ToolUse  string   // 发起它的 Agent 调用（或 swarm 成员会话号）
-	AgentID  string   // 已知的子代理 id，未知时为空
-	Sessions []string // 要查找的会话号
-	Cwd      string   // 对话的工作目录（用于解析回答内相对路径图片）
+	Offset           int64    // 从记录的这个字节起读
+	Line             int64    // 对应第几行（图片的位置要用行号）
+	ToolUse          string   // 发起它的 Agent 调用（或 swarm 成员会话号、delegation:<taskID> 节点 ID）
+	AgentID          string   // 已知的子代理 id，未知时为空
+	DelegatedHarness string   // 跨工具委派子会话的工具名（DelegatedSession 非空时按该工具顶层会话记录定位）
+	DelegatedSession string   // 跨工具委派子会话的顶层会话号
+	Sessions         []string // 要查找的会话号
+	Cwd              string   // 对话的工作目录（用于解析回答内相对路径图片）
 }
 
 // SubagentMeta 是记录旁 meta.json 里查看页要的几项（推送里的 meta）。

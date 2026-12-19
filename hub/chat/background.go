@@ -212,7 +212,7 @@ func (s State) dispatchedThisTurn(roots []coreapi.AgentTreeRootSummary) int {
 func (s State) waitingRoots(roots []coreapi.AgentTreeRootSummary) int {
 	n := 0
 	for _, r := range roots {
-		if agentNodeState(r.Status, r.Killed, s.Process) == AgentStateWaiting {
+		if agentNodeState(r.Status, r.Killed, s.Process || r.Delegated) == AgentStateWaiting {
 			n++
 		}
 	}
@@ -222,21 +222,22 @@ func (s State) waitingRoots(roots []coreapi.AgentTreeRootSummary) int {
 func isNonAgentTask(t tasks.Task) bool { return t.Kind != tasks.KindAgent && t.Type != "local_agent" }
 
 func (s State) backgroundActivity(roots []coreapi.AgentTreeRootSummary, extra []tasks.Task) string {
-	if s.Process {
-		for _, r := range roots {
-			if r.ActiveCount == 0 && agentNodeState(r.Status, r.Killed, true) != AgentStateRunning {
-				continue
-			}
-			name := tasks.SingleLine(cmp.Or(r.Role, r.Label))
-			act := tasks.SingleLine(r.Activity)
-			switch {
-			case name != "" && act != "" && act != name:
-				return name + " · " + act
-			case name != "":
-				return name
-			case act != "":
-				return act
-			}
+	for _, r := range roots {
+		if !s.Process && !r.Delegated {
+			continue
+		}
+		if r.ActiveCount == 0 && agentNodeState(r.Status, r.Killed, true) != AgentStateRunning {
+			continue
+		}
+		name := tasks.SingleLine(cmp.Or(r.Role, r.Label))
+		act := tasks.SingleLine(r.Activity)
+		switch {
+		case name != "" && act != "" && act != name:
+			return name + " · " + act
+		case name != "":
+			return name
+		case act != "":
+			return act
 		}
 	}
 	for _, t := range extra {

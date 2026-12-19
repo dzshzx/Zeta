@@ -218,12 +218,13 @@ func AgentTreeRootsNewestFirst(s *coreapi.AgentTreeState) []coreapi.AgentTreeRoo
 // AgentTreeRootOngoing 报告根节点这一摊活还没完：进程在、没被结束、根节点在跑或在等（等子代理、等工作板）。
 // 面板按此分为进行中和已结束两组。
 func AgentTreeRootOngoing(r coreapi.AgentTreeRootSummary, processAlive bool) bool {
-	return agentNodeState(r.Status, r.Killed, processAlive).Ongoing()
+	return agentNodeState(r.Status, r.Killed, processAlive || r.Delegated).Ongoing()
 }
 
 // AgentTreeRootNode 把根节点摘要投影成看板节点，根节点列表与看板共用同一套状态、色码和文字。
 func AgentTreeRootNode(r coreapi.AgentTreeRootSummary, processAlive bool) AgentTreeBoardNode {
-	state := agentNodeState(r.Status, r.Killed, processAlive)
+	live := processAlive || r.Delegated
+	state := agentNodeState(r.Status, r.Killed, live)
 	return AgentTreeBoardNode{
 		AgentTreeNode: coreapi.AgentTreeNode{
 			ID:          r.ID,
@@ -232,6 +233,7 @@ func AgentTreeRootNode(r coreapi.AgentTreeRootSummary, processAlive bool) AgentT
 			Role:        r.Role,
 			Label:       r.Label,
 			Harness:     r.Harness,
+			Delegated:   r.Delegated,
 			Model:       r.Model,
 			Effort:      r.Effort,
 			Status:      r.Status,
@@ -243,7 +245,7 @@ func AgentTreeRootNode(r coreapi.AgentTreeRootSummary, processAlive bool) AgentT
 		},
 		StageKind:    BoostStageKindOf(r.TypeName),
 		State:        state,
-		BranchActive: state.Ongoing() || (processAlive && r.ActiveCount > 0),
+		BranchActive: state.Ongoing() || (live && r.ActiveCount > 0),
 	}
 }
 
@@ -668,6 +670,22 @@ func AgentTreeEntry(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState, proces
 	return AgentTreeEntryFromRoots(s, roots, mode, boostKind, processAlive, lang)
 }
 
+func effectiveAgentTreeActiveCount(s *coreapi.AgentTreeState, processAlive bool) int {
+	if s == nil {
+		return 0
+	}
+	if processAlive {
+		return s.ActiveCount
+	}
+	n := 0
+	for _, r := range s.Roots {
+		if r.Delegated && !r.Killed && agentNodeState(r.Status, r.Killed, true) == AgentStateRunning {
+			n += max(r.ActiveCount, 1)
+		}
+	}
+	return n
+}
+
 // AgentTreeEntryFromRoots 基于已过滤的非 swarm 根节点与模式构造入口摘要，供调用方避免重复扫描 roots。
 func AgentTreeEntryFromRoots(s *coreapi.AgentTreeState, roots []coreapi.AgentTreeRootSummary, mode, boostKind string, processAlive bool, lang string) *AgentTreeEntrySummary {
 	if s == nil || len(roots) == 0 {
@@ -686,11 +704,8 @@ func AgentTreeEntryFromRoots(s *coreapi.AgentTreeState, roots []coreapi.AgentTre
 	if idleDetail == "" {
 		idleDetail = msgs.AgentTreeHistoryHint()
 	}
-	running := processAlive && s.ActiveCount > 0
-	activeCount := 0
-	if running {
-		activeCount = s.ActiveCount
-	}
+	activeCount := effectiveAgentTreeActiveCount(s, processAlive)
+	running := activeCount > 0
 	entrySummary := agentTreeEntryCardSummary(msgs, nodeCount, running, activeDetail, rootNames)
 	endText, endTone := agentTreeEntryEndStatus(msgs, activeCount, s.AlertCount, running)
 	cardSubtitle := msgs.AgentTreeEntryNodes(nodeCount)
@@ -857,10 +872,7 @@ func AgentTreeBoardFromRoots(s *coreapi.AgentTreeState, roots []coreapi.AgentTre
 		n.chronOrder = len(roots) - i
 		nodes = append(nodes, n)
 	}
-	activeCount := 0
-	if processAlive {
-		activeCount = s.ActiveCount
-	}
+	activeCount := effectiveAgentTreeActiveCount(s, processAlive)
 	return AgentTreeBoard{
 		Mode:        mode,
 		BoostKind:   boostKind,
@@ -1015,7 +1027,7 @@ func projectAgentTreeNodes(raw []coreapi.AgentTreeNode, alertSevByNode map[strin
 		bn := AgentTreeBoardNode{
 			AgentTreeNode: n,
 			StageKind:     BoostStageKindOf(n.TypeName),
-			State:         agentNodeState(n.Status, n.Killed, live),
+			State:         agentNodeState(n.Status, n.Killed, live || n.Delegated),
 			AlertSeverity: sev,
 			DurationMs:    dur,
 			chronOrder:    i + 1,

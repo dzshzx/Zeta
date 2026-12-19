@@ -129,8 +129,8 @@ func (c *Conversation) reportActivity() {
 		return
 	}
 	c.reported, c.reportedSession = a, c.session
-	if c.deps.Coord.ActivityChanged != nil {
-		c.deps.Coord.ActivityChanged(c, c.session, a)
+	if c.mgr != nil {
+		c.mgr.activityChanged(c, c.session, a)
 	}
 }
 

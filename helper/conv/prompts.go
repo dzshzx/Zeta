@@ -129,10 +129,10 @@ func (c *Conversation) afterPromptsDropped() {
 }
 
 func (c *Conversation) syncDelegatedPrompts() {
-	if c.delegatedTaskID == "" || c.deps.Coord.DelegatedPromptsChanged == nil {
+	if c.delegatedTaskID == "" || c.mgr == nil {
 		return
 	}
-	c.deps.Coord.DelegatedPromptsChanged(c, c.delegatedTaskID, c.delegatedRound, c.delegatedGeneration, c.delegatedParentSession, slices.Clone(c.prompts))
+	c.mgr.syncChildPromptsToParent(c, c.delegatedTaskID, c.delegatedRound, c.delegatedGeneration, c.delegatedParentSession, slices.Clone(c.prompts))
 }
 
 // dropAnsweredPrompts：别的客户端（或别的版本的核心）答了的确认。Claude Code 不通知没答的这边，这边看到那次工具调用有了结果

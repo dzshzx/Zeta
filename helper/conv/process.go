@@ -458,8 +458,8 @@ func (c *Conversation) closeProcess(end bool) {
 	c.exitingProcess = true
 	c.endTurnState()
 	c.exitingProcess = false
-	if end && c.delegatedTaskID != "" && c.deps.Coord.DelegatedExited != nil {
-		c.deps.Coord.DelegatedExited(c.delegatedTaskID, c.delegatedRound, c.delegatedGeneration, "delegated child process stopped")
+	if end && c.delegatedTaskID != "" && c.mgr != nil {
+		c.mgr.onDelegatedChildExited(c.delegatedTaskID, c.delegatedRound, c.delegatedGeneration, "delegated child process stopped")
 	}
 }
 
@@ -518,8 +518,8 @@ func (c *Conversation) onExit(p *process, e host.Exit) {
 	c.exitingProcess = true
 	c.endTurnState()
 	c.exitingProcess = false
-	if c.delegatedTaskID != "" && c.deps.Coord.DelegatedExited != nil {
-		c.deps.Coord.DelegatedExited(c.delegatedTaskID, c.delegatedRound, c.delegatedGeneration, e.Stderr)
+	if c.delegatedTaskID != "" && c.mgr != nil {
+		c.mgr.onDelegatedChildExited(c.delegatedTaskID, c.delegatedRound, c.delegatedGeneration, e.Stderr)
 	}
 	if e.Code == host.ExitDisconnected && c.session != "" {
 		// 进程可能还活着：Ultracode 先照旧显示，清扫时核对（recheckUltracode）

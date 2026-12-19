@@ -215,8 +215,8 @@ func (c *Conversation) handle(p *process, e event, lf host.LifecycleFrame, line 
 		}
 	case "conversation_reset":
 		// /clear：Claude Code 换了一个新会话，之前的内容它已经看不到了
-		if c.session != "" && c.deps.Coord.SessionReset != nil {
-			c.deps.Coord.SessionReset(c.session)
+		if c.session != "" && c.mgr != nil {
+			c.mgr.markSessionReset(c.session)
 		}
 		c.subagents.sessionCleared(c.session) // 之前的子代理记录在原来的会话目录里
 		if lf.SessionID == "" || lf.SessionID == c.session {
@@ -1091,10 +1091,10 @@ func (c *Conversation) turnFinished(outcome string) {
 		}
 		c.send(client, msg)
 	}
-	if c.delegatedTaskID != "" && !c.exitingProcess && c.deps.Coord.DelegatedTurnFinished != nil {
+	if c.delegatedTaskID != "" && !c.exitingProcess && c.mgr != nil {
 		round := cmp.Or(c.delegatedTurnRound, c.delegatedRound)
 		gen := cmp.Or(c.delegatedTurnGen, c.delegatedGeneration)
-		c.deps.Coord.DelegatedTurnFinished(c, c.delegatedTaskID, round, gen, outcome, c.delegatedLastAnswerText(), c.usageView().Total.Total())
+		c.mgr.onDelegatedChildTurnFinished(c, c.delegatedTaskID, round, gen, outcome, c.delegatedLastAnswerText(), c.usageView().Total.Total())
 	}
 }
 
@@ -1200,8 +1200,8 @@ func (c *Conversation) setSession(id string) {
 	if c.effort != "" {
 		c.saveSessionEffort()
 	}
-	if c.deps.Coord.SessionChanged != nil {
-		c.deps.Coord.SessionChanged(c, before, id)
+	if c.mgr != nil {
+		c.mgr.sessionChanged(c, before, id)
 	}
 	c.stopLiveUsagePoll()
 	c.swarm.refresh()
