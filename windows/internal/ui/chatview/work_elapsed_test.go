@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
+	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 )
@@ -54,5 +55,55 @@ func TestWorkStepElapsedDisplay(t *testing.T) {
 	tt.Advance(2 * time.Second)
 	if !tt.HasText("1 分 25 秒") {
 		t.Fatalf("推进 2 秒后运行中步骤应更新为 1 分 25 秒，实际文字：%q", tt.Texts())
+	}
+}
+
+func TestWorkStepExitCodeDisplay(t *testing.T) {
+	exitCode := func(v int) *int { return &v }
+	ch := New()
+	ch.SetItems([]items.Item{
+		{
+			ID:   "w1",
+			Kind: items.Work,
+			Steps: []items.Step{
+				// 失败且带非零退出码（无耗时）：展示退出码文案
+				{ID: "s-exit", Kind: items.Tool, Name: "Bash", Title: "check", Status: items.ToolFailed, ExitCode: exitCode(2)},
+				// 失败且带非零退出码与耗时：退出码与耗时并列
+				{ID: "s-exit-elapsed", Kind: items.Tool, Name: "Bash", Title: "deploy", Status: items.ToolFailed, ExitCode: exitCode(127), StartedAt: 30_000, EndedAt: 95_000},
+				// 失败但退出码为 0 或缺失：回退显示「失败」
+				{ID: "s-zero", Kind: items.Tool, Name: "Bash", Title: "zero", Status: items.ToolFailed, ExitCode: exitCode(0)},
+				// 成功步骤即使误带非零退出码也不显示退出码
+				{ID: "s-ok", Kind: items.Tool, Name: "Bash", Title: "ok", Status: items.ToolSuccess, ExitCode: exitCode(9)},
+			},
+		},
+	})
+
+	tt := tester.New(t, func() { ch.View() }, 900, 600)
+	tt.Frame()
+	uitest.Click(t, tt, "调用 4 个工具 · 3 个失败")
+
+	if !tt.HasText(locales.In("zh-Hans").ChatStepExitCode(2)) {
+		t.Fatalf("中文界面应显示退出码 2，实际文字：%q", tt.Texts())
+	}
+	if !tt.HasText(locales.In("zh-Hans").ChatStepExitCode(127) + " · 1 分 05 秒") {
+		t.Fatalf("中文界面带耗时应显示「退出码 127 · 1 分 05 秒」，实际文字：%q", tt.Texts())
+	}
+	if !tt.HasText(locales.In("zh-Hans").ChatStepFailed()) {
+		t.Fatalf("退出码为 0 的失败步骤应回退显示「失败」，实际文字：%q", tt.Texts())
+	}
+	if tt.HasText(locales.In("zh-Hans").ChatStepExitCode(9)) {
+		t.Fatalf("成功步骤不应显示退出码 9，实际文字：%q", tt.Texts())
+	}
+
+	tt.SetLocale("en")
+	tt.Frame()
+	if !tt.HasText(locales.In("en").ChatStepExitCode(2)) {
+		t.Fatalf("英文界面应显示 Exit 2，实际文字：%q", tt.Texts())
+	}
+	if !tt.HasText(locales.In("en").ChatStepExitCode(127) + " · 1 min 05 s") {
+		t.Fatalf("英文界面带耗时应显示 Exit 127 与耗时，实际文字：%q", tt.Texts())
+	}
+	if !tt.HasText(locales.In("en").ChatStepFailed()) {
+		t.Fatalf("英文界面退出码为 0 的失败步骤应回退显示 Failed，实际文字：%q", tt.Texts())
 	}
 }

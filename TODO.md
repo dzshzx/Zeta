@@ -68,7 +68,6 @@
 - [ ] **合并 Android 各文件预览页重复的加载、失败与重试流程。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/chat/FilePreviewHost.kt`）
 - [ ] **将 Windows 产物文档图片缓存 `docImageCache` 统一收口到 `chatview.ImageStore`。**（起点 `windows/internal/ui/chatpage/filepreview.go`）
 - [ ] **将 `HubHost` 的亮息屏解锁广播与解锁提示收口到 `ScreenLock` 统一派发，消除双轨监听与监听出口重复。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/core/ScreenLock.kt`）
-- [ ] **Windows 端命令失败步骤展示结构化退出码（`Step.ExitCode`）并补齐对应本地化文案。**（起点 `windows/internal/ui/chatview/work.go`）
 
 ### 安全、配置与远端连接
 
