@@ -32,9 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -50,8 +48,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.FileExport
-import com.dzshzx.zeta.core.PreviewFileCache
-import com.dzshzx.zeta.core.errorReason
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.rememberOptionalFileExporter
@@ -66,8 +62,6 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -158,51 +152,20 @@ private class PdfRenderSession(
     }
 }
 
-private sealed interface PdfLoadState {
-    data object Loading : PdfLoadState
-
-    data class Failed(val file: File?, val reason: String) : PdfLoadState
-
-    data class Ready(val session: PdfRenderSession) : PdfLoadState
-}
-
 @Composable
 internal fun PdfPreviewPage(target: PdfPreviewTarget, onBack: () -> Unit) {
     val context = LocalContext.current
     val hub = LocalHubBridge.current
     val exporter = rememberOptionalFileExporter()
 
-    var retryKey by
-        remember(target.backend, target.path, target.mtime, target.localFile) {
-            mutableIntStateOf(0)
+    val load =
+        rememberPreviewLoad(target, release = PdfRenderSession::close) {
+            openPdfSession(context, hub, target)
         }
-    val state by
-        produceState<PdfLoadState>(
-            PdfLoadState.Loading,
-            target.backend,
-            target.path,
-            target.mtime,
-            target.size,
-            target.localFile,
-            retryKey,
-        ) {
-            value = PdfLoadState.Loading
-            withContext(Dispatchers.IO) {
-                val loaded = openPdfSession(context, hub, target)
-                try {
-                    value = loaded
-                    if (loaded is PdfLoadState.Ready) awaitCancellation()
-                } finally {
-                    if (loaded is PdfLoadState.Ready)
-                        withContext(NonCancellable) { loaded.session.close() }
-                }
-            }
-        }
-
-    val ready = state as? PdfLoadState.Ready
+    val ready = load.ready
     val listState = rememberLazyListState()
     val hScroll = rememberScrollState()
-    val pageCount = ready?.session?.pageCount ?: 0
+    val pageCount = ready?.pageCount ?: 0
     val currentPage by
         remember(listState, pageCount) {
             derivedStateOf { computeCurrentPage(listState, pageCount) }
@@ -219,7 +182,7 @@ internal fun PdfPreviewPage(target: PdfPreviewTarget, onBack: () -> Unit) {
         } else {
             ""
         }
-    val activeFile = ready?.session?.file ?: (state as? PdfLoadState.Failed)?.file
+    val activeFile = ready?.file ?: (load.state as? PreviewState.Failed)?.file
 
     MiuixPageScaffold(
         title = pageTitle,
@@ -252,35 +215,23 @@ internal fun PdfPreviewPage(target: PdfPreviewTarget, onBack: () -> Unit) {
             }
         },
     ) { scope ->
-        when (val current = state) {
-            PdfLoadState.Loading ->
-                LoadingPlaceholder(Modifier.padding(scope.contentPadding), fill = true)
-            is PdfLoadState.Failed ->
-                FilePreviewFailure(
-                    message = current.reason,
+        PreviewLoadBody(
+            load,
+            scope.contentPadding,
+            onOpenOther = { exporter?.openLocalWithOtherApp(it, "application/pdf") },
+        ) { session ->
+            if (session.pageCount <= 0) {
+                PageMessage(
+                    message = Strings.filePreviewPdfEmpty(),
                     modifier = Modifier.padding(scope.contentPadding),
-                    onRetry = { retryKey += 1 },
-                    onOpenOther =
-                        current.file
-                            ?.takeIf { it.isFile }
-                            ?.let { file ->
-                                { exporter?.openLocalWithOtherApp(file, "application/pdf") }
-                            },
                 )
-            is PdfLoadState.Ready -> {
-                if (current.session.pageCount <= 0) {
-                    PageMessage(
-                        message = Strings.filePreviewPdfEmpty(),
-                        modifier = Modifier.padding(scope.contentPadding),
-                    )
-                } else {
-                    PdfPagesViewport(
-                        session = current.session,
-                        listState = listState,
-                        hScroll = hScroll,
-                        contentPadding = scope.contentPadding,
-                    )
-                }
+            } else {
+                PdfPagesViewport(
+                    session = session,
+                    listState = listState,
+                    hScroll = hScroll,
+                    contentPadding = scope.contentPadding,
+                )
             }
         }
     }
@@ -447,50 +398,45 @@ private fun openPdfSession(
     context: Context,
     hub: HubBridge?,
     target: PdfPreviewTarget,
-): PdfLoadState {
-    val loaded =
-        PreviewFileCache.localOrDownload(
-            context = context,
-            files = hub?.files,
-            localFile = target.localFile,
-            backend = target.backend,
-            path = target.path,
-            mtime = target.mtime,
-            size = target.size,
-        ) ?: return PdfLoadState.Failed(null, Strings.sshNoResponse())
-    val file = loaded.getOrElse { err ->
-        return PdfLoadState.Failed(null, Strings.filePreviewLoadFailed(errorReason(err)))
-    }
+): PreviewState<PdfRenderSession> =
+    openPreviewFile(
+        context = context,
+        hub = hub,
+        localFile = target.localFile,
+        backend = target.backend,
+        path = target.path,
+        mtime = target.mtime,
+        size = target.size,
+        open = ::openPdfFile,
+    )
 
-    return runCatching {
-        val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-        val renderer =
+private fun openPdfFile(file: File): PreviewState<PdfRenderSession> = runCatching {
+    val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+    val renderer =
+        try {
+            PdfRenderer(pfd)
+        } catch (err: Throwable) {
             try {
-                PdfRenderer(pfd)
-            } catch (err: Throwable) {
-                try {
-                    pfd.close()
-                } catch (_: Throwable) {}
-                throw err
-            }
-        val ratios =
-            try {
-                List(renderer.pageCount) { idx ->
-                    renderer.openPage(idx).use { page ->
-                        page.width.toFloat().coerceAtLeast(1f) /
-                            page.height.toFloat().coerceAtLeast(1f)
-                    }
+                pfd.close()
+            } catch (_: Throwable) {}
+            throw err
+        }
+    val ratios =
+        try {
+            List(renderer.pageCount) { idx ->
+                renderer.openPage(idx).use { page ->
+                    page.width.toFloat().coerceAtLeast(1f) / page.height.toFloat().coerceAtLeast(1f)
                 }
-            } catch (err: Throwable) {
-                try {
-                    renderer.close()
-                } catch (_: Throwable) {}
-                try {
-                    pfd.close()
-                } catch (_: Throwable) {}
-                throw err
             }
-        PdfLoadState.Ready(PdfRenderSession(file, pfd, renderer, ratios))
-    }
-        .getOrElse { PdfLoadState.Failed(file, Strings.filePreviewPdfLoadFailed()) }
+        } catch (err: Throwable) {
+            try {
+                renderer.close()
+            } catch (_: Throwable) {}
+            try {
+                pfd.close()
+            } catch (_: Throwable) {}
+            throw err
+        }
+    PreviewState.Ready(PdfRenderSession(file, pfd, renderer, ratios))
 }
+    .getOrElse { PreviewState.Failed(Strings.filePreviewPdfLoadFailed(), file) }

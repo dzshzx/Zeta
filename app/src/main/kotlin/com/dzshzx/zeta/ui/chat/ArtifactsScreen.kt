@@ -41,7 +41,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -77,7 +76,6 @@ import com.dzshzx.zeta.core.conv.ArtifactContent
 import com.dzshzx.zeta.core.conv.ArtifactGroup
 import com.dzshzx.zeta.core.conv.ArtifactInfo
 import com.dzshzx.zeta.core.conv.ArtifactKind
-import com.dzshzx.zeta.core.errorReason
 import com.dzshzx.zeta.core.formatBytes
 import com.dzshzx.zeta.core.hub.HubFileOps
 import com.dzshzx.zeta.core.readFileTextBounded
@@ -97,7 +95,6 @@ import com.dzshzx.zeta.ui.components.codeLineHighlightBar
 import com.dzshzx.zeta.ui.components.fill8
 import com.dzshzx.zeta.ui.components.miuix.CardRowPadding
 import com.dzshzx.zeta.ui.components.miuix.LabelPill
-import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageContentScope
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
@@ -640,54 +637,41 @@ internal data class RemoteDocumentTarget(
         get() = startLine?.let { s -> s..(endLine?.coerceAtLeast(s) ?: s) }
 }
 
-private sealed interface DocumentState {
-    data object Loading : DocumentState
+/** [lines] 是纯文字按行切分的列表；Markdown 用 [content] 整篇交给渲染器。 */
+private class LoadedDocument(
+    val content: ArtifactContent,
+    val lines: List<String>,
+    val fromRemoteFile: Boolean = false,
+)
 
-    data class Failed(val message: String) : DocumentState
-
-    data class Binary(val size: Long) : DocumentState
-
-    /** [lines] 是纯文字按行切分的列表；Markdown 用 [content] 整篇交给渲染器。 */
-    class Ready(
-        val content: ArtifactContent,
-        val lines: List<String>,
-        val fromRemoteFile: Boolean = false,
-    ) : DocumentState
-}
-
-private fun loadDocument(read: (String) -> ArtifactContent?, name: String): DocumentState {
+private fun loadDocument(
+    read: (String) -> ArtifactContent?,
+    name: String,
+): PreviewState<LoadedDocument> {
     val content =
         runCatching { read(name) }.getOrNull()
-            ?: return DocumentState.Failed(Strings.chatArtifactLoadFailed())
+            ?: return PreviewState.Failed(Strings.chatArtifactLoadFailed())
     val lines = if (content.kind == ArtifactKind.MARKDOWN) emptyList() else content.content.lines()
-    return DocumentState.Ready(content, lines, fromRemoteFile = false)
+    return PreviewState.Ready(LoadedDocument(content, lines))
 }
 
 private fun loadRemoteDocument(
     hub: com.dzshzx.zeta.core.hub.HubBridge?,
     target: RemoteDocumentTarget,
-): DocumentState {
+): PreviewState<LoadedDocument> {
     target.localFile
         ?.takeIf { it.isFile }
         ?.let { local ->
-            val read = runCatching {
-                readFileTextBounded(local)
-            }
-                .getOrElse { err ->
-                    return DocumentState.Failed(Strings.filePreviewLoadFailed(errorReason(err)))
-                }
-            if (read.binary) return DocumentState.Failed(Strings.filePreviewNotText())
+            val read = readFileTextBounded(local)
+            if (read.binary) return PreviewState.Failed(Strings.filePreviewNotText())
             return readyRemote(target, read.text, read.truncated, read.totalBytes)
         }
-    val files =
-        hub?.files
-            ?: return DocumentState.Failed(Strings.filePreviewLoadFailed(Strings.sshNoResponse()))
+    val files = hub?.files ?: return previewLoadFailed()
     val remote =
-        files.read(target.backend, target.path, HubFileOps.DEFAULT_TEXT_READ_BYTES).getOrElse { err
-            ->
-            return DocumentState.Failed(Strings.filePreviewLoadFailed(errorReason(err)))
+        files.read(target.backend, target.path, HubFileOps.DEFAULT_TEXT_READ_BYTES).getOrElse {
+            return previewLoadFailed(it)
         }
-    if (remote.isBinary) return DocumentState.Binary(remote.size)
+    if (remote.isBinary) return PreviewState.NotText(remote.size)
     return readyRemote(
         target,
         remote.text,
@@ -701,7 +685,7 @@ private fun readyRemote(
     text: String,
     truncated: Boolean,
     size: Long,
-): DocumentState.Ready {
+): PreviewState.Ready<LoadedDocument> {
     val markdown = target.kind == ArtifactKind.MARKDOWN
     val content =
         ArtifactContent(
@@ -713,7 +697,7 @@ private fun readyRemote(
             kind = if (markdown) ArtifactKind.MARKDOWN else ArtifactKind.TEXT,
         )
     val lines = if (markdown && target.highlightLines == null) emptyList() else text.lines()
-    return DocumentState.Ready(content, lines, fromRemoteFile = true)
+    return PreviewState.Ready(LoadedDocument(content, lines, fromRemoteFile = true))
 }
 
 @Composable
@@ -722,13 +706,8 @@ internal fun ArtifactDocumentPage(
     read: (String) -> ArtifactContent?,
     onBack: () -> Unit,
 ) {
-    var retryKey by remember(item.name, item.updatedAt) { mutableIntStateOf(0) }
-    val state by
-        produceState<DocumentState>(DocumentState.Loading, item.name, item.updatedAt, retryKey) {
-            value = DocumentState.Loading
-            value = withContext(Dispatchers.IO) { loadDocument(read, item.name) }
-        }
-    val docPath = item.path.ifEmpty { (state as? DocumentState.Ready)?.content?.path.orEmpty() }
+    val load = rememberPreviewLoad(item.name, item.updatedAt) { loadDocument(read, item.name) }
+    val docPath = item.path.ifEmpty { load.ready?.content?.path.orEmpty() }
     val defaultMime =
         if (item.kind == ArtifactKind.MARKDOWN) "text/markdown"
         else FileExport.normalizeMimeType(null, item.name)
@@ -736,8 +715,7 @@ internal fun ArtifactDocumentPage(
         title = item.name,
         docPath = docPath,
         defaultMime = defaultMime,
-        state = state,
-        onRetry = { retryKey += 1 },
+        load = load,
         onBack = onBack,
     )
 }
@@ -748,39 +726,8 @@ internal fun ArtifactDocumentPage(
     onBack: () -> Unit,
 ) {
     val hub = LocalHubBridge.current
-    var retryKey by
-        remember(target.backend, target.path, target.localFile, target.kind, target.size) {
-            mutableIntStateOf(0)
-        }
-    val state by
-        produceState<DocumentState>(
-            DocumentState.Loading,
-            target.backend,
-            target.path,
-            target.localFile,
-            target.kind,
-            target.size,
-            hub,
-            retryKey,
-        ) {
-            value = DocumentState.Loading
-            value = withContext(Dispatchers.IO) { loadRemoteDocument(hub, target) }
-        }
-    val preview = LocalFilePreviewHost.current
-    val binary = state as? DocumentState.Binary
-    if (binary != null && preview != null) {
-        androidx.compose.runtime.LaunchedEffect(target, binary) {
-            onBack()
-            preview.promptDownload(
-                path = target.path,
-                name = target.title,
-                size = binary.size,
-                mime = target.mime,
-                tooLargeForPreview = false,
-            )
-        }
-        return
-    }
+    val load = rememberPreviewLoad(target, hub) { loadRemoteDocument(hub, target) }
+    if (load.handedOverAsDownload(target.path, target.title, target.mime, onBack)) return
     val defaultMime =
         target.mime.ifBlank {
             if (target.kind == ArtifactKind.MARKDOWN) "text/markdown" else "text/plain"
@@ -789,10 +736,9 @@ internal fun ArtifactDocumentPage(
         title = target.title.ifBlank { Strings.filePreviewFallbackTitle() },
         docPath = target.path,
         defaultMime = defaultMime,
-        state = state,
+        load = load,
         highlightLines = target.highlightLines,
         localFile = target.localFile,
-        onRetry = { retryKey += 1 },
         onBack = onBack,
     )
 }
@@ -802,21 +748,18 @@ private fun ArtifactDocumentPageContent(
     title: String,
     docPath: String,
     defaultMime: String,
-    state: DocumentState,
+    load: PreviewLoad<LoadedDocument>,
     highlightLines: IntRange? = null,
     localFile: File? = null,
-    onRetry: () -> Unit,
     onBack: () -> Unit,
 ) {
     val backend = LocalBackend.current
     val exporter =
         rememberOptionalFileExporter()?.takeUnless {
-            docPath.isEmpty() &&
-                localFile == null &&
-                (state as? DocumentState.Ready)?.content?.truncated == true
+            docPath.isEmpty() && localFile == null && load.ready?.content?.truncated == true
         }
     val filePreview = LocalFilePreviewHost.current
-    val ready = state as? DocumentState.Ready
+    val ready = load.ready
     val wrapLines = LocalWrapLines.current
     val setWrapLines = LocalSetWrapLines.current
     val listState = rememberLazyListState()
@@ -862,30 +805,16 @@ private fun ArtifactDocumentPageContent(
             }
         },
     ) { scope ->
-        when (state) {
-            is DocumentState.Binary ->
-                PageMessage(
-                    message = Strings.chatArtifactLoadFailed(),
-                    modifier = Modifier.padding(scope.contentPadding),
-                )
-            DocumentState.Loading ->
-                LoadingPlaceholder(Modifier.padding(scope.contentPadding), fill = true)
-            is DocumentState.Failed ->
-                FilePreviewFailure(
-                    message = state.message,
-                    modifier = Modifier.padding(scope.contentPadding),
-                    onRetry = onRetry,
-                )
-            is DocumentState.Ready ->
-                ArtifactDocumentBody(
-                    state = state,
-                    scope = scope,
-                    wrapLines = wrapLines,
-                    listState = listState,
-                    horizontalScrollState = horizontalScrollState,
-                    languageHint = docPath.ifBlank { title },
-                    highlightLines = highlightLines,
-                )
+        PreviewLoadBody(load, scope.contentPadding) { document ->
+            ArtifactDocumentBody(
+                document = document,
+                scope = scope,
+                wrapLines = wrapLines,
+                listState = listState,
+                horizontalScrollState = horizontalScrollState,
+                languageHint = docPath.ifBlank { title },
+                highlightLines = highlightLines,
+            )
         }
         if (filePreview != null && filePreview.pendingDownload != null) {
             FilePreviewDialogs(filePreview)
@@ -895,7 +824,7 @@ private fun ArtifactDocumentPageContent(
 
 @Composable
 private fun ArtifactDocumentBody(
-    state: DocumentState.Ready,
+    document: LoadedDocument,
     scope: MiuixPageContentScope,
     wrapLines: Boolean,
     listState: LazyListState,
@@ -905,26 +834,27 @@ private fun ArtifactDocumentBody(
 ) {
     val padding = documentPadding(scope.contentPadding)
     val truncated =
-        if (!state.content.truncated) null
-        else if (state.fromRemoteFile) Strings.fileReadTruncated(formatBytes(state.content.size))
-        else Strings.chatArtifactTruncated(formatBytes(state.content.size))
-    if (state.content.kind == ArtifactKind.MARKDOWN && highlightLines == null) {
+        if (!document.content.truncated) null
+        else if (document.fromRemoteFile)
+            Strings.fileReadTruncated(formatBytes(document.content.size))
+        else Strings.chatArtifactTruncated(formatBytes(document.content.size))
+    if (document.content.kind == ArtifactKind.MARKDOWN && highlightLines == null) {
         val outerBase = LocalFileLinkBase.current
         val docDir =
-            remember(state.content.path, outerBase.cwd) {
-                val p = state.content.path.replace('\\', '/')
+            remember(document.content.path, outerBase.cwd) {
+                val p = document.content.path.replace('\\', '/')
                 val slash = p.lastIndexOf('/')
                 if (slash > 0) p.substring(0, slash) else outerBase.cwd
             }
         val mdBase = remember(docDir, outerBase.home) { FileLinkBase(docDir, outerBase.home) }
         val body =
-            remember(state.content.content, truncated) {
+            remember(document.content.content, truncated) {
                 // 解析器只认 \n：带 \r 的代码围栏收不了口，后面全文都会被当成代码
-                val text = state.content.content.replace("\r\n", "\n")
+                val text = document.content.content.replace("\r\n", "\n")
                 if (truncated == null) text else "$text\n\n---\n\n*$truncated*"
             }
         CompositionLocalProvider(
-            LocalArtifactImageVersions provides state.content.imageVersions,
+            LocalArtifactImageVersions provides document.content.imageVersions,
             LocalFileLinkBase provides mdBase,
         ) {
             LazyStaticMarkdown(
@@ -938,14 +868,15 @@ private fun ArtifactDocumentBody(
         return
     }
     val lines =
-        if (state.lines.isNotEmpty() || state.content.content.isEmpty()) {
-            state.lines
+        if (document.lines.isNotEmpty() || document.content.content.isEmpty()) {
+            document.lines
         } else {
-            remember(state.content.content) { state.content.content.lines() }
+            remember(document.content.content) { document.content.content.lines() }
         }
     val resolvedLanguageHint =
         if (
-            state.content.kind == ArtifactKind.MARKDOWN && inferCodeLanguage(languageHint) == null
+            document.content.kind == ArtifactKind.MARKDOWN &&
+                inferCodeLanguage(languageHint) == null
         ) {
             "markdown"
         } else {

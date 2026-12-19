@@ -19,9 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -33,7 +31,6 @@ import com.dzshzx.zeta.core.BoundedTextRead
 import com.dzshzx.zeta.core.FileExport
 import com.dzshzx.zeta.core.MAX_PREVIEW_FILE_BYTES
 import com.dzshzx.zeta.core.PreviewFileCache
-import com.dzshzx.zeta.core.errorReason
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.hub.HubFileOps
 import com.dzshzx.zeta.core.resolveHtmlAssetPath
@@ -49,7 +46,6 @@ import com.dzshzx.zeta.ui.components.destroySandboxedWebView
 import com.dzshzx.zeta.ui.components.forbiddenWebResponse
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
-import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
@@ -58,8 +54,6 @@ import java.io.ByteArrayInputStream
 import java.io.File
 import java.net.URI
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 @Immutable
 data class HtmlPreviewTarget(
@@ -333,20 +327,14 @@ private fun hasFullHtmlDocument(raw: String): Boolean {
     return FullHtmlDocumentRegex.containsMatchIn(raw.take(4096))
 }
 
-private sealed interface HtmlPreviewState {
-    data object Loading : HtmlPreviewState
-
-    data class Failed(val reason: String) : HtmlPreviewState
-
-    class Ready(
-        val htmlBytes: ByteArray,
-        val cacheFile: File,
-        val sourceText: String,
-        val sourceLines: List<String>,
-        val sourceTruncated: Boolean,
-        val totalBytes: Long,
-    ) : HtmlPreviewState
-}
+private class HtmlContent(
+    val htmlBytes: ByteArray,
+    val cacheFile: File,
+    val sourceText: String,
+    val sourceLines: List<String>,
+    val sourceTruncated: Boolean,
+    val totalBytes: Long,
+)
 
 @Composable
 internal fun HtmlPreviewPage(target: HtmlPreviewTarget, onBack: () -> Unit) {
@@ -356,7 +344,6 @@ internal fun HtmlPreviewPage(target: HtmlPreviewTarget, onBack: () -> Unit) {
     val wrapLines = LocalWrapLines.current
     val setWrapLines = LocalSetWrapLines.current
 
-    var retryKey by remember(target.backend, target.path, target.mtime) { mutableIntStateOf(0) }
     var showSource by rememberSaveable(target.backend, target.path) { mutableStateOf(false) }
     var allowExternalResources by
         rememberSaveable(target.backend, target.path) { mutableStateOf(false) }
@@ -366,23 +353,9 @@ internal fun HtmlPreviewPage(target: HtmlPreviewTarget, onBack: () -> Unit) {
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
     val dark = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.isDark
-    val state by
-        produceState<HtmlPreviewState>(
-            HtmlPreviewState.Loading,
-            target.backend,
-            target.path,
-            target.mtime,
-            target.size,
-            target.localFile,
-            dark,
-            retryKey,
-        ) {
-            value = HtmlPreviewState.Loading
-            value = withContext(Dispatchers.IO) { loadHtmlPreview(context, hub, target, dark) }
-        }
-
-    var rendererGone by remember(state) { mutableStateOf(false) }
-    val ready = state as? HtmlPreviewState.Ready
+    val load = rememberPreviewLoad(target, dark) { loadHtmlPreview(context, hub, target, dark) }
+    val ready = load.ready
+    var rendererGone by remember(ready) { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val horizontalScrollState = rememberScrollState()
     val scrolled by
@@ -457,64 +430,54 @@ internal fun HtmlPreviewPage(target: HtmlPreviewTarget, onBack: () -> Unit) {
             }
         },
     ) { scope ->
-        when (val current = state) {
-            HtmlPreviewState.Loading ->
-                LoadingPlaceholder(Modifier.padding(scope.contentPadding), fill = true)
-            is HtmlPreviewState.Failed ->
-                FilePreviewFailure(
-                    message = Strings.filePreviewLoadFailed(current.reason),
-                    modifier = Modifier.padding(scope.contentPadding),
-                    onRetry = { retryKey += 1 },
-                )
-            is HtmlPreviewState.Ready -> {
-                if (showSource) {
-                    if (current.sourceText.isEmpty()) {
-                        PageMessage(
-                            message = Strings.filePreviewSourceEmpty(),
-                            modifier = Modifier.padding(scope.contentPadding),
-                        )
-                    } else {
-                        val truncatedNote =
-                            if (current.sourceTruncated) {
-                                Strings.fileReadTruncated(
-                                    com.dzshzx.zeta.core.formatBytes(current.totalBytes),
-                                )
-                            } else {
-                                null
-                            }
-                        ArtifactPlainTextBody(
-                            lines = current.sourceLines,
-                            truncated = truncatedNote,
-                            scope = scope,
-                            padding = documentPadding(scope.contentPadding),
-                            wrapLines = wrapLines,
-                            listState = listState,
-                            horizontalScrollState = horizontalScrollState,
-                            languageHint = "html",
-                        )
-                    }
-                } else if (rendererGone) {
-                    FilePreviewFailure(
-                        message = Strings.filePreviewRendererGone(),
+        PreviewLoadBody(load, scope.contentPadding) { current ->
+            if (showSource) {
+                if (current.sourceText.isEmpty()) {
+                    PageMessage(
+                        message = Strings.filePreviewSourceEmpty(),
                         modifier = Modifier.padding(scope.contentPadding),
-                        onRetry = { retryKey += 1 },
                     )
                 } else {
-                    val topOffset =
-                        (scope.contentPadding.calculateTopPadding() - 12.dp).coerceAtLeast(0.dp)
-                    val bottomOffset = scope.contentPadding.calculateBottomPadding()
-                    Box(Modifier.fillMaxSize().padding(top = topOffset, bottom = bottomOffset)) {
-                        SandboxedHtmlWebView(
-                            htmlBytes = current.htmlBytes,
-                            htmlFilePath = target.path,
-                            backend = target.backend,
-                            hub = hub,
-                            allowExternalFlag = allowExternalFlag,
-                            onWebViewReady = { webViewRef = it },
-                            onWebViewDisposed = { webViewRef = null },
-                            onRendererGone = { rendererGone = true },
-                        )
-                    }
+                    val truncatedNote =
+                        if (current.sourceTruncated) {
+                            Strings.fileReadTruncated(
+                                com.dzshzx.zeta.core.formatBytes(current.totalBytes),
+                            )
+                        } else {
+                            null
+                        }
+                    ArtifactPlainTextBody(
+                        lines = current.sourceLines,
+                        truncated = truncatedNote,
+                        scope = scope,
+                        padding = documentPadding(scope.contentPadding),
+                        wrapLines = wrapLines,
+                        listState = listState,
+                        horizontalScrollState = horizontalScrollState,
+                        languageHint = "html",
+                    )
+                }
+            } else if (rendererGone) {
+                FilePreviewFailure(
+                    message = Strings.filePreviewRendererGone(),
+                    modifier = Modifier.padding(scope.contentPadding),
+                    onRetry = load.retry,
+                )
+            } else {
+                val topOffset =
+                    (scope.contentPadding.calculateTopPadding() - 12.dp).coerceAtLeast(0.dp)
+                val bottomOffset = scope.contentPadding.calculateBottomPadding()
+                Box(Modifier.fillMaxSize().padding(top = topOffset, bottom = bottomOffset)) {
+                    SandboxedHtmlWebView(
+                        htmlBytes = current.htmlBytes,
+                        htmlFilePath = target.path,
+                        backend = target.backend,
+                        hub = hub,
+                        allowExternalFlag = allowExternalFlag,
+                        onWebViewReady = { webViewRef = it },
+                        onWebViewDisposed = { webViewRef = null },
+                        onRendererGone = { rendererGone = true },
+                    )
                 }
             }
         }
@@ -712,7 +675,7 @@ private fun loadHtmlPreview(
     hub: HubBridge?,
     target: HtmlPreviewTarget,
     dark: Boolean,
-): HtmlPreviewState {
+): PreviewState<HtmlContent> {
     var downloadError: Throwable? = null
     val downloadedFile =
         PreviewFileCache.localOrDownload(
@@ -738,16 +701,16 @@ private fun loadHtmlPreview(
     } else {
         val fallback =
             target.fallbackReadText?.let { runCatching(it).getOrNull() }
-                ?: return HtmlPreviewState.Failed(
-                    downloadError?.let(::errorReason) ?: Strings.sshNoResponse(),
-                )
+                ?: return previewLoadFailed(downloadError)
         rawHtmlBytes = fallback.text.toByteArray(Charsets.UTF_8)
         cacheFile =
             PreviewFileCache.newFile(PreviewFileCache.cacheDir(context), "preview-", ".html") {
                     it.writeBytes(rawHtmlBytes)
                 }
                 .getOrElse {
-                    return HtmlPreviewState.Failed(it.message ?: Strings.chatSaveFailed())
+                    return PreviewState.Failed(
+                        Strings.filePreviewLoadFailed(it.message ?: Strings.chatSaveFailed()),
+                    )
                 }
     }
     val sourceLimit = HubFileOps.DEFAULT_TEXT_READ_BYTES.toInt()
@@ -760,12 +723,14 @@ private fun loadHtmlPreview(
             wrapHtmlFragmentIfNeeded(String(rawHtmlBytes, Charsets.UTF_8), dark)
                 .toByteArray(Charsets.UTF_8)
     val lines = sourceText.lines()
-    return HtmlPreviewState.Ready(
-        htmlBytes = renderBytes,
-        cacheFile = cacheFile,
-        sourceText = sourceText,
-        sourceLines = lines,
-        sourceTruncated = truncated,
-        totalBytes = rawHtmlBytes.size.toLong(),
+    return PreviewState.Ready(
+        HtmlContent(
+            htmlBytes = renderBytes,
+            cacheFile = cacheFile,
+            sourceText = sourceText,
+            sourceLines = lines,
+            sourceTruncated = truncated,
+            totalBytes = rawHtmlBytes.size.toLong(),
+        ),
     )
 }
