@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.ui.overlay
 
-import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -174,7 +173,8 @@ internal fun StatusCapsule(state: CapsuleState, controls: CapsuleControls) {
         controls.onScreenChanged()
     }
 
-    val touch = rememberAgentDisplayTouch(focus)
+    val touches = rememberActiveTouchFeed(focus)
+    val latestTouch = remember(touches) { derivedStateOf { touches.latest } }
 
     val visibility = remember { MutableTransitionState(false) }
     val target = state.shown && !state.materializing
@@ -235,7 +235,7 @@ internal fun StatusCapsule(state: CapsuleState, controls: CapsuleControls) {
                 state = state,
                 motion = motion,
                 breathing = phase == OverlayPhase.RUNNING && !state.yielded,
-                touch = touch.value,
+                touch = latestTouch.value,
                 accent = accent,
                 source = headerSource,
                 controls = controls,
@@ -252,7 +252,8 @@ internal fun StatusCapsule(state: CapsuleState, controls: CapsuleControls) {
                 state = state,
                 focus = focus,
                 step = step,
-                touch = touch,
+                touches = touches,
+                latestTouch = latestTouch,
                 accent = accent,
                 motion = motion,
                 morph = morph,
@@ -314,7 +315,7 @@ private fun EdgePeekSlot(
                     .graphicsLayer {
                         val c = motion.clearance
                         translationX = (if (onLeftEdge) -12f else 12f).dp.toPx() * c
-                        alpha = (1f - c) * DockedAlpha
+                        alpha = (1f - c).coerceIn(0f, 1f) * DockedAlpha
                         compositingStrategy = CompositingStrategy.ModulateAlpha
                     },
         )
@@ -349,7 +350,7 @@ private fun CapsulePanelFold(
     state: CapsuleState,
     focus: OverlayFocus,
     motion: CapsuleMotion,
-    touch: State<TouchMark?>,
+    touches: ActiveTouchFeed,
     accent: State<Color>,
     supplement: MutableState<String>,
     controls: CapsuleControls,
@@ -372,7 +373,7 @@ private fun CapsulePanelFold(
             state = state,
             focus = focus,
             motion = motion,
-            touch = touch,
+            touches = touches,
             accent = accent,
             supplement = supplement,
             controls = controls,
@@ -380,18 +381,6 @@ private fun CapsulePanelFold(
             onSendInput = onSendInput,
         )
     }
-}
-
-@Composable
-private fun rememberAgentDisplayTouch(focus: OverlayFocus): State<TouchMark?> {
-    val touch = remember(focus) { mutableStateOf<TouchMark?>(null) }
-    LaunchedEffect(focus) {
-        focus.touches.collect { mark ->
-            if (mark.onAgentDisplay && SystemClock.uptimeMillis() - mark.at < StaleTouchMs)
-                touch.value = mark
-        }
-    }
-    return touch
 }
 
 private class CapsuleMotion(
@@ -490,7 +479,8 @@ private fun CapsuleCard(
     state: CapsuleState,
     focus: OverlayFocus,
     step: String,
-    touch: State<TouchMark?>,
+    touches: ActiveTouchFeed,
+    latestTouch: State<TouchMark?>,
     accent: State<Color>,
     motion: CapsuleMotion,
     morph: State<Float>,
@@ -548,7 +538,7 @@ private fun CapsuleCard(
                         onDispose {
                             val last = frame.value
                             if (last != null) {
-                                cachedFrame.value = last
+                                cachedFrame.value = freezeFrame(last)
                                 cachedAsleep.value = asleep.value
                             }
                         }
@@ -646,7 +636,7 @@ private fun CapsuleCard(
                         translationX =
                             (if (state.dragEdgeSide < 0.5f) -8f else 8f).dp.toPx() * peekHint
                         translationY = -12.dp.toPx() * clearance
-                        alpha = (1f - clearance) * rest * lerp(1f, 0.78f, peekHint)
+                        alpha = (1f - clearance).coerceIn(0f, 1f) * rest * lerp(1f, 0.78f, peekHint)
                         // 半透明时不另开一层画：那样投影会被齐着胶囊的边切掉
                         compositingStrategy = CompositingStrategy.ModulateAlpha
                         transformOrigin = TransformOrigin(0.5f, 0f)
@@ -660,7 +650,7 @@ private fun CapsuleCard(
                     hasScreen = hasScreen,
                     thumbnail = thumbnail,
                     lensThumbnail = lensThumbnail,
-                    touch = touch,
+                    touch = latestTouch,
                     accent = accent,
                     morph = morph,
                     nominalPillWidth = cachedHomeW,
@@ -679,7 +669,7 @@ private fun CapsuleCard(
                     expanded = expanded,
                     hasScreen = hasScreen,
                     thumbnail = lensThumbnail,
-                    touch = touch,
+                    touch = latestTouch,
                     accent = accent,
                     collapsedWidth = collapsedWidth,
                     collapsedHeight = collapsedHeight,
@@ -692,7 +682,7 @@ private fun CapsuleCard(
                 state = state,
                 focus = focus,
                 motion = motion,
-                touch = touch,
+                touches = touches,
                 accent = accent,
                 supplement = supplement,
                 controls = controls,
@@ -968,7 +958,7 @@ private fun CapsulePanel(
     state: CapsuleState,
     focus: OverlayFocus,
     motion: CapsuleMotion,
-    touch: State<TouchMark?>,
+    touches: ActiveTouchFeed,
     accent: State<Color>,
     supplement: MutableState<String>,
     controls: CapsuleControls,
@@ -992,7 +982,7 @@ private fun CapsulePanel(
                 focus = focus,
                 screen = screen,
                 canvas = state.stageCanvas,
-                touch = touch.value,
+                touches = touches,
                 accent = accent,
                 onTakeOver = controls::takeOver,
                 onFullscreen = controls::fullscreen,
@@ -1012,8 +1002,10 @@ private fun CapsulePanel(
         } else {
             ActionRow(
                 focus = focus,
+                docked = state.spot.docked,
                 onSupplement = { controls.setInputMode(true) },
                 onEdgePeek = controls::edgePeek,
+                onRestoreHome = controls::restoreHome,
             )
         }
     }
@@ -1022,8 +1014,10 @@ private fun CapsulePanel(
 @Composable
 private fun ActionRow(
     focus: OverlayFocus,
+    docked: Boolean,
     onSupplement: () -> Unit,
     onEdgePeek: () -> Unit,
+    onRestoreHome: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
     Row(
@@ -1054,6 +1048,14 @@ private fun ActionRow(
             OverlayPhase.FINISHED -> Unit
         }
         CapsuleAction(ZetaIcons.Stop, Strings.overlayStop(), colors.error) { focus.stop() }
+        if (docked) {
+            CapsuleAction(
+                ZetaIcons.ArrowUp,
+                Strings.overlayRestoreTopCapsule(),
+                colors.onBackground,
+                onRestoreHome,
+            )
+        }
         CapsuleAction(
             ZetaIcons.EdgePeek,
             Strings.overlayEdgePeek(),
@@ -1156,7 +1158,6 @@ private fun SupplementInput(
     }
 }
 
-private const val StaleTouchMs = 1_500L
 private const val MorphSettleMs = 180
 
 /** 停靠或贴边时淡一点，少挡后面的内容。 */

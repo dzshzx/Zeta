@@ -6,6 +6,7 @@ import com.dzshzx.zeta.core.RootExec
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.phone.tools.RootShell
 import com.dzshzx.zeta.phone.tools.Shell
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
 
 /**
@@ -52,7 +53,14 @@ internal class AudioFocusGuard(
 
     private var loaded: MutableMap<String, String>? = null
 
+    private class VirtualDisplayHook(
+        val mainForeground: () -> String?,
+        val onForegroundPackage: (String) -> Unit,
+    )
+
     private val owners = HashMap<String, MutableSet<Int>>()
+    private val virtualDisplays = ConcurrentHashMap<Int, VirtualDisplayHook>()
+    private val lastVirtualPackage = ConcurrentHashMap<Int, String>()
 
     @Volatile private var mutedNow: Set<String> = emptySet()
 
@@ -73,25 +81,30 @@ internal class AudioFocusGuard(
      * 给出主屏前台的应用，正好是它（用户正在用）就不改。返回禁着没有。
      */
     fun mute(packageName: String, display: Int, mainForeground: () -> String?): Boolean =
-        synchronized(lock) {
-            if (!validPackage(packageName)) return false
-            val records = records()
-            if (packageName !in records) {
-                if (mainForeground() == packageName) return false
-                val original =
-                    originalMode(parse(appops("get", packageName).stdout)) ?: return false
-                // 先记下再改：改完马上被杀，下次启动也知道要改回什么
-                records[packageName] = original
-                save(records)
-                if (appops("set", packageName, IGNORE).exitCode != 0) {
-                    // 没改成也可能其实改了：按留下的记录处理，还是 ignore 就改回去
-                    restoreLocked(packageName)
-                    return false
-                }
+        synchronized(lock) { muteLocked(packageName, display, mainForeground) }
+
+    private fun muteLocked(
+        packageName: String,
+        display: Int,
+        mainForeground: () -> String?,
+    ): Boolean {
+        if (!validPackage(packageName)) return false
+        val records = records()
+        if (packageName !in records) {
+            if (mainForeground() == packageName) return false
+            val original = originalMode(parse(appops("get", packageName).stdout)) ?: return false
+            // 先记下再改：改完马上被杀，下次启动也知道要改回什么
+            records[packageName] = original
+            save(records)
+            if (appops("set", packageName, IGNORE).exitCode != 0) {
+                // 没改成也可能其实改了：按留下的记录处理，还是 ignore 就改回去
+                restoreLocked(packageName)
+                return false
             }
-            owners.getOrPut(packageName, ::HashSet) += display
-            true
         }
+        owners.getOrPut(packageName, ::HashSet) += display
+        return true
+    }
 
     /** [packageName] 到了主屏上：不管为哪块后台屏幕改的，都改回去。没改过它就什么也不做。 */
     fun movedToMain(packageName: String): Unit =
@@ -104,6 +117,8 @@ internal class AudioFocusGuard(
     /** 后台屏幕 [display] 睡下或关了：只为它改的改回去，顺带补上留下来的。 */
     fun screenGone(display: Int) =
         synchronized(lock) {
+            virtualDisplays.remove(display)
+            lastVirtualPackage.remove(display)
             owners.values.forEach { it.remove(display) }
             owners.values.removeAll { it.isEmpty() }
             restoreLeftoversLocked()
@@ -112,13 +127,48 @@ internal class AudioFocusGuard(
     /** 补还原：记着改过、但没有哪块活着的后台屏幕要它的。进程启动、后台屏幕新建时调用。 */
     fun restoreLeftovers() = synchronized(lock) { restoreLeftoversLocked() }
 
+    /** 登记一块活跃虚拟屏：收到该屏窗口切换事件时自动追踪跨应用跳转、刷新顶层包名并补静音。 */
+    fun registerVirtualDisplay(
+        displayId: Int,
+        mainForeground: () -> String?,
+        onForegroundPackage: (String) -> Unit,
+    ) =
+        synchronized(lock) {
+            virtualDisplays[displayId] = VirtualDisplayHook(mainForeground, onForegroundPackage)
+        }
+
+    /** 虚拟屏休眠或释放后注销跨应用追踪。 */
+    fun unregisterVirtualDisplay(displayId: Int) =
+        synchronized(lock) {
+            virtualDisplays.remove(displayId)
+            lastVirtualPackage.remove(displayId)
+        }
+
     /**
-     * 无障碍服务看到 [packageName] 的窗口出现在 [displayId] 上。是主屏（[mainDisplay]）、又是禁着的，就另起线程改回去：
-     * 用户自己在主屏上打开了它。可以在界面线程上调用，不是禁着的包不做任何事。
+     * 无障碍服务看到 [packageName] 的窗口出现在 [displayId] 上：
+     * - 主屏（[mainDisplay]）：若是已禁音频焦点的包，另起线程改回去（用户自己在主屏打开了它）；
+     * - 活跃虚拟屏：若是跨应用跳出的新有效包，另起线程自动补静音并回调刷新顶层应用名。 可以在界面线程上调用，未命中热路径不做任何分配或起线程。
      */
     fun onWindowShown(packageName: String?, displayId: Int, mainDisplay: () -> Int) {
-        if (packageName == null || packageName !in mutedNow || displayId != mainDisplay()) return
-        thread(name = "zeta-audio-focus", isDaemon = true) { movedToMain(packageName) }
+        if (packageName == null) return
+        if (displayId == mainDisplay()) {
+            if (packageName !in mutedNow) return
+            thread(name = "zeta-audio-focus", isDaemon = true) { movedToMain(packageName) }
+            return
+        }
+        val hook = virtualDisplays[displayId] ?: return
+        if (!validPackage(packageName) || packageName in VIRTUAL_IGNORED_PACKAGES) return
+        val prev = lastVirtualPackage.put(displayId, packageName)
+        if (prev == packageName && packageName in mutedNow) return
+        thread(name = "zeta-audio-focus", isDaemon = true) {
+            val active =
+                synchronized(lock) {
+                    if (virtualDisplays[displayId] !== hook) return@synchronized false
+                    muteLocked(packageName, displayId, hook.mainForeground)
+                    true
+                }
+            if (active) hook.onForegroundPackage(packageName)
+        }
     }
 
     private fun restoreLeftoversLocked() {
@@ -160,6 +210,7 @@ internal class AudioFocusGuard(
 
         private val OP_LINE = Regex("^$OP: (\\w+)")
         private val PACKAGE = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$")
+        private val VIRTUAL_IGNORED_PACKAGES = setOf("android", "com.android.systemui")
 
         /** 能写回去的原模式。default（MODE_DEFAULT）不在里面：音频焦点只认 noteOp 给出的 allow， 写回 default 应用就再也拿不到焦点。 */
         private val RESTORABLE = setOf("allow", "foreground", "deny")

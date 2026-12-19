@@ -1145,21 +1145,24 @@ class Conversation(
         }
         if (effects.pendingChanged) store.onPendingChanged(this)
         if (effects.detachPhone) phoneSession?.detach()
-        // 只在那一轮用过手机时按一轮结束复位：没用过时的暂停、接管是用户另外按的，不替他放开
-        if (effects.turnEndedOffline) phoneTools?.takeIf { it.engagedThisTurn }?.onTurnEnded()
+        // 只在那一轮用过手机时按一轮结束复位：没用过时的暂停、接管是用户另外按的，不替他放开（含 release_gui 后保留的 usedPhoneInTurn）
+        if (effects.turnEndedOffline) {
+            phoneTools?.takeIf { it.engagedThisTurn || it.usedPhoneInTurn }?.onTurnEnded()
+        }
         if (effects.occupantChanged) handoff.occupantChanged()
         if (effects.backgroundTasksDone) store.onBackgroundTasksDone(this)
         effects.turnEndingText?.let { store.onTurnEnding(this, it) }
         effects.turnFinished?.let { finished ->
-            phoneSession?.onTurnEnded()
-            if (effects.activityChanged) store.onActivityChanged()
-            store.onTurnFinished(
-                this,
-                stopped = finished.stopped,
-                text = finished.text,
-                preview = finished.preview,
-                answer = finished.answer,
-            )
+            store.withTurnFinalizing(this) {
+                phoneSession?.onTurnEnded()
+                store.onTurnFinished(
+                    this,
+                    stopped = finished.stopped,
+                    text = finished.text,
+                    preview = finished.preview,
+                    answer = finished.answer,
+                )
+            }
             return
         }
         if (effects.activityChanged) store.onActivityChanged()

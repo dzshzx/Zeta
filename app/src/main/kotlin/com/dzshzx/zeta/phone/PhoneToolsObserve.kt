@@ -268,6 +268,7 @@ private fun PhoneTools.describe(
             ?: snap.topApp
             ?: observer.foregroundApp(display)
             ?: snap.packageName
+    if (onAgentDisplay) onObservedForeground(front?.substringBefore('/'))
     val text = buildString {
         append(stateLine(screen))
         front?.let { append("；前台应用 ").append(it) }

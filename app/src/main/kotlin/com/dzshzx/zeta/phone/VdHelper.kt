@@ -40,6 +40,7 @@ object VdHelper {
     const val ERROR = "VD_ERR:"
     const val ASLEEP = "VD_ASLEEP"
     const val AWAKE = "VD_AWAKE"
+    const val MOVED = "VD_MOVED"
     const val NAME = "zeta-background"
 
     // DisplayManager.VIRTUAL_DISPLAY_FLAG_*；其中 DESTROY_CONTENT_ON_REMOVAL 防止释放时屏上的应用被系统挪到主屏最上面
@@ -121,15 +122,29 @@ object VdHelper {
                 val input = BufferedReader(InputStreamReader(System.`in`, Charsets.UTF_8))
                 while (true) {
                     val line = input.readLine() ?: break
-                    when (line.trim()) {
-                        "release" -> break
-                        "sleep" -> main.post { reply(ASLEEP) { setSurface(null) } }
+                    val trimmed = line.trim()
+                    when {
+                        trimmed == "release" -> break
+                        trimmed == "sleep" -> main.post { reply(ASLEEP) { setSurface(null) } }
                         // 先在外面取出留着的那份：lambda 里的 surface 会解析成 VirtualDisplay.getSurface()，休眠后是 null
-                        "wake" ->
+                        trimmed == "wake" ->
                             main.post {
                                 val retained = surface
                                 reply(AWAKE) { setSurface(retained ?: fail("no surface")) }
                             }
+                        trimmed.startsWith("move ") -> {
+                            val parts = trimmed.split(' ')
+                            val taskId = parts.getOrNull(1)?.toIntOrNull()
+                            val targetDisplay = parts.getOrNull(2)?.toIntOrNull()
+                            main.post {
+                                replyAction(MOVED) {
+                                    if (taskId == null || targetDisplay == null) {
+                                        fail("bad move args: $trimmed")
+                                    }
+                                    moveTaskViaAtm(taskId, targetDisplay)
+                                }
+                            }
+                        }
                     }
                 }
             } catch (_: Throwable) {
@@ -149,6 +164,53 @@ object VdHelper {
         val error = runCatching { (display ?: fail("no display")).action() }.exceptionOrNull()
         println(if (error == null) ok else ERROR + error)
         System.out.flush()
+    }
+
+    private fun replyAction(ok: String, action: () -> Unit) {
+        val error = runCatching(action).exceptionOrNull()
+        val cause = (error as? java.lang.reflect.InvocationTargetException)?.cause ?: error
+        println(if (cause == null) ok else ERROR + cause)
+        System.out.flush()
+    }
+
+    /** 二级移交：借辅助进程 system 身份直调 IActivityTaskManager 将任务栈迁往目标屏幕。 */
+    private fun moveTaskViaAtm(taskId: Int, targetDisplayId: Int) {
+        val atm =
+            runCatching {
+                Class.forName("android.app.ActivityTaskManager")
+                    .getMethod("getService")
+                    .invoke(null)
+            }
+                .getOrNull()
+                ?: run {
+                    val binder =
+                        Class.forName("android.os.ServiceManager")
+                            .getMethod("getService", String::class.java)
+                            .invoke(null, "activity_task") as? IBinder
+                            ?: fail("no activity_task service")
+                    Class.forName("android.app.IActivityTaskManager\$Stub")
+                        .getMethod("asInterface", IBinder::class.java)
+                        .invoke(null, binder) ?: fail("no IActivityTaskManager")
+                }
+        val methods = atm.javaClass.methods
+        val moveRoot = methods.firstOrNull {
+            it.name == "moveRootTaskToDisplay" &&
+                it.parameterCount == 2 &&
+                it.parameterTypes[0] == Int::class.javaPrimitiveType &&
+                it.parameterTypes[1] == Int::class.javaPrimitiveType
+        }
+        if (moveRoot != null) {
+            moveRoot.invoke(atm, taskId, targetDisplayId)
+            return
+        }
+        val moveStack =
+            methods.firstOrNull {
+                it.name == "moveStackToDisplay" &&
+                    it.parameterCount == 2 &&
+                    it.parameterTypes[0] == Int::class.javaPrimitiveType &&
+                    it.parameterTypes[1] == Int::class.javaPrimitiveType
+            } ?: fail("no moveRootTaskToDisplay/moveStackToDisplay on ATM")
+        moveStack.invoke(atm, taskId, targetDisplayId)
     }
 
     private fun release() {

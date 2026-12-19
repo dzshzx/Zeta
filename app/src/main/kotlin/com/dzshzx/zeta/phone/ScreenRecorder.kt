@@ -444,7 +444,8 @@ private constructor(
     private val ended = CountDownLatch(1)
     private var track = -1
     private var samples = 0
-    private val unwatch = screen.watch(FRAME_MS, keepAwake = true)
+    private val unwatch =
+        screen.watch(VirtualScreen.WatchSpec(FRAME_MS, maxHeight = 0), keepAwake = true)
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
 
     init {

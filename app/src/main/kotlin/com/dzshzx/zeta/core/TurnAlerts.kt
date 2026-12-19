@@ -48,6 +48,12 @@ interface TurnEvents {
 
     /** [conversation] 当前是否正在悬浮胶囊或结果卡片中展示，延迟回收时需排除。 */
     fun isRetainedByOverlay(conversation: Conversation): Boolean = false
+
+    /** 终态原子收尾屏障入口：进入期间暂缓中间 [activityChanged]/[sync] 避免超级岛在结果卡出现前闪现。 */
+    fun beginTurnFinalizing(conversation: Conversation) {}
+
+    /** 终态原子收尾屏障出口：退出后统一执行单次 [sync]。 */
+    fun endTurnFinalizing(conversation: Conversation) {}
 }
 
 /**
@@ -62,6 +68,7 @@ internal constructor(
     private val phoneHostProvider: () -> PhoneHost,
     private val bridgeProvider: () -> HubBridge?,
     private val coordinator: FocusCoordinator = FocusCoordinator(),
+    private val scheduleNameProvider: (Conversation) -> String? = { null },
 ) : TurnEvents {
     private val conversations: ConversationStore
         get() = conversationsProvider()
@@ -106,6 +113,9 @@ internal constructor(
     private var endingWithPhone: Conversation? = null
 
     private var carded: String? = null
+
+    /** 终态原子收尾屏障：进入期间跳过中间 sync，退出后合并为单次 sync，消除胶囊退场与结果卡之间的超级岛闪现。 */
+    private val finalizingKeys = ArrayList<String>()
 
     private fun pickFocus(): OverlayFocus? {
         fun visible(c: Conversation) =
@@ -153,7 +163,10 @@ internal constructor(
     /** 对话的这一轮就要结束（还没清 busy 和手机工具的状态）。正显示在胶囊上的话，先停留一会儿显示 [text]（“已完成”；后台还有任务时见 [endText]）。 */
     override fun turnEnding(conversation: Conversation, text: String) {
         dropStaleEnding()
-        endingWithPhone = conversation.takeIf { it.phoneTools?.engagedThisTurn == true }
+        endingWithPhone = conversation.takeIf {
+            val phone = it.phoneTools
+            phone != null && (phone.engagedThisTurn || phone.usedPhoneInTurn)
+        }
         val focus = conversation.overlay ?: return
         if (focusState.value !== focus) return
         ending = Ending(focus, endText(conversation, text))
@@ -180,6 +193,11 @@ internal constructor(
                 usedPhone = endingWithPhone === conversation,
                 stopped = stopped,
             )
+        // 结果卡片命中时立即撤掉 2s ending 停留，避免“已完成”胶囊与底部结果卡片叠显
+        if (showed && ending?.focus?.conversation === conversation) {
+            ending = null
+            main.removeCallbacks(endLinger)
+        }
         endingWithPhone = null
         val action =
             coordinator.onTurnFinished(
@@ -219,7 +237,20 @@ internal constructor(
     private fun quiet(conversation: Conversation) =
         conversations.isWatching(conversation) || conversation.unattended != null
 
+    override fun beginTurnFinalizing(conversation: Conversation) {
+        finalizingKeys += conversation.openKey
+    }
+
+    override fun endTurnFinalizing(conversation: Conversation) {
+        val removed = finalizingKeys.remove(conversation.openKey)
+        if (!removed && finalizingKeys.isNotEmpty()) {
+            finalizingKeys.removeAt(finalizingKeys.lastIndex)
+        }
+        if (finalizingKeys.isEmpty()) sync()
+    }
+
     internal fun sync(interactiveOverride: Boolean? = null) {
+        if (finalizingKeys.isNotEmpty()) return
         dropStaleEnding()
         var snap = snapshot(interactiveOverride)
         var decision = coordinator.reconcile(snap)
@@ -282,16 +313,28 @@ internal constructor(
                     pending = conv.pending,
                     step = conv.overlay?.stepInfo ?: Step("", StepKind.THINKING),
                     agentDisplayApp = conv.phoneSession?.agentDisplayApp,
+                    modelLabel =
+                        LiveUpdate.compactModelLabel(
+                            chosenName = conv.composerModel.chosenName,
+                            reportedModel = conv.reportedModel,
+                            model = conv.model,
+                        ),
+                    scheduleName =
+                        if (conv.unattended != null) scheduleNameProvider(conv) else null,
+                    harness = conv.harness,
                 )
             }
         val phoneHost = phoneHostProvider()
         val interactive = interactiveOverride ?: ScreenLock.isScreenInteractive(app)
+        val currentCard = resultCard
         return FocusSnapshot(
             conversations = statuses,
             externalClientConnected = phoneHost.externalClientConnected,
             phoneCallRunning = phoneHost.phoneCallRunning(),
             capsuleVisible = capsuleVisible,
             capsuleConversationKey = capsuleKey,
+            resultCardVisible = currentCard != null,
+            resultCardKey = currentCard?.conversation?.openKey,
             watchingKey = watchingKey,
             interactive = interactive,
             monoNowMs = SystemClock.elapsedRealtime(),
@@ -384,11 +427,12 @@ internal constructor(
         )
     }
 
-    /** 收起结果卡片（用户关掉、超时，或不再留）。 */
+    /** 收起结果卡片（用户关掉、超时，或不再留），并立即同步焦点以恢复并发超级岛。 */
     fun dismissResultCard(card: TurnResult) {
         if (resultCard === card) {
             resultCard = null
             conversations.onWatchOrOverlayReleased(card.conversation)
+            sync()
         }
     }
 

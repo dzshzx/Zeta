@@ -57,18 +57,102 @@ data class LiveStatus(
 }
 
 internal object LiveUpdate {
-    /** 对话 [key]（标题 [title]）这一轮从 [startedAt] 开始、当前步骤是 [step] 时通知上的样子。 */
+    /** 超级岛与运行态通知主标题最大字符数（按 Unicode 码点安全截断，不拆代理对）。 */
+    const val MAX_TITLE_CHARS = 24
+
+    /** 超级岛与运行态通知步骤正文最大字符数。 */
+    const val MAX_TEXT_CHARS = 64
+
+    private val WHITESPACE_RUN = Regex("\\s+")
+    private val DATE_SUFFIX = Regex("-20\\d{6}$")
+
+    /** 按 Unicode 码点安全截断至 [maxChars] 个字符以内，合并空白且不破坏 emoji/代理对。 */
+    fun safeTruncate(text: String, maxChars: Int): String {
+        val clean = text.replace(WHITESPACE_RUN, " ").trim()
+        if (maxChars <= 0 || clean.isEmpty()) return ""
+        var count = 0
+        var index = 0
+        while (index < clean.length && count < maxChars) {
+            val cp = clean.codePointAt(index)
+            index += Character.charCount(cp)
+            count++
+        }
+        if (index >= clean.length) return clean
+        val limit = (maxChars - 1).coerceAtLeast(1)
+        var cut = 0
+        var kept = 0
+        while (cut < clean.length && kept < limit) {
+            val cp = clean.codePointAt(cut)
+            cut += Character.charCount(cp)
+            kept++
+        }
+        return clean.substring(0, cut).trimEnd() + "…"
+    }
+
+    /** 提炼精简模型名：优先中枢算好的 `composerModel.chosenName`，其次精简 `reportedModel`/`model`，过滤 `default`。 */
+    fun compactModelLabel(
+        chosenName: String,
+        reportedModel: String? = null,
+        model: String? = null,
+    ): String {
+        val chosen = chosenName.trim()
+        if (chosen.isNotEmpty() && !chosen.equals("default", ignoreCase = true)) {
+            return safeTruncate(chosen, MAX_TITLE_CHARS)
+        }
+        val raw =
+            (reportedModel ?: model)?.trim()?.takeIf {
+                it.isNotEmpty() && !it.equals("default", ignoreCase = true)
+            } ?: return ""
+        val stripped = raw.replace(DATE_SUFFIX, "")
+        return safeTruncate(stripped, MAX_TITLE_CHARS)
+    }
+
+    /**
+     * 运行态四级精简标题（绝不暴露用户提问原文）：
+     * 1. 定时任务/通知触发名 [scheduleName]
+     * 2. 当前模型精简名 [modelLabel]
+     * 3. 工具短名 [Harnesses.shortTitle]
+     * 4. 兜底 `"Zeta"`
+     */
+    fun resolveRunTitle(
+        scheduleName: String? = null,
+        modelLabel: String = "",
+        harness: String = "",
+    ): String {
+        val scheduled = scheduleName?.trim()?.takeIf { it.isNotEmpty() }
+        if (scheduled != null) return safeTruncate(scheduled, MAX_TITLE_CHARS)
+        val model = modelLabel.trim().takeIf { it.isNotEmpty() }
+        if (model != null) return safeTruncate(model, MAX_TITLE_CHARS)
+        val tool =
+            harness
+                .trim()
+                .takeIf { it.isNotEmpty() }
+                ?.let { runCatching { Harnesses.shortTitle(it) }.getOrNull() }
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+        if (tool != null) return safeTruncate(tool, MAX_TITLE_CHARS)
+        return "Zeta"
+    }
+
+    /**
+     * 对话 [key] 这一轮从 [startedAt] 开始、当前步骤是 [step] 时通知上的样子。 U7a=B：并行任务 >1 时主标题直接展示 `{count}
+     * 个任务运行中`；单任务走四级精简标题，绝不泄漏用户提问。
+     */
     fun status(
         key: String,
-        title: String,
+        scheduleName: String? = null,
+        modelLabel: String = "",
+        harness: String = "",
         step: Step,
         startedAt: Long,
         runningCount: Int = 1,
     ) =
         LiveStatus(
             key = key,
-            title = title.ifBlank { Strings.coreUntitledConversation() },
-            text = step.text,
+            title =
+                if (runningCount > 1) Strings.coreLiveRunningTasks(runningCount)
+                else resolveRunTitle(scheduleName, modelLabel, harness),
+            text = safeTruncate(step.text, MAX_TEXT_CHARS),
             kind = step.kind,
             startedAt = startedAt,
             runningCount = runningCount,

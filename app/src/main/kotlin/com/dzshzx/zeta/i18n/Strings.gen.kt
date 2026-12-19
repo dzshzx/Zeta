@@ -3690,6 +3690,13 @@ object Strings {
     fun coreStatusRunningCount(count: Int): String = catalog.say("coreStatusRunningCount", mapOf("count" to count))
 
     /**
+     * 「{count} 个任务运行中」
+     *
+     * 超级岛与实时通知在多任务并行时的主标题。
+     */
+    fun coreLiveRunningTasks(count: Int): String = catalog.say("coreLiveRunningTasks", mapOf("count" to count))
+
+    /**
      * 「全部停止」
      *
      * 常驻通知上的按钮：停止所有在跑的对话。
@@ -13026,6 +13033,20 @@ object Strings {
      * 贴边半隐光刃耳标的无障碍说明。
      */
     fun overlayEdgePeekLabel(): String = catalog.say("overlayEdgePeekLabel")
+
+    /**
+     * 「打开画面」
+     *
+     * 结果卡片在虚拟屏存活时的主按钮：将后台屏幕上的应用移到主屏并关闭卡片。
+     */
+    fun overlayOpenScreen(): String = catalog.say("overlayOpenScreen")
+
+    /**
+     * 「恢复顶部胶囊」
+     *
+     * 侧边展开控制面板上的按钮：将胶囊恢复到屏幕顶部正中。
+     */
+    fun overlayRestoreTopCapsule(): String = catalog.say("overlayRestoreTopCapsule")
 
     /**
      * 「代码」

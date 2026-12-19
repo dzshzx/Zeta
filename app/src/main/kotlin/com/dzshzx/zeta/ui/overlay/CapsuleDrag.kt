@@ -37,7 +37,8 @@ private suspend fun PointerInputScope.dragCapsule(raw: RawPointer, controls: Cap
         val start = raw.at
         val speed = VelocityTracker()
         var dragging = false
-        var velocity = 0f
+        var velocityX = 0f
+        var velocityY = 0f
         try {
             while (true) {
                 val event = awaitPointerEvent()
@@ -47,7 +48,9 @@ private suspend fun PointerInputScope.dragCapsule(raw: RawPointer, controls: Cap
                 if (!change.pressed) {
                     if (dragging) {
                         change.consume()
-                        velocity = speed.calculateVelocity().x
+                        val v = speed.calculateVelocity()
+                        velocityX = v.x
+                        velocityY = v.y
                     }
                     break
                 }
@@ -61,7 +64,7 @@ private suspend fun PointerInputScope.dragCapsule(raw: RawPointer, controls: Cap
                 }
             }
         } finally {
-            if (dragging) controls.onDragEnd(velocity)
+            if (dragging) controls.onDragEnd(velocityX, velocityY)
         }
     }
 

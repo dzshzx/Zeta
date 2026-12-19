@@ -5,7 +5,6 @@ import android.os.SystemClock
 import android.view.View
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -28,11 +27,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,14 +64,21 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
+import androidx.lifecycle.repeatOnLifecycle
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.phone.GestureMotionSpec
 import com.dzshzx.zeta.phone.OverlayFocus
+import com.dzshzx.zeta.phone.OverlayPhase
 import com.dzshzx.zeta.phone.TouchMark
 import com.dzshzx.zeta.phone.VirtualScreen
+import com.dzshzx.zeta.phone.isActiveAt
 import com.dzshzx.zeta.ui.components.AsleepFrameAlpha
 import com.dzshzx.zeta.ui.components.FrameRate
 import com.dzshzx.zeta.ui.components.LiveFrames
+import com.dzshzx.zeta.ui.components.PausedAsleepFrameAlpha
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.drawFrame
 import com.dzshzx.zeta.ui.components.fill8
@@ -81,6 +89,7 @@ import com.dzshzx.zeta.ui.components.miuix.drawSquircleRect
 import kotlin.math.hypot
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.addSquircleRect
@@ -165,12 +174,19 @@ private fun DrawScope.drawGlowLayer(
 internal fun DrawScope.drawThumbnailFrame(
     frame: VirtualScreen.Frame?,
     asleep: Boolean,
+    held: Boolean = false,
 ) {
     if (frame != null) {
+        val alpha =
+            when {
+                !asleep -> 1f
+                held -> PausedAsleepFrameAlpha
+                else -> AsleepFrameAlpha
+            }
         drawFrame(
             frame,
             Rect(Offset.Zero, size),
-            alpha = if (asleep) AsleepFrameAlpha else 1f,
+            alpha = alpha,
             crop = true,
         )
     }
@@ -198,7 +214,7 @@ internal fun AgentDisplayStage(
     focus: OverlayFocus,
     screen: VirtualScreen,
     canvas: StageSize,
-    touch: TouchMark?,
+    touches: ActiveTouchFeed,
     accent: State<Color>,
     onTakeOver: () -> Unit,
     onFullscreen: (Rect, VirtualScreen.Frame?) -> Unit,
@@ -250,7 +266,7 @@ internal fun AgentDisplayStage(
                     style = MiuixTheme.textStyles.footnote2,
                 )
             }
-            TouchEffect(touch, accent)
+            TouchEffects(touches, accent)
         }
 
         Spacer(Modifier.height(10.dp))
@@ -258,6 +274,23 @@ internal fun AgentDisplayStage(
         StageControls(focus, hasFrame, onTakeOver) {
             openFullscreen(placement[0], view, frame.value, onFullscreen)
         }
+    }
+}
+
+internal fun stageControlLabel(
+    appName: String?,
+    phase: OverlayPhase,
+    hasFrame: Boolean,
+): String? {
+    val cleanApp = appName?.trim()?.takeIf { it.isNotEmpty() }
+    val suffix =
+        if (phase == OverlayPhase.CONTROLLING) Strings.overlayPhaseControlling()
+        else Strings.overlayStageCanvas()
+    return when {
+        cleanApp != null -> "$cleanApp · $suffix"
+        phase == OverlayPhase.CONTROLLING -> Strings.overlayPhaseControlling()
+        hasFrame -> Strings.overlayStageCanvas()
+        else -> null
     }
 }
 
@@ -274,9 +307,7 @@ private fun StageControls(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val label =
-            focus.appName?.takeIf { it.isNotBlank() }
-                ?: Strings.overlayStageCanvas().takeIf { hasFrame }
+        val label = stageControlLabel(focus.appName, phase, hasFrame)
         if (label != null) {
             Text(
                 text = label,
@@ -291,8 +322,16 @@ private fun StageControls(
             Spacer(Modifier.weight(1f))
         }
         Spacer(Modifier.width(8.dp))
-        // 暂停/接管态下移除「接管」入口时，「全屏」由左侧 weight(1f) 固定锚定右侧不跳位，同时避免出现重复操作按钮。
-        if (!held) {
+        if (held) {
+            ActionPill(
+                text = Strings.overlayResume(),
+                onClick = {
+                    if (phase == OverlayPhase.CONTROLLING) focus.resumeAuto() else focus.resume()
+                },
+                primary = true,
+            )
+            Spacer(Modifier.width(6.dp))
+        } else {
             ActionPill(text = Strings.overlayTakeOver(), onClick = onTakeOver)
             Spacer(Modifier.width(6.dp))
         }
@@ -369,58 +408,153 @@ private suspend fun AwaitPointerEventScope.followStroke(
     return last to dragged
 }
 
-@Composable
-private fun TouchEffect(mark: TouchMark?, accent: State<Color>) {
-    if (mark == null) return
-    val progress = remember(mark) { Animatable(if (mark.isFreshTouch()) 0f else 1f) }
-    LaunchedEffect(mark) {
-        progress.animateTo(
-            1f,
-            tween(
-                touchEffectMs(mark),
-                easing = if (mark.swipe) LinearEasing else FastOutSlowInEasing,
-            ),
-        )
+/** 虚拟屏多触控并发队列时间线：直接消费 1B [GestureMotionSpec] 与 [TouchMark] 共享契约（最多 4 并发，空队列零帧循环）。 */
+internal object TouchMarkTimeline {
+    const val MAX_CONCURRENT_MARKS = GestureMotionSpec.MAX_CONCURRENT_MARKS
+    const val FRESH_TOUCH_WINDOW_MS = GestureMotionSpec.FRESH_TOUCH_WINDOW_MS
+
+    fun isActiveAt(mark: TouchMark, nowUptimeMs: Long): Boolean = mark.isActiveAt(nowUptimeMs)
+
+    fun prune(active: List<TouchMark>, nowUptimeMs: Long): List<TouchMark> {
+        if (active.isEmpty()) return emptyList()
+        val kept = active.filter { it.isActiveAt(nowUptimeMs) }
+        return if (kept.size == active.size) active else kept
     }
-    Canvas(Modifier.fillMaxSize()) {
-        val p = progress.value
-        if (p >= 0.99f) return@Canvas
-        val accentColor = accent.value
-        if (!mark.swipe) drawTapRipple(mark, p, accentColor)
-        else drawSwipeTrail(mark, p, accentColor)
+
+    fun append(active: List<TouchMark>, next: TouchMark, nowUptimeMs: Long): List<TouchMark> {
+        val pruned = prune(active, nowUptimeMs)
+        if (nowUptimeMs - next.at >= FRESH_TOUCH_WINDOW_MS) return pruned
+        if (!next.isActiveAt(nowUptimeMs)) return pruned
+        val deduped = pruned.filterNot { it.sequence == next.sequence }
+        val merged = deduped + next
+        return if (merged.size > MAX_CONCURRENT_MARKS) {
+            merged.takeLast(MAX_CONCURRENT_MARKS)
+        } else {
+            merged
+        }
     }
 }
 
-private fun touchEffectMs(mark: TouchMark): Int =
-    when {
-        mark.swipe -> SwipeEffectMs
-        mark.longPress -> 540
-        else -> 380
+internal class ActiveTouchFeed(
+    val marks: State<List<TouchMark>>,
+    val nowUptimeMs: State<Long>,
+) {
+    val latest: TouchMark?
+        get() = marks.value.lastOrNull()
+}
+
+@Composable
+internal fun rememberActiveTouchFeed(focus: OverlayFocus): ActiveTouchFeed {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val lifecycleState by lifecycleOwner.lifecycle.currentStateAsState()
+    val started = lifecycleState.isAtLeast(Lifecycle.State.STARTED)
+    val marks = remember(focus) { mutableStateOf<List<TouchMark>>(emptyList()) }
+    val nowUptimeMs = remember(focus) { mutableLongStateOf(SystemClock.uptimeMillis()) }
+
+    LaunchedEffect(focus, lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            focus.touches.collect { mark ->
+                if (!mark.onAgentDisplay) return@collect
+                val now = SystemClock.uptimeMillis()
+                nowUptimeMs.longValue = now
+                marks.value = TouchMarkTimeline.append(marks.value, mark, now)
+            }
+        }
     }
 
-private fun DrawScope.drawTapRipple(mark: TouchMark, p: Float, accent: Color) {
+    val hasActiveMarks by remember(marks) { derivedStateOf { marks.value.isNotEmpty() } }
+    // 空队列或退后台时零帧循环，仅在 STARTED 且有活跃触点时按帧推进
+    LaunchedEffect(focus, started, hasActiveMarks) {
+        if (!started || !hasActiveMarks) return@LaunchedEffect
+        while (isActive && marks.value.isNotEmpty()) {
+            withFrameNanos {
+                val now = SystemClock.uptimeMillis()
+                nowUptimeMs.longValue = now
+                val remaining = TouchMarkTimeline.prune(marks.value, now)
+                if (remaining !== marks.value) marks.value = remaining
+            }
+        }
+    }
+
+    return remember(focus, marks, nowUptimeMs) { ActiveTouchFeed(marks, nowUptimeMs) }
+}
+
+@Composable
+private fun TouchEffects(touches: ActiveTouchFeed, accent: State<Color>) {
+    val active = touches.marks.value
+    if (active.isEmpty()) return
+    Canvas(Modifier.fillMaxSize()) {
+        val now = touches.nowUptimeMs.value
+        val accentColor = accent.value
+        for (mark in active) {
+            val elapsedMs = (now - mark.at).coerceAtLeast(0L)
+            if (mark.swipe || mark.isScrollAction) {
+                val frame =
+                    GestureMotionSpec.sampleSwipe(
+                        elapsedMs = elapsedMs,
+                        gestureDurationMs = mark.durationMs,
+                        isScrollAction = mark.isScrollAction,
+                    )
+                if (!frame.finished) drawSwipeTrail(mark, frame, accentColor)
+            } else {
+                val frame =
+                    GestureMotionSpec.samplePress(
+                        elapsedMs = elapsedMs,
+                        longPress = mark.longPress,
+                        gestureDurationMs = mark.durationMs,
+                    )
+                if (!frame.finished) drawTapRipple(mark, frame, accentColor)
+            }
+        }
+    }
+}
+
+private fun DrawScope.drawTapRipple(
+    mark: TouchMark,
+    frame: GestureMotionSpec.PressFrame,
+    accent: Color,
+) {
     val center = Offset(mark.x * size.width, mark.y * size.height)
-    val radius = lerp(3.5.dp.toPx(), (if (mark.longPress) 20.dp else 15.dp).toPx(), p)
-    val fade = (1f - p).coerceIn(0f, 1f)
-    drawCircle(accent.copy(alpha = 0.18f * fade), radius, center)
+    val baseRadius = (if (mark.longPress) 18.dp else 14.dp).toPx()
+    val ringRadius = baseRadius * frame.ringRadiusRatio
+    val alpha = frame.alpha.coerceIn(0f, 1f)
+    if (frame.echoAlpha > 0.01f) {
+        drawCircle(
+            accent.copy(alpha = 0.28f * frame.echoAlpha),
+            ringRadius * 1.24f,
+            center,
+            style = Stroke(1.2.dp.toPx()),
+        )
+    }
+    drawCircle(accent.copy(alpha = 0.18f * alpha), ringRadius, center)
     drawCircle(
-        accent.copy(alpha = 0.88f * fade),
-        radius,
+        accent.copy(alpha = 0.88f * alpha),
+        ringRadius,
         center,
         style = Stroke(1.6.dp.toPx()),
     )
-    drawCircle(accent.copy(alpha = 0.92f * (1f - p * 0.7f)), 2.8.dp.toPx(), center)
+    drawCircle(
+        accent.copy(alpha = 0.92f * alpha),
+        (2.8.dp.toPx() * frame.scale).coerceAtLeast(1f),
+        center,
+    )
 }
 
-private fun DrawScope.drawSwipeTrail(mark: TouchMark, p: Float, accent: Color) {
+private fun DrawScope.drawSwipeTrail(
+    mark: TouchMark,
+    frame: GestureMotionSpec.SwipeFrame,
+    accent: Color,
+) {
     val start = Offset(mark.x * size.width, mark.y * size.height)
-    val head =
+    val end = Offset(mark.endX * size.width, mark.endY * size.height)
+    val head = Offset(lerp(start.x, end.x, frame.progress), lerp(start.y, end.y, frame.progress))
+    val tail =
         Offset(
-            lerp(start.x, mark.endX * size.width, p),
-            lerp(start.y, mark.endY * size.height, p),
+            lerp(start.x, end.x, frame.tailStartFraction),
+            lerp(start.y, end.y, frame.tailStartFraction),
         )
-    val fade = if (p < 0.75f) 1f else (1f - (p - 0.75f) / 0.25f).coerceIn(0f, 1f)
-    drawLine(accent.copy(alpha = 0.55f * fade), start, head, 2.2.dp.toPx(), StrokeCap.Round)
+    val fade = frame.fade.coerceIn(0f, 1f)
+    drawLine(accent.copy(alpha = 0.55f * fade), tail, head, 2.2.dp.toPx(), StrokeCap.Round)
     drawCircle(accent.copy(alpha = 0.9f * fade), 4.2.dp.toPx(), head)
     drawCircle(
         accent.copy(alpha = 0.36f * fade),
@@ -458,7 +592,7 @@ internal fun MaterializeOverlay(
     LaunchedEffect(Unit) {
         val grow = launch { progress.animateTo(1f, spring(0.88f, Spring.StiffnessMediumLow)) }
         snapshotFlow { progress.value }.first { it >= 0.97f }
-        still = (latestLive?.value ?: latestInitial)?.let(::freeze)
+        still = (latestLive?.value ?: latestInitial)?.let(::freezeFrame)
         latestOnFull()
         delay(HandoffHoldMs)
         grow.join()
@@ -485,9 +619,38 @@ internal fun MaterializeOverlay(
     }
 }
 
-private fun freeze(frame: VirtualScreen.Frame): VirtualScreen.Frame = runCatching {
-    val bitmap = Bitmap.createBitmap(frame.bitmap, 0, 0, frame.width, frame.height)
-    VirtualScreen.Frame(bitmap, bitmap.width, bitmap.height, frame.sequence)
+/** 冻结一帧用于过渡动画或淡出缓存；兼容零拷贝 [Bitmap.Config.HARDWARE] 位图，先转软件 ARGB_8888 再裁剪。 */
+internal fun freezeFrame(frame: VirtualScreen.Frame): VirtualScreen.Frame = runCatching {
+    val src = frame.bitmap
+    if (src.isRecycled) return@runCatching frame
+    val copy =
+        if (src.config == Bitmap.Config.HARDWARE) {
+            val software = src.copy(Bitmap.Config.ARGB_8888, false) ?: return@runCatching frame
+            if (software.width == frame.width && software.height == frame.height) {
+                software
+            } else {
+                try {
+                    Bitmap.createBitmap(
+                        software,
+                        0,
+                        0,
+                        minOf(frame.width, software.width),
+                        minOf(frame.height, software.height),
+                    )
+                } finally {
+                    software.recycle()
+                }
+            }
+        } else {
+            Bitmap.createBitmap(
+                src,
+                0,
+                0,
+                minOf(frame.width, src.width),
+                minOf(frame.height, src.height),
+            )
+        }
+    VirtualScreen.Frame(copy, copy.width, copy.height, frame.sequence)
 }
     .getOrDefault(frame)
 
@@ -507,11 +670,8 @@ internal fun rememberTouchPulse(touch: TouchMark?): State<Float> {
     return pulse.asState()
 }
 
-private const val FreshTouchMs = 800L
+private const val FreshTouchMs = TouchMarkTimeline.FRESH_TOUCH_WINDOW_MS
 private const val TouchPulseMs = 420
-
-/** 滑动光效的默认时长（Claude 的滑动时长不随触摸一起给）。 */
-private const val SwipeEffectMs = 420
 
 private const val HandoffHoldMs = 450L
 

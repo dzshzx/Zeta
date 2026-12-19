@@ -3,9 +3,11 @@ package com.dzshzx.zeta.phone
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.ColorSpace
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.hardware.HardwareBuffer
 import android.media.Image
 import android.media.ImageReader
 import android.os.Handler
@@ -15,6 +17,7 @@ import android.util.Log
 import com.dzshzx.zeta.core.RootExec
 import com.dzshzx.zeta.core.exitsWithin
 import com.dzshzx.zeta.phone.tools.appProcess
+import java.util.ArrayDeque
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
@@ -45,6 +48,9 @@ interface AgentDisplay {
 
     fun sleep()
 
+    /** 通过辅助进程的 system 身份（IActivityTaskManager）把任务栈移到目标屏幕；不支持时返回 false。 */
+    fun moveTaskToDisplay(taskId: Int, targetDisplayId: Int): Boolean = false
+
     fun close()
 }
 
@@ -71,6 +77,21 @@ internal constructor(
     /** 给界面画的一帧。[bitmap] 可能比画面宽（行尾有对齐用的空白），只画左边 [width] 那一截。 */
     class Frame(val bitmap: Bitmap, val width: Int, val height: Int, val sequence: Long)
 
+    /** 实时帧订阅规格：[intervalMs] 为最短推帧间隔；[maxHeight] 为软件兜底时的降采样上限，0 表示原画质不降采样。 */
+    data class WatchSpec(val intervalMs: Long, val maxHeight: Int = 0)
+
+    private class HardwareSlot(
+        val image: Image,
+        val buffer: HardwareBuffer,
+        val bitmap: Bitmap,
+        val frame: Frame,
+    ) {
+        fun close() {
+            runCatching { buffer.close() }
+            runCatching { image.close() }
+        }
+    }
+
     @Volatile
     override var alive = true
         private set
@@ -83,6 +104,7 @@ internal constructor(
 
     private val lock = Any()
     private var latest: Image? = null
+    private val hardwareQueue = ArrayDeque<HardwareSlot>()
     private val _frames = MutableStateFlow<Frame?>(null)
     val frames: StateFlow<Frame?> = _frames
 
@@ -100,9 +122,9 @@ internal constructor(
     private val awakeWatchers = AtomicInteger()
     private var sleepWhenUnwatched = false
 
-    private val watchers = ConcurrentHashMap<Any, Long>()
-    private val pool = arrayOfNulls<Bitmap>(3)
-    private var poolIndex = 0
+    private val watchers = ConcurrentHashMap<Any, WatchSpec>()
+    private val softwarePool = arrayOfNulls<Bitmap>(SOFTWARE_POOL_SIZE)
+    private var softwarePoolIndex = 0
     private var sequence = 0L
     private var lastPublished = 0L
     private var publishPending = false
@@ -115,8 +137,20 @@ internal constructor(
         reader.setOnImageAvailableListener({ onImage() }, handler)
     }
 
+    private fun acquireLatestImageSafe(): Image? =
+        try {
+            reader.acquireLatestImage()
+        } catch (_: IllegalStateException) {
+            synchronized(lock) {
+                if (hardwareQueue.isNotEmpty()) hardwareQueue.removeFirst().close()
+            }
+            runCatching { reader.acquireLatestImage() }.getOrNull()
+        } catch (_: Throwable) {
+            null
+        }
+
     private fun onImage() {
-        val image = runCatching { reader.acquireLatestImage() }.getOrNull() ?: return
+        val image = acquireLatestImageSafe() ?: return
         synchronized(lock) {
             if (!alive) {
                 image.close()
@@ -131,8 +165,8 @@ internal constructor(
     }
 
     private fun schedulePublish() {
-        val interval = watchers.values.minOrNull() ?: return
-        val wait = lastPublished + interval - SystemClock.uptimeMillis()
+        val spec = aggregateWatchSpecs(watchers.values) ?: return
+        val wait = lastPublished + spec.intervalMs - SystemClock.uptimeMillis()
         if (wait <= 0) {
             handler.removeCallbacks(publishRunnable)
             publishPending = false
@@ -144,32 +178,93 @@ internal constructor(
     }
 
     private fun publish() {
-        if (watchers.isEmpty()) return
+        val spec = aggregateWatchSpecs(watchers.values) ?: return
         lastPublished = SystemClock.uptimeMillis()
         val frame =
             synchronized(lock) {
                 val image = latest
                 if (image == null) {
-                    snapshot?.let { _frames.value = it }
+                    val existing = hardwareQueue.peekLast()?.frame ?: snapshot
+                    if (existing != null) _frames.value = existing
                     return
                 }
-                val index = poolIndex
-                poolIndex = (poolIndex + 1) % pool.size
-                val bitmap = copy(image, pool[index]) ?: return
-                pool[index] = bitmap
-                Frame(bitmap, minOf(width, bitmap.width), bitmap.height, ++sequence)
+                tryPromoteHardwareLocked(image)
+                    ?: copySoftwarePoolLocked(image, spec.maxHeight)
+                    ?: return
             }
         _frames.value = frame
     }
 
+    private fun tryPromoteHardwareLocked(image: Image): Frame? {
+        val buffer = runCatching { image.hardwareBuffer }.getOrNull() ?: return null
+        val wrapped =
+            runCatching { Bitmap.wrapHardwareBuffer(buffer, SRGB) }.getOrNull()
+                ?: run {
+                    runCatching { buffer.close() }
+                    return null
+                }
+        latest = null
+        val frame =
+            Frame(wrapped, minOf(width, wrapped.width), minOf(height, wrapped.height), ++sequence)
+        hardwareQueue.addLast(HardwareSlot(image, buffer, wrapped, frame))
+        while (hardwareQueue.size > COOLDOWN_SLOTS) {
+            hardwareQueue.removeFirst().close()
+        }
+        return frame
+    }
+
+    private fun copySoftwarePoolLocked(image: Image, maxHeight: Int): Frame? {
+        val index = softwarePoolIndex
+        softwarePoolIndex = (softwarePoolIndex + 1) % softwarePool.size
+        val raw =
+            copyFromPlanes(image, if (maxHeight <= 0) softwarePool[index] else null) ?: return null
+        val shouldDownsample = maxHeight > 0 && raw.height > maxHeight
+        val bitmap =
+            if (shouldDownsample) {
+                downsampleSoftware(raw, maxHeight, softwarePool[index]).also {
+                    if (raw !== it) raw.recycle()
+                }
+            } else {
+                raw
+            }
+        softwarePool[index] = bitmap
+        val visibleW = if (shouldDownsample) bitmap.width else minOf(width, bitmap.width)
+        return Frame(bitmap, visibleW, bitmap.height, ++sequence)
+    }
+
+    private fun downsampleSoftware(raw: Bitmap, maxHeight: Int, reuse: Bitmap?): Bitmap {
+        val visibleW = minOf(width, raw.width)
+        val scale = (maxHeight.toFloat() / raw.height.toFloat()).coerceAtMost(1f)
+        val dstW = maxOf(1, (visibleW * scale).roundToInt())
+        val dstH = maxOf(1, (raw.height * scale).roundToInt())
+        val target =
+            reuse?.takeIf {
+                it.width == dstW && it.height == dstH && it.isMutable && !it.isRecycled
+            } ?: Bitmap.createBitmap(dstW, dstH, Bitmap.Config.ARGB_8888)
+        Canvas(target)
+            .drawBitmap(
+                raw,
+                Rect(0, 0, visibleW, raw.height),
+                Rect(0, 0, dstW, dstH),
+                Paint(Paint.FILTER_BITMAP_FLAG),
+            )
+        return target
+    }
+
+    private fun clearHardwareQueueLocked() {
+        while (hardwareQueue.isNotEmpty()) {
+            hardwareQueue.removeFirst().close()
+        }
+    }
+
     /**
-     * 要看实时画面：至少每 [intervalMs] 毫秒一帧（画面不变时不推）。返回的函数用来取消登记。 没人看的时候不做任何转换，也不占那几张 Bitmap。
+     * 要看实时画面：按 [spec] 聚合并推送实时帧（不重建 [ImageReader]，零闪黑）。返回的函数用来取消登记。 没人看的时候释放持帧队列与软件缓冲池。
      *
-     * [keepAwake]：看的期间要它醒着（全屏查看）。在休眠就唤醒，走的时候再让它睡回去； 期间到了闲置时间也推迟到走了再睡。缩略图不用：休眠时它显示休眠前那一帧就够了。
+     * [keepAwake]：看的期间要它醒着（全屏查看、录屏）。在休眠就唤醒，走的时候再让它睡回去； 期间到了闲置时间也推迟到走了再睡。缩略图不用：休眠时它显示休眠前那一帧就够了。
      */
-    fun watch(intervalMs: Long, keepAwake: Boolean = false): () -> Unit {
+    fun watch(spec: WatchSpec, keepAwake: Boolean = false): () -> Unit {
         val key = Any()
-        watchers[key] = intervalMs
+        watchers[key] = spec.copy(intervalMs = spec.intervalMs.coerceAtLeast(1L))
         if (keepAwake && awakeWatchers.incrementAndGet() == 1) wakeForWatchers()
         handler.post {
             lastPublished = 0
@@ -177,6 +272,9 @@ internal constructor(
         }
         return { unwatch(key, keepAwake) }
     }
+
+    fun watch(intervalMs: Long, keepAwake: Boolean = false): () -> Unit =
+        watch(WatchSpec(intervalMs), keepAwake)
 
     private fun wakeForWatchers() = offMain {
         if (awakeWatchers.get() > 0 && _asleep.value && wakeLocked(waitFrame = false))
@@ -191,7 +289,12 @@ internal constructor(
         if (watchers.isEmpty())
             handler.post {
                 if (watchers.isEmpty()) {
-                    synchronized(lock) { pool.fill(null) }
+                    handler.removeCallbacks(publishRunnable)
+                    publishPending = false
+                    synchronized(lock) {
+                        clearHardwareQueueLocked()
+                        softwarePool.fill(null)
+                    }
                     _frames.value = null
                 }
             }
@@ -216,18 +319,28 @@ internal constructor(
     private fun sleepLocked() {
         sleepWhenUnwatched = false
         if (!alive || _asleep.value) return
-        val small = synchronized(lock) { latest?.let { shrink(it) } }
-        if (command("sleep") != VdHelper.ASLEEP) return
+        val small = synchronized(lock) { captureSoftwareLocked()?.let(::shrinkBitmap) }
+        if (command("sleep") != VdHelper.ASLEEP) {
+            small?.recycle()
+            return
+        }
         _asleep.value = true
         synchronized(lock) {
             snapshot = small?.let { Frame(it, it.width, it.height, ++sequence) }
             latest?.close()
             latest = null
-            pool.fill(null)
+            clearHardwareQueueLocked()
+            softwarePool.fill(null)
         }
         handler.post { publish() }
         onAsleep?.invoke()
     }
+
+    override fun moveTaskToDisplay(taskId: Int, targetDisplayId: Int): Boolean =
+        synchronized(commandLock) {
+            if (!alive) return false
+            command("move $taskId $targetDisplayId") == VdHelper.MOVED
+        }
 
     /** 唤醒并等到新的一帧（最多约 [WAKE_TIMEOUT_MS]），好让紧接着的截图是当前画面。本来就醒着时立即返回。 返回是否醒着。不要在界面线程上调用。 */
     override fun wake(): Boolean =
@@ -273,12 +386,16 @@ internal constructor(
 
     private fun onReply(line: String) {
         if (line.startsWith(VdHelper.ERROR)) Log.w(TAG, "display $displayId: $line")
-        if (line == VdHelper.ASLEEP || line == VdHelper.AWAKE || line.startsWith(VdHelper.ERROR))
+        if (
+            line == VdHelper.ASLEEP ||
+                line == VdHelper.AWAKE ||
+                line == VdHelper.MOVED ||
+                line.startsWith(VdHelper.ERROR)
+        )
             replies.offer(line)
     }
 
-    private fun shrink(image: Image): Bitmap? {
-        val raw = copy(image, null) ?: return null
+    private fun shrinkBitmap(raw: Bitmap): Bitmap {
         val visible = minOf(width, raw.width)
         val scale = minOf(1f, SNAPSHOT_EDGE / maxOf(visible, raw.height).toFloat())
         val small =
@@ -298,17 +415,51 @@ internal constructor(
         return small
     }
 
-    /** 最近一帧的截图（正好是画面大小）。还没有画面、或在休眠时返回 null。 */
+    /** 最近一帧的截图（正好是画面大小）。还没有画面、或在休眠时返回 null。低频路径走 wrap -> copy(ARGB_8888, false)。 */
     fun capture(): Bitmap? =
         synchronized(lock) {
-            val image = latest ?: return null
-            val raw = copy(image, null) ?: return null
+            val raw = captureSoftwareLocked() ?: return null
             if (raw.width == width && raw.height == height) raw
-            else Bitmap.createBitmap(raw, 0, 0, minOf(width, raw.width), raw.height)
+            else {
+                try {
+                    Bitmap.createBitmap(
+                        raw,
+                        0,
+                        0,
+                        minOf(width, raw.width),
+                        minOf(height, raw.height),
+                    )
+                } finally {
+                    raw.recycle()
+                }
+            }
         }
 
+    private fun captureSoftwareLocked(): Bitmap? {
+        latest?.let { image ->
+            return copySoftware(image)
+        }
+        val held = hardwareQueue.peekLast() ?: return null
+        return runCatching { held.bitmap.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull()
+    }
+
+    private fun copySoftware(image: Image): Bitmap? {
+        val fromHardware = runCatching {
+            image.hardwareBuffer?.use { hb ->
+                val wrapped = Bitmap.wrapHardwareBuffer(hb, SRGB) ?: return@use null
+                try {
+                    wrapped.copy(Bitmap.Config.ARGB_8888, false)
+                } finally {
+                    wrapped.recycle()
+                }
+            }
+        }
+            .getOrNull()
+        return fromHardware ?: copyFromPlanes(image, null)
+    }
+
     /** 把一帧拷进 Bitmap（尽量重用 [reuse]）。行跨距可能比画面宽：按跨距建图，画的时候裁掉。 */
-    private fun copy(image: Image, reuse: Bitmap?): Bitmap? = runCatching {
+    private fun copyFromPlanes(image: Image, reuse: Bitmap?): Bitmap? = runCatching {
         val plane = image.planes.firstOrNull() ?: return null
         val buffer = plane.buffer ?: return null
         val pixelStride = plane.pixelStride
@@ -320,8 +471,9 @@ internal constructor(
         val rows = minOf(height, buffer.remaining() / rowStride)
         if (rows <= 0) return null
         val bitmap =
-            reuse?.takeIf { it.width == paddedWidth && it.height == rows && it.isMutable }
-                ?: Bitmap.createBitmap(paddedWidth, rows, Bitmap.Config.ARGB_8888)
+            reuse?.takeIf {
+                it.width == paddedWidth && it.height == rows && it.isMutable && !it.isRecycled
+            } ?: Bitmap.createBitmap(paddedWidth, rows, Bitmap.Config.ARGB_8888)
         buffer.limit(buffer.position() + rowStride * rows)
         bitmap.copyPixelsFromBuffer(buffer)
         bitmap
@@ -348,8 +500,9 @@ internal constructor(
             synchronized(lock) {
                 latest?.close()
                 latest = null
+                clearHardwareQueueLocked()
                 snapshot = null
-                pool.fill(null)
+                softwarePool.fill(null)
             }
             watchers.clear()
             _frames.value = null
@@ -414,6 +567,23 @@ internal constructor(
 
         private const val SNAPSHOT_EDGE = 640f
 
+        internal const val MAX_IMAGES = 5
+
+        /** 当前显示帧 + 2 帧冷却队列，保证 GPU 采样期间缓冲不被生产端覆写，同时留出采集余量。 */
+        internal const val COOLDOWN_SLOTS = 3
+
+        private const val SOFTWARE_POOL_SIZE = 4
+
+        private val SRGB = ColorSpace.get(ColorSpace.Named.SRGB)
+
+        /** 聚合多个实时观察者：取最短间隔；只要任一观察者要求全画质（maxHeight <= 0），整体保持全画质不降采样。 */
+        internal fun aggregateWatchSpecs(specs: Collection<WatchSpec>): WatchSpec? {
+            if (specs.isEmpty()) return null
+            val minInterval = specs.minOf { it.intervalMs }.coerceAtLeast(1L)
+            val maxHeight = if (specs.any { it.maxHeight <= 0 }) 0 else specs.maxOf { it.maxHeight }
+            return WatchSpec(minInterval, maxHeight)
+        }
+
         /**
          * 建一块 [width]×[height]、[dpi] 的后台屏幕。失败时抛出异常，message 是给人看的原因。 要 root；会阻塞一两秒（启动 su 和
          * app_process）。
@@ -421,7 +591,19 @@ internal constructor(
         fun create(context: Context, width: Int, height: Int, dpi: Int): VirtualScreen {
             val worker = HandlerThread("zeta-background-frames").apply { start() }
             val handler = Handler(worker.looper)
-            val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3)
+            // 纯 GPU 采样用法，严禁混加 USAGE_CPU_READ_OFTEN 以保护 Adreno UBWC 压缩带宽
+            val reader = runCatching {
+                ImageReader.newInstance(
+                    width,
+                    height,
+                    PixelFormat.RGBA_8888,
+                    MAX_IMAGES,
+                    HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE,
+                )
+            }
+                .getOrElse {
+                    ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, MAX_IMAGES)
+                }
             val token = VdSurfaceProvider.register(reader.surface)
             var process: Process? = null
             try {

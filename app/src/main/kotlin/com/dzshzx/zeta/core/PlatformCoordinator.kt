@@ -44,6 +44,7 @@ internal constructor(
             phoneHostProvider = { phoneHost },
             bridgeProvider = bridgeProvider,
             coordinator = focusCoordinator,
+            scheduleNameProvider = ::unattendedName,
         )
 
     internal val turnEvents: TurnEvents = turnEventsOverride ?: alerts

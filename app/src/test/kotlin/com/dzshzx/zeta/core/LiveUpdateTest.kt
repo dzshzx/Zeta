@@ -15,12 +15,77 @@ class LiveUpdateTest {
 
     @Test
     fun statusText() {
-        val status = LiveUpdate.status("s1", "", Step("运行 ls", StepKind.TOOL), 42)
+        val status =
+            LiveUpdate.status(
+                key = "s1",
+                modelLabel = "Claude Sonnet 4.5",
+                harness = Harnesses.CLAUDE,
+                step = Step("运行 ls", StepKind.TOOL),
+                startedAt = 42,
+            )
         assertEquals("s1", status.key)
-        assertEquals("新对话", status.title)
+        assertEquals("Claude Sonnet 4.5", status.title)
         assertEquals("运行 ls", status.text)
         assertEquals("执行中", status.short)
         assertEquals(42L, status.startedAt)
+
+        val multi =
+            LiveUpdate.status(
+                key = "s1",
+                modelLabel = "Claude Sonnet 4.5",
+                step = Step("运行 ls", StepKind.TOOL),
+                startedAt = 42,
+                runningCount = 3,
+            )
+        assertEquals("3 个任务运行中", multi.title)
+        assertEquals("运行 ls", multi.text)
+    }
+
+    @Test
+    fun resolveRunTitleFollowsFourTierHierarchyAndSafeTruncates() {
+        assertEquals(
+            "每日早报",
+            LiveUpdate.resolveRunTitle(
+                scheduleName = "每日早报",
+                modelLabel = "Claude Sonnet 4.5",
+                harness = Harnesses.CLAUDE,
+            ),
+        )
+        assertEquals(
+            "Opus 4.6",
+            LiveUpdate.resolveRunTitle(
+                scheduleName = null,
+                modelLabel = "Opus 4.6",
+                harness = Harnesses.CLAUDE,
+            ),
+        )
+        assertEquals(
+            "Claude",
+            LiveUpdate.resolveRunTitle(
+                scheduleName = null,
+                modelLabel = "",
+                harness = Harnesses.CLAUDE,
+            ),
+        )
+        assertEquals(
+            "Zeta",
+            LiveUpdate.resolveRunTitle(
+                scheduleName = null,
+                modelLabel = "",
+                harness = "",
+            ),
+        )
+
+        val longEmoji = "🚀".repeat(30)
+        val truncated = LiveUpdate.safeTruncate(longEmoji, LiveUpdate.MAX_TITLE_CHARS)
+        assertEquals(LiveUpdate.MAX_TITLE_CHARS, truncated.codePointCount(0, truncated.length))
+        assertTrue(truncated.endsWith("…"))
+
+        assertEquals(
+            "claude-sonnet-4-5",
+            LiveUpdate.compactModelLabel("", reportedModel = "claude-sonnet-4-5-20250929"),
+        )
+        assertEquals("", LiveUpdate.compactModelLabel("default", reportedModel = "default"))
     }
 
     @Test

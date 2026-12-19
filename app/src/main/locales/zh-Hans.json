@@ -2888,6 +2888,15 @@
       }
     }
   },
+  "coreLiveRunningTasks": "{count} 个任务运行中",
+  "@coreLiveRunningTasks": {
+    "description": "超级岛与实时通知在多任务并行时的主标题。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "coreStatusStopAll": "全部停止",
   "@coreStatusStopAll": {
     "description": "常驻通知上的按钮：停止所有在跑的对话。"
@@ -9586,6 +9595,14 @@
   "overlayEdgePeekLabel": "助手任务进行中，点按展开",
   "@overlayEdgePeekLabel": {
     "description": "贴边半隐光刃耳标的无障碍说明。"
+  },
+  "overlayOpenScreen": "打开画面",
+  "@overlayOpenScreen": {
+    "description": "结果卡片在虚拟屏存活时的主按钮：将后台屏幕上的应用移到主屏并关闭卡片。"
+  },
+  "overlayRestoreTopCapsule": "恢复顶部胶囊",
+  "@overlayRestoreTopCapsule": {
+    "description": "侧边展开控制面板上的按钮：将胶囊恢复到屏幕顶部正中。"
   },
   "markdownCode": "代码",
   "@markdownCode": {

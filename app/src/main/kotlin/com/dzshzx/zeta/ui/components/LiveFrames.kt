@@ -15,19 +15,24 @@ import androidx.lifecycle.compose.currentStateAsState
 import com.dzshzx.zeta.phone.VirtualScreen
 import kotlin.math.roundToInt
 
-internal enum class FrameRate(val intervalMs: Long) {
-    Thumbnail(500),
-    Live(50),
+internal enum class FrameRate(val intervalMs: Long, val maxHeight: Int = 0) {
+    /** 200ms / 5fps，对齐小米 15 档 ARR，软件兜底时降采样至 640px。 */
+    Thumbnail(intervalMs = 200L, maxHeight = 640),
+    /** 33ms / 30fps 全画质展开预览。 */
+    Live(intervalMs = 33L, maxHeight = 0);
+
+    fun toWatchSpec(): VirtualScreen.WatchSpec = VirtualScreen.WatchSpec(intervalMs, maxHeight)
 }
 
 internal const val AsleepFrameAlpha = 0.45f
+internal const val PausedAsleepFrameAlpha = 0.76f
 
 @Composable
 internal fun LiveFrames(screen: VirtualScreen, rate: FrameRate, keepAwake: Boolean = false) {
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val active = LocalIndicatorsActive.current && lifecycle.isAtLeast(Lifecycle.State.STARTED)
     DisposableEffect(screen, rate, keepAwake, active) {
-        val stop = if (active && screen.alive) screen.watch(rate.intervalMs, keepAwake) else null
+        val stop = if (active && screen.alive) screen.watch(rate.toWatchSpec(), keepAwake) else null
         onDispose { stop?.invoke() }
     }
 }

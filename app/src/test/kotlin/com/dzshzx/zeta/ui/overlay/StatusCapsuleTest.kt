@@ -64,7 +64,7 @@ class StatusCapsuleTest : ComposeUiTest() {
     }
 
     @Test
-    fun stageWithFrameHasSingleResumeEntry() {
+    fun stageWithFrameShowsHighlightedResumeWhenHeldAndTakeOverWhenRunning() {
         Fixtures.readyRuntime(app)
         val worker = HandlerThread("capsule-test-screen").apply { start() }
         val reader = ImageReader.newInstance(320, 640, PixelFormat.RGBA_8888, 2)
@@ -85,7 +85,7 @@ class StatusCapsuleTest : ComposeUiTest() {
             compose.setContent {
                 ZetaTheme { StatusCapsule(state, NoCapsuleControls) }
             }
-            entries(Strings.overlayResume()).assertCountEquals(1)
+            compose.onNodeWithText(Strings.overlayResume()).assertExists()
             entries(Strings.overlayTakeOver()).assertCountEquals(0)
             entries(Strings.overlayFullscreen()).assertCountEquals(1)
 
@@ -98,8 +98,9 @@ class StatusCapsuleTest : ComposeUiTest() {
                         screen = screen,
                     )
             }
+            compose.onNodeWithText(Strings.overlayResume()).assertExists()
             entries(Strings.overlayHandBack()).assertCountEquals(1)
-            entries(Strings.overlayResume()).assertCountEquals(0)
+            compose.onNodeWithText("相册 · ${Strings.overlayPhaseControlling()}").assertExists()
 
             compose.runOnUiThread {
                 state.focus =
@@ -111,6 +112,7 @@ class StatusCapsuleTest : ComposeUiTest() {
                     )
             }
             entries(Strings.overlayTakeOver()).assertCountEquals(1)
+            compose.onNodeWithText("相册 · ${Strings.overlayStageCanvas()}").assertExists()
 
             compose.runOnUiThread {
                 state.focus =
@@ -131,7 +133,7 @@ class StatusCapsuleTest : ComposeUiTest() {
     }
 
     @Test
-    fun stageControlsShowAppNameWithoutDuplicatePhaseLabel() {
+    fun stageControlsShowAppNameWithCanvasOrControllingSuffix() {
         Fixtures.readyRuntime(app)
         val worker = HandlerThread("capsule-stage-label").apply { start() }
         val reader = ImageReader.newInstance(320, 640, PixelFormat.RGBA_8888, 2)
@@ -151,13 +153,50 @@ class StatusCapsuleTest : ComposeUiTest() {
             }
         try {
             compose.setContent { ZetaTheme { StatusCapsule(state, NoCapsuleControls) } }
-            compose.onAllNodesWithText("相册").assertCountEquals(2)
+            compose.onNodeWithText("相册 · ${Strings.overlayStageCanvas()}").assertExists()
             compose.onAllNodesWithText("相册 · 已暂停，等待继续").assertCountEquals(0)
             compose.onAllNodesWithText("已暂停，等待继续").assertCountEquals(0)
         } finally {
             reader.close()
             worker.quitSafely()
         }
+    }
+
+    @Test
+    fun sideExpandedShowsRestoreTopCapsuleButtonAndTouchTimelineCapsAtFour() {
+        Fixtures.readyRuntime(app)
+        var restored = 0
+        val controls =
+            object : CapsuleControls by NoCapsuleControls {
+                override fun restoreHome() {
+                    restored++
+                }
+            }
+        val state =
+            CapsuleState().apply {
+                focus = FakeOverlayFocus(OverlayPhase.RUNNING, step = "正在思考", thought = "")
+                spot = CapsuleSpot.docked(1f, 0.3f)
+                shown = true
+                expanded = true
+            }
+        compose.setContent { ZetaTheme { StatusCapsule(state, controls) } }
+        compose.onNodeWithContentDescription(Strings.overlayRestoreTopCapsule()).performClick()
+        assertEquals(1, restored)
+
+        // 验证并发触点队列上限为 4 且自动清理过期项
+        val t0 = 10_000L
+        var queue = emptyList<TouchMark>()
+        repeat(6) { i ->
+            queue =
+                TouchMarkTimeline.append(
+                    queue,
+                    TouchMark(onAgentDisplay = true, x = i * 0.1f, y = 0.5f, at = t0 + i * 20L),
+                    nowUptimeMs = t0 + i * 20L,
+                )
+        }
+        assertEquals(TouchMarkTimeline.MAX_CONCURRENT_MARKS, queue.size)
+        assertEquals(0.2f, queue.first().x, 0.001f)
+        assertTrue(TouchMarkTimeline.prune(queue, nowUptimeMs = t0 + 2_000L).isEmpty())
     }
 
     private fun entries(label: String) =
@@ -730,7 +769,7 @@ private object NoCapsuleControls : CapsuleControls {
 
     override fun onDrag(dx: Float, dy: Float) = Unit
 
-    override fun onDragEnd(velocityX: Float) = Unit
+    override fun onDragEnd(velocityX: Float, velocityY: Float) = Unit
 
     override fun moveTo(spot: CapsuleSpot) = Unit
 

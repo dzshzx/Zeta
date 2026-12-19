@@ -498,19 +498,13 @@ class AgentService : Service() {
         lockRefresh: Boolean = false,
     ): Notification {
         val privacy = LockPrivacy.running()
-        val fullText =
-            if (live.runningCount > 1) {
-                "${live.text} · ${Strings.coreStatusRunningCount(live.runningCount)}"
-            } else {
-                live.text
-            }
         val shownTitle = if (locked) privacy.title else live.title
-        val shownText = if (locked) privacy.text else fullText
+        val shownText = if (locked) privacy.text else live.text
         val island =
             if (locked) {
                 FocusParam.redacted(privacy.title, privacy.text, float = false)
             } else {
-                FocusParam.of(live, fullText)
+                FocusParam.of(live, live.text)
             }
         return focusNotification(
             key = live.key,

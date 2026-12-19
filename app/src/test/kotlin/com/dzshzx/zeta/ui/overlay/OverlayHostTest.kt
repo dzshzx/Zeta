@@ -594,7 +594,7 @@ class OverlayHostTest : ComposeUiTest(motionScale = 1f) {
     }
 
     @Test
-    fun edgePeekToggleClearsExclusionAndExpandsWindow() {
+    fun edgePeekToggleOpensSideMiniFirstThenExpandsOnSecondTap() {
         callPhone()
         controls().moveTo(CapsuleSpot.edgePeek(1f, 0.25f))
         settleMotion()
@@ -603,11 +603,21 @@ class OverlayHostTest : ComposeUiTest(motionScale = 1f) {
         controls().reportEdgePeekRect(0, 0, 40, 120)
         idle(16)
 
+        // U6=A：轻点耳标先弹 SideMini 并清空排除区，再点一次才展开完整面板
         controls().toggle()
-        idle(16)
-        advanceUi(16)
-        assertTrue("展开后应清空系统手势排除区", peekView.systemGestureExclusionRects.isEmpty())
-        assertTrue("展开后窗口宽度应立即离开 EdgePeek", params().width > peekW)
+        settleMotion()
+        val sideMiniW = params().width
+        assertTrue("离开 EdgePeek 后应清空系统手势排除区", peekView.systemGestureExclusionRects.isEmpty())
+        assertTrue("首次轻点耳标应先弹为 SideMini：sideMini=$sideMiniW peek=$peekW", sideMiniW > peekW)
+        assertTrue("SideMini 仍保持停靠收起标记", OverlayBridge.capsuleDocked)
+
+        controls().toggle()
+        settleMotion()
+        assertTrue(
+            "二次轻点 SideMini 应展开完整面板：${params().width} vs $sideMiniW",
+            params().width > sideMiniW,
+        )
+        assertFalse("展开后不再是停靠态", OverlayBridge.capsuleDocked)
 
         controls().collapse()
         settleMotion()
@@ -962,6 +972,98 @@ class OverlayHostTest : ComposeUiTest(motionScale = 1f) {
         controls().onDragEnd(0f)
         settleMotion()
         assertEquals("未起拖不应持久化位置", "", runtime.settings.capsuleSpot)
+    }
+
+    @Test
+    fun newTaskAutoDemotesLingeringEdgePeekToSideMini() {
+        callPhone()
+        controls().moveTo(CapsuleSpot.edgePeek(1f, 0.25f))
+        settleMotion()
+        val peekW = params().width
+        assertTrue(CapsuleSpot.decode(runtime.settings.capsuleSpot).isEdgePeek)
+
+        stopClient()
+        animate()
+        idle(1_100)
+        assertEquals(emptyList<View>(), capsuleWindows())
+
+        // 新任务到来时，残留的 EdgePeek 自动降级为可见的 SideMini
+        callPhone()
+        settleMotion()
+        assertTrue(
+            "新任务启动应将残留 EdgePeek 自动降级为 SideMini：now=${params().width} peek=$peekW",
+            params().width > peekW,
+        )
+        assertTrue(CapsuleSpot.decode(runtime.settings.capsuleSpot).isSideMini)
+
+        controls().moveTo(CapsuleSpot.Home)
+        settleMotion()
+    }
+
+    @Test
+    fun sideExpandedRestoreHomeCollapsesAndReturnsToTopCenter() {
+        callPhone()
+        controls().moveTo(CapsuleSpot.docked(1f, 0.35f))
+        settleMotion()
+        assertTrue(params().x > 0)
+
+        controls().toggle()
+        settleMotion()
+        assertFalse(OverlayBridge.capsuleDocked)
+
+        controls().restoreHome()
+        settleMotion()
+        assertEquals("恢复顶部胶囊后应回到顶中 x=0", 0, params().x)
+        assertFalse(OverlayBridge.capsuleDocked)
+        assertEquals("", runtime.settings.capsuleSpot)
+    }
+
+    @Test
+    fun edgePeekExclusionHeightIsClampedToAtMost200Dp() {
+        callPhone()
+        controls().moveTo(CapsuleSpot.edgePeek(1f, 0.25f))
+        settleMotion()
+        val density = app.resources.displayMetrics.density
+        val maxPx = (CapsulePlacement.MAX_SIDE_EXCLUSION_DP * density).roundToInt()
+        controls().reportEdgePeekRect(0, 100, 40, 100 + maxPx + 400)
+        idle(16)
+        val rects = capsuleWindows().single().systemGestureExclusionRects
+        assertEquals(1, rects.size)
+        assertTrue(
+            "侧边手势排除区高度应被限制在 <=200dp(${maxPx}px)：actual=${rects.single().height()}",
+            rects.single().height() <= maxPx,
+        )
+
+        controls().moveTo(CapsuleSpot.Home)
+        settleMotion()
+    }
+
+    @Test
+    fun imeAvoidanceUsesSpringWhenAnimatorsEnabled() {
+        callPhone()
+        controls().moveTo(CapsuleSpot(0.3f, 1f))
+        settleMotion()
+        val bottomY = params().y
+        val setDurationScale =
+            ValueAnimator::class.java.getMethod("setDurationScale", Float::class.javaPrimitiveType)
+        setDurationScale.invoke(null, 1f)
+        try {
+            val targetImeTop = bottomY - 120
+            OverlayBridge.imeTop.value = targetImeTop
+            idle(16)
+            assertTrue("键盘避让启动后应开始向目标平滑上移", params().y <= bottomY)
+            repeat(12) { idle(20) }
+            assertTrue(
+                "140ms 弹簧落定后应让到键盘上方：y=${params().y} h=${params().height} ime=$targetImeTop",
+                params().y + params().height <= targetImeTop,
+            )
+        } finally {
+            setDurationScale.invoke(null, 0f)
+            OverlayBridge.imeTop.value = null
+            idle()
+            controls().moveTo(CapsuleSpot.Home)
+            settleMotion()
+        }
     }
 
     private fun controls() = OverlayHost.controls

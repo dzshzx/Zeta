@@ -2,6 +2,7 @@ package com.dzshzx.zeta.core
 
 import android.app.Application
 import android.app.Notification
+import android.graphics.Rect
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
@@ -9,8 +10,10 @@ import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.schedule.RunReport
 import com.dzshzx.zeta.core.schedule.UnattendedRun
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
+import com.dzshzx.zeta.phone.OverlayBridge
 import com.dzshzx.zeta.phone.OverlayPhase
 import com.dzshzx.zeta.phone.PhoneTools
+import com.dzshzx.zeta.phone.ZetaAccessibilityService
 import com.dzshzx.zeta.ui.Fixtures
 import java.time.Duration
 import kotlinx.serialization.json.JsonObject
@@ -229,7 +232,18 @@ class TurnAlertsTest {
         other.core { it.copy(busy = true) }
         rt.platform.alerts.sync()
         assertEquals("全应用最多 1 条", 1, allNotifications().size)
-        assertTrue(text(statusNotification())!!.contains("2 个对话进行中"))
+        val multiNotice = statusNotification()!!
+        assertTrue(
+            "U7a=B：多任务主标题显示 N 个任务运行中",
+            multiNotice.extras
+                .getCharSequence(Notification.EXTRA_TITLE)
+                .toString()
+                .contains("2 个任务运行中"),
+        )
+        assertFalse(
+            "U7a=B：正文不再重复拼接人数后缀",
+            text(multiNotice)!!.contains("2 个对话进行中"),
+        )
 
         other.ask(bash("multi-r1"))
         assertEquals("等确认优先于进行中", "需要你确认：列出文件", text(statusNotification()))
@@ -671,5 +685,117 @@ class TurnAlertsTest {
         assertTrue(statusNotification()!!.extras.containsKey(FocusParam.EXTRA))
         val remoteLock = ShadowPowerManager.getLatestWakeLock()
         assertTrue("远程对话不得持有唤醒锁", remoteLock == null || !remoteLock.isHeld)
+    }
+
+    @Test
+    fun finishBarrierCancelsLingerOnResultCardAndDismissRestoresConcurrentIsland() {
+        val (rt, _) = newRuntime()
+        rt.conversations.foreground = false
+        val serviceField =
+            ZetaAccessibilityService::class.java.getDeclaredField("instance").apply {
+                isAccessible = true
+            }
+        serviceField.set(null, Robolectric.buildService(ZetaAccessibilityService::class.java).get())
+        try {
+            val chat = rt.conversations.current
+            val other = conversation(rt.conversations, "后台编译任务")
+            other.core { it.copy(busy = true, reportedModel = "claude-opus-4-6") }
+            rt.conversations.park(other)
+
+            chat.core { it.copy(busy = true, reportedModel = "claude-sonnet-4-5") }
+            chat.usePhone()
+            OverlayBridge.capsuleBounds = Rect(0, 0, 200, 80)
+            OverlayBridge.capsuleDocked = false
+
+            chat.applyHubTurnEnding("已完成")
+            chat.applyHubTurnFinished(stopped = false, text = "已完成", answer = "处理完成")
+
+            val card = rt.platform.alerts.resultCard
+            assertNotNull("用过手机结束后应弹出 ResultCard", card)
+            assertNull("ResultCard 命中时应立即撤掉 2s ending 停留", rt.platform.alerts.overlayFocus)
+            assertNull(
+                "ResultCard 展示期间并发 Progress 不得闪现上岛",
+                statusNotification()?.extras?.getString(FocusParam.EXTRA),
+            )
+
+            OverlayBridge.capsuleBounds = null
+            rt.platform.alerts.dismissResultCard(card!!)
+            val restored = statusNotification()!!
+            assertNotNull(
+                "关闭 ResultCard 末尾应立即 sync 恢复并发超级岛",
+                restored.extras.getString(FocusParam.EXTRA),
+            )
+            assertTrue(
+                restored.extras
+                    .getCharSequence(Notification.EXTRA_TITLE)
+                    .toString()
+                    .contains("claude-opus-4-6"),
+            )
+        } finally {
+            OverlayBridge.capsuleBounds = null
+            OverlayBridge.capsuleDocked = false
+            serviceField.set(null, null)
+        }
+    }
+
+    @Test
+    fun releaseGuiReboundsSuperIslandAndStillOffersResultCardAtTurnEnd() {
+        val (rt, _) = newRuntime()
+        rt.conversations.foreground = false
+        val serviceField =
+            ZetaAccessibilityService::class.java.getDeclaredField("instance").apply {
+                isAccessible = true
+            }
+        serviceField.set(null, Robolectric.buildService(ZetaAccessibilityService::class.java).get())
+        try {
+            val chat = rt.conversations.current
+            chat.core { it.copy(busy = true, reportedModel = "claude-sonnet-4-5") }
+            chat.usePhone()
+            assertTrue(chat.phone.engagedThisTurn)
+            assertTrue(chat.phone.usedPhoneInTurn)
+            OverlayBridge.capsuleBounds = Rect(0, 0, 200, 80)
+            OverlayBridge.capsuleDocked = false
+            rt.platform.alerts.sync()
+            assertNull(
+                "胶囊展示期间不重复上超级岛",
+                statusNotification()?.extras?.getString(FocusParam.EXTRA),
+            )
+
+            // 1. release_gui 释放胶囊，保留 usedPhoneInTurn
+            chat.phone.releaseGui(closeBackground = false)
+            idle()
+            assertFalse("release_gui 应清掉 engagedThisTurn", chat.phone.engagedThisTurn)
+            assertTrue("release_gui 应保留 usedPhoneInTurn", chat.phone.usedPhoneInTurn)
+            assertNull("release_gui 后胶囊焦点应清空", rt.platform.alerts.overlayFocus)
+
+            // 2. 胶囊退场边沿触发 sync，U7c=B 超级岛自然回弹显示「模型名 · 思考中」
+            OverlayBridge.capsuleBounds = null
+            rt.platform.alerts.activityChanged()
+            val rebounded = statusNotification()!!
+            assertNotNull(
+                "U7c=B：release_gui 后后台纯文本思考应回弹超级岛",
+                rebounded.extras.getString(FocusParam.EXTRA),
+            )
+            assertTrue(
+                rebounded.extras
+                    .getCharSequence(Notification.EXTRA_TITLE)
+                    .toString()
+                    .contains("claude-sonnet-4-5"),
+            )
+            assertEquals("正在思考", text(rebounded))
+
+            // 3. 回合结束：因保留了 usedPhoneInTurn，仍弹出 ResultCard 并清零 usedPhoneInTurn
+            chat.applyHubTurnEnding("已完成")
+            chat.applyHubTurnFinished(stopped = false, text = "已完成", answer = "已经完成分析")
+            assertNotNull(
+                "release_gui 后回合结束仍应基于 usedPhoneInTurn 弹出 ResultCard",
+                rt.platform.alerts.resultCard,
+            )
+            assertFalse("onTurnEnded 后 usedPhoneInTurn 应归零", chat.phone.usedPhoneInTurn)
+        } finally {
+            OverlayBridge.capsuleBounds = null
+            OverlayBridge.capsuleDocked = false
+            serviceField.set(null, null)
+        }
     }
 }

@@ -94,6 +94,10 @@ internal class AgentDisplaySlot(
     private val createDisplay: () -> AgentDisplay = { defaultAgentDisplay(context) },
     private val audioProvider: () -> AudioFocusGuard = { AudioFocusGuard.of(context) },
     private val idleSleepMsProvider: () -> Long = { TestTimer.AgentDisplayIdle.ms(IDLE_SLEEP_MS) },
+    private val resolveAppLabel: (String) -> String = { pkg -> defaultAppLabel(context, pkg) },
+    private val mainForegroundProvider: () -> String? = {
+        ZetaAccessibilityService.instance?.topApp(Display.DEFAULT_DISPLAY)
+    },
 ) {
     private var uiDisplay by mutableStateOf<AgentDisplay?>(null)
 
@@ -165,8 +169,15 @@ internal class AgentDisplaySlot(
             throw IllegalStateException("这个会话已经结束")
         }
         created.onGone = { onGone(created) }
-        created.onAsleep = { audio.screenGone(created.displayId) }
-        created.beforeWake = { muteApps(created) }
+        created.onAsleep = {
+            audio.unregisterVirtualDisplay(created.displayId)
+            audio.screenGone(created.displayId)
+        }
+        created.beforeWake = {
+            registerVirtualTracking(created)
+            muteApps(created)
+        }
+        registerVirtualTracking(created)
         current = created
         main.post {
             uiDisplay = created
@@ -174,6 +185,15 @@ internal class AgentDisplaySlot(
             onChanged()
         }
         return created
+    }
+
+    private fun registerVirtualTracking(screen: AgentDisplay) {
+        audio.registerVirtualDisplay(screen.displayId, mainForegroundProvider) { pkg ->
+            if (current !== screen || !screen.alive || screen.asleep.value)
+                return@registerVirtualDisplay
+            val label = resolveAppLabel(pkg)
+            if (label.isNotBlank()) opened(screen, label)
+        }
     }
 
     /** 在 [screen] 上打开了应用 [label]（界面上显示）。 */
@@ -188,6 +208,7 @@ internal class AgentDisplaySlot(
     private fun onGone(screen: AgentDisplay) {
         if (current !== screen) return
         current = null
+        audio.unregisterVirtualDisplay(screen.displayId)
         audio.screenGone(screen.displayId)
         cleared(screen)
     }
@@ -197,6 +218,7 @@ internal class AgentDisplaySlot(
         val screen = current ?: return
         current = null
         screen.close()
+        audio.unregisterVirtualDisplay(screen.displayId)
         audio.screenGone(screen.displayId)
         cleared(screen)
     }
@@ -283,5 +305,13 @@ internal class AgentDisplaySlot(
         private const val WAKE_SETTLE_MS = 200L
 
         const val WOKE_NOTE = "后台屏幕刚从休眠中唤醒（应用和页面都还在）"
+
+        private fun defaultAppLabel(context: Context, packageName: String): String =
+            runCatching {
+                val pm = context.packageManager
+                pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
+            }
+                .getOrNull()
+                ?.takeIf { it.isNotBlank() } ?: packageName
     }
 }

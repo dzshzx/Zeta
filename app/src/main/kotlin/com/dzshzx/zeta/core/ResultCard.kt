@@ -30,9 +30,20 @@ internal constructor(
     val failed: Boolean
         get() = outcome.value.failed
 
+    /** 本轮对话是否仍有存活的后台虚拟屏（可观察状态，驱动结果卡片底部「打开画面」主按钮动态切换）。 */
+    val hasVirtualScreen: Boolean
+        get() = conversation.phoneTools?.agentDisplay?.alive == true
+
     /** “回到对话”：打开 Zeta 并定位到这个对话（和胶囊上点标题一样）。 */
     fun openInZeta() {
         conversation.overlay?.openInZeta()
+    }
+
+    /** “打开画面”：把后台虚拟屏最上面的应用直接移到主屏并释放空屏。 */
+    fun openScreen() {
+        val overlay = conversation.overlay
+        if (overlay != null) overlay.handoffToMain()
+        else conversation.phoneTools?.handoffToMainByUser()
     }
 }
 

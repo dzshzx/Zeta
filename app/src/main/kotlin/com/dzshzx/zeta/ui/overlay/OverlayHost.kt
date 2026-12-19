@@ -1,14 +1,14 @@
 package com.dzshzx.zeta.ui.overlay
 
 import android.accessibilityservice.AccessibilityService
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.graphics.Point
 import android.graphics.Rect
 import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.view.Choreographer
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -16,7 +16,7 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.WindowMetrics
-import android.view.animation.PathInterpolator
+import androidx.compose.animation.core.FloatSpringSpec
 import androidx.compose.foundation.layout.Box as LayoutBox
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -34,7 +34,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect as ComposeRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
-import androidx.core.animation.doOnEnd
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationFocus
 import com.dzshzx.zeta.core.ScreenLock
@@ -139,14 +138,17 @@ internal interface CapsuleControls {
 
     fun onDrag(dx: Float, dy: Float)
 
-    /** 松手，[velocityX] 是这时横向的速度（像素每秒）。 */
-    fun onDragEnd(velocityX: Float)
+    /** 松手，[velocityX]/[velocityY] 是这时屏幕像素每秒的速度。 */
+    fun onDragEnd(velocityX: Float, velocityY: Float = 0f)
 
     /** 直接放到 [spot]（读屏的动作用）。 */
     fun moveTo(spot: CapsuleSpot)
 
     /** 展开控制面板内「贴边收起」：收起为贴物理屏边的半隐光刃耳标。 */
     fun edgePeek()
+
+    /** 侧边展开控制面板内「恢复顶部胶囊」：收起并滑回屏幕顶部正中。 */
+    fun restoreHome() = moveTo(CapsuleSpot.Home)
 
     /** 窗口的配置变了（转屏、屏幕尺寸变了）：重新量状态栏下沿和屏幕高。 */
     fun onScreenChanged()
@@ -175,6 +177,7 @@ object OverlayHost {
     private var contentWidthPx = 0
     private var screenWidthPx = 0
     private var screenHeightPx = 0
+    private var cornerRadiusPx = 0
     private var safe = Edges()
     private var gestures = Edges()
     private var edgePeekExclusion: Rect? = null
@@ -216,8 +219,97 @@ object OverlayHost {
         val expanded: Boolean,
     )
 
+    /** 基于 [FloatSpringSpec] + [Choreographer] 的纯 `lp.x/y` 物理弹簧，零额外依赖、统一 `uptimeMillis`。 */
+    private class WindowSpring(
+        private val window: OverlayWindow,
+        private val fromX: Int,
+        private val fromY: Int,
+        private val toX: Int,
+        private val toY: Int,
+        private val vx: Float,
+        private val vy: Float,
+        private val spec: FloatSpringSpec,
+        private val maxDurationMs: Long,
+        private val onUpdate: () -> Unit,
+        private val onEnd: () -> Unit,
+    ) {
+        private val choreographer = Choreographer.getInstance()
+        private val startMs = SystemClock.uptimeMillis()
+        private val durationNanos =
+            maxOf(
+                    spec.getDurationNanos(fromX.toFloat(), toX.toFloat(), vx),
+                    spec.getDurationNanos(fromY.toFloat(), toY.toFloat(), vy),
+                )
+                .coerceAtMost(maxDurationMs * 1_000_000L)
+        private var cancelled = false
+        private var finished = false
+
+        private val snapRunnable = Runnable {
+            if (cancelled || finished) return@Runnable
+            val lp = window.params
+            if (lp.x != toX || lp.y != toY) {
+                lp.x = toX
+                lp.y = toY
+                window.update()
+                onUpdate()
+            }
+            finished = true
+            onEnd()
+        }
+
+        private val frameCallback =
+            object : Choreographer.FrameCallback {
+                override fun doFrame(frameTimeNanos: Long) {
+                    if (cancelled || finished) return
+                    val elapsedMs = (SystemClock.uptimeMillis() - startMs).coerceAtLeast(0L)
+                    val elapsedNanos = elapsedMs * 1_000_000L
+                    val done = elapsedNanos >= durationNanos
+                    val nextX =
+                        if (done) toX
+                        else
+                            spec
+                                .getValueFromNanos(elapsedNanos, fromX.toFloat(), toX.toFloat(), vx)
+                                .roundToInt()
+                    val nextY =
+                        if (done) toY
+                        else
+                            spec
+                                .getValueFromNanos(elapsedNanos, fromY.toFloat(), toY.toFloat(), vy)
+                                .roundToInt()
+                    val lp = window.params
+                    if (lp.x != nextX || lp.y != nextY) {
+                        lp.x = nextX
+                        lp.y = nextY
+                        window.update()
+                        onUpdate()
+                    }
+                    if (done) {
+                        finished = true
+                        onEnd()
+                    } else {
+                        choreographer.postFrameCallback(this)
+                    }
+                }
+            }
+
+        fun start() {
+            if (!ValueAnimator.areAnimatorsEnabled() || durationNanos <= 0L) {
+                main.post(snapRunnable)
+                return
+            }
+            choreographer.postFrameCallback(frameCallback)
+        }
+
+        fun cancel() {
+            if (cancelled) return
+            cancelled = true
+            main.removeCallbacks(snapRunnable)
+            choreographer.removeFrameCallback(frameCallback)
+        }
+    }
+
     private var drag: Drag? = null
-    private var settle: ValueAnimator? = null
+    private var settle: WindowSpring? = null
 
     private enum class WindowForm {
         Normal,
@@ -229,7 +321,7 @@ object OverlayHost {
     private var windowForm = WindowForm.Normal
     private var pendingShrink = false
     private var pendingRevealOnCollapse = false
-    private var pendingEdgePeekSpot: CapsuleSpot? = null
+    private var pendingSpotOnCollapse: CapsuleSpot? = null
     private var appliedExclusion: List<Rect>? = null
     private val shrinkFallback = Runnable { shrinkIfReady(force = true) }
 
@@ -296,7 +388,7 @@ object OverlayHost {
                             lastHeld = held
                         }
                 }
-                launch { OverlayBridge.imeTop.collect { if (drag == null) applyWindow() } }
+                launch { OverlayBridge.imeTop.collect { if (drag == null) onImeTopChanged() } }
                 launch {
                     // SideMini 与 EdgePeek 都视为已停靠收起，放行超级岛与完成通知
                     snapshotFlow { state.shown && state.compact }
@@ -341,7 +433,7 @@ object OverlayHost {
         if (next == null) {
             if (state.shown) retiredMidMaterialize = state.materializing
             pendingRevealOnCollapse = false
-            pendingEdgePeekSpot = null
+            pendingSpotOnCollapse = null
             clearTransientMotion(cancelAutoDock = true)
             state.shown = false
             state.expanded = false
@@ -358,10 +450,11 @@ object OverlayHost {
             return
         }
         main.removeCallbacks(retireOverdue)
+        val wasShown = state.shown
         val switched = state.focus !== next
         if (switched) {
             pendingRevealOnCollapse = false
-            pendingEdgePeekSpot = null
+            pendingSpotOnCollapse = null
             clearTransientMotion()
             state.expanded = false
             state.autoDockBlocked = false
@@ -370,8 +463,11 @@ object OverlayHost {
         }
         state.focus = next
         state.shown = true
-        if (switched && next.phase.held && state.spot.isEdgePeek) {
-            state.spot = CapsuleSpot.docked(state.spot.x, state.spot.y)
+        // 新任务启动或切换焦点时，将上次残留的 EdgePeek 自动降级为可见的 SideMini，防止新任务被忽视
+        if ((!wasShown || switched) && state.spot.isEdgePeek) {
+            val demoted = CapsuleSpot.docked(state.spot.x, state.spot.y)
+            state.spot = demoted
+            service?.let { ZetaRuntime.get(it.application).settings.capsuleSpot = demoted.saved() }
         }
         if (capsule == null) createCapsule() else applyWindow()
         syncAutoDock()
@@ -459,7 +555,7 @@ object OverlayHost {
     private fun removeCapsule() {
         main.removeCallbacks(retireOverdue)
         pendingRevealOnCollapse = false
-        pendingEdgePeekSpot = null
+        pendingSpotOnCollapse = null
         clearTransientMotion(cancelAutoDock = true)
         edgePeekExclusion = null
         appliedExclusion = null
@@ -473,8 +569,10 @@ object OverlayHost {
         state.inputMode = false
         state.homePillWidthDp = 0f
         state.homePillHeightDp = 0f
+        val hadBounds = OverlayBridge.capsuleBounds != null
         OverlayBridge.capsuleBounds = null
         OverlayBridge.capsuleDocked = false
+        if (hadBounds) notifyAlertsActivityChanged()
     }
 
     /** 窗口外的触摸（FLAG_WATCH_OUTSIDE_TOUCH，只在展开时开着）：收起。输入补充时点输入法也算窗口外，不收。 */
@@ -485,7 +583,7 @@ object OverlayHost {
     }
 
     /** 胶囊能放的范围。补充输入刚打开、键盘还没弹出来时，先当键盘占了下面四成多，免得弹出来再挪一次。 */
-    private fun area(density: Float): Box {
+    private fun area(density: Float, docked: Boolean = false): Box {
         val typing = if (state.inputMode) (screenHeightPx * KEYBOARD_GUESS).roundToInt() else null
         return CapsulePlacement.area(
             width = screenWidthPx,
@@ -494,12 +592,14 @@ object OverlayHost {
             gestures = gestures,
             sideMargin = sidePadPx(density),
             imeTop = OverlayBridge.imeTop.value ?: typing,
+            cornerRadiusPx = cornerRadiusPx,
+            docked = docked,
         )
     }
 
     /** 宽 [width]、高 [height] 的窗口在 [spot] 处的位置，按 [WindowManager.LayoutParams] 的 x（相对居中）、y。 */
     private fun place(spot: CapsuleSpot, width: Int, height: Int, density: Float): Point {
-        val area = area(density)
+        val area = area(density, docked = spot.docked && !windowExpanded)
         val y = CapsulePlacement.start(area.top, area.bottom, height, spot.y)
         val x =
             when {
@@ -510,6 +610,38 @@ object OverlayHost {
                     CapsulePlacement.start(area.left, area.right, width, spot.x) - centered(width)
             }
         return Point(x, y)
+    }
+
+    /** 140ms 纯 `lp.y` 弹簧避让键盘：零 Compose 重组，仅沿纵轴平滑推离或回位。 */
+    private fun onImeTopChanged() {
+        val window = capsule ?: return
+        if (!state.shown || state.materializing) return
+        val lp = window.params
+        val density = window.context.resources.displayMetrics.density
+        val to = place(state.spot, lp.width, lp.height, density)
+        if (lp.y == to.y && lp.x == to.x) return
+        finishSettle()
+        lateinit var spring: WindowSpring
+        spring =
+            WindowSpring(
+                window = window,
+                fromX = lp.x,
+                fromY = lp.y,
+                toX = to.x,
+                toY = to.y,
+                vx = 0f,
+                vy = 0f,
+                spec = ImeSpringSpec,
+                maxDurationMs = ImeSpringMaxMs,
+                onUpdate = { publishBounds() },
+                onEnd = {
+                    if (settle !== spring) return@WindowSpring
+                    settle = null
+                    publishBounds()
+                },
+            )
+        settle = spring
+        spring.start()
     }
 
     internal fun edgePeekWindowX(screenWidth: Int, width: Int, leftEdge: Boolean): Int {
@@ -673,11 +805,16 @@ object OverlayHost {
 
     private fun Int.with(flag: Int, on: Boolean) = if (on) this or flag else this and flag.inv()
 
-    /** 胶囊窗口在屏上的范围（整个窗口：透明的部分也吞触摸）；没显示、在放大动画里时为 null。 */
+    private fun notifyAlertsActivityChanged() {
+        service?.let { ZetaRuntime.ifCreated()?.platform?.alerts?.activityChanged() }
+    }
+
+    /** 胶囊窗口在屏上的范围（整个窗口：透明的部分也吞触摸）；没显示、在放大动画里时为 null。可见态边沿触发焦点同步以支持 U7c 超级岛回弹。 */
     private fun publishBounds() {
         val window = capsule
         val view = window?.view
-        OverlayBridge.capsuleBounds =
+        val prev = OverlayBridge.capsuleBounds
+        val next =
             if (
                 window != null &&
                     view != null &&
@@ -690,7 +827,6 @@ object OverlayHost {
                 val left = centered(lp.width) + lp.x
                 val right = left + lp.width
                 val bottom = lp.y + lp.height
-                val prev = OverlayBridge.capsuleBounds
                 if (
                     prev != null &&
                         prev.left == left &&
@@ -705,10 +841,15 @@ object OverlayHost {
             } else {
                 null
             }
+        OverlayBridge.capsuleBounds = next
+        if ((prev == null) != (next == null)) notifyAlertsActivityChanged()
     }
 
     private fun updateGestureExclusion() {
-        val view = capsule?.view ?: return
+        val window = capsule ?: return
+        val view = window.view
+        val density = window.context.resources.displayMetrics.density
+        val maxHeightPx = (CapsulePlacement.MAX_SIDE_EXCLUSION_DP * density).roundToInt()
         val nextRect =
             if (
                 state.shown &&
@@ -719,7 +860,13 @@ object OverlayHost {
                     !state.materializing &&
                     !state.yielded
             ) {
-                edgePeekExclusion?.takeIf { !it.isEmpty }
+                edgePeekExclusion
+                    ?.takeIf { !it.isEmpty }
+                    ?.let { raw ->
+                        val (top, bottom) =
+                            CapsulePlacement.clampExclusionHeight(raw.top, raw.bottom, maxHeightPx)
+                        Rect(raw.left, top, raw.right, bottom)
+                    }
             } else {
                 null
             }
@@ -765,7 +912,20 @@ object OverlayHost {
                     return
                 }
                 if (!state.shown || state.materializing) return
-                pendingEdgePeekSpot = null
+                // U6=A：轻点贴边光刃耳标先弹为 SideMini，再次点按才展开控制面板
+                if (state.isEdgePeek) {
+                    pendingSpotOnCollapse = null
+                    clearTransientMotion(cancelAutoDock = true)
+                    state.autoDockBlocked = true
+                    land(
+                        CapsuleSpot.docked(state.spot.x, state.spot.y),
+                        persist = true,
+                        immediateDockShrink = true,
+                    )
+                    haptic(HapticFeedbackConstants.CONTEXT_CLICK)
+                    return
+                }
+                pendingSpotOnCollapse = null
                 clearTransientMotion(cancelAutoDock = true)
                 windowExpanded = true
                 state.expanded = true
@@ -782,12 +942,12 @@ object OverlayHost {
             override fun onCollapsedSettled() {
                 if (state.expanded || !windowExpanded) return
                 windowExpanded = false
-                val edgePeekSpot = pendingEdgePeekSpot
-                pendingEdgePeekSpot = null
+                val targetSpot = pendingSpotOnCollapse
+                pendingSpotOnCollapse = null
                 when {
-                    edgePeekSpot != null -> {
+                    targetSpot != null -> {
                         pendingRevealOnCollapse = false
-                        land(edgePeekSpot, persist = true)
+                        land(targetSpot, persist = true)
                     }
                     revealIfPending() -> Unit
                     else -> {
@@ -1004,7 +1164,7 @@ object OverlayHost {
                 recenterDragWindow(d, window, peekSide)
             }
 
-            override fun onDragEnd(velocityX: Float) {
+            override fun onDragEnd(velocityX: Float, velocityY: Float) {
                 val d = drag ?: return
                 drag = null
                 capsule ?: return
@@ -1032,6 +1192,8 @@ object OverlayHost {
                         peekThreshold = d.peekThresholdPx,
                         alreadyDocked = d.startSpot.isSideMini,
                         dockedPeekThreshold = d.dockedPeekThresholdPx,
+                        velocityY = velocityY,
+                        topFlickVelocity = TopFlickVelocityDp * d.density,
                     )
                 // 暂停/接管态松手若落在 EdgePeek，直接回落为 SideMini，避免隐藏恢复入口
                 val target =
@@ -1057,13 +1219,15 @@ object OverlayHost {
                             heightPx = curH,
                             expanded = d.expanded,
                         ),
+                    velocityX = velocityX,
+                    velocityY = velocityY,
                 )
             }
 
             override fun moveTo(spot: CapsuleSpot) {
                 if (drag != null || !state.shown || state.materializing) return
                 state.autoDockBlocked = true
-                pendingEdgePeekSpot = null
+                pendingSpotOnCollapse = null
                 clearTransientMotion(cancelAutoDock = true)
                 land(spot, persist = true)
             }
@@ -1077,13 +1241,29 @@ object OverlayHost {
                 val y = state.spot.y.takeIf { it > 0f } ?: DefaultPeekY
                 val target = CapsuleSpot.edgePeek(side, y)
                 if (state.expanded || windowExpanded) {
-                    pendingEdgePeekSpot = target
+                    pendingSpotOnCollapse = target
                     state.inputMode = false
                     state.expanded = false
                     applyWindow()
                 } else {
-                    pendingEdgePeekSpot = null
+                    pendingSpotOnCollapse = null
                     land(target, persist = true)
+                }
+            }
+
+            override fun restoreHome() {
+                if (!state.shown || state.materializing) return
+                state.autoDockBlocked = true
+                pendingRevealOnCollapse = false
+                clearTransientMotion(cancelAutoDock = true)
+                if (state.expanded || windowExpanded) {
+                    pendingSpotOnCollapse = CapsuleSpot.Home
+                    state.inputMode = false
+                    state.expanded = false
+                    applyWindow()
+                } else {
+                    pendingSpotOnCollapse = null
+                    land(CapsuleSpot.Home, persist = true)
                 }
             }
 
@@ -1200,21 +1380,21 @@ object OverlayHost {
 
     private fun Int.clamp(from: Int, to: Int) = coerceIn(from, maxOf(from, to))
 
-    /** 停下正在滑的动画，位置交还给 [applyWindow]。 */
+    /** 停下正在滑的弹簧动画，位置交还给 [applyWindow]。 */
     private fun finishSettle() {
         val running = settle ?: return
         settle = null
-        running.removeAllListeners()
-        running.removeAllUpdateListeners()
         running.cancel()
     }
 
-    /** 放到 [spot]：平滑滑向目标位；落位完成后立刻收敛窗口尺寸消除透明触摸死区。 */
+    /** 放到 [spot]：经带初速度的物理弹簧滑向目标位；落位完成后立刻收敛窗口尺寸消除透明触摸死区。 */
     private fun land(
         spot: CapsuleSpot,
         persist: Boolean,
         immediateDockShrink: Boolean = false,
         anchor: DragAnchor? = null,
+        velocityX: Float = 0f,
+        velocityY: Float = 0f,
     ) {
         finishSettle()
         val window = capsule ?: return
@@ -1263,36 +1443,27 @@ object OverlayHost {
             if (pendingShrink) main.postDelayed(shrinkFallback, ShrinkFallbackMs)
             return
         }
-        settle =
-            ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = SettleMs
-                interpolator = SettleInterpolator
-                var cancelled = false
-                addListener(
-                    object : AnimatorListenerAdapter() {
-                        override fun onAnimationCancel(animation: Animator) {
-                            cancelled = true
-                        }
-                    },
-                )
-                addUpdateListener {
-                    if (cancelled || settle !== this) return@addUpdateListener
-                    val t = it.animatedFraction
-                    val nextX = from.x + ((to.x - from.x) * t).roundToInt()
-                    val nextY = from.y + ((to.y - from.y) * t).roundToInt()
-                    if (lp.x != nextX || lp.y != nextY) {
-                        lp.x = nextX
-                        lp.y = nextY
-                        window.update()
-                    }
-                }
-                doOnEnd {
-                    if (cancelled || settle !== this) return@doOnEnd
+        lateinit var spring: WindowSpring
+        spring =
+            WindowSpring(
+                window = window,
+                fromX = from.x,
+                fromY = from.y,
+                toX = to.x,
+                toY = to.y,
+                vx = velocityX,
+                vy = velocityY,
+                spec = LandSpringSpec,
+                maxDurationMs = LandSpringMaxMs,
+                onUpdate = { publishBounds() },
+                onEnd = {
+                    if (settle !== spring) return@WindowSpring
                     settle = null
                     if (pendingShrink) shrinkIfReady(force = true) else applyWindow()
-                }
-                start()
-            }
+                },
+            )
+        settle = spring
+        spring.start()
     }
 
     private fun landReposition(
@@ -1448,6 +1619,10 @@ object OverlayHost {
                 bottom = bars?.bottom ?: 0,
             )
         gestures = Edges(left = back?.left ?: 0, right = back?.right ?: 0)
+        cornerRadiusPx =
+            service?.let { svc ->
+                OverlayDisplays.cornerRadius(svc, OverlayWindow.mainDisplay(svc)).roundToInt()
+            } ?: 0
     }
 
     private fun statusBarHeight(window: OverlayWindow, metrics: WindowMetrics?): Int {
@@ -1461,7 +1636,10 @@ object OverlayHost {
             ?: (28 * window.context.resources.displayMetrics.density).roundToInt()
     }
 
-    private val SettleInterpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
+    private val LandSpringSpec =
+        FloatSpringSpec(dampingRatio = 0.84f, stiffness = 460f, visibilityThreshold = 0.5f)
+    private val ImeSpringSpec =
+        FloatSpringSpec(dampingRatio = 0.92f, stiffness = 1_200f, visibilityThreshold = 0.5f)
 
     private const val CollapsedHeightDp = 76f
 
@@ -1471,13 +1649,17 @@ object OverlayHost {
     /** 离顶部正中这么近松手就归位。 */
     private const val SnapDp = 24f
 
+    /** 顶部区域向上高速甩动贴边停靠的纵向速度阈值（dp/s）。 */
+    private const val TopFlickVelocityDp = 420f
+
     /** 拖动或甩出屏幕外缘超过该阈值收为贴边半隐光刃耳标；已在 SideMini 时阈值更小便于轻推收起。 */
     private const val PeekPushDp = 36f
     private const val DockedPeekPushDp = 20f
     private const val PeekElasticDp = 10f
     private const val DefaultPeekY = 0.25f
 
-    private const val SettleMs = 200L
+    private const val LandSpringMaxMs = 520L
+    private const val ImeSpringMaxMs = 140L
     private const val ShrinkFallbackMs = 240L
     private const val ControlsHeightDp = 124f
     private const val InputHeightDp = 260f

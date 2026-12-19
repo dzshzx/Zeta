@@ -18,6 +18,12 @@ internal data class ConversationStatus(
     val pending: UserPrompt? = null,
     val step: Step = Step("", StepKind.THINKING),
     val agentDisplayApp: String? = null,
+    /** U7c：精简模型名，用于运行态超级岛无提问原文标题与 `release_gui` 后回弹展示。 */
+    val modelLabel: String = "",
+    /** 定时任务/通知触发名（优先级高于模型名）。 */
+    val scheduleName: String? = null,
+    /** 对话所用命令行工具标识（如 `claude`、`agy`、`codex`），无模型名时回退短名。 */
+    val harness: String = "",
 )
 
 internal data class FocusSnapshot(
@@ -26,6 +32,9 @@ internal data class FocusSnapshot(
     val phoneCallRunning: Boolean = false,
     val capsuleVisible: Boolean = false,
     val capsuleConversationKey: String? = null,
+    /** 底部结果卡片是否正在展示（屏蔽并发进行中超级岛防闪现，绝不压制高优 Waiting 审批）。 */
+    val resultCardVisible: Boolean = false,
+    val resultCardKey: String? = null,
     val watchingKey: String? = null,
     val interactive: Boolean = true,
     val monoNowMs: Long = 0L,
@@ -217,9 +226,15 @@ internal class FocusCoordinator {
 
     private fun resolveFocus(snapshot: FocusSnapshot): FocusOutcome {
         val visible = snapshot.conversations.filterNot { it.quiet }
+        // 高优 Waiting 审批永不被胶囊或结果卡片压制
         val waitingConv = visible.firstOrNull { it.pending != null }
         if (waitingConv != null) {
             return resolveWaiting(waitingConv, waitingConv.pending!!, visible)
+        }
+        if (snapshot.resultCardVisible) {
+            progressThrottle = null
+            lastProgress = null
+            return FocusOutcome(null)
         }
         val capsuleKey = snapshot.capsuleConversationKey.takeIf { snapshot.capsuleVisible }
         val running = visible.filter { it.busy && it.key != capsuleKey }
@@ -295,10 +310,12 @@ internal class FocusCoordinator {
                 }
         val status =
             LiveUpdate.status(
-                lead.key,
-                lead.title,
-                lead.step,
-                turnStarts.getValue(lead.key),
+                key = lead.key,
+                scheduleName = lead.scheduleName,
+                modelLabel = lead.modelLabel,
+                harness = lead.harness,
+                step = lead.step,
+                startedAt = turnStarts.getValue(lead.key),
                 runningCount = running.size,
             )
         val next = throttle.offer(status, monoNowMs)
@@ -341,7 +358,12 @@ internal class FocusCoordinator {
         snapshot.conversations
             .filter { it.busy }
             .map { conv ->
-                val title = conv.title.ifBlank { Strings.coreUntitledConversation() }
+                val title =
+                    LiveUpdate.resolveRunTitle(
+                        scheduleName = conv.scheduleName,
+                        modelLabel = conv.modelLabel,
+                        harness = conv.harness,
+                    )
                 conv.agentDisplayApp?.let { Strings.coreStatusRunningInBackground(title, it) }
                     ?: title
             }

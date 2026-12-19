@@ -68,7 +68,8 @@ internal data class Edges(
 internal object CapsulePlacement {
     /**
      * 能放的范围：上面让开状态栏和挖孔，下面让开导航条，左右让开挖孔和返回手势的热区（[gestures]）； [sideMargin]
-     * 是胶囊自己左右已经留的空，热区里算上它。[imeTop] 是键盘的上沿，开着时下面到它为止。
+     * 是胶囊自己左右已经留的空，热区里算上它。[imeTop] 是键盘的上沿，开着时下面到它为止。 侧边停靠（[docked]）时上下额外按屏幕大圆角 [cornerRadiusPx]（如
+     * 190px）夹紧，避免贴边挂件滑入屏幕圆角裁切区。
      */
     fun area(
         width: Int,
@@ -77,11 +78,25 @@ internal object CapsulePlacement {
         gestures: Edges,
         sideMargin: Int,
         imeTop: Int?,
+        cornerRadiusPx: Int = 0,
+        docked: Boolean = false,
     ): Box {
         val left = maxOf(safe.left, gestures.left - sideMargin, 0)
         val right = width - maxOf(safe.right, gestures.right - sideMargin, 0)
-        val bottom = minOf(height - safe.bottom, imeTop ?: Int.MAX_VALUE)
-        return Box(left, safe.top, right, maxOf(bottom, safe.top))
+        val corner = if (docked && cornerRadiusPx > 0) cornerRadiusPx else 0
+        val top = maxOf(safe.top, corner)
+        val bottomEdge = height - maxOf(safe.bottom, corner)
+        val bottom = minOf(bottomEdge, imeTop ?: Int.MAX_VALUE)
+        return Box(left, top, right, maxOf(bottom, top))
+    }
+
+    /** 将系统侧边手势排除区纵向跨度限制在 Android 规定的 [maxHeightPx]（≤200dp）以内，超限时围绕中心对称收紧。 */
+    fun clampExclusionHeight(top: Int, bottom: Int, maxHeightPx: Int): Pair<Int, Int> {
+        val safeMax = maxHeightPx.coerceAtLeast(0)
+        if (bottom - top <= safeMax) return top to bottom
+        val center = top + (bottom - top) / 2
+        val half = safeMax / 2
+        return (center - half) to (center - half + safeMax)
     }
 
     /** 宽 [size] 的东西放在 [from]..[to] 里 [fraction] 那个位置时的起点；放不下时从 [from] 起。 */
@@ -112,8 +127,8 @@ internal object CapsulePlacement {
 
     /**
      * 拖到 ([left], [top]) 松手后放在哪。被推到侧边，或者带着速度甩向侧边（[velocity]，像素每秒）就停靠； 继续推出外缘超过 [peekThreshold]（已在
-     * SideMini 时用 [dockedPeekThreshold]）就收为贴边半隐光刃耳标（EdgePeek）。 放回顶部正中附近时归位。[width] × [height]
-     * 是拖着的胶囊，[restWidth] 是它展成普通胶囊时的宽，按中心对齐。
+     * SideMini 时用 [dockedPeekThreshold]）就收为贴边半隐光刃耳标（EdgePeek）；在顶部区域高速上甩（[velocityY]）时按速度方向/就近侧边停靠。
+     * 放回顶部正中附近时归位。[width] × [height] 是拖着的胶囊，[restWidth] 是它展成普通胶囊时的宽，按中心对齐。
      */
     fun release(
         area: Box,
@@ -128,8 +143,13 @@ internal object CapsulePlacement {
         peekThreshold: Int = Int.MAX_VALUE,
         alreadyDocked: Boolean = false,
         dockedPeekThreshold: Int = peekThreshold,
+        velocityY: Float = 0f,
+        topFlickVelocity: Float = DEFAULT_TOP_FLICK_VELOCITY_PX,
     ): CapsuleSpot {
-        val y = fraction(area.top, area.bottom, height, top, 0f)
+        val projectedTopRaw = top + velocityY * FLING_S
+        val projectedTop =
+            projectedTopRaw.roundToInt().coerceIn(area.top, maxOf(area.top, area.bottom - height))
+        val y = fraction(area.top, area.bottom, height, projectedTop, 0f)
         if (canDock) {
             val landing = left + velocity * FLING_S
             val leftOvershoot = area.left - landing
@@ -145,9 +165,19 @@ internal object CapsulePlacement {
                     edgePeek = overshoot >= threshold,
                 )
             }
+            if (
+                velocityY <= -topFlickVelocity &&
+                    (projectedTopRaw <= area.top || top - area.top <= snap)
+            ) {
+                val center = left + width / 2
+                val dockLeft =
+                    if (abs(velocity) >= TOP_FLICK_SIDE_VX) velocity < 0f
+                    else center < (area.left + area.right) / 2
+                return CapsuleSpot.docked(if (dockLeft) 0f else 1f, y)
+            }
         }
         val center = left + width / 2
-        if (abs(center - (area.left + area.right) / 2) <= snap && top - area.top <= snap)
+        if (abs(center - (area.left + area.right) / 2) <= snap && projectedTop - area.top <= snap)
             return CapsuleSpot.Home
         return CapsuleSpot(
             fraction(area.left, area.right, restWidth, center - restWidth / 2, 0.5f),
@@ -176,6 +206,14 @@ internal object CapsulePlacement {
         }
     }
 
+    /** Android 10+ 系统手势排除区单边最大高度（dp）。 */
+    const val MAX_SIDE_EXCLUSION_DP = 200f
+
     /** 松手后按当时的速度再滑出去这么久，看会不会碰到侧边。 */
     private const val FLING_S = 0.12f
+
+    /** 顶部区域向上高速甩动直接贴边停靠的默认纵向速度阈值（像素每秒）。 */
+    internal const val DEFAULT_TOP_FLICK_VELOCITY_PX = 1_200f
+
+    private const val TOP_FLICK_SIDE_VX = 120f
 }

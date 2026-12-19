@@ -193,4 +193,92 @@ class CapsulePlacementTest {
     fun undockedEdgePeekIsRejected() {
         CapsuleSpot(0.5f, 0.25f, docked = false, edgePeek = true)
     }
+
+    @Test
+    fun topFlickWithVelocityYDocksToNearestOrVelocitySide() {
+        val flickRight =
+            CapsulePlacement.release(
+                area = portrait,
+                left = 320,
+                top = 120,
+                width = 560,
+                height = 150,
+                restWidth = 560,
+                velocity = 300f,
+                snap = 70,
+                canDock = true,
+                velocityY = -1_800f,
+            )
+        assertTrue("顶部上甩向右应直接贴右侧停靠：$flickRight", flickRight.isSideMini && flickRight.x == 1f)
+
+        val flickLeft =
+            CapsulePlacement.release(
+                area = portrait,
+                left = 320,
+                top = 120,
+                width = 560,
+                height = 150,
+                restWidth = 560,
+                velocity = -350f,
+                snap = 70,
+                canDock = true,
+                velocityY = -1_800f,
+            )
+        assertTrue("顶部上甩向左应直接贴左侧停靠：$flickLeft", flickLeft.isSideMini && flickLeft.x == 0f)
+
+        val slowUp =
+            CapsulePlacement.release(
+                area = portrait,
+                left = 320,
+                top = 120,
+                width = 560,
+                height = 150,
+                restWidth = 560,
+                velocity = 0f,
+                snap = 70,
+                canDock = true,
+                velocityY = -200f,
+            )
+        assertEquals("轻推回顶部仍归位 Home", CapsuleSpot.Home, slowUp)
+    }
+
+    @Test
+    fun cornerRadiusClampsDockedVerticalRangeAndExclusionHeightCapsAt200Dp() {
+        val dockedArea =
+            CapsulePlacement.area(
+                width = 1220,
+                height = 2656,
+                safe = Edges(top = 120, bottom = 72),
+                gestures = Edges(left = 68, right = 68),
+                sideMargin = 36,
+                imeTop = null,
+                cornerRadiusPx = 190,
+                docked = true,
+            )
+        assertEquals("侧边停靠顶部应让开 190px 屏幕大圆角", 190, dockedArea.top)
+        assertEquals("侧边停靠底部应让开 190px 屏幕大圆角", 2656 - 190, dockedArea.bottom)
+
+        val freeArea =
+            CapsulePlacement.area(
+                width = 1220,
+                height = 2656,
+                safe = Edges(top = 120, bottom = 72),
+                gestures = Edges(left = 68, right = 68),
+                sideMargin = 36,
+                imeTop = null,
+                cornerRadiusPx = 190,
+                docked = false,
+            )
+        assertEquals("顶部正中胶囊不受大圆角纵坐标抬高影响", 120, freeArea.top)
+
+        val maxPx = (CapsulePlacement.MAX_SIDE_EXCLUSION_DP * 3.25f).toInt()
+        val (clampedTop, clampedBottom) =
+            CapsulePlacement.clampExclusionHeight(top = 100, bottom = 1200, maxHeightPx = maxPx)
+        assertEquals("侧边排除区高度不得超过 200dp", maxPx, clampedBottom - clampedTop)
+        assertEquals("围绕原中心对称收紧", 650, (clampedTop + clampedBottom) / 2)
+
+        val (untouchedTop, untouchedBottom) =
+            CapsulePlacement.clampExclusionHeight(top = 200, bottom = 400, maxHeightPx = maxPx)
+        assertEquals(200 to 400, untouchedTop to untouchedBottom)
+    }
 }

@@ -189,11 +189,20 @@ internal fun PhoneTools.rootTasks(): List<RootTask> =
  */
 internal fun PhoneTools.muteTasksOn(screen: AgentDisplay) {
     runCatching {
-        rootTasks()
-            .filter { it.displayId == screen.displayId }
-            .mapNotNull { it.packageName }
-            .distinct()
-            .forEach { slot.audio.mute(it, screen.displayId, ::foregroundOnMain) }
+        VirtualTaskSelector.packagesOnDisplay(rootTasks(), screen.displayId).forEach {
+            slot.audio.mute(it, screen.displayId, ::foregroundOnMain)
+        }
+    }
+}
+
+/** 观察阶段发现虚拟屏顶层应用跨应用跳转时，同步刷新顶层包名并补静音。 */
+internal fun PhoneTools.onObservedForeground(packageName: String?) {
+    val screen = screenRef?.takeIf { it.alive && !it.asleep.value } ?: return
+    val pkg = packageName?.trim()?.takeIf { AudioFocusGuard.validPackage(it) } ?: return
+    slot.audio.mute(pkg, screen.displayId, ::foregroundOnMain)
+    val label = appLabel(pkg)
+    if (label.isNotBlank() && label != slot.agentDisplayApp) {
+        slot.opened(screen, label)
     }
 }
 
@@ -227,22 +236,70 @@ internal fun PhoneTools.showToUser(a: JsonObject): JsonObject {
     )
 }
 
-/** 把后台屏幕最上面的应用移到主屏；查明屏上没有别的应用了就把后台屏幕收掉，没查成就留着（收掉会连带关掉上面的应用）。返回问题。 */
+/**
+ * 把后台屏幕最上面的真实应用移到主屏（三级移交链路：1. `am display move-stack` -> 2. `VdHelper ATM` -> 3. `launch_fallback`
+ * 轮询主屏落定后再释放）；查明屏上没有别的真实应用了就把后台屏幕收掉，没查成就留着。返回问题。
+ */
 internal fun PhoneTools.moveTopToMain(screen: AgentDisplay): String? {
     if (screen.asleep.value && !screen.wake() && screen.alive) return "后台屏幕在休眠，没能唤醒"
-    val task = rootTasks().firstOrNull { it.displayId == screen.displayId } ?: return "后台屏幕上没有应用"
-    rootError("am display move-stack ${task.id} $mainDisplay")?.let {
-        return it
+    val task = VirtualTaskSelector.topTask(rootTasks(), screen.displayId) ?: return "后台屏幕上没有应用"
+    val tier1Error = rootError("am display move-stack ${task.id} $mainDisplay")
+    var movedByFallback = false
+    if (tier1Error != null) {
+        val tier2Ok = runCatching {
+            screen.moveTaskToDisplay(task.id, mainDisplay)
+        }
+            .getOrDefault(false)
+        if (!tier2Ok) {
+            val tier3Error = launchFallbackToMain(task)
+            if (tier3Error != null) return tier3Error
+            movedByFallback = true
+        }
     }
     task.packageName?.let { slot.audio.movedToMain(it) }
+    if (movedByFallback) {
+        task.packageName?.let { waitMainDisplaySettle(it) }
+    }
     val left = root(LIST_TASKS)
     val emptied =
         left.exitCode == 0 &&
-            SystemOutput.rootTasks(left.stdout).none { it.displayId == screen.displayId }
+            !VirtualTaskSelector.hasRemainingTasks(
+                SystemOutput.rootTasks(left.stdout),
+                screen.displayId,
+            )
     if (emptied) slot.release() else slot.changed()
     return null
+}
+
+private fun PhoneTools.launchFallbackToMain(task: RootTask): String? {
+    val component = task.topActivity?.trim()?.takeIf { '/' in it }
+    if (component != null) {
+        val short = SystemOutput.shortComponent(component)
+        val cmd =
+            "am start --user 0 --display $mainDisplay -n ${RootExec.quote(short)} -f 0x10200000"
+        if (rootError(cmd) == null) return null
+    }
+    val pkg = task.packageName?.trim()?.takeIf { it.isNotEmpty() } ?: return "无法将应用移到主屏"
+    val cmd =
+        "am start --user 0 --display $mainDisplay -a android.intent.action.MAIN " +
+            "-c android.intent.category.LAUNCHER -p ${RootExec.quote(pkg)} -f 0x10200000"
+    return rootError(cmd)
+}
+
+private fun PhoneTools.waitMainDisplaySettle(packageName: String) {
+    repeat(LAUNCH_SETTLE_POLLS) {
+        if (foregroundOnMain() == packageName) return
+        val onMain =
+            VirtualTaskSelector.selectTasks(rootTasks(), mainDisplay).any {
+                it.packageName == packageName && it.visible
+            }
+        if (onMain) return
+        sleep(LAUNCH_SETTLE_STEP_MS)
+    }
 }
 
 private const val LIST_TASKS = "am stack list"
 private const val OPEN_SETTLE_MS = 1500L
 private const val HANDOFF_SETTLE_MS = 800L
+private const val LAUNCH_SETTLE_POLLS = 10
+private const val LAUNCH_SETTLE_STEP_MS = 120L

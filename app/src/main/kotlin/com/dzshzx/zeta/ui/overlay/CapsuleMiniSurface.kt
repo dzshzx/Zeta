@@ -18,6 +18,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -108,14 +109,20 @@ private fun SideMiniPipCard(
                 }
                 .clip(PipInnerShape)
                 .background(colors.secondaryContainer)
-                .drawBehind { drawThumbnailFrame(thumbnail.frame.value, thumbnail.asleep.value) }
+                .drawBehind {
+                    drawThumbnailFrame(
+                        frame = thumbnail.frame.value,
+                        asleep = thumbnail.asleep.value,
+                        held = phase.held,
+                    )
+                }
                 .drawBehind {
                     val p = pulse.value
                     val accentColor = accent.value
                     drawPipTouch(touch, p, accentColor)
                     drawThumbnailBorder(
                         corner = CapsuleLayout.DOCKED_PIP_INNER_CORNER_DP.dp,
-                        pulse = p,
+                        pulse = if (phase.held) maxOf(p, 0.55f) else p,
                         idleBorder = idleBorder,
                         accent = accentColor,
                         activeAlpha = 0.85f,
@@ -128,12 +135,12 @@ private fun SideMiniPipCard(
                 StatusMark(phaseMark(phase), StatusMarkSize.Compact)
             }
         }
-        PipStatusIsland(accent = accent, pulse = pulse)
+        PipStatusIsland(accent = accent, pulse = pulse, held = phase.held)
     }
 }
 
 @Composable
-private fun PipStatusIsland(accent: State<Color>, pulse: State<Float>) {
+private fun PipStatusIsland(accent: State<Color>, pulse: State<Float>, held: Boolean) {
     Box(
         modifier =
             Modifier.padding(top = 3.dp)
@@ -149,37 +156,66 @@ private fun PipStatusIsland(accent: State<Color>, pulse: State<Float>) {
                     )
                     val glowAlpha = lerp(0.88f, 1f, pulse.value)
                     val inset = 1.dp.toPx()
-                    drawRoundRect(
-                        color = accent.value.copy(alpha = glowAlpha),
-                        topLeft = Offset(inset, inset),
-                        size =
-                            Size(
-                                (size.width - inset * 2).coerceAtLeast(0f),
-                                (size.height - inset * 2).coerceAtLeast(0f),
-                            ),
-                        cornerRadius = CornerRadius((radius - inset).coerceAtLeast(0f)),
-                    )
+                    if (held) {
+                        // 暂停或接管态显示宽条，视觉显著区别于运行圆点
+                        drawRoundRect(
+                            color = accent.value.copy(alpha = glowAlpha),
+                            topLeft = Offset(inset, inset),
+                            size =
+                                Size(
+                                    (size.width - inset * 2).coerceAtLeast(0f),
+                                    (size.height - inset * 2).coerceAtLeast(0f),
+                                ),
+                            cornerRadius = CornerRadius((radius - inset).coerceAtLeast(0f)),
+                        )
+                    } else {
+                        // 运行态居中圆点，触控时轻微脉冲
+                        val dotRadius =
+                            ((size.height - inset * 2) / 2f).coerceAtLeast(1f) *
+                                lerp(1f, 1.22f, pulse.value)
+                        drawCircle(
+                            color = accent.value.copy(alpha = glowAlpha),
+                            radius = dotRadius,
+                            center = center,
+                        )
+                    }
                 },
     )
 }
 
 private fun DrawScope.drawPipTouch(mark: TouchMark?, p: Float, accent: Color) {
     if (mark == null || p <= 0.02f) return
-    val center = Offset(mark.endX * size.width, mark.endY * size.height)
+    val head =
+        if (mark.swipe || mark.isScrollAction) {
+            val progress = (1f - p).coerceIn(0f, 1f)
+            val start = Offset(mark.x * size.width, mark.y * size.height)
+            val end = Offset(mark.endX * size.width, mark.endY * size.height)
+            val cur = Offset(lerp(start.x, end.x, progress), lerp(start.y, end.y, progress))
+            drawLine(
+                color = accent.copy(alpha = 0.65f * p),
+                start = start,
+                end = cur,
+                strokeWidth = 1.8.dp.toPx(),
+                cap = StrokeCap.Round,
+            )
+            cur
+        } else {
+            Offset(mark.endX * size.width, mark.endY * size.height)
+        }
     drawCircle(
         color = accent.copy(alpha = 0.34f * p),
         radius = lerp(3.5.dp.toPx(), 7.dp.toPx(), 1f - p),
-        center = center,
+        center = head,
     )
     drawCircle(
         color = accent.copy(alpha = 0.92f * p),
         radius = 2.6.dp.toPx(),
-        center = center,
+        center = head,
     )
     drawCircle(
         color = Color.White.copy(alpha = 0.94f * p),
         radius = 1.2.dp.toPx(),
-        center = center,
+        center = head,
     )
 }
 

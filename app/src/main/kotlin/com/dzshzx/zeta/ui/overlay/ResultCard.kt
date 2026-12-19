@@ -75,7 +75,9 @@ import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
+import com.dzshzx.zeta.ui.components.miuix.LabelPill
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.RowArrow
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
@@ -112,6 +114,8 @@ internal fun ResultCard(
     onDismiss: () -> Unit,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
+    hasVirtualScreen: Boolean = false,
+    onOpenScreen: () -> Unit = {},
     maxHeight: Dp = Dp.Unspecified,
     bottomInset: Dp = 0.dp,
     onExitSettled: () -> Unit = {},
@@ -205,12 +209,28 @@ internal fun ResultCard(
                 },
             ) {
                 DragHandle()
-                Header(title, failed)
+                Header(
+                    title = title,
+                    failed = failed,
+                    showBackToChat = hasVirtualScreen,
+                    onBackToChat = {
+                        onOpen()
+                        dismiss()
+                    },
+                )
                 ResultText(text, scroll)
-                ResultButtons(onDone = ::dismiss) {
-                    onOpen()
-                    dismiss()
-                }
+                ResultButtons(
+                    hasVirtualScreen = hasVirtualScreen,
+                    onDone = ::dismiss,
+                    onOpen = {
+                        onOpen()
+                        dismiss()
+                    },
+                    onOpenScreen = {
+                        onOpenScreen()
+                        dismiss()
+                    },
+                )
             }
         }
     }
@@ -347,14 +367,29 @@ private fun ColumnScope.ResultText(text: String, scroll: ScrollState) {
 }
 
 @Composable
-private fun ResultButtons(onDone: () -> Unit, onOpen: () -> Unit) {
+private fun ResultButtons(
+    hasVirtualScreen: Boolean,
+    onDone: () -> Unit,
+    onOpen: () -> Unit,
+    onOpenScreen: () -> Unit,
+) {
+    val primaryAction =
+        if (hasVirtualScreen) {
+            ButtonBarAction(
+                Strings.overlayOpenScreen(),
+                role = ButtonRole.Primary,
+                onClick = onOpenScreen,
+            )
+        } else {
+            ButtonBarAction(
+                Strings.overlayBackToConversation(),
+                role = ButtonRole.Primary,
+                onClick = onOpen,
+            )
+        }
     ButtonBar(
         ButtonBarAction(Strings.commonDone(), onClick = onDone),
-        ButtonBarAction(
-            Strings.overlayBackToConversation(),
-            role = ButtonRole.Primary,
-            onClick = onOpen,
-        ),
+        primaryAction,
         modifier =
             Modifier.padding(
                 start = ContentPadding,
@@ -374,7 +409,12 @@ private fun DragHandle() {
 }
 
 @Composable
-private fun Header(title: String, failed: Boolean) {
+private fun Header(
+    title: String,
+    failed: Boolean,
+    showBackToChat: Boolean = false,
+    onBackToChat: () -> Unit = {},
+) {
     val colors = MiuixTheme.colorScheme
     val accent = statusColor(if (failed) StatusTone.Error else StatusTone.Success)
     Row(
@@ -404,7 +444,18 @@ private fun Header(title: String, failed: Boolean) {
             SmallNote(
                 title,
                 maxLines = 1,
-                modifier = Modifier.weight(1f, fill = false),
+                modifier = Modifier.weight(1f, fill = showBackToChat),
+            )
+        } else if (showBackToChat) {
+            Spacer(Modifier.weight(1f))
+        }
+        if (showBackToChat) {
+            Spacer(Modifier.width(8.dp))
+            LabelPill(
+                text = Strings.overlayBackToConversation(),
+                onClick = onBackToChat,
+                onClickLabel = Strings.overlayOpenInZeta(),
+                trailing = { RowArrow(leadingGap = false) },
             )
         }
     }

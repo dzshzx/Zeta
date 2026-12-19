@@ -91,6 +91,50 @@ class ResultCardTest : ComposeUiTest() {
     }
 
     @Test
+    fun virtualScreenAliveShowsOpenScreenPrimaryAndHeaderBackToChat() {
+        var dismissed = 0
+        var openedChat = 0
+        var openedScreen = 0
+        present(
+            text = "已打开设置页面。",
+            hasVirtualScreen = true,
+            onOpen = { openedChat++ },
+            onOpenScreen = { openedScreen++ },
+        ) {
+            dismissed++
+        }
+        compose.onNodeWithText(Strings.commonDone()).assertExists()
+        compose.onNodeWithText(Strings.overlayOpenScreen()).assertExists()
+        compose.onNodeWithText(Strings.overlayBackToConversation()).assertExists()
+
+        compose.onNodeWithText(Strings.overlayOpenScreen()).performClick()
+        advance(100)
+        assertEquals("点主按钮「打开画面」移至主屏", 1, openedScreen)
+        assertEquals(0, openedChat)
+        assertEquals("打开画面后自动关闭卡片", 1, dismissed)
+    }
+
+    @Test
+    fun virtualScreenAliveTopBarStillReturnsToConversation() {
+        var dismissed = 0
+        var openedChat = 0
+        var openedScreen = 0
+        present(
+            text = "已打开设置页面。",
+            hasVirtualScreen = true,
+            onOpen = { openedChat++ },
+            onOpenScreen = { openedScreen++ },
+        ) {
+            dismissed++
+        }
+        compose.onNodeWithText(Strings.overlayBackToConversation()).performClick()
+        advance(100)
+        assertEquals("点顶栏仍可回到对话", 1, openedChat)
+        assertEquals(0, openedScreen)
+        assertEquals("回到对话后关闭卡片", 1, dismissed)
+    }
+
+    @Test
     fun doneDismisses() {
         var dismissed = 0
         present("计算器打开了。") { dismissed++ }
@@ -228,7 +272,13 @@ class ResultCardTest : ComposeUiTest() {
         }
     }
 
-    private fun present(text: String, onOpen: () -> Unit = {}, onDismiss: () -> Unit) {
+    private fun present(
+        text: String,
+        hasVirtualScreen: Boolean = false,
+        onOpen: () -> Unit = {},
+        onOpenScreen: () -> Unit = {},
+        onDismiss: () -> Unit,
+    ) {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             ZetaTheme(darkTheme = false) {
@@ -240,6 +290,8 @@ class ResultCardTest : ComposeUiTest() {
                         visible = true,
                         onDismiss = onDismiss,
                         onOpen = onOpen,
+                        hasVirtualScreen = hasVirtualScreen,
+                        onOpenScreen = onOpenScreen,
                         maxHeight = 408.dp,
                     )
                 }

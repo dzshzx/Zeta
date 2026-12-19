@@ -507,6 +507,15 @@ internal constructor(
     fun onTurnEnding(conversation: Conversation, text: String) =
         turnEvents.turnEnding(conversation, text)
 
+    internal inline fun withTurnFinalizing(conversation: Conversation, block: () -> Unit) {
+        turnEvents.beginTurnFinalizing(conversation)
+        try {
+            block()
+        } finally {
+            turnEvents.endTurnFinalizing(conversation)
+        }
+    }
+
     fun onTurnFinished(
         conversation: Conversation,
         stopped: Boolean = false,

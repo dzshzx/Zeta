@@ -223,6 +223,8 @@ object ResultCardHost {
                 visible = state.shown,
                 onDismiss = { alerts?.dismissResultCard(card) },
                 onOpen = card::openInZeta,
+                hasVirtualScreen = card.hasVirtualScreen,
+                onOpenScreen = card::openScreen,
                 maxHeight = state.maxHeight,
                 bottomInset = state.bottomInset,
                 onExitSettled = ::onExitSettled,

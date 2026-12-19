@@ -116,9 +116,23 @@ class LiveNotificationTest {
                 .getStringExtra("com.dzshzx.zeta.extra.CONVERSATION"),
         )
 
-        val multi = progress(live(runningCount = 3))
+        val multi =
+            progress(
+                LiveUpdate.status(
+                    key = "s1",
+                    modelLabel = "Claude Sonnet 4.5",
+                    step = Step("运行 ls", StepKind.TOOL),
+                    startedAt = 1_000L,
+                    runningCount = 3,
+                ),
+            )
         assertEquals(
-            "运行 ls · 3 个对话进行中",
+            AppVariant.current.notificationTitle("3 个任务运行中"),
+            multi.extras.getCharSequence(Notification.EXTRA_TITLE).toString(),
+        )
+        assertEquals(
+            "U7a=B：正文不再拼接重复人数后缀",
+            "运行 ls",
             multi.extras.getCharSequence(Notification.EXTRA_TEXT).toString(),
         )
         assertEquals("运行 ls", big(focus(multi), "imageTextInfoRight"))
@@ -680,14 +694,14 @@ class LiveNotificationTest {
             assertEquals(false, focus(afterResume)["islandFirstFloat"]?.jsonPrimitive?.boolean)
 
             // 早恢复后（isKeyguardLocked 仍为 true）发生 StatusNotice 变更或迟到 ACTION_SCREEN_ON 均须保持明文不回退脱敏
-            bg.core { it.copy(busy = true, title = "后台机密会话·更新") }
+            bg.core { it.copy(busy = true, title = "后台机密会话·更新", reportedModel = "claude-opus-4-6") }
             runtime.platform.turnEvents.activityChanged()
             shadowOf(Looper.getMainLooper()).idle()
             val afterNoticeChange = shadowOf(svc).lastForegroundNotification
             assertFalse(ScreenLock.locked.value)
             assertEquals(Notification.VISIBILITY_PRIVATE, afterNoticeChange.visibility)
             assertEquals(
-                AppVariant.current.notificationTitle("后台机密会话·更新"),
+                AppVariant.current.notificationTitle("claude-opus-4-6"),
                 afterNoticeChange.extras.getCharSequence(Notification.EXTRA_TITLE).toString(),
             )
             assertEquals(
@@ -701,7 +715,7 @@ class LiveNotificationTest {
             assertFalse(ScreenLock.locked.value)
             assertEquals(Notification.VISIBILITY_PRIVATE, afterLateScreenOn.visibility)
             assertEquals(
-                AppVariant.current.notificationTitle("后台机密会话·更新"),
+                AppVariant.current.notificationTitle("claude-opus-4-6"),
                 afterLateScreenOn.extras.getCharSequence(Notification.EXTRA_TITLE).toString(),
             )
             assertEquals(
