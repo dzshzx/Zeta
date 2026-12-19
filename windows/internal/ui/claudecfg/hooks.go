@@ -151,7 +151,7 @@ func (p *Page) hookRow(l *widget.List, h coreapi.AgyHookEntry, globalToggle bool
 		}
 		widget.SmallButton(locales.CommonEdit()).Key("hke-" + h.Scope + "-" + h.Name).Label(locales.ClaudecfgEditItem(h.Name)).Disabled(s.working).OnClick(viewstate.Action(func() {
 			s.draft = coreapi.AgyHookDraft{
-				OriginalName: h.Name, Name: h.Name, Scope: h.Scope, Enabled: h.Enabled,
+				OriginalName: h.Name, OriginalRev: h.Rev, Name: h.Name, Scope: h.Scope, Enabled: h.Enabled,
 				Event: h.Event, Matcher: h.Matcher, Command: h.Command, Timeout: h.Timeout,
 			}
 			if s.draft.Event == "" {
@@ -244,9 +244,9 @@ func (p *Page) saveHook() {
 	})
 }
 
-func (p *Page) deleteHook(scope, name string) {
+func (p *Page) deleteHook(scope, name, rev string) {
 	p.hookCall(func(ctx context.Context) (coreapi.AgyHooksView, error) {
-		return p.opts.Core.DeleteHook(ctx, p.opts.Cwd, scope, name)
+		return p.opts.Core.DeleteHook(ctx, p.opts.Cwd, scope, name, rev)
 	})
 }
 
@@ -290,9 +290,9 @@ func (p *Page) hookDialogs() {
 	if s.deleting != nil {
 		widget.Confirm(&s.deleteAsk, locales.CommonDelete(), s.deleting.Name,
 			widget.Action{Label: locales.CommonDelete(), Style: widget.Destructive, Run: func() {
-				sc, nm := s.deleting.Scope, s.deleting.Name
+				hk := *s.deleting
 				s.deleting = nil
-				p.deleteHook(sc, nm)
+				p.deleteHook(hk.Scope, hk.Name, hk.Rev)
 			}})
 
 		if !s.deleteAsk {

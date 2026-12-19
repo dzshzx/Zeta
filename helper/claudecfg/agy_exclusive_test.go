@@ -532,7 +532,7 @@ func TestAgyHooksCRUDAndScopes(t *testing.T) {
 	if _, err := s.SetHookEnabled(cwd, "plugin", "plug-hook", false); err == nil {
 		t.Fatal("expected plugin hook toggle to fail")
 	}
-	view, err = s.DeleteHook(cwd, "user", "guard")
+	view, err = s.DeleteHook(cwd, "user", "guard", "")
 	if err != nil || len(view.Hooks) != 1 || view.Hooks[0].Scope != "plugin" {
 		t.Fatalf("DeleteHook: %+v err=%v", view.Hooks, err)
 	}

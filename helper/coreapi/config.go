@@ -843,11 +843,13 @@ type AgyHookEntry struct {
 	Timeout      int      `json:"timeout,omitempty"`
 	Events       []string `json:"events,omitempty"`
 	CommandCount int      `json:"commandCount"`
+	Rev          string   `json:"rev"` // 内容校验值，编辑和删除时原样带回
 }
 
 // AgyHookDraft 用于新建或更新钩子。
 type AgyHookDraft struct {
 	OriginalName string `json:"originalName,omitempty"`
+	OriginalRev  string `json:"originalRev,omitempty"`
 	Name         string `json:"name"`
 	Scope        string `json:"scope"`
 	Enabled      bool   `json:"enabled"`
@@ -880,9 +882,9 @@ func (cl *Client) SaveHook(ctx context.Context, cwd string, draft AgyHookDraft) 
 	return get[AgyHooksView](ctx, cl.c, "config.hooks.save", params{"cwd": cwd, "draft": draft})
 }
 
-// DeleteHook 删除钩子（config.hooks.delete）。
-func (cl *Client) DeleteHook(ctx context.Context, cwd, scope, name string) (AgyHooksView, error) {
-	return get[AgyHooksView](ctx, cl.c, "config.hooks.delete", params{"cwd": cwd, "scope": scope, "name": name})
+// DeleteHook 删除钩子（config.hooks.delete）；rev 是列出时的 AgyHookEntry.Rev。
+func (cl *Client) DeleteHook(ctx context.Context, cwd, scope, name, rev string) (AgyHooksView, error) {
+	return get[AgyHooksView](ctx, cl.c, "config.hooks.delete", params{"cwd": cwd, "scope": scope, "name": name, "rev": rev})
 }
 
 // AgySidecar 是一个后台 Sidecar 服务及其开关状态。

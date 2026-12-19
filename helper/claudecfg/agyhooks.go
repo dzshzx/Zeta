@@ -41,6 +41,7 @@ type AgyHookEntry struct {
 	Timeout        int              `json:"timeout,omitempty"`
 	Events         []string         `json:"events,omitempty"`
 	CommandCount   int              `json:"commandCount"`
+	Rev            string           `json:"rev"` // 这条内容的校验值，保存和删除时带回来，认出它被改过或挪了位置
 	PreToolUse     []AgyHookMatcher `json:"preToolUse,omitempty"`
 	PostToolUse    []AgyHookMatcher `json:"postToolUse,omitempty"`
 	SessionStart   []AgyHookCommand `json:"sessionStart,omitempty"`
@@ -51,7 +52,8 @@ type AgyHookEntry struct {
 
 // AgyHookDraft 用于新建或修改 user/project 级钩子。
 type AgyHookDraft struct {
-	OriginalName string `json:"originalName,omitempty"`
+	OriginalName string `json:"originalName,omitempty"` // 空是新建
+	OriginalRev  string `json:"originalRev,omitempty"`  // 打开编辑时的 Rev；空时只按名字找
 	Name         string `json:"name"`
 	Scope        string `json:"scope"` // "user" | "project"
 	Enabled      bool   `json:"enabled"`
@@ -185,28 +187,36 @@ func (s *Store) agySaveHook(cwd string, draft AgyHookDraft) (AgyHooksView, error
 		}
 		return nil
 	}, func(m map[string]any) error {
+		orig := strings.TrimSpace(draft.OriginalName)
 		var existing map[string]any
-		if orig := strings.TrimSpace(draft.OriginalName); orig != "" && orig != name {
-			existing = subMap(m, orig)
-			delete(m, orig)
+		if orig != "" {
+			if existing = subMap(m, orig); existing == nil {
+				return locales.Err("cfgHookNotFound", "name", orig)
+			}
+			if draft.OriginalRev != "" && hookRev(existing) != draft.OriginalRev {
+				return locales.Err("cfgHookChanged", "name", orig)
+			}
 		}
-		if existing == nil {
-			existing = subMap(m, name)
+		if _, taken := m[name]; taken && name != orig {
+			return locales.Err("cfgHookNameTaken", "name", name)
+		}
+		if orig != "" {
+			delete(m, orig)
 		}
 		m[name] = mergeHookDraft(existing, draft, event, cmd)
 		return nil
 	})
 }
 
-// DeleteHook 按 harnessSpec 删除 user 或 project 级钩子。
-func (s *Store) DeleteHook(cwd, scope, name string) (AgyHooksView, error) {
+// DeleteHook 按 harnessSpec 删除 user 或 project 级钩子；rev 是列出时的 AgyHookEntry.Rev，空时只按名字找。
+func (s *Store) DeleteHook(cwd, scope, name, rev string) (AgyHooksView, error) {
 	if s.spec.hooks == nil {
 		return AgyHooksView{}, locales.Err("errAgyConfigUnsupported")
 	}
-	return s.spec.hooks.delete(s, cwd, scope, name)
+	return s.spec.hooks.delete(s, cwd, scope, name, rev)
 }
 
-func (s *Store) agyDeleteHook(cwd, scope, name string) (AgyHooksView, error) {
+func (s *Store) agyDeleteHook(cwd, scope, name, rev string) (AgyHooksView, error) {
 	name = strings.TrimSpace(name)
 	return s.mutateAgyHooks(cwd, scope, func() error {
 		if name == "" {
@@ -214,6 +224,9 @@ func (s *Store) agyDeleteHook(cwd, scope, name string) (AgyHooksView, error) {
 		}
 		return nil
 	}, func(m map[string]any) error {
+		if existing := subMap(m, name); existing != nil && rev != "" && hookRev(existing) != rev {
+			return locales.Err("cfgHookChanged", "name", name)
+		}
 		delete(m, name)
 		return nil
 	})
@@ -301,6 +314,7 @@ func parseHookEntry(name, scope, plugin string, readOnly bool, raw map[string]an
 		Plugin:   plugin,
 		ReadOnly: readOnly,
 		Enabled:  enabled,
+		Rev:      hookRev(raw),
 	}
 	for _, ev := range AgyHookEvents {
 		v, ok := raw[ev]
@@ -317,8 +331,19 @@ func parseHookEntry(name, scope, plugin string, readOnly bool, raw map[string]an
 	return entry
 }
 
+func isAgyMatcherEvent(event string) bool { return event == "PreToolUse" || event == "PostToolUse" }
+
+// hookRev 是一条钩子内容的校验值（键的顺序不影响）。
+func hookRev(raw map[string]any) string {
+	data, err := json.Marshal(raw)
+	if err != nil {
+		return ""
+	}
+	return sha256Hex(data)[:16]
+}
+
 func populateHookEvent(entry *AgyHookEntry, ev string, buf []byte) {
-	if ev == "PreToolUse" || ev == "PostToolUse" {
+	if isAgyMatcherEvent(ev) {
 		var matchers []AgyHookMatcher
 		if json.Unmarshal(buf, &matchers) != nil {
 			return
@@ -367,7 +392,15 @@ func mergeHookDraft(existing map[string]any, d AgyHookDraft, event, cmd string) 
 		entry = map[string]any{}
 	}
 	entry["enabled"] = d.Enabled
-	if event == "PreToolUse" || event == "PostToolUse" {
+	// 只有一条命令的改了事件，是把它挪过去；有多条的只改新事件里的，别的事件原样留着。
+	if cur := parseHookEntry("", "", "", false, entry); cur.CommandCount == 1 && cur.Event != event {
+		moved := entry[cur.Event]
+		delete(entry, cur.Event)
+		if isAgyMatcherEvent(cur.Event) == isAgyMatcherEvent(event) {
+			entry[event] = moved
+		}
+	}
+	if isAgyMatcherEvent(event) {
 		entry[event] = mergeMatcherEvent(entry[event], strings.TrimSpace(d.Matcher), cmd, d.Timeout)
 	} else {
 		entry[event] = mergeCommandEvent(entry[event], cmd, d.Timeout)

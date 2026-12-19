@@ -210,8 +210,9 @@ var configMethods = map[string]func(context.Context, *claudecfg.Store, json.RawM
 		Cwd   string `json:"cwd"`
 		Scope string `json:"scope"`
 		Name  string `json:"name"`
+		Rev   string `json:"rev"`
 	}) (any, error) {
-		return s.DeleteHook(p.Cwd, p.Scope, p.Name)
+		return s.DeleteHook(p.Cwd, p.Scope, p.Name, p.Rev)
 	}),
 	"config.sidecars.list": noParams(func(_ context.Context, s *claudecfg.Store) (any, error) {
 		return s.ListSidecars()

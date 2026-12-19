@@ -1646,6 +1646,14 @@
   "@cfgHookNotFound": {
     "description": "Antigravity 钩子配置出错：找不到指定钩子。"
   },
+  "cfgHookNameTaken": "已存在名为 {name} 的 hook",
+  "@cfgHookNameTaken": {
+    "description": "钩子配置出错：新建或改名时和已有的重名。"
+  },
+  "cfgHookChanged": "hook {name} 已被修改，请重新打开本页后再试",
+  "@cfgHookChanged": {
+    "description": "钩子配置出错：打开页面之后这条钩子被改过或删掉了，这次没写。"
+  },
   "cfgHookNameCmdEmpty": "hook 名称和命令不能为空",
   "@cfgHookNameCmdEmpty": {
     "description": "Antigravity 钩子配置出错：名称或命令为空。"

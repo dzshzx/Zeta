@@ -56,8 +56,8 @@ func (s *Store) claudeSaveHook(cwd string, draft AgyHookDraft) (AgyHooksView, er
 	return s.saveMatcherHook(claudeMatcherHooks, cwd, draft)
 }
 
-func (s *Store) claudeDeleteHook(cwd, scope, name string) (AgyHooksView, error) {
-	return s.deleteMatcherHook(claudeMatcherHooks, cwd, scope, name)
+func (s *Store) claudeDeleteHook(cwd, scope, name, rev string) (AgyHooksView, error) {
+	return s.deleteMatcherHook(claudeMatcherHooks, cwd, scope, name, rev)
 }
 
 func (s *Store) claudeSetHookEnabled(cwd, scope, name string, enabled bool) (AgyHooksView, error) {
@@ -189,10 +189,11 @@ func parseClaudeHookItem(event string, idx int, scope string, enabled bool, item
 		Matcher:      matcher.Matcher,
 		Events:       []string{event},
 		CommandCount: len(matcher.Hooks),
+		Rev:          matcherItemRev(item),
 	}
-	if len(matcher.Hooks) > 0 {
-		entry.Command = matcher.Hooks[0].Command
-		entry.Timeout = matcher.Hooks[0].Timeout
+	if i := slices.IndexFunc(matcher.Hooks, func(h AgyHookCommand) bool { return isCommandHook(h.Type) }); i >= 0 {
+		entry.Command = matcher.Hooks[i].Command
+		entry.Timeout = matcher.Hooks[i].Timeout
 	}
 	switch event {
 	case "PreToolUse":
@@ -223,19 +224,66 @@ func parseClaudeHookRef(name string) (event string, idx int, ok bool) {
 	return ev, n - 1, true
 }
 
-func encodeClaudeHookMatcher(d AgyHookDraft, cmd string) *object {
-	hc := newObject()
-	hc.set("type", "command")
-	hc.set("command", cmd)
-	if d.Timeout > 0 {
-		hc.set("timeout", json.Number(strconv.Itoa(d.Timeout)))
+func isCommandHook(typ string) bool { return typ == "" || typ == "command" }
+
+func matcherItemRev(item any) string { return sha256Hex([]byte(compactJSON(item)))[:16] }
+
+// locateMatcherItem 在一个事件的条目里找打开页面时的第 idx 条。条目没有名字，只能按位置认；带了 rev 时以内容为准：
+// 位置被别的改动挪过的照内容找回来，内容对不上的报 cfgHookChanged，不去动占了这个位置的别的条目。
+func locateMatcherItem(list []any, idx int, name, rev string) (int, error) {
+	if rev == "" {
+		if idx >= len(list) {
+			return 0, locales.Err("cfgHookNotFound", "name", name)
+		}
+		return idx, nil
 	}
-	m := newObject()
+	if idx < len(list) && matcherItemRev(list[idx]) == rev {
+		return idx, nil
+	}
+	if i := slices.IndexFunc(list, func(item any) bool { return matcherItemRev(item) == rev }); i >= 0 {
+		return i, nil
+	}
+	return 0, locales.Err("cfgHookChanged", "name", name)
+}
+
+func setOrDeleteList(o *object, key string, list []any) {
+	if len(list) == 0 {
+		o.del(key)
+		return
+	}
+	o.set(key, list)
+}
+
+// mergeMatcherItem 把草稿写进条目 item：改匹配条件和编辑框里显示的那条命令（第一条 command 类型的），
+// 同一条目下的其他命令和不认识的字段原样留着。
+func mergeMatcherItem(item *object, d AgyHookDraft, cmd string) {
 	if matcher := strings.TrimSpace(d.Matcher); matcher != "" {
-		m.set("matcher", matcher)
+		item.set("matcher", matcher)
+	} else {
+		item.del("matcher")
 	}
-	m.set("hooks", []any{hc})
-	return m
+	hooks, _ := item.vals["hooks"].([]any)
+	var target *object
+	for _, raw := range hooks {
+		if h, ok := raw.(*object); ok {
+			if typ, _ := h.str("type"); isCommandHook(typ) {
+				target = h
+				break
+			}
+		}
+	}
+	if target == nil {
+		target = newObject()
+		hooks = append(hooks, target)
+	}
+	target.set("type", "command")
+	target.set("command", cmd)
+	if d.Timeout > 0 {
+		target.set("timeout", json.Number(strconv.Itoa(d.Timeout)))
+	} else {
+		target.del("timeout")
+	}
+	item.set("hooks", hooks)
 }
 
 func (s *Store) saveMatcherHook(spec matcherHooksSpec, cwd string, draft AgyHookDraft) (AgyHooksView, error) {
@@ -251,37 +299,42 @@ func (s *Store) saveMatcherHook(spec matcherHooksSpec, cwd string, draft AgyHook
 	if !slices.Contains(spec.events, event) {
 		return AgyHooksView{}, locales.Err("cfgHookUnsupportedEvent", "event", event)
 	}
-	item := encodeClaudeHookMatcher(draft, cmd)
+	orig := strings.TrimSpace(draft.OriginalName)
+	origEvent, origIdx, refOK := parseClaudeHookRef(orig)
+	if orig != "" && !refOK {
+		return AgyHooksView{}, locales.Err("cfgHookNotFound", "name", orig)
+	}
 	_, err = s.updateJSONFile(path, path, func(root *object) error {
 		hooksObj, err := childObject(root, "hooks", invalidSettingsErr(path))
 		if err != nil {
 			return err
 		}
-		if origEv, origIdx, ok := parseClaudeHookRef(draft.OriginalName); ok {
-			if origList, isList := hooksObj.vals[origEv].([]any); isList && origIdx < len(origList) {
-				if origEv == event {
-					origList[origIdx] = item
-					hooksObj.set(event, origList)
-					return nil
-				}
-				origList = slices.Delete(origList, origIdx, origIdx+1)
-				if len(origList) == 0 {
-					hooksObj.del(origEv)
-				} else {
-					hooksObj.set(origEv, origList)
-				}
-			}
-		}
-		var list []any
 		if existing, has := hooksObj.get(event); has {
-			l, isList := existing.([]any)
-			if !isList {
+			if _, isList := existing.([]any); !isList {
 				return invalidSettingsErr(path)
 			}
-			list = slices.Clone(l)
 		}
-		list = append(list, item)
-		hooksObj.set(event, list)
+		item := newObject()
+		if orig != "" {
+			list, _ := hooksObj.vals[origEvent].([]any)
+			i, err := locateMatcherItem(list, origIdx, orig, draft.OriginalRev)
+			if err != nil {
+				return err
+			}
+			old, ok := list[i].(*object)
+			if !ok {
+				return locales.Err("cfgHookNotFound", "name", orig)
+			}
+			item = old
+			if origEvent != event {
+				setOrDeleteList(hooksObj, origEvent, slices.Delete(list, i, i+1))
+			}
+		}
+		mergeMatcherItem(item, draft, cmd)
+		if orig == "" || origEvent != event {
+			list, _ := hooksObj.vals[event].([]any)
+			hooksObj.set(event, append(list, item))
+		}
 		return nil
 	})
 	if err != nil {
@@ -290,7 +343,7 @@ func (s *Store) saveMatcherHook(spec matcherHooksSpec, cwd string, draft AgyHook
 	return s.readMatcherHooks(spec, cwd, nil)
 }
 
-func (s *Store) deleteMatcherHook(spec matcherHooksSpec, cwd, scope, name string) (AgyHooksView, error) {
+func (s *Store) deleteMatcherHook(spec matcherHooksSpec, cwd, scope, name, rev string) (AgyHooksView, error) {
 	path, err := s.writableMatcherHooksPath(spec, cwd, scope)
 	if err != nil {
 		return AgyHooksView{}, err
@@ -308,16 +361,12 @@ func (s *Store) deleteMatcherHook(spec matcherHooksSpec, cwd, scope, name string
 		if hooksObj == nil {
 			return locales.Err("cfgHookNotFound", "name", name)
 		}
-		list, isList := hooksObj.vals[ev].([]any)
-		if !isList || idx >= len(list) {
-			return locales.Err("cfgHookNotFound", "name", name)
+		list, _ := hooksObj.vals[ev].([]any)
+		i, err := locateMatcherItem(list, idx, name, rev)
+		if err != nil {
+			return err
 		}
-		list = slices.Delete(slices.Clone(list), idx, idx+1)
-		if len(list) == 0 {
-			hooksObj.del(ev)
-		} else {
-			hooksObj.set(ev, list)
-		}
+		setOrDeleteList(hooksObj, ev, slices.Delete(list, i, i+1))
 		if hooksObj.len() == 0 {
 			root.del("hooks")
 		}

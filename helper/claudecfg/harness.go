@@ -59,7 +59,7 @@ type harnessHooks struct {
 	read       func(s *Store, cwd string) (AgyHooksView, error)
 	setEnabled func(s *Store, cwd, scope, name string, enabled bool) (AgyHooksView, error)
 	save       func(s *Store, cwd string, draft AgyHookDraft) (AgyHooksView, error)
-	delete     func(s *Store, cwd, scope, name string) (AgyHooksView, error)
+	delete     func(s *Store, cwd, scope, name, rev string) (AgyHooksView, error)
 }
 
 type harnessPlugins struct {

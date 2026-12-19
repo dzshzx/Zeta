@@ -86,7 +86,7 @@ func TestClaudeHooksIsolationAndCRUD(t *testing.T) {
 		t.Fatalf("re-enable hooks: %+v err=%v", view.Hooks, err)
 	}
 
-	view, err = c.DeleteHook(project, "user", "PostToolUseFailure#1")
+	view, err = c.DeleteHook(project, "user", "PostToolUseFailure#1", "")
 	if err != nil || len(view.Hooks) != 1 {
 		t.Fatalf("delete user hook: %+v err=%v", view.Hooks, err)
 	}
