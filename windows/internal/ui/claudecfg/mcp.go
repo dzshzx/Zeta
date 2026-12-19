@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	clientlocales "github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/async"
 	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
@@ -21,7 +22,7 @@ type mcpState struct {
 	load      loadState
 	status    *coreapi.McpStatus
 	checking  bool
-	statusErr string
+	statusErr error
 	checkSlot *async.Slot
 
 	budget        *coreapi.McpToolBudget
@@ -36,7 +37,7 @@ type mcpState struct {
 	tools       []coreapi.McpTool
 	toolsRead   uint64
 	toolsBusy   bool
-	toolsErr    string
+	toolsErr    error
 	toolsSlot   *async.Slot
 	tokenOpen   bool
 	token       string
@@ -48,7 +49,7 @@ type mcpState struct {
 type serverForm struct {
 	typ, name, url, token, command, args, env string
 	showToken                                 bool
-	problem                                   string
+	problem                                   error
 	working                                   bool
 }
 
@@ -135,7 +136,7 @@ func (m *mcpState) stateOf(s coreapi.McpServer) *coreapi.McpState {
 			return &st
 		}
 	}
-	if m.statusErr != "" || m.status != nil {
+	if m.statusErr != nil || m.status != nil {
 		return &coreapi.McpState{State: "unknown"}
 	}
 	return nil
@@ -186,13 +187,13 @@ func (p *Page) loadBudget(refresh bool) {
 
 func (p *Page) checkMcp() {
 	m := &p.mcp
-	m.checking, m.status, m.statusErr = true, nil, ""
+	m.checking, m.status, m.statusErr = true, nil, nil
 	m.checkSlot.GoTimeout(timeout, func(ctx context.Context) func() {
 		st, err := p.opts.Core.McpStatus(ctx, p.opts.Cwd)
 		return func() {
 			m.checking = false
 			if err != nil {
-				m.statusErr = err.Error()
+				m.statusErr = err
 				return
 			}
 			m.status = &st
@@ -209,8 +210,8 @@ func (p *Page) mcpPage() {
 	widget.Body("mcp", func() {
 		p.codexBudgetCard()
 		footer := locales.ClaudecfgMcpFooter()
-		if m.statusErr != "" {
-			footer += "\n\n" + locales.ClaudecfgMcpStatusFailed(m.statusErr)
+		if m.statusErr != nil {
+			footer += "\n\n" + locales.ClaudecfgMcpStatusFailed(clientlocales.ErrorText(m.statusErr))
 		}
 		widget.Group(locales.ClaudecfgMcpServersCount(len(m.servers)), footer, func(l *widget.List) {
 			if m.load.render(l, locales.ClaudecfgMcpLoadFailed(), func() { p.reloadMcp(true) }) {
@@ -306,14 +307,14 @@ func target(s coreapi.McpServer) string {
 	return s.URL
 }
 
-func formProblem(f serverForm) string {
+func formProblem(f serverForm) error {
 	switch {
 	case strings.TrimSpace(f.name) == "":
-		return locales.ClaudecfgMcpNameMissing()
+		return clientlocales.Err(locales.ClaudecfgMcpNameMissing)
 	case f.typ == "stdio" && strings.TrimSpace(f.command) == "":
-		return locales.ClaudecfgMcpCommandMissing()
+		return clientlocales.Err(locales.ClaudecfgMcpCommandMissing)
 	}
-	return ""
+	return nil
 }
 
 func (p *Page) addServerDialog() {
@@ -342,7 +343,7 @@ func (p *Page) addServerDialog() {
 				widget.PasswordField("token", &f.token, &f.showToken, "Bearer Token", locales.ClaudecfgMcpTokenOptional(), "", f.working)
 			}
 		})
-		if f.problem != "" {
+		if f.problem != nil {
 			problemText(f.problem)
 		}
 	}, func() {
@@ -356,7 +357,7 @@ func (p *Page) addServer() {
 	if !m.adding || f.working {
 		return
 	}
-	if m.form.problem = formProblem(f); m.form.problem != "" {
+	if m.form.problem = formProblem(f); m.form.problem != nil {
 		return
 	}
 	m.form.working = true
@@ -383,7 +384,7 @@ func (p *Page) addServer() {
 			}
 			m.form.working = false
 			if err != nil {
-				m.form.problem = err.Error()
+				m.form.problem = err
 				return
 			}
 			m.adding, m.form = false, serverForm{}
@@ -395,7 +396,7 @@ func (p *Page) addServer() {
 func (p *Page) openMcpServer(s coreapi.McpServer) {
 	m := &p.mcp
 	sc := p.push(viewMcpServer)
-	m.detail, m.tools, m.toolsErr, m.toolsBusy, m.working = s, nil, "", false, false
+	m.detail, m.tools, m.toolsErr, m.toolsBusy, m.working = s, nil, nil, false, false
 	m.detailScope, m.toolsSlot = sc, sc.Slot()
 	if s.Scope != "project" && !s.OAuth {
 		p.loadTools()
@@ -405,13 +406,13 @@ func (p *Page) openMcpServer(s coreapi.McpServer) {
 func (p *Page) loadTools() {
 	m := &p.mcp
 	s := m.detail
-	m.toolsBusy, m.toolsErr = true, ""
+	m.toolsBusy, m.toolsErr = true, nil
 	m.toolsSlot.GoTimeout(timeout, func(ctx context.Context) func() {
 		tools, err := p.opts.Core.McpTools(ctx, p.opts.Cwd, s)
 		return func() {
 			m.toolsBusy = false
 			if err != nil {
-				m.toolsErr = err.Error()
+				m.toolsErr = err
 				return
 			}
 			m.toolsRead++
@@ -499,8 +500,8 @@ func (p *Page) toolsSection() {
 		switch {
 		case m.toolsBusy:
 			widget.LoadingRow(l, locales.CommonConnecting())
-		case m.toolsErr != "":
-			item(l, locales.ClaudecfgToolsListFailed(), m.toolsErr, func() { widget.SmallButton(locales.CommonRetry()).OnClick(viewstate.Action(p.loadTools)) })
+		case m.toolsErr != nil:
+			item(l, locales.ClaudecfgToolsListFailed(), clientlocales.ErrorText(m.toolsErr), func() { widget.SmallButton(locales.CommonRetry()).OnClick(viewstate.Action(p.loadTools)) })
 		case m.tools == nil:
 			summary := locales.ClaudecfgToolsConnectHint()
 			if m.detail.OAuth {

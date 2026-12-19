@@ -43,7 +43,7 @@ type hooksState struct {
 	view        *coreapi.AgyHooksView
 	load        loadState
 	working     bool
-	editProblem string
+	editProblem error
 	editOpen    bool
 	draft       coreapi.AgyHookDraft
 	timeoutIn   string
@@ -79,7 +79,7 @@ func (p *Page) hooksPage() {
 		widget.SmallPrimaryButton(locales.ClaudecfgAgyHookAdd()).Disabled(s.working).OnClick(viewstate.Action(func() {
 			s.draft = coreapi.AgyHookDraft{Scope: "user", Enabled: true, Event: defaultHookEvent(hookEvents(h))}
 			s.timeoutIn = ""
-			s.editOpen, s.editProblem = true, ""
+			s.editOpen, s.editProblem = true, nil
 		}))
 	})
 	widget.Body("agy-hooks", func() {
@@ -161,7 +161,7 @@ func (p *Page) hookRow(l *widget.List, h coreapi.AgyHookEntry, globalToggle bool
 			if h.Timeout > 0 {
 				s.timeoutIn = strconv.Itoa(h.Timeout)
 			}
-			s.editOpen, s.editProblem = true, ""
+			s.editOpen, s.editProblem = true, nil
 		}))
 		deleteItemButton(h.Name, s.working, func() {
 			cp := h
@@ -185,7 +185,7 @@ func (p *Page) hookCall(do func(ctx context.Context) (coreapi.AgyHooksView, erro
 			p.hooks.working = false
 			if err != nil {
 				if p.hooks.editOpen {
-					p.hooks.editProblem = err.Error()
+					p.hooks.editProblem = err
 				} else {
 					p.failed(locales.ClaudecfgChangeFailed, err)
 				}
@@ -238,7 +238,7 @@ func (p *Page) saveHook() {
 		return
 	}
 	d.Timeout = t
-	s.editProblem = ""
+	s.editProblem = nil
 	p.hookCall(func(ctx context.Context) (coreapi.AgyHooksView, error) {
 		return p.opts.Core.SaveHook(ctx, p.opts.Cwd, d)
 	})
@@ -275,7 +275,7 @@ func (p *Page) hookDialogs() {
 			}
 			widget.InputField("hk-cmd", &s.draft.Command, locales.ClaudecfgAgyHookFieldCommand(), locales.ClaudecfgAgyHookFieldCommandHint(), "", 1).Disabled(s.working)
 			widget.InputField("hk-timeout", &s.timeoutIn, locales.ClaudecfgAgyHookFieldTimeout(), locales.ClaudecfgAgyHookOptionalHint(), "", 1).Disabled(s.working)
-			if s.editProblem != "" {
+			if s.editProblem != nil {
 				problemText(s.editProblem)
 			}
 		}, func() {

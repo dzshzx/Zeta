@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	clientlocales "github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/async"
 	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
@@ -19,7 +20,7 @@ import (
 type permState struct {
 	cwd          string // MCP 查询用的目录，不改变持久权限规则的用户级作用域
 	data         *coreapi.Permissions
-	loadErr      string
+	loadErr      error
 	slot         *async.Slot // 整页读取的单飞槽
 	writeGen     uint64
 	working      bool
@@ -35,7 +36,7 @@ type permState struct {
 	tools     []coreapi.McpTool
 	toolsRead uint64
 	toolsBusy bool
-	toolsErr  string
+	toolsErr  error
 	toolsSlot *async.Slot // 服务器工具列表的单飞槽
 }
 
@@ -50,14 +51,14 @@ type ruleEdit struct {
 	original *coreapi.Rule
 	behavior coreapi.Behavior
 	text     string
-	problem  string
+	problem  error
 	saving   bool
 	open     bool
 }
 
 type dirsEdit struct {
 	text    string
-	problem string
+	problem error
 	saving  bool
 	open    bool
 }
@@ -67,7 +68,7 @@ type autoModeEdit struct {
 	environment string
 	hardDeny    string
 	softDeny    string
-	problem     string
+	problem     error
 	saving      bool
 	open        bool
 }
@@ -82,13 +83,13 @@ func (p *Page) permissionControls() any {
 	var rule, dirs, auto formState
 	var behavior coreapi.Behavior
 	if e := st.edit; e != nil {
-		rule, behavior = formState{e.open, e.saving, e.problem}, e.behavior
+		rule, behavior = formState{e.open, e.saving, clientlocales.ErrorText(e.problem)}, e.behavior
 	}
 	if e := st.dirsEdit; e != nil {
-		dirs = formState{e.open, e.saving, e.problem}
+		dirs = formState{e.open, e.saving, clientlocales.ErrorText(e.problem)}
 	}
 	if e := st.autoModeEdit; e != nil {
-		auto = formState{e.open, e.saving, e.problem}
+		auto = formState{e.open, e.saving, clientlocales.ErrorText(e.problem)}
 	}
 	return struct {
 		data                                 *coreapi.Permissions
@@ -99,7 +100,7 @@ func (p *Page) permissionControls() any {
 		busy, more, confirmDelete, toolsBusy bool
 		bulk                                 *bulkRequest
 		deleting                             *coreapi.Rule
-	}{st.data, st.loadErr, st.toolsErr, st.toolsRead, rule, dirs, auto, behavior, st.working, st.showMore, st.deleteAsk, st.toolsBusy, st.bulk, st.deleting}
+	}{st.data, clientlocales.ErrorText(st.loadErr), clientlocales.ErrorText(st.toolsErr), st.toolsRead, rule, dirs, auto, behavior, st.working, st.showMore, st.deleteAsk, st.toolsBusy, st.bulk, st.deleting}
 }
 
 var choiceValues = append([]coreapi.Behavior{""}, behaviors...)
@@ -186,7 +187,7 @@ func (p *Page) finishPermissions(v coreapi.Permissions, err error, done func(err
 	s := &p.perm
 	s.working = false
 	if err == nil {
-		s.data, s.loadErr = &v, ""
+		s.data, s.loadErr = &v, nil
 		p.syncServer()
 	}
 	switch {
@@ -194,7 +195,7 @@ func (p *Page) finishPermissions(v coreapi.Permissions, err error, done func(err
 		done(err)
 	case err == nil:
 	case s.data == nil:
-		s.loadErr = err.Error()
+		s.loadErr = err
 	default:
 		p.failed(locales.ClaudecfgChangeFailed, err)
 	}
@@ -257,12 +258,12 @@ func (p *Page) permissionsPage() {
 	})
 	widget.Body("permissions", func() {
 		intro := locales.ClaudecfgPermissionsIntro()
-		if s.loadErr != "" {
-			intro += "\n\n" + locales.ClaudecfgLoadFailed(s.loadErr)
+		if s.loadErr != nil {
+			intro += "\n\n" + locales.ClaudecfgLoadFailed(clientlocales.ErrorText(s.loadErr))
 		}
 		muted(intro)
 		if s.data == nil {
-			if s.loadErr == "" {
+			if s.loadErr == nil {
 				widget.Group("", "", func(l *widget.List) { widget.LoadingRow(l, locales.CommonLoading()) })
 			}
 			return
@@ -414,12 +415,12 @@ func autoModeSummary(am *coreapi.AutoModeConfig) string {
 	return locales.ClaudecfgPermAutoModeSummary(len(am.Allow), len(am.Environment), len(am.HardDeny), len(am.SoftDeny))
 }
 
-func (p *Page) submitPermDialog(saving, open *bool, problem *string, op func(context.Context, coreapi.PermissionView) (coreapi.Permissions, error)) {
-	*saving, *problem = true, ""
+func (p *Page) submitPermDialog(saving, open *bool, problem *error, op func(context.Context, coreapi.PermissionView) (coreapi.Permissions, error)) {
+	*saving, *problem = true, nil
 	p.applyPermissions(op, func(err error) {
 		*saving = false
 		if err != nil {
-			*problem = err.Error()
+			*problem = err
 			return
 		}
 		*open = false
@@ -472,7 +473,7 @@ func (p *Page) saveRule() {
 	e := p.perm.edit
 	nw := coreapi.Rule{Behavior: e.behavior, Text: strings.TrimSpace(e.text)}
 	if nw.Text == "" {
-		e.problem = locales.ClaudecfgPermRuleEmpty()
+		e.problem = clientlocales.Err(locales.ClaudecfgPermRuleEmpty)
 		return
 	}
 	original := e.original
@@ -541,7 +542,7 @@ func (p *Page) ruleDialog(e *ruleEdit) {
 		help := locales.ClaudecfgPermRuleHelp(placeholder)
 		widget.LineInput(&e.text, 1, placeholder).Key("rule").Label(locales.ClaudecfgPermRule()).Disabled(e.saving).AutoFocus()
 		widget.Footnote(help)
-		if e.problem != "" {
+		if e.problem != nil {
 			problemText(e.problem)
 		}
 	}, func() {
@@ -558,7 +559,7 @@ func (p *Page) dirsDialog(e *dirsEdit) {
 				Disabled(e.saving).
 				Style(mygostyle.Width(mygostyle.Fill))
 		})
-		if e.problem != "" {
+		if e.problem != nil {
 			problemText(e.problem)
 		}
 	}, func() {
@@ -585,7 +586,7 @@ func (p *Page) autoModeDialog(e *autoModeEdit) {
 					Style(mygostyle.Width(mygostyle.Fill))
 			})
 		}
-		if e.problem != "" {
+		if e.problem != nil {
 			problemText(e.problem)
 		}
 	}, func() {
@@ -623,7 +624,7 @@ func (p *Page) bulkDialog() {
 func (p *Page) openPermServer(sv coreapi.ServerView) {
 	s := &p.perm
 	sc := p.push(viewPermServer)
-	s.server, s.tools, s.toolsErr, s.toolsBusy = sv, nil, "", false
+	s.server, s.tools, s.toolsErr, s.toolsBusy = sv, nil, nil, false
 	s.toolsSlot = sc.Slot()
 	// 和 MCP 页一样：项目里的 .mcp.json 可能来自别人的仓库，不自动替它启动命令
 	if sv.Scope != "project" && !sv.OAuth {
@@ -635,13 +636,13 @@ func (p *Page) loadServerTools() {
 	s := &p.perm
 	server := coreapi.McpServer{Name: s.server.Name, Scope: s.server.Scope}
 	cwd := s.cwd
-	s.toolsBusy, s.toolsErr = true, ""
+	s.toolsBusy, s.toolsErr = true, nil
 	s.toolsSlot.GoTimeout(timeout, func(ctx context.Context) func() {
 		tools, err := p.opts.Core.McpTools(ctx, cwd, server)
 		return func() {
 			s.toolsBusy = false
 			if err != nil {
-				s.toolsErr = err.Error()
+				s.toolsErr = err
 				return
 			}
 			if tools == nil {
@@ -695,8 +696,8 @@ func (p *Page) serverToolRows(l *widget.List) {
 	switch {
 	case s.toolsBusy:
 		widget.LoadingRow(l, locales.CommonConnecting())
-	case s.toolsErr != "":
-		item(l, locales.ClaudecfgToolsListFailed(), s.toolsErr, func() { widget.SmallButton(locales.CommonRetry()).OnClick(viewstate.Action(p.loadServerTools)) })
+	case s.toolsErr != nil:
+		item(l, locales.ClaudecfgToolsListFailed(), clientlocales.ErrorText(s.toolsErr), func() { widget.SmallButton(locales.CommonRetry()).OnClick(viewstate.Action(p.loadServerTools)) })
 	case s.tools == nil:
 		summary := locales.ClaudecfgToolsConnectHint()
 		if s.server.OAuth {

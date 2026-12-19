@@ -14,7 +14,7 @@ type pluginsState struct {
 	list       []coreapi.AgyPlugin
 	load       loadState
 	working    bool
-	addProblem string
+	addProblem error
 	addOpen    bool
 	addTarget  string
 	removing   *coreapi.AgyPlugin
@@ -45,7 +45,7 @@ func (p *Page) pluginsPage() {
 	s := &p.plugins
 	widget.HeaderWith(locales.ClaudecfgAgyPlugins(), p.back, func() {
 		widget.SmallPrimaryButton(locales.ClaudecfgAgyPluginInstall()).Disabled(s.working).OnClick(viewstate.Action(func() {
-			s.addOpen, s.addTarget, s.addProblem = true, "", ""
+			s.addOpen, s.addTarget, s.addProblem = true, "", nil
 		}))
 	})
 	widget.Body("agy-plugins", func() {
@@ -108,7 +108,7 @@ func (p *Page) pluginCall(do func(ctx context.Context) ([]coreapi.AgyPlugin, err
 			p.plugins.working = false
 			if err != nil {
 				if p.plugins.addOpen {
-					p.plugins.addProblem = err.Error()
+					p.plugins.addProblem = err
 				} else {
 					p.failed(locales.ClaudecfgChangeFailed, err)
 				}
@@ -138,7 +138,7 @@ func (p *Page) installPlugin() {
 	if target == "" {
 		return
 	}
-	p.plugins.addProblem = ""
+	p.plugins.addProblem = nil
 	p.pluginCall(func(ctx context.Context) ([]coreapi.AgyPlugin, error) {
 		return p.opts.Core.InstallPlugin(ctx, target)
 	})
@@ -164,7 +164,7 @@ func (p *Page) pluginDialogs() {
 	if s.addOpen {
 		widget.FormDialog(&s.addOpen, &s.working, widget.DialogWidth, locales.ClaudecfgAgyPluginInstall(), func() {
 			widget.InputField("pl-target", &s.addTarget, locales.ClaudecfgAgyPluginTarget(), locales.ClaudecfgAgyPluginTargetHint(), "", 1).Disabled(s.working)
-			if s.addProblem != "" {
+			if s.addProblem != nil {
 				problemText(s.addProblem)
 			}
 		}, func() {

@@ -3,6 +3,7 @@ package claudecfg
 import (
 	"context"
 
+	clientlocales "github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/async"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
@@ -14,7 +15,18 @@ type loadState struct {
 	received uint64 // 成功接受的新数据次数，用于更新当前页的列表
 	slot     *async.Slot
 	writeGen uint64
+	err      error
+}
+
+type loadKey struct {
+	received uint64
+	slot     *async.Slot
+	writeGen uint64
 	err      string
+}
+
+func (s *loadState) key() loadKey {
+	return loadKey{s.received, s.slot, s.writeGen, clientlocales.ErrorText(s.err)}
 }
 
 func (s *loadState) bind(sc *async.Scope) {
@@ -23,7 +35,7 @@ func (s *loadState) bind(sc *async.Scope) {
 
 func (s *loadState) goLoad(work func(ctx context.Context) func()) {
 	s.writeGen++
-	s.err = ""
+	s.err = nil
 	s.slot.GoTimeout(timeout, work)
 }
 
@@ -38,28 +50,28 @@ func (s *loadState) replace(p *Page) (inView func() bool, reportErr func() bool)
 
 func (s *loadState) succeed() {
 	s.received++
-	s.err = ""
+	s.err = nil
 }
 
 func (s *loadState) fail(p *Page, title func() string, err error) {
 	if s.received == 0 {
-		s.err = err.Error()
+		s.err = err
 		return
 	}
 	p.failed(title, err)
 }
 
 func (s *loadState) pending() bool {
-	return s.received == 0 && s.err == ""
+	return s.received == 0 && s.err == nil
 }
 
 func (s *loadState) hasError() bool {
-	return s.received == 0 && s.err != ""
+	return s.received == 0 && s.err != nil
 }
 
-func pendingRow(l *widget.List, failTitle, errMsg string, onRetry func()) {
-	if errMsg != "" {
-		widget.ErrorRow(l, failTitle, errMsg, onRetry)
+func pendingRow(l *widget.List, failTitle string, err error, onRetry func()) {
+	if err != nil {
+		widget.ErrorRow(l, failTitle, clientlocales.ErrorText(err), onRetry)
 		return
 	}
 	widget.LoadingRow(l, locales.CommonLoading())

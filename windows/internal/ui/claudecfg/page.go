@@ -176,7 +176,7 @@ type Page struct {
 	wrapFallback bool
 
 	defaults        *coreapi.Defaults
-	defaultsErr     string
+	defaultsErr     error
 	defaultsSlot    *async.Slot
 	coreSettings    *sessionproto.CoreSettings
 	settingsWorking bool                    // 正在改主机核心设置（压缩时机）
@@ -278,13 +278,13 @@ func (p *Page) Load() {
 
 // RefreshDefaults 重读生效的远端默认值与核心主机设置；较早的读取或写入回包不能覆盖它。
 func (p *Page) RefreshDefaults() {
-	p.defaults, p.defaultsErr = nil, ""
+	p.defaults, p.defaultsErr = nil, nil
 	finishRead := p.opts.Settings.BeginRead()
 	p.defaultsSlot.GoTimeout(timeout, func(ctx context.Context) func() {
 		defaults, settings, err := cfg.ReadDefaults(ctx, p.opts.Core)
 		return func() {
 			if err != nil {
-				p.defaultsErr = err.Error()
+				p.defaultsErr = err
 				return
 			}
 			cs, valid := finishRead(settings)
@@ -438,11 +438,18 @@ func (p *Page) pageControls() any {
 	case viewEffort:
 		return struct {
 			defaults *coreapi.Defaults
+			err      string
 			models   uint64
 			busy     bool
-		}{p.defaults, p.modelsGen, p.working}
+		}{p.defaults, clientlocales.ErrorText(p.defaultsErr), p.modelsGen, p.working}
 	case viewMemory:
-		return p.memory
+		m := &p.memory
+		return struct {
+			data    *coreapi.Memory
+			project string
+			load    loadKey
+			working bool
+		}{m.data, m.project, m.load.key(), m.working}
 	case viewDocument:
 		d := &p.doc
 		return struct {
@@ -450,20 +457,31 @@ func (p *Page) pageControls() any {
 			preview, loading, saving, conflict, leaving, deleting, wrapped bool
 		}{d.sha, d.preview, d.loading, d.saving, d.conflict, d.leaving, d.deleting, p.wrapLines()}
 	case viewSkills:
-		return p.skills
+		s := &p.skills
+		return struct {
+			data      *coreapi.Skills
+			load      loadKey
+			importing bool
+			working   bool
+			scope     *async.Scope
+			pending   *pendingZip
+			deleting  *coreapi.Skill
+			deleteAsk bool
+			showing   *notice
+		}{s.data, s.load.key(), s.importing, s.working, s.scope, s.pending, s.deleting, s.deleteAsk, s.showing}
 	case viewMcp, viewMcpServer:
 		m := &p.mcp
 		return struct {
-			load                                                                               loadState
+			load                                                                               loadKey
 			status                                                                             *coreapi.McpStatus
 			budget                                                                             *coreapi.McpToolBudget
 			tools                                                                              uint64
 			kind, problem, statusErr, toolsErr                                                 string
 			adding, editingToken, removing, busy, formBusy, checking, toolsBusy, budgetLoading bool
-		}{m.load, m.status, m.budget, m.toolsRead, m.form.typ, m.form.problem, m.statusErr, m.toolsErr,
+		}{m.load.key(), m.status, m.budget, m.toolsRead, m.form.typ, clientlocales.ErrorText(m.form.problem), clientlocales.ErrorText(m.statusErr), clientlocales.ErrorText(m.toolsErr),
 			m.adding, m.tokenOpen, m.removing, m.working, m.form.working, m.checking, m.toolsBusy, m.budgetLoading}
 	case viewAgents:
-		return p.agents.load
+		return p.agents.load.key()
 	case viewAgent:
 		a := &p.agents
 		d := &a.draft
@@ -477,41 +495,41 @@ func (p *Page) pageControls() any {
 			models                              uint64
 			model, effort, tools, problem       string
 			saving, allTools, leaving, deleting bool
-		}{p.modelsGen, d.model, d.effort, strings.Join(selected, "\x00"), a.problem, a.saving, d.allTools, a.leaving, a.delete}
+		}{p.modelsGen, d.model, d.effort, strings.Join(selected, "\x00"), clientlocales.ErrorText(a.problem), a.saving, d.allTools, a.leaving, a.delete}
 	case viewPermissions, viewPermServer:
 		return p.permissionControls()
 	case viewAgySettings:
 		a := &p.agySet
 		return struct {
-			load                                                     loadState
+			load                                                     loadKey
 			data                                                     *coreapi.AgySettings
 			models                                                   uint64
 			policy, planner, executor, plannerEffort, executorEffort string
 			working, leaving, clearProxyPass                         bool
-		}{a.load, a.data, p.modelsGen, a.artifactReviewPolicy, a.plannerModel, a.executorModel, a.plannerEffort, a.executorEffort, a.working, a.leaving, a.clearProxyPass}
+		}{a.load.key(), a.data, p.modelsGen, a.artifactReviewPolicy, a.plannerModel, a.executorModel, a.plannerEffort, a.executorEffort, a.working, a.leaving, a.clearProxyPass}
 	case viewPlugins:
 		s := &p.plugins
 		return struct {
-			load                      loadState
+			load                      loadKey
 			working, adding, deleting bool
 			problem                   string
 			target                    *coreapi.AgyPlugin
-		}{s.load, s.working, s.addOpen, s.removeAsk, s.addProblem, s.removing}
+		}{s.load.key(), s.working, s.addOpen, s.removeAsk, clientlocales.ErrorText(s.addProblem), s.removing}
 	case viewHooks:
 		h := &p.hooks
 		return struct {
-			load                       loadState
+			load                       loadKey
 			working, editing, deleting bool
 			event, scope, problem      string
 			target                     *coreapi.AgyHookEntry
 		}{
-			h.load, h.working, h.editOpen, h.deleteAsk, h.draft.Event, h.draft.Scope, h.editProblem, h.deleting,
+			h.load.key(), h.working, h.editOpen, h.deleteAsk, h.draft.Event, h.draft.Scope, clientlocales.ErrorText(h.editProblem), h.deleting,
 		}
 	case viewSidecars:
 		return struct {
-			load    loadState
+			load    loadKey
 			working bool
-		}{p.sidecars.load, p.sidecars.working}
+		}{p.sidecars.load.key(), p.sidecars.working}
 	default:
 		return nil
 	}
@@ -639,8 +657,8 @@ func labeled(label string, fn func()) {
 	})
 }
 
-func problemText(text string) ui.Element {
+func problemText(err error) ui.Element {
 	return ui.Box().Style(s.Width(s.Fill)).Children(func() {
-		widget.InlineError(text)
+		widget.InlineError(clientlocales.ErrorText(err))
 	})
 }

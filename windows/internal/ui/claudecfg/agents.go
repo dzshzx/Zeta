@@ -26,7 +26,7 @@ type agentsState struct {
 	editing   *coreapi.Subagent // nil 是新建
 	draft     agentDraft
 	saving    bool
-	problem   string // 保存没成功的原因
+	problem   error // 保存没成功的原因
 	leaving   bool
 	delete    bool
 	editScope *async.Scope // 当前编辑页的作用域
@@ -169,7 +169,7 @@ func (p *Page) agentsPage() {
 }
 
 func (p *Page) openAgent(a *coreapi.Subagent) {
-	p.agents.editing, p.agents.draft, p.agents.problem, p.agents.saving = a, draftOfTools(a, p.agentToolList()), "", false
+	p.agents.editing, p.agents.draft, p.agents.problem, p.agents.saving = a, draftOfTools(a, p.agentToolList()), nil, false
 	p.agents.editScope = p.push(viewAgent)
 }
 
@@ -182,7 +182,7 @@ func (p *Page) saveAgent() {
 	draft := coreapi.SubagentDraft{Name: strings.TrimSpace(d.name), Description: strings.TrimSpace(d.description), Model: d.model, Effort: strings.TrimSpace(d.effort), Tools: d.tools(), Prompt: d.prompt}
 	original := a.editing
 	stay := a.editScope
-	a.saving, a.problem = true, ""
+	a.saving, a.problem = true, nil
 	p.async(func(ctx context.Context) func() {
 		_, err := p.opts.Core.SaveAgent(ctx, original, draft)
 		return func() {
@@ -192,7 +192,7 @@ func (p *Page) saveAgent() {
 			}
 			if err != nil {
 				if same {
-					a.problem = err.Error()
+					a.problem = err
 				}
 				return
 			}
@@ -252,7 +252,7 @@ func (p *Page) agentPage() {
 				area(&d.prompt, 8, 24).Placeholder(locales.ClaudecfgAgentPromptPlaceholder()).Label(locales.ClaudecfgAgentPrompt()).Disabled(a.saving).Style(s.Width(s.Fill))
 			})
 		})
-		if a.problem != "" {
+		if a.problem != nil {
 			problemText(a.problem).Style(s.Padding(0, 32))
 		} else {
 			ui.DynamicOn(viewstate.Bind(func() string {

@@ -1,7 +1,6 @@
 package claudecfg
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,6 +8,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	corelocales "github.com/dzshzx/Zeta/helper/locales"
+	clientlocales "github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/egoist/mygo"
 )
@@ -74,14 +74,14 @@ func openZipDialog() (string, []byte, error) {
 	}
 	st, err := os.Stat(paths[0])
 	if err != nil {
-		return "", nil, errors.New(locales.ClaudecfgZipUnreadable())
+		return "", nil, clientlocales.Err(locales.ClaudecfgZipUnreadable)
 	}
 	if st.Size() > coreapi.MaxSkillZip {
-		return "", nil, errors.New(locales.ClaudecfgZipTooLarge())
+		return "", nil, clientlocales.Err(locales.ClaudecfgZipTooLarge)
 	}
 	data, err := os.ReadFile(paths[0])
 	if err != nil {
-		return "", nil, errors.New(locales.ClaudecfgZipUnreadable())
+		return "", nil, clientlocales.Err(locales.ClaudecfgZipUnreadable)
 	}
 	return filepath.Base(paths[0]), data, nil
 }

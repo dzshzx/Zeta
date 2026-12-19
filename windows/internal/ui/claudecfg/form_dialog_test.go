@@ -44,7 +44,7 @@ func TestSubmittingServerRetainsDraft(t *testing.T) {
 		t.Fatal("提交中点击遮罩关闭了窗口")
 	}
 	f.drain(q)
-	if !m.adding || m.form.working || m.form.name != "docs" || m.form.problem == "" {
+	if !m.adding || m.form.working || m.form.name != "docs" || m.form.problem == nil {
 		t.Fatal("提交失败未保留表单和错误信息")
 	}
 	f.tt.Key(0, ui.KeyEscape)

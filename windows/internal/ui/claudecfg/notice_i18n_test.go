@@ -108,3 +108,213 @@ func TestNoticeDialogUpdatesOnLocaleChange(t *testing.T) {
 	}
 	f.click(en.ClaudecfgOK())
 }
+
+// uncomparableLocalizedErr 故意用不可比较的切片类型实现 error，验证 DynamicOn 比较状态键时不直接比较 error 接口。
+type uncomparableLocalizedErr []string
+
+func (uncomparableLocalizedErr) Error() string { return corelocales.ErrConvClosed() }
+
+func TestInlineAndFormErrorsUpdateOnLocaleChange(t *testing.T) {
+	zh := locales.In("zh-Hans")
+	en := locales.In("en")
+	coreZh := corelocales.In("zh-Hans")
+	coreEn := corelocales.In("en")
+	errLocalized := clientlocales.Err(corelocales.ErrConvClosed)
+	errSlice := uncomparableLocalizedErr{"non-comparable"}
+
+	assertLocaleSwitch := func(t *testing.T, f *fixture, zhWant, enWant string) {
+		t.Helper()
+		f.see(zhWant)
+		f.tt.SetLocale("en")
+		f.tt.Frame()
+		f.see(enWant)
+		if f.tt.HasText(zhWant) {
+			t.Fatalf("切到英文后仍保留中文 %q：%q", zhWant, f.tt.Texts())
+		}
+		f.tt.SetLocale("zh-Hans")
+		f.tt.Frame()
+		f.see(zhWant)
+	}
+
+	t.Run("defaultsErr", func(t *testing.T) {
+		f := newMemFixture(t, Options{})
+		t.Cleanup(func() { f.tt.SetLocale("") })
+		f.script(func(method string, _ map[string]any) (any, bool, error) {
+			if method == "config.defaults.read" {
+				return nil, true, errSlice
+			}
+			return nil, false, nil
+		})
+		f.tt.SetLocale("zh-Hans")
+		f.page.RefreshDefaults()
+		f.refresh()
+		assertLocaleSwitch(t, f, coreZh.ErrConvClosed(), coreEn.ErrConvClosed())
+	})
+
+	t.Run("loadStateErr", func(t *testing.T) {
+		f := newMemFixture(t, Options{})
+		t.Cleanup(func() { f.tt.SetLocale("") })
+		f.script(func(method string, _ map[string]any) (any, bool, error) {
+			if method == "config.mcp.list" {
+				return nil, true, errSlice
+			}
+			return nil, false, nil
+		})
+		f.tt.SetLocale("zh-Hans")
+		f.refresh()
+		f.press(zh.ClaudecfgOpenEntry(zh.ClaudecfgMcpServers()))
+		assertLocaleSwitch(t, f, coreZh.ErrConvClosed(), coreEn.ErrConvClosed())
+	})
+
+	t.Run("mcpStatusFormAndToolsErr", func(t *testing.T) {
+		f := newMemFixture(t, Options{})
+		t.Cleanup(func() { f.tt.SetLocale("") })
+		f.script(func(method string, _ map[string]any) (any, bool, error) {
+			switch method {
+			case "config.mcp.list":
+				return []coreapi.McpServer{{Name: "alpha", Scope: "user", Type: "http", URL: "https://alpha.invalid/mcp"}}, true, nil
+			case "config.mcp.status":
+				return nil, true, errLocalized
+			case "config.mcp.addHttp":
+				return nil, true, errLocalized
+			case "config.mcp.tools":
+				return nil, true, errLocalized
+			}
+			return nil, false, nil
+		})
+		f.tt.SetLocale("zh-Hans")
+		f.refresh()
+		f.press(zh.ClaudecfgOpenEntry(zh.ClaudecfgMcpServers()))
+
+		// statusErr
+		assertLocaleSwitch(t, f, zh.ClaudecfgMcpStatusFailed(coreZh.ErrConvClosed()), en.ClaudecfgMcpStatusFailed(coreEn.ErrConvClosed()))
+
+		// serverForm.problem（本地校验 + 服务端错误）
+		f.click(zh.ClaudecfgMcpAdd())
+		f.click(zh.CommonAdd())
+		assertLocaleSwitch(t, f, zh.ClaudecfgMcpNameMissing(), en.ClaudecfgMcpNameMissing())
+
+		f.typeInto(zh.ClaudecfgName(), "docs")
+		f.click(zh.CommonAdd())
+		assertLocaleSwitch(t, f, coreZh.ErrConvClosed(), coreEn.ErrConvClosed())
+		f.click(zh.CommonCancel())
+
+		// toolsErr
+		f.press(zh.ClaudecfgOpenEntry("alpha"))
+		assertLocaleSwitch(t, f, coreZh.ErrConvClosed(), coreEn.ErrConvClosed())
+	})
+
+	t.Run("agentProblem", func(t *testing.T) {
+		f := newMemFixture(t, Options{})
+		t.Cleanup(func() { f.tt.SetLocale("") })
+		f.script(func(method string, _ map[string]any) (any, bool, error) {
+			switch method {
+			case "config.agents.list":
+				return []coreapi.Subagent{}, true, nil
+			case "config.agents.save":
+				return nil, true, errLocalized
+			}
+			return nil, false, nil
+		})
+		f.tt.SetLocale("zh-Hans")
+		f.refresh()
+		f.press(zh.ClaudecfgOpenEntry(zh.ClaudecfgSubagents()))
+		f.press(zh.ClaudecfgAgentNew())
+		f.typeInto(zh.ClaudecfgName(), "reviewer")
+		f.typeInto(zh.ClaudecfgAgentWhen(), "review code")
+		f.click(zh.CommonSave())
+		assertLocaleSwitch(t, f, coreZh.ErrConvClosed(), coreEn.ErrConvClosed())
+	})
+
+	t.Run("permissionsLoadFormAndToolsErr", func(t *testing.T) {
+		f := newMemFixture(t, Options{})
+		t.Cleanup(func() { f.tt.SetLocale("") })
+		failLoad := true
+		f.script(func(method string, _ map[string]any) (any, bool, error) {
+			switch method {
+			case "config.permissions.read":
+				if failLoad {
+					return nil, true, errLocalized
+				}
+				return coreapi.Permissions{
+					Version: "v1",
+					Servers: []coreapi.ServerView{{Name: "srv", Scope: "user", Rule: "mcp__srv"}},
+				}, true, nil
+			case "config.permissions.add", "config.permissions.setAdditionalDirectories", "config.permissions.setAutoMode":
+				return nil, true, errLocalized
+			case "config.mcp.tools":
+				return nil, true, errLocalized
+			}
+			return nil, false, nil
+		})
+		f.tt.SetLocale("zh-Hans")
+		f.refresh()
+		f.press(zh.ClaudecfgOpenEntry(zh.ClaudecfgPermissions()))
+
+		// permState.loadErr
+		assertLocaleSwitch(t, f, zh.ClaudecfgLoadFailed(coreZh.ErrConvClosed()), en.ClaudecfgLoadFailed(coreEn.ErrConvClosed()))
+
+		// 重新加载成功后再测规则/目录/自动模式表单与服务器工具列表报错
+		failLoad = false
+		f.click(zh.ClaudecfgPermReload())
+
+		// ruleEdit.problem（本地校验 + 服务端错误）
+		f.click(zh.ClaudecfgPermAddRule())
+		f.click(zh.CommonSave())
+		assertLocaleSwitch(t, f, zh.ClaudecfgPermRuleEmpty(), en.ClaudecfgPermRuleEmpty())
+
+		f.typeInto(zh.ClaudecfgPermRule(), "Bash(ls)")
+		f.click(zh.CommonSave())
+		assertLocaleSwitch(t, f, coreZh.ErrConvClosed(), coreEn.ErrConvClosed())
+		f.click(zh.CommonCancel())
+
+		// dirsEdit.problem
+		f.press(zh.ClaudecfgOpenEntry(zh.ClaudecfgPermAdditionalDirs()))
+		f.click(zh.CommonSave())
+		assertLocaleSwitch(t, f, coreZh.ErrConvClosed(), coreEn.ErrConvClosed())
+		f.click(zh.CommonCancel())
+
+		// autoModeEdit.problem
+		f.press(zh.ClaudecfgOpenEntry(zh.ClaudecfgPermAutoMode()))
+		f.click(zh.CommonSave())
+		assertLocaleSwitch(t, f, coreZh.ErrConvClosed(), coreEn.ErrConvClosed())
+		f.click(zh.CommonCancel())
+
+		// permState.toolsErr
+		f.press(zh.ClaudecfgOpenEntry("srv"))
+		assertLocaleSwitch(t, f, coreZh.ErrConvClosed(), coreEn.ErrConvClosed())
+	})
+
+	t.Run("agyHooksAndPluginsProblem", func(t *testing.T) {
+		a := &fakeAgy{}
+		f := newAgyFixture(t, a)
+		t.Cleanup(func() { f.tt.SetLocale("") })
+		f.script(func(method string, params map[string]any) (any, bool, error) {
+			if method == "config.hooks.save" || method == "config.plugins.install" {
+				return nil, true, errLocalized
+			}
+			return a.answer(method, params)
+		})
+		f.tt.SetLocale("zh-Hans")
+		f.refresh()
+
+		// hooksState.editProblem
+		f.press(zh.ClaudecfgOpenEntry(zh.ClaudecfgAgyHooks()))
+		f.click(zh.ClaudecfgAgyHookAdd())
+		f.typeInto(zh.ClaudecfgAgyHookFieldName(), "check")
+		f.typeInto(zh.ClaudecfgAgyHookFieldCommand(), "echo ok")
+		f.click(zh.CommonSave())
+		assertLocaleSwitch(t, f, coreZh.ErrConvClosed(), coreEn.ErrConvClosed())
+		f.click(zh.CommonCancel())
+
+		// pluginsState.addProblem
+		f.page.back()
+		f.refresh()
+		f.press(zh.ClaudecfgOpenEntry(zh.ClaudecfgAgyPlugins()))
+		f.click(zh.ClaudecfgAgyPluginInstall())
+		f.typeInto(zh.ClaudecfgAgyPluginTarget(), "lint-kit")
+		f.clickButtonN(zh.ClaudecfgAgyPluginInstall(), 0)
+		assertLocaleSwitch(t, f, coreZh.ErrConvClosed(), coreEn.ErrConvClosed())
+		f.click(zh.CommonCancel())
+	})
+}
