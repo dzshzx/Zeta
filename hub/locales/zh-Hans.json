@@ -1290,6 +1290,16 @@
   "@handoffAppClaudeDesktop": {
     "description": "占着会话的应用：Claude 桌面版，填进 handoffPlace… 的 app。"
   },
+  "handoffAppShared": "{tool} 共享服务",
+  "@handoffAppShared": {
+    "description": "占着会话的应用：工具自己的共享服务（一个进程托管多个对话，如 Codex 后台服务、agy server），填进 handoffPlace… 的 app；tool 是工具名。",
+    "placeholders": {
+      "tool": {
+        "type": "String",
+        "example": "Codex"
+      }
+    }
+  },
   "handoffPlaceLocalTerminal": "本机终端中",
   "@handoffPlaceLocalTerminal": {
     "description": "会话在哪运行：本机的终端里。接在「对话正在」后面。"

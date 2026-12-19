@@ -489,6 +489,9 @@ func appOf(h Holder) string {
 	if h.HostDir != "" {
 		return filepath.Base(filepath.Dir(filepath.Dir(h.HostDir)))
 	}
+	if h.Shared {
+		return sessionproto.AppShared
+	}
 	if h.Entrypoint == "cli" {
 		return sessionproto.AppTerminal
 	}

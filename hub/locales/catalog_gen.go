@@ -3143,6 +3143,26 @@ func (msgs Messages) HandoffAppClaudeDesktop() string {
 	return Catalog.Format(msgs.locale, "handoffAppClaudeDesktop", nil)
 }
 
+// HandoffAppShared says "{tool} 共享服务"
+// in the language the app shows.
+//
+// 占着会话的应用：工具自己的共享服务（一个进程托管多个对话，如
+// Codex 后台服务、agy server），填进 handoffPlace… 的
+// app；tool 是工具名。
+func HandoffAppShared(tool string) string {
+	return i18n.Say(func(l string) string { return In(l).HandoffAppShared(tool) })
+}
+
+// HandoffAppShared says "{tool} 共享服务"
+// in the language of msgs.
+//
+// 占着会话的应用：工具自己的共享服务（一个进程托管多个对话，如
+// Codex 后台服务、agy server），填进 handoffPlace… 的
+// app；tool 是工具名。
+func (msgs Messages) HandoffAppShared(tool string) string {
+	return Catalog.Format(msgs.locale, "handoffAppShared", map[string]any{"tool": tool})
+}
+
 // HandoffPlaceLocalTerminal says "本机终端中"
 // in the language the app shows.
 //

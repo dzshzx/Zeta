@@ -82,7 +82,7 @@ type Occupancy struct {
 	// SharedNote 是源语言原文
 	SharedNoteCode string `json:"shared_note_code,omitempty"`
 	SharedNote     string `json:"shared_note,omitempty"`
-	// App：占着会话的是什么应用（几个占着时取 Status 那个）：AppTerminal、AppZeta、AppZetaDev（Zeta 托管的给托管它的包名），
+	// App：占着会话的是什么应用（几个占着时取 Status 那个）：AppTerminal、AppShared、AppZeta、AppZetaDev（Zeta 托管的给托管它的包名），
 	// 别的给 Claude Code 登记的 entrypoint 原样（比如 claude-vscode、claude-desktop、sdk-ts）；登记里没有时省掉
 	App string `json:"app,omitempty"`
 	// Harness 是占着会话的进程是哪种工具的（工具名）。App 是 AppAgy（那种工具自己的应用）时，客户端用这种工具描述里的
@@ -109,7 +109,8 @@ func (o Occupancy) SharedNoteIn(lang, fallback string) string {
 // Occupancy.App 的取值里 Zeta 自己认的几个。
 const (
 	AppTerminal = "terminal" // 终端里的 CLI（Claude Code 登记的 entrypoint 是 cli，或终端里的 agy）
-	AppAgy      = "agy"      // Antigravity 桌面端或后台服务占着会话
+	AppAgy      = "agy"      // Antigravity 桌面端等经 agy acp 占着会话
+	AppShared   = "shared"   // 工具自己的共享服务（见 Occupancy.Shared）；会话是从终端、IDE 还是远程控制打开的看不出来
 	AppZeta     = "zeta"     // Zeta 正式版（和桌面版同一个包）托管的
 	AppZetaDev  = "zeta-dev" // Zeta 测试版托管的
 )
