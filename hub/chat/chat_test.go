@@ -23,6 +23,7 @@ type fakeLink struct {
 	results map[string]string
 	errs    map[string]error
 	onCall  func(method string, params map[string]any)
+	hook    func(ctx context.Context, method string, params map[string]any) (json.RawMessage, error)
 }
 
 type call struct {
@@ -30,13 +31,17 @@ type call struct {
 	params string
 }
 
-func (l *fakeLink) Call(_ context.Context, method string, params map[string]any) (json.RawMessage, error) {
+func (l *fakeLink) Call(ctx context.Context, method string, params map[string]any) (json.RawMessage, error) {
 	b, _ := json.Marshal(params)
 	l.mu.Lock()
 	l.calls = append(l.calls, call{method, string(b)})
 	onCall := l.onCall
+	hook := l.hook
 	result, err := l.results[method], l.errs[method]
 	l.mu.Unlock()
+	if hook != nil {
+		return hook(ctx, method, params)
+	}
 	if onCall != nil {
 		onCall(method, params)
 	}

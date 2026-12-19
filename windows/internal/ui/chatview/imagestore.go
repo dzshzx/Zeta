@@ -79,13 +79,17 @@ func (s *ImageStore) HasCompleted(key string) bool {
 // 给不经 Chat 画图的地方用（文档里的图），原始数据一并留着（见 Original）；key 不能与 Chat 的重（Chat.ImageScope）。
 func (s *ImageStore) Load(key string, fetch func() ([]byte, error)) (ui.ImageSource, error) {
 	e, it, hit := s.acquire(key)
-	if hit {
-		done := make(chan struct{})
-		e.addNotify(func() { close(done) })
-		<-done
-	} else {
+	if !hit {
 		s.fill(e, it, fetch)
+		src, _, _, err := e.source()
+		return src, err
 	}
+	if src, _, done, err := e.source(); done {
+		return src, err
+	}
+	done := make(chan struct{})
+	e.addNotify(func() { close(done) })
+	<-done
 	src, _, _, err := e.source()
 	return src, err
 }
@@ -97,9 +101,7 @@ func (s *ImageStore) fill(e *imageEntry, it *imageStoreItem, fetch func() ([]byt
 		err  = errLoadAborted // fetch 或解码 panic 时，等着的别处也要放行
 	)
 	defer func() {
-		if im.src == nil && im.svg != nil { // 没写尺寸的 SVG，文档里按自己的排版给尺寸
-			im.src, err = im.svg, nil
-		}
+		im, err = finalizeMarkdownImage(im, err)
 		im.original = data
 		notify := e.publish(im, err, nil)
 		s.finish(it, im.src, int64(len(data)), err)

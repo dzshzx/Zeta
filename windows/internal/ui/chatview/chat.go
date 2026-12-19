@@ -221,6 +221,17 @@ func New() *Chat {
 			ch.OpenImages([]items.Image{mermaidInlineImage(png, name)}, 0)
 		}
 	}
+	fallbackCache := rememberImages(func(target string) (ui.ImageSource, error) {
+		load := ch.LoadMarkdownImage
+		if load == nil {
+			return nil, errNoLoader
+		}
+		data, err := load(target)
+		if err != nil {
+			return nil, err
+		}
+		return decodeMarkdownImage(data)
+	})
 	loadChatMDImage := func(rawURL string) (ui.ImageSource, error) {
 		load := ch.LoadMarkdownImage
 		if load == nil {
@@ -236,11 +247,7 @@ func New() *Chat {
 		if store := ch.Images; store != nil {
 			return store.Load(ch.scopedImageKey(im), func() ([]byte, error) { return load(target) })
 		}
-		data, err := load(target)
-		if err != nil {
-			return nil, err
-		}
-		return decodeMarkdownImage(data)
+		return fallbackCache(target)
 	}
 	ch.answer.LoadImage = loadChatMDImage
 	ch.thinking.LoadImage = loadChatMDImage
@@ -275,7 +282,6 @@ func New() *Chat {
 			return time.Now()
 		},
 		allowCarousel: true,
-		hasImageCache: func() bool { return ch.Images != nil },
 		loadImage:     loadChatMDImage,
 		openImage: func(rawURL string) {
 			if ch.OpenImages != nil {
@@ -305,6 +311,27 @@ func markdownImageItem(rawURL string) items.Image {
 		return items.Image{Kind: items.Remote, URL: rawURL}
 	}
 	return items.Image{Kind: items.File, Path: rawURL}
+}
+
+// rememberImages 记住取到的图，无共享 ImageStore 时来回翻页不重新下载；没取到的下次再取。
+func rememberImages(load func(string) (ui.ImageSource, error)) func(string) (ui.ImageSource, error) {
+	var mu sync.Mutex
+	loaded := map[string]ui.ImageSource{}
+	return func(rawURL string) (ui.ImageSource, error) {
+		mu.Lock()
+		src, ok := loaded[rawURL]
+		mu.Unlock()
+		if ok {
+			return src, nil
+		}
+		src, err := load(rawURL)
+		if err == nil {
+			mu.Lock()
+			loaded[rawURL] = src
+			mu.Unlock()
+		}
+		return src, err
+	}
 }
 
 func (ch *Chat) resolveBase() (string, string) {

@@ -80,16 +80,8 @@ internal constructor(
 
     private var hubForegroundConvId: String = ""
 
-    private val watchedTasks = ConcurrentHashMap.newKeySet<String>()
-    private val watchedSubagents = ConcurrentHashMap.newKeySet<String>()
-    private val taskOutputRefresher =
-        WatchedSetRefresher(watchedTasks) { client, target, id ->
-            fetchTaskOutput(client, target, id)
-        }
-    private val subagentRefresher =
-        WatchedSetRefresher(watchedSubagents) { client, target, id ->
-            fetchSubagent(client, target, id)
-        }
+    private val taskOutputRefresher = WatchedSetRefresher(fetchItem = ::fetchTaskOutput)
+    private val subagentRefresher = WatchedSetRefresher(fetchItem = ::fetchSubagent)
     private val swarmBoard = WatchedBoard("swarm", fetch = ::fetchSwarmNow)
     private val agentTreeBoard = WatchedBoard("agent_tree", fetch = ::fetchAgentTreeNow)
     private val workflowBoard = WatchedBoard("workflow", perItem = true, fetch = ::fetchWorkflowNow)
@@ -792,7 +784,7 @@ internal constructor(
         submitChatRpc(conversation, "stoptask", buildJsonObject { put("task", taskId) })
 
     fun watchTaskOutput(conversation: Conversation, taskId: String, watching: Boolean) {
-        if (watching) watchedTasks.add(taskId) else watchedTasks.remove(taskId)
+        taskOutputRefresher.setWatched(taskId, watching)
         updateDetailWatch(conversation, "task:$taskId", watching)
         submitWatch(conversation, "output", watching, taskId) { client ->
             fetchTaskOutput(client, conversation, taskId)
@@ -800,7 +792,7 @@ internal constructor(
     }
 
     fun watchSubagent(conversation: Conversation, toolUseId: String, watching: Boolean) {
-        if (watching) watchedSubagents.add(toolUseId) else watchedSubagents.remove(toolUseId)
+        subagentRefresher.setWatched(toolUseId, watching)
         updateDetailWatch(conversation, "subagent:$toolUseId", watching)
         submitWatch(conversation, "subagent", watching, toolUseId) { client ->
             fetchSubagent(client, conversation, toolUseId)
@@ -1393,27 +1385,43 @@ internal constructor(
     }
 
     private inner class WatchedSetRefresher(
-        private val items: Set<String>,
         private val fetchItem: (HubTransport, Conversation, String) -> Unit,
     ) {
+        private val items = ConcurrentHashMap.newKeySet<String>()
         private val pending = AtomicBoolean(false)
         private val pendingTarget = AtomicReference<Conversation?>(null)
 
+        fun setWatched(id: String, watching: Boolean) {
+            if (watching) items.add(id) else items.remove(id)
+        }
+
+        fun clearPendingIf(predicate: (Conversation) -> Boolean) {
+            while (true) {
+                val cur = pendingTarget.get() ?: return
+                if (!predicate(cur)) return
+                if (pendingTarget.compareAndSet(cur, null)) return
+            }
+        }
+
         fun refresh(target: Conversation) {
-            if (runtime.closed.get() || items.isEmpty()) return
+            if (!canRefresh()) return
             pendingTarget.set(target)
             if (!pending.compareAndSet(false, true)) return
             dispatchNext()
         }
 
-        private fun dispatchNext() {
-            val target = pendingTarget.getAndSet(null)
-            if (target == null || runtime.closed.get()) {
+        private fun canRefresh(): Boolean = !runtime.closed.get() && items.isNotEmpty()
+
+        private fun dispatchNext(target: Conversation? = pendingTarget.getAndSet(null)) {
+            if (target == null || !canRefresh()) {
                 pending.set(false)
                 return
             }
             val queued = runtime.executeTracked(laneFor(target)) { runOnce(target) }
-            if (!queued) pending.set(false)
+            if (!queued) {
+                pending.set(false)
+                if (runtime.closed.get()) pendingTarget.set(null)
+            }
         }
 
         private fun runOnce(target: Conversation) {
@@ -1422,19 +1430,17 @@ internal constructor(
                 val client = runtime.binding.running ?: return
                 items.toList().forEach { fetchItem(client, target, it) }
             } finally {
-                val hasPending =
-                    pendingTarget.get() != null && !runtime.closed.get() && items.isNotEmpty()
-                if (hasPending) {
-                    dispatchNext()
+                val next = pendingTarget.getAndSet(null)
+                if (next != null && canRefresh()) {
+                    dispatchNext(next)
                 } else {
                     pending.set(false)
-                    if (
-                        pendingTarget.get() != null &&
-                            !runtime.closed.get() &&
-                            items.isNotEmpty() &&
-                            pending.compareAndSet(false, true)
-                    ) {
-                        dispatchNext()
+                    if (canRefresh()) {
+                        if (pendingTarget.get() != null && pending.compareAndSet(false, true)) {
+                            dispatchNext()
+                        }
+                    } else {
+                        clearPendingIf { !canRefresh() }
                     }
                 }
             }
@@ -1721,10 +1727,11 @@ internal constructor(
         it === conversation
     }
 
-    private fun clearWatchedBoardsWhere(predicate: (Conversation) -> Boolean) =
-        watchedBoards.forEach {
-            it.clearIf(predicate)
-        }
+    private fun clearWatchedBoardsWhere(predicate: (Conversation) -> Boolean) {
+        watchedBoards.forEach { it.clearIf(predicate) }
+        taskOutputRefresher.clearPendingIf(predicate)
+        subagentRefresher.clearPendingIf(predicate)
+    }
 
     private fun chatTarget(client: HubTransport, conversation: Conversation): String? {
         check(awaitPendingOpen(conversation)) { Strings.coreConvCantOpen() }

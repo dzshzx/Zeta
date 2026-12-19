@@ -462,7 +462,6 @@ type richBlockHooks struct {
 	getMermaidCache func() *MermaidCache
 	now             func() time.Time
 	allowCarousel   bool
-	hasImageCache   func() bool
 	loadImage       func(string) (ui.ImageSource, error)
 	openImage       func(string)
 }
@@ -641,11 +640,7 @@ func renderCarouselBlock(b *markdown.CodeBlockView, h richBlockHooks) {
 	slideH.allowCarousel = false
 	installRichCodeBlocks(&slideOpts, slideH)
 	if h.loadImage != nil {
-		if h.hasImageCache != nil && h.hasImageCache() {
-			slideOpts.LoadImage = h.loadImage
-		} else {
-			slideOpts.LoadImage = rememberImages(h.loadImage)
-		}
+		slideOpts.LoadImage = h.loadImage
 	}
 	if h.openImage != nil {
 		block := slideOpts.Block
@@ -709,27 +704,6 @@ func renderCarouselBlock(b *markdown.CodeBlockView, h richBlockHooks) {
 			}
 		})
 	})
-}
-
-// rememberImages 记住取到的图，来回翻页时不重新下载；没取到的下次再取。
-func rememberImages(load func(string) (ui.ImageSource, error)) func(string) (ui.ImageSource, error) {
-	var mu sync.Mutex
-	loaded := map[string]ui.ImageSource{}
-	return func(rawURL string) (ui.ImageSource, error) {
-		mu.Lock()
-		src, ok := loaded[rawURL]
-		mu.Unlock()
-		if ok {
-			return src, nil
-		}
-		src, err := load(rawURL)
-		if err == nil {
-			mu.Lock()
-			loaded[rawURL] = src
-			mu.Unlock()
-		}
-		return src, err
-	}
 }
 
 func cloneMarkdownOptions(src *markdown.Options) markdown.Options {

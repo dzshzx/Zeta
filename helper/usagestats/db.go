@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	_ "modernc.org/sqlite"
 )
 
@@ -55,10 +54,7 @@ func (d *DB) stmt(query string) (*sql.Stmt, error) {
 // 若已有库的 PRAGMA user_version 与当前 schemaVersion 不符，直接删除旧库（含 -wal/-shm）并新建空库，
 // 由调用方随后从本地日志与读数重新入库，下次 sync 自动从对端补拉远端历史。
 func openDB(dataDir string) (*DB, error) {
-	if err := os.MkdirAll(dataDir, 0o755); err != nil {
-		return nil, err
-	}
-	unlock, err := fsutil.LockFile(filepath.Join(dataDir, "usage.lock"))
+	unlock, err := lockUsageDir(dataDir)
 	if err != nil {
 		return nil, err
 	}
