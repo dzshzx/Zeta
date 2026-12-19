@@ -626,6 +626,7 @@ class ChatPolishAndStatsTest : ComposeUiTest() {
         compose.onNodeWithText("1.2 秒").assertIsDisplayed()
         compose.onNodeWithText("42 tok/s").assertIsDisplayed()
         compose.onNodeWithText("$0.012").assertIsDisplayed()
+        compose.onNodeWithText("输入 1K · 输出 200").assertDoesNotExist()
         compose.onNodeWithText(Strings.composerTotals()).performClick()
         compose.waitForIdle()
         assertTrue("点击浮卡底部累计用量入口应触发打开完整用量面板", openedUsage)
