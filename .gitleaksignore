@@ -3,3 +3,5 @@
 # 上游 MIT 许可 mermaid@13.0.0 官方压缩包（sha256 已由 hub/scripts/assets.sh 校验）内的混淆压缩代码误报，不是凭据
 dd09de4e5028c5cc6405f07b7d98cf1f3178309d:app/src/main/assets/mermaid/mermaid.min.js:generic-api-key:434
 dd09de4e5028c5cc6405f07b7d98cf1f3178309d:app/src/main/assets/mermaid/mermaid.min.js:generic-api-key:492
+# Go 结构体字段赋值（token 计数字段与局部变量赋值）误报，不是凭据
+8e3e43dfecd2abc7cd4986d11512ac104bb46038:helper/usagestats/store.go:generic-api-key:481
