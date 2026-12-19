@@ -315,6 +315,9 @@ func (m *Manager) DelegateTask(req DelegationRequest) (DelegationTask, bool, err
 	// 2. 准备三家真只读隔离档（无法落实时拒绝启动并标记任务失败）
 	profile, err := m.prepareReadOnlyProfile(targetHarness)
 	if err != nil {
+		if m.isReleased() {
+			return DelegationTask{}, false, errClosed
+		}
 		failed := m.failDelegationRound(saved.TaskID, 1, 1, err)
 		return failed, false, err
 	}
@@ -373,7 +376,6 @@ func (m *Manager) spawnDelegatedConversation(task DelegationTask) (*Conversation
 		Harness:                task.ChildHarness,
 		delegatedTaskID:        task.TaskID,
 		delegatedParentSession: task.ParentSession,
-		leaseCount:             1,
 	})
 	m.mu.Unlock()
 	return c, nil
@@ -413,12 +415,22 @@ func (m *Manager) startDelegatedRound(
 	})
 	m.delegMu.Unlock()
 
-	var hostKey, childSid string
+	var (
+		hostKey, childSid string
+		claimed           bool
+	)
 	_, err := child.Call(func() (any, error) {
-		if (child.delegatedTaskID != "" && child.delegatedTaskID != taskID) || len(child.holders) > 0 {
+		// 严格要求目标对话归属本委派任务且无人工持有者（拒绝复用未隔离的普通空闲会话）
+		if child.delegatedTaskID != taskID || len(child.holders) > 0 {
 			return nil, errors.New("delegated child conversation is held by another session")
 		}
-		child.delegatedTaskID = taskID
+		m.delegMu.Lock()
+		stillActive := m.activeDelegations[taskID] == ad && !ad.settled
+		m.delegMu.Unlock()
+		if !stillActive {
+			return nil, errors.New("delegated round already settled before launch")
+		}
+		claimed = true
 		child.delegatedParentSession = parentSession
 		child.delegatedRound = round
 		child.delegatedGeneration = generation
@@ -449,11 +461,13 @@ func (m *Manager) startDelegatedRound(
 	})
 	if err != nil {
 		m.detachActiveDelegation(ad)
-		child.releaseDelegatedLease(round, generation)
+		if claimed {
+			child.releaseDelegatedLease(taskID, round, generation)
+		}
 		return DelegationTask{}, err
 	}
 
-	updated, _ := m.delegationsStore().Update(taskID, func(t *DelegationTask) error {
+	updated, updErr := m.delegationsStore().Update(taskID, func(t *DelegationTask) error {
 		if t.MatchesRound(round, generation) && t.IsActive() {
 			t.ExecStatus = DelegationExecRunning
 		}
@@ -470,6 +484,11 @@ func (m *Manager) startDelegatedRound(
 		})
 		return nil
 	})
+	if updErr != nil {
+		if cur, ok := m.delegationsStore().Get(taskID); ok {
+			updated = cur
+		}
+	}
 	return updated, nil
 }
 
@@ -576,9 +595,13 @@ func (m *Manager) FollowupDelegation(req DelegationFollowupRequest) (DelegationT
 		// Conversation.Call 保证返回 errClosed 时闭包未曾执行；仅在台账本轮仍活跃时安全复接重试
 		if latest, ok := store.Get(taskID); !ok || !latest.MatchesRound(nextRound, nextGen) || !latest.IsActive() {
 			m.refreshParentAgentTree(req.ParentSession)
-			return latest, false, nil
+			return latest, false, fmt.Errorf("delegated task %s round %d is no longer active (%s)", taskID, nextRound, latest.ExecStatus)
 		}
-		child, err = m.spawnDelegatedConversation(cur)
+		if next := m.openSession(cur.ChildSession); next != nil && next != child {
+			child, err = next, nil
+		} else {
+			child, err = m.spawnDelegatedConversation(cur)
+		}
 		if err == nil {
 			updated, err = m.startDelegatedRound(taskID, req.ParentSession, cur.Model, child, nextRound, nextGen, profile, msg, timeout)
 		}
@@ -729,8 +752,8 @@ func (m *Manager) settleDelegatedRound(taskID string, round, generation int, exe
 		m.detachActiveDelegation(target)
 	}
 	defer cleanupActive()
-	// 本轮结算后释放活跃租约（仅当子会话仍指向本轮次时释放，避免减扣后续已启动追问的租约）
-	childConv.releaseDelegatedLease(round, generation)
+	// 本轮结算后释放活跃租约（仅当子会话仍归属本任务且指向本轮次时释放，避免减扣后续已启动追问或他任务的租约）
+	childConv.releaseDelegatedLease(taskID, round, generation)
 
 	// 立即撤回本轮在双端挂起的全部代理审批卡片
 	m.withdrawProxyPrompts(taskID, round)
@@ -796,12 +819,14 @@ func (m *Manager) settleDelegatedRound(taskID string, round, generation int, exe
 
 func (m *Manager) setDelegationDeliveryStatus(taskID string, round, generation int, status, errNote string) {
 	_, _ = m.delegationsStore().Update(taskID, func(t *DelegationTask) error {
-		t.DeliveryStatus = status
-		if errNote != "" {
-			if t.Error != "" {
-				t.Error += "; " + errNote
-			} else {
-				t.Error = errNote
+		if t.MatchesRound(round, generation) {
+			t.DeliveryStatus = status
+			if errNote != "" {
+				if t.Error != "" {
+					t.Error += "; " + errNote
+				} else {
+					t.Error = errNote
+				}
 			}
 		}
 		updateTaskRound(t, round, generation, func(r *DelegationRound) {
@@ -878,12 +903,12 @@ func (m *Manager) detachActiveDelegation(ad *activeDelegation) {
 	m.delegMu.Unlock()
 }
 
-func (c *Conversation) releaseDelegatedLease(round, generation int) {
+func (c *Conversation) releaseDelegatedLease(taskID string, round, generation int) {
 	if c == nil {
 		return
 	}
 	c.do(func() {
-		if c.delegatedRound == round && c.delegatedGeneration == generation && c.leaseCount > 0 {
+		if c.delegatedTaskID == taskID && c.delegatedRound == round && c.delegatedGeneration == generation && c.leaseCount > 0 {
 			c.leaseCount--
 		}
 	})

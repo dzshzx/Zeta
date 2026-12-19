@@ -899,7 +899,7 @@ func TestDelegationSecurityAndLifecycleHardening(t *testing.T) {
 	mu.Unlock()
 	emitChildTurnResult(childLink3R2, "child-swept-sid", "复接后第 2 轮结论", false)
 	done3 := waitForDelegation(t, m, task3.TaskID, func(d DelegationTask) bool {
-		return d.CurrentRound == 2 && d.ExecStatus == DelegationExecCompleted
+		return d.CurrentRound == 2 && d.ExecStatus == DelegationExecCompleted && d.DeliveryStatus != DelegationDeliveryPending
 	})
 	if !strings.Contains(done3.Summary, "复接后第 2 轮结论") {
 		t.Fatalf("复接后第 2 轮摘要异常: %+v", done3)
