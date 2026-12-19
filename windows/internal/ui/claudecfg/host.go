@@ -142,23 +142,50 @@ func (h *Host) Group(title, footer string) {
 	})
 }
 
-// peerMcpRow 是「跨对话互通（zeta-peers）」：展示本机各工具的安装数量，并提供一键启停与更新。
-func (h *Host) peerMcpRow(l *widget.List) {
+func mcpHarnessCounts[T any](binaryReady bool, harnesses []T, flags func(T) (cliInstalled, configured, upToDate bool)) (configured, total int, needsUpdate bool) {
+	for _, it := range harnesses {
+		cliInstalled, isConfigured, upToDate := flags(it)
+		if cliInstalled || isConfigured {
+			total++
+		}
+		if isConfigured {
+			configured++
+			if !upToDate && cliInstalled {
+				needsUpdate = true
+			}
+		}
+	}
+	if !binaryReady && configured > 0 {
+		needsUpdate = true
+	}
+	return configured, total, needsUpdate
+}
+
+func (h *Host) mcpToggleRow(l *widget.List, switchKey, updateKey, title, summary string, ready, installed, needsUpdate, working bool, apply func(bool)) {
 	offline := h.core == nil
-	summary, installed, needsUpdate := peerMcpSummary(h.peerMcp)
 	l.Row(widget.Row{
-		Title:    locales.ClaudecfgPeerMcp(),
+		Title:    title,
 		Summary:  summary,
 		Disabled: offline,
 		End: func() {
 			if !offline && needsUpdate && installed {
-				widget.SmallButton(locales.ClaudecfgClaudeUpdate()).Disabled(h.peerMcpWorking).OnClick(viewstate.Action(func() {
-					h.applyPeerMcp(true)
+				btn := widget.SmallButton(locales.ClaudecfgClaudeUpdate())
+				if updateKey != "" {
+					btn = btn.Key(updateKey)
+				}
+				btn.Disabled(working).OnClick(viewstate.Action(func() {
+					apply(true)
 				}))
 			}
-			itemSwitch(locales.ClaudecfgPeerMcp(), installed, offline || h.peerMcp == nil || h.peerMcpWorking, h.applyPeerMcp).DimDisabled(!offline).Key("peer-mcp")
+			itemSwitch(title, installed, offline || !ready || working, apply).DimDisabled(!offline).Key(switchKey)
 		},
 	})
+}
+
+// peerMcpRow 是「跨对话互通（zeta-peers）」：展示本机各工具的安装数量，并提供一键启停与更新。
+func (h *Host) peerMcpRow(l *widget.List) {
+	summary, installed, needsUpdate := peerMcpSummary(h.peerMcp)
+	h.mcpToggleRow(l, "peer-mcp", "", locales.ClaudecfgPeerMcp(), summary, h.peerMcp != nil, installed, needsUpdate, h.peerMcpWorking, h.applyPeerMcp)
 }
 
 func (h *Host) applyPeerMcp(enable bool) {
@@ -191,21 +218,9 @@ func peerMcpSummary(st *coreapi.PeerMcpStatus) (summary string, installed, needs
 	if st == nil {
 		return "", false, false
 	}
-	configured, total := 0, 0
-	for _, it := range st.Harnesses {
-		if it.CLIInstalled || it.Configured {
-			total++
-		}
-		if it.Configured {
-			configured++
-			if !it.UpToDate && it.CLIInstalled {
-				needsUpdate = true
-			}
-		}
-	}
-	if !st.BinaryReady && configured > 0 {
-		needsUpdate = true
-	}
+	configured, total, needsUpdate := mcpHarnessCounts(st.BinaryReady, st.Harnesses, func(it coreapi.PeerMcpHarnessStatus) (bool, bool, bool) {
+		return it.CLIInstalled, it.Configured, it.UpToDate
+	})
 	if configured == 0 {
 		return locales.ClaudecfgPeerMcpNotInstalled(), false, false
 	}
@@ -217,21 +232,8 @@ func peerMcpSummary(st *coreapi.PeerMcpStatus) (summary string, installed, needs
 
 // phoneMcpRow 是「手机控制（zeta-phone-use）」：展示本机各工具的安装数量与已缓存工具数，并提供一键启停与更新。
 func (h *Host) phoneMcpRow(l *widget.List) {
-	offline := h.core == nil
 	summary, installed, needsUpdate := phoneMcpSummary(h.phoneMcp)
-	l.Row(widget.Row{
-		Title:    locales.ClaudecfgPhoneMcp(),
-		Summary:  summary,
-		Disabled: offline,
-		End: func() {
-			if !offline && needsUpdate && installed {
-				widget.SmallButton(locales.ClaudecfgClaudeUpdate()).Key("phone-mcp-update").Disabled(h.phoneMcpWorking).OnClick(viewstate.Action(func() {
-					h.applyPhoneMcp(true)
-				}))
-			}
-			itemSwitch(locales.ClaudecfgPhoneMcp(), installed, offline || h.phoneMcp == nil || h.phoneMcpWorking, h.applyPhoneMcp).DimDisabled(!offline).Key("phone-mcp")
-		},
-	})
+	h.mcpToggleRow(l, "phone-mcp", "phone-mcp-update", locales.ClaudecfgPhoneMcp(), summary, h.phoneMcp != nil, installed, needsUpdate, h.phoneMcpWorking, h.applyPhoneMcp)
 }
 
 func (h *Host) applyPhoneMcp(enable bool) {
@@ -264,21 +266,9 @@ func phoneMcpSummary(st *coreapi.PhoneMcpStatus) (summary string, installed, nee
 	if st == nil {
 		return "", false, false
 	}
-	configured, total := 0, 0
-	for _, it := range st.Harnesses {
-		if it.CLIInstalled || it.Configured {
-			total++
-		}
-		if it.Configured {
-			configured++
-			if !it.UpToDate && it.CLIInstalled {
-				needsUpdate = true
-			}
-		}
-	}
-	if !st.BinaryReady && configured > 0 {
-		needsUpdate = true
-	}
+	configured, total, needsUpdate := mcpHarnessCounts(st.BinaryReady, st.Harnesses, func(it coreapi.PhoneMcpHarnessStatus) (bool, bool, bool) {
+		return it.CLIInstalled, it.Configured, it.UpToDate
+	})
 	if configured == 0 {
 		base := locales.ClaudecfgPhoneMcpNotInstalled()
 		if st.CachedTools > 0 {

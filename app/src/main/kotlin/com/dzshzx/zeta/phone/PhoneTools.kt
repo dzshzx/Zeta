@@ -398,8 +398,9 @@ internal constructor(
      */
     internal fun releaseGui(closeBackground: Boolean = false): JsonObject {
         // 严守 #4 锁序：在获取 PhoneTools.lock 之前先取消 UiSettleTracker 等待并撤掉手势指示，让在途 act() 立即唤醒
-        UiSettleTracker.cancel(display)
-        runCatching { com.dzshzx.zeta.ui.overlay.GestureIndicator.dismiss() }
+        val targetDisplay = display
+        UiSettleTracker.cancel(targetDisplay)
+        ZetaAccessibilityService.instance?.dismissIndicatorIfMain(targetDisplay)
         val summary =
             synchronized(lock) {
                 val screen = screenRef?.takeIf { it.alive }
@@ -699,7 +700,7 @@ internal constructor(
             )
 
         /** 总是作用在主屏上的按键。 */
-        private val GLOBAL_KEYS = setOf("wake", "notifications", "quick_settings")
+        internal val GLOBAL_KEYS = setOf("wake", "notifications", "quick_settings")
 
         /** 用户在展开画面上的手势按先后一个个做（全应用同一时间只有一个胶囊）。 */
         private val userGestures by lazy {

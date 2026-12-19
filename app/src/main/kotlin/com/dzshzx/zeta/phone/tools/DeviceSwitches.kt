@@ -1,5 +1,7 @@
 package com.dzshzx.zeta.phone.tools
 
+import android.content.Context
+import android.provider.Settings as AndroidSettings
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -78,6 +80,17 @@ internal object DeviceSwitches {
             "ringer_mode" -> "settings get global mode_ringer"
             else -> null
         }
+
+    /** 可直接在进程内读取的开关（免起 root shell），读不到返回 null 回退脚本。 */
+    fun readInProcess(context: Context, target: String): String? {
+        if (target != "night_light") return null
+        val resolver = context.contentResolver ?: return null
+        fun readFlag(read: () -> String?): String? =
+            runCatching(read).getOrNull()?.trim()?.let { onOff(it, on = "1", off = "0") }
+        return readFlag {
+            AndroidSettings.System.getString(resolver, "screen_paper_mode_enabled")
+        } ?: readFlag { AndroidSettings.Secure.getString(resolver, "night_display_activated") }
+    }
 
     /** 一次读出 [targets] 的脚本，各项用 `##名字` 分节。 */
     fun readAllScript(targets: List<String>): String =

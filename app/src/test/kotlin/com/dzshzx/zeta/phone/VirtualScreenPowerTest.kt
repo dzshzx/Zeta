@@ -438,23 +438,27 @@ class VirtualScreenPowerTest {
 
         private inner class FakeImage(val color: Int) : VirtualScreen.AcquiredImage {
             private var closed = false
+            private var bufferOpen = false
 
-            override fun wrapHardware(): VirtualScreen.HardwareWrap {
+            override fun wrapHardware(): Bitmap {
                 val bmp = Bitmap.createBitmap(100, 200, Bitmap.Config.ARGB_8888)
                 bmp.eraseColor(color)
+                bufferOpen = true
                 openBuffers.incrementAndGet()
-                var bufferClosed = false
-                return VirtualScreen.HardwareWrap(bmp) {
-                    if (!bufferClosed) {
-                        bufferClosed = true
-                        openBuffers.decrementAndGet()
-                    }
+                return bmp
+            }
+
+            override fun closeHardware() {
+                if (bufferOpen) {
+                    bufferOpen = false
+                    openBuffers.decrementAndGet()
                 }
             }
 
             override fun copyFromPlanes(width: Int, height: Int, reuse: Bitmap?): Bitmap? = null
 
             override fun close() {
+                closeHardware()
                 if (!closed) {
                     closed = true
                     openImages.decrementAndGet()

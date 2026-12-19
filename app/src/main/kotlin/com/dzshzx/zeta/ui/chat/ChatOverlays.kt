@@ -120,13 +120,8 @@ internal fun ChatScreenSheets(
         },
         onDismissRequest = { flow.dismissIf<ChatOverlay.StatusSheet>() },
     )
-    val compactionNotice =
-        (visible as? ChatOverlay.Compaction)?.notice?.let { clicked ->
-            conversation.messageRows.firstOrNull { it is NoticeItem && it.id == clicked.id }
-                as? NoticeItem ?: clicked
-        }
-    CompactionSheet(
-        notice = compactionNotice,
+    CompactionNoticeSheet(
+        clicked = (visible as? ChatOverlay.Compaction)?.notice,
         conversation = conversation,
         onDismissRequest = { flow.dismissIf<ChatOverlay.Compaction>() },
     )
@@ -139,6 +134,23 @@ internal fun ChatScreenSheets(
         open = visible is ChatOverlay.LaunchOptions,
         available = usable,
         onDismiss = { flow.dismissIf<ChatOverlay.LaunchOptions>() },
+    )
+}
+
+@Composable
+private fun CompactionNoticeSheet(
+    clicked: NoticeItem?,
+    conversation: Conversation,
+    onDismissRequest: () -> Unit,
+) {
+    val notice = clicked?.let {
+        conversation.messageRows.firstOrNull { row -> row is NoticeItem && row.id == it.id }
+            as? NoticeItem ?: it
+    }
+    CompactionSheet(
+        notice = notice,
+        conversation = conversation,
+        onDismissRequest = onDismissRequest,
     )
 }
 

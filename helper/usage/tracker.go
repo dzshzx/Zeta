@@ -175,7 +175,8 @@ type message struct {
 	} `json:"content"`
 }
 
-type compactMetadata struct {
+// CompactMetadata 是 compact_boundary 事件的压缩元信息。
+type CompactMetadata struct {
 	Trigger    string `json:"trigger"`
 	PreTokens  *int64 `json:"pre_tokens"`
 	PostTokens *int64 `json:"post_tokens"`
@@ -216,7 +217,7 @@ type event struct {
 	ParentToolUseID *string             `json:"parent_tool_use_id"`
 	Event           *streamEventPayload `json:"event"` // stream_event
 	Message         *message            `json:"message"`
-	CompactMetadata *compactMetadata    `json:"compact_metadata"`
+	CompactMetadata *CompactMetadata    `json:"compact_metadata"`
 	// result 行
 	IsError      bool                  `json:"is_error"`
 	ModelUsage   map[string]modelUsage `json:"modelUsage"`
@@ -365,7 +366,7 @@ func sameHistoryMessage(a, b historyMessage) bool {
 	return *a.cost == *b.cost
 }
 
-func postTokens(m *compactMetadata) *int64 {
+func postTokens(m *CompactMetadata) *int64 {
 	if m == nil {
 		return nil
 	}

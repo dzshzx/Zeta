@@ -111,7 +111,7 @@ class SoundRecorderTest {
             formatted,
         )
 
-        assertEquals("%100\\%\\_a\\\\b%", SoundRecorder.likePattern("100%_a\\b"))
+        assertEquals("%100\\%\\_a\\\\b%", PersonalQueries.likePattern("100%_a\\b"))
         val searchOps = SoundRecorder.searchOps("预算")
         assertEquals(5, searchOps.size)
         assertEquals(

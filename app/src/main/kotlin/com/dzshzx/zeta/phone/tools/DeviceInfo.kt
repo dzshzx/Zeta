@@ -36,7 +36,11 @@ internal object DeviceInfo {
         val weekday = zdt.dayOfWeek.name.lowercase(Locale.ROOT).replaceFirstChar { it.uppercase() }
         return buildString {
             append("time: ").append(iso).append(" (").append(weekday).append(')')
-            append("\ntimezone: ").append(zone.id).append(" (UTC").append(zdt.offset).append(')')
+            append("\ntimezone: ")
+                .append(zone.id)
+                .append(" (")
+                .append(PersonalQueries.zoneLabel(zone, nowMs))
+                .append(')')
             append("\nlocation: ").append(locationText.replace('\n', ' '))
         }
     }
@@ -51,7 +55,6 @@ internal object DeviceInfo {
         val height: Int,
         val refreshHz: Int,
         val isDefault: Boolean,
-        val isVirtual: Boolean,
     )
 
     data class EnvironmentSnapshot(
@@ -197,7 +200,6 @@ internal object DeviceInfo {
                     height = metrics.heightPixels,
                     refreshHz = d.refreshRate.roundToInt(),
                     isDefault = d.displayId == Display.DEFAULT_DISPLAY,
-                    isVirtual = d.displayId != Display.DEFAULT_DISPLAY,
                 )
             }
     }

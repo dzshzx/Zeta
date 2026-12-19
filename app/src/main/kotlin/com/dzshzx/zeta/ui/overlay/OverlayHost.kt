@@ -621,23 +621,50 @@ object OverlayHost {
         val to = place(state.spot, lp.width, lp.height, density)
         if (lp.y == to.y && lp.x == to.x) return
         finishSettle()
+        startSettleSpring(
+            window = window,
+            fromX = lp.x,
+            fromY = lp.y,
+            toX = to.x,
+            toY = to.y,
+            vx = 0f,
+            vy = 0f,
+            spec = ImeSpringSpec,
+            maxDurationMs = ImeSpringMaxMs,
+        ) {
+            publishBounds()
+        }
+    }
+
+    private fun startSettleSpring(
+        window: OverlayWindow,
+        fromX: Int,
+        fromY: Int,
+        toX: Int,
+        toY: Int,
+        vx: Float,
+        vy: Float,
+        spec: FloatSpringSpec,
+        maxDurationMs: Long,
+        onFinish: () -> Unit,
+    ) {
         lateinit var spring: WindowSpring
         spring =
             WindowSpring(
                 window = window,
-                fromX = lp.x,
-                fromY = lp.y,
-                toX = to.x,
-                toY = to.y,
-                vx = 0f,
-                vy = 0f,
-                spec = ImeSpringSpec,
-                maxDurationMs = ImeSpringMaxMs,
+                fromX = fromX,
+                fromY = fromY,
+                toX = toX,
+                toY = toY,
+                vx = vx,
+                vy = vy,
+                spec = spec,
+                maxDurationMs = maxDurationMs,
                 onUpdate = { publishBounds() },
                 onEnd = {
                     if (settle !== spring) return@WindowSpring
                     settle = null
-                    publishBounds()
+                    onFinish()
                 },
             )
         settle = spring
@@ -1233,38 +1260,13 @@ object OverlayHost {
             }
 
             override fun edgePeek() {
-                if (!state.shown || state.materializing) return
-                state.autoDockBlocked = true
-                pendingRevealOnCollapse = false
-                clearTransientMotion(cancelAutoDock = true)
                 val side = state.spot.edgeSide
                 val y = state.spot.y.takeIf { it > 0f } ?: DefaultPeekY
-                val target = CapsuleSpot.edgePeek(side, y)
-                if (state.expanded || windowExpanded) {
-                    pendingSpotOnCollapse = target
-                    state.inputMode = false
-                    state.expanded = false
-                    applyWindow()
-                } else {
-                    pendingSpotOnCollapse = null
-                    land(target, persist = true)
-                }
+                collapseOrLand(CapsuleSpot.edgePeek(side, y))
             }
 
             override fun restoreHome() {
-                if (!state.shown || state.materializing) return
-                state.autoDockBlocked = true
-                pendingRevealOnCollapse = false
-                clearTransientMotion(cancelAutoDock = true)
-                if (state.expanded || windowExpanded) {
-                    pendingSpotOnCollapse = CapsuleSpot.Home
-                    state.inputMode = false
-                    state.expanded = false
-                    applyWindow()
-                } else {
-                    pendingSpotOnCollapse = null
-                    land(CapsuleSpot.Home, persist = true)
-                }
+                collapseOrLand(CapsuleSpot.Home)
             }
 
             override fun takeOver() {
@@ -1284,6 +1286,22 @@ object OverlayHost {
                 focus.openInZeta()
             }
         }
+
+    private fun collapseOrLand(target: CapsuleSpot) {
+        if (!state.shown || state.materializing) return
+        state.autoDockBlocked = true
+        pendingRevealOnCollapse = false
+        clearTransientMotion(cancelAutoDock = true)
+        if (state.expanded || windowExpanded) {
+            pendingSpotOnCollapse = target
+            state.inputMode = false
+            state.expanded = false
+            applyWindow()
+        } else {
+            pendingSpotOnCollapse = null
+            land(target, persist = true)
+        }
+    }
 
     private fun revealIfPending(): Boolean {
         if (
@@ -1443,27 +1461,19 @@ object OverlayHost {
             if (pendingShrink) main.postDelayed(shrinkFallback, ShrinkFallbackMs)
             return
         }
-        lateinit var spring: WindowSpring
-        spring =
-            WindowSpring(
-                window = window,
-                fromX = from.x,
-                fromY = from.y,
-                toX = to.x,
-                toY = to.y,
-                vx = velocityX,
-                vy = velocityY,
-                spec = LandSpringSpec,
-                maxDurationMs = LandSpringMaxMs,
-                onUpdate = { publishBounds() },
-                onEnd = {
-                    if (settle !== spring) return@WindowSpring
-                    settle = null
-                    if (pendingShrink) shrinkIfReady(force = true) else applyWindow()
-                },
-            )
-        settle = spring
-        spring.start()
+        startSettleSpring(
+            window = window,
+            fromX = from.x,
+            fromY = from.y,
+            toX = to.x,
+            toY = to.y,
+            vx = velocityX,
+            vy = velocityY,
+            spec = LandSpringSpec,
+            maxDurationMs = LandSpringMaxMs,
+        ) {
+            if (pendingShrink) shrinkIfReady(force = true) else applyWindow()
+        }
     }
 
     private fun landReposition(

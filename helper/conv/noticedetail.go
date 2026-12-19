@@ -2,20 +2,23 @@ package conv
 
 import (
 	"cmp"
-	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/transcript"
+	"github.com/dzshzx/Zeta/helper/usage"
 )
 
 // noticeDetailMaxBytes 是 conv.notice_detail 懒加载压缩摘要 Markdown 的字节硬上限（64 KiB）。
 const noticeDetailMaxBytes = 64 << 10
 
-var errNoNoticeDetail = locales.Err("errNoNoticeDetail")
+// ErrNoNoticeDetail 是 conv.notice_detail 未找到对应压缩摘要条目时的错误码。
+const ErrNoNoticeDetail = "errNoNoticeDetail"
+
+var errNoNoticeDetail = locales.Err(ErrNoNoticeDetail)
 
 type noticeDetailReply struct {
 	Summary                  string `json:"summary,omitempty"`
@@ -61,7 +64,7 @@ func (m *Manager) noticeDetail(client int, r request) (any, error) {
 		CoveredTurns:             info.comp.CoveredTurns,
 	}
 	if summary := strings.TrimSpace(info.comp.Summary); summary != "" {
-		clipped, trunc := clipNoticeSummary(summary, noticeDetailMaxBytes)
+		clipped, trunc := fsutil.ClipBytesUTF8(summary, noticeDetailMaxBytes)
 		reply.Summary = clipped
 		reply.Available = true
 		reply.Truncated = trunc
@@ -93,27 +96,15 @@ func (c *Conversation) noticeDetailLookup(noticeID string) (noticeDetailLookup, 
 	return noticeDetailLookup{}, errNoNoticeDetail
 }
 
-func compactionFromRaw(raw json.RawMessage, coveredTurns int, anchor string) *transcript.Compaction {
-	var ev struct {
-		UUID            string `json:"uuid"`
-		CompactMetadata *struct {
-			Trigger    string `json:"trigger"`
-			PreTokens  *int64 `json:"pre_tokens"`
-			PostTokens *int64 `json:"post_tokens"`
-		} `json:"compact_metadata"`
+func compactionFromMeta(meta usage.CompactMetadata, coveredTurns int, anchor string) *transcript.Compaction {
+	return &transcript.Compaction{
+		Trigger:                  meta.Trigger,
+		PreTokens:                copyInt64Ptr(meta.PreTokens),
+		PostTokens:               copyInt64Ptr(meta.PostTokens),
+		PostTokensExcludesSystem: meta.PostTokens != nil,
+		CoveredTurns:             coveredTurns,
+		Anchor:                   anchor,
 	}
-	_ = json.Unmarshal(raw, &ev)
-	comp := &transcript.Compaction{
-		CoveredTurns: coveredTurns,
-		Anchor:       cmp.Or(anchor, ev.UUID),
-	}
-	if ev.CompactMetadata != nil {
-		comp.Trigger = ev.CompactMetadata.Trigger
-		comp.PreTokens = copyInt64Ptr(ev.CompactMetadata.PreTokens)
-		comp.PostTokens = copyInt64Ptr(ev.CompactMetadata.PostTokens)
-		comp.PostTokensExcludesSystem = ev.CompactMetadata.PostTokens != nil
-	}
-	return comp
 }
 
 func (c *Conversation) turnsSinceLastCompaction() int {
@@ -136,19 +127,4 @@ func copyInt64Ptr(p *int64) *int64 {
 	}
 	v := *p
 	return &v
-}
-
-func clipNoticeSummary(s string, maxBytes int) (string, bool) {
-	if maxBytes <= 0 || len(s) <= maxBytes {
-		return s, false
-	}
-	cut := maxBytes
-	for cut > 0 && !utf8.RuneStart(s[cut]) {
-		cut--
-	}
-	res := s[:cut]
-	if !utf8.ValidString(res) {
-		res = strings.ToValidUTF8(res, "\uFFFD")
-	}
-	return res, true
 }

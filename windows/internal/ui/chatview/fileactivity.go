@@ -92,7 +92,8 @@ func FileActivityBadge(fa *items.FileActivity, status items.ToolStatus) string {
 	return ""
 }
 
-func fileActivityCountBadge(badge string) {
+// FileActivityCountBadge 绘制只读文件工具 L1/L3 共用的等宽计数徽标。
+func FileActivityCountBadge(badge string) {
 	if badge == "" {
 		return
 	}
@@ -140,41 +141,167 @@ type ReadLine struct {
 	Text string
 }
 
+// forEachLine 按 '\n' 逐行遍历并剥离行尾 '\r'，避免对整段大文本做 strings.ReplaceAll 拷贝。
+func forEachLine(body string, fn func(line string)) {
+	for {
+		nl := strings.IndexByte(body, '\n')
+		if nl < 0 {
+			fn(strings.TrimSuffix(body, "\r"))
+			return
+		}
+		fn(strings.TrimSuffix(body[:nl], "\r"))
+		body = body[nl+1:]
+	}
+}
+
+type previewWindow[T any] struct {
+	head    []T
+	tail    []T
+	total   int
+	omitted int
+}
+
+type indexedLine struct {
+	idx  int
+	text string
+}
+
+func sampleIndexedLines(body string, skipFirst func(string) bool, keep func(string) bool) (all []indexedLine, head []indexedLine, tail []indexedLine, total int) {
+	first := true
+	idx := 0
+	keepAll := true
+	ring := make([]indexedLine, 0, fileActPreviewTail)
+	ringPos := 0
+	forEachLine(body, func(raw string) {
+		if first {
+			first = false
+			if skipFirst != nil && skipFirst(raw) {
+				return
+			}
+		}
+		if keep != nil && !keep(raw) {
+			return
+		}
+		entry := indexedLine{idx: idx, text: raw}
+		idx++
+		total++
+		if keepAll {
+			all = append(all, entry)
+			if len(all) > fileActPreviewMax {
+				keepAll = false
+				head = append([]indexedLine(nil), all[:fileActPreviewHead]...)
+				for _, e := range all[len(all)-fileActPreviewTail:] {
+					ring = append(ring, e)
+				}
+				all = nil
+			}
+			return
+		}
+		ring[ringPos] = entry
+		ringPos = (ringPos + 1) % fileActPreviewTail
+	})
+	if keepAll {
+		return all, nil, nil, total
+	}
+	tail = make([]indexedLine, len(ring))
+	for i := range ring {
+		tail[i] = ring[(ringPos+i)%len(ring)]
+	}
+	return nil, head, tail, total
+}
+
+func parseReadLine(ln string, fallback int) ReadLine {
+	if m := fileActCatLineRe.FindStringSubmatch(ln); len(m) == 3 {
+		if n, err := strconv.Atoi(m[1]); err == nil && n > 0 {
+			return ReadLine{Num: n, Text: m[2]}
+		}
+	}
+	return ReadLine{Num: fallback, Text: ln}
+}
+
+func parseReadHeader(first string, fa *items.FileActivity) (start int, skipped bool) {
+	start = 1
+	if fa != nil && fa.StartLine > 0 {
+		start = fa.StartLine
+	}
+	if m := fileActAgyShowingRe.FindStringSubmatch(strings.TrimSpace(first)); len(m) == 4 {
+		if a, err := strconv.Atoi(m[1]); err == nil && a > 0 {
+			start = a
+		}
+		return start, true
+	}
+	return start, false
+}
+
 // ParseReadLines 解析 read 工具输出为带行号的行列表，兼容 Antigravity 页眉与 Claude cat -n 编号前缀。
 func ParseReadLines(body string, fa *items.FileActivity) []ReadLine {
 	if body == "" {
 		return nil
 	}
-	rawLines := strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n")
 	start := 1
 	if fa != nil && fa.StartLine > 0 {
 		start = fa.StartLine
 	}
-	if len(rawLines) > 0 {
-		if m := fileActAgyShowingRe.FindStringSubmatch(strings.TrimSpace(rawLines[0])); len(m) == 4 {
-			if a, err := strconv.Atoi(m[1]); err == nil && a > 0 {
-				start = a
-			}
-			rawLines = rawLines[1:]
-		}
-	}
-	if len(rawLines) == 0 {
-		return nil
-	}
-	out := make([]ReadLine, 0, len(rawLines))
+	var out []ReadLine
+	first := true
 	next := start
-	for _, ln := range rawLines {
-		if m := fileActCatLineRe.FindStringSubmatch(ln); len(m) == 3 {
-			if n, err := strconv.Atoi(m[1]); err == nil && n > 0 {
-				out = append(out, ReadLine{Num: n, Text: m[2]})
-				next = n + 1
-				continue
+	forEachLine(body, func(ln string) {
+		if first {
+			first = false
+			var skipped bool
+			next, skipped = parseReadHeader(ln, fa)
+			if skipped {
+				return
 			}
 		}
-		out = append(out, ReadLine{Num: next, Text: ln})
-		next++
-	}
+		rl := parseReadLine(ln, next)
+		out = append(out, rl)
+		next = rl.Num + 1
+	})
 	return out
+}
+
+func parseReadPreview(body string, fa *items.FileActivity) previewWindow[ReadLine] {
+	if body == "" {
+		return previewWindow[ReadLine]{}
+	}
+	start := 1
+	if fa != nil && fa.StartLine > 0 {
+		start = fa.StartLine
+	}
+	all, headRaw, tailRaw, total := sampleIndexedLines(body, func(first string) bool {
+		var skipped bool
+		start, skipped = parseReadHeader(first, fa)
+		return skipped
+	}, nil)
+	if all != nil {
+		out := make([]ReadLine, 0, len(all))
+		next := start
+		for _, item := range all {
+			rl := parseReadLine(item.text, next)
+			out = append(out, rl)
+			next = rl.Num + 1
+		}
+		return previewWindow[ReadLine]{head: out, total: total}
+	}
+	head := make([]ReadLine, 0, len(headRaw))
+	next := start
+	for _, item := range headRaw {
+		rl := parseReadLine(item.text, next)
+		head = append(head, rl)
+		next = rl.Num + 1
+	}
+	tail := make([]ReadLine, 0, len(tailRaw))
+	for _, item := range tailRaw {
+		rl := parseReadLine(item.text, start+item.idx)
+		tail = append(tail, rl)
+	}
+	return previewWindow[ReadLine]{
+		head:    head,
+		tail:    tail,
+		total:   total,
+		omitted: total - len(head) - len(tail),
+	}
 }
 
 // GrepEntry 是 grep 工具输出解析出的一条命中（Line > 0 表示行内命中，否则为仅文件路径）。
@@ -184,6 +311,14 @@ type GrepEntry struct {
 	Text string
 }
 
+func parseGrepLine(ln string) GrepEntry {
+	if m := fileActGrepMatchRe.FindStringSubmatch(ln); len(m) == 4 {
+		n, _ := strconv.Atoi(m[2])
+		return GrepEntry{File: m[1], Line: n, Text: strings.TrimSpace(m[3])}
+	}
+	return GrepEntry{File: ln}
+}
+
 // ParseGrepEntries 解析 grep 输出为结构化命中条目列表，自动跳过空行与分隔线。
 func ParseGrepEntries(body string) []GrepEntry {
 	trimmed := strings.TrimSpace(body)
@@ -191,19 +326,46 @@ func ParseGrepEntries(body string) []GrepEntry {
 		return nil
 	}
 	var out []GrepEntry
-	for _, raw := range strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n") {
+	forEachLine(body, func(raw string) {
 		ln := strings.TrimSpace(raw)
 		if ln == "" || ln == "--" {
-			continue
+			return
 		}
-		if m := fileActGrepMatchRe.FindStringSubmatch(ln); len(m) == 4 {
-			n, _ := strconv.Atoi(m[2])
-			out = append(out, GrepEntry{File: m[1], Line: n, Text: strings.TrimSpace(m[3])})
-			continue
-		}
-		out = append(out, GrepEntry{File: ln})
-	}
+		out = append(out, parseGrepLine(ln))
+	})
 	return out
+}
+
+func parseFilteredPreview[T any](body string, skipEmpty bool, keep func(trimmed string) bool, parse func(trimmed string) T) previewWindow[T] {
+	trimmed := strings.TrimSpace(body)
+	if trimmed == "" || (skipEmpty && isEmptyFileActivityText(trimmed)) {
+		return previewWindow[T]{}
+	}
+	all, headRaw, tailRaw, total := sampleIndexedLines(body, nil, func(raw string) bool {
+		ln := strings.TrimSpace(raw)
+		return ln != "" && keep(ln)
+	})
+	if all != nil {
+		out := make([]T, len(all))
+		for i, item := range all {
+			out[i] = parse(strings.TrimSpace(item.text))
+		}
+		return previewWindow[T]{head: out, total: total}
+	}
+	head := make([]T, len(headRaw))
+	for i, item := range headRaw {
+		head[i] = parse(strings.TrimSpace(item.text))
+	}
+	tail := make([]T, len(tailRaw))
+	for i, item := range tailRaw {
+		tail[i] = parse(strings.TrimSpace(item.text))
+	}
+	return previewWindow[T]{
+		head:    head,
+		tail:    tail,
+		total:   total,
+		omitted: total - len(head) - len(tail),
+	}
 }
 
 // ParseGlobPaths 解析 glob 输出为文件路径列表，自动跳过 "Found N results" 页眉。
@@ -213,16 +375,13 @@ func ParseGlobPaths(body string) []string {
 		return nil
 	}
 	var out []string
-	for _, raw := range strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n") {
+	forEachLine(body, func(raw string) {
 		ln := strings.TrimSpace(raw)
-		if ln == "" {
-			continue
-		}
-		if strings.HasPrefix(ln, "Found ") && strings.HasSuffix(ln, " results") {
-			continue
+		if ln == "" || (strings.HasPrefix(ln, "Found ") && strings.HasSuffix(ln, " results")) {
+			return
 		}
 		out = append(out, ln)
-	}
+	})
 	return out
 }
 
@@ -233,6 +392,16 @@ type DirEntry struct {
 	Raw   string
 }
 
+func parseDirLine(ln string) DirEntry {
+	if m := fileActLsLongRe.FindStringSubmatch(ln); len(m) == 3 {
+		name := strings.TrimSpace(m[2])
+		isDir := strings.HasPrefix(m[1], "d") || strings.HasSuffix(name, "/")
+		return DirEntry{Name: strings.TrimSuffix(name, "/"), IsDir: isDir, Raw: ln}
+	}
+	isDir := strings.HasSuffix(ln, "/")
+	return DirEntry{Name: strings.TrimSuffix(ln, "/"), IsDir: isDir, Raw: ln}
+}
+
 // ParseDirEntries 解析目录列表输出，兼容普通名称列表与 ls -l 输出格式。
 func ParseDirEntries(body string) []DirEntry {
 	trimmed := strings.TrimSpace(body)
@@ -240,20 +409,13 @@ func ParseDirEntries(body string) []DirEntry {
 		return nil
 	}
 	var out []DirEntry
-	for _, raw := range strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n") {
+	forEachLine(body, func(raw string) {
 		ln := strings.TrimSpace(raw)
 		if ln == "" || fileActLsTotalRe.MatchString(ln) || strings.HasPrefix(ln, "Summary:") {
-			continue
+			return
 		}
-		if m := fileActLsLongRe.FindStringSubmatch(ln); len(m) == 3 {
-			name := strings.TrimSpace(m[2])
-			isDir := strings.HasPrefix(m[1], "d") || strings.HasSuffix(name, "/")
-			out = append(out, DirEntry{Name: strings.TrimSuffix(name, "/"), IsDir: isDir, Raw: ln})
-			continue
-		}
-		isDir := strings.HasSuffix(ln, "/")
-		out = append(out, DirEntry{Name: strings.TrimSuffix(ln, "/"), IsDir: isDir, Raw: ln})
-	}
+		out = append(out, parseDirLine(ln))
+	})
 	return out
 }
 
@@ -263,6 +425,13 @@ type StatField struct {
 	Value string
 }
 
+func parseStatLine(ln string) StatField {
+	if k, v, ok := strings.Cut(ln, ":"); ok && strings.TrimSpace(k) != "" && strings.TrimSpace(v) != "" {
+		return StatField{Key: strings.TrimSpace(k), Value: strings.TrimSpace(v)}
+	}
+	return StatField{Value: ln}
+}
+
 // ParseStatLines 解析 stat 输出为键值行列表。
 func ParseStatLines(body string) []StatField {
 	trimmed := strings.TrimSpace(body)
@@ -270,17 +439,13 @@ func ParseStatLines(body string) []StatField {
 		return nil
 	}
 	var out []StatField
-	for _, raw := range strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n") {
+	forEachLine(body, func(raw string) {
 		ln := strings.TrimSpace(raw)
 		if ln == "" {
-			continue
+			return
 		}
-		if k, v, ok := strings.Cut(ln, ":"); ok && strings.TrimSpace(k) != "" && strings.TrimSpace(v) != "" {
-			out = append(out, StatField{Key: strings.TrimSpace(k), Value: strings.TrimSpace(v)})
-			continue
-		}
-		out = append(out, StatField{Value: ln})
-	}
+		out = append(out, parseStatLine(ln))
+	})
 	return out
 }
 
@@ -290,30 +455,22 @@ func isEmptyFileActivityText(s string) bool {
 }
 
 type fileActivitySnap struct {
-	text       string
-	head       string
-	truncated  bool
-	totalLines int
-	totalBytes int
-	pending    bool
-	wrap       bool
+	val     ToolDetailValue
+	pending bool
+	wrap    bool
 }
 
 func (ch *Chat) fileActivitySnapshot(s items.Step, locale string) fileActivitySnap {
 	if ch.hasToolDetailLoader() && s.ID != "" && s.HasDetail && s.ResultInDetail {
 		val, pending := ch.asyncStepDetailValue(s.ID, locale, s.Status == items.ToolRunning, s.ResultInDetail, false, s.DetailVer)
 		return fileActivitySnap{
-			text:       val.Text,
-			head:       val.Head,
-			truncated:  val.Truncated,
-			totalLines: val.TotalLines,
-			totalBytes: val.TotalBytes,
-			pending:    pending,
-			wrap:       ch.wrapLines(),
+			val:     val,
+			pending: pending,
+			wrap:    ch.wrapLines(),
 		}
 	}
 	return fileActivitySnap{
-		text: s.ResultSaid(locale),
+		val:  ToolDetailValue{Text: s.ResultSaid(locale)},
 		wrap: ch.wrapLines(),
 	}
 }
@@ -346,14 +503,7 @@ func (ch *Chat) fileActivityCard(s items.Step, locale string) {
 		return
 	}
 	ui.DynamicOn(func() fileActivitySnap { return ch.fileActivitySnapshot(s, locale) }, func(snap fileActivitySnap) {
-		val := ToolDetailValue{
-			Text:       snap.text,
-			Head:       snap.head,
-			Truncated:  snap.truncated,
-			TotalLines: snap.totalLines,
-			TotalBytes: snap.totalBytes,
-		}
-		body, clipped := FileActivityBody(s, val, locale)
+		body, clipped := FileActivityBody(s, snap.val, locale)
 		truncated := fa.Truncated || clipped
 		ch.renderFileActivityCard(s, fa, body, snap.pending, truncated, snap.wrap)
 	})
@@ -442,12 +592,12 @@ func (ch *Chat) fileActivityPreviewBody(s items.Step, fa *items.FileActivity, bo
 	}
 	switch fa.Kind {
 	case items.FileActivityRead:
-		lines := ParseReadLines(body, fa)
-		if len(lines) == 0 {
+		win := parseReadPreview(body, fa)
+		if win.total == 0 {
 			fileActivityEmptyLine()
 			return
 		}
-		gutterWidth := readGutterWidth(lines)
+		gutterWidth := max(ReadGutterWidth(win.head, 6), ReadGutterWidth(win.tail, 6))
 		renderRead := func(ln ReadLine) {
 			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Start)).Children(func() {
 				ui.Text(strconv.Itoa(ln.Num)).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.FontFeatures("tnum"), style.TextColor(k.Tertiary), style.Width(gutterWidth), style.TextAlign(style.End), style.SingleLine(true), style.NoShrink(true))
@@ -457,13 +607,13 @@ func (ch *Chat) fileActivityPreviewBody(s items.Step, fa *items.FileActivity, bo
 				}
 			})
 		}
-		renderHeadTail(lines, renderRead, func(omitted int) {
+		renderPreviewWindow(win, renderRead, func(omitted int) {
 			fileActivityOmittedRow(locales.ChatOmittedLines(omitted), ch.OpenFileActivity != nil, openFull)
 		})
 
 	case items.FileActivityGrep:
-		entries := ParseGrepEntries(body)
-		if len(entries) == 0 {
+		win := parseFilteredPreview(body, true, func(ln string) bool { return ln != "--" }, parseGrepLine)
+		if win.total == 0 {
 			fileActivityEmptyLine()
 			return
 		}
@@ -486,13 +636,15 @@ func (ch *Chat) fileActivityPreviewBody(s items.Step, fa *items.FileActivity, bo
 				}
 			})
 		}
-		renderHeadTail(entries, renderGrep, func(omitted int) {
+		renderPreviewWindow(win, renderGrep, func(omitted int) {
 			fileActivityOmittedRow(locales.ChatFileActOmittedEntries(omitted), ch.OpenFileActivity != nil, openFull)
 		})
 
 	case items.FileActivityGlob:
-		paths := ParseGlobPaths(body)
-		if len(paths) == 0 {
+		win := parseFilteredPreview(body, true, func(ln string) bool {
+			return !(strings.HasPrefix(ln, "Found ") && strings.HasSuffix(ln, " results"))
+		}, func(ln string) string { return ln })
+		if win.total == 0 {
 			fileActivityEmptyLine()
 			return
 		}
@@ -508,13 +660,15 @@ func (ch *Chat) fileActivityPreviewBody(s items.Step, fa *items.FileActivity, bo
 				widget.PathLabel(p, widget.SizeBodyXS, k.Text).Style(style.Font(widget.Mono)).Tooltip(p)
 			})
 		}
-		renderHeadTail(paths, renderGlob, func(omitted int) {
+		renderPreviewWindow(win, renderGlob, func(omitted int) {
 			fileActivityOmittedRow(locales.ChatFileActOmittedEntries(omitted), ch.OpenFileActivity != nil, openFull)
 		})
 
 	case items.FileActivityListDir:
-		entries := ParseDirEntries(body)
-		if len(entries) == 0 {
+		win := parseFilteredPreview(body, false, func(ln string) bool {
+			return !fileActLsTotalRe.MatchString(ln) && !strings.HasPrefix(ln, "Summary:")
+		}, parseDirLine)
+		if win.total == 0 {
 			fileActivityEmptyLine()
 			return
 		}
@@ -542,13 +696,13 @@ func (ch *Chat) fileActivityPreviewBody(s items.Step, fa *items.FileActivity, bo
 				ui.Text(label).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.TextColor(k.Text), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
 			})
 		}
-		renderHeadTail(entries, renderDir, func(omitted int) {
+		renderPreviewWindow(win, renderDir, func(omitted int) {
 			fileActivityOmittedRow(locales.ChatFileActOmittedEntries(omitted), ch.OpenFileActivity != nil, openFull)
 		})
 
 	default: // FileActivityStat 或未来扩展类型
-		fields := ParseStatLines(body)
-		if len(fields) == 0 {
+		win := parseFilteredPreview(body, false, func(string) bool { return true }, parseStatLine)
+		if win.total == 0 {
 			fileActivityEmptyLine()
 			return
 		}
@@ -560,24 +714,20 @@ func (ch *Chat) fileActivityPreviewBody(s items.Step, fa *items.FileActivity, bo
 				ui.Text(f.Value).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.TextColor(k.Text), style.Grow(1), style.MinWidth(0))
 			})
 		}
-		renderHeadTail(fields, renderStat, func(omitted int) {
+		renderPreviewWindow(win, renderStat, func(omitted int) {
 			fileActivityOmittedRow(locales.ChatFileActOmittedEntries(omitted), ch.OpenFileActivity != nil, openFull)
 		})
 	}
 }
 
-func renderHeadTail[T any](list []T, draw func(T), drawOmitted func(int)) {
-	if len(list) <= fileActPreviewMax {
-		for _, item := range list {
-			draw(item)
-		}
-		return
-	}
-	for _, item := range list[:fileActPreviewHead] {
+func renderPreviewWindow[T any](win previewWindow[T], draw func(T), drawOmitted func(int)) {
+	for _, item := range win.head {
 		draw(item)
 	}
-	drawOmitted(len(list) - fileActPreviewHead - fileActPreviewTail)
-	for _, item := range list[len(list)-fileActPreviewTail:] {
+	if win.omitted > 0 {
+		drawOmitted(win.omitted)
+	}
+	for _, item := range win.tail {
 		draw(item)
 	}
 }
@@ -600,7 +750,8 @@ func fileActivityEmptyLine() {
 	ui.Text(locales.ChatFileActEmpty()).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(widget.Of().Tertiary), style.Padding(4, 0))
 }
 
-func readGutterWidth(lines []ReadLine) float32 {
+// ReadGutterWidth 计算 read 文件活动行号列宽度，供 L2 预览卡与 L3 全量弹窗复用。
+func ReadGutterWidth(lines []ReadLine, pad float32) float32 {
 	maxNum := 0
 	for _, ln := range lines {
 		if ln.Num > maxNum {
@@ -608,5 +759,5 @@ func readGutterWidth(lines []ReadLine) float32 {
 		}
 	}
 	digits := len(strconv.Itoa(max(maxNum, 1)))
-	return float32(max(digits, 2)*8 + 6)
+	return float32(max(digits, 2)*8) + pad
 }

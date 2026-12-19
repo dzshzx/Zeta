@@ -5,6 +5,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/dzshzx/Zeta/hub/attach"
 	"github.com/dzshzx/Zeta/hub/chat/items"
@@ -20,6 +21,18 @@ import (
 
 const fileActivityDialogWidth float32 = 780
 
+type fileActivityDialogParsed struct {
+	ready       bool
+	locale      string
+	body        string
+	read        []chatview.ReadLine
+	gutterWidth float32
+	grep        []chatview.GrepEntry
+	glob        []string
+	dir         []chatview.DirEntry
+	stat        []chatview.StatField
+}
+
 type fileActivityDialogState struct {
 	open       bool
 	step       items.Step
@@ -27,8 +40,39 @@ type fileActivityDialogState struct {
 	loading    bool
 	err        error
 	detail     chatview.ToolDetailValue
+	parsed     fileActivityDialogParsed
+	copiedAt   time.Time
 	loaded     bool
 	rev        uint64
+}
+
+func (dlg *fileActivityDialogState) ensureParsed(locale string) string {
+	if dlg.parsed.ready && dlg.parsed.locale == locale {
+		return dlg.parsed.body
+	}
+	body, _ := chatview.FileActivityBody(dlg.step, dlg.detail, locale)
+	p := fileActivityDialogParsed{ready: true, locale: locale, body: body}
+	if dlg.step.Status != items.ToolFailed && strings.TrimSpace(body) != "" {
+		kind := items.FileActivityStat
+		if dlg.step.FileActivity != nil {
+			kind = dlg.step.FileActivity.Kind
+		}
+		switch kind {
+		case items.FileActivityRead:
+			p.read = chatview.ParseReadLines(body, dlg.step.FileActivity)
+			p.gutterWidth = chatview.ReadGutterWidth(p.read, 8)
+		case items.FileActivityGrep:
+			p.grep = chatview.ParseGrepEntries(body)
+		case items.FileActivityGlob:
+			p.glob = chatview.ParseGlobPaths(body)
+		case items.FileActivityListDir:
+			p.dir = chatview.ParseDirEntries(body)
+		default:
+			p.stat = chatview.ParseStatLines(body)
+		}
+	}
+	dlg.parsed = p
+	return body
 }
 
 func (a *Page) openFileActivityDialog(p *chatPane, step items.Step, subagentID string) {
@@ -68,6 +112,7 @@ func (a *Page) loadFileActivityFull(p *chatPane, dlg *fileActivityDialogState) {
 	if scope != "" && a.toolDetailStore != nil {
 		if cached, ok := a.toolDetailStore.Get(key); ok {
 			dlg.detail = cached
+			dlg.parsed = fileActivityDialogParsed{}
 			dlg.loading = false
 			dlg.err = nil
 			dlg.loaded = true
@@ -91,6 +136,7 @@ func (a *Page) loadFileActivityFull(p *chatPane, dlg *fileActivityDialogState) {
 
 	if load == nil || step.ID == "" || !step.HasDetail || (running && !step.ResultInDetail) {
 		dlg.detail = chatview.ToolDetailValue{Text: step.ResultSaid(locale)}
+		dlg.parsed = fileActivityDialogParsed{}
 		dlg.loading = false
 		dlg.err = nil
 		dlg.loaded = true
@@ -115,6 +161,7 @@ func (a *Page) loadFileActivityFull(p *chatPane, dlg *fileActivityDialogState) {
 			dlg.err = err
 			if err == nil {
 				dlg.detail = res
+				dlg.parsed = fileActivityDialogParsed{}
 				dlg.loaded = true
 			}
 			dlg.rev++
@@ -153,16 +200,11 @@ func (a *Page) fileActivityDialogContent(p *chatPane, dlg *fileActivityDialogSta
 	if subtitle == "" && fa != nil {
 		subtitle = locales.ChatFileActKindLabel(string(fa.Kind))
 	}
-	body, _ := chatview.FileActivityBody(step, dlg.detail, locale)
+	body := dlg.ensureParsed(locale)
 	canOpenRead := fa != nil && fa.Kind == items.FileActivityRead && step.Path != ""
 	wrap := a.wrapLines()
 	widget.DialogTitleWith(title, subtitle, func() {
-		if badge != "" {
-			widget.Surface{Shape: widget.ShapeMicro, Fill: k.Chip}.Paint(ui.Box()).
-				Style(style.Padding(1, 6), style.NoShrink(true)).Children(func() {
-				widget.NumericMeta(badge, k.Secondary)
-			})
-		}
+		chatview.FileActivityCountBadge(badge)
 		if step.Path != "" {
 			widget.FlatButton(widget.IconCopy, locales.ChatCopyFilePath(), widget.FlatSM).OnClick(func() {
 				chatview.CopyFilePath(step.Path)
@@ -213,11 +255,7 @@ func (a *Page) fileActivityDialogContent(p *chatPane, dlg *fileActivityDialogSta
 
 	widget.ButtonBarWith(func() {
 		if !dlg.loading && dlg.err == nil && body != "" {
-			widget.SmallButton(locales.CommonCopy()).OnClick(func() {
-				c := ui.Current()
-				c.WriteClipboard(body)
-				c.Toast(locales.CommonCopied())
-			})
+			widget.CopyButton(&dlg.copiedAt, locales.CommonCopy(), body)
 		}
 	}, func() {
 		closeStyle := widget.Recommend
@@ -258,12 +296,12 @@ func (a *Page) renderFileActivityDialogBody(p *chatPane, dlg *fileActivityDialog
 
 	switch kind {
 	case items.FileActivityRead:
-		lines := chatview.ParseReadLines(body, fa)
+		lines := dlg.parsed.read
 		if len(lines) == 0 {
 			ui.Text(locales.ChatFileActEmpty()).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Tertiary))
 			return
 		}
-		gutterWidth := dialogReadGutterWidth(lines)
+		gutterWidth := dlg.parsed.gutterWidth
 		drawLines := func() {
 			ui.Column().Style(style.Width(style.Fill), style.Gap(1)).Selectable().Children(func() {
 				for _, ln := range lines {
@@ -284,7 +322,7 @@ func (a *Page) renderFileActivityDialogBody(p *chatPane, dlg *fileActivityDialog
 		widget.ScrollRow().Key("file-activity-read-nowrap").Style(style.Width(style.Fill)).Children(drawLines)
 
 	case items.FileActivityGrep:
-		entries := chatview.ParseGrepEntries(body)
+		entries := dlg.parsed.grep
 		if len(entries) == 0 {
 			ui.Text(locales.ChatFileActEmpty()).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Tertiary))
 			return
@@ -312,7 +350,7 @@ func (a *Page) renderFileActivityDialogBody(p *chatPane, dlg *fileActivityDialog
 		}
 
 	case items.FileActivityGlob:
-		paths := chatview.ParseGlobPaths(body)
+		paths := dlg.parsed.glob
 		if len(paths) == 0 {
 			ui.Text(locales.ChatFileActEmpty()).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Tertiary))
 			return
@@ -330,7 +368,7 @@ func (a *Page) renderFileActivityDialogBody(p *chatPane, dlg *fileActivityDialog
 		}
 
 	case items.FileActivityListDir:
-		entries := chatview.ParseDirEntries(body)
+		entries := dlg.parsed.dir
 		if len(entries) == 0 {
 			ui.Text(locales.ChatFileActEmpty()).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Tertiary))
 			return
@@ -364,7 +402,7 @@ func (a *Page) renderFileActivityDialogBody(p *chatPane, dlg *fileActivityDialog
 		}
 
 	default: // FileActivityStat
-		fields := chatview.ParseStatLines(body)
+		fields := dlg.parsed.stat
 		if len(fields) == 0 {
 			ui.Text(locales.ChatFileActEmpty()).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Tertiary))
 			return
@@ -380,15 +418,4 @@ func (a *Page) renderFileActivityDialogBody(p *chatPane, dlg *fileActivityDialog
 			}
 		})
 	}
-}
-
-func dialogReadGutterWidth(lines []chatview.ReadLine) float32 {
-	maxNum := 0
-	for _, ln := range lines {
-		if ln.Num > maxNum {
-			maxNum = ln.Num
-		}
-	}
-	digits := len(strconv.Itoa(max(maxNum, 1)))
-	return float32(max(digits, 2)*8 + 8)
 }

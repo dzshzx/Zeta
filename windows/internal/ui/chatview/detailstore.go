@@ -31,6 +31,11 @@ type ToolDetailValue struct {
 	TotalBytes int
 }
 
+func (v ToolDetailValue) clone() ToolDetailValue {
+	v.Diff = v.Diff.Clone()
+	return v
+}
+
 type toolDetailStoreItem struct {
 	key   ToolDetailKey
 	val   ToolDetailValue
@@ -93,14 +98,7 @@ func (s *ToolDetailStore) Get(key ToolDetailKey) (ToolDetailValue, bool) {
 	s.order.MoveToFront(el)
 	v := el.Value.(*toolDetailStoreItem).val
 	s.mu.Unlock()
-	return ToolDetailValue{
-		Text:       v.Text,
-		Head:       v.Head,
-		Diff:       v.Diff.Clone(),
-		Truncated:  v.Truncated,
-		TotalLines: v.TotalLines,
-		TotalBytes: v.TotalBytes,
-	}, true
+	return v.clone(), true
 }
 
 // Put 将已结束步骤的工具详情写入缓存；单条超出全部预算时跳过而不清空已有缓存。
@@ -123,14 +121,7 @@ func (s *ToolDetailStore) PutDetail(key ToolDetailKey, val ToolDetailValue) bool
 		s.mu.Unlock()
 		return false
 	}
-	stored := ToolDetailValue{
-		Text:       val.Text,
-		Head:       val.Head,
-		Diff:       val.Diff.Clone(),
-		Truncated:  val.Truncated,
-		TotalLines: val.TotalLines,
-		TotalBytes: val.TotalBytes,
-	}
+	stored := val.clone()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if el, ok := s.entries[key]; ok {

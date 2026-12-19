@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.claude.McpToolBudget
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
@@ -46,6 +47,7 @@ internal data class McpInstallStatus(
     val binaryReady: Boolean,
     val harnesses: List<McpHarness>,
     val cachedTools: Int? = null,
+    val toolBudgets: List<McpToolBudget> = emptyList(),
 )
 
 // McpTarget() 指全部工具，外层的 null 表示没有待确认的卸载。
@@ -68,10 +70,19 @@ internal fun McpInstallPage(
     install: (List<String>) -> McpInstallStatus,
     uninstall: (List<String>) -> McpInstallStatus,
     uninstallPrompt: (toolName: String?) -> ConfigNotice,
-    extra: LazyListScope.(McpInstallStatus) -> Unit = {},
+    extra:
+        LazyListScope.(
+            McpInstallStatus,
+            updateStatus: ((McpInstallStatus) -> McpInstallStatus) -> Unit,
+        ) -> Unit =
+        { _, _ ->
+        },
 ) =
     key(backend) {
         val state = rememberConfigState<McpInstallStatus>()
+        val updateStatus: ((McpInstallStatus) -> McpInstallStatus) -> Unit = { transform ->
+            state.value = state.value?.let(transform)
+        }
         var uninstalling by remember { mutableStateOf<McpTarget?>(null) }
         LaunchedEffect(backend) { state.load(loadFailed, load) }
         val current = state.value
@@ -143,7 +154,7 @@ internal fun McpInstallPage(
                     }
                 }
             }
-            extra(current)
+            extra(current, updateStatus)
         }
     }
 

@@ -205,7 +205,11 @@ func (s *Step) deriveResult() {
 	if s.Status == ToolFailed && len(s.Images) == 0 {
 		s.Diff = nil
 		s.Outcome, s.ExitCode = s.outcomeAndExitCode()
-		s.FileActivity = deriveFileActivity(s, parseInputObject(s.Input))
+		if toolMayHaveFileActivity(s.Name) {
+			s.FileActivity = deriveFileActivity(s, parseInputObject(s.Input))
+		} else {
+			s.FileActivity = nil
+		}
 		return
 	}
 	s.deriveResultWith(parseInputObject(s.Input))
@@ -348,7 +352,7 @@ func presentKnown(t harnessdef.Tool, in map[string]any, pretty func() string, la
 		return lookFileMsg(FileIcon(cmp.Or(path, "image.png")), withDetail(locales.M("chatToolImageGen"), firstLine(text, 40)), path,
 			strings.TrimSpace(text+"\n"+path), lang)
 	case harnessdef.ToolCommand:
-		return presentCommandTool(firstNonEmpty(in, t.Label...), text, path, firstNonEmpty(in, t.Extra...), strOf(in, "list_path"), lang)
+		return presentCommandTool(in, t.Label, text, lang)
 	case harnessdef.ToolGrep, harnessdef.ToolLookup:
 		return lookMsg(IconSearch, locales.M("chatToolGrep", "pattern", firstLine(text, 40)), pretty(), lang)
 	case harnessdef.ToolGlob:
@@ -491,25 +495,25 @@ func listDirTitle(path string) locales.Msg {
 	return locales.M("chatToolListDirEmpty")
 }
 
-func presentCommandTool(summary, command, readPath, query, listPath, lang string) ToolPresentation {
-	if strings.TrimSpace(summary) == "" {
-		switch {
-		case readPath != "":
-			p := lookFileMsg(FileIcon(readPath), locales.M("chatToolRead", "name", baseName(readPath)), readPath, command, lang)
+func presentCommandTool(in map[string]any, labelKeys []string, command, lang string) ToolPresentation {
+	if kind, arg, ok := commandFileAction(in, labelKeys); ok {
+		switch kind {
+		case FileActivityRead:
+			p := lookFileMsg(FileIcon(arg), locales.M("chatToolRead", "name", baseName(arg)), arg, command, lang)
 			p.Act = ActRead
 			return p
-		case query != "":
-			p := lookMsg(IconSearch, locales.M("chatToolGrep", "pattern", firstLine(query, 40)), command, lang)
+		case FileActivityGrep:
+			p := lookMsg(IconSearch, locales.M("chatToolGrep", "pattern", firstLine(arg, 40)), command, lang)
 			p.Act = ActSearch
 			return p
-		case listPath != "":
-			p := lookFileMsg(IconFolder, listDirTitle(listPath), listPath, command, lang)
+		case FileActivityListDir:
+			p := lookFileMsg(IconFolder, listDirTitle(arg), arg, command, lang)
 			p.Act = ActSearch
 			return p
 		}
 	}
 	line := firstCommandLine(command, 80)
-	title := summary
+	title := firstNonEmpty(in, labelKeys...)
 	if strings.ContainsAny(title, "\r\n") || (len(title) > 80 && utf8.RuneCountInString(title) > 80) {
 		title = firstLine(title, 80)
 	}
@@ -898,8 +902,6 @@ func phoneAct(tool string) ToolAct {
 		return ActScreen
 	case BrowserTool:
 		return ActBrowser
-	case "release_gui":
-		return ActPhone
 	}
 	return ActPhone
 }
@@ -920,8 +922,6 @@ func phoneToolIcon(tool string, in map[string]any) ToolIcon {
 		if _, hasURI := strPresent(in, "uri"); hasURI {
 			return IconLink
 		}
-		return IconPhone
-	case "screen", "show_to_user", "release_gui":
 		return IconPhone
 	case "screen_record":
 		return IconVideo

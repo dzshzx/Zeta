@@ -85,8 +85,7 @@ func ReadCacheForDevice(coreDir, deviceID string) (ToolCache, error) {
 	return ReadCache(CachePath(coreDir))
 }
 
-// WriteCache 将手机工具缓存原子写入 path（含文件与父目录同步，目录 0700、文件 0600）。
-func WriteCache(path string, cache ToolCache) error {
+func marshalToolCache(cache ToolCache) ([]byte, error) {
 	if cache.Tools == nil {
 		cache.Tools = []json.RawMessage{}
 	}
@@ -95,11 +94,20 @@ func WriteCache(path string, cache ToolCache) error {
 	}
 	data, err := json.Marshal(cache)
 	if err != nil {
+		return nil, err
+	}
+	return append(data, '\n'), nil
+}
+
+func writeCacheBytes(path string, data []byte) error {
+	return atomicfile.Write(path, data, 0o600)
+}
+
+// WriteCache 将手机工具缓存原子写入 path（含文件与父目录同步，目录 0700、文件 0600）。
+func WriteCache(path string, cache ToolCache) error {
+	data, err := marshalToolCache(cache)
+	if err != nil {
 		return err
 	}
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	return atomicfile.Write(path, append(data, '\n'), 0o600)
+	return writeCacheBytes(path, data)
 }

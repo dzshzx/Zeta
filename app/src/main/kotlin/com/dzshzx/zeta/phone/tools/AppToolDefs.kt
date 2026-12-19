@@ -399,36 +399,25 @@ internal object AppToolDefs {
         superseded(app.packageName)?.let {
             sb.append("Some of its tools are not offered here — ${it.instead}.\n")
         }
-        var downgraded = 0
-        for (tool in page) {
-            val full = if (includeParams) renderFullTool(tool) else renderSkeletonTool(tool)
-            val needsSkeleton =
-                includeParams &&
-                    (full.length > OVERSIZED_TOOL_CHARS || sb.length + full.length > softBudget)
-            val block =
-                if (needsSkeleton) {
-                    downgraded++
-                    renderSkeletonTool(tool, oversizedNote = true)
-                } else full
-            if (sb.length + block.length > softBudget && sb.length > 500) {
-                sb.append(
-                    "\n…soft budget (${softBudget} chars) reached; use limit/offset or a narrower query.",
-                )
-                break
-            }
-            sb.append(block)
-        }
-        if (downgraded > 0) {
-            sb.append(
-                "\n(Note: $downgraded oversized/budget-capped tool schema(s) downgraded to skeleton; query the specific tool name with include_params=true to inspect.)",
-            )
-        }
-        if (offset + page.size < list.size) {
-            sb.append(
-                "\n…more tools available: pass offset=${offset + page.size} (limit=$limit).",
-            )
-        }
-        return sb.toString().trimEnd()
+        return renderBudgetedTools(
+            sb = sb,
+            page = page,
+            total = list.size,
+            offset = offset,
+            limit = limit,
+            includeParams = includeParams,
+            softBudget = softBudget,
+            toolOf = { it },
+            headerOf = { tool, oversized ->
+                "\n## ${tool.name}" + (if (oversized) " [skeleton]" else "") + "\n"
+            },
+            downgradedNote = { count ->
+                "\n(Note: $count oversized/budget-capped tool schema(s) downgraded to skeleton; query the specific tool name with include_params=true to inspect.)"
+            },
+            moreNote = { nextOffset, pageLimit ->
+                "\n…more tools available: pass offset=$nextOffset (limit=$pageLimit)."
+            },
+        )
     }
 
     /** 跨应用按 `query` 相关性排序检索并按 10K 软预算排版。 */
@@ -466,44 +455,67 @@ internal object AppToolDefs {
         sb.append("Matched ${ranked.size} tools for \"$query\" (showing ${page.size}")
         if (offset > 0) sb.append(", offset=$offset")
         sb.append("):\n")
-        var downgraded = 0
-        for (hit in page) {
-            val dupTag = if (hit.tool.name in dups) " [duplicate: pass app]" else ""
-            val header =
+        return renderBudgetedTools(
+            sb = sb,
+            page = page,
+            total = ranked.size,
+            offset = offset,
+            limit = limit,
+            includeParams = includeParams,
+            softBudget = softBudget,
+            toolOf = { it.tool },
+            headerOf = { hit, _ ->
+                val dupTag = if (hit.tool.name in dups) " [duplicate: pass app]" else ""
                 "\n## ${hit.tool.name} — ${hit.app.packageName} (${hit.app.label})$dupTag\n"
-            val body =
-                if (includeParams) renderToolBody(hit.tool) else renderSkeletonBody(hit.tool, false)
-            val full = header + body
+            },
+            downgradedNote = { count ->
+                "\n(Note: $count tool schema(s) downgraded to skeleton for 10K budget.)"
+            },
+            moreNote = { nextOffset, pageLimit ->
+                "\n…more results: pass offset=$nextOffset (limit=$pageLimit)."
+            },
+        )
+    }
+
+    private fun <T> renderBudgetedTools(
+        sb: StringBuilder,
+        page: List<T>,
+        total: Int,
+        offset: Int,
+        limit: Int,
+        includeParams: Boolean,
+        softBudget: Int,
+        toolOf: (T) -> Tool,
+        headerOf: (T, Boolean) -> String,
+        downgradedNote: (Int) -> String,
+        moreNote: (Int, Int) -> String,
+    ): String {
+        var downgraded = 0
+        for (item in page) {
+            val tool = toolOf(item)
+            val full =
+                headerOf(item, false) +
+                    if (includeParams) renderToolBody(tool)
+                    else renderSkeletonBody(tool, oversizedNote = false)
             val needsSkeleton =
                 includeParams &&
                     (full.length > OVERSIZED_TOOL_CHARS || sb.length + full.length > softBudget)
             val block =
                 if (needsSkeleton) {
                     downgraded++
-                    header + renderSkeletonBody(hit.tool, oversizedNote = true)
+                    headerOf(item, true) + renderSkeletonBody(tool, oversizedNote = true)
                 } else full
             if (sb.length + block.length > softBudget && sb.length > 500) {
                 sb.append(
-                    "\n…soft budget (${softBudget} chars) reached; use limit/offset or a narrower query.",
+                    "\n…soft budget ($softBudget chars) reached; use limit/offset or a narrower query.",
                 )
                 break
             }
             sb.append(block)
         }
-        if (downgraded > 0) {
-            sb.append(
-                "\n(Note: $downgraded tool schema(s) downgraded to skeleton for 10K budget.)",
-            )
-        }
-        if (offset + page.size < ranked.size) {
-            sb.append("\n…more results: pass offset=${offset + page.size} (limit=$limit).")
-        }
+        if (downgraded > 0) sb.append(downgradedNote(downgraded))
+        if (offset + page.size < total) sb.append(moreNote(offset + page.size, limit))
         return sb.toString().trimEnd()
-    }
-
-    private fun renderFullTool(tool: Tool): String = buildString {
-        append("\n## ").append(tool.name).append('\n')
-        append(renderToolBody(tool))
     }
 
     private fun renderToolBody(tool: Tool): String = buildString {
@@ -515,14 +527,6 @@ internal object AppToolDefs {
         append("Parameters:\n")
         for (p in tool.params) appendParam(p)
     }
-
-    private fun renderSkeletonTool(tool: Tool, oversizedNote: Boolean = false): String =
-        buildString {
-            append("\n## ").append(tool.name)
-            if (oversizedNote) append(" [skeleton]")
-            append('\n')
-            append(renderSkeletonBody(tool, oversizedNote))
-        }
 
     private fun renderSkeletonBody(tool: Tool, oversizedNote: Boolean): String = buildString {
         if (tool.description.isNotEmpty()) {

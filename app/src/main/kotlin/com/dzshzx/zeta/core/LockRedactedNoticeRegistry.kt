@@ -1,12 +1,10 @@
 package com.dzshzx.zeta.core
 
 import android.Manifest
-import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.pm.PackageManager
-import com.dzshzx.zeta.R
 
 /**
  * 锁屏期间发出的 `ID_ALERT` / `ID_SCHEDULE` 通知登记表（U8=A）： 锁屏态以脱敏主体且 `bigText = null` 发出通知，并在本表登记原始载荷；
@@ -53,7 +51,7 @@ internal object LockRedactedNoticeRegistry {
         ScreenLock.attach(app, ScreenLock.OWNER_LOCK_REDACTED, lockListener)
         synchronized(lock) {
             if (pending.isEmpty()) {
-                ScreenLock.detach(ScreenLock.OWNER_LOCK_REDACTED)
+                clearIfEmptyLocked()
                 return
             }
         }
@@ -65,10 +63,7 @@ internal object LockRedactedNoticeRegistry {
     fun remove(tag: String?, id: Int) {
         synchronized(lock) {
             pending.remove(Key(tag, id))
-            if (pending.isEmpty()) {
-                appContext = null
-                ScreenLock.detach(ScreenLock.OWNER_LOCK_REDACTED)
-            }
+            clearIfEmptyLocked()
         }
     }
 
@@ -78,10 +73,14 @@ internal object LockRedactedNoticeRegistry {
             while (it.hasNext()) {
                 if (it.next().id == id) it.remove()
             }
-            if (pending.isEmpty()) {
-                appContext = null
-                ScreenLock.detach(ScreenLock.OWNER_LOCK_REDACTED)
-            }
+            clearIfEmptyLocked()
+        }
+    }
+
+    private fun clearIfEmptyLocked() {
+        if (pending.isEmpty()) {
+            appContext = null
+            ScreenLock.detach(ScreenLock.OWNER_LOCK_REDACTED)
         }
     }
 
@@ -92,8 +91,7 @@ internal object LockRedactedNoticeRegistry {
                 val ctx = appContext ?: return
                 val snapshot = pending.values.toList()
                 pending.clear()
-                appContext = null
-                ScreenLock.detach(ScreenLock.OWNER_LOCK_REDACTED)
+                clearIfEmptyLocked()
                 ctx to snapshot
             }
         if (
@@ -110,31 +108,18 @@ internal object LockRedactedNoticeRegistry {
                 Notifier.ensureChannels(context)
             }
             val restored =
-                Notification.Builder(context, entry.channel)
-                    .setSmallIcon(R.drawable.ic_stat_zeta)
-                    .setContentTitle(AppVariant.current.notificationTitle(entry.title))
-                    .setContentText(entry.text)
-                    .apply {
-                        if (!entry.bigText.isNullOrBlank()) {
-                            setStyle(Notification.BigTextStyle().bigText(entry.bigText))
-                        }
-                    }
-                    .setVisibility(Notification.VISIBILITY_PRIVATE)
-                    .setPublicVersion(
-                        Notifier.publicNotification(
-                            context = context,
-                            channel = entry.channel,
-                            title = entry.lockPrivacy.title,
-                            text = entry.lockPrivacy.text,
-                            open = entry.open,
-                            silent = true,
-                        ),
-                    )
-                    .setOnlyAlertOnce(true)
-                    .applySilent(true)
-                    .setContentIntent(entry.open)
-                    .setAutoCancel(true)
-                    .build()
+                Notifier.buildAlertNotification(
+                    context = context,
+                    channel = entry.channel,
+                    title = entry.title,
+                    text = entry.text,
+                    open = entry.open,
+                    bigText = entry.bigText,
+                    silent = true,
+                    lockPrivacy = entry.lockPrivacy,
+                    redactForLock = false,
+                    onlyAlertOnce = true,
+                )
             manager.notify(entry.tag, entry.id, restored)
         }
     }

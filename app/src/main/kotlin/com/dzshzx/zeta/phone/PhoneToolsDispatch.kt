@@ -137,8 +137,6 @@ private fun PhoneTools.switchTo(target: String): String? =
 
 private val BLIND_ACTIONS = setOf("tap", "long_press", "swipe", "scroll", "type_text", "press_key")
 
-private val GLOBAL_MAIN_KEYS = setOf("wake", "notifications", "quick_settings")
-
 /** 判定本次屏幕工具调用是否会触及物理主屏（含从后台屏切主屏的 `show_to_user`/`open_app`/`screen` 与全局主屏按键）。 */
 internal fun targetsMainDisplay(onAgentDisplay: Boolean, name: String, a: JsonObject): Boolean {
     if (!onAgentDisplay) return true
@@ -146,6 +144,6 @@ internal fun targetsMainDisplay(onAgentDisplay: Boolean, name: String, a: JsonOb
     if ((name == "open_app" || name == "screen") && a.str("display")?.lowercase() == "main") {
         return true
     }
-    if (name == "press_key" && a.str("key")?.lowercase() in GLOBAL_MAIN_KEYS) return true
+    if (name == "press_key" && a.str("key")?.lowercase() in PhoneTools.GLOBAL_KEYS) return true
     return false
 }

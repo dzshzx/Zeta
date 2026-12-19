@@ -261,29 +261,10 @@ internal object DeviceTools : PhoneToolGroup {
         }
     }
 
-    private fun readNightLightInProcess(context: Context): String? {
-        val resolver = context.contentResolver ?: return null
-        val paper = runCatching {
-            android.provider.Settings.System.getString(resolver, "screen_paper_mode_enabled")
-        }
-            .getOrNull()
-            ?.trim()
-        if (paper == "1" || paper == "0") return if (paper == "1") "on" else "off"
-        val aosp = runCatching {
-            android.provider.Settings.Secure.getString(resolver, "night_display_activated")
-        }
-            .getOrNull()
-            ?.trim()
-        if (aosp == "1" || aosp == "0") return if (aosp == "1") "on" else "off"
-        return null
-    }
-
     private fun readState(context: Context, target: String): String {
         if (target == "flashlight") return Torch.read(context)
-        if (target == "night_light") {
-            readNightLightInProcess(context)?.let {
-                return it
-            }
+        DeviceSwitches.readInProcess(context, target)?.let {
+            return it
         }
         val script = DeviceSwitches.readScript(target) ?: throw ToolError("不认识的 target：$target")
         val raw = sh.run(script, 15_000).let { it.stdout.ifBlank { it.stderr } }
@@ -298,11 +279,10 @@ internal object DeviceTools : PhoneToolGroup {
             val value =
                 when (target) {
                     "flashlight" -> Torch.read(context)
-                    "night_light" ->
-                        readNightLightInProcess(context)
+                    else ->
+                        DeviceSwitches.readInProcess(context, target)
                             ?: parts[target]?.let { DeviceSwitches.describe(target, it) }
                             ?: "unknown"
-                    else -> parts[target]?.let { DeviceSwitches.describe(target, it) } ?: "unknown"
                 }
             "$target: $value"
         }

@@ -5,15 +5,13 @@ package com.dzshzx.zeta.phone
  * Activity 的真实应用任务。
  */
 internal object VirtualTaskSelector {
-    private val PLACEHOLDER_TOKENS = setOf("unknown", "miui-magic-windows")
-
     fun isRealTask(task: RootTask): Boolean {
         val pkg = task.packageName?.trim()
         val top = task.topActivity?.trim()
         if (pkg.isNullOrEmpty() || top.isNullOrEmpty()) return false
         val lowerPkg = pkg.lowercase()
         val lowerTop = top.lowercase()
-        if (lowerPkg in PLACEHOLDER_TOKENS || lowerTop in PLACEHOLDER_TOKENS) return false
+        if (lowerPkg == "unknown" || lowerTop == "unknown") return false
         if ("miui-magic-windows" in lowerPkg || "miui-magic-windows" in lowerTop) return false
         return true
     }

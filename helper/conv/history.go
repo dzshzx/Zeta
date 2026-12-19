@@ -123,11 +123,23 @@ func readHistoryWithLedger(res HistoryResult, file, sessionID, prefix string, ke
 		case ev.Type == "system" && ev.Subtype == "mcp_result":
 			r.ApplyMCPNoticeFor(ev.Text, file)
 		case ev.Type == "system" && ev.Subtype == "compact_boundary":
+			var notice locales.Msg
 			comp := ev.Compaction
-			if comp == nil {
-				comp = compactionFromRaw(ev.Raw, 0, "")
+			if comp != nil {
+				notice = usage.CompactNoticeMeta(comp.Trigger, comp.PreTokens)
+			} else {
+				var meta usage.CompactMetadata
+				notice, meta = usage.CompactNoticeAndMeta(ev.Raw)
+				comp = compactionFromMeta(meta, 0, ev.UUID)
+				if comp.Anchor == "" && len(ev.Raw) > 0 {
+					var head struct {
+						UUID string `json:"uuid"`
+					}
+					_ = json.Unmarshal(ev.Raw, &head)
+					comp.Anchor = head.UUID
+				}
 			}
-			r.AddCompactionNotice(usage.CompactNotice(ev.Raw), comp)
+			r.AddCompactionNotice(notice, comp)
 		case ev.Type == "system" && ev.Subtype == "hook_context":
 			r.AddHookContext(ev.HookEvent, ev.Text)
 		case ev.Type == "assistant" && ev.Message != nil:

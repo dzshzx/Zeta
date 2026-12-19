@@ -94,7 +94,7 @@ internal class AgentDisplaySlot(
     private val createDisplay: () -> AgentDisplay = { defaultAgentDisplay(context) },
     private val audioProvider: () -> AudioFocusGuard = { AudioFocusGuard.of(context) },
     private val idleSleepMsProvider: () -> Long = { TestTimer.AgentDisplayIdle.ms(IDLE_SLEEP_MS) },
-    private val resolveAppLabel: (String) -> String = { pkg -> defaultAppLabel(context, pkg) },
+    private val resolveAppLabel: (String) -> String = { pkg -> InstalledApps.label(context, pkg) },
     private val mainForegroundProvider: () -> String? = {
         ZetaAccessibilityService.instance?.topApp(Display.DEFAULT_DISPLAY)
     },
@@ -305,13 +305,5 @@ internal class AgentDisplaySlot(
         private const val WAKE_SETTLE_MS = 200L
 
         const val WOKE_NOTE = "后台屏幕刚从休眠中唤醒（应用和页面都还在）"
-
-        private fun defaultAppLabel(context: Context, packageName: String): String =
-            runCatching {
-                val pm = context.packageManager
-                pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
-            }
-                .getOrNull()
-                ?.takeIf { it.isNotBlank() } ?: packageName
     }
 }

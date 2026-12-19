@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/usage"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	clientlocales "github.com/dzshzx/Zeta/hub/locales"
@@ -162,10 +163,7 @@ func (a *Page) loadCompactionDetail(p *chatPane, s *compactionDialogState) {
 
 func isLegacyNoticeDetailError(err error) bool {
 	code, ok := hostlink.ReplyCode(err)
-	if !ok {
-		return false
-	}
-	return code == "errNoNoticeDetail" || code == "unknown_method"
+	return ok && code == conv.ErrNoNoticeDetail
 }
 
 func (a *Page) compactionDialog(p *chatPane) {

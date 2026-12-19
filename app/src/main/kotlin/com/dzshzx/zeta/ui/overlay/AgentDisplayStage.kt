@@ -413,12 +413,19 @@ internal object TouchMarkTimeline {
     const val MAX_CONCURRENT_MARKS = GestureMotionSpec.MAX_CONCURRENT_MARKS
     const val FRESH_TOUCH_WINDOW_MS = GestureMotionSpec.FRESH_TOUCH_WINDOW_MS
 
-    fun isActiveAt(mark: TouchMark, nowUptimeMs: Long): Boolean = mark.isActiveAt(nowUptimeMs)
-
     fun prune(active: List<TouchMark>, nowUptimeMs: Long): List<TouchMark> {
         if (active.isEmpty()) return emptyList()
-        val kept = active.filter { it.isActiveAt(nowUptimeMs) }
-        return if (kept.size == active.size) active else kept
+        var kept: ArrayList<TouchMark>? = null
+        for (i in active.indices) {
+            val mark = active[i]
+            if (mark.isActiveAt(nowUptimeMs)) {
+                kept?.add(mark)
+            } else if (kept == null) {
+                kept = ArrayList<TouchMark>(active.size - 1)
+                for (j in 0 until i) kept.add(active[j])
+            }
+        }
+        return kept ?: active
     }
 
     fun append(active: List<TouchMark>, next: TouchMark, nowUptimeMs: Long): List<TouchMark> {
@@ -483,27 +490,29 @@ internal fun rememberActiveTouchFeed(focus: OverlayFocus): ActiveTouchFeed {
 private fun TouchEffects(touches: ActiveTouchFeed, accent: State<Color>) {
     val active = touches.marks.value
     if (active.isEmpty()) return
+    val swipeFrame = remember { GestureMotionSpec.MutableSwipeFrame() }
+    val pressFrame = remember { GestureMotionSpec.MutablePressFrame() }
     Canvas(Modifier.fillMaxSize()) {
         val now = touches.nowUptimeMs.value
         val accentColor = accent.value
         for (mark in active) {
             val elapsedMs = (now - mark.at).coerceAtLeast(0L)
             if (mark.swipe || mark.isScrollAction) {
-                val frame =
-                    GestureMotionSpec.sampleSwipe(
-                        elapsedMs = elapsedMs,
-                        gestureDurationMs = mark.durationMs,
-                        isScrollAction = mark.isScrollAction,
-                    )
-                if (!frame.finished) drawSwipeTrail(mark, frame, accentColor)
+                GestureMotionSpec.sampleSwipeInto(
+                    elapsedMs = elapsedMs,
+                    gestureDurationMs = mark.durationMs,
+                    isScrollAction = mark.isScrollAction,
+                    out = swipeFrame,
+                )
+                if (!swipeFrame.finished) drawSwipeTrail(mark, swipeFrame, accentColor)
             } else {
-                val frame =
-                    GestureMotionSpec.samplePress(
-                        elapsedMs = elapsedMs,
-                        longPress = mark.longPress,
-                        gestureDurationMs = mark.durationMs,
-                    )
-                if (!frame.finished) drawTapRipple(mark, frame, accentColor)
+                GestureMotionSpec.samplePressInto(
+                    elapsedMs = elapsedMs,
+                    longPress = mark.longPress,
+                    gestureDurationMs = mark.durationMs,
+                    out = pressFrame,
+                )
+                if (!pressFrame.finished) drawTapRipple(mark, pressFrame, accentColor)
             }
         }
     }
@@ -511,7 +520,7 @@ private fun TouchEffects(touches: ActiveTouchFeed, accent: State<Color>) {
 
 private fun DrawScope.drawTapRipple(
     mark: TouchMark,
-    frame: GestureMotionSpec.PressFrame,
+    frame: GestureMotionSpec.MutablePressFrame,
     accent: Color,
 ) {
     val center = Offset(mark.x * size.width, mark.y * size.height)
@@ -542,7 +551,7 @@ private fun DrawScope.drawTapRipple(
 
 private fun DrawScope.drawSwipeTrail(
     mark: TouchMark,
-    frame: GestureMotionSpec.SwipeFrame,
+    frame: GestureMotionSpec.MutableSwipeFrame,
     accent: Color,
 ) {
     val start = Offset(mark.x * size.width, mark.y * size.height)

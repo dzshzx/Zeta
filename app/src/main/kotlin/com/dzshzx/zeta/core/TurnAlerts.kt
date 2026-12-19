@@ -115,7 +115,7 @@ internal constructor(
     private var carded: String? = null
 
     /** 终态原子收尾屏障：进入期间跳过中间 sync，退出后合并为单次 sync，消除胶囊退场与结果卡之间的超级岛闪现。 */
-    private val finalizingKeys = ArrayList<String>()
+    private var finalizingDepth = 0
 
     private fun pickFocus(): OverlayFocus? {
         fun visible(c: Conversation) =
@@ -163,10 +163,7 @@ internal constructor(
     /** 对话的这一轮就要结束（还没清 busy 和手机工具的状态）。正显示在胶囊上的话，先停留一会儿显示 [text]（“已完成”；后台还有任务时见 [endText]）。 */
     override fun turnEnding(conversation: Conversation, text: String) {
         dropStaleEnding()
-        endingWithPhone = conversation.takeIf {
-            val phone = it.phoneTools
-            phone != null && (phone.engagedThisTurn || phone.usedPhoneInTurn)
-        }
+        endingWithPhone = conversation.takeIf { it.phoneTools?.usedPhoneInTurn == true }
         val focus = conversation.overlay ?: return
         if (focusState.value !== focus) return
         ending = Ending(focus, endText(conversation, text))
@@ -238,19 +235,16 @@ internal constructor(
         conversations.isWatching(conversation) || conversation.unattended != null
 
     override fun beginTurnFinalizing(conversation: Conversation) {
-        finalizingKeys += conversation.openKey
+        finalizingDepth++
     }
 
     override fun endTurnFinalizing(conversation: Conversation) {
-        val removed = finalizingKeys.remove(conversation.openKey)
-        if (!removed && finalizingKeys.isNotEmpty()) {
-            finalizingKeys.removeAt(finalizingKeys.lastIndex)
-        }
-        if (finalizingKeys.isEmpty()) sync()
+        if (finalizingDepth > 0) finalizingDepth--
+        if (finalizingDepth == 0) sync()
     }
 
     internal fun sync(interactiveOverride: Boolean? = null) {
-        if (finalizingKeys.isNotEmpty()) return
+        if (finalizingDepth > 0) return
         dropStaleEnding()
         var snap = snapshot(interactiveOverride)
         var decision = coordinator.reconcile(snap)
@@ -326,15 +320,13 @@ internal constructor(
             }
         val phoneHost = phoneHostProvider()
         val interactive = interactiveOverride ?: ScreenLock.isScreenInteractive(app)
-        val currentCard = resultCard
         return FocusSnapshot(
             conversations = statuses,
             externalClientConnected = phoneHost.externalClientConnected,
             phoneCallRunning = phoneHost.phoneCallRunning(),
             capsuleVisible = capsuleVisible,
             capsuleConversationKey = capsuleKey,
-            resultCardVisible = currentCard != null,
-            resultCardKey = currentCard?.conversation?.openKey,
+            resultCardVisible = resultCard != null,
             watchingKey = watchingKey,
             interactive = interactive,
             monoNowMs = SystemClock.elapsedRealtime(),

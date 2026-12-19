@@ -1,11 +1,11 @@
 package agystore
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
 
-	"github.com/dzshzx/Zeta/helper/claudestore"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
@@ -34,10 +34,14 @@ func readFullToolResultFromFile(filePath, canonicalTranscriptPath, stepID string
 
 	lr := fsutil.NewLineReader(f)
 	var queue []string
+	head := 0
 	for {
 		line, ok := lr.Next()
 		if !ok {
 			break
+		}
+		if !bytes.Contains(line, []byte("PLANNER_RESPONSE")) && !bytes.Contains(line, []byte("GENERIC")) {
+			continue
 		}
 		var st rawStep
 		if json.Unmarshal(line, &st) != nil {
@@ -49,11 +53,11 @@ func readFullToolResultFromFile(filePath, canonicalTranscriptPath, stepID string
 			}
 			continue
 		}
-		if st.Type == "GENERIC" && len(queue) > 0 {
-			callID := queue[0]
-			queue = queue[1:]
+		if st.Type == "GENERIC" && head < len(queue) {
+			callID := queue[head]
+			head++
 			if callID == stepID {
-				t, lines, bytesCount, trunc := claudestore.ClipFullDetail(st.genericOutput(), maxBytes, maxLines)
+				t, lines, bytesCount, trunc := fsutil.ClipFullDetail(st.genericOutput(), maxBytes, maxLines)
 				return t, lines, bytesCount, trunc, true, nil
 			}
 		}

@@ -137,6 +137,56 @@ func TruncateRunes(s string, maxRunes int) string {
 	return out
 }
 
+// ClipBytesUTF8 按字节上限裁剪 s，避免切在多字节 UTF-8 字符中间，并将非法字节替换为 U+FFFD。
+func ClipBytesUTF8(s string, maxBytes int) (string, bool) {
+	if maxBytes <= 0 || len(s) <= maxBytes {
+		return s, false
+	}
+	cut := maxBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	res := s[:cut]
+	if !utf8.ValidString(res) {
+		res = strings.ToValidUTF8(res, "\uFFFD")
+	}
+	return res, true
+}
+
+// ClipFullDetail 对完整详情文本施加字节与行数双重硬护栏，并单遍统计原始总行数与总字节数。
+func ClipFullDetail(raw string, maxBytes, maxLines int) (text string, totalLines, totalBytes int, truncated bool) {
+	totalBytes = len(raw)
+	if raw == "" {
+		return "", 0, 0, false
+	}
+	cutoff := -1
+	lines := 0
+	for i := 0; i < len(raw); {
+		nl := strings.IndexByte(raw[i:], '\n')
+		if nl < 0 {
+			lines++
+			break
+		}
+		lines++
+		if maxLines > 0 && lines == maxLines {
+			cutoff = i + nl
+		}
+		i += nl + 1
+	}
+	totalLines = lines
+	out := raw
+	if maxLines > 0 && totalLines > maxLines && cutoff >= 0 {
+		out = raw[:cutoff]
+		truncated = true
+	}
+	if maxBytes > 0 && len(out) > maxBytes {
+		var byteTrunc bool
+		out, byteTrunc = ClipBytesUTF8(out, maxBytes)
+		truncated = truncated || byteTrunc
+	}
+	return out, totalLines, totalBytes, truncated
+}
+
 // FirstLine 提取 s 去掉首尾空白后的第一行（同样去掉首尾空白）。
 func FirstLine(s string) string {
 	s = strings.TrimSpace(s)

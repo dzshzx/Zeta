@@ -58,6 +58,7 @@ import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.diffAdded
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import com.dzshzx.zeta.ui.components.isDark
+import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.FoldBlock
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
@@ -146,17 +147,14 @@ internal fun FilePathBar(
     modifier: Modifier = Modifier,
     label: String? = null,
     inset: Dp = 8.dp,
-    showCopyPath: Boolean = true,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val hasPath = path.isNotBlank()
-    val hasCopyPath = hasPath && showCopyPath
     if (!hasPath && label.isNullOrBlank() && trailing == null) return
     val colors = MiuixTheme.colorScheme
     val endPad =
         when {
-            hasCopyPath || trailing != null ->
-                (inset - IconButtonSize.Mini.inset).coerceAtLeast(0.dp)
+            hasPath || trailing != null -> (inset - IconButtonSize.Mini.inset).coerceAtLeast(0.dp)
             else -> inset
         }
     Row(
@@ -199,10 +197,14 @@ internal fun FilePathBar(
         } else {
             Spacer(Modifier.weight(1f))
         }
-        if (hasCopyPath) {
-            CopyPathIconButton(
-                path = path,
+        if (hasPath) {
+            CopyIconButton(
+                text = path,
+                size = IconButtonSize.Mini,
                 tint = colors.onSurfaceVariantSummary,
+                contentDescription = Strings.chatCopyFilePath(),
+                icon = copyPathButtonIcon,
+                clipLabel = "path",
             )
         }
         trailing?.invoke()
@@ -214,24 +216,6 @@ internal val copyPathButtonIcon
 
 internal val copyDiffContentButtonIcon
     get() = MiuixSymbolIcons.Copy
-
-@Composable
-private fun CopyPathIconButton(
-    path: String,
-    tint: Color,
-) {
-    val context = LocalContext.current
-    val (copied, markCopied) = rememberCopiedFeedback(path)
-    FlatIconButton(
-        icon = if (copied) MiuixSymbolIcons.Ok else copyPathButtonIcon,
-        contentDescription = if (copied) Strings.commonCopied() else Strings.chatCopyFilePath(),
-        size = IconButtonSize.Mini,
-        tint = if (copied) MiuixTheme.colorScheme.primary else tint,
-    ) {
-        copyText(context, "path", path)
-        markCopied()
-    }
-}
 
 @Composable
 private fun DiffCopyContentButton(
@@ -356,7 +340,6 @@ fun FileChangeCard(
         FilePathBar(
             path = resolved.diff.path,
             label = kindLabel(resolved.diff),
-            showCopyPath = true,
             trailing = copyTrailing,
         )
         if (resolved.diff.deferred) {
@@ -743,8 +726,29 @@ private fun DrawScope.drawLineBackgrounds(
 }
 
 internal fun displayLine(text: String, limit: Int = MaxLineChars): String {
-    val clean = text.replace("\t", "    ").replace("\r", "").replace(' ', ' ').replace(' ', ' ')
+    val clean =
+        if (text.needsDisplayClean()) {
+            text
+                .replace("\t", "    ")
+                .replace("\r", "")
+                .replace('\u2028', ' ')
+                .replace('\u2029', ' ')
+        } else {
+            text
+        }
     return if (clean.length > limit) clean.take(limit) + " …" else clean
+}
+
+private fun String.needsDisplayClean(): Boolean {
+    for (i in indices) {
+        when (this[i]) {
+            '\t',
+            '\r',
+            '\u2028',
+            '\u2029' -> return true
+        }
+    }
+    return false
 }
 
 internal fun numberWidth(diff: FileDiff): Int =

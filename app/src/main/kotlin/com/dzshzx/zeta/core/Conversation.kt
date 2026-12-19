@@ -1147,7 +1147,7 @@ class Conversation(
         if (effects.detachPhone) phoneSession?.detach()
         // 只在那一轮用过手机时按一轮结束复位：没用过时的暂停、接管是用户另外按的，不替他放开（含 release_gui 后保留的 usedPhoneInTurn）
         if (effects.turnEndedOffline) {
-            phoneTools?.takeIf { it.engagedThisTurn || it.usedPhoneInTurn }?.onTurnEnded()
+            phoneTools?.takeIf { it.usedPhoneInTurn }?.onTurnEnded()
         }
         if (effects.occupantChanged) handoff.occupantChanged()
         if (effects.backgroundTasksDone) store.onBackgroundTasksDone(this)

@@ -40,6 +40,35 @@ var (
 	lsTotalLineRe     = regexp.MustCompile(`^total\s+\d+$`)
 )
 
+func commandFileAction(in map[string]any, labelKeys []string) (kind FileActivityKind, arg string, ok bool) {
+	if strings.TrimSpace(firstNonEmpty(in, labelKeys...)) != "" {
+		return "", "", false
+	}
+	switch {
+	case strOf(in, "read_path") != "":
+		return FileActivityRead, strOf(in, "read_path"), true
+	case strOf(in, "search_query") != "":
+		return FileActivityGrep, strOf(in, "search_query"), true
+	case strOf(in, "list_path") != "":
+		return FileActivityListDir, strOf(in, "list_path"), true
+	}
+	return "", "", false
+}
+
+func toolMayHaveFileActivity(name string) bool {
+	t, ok := harnessdef.ToolNamed(name)
+	if !ok {
+		return false
+	}
+	switch t.Kind {
+	case harnessdef.ToolRead:
+		return name != "view_image" && name != "list_items"
+	case harnessdef.ToolGrep, harnessdef.ToolGlob, harnessdef.ToolListDir, harnessdef.ToolCommand:
+		return true
+	}
+	return false
+}
+
 func fileActivityKindOf(name string, in map[string]any, images int) (FileActivityKind, bool) {
 	t, ok := harnessdef.ToolNamed(name)
 	if !ok {
@@ -58,17 +87,8 @@ func fileActivityKindOf(name string, in map[string]any, images int) (FileActivit
 	case harnessdef.ToolListDir:
 		return FileActivityListDir, true
 	case harnessdef.ToolCommand:
-		if strings.TrimSpace(firstNonEmpty(in, t.Label...)) != "" {
-			return "", false
-		}
-		switch {
-		case strOf(in, "read_path") != "":
-			return FileActivityRead, true
-		case strOf(in, "search_query") != "":
-			return FileActivityGrep, true
-		case strOf(in, "list_path") != "":
-			return FileActivityListDir, true
-		}
+		kind, _, ok := commandFileAction(in, t.Label)
+		return kind, ok
 	}
 	return "", false
 }
@@ -88,17 +108,33 @@ func deriveFileActivity(s *Step, in map[string]any) *FileActivity {
 	if s.Status != ToolSuccess {
 		return fa
 	}
+	raw, clipped := strings.CutSuffix(s.Result, fsutil.TruncMark)
+	if clipped {
+		fa.Truncated = true
+	}
 	switch kind {
 	case FileActivityRead:
-		fillReadActivity(fa, s.Result, s.fileMeta)
+		fillReadActivity(fa, raw, clipped, s.fileMeta)
 	case FileActivityGrep:
-		fillGrepActivity(fa, s.Result, s.fileMeta)
+		fillGrepActivity(fa, raw, s.fileMeta)
 	case FileActivityGlob:
-		fillGlobActivity(fa, s.Result, s.fileMeta)
+		fillGlobActivity(fa, raw, s.fileMeta)
 	case FileActivityListDir:
-		fillListDirActivity(fa, s.Result)
+		fillListDirActivity(fa, raw)
 	}
 	return fa
+}
+
+func forEachLine(s string, fn func(line string)) {
+	for {
+		idx := strings.IndexByte(s, '\n')
+		if idx < 0 {
+			fn(s)
+			return
+		}
+		fn(s[:idx])
+		s = s[idx+1:]
+	}
 }
 
 func applyReadInputRange(fa *FileActivity, in map[string]any) {
@@ -117,11 +153,14 @@ func applyReadInputRange(fa *FileActivity, in map[string]any) {
 	}
 }
 
-func fillReadActivity(fa *FileActivity, result string, meta *ToolUseResult) {
-	clipped := strings.HasSuffix(result, fsutil.TruncMark)
-	if clipped {
+func fillReadActivity(fa *FileActivity, raw string, clipped bool, meta *ToolUseResult) {
+	fillReadActivityBody(fa, raw, clipped, meta)
+	if fa.TotalLines > 0 && fa.EndLine > 0 && fa.EndLine < fa.TotalLines {
 		fa.Truncated = true
 	}
+}
+
+func fillReadActivityBody(fa *FileActivity, raw string, clipped bool, meta *ToolUseResult) {
 	if meta != nil && meta.File != nil {
 		f := meta.File
 		if f.StartLine > 0 {
@@ -137,19 +176,18 @@ func fillReadActivity(fa *FileActivity, result string, meta *ToolUseResult) {
 		if f.TotalLines > 0 {
 			fa.TotalLines = f.TotalLines
 		}
-		if fa.TotalLines > 0 && fa.EndLine > 0 && fa.EndLine < fa.TotalLines {
-			fa.Truncated = true
-		}
 		return
 	}
-	clean := strings.TrimSuffix(result, fsutil.TruncMark)
-	clean = strings.TrimRight(clean, "\r\n")
+	clean := strings.TrimRight(raw, "\r\n")
 	if clean == "" {
 		return
 	}
-	lines := strings.Split(clean, "\n")
+	first := clean
+	if nl := strings.IndexByte(clean, '\n'); nl >= 0 {
+		first = clean[:nl]
+	}
 	// Antigravity read_file header: "Showing lines A-B of C"
-	if m := agyShowingLinesRe.FindStringSubmatch(strings.TrimSpace(lines[0])); len(m) == 4 {
+	if m := agyShowingLinesRe.FindStringSubmatch(strings.TrimSpace(first)); len(m) == 4 {
 		a, _ := strconv.Atoi(m[1])
 		b, _ := strconv.Atoi(m[2])
 		c, _ := strconv.Atoi(m[3])
@@ -162,14 +200,12 @@ func fillReadActivity(fa *FileActivity, result string, meta *ToolUseResult) {
 		if c > 0 {
 			fa.TotalLines = c
 		}
-		if fa.TotalLines > 0 && fa.EndLine > 0 && fa.EndLine < fa.TotalLines {
-			fa.Truncated = true
-		}
 		return
 	}
 	// Claude Read cat -n numbered lines: "     1→..."
-	firstNum, lastNum, numberedCount := 0, 0, 0
-	for _, ln := range lines {
+	firstNum, lastNum, numberedCount, total := 0, 0, 0, 0
+	forEachLine(clean, func(ln string) {
+		total++
 		if m := claudeCatLineRe.FindStringSubmatch(ln); len(m) == 2 {
 			if n, err := strconv.Atoi(m[1]); err == nil && n > 0 {
 				if firstNum == 0 {
@@ -179,7 +215,7 @@ func fillReadActivity(fa *FileActivity, result string, meta *ToolUseResult) {
 				numberedCount++
 			}
 		}
-	}
+	})
 	if numberedCount > 0 {
 		fa.StartLine = firstNum
 		fa.EndLine = lastNum
@@ -188,21 +224,16 @@ func fillReadActivity(fa *FileActivity, result string, meta *ToolUseResult) {
 		}
 		return
 	}
-	n := len(lines)
 	if fa.StartLine == 0 {
 		fa.StartLine = 1
 	}
-	fa.EndLine = fa.StartLine + n - 1
+	fa.EndLine = fa.StartLine + total - 1
 	if !clipped && fa.StartLine == 1 && fa.TotalLines == 0 {
-		fa.TotalLines = n
+		fa.TotalLines = total
 	}
 }
 
-func fillGrepActivity(fa *FileActivity, result string, meta *ToolUseResult) {
-	clipped := strings.HasSuffix(result, fsutil.TruncMark)
-	if clipped {
-		fa.Truncated = true
-	}
+func fillGrepActivity(fa *FileActivity, raw string, meta *ToolUseResult) {
 	if meta != nil && (meta.NumFiles > 0 || meta.NumMatches > 0 || meta.NumLines > 0 || len(meta.Filenames) > 0 || meta.Truncated || meta.Mode != "") {
 		fa.FileCount = max(meta.NumFiles, len(meta.Filenames))
 		fa.MatchCount = meta.NumMatches
@@ -217,17 +248,17 @@ func fillGrepActivity(fa *FileActivity, result string, meta *ToolUseResult) {
 		}
 		return
 	}
-	clean := strings.TrimSpace(strings.TrimSuffix(result, fsutil.TruncMark))
+	clean := strings.TrimSpace(raw)
 	if clean == "" || isEmptySearchText(clean) {
 		return
 	}
 	files := map[string]struct{}{}
 	matches := 0
 	pathOnly := 0
-	for _, raw := range strings.Split(clean, "\n") {
-		ln := strings.TrimSpace(raw)
+	forEachLine(clean, func(rawLine string) {
+		ln := strings.TrimSpace(rawLine)
 		if ln == "" || ln == "--" {
-			continue
+			return
 		}
 		if m := grepMatchLineRe.FindStringSubmatch(ln); len(m) == 3 {
 			files[m[1]] = struct{}{}
@@ -235,7 +266,7 @@ func fillGrepActivity(fa *FileActivity, result string, meta *ToolUseResult) {
 		} else {
 			pathOnly++
 		}
-	}
+	})
 	if matches > 0 {
 		fa.MatchCount = matches
 		fa.FileCount = len(files)
@@ -244,11 +275,7 @@ func fillGrepActivity(fa *FileActivity, result string, meta *ToolUseResult) {
 	fa.FileCount = pathOnly
 }
 
-func fillGlobActivity(fa *FileActivity, result string, meta *ToolUseResult) {
-	clipped := strings.HasSuffix(result, fsutil.TruncMark)
-	if clipped {
-		fa.Truncated = true
-	}
+func fillGlobActivity(fa *FileActivity, raw string, meta *ToolUseResult) {
 	if meta != nil && (meta.NumFiles > 0 || len(meta.Filenames) > 0 || meta.Truncated) {
 		fa.FileCount = max(meta.NumFiles, len(meta.Filenames))
 		if meta.Truncated {
@@ -256,47 +283,44 @@ func fillGlobActivity(fa *FileActivity, result string, meta *ToolUseResult) {
 		}
 		return
 	}
-	clean := strings.TrimSpace(strings.TrimSuffix(result, fsutil.TruncMark))
+	clean := strings.TrimSpace(raw)
 	if clean == "" || isEmptySearchText(clean) {
 		return
 	}
 	count := 0
-	for _, raw := range strings.Split(clean, "\n") {
-		ln := strings.TrimSpace(raw)
+	forEachLine(clean, func(rawLine string) {
+		ln := strings.TrimSpace(rawLine)
 		if ln == "" {
-			continue
+			return
 		}
 		if strings.HasPrefix(ln, "Found ") && strings.HasSuffix(ln, " results") {
-			continue
+			return
 		}
 		count++
-	}
+	})
 	fa.FileCount = count
 }
 
-func fillListDirActivity(fa *FileActivity, result string) {
-	if strings.HasSuffix(result, fsutil.TruncMark) {
-		fa.Truncated = true
-	}
-	clean := strings.TrimSpace(strings.TrimSuffix(result, fsutil.TruncMark))
+func fillListDirActivity(fa *FileActivity, raw string) {
+	clean := strings.TrimSpace(raw)
 	if clean == "" {
 		return
 	}
 	count := 0
-	for _, raw := range strings.Split(clean, "\n") {
-		ln := strings.TrimSpace(raw)
+	forEachLine(clean, func(rawLine string) {
+		ln := strings.TrimSpace(rawLine)
 		if ln == "" || lsTotalLineRe.MatchString(ln) {
-			continue
+			return
 		}
 		if strings.HasPrefix(ln, "Summary:") {
-			continue
+			return
 		}
 		count++
-	}
+	})
 	fa.EntryCount = count
 }
 
 func isEmptySearchText(s string) bool {
 	lower := strings.ToLower(s)
-	return lower == "no files found" || lower == "no matches found" || strings.HasPrefix(lower, "no matches found") || strings.HasPrefix(lower, "found 0 ")
+	return lower == "no files found" || strings.HasPrefix(lower, "no matches found") || strings.HasPrefix(lower, "found 0 ")
 }

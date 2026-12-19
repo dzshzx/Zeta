@@ -100,13 +100,10 @@ internal constructor(
     /** 实时帧订阅规格：[intervalMs] 为最短推帧间隔；[maxHeight] 为软件兜底时的降采样上限，0 表示原画质不降采样。 */
     data class WatchSpec(val intervalMs: Long, val maxHeight: Int = 0)
 
-    internal class HardwareWrap(
-        val bitmap: Bitmap,
-        val closeBuffer: () -> Unit,
-    )
-
     internal interface AcquiredImage {
-        fun wrapHardware(): HardwareWrap?
+        fun wrapHardware(): Bitmap?
+
+        fun closeHardware()
 
         fun copyFromPlanes(width: Int, height: Int, reuse: Bitmap?): Bitmap?
 
@@ -114,7 +111,9 @@ internal constructor(
     }
 
     private class ReaderImage(private val image: Image) : AcquiredImage {
-        override fun wrapHardware(): HardwareWrap? {
+        private var hardwareBuffer: HardwareBuffer? = null
+
+        override fun wrapHardware(): Bitmap? {
             val buffer = runCatching { image.hardwareBuffer }.getOrNull() ?: return null
             val wrapped =
                 runCatching { Bitmap.wrapHardwareBuffer(buffer, SRGB) }.getOrNull()
@@ -122,23 +121,33 @@ internal constructor(
                         runCatching { buffer.close() }
                         return null
                     }
-            return HardwareWrap(wrapped) { buffer.close() }
+            hardwareBuffer = buffer
+            return wrapped
+        }
+
+        override fun closeHardware() {
+            hardwareBuffer?.let {
+                hardwareBuffer = null
+                runCatching { it.close() }
+            }
         }
 
         override fun copyFromPlanes(width: Int, height: Int, reuse: Bitmap?): Bitmap? =
             copyImagePlanes(image, width, height, reuse)
 
-        override fun close() = image.close()
+        override fun close() {
+            closeHardware()
+            image.close()
+        }
     }
 
     private class HardwareSlot(
         val image: AcquiredImage,
         val bitmap: Bitmap,
         val frame: Frame,
-        private val closeBuffer: () -> Unit,
     ) {
         fun close() {
-            runCatching { closeBuffer() }
+            runCatching { image.closeHardware() }
             runCatching { image.close() }
         }
     }
@@ -177,6 +186,7 @@ internal constructor(
     private var sleepWhenUnwatched = false
 
     private val watchers = ConcurrentHashMap<Any, WatchSpec>()
+    @Volatile private var cachedWatchSpec: WatchSpec? = null
     private val softwarePool = arrayOfNulls<Bitmap>(SOFTWARE_POOL_SIZE)
     private var softwarePoolIndex = 0
     private var sequence = 0L
@@ -220,7 +230,7 @@ internal constructor(
     }
 
     private fun schedulePublish() {
-        val spec = aggregateWatchSpecs(watchers.values) ?: return
+        val spec = cachedWatchSpec ?: return
         val wait = lastPublished + spec.intervalMs - SystemClock.uptimeMillis()
         if (wait <= 0) {
             handler.removeCallbacks(publishRunnable)
@@ -233,7 +243,7 @@ internal constructor(
     }
 
     private fun publish() {
-        val spec = aggregateWatchSpecs(watchers.values) ?: return
+        val spec = cachedWatchSpec ?: return
         lastPublished = SystemClock.uptimeMillis()
         val frame =
             synchronized(lock) {
@@ -248,13 +258,12 @@ internal constructor(
     }
 
     private fun tryPromoteHardwareLocked(image: AcquiredImage): Frame? {
-        val hw = image.wrapHardware() ?: return null
-        val wrapped = hw.bitmap
+        val wrapped = image.wrapHardware() ?: return null
         latest = null
         frozenFrame = null
         val frame =
             Frame(wrapped, minOf(width, wrapped.width), minOf(height, wrapped.height), ++sequence)
-        hardwareQueue.addLast(HardwareSlot(image, wrapped, frame, hw.closeBuffer))
+        hardwareQueue.addLast(HardwareSlot(image, wrapped, frame))
         while (hardwareQueue.size > COOLDOWN_SLOTS) {
             hardwareQueue.removeFirst().close()
         }
@@ -329,7 +338,10 @@ internal constructor(
      */
     fun watch(spec: WatchSpec, keepAwake: Boolean = false): () -> Unit {
         val key = Any()
-        watchers[key] = spec.copy(intervalMs = spec.intervalMs.coerceAtLeast(1L))
+        synchronized(watchers) {
+            watchers[key] = spec.copy(intervalMs = spec.intervalMs.coerceAtLeast(1L))
+            cachedWatchSpec = aggregateWatchSpecs(watchers.values)
+        }
         if (keepAwake && awakeWatchers.incrementAndGet() == 1) wakeForWatchers()
         handler.post {
             lastPublished = 0
@@ -347,11 +359,18 @@ internal constructor(
     }
 
     private fun unwatch(key: Any, keepAwake: Boolean) {
-        if (watchers.remove(key) != null && keepAwake && awakeWatchers.decrementAndGet() == 0)
+        val removed: WatchSpec?
+        val empty: Boolean
+        synchronized(watchers) {
+            removed = watchers.remove(key)
+            cachedWatchSpec = aggregateWatchSpecs(watchers.values)
+            empty = watchers.isEmpty()
+        }
+        if (removed != null && keepAwake && awakeWatchers.decrementAndGet() == 0)
             offMain {
                 if (awakeWatchers.get() == 0 && sleepWhenUnwatched) sleepLocked()
             }
-        if (watchers.isEmpty())
+        if (empty)
             handler.post {
                 if (watchers.isEmpty()) {
                     handler.removeCallbacks(publishRunnable)
@@ -515,12 +534,12 @@ internal constructor(
 
     private fun copySoftware(image: AcquiredImage): Bitmap? {
         val fromHardware = runCatching {
-            val hw = image.wrapHardware() ?: return@runCatching null
+            val wrapped = image.wrapHardware() ?: return@runCatching null
             try {
-                hw.bitmap.copy(Bitmap.Config.ARGB_8888, false)
+                wrapped.copy(Bitmap.Config.ARGB_8888, false)
             } finally {
-                hw.bitmap.recycle()
-                runCatching { hw.closeBuffer() }
+                wrapped.recycle()
+                runCatching { image.closeHardware() }
             }
         }
             .getOrNull()
@@ -552,7 +571,10 @@ internal constructor(
                 snapshot = null
                 softwarePool.fill(null)
             }
-            watchers.clear()
+            synchronized(watchers) {
+                watchers.clear()
+                cachedWatchSpec = null
+            }
             _frames.value = null
             runCatching { reader.close() }
             worker.quitSafely()

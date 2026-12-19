@@ -1,11 +1,9 @@
 package com.dzshzx.zeta.ui.chat
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -41,7 +39,6 @@ import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
-import com.dzshzx.zeta.ui.components.miuix.FoldToggleRow
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
@@ -60,7 +57,6 @@ internal const val FILE_ACTIVITY_PREVIEW_MAX = 10
 internal const val FILE_ACTIVITY_PREVIEW_HEAD = 6
 internal const val FILE_ACTIVITY_PREVIEW_TAIL = 3
 private const val MaxPreviewLineChars = 240
-private const val MaxInlineFallbackLines = 80
 private const val TruncMark = "\n…"
 
 private val AgyShowingLinesRegex = Regex("""^Showing lines (\d+)-(\d+) of (\d+)""")
@@ -164,27 +160,43 @@ private fun stripSingleHeadSeparator(rest: String): String =
         else -> rest
     }
 
+internal fun fileActivityNumberWidth(kind: FileActivityKind, lines: List<FileActivityLine>): Int =
+    if (kind == FileActivityKind.Read) {
+        lines.maxOfOrNull { it.lineNumber?.length ?: 0 } ?: 0
+    } else {
+        0
+    }
+
+internal fun fileActivityEmptyText(kind: FileActivityKind): String =
+    if (kind == FileActivityKind.Grep || kind == FileActivityKind.Glob) {
+        Strings.fileActivityNoMatches()
+    } else {
+        Strings.fileActivityEmpty()
+    }
+
+internal fun FileActivity.fileLinkTarget(path: String): FileLinkTarget =
+    FileLinkTarget(
+        path = path,
+        startLine = startLine.takeIf { it > 0 },
+        endLine = endLine.takeIf { it > 0 },
+    )
+
 /** 从 `ToolDetailData` 与步骤本地结果中拆出纯结果正文（剥离 `head` 参数 JSON，且绝不把空输出/运行中步骤的参数 JSON 漏成结果）。 */
 internal fun extractFileActivityResult(step: ToolStep, data: ToolDetailData?): String {
     val raw =
         when {
-            data != null -> {
-                val head = data.head
-                when {
-                    head.isNotEmpty() && data.text.startsWith(head) ->
-                        stripSingleHeadSeparator(data.text.removePrefix(head))
-                    head.isNotEmpty() -> data.text
-                    step.status == ToolStatus.Running -> step.resultSaid().orEmpty()
-                    step.look.resultInDetail -> data.text.ifEmpty { step.resultSaid().orEmpty() }
-                    else -> step.resultSaid().orEmpty()
-                }
-            }
+            data == null -> step.resultSaid().orEmpty()
+            data.head.isNotEmpty() && data.text.startsWith(data.head) ->
+                stripSingleHeadSeparator(data.text.removePrefix(data.head))
+            data.head.isNotEmpty() -> data.text
+            step.status == ToolStatus.Running -> step.resultSaid().orEmpty()
+            step.look.resultInDetail -> data.text.ifEmpty { step.resultSaid().orEmpty() }
             else -> step.resultSaid().orEmpty()
         }
     return raw.trimEnd('\r', '\n')
 }
 
-/** 将文件工具结果按类别解析为结构化行列表，供 L2 头尾预览与 L3 `LazyColumn` 共用。 */
+/** 将文件工具结果按类别解析为结构化行列表，供 L3 `LazyColumn` 与逻辑单测使用。 */
 internal fun parseFileActivityLines(
     activity: FileActivity,
     rawText: String,
@@ -199,6 +211,128 @@ internal fun parseFileActivityLines(
         FileActivityKind.ListDirectory -> parseListDirLines(clean, maxLineChars)
         FileActivityKind.Stat -> parseStatLines(clean, maxLineChars)
     }
+}
+
+/** L2 专用的快速头尾采样解析：超出阈值时跳过中间行正则与格式化，仅解析头尾若干行。 */
+internal fun parseFileActivityPreview(
+    activity: FileActivity,
+    rawText: String,
+    maxLineChars: Int = MaxPreviewLineChars,
+): FileActivityPreview {
+    val clean = stripFileActivityTruncMark(rawText)
+    if (clean.isBlank()) {
+        return FileActivityPreview(emptyList(), emptyList(), omitted = 0, totalParsedLines = 0)
+    }
+    return when (activity.kind) {
+        FileActivityKind.Read -> previewReadLines(activity, clean, maxLineChars)
+        FileActivityKind.Grep ->
+            previewFilteredLines(clean, skipEmptySearch = true, keep = { it != "--" }) {
+                parseGrepLine(it, maxLineChars)
+            }
+        FileActivityKind.Glob ->
+            previewFilteredLines(
+                clean,
+                skipEmptySearch = true,
+                keep = { !(it.startsWith("Found ") && it.endsWith(" results")) },
+            ) {
+                FileActivityLine(primary = displayLine(it, maxLineChars))
+            }
+        FileActivityKind.ListDirectory ->
+            previewFilteredLines(
+                clean,
+                skipEmptySearch = false,
+                keep = { !LsTotalLineRegex.matches(it) && !it.startsWith("Summary:") },
+            ) {
+                FileActivityLine(primary = displayLine(it, maxLineChars))
+            }
+        FileActivityKind.Stat ->
+            previewFilteredLines(clean, skipEmptySearch = false, keep = { true }) {
+                FileActivityLine(primary = displayLine(it, maxLineChars))
+            }
+    }
+}
+
+private fun previewReadLines(
+    activity: FileActivity,
+    clean: String,
+    maxLineChars: Int,
+): FileActivityPreview {
+    val rawLines = clean.split('\n')
+    val startIndex =
+        if (rawLines.isNotEmpty() && AgyShowingLinesRegex.containsMatchIn(rawLines[0].trim())) 1
+        else 0
+    val count = (rawLines.size - startIndex).coerceAtLeast(0)
+    val baseLine = activity.startLine.takeIf { it > 0 } ?: 1
+    if (count <= FILE_ACTIVITY_PREVIEW_MAX) {
+        val all = ArrayList<FileActivityLine>(count)
+        for (i in 0 until count) {
+            all += parseReadLine(rawLines[startIndex + i], baseLine + i, maxLineChars)
+        }
+        return FileActivityPreview(
+            head = all,
+            tail = emptyList(),
+            omitted = 0,
+            totalParsedLines = count,
+        )
+    }
+    val head = ArrayList<FileActivityLine>(FILE_ACTIVITY_PREVIEW_HEAD)
+    for (i in 0 until FILE_ACTIVITY_PREVIEW_HEAD) {
+        head += parseReadLine(rawLines[startIndex + i], baseLine + i, maxLineChars)
+    }
+    val tail = ArrayList<FileActivityLine>(FILE_ACTIVITY_PREVIEW_TAIL)
+    val tailStart = count - FILE_ACTIVITY_PREVIEW_TAIL
+    for (i in tailStart until count) {
+        tail += parseReadLine(rawLines[startIndex + i], baseLine + i, maxLineChars)
+    }
+    return FileActivityPreview(
+        head = head,
+        tail = tail,
+        omitted = count - FILE_ACTIVITY_PREVIEW_HEAD - FILE_ACTIVITY_PREVIEW_TAIL,
+        totalParsedLines = count,
+    )
+}
+
+private fun previewFilteredLines(
+    clean: String,
+    skipEmptySearch: Boolean,
+    keep: (String) -> Boolean,
+    parse: (String) -> FileActivityLine,
+): FileActivityPreview {
+    if (skipEmptySearch && isEmptySearchResult(clean)) {
+        return FileActivityPreview(emptyList(), emptyList(), omitted = 0, totalParsedLines = 0)
+    }
+    val kept = ArrayList<String>()
+    var pos = 0
+    val len = clean.length
+    while (pos <= len) {
+        val nl = clean.indexOf('\n', pos)
+        val end = if (nl < 0) len else nl
+        val trimmed = clean.substring(pos, end).trim()
+        if (trimmed.isNotEmpty() && keep(trimmed)) {
+            kept += trimmed
+        }
+        if (nl < 0) break
+        pos = nl + 1
+    }
+    val count = kept.size
+    if (count <= FILE_ACTIVITY_PREVIEW_MAX) {
+        return FileActivityPreview(
+            head = kept.map(parse),
+            tail = emptyList(),
+            omitted = 0,
+            totalParsedLines = count,
+        )
+    }
+    val head = ArrayList<FileActivityLine>(FILE_ACTIVITY_PREVIEW_HEAD)
+    for (i in 0 until FILE_ACTIVITY_PREVIEW_HEAD) head += parse(kept[i])
+    val tail = ArrayList<FileActivityLine>(FILE_ACTIVITY_PREVIEW_TAIL)
+    for (i in count - FILE_ACTIVITY_PREVIEW_TAIL until count) tail += parse(kept[i])
+    return FileActivityPreview(
+        head = head,
+        tail = tail,
+        omitted = count - FILE_ACTIVITY_PREVIEW_HEAD - FILE_ACTIVITY_PREVIEW_TAIL,
+        totalParsedLines = count,
+    )
 }
 
 internal fun previewFileActivityLines(lines: List<FileActivityLine>): FileActivityPreview {
@@ -229,6 +363,21 @@ private fun isEmptySearchResult(text: String): Boolean {
         lower.startsWith("found 0 ")
 }
 
+private fun parseReadLine(raw: String, fallbackLine: Int, maxLineChars: Int): FileActivityLine {
+    val m = ClaudeCatLineRegex.matchEntire(raw)
+    return if (m != null) {
+        FileActivityLine(
+            lineNumber = m.groupValues[1],
+            primary = displayLine(m.groupValues[2], maxLineChars),
+        )
+    } else {
+        FileActivityLine(
+            lineNumber = fallbackLine.toString(),
+            primary = displayLine(raw, maxLineChars),
+        )
+    }
+}
+
 private fun parseReadLines(
     activity: FileActivity,
     clean: String,
@@ -238,21 +387,28 @@ private fun parseReadLines(
     val startIndex =
         if (rawLines.isNotEmpty() && AgyShowingLinesRegex.containsMatchIn(rawLines[0].trim())) 1
         else 0
-    val contentLines = if (startIndex > 0) rawLines.drop(startIndex) else rawLines
+    val count = (rawLines.size - startIndex).coerceAtLeast(0)
     val baseLine = activity.startLine.takeIf { it > 0 } ?: 1
-    return contentLines.mapIndexed { idx, raw ->
-        val m = ClaudeCatLineRegex.matchEntire(raw)
-        if (m != null) {
-            FileActivityLine(
-                lineNumber = m.groupValues[1],
-                primary = displayFileActivityLine(m.groupValues[2], maxLineChars),
-            )
-        } else {
-            FileActivityLine(
-                lineNumber = (baseLine + idx).toString(),
-                primary = displayFileActivityLine(raw, maxLineChars),
-            )
-        }
+    val out = ArrayList<FileActivityLine>(count)
+    for (i in 0 until count) {
+        out += parseReadLine(rawLines[startIndex + i], baseLine + i, maxLineChars)
+    }
+    return out
+}
+
+private fun parseGrepLine(trimmed: String, maxLineChars: Int): FileActivityLine {
+    val m = GrepMatchLineRegex.matchEntire(trimmed)
+    return if (m != null) {
+        val file = m.groupValues[1]
+        val lineNo = m.groupValues[2]
+        val snippet = m.groupValues[3].trim()
+        FileActivityLine(
+            lineNumber = lineNo,
+            primary = "$file:$lineNo",
+            secondary = snippet.takeIf { it.isNotEmpty() }?.let { displayLine(it, maxLineChars) },
+        )
+    } else {
+        FileActivityLine(primary = displayLine(trimmed, maxLineChars))
     }
 }
 
@@ -262,25 +418,7 @@ private fun parseGrepLines(clean: String, maxLineChars: Int): List<FileActivityL
     for (raw in clean.split('\n')) {
         val trimmed = raw.trim()
         if (trimmed.isEmpty() || trimmed == "--") continue
-        val m = GrepMatchLineRegex.matchEntire(trimmed)
-        if (m != null) {
-            val file = m.groupValues[1]
-            val lineNo = m.groupValues[2]
-            val snippet = m.groupValues[3].trim()
-            out +=
-                FileActivityLine(
-                    lineNumber = lineNo,
-                    primary = "$file:$lineNo",
-                    secondary =
-                        snippet
-                            .takeIf { it.isNotEmpty() }
-                            ?.let {
-                                displayFileActivityLine(it, maxLineChars)
-                            },
-                )
-        } else {
-            out += FileActivityLine(primary = displayFileActivityLine(trimmed, maxLineChars))
-        }
+        out += parseGrepLine(trimmed, maxLineChars)
     }
     return out
 }
@@ -292,7 +430,7 @@ private fun parseGlobLines(clean: String, maxLineChars: Int): List<FileActivityL
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) continue
         if (trimmed.startsWith("Found ") && trimmed.endsWith(" results")) continue
-        out += FileActivityLine(primary = displayFileActivityLine(trimmed, maxLineChars))
+        out += FileActivityLine(primary = displayLine(trimmed, maxLineChars))
     }
     return out
 }
@@ -303,7 +441,7 @@ private fun parseListDirLines(clean: String, maxLineChars: Int): List<FileActivi
         val trimmed = raw.trim()
         if (trimmed.isEmpty() || LsTotalLineRegex.matches(trimmed)) continue
         if (trimmed.startsWith("Summary:")) continue
-        out += FileActivityLine(primary = displayFileActivityLine(trimmed, maxLineChars))
+        out += FileActivityLine(primary = displayLine(trimmed, maxLineChars))
     }
     return out
 }
@@ -313,13 +451,7 @@ private fun parseStatLines(clean: String, maxLineChars: Int): List<FileActivityL
         .split('\n')
         .map { it.trim() }
         .filter { it.isNotEmpty() }
-        .map { FileActivityLine(primary = displayFileActivityLine(it, maxLineChars)) }
-
-internal fun displayFileActivityLine(text: String, limit: Int = MaxPreviewLineChars): String {
-    val clean =
-        text.replace("\t", "    ").replace("\r", "").replace('\u2028', ' ').replace('\u2029', ' ')
-    return if (clean.length > limit) clean.take(limit) + " …" else clean
-}
+        .map { FileActivityLine(primary = displayLine(it, maxLineChars)) }
 
 /** L1 折叠态工具行尾的 `tnum` 计数徽标，仅在只读文件工具成功完成且存在有效计数时绘制。 */
 @Composable
@@ -357,25 +489,14 @@ internal fun FileActivityCard(
     val saveKey = step.id.ifEmpty { "${activity.kind.wire}:${step.filePath}" }
     var showSheet by rememberSaveable(saveKey) { mutableStateOf(false) }
     var sheetMounted by remember(saveKey) { mutableStateOf(false) }
-    var inlineExpanded by rememberSaveable(saveKey) { mutableStateOf(false) }
     if (showSheet && !sheetMounted) sheetMounted = true
 
-    val resultText = remember(step, detail) { extractFileActivityResult(step, detail) }
-    val lines = remember(activity, resultText) { parseFileActivityLines(activity, resultText) }
-    val preview =
-        remember(lines, inlineExpanded, filePreview != null) {
-            if (inlineExpanded && filePreview == null) {
-                val capped = lines.take(MaxInlineFallbackLines)
-                FileActivityPreview(
-                    head = capped,
-                    tail = emptyList(),
-                    omitted = (lines.size - capped.size).coerceAtLeast(0),
-                    totalParsedLines = lines.size,
-                )
-            } else {
-                previewFileActivityLines(lines)
-            }
+    val stepResult = step.resultSaid()
+    val resultText =
+        remember(stepResult, step.status, step.look.resultInDetail, detail) {
+            extractFileActivityResult(step, detail)
         }
+    val preview = remember(activity, resultText) { parseFileActivityPreview(activity, resultText) }
     val loading =
         detail == null &&
             resultText.isEmpty() &&
@@ -396,35 +517,27 @@ internal fun FileActivityCard(
                 preview.totalParsedLines > 0 -> detail.totalLines - preview.totalParsedLines
             else -> 0
         }
-    val openSheetOrExpand = {
-        if (filePreview != null) showSheet = true else inlineExpanded = !inlineExpanded
-    }
+    val openSheet = { showSheet = true }
     val openSourceFile = {
         if (canOpenFile) {
-            filePreview.openFileLink(
-                FileLinkTarget(
-                    path = step.filePath,
-                    startLine = activity.startLine.takeIf { it > 0 },
-                    endLine = activity.endLine.takeIf { it > 0 },
-                ),
-            )
+            filePreview.openFileLink(activity.fileLinkTarget(step.filePath))
         }
     }
     val surface = if (place == StepPlace.Flat) Modifier.nestedBlock() else Modifier.pageBlock()
     val numberWidth =
-        remember(lines) {
-            if (activity.kind == FileActivityKind.Read) {
-                lines.maxOfOrNull { it.lineNumber?.length ?: 0 } ?: 0
-            } else {
-                0
-            }
+        remember(preview, activity.kind) {
+            maxOf(
+                fileActivityNumberWidth(activity.kind, preview.head),
+                fileActivityNumberWidth(activity.kind, preview.tail),
+            )
         }
     val showFooter =
         !loading &&
             (preview.omitted > 0 ||
                 isTruncated ||
                 extraLines > 0 ||
-                (filePreview != null && (lines.isNotEmpty() || canOpenFile)))
+                preview.totalParsedLines > 0 ||
+                canOpenFile)
 
     Column(modifier = modifier.fillMaxWidth().then(surface)) {
         FileActivityHeader(
@@ -441,24 +554,18 @@ internal fun FileActivityCard(
                     Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                 )
             }
-            lines.isEmpty() -> {
-                val emptyText =
-                    if (
-                        activity.kind == FileActivityKind.Grep ||
-                            activity.kind == FileActivityKind.Glob
-                    ) {
-                        Strings.fileActivityNoMatches()
-                    } else {
-                        Strings.fileActivityEmpty()
-                    }
-                SmallNote(emptyText, Modifier.padding(horizontal = 10.dp, vertical = 8.dp))
+            preview.totalParsedLines == 0 -> {
+                SmallNote(
+                    fileActivityEmptyText(activity.kind),
+                    Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                )
             }
             else -> {
                 FileActivityPreviewBody(
                     kind = activity.kind,
                     preview = preview,
                     numberWidth = numberWidth,
-                    onClickOmitted = openSheetOrExpand,
+                    onClickOmitted = openSheet,
                 )
             }
         }
@@ -470,24 +577,15 @@ internal fun FileActivityCard(
         }
         if (showFooter) {
             HorizontalDivider(thickness = 0.5.dp, color = rememberWorkInk().border)
-            if (filePreview != null) {
-                FileActivityFooter(
-                    omitted = preview.omitted,
-                    extraLines = extraLines,
-                    onClick = openSheetOrExpand,
-                )
-            } else if (preview.omitted > 0 || inlineExpanded) {
-                FoldToggleRow(
-                    text = if (inlineExpanded) Strings.chatCollapse() else Strings.chatExpand(),
-                    expanded = inlineExpanded,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
-                    onToggle = openSheetOrExpand,
-                )
-            }
+            FileActivityFooter(
+                omitted = preview.omitted,
+                extraLines = extraLines,
+                onClick = openSheet,
+            )
         }
     }
 
-    if (filePreview != null && sheetMounted) {
+    if (sheetMounted) {
         FileActivitySheet(
             show = showSheet,
             step = step,
@@ -602,6 +700,7 @@ private fun FileActivityPreviewBody(
     onClickOmitted: () -> Unit,
 ) {
     val style = remember { monoTextStyle(fontSize = 11.5.sp, lineHeight = 16.5.sp) }
+    val numberStyle = remember(style) { style.copy(fontFeatureSettings = "tnum") }
     val palette = rememberDiffPalette()
     TextSelectionContainer(Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
@@ -611,14 +710,20 @@ private fun FileActivityPreviewBody(
                     line = line,
                     numberWidth = numberWidth,
                     style = style,
+                    numberStyle = numberStyle,
                     palette = palette,
                     compact = true,
                 )
             }
             if (preview.omitted > 0) {
-                FileActivityOmittedBar(
+                HunkGap(
                     palette = palette,
-                    onClick = onClickOmitted,
+                    modifier =
+                        Modifier.clickable(
+                            role = Role.Button,
+                            onClickLabel = Strings.fileActivityViewFull(),
+                            onClick = onClickOmitted,
+                        ),
                 )
             }
             preview.tail.forEach { line ->
@@ -627,6 +732,7 @@ private fun FileActivityPreviewBody(
                     line = line,
                     numberWidth = numberWidth,
                     style = style,
+                    numberStyle = numberStyle,
                     palette = palette,
                     compact = true,
                 )
@@ -641,6 +747,7 @@ internal fun FileActivityLineRow(
     line: FileActivityLine,
     numberWidth: Int,
     style: TextStyle,
+    numberStyle: TextStyle,
     palette: DiffPalette,
     compact: Boolean,
     modifier: Modifier = Modifier,
@@ -655,7 +762,7 @@ internal fun FileActivityLineRow(
                     DisableSelection {
                         Text(
                             text = line.lineNumber.padStart(numberWidth),
-                            style = style.copy(fontFeatureSettings = "tnum"),
+                            style = numberStyle,
                             color = palette.number,
                             softWrap = false,
                             maxLines = 1,
@@ -680,7 +787,7 @@ internal fun FileActivityLineRow(
             ) {
                 Text(
                     text = line.primary,
-                    style = style.copy(fontFeatureSettings = "tnum"),
+                    style = numberStyle,
                     color = if (line.secondary != null) palette.number else palette.text,
                     maxLines = 1,
                     overflow = TextOverflow.MiddleEllipsis,
@@ -715,42 +822,6 @@ internal fun FileActivityLineRow(
                     modifier = Modifier.weight(1f),
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun FileActivityOmittedBar(
-    palette: DiffPalette,
-    onClick: () -> Unit,
-) {
-    DisableSelection {
-        Box(
-            modifier =
-                Modifier.fillMaxWidth()
-                    .padding(vertical = 1.dp)
-                    .heightIn(min = 16.dp)
-                    .background(palette.gap)
-                    .clickable(
-                        role = Role.Button,
-                        onClickLabel = Strings.fileActivityViewFull(),
-                        onClick = onClick,
-                    )
-                    .padding(vertical = 2.dp),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            Text(
-                text = "⋯",
-                style =
-                    MiuixTheme.textStyles.footnote2.copy(
-                        fontSize = 10.5.sp,
-                        lineHeight = 13.sp,
-                        fontFeatureSettings = "tnum",
-                    ),
-                color = palette.number,
-                maxLines = 1,
-                modifier = Modifier.padding(start = 10.dp),
-            )
         }
     }
 }

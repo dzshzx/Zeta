@@ -55,14 +55,18 @@ func (s *Store) mcpToolCommand(serverName string) string {
 	return filepath.Join(s.Home(), ".cache", s.zetaName(), "bin", serverName)
 }
 
-func (s *Store) phoneCachePath() string {
+func (s *Store) coreCacheDir() string {
 	if dir := strings.TrimSpace(s.opts.CoreDir); dir != "" {
-		return phonehub.CachePath(dir)
+		return dir
 	}
 	if p, err := core.Locate(s.Home(), s.zetaName()); err == nil {
-		return phonehub.CachePath(filepath.Dir(p.Socket))
+		return filepath.Dir(p.Socket)
 	}
-	return phonehub.CachePath(filepath.Join(s.Home(), ".cache", s.zetaName(), "core"))
+	return filepath.Join(s.Home(), ".cache", s.zetaName(), "core")
+}
+
+func (s *Store) phoneCachePath() string {
+	return phonehub.CachePath(s.coreCacheDir())
 }
 
 // EnsurePhoneMcpSymlink 防御性原子确保 ~/.cache/<ZETA_NAME>/bin/zeta-phone-use 指向当前 zeta-helper 可执行文件。
@@ -124,7 +128,7 @@ func (s *Store) UninstallPhoneMcp(ctx context.Context, harnesses []string) (Phon
 	return s.statusWithActions(ctx, installedMap, actions, errs), nil
 }
 
-func (s *Store) phoneMcpStatusWithInstalled(_ context.Context, installedMap map[harnessdef.Harness]bool) PhoneMcpStatus {
+func (s *Store) phoneMcpStatusWithInstalled(ctx context.Context, installedMap map[harnessdef.Harness]bool) PhoneMcpStatus {
 	cmdPath := s.PhoneMcpCommand()
 	st := PhoneMcpStatus{
 		Command:     cmdPath,
@@ -135,8 +139,8 @@ func (s *Store) phoneMcpStatusWithInstalled(_ context.Context, installedMap map[
 	for _, h := range harnessdef.All {
 		hs := s.inspectPhoneMcpHarness(h, installedMap[h], cmdPath)
 		st.Harnesses = append(st.Harnesses, hs)
-		if hs.CLIInstalled || hs.Configured {
-			if b, err := s.ForHarness(h.Name()).McpToolBudget(context.Background(), "", false, false); err == nil && b.Limit > 0 {
+		if (hs.CLIInstalled || hs.Configured) && harnessToolLimit(h) > 0 {
+			if b, err := s.ForHarness(h.Name()).McpToolBudget(ctx, "", false, false); err == nil && b.Limit > 0 {
 				st.ToolBudgets = append(st.ToolBudgets, b)
 			}
 		}

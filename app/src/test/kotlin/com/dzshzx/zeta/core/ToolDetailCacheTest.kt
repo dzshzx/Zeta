@@ -64,14 +64,15 @@ class ToolDetailCacheTest {
         cache.put(k2, sample.copy(text = "2".repeat(100)))
         assertEquals(2, cache.entryCount)
 
-        // Touch k1 so k2 becomes the least recently used entry.
+        // Touch k1 with get() so k2 becomes LRU; peek() must not promote k2.
         assertNotNull(cache.get(k1))
+        assertNotNull(cache.peek(k2))
 
         cache.put(k3, sample.copy(text = "3".repeat(100)))
         assertEquals(2, cache.entryCount)
         assertTrue(cache.sizeBytes <= cache.maxBytes)
         assertNotNull("k1 was recently accessed and should remain", cache.get(k1))
-        assertNull("k2 was LRU and should be evicted", cache.get(k2))
+        assertNull("k2 was LRU and peek must not promote it", cache.get(k2))
         assertNotNull("k3 was newly inserted and should remain", cache.get(k3))
 
         cache.clear()

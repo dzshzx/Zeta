@@ -9,22 +9,36 @@ import (
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
-// CompactNotice 是 compact_boundary 事件（一整行）在聊天里显示的提示。只写压缩前的大小：它是实测数；
-// post_tokens 不含系统提示和工具，写成「→ 7.6K」会让人以为上下文只剩这么多。压缩后的占用看用量弹窗。
-func CompactNotice(line []byte) locales.Msg {
-	var e event
-	decode(line, &e)
-	m := e.CompactMetadata
-	auto := m != nil && m.Trigger == "auto"
+// CompactNoticeMeta 根据已解析的触发方式与压缩前 token 数生成压缩提示消息。
+func CompactNoticeMeta(trigger string, preTokens *int64) locales.Msg {
+	auto := trigger == "auto"
 	switch {
-	case m != nil && m.PreTokens != nil && auto:
-		return locales.M("noticeAutoCompactedFrom", "tokens", FormatTokens(*m.PreTokens))
-	case m != nil && m.PreTokens != nil:
-		return locales.M("noticeCompactedFrom", "tokens", FormatTokens(*m.PreTokens))
+	case preTokens != nil && auto:
+		return locales.M("noticeAutoCompactedFrom", "tokens", FormatTokens(*preTokens))
+	case preTokens != nil:
+		return locales.M("noticeCompactedFrom", "tokens", FormatTokens(*preTokens))
 	case auto:
 		return locales.M("noticeAutoCompacted")
 	}
 	return locales.M("noticeCompacted")
+}
+
+// CompactNoticeAndMeta 一次反序列化 compact_boundary 行，同时返回提示消息与压缩元信息。
+func CompactNoticeAndMeta(line []byte) (locales.Msg, CompactMetadata) {
+	var e event
+	decode(line, &e)
+	var meta CompactMetadata
+	if e.CompactMetadata != nil {
+		meta = *e.CompactMetadata
+	}
+	return CompactNoticeMeta(meta.Trigger, meta.PreTokens), meta
+}
+
+// CompactNotice 是 compact_boundary 事件（一整行）在聊天里显示的提示。只写压缩前的大小：它是实测数；
+// post_tokens 不含系统提示和工具，写成「→ 7.6K」会让人以为上下文只剩这么多。压缩后的占用看用量弹窗。
+func CompactNotice(line []byte) locales.Msg {
+	msg, _ := CompactNoticeAndMeta(line)
+	return msg
 }
 
 // FormatTokens：1234 → 1.2K，26618 → 26.6K，123456 → 123K，1234567 → 1.23M。十万以内留一位小数，压缩前后差几百也看得出来。

@@ -249,10 +249,10 @@ class GestureIndicatorTest : ComposeUiTest(motionScale = 1f) {
         assertTrue(indicatorWindows().isEmpty())
         assertFalse(GestureIndicator.showing)
 
-        // 3. show() 未 drain 时 hideForCapture(true)，且隐藏期间新 show() 不挂窗，成对解除后恢复
+        // 3. show() 未 drain 时 acquireCaptureHide()，且隐藏期间新 show() 不挂窗，成对解除后恢复
         GestureIndicator.show(service, displayId = 0, tap, durationMs = 1_500L)
-        GestureIndicator.hideForCapture(true)
-        GestureIndicator.hideForCapture(true)
+        val releaseOuter = GestureIndicator.acquireCaptureHide()
+        val releaseInner = GestureIndicator.acquireCaptureHide()
         assertFalse(GestureIndicator.showing)
         GestureIndicator.show(service, displayId = 0, tap, durationMs = 1_500L)
         drainPosted()
@@ -261,14 +261,14 @@ class GestureIndicatorTest : ComposeUiTest(motionScale = 1f) {
         assertFalse(GestureIndicator.showing)
 
         // 仅解除一层仍处于隐藏态
-        GestureIndicator.hideForCapture(false)
+        releaseInner()
         GestureIndicator.show(service, displayId = 0, tap, durationMs = 1_500L)
         drainPosted()
         assertEquals(0, GestureIndicator.activeCount)
         assertTrue(indicatorWindows().isEmpty())
 
         // 完全解除后恢复正常挂窗
-        GestureIndicator.hideForCapture(false)
+        releaseOuter()
         GestureIndicator.show(service, displayId = 0, tap, durationMs = 2_000L)
         assertTrue(GestureIndicator.showing)
         drainPosted()

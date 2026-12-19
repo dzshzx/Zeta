@@ -123,21 +123,14 @@ internal fun CompactionSheet(
     val hasSummary = notice?.compaction?.hasSummary == true
     var reloadToken by remember(shown?.id) { mutableIntStateOf(0) }
     var loadedToken by remember(shown?.id) { mutableIntStateOf(-1) }
-    var stateForId by remember(shown?.id) { mutableStateOf("") }
     var summaryState by
         remember(shown?.id) { mutableStateOf<CompactionSummaryState>(CompactionSummaryState.Idle) }
 
     LaunchedEffect(show, noticeId, hasSummary, reloadToken, loadDetail) {
         if (!show || noticeId.isEmpty() || !hasSummary) return@LaunchedEffect
-        val existing = summaryState
-        if (
-            stateForId == noticeId &&
-                existing is CompactionSummaryState.Loaded &&
-                loadedToken == reloadToken
-        ) {
+        if (summaryState is CompactionSummaryState.Loaded && loadedToken == reloadToken) {
             return@LaunchedEffect
         }
-        stateForId = noticeId
         summaryState = CompactionSummaryState.Loading
         val fetched = loadDetail(noticeId)
         if (fetched != null) {
@@ -148,8 +141,7 @@ internal fun CompactionSheet(
         }
     }
 
-    val activeState =
-        if (shown != null && stateForId == shown.id) summaryState else CompactionSummaryState.Idle
+    val activeState = summaryState
     val loadedDetail = (activeState as? CompactionSummaryState.Loaded)?.detail
     val summaryText =
         loadedDetail?.takeIf { it.available && it.summary.isNotBlank() }?.summary.orEmpty()

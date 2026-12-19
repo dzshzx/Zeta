@@ -90,9 +90,11 @@ internal object ScreenControls {
     private fun canScrollAtAll(node: AccessibilityNodeInfo): Boolean =
         node.isScrollable || actions(node).any { it in ScrollPlan.SCROLL_ACTIONS }
 
-    private fun axisHint(node: AccessibilityNodeInfo): ScrollAxisHint {
+    private fun axisHint(
+        node: AccessibilityNodeInfo,
+        ownActions: Set<Int> = actions(node),
+    ): ScrollAxisHint {
         val cls = node.className?.toString().orEmpty()
-        val ownActions = actions(node)
         val info = node.collectionInfo
         var childActions: Set<Int>? = null
         var childRows = 0
@@ -172,7 +174,7 @@ internal object ScreenControls {
 
     private fun option(node: AccessibilityNodeInfo, direction: ScrollDirection): ScrollOption {
         val actions = actions(node)
-        val hint = axisHint(node)
+        val hint = axisHint(node, actions)
         return ScrollOption(
             supports = ScrollPlan.supportRank(actions, direction, hint),
             can = ScrollPlan.canScroll(actions, direction, hint),
@@ -191,7 +193,7 @@ internal object ScreenControls {
             val node = live.node
             if (!node.isEnabled || !live.facts.scrollable) continue
             val actions = actions(node)
-            val hint = axisHint(node)
+            val hint = axisHint(node, actions)
             val rank = ScrollPlan.supportRank(actions, direction, hint)
             if (rank == 0 && actions.any { it in ScrollPlan.SCROLL_ACTIONS }) continue
             val area = box(live.bounds).intersect(screen)
@@ -232,9 +234,10 @@ internal object ScreenControls {
         onActionScroll: (Stroke) -> Unit = {},
         swipe: (Stroke, Long) -> Boolean,
     ): Pair<Report?, String?> {
-        val hint = container?.let(::axisHint) ?: ScrollAxisHint.UNKNOWN
+        val containerActions = container?.let(::actions)
+        val hint = container?.let { axisHint(it, containerActions!!) } ?: ScrollAxisHint.UNKNOWN
         if (container != null)
-            cannotScroll(container, direction, hint)?.let {
+            cannotScroll(containerActions!!, direction, hint)?.let {
                 return it
             }
         val containerBox =
@@ -261,7 +264,17 @@ internal object ScreenControls {
         val scrollEvents: List<ScrollEventSample>
         val after: List<Anchor>
         try {
-            if (!scrollByAction(container, direction, amount, hint, screen, onActionScroll)) {
+            if (
+                !scrollByAction(
+                    container,
+                    containerActions,
+                    direction,
+                    amount,
+                    hint,
+                    screen,
+                    onActionScroll,
+                )
+            ) {
                 swipeWithin(container, direction, amount, screen, swipe)?.let {
                     return null to it
                 }
@@ -294,11 +307,10 @@ internal object ScreenControls {
     }
 
     private fun cannotScroll(
-        container: AccessibilityNodeInfo,
+        actions: Set<Int>,
         direction: ScrollDirection,
         axisHint: ScrollAxisHint,
     ): Pair<Report?, String?>? {
-        val actions = actions(container)
         if (ScrollPlan.onlyOtherAxis(actions, direction, axisHint)) {
             return null to "这个控件只能" + (if (direction.vertical) "横着" else "竖着") + "滚，没有执行"
         }
@@ -310,14 +322,16 @@ internal object ScreenControls {
 
     private fun scrollByAction(
         container: AccessibilityNodeInfo?,
+        containerActions: Set<Int>?,
         direction: ScrollDirection,
         amount: ScrollAmount,
         axisHint: ScrollAxisHint,
         screen: Box,
         onActionScroll: (Stroke) -> Unit,
     ): Boolean {
-        if (amount != ScrollAmount.PAGE || container == null) return false
-        val action = ScrollPlan.action(actions(container), direction, axisHint) ?: return false
+        if (amount != ScrollAmount.PAGE || container == null || containerActions == null)
+            return false
+        val action = ScrollPlan.action(containerActions, direction, axisHint) ?: return false
         // 派发瞬间零延迟反推手指滑动轨迹并绘制视觉指示（U5=A）
         val area = box(Rect().also(container::getBoundsInScreen)).intersect(screen)
         ScrollPlan.stroke(area, direction, ScrollAmount.PAGE)?.let(onActionScroll)

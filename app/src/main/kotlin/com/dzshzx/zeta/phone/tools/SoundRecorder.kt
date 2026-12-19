@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.phone.tools
 
+import com.dzshzx.zeta.core.singleLine
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -83,20 +84,9 @@ internal object SoundRecorder {
             ),
         )
 
-    /** 转义 SQLite `LIKE ? ESCAPE '\'` 通配符（`\`、`%`、`_`）。 */
-    fun escapeLike(query: String): String =
-        buildString(query.length + 4) {
-            for (c in query) {
-                if (c == '\\' || c == '%' || c == '_') append('\\')
-                append(c)
-            }
-        }
-
-    fun likePattern(query: String): String = "%${escapeLike(query)}%"
-
     /** U1 全文检索：一次批量对 5 张录音机表执行 `LIKE ? ESCAPE '\'`。 */
     fun searchOps(query: String, limit: Int = SEARCH_MATCH_CAP): List<JsonObject> {
-        val pattern = likePattern(query)
+        val pattern = PersonalQueries.likePattern(query)
         val cap = limit.coerceIn(1, 50)
         return listOf(
             PersonalQueries.queryOp(
@@ -222,7 +212,7 @@ internal object SoundRecorder {
     }
 
     internal fun snippetAround(text: String, query: String): String {
-        val flat = text.replace('\n', ' ').replace(Regex("\\s+"), " ").trim()
+        val flat = text.singleLine()
         if (flat.length <= SNIPPET_CAP) return flat
         val idx = flat.indexOf(query, ignoreCase = true)
         if (idx < 0) return flat.take(SNIPPET_CAP) + "…"

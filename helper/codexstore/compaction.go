@@ -8,8 +8,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/dzshzx/Zeta/helper/claudestore"
 	"github.com/dzshzx/Zeta/helper/codexitem"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
 // isPlaintextCompactionSummary 报告 Codex compacted.message 是否为可读明文摘要，
@@ -66,7 +66,7 @@ func ReadCompactionSummary(path, anchor string, maxBytes int) (summary string, a
 		if json.Unmarshal(rl.Payload, &cp) != nil || !isPlaintextCompactionSummary(cp.Message) {
 			return "", false, false, nil
 		}
-		text, _, _, trunc := claudestore.ClipFullDetail(strings.TrimSpace(cp.Message), maxBytes, 0)
+		text, _, _, trunc := fsutil.ClipFullDetail(strings.TrimSpace(cp.Message), maxBytes, 0)
 		return text, true, trunc, nil
 	}
 }
@@ -106,7 +106,7 @@ func ReadFullToolResult(path, callID string, maxBytes, maxLines int) (text strin
 			}
 			if (ri.Type == "function_call_output" || ri.Type == "custom_tool_call_output") && ri.CallID == callID {
 				out, _ := codexitem.ParseOutput(ri.Output)
-				t, lines, bytesCount, trunc := claudestore.ClipFullDetail(out, maxBytes, maxLines)
+				t, lines, bytesCount, trunc := fsutil.ClipFullDetail(out, maxBytes, maxLines)
 				return t, lines, bytesCount, trunc, true, nil
 			}
 		case "event_msg":
@@ -116,7 +116,7 @@ func ReadFullToolResult(path, callID string, maxBytes, maxLines int) (text strin
 			if item, _, ok := parseItemEvent(rl.Payload); ok {
 				for _, st := range item.Steps() {
 					if st.ID == callID {
-						t, lines, bytesCount, trunc := claudestore.ClipFullDetail(st.Result, maxBytes, maxLines)
+						t, lines, bytesCount, trunc := fsutil.ClipFullDetail(st.Result, maxBytes, maxLines)
 						return t, lines, bytesCount, trunc, true, nil
 					}
 				}

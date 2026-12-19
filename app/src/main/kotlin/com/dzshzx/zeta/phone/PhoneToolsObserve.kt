@@ -285,7 +285,7 @@ private fun PhoneTools.describe(
 }
 
 /** 弹出来要用户拿主意的系统应用：授权、安装、安全中心。 */
-private val SYSTEM_PROMPTS =
+internal val SYSTEM_PROMPTS =
     setOf(
         "com.android.permissioncontroller",
         "com.google.android.permissioncontroller",
@@ -343,8 +343,7 @@ internal fun PhoneTools.observe(
         return toolFailure((woke + notes + it).joinToString("\n"))
     }
     val screen = screen() ?: return toolFailure("找不到编号为 $display 的屏幕")
-    val seen =
-        describe(screen, maxNodes, detail, retryBlank = allowAutoScreenshotFallback || detail)
+    val seen = describe(screen, maxNodes, detail, retryBlank = allowAutoScreenshotFallback)
     val same = !before.isNullOrEmpty() && before == seen.lines
     lastLines = seen.lines
     val head = woke + notes + listOfNotNull(UNCHANGED_NOTE.takeIf { same })

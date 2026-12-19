@@ -167,17 +167,9 @@ func triangle(p float32) float32 {
 	return (1 - p) * 2
 }
 
-func isCompactionCode(code string) bool {
-	switch code {
-	case "noticeCompacted", "noticeAutoCompacted", "noticeCompactedFrom", "noticeAutoCompactedFrom":
-		return true
-	}
-	return false
-}
-
 // IsCompactionNotice 报告条目是否为纯成功态上下文压缩提示（失败走普通出错提示，进行中留在状态栏）。
 func IsCompactionNotice(it items.Item) bool {
-	return it.Kind == items.Notice && !it.Error && (it.Compaction != nil || isCompactionCode(it.Code))
+	return it.IsCompactionNotice()
 }
 
 func (ch *Chat) noticeRow(it items.Item) {
@@ -200,50 +192,40 @@ func (ch *Chat) noticeRow(it items.Item) {
 func (ch *Chat) compactionCapsule(it items.Item, said string) {
 	k := widget.Of()
 	ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(8, 0, 8, 0)).Children(func() {
-		if ch.OpenCompaction != nil {
+		clickable := ch.OpenCompaction != nil
+		var el ui.Element
+		if clickable {
 			item := it
-			btn := ui.ButtonBase().Key("compaction-capsule:"+it.ID).
+			el = ui.ButtonBase().Key("compaction-capsule:" + it.ID).
 				Label(said).
 				Tooltip(locales.ChatCompactionOpenTip()).
-				ContextMenu(func(m *ui.Menu) { widget.CopyItem(m, said) }).
-				Style(
-					s.Radius(widget.RadiusPill),
-					s.Padding(5, 12),
-					s.Gap(6),
-					s.Align(s.Center),
-					s.MaxWidth(s.Percent(100)),
-					s.BorderWidth(1),
-					s.BorderColor(k.Divider),
-					widget.ButtonFeedback(k.NestedBlock, k.NestedBlock.Mix(k.Text, 0.06), k.NestedBlock.Mix(k.Text, 0.12)),
-				).
+				Style(widget.ButtonFeedback(k.NestedBlock, k.NestedBlock.Mix(k.Text, 0.06), k.NestedBlock.Mix(k.Text, 0.12))).
 				OnClick(viewstate.Action(func() {
 					if ch.OpenCompaction != nil {
 						ch.OpenCompaction(item)
 					}
 				}))
-			btn.Children(func() {
-				ui.Icon(widget.IconCollapse).Style(s.Width(13), s.Height(13), s.TextColor(k.Secondary), s.NoShrink(true))
-				ui.Text(said).Style(s.FontSize(widget.SizeBodyXS), s.TextColor(k.Secondary), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
-				ui.Icon(widget.IconForward).Style(s.Width(12), s.Height(12), s.TextColor(k.Tertiary), s.NoShrink(true))
-			})
-			return
+		} else {
+			el = ui.Row().Key("compaction-capsule:" + it.ID).
+				Selectable().
+				Style(s.Background(k.NestedBlock))
 		}
-		ui.Row().Key("compaction-capsule:"+it.ID).
-			Selectable().
-			ContextMenu(func(m *ui.Menu) { widget.CopyItem(m, said) }).
+		el.ContextMenu(func(m *ui.Menu) { widget.CopyItem(m, said) }).
 			Style(
 				s.Radius(widget.RadiusPill),
 				s.Padding(5, 12),
 				s.Gap(6),
 				s.Align(s.Center),
 				s.MaxWidth(s.Percent(100)),
-				s.Background(k.NestedBlock),
 				s.BorderWidth(1),
 				s.BorderColor(k.Divider),
 			).
 			Children(func() {
 				ui.Icon(widget.IconCollapse).Style(s.Width(13), s.Height(13), s.TextColor(k.Secondary), s.NoShrink(true))
 				ui.Text(said).Style(s.FontSize(widget.SizeBodyXS), s.TextColor(k.Secondary), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
+				if clickable {
+					ui.Icon(widget.IconForward).Style(s.Width(12), s.Height(12), s.TextColor(k.Tertiary), s.NoShrink(true))
+				}
 			})
 	})
 }

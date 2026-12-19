@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -82,7 +81,7 @@ func (m *Manager) toolDetail(client int, r request) (any, error) {
 		}
 		if r.Full && !diskRead {
 			var trunc bool
-			result, totalLines, totalBytes, trunc = clipFullToolDetail(result, fullToolDetailMaxBytes, fullToolDetailMaxLines)
+			result, totalLines, totalBytes, trunc = fsutil.ClipFullDetail(result, fullToolDetailMaxBytes, fullToolDetailMaxLines)
 			truncated = truncated || trunc
 		}
 		if diskRead {
@@ -160,49 +159,6 @@ func stepToolDetailFor(s *transcript.Step, harness, session, sessionFile, lang s
 		d.preview = locales.In(lang).StepShellNoOutputExit(strconv.Itoa(*s.ExitCode))
 	}
 	return d
-}
-
-func clipFullToolDetail(raw string, maxBytes, maxLines int) (text string, totalLines, totalBytes int, truncated bool) {
-	totalBytes = len(raw)
-	if raw == "" {
-		return "", 0, 0, false
-	}
-	totalLines = strings.Count(raw, "\n") + 1
-	if strings.HasSuffix(raw, "\n") {
-		totalLines--
-	}
-	out := raw
-	if maxLines > 0 && totalLines > maxLines {
-		pos := 0
-		lines := 0
-		for pos < len(out) {
-			nl := strings.IndexByte(out[pos:], '\n')
-			lines++
-			if lines == maxLines {
-				if nl >= 0 {
-					out = out[:pos+nl]
-				}
-				break
-			}
-			if nl < 0 {
-				break
-			}
-			pos += nl + 1
-		}
-		truncated = true
-	}
-	if maxBytes > 0 && len(out) > maxBytes {
-		cut := maxBytes
-		for cut > 0 && !utf8.RuneStart(out[cut]) {
-			cut--
-		}
-		out = out[:cut]
-		if !utf8.ValidString(out) {
-			out = strings.ToValidUTF8(out, "\uFFFD")
-		}
-		truncated = true
-	}
-	return out, totalLines, totalBytes, truncated
 }
 
 func cloneDiff(d *transcript.Diff) *transcript.Diff {

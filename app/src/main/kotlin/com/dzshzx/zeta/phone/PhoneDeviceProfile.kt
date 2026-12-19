@@ -68,9 +68,10 @@ internal data class PhoneDeviceProfile(
             val osVer = systemProp("ro.mi.os.version.name") ?: systemProp("ro.miui.ui.version.name")
             val soc =
                 systemProp("ro.soc.model")
-                    ?: if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    ?: (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                         Build.SOC_MODEL.takeIf { it != Build.UNKNOWN && it.isNotBlank() }
-                    } else null ?: systemProp("ro.board.platform")
+                    } else null)
+                    ?: systemProp("ro.board.platform")
             val prefs = runCatching {
                 context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             }

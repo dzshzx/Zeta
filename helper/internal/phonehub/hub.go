@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -220,14 +219,16 @@ func (h *Hub) handleRegister(c *core.Client, raw []byte) (any, error) {
 
 	if cachePath != "" {
 		devPath := DeviceCachePath(filepath.Dir(cachePath), p.DeviceID)
-		if err := os.MkdirAll(filepath.Dir(devPath), 0o700); err == nil {
-			_ = os.Chmod(filepath.Dir(devPath), 0o700)
-		}
-		if err := WriteCache(devPath, snap); err != nil {
-			log.Printf("phonehub: 写入设备手机工具缓存失败: %v", err)
-		}
-		if err := WriteCache(cachePath, snap); err != nil {
-			log.Printf("phonehub: 写入手机工具缓存失败: %v", err)
+		_ = ensurePrivateDir(filepath.Dir(devPath))
+		if data, err := marshalToolCache(snap); err != nil {
+			log.Printf("phonehub: 序列化手机工具缓存失败: %v", err)
+		} else {
+			if err := writeCacheBytes(devPath, data); err != nil {
+				log.Printf("phonehub: 写入设备手机工具缓存失败: %v", err)
+			}
+			if err := writeCacheBytes(cachePath, data); err != nil {
+				log.Printf("phonehub: 写入手机工具缓存失败: %v", err)
+			}
 		}
 	}
 	if len(replaced) > 0 {

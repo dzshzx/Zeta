@@ -135,6 +135,7 @@ internal class AudioFocusGuard(
     ) =
         synchronized(lock) {
             virtualDisplays[displayId] = VirtualDisplayHook(mainForeground, onForegroundPackage)
+            lastVirtualPackage.remove(displayId)
         }
 
     /** 虚拟屏休眠或释放后注销跨应用追踪。 */
@@ -159,7 +160,7 @@ internal class AudioFocusGuard(
         val hook = virtualDisplays[displayId] ?: return
         if (!validPackage(packageName) || packageName in VIRTUAL_IGNORED_PACKAGES) return
         val prev = lastVirtualPackage.put(displayId, packageName)
-        if (prev == packageName && packageName in mutedNow) return
+        if (prev == packageName) return
         thread(name = "zeta-audio-focus", isDaemon = true) {
             val active =
                 synchronized(lock) {

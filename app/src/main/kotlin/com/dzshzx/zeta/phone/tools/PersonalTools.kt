@@ -10,9 +10,10 @@ import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.InstalledApps
 import java.time.ZoneId
-import java.util.concurrent.Callable
-import java.util.concurrent.Executors
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
@@ -203,21 +204,14 @@ internal object PersonalTools : PhoneToolGroup {
                 val op = PersonalQueries.notificationsOp(1_000, request.start)
                 val items =
                     RootProvider.one(context, op).arr("items").orEmpty().map { it.jsonObject }
-                val liveNotices =
-                    PersonalQueries.notices(items).filter { it.pkg != context.packageName }
-                val archived = runCatching {
-                    NotificationArchive.shared(context)
-                        .query(startMs = request.start, endMs = request.end, limit = 1_000)
-                }
-                    .getOrDefault(emptyList())
-                val notices = PersonalQueries.mergeNotices(liveNotices, archived)
+                val (notices, hasArchived) = mergedNotices(context, request, items)
                 val matched = PersonalQueries.filterNotices(notices, request, labels::of)
                 PersonalQueries.formatNotices(
                     matched,
                     request,
                     zone,
                     now,
-                    notificationHistoryEnabledOrRoot(context) || archived.isNotEmpty(),
+                    hasArchived || notificationHistoryEnabledOrRoot(context),
                     labels::of,
                 )
             }
@@ -303,6 +297,21 @@ internal object PersonalTools : PhoneToolGroup {
 
     private fun more(result: JsonObject): Boolean = result.bool("more") == true
 
+    private fun mergedNotices(
+        context: Context,
+        request: SearchRequest,
+        liveItems: List<JsonObject>,
+    ): Pair<List<PersonalQueries.Notice>, Boolean> {
+        val liveNotices =
+            PersonalQueries.notices(liveItems).filter { it.pkg != context.packageName }
+        val archived = runCatching {
+            NotificationArchive.shared(context)
+                .query(startMs = request.start, endMs = request.end, limit = 1_000)
+        }
+            .getOrDefault(emptyList())
+        return PersonalQueries.mergeNotices(liveNotices, archived) to archived.isNotEmpty()
+    }
+
     private fun orders(context: Context, request: SearchRequest, zone: ZoneId, now: Long): String {
         val labels = InstalledApps.Labels(context)
         val (smsRes, noticeRes) =
@@ -313,17 +322,11 @@ internal object PersonalTools : PhoneToolGroup {
                     PersonalQueries.notificationsOp(1_000, request.start),
                 ),
             )
-        val liveNotices =
+        val liveItems =
             if (noticeRes.bool("ok") == true) {
-                PersonalQueries.notices(noticeRes.arr("items").orEmpty().map { it.jsonObject })
-                    .filter { it.pkg != context.packageName }
+                noticeRes.arr("items").orEmpty().map { it.jsonObject }
             } else emptyList()
-        val archived = runCatching {
-            NotificationArchive.shared(context)
-                .query(startMs = request.start, endMs = request.end, limit = 1_000)
-        }
-            .getOrDefault(emptyList())
-        val mergedNotices = PersonalQueries.mergeNotices(liveNotices, archived)
+        val (mergedNotices, _) = mergedNotices(context, request, liveItems)
         val smsRows = if (smsRes.bool("ok") == true) RootProvider.rows(smsRes) else emptyList()
         val hits = OrderHints.collect(mergedNotices, smsRows, request, labels::of)
         return OrderHints.format(hits, request, zone, now)
@@ -353,32 +356,36 @@ internal object PersonalTools : PhoneToolGroup {
         zone: ZoneId,
         now: Long,
     ): String {
-        val pool = Executors.newFixedThreadPool(2)
-        try {
-            val mediaFuture =
-                pool.submit(
-                    Callable { RootProvider.one(context, PersonalQueries.ops(request).single()) },
-                )
-            val recorderFuture = pool.submit(Callable { searchRecorderTranscripts(context, query) })
-            val mediaResult = mediaFuture.get(30, TimeUnit.SECONDS)
-            val rows = RootProvider.rows(mediaResult)
-            val mediaText = PersonalQueries.formatFiles(rows, more(mediaResult), request, zone, now)
-            val hits = runCatching {
-                recorderFuture.get(20, TimeUnit.SECONDS)
-            }
-                .getOrDefault(emptyList())
-            if (hits.isEmpty()) return mediaText
-            val section = buildString {
-                append("\n\n录音机转写/摘要全文命中（共 ").append(hits.size).append(" 条）：")
-                for (h in hits.take(request.limit)) {
-                    append("\n- ").append(h.fileName ?: h.sha1.take(12))
-                    append(" [").append(h.field).append("]: ").append(h.snippet)
+        val hitsRef = AtomicReference<List<SoundRecorder.TranscriptHit>>(emptyList())
+        val done = CountDownLatch(1)
+        val worker =
+            thread(name = "zeta-recorder-search", isDaemon = true) {
+                try {
+                    hitsRef.set(searchRecorderTranscripts(context, query))
+                } catch (_: Throwable) {
+                    // 录音机检索失败不影响音频文件列表返回
+                } finally {
+                    done.countDown()
                 }
             }
-            return mediaText + section
-        } finally {
-            pool.shutdownNow()
+        val mediaResult = RootProvider.one(context, PersonalQueries.ops(request).single())
+        val rows = RootProvider.rows(mediaResult)
+        val mediaText = PersonalQueries.formatFiles(rows, more(mediaResult), request, zone, now)
+        val hits =
+            try {
+                if (done.await(20, TimeUnit.SECONDS)) hitsRef.get() else emptyList()
+            } finally {
+                if (worker.isAlive) worker.interrupt()
+            }
+        if (hits.isEmpty()) return mediaText
+        val section = buildString {
+            append("\n\n录音机转写/摘要全文命中（共 ").append(hits.size).append(" 条）：")
+            for (h in hits.take(request.limit)) {
+                append("\n- ").append(h.fileName ?: h.sha1.take(12))
+                append(" [").append(h.field).append("]: ").append(h.snippet)
+            }
         }
+        return mediaText + section
     }
 
     private fun searchRecorderTranscripts(

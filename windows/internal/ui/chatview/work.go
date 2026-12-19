@@ -426,7 +426,7 @@ func stepLabel(s items.Step, title string, change *changeView, place stepPlace, 
 	if change != nil {
 		changeCounts(change.added, change.removed)
 	} else if s.FileActivity != nil {
-		fileActivityCountBadge(FileActivityBadge(s.FileActivity, s.Status))
+		FileActivityCountBadge(FileActivityBadge(s.FileActivity, s.Status))
 	}
 }
 
@@ -671,12 +671,7 @@ type DetailEntry struct {
 	mu             sync.Mutex
 	id             string
 	locale         string
-	text           string
-	head           string
-	diff           *items.Diff
-	truncated      bool
-	totalLines     int
-	totalBytes     int
+	val            ToolDetailValue
 	done           bool
 	retryAt        time.Time
 	wasRunning     bool
@@ -698,7 +693,7 @@ func (e *DetailEntry) readyDiff(running bool, detailVer string) (*items.Diff, bo
 		return nil, false
 	}
 	e.mu.Lock()
-	diff, ok := e.diff, e.done && e.err == nil && e.diff != nil && !e.diff.Deferred && e.compatible(detailVer, running)
+	diff, ok := e.val.Diff, e.done && e.err == nil && e.val.Diff != nil && !e.val.Diff.Deferred && e.compatible(detailVer, running)
 	e.mu.Unlock()
 	return diff, ok
 }
@@ -712,14 +707,7 @@ func (e *DetailEntry) reuseValue(id, locale, detailVer string, running bool, now
 	}
 	e.mu.Lock()
 	compat := e.id == id && e.locale == locale && e.compatible(detailVer, running)
-	val := ToolDetailValue{
-		Text:       e.text,
-		Head:       e.head,
-		Diff:       e.diff,
-		Truncated:  e.truncated,
-		TotalLines: e.totalLines,
-		TotalBytes: e.totalBytes,
-	}
+	val := e.val
 	done, retryAt, err := e.done, e.retryAt, e.err
 	e.mu.Unlock()
 	if !compat {
@@ -742,11 +730,6 @@ func (e *DetailEntry) reuseValue(id, locale, detailVer string, running bool, now
 	return val, false, true
 }
 
-func (e *DetailEntry) reuse(id, locale, detailVer string, running bool, nowFn func() time.Time) (string, *items.Diff, bool, bool) {
-	val, pending, ok := e.reuseValue(id, locale, detailVer, running, nowFn)
-	return val.Text, val.Diff, pending, ok
-}
-
 // Resolve 复用兼容当前请求与语言的文本缓存项（供待确认/计划请求卡片使用）。
 func (e *DetailEntry) Resolve(
 	id, locale string,
@@ -755,8 +738,8 @@ func (e *DetailEntry) Resolve(
 	wg *sync.WaitGroup,
 	load func(id, locale string) (string, error),
 ) (string, *DetailEntry) {
-	if text, _, _, ok := e.reuse(id, locale, "", running, nowFn); ok {
-		return text, e
+	if val, _, ok := e.reuseValue(id, locale, "", running, nowFn); ok {
+		return val.Text, e
 	}
 	if load == nil {
 		return "", nil
@@ -790,8 +773,7 @@ func startDetailValue(
 		}
 		val, err := load(id, locale)
 		next.mu.Lock()
-		next.text, next.head, next.diff = val.Text, val.Head, val.Diff
-		next.truncated, next.totalLines, next.totalBytes = val.Truncated, val.TotalLines, val.TotalBytes
+		next.val = val
 		next.err, next.done = err, true
 		if err != nil {
 			next.retryAt = nowFn().Add(toolDetailRetryDelay)
@@ -875,12 +857,7 @@ func (ch *Chat) asyncStepDetailValue(stepID, locale string, running, resultInDet
 				detailVer:      detailVer,
 				id:             stepID,
 				locale:         locale,
-				text:           cached.Text,
-				head:           cached.Head,
-				diff:           cached.Diff,
-				truncated:      cached.Truncated,
-				totalLines:     cached.TotalLines,
-				totalBytes:     cached.TotalBytes,
+				val:            cached,
 				done:           true,
 			}
 			return cached, false

@@ -19,7 +19,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.FileActivity
 import com.dzshzx.zeta.core.FileActivityKind
-import com.dzshzx.zeta.core.FileLinkTarget
 import com.dzshzx.zeta.core.ToolStatus
 import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.i18n.Strings
@@ -65,7 +64,11 @@ internal fun FileActivitySheet(
             step.status != ToolStatus.Running &&
             (step.look.resultInDetail || (step.id.isNotEmpty() && step.look.hasDetail))
     val fullDetail = rememberToolDetailData(step, load = shouldFetchFull, full = true)
-    val fullText = remember(step, fullDetail) { extractFileActivityResult(step, fullDetail) }
+    val stepResult = step.resultSaid()
+    val fullText =
+        remember(stepResult, step.status, step.look.resultInDetail, fullDetail) {
+            extractFileActivityResult(step, fullDetail)
+        }
     val lines =
         remember(activity, fullText) {
             parseFileActivityLines(activity, fullText, maxLineChars = MaxSheetLineChars)
@@ -81,14 +84,9 @@ internal fun FileActivitySheet(
     val title = step.titleSaid().ifBlank { fileActivityKindLabel(activity.kind) }
     val meta = fileActivityMetaText(activity)
     val numberWidth =
-        remember(lines, activity.kind) {
-            if (activity.kind == FileActivityKind.Read) {
-                lines.maxOfOrNull { it.lineNumber?.length ?: 0 } ?: 0
-            } else {
-                0
-            }
-        }
+        remember(lines, activity.kind) { fileActivityNumberWidth(activity.kind, lines) }
     val style = remember { monoTextStyle(fontSize = 12.sp, lineHeight = 18.sp) }
+    val numberStyle = remember(style) { style.copy(fontFeatureSettings = "tnum") }
     val palette = rememberDiffPalette()
 
     val openSourceAction =
@@ -98,13 +96,7 @@ internal fun FileActivitySheet(
                 role = ButtonRole.Primary,
                 onClick = {
                     onDismissRequest()
-                    filePreview.openFileLink(
-                        FileLinkTarget(
-                            path = step.filePath,
-                            startLine = activity.startLine.takeIf { it > 0 },
-                            endLine = activity.endLine.takeIf { it > 0 },
-                        ),
-                    )
+                    filePreview.openFileLink(activity.fileLinkTarget(step.filePath))
                 },
             )
         } else {
@@ -166,17 +158,11 @@ internal fun FileActivitySheet(
                 )
             }
             lines.isEmpty() -> {
-                val emptyText =
-                    if (
-                        activity.kind == FileActivityKind.Grep ||
-                            activity.kind == FileActivityKind.Glob
-                    ) {
-                        Strings.fileActivityNoMatches()
-                    } else {
-                        Strings.fileActivityEmpty()
-                    }
                 GlassSectionCard(insideMargin = PaddingValues(14.dp)) {
-                    SmallNote(emptyText, modifier = Modifier.fillMaxWidth())
+                    SmallNote(
+                        fileActivityEmptyText(activity.kind),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
             else -> {
@@ -204,6 +190,7 @@ internal fun FileActivitySheet(
                                         line = line,
                                         numberWidth = numberWidth,
                                         style = style,
+                                        numberStyle = numberStyle,
                                         palette = palette,
                                         compact = false,
                                     )

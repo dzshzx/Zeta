@@ -226,10 +226,12 @@ internal class UiSettleEngine(
         val isWindowState = eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
         synchronized(lock) {
             val state = displays.getOrPut(displayId) { DisplayState() }
-            if (packageName == SYSTEM_UI_PACKAGE) {
-                if (!isWindowState && state.foregroundPackage != SYSTEM_UI_PACKAGE) {
-                    return false
-                }
+            if (
+                packageName == SYSTEM_UI_PACKAGE &&
+                    !isWindowState &&
+                    state.foregroundPackage != SYSTEM_UI_PACKAGE
+            ) {
+                return false
             }
             if (isWindowState && !packageName.isNullOrEmpty()) {
                 state.foregroundPackage = packageName

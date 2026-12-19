@@ -34,7 +34,6 @@ internal data class FocusSnapshot(
     val capsuleConversationKey: String? = null,
     /** 底部结果卡片是否正在展示（屏蔽并发进行中超级岛防闪现，绝不压制高优 Waiting 审批）。 */
     val resultCardVisible: Boolean = false,
-    val resultCardKey: String? = null,
     val watchingKey: String? = null,
     val interactive: Boolean = true,
     val monoNowMs: Long = 0L,

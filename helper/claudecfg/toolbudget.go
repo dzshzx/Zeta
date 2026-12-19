@@ -3,13 +3,10 @@ package claudecfg
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/atomicfile"
@@ -61,12 +58,17 @@ type mcpToolCountCache struct {
 	Entries map[string]mcpToolCountCacheEntry `json:"entries"`
 }
 
+func harnessToolLimit(h harnessdef.Harness) int {
+	if h == harnessdef.Codex {
+		return CodexToolLimit
+	}
+	return 0
+}
+
 func (s *Store) mcpToolCountsCachePath() string {
-	if dir := strings.TrimSpace(s.opts.CoreDir); dir != "" {
-		clean := filepath.Clean(dir)
-		if filepath.Base(clean) == "core" {
-			return filepath.Join(filepath.Dir(clean), "mcp-tool-counts.json")
-		}
+	clean := filepath.Clean(s.coreCacheDir())
+	if filepath.Base(clean) == "core" {
+		return filepath.Join(filepath.Dir(clean), "mcp-tool-counts.json")
 	}
 	return filepath.Join(s.Home(), ".cache", s.zetaName(), "mcp-tool-counts.json")
 }
@@ -171,8 +173,7 @@ func mcpServerFingerprint(harness string, e mcpEntry) string {
 		OAuth:       e.config.obj("oauth") != nil,
 	}
 	b, _ := json.Marshal(payload)
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
+	return sha256Hex(b)
 }
 
 func applyToolFilters(names, enabledTools, disabledTools []string) int {
@@ -200,23 +201,6 @@ func applyToolFilters(names, enabledTools, disabledTools []string) int {
 		if enabled != nil && !enabled[n] {
 			continue
 		}
-		count++
-	}
-	return count
-}
-
-func effectiveEnabledToolsCount(enabledTools, disabledTools []string) int {
-	disabled := make(map[string]bool, len(disabledTools))
-	for _, n := range disabledTools {
-		disabled[n] = true
-	}
-	seen := make(map[string]bool, len(enabledTools))
-	count := 0
-	for _, n := range enabledTools {
-		if n == "" || seen[n] || disabled[n] {
-			continue
-		}
-		seen[n] = true
 		count++
 	}
 	return count
@@ -250,10 +234,7 @@ func (s *Store) McpToolBudget(ctx context.Context, cwd string, refresh, includeP
 	}
 
 	harness := s.Harness().Name()
-	limit := 0
-	if s.Harness() == harnessdef.Codex {
-		limit = CodexToolLimit
-	}
+	limit := harnessToolLimit(s.Harness())
 	budget := McpToolBudget{
 		Harness:   harness,
 		Limit:     limit,
@@ -292,90 +273,33 @@ func (s *Store) McpToolBudget(ctx context.Context, cwd string, refresh, includeP
 		enabledTools := stringItems(e.config.vals["enabled_tools"])
 		disabledTools := stringItems(e.config.vals["disabled_tools"])
 
+		var (
+			names    []string
+			hasNames bool
+			source   string
+			probeErr string
+		)
 		if e.name == PhoneMcpServerName {
-			if names, ok := readPhoneCacheToolNames(s.phoneCachePath()); ok {
-				eff := applyToolFilters(names, enabledTools, disabledTools)
-				budget.Servers = append(budget.Servers, McpServerBudget{
-					Name:           e.name,
-					Scope:          e.scope,
-					Enabled:        true,
-					RawCount:       len(names),
-					EffectiveCount: eff,
-					Known:          true,
-					Source:         "phone_cache",
-				})
-				budget.TotalTools += eff
-				continue
+			if names, hasNames = readPhoneCacheToolNames(s.phoneCachePath()); hasNames {
+				source = "phone_cache"
 			}
-			if len(enabledTools) > 0 {
-				eff := effectiveEnabledToolsCount(enabledTools, disabledTools)
-				budget.Servers = append(budget.Servers, McpServerBudget{
-					Name:           e.name,
-					Scope:          e.scope,
-					Enabled:        true,
-					EffectiveCount: eff,
-					Known:          true,
-					Source:         "enabled_tools",
-				})
-				budget.TotalTools += eff
-				continue
-			}
-			budget.Servers = append(budget.Servers, McpServerBudget{
-				Name:    e.name,
-				Scope:   e.scope,
-				Enabled: true,
-				Known:   false,
-				Source:  "unknown",
-			})
-			budget.UnknownServers++
-			continue
-		}
-
-		key := mcpToolCountCacheKey(harness, e.scope, e.name)
-		fp := mcpServerFingerprint(harness, e)
-
-		if !refresh {
+		} else if !refresh {
+			key := mcpToolCountCacheKey(harness, e.scope, e.name)
+			fp := mcpServerFingerprint(harness, e)
 			if ce, ok := cache.Entries[key]; ok && ce.Fingerprint == fp {
-				eff := applyToolFilters(ce.Tools, enabledTools, disabledTools)
-				budget.Servers = append(budget.Servers, McpServerBudget{
-					Name:           e.name,
-					Scope:          e.scope,
-					Enabled:        true,
-					RawCount:       len(ce.Tools),
-					EffectiveCount: eff,
-					Known:          true,
-					Source:         "cache",
-				})
-				budget.TotalTools += eff
-				continue
+				names, hasNames, source = ce.Tools, true, "cache"
 			}
-			if len(enabledTools) > 0 {
-				eff := effectiveEnabledToolsCount(enabledTools, disabledTools)
-				budget.Servers = append(budget.Servers, McpServerBudget{
-					Name:           e.name,
-					Scope:          e.scope,
-					Enabled:        true,
-					EffectiveCount: eff,
-					Known:          true,
-					Source:         "enabled_tools",
-				})
-				budget.TotalTools += eff
-				continue
+		} else {
+			tools, err := s.McpTools(ctx, e.scope, e.name, cwd)
+			if err == nil {
+				names, hasNames, source = mcpToolNames(tools), true, "probe"
+			} else {
+				probeErr = err.Error()
 			}
-			budget.Servers = append(budget.Servers, McpServerBudget{
-				Name:    e.name,
-				Scope:   e.scope,
-				Enabled: true,
-				Known:   false,
-				Source:  "unknown",
-			})
-			budget.UnknownServers++
-			continue
 		}
 
-		tools, err := s.McpTools(ctx, e.scope, e.name, cwd)
-		if err == nil {
-			names := mcpToolNames(tools)
+		switch {
+		case hasNames:
 			eff := applyToolFilters(names, enabledTools, disabledTools)
 			budget.Servers = append(budget.Servers, McpServerBudget{
 				Name:           e.name,
@@ -384,14 +308,11 @@ func (s *Store) McpToolBudget(ctx context.Context, cwd string, refresh, includeP
 				RawCount:       len(names),
 				EffectiveCount: eff,
 				Known:          true,
-				Source:         "probe",
+				Source:         source,
 			})
 			budget.TotalTools += eff
-			continue
-		}
-
-		if len(enabledTools) > 0 {
-			eff := effectiveEnabledToolsCount(enabledTools, disabledTools)
+		case len(enabledTools) > 0:
+			eff := applyToolFilters(enabledTools, nil, disabledTools)
 			budget.Servers = append(budget.Servers, McpServerBudget{
 				Name:           e.name,
 				Scope:          e.scope,
@@ -399,20 +320,20 @@ func (s *Store) McpToolBudget(ctx context.Context, cwd string, refresh, includeP
 				EffectiveCount: eff,
 				Known:          true,
 				Source:         "enabled_tools",
-				Error:          err.Error(),
+				Error:          probeErr,
 			})
 			budget.TotalTools += eff
-			continue
+		default:
+			budget.Servers = append(budget.Servers, McpServerBudget{
+				Name:    e.name,
+				Scope:   e.scope,
+				Enabled: true,
+				Known:   false,
+				Source:  "unknown",
+				Error:   probeErr,
+			})
+			budget.UnknownServers++
 		}
-		budget.Servers = append(budget.Servers, McpServerBudget{
-			Name:    e.name,
-			Scope:   e.scope,
-			Enabled: true,
-			Known:   false,
-			Source:  "unknown",
-			Error:   err.Error(),
-		})
-		budget.UnknownServers++
 	}
 
 	if budget.Limit > 0 {

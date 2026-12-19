@@ -469,11 +469,18 @@ object ProviderHelper {
         val hasNext = cls.getMethod("hasNextNotification")
         val getNext = cls.getMethod("getNextNotification")
         val items = ArrayList<JsonObject>()
+        var cachedClass: Class<*>? = null
+        var getters: HistoricalGetters? = null
         var steps = 0
         while (steps < MAX_HISTORY_SCAN && (hasNext.invoke(historyObj) as? Boolean) == true) {
             steps++
             val next = getNext.invoke(historyObj) ?: break
-            historical(next, since, maxChars)?.let(items::add)
+            val itemClass = next.javaClass
+            if (getters == null || cachedClass !== itemClass) {
+                cachedClass = itemClass
+                getters = HistoricalGetters(itemClass)
+            }
+            historical(next, getters, since, maxChars)?.let(items::add)
         }
         return items
     }
@@ -624,22 +631,21 @@ object ProviderHelper {
             return null
         }
 
-        fun readSubMessage(): ProtoCursor? {
+        private inline fun <T> readLengthRange(block: (start: Int, length: Int) -> T): T? {
             val len = readVarint() ?: return null
             if (len < 0L || len > (limit - pos).toLong()) return null
             val start = pos
             val n = len.toInt()
             pos += n
-            return ProtoCursor(data, start, start + n)
+            return block(start, n)
         }
 
-        fun readString(): String? {
-            val len = readVarint() ?: return null
-            if (len < 0L || len > (limit - pos).toLong()) return null
-            val start = pos
-            val n = len.toInt()
-            pos += n
-            return String(data, start, n, Charsets.UTF_8)
+        fun readSubMessage(): ProtoCursor? = readLengthRange { start, n ->
+            ProtoCursor(data, start, start + n)
+        }
+
+        fun readString(): String? = readLengthRange { start, n ->
+            String(data, start, n, Charsets.UTF_8)
         }
 
         fun skipField(wireType: Int): Boolean =
@@ -661,20 +667,31 @@ object ProviderHelper {
         }
     }
 
+    private class HistoricalGetters(cls: Class<*>) {
+        val postedTimeMs = runCatching { cls.getMethod("getPostedTimeMs") }.getOrNull()
+        val pkg = runCatching { cls.getMethod("getPackage") }.getOrNull()
+        val title = runCatching { cls.getMethod("getTitle") }.getOrNull()
+        val text = runCatching { cls.getMethod("getText") }.getOrNull()
+    }
+
     /** NotificationHistory.HistoricalNotification（隐藏类，经反射读）：只有包名、时间、标题、正文。 */
-    private fun historical(item: Any, since: Long, maxChars: Int): JsonObject? {
-        fun get(name: String): Any? = runCatching {
-            item.javaClass.getMethod(name).invoke(item)
+    private fun historical(
+        item: Any,
+        getters: HistoricalGetters,
+        since: Long,
+        maxChars: Int,
+    ): JsonObject? {
+        fun invoke(method: java.lang.reflect.Method?): Any? = method?.let {
+            runCatching { it.invoke(item) }.getOrNull()
         }
-            .getOrNull()
-        val time = get("getPostedTimeMs") as? Long ?: return null
+        val time = invoke(getters.postedTimeMs) as? Long ?: return null
         if (time < since) return null
         return buildJsonObject {
-            put("pkg", get("getPackage")?.toString().orEmpty())
+            put("pkg", invoke(getters.pkg)?.toString().orEmpty())
             put("time", time)
             put("state", "history")
-            get("getTitle")?.toString()?.let { put("title", it.clipChars(maxChars)) }
-            get("getText")?.toString()?.let { put("text", it.clipChars(maxChars)) }
+            invoke(getters.title)?.toString()?.let { put("title", it.clipChars(maxChars)) }
+            invoke(getters.text)?.toString()?.let { put("text", it.clipChars(maxChars)) }
         }
     }
 

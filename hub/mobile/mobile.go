@@ -385,38 +385,50 @@ func (c *Core) waitRan(f func(), quiet bool) (ran bool, panicked any) {
 
 var errClosed = errors.New("core closed")
 
-func (c *Core) await(start func(done func(error))) (any, error) {
-	ch := make(chan error, 1)
+func awaitValue[T any](c *Core, start func(done func(T, error))) (T, error) {
+	type reply struct {
+		val T
+		err error
+	}
+	ch := make(chan reply, 1)
 	started := false
 	panicked := c.wait(func() {
 		started = true
-		start(func(err error) {
+		start(func(val T, err error) {
 			select {
-			case ch <- err:
+			case ch <- reply{val: val, err: err}:
 			default:
 			}
 		})
 	}, false)
+	var zero T
 	if panicked != nil {
-		return nil, fmt.Errorf("internal panic: %v", panicked)
+		return zero, fmt.Errorf("internal panic: %v", panicked)
 	}
 	if !started {
-		return nil, errClosed
+		return zero, errClosed
 	}
-	var err error
 	select {
-	case err = <-ch:
+	case out := <-ch:
+		return out.val, out.err
 	case <-c.loopDone:
 		select {
-		case err = <-ch:
+		case out := <-ch:
+			return out.val, out.err
 		default:
-			err = errClosed
+			return zero, errClosed
 		}
 	}
+}
+
+func (c *Core) await(start func(done func(error))) (any, error) {
+	res, err := awaitValue(c, func(done func(OKReply, error)) {
+		start(func(err error) { done(ok, err) })
+	})
 	if err != nil {
 		return nil, err
 	}
-	return ok, nil
+	return res, nil
 }
 
 // Call 调一个方法：params 是参数的 JSON（没有参数时可以是空），结果是结果的 JSON；出错时结果是 {"error":"原因"}。

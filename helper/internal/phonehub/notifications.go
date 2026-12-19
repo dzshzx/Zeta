@@ -83,10 +83,10 @@ func (h *Hub) handleSyncNotifications(raw []byte) (any, error) {
 
 	notifRoot := filepath.Join(h.dataDir, "notifications")
 	devDir := filepath.Join(notifRoot, SanitizeDeviceID(req.DeviceID))
-	if err := ensurePrivateDir(notifRoot); err != nil {
+	if err := ensurePrivateDir(devDir); err != nil {
 		return nil, err
 	}
-	if err := ensurePrivateDir(devDir); err != nil {
+	if err := ensurePrivateMode(notifRoot, 0o700); err != nil {
 		return nil, err
 	}
 
@@ -144,7 +144,8 @@ func (h *Hub) handleSyncNotifications(raw []byte) (any, error) {
 		if _, ok := byDate[day]; !ok {
 			dateOrder = append(dateOrder, day)
 		}
-		byDate[day] = append(append(byDate[day], line...), '\n')
+		buf := append(byDate[day], line...)
+		byDate[day] = append(buf, '\n')
 
 		if item.DedupKey != "" {
 			state.RecentKeys[item.DedupKey] = nowMs
@@ -187,7 +188,18 @@ func ensurePrivateDir(dir string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	return os.Chmod(dir, 0o700)
+	return ensurePrivateMode(dir, 0o700)
+}
+
+func ensurePrivateMode(path string, mode os.FileMode) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if info.Mode().Perm() != mode {
+		return os.Chmod(path, mode)
+	}
+	return nil
 }
 
 func loadNotifSyncState(path string) (notifSyncState, error) {
@@ -216,9 +228,16 @@ func appendPrivateFile(path string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	if err := f.Chmod(0o600); err != nil {
+	info, err := f.Stat()
+	if err != nil {
 		_ = f.Close()
 		return err
+	}
+	if info.Mode().Perm() != 0o600 {
+		if err := f.Chmod(0o600); err != nil {
+			_ = f.Close()
+			return err
+		}
 	}
 	_, err = f.Write(data)
 	if err == nil {

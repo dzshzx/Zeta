@@ -178,17 +178,15 @@ internal fun ClaudeMcpScreen(
         },
     ) {
         val list = state.value
-        budget
-            ?.takeIf { it.limit > 0 }
-            ?.let { b ->
-                item(key = "codex-budget") {
-                    McpToolBudgetGroup(
-                        budget = b,
-                        busy = budgetBusy,
-                        onRefresh = { loadBudget(true) },
-                    )
-                }
+        budget?.let { b ->
+            item(key = "codex-budget") {
+                McpToolBudgetGroup(
+                    budget = b,
+                    busy = budgetBusy,
+                    onRefresh = { loadBudget(true) },
+                )
             }
+        }
         statusError
             ?.takeIf { list != null }
             ?.let { error ->

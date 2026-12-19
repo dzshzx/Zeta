@@ -2,6 +2,7 @@ package claudestore
 
 import (
 	"cmp"
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"slices"
@@ -710,7 +711,7 @@ func extractToolUseResult(result any) *transcript.ToolUseResult {
 	if !ok {
 		return nil
 	}
-	out := &transcript.ToolUseResult{
+	out := transcript.ToolUseResult{
 		Type:         fsutil.AsString(m["type"]),
 		AgentID:      fsutil.AsString(m["agentId"]),
 		Mode:         fsutil.AsString(m["mode"]),
@@ -727,14 +728,14 @@ func extractToolUseResult(result any) *transcript.ToolUseResult {
 		has = true
 	}
 	if fileObj, ok := m["file"].(fsutil.Obj); ok {
-		f := &transcript.ToolUseResultFile{
+		f := transcript.ToolUseResultFile{
 			FilePath:   fsutil.AsString(fileObj["filePath"]),
 			NumLines:   int(fsutil.ToInt64(fileObj["numLines"])),
 			StartLine:  int(fsutil.ToInt64(fileObj["startLine"])),
 			TotalLines: int(fsutil.ToInt64(fileObj["totalLines"])),
 		}
 		if f.FilePath != "" || f.NumLines > 0 || f.StartLine > 0 || f.TotalLines > 0 {
-			out.File = f
+			out.File = &f
 			has = true
 		}
 	}
@@ -763,7 +764,7 @@ func extractToolUseResult(result any) *transcript.ToolUseResult {
 	if !has {
 		return nil
 	}
-	return out
+	return &out
 }
 
 func optionalInt64(v any) *int64 {
@@ -780,11 +781,20 @@ func optionalInt64(v any) *int64 {
 	case float64:
 		n := int64(x)
 		return &n
+	case json.Number:
+		if n, err := x.Int64(); err == nil {
+			return &n
+		}
+		if f, err := x.Float64(); err == nil {
+			n := int64(f)
+			return &n
+		}
+		return nil
 	default:
 		if n := fsutil.ToInt64(v); n != 0 {
 			return &n
 		}
-		// 显式数字 0（如 json.Number("0")）
+		// 显式数字 0（如字符串 "0"）
 		if fmt.Sprint(v) == "0" {
 			var zero int64
 			return &zero

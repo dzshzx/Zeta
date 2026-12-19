@@ -190,7 +190,7 @@ private fun rememberCachedToolDetailData(
         if (running) null
         else
             cacheKey
-                ?.let { ctx.conversation?.toolDetailCache?.get(it) }
+                ?.let { ctx.conversation?.toolDetailCache?.peek(it) }
                 ?.takeIf { !requireDiff || it.diff != null }
     val noDetail = !full && !hasDetail && input.isNullOrEmpty()
     val bridge = LocalHubBridge.current

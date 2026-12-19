@@ -6,8 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"slices"
-	"strings"
-	"unicode/utf8"
 	"unsafe"
 
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
@@ -258,7 +256,10 @@ func compactAnyMap(m map[string]any) map[string]any {
 func compactAnyValue(v any) any {
 	switch x := v.(type) {
 	case string:
-		return clipBytesUTF8(x, maxCompactFieldBytes)
+		if clipped, trunc := fsutil.ClipBytesUTF8(x, maxCompactFieldBytes); trunc {
+			return clipped + "…"
+		}
+		return x
 	case map[string]any:
 		return compactAnyMap(x)
 	case []any:
@@ -271,21 +272,6 @@ func compactAnyValue(v any) any {
 	default:
 		return v
 	}
-}
-
-func clipBytesUTF8(s string, maxBytes int) string {
-	if len(s) <= maxBytes {
-		return s
-	}
-	cut := maxBytes
-	for cut > 0 && !utf8.RuneStart(s[cut]) {
-		cut--
-	}
-	res := s[:cut]
-	if !utf8.ValidString(res) {
-		res = strings.ToValidUTF8(res, "\uFFFD")
-	}
-	return res + "…"
 }
 
 func hasImageData(images []Image) bool {

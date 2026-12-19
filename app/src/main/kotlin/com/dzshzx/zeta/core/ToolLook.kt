@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.i18n.coreSaid
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.json.JsonObject
@@ -17,15 +18,7 @@ enum class FileActivityKind(val wire: String) {
     Stat("stat");
 
     companion object {
-        fun fromWire(value: String?): FileActivityKind? =
-            when (value) {
-                "read" -> Read
-                "grep" -> Grep
-                "glob" -> Glob
-                "list_directory" -> ListDirectory
-                "stat" -> Stat
-                else -> null
-            }
+        fun fromWire(value: String?): FileActivityKind? = entries.firstOrNull { it.wire == value }
     }
 }
 
@@ -172,6 +165,7 @@ internal class ToolDetailCache(
 
     private val lock = Any()
     private val entries = LinkedHashMap<ToolDetailCacheKey, Entry>(16, 0.75f, true)
+    private val lookup = ConcurrentHashMap<ToolDetailCacheKey, Entry>()
     private var usedBytes: Long = 0L
 
     val sizeBytes: Long
@@ -180,19 +174,26 @@ internal class ToolDetailCache(
     val entryCount: Int
         get() = synchronized(lock) { entries.size }
 
+    /** 无锁读取缓存但不改变 LRU 访问顺序，供 Compose 重组热路径避免争锁与无效链表改写。 */
+    fun peek(key: ToolDetailCacheKey): ToolDetailData? = lookup[key]?.data
+
     fun get(key: ToolDetailCacheKey): ToolDetailData? = synchronized(lock) { entries[key]?.data }
 
     fun put(key: ToolDetailCacheKey, data: ToolDetailData) {
         val bytes = estimateBytes(data)
         synchronized(lock) {
             entries.remove(key)?.let { usedBytes -= it.bytes }
+            lookup.remove(key)
             if (bytes > maxBytes) return
-            entries[key] = Entry(data, bytes)
+            val entry = Entry(data, bytes)
+            entries[key] = entry
+            lookup[key] = entry
             usedBytes += bytes
             val iter = entries.entries.iterator()
             while (usedBytes > maxBytes && iter.hasNext()) {
                 val eldest = iter.next()
                 usedBytes -= eldest.value.bytes
+                lookup.remove(eldest.key)
                 iter.remove()
             }
         }
@@ -201,6 +202,7 @@ internal class ToolDetailCache(
     fun clear() {
         synchronized(lock) {
             entries.clear()
+            lookup.clear()
             usedBytes = 0L
         }
     }

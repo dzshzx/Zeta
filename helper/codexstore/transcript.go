@@ -511,21 +511,11 @@ func (b *timelineBuilder) consumeLine(rl rolloutLine) {
 			HasSummary:   hasSummary,
 			Anchor:       fmt.Sprintf("codex-line:%d", b.line),
 		}
-		raw := json.RawMessage(compactBoundary)
-		if preTokens != nil {
-			raw = fsutil.MarshalRaw(fsutil.Obj{
-				"type":    "system",
-				"subtype": "compact_boundary",
-				"compact_metadata": fsutil.Obj{
-					"pre_tokens": *preTokens,
-				},
-			})
-		}
 		b.addEvent(conv.HistoryEvent{
 			Type:       "system",
 			Subtype:    "compact_boundary",
 			Timestamp:  ts,
-			Raw:        raw,
+			Raw:        json.RawMessage(compactBoundary),
 			Compaction: comp,
 		})
 		b.turnsSinceCompact = 0

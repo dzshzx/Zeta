@@ -53,44 +53,12 @@ func init() {
 		if p.Backend == "" {
 			return nil, fmt.Errorf("missing backend")
 		}
-		type syncReply struct {
-			res coreapi.PhoneSyncNotificationsResult
-			err error
-		}
-		ch := make(chan syncReply, 1)
-		started := false
-		panicked := c.wait(func() {
-			started = true
+		return awaitValue(c, func(done func(coreapi.PhoneSyncNotificationsResult, error)) {
 			c.hub.PhoneSyncNotifications(p.Backend, coreapi.PhoneSyncNotificationsParams{
 				DeviceID: p.DeviceID,
 				Device:   p.Device,
 				Items:    p.Items,
-			}, func(res coreapi.PhoneSyncNotificationsResult, err error) {
-				select {
-				case ch <- syncReply{res: res, err: err}:
-				default:
-				}
-			})
-		}, false)
-		if panicked != nil {
-			return nil, fmt.Errorf("internal panic: %v", panicked)
-		}
-		if !started {
-			return nil, errClosed
-		}
-		var out syncReply
-		select {
-		case out = <-ch:
-		case <-c.loopDone:
-			select {
-			case out = <-ch:
-			default:
-				return nil, errClosed
-			}
-		}
-		if out.err != nil {
-			return nil, out.err
-		}
-		return out.res, nil
+			}, done)
+		})
 	})
 }

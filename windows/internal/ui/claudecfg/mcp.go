@@ -149,6 +149,7 @@ func (p *Page) openMcp() {
 }
 
 func (p *Page) reloadMcp(check bool) {
+	p.loadBudget(false)
 	p.mcp.load.goLoad(func(ctx context.Context) func() {
 		list, err := p.opts.Core.McpServers(ctx, p.opts.Cwd)
 		return func() {
@@ -158,7 +159,6 @@ func (p *Page) reloadMcp(check bool) {
 			}
 			p.mcp.servers = list
 			p.mcp.load.succeed()
-			p.loadBudget(false)
 			if check {
 				p.checkMcp()
 			}
@@ -249,40 +249,16 @@ func (p *Page) mcpPage() {
 	p.addServerDialog()
 }
 
-func budgetLevelLabel(level string) string {
+func budgetPresentation(level string, limit int) (label, summary string, tone widget.StatusTone) {
 	switch level {
 	case "exceeded":
-		return locales.ClaudecfgMcpBudgetLevelExceeded()
+		return locales.ClaudecfgMcpBudgetLevelExceeded(), locales.ClaudecfgMcpBudgetSummaryExceeded(limit), widget.StatusError
 	case "warning":
-		return locales.ClaudecfgMcpBudgetLevelWarning()
+		return locales.ClaudecfgMcpBudgetLevelWarning(), locales.ClaudecfgMcpBudgetSummaryWarning(limit), widget.StatusWarning
 	case "caution":
-		return locales.ClaudecfgMcpBudgetLevelCaution()
+		return locales.ClaudecfgMcpBudgetLevelCaution(), locales.ClaudecfgMcpBudgetSummaryCaution(limit), widget.StatusWarning
 	default:
-		return locales.ClaudecfgMcpBudgetLevelOk()
-	}
-}
-
-func budgetLevelTone(level string) widget.StatusTone {
-	switch level {
-	case "exceeded":
-		return widget.StatusError
-	case "warning", "caution":
-		return widget.StatusWarning
-	default:
-		return widget.StatusSuccess
-	}
-}
-
-func budgetLevelSummary(level string, limit int) string {
-	switch level {
-	case "exceeded":
-		return locales.ClaudecfgMcpBudgetSummaryExceeded(limit)
-	case "warning":
-		return locales.ClaudecfgMcpBudgetSummaryWarning(limit)
-	case "caution":
-		return locales.ClaudecfgMcpBudgetSummaryCaution(limit)
-	default:
-		return locales.ClaudecfgMcpBudgetSummaryOk(limit)
+		return locales.ClaudecfgMcpBudgetLevelOk(), locales.ClaudecfgMcpBudgetSummaryOk(limit), widget.StatusSuccess
 	}
 }
 
@@ -292,7 +268,7 @@ func (p *Page) codexBudgetCard() {
 	if b == nil || b.Limit <= 0 {
 		return
 	}
-	summary := budgetLevelSummary(b.Level, b.Limit)
+	label, summary, tone := budgetPresentation(b.Level, b.Limit)
 	if b.UnknownServers > 0 {
 		summary += "\n" + locales.ClaudecfgMcpBudgetUnknown(b.UnknownServers)
 	}
@@ -306,7 +282,7 @@ func (p *Page) codexBudgetCard() {
 			Title:   locales.ClaudecfgMcpBudgetCount(b.TotalTools, b.Limit),
 			Summary: summary,
 			End: func() {
-				widget.Tag(budgetLevelLabel(b.Level), budgetLevelTone(b.Level))
+				widget.Tag(label, tone)
 				widget.SmallButton(refreshLabel).Key("budget-refresh").Disabled(m.budgetLoading).OnClick(viewstate.Action(func() {
 					p.loadBudget(true)
 				}))

@@ -65,9 +65,7 @@ internal class NotificationSyncController(
         if (closed.get() || backend.isBlank()) return
         readyBackends += backend
         runAsync {
-            if (!closed.get() && archive.hasPending(backend)) {
-                syncBackend(backend)
-            }
+            if (!closed.get()) syncBackend(backend)
         }
     }
 

@@ -66,21 +66,13 @@ internal class HubPhoneBridge(
         private const val OPEN_PENDING = 0
         private const val OPEN_OWNED = 1
         private const val OPEN_ABANDONED = 2
-        private const val HEX_DIGITS = "0123456789abcdef"
 
         /** 计算稳定匿名设备标识：`sha256(ANDROID_ID + ":" + packageName)[:12]`。 */
-        fun computeDeviceId(androidId: String, packageName: String): String {
-            val digest =
-                MessageDigest.getInstance("SHA-256")
-                    .digest("$androidId:$packageName".toByteArray(Charsets.UTF_8))
-            return buildString(12) {
-                for (i in 0 until 6) {
-                    val b = digest[i].toInt() and 0xff
-                    append(HEX_DIGITS[b ushr 4])
-                    append(HEX_DIGITS[b and 0x0f])
-                }
-            }
-        }
+        fun computeDeviceId(androidId: String, packageName: String): String =
+            MessageDigest.getInstance("SHA-256")
+                .digest("$androidId:$packageName".toByteArray(Charsets.UTF_8))
+                .toHexString()
+                .take(12)
 
         /** 按 [enabled] 构造手机工具提供端快照：关闭时清空工具清单以触发 `phone.unregister`，同时保留设备标识。 */
         fun phoneConfigFor(

@@ -108,12 +108,13 @@ internal object OrderHints {
         val body = notice.body?.trim().orEmpty()
         val full = listOf(title, body).filter { it.isNotEmpty() }.joinToString(" ")
         if (full.isBlank()) return null
-        val kind = classifyText(pkg = notice.pkg, full = full, isSms = false) ?: return null
+        val (kind, pickupCode) =
+            classifyText(pkg = notice.pkg, full = full, isSms = false) ?: return null
         return OrderHit(
             kind = kind,
             time = notice.time,
             source = label(notice.pkg),
-            pickupCode = extractPickupCode(full),
+            pickupCode = pickupCode,
             title = title.ifEmpty { null },
             body = body.ifEmpty { title },
         )
@@ -125,18 +126,18 @@ internal object OrderHints {
         if (body.isBlank()) return null
         val time = row.long("date") ?: 0L
         val address = row.text("address")?.trim().orEmpty().ifEmpty { "短信" }
-        val kind = classifyText(pkg = null, full = body, isSms = true) ?: return null
+        val (kind, pickupCode) = classifyText(pkg = null, full = body, isSms = true) ?: return null
         return OrderHit(
             kind = kind,
             time = time,
             source = "短信($address)",
-            pickupCode = extractPickupCode(body),
+            pickupCode = pickupCode,
             title = null,
             body = body,
         )
     }
 
-    internal fun classifyText(pkg: String?, full: String, isSms: Boolean): Kind? {
+    internal fun classifyText(pkg: String?, full: String, isSms: Boolean): Pair<Kind, String?>? {
         val pickup = extractPickupCode(full)
         val hasPromo = PROMO_BLACKLIST.containsMatchIn(full)
 
@@ -146,7 +147,7 @@ internal object OrderHints {
             (courierPkg || COURIER_BRAND.containsMatchIn(full)) &&
                 (pickup != null || COURIER_ACTION.containsMatchIn(full))
         if (courierSignal && (!hasPromo || pickup != null)) {
-            return Kind.Courier
+            return Kind.Courier to pickup
         }
 
         // 2. 严外卖规则：必须白名单包名（短信须显式外卖品牌）+ 强履约动词 + 营销黑名单
@@ -154,7 +155,7 @@ internal object OrderHints {
             if (isSms) FOOD_BRAND.containsMatchIn(full)
             else pkg != null && pkg in FOOD_DELIVERY_PACKAGES
         if (foodOriginOk && FOOD_FULFILLMENT.containsMatchIn(full) && !hasPromo) {
-            return Kind.Food
+            return Kind.Food to pickup
         }
         return null
     }
@@ -166,7 +167,7 @@ internal object OrderHints {
         request: SearchRequest,
         label: (String) -> String,
     ): List<OrderHit> {
-        val q = request.query?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        val q = request.query?.trim()?.takeIf { it.isNotEmpty() }
         val start = request.start
         val end = request.end
         val raw = ArrayList<OrderHit>()
@@ -176,14 +177,11 @@ internal object OrderHints {
                 (start == null || hit.time >= start) &&
                     (end == null || hit.time < end) &&
                     (q == null ||
-                        listOfNotNull(
-                                hit.kind.label,
-                                hit.source,
-                                hit.pickupCode,
-                                hit.title,
-                                hit.body,
-                            )
-                            .any { q in it.lowercase() })
+                        hit.kind.label.contains(q, ignoreCase = true) ||
+                        hit.source.contains(q, ignoreCase = true) ||
+                        hit.pickupCode?.contains(q, ignoreCase = true) == true ||
+                        hit.title?.contains(q, ignoreCase = true) == true ||
+                        hit.body.contains(q, ignoreCase = true))
             }
             .sortedByDescending { it.time }
             .distinctBy { Triple(it.kind, it.time / 1000L, it.body.take(40)) }

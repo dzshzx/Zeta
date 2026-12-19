@@ -199,13 +199,6 @@ class ZetaAccessibilityService : AccessibilityService() {
             GestureIndicator.dismiss()
         }
         AudioFocusGuard.current?.onWindowShown(pkg, rawDisplayId) { mainDisplayId }
-        if (
-            rawDisplayId != Display.INVALID_DISPLAY &&
-                rawDisplayId != mainDisplayId &&
-                pkg != packageName
-        ) {
-            onVirtualDisplayWindowChanged?.invoke(rawDisplayId, pkg)
-        }
     }
 
     private fun isSensitiveWindow(packageName: String?, className: String?): Boolean {
@@ -333,6 +326,7 @@ class ZetaAccessibilityService : AccessibilityService() {
         durationMs: Long,
         holdMs: Long = 0,
         pressMs: Long = 0,
+        showIndicator: Boolean = true,
     ): Boolean {
         val duration = durationMs.coerceAtLeast(1)
         val parts = buildList {
@@ -348,7 +342,8 @@ class ZetaAccessibilityService : AccessibilityService() {
                 return false
             }
         return clearOfCapsule(displayId, path) { onMain ->
-            if (onMain) GestureIndicator.show(this, displayId, path, pressMs + duration)
+            if (onMain && showIndicator)
+                GestureIndicator.show(this, displayId, path, pressMs + duration)
             descriptions.indices.all { i ->
                 dispatchAndWait(descriptions[i], parts[i].second).also {
                     // 接着的几段里有一段被系统取消（别的触摸、窗口变化），调用方会改用 input 命令重做
@@ -454,6 +449,11 @@ class ZetaAccessibilityService : AccessibilityService() {
         if (!accepted) return false
         done.await(durationMs + 3000, TimeUnit.MILLISECONDS)
         return completed
+    }
+
+    /** 仅当 [displayId] 为主屏时收起手势指示（释放后台虚拟屏时不误关主屏指示）。 */
+    fun dismissIndicatorIfMain(displayId: Int) {
+        if (displayId == safeMainDisplay()) GestureIndicator.dismiss()
     }
 
     /**
@@ -851,20 +851,7 @@ class ZetaAccessibilityService : AccessibilityService() {
         var instance: ZetaAccessibilityService? = null
             private set
 
-        /** 后台虚拟屏窗口切换钩子（供阶段 1C 追踪虚拟屏跨应用前台与音频静音，避免并发改本文件）。 */
-        @Volatile
-        var onVirtualDisplayWindowChanged: ((displayId: Int, packageName: String?) -> Unit)? = null
-
-        private val SENSITIVE_PACKAGES =
-            setOf(
-                "com.android.permissioncontroller",
-                "com.google.android.permissioncontroller",
-                "com.lbe.security.miui",
-                "com.android.packageinstaller",
-                "com.google.android.packageinstaller",
-                "com.miui.packageinstaller",
-                "com.miui.securitycenter",
-            )
+        private val SENSITIVE_PACKAGES = SYSTEM_PROMPTS + "com.miui.securitycenter"
 
         private val attachWhenRuntimeCreated: (ZetaRuntime) -> Unit = {
             instance?.attachOverlays()

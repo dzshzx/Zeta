@@ -63,30 +63,24 @@ internal object LiveUpdate {
     /** 超级岛与运行态通知步骤正文最大字符数。 */
     const val MAX_TEXT_CHARS = 64
 
-    private val WHITESPACE_RUN = Regex("\\s+")
     private val DATE_SUFFIX = Regex("-20\\d{6}$")
 
     /** 按 Unicode 码点安全截断至 [maxChars] 个字符以内，合并空白且不破坏 emoji/代理对。 */
     fun safeTruncate(text: String, maxChars: Int): String {
-        val clean = text.replace(WHITESPACE_RUN, " ").trim()
+        val clean = text.singleLine()
         if (maxChars <= 0 || clean.isEmpty()) return ""
+        val keepLimit = (maxChars - 1).coerceAtLeast(1)
         var count = 0
         var index = 0
-        while (index < clean.length && count < maxChars) {
-            val cp = clean.codePointAt(index)
-            index += Character.charCount(cp)
-            count++
-        }
-        if (index >= clean.length) return clean
-        val limit = (maxChars - 1).coerceAtLeast(1)
         var cut = 0
-        var kept = 0
-        while (cut < clean.length && kept < limit) {
-            val cp = clean.codePointAt(cut)
-            cut += Character.charCount(cp)
-            kept++
+        while (index < clean.length) {
+            val step = Character.charCount(clean.codePointAt(index))
+            index += step
+            count++
+            if (count == keepLimit) cut = index
+            if (count == maxChars) break
         }
-        return clean.substring(0, cut).trimEnd() + "…"
+        return if (index >= clean.length) clean else clean.substring(0, cut).trimEnd() + "…"
     }
 
     /** 提炼精简模型名：优先中枢算好的 `composerModel.chosenName`，其次精简 `reportedModel`/`model`，过滤 `default`。 */

@@ -160,24 +160,6 @@ internal object GestureIndicator {
         }
     }
 
-    /** 截图兜底期间成对隐藏手势指示：隐藏期间跳过新指示、立刻拆窗并让已排队的旧指示失效。任意线程可调用。 */
-    fun hideForCapture(hidden: Boolean) {
-        val shouldClear =
-            synchronized(stateLock) {
-                if (hidden) {
-                    captureHideCount++
-                    invalidateLocked()
-                    true
-                } else {
-                    if (captureHideCount > 0) captureHideCount--
-                    false
-                }
-            }
-        if (shouldClear) {
-            main.post(::teardownHost)
-        }
-    }
-
     /** 服务断开：立即拆窗并重置抑制计数。在主线程上调用。 */
     fun release() {
         synchronized(stateLock) { invalidateLocked(resetCaptureHide = true) }

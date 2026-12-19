@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/host"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -331,11 +332,12 @@ func (c *Conversation) handleSystem(p *process, e event, lf host.LifecycleFrame,
 	case "status":
 		return c.handleSystemStatus(e, lf)
 	case "compact_boundary":
-		comp := compactionFromRaw(line, c.turnsSinceLastCompaction(), e.UUID)
+		notice, meta := usage.CompactNoticeAndMeta(line)
+		comp := compactionFromMeta(meta, c.turnsSinceLastCompaction(), e.UUID)
 		if comp.Anchor != "" {
 			comp.HasSummary = true
 		}
-		c.r.AddCompactionNotice(usage.CompactNotice(line), comp)
+		c.r.AddCompactionNotice(notice, comp)
 		c.hookContextCompacted(p)
 		// 压缩后的 post_tokens 不含系统提示和工具，问 Claude Code 要含这些的估算
 		c.queryUsage(p)
@@ -640,7 +642,7 @@ func (c *Conversation) handleUser(e event, lf host.LifecycleFrame, fromSubagent 
 					break
 				}
 				if it.Kind == transcript.KindNotice && it.Compaction != nil && it.Compaction.Summary == "" {
-					clipped, _ := clipNoticeSummary(summary, noticeDetailMaxBytes)
+					clipped, _ := fsutil.ClipBytesUTF8(summary, noticeDetailMaxBytes)
 					return it.SetCompactionSummary(clipped, e.UUID)
 				}
 			}

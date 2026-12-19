@@ -58,15 +58,37 @@ internal data class ArchivedNotification(
         if (!category.isNullOrEmpty()) put("category", category)
     }
 
-    /** 估算序列化成单条 JSON 元素的 UTF-8 字节数（含 JSON 键与分隔符余量）。 */
+    /** 估算序列化成单条 JSON 元素的 UTF-8 字节数（含 JSON 键与分隔符余量，零分配）。 */
     fun approxWireBytes(): Int =
         160 +
-            dedupKey.toByteArray(Charsets.UTF_8).size +
-            sbnKey.toByteArray(Charsets.UTF_8).size +
-            pkg.toByteArray(Charsets.UTF_8).size +
-            (title?.toByteArray(Charsets.UTF_8)?.size ?: 0) +
-            (body?.toByteArray(Charsets.UTF_8)?.size ?: 0) +
-            (category?.toByteArray(Charsets.UTF_8)?.size ?: 0)
+            utf8ByteLength(dedupKey) +
+            utf8ByteLength(sbnKey) +
+            utf8ByteLength(pkg) +
+            utf8ByteLength(title) +
+            utf8ByteLength(body) +
+            utf8ByteLength(category)
+}
+
+private fun utf8ByteLength(s: String?): Int {
+    if (s.isNullOrEmpty()) return 0
+    var bytes = 0
+    var i = 0
+    while (i < s.length) {
+        val ch = s[i]
+        when {
+            ch.code < 0x80 -> bytes += 1
+            ch.code < 0x800 -> bytes += 2
+            Character.isHighSurrogate(ch) &&
+                i + 1 < s.length &&
+                Character.isLowSurrogate(s[i + 1]) -> {
+                bytes += 4
+                i++
+            }
+            else -> bytes += 3
+        }
+        i++
+    }
+    return bytes
 }
 
 /** 通知入库前的纯逻辑噪声过滤器（按 U2：绝不打码正文，仅过滤本包、空文案、媒体播放控条、高频进度条与 128 槽未变更常驻通知）。 */
@@ -89,9 +111,20 @@ internal class NotificationArchiveFilter(
         val title = input.title?.trim().orEmpty()
         val body = input.body?.trim().orEmpty()
         if (title.isEmpty() && body.isEmpty()) return "empty"
-        if (input.category == Notification.CATEGORY_TRANSPORT) return "transport"
-        if (input.template?.contains("MediaStyle", ignoreCase = true) == true) return "media_style"
-        if (isNoisyProgress(input)) return "progress"
+        metaDropReason(
+                pkg = input.pkg,
+                groupSummary = input.groupSummary,
+                category = input.category,
+                template = input.template,
+                ongoing = input.ongoing,
+                progressIndeterminate = input.progressIndeterminate,
+                progressMax = input.progressMax,
+                progress = input.progress,
+                isSelfPackage = isSelfPackage,
+            )
+            ?.let {
+                return it
+            }
         if (input.ongoing && input.sbnKey.isNotEmpty()) {
             val content = title to body
             if (ongoingLru[input.sbnKey] == content) return "unchanged_ongoing"
@@ -100,30 +133,44 @@ internal class NotificationArchiveFilter(
         return null
     }
 
-    private fun isNoisyProgress(input: ArchiveInput): Boolean {
-        if (!input.ongoing) return false
-        if (input.category == Notification.CATEGORY_PROGRESS) return true
-        if (input.progressIndeterminate) return true
-        if (input.progressMax > 0 && input.progress < input.progressMax) return true
-        return false
-    }
-
     companion object {
         const val ONGOING_LRU_CAPACITY = 128
-        private const val HEX = "0123456789abcdef"
+
+        private val sha256 = ThreadLocal.withInitial { MessageDigest.getInstance("SHA-256") }
+
+        /** 无需展开正文即可判定的过滤原因（供 `fromStatusBar` 预过滤与 `shouldDrop` 共用）。 */
+        internal fun metaDropReason(
+            pkg: String,
+            groupSummary: Boolean,
+            category: String?,
+            template: String?,
+            ongoing: Boolean,
+            progressIndeterminate: Boolean,
+            progressMax: Int,
+            progress: Int,
+            isSelfPackage: (String) -> Boolean = AppVariant::isZetaPackage,
+        ): String? {
+            if (pkg.isBlank() || isSelfPackage(pkg)) return "self"
+            if (groupSummary) return "group_summary"
+            if (category == Notification.CATEGORY_TRANSPORT) return "transport"
+            if (template?.contains("MediaStyle", ignoreCase = true) == true) return "media_style"
+            if (
+                ongoing &&
+                    (category == Notification.CATEGORY_PROGRESS ||
+                        progressIndeterminate ||
+                        (progressMax > 0 && progress < progressMax))
+            ) {
+                return "progress"
+            }
+            return null
+        }
 
         fun dedupKey(pkg: String, postTime: Long, title: String?, body: String?): String {
             val raw =
                 "$pkg\u0000$postTime\u0000${title?.trim().orEmpty()}\u0000${body?.trim().orEmpty()}"
-            val digest =
-                MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
-            return buildString(32) {
-                for (i in 0 until 16) {
-                    val b = digest[i].toInt() and 0xff
-                    append(HEX[b ushr 4])
-                    append(HEX[b and 0x0f])
-                }
-            }
+            val digest = sha256.get()!!
+            digest.reset()
+            return digest.digest(raw.toByteArray(Charsets.UTF_8)).toHexString().take(32)
         }
     }
 }
@@ -325,19 +372,21 @@ internal constructor(
         return out
     }
 
-    /** 单调推进指定主机的同步水位。 */
+    /** 单调推进指定主机的同步水位（单条原子 upsert）。 */
     fun ackWatermark(hostId: String, ackedMaxSeq: Long, nowMs: Long = System.currentTimeMillis()) {
         if (closed.get() || hostId.isBlank() || ackedMaxSeq <= 0L) return
         val db = helper.writableDatabase
-        val current = lastAckedSeq(hostId)
-        val next = maxOf(current, ackedMaxSeq)
-        val cv =
-            ContentValues().apply {
-                put("host_id", hostId)
-                put("last_acked_seq", next)
-                put("updated_at", nowMs)
-            }
-        db.insertWithOnConflict("sync_watermarks", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+        db.execSQL(
+            """
+            INSERT INTO sync_watermarks(host_id, last_acked_seq, updated_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(host_id) DO UPDATE SET
+                last_acked_seq = MAX(last_acked_seq, excluded.last_acked_seq),
+                updated_at = excluded.updated_at
+            """
+                .trimIndent(),
+            arrayOf<Any>(hostId, ackedMaxSeq, nowMs),
+        )
     }
 
     fun close() {
@@ -436,10 +485,47 @@ internal constructor(
                         ?: NotificationArchive(context.applicationContext).also { instance = it }
                 }
 
-        /** 从系统 [StatusBarNotification] 提取完整未打码的通知内容。 */
+        /** 从系统 [StatusBarNotification] 提取完整未打码的通知内容（先预过滤元信息，避免无效展开消息数组）。 */
         fun fromStatusBar(sbn: StatusBarNotification): ArchiveInput {
             val n = sbn.notification
             val extras = n.extras ?: Bundle.EMPTY
+            val pkg = sbn.packageName.orEmpty()
+            val ongoing =
+                n.flags and
+                    (Notification.FLAG_ONGOING_EVENT or Notification.FLAG_FOREGROUND_SERVICE) != 0
+            val groupSummary = n.flags and Notification.FLAG_GROUP_SUMMARY != 0
+            val template = extras.getString(Notification.EXTRA_TEMPLATE)
+            val progressIndeterminate =
+                extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE, false)
+            val progressMax = extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0)
+            val progress = extras.getInt(Notification.EXTRA_PROGRESS, 0)
+            if (
+                NotificationArchiveFilter.metaDropReason(
+                    pkg = pkg,
+                    groupSummary = groupSummary,
+                    category = n.category,
+                    template = template,
+                    ongoing = ongoing,
+                    progressIndeterminate = progressIndeterminate,
+                    progressMax = progressMax,
+                    progress = progress,
+                ) != null
+            ) {
+                return ArchiveInput(
+                    sbnKey = sbn.key.orEmpty(),
+                    pkg = pkg,
+                    postTime = sbn.postTime,
+                    title = null,
+                    body = null,
+                    ongoing = ongoing,
+                    category = n.category,
+                    template = template,
+                    progressIndeterminate = progressIndeterminate,
+                    progressMax = progressMax,
+                    progress = progress,
+                    groupSummary = groupSummary,
+                )
+            }
             fun text(key: String) = extras.getCharSequence(key)?.toString().orEmpty().trim()
             val messages = runCatching {
                 extras
@@ -475,18 +561,9 @@ internal constructor(
                     .ifBlank { null }
             val sub = text(Notification.EXTRA_SUB_TEXT).ifBlank { null }
             val fullTitle = listOfNotNull(title, sub).joinToString(" · ").ifEmpty { null }
-            val ongoing =
-                n.flags and
-                    (Notification.FLAG_ONGOING_EVENT or Notification.FLAG_FOREGROUND_SERVICE) != 0
-            val groupSummary = n.flags and Notification.FLAG_GROUP_SUMMARY != 0
-            val template = extras.getString(Notification.EXTRA_TEMPLATE)
-            val progressIndeterminate =
-                extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE, false)
-            val progressMax = extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0)
-            val progress = extras.getInt(Notification.EXTRA_PROGRESS, 0)
             return ArchiveInput(
                 sbnKey = sbn.key.orEmpty(),
-                pkg = sbn.packageName.orEmpty(),
+                pkg = pkg,
                 postTime = sbn.postTime,
                 title = fullTitle,
                 body = body,

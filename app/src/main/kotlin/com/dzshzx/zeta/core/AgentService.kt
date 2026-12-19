@@ -203,28 +203,17 @@ internal object Notifier {
         val shownText = if (redactForLock) lockPrivacy.text else text
         val shownBigText = if (redactForLock) null else bigText
         val notification =
-            Notification.Builder(context, channel)
-                .setSmallIcon(R.drawable.ic_stat_zeta)
-                .setContentTitle(AppVariant.current.notificationTitle(shownTitle))
-                .setContentText(shownText)
-                .apply {
-                    if (!shownBigText.isNullOrBlank())
-                        setStyle(Notification.BigTextStyle().bigText(shownBigText))
-                    if (lockPrivacy != null) {
-                        applyLockPrivacy(
-                            context = context,
-                            channel = channel,
-                            locked = redactForLock,
-                            privacy = lockPrivacy,
-                            open = open,
-                            silent = silent,
-                        )
-                    }
-                }
-                .applySilent(silent)
-                .setContentIntent(open)
-                .setAutoCancel(true)
-                .build()
+            buildAlertNotification(
+                context = context,
+                channel = channel,
+                title = shownTitle,
+                text = shownText,
+                open = open,
+                bigText = shownBigText,
+                silent = silent,
+                lockPrivacy = lockPrivacy,
+                redactForLock = redactForLock,
+            )
         manager.notify(tag, id, notification)
         if (redactForLock) {
             LockRedactedNoticeRegistry.record(
@@ -244,6 +233,43 @@ internal object Notifier {
             LockRedactedNoticeRegistry.remove(tag, id)
         }
     }
+
+    internal fun buildAlertNotification(
+        context: Context,
+        channel: String,
+        title: String,
+        text: String,
+        open: PendingIntent,
+        bigText: String? = null,
+        silent: Boolean = false,
+        lockPrivacy: LockPrivacy? = null,
+        redactForLock: Boolean = false,
+        onlyAlertOnce: Boolean = false,
+    ): Notification =
+        Notification.Builder(context, channel)
+            .setSmallIcon(R.drawable.ic_stat_zeta)
+            .setContentTitle(AppVariant.current.notificationTitle(title))
+            .setContentText(text)
+            .apply {
+                if (!bigText.isNullOrBlank()) {
+                    setStyle(Notification.BigTextStyle().bigText(bigText))
+                }
+                if (lockPrivacy != null) {
+                    applyLockPrivacy(
+                        context = context,
+                        channel = channel,
+                        locked = redactForLock,
+                        privacy = lockPrivacy,
+                        open = open,
+                        silent = silent,
+                    )
+                }
+                if (onlyAlertOnce) setOnlyAlertOnce(true)
+            }
+            .applySilent(silent)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
 
     fun cancel(context: Context, tag: String?, id: Int) {
         LockRedactedNoticeRegistry.remove(tag, id)

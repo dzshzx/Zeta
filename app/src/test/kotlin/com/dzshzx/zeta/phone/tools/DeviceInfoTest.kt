@@ -217,7 +217,6 @@ class DeviceInfoTest {
                                 2656,
                                 120,
                                 true,
-                                false,
                             ),
                             DeviceInfo.DisplayEntry(
                                 7,
@@ -227,7 +226,6 @@ class DeviceInfoTest {
                                 2656,
                                 60,
                                 false,
-                                true,
                             ),
                         ),
                 ),

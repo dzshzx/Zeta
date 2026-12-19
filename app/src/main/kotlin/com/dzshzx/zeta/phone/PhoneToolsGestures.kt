@@ -131,7 +131,7 @@ internal fun PhoneTools.tap(
             durationMs = longPressMs ?: 0L,
         )
     }
-    return touchAt(x, y, longPressMs)
+    return touchAt(x, y, longPressMs, indicate = clickable == null)
 }
 
 private fun canClick(item: Seen, longPress: Boolean): Boolean {
@@ -201,11 +201,16 @@ private fun PhoneTools.clickNode(item: Seen, longPressMs: Long?): Boolean {
     return runCatching { node.performAction(nodeAction) }.getOrDefault(false)
 }
 
-private fun PhoneTools.touchAt(x: Int, y: Int, longPressMs: Long?): String? {
+private fun PhoneTools.touchAt(
+    x: Int,
+    y: Int,
+    longPressMs: Long?,
+    indicate: Boolean = true,
+): String? {
     val service = ZetaAccessibilityService.instance
     if (service != null) {
         val path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
-        if (service.gesture(display, path, longPressMs ?: 60)) return null
+        if (service.gesture(display, path, longPressMs ?: 60, showIndicator = indicate)) return null
     }
     val command =
         if (longPressMs == null) "input -d $display tap $x $y"

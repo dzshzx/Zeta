@@ -118,6 +118,19 @@ func (it Item) Said(locale string) string {
 	return locales.Msg{Key: it.Code, Args: it.Args}.InOr(locale, it.Text)
 }
 
+func isCompactionCode(code string) bool {
+	switch code {
+	case "noticeCompacted", "noticeAutoCompacted", "noticeCompactedFrom", "noticeAutoCompactedFrom":
+		return true
+	}
+	return false
+}
+
+// IsCompactionNotice 报告条目是否为纯成功态上下文压缩提示（失败走普通出错提示，进行中留在状态栏）。
+func (it Item) IsCompactionNotice() bool {
+	return it.Kind == Notice && !it.Error && (it.Compaction != nil || isCompactionCode(it.Code))
+}
+
 // StepKind 是工作组里一步的种类。
 type StepKind string
 
@@ -454,47 +467,38 @@ type Hunk struct {
 	Lines []Line `json:"lines"`
 }
 
+func hunkGapBy(prev, next Hunk, lineNo func(Line) int) (int, bool) {
+	p := 0
+	for i := len(prev.Lines) - 1; i >= 0; i-- {
+		if n := lineNo(prev.Lines[i]); n > 0 {
+			p = n
+			break
+		}
+	}
+	n := 0
+	for i := range next.Lines {
+		if ln := lineNo(next.Lines[i]); ln > 0 {
+			n = ln
+			break
+		}
+	}
+	if p > 0 && n > 0 {
+		return max(n-p-1, 0), true
+	}
+	return 0, false
+}
+
 // HunkGapLines 计算两个相邻 hunk 之间被省略的未改动行数（跨端纯函数）：
 // 仅在 numbered 为真时计算；优先用新文件行号（New），若任一段为纯删除 hunk（无 New>0 行）则回退旧文件行号（Old）。
 func HunkGapLines(prev, next Hunk, numbered bool) int {
 	if !numbered || len(prev.Lines) == 0 || len(next.Lines) == 0 {
 		return 0
 	}
-	prevNew := 0
-	for i := len(prev.Lines) - 1; i >= 0; i-- {
-		if prev.Lines[i].New > 0 {
-			prevNew = prev.Lines[i].New
-			break
-		}
+	if gap, ok := hunkGapBy(prev, next, func(l Line) int { return l.New }); ok {
+		return gap
 	}
-	nextNew := 0
-	for i := 0; i < len(next.Lines); i++ {
-		if next.Lines[i].New > 0 {
-			nextNew = next.Lines[i].New
-			break
-		}
-	}
-	if prevNew > 0 && nextNew > 0 {
-		return max(nextNew-prevNew-1, 0)
-	}
-	prevOld := 0
-	for i := len(prev.Lines) - 1; i >= 0; i-- {
-		if prev.Lines[i].Old > 0 {
-			prevOld = prev.Lines[i].Old
-			break
-		}
-	}
-	nextOld := 0
-	for i := 0; i < len(next.Lines); i++ {
-		if next.Lines[i].Old > 0 {
-			nextOld = next.Lines[i].Old
-			break
-		}
-	}
-	if prevOld > 0 && nextOld > 0 {
-		return max(nextOld-prevOld-1, 0)
-	}
-	return 0
+	gap, _ := hunkGapBy(prev, next, func(l Line) int { return l.Old })
+	return gap
 }
 
 // LineKind 是对比里一行的种类。

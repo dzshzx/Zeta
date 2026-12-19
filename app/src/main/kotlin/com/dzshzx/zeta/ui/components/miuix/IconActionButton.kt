@@ -205,17 +205,19 @@ fun CopyIconButton(
     tint: Color,
     modifier: Modifier = Modifier,
     contentDescription: String = Strings.commonCopy(),
+    icon: ImageVector = MiuixSymbolIcons.Copy,
+    clipLabel: String = "text",
 ) {
     val context = LocalContext.current
     val (copied, markCopied) = rememberCopiedFeedback(text)
     FlatIconButton(
-        icon = if (copied) MiuixSymbolIcons.Ok else MiuixSymbolIcons.Copy,
+        icon = if (copied) MiuixSymbolIcons.Ok else icon,
         contentDescription = if (copied) Strings.commonCopied() else contentDescription,
         size = size,
         modifier = modifier,
         tint = if (copied) MiuixTheme.colorScheme.primary else tint,
     ) {
-        copyText(context, "text", text)
+        copyText(context, clipLabel, text)
         markCopied()
     }
 }
