@@ -760,6 +760,23 @@ object ZetaIcons {
         icon { line("M3.5 12h11M11 8.4l3.6 3.6-3.6 3.6M19.5 5.2v13.6") }
     }
 
+    /** 性能读数仪表盘：半圆弧与斜向指针，用于回答底栏和统计浮卡。 */
+    val SpeedGauge: ImageVector by lazy {
+        icon {
+            line("M4.2 17.2a8.4 8.4 0 1 1 15.6 0M12 14.1l3.5-4.1")
+            solid("M10.8 14.1a1.2 1.2 0 1 0 2.4 0a1.2 1.2 0 1 0 -2.4 0Z")
+        }
+    }
+
+    /** 上下文压缩：上下向中线收拢的双向箭头。 */
+    val Compress: ImageVector by lazy {
+        icon {
+            line(
+                "M4.5 12h15M12 3.2v5.4M9.3 6.1 12 8.6l2.7-2.5M12 20.8v-5.4M9.3 17.9 12 15.4l2.7 2.5",
+            )
+        }
+    }
+
     private fun polar(cx: Float, cy: Float, r: Float, degrees: Float): Pair<Float, Float> {
         val rad = Math.toRadians(degrees.toDouble())
         return (cx + r * cos(rad)).toFloat() to (cy + r * sin(rad)).toFloat()

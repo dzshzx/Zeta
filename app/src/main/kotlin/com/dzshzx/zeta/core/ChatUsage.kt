@@ -23,7 +23,10 @@ enum class ContextLevel {
 @Immutable
 data class UsageTurnView(
     val n: Int = 0,
+    val turnId: String = "",
     val duration: String = "",
+    val ttft: String = "",
+    val speed: String = "",
     val cost: String = "",
     val detail: String = "",
 )

@@ -465,7 +465,10 @@ internal object HubChatDecoder {
     private fun toUsageTurnView(wire: ComposerTurnWire): UsageTurnView =
         UsageTurnView(
             n = wire.n,
+            turnId = wire.turnId,
             duration = wire.duration,
+            ttft = wire.ttft,
+            speed = wire.speed,
             cost = wire.cost,
             detail = wire.detail,
         )

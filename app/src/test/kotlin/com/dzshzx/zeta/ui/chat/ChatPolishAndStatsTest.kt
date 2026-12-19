@@ -18,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -29,6 +30,7 @@ import com.dzshzx.zeta.core.DiffHunk
 import com.dzshzx.zeta.core.DiffKind
 import com.dzshzx.zeta.core.DiffLine
 import com.dzshzx.zeta.core.FileDiff
+import com.dzshzx.zeta.core.NoticeItem
 import com.dzshzx.zeta.core.ToolLook
 import com.dzshzx.zeta.core.ToolStatus
 import com.dzshzx.zeta.core.ToolStep
@@ -593,6 +595,80 @@ class ChatPolishAndStatsTest : ComposeUiTest() {
         compose.onNodeWithText("b.kt").assertIsDisplayed()
         compose.onNodeWithText("e.kt").assertIsDisplayed()
         compose.onNodeWithText(Strings.chatMoreSteps(2)).assertDoesNotExist()
+    }
+
+    @Test
+    fun turnStatsButtonOpensAnchoredPopoverAndRoutesToFullUsage() {
+        var openedUsage = false
+        val data =
+            TurnStatsData(
+                text = "1.2 秒 · 42 tok/s",
+                turn =
+                    UsageTurnView(
+                        n = 3,
+                        turnId = "u3",
+                        duration = "4 秒",
+                        ttft = "1.2 秒",
+                        speed = "42 tok/s",
+                        cost = "$0.012",
+                        detail = "输入 1K · 输出 200",
+                    ),
+            )
+        compose.setContent {
+            ZetaTheme {
+                TurnStatsButton(data = data, onOpenUsage = { openedUsage = true })
+            }
+        }
+        compose.onNodeWithText("1.2 秒 · 42 tok/s").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(Strings.composerTurnNumber("3")).assertIsDisplayed()
+        compose.onNodeWithText("4 秒").assertIsDisplayed()
+        compose.onNodeWithText("1.2 秒").assertIsDisplayed()
+        compose.onNodeWithText("42 tok/s").assertIsDisplayed()
+        compose.onNodeWithText("$0.012").assertIsDisplayed()
+        compose.onNodeWithText(Strings.composerTotals()).performClick()
+        compose.waitForIdle()
+        assertTrue("点击浮卡底部累计用量入口应触发打开完整用量面板", openedUsage)
+    }
+
+    @Test
+    fun singleLineRedundantToolResultHidesExpandActionAndCompactionNoticeRenders() {
+        val redundant =
+            ToolStep(
+                id = "t-single",
+                name = "mcp__custom__ping",
+                input = null,
+                status = ToolStatus.Success,
+                result = "pong",
+                look =
+                    ToolLook(icon = "wrench", title = "Ping", outcome = "pong", hasDetail = false),
+            )
+        compose.setContent {
+            ZetaTheme {
+                Column {
+                    WorkStepRow(
+                        step = redundant,
+                        expanded = false,
+                        onExpandedChange = {},
+                        onOpenSubagent = null,
+                        place = StepPlace.Timeline,
+                    )
+                    NoticeRow(
+                        NoticeItem(
+                            id = "n-compact",
+                            text = "上下文已自动压缩（压缩前 92K）",
+                            error = false,
+                            code = "noticeAutoCompactedFrom",
+                            args = buildJsonObject { put("tokens", "92K") },
+                        ),
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("Ping").assertHasNoClickAction()
+        compose.onNodeWithText("pong").assertIsDisplayed()
+        compose.onNodeWithText("上下文已自动压缩（压缩前 92K）").assertIsDisplayed()
     }
 
     private fun resolvedTextColor(text: String) =

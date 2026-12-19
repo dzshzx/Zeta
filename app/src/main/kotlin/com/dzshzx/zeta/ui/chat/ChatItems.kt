@@ -2,6 +2,11 @@ package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -40,8 +45,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -435,6 +443,11 @@ fun DiscardFinishedMarkdownStates(
     LaunchedEffect(cache, streamingIds) { cache.discardWhenUnused(streamingIds) }
 }
 
+private val AnswerActionsEnter =
+    fadeIn(tween(160)) + expandVertically(tween(160), expandFrom = Alignment.Top)
+private val AnswerActionsExit =
+    fadeOut(tween(120)) + shrinkVertically(tween(120), shrinkTowards = Alignment.Top)
+
 @Composable
 fun AnswerBlock(
     item: AnswerItem,
@@ -485,7 +498,11 @@ fun AnswerBlock(
             }
         }
         AnswerImageGroups(imageGroups)
-        if (copyable && !item.streaming && item.text.isNotBlank()) {
+        AnimatedVisibility(
+            visible = copyable && !item.streaming && item.text.isNotBlank(),
+            enter = AnswerActionsEnter,
+            exit = AnswerActionsExit,
+        ) {
             ChatActionBar(
                 modifier = Modifier.padding(top = 6.dp),
                 trailing = trailing,
@@ -567,6 +584,14 @@ private fun AnswerImageGroups(groups: List<List<ImageRef>>) {
     }
 }
 
+private val CompactionNoticeCodes =
+    setOf(
+        "noticeCompacted",
+        "noticeAutoCompacted",
+        "noticeCompactedFrom",
+        "noticeAutoCompactedFrom",
+    )
+
 @Composable
 fun NoticeRow(
     item: NoticeItem,
@@ -586,6 +611,35 @@ fun NoticeRow(
                     item.said(),
                     modifier = Modifier.fillMaxWidth(),
                 )
+        }
+    } else if (item.code in CompactionNoticeCodes) {
+        Box(
+            modifier = modifier.fillMaxWidth().padding(horizontal = inset, vertical = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(
+                modifier =
+                    Modifier.clip(CircleShape)
+                        .background(baseSurfaceColor(), CircleShape)
+                        .border(0.5.dp, colors.outline.copy(alpha = 0.5f), CircleShape)
+                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = ZetaIcons.Compress,
+                    contentDescription = null,
+                    modifier = Modifier.size(13.dp),
+                    tint = colors.onSurfaceVariantSummary,
+                )
+                Text(
+                    text = item.said(),
+                    style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.5.sp),
+                    color = colors.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     } else {
         Box(
@@ -906,8 +960,8 @@ internal fun WorkStepRow(
     val shownTail = remember(step.id) { mutableStateOf(tail) }
     if (expanded) shownTail.value = tail
     val subagent = if (step is ToolStep && step.subagent) onOpenSubagent else null
-    val summary = stepSummary(step)
-    val detail = rememberWorkStepDetail(step, expanded, liveThinkingText)
+    val summary = stepSummary(step, place)
+    val detail = rememberWorkStepDetail(step, expanded, place, liveThinkingText)
     val images = (step as? ToolStep)?.images.orEmpty()
     val filePath = (step as? ToolStep)?.filePath.orEmpty()
     val liveConversation =
@@ -1020,6 +1074,7 @@ private fun LiveCommandOutputBlock(
 private fun rememberWorkStepDetail(
     step: WorkStep,
     expanded: Boolean,
+    place: StepPlace,
     liveThinkingText: ((ThinkingStep) -> String)?,
 ): String =
     when (step) {
@@ -1031,12 +1086,24 @@ private fun rememberWorkStepDetail(
             }
         is ToolStep -> {
             val presented = rememberToolDetail(step, load = expanded)
+            val result =
+                step.resultSaid()?.takeIf {
+                    step.hasExtraResult(place) || !presented.isNullOrBlank()
+                }
             if (step.look.resultInDetail && !presented.isNullOrEmpty()) presented
-            else if (expanded || presented != null)
-                toolDetail(presented.orEmpty(), step.resultSaid())
-            else ""
+            else if (expanded || presented != null) toolDetail(presented.orEmpty(), result) else ""
         }
     }
+
+private fun ToolStep.hasExtraResult(place: StepPlace): Boolean {
+    val raw = resultSaid()?.trim().orEmpty()
+    if (raw.isEmpty()) return false
+    if (place != StepPlace.Flat) {
+        val outcome = outcomeSaid()
+        if (outcome.isNotEmpty() && raw == outcome) return false
+    }
+    return true
+}
 
 private class StepSummary(
     val icon: ImageVector,
@@ -1045,7 +1112,7 @@ private class StepSummary(
     val status: ToolStatus?,
 )
 
-private fun stepSummary(step: WorkStep): StepSummary =
+private fun stepSummary(step: WorkStep, place: StepPlace): StepSummary =
     when (step) {
         is ThinkingStep ->
             StepSummary(ZetaIcons.Lightbulb, thinkingTitle(step), step.text.isNotBlank(), null)
@@ -1055,7 +1122,7 @@ private fun stepSummary(step: WorkStep): StepSummary =
                 step.titleSaid(),
                 step.look.hasDetail ||
                     !step.input.isNullOrEmpty() ||
-                    !step.resultSaid().isNullOrBlank() ||
+                    step.hasExtraResult(place) ||
                     step.look.liveOutput,
                 step.status,
             )
@@ -1281,7 +1348,7 @@ private fun CommandDetail(step: ToolStep, detail: String, data: ToolDetailData?,
 
 private const val ThinkingTailLines = 4
 
-/** 正在想的内容只露最后几行：底端对齐，超出的从顶上裁掉，裁口渐隐到页面底色。高度封顶，想得再多也不推着页面往上跑。 */
+/** 正在想的内容只露最后几行：底端对齐，超出的从顶上裁掉，裁口用透明 alpha 遮罩渐隐以适配任意底色。高度封顶，想得再多也不推着页面往上跑。 */
 @Composable
 private fun ThinkingTail(step: ThinkingStep, text: (ThinkingStep) -> String) {
     val state = remember(step.id) { StreamingMarkdownState() }
@@ -1290,18 +1357,26 @@ private fun ThinkingTail(step: ThinkingStep, text: (ThinkingStep) -> String) {
         onDispose { state.detachContent() }
     }
     val maxHeight = with(LocalDensity.current) { 19.sp.toDp() } * ThinkingTailLines
-    val page = baseSurfaceColor()
     Box(
-        Modifier.fillMaxWidth().heightIn(max = maxHeight).clipToBounds().drawWithContent {
-            drawContent()
-            if (size.height >= maxHeight.toPx() - 1f) {
-                val fade = size.height * 0.4f
-                drawRect(
-                    Brush.verticalGradient(0f to page, 1f to page.copy(alpha = 0f), endY = fade),
-                    size = Size(size.width, fade),
-                )
-            }
-        },
+        Modifier.fillMaxWidth()
+            .heightIn(max = maxHeight)
+            .clipToBounds()
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                if (size.height >= maxHeight.toPx() - 1f) {
+                    val fade = size.height * 0.4f
+                    drawRect(
+                        Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            1f to Color.Black,
+                            endY = fade,
+                        ),
+                        size = Size(size.width, fade),
+                        blendMode = BlendMode.DstIn,
+                    )
+                }
+            },
     ) {
         Box(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Bottom, unbounded = true)) {
             StreamingMarkdown(

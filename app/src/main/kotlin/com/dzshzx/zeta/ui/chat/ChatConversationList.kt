@@ -295,7 +295,7 @@ private fun ChatRow(index: Int, item: ChatItem, rows: ChatRows) {
             )
         }
         is AnswerItem -> {
-            val statsText = rememberTurnStats(item.id, turns, conversation)
+            val statsData = rememberTurnStatsData(item.id, turns, conversation)
             AnswerBlock(
                 item,
                 rows.markdownCache,
@@ -308,8 +308,8 @@ private fun ChatRow(index: Int, item: ChatItem, rows: ChatRows) {
                     TurnActionButtons(item.id, turns, conversation, actions)
                 },
                 trailing =
-                    if (statsText != null) {
-                        { TurnStatsPill(text = statsText, onClick = rows.openUsage) }
+                    if (statsData != null) {
+                        { TurnStatsButton(data = statsData, onOpenUsage = rows.openUsage) }
                     } else null,
             )
         }
