@@ -478,6 +478,7 @@ func (c *Conversation) endTurnState() {
 	c.backgroundTasks = 0
 	c.tasks.ProcessEnded(c.deps.now())
 	c.status = locales.Msg{}
+	c.delegatedLastErr = ""
 	c.requeueHeldPeersOnExit()
 	c.prompts = nil
 	c.syncDelegatedPrompts()

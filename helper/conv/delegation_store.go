@@ -107,12 +107,16 @@ func (t DelegationTask) hasBlocked() bool {
 }
 
 // clearBlocked 按单调序号 clearSeq 清除任务顶层及对应轮次的受阻原因；
-// 当 clearSeq > 0 且已被更高或同序号覆盖时不做改动，返回值报告可见受阻字段是否发生变化。
+// 当 clearSeq == 0 或已被更高或同序号覆盖时不做改动，返回值报告可见受阻字段是否发生变化。
 func (t *DelegationTask) clearBlocked(round, generation int, clearSeq uint64) bool {
 	if clearSeq == 0 || t.blockedSeq >= clearSeq {
 		return false
 	}
 	t.blockedSeq = clearSeq
+	return t.forceClearBlocked(round, generation)
+}
+
+func (t *DelegationTask) forceClearBlocked(round, generation int) bool {
 	changed := false
 	if t.hasBlocked() {
 		t.BlockedReason = ""
@@ -249,7 +253,12 @@ func (s *DelegationStore) Create(t DelegationTask) (DelegationTask, bool, error)
 	if _, exists := s.tasks[t.TaskID]; !exists {
 		s.order = append(s.order, t.TaskID)
 	}
-	s.tasks[t.TaskID] = cloneDelegationTask(t)
+	stored := cloneDelegationTask(t)
+	stored.BlockedMsg = stored.BlockedMsg.Clone()
+	for i := range stored.Rounds {
+		stored.Rounds[i].BlockedMsg = stored.Rounds[i].BlockedMsg.Clone()
+	}
+	s.tasks[t.TaskID] = stored
 	if t.IdempotencyKey != "" {
 		s.byIdem[delegationIdemKey(t.ParentSession, t.IdempotencyKey)] = t.TaskID
 	}

@@ -248,8 +248,13 @@ func (m *Manager) isProxyEntryActive(entry *proxyApprovalEntry) bool {
 	return exists && task.MatchesRound(entry.round, entry.generation) && task.IsActive()
 }
 
+func isQuotaFailureText(text string) bool {
+	f := sessionproto.ClassifyAgentFailure(text)
+	return f != nil && f.Kind == "quota"
+}
+
 // delegatedTaskFailure 归类委派任务终态失败详情：真实终态错误命中额度/限流时优先上报 quota，
-// 避免同轮较早的审批拒绝原因掩盖额度错误；其余情况优先展示尚未被后续步骤覆盖的本地化受阻原因。
+// 避免同轮较早的审批拒绝原因（含旧盘记录）掩盖额度错误；其余情况优先展示尚未被后续步骤覆盖的本地化受阻原因。
 func delegatedTaskFailure(t DelegationTask) *sessionproto.AgentFailure {
 	errFailure := sessionproto.ClassifyAgentFailure(t.Error)
 	if errFailure != nil && errFailure.Kind == "quota" {
@@ -269,7 +274,7 @@ func (c *Conversation) markDelegatedDenial(reqID, toolUseID string) uint64 {
 	c.delegatedDenial.active = true
 	c.delegatedDenial.reqID = reqID
 	c.delegatedDenial.toolUseID = toolUseID
-	c.delegatedDenial.replyID = c.lastReply
+	c.delegatedDenial.replyID = c.delegatedMainReplyID
 	return c.delegatedDenial.seq
 }
 
@@ -305,14 +310,19 @@ func (c *Conversation) observeDelegatedStreamProgress(ev *transcript.StreamEvent
 		}
 		c.noteDelegatedProgress()
 	case "content_block_start":
-		if ev.ContentBlock != nil && ev.ContentBlock.Type == "tool_use" &&
-			ev.ContentBlock.ID != "" && ev.ContentBlock.ID != c.delegatedDenial.toolUseID {
-			c.noteDelegatedProgress()
+		if ev.ContentBlock != nil && ev.ContentBlock.Type == "tool_use" {
+			if c.delegatedDenial.toolUseID != "" && ev.ContentBlock.ID == c.delegatedDenial.toolUseID {
+				return
+			}
+			if ev.ContentBlock.ID != "" && (c.delegatedDenial.toolUseID != "" || c.delegatedDenial.replyID == "" || c.delegatedMainReplyID != c.delegatedDenial.replyID) {
+				c.noteDelegatedProgress()
+				return
+			}
 			return
 		}
 		fallthrough
 	case "content_block_delta":
-		if c.delegatedDenial.replyID == "" || c.lastReply != c.delegatedDenial.replyID {
+		if c.delegatedDenial.replyID != "" && c.delegatedMainReplyID != "" && c.delegatedMainReplyID != c.delegatedDenial.replyID {
 			c.noteDelegatedProgress()
 		}
 	}
@@ -327,9 +337,14 @@ func (c *Conversation) observeDelegatedAssistantProgress(msg *transcript.Message
 		return
 	}
 	for _, b := range msg.Content.Blocks {
-		if b.Type == "tool_use" && (b.ID == "" || b.ID != c.delegatedDenial.toolUseID) {
-			c.noteDelegatedProgress()
-			return
+		if b.Type == "tool_use" {
+			if msg.ID != "" && msg.ID == c.delegatedDenial.replyID && c.delegatedDenial.toolUseID == "" {
+				continue
+			}
+			if b.ID == "" || b.ID != c.delegatedDenial.toolUseID {
+				c.noteDelegatedProgress()
+				return
+			}
 		}
 		if msg.ID == "" && (strings.TrimSpace(b.Text) != "" || strings.TrimSpace(b.Thinking) != "") {
 			c.noteDelegatedProgress()
@@ -374,12 +389,14 @@ func (m *Manager) markDelegatedDenialCleared(taskID, parentSession string, round
 	if m == nil || taskID == "" || clearSeq == 0 {
 		return
 	}
+	recorded := false
 	m.delegMu.Lock()
 	if ad := m.activeDelegations[taskID]; ad != nil && ad.round == round && ad.generation == generation {
 		ad.clearedDenialSeq = max(ad.clearedDenialSeq, clearSeq)
+		recorded = true
 	}
 	m.delegMu.Unlock()
-	if !asyncClear {
+	if !asyncClear && recorded {
 		return
 	}
 	m.runBg(func() {
@@ -389,14 +406,14 @@ func (m *Manager) markDelegatedDenialCleared(taskID, parentSession string, round
 
 func (m *Manager) clearProxyBlockedReason(taskID, parentSession string, round, generation int, clearSeq uint64) {
 	changed := false
-	_, _ = m.delegationsStore().Update(taskID, func(t *DelegationTask) error {
+	_, err := m.delegationsStore().Update(taskID, func(t *DelegationTask) error {
 		if !t.MatchesRound(round, generation) || (!t.IsActive() && t.ExecStatus != DelegationExecFailed) {
 			return nil
 		}
 		changed = t.clearBlocked(round, generation, clearSeq)
 		return nil
 	})
-	if changed {
+	if err == nil && changed {
 		m.refreshParentAgentTree(parentSession)
 	}
 }
@@ -411,22 +428,27 @@ func (m *Manager) recordProxyBlockedReasonAt(entry *proxyApprovalEntry, seq uint
 			return
 		}
 	}
-	msgCopy := uiMsg.Clone()
 	_, _ = m.delegationsStore().Update(entry.taskID, func(t *DelegationTask) error {
-		matchesCur := t.MatchesRound(entry.round, entry.generation)
-		if matchesCur && seq > 0 && t.blockedSeq > seq {
+		if !t.MatchesRound(entry.round, entry.generation) {
 			return nil
 		}
-		if matchesCur && (t.IsActive() || t.ExecStatus == DelegationExecFailed) {
-			if seq > 0 {
-				t.blockedSeq = seq
-			}
-			t.BlockedReason = modelReason
-			t.BlockedMsg = msgCopy
+		if !t.IsActive() && t.ExecStatus != DelegationExecFailed {
+			return nil
 		}
+		if t.ExecStatus == DelegationExecFailed && isQuotaFailureText(t.Error) {
+			return nil
+		}
+		if seq > 0 && t.blockedSeq > seq {
+			return nil
+		}
+		if seq > 0 {
+			t.blockedSeq = seq
+		}
+		t.BlockedReason = modelReason
+		t.BlockedMsg = uiMsg.Clone()
 		updateTaskRound(t, entry.round, entry.generation, func(r *DelegationRound) {
 			r.BlockedReason = modelReason
-			r.BlockedMsg = msgCopy
+			r.BlockedMsg = uiMsg.Clone()
 		})
 		return nil
 	})
@@ -446,11 +468,17 @@ func (m *Manager) tryAnswerProxyPrompt(parentConv *Conversation, requestID strin
 	}
 	var denialSeq uint64
 	_, callErr := entry.childConv.Call(func() (any, error) {
+		curRound, curGen := entry.childConv.currentDelegatedRound()
+		if entry.childConv.delegatedTaskID != entry.taskID || curRound != entry.round || curGen != entry.generation {
+			return nil, errNoPrompt
+		}
 		if err := entry.childConv.answer(entry.origReqID, reply); err != nil {
 			return nil, err
 		}
 		if reply.Kind == prompt.ReplyDeny {
-			denialSeq = entry.childConv.markDelegatedDenial(entry.origReqID, entry.prompt.ToolUseID)
+			if !entry.prompt.AsyncQuestion {
+				denialSeq = entry.childConv.markDelegatedDenial(entry.origReqID, entry.prompt.ToolUseID)
+			}
 		} else {
 			entry.childConv.noteDelegatedProgress()
 		}
@@ -467,7 +495,7 @@ func (m *Manager) tryAnswerProxyPrompt(parentConv *Conversation, requestID strin
 	// 子会话受理成功后从父会话全部持有者（Android 与 Windows）撤卡
 	m.deleteProxyEntry(requestID, entry)
 	m.refreshParentDelegatedPrompts(entry.parentSession)
-	if reply.Kind == prompt.ReplyDeny {
+	if reply.Kind == prompt.ReplyDeny && !entry.prompt.AsyncQuestion && denialSeq > 0 {
 		toolName := cmp.Or(entry.prompt.ToolName, "tool")
 		reason := fmt.Sprintf("user denied delegated child tool request (%s)", toolName)
 		uiMsg := locales.M("delegatedToolDenied", "tool", toolName)
@@ -497,6 +525,10 @@ func (m *Manager) tryElicitProxyPrompt(parentConv *Conversation, client int, req
 		denialSeq uint64
 	}
 	v, callErr := entry.childConv.Call(func() (any, error) {
+		curRound, curGen := entry.childConv.currentDelegatedRound()
+		if entry.childConv.delegatedTaskID != entry.taskID || curRound != entry.round || curGen != entry.generation {
+			return elicitRes{err: errNoPrompt}, nil
+		}
 		p, e := entry.childConv.elicit(client, entry.origReqID, action, values)
 		var seq uint64
 		if len(p) == 0 && e == nil {
@@ -527,7 +559,7 @@ func (m *Manager) tryElicitProxyPrompt(parentConv *Conversation, client int, req
 	m.deleteProxyEntry(requestID, entry)
 	m.refreshParentDelegatedPrompts(entry.parentSession)
 
-	if action == prompt.ElicitDecline || action == prompt.ElicitCancel {
+	if (action == prompt.ElicitDecline || action == prompt.ElicitCancel) && res.denialSeq > 0 {
 		srv := cmp.Or(entry.prompt.Server, "MCP")
 		m.recordProxyBlockedReasonAt(
 			entry,

@@ -133,7 +133,8 @@ func (c *Conversation) syncDelegatedPrompts() {
 	if c.delegatedTaskID == "" || c.mgr == nil {
 		return
 	}
-	c.mgr.syncChildPromptsToParent(c, c.delegatedTaskID, c.delegatedRound, c.delegatedGeneration, c.delegatedParentSession, slices.Clone(c.prompts))
+	round, gen := c.currentDelegatedRound()
+	c.mgr.syncChildPromptsToParent(c, c.delegatedTaskID, round, gen, c.delegatedParentSession, slices.Clone(c.prompts))
 }
 
 // dropAnsweredPrompts：别的客户端（或别的版本的核心）答了的确认。Claude Code 不通知没答的这边，这边看到那次工具调用有了结果

@@ -114,6 +114,8 @@ type Conversation struct {
 	delegatedTurnGen       int
 	delegatedProfile       *delegatedLaunchProfile
 	delegatedDenial        delegatedDenialState
+	delegatedMainReplyID   string                    // 主会话最近一条非子代理 assistant/stream 消息 ID（供委派拒绝推进比对，避免被子代理污染）
+	delegatedLastErr       string                    // 本轮最近一次真实终态/上游 API 错误原文（与渲染层通知解耦）
 	delegatedWaitingDrain  bool                      // 委派子会话主轮已完成但仍在等待嵌套后台子代理排水
 	exitingProcess         bool                      // closeProcess/onExit/handedAway 清理期间避免 turnFinished(interrupted) 与 DelegatedExited 竞态
 	closing                bool                      // sweep 判定 releasable 为真后置位，阻止回收空窗期内被复接拉起新进程

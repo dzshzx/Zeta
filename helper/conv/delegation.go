@@ -417,6 +417,7 @@ func (m *Manager) startDelegatedRound(
 		child.delegatedGeneration = generation
 		child.delegatedProfile = &profile
 		child.delegatedDenial = delegatedDenialState{}
+		child.delegatedLastErr = ""
 		child.delegatedWaitingDrain = false
 		child.sandbox = profile.sandbox
 		child.allow.user = false
@@ -713,7 +714,6 @@ func (m *Manager) checkDelegatedBackgroundDrain(c *Conversation) {
 		if c.delegatedTaskID == "" || !c.delegatedWaitingDrain || c.busy || c.activeBackgroundCount() > 0 {
 			return nil, nil
 		}
-		c.delegatedWaitingDrain = false
 		taskID = c.delegatedTaskID
 		round, gen = c.currentDelegatedRound()
 		answerText = c.delegatedLastAnswerText()
@@ -728,6 +728,14 @@ func (m *Manager) checkDelegatedBackgroundDrain(c *Conversation) {
 	needDrain := ad != nil && !ad.settled && ad.round == round && ad.generation == gen
 	m.delegMu.Unlock()
 	if needDrain {
+		c.do(func() {
+			if c.delegatedTaskID == taskID {
+				r, g := c.currentDelegatedRound()
+				if r == round && g == gen {
+					c.delegatedWaitingDrain = false
+				}
+			}
+		})
 		m.settleDelegatedRound(taskID, round, gen, DelegationExecCompleted, answerText, "", tokens)
 	}
 }
@@ -806,6 +814,7 @@ func (m *Manager) settleDelegatedRound(taskID string, round, generation int, exe
 		summary += "\n...(full output persisted at " + outPath + ")"
 	}
 	now := m.deps.now()
+	quotaErr := execStatus == DelegationExecFailed && isQuotaFailureText(errText)
 	updated, persistErr := store.Update(taskID, func(t *DelegationTask) error {
 		if !t.MatchesRound(round, generation) || !t.IsActive() {
 			return nil
@@ -830,7 +839,11 @@ func (m *Manager) settleDelegatedRound(taskID string, round, generation int, exe
 			r.Tokens = tokens
 			r.FinishedAt = now
 		})
-		t.clearBlocked(round, generation, clearedDenialSeq)
+		if quotaErr {
+			t.forceClearBlocked(round, generation)
+		} else {
+			t.clearBlocked(round, generation, clearedDenialSeq)
+		}
 		return nil
 	})
 	if persistErr != nil {
@@ -848,7 +861,11 @@ func (m *Manager) settleDelegatedRound(taskID string, round, generation int, exe
 		if tokens > 0 {
 			updated.Tokens = tokens
 		}
-		updated.clearBlocked(round, generation, clearedDenialSeq)
+		if quotaErr {
+			updated.forceClearBlocked(round, generation)
+		} else {
+			updated.clearBlocked(round, generation, clearedDenialSeq)
+		}
 		updated.FinishedAt = now
 	}
 	// 终态落盘后立即移除 activeDelegations（不留无回收出口的永久哨兵，同时通过消费 ad 避免 defer 二次加锁）
@@ -1048,23 +1065,37 @@ func applyDelegatedSpec(spec *Spec, task DelegationTask, busy bool, tasks int) {
 	spec.leaseCount = 1
 }
 
-func (c *Conversation) restoreDelegatedFromTask(task DelegationTask, busy bool, tasks int) {
+func (c *Conversation) restoreDelegatedFromTask(task DelegationTask, busy bool, tasks int) bool {
 	var spec Spec
 	applyDelegatedSpec(&spec, task, busy, tasks)
+	sameRound := c.delegatedTaskID == task.TaskID &&
+		c.delegatedRound == task.CurrentRound &&
+		c.delegatedGeneration == task.Generation
 	c.delegatedTaskID = spec.delegatedTaskID
 	c.delegatedParentSession = spec.delegatedParentSession
 	c.delegatedRound = spec.delegatedRound
 	c.delegatedGeneration = spec.delegatedGeneration
-	if busy {
-		c.delegatedTurnRound = spec.delegatedTurnRound
-		c.delegatedTurnGen = spec.delegatedTurnGen
-	}
-	c.delegatedWaitingDrain = spec.delegatedWaitingDrain
-	if spec.delegatedDenial.active {
-		c.delegatedDenial.active = true
-		c.delegatedDenial.seq = max(c.delegatedDenial.seq, spec.delegatedDenial.seq)
+	if !sameRound {
+		if busy {
+			c.delegatedTurnRound = spec.delegatedTurnRound
+			c.delegatedTurnGen = spec.delegatedTurnGen
+		}
+		c.delegatedWaitingDrain = spec.delegatedWaitingDrain
+		c.delegatedDenial = spec.delegatedDenial
+	} else {
+		if c.busy && c.delegatedTurnRound == 0 {
+			c.delegatedTurnRound = spec.delegatedRound
+			c.delegatedTurnGen = spec.delegatedGeneration
+		}
+		if !c.busy && c.activeBackgroundCount() > 0 {
+			c.delegatedWaitingDrain = true
+		}
+		if spec.delegatedDenial.active && c.delegatedDenial.seq == 0 {
+			c.delegatedDenial = spec.delegatedDenial
+		}
 	}
 	c.leaseCount = max(c.leaseCount, spec.leaseCount)
+	return !c.busy && c.delegatedWaitingDrain && c.activeBackgroundCount() == 0
 }
 
 func (c *Conversation) currentDelegatedRound() (int, int) {
@@ -1159,11 +1190,18 @@ func (m *Manager) adoptDelegatedTasks(hosted []Hosted) {
 
 		_, _ = m.registerActiveDelegation(task.TaskID, task.ParentSession, c, task.CurrentRound, task.Generation, remaining, false)
 
-		_, _ = c.Call(func() (any, error) {
-			c.restoreDelegatedFromTask(task, h.Busy, h.Tasks)
+		latestTask := task
+		if cur, ok := m.delegationsStore().Get(task.TaskID); ok && cur.MatchesRound(task.CurrentRound, task.Generation) && cur.IsActive() {
+			latestTask = cur
+		}
+		v, _ := c.Call(func() (any, error) {
+			needDrain := c.restoreDelegatedFromTask(latestTask, h.Busy, h.Tasks)
 			c.syncDelegatedPrompts()
-			return nil, nil
+			return needDrain, nil
 		})
+		if v == true {
+			m.runBg(func() { m.checkDelegatedBackgroundDrain(c) })
+		}
 	}
 }
 
@@ -1180,35 +1218,6 @@ func (c *Conversation) delegatedLastAnswerText() string {
 		}
 	}
 	return strings.TrimSpace(c.turnPreview)
-}
-
-// delegatedLastErrorText 在失败轮次收尾时优先提取末尾出错提示原文（result / api_error），
-// 避免同轮较早的助手发言或兜底 noticeTurnAbnormal 掩盖真实终态错误。
-func (c *Conversation) delegatedLastErrorText() string {
-	var specific, fallback string
-	for i := len(c.r.Items) - 1; i >= 0; i-- {
-		it := c.r.Items[i]
-		if it.Kind == transcript.KindUser || it.Kind == transcript.KindAnswer || it.Kind == transcript.KindWork {
-			break
-		}
-		if it.Kind != transcript.KindNotice || !it.Error {
-			continue
-		}
-		txt := noticePreviewSource(it)
-		if txt == "" {
-			continue
-		}
-		if it.Code == "" {
-			return txt
-		}
-		if it.Code != "noticeTurnAbnormal" && specific == "" {
-			specific = txt
-		}
-		if fallback == "" {
-			fallback = txt
-		}
-	}
-	return cmp.Or(specific, fallback)
 }
 
 func (m *Manager) refreshParentAgentTree(parentSession string) {

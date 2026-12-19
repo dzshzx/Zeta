@@ -181,6 +181,10 @@ func (c *Conversation) handle(p *process, e event, lf host.LifecycleFrame, line 
 		if fromSubagent {
 			return false
 		}
+		if e.Event.Type == "message_start" && e.Event.Message != nil && e.Event.Message.ID != "" {
+			c.delegatedMainReplyID = e.Event.Message.ID
+		}
+		c.delegatedLastErr = ""
 		c.observeDelegatedStreamProgress(e.Event)
 		c.r.ApplyStream(*e.Event, c.deps.now())
 		return true
@@ -192,6 +196,10 @@ func (c *Conversation) handle(p *process, e event, lf host.LifecycleFrame, line 
 		if fromSubagent {
 			return false
 		}
+		if e.Message.ID != "" {
+			c.delegatedMainReplyID = e.Message.ID
+		}
+		c.delegatedLastErr = ""
 		c.observeDelegatedAssistantProgress(e.Message)
 		c.r.ApplyAssistantAt(*e.Message, false, c.deps.now())
 		c.swarm.observeAssistant(e.Message)
@@ -361,7 +369,11 @@ func (c *Conversation) handleSystem(p *process, e event, lf host.LifecycleFrame,
 	case "api_error":
 		c.status = locales.Msg{}
 		c.noteDelegatedProgress()
-		c.addErrorNotice(apiErrorNotice(e))
+		msg, raw := apiErrorNotice(e)
+		if c.delegatedTaskID != "" {
+			c.delegatedLastErr = cmp.Or(strings.TrimSpace(raw), strings.TrimSpace(msg.In("en")))
+		}
+		c.addErrorNotice(msg, raw)
 		return true
 	case "permission_denied":
 		c.r.AddNoticeMsg(permissionDeniedMsg(e), true)
@@ -940,7 +952,16 @@ func (c *Conversation) recallAllUnopened() {
 
 // addFailure 加一轮出错结束时的提示：result 的文字，没有就把 errors 连起来（都是 Claude Code 的原文），都没有就报 subtype。
 func (c *Conversation) addFailure(e event) {
-	c.addErrorNotice(locales.M("noticeTurnAbnormal", "subtype", e.Subtype), failureText(e))
+	raw := failureText(e)
+	m := locales.M("noticeTurnAbnormal", "subtype", e.Subtype)
+	if c.delegatedTaskID != "" {
+		if ft := strings.TrimSpace(raw); ft != "" {
+			c.delegatedLastErr = ft
+		} else if c.delegatedLastErr == "" {
+			c.delegatedLastErr = strings.TrimSpace(m.In("en"))
+		}
+	}
+	c.addErrorNotice(m, raw)
 }
 
 // failureText 是一轮出错结束时 Claude Code 给的原文：result 的文字，没有就把 errors 连起来；都没有时为空。
@@ -986,6 +1007,7 @@ type turnMsg struct {
 func (c *Conversation) startTurn() {
 	c.turnActive = true
 	c.turnStartedAt = c.deps.now()
+	c.delegatedLastErr = ""
 	if !c.def().Caps().ExternalTiming {
 		c.usage.MarkRequestStart(c.turnStartedAt)
 	}
@@ -1097,9 +1119,11 @@ func (c *Conversation) turnFinished(outcome string) {
 	}
 	if c.delegatedTaskID != "" && !c.exitingProcess && c.mgr != nil {
 		round, gen := c.currentDelegatedRound()
+		lastErr := c.delegatedLastErr
+		c.delegatedLastErr = ""
 		var text string
 		if outcome == outcomeFailed {
-			text = cmp.Or(c.delegatedLastErrorText(), c.delegatedLastAnswerText())
+			text = cmp.Or(lastErr, strings.TrimSpace(c.turnPreview), c.delegatedLastAnswerText())
 		} else {
 			text = c.delegatedLastAnswerText()
 		}

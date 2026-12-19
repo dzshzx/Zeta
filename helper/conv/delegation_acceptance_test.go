@@ -1264,6 +1264,8 @@ func TestDelegationBlockedReasonSplitsModelDiagnosticAndUILocales(t *testing.T) 
 	)
 	if latest, ok := m.delegationsStore().Get(taskTool.TaskID); !ok || latest.BlockedReason != "" || latest.BlockedMsg != nil {
 		t.Fatalf("迟到的第 1 轮 recordProxyBlockedReason 不得污染第 2 轮顶层字段: %+v", latest)
+	} else if len(latest.Rounds) > 0 && latest.Rounds[0].BlockedReason == "stale round 1 block" {
+		t.Fatalf("迟到的第 1 轮 recordProxyBlockedReason 不得覆盖第 1 轮历史记录: %+v", latest.Rounds[0])
 	}
 
 	// 2. MCP 表单被拒绝：验证 delegatedElicitationDeclined 种类码
@@ -1424,6 +1426,9 @@ func TestDelegationFailurePrecedenceAfterDenialProgressAndQuota(t *testing.T) {
 	if doneQuota.Error != "429 rate limit exceeded" {
 		t.Fatalf("命中额度错误时 Error 应为 429 原文，实际=%q", doneQuota.Error)
 	}
+	if doneQuota.BlockedReason != "" || doneQuota.BlockedMsg != nil || (len(doneQuota.Rounds) > 0 && (doneQuota.Rounds[0].BlockedReason != "" || doneQuota.Rounds[0].BlockedMsg != nil)) {
+		t.Fatalf("命中额度终态错误时台账与轮次应同步清除旧拒绝原因，实际=%+v", doneQuota)
+	}
 	snap2 := delegatedAgentTreeSnapshotFromStore(m.delegationsStore(), parentSid, false)
 	node2 := findNode(snap2, taskQuota.TaskID)
 	if node2.Failure == nil || node2.Failure.Kind != "quota" || node2.Failure.Msg != nil || node2.Failure.Text != "429 rate limit exceeded" {
@@ -1439,17 +1444,20 @@ func TestDelegationFailurePrecedenceAfterDenialProgressAndQuota(t *testing.T) {
 		t.Fatalf("命中额度错误应产生 quota 告警，实际=%+v", snap2.Alerts)
 	}
 
-	// 3. 拒绝审批后仅收到被拒绝工具自身的 tool_result 与 permission_denied 随即报错退出：
-	//    属于真正的拒绝导致失败，仍应保留本地化拒绝原因（且用户反馈里的 429 不得误判为 quota）。
+	// 3. 拒绝审批后仅收到被拒绝工具自身的 tool_result、含 429 的 permission_denied 与嵌套子代理插话，随后以空正文 result 失败：
+	//    属于真正的拒绝导致失败，仍应保留本地化拒绝原因（且反馈/permission_denied 里的 429 不得误判为 quota）。
 	taskDeniedOnly, link3 := startTask("验证仅被拒后失败保留拒绝原因")
 	link3.emit(host.Line{N: 1, Data: []byte(`{"type":"system","subtype":"init","session_id":"child-deny-only"}`)})
-	link3.emit(host.Line{N: 2, Data: []byte(`{"type":"control_request","request_id":"req-deny-only","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"tu-deny-only","input":{"command":"rm -rf /tmp/429"}}}`)})
+	link3.emit(host.Line{N: 2, Data: []byte(`{"type":"assistant","session_id":"child-deny-only","message":{"id":"dm1","role":"assistant","content":[{"type":"tool_use","id":"tu-deny-only","name":"Bash","input":{"command":"rm -rf /tmp/429"}}]}}`)})
+	link3.emit(host.Line{N: 3, Data: []byte(`{"type":"control_request","request_id":"req-deny-only","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"tu-deny-only","input":{"command":"rm -rf /tmp/429"}}}`)})
 	if handled, err := m.tryAnswerProxyPrompt(parentConv, waitDelegatedProxyID(t, m, parentSid, taskDeniedOnly.TaskID), prompt.Reply{Kind: prompt.ReplyDeny, Feedback: "禁止删除 429 目录"}); !handled || err != nil {
 		t.Fatalf("拒绝审批失败: handled=%v err=%v", handled, err)
 	}
-	link3.emit(host.Line{N: 3, Data: []byte(`{"type":"user","session_id":"child-deny-only","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu-deny-only","is_error":true,"content":"User denied"}]}}`)})
-	link3.emit(host.Line{N: 4, Data: []byte(`{"type":"system","subtype":"permission_denied","tool_name":"Bash","denial_reason":"禁止删除 429 目录"}`)})
-	link3.emit(host.Line{N: 5, Data: []byte(`{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"child-deny-only","result":"permission denied"}`)})
+	link3.emit(host.Line{N: 4, Data: []byte(`{"type":"user","session_id":"child-deny-only","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu-deny-only","is_error":true,"content":"User denied"}]}}`)})
+	link3.emit(host.Line{N: 5, Data: []byte(`{"type":"assistant","parent_tool_use_id":"sub-parent-1","session_id":"child-deny-only","message":{"id":"sub-m1","role":"assistant","content":[{"type":"text","text":"subagent noise"}]}}`)})
+	link3.emit(host.Line{N: 6, Data: []byte(`{"type":"stream_event","session_id":"child-deny-only","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"tail"}}}`)})
+	link3.emit(host.Line{N: 7, Data: []byte(`{"type":"system","subtype":"permission_denied","tool_name":"Bash","denial_reason":"禁止删除 429 目录"}`)})
+	link3.emit(host.Line{N: 8, Data: []byte(`{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"child-deny-only"}`)})
 
 	waitForDelegation(t, m, taskDeniedOnly.TaskID, func(d DelegationTask) bool {
 		return d.ExecStatus == DelegationExecFailed && d.DeliveryStatus != DelegationDeliveryPending
@@ -1502,7 +1510,42 @@ func TestDelegationFailurePrecedenceAfterDenialProgressAndQuota(t *testing.T) {
 		t.Fatalf("第二次拒绝应覆盖第一次拒绝原因，实际=%+v", node5.Failure)
 	}
 
-	// 6. 旧盘持久化任务（无 BlockedMsg、同时存在旧 BlockedReason 与 429 Error）：仍须按 quota 归类
+	// 6. 拒绝后遇到仅带 rate_limits.resets_at 的 api_error 与空 result：须按英文限流提示识别为 quota
+	taskRateHint, link6 := startTask("验证结构化限流 api_error 识别为 quota")
+	link6.emit(host.Line{N: 1, Data: []byte(`{"type":"system","subtype":"init","session_id":"child-rate-hint"}`)})
+	link6.emit(host.Line{N: 2, Data: []byte(`{"type":"control_request","request_id":"req-rh-1","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"tu-rh-1","input":{"command":"ls"}}}`)})
+	if handled, err := m.tryAnswerProxyPrompt(parentConv, waitDelegatedProxyID(t, m, parentSid, taskRateHint.TaskID), prompt.Reply{Kind: prompt.ReplyDeny, Feedback: "别跑命令"}); !handled || err != nil {
+		t.Fatalf("拒绝审批失败: handled=%v err=%v", handled, err)
+	}
+	link6.emit(host.Line{N: 3, Data: []byte(`{"type":"system","subtype":"api_error","rate_limits":{"resets_at":"21:00"}}`)})
+	link6.emit(host.Line{N: 4, Data: []byte(`{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"child-rate-hint"}`)})
+	doneRateHint := waitForDelegation(t, m, taskRateHint.TaskID, func(d DelegationTask) bool {
+		return d.ExecStatus == DelegationExecFailed && d.DeliveryStatus != DelegationDeliveryPending
+	})
+	if doneRateHint.BlockedReason != "" || doneRateHint.BlockedMsg != nil {
+		t.Fatalf("结构化限流 api_error 后应清除旧拒绝原因，实际=%+v", doneRateHint)
+	}
+	snap6 := delegatedAgentTreeSnapshotFromStore(m.delegationsStore(), parentSid, false)
+	node6 := findNode(snap6, taskRateHint.TaskID)
+	if node6.Failure == nil || node6.Failure.Kind != "quota" {
+		t.Fatalf("仅带 rate_limits.resets_at 的 api_error 应归类为 quota，实际=%+v", node6.Failure)
+	}
+
+	// 7. 异步提问拒答不得误记为阻塞性工具拒绝
+	taskAsyncQ, link7 := startTask("验证异步提问拒答不记阻塞拒绝")
+	link7.emit(host.Line{N: 1, Data: []byte(`{"type":"control_request","request_id":"req-aq-1","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","async_question":true,"input":{"questions":[{"question":"选哪个","answer_key":"k1"}]}}}`)})
+	if handled, err := m.tryAnswerProxyPrompt(parentConv, waitDelegatedProxyID(t, m, parentSid, taskAsyncQ.TaskID), prompt.Reply{Kind: prompt.ReplyDeny}); !handled || err != nil {
+		t.Fatalf("跳过异步提问失败: handled=%v err=%v", handled, err)
+	}
+	link7.emit(host.Exit{Code: 1, Stderr: "child crashed"})
+	doneAsyncQ := waitForDelegation(t, m, taskAsyncQ.TaskID, func(d DelegationTask) bool {
+		return d.ExecStatus == DelegationExecFailed && d.DeliveryStatus != DelegationDeliveryPending
+	})
+	if doneAsyncQ.BlockedReason != "" || doneAsyncQ.BlockedMsg != nil {
+		t.Fatalf("异步提问拒答不得写入 BlockedReason/BlockedMsg，实际=%+v", doneAsyncQ)
+	}
+
+	// 8. 旧盘持久化任务（无 BlockedMsg、同时存在旧 BlockedReason 与 429 Error）：仍须按 quota 归类
 	legacyTask := DelegationTask{
 		ExecStatus:    DelegationExecFailed,
 		BlockedReason: "user denied delegated child tool request (Bash)",
