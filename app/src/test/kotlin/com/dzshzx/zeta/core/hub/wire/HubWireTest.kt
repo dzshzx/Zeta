@@ -387,7 +387,8 @@ class HubWireTest {
         assertEquals(8L, deltaWire.seq)
 
         val modelsWire = decodeStrict(ModelChoicesWire.serializer(), "claudecfg_models.json")
-        val models = HubConfigDecoder.decodeModels(parseFixture("claudecfg_models.json"))
+        val models =
+            HubConfigDecoder.decodeModelsReply(parseFixture("claudecfg_models.json")).choices
         assertEquals("high", modelsWire.orchestratorModels?.single()?.defaultEffort)
         assertEquals("high", models.orchestratorModels.single().defaultEffort)
         assertEquals(listOf("default" to "标准", "priority" to "Fast"), models.speeds)
@@ -450,7 +451,7 @@ class HubWireTest {
         assertEquals(1, harnessesWire.harnesses?.size)
         val agy = harnesses.single()
         assertEquals("agy", agy.name)
-        assertTrue(agy.caps.effortStandalone)
+        assertEquals(true, harnessesWire.harnesses?.single()?.caps?.effortStandalone)
         assertTrue(agy.caps.autoCompactLimit)
         assertEquals("/effort", agy.effortCommand)
         assertEquals(listOf("asks-for-review"), agy.artifactReviewPolicies.map { it.value })
