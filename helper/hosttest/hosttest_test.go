@@ -19,15 +19,14 @@ import (
 
 var (
 	helperOnce     sync.Once
-	helperTmpDir   string
 	helperBin      string
 	helperBuildErr error
 )
 
 func TestMain(m *testing.M) {
 	code := m.Run()
-	if helperTmpDir != "" {
-		_ = os.RemoveAll(helperTmpDir)
+	if helperBin != "" {
+		_ = os.RemoveAll(filepath.Dir(helperBin))
 	}
 	os.Exit(code)
 }
@@ -40,14 +39,30 @@ func ensureHelperBin(t testing.TB) string {
 		t.Skip("编译真实 zeta-helper 的端到端测试仅在全量检查执行")
 	}
 	helperOnce.Do(func() {
-		// helper/ 不可依赖 client/testinput，直接遍历本模块内的源码目录与 go.mod/go.sum 供 go test 缓存登记输入。
+		// check_main_deps 禁止 helper/ 依赖 client/testinput，直接遍历 helper/ 构建输入目录与仓根 go.mod/go.sum 登记缓存。
 		for _, meta := range []string{filepath.Join("..", "..", "go.mod"), filepath.Join("..", "..", "go.sum")} {
 			if _, err := os.Stat(meta); err != nil {
 				helperBuildErr = err
 				return
 			}
 		}
-		if err := filepath.WalkDir(".."+string(filepath.Separator), func(_ string, _ fs.DirEntry, err error) error { return err }); err != nil {
+		if err := filepath.WalkDir(".."+string(filepath.Separator), func(path string, d fs.DirEntry, err error) error {
+			if err != nil || !d.IsDir() {
+				return err
+			}
+			rel, relErr := filepath.Rel("..", path)
+			if relErr != nil {
+				return relErr
+			}
+			if rel == "." {
+				return nil
+			}
+			name := d.Name()
+			if name == "testdata" || strings.HasPrefix(name, ".") || rel == "tests" || rel == "hosttest" {
+				return filepath.SkipDir
+			}
+			return nil
+		}); err != nil {
 			helperBuildErr = err
 			return
 		}
@@ -56,10 +71,10 @@ func ensureHelperBin(t testing.TB) string {
 			helperBuildErr = err
 			return
 		}
-		helperTmpDir = tmp
 		bin := filepath.Join(tmp, "zeta-helper")
 		cmd := exec.Command("go", "build", "-o", bin, "..")
 		if out, err := cmd.CombinedOutput(); err != nil {
+			_ = os.RemoveAll(tmp)
 			helperBuildErr = fmt.Errorf("build zeta-helper failed: %w\n%s", err, out)
 			return
 		}
@@ -196,7 +211,7 @@ func TestSessionStartReleasesHostedProcess(t *testing.T) {
 
 	// 模拟终端 claude --resume 触发 SessionStart hook
 	hookInput, _ := json.Marshal(map[string]string{"session_id": sid, "source": "resume"})
-	cmd := exec.Command(ensureHelperBin(t), "session-start")
+	cmd := exec.Command(mgr.HelperBin, "session-start")
 	cmd.Env = append(os.Environ(), "HOME="+home, "ZETA_NAME=zeta")
 	cmd.Stdin = bytes.NewReader(hookInput)
 	if out, err := cmd.CombinedOutput(); err != nil {
