@@ -477,15 +477,43 @@ class HubWatchedExtrasRefreshTest {
 
         bridge.conversations.detachBackend(conv.backend)
         assertFalse("解绑后应同步清理活跃详情订阅状态", bridge.conversations.isConversationWatched(conv))
+        // 解绑后退订不应向当前前台误发无 conv_id 的 watch(off) RPC
+        bridge.conversations.watchTaskOutput(conv, "t1", watching = false)
+        bridge.conversations.watchSubagent(conv, "sub-1", watching = false)
+        settle()
+        assertEquals("解绑后退订不应向中枢发送无归属的 watch RPC", 0, transport.calls("watch").size)
+
         // 重新绑定同一对话后，旧订阅集合已清空，不应再按旧 ID 拉取
         openSession(conv, sessionId = "sid-fg", title = "前台")
         settle()
+        assertEquals(FG, bridge.convIdOf(conv))
         transport.clearCalls()
 
         pushChat(FG, taskOutputRev = 1L, subagentRev = 1L)
         settle()
         assertEquals("解绑后已清空该对话的任务输出订阅集合", 0, taskOutputCalls())
         assertEquals("解绑后已清空该对话的子代理订阅集合", 0, transport.calls("subagent").size)
+    }
+
+    @Test
+    fun rebindingConversationToDifferentConvIdClearsPreviousDetailWatches() {
+        val conv = conversations.current
+        bridge.conversations.watchSubagent(conv, "sub-1", watching = true)
+        settle()
+        transport.clearCalls()
+
+        // 同一 Conversation 重新 open 拿到不同 conv_id=BG 时，应清掉原 FG 下的任务/子代理订阅
+        transport.onCall("open") { buildJsonObject { put("conv_id", BG) } }
+        openSession(conv, sessionId = "sid-bg", title = "后台")
+        settle()
+        assertEquals(BG, bridge.convIdOf(conv))
+        assertFalse("改绑到新 conv_id 后应清空旧的详情订阅状态", bridge.conversations.isConversationWatched(conv))
+        transport.clearCalls()
+
+        pushChat(BG, taskOutputRev = 1L, subagentRev = 1L)
+        settle()
+        assertEquals("改绑新 conv_id 后不应再拉取原 conv_id 的任务输出", 0, taskOutputCalls())
+        assertEquals("改绑新 conv_id 后不应再拉取原 conv_id 的子代理", 0, transport.calls("subagent").size)
     }
 
     private fun openSession(conv: Conversation, sessionId: String, title: String) {

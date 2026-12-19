@@ -781,20 +781,37 @@ internal constructor(
     fun stopTask(conversation: Conversation, taskId: String) =
         submitChatRpc(conversation, "stoptask", buildJsonObject { put("task", taskId) })
 
-    fun watchTaskOutput(conversation: Conversation, taskId: String, watching: Boolean) {
-        taskOutputRefresher.setWatched(conversation, taskId, watching)
-        updateDetailWatch(conversation, "task:$taskId", watching)
-        submitWatch(conversation, "output", watching, taskId) { client ->
-            fetchTaskOutput(client, conversation, taskId)
+    fun watchTaskOutput(conversation: Conversation, taskId: String, watching: Boolean) =
+        watchSetItem(conversation, taskOutputRefresher, "task", "output", taskId, watching) {
+            fetchTaskOutput(it, conversation, taskId)
         }
-    }
 
-    fun watchSubagent(conversation: Conversation, toolUseId: String, watching: Boolean) {
-        subagentRefresher.setWatched(conversation, toolUseId, watching)
-        updateDetailWatch(conversation, "subagent:$toolUseId", watching)
-        submitWatch(conversation, "subagent", watching, toolUseId) { client ->
-            fetchSubagent(client, conversation, toolUseId)
+    fun watchSubagent(conversation: Conversation, toolUseId: String, watching: Boolean) =
+        watchSetItem(conversation, subagentRefresher, "subagent", "subagent", toolUseId, watching) {
+            fetchSubagent(it, conversation, toolUseId)
         }
+
+    private fun watchSetItem(
+        conversation: Conversation,
+        refresher: WatchedSetRefresher,
+        detailPrefix: String,
+        kind: String,
+        id: String,
+        watching: Boolean,
+        fetch: (HubTransport) -> Unit,
+    ) {
+        var released = false
+        var bound = false
+        synchronized(mapLock) {
+            refresher.setWatched(conversation, id, watching)
+            released = updateDetailWatchLocked(conversation, "$detailPrefix:$id", watching)
+            bound = idByConv.containsKey(conversation)
+        }
+        if (released) {
+            conversations?.onWatchOrOverlayReleased(conversation)
+        }
+        if (!watching && !bound) return
+        submitWatch(conversation, kind, watching, id, fetch)
     }
 
     private fun submitWatch(
@@ -805,6 +822,7 @@ internal constructor(
         fetch: (HubTransport) -> Unit,
     ) =
         submitConvWrite(conversation) { client ->
+            if (!on && optionalConvId(conversation) == null) return@submitConvWrite
             sendWatch(client, conversation, kind, on, id)
             if (on) fetch(client)
         }
@@ -833,56 +851,97 @@ internal constructor(
         private val perItem: Boolean = false,
         private val fetch: (HubTransport, Conversation, String) -> Unit,
     ) {
-        @Volatile private var target: Conversation? = null
-        @Volatile private var selected: String = ""
+        private val lock = Any()
+        private var target: Conversation? = null
+        private var selected: String = ""
         private val refreshPending = AtomicBoolean(false)
+
+        private fun isWatchedLocked(conversation: Conversation, watchId: String): Boolean =
+            target === conversation && (watchId.isEmpty() || selected == watchId)
 
         fun watch(conversation: Conversation, on: Boolean, id: String) {
             val watchId = if (perItem) id else ""
-            val watched = { target === conversation && (watchId.isEmpty() || selected == watchId) }
-            updateDetailWatch(conversation, "$kind:$watchId", on)
+            var released = false
+            var bound = false
+            synchronized(mapLock) {
+                released = updateDetailWatchLocked(conversation, "$kind:$watchId", on)
+                synchronized(lock) {
+                    if (on) {
+                        target = conversation
+                        selected = id
+                    } else if (isWatchedLocked(conversation, watchId)) {
+                        target = null
+                        selected = ""
+                    }
+                }
+                bound = idByConv.containsKey(conversation)
+            }
+            if (released) {
+                conversations?.onWatchOrOverlayReleased(conversation)
+            }
             if (on) {
-                target = conversation
-                selected = id
                 submitWatch(conversation, kind, true, watchId) {
-                    if (watched()) fetch(it, conversation, selected)
+                    val snap =
+                        synchronized(lock) {
+                            if (isWatchedLocked(conversation, watchId)) selected else null
+                        }
+                    if (snap != null) fetch(it, conversation, snap)
                 }
                 return
             }
-            if (watched()) clearIf { it === conversation }
+            if (!bound) return
             submitConvWrite(conversation) { client ->
-                if (!watched()) sendWatch(client, conversation, kind, false, watchId)
+                val stillWatched = synchronized(lock) { isWatchedLocked(conversation, watchId) }
+                if (!stillWatched && optionalConvId(conversation) != null) {
+                    sendWatch(client, conversation, kind, false, watchId)
+                }
             }
         }
 
         fun select(conversation: Conversation, id: String) {
-            if (target === conversation) selected = id
+            synchronized(lock) {
+                if (target === conversation) selected = id
+            }
             submitConvWrite(conversation) { client -> fetch(client, conversation, id) }
         }
 
         fun clear(conversation: Conversation) {
-            if (target === conversation) {
-                target = null
-                selected = ""
+            synchronized(lock) {
+                if (target === conversation) {
+                    target = null
+                    selected = ""
+                }
             }
         }
 
         fun clearIf(predicate: (Conversation) -> Boolean) {
-            if (target?.let(predicate) == true) {
-                target = null
-                selected = ""
+            synchronized(lock) {
+                if (target?.let(predicate) == true) {
+                    target = null
+                    selected = ""
+                }
             }
         }
 
         fun refresh(client: HubTransport, conversation: Conversation) {
-            if (target !== conversation || runtime.closed.get()) return
+            if (runtime.closed.get()) return
+            if (synchronized(lock) { target !== conversation }) return
             if (!refreshPending.compareAndSet(false, true)) return
+            val lane = boundLaneFor(conversation)
+            if (lane == null) {
+                refreshPending.set(false)
+                return
+            }
             val queued =
-                runtime.executeTracked(laneFor(conversation)) {
+                runtime.executeTracked(lane) {
                     refreshPending.set(false)
                     if (runtime.closed.get()) return@executeTracked
-                    val now = target ?: return@executeTracked
-                    if (now === conversations?.current) fetch(client, now, selected)
+                    val snap =
+                        synchronized(lock) { target?.let { it to selected } }
+                            ?: return@executeTracked
+                    if (snap.first === conversations?.current) {
+                        fetch(client, snap.first, snap.second)
+                    }
                 }
             if (!queued) refreshPending.set(false)
         }
@@ -934,25 +993,22 @@ internal constructor(
         }
     }
 
-    private fun updateDetailWatch(conversation: Conversation, key: String, on: Boolean) {
-        val released =
-            synchronized(mapLock) {
-                if (on) {
-                    activeDetailWatchers.getOrPut(conversation) { HashSet() }.add(key)
-                    false
-                } else {
-                    val set = activeDetailWatchers[conversation]
-                    if (set != null) {
-                        set.remove(key)
-                        if (set.isEmpty()) activeDetailWatchers.remove(conversation)
-                    }
-                    (watchLiveCounts[conversation] ?: 0) == 0 &&
-                        activeDetailWatchers[conversation].isNullOrEmpty()
-                }
-            }
-        if (released) {
-            conversations?.onWatchOrOverlayReleased(conversation)
+    private fun updateDetailWatchLocked(
+        conversation: Conversation,
+        key: String,
+        on: Boolean,
+    ): Boolean {
+        if (on) {
+            activeDetailWatchers.getOrPut(conversation) { HashSet() }.add(key)
+            return false
         }
+        val set = activeDetailWatchers[conversation]
+        if (set != null) {
+            set.remove(key)
+            if (set.isEmpty()) activeDetailWatchers.remove(conversation)
+        }
+        return (watchLiveCounts[conversation] ?: 0) == 0 &&
+            activeDetailWatchers[conversation].isNullOrEmpty()
     }
 
     /** 报告 [conversation] 当前是否正在被悬浮/助理实时观看或处于活跃详情页订阅中。 */
@@ -1444,7 +1500,8 @@ internal constructor(
         }
 
         private fun dispatch(target: Conversation, state: WatchedSetState) {
-            val queued = runtime.executeTracked(laneFor(target)) { runOnce(target, state) }
+            val lane = boundLaneFor(target)
+            val queued = lane != null && runtime.executeTracked(lane) { runOnce(target, state) }
             if (!queued) {
                 synchronized(lock) {
                     state.running = false
@@ -1842,6 +1899,7 @@ internal constructor(
         val prevId = idByConv.put(conversation, convId)
         if (prevId != null && prevId != convId) {
             convById.remove(prevId, conversation)
+            clearDetailWatches(conversation)
         }
         val prevConv = convById.put(convId, conversation)
         if (prevConv != null && prevConv !== conversation) {
@@ -1886,6 +1944,15 @@ internal constructor(
 
     private fun laneFor(conversation: Conversation): HubBridgeRuntime.SerialLane =
         synchronized(mapLock) { convWriteLanes.getOrPut(conversation) { runtime.newLane() } }
+
+    private fun boundLaneFor(conversation: Conversation): HubBridgeRuntime.SerialLane? =
+        synchronized(mapLock) {
+            if (idByConv.containsKey(conversation)) {
+                convWriteLanes.getOrPut(conversation) { runtime.newLane() }
+            } else {
+                null
+            }
+        }
 
     private fun submitChatRpc(
         conversation: Conversation,
