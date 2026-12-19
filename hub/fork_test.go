@@ -99,9 +99,7 @@ func newGatedForkFixture(t *testing.T) *gatedForkFixture {
 func (fx *gatedForkFixture) handleCall(l *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
 	switch c.Method {
 	case "conv.open":
-		for _, line := range hubtest.RecordedOpen("open", c) {
-			l.Push(line)
-		}
+		l.PushAll(hubtest.OpenEmpty(c))
 	case "conv.fork":
 		fx.mu.Lock()
 		entered, release, err := fx.forkEntered, fx.releaseFork, fx.forkErr

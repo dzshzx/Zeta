@@ -571,7 +571,7 @@ func TestOpenUnknownHarnessDoesNotForceClaude(t *testing.T) {
 				_, hasKey := c.Params["harness"]
 				hasHarnessKey = append(hasHarnessKey, hasKey)
 				openedHarness = append(openedHarness, c.Str("harness"))
-				pushAll(l, hubtest.RecordedOpen("open", c))
+				l.PushAll(hubtest.OpenEmpty(c))
 			}
 			return nil, nil
 		})
@@ -598,7 +598,7 @@ func TestOpsWorkOnBeyondLimitSearchHits(t *testing.T) {
 		l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
 			if c.Method == "conv.open" {
 				openHarnesses = append(openHarnesses, c.Str("harness"))
-				pushAll(l, hubtest.RecordedOpen("open", c))
+				l.PushAll(hubtest.OpenEmpty(c))
 			}
 			return nil, nil
 		})
@@ -666,7 +666,7 @@ func TestOpenBackgroundUnknownHarnessDoesNotForceDefault(t *testing.T) {
 		l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
 			if c.Method == "conv.open" {
 				opened = append(opened, c.Params)
-				pushAll(l, hubtest.RecordedOpen("open", c))
+				l.PushAll(hubtest.OpenEmpty(c))
 			}
 			return nil, nil
 		})

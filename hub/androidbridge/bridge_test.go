@@ -997,9 +997,7 @@ func (g *seqOrderGate) handleCall(l *hubtest.ChatLink, c hubtest.Call) (json.Raw
 		if rel != nil {
 			<-rel
 		}
-		for _, line := range hubtest.RecordedOpen("open", c) {
-			l.Push(line)
-		}
+		l.PushAll(hubtest.OpenEmpty(c))
 	case "conv.send":
 		select {
 		case g.sendSeen <- struct{}{}:

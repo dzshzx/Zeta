@@ -42,7 +42,7 @@ func newChatFixture(t *testing.T) *chatFixture {
 		l.Connect()
 		l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
 			if c.Method == "conv.open" {
-				pushAll(l, hubtest.RecordedOpen("open", c))
+				l.PushAll(hubtest.OpenEmpty(c))
 			}
 			return nil, nil
 		})
@@ -55,17 +55,11 @@ func newChatFixture(t *testing.T) *chatFixture {
 	return &chatFixture{t: t, devices: d, hub: h, id: x.ID}
 }
 
-func pushAll(l *hubtest.ChatLink, lines []string) {
-	for _, line := range lines {
-		l.Push(line)
-	}
-}
-
 func (f *chatFixture) link() *hubtest.ChatLink { return f.devices.Chat(f.id) }
 
 func (f *chatFixture) replay(name string) {
 	f.t.Helper()
-	pushAll(f.link(), hubtest.Recorded(name, f.hub.Conv(f.hub.ForegroundID()).Conv.Name()))
+	f.link().PushAll(hubtest.Recorded(name, f.hub.Conv(f.hub.ForegroundID()).Conv.Name()))
 	f.take()
 }
 
@@ -339,8 +333,10 @@ func TestReconnectReopensTheConversation(t *testing.T) {
 	f := newChatFixture(t)
 	f.hub.NewChat()
 	f.take()
-	for _, stage := range []string{"turn", "permission", "permission-answered", "queued", "steered", "stopped"} {
-		f.replay(stage)
+	for _, stage := range recordedStages {
+		if stage != "open" && stage != "reopened" {
+			f.replay(stage)
+		}
 	}
 	session := f.state.Session
 	beforeCursor := f.hub.Conv(f.hub.ForegroundID()).Conv.SyncCursor()
@@ -359,7 +355,7 @@ func TestReconnectReopensTheConversation(t *testing.T) {
 	}
 	f.link().OnCall(func(c hubtest.Call) (json.RawMessage, error) {
 		if c.Method == "conv.open" {
-			pushAll(f.link(), hubtest.OpenRecorded(c))
+			f.link().PushAll(hubtest.OpenRecorded(c))
 		}
 		return nil, nil
 	})

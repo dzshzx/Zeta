@@ -22,9 +22,7 @@ func setupDeltaCore(t *testing.T) (*Core, *hubtest.Devices, chan struct{}, strin
 		l.Connect()
 		l.OnCall(func(call hubtest.Call) (json.RawMessage, error) {
 			if call.Method == "conv.open" {
-				for _, line := range hubtest.RecordedOpen("open", call) {
-					l.Push(line)
-				}
+				l.PushAll(hubtest.OpenEmpty(call))
 			}
 			return nil, nil
 		})

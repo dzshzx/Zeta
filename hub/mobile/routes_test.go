@@ -104,9 +104,7 @@ func setupReadyChat(t *testing.T) (*Core, *hubtest.Devices, string) {
 		l.Connect()
 		l.OnCall(func(req hubtest.Call) (json.RawMessage, error) {
 			if req.Method == "conv.open" {
-				for _, line := range hubtest.RecordedOpen("open", req) {
-					l.Push(line)
-				}
+				l.PushAll(hubtest.OpenEmpty(req))
 			}
 			return nil, nil
 		})
@@ -134,9 +132,7 @@ func setupBlockingOpenChat(t *testing.T, d *hubtest.Devices) <-chan struct{} {
 			if req.Method == "conv.open" {
 				openOnce.Do(func() { close(openEntered) })
 				<-releaseOpen
-				for _, line := range hubtest.RecordedOpen("open", req) {
-					l.Push(line)
-				}
+				l.PushAll(hubtest.OpenEmpty(req))
 			}
 			return nil, nil
 		})

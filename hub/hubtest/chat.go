@@ -236,6 +236,13 @@ func (l *ChatLink) Push(line string) {
 	l.push([]byte(line))
 }
 
+// PushAll 按顺序推来多行核心推送。
+func (l *ChatLink) PushAll(lines []string) {
+	for _, line := range lines {
+		l.Push(line)
+	}
+}
+
 // PushMatch 推一行名叫 search 的搜索命中（sessions.match）。
 func (l *ChatLink) PushMatch(search any, session, snippet string) {
 	l.PushMatchItem(search, session, snippet, nil)
@@ -447,17 +454,21 @@ func callSyncHint(v any) *coreapi.SyncHint {
 var itemsSyncUnchangedRaw = json.RawMessage(`"unchanged"`)
 
 // OpenRecorded 按真实核心的 conv.open 协议回放录音：接着旧会话打开时推冷客户端首次打开已有会话录的 history（含完整历史），
-// 新对话推 open；回显与条件同步语义见 RecordedOpen。
+// 新对话推 open；并按本次请求回显 conv、session、slot 与 fence，携带匹配 sync 游标时返回 items_sync:"unchanged" 并跳过 conv.items。
 func OpenRecorded(c Call) []string {
 	if c.Str("session") != "" {
-		return RecordedOpen("history", c)
+		return recordedOpen("history", c)
 	}
-	return RecordedOpen("open", c)
+	return recordedOpen("open", c)
 }
 
-// RecordedOpen 按真实核心的 conv.open 协议回放指定录音（如 "open" 或 "history"），
-// 回显本次请求的 conv、session、slot 与 fence，携带匹配 sync 游标时返回 items_sync:"unchanged" 并跳过 conv.items。
-func RecordedOpen(name string, c Call) []string {
+// OpenEmpty 按真实核心的 conv.open 协议回放空对话录音 open（即便带 session 也不下发历史条目），
+// 回显与条件同步语义同 OpenRecorded。
+func OpenEmpty(c Call) []string {
+	return recordedOpen("open", c)
+}
+
+func recordedOpen(name string, c Call) []string {
 	sid := c.Str("session")
 	bundle := parsedRecorded(name)
 	hint := callSyncHint(c.Params["sync"])

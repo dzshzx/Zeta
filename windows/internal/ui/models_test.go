@@ -25,9 +25,7 @@ func withPrepare(f *settingsFixture) func() []string {
 			mu.Unlock()
 			switch c.Method {
 			case "conv.open":
-				for _, line := range hubtest.RecordedOpen("open", c) {
-					l.Push(line)
-				}
+				l.PushAll(hubtest.OpenEmpty(c))
 				return nil, nil
 			case "conv.prepare":
 				l.Push(`{"type":"conv.state","conv":"` + c.Conv() + `","process":true,"models":` + uitest.ReportedModels + `}`)

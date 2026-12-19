@@ -19,9 +19,7 @@ func TestNewOnOtherBackendWithCwdOpensOnce(t *testing.T) {
 				mu.Lock()
 				cwds = append(cwds, call.Str("cwd"))
 				mu.Unlock()
-				for _, line := range hubtest.RecordedOpen("open", call) {
-					l.Push(line)
-				}
+				l.PushAll(hubtest.OpenEmpty(call))
 			}
 			return nil, nil
 		})

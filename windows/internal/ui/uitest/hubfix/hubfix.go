@@ -54,9 +54,7 @@ func ServeChats(d *hubtest.Devices, answers map[string]string) {
 				l.Push(`{"type":"conv.state","conv":"` + c.Conv() + `","recalled":null}`) // 核心取走以后清掉
 			}
 			if c.Method == "conv.open" {
-				for _, line := range hubtest.OpenRecorded(c) {
-					l.Push(line)
-				}
+				l.PushAll(hubtest.OpenRecorded(c))
 			}
 			if r := answers[c.Method]; r != "" {
 				return json.RawMessage(r), nil
