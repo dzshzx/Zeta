@@ -451,6 +451,7 @@ func (c *Conversation) do(f func()) {
 }
 
 // Call 在对话的 goroutine 里跑 f，等它跑完返回结果；跑完马上把变化推出去。
+// 当对话已被 sweep 置为 closing 或已退出时返回 errClosed，且保证返回 errClosed 时 f 未曾执行。
 func (c *Conversation) Call(f func() (any, error)) (any, error) {
 	type result struct {
 		v   any
@@ -458,6 +459,10 @@ func (c *Conversation) Call(f func() (any, error)) (any, error) {
 	}
 	done := make(chan result, 1)
 	c.do(func() {
+		if c.closing {
+			done <- result{nil, errClosed}
+			return
+		}
 		v, err := f()
 		c.flush()
 		done <- result{v, err}
@@ -466,6 +471,7 @@ func (c *Conversation) Call(f func() (any, error)) (any, error) {
 	case r := <-done:
 		return r.v, r.err
 	case <-c.quit:
+		<-c.done
 		select {
 		case r := <-done:
 			return r.v, r.err

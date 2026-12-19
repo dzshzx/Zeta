@@ -810,7 +810,7 @@ func (m *Manager) sessionChanged(c *Conversation, before, after string) {
 	if c != nil && c.delegatedTaskID != "" && strings.TrimSpace(after) != "" {
 		round, gen := c.delegatedRound, c.delegatedGeneration
 		_, _ = m.delegationsStore().Update(c.delegatedTaskID, func(t *DelegationTask) error {
-			if (round > 0 && (t.CurrentRound != round || t.Generation != gen)) || t.ChildSession == after {
+			if (round > 0 && !t.MatchesRound(round, gen)) || t.ChildSession == after {
 				return nil
 			}
 			t.ChildSession = after
