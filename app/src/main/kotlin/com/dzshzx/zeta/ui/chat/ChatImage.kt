@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.FileImage
+import com.dzshzx.zeta.core.ImageOriginal
 import com.dzshzx.zeta.core.ImageRef
 import com.dzshzx.zeta.core.ImageStore
 import com.dzshzx.zeta.core.RemoteImage
@@ -42,7 +43,7 @@ import com.dzshzx.zeta.ui.components.miuix.fileIconFor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 图片的载入结果：bitmap 为 null 表示取不到。 */
-class Loaded(val bitmap: ImageBitmap?, val original: ByteArray?)
+internal class Loaded(val bitmap: ImageBitmap?, val original: ImageOriginal?)
 
 val ChatImageShape = SquircleShape(ZetaCorner.Nested)
 
@@ -62,14 +63,18 @@ data class ImageLoadContext(
 val LocalImageContext = staticCompositionLocalOf { ImageLoadContext() }
 
 @Composable
-fun rememberChatImage(ref: ImageRef, cropPx: Int = 0, keepOriginal: Boolean = false): Loaded? {
+internal fun rememberChatImage(
+    ref: ImageRef,
+    cropPx: Int = 0,
+    keepOriginal: Boolean = false,
+): Loaded? {
     val bridge = LocalHubBridge.current
     val backend = LocalBackend.current
     val imageContext = LocalImageContext.current
     val convId = imageContext.conversation?.hubConvId.orEmpty()
     val cacheKey = imageContext.cacheKey(ref, backend, convId)
     fun loaded(picture: ImageStore.Picture?) =
-        Loaded(picture?.bitmap, if (keepOriginal) picture?.bytes else null)
+        Loaded(picture?.bitmap, if (keepOriginal) picture?.original else null)
     return key(cacheKey, cropPx, keepOriginal) {
         produceState(initialValue = ImageStore.cached(cacheKey, cropPx)?.let(::loaded)) {
                 if (value == null) {

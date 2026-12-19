@@ -41,7 +41,8 @@ class ImageExportTest {
     fun svgExtensionAndExportMetadata() {
         assertEquals("svg", ImageExport.extension("image/svg+xml"))
         val svgBytes = "<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>".toByteArray()
-        val export = ImageExport.of(FileImage("/tmp/diagram.svg"), svgBytes, now)!!
+        val export =
+            ImageExport.of(FileImage("/tmp/diagram.svg"), ImageOriginal.Bytes(svgBytes), now)!!
         assertEquals("image/svg+xml", export.mime)
         assertEquals("diagram.svg", export.fileName)
     }
@@ -90,9 +91,9 @@ class ImageExportTest {
     fun nothingToExportWithoutRecognizableBytes() {
         val ref = FileImage("/tmp/a.png")
         assertNull(ImageExport.of(ref, null, now))
-        assertNull(ImageExport.of(ref, ByteArray(0), now))
-        assertNull(ImageExport.of(ref, ascii("not an image"), now))
-        val export = ImageExport.of(ref, png, now)!!
+        assertNull(ImageExport.of(ref, ImageOriginal.Bytes(ByteArray(0)), now))
+        assertNull(ImageExport.of(ref, ImageOriginal.Bytes(ascii("not an image")), now))
+        val export = ImageExport.of(ref, ImageOriginal.Bytes(png), now)!!
         assertEquals("image/png", export.mime)
         assertEquals("a.png", export.fileName)
     }

@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.dzshzx.zeta.core.ImageExport
+import com.dzshzx.zeta.core.ImageOriginal
 import com.dzshzx.zeta.core.ImageRef
 import com.dzshzx.zeta.core.ImageStore
 import com.dzshzx.zeta.core.RemoteImage
@@ -115,7 +116,7 @@ fun ImageViewer(refs: List<ImageRef>, start: Int, onDismiss: (Int) -> Unit) {
     val imageContext = LocalImageContext.current
     val backend = LocalBackend.current
     // 只保留还在组合中的页面所需的原图。按来源而非页码找，增删产物时也能导出当前页。
-    val originals = remember { mutableStateMapOf<ImageStore.CacheKey, ByteArray>() }
+    val originals = remember { mutableStateMapOf<ImageStore.CacheKey, ImageOriginal>() }
     var chrome by remember { mutableStateOf(true) }
     val shown = remember { MutableTransitionState(false).apply { targetState = true } }
     val dismiss by rememberUpdatedState(onDismiss)
@@ -178,7 +179,7 @@ private fun ViewerBars(
     visible: Boolean,
     pager: PagerState,
     ref: ImageRef,
-    bytes: ByteArray?,
+    original: ImageOriginal?,
     onBack: () -> Unit,
 ) {
     val count = pager.pageCount
@@ -197,7 +198,7 @@ private fun ViewerBars(
             enter = fadeIn(tween(200)),
             exit = fadeOut(tween(200)),
         ) {
-            ViewerBottomBar(pager, ref, bytes)
+            ViewerBottomBar(pager, ref, original)
         }
     }
 }
@@ -222,9 +223,9 @@ private fun ViewerTopBar(title: String, onBack: () -> Unit) {
 }
 
 @Composable
-private fun ViewerBottomBar(pager: PagerState, ref: ImageRef, bytes: ByteArray?) {
+private fun ViewerBottomBar(pager: PagerState, ref: ImageRef, original: ImageOriginal?) {
     val exporter = rememberPhoneImageExporter()
-    val export = remember(ref, bytes) { ImageExport.of(ref, bytes, LocalDateTime.now()) }
+    val export = remember(ref, original) { ImageExport.of(ref, original, LocalDateTime.now()) }
     Box(Modifier.fillMaxWidth()) {
         Box(
             Modifier.align(Alignment.BottomCenter)
@@ -278,7 +279,7 @@ private fun BarAction(icon: ImageVector, label: String, enabled: Boolean, onClic
 private fun ViewerPage(
     ref: ImageRef,
     zoom: ZoomState,
-    originals: MutableMap<ImageStore.CacheKey, ByteArray>,
+    originals: MutableMap<ImageStore.CacheKey, ImageOriginal>,
     onTap: () -> Unit,
 ) {
     val waiting = ref is RemoteImage && waitsForTap(ref)

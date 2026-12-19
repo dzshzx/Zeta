@@ -2,6 +2,7 @@ package com.dzshzx.zeta.ui.chat
 
 import com.dzshzx.zeta.core.utf8Prefix
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -247,6 +248,9 @@ class HtmlPreviewPolicyTest {
         )
     }
 
+    private fun themeStyle(html: String) =
+        html.substringAfter("<style id=\"zeta-theme\">").substringBefore("</style>")
+
     @Test
     fun wrapsHtmlFragmentsWithThemeShellAndPreservesFullDocs() {
         val fragment = "<div id=\"chart\">Hello</div><script>console.log(1)</script>"
@@ -258,6 +262,16 @@ class HtmlPreviewPolicyTest {
 
         val wrappedLight = wrapHtmlFragmentIfNeeded(fragment, dark = false)
         assertTrue(wrappedLight.contains("color-scheme:light"))
+
+        // 切主题时就地替换的样式与直接按该主题套出的一致，且能放进单引号字符串
+        val script = htmlFragmentThemeScript(dark = false)
+        val css = script.substringAfter("textContent='").substringBefore("';")
+        assertTrue(wrappedLight.contains("<style id=\"zeta-theme\">$css</style>"))
+        assertFalse(wrappedDark.contains(css))
+        assertEquals(
+            wrappedLight,
+            wrappedDark.replace(themeStyle(wrappedDark), themeStyle(wrappedLight)),
+        )
 
         // 自定义标签 <html-widget> 与脚本字面量 "<html>" 不应被误判为完整文档
         val customTag = "<html-widget>Hi</html-widget>"

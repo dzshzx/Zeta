@@ -1,8 +1,11 @@
 package com.dzshzx.zeta.core
 
+import android.graphics.ImageDecoder
 import androidx.collection.LruCache
 import androidx.compose.ui.graphics.asImageBitmap
 import com.dzshzx.zeta.core.hub.HubBridge
+import java.io.File
+import java.io.OutputStream
 import java.util.Base64
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
@@ -17,6 +20,49 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
+/** 一张图未经缩放的原图：保存、分享和重新解码用。 */
+internal sealed interface ImageOriginal {
+    /** 文件开头一段，够认出是哪种图片。 */
+    val head: ByteArray
+
+    /** 占多少内存。 */
+    val memoryBytes: Int
+
+    fun decode(edge: Int, cropPx: Int): Images.Decoded
+
+    fun writeTo(out: OutputStream)
+
+    class Bytes(val bytes: ByteArray) : ImageOriginal {
+        override val head: ByteArray
+            get() = bytes
+
+        override val memoryBytes: Int
+            get() = bytes.size
+
+        override fun decode(edge: Int, cropPx: Int) = Images.decodeWithin(bytes, edge, cropPx)
+
+        override fun writeTo(out: OutputStream) = out.write(bytes)
+    }
+
+    /** 内容留在磁盘上：解码时按目标大小取样，保存时整份拷过去。构造时读一次文件头，阻塞。 */
+    class LocalFile(val file: File) : ImageOriginal {
+        override val head: ByteArray =
+            file.inputStream().use { it.readNBytes(SvgDecoder.HEAD_BYTES) }
+
+        override val memoryBytes: Int
+            get() = head.size
+
+        override fun decode(edge: Int, cropPx: Int) =
+            // 矢量图要整份解析，只能读进来
+            if (Images.isSvg(head)) Images.decodeWithin(file.readBytes(), edge, cropPx)
+            else Images.decodeWithin(ImageDecoder.createSource(file), edge, cropPx)
+
+        override fun writeTo(out: OutputStream) {
+            file.inputStream().use { it.copyTo(out) }
+        }
+    }
+}
+
 /** 聊天里图片的按需载入与缓存。会话记录和主机上的图片从对话所在的主机取回（[fetch]），缓存按主机分开：两台主机上同一个路径是两张图。 */
 object ImageStore {
     private const val MAX_EDGE = 2048
@@ -26,9 +72,9 @@ object ImageStore {
     private const val ORIGINAL_BUDGET = 32 * 1024 * 1024
 
     /** 同一来源只缓存一份位图。大图能用作缩略图，反过来须从原始字节重新解码。 */
-    internal class Picture(decoded: Images.Decoded, val bytes: ByteArray, request: Int) {
+    internal class Picture(decoded: Images.Decoded, val original: ImageOriginal, request: Int) {
         val bitmap = decoded.bitmap.asImageBitmap()
-        val size = decoded.bitmap.allocationByteCount + bytes.size
+        val size = decoded.bitmap.allocationByteCount + original.memoryBytes
         private val cropPx = if (decoded.fullSize) 0 else request
 
         fun fits(request: Int) = cropPx == 0 || request in 1..cropPx
@@ -45,13 +91,13 @@ object ImageStore {
                 oldValue: Picture,
                 newValue: Picture?,
             ) {
-                if (evicted) keepOriginal(key, oldValue.bytes)
+                if (evicted) keepOriginal(key, oldValue.original)
             }
         }
 
     private val originals =
-        object : LruCache<CacheKey, ByteArray>(ORIGINAL_BUDGET) {
-            override fun sizeOf(key: CacheKey, value: ByteArray): Int = value.size
+        object : LruCache<CacheKey, ImageOriginal.Bytes>(ORIGINAL_BUDGET) {
+            override fun sizeOf(key: CacheKey, value: ImageOriginal.Bytes): Int = value.memoryBytes
         }
 
     private val failed = Collections.synchronizedSet(HashSet<CacheKey>())
@@ -87,7 +133,8 @@ object ImageStore {
         conversationKey: String = "",
     ): CacheKey =
         when (ref) {
-            is RemoteImage -> CacheKey(ref.key)
+            is RemoteImage,
+            is LocalImage -> CacheKey(ref.key)
             is SessionImage -> CacheKey(ref.key, backend)
             is CoreImage -> CacheKey(ref.key, backend, ref.conv, subagentId, conversationKey)
             is FileImage,
@@ -97,11 +144,14 @@ object ImageStore {
     internal fun cached(key: CacheKey, cropPx: Int = 0): Picture? =
         cache.get(key)?.takeIf { it.fits(cropPx) }
 
-    /** 取到过的这张图的原始字节；没取过、没取到或已被挤出缓存时为 null。 */
-    internal fun original(key: CacheKey): ByteArray? = cache.get(key)?.bytes ?: originals.get(key)
+    /** 取到过的这张图的原图；没取过、没取到或已被挤出缓存时为 null。 */
+    internal fun original(key: CacheKey): ImageOriginal? =
+        cache.get(key)?.original ?: originals.get(key)
 
-    private fun keepOriginal(key: CacheKey, bytes: ByteArray) {
-        if (bytes.size <= ORIGINAL_BUDGET) originals.put(key, bytes)
+    /** 本地文件的原图随时能从磁盘再读，不占这份缓存。 */
+    private fun keepOriginal(key: CacheKey, original: ImageOriginal) {
+        if (original is ImageOriginal.Bytes && original.memoryBytes <= ORIGINAL_BUDGET)
+            originals.put(key, original)
     }
 
     private class Load(val cropPx: Int, val result: Deferred<Picture?>)
@@ -144,7 +194,11 @@ object ImageStore {
             val job =
                 loading.computeIfAbsent(key) {
                     newLoad(key, ref, cropPx) {
-                        fetchBytes(bridge, ref, backend, convId, subagentId)
+                        if (ref is LocalImage)
+                            ref.file.takeIf { it.isFile }?.let(ImageOriginal::LocalFile)
+                        else
+                            fetchBytes(bridge, ref, backend, convId, subagentId)
+                                ?.let(ImageOriginal::Bytes)
                     }
                 }
             val picture = job.result.await()
@@ -154,7 +208,12 @@ object ImageStore {
         }
     }
 
-    private fun newLoad(key: CacheKey, ref: ImageRef, cropPx: Int, fetch: () -> ByteArray?): Load =
+    private fun newLoad(
+        key: CacheKey,
+        ref: ImageRef,
+        cropPx: Int,
+        fetch: () -> ImageOriginal?,
+    ): Load =
         Load(
             cropPx,
             scope.async(start = CoroutineStart.LAZY) {
@@ -170,19 +229,19 @@ object ImageStore {
         key: CacheKey,
         ref: ImageRef,
         cropPx: Int,
-        fetch: () -> ByteArray?,
+        fetch: () -> ImageOriginal?,
     ): Picture? {
         val previous = cache.get(key)
         if (previous != null && previous.fits(cropPx)) return previous
-        val cachedBytes = previous?.bytes ?: originals.get(key)
-        val bytes = cachedBytes ?: runCatching { fetch() }.getOrNull()
-        if (bytes == null) {
+        val cached = previous?.original ?: originals.get(key)
+        val original = cached ?: runCatching { fetch() }.getOrNull()
+        if (original == null) {
             failed.add(key)
             return null
         }
         val loaded =
             runCatching {
-                Picture(Images.decodeWithin(bytes, decodeMaxEdge(ref), cropPx), bytes, cropPx)
+                Picture(original.decode(decodeMaxEdge(ref), cropPx), original, cropPx)
             }
                 .onFailure {
                     if (it is Exception)
@@ -190,13 +249,13 @@ object ImageStore {
                 }
                 .getOrNull() ?: return null
         // 新取得的原图已经能解码，先前损坏响应留下的失败记录不再适用。
-        if (cachedBytes == null) failedDecodes.remove(key)
+        if (cached == null) failedDecodes.remove(key)
         // 大图解码失败不影响已有缩略图；超出预算的单张图不能把整批其他位图挤掉。
         if (loaded.size <= PICTURE_BUDGET) {
             originals.remove(key)
             cache.put(key, loaded)
         } else if (previous == null) {
-            keepOriginal(key, bytes)
+            keepOriginal(key, original)
         }
         return loaded
     }
@@ -221,6 +280,7 @@ object ImageStore {
                 is SessionImage,
                 is CoreImage -> fetch(bridge, backend, ref, convId, subagentId)?.str("data")
                 is FileImage,
+                is LocalImage,
                 is RemoteImage -> null
             } ?: return null
         return Base64.getMimeDecoder().decode(data)

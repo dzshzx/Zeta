@@ -2,6 +2,7 @@ package com.dzshzx.zeta.core
 
 import androidx.compose.runtime.Immutable
 import com.dzshzx.zeta.i18n.coreSaid
+import java.io.File
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -116,6 +117,21 @@ data class FileImage(val path: String, val version: String = "") : ImageRef {
 
     override val key: String
         get() = if (version.isNotEmpty()) "f:$path@$version" else "f:$path"
+}
+
+/**
+ * 已经在手机上的图片文件（如从压缩包解出来的），直接从文件解码、保存和分享，原图不进内存。[name] 是给人看的文件名，[version] 是修改时间与大小，文件换了内容就是另一张图。
+ * 只由界面拿自己写出的文件构造；会话内容里的路径一律是主机上的 [FileImage]，不得转成这一种。
+ */
+@Immutable
+data class LocalImage(val file: File, val name: String, val version: String) : ImageRef {
+    constructor(
+        file: File,
+        name: String,
+    ) : this(file, name, "${file.lastModified().toString(36)}-${file.length().toString(36)}")
+
+    override val key: String
+        get() = "l:${file.path}@$version"
 }
 
 /** 回答里引用的网络图片。 */

@@ -6,7 +6,10 @@ import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.sun.net.httpserver.HttpServer
+import java.io.ByteArrayOutputStream
+import java.io.File
 import java.net.InetSocketAddress
+import java.time.LocalDateTime
 import java.util.Base64
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -18,6 +21,7 @@ import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -57,8 +61,8 @@ class ImageStoreFallbackTest {
             assertSame(thumb, load(160))
             assertNull(ImageStore.cached(key))
             val source = checkNotNull(ImageStore.original(key))
-            assertArrayEquals(Base64.getDecoder().decode(data), source)
-            assertEquals(320L * 240 * 4 + source.size, ImageStore.memoryBytes())
+            assertArrayEquals(Base64.getDecoder().decode(data), source.bytes)
+            assertEquals(320L * 240 * 4 + source.memoryBytes, ImageStore.memoryBytes())
 
             val full = load(0)
             assertEquals(1600 to 1200, full.bitmap.width to full.bitmap.height)
@@ -71,7 +75,7 @@ class ImageStoreFallbackTest {
             assertEquals(1, transport.calls("image").size)
             ImageStore.clearMemory()
             assertNull(ImageStore.original(key))
-            assertSame(source, full.bytes)
+            assertSame(source, full.original)
         } finally {
             bridge.close()
             transport.shutdown()
@@ -115,11 +119,60 @@ class ImageStoreFallbackTest {
             ImageStore.allow(image)
             val retried = load()
             assertEquals(2, hits.get())
-            assertArrayEquals(png, retried?.bytes)
+            assertArrayEquals(png, retried?.original?.bytes)
         } finally {
             server.stop(0)
         }
     }
+
+    /** 手机上已有的图片直接从文件解码：按目标大小取样，缓存里不留原图内容；文件换了内容是另一个缓存键。 */
+    @Test
+    fun localFileDecodesFromDiskWithoutKeepingItsBytes() =
+        withTestDir("local-image") { dir ->
+            runBlocking {
+                ImageStore.clearMemory()
+                val file = File(dir, "arc-1-photo.png")
+                file.writeBytes(pictureBytes(3000, 1500, Color.RED))
+                val ref = LocalImage(file, "photo.png")
+                val full = checkNotNull(ImageStore.load(null, ref, "r-1"))
+                assertEquals(2048 to 1024, full.bitmap.width to full.bitmap.height)
+                assertTrue(full.original is ImageOriginal.LocalFile)
+                assertTrue(full.original.memoryBytes <= SvgDecoder.HEAD_BYTES)
+                assertEquals(
+                    full.bitmap.asAndroidBitmap().allocationByteCount +
+                        full.original.memoryBytes.toLong(),
+                    ImageStore.memoryBytes(),
+                )
+                assertSame(full, ImageStore.load(null, ref, "r-2", "conv", cropPx = 100))
+
+                val export = checkNotNull(ImageExport.of(ref, full.original, LocalDateTime.now()))
+                assertEquals("image/png", export.mime)
+                assertEquals("photo.png", export.fileName)
+                val out = ByteArrayOutputStream()
+                export.original.writeTo(out)
+                assertArrayEquals(file.readBytes(), out.toByteArray())
+
+                file.writeBytes(pictureBytes(40, 30, Color.BLUE))
+                val replaced = LocalImage(file, "photo.png")
+                assertNotEquals(ref.key, replaced.key)
+                assertEquals(40, ImageStore.load(null, replaced, "r-1")?.bitmap?.width)
+
+                file.writeText(
+                    "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"6\"/>",
+                )
+                val vector = checkNotNull(ImageStore.load(null, LocalImage(file, "v.svg"), "r-1"))
+                assertEquals("image/svg+xml", ImageExport.mimeOf(vector.original.head))
+
+                file.delete()
+                assertNull(ImageStore.load(null, LocalImage(file, "gone.png"), "r-1"))
+            }
+        }
+
+    private fun pictureBytes(width: Int, height: Int, color: Int): ByteArray =
+        Base64.getDecoder().decode(testPicture(width, height, color).substringAfter(";base64,"))
+
+    private val ImageOriginal.bytes: ByteArray
+        get() = (this as ImageOriginal.Bytes).bytes
 
     @Test
     fun oversizedPreviewDoesNotEvictOtherThumbnails() = runBlocking {
@@ -139,9 +192,12 @@ class ImageStoreFallbackTest {
             val full = checkNotNull(ImageStore.load(bridge, image, backend))
             assertEquals(4096, full.bitmap.width)
             assertSame(retained, ImageStore.cached(ImageStore.cacheKey(small, backend)))
-            assertArrayEquals(svg, ImageStore.original(ImageStore.cacheKey(image, backend)))
+            assertArrayEquals(
+                svg,
+                ImageStore.original(ImageStore.cacheKey(image, backend))?.bytes,
+            )
             ImageStore.clearMemory()
-            assertArrayEquals(svg, full.bytes)
+            assertArrayEquals(svg, full.original.bytes)
         } finally {
             bridge.close()
             transport.shutdown()
@@ -282,7 +338,7 @@ class ImageStoreFallbackTest {
             )
             val a = ImageStore.original(ImageStore.cacheKey(file, backend, "one"))
             val b = ImageStore.original(ImageStore.cacheKey(file, backend, "one", "worker"))
-            assertTrue(a != null && b != null && !a.contentEquals(b))
+            assertTrue(a != null && b != null && !a.bytes.contentEquals(b.bytes))
         } finally {
             bridge.close()
             transport.shutdown()
@@ -313,7 +369,7 @@ class ImageStoreFallbackTest {
                 ImageStore.original(
                     ImageStore.cacheKey(file, backend, "local/1", conversationKey = "session-b"),
                 )
-            assertTrue(a != null && b != null && !a.contentEquals(b))
+            assertTrue(a != null && b != null && !a.bytes.contentEquals(b.bytes))
             transport.failCall("image", "gone")
             assertNull(load("session-c"))
             assertEquals(7, load("session-b")?.bitmap?.width)
