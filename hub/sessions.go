@@ -350,6 +350,16 @@ func (h *Hub) endWith(list []hostlink.Session, done func(error)) {
 		}
 		return
 	}
+	for i := range list {
+		if !list[i].External {
+			continue
+		}
+		if e := h.convs.findByIdentity(list[i].Backend, list[i].ID, "", false); e != nil && e.conv != nil {
+			if st := e.conv.State(); !st.Blocked && st.Process {
+				list[i].External = false
+			}
+		}
+	}
 	h.eachDone(list, func(ctx context.Context, core *coreapi.Client, s hostlink.Session) error {
 		if s.External {
 			_, err := core.EndElsewhere(ctx, s.ID)

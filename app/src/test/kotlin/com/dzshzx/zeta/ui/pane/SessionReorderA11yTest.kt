@@ -46,6 +46,7 @@ class SessionReorderA11yTest : ComposeUiTest() {
                                     title = it.title,
                                     place = it.cwd,
                                     updated = it.updated,
+                                    canEnd = it.canEnd,
                                     ended = !it.live,
                                     file = it.file,
                                     cwd = it.cwd,

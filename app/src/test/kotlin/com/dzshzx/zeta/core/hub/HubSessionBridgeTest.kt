@@ -435,14 +435,14 @@ class HubSessionBridgeTest {
                           "backend": "r-1", "id": "s-wait", "harness": "claude",
                           "title": "等确认", "place": "proj", "cwd": "/home/me/proj",
                           "file": "/home/me/s-wait.jsonl", "updated": 1000,
-                          "pinned": true, "external": false, "ended": false, "archived": false,
+                          "pinned": true, "external": false, "can_end": true, "ended": false, "archived": false,
                           "activity": "waiting", "tasks": 2, "snippet": "", "draft": ""
                         },
                         {
                           "backend": "r-1", "id": "s-unread", "harness": "agy",
                           "title": "未读回复", "place": "proj", "cwd": "/home/me/proj",
                           "file": "/home/me/s-unread.jsonl", "updated": 800,
-                          "pinned": false, "external": true, "ended": false, "archived": false,
+                          "pinned": false, "external": true, "can_end": true, "ended": false, "archived": false,
                           "activity": "unread", "tasks": 0, "snippet": "", "draft": ""
                         }
                       ],
@@ -490,7 +490,7 @@ class HubSessionBridgeTest {
                           "backend": "r-1", "id": "s-unread", "harness": "agy",
                           "title": "未读回复", "place": "proj", "cwd": "/home/me/proj",
                           "file": "/home/me/s-unread.jsonl", "updated": 800,
-                          "pinned": false, "external": true, "ended": false, "archived": false,
+                          "pinned": false, "external": true, "can_end": true, "ended": false, "archived": false,
                           "activity": "", "tasks": 0, "snippet": "", "draft": ""
                         }
                       ]
@@ -521,7 +521,7 @@ class HubSessionBridgeTest {
                           "backend": "r-1", "id": "s-unread", "harness": "agy",
                           "title": "未读回复", "place": "proj", "cwd": "/home/me/proj",
                           "file": "/home/me/s-unread.jsonl", "updated": 800,
-                          "pinned": false, "external": false, "ended": false, "archived": false,
+                          "pinned": false, "external": false, "can_end": true, "ended": false, "archived": false,
                           "activity": "unread", "tasks": 0, "snippet": "", "draft": ""
                         }
                       ]

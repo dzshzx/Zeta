@@ -194,8 +194,8 @@ func (m *Manager) SessionMarks() ListMarks {
 			out.External[h.Session] = true
 		}
 		if h.Shared {
-			if _, exists := out.Shared[h.Session]; !exists {
-				code, _ := sharedServer(h.Harness)
+			code, _ := sharedServer(h.Harness)
+			if prev, exists := out.Shared[h.Session]; !exists || (prev == "" && code != "") {
 				out.Shared[h.Session] = code
 			}
 		}

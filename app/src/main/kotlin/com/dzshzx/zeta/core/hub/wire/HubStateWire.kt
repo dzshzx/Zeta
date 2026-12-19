@@ -70,7 +70,7 @@ internal data class SessionWire(
     val updated: Long = 0L,
     val pinned: Boolean = false,
     val external: Boolean = false,
-    @SerialName("can_end") val canEnd: Boolean? = null,
+    @SerialName("can_end") val canEnd: Boolean = false,
     val ended: Boolean = false,
     val archived: Boolean = false,
     val activity: String = "",

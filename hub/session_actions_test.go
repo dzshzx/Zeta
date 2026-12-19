@@ -251,3 +251,38 @@ func TestRequestEndAndArchiveSessionsSkipSharedServers(t *testing.T) {
 		t.Fatalf("混合批量归档调用数不对：end=%d arch=%d calls=%v", endCalls, archCalls, callsMixArch)
 	}
 }
+
+func TestCanEndAndRequestEndWhenOpenedConvOverridesStaleShared(t *testing.T) {
+	f := newChatFixture(t)
+	h := f.hub
+	s := hostlink.Session{
+		Backend:        f.id,
+		ID:             "s-stale-shared",
+		Title:          "曾被共享占用",
+		External:       true,
+		Shared:         true,
+		SharedNoteCode: "occupancySharedCodex",
+	}
+	f.devices.Push(f.id, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{s}})
+	h.OpenSession(s)
+	link := f.link()
+
+	// Blocked 且 Occupant 缺失时仍回退 s.Shared，不误判为可结束
+	link.Push(`{"type":"conv.state","conv":"w1","session":"s-stale-shared","process":false,"blocked":true}`)
+	if h.CanEndSession(s) {
+		t.Fatal("blocked 且 occupant 缺失时应回退列表 s.Shared，CanEndSession 必须为 false")
+	}
+
+	// Zeta 已接管运行（!Blocked && Process）时不再采信陈旧的 s.Shared / s.External
+	link.Push(`{"type":"conv.state","conv":"w1","session":"s-stale-shared","process":true,"blocked":false,"busy":false}`)
+	if !h.CanEndSession(s) {
+		t.Fatal("已接管运行的对话应覆盖陈旧 s.Shared，CanEndSession 应为 true")
+	}
+	if cf := h.RequestEndSessions([]hostlink.Session{s}, false, "zh-Hans", func(err error) { t.Error(err) }); cf != nil {
+		t.Fatalf("已接管且空闲时不应弹确认：%+v", cf)
+	}
+	calls := f.devices.TakeCallStrings("sessions.")
+	if len(calls) != 1 || !strings.Contains(calls[0], "sessions.end ") || strings.Contains(calls[0], "sessions.end_elsewhere") {
+		t.Fatalf("已接管运行的会话应发 sessions.end 而非 sessions.end_elsewhere：%v", calls)
+	}
+}
