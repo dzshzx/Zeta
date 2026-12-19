@@ -359,21 +359,20 @@ class ScrollCheckTest {
 
     @Test
     fun summaryTellsMovedAndEnd() {
-        val half = { v: Int -> v / 2 }
         assertEquals(
-            "向下滚了约 100 像素（截图坐标），已经到底了",
-            scrollSummary(ScrollResult.Moved(200), true, ScrollDirection.DOWN, half),
+            "向下滚了约 200 像素（物理像素），已经到底了",
+            scrollSummary(ScrollResult.Moved(200), true, ScrollDirection.DOWN),
         )
         assertEquals(
             "向上滚动了，换了一屏内容",
-            scrollSummary(ScrollResult.Changed, null, ScrollDirection.UP, half),
+            scrollSummary(ScrollResult.Changed, null, ScrollDirection.UP),
         )
         assertEquals(
             "没有滚动：已经到顶了",
-            scrollSummary(ScrollResult.Still, true, ScrollDirection.UP, half),
+            scrollSummary(ScrollResult.Still, true, ScrollDirection.UP),
         )
         assertTrue(
-            scrollSummary(ScrollResult.Still, null, ScrollDirection.DOWN, half)
+            scrollSummary(ScrollResult.Still, null, ScrollDirection.DOWN)
                 .startsWith("没有滚动：这里可能不能向下滚"),
         )
     }

@@ -5,10 +5,14 @@ import com.dzshzx.zeta.core.arr
 import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.clipChars
 import com.dzshzx.zeta.core.int
+import com.dzshzx.zeta.core.notify.NotificationArchive
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.InstalledApps
 import java.time.ZoneId
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
@@ -39,11 +43,13 @@ internal object PersonalTools : PhoneToolGroup {
                 SEARCH,
                 { Strings.phoneToolSearchPersonal() },
                 "Search the user's personal data on this phone (read-only). Sources: calendar (events in a window, default next 7 days), " +
-                    "calendars (ids, writable or not), notifications (current plus recently dismissed), codes (verification codes from SMS and " +
+                    "calendars (ids, writable or not), notifications (current, local archive and 24h history), " +
+                    "orders (courier/express and food-delivery updates from local archive, notifications and 7d SMS), " +
+                    "codes (verification codes from SMS and " +
                     "notifications, default last hour), sms, calls, contacts, photos (incl. screenshots), videos, photo_content (photos and " +
                     "videos by what is in them: text recognized in the image, scene tags like cat or document, or place taken; needs query; " +
                     "only photos the phone has already analyzed), audio (music and voice/call " +
-                    "recordings), files (any file in shared storage, by name or folder), downloads (with source URL), notes (Xiaomi Notes: " +
+                    "recordings; query also searches recorder transcripts and AI summaries), files (any file in shared storage, by name or folder), downloads (with source URL), notes (Xiaomi Notes: " +
                     "title, text and voice-note transcript; id for the full note), " +
                     "health (summary of steps, sleep, exercise, heart rate, weight, SpO2 from Health Connect; default last 7 days), " +
                     "clipboard (copy history kept by the keyboards; id for full text), wechat_images / qq_images (images cached from " +
@@ -92,16 +98,20 @@ internal object PersonalTools : PhoneToolGroup {
             tool(
                 EDIT,
                 { Strings.phoneToolEditCalendar() },
-                "Create, update or delete a calendar event, then read it back. Recurring events cannot be updated; " +
+                "Create, batch_create (up to ${CalendarWrites.MAX_BATCH_CREATE} atomic items), update or delete a calendar event, then read it back. Recurring events cannot be updated; " +
                     "deleting one removes the whole series and needs series: true.",
             ) {
                 schema(required = listOf("action")) {
-                    enumProp("action", listOf("create", "update", "delete"), "What to do.")
+                    enumProp(
+                        "action",
+                        listOf("create", "batch_create", "update", "delete"),
+                        "What to do.",
+                    )
                     prop("event_id", "integer", "Event to update or delete.")
                     prop(
                         "calendar_id",
                         "integer",
-                        "Calendar for create; default the primary writable one.",
+                        "Calendar for create/batch_create; default the primary writable one.",
                     )
                     prop("title", "string", "Title.")
                     prop("start", "string", "Start. $TIME_FORMAT For all-day events a date.")
@@ -120,6 +130,14 @@ internal object PersonalTools : PhoneToolGroup {
                             "description",
                             "Minutes before start, up to 5. On update replaces all; [] clears.",
                         )
+                    }
+                    putJsonObject("items") {
+                        put("type", "array")
+                        put(
+                            "description",
+                            "For batch_create: 1-${CalendarWrites.MAX_BATCH_CREATE} event objects (title, start, end, all_day, location, description, reminders, calendar_id).",
+                        )
+                        putJsonObject("items") { put("type", "object") }
                     }
                     prop(
                         "series",
@@ -160,7 +178,8 @@ internal object PersonalTools : PhoneToolGroup {
                     else Strings.phoneTitleViewPhoto()
             EDIT ->
                 when (input.str("action")) {
-                    "create" ->
+                    "create",
+                    "batch_create" ->
                         input
                             .str("title")
                             ?.trim()
@@ -184,18 +203,25 @@ internal object PersonalTools : PhoneToolGroup {
                 val op = PersonalQueries.notificationsOp(1_000, request.start)
                 val items =
                     RootProvider.one(context, op).arr("items").orEmpty().map { it.jsonObject }
-                val notices =
+                val liveNotices =
                     PersonalQueries.notices(items).filter { it.pkg != context.packageName }
+                val archived = runCatching {
+                    NotificationArchive.shared(context)
+                        .query(startMs = request.start, endMs = request.end, limit = 1_000)
+                }
+                    .getOrDefault(emptyList())
+                val notices = PersonalQueries.mergeNotices(liveNotices, archived)
                 val matched = PersonalQueries.filterNotices(notices, request, labels::of)
                 PersonalQueries.formatNotices(
                     matched,
                     request,
                     zone,
                     now,
-                    notificationHistoryEnabledOrRoot(context),
+                    notificationHistoryEnabledOrRoot(context) || archived.isNotEmpty(),
                     labels::of,
                 )
             }
+            PersonalSource.Orders -> orders(context, request, zone, now)
             PersonalSource.Codes -> {
                 val labels = InstalledApps.Labels(context)
                 val (sms, notices) =
@@ -277,7 +303,37 @@ internal object PersonalTools : PhoneToolGroup {
 
     private fun more(result: JsonObject): Boolean = result.bool("more") == true
 
+    private fun orders(context: Context, request: SearchRequest, zone: ZoneId, now: Long): String {
+        val labels = InstalledApps.Labels(context)
+        val (smsRes, noticeRes) =
+            RootProvider.run(
+                context,
+                listOf(
+                    PersonalQueries.orderSmsOp(request),
+                    PersonalQueries.notificationsOp(1_000, request.start),
+                ),
+            )
+        val liveNotices =
+            if (noticeRes.bool("ok") == true) {
+                PersonalQueries.notices(noticeRes.arr("items").orEmpty().map { it.jsonObject })
+                    .filter { it.pkg != context.packageName }
+            } else emptyList()
+        val archived = runCatching {
+            NotificationArchive.shared(context)
+                .query(startMs = request.start, endMs = request.end, limit = 1_000)
+        }
+            .getOrDefault(emptyList())
+        val mergedNotices = PersonalQueries.mergeNotices(liveNotices, archived)
+        val smsRows = if (smsRes.bool("ok") == true) RootProvider.rows(smsRes) else emptyList()
+        val hits = OrderHints.collect(mergedNotices, smsRows, request, labels::of)
+        return OrderHints.format(hits, request, zone, now)
+    }
+
     private fun audio(context: Context, request: SearchRequest, zone: ZoneId, now: Long): String {
+        val query = request.query?.takeIf { request.id == null && it.isNotBlank() }
+        if (query != null) {
+            return audioWithRecorderSearch(context, request, query, zone, now)
+        }
         val result = RootProvider.one(context, PersonalQueries.ops(request).single())
         val rows = RootProvider.rows(result)
         val text = PersonalQueries.formatFiles(rows, more(result), request, zone, now)
@@ -287,6 +343,101 @@ internal object PersonalTools : PhoneToolGroup {
                 PersonalQueries.recordingKind(row.text("relative_path").orEmpty()) != null
             } ?: return text
         return text + "\n" + recorderTexts(context, name)
+    }
+
+    /** U1：并行搜索 MediaStore 音频文件名与小米录音机 5 表转写/AI 摘要全文。 */
+    private fun audioWithRecorderSearch(
+        context: Context,
+        request: SearchRequest,
+        query: String,
+        zone: ZoneId,
+        now: Long,
+    ): String {
+        val pool = Executors.newFixedThreadPool(2)
+        try {
+            val mediaFuture =
+                pool.submit(
+                    Callable { RootProvider.one(context, PersonalQueries.ops(request).single()) },
+                )
+            val recorderFuture = pool.submit(Callable { searchRecorderTranscripts(context, query) })
+            val mediaResult = mediaFuture.get(30, TimeUnit.SECONDS)
+            val rows = RootProvider.rows(mediaResult)
+            val mediaText = PersonalQueries.formatFiles(rows, more(mediaResult), request, zone, now)
+            val hits = runCatching {
+                recorderFuture.get(20, TimeUnit.SECONDS)
+            }
+                .getOrDefault(emptyList())
+            if (hits.isEmpty()) return mediaText
+            val section = buildString {
+                append("\n\n录音机转写/摘要全文命中（共 ").append(hits.size).append(" 条）：")
+                for (h in hits.take(request.limit)) {
+                    append("\n- ").append(h.fileName ?: h.sha1.take(12))
+                    append(" [").append(h.field).append("]: ").append(h.snippet)
+                }
+            }
+            return mediaText + section
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    private fun searchRecorderTranscripts(
+        context: Context,
+        query: String,
+    ): List<SoundRecorder.TranscriptHit> {
+        val results = RootProvider.run(context, SoundRecorder.searchOps(query), system = true)
+        fun ok(i: Int): List<Row> =
+            results.getOrNull(i)?.takeIf { it.bool("ok") == true }?.let(RootProvider::rows)
+                ?: emptyList()
+        val recRows = ok(0)
+        val sumRows = ok(1)
+        val outRows = ok(2)
+        val senRows = ok(3)
+        val trRows = ok(4)
+        val knownNames =
+            recRows
+                .mapNotNull { r ->
+                    val s = r.text("sha1")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    val fn =
+                        r.text("file_name")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    s to fn
+                }
+                .toMap()
+        val missingSha1 =
+            (sumRows.mapNotNull { it.text("sha1") } +
+                    outRows.mapNotNull { it.text("sha1") } +
+                    senRows.mapNotNull { it.text("sha1") } +
+                    trRows.mapNotNull { it.text("file_sha1") })
+                .filter { it.isNotBlank() && it !in knownNames }
+                .distinct()
+        val resolved =
+            if (missingSha1.isNotEmpty()) {
+                runCatching {
+                        RootProvider.rows(
+                                RootProvider.one(
+                                    context,
+                                    SoundRecorder.recordsBySha1Op(missingSha1),
+                                    system = true,
+                                ),
+                            )
+                            .mapNotNull { r ->
+                                val s = r.text("sha1") ?: return@mapNotNull null
+                                val fn = r.text("file_name") ?: return@mapNotNull null
+                                s to fn
+                            }
+                            .toMap()
+                    }
+                    .getOrDefault(emptyMap())
+            } else emptyMap()
+        return SoundRecorder.mergeSearchHits(
+            query = query,
+            recordsRows = recRows,
+            summaryRows = sumRows,
+            outlineRows = outRows,
+            sentenceRows = senRows,
+            transcriptRows = trRows,
+            sha1ToFileName = knownNames + resolved,
+        )
     }
 
     private fun recorderTexts(context: Context, fileName: String): String =
@@ -300,11 +451,17 @@ internal object PersonalTools : PhoneToolGroup {
             if (record == null || sha1 == null) {
                 "录音机里没有这条录音的记录。"
             } else {
-                val (summary, sentences, transcripts) =
-                    RootProvider.run(context, SoundRecorder.textOps(sha1), system = true)
-                fun ok(r: JsonObject) =
-                    if (r.bool("ok") == true) RootProvider.rows(r) else emptyList()
-                SoundRecorder.format(record, ok(summary), ok(sentences), ok(transcripts))
+                val results = RootProvider.run(context, SoundRecorder.textOps(sha1), system = true)
+                fun ok(i: Int) =
+                    results.getOrNull(i)?.takeIf { it.bool("ok") == true }?.let(RootProvider::rows)
+                        ?: emptyList()
+                SoundRecorder.format(
+                    record = record,
+                    summary = ok(0),
+                    sentences = ok(2),
+                    transcripts = ok(3),
+                    outlineSummary = ok(1),
+                )
             }
         } catch (e: Exception) {
             "录音机的摘要和转写没读到：" + (e.message ?: e.javaClass.simpleName)
@@ -432,23 +589,7 @@ internal object PersonalTools : PhoneToolGroup {
         return when (input.str("action")) {
             "create" -> {
                 val reminders = CalendarWrites.reminders(input).orEmpty()
-                val calendarId =
-                    (input["calendar_id"] as? JsonPrimitive)?.longOrNull
-                        ?: run {
-                            val calendars =
-                                RootProvider.one(
-                                    context,
-                                    PersonalQueries.queryOp(
-                                        PersonalQueries.CALENDARS,
-                                        PersonalQueries.CALENDAR_COLUMNS,
-                                        sort = "_id ASC",
-                                        limit = 50,
-                                        maxChars = 200,
-                                    ),
-                                )
-                            PersonalQueries.pickCalendar(RootProvider.rows(calendars))
-                                ?: throw BadInput("手机上没有可写的日历")
-                        }
+                val calendarId = resolveCalendarId(context, input)
                 val values = CalendarWrites.createValues(input, calendarId, zone)
                 val result =
                     RootProvider.one(context, CalendarWrites.createBatch(values, reminders))
@@ -462,6 +603,45 @@ internal object PersonalTools : PhoneToolGroup {
                             "新建的日程 #$id 读不回来，先用 search_personal 查一下，不要重复新建",
                         )
                 "已新建。\n" + PersonalQueries.formatEvent(event, saved, zone)
+            }
+            "batch_create" -> {
+                val calendarId = resolveCalendarId(context, input)
+                val entries = CalendarWrites.parseBatchItems(input, calendarId, zone)
+                val (batchOp, eventOpIndices) = CalendarWrites.batchCreateOp(entries)
+                val result = RootProvider.one(context, batchOp)
+                val results = result.arr("results").orEmpty()
+                val ids = eventOpIndices.mapNotNull { idx ->
+                    CalendarWrites.idFromUri(results.getOrNull(idx)?.jsonObject?.str("uri"))
+                }
+                if (ids.size != entries.size) {
+                    throw IllegalStateException(
+                        "批量新建日程返回编号数（${ids.size}）与提交数（${entries.size}）不一致，请用 search_personal 核对，勿重复提交",
+                    )
+                }
+                val (eventsRes, remindersRes) =
+                    RootProvider.run(context, CalendarWrites.batchReadBackOps(ids))
+                if (eventsRes.bool("ok") != true) {
+                    throw IllegalStateException(
+                        "批量新建已完成（${ids.size} 条），但回读失败：" + eventsRes.str("error"),
+                    )
+                }
+                val eventById = RootProvider.rows(eventsRes).associateBy { it.long("_id") }
+                val remByEvent =
+                    if (remindersRes.bool("ok") == true) {
+                        RootProvider.rows(remindersRes).groupBy { it.long("event_id") }
+                    } else emptyMap()
+                buildString {
+                    append("已原子批量新建 ").append(ids.size).append(" 条日程：")
+                    for (id in ids) {
+                        val ev = eventById[id]
+                        append("\n\n")
+                        if (ev != null) {
+                            append(PersonalQueries.formatEvent(ev, remByEvent[id].orEmpty(), zone))
+                        } else {
+                            append("#$id（未能回读）")
+                        }
+                    }
+                }
             }
             "update" -> {
                 val id = eventId ?: throw BadInput("update 需要 event_id")
@@ -486,9 +666,27 @@ internal object PersonalTools : PhoneToolGroup {
                 if (readEvent(context, id) != null) throw IllegalStateException("删除后还能读到日程 #$id")
                 "已删除日程 #$id「" + (existing.text("title") ?: "") + "」。"
             }
-            else -> throw BadInput("action 是 create、update 或 delete")
+            else -> throw BadInput("action 是 create、batch_create、update 或 delete")
         }
     }
+
+    private fun resolveCalendarId(context: Context, input: JsonObject): Long =
+        (input["calendar_id"] as? JsonPrimitive)?.longOrNull
+            ?: run {
+                val calendars =
+                    RootProvider.one(
+                        context,
+                        PersonalQueries.queryOp(
+                            PersonalQueries.CALENDARS,
+                            PersonalQueries.CALENDAR_COLUMNS,
+                            sort = "_id ASC",
+                            limit = 50,
+                            maxChars = 200,
+                        ),
+                    )
+                PersonalQueries.pickCalendar(RootProvider.rows(calendars))
+                    ?: throw BadInput("手机上没有可写的日历")
+            }
 
     /** 系统设置里的“通知历史”（Settings.Secure.NOTIFICATION_HISTORY_ENABLED）。读不到时返回 null。 */
     const val NOTIFICATION_HISTORY_KEY = "notification_history_enabled"

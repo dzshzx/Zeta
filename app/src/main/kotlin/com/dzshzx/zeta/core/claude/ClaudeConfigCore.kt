@@ -35,6 +35,9 @@ class ClaudeConfigCore(
     val harness: String = Harnesses.DEFAULT,
     private val call: (method: String, params: JsonObject, timeoutMs: Long) -> JsonElement?,
 ) {
+    fun forHarness(target: String): ClaudeConfigCore =
+        ClaudeConfigCore(Harnesses.normalize(target), call)
+
     companion object {
         /** 经唯一传输接缝 [HubTransport] 读写主机 [backend] 上指定 [harness] 的配置。 */
         fun of(
@@ -287,6 +290,23 @@ class ClaudeConfigCore(
             .objects()
             .map { McpTool(it.str("name").orEmpty(), it.str("description").orEmpty()) }
 
+    /**
+     * 统计当前工具（含 Codex 原生 enabled/enabled_tools/disabled_tools）的 MCP 工具数与 96/115/128
+     * 预警（config.mcp.tool_budget）。
+     */
+    fun mcpToolBudget(
+        cwd: String = "",
+        refresh: Boolean = false,
+        includeProject: Boolean = false,
+    ): McpToolBudget =
+        parseMcpToolBudget(
+            result("config.mcp.tool_budget") {
+                put("cwd", cwd)
+                if (refresh) put("refresh", true)
+                if (includeProject) put("includeProject", true)
+            },
+        )
+
     /** 新服务器放进用户配置（所有项目可用）。[token] 只经标准输入交给 claude mcp add-json。 */
     fun addHttpServer(name: String, type: String, url: String, token: String) {
         request("config.mcp.addHttp") {
@@ -514,6 +534,30 @@ private fun agentJson(agent: Subagent): JsonObject = buildJsonObject {
 private fun mcpState(o: JsonObject?): McpState =
     McpState(o?.str("state").orEmpty(), o?.str("issue").orEmpty())
 
+private fun parseMcpToolBudget(o: JsonObject): McpToolBudget =
+    McpToolBudget(
+        harness = o.str("harness").orEmpty(),
+        limit = o.int("limit") ?: 0,
+        cautionAt = o.int("cautionAt") ?: 96,
+        warningAt = o.int("warningAt") ?: 115,
+        totalTools = o.int("totalTools") ?: 0,
+        unknownServers = o.int("unknownServers") ?: 0,
+        level = o.str("level").orEmpty().ifEmpty { "ok" },
+        servers =
+            o.arr("servers").objects().map {
+                McpServerBudget(
+                    name = it.str("name").orEmpty(),
+                    scope = it.str("scope").orEmpty(),
+                    enabled = it.bool("enabled") == true,
+                    rawCount = it.int("rawCount") ?: 0,
+                    effectiveCount = it.int("effectiveCount") ?: 0,
+                    known = it.bool("known") == true,
+                    source = it.str("source").orEmpty(),
+                    error = it.str("error").orEmpty(),
+                )
+            },
+    )
+
 private fun parsePhoneMcpStatus(o: JsonObject): PhoneMcpStatus =
     PhoneMcpStatus(
         command = o.str("command").orEmpty(),
@@ -532,6 +576,7 @@ private fun parsePhoneMcpStatus(o: JsonObject): PhoneMcpStatus =
                     error = it.str("error").orEmpty(),
                 )
             },
+        toolBudgets = o.arr("toolBudgets").objects().map(::parseMcpToolBudget),
     )
 
 private fun parsePeerMcpStatus(o: JsonObject): PeerMcpStatus =

@@ -438,6 +438,7 @@
   "chatToolGeneric": "Tool",
   "chatToolPhone": "Phone · {tool}",
   "chatToolPhoneShell": "Phone · Shell",
+  "chatToolPhoneReleaseGui": "Phone · Release screen",
   "chatToolUpdateSteps": "Update checklist",
   "chatToolUpdateStepsCount": "Update checklist ({count})",
   "chatSummaryThinking": "{count, plural, one {Thought # time} other {Thought # times}}",

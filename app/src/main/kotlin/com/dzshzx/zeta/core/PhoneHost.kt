@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.compose.runtime.mutableStateListOf
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.hub.HubComposerOps
+import com.dzshzx.zeta.phone.MainDisplayGate
 import com.dzshzx.zeta.phone.PhoneBridge
 import com.dzshzx.zeta.phone.PhoneTools
 import com.dzshzx.zeta.phone.RecordDelivery
@@ -103,6 +104,9 @@ internal class PhoneHost(
 ) : PhoneRegistry {
     private val phones = HashMap<String, PhoneTools>()
 
+    /** 跨会话物理主屏互斥闸门（仅锁主屏，不影响多后台虚拟屏并行）。 */
+    internal val mainDisplayGate = MainDisplayGate()
+
     /**
      * 收掉时还停在后台屏幕上的会话和远程客户端（[phones] 的键和 [BridgeFocus.key]，和 [phones] 同一把锁）。会话会重开，客户端可能还活着：
      * 再来时新建的那份照样停在后台屏幕上（[startWhereLeft]），先让模型知道屏没了，免得它接着点、点到主屏上。
@@ -186,7 +190,14 @@ internal class PhoneHost(
                                 onChanged = ::onPhoneChanged,
                                 recordDelivery = recordDelivery,
                             )
-                            .also { startWhereLeft(focusKey, it) },
+                            .also {
+                                it.mainDisplayGate = mainDisplayGate
+                                it.onGuiReleased = {
+                                    focusOf(focusKey)?.releaseGui()
+                                    conversationsProvider().onActivityChanged()
+                                }
+                                startWhereLeft(focusKey, it)
+                            },
                     )
                     .also { bridgeFoci += it }
         onPhoneChanged()
@@ -250,7 +261,11 @@ internal class PhoneHost(
                         onChanged = ::onPhoneChanged,
                         recordDelivery = uploadTo(backend),
                     )
-                    .also { startWhereLeft(key, it) }
+                    .also {
+                        it.mainDisplayGate = mainDisplayGate
+                        it.onGuiReleased = { conversationsProvider().onActivityChanged() }
+                        startWhereLeft(key, it)
+                    }
             }
         }
 

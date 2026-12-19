@@ -27,6 +27,8 @@ import com.dzshzx.zeta.core.hub.HubInitConfig
 import com.dzshzx.zeta.core.hub.HubPhoneBridge
 import com.dzshzx.zeta.core.hub.HubTransport
 import com.dzshzx.zeta.core.hub.ZetaHubClient
+import com.dzshzx.zeta.core.notify.NotificationArchive
+import com.dzshzx.zeta.core.notify.NotificationSyncController
 import com.dzshzx.zeta.core.notify.NotifyRuleStore
 import com.dzshzx.zeta.core.schedule.ScheduleStore
 import com.dzshzx.zeta.core.ssh.AndroidSshKeyStore
@@ -37,6 +39,8 @@ import com.dzshzx.zeta.core.ssh.keystore
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.phone.AccessibilityGuard
+import com.dzshzx.zeta.phone.PhoneDeviceProfile
+import com.dzshzx.zeta.phone.PhoneToolCatalog
 import com.dzshzx.zeta.phone.browser.AgentBrowser
 import com.dzshzx.zeta.ui.settings.hubExitCause
 import java.io.File
@@ -92,6 +96,8 @@ internal constructor(
     @Volatile
     var hubBridge: HubBridge? = null
         private set
+
+    @Volatile private var notificationSync: NotificationSyncController? = null
 
     internal var directStarted: Boolean = false
         private set
@@ -298,6 +304,21 @@ internal constructor(
         val conversations = conversationsProvider()
         val sessionList = sessionListProvider()
         val drafts = draftsProvider()
+        val syncController =
+            if (startAndroidServices) {
+                NotificationSyncController(
+                        archive = NotificationArchive.shared(app),
+                        deviceName = { deviceName },
+                        deviceId = { deviceId },
+                        sendBatch = { _, params ->
+                            hubBridge?.conversations?.syncNotifications(params)
+                        },
+                    )
+                    .also {
+                        it.attach()
+                        notificationSync = it
+                    }
+            } else null
         val bridge =
             HubBridge(
                 deviceSettings = deviceSettingsProvider(),
@@ -309,6 +330,8 @@ internal constructor(
                 phoneRegistry = platform.phoneRegistry,
                 deviceName = { deviceName },
                 deviceId = { deviceId },
+                phoneInstructions = ::currentPhoneInstructions,
+                onPhoneProviderReady = { backend -> syncController?.onProviderReady(backend) },
                 isForeground = { conversations.foreground },
                 toast = platform::toast,
                 tempUploadDir = File(app.cacheDir, "hub-uploads"),
@@ -326,6 +349,8 @@ internal constructor(
     }
 
     private fun detachHubBridge() {
+        notificationSync?.close()
+        notificationSync = null
         val previous = hubBridge ?: return
         hubBridge = null
         if (started) {
@@ -472,10 +497,18 @@ internal constructor(
         platformProvider().turnEvents.activityChanged()
     }
 
+    private fun currentPhoneInstructions(): String =
+        PhoneToolCatalog.instructionsFor(runCatching { PhoneDeviceProfile.read(app) }.getOrNull())
+
     private fun buildHubInitConfig(): HubInitConfig {
         val phoneSpec =
             hubBridge?.currentPhoneConfig()
-                ?: HubPhoneBridge.phoneConfigFor(settings.phoneTools, deviceName, deviceId)
+                ?: HubPhoneBridge.phoneConfigFor(
+                    enabled = settings.phoneTools,
+                    device = deviceName,
+                    deviceId = deviceId,
+                    instructions = currentPhoneInstructions(),
+                )
         return HubInitConfig(
             dir = hubDir.path,
             device = deviceName,

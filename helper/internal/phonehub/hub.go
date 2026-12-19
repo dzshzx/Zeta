@@ -10,8 +10,11 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/core"
@@ -24,6 +27,7 @@ type LookupFunc func(hostKey string, providerClient int) (conv.PhoneBinding, boo
 type Options struct {
 	ZetaName  string     // 当前核心所属包名（如 zeta / zeta-dev），用于校验 ZETA_HOST 前缀
 	CachePath string     // 手机工具本地缓存文件路径（<coreDir>/phone-tools-cache.json）
+	DataDir   string     // 主机侧持久数据目录（~/.local/share/<zetaName>），用于保存手机同步通知等数据
 	Lookup    LookupFunc // 反查活跃对话，可为 nil
 }
 
@@ -45,7 +49,11 @@ type pendingCall struct {
 type Hub struct {
 	zetaName  string
 	cachePath string
+	dataDir   string
 	lookup    LookupFunc
+	now       func() time.Time
+
+	notifMu sync.Mutex
 
 	mu       sync.Mutex
 	provider *core.Client
@@ -66,7 +74,9 @@ func New(opts Options) *Hub {
 	return &Hub{
 		zetaName:  name,
 		cachePath: opts.CachePath,
+		dataDir:   opts.DataDir,
 		lookup:    opts.Lookup,
+		now:       time.Now,
 		pending:   map[string]*pendingCall{},
 	}
 }
@@ -86,6 +96,8 @@ func (h *Hub) Request(c *core.Client, r core.Request) (any, error) {
 		return h.handleReply(c, r.Raw)
 	case "phone.client_closed":
 		return h.handleClientClosed(r.Raw)
+	case "phone.sync_notifications":
+		return h.handleSyncNotifications(r.Raw)
 	default:
 		return nil, fmt.Errorf("unknown method %s", r.Method)
 	}
@@ -180,8 +192,11 @@ func (h *Hub) handleRegister(c *core.Client, raw []byte) (any, error) {
 		p.Tools = []json.RawMessage{}
 	}
 	snap := ToolCache{
+		DeviceID:     p.DeviceID,
+		Device:       p.Device,
 		Tools:        p.Tools,
 		Instructions: p.Instructions,
+		UpdatedAt:    h.now().UnixMilli(),
 	}
 
 	var replaced []*pendingCall
@@ -204,6 +219,13 @@ func (h *Hub) handleRegister(c *core.Client, raw []byte) (any, error) {
 	h.mu.Unlock()
 
 	if cachePath != "" {
+		devPath := DeviceCachePath(filepath.Dir(cachePath), p.DeviceID)
+		if err := os.MkdirAll(filepath.Dir(devPath), 0o700); err == nil {
+			_ = os.Chmod(filepath.Dir(devPath), 0o700)
+		}
+		if err := WriteCache(devPath, snap); err != nil {
+			log.Printf("phonehub: 写入设备手机工具缓存失败: %v", err)
+		}
 		if err := WriteCache(cachePath, snap); err != nil {
 			log.Printf("phonehub: 写入手机工具缓存失败: %v", err)
 		}

@@ -475,19 +475,18 @@ internal object ScrollCheck {
     private const val MIN_TOLERANCE = 8
 }
 
-/** 滚动结果说给 Claude 听的一句。[atEnd]：滚完以后这个方向是不是到头了（不知道是 null）。 [toModel] 把屏幕像素换成截图坐标。 */
+/** 滚动结果说给 Claude 听的一句。[atEnd]：滚完以后这个方向是不是到头了（不知道是 null）。距离直接按物理像素报告（U4）。 */
 internal fun scrollSummary(
     result: ScrollResult,
     atEnd: Boolean?,
     direction: ScrollDirection,
-    toModel: (Int) -> Int,
 ): String {
     val end = if (atEnd == true) "，已经${direction.end}了" else ""
     return when (result) {
-        is ScrollResult.Moved -> "${direction.word}滚了约 ${toModel(result.distance)} 像素（截图坐标）$end"
+        is ScrollResult.Moved -> "${direction.word}滚了约 ${result.distance} 像素（物理像素）$end"
         ScrollResult.Changed -> "${direction.word}滚动了，换了一屏内容$end"
         is ScrollResult.Backward ->
-            "界面往反方向动了约 ${toModel(result.distance)} 像素，可能滑到了别的控件上：用 node、match 或 id 指定要滚的列表"
+            "界面往反方向动了约 ${result.distance} 像素（物理像素），可能滑到了别的控件上：用 node、match 或 id 指定要滚的列表"
         ScrollResult.Still ->
             if (atEnd == true) "没有滚动：已经${direction.end}了"
             else "没有滚动：这里可能不能${direction.word}滚。可以用 node、match 或 id 指定要滚的列表，或者用 swipe"

@@ -40,6 +40,8 @@ internal class HubPhoneBridge(
     private val mainOpenWaitMs: Long = MAIN_OPEN_WAIT_MS,
     private val deviceName: () -> String = { "" },
     private val deviceId: () -> String = { "" },
+    private val instructions: () -> String = { PhoneToolCatalog.INSTRUCTIONS },
+    private val onProviderReady: (String) -> Unit = {},
 ) {
     private data class ResolvedPhoneCall(
         val phone: PhoneSession?,
@@ -52,7 +54,12 @@ internal class HubPhoneBridge(
 
     /** 构造传给 `zeta-hub` `init` 或 `phone.set_config` 的手机提供端快照。 */
     fun currentPhoneConfig(): PhoneConfigSpec =
-        phoneConfigFor(phoneToolsEnabled(), device = deviceName(), deviceId = deviceId())
+        phoneConfigFor(
+            enabled = phoneToolsEnabled(),
+            device = deviceName(),
+            deviceId = deviceId(),
+            instructions = instructions(),
+        )
 
     companion object {
         private const val MAIN_OPEN_WAIT_MS = 5_000L
@@ -80,12 +87,13 @@ internal class HubPhoneBridge(
             enabled: Boolean,
             device: String = "",
             deviceId: String = "",
+            instructions: String = PhoneToolCatalog.INSTRUCTIONS,
         ): PhoneConfigSpec =
             if (enabled) {
                 PhoneConfigSpec(
                     phone = true,
                     tools = PhoneToolCatalog.definitions,
-                    instructions = PhoneToolCatalog.INSTRUCTIONS,
+                    instructions = instructions,
                     device = device,
                     deviceId = deviceId,
                 )
@@ -126,6 +134,10 @@ internal class HubPhoneBridge(
             }
             "phone.client_closed" -> {
                 handleClientClosed(event)
+                true
+            }
+            "phone.provider_ready" -> {
+                if (event.backend.isNotEmpty()) onProviderReady(event.backend)
                 true
             }
             "conv_rekey" -> {

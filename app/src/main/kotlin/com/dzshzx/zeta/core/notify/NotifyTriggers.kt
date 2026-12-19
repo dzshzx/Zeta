@@ -131,6 +131,15 @@ internal object NotifyTriggers {
 class ZetaNotificationListener : NotificationListenerService() {
     override fun onListenerConnected() {
         connected = this
+        runCatching {
+            val archive = NotificationArchive.shared(application)
+            for (sbn in activeNotifications.orEmpty()) {
+                archive.record(NotificationArchive.fromStatusBar(sbn))
+            }
+        }
+            .onFailure {
+                Log.w("ZetaNotify", "capture active on connect: ${it.javaClass.simpleName}")
+            }
     }
 
     override fun onListenerDisconnected() {
@@ -143,6 +152,12 @@ class ZetaNotificationListener : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
+        runCatching {
+            NotificationArchive.shared(application).record(NotificationArchive.fromStatusBar(sbn))
+        }
+            .onFailure {
+                Log.w("ZetaNotify", "archive ${sbn.packageName}: ${it.javaClass.simpleName}")
+            }
         runCatching {
             if (NotifyTriggers.wanted(application, sbn.packageName))
                 NotifyTriggers.onPosted(application, NotifyTriggers.read(sbn))

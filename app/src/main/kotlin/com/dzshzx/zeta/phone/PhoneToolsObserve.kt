@@ -111,7 +111,7 @@ internal class AndroidScreenObserver(private val context: Context) : ScreenObser
         val digest = ControlDigest.of(roots, whole, maxNodes)
         return ScreenSnapshot(
             found = digest.entries.map { seen(it, whole) },
-            lines = digest.entries.mapIndexed { i, entry -> controlLine(i, entry, screen) },
+            lines = digest.entries.mapIndexed { i, entry -> controlLine(i, entry) },
             truncated = digest.truncated || reader.cut,
             packageName =
                 digest.entries.firstNotNullOfOrNull { it.control.node?.packageName }?.toString(),
@@ -194,8 +194,12 @@ private fun PhoneTools.stateLine(screen: Screen): String {
     val notes = if (onAgentDisplay) emptyList() else mainScreenNotes()
     val where = if (onAgentDisplay) "后台屏幕（display $display，用户看不到，除非在 Zeta 里打开查看）" else "主屏"
     val landscape = if (screen.width > screen.height) "，横屏" else ""
-    return "$where ${screen.modelWidth}×${screen.modelHeight}（截图坐标）$landscape" +
-        notes.joinToString("") { "；$it" }
+    val contract =
+        "coordinate_contract: screen=0..${(screen.width - 1).coerceAtLeast(0)}×0..${(screen.height - 1).coerceAtLeast(0)} px (control tree); " +
+            "normalized=0..999 (screenshot); coordinate_space required when passing coordinates"
+    return "$where ${screen.width}×${screen.height}（物理像素）$landscape" +
+        notes.joinToString("") { "；$it" } +
+        "\n$contract"
 }
 
 private fun PhoneTools.mainScreenNotes(): List<String> {
@@ -290,7 +294,7 @@ private val SYSTEM_PROMPTS =
         "com.miui.packageinstaller",
     )
 
-private fun controlLine(index: Int, entry: DigestEntry, screen: Screen): String = buildString {
+private fun controlLine(index: Int, entry: DigestEntry): String = buildString {
     val control = entry.control
     append('[').append(index).append("] ").append(control.kind)
     if (entry.label.isNotEmpty()) append(" \"").append(clip(entry.label)).append('"')
@@ -300,9 +304,9 @@ private fun controlLine(index: Int, entry: DigestEntry, screen: Screen): String 
         append(" 提示=\"").append(clip(control.hint)).append('"')
     control.viewId?.substringAfterLast('/')?.let { append(" id=").append(it) }
     append(" (")
-        .append(screen.toModel((control.bounds.left + control.bounds.right) / 2))
+        .append((control.bounds.left + control.bounds.right) / 2)
         .append(',')
-        .append(screen.toModel((control.bounds.top + control.bounds.bottom) / 2))
+        .append((control.bounds.top + control.bounds.bottom) / 2)
         .append(')')
     val flags = flags(control, entry.checked)
     if (flags.isNotEmpty()) append(' ').append(flags.joinToString("·"))

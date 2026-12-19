@@ -131,13 +131,14 @@ var configMethods = map[string]func(context.Context, *claudecfg.Store, json.RawM
 	"config.permissions.setAdditionalDirectories":    withParams(setAdditionalDirectories),
 	"config.permissions.setDisableBypassPermissions": withParams(setDisableBypassPermissions),
 
-	"config.mcp.list":     withParams(listMcp),
-	"config.mcp.status":   withParams(mcpStatus),
-	"config.mcp.tools":    withParams(mcpTools),
-	"config.mcp.addHttp":  withParams(addHTTPMcp),
-	"config.mcp.addStdio": withParams(addStdioMcp),
-	"config.mcp.remove":   withParams(removeMcp),
-	"config.mcp.setToken": withParams(setMcpToken),
+	"config.mcp.list":        withParams(listMcp),
+	"config.mcp.status":      withParams(mcpStatus),
+	"config.mcp.tools":       withParams(mcpTools),
+	"config.mcp.tool_budget": withParams(mcpToolBudget),
+	"config.mcp.addHttp":     withParams(addHTTPMcp),
+	"config.mcp.addStdio":    withParams(addStdioMcp),
+	"config.mcp.remove":      withParams(removeMcp),
+	"config.mcp.setToken":    withParams(setMcpToken),
 
 	"config.phone_mcp.status":    noParams(phoneMcpStatus),
 	"config.phone_mcp.install":   withParams(installPhoneMcp),
@@ -494,6 +495,14 @@ func mcpStatus(ctx context.Context, s *claudecfg.Store, p struct {
 
 func mcpTools(ctx context.Context, s *claudecfg.Store, p serverParams) (any, error) {
 	return s.McpTools(ctx, p.Scope, p.Name, p.Cwd)
+}
+
+func mcpToolBudget(ctx context.Context, s *claudecfg.Store, p struct {
+	Cwd            string `json:"cwd"`
+	Refresh        bool   `json:"refresh"`
+	IncludeProject bool   `json:"includeProject"`
+}) (any, error) {
+	return s.McpToolBudget(ctx, p.Cwd, p.Refresh, p.IncludeProject)
 }
 
 func addHTTPMcp(ctx context.Context, s *claudecfg.Store, p struct {

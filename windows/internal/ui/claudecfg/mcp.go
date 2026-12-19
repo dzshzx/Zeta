@@ -24,6 +24,10 @@ type mcpState struct {
 	statusErr string
 	checkSlot *async.Slot
 
+	budget        *coreapi.McpToolBudget
+	budgetLoading bool
+	budgetSlot    *async.Slot
+
 	adding bool
 	form   serverForm
 
@@ -139,7 +143,7 @@ func (m *mcpState) stateOf(s coreapi.McpServer) *coreapi.McpState {
 
 func (p *Page) openMcp() {
 	sc := p.topScope()
-	p.mcp = mcpState{checkSlot: sc.Slot()}
+	p.mcp = mcpState{checkSlot: sc.Slot(), budgetSlot: sc.Slot()}
 	p.mcp.load.bind(sc)
 	p.reloadMcp(true)
 }
@@ -154,9 +158,28 @@ func (p *Page) reloadMcp(check bool) {
 			}
 			p.mcp.servers = list
 			p.mcp.load.succeed()
+			p.loadBudget(false)
 			if check {
 				p.checkMcp()
 			}
+		}
+	})
+}
+
+func (p *Page) loadBudget(refresh bool) {
+	if p.opts.Core == nil {
+		return
+	}
+	m := &p.mcp
+	m.budgetLoading = true
+	m.budgetSlot.GoTimeout(timeout, func(ctx context.Context) func() {
+		b, err := p.opts.Core.McpToolBudget(ctx, p.opts.Cwd, refresh)
+		return func() {
+			m.budgetLoading = false
+			if err != nil {
+				return
+			}
+			m.budget = &b
 		}
 	})
 }
@@ -184,6 +207,7 @@ func (p *Page) mcpPage() {
 		widget.SmallPrimaryButton(locales.ClaudecfgMcpAdd()).Disabled(m.form.working).OnClick(viewstate.Action(func() { m.adding, m.form = true, serverForm{typ: "http"} }))
 	})
 	widget.Body("mcp", func() {
+		p.codexBudgetCard()
 		footer := locales.ClaudecfgMcpFooter()
 		if m.statusErr != "" {
 			footer += "\n\n" + locales.ClaudecfgMcpStatusFailed(m.statusErr)
@@ -223,6 +247,72 @@ func (p *Page) mcpPage() {
 		}
 	})
 	p.addServerDialog()
+}
+
+func budgetLevelLabel(level string) string {
+	switch level {
+	case "exceeded":
+		return locales.ClaudecfgMcpBudgetLevelExceeded()
+	case "warning":
+		return locales.ClaudecfgMcpBudgetLevelWarning()
+	case "caution":
+		return locales.ClaudecfgMcpBudgetLevelCaution()
+	default:
+		return locales.ClaudecfgMcpBudgetLevelOk()
+	}
+}
+
+func budgetLevelTone(level string) widget.StatusTone {
+	switch level {
+	case "exceeded":
+		return widget.StatusError
+	case "warning", "caution":
+		return widget.StatusWarning
+	default:
+		return widget.StatusSuccess
+	}
+}
+
+func budgetLevelSummary(level string, limit int) string {
+	switch level {
+	case "exceeded":
+		return locales.ClaudecfgMcpBudgetSummaryExceeded(limit)
+	case "warning":
+		return locales.ClaudecfgMcpBudgetSummaryWarning(limit)
+	case "caution":
+		return locales.ClaudecfgMcpBudgetSummaryCaution(limit)
+	default:
+		return locales.ClaudecfgMcpBudgetSummaryOk(limit)
+	}
+}
+
+func (p *Page) codexBudgetCard() {
+	m := &p.mcp
+	b := m.budget
+	if b == nil || b.Limit <= 0 {
+		return
+	}
+	summary := budgetLevelSummary(b.Level, b.Limit)
+	if b.UnknownServers > 0 {
+		summary += "\n" + locales.ClaudecfgMcpBudgetUnknown(b.UnknownServers)
+	}
+	refreshLabel := locales.ClaudecfgMcpBudgetRefresh()
+	if m.budgetLoading {
+		refreshLabel = locales.ClaudecfgMcpBudgetRefreshing()
+	}
+	widget.Group(locales.ClaudecfgMcpBudgetTitle(), "", func(l *widget.List) {
+		l.Row(widget.Row{
+			Key:     "codex-tool-budget",
+			Title:   locales.ClaudecfgMcpBudgetCount(b.TotalTools, b.Limit),
+			Summary: summary,
+			End: func() {
+				widget.Tag(budgetLevelLabel(b.Level), budgetLevelTone(b.Level))
+				widget.SmallButton(refreshLabel).Key("budget-refresh").Disabled(m.budgetLoading).OnClick(viewstate.Action(func() {
+					p.loadBudget(true)
+				}))
+			},
+		})
+	})
 }
 
 func serverSummary(s coreapi.McpServer) string {

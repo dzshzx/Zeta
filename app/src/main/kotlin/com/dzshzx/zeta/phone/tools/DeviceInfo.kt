@@ -1,10 +1,255 @@
 package com.dzshzx.zeta.phone.tools
 
+import android.app.KeyguardManager
+import android.app.NotificationManager
+import android.content.Context
+import android.hardware.display.DisplayManager
+import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.Build
+import android.os.PowerManager
+import android.util.DisplayMetrics
+import android.view.Display
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
 
 internal object DeviceInfo {
-    val WHAT = listOf("overview", "location", "top_memory", "top_storage", "wifi_passwords")
+    val WHAT =
+        listOf(
+            "overview",
+            "context",
+            "environment",
+            "location",
+            "top_memory",
+            "top_storage",
+            "wifi_passwords",
+        )
+
+    /** 一步返回本机时间、时区与系统缓存定位（按 U4，无多余开关参数）。 */
+    fun formatContext(nowMs: Long, zone: ZoneId, locationText: String): String {
+        val zdt = Instant.ofEpochMilli(nowMs).atZone(zone)
+        val iso = DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(zdt)
+        val weekday = zdt.dayOfWeek.name.lowercase(Locale.ROOT).replaceFirstChar { it.uppercase() }
+        return buildString {
+            append("time: ").append(iso).append(" (").append(weekday).append(')')
+            append("\ntimezone: ").append(zone.id).append(" (UTC").append(zdt.offset).append(')')
+            append("\nlocation: ").append(locationText.replace('\n', ' '))
+        }
+    }
+
+    data class AudioRoute(val usage: String, val devices: List<String>)
+
+    data class DisplayEntry(
+        val id: Int,
+        val name: String,
+        val state: String,
+        val width: Int,
+        val height: Int,
+        val refreshHz: Int,
+        val isDefault: Boolean,
+        val isVirtual: Boolean,
+    )
+
+    data class EnvironmentSnapshot(
+        val screenInteractive: Boolean?,
+        val keyguardLocked: Boolean?,
+        val dndFilter: String,
+        val ringerMode: String,
+        val audioRoutes: List<AudioRoute>,
+        val displays: List<DisplayEntry>,
+    )
+
+    /** 100% 进程内 <1ms 采集屏幕/锁屏/勿扰/响铃/多音频路由与多屏拓扑，零 shell 子进程开销。 */
+    fun readEnvironment(context: Context): EnvironmentSnapshot {
+        val power = runCatching { context.getSystemService(PowerManager::class.java) }.getOrNull()
+        val keyguard = runCatching {
+            context.getSystemService(KeyguardManager::class.java)
+        }
+            .getOrNull()
+        val nm = runCatching {
+            context.getSystemService(NotificationManager::class.java)
+        }
+            .getOrNull()
+        val am = runCatching { context.getSystemService(AudioManager::class.java) }.getOrNull()
+        val dm = runCatching { context.getSystemService(DisplayManager::class.java) }.getOrNull()
+
+        val dnd =
+            when (runCatching { nm?.currentInterruptionFilter }.getOrNull()) {
+                NotificationManager.INTERRUPTION_FILTER_ALL -> "off"
+                NotificationManager.INTERRUPTION_FILTER_PRIORITY -> "priority"
+                NotificationManager.INTERRUPTION_FILTER_NONE -> "silence"
+                NotificationManager.INTERRUPTION_FILTER_ALARMS -> "alarms"
+                else -> "unknown"
+            }
+        val ringer =
+            when (runCatching { am?.ringerMode }.getOrNull()) {
+                AudioManager.RINGER_MODE_SILENT -> "silent"
+                AudioManager.RINGER_MODE_VIBRATE -> "vibrate"
+                AudioManager.RINGER_MODE_NORMAL -> "normal"
+                else -> "unknown"
+            }
+
+        val routes = readAudioRoutes(am)
+        val displays = readDisplays(dm)
+        return EnvironmentSnapshot(
+            screenInteractive = runCatching { power?.isInteractive }.getOrNull(),
+            keyguardLocked = runCatching { keyguard?.isKeyguardLocked }.getOrNull(),
+            dndFilter = dnd,
+            ringerMode = ringer,
+            audioRoutes = routes,
+            displays = displays,
+        )
+    }
+
+    private fun readAudioRoutes(am: AudioManager?): List<AudioRoute> {
+        if (am == null) return emptyList()
+        val usages =
+            listOf(
+                "media" to AudioAttributes.USAGE_MEDIA,
+                "voice" to AudioAttributes.USAGE_VOICE_COMMUNICATION,
+                "alarm" to AudioAttributes.USAGE_ALARM,
+            )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val method = runCatching {
+                AudioManager::class
+                    .java
+                    .getMethod(
+                        "getDevicesForAttributes",
+                        AudioAttributes::class.java,
+                    )
+            }
+                .getOrNull()
+            if (method != null) {
+                val out = ArrayList<AudioRoute>(usages.size)
+                for ((label, usage) in usages) {
+                    val attrs = AudioAttributes.Builder().setUsage(usage).build()
+                    val raw = runCatching {
+                        method.invoke(am, attrs) as? List<*>
+                    }
+                        .getOrNull()
+                        .orEmpty()
+                    val devices =
+                        raw.filterIsInstance<AudioDeviceInfo>().map(::formatAudioDevice).distinct()
+                    if (devices.isNotEmpty()) out += AudioRoute(label, devices)
+                }
+                if (out.isNotEmpty()) return out
+            }
+        }
+        val fallback = runCatching {
+            am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        }
+            .getOrNull()
+            .orEmpty()
+            .map(::formatAudioDevice)
+            .distinct()
+        return if (fallback.isNotEmpty()) listOf(AudioRoute("output", fallback)) else emptyList()
+    }
+
+    internal fun formatAudioDevice(info: AudioDeviceInfo): String {
+        val kind =
+            when (info.type) {
+                AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "speaker"
+                AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "earpiece"
+                AudioDeviceInfo.TYPE_WIRED_HEADSET -> "wired_headset"
+                AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "wired_headphones"
+                AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "bluetooth_sco"
+                AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "bluetooth_a2dp"
+                AudioDeviceInfo.TYPE_USB_DEVICE,
+                AudioDeviceInfo.TYPE_USB_HEADSET -> "usb_audio"
+                AudioDeviceInfo.TYPE_HDMI -> "hdmi"
+                AudioDeviceInfo.TYPE_BLE_HEADSET -> "ble_headset"
+                AudioDeviceInfo.TYPE_BLE_SPEAKER -> "ble_speaker"
+                AudioDeviceInfo.TYPE_BLE_BROADCAST -> "ble_broadcast"
+                AudioDeviceInfo.TYPE_HEARING_AID -> "hearing_aid"
+                else -> "type_${info.type}"
+            }
+        val name = info.productName?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+        return if (name != null && !name.equals(Build.MODEL, ignoreCase = true)) "$kind ($name)"
+        else kind
+    }
+
+    private fun readDisplays(dm: DisplayManager?): List<DisplayEntry> {
+        if (dm == null) return emptyList()
+        return runCatching { dm.displays }
+            .getOrNull()
+            .orEmpty()
+            .map { d ->
+                val metrics = DisplayMetrics()
+                @Suppress("DEPRECATION") d.getRealMetrics(metrics)
+                val state =
+                    when (d.state) {
+                        Display.STATE_ON -> "on"
+                        Display.STATE_OFF -> "off"
+                        Display.STATE_DOZE -> "doze"
+                        Display.STATE_DOZE_SUSPEND -> "doze_suspend"
+                        Display.STATE_ON_SUSPEND -> "on_suspend"
+                        else -> "unknown"
+                    }
+                DisplayEntry(
+                    id = d.displayId,
+                    name = d.name?.trim().orEmpty().ifEmpty { "display_${d.displayId}" },
+                    state = state,
+                    width = metrics.widthPixels,
+                    height = metrics.heightPixels,
+                    refreshHz = d.refreshRate.roundToInt(),
+                    isDefault = d.displayId == Display.DEFAULT_DISPLAY,
+                    isVirtual = d.displayId != Display.DEFAULT_DISPLAY,
+                )
+            }
+    }
+
+    fun formatEnvironment(snap: EnvironmentSnapshot): String = buildString {
+        val screenStr =
+            when (snap.screenInteractive) {
+                true -> "on"
+                false -> "off"
+                null -> "unknown"
+            }
+        val lockStr =
+            when (snap.keyguardLocked) {
+                true -> "locked"
+                false -> "unlocked"
+                null -> "unknown"
+            }
+        append("screen: ").append(screenStr).append(", ").append(lockStr)
+        append("\ndo_not_disturb: ").append(snap.dndFilter)
+        append("\nringer_mode: ").append(snap.ringerMode)
+        if (snap.audioRoutes.isEmpty()) {
+            append("\naudio_routes: none")
+        } else {
+            append("\naudio_routes:")
+            for (route in snap.audioRoutes) {
+                append("\n  ")
+                    .append(route.usage)
+                    .append(": ")
+                    .append(route.devices.joinToString(", "))
+            }
+        }
+        if (snap.displays.isEmpty()) {
+            append("\ndisplays: none")
+        } else {
+            append("\ndisplays (").append(snap.displays.size).append("):")
+            for (d in snap.displays) {
+                val role = if (d.isDefault) "main" else "secondary"
+                append("\n  #")
+                    .append(d.id)
+                    .append(" [")
+                    .append(role)
+                    .append("] ")
+                    .append(d.name)
+                    .append(": ")
+                    .append(d.width)
+                    .append('x')
+                    .append(d.height)
+                if (d.refreshHz > 0) append(" @").append(d.refreshHz).append("Hz")
+                append(" (").append(d.state).append(')')
+            }
+        }
+    }
 
     val OVERVIEW_SCRIPT =
         section(

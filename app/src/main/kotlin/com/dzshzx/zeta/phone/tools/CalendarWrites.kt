@@ -28,6 +28,7 @@ internal object CalendarWrites {
     const val MAX_DESCRIPTION = 8_000
     const val MAX_REMINDERS = 5
     const val MAX_REMINDER_MINUTES = 40_320
+    const val MAX_BATCH_CREATE = 30
 
     private fun utcMidnight(date: LocalDate): Long =
         date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
@@ -204,6 +205,90 @@ internal object CalendarWrites {
             }
             putJsonObject("refs") { put("event_id", 0) }
         }
+    }
+
+    /** 批量新建条目：一条日程值和其提醒列表。 */
+    data class BatchEntry(val values: JsonObject, val reminders: List<Int>)
+
+    /** 校验并解析 batch_create 的 items（1..30 条），保证原子提交前全量静态校验通过。 */
+    fun parseBatchItems(
+        input: JsonObject,
+        defaultCalendarId: Long,
+        zone: ZoneId,
+    ): List<BatchEntry> {
+        val array =
+            input["items"] as? JsonArray
+                ?: throw BadInput("batch_create 需要 items 数组（1-$MAX_BATCH_CREATE 条）")
+        if (array.isEmpty()) throw BadInput("batch_create 的 items 不能为空")
+        if (array.size > MAX_BATCH_CREATE)
+            throw BadInput("batch_create 一次最多新建 $MAX_BATCH_CREATE 条日程，收到 ${array.size} 条")
+        return array.mapIndexed { idx, element ->
+            val obj = element as? JsonObject ?: throw BadInput("items[${idx + 1}] 必须是对象")
+            val calId =
+                (obj["calendar_id"] as? JsonPrimitive)?.content?.toLongOrNull() ?: defaultCalendarId
+            try {
+                BatchEntry(createValues(obj, calId, zone), reminders(obj).orEmpty())
+            } catch (e: BadInput) {
+                throw BadInput("items[${idx + 1}]：${e.message}")
+            }
+        }
+    }
+
+    /** 批量新建：拼成单次 applyBatch 原子事务，返回 batch 请求与每条日程在 ops/results 中的下标。 */
+    fun batchCreateOp(entries: List<BatchEntry>): Pair<JsonObject, List<Int>> {
+        val eventOpIndices = ArrayList<Int>(entries.size)
+        var cursor = 0
+        val op = batch {
+            for (entry in entries) {
+                val eventIndex = cursor
+                eventOpIndices += eventIndex
+                addJsonObject {
+                    put("type", "insert")
+                    put("uri", PersonalQueries.EVENTS)
+                    put("values", entry.values)
+                }
+                cursor++
+                for (minutes in entry.reminders) {
+                    addJsonObject {
+                        put("type", "insert")
+                        put("uri", PersonalQueries.REMINDERS)
+                        putJsonObject("values") {
+                            put("minutes", minutes)
+                            put("method", CalendarContract.Reminders.METHOD_ALERT)
+                        }
+                        putJsonObject("refs") { put("event_id", eventIndex) }
+                    }
+                    cursor++
+                }
+            }
+        }
+        return op to eventOpIndices
+    }
+
+    /** 单次 IN 批量回读刚新建的多条日程与提醒。 */
+    fun batchReadBackOps(ids: List<Long>): List<JsonObject> {
+        val placeholders = ids.joinToString(",") { "?" }
+        val args = ids.map { it.toString() }
+        return listOf(
+            PersonalQueries.queryOp(
+                PersonalQueries.EVENTS,
+                PersonalQueries.EVENT_COLUMNS,
+                listOf("_id IN ($placeholders)" to args),
+                "_id ASC",
+                ids.size,
+                0,
+                PersonalQueries.ITEM_MAX,
+            ),
+            PersonalQueries.queryOp(
+                PersonalQueries.REMINDERS,
+                listOf("event_id", "minutes"),
+                listOf("event_id IN ($placeholders)" to args),
+                "event_id ASC, minutes ASC",
+                ids.size * MAX_REMINDERS,
+                0,
+                100,
+            ),
+        )
     }
 
     /** 修改：改日程（必须正好改到一行），给了 reminders 时整组换掉。 */

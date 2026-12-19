@@ -141,6 +141,9 @@ func (c *chatConn) syncPhoneProvider(ctx context.Context, h *Hub, timeout time.D
 		}
 		c.phoneRegistered = cfg.Enabled
 		c.phoneRegGen = wantGen
+		if cfg.Enabled {
+			h.post(func() { h.emitConvEvent(ConvEvent{Type: EventPhoneProviderReady, Backend: c.id}) })
+		}
 	}
 }
 

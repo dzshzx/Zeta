@@ -315,4 +315,62 @@ class CalendarWritesTest {
         assertNull(CalendarWrites.idFromUri(null))
         assertNull(CalendarWrites.idFromUri("content://com.android.calendar/events"))
     }
+
+    @Test
+    fun batchCreateBuildsSingleApplyBatchAndInReadBack() {
+        val payload = buildJsonObject {
+            put("action", "batch_create")
+            put(
+                "items",
+                JsonArray(
+                    listOf(
+                        input(
+                            "title" to "日程一",
+                            "start" to "2026-11-20T09:00",
+                            "reminders" to listOf(10, 30),
+                        ),
+                        input(
+                            "title" to "日程二",
+                            "start" to "2026-11-21",
+                            "all_day" to true,
+                        ),
+                    ),
+                ),
+            )
+        }
+        val entries = CalendarWrites.parseBatchItems(payload, 1L, zone)
+        assertEquals(2, entries.size)
+        val (op, indices) = CalendarWrites.batchCreateOp(entries)
+        assertEquals("batch", op.str("op"))
+        assertEquals(listOf(0, 3), indices)
+        val ops = op.arr("ops")!!.map { it.jsonObject }
+        assertEquals(4, ops.size)
+        assertEquals(0, ops[1].obj("refs")!!.int("event_id"))
+        assertEquals(0, ops[2].obj("refs")!!.int("event_id"))
+        assertEquals(PersonalQueries.EVENTS, ops[3].str("uri"))
+
+        val readBack = CalendarWrites.batchReadBackOps(listOf(101L, 102L))
+        assertEquals(2, readBack.size)
+        assertEquals("(_id IN (?,?))", readBack[0].str("selection"))
+        assertEquals("(event_id IN (?,?))", readBack[1].str("selection"))
+
+        val tooMany = buildJsonObject {
+            put(
+                "items",
+                JsonArray(
+                    (1..31).map { i ->
+                        input("title" to "e$i", "start" to "2026-11-20T09:00")
+                    },
+                ),
+            )
+        }
+        assertThrows(BadInput::class.java) { CalendarWrites.parseBatchItems(tooMany, 1L, zone) }
+        assertThrows(BadInput::class.java) {
+            CalendarWrites.parseBatchItems(
+                buildJsonObject { put("items", JsonArray(emptyList())) },
+                1L,
+                zone,
+            )
+        }
+    }
 }

@@ -5,7 +5,6 @@ import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.bool
-import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.phone.PhoneTools.Missing
 import com.dzshzx.zeta.phone.PhoneTools.Screen
 import com.dzshzx.zeta.phone.PhoneTools.Seen
@@ -75,12 +74,7 @@ internal fun PhoneTools.locate(
             ?: control.node.viewIdResourceName?.substringAfterLast('/')?.let { "id=$it" }
             ?: ""
     val kind = control.node.className?.toString()?.substringAfterLast('.') ?: "View"
-    val where =
-        "(" +
-            screen.toModel(control.bounds.centerX()) +
-            "," +
-            screen.toModel(control.bounds.centerY()) +
-            ")"
+    val where = "(" + control.bounds.centerX() + "," + control.bounds.centerY() + ")"
     notes +=
         "按 ${selector.describe()} 找到 $kind$label $where" +
             if (found.ties > 1) "；共有 ${found.ties} 个一样对得上，用的是最靠前的，要别的就先 screen 再用 node" else ""
@@ -93,7 +87,10 @@ internal fun PhoneTools.tap(
     longPressMs: Long?,
     notes: MutableList<String>,
 ): String? {
-    val target = ControlTarget.parse(a, allowPoint = true).let { it.value ?: return it.problem }
+    val target =
+        ControlTarget.parse(a, allowPoint = true, allowRect = longPressMs == null).let {
+            it.value ?: return it.problem
+        }
     val item =
         when (target) {
             is ControlTarget.Index ->
@@ -122,9 +119,9 @@ internal fun PhoneTools.tap(
     val (x, y) =
         item?.let { it.centerX to it.centerY }
             ?: (target as? ControlTarget.Point)?.let {
-                screen.toScreen(it.x) to screen.toScreen(it.y)
+                it.space.toPhysical(it.x, screen.width) to it.space.toPhysical(it.y, screen.height)
             }
-            ?: return "要给出 node（控件编号）、match / id（按文字或 id 找控件），或者 x 和 y"
+            ?: return "要给出 node（控件编号）、match / id（按文字或 id 找控件），或带 coordinate_space 的坐标"
     if (clickable == null) {
         mark(
             screen,
@@ -159,7 +156,10 @@ private fun PhoneTools.multiTap(
     count: Int,
     notes: MutableList<String>,
 ): String? {
-    val target = ControlTarget.parse(a, allowPoint = true).let { it.value ?: return it.problem }
+    val target =
+        ControlTarget.parse(a, allowPoint = true, allowRect = true).let {
+            it.value ?: return it.problem
+        }
     val (x, y) =
         when (target) {
             is ControlTarget.Index ->
@@ -174,8 +174,11 @@ private fun PhoneTools.multiTap(
                         notes,
                     )
                     .let { it.centerX to it.centerY }
-            is ControlTarget.Point -> screen.toScreen(target.x) to screen.toScreen(target.y)
-            ControlTarget.Unset -> return "要给出 node（控件编号）、match / id（按文字或 id 找控件），或者 x 和 y"
+            is ControlTarget.Point ->
+                target.space.toPhysical(target.x, screen.width) to
+                    target.space.toPhysical(target.y, screen.height)
+            ControlTarget.Unset ->
+                return "要给出 node（控件编号）、match / id（按文字或 id 找控件），或带 coordinate_space 的坐标"
         }
     mark(screen, x, y)
     val service = service() ?: return "连点要用无障碍服务，它没有开启"
@@ -211,24 +214,18 @@ private fun PhoneTools.touchAt(x: Int, y: Int, longPressMs: Long?): String? {
 }
 
 internal fun PhoneTools.swipe(screen: Screen, a: JsonObject): String? {
-    val x1 = a.int("x1") ?: return "缺少 x1"
-    val y1 = a.int("y1") ?: return "缺少 y1"
-    val x2 = a.int("x2") ?: return "缺少 x2"
-    val y2 = a.int("y2") ?: return "缺少 y2"
-    val duration = (a.int("duration_ms") ?: 300).coerceIn(50, 5000).toLong()
-    // hold_ms：先按住再挪（拖动），到了终点也停一下再松手，放下的位置才认
-    val press = GesturePlan.pressMs(a)
+    val req = SwipeRequest.parse(a).let { it.value ?: return it.problem }
     return drag(
         screen,
         Stroke(
-            screen.toScreen(x1),
-            screen.toScreen(y1),
-            screen.toScreen(x2),
-            screen.toScreen(y2),
+            req.space.toPhysical(req.x1, screen.width),
+            req.space.toPhysical(req.y1, screen.height),
+            req.space.toPhysical(req.x2, screen.width),
+            req.space.toPhysical(req.y2, screen.height),
         ),
-        duration,
-        holdMs = if (press > 0) GesturePlan.DROP_HOLD_MS else 0,
-        pressMs = press,
+        req.durationMs,
+        holdMs = if (req.pressMs > 0) GesturePlan.DROP_HOLD_MS else 0,
+        pressMs = req.pressMs,
     )
 }
 

@@ -27,6 +27,7 @@ app/src/main/kotlin/com/dzshzx/zeta/phone/ScreenToolArgs.kt | * | 手机工具�
 app/src/main/kotlin/com/dzshzx/zeta/phone/ScrollCheck.kt | * | 手机工具交给 Claude 的结果和出错
 app/src/main/kotlin/com/dzshzx/zeta/phone/tools/AppPackages.kt | * | 手机工具交给 Claude 的结果和出错
 app/src/main/kotlin/com/dzshzx/zeta/phone/tools/AppToolCall.kt | * | 手机工具交给 Claude 的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/tools/AppToolDefs.kt | ，、;； | 分词检索的标点分隔符（中英文标点都认），不显示
 app/src/main/kotlin/com/dzshzx/zeta/phone/tools/AppTools.kt | * | 手机工具交给 Claude 的结果和出错
 app/src/main/kotlin/com/dzshzx/zeta/phone/tools/CalendarWrites.kt | * | 手机工具交给 Claude 的结果和出错
 app/src/main/kotlin/com/dzshzx/zeta/phone/tools/ChatImages.kt | * | 手机工具交给 Claude 的结果和出错
@@ -42,6 +43,7 @@ app/src/main/kotlin/com/dzshzx/zeta/phone/tools/HotspotHelper.kt | * | 手机工
 app/src/main/kotlin/com/dzshzx/zeta/phone/tools/MiuiNotes.kt | * | 手机工具交给 Claude 的结果和出错
 app/src/main/kotlin/com/dzshzx/zeta/phone/tools/MiuiNoteWrites.kt | * | 手机工具交给 Claude 的结果和出错
 app/src/main/kotlin/com/dzshzx/zeta/phone/tools/NoteTools.kt | * | 手机工具交给 Claude 的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/tools/OrderHints.kt | * | 手机工具交给 Claude 的结果和出错
 app/src/main/kotlin/com/dzshzx/zeta/phone/tools/PersonalQueries.kt | * | 手机工具交给 Claude 的结果和出错
 app/src/main/kotlin/com/dzshzx/zeta/phone/tools/PersonalTools.kt | * | 手机工具交给 Claude 的结果和出错
 app/src/main/kotlin/com/dzshzx/zeta/phone/tools/PhoneToolGroup.kt | * | 手机工具交给 Claude 的结果和出错

@@ -23,8 +23,36 @@ class ScreenToolArgsTest {
             ControlTarget.parse(json("""{"match":"OK","x":1,"y":2}"""), allowPoint = true).value
         assertTrue(found is ControlTarget.Find)
         assertEquals(
-            ControlTarget.Point(1, 2),
-            ControlTarget.parse(json("""{"x":1,"y":2}"""), allowPoint = true).value,
+            ControlTarget.Point(1, 2, CoordinateSpace.SCREEN),
+            ControlTarget.parse(
+                    json("""{"x":1,"y":2,"coordinate_space":"screen"}"""),
+                    allowPoint = true,
+                )
+                .value,
+        )
+        assertNotNull(
+            "缺 coordinate_space 必须报错",
+            ControlTarget.parse(json("""{"x":1,"y":2}"""), allowPoint = true).problem,
+        )
+        assertEquals(
+            ControlTarget.Point(500, 300, CoordinateSpace.NORMALIZED),
+            ControlTarget.parse(
+                    json(
+                        """{"x1":400,"y1":200,"x2":600,"y2":400,"coordinate_space":"normalized"}""",
+                    ),
+                    allowPoint = true,
+                    allowRect = true,
+                )
+                .value,
+        )
+        assertNotNull(
+            "矩形中心缺 coordinate_space 必须报错",
+            ControlTarget.parse(
+                    json("""{"x1":400,"y1":200,"x2":600,"y2":400}"""),
+                    allowPoint = true,
+                    allowRect = true,
+                )
+                .problem,
         )
         assertEquals(
             ControlTarget.Unset,
@@ -35,6 +63,45 @@ class ScreenToolArgsTest {
             ControlTarget.Unset,
             ControlTarget.parse(json("""{"match":"  "}"""), allowPoint = true).value,
         )
+    }
+
+    @Test
+    fun coordinateSpaceMapsNormalizedAndClampsScreenPixels() {
+        assertEquals(0, CoordinateSpace.NORMALIZED.toPhysical(0, 1080))
+        assertEquals(1079, CoordinateSpace.NORMALIZED.toPhysical(999, 1080))
+        assertEquals(540, CoordinateSpace.NORMALIZED.toPhysical(500, 1080))
+        assertEquals(0, CoordinateSpace.SCREEN.toPhysical(-50, 1080))
+        assertEquals(1079, CoordinateSpace.SCREEN.toPhysical(5000, 1080))
+        assertEquals(420, CoordinateSpace.SCREEN.toPhysical(420, 1080))
+    }
+
+    @Test
+    fun preValidatorRejectsBadStaticArgsBeforeAct() {
+        assertNotNull(ScreenToolPreValidator.validate("tap", json("""{"x":10,"y":20}""")))
+        assertNull(
+            ScreenToolPreValidator.validate(
+                "tap",
+                json("""{"x":10,"y":20,"coordinate_space":"screen"}"""),
+            ),
+        )
+        assertNull(ScreenToolPreValidator.validate("tap", json("""{"node":0}""")))
+        assertNotNull(
+            ScreenToolPreValidator.validate(
+                "swipe",
+                json("""{"x1":0,"y1":0,"x2":10,"y2":10}"""),
+            ),
+        )
+        assertNull(
+            ScreenToolPreValidator.validate(
+                "swipe",
+                json("""{"x1":0,"y1":0,"x2":10,"y2":10,"coordinate_space":"normalized"}"""),
+            ),
+        )
+        assertNotNull(ScreenToolPreValidator.validate("press_key", json("""{"key":"bogus"}""")))
+        assertNull(ScreenToolPreValidator.validate("press_key", json("""{"key":"back"}""")))
+        assertNull(ScreenToolPreValidator.validate("press_key", json("""{"key":"paste"}""")))
+        assertNotNull(ScreenToolPreValidator.validate("scroll", json("""{"direction":"diag"}""")))
+        assertNotNull(ScreenToolPreValidator.validate("type_text", json("""{}""")))
     }
 
     @Test

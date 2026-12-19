@@ -171,6 +171,7 @@ func (s *Store) McpTools(ctx context.Context, scope, name, cwd string) ([]McpToo
 	if tools == nil {
 		tools = []McpTool{}
 	}
+	s.recordMcpToolsCache(e, tools)
 	return tools, nil
 }
 

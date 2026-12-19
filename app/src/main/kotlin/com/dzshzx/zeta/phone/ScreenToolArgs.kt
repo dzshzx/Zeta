@@ -3,6 +3,7 @@ package com.dzshzx.zeta.phone
 import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.str
+import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonObject
 
 /** 操作屏幕的工具的参数核对和系统命令输出的解析：不碰 Android，单元测试在 ScreenToolArgsTest。 */
@@ -16,32 +17,167 @@ internal class Checked<T>(val value: T?, val problem: String?) {
     }
 }
 
-/** 点按、长按、输入、滚动的目标：控件编号、按文字和 id 找、或坐标。都没给是 [Unset]。 */
+/**
+ * 双坐标空间契约（U4）：
+ * - [NORMALIZED]：0..999 整屏比例（配截图），映射到 `[0, extent - 1]`；
+ * - [SCREEN]：真实物理像素（配控件树），夹紧到 `[0, extent - 1]`。 凡传入坐标参数（`x/y`、`x1/y1/x2/y2`）必须显式指定
+ *   `coordinate_space`；`node`/`match`/`id` 免填。
+ */
+internal enum class CoordinateSpace(val wire: String) {
+    NORMALIZED("normalized"),
+    SCREEN("screen");
+
+    fun toPhysical(value: Int, extent: Int): Int {
+        if (extent <= 1) return 0
+        return when (this) {
+            NORMALIZED ->
+                ((value.coerceIn(0, MAX_NORMALIZED) * (extent - 1).toDouble()) / MAX_NORMALIZED)
+                    .roundToInt()
+                    .coerceIn(0, extent - 1)
+            SCREEN -> value.coerceIn(0, extent - 1)
+        }
+    }
+
+    companion object {
+        const val MAX_NORMALIZED = 999
+
+        fun parse(raw: String?): Checked<CoordinateSpace> {
+            val v = raw?.trim()?.lowercase()
+            return when {
+                v.isNullOrEmpty() ->
+                    Checked.bad(
+                        "传坐标参数时必须显式指定 coordinate_space：normalized（0-999 整屏比例，配截图）或 screen（物理像素，配控件树）",
+                    )
+                v == NORMALIZED.wire -> Checked.ok(NORMALIZED)
+                v == SCREEN.wire -> Checked.ok(SCREEN)
+                else -> Checked.bad("coordinate_space 只能是 normalized 或 screen，收到：$raw")
+            }
+        }
+    }
+}
+
+/** 点按、长按、输入、滚动的目标：控件编号、按文字和 id 找、或坐标（含 tap 矩形中心）。都没给是 [Unset]。 */
 internal sealed interface ControlTarget {
     data class Index(val index: Int) : ControlTarget
 
     data class Find(val selector: ControlSelector) : ControlTarget
 
-    data class Point(val x: Int, val y: Int) : ControlTarget
+    data class Point(val x: Int, val y: Int, val space: CoordinateSpace) : ControlTarget
 
     data object Unset : ControlTarget
 
     companion object {
-        /** [allowPoint]：这个工具认不认 x、y。几种一起给时按 node、match/id、x/y 的先后取一种（和原来只认 node 时一样宽容）。 */
-        fun parse(a: JsonObject, allowPoint: Boolean): Checked<ControlTarget> {
+        /**
+         * [allowPoint]：是否允许 `x`/`y` 坐标；[allowRect]：是否允许 `x1`/`y1`/`x2`/`y2` 矩形中心（`tap` 专用）。 几种一起给时按
+         * `node` -> `match`/`id` -> 坐标优先；`node`/`match`/`id` 免填 `coordinate_space`。
+         */
+        fun parse(
+            a: JsonObject,
+            allowPoint: Boolean,
+            allowRect: Boolean = false,
+        ): Checked<ControlTarget> {
             val index = a.int("node")
+            if (index != null) return Checked.ok(Index(index))
             val selector = ControlSelector.of(a.str("match"), a.str("id"))
-            val x = if (allowPoint) a.int("x") else null
-            val y = if (allowPoint) a.int("y") else null
-            return when {
-                index != null -> Checked.ok(Index(index))
-                selector != null -> Checked.ok(Find(selector))
-                x != null && y != null -> Checked.ok(Point(x, y))
-                x != null || y != null -> Checked.bad("x 和 y 要一起给")
-                else -> Checked.ok(Unset)
+            if (selector != null) return Checked.ok(Find(selector))
+            if (!allowPoint) return Checked.ok(Unset)
+
+            val x = a.int("x")
+            val y = a.int("y")
+            if (x != null || y != null) {
+                if (x == null || y == null) return Checked.bad("x 和 y 要一起给")
+                val space = CoordinateSpace.parse(a.str("coordinate_space"))
+                return space.value?.let { Checked.ok(Point(x, y, it)) }
+                    ?: Checked.bad(space.problem!!)
             }
+            if (allowRect) {
+                val x1 = a.int("x1")
+                val y1 = a.int("y1")
+                val x2 = a.int("x2")
+                val y2 = a.int("y2")
+                val present = listOf(x1, y1, x2, y2).count { it != null }
+                if (present > 0) {
+                    if (present != 4) return Checked.bad("x1、y1、x2、y2 要一起给（按矩形中心点按）")
+                    val space = CoordinateSpace.parse(a.str("coordinate_space"))
+                    val sp = space.value ?: return Checked.bad(space.problem!!)
+                    return Checked.ok(Point((x1!! + x2!!) / 2, (y1!! + y2!!) / 2, sp))
+                }
+            }
+            return Checked.ok(Unset)
         }
     }
+}
+
+/** 滑动请求静态校验结果：起点终点 + 必填双坐标空间 + 时长与按住时间。 */
+internal data class SwipeRequest(
+    val x1: Int,
+    val y1: Int,
+    val x2: Int,
+    val y2: Int,
+    val space: CoordinateSpace,
+    val durationMs: Long,
+    val pressMs: Long,
+) {
+    companion object {
+        fun parse(a: JsonObject): Checked<SwipeRequest> {
+            val x1 = a.int("x1") ?: return Checked.bad("缺少 x1")
+            val y1 = a.int("y1") ?: return Checked.bad("缺少 y1")
+            val x2 = a.int("x2") ?: return Checked.bad("缺少 x2")
+            val y2 = a.int("y2") ?: return Checked.bad("缺少 y2")
+            val space = CoordinateSpace.parse(a.str("coordinate_space"))
+            val sp = space.value ?: return Checked.bad(space.problem!!)
+            val duration = (a.int("duration_ms") ?: 300).coerceIn(50, 5000).toLong()
+            val press = GesturePlan.pressMs(a)
+            return Checked.ok(SwipeRequest(x1, y1, x2, y2, sp, duration, press))
+        }
+    }
+}
+
+/** 交互工具进入 `act()` 前的纯静态参数校验：避免非法参数触发唤醒、等待或截屏开销。 */
+internal object ScreenToolPreValidator {
+    fun validate(name: String, a: JsonObject): String? =
+        when (name) {
+            "tap" -> {
+                tapCount(a).problem
+                    ?: ControlTarget.parse(a, allowPoint = true, allowRect = true).let {
+                        it.problem
+                            ?: if (it.value == ControlTarget.Unset)
+                                "要给出 node（控件编号）、match / id（按文字或 id 找控件），或带 coordinate_space 的 x/y / x1..y2"
+                            else null
+                    }
+            }
+            "long_press" -> {
+                ControlTarget.parse(a, allowPoint = true, allowRect = false).let {
+                    it.problem
+                        ?: if (it.value == ControlTarget.Unset)
+                            "要给出 node（控件编号）、match / id（按文字或 id 找控件），或带 coordinate_space 的 x/y"
+                        else null
+                }
+            }
+            "swipe" -> SwipeRequest.parse(a).problem
+            "scroll" -> {
+                when {
+                    ScrollDirection.parse(a.str("direction")) == null ->
+                        "direction 要是 up、down、left 或 right"
+                    ScrollAmount.parse(a.str("amount")) == null -> "amount 只能是 page 或 small"
+                    else -> ControlTarget.parse(a, allowPoint = false).problem
+                }
+            }
+            "type_text" -> {
+                if (a.str("text") == null) "缺少 text"
+                else ControlTarget.parse(a, allowPoint = false).problem
+            }
+            "press_key" -> {
+                val raw = a.str("key").orEmpty()
+                val key = raw.trim().lowercase()
+                when {
+                    key.isEmpty() -> "缺少 key"
+                    key != "paste" && keyCommand(0, key) == null -> "不认识的按键：$raw"
+                    else -> null
+                }
+            }
+            else -> null
+        }
 }
 
 internal sealed interface WaitRequest {

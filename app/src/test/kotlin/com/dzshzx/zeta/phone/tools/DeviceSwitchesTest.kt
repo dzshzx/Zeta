@@ -34,6 +34,19 @@ class DeviceSwitchesTest {
     @Test
     fun describesSettingsBackedTargets() {
         assertEquals("on", DeviceSwitches.describe("bluetooth", "1\n"))
+        assertEquals("on", DeviceSwitches.describe("night_light", "1\n"))
+        assertEquals("off", DeviceSwitches.describe("night_light", "0\n"))
+        assertTrue(DeviceSwitches.readScript("night_light")!!.contains("screen_paper_mode_enabled"))
+        assertTrue(
+            DeviceSwitches.setPlan("night_light", "on")
+                .command
+                .contains("screen_paper_mode_enabled 1"),
+        )
+        assertTrue(
+            DeviceSwitches.setPlan("night_light", "off")
+                .command
+                .contains("night_display_activated 0"),
+        )
         assertEquals("off", DeviceSwitches.describe("airplane_mode", "0"))
         assertEquals("on", DeviceSwitches.describe("mobile_data", "1"))
         assertNull(DeviceSwitches.describe("battery_saver", "null"))
@@ -148,6 +161,13 @@ class DeviceSwitchesTest {
                 "dark_mode" to
                     ("cmd uimode night yes && settings put system dark_mode_enable 1" to
                         "cmd uimode night no && settings put system dark_mode_enable 0"),
+                "night_light" to
+                    ("v=\$(settings get system screen_paper_mode_enabled); " +
+                        "case \"\$v\" in 0|1) settings put system screen_paper_mode_enabled 1;; " +
+                        "*) cmd color_display set-night-display-activated true 2>/dev/null || settings put secure night_display_activated 1;; esac" to
+                        "v=\$(settings get system screen_paper_mode_enabled); " +
+                            "case \"\$v\" in 0|1) settings put system screen_paper_mode_enabled 0;; " +
+                            "*) cmd color_display set-night-display-activated false 2>/dev/null || settings put secure night_display_activated 0;; esac"),
                 "battery_saver" to ("cmd power set-mode 1" to "cmd power set-mode 0"),
                 "auto_rotate" to
                     ("settings put system accelerometer_rotation 1" to

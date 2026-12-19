@@ -18,16 +18,17 @@ import (
 
 // 结构化对话与主机级手机工具事件种类（面向 Android 等需要监听全部活跃对话与手机工具事件的宿主）。
 const (
-	EventTurnEnding        = "turnEnding"
-	EventTurnFinished      = "turnFinished"
-	EventPendingChanged    = "pendingChanged"
-	EventPhoneCall         = "phone.call"
-	EventPhoneReplyStarted = "phone.reply_started"
-	EventPhoneCancel       = "phone.cancel"
-	EventPhoneClientClosed = "phone.client_closed"
-	EventConvRekey         = "conv_rekey"
-	EventConvClosed        = "conv_closed"
-	EventPhoneCleanup      = "phone_cleanup"
+	EventTurnEnding         = "turnEnding"
+	EventTurnFinished       = "turnFinished"
+	EventPendingChanged     = "pendingChanged"
+	EventPhoneCall          = "phone.call"
+	EventPhoneReplyStarted  = "phone.reply_started"
+	EventPhoneCancel        = "phone.cancel"
+	EventPhoneClientClosed  = "phone.client_closed"
+	EventPhoneProviderReady = "phone.provider_ready"
+	EventConvRekey          = "conv_rekey"
+	EventConvClosed         = "conv_closed"
+	EventPhoneCleanup       = "phone_cleanup"
 )
 
 func isHostPhonePush(t string) bool {
@@ -148,6 +149,28 @@ func (h *Hub) PhoneReply(backend, requestID string, response json.RawMessage, do
 		h.post(func() {
 			finish(err)
 			h.reconcileHost(backend)
+		})
+	})
+}
+
+// PhoneSyncNotifications 将手机端的一批完整通知同步到对应已连接设备核心，不增加 phoneInFlight，不阻断核心闲置退出。主线程上调用。
+func (h *Hub) PhoneSyncNotifications(backend string, p coreapi.PhoneSyncNotificationsParams, done func(coreapi.PhoneSyncNotificationsResult, error)) {
+	finish := func(res coreapi.PhoneSyncNotificationsResult, err error) {
+		if done != nil {
+			done(res, err)
+		}
+	}
+	c := h.conns[backend]
+	if c == nil {
+		finish(coreapi.PhoneSyncNotificationsResult{}, errors.New("host not connected"))
+		return
+	}
+	h.run(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), closeTimeout)
+		defer cancel()
+		res, err := coreapi.New(c).PhoneSyncNotifications(ctx, p)
+		h.post(func() {
+			finish(res, err)
 		})
 	})
 }

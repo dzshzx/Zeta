@@ -3074,6 +3074,13 @@ object CoreStrings {
     fun chatToolPhoneShell(): String = catalog.say("chatToolPhoneShell")
 
     /**
+     * 「手机 · 释放屏幕」
+     *
+     * 工具步骤的标题：释放手机虚拟屏控制。
+     */
+    fun chatToolPhoneReleaseGui(): String = catalog.say("chatToolPhoneReleaseGui")
+
+    /**
      * 「更新步骤清单」
      *
      * 工具步骤的标题：更新步骤进度清单（未知项数）。

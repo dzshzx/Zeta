@@ -182,4 +182,61 @@ class DeviceInfoTest {
             DeviceInfo.topStorage(disk, 2),
         )
     }
+
+    @Test
+    fun contextAndEnvironmentFormatting() {
+        val ctx =
+            DeviceInfo.formatContext(
+                nowMs = 1_700_000_000_000L,
+                zone = java.time.ZoneId.of("Asia/Shanghai"),
+                locationText = "latitude 31.23, longitude 121.47, from fused, 2m ago",
+            )
+        assertTrue(ctx.contains("time: 2023-11-15T06:13:20+08:00"))
+        assertTrue(ctx.contains("timezone: Asia/Shanghai (UTC+08:00)"))
+        assertTrue(ctx.contains("location: latitude 31.23"))
+
+        val env =
+            DeviceInfo.formatEnvironment(
+                DeviceInfo.EnvironmentSnapshot(
+                    screenInteractive = true,
+                    keyguardLocked = false,
+                    dndFilter = "off",
+                    ringerMode = "vibrate",
+                    audioRoutes =
+                        listOf(
+                            DeviceInfo.AudioRoute("media", listOf("bluetooth_a2dp (Buds)")),
+                            DeviceInfo.AudioRoute("alarm", listOf("speaker")),
+                        ),
+                    displays =
+                        listOf(
+                            DeviceInfo.DisplayEntry(
+                                0,
+                                "Built-in",
+                                "on",
+                                1220,
+                                2656,
+                                120,
+                                true,
+                                false,
+                            ),
+                            DeviceInfo.DisplayEntry(
+                                7,
+                                "zeta-vd",
+                                "on",
+                                1220,
+                                2656,
+                                60,
+                                false,
+                                true,
+                            ),
+                        ),
+                ),
+            )
+        assertTrue(env.contains("screen: on, unlocked"))
+        assertTrue(env.contains("do_not_disturb: off"))
+        assertTrue(env.contains("ringer_mode: vibrate"))
+        assertTrue(env.contains("media: bluetooth_a2dp (Buds)"))
+        assertTrue(env.contains("displays (2):"))
+        assertTrue(env.contains("#7 [secondary] zeta-vd: 1220x2656 @60Hz (on)"))
+    }
 }

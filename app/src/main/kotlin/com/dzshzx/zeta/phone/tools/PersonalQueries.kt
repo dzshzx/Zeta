@@ -28,6 +28,7 @@ internal enum class PersonalSource(val key: String, val label: String) {
     Calendar("calendar", "日程"),
     Calendars("calendars", "日历"),
     Notifications("notifications", "通知"),
+    Orders("orders", "快递与外卖"),
     Codes("codes", "验证码"),
     Sms("sms", "短信"),
     Calls("calls", "通话记录"),
@@ -204,6 +205,7 @@ internal object PersonalQueries {
                 source in
                     setOf(
                         PersonalSource.Notifications,
+                        PersonalSource.Orders,
                         PersonalSource.Codes,
                         PersonalSource.Health,
                         PersonalSource.PhotoContent,
@@ -234,6 +236,7 @@ internal object PersonalQueries {
             PersonalSource.Calendar ->
                 if (id == null) calendarWindow(start, end, now, zone) else start to end
             PersonalSource.Codes -> (start ?: (now - CODE_WINDOW)) to end
+            PersonalSource.Orders -> (start ?: (now - OrderHints.DEFAULT_WINDOW_MS)) to end
             PersonalSource.Health -> healthWindow(start, end, now, zone)
             else -> start to end
         }
@@ -277,7 +280,9 @@ internal object PersonalQueries {
     ): JsonObject = buildJsonObject {
         put("op", "query")
         put("uri", uri)
-        put("projection", JsonArray(projection.map(::JsonPrimitive)))
+        if (projection.isNotEmpty()) {
+            put("projection", JsonArray(projection.map(::JsonPrimitive)))
+        }
         if (clauses.isNotEmpty()) {
             put("selection", clauses.joinToString(" AND ") { "(" + it.first + ")" })
             put("args", JsonArray(clauses.flatMap { it.second }.map(::JsonPrimitive)))
@@ -491,6 +496,7 @@ internal object PersonalQueries {
             PersonalSource.Notes -> listOf(MiuiNotes.searchOp(request))
             PersonalSource.PhotoContent -> PhotoContent.searchOps(request)
             PersonalSource.Notifications,
+            PersonalSource.Orders,
             PersonalSource.Codes,
             PersonalSource.Health,
             PersonalSource.Clipboard,
@@ -1033,7 +1039,46 @@ internal object PersonalQueries {
         val body: String?,
     )
 
-    private val STATE_ORDER = listOf("active", "removed", "history")
+    private val STATE_ORDER = listOf("active", "removed", "archive", "history")
+
+    /** 融合系统实时/历史通知与本地全量通知归档（`state = "archive"`），按 [STATE_ORDER] 优先序去重。 */
+    fun mergeNotices(
+        liveAndHistory: List<Notice>,
+        archived: List<com.dzshzx.zeta.core.notify.ArchivedNotification>,
+    ): List<Notice> {
+        val archivedNotices = archived.map { a ->
+            Notice(
+                pkg = a.pkg,
+                time = a.postTime,
+                state = "archive",
+                ongoing = a.ongoing,
+                title = a.title,
+                body = a.body,
+            )
+        }
+        return (liveAndHistory + archivedNotices)
+            .sortedBy {
+                STATE_ORDER.indexOf(it.state).let { i -> if (i < 0) STATE_ORDER.size else i }
+            }
+            .distinctBy { it.pkg to it.time }
+    }
+
+    /** 查近 7 天（或指定时间窗）收件短信，供 `search_personal(source="orders")` 融合识别快递/外卖。 */
+    fun orderSmsOp(request: SearchRequest): JsonObject {
+        val clauses = ArrayList<Pair<String, List<String>>>()
+        clauses += "type = ?" to listOf("1")
+        request.start?.let { clauses += "date >= ?" to listOf(it.toString()) }
+        request.end?.let { clauses += "date < ?" to listOf(it.toString()) }
+        return queryOp(
+            SMS,
+            listOf("_id", "address", "date", "body"),
+            clauses,
+            "date DESC",
+            200,
+            0,
+            1_000,
+        )
+    }
 
     /**
      * 把 helper 的结果变成通知列表：正文取最长的那段（big、lines、text），跳过没字的（比如分组摘要）。
@@ -1099,6 +1144,7 @@ internal object PersonalQueries {
                 append(formatTime(n.time, zone)).append(' ').append(label(n.pkg))
                 when (n.state) {
                     "removed" -> append(" [已移除]")
+                    "archive" -> append(" [归档]")
                     "history" -> append(" [历史]")
                 }
                 if (n.ongoing) append(" [常驻]")

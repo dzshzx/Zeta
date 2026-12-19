@@ -7,6 +7,7 @@ import com.dzshzx.zeta.core.ConversationStore
 import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.PhoneRegistry
 import com.dzshzx.zeta.core.SessionList
+import com.dzshzx.zeta.phone.PhoneToolCatalog
 import java.io.File
 
 class HubBridge private constructor(private val parts: Parts) {
@@ -41,6 +42,8 @@ class HubBridge private constructor(private val parts: Parts) {
         phoneRegistry: PhoneRegistry? = null,
         deviceName: () -> String = { "" },
         deviceId: () -> String = { "" },
+        phoneInstructions: () -> String = { PhoneToolCatalog.INSTRUCTIONS },
+        onPhoneProviderReady: (String) -> Unit = {},
         isForeground: () -> Boolean = { conversations?.foreground == true },
         toast: (String, Boolean) -> Unit = { _, _ -> },
         tempUploadDir: File = File(System.getProperty("java.io.tmpdir"), "hub-uploads"),
@@ -56,6 +59,8 @@ class HubBridge private constructor(private val parts: Parts) {
             phoneRegistry = phoneRegistry,
             deviceName = deviceName,
             deviceId = deviceId,
+            phoneInstructions = phoneInstructions,
+            onPhoneProviderReady = onPhoneProviderReady,
             isForeground = isForeground,
             toast = toast,
             tempUploadDir = tempUploadDir,
@@ -157,6 +162,8 @@ class HubBridge private constructor(private val parts: Parts) {
             phoneRegistry: PhoneRegistry?,
             deviceName: () -> String,
             deviceId: () -> String,
+            phoneInstructions: () -> String,
+            onPhoneProviderReady: (String) -> Unit,
             isForeground: () -> Boolean,
             toast: (String, Boolean) -> Unit,
             tempUploadDir: File,
@@ -180,6 +187,8 @@ class HubBridge private constructor(private val parts: Parts) {
                     runtime = runtime,
                     deviceName = deviceName,
                     deviceId = deviceId,
+                    phoneInstructions = phoneInstructions,
+                    onPhoneProviderReady = onPhoneProviderReady,
                 )
             val sessionOps =
                 HubSessionOps(

@@ -513,9 +513,42 @@ type McpTool struct {
 	Description string `json:"description"`
 }
 
+// McpServerBudget 是单个 MCP 服务器对当前工具数预算的贡献（config.mcp.tool_budget）。
+type McpServerBudget struct {
+	Name           string `json:"name"`
+	Scope          string `json:"scope"`
+	Enabled        bool   `json:"enabled"`
+	RawCount       int    `json:"rawCount"`
+	EffectiveCount int    `json:"effectiveCount"`
+	Known          bool   `json:"known"`
+	Source         string `json:"source"`
+	Error          string `json:"error,omitempty"`
+}
+
+// McpToolBudget 是当前工具（尤其 Codex 的 128 上限）下各 MCP 服务器工具总数的预算统计（config.mcp.tool_budget）。
+type McpToolBudget struct {
+	Harness        string            `json:"harness"`
+	Limit          int               `json:"limit"`
+	CautionAt      int               `json:"cautionAt"`
+	WarningAt      int               `json:"warningAt"`
+	TotalTools     int               `json:"totalTools"`
+	UnknownServers int               `json:"unknownServers"`
+	Level          string            `json:"level"`
+	Servers        []McpServerBudget `json:"servers"`
+}
+
 // McpServers 列出 cwd 下看得到的服务器（config.mcp.list）。
 func (cl *Client) McpServers(ctx context.Context, cwd string) ([]McpServer, error) {
 	return get[[]McpServer](ctx, cl.c, "config.mcp.list", params{"cwd": cwd})
+}
+
+// McpToolBudget 查询当前工具下已配置 MCP 服务器的工具数预算统计（config.mcp.tool_budget）。
+func (cl *Client) McpToolBudget(ctx context.Context, cwd string, refresh bool) (McpToolBudget, error) {
+	p := params{"cwd": cwd}
+	if refresh {
+		p["refresh"] = true
+	}
+	return get[McpToolBudget](ctx, cl.c, "config.mcp.tool_budget", p)
 }
 
 // McpStatus 逐个连接做健康检查（慢；config.mcp.status）。
@@ -603,6 +636,7 @@ type PhoneMcpStatus struct {
 	BinaryReady bool                    `json:"binaryReady"`
 	CachedTools int                     `json:"cachedTools"`
 	Harnesses   []PhoneMcpHarnessStatus `json:"harnesses"`
+	ToolBudgets []McpToolBudget         `json:"toolBudgets,omitempty"`
 }
 
 // PhoneMcpStatus 查询这台主机上 zeta-phone-use 的软链接、缓存工具数及各工具配置状态（config.phone_mcp.status）。

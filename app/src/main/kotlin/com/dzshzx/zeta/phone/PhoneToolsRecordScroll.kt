@@ -90,7 +90,7 @@ internal fun PhoneTools.scroll(screen: Screen, a: JsonObject, notes: MutableList
             drag(screen, stroke, ms, holdMs = SCROLL_HOLD_MS) == null
         }
     if (report == null) return problem ?: "滚动失败"
-    notes += scrollSummary(report.result, report.atEnd, direction, screen::toModel)
+    notes += scrollSummary(report.result, report.atEnd, direction)
     return null
 }
 

@@ -39,6 +39,7 @@ type PhoneMcpStatus struct {
 	BinaryReady bool                    `json:"binaryReady"`
 	CachedTools int                     `json:"cachedTools"`
 	Harnesses   []PhoneMcpHarnessStatus `json:"harnesses"`
+	ToolBudgets []McpToolBudget         `json:"toolBudgets,omitempty"`
 }
 
 func (s *Store) zetaName() string {
@@ -132,7 +133,13 @@ func (s *Store) phoneMcpStatusWithInstalled(_ context.Context, installedMap map[
 		Harnesses:   make([]PhoneMcpHarnessStatus, 0, len(harnessdef.All)),
 	}
 	for _, h := range harnessdef.All {
-		st.Harnesses = append(st.Harnesses, s.inspectPhoneMcpHarness(h, installedMap[h], cmdPath))
+		hs := s.inspectPhoneMcpHarness(h, installedMap[h], cmdPath)
+		st.Harnesses = append(st.Harnesses, hs)
+		if hs.CLIInstalled || hs.Configured {
+			if b, err := s.ForHarness(h.Name()).McpToolBudget(context.Background(), "", false, false); err == nil && b.Limit > 0 {
+				st.ToolBudgets = append(st.ToolBudgets, b)
+			}
+		}
 	}
 	return st
 }

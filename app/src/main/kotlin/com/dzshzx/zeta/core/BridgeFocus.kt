@@ -95,6 +95,12 @@ internal class BridgeFocus(
     override val inZeta: Boolean
         get() = false
 
+    /** `release_gui` 主动释放 GUI：立即终止 30 秒停留并收起外部胶囊（不影响挂起的暂停/接管闸门逻辑）。在主线程上调用。 */
+    fun releaseGui() {
+        main.removeCallbacks(endLinger)
+        lingering = false
+    }
+
     /** 停止：在闸门前等着的调用作废返回，暂停、接管解除，胶囊随即收起（正在处理的调用照常做完）；客户端再来调用时再显示。 */
     override fun stop() {
         phone.cancelWaiting(STOPPED)

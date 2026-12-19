@@ -432,13 +432,14 @@ func (p *Page) pageControls() any {
 	case viewMcp, viewMcpServer:
 		m := &p.mcp
 		return struct {
-			load                                                                loadState
-			status                                                              *coreapi.McpStatus
-			tools                                                               uint64
-			kind, problem, statusErr, toolsErr                                  string
-			adding, editingToken, removing, busy, formBusy, checking, toolsBusy bool
-		}{m.load, m.status, m.toolsRead, m.form.typ, m.form.problem, m.statusErr, m.toolsErr,
-			m.adding, m.tokenOpen, m.removing, m.working, m.form.working, m.checking, m.toolsBusy}
+			load                                                                               loadState
+			status                                                                             *coreapi.McpStatus
+			budget                                                                             *coreapi.McpToolBudget
+			tools                                                                              uint64
+			kind, problem, statusErr, toolsErr                                                 string
+			adding, editingToken, removing, busy, formBusy, checking, toolsBusy, budgetLoading bool
+		}{m.load, m.status, m.budget, m.toolsRead, m.form.typ, m.form.problem, m.statusErr, m.toolsErr,
+			m.adding, m.tokenOpen, m.removing, m.working, m.form.working, m.checking, m.toolsBusy, m.budgetLoading}
 	case viewAgents:
 		return p.agents.load
 	case viewAgent:

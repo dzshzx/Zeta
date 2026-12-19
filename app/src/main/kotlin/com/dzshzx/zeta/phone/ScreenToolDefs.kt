@@ -53,6 +53,9 @@ internal object ScreenToolDefs {
             a.str("id")?.takeIf { it.isNotBlank() }?.let { "id=$it" }
                 ?: node?.let { Strings.phoneTitleControl(it) }
                 ?: a.int("x")?.let { "($it, ${a.int("y") ?: 0})" }
+                ?: a.int("x1")?.let {
+                    "(${(it + (a.int("x2") ?: it)) / 2}, ${((a.int("y1") ?: 0) + (a.int("y2") ?: 0)) / 2})"
+                }
         val app = scene?.takeIf { it.onAgentDisplay }?.agentDisplayApp
         fun aimed(verb: String) =
             text?.let { Strings.phoneTitleVerbText(verb, it) }
@@ -84,6 +87,7 @@ internal object ScreenToolDefs {
             "screen_record" ->
                 if (a.str("action") == "stop") Strings.phoneTitleRecordStop()
                 else Strings.phoneTitleRecordStart()
+            "release_gui" -> Strings.phoneTitleReleaseGui()
             else -> null
         }
     }
@@ -159,12 +163,24 @@ internal object ScreenToolDefs {
         }
     }
 
+    private fun JsonObjectBuilder.coordinateSpace(requiredNote: Boolean = false) {
+        val suffix =
+            if (requiredNote) " Required."
+            else
+                " Required whenever coordinate parameters (x/y or x1..y2) are provided; omit for node/match/id."
+        enumProp(
+            "coordinate_space",
+            listOf(CoordinateSpace.NORMALIZED.wire, CoordinateSpace.SCREEN.wire),
+            "Coordinate space: normalized (0-999 across the screenshot) or screen (physical pixels matching control tree).$suffix",
+        )
+    }
+
     val tools: List<PhoneTool> = buildList {
         add(
             tool(
                 "screen",
                 { Strings.phoneToolScreen() },
-                "Read the current screen: the foreground app and a numbered list of visible controls (text, kind, centre in screenshot pixels, what can be done with each). Optionally a screenshot.",
+                "Read the current screen: the foreground app, coordinate_contract, and a numbered list of visible controls (text, kind, centre in physical screen pixels, what can be done with each). Optionally a screenshot.",
                 readOnly = true,
             ) {
                 schema {
@@ -190,13 +206,18 @@ internal object ScreenToolDefs {
             tool(
                 "tap",
                 { Strings.phoneToolTap() },
-                "Tap a control (by its index from the latest observation, or found by text / resource id) or a point on the screen.",
+                "Tap a control (by its index from the latest observation, or found by text / resource id), a point (x, y), or the centre of a box (x1, y1, x2, y2). Explicit coordinate_space is required when passing coordinates.",
             ) {
                 schema {
                     prop("node", "integer", "Index of the control to tap.")
                     target()
-                    prop("x", "integer", "X in screenshot pixels, when not using node or match/id.")
-                    prop("y", "integer", "Y in screenshot pixels, when not using node or match/id.")
+                    prop("x", "integer", "X coordinate, when not using node/match/id.")
+                    prop("y", "integer", "Y coordinate, when not using node/match/id.")
+                    prop("x1", "integer", "Box left X (taps centre of x1,y1,x2,y2).")
+                    prop("y1", "integer", "Box top Y (taps centre of x1,y1,x2,y2).")
+                    prop("x2", "integer", "Box right X (taps centre of x1,y1,x2,y2).")
+                    prop("y2", "integer", "Box bottom Y (taps centre of x1,y1,x2,y2).")
+                    coordinateSpace()
                     prop(
                         "count",
                         "integer",
@@ -210,13 +231,14 @@ internal object ScreenToolDefs {
             tool(
                 "long_press",
                 { Strings.phoneToolLongPress() },
-                "Press and hold a control or a point.",
+                "Press and hold a control or a point. Explicit coordinate_space is required when passing x/y.",
             ) {
                 schema {
                     prop("node", "integer", "Index of the control.")
                     target()
-                    prop("x", "integer", "X in screenshot pixels, when not using node or match/id.")
-                    prop("y", "integer", "Y in screenshot pixels, when not using node or match/id.")
+                    prop("x", "integer", "X coordinate, when not using node/match/id.")
+                    prop("y", "integer", "Y coordinate, when not using node/match/id.")
+                    coordinateSpace()
                     prop("duration_ms", "integer", "How long to hold (300-5000, default 700).")
                     after()
                 }
@@ -229,11 +251,12 @@ internal object ScreenToolDefs {
                 "Swipe from one point to another, for precise drags (sliders, maps, carousels). To browse a list use scroll. " +
                     "With hold_ms it presses and holds at the start before moving: drag and drop (reorder list items, move icons).",
             ) {
-                schema(required = listOf("x1", "y1", "x2", "y2")) {
-                    prop("x1", "integer", "Start X in screenshot pixels.")
-                    prop("y1", "integer", "Start Y in screenshot pixels.")
-                    prop("x2", "integer", "End X in screenshot pixels.")
-                    prop("y2", "integer", "End Y in screenshot pixels.")
+                schema(required = listOf("x1", "y1", "x2", "y2", "coordinate_space")) {
+                    prop("x1", "integer", "Start X in the chosen coordinate_space.")
+                    prop("y1", "integer", "Start Y in the chosen coordinate_space.")
+                    prop("x2", "integer", "End X in the chosen coordinate_space.")
+                    prop("y2", "integer", "End Y in the chosen coordinate_space.")
+                    coordinateSpace(requiredNote = true)
                     prop(
                         "duration_ms",
                         "integer",
@@ -420,6 +443,22 @@ internal object ScreenToolDefs {
                         "time_limit_seconds",
                         "integer",
                         "start: stop by itself after this long (1-${ScreenRecording.MAX_SECONDS}, default ${ScreenRecording.DEFAULT_SECONDS}); stop still returns the file.",
+                    )
+                }
+            },
+        )
+        add(
+            tool(
+                "release_gui",
+                { Strings.phoneToolReleaseGui() },
+                "Release the phone screen overlay/capsule when you are done operating the GUI (or switching back to pure text work). " +
+                    "By default sleeps the background virtual screen and returns audio focus; pass close_background: true to close it.",
+            ) {
+                schema {
+                    prop(
+                        "close_background",
+                        "boolean",
+                        "Close the background virtual screen instead of sleeping it. Default false.",
                     )
                 }
             },

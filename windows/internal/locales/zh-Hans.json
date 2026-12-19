@@ -802,6 +802,56 @@
   "@claudecfgPeerMcpNotInstalled": {
     "description": "设备页跨对话互通 MCP 尚未安装到任何工具时的摘要。"
   },
+  "claudecfgPhoneMcp": "手机控制（zeta-phone-use）",
+  "@claudecfgPhoneMcp": {
+    "description": "设备页「这台设备」里独立手机工具 MCP 的行标题。"
+  },
+  "claudecfgPhoneMcpInstalled": "已安装 {configured}/{total}",
+  "@claudecfgPhoneMcpInstalled": {
+    "description": "设备页独立手机工具 MCP 已安装工具数量摘要。",
+    "placeholders": {
+      "configured": {
+        "type": "int",
+        "example": "2"
+      },
+      "total": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "claudecfgPhoneMcpInstalledNeedsUpdate": "已安装 {configured}/{total} · 可更新",
+  "@claudecfgPhoneMcpInstalledNeedsUpdate": {
+    "description": "设备页独立手机工具 MCP 已安装但可更新时的摘要。",
+    "placeholders": {
+      "configured": {
+        "type": "int",
+        "example": "2"
+      },
+      "total": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "claudecfgPhoneMcpNotInstalled": "未安装",
+  "@claudecfgPhoneMcpNotInstalled": {
+    "description": "设备页独立手机工具 MCP 尚未安装到任何工具时的摘要。"
+  },
+  "claudecfgPhoneMcpCachedTools": "{summary} · 已缓存 {tools} 个工具",
+  "@claudecfgPhoneMcpCachedTools": {
+    "description": "设备页独立手机工具 MCP 摘要附带已缓存工具数。",
+    "placeholders": {
+      "summary": {
+        "type": "String",
+        "example": "已安装 2/3"
+      },
+      "tools": {
+        "type": "int",
+        "example": "12"
+      }
+    }
+  },
   "claudecfgClaudeVersionFailed": "无法读取版本：{error}",
   "@claudecfgClaudeVersionFailed": {
     "description": "设备页 Claude Code 一行的说明。",
@@ -1272,6 +1322,98 @@
         "example": "Claude"
       }
     }
+  },
+  "claudecfgMcpBudgetTitle": "Codex 工具数量预算",
+  "@claudecfgMcpBudgetTitle": {
+    "description": "Codex MCP 服务器页顶部的 128 工具预算卡片标题。"
+  },
+  "claudecfgMcpBudgetCount": "{used} / {limit} 个工具",
+  "@claudecfgMcpBudgetCount": {
+    "description": "Codex MCP 工具预算卡片中显示的已用/上限数量。",
+    "placeholders": {
+      "used": {
+        "type": "int",
+        "example": "96"
+      },
+      "limit": {
+        "type": "int",
+        "example": "128"
+      }
+    }
+  },
+  "claudecfgMcpBudgetLevelOk": "正常",
+  "@claudecfgMcpBudgetLevelOk": {
+    "description": "Codex MCP 工具预算状态标签：正常。"
+  },
+  "claudecfgMcpBudgetLevelCaution": "接近上限",
+  "@claudecfgMcpBudgetLevelCaution": {
+    "description": "Codex MCP 工具预算状态标签：接近上限（>=96）。"
+  },
+  "claudecfgMcpBudgetLevelWarning": "即将超限",
+  "@claudecfgMcpBudgetLevelWarning": {
+    "description": "Codex MCP 工具预算状态标签：即将超限（>=115）。"
+  },
+  "claudecfgMcpBudgetLevelExceeded": "已超限",
+  "@claudecfgMcpBudgetLevelExceeded": {
+    "description": "Codex MCP 工具预算状态标签：已超限（>=128）。"
+  },
+  "claudecfgMcpBudgetSummaryOk": "Codex 最多允许 {limit} 个工具，当前用量在安全范围内",
+  "@claudecfgMcpBudgetSummaryOk": {
+    "description": "Codex MCP 工具预算卡片在正常档位的说明。",
+    "placeholders": {
+      "limit": {
+        "type": "int",
+        "example": "128"
+      }
+    }
+  },
+  "claudecfgMcpBudgetSummaryCaution": "已接近 Codex 的 {limit} 个工具上限，新增服务器前建议精简工具",
+  "@claudecfgMcpBudgetSummaryCaution": {
+    "description": "Codex MCP 工具预算卡片在接近上限档位的说明。",
+    "placeholders": {
+      "limit": {
+        "type": "int",
+        "example": "128"
+      }
+    }
+  },
+  "claudecfgMcpBudgetSummaryWarning": "即将达到 Codex 的 {limit} 个工具上限，建议停用部分服务器或配置 enabled_tools",
+  "@claudecfgMcpBudgetSummaryWarning": {
+    "description": "Codex MCP 工具预算卡片在即将超限档位的说明。",
+    "placeholders": {
+      "limit": {
+        "type": "int",
+        "example": "128"
+      }
+    }
+  },
+  "claudecfgMcpBudgetSummaryExceeded": "已达到或超过 Codex 的 {limit} 个工具上限，部分工具将无法加载",
+  "@claudecfgMcpBudgetSummaryExceeded": {
+    "description": "Codex MCP 工具预算卡片在已超限档位的说明。",
+    "placeholders": {
+      "limit": {
+        "type": "int",
+        "example": "128"
+      }
+    }
+  },
+  "claudecfgMcpBudgetUnknown": "另有 {count} 个服务器尚未探测工具数",
+  "@claudecfgMcpBudgetUnknown": {
+    "description": "Codex MCP 工具预算卡片中存在未探测服务器时的提示。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "claudecfgMcpBudgetRefresh": "刷新计数",
+  "@claudecfgMcpBudgetRefresh": {
+    "description": "Codex MCP 工具预算卡片中的刷新按钮文字。"
+  },
+  "claudecfgMcpBudgetRefreshing": "统计中…",
+  "@claudecfgMcpBudgetRefreshing": {
+    "description": "Codex MCP 工具预算卡片正在探测工具数时的按钮文字。"
   },
   "claudecfgMcpNameMissing": "请输入服务器名称",
   "@claudecfgMcpNameMissing": {

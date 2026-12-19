@@ -707,10 +707,14 @@ func presentPhoneTool(tool string, in map[string]any, pretty func() string, lang
 	args, nested := phoneToolArgs(in)
 	title := locales.M("chatToolPhone", "tool", tool)
 	var detail string
-	if tool == "shell" {
+	switch tool {
+	case "shell":
 		title = locales.M("chatToolPhoneShell")
 		detail = strOf(args, "command")
-	} else {
+	case "release_gui":
+		title = locales.M("chatToolPhoneReleaseGui")
+		detail = pretty()
+	default:
 		detail = pretty()
 	}
 	p := lookMsg(phoneToolIcon(tool, args), title, detail, lang)
@@ -740,6 +744,8 @@ func phoneAct(tool string) ToolAct {
 		return ActScreen
 	case BrowserTool:
 		return ActBrowser
+	case "release_gui":
+		return ActPhone
 	}
 	return ActPhone
 }
@@ -761,6 +767,8 @@ func phoneToolIcon(tool string, in map[string]any) ToolIcon {
 		return IconPhone
 	case BrowserTool:
 		return IconGlobe
+	case "release_gui":
+		return IconPhone
 	}
 	return IconPhone
 }

@@ -32,6 +32,7 @@ import com.dzshzx.zeta.core.hub.wire.SetTimeZoneParamsWire
 import com.dzshzx.zeta.core.obj
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.phone.PhoneToolCatalog
 import java.util.Collections
 import java.util.IdentityHashMap
 import java.util.concurrent.CompletableFuture
@@ -60,6 +61,8 @@ internal constructor(
     private val runtime: HubBridgeRuntime,
     deviceName: () -> String = { "" },
     deviceId: () -> String = { "" },
+    phoneInstructions: () -> String = { PhoneToolCatalog.INSTRUCTIONS },
+    onPhoneProviderReady: (String) -> Unit = {},
 ) {
     private val mapLock = Any()
     private val detailLane = runtime.newLane()
@@ -102,9 +105,18 @@ internal constructor(
             onConvClosed = { unregisterConvId(it) },
             deviceName = deviceName,
             deviceId = deviceId,
+            instructions = phoneInstructions,
+            onProviderReady = onPhoneProviderReady,
         )
 
     fun currentPhoneConfig(): PhoneConfigSpec = phoneBridge.currentPhoneConfig()
+
+    /** 若 `zeta-hub` 正在运行则发送 `phone.sync_notifications` 批次；未运行时直接返回 null，绝不拉起子进程或唤醒远端核心。 */
+    fun syncNotifications(params: JsonObject): JsonObject? {
+        val client = runtime.binding.running ?: return null
+        return runCatching { client.call("phone.sync_notifications", params) as? JsonObject }
+            .getOrNull()
+    }
 
     fun convIdOf(conversation: Conversation): String? =
         synchronized(mapLock) { idByConv[conversation] }

@@ -218,4 +218,46 @@ class AppToolDefsTest {
             AppToolDefs.parse("""[{"name":"t","description":"这是一段特别特别特别特别特别长的说明没有标点"}]""").single()
         assertEquals("示例 · 这是一段特别特别特别特别特别长的…", AppToolDefs.title("示例", long, "t"))
     }
+
+    @Test
+    fun searchRanksByTokensHandlesBudgetSkeletonAndNearMatches() {
+        val dupA =
+            app(
+                "com.example.a",
+                "应用A",
+                """[{"name":"shared_tool","description":"天气预报查询","params":[{"name":"city","type":"string","description":"城市","required":true}]}]""",
+            )
+        val dupB =
+            app(
+                "com.example.b",
+                "应用B",
+                """[{"name":"shared_tool","description":"记账导出","params":[]},{"name":"weather_alarm","description":"恶劣天气预警","params":[]}]""",
+            )
+        val apps = listOf(dupA, dupB)
+
+        val ranked = AppToolDefs.searchTools(apps, "天气 城市")
+        assertEquals(listOf("shared_tool", "weather_alarm"), ranked.map { it.tool.name })
+
+        val overview = AppToolDefs.overview(apps)
+        assertTrue(overview.contains("Duplicate tool names"))
+        assertTrue(overview.contains("shared_tool"))
+
+        val near = AppToolDefs.nearMatchTools(apps, "weather_alrm")
+        assertEquals("weather_alarm", near.first().second.name)
+
+        // 10K 软预算与超大 Schema 骨架降级
+        val hugeParams =
+            (1..40).joinToString(",") { i ->
+                """{"name":"p$i","type":"string","description":"${"很长的参数说明".repeat(20)}","required":${i == 1}}"""
+            }
+        val bigApp =
+            app(
+                "com.example.big",
+                "大应用",
+                """[{"name":"huge_tool","description":"超大工具","params":[$hugeParams]}]""",
+            )
+        val rendered = AppToolDefs.details(bigApp, softBudget = 10_000)
+        assertTrue("超大工具应降级为 skeleton：$rendered", rendered.contains("[skeleton]"))
+        assertTrue(rendered.length <= 10_000)
+    }
 }

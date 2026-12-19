@@ -7,27 +7,34 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /**
- * 小米录音机（com.android.soundrecorder）里一条录音的备注、摘要和转写，按 id 看录音时附在后面。只读。 录音机的 Provider（authority
- * `records`）只认系统身份的调用方：records 表按文件名找到录音的 sha1（媒体库里的录音几乎都对得上）， summary（JSON：theme 主题，summaryContent
- * 或 resultContent 是摘要）、recognition_sentence（逐句转写，content 是这一句）、 transcription_records 按 sha1
- * 归属。真正的读在 [PersonalTools] 经 [RootProvider] 做。
+ * 小米录音机（com.android.soundrecorder）5 表批量读取与全文检索（按 U1）。
+ *
+ * 录音机的 Provider（authority `records`）只认系统身份调用方（`RootProvider(system=true)`）：
+ * 1. `records`：文件名、sha1、备注与旧版正文；
+ * 2. `summary`：AI 摘要（`summary_result`）；
+ * 3. `outline_summary`：HyperOS 4.0 新增明文大纲摘要（`outline_summary`/`summary_result`/`content`）；
+ * 4. `recognition_sentence`：逐句转写（`speaker`, `content`）；
+ * 5. `transcription_records`：整段转写（HyperOS 4.0 置空 `original_content`，优先 `polish_result`）。
  */
 internal object SoundRecorder {
     const val RECORDS = "content://records/records"
     const val SUMMARY = "content://records/summary"
+    const val OUTLINE_SUMMARY = "content://records/outline_summary"
     const val SENTENCES = "content://records/recognition_sentence"
     const val TRANSCRIPTS = "content://records/transcription_records"
 
     /** 逐句转写最多取这么多句。 */
     const val SENTENCE_ROWS = 400
+    const val SEARCH_MATCH_CAP = 30
 
     private const val SUMMARY_CAP = 2_000
+    private const val SNIPPET_CAP = 180
 
     /** 按文件名找录音机里的这条录音（同名的取最新的）。 */
     fun recordOp(fileName: String): JsonObject =
         PersonalQueries.queryOp(
             RECORDS,
-            listOf("_id", "sha1", "remark", "content"),
+            listOf("_id", "sha1", "file_name", "remark", "content"),
             listOf("file_name = ?" to listOf(fileName)),
             "_id DESC",
             1,
@@ -35,12 +42,21 @@ internal object SoundRecorder {
             PersonalQueries.ITEM_MAX,
         )
 
-    /** 摘要、逐句转写、整段转写。 */
+    /** 5 表查询里按 sha1 一次批量取回的 4 张附表（配合 records 共 5 表）。 */
     fun textOps(sha1: String): List<JsonObject> =
         listOf(
             PersonalQueries.queryOp(
                 SUMMARY,
                 listOf("summary_result"),
+                listOf("sha1 = ?" to listOf(sha1)),
+                "_id DESC",
+                1,
+                0,
+                PersonalQueries.ITEM_MAX,
+            ),
+            PersonalQueries.queryOp(
+                OUTLINE_SUMMARY,
+                emptyList(),
                 listOf("sha1 = ?" to listOf(sha1)),
                 "_id DESC",
                 1,
@@ -58,7 +74,7 @@ internal object SoundRecorder {
             ),
             PersonalQueries.queryOp(
                 TRANSCRIPTS,
-                listOf("original_content"),
+                listOf("polish_result", "original_content"),
                 listOf("file_sha1 = ?" to listOf(sha1)),
                 "_id DESC",
                 1,
@@ -66,6 +82,160 @@ internal object SoundRecorder {
                 8_000,
             ),
         )
+
+    /** 转义 SQLite `LIKE ? ESCAPE '\'` 通配符（`\`、`%`、`_`）。 */
+    fun escapeLike(query: String): String =
+        buildString(query.length + 4) {
+            for (c in query) {
+                if (c == '\\' || c == '%' || c == '_') append('\\')
+                append(c)
+            }
+        }
+
+    fun likePattern(query: String): String = "%${escapeLike(query)}%"
+
+    /** U1 全文检索：一次批量对 5 张录音机表执行 `LIKE ? ESCAPE '\'`。 */
+    fun searchOps(query: String, limit: Int = SEARCH_MATCH_CAP): List<JsonObject> {
+        val pattern = likePattern(query)
+        val cap = limit.coerceIn(1, 50)
+        return listOf(
+            PersonalQueries.queryOp(
+                RECORDS,
+                listOf("_id", "sha1", "file_name", "remark", "content"),
+                listOf(
+                    "(file_name LIKE ? ESCAPE '\\' OR remark LIKE ? ESCAPE '\\' OR content LIKE ? ESCAPE '\\')" to
+                        listOf(pattern, pattern, pattern),
+                ),
+                "_id DESC",
+                cap,
+                0,
+                1_000,
+            ),
+            PersonalQueries.queryOp(
+                SUMMARY,
+                listOf("sha1", "summary_result"),
+                listOf("summary_result LIKE ? ESCAPE '\\'" to listOf(pattern)),
+                "_id DESC",
+                cap,
+                0,
+                1_000,
+            ),
+            PersonalQueries.queryOp(
+                OUTLINE_SUMMARY,
+                emptyList(),
+                listOf("summary_result LIKE ? ESCAPE '\\'" to listOf(pattern)),
+                "_id DESC",
+                cap,
+                0,
+                1_000,
+            ),
+            PersonalQueries.queryOp(
+                SENTENCES,
+                listOf("sha1", "speaker", "content"),
+                listOf("content LIKE ? ESCAPE '\\'" to listOf(pattern)),
+                "_id DESC",
+                cap * 2,
+                0,
+                500,
+            ),
+            PersonalQueries.queryOp(
+                TRANSCRIPTS,
+                listOf("file_sha1", "polish_result", "original_content"),
+                listOf(
+                    "(polish_result LIKE ? ESCAPE '\\' OR original_content LIKE ? ESCAPE '\\')" to
+                        listOf(pattern, pattern),
+                ),
+                "_id DESC",
+                cap,
+                0,
+                1_500,
+            ),
+        )
+    }
+
+    /** 按 sha1 列表反查 records 表拿文件名。 */
+    fun recordsBySha1Op(sha1s: List<String>): JsonObject {
+        val unique = sha1s.distinct().take(SEARCH_MATCH_CAP)
+        val placeholders = unique.joinToString(",") { "?" }
+        return PersonalQueries.queryOp(
+            RECORDS,
+            listOf("_id", "sha1", "file_name", "remark"),
+            listOf("sha1 IN ($placeholders)" to unique),
+            "_id DESC",
+            unique.size,
+            0,
+            500,
+        )
+    }
+
+    data class TranscriptHit(
+        val sha1: String,
+        val fileName: String?,
+        val field: String,
+        val snippet: String,
+    )
+
+    /** 合并 5 表全文命中，按 sha1 去重并提取包含 [query] 的上下文片段。 */
+    fun mergeSearchHits(
+        query: String,
+        recordsRows: List<Row>,
+        summaryRows: List<Row>,
+        outlineRows: List<Row>,
+        sentenceRows: List<Row>,
+        transcriptRows: List<Row>,
+        sha1ToFileName: Map<String, String> = emptyMap(),
+    ): List<TranscriptHit> {
+        val names = HashMap<String, String>(sha1ToFileName)
+        for (r in recordsRows) {
+            val sha1 = r.text("sha1")?.takeIf { it.isNotBlank() } ?: continue
+            val fn = r.text("file_name")?.takeIf { it.isNotBlank() } ?: continue
+            names.putIfAbsent(sha1, fn)
+        }
+        val hits = LinkedHashMap<String, TranscriptHit>()
+        fun addHit(sha1: String?, field: String, raw: String?) {
+            val key = sha1?.trim()?.takeIf { it.isNotEmpty() } ?: return
+            if (key in hits) return
+            val plain =
+                when (field) {
+                    "摘要",
+                    "大纲摘要" -> summary(raw)
+                    else -> text(raw)
+                }
+            if (plain.isBlank()) return
+            hits[key] = TranscriptHit(key, names[key], field, snippetAround(plain, query))
+        }
+        for (r in outlineRows) addHit(r.text("sha1"), "大纲摘要", outlineText(r))
+        for (r in summaryRows) addHit(r.text("sha1"), "摘要", r.text("summary_result"))
+        for (r in transcriptRows) {
+            val body =
+                r.text("polish_result")?.takeIf { it.isNotBlank() } ?: r.text("original_content")
+            addHit(r.text("file_sha1"), "转写", body)
+        }
+        for (r in sentenceRows) addHit(r.text("sha1"), "转写", r.text("content"))
+        for (r in recordsRows) {
+            val body =
+                listOfNotNull(r.text("remark"), r.text("content"), r.text("file_name"))
+                    .firstOrNull { it.contains(query, ignoreCase = true) }
+            addHit(r.text("sha1"), "备注", body)
+        }
+        return hits.values.toList()
+    }
+
+    internal fun snippetAround(text: String, query: String): String {
+        val flat = text.replace('\n', ' ').replace(Regex("\\s+"), " ").trim()
+        if (flat.length <= SNIPPET_CAP) return flat
+        val idx = flat.indexOf(query, ignoreCase = true)
+        if (idx < 0) return flat.take(SNIPPET_CAP) + "…"
+        val start = (idx - 40).coerceAtLeast(0)
+        val end = (start + SNIPPET_CAP).coerceAtMost(flat.length)
+        return (if (start > 0) "…" else "") +
+            flat.substring(start, end) +
+            if (end < flat.length) "…" else ""
+    }
+
+    internal fun outlineText(row: Row): String? =
+        listOf("summary_result", "outline_summary", "outline_result", "content", "result")
+            .firstNotNullOfOrNull { key -> row.text(key)?.trim()?.takeIf(String::isNotEmpty) }
 
     /** 录音机存的文字有的是纯文字、有的是 JSON：JSON 的话取出其中的文字（字符串值，去掉编号、时间这类），每段一行。 */
     fun text(value: String?): String {
@@ -99,7 +269,11 @@ internal object SoundRecorder {
                 }
                 ?.trim()
                 ?.takeIf(String::isNotEmpty)
-        val body = field("summaryContent") ?: field("resultContent")
+        val body =
+            field("summaryContent")
+                ?: field("outlineContent")
+                ?: field("resultContent")
+                ?: field("outline")
         return listOfNotNull(field("theme")?.let { "主题：$it" }, body).joinToString("\n")
     }
 
@@ -108,39 +282,52 @@ internal object SoundRecorder {
 
     private fun looksLikeText(s: String): Boolean = s.isNotBlank() && !NOT_TEXT.matches(s.trim())
 
-    /** 排成附在录音后面的几段：备注、摘要、转写（逐句的优先，其次整段的，最后 records 表里的）。都没有时返回一句说明。 */
+    /**
+     * 排成附在录音后面的几段：备注、大纲摘要、摘要、转写（优先 `polish_result` 与逐句转写，其次 `original_content`，最后 records
+     * 表里的）。都没有时返回一句说明。
+     */
     fun format(
         record: Row,
         summary: List<Row>,
         sentences: List<Row>,
         transcripts: List<Row>,
+        outlineSummary: List<Row> = emptyList(),
     ): String {
         val parts = ArrayList<String>()
         record.text("remark")?.trim()?.takeIf(String::isNotEmpty)?.let {
             parts += "录音机备注：" + PersonalQueries.clip(it, 500)
         }
+        outlineSummary
+            .firstNotNullOfOrNull { summary(outlineText(it)).takeIf(String::isNotEmpty) }
+            ?.let { parts += "录音机大纲摘要：\n" + PersonalQueries.clip(it, SUMMARY_CAP, full = true) }
         summary
             .firstNotNullOfOrNull { summary(it.text("summary_result")).takeIf(String::isNotEmpty) }
             ?.let { parts += "录音机摘要：\n" + PersonalQueries.clip(it, SUMMARY_CAP, full = true) }
+        val polished = transcripts.firstNotNullOfOrNull {
+            text(it.text("polish_result")).takeIf(String::isNotEmpty)
+        }
         val bySentence =
             sentences
                 .mapNotNull { r ->
                     val said =
                         text(r.text("content")).replace('\n', ' ').trim().takeIf(String::isNotEmpty)
                             ?: return@mapNotNull null
-                    // speaker 有的是名字（说话人1），有的只是编号
                     r.text("speaker")?.trim()?.takeIf(String::isNotEmpty)?.let {
                         (if (it.all(Char::isDigit)) "说话人$it" else it) + "：" + said
                     } ?: said
                 }
                 .joinToString("\n")
-        val transcript = bySentence.ifEmpty {
-            transcripts.firstNotNullOfOrNull {
-                text(it.text("original_content")).takeIf(String::isNotEmpty)
-            } ?: text(record.text("content"))
-        }
+        val transcript =
+            polished
+                ?: bySentence.ifEmpty {
+                    transcripts.firstNotNullOfOrNull {
+                        text(it.text("original_content")).takeIf(String::isNotEmpty)
+                    } ?: text(record.text("content"))
+                }
         if (transcript.isNotEmpty()) {
-            val cut = if (sentences.size >= SENTENCE_ROWS) "（只取了前 $SENTENCE_ROWS 句）" else ""
+            val cut =
+                if (polished == null && sentences.size >= SENTENCE_ROWS) "（只取了前 $SENTENCE_ROWS 句）"
+                else ""
             parts +=
                 "录音机转写$cut：\n" +
                     PersonalQueries.clip(transcript, PersonalQueries.ITEM_MAX, full = true)

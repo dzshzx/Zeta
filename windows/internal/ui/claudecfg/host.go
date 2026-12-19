@@ -15,20 +15,22 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Host 是一台主机上不分工具、整台一份的设置（跨对话互通 MCP config.peer_mcp.*、自动生成对话标题与闲置超时 system.settings，
-// 存在那台主机上，各工具的进程共用），画在设备页「这台设备」一组里；各工具自己的设置在 Page。
+// Host 是一台主机上不分工具、整台一份的设置（跨对话互通 MCP config.peer_mcp.*、独立手机工具 MCP config.phone_mcp.*、
+// 自动生成对话标题与闲置超时 system.settings，存在那台主机上，各工具的进程共用），画在设备页「这台设备」一组里；各工具自己的设置在 Page。
 type Host struct {
 	core             *coreapi.Client
 	run, post        func(func()) // 同 Options 的 Run、Post
 	settings         hub.CoreSettingsBinding
 	scope            *async.Scope
-	idle             *int                   // 闲置超时（分钟），还没读到时是 nil
-	idleWorking      bool                   // 正在改闲置超时
-	autoTitle        *bool                  // 自动生成对话标题，还没读到时是 nil
-	autoTitleWorking bool                   // 正在改自动生成对话标题
-	syncGen          uint64                 // 每次写回结束后递增，确保同步报错时开关能恢复原状态
-	peerMcp          *coreapi.PeerMcpStatus // 主机级 zeta-peers 安装状态，还没读到时是 nil
-	peerMcpWorking   bool                   // 正在安装或卸载 zeta-peers
+	idle             *int                    // 闲置超时（分钟），还没读到时是 nil
+	idleWorking      bool                    // 正在改闲置超时
+	autoTitle        *bool                   // 自动生成对话标题，还没读到时是 nil
+	autoTitleWorking bool                    // 正在改自动生成对话标题
+	syncGen          uint64                  // 每次写回结束后递增，确保同步报错时开关能恢复原状态
+	peerMcp          *coreapi.PeerMcpStatus  // 主机级 zeta-peers 安装状态，还没读到时是 nil
+	peerMcpWorking   bool                    // 正在安装或卸载 zeta-peers
+	phoneMcp         *coreapi.PhoneMcpStatus // 主机级 zeta-phone-use 安装状态，还没读到时是 nil
+	phoneMcpWorking  bool                    // 正在安装或卸载 zeta-phone-use
 	notice           *notice
 }
 
@@ -68,6 +70,14 @@ func (h *Host) Load() {
 			}
 		}
 	})
+	h.scope.GoTimeout(timeout, func(ctx context.Context) func() {
+		st, err := h.core.PhoneMcpStatus(ctx)
+		return func() {
+			if err == nil {
+				h.phoneMcp = &st
+			}
+		}
+	})
 }
 
 func (h *Host) cacheCoreSettings(cs sessionproto.CoreSettings) {
@@ -92,16 +102,17 @@ func (h *Host) loadSettings() {
 	})
 }
 
-// Group 显示主机上的跨对话互通、自动生成对话标题和闲置超时。读到新设置、离线态变化或开始写入时更新控件。
+// Group 显示主机上的跨对话互通、手机控制、自动生成对话标题和闲置超时。读到新设置、离线态变化或开始写入时更新控件。
 func (h *Host) Group(title, footer string) {
 	type state struct {
 		offline                       bool
 		peer                          *coreapi.PeerMcpStatus
+		phone                         *coreapi.PhoneMcpStatus
 		autoTitle, autoTitleReady     bool
 		idle                          int
 		idleReady                     bool
 		autoTitleWorking, idleWorking bool
-		peerWorking                   bool
+		peerWorking, phoneWorking     bool
 		syncGen                       uint64
 	}
 	ui.DynamicOn(viewstate.Bind(func() state {
@@ -110,6 +121,7 @@ func (h *Host) Group(title, footer string) {
 		return state{
 			offline:          h.core == nil,
 			peer:             h.peerMcp,
+			phone:            h.phoneMcp,
 			autoTitle:        autoTitle,
 			autoTitleReady:   autoTitleReady,
 			idle:             idle,
@@ -117,11 +129,13 @@ func (h *Host) Group(title, footer string) {
 			autoTitleWorking: h.autoTitleWorking,
 			idleWorking:      h.idleWorking,
 			peerWorking:      h.peerMcpWorking,
+			phoneWorking:     h.phoneMcpWorking,
 			syncGen:          h.syncGen,
 		}
 	}), func(state) {
 		widget.Group(title, footer, func(l *widget.List) {
 			h.peerMcpRow(l)
+			h.phoneMcpRow(l)
 			h.autoTitleRow(l)
 			h.idleRow(l)
 		})
@@ -199,6 +213,89 @@ func peerMcpSummary(st *coreapi.PeerMcpStatus) (summary string, installed, needs
 		return locales.ClaudecfgPeerMcpInstalledNeedsUpdate(configured, total), true, true
 	}
 	return locales.ClaudecfgPeerMcpInstalled(configured, total), true, false
+}
+
+// phoneMcpRow 是「手机控制（zeta-phone-use）」：展示本机各工具的安装数量与已缓存工具数，并提供一键启停与更新。
+func (h *Host) phoneMcpRow(l *widget.List) {
+	offline := h.core == nil
+	summary, installed, needsUpdate := phoneMcpSummary(h.phoneMcp)
+	l.Row(widget.Row{
+		Title:    locales.ClaudecfgPhoneMcp(),
+		Summary:  summary,
+		Disabled: offline,
+		End: func() {
+			if !offline && needsUpdate && installed {
+				widget.SmallButton(locales.ClaudecfgClaudeUpdate()).Key("phone-mcp-update").Disabled(h.phoneMcpWorking).OnClick(viewstate.Action(func() {
+					h.applyPhoneMcp(true)
+				}))
+			}
+			itemSwitch(locales.ClaudecfgPhoneMcp(), installed, offline || h.phoneMcp == nil || h.phoneMcpWorking, h.applyPhoneMcp).DimDisabled(!offline).Key("phone-mcp")
+		},
+	})
+}
+
+func (h *Host) applyPhoneMcp(enable bool) {
+	if h.core == nil || h.phoneMcpWorking {
+		return
+	}
+	h.phoneMcpWorking = true
+	h.scope.GoTimeout(timeout, func(ctx context.Context) func() {
+		var (
+			st  coreapi.PhoneMcpStatus
+			err error
+		)
+		if enable {
+			st, err = h.core.InstallPhoneMcp(ctx, nil)
+		} else {
+			st, err = h.core.UninstallPhoneMcp(ctx, nil)
+		}
+		return func() {
+			h.phoneMcpWorking = false
+			if err != nil {
+				h.notice = &notice{title: locales.ClaudecfgChangeFailed(), message: err.Error(), open: true}
+				return
+			}
+			h.phoneMcp = &st
+		}
+	})
+}
+
+func phoneMcpSummary(st *coreapi.PhoneMcpStatus) (summary string, installed, needsUpdate bool) {
+	if st == nil {
+		return "", false, false
+	}
+	configured, total := 0, 0
+	for _, it := range st.Harnesses {
+		if it.CLIInstalled || it.Configured {
+			total++
+		}
+		if it.Configured {
+			configured++
+			if !it.UpToDate && it.CLIInstalled {
+				needsUpdate = true
+			}
+		}
+	}
+	if !st.BinaryReady && configured > 0 {
+		needsUpdate = true
+	}
+	if configured == 0 {
+		base := locales.ClaudecfgPhoneMcpNotInstalled()
+		if st.CachedTools > 0 {
+			return locales.ClaudecfgPhoneMcpCachedTools(base, st.CachedTools), false, false
+		}
+		return base, false, false
+	}
+	var base string
+	if needsUpdate {
+		base = locales.ClaudecfgPhoneMcpInstalledNeedsUpdate(configured, total)
+	} else {
+		base = locales.ClaudecfgPhoneMcpInstalled(configured, total)
+	}
+	if st.CachedTools > 0 {
+		base = locales.ClaudecfgPhoneMcpCachedTools(base, st.CachedTools)
+	}
+	return base, true, needsUpdate
 }
 
 func (h *Host) currentCoreSettings() (sessionproto.CoreSettings, bool) {

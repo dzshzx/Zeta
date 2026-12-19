@@ -237,6 +237,7 @@ class PhoneHostReclaimTest {
                 buildJsonObject {
                     put("x", 100)
                     put("y", 200)
+                    put("coordinate_space", "screen")
                 },
             )
         for (phone in

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"path/filepath"
 
 	"github.com/dzshzx/Zeta/helper/claudecfg"
@@ -34,6 +35,7 @@ func newCoreHandler(e *harness.Env, watch sessions.WatchOptions) core.Handler {
 	phone := phonehub.New(phonehub.Options{
 		ZetaName:  e.Name,
 		CachePath: phoneCacheFile(e),
+		DataDir:   phoneDataDir(e),
 		Lookup: func(hostKey string, providerClient int) (conv.PhoneBinding, bool) {
 			if convs == nil {
 				return conv.PhoneBinding{}, false
@@ -86,6 +88,10 @@ func phoneCacheFile(e *harness.Env) string {
 		return phonehub.CachePath(filepath.Join(e.Home, ".cache", e.Name, "core"))
 	}
 	return phonehub.CachePath(filepath.Dir(p.Socket))
+}
+
+func phoneDataDir(e *harness.Env) string {
+	return filepath.Join(e.Home, ".local", "share", cmp.Or(e.Name, "zeta"))
 }
 
 func newPeerHub(e *harness.Env, mgr *conv.Manager) *peerhub.Hub {

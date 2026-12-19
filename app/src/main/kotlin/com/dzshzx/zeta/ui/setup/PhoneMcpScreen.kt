@@ -1,7 +1,13 @@
 package com.dzshzx.zeta.ui.setup
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.claude.McpToolBudget
 import com.dzshzx.zeta.core.claude.PhoneMcpStatus
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.StatusTone
@@ -16,15 +22,35 @@ internal fun PhoneMcpScreen(
     onOpenToolPermissions: (String) -> Unit,
 ) {
     val client = rememberConfigClient(backend)
+    val scope = rememberCoroutineScope()
+    var budgets by remember { mutableStateOf<List<McpToolBudget>>(emptyList()) }
+    var budgetBusy by remember { mutableStateOf(false) }
+
+    val refreshBudget: (String) -> Unit = { h ->
+        budgetBusy = true
+        scope.runConfig({ client.forHarness(h).mcpToolBudget(refresh = true) }) { result ->
+            budgetBusy = false
+            result.onSuccess { updated ->
+                budgets = budgets.map { if (it.harness == updated.harness) updated else it }
+            }
+        }
+    }
+
     McpInstallPage(
         backend = backend,
         title = Strings.setupPhoneMcpTitle(),
         footer = Strings.setupPhoneMcpOverviewFooter(),
         loadFailed = Strings.setupPhoneMcpLoadFailed(),
         onBack = onBack,
-        load = { client.phoneMcpStatus().installStatus() },
-        install = { client.installPhoneMcp(it).installStatus() },
-        uninstall = { client.uninstallPhoneMcp(it).installStatus() },
+        load = {
+            client.phoneMcpStatus().also { budgets = it.toolBudgets }.installStatus()
+        },
+        install = {
+            client.installPhoneMcp(it).also { st -> budgets = st.toolBudgets }.installStatus()
+        },
+        uninstall = {
+            client.uninstallPhoneMcp(it).also { st -> budgets = st.toolBudgets }.installStatus()
+        },
         uninstallPrompt = { tool ->
             if (tool == null) {
                 ConfigNotice(
@@ -39,6 +65,17 @@ internal fun PhoneMcpScreen(
             }
         },
     ) { status ->
+        budgets
+            .filter { it.limit > 0 }
+            .forEach { budget ->
+                item(key = "budget-${budget.harness}") {
+                    McpToolBudgetGroup(
+                        budget = budget,
+                        busy = budgetBusy,
+                        onRefresh = { refreshBudget(budget.harness) },
+                    )
+                }
+            }
         val legacy = status.harnesses.filter { it.legacyRulesCount > 0 }
         if (legacy.isNotEmpty()) {
             item(key = "legacy") {

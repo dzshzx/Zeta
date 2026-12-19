@@ -20,14 +20,19 @@ internal object PhoneToolCatalog {
     fun title(name: String, input: JsonObject, scene: CallScene? = null): String? =
         ScreenToolDefs.title(name, input, scene) ?: PhoneToolGroups.find(name)?.title(name, input)
 
+    /** 拼接恒定静态设备画像（按 U3：不裁剪工具段落、不含动态词，护住 KV Cache）。 */
+    fun instructionsFor(profile: PhoneDeviceProfile?): String =
+        if (profile == null) INSTRUCTIONS else INSTRUCTIONS + "\n" + profile.toInstructionLine()
+
     /** MCP initialize 交给 Claude 的说明：怎么用这一整套手机工具。 */
     const val INSTRUCTIONS =
         "These tools operate the user's Android phone. This conversation itself runs on a different computer. " +
-            "Use `screen` to read what is on the display: it lists the visible controls, each with an index and its centre. " +
+            "Use `screen` to read what is on the display: it lists the visible controls, each with an index and its centre in physical screen pixels, plus a `coordinate_contract`. " +
             "Prefer acting on a control by its index (`node`), which stays valid until the next observation; " +
             "when you already know a control's text or resource id, `match` / `id` find it on the live screen without calling `screen` first; " +
-            "use x/y only when the control is not listed. " +
-            "All coordinates are in screenshot pixels, the size reported at the top of every observation. " +
+            "use coordinates (`x`/`y` or `tap` box `x1,y1,x2,y2`) only when the control is not listed. " +
+            "Whenever passing coordinate parameters (`tap`, `long_press`, `swipe`), you MUST specify `coordinate_space`: " +
+            "`screen` for physical pixels matching the control tree, or `normalized` (0-999 across the full screen) when reading from a screenshot; `node`/`match`/`id` omit `coordinate_space`. " +
             "Every action returns a fresh list of controls, so you rarely need to call `screen` again after acting. " +
             "Use `scroll` to page through lists: it reports whether the content actually moved and whether the end was reached. " +
             "Use `wait` after something slow (loading, a new page, an app starting) instead of polling with `screen`. " +
@@ -37,6 +42,7 @@ internal object PhoneToolCatalog {
             "each observation starts by naming it. The background screen has no home screen or status bar: switch apps with `open_app`, go back with `press_key` back. " +
             "Call `show_to_user` to move the app from the background screen to the main screen when the user must act themselves " +
             "(payment, password, captcha, a login or permission prompt meant for them) or when they want to see the result in that app; after it you are on the main screen. " +
+            "Call `release_gui` when you finish UI operations to hide the floating capsule and sleep (or close) the background screen. " +
             "Use `display: main` with `open_app` only when the user wants it done in front of them. " +
             "Ask for `screenshot: true` only when the list is not enough (images, games, canvas-drawn pages); it costs far more than the list. " +
             "Many system apps can do things themselves when asked: check `app_tools` before driving a system app's screen. " +

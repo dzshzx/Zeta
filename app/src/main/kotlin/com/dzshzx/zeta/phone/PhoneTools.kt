@@ -72,6 +72,10 @@ internal constructor(
     isBusy: (PhoneTools) -> Boolean = { false },
     /** 后台屏幕有了、没了或换了应用（在主线程上调用）。 */
     private val onChanged: () -> Unit = {},
+    /** 静态设备画像（恒定只读单行，供 `initialize` 拼进 `instructions`）。 */
+    private val deviceProfile: () -> PhoneDeviceProfile? = {
+        runCatching { PhoneDeviceProfile.read(context) }.getOrNull()
+    },
     internal val shell: Shell = RootShell,
     internal val clock: () -> Long = System::currentTimeMillis,
     internal val sleep: (Long) -> Unit = DEFAULT_SLEEP,
@@ -103,18 +107,21 @@ internal constructor(
     /** 这个对话正在跑的无人值守后台运行（定时任务、通知触发），随 Conversation.unattended 一起挂上、摘掉。随每次调用交给工具组（[CallContext]）。 */
     @Volatile override var unattended: Unattended? = null
 
+    /** 调完 `release_gui` 后回调（在主线程上调用），供外部桥接立即取消 30s 停留并刷新焦点岛状态。 */
+    @Volatile internal var onGuiReleased: () -> Unit = {}
+
+    /** 仅锁物理主屏的跨会话互斥闸门（不锁后台虚拟屏，严守 `PhoneTools.lock -> MainDisplayGate.lock` 锁序）。 */
+    @Volatile internal var mainDisplayGate: MainDisplayGate? = null
+
     internal class Screen(val width: Int, val height: Int) {
+        /** 仅给 `capture()` JPEG 压缩降采样使用；坐标契约已切为 U4 双坐标空间（`screen` 物理像素 / `normalized` 0..999）。 */
         val scale: Float = minOf(1f, MAX_EDGE / max(width, height).toFloat())
 
-        fun toModel(v: Int): Int = (v * scale).roundToInt()
+        val modelWidth: Int
+            get() = (width * scale).roundToInt()
 
-        fun toScreen(v: Int): Int = (v / scale).roundToInt()
-
-        val modelWidth
-            get() = toModel(width)
-
-        val modelHeight
-            get() = toModel(height)
+        val modelHeight: Int
+            get() = (height * scale).roundToInt()
     }
 
     internal class Seen(
@@ -214,8 +221,15 @@ internal constructor(
     /** 一次正在进行的手机工具调用，用人话说是在做什么（“点按「搜索」”）。[toolUseId] 对上聊天里正在跑的那一步时胶囊用它。 */
     data class CallInfo(val toolUseId: String?, val tool: String, val text: String)
 
-    /** 这一轮看过屏或动过手（screen、tap、open_app 这些，不含 shell、find_apps）。胶囊据此挑对话。一轮结束时清掉。 */
+    /**
+     * 这一轮看过屏或动过手（screen、tap、open_app 这些，不含 shell、find_apps、release_gui）。控胶囊显示；`releaseGui()` 与
+     * `resetOverlay()` 都会清零。
+     */
     var engagedThisTurn by mutableStateOf(false)
+        private set
+
+    /** 这一轮是否曾使用过手机 GUI（供回合收尾结果卡与离线完成判定）；`releaseGui()` 保留，仅在 `resetOverlay()` 时清零。 */
+    var usedPhoneInTurn by mutableStateOf(false)
         private set
 
     /** 最近一次看屏或动手的时间；几个对话都在用手机时，胶囊显示最近的那个。 */
@@ -370,9 +384,47 @@ internal constructor(
     /** 一轮结束、进程结束或销毁：清掉这一轮的悬浮层状态，等着的调用作废。 */
     private fun resetOverlay() = onMainAsync {
         engagedThisTurn = false
+        usedPhoneInTurn = false
         actingOnMain = false
         currentCall = null
         gate.set(pause = false, control = false, cancel = STOPPED)
+    }
+
+    /**
+     * 主动释放手机 GUI 占用（`release_gui`）：不进 `ENGAGING`、不走 `act()`、不拿 `MainDisplayGate`。
+     * 默认让后台虚拟屏休眠并归还音频焦点（`closeBackground = true` 时直接关闭后台屏）， 主线程收起胶囊（清
+     * `engagedThisTurn`/`actingOnMain`/`currentCall`，保留 `usedPhoneInTurn`）， 并回调 [onGuiReleased]
+     * 立即取消外部 `BridgeFocus` 30 秒停留、允许超级岛回弹。
+     */
+    internal fun releaseGui(closeBackground: Boolean = false): JsonObject {
+        // 严守 #4 锁序：在获取 PhoneTools.lock 之前先取消 UiSettleTracker 等待并撤掉手势指示，让在途 act() 立即唤醒
+        UiSettleTracker.cancel(display)
+        runCatching { com.dzshzx.zeta.ui.overlay.GestureIndicator.dismiss() }
+        val summary =
+            synchronized(lock) {
+                val screen = screenRef?.takeIf { it.alive }
+                when {
+                    screen == null -> "已释放屏幕控制并收起悬浮胶囊。"
+                    closeBackground -> {
+                        slot.release()
+                        onAgentDisplay = false
+                        forget()
+                        "已释放屏幕控制、关闭后台虚拟屏并归还音频焦点。"
+                    }
+                    else -> {
+                        screen.sleep()
+                        "已释放屏幕控制，后台虚拟屏已休眠并归还音频焦点（应用保留，下次调用时可唤醒）。"
+                    }
+                }
+            }
+        onMainAsync {
+            engagedThisTurn = false
+            actingOnMain = false
+            currentCall = null
+            onGuiReleased()
+            onChanged()
+        }
+        return com.dzshzx.zeta.phone.tools.toolText(summary)
     }
 
     /** 这次调用看屏或动手了（工具线程上）。 */
@@ -380,6 +432,7 @@ internal constructor(
         val now = clock()
         main.post {
             engagedThisTurn = true
+            usedPhoneInTurn = true
             engagedAt = now
         }
     }
@@ -513,7 +566,7 @@ internal constructor(
                             put("name", SERVER)
                             put("version", "1")
                         }
-                        put("instructions", PhoneToolCatalog.INSTRUCTIONS)
+                        put("instructions", PhoneToolCatalog.instructionsFor(deviceProfile()))
                     }
                 "tools/list" ->
                     buildJsonObject { put("tools", JsonArray(PhoneToolCatalog.definitions)) }

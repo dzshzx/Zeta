@@ -169,6 +169,30 @@ data class McpStatus(val statuses: Map<String, McpState>, val connectors: List<M
 
 data class McpTool(val name: String, val description: String)
 
+/** 单个 MCP 服务器在工具预算统计中的条目（config.mcp.tool_budget）。 */
+data class McpServerBudget(
+    val name: String,
+    val scope: String,
+    val enabled: Boolean,
+    val rawCount: Int,
+    val effectiveCount: Int,
+    val known: Boolean,
+    val source: String,
+    val error: String = "",
+)
+
+/** 主机端 MCP 工具总数与 Codex 128 上限三档预警（ok / caution / warning / exceeded）。 */
+data class McpToolBudget(
+    val harness: String,
+    val limit: Int,
+    val cautionAt: Int,
+    val warningAt: Int,
+    val totalTools: Int,
+    val unknownServers: Int,
+    val level: String,
+    val servers: List<McpServerBudget>,
+)
+
 /** 单个工具（Claude Code / Antigravity / Codex）上独立手机工具 MCP（zeta-phone-use）的安装与配置状态。 */
 data class PhoneMcpHarnessStatus(
     val harness: String,
@@ -187,6 +211,7 @@ data class PhoneMcpStatus(
     val binaryReady: Boolean,
     val cachedTools: Int,
     val harnesses: List<PhoneMcpHarnessStatus>,
+    val toolBudgets: List<McpToolBudget> = emptyList(),
 )
 
 /** 单个工具上跨对话互通 MCP（zeta-peers）的安装与配置状态。 */

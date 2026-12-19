@@ -21,12 +21,14 @@ import com.dzshzx.zeta.core.claude.McpServer
 import com.dzshzx.zeta.core.claude.McpState
 import com.dzshzx.zeta.core.claude.McpStatus
 import com.dzshzx.zeta.core.claude.McpTool
+import com.dzshzx.zeta.core.claude.McpToolBudget
 import com.dzshzx.zeta.core.clipLine
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.ActionRow
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.ConfirmSheet
@@ -38,6 +40,7 @@ import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.NoticeRow
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
@@ -115,8 +118,18 @@ internal fun ClaudeMcpScreen(
     val state = rememberConfigState<List<McpServer>>()
     var status by remember { mutableStateOf<McpStatus?>(null) }
     var statusError by remember { mutableStateOf<String?>(null) }
+    var budget by remember { mutableStateOf<McpToolBudget?>(null) }
+    var budgetBusy by remember { mutableStateOf(false) }
     var showAdd by remember { mutableStateOf(false) }
     var detail by remember { mutableStateOf<McpServer?>(null) }
+
+    val loadBudget: (Boolean) -> Unit = { refresh ->
+        budgetBusy = true
+        scope.runConfig({ client.mcpToolBudget(cwd, refresh = refresh) }) { result ->
+            budgetBusy = false
+            result.onSuccess { budget = it.takeIf { b -> b.limit > 0 } }
+        }
+    }
 
     val reload: () -> Unit = {
         state.load(Strings.setupMcpLoadFailed()) { client.mcpServers(cwd) }
@@ -125,6 +138,7 @@ internal fun ClaudeMcpScreen(
         scope.runConfig({ client.mcpStatus(cwd) }) { result ->
             result.onSuccess { status = it }.onFailure { statusError = it.problem() }
         }
+        loadBudget(false)
     }
     LaunchedEffect(harness) { reload() }
 
@@ -164,6 +178,17 @@ internal fun ClaudeMcpScreen(
         },
     ) {
         val list = state.value
+        budget
+            ?.takeIf { it.limit > 0 }
+            ?.let { b ->
+                item(key = "codex-budget") {
+                    McpToolBudgetGroup(
+                        budget = b,
+                        busy = budgetBusy,
+                        onRefresh = { loadBudget(true) },
+                    )
+                }
+            }
         statusError
             ?.takeIf { list != null }
             ?.let { error ->
@@ -241,6 +266,51 @@ private fun ServersGroup(
 private fun serverSummary(server: McpServer): String =
     (if (server.scope != "user") scopeLabel(server.scope) + " · " else "") +
         server.target().clipLine(36)
+
+@Composable
+internal fun McpToolBudgetGroup(
+    budget: McpToolBudget,
+    busy: Boolean,
+    onRefresh: (() -> Unit)? = null,
+) {
+    val tone =
+        when (budget.level) {
+            "exceeded" -> StatusTone.Error
+            "warning",
+            "caution" -> StatusTone.Warning
+            else -> StatusTone.Success
+        }
+    val baseSummary =
+        when (budget.level) {
+            "exceeded" -> Strings.mcpBudgetSummaryExceeded()
+            "warning" -> Strings.mcpBudgetSummaryWarning()
+            "caution" -> Strings.mcpBudgetSummaryCaution()
+            else -> Strings.mcpBudgetSummaryOk()
+        }
+    val summary =
+        if (budget.unknownServers > 0)
+            baseSummary + "\n" + Strings.mcpBudgetUnknownNote(budget.unknownServers)
+        else baseSummary
+    PreferenceGroup(title = Strings.mcpBudgetGroupTitle()) {
+        item(key = "budget-row") {
+            NoticeRow(
+                title = Strings.mcpBudgetUsage(budget.totalTools, budget.limit),
+                tone = tone,
+                summary = summary,
+                endActions =
+                    if (onRefresh != null) {
+                        {
+                            ActionPill(
+                                text = Strings.mcpBudgetRefresh(),
+                                enabled = !busy,
+                                onClick = onRefresh,
+                            )
+                        }
+                    } else null,
+            )
+        }
+    }
+}
 
 @Composable
 private fun ConnectorsGroup(connectors: List<McpConnector>, desc: HarnessDesc) {

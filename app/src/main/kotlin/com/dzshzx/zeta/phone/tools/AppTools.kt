@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.phone.tools
 
 import android.content.Context
+import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.clipChars
 import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.obj
@@ -29,11 +30,8 @@ internal object AppTools : PhoneToolGroup {
             tool(
                 LIST,
                 { Strings.phoneToolAppTools() },
-                "List the tools that the phone's system apps expose to HyperOS's built-in assistant, e.g. Calendar birthdays, " +
-                    "anniversaries, countdowns and public holidays, Recorder (record, search, transcripts), Gallery (search photos by content, " +
-                    "albums, favourites), Notes folders, to-dos and cards, Weather, call controls, XiaoAi (operate third-party apps, translate, " +
-                    "its memory, media), Mi Wallet bookkeeping, Mi Share, casting, launcher settings, cleaner, feedback — whatever is installed. " +
-                    "Without app: every app with its tool names. With app: each tool's description and parameters. Read them before calling app_tool.",
+                "List or search the tools that system apps expose to HyperOS's built-in assistant (Calendar birthdays/holidays, Recorder, Gallery, Notes, Weather, Wallet, Mi Share, cleaner, etc.). " +
+                    "Supports filtering by app and/or keyword query (tokenized relevance ranking), pagination (limit/offset), and compact mode (include_params=false). Read before calling app_tool.",
                 readOnly = true,
             ) {
                 schema {
@@ -41,6 +39,22 @@ internal object AppTools : PhoneToolGroup {
                         "app",
                         "string",
                         "Package name or app name from the list, e.g. com.android.calendar.",
+                    )
+                    prop(
+                        "query",
+                        "string",
+                        "Keyword(s) to rank and filter tools across apps (or within the specified app).",
+                    )
+                    prop(
+                        "limit",
+                        "integer",
+                        "Max tools/apps to return (1-${AppToolDefs.MAX_LIMIT}, default ${AppToolDefs.DEFAULT_LIMIT}).",
+                    )
+                    prop("offset", "integer", "Skip this many results for pagination (default 0).")
+                    prop(
+                        "include_params",
+                        "boolean",
+                        "Include full parameter schemas (default true for app/query, false for overview). Oversized schemas automatically downgrade to skeleton within 10K budget.",
                     )
                 }
             },
@@ -69,7 +83,7 @@ internal object AppTools : PhoneToolGroup {
 
     override fun call(call: CallContext, name: String, input: JsonObject): JsonObject = toolCall {
         when (name) {
-            LIST -> toolText(list(call.context, appQuery(input)))
+            LIST -> toolText(list(call.context, input))
             CALL -> invoke(call.context, input)
             else -> toolFailure("没有这个工具：$name")
         }
@@ -102,11 +116,41 @@ internal object AppTools : PhoneToolGroup {
     private fun offered(context: Context): List<AppToolDefs.App> =
         AppToolCall.apps(context).mapNotNull(AppToolDefs::offered)
 
-    private fun list(context: Context, query: String?): String {
+    private fun list(context: Context, input: JsonObject): String {
         val apps = offered(context)
-        if (query == null) return AppToolDefs.overview(apps)
+        val appName = appQuery(input)
+        val query = input.str("query")?.trim()?.takeIf { it.isNotEmpty() }
+        val limit =
+            (input.int("limit") ?: AppToolDefs.DEFAULT_LIMIT).coerceIn(1, AppToolDefs.MAX_LIMIT)
+        val offset = (input.int("offset") ?: 0).coerceAtLeast(0)
+        val includeParams = input.bool("include_params") ?: true
+        if (appName == null && query == null) {
+            return AppToolDefs.overview(
+                apps,
+                limit =
+                    (input.int("limit") ?: AppToolDefs.MAX_LIMIT).coerceIn(
+                        1,
+                        AppToolDefs.MAX_LIMIT,
+                    ),
+                offset = offset,
+            )
+        }
+        if (appName == null && query != null) {
+            return AppToolDefs.searchResults(
+                apps = apps,
+                query = query,
+                limit = limit,
+                offset = offset,
+                includeParams = includeParams,
+            )
+        }
+        val app = AppToolDefs.find(apps, appName!!) ?: throw BadInput(notFound(appName, apps))
         return AppToolDefs.details(
-            AppToolDefs.find(apps, query) ?: throw BadInput(notFound(query, apps)),
+            app = app,
+            query = query,
+            limit = limit,
+            offset = offset,
+            includeParams = includeParams,
         )
     }
 
@@ -129,17 +173,34 @@ internal object AppTools : PhoneToolGroup {
                 ?: throw BadInput(
                     when {
                         query != null -> notFound(query, apps)
-                        owners.isEmpty() -> "没有哪个应用有工具 $toolName：先用 app_tools 查"
+                        owners.isEmpty() -> {
+                            val near = AppToolDefs.nearMatchTools(apps, toolName, max = 5)
+                            val hint =
+                                if (near.isNotEmpty())
+                                    "；近似候选：" +
+                                        near.joinToString("、") {
+                                            "${it.second.name}（${it.first.packageName}）"
+                                        }
+                                else ""
+                            "没有哪个应用有工具 $toolName：先用 app_tools 查$hint"
+                        }
                         else ->
                             "好几个应用都有 $toolName（" +
-                                owners.joinToString("、") { it.packageName } +
+                                owners.joinToString("、") { "${it.packageName}（${it.label}）" } +
                                 "），要给 app"
                     },
                 )
         val tool =
             app.tools.firstOrNull { it.name == toolName }
                 ?: throw BadInput(
-                    "${app.label}（${app.packageName}）没有工具 $toolName：用 app_tools 加 app 查它有哪些",
+                    run {
+                        val near = AppToolDefs.nearMatchTools(listOf(app), toolName, max = 5)
+                        val hint =
+                            if (near.isNotEmpty())
+                                "；近似候选：" + near.joinToString("、") { it.second.name }
+                            else ""
+                        "${app.label}（${app.packageName}）没有工具 $toolName：用 app_tools 加 app 查它有哪些$hint"
+                    },
                 )
         val arguments = input.obj("arguments") ?: JsonObject(emptyMap())
         val missing = AppToolDefs.missing(tool, arguments)
@@ -154,6 +215,13 @@ internal object AppTools : PhoneToolGroup {
         return if (reply.isError) toolFailure(text) else toolText(text)
     }
 
-    private fun notFound(query: String, apps: List<AppToolDefs.App>): String =
-        "没有叫「$query」的应用；有工具的是：" + apps.joinToString("、") { "${it.packageName}（${it.label}）" }
+    private fun notFound(query: String, apps: List<AppToolDefs.App>): String {
+        val near = AppToolDefs.nearMatchApps(apps, query, max = 4)
+        val suggestion =
+            if (near.isNotEmpty())
+                "；你是不是找：" + near.joinToString("、") { "${it.packageName}（${it.label}）" }
+            else ""
+        return "没有叫「$query」的应用$suggestion；有工具的是：" +
+            apps.joinToString("、") { "${it.packageName}（${it.label}）" }
+    }
 }

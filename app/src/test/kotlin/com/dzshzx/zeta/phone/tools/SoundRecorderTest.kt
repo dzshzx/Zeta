@@ -22,11 +22,16 @@ class SoundRecorderTest {
         assertEquals(listOf("录音 001.mp3"), record.arr("args")!!.map { it.jsonPrimitive.content })
         val texts = SoundRecorder.textOps("abc")
         assertEquals(
-            listOf(SoundRecorder.SUMMARY, SoundRecorder.SENTENCES, SoundRecorder.TRANSCRIPTS),
+            listOf(
+                SoundRecorder.SUMMARY,
+                SoundRecorder.OUTLINE_SUMMARY,
+                SoundRecorder.SENTENCES,
+                SoundRecorder.TRANSCRIPTS,
+            ),
             texts.map { it.str("uri") },
         )
         assertEquals(
-            listOf("(sha1 = ?)", "(sha1 = ?)", "(file_sha1 = ?)"),
+            listOf("(sha1 = ?)", "(sha1 = ?)", "(sha1 = ?)", "(file_sha1 = ?)"),
             texts.map { it.str("selection") },
         )
     }
@@ -89,5 +94,48 @@ class SoundRecorderTest {
             "录音机里这条录音没有备注、摘要或转写。",
             SoundRecorder.format(row(), emptyList(), emptyList(), emptyList()),
         )
+    }
+
+    @Test
+    fun prefersPolishResultAndIncludesOutlineSummaryAndFullTextSearch() {
+        val formatted =
+            SoundRecorder.format(
+                record = row("remark" to "季会"),
+                summary = emptyList(),
+                sentences = listOf(row("content" to "原始逐句")),
+                transcripts = listOf(row("polish_result" to "润色后完整纪要", "original_content" to "")),
+                outlineSummary = listOf(row("summary_result" to "大纲要点一")),
+            )
+        assertEquals(
+            "录音机备注：季会\n录音机大纲摘要：\n大纲要点一\n录音机转写：\n润色后完整纪要",
+            formatted,
+        )
+
+        assertEquals("%100\\%\\_a\\\\b%", SoundRecorder.likePattern("100%_a\\b"))
+        val searchOps = SoundRecorder.searchOps("预算")
+        assertEquals(5, searchOps.size)
+        assertEquals(
+            listOf(
+                SoundRecorder.RECORDS,
+                SoundRecorder.SUMMARY,
+                SoundRecorder.OUTLINE_SUMMARY,
+                SoundRecorder.SENTENCES,
+                SoundRecorder.TRANSCRIPTS,
+            ),
+            searchOps.map { it.str("uri") },
+        )
+        val hits =
+            SoundRecorder.mergeSearchHits(
+                query = "预算",
+                recordsRows = emptyList(),
+                summaryRows = listOf(row("sha1" to "s1", "summary_result" to "讨论了 Q4 预算方案")),
+                outlineRows = listOf(row("sha1" to "s2", "summary_result" to "大纲：预算审核")),
+                sentenceRows = emptyList(),
+                transcriptRows =
+                    listOf(row("file_sha1" to "s3", "polish_result" to "最终确认预算为 50 万")),
+                sha1ToFileName = mapOf("s1" to "a.mp3", "s2" to "b.mp3", "s3" to "c.mp3"),
+            )
+        assertEquals(listOf("b.mp3", "a.mp3", "c.mp3"), hits.map { it.fileName })
+        assertEquals(listOf("大纲摘要", "摘要", "转写"), hits.map { it.field })
     }
 }

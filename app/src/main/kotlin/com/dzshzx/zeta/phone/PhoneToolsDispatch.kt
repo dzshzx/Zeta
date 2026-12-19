@@ -27,6 +27,9 @@ internal fun PhoneTools.call(
             a,
         )
     }
+    if (name == "release_gui") {
+        return releaseGui(closeBackground = a.bool("close_background") == true)
+    }
     if (name == "screen_record" && a.str("action") != "start") {
         val notes =
             synchronized(lock) {
@@ -38,6 +41,9 @@ internal fun PhoneTools.call(
             }
         return withNotes(recorder.stop(a.str("action")), notes)
     }
+    ScreenToolPreValidator.validate(name, a)?.let { problem ->
+        return toolFailure(problem)
+    }
     return synchronized(lock) { callScreenTool(name, a, toolUseId) }
 }
 
@@ -48,7 +54,16 @@ private fun PhoneTools.callScreenTool(name: String, a: JsonObject, toolUseId: St
     val skip = touched && onAgentDisplay && name in BLIND_ACTIONS
     val notes = callNotes(name, touched, skip)
     reportCall(toolUseId, name, a)
-    val result = if (skip) skippedAction(a) else screenTool(name, a)
+    val result =
+        if (skip) skippedAction(a)
+        else if (name == "wait") screenTool(name, a)
+        else {
+            val gate = mainDisplayGate
+            if (gate != null) {
+                val targetsMain = targetsMainDisplay(onAgentDisplay, name, a)
+                gate.withDisplay(onAgentDisplay = !targetsMain) { screenTool(name, a) }
+            } else screenTool(name, a)
+        }
     if (name == "open_app" || name == "show_to_user") {
         val onMainScreen = !onAgentDisplay
         main.post { actingOnMain = onMainScreen }
@@ -121,3 +136,16 @@ private fun PhoneTools.switchTo(target: String): String? =
     }
 
 private val BLIND_ACTIONS = setOf("tap", "long_press", "swipe", "scroll", "type_text", "press_key")
+
+private val GLOBAL_MAIN_KEYS = setOf("wake", "notifications", "quick_settings")
+
+/** 判定本次屏幕工具调用是否会触及物理主屏（含从后台屏切主屏的 `show_to_user`/`open_app`/`screen` 与全局主屏按键）。 */
+internal fun targetsMainDisplay(onAgentDisplay: Boolean, name: String, a: JsonObject): Boolean {
+    if (!onAgentDisplay) return true
+    if (name == "show_to_user") return true
+    if ((name == "open_app" || name == "screen") && a.str("display")?.lowercase() == "main") {
+        return true
+    }
+    if (name == "press_key" && a.str("key")?.lowercase() in GLOBAL_MAIN_KEYS) return true
+    return false
+}

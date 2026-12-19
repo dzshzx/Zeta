@@ -287,3 +287,30 @@ func TestIntArgFloat64Validation(t *testing.T) {
 		}
 	}
 }
+
+func TestPresentPhoneReleaseGui(t *testing.T) {
+	cases := []struct {
+		name  string
+		tool  string
+		input string
+	}{
+		{"mcp_hyphen", "mcp__zeta-phone-use__release_gui", `{}`},
+		{"mcp_underscore", "mcp__zeta_phone_use__release_gui", `{}`},
+		{"call_mcp_tool", "call_mcp_tool", `{"ServerName":"zeta-phone-use","ToolName":"release_gui","Arguments":{}}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			zh := PresentTool(tc.tool, json.RawMessage(tc.input), "zh-Hans")
+			if zh.Title != "手机 · 释放屏幕" || zh.TitleCode != "chatToolPhoneReleaseGui" {
+				t.Fatalf("zh title/code = (%q, %q), want (手机 · 释放屏幕, chatToolPhoneReleaseGui)", zh.Title, zh.TitleCode)
+			}
+			if zh.Icon != IconPhone || zh.Act != ActPhone || zh.PhoneTool != "release_gui" {
+				t.Fatalf("unexpected look: %+v", zh.Look)
+			}
+			en := PresentTool(tc.tool, json.RawMessage(tc.input), "en")
+			if en.Title != "Phone · Release screen" || en.TitleIn("en") != "Phone · Release screen" {
+				t.Fatalf("en title = %q, want Phone · Release screen", en.Title)
+			}
+		})
+	}
+}

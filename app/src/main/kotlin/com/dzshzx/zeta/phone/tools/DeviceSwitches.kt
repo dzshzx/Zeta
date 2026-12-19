@@ -17,6 +17,7 @@ internal object DeviceSwitches {
             "nfc",
             "flashlight",
             "dark_mode",
+            "night_light",
             "battery_saver",
             "auto_rotate",
             "auto_brightness",
@@ -38,6 +39,7 @@ internal object DeviceSwitches {
             "nfc",
             "flashlight",
             "dark_mode",
+            "night_light",
             "battery_saver",
             "auto_rotate",
             "auto_brightness",
@@ -62,6 +64,11 @@ internal object DeviceSwitches {
             "nfc" -> "cmd nfc status"
             // HyperOS 另存一份 system/dark_mode_enable，设置页按它显示；别的系统读出 null
             "dark_mode" -> "cmd uimode night; settings get system dark_mode_enable"
+            // HyperOS 控制中心护眼模式是 system/screen_paper_mode_enabled；非 HyperOS 回退 AOSP
+            // night_display_activated
+            "night_light" ->
+                "v=\$(settings get system screen_paper_mode_enabled); " +
+                    "case \"\$v\" in 0|1) echo \"\$v\";; *) settings get secure night_display_activated;; esac"
             "battery_saver" -> "settings get global low_power"
             "auto_rotate" -> "settings get system accelerometer_rotation"
             "auto_brightness" -> "settings get system screen_brightness_mode"
@@ -107,6 +114,7 @@ internal object DeviceSwitches {
             "dark_mode" -> darkMode(text)
             "bluetooth",
             "airplane_mode",
+            "night_light",
             "battery_saver",
             "auto_rotate",
             "auto_brightness",
@@ -238,6 +246,15 @@ internal object DeviceSwitches {
             "dark_mode" to
                 ("cmd uimode night yes && settings put system dark_mode_enable 1" to
                     "cmd uimode night no && settings put system dark_mode_enable 0"),
+            // HyperOS 护眼模式优先写 screen_paper_mode_enabled，非 HyperOS 回退 AOSP color_display /
+            // night_display_activated
+            "night_light" to
+                ("v=\$(settings get system screen_paper_mode_enabled); " +
+                    "case \"\$v\" in 0|1) settings put system screen_paper_mode_enabled 1;; " +
+                    "*) cmd color_display set-night-display-activated true 2>/dev/null || settings put secure night_display_activated 1;; esac" to
+                    "v=\$(settings get system screen_paper_mode_enabled); " +
+                        "case \"\$v\" in 0|1) settings put system screen_paper_mode_enabled 0;; " +
+                        "*) cmd color_display set-night-display-activated false 2>/dev/null || settings put secure night_display_activated 0;; esac"),
             "battery_saver" to ("cmd power set-mode 1" to "cmd power set-mode 0"),
             "auto_rotate" to
                 ("settings put system accelerometer_rotation 1" to

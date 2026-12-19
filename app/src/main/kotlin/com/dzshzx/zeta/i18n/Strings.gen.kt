@@ -7218,6 +7218,13 @@ object Strings {
     fun phoneToolScreenRecord(): String = catalog.say("phoneToolScreenRecord")
 
     /**
+     * 「释放屏幕控制并收起悬浮胶囊」
+     *
+     * 设置「工具权限」页上手机工具 release_gui 的名字，手机宽度下一行要放得下。
+     */
+    fun phoneToolReleaseGui(): String = catalog.say("phoneToolReleaseGui")
+
+    /**
      * 「查看系统应用自带的工具」
      *
      * 设置「工具权限」页上手机工具 app_tools 的名字，手机宽度下一行要放得下。
@@ -7666,7 +7673,7 @@ object Strings {
     fun phoneTitleSettingGet(detail: String): String = catalog.say("phoneTitleSettingGet", mapOf("detail" to detail))
 
     /**
-     * 「{what, select, location {查看当前位置} top_memory {查看内存占用} top_storage {查看存储占用} wifi_passwords {读取已保存的 Wi-Fi 密码} other {查看电池、存储与温度}}」
+     * 「{what, select, context {查看时间与位置上下文} environment {查看设备环境状态} location {查看当前位置} top_memory {查看内存占用} top_storage {查看存储占用} wifi_passwords {读取已保存的 Wi-Fi 密码} other {查看电池、存储与温度}}」
      *
      * 聊天里手机操作的步骤和顶部胶囊上，这一步做了什么。 看手机状况，what 是要看的那一项。
      */
@@ -7701,7 +7708,7 @@ object Strings {
     fun phoneTitleInstallApp(): String = catalog.say("phoneTitleInstallApp")
 
     /**
-     * 「{target, select, wifi {Wi-Fi} bluetooth {蓝牙} mobile_data {移动数据} airplane_mode {飞行模式} hotspot {个人热点} location {定位} nfc {NFC} flashlight {手电筒} dark_mode {深色模式} battery_saver {省电模式} auto_rotate {自动旋转} auto_brightness {自动亮度} brightness {亮度} screen_timeout {熄屏时间} do_not_disturb {勿扰模式} ringer_mode {响铃模式} other {{target}}}」
+     * 「{target, select, wifi {Wi-Fi} bluetooth {蓝牙} mobile_data {移动数据} airplane_mode {飞行模式} hotspot {个人热点} location {定位} nfc {NFC} flashlight {手电筒} dark_mode {深色模式} night_light {护眼模式} battery_saver {省电模式} auto_rotate {自动旋转} auto_brightness {自动亮度} brightness {亮度} screen_timeout {熄屏时间} do_not_disturb {勿扰模式} ringer_mode {响铃模式} other {{target}}}」
      *
      * 手机开关和设置项的名字，拼进 phoneTitleViewSwitch、phoneTitleSwitchOn 这几句；target 是工具参数里的英文名。
      */
@@ -8065,7 +8072,7 @@ object Strings {
     fun phoneTitleEditNote(): String = catalog.say("phoneTitleEditNote")
 
     /**
-     * 「{source, select, calendar {日程} calendars {日历} notifications {通知} codes {验证码} sms {短信} calls {通话记录} contacts {联系人} photos {照片} videos {视频} photo_content {照片内容} audio {音频} files {文件} downloads {下载记录} notes {便签} health {健康数据} clipboard {剪贴板历史} wechat_images {微信图片} qq_images {QQ 图片} other {{source}}}」
+     * 「{source, select, calendar {日程} calendars {日历} notifications {通知} orders {快递与外卖} codes {验证码} sms {短信} calls {通话记录} contacts {联系人} photos {照片} videos {视频} photo_content {照片内容} audio {音频} files {文件} downloads {下载记录} notes {便签} health {健康数据} clipboard {剪贴板历史} wechat_images {微信图片} qq_images {QQ 图片} other {{source}}}」
      *
      * 个人数据来源的名字，拼进 phoneTitleSearchIn、phoneTitleViewSource。
      */
@@ -15945,4 +15952,67 @@ object Strings {
      * 压缩包内单个文件超过 30 MiB 解压上限时，提示用户下载整个压缩包的弹窗说明。
      */
     fun filePreviewArchiveEntryTooLargeSummary(name: String, size: String): String = catalog.say("filePreviewArchiveEntryTooLargeSummary", mapOf("name" to name, "size" to size))
+
+    /**
+     * 「释放屏幕控制」
+     *
+     * 聊天里手机操作的步骤和顶部胶囊上，release_gui 这一步做了什么。
+     */
+    fun phoneTitleReleaseGui(): String = catalog.say("phoneTitleReleaseGui")
+
+    /**
+     * 「Codex 工具预算」
+     *
+     * MCP 配置页与手机工具 MCP 页中，展示 Codex 128 工具上限预警卡片的分组标题。
+     */
+    fun mcpBudgetGroupTitle(): String = catalog.say("mcpBudgetGroupTitle")
+
+    /**
+     * 「已启用 {used} / {limit} 个工具」
+     *
+     * Codex 128 工具预算卡片主标题，显示当前已启用工具数与上限。
+     */
+    fun mcpBudgetUsage(used: Int, limit: Int): String = catalog.say("mcpBudgetUsage", mapOf("used" to used, "limit" to limit))
+
+    /**
+     * 「工具数量处于安全范围，留有充足余量。」
+     *
+     * Codex 工具数低于 96 时的安全状态说明。
+     */
+    fun mcpBudgetSummaryOk(): String = catalog.say("mcpBudgetSummaryOk")
+
+    /**
+     * 「已接近 Codex 128 工具上限（≥96），建议精简不必要的 MCP 服务器。」
+     *
+     * Codex 工具数达到 96–114 时的提醒说明。
+     */
+    fun mcpBudgetSummaryCaution(): String = catalog.say("mcpBudgetSummaryCaution")
+
+    /**
+     * 「即将触及 Codex 128 工具上限（≥115），继续添加可能导致工具被截断。」
+     *
+     * Codex 工具数达到 115–127 时的告警说明。
+     */
+    fun mcpBudgetSummaryWarning(): String = catalog.say("mcpBudgetSummaryWarning")
+
+    /**
+     * 「已达到或超过 Codex 128 工具上限，部分工具将无法加载。」
+     *
+     * Codex 工具数达到或超过 128 时的超限说明。
+     */
+    fun mcpBudgetSummaryExceeded(): String = catalog.say("mcpBudgetSummaryExceeded")
+
+    /**
+     * 「另有 {count} 个服务器尚未探测工具数（点刷新可探测）。」
+     *
+     * Codex 工具预算中存在尚未缓存工具数的 MCP 服务器时的补充说明。
+     */
+    fun mcpBudgetUnknownNote(count: Int): String = catalog.say("mcpBudgetUnknownNote", mapOf("count" to count))
+
+    /**
+     * 「刷新计数」
+     *
+     * Codex 工具预算卡片中重新探测各 MCP 服务器工具数的按钮。
+     */
+    fun mcpBudgetRefresh(): String = catalog.say("mcpBudgetRefresh")
 }

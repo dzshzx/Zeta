@@ -34,6 +34,33 @@ type PhoneCallResult struct {
 	Response json.RawMessage `json:"response"`
 }
 
+// PhoneNotificationItem 是手机端同步到主机的单条完整通知记录（phone.sync_notifications）。
+type PhoneNotificationItem struct {
+	Seq      int64  `json:"seq"`
+	DedupKey string `json:"dedup_key"`
+	SbnKey   string `json:"sbn_key"`
+	Pkg      string `json:"pkg"`
+	PostTime int64  `json:"post_time"`
+	Title    string `json:"title"`
+	Body     string `json:"body"`
+	Ongoing  bool   `json:"ongoing"`
+	Category string `json:"category"`
+}
+
+// PhoneSyncNotificationsParams 是 phone.sync_notifications 的请求参数。
+type PhoneSyncNotificationsParams struct {
+	DeviceID string                  `json:"device_id,omitempty"`
+	Device   string                  `json:"device,omitempty"`
+	Items    []PhoneNotificationItem `json:"items"`
+}
+
+// PhoneSyncNotificationsResult 是 phone.sync_notifications 的应答。
+type PhoneSyncNotificationsResult struct {
+	AckedMaxSeq int64 `json:"acked_max_seq"`
+	Accepted    int   `json:"accepted"`
+	Deduped     int   `json:"deduped"`
+}
+
 // PhoneRegister 将当前连接注册为主机唯一的活跃手机提供端，并原子刷新核心目录下的工具清单缓存。
 func (cl *Client) PhoneRegister(ctx context.Context, p PhoneRegisterParams) error {
 	tools := p.Tools
@@ -90,4 +117,20 @@ func (cl *Client) PhoneClientClosed(ctx context.Context, host, clientKey string)
 		args["host"] = host
 	}
 	return call(ctx, cl.c, "phone.client_closed", args)
+}
+
+// PhoneSyncNotifications 将手机端一批完整通知同步到主机核心本地存储（phone.sync_notifications）。
+func (cl *Client) PhoneSyncNotifications(ctx context.Context, p PhoneSyncNotificationsParams) (PhoneSyncNotificationsResult, error) {
+	items := p.Items
+	if items == nil {
+		items = []PhoneNotificationItem{}
+	}
+	args := params{"items": items}
+	if p.DeviceID != "" {
+		args["device_id"] = p.DeviceID
+	}
+	if p.Device != "" {
+		args["device"] = p.Device
+	}
+	return get[PhoneSyncNotificationsResult](ctx, cl.c, "phone.sync_notifications", args)
 }

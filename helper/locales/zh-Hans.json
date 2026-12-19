@@ -1770,6 +1770,10 @@
   "@chatToolPhoneShell": {
     "description": "工具步骤的兜底标题：在手机上执行 shell 命令。"
   },
+  "chatToolPhoneReleaseGui": "手机 · 释放屏幕",
+  "@chatToolPhoneReleaseGui": {
+    "description": "工具步骤的标题：释放手机虚拟屏控制。"
+  },
   "chatToolUpdateSteps": "更新步骤清单",
   "@chatToolUpdateSteps": {
     "description": "工具步骤的标题：更新步骤进度清单（未知项数）。"

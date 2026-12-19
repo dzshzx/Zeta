@@ -7396,6 +7396,22 @@ func (msgs Messages) ChatToolPhoneShell() string {
 	return Catalog.Format(msgs.locale, "chatToolPhoneShell", nil)
 }
 
+// ChatToolPhoneReleaseGui says "手机 · 释放屏幕"
+// in the language the app shows.
+//
+// 工具步骤的标题：释放手机虚拟屏控制。
+func ChatToolPhoneReleaseGui() string {
+	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneReleaseGui() })
+}
+
+// ChatToolPhoneReleaseGui says "手机 · 释放屏幕"
+// in the language of msgs.
+//
+// 工具步骤的标题：释放手机虚拟屏控制。
+func (msgs Messages) ChatToolPhoneReleaseGui() string {
+	return Catalog.Format(msgs.locale, "chatToolPhoneReleaseGui", nil)
+}
+
 // ChatToolUpdateSteps says "更新步骤清单"
 // in the language the app shows.
 //

@@ -95,6 +95,7 @@ class PhoneToolsOrchestrationTest {
                         put("y1", 500)
                         put("x2", 100)
                         put("y2", 100)
+                        put("coordinate_space", "screen")
                     },
                 "scroll" to buildJsonObject { put("direction", "down") },
                 "type_text" to buildJsonObject { put("text", "abc") },
@@ -234,6 +235,7 @@ class PhoneToolsOrchestrationTest {
                     buildJsonObject {
                         put("x", 100)
                         put("y", 200)
+                        put("coordinate_space", "screen")
                     },
                 ),
                 mcpToolCall("screen"),
@@ -425,6 +427,7 @@ class PhoneToolsOrchestrationTest {
                 buildJsonObject {
                     put("x", 100)
                     put("y", 200)
+                    put("coordinate_space", "screen")
                 },
             )
         assertFalse("没看过屏，没得比", "没有变化" in toolTextOf(phone.handle(tap)))
@@ -688,6 +691,7 @@ class PhoneToolsOrchestrationTest {
                     buildJsonObject {
                         put("x", 100)
                         put("y", 200)
+                        put("coordinate_space", "screen")
                     },
                 ),
             )
@@ -745,6 +749,7 @@ class PhoneToolsOrchestrationTest {
                         put("y1", 600)
                         put("x2", 100)
                         put("y2", 200)
+                        put("coordinate_space", "screen")
                         put("duration_ms", 420)
                         put("hold_ms", 300)
                     },
@@ -781,6 +786,7 @@ class PhoneToolsOrchestrationTest {
                             buildJsonObject {
                                 put("x", 100)
                                 put("y", 200)
+                                put("coordinate_space", "screen")
                             },
                         ),
                     ),
@@ -797,5 +803,180 @@ class PhoneToolsOrchestrationTest {
         } finally {
             UiSettleTracker.onDisconnected()
         }
+    }
+
+    @Test
+    fun releaseGuiClearsEngagedKeepsUsedPhoneInTurnSleepsOrClosesAndFiresCallback() {
+        val display = FakeAgentDisplay(displayId = 7)
+        val shell = RecordingShell()
+        val phone =
+            testPhoneTools(
+                shell = shell,
+                observer = FakeScreenObserver(apps = listOf(settingsApp)),
+                createDisplay = { display },
+            )
+        var guiReleasedCalls = 0
+        phone.onGuiReleased = { guiReleasedCalls++ }
+
+        // 先打开应用激活 GUI
+        openSettingsInBackground(phone, shell)
+        assertTrue(phone.engagedThisTurn)
+        assertTrue(phone.usedPhoneInTurn)
+
+        // 默认 close_background = false：休眠后台屏、清 engagedThisTurn、保留 usedPhoneInTurn、回调 onGuiReleased
+        val sleepReply = phone.handle(mcpToolCall("release_gui"))
+        assertFalse(toolTextOf(sleepReply), toolIsError(sleepReply))
+        assertFalse("release_gui 必须清 engagedThisTurn", phone.engagedThisTurn)
+        assertTrue("release_gui 必须保留 usedPhoneInTurn", phone.usedPhoneInTurn)
+        assertTrue("默认应休眠后台虚拟屏", display.asleep.value)
+        assertEquals(0, display.closeCalls)
+        assertEquals(1, guiReleasedCalls)
+
+        // close_background = true：关闭后台屏
+        val closeReply =
+            phone.handle(
+                mcpToolCall("release_gui", buildJsonObject { put("close_background", true) }),
+            )
+        assertFalse(toolTextOf(closeReply), toolIsError(closeReply))
+        assertEquals(1, display.closeCalls)
+        assertNull(phone.screenRef)
+        assertFalse(phone.engagedThisTurn)
+        assertTrue("close_background=true 仍保留 usedPhoneInTurn 直到回合结束", phone.usedPhoneInTurn)
+        assertEquals(2, guiReleasedCalls)
+
+        // 回合结束才清 usedPhoneInTurn
+        phone.onTurnEnded()
+        assertFalse(phone.usedPhoneInTurn)
+    }
+
+    @Test
+    fun tapNormalizedAndRectCenterAndPreValidateBeforeAct() {
+        val display = FakeAgentDisplay(displayId = 7, width = 1000, height = 2000)
+        val shell = RecordingShell()
+        val phone =
+            testPhoneTools(
+                shell = shell,
+                observer = FakeScreenObserver(apps = listOf(settingsApp)),
+                createDisplay = { display },
+            )
+        openSettingsInBackground(phone, shell)
+        shell.commands.clear()
+
+        // 缺少 coordinate_space 在 act() 前直接报错，零 shell/观察开销
+        val bad =
+            phone.handle(
+                mcpToolCall(
+                    "tap",
+                    buildJsonObject {
+                        put("x", 500)
+                        put("y", 500)
+                    },
+                ),
+            )
+        assertTrue(toolIsError(bad))
+        assertTrue(toolTextOf(bad).contains("coordinate_space"))
+        assertTrue("静态预检失败不应下发任何 shell 命令", shell.commands.isEmpty())
+
+        // 矩形中心 + normalized 映射
+        val rectTap =
+            phone.handle(
+                mcpToolCall(
+                    "tap",
+                    buildJsonObject {
+                        put("x1", 0)
+                        put("y1", 0)
+                        put("x2", 999)
+                        put("y2", 999)
+                        put("coordinate_space", "normalized")
+                    },
+                ),
+            )
+        assertFalse(toolTextOf(rectTap), toolIsError(rectTap))
+        assertTrue(
+            "矩形中心 (499,499) normalized 在 1000x2000 上应落到物理中心附近：${shell.commands}",
+            shell.commands.any { it == "input -d 7 tap 499 998" || it == "input -d 7 tap 499 999" },
+        )
+        assertTrue(
+            "观察输出应包含 coordinate_contract",
+            toolTextOf(rectTap).contains("coordinate_contract"),
+        )
+    }
+
+    @Test
+    fun mainDisplayGateSerializesMainDisplayWhileAllowingVirtualDisplaysInParallel() {
+        val gate = MainDisplayGate()
+        val mainEntered = CountDownLatch(1)
+        val allowMainExit = CountDownLatch(1)
+        val secondMainEntered = CountDownLatch(1)
+        val virtualRan = CountDownLatch(1)
+
+        val t1 = Thread {
+            gate.withDisplay(onAgentDisplay = false) {
+                mainEntered.countDown()
+                allowMainExit.await(5, TimeUnit.SECONDS)
+            }
+        }
+        t1.start()
+        assertTrue(mainEntered.await(5, TimeUnit.SECONDS))
+
+        // 后台虚拟屏不受 MainDisplayGate 阻塞，可并发立即执行
+        val tv = Thread {
+            gate.withDisplay(onAgentDisplay = true) { virtualRan.countDown() }
+        }
+        tv.start()
+        assertTrue("后台虚拟屏不得被 MainDisplayGate 阻塞", virtualRan.await(2, TimeUnit.SECONDS))
+
+        // 第二个主屏会话必须等待第一个主屏会话释放
+        val t2 = Thread {
+            gate.withDisplay(onAgentDisplay = false) { secondMainEntered.countDown() }
+        }
+        t2.start()
+        assertFalse("主屏应互斥，第二主屏会话暂不能进入", secondMainEntered.await(150, TimeUnit.MILLISECONDS))
+
+        allowMainExit.countDown()
+        assertTrue("第一主屏释放后第二主屏应立即进入", secondMainEntered.await(5, TimeUnit.SECONDS))
+        t1.join(5_000)
+        tv.join(5_000)
+        t2.join(5_000)
+
+        // 切主屏过渡调用与全局主屏按键即使当前在后台屏也必须走 MainDisplayGate
+        assertTrue(
+            targetsMainDisplay(onAgentDisplay = true, "show_to_user", JsonObject(emptyMap())),
+        )
+        assertTrue(
+            targetsMainDisplay(
+                onAgentDisplay = true,
+                "open_app",
+                buildJsonObject { put("display", "main") },
+            ),
+        )
+        assertTrue(
+            targetsMainDisplay(
+                onAgentDisplay = true,
+                "screen",
+                buildJsonObject { put("display", "main") },
+            ),
+        )
+        assertTrue(
+            targetsMainDisplay(
+                onAgentDisplay = true,
+                "press_key",
+                buildJsonObject { put("key", "notifications") },
+            ),
+        )
+        assertFalse(
+            targetsMainDisplay(
+                onAgentDisplay = true,
+                "press_key",
+                buildJsonObject { put("key", "back") },
+            ),
+        )
+        assertFalse(
+            targetsMainDisplay(
+                onAgentDisplay = true,
+                "tap",
+                buildJsonObject { put("node", 0) },
+            ),
+        )
     }
 }

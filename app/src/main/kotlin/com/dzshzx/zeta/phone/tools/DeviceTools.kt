@@ -142,8 +142,9 @@ internal object DeviceTools : PhoneToolGroup {
             tool(
                 "device_info",
                 { Strings.phoneToolDeviceInfo() },
-                "Phone facts: overview (battery, temperatures, memory, storage, network, screen), location (last known fix), " +
-                    "top_memory and top_storage (heaviest apps), wifi_passwords (saved networks with passwords; share only with the user who asked).",
+                "Phone facts: overview (battery, thermal, memory, storage, network), context (local time, timezone, cached location), " +
+                    "environment (fast in-process screen/lock/DND/ringer/audio routing/displays), location, top_memory, top_storage, " +
+                    "wifi_passwords (share only with the user).",
                 readOnly = true,
             ) {
                 schema(required = listOf("what")) {
@@ -200,7 +201,7 @@ internal object DeviceTools : PhoneToolGroup {
             "clock" -> clock(input)
             "system_setting" -> systemSetting(input)
             "app_control" -> appControl(context, input)
-            "device_info" -> deviceInfo(input)
+            "device_info" -> deviceInfo(context, input)
             "logcat" -> logcat(input)
             else -> throw ToolError("没有这个工具：$name")
         }
@@ -260,8 +261,30 @@ internal object DeviceTools : PhoneToolGroup {
         }
     }
 
+    private fun readNightLightInProcess(context: Context): String? {
+        val resolver = context.contentResolver ?: return null
+        val paper = runCatching {
+            android.provider.Settings.System.getString(resolver, "screen_paper_mode_enabled")
+        }
+            .getOrNull()
+            ?.trim()
+        if (paper == "1" || paper == "0") return if (paper == "1") "on" else "off"
+        val aosp = runCatching {
+            android.provider.Settings.Secure.getString(resolver, "night_display_activated")
+        }
+            .getOrNull()
+            ?.trim()
+        if (aosp == "1" || aosp == "0") return if (aosp == "1") "on" else "off"
+        return null
+    }
+
     private fun readState(context: Context, target: String): String {
         if (target == "flashlight") return Torch.read(context)
+        if (target == "night_light") {
+            readNightLightInProcess(context)?.let {
+                return it
+            }
+        }
         val script = DeviceSwitches.readScript(target) ?: throw ToolError("不认识的 target：$target")
         val raw = sh.run(script, 15_000).let { it.stdout.ifBlank { it.stderr } }
         return DeviceSwitches.describe(target, raw)
@@ -273,8 +296,14 @@ internal object DeviceTools : PhoneToolGroup {
         val parts = sections(sh.run(DeviceSwitches.readAllScript(targets), 30_000).stdout)
         return DeviceSwitches.TARGETS.joinToString("\n") { target ->
             val value =
-                if (target == "flashlight") Torch.read(context)
-                else parts[target]?.let { DeviceSwitches.describe(target, it) } ?: "unknown"
+                when (target) {
+                    "flashlight" -> Torch.read(context)
+                    "night_light" ->
+                        readNightLightInProcess(context)
+                            ?: parts[target]?.let { DeviceSwitches.describe(target, it) }
+                            ?: "unknown"
+                    else -> parts[target]?.let { DeviceSwitches.describe(target, it) } ?: "unknown"
+                }
             "$target: $value"
         }
     }
@@ -652,10 +681,17 @@ internal object DeviceTools : PhoneToolGroup {
             rows.joinToString("\n") { (time, p) -> "${time.format(CLOCK)} ${named(context, p)}" }
     }
 
-    private fun deviceInfo(a: JsonObject): String {
+    private fun deviceInfo(context: Context, a: JsonObject): String {
         val limit = (a.int("limit") ?: 15).coerceIn(1, 50)
         return when (val what = a.str("what")) {
             "overview" -> DeviceInfo.overview(sections(sh.out(DeviceInfo.OVERVIEW_SCRIPT, 30_000)))
+            "context" ->
+                DeviceInfo.formatContext(
+                    nowMs = System.currentTimeMillis(),
+                    zone = ZoneId.systemDefault(),
+                    locationText = DeviceInfo.location(sh.out(DeviceInfo.LOCATION_SCRIPT, 15_000)),
+                )
+            "environment" -> DeviceInfo.formatEnvironment(DeviceInfo.readEnvironment(context))
             "location" -> DeviceInfo.location(sh.out(DeviceInfo.LOCATION_SCRIPT, 15_000))
             "top_memory" -> DeviceInfo.topMemory(sh.out(DeviceInfo.topMemoryCommand(limit)))
             "top_storage" ->

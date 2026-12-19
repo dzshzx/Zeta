@@ -1989,6 +1989,88 @@ func (msgs Messages) ClaudecfgPeerMcpNotInstalled() string {
 	return Catalog.Format(msgs.locale, "claudecfgPeerMcpNotInstalled", nil)
 }
 
+// ClaudecfgPhoneMcp says "手机控制（zeta-phone-use）"
+// in the language the app shows.
+//
+// 设备页「这台设备」里独立手机工具 MCP 的行标题。
+func ClaudecfgPhoneMcp() string {
+	return i18n.Say(func(l string) string { return In(l).ClaudecfgPhoneMcp() })
+}
+
+// ClaudecfgPhoneMcp says "手机控制（zeta-phone-use）"
+// in the language of msgs.
+//
+// 设备页「这台设备」里独立手机工具 MCP 的行标题。
+func (msgs Messages) ClaudecfgPhoneMcp() string {
+	return Catalog.Format(msgs.locale, "claudecfgPhoneMcp", nil)
+}
+
+// ClaudecfgPhoneMcpInstalled says "已安装 {configured}/{total}"
+// in the language the app shows.
+//
+// 设备页独立手机工具 MCP 已安装工具数量摘要。
+func ClaudecfgPhoneMcpInstalled(configured int, total int) string {
+	return i18n.Say(func(l string) string { return In(l).ClaudecfgPhoneMcpInstalled(configured, total) })
+}
+
+// ClaudecfgPhoneMcpInstalled says "已安装 {configured}/{total}"
+// in the language of msgs.
+//
+// 设备页独立手机工具 MCP 已安装工具数量摘要。
+func (msgs Messages) ClaudecfgPhoneMcpInstalled(configured int, total int) string {
+	return Catalog.Format(msgs.locale, "claudecfgPhoneMcpInstalled", map[string]any{"configured": configured, "total": total})
+}
+
+// ClaudecfgPhoneMcpInstalledNeedsUpdate says "已安装 {configured}/{total} · 可更新"
+// in the language the app shows.
+//
+// 设备页独立手机工具 MCP 已安装但可更新时的摘要。
+func ClaudecfgPhoneMcpInstalledNeedsUpdate(configured int, total int) string {
+	return i18n.Say(func(l string) string { return In(l).ClaudecfgPhoneMcpInstalledNeedsUpdate(configured, total) })
+}
+
+// ClaudecfgPhoneMcpInstalledNeedsUpdate says "已安装 {configured}/{total} · 可更新"
+// in the language of msgs.
+//
+// 设备页独立手机工具 MCP 已安装但可更新时的摘要。
+func (msgs Messages) ClaudecfgPhoneMcpInstalledNeedsUpdate(configured int, total int) string {
+	return Catalog.Format(msgs.locale, "claudecfgPhoneMcpInstalledNeedsUpdate", map[string]any{"configured": configured, "total": total})
+}
+
+// ClaudecfgPhoneMcpNotInstalled says "未安装"
+// in the language the app shows.
+//
+// 设备页独立手机工具 MCP
+// 尚未安装到任何工具时的摘要。
+func ClaudecfgPhoneMcpNotInstalled() string {
+	return i18n.Say(func(l string) string { return In(l).ClaudecfgPhoneMcpNotInstalled() })
+}
+
+// ClaudecfgPhoneMcpNotInstalled says "未安装"
+// in the language of msgs.
+//
+// 设备页独立手机工具 MCP
+// 尚未安装到任何工具时的摘要。
+func (msgs Messages) ClaudecfgPhoneMcpNotInstalled() string {
+	return Catalog.Format(msgs.locale, "claudecfgPhoneMcpNotInstalled", nil)
+}
+
+// ClaudecfgPhoneMcpCachedTools says "{summary} · 已缓存 {tools} 个工具"
+// in the language the app shows.
+//
+// 设备页独立手机工具 MCP 摘要附带已缓存工具数。
+func ClaudecfgPhoneMcpCachedTools(summary string, tools int) string {
+	return i18n.Say(func(l string) string { return In(l).ClaudecfgPhoneMcpCachedTools(summary, tools) })
+}
+
+// ClaudecfgPhoneMcpCachedTools says "{summary} · 已缓存 {tools} 个工具"
+// in the language of msgs.
+//
+// 设备页独立手机工具 MCP 摘要附带已缓存工具数。
+func (msgs Messages) ClaudecfgPhoneMcpCachedTools(summary string, tools int) string {
+	return Catalog.Format(msgs.locale, "claudecfgPhoneMcpCachedTools", map[string]any{"summary": summary, "tools": tools})
+}
+
 // ClaudecfgClaudeVersionFailed says "无法读取版本：{error}"
 // in the language the app shows.
 //
@@ -3483,6 +3565,214 @@ func ClaudecfgMcpConnectors(name string) string {
 // 是工具的短名（工具描述的 names.short）。
 func (msgs Messages) ClaudecfgMcpConnectors(name string) string {
 	return Catalog.Format(msgs.locale, "claudecfgMcpConnectors", map[string]any{"name": name})
+}
+
+// ClaudecfgMcpBudgetTitle says "Codex 工具数量预算"
+// in the language the app shows.
+//
+// Codex MCP 服务器页顶部的 128 工具预算卡片标题。
+func ClaudecfgMcpBudgetTitle() string {
+	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpBudgetTitle() })
+}
+
+// ClaudecfgMcpBudgetTitle says "Codex 工具数量预算"
+// in the language of msgs.
+//
+// Codex MCP 服务器页顶部的 128 工具预算卡片标题。
+func (msgs Messages) ClaudecfgMcpBudgetTitle() string {
+	return Catalog.Format(msgs.locale, "claudecfgMcpBudgetTitle", nil)
+}
+
+// ClaudecfgMcpBudgetCount says "{used} / {limit} 个工具"
+// in the language the app shows.
+//
+// Codex MCP 工具预算卡片中显示的已用/上限数量。
+func ClaudecfgMcpBudgetCount(used int, limit int) string {
+	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpBudgetCount(used, limit) })
+}
+
+// ClaudecfgMcpBudgetCount says "{used} / {limit} 个工具"
+// in the language of msgs.
+//
+// Codex MCP 工具预算卡片中显示的已用/上限数量。
+func (msgs Messages) ClaudecfgMcpBudgetCount(used int, limit int) string {
+	return Catalog.Format(msgs.locale, "claudecfgMcpBudgetCount", map[string]any{"used": used, "limit": limit})
+}
+
+// ClaudecfgMcpBudgetLevelOk says "正常"
+// in the language the app shows.
+//
+// Codex MCP 工具预算状态标签：正常。
+func ClaudecfgMcpBudgetLevelOk() string {
+	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpBudgetLevelOk() })
+}
+
+// ClaudecfgMcpBudgetLevelOk says "正常"
+// in the language of msgs.
+//
+// Codex MCP 工具预算状态标签：正常。
+func (msgs Messages) ClaudecfgMcpBudgetLevelOk() string {
+	return Catalog.Format(msgs.locale, "claudecfgMcpBudgetLevelOk", nil)
+}
+
+// ClaudecfgMcpBudgetLevelCaution says "接近上限"
+// in the language the app shows.
+//
+// Codex MCP 工具预算状态标签：接近上限（>=96）。
+func ClaudecfgMcpBudgetLevelCaution() string {
+	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpBudgetLevelCaution() })
+}
+
+// ClaudecfgMcpBudgetLevelCaution says "接近上限"
+// in the language of msgs.
+//
+// Codex MCP 工具预算状态标签：接近上限（>=96）。
+func (msgs Messages) ClaudecfgMcpBudgetLevelCaution() string {
+	return Catalog.Format(msgs.locale, "claudecfgMcpBudgetLevelCaution", nil)
+}
+
+// ClaudecfgMcpBudgetLevelWarning says "即将超限"
+// in the language the app shows.
+//
+// Codex MCP 工具预算状态标签：即将超限（>=115）。
+func ClaudecfgMcpBudgetLevelWarning() string {
+	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpBudgetLevelWarning() })
+}
+
+// ClaudecfgMcpBudgetLevelWarning says "即将超限"
+// in the language of msgs.
+//
+// Codex MCP 工具预算状态标签：即将超限（>=115）。
+func (msgs Messages) ClaudecfgMcpBudgetLevelWarning() string {
+	return Catalog.Format(msgs.locale, "claudecfgMcpBudgetLevelWarning", nil)
+}
+
+// ClaudecfgMcpBudgetLevelExceeded says "已超限"
+// in the language the app shows.
+//
+// Codex MCP 工具预算状态标签：已超限（>=128）。
+func ClaudecfgMcpBudgetLevelExceeded() string {
+	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpBudgetLevelExceeded() })
+}
+
+// ClaudecfgMcpBudgetLevelExceeded says "已超限"
+// in the language of msgs.
+//
+// Codex MCP 工具预算状态标签：已超限（>=128）。
+func (msgs Messages) ClaudecfgMcpBudgetLevelExceeded() string {
+	return Catalog.Format(msgs.locale, "claudecfgMcpBudgetLevelExceeded", nil)
+}
+
+// ClaudecfgMcpBudgetSummaryOk says "Codex 最多允许 {limit} 个工具，当前用量在安全范围内"
+// in the language the app shows.
+//
+// Codex MCP 工具预算卡片在正常档位的说明。
+func ClaudecfgMcpBudgetSummaryOk(limit int) string {
+	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpBudgetSummaryOk(limit) })
+}
+
+// ClaudecfgMcpBudgetSummaryOk says "Codex 最多允许 {limit} 个工具，当前用量在安全范围内"
+// in the language of msgs.
+//
+// Codex MCP 工具预算卡片在正常档位的说明。
+func (msgs Messages) ClaudecfgMcpBudgetSummaryOk(limit int) string {
+	return Catalog.Format(msgs.locale, "claudecfgMcpBudgetSummaryOk", map[string]any{"limit": limit})
+}
+
+// ClaudecfgMcpBudgetSummaryCaution says "已接近 Codex 的 {limit} 个工具上限，新增服务器前建议精简工具"
+// in the language the app shows.
+//
+// Codex MCP 工具预算卡片在接近上限档位的说明。
+func ClaudecfgMcpBudgetSummaryCaution(limit int) string {
+	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpBudgetSummaryCaution(limit) })
+}
+
+// ClaudecfgMcpBudgetSummaryCaution says "已接近 Codex 的 {limit} 个工具上限，新增服务器前建议精简工具"
+// in the language of msgs.
+//
+// Codex MCP 工具预算卡片在接近上限档位的说明。
+func (msgs Messages) ClaudecfgMcpBudgetSummaryCaution(limit int) string {
+	return Catalog.Format(msgs.locale, "claudecfgMcpBudgetSummaryCaution", map[string]any{"limit": limit})
+}
+
+// ClaudecfgMcpBudgetSummaryWarning says "即将达到 Codex 的 {limit} 个工具上限，建议停用部分服务器或配置 enabled_tools"
+// in the language the app shows.
+//
+// Codex MCP 工具预算卡片在即将超限档位的说明。
+func ClaudecfgMcpBudgetSummaryWarning(limit int) string {
+	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpBudgetSummaryWarning(limit) })
+}
+
+// ClaudecfgMcpBudgetSummaryWarning says "即将达到 Codex 的 {limit} 个工具上限，建议停用部分服务器或配置 enabled_tools"
+// in the language of msgs.
+//
+// Codex MCP 工具预算卡片在即将超限档位的说明。
+func (msgs Messages) ClaudecfgMcpBudgetSummaryWarning(limit int) string {
+	return Catalog.Format(msgs.locale, "claudecfgMcpBudgetSummaryWarning", map[string]any{"limit": limit})
+}
+
+// ClaudecfgMcpBudgetSummaryExceeded says "已达到或超过 Codex 的 {limit} 个工具上限，部分工具将无法加载"
+// in the language the app shows.
+//
+// Codex MCP 工具预算卡片在已超限档位的说明。
+func ClaudecfgMcpBudgetSummaryExceeded(limit int) string {
+	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpBudgetSummaryExceeded(limit) })
+}
+
+// ClaudecfgMcpBudgetSummaryExceeded says "已达到或超过 Codex 的 {limit} 个工具上限，部分工具将无法加载"
+// in the language of msgs.
+//
+// Codex MCP 工具预算卡片在已超限档位的说明。
+func (msgs Messages) ClaudecfgMcpBudgetSummaryExceeded(limit int) string {
+	return Catalog.Format(msgs.locale, "claudecfgMcpBudgetSummaryExceeded", map[string]any{"limit": limit})
+}
+
+// ClaudecfgMcpBudgetUnknown says "另有 {count} 个服务器尚未探测工具数"
+// in the language the app shows.
+//
+// Codex MCP 工具预算卡片中存在未探测服务器时的提示。
+func ClaudecfgMcpBudgetUnknown(count int) string {
+	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpBudgetUnknown(count) })
+}
+
+// ClaudecfgMcpBudgetUnknown says "另有 {count} 个服务器尚未探测工具数"
+// in the language of msgs.
+//
+// Codex MCP 工具预算卡片中存在未探测服务器时的提示。
+func (msgs Messages) ClaudecfgMcpBudgetUnknown(count int) string {
+	return Catalog.Format(msgs.locale, "claudecfgMcpBudgetUnknown", map[string]any{"count": count})
+}
+
+// ClaudecfgMcpBudgetRefresh says "刷新计数"
+// in the language the app shows.
+//
+// Codex MCP 工具预算卡片中的刷新按钮文字。
+func ClaudecfgMcpBudgetRefresh() string {
+	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpBudgetRefresh() })
+}
+
+// ClaudecfgMcpBudgetRefresh says "刷新计数"
+// in the language of msgs.
+//
+// Codex MCP 工具预算卡片中的刷新按钮文字。
+func (msgs Messages) ClaudecfgMcpBudgetRefresh() string {
+	return Catalog.Format(msgs.locale, "claudecfgMcpBudgetRefresh", nil)
+}
+
+// ClaudecfgMcpBudgetRefreshing says "统计中…"
+// in the language the app shows.
+//
+// Codex MCP 工具预算卡片正在探测工具数时的按钮文字。
+func ClaudecfgMcpBudgetRefreshing() string {
+	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpBudgetRefreshing() })
+}
+
+// ClaudecfgMcpBudgetRefreshing says "统计中…"
+// in the language of msgs.
+//
+// Codex MCP 工具预算卡片正在探测工具数时的按钮文字。
+func (msgs Messages) ClaudecfgMcpBudgetRefreshing() string {
+	return Catalog.Format(msgs.locale, "claudecfgMcpBudgetRefreshing", nil)
 }
 
 // ClaudecfgMcpNameMissing says "请输入服务器名称"
