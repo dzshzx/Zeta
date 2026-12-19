@@ -10,7 +10,7 @@
 - 维护者本机信息放主工作区未跟踪 `CLAUDE.local.md`（worktree 定位见同节）。
 
 ## 构建、检查与测试
-- **检查**：合入用 `wt land`，日常不开 `ZETA_GATE_FULL=1`；补测范围与无 PTY 前缀见 `docs/testing.md`。
+- **检查**：日常不开 `ZETA_GATE_FULL=1`；补测范围与无 PTY 前缀见 `docs/testing.md`。
 - **内嵌资源**：改 `hub/` 或 `windows/` 前先跑 `hub/scripts/assets.sh`。
 - **Go 缓存**：子进程读本仓文件时，测试内须主动读一次（如 `client/testinput`）。
 - **设备锁**：`ZETA_PHONE_OWNER` 经 `tools/devicetest`/`phone-run`；真机应要求加 `ZETA_DEVICE=phone`。
