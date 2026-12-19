@@ -431,12 +431,9 @@ func TestQuotaNilStateClearsOldSnapshotAndFreshCacheSkipsProbe(t *testing.T) {
 	if _, ok := f.quota.Snapshot(); !ok {
 		t.Fatal("期望拿到主机缓存快照")
 	}
-	f.quota.ApplyState(coreapi.QuotaState{
-		Login:     &coreapi.SavedLogin{ID: "login-only-1", Name: "acct-x"},
-		LoginOnly: true,
-	})
+	f.svc.ApplyLoginSaved(coreapi.SavedLogin{ID: "login-1", Name: "acct-x"})
 	if _, ok := f.quota.Snapshot(); !ok {
-		t.Fatal("ApplyState(LoginOnly=true) 不应清空现有账号额度")
+		t.Fatal("别处的登录完成推送不应清空现有账号额度")
 	}
 	f.quota.ApplyState(coreapi.QuotaState{})
 	if _, ok := f.quota.Snapshot(); ok {

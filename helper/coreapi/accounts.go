@@ -470,13 +470,24 @@ type QuotaState struct {
 	Snapshot   *QuotaSnapshot `json:"snapshot"`
 	Relay      string         `json:"relay"`
 	LoginEnded bool           `json:"loginEnded"`
-	// Login 是最近一次收尾记下了新号的登录（只在 quota.snapshot 推送里有，quota.get 不填）：ID 同 LoginStart.ID。
-	Login *SavedLogin `json:"login,omitempty"`
-	// LoginOnly 为真表示本次推送仅用于交付 Login 完成通知，不携带有效额度/中转快照，客户端不应覆盖现有额度状态。
-	LoginOnly bool `json:"login_only,omitempty"`
 }
 
-// SavedLogin 是一次收尾记下了新号的登录。
+// LoginSavedPush 是推送 accounts.login_saved 的类型名。
+const LoginSavedPush = "accounts.login_saved"
+
+// LoginSaved 是推送 accounts.login_saved 的样子：工具 Harness 最近一次收尾记下了新号的登录。
+type LoginSaved struct {
+	Harness string     `json:"harness"`
+	Login   SavedLogin `json:"login"`
+}
+
+// WatchAccounts 订阅（on 为真）或退订这台主机上全部工具的账号推送 accounts.login_saved（accounts.watch）；订阅时先补推各工具
+// 最近一次的。推送由客户端自己解。
+func (cl *Client) WatchAccounts(ctx context.Context, on bool) error {
+	return call(ctx, cl.c, "accounts.watch", params{"watch": on})
+}
+
+// SavedLogin 是一次收尾记下了新号的登录，ID 同 LoginStart.ID。
 type SavedLogin struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`

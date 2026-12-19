@@ -54,14 +54,12 @@ type StampedQuotaStore interface {
 
 // QuotaBackend 是一种工具的订阅额度后端。
 type QuotaBackend struct {
-	Harness      string
-	Store        QuotaStore
-	CurrentRelay func() string
-	LoginEnded   func() bool
-	LoginStamp   func() string
-	// LastLogin 报最近一次收尾记下了新号的登录，进额度推送（QuotaPush.Login）；可以为 nil。
+	Harness            string
+	Store              QuotaStore
+	CurrentRelay       func() string
+	LoginEnded         func() bool
+	LoginStamp         func() string
 	ConsumeResetCredit func(context.Context, string) (string, error)
-	LastLogin          func() clilogin.Saved
 	FetchUsage         func(context.Context) (json.RawMessage, error)
 	// RefreshBalance 另问一次余额并进已存的额度（Claude 的预付余额不在 get_usage 里）；没有时不问。changed 为真时返回现在的额度。
 	RefreshBalance func(context.Context) (accounts.Snapshot, bool, error)
@@ -430,6 +428,7 @@ func (q *QuotaSink) Usage(response json.RawMessage) {
 type Handler struct {
 	Resolver Resolver
 	Quota    *QuotaWatch
+	Logins   *LoginWatch
 	// HandleFn 可在测试中替换默认 Handle。
 	HandleFn func(ctx context.Context, method, lang string, params json.RawMessage) (any, error)
 }
@@ -453,13 +452,14 @@ func (h Handler) Request(c *core.Client, r core.Request) (result any, err error)
 		Harness string `json:"harness"`
 	}
 	_ = json.Unmarshal(r.Raw, &hdr)
-	if r.Method == "quota.watch" {
-		h.Quota.WatchFor(c, hdr.Harness, hdr.Watch == nil || *hdr.Watch)
+	on := hdr.Watch == nil || *hdr.Watch
+	switch r.Method {
+	case "quota.watch":
+		h.Quota.WatchFor(c, hdr.Harness, on)
 		return nil, nil
-	}
-	// 在启动 OAuth 登录前先以当前已有登录 ID 为基线登记 loginClients，避免与异步 OnSaved 回调竞态；失败时撤回。
-	if r.Method == "accounts.login_start" && h.Quota != nil {
-		h.Quota.WatchLogin(c, hdr.Harness, true)
+	case "accounts.watch":
+		h.Logins.Watch(c, on)
+		return nil, nil
 	}
 	var v any
 	if h.HandleFn != nil {
@@ -467,26 +467,8 @@ func (h Handler) Request(c *core.Client, r core.Request) (result any, err error)
 	} else {
 		v, err = Handle(context.Background(), h.Resolver, r.Method, c.Lang(), r.Raw)
 	}
-	if h.Quota != nil {
-		if err != nil {
-			switch r.Method {
-			case "accounts.login_start":
-				h.Quota.WatchLogin(c, hdr.Harness, false)
-			case "accounts.login_code":
-				var ce interface{ Code() string }
-				if !errors.As(err, &ce) || ce.Code() != CodeLoginIncomplete {
-					h.Quota.WatchLogin(c, hdr.Harness, false)
-				}
-			}
-		} else {
-			switch r.Method {
-			case "accounts.login_cancel", "accounts.login_code":
-				h.Quota.WatchLogin(c, hdr.Harness, false)
-			}
-			if changesQuota[r.Method] {
-				h.Quota.ChangedFor(hdr.Harness)
-			}
-		}
+	if h.Quota != nil && err == nil && changesQuota[r.Method] {
+		h.Quota.ChangedFor(hdr.Harness)
 	}
 	return v, err
 }
@@ -494,6 +476,9 @@ func (h Handler) Request(c *core.Client, r core.Request) (result any, err error)
 func (h Handler) Gone(c *core.Client) {
 	if h.Quota != nil {
 		h.Quota.Gone(c)
+	}
+	if h.Logins != nil {
+		h.Logins.Gone(c)
 	}
 }
 

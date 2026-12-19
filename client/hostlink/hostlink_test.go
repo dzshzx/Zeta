@@ -396,7 +396,7 @@ func TestServeRetryInitialRetriesUntilConnected(t *testing.T) {
 			if opens.Add(1) < 3 {
 				return nil, errors.New("network unreachable")
 			}
-			return b.shell.StartPlain(t.Context(), `echo '{"type":"zeta_hello","protocol":6}'; cat`)
+			return b.shell.StartPlain(t.Context(), `echo '{"type":"zeta_hello","protocol":7}'; cat`)
 		},
 		Message: func(string, []byte) {},
 		Problem: ev.problem,
@@ -424,7 +424,7 @@ func TestServeRetriesOnceWhenKickedDuringInitialConnect(t *testing.T) {
 				<-releaseFirst
 				return nil, errors.New("old network failed")
 			}
-			return b.shell.StartPlain(t.Context(), `echo '{"type":"zeta_hello","protocol":6}'; cat`)
+			return b.shell.StartPlain(t.Context(), `echo '{"type":"zeta_hello","protocol":7}'; cat`)
 		},
 		Message: func(string, []byte) {},
 		Problem: ev.problem,
@@ -447,7 +447,7 @@ func TestServePingsAndRefusesOtherProtocols(t *testing.T) {
 	ev := newEvents()
 	s := StartServe(ServeOptions{
 		Open: func(context.Context) (*sshlink.Process, error) {
-			return b.shell.StartPlain(t.Context(), `echo '{"type":"zeta_hello","protocol":6}'; cat > "$HOME/requests"`)
+			return b.shell.StartPlain(t.Context(), `echo '{"type":"zeta_hello","protocol":7}'; cat > "$HOME/requests"`)
 		},
 		Subscriptions: []string{"sessions.watch"},
 		Message:       func(string, []byte) {},
@@ -460,7 +460,7 @@ func TestServePingsAndRefusesOtherProtocols(t *testing.T) {
 	for {
 		data, _ := os.ReadFile(requests)
 		if strings.Count(string(data), `"method":"ping"`) >= 2 {
-			if !strings.HasPrefix(string(data), `{"device":"","id":1,"method":"core.client","protocol":6}`+"\n"+`{"id":2,"method":"sessions.watch"}`+"\n") {
+			if !strings.HasPrefix(string(data), `{"device":"","id":1,"method":"core.client","protocol":7}`+"\n"+`{"id":2,"method":"sessions.watch"}`+"\n") {
 				t.Errorf("requests %s", data)
 			}
 			break

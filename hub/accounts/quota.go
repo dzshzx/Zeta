@@ -48,7 +48,6 @@ type Quota struct {
 	err             error
 	stale           bool
 	lastAsked       time.Time
-	onLogin         func(coreapi.SavedLogin)
 	account         *coreapi.Account
 	refreshAccounts func()
 }
@@ -208,12 +207,6 @@ func (q *Quota) switched() {
 
 // ApplyState 收下核心推送的 quota.snapshot（界面线程上）。
 func (q *Quota) ApplyState(st coreapi.QuotaState) {
-	if st.Login != nil && q.onLogin != nil {
-		q.onLogin(*st.Login)
-	}
-	if st.LoginOnly {
-		return
-	}
 	q.follow(st.Relay, st.LoginEnded)
 	if st.Relay != "" || st.LoginEnded {
 		q.gen++

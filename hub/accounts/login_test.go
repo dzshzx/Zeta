@@ -28,7 +28,7 @@ func TestLoginSavedPushFinishesLogin(t *testing.T) {
 	f.serve.current = "claude-c"
 	f.serve.mu.Unlock()
 
-	f.quota.ApplyState(coreapi.QuotaState{Login: &coreapi.SavedLogin{ID: "boot-7", Name: "claude-c"}})
+	f.svc.ApplyLoginSaved(coreapi.SavedLogin{ID: "boot-7", Name: "claude-c"})
 	f.loop.until(t, "登录结束并读到新号", func() bool {
 		_, logging := f.svc.Login()
 		return !logging && f.svc.Working() == "" && current(f.svc) == "claude-c"
@@ -41,7 +41,7 @@ func TestLoginSavedPushFinishesLogin(t *testing.T) {
 func TestLoginSavedPushForOtherLoginIgnored(t *testing.T) {
 	f := newFixture()
 	startLogin(t, f)
-	f.quota.ApplyState(coreapi.QuotaState{Login: &coreapi.SavedLogin{ID: "boot-6", Name: "claude-x"}})
+	f.svc.ApplyLoginSaved(coreapi.SavedLogin{ID: "boot-6", Name: "claude-x"})
 	if _, ok := f.svc.Login(); !ok || f.svc.LoginSaved() != "" {
 		t.Fatal("别的登录不该结束这次登录")
 	}
@@ -87,7 +87,7 @@ func TestLoginSavedPushDuringIncompleteCode(t *testing.T) {
 	f.serve.mu.Unlock()
 
 	f.svc.SubmitCode("half#")
-	f.quota.ApplyState(coreapi.QuotaState{Login: &coreapi.SavedLogin{ID: "boot-7", Name: "claude-c"}})
+	f.svc.ApplyLoginSaved(coreapi.SavedLogin{ID: "boot-7", Name: "claude-c"})
 	if _, ok := f.svc.Login(); !ok {
 		t.Fatal("交码中途推来的不该马上结束登录")
 	}
@@ -113,7 +113,7 @@ func TestLoginSavedPushAfterCancel(t *testing.T) {
 	f.svc.CancelLogin()
 	f.loop.until(t, "取消发出", func() bool { return f.serve.called("accounts.login_cancel") })
 	hostHasC(f)
-	f.quota.ApplyState(coreapi.QuotaState{Login: &coreapi.SavedLogin{ID: "boot-7", Name: "claude-c"}})
+	f.svc.ApplyLoginSaved(coreapi.SavedLogin{ID: "boot-7", Name: "claude-c"})
 	f.loop.until(t, "读到新号", func() bool {
 		return f.svc.Working() == "" && current(f.svc) == "claude-c" && f.svc.LoginSaved() == "claude-c"
 	})
@@ -128,7 +128,7 @@ func TestLoginSavedPushAfterCodeTimeout(t *testing.T) {
 	f.svc.SubmitCode("good#code")
 	f.loop.until(t, "交码报失败", func() bool { return f.svc.Working() == "" && f.svc.Problem() != "" })
 	hostHasC(f)
-	f.quota.ApplyState(coreapi.QuotaState{Login: &coreapi.SavedLogin{ID: "boot-7", Name: "claude-c"}})
+	f.svc.ApplyLoginSaved(coreapi.SavedLogin{ID: "boot-7", Name: "claude-c"})
 	f.loop.until(t, "改说成功", func() bool {
 		return f.svc.Working() == "" && f.svc.Problem() == "" && current(f.svc) == "claude-c" && f.svc.LoginSaved() == "claude-c"
 	})
@@ -142,7 +142,7 @@ func TestLoginSavedPushBeforeStartSettles(t *testing.T) {
 		t.Fatal("测试前提：开始登录还没收尾")
 	}
 	hostHasC(f)
-	f.quota.ApplyState(coreapi.QuotaState{Login: &coreapi.SavedLogin{ID: "boot-7", Name: "claude-c"}})
+	f.svc.ApplyLoginSaved(coreapi.SavedLogin{ID: "boot-7", Name: "claude-c"})
 	f.loop.until(t, "登录结束并读到新号", func() bool {
 		_, logging := f.svc.Login()
 		return !logging && f.svc.Working() == "" && current(f.svc) == "claude-c" && f.svc.LoginSaved() == "claude-c"
@@ -156,7 +156,7 @@ func TestLoginSavedPushAfterCancelThenSwitchIgnored(t *testing.T) {
 	f.loop.until(t, "取消收尾", func() bool { return f.serve.called("accounts.login_cancel") && f.svc.Working() == "" })
 	f.svc.Switch(coreapi.Account{Name: "claude-b"})
 	f.loop.until(t, "切换完成", func() bool { return f.svc.Working() == "" && current(f.svc) == "claude-b" })
-	f.quota.ApplyState(coreapi.QuotaState{Login: &coreapi.SavedLogin{ID: "boot-7", Name: "claude-c"}})
+	f.svc.ApplyLoginSaved(coreapi.SavedLogin{ID: "boot-7", Name: "claude-c"})
 	if f.svc.LoginSaved() != "" || f.svc.Working() != "" {
 		t.Fatalf("saved = %q, working = %q：换号之后不该再认取消掉的登录", f.svc.LoginSaved(), f.svc.Working())
 	}
@@ -167,7 +167,7 @@ func TestLoginSavedPushDuringCancelWaits(t *testing.T) {
 	startLogin(t, f)
 	f.svc.CancelLogin()
 	hostHasC(f)
-	f.quota.ApplyState(coreapi.QuotaState{Login: &coreapi.SavedLogin{ID: "boot-7", Name: "claude-c"}})
+	f.svc.ApplyLoginSaved(coreapi.SavedLogin{ID: "boot-7", Name: "claude-c"})
 	if f.svc.LoginSaved() != "" || f.svc.Working() == "" {
 		t.Fatalf("saved = %q, working = %q：取消收尾前不该认", f.svc.LoginSaved(), f.svc.Working())
 	}

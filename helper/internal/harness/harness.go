@@ -306,34 +306,41 @@ func StorageProviders() []storage.Provider {
 	return out
 }
 
-// QuotaBackends 返回 e 主机上所有引擎的额度后端；额度推送顺带报最近一次记下了新号的登录。
+// QuotaBackends 返回 e 主机上所有引擎的额度后端。
 func QuotaBackends(e *Env) []acctrpc.QuotaBackend {
 	out := make([]acctrpc.QuotaBackend, 0, len(All))
 	for _, h := range All {
-		b := h.Quota(e)
-		b.LastLogin = h.LoginFlow(e).LastSaved
-		out = append(out, b)
+		out = append(out, h.Quota(e))
 	}
 	return out
 }
 
-// WatchLogins 给 e 主机上各工具的登录挂上收尾回调：记下了新号时记一条 login 切换日志，再在后台调 changed(工具名)
-// 让额度推送带上这次登录（客户端据此结束添加账号的对话框；推送慢的客户端不拖住贴码的应答）。登录命令自己完成登录、
-// 用户没贴码时同样会调到。登录中止（登录前的号已恢复）时也在后台调 aborted（为空时回退到 changed）。每个 Env 只接一次（核心启动时），再接会换掉上一次的回调。
-func WatchLogins(e *Env, changed func(harness string), aborted ...func(harness string)) {
-	onAbort := changed
-	if len(aborted) > 0 && aborted[0] != nil {
-		onAbort = aborted[0]
+// LoginSources 返回 e 主机上各工具的登录，供账号推送（acctrpc.LoginWatch）报最近一次记下了新号的登录。
+func LoginSources(e *Env) []acctrpc.LoginSource {
+	out := make([]acctrpc.LoginSource, 0, len(All))
+	for _, h := range All {
+		out = append(out, acctrpc.LoginSource{Harness: h.Name(), Last: h.LoginFlow(e).LastSaved})
 	}
+	return out
+}
+
+// WatchLogins 给 e 主机上各工具的登录挂上收尾回调：记下了新号时记一条 login 切换日志，再在后台调 saved(工具名)
+// 告诉客户端这次登录完成了（据此结束添加账号的对话框），接着调 changed(工具名) 推送新号的额度；都在后台，推送慢的客户端
+// 不拖住贴码的应答。登录命令自己完成登录、用户没贴码时同样会调到。登录中止（登录前的号已恢复）时只调 changed。
+// 每个 Env 只接一次（核心启动时），再接会换掉上一次的回调。
+func WatchLogins(e *Env, saved, changed func(harness string)) {
 	for _, h := range All {
 		name := h.Name()
 		flow := h.LoginFlow(e)
 		flow.OnSaved(func(s clilogin.Saved) {
 			acctrpc.RecordLoginSaved(e.Tilde(), name, s.Name, s.Before)
-			go changed(name)
+			go func() {
+				saved(name)
+				changed(name)
+			}()
 		})
 		// 中止时登录前的号已恢复：同样推一行，免得别的客户端一直停在「登录已失效」。
-		flow.OnAborted(func() { go onAbort(name) })
+		flow.OnAborted(func() { go changed(name) })
 	}
 }
 

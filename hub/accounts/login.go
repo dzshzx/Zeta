@@ -166,7 +166,8 @@ func (s *Service) TakeSaved() string {
 	return saved
 }
 
-func (s *Service) loginSaved(l coreapi.SavedLogin) {
+// ApplyLoginSaved 收下核心推送的 accounts.login_saved（界面线程上）：是自己开始的那次登录就收尾，别的登录不理。
+func (s *Service) ApplyLoginSaved(l coreapi.SavedLogin) {
 	s.pushed = &l
 	s.claimPushed()
 }

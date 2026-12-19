@@ -172,6 +172,18 @@ func (c *chatConn) received(line []byte) {
 			return
 		}
 	}
+	if bytes.Contains(line, []byte(`"`+coreapi.LoginSavedPush+`"`)) {
+		var l struct {
+			Type string `json:"type"`
+			coreapi.LoginSaved
+		}
+		if json.Unmarshal(line, &l) == nil && l.Type == coreapi.LoginSavedPush {
+			if c.onLoginSaved != nil {
+				c.onLoginSaved(l.LoginSaved)
+			}
+			return
+		}
+	}
 	if bytes.Contains(line, []byte(`"phone.`)) {
 		var ph struct {
 			Type string `json:"type"`
