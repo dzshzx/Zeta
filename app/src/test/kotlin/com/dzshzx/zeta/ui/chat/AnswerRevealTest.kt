@@ -58,18 +58,24 @@ abstract class AnswerRevealHarness(motionScale: Float) : ComposeUiTest(motionSca
         }
     }
 
-    protected fun streamThenFinishWithTail() {
+    protected fun mountAnswer(discardWhenUnused: Boolean = true) {
         val runtime = Fixtures.readyRuntime(app)
         compose.mainClock.autoAdvance = false
         compose.setContent {
             ProvideAppModules(runtime) {
                 ZetaTheme {
-                    val streamingIds = setOfNotNull(item.id.takeIf { item.streaming })
-                    LaunchedEffect(streamingIds) { cache.discardWhenUnused(streamingIds) }
+                    if (discardWhenUnused) {
+                        val streamingIds = setOfNotNull(item.id.takeIf { item.streaming })
+                        LaunchedEffect(streamingIds) { cache.discardWhenUnused(streamingIds) }
+                    }
                     AnswerBlock(item, cache)
                 }
             }
         }
+    }
+
+    protected fun streamThenFinishWithTail() {
+        mountAnswer()
         awaitParsed("先看一下", complete = false)
         repeat(3) { frame() }
         val tail = "改好了：构建命令换成了 tools/gradle，顺手把 CLAUDE.md 里过期的两句也删了。".repeat(6)
@@ -97,46 +103,34 @@ class AnswerRevealTest : AnswerRevealHarness(motionScale = 1f) {
 
     @Test
     fun oversizedAnswerHandOffNeverFlashesRawMarkdown() {
-        val runtime = Fixtures.readyRuntime(app)
         // 超过 StaticMarkdownDocumentCache 128 KB 上限，静态缓存不会收纳；验证交接给 StaticMarkdown 时直用已解析快照而不闪原始
         // Markdown。
         val bigText = "**粗体校验标记**\n\n" + "a".repeat(130 * 1024)
         item = AnswerItem("a1", bigText, streaming = true)
-        compose.mainClock.autoAdvance = false
-        compose.setContent {
-            ProvideAppModules(runtime) {
-                ZetaTheme {
-                    val streamingIds = setOfNotNull(item.id.takeIf { item.streaming })
-                    LaunchedEffect(streamingIds) { cache.discardWhenUnused(streamingIds) }
-                    AnswerBlock(item, cache)
-                }
-            }
-        }
+        mountAnswer()
         awaitParsed(bigText, complete = false)
         repeat(2) { frame() }
         compose.runOnUiThread { item = item.copy(streaming = false) }
         frame()
         awaitParsed(bigText, complete = true)
 
-        framesUntil("流式状态交接完成") {
+        fun assertNoRawBoldMarker(phase: String) {
             assertTrue(
-                "交接期间不应闪出未解析的原始 Markdown",
+                "${phase}不应闪出未解析的原始 Markdown",
                 compose
                     .onAllNodesWithText("**粗体校验标记**", substring = true)
                     .fetchSemanticsNodes()
                     .isEmpty(),
             )
+        }
+
+        framesUntil("流式状态交接完成") {
+            assertNoRawBoldMarker("交接期间")
             !cache.states.containsKey("a1")
         }
         repeat(3) {
             frame()
-            assertTrue(
-                "交接后不应闪出未解析的原始 Markdown",
-                compose
-                    .onAllNodesWithText("**粗体校验标记**", substring = true)
-                    .fetchSemanticsNodes()
-                    .isEmpty(),
-            )
+            assertNoRawBoldMarker("交接后")
             assertTrue(
                 "交接后应保持已排版文本",
                 compose
@@ -149,14 +143,8 @@ class AnswerRevealTest : AnswerRevealHarness(motionScale = 1f) {
 
     @Test
     fun rapidSnapshotsStillExitCatchingUp() {
-        val runtime = Fixtures.readyRuntime(app)
         item = AnswerItem("a1", "第一段", streaming = true)
-        compose.mainClock.autoAdvance = false
-        compose.setContent {
-            ProvideAppModules(runtime) {
-                ZetaTheme { AnswerBlock(item, cache) }
-            }
-        }
+        mountAnswer(discardWhenUnused = false)
         awaitParsed("第一段", complete = false)
         // 每帧连续到达新快照时，catchingUp 不应被新快照反复取消重启而永久卡在 true。
         var text = "第一段"

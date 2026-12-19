@@ -171,7 +171,9 @@ private fun rememberCachedToolDetailData(
                 ?.let { ctx.conversation?.toolDetailCache?.get(it) }
                 ?.takeIf { !requireDiff || it.diff != null }
     val noDetail = !hasDetail && input.isNullOrEmpty()
-    val detail =
+    val targetVersion =
+        remember(cacheKey, running, hasDetail) { ToolDetailVersion(cacheKey, running, hasDetail) }
+    val loaded =
         remember(
             ctx.conversation,
             ctx.subagentId,
@@ -183,37 +185,25 @@ private fun rememberCachedToolDetailData(
             langTag,
             requireDiff,
         ) {
-            mutableStateOf(initialToolDetail(cached, noDetail))
-        }
-    val targetVersion = Triple(cacheKey, running, hasDetail)
-    val fetchedVersion =
-        remember(
-            ctx.conversation,
-            ctx.subagentId,
-            stepId,
-            promptId,
-            name,
-            input,
-            resultInDetail,
-            langTag,
-            requireDiff,
-        ) {
-            mutableStateOf<Triple<ToolDetailCacheKey?, Boolean, Boolean>?>(
-                if (cached != null || noDetail) targetVersion else null,
+            mutableStateOf(
+                initialToolDetail(cached, noDetail)?.let { LoadedToolDetail(it, targetVersion) },
             )
         }
     if (cached != null) {
-        if (detail.value != cached) detail.value = cached
-        if (fetchedVersion.value != targetVersion) fetchedVersion.value = targetVersion
+        val current = loaded.value
+        if (current == null || current.data != cached || current.version != targetVersion) {
+            loaded.value = LoadedToolDetail(cached, targetVersion)
+        }
     } else if (noDetail) {
-        if (detail.value == null) detail.value = ToolDetailData(text = "")
-        if (fetchedVersion.value != targetVersion) fetchedVersion.value = targetVersion
+        val current = loaded.value
+        if (current == null || current.version != targetVersion) {
+            loaded.value = LoadedToolDetail(ToolDetailData(text = ""), targetVersion)
+        }
     }
-    if (load && !noDetail && (detail.value == null || fetchedVersion.value != targetVersion)) {
+    if (load && !noDetail && loaded.value?.version != targetVersion) {
         val bridge = LocalHubBridge.current
         LaunchedEffect(
-            detail,
-            fetchedVersion,
+            loaded,
             targetVersion,
             bridge,
             ctx,
@@ -221,31 +211,33 @@ private fun rememberCachedToolDetailData(
             promptId,
             name,
             input,
-            running,
-            hasDetail,
-            langTag,
             requireDiff,
         ) {
             if (bridge != null) {
                 loadToolDetailLoop(
                     bridge = bridge,
-                    detail = detail,
-                    fetchedVersion = fetchedVersion,
+                    loaded = loaded,
                     targetVersion = targetVersion,
                     ctx = ctx,
-                    cacheKey = cacheKey,
                     stepId = stepId,
                     promptId = promptId,
                     name = name,
                     input = input,
-                    running = running,
                     requireDiff = requireDiff,
                 )
             }
         }
     }
-    return detail.value
+    return loaded.value?.data
 }
+
+private data class ToolDetailVersion(
+    val cacheKey: ToolDetailCacheKey?,
+    val running: Boolean,
+    val hasDetail: Boolean,
+)
+
+private class LoadedToolDetail(val data: ToolDetailData, val version: ToolDetailVersion)
 
 private fun toolDetailCacheKey(
     langTag: String,
@@ -270,19 +262,16 @@ private fun initialToolDetail(cached: ToolDetailData?, noDetail: Boolean): ToolD
 
 private suspend fun loadToolDetailLoop(
     bridge: HubBridge,
-    detail: MutableState<ToolDetailData?>,
-    fetchedVersion: MutableState<Triple<ToolDetailCacheKey?, Boolean, Boolean>?>,
-    targetVersion: Triple<ToolDetailCacheKey?, Boolean, Boolean>,
+    loaded: MutableState<LoadedToolDetail?>,
+    targetVersion: ToolDetailVersion,
     ctx: ToolDetailContext,
-    cacheKey: ToolDetailCacheKey?,
     stepId: String,
     promptId: String,
     name: String,
     input: JsonObject?,
-    running: Boolean,
     requireDiff: Boolean,
 ) {
-    while (detail.value == null || fetchedVersion.value != targetVersion) {
+    while (loaded.value?.version != targetVersion) {
         val data =
             bridge.toolDetail(
                 conversation = ctx.conversation,
@@ -292,16 +281,15 @@ private suspend fun loadToolDetailLoop(
                 name = name,
                 input = input,
             )
-        if (data == null || (requireDiff && data.diff == null && running)) {
+        if (data == null || (requireDiff && data.diff == null && targetVersion.running)) {
             delay(DETAIL_RETRY_MS)
             continue
         }
-        val shouldCache = cacheKey != null && !running
-        if (shouldCache) {
+        val cacheKey = targetVersion.cacheKey
+        if (cacheKey != null && !targetVersion.running) {
             ctx.conversation?.toolDetailCache?.put(cacheKey, data)
         }
-        detail.value = data
-        fetchedVersion.value = targetVersion
+        loaded.value = LoadedToolDetail(data, targetVersion)
     }
 }
 

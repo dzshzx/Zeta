@@ -173,62 +173,23 @@ class ToolDetailRegressionTest : ComposeUiTest() {
         awaitMain { runtime.bridge.convIdOf(conv) != null }
 
         fun diffItem(status: ToolStatus, detailVer: String) =
-            WorkItem(
-                id = "w-keep-preview",
-                steps =
-                    listOf(
-                        ToolStep(
-                            id = "edit-keep-1",
-                            name = "Edit",
-                            input = buildJsonObject { put("file_path", "/w/keep.kt") },
-                            status = status,
-                            result = "",
-                            diff =
-                                FileDiff(
-                                    created = false,
-                                    hunks = emptyList(),
-                                    path = "/w/keep.kt",
-                                    numbered = status == ToolStatus.Success,
-                                    deferred = true,
-                                    addedCount = 1,
-                                    removedCount = 0,
-                                    totalLineCount = 1,
-                                ),
-                            look =
-                                ToolLook(
-                                    icon = "edit",
-                                    title = "Edit keep.kt",
-                                    path = "/w/keep.kt",
-                                    hasDetail = true,
-                                    detailVer = detailVer,
-                                ),
-                        ),
-                    ),
+            deferredDiffWorkItem(
+                workId = "w-keep-preview",
+                stepId = "edit-keep-1",
+                path = "/w/keep.kt",
+                title = "Edit keep.kt",
+                status = status,
+                numbered = status == ToolStatus.Success,
+                detailVer = detailVer,
+                addedCount = 1,
+                totalLineCount = 1,
             )
 
         runtime.showChat(
             "完成保画面",
             listOf(UserItem("u1", "改文件"), diffItem(ToolStatus.Running, detailVer = "r1")),
         )
-        compose.setContent {
-            ProvideAppModules(runtime) {
-                ZetaTheme {
-                    ChatScreen(
-                        onOpenPane = {},
-                        onOpenSettings = {},
-                    )
-                }
-            }
-        }
-        val groupHeader = Strings.chatWorkRunningStep(1, "Edit keep.kt")
-        awaitUi(5_000) {
-            compose.onAllNodesWithText(groupHeader).fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.onNodeWithText(groupHeader).performClick()
-        awaitUi(5_000) {
-            compose.onAllNodesWithText("Edit keep.kt").fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.onNodeWithText("Edit keep.kt").performClick()
+        openDeferredDiffStep(runtime, "Edit keep.kt")
         awaitUi(5_000) {
             compose
                 .onAllNodesWithText("running preview stays visible", substring = true)
@@ -292,37 +253,16 @@ class ToolDetailRegressionTest : ComposeUiTest() {
             addedCount: Int,
             totalLineCount: Int,
         ) =
-            WorkItem(
-                id = "w-diff-row",
-                steps =
-                    listOf(
-                        ToolStep(
-                            id = "edit-row-1",
-                            name = "Edit",
-                            input = buildJsonObject { put("file_path", "/w/big.kt") },
-                            status = status,
-                            result = "",
-                            diff =
-                                FileDiff(
-                                    created = false,
-                                    hunks = emptyList(),
-                                    path = "/w/big.kt",
-                                    numbered = numbered,
-                                    deferred = true,
-                                    addedCount = addedCount,
-                                    removedCount = 0,
-                                    totalLineCount = totalLineCount,
-                                ),
-                            look =
-                                ToolLook(
-                                    icon = "edit",
-                                    title = "Edit big.kt",
-                                    path = "/w/big.kt",
-                                    hasDetail = true,
-                                    detailVer = detailVer,
-                                ),
-                        ),
-                    ),
+            deferredDiffWorkItem(
+                workId = "w-diff-row",
+                stepId = "edit-row-1",
+                path = "/w/big.kt",
+                title = "Edit big.kt",
+                status = status,
+                numbered = numbered,
+                detailVer = detailVer,
+                addedCount = addedCount,
+                totalLineCount = totalLineCount,
             )
 
         runtime.showChat(
@@ -338,28 +278,8 @@ class ToolDetailRegressionTest : ComposeUiTest() {
                 ),
             ),
         )
-        compose.setContent {
-            ProvideAppModules(runtime) {
-                ZetaTheme {
-                    ChatScreen(
-                        onOpenPane = {},
-                        onOpenSettings = {},
-                    )
-                }
-            }
-        }
-
         // 先展开工作组进入时间线，再点开 FileEditStepRow（内部是 header = false 的 FileChangeCard）。
-        val groupHeader = Strings.chatWorkRunningStep(1, "Edit big.kt")
-        awaitUi(5_000) {
-            compose.onAllNodesWithText(groupHeader).fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.onNodeWithText(groupHeader).performClick()
-
-        awaitUi(5_000) {
-            compose.onAllNodesWithText("Edit big.kt").fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.onNodeWithText("Edit big.kt").performClick()
+        openDeferredDiffStep(runtime, "Edit big.kt")
 
         awaitUi(5_000) {
             compose
@@ -446,6 +366,75 @@ class ToolDetailRegressionTest : ComposeUiTest() {
         )
     }
 
+    private fun deferredDiffWorkItem(
+        workId: String,
+        stepId: String,
+        path: String,
+        title: String,
+        status: ToolStatus,
+        numbered: Boolean,
+        detailVer: String,
+        addedCount: Int,
+        totalLineCount: Int,
+    ) =
+        WorkItem(
+            id = workId,
+            steps =
+                listOf(
+                    ToolStep(
+                        id = stepId,
+                        name = "Edit",
+                        input = buildJsonObject { put("file_path", path) },
+                        status = status,
+                        result = "",
+                        diff =
+                            FileDiff(
+                                created = false,
+                                hunks = emptyList(),
+                                path = path,
+                                numbered = numbered,
+                                deferred = true,
+                                addedCount = addedCount,
+                                removedCount = 0,
+                                totalLineCount = totalLineCount,
+                            ),
+                        look =
+                            ToolLook(
+                                icon = "edit",
+                                title = title,
+                                path = path,
+                                hasDetail = true,
+                                detailVer = detailVer,
+                            ),
+                    ),
+                ),
+        )
+
+    private fun openDeferredDiffStep(
+        runtime: com.dzshzx.zeta.core.ZetaRuntime,
+        stepTitle: String,
+    ) {
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme {
+                    ChatScreen(
+                        onOpenPane = {},
+                        onOpenSettings = {},
+                    )
+                }
+            }
+        }
+        val groupHeader = Strings.chatWorkRunningStep(1, stepTitle)
+        awaitUi(5_000) {
+            compose.onAllNodesWithText(groupHeader).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(groupHeader).performClick()
+        awaitUi(5_000) {
+            compose.onAllNodesWithText(stepTitle).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(stepTitle).performClick()
+    }
+
     private fun deferredDiffResponse(numbered: Boolean, lines: List<Pair<String, Int?>>) =
         buildJsonObject {
             put("text", "")
@@ -485,36 +474,10 @@ class ToolDetailRegressionTest : ComposeUiTest() {
         val calls = AtomicInteger(0)
         val currentResponse =
             AtomicReference(
-                buildJsonObject {
-                    put("text", "")
-                    put(
-                        "diff",
-                        buildJsonObject {
-                            put("path", "/w/big.kt")
-                            put("numbered", false)
-                            put(
-                                "hunks",
-                                buildJsonArray {
-                                    add(
-                                        buildJsonObject {
-                                            put(
-                                                "lines",
-                                                buildJsonArray {
-                                                    add(
-                                                        buildJsonObject {
-                                                            put("kind", "added")
-                                                            put("text", "running preview line")
-                                                        },
-                                                    )
-                                                },
-                                            )
-                                        },
-                                    )
-                                },
-                            )
-                        },
-                    )
-                },
+                deferredDiffResponse(
+                    numbered = false,
+                    lines = listOf("running preview line" to null),
+                ),
             )
         val transport =
             InMemoryHubTransport().installDefaultConvHandlers().onCall("tool.detail") {
@@ -534,37 +497,16 @@ class ToolDetailRegressionTest : ComposeUiTest() {
             addedCount: Int,
             totalLineCount: Int,
         ) =
-            WorkItem(
-                id = "w-diff",
-                steps =
-                    listOf(
-                        ToolStep(
-                            id = "edit-1",
-                            name = "Edit",
-                            input = buildJsonObject { put("file_path", "/w/big.kt") },
-                            status = status,
-                            result = "",
-                            diff =
-                                FileDiff(
-                                    created = false,
-                                    hunks = emptyList(),
-                                    path = "/w/big.kt",
-                                    numbered = numbered,
-                                    deferred = true,
-                                    addedCount = addedCount,
-                                    removedCount = 0,
-                                    totalLineCount = totalLineCount,
-                                ),
-                            look =
-                                ToolLook(
-                                    icon = "edit",
-                                    title = "Edit big.kt",
-                                    path = "/w/big.kt",
-                                    hasDetail = true,
-                                    detailVer = detailVer,
-                                ),
-                        ),
-                    ),
+            deferredDiffWorkItem(
+                workId = "w-diff",
+                stepId = "edit-1",
+                path = "/w/big.kt",
+                title = "Edit big.kt",
+                status = status,
+                numbered = numbered,
+                detailVer = detailVer,
+                addedCount = addedCount,
+                totalLineCount = totalLineCount,
             )
 
         runtime.showChat(

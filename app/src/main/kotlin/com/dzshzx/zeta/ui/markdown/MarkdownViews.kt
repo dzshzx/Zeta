@@ -39,13 +39,9 @@ fun StaticMarkdown(
     tone: MarkdownTone,
     modifier: Modifier = Modifier,
     findItem: String? = null,
-    initialSnapshot: StreamingGfmSnapshot? = null,
 ) {
     val style = rememberMarkdownStyle(tone)
-    val matchingSnapshot = initialSnapshot?.takeIf {
-        it.originalSource == content && it.style == style.inline
-    }
-    val document = rememberStaticDocument(content, style.inline, matchingSnapshot)
+    val document = rememberStaticDocument(content, style.inline)
     if (document == null) {
         SelectableText(
             text = content,
@@ -109,6 +105,7 @@ fun StreamingMarkdown(
     isStreaming: Boolean,
     tone: MarkdownTone,
     modifier: Modifier = Modifier,
+    placeholder: (@Composable () -> Unit)? = null,
     onRevealCompleteChange: (Boolean) -> Unit = {},
 ) {
     val style = rememberMarkdownStyle(tone)
@@ -125,7 +122,11 @@ fun StreamingMarkdown(
     }
     val snapshot = state.snapshot
     RevealCompletion(state, snapshot, contentProvider, isStreaming, reveal, onRevealCompleteChange)
-    if (snapshot == null) return
+    if (snapshot == null) {
+        placeholder?.invoke()
+        return
+    }
+    SideEffect { staticMarkdownDocumentCache.recordHandoff(state, snapshot) }
     if (reveal != null) {
         val epoch = reveal.epoch
         SideEffect { reveal.retain(snapshot.document) }
@@ -133,14 +134,15 @@ fun StreamingMarkdown(
             LaunchedEffect(reveal, epoch) {
                 snapshotFlow { state.snapshot }
                     .filterNotNull()
-                    .collect { shown ->
-                        if (!reveal.catchingUp) return@collect
+                    .first { shown ->
+                        if (!reveal.catchingUp) return@first true
                         withFrameNanos {}
                         reveal.onDocumentShown(
                             shown.originalSource,
                             epoch,
                             latestContentProvider.value(),
                         )
+                        !reveal.catchingUp
                     }
             }
         }
@@ -207,16 +209,21 @@ private fun RevealCompletion(
 private fun rememberStaticDocument(
     content: String,
     inline: MarkdownInlineStyle,
-    initialSnapshot: StreamingGfmSnapshot? = null,
 ): MarkdownDocument? {
+    val handoff =
+        remember(content, inline) { staticMarkdownDocumentCache.peekHandoff(content, inline) }
     val cached =
-        initialSnapshot?.takeIf { it.isComplete }?.document
-            ?: remember(content, inline) { staticMarkdownDocumentCache.get(content, inline) }
+        remember(content, inline, handoff) {
+            staticMarkdownDocumentCache.get(content, inline)
+                ?: handoff?.takeIf { it.isComplete }?.document
+        }
     var parsed by remember(content, inline) { mutableStateOf<MarkdownDocument?>(null) }
-    LaunchedEffect(content, inline, cached) {
-        parsed = cached ?: withContext(Dispatchers.Default) { parseStaticDocument(content, inline) }
+    if (cached == null) {
+        LaunchedEffect(content, inline) {
+            parsed = withContext(Dispatchers.Default) { parseStaticDocument(content, inline) }
+        }
     }
-    return cached ?: parsed ?: initialSnapshot?.document
+    return cached ?: parsed ?: handoff?.document
 }
 
 private class LazyEntry(

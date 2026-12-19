@@ -94,10 +94,7 @@ private class RevealNode(
 
     private fun currentLayout(): TextLayoutResult? {
         val current = text ?: return null
-        return tracker.layout?.takeIf {
-            val laidOut = it.layoutInput.text.text
-            laidOut === current || laidOut == current
-        }
+        return tracker.layout?.takeIf { it.layoutInput.text.text == current }
     }
 
     override val ready: Boolean

@@ -11,11 +11,16 @@ import androidx.collection.LruCache
 class StaticMarkdownDocumentCache internal constructor() {
     private data class Key(val content: String, val style: MarkdownInlineStyle)
 
+    private class HandoffEntry(val owner: Any, val snapshot: StreamingGfmSnapshot)
+
     private val cache =
         object : LruCache<Key, MarkdownDocument>(BUDGET) {
             override fun sizeOf(key: Key, value: MarkdownDocument): Int =
                 maxOf(key.content.length, MIN_WEIGHT)
         }
+
+    // 保留最近几条流式会话的交接快照：超 MAX_ENTRY 的终态回答与刚展开的思考正文切到 StaticMarkdown 时直接复用，不挤占 LRU 预算。
+    private val handoffs = ArrayDeque<HandoffEntry>(MAX_HANDOFFS)
 
     fun get(content: String, style: MarkdownInlineStyle): MarkdownDocument? =
         cache[Key(content, style)]
@@ -28,6 +33,27 @@ class StaticMarkdownDocumentCache internal constructor() {
         store(snapshot.originalSource, snapshot.style, snapshot.document)
     }
 
+    internal fun recordHandoff(owner: Any, snapshot: StreamingGfmSnapshot) {
+        if (snapshot.isComplete) {
+            store(snapshot.originalSource, snapshot.style, snapshot.document)
+        }
+        synchronized(handoffs) {
+            val idx = handoffs.indexOfFirst { it.owner === owner }
+            if (idx >= 0) handoffs.removeAt(idx)
+            else if (handoffs.size >= MAX_HANDOFFS) handoffs.removeFirst()
+            handoffs.addLast(HandoffEntry(owner, snapshot))
+        }
+    }
+
+    internal fun peekHandoff(content: String, style: MarkdownInlineStyle): StreamingGfmSnapshot? =
+        synchronized(handoffs) {
+            for (i in handoffs.lastIndex downTo 0) {
+                val snap = handoffs[i].snapshot
+                if (snap.originalSource == content && snap.style == style) return@synchronized snap
+            }
+            null
+        }
+
     internal fun store(content: String, style: MarkdownInlineStyle, document: MarkdownDocument) {
         if (content.length > MAX_ENTRY) return
         cache.put(Key(content, style), document)
@@ -37,6 +63,7 @@ class StaticMarkdownDocumentCache internal constructor() {
         const val BUDGET = 512 * 1024
         const val MIN_WEIGHT = BUDGET / 96
         const val MAX_ENTRY = 128 * 1024
+        const val MAX_HANDOFFS = 4
     }
 }
 
