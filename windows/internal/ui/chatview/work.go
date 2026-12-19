@@ -921,6 +921,9 @@ func (ch *Chat) statusMark(s items.Step) {
 		}
 	case items.ToolFailed:
 		label := locales.ChatStepFailed()
+		if s.ExitCode != nil && *s.ExitCode != 0 {
+			label = locales.ChatStepExitCode(*s.ExitCode)
+		}
 		if elapsed := ch.stepElapsedText(s); elapsed != "" {
 			label += " · " + elapsed
 		}

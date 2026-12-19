@@ -954,6 +954,7 @@
   "chatThinkingDoneIn": "Finished thinking · {seconds}s",
   "chatViewSubagentSteps": "View subagent steps",
   "chatStepFailed": "Failed",
+  "chatStepExitCode": "Exit {code}",
   "accountsSwitchTitle": "Switch to {name}?",
   "accountsSwitchMessage": "Idle conversation processes on this device are closed first; no conversation content is lost. After that, new conversations, usage limits and {command} in the terminal on this device all use this account.",
   "accountsSwitch": "Switch",

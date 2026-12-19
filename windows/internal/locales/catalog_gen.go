@@ -15611,6 +15611,22 @@ func (msgs Messages) ChatStepFailed() string {
 	return Catalog.Format(msgs.locale, "chatStepFailed", nil)
 }
 
+// ChatStepExitCode says "退出码 {code}"
+// in the language the app shows.
+//
+// 工具步骤标题行末尾的结果：命令以非零退出码结束。
+func ChatStepExitCode(code int) string {
+	return i18n.Say(func(l string) string { return In(l).ChatStepExitCode(code) })
+}
+
+// ChatStepExitCode says "退出码 {code}"
+// in the language of msgs.
+//
+// 工具步骤标题行末尾的结果：命令以非零退出码结束。
+func (msgs Messages) ChatStepExitCode(code int) string {
+	return Catalog.Format(msgs.locale, "chatStepExitCode", map[string]any{"code": code})
+}
+
 // AccountsSwitchTitle says "切换到 {name}？"
 // in the language the app shows.
 //

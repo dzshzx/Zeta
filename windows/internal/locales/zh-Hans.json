@@ -5405,6 +5405,15 @@
   "@chatStepFailed": {
     "description": "工具步骤标题行末尾的结果：出错。"
   },
+  "chatStepExitCode": "退出码 {code}",
+  "@chatStepExitCode": {
+    "description": "工具步骤标题行末尾的结果：命令以非零退出码结束。",
+    "placeholders": {
+      "code": {
+        "type": "int"
+      }
+    }
+  },
   "accountsSwitchTitle": "切换到 {name}？",
   "@accountsSwitchTitle": {
     "description": "账号页：问要不要切换到这个账号的确认框标题。",
