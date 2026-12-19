@@ -31,14 +31,17 @@ if [[ ${1:-} == --sources ]]; then
     echo "build-helper.sh: --sources 不接受额外参数" >&2
     exit 2
   fi
-  {
-    printf '%s\n' "$root/go.mod" "$root/go.sum" "$root/tools/build-helper.sh"
-    find "$root/helper" -type f \
-      ! -name '*_test.go' \
-      ! -path '*/testdata/*' \
-      ! -path "$root/helper/tests/*" \
-      ! -name 'go-deps-allowlist.txt'
-  } | LC_ALL=C sort
+  (
+    cd "$root"
+    {
+      printf '%s\n' "go.mod" "go.sum" "tools/build-helper.sh"
+      find helper -type f \
+        ! -name '*_test.go' \
+        ! -path '*/testdata/*' \
+        ! -path 'helper/tests/*' \
+        ! -path 'helper/go-deps-allowlist.txt'
+    } | LC_ALL=C sort
+  )
   exit 0
 fi
 

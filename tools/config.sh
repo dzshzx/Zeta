@@ -49,7 +49,9 @@ zeta_device_serial() {
 
 # Android SDK 里版本最高的 aapt2 的路径；SDK 在 ANDROID_HOME（默认 ~/Android/Sdk，同 tools/gradle）。没有时打印空的。
 zeta_aapt2() {
-  find "${ANDROID_HOME:-${HOME:-}/Android/Sdk}/build-tools" -name aapt2 -type f 2>/dev/null | sort -V | tail -n 1
+  local dir="${ANDROID_HOME:-${HOME:-}/Android/Sdk}/build-tools"
+  [[ -d $dir ]] || return 0
+  find "$dir" -name aapt2 -type f 2>/dev/null | sort -V | tail -n 1
 }
 
 # 本机模拟器的 adb：SDK 里的 adb 加上模拟器的序列号（tools/emu 在 5554 端口开它）。tools/emu、tools/devicetest、tools/install.sh 共用。
@@ -92,7 +94,12 @@ zeta_adb_root_shell() {
 # 目标设备上装的和这份 sha256 不一样才流式覆盖安装（不先拷到设备）。签名不匹配时停止，绝不卸载重装。
 zeta_install_apk() {
   local device=$1 serial=$2 pkg=$3 apk=$4 allow_downgrade=${5:-1}
-  local want have='' path size flags='-r' out rc=0
+  local aapt2 want have='' path size flags='-r' out rc=0
+  aapt2=$(zeta_aapt2)
+  if [[ -n $aapt2 ]] && "$aapt2" dump badging "$apk" 2>/dev/null | grep -q "versionName='0.0.0-fast'"; then
+    echo "$apk 是快速检查占位包（0.0.0-fast），不能装到设备：去掉 --no-build 重新构建" >&2
+    return 1
+  fi
   zeta_check_adb_device "$serial"
   want=$(sha256sum "$apk" | cut -d' ' -f1)
   path=$(zeta_adb_root_shell "$device" "$serial" "pm path $(zeta_sh_quote "$pkg")" </dev/null 2>/dev/null | tr -d '\r' | sed -n 's/^package://p' | head -n 1 || true)

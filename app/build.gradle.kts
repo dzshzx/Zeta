@@ -393,7 +393,9 @@ tasks
         val merged = outputs.files
         val hubEmulator = zetaHubEmulatorLibrary
         val label = versionLabel
+        val isFast = rootProject.extra["fastGate"] as Boolean
         doLast {
+            check(!isFast) { "正式版构建不能带 -Pzeta.gate=fast" }
             val names = merged.asFileTree.files.map { it.name }.toSet()
             check("libzeta_hub.so" in names) {
                 "正式版的原生库里没有 libzeta_hub.so：核对看错了地方，或者 zeta-hub 没打进去（$names）"

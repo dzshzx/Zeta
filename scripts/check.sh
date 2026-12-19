@@ -5,11 +5,11 @@
 # tools/vdisplay 的虚拟屏驱动 tools/vd、client/、hub/ 的客户端共用代码和 windows/ 的 Go 桌面版（版本、
 # vet、staticcheck、测试、第三方模块与本仓目录依赖方向只许各自清单里的）；
 # 再构建 debug 包（Kotlin 编译、资源、dex，含编 zeta-helper），跑单元测试；跑完后已跟踪文件须与开始时一致。
-# 合入时（wt land）单元测试仅跑纯 JVM 测试，通过 JUnit 4 分类排除 Robolectric 测试（依据见 app/build.gradle.kts 的测试任务），
-# 且快速档使用固定占位版本号避免每提交失效配置缓存，未改动 *.kt/*.kts 时跳过 ktfmt。
+# 默认合入前检查（未设 ZETA_GATE_FULL=1 时）单元测试仅跑纯 JVM 测试，通过 JUnit 4 分类排除 Robolectric 测试（依据见 app/build.gradle.kts 的测试任务），
+# 且快速档使用固定占位版本号避免每提交失效配置缓存，未改动 *.kt/*.kts/scripts/check.sh/scripts/changed-files.sh 时跳过 ktfmt。
 # 构建和单元测试在改动全落在它们读不到的路径里时整个跳过（见下面的 gradle_blind）；其余静态检查、依赖与 Go 测试照跑。
 # ZETA_GATE_FULL=1 是全量：构建照跑，单元测试一个不落，Go 的测试带 -count=1 且对 helper/client/hub 开 -race，不跳过端到端与契约测试。每晚的 CI 和发版前跑的是它。
-# 默认合入前检查对 Go 测试带 -short 且不开 -race，保留持久化测试缓存，跳过起真实 SSH、假 Claude 与上游 CLI 的端到端测试。
+# 默认合入前检查对 Go 测试带 -short 且不开 -race，保留持久化测试缓存，跳过起真实 SSH、假 CLI/安装脚本、编译真实 zeta-helper、嵌套整包重跑与上游 CLI 端到端测试（长会话分页测试亦缩减轮数）。
 # 装到手机和真机上的体验不在此列，见 docs/testing.md 与 docs/manual-checks.md。
 set -euo pipefail
 self=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
@@ -60,13 +60,13 @@ gradle_skip_reason() {
 }
 skip_gradle=$(gradle_skip_reason)
 
-# 未改动 Kotlin 文件与本脚本时，快速档跳过全仓 ktfmt 扫描。
+# 未改动 Kotlin 文件与检查筛选脚本时，快速档跳过全仓 ktfmt 扫描。
 ktfmt_skip_reason() {
   local f
   [[ -n $changed_list ]] || return 0
   while IFS= read -r f; do
     case $f in
-      *.kt | *.kts | scripts/check.sh) return 0 ;;
+      *.kt | *.kts | scripts/check.sh | scripts/changed-files.sh) return 0 ;;
     esac
   done <<<"$changed_list"
   printf 'skip'
@@ -228,15 +228,26 @@ if [[ ${ZETA_GATE_FULL:-} == 1 ]]; then
   go_race_flags=(-race)
 fi
 
-check_catalogs() {
-  local out
-  if ! out=$(go tool mygo i18n check "$1" 2>&1) || grep -q 'warning:' <<<"$out"; then
-    printf 'check: %s 的文字表没过核对：\n%s\n' "$1" "$out" >&2
+check_version_script() {
+  local out count label is_tag extra
+  if ! out=$(bash tools/version.sh 2>&1); then
+    printf 'check: tools/version.sh 执行失败：\n%s\n' "$out" >&2
     return 1
   fi
-  [[ ${2:-} == go ]] || return 0
-  if ! out=$(go tool mygo generate "$1" 2>&1); then
-    printf 'check: %s 的取字代码生成失败：\n%s\n' "$1" "$out" >&2
+  read -r count label is_tag extra <<<"$out"
+  if [[ -n $extra || ! $count =~ ^[1-9][0-9]*$ || -z $label || ! $is_tag =~ ^[01]$ ]]; then
+    printf 'check: tools/version.sh 输出格式异常：%s\n' "$out" >&2
+    return 1
+  fi
+}
+
+check_catalogs() {
+  local out args=(i18n check)
+  if [[ ${2:-} == go ]]; then
+    args+=(-generated)
+  fi
+  if ! out=$(go tool mygo "${args[@]}" "$1" 2>&1) || grep -q 'warning:' <<<"$out"; then
+    printf 'check: %s 的文字表或取字代码没过核对：\n%s\n' "$1" "$out" >&2
     return 1
   fi
 }
@@ -248,7 +259,7 @@ check_ktlocales() {
   fi
 }
 
-# 先并行准备内嵌资产、多语言生成文件及不依赖它们的独立检查，避免空转等待与 Go 读写竞争。
+# 先并行准备内嵌资产、只读文字表核对及不依赖它们的独立检查，避免空转等待与并发写盘竞争。
 par_start hub/scripts/assets.sh
 if [[ -z $skip_ktfmt ]]; then
   par_start check_ktfmt
@@ -259,6 +270,7 @@ par_start check_catalogs helper go
 par_start check_catalogs app
 par_start check_ktlocales
 par_start check_sh_syntax
+par_start check_version_script
 par_start run_go_test_tmpdir "$go_root/bin/go" test -count=1 -vet=off ./tools/todogate/...
 par_wait
 

@@ -212,8 +212,13 @@ extract_misans() {
 } < <(cd "$root" && go env GOVERSION GOROOT)
 
 helper_stamp_value() {
-  local build_id=$1 src_hash
-  src_hash=$("$root/tools/build-helper.sh" --sources | xargs -d '\n' sha256sum | sha256sum | awk '{print $1}')
+  local build_id=$1 hashes src_hash
+  hashes=$(cd "$root" && "$root/tools/build-helper.sh" --sources | tr '\n' '\0' | xargs -0 -r sha256sum)
+  [[ -n $hashes ]] || {
+    echo "assets.sh: 无法计算 zeta-helper 源码哈希" >&2
+    return 1
+  }
+  src_hash=$(printf '%s\n' "$hashes" | sha256sum | awk '{print $1}')
   printf '%s %s %s\n' "$build_id" "$go_version" "$src_hash"
 }
 
@@ -223,13 +228,17 @@ helper_ready() {
 }
 
 ensure_helper() {
-  local build_id want
+  local build_id want tmp_stamp
   build_id=$("$root/tools/build-helper.sh" --build-id)
   want=$(helper_stamp_value "$build_id")
   helper_ready "$want" && return 0
   "$root/tools/build-helper.sh" --build "$build_id" -- "$tmp/helper"
+  # 先清旧 stamp 再同步产物，避免覆写中断时留下损坏二进制与旧 stamp 的错配缓存
+  rm -f "$helper_out/.stamp"
   sync_dir "$tmp/helper" "$helper_out"
-  printf '%s\n' "$want" >"$helper_out/.stamp"
+  tmp_stamp="$helper_out/.stamp.tmp.$$"
+  printf '%s\n' "$want" >"$tmp_stamp"
+  mv -f "$tmp_stamp" "$helper_out/.stamp"
 }
 
 ratex_was_ready=0

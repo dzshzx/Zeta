@@ -6,6 +6,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
@@ -109,5 +110,37 @@ func TestReadDefaultsDoesNotRetryReplyError(t *testing.T) {
 	}
 	if counts["config.defaults.read"] != 1 || counts["system.settings"] != 1 || len(fc.calls) != 2 {
 		t.Fatalf("ReplyError 不应重试，实际调用 %v", fc.calls)
+	}
+}
+
+func TestReadDefaultsRetriesTransientError(t *testing.T) {
+	var waits []time.Duration
+	t.Cleanup(claudecfg.OverrideDefaultsRetryWaitForTest(func(_ context.Context, d time.Duration) bool {
+		waits = append(waits, d)
+		return true
+	}))
+	var readCalls int
+	fc := &fakeCore{
+		fn: func(method string, _ map[string]any) (json.RawMessage, error) {
+			switch method {
+			case "config.defaults.read":
+				readCalls++
+				if readCalls < 3 {
+					return nil, errors.New("transient io error")
+				}
+				return json.RawMessage(`{"model":"opus"}`), nil
+			case "system.settings":
+				return json.RawMessage(`{}`), nil
+			default:
+				return nil, errors.New("unexpected method: " + method)
+			}
+		},
+	}
+	defaults, _, err := claudecfg.ReadDefaults(context.Background(), coreapi.New(fc))
+	if err != nil {
+		t.Fatalf("瞬态错误重试后应成功：%v", err)
+	}
+	if defaults.Model != "opus" || readCalls != 3 || len(waits) != 2 {
+		t.Fatalf("重试次数或结果不对：model=%q calls=%d waits=%v", defaults.Model, readCalls, waits)
 	}
 }
