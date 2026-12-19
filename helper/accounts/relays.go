@@ -26,12 +26,12 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 	"unicode"
 
 	"github.com/dzshzx/Zeta/helper/atomicfile"
 	"github.com/dzshzx/Zeta/helper/claudeswitch/account"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -160,39 +160,33 @@ func SetRelayDefaultModel(ctx context.Context, home, model string) (bool, error)
 	if err := ValidRelayModel(model); err != nil {
 		return true, err
 	}
-	unlock, err := lockRelayFiles(home)
-	if err != nil {
-		return true, err
-	}
-	defer unlock()
-	path := targetPath(home, name)
-	settings, err := readTargetObject[json.RawMessage](path)
-	if err != nil {
-		return true, err
-	}
-	if model == "" {
-		delete(settings, "model")
-	} else {
-		settings["model"], _ = json.Marshal(model)
-	}
-	return true, writeTarget(path, settings)
+	return true, withRelayFiles(home, func() error {
+		path := targetPath(home, name)
+		settings, err := readTargetObject[json.RawMessage](path)
+		if err != nil {
+			return err
+		}
+		if model == "" {
+			delete(settings, "model")
+		} else {
+			settings["model"], _ = json.Marshal(model)
+		}
+		return writeTarget(path, settings)
+	})
 }
 
-func lockRelayFiles(home string) (func(), error) {
-	path := filepath.Join(home, account.StateDir, "relay-files.lock")
-	writeErr := locales.Err("errRelayWrite", "path", path)
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return nil, writeErr
-	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+func withRelayFiles(home string, fn func() error) error {
+	return WithFileLock(filepath.Join(home, account.StateDir, "relay-files.lock"), fn)
+}
+
+// WithFileLock 拿着 path 这把跨进程文件锁运行 fn；锁拿不到时报 errRelayWrite，fn 的出错原样返回。
+func WithFileLock(path string, fn func() error) error {
+	unlock, err := fsutil.LockFile(path)
 	if err != nil {
-		return nil, writeErr
+		return locales.Err("errRelayWrite", "path", path)
 	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
-		_ = f.Close()
-		return nil, writeErr
-	}
-	return func() { _ = f.Close() }, nil
+	defer unlock()
+	return fn()
 }
 
 func targetPath(home, name string) string {
@@ -321,11 +315,10 @@ func (h *Host) SaveRelay(ctx context.Context, in RelayInput) error {
 		return err
 	}
 	defer done()
-	unlock, err := lockRelayFiles(h.Home)
-	if err != nil {
-		return err
-	}
-	defer unlock()
+	return withRelayFiles(h.Home, func() error { return h.saveRelayLocked(ctx, in) })
+}
+
+func (h *Host) saveRelayLocked(ctx context.Context, in RelayInput) error {
 	st, err := h.List(ctx)
 	if err != nil {
 		return err
@@ -416,11 +409,10 @@ func (h *Host) RemoveRelay(ctx context.Context, name string) error {
 		return err
 	}
 	defer done()
-	unlock, err := lockRelayFiles(h.Home)
-	if err != nil {
-		return err
-	}
-	defer unlock()
+	return withRelayFiles(h.Home, func() error { return h.removeRelayLocked(ctx, name) })
+}
+
+func (h *Host) removeRelayLocked(ctx context.Context, name string) error {
 	st, err := h.List(ctx)
 	if err != nil {
 		return err

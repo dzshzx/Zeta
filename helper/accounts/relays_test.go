@@ -7,7 +7,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/dzshzx/Zeta/helper/claudeswitch/account"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -365,5 +368,46 @@ func TestSettingsYieldsToOwnBaseURL(t *testing.T) {
 	}
 	if CurrentRelay(h.home) != "gw" {
 		t.Fatal("自己配了地址也还算在用中转（没有订阅额度）")
+	}
+}
+
+// 中转文件的改动和 fsutil 的文件锁互斥（路径与旧版一致，跨进程照旧排队）；锁拿不到时报写不了，别的出错原样返回。
+func TestRelayFilesUseSharedFileLock(t *testing.T) {
+	h := newHost(t)
+	host := h.host()
+	in := RelayInput{Name: "gw", BaseURL: "https://relay.example.com", Key: testKey, Create: true}
+	lockPath := filepath.Join(h.home, account.StateDir, "relay-files.lock")
+
+	unlock, err := fsutil.LockFile(lockPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- host.SaveRelay(ctx(t), in) }()
+	select {
+	case err := <-done:
+		t.Fatalf("锁被占着时 SaveRelay 已返回：%v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	if h.exists(".config/claude-switch/targets/gw.json") {
+		t.Fatal("锁被占着时已写了设置文件")
+	}
+	unlock()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if err := host.RemoveRelay(ctx(t), "missing"); !errors.Is(err, ErrRelayMissing) {
+		t.Fatalf("RemoveRelay = %v", err)
+	}
+
+	if err := os.Remove(lockPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(lockPath, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var said *locales.Error
+	if err := host.RemoveRelay(ctx(t), "gw"); !errors.As(err, &said) || said.Msg.Key != "errRelayWrite" {
+		t.Fatalf("锁拿不到时 RemoveRelay = %v", err)
 	}
 }

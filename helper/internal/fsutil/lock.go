@@ -53,30 +53,38 @@ func ResolveWritePath(path string) (string, error) {
 	return real, nil
 }
 
-// WithFileLock 对 lockPath 执行进程内互斥锁保护（Unix 平台同步加跨进程 flock，!unix 仅进程内互斥）后运行 fn。
-// 进程内按解析符号链接后的锁文件路径键控互斥锁，避免进程内锁与跨进程文件锁割裂。
-func WithFileLock(lockPath string, fn func() error) error {
+// LockFile 拿住 lockPath 这把锁（进程内互斥锁，Unix 上再加跨进程 flock），拿到前一直等，返回放开锁的回调。
+// 进程内按解析符号链接后的锁文件路径键控互斥锁，避免进程内锁与跨进程文件锁割裂。锁不可重入。
+// 锁要跨函数拿着、或拿锁的出错要另外报时用它，其余用 WithFileLock。
+func LockFile(lockPath string) (func(), error) {
 	if lockPath == "" {
-		return os.ErrInvalid
+		return nil, os.ErrInvalid
 	}
 	target, err := ResolveWritePath(lockPath)
 	if err != nil {
-		return err
+		return nil, err
+	}
+	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+		return nil, err
 	}
 	releaseProc := acquireProcessLock(target)
-	defer releaseProc()
-
-	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
-		return err
+	unlockFile, err := lockOSFile(target)
+	if err != nil {
+		releaseProc()
+		return nil, err
 	}
-	unlockFile, err := LockOSFile(target)
+	return func() {
+		unlockFile()
+		releaseProc()
+	}, nil
+}
+
+// WithFileLock 拿着 lockPath 这把锁（见 LockFile）运行 fn。
+func WithFileLock(lockPath string, fn func() error) error {
+	unlock, err := LockFile(lockPath)
 	if err != nil {
 		return err
 	}
-	defer unlockFile()
-
-	if fn == nil {
-		return nil
-	}
+	defer unlock()
 	return fn()
 }

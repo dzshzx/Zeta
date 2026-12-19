@@ -67,15 +67,16 @@ func FilterReflectedModels(models []RelayModel, secrets ...string) []RelayModel 
 	return out
 }
 
-func catalogTarget(home, name string) (string, string, modelAuth) {
-	unlock, err := lockRelayFiles(home)
-	if err != nil {
-		s, _ := readTarget(home, name)
-		return strings.TrimSpace(s.Model), "", modelAuth{}
+func catalogTarget(home, name string) (model, baseURL string, auth modelAuth) {
+	var target targetSettings
+	if withRelayFiles(home, func() error {
+		target, _ = readTarget(home, name)
+		baseURL, auth = targetEnv(target.Env, "ANTHROPIC_BASE_URL"), targetModelAuth(home, target)
+		return nil
+	}) != nil { // 锁拿不到：地址和密钥可能对不上，只给模型名
+		target, _ = readTarget(home, name)
 	}
-	defer unlock()
-	s, _ := readTarget(home, name)
-	return strings.TrimSpace(s.Model), targetEnv(s.Env, "ANTHROPIC_BASE_URL"), targetModelAuth(home, s)
+	return strings.TrimSpace(target.Model), baseURL, auth
 }
 
 func targetModelAuth(home string, s targetSettings) modelAuth {
