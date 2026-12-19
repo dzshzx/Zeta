@@ -475,6 +475,17 @@ func (c *SharedCache) DeleteMessages(msgDir string) {
 	c.msgMu.Unlock()
 }
 
+// deleteSwarmSession 移除会话 sessionID 的协同队伍文件与消息目录的缓存项。
+func (c *SharedCache) deleteSwarmSession(agyDir, sessionID string) {
+	dir := swarmDirPath(agyDir, sessionID)
+	for _, name := range []string{"swarm.json", "members.json", "plan.json"} {
+		c.DeleteSmallFile(filepath.Join(dir, name))
+	}
+	msgDir := messagesDirPath(agyDir, sessionID)
+	c.DeleteDir(msgDir)
+	c.DeleteMessages(msgDir)
+}
+
 func (c *SharedCache) getOrCreateMsgNode(msgDir string) *nodeMessagesCache {
 	c.msgMu.Lock()
 	defer c.msgMu.Unlock()

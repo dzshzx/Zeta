@@ -200,6 +200,30 @@ func newAgentTreeReaderWithClock(now func() time.Time) *AgentTreeReader {
 	}
 }
 
+// Forget 清掉会话 sessionID 及它的子代理、工作流的快照与文件缓存。它们的路径都带会话号（<项目>/<会话>.jsonl 与 <项目>/<会话>/ 之下），按路径认。
+func (r *AgentTreeReader) Forget(sessionID string) {
+	if !fsutil.IsSafePathSegment(sessionID) {
+		return
+	}
+	owned := func(path string) bool {
+		return strings.HasSuffix(path, "/"+sessionID+".jsonl") || strings.Contains(path, "/"+sessionID+"/")
+	}
+	r.snapMu.Lock()
+	maps.DeleteFunc(r.snaps, func(key string, _ *claudeTreeSnapEntry) bool { return strings.Split(key, "\x00")[1] == sessionID })
+	r.snapMu.Unlock()
+	r.dirMu.Lock()
+	maps.DeleteFunc(r.dirCache, func(p string, _ *claudeDirCacheEntry) bool { return owned(p) })
+	r.dirMu.Unlock()
+	r.metaMu.Lock()
+	maps.DeleteFunc(r.metaCache, func(p string, _ *claudeMetaCacheEntry) bool { return owned(p) })
+	r.metaMu.Unlock()
+	r.fileMu.Lock()
+	maps.DeleteFunc(r.fileCache, func(p string, _ *claudeScanCacheEntry) bool { return owned(p) })
+	r.fileMu.Unlock()
+	r.workflowResults.forget(owned)
+	r.workflowJournals.forget(owned)
+}
+
 func (r *AgentTreeReader) currentNow() time.Time {
 	if r != nil && r.now != nil {
 		return r.now()

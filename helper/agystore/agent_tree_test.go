@@ -515,6 +515,11 @@ func TestSharedCacheSwarmRosterCacheAndInvalidation(t *testing.T) {
 	if !ok || len(r3.Members) != 2 || r3.Members["w2"] == nil {
 		t.Fatalf("after update r3 = (%+v, %v)", r3, ok)
 	}
+
+	NewAgentTreeReader(c, nil).Forget(agyDir, rootID)
+	if len(c.smallFiles) != 0 || len(c.rosters) != 0 {
+		t.Fatalf("删会话后仍留着队伍文件：%d %d", len(c.smallFiles), len(c.rosters))
+	}
 }
 
 func TestReadIncrementalScanDetectsInPlaceRewrite(t *testing.T) {

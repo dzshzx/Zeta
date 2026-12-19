@@ -3,6 +3,7 @@ package claudestore
 import (
 	"cmp"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -121,6 +122,12 @@ func (c *statCache[V]) get(path string, st fsutil.FileStat, read func(string) V)
 	}
 	c.m[path] = statCached[V]{st, v}
 	return v
+}
+
+func (c *statCache[V]) forget(match func(path string) bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	maps.DeleteFunc(c.m, func(path string, _ statCached[V]) bool { return match(path) })
 }
 
 func (r *AgentTreeReader) loadWorkflowRuns(subDir string, entry *claudeTreeSnapEntry) []workflowRun {
