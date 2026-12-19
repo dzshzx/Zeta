@@ -402,6 +402,7 @@ func (b *bridge) settlePromptReplyLocked(t *turnState, pr acpPromptResult, err e
 func (b *bridge) emitTurnErrorAndFinishLocked(t *turnState, err error) {
 	if !t.finished {
 		t.finished = true
+		b.media.stopWaiting()
 		b.Emit(map[string]any{
 			"type":       "result",
 			"subtype":    "error_during_execution",

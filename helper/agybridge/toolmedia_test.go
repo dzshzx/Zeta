@@ -475,6 +475,22 @@ func TestToolImageTempMediaEdgeCases(t *testing.T) {
 	}
 	r.endTurn(t3)
 	r.waitResult()
+
+	// 5) 上一轮以错误收尾时也应清空 awaiting，确保下一轮 beginTurnToolMedia 正常推进 minStep
+	t4 := r.prompt("u-edge-err")
+	if refs := r.read("call-before-err", "/w/err_turn.jpg", outTxt); len(refs) != 0 {
+		t.Fatalf("记录未落盘不应带图：%q", refs)
+	}
+	r.h.sendACP(map[string]any{"jsonrpc": "2.0", "id": t4.ID, "error": map[string]any{"code": -32000, "message": "boom"}})
+	r.waitResult()
+	r.record(plannerLine(9, "/w/err_turn.jpg"), tempLine(10))
+
+	t5 := r.prompt("u-edge-after-err")
+	if refs := r.read("call-after-err", "/w/err_turn.jpg", outTxt); len(refs) != 0 {
+		t.Fatalf("错误轮之后落盘的旧步骤 10 不应配给新一轮：%q", refs)
+	}
+	r.endTurn(t5)
+	r.waitResult()
 }
 
 // agy 1.6.1+ 把 read_file 读到的图存到 brain/<sid>/.tempmediaStorage/（裸路径、按内容哈希命名），
