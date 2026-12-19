@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -62,18 +63,34 @@ func (c Call) Strs(key string) []string {
 	return v
 }
 
-// Uint64 是参数 key 的正无符号整数值（兼容内存传入的 uint64/int 与 JSON 解码的 float64）；缺失或非正数返回 0。
+// Uint64 是参数 key 的正无符号整数值（兼容内存整型、json.Number 与 JSON 解码的整数 float64）；缺失、非正数、非整数或溢出返回 0。
 func (c Call) Uint64(key string) uint64 {
 	switch n := c.Params[key].(type) {
 	case uint64:
 		return n
+	case uint:
+		return uint64(n)
+	case uint32:
+		return uint64(n)
 	case int:
 		if n > 0 {
 			return uint64(n)
 		}
-	case float64:
+	case int64:
 		if n > 0 {
 			return uint64(n)
+		}
+	case int32:
+		if n > 0 {
+			return uint64(n)
+		}
+	case float64:
+		if n > 0 && n < 0x1p64 && math.Trunc(n) == n {
+			return uint64(n)
+		}
+	case json.Number:
+		if u, err := strconv.ParseUint(n.String(), 10, 64); err == nil {
+			return u
 		}
 	}
 	return 0
@@ -339,47 +356,110 @@ func Recorded(name, conv string) []string {
 const RecordedConv = "w1"
 
 type recordedFrame struct {
-	raw    string
 	typ    string
 	fields map[string]json.RawMessage
 }
 
-var recordedFrameCache sync.Map // name -> []recordedFrame
+type recordedBundle struct {
+	frames        []recordedFrame
+	earlier       int
+	epoch         string
+	digest        string
+	prevDigest    string
+	epochRaw      json.RawMessage
+	digestRaw     json.RawMessage
+	prevDigestRaw json.RawMessage
+	itemCount     int
+}
 
-func parsedRecorded(name string) []recordedFrame {
-	if v, ok := recordedFrameCache.Load(name); ok {
-		return v.([]recordedFrame)
+var recordedBundleCache sync.Map // name -> *recordedBundle
+
+func parsedRecorded(name string) *recordedBundle {
+	if v, ok := recordedBundleCache.Load(name); ok {
+		return v.(*recordedBundle)
 	}
 	data, err := recorded.ReadFile("recorded/" + name + ".jsonl")
 	if err != nil {
 		panic(err)
 	}
-	var frames []recordedFrame
-	for _, line := range strings.Split(string(data), "\n") {
+	b := &recordedBundle{}
+	for idx, line := range strings.Split(string(data), "\n") {
 		if line == "" {
 			continue
 		}
-		f := recordedFrame{raw: line}
 		var fields map[string]json.RawMessage
-		if json.Unmarshal([]byte(line), &fields) == nil {
-			f.fields = fields
-			_ = json.Unmarshal(fields["type"], &f.typ)
+		if err := json.Unmarshal([]byte(line), &fields); err != nil || fields == nil {
+			panic(fmt.Errorf("recorded/%s.jsonl:%d: invalid json object: %v", name, idx+1, err))
 		}
-		frames = append(frames, f)
+		var typ string
+		if err := json.Unmarshal(fields["type"], &typ); err != nil || typ == "" {
+			panic(fmt.Errorf("recorded/%s.jsonl:%d: missing or invalid type: %v", name, idx+1, err))
+		}
+		switch typ {
+		case "conv.state":
+			if raw, ok := fields["earlier"]; ok {
+				_ = json.Unmarshal(raw, &b.earlier)
+			}
+		case "conv.items":
+			if raw, ok := fields["epoch"]; ok && json.Unmarshal(raw, &b.epoch) == nil {
+				b.epochRaw = raw
+			}
+			if raw, ok := fields["digest"]; ok && json.Unmarshal(raw, &b.digest) == nil {
+				b.digestRaw = raw
+			}
+			if raw, ok := fields["prev_digest"]; ok && json.Unmarshal(raw, &b.prevDigest) == nil {
+				b.prevDigestRaw = raw
+			}
+			if raw, ok := fields["items"]; ok {
+				var list []json.RawMessage
+				if err := json.Unmarshal(raw, &list); err != nil {
+					panic(fmt.Errorf("recorded/%s.jsonl:%d: invalid items array: %w", name, idx+1, err))
+				}
+				b.itemCount = len(list)
+			}
+		}
+		b.frames = append(b.frames, recordedFrame{typ: typ, fields: fields})
 	}
-	actual, _ := recordedFrameCache.LoadOrStore(name, frames)
-	return actual.([]recordedFrame)
+	actual, _ := recordedBundleCache.LoadOrStore(name, b)
+	return actual.(*recordedBundle)
 }
 
+func callSyncHint(v any) *coreapi.SyncHint {
+	switch h := v.(type) {
+	case *coreapi.SyncHint:
+		return h
+	case coreapi.SyncHint:
+		return &h
+	case map[string]any:
+		raw, err := json.Marshal(h)
+		if err != nil {
+			return nil
+		}
+		var hint coreapi.SyncHint
+		if json.Unmarshal(raw, &hint) != nil {
+			return nil
+		}
+		return &hint
+	}
+	return nil
+}
+
+var itemsSyncUnchangedRaw = json.RawMessage(`"unchanged"`)
+
 // OpenRecorded 按真实核心的 conv.open 协议回放录音：接着旧会话打开时推冷客户端首次打开已有会话录的 history（含完整历史），
-// 新对话推 open；并按本次请求回显 conv、session、slot 与 fence，避免多轮切换时旧 fence 被栅栏丢弃或覆写会话编号。
+// 新对话推 open；并按本次请求回显 conv、session、slot 与 fence，携带匹配 sync 游标时返回 items_sync:"unchanged" 并跳过 conv.items。
 func OpenRecorded(c Call) []string {
 	sid := c.Str("session")
 	name := "open"
 	if sid != "" {
 		name = "history"
 	}
-	frames := parsedRecorded(name)
+	bundle := parsedRecorded(name)
+	hint := callSyncHint(c.Params["sync"])
+	unchanged := hint != nil && hint.Epoch != "" && bundle.epoch != "" &&
+		hint.Epoch == bundle.epoch && hint.Earlier == bundle.earlier &&
+		hint.Count == bundle.itemCount && hint.Digest == bundle.digest
+
 	convRaw, _ := json.Marshal(c.Conv())
 	var sidRaw, slotRaw, fenceRaw json.RawMessage
 	if sid != "" {
@@ -392,10 +472,9 @@ func OpenRecorded(c Call) []string {
 		fenceRaw = strconv.AppendUint(nil, fence, 10)
 	}
 
-	out := make([]string, 0, len(frames))
-	for _, f := range frames {
-		if f.fields == nil {
-			out = append(out, f.raw)
+	out := make([]string, 0, len(bundle.frames))
+	for _, f := range bundle.frames {
+		if unchanged && f.typ == "conv.items" {
 			continue
 		}
 		msg := maps.Clone(f.fields)
@@ -404,6 +483,16 @@ func OpenRecorded(c Call) []string {
 		case "conv.state":
 			if sidRaw != nil {
 				msg["session"] = sidRaw
+			}
+			if unchanged {
+				msg["items_sync"] = itemsSyncUnchangedRaw
+				msg["items_epoch"] = bundle.epochRaw
+				if bundle.digestRaw != nil {
+					msg["items_digest"] = bundle.digestRaw
+				}
+				if bundle.prevDigestRaw != nil {
+					msg["items_prev_digest"] = bundle.prevDigestRaw
+				}
 			}
 		case "conv.items":
 			if slotRaw != nil {
@@ -419,8 +508,7 @@ func OpenRecorded(c Call) []string {
 		}
 		b, err := json.Marshal(msg)
 		if err != nil {
-			out = append(out, f.raw)
-			continue
+			panic(err)
 		}
 		out = append(out, string(b))
 	}

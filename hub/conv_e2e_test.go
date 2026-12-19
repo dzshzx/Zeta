@@ -564,16 +564,19 @@ func (e *e2e) recordColdOpen(t *testing.T, name, session string, wantItems int) 
 	cold := e.anotherTee(t, func(line []byte) {
 		appendConvLine(&mu, &lines, line)
 	})
+	defer func() { _ = cold.SetConnected("r-e2e", false) }()
 	coldID := cold.OpenSession(hostlink.Session{ID: session, Backend: "r-e2e", Cwd: e.server.Home})
 	e.until(t, "冷客户端打开已有会话", func() bool {
 		c := cold.Conv(coldID)
-		return c != nil && !c.Opening && c.Conv != nil && c.Conv.HasItems() && len(c.Conv.Items()) == wantItems && c.Conv.State().Session == session
+		return c != nil && !c.Opening && c.Conv != nil && (wantItems == 0 || c.Conv.HasItems()) && len(c.Conv.Items()) == wantItems && c.Conv.State().Session == session
 	})
 	mu.Lock()
 	captured := lines
 	lines = nil
 	mu.Unlock()
-	_ = cold.SetConnected("r-e2e", false)
+	if err := cold.SetConnected("r-e2e", false); err != nil {
+		t.Fatal(err)
+	}
 	e.mu.Lock()
 	e.recorded[name] = captured
 	e.mu.Unlock()
@@ -592,7 +595,7 @@ func (e *e2e) flush(t *testing.T) {
 		return
 	}
 	ids := map[string]string{}
-	// 先按字典序输出主流程阶段，再输出独立冷开阶段，保证已有录音的 UUID 稳定编号不漂移。
+	// 先按字典序输出主流程阶段，再输出独立冷开阶段，避免 history 插在主流程字典序中间导致主阶段 UUID（如 ...0001–...0006）漂移。
 	var names, standalone []string
 	for _, name := range slices.Sorted(maps.Keys(e.recorded)) {
 		if slices.Contains(recordedStandaloneStages, name) {
