@@ -119,7 +119,11 @@ func newPeerHub(e *harness.Env, mgr *conv.Manager) *peerhub.Hub {
 			}
 			return summaryToPeerEntry(s), true
 		},
-		Deliver: mgr.DeliverPeer,
+		Deliver:         mgr.DeliverPeer,
+		Delegate:        mgr.DelegateTask,
+		DelegationState: mgr.GetDelegationStatus,
+		Followup:        mgr.FollowupDelegation,
+		Cancel:          mgr.CancelDelegation,
 	})
 }
 
@@ -129,10 +133,15 @@ func summaryToPeerEntry(s harness.Summary) peerhub.SessionEntry {
 		title = s.Preview
 	}
 	cwd, _ := s.Cwd.(string)
+	summary := s.Preview
+	if len([]rune(summary)) > 140 {
+		summary = string([]rune(summary)[:140])
+	}
 	return peerhub.SessionEntry{
 		SessionID: s.ID,
 		Harness:   s.Harness,
 		Title:     title,
 		Cwd:       cwd,
+		Summary:   summary,
 	}
 }

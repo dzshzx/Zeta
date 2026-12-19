@@ -48,10 +48,10 @@ func callTool(t *testing.T, h *Hub, host, name string, args map[string]any) (tex
 	return text, rpc.Result.IsError
 }
 
-func TestToolDefinitionsExposeOnlyTwoTools(t *testing.T) {
+func TestToolDefinitionsExposeOnlyExpectedTools(t *testing.T) {
 	defs := ToolDefinitions()
-	if len(defs) != 2 {
-		t.Fatalf("zeta-peers 只应暴露 2 个工具，got=%d", len(defs))
+	if len(defs) != 6 {
+		t.Fatalf("zeta-peers 应暴露 6 个固定工具（2 互通 + 4 委派），got=%d", len(defs))
 	}
 	names := map[string]bool{}
 	for _, d := range defs {
@@ -63,8 +63,20 @@ func TestToolDefinitionsExposeOnlyTwoTools(t *testing.T) {
 		}
 		names[item.Name] = true
 	}
-	if !names["list_conversations"] || !names["send_to_conversation"] {
-		t.Fatalf("工具清单应仅含 list_conversations 与 send_to_conversation，got=%v", names)
+	for _, want := range []string{
+		"list_conversations",
+		"send_to_conversation",
+		"delegate_task",
+		"get_delegation_status",
+		"followup_delegation",
+		"cancel_delegation",
+	} {
+		if !names[want] {
+			t.Fatalf("工具清单缺少 %s，got=%v", want, names)
+		}
+	}
+	if names["read_conversation_recent"] {
+		t.Fatalf("不应暴露任意历史读取工具: %v", names)
 	}
 }
 
@@ -190,5 +202,72 @@ func TestSendAndRulesDeny(t *testing.T) {
 
 	if _, isErr := callTool(t, h, "zeta/hk-a1", "read_conversation_recent", map[string]any{"target_session_id": "x1"}); !isErr {
 		t.Fatalf("不应暴露 read_conversation_recent 工具")
+	}
+}
+
+func TestDelegatedChildBlockedFromReDelegatingAndScopeDiscovery(t *testing.T) {
+	cwd := t.TempDir()
+	h := New(Options{
+		ZetaName: "zeta",
+		HostName: "test-host",
+		SenderByHostKey: func(key string) (conv.PeerConvSummary, bool) {
+			switch key {
+			case "hk-parent":
+				return conv.PeerConvSummary{
+					SessionID: "p1",
+					Harness:   sessionproto.HarnessClaude,
+					Title:     "主对话",
+					Cwd:       cwd,
+				}, true
+			case "hk-child":
+				return conv.PeerConvSummary{
+					SessionID: "ch1",
+					Harness:   sessionproto.HarnessCodex,
+					Title:     "委派子对话",
+					Cwd:       cwd,
+					Delegated: true,
+				}, true
+			}
+			return conv.PeerConvSummary{}, false
+		},
+		ActiveConvs: func() []conv.PeerConvSummary {
+			return []conv.PeerConvSummary{
+				{SessionID: "x1", Harness: sessionproto.HarnessCodex, Title: "Codex", Cwd: cwd, State: "waiting", Summary: "等待审批"},
+			}
+		},
+		Delegate: func(req conv.DelegationRequest) (conv.DelegationTask, bool, error) {
+			return conv.DelegationTask{
+				TaskID:       "del-1",
+				ChildHarness: req.TargetHarness,
+				CurrentRound: 1,
+				ExecStatus:   conv.DelegationExecRunning,
+			}, false, nil
+		},
+	})
+
+	// depth=1：委派子会话调用任何跨对话或再委派工具必须被拒绝
+	for _, tool := range []string{"delegate_task", "send_to_conversation", "list_conversations"} {
+		txt, isErr := callTool(t, h, "zeta/hk-child", tool, map[string]any{
+			"target_harness": "agy",
+			"task":           "再委派",
+		})
+		if !isErr || !strings.Contains(txt, "depth=1") {
+			t.Fatalf("委派子会话调用 %s 应被 depth=1 拦截: isErr=%v txt=%s", tool, isErr, txt)
+		}
+	}
+
+	// 父会话发现应携带 scope 与 summary
+	listTxt, isErr := callTool(t, h, "zeta/hk-parent", "list_conversations", map[string]any{})
+	if isErr || !strings.Contains(listTxt, `"test-host"`) || !strings.Contains(listTxt, `"等待审批"`) {
+		t.Fatalf("list_conversations 应包含 scope.host 与 summary: isErr=%v txt=%s", isErr, listTxt)
+	}
+
+	// 父会话正常派发委派
+	delTxt, isErr := callTool(t, h, "zeta/hk-parent", "delegate_task", map[string]any{
+		"target_harness": "codex",
+		"task":           "只读审查",
+	})
+	if isErr || !strings.Contains(delTxt, `"del-1"`) {
+		t.Fatalf("父会话 delegate_task 失败: isErr=%v txt=%s", isErr, delTxt)
 	}
 }

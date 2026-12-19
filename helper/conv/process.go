@@ -26,6 +26,7 @@ type process struct {
 	prefix          string
 	seq             int
 	waiting         map[string]func(controlResponse)
+	pendingAcks     map[uint64]func(error)
 	pluginErrors    map[pluginError]bool
 	// SessionStart hook 给的、还没轮到显示的附加上下文；hookHeld：里面有压缩时给的，等压缩标记；
 	// hookDue：一轮开头已经到了，等历史载完。见 hookcontext.go
@@ -65,8 +66,44 @@ type controlResponse struct {
 func (r controlResponse) ok() bool { return r.Subtype == "success" }
 
 func newProcess() *process {
-	return &process{prefix: "zeta-" + newUUID()[:8] + "-", waiting: map[string]func(controlResponse){}, pluginErrors: map[pluginError]bool{},
-		unanswered: map[*func()]struct{}{}}
+	return &process{
+		prefix:       "zeta-" + newUUID()[:8] + "-",
+		waiting:      map[string]func(controlResponse){},
+		pendingAcks:  map[uint64]func(error){},
+		pluginErrors: map[pluginError]bool{},
+		unanswered:   map[*func()]struct{}{},
+	}
+}
+
+func (p *process) sendTracked(line []byte, onAck func(error)) error {
+	seq, err := p.link.SendTracked(line)
+	if err != nil {
+		return err
+	}
+	if onAck != nil && seq > 0 {
+		p.pendingAcks[seq] = onAck
+	}
+	return nil
+}
+
+func (p *process) resolveAck(seq uint64, errStr string) {
+	fn, ok := p.pendingAcks[seq]
+	if !ok {
+		return
+	}
+	delete(p.pendingAcks, seq)
+	if errStr != "" {
+		fn(errors.New(errStr))
+		return
+	}
+	fn(nil)
+}
+
+func (p *process) failUnacked(err error) {
+	for seq, fn := range p.pendingAcks {
+		delete(p.pendingAcks, seq)
+		fn(err)
+	}
 }
 
 // requestLine 给 body（control_request 的 request 一项）编上号，组成整行；onResponse 不为空时记下等应答。
@@ -127,11 +164,19 @@ func (c *Conversation) launchArgs(mode string, o Options) []string {
 		}
 		effort = cmp.Or(effort, c.fork.effort)
 	}
-	return c.def().LaunchArgs(harnessdef.Launch{
+	l := harnessdef.Launch{
 		Cwd: c.cwd, Title: c.title, Session: c.session, ForkSource: c.forkSource, ForkMessageID: c.forkMessageID(),
 		Model: model, Mode: mode, Effort: effort, SystemPrompt: o.SystemPrompt + " " + c.launchHint,
 		Agent: c.agent, ExtraDirs: c.extraDirs, Sandbox: c.sandbox, AllowAll: c.allow.process,
-	})
+	}
+	if c.delegatedProfile != nil {
+		l.CliDirName = c.delegatedProfile.cliDirName
+		l.DisallowedTools = c.delegatedProfile.disallowedTools
+		l.IsolateSettingSources = c.delegatedProfile.isolateSettingSources
+		l.Sandbox = l.Sandbox || c.delegatedProfile.sandbox
+		l.AllowAll = false
+	}
+	return c.def().LaunchArgs(l)
 }
 
 // joinRequests：host.Manager.Start 没起新进程、接上了本包已在跑这个会话的进程时先发的请求：
@@ -177,6 +222,11 @@ func (c *Conversation) ensureProcessFor(mode string, allow bool) *process {
 	}
 	for k, v := range c.def().LaunchEnv() {
 		env[k] = v
+	}
+	if c.delegatedProfile != nil {
+		for k, v := range c.delegatedProfile.env {
+			env[k] = v
+		}
 	}
 	p := newProcess()
 	var join [][]byte
@@ -255,6 +305,8 @@ func (c *Conversation) onHostEvent(p *process, ev host.Event) {
 		c.attached(p, x)
 	case host.Line:
 		c.receive(p, x.Data)
+	case host.InputAck:
+		p.resolveAck(x.Seq, x.Err)
 	case host.Exit:
 		c.onExit(p, x)
 	}
@@ -396,6 +448,7 @@ func (c *Conversation) closeProcess(end bool) {
 	}
 	c.proc = nil
 	p.dropUnanswered()
+	p.failUnacked(errPeerDeliveryUnverified)
 	c.abortRewind(errClosed.Msg)
 	if end {
 		p.link.Stop()
@@ -446,6 +499,7 @@ func (c *Conversation) onExit(p *process, e host.Exit) {
 	}
 	c.proc = nil
 	p.dropUnanswered()
+	p.failUnacked(errPeerDeliveryUnverified)
 	c.abortRewind(locales.M("rewindProcessExited"))
 	// 连接意外断开时进程可能还活着：照样留给看门狗按闲置超时收
 	p.link.Leave()
@@ -456,6 +510,9 @@ func (c *Conversation) onExit(p *process, e host.Exit) {
 	wasBusy, ultracodeOn := c.busy, c.ultracode.on
 	c.recallAllUnopened()
 	c.endTurnState()
+	if c.delegatedTaskID != "" && c.deps.Coord.DelegatedExited != nil {
+		c.deps.Coord.DelegatedExited(c.delegatedTaskID, c.delegatedRound, c.delegatedGeneration, e.Stderr)
+	}
 	if e.Code == host.ExitDisconnected && c.session != "" {
 		// 进程可能还活着：Ultracode 先照旧显示，清扫时核对（recheckUltracode）
 		c.ultracode.on = ultracodeOn

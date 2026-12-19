@@ -44,6 +44,7 @@ const (
 	frameAttach   = "attach"
 	frameAttached = "attached"
 	frameInput    = "input"
+	frameInputAck = "input_ack"
 	frameLine     = "line"
 	frameExit     = "exit"
 	frameStop     = "stop"
@@ -57,6 +58,7 @@ const (
 type sockReq struct {
 	Type  string          `json:"type"`
 	From  int             `json:"from,omitempty"`
+	Seq   uint64          `json:"seq,omitempty"`
 	Data  json.RawMessage `json:"data,omitempty"`
 	Patch *MetaPatch      `json:"patch,omitempty"`
 	Wait  bool            `json:"wait,omitempty"`
@@ -67,6 +69,7 @@ type sockResp struct {
 	From     int             `json:"from,omitempty"`
 	Key      string          `json:"key,omitempty"`
 	N        int             `json:"n,omitempty"`
+	Seq      uint64          `json:"seq,omitempty"`
 	Data     json.RawMessage `json:"data,omitempty"`
 	Code     int             `json:"code,omitempty"`
 	Reason   string          `json:"reason,omitempty"`

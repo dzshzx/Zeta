@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -573,7 +574,11 @@ type agySettings struct {
 func (b *bridge) readAgySettings() agySettings {
 	var out agySettings
 	out.relay = strings.TrimSpace(os.Getenv("GEMINI_API_KEY")) != ""
-	data, err := os.ReadFile(agystore.SettingsPath(b.agyDir))
+	settingsPath := agystore.SettingsPath(b.agyDir)
+	if dirName := strings.TrimSpace(b.opts.CliDirName); dirName != "" {
+		settingsPath = filepath.Join(b.agyDir, dirName, "settings.json")
+	}
+	data, err := os.ReadFile(settingsPath)
 	if err != nil {
 		return out
 	}

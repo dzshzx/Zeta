@@ -2,36 +2,61 @@ package conv
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/atomicfile"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-const maxLedgerEntries = 2000
+const (
+	maxLedgerEntries = 2000
 
-// PeerLedgerEntry 记录一条已登记的跨对话消息，用于历史防伪造还原、发信进程退出后的卡片跳转与重启保活。
+	PeerStatusQueuedForOpen = "queued_for_open"
+	PeerStatusQueuedWaiting = "queued_waiting"
+	PeerStatusQueued        = "queued"
+	PeerStatusHeld          = "held_for_approval"
+	PeerStatusSending       = "sending"
+	PeerStatusDelivered     = "delivered"
+	PeerStatusUnverified    = "unverified"
+	PeerStatusRejected      = "rejected"
+	PeerStatusExpired       = "expired"
+	PeerStatusFailed        = "failed"
+)
+
+// PeerLedgerEntry 记录一条已登记的跨对话消息，用于历史防伪造还原、发信进程退出后的卡片跳转、幂等去重与投递状态核验。
 type PeerLedgerEntry struct {
-	MsgID       string `json:"msg_id"`
-	FromSession string `json:"from_session,omitempty"`
-	FromHarness string `json:"from_harness,omitempty"`
-	FromName    string `json:"from_name,omitempty"`
-	ToSession   string `json:"to_session,omitempty"`
-	Hop         int    `json:"hop,omitempty"`
-	Status      string `json:"status,omitempty"`
+	MsgID          string `json:"msg_id"`
+	IdempotencyKey string `json:"idempotency_key,omitempty"`
+	ReplyTo        string `json:"reply_to,omitempty"`
+	FromSession    string `json:"from_session,omitempty"`
+	FromHarness    string `json:"from_harness,omitempty"`
+	FromName       string `json:"from_name,omitempty"`
+	ToSession      string `json:"to_session,omitempty"`
+	Hop            int    `json:"hop,omitempty"`
+	Status         string `json:"status,omitempty"`
+	Detail         string `json:"detail,omitempty"`
+	UpdatedAt      int64  `json:"updated_at,omitempty"`
 }
 
-// QueuedPeerMessage 记录目标进程未运行时暂存在台账里、等待用户打开对话后投递的消息。
+// QueuedPeerMessage 记录暂存在持久化投递队列中、等待目标对话打开或退出 waiting 态后投递的消息。
 type QueuedPeerMessage struct {
 	MsgID           string                    `json:"msg_id"`
+	IdempotencyKey  string                    `json:"idempotency_key,omitempty"`
+	ReplyTo         string                    `json:"reply_to,omitempty"`
 	From            sessionproto.PeerMeta     `json:"from"`
 	FromAutoApprove bool                      `json:"from_auto_approve,omitempty"`
 	FromHop         int                       `json:"from_hop,omitempty"`
 	Text            string                    `json:"text"`
 	BusyMode        sessionproto.BusySendMode `json:"busy_mode,omitempty"`
+	Status          string                    `json:"status,omitempty"`
+	CreatedAt       int64                     `json:"created_at,omitempty"`
+	ExpiresAt       int64                     `json:"expires_at,omitempty"`
 }
 
 // AlwaysDeliverRecord 记录某会话用户亲手授权的「本对话始终放行」设置。
@@ -41,86 +66,159 @@ type AlwaysDeliverRecord struct {
 	CoreAlways   bool   `json:"core_always,omitempty"`
 }
 
-type peerLedgerFile struct {
+type peerAuditFile struct {
 	Entries       []PeerLedgerEntry              `json:"entries,omitempty"`
-	Pending       map[string][]QueuedPeerMessage `json:"pending,omitempty"`
 	AlwaysDeliver map[string]AlwaysDeliverRecord `json:"always_deliver,omitempty"`
+	// LegacyPending 仅用于向上兼容旧版单文件台账中的 pending 字段，加载时迁移至独立队列文件。
+	LegacyPending map[string][]QueuedPeerMessage `json:"pending,omitempty"`
 }
 
-// PeerLedger 维护本机跨对话互通的持久化台账（消息号登记、待打开排队与本对话始终放行）。
-type PeerLedger struct {
-	path string
+type peerQueueFile struct {
+	Pending map[string][]QueuedPeerMessage `json:"pending,omitempty"`
+}
 
-	// 锁序恒定：saveMu -> mu（先抢写盘锁再短暂 RLock 拍最新快照，杜绝旧快照乱序覆盖新快照）。
-	saveMu        sync.Mutex
+// PeerLedger 维护本机跨对话互通的持久化底座：
+// 将执行/审计台账（entries + always_deliver）与投递队列（pending）拆分为两份独立原子落盘文件，
+// 写盘错误显式上浮，支持 idempotency_key 去重与 Peek→Deliver→Ack 两阶段投递。
+type PeerLedger struct {
+	auditPath string
+	queuePath string
+
+	// 锁序恒定：saveAuditMu / saveQueueMu -> mu（先抢写盘锁再短暂 RLock 拍最新快照，杜绝旧快照覆盖新快照）。
+	saveAuditMu   sync.Mutex
+	saveQueueMu   sync.Mutex
 	mu            sync.RWMutex
 	order         []string
 	entries       map[string]PeerLedgerEntry
+	byIdem        map[string]string
 	pending       map[string][]QueuedPeerMessage
 	alwaysDeliver map[string]AlwaysDeliverRecord
 }
 
-// LoadPeerLedger 从 path 读取持久化台账；path 为空时仅在内存运行，文件不存在时返回空台账。
+func peerQueuePathFor(auditPath string) string {
+	if auditPath == "" {
+		return ""
+	}
+	if strings.HasSuffix(auditPath, ".json") {
+		return strings.TrimSuffix(auditPath, ".json") + ".queue.json"
+	}
+	return auditPath + ".queue.json"
+}
+
+// LoadPeerLedger 从 path 读取持久化审计台账与独立投递队列；path 为空时仅在内存运行，文件不存在时返回空台账。
 func LoadPeerLedger(path string) *PeerLedger {
 	l := &PeerLedger{
-		path:          path,
+		auditPath:     path,
+		queuePath:     peerQueuePathFor(path),
 		entries:       map[string]PeerLedgerEntry{},
+		byIdem:        map[string]string{},
 		pending:       map[string][]QueuedPeerMessage{},
 		alwaysDeliver: map[string]AlwaysDeliverRecord{},
 	}
 	if path == "" {
 		return l
 	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return l
-	}
-	var disk peerLedgerFile
-	if json.Unmarshal(raw, &disk) != nil {
-		return l
-	}
-	for _, e := range disk.Entries {
-		if e.MsgID == "" {
-			continue
+	if raw, err := os.ReadFile(path); err == nil {
+		var disk peerAuditFile
+		if json.Unmarshal(raw, &disk) == nil {
+			for _, e := range disk.Entries {
+				if e.MsgID == "" {
+					continue
+				}
+				l.entries[e.MsgID] = e
+				l.order = append(l.order, e.MsgID)
+				if e.IdempotencyKey != "" {
+					l.byIdem[e.IdempotencyKey] = e.MsgID
+				}
+			}
+			for sid, rec := range disk.AlwaysDeliver {
+				if sid != "" {
+					l.alwaysDeliver[sid] = rec
+				}
+			}
+			for sid, list := range disk.LegacyPending {
+				if len(list) > 0 {
+					l.pending[sid] = slices.Clone(list)
+				}
+			}
 		}
-		l.entries[e.MsgID] = e
-		l.order = append(l.order, e.MsgID)
 	}
-	for sid, list := range disk.Pending {
-		if len(list) > 0 {
-			l.pending[sid] = slices.Clone(list)
-		}
-	}
-	for sid, rec := range disk.AlwaysDeliver {
-		if sid != "" {
-			l.alwaysDeliver[sid] = rec
+	if l.queuePath != "" {
+		if raw, err := os.ReadFile(l.queuePath); err == nil {
+			var qf peerQueueFile
+			if json.Unmarshal(raw, &qf) == nil {
+				for sid, list := range qf.Pending {
+					if len(list) > 0 {
+						l.pending[sid] = slices.Clone(list)
+					}
+				}
+			}
 		}
 	}
 	return l
 }
 
-// Record 登记一条已由核心或 Claude 原生互通送达的消息；内容未变时跳过落盘。
-func (l *PeerLedger) Record(e PeerLedgerEntry) {
+// Record 登记或更新一条跨对话消息的审计台账记录；内容未变时跳过落盘，写盘失败时返回错误。
+func (l *PeerLedger) Record(e PeerLedgerEntry) error {
 	if l == nil || e.MsgID == "" {
-		return
+		return nil
+	}
+	if e.UpdatedAt == 0 {
+		e.UpdatedAt = time.Now().UnixMilli()
 	}
 	l.mu.Lock()
 	if cur, exists := l.entries[e.MsgID]; exists {
-		if cur == e {
+		cmpCur := cur
+		cmpCur.UpdatedAt = e.UpdatedAt
+		if cmpCur == e {
 			l.mu.Unlock()
-			return
+			return nil
+		}
+		if cur.IdempotencyKey != "" && cur.IdempotencyKey != e.IdempotencyKey {
+			delete(l.byIdem, cur.IdempotencyKey)
 		}
 	} else {
 		l.order = append(l.order, e.MsgID)
 	}
 	l.entries[e.MsgID] = e
+	if e.IdempotencyKey != "" {
+		l.byIdem[e.IdempotencyKey] = e.MsgID
+	}
 	for len(l.order) > maxLedgerEntries {
 		old := l.order[0]
 		l.order = l.order[1:]
-		delete(l.entries, old)
+		if prev, ok := l.entries[old]; ok {
+			if prev.IdempotencyKey != "" && l.byIdem[prev.IdempotencyKey] == old {
+				delete(l.byIdem, prev.IdempotencyKey)
+			}
+			delete(l.entries, old)
+		}
 	}
 	l.mu.Unlock()
-	l.persist()
+	return l.persistAudit()
+}
+
+// UpdateStatus 更新已登记消息的状态与详情并落盘；消息不存在时忽略并返回 nil。
+func (l *PeerLedger) UpdateStatus(msgID, status, detail string) error {
+	if l == nil || msgID == "" {
+		return nil
+	}
+	l.mu.Lock()
+	cur, ok := l.entries[msgID]
+	if !ok {
+		l.mu.Unlock()
+		return nil
+	}
+	if cur.Status == status && cur.Detail == detail {
+		l.mu.Unlock()
+		return nil
+	}
+	cur.Status = status
+	cur.Detail = detail
+	cur.UpdatedAt = time.Now().UnixMilli()
+	l.entries[msgID] = cur
+	l.mu.Unlock()
+	return l.persistAudit()
 }
 
 // Lookup 按消息号查询台账记录；未登记时 ok 为假（历史中同形信封按普通文本处理）。
@@ -134,83 +232,142 @@ func (l *PeerLedger) Lookup(msgID string) (PeerLedgerEntry, bool) {
 	return e, ok
 }
 
-// EnqueuePending 把目标进程未运行时的跨对话消息存入待打开队列，并同时登记消息号。
-func (l *PeerLedger) EnqueuePending(targetSession string, q QueuedPeerMessage) {
-	if l == nil || targetSession == "" || q.MsgID == "" {
-		return
+// LookupByIdempotency 按幂等键查找已登记的跨对话投递记录，防止重连或重试造成重复投递。
+func (l *PeerLedger) LookupByIdempotency(key string) (PeerLedgerEntry, bool) {
+	if l == nil || strings.TrimSpace(key) == "" {
+		return PeerLedgerEntry{}, false
 	}
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	msgID, ok := l.byIdem[key]
+	if !ok {
+		return PeerLedgerEntry{}, false
+	}
+	e, ok := l.entries[msgID]
+	return e, ok
+}
+
+// EnqueuePending 将一条跨对话消息原子写入独立投递队列并登记审计台账。
+// 若 idempotency_key 或 msg_id 已在队列或台账中存在，返回既有记录与 deduplicated=true 且不重复入队。
+func (l *PeerLedger) EnqueuePending(targetSession string, q QueuedPeerMessage) (PeerLedgerEntry, bool, error) {
+	if l == nil || targetSession == "" || q.MsgID == "" {
+		return PeerLedgerEntry{}, false, nil
+	}
+	status := q.Status
+	if status == "" {
+		status = PeerStatusQueuedForOpen
+	}
+	now := time.Now().UnixMilli()
+	if q.CreatedAt == 0 {
+		q.CreatedAt = now
+	}
+	q.Status = status
+	if q.ReplyTo == "" {
+		q.ReplyTo = q.From.ReplyTo
+	}
+
 	l.mu.Lock()
-	l.pending[targetSession] = append(l.pending[targetSession], q)
+	if q.IdempotencyKey != "" {
+		if existingID, ok := l.byIdem[q.IdempotencyKey]; ok {
+			if e, ok := l.entries[existingID]; ok {
+				l.mu.Unlock()
+				return e, true, nil
+			}
+		}
+	}
+	alreadyQueued := false
+	for _, item := range l.pending[targetSession] {
+		if item.MsgID == q.MsgID || (q.IdempotencyKey != "" && item.IdempotencyKey == q.IdempotencyKey) {
+			alreadyQueued = true
+			break
+		}
+	}
+	if !alreadyQueued {
+		l.pending[targetSession] = append(l.pending[targetSession], q)
+	}
+	entry := PeerLedgerEntry{
+		MsgID:          q.MsgID,
+		IdempotencyKey: q.IdempotencyKey,
+		ReplyTo:        q.ReplyTo,
+		FromSession:    q.From.Session,
+		FromHarness:    q.From.Harness,
+		FromName:       q.From.Name,
+		ToSession:      targetSession,
+		Hop:            q.FromHop + 1,
+		Status:         status,
+		UpdatedAt:      now,
+	}
 	if _, exists := l.entries[q.MsgID]; !exists {
 		l.order = append(l.order, q.MsgID)
 	}
-	l.entries[q.MsgID] = PeerLedgerEntry{
-		MsgID:       q.MsgID,
-		FromSession: q.From.Session,
-		FromHarness: q.From.Harness,
-		FromName:    q.From.Name,
-		ToSession:   targetSession,
-		Hop:         q.FromHop + 1,
-		Status:      "queued_for_open",
+	l.entries[q.MsgID] = entry
+	if q.IdempotencyKey != "" {
+		l.byIdem[q.IdempotencyKey] = q.MsgID
 	}
 	l.mu.Unlock()
-	l.persist()
-}
 
-// PrependPending 在投递失败或中途受阻时把未投递的队列项按原序放回待打开队列头部。
-func (l *PeerLedger) PrependPending(targetSession string, items []QueuedPeerMessage) {
-	if l == nil || targetSession == "" || len(items) == 0 {
-		return
+	errQ := l.persistQueue()
+	errA := l.persistAudit()
+	if err := errors.Join(errQ, errA); err != nil {
+		return entry, alreadyQueued, err
 	}
-	l.mu.Lock()
-	existing := l.pending[targetSession]
-	combined := make([]QueuedPeerMessage, 0, len(items)+len(existing))
-	combined = append(combined, items...)
-	combined = append(combined, existing...)
-	l.pending[targetSession] = combined
-	l.mu.Unlock()
-	l.persist()
+	return entry, alreadyQueued, nil
 }
 
-// DrainPending 取出并清空某会话在台账中待打开投递的全部消息。
-func (l *PeerLedger) DrainPending(sessionID string) []QueuedPeerMessage {
+// PeekPending 无破坏地读取某会话在投递队列中等待投递的消息快照（Peek→Deliver→Ack 第一阶段）。
+func (l *PeerLedger) PeekPending(sessionID string) []QueuedPeerMessage {
 	if l == nil || sessionID == "" {
+		return nil
+	}
+	l.mu.RLock()
+	list := slices.Clone(l.pending[sessionID])
+	l.mu.RUnlock()
+	return list
+}
+
+// AckPending 在消息已确认投递、进入审批、被拒绝或过期后将其从投递队列移除并落盘（Peek→Deliver→Ack 第二阶段）。
+func (l *PeerLedger) AckPending(sessionID, msgID string) error {
+	if l == nil || sessionID == "" || msgID == "" {
 		return nil
 	}
 	l.mu.Lock()
 	list := l.pending[sessionID]
-	if len(list) == 0 {
+	next := slices.DeleteFunc(slices.Clone(list), func(q QueuedPeerMessage) bool { return q.MsgID == msgID })
+	if len(next) == len(list) {
 		l.mu.Unlock()
 		return nil
 	}
-	delete(l.pending, sessionID)
+	if len(next) == 0 {
+		delete(l.pending, sessionID)
+	} else {
+		l.pending[sessionID] = next
+	}
 	l.mu.Unlock()
-	l.persist()
-	return list
+	return l.persistQueue()
 }
 
-// SetAlwaysDeliver 持久化某会话的「本对话始终放行」记录；rec 为零值时清除，无变更时跳过落盘。
-func (l *PeerLedger) SetAlwaysDeliver(sessionID string, rec AlwaysDeliverRecord) {
+// SetAlwaysDeliver 持久化某会话的「本对话始终放行」记录；rec 为零值时清除，无变更时跳过落盘，写盘失败上浮错误。
+func (l *PeerLedger) SetAlwaysDeliver(sessionID string, rec AlwaysDeliverRecord) error {
 	if l == nil || sessionID == "" {
-		return
+		return nil
 	}
 	l.mu.Lock()
 	cur, existed := l.alwaysDeliver[sessionID]
 	if rec == (AlwaysDeliverRecord{}) {
 		if !existed {
 			l.mu.Unlock()
-			return
+			return nil
 		}
 		delete(l.alwaysDeliver, sessionID)
 	} else {
 		if existed && cur == rec {
 			l.mu.Unlock()
-			return
+			return nil
 		}
 		l.alwaysDeliver[sessionID] = rec
 	}
 	l.mu.Unlock()
-	l.persist()
+	return l.persistAudit()
 }
 
 // AlwaysDeliver 读取某会话的「本对话始终放行」记录。
@@ -225,30 +382,49 @@ func (l *PeerLedger) AlwaysDeliver(sessionID string) (AlwaysDeliverRecord, bool)
 }
 
 // ClearAlwaysDeliver 在会话 /clear 换号时清除旧会话号的始终放行记录。
-func (l *PeerLedger) ClearAlwaysDeliver(sessionID string) {
-	l.SetAlwaysDeliver(sessionID, AlwaysDeliverRecord{})
+func (l *PeerLedger) ClearAlwaysDeliver(sessionID string) error {
+	return l.SetAlwaysDeliver(sessionID, AlwaysDeliverRecord{})
 }
 
-func (l *PeerLedger) persist() {
-	if l.path == "" {
-		return
+func (l *PeerLedger) persistAudit() error {
+	if l.auditPath == "" {
+		return nil
 	}
-	l.saveMu.Lock()
-	defer l.saveMu.Unlock()
+	l.saveAuditMu.Lock()
+	defer l.saveAuditMu.Unlock()
 	l.mu.RLock()
-	raw := l.marshalLocked()
+	raw, err := l.marshalAuditLocked()
 	l.mu.RUnlock()
-	if len(raw) == 0 {
-		return
+	if err != nil {
+		return err
 	}
-	_ = os.MkdirAll(filepath.Dir(l.path), 0o700)
-	_ = atomicfile.Write(l.path, raw, 0o600)
+	if err := os.MkdirAll(filepath.Dir(l.auditPath), 0o700); err != nil {
+		return err
+	}
+	return atomicfile.Write(l.auditPath, raw, 0o600)
 }
 
-func (l *PeerLedger) marshalLocked() []byte {
-	disk := peerLedgerFile{
+func (l *PeerLedger) persistQueue() error {
+	if l.queuePath == "" {
+		return nil
+	}
+	l.saveQueueMu.Lock()
+	defer l.saveQueueMu.Unlock()
+	l.mu.RLock()
+	raw, err := json.Marshal(peerQueueFile{Pending: l.pending})
+	l.mu.RUnlock()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(l.queuePath), 0o700); err != nil {
+		return err
+	}
+	return atomicfile.Write(l.queuePath, raw, 0o600)
+}
+
+func (l *PeerLedger) marshalAuditLocked() ([]byte, error) {
+	disk := peerAuditFile{
 		Entries:       make([]PeerLedgerEntry, 0, len(l.order)),
-		Pending:       l.pending,
 		AlwaysDeliver: l.alwaysDeliver,
 	}
 	for _, id := range l.order {
@@ -256,9 +432,5 @@ func (l *PeerLedger) marshalLocked() []byte {
 			disk.Entries = append(disk.Entries, e)
 		}
 	}
-	raw, err := json.Marshal(disk)
-	if err != nil {
-		return nil
-	}
-	return raw
+	return json.Marshal(disk)
 }

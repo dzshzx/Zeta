@@ -65,8 +65,10 @@ type State struct {
 	SpeedInherited bool `json:"speed_inherited"`
 	// Prompts 是等用户回应的请求，按到达顺序，界面弹第一个。
 	Prompts []prompt.Prompt `json:"prompts"`
-	Tasks   []tasks.Task    `json:"tasks"`
-	Usage   usage.Usage     `json:"usage"`
+	// DelegatedPrompts 是经独立代理审批路由表随父会话推送的跨工具委派子会话待审批请求，与 Prompts 隔离。
+	DelegatedPrompts []prompt.Prompt `json:"delegated_prompts"`
+	Tasks            []tasks.Task    `json:"tasks"`
+	Usage            usage.Usage     `json:"usage"`
 	// Models 是 Claude Code 报的可选模型，进程还没起过时为空。
 	Models []ModelOption `json:"models"`
 	// Commands 是斜杠命令：Claude Code 报的，还没起进程时是核心记着的这个工作目录（或这台主机）上次那份；内部命令已滤掉。
@@ -88,6 +90,20 @@ type State struct {
 	TurnStartedAt int64 `json:"turn_started_at"`
 
 	hasItems bool `json:"-"`
+}
+
+// EffectivePrompts 返回主对话自身待确认请求与跨工具委派子会话代理审批请求的合集（不修改原切片）。
+func (s State) EffectivePrompts() []prompt.Prompt {
+	if len(s.DelegatedPrompts) == 0 {
+		return s.Prompts
+	}
+	if len(s.Prompts) == 0 {
+		return s.DelegatedPrompts
+	}
+	out := make([]prompt.Prompt, 0, len(s.Prompts)+len(s.DelegatedPrompts))
+	out = append(out, s.Prompts...)
+	out = append(out, s.DelegatedPrompts...)
+	return out
 }
 
 // CanSwitchHarness 报告这个对话是否尚未开始（没有会话号、未起进程、无消息条目），仍可在输入栏切换 CLI 工具。

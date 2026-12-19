@@ -46,6 +46,8 @@ type Holder struct {
 	Entrypoint      string
 	Harness         string
 	OwnHost         bool
+	// Delegated 表示该进程是 Zeta 核心托管的无头跨工具委派子会话（ZETA_DELEGATED=1），不得泄漏进顶层对等发现。
+	Delegated bool
 	// Shared：占着会话的是一个进程托管多个会话的服务：agy 的共享 server（见 agystore.SharedServerCommand），
 	// 或 Codex 的 app-server（常驻后台服务、IDE 起的，见 codexWriterHolders）。
 	// 会话确实被占着（agy acp 恢复它不会报错，但两边各写各的、历史分叉；Codex 直接拒绝恢复），却不能向这个进程发信号：会连带结束别的会话。

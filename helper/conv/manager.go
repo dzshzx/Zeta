@@ -40,7 +40,16 @@ type Manager struct {
 
 	activity         map[*Conversation]sessionActivity
 	activityWatchers map[int]bool
+	idleWatches      map[string][]peerIdleWatch
 	stateRefs        *stateRefCache
+
+	proxyMu      sync.Mutex
+	proxyByReqID map[string]*proxyApprovalEntry
+
+	delegMu             sync.Mutex
+	activeDelegations   map[string]*activeDelegation
+	resetSessions       map[string]bool
+	fallbackDelegations *DelegationStore
 
 	fenceMu         sync.Mutex
 	clientSlotFence map[int]map[string]uint64
@@ -55,11 +64,17 @@ func NewManager(deps Deps, send Send) *Manager {
 	m := &Manager{deps: deps, send: send, all: map[*Conversation]bool{}, bySession: map[string]*Conversation{},
 		byName: map[int]map[string]*Conversation{}, activity: map[*Conversation]sessionActivity{},
 		activityWatchers: map[int]bool{},
+		idleWatches:      map[string][]peerIdleWatch{},
 		stateRefs:        newStateRefCache(),
 		clientSlotFence:  map[int]map[string]uint64{},
 		stopSweep:        make(chan struct{}), sweepDone: make(chan struct{})}
 	m.deps.Coord.SessionChanged = m.sessionChanged
+	m.deps.Coord.SessionReset = m.markSessionReset
 	m.deps.Coord.ActivityChanged = m.activityChanged
+	m.deps.Coord.DelegatedPromptsChanged = m.syncChildPromptsToParent
+	m.deps.Coord.DelegatedTurnFinished = m.onDelegatedChildTurnFinished
+	m.deps.Coord.DelegatedExited = m.onDelegatedChildExited
+	m.deps.Coord.DelegatedAgentTree = m.delegatedAgentTreeSnapshot
 	go func() {
 		defer close(m.sweepDone)
 		t := time.NewTicker(5 * time.Second)
@@ -211,6 +226,19 @@ func watchParam(line []byte) *bool {
 // （带 watch 的 conv.task_output、带 resend 的 conv.rewrite 和 conv.restore_code）。不是这些时 handled 为假。
 func (m *Manager) startSpecial(c *Conversation, client int, method string, r request, line []byte) (v any, handled bool, err error) {
 	switch method {
+	case "conv.answer":
+		if handled, perr := m.tryAnswerProxyPrompt(c, r.RequestID, r.Reply); handled {
+			return nil, true, perr
+		}
+		return nil, false, nil
+	case "conv.elicit":
+		if handled, problems, perr := m.tryElicitProxyPrompt(c, client, r.RequestID, r.Action, r.Values); handled {
+			if problems != nil {
+				return map[string]any{"errors": problems}, true, perr
+			}
+			return nil, true, perr
+		}
+		return nil, false, nil
 	case "conv.earlier":
 		v, err = startEarlier(c, r.Rest)
 	case "conv.swarm_earlier":
@@ -728,7 +756,7 @@ func (m *Manager) sweep() {
 }
 
 func (c *Conversation) releasable(now time.Time) bool {
-	if len(c.holders) > 0 || c.active() {
+	if len(c.holders) > 0 || c.active() || c.leaseCount > 0 {
 		c.idleFrom = time.Time{}
 		return false
 	}
@@ -752,11 +780,18 @@ func (c *Conversation) active() bool {
 
 func (m *Manager) sessionChanged(c *Conversation, before, after string) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	if before != "" && m.bySession[before] == c {
 		delete(m.bySession, before)
 	}
 	if strings.TrimSpace(after) != "" {
 		m.bySession[after] = c
+	}
+	m.mu.Unlock()
+	if c != nil && c.delegatedTaskID != "" && strings.TrimSpace(after) != "" {
+		_, _ = m.delegationsStore().Update(c.delegatedTaskID, func(t *DelegationTask) error {
+			t.ChildSession = after
+			return nil
+		})
+		m.refreshParentAgentTree(c.delegatedParentSession)
 	}
 }

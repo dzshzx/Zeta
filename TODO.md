@@ -6,7 +6,7 @@
 
 ## 接下来做
 
-- [ ] **加固 `zeta-peers` 投递台账与 `waiting` 守卫完成三家主会话互通验证，并落地单层只读跨工具子代理委派与六向验收。** [docs/task/26-12-13-agent-coordination.md](docs/task/26-12-13-agent-coordination.md)
+- [ ] **在单层只读跨工具委派跑稳后，引入 Go 核心托管 Git worktree 的受控可写并行委派（里程碑 3）。** [docs/task/26-12-13-agent-coordination.md](docs/task/26-12-13-agent-coordination.md)
 
 ## 先核实
 

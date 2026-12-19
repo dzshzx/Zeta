@@ -424,8 +424,8 @@ func (c *Core) fillChatLargeFields(out *Chat, ch *hub.Chat, isFG bool, u *chat.U
 	s := u.State
 	if mask.prompts {
 		var list []prompt.Prompt
-		if s.Prompts != nil {
-			list = promptsSaid(s.Prompts, locale)
+		if eff := s.EffectivePrompts(); eff != nil {
+			list = promptsSaid(eff, locale)
 		}
 		out.Prompts = SomeSlice(list)
 	}

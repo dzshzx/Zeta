@@ -45,6 +45,8 @@ type outgoing struct {
 	text           string
 	wireText       string                // 发往引擎 stdin 的原文（如跨对话信封）；为空时使用 text
 	peer           sessionproto.PeerMeta // 非空时表示另一对话发来的对等消息
+	peerIdemKey    string
+	peerAck        chan peerAckOutcome
 	images         []Image
 	files          []string
 	item           *transcript.Item

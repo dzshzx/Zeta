@@ -69,11 +69,15 @@ type Launch struct {
 	Mode          string // 权限模式
 	Effort        string
 	// SystemPrompt 是追加的系统提示（客户端给的加上对话自己的），发图的规矩由各工具自己加在前面
-	SystemPrompt string
-	Agent        string
-	ExtraDirs    []string
-	Sandbox      bool
-	AllowAll     bool
+	SystemPrompt          string
+	Agent                 string
+	ExtraDirs             []string
+	Sandbox               bool
+	AllowAll              bool
+	CliDirName            string
+	DisallowedTools       []string
+	IsolateSettingSources bool
+	MCPConfig             string
 }
 
 // Claude、Agy、Codex 是三种工具。
@@ -175,6 +179,15 @@ func (claude) LaunchArgs(l Launch) []string {
 	args = append(args, "--allow-dangerously-skip-permissions")
 	args = common(args, l, imagesNote("the Read tool"))
 	args = choices(args, l)
+	if l.IsolateSettingSources {
+		args = append(args, "--setting-sources", "")
+	}
+	if l.MCPConfig != "" {
+		args = append(args, "--mcp-config", l.MCPConfig)
+	}
+	if len(l.DisallowedTools) > 0 {
+		args = append(args, "--disallowedTools", strings.Join(l.DisallowedTools, ","))
+	}
 	return args
 }
 
@@ -219,6 +232,9 @@ func (agy) LaunchArgs(l Launch) []string {
 	args = choices(args, l)
 	if l.Sandbox {
 		args = append(args, "--sandbox")
+	}
+	if l.CliDirName != "" {
+		args = append(args, "--cli-dir-name", l.CliDirName)
 	}
 	// 本对话全部放行跟着对话走：桥闲置收掉后再起（--resume）照样开着
 	if l.AllowAll {

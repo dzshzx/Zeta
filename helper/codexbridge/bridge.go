@@ -104,6 +104,7 @@ type bridge struct {
 	userMode         string
 	perms            atomic.Pointer[permissions] // 上次读到的配置
 	autoAccept       atomic.Bool                 // 从不询问或完全访问：MCP 工具的确认替用户同意
+	readOnly         atomic.Bool                 // 只读沙箱生效时禁止文件修改、提权与 MCP 自动放行
 	configRead       bool
 	models           json.RawMessage
 	windowSize       int64

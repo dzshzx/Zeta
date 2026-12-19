@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/conv"
@@ -19,11 +20,13 @@ type SessionEntry struct {
 	Harness   string
 	Title     string
 	Cwd       string
+	Summary   string
 }
 
 // Options 是建 Hub 时的依赖注入配置。
 type Options struct {
 	ZetaName        string
+	HostName        string
 	SenderByHostKey func(hostKey string) (conv.PeerConvSummary, bool)
 	ActiveConvs     func() []conv.PeerConvSummary
 	ListSessions    func(wantHarness string, limit int) []SessionEntry
@@ -31,19 +34,31 @@ type Options struct {
 	ScanOccupancy   func() (liveClaude, blocked map[string]bool)
 	LiveClaudePeers func() map[string]bool
 	Deliver         func(sessionID, harness, title string, req conv.PeerDeliveryRequest) (conv.PeerDeliveryResult, error)
+	Delegate        func(req conv.DelegationRequest) (conv.DelegationTask, bool, error)
+	DelegationState func(parentSession, taskID string) (any, error)
+	Followup        func(req conv.DelegationFollowupRequest) (conv.DelegationTask, bool, error)
+	Cancel          func(req conv.DelegationCancelRequest) (conv.DelegationTask, error)
 }
 
 // Hub 挂在 core.Mux 的 "peer." 前缀上，处理 zeta-peers 发来的 peer.call。
 type Hub struct {
 	opts     Options
 	zetaName string
+	hostName string
 }
 
 // New 创建单机跨对话互通路由器。
 func New(opts Options) *Hub {
+	hostName := strings.TrimSpace(opts.HostName)
+	if hostName == "" {
+		if h, err := os.Hostname(); err == nil {
+			hostName = h
+		}
+	}
 	return &Hub{
 		opts:     opts,
 		zetaName: cmp.Or(strings.TrimSpace(opts.ZetaName), "zeta"),
+		hostName: hostName,
 	}
 }
 
@@ -120,24 +135,39 @@ func (h *Hub) extractHostKey(hostEnv string) string {
 }
 
 func (h *Hub) dispatchTool(sender conv.PeerConvSummary, name string, args json.RawMessage) (any, error) {
+	// 单层委派（depth=1）强制边界：委派子会话禁止再委派、禁止跨对话操控或发信
+	if sender.Delegated {
+		return nil, errors.New("单层委派子会话（depth=1）禁止调用跨对话或再委派工具")
+	}
 	switch name {
 	case "list_conversations":
 		return h.listConversations(sender, args)
 	case "send_to_conversation":
 		return h.sendToConversation(sender, args)
+	case "delegate_task":
+		return h.delegateTask(sender, args)
+	case "get_delegation_status":
+		return h.getDelegationStatus(sender, args)
+	case "followup_delegation":
+		return h.followupDelegation(sender, args)
+	case "cancel_delegation":
+		return h.cancelDelegation(sender, args)
 	default:
 		return nil, fmt.Errorf("未知跨对话工具 %q", name)
 	}
 }
 
 type listedPeer struct {
-	SessionID   string `json:"session_id"`
-	Harness     string `json:"harness"`
-	Title       string `json:"title,omitempty"`
-	Cwd         string `json:"cwd,omitempty"`
-	State       string `json:"state"`
-	AutoApprove bool   `json:"auto_approve,omitempty"`
-	Blocked     bool   `json:"blocked,omitempty"`
+	SessionID   string    `json:"session_id"`
+	Harness     string    `json:"harness"`
+	Title       string    `json:"title,omitempty"`
+	Cwd         string    `json:"cwd,omitempty"`
+	Scope       peerScope `json:"scope,omitempty"`
+	Branch      string    `json:"branch,omitempty"`
+	Summary     string    `json:"summary,omitempty"`
+	State       string    `json:"state"`
+	AutoApprove bool      `json:"auto_approve,omitempty"`
+	Blocked     bool      `json:"blocked,omitempty"`
 }
 
 func (h *Hub) listConversations(sender conv.PeerConvSummary, raw json.RawMessage) (any, error) {
@@ -226,11 +256,15 @@ func (h *Hub) collectActivePeers(f listFilter, seen map[string]bool) []listedPee
 			continue
 		}
 		seen[c.SessionID] = true
+		scope, branch := resolveScopeAndBranch(h.hostName, c.Cwd)
 		out = append(out, listedPeer{
 			SessionID:   c.SessionID,
 			Harness:     c.Harness,
 			Title:       c.Title,
 			Cwd:         c.Cwd,
+			Scope:       scope,
+			Branch:      branch,
+			Summary:     c.Summary,
 			State:       cmp.Or(c.State, "idle"),
 			AutoApprove: c.AutoApprove,
 			Blocked:     c.Blocked,
@@ -251,11 +285,15 @@ func (h *Hub) appendOfflinePeers(out []listedPeer, f listFilter, seen, blocked m
 			continue
 		}
 		seen[s.SessionID] = true
+		scope, branch := resolveScopeAndBranch(h.hostName, s.Cwd)
 		out = append(out, listedPeer{
 			SessionID: s.SessionID,
 			Harness:   s.Harness,
 			Title:     s.Title,
 			Cwd:       s.Cwd,
+			Scope:     scope,
+			Branch:    branch,
+			Summary:   s.Summary,
 			State:     "offline",
 			Blocked:   blocked[s.SessionID],
 		})
@@ -268,6 +306,10 @@ func (h *Hub) sendToConversation(sender conv.PeerConvSummary, raw json.RawMessag
 		TargetSessionID string `json:"target_session_id"`
 		Message         string `json:"message"`
 		BusyMode        string `json:"busy_mode"`
+		MsgID           string `json:"msg_id"`
+		ReplyTo         string `json:"reply_to"`
+		IdempotencyKey  string `json:"idempotency_key"`
+		NotifyWhenIdle  bool   `json:"notify_when_idle"`
 	}
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return nil, fmt.Errorf("参数格式错误: %w", err)
@@ -294,10 +336,15 @@ func (h *Hub) sendToConversation(sender conv.PeerConvSummary, raw json.RawMessag
 	fromName := cmp.Or(strings.TrimSpace(sender.Title), sessionproto.ShortConversationID(sender.SessionID), sender.Harness)
 	return h.opts.Deliver(entry.SessionID, entry.Harness, entry.Title, conv.PeerDeliveryRequest{
 		From: sessionproto.PeerMeta{
+			MsgID:   strings.TrimSpace(p.MsgID),
+			ReplyTo: strings.TrimSpace(p.ReplyTo),
 			Name:    fromName,
 			Session: sender.SessionID,
 			Harness: sender.Harness,
 		},
+		IdempotencyKey:  strings.TrimSpace(p.IdempotencyKey),
+		ReplyTo:         strings.TrimSpace(p.ReplyTo),
+		NotifyWhenIdle:  p.NotifyWhenIdle,
 		FromAutoApprove: sender.AutoApprove,
 		FromHop:         sender.HopCount,
 		Text:            msg,

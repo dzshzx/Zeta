@@ -935,3 +935,46 @@ func TestStartReportsEarlyExit(t *testing.T) {
 		})
 	}
 }
+
+func TestLinkSendErrorsAndInputAck(t *testing.T) {
+	mgr, _ := setupDaemonTest(t, true)
+	cwd := t.TempDir()
+
+	s, err := mgr.Start(StartOptions{Key: "ack1", Cwd: cwd})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	_ = waitEvent(t, s.Events()) // Attached
+	_ = waitEvent(t, s.Events()) // init line
+
+	seq, err := s.SendTracked([]byte(`{"seq":42}`))
+	if err != nil || seq == 0 {
+		t.Fatalf("SendTracked 应成功并返回非零序号: seq=%d err=%v", seq, err)
+	}
+	var gotAck, gotEcho bool
+	for !gotAck || !gotEcho {
+		ev := waitEvent(t, s.Events())
+		switch e := ev.(type) {
+		case InputAck:
+			if e.Seq != seq || e.Err != "" {
+				t.Fatalf("意外的 InputAck: %+v (want seq=%d, err='')", e, seq)
+			}
+			gotAck = true
+		case Line:
+			if strings.Contains(string(e.Data), `"seq":42`) {
+				gotEcho = true
+			}
+		default:
+			t.Fatalf("意外事件: %#v", ev)
+		}
+	}
+
+	s.Leave()
+	if err := s.Send([]byte(`{"after":"leave"}`)); !errors.Is(err, ErrLinkClosed) {
+		t.Fatalf("Leave 后 Send 应返回 ErrLinkClosed，实际: %v", err)
+	}
+	if _, err := s.SendTracked([]byte(`{"after":"leave"}`)); !errors.Is(err, ErrLinkClosed) {
+		t.Fatalf("Leave 后 SendTracked 应返回 ErrLinkClosed，实际: %v", err)
+	}
+	_ = mgr.Stop("ack1", true)
+}

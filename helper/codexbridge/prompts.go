@@ -64,6 +64,7 @@ type mcpElicitationParams struct {
 	Meta            struct {
 		// ApprovalKind 是 mcp_tool_call 时这不是服务器要用户填的表单，是 Codex 问能不能调这个 MCP 工具
 		ApprovalKind string `json:"codex_approval_kind"`
+		ToolName     string `json:"tool_name"`
 	} `json:"_meta"`
 }
 
@@ -159,7 +160,7 @@ func (b *bridge) onFileChangeApproval(rpcID json.RawMessage, rawParams json.RawM
 		_ = b.rpc.ReplyError(rpcID, -32602, "Invalid params")
 		return
 	}
-	if isToolDenied("file_change", b.deniedTools) {
+	if b.readOnly.Load() || isToolDenied("file_change", b.deniedTools) {
 		_ = b.rpc.Reply(rpcID, map[string]any{"decision": "decline"})
 		return
 	}
@@ -174,6 +175,10 @@ func (b *bridge) onPermissionsApproval(rpcID json.RawMessage, rawParams json.Raw
 	var p permApprovalParams
 	if json.Unmarshal(rawParams, &p) != nil {
 		_ = b.rpc.ReplyError(rpcID, -32602, "Invalid params")
+		return
+	}
+	if b.readOnly.Load() || isToolDenied("permissions", b.deniedTools) || isToolDenied("exec_command", b.deniedTools) {
+		_ = b.rpc.Reply(rpcID, map[string]any{"permissions": map[string]any{}})
 		return
 	}
 	input := map[string]any{"cwd": p.Cwd}
@@ -223,7 +228,11 @@ func (b *bridge) onElicitationRequest(rpcID json.RawMessage, rawParams json.RawM
 		_ = b.rpc.ReplyError(rpcID, -32602, "Invalid params")
 		return
 	}
-	if p.Meta.ApprovalKind == "mcp_tool_call" && b.otherThread(rawParams) == "" && b.autoAccept.Load() {
+	if isElicitationDenied(p, b.deniedTools) {
+		_ = b.rpc.Reply(rpcID, map[string]any{"action": "decline"})
+		return
+	}
+	if p.Meta.ApprovalKind == "mcp_tool_call" && b.otherThread(rawParams) == "" && !b.readOnly.Load() && b.autoAccept.Load() {
 		_ = b.rpc.Reply(rpcID, map[string]any{"action": "accept", "content": map[string]any{}})
 		return
 	}
@@ -385,9 +394,41 @@ func (b *bridge) cancelPrompts(list []bridgekit.RegisteredPrompt[pendingPrompt])
 	}
 }
 
+func isElicitationDenied(p mcpElicitationParams, denied []string) bool {
+	if len(denied) == 0 {
+		return false
+	}
+	if isToolDenied("elicitation", denied) {
+		return true
+	}
+	srv := strings.TrimSpace(p.ServerName)
+	if srv != "" {
+		mcpPrefix := "mcp__" + srv
+		if isToolDenied(mcpPrefix, denied) {
+			return true
+		}
+		if tool := strings.TrimSpace(p.Meta.ToolName); tool != "" {
+			if isToolDenied(mcpPrefix+"__"+tool, denied) || isToolDenied(tool, denied) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func isToolDenied(toolName string, denied []string) bool {
 	for _, rule := range denied {
+		rule = strings.TrimSpace(rule)
+		if rule == "" {
+			continue
+		}
 		if rule == toolName || strings.HasPrefix(rule, toolName+"(") {
+			return true
+		}
+		if prefix, ok := strings.CutSuffix(rule, "*"); ok && strings.HasPrefix(toolName, prefix) {
+			return true
+		}
+		if strings.HasPrefix(rule, "mcp__") && strings.HasPrefix(toolName, rule+"__") {
 			return true
 		}
 	}

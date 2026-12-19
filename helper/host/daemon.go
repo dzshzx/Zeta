@@ -100,6 +100,11 @@ func RunDaemon(cfg DaemonConfig) int {
 	return d.run(notify)
 }
 
+type queuedInput struct {
+	line []byte
+	ack  func(error)
+}
+
 type daemon struct {
 	home       string
 	name       string
@@ -131,7 +136,7 @@ type daemon struct {
 
 	inMu     sync.Mutex
 	inCond   *sync.Cond
-	inQueue  [][]byte
+	inQueue  []queuedInput
 	inClosed bool
 
 	stopStarted  bool
@@ -303,20 +308,29 @@ func (d *daemon) shutdown(grace time.Duration) {
 	d.workers.Wait()
 }
 
-func (d *daemon) enqueueInput(line []byte, priority bool) {
+func (d *daemon) enqueueInput(line []byte, priority bool, ack func(error)) {
 	if len(line) == 0 {
+		if ack != nil {
+			ack(nil)
+		}
 		return
 	}
 	buf := withNewline(line)
 	d.inMu.Lock()
-	if !d.inClosed {
-		if priority {
-			d.inQueue = append([][]byte{buf}, d.inQueue...)
-		} else {
-			d.inQueue = append(d.inQueue, buf)
+	if d.inClosed {
+		d.inMu.Unlock()
+		if ack != nil {
+			ack(errors.New("child input closed"))
 		}
-		d.inCond.Signal()
+		return
 	}
+	item := queuedInput{line: buf, ack: ack}
+	if priority {
+		d.inQueue = append([]queuedInput{item}, d.inQueue...)
+	} else {
+		d.inQueue = append(d.inQueue, item)
+	}
+	d.inCond.Signal()
 	d.inMu.Unlock()
 }
 
@@ -339,11 +353,28 @@ func (d *daemon) stdinLoop() {
 			d.inMu.Unlock()
 			return
 		}
-		line := d.inQueue[0]
+		item := d.inQueue[0]
 		d.inQueue = d.inQueue[1:]
 		d.inMu.Unlock()
-		if _, err := stdin.Write(line); err != nil {
+		if _, err := stdin.Write(item.line); err != nil {
+			if item.ack != nil {
+				item.ack(err)
+			}
+			d.inMu.Lock()
+			d.inClosed = true
+			rest := d.inQueue
+			d.inQueue = nil
+			d.inCond.Broadcast()
+			d.inMu.Unlock()
+			for _, q := range rest {
+				if q.ack != nil {
+					q.ack(err)
+				}
+			}
 			return
+		}
+		if item.ack != nil {
+			item.ack(nil)
 		}
 	}
 }
@@ -418,7 +449,7 @@ func (d *daemon) requestStop(released bool) {
 }
 
 func (d *daemon) runStopSequence() {
-	d.enqueueInput([]byte(endSessionFrame), true)
+	d.enqueueInput([]byte(endSessionFrame), true, nil)
 	select {
 	case <-d.doneCh:
 		return
@@ -550,14 +581,14 @@ func (d *daemon) handleAttach(conn net.Conn, r *bufio.Reader, from int) {
 	}
 
 	clientGone := make(chan struct{})
-	go d.readAttachInput(r, clientGone)
+	go d.readAttachInput(r, clientGone, send)
 
 	d.streamOutput(from, clientGone, send)
 	_ = conn.Close()
 	<-clientGone
 }
 
-func (d *daemon) readAttachInput(r *bufio.Reader, clientGone chan struct{}) {
+func (d *daemon) readAttachInput(r *bufio.Reader, clientGone chan struct{}, send func(sockResp) error) {
 	defer func() {
 		close(clientGone)
 		d.mu.Lock()
@@ -575,7 +606,18 @@ func (d *daemon) readAttachInput(r *bufio.Reader, clientGone chan struct{}) {
 		}
 		switch req.Type {
 		case frameInput:
-			d.enqueueInput(req.Data, false)
+			var ack func(error)
+			if req.Seq > 0 {
+				seq := req.Seq
+				ack = func(werr error) {
+					var msg string
+					if werr != nil {
+						msg = werr.Error()
+					}
+					_ = send(sockResp{Type: frameInputAck, Seq: seq, Error: msg})
+				}
+			}
+			d.enqueueInput(req.Data, false, ack)
 		case frameMeta:
 			_, _ = d.applyMetaPatch(req.Patch)
 		case frameStop:

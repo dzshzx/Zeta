@@ -18,6 +18,10 @@ sealed interface UserPrompt {
     val asyncQuestion: Boolean
         get() = false
 
+    /** 非空时表示来自跨工具委派子会话的代理审批（通知栏不得提供快捷同意/拒绝按钮）。 */
+    val delegatedTaskId: String
+        get() = ""
+
     /** 通知里的一句：在等什么（源语言；有 [noticeCode] 时按它出字，见 [noticeSaid]）。 */
     val notice: String
 
@@ -92,6 +96,7 @@ data class PermissionRequest(
     override val noticeCode: String = "",
     override val noticeArgs: JsonObject? = null,
     override val asksInput: Boolean = false,
+    override val delegatedTaskId: String = "",
 ) : UserPrompt {
     /** “以后不再问”的几句用界面语言说出来；种类码和文字对不上条数时照文字。 */
     fun suggestionLinesSaid(): List<String> =
@@ -114,6 +119,7 @@ data class ElicitationRequest(
     override val noticeCode: String = "",
     override val noticeArgs: JsonObject? = null,
     override val asksInput: Boolean = true,
+    override val delegatedTaskId: String = "",
 ) : UserPrompt
 
 /** 跨对话入站消息被扣留（Claude 原生 peer_message_hold 与 Zeta 核心权限对等扣留共用），等待用户放行或丢弃。 */

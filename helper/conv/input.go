@@ -275,7 +275,11 @@ func (c *Conversation) transmit(p *process, m *outgoing) {
 	if m.item != nil {
 		c.trackStart(m)
 	}
-	p.link.Send(m.line())
+	if isPeerOutgoing(m) {
+		c.transmitPeer(p, m)
+		return
+	}
+	_ = p.link.Send(m.line())
 }
 
 // runShell 执行输入栏里 ! 开头的命令（stream-json 的 bash_command）。回答进行中不收，原样放回输入框。

@@ -7,8 +7,8 @@
 ## 进度
 
 - [x] 核对官方能力、社区实现、当前命令行接口和 Zeta 现状（见「可复用的能力」）
-- [ ] 里程碑 1：加固可靠投递底座，验证增强版主会话互通（见「主会话互通」）
-- [ ] 里程碑 2：落地三家真只读门禁、核心租约与跨端审批代理，完成单层只读跨工具委派与六向验收（见「跨工具委派」「六个方向的验收」）
+- [x] 里程碑 1：加固可靠投递底座，验证增强版主会话互通（见「主会话互通」）
+- [x] 里程碑 2：落地三家真只读门禁、核心租约与跨端审批代理，完成单层只读跨工具委派与六向验收（见「跨工具委派」「六个方向的验收」）
 - [ ] 里程碑 3：在单层只读跑稳后，引入 Go 核心托管 Git worktree 的受控可写并行委派
 
 ## 可复用的能力
@@ -87,4 +87,15 @@
 | 写入失败、发出后未确认、核心交班、父会话重开 | 保存失败可见。可恢复时补投，已处理的结果不会再启动一轮。无法确认时展示待核实状态。 |
 | 父会话清空或被终端接管、子进程异常退出 | 结果不会串入新会话，不抢占终端，原任务可追溯，异常退出不会记为成功。 |
 
-现有互通回归可先运行 `go test -short -count=1 -run 'Peer|TestListConversations|TestSendAndRulesDeny|TestToolDefinitionsExposeOnlyTwoTools' ./helper/internal/peerhub ./helper/conv`。它只覆盖已有消息能力。六个方向的委派仍需逐一实测后再决定产品范围。
+现有互通回归可先运行 `go test -short -count=1 -run 'Peer|TestListConversations|TestSendAndRulesDeny|TestToolDefinitionsExposeOnlyExpectedTools|TestDelegation' ./helper/internal/peerhub ./helper/conv`。
+
+### 2026-12-19 落地与六向实测记录
+
+- **本机 CLI 复核（临时 `HOME` 隔离）**：
+  - `claude` `2.1.353 (Claude Code)`：对照 `claude mcp serve` 的 `initialize` / `tools/list` 仍暴露全量内置工具且无白名单过滤；主力路线走 Zeta 核心直驱 `stream-json`，配合 `--disallowedTools`、`--setting-sources ""` 与 `ZETA_DELEGATED=1`（`helper/occupancy/peer.go` 从 `LiveClaudePeers` / `PeerOccupancy` 过滤无头委派子会话）。
+  - `codex-cli` `0.179.0`：`codex app-server` 真机握手通过（`TestLiveCodexAppServerHandshake`），`TurnStartParams.json` 确认 `ReadOnlySandboxPolicy` 为 `{"type":"readOnly","networkAccess":false}`；`codexbridge` 已在 `onFileChangeApproval`、`onPermissionsApproval`、`onElicitationRequest` 落实只读拒绝与 `deniedTools` 拦截。
+  - `agy` `1.6.1`：`agy acp --process-per-session --disable-telemetry --cli_dir_name zeta-ro --sandbox` 真机握手通过（`TestLiveAgyACPHandshake`），确认在 `~/.gemini/antigravity-cli/zeta-ro/settings.json` 隔离读取 `toolPermission=ask`，不继承全局 `always-proceed`；`agybridge` 同步为 `onElicitationRequest` 补齐 `deniedTools` 拦截。
+- **底座与跨端验收**：
+  - 里程碑 1：`helper/host` 补齐 `Link.Send` 关闭报错与 `SendTracked` / `frameInputAck`（`host.InputAck`）；`helper/conv/peerledger.go` 拆分审计台账与独立投递队列（`.queue.json`），写盘错误显式上浮、支持 `idempotency_key` 去重、Peek→Deliver→Ack 两阶段投递、核心交班持久化 `coreHeldPeers`、`waiting` 态（`len(c.prompts) > 0`）禁自动注入守卫、`unverified` 待核实态、`msg_id`/`reply_to` 倒序关联与基于 `conv.activity` 的零开销 `notify_when_idle`；`list_conversations` 补充 `scope`、`branch` 与简短工作摘要。
+  - 里程碑 2：`zeta-peers` 暴露 `delegate_task`、`get_delegation_status`、`followup_delegation`、`cancel_delegation`（锁死 `depth=1`、无任意历史读取工具）；核心新增 `DelegationStore`、核心租约与单一超时预算、独立代理审批路由表（`delegated_prompts` 与父会话 `c.prompts`/`waiting`/`dismissPrompts`/`interruptRequested` 彻底隔离，Windows WinRT Toast 与 Android `AlertNotice` 均屏蔽代理审批快捷按钮）、不可信外部内容信封封装与跨工具 `AgentTree` 投影。
+  - 六向与五场景回放覆盖：`TestPeerLedgerSplitPersistErrorIdempotencyAndTwoPhaseAck`、`TestDeliverPeerWaitingGuardAndAutoDrainAfterPrompt`、`TestDeliverPeerConfirmationUnverifiedAndSendFailure`、`TestHandoverPersistsCoreHeldPeersAndRecovers`、`TestSixWayMatrixOutOfOrderCorrelationAndNotifyWhenIdle`、`TestDelegationScenario1`～`5`、`TestDelegationSixDirectionsEndToEnd`（全部 6 个方向均在 `-race` 下通过）。

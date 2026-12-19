@@ -112,4 +112,18 @@ class AlertNoticeTest {
         assertEquals(emptyList<AlertReply>(), notice.replies)
         assertEquals(StepKind.ASKING, AlertNotice.waitingStep(form).kind)
     }
+
+    @Test
+    fun delegatedPromptSuppressesQuickAlertButtons() {
+        val delegated =
+            PermissionRequest(
+                requestId = "del:del-1:r1:req-1",
+                toolName = "Bash",
+                input = buildJsonObject { put("command", "ls") },
+                look = ToolLook(icon = "terminal", title = "列目录"),
+                delegatedTaskId = "del-1",
+            )
+        assertEquals(emptyList<AlertReply>(), AlertNotice.replies(delegated))
+        assertEquals(emptyList<AlertReply>(), AlertNotice.waiting(delegated, "ls").replies)
+    }
 }

@@ -73,7 +73,8 @@ func (a *Page) Alert(x hub.Alert) {
 // paneAlerts 是聊天窗格开着的对话的提醒：turns 里结束的一轮（用户手动叫停的不提醒），和新来的等回应的请求（每个请求只提醒一次）；
 // 提醒过的请求不在等着的里面了（这边或别处答了、被撤回、对话结束），撤掉它的通知。
 func (a *Page) paneAlerts(p *chatPane, turns []chat.Turn) {
-	if p.alertNote != "" && !slices.ContainsFunc(p.state.Prompts, func(pr prompt.Prompt) bool { return pr.RequestID == p.alerted }) {
+	eff := p.state.EffectivePrompts()
+	if p.alertNote != "" && !slices.ContainsFunc(eff, func(pr prompt.Prompt) bool { return pr.RequestID == p.alerted }) {
 		a.withdraw(p.alertNote)
 		p.alertNote = ""
 	}
@@ -86,8 +87,8 @@ func (a *Page) paneAlerts(p *chatPane, turns []chat.Turn) {
 	}
 	waiting := false
 	var waitingPrompt *prompt.Prompt
-	if len(p.state.Prompts) > 0 {
-		if pr := p.state.Prompts[0]; pr.RequestID != p.alerted {
+	if len(eff) > 0 {
+		if pr := eff[0]; pr.RequestID != p.alerted {
 			p.alerted = pr.RequestID
 			bodies = append(bodies, waitingText(pr))
 			waiting = true
@@ -121,9 +122,9 @@ func (a *Page) paneAlerts(p *chatPane, turns []chat.Turn) {
 }
 
 // noteActions 仅为普通工具权限审批（promptKindTool）提供「允许」「拒绝」快捷按钮。
-// 计划审批、提问、表单和跨对话扣留需审阅完整内容或选择执行模式，与手机版 AlertNotice 一致，点通知回窗口处理。
+// 计划审批、提问、表单、跨对话扣留与跨工具委派子会话代理审批均需审阅完整内容，与手机版 AlertNotice 一致，点通知回窗口处理。
 func (a *Page) noteActions(p *chatPane, id string, pr prompt.Prompt) []NotifyAction {
-	if pr.RequestID == "" || promptKindOf(pr) != promptKindTool {
+	if pr.RequestID == "" || pr.IsDelegated() || promptKindOf(pr) != promptKindTool {
 		return nil
 	}
 	reqID := pr.RequestID
@@ -157,7 +158,7 @@ func (a *Page) quickAnswer(p *chatPane, id, requestID string, reply prompt.Reply
 		return
 	}
 	pr := p.state.Prompts[0]
-	if pr.RequestID != requestID || promptKindOf(pr) != promptKindTool {
+	if pr.RequestID != requestID || pr.IsDelegated() || promptKindOf(pr) != promptKindTool {
 		return
 	}
 	f := p.formFor(pr)

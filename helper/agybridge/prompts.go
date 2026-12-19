@@ -137,6 +137,13 @@ func (b *bridge) onElicitationRequest(rpcID json.RawMessage, rawParams json.RawM
 		_ = b.acp.ReplyError(rpcID, -32602, "Invalid params")
 		return
 	}
+	if srv := strings.TrimSpace(p.ServerName); srv != "" {
+		inCache := lazyPermInput{}
+		if matchesParsedPermRules("mcp__"+srv, &inCache, b.deniedTools) || matchesParsedPermRules("elicitation", &inCache, b.deniedTools) {
+			_ = b.acp.Reply(rpcID, map[string]any{"action": "decline"})
+			return
+		}
+	}
 	reqID := b.ids.Next("agy-elicit-")
 
 	if askInput, mapped := parseAgyQuestionElicitation(p); mapped != nil {

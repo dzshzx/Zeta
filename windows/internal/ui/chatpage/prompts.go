@@ -185,6 +185,16 @@ func (p *chatPane) restoreAnswers(old promptForm) {
 	}
 }
 
+func (p *chatPane) activePrompt() (prompt.Prompt, bool) {
+	if len(p.state.Prompts) > 0 {
+		return p.state.Prompts[0], true
+	}
+	if len(p.state.DelegatedPrompts) > 0 {
+		return p.state.DelegatedPrompts[0], true
+	}
+	return prompt.Prompt{}, false
+}
+
 func (a *Page) promptCardView(p *chatPane) {
 	type cardState struct {
 		id                 string
@@ -194,10 +204,10 @@ func (a *Page) promptCardView(p *chatPane) {
 		height             float32
 	}
 	chatBranch(func() cardState {
-		if len(p.state.Prompts) == 0 {
+		pr, ok := p.activePrompt()
+		if !ok {
 			return cardState{}
 		}
-		pr := p.state.Prompts[0]
 		f := p.formFor(pr)
 		step := 0
 		if f.question != nil {
@@ -212,10 +222,10 @@ func (a *Page) promptCardView(p *chatPane) {
 }
 
 func (a *Page) promptCard(p *chatPane) {
-	if len(p.state.Prompts) == 0 {
+	pr, ok := p.activePrompt()
+	if !ok {
 		return
 	}
-	pr := p.state.Prompts[0]
 	f := p.formFor(pr)
 	f.sync(pr)
 	switch f.kind {

@@ -215,6 +215,9 @@ func (c *Conversation) handle(p *process, e event, lf host.LifecycleFrame, line 
 		}
 	case "conversation_reset":
 		// /clear：Claude Code 换了一个新会话，之前的内容它已经看不到了
+		if c.session != "" && c.deps.Coord.SessionReset != nil {
+			c.deps.Coord.SessionReset(c.session)
+		}
 		c.subagents.sessionCleared(c.session) // 之前的子代理记录在原来的会话目录里
 		if lf.SessionID == "" || lf.SessionID == c.session {
 			c.clearPeerAlwaysOnReset()
@@ -1083,6 +1086,9 @@ func (c *Conversation) turnFinished(outcome string) {
 			msg.Answer = answer
 		}
 		c.send(client, msg)
+	}
+	if c.delegatedTaskID != "" && c.deps.Coord.DelegatedTurnFinished != nil {
+		c.deps.Coord.DelegatedTurnFinished(c, c.delegatedTaskID, c.delegatedRound, c.delegatedGeneration, outcome, c.delegatedLastAnswerText(), c.usageView().Total.Total())
 	}
 }
 
