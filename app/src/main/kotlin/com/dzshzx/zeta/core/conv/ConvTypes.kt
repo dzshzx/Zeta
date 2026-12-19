@@ -37,8 +37,16 @@ data class ConvView(
     val problem: String? = null,
 )
 
-/** 单条流式文本/思考的追加增量（`conv.items` 的 `append`）：[stepId] 为空时追加到条目正文，否则追加到工作组对应思考步骤。 */
-internal data class ItemAppend(val id: String, val stepId: String = "", val text: String)
+/**
+ * 单条流式文本/思考的追加增量（`conv.items` 的 `append`）：[stepId] 为空时追加到条目正文，否则追加到工作组对应思考步骤， [preview] 是追加后的
+ * [ThinkingStep.preview]。
+ */
+internal data class ItemAppend(
+    val id: String,
+    val stepId: String = "",
+    val text: String,
+    val preview: String = "",
+)
 
 /** 工作组单步更新：用 [index] 定位已有步骤并替换为 [step]。 */
 internal data class StepPatchUpdate(val index: Int, val step: WorkStep)
@@ -147,7 +155,10 @@ internal class ItemsChange(
         val idx = work.steps.indexOfLast { it.id == ap.stepId }
         val step = work.steps.getOrNull(idx) as? ThinkingStep ?: return null
         val updatedSteps =
-            work.steps.replacing(idx, step.copy(text = step.text.appendChunk(ap.text)))
+            work.steps.replacing(
+                idx,
+                step.copy(text = step.text.appendChunk(ap.text), preview = ap.preview),
+            )
         return work.copy(steps = updatedSteps)
     }
 }

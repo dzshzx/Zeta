@@ -270,10 +270,33 @@ func (c *Conversation) readSince(itemCursor, turnCursor uint64, forceFull, withA
 		u.TurnActivity = &act
 	}
 	u.Items = c.readItemsLocked(itemCursor, forceFull)
+	if withActivity {
+		c.fillAppendPreviewsLocked(u.Items)
+	}
 	if !forceFull {
 		u.Turns = c.readTurnsLocked(turnCursor)
 	}
 	return u
+}
+
+// fillAppendPreviewsLocked 给追加思考正文的变化带上追加后的那一行摘要：收的那端只拿到一小段，正文的全貌在这里。
+func (c *Conversation) fillAppendPreviewsLocked(changes []ItemsChange) {
+	for i := range changes {
+		ap := changes[i].Append
+		if ap == nil || ap.StepID == "" {
+			continue
+		}
+		at := slices.IndexFunc(c.items, func(it items.Item) bool { return it.ID == ap.ID })
+		if at < 0 {
+			continue
+		}
+		steps := c.items[at].Steps
+		if j := slices.IndexFunc(steps, func(s items.Step) bool { return s.ID == ap.StepID }); j >= 0 {
+			filled := *ap // 变化记录还要给别的读者，不能就地改
+			filled.Preview = steps[j].LivePreview()
+			changes[i].Append = &filled
+		}
+	}
 }
 
 func (c *Conversation) readItemsLocked(itemCursor uint64, forceFull bool) []ItemsChange {

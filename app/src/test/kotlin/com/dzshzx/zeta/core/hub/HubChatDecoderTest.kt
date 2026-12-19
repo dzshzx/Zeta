@@ -596,20 +596,31 @@ class HubChatDecoderTest {
                 """{"full":true,"items":[""" +
                     """{"kind":"answer","id":"a1","text":"答","streaming":true},""" +
                     """{"kind":"thought","id":"t1","text":"想","streaming":true},""" +
-                    """{"kind":"work","id":"w1","steps":[{"kind":"thinking","id":"th1","text":"思","running":true}]}]}""",
+                    """{"kind":"work","id":"w1","steps":[{"kind":"thinking","id":"th1","text":"思","running":true,"preview":"想法一"}]}]}""",
             )
         assertTrue(conv.applyHubProjection(init))
+        fun thinking() = (conv.items[2] as WorkItem).steps.single() as ThinkingStep
+        assertEquals("想法一", thinking().preview)
 
         val append =
             chat(
                 """{"full":false,"at":0,"remove":0,"items":[],"append":{"id":"a1","text":"案"}}""",
                 """{"full":false,"at":1,"remove":0,"items":[],"append":{"id":"t1","text":"法"}}""",
-                """{"full":false,"at":2,"remove":0,"items":[],"append":{"id":"w1","step_id":"th1","text":"考"}}""",
+                """{"full":false,"at":2,"remove":0,"items":[],"append":{"id":"w1","step_id":"th1","text":"考","preview":"想法二"}}""",
             )
         assertTrue(conv.applyHubProjection(append))
         assertEquals("答案", (conv.items[0] as AnswerItem).text)
         assertEquals("想法", (conv.items[1] as ThoughtItem).text)
-        assertEquals("思考", ((conv.items[2] as WorkItem).steps.single() as ThinkingStep).text)
+        assertEquals("思考", thinking().text)
+        assertEquals("想法二", thinking().preview)
+        assertTrue(
+            conv.applyHubProjection(
+                chat(
+                    """{"full":false,"at":2,"remove":0,"items":[],"append":{"id":"w1","step_id":"th1","text":"\n"}}""",
+                ),
+            ),
+        )
+        assertEquals("没带摘要就是没有可显示的一行，不沿用旧的", "", thinking().preview)
 
         val bad =
             chat(

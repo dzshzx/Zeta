@@ -12,6 +12,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/chat"
+	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 )
 
@@ -485,4 +486,53 @@ func TestStateDeltaAccountsChangedFlag(t *testing.T) {
 func mustJSON(v any) []byte {
 	raw, _ := json.Marshal(v)
 	return raw
+}
+
+// 思考正文一段段追加时，手机每次都收到当时的那一行摘要，和整份重读得到的一致，体积不随正文变长。
+func TestThinkingAppendCarriesPreview(t *testing.T) {
+	c, d, changed, id := setupDeltaCore(t)
+	dc := newDeltaClient(t, c)
+	call[OKReply](t, c, "new", map[string]string{"backend": id})
+	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && !ch.Opening })
+	l := d.Chat(id)
+	l.Push(`{"type":"conv.items","conv":"w1","at":0,"remove":0,"items":[{"kind":"work","id":"w1","steps":[{"kind":"thinking","id":"th1","text":"","running":true}]}]}`)
+	c.Do(func() {})
+	dc.pull(t, c)
+
+	step := func(st State) items.Step { return st.ForegroundChat().Items[0].Items[0].Steps[0] }
+	body := ""
+	sizes := map[string]int{}
+	for _, piece := range []struct{ text, want string }{
+		{"## **先核对** `state.go` 里的投影规则。\n", "先核对 state.go 里的投影规则。"},
+		{"- 再看", "先核对 state.go 里的投影规则。"},
+		{" [增量](file:///d) 怎么合并", "先核对 state.go 里的投影规则。"},
+		{"，以及断线重连后的补发", "再看 增量 怎么合并，以及断线重连后的补发"},
+		{"\n" + strings.Repeat("铺垫用的长段落。", 2000), "铺垫用的长段落。"},
+		{"\n最后确认两端显示的是同一句话", "最后确认两端显示的是同一句话"},
+	} {
+		body += piece.text
+		l.Push(string(mustJSON(map[string]any{
+			"type": "conv.items", "conv": "w1", "at": 0, "remove": 0, "items": []any{},
+			"append": map[string]string{"id": "w1", "step_id": "th1", "text": piece.text},
+		})))
+		c.Do(func() {})
+		raw, _ := dc.pullRaw(t, c)
+		sizes[piece.text] = len(raw)
+		if got := step(dc.state); got.Text != body || got.Preview != piece.want {
+			t.Fatalf("追加 %.20q 以后摘要 %q，应是 %q", piece.text, got.Preview, piece.want)
+		}
+		if full := step(fullState(t, c)); full.Preview != piece.want {
+			t.Fatalf("整份重读的摘要 %q 和增量的 %q 不一致", full.Preview, piece.want)
+		}
+	}
+	if n := sizes["\n最后确认两端显示的是同一句话"]; n > 4096 {
+		t.Fatalf("正文很长以后，一小段追加的增量有 %d B", n)
+	}
+
+	l.Push(`{"type":"conv.items","conv":"w1","at":0,"remove":0,"items":[],"step_patch":{"id":"w1","updates":[{"index":0,"step":{"kind":"thinking","id":"th1","text":"想完了，开始动手改代码","running":false,"seconds":3}}]}}`)
+	c.Do(func() {})
+	dc.pull(t, c)
+	if got := step(dc.state); got.Thinking || got.Preview != "" {
+		t.Fatalf("想完以后不应再带摘要：%+v", got)
+	}
 }

@@ -287,6 +287,7 @@ internal data class ItemAppendWire(
     val id: String? = null,
     @SerialName("step_id") val stepId: String = "",
     val text: String? = null,
+    val preview: String = "",
 )
 
 @Serializable

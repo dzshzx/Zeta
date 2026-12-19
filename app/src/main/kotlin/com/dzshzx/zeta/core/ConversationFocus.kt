@@ -139,21 +139,12 @@ internal class ConversationFocus(
             return ""
         val work = conversation.items.lastOrNull() as? WorkItem ?: return ""
         val thinking = work.steps.lastOrNull { it.running } as? ThinkingStep ?: return ""
-        return thinking.text
-            .takeLast(THOUGHT_CHARS * 4)
-            .replace(MARKUP, "")
-            .replace(SPACES, " ")
-            .trim()
-            .takeLast(THOUGHT_CHARS)
-            .trimStart()
+        return thinking.preview
     }
 
     private companion object {
         fun thinking() = Step(Strings.coreStepThinking(), StepKind.THINKING)
 
         const val OPEN_FALLBACK_MS = 400L
-        const val THOUGHT_CHARS = 40
-        val SPACES = Regex("\\s+")
-        val MARKUP = Regex("[*`#]+")
     }
 }

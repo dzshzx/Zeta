@@ -125,10 +125,10 @@ fun SubagentScreen(
                 (it.toolUseId == toolUseId || it.id == toolUseId || it.id == agentId)
         }
     }
-    val liveThinkingText =
+    val liveThinking =
         remember(conversation, toolUseId) {
             { workId: String, step: ThinkingStep ->
-                conversation.liveSubagentThinkingText(toolUseId, workId, step.id, step.text)
+                conversation.liveSubagentThinking(toolUseId, workId, step)
             }
         }
     val liveItemText =
@@ -181,7 +181,7 @@ fun SubagentScreen(
                     onOpenConversation?.let { open ->
                         SubagentOwner(conversation.label()) { open(conversation.openKey) }
                     },
-                liveThinkingText = liveThinkingText,
+                liveThinking = liveThinking,
                 liveItemText = liveItemText,
             )
             FilePreviewOverlays(filePreview)
@@ -218,7 +218,7 @@ fun SubagentPage(
     owner: SubagentOwner? = null,
     modelName: (String) -> String = { it },
     onRetry: (() -> Unit)? = null,
-    liveThinkingText: ((String, ThinkingStep) -> String)? = null,
+    liveThinking: ((String, ThinkingStep) -> ThinkingStep)? = null,
     liveItemText: ((Int, ChatItem) -> String)? = null,
     root: ChatAgentTreeRoot? = null,
 ) {
@@ -310,7 +310,7 @@ fun SubagentPage(
                 markdownCache = markdownCache,
                 onOpenSubagent = onOpenSubagent,
                 onRetry = onRetry,
-                liveThinkingText = liveThinkingText,
+                liveThinking = liveThinking,
                 liveItemText = liveItemText,
             )
         }
@@ -346,7 +346,7 @@ private fun LazyListScope.subagentStepsContent(
     markdownCache: StreamingMarkdownStateCache,
     onOpenSubagent: ((String) -> Unit)?,
     onRetry: (() -> Unit)?,
-    liveThinkingText: ((String, ThinkingStep) -> String)?,
+    liveThinking: ((String, ThinkingStep) -> ThinkingStep)?,
     liveItemText: ((Int, ChatItem) -> String)?,
 ) {
     if (log.skipped > 0) {
@@ -377,7 +377,7 @@ private fun LazyListScope.subagentStepsContent(
             item = item,
             markdownCache = markdownCache,
             onOpenSubagent = onOpenSubagent,
-            liveThinkingText = liveThinkingText,
+            liveThinking = liveThinking,
             liveItemText = liveItemText,
         )
     }
@@ -549,7 +549,7 @@ private fun SubagentStep(
     item: ChatItem,
     markdownCache: StreamingMarkdownStateCache,
     onOpenSubagent: ((String) -> Unit)?,
-    liveThinkingText: ((String, ThinkingStep) -> String)?,
+    liveThinking: ((String, ThinkingStep) -> ThinkingStep)?,
     liveItemText: ((Int, ChatItem) -> String)?,
 ) {
     if (index == 0) Spacer(Modifier.height(10.dp))
@@ -573,13 +573,13 @@ private fun SubagentStep(
                     } else null,
             )
         is WorkItem -> {
-            val stepLiveText = liveThinkingText?.let { reader ->
+            val stepLiveThinking = liveThinking?.let { reader ->
                 remember(reader, item.id) { { step: ThinkingStep -> reader(item.id, step) } }
             }
             WorkGroup(
                 item,
                 onOpenSubagent = onOpenSubagent,
-                liveThinkingText = stepLiveText,
+                liveThinking = stepLiveThinking,
             )
         }
         is UserItem -> UserBubble(item)

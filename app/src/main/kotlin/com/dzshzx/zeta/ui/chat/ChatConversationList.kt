@@ -341,11 +341,9 @@ private fun ChatRow(index: Int, item: ChatItem, isLastShown: Boolean, rows: Chat
             }
         is WorkItem ->
             Column {
-                val liveThinkingText =
+                val liveThinking =
                     remember(conversation, item.id) {
-                        { step: ThinkingStep ->
-                            conversation.liveThinkingText(item.id, step.id, step.text)
-                        }
+                        { step: ThinkingStep -> conversation.liveThinking(item.id, step) }
                     }
                 val group = conversation.crewRecords[item.id]
                 val visible =
@@ -355,7 +353,7 @@ private fun ChatRow(index: Int, item: ChatItem, isLastShown: Boolean, rows: Chat
                     WorkGroup(
                         visible,
                         onOpenSubagent = rows.openSubagent,
-                        liveThinkingText = liveThinkingText,
+                        liveThinking = liveThinking,
                         live = conversation.busy && isLastShown,
                     )
                 }

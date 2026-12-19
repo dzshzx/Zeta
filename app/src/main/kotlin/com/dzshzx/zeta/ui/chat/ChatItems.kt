@@ -64,7 +64,6 @@ import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.WorkStep
 import com.dzshzx.zeta.core.formatElapsed
-import com.dzshzx.zeta.core.singleLine
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.tools.BrowserTools
 import com.dzshzx.zeta.ui.browser.BrowserStepButton
@@ -662,7 +661,7 @@ fun WorkGroup(
     modifier: Modifier = Modifier,
     onOpenSubagent: ((String) -> Unit)? = null,
     inset: Dp = LocalChatItemInsets.current.card,
-    liveThinkingText: ((ThinkingStep) -> String)? = null,
+    liveThinking: ((ThinkingStep) -> ThinkingStep)? = null,
     live: Boolean = false,
 ) {
     // 没点过时跟着进展走：这一轮还在这一组里干活时展开，开始回答就收起。直接在组合里推出来，和回答出现落在同一帧
@@ -687,7 +686,7 @@ fun WorkGroup(
                     running = running,
                     toolCount = toolCount,
                     singleFinishedThinking = singleFinishedThinking,
-                    liveThinkingText = liveThinkingText,
+                    liveThinking = liveThinking,
                 ),
             icon = if (toolCount == 0) ZetaIcons.Lightbulb else workIcon(running),
             running = running,
@@ -708,7 +707,7 @@ fun WorkGroup(
                     item.steps,
                     folds,
                     onOpenSubagent,
-                    liveThinkingText,
+                    liveThinking,
                     live = live && chosen == null,
                 )
             }
@@ -745,19 +744,19 @@ private fun rememberWorkGroupTitle(
     running: WorkStep?,
     toolCount: Int,
     singleFinishedThinking: ThinkingStep?,
-    liveThinkingText: ((ThinkingStep) -> String)?,
+    liveThinking: ((ThinkingStep) -> ThinkingStep)?,
 ): String =
     when {
         running is ToolStep -> Strings.chatWorkRunningStep(toolCount, running.titleSaid())
         running is ThinkingStep ->
             if (!expanded) {
-                val liveCollapsedThinking =
-                    if (liveThinkingText != null) {
-                        key(running.id) { whileStarted { liveThinkingText(running) } }
+                val preview =
+                    if (liveThinking != null) {
+                        key(running.id) { whileStarted { liveThinking(running).preview } }
                     } else {
-                        running.text
+                        running.preview
                     }
-                thinkingPreviewLine(liveCollapsedThinking).ifBlank { Strings.chatThinking() }
+                preview.ifEmpty { Strings.chatThinking() }
             } else {
                 Strings.chatThinking()
             }
@@ -766,106 +765,6 @@ private fun rememberWorkGroupTitle(
             Strings.chatThinkingDoneIn(singleFinishedThinking.seconds)
         else -> Strings.chatThinkingDone()
     }
-
-private val ThinkingImageRegex = Regex("""!\[([^\]\n]*)]\([^)\n]*\)""")
-private val ThinkingLinkRegex = Regex("""\[([^\]\n]*)]\([^)\n]*\)""")
-private val ThinkingQuotePrefixRegex = Regex("""^(?:>\s*)+""")
-private val ThinkingHeadingPrefixRegex = Regex("""^#{1,6}(?:\s+|$)""")
-private val ThinkingListPrefixRegex = Regex("""^(?:[-*+]|\d+[.)])(?:\s+|$)""")
-
-private const val THINKING_MIN_LAST_LINE_CODE_POINTS = 12
-private const val THINKING_MIN_LAST_SENTENCE_CODE_POINTS = 16
-private const val THINKING_MAX_SCAN_LINES = 8
-private const val THINKING_MAX_RAW_LINES = 64
-
-internal fun thinkingPreviewLine(text: String): String {
-    if (text.isBlank()) return ""
-    val chosen = latestThinkingLine(text) ?: return ""
-    return latestThinkingSentence(chosen)
-}
-
-private fun latestThinkingLine(text: String): String? {
-    var latest: String? = null
-    var prev: String? = null
-    var meaningful = 0
-    var end = text.length
-    while (end > 0 && text[end - 1] in "\r\n \t") {
-        end--
-    }
-    var rawLines = 0
-    while (end > 0 && rawLines < THINKING_MAX_RAW_LINES) {
-        rawLines++
-        val nl = text.lastIndexOf('\n', end - 1)
-        val line = cleanThinkingPreviewLine(text.substring(nl + 1, end))
-        if (line != null) {
-            if (line.codePointCount() >= THINKING_MIN_LAST_LINE_CODE_POINTS) return line
-            if (latest == null) latest = line else if (prev == null) prev = line
-            meaningful++
-            if (meaningful >= THINKING_MAX_SCAN_LINES) break
-        }
-        if (nl < 0) break
-        end = nl
-    }
-    return prev ?: latest
-}
-
-private fun latestThinkingSentence(line: String): String {
-    // 只显示末句或倒数第二句。行内空白已压成一个空格，英文标点后有空格才断句。
-    var end = line.length
-    for (i in line.lastIndex - 1 downTo 0) {
-        when (line[i]) {
-            '。',
-            '！',
-            '？' -> Unit
-            '.',
-            '!',
-            '?' -> if (line[i + 1] != ' ') continue
-            else -> continue
-        }
-        val sentence = line.substring(i + 1, end).trim()
-        if (sentence.isEmpty()) continue
-        if (
-            end < line.length || sentence.codePointCount() >= THINKING_MIN_LAST_SENTENCE_CODE_POINTS
-        ) {
-            return sentence
-        }
-        end = i + 1
-    }
-    return line.substring(0, end)
-}
-
-private fun String.codePointCount(): Int = codePointCount(0, length)
-
-private fun cleanThinkingPreviewLine(rawLine: String): String? {
-    var s = rawLine.trim()
-    if (s.isEmpty() || isThinkingFenceOrDivider(s)) return null
-    if (s.first() in ">#-*+" || s.first().isDigit()) {
-        s = stripThinkingBlockPrefixes(s)
-        if (s.isEmpty() || isThinkingFenceOrDivider(s)) return null
-    }
-    if ('[' in s) s = s.replace(ThinkingImageRegex, "$1").replace(ThinkingLinkRegex, "$1")
-    s = s.replace("**", "").replace("__", "").replace("`", "")
-    // 多数行本来就规整，先看一眼，免得每行都跑正则。
-    val irregular = "  " in s || s.any { it != ' ' && (it.isWhitespace() || it == '\u0085') }
-    val cleaned =
-        (if (irregular) s.singleLine() else s.trim()).ifEmpty {
-            return null
-        }
-    return cleaned.takeIf { it.any(Char::isLetterOrDigit) }
-}
-
-private fun isThinkingFenceOrDivider(trimmed: String): Boolean =
-    trimmed.startsWith("```") ||
-        trimmed.startsWith("~~~") ||
-        (trimmed.length >= 3 && trimmed.all { it in "-*_|:= " } && trimmed.any { it in "-*_=" })
-
-private fun stripThinkingBlockPrefixes(line: String): String {
-    var s = line.replaceFirst(ThinkingQuotePrefixRegex, "").trimStart()
-    s = s.replaceFirst(ThinkingListPrefixRegex, "").trimStart()
-    s = s.replaceFirst(ThinkingQuotePrefixRegex, "").trimStart()
-    s = s.replaceFirst(ThinkingHeadingPrefixRegex, "").trimStart()
-    return s
-}
 
 fun workIcon(running: WorkStep?): ImageVector =
     when (running) {
@@ -895,7 +794,7 @@ internal fun WorkStepRow(
     onOpenSubagent: ((String) -> Unit)?,
     place: StepPlace,
     tail: Boolean = false,
-    liveThinkingText: ((ThinkingStep) -> String)? = null,
+    liveThinking: ((ThinkingStep) -> ThinkingStep)? = null,
 ) {
     if (step is ToolStep && step.diff != null) {
         return FileEditStepRow(step, step.diff, expanded, onExpandedChange, place)
@@ -905,7 +804,7 @@ internal fun WorkStepRow(
     if (expanded) shownTail.value = tail
     val subagent = if (step is ToolStep && step.subagent) onOpenSubagent else null
     val summary = stepSummary(step, place)
-    val detail = rememberWorkStepDetail(step, expanded, place, liveThinkingText)
+    val detail = rememberWorkStepDetail(step, expanded, place, liveThinking)
     val images = (step as? ToolStep)?.images.orEmpty()
     val filePath = (step as? ToolStep)?.filePath.orEmpty()
     val liveConversation =
@@ -939,7 +838,11 @@ internal fun WorkStepRow(
             LinkText(Strings.chatViewSubagentSteps(), onClick = { subagent(step.id) })
         }
         if (shownTail.value && step is ThinkingStep) {
-            ThinkingTail(step, liveThinkingText ?: { it.text }, backdrop = place.backdrop())
+            ThinkingTail(
+                step,
+                { (liveThinking?.invoke(it) ?: it).text },
+                backdrop = place.backdrop(),
+            )
         } else if (step is ToolStep && step.look.act == "run") {
             CommandDetail(step, detail, rememberToolDetailData(step, load = expanded), place)
         } else if (detail.isNotBlank()) {
@@ -1019,12 +922,12 @@ private fun rememberWorkStepDetail(
     step: WorkStep,
     expanded: Boolean,
     place: StepPlace,
-    liveThinkingText: ((ThinkingStep) -> String)?,
+    liveThinking: ((ThinkingStep) -> ThinkingStep)?,
 ): String =
     when (step) {
         is ThinkingStep ->
-            if (expanded && step.running && liveThinkingText != null) {
-                whileStarted { liveThinkingText(step) }
+            if (expanded && step.running && liveThinking != null) {
+                whileStarted { liveThinking(step).text }
             } else {
                 step.text
             }

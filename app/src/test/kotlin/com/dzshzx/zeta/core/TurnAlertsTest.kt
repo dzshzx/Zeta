@@ -472,6 +472,30 @@ class TurnAlertsTest {
     }
 
     @Test
+    fun capsuleThoughtLineShowsTheHubPreviewWhileThinking() {
+        val (rt, _) = newRuntime()
+        rt.conversations.foreground = false
+        val chat = rt.conversations.current
+        chat.core { it.copy(busy = true) }
+        fun think(running: Boolean, preview: String) =
+            chat.coreItems(
+                listOf(
+                    WorkItem(
+                        "w1",
+                        listOf(
+                            ThinkingStep("t1", "## **原文**", running, null, preview = preview),
+                        ),
+                    ),
+                ),
+            )
+        think(running = true, preview = "先核对投影规则")
+        chat.usePhone()
+        assertEquals("先核对投影规则", chat.overlay!!.thought)
+        think(running = false, preview = "")
+        assertEquals("", chat.overlay!!.thought)
+    }
+
+    @Test
     fun finishedCapsuleGivesWayToAMessageAlreadySent() {
         val (rt, _) = newRuntime()
         rt.conversations.foreground = false

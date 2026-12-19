@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 // Kind 是条目的种类。
@@ -140,6 +141,8 @@ type Step struct {
 	Text     string `json:"text"`
 	Thinking bool   `json:"running"`
 	Seconds  *int   `json:"seconds"`
+	// Preview 是还在想时折叠起来的那一行（见 LivePreview），交给手机版时才填。
+	Preview string `json:"preview,omitempty"`
 	// 工具调用：Name 是工具名，Input 是原始参数 JSON（还没收到时为 nil，有没有参数用 HasInput 判断），Result 是结果的文字，Images 是结果里的图，
 	// Diff 是改文件的工具改了什么、该怎么画（核心算好的）。
 	Name   string          `json:"name"`
@@ -187,6 +190,14 @@ type Step struct {
 	LiveOutput bool `json:"live_output,omitempty"`
 	// ExitCode：命令非零退出时的退出码；成功、运行中或非命令步骤为 nil。
 	ExitCode *int `json:"exit_code,omitempty"`
+}
+
+// LivePreview 是还在想的这一步折叠起来时露出的最新一句，已去掉 Markdown 标记；想完了或不是思考时为空。
+func (s Step) LivePreview() string {
+	if s.Kind != Thinking || !s.Thinking {
+		return ""
+	}
+	return sessionproto.ThinkingPreviewLine(s.Text)
 }
 
 // ResultSaid 是结果用界面语言 locale 说出来的文字：工具的原文没有种类码，取字规则见 `locales.Msg.InOr`。
@@ -438,6 +449,8 @@ type Append struct {
 	ID     string `json:"id"`
 	StepID string `json:"step_id,omitempty"`
 	Text   string `json:"text"`
+	// Preview 是追加到 StepID 那一步思考以后的 Step.Preview，同样只在交给手机版时填。
+	Preview string `json:"preview,omitempty"`
 }
 
 // Splice 把 list 从下标 at 起的 remove 项换成 add，返回新的列表；不改 list 本身。
@@ -483,6 +496,7 @@ func ApplyAppend(list []Item, at int, ap Append) ([]Item, error) {
 		}
 		steps := slices.Clone(target.Steps)
 		steps[idx].Text += ap.Text
+		steps[idx].Preview = ap.Preview
 		target.Steps = steps
 	}
 	out := slices.Clone(list)
