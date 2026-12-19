@@ -40,6 +40,7 @@ class BridgeCapsuleTest {
                     "y1" to 900,
                     "x2" to 360,
                     "y2" to 1000,
+                    "coordinate_space" to "screen",
                     "duration_ms" to 300,
                 ),
             )

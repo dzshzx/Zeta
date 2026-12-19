@@ -4,6 +4,7 @@ import com.dzshzx.zeta.devicetest.kit.ColdStart
 import com.dzshzx.zeta.devicetest.kit.Device
 import com.dzshzx.zeta.devicetest.kit.FakeClaude
 import com.dzshzx.zeta.devicetest.kit.FakeLog
+import com.dzshzx.zeta.devicetest.kit.Nodes
 import com.dzshzx.zeta.devicetest.kit.SETTINGS_APP
 import com.dzshzx.zeta.devicetest.kit.Step
 import com.dzshzx.zeta.devicetest.kit.WindowFrame
@@ -19,7 +20,7 @@ import org.junit.Test
 
 /**
  * 调手机工具以后顶部胶囊的窗口真的挂出来、能挪开（悬浮窗挂在无障碍服务上，原生 Android 就能代表）：假 Claude 经 Zeta 真调一次手机工具在后台屏幕上开系统设置，主屏上应出现标题
- * ZetaCapsule 的窗口；推到右边收成贴边的耳标，点开后在画面上划是操作后台屏幕、窗口不跟着走，
+ * ZetaCapsule 的窗口；推到右边收成贴边的耳标，按 U6=A 轻点耳标先弹出带后台实时画面的侧边画中画挂件，再次点按后展开，在画面上划是操作后台屏幕、窗口不跟着走，
  * 划过就算接管，收起后探出成侧边的画中画挂件，再拖回顶部正中。剧本等标记，测试做完再放。胶囊显示着这个对话时那条通知撤掉、不上岛由 ConversationNoticeTest
  * 管，超级岛上不重复出现要在手机上看。
  */
@@ -55,7 +56,20 @@ class CapsuleLiveTest {
             }
 
         Device.ui.click(docked.centerX, docked.centerY)
-        val open = settled("点开停靠的胶囊后展开", 10_000) { it.width > home.width }
+        val sideMini =
+            settled("轻点贴边耳标后先弹出侧边画中画挂件", 10_000) {
+                it.width in docked.width + 1 until home.width && it.centerX > width * 3 / 4
+            }
+        waitUntil(
+            "侧边画中画挂件渲染出后台实时画面（非转圈占位）",
+            10_000,
+            seen = { Nodes.on().joinToString() },
+        ) {
+            Nodes.matching("后台实时预览|Live background preview").isNotEmpty()
+        }
+
+        Device.ui.click(sideMini.centerX, sideMini.centerY)
+        val open = settled("再次点按侧边挂件后展开完整面板", 10_000) { it.width > home.width }
         val canvas = open.top + open.height * 2 / 5
         Device.ui.swipe(open.centerX, canvas, open.centerX - width / 4, canvas, 30)
         assertEquals("在画面上划是操作后台屏幕，窗口不该跟着走", open, settled("划过画面后窗口还在", 10_000) { true })

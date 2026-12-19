@@ -13035,6 +13035,13 @@ object Strings {
     fun overlayEdgePeekLabel(): String = catalog.say("overlayEdgePeekLabel")
 
     /**
+     * 「后台实时预览」
+     *
+     * 侧边画中画挂件已显示后台画面时的无障碍说明。
+     */
+    fun overlaySideMiniPreview(): String = catalog.say("overlaySideMiniPreview")
+
+    /**
      * 「打开画面」
      *
      * 结果卡片在虚拟屏存活时的主按钮：将后台屏幕上的应用移到主屏并关闭卡片。

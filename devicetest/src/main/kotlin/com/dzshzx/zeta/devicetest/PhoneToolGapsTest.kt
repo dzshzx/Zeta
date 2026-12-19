@@ -66,6 +66,7 @@ class PhoneToolGapsTest {
                 "y1" to SWIPE_Y1,
                 "x2" to SWIPE_X,
                 "y2" to SWIPE_Y2,
+                "coordinate_space" to "screen",
                 "duration_ms" to 500,
                 "hold_ms" to 800,
             ),
@@ -88,7 +89,7 @@ class PhoneToolGapsTest {
         expect(results.await(3, TOOL_MS), false, "已在后台屏幕上打开 Zeta Probe")
         val waited = results.await(4, TOOL_MS)
         expect(waited, false, "probe taps=0 doubles=0 drags=0")
-        val size = Regex("""(\d+)×(\d+)（截图坐标）""").find(waited.text)
+        val size = Regex("""(\d+)×(\d+)（物理像素）""").find(waited.text)
         assertTrue("读不出后台屏幕的大小：${waited.text.take(200)}", size != null)
         val (w, h) = size!!.destructured
         assertTrue(

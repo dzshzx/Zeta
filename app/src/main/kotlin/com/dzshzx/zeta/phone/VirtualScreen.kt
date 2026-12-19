@@ -73,21 +73,72 @@ internal constructor(
     private val worker: HandlerThread,
     private val handler: Handler,
     private val process: Process,
+    private val acquireImage: () -> AcquiredImage?,
 ) : AgentDisplay {
+    internal constructor(
+        displayId: Int,
+        width: Int,
+        height: Int,
+        reader: ImageReader,
+        worker: HandlerThread,
+        handler: Handler,
+        process: Process,
+    ) : this(
+        displayId = displayId,
+        width = width,
+        height = height,
+        reader = reader,
+        worker = worker,
+        handler = handler,
+        process = process,
+        acquireImage = { reader.acquireLatestImage()?.let(::ReaderImage) },
+    )
+
     /** 给界面画的一帧。[bitmap] 可能比画面宽（行尾有对齐用的空白），只画左边 [width] 那一截。 */
     class Frame(val bitmap: Bitmap, val width: Int, val height: Int, val sequence: Long)
 
     /** 实时帧订阅规格：[intervalMs] 为最短推帧间隔；[maxHeight] 为软件兜底时的降采样上限，0 表示原画质不降采样。 */
     data class WatchSpec(val intervalMs: Long, val maxHeight: Int = 0)
 
+    internal class HardwareWrap(
+        val bitmap: Bitmap,
+        val closeBuffer: () -> Unit,
+    )
+
+    internal interface AcquiredImage {
+        fun wrapHardware(): HardwareWrap?
+
+        fun copyFromPlanes(width: Int, height: Int, reuse: Bitmap?): Bitmap?
+
+        fun close()
+    }
+
+    private class ReaderImage(private val image: Image) : AcquiredImage {
+        override fun wrapHardware(): HardwareWrap? {
+            val buffer = runCatching { image.hardwareBuffer }.getOrNull() ?: return null
+            val wrapped =
+                runCatching { Bitmap.wrapHardwareBuffer(buffer, SRGB) }.getOrNull()
+                    ?: run {
+                        runCatching { buffer.close() }
+                        return null
+                    }
+            return HardwareWrap(wrapped) { buffer.close() }
+        }
+
+        override fun copyFromPlanes(width: Int, height: Int, reuse: Bitmap?): Bitmap? =
+            copyImagePlanes(image, width, height, reuse)
+
+        override fun close() = image.close()
+    }
+
     private class HardwareSlot(
-        val image: Image,
-        val buffer: HardwareBuffer,
+        val image: AcquiredImage,
         val bitmap: Bitmap,
         val frame: Frame,
+        private val closeBuffer: () -> Unit,
     ) {
         fun close() {
-            runCatching { buffer.close() }
+            runCatching { closeBuffer() }
             runCatching { image.close() }
         }
     }
@@ -103,7 +154,7 @@ internal constructor(
     @Volatile override var beforeWake: (() -> Unit)? = null
 
     private val lock = Any()
-    private var latest: Image? = null
+    private var latest: AcquiredImage? = null
     private val hardwareQueue = ArrayDeque<HardwareSlot>()
     private val _frames = MutableStateFlow<Frame?>(null)
     val frames: StateFlow<Frame?> = _frames
@@ -114,6 +165,9 @@ internal constructor(
     override val asleep: StateFlow<Boolean> = _asleep
 
     private var snapshot: Frame? = null
+
+    /** 无人观察时从最后一张硬件帧冻存的软件兜底帧：释放全部硬件缓冲后仍可立即重新 watch 或 capture；来新帧、休眠或释放时清除。 */
+    private var frozenFrame: Frame? = null
 
     private val commandLock = Any()
     private val replies = LinkedBlockingQueue<String>()
@@ -137,19 +191,19 @@ internal constructor(
         reader.setOnImageAvailableListener({ onImage() }, handler)
     }
 
-    private fun acquireLatestImageSafe(): Image? =
+    private fun acquireLatestImageSafe(): AcquiredImage? =
         try {
-            reader.acquireLatestImage()
+            acquireImage()
         } catch (_: IllegalStateException) {
             synchronized(lock) {
                 if (hardwareQueue.isNotEmpty()) hardwareQueue.removeFirst().close()
             }
-            runCatching { reader.acquireLatestImage() }.getOrNull()
+            runCatching { acquireImage() }.getOrNull()
         } catch (_: Throwable) {
             null
         }
 
-    private fun onImage() {
+    internal fun onImage() {
         val image = acquireLatestImageSafe() ?: return
         synchronized(lock) {
             if (!alive) {
@@ -159,6 +213,7 @@ internal constructor(
             latest?.close()
             latest = image
             snapshot = null
+            frozenFrame = null
         }
         frameWaiter?.countDown()
         schedulePublish()
@@ -184,40 +239,34 @@ internal constructor(
             synchronized(lock) {
                 val image = latest
                 if (image == null) {
-                    val existing = hardwareQueue.peekLast()?.frame ?: snapshot
-                    if (existing != null) _frames.value = existing
-                    return
+                    hardwareQueue.peekLast()?.frame ?: frozenFrame ?: snapshot
+                } else {
+                    tryPromoteHardwareLocked(image) ?: copySoftwarePoolLocked(image, spec.maxHeight)
                 }
-                tryPromoteHardwareLocked(image)
-                    ?: copySoftwarePoolLocked(image, spec.maxHeight)
-                    ?: return
-            }
+            } ?: return
         _frames.value = frame
     }
 
-    private fun tryPromoteHardwareLocked(image: Image): Frame? {
-        val buffer = runCatching { image.hardwareBuffer }.getOrNull() ?: return null
-        val wrapped =
-            runCatching { Bitmap.wrapHardwareBuffer(buffer, SRGB) }.getOrNull()
-                ?: run {
-                    runCatching { buffer.close() }
-                    return null
-                }
+    private fun tryPromoteHardwareLocked(image: AcquiredImage): Frame? {
+        val hw = image.wrapHardware() ?: return null
+        val wrapped = hw.bitmap
         latest = null
+        frozenFrame = null
         val frame =
             Frame(wrapped, minOf(width, wrapped.width), minOf(height, wrapped.height), ++sequence)
-        hardwareQueue.addLast(HardwareSlot(image, buffer, wrapped, frame))
+        hardwareQueue.addLast(HardwareSlot(image, wrapped, frame, hw.closeBuffer))
         while (hardwareQueue.size > COOLDOWN_SLOTS) {
             hardwareQueue.removeFirst().close()
         }
         return frame
     }
 
-    private fun copySoftwarePoolLocked(image: Image, maxHeight: Int): Frame? {
+    private fun copySoftwarePoolLocked(image: AcquiredImage, maxHeight: Int): Frame? {
         val index = softwarePoolIndex
         softwarePoolIndex = (softwarePoolIndex + 1) % softwarePool.size
         val raw =
-            copyFromPlanes(image, if (maxHeight <= 0) softwarePool[index] else null) ?: return null
+            image.copyFromPlanes(width, height, if (maxHeight <= 0) softwarePool[index] else null)
+                ?: return null
         val shouldDownsample = maxHeight > 0 && raw.height > maxHeight
         val bitmap =
             if (shouldDownsample) {
@@ -249,6 +298,22 @@ internal constructor(
                 Paint(Paint.FILTER_BITMAP_FLAG),
             )
         return target
+    }
+
+    private fun freezeActiveHardwareLocked() {
+        if (!alive || _asleep.value || latest != null) return
+        val last = hardwareQueue.peekLast() ?: return
+        val copy =
+            runCatching { last.bitmap.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull()
+                ?: last.image.copyFromPlanes(width, height, null)
+                ?: return
+        frozenFrame =
+            Frame(
+                copy,
+                minOf(width, copy.width),
+                minOf(height, copy.height),
+                last.frame.sequence,
+            )
     }
 
     private fun clearHardwareQueueLocked() {
@@ -292,6 +357,7 @@ internal constructor(
                     handler.removeCallbacks(publishRunnable)
                     publishPending = false
                     synchronized(lock) {
+                        freezeActiveHardwareLocked()
                         clearHardwareQueueLocked()
                         softwarePool.fill(null)
                     }
@@ -329,6 +395,7 @@ internal constructor(
             snapshot = small?.let { Frame(it, it.width, it.height, ++sequence) }
             latest?.close()
             latest = null
+            frozenFrame = null
             clearHardwareQueueLocked()
             softwarePool.fill(null)
         }
@@ -439,46 +506,26 @@ internal constructor(
         latest?.let { image ->
             return copySoftware(image)
         }
-        val held = hardwareQueue.peekLast() ?: return null
-        return runCatching { held.bitmap.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull()
+        hardwareQueue.peekLast()?.let { held ->
+            return runCatching { held.bitmap.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull()
+        }
+        val frozen = frozenFrame ?: return null
+        return runCatching { frozen.bitmap.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull()
     }
 
-    private fun copySoftware(image: Image): Bitmap? {
+    private fun copySoftware(image: AcquiredImage): Bitmap? {
         val fromHardware = runCatching {
-            image.hardwareBuffer?.use { hb ->
-                val wrapped = Bitmap.wrapHardwareBuffer(hb, SRGB) ?: return@use null
-                try {
-                    wrapped.copy(Bitmap.Config.ARGB_8888, false)
-                } finally {
-                    wrapped.recycle()
-                }
+            val hw = image.wrapHardware() ?: return@runCatching null
+            try {
+                hw.bitmap.copy(Bitmap.Config.ARGB_8888, false)
+            } finally {
+                hw.bitmap.recycle()
+                runCatching { hw.closeBuffer() }
             }
         }
             .getOrNull()
-        return fromHardware ?: copyFromPlanes(image, null)
+        return fromHardware ?: image.copyFromPlanes(width, height, null)
     }
-
-    /** 把一帧拷进 Bitmap（尽量重用 [reuse]）。行跨距可能比画面宽：按跨距建图，画的时候裁掉。 */
-    private fun copyFromPlanes(image: Image, reuse: Bitmap?): Bitmap? = runCatching {
-        val plane = image.planes.firstOrNull() ?: return null
-        val buffer = plane.buffer ?: return null
-        val pixelStride = plane.pixelStride
-        val rowStride = plane.rowStride
-        if (pixelStride <= 0 || rowStride < pixelStride * width) return null
-        val paddedWidth = rowStride / pixelStride
-        buffer.rewind()
-        // 有的 ROM 最后一行不带行尾空白，缓冲比“跨距×高”短一点：少拷一行也比失败好
-        val rows = minOf(height, buffer.remaining() / rowStride)
-        if (rows <= 0) return null
-        val bitmap =
-            reuse?.takeIf {
-                it.width == paddedWidth && it.height == rows && it.isMutable && !it.isRecycled
-            } ?: Bitmap.createBitmap(paddedWidth, rows, Bitmap.Config.ARGB_8888)
-        buffer.limit(buffer.position() + rowStride * rows)
-        bitmap.copyPixelsFromBuffer(buffer)
-        bitmap
-    }
-        .getOrNull()
 
     override fun close() = release()
 
@@ -501,6 +548,7 @@ internal constructor(
                 latest?.close()
                 latest = null
                 clearHardwareQueueLocked()
+                frozenFrame = null
                 snapshot = null
                 softwarePool.fill(null)
             }
@@ -567,14 +615,45 @@ internal constructor(
 
         private const val SNAPSHOT_EDGE = 640f
 
-        internal const val MAX_IMAGES = 5
+        /**
+         * 采集槽位上限：`hardwareQueue` 最多持 [COOLDOWN_SLOTS] 帧 + `latest` 最多持 1 帧 + `acquireLatestImage()`
+         * 排空缓冲队列时同时需要 2 个空闲槽位，故至少为 `COOLDOWN_SLOTS + 3 = 6`。
+         */
+        internal const val MAX_IMAGES = 6
 
-        /** 当前显示帧 + 2 帧冷却队列，保证 GPU 采样期间缓冲不被生产端覆写，同时留出采集余量。 */
+        /** 当前显示帧 + 2 帧冷却队列，保证 GPU 采样期间缓冲不被生产端覆写。 */
         internal const val COOLDOWN_SLOTS = 3
 
         private const val SOFTWARE_POOL_SIZE = 4
 
         private val SRGB = ColorSpace.get(ColorSpace.Named.SRGB)
+
+        /** 把一帧拷进 Bitmap（尽量重用 [reuse]）。行跨距可能比画面宽：按跨距建图，画的时候裁掉。 */
+        private fun copyImagePlanes(
+            image: Image,
+            width: Int,
+            height: Int,
+            reuse: Bitmap?,
+        ): Bitmap? = runCatching {
+            val plane = image.planes.firstOrNull() ?: return null
+            val buffer = plane.buffer ?: return null
+            val pixelStride = plane.pixelStride
+            val rowStride = plane.rowStride
+            if (pixelStride <= 0 || rowStride < pixelStride * width) return null
+            val paddedWidth = rowStride / pixelStride
+            buffer.rewind()
+            // 有的 ROM 最后一行不带行尾空白，缓冲比“跨距×高”短一点：少拷一行也比失败好
+            val rows = minOf(height, buffer.remaining() / rowStride)
+            if (rows <= 0) return null
+            val bitmap =
+                reuse?.takeIf {
+                    it.width == paddedWidth && it.height == rows && it.isMutable && !it.isRecycled
+                } ?: Bitmap.createBitmap(paddedWidth, rows, Bitmap.Config.ARGB_8888)
+            buffer.limit(buffer.position() + rowStride * rows)
+            bitmap.copyPixelsFromBuffer(buffer)
+            bitmap
+        }
+            .getOrNull()
 
         /** 聚合多个实时观察者：取最短间隔；只要任一观察者要求全画质（maxHeight <= 0），整体保持全画质不降采样。 */
         internal fun aggregateWatchSpecs(specs: Collection<WatchSpec>): WatchSpec? {

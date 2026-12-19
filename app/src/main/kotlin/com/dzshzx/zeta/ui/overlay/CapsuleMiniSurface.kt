@@ -102,6 +102,9 @@ private fun SideMiniPipCard(
                     height = CapsuleLayout.DOCKED_PIP_HEIGHT_DP.dp,
                 )
                 .padding(CapsuleLayout.DOCKED_PIP_PAD_DP.dp)
+                .semantics(mergeDescendants = true) {
+                    if (hasFrame) contentDescription = Strings.overlaySideMiniPreview()
+                }
                 .graphicsLayer {
                     val scale = 1f + 0.03f * pulse.value
                     scaleX = scale

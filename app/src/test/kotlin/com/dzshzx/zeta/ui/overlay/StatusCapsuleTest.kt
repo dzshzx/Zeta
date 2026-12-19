@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.overlay
 
+import android.graphics.Bitmap
 import android.graphics.PixelFormat
 import android.media.ImageReader
 import android.os.HandlerThread
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
@@ -279,9 +281,43 @@ class StatusCapsuleTest : ComposeUiTest() {
                 )
             assertClose(48.dp, pipBounds.right - pipBounds.left - marginH)
             assertClose(86.dp, pipBounds.bottom - pipBounds.top - marginV)
+            compose
+                .onNodeWithContentDescription(Strings.overlaySideMiniPreview())
+                .assertDoesNotExist()
         } finally {
             reader.close()
             worker.quitSafely()
+        }
+    }
+
+    @Test
+    fun sideMiniPreviewSemanticsReflectsHasFrame() {
+        Fixtures.readyRuntime(app)
+        val frame = mutableStateOf<VirtualScreen.Frame?>(null)
+        val asleep = mutableStateOf(false)
+        val accent = mutableStateOf(Color.Blue)
+        val bitmap = Bitmap.createBitmap(100, 200, Bitmap.Config.ARGB_8888)
+        try {
+            compose.setContent {
+                ZetaTheme {
+                    SideMiniContent(
+                        phase = OverlayPhase.RUNNING,
+                        thumbnail = ThumbnailFeed(frame, asleep),
+                        touch = null,
+                        accent = accent,
+                    )
+                }
+            }
+            advanceUi()
+            compose
+                .onNodeWithContentDescription(Strings.overlaySideMiniPreview())
+                .assertDoesNotExist()
+
+            compose.runOnUiThread { frame.value = VirtualScreen.Frame(bitmap, 100, 200, 1L) }
+            advanceUi()
+            compose.onNodeWithContentDescription(Strings.overlaySideMiniPreview()).assertExists()
+        } finally {
+            bitmap.recycle()
         }
     }
 
