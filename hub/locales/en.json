@@ -191,6 +191,7 @@
   "handoffAppTerminal": "a terminal",
   "handoffAppZetaDev": "Zeta (test build)",
   "handoffAppClaudeDesktop": "Claude Desktop",
+  "handoffAppShared": "the {tool} shared service",
   "handoffPlaceLocalTerminal": "in a terminal on this device",
   "handoffPlaceLocal": "in {app} on this device",
   "handoffPlaceDevice": "in {app} on {device}",

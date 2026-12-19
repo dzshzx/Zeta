@@ -603,7 +603,7 @@ func TestAgySharedServerOccupiesWithoutBeingSignaled(t *testing.T) {
 			for _, status := range []string{sessionproto.StatusIdle, sessionproto.StatusBusy} {
 				rig.agyStatus[testSessA] = status
 				occ := rig.mgr.Query(testSessA)
-				if occ.Status == nil || *occ.Status != status || occ.HandsOver || !occ.Shared || occ.SharedNoteCode != "occupancySharedAgy" || !strings.Contains(occ.SharedNote, "agy 共享服务") || occ.App != sessionproto.AppTerminal || occ.Device != "" || occ.Local {
+				if occ.Status == nil || *occ.Status != status || occ.HandsOver || !occ.Shared || occ.SharedNoteCode != "occupancySharedAgy" || !strings.Contains(occ.SharedNote, "agy 共享服务") || occ.App != sessionproto.AppShared || occ.Device != "" || occ.Local {
 					t.Fatalf("占用 = %+v", occ)
 				}
 				if res := rig.mgr.HandOff(testSessA); res.Handed || res.Status == nil || *res.Status != status {
@@ -927,7 +927,7 @@ func TestCodexWriterHoldersByKind(t *testing.T) {
 	if occ := rig.mgr.Query(sessNestedApp); occ.Status == nil || !occ.Shared || occ.HandsOver {
 		t.Fatalf("托管 Codex 会话内嵌套运行的 codex app-server 应算共享占用：%+v", occ)
 	}
-	if occ := rig.mgr.Query(sessDetached); occ.Status == nil || !occ.Shared || occ.HandsOver {
+	if occ := rig.mgr.Query(sessDetached); occ.Status == nil || !occ.Shared || occ.HandsOver || occ.App != sessionproto.AppShared {
 		t.Fatalf("脱离托管父链的 codex app-server 即使带 ZETA_HOST 也应算共享占用：%+v", occ)
 	}
 
@@ -1005,7 +1005,7 @@ func TestListOwnersUseHostedCLIAndNativeCodexWriter(t *testing.T) {
 	if got := rig.mgr.OutsideHolders(false); len(got) != 1 || got[0].PID != 204 || !got[0].Shared {
 		t.Fatalf("常驻后台服务应算作共享占用：%+v", got)
 	}
-	if occ := rig.mgr.Query(testSessB); occ.Status == nil || occ.HandsOver || !occ.Shared || occ.SharedNoteCode != "occupancySharedCodex" || !strings.Contains(occ.SharedNote, "Codex 后台服务") || occ.Harness != sessionproto.HarnessCodex {
+	if occ := rig.mgr.Query(testSessB); occ.Status == nil || occ.HandsOver || !occ.Shared || occ.SharedNoteCode != "occupancySharedCodex" || !strings.Contains(occ.SharedNote, "Codex 后台服务") || occ.App != sessionproto.AppShared || occ.Harness != sessionproto.HarnessCodex {
 		t.Fatalf("占用 = %+v", occ)
 	}
 	if res := rig.mgr.HandOff(testSessB); res.Handed {
