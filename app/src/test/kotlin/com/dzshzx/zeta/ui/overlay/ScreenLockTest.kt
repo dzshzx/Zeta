@@ -168,21 +168,96 @@ class ScreenLockTest {
 
     @Test
     fun screenOffRaceLocksImmediatelyAndNotifiesListeners() {
-        val events = mutableListOf<Boolean>()
-        ScreenLock.addListener { events.add(it) }
-        ScreenLock.attach(app, ScreenLock.OWNER_AGENT_SERVICE)
+        val events = mutableListOf<String>()
+        ScreenLock.attach(app, ScreenLock.OWNER_AGENT_SERVICE, recorder(events))
         assertFalse(ScreenLock.locked.value)
+        assertEquals("附着时只同步状态，不触发回调", emptyList<String>(), events)
 
         // 息屏瞬间系统可能仍报 isInteractive=true 且 isKeyguardLocked=false
         app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
         idle()
         assertTrue(ScreenLock.locked.value)
-        assertEquals(listOf(true), events)
+        assertEquals(listOf("locked=true", "off/true"), events)
+        events.clear()
 
         app.sendBroadcast(Intent(Intent.ACTION_USER_PRESENT))
         idle()
         assertFalse(ScreenLock.locked.value)
-        assertEquals(listOf(true, false), events)
+        assertEquals(listOf("locked=false", "unlocked/false"), events)
+
+        ScreenLock.detach(ScreenLock.OWNER_AGENT_SERVICE)
+        events.clear()
+        app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
+        idle()
+        assertEquals("断开后不再派发", emptyList<String>(), events)
+    }
+
+    /** 记下事件与派发那一刻 [ScreenLock.locked] 的值：状态须先更新再派发。 */
+    private fun recorder(events: MutableList<String>) =
+        object : ScreenLock.Listener {
+            override fun onLockedChanged(locked: Boolean) {
+                events.add("locked=$locked")
+            }
+
+            override fun onScreenOff() {
+                events.add("off/${ScreenLock.locked.value}")
+            }
+
+            override fun onScreenOn() {
+                events.add("on/${ScreenLock.locked.value}")
+            }
+
+            override fun onUnlocked() {
+                events.add("unlocked/${ScreenLock.locked.value}")
+            }
+        }
+
+    @Test
+    fun eachBroadcastDispatchesOncePerOwnerWithOneReceiver() {
+        val first = mutableListOf<String>()
+        val second = mutableListOf<String>()
+        ScreenLock.attach(app, "first", recorder(first))
+        ScreenLock.attach(app, "second", recorder(second))
+        ScreenLock.attach(app, "first", recorder(first))
+        assertEquals(1, screenReceiverCount())
+
+        app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
+        shadowOf(keyguardManager).setKeyguardLocked(true)
+        app.sendBroadcast(Intent(Intent.ACTION_SCREEN_ON))
+        idle()
+        assertEquals(listOf("locked=true", "off/true", "on/true"), first)
+        assertEquals(first, second)
+    }
+
+    @Test
+    fun windowChangeAnnouncesMissedUnlockOnce() {
+        val events = mutableListOf<String>()
+        ScreenLock.attach(app, ScreenLock.OWNER_HUB_HOST, recorder(events))
+        shadowOf(keyguardManager).setKeyguardLocked(true)
+        app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
+        app.sendBroadcast(Intent(Intent.ACTION_SCREEN_ON))
+        idle()
+        events.clear()
+
+        ScreenLock.onWindowChanged()
+        assertEquals("锁屏还在时窗口切换不算解锁", emptyList<String>(), events)
+
+        // USER_PRESENT 没来，状态先被别处的重读翻成解锁，事件仍须补上一次
+        shadowOf(keyguardManager).setKeyguardLocked(false)
+        assertFalse(ScreenLock.refresh(app))
+        assertEquals(listOf("locked=false"), events)
+        ScreenLock.onWindowChanged()
+        ScreenLock.onWindowChanged()
+        assertEquals(listOf("locked=false", "unlocked/false"), events)
+    }
+
+    @Test
+    fun screenOffGuardSurvivesRefreshWhileScreenReportedDark() {
+        ScreenLock.attach(app, ScreenLock.OWNER_AGENT_SERVICE)
+        app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
+        idle()
+        assertTrue(ScreenLock.refresh(app, interactive = false))
+        assertTrue("竞态窗口内系统仍报亮屏未锁，不得当作解锁", ScreenLock.refresh(app, interactive = true))
     }
 
     @Test
@@ -284,16 +359,16 @@ class ScreenLockTest {
         shadowOf(powerManager).setIsInteractive(true)
 
         ScreenLock.setMainActivityResumed(true)
-        assertFalse(ScreenLock.refresh(app, assumeUnlocked = true, interactive = true))
+        assertFalse(ScreenLock.refresh(app, interactive = true))
         assertFalse(ScreenLock.locked.value)
 
         // detach 只移除接收器持有者，不得清除由 HubHost 维护的 mainActivityResumed
         ScreenLock.detach(ScreenLock.OWNER_AGENT_SERVICE)
         assertTrue(ScreenLock.isMainActivityResumed())
 
-        // 重新附着后收到迟到的 ACTION_SCREEN_ON，仍须保留前台 MainActivity 已确立的解锁态
+        // 重新附着与迟到的 ACTION_SCREEN_ON 都须保留前台 MainActivity 已确立的解锁态
         ScreenLock.attach(app, ScreenLock.OWNER_AGENT_SERVICE)
-        assertTrue(ScreenLock.locked.value)
+        assertFalse(ScreenLock.locked.value)
         app.sendBroadcast(Intent(Intent.ACTION_SCREEN_ON))
         idle()
         assertFalse(ScreenLock.locked.value)
