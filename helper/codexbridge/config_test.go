@@ -149,10 +149,12 @@ func TestBuiltinProfileIgnoresWorkspaceTable(t *testing.T) {
 	})
 	turn := h.turns()
 	h.initialize("thread/start", "gpt-5.4")
-	if got := turn(); got.SandboxPolicy["type"] != "workspaceWrite" ||
+	got := turn()
+	if got.SandboxPolicy["type"] != "workspaceWrite" ||
 		got.SandboxPolicy["networkAccess"] != false {
 		t.Fatalf("turn/start 沙箱 = %+v", got.SandboxPolicy)
-	} else if _, hasRoots := got.SandboxPolicy["writableRoots"]; hasRoots {
+	}
+	if _, hasRoots := got.SandboxPolicy["writableRoots"]; hasRoots {
 		t.Fatalf("空 writableRoots 不得序列化为 null 键：%#v", got.SandboxPolicy)
 	}
 }

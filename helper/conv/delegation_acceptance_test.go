@@ -864,22 +864,27 @@ func TestDelegationSecurityAndLifecycleHardening(t *testing.T) {
 	mu.Unlock()
 	emitChildTurnResult(childLink3, "child-swept-sid", "首轮结论", false)
 	waitForDelegation(t, m, task3.TaskID, func(d DelegationTask) bool {
-		return d.CurrentRound == 1 && d.ExecStatus == DelegationExecCompleted
+		return d.CurrentRound == 1 && d.ExecStatus == DelegationExecCompleted && d.DeliveryStatus != DelegationDeliveryPending
 	})
-	// 模拟 releaseAfter 到期后 sweep 清理掉该空闲子会话
-	m.delegMu.Lock()
-	sweptConv := m.activeDelegations[task3.TaskID].childConv
-	m.delegMu.Unlock()
+	// 模拟 releaseAfter 到期后由真实 sweep 回收该空闲子会话，且 activeDelegations 不留已结算悬垂条目
+	sweptConv := m.openSession("child-swept-sid")
 	if sweptConv == nil {
-		t.Fatal("预期 activeDelegations 记录着首轮子会话")
+		t.Fatal("预期首轮热态子会话仍在 m.bySession 中")
 	}
-	m.mu.Lock()
-	delete(m.all, sweptConv)
-	if m.bySession["child-swept-sid"] == sweptConv {
-		delete(m.bySession, "child-swept-sid")
+	_, _ = sweptConv.Call(func() (any, error) {
+		sweptConv.idleFrom = time.Now().Add(-releaseAfter - time.Second)
+		return nil, nil
+	})
+	m.sweep()
+	if m.openSession("child-swept-sid") != nil {
+		t.Fatal("sweep 后到期空闲子会话应已从 m.bySession 移除")
 	}
-	m.mu.Unlock()
-	sweptConv.close()
+	m.delegMu.Lock()
+	_, stillTracked := m.activeDelegations[task3.TaskID]
+	m.delegMu.Unlock()
+	if stillTracked {
+		t.Fatal("已结算委派轮次不应长期滞留 activeDelegations")
+	}
 
 	r2, _, err := m.FollowupDelegation(DelegationFollowupRequest{
 		ParentSession: parentSid,
