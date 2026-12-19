@@ -2,6 +2,8 @@ package conv
 
 import (
 	"cmp"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -23,21 +25,42 @@ func makeProxyReqID(taskID string, round int, origReqID string) string {
 	return fmt.Sprintf("del:%s:r%d:%s", taskID, round, origReqID)
 }
 
-func clonePromptForProxy(src *prompt.Prompt, proxyReqID, taskID, harness, session, title string, round int) *prompt.Prompt {
+func deepClonePrompt(src *prompt.Prompt) *prompt.Prompt {
 	if src == nil {
 		return nil
 	}
-	cp := *src
+	raw, err := json.Marshal(src)
+	if err != nil {
+		cp := *src
+		return &cp
+	}
+	var cp prompt.Prompt
+	if err := json.Unmarshal(raw, &cp); err != nil {
+		fallback := *src
+		return &fallback
+	}
+	return &cp
+}
+
+func clonePromptForProxy(src *prompt.Prompt, proxyReqID, taskID, harness, session, title string, round int) *prompt.Prompt {
+	cp := deepClonePrompt(src)
+	if cp == nil {
+		return nil
+	}
 	cp.RequestID = proxyReqID
 	cp.DelegatedTaskID = taskID
 	cp.DelegatedHarness = harness
 	cp.DelegatedSession = session
 	cp.DelegatedRound = round
 	cp.DelegatedTitle = title
+	// 只读委派子会话绝不暴露「总是允许」提权建议
+	cp.Suggestions = nil
+	cp.SuggestionLines = nil
+	cp.SuggestionMsgs = nil
 	if cp.AgentLabel == "" {
 		cp.AgentLabel = cmp.Or(title, harness)
 	}
-	return &cp
+	return cp
 }
 
 // syncChildPromptsToParent 将委派子会话当前的待审批请求投影进独立代理审批路由表，并同步推送至父会话全部持有者。
@@ -46,12 +69,13 @@ func (m *Manager) syncChildPromptsToParent(child *Conversation, taskID string, r
 	if m == nil || taskID == "" || parentSession == "" {
 		return
 	}
-	childTitle, childHarness, childSession := "", "", ""
-	if t, ok := m.delegationsStore().Get(taskID); ok {
-		childTitle = cmp.Or(t.Title, t.ChildHarness)
-		childHarness = t.ChildHarness
-		childSession = t.ChildSession
+	t, ok := m.delegationsStore().Get(taskID)
+	if !ok || t.CurrentRound != round || t.Generation != generation || !t.IsActive() {
+		return
 	}
+	childTitle := cmp.Or(t.Title, t.ChildHarness)
+	childHarness := t.ChildHarness
+	childSession := t.ChildSession
 
 	m.proxyMu.Lock()
 	if m.proxyByReqID == nil {
@@ -132,8 +156,7 @@ func (m *Manager) delegatedPromptsForParent(parentSession string) []*prompt.Prom
 	var out []*prompt.Prompt
 	for _, e := range m.proxyByReqID {
 		if e.parentSession == parentSession && e.prompt != nil {
-			cp := *e.prompt
-			out = append(out, &cp)
+			out = append(out, deepClonePrompt(e.prompt))
 		}
 	}
 	slices.SortFunc(out, func(a, b *prompt.Prompt) int {
@@ -146,7 +169,6 @@ func (m *Manager) refreshParentDelegatedPrompts(parentSession string) {
 	if m == nil || parentSession == "" {
 		return
 	}
-	list := m.delegatedPromptsForParent(parentSession)
 	m.mu.Lock()
 	parent := m.bySession[parentSession]
 	m.mu.Unlock()
@@ -154,27 +176,29 @@ func (m *Manager) refreshParentDelegatedPrompts(parentSession string) {
 		return
 	}
 	parent.do(func() {
-		parent.delegatedPrompts = list
+		parent.delegatedPrompts = m.delegatedPromptsForParent(parentSession)
 		parent.changedUrgent()
 		parent.flush()
 	})
 }
 
-// lookupAuthorizedProxyEntry 在不持有 m.proxyMu 的情况下核对父会话归属，避免锁内同步调 Conversation.Call。
+// lookupAuthorizedProxyEntry 在不持有 m.proxyMu 的情况下 fail-closed 核对父会话归属，避免锁内同步调 Conversation.Call。
 func (m *Manager) lookupAuthorizedProxyEntry(parentConv *Conversation, requestID string, remove bool) (*proxyApprovalEntry, error) {
+	if parentConv == nil {
+		return nil, errNoPrompt
+	}
 	m.proxyMu.Lock()
 	entry, ok := m.proxyByReqID[requestID]
 	m.proxyMu.Unlock()
-	if !ok {
+	if !ok || entry.parentSession == "" {
 		return nil, errNoPrompt
 	}
-	parentSid := ""
-	if parentConv != nil {
-		if v, cerr := parentConv.Call(func() (any, error) { return parentConv.session, nil }); cerr == nil && v != nil {
-			parentSid, _ = v.(string)
-		}
+	v, cerr := parentConv.Call(func() (any, error) { return parentConv.session, nil })
+	if cerr != nil {
+		return nil, errNoPrompt
 	}
-	if parentSid != "" && entry.parentSession != "" && parentSid != entry.parentSession {
+	parentSid, _ := v.(string)
+	if parentSid == "" || parentSid != entry.parentSession {
 		return nil, errNoPrompt
 	}
 	if !remove {
@@ -189,6 +213,14 @@ func (m *Manager) lookupAuthorizedProxyEntry(parentConv *Conversation, requestID
 	delete(m.proxyByReqID, requestID)
 	m.proxyMu.Unlock()
 	return entry, nil
+}
+
+func (m *Manager) deleteProxyEntry(requestID string, entry *proxyApprovalEntry) {
+	m.proxyMu.Lock()
+	if cur, ok := m.proxyByReqID[requestID]; ok && cur == entry {
+		delete(m.proxyByReqID, requestID)
+	}
+	m.proxyMu.Unlock()
 }
 
 func (m *Manager) isProxyEntryActive(entry *proxyApprovalEntry) bool {
@@ -211,16 +243,37 @@ func (m *Manager) tryAnswerProxyPrompt(parentConv *Conversation, requestID strin
 	if m == nil || !strings.HasPrefix(requestID, "del:") {
 		return false, nil
 	}
-	entry, err := m.lookupAuthorizedProxyEntry(parentConv, requestID, true)
+	if reply.Kind == prompt.ReplyAllowAlways || reply.Kind == prompt.ReplyApprovePlan {
+		return true, errors.New("delegated read-only child cannot accept allow_always or plan mode elevation")
+	}
+	entry, err := m.lookupAuthorizedProxyEntry(parentConv, requestID, false)
 	if err != nil {
 		return true, err
 	}
-	// 立即从父会话全部持有者（Android 与 Windows）撤卡
-	m.refreshParentDelegatedPrompts(entry.parentSession)
-
 	if !m.isProxyEntryActive(entry) {
+		m.deleteProxyEntry(requestID, entry)
+		m.refreshParentDelegatedPrompts(entry.parentSession)
 		return true, errNoPrompt
 	}
+	if entry.childConv == nil {
+		m.deleteProxyEntry(requestID, entry)
+		m.refreshParentDelegatedPrompts(entry.parentSession)
+		return true, errClosed
+	}
+	_, callErr := entry.childConv.Call(func() (any, error) {
+		return nil, entry.childConv.answer(entry.origReqID, reply)
+	})
+	if callErr != nil {
+		if errors.Is(callErr, errNoPrompt) || errors.Is(callErr, errClosed) {
+			m.deleteProxyEntry(requestID, entry)
+			m.refreshParentDelegatedPrompts(entry.parentSession)
+		}
+		m.refreshParentAgentTree(entry.parentSession)
+		return true, callErr
+	}
+	// 子会话受理成功后从父会话全部持有者（Android 与 Windows）撤卡
+	m.deleteProxyEntry(requestID, entry)
+	m.refreshParentDelegatedPrompts(entry.parentSession)
 	if reply.Kind == prompt.ReplyDeny {
 		toolName := cmp.Or(entry.prompt.ToolName, "tool")
 		reason := fmt.Sprintf("user denied delegated child tool request (%s)", toolName)
@@ -229,14 +282,8 @@ func (m *Manager) tryAnswerProxyPrompt(parentConv *Conversation, requestID strin
 		}
 		m.recordProxyBlockedReason(entry, reason)
 	}
-	if entry.childConv == nil {
-		return true, errClosed
-	}
-	_, callErr := entry.childConv.Call(func() (any, error) {
-		return nil, entry.childConv.answer(entry.origReqID, reply)
-	})
 	m.refreshParentAgentTree(entry.parentSession)
-	return true, callErr
+	return true, nil
 }
 
 // tryElicitProxyPrompt 处理跨工具委派子会话的 MCP 表单代理应答。
@@ -249,11 +296,13 @@ func (m *Manager) tryElicitProxyPrompt(parentConv *Conversation, client int, req
 		return true, nil, err
 	}
 	if !m.isProxyEntryActive(entry) {
-		m.withdrawProxyPrompts(entry.taskID, entry.round)
+		m.deleteProxyEntry(requestID, entry)
+		m.refreshParentDelegatedPrompts(entry.parentSession)
 		return true, nil, errNoPrompt
 	}
 	if entry.childConv == nil {
-		m.withdrawProxyPrompts(entry.taskID, entry.round)
+		m.deleteProxyEntry(requestID, entry)
+		m.refreshParentDelegatedPrompts(entry.parentSession)
 		return true, nil, errClosed
 	}
 
@@ -266,19 +315,22 @@ func (m *Manager) tryElicitProxyPrompt(parentConv *Conversation, client int, req
 		return elicitRes{problems: p, err: e}, nil
 	})
 	if callErr != nil {
-		m.withdrawProxyPrompts(entry.taskID, entry.round)
+		if errors.Is(callErr, errClosed) {
+			m.deleteProxyEntry(requestID, entry)
+			m.refreshParentDelegatedPrompts(entry.parentSession)
+		}
 		return true, nil, callErr
 	}
 	res := v.(elicitRes)
 	if len(res.problems) > 0 || res.err != nil {
+		if errors.Is(res.err, errNoPrompt) {
+			m.deleteProxyEntry(requestID, entry)
+			m.refreshParentDelegatedPrompts(entry.parentSession)
+		}
 		return true, res.problems, res.err
 	}
 
-	m.proxyMu.Lock()
-	if cur, ok := m.proxyByReqID[requestID]; ok && cur == entry {
-		delete(m.proxyByReqID, requestID)
-	}
-	m.proxyMu.Unlock()
+	m.deleteProxyEntry(requestID, entry)
 	m.refreshParentDelegatedPrompts(entry.parentSession)
 
 	if action == prompt.ElicitDecline || action == prompt.ElicitCancel {

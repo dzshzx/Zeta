@@ -72,12 +72,21 @@ func ParseFlags(args []string) Options {
 		case "--allow-all":
 			o.AllowAll = true
 		case "--cli-dir-name":
-			o.CliDirName = next()
+			o.CliDirName = CleanCliDirName(next())
 		case "--settings", "--name":
 			_ = next()
 		}
 	}
 	return o.WithDefaults()
+}
+
+// CleanCliDirName 校验并返回单层子目录名，拒绝路径分隔符与目录穿越段。
+func CleanCliDirName(name string) string {
+	s := strings.TrimSpace(name)
+	if s == "" || s == "." || s == ".." || strings.ContainsAny(s, `/\`) || strings.ContainsRune(s, 0) {
+		return ""
+	}
+	return s
 }
 
 // WithDefaults 为未显式指定的 Cwd、Home、HelperBin 与 ClientVersion 填充默认值。

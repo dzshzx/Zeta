@@ -8,7 +8,7 @@
 
 - [x] 核对官方能力、社区实现、当前命令行接口和 Zeta 现状（见「可复用的能力」）
 - [x] 里程碑 1：加固可靠投递底座，验证增强版主会话互通（见「主会话互通」）
-- [x] 里程碑 2：落地三家真只读门禁、核心租约与跨端审批代理，完成单层只读跨工具委派与六向验收（见「跨工具委派」「六个方向的验收」）
+- [x] 里程碑 2：落地三家真只读门禁、核心租约与跨端审批代理，完成单层只读跨工具委派与六向联调验收（真实模型六向实测与对照已记入 `TODO.md`「先核实」，见「跨工具委派」「六个方向的验收」）
 - [ ] 里程碑 3：在单层只读跑稳后，引入 Go 核心托管 Git worktree 的受控可写并行委派
 
 ## 可复用的能力
@@ -98,4 +98,4 @@
 - **底座与跨端验收**：
   - 里程碑 1：`helper/host` 补齐 `Link.Send` 关闭报错与 `SendTracked` / `frameInputAck`（`host.InputAck`）；`helper/conv/peerledger.go` 拆分审计台账与独立投递队列（`.queue.json`），写盘错误显式上浮、支持 `idempotency_key` 去重、Peek→Deliver→Ack 两阶段投递、核心交班持久化 `coreHeldPeers`、`waiting` 态（`len(c.prompts) > 0`）禁自动注入守卫、`unverified` 待核实态、`msg_id`/`reply_to` 倒序关联与基于 `conv.activity` 的零开销 `notify_when_idle`；`list_conversations` 补充 `scope`、`branch` 与简短工作摘要。
   - 里程碑 2：`zeta-peers` 暴露 `delegate_task`、`get_delegation_status`、`followup_delegation`、`cancel_delegation`（锁死 `depth=1`、无任意历史读取工具）；核心新增 `DelegationStore`、核心租约与单一超时预算、独立代理审批路由表（`delegated_prompts` 与父会话 `c.prompts`/`waiting`/`dismissPrompts`/`interruptRequested` 彻底隔离，Windows WinRT Toast 与 Android `AlertNotice` 均屏蔽代理审批快捷按钮）、不可信外部内容信封封装与跨工具 `AgentTree` 投影。
-  - 六向与五场景回放覆盖：`TestPeerLedgerSplitPersistErrorIdempotencyAndTwoPhaseAck`、`TestDeliverPeerWaitingGuardAndAutoDrainAfterPrompt`、`TestDeliverPeerConfirmationUnverifiedAndSendFailure`、`TestHandoverPersistsCoreHeldPeersAndRecovers`、`TestSixWayMatrixOutOfOrderCorrelationAndNotifyWhenIdle`、`TestDelegationScenario1`～`5`、`TestDelegationSixDirectionsEndToEnd`（全部 6 个方向均在 `-race` 下通过）。
+  - 六向与五场景回放覆盖：`TestPeerLedgerSplitPersistErrorIdempotencyAndTwoPhaseAck`、`TestDeliverPeerWaitingGuardAndAutoDrainAfterPrompt`、`TestDeliverPeerConfirmationUnverifiedAndSendFailure`、`TestHandoverPersistsCoreHeldPeersAndRecovers`、`TestSixWayMatrixOutOfOrderCorrelationAndNotifyWhenIdle`、`TestDelegationScenario1`～`5`、`TestDelegationSixDirectionsEndToEnd`、`TestDelegationSecurityAndLifecycleHardening`、`TestPeerLedgerScopingRequeueMigrationAndRollback`（全部 6 个方向在 `-race` 下通过；真实模型端到端六向运行与 `codex-plugin-cc` / `claude mcp serve` 对照已登记至 `TODO.md`「先核实」待有额度时补录原始事件与用量）。

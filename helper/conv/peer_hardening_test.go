@@ -151,8 +151,11 @@ func TestDeliverPeerWaitingGuardAndAutoDrainAfterPrompt(t *testing.T) {
 	if len(userLines) != sentBefore+1 {
 		t.Fatalf("退出 waiting 态后应自动补投 1 条消息，实际 %d", len(userLines)-sentBefore)
 	}
-	// 用 c.Call 同步等待 drainQueuedPeers 里的 AckPending 写盘完成
-	_, _ = c.Call(func() (any, error) { return nil, nil })
+	// 等待异步 InputAck 完成后 AckPending 清空队列
+	deadline = time.Now().Add(2 * time.Second)
+	for len(LoadPeerLedger(ledgerPath).PeekPending(targetSid)) != 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
 	if pending := LoadPeerLedger(ledgerPath).PeekPending(targetSid); len(pending) != 0 {
 		t.Fatalf("补投后应 Ack 清空投递队列，残留: %+v", pending)
 	}
@@ -378,7 +381,7 @@ func TestSixWayMatrixOutOfOrderCorrelationAndNotifyWhenIdle(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	var notified bool
 	for time.Now().Before(deadline) {
-		if e, ok := m.deps.Store.PeerLedger.LookupByIdempotency("idle-notify:watch-1:claude-1"); ok && strings.TrimSpace(e.MsgID) != "" {
+		if e, ok := m.deps.Store.PeerLedger.LookupByIdempotency("agy-2", "claude-1", "idle-notify:watch-1:claude-1"); ok && strings.TrimSpace(e.MsgID) != "" {
 			notified = true
 			break
 		}
@@ -386,5 +389,88 @@ func TestSixWayMatrixOutOfOrderCorrelationAndNotifyWhenIdle(t *testing.T) {
 	}
 	if !notified {
 		t.Fatal("目标进入空闲后应触发一次性 notify_when_idle 通知回源会话")
+	}
+}
+
+// TestPeerLedgerScopingRequeueMigrationAndRollback 验证审查加固项：
+// 1. 幂等键按 (FromSession, ToSession, IdempotencyKey) 隔离，不同会话对互不串单；
+// 2. RequeuePending 在交班/退出重排时绕过 byIdem，不会把带 IdempotencyKey 的消息吞掉；
+// 3. 旧版主文件 legacyPending 加载时合并并落盘到 .queue.json，清空后不再复活；
+// 4. 写盘失败时内存状态完整回滚，不留脏索引。
+func TestPeerLedgerScopingRequeueMigrationAndRollback(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "peer.json")
+	l := LoadPeerLedger(path)
+
+	// 1. 不同 (from, to) 对使用相同 IdempotencyKey 互不冲突
+	if err := l.Record(PeerLedgerEntry{MsgID: "m-ab", FromSession: "a", ToSession: "b", IdempotencyKey: "k1", Status: PeerStatusDelivered}); err != nil {
+		t.Fatalf("record a->b 失败: %v", err)
+	}
+	if err := l.Record(PeerLedgerEntry{MsgID: "m-cd", FromSession: "c", ToSession: "d", IdempotencyKey: "k1", Status: PeerStatusDelivered}); err != nil {
+		t.Fatalf("record c->d 不应与 a->b 串单: %v", err)
+	}
+	if e, ok := l.LookupByIdempotency("a", "b", "k1"); !ok || e.MsgID != "m-ab" {
+		t.Fatalf("a->b 查回异常: ok=%v e=%+v", ok, e)
+	}
+	if e, ok := l.LookupByIdempotency("c", "d", "k1"); !ok || e.MsgID != "m-cd" {
+		t.Fatalf("c->d 查回异常: ok=%v e=%+v", ok, e)
+	}
+
+	// 2. RequeuePending 必须允许已记录 IdempotencyKey 的消息重新入队（交班/退出重排不丢单）
+	if err := l.RequeuePending("b", QueuedPeerMessage{
+		MsgID:          "m-ab",
+		IdempotencyKey: "k1",
+		From:           sessionproto.PeerMeta{MsgID: "m-ab", Session: "a"},
+		Text:           "交班重排消息",
+	}); err != nil {
+		t.Fatalf("RequeuePending 失败: %v", err)
+	}
+	if pending := l.PeekPending("b"); len(pending) != 1 || pending[0].MsgID != "m-ab" {
+		t.Fatalf("RequeuePending 后队列应有 m-ab，实际=%+v", pending)
+	}
+	// 同一 MsgID 重复 RequeuePending 仍幂等不重复追加
+	if err := l.RequeuePending("b", QueuedPeerMessage{
+		MsgID:          "m-ab",
+		IdempotencyKey: "k1",
+		From:           sessionproto.PeerMeta{MsgID: "m-ab", Session: "a"},
+		Text:           "交班重排消息",
+	}); err != nil {
+		t.Fatalf("重复 RequeuePending 失败: %v", err)
+	}
+	if pending := l.PeekPending("b"); len(pending) != 1 {
+		t.Fatalf("重复 RequeuePending 不应重复入队，实际=%d", len(pending))
+	}
+
+	// 3. 旧版 pending 迁移：写入旧格式 peer-legacy.json，加载后 AckPending 再重载不再复活
+	legacyPath := filepath.Join(dir, "peer-legacy.json")
+	legacyJSON := `{"entries":[],"pending":{"s-leg":[{"msg_id":"leg-1","from":{"msg_id":"leg-1","session":"s-src"},"text":"旧队列消息"}]}}`
+	if err := os.WriteFile(legacyPath, []byte(legacyJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lLegacy := LoadPeerLedger(legacyPath)
+	if p := lLegacy.PeekPending("s-leg"); len(p) != 1 || p[0].MsgID != "leg-1" {
+		t.Fatalf("旧格式 pending 应被加载迁移，实际=%+v", p)
+	}
+	if err := lLegacy.AckPending("s-leg", "leg-1"); err != nil {
+		t.Fatalf("AckPending 失败: %v", err)
+	}
+	if p := LoadPeerLedger(legacyPath).PeekPending("s-leg"); len(p) != 0 {
+		t.Fatalf("AckPending 后重载不应复活旧 pending，实际=%+v", p)
+	}
+
+	// 4. 写盘失败必须回滚内存状态
+	blocker := filepath.Join(dir, "blocker")
+	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bad := LoadPeerLedger(filepath.Join(blocker, "peer.json"))
+	if err := bad.Record(PeerLedgerEntry{MsgID: "m-fail", FromSession: "a", ToSession: "b", IdempotencyKey: "k-fail"}); err == nil {
+		t.Fatal("不可写路径 Record 应报错")
+	}
+	if _, ok := bad.Lookup("m-fail"); ok {
+		t.Fatal("写盘失败后 Lookup 不应看到脏记录")
+	}
+	if _, ok := bad.LookupByIdempotency("a", "b", "k-fail"); ok {
+		t.Fatal("写盘失败后 byIdem 不应残留脏索引")
 	}
 }

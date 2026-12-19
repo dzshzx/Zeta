@@ -289,6 +289,10 @@ func (b *bridge) handlePromptResponse(reqID string, resp json.RawMessage) {
 	}
 	_ = json.Unmarshal(resp, &perm)
 	setMode, hasAllowAlways := bridgekit.ParseUpdatedPermissions(perm.UpdatedPermissions)
+	if b.readOnly.Load() {
+		setMode = ""
+		hasAllowAlways = false
+	}
 	if setMode != "" {
 		if mode, ok := harnessdef.NormalizeCodexMode(setMode); ok {
 			b.userMode = mode
@@ -402,18 +406,17 @@ func isElicitationDenied(p mcpElicitationParams, denied []string) bool {
 		return true
 	}
 	srv := strings.TrimSpace(p.ServerName)
-	if srv == "" {
-		return false
-	}
-	mcpPrefix := "mcp__" + srv
-	if isToolDenied(mcpPrefix, denied) {
-		return true
-	}
 	tool := strings.TrimSpace(p.Meta.ToolName)
-	if tool == "" {
-		return false
+	if srv != "" {
+		mcpPrefix := "mcp__" + srv
+		if isToolDenied(mcpPrefix, denied) {
+			return true
+		}
+		if tool != "" && isToolDenied(mcpPrefix+"__"+tool, denied) {
+			return true
+		}
 	}
-	return isToolDenied(mcpPrefix+"__"+tool, denied) || isToolDenied(tool, denied)
+	return tool != "" && isToolDenied(tool, denied)
 }
 
 func isToolDenied(toolName string, denied []string) bool {

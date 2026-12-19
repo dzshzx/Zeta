@@ -13,7 +13,7 @@ func (m *Manager) ResolveClaudePeer(pid int, procStart, from string) (sessionID,
 	holders := m.scanClaude(ScanOptions{})
 	if pid > 0 {
 		for _, h := range holders {
-			if h.PID != pid {
+			if h.Delegated || h.PID != pid {
 				continue
 			}
 			if wantStart != "" && h.Start != wantStart {
@@ -24,6 +24,9 @@ func (m *Manager) ResolveClaudePeer(pid int, procStart, from string) (sessionID,
 	}
 	if sock != "" {
 		for _, h := range holders {
+			if h.Delegated {
+				continue
+			}
 			if h.MessagingSocket != "" && h.MessagingSocket == sock {
 				return h.Session, strings.TrimSpace(h.Name)
 			}

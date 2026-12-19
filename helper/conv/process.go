@@ -455,7 +455,12 @@ func (c *Conversation) closeProcess(end bool) {
 	} else {
 		p.link.Leave()
 	}
+	c.exitingProcess = true
 	c.endTurnState()
+	c.exitingProcess = false
+	if end && c.delegatedTaskID != "" && c.deps.Coord.DelegatedExited != nil {
+		c.deps.Coord.DelegatedExited(c.delegatedTaskID, c.delegatedRound, c.delegatedGeneration, "delegated child process stopped")
+	}
 }
 
 // endTurnState：进程没了，这一轮也就结束了。排队的消息放回输入框，后台任务跟着没了，等着的请求作废。
@@ -475,6 +480,7 @@ func (c *Conversation) endTurnState() {
 	c.status = locales.Msg{}
 	c.requeueHeldPeersOnExit()
 	c.prompts = nil
+	c.syncDelegatedPrompts()
 	clear(c.shellCommands)
 	clear(c.contextNotes)
 	c.shellInput = ""
@@ -509,7 +515,9 @@ func (c *Conversation) onExit(p *process, e host.Exit) {
 	}
 	wasBusy, ultracodeOn := c.busy, c.ultracode.on
 	c.recallAllUnopened()
+	c.exitingProcess = true
 	c.endTurnState()
+	c.exitingProcess = false
 	if c.delegatedTaskID != "" && c.deps.Coord.DelegatedExited != nil {
 		c.deps.Coord.DelegatedExited(c.delegatedTaskID, c.delegatedRound, c.delegatedGeneration, e.Stderr)
 	}
@@ -558,7 +566,9 @@ func (c *Conversation) handedAway(released bool) {
 			c.recallOrRequeueOutgoing(m, true)
 		}
 	}
+	c.exitingProcess = true
 	c.endTurnState()
+	c.exitingProcess = false
 	if !released && ultracode.picked != nil {
 		// 没起成进程，用户选的还没用上：留着，接管后起进程时下发
 		c.ultracode = ultracode

@@ -1,10 +1,13 @@
 package peerhub
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 )
+
+const maxGitMetaBytes = 4096
 
 type peerScope struct {
 	Host string `json:"host,omitempty"`
@@ -40,9 +43,10 @@ func findGitDir(start string) (repoRoot, gitDir string) {
 			if info.IsDir() {
 				return cur, dotGit
 			}
-			// worktree / submodule: .git 文件内为 "gitdir: <path>"
-			if raw, rerr := os.ReadFile(dotGit); rerr == nil {
-				line := strings.TrimSpace(string(raw))
+			// worktree / submodule: .git 文件首行为 "gitdir: <path>"
+			if raw, rerr := readLimitedFile(dotGit, maxGitMetaBytes); rerr == nil {
+				firstLine, _, _ := strings.Cut(string(raw), "\n")
+				line := strings.TrimSpace(firstLine)
 				if after, ok := strings.CutPrefix(line, "gitdir:"); ok {
 					target := strings.TrimSpace(after)
 					if !filepath.IsAbs(target) {
@@ -61,15 +65,25 @@ func findGitDir(start string) (repoRoot, gitDir string) {
 	}
 }
 
+func readLimitedFile(path string, limit int64) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(io.LimitReader(f, limit))
+}
+
 func readGitBranch(gitDir string) string {
 	if gitDir == "" {
 		return ""
 	}
-	raw, err := os.ReadFile(filepath.Join(gitDir, "HEAD"))
+	raw, err := readLimitedFile(filepath.Join(gitDir, "HEAD"), maxGitMetaBytes)
 	if err != nil {
 		return ""
 	}
-	line := strings.TrimSpace(string(raw))
+	firstLine, _, _ := strings.Cut(string(raw), "\n")
+	line := strings.TrimSpace(firstLine)
 	if ref, ok := strings.CutPrefix(line, "ref:"); ok {
 		ref = strings.TrimSpace(ref)
 		if branch, ok := strings.CutPrefix(ref, "refs/heads/"); ok {
@@ -77,8 +91,8 @@ func readGitBranch(gitDir string) string {
 		}
 		return ref
 	}
-	if len(line) >= 7 {
-		return line[:7]
+	if runes := []rune(line); len(runes) >= 7 {
+		return string(runes[:7])
 	}
 	return line
 }

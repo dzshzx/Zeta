@@ -31,6 +31,13 @@ func (c *Conversation) activeBackgroundCount() int {
 	for _, id := range treeActive {
 		activeAgents[id] = true
 	}
+	if c.agentTree.snap != nil && c.proc != nil {
+		for _, n := range c.agentTree.snap.Nodes {
+			if n.Delegated && n.Status == sessionproto.AgentNodeWaiting && !n.Killed {
+				activeAgents[n.ID] = true
+			}
+		}
+	}
 	for _, id := range c.swarm.workingAgentIDs() {
 		activeAgents[id] = true
 	}
@@ -145,21 +152,9 @@ func (m *Manager) activityChanged(c *Conversation, session string, a Activity) {
 	if len(toFire) > 0 {
 		m.fireIdleWatches(toFire)
 	}
-	// Codex 嵌套 collabAgentToolCall 子线程排水完毕且主轮空闲时，在对话自身 goroutine 内核验并触发延迟终态结算
+	// Codex 嵌套 collabAgentToolCall 子线程排水完毕且主轮空闲时，异步核验并触发延迟终态结算（避免 c.loop 内反向阻塞 c.do）
 	if c != nil && a.State == "idle" && a.Tasks == 0 {
-		c.do(func() {
-			if c.delegatedTaskID == "" || c.busy || c.activeBackgroundCount() > 0 {
-				return
-			}
-			taskID, round, gen := c.delegatedTaskID, c.delegatedRound, c.delegatedGeneration
-			m.delegMu.Lock()
-			ad := m.activeDelegations[taskID]
-			needDrain := ad != nil && !ad.settled && ad.round == round && ad.generation == gen
-			m.delegMu.Unlock()
-			if needDrain {
-				m.onDelegatedChildBackgroundDrained(c, taskID, round, gen)
-			}
-		})
+		go m.checkDelegatedBackgroundDrain(c)
 	}
 }
 

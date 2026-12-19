@@ -227,6 +227,10 @@ func (c *Conversation) handle(p *process, e event, lf host.LifecycleFrame, line 
 			it.ForkAnchor = ""
 		}
 		c.setSession(lf.SessionID)
+		if len(c.delegatedPrompts) > 0 {
+			c.delegatedPrompts = nil
+			c.changedUrgent()
+		}
 		c.sendPeerDeliveryConfig(p)
 		c.hookContextCleared(p)
 		c.livePlan = livePlanState{}
@@ -1087,8 +1091,10 @@ func (c *Conversation) turnFinished(outcome string) {
 		}
 		c.send(client, msg)
 	}
-	if c.delegatedTaskID != "" && c.deps.Coord.DelegatedTurnFinished != nil {
-		c.deps.Coord.DelegatedTurnFinished(c, c.delegatedTaskID, c.delegatedRound, c.delegatedGeneration, outcome, c.delegatedLastAnswerText(), c.usageView().Total.Total())
+	if c.delegatedTaskID != "" && !c.exitingProcess && c.deps.Coord.DelegatedTurnFinished != nil {
+		round := cmp.Or(c.delegatedTurnRound, c.delegatedRound)
+		gen := cmp.Or(c.delegatedTurnGen, c.delegatedGeneration)
+		c.deps.Coord.DelegatedTurnFinished(c, c.delegatedTaskID, round, gen, outcome, c.delegatedLastAnswerText(), c.usageView().Total.Total())
 	}
 }
 
@@ -1186,7 +1192,9 @@ func (c *Conversation) setSession(id string) {
 	c.session = id
 	if before != "" {
 		c.allowPeerAlways = false
-		c.deps.Store.PeerLedger.ClearAlwaysDeliver(before)
+		if err := c.deps.Store.PeerLedger.ClearAlwaysDeliver(before); err != nil {
+			c.surfaceLedgerError(err)
+		}
 	}
 	c.inFlight = slices.DeleteFunc(c.inFlight, func(m *outgoing) bool { return m.phase == started })
 	if c.effort != "" {
