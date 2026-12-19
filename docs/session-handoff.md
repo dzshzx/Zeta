@@ -26,7 +26,7 @@ agy 1.6.0 起，`agy --server` 终端和 `agy agentview` 打开的对话都由�
 
 在 Zeta 续过的对话，再用 `agy --server` 或 Agent View 打开前，先运行 `agy server restart`：正在跑的共享 server 会一直用内存里的旧上下文，看不到 Zeta 续的内容（agy 1.6.0 实测）。
 
-切换 Antigravity 账号时，Zeta 会重启正在运行的共享 server，让它改用新登录；它还有对话在回答时不能切换。实测依据见 [任务记录](task/archive/26-12-18-agy-160-shared-server.md)。
+切换 Antigravity 账号时，Zeta 会重启正在运行的共享 server，让它改用新登录；它还有对话在回答时不能切换（agy 1.6.0 / 1.6.1 实测）。
 
 ## Codex 的后台服务
 
