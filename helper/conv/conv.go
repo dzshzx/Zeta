@@ -114,6 +114,7 @@ type Conversation struct {
 	delegatedTurnGen       int
 	delegatedProfile       *delegatedLaunchProfile
 	exitingProcess         bool                      // closeProcess/onExit/handedAway 清理期间避免 turnFinished(interrupted) 与 DelegatedExited 竞态
+	closing                bool                      // sweep 判定 releasable 为真后置位，阻止回收空窗期内被复接拉起新进程
 	leaseCount             int                       // 核心租约计数：>0 时不被 sweep 闲置回收
 	claudeHeldPeers        map[string]claudeHeldPeer // Claude 原生 peer_message_hold 待决项（键为 requestID）
 	coreHeldPeers          map[string]*coreHeldPeer
@@ -465,7 +466,12 @@ func (c *Conversation) Call(f func() (any, error)) (any, error) {
 	case r := <-done:
 		return r.v, r.err
 	case <-c.quit:
-		return nil, errClosed
+		select {
+		case r := <-done:
+			return r.v, r.err
+		default:
+			return nil, errClosed
+		}
 	}
 }
 

@@ -778,6 +778,7 @@ func (c *Conversation) releasable(now time.Time) bool {
 		return false
 	}
 	c.closeProcess(false)
+	c.closing = true
 	return true
 }
 
@@ -807,8 +808,9 @@ func (m *Manager) sessionChanged(c *Conversation, before, after string) {
 	}
 	m.mu.Unlock()
 	if c != nil && c.delegatedTaskID != "" && strings.TrimSpace(after) != "" {
+		round, gen := c.delegatedRound, c.delegatedGeneration
 		_, _ = m.delegationsStore().Update(c.delegatedTaskID, func(t *DelegationTask) error {
-			if t.ChildSession == after {
+			if (round > 0 && (t.CurrentRound != round || t.Generation != gen)) || t.ChildSession == after {
 				return nil
 			}
 			t.ChildSession = after
