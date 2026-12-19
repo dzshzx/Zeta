@@ -15,7 +15,7 @@ func TestTasks(t *testing.T) {
 		l.Connect()
 		l.OnCall(func(call hubtest.Call) (json.RawMessage, error) {
 			if call.Method == "conv.open" {
-				for _, line := range hubtest.Recorded("open", call.Conv()) {
+				for _, line := range hubtest.RecordedOpen("open", call) {
 					l.Push(line)
 				}
 			}
@@ -85,7 +85,7 @@ func TestWatchedExtrasPushViaWatchedRevDelta(t *testing.T) {
 		l.Connect()
 		l.OnCall(func(call hubtest.Call) (json.RawMessage, error) {
 			if call.Method == "conv.open" {
-				for _, line := range hubtest.Recorded("open", call.Conv()) {
+				for _, line := range hubtest.RecordedOpen("open", call) {
 					l.Push(line)
 				}
 			}

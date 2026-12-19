@@ -51,7 +51,7 @@ func newSettingsFixture(t *testing.T) *settingsFixture {
 		l.Connect()
 		l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
 			if c.Method == "conv.open" {
-				for _, line := range hubtest.Recorded("open", c.Conv()) {
+				for _, line := range hubtest.RecordedOpen("open", c) {
 					l.Push(line)
 				}
 				return nil, nil

@@ -447,13 +447,18 @@ func callSyncHint(v any) *coreapi.SyncHint {
 var itemsSyncUnchangedRaw = json.RawMessage(`"unchanged"`)
 
 // OpenRecorded 按真实核心的 conv.open 协议回放录音：接着旧会话打开时推冷客户端首次打开已有会话录的 history（含完整历史），
-// 新对话推 open；并按本次请求回显 conv、session、slot 与 fence，携带匹配 sync 游标时返回 items_sync:"unchanged" 并跳过 conv.items。
+// 新对话推 open；回显与条件同步语义见 RecordedOpen。
 func OpenRecorded(c Call) []string {
-	sid := c.Str("session")
-	name := "open"
-	if sid != "" {
-		name = "history"
+	if c.Str("session") != "" {
+		return RecordedOpen("history", c)
 	}
+	return RecordedOpen("open", c)
+}
+
+// RecordedOpen 按真实核心的 conv.open 协议回放指定录音（如 "open" 或 "history"），
+// 回显本次请求的 conv、session、slot 与 fence，携带匹配 sync 游标时返回 items_sync:"unchanged" 并跳过 conv.items。
+func RecordedOpen(name string, c Call) []string {
+	sid := c.Str("session")
 	bundle := parsedRecorded(name)
 	hint := callSyncHint(c.Params["sync"])
 	unchanged := hint != nil && hint.Epoch != "" && bundle.epoch != "" &&

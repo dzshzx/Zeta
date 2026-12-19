@@ -32,7 +32,7 @@ func modelsFixture(t *testing.T, prepared func(conv string) string) (*chatFixtur
 		methods = append(methods, c.Method)
 		switch c.Method {
 		case "conv.open":
-			pushAll(f.link(), hubtest.Recorded("open", c.Conv()))
+			pushAll(f.link(), hubtest.RecordedOpen("open", c))
 		case "conv.prepare":
 			f.link().Push(prepared(c.Conv()))
 		}
@@ -450,7 +450,7 @@ func TestModelSourceProbeDeduplicatesAndUpdatesHarness(t *testing.T) {
 		case "config.models.read":
 			return json.RawMessage(`{"relay":"","model":"","models":[]}`), nil
 		case "conv.open":
-			pushAll(d.Chat(xID), hubtest.Recorded("open", c.Conv()))
+			pushAll(d.Chat(xID), hubtest.RecordedOpen("open", c))
 		case "conv.prepare":
 			prepareCalls.Add(1)
 			<-prepareGate
