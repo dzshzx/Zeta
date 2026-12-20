@@ -366,9 +366,10 @@ private fun ChatRow(
                         else item.copy(steps = item.steps.filterNot { it.id in hidden })
                     }
                 if (visible.steps.isNotEmpty()) {
-                    val live =
-                        remember(conversation, isLastShown) {
-                            { isLastShown && conversation.busy }
+                    val live: () -> Boolean =
+                        if (isLastShown) remember(conversation) { { conversation.busy } }
+                        else {
+                            { false }
                         }
                     WorkGroup(
                         visible,

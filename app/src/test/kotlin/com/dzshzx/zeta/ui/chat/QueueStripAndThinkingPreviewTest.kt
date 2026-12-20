@@ -370,11 +370,17 @@ class QueueStripAndThinkingPreviewTest : ComposeUiTest() {
 
     @Test
     fun liveWorkGroupWithRunningThinkingDefaultsToCollapsedAndShowsTailWhenExpanded() {
+        val headMarker = "RunningThinkingHeadMarker_11b"
         val tailMarker = "RunningThinkingTailMarker_42a"
+        val text = buildString {
+            append("首行思考：$headMarker\n")
+            repeat(22) { i -> append("中间思考第 $i 行：核对运行中思考尾窗裁切行为。\n") }
+            append("末尾思考：$tailMarker")
+        }
         val step =
             ThinkingStep(
                 id = "th-live-tail",
-                text = "第一行思考\n第二行思考：$tailMarker",
+                text = text,
                 running = true,
                 seconds = null,
                 preview = "正在检查运行中思考尾窗",
@@ -399,6 +405,7 @@ class QueueStripAndThinkingPreviewTest : ComposeUiTest() {
             runCatching { compose.onNodeWithText(tailMarker, substring = true).assertExists() }
                 .isSuccess
         }
+        compose.onNodeWithText(headMarker, substring = true).assertDoesNotExist()
     }
 
     @Test

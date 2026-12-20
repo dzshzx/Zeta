@@ -196,8 +196,8 @@ internal class WorkFolds(initial: List<String> = emptyList()) {
 
     fun set(key: String, value: Boolean) {
         if (value) {
-            val map = open ?: mutableStateMapOf<String, Boolean>().also { open = it }
-            map[key] = true
+            val map = open
+            if (map != null) map[key] = true else open = mutableStateMapOf(key to true)
         } else {
             open?.remove(key)
         }
