@@ -461,11 +461,14 @@ private fun HunkList(
                 HunkText(hunk.lines, numbered, numberWidth, palette)
             }
             if (preview.omitted > 0) {
+                val clickLabel =
+                    if (LocalFilePreviewHost.current != null) Strings.chatViewFullDiff()
+                    else Strings.chatExpand()
                 HunkGap(
                     palette,
                     modifier =
                         Modifier.clickable(
-                            onClickLabel = Strings.chatViewFullDiff(),
+                            onClickLabel = clickLabel,
                             onClick = onShowAll,
                         ),
                 )
