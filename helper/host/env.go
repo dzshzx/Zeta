@@ -69,6 +69,15 @@ func HostDir(home, name, key string) string {
 	return filepath.Join(HostsDir(home, name), key)
 }
 
+// HostDirFromMark 解析 ZETA_HOST 标记（<pkg>/<key>），校验包名前缀与 key 合法性并返回对应托管目录路径。
+func HostDirFromMark(home, mark string) (string, bool) {
+	pkg, key, ok := strings.Cut(mark, "/")
+	if !ok || !strings.HasPrefix(pkg, "zeta") || !validKey(key) {
+		return "", false
+	}
+	return HostDir(home, pkg, key), true
+}
+
 func validKey(key string) bool {
 	return key != "" && !strings.HasPrefix(key, ".") && !strings.ContainsAny(key, "/\\")
 }

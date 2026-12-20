@@ -9,6 +9,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/codexstore"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
@@ -318,10 +319,11 @@ func wantHostedHarness(harness, dir string, seenAgy, seenCodex map[string]bool) 
 func (m *Manager) hostedHarnessStatus(hp HostedProcess) string {
 	switch hp.Harness {
 	case sessionproto.HarnessAgy:
-		if hp.Dir != "" && m.cfg.Host != nil && m.cfg.Host.IsBusy(hp.Dir) {
+		status := m.agyStatus(m.cfg.AgyDir, hp.Session)
+		if status != sessionproto.StatusBusy && hp.Dir != "" && m.cfg.Host != nil && m.cfg.Host.IsBusy(hp.Dir) {
 			return sessionproto.StatusBusy
 		}
-		return m.agyStatus(m.cfg.AgyDir, hp.Session)
+		return status
 	case sessionproto.HarnessCodex:
 		return m.hostedCodexStatus(hp.Dir, true)
 	default:
@@ -364,11 +366,7 @@ func (m *Manager) markedHostDir(pid int) (string, bool) {
 }
 
 func (m *Manager) hostDirFromMark(mark string) (string, bool) {
-	pkg, key, ok := strings.Cut(mark, "/")
-	if !ok || !strings.HasPrefix(pkg, "zeta") || key == "" || key[0] == '.' || strings.Contains(key, "/") {
-		return "", false
-	}
-	return filepath.Join(m.cfg.Home, ".cache", pkg, "hosts", key), true
+	return host.HostDirFromMark(m.cfg.Home, mark)
 }
 
 // hostsCodex 报告 pid（调用方已确认为 Codex app-server）是不是 Zeta 托管的 Codex 进程：

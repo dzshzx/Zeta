@@ -38,6 +38,7 @@ type bgTask struct {
 	id          string
 	taskType    bridgeproto.TaskType
 	description string
+	tool        *trackedTool
 }
 
 const maxTaskOutputBytes = tasks.MaxOutputBytes
@@ -313,6 +314,18 @@ func (b *bridge) onTextDelta(raw json.RawMessage, kind string) {
 	ts.WriteDelta(kind, p.Delta)
 }
 
+func (b *bridge) lookupTool(ts *turnStream, id string) *trackedTool {
+	if ts != nil {
+		if tr := ts.tools[id]; tr != nil {
+			return tr
+		}
+	}
+	if t := b.activeTasks[id]; t != nil && t.tool != nil {
+		return t.tool
+	}
+	return nil
+}
+
 func (b *bridge) onToolOutputDelta(raw json.RawMessage) {
 	var p struct {
 		TurnID string `json:"turnId"`
@@ -322,14 +335,7 @@ func (b *bridge) onToolOutputDelta(raw json.RawMessage) {
 	if json.Unmarshal(raw, &p) != nil || p.ItemID == "" || p.Delta == "" {
 		return
 	}
-	var tr *trackedTool
-	if ts := b.streamFor(p.TurnID); ts != nil {
-		tr = ts.tools[p.ItemID]
-	}
-	if tr == nil {
-		tr = b.bgCommands[p.ItemID]
-	}
-	if tr != nil {
+	if tr := b.lookupTool(b.streamFor(p.TurnID), p.ItemID); tr != nil {
 		tr.outputBuf.WriteString(p.Delta)
 		tr.totalBytes += int64(len(p.Delta))
 		b.emitBus(bridgeproto.Header{}, bridgeproto.ToolUpdateBody{
@@ -441,27 +447,7 @@ func (b *bridge) onItemCompleted(raw json.RawMessage) {
 	if ts == nil {
 		if it.Type == "commandExecution" {
 			for _, s := range it.Steps() {
-				tr := b.bgCommands[s.ID]
-				delete(b.bgCommands, s.ID)
-				if tr != nil && s.Result == "" {
-					s.Result = tr.outputBuf.String()
-				}
-				var terms []bridgeproto.ToolTerminalBlock
-				if tr != nil && tr.totalBytes > 0 {
-					var exitCode *int
-					if s.ExitCode != nil {
-						v := *s.ExitCode
-						exitCode = &v
-					}
-					terms = []bridgeproto.ToolTerminalBlock{{
-						TerminalID: s.ID,
-						Output:     tr.outputBuf.String(),
-						Running:    false,
-						ExitCode:   exitCode,
-					}}
-				}
-				b.emitStepResult(s, "", terms)
-				b.finishBackgroundCommand(s.ID, it.Status, s.IsErr)
+				b.emitCompletedStep(it, s, b.lookupTool(nil, s.ID), "")
 			}
 		}
 		return
@@ -539,9 +525,6 @@ func (b *bridge) finishStep(ts *turnStream, it codexitem.Item, s codexitem.Step)
 		return
 	}
 	tr.done = true
-	if s.Result == "" {
-		s.Result = tr.outputBuf.String()
-	}
 	agentID := ""
 	switch {
 	case it.Type == "collabAgentToolCall" && !s.IsErr:
@@ -550,8 +533,19 @@ func (b *bridge) finishStep(ts *turnStream, it codexitem.Item, s codexitem.Step)
 		agentID = it.AgentThreadID
 		b.trackSubagentStarted(it.ID, agentID, it.AgentName())
 	}
+	b.emitCompletedStep(it, s, tr, agentID)
+	ts.AdvanceMsg()
+	if !ts.hasRunningTool() {
+		ts.timing.MarkRequestStart(b.Now().UnixMilli())
+	}
+}
+
+func (b *bridge) emitCompletedStep(it codexitem.Item, s codexitem.Step, tr *trackedTool, agentID string) {
+	if tr != nil && s.Result == "" {
+		s.Result = tr.outputBuf.String()
+	}
 	var terms []bridgeproto.ToolTerminalBlock
-	if tr.totalBytes > 0 {
+	if tr != nil && tr.totalBytes > 0 {
 		var exitCode *int
 		if s.ExitCode != nil {
 			v := *s.ExitCode
@@ -566,12 +560,7 @@ func (b *bridge) finishStep(ts *turnStream, it codexitem.Item, s codexitem.Step)
 	}
 	b.emitStepResult(s, agentID, terms)
 	if it.Type == "commandExecution" {
-		delete(b.bgCommands, s.ID)
 		b.finishBackgroundCommand(s.ID, it.Status, s.IsErr)
-	}
-	ts.AdvanceMsg()
-	if !ts.hasRunningTool() {
-		ts.timing.MarkRequestStart(b.Now().UnixMilli())
 	}
 }
 
@@ -682,21 +671,18 @@ func (b *bridge) promoteRunningCommandsLocked(ts *turnStream, turnID string) {
 	if b.activeTasks == nil {
 		b.activeTasks = map[string]*bgTask{}
 	}
-	if b.bgCommands == nil {
-		b.bgCommands = map[string]*trackedTool{}
-	}
 	var promoted []string
 	for _, id := range ids {
-		tr := ts.tools[id]
-		b.bgCommands[id] = tr
 		if _, exists := b.activeTasks[id]; exists {
 			continue
 		}
+		tr := ts.tools[id]
 		b.activeTasks[id] = &bgTask{
 			turnID:      turnID,
 			id:          id,
 			taskType:    bridgeproto.TaskTypeLocalBash,
 			description: tr.command,
+			tool:        tr,
 		}
 		promoted = append(promoted, id)
 	}

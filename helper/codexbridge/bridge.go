@@ -120,7 +120,6 @@ type bridge struct {
 	ids         bridgekit.IDSource
 	prompts     bridgekit.PromptStore[pendingPrompt]
 	activeTasks map[string]*bgTask
-	bgCommands  map[string]*trackedTool
 
 	activeTurn   *turnState
 	queue        bridgekit.PromptQueue[queuedPrompt]
@@ -821,13 +820,7 @@ func (b *bridge) controlGetTaskOutput(reqID, taskID string) {
 		b.replyControlError(reqID, "no running command with that task_id")
 		return
 	}
-	var tr *trackedTool
-	if b.curStream != nil {
-		tr = b.curStream.tools[taskID]
-	}
-	if tr == nil {
-		tr = b.bgCommands[taskID]
-	}
+	tr := b.lookupTool(b.curStream, taskID)
 	if tr == nil {
 		b.replyControlError(reqID, "no running command with that task_id")
 		return
@@ -1253,7 +1246,6 @@ func (b *bridge) runClearTurn(t *turnState) {
 }
 
 func (b *bridge) stopAllActiveTasks() {
-	clear(b.bgCommands)
 	if len(b.activeTasks) == 0 {
 		return
 	}

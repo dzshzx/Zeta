@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
@@ -137,9 +138,13 @@ func (b *bridge) finishOutOfTurnLocked(stopReason string) {
 	}
 	b.stopOutOfTurnTimerLocked()
 	ts.CloseOpenBlock()
-	b.deferPendingCommandsLocked(ts)
+	if stopReason != bridgeproto.StopReasonCancelled {
+		b.deferPendingCommandsLocked(ts)
+	}
 	b.curStream = nil
-	b.discoverBackgroundCommandsOnLoop()
+	if stopReason != bridgeproto.StopReasonCancelled {
+		b.discoverBackgroundCommandsOnLoop()
+	}
 	b.cancelPendingPrompts(stopReason == "cancelled")
 	durMs := max(int64(0), b.Now().Sub(ts.startedAt).Milliseconds())
 	b.emitPromptResultWithTiming(b.SessionID(), acpPromptResult{StopReason: stopReason, Usage: ts.turnUsage}, durMs, "", ts)

@@ -41,24 +41,30 @@ type subagentEnds struct {
 	bgEnded map[string]string
 }
 
+type bgTaskKind uint8
+
+const (
+	bgKindCommand bgTaskKind = iota
+	bgKindWorkflow
+	bgKindOneShotTimer
+)
+
 type endsScan struct {
-	stat            fsutil.FileStat
-	offset          int64
-	anchors         fsutil.FileAnchors
-	calls           []pendingEndCall // 最近一个 PLANNER_RESPONSE 里还没见到结果的调用队列
-	children        []string
-	bgTasks         []string
-	bgWorkflows     map[string]bool
-	bgOneShotTimers map[string]bool
-	ends            subagentEnds
+	stat     fsutil.FileStat
+	offset   int64
+	anchors  fsutil.FileAnchors
+	calls    []pendingEndCall // 最近一个 PLANNER_RESPONSE 里还没见到结果的调用队列
+	children []string
+	bgTasks  []string
+	bgKinds  map[string]bgTaskKind
+	ends     subagentEnds
 }
 
 type pendingEndCall struct {
-	id             string
-	kill           *killCall
-	command        string
-	isWorkflow     bool
-	isOneShotTimer bool
+	id      string
+	kill    *killCall
+	command string
+	kind    bgTaskKind
 }
 
 type killCall struct {
@@ -73,15 +79,24 @@ var endsCache struct {
 
 func (sc *endsScan) cloneForAppend() *endsScan {
 	return &endsScan{
-		stat:        sc.stat,
-		offset:      sc.offset,
-		anchors:     sc.anchors,
-		calls:       slices.Clone(sc.calls),
-		children:    slices.Clone(sc.children),
-		bgTasks:     slices.Clone(sc.bgTasks),
-		bgWorkflows: maps.Clone(sc.bgWorkflows),
-		ends:        sc.ends,
+		stat:     sc.stat,
+		offset:   sc.offset,
+		anchors:  sc.anchors,
+		calls:    slices.Clone(sc.calls),
+		children: slices.Clone(sc.children),
+		bgTasks:  slices.Clone(sc.bgTasks),
+		bgKinds:  maps.Clone(sc.bgKinds),
+		ends:     sc.ends,
 	}
+}
+
+func (sc *endsScan) hasOneShotTimers() bool {
+	for _, k := range sc.bgKinds {
+		if k == bgKindOneShotTimer {
+			return true
+		}
+	}
+	return false
 }
 
 func evictEndsCache(path string) {
@@ -165,7 +180,7 @@ var (
 	markBgCmdReceipt  = []byte(`Tool is running as a background task with task id:`)
 	markTaskFinished  = []byte(`finished with result:`)
 	markStopAllTasks  = []byte(stopAllSubagentsNotice)
-	markSchedule      = []byte("schedule")
+	markSchedule      = []byte(`"name":"schedule"`)
 	markSystemMessage = []byte(`"SYSTEM_MESSAGE"`)
 	markSender        = []byte("sender=")
 )
@@ -311,7 +326,7 @@ func (sc *endsScan) apply(line []byte) {
 	case bytes.Contains(line, markGeneric) && (len(sc.calls) > 0 || bytes.Contains(line, markAsyncReceipt) || bytes.Contains(line, markBgCmdReceipt)):
 		sc.applyGeneric(line)
 	case bytes.Contains(line, markErrored) || bytes.Contains(line, markTaskFinished) || bytes.Contains(line, markStopAllTasks) ||
-		(len(sc.bgOneShotTimers) > 0 && bytes.Contains(line, markSystemMessage) && bytes.Contains(line, markSender)):
+		(sc.hasOneShotTimers() && bytes.Contains(line, markSystemMessage) && bytes.Contains(line, markSender)):
 		var st rawStep
 		if json.Unmarshal(line, &st) == nil && st.Type == "SYSTEM_MESSAGE" {
 			sc.applySystemNotices(st)
@@ -329,14 +344,18 @@ func (sc *endsScan) applyPlanner(line []byte) {
 		if kc, ok := parseKillCall(tc); ok {
 			kp = &kc
 		}
-		call := pendingEndCall{id: tc.ID, kill: kp, isWorkflow: tc.Name == "run_workflow"}
-		if tc.Name == "schedule" {
+		kind := bgKindCommand
+		switch tc.Name {
+		case "run_workflow":
+			kind = bgKindWorkflow
+		case "schedule":
 			args := DecodeToolArgs(tc.Args)
 			cron, _ := args["CronExpression"].(string)
 			if args["DurationSeconds"] != nil && strings.TrimSpace(cron) == "" {
-				call.isOneShotTimer = true
+				kind = bgKindOneShotTimer
 			}
 		}
+		call := pendingEndCall{id: tc.ID, kill: kp, kind: kind}
 		if tc.Name == "manage_task" {
 			args := DecodeToolArgs(tc.Args)
 			if args["Action"] == "kill" {
@@ -353,7 +372,7 @@ func (sc *endsScan) applyGeneric(line []byte) {
 		return
 	}
 	out := st.genericOutput()
-	isWorkflow, isOneShotTimer := sc.consumeGenericCall(st, out)
+	kind := sc.consumeGenericCall(st, out)
 	if strings.Contains(out, "Created the following subagent:") {
 		if id := FindUUID(out); id != "" {
 			sc.children = append(sc.children, id)
@@ -363,21 +382,16 @@ func (sc *endsScan) applyGeneric(line []byte) {
 		if !slices.Contains(sc.bgTasks, id) {
 			sc.bgTasks = append(sc.bgTasks, id)
 		}
-		if isWorkflow {
-			if sc.bgWorkflows == nil {
-				sc.bgWorkflows = map[string]bool{}
-			}
-			sc.bgWorkflows[id] = true
-		} else {
-			delete(sc.bgWorkflows, id)
+		if kind == bgKindCommand && strings.Contains(out, "\nTask Description: Timer:") {
+			kind = bgKindOneShotTimer
 		}
-		if isOneShotTimer || strings.Contains(out, "\nTask Description: Timer:") {
-			if sc.bgOneShotTimers == nil {
-				sc.bgOneShotTimers = map[string]bool{}
+		if kind != bgKindCommand {
+			if sc.bgKinds == nil {
+				sc.bgKinds = map[string]bgTaskKind{}
 			}
-			sc.bgOneShotTimers[id] = true
+			sc.bgKinds[id] = kind
 		} else {
-			delete(sc.bgOneShotTimers, id)
+			delete(sc.bgKinds, id)
 		}
 		if sc.ends.bgEnded[id] != "" {
 			ended := maps.Clone(sc.ends.bgEnded)
@@ -391,23 +405,26 @@ func (sc *endsScan) applySystemNotices(st rawStep) {
 	if strings.Contains(st.Content, "encountered an error") {
 		sc.applyErrors(st)
 	}
-	if strings.Contains(st.Content, stopAllSubagentsNotice) && len(sc.bgTasks) > 0 {
-		ended := maps.Clone(sc.ends.bgEnded)
+	var ended map[string]string
+	ensureEnded := func() map[string]string {
 		if ended == nil {
-			ended = map[string]string{}
-		}
-		for _, id := range sc.bgTasks {
-			if ended[id] == "" {
-				ended[id] = "stopped"
+			ended = maps.Clone(sc.ends.bgEnded)
+			if ended == nil {
+				ended = map[string]string{}
 			}
 		}
-		sc.ends.bgEnded = ended
+		return ended
+	}
+	if strings.Contains(st.Content, stopAllSubagentsNotice) && len(sc.bgTasks) > 0 {
+		m := ensureEnded()
+		for _, id := range sc.bgTasks {
+			if m[id] == "" {
+				m[id] = "stopped"
+			}
+		}
 	}
 	if locs := bgTaskFinishedRe.FindAllStringSubmatchIndex(st.Content, -1); len(locs) > 0 {
-		ended := maps.Clone(sc.ends.bgEnded)
-		if ended == nil {
-			ended = map[string]string{}
-		}
+		m := ensureEnded()
 		for i, loc := range locs {
 			id := st.Content[loc[2]:loc[3]]
 			segStart := loc[1]
@@ -420,29 +437,33 @@ func (sc *endsScan) applySystemNotices(st rawStep) {
 				seg = seg[:next]
 			}
 			outcome := BgCommandExitStatus(seg)
-			if outcome == "" && sc.bgWorkflows[id] {
+			if outcome == "" && sc.bgKinds[id] == bgKindWorkflow {
 				outcome = workflowFinishedStatus(seg)
 			}
-			if outcome != "" && ended[id] != "stopped" {
-				ended[id] = outcome
+			if outcome != "" && m[id] != "stopped" {
+				m[id] = outcome
 			}
 		}
-		sc.ends.bgEnded = ended
 	}
-	if len(sc.bgOneShotTimers) > 0 && strings.Contains(st.Content, "sender=") {
-		for id := range sc.bgOneShotTimers {
-			if sc.ends.bgEnded[id] != "" {
+	if sc.hasOneShotTimers() && strings.Contains(st.Content, "sender=") {
+		for id, kind := range sc.bgKinds {
+			if kind != bgKindOneShotTimer {
+				continue
+			}
+			cur := sc.ends.bgEnded[id]
+			if ended != nil {
+				cur = ended[id]
+			}
+			if cur != "" {
 				continue
 			}
 			if hasSystemMessageSender(st.Content, id) {
-				ended := maps.Clone(sc.ends.bgEnded)
-				if ended == nil {
-					ended = map[string]string{}
-				}
-				ended[id] = "completed"
-				sc.ends.bgEnded = ended
+				ensureEnded()[id] = "completed"
 			}
 		}
+	}
+	if ended != nil {
+		sc.ends.bgEnded = ended
 	}
 }
 
@@ -473,9 +494,9 @@ func workflowFinishedStatus(seg string) string {
 	return "completed"
 }
 
-func (sc *endsScan) consumeGenericCall(st rawStep, out string) (isWorkflow, isOneShotTimer bool) {
+func (sc *endsScan) consumeGenericCall(st rawStep, out string) bgTaskKind {
 	if st.Source != "MODEL" || len(sc.calls) == 0 {
-		return false, false
+		return bgKindCommand
 	}
 	idx := 0
 	if st.ToolCallID != "" {
@@ -487,7 +508,7 @@ func (sc *endsScan) consumeGenericCall(st rawStep, out string) (isWorkflow, isOn
 			}
 		}
 		if idx < 0 {
-			return false, false
+			return bgKindCommand
 		}
 	}
 	call := sc.calls[idx]
@@ -503,7 +524,7 @@ func (sc *endsScan) consumeGenericCall(st rawStep, out string) (isWorkflow, isOn
 	if call.kill != nil && st.Status != "ERROR" && KillSucceeded(out) {
 		sc.applyKill(*call.kill)
 	}
-	return call.isWorkflow, call.isOneShotTimer
+	return call.kind
 }
 
 func (sc *endsScan) applyKill(kc killCall) {

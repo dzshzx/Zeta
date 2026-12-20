@@ -195,7 +195,10 @@ type bridge struct {
 	knownSubagents      map[string]knownSubagent
 	claimedSubagents    map[string]bool
 	unresolvedSubagents []*unresolvedSubagent
-	unresolvedCommands  []*unresolvedCommand
+	unresolvedCommands  map[string]*unresolvedCommand
+	bgDiscoverSID       string
+	bgDiscoverStat      fsutil.FileStat
+	hasBgDiscoverStat   bool
 	subagentTask        map[string]string
 	subagentLabels      map[string]string
 	asyncWatchRunning   bool

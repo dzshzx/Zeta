@@ -12,13 +12,16 @@ import (
 )
 
 type unresolvedCommand struct {
-	callID string
-	tr     *trackedTool
-	polls  int
+	tr    *trackedTool
+	polls int
 }
 
 func isBackgroundableTaskTool(name string) bool {
 	return name == "run_command" || name == "run_workflow" || name == "schedule"
+}
+
+func isPendingCommand(tr *trackedTool) bool {
+	return tr != nil && isBackgroundableTaskTool(tr.name) && !tr.done && tr.backgroundID == "" && len(tr.rawInput) > 0
 }
 
 func decodeRawToolArgs(raw json.RawMessage) map[string]any {
@@ -104,8 +107,7 @@ func (b *bridge) settleBackgroundCommand(callID string, tr *trackedTool, taskID 
 	b.registerActiveTask(&bgTask{
 		id:          taskID,
 		taskType:    "local_bash",
-		isWorkflow:  tr.name == "run_workflow",
-		isSchedule:  tr.name == "schedule",
+		noExitCode:  tr.name == "run_workflow" || tr.name == "schedule",
 		description: bgTaskDescription(tr.name, tr.rawInput),
 		async:       true,
 	}, callID, true)
@@ -137,7 +139,7 @@ func (b *bridge) applyManageTaskUpdate(tr *trackedTool, resText string) {
 			b.finishActiveTask(taskID, "stopped", "")
 		}
 	case "status":
-		if st, done := parseManageTaskStatus(resText, t.isWorkflow || t.isSchedule); done {
+		if st, done := parseManageTaskStatus(resText, t.noExitCode); done {
 			b.finishActiveTask(taskID, st, "")
 		}
 	}
@@ -202,22 +204,19 @@ func (b *bridge) deferPendingCommandsLocked(ts *turnStream) {
 	}
 	added := false
 	for id, tr := range ts.tools {
-		if !isBackgroundableTaskTool(tr.name) || tr.done || tr.backgroundID != "" || len(tr.rawInput) == 0 {
+		if !isPendingCommand(tr) {
 			continue
 		}
-		dup := false
-		for _, u := range b.unresolvedCommands {
-			if u.callID == id && u.tr == tr {
-				dup = true
-				break
-			}
+		if b.unresolvedCommands == nil {
+			b.unresolvedCommands = map[string]*unresolvedCommand{}
 		}
-		if !dup {
-			b.unresolvedCommands = append(b.unresolvedCommands, &unresolvedCommand{callID: id, tr: tr})
+		if prev := b.unresolvedCommands[id]; prev == nil || prev.tr != tr {
+			b.unresolvedCommands[id] = &unresolvedCommand{tr: tr}
 			added = true
 		}
 	}
 	if added {
+		b.hasBgDiscoverStat = false
 		b.ensureAsyncWatch()
 	}
 }
@@ -226,41 +225,46 @@ func (b *bridge) pendingCommands(yield func(string, *trackedTool) bool) {
 	if b.agyDir == "" {
 		return
 	}
-	var seen map[string]bool
 	if b.curStream != nil {
 		for id, tr := range b.curStream.tools {
-			if isBackgroundableTaskTool(tr.name) && !tr.done && tr.backgroundID == "" && len(tr.rawInput) > 0 {
-				if seen == nil {
-					seen = map[string]bool{}
-				}
-				seen[id] = true
+			if isPendingCommand(tr) {
 				if !yield(id, tr) {
 					return
 				}
 			}
 		}
 	}
-	for _, u := range b.unresolvedCommands {
-		if u == nil || u.tr == nil || u.tr.done || u.tr.backgroundID != "" || len(u.tr.rawInput) == 0 {
+	for id, u := range b.unresolvedCommands {
+		if u == nil || !isPendingCommand(u.tr) {
 			continue
 		}
-		if seen != nil && seen[u.callID] {
+		if b.curStream != nil && b.curStream.tools[id] == u.tr {
 			continue
 		}
-		if !yield(u.callID, u.tr) {
+		if !yield(id, u.tr) {
 			return
 		}
 	}
+}
+
+func (b *bridge) collectPendingCommandsLocked() (string, map[string]*trackedTool) {
+	sid := b.SessionID()
+	var pending map[string]*trackedTool
+	for id, tr := range b.pendingCommands {
+		if pending == nil {
+			pending = make(map[string]*trackedTool)
+		}
+		pending[id] = tr
+	}
+	return sid, pending
 }
 
 func (b *bridge) isTrackedPendingCommandLocked(id string, tr *trackedTool) bool {
 	if b.curStream != nil && b.curStream.tools[id] == tr {
 		return true
 	}
-	for _, u := range b.unresolvedCommands {
-		if u != nil && u.callID == id && u.tr == tr {
-			return true
-		}
+	if u := b.unresolvedCommands[id]; u != nil && u.tr == tr {
+		return true
 	}
 	return false
 }
@@ -292,21 +296,17 @@ func (b *bridge) applyDiscoveredCommandsLocked(sid string, pending map[string]*t
 			}
 		}
 	}
-	if len(b.unresolvedCommands) > 0 {
-		kept := b.unresolvedCommands[:0]
-		for _, u := range b.unresolvedCommands {
-			if u == nil || u.tr == nil || u.tr.done || u.tr.backgroundID != "" {
-				continue
-			}
-			if countPoll {
-				u.polls++
-				if u.polls >= maxUnresolvedPolls {
-					continue
-				}
-			}
-			kept = append(kept, u)
+	for id, u := range b.unresolvedCommands {
+		if u == nil || !isPendingCommand(u.tr) {
+			delete(b.unresolvedCommands, id)
+			continue
 		}
-		b.unresolvedCommands = kept
+		if countPoll {
+			u.polls++
+			if u.polls >= maxUnresolvedPolls {
+				delete(b.unresolvedCommands, id)
+			}
+		}
 	}
 }
 
@@ -317,19 +317,25 @@ func (b *bridge) discoverBackgroundCommands() {
 func (b *bridge) discoverBackgroundCommandsWithPoll(countPoll bool) {
 	var sid string
 	var pending map[string]*trackedTool
+	var lastStat fsutil.FileStat
+	var hasLastStat bool
 	if !b.RunOnLoop(func() {
-		sid = b.SessionID()
-		for id, tr := range b.pendingCommands {
-			if pending == nil {
-				pending = make(map[string]*trackedTool)
-			}
-			pending[id] = tr
+		sid, pending = b.collectPendingCommandsLocked()
+		if b.hasBgDiscoverStat && b.bgDiscoverSID == sid {
+			lastStat, hasLastStat = b.bgDiscoverStat, true
 		}
 	}) || len(pending) == 0 {
 		return
 	}
-	tail := agystore.ReadToolOutputTail(b.agyDir, sid)
+	st := fsutil.StatFile(agystore.TranscriptPath(b.agyDir, sid))
+	var tail *agystore.ToolOutputTail
+	if !hasLastStat || st != lastStat {
+		tail = agystore.ReadToolOutputTail(b.agyDir, sid)
+	}
 	b.RunOnLoop(func() {
+		if b.SessionID() == sid {
+			b.bgDiscoverSID, b.bgDiscoverStat, b.hasBgDiscoverStat = sid, st, true
+		}
 		b.applyDiscoveredCommandsLocked(sid, pending, tail, countPoll)
 	})
 }
@@ -338,17 +344,15 @@ func (b *bridge) discoverBackgroundCommandsOnLoop() {
 	if b.agyDir == "" {
 		return
 	}
-	sid := b.SessionID()
-	var pending map[string]*trackedTool
-	for id, tr := range b.pendingCommands {
-		if pending == nil {
-			pending = make(map[string]*trackedTool)
-		}
-		pending[id] = tr
-	}
+	sid, pending := b.collectPendingCommandsLocked()
 	if len(pending) == 0 {
 		return
 	}
-	tail := agystore.ReadToolOutputTail(b.agyDir, sid)
+	st := fsutil.StatFile(agystore.TranscriptPath(b.agyDir, sid))
+	var tail *agystore.ToolOutputTail
+	if !b.hasBgDiscoverStat || b.bgDiscoverSID != sid || st != b.bgDiscoverStat {
+		tail = agystore.ReadToolOutputTail(b.agyDir, sid)
+		b.bgDiscoverSID, b.bgDiscoverStat, b.hasBgDiscoverStat = sid, st, true
+	}
 	b.applyDiscoveredCommandsLocked(sid, pending, tail, false)
 }

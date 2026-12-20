@@ -117,8 +117,7 @@ type toolImage struct {
 type bgTask struct {
 	id            string
 	taskType      string
-	isWorkflow    bool
-	isSchedule    bool
+	noExitCode    bool
 	description   string
 	agentType     string
 	async         bool
@@ -500,6 +499,7 @@ func (b *bridge) mergeToolFields(ts *turnStream, callID string, tr *trackedTool,
 		b.emitSubagentStarted(callID, tr)
 	}
 	if !finished && isBackgroundableTaskTool(tr.name) && len(tr.rawInput) > 0 && b.agyDir != "" {
+		b.hasBgDiscoverStat = false
 		b.ensureAsyncWatch()
 	}
 	if !finished || tr.done {
@@ -893,14 +893,15 @@ func (b *bridge) emitFinishedToolResult(callID string, tr *trackedTool, u acpToo
 	tr.texts = []string{resText}
 	tr.failed = tr.status == bridgeproto.ToolFailed || u.Status == "failed"
 	b.emitToolResult("", callID, tr)
-	switch tr.name {
-	case "run_command", "run_workflow", "schedule":
+	if isBackgroundableTaskTool(tr.name) {
 		if taskID := agystore.ParseBgCommandID(resText); taskID != "" {
 			b.settleBackgroundCommand(callID, tr, taskID)
 		} else if tr.backgroundID != "" {
 			b.finishCommandFromToolResult(tr, resText)
 		}
 		return
+	}
+	switch tr.name {
 	case "manage_task":
 		b.applyManageTaskUpdate(tr, resText)
 		return

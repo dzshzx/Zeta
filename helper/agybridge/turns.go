@@ -452,6 +452,7 @@ func (b *bridge) forceFinishPreemptedLocked() {
 	if b.curStream == prev.stream {
 		b.deferPendingCommandsLocked(prev.stream)
 		b.curStream = nil
+		b.discoverBackgroundCommandsOnLoop()
 	}
 	b.cancelPendingPrompts(false)
 	b.emitPromptResultWithTiming(prev.sid, acpPromptResult{StopReason: bridgeproto.StopReasonEndTurn}, max(int64(0), b.Now().Sub(prev.start).Milliseconds()), prev.stream.lastMessageID, nil)
@@ -626,6 +627,7 @@ func (b *bridge) runClear(uuid string) {
 		b.claimedSubagents = nil
 		b.unresolvedSubagents = nil
 		b.unresolvedCommands = nil
+		b.hasBgDiscoverStat = false
 		b.subTools = nil
 		b.pendingStepSteers = nil
 		b.stepInjectHandedOff = false
