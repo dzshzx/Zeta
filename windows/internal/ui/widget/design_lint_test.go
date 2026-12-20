@@ -147,6 +147,7 @@ func lintFile(fset *token.FileSet, file *ast.File, rel string) []string {
 		}
 	}
 
+	var seenStyle map[*ast.CallExpr]bool
 	ast.PreorderStack(file, nil, func(n ast.Node, stack []ast.Node) bool {
 		if !inWidget && uiPkg != "" {
 			// 只检查 mygo/ui 的构造器与样式类型，不依赖其他对象的方法名。
@@ -239,9 +240,11 @@ func lintFile(fset *token.FileSet, file *ast.File, rel string) []string {
 			}
 
 		case "Style":
-			checkNestedBlockStyle(call, add)
-			if !inWidget {
-				checkHandRolledPillStyle(call, add)
+			if !seenStyle[call] {
+				if seenStyle == nil {
+					seenStyle = make(map[*ast.CallExpr]bool)
+				}
+				checkStyleChain(call, seenStyle, inWidget, add)
 			}
 
 		case "Shadow":
@@ -418,18 +421,17 @@ func isAllowedASTRadius(call *ast.CallExpr, stack []ast.Node) bool {
 		return false
 	}
 	var width, height ast.Expr
-	for _, attr := range group.Args {
-		fn, ok := attr.(*ast.CallExpr)
-		if !ok || len(fn.Args) != 1 {
-			continue
+	eachStyleCall(group, func(name string, attr *ast.CallExpr) {
+		if len(attr.Args) != 1 {
+			return
 		}
-		switch exprIdentName(fn.Fun) {
+		switch name {
 		case "Width":
-			width = fn.Args[0]
+			width = attr.Args[0]
 		case "Height":
-			height = fn.Args[0]
+			height = attr.Args[0]
 		}
-	}
+	})
 	if isHalf {
 		return exprIdentName(width) == name && exprIdentName(height) == name
 	}
@@ -598,11 +600,20 @@ func bindFn() s.CursorShape { return s.CursorPointer }`
 	}
 }
 
-func isNestedBlockExpr(expr ast.Expr) bool {
-	return exprIdentName(expr) == "NestedBlock"
+func eachStyleCall(call *ast.CallExpr, fn func(name string, attr *ast.CallExpr)) {
+	for _, arg := range call.Args {
+		attr, ok := arg.(*ast.CallExpr)
+		if !ok {
+			continue
+		}
+		fn(exprIdentName(attr.Fun), attr)
+	}
 }
 
 func isZeroColorExpr(expr ast.Expr) bool {
+	if exprIdentName(expr) == "Transparent" {
+		return true
+	}
 	cl, ok := expr.(*ast.CompositeLit)
 	return ok && len(cl.Elts) == 0 && exprIdentName(cl.Type) == "Color"
 }
@@ -623,7 +634,7 @@ func checkNestedBlockSurface(cl *ast.CompositeLit, add func(token.Pos, string)) 
 		}
 		switch k.Name {
 		case "Fill":
-			if isNestedBlockExpr(kv.Value) {
+			if exprIdentName(kv.Value) == "NestedBlock" {
 				hasNestedFill = true
 			}
 		case "Edge":
@@ -648,65 +659,46 @@ func isBottomOnlyBorderWidth(call *ast.CallExpr) bool {
 	return ok0 && ok1 && ok2 && ok3 && top == 0 && right == 0 && left == 0 && bottom > 0
 }
 
-func checkNestedBlockStyle(call *ast.CallExpr, add func(token.Pos, string)) {
+// checkStyleChain 从链尾最外层 .Style(...) 一次走完整条方法链并标记已扫节点，避免 O(k²) 重复扫描与多次报错。
+func checkStyleChain(call *ast.CallExpr, seen map[*ast.CallExpr]bool, inWidget bool, add func(token.Pos, string)) {
 	hasNestedBG, hasBadBorder := false, false
-	for _, arg := range call.Args {
-		fn, ok := arg.(*ast.CallExpr)
+	hasPill, hasFeedback := false, false
+	for cur := call; cur != nil; {
+		sel, ok := cur.Fun.(*ast.SelectorExpr)
 		if !ok {
-			continue
+			break
 		}
-		switch exprIdentName(fn.Fun) {
-		case "Background":
-			if len(fn.Args) == 1 && isNestedBlockExpr(fn.Args[0]) {
-				hasNestedBG = true
-			}
-		case "BorderWidth":
-			if !isBottomOnlyBorderWidth(fn) {
-				hasBadBorder = true
-			}
+		if sel.Sel.Name == "Style" {
+			seen[cur] = true
+			eachStyleCall(cur, func(name string, attr *ast.CallExpr) {
+				switch name {
+				case "Background":
+					if len(attr.Args) == 1 && exprIdentName(attr.Args[0]) == "NestedBlock" {
+						hasNestedBG = true
+					}
+				case "BorderWidth":
+					if !isBottomOnlyBorderWidth(attr) {
+						hasBadBorder = true
+					}
+				case "Radius":
+					if len(attr.Args) == 1 && isRadiusPillExpr(attr.Args[0]) {
+						hasPill = true
+					}
+				case "ButtonFeedback":
+					hasFeedback = true
+				}
+			})
 		}
+		next, ok := sel.X.(*ast.CallExpr)
+		if !ok {
+			break
+		}
+		cur = next
 	}
 	if hasNestedBG && hasBadBorder {
 		add(call.Pos(), "禁止 Background(k.NestedBlock) 叠加四周边框 BorderWidth，仅放行表头底边 BorderWidth(0, 0, n, 0)")
 	}
-}
-
-func styleHasPillAndFeedback(call *ast.CallExpr) (hasPill, hasFeedback bool) {
-	for _, arg := range call.Args {
-		fn, ok := arg.(*ast.CallExpr)
-		if !ok {
-			continue
-		}
-		switch exprIdentName(fn.Fun) {
-		case "Radius":
-			if len(fn.Args) == 1 && isRadiusPillExpr(fn.Args[0]) {
-				hasPill = true
-			}
-		case "ButtonFeedback":
-			hasFeedback = true
-		}
-	}
-	return hasPill, hasFeedback
-}
-
-func checkHandRolledPillStyle(call *ast.CallExpr, add func(token.Pos, string)) {
-	hasPill, hasFeedback := styleHasPillAndFeedback(call)
-	if sel, ok := call.Fun.(*ast.SelectorExpr); ok {
-		cur, isCall := sel.X.(*ast.CallExpr)
-		for isCall && cur != nil {
-			curSel, isSel := cur.Fun.(*ast.SelectorExpr)
-			if !isSel {
-				break
-			}
-			if curSel.Sel.Name == "Style" {
-				p, f := styleHasPillAndFeedback(cur)
-				hasPill = hasPill || p
-				hasFeedback = hasFeedback || f
-			}
-			cur, isCall = curSel.X.(*ast.CallExpr)
-		}
-	}
-	if hasPill && hasFeedback {
+	if !inWidget && hasPill && hasFeedback {
 		add(call.Pos(), "禁止业务层手拼 RadiusPill + ButtonFeedback，请使用 widget.ActionPillButton / SubtlePillButton / TonalPillButton / FilterChip")
 	}
 }
@@ -717,12 +709,14 @@ import s "github.com/egoist/mygo/style"
 func f() {
 	_ = widget.Surface{Shape: widget.ShapeBlock, Fill: k.NestedBlock, Edge: k.Divider}
 	_ = widget.Surface{Shape: widget.ShapeBlock, Fill: k.NestedBlock, Edge: s.Color{}}
+	_ = widget.Surface{Shape: widget.ShapeBlock, Fill: k.NestedBlock, Edge: s.Transparent}
 	el.Style(s.Background(k.NestedBlock), s.BorderWidth(1))
+	el.Style(s.Background(k.NestedBlock)).Style(s.BorderWidth(1))
 	el.Style(s.Background(k.NestedBlock), s.BorderWidth(0, 0, 1, 0))
 	el.Style(s.FontSize(17))
 	el.Style(s.FontSize(widget.SizeHeadlineXS))
 	el.Style(s.Radius(widget.RadiusPill), widget.ButtonFeedback(k.Tint, k.Hover, k.Press))
-	el.Style(s.Radius(widget.RadiusPill)).Style(widget.ButtonFeedback(k.Tint, k.Hover, k.Press))
+	el.Style(s.Radius(widget.RadiusPill)).Style(widget.ButtonFeedback(k.Tint, k.Hover, k.Press)).Style(s.Padding(4))
 }`
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, "sample.go", src, 0)
@@ -730,10 +724,10 @@ func f() {
 		t.Fatal(err)
 	}
 	got := lintFile(fset, file, "page/sample.go")
-	if len(got) != 5 {
-		t.Fatalf("期望拦截 5 处新规范违规（NestedBlock+Edge/4边、裸数字FontSize、2处手拼胶囊），实际 %d 处: %v", len(got), got)
+	if len(got) != 6 {
+		t.Fatalf("期望拦截 6 处新规范违规（NestedBlock+Edge/4边/拆分链、裸数字FontSize、2处手拼胶囊且3连链仅报1次），实际 %d 处: %v", len(got), got)
 	}
-	if wgot := lintFile(fset, file, "widget/sample.go"); len(wgot) != 2 {
-		t.Fatalf("widget 层应仅拦截 2 处 NestedBlock+描边违规，实际 %d 处: %v", len(wgot), wgot)
+	if wgot := lintFile(fset, file, "widget/sample.go"); len(wgot) != 3 {
+		t.Fatalf("widget 层应仅拦截 3 处 NestedBlock+描边违规，实际 %d 处: %v", len(wgot), wgot)
 	}
 }

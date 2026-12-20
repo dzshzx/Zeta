@@ -6,7 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -55,7 +54,6 @@ import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
-import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.diffAdded
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
@@ -73,16 +71,17 @@ import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
+import com.dzshzx.zeta.ui.components.miuix.WorkCardDivider
+import com.dzshzx.zeta.ui.components.miuix.WorkCardFooter
+import com.dzshzx.zeta.ui.components.miuix.WorkCardFooterMinHeight
+import com.dzshzx.zeta.ui.components.miuix.WorkCardFooterPadding
 import com.dzshzx.zeta.ui.components.miuix.nestedBlock
 import com.dzshzx.zeta.ui.components.miuix.pageBlock
 import com.dzshzx.zeta.ui.components.miuix.rememberCopiedFeedback
-import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
 import com.dzshzx.zeta.ui.components.monoTextStyle
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.success
 import com.dzshzx.zeta.ui.markdown.LocalOpenFileLink
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -149,6 +148,7 @@ internal fun FilePathBar(
     modifier: Modifier = Modifier,
     label: String? = null,
     inset: Dp = 8.dp,
+    showDivider: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val hasPath = path.isNotBlank()
@@ -159,57 +159,69 @@ internal fun FilePathBar(
             hasPath || trailing != null -> (inset - IconButtonSize.Mini.inset).coerceAtLeast(0.dp)
             else -> inset
         }
-    Row(
-        modifier =
-            modifier.fillMaxWidth().padding(start = inset, end = endPad, top = 4.dp, bottom = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        if (!label.isNullOrBlank()) {
-            Text(
-                text = label,
-                style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp),
-                color = colors.onSurfaceVariantSummary,
-                maxLines = 1,
-            )
-        }
-        if (hasPath) {
-            val openFileLink = LocalOpenFileLink.current
-            CopyPathMenu(path = path, modifier = Modifier.weight(1f)) {
+    val bar: @Composable (Modifier) -> Unit = { rowModifier ->
+        Row(
+            modifier =
+                rowModifier
+                    .fillMaxWidth()
+                    .padding(start = inset, end = endPad, top = 4.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (!label.isNullOrBlank()) {
                 Text(
-                    text = path,
-                    modifier =
-                        if (openFileLink != null) {
-                            Modifier.clickable(role = Role.Button) {
-                                openFileLink(FileLinkTarget(path))
-                            }
-                        } else {
-                            Modifier
-                        },
-                    style =
-                        MiuixTheme.textStyles.footnote2.copy(
-                            fontFamily = MonoFont,
-                            fontSize = 11.sp,
-                        ),
+                    text = label,
+                    style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp),
                     color = colors.onSurfaceVariantSummary,
                     maxLines = 1,
-                    overflow = TextOverflow.MiddleEllipsis,
                 )
             }
-        } else {
-            Spacer(Modifier.weight(1f))
+            if (hasPath) {
+                val openFileLink = LocalOpenFileLink.current
+                CopyPathMenu(path = path, modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = path,
+                        modifier =
+                            if (openFileLink != null) {
+                                Modifier.clickable(role = Role.Button) {
+                                    openFileLink(FileLinkTarget(path))
+                                }
+                            } else {
+                                Modifier
+                            },
+                        style =
+                            MiuixTheme.textStyles.footnote2.copy(
+                                fontFamily = MonoFont,
+                                fontSize = 11.sp,
+                            ),
+                        color = colors.onSurfaceVariantSummary,
+                        maxLines = 1,
+                        overflow = TextOverflow.MiddleEllipsis,
+                    )
+                }
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
+            if (hasPath) {
+                CopyIconButton(
+                    text = path,
+                    size = IconButtonSize.Mini,
+                    tint = colors.onSurfaceVariantSummary,
+                    contentDescription = Strings.chatCopyFilePath(),
+                    icon = copyPathButtonIcon,
+                    clipLabel = "path",
+                )
+            }
+            trailing?.invoke()
         }
-        if (hasPath) {
-            CopyIconButton(
-                text = path,
-                size = IconButtonSize.Mini,
-                tint = colors.onSurfaceVariantSummary,
-                contentDescription = Strings.chatCopyFilePath(),
-                icon = copyPathButtonIcon,
-                clipLabel = "path",
-            )
+    }
+    if (showDivider) {
+        Column(modifier = modifier.fillMaxWidth()) {
+            bar(Modifier)
+            WorkCardDivider()
         }
-        trailing?.invoke()
+    } else {
+        bar(modifier)
     }
 }
 
@@ -339,19 +351,15 @@ fun FileChangeCard(
             }
         }
     val diffLabel = kindLabel(resolved.diff)
-    val hasHeader =
-        resolved.diff.path.isNotBlank() || !diffLabel.isNullOrBlank() || copyTrailing != null
     Column(
         modifier = modifier.fillMaxWidth().let { if (onPage) it.pageBlock() else it.nestedBlock() },
     ) {
         FilePathBar(
             path = resolved.diff.path,
             label = diffLabel,
+            showDivider = true,
             trailing = copyTrailing,
         )
-        if (hasHeader) {
-            WorkCardDivider()
-        }
         if (resolved.diff.deferred) {
             DeferredDiffNote(loading = resolved.loading)
         } else {
@@ -392,8 +400,10 @@ private fun ChangeBody(diff: FileDiff, expanded: Boolean, onToggleExpanded: () -
     if (long) {
         WorkCardDivider()
         if (page != null) {
-            DiffCardFooter(
-                omitted = preview.omitted,
+            WorkCardFooter(
+                text = Strings.chatViewFullDiff(),
+                countLabel =
+                    if (preview.omitted > 0) Strings.chatOmittedLines(preview.omitted) else null,
                 onClick = showAll,
             )
         } else {
@@ -405,9 +415,9 @@ private fun ChangeBody(diff: FileDiff, expanded: Boolean, onToggleExpanded: () -
                         else -> Strings.chatCollapse()
                     },
                 expanded = inPlace,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                contentPadding = WorkCardFooterPadding,
                 onToggle = showAll,
-                minHeight = 40.dp,
+                minHeight = WorkCardFooterMinHeight,
                 trailing =
                     if (!inPlace && preview.omitted > 0) Strings.chatOmittedLines(preview.omitted)
                     else null,
@@ -418,61 +428,11 @@ private fun ChangeBody(diff: FileDiff, expanded: Boolean, onToggleExpanded: () -
 }
 
 @Composable
-private fun DiffCardFooter(omitted: Int, onClick: () -> Unit) {
-    val colors = MiuixTheme.colorScheme
-    Row(
-        modifier =
-            Modifier.fillMaxWidth()
-                .heightIn(min = 40.dp)
-                .clickable(role = Role.Button, onClick = onClick)
-                .padding(horizontal = 10.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = Strings.chatViewFullDiff(),
-            style =
-                MiuixTheme.textStyles.footnote1.copy(
-                    fontSize = 12.sp,
-                    fontWeight = ZetaFontWeight.Label,
-                ),
-            color = colors.primary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        if (omitted > 0) {
-            Text(
-                text = Strings.chatOmittedLines(omitted),
-                style =
-                    MiuixTheme.textStyles.footnote2.copy(
-                        fontSize = 11.sp,
-                        fontFeatureSettings = "tnum",
-                    ),
-                color = colors.onSurfaceVariantSummary,
-                maxLines = 1,
-                modifier = Modifier.padding(start = 8.dp, end = 4.dp),
-            )
-        }
-        Icon(
-            imageVector = MiuixSymbolIcons.ChevronForward,
-            contentDescription = null,
-            modifier = Modifier.size(15.dp),
-            tint = colors.onSurfaceVariantSummary,
-        )
-    }
-}
-
-@Composable
 internal fun TruncatedNote() {
     SmallNote(
         Strings.chatDiffClipped(),
         Modifier.padding(horizontal = 10.dp).padding(bottom = 8.dp),
     )
-}
-
-@Composable
-private fun WorkCardDivider() {
-    HorizontalDivider(thickness = 0.5.dp, color = rememberWorkInk().border)
 }
 
 @Composable

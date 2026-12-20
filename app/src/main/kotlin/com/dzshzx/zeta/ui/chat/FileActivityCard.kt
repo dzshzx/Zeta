@@ -4,11 +4,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.selection.DisableSelection
@@ -40,19 +38,21 @@ import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
-import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
 import com.dzshzx.zeta.ui.components.miuix.FoldToggleRow
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
+import com.dzshzx.zeta.ui.components.miuix.WorkCardDivider
+import com.dzshzx.zeta.ui.components.miuix.WorkCardFooter
+import com.dzshzx.zeta.ui.components.miuix.WorkCardFooterMinHeight
+import com.dzshzx.zeta.ui.components.miuix.WorkCardFooterPadding
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.nestedBlock
 import com.dzshzx.zeta.ui.components.miuix.pageBlock
 import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
 import com.dzshzx.zeta.ui.components.monoTextStyle
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -607,7 +607,7 @@ internal fun FileActivityCard(
             canOpenFile = canOpenFile,
             onOpenFile = openSourceFile,
         )
-        HorizontalDivider(thickness = 0.5.dp, color = rememberWorkInk().border)
+        WorkCardDivider()
         when {
             loading -> {
                 SmallNote(
@@ -637,7 +637,7 @@ internal fun FileActivityCard(
             )
         }
         if (showFooter) {
-            HorizontalDivider(thickness = 0.5.dp, color = rememberWorkInk().border)
+            WorkCardDivider()
             if (filePreview != null) {
                 FileActivityFooter(
                     omitted = preview.omitted,
@@ -648,9 +648,9 @@ internal fun FileActivityCard(
                 FoldToggleRow(
                     text = if (inlineExpanded) Strings.chatCollapse() else Strings.chatExpand(),
                     expanded = inlineExpanded,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                    contentPadding = WorkCardFooterPadding,
                     onToggle = openSheetOrExpand,
-                    minHeight = 40.dp,
+                    minHeight = WorkCardFooterMinHeight,
                     trailing =
                         if (!inlineExpanded && preview.omitted > 0) {
                             Strings.chatOmittedLines(preview.omitted)
@@ -910,51 +910,15 @@ private fun FileActivityFooter(
     extraLines: Int,
     onClick: () -> Unit,
 ) {
-    val colors = MiuixTheme.colorScheme
     val countLabel =
         when {
             omitted > 0 -> Strings.chatOmittedLines(omitted)
             extraLines > 0 -> Strings.fileActivityMoreLines(extraLines)
             else -> null
         }
-    Row(
-        modifier =
-            Modifier.fillMaxWidth()
-                .heightIn(min = 40.dp)
-                .clickable(role = Role.Button, onClick = onClick)
-                .padding(horizontal = 10.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = Strings.fileActivityViewFull(),
-            style =
-                MiuixTheme.textStyles.footnote1.copy(
-                    fontSize = 12.sp,
-                    fontWeight = ZetaFontWeight.Label,
-                ),
-            color = colors.primary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        if (countLabel != null) {
-            Text(
-                text = countLabel,
-                style =
-                    MiuixTheme.textStyles.footnote2.copy(
-                        fontSize = 11.sp,
-                        fontFeatureSettings = "tnum",
-                    ),
-                color = colors.onSurfaceVariantSummary,
-                maxLines = 1,
-                modifier = Modifier.padding(start = 8.dp, end = 4.dp),
-            )
-        }
-        Icon(
-            imageVector = MiuixSymbolIcons.ChevronForward,
-            contentDescription = null,
-            modifier = Modifier.size(15.dp),
-            tint = colors.onSurfaceVariantSummary,
-        )
-    }
+    WorkCardFooter(
+        text = Strings.fileActivityViewFull(),
+        countLabel = countLabel,
+        onClick = onClick,
+    )
 }

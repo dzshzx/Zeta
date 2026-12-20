@@ -386,7 +386,7 @@ func (a *Page) artifactOthers(p *chatPane, others []coreapi.ArtifactInfo) {
 	ui.Text(locales.ChatArtifactsOther()).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.Padding(4, 16, 8, 16))
 	ui.Row().Style(style.Width(style.Fill), style.Padding(0, 16, 16, 16), style.Gap(8), style.Wrap(true)).Children(func() {
 		for _, art := range others {
-			surface := widget.Surface{Shape: widget.ShapeControl, Fill: k.Tint}
+			surface := widget.FileChipSurface(k)
 			var chip ui.Element
 			if art.Path != "" {
 				btn := ui.ButtonBase().Key(art.Name).Label(art.Name).Tooltip(art.Path).
@@ -403,8 +403,8 @@ func (a *Page) artifactOthers(p *chatPane, others []coreapi.ArtifactInfo) {
 				chip = surface.Paint(ui.Row().Key(art.Name))
 			}
 			chip.Style(style.MaxWidth(style.Percent(100)), style.Gap(6), style.Align(style.Center), style.Padding(6, 10)).Children(func() {
-				ui.Icon(chatview.FileIcon(art.Name)).Style(style.Width(15), style.Height(15), style.TextColor(k.Secondary), style.NoShrink(true))
-				ui.Text(art.Name).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Text), style.MaxLines(1), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0)).TruncateMiddle()
+				widget.FileChipIcon(chatview.FileIcon(art.Name), k.Secondary)
+				widget.FileChipName(art.Name).Style(style.Shrink(1))
 				ui.Text(attach.FormatBytes(art.Size)).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Tertiary), style.SingleLine(true), style.NoShrink(true))
 				if art.Path != "" {
 					ui.Icon(widget.IconDownload).Style(style.Width(12), style.Height(12), style.TextColor(k.Tertiary), style.NoShrink(true))

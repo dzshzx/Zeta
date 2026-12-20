@@ -90,27 +90,21 @@ func (a *Page) records(p *chatPane, it items.Item) (items.Item, []chatview.Recor
 
 func (a *Page) crewCards(p *chatPane) {
 	c := ui.Current()
-	section := func(key string, fn func()) {
-		ui.Column().Key(key).Style(style.Width(style.Fill)).Children(func() {
-			ui.Divider()
-			fn()
-		})
-	}
 	for _, r := range p.crews.active {
-		section("workflow/"+r.ID, func() {
+		dividerSection("workflow/"+r.ID, func() {
 			crewHeader(widget.IconFlow, r.Title, a.runClock(r), nil)
 			a.workflowProgress(p, r)
 		})
 	}
 	if crew := p.crews.live(); crew != nil {
-		section("swarm", func() {
+		dividerSection("swarm", func() {
 			crewHeader(widget.IconTeam, crew.Title, "", nil)
 			crewMembers(crew.Members, widget.Of().Card, false)
 			a.swarmJump(p)
 		})
 	}
 	if p.crews.boardProblem(p.state) {
-		section("swarm", func() {
+		dividerSection("swarm", func() {
 			crewHeader(widget.IconTeam, cmp.Or(swarmStateTitle(p.state.Swarm), locales.TasksSwarmTitle()), "", nil)
 			ui.Text(swarmEntrySummary(p.state.Swarm, c.Locale())).Style(style.FontSize(widget.SizeBodyS), style.TextColor(widget.Of().Secondary), style.Padding(0, stripContentX, 8, stripContentX))
 			a.swarmJump(p)

@@ -45,12 +45,14 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.FoldEnter
 import com.dzshzx.zeta.ui.components.FoldExit
 import com.dzshzx.zeta.ui.components.IndicatorPace
+import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.breathing
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.mono
 import com.dzshzx.zeta.ui.components.pingPong
 import com.dzshzx.zeta.ui.components.rememberIndicatorClock
 import com.dzshzx.zeta.ui.components.sweeping
+import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -323,6 +325,65 @@ private fun RowScope.FoldHeaderTitle(
     }
 }
 
+/** 卡片末尾折叠切换与跳页底栏共用的内边距与最小高度，避免每次重组重新分配 [PaddingValues]。 */
+internal val WorkCardFooterPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
+internal val WorkCardFooterMinHeight = 40.dp
+
+/** 工作区卡片内各段之间的细分隔线。 */
+@Composable
+internal fun WorkCardDivider() {
+    HorizontalDivider(thickness = 0.5.dp, color = rememberWorkInk().border)
+}
+
+/** 折叠行或卡片底栏尾部共用的等宽数字计数文本。 */
+@Composable
+internal fun FoldTrailingCount(text: String) {
+    val base = MiuixTheme.textStyles.footnote2
+    val style = remember(base) { base.copy(fontSize = 11.sp, fontFeatureSettings = "tnum") }
+    Text(
+        text = text,
+        style = style,
+        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        maxLines = 1,
+        modifier = Modifier.padding(start = 8.dp, end = 4.dp),
+    )
+}
+
+/** 工作区卡片末尾进入整页详情的统一操作行。 */
+@Composable
+internal fun WorkCardFooter(text: String, countLabel: String?, onClick: () -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    val base = MiuixTheme.textStyles.footnote1
+    val titleStyle =
+        remember(base) { base.copy(fontSize = 12.sp, fontWeight = ZetaFontWeight.Label) }
+    Row(
+        modifier =
+            Modifier.fillMaxWidth()
+                .heightIn(min = WorkCardFooterMinHeight)
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(WorkCardFooterPadding),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = text,
+            style = titleStyle,
+            color = colors.primary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (countLabel != null) {
+            FoldTrailingCount(countLabel)
+        }
+        Icon(
+            imageVector = MiuixSymbolIcons.ChevronForward,
+            contentDescription = null,
+            modifier = Modifier.size(15.dp),
+            tint = colors.onSurfaceVariantSummary,
+        )
+    }
+}
+
 /**
  * 卡片末尾展开、收起的一行：[text]（「展开」「收起」或带行数的说法）后面跟纵向展开箭头 [VerticalChevron]（收起朝下、展开朝上），整行可点；字是 footnote1、说明灰。
  * [contentPadding] 让字的左缘对齐卡片里正文的左缘。内置 [DisableSelection]，避免在可选区容器内把按钮文字误框选。
@@ -345,24 +406,9 @@ fun FoldToggleRow(
                     .clickable(role = Role.Button, onClick = onToggle)
                     .padding(contentPadding),
         ) {
-            SmallNote(
-                text,
-                modifier =
-                    if (trailing != null) Modifier.weight(1f)
-                    else Modifier.weight(1f, fill = false),
-            )
+            SmallNote(text, modifier = Modifier.weight(1f, fill = trailing != null))
             if (trailing != null) {
-                Text(
-                    text = trailing,
-                    style =
-                        MiuixTheme.textStyles.footnote2.copy(
-                            fontSize = 11.sp,
-                            fontFeatureSettings = "tnum",
-                        ),
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    modifier = Modifier.padding(start = 8.dp, end = 4.dp),
-                )
+                FoldTrailingCount(trailing)
             }
             VerticalChevron(expanded)
         }

@@ -175,7 +175,7 @@ func (a *Page) questionCard(p *chatPane, pr prompt.Prompt, qsState *questionProm
 		})
 		if !pr.NoClarify {
 			widget.TextButton(locales.PromptQuestionClarify()).
-				Style(style.AlignSelf(style.Start), style.Margin(4, 0, 4, widget.DialogPadding-10)).
+				Style(style.AlignSelf(style.Start), style.Margin(4, 0, 4, widget.DialogPadding-widget.TextButtonPadX)).
 				Disabled(f.sending).
 				OnClick(viewstate.Action(func() {
 					answers, notes := qsState.replies(qs)

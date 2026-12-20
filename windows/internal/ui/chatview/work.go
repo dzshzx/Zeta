@@ -553,22 +553,29 @@ func OutputHeader(total int64, truncated bool) string {
 	return locales.TasksOutputSize(attach.FormatBytes(total))
 }
 
+func (ch *Chat) outputBlock(key string, render func() ui.Element) {
+	k := widget.Of()
+	if ch.wrapLines() {
+		ch.SelectableContent(func() ui.Element {
+			return widget.OutputSurface(k).Paint(ui.Box()).Style(style.Width(style.Fill), style.Overflow(style.Clip), style.Padding(8, 10)).Selectable().Children(func() {
+				render().Style(style.Width(style.Fill))
+			})
+		})
+		return
+	}
+	widget.OutputSurface(k).Paint(widget.ScrollRow().Key(key)).Style(style.Width(style.Fill)).Selectable().Children(func() {
+		ui.Box().Style(style.Padding(8, 10)).Children(func() {
+			render().Style(style.NoWrap(true))
+		})
+	})
+}
+
 func (ch *Chat) liveStepOutputBlock(text string, total int64, truncated bool) {
 	k := widget.Of()
 	ui.Column().Style(style.Width(style.Fill), style.Gap(4), style.Margin(2, 0, 0, 0)).Children(func() {
 		ui.Text(OutputHeader(total, truncated)).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Tertiary), style.SingleLine(true))
-		if ch.wrapLines() {
-			ch.SelectableContent(func() ui.Element {
-				return widget.OutputSurface(k).Paint(ui.Box()).Style(style.Width(style.Fill), style.Overflow(style.Clip), style.Padding(8, 10)).Selectable().Children(func() {
-					widget.OutputText(text).Style(style.Width(style.Fill))
-				})
-			})
-			return
-		}
-		widget.OutputSurface(k).Paint(widget.ScrollRow().Key("step-live-output")).Style(style.Width(style.Fill)).Selectable().Children(func() {
-			ui.Box().Style(style.Padding(8, 10)).Children(func() {
-				widget.OutputText(text).Style(style.NoWrap(true))
-			})
+		ch.outputBlock("step-live-output", func() ui.Element {
+			return widget.OutputText(text)
 		})
 	})
 }
@@ -940,21 +947,8 @@ func (ch *Chat) stepDetailView(s items.Step, detail string) {
 
 func (ch *Chat) stepDetailText(detail string) {
 	k := widget.Of()
-	output := func() ui.Element {
+	ch.outputBlock("step-detail", func() ui.Element {
 		return widget.OutputText(detail).Style(style.LineHeight(1.2), style.TextColor(k.Secondary))
-	}
-	if ch.wrapLines() {
-		ch.SelectableContent(func() ui.Element {
-			return widget.OutputSurface(k).Paint(ui.Box()).Style(style.Width(style.Fill), style.Overflow(style.Clip), style.Padding(8, 10)).Selectable().Children(func() {
-				output().Style(style.Width(style.Fill))
-			})
-		})
-		return
-	}
-	widget.OutputSurface(k).Paint(widget.ScrollRow().Key("step-detail")).Style(style.Width(style.Fill)).Selectable().Children(func() {
-		ui.Box().Style(style.Padding(8, 10)).Children(func() {
-			output().Style(style.NoWrap(true))
-		})
 	})
 }
 

@@ -251,10 +251,13 @@ func (ch *Chat) changeCard(s items.Step, v *changeView, header bool) {
 		}
 		ch.stepImages(s.Images)
 	}
-	if !header {
+	paintBody := func(label string) {
 		widget.OutputSurface(k).Paint(ui.Column()).Style(style.Width(style.Fill), style.Overflow(style.Clip)).Children(func() {
-			ui.Dynamic(func() { body(diffLabel(v.change)) })
+			ui.Dynamic(func() { body(label) })
 		})
+	}
+	if !header {
+		paintBody(diffLabel(v.change))
 		return
 	}
 	ui.Column().Style(style.Width(style.Fill)).Children(func() {
@@ -264,9 +267,7 @@ func (ch *Chat) changeCard(s items.Step, v *changeView, header bool) {
 		changeHeader(p.Trigger, v, open)
 		p.Panel(func(panel ui.Element) {
 			panel.Style(style.Width(style.Fill), style.Padding(2, 0, 8, timelineInset))
-			widget.OutputSurface(k).Paint(ui.Column()).Style(style.Width(style.Fill), style.Overflow(style.Clip)).Children(func() {
-				ui.Dynamic(func() { body("") })
-			})
+			paintBody("")
 		})
 	})
 }

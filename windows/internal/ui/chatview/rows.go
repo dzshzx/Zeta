@@ -58,10 +58,10 @@ func fileChip(entry string) {
 	if !folder {
 		ic = FileIcon(name)
 	}
-	widget.Surface{Shape: widget.ShapeControl, Fill: k.Tint}.Paint(ui.Row()).Style(s.Gap(6), s.Align(s.Center), s.Padding(6, 10), s.MaxWidth(320)).
+	widget.FileChipSurface(k).Paint(ui.Row()).Style(s.Gap(6), s.Align(s.Center), s.Padding(6, 10), s.MaxWidth(320)).
 		Tooltip(path).ContextMenu(func(m *ui.Menu) { CopyFilePathItem(m, path) }).Children(func() {
-		ui.Icon(ic).Style(s.Width(15), s.Height(15), s.TextColor(k.Secondary), s.NoShrink(true))
-		ui.Text(name).Style(s.FontSize(widget.SizeBodyS), s.TextColor(k.Text), s.MaxLines(1), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0)).TruncateMiddle()
+		widget.FileChipIcon(ic, k.Secondary)
+		widget.FileChipName(name).Style(s.Shrink(1))
 	})
 }
 

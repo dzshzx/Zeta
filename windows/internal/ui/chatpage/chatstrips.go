@@ -157,13 +157,9 @@ func (a *Page) turnStreamStatus(p *chatPane, act chat.TurnActivity) {
 			}, k.Secondary).Style(style.Font(widget.Mono))
 		}
 		if actionText != "" && onClick != nil {
-			b := ui.ButtonBase().Key("turn-stream-action").Label(actionText).Style(style.Padding(3, 8), style.Radius(widget.RadiusPill), style.Gap(2), style.Align(style.Center), style.NoShrink(true))
-			paintRowState(k, b)
-			b.Children(func() {
-				ui.Text(actionText).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(widget.StatusTextColor(k, tone)), style.SingleLine(true))
-				ui.Icon(widget.IconForward).Style(style.Width(12), style.Height(12), style.TextColor(widget.StatusTextColor(k, tone)))
-			})
-			b.OnClick(viewstate.Action(onClick))
+			widget.StatusPillButton(actionText, tone, widget.IconForward).
+				Key("turn-stream-action").
+				OnClick(viewstate.Action(onClick))
 		}
 	})
 }
