@@ -43,6 +43,10 @@ var Arches = []string{"arm64", "amd64"}
 type Program struct {
 	Name    string
 	Version string
+	// Build 是单调递增构建号（通常为构建提交时刻 Unix 秒，0 表示未声明）：安装 zeta-helper 时写入
+	// $HOME/.cache/<linuxName>/.zeta-helper.build，只有新构建号 >= 已记录构建号（或当前软链目标失效）时
+	// 才更新 HelperLinks 软链，防止旧版客户端（如 v9 ↔ v10+）降级覆盖软链。
+	Build int64
 	// Download 是程序某个架构（Arches 里的写法）的下载地址：内容是那一份 gzip 压过的。没有地方下的（不是正式发版的构建）是 nil。
 	// 下来的按这一头带着的那一份的哈希核对，对不上的不装。
 	Download func(arch string) string
@@ -69,6 +73,7 @@ func (p *Program) Clone() *Program {
 	return &Program{
 		Name:     p.Name,
 		Version:  p.Version,
+		Build:    p.Build,
 		Download: p.Download,
 		binaries: p.binaries,
 	}
@@ -79,7 +84,7 @@ func (p *Program) RelativePath(linuxName string) string {
 	return ".cache/" + linuxName + "/bin/" + p.Name + "-" + p.Version
 }
 
-func (p *Program) dir(linuxName string) string { return `"$HOME/.cache/` + linuxName + `/bin"` }
+func (p *Program) baseDir(linuxName string) string { return `"$HOME/.cache/` + linuxName + `"` }
 func (p *Program) file(linuxName string) string {
 	return `"$HOME/` + p.RelativePath(linuxName) + `"`
 }
@@ -113,26 +118,50 @@ func (p *Program) DownloadCommand(linuxName string, binary []byte, url string) s
 }
 
 // installScript 是装程序 binary 的那一行：source（一条把内容写到管道的命令，空是读标准输入）给的是 gzip 压过的程序，解开写进同一目录下的
-// 临时文件，核对哈希（没传完、下错了的不装），改名成正式的名字，再删掉这个程序更早的版本，只留最近装的 KeptVersions 份；
-// zeta-helper 还让不带版本的链接指向它（Claude Code 的 hook 及终端子命令用这个固定的名字）。
+// 临时文件，核对哈希（没传完、下错了的不装），随后在远端跨进程锁（优先 flock，无 flock 时降级为 POSIX mkdir 锁，锁与构建号元数据
+// 均放在 bin/ 上级目录以保持 bin/ 目录洁净）保护下原子改名成正式文件名：
+//   - 对 zeta-helper 执行单调构建号守卫（Build >= 已记录构建号或主软链目标缺失时才原子切换 HelperLinks 软链并更新 .zeta-helper.build），
+//     防止多版本客户端混连时旧构建号降级覆盖软链；
+//   - 清理超过 KeptVersions 的更早版本时，用 readlink 收集全部 HelperLinks 当前指向的目标并跳过删除，同时保留刚装好的版本，
+//     避免软链所指版本因 mtime 较旧被误删。
+//
 // 留两份：同一台主机上两个版本的客户端（手机升级了、桌面版还没升）各用各的，不会互相删掉对方的版本、每次调用都重新装一遍。
-// 链接先建在临时名字上再改名换过去（rename 是原子的）：几处同时装时 ln -sfn 先删后建，会撞上别人刚建的链接而失败。
-// 临时文件在退出时删：没装成、到时限被结束（sshlink.Limited 的 timeout 发 TERM）都不留下。
+// 临时文件与降级锁目录在退出时清理：没装成、到时限被结束（sshlink.Limited 的 timeout 发 TERM）都不留下。
 func (p *Program) installScript(linuxName string, binary []byte, source string) string {
 	sum := sha256.Sum256(binary)
 	file := p.file(linuxName)
-	link := ""
+	build := max(int64(0), p.Build)
+
+	lockAcquire := `if command -v flock >/dev/null 2>&1; then ` +
+		`exec 9>"$lf" || exit 1; ` +
+		`if flock --version >/dev/null 2>&1; then flock -w 60 9 || exit 1; ` +
+		`else i=0; while ! flock -n 9 2>/dev/null; do i=$((i + 1)); [ "$i" -ge 600 ] && exit 1; sleep 0.1 2>/dev/null || sleep 1; done; fi; ` +
+		`else i=0; while ! mkdir "$ld" 2>/dev/null; do i=$((i + 1)); [ "$i" -ge 600 ] && exit 1; sleep 0.1 2>/dev/null || sleep 1; done; hl=1; fi; `
+
+	linkAndProtect := `keep=":"; `
 	if p.Name == ZetaHelper {
 		target := p.Name + "-" + p.Version
-		for _, name := range HelperLinks {
-			link += `l="$d/.` + name + `.link.$$"; ln -sfn "` + target + `" "$l" && mv -f "$l" "$d/` + name + `"; `
-		}
+		links := strings.Join(HelperLinks, " ")
+		linkAndProtect = `b="$p/.` + p.Name + `.build"; cb=0; ` +
+			`if [ -r "$b" ]; then rb=$(cat "$b" 2>/dev/null || true); case "$rb" in ''|*[!0-9]*) ;; *) cb=$rb ;; esac; fi; ` +
+			`if [ ! -e "$d/` + ZetaHelper + `" ] || [ ` + fmt.Sprint(build) + ` -ge "$cb" ]; then ` +
+			`for n in ` + links + `; do l="$d/.$n.link.$$"; ln -sfn "` + target + `" "$l" && mv -f "$l" "$d/$n" || exit 1; l=""; done; ` +
+			`bt=$(mktemp "$p/.` + p.Name + `.build.XXXXXX") && printf '%s\n' "` + fmt.Sprint(build) + `" > "$bt" && mv -f "$bt" "$b" || exit 1; bt=""; ` +
+			`fi; ` +
+			`keep=":"; for n in ` + links + `; do rt=$(readlink "$d/$n" 2>/dev/null || true); [ -n "$rt" ] && keep="$keep${rt##*/}:"; done; `
 	}
-	return "d=" + p.dir(linuxName) + `; mkdir -p "$d" && t=$(mktemp "$d/.` + p.Name + `.XXXXXX") || exit 1; ` +
-		`trap 'rm -f "$t"' EXIT; trap 'exit 1' HUP INT TERM; ` +
-		"if " + source + `gzip -dc > "$t" && [ "$(sha256sum < "$t")" = "` + hex.EncodeToString(sum[:]) + `  -" ] && chmod 755 "$t" && mv -f "$t" ` + file + "; then " +
-		`ls -t "$d"/` + p.Name + "-* | tail -n +" + fmt.Sprint(KeptVersions+1) + ` | while read -r o; do [ "$o" = ` + file + ` ] || rm -f "$o"; done; ` +
-		link +
+
+	prune := `ls -t "$d"/` + p.Name + `-* 2>/dev/null | tail -n +` + fmt.Sprint(KeptVersions+1) +
+		` | while IFS= read -r o; do [ "$o" = ` + file + ` ] && continue; case "$keep" in *":${o##*/}:"*) continue ;; esac; rm -f "$o"; done; `
+
+	return "p=" + p.baseDir(linuxName) + `; d="$p/bin"; mkdir -p "$d" && t=$(mktemp "$d/.` + p.Name + `.XXXXXX") || exit 1; ` +
+		`lf="$p/.` + p.Name + `.lock"; ld="$p/.` + p.Name + `.lock.d"; hl=""; l=""; bt=""; ` +
+		`trap '[ -n "$t" ] && rm -f "$t"; [ -n "$l" ] && rm -f "$l"; [ -n "$bt" ] && rm -f "$bt"; [ -n "$hl" ] && rmdir "$ld" 2>/dev/null || true' EXIT; trap 'exit 1' HUP INT TERM; ` +
+		"if " + source + `gzip -dc > "$t" && [ "$(sha256sum < "$t")" = "` + hex.EncodeToString(sum[:]) + `  -" ] && chmod 755 "$t"; then ` +
+		lockAcquire +
+		`mv -f "$t" ` + file + ` || exit 1; t=""; ` +
+		linkAndProtect +
+		prune +
 		`else echo '` + p.Name + ` 没有完整传过去' >&2; exit 1; fi`
 }
 
