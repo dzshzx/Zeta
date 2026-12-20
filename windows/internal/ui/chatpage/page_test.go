@@ -66,7 +66,9 @@ func newWindow(t *testing.T, h *hub.Hub, run, post func(func()), height int) *fi
 // newTestPage 是测试用的聊天页：碰系统的都换成 uitest.System（testSystem 取它），图片的临时文件写进测试的临时目录。
 func newTestPage(t *testing.T, h *hub.Hub, run, post func(func()), shell Shell) *Page {
 	t.Helper()
-	return New(h, run, post, time.Now, shell, &uitest.System{}, t.TempDir())
+	p := New(h, run, post, time.Now, shell, &uitest.System{}, t.TempDir())
+	t.Cleanup(p.Close)
+	return p
 }
 
 func testSystem(a *Page) *uitest.System { return a.sys.(*uitest.System) }

@@ -1434,8 +1434,8 @@ class ZetaHubClient(
         fun markLost(mismatchDetail: String? = null) {
             var knownMismatch = mismatchDetail ?: protocolMismatchMessage()
             val why = knownMismatch ?: lastError.ifEmpty { "zeta-hub exited" }
-            reason = why
             if (!dead.compareAndSet(false, true)) return
+            reason = why
             try {
                 val wasReady = ready
                 ready = false

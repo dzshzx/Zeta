@@ -155,7 +155,7 @@ object RemoteHost {
         sh(
             """
             set -e
-            [ -d ${Device.q(home)} ] && [ -w ${Device.q(home)} ] || { echo "临时 HOME 不可写: $home" >&2; exit 1; }
+            [ -d ${Device.q(home)} ] && [ -w ${Device.q(home)} ] || { echo '临时 HOME 不可写: '${Device.q(home)} >&2; exit 1; }
             $checkPhone
             $checkAgy
             """

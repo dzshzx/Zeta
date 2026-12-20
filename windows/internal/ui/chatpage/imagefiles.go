@@ -3,6 +3,7 @@ package chatpage
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,12 +22,16 @@ import (
 
 const tempImageAge = 24 * time.Hour
 
+var errImageFilesClosed = errors.New("image files closed")
+
 type imageFiles struct {
 	// dir 是临时图片的目录；sys 是碰系统的那几样（同 Page.sys）。
 	dir string
 	sys System
 
-	mu sync.Mutex
+	mu     sync.Mutex
+	closed bool
+	ops    sync.WaitGroup
 	// temps 是这次运行里写过、正在写的临时文件（缓存键 → 那一次写）。
 	temps map[string]*tempImage
 	// sweep 清一次旧文件：这次运行第一次写时。
@@ -58,11 +63,43 @@ func tempFilesDirFor(tempImages string) string {
 	if strings.TrimSpace(tempImages) == "" {
 		return SystemTempFiles()
 	}
-	return filepath.Join(filepath.Dir(filepath.Clean(tempImages)), "files")
+	clean := filepath.Clean(tempImages)
+	if filepath.Base(clean) == "images" {
+		return filepath.Join(filepath.Dir(clean), "files")
+	}
+	return filepath.Join(clean, "files")
+}
+
+func (f *imageFiles) beginOp() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.closed {
+		return false
+	}
+	f.ops.Add(1)
+	return true
+}
+
+func (f *imageFiles) close() {
+	if f == nil {
+		return
+	}
+	f.mu.Lock()
+	f.closed = true
+	f.mu.Unlock()
+	f.ops.Wait()
 }
 
 // PrepareTempPath 为受管临时缓存目录准备目标路径并清理 24 小时前的过期目录。
 func (f *imageFiles) PrepareTempPath(key, name string) (string, error) {
+	if !f.beginOp() {
+		return "", errImageFilesClosed
+	}
+	defer f.ops.Done()
+	return f.prepareTempPath(key, name)
+}
+
+func (f *imageFiles) prepareTempPath(key, name string) (string, error) {
 	f.sweep.Do(func() { sweepTempImages(f.dir, time.Now().Add(-tempImageAge)) })
 	sum := sha256.Sum256([]byte(key))
 	dst := filepath.Join(f.dir, hex.EncodeToString(sum[:8]), localFileName(name))
@@ -79,9 +116,17 @@ func (f *imageFiles) Save(data []byte, name string) (string, error) {
 // Temp 把缓存键为 key 的图写成临时目录里的 <缓存键的哈希>/<name>。这次运行里写过、文件还在时直接返回它；
 // 正有别的在写同一张图时等那一次的结果；写坏了的下次再要时重写。
 func (f *imageFiles) Temp(key, name string, data func() ([]byte, error)) (string, error) {
+	if !f.beginOp() {
+		return "", errImageFilesClosed
+	}
+	defer f.ops.Done()
 	f.sweep.Do(func() { sweepTempImages(f.dir, time.Now().Add(-tempImageAge)) })
 	for {
 		f.mu.Lock()
+		if f.closed {
+			f.mu.Unlock()
+			return "", errImageFilesClosed
+		}
 		t := f.temps[key]
 		if t == nil {
 			t = &tempImage{done: make(chan struct{})}
@@ -121,7 +166,7 @@ func (f *imageFiles) write(key, name string, data func() ([]byte, error)) (strin
 	if err != nil {
 		return "", err
 	}
-	path, err := f.PrepareTempPath(key, name)
+	path, err := f.prepareTempPath(key, name)
 	if err != nil {
 		return "", err
 	}

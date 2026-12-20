@@ -193,6 +193,12 @@ func (a *Page) Close() {
 	if a.scope != nil {
 		a.scope.Close()
 	}
+	if a.images != nil {
+		a.images.close()
+	}
+	if a.tempFiles != nil {
+		a.tempFiles.close()
+	}
 }
 
 // RowTitle 是一行会话的标题：没有标题时是第一句话，都没有时是「未命名对话」。

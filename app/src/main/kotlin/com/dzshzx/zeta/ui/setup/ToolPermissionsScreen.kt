@@ -132,7 +132,7 @@ internal fun ToolPermissionsScreen(
     var detail by remember { mutableStateOf<ServerView?>(null) }
     var bulk by remember { mutableStateOf<BulkRequest?>(null) }
 
-    LaunchedEffect(harness) {
+    LaunchedEffect(backend, harness, cwd) {
         state.load(Strings.setupToolPermCantRead()) { client.permissions(query) }
     }
     val current = state.value

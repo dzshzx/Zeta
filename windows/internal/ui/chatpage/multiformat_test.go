@@ -628,6 +628,7 @@ func TestWebPreviewCloseCancelsInFlightMediaDownload(t *testing.T) {
 			fn()
 		}()
 	}, post, time.Now, nil, &uitest.System{}, t.TempDir())
+	t.Cleanup(a.Close)
 	p := &chatPane{src: &hub.Chat{Backend: hosts[0].ID}}
 	wp := &webPreview{
 		kind:    previewKindVideo,

@@ -523,8 +523,8 @@ private fun RemoteHostDialogs(
         title = Strings.setupRemoteFingerprintChanged(),
         summary =
             Strings.setupRemoteFingerprintChangedSummary(
-                "${shown.fingerprint}",
-                "${lastChangedKey?.let(RemoteHosts::fingerprint)}",
+                shown.fingerprint ?: "—",
+                lastChangedKey?.let(RemoteHosts::fingerprint) ?: "—",
             ),
         confirmText = Strings.setupRemoteTrustNew(),
         destructive = true,
