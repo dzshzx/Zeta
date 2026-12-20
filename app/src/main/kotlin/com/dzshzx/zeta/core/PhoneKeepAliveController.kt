@@ -47,6 +47,8 @@ class PhoneKeepAliveController(
     private var wakeUntilMs: Long = 0L
     private var lastActive: Boolean = computeActiveLocked(clock())
     private var scheduledTask: KeepAliveCancellable? = null
+    private var scheduleGen: Long = 0L
+    private var stopped: Boolean = false
 
     private var androidContext: Context? = null
     private var powerReceiver: BroadcastReceiver? = null
@@ -58,7 +60,7 @@ class PhoneKeepAliveController(
 
     /** 当前是否处于外部唤醒宽限窗口内（供诊断或测试检查）。 */
     val isWakeLeaseActive: Boolean
-        get() = synchronized(lock) { wakeUntilMs > clock() }
+        get() = synchronized(lock) { phoneToolsEnabled() && wakeUntilMs > clock() }
 
     /** 当前选择的临时保持在线档位毫秒数（如 30 分钟 / 2 小时）；未开启或已到期返回 0。 */
     val temporaryDurationMs: Long
@@ -84,6 +86,7 @@ class PhoneKeepAliveController(
                 runCatching { cm.hasWifi(cm.activeNetwork) }.getOrDefault(false)
             } == true
         synchronized(lock) {
+            stopped = false
             isCharging = initialBatteryCharging
             isWifi = initialHasWifi
         }
@@ -99,6 +102,9 @@ class PhoneKeepAliveController(
         val callback: ConnectivityManager.NetworkCallback?
         val task: KeepAliveCancellable?
         synchronized(lock) {
+            stopped = true
+            scheduleGen++
+            activeScheduler = null
             ctx = androidContext
             androidContext = null
             receiver = powerReceiver
@@ -174,7 +180,7 @@ class PhoneKeepAliveController(
     }
 
     private fun updateWakeLease(durationMs: Long, requireActive: Boolean): Boolean {
-        if (durationMs <= 0L) return false
+        if (durationMs <= 0L || !phoneToolsEnabled()) return false
         val clamped = durationMs.coerceIn(MIN_WAKE_LEASE_MS, MAX_WAKE_LEASE_MS)
         val shouldRefresh =
             synchronized(lock) {
@@ -196,22 +202,26 @@ class PhoneKeepAliveController(
         val schedulerToUse: KeepAliveScheduler?
         val delayMs: Long?
         val previousTask: KeepAliveCancellable?
+        val gen: Long
         synchronized(lock) {
             val now = clock()
+            val toolsOn = phoneToolsEnabled()
             if (temporaryUntilMs <= now) {
                 temporaryUntilMs = 0L
                 _temporaryDurationMs = 0L
             }
-            if (wakeUntilMs <= now) wakeUntilMs = 0L
-            nextActive = computeActiveLocked(now)
+            if (!toolsOn || wakeUntilMs <= now) wakeUntilMs = 0L
+            nextActive = toolsOn && computeActiveLocked(now)
             changed = nextActive != lastActive
             lastActive = nextActive
             previousTask = scheduledTask
             scheduledTask = null
+            scheduleGen++
+            gen = scheduleGen
             val tempDeadline = if (temporaryUntilMs > now) temporaryUntilMs else Long.MAX_VALUE
             val wakeDeadline = if (wakeUntilMs > now) wakeUntilMs else Long.MAX_VALUE
             val nextDeadline = minOf(tempDeadline, wakeDeadline)
-            schedulerToUse = activeScheduler
+            schedulerToUse = if (stopped) null else activeScheduler
             delayMs =
                 if (nextDeadline < Long.MAX_VALUE) (nextDeadline - now).coerceAtLeast(1L) else null
         }
@@ -219,7 +229,7 @@ class PhoneKeepAliveController(
         if (schedulerToUse != null && delayMs != null) {
             val handle = schedulerToUse.schedule(delayMs) { refresh() }
             synchronized(lock) {
-                if (scheduledTask == null) {
+                if (!stopped && scheduleGen == gen && scheduledTask == null) {
                     scheduledTask = handle
                 } else {
                     handle.cancel()

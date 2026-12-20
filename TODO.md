@@ -41,6 +41,7 @@
 - [ ] **优化 `helper/bridgeproto` 总线帧编解码为单遍零多余拷贝并复用缓冲池。**（起点 `helper/bridgeproto/frames.go` 的 `MarshalFrame`）
 - [ ] **为 `helper/filelock` 补齐 `TryLock` 与带取消上下文锁并迁入剩余 `syscall.Flock` 及 `fakeagy` 锁调用。**（起点 `helper/filelock/filelock.go`）
 - [ ] **将 `mutateAgySettings` 锁内回退的模型目录探测移至锁外执行以缩短 `settings.lock` 持锁时间。**（起点 `helper/harnesscfg/agysettings.go` 的 `mutateAgySettings`）
+- [ ] **合并 `phonewake`、`phonemcp`、`phonehub`、`phoneuse`、`peeruse`、`sysops` 与 `accounts/codex` 重复的包名与设备标识校验、有界行读、回环判断、环境变量替换与进程组清理实现。**（起点 `helper/internal/phonewake/proto.go`）
 
 ### 跨端界面、侧栏与交互
 
@@ -62,6 +63,7 @@
 
 - [ ] **两端添加远程主机统一改为先确认指纹再认证的两步 TOFU。**（起点 `hub/mobile/devices.go`）
 - [ ] **统一宿主、中枢与 Android 三端 v1→v2 迁移对默认引擎与空白自动化列表的处理策略，并优化 Host 稳态快检与 `commands.json` 显式归档结构。**（起点 `hub/settings/legacy.go`）
+- [ ] **将 `PhoneKeepAliveController` 的默认网络 WiFi 监听并入 `HubHost.watchNetwork`，并补齐 Go/Kotlin 跨端唤醒广播契约测试。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/core/PhoneKeepAliveController.kt`）
 
 ### CI、测试与文档
 

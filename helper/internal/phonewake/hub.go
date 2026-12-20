@@ -144,7 +144,8 @@ func StartHub(opts HubOptions) (*Hub, error) {
 		logger = log.New(io.Discard, "", 0)
 	}
 
-	tcpLn, err := net.Listen("tcp", opts.ListenAddr)
+	lc := net.ListenConfig{KeepAlive: -1}
+	tcpLn, err := lc.Listen(context.Background(), "tcp", opts.ListenAddr)
 	if err != nil {
 		return nil, fmt.Errorf("listen %s: %w", opts.ListenAddr, err)
 	}
@@ -343,6 +344,10 @@ func (h *Hub) serveConn(conn net.Conn) {
 	releaseSem()
 
 	prev := h.registerAgent(sess)
+	if prev == sess {
+		sess.close()
+		return
+	}
 	if prev != nil {
 		prev.close()
 	}

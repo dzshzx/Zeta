@@ -267,7 +267,11 @@ internal constructor(
                 shouldStartHubForPhoneKeepAlive() &&
                 (keepAlive.isWakeLeaseActive || !SwipedAway.lastExit(app))
         hubBridge?.conversations?.syncPhoneConfig(startIfStopped = shouldStartHub)
-        platformProvider().turnEvents.activityChanged()
+        if (MainLoop.isMainThread()) {
+            platformProvider().turnEvents.activityChanged()
+        } else {
+            MainLoop.post { platformProvider().turnEvents.activityChanged() }
+        }
     }
 
     private fun shouldStartHubForPhoneKeepAlive(): Boolean {

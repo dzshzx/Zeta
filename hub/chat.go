@@ -150,10 +150,10 @@ func (c *chatConn) syncPhoneProviderAttempt(ctx context.Context, h *Hub, timeout
 			err = coreapi.New(c).PhoneUnregister(rctx)
 		}
 		cancel()
-		aborted := callCtx.Err() != nil
 		cleanup()
+		stillActive := c.phoneSyncStillActive(epoch)
 		if err != nil {
-			if aborted {
+			if !stillActive {
 				return
 			}
 			delay := h.retryDelay(attempt)
@@ -165,7 +165,7 @@ func (c *chatConn) syncPhoneProviderAttempt(ctx context.Context, h *Hub, timeout
 			c.schedulePhoneRetry(h, epoch, attempt, timeout, delay)
 			return
 		}
-		if aborted || !c.phoneSyncStillActive(epoch) {
+		if !stillActive {
 			return
 		}
 		c.phoneRegistered = cfg.Enabled

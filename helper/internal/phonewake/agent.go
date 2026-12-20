@@ -146,7 +146,6 @@ func runAgentSession(
 	lw := &lineWriter{conn: conn}
 
 	sessCtx, cancelSess := context.WithCancel(ctx)
-	defer cancelSess()
 
 	var pingWG sync.WaitGroup
 	pingWG.Add(1)
@@ -166,7 +165,9 @@ func runAgentSession(
 			}
 		}
 	}()
+	// LIFO：先 cancelSess 再 pingWG.Wait，确保任何早退分支都不会卡死在 Wait。
 	defer pingWG.Wait()
+	defer cancelSess()
 
 	readTimeout := 2*heartbeat + 30*time.Second
 	for {
@@ -179,9 +180,10 @@ func runAgentSession(
 		if msg == "" || msg == "PONG" {
 			continue
 		}
-		if strings.HasPrefix(msg, "WAKE") {
+		fields := strings.Fields(msg)
+		if len(fields) >= 1 && fields[0] == "WAKE" {
 			sec := DefaultWakeDurationSec
-			if fields := strings.Fields(msg); len(fields) >= 2 {
+			if len(fields) >= 2 {
 				if parsed, perr := parseDurationArg(fields[1]); perr == nil {
 					sec = parsed
 				}
