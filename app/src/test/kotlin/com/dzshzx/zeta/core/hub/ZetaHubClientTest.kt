@@ -1875,4 +1875,155 @@ class ZetaHubClientTest {
             fpBlank,
         )
     }
+
+    @Test
+    fun lateProtocolMismatchReplyAfterTimeoutTerminatesChildAndEntersTerminalState() {
+        val spawns = File(tempDir, "late-mismatch.spawns")
+        val script =
+            File(tempDir, "late-mismatch.sh").apply {
+                writeText(
+                    """
+                    #!/bin/sh
+                    echo $$ >> "${spawns.path}"
+                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
+                    while IFS= read -r line; do
+                      id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
+                      case "${'$'}line" in
+                        *'"method":"init"'*)
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
+                        *'"call":"late_mismatch"'*)
+                          sleep 0.4
+                          echo '{"type":"reply","id":'${'$'}id',"code":"protocol_mismatch","error":"protocol_mismatch: late reply"}'
+                          exec sleep 30 ;;
+                        *'"call":"ping"'*)
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"pong":true}}' ;;
+                      esac
+                    done
+                    """
+                        .trimIndent() + "\n",
+                )
+                setExecutable(true)
+            }
+
+        val failed = LinkedBlockingQueue<Pair<HubExit, Int>>()
+        val client = newClient { script }
+        client.addObserver(
+            object : ZetaHubClient.ChildObserver {
+                override fun onStartFailed(exit: HubExit, failures: Int) {
+                    failed.add(exit to failures)
+                }
+            },
+        )
+        val pid = client.start()
+        assertTrue(pid > 0L)
+
+        val timeoutErr =
+            runCatching { client.call("late_mismatch", timeoutMs = 150L) }.exceptionOrNull()
+                as? HubException
+        assertNotNull("请求应先在调用端超时", timeoutErr)
+        assertEquals(Strings.sshNoResponse(), timeoutErr!!.message)
+
+        val (exit, failures) =
+            checkNotNull(failed.poll(5, TimeUnit.SECONDS)) {
+                "迟到 protocol_mismatch 应通知 onStartFailed"
+            }
+        assertEquals(1, failures)
+        assertEquals("protocol_mismatch: late reply", exit.reason)
+        assertFalse("命中迟到 protocol_mismatch 后应停止运行", client.isRunning)
+        assertTrue(
+            "迟到 protocol_mismatch 应终止子进程 pid=$pid",
+            waitUntil(5) { ProcessHandle.of(pid).map { !it.isAlive }.orElse(true) },
+        )
+
+        val nextCall = runCatching { client.call("ping") }.exceptionOrNull() as? HubException
+        assertNotNull("终态后后续 call 应立即抛 HubException", nextCall)
+        assertTrue(nextCall!!.isProtocolMismatch)
+        assertEquals(ZetaHubProtocol.CODE_PROTOCOL_MISMATCH, nextCall.code)
+        assertEquals(
+            Strings.hubStartFailed(1, "protocol_mismatch: late reply"),
+            nextCall.message,
+        )
+
+        val nextStart = runCatching { client.start() }.exceptionOrNull() as? HubException
+        assertNotNull(nextStart)
+        assertTrue(nextStart!!.isProtocolMismatch)
+        assertEquals(ZetaHubProtocol.CODE_PROTOCOL_MISMATCH, nextStart.code)
+
+        assertEquals("终态后不得再 respawn 子进程", 1, spawns.readLines().size)
+        assertTrue("绝不触发 exitApp", appExits.isEmpty())
+        assertNull("只通知一次 onStartFailed", failed.poll(150, TimeUnit.MILLISECONDS))
+    }
+
+    @Test
+    fun stderrProtocolMismatchFollowedByPlainLineKeepsDiagnosticReasonInTerminalFailure() {
+        val spawns = File(tempDir, "stderr-mismatch.spawns")
+        val script =
+            File(tempDir, "stderr-mismatch.sh").apply {
+                writeText(
+                    """
+                    #!/bin/sh
+                    echo $$ >> "${spawns.path}"
+                    echo "protocol_mismatch: hub=2" >&2
+                    echo "plain trailing stderr line" >&2
+                    exit 1
+                    """
+                        .trimIndent() + "\n",
+                )
+                setExecutable(true)
+            }
+
+        val failed = LinkedBlockingQueue<Pair<HubExit, Int>>()
+        val client = newClient { script }
+        client.addObserver(
+            object : ZetaHubClient.ChildObserver {
+                override fun onStartFailed(exit: HubExit, failures: Int) {
+                    failed.add(exit to failures)
+                }
+            },
+        )
+
+        val marker = "协议版本不匹配，已停止重连"
+        val beforeLogs =
+            DiagLog.entries().count {
+                it.message.contains("protocol_mismatch: hub=2") && it.message.contains(marker)
+            }
+        val firstErr = runCatching { client.start() }.exceptionOrNull() as? HubException
+        assertNotNull("hello 前 stderr 含 protocol_mismatch 应抛 HubException", firstErr)
+        assertTrue(firstErr!!.isProtocolMismatch)
+        assertEquals(ZetaHubProtocol.CODE_PROTOCOL_MISMATCH, firstErr.code)
+        assertTrue(
+            "异常文案应保留 protocol_mismatch 诊断说明（实际：${firstErr.message}）",
+            firstErr.message.orEmpty().contains("protocol_mismatch: hub=2"),
+        )
+        assertFalse(client.isRunning)
+
+        val (exit, failures) =
+            checkNotNull(failed.poll(5, TimeUnit.SECONDS)) { "应通知 onStartFailed" }
+        assertEquals(1, failures)
+        assertFalse(exit.started)
+        assertEquals("protocol_mismatch: hub=2", exit.reason)
+        assertTrue(exit.stderr.contains("plain trailing stderr line"))
+
+        assertEquals(
+            "诊断日志应保留 protocol_mismatch 诊断说明",
+            beforeLogs + 1,
+            DiagLog.entries().count {
+                it.message.contains("protocol_mismatch: hub=2") && it.message.contains(marker)
+            },
+        )
+
+        val nextStart = runCatching { client.start() }.exceptionOrNull() as? HubException
+        assertNotNull(nextStart)
+        assertTrue(nextStart!!.isProtocolMismatch)
+        assertEquals(firstErr.message, nextStart.message)
+
+        val nextCall = runCatching { client.call("ping") }.exceptionOrNull() as? HubException
+        assertNotNull(nextCall)
+        assertTrue(nextCall!!.isProtocolMismatch)
+        assertEquals(firstErr.message, nextCall.message)
+
+        assertEquals("终态后不得再 respawn 子进程", 1, spawns.readLines().size)
+        assertTrue("绝不触发 exitApp", appExits.isEmpty())
+        assertNull("只通知一次 onStartFailed", failed.poll(150, TimeUnit.MILLISECONDS))
+    }
 }
