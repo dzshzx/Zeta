@@ -78,7 +78,7 @@ func MarkdownBaseTheme(fontSize float32) markdown.Theme {
 	return th
 }
 
-// EditorTheme 返回适配桌面配色的 Diff/编辑器主题，bg 非零时覆盖背景色（如 NestedBlock）。
+// EditorTheme 返回适配桌面配色的 Diff/编辑器主题，bg 非零时覆盖背景色（如 k.CodeBody）。
 func EditorTheme(bg s.Color) *editor.Theme {
 	c := ui.Current()
 	th := editor.DefaultTheme(c.Theme())

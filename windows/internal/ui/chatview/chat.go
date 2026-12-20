@@ -679,7 +679,7 @@ func (ch *Chat) earlierRow() {
 		case canLoad:
 			widget.MutedTextButton(locales.ChatLoadEarlier(e.Skipped)).OnClick(ch.LoadEarlier)
 		default:
-			ui.Text(locales.ChatLoadEarlier(e.Skipped)).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.PrimaryText))
+			ui.Text(locales.ChatLoadEarlier(e.Skipped)).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Secondary))
 		}
 	})
 }

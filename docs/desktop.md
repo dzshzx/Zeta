@@ -50,8 +50,8 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 bash windows/installer/with-mygo.sh go t
 | 编辑弹窗 | `FormDialog` 固定标题和操作栏，字段和错误提示在中间滚动。传入提交状态，等待结果时禁用操作按钮并阻止 Esc 和遮罩关闭。保存失败保留草稿，允许原地重试。 |
 | 确认 | 标准取消与确认用 `Confirm`，传入确认动作和样式。只有「知道了」或多个自定义操作时用 `Alert`。 |
 | 圆形图标键 | `FlatButton`、`FlatButtonOf`、`FlatToggleButton`、`FlatCopyButton` 共用尺寸。外框和图标分别为 `FlatSM` 24/14、`FlatPanel` 26/16、`FlatToolbar` 28/16、`FlatMD` 32/16 DIP。只需调整图形时用 `WithIcon`。 |
-| 文字与胶囊键 | 跳转/提交链接用蓝色 `TextButton`，原地展开、折叠与加载更多用中性灰 `MutedTextButton`。胶囊态统一经 `widget/pills.go`（`SubtlePill`、`SubtlePillButton`、`TonalPillButton`、`ActionPillButton`），不在业务层手拼 `RadiusPill` 与 `ButtonFeedback`。 |
-| 紧凑标题和输出 | `RowLabel` 和 `CompactTitle` 让出行尾位置。需要保留路径首尾时用 `PathLabel`。`NumericMeta`（12 DIP）和 `NumericValue`（13 DIP）保持时间和计数完整。工具详情、Diff、文件活动与日志块统一用 `OutputSurface`、`OutputText`，换行与滚动由容器决定；`NestedBlock` 仅作卡片内无描边块。 |
+| 文字与胶囊键 | 跳转/提交链接用蓝色 `TextButton`，原地展开、折叠与加载更多用中性灰 `MutedTextButton`。胶囊态统一经 `widget/pills.go`（`SubtlePill`、`SubtlePillButton`、`TonalPillButton`、`ActionPillButton`、`StatusPillButton`），不在业务层手拼 `RadiusPill` 与 `ButtonFeedback`。 |
+| 紧凑标题和输出 | `RowLabel` 和 `CompactTitle` 让出行尾位置。需要保留路径首尾时用 `PathLabel`。`NumericMeta`（12 DIP）和 `NumericValue`（13 DIP）保持时间和计数完整。工具详情、Diff、文件活动与日志容器统一用 `OutputSurface`；纯文本输出用 `OutputText`（Diff 走 `editor.DiffView`），换行与滚动由容器决定；`NestedBlock` 仅作卡片内无描边块。 |
 
 ```go
 l.SelectRow("theme", widget.Row{Icon: widget.IconTheme, Title: locales.SettingsTheme()}, labels, selected, false, a.setTheme)

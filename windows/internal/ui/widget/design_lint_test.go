@@ -161,7 +161,7 @@ func lintFile(fset *token.FileSet, file *ast.File, rel string) []string {
 		switch node := n.(type) {
 		case *ast.CompositeLit:
 			checkWeightCompositeLit(node, add)
-			checkNestedBlockSurface(node, add)
+			checkNestedBlockSurface(node, stylePkg, add)
 			return true
 		case *ast.AssignStmt:
 			if len(node.Lhs) == len(node.Rhs) {
@@ -610,15 +610,57 @@ func eachStyleCall(call *ast.CallExpr, fn func(name string, attr *ast.CallExpr))
 	}
 }
 
-func isZeroColorExpr(expr ast.Expr) bool {
-	if exprIdentName(expr) == "Transparent" {
+func isStylePkgRef(expr ast.Expr, stylePkg, name string) bool {
+	if stylePkg == "" {
+		return false
+	}
+	sel, ok := expr.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != name {
+		return false
+	}
+	pkg, ok := sel.X.(*ast.Ident)
+	return ok && pkg.Obj == nil && pkg.Name == stylePkg
+}
+
+func isZeroColorExpr(expr ast.Expr, stylePkg string) bool {
+	if isStylePkgRef(expr, stylePkg, "Transparent") {
 		return true
 	}
 	cl, ok := expr.(*ast.CompositeLit)
-	return ok && len(cl.Elts) == 0 && exprIdentName(cl.Type) == "Color"
+	if !ok || !isStylePkgRef(cl.Type, stylePkg, "Color") {
+		return false
+	}
+	if len(cl.Elts) == 0 {
+		return true
+	}
+	allZero := true
+	hasAlphaZero := false
+	for _, elt := range cl.Elts {
+		switch e := elt.(type) {
+		case *ast.KeyValueExpr:
+			k, ok := e.Key.(*ast.Ident)
+			v, vok := numericLiteral(e.Value)
+			if !ok || !vok {
+				allZero = false
+				continue
+			}
+			if v != 0 {
+				allZero = false
+			}
+			if k.Name == "A" && v == 0 {
+				hasAlphaZero = true
+			}
+		default:
+			v, vok := numericLiteral(e)
+			if !vok || v != 0 {
+				allZero = false
+			}
+		}
+	}
+	return allZero || hasAlphaZero
 }
 
-func checkNestedBlockSurface(cl *ast.CompositeLit, add func(token.Pos, string)) {
+func checkNestedBlockSurface(cl *ast.CompositeLit, stylePkg string, add func(token.Pos, string)) {
 	if exprIdentName(cl.Type) != "Surface" {
 		return
 	}
@@ -638,7 +680,7 @@ func checkNestedBlockSurface(cl *ast.CompositeLit, add func(token.Pos, string)) 
 				hasNestedFill = true
 			}
 		case "Edge":
-			if !isZeroColorExpr(kv.Value) {
+			if !isZeroColorExpr(kv.Value, stylePkg) {
 				hasEdge = true
 			}
 		}
@@ -646,6 +688,19 @@ func checkNestedBlockSurface(cl *ast.CompositeLit, add func(token.Pos, string)) 
 	if hasNestedFill && hasEdge {
 		add(cl.Pos(), "禁止 NestedBlock 叠加 Edge 描边，请改用 widget.OutputSurface 或 widget.Notice")
 	}
+}
+
+func isZeroBorderWidth(call *ast.CallExpr) bool {
+	if len(call.Args) == 0 {
+		return false
+	}
+	for _, arg := range call.Args {
+		v, ok := numericLiteral(arg)
+		if !ok || v != 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func isBottomOnlyBorderWidth(call *ast.CallExpr) bool {
@@ -661,8 +716,9 @@ func isBottomOnlyBorderWidth(call *ast.CallExpr) bool {
 
 // checkStyleChain 从链尾最外层 .Style(...) 一次走完整条方法链并标记已扫节点，避免 O(k²) 重复扫描与多次报错。
 func checkStyleChain(call *ast.CallExpr, seen map[*ast.CallExpr]bool, inWidget bool, add func(token.Pos, string)) {
-	hasNestedBG, hasBadBorder := false, false
-	hasPill, hasFeedback := false, false
+	hasNestedBG := false
+	var badBorderPos, feedbackPos token.Pos
+	hasPill := false
 	for cur := call; cur != nil; {
 		sel, ok := cur.Fun.(*ast.SelectorExpr)
 		if !ok {
@@ -677,15 +733,17 @@ func checkStyleChain(call *ast.CallExpr, seen map[*ast.CallExpr]bool, inWidget b
 						hasNestedBG = true
 					}
 				case "BorderWidth":
-					if !isBottomOnlyBorderWidth(attr) {
-						hasBadBorder = true
+					if !isZeroBorderWidth(attr) && !isBottomOnlyBorderWidth(attr) && !badBorderPos.IsValid() {
+						badBorderPos = attr.Pos()
 					}
 				case "Radius":
 					if len(attr.Args) == 1 && isRadiusPillExpr(attr.Args[0]) {
 						hasPill = true
 					}
 				case "ButtonFeedback":
-					hasFeedback = true
+					if !feedbackPos.IsValid() {
+						feedbackPos = attr.Pos()
+					}
 				}
 			})
 		}
@@ -695,11 +753,11 @@ func checkStyleChain(call *ast.CallExpr, seen map[*ast.CallExpr]bool, inWidget b
 		}
 		cur = next
 	}
-	if hasNestedBG && hasBadBorder {
-		add(call.Pos(), "禁止 Background(k.NestedBlock) 叠加四周边框 BorderWidth，仅放行表头底边 BorderWidth(0, 0, n, 0)")
+	if hasNestedBG && badBorderPos.IsValid() {
+		add(badBorderPos, "禁止 Background(k.NestedBlock) 叠加四周边框 BorderWidth，仅放行表头底边 BorderWidth(0, 0, n, 0)")
 	}
-	if !inWidget && hasPill && hasFeedback {
-		add(call.Pos(), "禁止业务层手拼 RadiusPill + ButtonFeedback，请使用 widget.ActionPillButton / SubtlePillButton / TonalPillButton / FilterChip")
+	if !inWidget && hasPill && feedbackPos.IsValid() {
+		add(feedbackPos, "禁止业务层手拼 RadiusPill + ButtonFeedback，请使用 widget.ActionPillButton / SubtlePillButton / TonalPillButton / StatusPillButton / FilterChip")
 	}
 }
 
@@ -709,14 +767,20 @@ import s "github.com/egoist/mygo/style"
 func f() {
 	_ = widget.Surface{Shape: widget.ShapeBlock, Fill: k.NestedBlock, Edge: k.Divider}
 	_ = widget.Surface{Shape: widget.ShapeBlock, Fill: k.NestedBlock, Edge: s.Color{}}
+	_ = widget.Surface{Shape: widget.ShapeBlock, Fill: k.NestedBlock, Edge: s.Color{A: 0}}
 	_ = widget.Surface{Shape: widget.ShapeBlock, Fill: k.NestedBlock, Edge: s.Transparent}
+	_ = widget.Surface{Shape: widget.ShapeBlock, Fill: k.NestedBlock, Edge: other.Transparent}
 	el.Style(s.Background(k.NestedBlock), s.BorderWidth(1))
 	el.Style(s.Background(k.NestedBlock)).Style(s.BorderWidth(1))
+	el.Style(s.Background(k.NestedBlock), s.BorderWidth(0))
+	el.Style(s.Background(k.NestedBlock), s.BorderWidth(0, 0, 0, 0))
 	el.Style(s.Background(k.NestedBlock), s.BorderWidth(0, 0, 1, 0))
 	el.Style(s.FontSize(17))
 	el.Style(s.FontSize(widget.SizeHeadlineXS))
 	el.Style(s.Radius(widget.RadiusPill), widget.ButtonFeedback(k.Tint, k.Hover, k.Press))
-	el.Style(s.Radius(widget.RadiusPill)).Style(widget.ButtonFeedback(k.Tint, k.Hover, k.Press)).Style(s.Padding(4))
+	el.Style(s.Radius(widget.RadiusPill)).
+		Style(widget.ButtonFeedback(k.Tint, k.Hover, k.Press)).
+		Style(s.Padding(4))
 }`
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, "sample.go", src, 0)
@@ -724,10 +788,14 @@ func f() {
 		t.Fatal(err)
 	}
 	got := lintFile(fset, file, "page/sample.go")
-	if len(got) != 6 {
-		t.Fatalf("期望拦截 6 处新规范违规（NestedBlock+Edge/4边/拆分链、裸数字FontSize、2处手拼胶囊且3连链仅报1次），实际 %d 处: %v", len(got), got)
+	if len(got) != 7 {
+		t.Fatalf("期望拦截 7 处新规范违规（NestedBlock+Edge/other.Transparent/4边/拆分链、裸数字FontSize、2处手拼胶囊且3连链仅报1次），实际 %d 处: %v", len(got), got)
 	}
-	if wgot := lintFile(fset, file, "widget/sample.go"); len(wgot) != 3 {
-		t.Fatalf("widget 层应仅拦截 3 处 NestedBlock+描边违规，实际 %d 处: %v", len(wgot), wgot)
+	if wgot := lintFile(fset, file, "widget/sample.go"); len(wgot) != 4 {
+		t.Fatalf("widget 层应仅拦截 4 处 NestedBlock+描边违规，实际 %d 处: %v", len(wgot), wgot)
+	}
+	// 验证 3 连链报错定位在实际触发的 ButtonFeedback 行（第 18 行），而非末尾 Padding 行（第 19 行）。
+	if !strings.Contains(got[len(got)-1], ":18:") {
+		t.Fatalf("期望 3 连链报错定位在第 18 行 ButtonFeedback 处，实际：%s", got[len(got)-1])
 	}
 }

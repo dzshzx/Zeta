@@ -500,8 +500,8 @@ func (a *Page) inspectorBackgroundCard(p *chatPane, list []tasks.Task) {
 		dividerSection("", func() {
 			inspectorForwardRow("inspector-all-tasks", locales.InspectorBackgroundTitle(), 40, 8, 8, true, func() { a.openWorkspace(p, wsTasks) }, func() {
 				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-					ui.Text(locales.InspectorBackgroundTitle()).Style(style.FontSize(widget.SizeBodyS), style.FontWeight(style.Weight(widget.WeightSectionTitle)), style.TextColor(k.Text), style.SingleLine(true))
-					ui.Text(locales.TasksSummaryFinishedTasks(len(list))).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.SingleLine(true))
+					ui.Text(locales.InspectorBackgroundTitle()).Style(style.FontSize(widget.SizeBodyS), style.FontWeight(style.Weight(widget.WeightSectionTitle)), style.TextColor(k.Text), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
+					ui.Text(locales.TasksSummaryFinishedTasks(len(list))).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
 				})
 				if failed > 0 {
 					widget.StatusText(locales.TasksFailedCount(failed), widget.StatusError)
