@@ -377,20 +377,345 @@ internal fun cachedMarkdownSourceText(
     return styled
 }
 
+internal const val MAX_STYLED_DRAFT_CHARS = 12_000
+internal const val MAX_STYLED_DRAFT_SPANS = 2_000
+
 /**
  * 接到输入框 `outputTransformation` 上；只加样式、不改文字，所以光标和选区不受影响。样式见 [markdownSourceText]。
- * 输入框只收得下样式、收不下行内代码的注解， 底块由输入框按 [styled] 另画。只保单槽缓存而不写入 [markdownSourceCache]，避免逐字编辑把聊天列表的气泡缓存挤掉。
+ * 输入框只收得下样式、收不下行内代码的注解，底块由输入框按 [styled] 另画。只保私有按行增量缓存而不写入 [markdownSourceCache]，
+ * 避免逐字编辑把聊天列表的气泡缓存挤掉；草稿超限（[MAX_STYLED_DRAFT_CHARS] 或 [MAX_STYLED_DRAFT_SPANS]）时降级为纯文本。
  */
 class ComposerMarkdownStyle(private val answer: MarkdownStyle) : OutputTransformation {
+    private val plainMarkerStyle = SpanStyle(color = answer.secondaryColor)
+    private val strongMarkerStyle =
+        SpanStyle(color = answer.secondaryColor, fontWeight = ZetaFontWeight.Body)
+    private val bulletStyle =
+        SpanStyle(color = answer.inline.linkColor, fontWeight = ZetaFontWeight.Strong)
+
+    private class RelativeSpan(
+        val style: SpanStyle?,
+        val start: Int,
+        val end: Int,
+        val isCode: Boolean = false,
+    )
+
+    private class RelativeMarker(val start: Int, val end: Int, val inStrong: Boolean)
+
+    private class StyledLine(
+        val text: String,
+        val fenceIn: String?,
+        val fenceOut: String?,
+        val contentSpans: List<RelativeSpan>,
+        val markers: List<RelativeMarker>,
+        val hasStrong: Boolean,
+    ) {
+        val spanCount: Int
+            get() = contentSpans.size + markers.size
+    }
+
     private var last: AnnotatedString? = null
+    private var cachedLines: List<StyledLine> = emptyList()
+
+    /** 最近一次 [styled] 调用实际重算的行数，供纯 JVM 单测断言增量复用。 */
+    internal var recomputedLinesForTest: Int = 0
+        private set
 
     /** [text] 着好色的样子（[markdownSourceText]），输入框画行内代码的底块也用这一份。 */
-    fun styled(text: String): AnnotatedString =
-        last?.takeIf { it.text == text } ?: markdownSourceText(text, answer).also { last = it }
+    fun styled(text: String): AnnotatedString {
+        last
+            ?.takeIf { it.text == text }
+            ?.let {
+                recomputedLinesForTest = 0
+                return it
+            }
+        recomputedLinesForTest = 0
+        if (text.length > MAX_STYLED_DRAFT_CHARS) {
+            clearCache()
+            return AnnotatedString(text).also { last = it }
+        }
+        val lineCount = countLines(text)
+        val starts = IntArray(lineCount)
+        val ends = IntArray(lineCount)
+        fillLineRanges(text, starts, ends)
+
+        val prev = cachedLines
+        val minLen = minOf(prev.size, lineCount)
+        var prefix = 0
+        while (
+            prefix < minLen && lineEquals(text, starts[prefix], ends[prefix], prev[prefix].text)
+        ) {
+            prefix++
+        }
+        var suffix = 0
+        val maxSuffix = minLen - prefix
+        while (
+            suffix < maxSuffix &&
+                lineEquals(
+                    text,
+                    starts[lineCount - 1 - suffix],
+                    ends[lineCount - 1 - suffix],
+                    prev[prev.size - 1 - suffix].text,
+                )
+        ) {
+            suffix++
+        }
+
+        val midNewEnd = lineCount - suffix
+        val prevSuffixStart = prev.size - suffix
+        val nextLines = ArrayList<StyledLine>(lineCount)
+        var totalSpans = 0
+        for (i in 0 until prefix) {
+            val reused = prev[i]
+            nextLines.add(reused)
+            totalSpans += reused.spanCount
+            if (totalSpans > MAX_STYLED_DRAFT_SPANS) {
+                clearCache()
+                return AnnotatedString(text).also { last = it }
+            }
+        }
+
+        var fence = if (prefix > 0) prev[prefix - 1].fenceOut else null
+        var idx = prefix
+        while (idx < lineCount) {
+            if (idx >= midNewEnd) {
+                val prevIdx = prevSuffixStart + (idx - midNewEnd)
+                if (fence == prev[prevIdx].fenceIn) {
+                    for (k in prevIdx until prev.size) {
+                        val reused = prev[k]
+                        nextLines.add(reused)
+                        totalSpans += reused.spanCount
+                        if (totalSpans > MAX_STYLED_DRAFT_SPANS) {
+                            clearCache()
+                            return AnnotatedString(text).also { last = it }
+                        }
+                    }
+                    break
+                }
+            }
+            val lineText = text.substring(starts[idx], ends[idx])
+            val computed = styleLine(lineText, fence)
+            recomputedLinesForTest++
+            totalSpans += computed.spanCount
+            if (totalSpans > MAX_STYLED_DRAFT_SPANS) {
+                clearCache()
+                return AnnotatedString(text).also { last = it }
+            }
+            nextLines.add(computed)
+            fence = computed.fenceOut
+            idx++
+        }
+
+        val result = buildStyledText(text, nextLines)
+        cachedLines = nextLines
+        last = result
+        return result
+    }
 
     override fun TextFieldBuffer.transformOutput() {
         for (span in styled(originalText.toString()).spanStyles) {
             addStyle(span.item, span.start, span.end)
         }
     }
+
+    private fun clearCache() {
+        cachedLines = emptyList()
+    }
+
+    private fun styleLine(line: String, fenceIn: String?): StyledLine {
+        val next = TexMathDelimiters.fenceAfterLine(fenceIn, line)
+        if (next != fenceIn) {
+            val content =
+                if (line.isNotEmpty()) listOf(RelativeSpan(InlineCodeFont, 0, line.length))
+                else emptyList()
+            val markers =
+                if (line.isNotEmpty()) listOf(RelativeMarker(0, line.length, inStrong = false))
+                else emptyList()
+            return StyledLine(
+                text = line,
+                fenceIn = fenceIn,
+                fenceOut = next,
+                contentSpans = content,
+                markers = markers,
+                hasStrong = false,
+            )
+        }
+        if (fenceIn != null) {
+            val content =
+                if (line.isNotEmpty()) listOf(RelativeSpan(InlineCodeFont, 0, line.length))
+                else emptyList()
+            return StyledLine(
+                text = line,
+                fenceIn = fenceIn,
+                fenceOut = next,
+                contentSpans = content,
+                markers = emptyList(),
+                hasStrong = false,
+            )
+        }
+        val raw = ArrayList<ComposerSpan>()
+        lineSpans(line, 0, raw)
+        if (raw.isEmpty()) {
+            return StyledLine(
+                text = line,
+                fenceIn = null,
+                fenceOut = null,
+                contentSpans = emptyList(),
+                markers = emptyList(),
+                hasStrong = false,
+            )
+        }
+        val contentSpans = ArrayList<RelativeSpan>()
+        val rawMarkers = ArrayList<ComposerSpan>()
+        val strongRanges = ArrayList<ComposerSpan>()
+        for (span in raw) {
+            if (span.start >= span.end) continue
+            when (span.mark) {
+                ComposerMark.Marker -> rawMarkers += span
+                ComposerMark.Code ->
+                    contentSpans += RelativeSpan(null, span.start, span.end, isCode = true)
+                ComposerMark.Bold -> {
+                    strongRanges += span
+                    contentSpans += RelativeSpan(BoldStyle, span.start, span.end)
+                }
+                ComposerMark.Italic ->
+                    contentSpans += RelativeSpan(ItalicStyle, span.start, span.end)
+                ComposerMark.Strike ->
+                    contentSpans += RelativeSpan(StrikeStyle, span.start, span.end)
+                ComposerMark.CodeBlock ->
+                    contentSpans += RelativeSpan(InlineCodeFont, span.start, span.end)
+                ComposerMark.Heading -> {
+                    strongRanges += span
+                    contentSpans += RelativeSpan(HeadingStyle, span.start, span.end)
+                }
+                ComposerMark.Quote ->
+                    contentSpans += RelativeSpan(plainMarkerStyle, span.start, span.end)
+                ComposerMark.Bullet ->
+                    contentSpans += RelativeSpan(bulletStyle, span.start, span.end)
+            }
+        }
+        if (strongRanges.size > 1) strongRanges.sortBy { it.start }
+        val markers =
+            if (rawMarkers.isEmpty()) {
+                emptyList()
+            } else if (strongRanges.isEmpty()) {
+                rawMarkers.map { RelativeMarker(it.start, it.end, inStrong = false) }
+            } else {
+                // 单行含粗体或标题时，整篇 hasAnyStrong 必为 true，预排序与 markdownSourceText 的跨行排序完全一致
+                val sorted = rawMarkers.sortedBy { it.start }
+                var strongIdx = 0
+                ArrayList<RelativeMarker>(sorted.size).apply {
+                    for (marker in sorted) {
+                        while (
+                            strongIdx < strongRanges.size &&
+                                strongRanges[strongIdx].end <= marker.start
+                        ) {
+                            strongIdx++
+                        }
+                        val inStrong =
+                            strongIdx < strongRanges.size &&
+                                strongRanges[strongIdx].start < marker.end
+                        add(RelativeMarker(marker.start, marker.end, inStrong = inStrong))
+                    }
+                }
+            }
+        return StyledLine(
+            text = line,
+            fenceIn = null,
+            fenceOut = null,
+            contentSpans = contentSpans,
+            markers = markers,
+            hasStrong = strongRanges.isNotEmpty(),
+        )
+    }
+
+    private fun buildStyledText(text: String, lines: List<StyledLine>): AnnotatedString {
+        var hasAnyStrong = false
+        var totalMarkers = 0
+        for (line in lines) {
+            if (line.hasStrong) hasAnyStrong = true
+            totalMarkers += line.markers.size
+        }
+        return buildAnnotatedString {
+            append(text)
+            var offset = 0
+            val allMarkers =
+                if (hasAnyStrong && totalMarkers > 0) ArrayList<RelativeMarker>(totalMarkers)
+                else null
+            for (line in lines) {
+                for (span in line.contentSpans) {
+                    if (span.isCode) {
+                        markInlineCode(offset + span.start, offset + span.end)
+                    } else {
+                        addStyle(span.style!!, offset + span.start, offset + span.end)
+                    }
+                }
+                if (allMarkers != null) {
+                    for (marker in line.markers) {
+                        allMarkers +=
+                            RelativeMarker(
+                                offset + marker.start,
+                                offset + marker.end,
+                                marker.inStrong,
+                            )
+                    }
+                }
+                offset += line.text.length + 1
+            }
+            if (allMarkers != null) {
+                if (allMarkers.size > 1) allMarkers.sortBy { it.start }
+                for (marker in allMarkers) {
+                    addStyle(
+                        if (marker.inStrong) strongMarkerStyle else plainMarkerStyle,
+                        marker.start,
+                        marker.end,
+                    )
+                }
+            } else if (totalMarkers > 0) {
+                var mOffset = 0
+                for (line in lines) {
+                    for (marker in line.markers) {
+                        addStyle(
+                            if (marker.inStrong) strongMarkerStyle else plainMarkerStyle,
+                            mOffset + marker.start,
+                            mOffset + marker.end,
+                        )
+                    }
+                    mOffset += line.text.length + 1
+                }
+            }
+        }
+    }
+}
+
+private fun countLines(text: String): Int {
+    var count = 1
+    var pos = 0
+    while (true) {
+        val nl = text.indexOf('\n', pos)
+        if (nl < 0) return count
+        count++
+        pos = nl + 1
+    }
+}
+
+private fun fillLineRanges(text: String, starts: IntArray, ends: IntArray) {
+    var idx = 0
+    var pos = 0
+    while (true) {
+        val nl = text.indexOf('\n', pos)
+        if (nl < 0) {
+            starts[idx] = pos
+            ends[idx] = text.length
+            return
+        }
+        starts[idx] = pos
+        ends[idx] = nl
+        idx++
+        pos = nl + 1
+    }
+}
+
+private fun lineEquals(text: String, start: Int, end: Int, other: String): Boolean {
+    val len = end - start
+    return len == other.length && text.regionMatches(start, other, 0, len)
 }

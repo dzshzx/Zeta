@@ -1319,6 +1319,8 @@ private fun ThinkingTail(
     backdrop: Color,
 ) {
     val state = remember(step.id) { StreamingMarkdownState() }
+    val window = remember(step.id) { ThinkingTailWindow() }
+    val frozenTail = remember(step.id) { arrayOfNulls<String>(1) }
     DisposableEffect(state) {
         state.attachContent()
         onDispose { state.detachContent() }
@@ -1344,10 +1346,18 @@ private fun ThinkingTail(
         Box(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Bottom, unbounded = true)) {
             StreamingMarkdown(
                 state = state,
-                contentProvider = { text(step) },
-                isStreaming = step.running,
+                contentProvider = {
+                    if (step.running) {
+                        window.slice(text(step)).also { frozenTail[0] = it }
+                    } else {
+                        // 退场动画期冻结最后一帧尾窗，保持流式模式且不写交接缓存，避免重跑终态解析与污染静态缓存
+                        frozenTail[0] ?: window.slice(text(step)).also { frozenTail[0] = it }
+                    }
+                },
+                isStreaming = true,
                 tone = MarkdownTone.Thinking,
                 modifier = Modifier.fillMaxWidth(),
+                recordHandoff = false,
             )
         }
     }

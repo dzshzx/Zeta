@@ -9,14 +9,20 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.ElicitField
 import com.dzshzx.zeta.core.ElicitationRequest
@@ -798,5 +804,47 @@ class PromptSheetTest : ComposeUiTest() {
         awaitUi(5_000) {
             compose.onAllNodesWithText("val hydrated = true").fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    @Test
+    fun longPlanMarkdownScrollsWithinMaxHeightAndKeepsButtonsDisplayed() {
+        val longPlan =
+            (1..60).joinToString("\n\n") { "### Step $it\n\nDetailed plan instruction number $it." }
+        val request =
+            PermissionRequest(
+                requestId = "p-long-plan",
+                toolName = "ExitPlanMode",
+                input = buildJsonObject { put("plan", longPlan) },
+                isPlan = true,
+                look = ToolLook("checklist", "长计划"),
+            )
+        compose.setContent {
+            ZetaTheme {
+                Scaffold {
+                    PromptSheet(
+                        prompt = request,
+                        onReply = { _, _ -> },
+                        onElicit = { _, _, _, _ -> },
+                    )
+                }
+            }
+        }
+        awaitUi(5_000) {
+            compose
+                .onAllNodesWithText("Step 1", substring = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        val listNode = compose.onNode(hasScrollToIndexAction())
+        val height = listNode.getBoundsInRoot().height
+        assertTrue("计划正文区应限制在 260dp 内，实际=$height", height <= 265.dp)
+        compose.onNodeWithText(Strings.composerApprove()).assertIsDisplayed()
+        compose.onNodeWithText(Strings.composerPlanKeepRefining()).assertIsDisplayed()
+
+        listNode.performScrollToNode(hasText("Step 60", substring = true))
+        compose.waitForIdle()
+        compose.onNodeWithText("Step 60", substring = true).assertIsDisplayed()
+        compose.onNodeWithText(Strings.composerApprove()).assertIsDisplayed()
+        compose.onNodeWithText(Strings.composerPlanKeepRefining()).assertIsDisplayed()
     }
 }

@@ -1,5 +1,13 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.sp
+import com.dzshzx.zeta.ui.components.INLINE_CODE_TAG
+import com.dzshzx.zeta.ui.markdown.ListMetrics
+import com.dzshzx.zeta.ui.markdown.MarkdownStyle
+import com.dzshzx.zeta.ui.markdown.MarkdownTone
+import com.dzshzx.zeta.ui.markdown.TestInlineStyle
 import java.io.File
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.int
@@ -132,5 +140,184 @@ class ComposerMarkdownTest {
         assertEquals(3, estimateVisualColumns("abcdef", maxChars = 3))
         assertEquals(11, estimateVisualColumns("\ta中"))
         assertEquals(9, estimateVisualColumns("\ta中", maxChars = 2))
+    }
+
+    private fun testMarkdownStyle(): MarkdownStyle {
+        val text = TextStyle(fontSize = 15.sp, lineHeight = 22.sp)
+        val metrics =
+            ListMetrics(
+                looseItemGap = 10f,
+                blockItemGap = 8f,
+                tightItemGap = 6f,
+                compactBoxGap = 8f,
+                compactTextGap = 5f,
+                dotDiameter = 5f,
+                squareSide = 4f,
+            )
+        return MarkdownStyle(
+            tone = MarkdownTone.Answer,
+            inline = TestInlineStyle,
+            secondaryColor = Color.Gray,
+            textColor = Color.Black,
+            body = text,
+            headings = List(6) { text },
+            code = text,
+            table = text,
+            tableHeader = text,
+            orderedMarker = text,
+            codeLabel = text,
+            alertTitle = text,
+            hairline = Color.LightGray,
+            divider = Color.LightGray,
+            container = Color.White,
+            quoteBar = Color.Gray,
+            checked = Color.Blue,
+            alerts = emptyMap(),
+            mathSize = 15.sp,
+            quoteMathSize = 15.sp,
+            gapScale = 1f,
+            metrics = metrics,
+        )
+    }
+
+    private fun assertExactAnnotatedEquals(
+        expected: androidx.compose.ui.text.AnnotatedString,
+        actual: androidx.compose.ui.text.AnnotatedString,
+    ) {
+        assertEquals(expected.text, actual.text)
+        assertEquals(expected.spanStyles, actual.spanStyles)
+        assertEquals(
+            expected.getStringAnnotations(INLINE_CODE_TAG, 0, expected.length),
+            actual.getStringAnnotations(INLINE_CODE_TAG, 0, actual.length),
+        )
+    }
+
+    @Test
+    fun composerIncrementalStyleMatchesMarkdownSourceTextAndReusesUnchangedLines() {
+        val answer = testMarkdownStyle()
+        val style = ComposerMarkdownStyle(answer)
+        val doc = buildString {
+            append("# 标题 **加粗**\n")
+            append("> 引用 `inline` 与 *斜体* ~~删除~~\n")
+            append("- 列表项 1 **粗体内的 `code`**\n")
+            append("普通行 A\n")
+            append("普通行 B\n")
+            append("```kotlin\n")
+            append("val a = 1 // `not code`\n")
+            append("```\n")
+            append("普通行 C *a* **b**\n")
+            append("末尾行 D")
+        }
+        val first = style.styled(doc)
+        assertExactAnnotatedEquals(markdownSourceText(doc, answer), first)
+        assertEquals(10, style.recomputedLinesForTest)
+
+        // 同文本命中单槽缓存，零行重算
+        val same = style.styled(doc)
+        assertExactAnnotatedEquals(markdownSourceText(doc, answer), same)
+        assertEquals(0, style.recomputedLinesForTest)
+
+        // 只编辑中间一行（无围栏变化），仅重算 1 行
+        val editedOneLine = doc.replace("普通行 B", "普通行 B **新加粗**")
+        val second = style.styled(editedOneLine)
+        assertExactAnnotatedEquals(markdownSourceText(editedOneLine, answer), second)
+        assertEquals(1, style.recomputedLinesForTest)
+
+        // 插入一行新文本，只重算新增/变动行
+        val insertedLine = editedOneLine.replace("普通行 A\n", "普通行 A\n新增一行 `x`\n")
+        val third = style.styled(insertedLine)
+        assertExactAnnotatedEquals(markdownSourceText(insertedLine, answer), third)
+        assertEquals(1, style.recomputedLinesForTest)
+
+        // 删除一行（无围栏变化），前缀与后缀直接对齐复用
+        val deletedLine = insertedLine.replace("新增一行 `x`\n", "")
+        val fourth = style.styled(deletedLine)
+        assertExactAnnotatedEquals(markdownSourceText(deletedLine, answer), fourth)
+        assertEquals(0, style.recomputedLinesForTest)
+    }
+
+    @Test
+    fun composerIncrementalStylePropagatesFenceToggleAndConverges() {
+        val answer = testMarkdownStyle()
+        val style = ComposerMarkdownStyle(answer)
+        val initial =
+            listOf(
+                    "第 0 行 **bold**",
+                    "第 1 行 `code`",
+                    "第 2 行 普通文本",
+                    "第 3 行 **inside**",
+                    "第 4 行 *also inside*",
+                    "```",
+                    "第 6 行 末尾 `after`",
+                    "第 7 行 结尾",
+                )
+                .joinToString("\n")
+        assertExactAnnotatedEquals(markdownSourceText(initial, answer), style.styled(initial))
+
+        // 把第 2 行改成围栏开行：原先第 5 行未闭合围栏把第 6..7 行包进代码块，现在第 5 行变为闭合，第 2..7 行重算
+        val toggled = initial.replace("第 2 行 普通文本", "```kotlin")
+        val afterToggle = style.styled(toggled)
+        assertExactAnnotatedEquals(markdownSourceText(toggled, answer), afterToggle)
+        assertEquals(6, style.recomputedLinesForTest)
+
+        // 把第 2 行改成无语言围栏开行：fenceOut 同为 ```，第 3..7 行直接复用
+        val sameFence = toggled.replace("```kotlin", "```")
+        val afterSameFence = style.styled(sameFence)
+        assertExactAnnotatedEquals(markdownSourceText(sameFence, answer), afterSameFence)
+        assertEquals(1, style.recomputedLinesForTest)
+
+        // 在围栏块后改第 6 行普通文本：仅重算第 6 行，前后行全复用
+        val editTail = sameFence.replace("第 6 行 末尾 `after`", "第 6 行 改完 `ok`")
+        val afterEditTail = style.styled(editTail)
+        assertExactAnnotatedEquals(markdownSourceText(editTail, answer), afterEditTail)
+        assertEquals(1, style.recomputedLinesForTest)
+    }
+
+    @Test
+    fun composerIncrementalStyleDegradesOverCharAndSpanLimitsAndRecovers() {
+        val answer = testMarkdownStyle()
+        val style = ComposerMarkdownStyle(answer)
+
+        // 超过字符上限时降级为纯文本（零 spanStyles、零 inlineCode 注解）
+        val overChars = "普通文本 `code` ".repeat(1_100)
+        assertTrue(overChars.length > MAX_STYLED_DRAFT_CHARS)
+        val degradedByChars = style.styled(overChars)
+        assertEquals(overChars, degradedByChars.text)
+        assertTrue(degradedByChars.spanStyles.isEmpty())
+        assertTrue(
+            degradedByChars
+                .getStringAnnotations(INLINE_CODE_TAG, 0, degradedByChars.length)
+                .isEmpty(),
+        )
+
+        // 删回字符上限以内后自动恢复着色
+        val recoveredFromChars = "恢复 **粗体** 和 `code`"
+        val restyledChars = style.styled(recoveredFromChars)
+        assertExactAnnotatedEquals(markdownSourceText(recoveredFromChars, answer), restyledChars)
+        assertTrue(restyledChars.spanStyles.isNotEmpty())
+        assertTrue(
+            restyledChars
+                .getStringAnnotations(INLINE_CODE_TAG, 0, restyledChars.length)
+                .isNotEmpty(),
+        )
+
+        // 未超字符上限但累计 span 超上限时同样降级为纯文本
+        val overSpans = "**a** ".repeat(750)
+        assertTrue(overSpans.length <= MAX_STYLED_DRAFT_CHARS)
+        assertTrue(markdownSourceText(overSpans, answer).spanStyles.size > MAX_STYLED_DRAFT_SPANS)
+        val degradedBySpans = style.styled(overSpans)
+        assertEquals(overSpans, degradedBySpans.text)
+        assertTrue(degradedBySpans.spanStyles.isEmpty())
+        assertTrue(
+            degradedBySpans
+                .getStringAnnotations(INLINE_CODE_TAG, 0, degradedBySpans.length)
+                .isEmpty(),
+        )
+
+        // 删回 span 上限以内后自动恢复着色
+        val recoveredFromSpans = "**ok** `ok`"
+        val restyledSpans = style.styled(recoveredFromSpans)
+        assertExactAnnotatedEquals(markdownSourceText(recoveredFromSpans, answer), restyledSpans)
+        assertTrue(restyledSpans.spanStyles.isNotEmpty())
     }
 }

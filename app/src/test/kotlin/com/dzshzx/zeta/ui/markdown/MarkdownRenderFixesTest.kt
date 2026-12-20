@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.platform.testTag
@@ -30,6 +31,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.PlaceholderVerticalAlign
@@ -527,6 +529,170 @@ class MarkdownRenderFixesTest : ComposeUiTest() {
         val clippedImg = compose.onNodeWithTag("clipped-code").captureToImage().asAndroidBitmap()
         assertTrue("省略号行绘制结果非空", ellipsizedImg.width > 0 && ellipsizedImg.height > 0)
         assertTrue("裁切视口绘制结果非空", clippedImg.width > 0 && clippedImg.height > 0)
+    }
+
+    @Test
+    fun largeCodeBlockCollapsesExpandsAndRevealsFindMatch() {
+        val codeLines = (1..28).map { "val line$it = $it" }
+        val markdown = "```kotlin\n${codeLines.joinToString("\n")}\n```"
+        var findQuery by mutableStateOf("")
+        var segmentsRef: List<Pair<Int, String>> = emptyList()
+        val finder =
+            object : TextFinder {
+                override val query: String
+                    get() = findQuery
+
+                override fun isCurrent(itemId: String, block: Int, start: Int): Boolean {
+                    val seg = segmentsRef.firstOrNull { it.first == block } ?: return false
+                    return itemId == "code-item" &&
+                        findQuery.isNotEmpty() &&
+                        seg.second.indexOf(findQuery, ignoreCase = true) == start
+                }
+
+                override fun placeCurrent(bounds: Rect) {}
+            }
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalTextFinder provides finder,
+                LocalFindItem provides "code-item",
+            ) {
+                ZetaTheme(darkTheme = false) {
+                    val style = rememberMarkdownStyle(MarkdownTone.Answer)
+                    val doc =
+                        remember(markdown, style.inline) {
+                            parseStaticDocument(markdown, style.inline)
+                        }
+                    segmentsRef = remember(doc) { doc.findSegments() }
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        MarkdownBlocks(doc.blocks, MarkdownScope(style, null))
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("val line1 = 1", substring = true).assertExists()
+        compose.onNodeWithText("val line26 = 26", substring = true).assertDoesNotExist()
+        compose.onNodeWithText(Strings.chatExpand()).performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("val line26 = 26", substring = true).assertExists()
+        compose.onNodeWithText(Strings.chatCollapse()).performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("val line26 = 26", substring = true).assertDoesNotExist()
+
+        findQuery = "line26"
+        compose.waitForIdle()
+        compose.onNodeWithText("val line26 = 26", substring = true).assertExists()
+        compose.onNodeWithText(Strings.chatCollapse()).assertDoesNotExist()
+    }
+
+    @Test
+    fun largeTableCollapsesExpandsAndRevealsHiddenRowOnFind() {
+        val header = "| C1 | C2 |\n|---|---|"
+        val body = (1..14).joinToString("\n") { r -> "| r${r}a | r${r}b |" }
+        val markdown = "$header\n$body"
+        var findQuery by mutableStateOf("")
+        var segmentsRef: List<Pair<Int, String>> = emptyList()
+        val finder =
+            object : TextFinder {
+                override val query: String
+                    get() = findQuery
+
+                override fun isCurrent(itemId: String, block: Int, start: Int): Boolean {
+                    val seg = segmentsRef.firstOrNull { it.first == block } ?: return false
+                    return itemId == "table-item" &&
+                        findQuery.isNotEmpty() &&
+                        seg.second.indexOf(findQuery, ignoreCase = true) == start
+                }
+
+                override fun placeCurrent(bounds: Rect) {}
+            }
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalTextFinder provides finder,
+                LocalFindItem provides "table-item",
+            ) {
+                ZetaTheme(darkTheme = false) {
+                    val style = rememberMarkdownStyle(MarkdownTone.Answer)
+                    val doc =
+                        remember(markdown, style.inline) {
+                            parseStaticDocument(markdown, style.inline)
+                        }
+                    segmentsRef = remember(doc) { doc.findSegments() }
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        MarkdownBlocks(doc.blocks, MarkdownScope(style, null))
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("r1a").assertExists()
+        compose.onNodeWithText("r8a").assertExists()
+        compose.onNodeWithText("r9a").assertDoesNotExist()
+        compose.onNodeWithText(Strings.chatExpand()).assertExists()
+
+        // 命中可见行时不应展开隐藏行
+        findQuery = "r2a"
+        compose.waitForIdle()
+        compose.onNodeWithText("r9a").assertDoesNotExist()
+        compose.onNodeWithText(Strings.chatExpand()).assertExists()
+
+        findQuery = ""
+        compose.waitForIdle()
+        compose.onNodeWithText(Strings.chatExpand()).performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("r14a").assertExists()
+        compose.onNodeWithText(Strings.chatCollapse()).performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("r9a").assertDoesNotExist()
+
+        findQuery = "r14a"
+        compose.waitForIdle()
+        compose.onNodeWithText("r14a").assertExists()
+        compose.onNodeWithText(Strings.chatCollapse()).assertDoesNotExist()
+    }
+
+    @Test
+    fun staticMarkdownCollapsesLongDocumentAndRevealsOnFind() {
+        val markdown = (1..65).joinToString("\n\n") { "第 $it 个自然段内容" }
+        var findQuery by mutableStateOf("")
+        val finder =
+            object : TextFinder {
+                override val query: String
+                    get() = findQuery
+
+                override fun isCurrent(itemId: String, block: Int, start: Int): Boolean =
+                    itemId == "static-item" && findQuery.isNotEmpty()
+
+                override fun placeCurrent(bounds: Rect) {}
+            }
+        compose.setContent {
+            CompositionLocalProvider(LocalTextFinder provides finder) {
+                ZetaTheme(darkTheme = false) {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        StaticMarkdown(
+                            content = markdown,
+                            tone = MarkdownTone.Answer,
+                            findItem = "static-item",
+                        )
+                    }
+                }
+            }
+        }
+        awaitNodes(hasText("第 1 个自然段内容"))
+        compose.onNodeWithText("第 24 个自然段内容").assertExists()
+        compose.onNodeWithText("第 25 个自然段内容").assertDoesNotExist()
+        compose.onNodeWithText("第 65 个自然段内容").assertDoesNotExist()
+        compose.onNodeWithText(Strings.chatExpand()).performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("第 65 个自然段内容").assertExists()
+        compose.onNodeWithText(Strings.chatCollapse()).performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("第 65 个自然段内容").assertDoesNotExist()
+
+        findQuery = "第 65 个自然段内容"
+        compose.waitForIdle()
+        compose.onNodeWithText("第 65 个自然段内容").assertExists()
+        compose.onNodeWithText(Strings.chatCollapse()).assertDoesNotExist()
     }
 
     private companion object {

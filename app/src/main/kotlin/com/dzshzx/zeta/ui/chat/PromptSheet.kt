@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -39,9 +38,7 @@ import com.dzshzx.zeta.core.QuestionDrafts
 import com.dzshzx.zeta.core.UserPrompt
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
 import com.dzshzx.zeta.ui.components.StatusTone
-import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
@@ -64,11 +61,10 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.MonoBlock
 import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
-import com.dzshzx.zeta.ui.components.overflowFade
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.components.tonalFill
+import com.dzshzx.zeta.ui.markdown.LazyStaticMarkdown
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
-import com.dzshzx.zeta.ui.markdown.StaticMarkdown
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -372,22 +368,13 @@ private fun PlanSheet(
         },
     ) {
         if (plan.isNotBlank()) {
-            val scroll = rememberScrollState()
-            ProvideSelectionScrollViewport(
-                scrollable = scroll,
-                edgeZone = 28.dp,
+            LazyStaticMarkdown(
+                content = plan,
+                tone = MarkdownTone.Answer,
                 modifier = Modifier.fillMaxWidth().heightIn(max = PlanBlockMaxHeight),
-            ) {
-                TextSelectionContainer(
-                    Modifier.fillMaxWidth().overflowFade(scroll).verticalScroll(scroll),
-                ) {
-                    StaticMarkdown(
-                        content = plan,
-                        tone = MarkdownTone.Thinking,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
+                edgeZone = 28.dp,
+                fade = true,
+            )
         }
         GlassSectionCard {
             DialogOptionRow(

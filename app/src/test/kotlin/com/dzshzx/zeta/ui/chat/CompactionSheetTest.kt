@@ -4,10 +4,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import com.dzshzx.zeta.core.Compaction
 import com.dzshzx.zeta.core.NoticeCode
 import com.dzshzx.zeta.core.NoticeDetailData
@@ -333,5 +336,64 @@ class CompactionSheetTest : ComposeUiTest() {
                 .fetchSemanticsNodes()
                 .size,
         )
+    }
+
+    @Test
+    fun longSummaryScrollsAndKeepsTruncationNoteVisible() {
+        val longSummary =
+            (1..80).joinToString("\n\n") { "### Section $it\n\nSummary body line for item $it." }
+        val notice =
+            NoticeItem(
+                id = "n-long",
+                text = "上下文已压缩",
+                error = false,
+                code = NoticeCode.COMPACTED,
+                compaction =
+                    Compaction(
+                        trigger = "manual",
+                        preTokens = 120_000L,
+                        postTokens = 24_000L,
+                        coveredTurns = 6,
+                        hasSummary = true,
+                    ),
+            )
+
+        compose.setContent {
+            ZetaTheme {
+                Scaffold {
+                    CompactionSheet(
+                        notice = notice,
+                        loadDetail = {
+                            NoticeDetailData(
+                                summary = longSummary,
+                                available = true,
+                                truncated = true,
+                                trigger = "manual",
+                                preTokens = 120_000L,
+                                postTokens = 24_000L,
+                                coveredTurns = 6,
+                            )
+                        },
+                        onDismissRequest = {},
+                    )
+                }
+            }
+        }
+
+        awaitUi(5_000) {
+            compose
+                .onAllNodesWithText("Section 1", substring = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        compose.onNodeWithText(Strings.compactionTriggerManual()).assertIsDisplayed()
+        compose.onNodeWithText(Strings.compactionSummaryTruncated()).assertIsDisplayed()
+
+        compose
+            .onNode(hasScrollToIndexAction())
+            .performScrollToNode(hasText("Section 80", substring = true))
+        compose.waitForIdle()
+        compose.onNodeWithText("Section 80", substring = true).assertIsDisplayed()
+        compose.onNodeWithText(Strings.compactionSummaryTruncated()).assertIsDisplayed()
     }
 }

@@ -147,6 +147,7 @@ private fun resolveLang(hint: String?): CodeLang? {
     }
 }
 
+private const val MAX_INLINE_HIGHLIGHT_CHARS = 64_000
 private const val MAX_HIGHLIGHT_CHARS = 200_000
 
 internal fun highlightCode(
@@ -154,7 +155,7 @@ internal fun highlightCode(
     languageHint: String?,
     palette: SyntaxPalette,
 ): AnnotatedString {
-    if (code.isEmpty() || code.length > MAX_HIGHLIGHT_CHARS) return AnnotatedString(code)
+    if (code.isEmpty() || code.length > MAX_INLINE_HIGHLIGHT_CHARS) return AnnotatedString(code)
     val lang = resolveLang(languageHint) ?: return AnnotatedString(code)
     return highlightWithLang(code, lang, palette)
 }

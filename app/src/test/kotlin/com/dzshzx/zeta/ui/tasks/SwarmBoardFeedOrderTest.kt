@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import com.dzshzx.zeta.core.conv.SwarmMessage
 import com.dzshzx.zeta.core.conv.SwarmPage
+import com.dzshzx.zeta.core.conv.SwarmTextToken
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
@@ -105,5 +106,83 @@ class SwarmBoardFeedOrderTest : ComposeUiTest() {
         val error = hasText(Strings.swarmEarlierFailed("连不上"))
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(error)
         compose.onNode(error).assertIsDisplayed()
+    }
+
+    @Test
+    fun longSwarmMessageWithTokensCollapsesAndExpands() {
+        val tokens = buildList {
+            for (i in 1..18) {
+                add(SwarmTextToken(SwarmTextToken.PLAIN, "进度第 $i 行 "))
+                add(SwarmTextToken(SwarmTextToken.CODE, "step_$i"))
+                add(SwarmTextToken(SwarmTextToken.PLAIN, "\n"))
+            }
+            add(SwarmTextToken(SwarmTextToken.MENTION, "@worker-2"))
+            add(SwarmTextToken(SwarmTextToken.PLAIN, " "))
+            add(SwarmTextToken(SwarmTextToken.SEQ_REF, "#3", seq = 3))
+            add(SwarmTextToken(SwarmTextToken.PLAIN, " TAIL_TOKEN_END"))
+        }
+        val fullText = tokens.joinToString("") { it.text }
+        board =
+            SwarmPage(
+                loaded = true,
+                title = "长消息测试",
+                total = 1,
+                omitted = 0,
+                messages =
+                    listOf(
+                        SwarmMessage(
+                            seq = 10,
+                            agent = "worker-1",
+                            text = fullText,
+                            shortTime = "12:01",
+                            kind = "post",
+                            tokens = tokens,
+                        ),
+                    ),
+            )
+        show()
+        compose.onNodeWithText("TAIL_TOKEN_END", substring = true).assertDoesNotExist()
+        compose.onNodeWithText(Strings.chatExpand()).assertExists().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("TAIL_TOKEN_END", substring = true).assertExists()
+        val collapse = hasText(Strings.chatCollapse())
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(collapse)
+        compose.onNode(collapse).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("TAIL_TOKEN_END", substring = true).assertDoesNotExist()
+        compose.onNodeWithText(Strings.chatExpand()).assertExists()
+    }
+
+    @Test
+    fun longPlainSwarmMessageCollapsesAndExpands() {
+        val body = (1..20).joinToString("\n") { i -> "纯文本第 $i 行内容说明" } + "\nTAIL_PLAIN_END"
+        board =
+            SwarmPage(
+                loaded = true,
+                title = "长纯文本测试",
+                total = 1,
+                omitted = 0,
+                messages =
+                    listOf(
+                        SwarmMessage(
+                            seq = 11,
+                            agent = "worker-1",
+                            text = body,
+                            shortTime = "12:02",
+                            kind = "post",
+                        ),
+                    ),
+            )
+        show()
+        compose.onNodeWithText("TAIL_PLAIN_END", substring = true).assertDoesNotExist()
+        compose.onNodeWithText(Strings.chatExpand()).assertExists().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("TAIL_PLAIN_END", substring = true).assertExists()
+        val collapse = hasText(Strings.chatCollapse())
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(collapse)
+        compose.onNode(collapse).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("TAIL_PLAIN_END", substring = true).assertDoesNotExist()
+        compose.onNodeWithText(Strings.chatExpand()).assertExists()
     }
 }

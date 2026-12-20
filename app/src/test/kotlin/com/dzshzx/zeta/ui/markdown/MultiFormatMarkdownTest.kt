@@ -237,4 +237,25 @@ class MultiFormatMarkdownTest {
         assertEquals(oversized.size, result.size)
         assertTrue(result.all { it.spanStyles.isEmpty() })
     }
+
+    @Test
+    fun inlineHighlightFallsBackAt64kWhileLinesHighlightKeeps200kLimit() {
+        val unit = "val item = 42\n"
+        val withinInline = unit.repeat(4_000)
+        val overInline = unit.repeat(5_000)
+        assertTrue(withinInline.length < 64_000)
+        assertTrue(overInline.length in 64_001..199_999)
+
+        val inlineOk = highlightCode(withinInline, "ok.kt", palette)
+        assertTrue(inlineOk.spanStyles.isNotEmpty())
+
+        val inlineFallback = highlightCode(overInline, "big.kt", palette)
+        assertEquals(overInline, inlineFallback.text)
+        assertTrue(inlineFallback.spanStyles.isEmpty())
+
+        val overInlineLines = List(5_000) { "val item = 42" }
+        val linesOk = highlightCodeLines(overInlineLines, "big.kt", palette)
+        assertEquals(overInlineLines.size, linesOk.size)
+        assertTrue(linesOk.first().spanStyles.isNotEmpty())
+    }
 }

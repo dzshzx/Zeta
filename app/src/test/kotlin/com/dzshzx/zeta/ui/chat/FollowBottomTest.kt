@@ -187,6 +187,31 @@ class FollowBottomTest : ComposeUiTest() {
     }
 
     @Test
+    fun lazyListStateFollowsOnlyWhileActiveAndFollowing() {
+        var active by mutableStateOf(true)
+        compose.setContent {
+            val state = rememberLazyListState()
+            list = state
+            follow = rememberFollowBottom(state, following = true, active = active)
+            LazyColumn(state = state, modifier = Modifier.fillMaxSize().testTag("list")) {
+                items(rows, key = { it }) { Box(Modifier.fillMaxWidth().height(100.dp)) }
+            }
+        }
+        add(3)
+        add(30)
+        assertFalse("active 且跟随时 LazyColumn 长高自动滚底", list.canScrollForward)
+
+        compose.runOnUiThread { active = false }
+        compose.waitForIdle()
+        add(5)
+        assertTrue("active 为假时 LazyColumn 长高不自动滚底", list.canScrollForward)
+
+        compose.runOnUiThread { active = true }
+        compose.waitForIdle()
+        assertFalse("active 恢复为真时 LazyColumn 重新滚底", list.canScrollForward)
+    }
+
+    @Test
     fun doesNotAutoResumeWhenDisallowedDuringShrinkAndRestore() {
         var editing by mutableStateOf(false)
         show(following = true, canAutoResume = { !editing })

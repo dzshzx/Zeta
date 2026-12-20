@@ -2,14 +2,18 @@ package com.dzshzx.zeta.ui.markdown
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -25,7 +29,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
+import com.dzshzx.zeta.ui.components.miuix.FoldToggleRow
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.zetaSquircleBorder
 import com.dzshzx.zeta.ui.components.miuix.zetaSquircleClip
@@ -40,6 +46,11 @@ private val Hairline = 0.5.dp
 private val CellMathWidth = MaxColumn - CellPaddingX * 2
 
 private const val COLUMN_LINE_ALPHA = 0.65f
+private const val TABLE_COLLAPSE_MIN_ROWS = 12
+private const val TABLE_COLLAPSE_MIN_CELLS = 80
+private const val TABLE_PREVIEW_ROWS = 8
+private const val TABLE_WIDTH_SAMPLE_THRESHOLD_ROWS = 40
+private const val TABLE_WIDTH_SAMPLE_ROWS = 24
 
 @Stable
 private class TableGrid {
@@ -58,26 +69,71 @@ internal fun TableView(table: MarkdownTable, scope: MarkdownScope, modifier: Mod
     val grid = remember { TableGrid() }
     val hairline = style.hairline
     val header = style.container
-    BoxWithConstraints(modifier.fillMaxWidth()) {
-        val available = constraints.maxWidth
-        Box(Modifier.fillMaxWidth().horizontalScrollOnOverflow(rememberScrollState())) {
-            TableLayout(
-                table = table,
-                available = available,
-                grid = grid,
-                modifier =
-                    Modifier.zetaSquircleBorder(Hairline, hairline, TableCorner)
-                        .zetaSquircleClip(TableCorner)
-                        .drawBehind { drawGrid(grid, header, hairline) },
-            ) {
-                val alignments = table.alignments
-                table.header.forEachIndexed { column, cell ->
-                    Cell(cell, style.tableHeader.aligned(alignments, column), scope)
+    val collapsible =
+        scope.reveal == null &&
+            table.rows.size > TABLE_PREVIEW_ROWS &&
+            (table.rows.size > TABLE_COLLAPSE_MIN_ROWS ||
+                table.header.size * (table.rows.size + 1) > TABLE_COLLAPSE_MIN_CELLS)
+    var expanded by
+        rememberSaveable(table.start, table.rows.size, table.header.size) { mutableStateOf(false) }
+    // 仅检查隐藏行是否命中查找，避免命中表头或前 8 行时误展开
+    val foundInHidden =
+        if (collapsible) {
+            val hiddenGroup =
+                remember(table) {
+                    listOf(
+                        listOf(
+                            MarkdownTable(
+                                table.start,
+                                table.alignments,
+                                emptyList(),
+                                table.rows.drop(TABLE_PREVIEW_ROWS),
+                            ),
+                        ),
+                    )
                 }
-                for (row in table.rows) {
-                    row.forEachIndexed { column, cell ->
-                        Cell(cell, style.table.aligned(alignments, column), scope)
+            currentFindLocation(hiddenGroup) != null
+        } else {
+            false
+        }
+    val open = !collapsible || expanded || foundInHidden
+    val displayedRows =
+        remember(table, open) {
+            if (open) table.rows else table.rows.subList(0, TABLE_PREVIEW_ROWS)
+        }
+    Column(modifier.fillMaxWidth()) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val available = constraints.maxWidth
+            Box(Modifier.fillMaxWidth().horizontalScrollOnOverflow(rememberScrollState())) {
+                TableLayout(
+                    table = table,
+                    available = available,
+                    grid = grid,
+                    modifier =
+                        Modifier.zetaSquircleBorder(Hairline, hairline, TableCorner)
+                            .zetaSquircleClip(TableCorner)
+                            .drawBehind { drawGrid(grid, header, hairline) },
+                ) {
+                    val alignments = table.alignments
+                    table.header.forEachIndexed { column, cell ->
+                        Cell(cell, style.tableHeader.aligned(alignments, column), scope)
                     }
+                    for (row in displayedRows) {
+                        row.forEachIndexed { column, cell ->
+                            Cell(cell, style.table.aligned(alignments, column), scope)
+                        }
+                    }
+                }
+            }
+        }
+        if (collapsible && !foundInHidden) {
+            DisableSelection {
+                FoldToggleRow(
+                    text = if (expanded) Strings.chatCollapse() else Strings.chatExpand(),
+                    expanded = expanded,
+                    contentPadding = PaddingValues(top = 6.dp, bottom = 2.dp),
+                ) {
+                    expanded = !expanded
                 }
             }
         }
@@ -162,9 +218,18 @@ private fun MeasureScope.columnWidths(
     val min = MinColumn.roundToPx()
     val max = MaxColumn.roundToPx()
     val widths = IntArray(columnCount) { min }
-    measurables.forEachIndexed { index, measurable ->
+    val totalRows = (measurables.size + columnCount - 1) / columnCount
+    // 超大展开表仅采样表头 + 前 24 行估算列宽，单列达上限后跳过后续测量
+    val sampleCount =
+        if (totalRows > TABLE_WIDTH_SAMPLE_THRESHOLD_ROWS + 1) {
+            minOf(measurables.size, (TABLE_WIDTH_SAMPLE_ROWS + 1) * columnCount)
+        } else {
+            measurables.size
+        }
+    for (index in 0 until sampleCount) {
         val column = index % columnCount
-        val natural = measurable.maxIntrinsicWidth(Constraints.Infinity).coerceIn(min, max)
+        if (widths[column] >= max) continue
+        val natural = measurables[index].maxIntrinsicWidth(Constraints.Infinity).coerceIn(min, max)
         if (natural > widths[column]) widths[column] = natural
     }
     val total = widths.sum()

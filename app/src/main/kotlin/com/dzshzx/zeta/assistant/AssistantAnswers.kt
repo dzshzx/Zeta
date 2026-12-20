@@ -4,14 +4,17 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -21,11 +24,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -33,35 +36,63 @@ import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.AnswerBlock
+import com.dzshzx.zeta.ui.chat.ChatActionBar
 import com.dzshzx.zeta.ui.chat.ChatItemInsets
 import com.dzshzx.zeta.ui.chat.LocalChatItemInsets
 import com.dzshzx.zeta.ui.chat.NoticeRow
 import com.dzshzx.zeta.ui.chat.ThoughtBlock
 import com.dzshzx.zeta.ui.chat.WorkStepRow
+import com.dzshzx.zeta.ui.chat.collapsedUserPreview
+import com.dzshzx.zeta.ui.chat.followBottom
 import com.dzshzx.zeta.ui.chat.rememberFollowBottom
 import com.dzshzx.zeta.ui.chat.workIcon
 import com.dzshzx.zeta.ui.components.EditorialLineHeightStyle
 import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
 import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
+import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
 import com.dzshzx.zeta.ui.components.miuix.FoldBlock
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderRow
+import com.dzshzx.zeta.ui.components.miuix.FoldToggleRow
+import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.userBubble
+import com.dzshzx.zeta.ui.markdown.LazyMarkdownEntry
+import com.dzshzx.zeta.ui.markdown.LocalFindItem
+import com.dzshzx.zeta.ui.markdown.MarkdownScope
+import com.dzshzx.zeta.ui.markdown.MarkdownStyle
+import com.dzshzx.zeta.ui.markdown.MarkdownTone
+import com.dzshzx.zeta.ui.markdown.ProvideMarkdownLinks
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
+import com.dzshzx.zeta.ui.markdown.lazyEntries
+import com.dzshzx.zeta.ui.markdown.lazyMarkdownItems
+import com.dzshzx.zeta.ui.markdown.rememberMarkdownStyle
+import com.dzshzx.zeta.ui.markdown.rememberStaticDocument
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val ReplyInset = 16.dp
+private const val SplitMarkdownMinBlocks = 12
+private const val QuestionCollapsedLines = 8
+
+private sealed interface PreparedReplyEntry {
+    data class Single(val entry: ReplyEntry) : PreparedReplyEntry
+
+    data class Split(
+        val key: String,
+        val entries: List<LazyMarkdownEntry>,
+        val copyText: String?,
+    ) : PreparedReplyEntry
+}
 
 /**
- * 回答区：上面是一问一答排下来的滚动区，下面靠右一个「在 Zeta 中继续」。回答只在这里读（[reply]），流式出字时外面那一列不重组。
+ * 回答区：上面是一问一答排下来的虚拟化滚动区，下面靠右一个「在 Zeta 中继续」。回答只在这里读（[reply]），流式出字时外面那一列不重组。
  *
- * 量给 [SheetState] 的两项：滚动视口的高度（[SheetState.viewport]）和回答内容放开最小高度约束后的自然高度（[SheetState.content]），
- * 面板据此按需长高。
+ * 量给 [SheetState] 的两项：滚动视口的高度（[SheetState.viewport]）和按 [LazyListLayoutInfo.estimateContentHeight]
+ * 估算的回答内容高度（[SheetState.content]），面板据此按需长高而不必全量测量屏外项。
  */
 @Composable
 internal fun ReplyArea(
@@ -76,13 +107,30 @@ internal fun ReplyArea(
     LaunchedEffect(appear) {
         appear.animateTo(1f, tween(210, delayMillis = 45, easing = EmphasizedEasing))
     }
-    val scroll = rememberScrollState()
+    val listState = rememberLazyListState()
     val cache = remember { StreamingMarkdownStateCache() }
+    val markdownStyle = rememberMarkdownStyle(MarkdownTone.Answer)
+    val markdownScope = remember(markdownStyle) { MarkdownScope(markdownStyle, null) }
     val view = reply()
     DiscardFinishedAnswers(cache, view?.entries)
-    val follow = rememberFollowBottom(scroll, active = view?.busy == true)
+    val prepared = rememberPreparedReplies(view?.entries, cache, markdownStyle)
+    val follow = rememberFollowBottom(listState, active = view?.busy == true)
     val questions = view?.questions ?: 0
     LaunchedEffect(questions) { follow.resume() }
+    LaunchedEffect(sheet, listState) {
+        snapshotFlow {
+            val viewport = sheet.viewport
+            if (viewport <= 0) null
+            else
+                listState.layoutInfo.estimateContentHeight(
+                    canScrollBackward = listState.canScrollBackward,
+                    canScrollForward = listState.canScrollForward,
+                    viewport = viewport,
+                    tolerance = sheet.metrics.tolerance,
+                )
+        }
+            .collect { height -> if (height != null) sheet.content = height }
+    }
     Column(
         modifier =
             modifier.fillMaxWidth().graphicsLayer {
@@ -91,35 +139,90 @@ internal fun ReplyArea(
             },
     ) {
         ProvideSelectionScrollViewport(
-            scrollable = scroll,
+            scrollable = listState,
             edgeZone = 36.dp,
             onSelectionChange = follow::onSelectionChange,
             modifier = Modifier.weight(1f).fillMaxWidth(),
         ) {
-            Box(
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .onSizeChanged { sheet.viewport = it.height }
-                        .sheetDrag(sheet, scroll, onRelease)
-                        .verticalScroll(scroll),
-            ) {
-                val replyInsets = ChatItemInsets(text = ReplyInset, card = ReplyInset)
-                CompositionLocalProvider(LocalChatItemInsets provides replyInsets) {
-                    Column(
-                        modifier =
-                            Modifier.fillMaxWidth()
-                                .layout { measurable, constraints ->
-                                    // 滚动区会把视口高度当最小高度传下来，放开它量到的才是回答本身的高度
-                                    val placeable =
-                                        measurable.measure(constraints.copy(minHeight = 0))
-                                    sheet.content = placeable.height
-                                    val height = maxOf(placeable.height, constraints.minHeight)
-                                    layout(placeable.width, height) { placeable.place(0, 0) }
+            val replyInsets = ChatItemInsets(text = ReplyInset, card = ReplyInset)
+            CompositionLocalProvider(LocalChatItemInsets provides replyInsets) {
+                ProvideMarkdownLinks {
+                    CompositionLocalProvider(LocalFindItem provides null) {
+                        TextSelectionContainer(
+                            modifier = Modifier.fillMaxWidth(),
+                            scrollsInternally = true,
+                        ) {
+                            val blockModifier = Modifier.padding(horizontal = ReplyInset)
+                            LazyColumn(
+                                state = listState,
+                                modifier =
+                                    Modifier.fillMaxWidth()
+                                        .onSizeChanged { sheet.viewport = it.height }
+                                        .sheetDrag(sheet, listState, onRelease)
+                                        .followBottom(follow, listState),
+                                contentPadding = PaddingValues(top = 2.dp, bottom = 8.dp),
+                                overscrollEffect = null,
+                            ) {
+                                prepared.forEach { item ->
+                                    when (item) {
+                                        is PreparedReplyEntry.Single -> {
+                                            item(
+                                                key = item.entry.key,
+                                                contentType = item.entry::class,
+                                            ) {
+                                                ReplyRow(item.entry, cache, palette)
+                                            }
+                                        }
+                                        is PreparedReplyEntry.Split -> {
+                                            item(
+                                                key = "${item.key}:top",
+                                                contentType = "split_spacer",
+                                            ) {
+                                                Spacer(Modifier.height(4.dp))
+                                            }
+                                            lazyMarkdownItems(
+                                                entries = item.entries,
+                                                scope = markdownScope,
+                                                keyPrefix = item.key,
+                                                itemModifier = blockModifier,
+                                            )
+                                            if (item.copyText != null) {
+                                                item(
+                                                    key = "${item.key}:actions",
+                                                    contentType = "split_actions",
+                                                ) {
+                                                    DisableSelection {
+                                                        ChatActionBar(
+                                                            modifier =
+                                                                Modifier.padding(
+                                                                    start = ReplyInset,
+                                                                    end = ReplyInset,
+                                                                    top = 6.dp,
+                                                                    bottom = 6.dp,
+                                                                ),
+                                                        ) {
+                                                            CopyIconButton(
+                                                                text = item.copyText,
+                                                                size = IconButtonSize.Small,
+                                                                tint =
+                                                                    MiuixTheme.colorScheme
+                                                                        .onSurfaceVariantSummary,
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            } else {
+                                                item(
+                                                    key = "${item.key}:bottom",
+                                                    contentType = "split_spacer",
+                                                ) {
+                                                    Spacer(Modifier.height(6.dp))
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
-                                .padding(top = 2.dp, bottom = 8.dp),
-                    ) {
-                        view?.entries?.forEach { entry ->
-                            key(entry.key) { ReplyRow(entry, cache, palette) }
+                            }
                         }
                     }
                 }
@@ -131,6 +234,75 @@ internal fun ReplyArea(
         ) {
             AccentTextButton(Strings.assistantContinueInZeta(), onOpen)
         }
+    }
+}
+
+@Composable
+private fun rememberPreparedReplies(
+    entries: List<ReplyEntry>?,
+    cache: StreamingMarkdownStateCache,
+    style: MarkdownStyle,
+): List<PreparedReplyEntry> {
+    if (entries.isNullOrEmpty()) return emptyList()
+    return entries.map { entry ->
+        key(entry.key) {
+            when (entry) {
+                is ReplyEntry.Answer ->
+                    prepareStaticReplyEntry(
+                        entry = entry,
+                        id = entry.item.id,
+                        content = entry.item.displayText,
+                        streaming = entry.item.streaming,
+                        hasImages = !entry.item.answerImages?.groups.isNullOrEmpty(),
+                        copyText =
+                            entry.item.text.takeIf { !entry.item.streaming && it.isNotBlank() },
+                        cache = cache,
+                        style = style,
+                    )
+                is ReplyEntry.Thought ->
+                    prepareStaticReplyEntry(
+                        entry = entry,
+                        id = entry.item.id,
+                        content = entry.item.displayText,
+                        streaming = entry.item.streaming,
+                        hasImages = false,
+                        copyText = null,
+                        cache = cache,
+                        style = style,
+                    )
+                else -> PreparedReplyEntry.Single(entry)
+            }
+        }
+    }
+}
+
+@Composable
+private fun prepareStaticReplyEntry(
+    entry: ReplyEntry,
+    id: String,
+    content: String,
+    streaming: Boolean,
+    hasImages: Boolean,
+    copyText: String?,
+    cache: StreamingMarkdownStateCache,
+    style: MarkdownStyle,
+): PreparedReplyEntry {
+    if (streaming || hasImages || content.isBlank() || cache.states.containsKey(id)) {
+        return PreparedReplyEntry.Single(entry)
+    }
+    val document = rememberStaticDocument(content, style.inline)
+    val lazyBlocks =
+        remember(document, style) {
+            document
+                ?.takeIf { it.blocks.size > SplitMarkdownMinBlocks }
+                ?.let {
+                    lazyEntries(it, style)
+                }
+        }
+    return if (lazyBlocks != null) {
+        PreparedReplyEntry.Split(entry.key, lazyBlocks, copyText)
+    } else {
+        PreparedReplyEntry.Single(entry)
     }
 }
 
@@ -206,7 +378,19 @@ private fun QuestionRow(question: ReplyEntry.Question, palette: AssistantPalette
             }
         }
         if (question.text.isNotEmpty()) {
-            TextSelectionContainer(
+            var expanded by rememberSaveable(question.key, question.text) { mutableStateOf(false) }
+            val (previewText, truncated) =
+                remember(question.text) {
+                    collapsedUserPreview(question.text, QuestionCollapsedLines)
+                }
+            var visualOverflow by remember(question.key, question.text) { mutableStateOf(false) }
+            val overflows = truncated || visualOverflow
+            val textStyle =
+                MiuixTheme.textStyles.body1.copy(
+                    lineHeight = 23.sp,
+                    lineHeightStyle = EditorialLineHeightStyle,
+                )
+            Column(
                 modifier =
                     Modifier.widthIn(max = 316.dp)
                         .clip(QuestionShape)
@@ -214,14 +398,26 @@ private fun QuestionRow(question: ReplyEntry.Question, palette: AssistantPalette
                         .padding(horizontal = 14.dp, vertical = 9.dp),
             ) {
                 SelectableText(
-                    text = question.text,
-                    style =
-                        MiuixTheme.textStyles.body1.copy(
-                            lineHeight = 23.sp,
-                            lineHeightStyle = EditorialLineHeightStyle,
-                        ),
+                    text = if (expanded) question.text else previewText,
+                    style = textStyle,
                     color = MiuixTheme.colorScheme.onBackground,
+                    maxLines = if (expanded) Int.MAX_VALUE else QuestionCollapsedLines,
+                    overflow = if (expanded) TextOverflow.Clip else TextOverflow.Ellipsis,
+                    onTextLayout = {
+                        if (!expanded && !truncated) visualOverflow = it.hasVisualOverflow
+                    },
                 )
+                if (overflows || expanded) {
+                    DisableSelection {
+                        FoldToggleRow(
+                            text = if (expanded) Strings.chatCollapse() else Strings.chatExpand(),
+                            expanded = expanded,
+                            contentPadding = PaddingValues(top = 8.dp, bottom = 2.dp),
+                        ) {
+                            expanded = !expanded
+                        }
+                    }
+                }
             }
         }
     }

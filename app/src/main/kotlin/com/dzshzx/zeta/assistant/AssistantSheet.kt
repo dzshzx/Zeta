@@ -1,9 +1,10 @@
 package com.dzshzx.zeta.assistant
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -32,6 +33,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlin.math.sign
 import kotlinx.coroutines.flow.collectLatest
@@ -302,6 +304,64 @@ internal fun rememberSheetState(shown: Boolean): SheetState {
     return sheet
 }
 
+internal fun estimateLazyContentHeight(
+    totalItemsCount: Int,
+    firstVisibleOffset: Int,
+    lastVisibleIndex: Int,
+    visibleCount: Int,
+    maxVisibleBottom: Int,
+    beforeContentPadding: Int,
+    afterContentPadding: Int,
+    canScrollBackward: Boolean,
+    canScrollForward: Boolean,
+    viewport: Int,
+    tolerance: Float,
+): Int? {
+    if (totalItemsCount <= 0) return (beforeContentPadding + afterContentPadding).coerceAtLeast(0)
+    if (visibleCount <= 0) return null
+    if (!canScrollBackward && !canScrollForward) {
+        return (maxVisibleBottom + afterContentPadding).coerceAtLeast(0)
+    }
+    if (canScrollForward) {
+        val remaining = (totalItemsCount - 1 - lastVisibleIndex).coerceAtLeast(0)
+        val span = (maxVisibleBottom - firstVisibleOffset).coerceAtLeast(0)
+        val avg = span.toFloat() / visibleCount
+        val estimated = maxVisibleBottom + (remaining * avg).roundToInt() + afterContentPadding
+        val minOverflow = viewport + ceil(tolerance).toInt() + 1
+        return maxOf(estimated, minOverflow)
+    }
+    return null
+}
+
+/**
+ * 从 [LazyListLayoutInfo] 估算回答内容全高，供 [SheetState.content] 自动长高：
+ * - 无内容时返回上下内边距之和；
+ * - 首尾都在视口内时取可见项最大底边 + `afterContentPadding` 精确值；
+ * - 下方仍有溢出（[canScrollForward]）时按可见项平均高度估算剩余项并保证超过 [viewport]， 促使面板平滑长到 `max` 档而不必全量测量屏外项；
+ * - 已滚到底部但上方仍有内容时返回 null，保留已有估算不变。
+ */
+internal fun LazyListLayoutInfo.estimateContentHeight(
+    canScrollBackward: Boolean,
+    canScrollForward: Boolean,
+    viewport: Int,
+    tolerance: Float,
+): Int? {
+    val visible = visibleItemsInfo
+    return estimateLazyContentHeight(
+        totalItemsCount = totalItemsCount,
+        firstVisibleOffset = visible.firstOrNull()?.offset ?: 0,
+        lastVisibleIndex = visible.lastOrNull()?.index ?: -1,
+        visibleCount = visible.size,
+        maxVisibleBottom = visible.maxOfOrNull { it.offset + it.size } ?: 0,
+        beforeContentPadding = beforeContentPadding,
+        afterContentPadding = afterContentPadding,
+        canScrollBackward = canScrollBackward,
+        canScrollForward = canScrollForward,
+        viewport = viewport,
+        tolerance = tolerance,
+    )
+}
+
 /** 面板上半截按 [SheetState.height] 定高（只在布局时读，拖动不引起重组），并量下实际的高度。 */
 internal fun Modifier.sheetHeight(sheet: SheetState): Modifier = layout { measurable, constraints ->
     val height = sheet.height.roundToInt().coerceIn(constraints.minHeight, constraints.maxHeight)
@@ -310,30 +370,30 @@ internal fun Modifier.sheetHeight(sheet: SheetState): Modifier = layout { measur
     layout(placeable.width, height) { placeable.place(0, 0) }
 }
 
-/** 回答面板的拖动：[scroll] 为 null 时是把手（Main 阶段，过顶拉取算数），否则是回答区（Initial 阶段，先于滚动拦下该归面板的拖动，过顶拉取不算）。 */
+/** 回答面板的拖动：[scrollable] 为 null 时是把手（Main 阶段，过顶拉取算数），否则是回答区（Initial 阶段，先于滚动拦下该归面板的拖动，过顶拉取不算）。 */
 @Composable
 internal fun Modifier.sheetDrag(
     sheet: SheetState,
-    scroll: ScrollState?,
+    scrollable: ScrollableState?,
     onRelease: (SheetRelease) -> Unit,
 ): Modifier {
     val anchor = remember { RootAnchor() }
     val release = rememberUpdatedState(onRelease)
-    val drag = remember(sheet, scroll) { SheetDrag(sheet, scroll, release) }
-    val pass = if (scroll == null) PointerEventPass.Main else PointerEventPass.Initial
+    val drag = remember(sheet, scrollable) { SheetDrag(sheet, scrollable, release) }
+    val pass = if (scrollable == null) PointerEventPass.Main else PointerEventPass.Initial
     return onGloballyPositioned { anchor.coords = it }
         .pointerInput(drag) { detectRootVerticalDrag(anchor, pass, drag) }
 }
 
 private class SheetDrag(
     private val sheet: SheetState,
-    private val scroll: ScrollState?,
+    private val scrollable: ScrollableState?,
     private val release: State<(SheetRelease) -> Unit>,
 ) : VerticalDragSink {
-    private val fromHandle = scroll == null
+    private val fromHandle = scrollable == null
 
     override fun shouldStart(totalDy: Float): Boolean =
-        fromHandle || sheet.claims(totalDy, scroll?.canScrollBackward != true)
+        fromHandle || sheet.claims(totalDy, scrollable?.canScrollBackward != true)
 
     override fun start() = sheet.startDrag()
 

@@ -546,8 +546,9 @@ private fun ComposerField(
     val hint = if (busy) Strings.composerHintBusy(tool) else Strings.composerHintIdle(tool)
     val answer = rememberMarkdownStyle(MarkdownTone.Answer)
     val markdown = remember(answer) { ComposerMarkdownStyle(answer) }
-    // 行内代码的圆角底块：输入框的排版结果里没有注解，照着色的那份画（同回答、用户气泡里的行内代码）；跟着输入框自己的滚动走
-    val backdrop = rememberInlineCodeBackdrop(markdown.styled(state.text.toString()))
+    // 行内代码的圆角底块与 outputTransformation 共用同一份 styled；草稿超限降级时同步清空样式与底块注解
+    val styled = markdown.styled(state.text.toString())
+    val backdrop = rememberInlineCodeBackdrop(styled)
     val scroll = rememberScrollState()
     val fieldFocused = remember { mutableStateOf(false) }
     ClearFocusOnImeHide(isFieldFocused = { fieldFocused.value })

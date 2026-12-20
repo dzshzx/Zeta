@@ -19,12 +19,16 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.Density
@@ -381,5 +385,42 @@ class AssistantScreenTest {
         compose.waitForIdle()
         val textBounds = compose.onNodeWithText(longText).getBoundsInRoot()
         assertTrue("多行听写文本应撑高超过单行", textBounds.height > 28.dp)
+    }
+
+    @Test
+    fun longCompletedAnswerVirtualizesAndLongQuestionCollapses() {
+        val longQuestion = (1..12).joinToString("\n") { "第 $it 行提问内容" }
+        val longAnswer = (1..20).joinToString("\n\n") { "### 小节 $it\n\n长答第 $it 段正文内容。" }
+        val reply =
+            AssistantReplies.view(
+                listOf(
+                    UserItem("u-long", longQuestion),
+                    AnswerItem("a-long", longAnswer, streaming = false),
+                ),
+                busy = false,
+                waitingFor = null,
+            )
+        show(reply = reply)
+        compose.onNodeWithText(Strings.chatExpand()).assertExists().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(Strings.chatCollapse()).assertExists()
+        compose.onNodeWithText("第 12 行提问内容", substring = true).assertExists()
+
+        // 收起长提问后通过 LazyColumn 滚动依次定位首段与末段，验证长回答已虚拟化渲染。
+        compose.onNodeWithText(Strings.chatCollapse()).performClick()
+        compose.waitForIdle()
+        val listNode = compose.onNode(hasScrollToIndexAction())
+        awaitMain(5_000) {
+            listNode.performScrollToIndex(1)
+            compose.waitForIdle()
+            compose
+                .onAllNodesWithText("长答第 1 段", substring = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        listNode.performScrollToNode(hasText("长答第 20 段", substring = true))
+        compose.waitForIdle()
+        compose.onNodeWithText("长答第 20 段", substring = true).assertExists()
+        compose.onNodeWithText("在 Zeta 中继续").assertExists()
     }
 }

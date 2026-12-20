@@ -9,8 +9,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.dp
@@ -141,6 +144,26 @@ class ResultCardTest : ComposeUiTest() {
         compose.onNodeWithText(Strings.commonDone()).performClick()
         advance(100)
         assertEquals(1, dismissed)
+    }
+
+    @Test
+    fun longMarkdownScrollsAndStillSupportsSwipeDownDismiss() {
+        var dismissed = 0
+        val longMarkdown = (1..60).joinToString("\n\n") { "### 段落 $it\n\n这是第 $it 段结果说明。" }
+        present(longMarkdown) { dismissed++ }
+        awaitUi(5_000) {
+            compose.onAllNodesWithText("段落 1", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(119)
+        advance(100)
+        compose.onNodeWithText("段落 60", substring = true).assertExists()
+        assertEquals("滚动正文不应触发关闭", 0, dismissed)
+
+        compose.onNodeWithText(Strings.overlayPhaseFinished()).performTouchInput {
+            swipeDown(startY = centerY, endY = centerY + 240.dp.toPx(), durationMillis = 300)
+        }
+        advance(500)
+        assertEquals("下拉卡片仍应正常关闭", 1, dismissed)
     }
 
     @Test

@@ -24,7 +24,6 @@ import com.dzshzx.zeta.core.formatTokens
 import com.dzshzx.zeta.core.noticeDetail
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
-import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.miuix.GlassSectionCard
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
@@ -36,8 +35,8 @@ import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.StatLine
 import com.dzshzx.zeta.ui.components.miuix.rememberCopiedFeedback
 import com.dzshzx.zeta.ui.components.rememberRetained
+import com.dzshzx.zeta.ui.markdown.LazyStaticMarkdown
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
-import com.dzshzx.zeta.ui.markdown.StaticMarkdown
 
 private val CompactionCardPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
 
@@ -151,6 +150,7 @@ internal fun CompactionSheet(
         show = show,
         onDismissRequest = onDismissRequest,
         title = Strings.compactionSheetTitle(),
+        scrollable = false,
         endAction =
             if (summaryText.isNotEmpty()) {
                 {
@@ -170,11 +170,17 @@ internal fun CompactionSheet(
     ) {
         if (shown != null) {
             val metadata = mergeCompactionMetadata(shown.compaction, loadedDetail)
+            val hasSummaryBody =
+                shown.compaction?.hasSummary == true &&
+                    activeState is CompactionSummaryState.Loaded &&
+                    activeState.detail.available &&
+                    activeState.detail.summary.isNotBlank()
             CompactionStatsCard(shown, metadata)
             CompactionSummaryCard(
                 hasSummary = shown.compaction?.hasSummary == true,
                 state = activeState,
                 onRetry = { reloadToken++ },
+                modifier = if (hasSummaryBody) Modifier.weight(1f, fill = false) else Modifier,
             )
         }
     }
@@ -218,8 +224,9 @@ private fun CompactionSummaryCard(
     hasSummary: Boolean,
     state: CompactionSummaryState,
     onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    GlassSectionCard(insideMargin = CompactionCardPadding) {
+    GlassSectionCard(modifier = modifier, insideMargin = CompactionCardPadding) {
         UsageSectionHeader(Strings.compactionSummaryTitle(), null)
         when {
             !hasSummary -> SmallNote(Strings.compactionSummaryUnavailable())
@@ -236,13 +243,12 @@ private fun CompactionSummaryCard(
             state is CompactionSummaryState.Loaded -> {
                 val detail = state.detail
                 if (detail.available && detail.summary.isNotBlank()) {
-                    TextSelectionContainer(Modifier.fillMaxWidth()) {
-                        StaticMarkdown(
-                            content = detail.summary,
-                            tone = MarkdownTone.Answer,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
+                    LazyStaticMarkdown(
+                        content = detail.summary,
+                        tone = MarkdownTone.Answer,
+                        modifier = Modifier.weight(1f, fill = false).fillMaxWidth(),
+                        fade = true,
+                    )
                     if (detail.truncated) {
                         SmallNote(
                             text = Strings.compactionSummaryTruncated(),

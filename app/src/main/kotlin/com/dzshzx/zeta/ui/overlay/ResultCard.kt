@@ -11,7 +11,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.DraggableState
 import androidx.compose.foundation.gestures.Orientation
@@ -32,9 +31,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -84,10 +83,9 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.floatSurface
 import com.dzshzx.zeta.ui.components.miuix.floatSurfaceColor
-import com.dzshzx.zeta.ui.components.overflowFade
 import com.dzshzx.zeta.ui.components.statusColor
+import com.dzshzx.zeta.ui.markdown.LazyStaticMarkdown
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
-import com.dzshzx.zeta.ui.markdown.StaticMarkdown
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -146,11 +144,11 @@ internal fun ResultCard(
     }
 
     val context = LocalContext.current
-    val scroll = rememberScrollState()
+    val listState = rememberLazyListState()
     var touching by remember { mutableStateOf(false) }
     var releases by remember { mutableIntStateOf(0) }
     val dragged by remember { derivedStateOf { card.offset > 0f } }
-    val interacting = touching || scroll.isScrollInProgress || dragged
+    val interacting = touching || listState.isScrollInProgress || dragged
     val idleMs =
         remember(text, context) {
             recommendedResultCardTimeoutMs(context, ResultCardPolicy.idleDismissMs(text))
@@ -218,7 +216,7 @@ internal fun ResultCard(
                         dismiss()
                     },
                 )
-                ResultText(text, scroll)
+                ResultText(text, listState)
                 ResultButtons(
                     hasVirtualScreen = hasVirtualScreen,
                     onDone = ::dismiss,
@@ -347,22 +345,23 @@ private suspend fun PointerInputScope.watchTouches(onPress: () -> Unit, onReleas
 }
 
 @Composable
-private fun ColumnScope.ResultText(text: String, scroll: ScrollState) {
+private fun ColumnScope.ResultText(text: String, listState: LazyListState) {
     val floatColor = floatSurfaceColor()
-    StaticMarkdown(
+    LazyStaticMarkdown(
         content = text,
         tone = MarkdownTone.Answer,
-        modifier =
-            Modifier.weight(1f, fill = false)
-                .fillMaxWidth()
-                .overflowFade(scroll, floatColor)
-                .verticalScroll(scroll)
-                .padding(
-                    start = ContentPadding,
-                    end = ContentPadding,
-                    top = 8.dp,
-                    bottom = 12.dp,
-                ),
+        modifier = Modifier.weight(1f, fill = false).fillMaxWidth(),
+        contentPadding =
+            PaddingValues(
+                start = ContentPadding,
+                end = ContentPadding,
+                top = 8.dp,
+                bottom = 12.dp,
+            ),
+        listState = listState,
+        selectable = false,
+        fade = true,
+        fadeColor = floatColor,
     )
 }
 

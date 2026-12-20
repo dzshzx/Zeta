@@ -17,7 +17,13 @@ import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.markdown.MarkdownInlineStyle
+import com.dzshzx.zeta.ui.markdown.MarkdownTone
+import com.dzshzx.zeta.ui.markdown.rememberMarkdownStyle
+import com.dzshzx.zeta.ui.markdown.staticMarkdownDocumentCache
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Scaffold
 
@@ -359,5 +365,57 @@ class QueueStripAndThinkingPreviewTest : ComposeUiTest() {
         advanceUi(400)
         compose.onNodeWithText("读取 output.txt").assertDoesNotExist()
         compose.onNodeWithText("协同代理 · status").assertDoesNotExist()
+    }
+
+    @Test
+    fun thinkingTailDoesNotPolluteStaticMarkdownDocumentCache() {
+        val uniqueMarker = "ThinkingTailNoCacheMarker_9f42c1"
+        val fullText = buildString {
+            repeat(24) { i -> append("前序思考第 $i 行：校验状态机与缓存边界。\n") }
+            append("尾窗最后一行：$uniqueMarker")
+        }
+        val expectedTail = sliceThinkingTail(fullText)
+        var running by mutableStateOf(true)
+        var capturedInline: MarkdownInlineStyle? = null
+        compose.setContent {
+            ZetaTheme {
+                Scaffold {
+                    capturedInline = rememberMarkdownStyle(MarkdownTone.Thinking).inline
+                    WorkStepRow(
+                        step =
+                            ThinkingStep(
+                                "th-tail-cache",
+                                fullText,
+                                running = running,
+                                seconds = null,
+                            ),
+                        expanded = running,
+                        onExpandedChange = {},
+                        onOpenSubagent = null,
+                        place = StepPlace.Timeline,
+                        tail = running,
+                    )
+                }
+            }
+        }
+        awaitUi {
+            runCatching {
+                compose.onNodeWithText(uniqueMarker, substring = true).assertExists()
+            }
+                .isSuccess
+        }
+        val inline = requireNotNull(capturedInline)
+        assertFalse(staticMarkdownDocumentCache.hasContent(expectedTail))
+        assertFalse(staticMarkdownDocumentCache.hasContent(fullText))
+        assertNull(staticMarkdownDocumentCache.peekHandoff(expectedTail, inline))
+        assertNull(staticMarkdownDocumentCache.peekHandoff(fullText, inline))
+
+        // 结束思考触发退场动画期间仍保持流式尾窗且不写入静态缓存或交接槽
+        running = false
+        advanceUi(500)
+        assertFalse(staticMarkdownDocumentCache.hasContent(expectedTail))
+        assertFalse(staticMarkdownDocumentCache.hasContent(fullText))
+        assertNull(staticMarkdownDocumentCache.peekHandoff(expectedTail, inline))
+        assertNull(staticMarkdownDocumentCache.peekHandoff(fullText, inline))
     }
 }

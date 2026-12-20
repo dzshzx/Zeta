@@ -136,4 +136,85 @@ class AssistantSheetTest {
         sheet.finishDrag(true, false)
         assertFalse(sheet.claims(-10f, listAtTop = true))
     }
+
+    @Test
+    fun estimateContentHeightHandlesEmptyFitOverflowAndBottom() {
+        assertEquals(
+            18,
+            estimateLazyContentHeight(
+                totalItemsCount = 0,
+                firstVisibleOffset = 0,
+                lastVisibleIndex = -1,
+                visibleCount = 0,
+                maxVisibleBottom = 0,
+                beforeContentPadding = 6,
+                afterContentPadding = 12,
+                canScrollBackward = false,
+                canScrollForward = false,
+                viewport = 300,
+                tolerance = 6f,
+            ),
+        )
+        assertEquals(
+            192,
+            estimateLazyContentHeight(
+                totalItemsCount = 2,
+                firstVisibleOffset = 0,
+                lastVisibleIndex = 1,
+                visibleCount = 2,
+                maxVisibleBottom = 180,
+                beforeContentPadding = 0,
+                afterContentPadding = 12,
+                canScrollBackward = false,
+                canScrollForward = false,
+                viewport = 300,
+                tolerance = 6f,
+            ),
+        )
+        val slightOverflow =
+            estimateLazyContentHeight(
+                totalItemsCount = 3,
+                firstVisibleOffset = 0,
+                lastVisibleIndex = 2,
+                visibleCount = 3,
+                maxVisibleBottom = 302,
+                beforeContentPadding = 0,
+                afterContentPadding = 8,
+                canScrollBackward = false,
+                canScrollForward = true,
+                viewport = 300,
+                tolerance = 6f,
+            )!!
+        assertTrue("溢出时应保证高于 viewport + tolerance：$slightOverflow", slightOverflow >= 307)
+        val manyItemsOverflow =
+            estimateLazyContentHeight(
+                totalItemsCount = 30,
+                firstVisibleOffset = 0,
+                lastVisibleIndex = 4,
+                visibleCount = 5,
+                maxVisibleBottom = 320,
+                beforeContentPadding = 0,
+                afterContentPadding = 8,
+                canScrollBackward = false,
+                canScrollForward = true,
+                viewport = 300,
+                tolerance = 6f,
+            )!!
+        assertTrue("多屏外项应估算为足够大的总高：$manyItemsOverflow", manyItemsOverflow > 1500)
+        assertNull(
+            estimateLazyContentHeight(
+                totalItemsCount = 30,
+                firstVisibleOffset = -40,
+                lastVisibleIndex = 29,
+                visibleCount = 5,
+                maxVisibleBottom = 292,
+                beforeContentPadding = 0,
+                afterContentPadding = 8,
+                canScrollBackward = true,
+                canScrollForward = false,
+                viewport = 300,
+                tolerance = 6f,
+            ),
+        )
+    }
 }

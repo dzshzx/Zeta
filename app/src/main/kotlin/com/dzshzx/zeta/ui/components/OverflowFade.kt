@@ -2,6 +2,7 @@ package com.dzshzx.zeta.ui.components
 
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -56,6 +57,22 @@ fun Modifier.overflowFade(
         }
     }
 
+/** [LazyListState] 版本的纵向边缘渐隐：滚动位置与溢出状态只在绘制阶段读取，拖动中不触发重组。 */
+fun Modifier.overflowFade(
+    listState: LazyListState,
+    fadeColor: Color = Color.Unspecified,
+): Modifier =
+    this.drawWithCache {
+        val clip = android.graphics.Rect()
+        val solidBrushes =
+            if (shouldUseSolidFadeOverlay(fadeColor)) VerticalEdgeBrushCache(invert = false)
+            else null
+        val maskBrushes = if (solidBrushes == null) VerticalEdgeBrushCache(invert = true) else null
+        onDrawWithContent {
+            drawOverflowFade(listState, fadeColor, clip, solidBrushes, maskBrushes)
+        }
+    }
+
 private fun ContentDrawScope.drawOverflowFade(
     scrollState: ScrollState,
     fadeColor: Color,
@@ -72,6 +89,51 @@ private fun ContentDrawScope.drawOverflowFade(
     val maxFade = min(16.dp.toPx(), extent * 0.12f)
     val startFade = min(scrollState.value.toFloat(), maxFade)
     val endFade = min((maxScroll - scrollState.value).toFloat(), maxFade)
+    drawVerticalEdgeFade(startFade, endFade, fadeColor, clip, solidBrushes, maskBrushes)
+}
+
+private fun ContentDrawScope.drawOverflowFade(
+    listState: LazyListState,
+    fadeColor: Color,
+    clip: android.graphics.Rect,
+    solidBrushes: VerticalEdgeBrushCache?,
+    maskBrushes: VerticalEdgeBrushCache?,
+) {
+    val info = listState.layoutInfo
+    val extent = size.height
+    if (info.totalItemsCount <= 0 || extent <= 0f) {
+        drawContent()
+        return
+    }
+    val maxFade = min(16.dp.toPx(), extent * 0.12f)
+    val startFade =
+        when {
+            !listState.canScrollBackward -> 0f
+            listState.firstVisibleItemIndex > 0 -> maxFade
+            else -> min(listState.firstVisibleItemScrollOffset.toFloat(), maxFade)
+        }
+    val last = info.visibleItemsInfo.lastOrNull()
+    val endFade =
+        when {
+            !listState.canScrollForward || last == null -> 0f
+            last.index < info.totalItemsCount - 1 -> maxFade
+            else -> {
+                val overflow =
+                    (last.offset + last.size + info.afterContentPadding) - info.viewportEndOffset
+                min(overflow.coerceAtLeast(0).toFloat(), maxFade)
+            }
+        }
+    drawVerticalEdgeFade(startFade, endFade, fadeColor, clip, solidBrushes, maskBrushes)
+}
+
+private fun ContentDrawScope.drawVerticalEdgeFade(
+    startFade: Float,
+    endFade: Float,
+    fadeColor: Color,
+    clip: android.graphics.Rect,
+    solidBrushes: VerticalEdgeBrushCache?,
+    maskBrushes: VerticalEdgeBrushCache?,
+) {
     if (startFade <= 0.5f && endFade <= 0.5f) {
         drawContent()
         return

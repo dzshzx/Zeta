@@ -4,6 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -11,9 +12,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -22,6 +27,7 @@ import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -30,7 +36,9 @@ import com.dzshzx.zeta.core.conv.SwarmChannel
 import com.dzshzx.zeta.core.conv.SwarmMessage
 import com.dzshzx.zeta.core.conv.SwarmPage
 import com.dzshzx.zeta.core.conv.SwarmTextToken
+import com.dzshzx.zeta.core.safeCut
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.chat.collapsedUserPreview
 import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.StatusTone
@@ -40,6 +48,7 @@ import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FilterPillRow
+import com.dzshzx.zeta.ui.components.miuix.FoldToggleRow
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.TextTag
 import com.dzshzx.zeta.ui.components.miuix.cardListGroup
@@ -48,7 +57,11 @@ import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.withInlineBlock
 import com.dzshzx.zeta.ui.components.withInlineCode
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+private const val SWARM_COLLAPSED_LINES = 10
+private const val SWARM_COLLAPSED_MAX_CHARS = 900
 
 internal data class SwarmFeedCallbacks(
     val memberFilter: String,
@@ -245,27 +258,141 @@ private fun SwarmPostHeader(msg: SwarmMessage, isBrief: Boolean) {
 @Composable
 private fun SwarmMessageBody(msg: SwarmMessage, onLocateSeq: (Int) -> Unit) {
     val colors = MiuixTheme.colorScheme
-    val annotated =
-        remember(msg.tokens, msg.text, colors.primary, onLocateSeq) {
-            buildSwarmBodyText(
-                tokens = msg.tokens,
-                fallbackText = msg.text,
-                primary = colors.primary,
-                onLocateSeq = onLocateSeq,
-            )
+    val bodyStyle = MiuixTheme.textStyles.body2.copy(fontSize = 14.sp, lineHeight = 21.sp)
+    val saveKey = if (msg.seq > 0) msg.seq else msg.text.hashCode()
+    var expanded by rememberSaveable(saveKey) { mutableStateOf(false) }
+    var visualOverflow by remember(saveKey, msg.text) { mutableStateOf(false) }
+    // 折叠态流式截断构建预览，避免未展开时先全量构建超长 AnnotatedString
+    val (annotated, truncated) =
+        remember(msg.tokens, msg.text, colors.primary, onLocateSeq, expanded) {
+            if (expanded) {
+                buildSwarmBodyText(
+                    tokens = msg.tokens,
+                    fallbackText = msg.text,
+                    primary = colors.primary,
+                    onLocateSeq = onLocateSeq,
+                ) to false
+            } else {
+                buildSwarmBodyPreview(
+                    tokens = msg.tokens,
+                    fallbackText = msg.text,
+                    primary = colors.primary,
+                    onLocateSeq = onLocateSeq,
+                )
+            }
         }
+    val overflows = truncated || visualOverflow
     val backdrop = rememberInlineCodeBackdrop(annotated)
-    TextSelectionContainer(Modifier.fillMaxWidth()) {
-        SelectableText(
-            text = annotated,
-            style = MiuixTheme.textStyles.body2.copy(fontSize = 14.sp, lineHeight = 21.sp),
-            color = colors.onBackground,
-            modifier = Modifier.fillMaxWidth().inlineCodeBackdrop(backdrop),
-            onTextLayout = {
-                backdrop?.onTextLayout(it)
-            },
-        )
+    val bodyModifier = Modifier.fillMaxWidth().inlineCodeBackdrop(backdrop)
+    Column(Modifier.fillMaxWidth()) {
+        if (!expanded && overflows) {
+            Text(
+                text = annotated,
+                style = bodyStyle,
+                color = colors.onBackground,
+                maxLines = SWARM_COLLAPSED_LINES,
+                overflow = TextOverflow.Ellipsis,
+                modifier = bodyModifier,
+                onTextLayout = {
+                    backdrop?.onTextLayout(it)
+                    if (!truncated) visualOverflow = it.hasVisualOverflow
+                },
+            )
+        } else {
+            TextSelectionContainer(Modifier.fillMaxWidth()) {
+                SelectableText(
+                    text = annotated,
+                    style = bodyStyle,
+                    color = colors.onBackground,
+                    modifier = bodyModifier,
+                    onTextLayout = {
+                        backdrop?.onTextLayout(it)
+                        if (!expanded && !truncated) {
+                            visualOverflow = it.lineCount > SWARM_COLLAPSED_LINES
+                        }
+                    },
+                )
+            }
+        }
+        if (overflows || expanded) {
+            DisableSelection {
+                FoldToggleRow(
+                    text = if (expanded) Strings.chatCollapse() else Strings.chatExpand(),
+                    expanded = expanded,
+                    contentPadding = PaddingValues(top = 6.dp, bottom = 2.dp),
+                ) {
+                    expanded = !expanded
+                }
+            }
+        }
     }
+}
+
+private fun buildSwarmBodyPreview(
+    tokens: List<SwarmTextToken>,
+    fallbackText: String,
+    primary: Color,
+    onLocateSeq: (Int) -> Unit,
+): Pair<AnnotatedString, Boolean> {
+    if (tokens.isEmpty()) {
+        val (preview, truncated) = collapsedUserPreview(fallbackText, SWARM_COLLAPSED_LINES)
+        return AnnotatedString(preview) to truncated
+    }
+    val maxLines = SWARM_COLLAPSED_LINES + 6
+    var lines = 0
+    var chars = 0
+    var truncated = false
+    val mentionStyle = SpanStyle(color = primary, fontWeight = ZetaFontWeight.Label)
+    val seqStyles =
+        TextLinkStyles(
+            style = SpanStyle(color = primary, fontWeight = ZetaFontWeight.Label),
+            pressedStyle = SpanStyle(color = primary.copy(alpha = 0.6f)),
+        )
+    val seqFill = primary.copy(alpha = 0.12f)
+    val text = buildAnnotatedString {
+        for (i in tokens.indices) {
+            val token = tokens[i]
+            val piece = token.text
+            if (piece.isEmpty()) continue
+            val cutAt = findSwarmCut(piece, lines, chars, maxLines, SWARM_COLLAPSED_MAX_CHARS)
+            if (cutAt >= 0) {
+                if (cutAt > 0) {
+                    val head = piece.substring(0, cutAt)
+                    if (token.kind == SwarmTextToken.SEQ_REF && cutAt < piece.length) {
+                        append(head)
+                    } else {
+                        appendSwarmToken(token, head, mentionStyle, seqStyles, seqFill, onLocateSeq)
+                    }
+                }
+                truncated = cutAt < piece.length || i < tokens.lastIndex
+                break
+            }
+            appendSwarmToken(token, piece, mentionStyle, seqStyles, seqFill, onLocateSeq)
+            chars += piece.length
+            for (ch in piece) if (ch == '\n') lines++
+        }
+    }
+    return text to truncated
+}
+
+private fun findSwarmCut(
+    piece: String,
+    existingLines: Int,
+    existingChars: Int,
+    maxLines: Int,
+    maxChars: Int,
+): Int {
+    var lines = existingLines
+    for (i in piece.indices) {
+        if (piece[i] == '\n') {
+            lines++
+            if (lines >= maxLines) return safeCut(piece, i)
+        }
+        if (existingChars + i >= maxChars) {
+            return safeCut(piece, i + 1)
+        }
+    }
+    return -1
 }
 
 private fun buildSwarmBodyText(
@@ -287,21 +414,32 @@ private fun buildSwarmBodyText(
             return@buildAnnotatedString
         }
         tokens.forEach { token ->
-            when (token.kind) {
-                SwarmTextToken.CODE -> withInlineCode { append(token.text) }
-                SwarmTextToken.MENTION -> withStyle(mentionStyle) { append(token.text) }
-                SwarmTextToken.SEQ_REF ->
-                    withLink(
-                        LinkAnnotation.Clickable(
-                            tag = "seq-${token.seq}",
-                            styles = seqStyles,
-                            linkInteractionListener = { onLocateSeq(token.seq) },
-                        ),
-                    ) {
-                        withInlineBlock(SpanStyle(), fill = seqFill) { append(token.text) }
-                    }
-                else -> append(token.text)
-            }
+            appendSwarmToken(token, token.text, mentionStyle, seqStyles, seqFill, onLocateSeq)
         }
+    }
+}
+
+private fun AnnotatedString.Builder.appendSwarmToken(
+    token: SwarmTextToken,
+    text: String,
+    mentionStyle: SpanStyle,
+    seqStyles: TextLinkStyles,
+    seqFill: Color,
+    onLocateSeq: (Int) -> Unit,
+) {
+    when (token.kind) {
+        SwarmTextToken.CODE -> withInlineCode { append(text) }
+        SwarmTextToken.MENTION -> withStyle(mentionStyle) { append(text) }
+        SwarmTextToken.SEQ_REF ->
+            withLink(
+                LinkAnnotation.Clickable(
+                    tag = "seq-${token.seq}",
+                    styles = seqStyles,
+                    linkInteractionListener = { onLocateSeq(token.seq) },
+                ),
+            ) {
+                withInlineBlock(SpanStyle(), fill = seqFill) { append(text) }
+            }
+        else -> append(text)
     }
 }
