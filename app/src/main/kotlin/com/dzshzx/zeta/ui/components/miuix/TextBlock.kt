@@ -8,17 +8,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalWrapLines
 import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
@@ -79,28 +73,21 @@ fun LazyListScope.textBlock(
 
 @Composable
 private fun CollapsibleText(text: String, mono: Boolean, horizontalScroll: ScrollState?) {
-    var expanded by rememberSaveable(text) { mutableStateOf(false) }
-    var overflows by remember(text) { mutableStateOf(false) }
-    val toggle = overflows || expanded
+    val fold = rememberTextOverflowFoldState(text, truncated = false)
     Column {
         BlockText(
             text,
             mono,
             first = true,
-            last = !toggle,
-            maxLines = if (expanded) Int.MAX_VALUE else CollapsedLines,
-            onTextLayout = { if (!expanded) overflows = it.hasVisualOverflow },
+            last = !fold.showToggle,
+            maxLines = if (fold.expanded) Int.MAX_VALUE else CollapsedLines,
+            onTextLayout = { if (!fold.expanded) fold.updateVisualOverflow(it.hasVisualOverflow) },
             horizontalScroll = horizontalScroll,
         )
-        if (toggle) {
-            FoldToggleRow(
-                text = if (expanded) Strings.chatCollapse() else Strings.chatExpand(),
-                expanded = expanded,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            ) {
-                expanded = !expanded
-            }
-        }
+        TextOverflowFoldToggle(
+            state = fold,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        )
     }
 }
 

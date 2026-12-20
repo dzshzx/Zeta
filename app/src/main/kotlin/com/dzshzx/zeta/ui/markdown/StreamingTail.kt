@@ -76,11 +76,6 @@ private fun contentStart(text: String, start: Int, end: Int): Int {
     return i
 }
 
-private fun isBlank(text: String, from: Int, to: Int): Boolean {
-    for (i in from until to) if (!text[i].isWhitespace()) return false
-    return true
-}
-
 private fun hasPipe(text: String, from: Int, to: Int): Boolean {
     for (i in from until to) if (text[i] == '|' && (i == from || text[i - 1] != '\\')) return true
     return false
@@ -127,7 +122,7 @@ private fun isDelimiterCell(text: String, from: Int, to: Int): Boolean {
 }
 
 private fun looksLikeDelimiterRow(text: String, from: Int, to: Int): Boolean {
-    if (isBlank(text, from, to)) return false
+    if (isBlankRange(text, from, to)) return false
     for (i in from until to) {
         val c = text[i]
         if (c != '|' && c != ':' && c != '-' && !c.isWhitespace()) return false
@@ -180,7 +175,7 @@ private class TailLines(private val text: String) {
             lastStart = start
             lastContent = content
         } else {
-            if (isBlank(text, content, end)) confirmedTable = false
+            if (isBlankRange(text, content, end)) confirmedTable = false
             previousStart = start
             previousHasPipe = hasPipe(text, content, end)
         }
@@ -237,7 +232,8 @@ private class TailLines(private val text: String) {
         val pipe = hasPipe(text, lastContent, end)
         if (!previousHasPipe) return if (pipe) lastStart else end
         return when {
-            isBlank(text, lastContent, end) -> if (text.endsWith("\n\n")) end else previousStart
+            isBlankRange(text, lastContent, end) ->
+                if (text.endsWith("\n\n")) end else previousStart
             looksLikeDelimiterRow(text, lastContent, end) ->
                 if (isCompleteDelimiterRow(text, lastContent, end)) end else previousStart
             pipe -> lastStart
@@ -307,7 +303,7 @@ private class CodeLines(text: String) {
             val kind =
                 when {
                     fenced -> LineKind.Code
-                    isBlank(text, lineStart, end) -> LineKind.Blank
+                    isBlankRange(text, lineStart, end) -> LineKind.Blank
                     previous != LineKind.Text && indent >= listIndent + CODE_INDENT -> LineKind.Code
                     else -> LineKind.Text
                 }

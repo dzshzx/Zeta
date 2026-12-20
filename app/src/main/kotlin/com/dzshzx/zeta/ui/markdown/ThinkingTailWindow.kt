@@ -468,8 +468,7 @@ private fun nextFenceState(text: String, start: Int, end: Int, open: FenceState?
 private fun parseFenceOpen(text: String, start: Int, end: Int): FenceState? {
     val (quoteEnd, quoteDepth) = scanQuotePrefix(text, start, end)
     val lead = scanFenceIndent(text, quoteEnd, end)
-    if (lead < 0) return null
-    val token = scanFenceToken(text, quoteEnd, end)
+    val token = scanFenceTokenAt(text, lead, end)
     if (!token.isOpen) return null
     val markerEnd = lead + token.length
     // 反引号围栏的 info string 不能含反引号，避免把行内代码误判为围栏开行
@@ -501,8 +500,7 @@ private fun closesFence(text: String, start: Int, end: Int, open: FenceState): B
     }
     if (quoteDepth != open.quoteDepth) return false
     val lead = scanFenceIndent(text, quoteEnd, end)
-    if (lead < 0) return false
-    val token = scanFenceToken(text, quoteEnd, end)
+    val token = scanFenceTokenAt(text, lead, end)
     if (!token.isOpen || token.char != open.marker[0] || token.length < open.marker.length) {
         return false
     }

@@ -39,10 +39,9 @@ internal fun scanFenceIndent(text: String, start: Int, end: Int): Int {
     return if (i - start <= MAX_FENCE_INDENT && i < end) i else -1
 }
 
-/** 扫描 `[start, end)` 行的围栏记号（不含引用前缀）；不满足至少 3 个连续 `` ` `` 或 `~` 时返回 [FenceToken.NONE]。 */
-internal fun scanFenceToken(text: String, start: Int, end: Int): FenceToken {
-    val lead = scanFenceIndent(text, start, end)
-    if (lead < 0) return FenceToken.NONE
+/** 从已知缩进终点 [lead] 起扫描围栏记号；不满足至少 3 个连续 `` ` `` 或 `~` 时返回 [FenceToken.NONE]。 */
+internal fun scanFenceTokenAt(text: String, lead: Int, end: Int): FenceToken {
+    if (lead < 0 || lead >= end) return FenceToken.NONE
     val c = text[lead]
     if (c != '`' && c != '~') return FenceToken.NONE
     var run = lead
@@ -50,13 +49,17 @@ internal fun scanFenceToken(text: String, start: Int, end: Int): FenceToken {
     return if (run - lead >= MIN_FENCE_LEN) FenceToken.of(c, run - lead) else FenceToken.NONE
 }
 
+/** 扫描 `[start, end)` 行的围栏记号（不含引用前缀）；不满足至少 3 个连续 `` ` `` 或 `~` 时返回 [FenceToken.NONE]。 */
+internal fun scanFenceToken(text: String, start: Int, end: Int): FenceToken =
+    scanFenceTokenAt(text, scanFenceIndent(text, start, end), end)
+
 /** 逐行推进简单围栏状态（供 [TexMathDelimiters.fenceAfterLine] 与 `StreamingTail` 共用）。 */
 internal fun fenceAfterRange(open: FenceToken, text: String, start: Int, end: Int): FenceToken {
-    val token = scanFenceToken(text, start, end)
+    val lead = scanFenceIndent(text, start, end)
+    val token = scanFenceTokenAt(text, lead, end)
     if (!open.isOpen) return token
     if (!token.isOpen || token.char != open.char || token.length < open.length) return open
-    val lead = scanFenceIndent(text, start, end)
-    return if (lead >= 0 && isBlankRange(text, lead + token.length, end)) FenceToken.NONE else open
+    return if (isBlankRange(text, lead + token.length, end)) FenceToken.NONE else open
 }
 
 /** 扫描行首 CommonMark 引用前缀（`>`），返回 `(前缀结束下标, 引用深度)`。 */

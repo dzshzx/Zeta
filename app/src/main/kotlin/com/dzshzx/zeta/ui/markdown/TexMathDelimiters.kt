@@ -91,15 +91,10 @@ object TexMathDelimiters {
 
         private fun displayFormula(open: Int): Int {
             val lineStart = lineStarts[lineAt(open)]
-            if (!isBlank(lineStart, open)) return open + 2
+            if (!isBlankRange(text, lineStart, open)) return open + 2
             val close = findClose(open + 2, ']', crossBlank = true)
-            if (close < 0 || !isBlank(close + 2, lineEnd(lineAt(close)))) return open + 2
+            if (close < 0 || !isBlankRange(text, close + 2, lineEnd(lineAt(close)))) return open + 2
             return replaceIfFilled(open, close)
-        }
-
-        private fun isBlank(from: Int, to: Int): Boolean {
-            for (k in from until to) if (!text[k].isWhitespace()) return false
-            return true
         }
 
         private fun findClose(from: Int, closer: Char, crossBlank: Boolean): Int {

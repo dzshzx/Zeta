@@ -150,8 +150,15 @@ fun rememberVirtualizedMarkdown(
     content: String,
     tone: MarkdownTone,
     minBlocks: Int = 1,
+): VirtualizedMarkdownBlocks? =
+    rememberVirtualizedMarkdown(content, rememberMarkdownStyle(tone), minBlocks)
+
+@Composable
+private fun rememberVirtualizedMarkdown(
+    content: String,
+    style: MarkdownStyle,
+    minBlocks: Int = 1,
 ): VirtualizedMarkdownBlocks? {
-    val style = rememberMarkdownStyle(tone)
     val document = rememberStaticDocument(content, style.inline) ?: return null
     if (document.blocks.size < minBlocks) return null
     val scope = remember(style) { MarkdownScope(style, null) }
@@ -224,7 +231,7 @@ fun LazyStaticMarkdown(
     footer: (LazyListScope.() -> Unit)? = null,
 ) {
     val style = rememberMarkdownStyle(tone)
-    val blocks = rememberVirtualizedMarkdown(content, tone)
+    val blocks = rememberVirtualizedMarkdown(content, style)
     if (blocks == null && header == null && footer == null) {
         if (content.isNotBlank()) {
             LazyMarkdownPlaceholder(content, style, contentPadding, modifier)
@@ -311,11 +318,12 @@ fun StreamingMarkdown(
         modifier = modifier,
         placeholder = placeholder,
         recordHandoff = true,
+        enableReveal = tone == MarkdownTone.Answer,
         onRevealCompleteChange = onRevealCompleteChange,
     )
 }
 
-/** 轻量流式预览入口（如思考尾窗）：始终保持流式解析且不向静态交接缓存写入截断片段。 */
+/** 轻量流式预览入口（如思考尾窗）：始终保持流式解析、不启用逐字显现且不向静态交接缓存写入截断片段。 */
 @Composable
 fun StreamingMarkdownPreview(
     state: StreamingMarkdownState,
@@ -331,6 +339,7 @@ fun StreamingMarkdownPreview(
         modifier = modifier,
         placeholder = null,
         recordHandoff = false,
+        enableReveal = false,
         onRevealCompleteChange = {},
     )
 }
@@ -344,10 +353,11 @@ private fun StreamingMarkdownImpl(
     modifier: Modifier,
     placeholder: (@Composable () -> Unit)?,
     recordHandoff: Boolean,
+    enableReveal: Boolean,
     onRevealCompleteChange: (Boolean) -> Unit,
 ) {
     val style = rememberMarkdownStyle(tone)
-    val reveal = state.revealCoordinator.takeIf { tone == MarkdownTone.Answer }
+    val reveal = state.revealCoordinator.takeIf { enableReveal }
     val latestContentProvider = rememberUpdatedState(contentProvider)
     SubmitMarkdown(state, contentProvider, isStreaming, style.inline)
     LaunchedEffect(state) { state.runParser() }

@@ -3,6 +3,7 @@ package com.dzshzx.zeta.ui.chat
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.sp
+import com.dzshzx.zeta.core.collapsedTextPreview
 import com.dzshzx.zeta.ui.components.INLINE_CODE_TAG
 import com.dzshzx.zeta.ui.markdown.ListMetrics
 import com.dzshzx.zeta.ui.markdown.MarkdownStyle
@@ -96,14 +97,14 @@ class ComposerMarkdownTest {
     }
 
     @Test
-    fun collapsedUserPreviewTruncatesLongTextWithoutSplittingSurrogate() {
+    fun collapsedTextPreviewTruncatesLongTextWithoutSplittingSurrogate() {
         val shortText = (1..8).joinToString("\n") { "第 $it 行" }
-        val (shortPreview, shortTruncated) = collapsedUserPreview(shortText, collapsedLines = 4)
+        val (shortPreview, shortTruncated) = collapsedTextPreview(shortText, collapsedLines = 4)
         assertEquals(shortText, shortPreview)
         assertFalse(shortTruncated)
 
         val emojiLine = "😀".repeat(600)
-        val (emojiPreview, emojiTruncated) = collapsedUserPreview(emojiLine, collapsedLines = 4)
+        val (emojiPreview, emojiTruncated) = collapsedTextPreview(emojiLine, collapsedLines = 4)
         assertTrue(emojiTruncated)
         assertFalse(
             "不能截断在高代理码元上",

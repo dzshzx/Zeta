@@ -368,41 +368,51 @@ internal constructor(
     val showToggle: Boolean
         get() = collapsible && !forcedOpen
 
-    fun toggle(onExpand: (() -> Unit)? = null) {
-        if (!expanded) onExpand?.invoke()
+    fun toggle() {
         expandedState.value = !expanded
     }
 }
 
 @Composable
 fun rememberContentFoldState(
-    vararg keys: Any?,
+    key1: Any?,
+    key2: Any?,
+    key3: Any?,
     collapsible: Boolean,
     forcedOpen: Boolean = false,
 ): ContentFoldState {
-    val expandedState = rememberSaveable(*keys) { mutableStateOf(false) }
+    val expandedState = rememberSaveable(key1, key2, key3) { mutableStateOf(false) }
     return remember(expandedState, collapsible, forcedOpen) {
         ContentFoldState(expandedState, collapsible, forcedOpen)
     }
 }
 
 @Composable
-fun ContentFoldToggle(
-    state: ContentFoldState,
-    contentPadding: PaddingValues,
-    onExpand: (() -> Unit)? = null,
-) {
-    if (!state.showToggle) return
-    FoldToggleRow(
-        text = if (state.expanded) Strings.chatCollapse() else Strings.chatExpand(),
-        expanded = state.expanded,
-        contentPadding = contentPadding,
-    ) {
-        state.toggle(onExpand)
+fun rememberContentFoldState(
+    key1: Any?,
+    key2: Any?,
+    key3: Any?,
+    key4: Any?,
+    collapsible: Boolean,
+    forcedOpen: Boolean = false,
+): ContentFoldState {
+    val expandedState = rememberSaveable(key1, key2, key3, key4) { mutableStateOf(false) }
+    return remember(expandedState, collapsible, forcedOpen) {
+        ContentFoldState(expandedState, collapsible, forcedOpen)
     }
 }
 
-/** 带视觉溢出探测的长文本折叠状态原语（用户气泡、协同消息、蜂群长消息、数字助理长提问共用）。 */
+@Composable
+fun ContentFoldToggle(state: ContentFoldState, contentPadding: PaddingValues) {
+    FoldStateToggle(
+        expanded = state.expanded,
+        showToggle = state.showToggle,
+        contentPadding = contentPadding,
+        onToggle = state::toggle,
+    )
+}
+
+/** 带视觉溢出探测的长文本折叠状态原语（用户气泡、协同消息、蜂群长消息、数字助理长提问、长文字卡共用）。 */
 @Stable
 class TextOverflowFoldState
 internal constructor(
@@ -435,12 +445,43 @@ internal constructor(
 
 @Composable
 fun rememberTextOverflowFoldState(
-    vararg keys: Any?,
+    key1: Any?,
     truncated: Boolean,
     forcedOpen: Boolean = false,
 ): TextOverflowFoldState {
-    val expandedState = rememberSaveable(*keys) { mutableStateOf(false) }
-    val visualOverflowState = remember(*keys) { mutableStateOf(false) }
+    val expandedState = rememberSaveable(key1) { mutableStateOf(false) }
+    val visualOverflowState = remember(key1) { mutableStateOf(false) }
+    return remember(expandedState, visualOverflowState, truncated, forcedOpen) {
+        TextOverflowFoldState(expandedState, visualOverflowState, truncated, forcedOpen)
+    }
+}
+
+@Composable
+fun rememberTextOverflowFoldState(
+    key1: Any?,
+    key2: Any?,
+    key3: Any?,
+    truncated: Boolean,
+    forcedOpen: Boolean = false,
+): TextOverflowFoldState {
+    val expandedState = rememberSaveable(key1, key2, key3) { mutableStateOf(false) }
+    val visualOverflowState = remember(key1, key2, key3) { mutableStateOf(false) }
+    return remember(expandedState, visualOverflowState, truncated, forcedOpen) {
+        TextOverflowFoldState(expandedState, visualOverflowState, truncated, forcedOpen)
+    }
+}
+
+@Composable
+fun rememberTextOverflowFoldState(
+    key1: Any?,
+    key2: Any?,
+    key3: Any?,
+    key4: Any?,
+    truncated: Boolean,
+    forcedOpen: Boolean = false,
+): TextOverflowFoldState {
+    val expandedState = rememberSaveable(key1, key2, key3, key4) { mutableStateOf(false) }
+    val visualOverflowState = remember(key1, key2, key3, key4) { mutableStateOf(false) }
     return remember(expandedState, visualOverflowState, truncated, forcedOpen) {
         TextOverflowFoldState(expandedState, visualOverflowState, truncated, forcedOpen)
     }
@@ -452,12 +493,26 @@ fun TextOverflowFoldToggle(
     contentPadding: PaddingValues,
     onExpand: (() -> Unit)? = null,
 ) {
-    if (!state.showToggle) return
-    FoldToggleRow(
-        text = if (state.expanded) Strings.chatCollapse() else Strings.chatExpand(),
+    FoldStateToggle(
         expanded = state.expanded,
+        showToggle = state.showToggle,
         contentPadding = contentPadding,
-    ) {
-        state.toggle(onExpand)
-    }
+        onToggle = { state.toggle(onExpand) },
+    )
+}
+
+@Composable
+private fun FoldStateToggle(
+    expanded: Boolean,
+    showToggle: Boolean,
+    contentPadding: PaddingValues,
+    onToggle: () -> Unit,
+) {
+    if (!showToggle) return
+    FoldToggleRow(
+        text = if (expanded) Strings.chatCollapse() else Strings.chatExpand(),
+        expanded = expanded,
+        contentPadding = contentPadding,
+        onToggle = onToggle,
+    )
 }

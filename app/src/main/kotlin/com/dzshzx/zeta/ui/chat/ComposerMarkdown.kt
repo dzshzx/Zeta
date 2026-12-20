@@ -9,7 +9,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.em
-import com.dzshzx.zeta.core.collapsedTextPreview
 import com.dzshzx.zeta.ui.components.InlineCodeFont
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.markInlineCode
@@ -94,10 +93,6 @@ internal fun splitUserTextChunks(text: String): List<UserTextChunk> {
     out += UserTextChunk(chunkStart, text.substring(chunkStart), chunkFence)
     return out
 }
-
-/** 折叠态下截出足够填满 [collapsedLines] 并触发省略号的预览前缀；实现已下沉至 [collapsedTextPreview]。 */
-internal fun collapsedUserPreview(text: String, collapsedLines: Int): Pair<String, Boolean> =
-    collapsedTextPreview(text, collapsedLines)
 
 /** 按与 [FindSegments] 相同的分段契约判断 [text] 是否命中 [query]：单行词直接短路扫全文，含换行的词逐段匹配，避免跨切点误展开。 */
 internal fun hasUserChunkMatch(text: String, query: String): Boolean {
