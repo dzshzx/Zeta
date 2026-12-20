@@ -237,3 +237,27 @@ func TestTrackerIgnoresContextNoteFramesMidTurn(t *testing.T) {
 		t.Fatalf("旁注帧误清了进行中轮次状态：busy=%v pending=%d", snap.Busy, len(snap.Pending))
 	}
 }
+
+func TestParseLifecycleFrameFastPathAndHeaderFallback(t *testing.T) {
+	// 高频 content_delta 即使 payload 非法也必须在帧头入口零负载跳过。
+	delta := []byte(`{"bus_protocol":2,"kind":"content_delta","harness":"agy","session_id":"s1","payload":"not-an-object"}`)
+	if lf, ok := ParseLifecycleFrame(delta); ok || lf.Kind != LifecycleNone {
+		t.Fatalf("高频 content_delta 应零负载跳过，得到 ok=%v lf=%+v", ok, lf)
+	}
+
+	// 非高频生命周期帧在 payload 解码失败时仍须保留帧头生命周期转换。
+	badResult := []byte(`{"bus_protocol":2,"kind":"turn_result","harness":"agy","session_id":"s1","payload":"broken"}`)
+	lf, ok := ParseLifecycleFrame(badResult)
+	if !ok || lf.Kind != LifecycleResult || lf.SessionID != "s1" || lf.Harness != bridgeproto.HarnessAgy {
+		t.Fatalf("坏 payload 的 turn_result 应保留帧头生命周期，得到 ok=%v lf=%+v", ok, lf)
+	}
+	if !lf.EndsTurn(false) {
+		t.Fatalf("保留帧头后的 turn_result 仍应判定 EndsTurn(false)==true")
+	}
+
+	badPerm := []byte(`{"bus_protocol":2,"kind":"permission_request","harness":"codex","session_id":"s2","request_id":"r1","payload":123}`)
+	lfPerm, ok := ParseLifecycleFrame(badPerm)
+	if !ok || !lfPerm.IsPromptRequest() || lfPerm.RequestID != "r1" || lfPerm.RequestSub != "permission" {
+		t.Fatalf("permission_request 仅需帧头，应完整保留，得到 ok=%v lf=%+v", ok, lfPerm)
+	}
+}

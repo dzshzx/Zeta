@@ -13602,7 +13602,7 @@ object Strings {
     fun coreStorageAgyCacheTitle(): String = catalog.say("coreStorageAgyCacheTitle")
 
     /**
-     * 「Antigravity 运行期临时缓存（~/.gemini/antigravity-cli/cache、tmp、code_tracker、implicit、context_state）」
+     * 「Antigravity 运行期临时缓存（~/.gemini/antigravity-cli/cache、scratch、crashes）」
      *
      * 存储页清理 Antigravity 运行缓存确认框的「删什么」。
      */

@@ -1477,19 +1477,28 @@ internal constructor(
                 }
             }
 
+        private fun removeGenerationLocked(conversation: Conversation, id: String) {
+            val map = generations[conversation] ?: return
+            map.remove(id)
+            if (map.isEmpty()) generations.remove(conversation)
+        }
+
         fun consumeUnwatch(conversation: Conversation, id: String): Boolean =
             synchronized(lock) {
                 val set = sentItems[conversation]
                 val removed = set?.remove(id) == true
                 if (set != null && set.isEmpty()) sentItems.remove(conversation)
+                if (states[conversation]?.items?.contains(id) != true) {
+                    removeGenerationLocked(conversation, id)
+                }
                 removed
             }
 
         fun setWatched(conversation: Conversation, id: String, watching: Boolean): Long =
             synchronized(lock) {
                 val next = ++seq
-                generations.getOrPut(conversation) { HashMap() }[id] = next
                 if (watching) {
+                    generations.getOrPut(conversation) { HashMap() }[id] = next
                     states.getOrPut(conversation) { WatchedSetState() }.items.add(id)
                 } else {
                     val state = states[conversation]
@@ -1499,6 +1508,11 @@ internal constructor(
                             state.pending = false
                             if (!state.running) states.remove(conversation)
                         }
+                    }
+                    if (sentItems[conversation]?.contains(id) == true) {
+                        generations.getOrPut(conversation) { HashMap() }[id] = next
+                    } else {
+                        removeGenerationLocked(conversation, id)
                     }
                 }
                 next

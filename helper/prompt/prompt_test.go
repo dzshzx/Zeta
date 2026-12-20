@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"reflect"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 )
 
 // 请求和应答的样子照 Claude Code 2.1.330 实测；真的 Claude Code 怎么理解这些应答由
@@ -247,6 +249,38 @@ func TestRespond(t *testing.T) {
 				t.Errorf("StopsTurn() = %v，期望 %v", reply.StopsTurn(), c.stops)
 			}
 		})
+	}
+}
+
+func TestPromptStopsTurnDynamicOptions(t *testing.T) {
+	p := &Prompt{
+		Kind:      KindPermission,
+		RequestID: "req-dyn",
+		Options: []bridgeproto.PermissionOption{
+			{OptionID: "opt-allow", Kind: bridgeproto.PermissionAllowOnce},
+			{OptionID: "opt-always", Kind: bridgeproto.PermissionAllowAlways},
+			{OptionID: "opt-rej-once", Kind: bridgeproto.PermissionRejectOnce},
+			{OptionID: "opt-rej-always", Kind: bridgeproto.PermissionRejectAlways},
+		},
+	}
+	cases := []struct {
+		name  string
+		reply Reply
+		want  bool
+	}{
+		{"deny无理由停轮", Reply{Kind: ReplyDeny}, true},
+		{"deny带理由不停轮", Reply{Kind: ReplyDeny, Feedback: "换个做法"}, false},
+		{"reject_once无理由停轮", Reply{Kind: ReplySelectOption, OptionID: "opt-rej-once"}, true},
+		{"reject_always无理由停轮", Reply{Kind: ReplySelectOption, OptionID: "opt-rej-always"}, true},
+		{"reject_once带理由不停轮", Reply{Kind: ReplySelectOption, OptionID: "opt-rej-once", Feedback: "改读文件"}, false},
+		{"allow_once不停轮", Reply{Kind: ReplySelectOption, OptionID: "opt-allow"}, false},
+		{"allow_always不停轮", Reply{Kind: ReplySelectOption, OptionID: "opt-always"}, false},
+		{"未知option_id不停轮", Reply{Kind: ReplySelectOption, OptionID: "opt-unknown"}, false},
+	}
+	for _, tc := range cases {
+		if got := p.StopsTurn(tc.reply); got != tc.want {
+			t.Errorf("%s: StopsTurn(%+v) = %v, want %v", tc.name, tc.reply, got, tc.want)
+		}
 	}
 }
 

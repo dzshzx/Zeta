@@ -17,6 +17,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
+import java.util.Locale
 import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
 import javax.xml.parsers.SAXParserFactory
@@ -31,6 +32,7 @@ import org.w3c.dom.Element
 import org.w3c.dom.Node
 import org.xml.sax.Attributes
 import org.xml.sax.SAXException
+import org.xml.sax.ext.LexicalHandler
 import org.xml.sax.helpers.DefaultHandler
 
 /** 迁移事务的 4 个可注入崩溃检查点，供崩溃恢复对抗单测覆验字节等价恢复。 */
@@ -139,13 +141,11 @@ internal object ZetaPrefsMigration {
         if (!prefsFile.exists() && !backupFile.exists() && !tempFile.exists()) {
             return MigrationResult.NoFile
         }
-        var preReadPrefsBytes: ByteArray? = null
         if (prefsFile.isFile && !tempFile.exists() && isCommitLogV2(commitFile)) {
             val bytes = readBytesStrict(prefsFile)
             if (SharedPrefsXmlCodec.scanSchemaVersionFast(bytes) == SCHEMA_VERSION_V2) {
                 return MigrationResult.AlreadyUpToDate
             }
-            preReadPrefsBytes = bytes
         }
 
         return synchronized(processLock) {
@@ -157,7 +157,6 @@ internal object ZetaPrefsMigration {
                     tempFile = tempFile,
                     commitFile = commitFile,
                     checkpointHook = checkpointHook,
-                    preReadPrefsBytes = preReadPrefsBytes,
                 )
             }
         }
@@ -180,7 +179,6 @@ internal object ZetaPrefsMigration {
         tempFile: File,
         commitFile: File,
         checkpointHook: (MigrationCheckpoint) -> Unit,
-        preReadPrefsBytes: ByteArray? = null,
     ): MigrationResult {
         val sourceBytes: ByteArray
         if (!prefsFile.exists()) {
@@ -190,7 +188,7 @@ internal object ZetaPrefsMigration {
             }
             sourceBytes = readBytesStrict(backupFile)
         } else {
-            sourceBytes = preReadPrefsBytes ?: readBytesStrict(prefsFile)
+            sourceBytes = readBytesStrict(prefsFile)
         }
 
         val entries = SharedPrefsXmlCodec.parse(sourceBytes)
@@ -264,7 +262,12 @@ internal object ZetaPrefsMigration {
                         if (value is JsonArray) migrateLegacyHarnessArray(value, strict = false)
                         else value
                     KEY_ASSISTANT_HARNESS -> {
-                        val text = (value as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+                        val text =
+                            (value as? JsonPrimitive)
+                                ?.takeIf { it.isString }
+                                ?.contentOrNull
+                                ?.trim()
+                                ?.lowercase(Locale.ROOT)
                         if (text == LEGACY_CLAUDE_HARNESS) JsonNull else value
                     }
                     else -> value
@@ -314,7 +317,7 @@ internal object ZetaPrefsMigration {
                     return item
                 }
             }
-        if (harnessValue != null && harnessValue != LEGACY_CLAUDE_HARNESS) {
+        if (harnessValue != null && harnessValue.lowercase(Locale.ROOT) != LEGACY_CLAUDE_HARNESS) {
             return item
         }
         val out = LinkedHashMap<String, JsonElement>(item.size + 2)
@@ -340,7 +343,7 @@ internal object ZetaPrefsMigration {
                     out[key] = PrefValue.Str(migrated)
                 }
                 KEY_ASSISTANT_HARNESS -> {
-                    val text = (value as? PrefValue.Str)?.value
+                    val text = (value as? PrefValue.Str)?.value?.trim()?.lowercase(Locale.ROOT)
                     if (text != LEGACY_CLAUDE_HARNESS) {
                         out[key] = value
                     }
@@ -518,7 +521,14 @@ internal object SharedPrefsXmlCodec {
                         isXIncludeAware = false
                     } catch (_: UnsupportedOperationException) {}
                     trySetFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
-                    trySetFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+                    if (
+                        !trySetFeature(
+                            "http://apache.org/xml/features/disallow-doctype-decl",
+                            true,
+                        )
+                    ) {
+                        return null
+                    }
                     trySetFeature("http://xml.org/sax/features/external-general-entities", false)
                     trySetFeature("http://xml.org/sax/features/external-parameter-entities", false)
                 }
@@ -529,8 +539,9 @@ internal object SharedPrefsXmlCodec {
         var seenRoot = false
         var schemaVersion: Int? = null
         var inSet = false
+        var currentTag = ""
         val handler =
-            object : DefaultHandler() {
+            object : DefaultHandler(), LexicalHandler {
                 override fun startElement(
                     uri: String?,
                     localName: String?,
@@ -611,16 +622,29 @@ internal object SharedPrefsXmlCodec {
                         }
                         else -> throw SAXException("unsupported nesting depth $depth")
                     }
+                    currentTag = tag
                     depth++
                 }
 
                 override fun endElement(uri: String?, localName: String?, qName: String?) {
                     depth--
-                    if (depth == 1) inSet = false
+                    if (depth == 1) {
+                        inSet = false
+                        currentTag = "map"
+                    } else if (depth == 2 && inSet) {
+                        currentTag = "set"
+                    } else if (depth == 0) {
+                        currentTag = ""
+                    }
+                }
+
+                override fun processingInstruction(target: String?, data: String?) {
+                    throw SAXException("unexpected processing instruction")
                 }
 
                 override fun characters(ch: CharArray, start: Int, length: Int) {
-                    if (depth == 1 || inSet && depth == 2) {
+                    val allowText = (depth == 2 && currentTag == "string") || (depth == 3 && inSet)
+                    if (!allowText) {
                         for (i in start until start + length) {
                             if (!ch[i].isWhitespace()) {
                                 throw SAXException("unexpected text node")
@@ -628,20 +652,42 @@ internal object SharedPrefsXmlCodec {
                         }
                     }
                 }
+
+                override fun startDTD(name: String?, publicId: String?, systemId: String?) {
+                    throw SAXException("unexpected DTD")
+                }
+
+                override fun endDTD() {}
+
+                override fun startEntity(name: String?) {}
+
+                override fun endEntity(name: String?) {}
+
+                override fun startCDATA() {
+                    throw SAXException("unexpected CDATA")
+                }
+
+                override fun endCDATA() {}
+
+                override fun comment(ch: CharArray?, start: Int, length: Int) {}
             }
         return try {
-            factory.newSAXParser().parse(ByteArrayInputStream(bytes), handler)
+            val parser = factory.newSAXParser()
+            parser.setProperty("http://xml.org/sax/properties/lexical-handler", handler)
+            parser.parse(ByteArrayInputStream(bytes), handler)
             if (seenRoot && depth == 0) schemaVersion else null
         } catch (_: Exception) {
             null
         }
     }
 
-    private fun SAXParserFactory.trySetFeature(name: String, value: Boolean) {
+    private fun SAXParserFactory.trySetFeature(name: String, value: Boolean): Boolean =
         try {
             setFeature(name, value)
-        } catch (_: Exception) {}
-    }
+            true
+        } catch (_: Exception) {
+            false
+        }
 
     fun parse(
         bytes: ByteArray,

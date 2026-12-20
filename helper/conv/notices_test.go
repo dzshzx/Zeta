@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
+	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
@@ -131,4 +132,39 @@ func TestStartFailedNoticeFromHost(t *testing.T) {
 		{"就绪超时", startFailedNotice(locales.Err("errHostReadyTimeout"), "/w", "Claude Code"),
 			"noticeStartFailed", "启动失败：等待托管进程就绪超时", "Couldn't start: timed out waiting for the hosted process to be ready"},
 	})
+}
+
+func TestHandleTurnResultMaxTokensNotice(t *testing.T) {
+	h := newHarness(t)
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "写长文"})
+	l := h.link(0)
+	l.emit(host.Line{N: 1, Data: []byte(initLine("s-max"))})
+	l.emit(host.Line{N: 2, Data: []byte(busOut("agy", bridgeproto.TurnResultBody{
+		Outcome:    bridgeproto.OutcomeMaxTokens,
+		StopReason: bridgeproto.StopReasonMaxTokens,
+	}))})
+	c := h.conv(1, "a")
+	waitFor(t, "max_tokens 结束并展示截断提示", func() bool {
+		h.settle(c)
+		return h.state(1, "busy") == false
+	})
+	var found bool
+	v, _ := c.Call(func() (any, error) {
+		for _, it := range c.r.Items {
+			if it.Code == "noticeTurnMaxTokens" {
+				found = true
+			}
+		}
+		return found, nil
+	})
+	if v != true {
+		t.Fatal("OutcomeMaxTokens 应展示 noticeTurnMaxTokens 截断提示")
+	}
+	h.mu.Lock()
+	turns := append([]map[string]any(nil), h.clients[1].turns...)
+	h.mu.Unlock()
+	if len(turns) == 0 || turns[len(turns)-1]["outcome"] != outcomeDone {
+		t.Fatalf("OutcomeMaxTokens 应保持非失败结束(done)，实际 turns=%v", turns)
+	}
 }

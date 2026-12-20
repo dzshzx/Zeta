@@ -108,9 +108,16 @@ object CoreStrings {
     /**
      * 「本轮未正常结束（{subtype}）」
      *
-     * 对话里的出错提示：一轮出错结束，Claude Code 没给原因，subtype 是 result 的 subtype 原样。
+     * 对话里的出错提示：一轮出错结束，未给原因，subtype 是 result 的 subtype 原样。
      */
     fun noticeTurnAbnormal(subtype: String): String = catalog.say("noticeTurnAbnormal", mapOf("subtype" to subtype))
+
+    /**
+     * 「本轮输出已达长度上限，内容可能被截断」
+     *
+     * 对话里的灰色提示：一轮输出因达到 max_tokens 长度上限而结束，内容可能不完整。
+     */
+    fun noticeTurnMaxTokens(): String = catalog.say("noticeTurnMaxTokens")
 
     /**
      * 「模型已从 {from} 降级为 {to}」
@@ -1107,7 +1114,7 @@ object CoreStrings {
     fun errForkNoSession(): String = catalog.say("errForkNoSession")
 
     /**
-     * 「无法从此处创建分支：未找到该项，或 Claude Code 无法识别下一轮消息」
+     * 「无法从此处创建分支：未找到该项，或当前引擎无法识别下一轮消息」
      *
      * 出错应答：分支点不对。
      */
@@ -2689,9 +2696,9 @@ object CoreStrings {
     fun errHarnessLocked(): String = catalog.say("errHarnessLocked")
 
     /**
-     * 「Antigravity 对话不支持编辑、撤回、还原代码或分支」
+     * 「当前对话不支持编辑、撤回、还原代码或分支」
      *
-     * 出错应答：对 agy 会话调用 conv.rewrite、conv.drop、conv.restore_code 或 conv.fork。
+     * 出错应答：对不支持的会话调用 conv.rewrite、conv.drop、conv.restore_code 或 conv.fork。
      */
     fun errAgyNoRewind(): String = catalog.say("errAgyNoRewind")
 

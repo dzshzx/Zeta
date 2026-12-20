@@ -464,12 +464,13 @@ func (s *server) saveFetchedLocked(fetched phonehub.ToolCache, registered bool) 
 
 // fetchToolsOnce 仅在缺少目标缓存且核心恰好在线时，用短超时拉取一次工具定义，不拉起孤立核心。
 func (s *server) fetchToolsOnce() (phonehub.ToolCache, bool, error) {
-	conn, _, err := core.DialAndHandshake(s.paths)
+	deadline := time.Now().Add(s.opts.ToolsFetchTimeout)
+	conn, _, err := core.DialAndHandshakeBefore(s.paths, deadline)
 	if err != nil {
 		return phonehub.ToolCache{}, false, err
 	}
 	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(s.opts.ToolsFetchTimeout))
+	_ = conn.SetDeadline(deadline)
 
 	req := map[string]any{
 		"id":     "t1",
@@ -632,7 +633,7 @@ func (s *server) dialForCall(ac *activeCall) (net.Conn, error) {
 		if ac.isCanceled() {
 			return nil, errors.New("canceled")
 		}
-		conn, _, err := core.DialAndHandshake(s.paths)
+		conn, _, err := core.DialAndHandshakeBefore(s.paths, time.Now().Add(s.opts.ToolsFetchTimeout))
 		if err == nil {
 			if !ac.setConn(conn) {
 				_ = conn.Close()
@@ -684,12 +685,13 @@ func (s *server) stop() {
 }
 
 func (s *server) notifyClientClosed() {
-	conn, _, err := core.DialAndHandshake(s.paths)
+	deadline := time.Now().Add(s.opts.CloseNotifyTimeout)
+	conn, _, err := core.DialAndHandshakeBefore(s.paths, deadline)
 	if err != nil {
 		return
 	}
 	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(s.opts.CloseNotifyTimeout))
+	_ = conn.SetDeadline(deadline)
 	req := map[string]any{
 		"id":         "closed",
 		"method":     "phone.client_closed",

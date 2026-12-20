@@ -174,6 +174,7 @@ internal fun replyJson(reply: PermissionReply): JsonObject = buildJsonObject {
         is PermissionReply.Deny -> {
             put("kind", "deny")
             reply.feedback?.let { put("feedback", it) }
+            reply.optionId?.trim()?.takeIf { it.isNotEmpty() }?.let { put("option_id", it) }
         }
         is PermissionReply.ApprovePlan -> {
             put("kind", "approve_plan")

@@ -474,8 +474,12 @@ func planContextWindows(path string) (filePlan, error) {
 			return fp, fmt.Errorf("%s v2 windows 不是对象", path)
 		}
 		for k, v := range winMap {
-			if _, err := strictInt64(v); err != nil {
+			n, err := strictInt64(v)
+			if err != nil {
 				return fp, fmt.Errorf("%s v2 windows[%q]: %w", path, k, err)
+			}
+			if n < 0 {
+				return fp, fmt.Errorf("%s v2 windows[%q] 不能为负: %d", path, k, n)
 			}
 		}
 		return fp, nil
@@ -786,6 +790,9 @@ func parseSchemaVersionField(obj map[string]any, label string) (ver int, present
 	if err != nil {
 		return 0, true, fmt.Errorf("%s schema_version 非法: %w", label, err)
 	}
+	if n < math.MinInt32 || n > math.MaxInt32 {
+		return 0, true, fmt.Errorf("%s schema_version 超出 int32 范围: %d", label, n)
+	}
 	return int(n), true, nil
 }
 
@@ -800,10 +807,16 @@ func strictInt64(v any) (int64, error) {
 		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || math.Trunc(f) != f {
 			return 0, fmt.Errorf("值 %q 不是整数", s)
 		}
+		if f < -0x1p63 || f >= 0x1p63 {
+			return 0, fmt.Errorf("值 %q 超出 int64 范围", s)
+		}
 		return int64(f), nil
 	case float64:
 		if math.IsNaN(x) || math.IsInf(x, 0) || math.Trunc(x) != x {
 			return 0, fmt.Errorf("值 %v 不是整数", x)
+		}
+		if x < -0x1p63 || x >= 0x1p63 {
+			return 0, fmt.Errorf("值 %v 超出 int64 范围", x)
 		}
 		return int64(x), nil
 	case int64:

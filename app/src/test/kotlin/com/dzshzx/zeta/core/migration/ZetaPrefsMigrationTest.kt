@@ -626,4 +626,145 @@ class ZetaPrefsMigrationTest {
                 ],
         )
     }
+
+    @Test
+    fun fastPathStreamingScannerRejectsPiCdataScalarTextAndFallsBackWithoutSecurityFeature() {
+        val rejectedXmlCases =
+            listOf(
+                "processing-instruction" to
+                    "<map><int name=\"schemaVersion\" value=\"2\" /><?pi data?></map>",
+                "cdata-in-string" to
+                    "<map><int name=\"schemaVersion\" value=\"2\" /><string name=\"s\"><![CDATA[raw]]></string></map>",
+                "scalar-int-text" to "<map><int name=\"schemaVersion\" value=\"2\">bad</int></map>",
+                "scalar-long-text" to
+                    "<map><int name=\"schemaVersion\" value=\"2\" /><long name=\"l\" value=\"1\">bad</long></map>",
+                "scalar-boolean-text" to
+                    "<map><int name=\"schemaVersion\" value=\"2\" /><boolean name=\"b\" value=\"true\">bad</boolean></map>",
+                "scalar-null-text" to
+                    "<map><int name=\"schemaVersion\" value=\"2\" /><null name=\"n\">bad</null></map>",
+                "set-direct-text" to
+                    "<map><int name=\"schemaVersion\" value=\"2\" /><set name=\"s\"><string>a</string>bad</set></map>",
+            )
+        for ((name, xml) in rejectedXmlCases) {
+            assertNull(
+                "快路径扫描器必须拒绝 $name 并回退严格 DOM 解析",
+                SharedPrefsXmlCodec.scanSchemaVersionFast(xml.toByteArray(Charsets.UTF_8)),
+            )
+        }
+
+        val validV2 =
+            SharedPrefsXmlCodec.encode(
+                linkedMapOf(ZetaPrefsMigration.KEY_SCHEMA_VERSION to PrefValue.IntVal(2)),
+            )
+        val delegate = javax.xml.parsers.SAXParserFactory.newInstance()
+        val noDoctypeFeatureFactory =
+            object : javax.xml.parsers.SAXParserFactory() {
+                override fun newSAXParser() = delegate.newSAXParser()
+
+                override fun setFeature(name: String?, value: Boolean) {
+                    if (name == "http://apache.org/xml/features/disallow-doctype-decl") {
+                        throw org.xml.sax.SAXNotSupportedException(
+                            "disallow-doctype-decl unsupported",
+                        )
+                    }
+                    delegate.setFeature(name, value)
+                }
+
+                override fun getFeature(name: String?): Boolean = delegate.getFeature(name)
+            }
+        assertNull(
+            "disallow-doctype-decl 设置失败时必须直接回退 DOM 严格解析",
+            SharedPrefsXmlCodec.scanSchemaVersionFast(validV2) { noDoctypeFeatureFactory },
+        )
+
+        val noLexicalHandlerFactory =
+            object : javax.xml.parsers.SAXParserFactory() {
+                override fun newSAXParser(): javax.xml.parsers.SAXParser {
+                    val inner = delegate.newSAXParser()
+                    return object : javax.xml.parsers.SAXParser() {
+                        @Deprecated("Deprecated in Java") override fun getParser() = inner.parser
+
+                        override fun getXMLReader() = inner.xmlReader
+
+                        override fun isNamespaceAware() = inner.isNamespaceAware
+
+                        override fun isValidating() = inner.isValidating
+
+                        override fun setProperty(name: String?, value: Any?) {
+                            if (name == "http://xml.org/sax/properties/lexical-handler") {
+                                throw org.xml.sax.SAXNotRecognizedException(
+                                    "lexical-handler unsupported",
+                                )
+                            }
+                            inner.setProperty(name, value)
+                        }
+
+                        override fun getProperty(name: String?) = inner.getProperty(name)
+                    }
+                }
+
+                override fun setFeature(name: String?, value: Boolean) =
+                    delegate.setFeature(name, value)
+
+                override fun getFeature(name: String?): Boolean = delegate.getFeature(name)
+            }
+        assertNull(
+            "lexical-handler 注册失败时必须直接回退 DOM 严格解析",
+            SharedPrefsXmlCodec.scanSchemaVersionFast(validV2) { noLexicalHandlerFactory },
+        )
+    }
+
+    @Test
+    fun migratesLegacyClaudeHarnessCaseInsensitively() {
+        val prefsDir = File(dir, "case-insensitive-claude").apply { mkdirs() }
+        val tasks =
+            """[{"id":"t-cap","name":"大写首字母","prompt":"p","rule":{"kind":"daily","time":"08:00"},"enabled":true,"harness":"Claude","newSession":true,"created":1767225600000,"backend":"r-direct"},{"id":"t-upper","name":"全大写带空格","prompt":"p","rule":{"kind":"daily","time":"09:00"},"enabled":true,"harness":" CLAUDE ","newSession":true,"created":1767225600000,"backend":"r-direct"}]"""
+        val rules =
+            """[{"id":"n-cap","name":"规则大写","package":"com.example.mail","appLabel":"邮件","prompt":"{text}","enabled":true,"harness":"Claude","created":1767225600000,"backend":"r-direct"}]"""
+        val target = File(prefsDir, "zeta.xml")
+        target.writeBytes(
+            SharedPrefsXmlCodec.encode(
+                linkedMapOf(
+                    "assistantHarness" to PrefValue.Str(" Claude "),
+                    "scheduledTasks" to PrefValue.Str(tasks),
+                    "notifyRules" to PrefValue.Str(rules),
+                ),
+            ),
+        )
+
+        assertEquals(MigrationResult.Migrated, ZetaPrefsMigration.migratePrefsFile(target))
+        val parsed = SharedPrefsXmlCodec.parse(target.readBytes())
+        assertNull("大小写混合 assistantHarness=Claude 应清空", parsed["assistantHarness"])
+
+        val migratedTasks =
+            Schedules.decode((parsed["scheduledTasks"] as PrefValue.Str).value).associateBy {
+                it.id
+            }
+        for (id in listOf("t-cap", "t-upper")) {
+            assertEquals("claude", migratedTasks.getValue(id).harness)
+            assertFalse(migratedTasks.getValue(id).enabled)
+            assertTrue(migratedTasks.getValue(id).archived)
+        }
+        val migratedRule =
+            NotifyRules.decode((parsed["notifyRules"] as PrefValue.Str).value).single()
+        assertEquals("claude", migratedRule.harness)
+        assertFalse(migratedRule.enabled)
+        assertTrue(migratedRule.archived)
+
+        val backupSettings =
+            Json.parseToJsonElement(
+                    """{"assistantHarness":"Claude","scheduledTasks":[{"id":"b1","harness":"CLAUDE","enabled":true}],"notifyRules":[{"id":"b2","harness":" Claude ","enabled":true}]}""",
+                )
+                .jsonObject
+        val migratedBackup = ZetaPrefsMigration.migrateBackupSettingsV1ToV2(backupSettings)
+        assertEquals(JsonNull, migratedBackup["assistantHarness"])
+        val bTask = migratedBackup["scheduledTasks"]!!.jsonArray.single().jsonObject
+        assertEquals("claude", bTask["harness"]!!.jsonPrimitive.content)
+        assertFalse(bTask["enabled"]!!.jsonPrimitive.boolean)
+        assertTrue(bTask["archived"]!!.jsonPrimitive.boolean)
+        val bRule = migratedBackup["notifyRules"]!!.jsonArray.single().jsonObject
+        assertEquals("claude", bRule["harness"]!!.jsonPrimitive.content)
+        assertFalse(bRule["enabled"]!!.jsonPrimitive.boolean)
+        assertTrue(bRule["archived"]!!.jsonPrimitive.boolean)
+    }
 }

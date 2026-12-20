@@ -23,6 +23,7 @@ func TestHubArchitectureBoundary(t *testing.T) {
 		"github.com/dzshzx/Zeta/helper/host",
 		"github.com/dzshzx/Zeta/helper/agystore",
 		"github.com/dzshzx/Zeta/helper/codexstore",
+		"github.com/dzshzx/Zeta/helper/sessionstore",
 		"github.com/dzshzx/Zeta/helper/accounts",
 		"github.com/dzshzx/Zeta/helper/internal/migratev2",
 	}

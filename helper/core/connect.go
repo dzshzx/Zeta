@@ -1,7 +1,6 @@
 package core
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
@@ -43,29 +42,39 @@ func Handshake(conn net.Conn, protocol int) error {
 	if _, err := conn.Write(append(req, '\n')); err != nil {
 		return err
 	}
-	br := bufio.NewReaderSize(conn, 4096)
+	// 逐字节读到 \n（不做预读），确保紧随握手应答同包到达的后续帧字节零丢失。
+	const maxHandshakeLine = 1 << 20
+	b := make([]byte, 1)
+	var line []byte
 	for {
-		line, err := br.ReadBytes('\n')
-		trimmed := bytes.TrimSpace(line)
-		if len(trimmed) > 0 {
-			var rep struct {
-				Type  string          `json:"type"`
-				ID    json.RawMessage `json:"id"`
-				OK    bool            `json:"ok"`
-				Error string          `json:"error"`
-				Code  string          `json:"code"`
-			}
-			if json.Unmarshal(trimmed, &rep) == nil && rep.Type == "zeta_reply" && string(bytes.TrimSpace(rep.ID)) == `"handshake"` {
-				if rep.OK {
-					return nil
+		n, err := conn.Read(b)
+		if n > 0 {
+			if b[0] == '\n' {
+				trimmed := bytes.TrimSpace(line)
+				line = line[:0]
+				if len(trimmed) > 0 {
+					var rep struct {
+						Type  string          `json:"type"`
+						ID    json.RawMessage `json:"id"`
+						OK    bool            `json:"ok"`
+						Error string          `json:"error"`
+						Code  string          `json:"code"`
+					}
+					if json.Unmarshal(trimmed, &rep) == nil && rep.Type == "zeta_reply" && string(bytes.TrimSpace(rep.ID)) == `"handshake"` {
+						if rep.OK {
+							return nil
+						}
+						if rep.Code == CodeProtocolMismatch {
+							return ErrProtocolMismatch
+						}
+						if rep.Error != "" {
+							return errors.New(rep.Error)
+						}
+						return ErrHandshakeFailed
+					}
 				}
-				if rep.Code == CodeProtocolMismatch {
-					return ErrProtocolMismatch
-				}
-				if rep.Error != "" {
-					return errors.New(rep.Error)
-				}
-				return ErrHandshakeFailed
+			} else if len(line) < maxHandshakeLine {
+				line = append(line, b[0])
 			}
 		}
 		if err != nil {
@@ -76,7 +85,15 @@ func Handshake(conn net.Conn, protocol int) error {
 
 // DialAndHandshake 连上已在运行的核心，核验协议版本为 Protocol，并发送空 device 的 core.client 完成握手。
 func DialAndHandshake(p Paths) (net.Conn, Info, error) {
-	deadline := time.Now().Add(StartWait)
+	return DialAndHandshakeBefore(p, time.Now().Add(StartWait))
+}
+
+// DialAndHandshakeBefore 连上已在运行的核心，核验协议版本为 Protocol，并在 deadline 前完成空 device 的 core.client 握手。
+// 单次握手上限仍为 StartWait；调用方传入更短的 deadline 时按更短值生效。
+func DialAndHandshakeBefore(p Paths, deadline time.Time) (net.Conn, Info, error) {
+	if limit := time.Now().Add(StartWait); deadline.After(limit) {
+		deadline = limit
+	}
 	conn, info, err := dialBefore(p, deadline)
 	if err != nil {
 		return nil, Info{}, err

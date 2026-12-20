@@ -211,3 +211,16 @@ func TestNewDevicesWithLinksReusesProvidedLinks(t *testing.T) {
 		t.Fatalf("期望直接复用传入的 Helper (%p)，实际 %p", helper, d.Helper)
 	}
 }
+
+func TestProgramBuildFollowsAppVersion(t *testing.T) {
+	t.Parallel()
+	if got := programBuild(appversion.Version{Code: 0, Name: ""}); got != 0 {
+		t.Fatalf("dev version build = %d, want 0", got)
+	}
+	if got := programBuild(appversion.Version{Code: -5, Name: "bad"}); got != 0 {
+		t.Fatalf("negative version build = %d, want 0", got)
+	}
+	if got := programBuild(appversion.Version{Code: 1234, Name: "0.7.6"}); got != 1234 {
+		t.Fatalf("release version build = %d, want 1234", got)
+	}
+}

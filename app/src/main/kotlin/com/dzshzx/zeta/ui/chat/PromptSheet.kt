@@ -300,6 +300,7 @@ private fun ToolSheet(
         dynamicOptions.isNotEmpty() &&
             dynamicOptions.size <= 2 &&
             dynamicOptions.all { it.description.isBlank() }
+    val hasRejectOption = dynamicOptions.any { it.isReject }
     val always = request.suggestionLinesSaid()
     var remember by remember(request.requestId) { mutableStateOf(false) }
     var feedback by remember(request.requestId) { mutableStateOf("") }
@@ -321,7 +322,7 @@ private fun ToolSheet(
                                     text = opt.name,
                                     role = permissionOptionRole(opt, dynamicOptions),
                                     onClick = {
-                                        onReply(request, PermissionReply.SelectOption(opt.optionId))
+                                        onReply(request, dynamicOptionReply(opt, feedback))
                                     },
                                 )
                             }
@@ -364,10 +365,11 @@ private fun ToolSheet(
             if (!useInlineOptionBar) {
                 PermissionOptionsCard(
                     options = dynamicOptions,
-                    onSelect = { opt ->
-                        onReply(request, PermissionReply.SelectOption(opt.optionId))
-                    },
+                    onSelect = { opt -> onReply(request, dynamicOptionReply(opt, feedback)) },
                 )
+            }
+            if (hasRejectOption) {
+                SheetTextField(feedback, { feedback = it }, denyHintFor(harness))
             }
         } else {
             if (always.isNotEmpty()) {
@@ -385,6 +387,16 @@ private fun ToolSheet(
         }
     }
 }
+
+internal fun dynamicOptionReply(
+    option: PermissionOption,
+    feedback: String,
+): PermissionReply =
+    if (option.isReject && feedback.isNotBlank()) {
+        PermissionReply.Deny(feedback.trim(), option.optionId)
+    } else {
+        PermissionReply.SelectOption(option.optionId)
+    }
 
 private fun permissionOptionRole(
     option: PermissionOption,

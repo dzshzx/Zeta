@@ -1942,7 +1942,7 @@
   "coreStorageCodexLogsWhat": "Codex runtime logs (~/.codex/log)",
   "coreStorageCodexLogsKept": "Conversations, skills, and account configuration are kept",
   "coreStorageAgyCacheTitle": "Antigravity runtime cache",
-  "coreStorageAgyCacheWhat": "Temporary Antigravity runtime caches (~/.gemini/antigravity-cli/cache, tmp, code_tracker, implicit, context_state)",
+  "coreStorageAgyCacheWhat": "Temporary Antigravity runtime caches (~/.gemini/antigravity-cli/cache, scratch, crashes)",
   "coreStorageAgyCacheKept": "All conversation records, workspace brain data, plugins, and account configuration are kept",
   "coreStorageAgyOrphanTitle": "Antigravity orphan leftovers",
   "coreStorageAgyOrphanWhat": "Orphan conversation leftovers under ~/.gemini/antigravity-cli (brain, conversations, annotations, and presence) no longer referenced by any conversation",

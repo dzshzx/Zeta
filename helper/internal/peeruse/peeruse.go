@@ -348,7 +348,7 @@ func (s *server) dialCoreWithRetry(ac *activeCall) (net.Conn, error) {
 		if ac.isCanceled() {
 			return nil, errors.New("canceled")
 		}
-		conn, _, err := core.DialAndHandshake(s.paths)
+		conn, _, err := core.DialAndHandshakeBefore(s.paths, time.Now().Add(s.opts.CallTimeout))
 		if err == nil {
 			if !ac.setConn(conn) {
 				_ = conn.Close()

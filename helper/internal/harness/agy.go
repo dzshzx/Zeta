@@ -245,6 +245,9 @@ func planAgyOrphan(ctx *storage.Ctx) *storage.Plan {
 				continue
 			}
 			u := p.Count(path)
+			if u.Special {
+				continue
+			}
 			if !ctx.Keep[m[1]] && ctx.Now-u.Newest >= storage.FreshSeconds {
 				p.Add(root, name, fi.IsDir(), u.Bytes, sub)
 			}
@@ -267,6 +270,9 @@ func planAgyOrphan(ctx *storage.Ctx) *storage.Plan {
 			continue
 		}
 		u := p.Count(dir)
+		if u.Special {
+			continue
+		}
 		if !ctx.Keep[id] && ctx.Now-u.Newest >= storage.FreshSeconds {
 			p.Add(brainRoot, id, true, u.Bytes, "brain")
 		}

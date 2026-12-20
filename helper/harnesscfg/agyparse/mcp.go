@@ -115,11 +115,11 @@ var mcpServerCache struct {
 // MCPServerNames 返回家目录 home 和工作区 cwd 下全部生效的 MCP 服务器名（已排序去重），并按多文件 stat 签名缓存。
 func MCPServerNames(home, cwd string) []string {
 	wsRoot := resolvedWorkspaceRoot(home, cwd)
-	sigs := collectMCPSigs(home, wsRoot)
+	before := collectMCPSigs(home, wsRoot)
 	key := mcpCacheKey{home: home, wsRoot: wsRoot}
 
 	mcpServerCache.mu.Lock()
-	if c, ok := mcpServerCache.entries[key]; ok && slices.Equal(c.sigs, sigs) {
+	if c, ok := mcpServerCache.entries[key]; ok && slices.Equal(c.sigs, before) {
 		names := slices.Clone(c.names)
 		mcpServerCache.mu.Unlock()
 		return names
@@ -127,16 +127,19 @@ func MCPServerNames(home, cwd string) []string {
 	mcpServerCache.mu.Unlock()
 
 	names := readMCPServerNames(home, wsRoot)
-	sigs = collectMCPSigs(home, wsRoot)
+	after := collectMCPSigs(home, wsRoot)
 
-	mcpServerCache.mu.Lock()
-	if mcpServerCache.entries == nil {
-		mcpServerCache.entries = map[mcpCacheKey]mcpCacheEntry{}
-	} else if len(mcpServerCache.entries) >= maxMCPCacheEntries {
-		clear(mcpServerCache.entries)
+	// 仅在读取前后签名完全一致时回填缓存，防止读取期间并发变更导致 TOCTOU 缓存投毒。
+	if slices.Equal(before, after) {
+		mcpServerCache.mu.Lock()
+		if mcpServerCache.entries == nil {
+			mcpServerCache.entries = map[mcpCacheKey]mcpCacheEntry{}
+		} else if len(mcpServerCache.entries) >= maxMCPCacheEntries {
+			clear(mcpServerCache.entries)
+		}
+		mcpServerCache.entries[key] = mcpCacheEntry{sigs: after, names: names}
+		mcpServerCache.mu.Unlock()
 	}
-	mcpServerCache.entries[key] = mcpCacheEntry{sigs: sigs, names: names}
-	mcpServerCache.mu.Unlock()
 	return slices.Clone(names)
 }
 

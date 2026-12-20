@@ -116,7 +116,7 @@ ban_api '禁止回潮已移除的遗留 Claude 包/符号/替身（claudecfg/cla
 # 2. 禁绝运行时 NormalizeHarness 与 HarnessClaude 回退符号。
 ban_api '运行时禁止使用已废弃的 NormalizeHarness 或 HarnessClaude，统一用严格 fail-closed ParseHarness / Lookup 与显式 harness' \
   '(^|[^[:alnum:]_])(NormalizeHarness|HarnessClaude)([^[:alnum:]_]|$)' \
-  helper hub windows client app devicetest tools \
+  helper hub windows client app devicetest tools .github \
   ':!helper/internal/migratev2/*' \
   ':!hub/settings/legacy.go' \
   ':!hub/settings/legacy_migrate_test.go' \
@@ -126,7 +126,7 @@ ban_api '运行时禁止使用已废弃的 NormalizeHarness 或 HarnessClaude，
 # 3. 禁绝在测试代码中使用 ~/.claude/ 或 .claude/ 路径（仅迁移包、历史只读用量回归测试与历史只读夹具例外）。
 ban_code '测试代码禁止使用 .claude/ 路径，请改用 Antigravity / Codex 原生目录或 fake-agy 夹具' \
   '(^|[^[:alnum:]_])\.claude/' \
-  app/src/test devicetest/src 'helper/*_test.go' 'hub/*_test.go' 'windows/*_test.go' 'client/*_test.go' \
+  app/src/test devicetest/src tools 'helper/*_test.go' 'hub/*_test.go' 'windows/*_test.go' 'client/*_test.go' \
   ':!helper/internal/migratev2/*' \
   ':!helper/usagestats/*_test.go' \
   ':!hub/settings/legacy_migrate_test.go' \

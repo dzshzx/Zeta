@@ -213,6 +213,10 @@ func (r *pathResolver) step() {
 			targetParts = strings.FieldsFunc(trimmed, func(r rune) bool { return r == '/' || r == '\\' })
 		}
 	}
+	if len(targetParts) == 0 {
+		r.seen[next] = resolvedLink{path: r.path, done: true}
+		return
+	}
 	r.seen[next] = resolvedLink{}
 	r.stack = append(r.stack, resolverItem{part: next}, resolverItem{marker: true})
 	r.push(targetParts)

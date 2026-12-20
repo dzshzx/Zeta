@@ -32,8 +32,19 @@ func LoadProgram(read func(string) ([]byte, error), name string) (*hostlink.Prog
 		binaries[arch] = data
 	}
 	program := hostlink.NewProgram(name, binaries)
-	program.Download = programDownload(name, appversion.Current())
+	v := appversion.Current()
+	program.Build = programBuild(v)
+	program.Download = programDownload(name, v)
 	return program, nil
+}
+
+// programBuild 将客户端构建号（git 提交计数，正式/带版本构建 > 0；本地未注入时为 0）映射为单调构建号，
+// 不依赖外部时间戳，也不改变内嵌 zeta-helper 二进制字节。
+func programBuild(v appversion.Version) int64 {
+	if v.Code > 0 {
+		return int64(v.Code)
+	}
+	return 0
 }
 
 func programDownload(name string, v appversion.Version) func(arch string) string {

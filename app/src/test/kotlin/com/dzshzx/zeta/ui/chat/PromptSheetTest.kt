@@ -28,6 +28,7 @@ import com.dzshzx.zeta.core.ElicitField
 import com.dzshzx.zeta.core.ElicitationRequest
 import com.dzshzx.zeta.core.FileDiff
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.PermissionOption
 import com.dzshzx.zeta.core.PermissionReply
 import com.dzshzx.zeta.core.PermissionRequest
 import com.dzshzx.zeta.core.Question
@@ -39,6 +40,7 @@ import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.awaitMain
+import com.dzshzx.zeta.core.conv.replyJson
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.str
@@ -850,5 +852,82 @@ class PromptSheetTest : ComposeUiTest() {
         compose.onNodeWithText("Step 60", substring = true).assertIsDisplayed()
         compose.onNodeWithText(Strings.composerApprove()).assertIsDisplayed()
         compose.onNodeWithText(Strings.composerPlanKeepRefining()).assertIsDisplayed()
+    }
+
+    @Test
+    fun dynamicPermissionSheetRendersFeedbackFieldForRejectOptionsAndSendsDenyWithFeedback() {
+        val cardOptions =
+            listOf(
+                PermissionOption("allow_once", "允许一次", "allow_once", description = "仅本次执行"),
+                PermissionOption("allow_always", "始终允许", "allow_always", description = "记住本次选择"),
+                PermissionOption("reject_once", "拒绝一次", "reject_once", description = "拒绝并继续"),
+            )
+        val inlineOptions =
+            listOf(
+                PermissionOption("allow_once", "允许", "allow_once"),
+                PermissionOption("reject_once", "拒绝", "reject_once"),
+            )
+        val allowOnlyOptions =
+            listOf(
+                PermissionOption("allow_once", "允许", "allow_once"),
+            )
+        fun ask(id: String, opts: List<PermissionOption>) =
+            PermissionRequest(
+                requestId = id,
+                toolName = "run_command",
+                input = buildJsonObject { put("command", "ls") },
+                options = opts,
+                look = ToolLook("terminal", "ls"),
+            )
+        val replies = mutableListOf<Pair<String, PermissionReply>>()
+        var prompt by mutableStateOf<PermissionRequest?>(ask("d-card", cardOptions))
+        compose.setContent {
+            ZetaTheme {
+                Scaffold {
+                    PromptSheet(
+                        prompt = prompt,
+                        onReply = { request, reply -> replies += request.requestId to reply },
+                        onElicit = { _, _, _, _ -> },
+                        harness = Harnesses.AGY,
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNode(hasSetTextAction()).assertIsDisplayed().performTextInput(" 改用 ls -la ")
+        compose.tap("拒绝一次")
+
+        compose.runOnIdle { prompt = ask("d-inline", inlineOptions) }
+        compose.waitForIdle()
+        compose.onNode(hasSetTextAction()).assertIsDisplayed().performTextInput("不要执行")
+        compose.tap("拒绝")
+
+        compose.runOnIdle { prompt = ask("d-empty", inlineOptions) }
+        compose.waitForIdle()
+        compose.tap("拒绝")
+
+        compose.runOnIdle { prompt = ask("d-allow", allowOnlyOptions) }
+        compose.waitForIdle()
+        assertTrue(
+            "无拒绝选项时不渲染反馈输入框",
+            compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty(),
+        )
+        compose.tap("允许")
+
+        compose.runOnIdle {
+            assertEquals(
+                listOf(
+                    "d-card" to PermissionReply.Deny("改用 ls -la", "reject_once"),
+                    "d-inline" to PermissionReply.Deny("不要执行", "reject_once"),
+                    "d-empty" to PermissionReply.SelectOption("reject_once"),
+                    "d-allow" to PermissionReply.SelectOption("allow_once"),
+                ),
+                replies,
+            )
+            val encoded = replyJson(PermissionReply.Deny("改用 ls -la", "reject_once"))
+            assertEquals("deny", encoded.str("kind"))
+            assertEquals("改用 ls -la", encoded.str("feedback"))
+            assertEquals("reject_once", encoded.str("option_id"))
+        }
     }
 }

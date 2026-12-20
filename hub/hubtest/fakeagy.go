@@ -24,9 +24,19 @@ func InstallFakeAgy(t interface {
 }, repoRoot, home, scenario string) {
 	t.Helper()
 	fakeAgyOnce.Do(func() {
+		for _, p := range []string{
+			filepath.Join(repoRoot, "go.mod"),
+			filepath.Join(repoRoot, "go.sum"),
+		} {
+			if _, err := os.ReadFile(p); err != nil {
+				fakeAgyErr = err
+				return
+			}
+		}
 		for _, dir := range []string{
 			filepath.Join(repoRoot, "tools", "fake-agy"),
 			filepath.Join(repoRoot, "helper", "tests", "contract", "fakeagy"),
+			filepath.Join(repoRoot, "helper", "atomicfile"),
 		} {
 			if err := testinput.Tree(dir); err != nil {
 				fakeAgyErr = err

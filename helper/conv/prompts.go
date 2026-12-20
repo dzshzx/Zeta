@@ -189,8 +189,8 @@ func (c *Conversation) answer(requestID string, reply prompt.Reply) error {
 	if err != nil {
 		return err
 	}
-	// 不写理由的拒绝和终端里按 Esc 一样叫停这一轮：结局算已停止，不算出错
-	if reply.StopsTurn() && p.AgentID == "" {
+	// 不写理由的拒绝（含动态多选项 reject_once/reject_always）和终端里按 Esc 一样叫停这一轮：结局算已停止，不算出错
+	if p.StopsTurn(reply) && p.AgentID == "" {
 		c.interruptRequested = true
 	}
 	c.respondBus(requestID, resp)

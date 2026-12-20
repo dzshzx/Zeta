@@ -287,8 +287,19 @@ func (b *bridge) controlGetUsage(reqID string) {
 }
 
 func (b *bridge) controlSetModelRPC(reqID, model string) {
-	if err := b.ensureSession(); err == nil {
-		b.controlSetModel(model)
+	if err := b.ensureSession(); err != nil {
+		if b.Closing.Load() {
+			return
+		}
+		b.RunOnLoop(func() { b.replyControlError(reqID, err.Error()) })
+		return
+	}
+	if err := b.controlSetModel(model); err != nil {
+		if b.Closing.Load() {
+			return
+		}
+		b.RunOnLoop(func() { b.replyControlError(reqID, err.Error()) })
+		return
 	}
 	if b.Closing.Load() {
 		return
@@ -300,7 +311,13 @@ func (b *bridge) controlSetModelRPC(reqID, model string) {
 }
 
 func (b *bridge) controlSetPermissionModeRPC(reqID, mode, nativeMode string) {
-	applied := b.ensureSession() == nil
+	if err := b.ensureSession(); err != nil {
+		if b.Closing.Load() {
+			return
+		}
+		b.RunOnLoop(func() { b.replyControlError(reqID, err.Error()) })
+		return
+	}
 	var acp string
 	var ok bool
 	if !b.RunOnLoop(func() {
@@ -312,23 +329,25 @@ func (b *bridge) controlSetPermissionModeRPC(reqID, mode, nativeMode string) {
 		b.RunOnLoop(func() { b.replyControlError(reqID, "unknown permission mode: "+mode) })
 		return
 	}
-	if applied {
-		b.RunOnLoop(func() { b.userMode = bridgeproto.ACPModeToCanonical(acp) })
-		_ = b.setConfigOption("mode", acp)
+	if err := b.setConfigOption("mode", acp); err != nil {
+		if b.Closing.Load() {
+			return
+		}
+		b.RunOnLoop(func() { b.replyControlError(reqID, err.Error()) })
+		return
 	}
 	if b.Closing.Load() {
 		return
 	}
 	b.RunOnLoop(func() {
-		if applied {
-			b.emitModeStatus()
-			b.emitConfigOptionsUpdatedLocked()
-		}
+		b.userMode = bridgeproto.ACPModeToCanonical(acp)
+		b.emitModeStatus()
+		b.emitConfigOptionsUpdatedLocked()
 		b.replyControlSuccess(reqID, nil)
 	})
 }
 
-func (b *bridge) controlSetModel(model string) {
+func (b *bridge) controlSetModel(model string) error {
 	isDefault := model == "" || model == "default"
 	val := model
 	var defEffort string
@@ -337,20 +356,25 @@ func (b *bridge) controlSetModel(model string) {
 			val = b.defaultModel
 			defEffort = b.defaultEffort
 		}) {
-			return
+			return nil
 		}
 	}
 	if val == "" {
-		return
+		return nil
 	}
-	_ = b.setConfigOption("model", val)
+	if err := b.setConfigOption("model", val); err != nil {
+		return err
+	}
 	if isDefault && defEffort != "" {
 		var curEffort string
 		b.RunOnLoop(func() { curEffort = b.currentEffort })
 		if curEffort != defEffort {
-			_ = b.setConfigOption("thought_level", defEffort)
+			if err := b.setConfigOption("thought_level", defEffort); err != nil {
+				return err
+			}
 		}
 	}
+	return nil
 }
 
 func (b *bridge) controlApplyFlagSettings(reqID string, req bridgeproto.ControlRequestBody) {

@@ -47,6 +47,30 @@ func (r Reply) StopsTurn() bool {
 	return r.Kind == ReplyDeny && !notBlank(r.Feedback)
 }
 
+// StopsTurn 判断回应 r 对当前权限请求 p 是否等于叫停这一轮：
+// 不写理由的 ReplyDeny，或 ReplySelectOption 选中 reject_once / reject_always 且未写理由。
+func (p *Prompt) StopsTurn(r Reply) bool {
+	if notBlank(r.Feedback) {
+		return false
+	}
+	if r.Kind == ReplyDeny {
+		return true
+	}
+	if p == nil || r.Kind != ReplySelectOption {
+		return false
+	}
+	optID := strings.TrimSpace(r.OptionID)
+	if optID == "" {
+		return false
+	}
+	for _, o := range p.Options {
+		if o.OptionID == optID {
+			return o.Kind == bridgeproto.PermissionRejectOnce || o.Kind == bridgeproto.PermissionRejectAlways
+		}
+	}
+	return false
+}
+
 // Response 是 can_use_tool 应答里的 response（behavior 那一层）。
 type Response struct {
 	Behavior               string            `json:"behavior"` // allow 或 deny

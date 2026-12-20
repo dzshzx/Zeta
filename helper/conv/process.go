@@ -28,7 +28,6 @@ type process struct {
 	seq             int
 	waiting         map[string]func(bridgeproto.ControlResponseBody)
 	pendingAcks     map[uint64]func(error)
-	pluginErrors    map[pluginError]bool
 	// SessionStart hook 给的、还没轮到显示的附加上下文；hookHeld：里面有压缩时给的，等压缩标记；
 	// hookDue：一轮开头已经到了，等历史载完。见 hookcontext.go
 	hookContext []string
@@ -55,12 +54,11 @@ func (p *process) dropUnanswered() {
 
 func newProcess(harness string) *process {
 	return &process{
-		harness:      harness,
-		prefix:       "zeta-" + newUUID()[:8] + "-",
-		waiting:      map[string]func(bridgeproto.ControlResponseBody){},
-		pendingAcks:  map[uint64]func(error){},
-		pluginErrors: map[pluginError]bool{},
-		unanswered:   map[*func()]struct{}{},
+		harness:     harness,
+		prefix:      "zeta-" + newUUID()[:8] + "-",
+		waiting:     map[string]func(bridgeproto.ControlResponseBody){},
+		pendingAcks: map[uint64]func(error){},
+		unanswered:  map[*func()]struct{}{},
 	}
 }
 

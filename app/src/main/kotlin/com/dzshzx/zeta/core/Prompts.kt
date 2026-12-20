@@ -215,7 +215,7 @@ sealed interface PermissionReply {
      * 拒绝。没写理由时和 TUI 按 Esc 一样：这一轮停下等用户；写了理由（TUI 的 “No, and tell Claude what to do differently”）
      * 就把它交给 Claude，它接着做。计划审批的“不批准、继续完善”也走这里，理由必填。
      */
-    data class Deny(val feedback: String?) : PermissionReply
+    data class Deny(val feedback: String?, val optionId: String? = null) : PermissionReply
 
     /** 批准计划，之后按 [mode] 跑（acceptEdits 是自动接受改动，default 是逐项确认）。 */
     data class ApprovePlan(val mode: String) : PermissionReply

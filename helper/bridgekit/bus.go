@@ -185,6 +185,9 @@ func (r *BusRuntime) HandleContextNote(uuid string, shouldQuery *bool, text stri
 
 // ReadStdin 复用 ReadLines 逐行读取入站总线输入，克隆后投递到事件循环；EOF 时请求正常退出。
 func (r *BusRuntime) ReadStdin(stdin io.Reader, onLine func([]byte)) {
+	if r == nil || r.rt == nil {
+		return
+	}
 	ReadLines(stdin, func(trimmed []byte) {
 		cp := slices.Clone(trimmed)
 		r.rt.PostToLoop(func() {
@@ -238,6 +241,9 @@ func (r *BusRuntime) DispatchInbound(line []byte, h InboundHandlers) {
 
 // RunLocalBash 在后台执行本地 bash 命令，并回到事件循环写出回放帧与完成生命周期。
 func (r *BusRuntime) RunLocalBash(cwd, uuid, command string) {
+	if r == nil || r.rt == nil {
+		return
+	}
 	inText, outText := RunBashCommand(r.rt.Ctx, cwd, command)
 	r.rt.RunOnLoop(func() {
 		r.Emit(bridgeproto.Header{}, bridgeproto.UserReplayBody{Content: inText, IsReplay: true})

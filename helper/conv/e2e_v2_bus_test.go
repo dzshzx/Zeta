@@ -25,6 +25,13 @@ func buildE2EBinaries(t *testing.T) (helperBin, fakeAgyBin, fakeCodexBin string)
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, f := range []string{"go.mod", "go.sum"} {
+		if _, err := os.ReadFile(filepath.Join(repoRoot, f)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	walkTestInputTree(t, filepath.Join(repoRoot, "helper"))
+	walkTestInputTree(t, filepath.Join(repoRoot, "tools", "fake-agy"))
 	binDir := t.TempDir()
 	helperBin = filepath.Join(binDir, "zeta-helper")
 	fakeAgyBin = filepath.Join(binDir, "fake-agy")
@@ -217,6 +224,9 @@ func hostedFromSnapshots(snaps []host.Snapshot) []Hosted {
 }
 
 func TestE2EBridgeProtoV2All7CapabilitiesAndHandover(t *testing.T) {
+	if testing.Short() {
+		t.Skip("e2e v2 bus tests run only in full gate")
+	}
 	helperBin, fakeAgyBin, fakeCodexBin := buildE2EBinaries(t)
 
 	t.Run("all_7_agy_native_capabilities_zero_loss", func(t *testing.T) {

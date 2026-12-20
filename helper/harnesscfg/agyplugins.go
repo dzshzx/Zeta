@@ -208,7 +208,7 @@ func (s *Store) agyUpdatePlugin(ctx context.Context, name string) ([]Plugin, err
 	}
 	if wasDisabled {
 		if err := s.restoreAgyPluginDisabled(ctx, name); err != nil {
-			return nil, err
+			return nil, rollback(err)
 		}
 	}
 	return s.agyListPlugins(ctx)

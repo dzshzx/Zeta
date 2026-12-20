@@ -110,3 +110,63 @@ func TestGreetingSharesStartupDeadline(t *testing.T) {
 		}
 	})
 }
+
+func TestHandshakePreservesTrailingFrameBytes(t *testing.T) {
+	client, server := net.Pipe()
+	defer client.Close()
+	defer server.Close()
+
+	trailing := `{"type":"zeta_reply","id":"next","ok":true,"result":{"n":42}}` + "\n"
+	go func() {
+		// 读掉请求行后将握手应答与紧随其后的下一帧合并在同一 Write 中发出。
+		buf := make([]byte, 1024)
+		_, _ = server.Read(buf)
+		_, _ = server.Write([]byte(`{"type":"zeta_reply","id":"handshake","ok":true}` + "\n" + trailing))
+	}()
+
+	if err := client.SetDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if err := Handshake(client, Protocol); err != nil {
+		t.Fatalf("Handshake 失败：%v", err)
+	}
+	got := make([]byte, len(trailing))
+	n, err := client.Read(got)
+	if err != nil {
+		t.Fatalf("读取后续帧失败：%v", err)
+	}
+	if string(got[:n]) != trailing {
+		t.Fatalf("Handshake 预读丢失后续字节：got %q want %q", string(got[:n]), trailing)
+	}
+}
+
+func TestDialAndHandshakeBeforeHonorsShortDeadline(t *testing.T) {
+	p := testPaths(t)
+	if err := os.MkdirAll(filepath.Dir(p.Socket), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("unix", p.Socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		_, _ = c.Write([]byte(`{"type":"core_hello","protocol":9}` + "\n"))
+		time.Sleep(time.Second)
+	}()
+
+	start := time.Now()
+	_, _, err = DialAndHandshakeBefore(p, start.Add(100*time.Millisecond))
+	elapsed := time.Since(start)
+	if err == nil {
+		t.Fatal("预期短超时失败")
+	}
+	if elapsed > 600*time.Millisecond {
+		t.Fatalf("DialAndHandshakeBefore 未按短超时返回：耗时 %v", elapsed)
+	}
+}

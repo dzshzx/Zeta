@@ -1179,4 +1179,72 @@ class ZetaHubClientTest {
         assertTrue(appExits.isEmpty())
         assertNull(failed.poll(100, TimeUnit.MILLISECONDS))
     }
+
+    @Test
+    fun callAsyncProtocolMismatchDoesNotNotifyObserverOnReadThreadAndKeepsFailureStable() {
+        val spawns = File(tempDir, "call-async-mismatch.spawns")
+        val script =
+            File(tempDir, "call-async-mismatch.sh").apply {
+                writeText(
+                    """
+                    #!/bin/sh
+                    echo $$ >> "${spawns.path}"
+                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
+                    while IFS= read -r line; do
+                      id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
+                      case "${'$'}line" in
+                        *'"method":"init"'*)
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
+                        *'"call":"boom"'*)
+                          echo '{"type":"reply","id":'${'$'}id',"code":"protocol_mismatch","error":"protocol_mismatch: async runtime mismatch"}' ;;
+                      esac
+                    done
+                    """
+                        .trimIndent() + "\n",
+                )
+                setExecutable(true)
+            }
+
+        val failed = LinkedBlockingQueue<Triple<HubExit, Int, String>>()
+        val client = newClient { script }
+        client.addObserver(
+            object : ZetaHubClient.ChildObserver {
+                override fun onStartFailed(exit: HubExit, failures: Int) {
+                    failed.add(Triple(exit, failures, Thread.currentThread().name))
+                }
+            },
+        )
+        assertTrue(client.start() > 0L)
+
+        val asyncErr = runCatching {
+            client.callAsync("boom").get(5, TimeUnit.SECONDS)
+        }
+            .exceptionOrNull()
+        val firstErr = asyncErr?.cause as? HubException
+        assertNotNull("callAsync 收到 protocol_mismatch 应返回 HubException", firstErr)
+        assertTrue(firstErr!!.isProtocolMismatch)
+        assertEquals(ZetaHubProtocol.CODE_PROTOCOL_MISMATCH, firstErr.code)
+
+        val (exit, failures, threadName) =
+            checkNotNull(failed.poll(5, TimeUnit.SECONDS)) { "应通知 onStartFailed" }
+        assertEquals(1, failures)
+        assertTrue(exit.reason.contains(ZetaHubProtocol.CODE_PROTOCOL_MISMATCH))
+        assertFalse("严禁在 zeta-hub-read 读循环线程回调观察者（实际：$threadName）", threadName == "zeta-hub-read")
+
+        val expectedMessage = Strings.hubStartFailed(1, "protocol_mismatch: async runtime mismatch")
+        assertEquals("终态 failure 文案首次返回就应已成型", expectedMessage, firstErr.message)
+
+        val nextStart = runCatching { client.start() }.exceptionOrNull() as? HubException
+        val nextCall = runCatching { client.call("ping") }.exceptionOrNull() as? HubException
+        val nextAsync =
+            runCatching { client.callAsync("ping").get(5, TimeUnit.SECONDS) }
+                .exceptionOrNull()
+                ?.cause as? HubException
+        assertEquals(expectedMessage, nextStart?.message)
+        assertEquals(expectedMessage, nextCall?.message)
+        assertEquals(expectedMessage, nextAsync?.message)
+        assertEquals(1, spawns.readLines().size)
+        assertTrue(appExits.isEmpty())
+        assertNull("只通知一次 onStartFailed", failed.poll(100, TimeUnit.MILLISECONDS))
+    }
 }

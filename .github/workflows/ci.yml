@@ -145,7 +145,6 @@ jobs:
           log=$(mktemp)
           trap 'rm -f "$log"' EXIT
           go test -race -count=1 -timeout=5m -v ./helper/tests/contract/agy 2>&1 | tee -a "$log"
-          go test -race -count=1 -timeout=5m -v -run '^TestLiveAgyMCPMode$' ./helper/tests/contract/agy 2>&1 | tee -a "$log"
           go test -race -count=1 -timeout=3m -v -run '^TestLiveAgyACPHandshake$' ./helper/agybridge 2>&1 | tee -a "$log"
           go test -race -count=1 -timeout=3m -v -run '^TestLiveCodexAppServerHandshake$' ./helper/codexbridge 2>&1 | tee -a "$log"
           if grep -Eq '(^| )--- SKIP:|\[no tests to run\]' "$log"; then

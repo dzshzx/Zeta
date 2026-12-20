@@ -323,8 +323,10 @@ check_main_deps() {
 # 且传递依赖层面绝不链接 CLI 协议桥接、引擎实现、对话托管、引擎存储、账号与迁移包。
 # （共享纯数据结构包 helper/{transcript,prompt,usage} 允许在内部解析 bridgeproto 帧，不视为界面端/中枢违规。）
 check_desktop_no_cli_protocol() {
-  local forbidden_deps="^$main_mod/helper/(bridgekit|agybridge|codexbridge|conv|host|agystore|codexstore|accounts|internal/migratev2)(/|$)"
-  local forbidden_direct="^$main_mod/helper/bridgeproto(/|$)"
+  local main_mod_re
+  main_mod_re=$(printf '%s' "$main_mod" | sed 's/[][\.|$(){}?+*^]/\\&/g')
+  local forbidden_deps="^${main_mod_re}/helper/(bridgekit|agybridge|codexbridge|conv|host|agystore|codexstore|sessionstore|accounts|internal/migratev2)(/|$)"
+  local forbidden_direct="^${main_mod_re}/helper/bridgeproto(/|$)"
   local out hit fail=0
 
   out=$(GOOS=windows GOARCH=amd64 CGO_ENABLED=0 "$go_root/bin/go" list -test \
@@ -341,7 +343,7 @@ check_desktop_no_cli_protocol() {
     fail=1
   fi
 
-  local goos hub_exempt="^$main_mod/hub/hubtest(/|$)"
+  local goos hub_exempt="^${main_mod_re}/hub/hubtest(/|$)"
   for goos in linux windows; do
     out=$(GOOS=$goos GOARCH=amd64 CGO_ENABLED=0 "$go_root/bin/go" list \
       -f '{{$p := .ImportPath}}P {{$p}}{{"\n"}}{{range .Deps}}D {{$p}} {{.}}{{"\n"}}{{end}}{{range .Imports}}I {{$p}} {{.}}{{"\n"}}{{end}}' \

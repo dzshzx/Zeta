@@ -449,7 +449,9 @@ func migrateRemoteHostsEntry(raw json.RawMessage, legacyHostHarness map[string]s
 		}
 		var hostID string
 		if idRaw, ok := obj["id"]; ok && !isJSONNull(idRaw) {
-			_ = json.Unmarshal(idRaw, &hostID)
+			if err := json.Unmarshal(idRaw, &hostID); err != nil {
+				return nil, fmt.Errorf("%w: 主机 id 类型非法", ErrCorruptSettings)
+			}
 		}
 		var currentHarness string
 		if dhRaw, ok := obj["defaultHarness"]; ok && !isJSONNull(dhRaw) {

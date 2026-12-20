@@ -724,6 +724,7 @@ func (c *Conversation) handleTurnResult(b bridgeproto.TurnResultBody, lf host.Li
 	c.dropMainPrompts()
 	c.r.FinishTurnAt(false, c.deps.now())
 	failed := b.IsError || b.Outcome == bridgeproto.OutcomeFailed
+	maxTokens := b.Outcome == bridgeproto.OutcomeMaxTokens
 	switch {
 	case c.interruptRequested && c.steeringUUID != "":
 		c.r.AddNoticeMsg(locales.M("noticeSteered"), false)
@@ -734,6 +735,9 @@ func (c *Conversation) handleTurnResult(b bridgeproto.TurnResultBody, lf host.Li
 	case failed:
 		c.addTurnFailure(b)
 		c.consumeUnopened(true)
+	case maxTokens:
+		c.r.AddNoticeMsg(locales.M("noticeTurnMaxTokens"), false)
+		c.consumeUnopened(false)
 	default:
 		c.consumeUnopened(false)
 	}
@@ -1094,9 +1098,4 @@ func (c *Conversation) attached(p *process, _ host.Attached) {
 	if p != c.proc {
 		return
 	}
-}
-
-type pluginError struct {
-	Plugin  string `json:"plugin"`
-	Message string `json:"message"`
 }

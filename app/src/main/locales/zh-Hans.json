@@ -9961,7 +9961,7 @@
   "@coreStorageAgyCacheTitle": {
     "description": "存储页 Antigravity 组里运行缓存清理项的标题。"
   },
-  "coreStorageAgyCacheWhat": "Antigravity 运行期临时缓存（~/.gemini/antigravity-cli/cache、tmp、code_tracker、implicit、context_state）",
+  "coreStorageAgyCacheWhat": "Antigravity 运行期临时缓存（~/.gemini/antigravity-cli/cache、scratch、crashes）",
   "@coreStorageAgyCacheWhat": {
     "description": "存储页清理 Antigravity 运行缓存确认框的「删什么」。"
   },

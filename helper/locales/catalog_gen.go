@@ -281,8 +281,8 @@ func (msgs Messages) NoticeAutoCompactedFrom(tokens string) string {
 // NoticeTurnAbnormal says "本轮未正常结束（{subtype}）"
 // in the language the app shows.
 //
-// 对话里的出错提示：一轮出错结束，Claude Code
-// 没给原因，subtype 是 result 的 subtype 原样。
+// 对话里的出错提示：一轮出错结束，未给原因，subtype
+// 是 result 的 subtype 原样。
 func NoticeTurnAbnormal(subtype string) string {
 	return i18n.Say(func(l string) string { return In(l).NoticeTurnAbnormal(subtype) })
 }
@@ -290,10 +290,28 @@ func NoticeTurnAbnormal(subtype string) string {
 // NoticeTurnAbnormal says "本轮未正常结束（{subtype}）"
 // in the language of msgs.
 //
-// 对话里的出错提示：一轮出错结束，Claude Code
-// 没给原因，subtype 是 result 的 subtype 原样。
+// 对话里的出错提示：一轮出错结束，未给原因，subtype
+// 是 result 的 subtype 原样。
 func (msgs Messages) NoticeTurnAbnormal(subtype string) string {
 	return Catalog.Format(msgs.locale, "noticeTurnAbnormal", map[string]any{"subtype": subtype})
+}
+
+// NoticeTurnMaxTokens says "本轮输出已达长度上限，内容可能被截断"
+// in the language the app shows.
+//
+// 对话里的灰色提示：一轮输出因达到 max_tokens
+// 长度上限而结束，内容可能不完整。
+func NoticeTurnMaxTokens() string {
+	return i18n.Say(func(l string) string { return In(l).NoticeTurnMaxTokens() })
+}
+
+// NoticeTurnMaxTokens says "本轮输出已达长度上限，内容可能被截断"
+// in the language of msgs.
+//
+// 对话里的灰色提示：一轮输出因达到 max_tokens
+// 长度上限而结束，内容可能不完整。
+func (msgs Messages) NoticeTurnMaxTokens() string {
+	return Catalog.Format(msgs.locale, "noticeTurnMaxTokens", nil)
 }
 
 // NoticeModelFallback says "模型已从 {from} 降级为 {to}"
@@ -2746,7 +2764,7 @@ func (msgs Messages) ErrForkNoSession() string {
 	return Catalog.Format(msgs.locale, "errForkNoSession", nil)
 }
 
-// ErrForkHere says "无法从此处创建分支：未找到该项，或 Claude Code 无法识别下一轮消息"
+// ErrForkHere says "无法从此处创建分支：未找到该项，或当前引擎无法识别下一轮消息"
 // in the language the app shows.
 //
 // 出错应答：分支点不对。
@@ -2754,7 +2772,7 @@ func ErrForkHere() string {
 	return i18n.Say(func(l string) string { return In(l).ErrForkHere() })
 }
 
-// ErrForkHere says "无法从此处创建分支：未找到该项，或 Claude Code 无法识别下一轮消息"
+// ErrForkHere says "无法从此处创建分支：未找到该项，或当前引擎无法识别下一轮消息"
 // in the language of msgs.
 //
 // 出错应答：分支点不对。
@@ -6464,19 +6482,19 @@ func (msgs Messages) ErrHarnessLocked() string {
 	return Catalog.Format(msgs.locale, "errHarnessLocked", nil)
 }
 
-// ErrAgyNoRewind says "Antigravity 对话不支持编辑、撤回、还原代码或分支"
+// ErrAgyNoRewind says "当前对话不支持编辑、撤回、还原代码或分支"
 // in the language the app shows.
 //
-// 出错应答：对 agy 会话调用
+// 出错应答：对不支持的会话调用
 // conv.rewrite、conv.drop、conv.restore_code 或 conv.fork。
 func ErrAgyNoRewind() string {
 	return i18n.Say(func(l string) string { return In(l).ErrAgyNoRewind() })
 }
 
-// ErrAgyNoRewind says "Antigravity 对话不支持编辑、撤回、还原代码或分支"
+// ErrAgyNoRewind says "当前对话不支持编辑、撤回、还原代码或分支"
 // in the language of msgs.
 //
-// 出错应答：对 agy 会话调用
+// 出错应答：对不支持的会话调用
 // conv.rewrite、conv.drop、conv.restore_code 或 conv.fork。
 func (msgs Messages) ErrAgyNoRewind() string {
 	return Catalog.Format(msgs.locale, "errAgyNoRewind", nil)

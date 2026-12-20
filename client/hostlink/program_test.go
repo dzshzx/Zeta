@@ -628,3 +628,42 @@ func TestInstallCorruptPayloadFailsCleanly(t *testing.T) {
 		t.Fatalf("失败后 bin/ 不应残留文件：%v", entries)
 	}
 }
+
+func TestInstallLockIntegerSleepCapsAt60(t *testing.T) {
+	binDir := t.TempDir()
+	for _, name := range []string{"sh", "mkdir", "rmdir", "mktemp", "rm", "mv", "chmod", "gzip", "sha256sum", "ls", "tail", "cat", "ln", "readlink"} {
+		p, err := exec.LookPath(name)
+		if err != nil {
+			t.Fatalf("缺少基础工具 %s：%v", name, err)
+		}
+		if err := os.Symlink(p, filepath.Join(binDir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 模拟仅支持整数秒的 sleep：拒绝小数秒，对整数秒立即返回并计数。
+	countFile := filepath.Join(t.TempDir(), "sleep-count")
+	sleepShim := filepath.Join(binDir, "sleep")
+	shimBody := "#!/bin/sh\ncase \"$1\" in *.*) exit 1 ;; esac\nprintf 'x' >> " + Quote(countFile) + "\nexit 0\n"
+	if err := os.WriteFile(sleepShim, []byte(shimBody), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	home := t.TempDir()
+	lockDir := filepath.Join(home, ".cache", testName, "."+ZetaHelper+".lock.d")
+	if err := os.MkdirAll(lockDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	c := exec.Command("sh", "-c", installFixture.InstallCommand(testName, installBinary))
+	c.Env = []string{"HOME=" + home, "PATH=" + binDir}
+	c.Stdin = bytes.NewReader(packed(t, installBinary))
+	if err := c.Run(); err == nil {
+		t.Fatal("锁一直被占时应超时退出非 0")
+	}
+	raw, err := os.ReadFile(countFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(raw) != 59 {
+		t.Fatalf("整数秒 sleep 宿主机应最多等 59 次间隔后在第 60 次退出（上限 60 秒），实际 sleep 次数=%d", len(raw))
+	}
+}

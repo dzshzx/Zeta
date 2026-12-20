@@ -754,3 +754,31 @@ func TestSessionIDVectorsMatchUnifiedPattern(t *testing.T) {
 		}
 	}
 }
+
+func TestStrictInt64AndContextWindowsValidation(t *testing.T) {
+	for _, bad := range []any{
+		json.Number("1e20"),
+		json.Number("1e30"),
+		json.Number("-1e20"),
+		float64(1e20),
+		float64(1e30),
+		float64(-1e20),
+	} {
+		if got, err := strictInt64(bad); err == nil {
+			t.Errorf("strictInt64(%v) = %d, 期望溢出报错", bad, got)
+		}
+	}
+	if _, _, err := parseSchemaVersionField(map[string]any{"schema_version": json.Number("3000000000")}, "test"); err == nil {
+		t.Fatal("超出 int32 的 schema_version 应报错")
+	}
+	if _, _, err := parseSchemaVersionField(map[string]any{"schema_version": json.Number("-3000000000")}, "test"); err == nil {
+		t.Fatal("低于 math.MinInt32 的 schema_version 应报错")
+	}
+
+	dir := t.TempDir()
+	winPath := filepath.Join(dir, "context-windows.json")
+	writeTestFile(t, winPath, []byte(`{"schema_version":2,"windows":{"agy:gemini-4-neon":-1}}`))
+	if _, err := planContextWindows(winPath); err == nil {
+		t.Fatal("v2 context-windows.json 含负窗口值应 fail-closed 报错")
+	}
+}

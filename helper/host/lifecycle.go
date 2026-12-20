@@ -114,17 +114,39 @@ func (f LifecycleFrame) DropsPromptID() string {
 }
 
 // ParseLifecycleFrame 严格按 bridgeproto v2 解码单行总线输出并提取生命周期字段。
-// 拒绝一切非 v2 帧（含旧版 v8 stream-json）；高频 content_delta 帧直接跳过。
+// 拒绝一切非 v2 帧（含旧版 v8 stream-json）；高频 content_delta 帧零负载跳过。
+// 仅在需要载荷字段的帧类型上调用 DecodeLenient，若 payload 解码失败仍回退帧头保留生命周期转换。
 func ParseLifecycleFrame(line []byte) (LifecycleFrame, bool) {
 	trimmed := bytes.TrimSpace(line)
 	if len(trimmed) == 0 || trimmed[0] != '{' {
 		return LifecycleFrame{}, false
 	}
-	f, body, err := bridgeproto.DecodeLenient(trimmed)
-	if err != nil {
+	hdr, err := bridgeproto.ParseHeader(trimmed)
+	if err != nil || hdr.IsHighFrequencyDelta() {
 		return LifecycleFrame{}, false
 	}
-	return LifecycleFromFrame(f, body)
+	if lifecycleNeedsBody(hdr.Kind) {
+		f, body, derr := bridgeproto.DecodeLenient(trimmed)
+		if derr == nil {
+			return LifecycleFromFrame(f, body)
+		}
+	}
+	return LifecycleFromFrame(bridgeproto.Frame{Header: hdr}, nil)
+}
+
+func lifecycleNeedsBody(kind bridgeproto.FrameKind) bool {
+	switch kind {
+	case bridgeproto.KindSessionInit,
+		bridgeproto.KindStatusUpdate,
+		bridgeproto.KindTurnResult,
+		bridgeproto.KindConversationReset,
+		bridgeproto.KindBackgroundTasksChanged,
+		bridgeproto.KindToolCall,
+		bridgeproto.KindAssistantMessage,
+		bridgeproto.KindUserReplay:
+		return true
+	}
+	return false
 }
 
 // LifecycleFromFrame 从已解码的 bridgeproto v2 帧与载荷中提取生命周期字段，避免调用方重复解析 JSON。

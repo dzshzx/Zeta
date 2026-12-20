@@ -352,3 +352,64 @@ func TestBridgeIgnoresUnknownLaunchMode(t *testing.T) {
 		t.Fatalf("设给 ACP 的模式 = %v，应为 [plan]", got)
 	}
 }
+
+func TestControlSetModeAndModelFailClosedOnRPCError(t *testing.T) {
+	home := t.TempDir()
+	opts := RunOptions{Options: bridgekit.ParseFlags([]string{"--cwd", home})}
+	opts.Home = home
+	h := startInProcBridgeWithOpts(t, "", opts)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for m := range h.acpInCh {
+			switch m.Method {
+			case "session/new", "session/resume":
+				h.sendACP(map[string]any{
+					"jsonrpc": "2.0", "id": m.ID,
+					"result": map[string]any{
+						"sessionId": allowAllSID,
+						"configOptions": []any{
+							map[string]any{"id": "mode", "currentValue": "default"},
+							map[string]any{"id": "model", "currentValue": "gemini-4-neon"},
+						},
+					},
+				})
+			case "session/set_config_option":
+				h.sendACP(map[string]any{
+					"jsonrpc": "2.0", "id": m.ID,
+					"error": map[string]any{"code": -32000, "message": "config rejected"},
+				})
+			}
+		}
+	}()
+	t.Cleanup(func() {
+		h.close()
+		<-done
+	})
+
+	h.sendStdin(busControlReq("init-err", bridgeproto.ControlInitialize, nil))
+	_ = h.waitControlReply("init-err")
+
+	// set_permission_mode 失败时必须返回 error，且不得覆盖 userMode。
+	h.sendStdin(busControlReq("mode-err", bridgeproto.ControlSetPermissionMode, func(r *bridgeproto.ControlRequestBody) {
+		r.Mode = "acceptEdits"
+	}))
+	modeResp := h.waitControlReply("mode-err")
+	if modeResp["ok"] == true {
+		t.Fatalf("setConfigOption(mode) 失败时应回复错误，实际：%v", modeResp)
+	}
+	var gotMode string
+	h.b.RunOnLoop(func() { gotMode = h.b.userMode })
+	if gotMode == "acceptEdits" {
+		t.Fatalf("setConfigOption(mode) 失败时不得更新 b.userMode，实际：%q", gotMode)
+	}
+
+	// set_model 失败时必须返回 error。
+	h.sendStdin(busControlReq("model-err", bridgeproto.ControlSetModel, func(r *bridgeproto.ControlRequestBody) {
+		r.Model = "nonexistent-model"
+	}))
+	modelResp := h.waitControlReply("model-err")
+	if modelResp["ok"] == true {
+		t.Fatalf("setConfigOption(model) 失败时应回复错误，实际：%v", modelResp)
+	}
+}

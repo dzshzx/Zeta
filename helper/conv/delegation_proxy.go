@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -21,17 +22,31 @@ type delegatedDenialState struct {
 }
 
 type proxyApprovalEntry struct {
-	taskID        string
-	round         int
-	generation    int
-	parentSession string
-	childConv     *Conversation
-	origReqID     string
-	prompt        *prompt.Prompt
+	taskID         string
+	round          int
+	generation     int
+	parentSession  string
+	childConv      *Conversation
+	origReqID      string
+	prompt         *prompt.Prompt
+	allowAlwaysIDs map[string]bool
 }
 
 func makeProxyReqID(taskID string, round int, origReqID string) string {
 	return fmt.Sprintf("del:%s:r%d:%s", taskID, round, origReqID)
+}
+
+func collectAllowAlwaysOptionIDs(opts []bridgeproto.PermissionOption) map[string]bool {
+	var ids map[string]bool
+	for _, o := range opts {
+		if o.Kind == bridgeproto.PermissionAllowAlways && o.OptionID != "" {
+			if ids == nil {
+				ids = map[string]bool{}
+			}
+			ids[o.OptionID] = true
+		}
+	}
+	return ids
 }
 
 func clonePromptForProxy(src *prompt.Prompt, proxyReqID, taskID, harness, session, title string, round int) *prompt.Prompt {
@@ -50,6 +65,20 @@ func clonePromptForProxy(src *prompt.Prompt, proxyReqID, taskID, harness, sessio
 	cp.Suggestions = nil
 	cp.SuggestionLines = nil
 	cp.SuggestionMsgs = nil
+	if len(cp.Options) > 0 {
+		filtered := make([]bridgeproto.PermissionOption, 0, len(cp.Options))
+		for _, o := range cp.Options {
+			if o.Kind == bridgeproto.PermissionAllowAlways {
+				continue
+			}
+			filtered = append(filtered, o)
+		}
+		if len(filtered) == 0 {
+			cp.Options = nil
+		} else {
+			cp.Options = filtered
+		}
+	}
 	if cp.AgentLabel == "" {
 		cp.AgentLabel = cmp.Or(title, harness)
 	}
@@ -77,13 +106,14 @@ func (m *Manager) syncChildPromptsToParent(child *Conversation, taskID string, r
 		}
 		pid := makeProxyReqID(taskID, round, p.RequestID)
 		prepared[pid] = &proxyApprovalEntry{
-			taskID:        taskID,
-			round:         round,
-			generation:    generation,
-			parentSession: parentSession,
-			childConv:     child,
-			origReqID:     p.RequestID,
-			prompt:        clonePromptForProxy(p, pid, taskID, childHarness, childSession, childTitle, round),
+			taskID:         taskID,
+			round:          round,
+			generation:     generation,
+			parentSession:  parentSession,
+			childConv:      child,
+			origReqID:      p.RequestID,
+			prompt:         clonePromptForProxy(p, pid, taskID, childHarness, childSession, childTitle, round),
+			allowAlwaysIDs: collectAllowAlwaysOptionIDs(p.Options),
 		}
 	}
 
@@ -389,6 +419,26 @@ func (m *Manager) tryAnswerProxyPrompt(parentConv *Conversation, requestID strin
 	if err != nil {
 		return true, err
 	}
+	isReject := reply.Kind == prompt.ReplyDeny
+	if reply.Kind == prompt.ReplySelectOption || (reply.Kind == prompt.ReplyAllow && strings.TrimSpace(reply.OptionID) != "") {
+		optID := strings.TrimSpace(reply.OptionID)
+		if entry.allowAlwaysIDs[optID] {
+			return true, locales.Err("errDelegatedElevationDenied")
+		}
+		if reply.Kind == prompt.ReplySelectOption && entry.prompt != nil {
+			for _, o := range entry.prompt.Options {
+				if o.OptionID == optID {
+					switch o.Kind {
+					case bridgeproto.PermissionAllowAlways:
+						return true, locales.Err("errDelegatedElevationDenied")
+					case bridgeproto.PermissionRejectOnce, bridgeproto.PermissionRejectAlways:
+						isReject = true
+					}
+					break
+				}
+			}
+		}
+	}
 	var denialSeq uint64
 	_, callErr := entry.childConv.Call(func() (any, error) {
 		curRound, curGen := entry.childConv.currentDelegatedRound()
@@ -398,7 +448,7 @@ func (m *Manager) tryAnswerProxyPrompt(parentConv *Conversation, requestID strin
 		if err := entry.childConv.answer(entry.origReqID, reply); err != nil {
 			return nil, err
 		}
-		if reply.Kind == prompt.ReplyDeny {
+		if isReject {
 			if !entry.prompt.AsyncQuestion {
 				denialSeq = entry.childConv.markDelegatedDenial(entry.origReqID, entry.prompt.ToolUseID)
 			}
@@ -418,7 +468,7 @@ func (m *Manager) tryAnswerProxyPrompt(parentConv *Conversation, requestID strin
 	// 子会话受理成功后从父会话全部持有者（Android 与 Windows）撤卡
 	m.deleteProxyEntry(requestID, entry)
 	m.refreshParentDelegatedPrompts(entry.parentSession)
-	if reply.Kind == prompt.ReplyDeny && !entry.prompt.AsyncQuestion && denialSeq > 0 {
+	if isReject && !entry.prompt.AsyncQuestion && denialSeq > 0 {
 		toolName := cmp.Or(entry.prompt.ToolName, "tool")
 		reason := fmt.Sprintf("user denied delegated child tool request (%s)", toolName)
 		uiMsg := locales.M("delegatedToolDenied", "tool", toolName)

@@ -1054,9 +1054,26 @@ func TestDelegationReviewRegressions(t *testing.T) {
 	}, func(int, any) {})
 	defer m.Release()
 
-	cp := clonePromptForProxy(&prompt.Prompt{Kind: prompt.KindPermission, RequestID: "orig", IsPlan: true}, "del:t:r1:orig", "t", "agy", "s", "标题", 1)
+	cp := clonePromptForProxy(&prompt.Prompt{
+		Kind:      prompt.KindPermission,
+		RequestID: "orig",
+		IsPlan:    true,
+		Options: []bridgeproto.PermissionOption{
+			{OptionID: "o-once", Kind: bridgeproto.PermissionAllowOnce},
+			{OptionID: "o-always", Kind: bridgeproto.PermissionAllowAlways},
+			{OptionID: "o-rej", Kind: bridgeproto.PermissionRejectOnce},
+		},
+	}, "del:t:r1:orig", "t", "agy", "s", "标题", 1)
 	if cp.IsPlan {
 		t.Fatal("只读委派代理审批克隆体必须清除 IsPlan")
+	}
+	for _, o := range cp.Options {
+		if o.Kind == bridgeproto.PermissionAllowAlways {
+			t.Fatalf("只读委派代理审批克隆体必须过滤 allow_always 选项：%v", cp.Options)
+		}
+	}
+	if len(cp.Options) != 2 {
+		t.Fatalf("只读委派代理审批克隆体应保留 allow_once 与 reject_once，实际：%v", cp.Options)
 	}
 
 	const parentSid = "parent-reg-1"
@@ -1610,4 +1627,39 @@ func TestDelegationFailurePrecedenceAfterDenialProgressAndQuota(t *testing.T) {
 	if f := delegatedTaskFailure(legacyTask); f == nil || f.Kind != "quota" || f.Msg != nil || f.Text != "RESOURCE_EXHAUSTED: quota exceeded" {
 		t.Fatalf("旧盘同时存在 BlockedReason 与 quota Error 时不得掩盖额度错误，实际=%+v", f)
 	}
+
+	// 9. 动态多选项：拦截 allow_always 提权；reject_once/reject_always 计为拒绝并写入受阻原因
+	taskDyn, link9 := startTask("验证动态多选项只读防提权与拒绝记录")
+	link9.emit(host.Line{N: 1, Data: []byte(busOut("agy", bridgeproto.PermissionRequestBody{
+		RequestID:  "req-dyn-1",
+		ToolName:   "run_command",
+		ToolCallID: "tu-dyn-1",
+		Options: []bridgeproto.PermissionOption{
+			{OptionID: "opt-allow-once", Kind: bridgeproto.PermissionAllowOnce},
+			{OptionID: "opt-allow-always", Kind: bridgeproto.PermissionAllowAlways},
+			{OptionID: "opt-reject-once", Kind: bridgeproto.PermissionRejectOnce},
+		},
+	}))})
+	proxyDynID := waitDelegatedProxyID(t, m, parentSid, taskDyn.TaskID)
+	// 卡片本身已过滤 allow_always
+	for _, pp := range m.delegatedPromptsForParent(parentSid) {
+		if pp.RequestID == proxyDynID {
+			for _, o := range pp.Options {
+				if o.Kind == bridgeproto.PermissionAllowAlways {
+					t.Fatalf("代理审批卡不应暴露 allow_always：%v", pp.Options)
+				}
+			}
+		}
+	}
+	if handled, err := m.tryAnswerProxyPrompt(parentConv, proxyDynID, prompt.Reply{Kind: prompt.ReplySelectOption, OptionID: "opt-allow-always"}); !handled || err == nil {
+		t.Fatalf("只读委派必须拦截 ReplySelectOption allow_always: handled=%v err=%v", handled, err)
+	}
+	if handled, err := m.tryAnswerProxyPrompt(parentConv, proxyDynID, prompt.Reply{Kind: prompt.ReplySelectOption, OptionID: "opt-reject-once", Feedback: "禁止执行"}); !handled || err != nil {
+		t.Fatalf("ReplySelectOption reject_once 应成功回传并记拒绝: handled=%v err=%v", handled, err)
+	}
+	updatedDyn, ok := m.delegationsStore().Get(taskDyn.TaskID)
+	if !ok || !strings.Contains(updatedDyn.BlockedReason, "禁止执行") || updatedDyn.BlockedMsg == nil {
+		t.Fatalf("ReplySelectOption reject_once 应写入 BlockedReason/BlockedMsg，实际=%+v ok=%v", updatedDyn, ok)
+	}
+	link9.emit(host.Exit{Code: 1, Stderr: "stopped"})
 }
