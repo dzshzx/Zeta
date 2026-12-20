@@ -1,0 +1,1065 @@
+package bridgeproto
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+)
+
+// Body 由每一种强类型帧体实现，用于将 Header.Kind 与具体 Go 结构一一绑定。
+type Body interface {
+	FrameKind() FrameKind
+	DefaultDirection() Direction
+}
+
+// Frame 是总线上传输与落盘（out.jsonl）的完整 NDJSON 帧信封。
+type Frame struct {
+	Header
+	Payload json.RawMessage `json:"payload,omitempty"`
+}
+
+// UnknownBody 在宽松解码（DecodeLenient）遇到未知 FrameKind 时保留原始载荷。
+type UnknownBody struct {
+	Kind FrameKind
+	Raw  json.RawMessage
+}
+
+func (u UnknownBody) FrameKind() FrameKind        { return u.Kind }
+func (u UnknownBody) DefaultDirection() Direction { return "" }
+
+// ============================================================================
+// 入站帧体（host/conv -> bridge）
+// ============================================================================
+
+// UserPromptBody 是用户消息入站帧（含普通提问、图片、/clear、/compact、/review 与旁注）。
+type UserPromptBody struct {
+	CommandUUID string         `json:"command_uuid,omitempty"`
+	Blocks      []ContentBlock `json:"blocks"`
+	ShouldQuery *bool          `json:"should_query,omitempty"`
+	IsClear     bool           `json:"is_clear,omitempty"`
+	IsCompact   bool           `json:"is_compact,omitempty"`
+	IsReview    bool           `json:"is_review,omitempty"`
+}
+
+func (UserPromptBody) FrameKind() FrameKind        { return KindUserPrompt }
+func (UserPromptBody) DefaultDirection() Direction { return DirIn }
+
+// BashCommandBody 是本地 `!` 命令执行入站帧。
+type BashCommandBody struct {
+	CommandUUID string `json:"command_uuid"`
+	Command     string `json:"command"`
+	Cwd         string `json:"cwd,omitempty"`
+}
+
+func (BashCommandBody) FrameKind() FrameKind        { return KindBashCommand }
+func (BashCommandBody) DefaultDirection() Direction { return DirIn }
+
+// ControlRequestBody 是强类型控制请求入站帧。
+type ControlRequestBody struct {
+	RequestID       string                  `json:"request_id"`
+	Action          ControlAction           `json:"action"`
+	ConfigID        string                  `json:"config_id,omitempty"`
+	Value           string                  `json:"value,omitempty"`
+	Model           string                  `json:"model,omitempty"`
+	Mode            string                  `json:"mode,omitempty"`
+	NativeMode      string                  `json:"native_mode,omitempty"`
+	AllowAll        *bool                   `json:"allow_all,omitempty"`
+	EffortLevel     *string                 `json:"effort_level,omitempty"`
+	ServiceTier     *string                 `json:"service_tier,omitempty"`
+	AllowRules      []string                `json:"allow_rules,omitempty"`
+	DenyRules       []string                `json:"deny_rules,omitempty"`
+	RawSettings     json.RawMessage         `json:"raw_settings,omitempty"`
+	CancelQueued    bool                    `json:"cancel_queued,omitempty"`
+	CommandUUID     string                  `json:"command_uuid,omitempty"`
+	Title           string                  `json:"title,omitempty"`
+	TargetSessionID string                  `json:"target_session_id,omitempty"`
+	Description     string                  `json:"description,omitempty"`
+	Persist         bool                    `json:"persist,omitempty"`
+	TaskID          string                  `json:"task_id,omitempty"`
+	Subagent        *SubagentControlRequest `json:"subagent,omitempty"`
+}
+
+func (ControlRequestBody) FrameKind() FrameKind        { return KindControlRequest }
+func (ControlRequestBody) DefaultDirection() Direction { return DirIn }
+
+// PermissionResponseBody 是用户对动态多选项权限审批（能力 5）的应答入站帧。
+type PermissionResponseBody struct {
+	RequestID          string          `json:"request_id"`
+	Outcome            string          `json:"outcome"` // "selected" | "cancelled"
+	OptionID           string          `json:"option_id,omitempty"`
+	Behavior           string          `json:"behavior,omitempty"` // "allow" | "deny"
+	Scope              string          `json:"scope,omitempty"`    // "once" | "turn" | "session" | "always"
+	SetMode            string          `json:"set_mode,omitempty"`
+	UpdatedInput       json.RawMessage `json:"updated_input,omitempty"`
+	GrantedPermissions json.RawMessage `json:"granted_permissions,omitempty"`
+	Message            string          `json:"message,omitempty"`
+	Interrupt          bool            `json:"interrupt,omitempty"`
+}
+
+func (PermissionResponseBody) FrameKind() FrameKind        { return KindPermissionResponse }
+func (PermissionResponseBody) DefaultDirection() Direction { return DirIn }
+
+// ElicitationResponseBody 是用户对结构化 JSON-Schema 征询（能力 6）的应答入站帧。
+type ElicitationResponseBody struct {
+	RequestID string          `json:"request_id"`
+	Action    string          `json:"action"` // "accept" | "decline" | "cancel"
+	Content   json.RawMessage `json:"content,omitempty"`
+}
+
+func (ElicitationResponseBody) FrameKind() FrameKind        { return KindElicitationResponse }
+func (ElicitationResponseBody) DefaultDirection() Direction { return DirIn }
+
+// ============================================================================
+// 出站帧体（bridge -> host/conv）
+// ============================================================================
+
+// SessionInitBody 是会话/轮次初始化帧，携带动态 configOptions[]、模型列表、命令与模式状态。
+type SessionInitBody struct {
+	SessionID        string         `json:"session_id"`
+	Model            string         `json:"model,omitempty"`
+	Effort           string         `json:"effort,omitempty"`
+	Mode             ModeState      `json:"mode,omitempty"`
+	ConfigOptions    []ConfigOption `json:"config_options,omitempty"`
+	Models           []ModelOption  `json:"models,omitempty"`
+	Commands         []SlashCommand `json:"commands,omitempty"`
+	Capabilities     []string       `json:"capabilities,omitempty"`
+	TierName         string         `json:"tier_name,omitempty"`
+	ServiceTier      string         `json:"service_tier,omitempty"`
+	UserMessageUUIDs []string       `json:"user_message_uuids,omitempty"`
+	ContextNote      bool           `json:"context_note,omitempty"`
+}
+
+func (SessionInitBody) FrameKind() FrameKind        { return KindSessionInit }
+func (SessionInitBody) DefaultDirection() Direction { return DirOut }
+
+// ConfigOptionsUpdatedBody 是动态 configOptions[] 与模式映射变更通知（能力 1）。
+type ConfigOptionsUpdatedBody struct {
+	ConfigOptions []ConfigOption `json:"config_options"`
+	Mode          *ModeState     `json:"mode,omitempty"`
+	CurrentModel  string         `json:"current_model,omitempty"`
+	CurrentEffort string         `json:"current_effort,omitempty"`
+	Models        []ModelOption  `json:"models,omitempty"`
+}
+
+func (ConfigOptionsUpdatedBody) FrameKind() FrameKind        { return KindConfigOptionsUpdated }
+func (ConfigOptionsUpdatedBody) DefaultDirection() Direction { return DirOut }
+
+// StatusUpdateBody 是会话状态或权限模式更新帧。
+type StatusUpdateBody struct {
+	Status           string     `json:"status,omitempty"`
+	Mode             *ModeState `json:"mode,omitempty"`
+	CompactResult    string     `json:"compact_result,omitempty"`
+	CompactError     string     `json:"compact_error,omitempty"`
+	UserMessageUUIDs []string   `json:"user_message_uuids,omitempty"`
+}
+
+func (StatusUpdateBody) FrameKind() FrameKind        { return KindStatusUpdate }
+func (StatusUpdateBody) DefaultDirection() Direction { return DirOut }
+
+// CommandLifecycleBody 报告入站用户消息或本地命令的排队/开始/完成/撤回状态。
+type CommandLifecycleBody struct {
+	CommandUUID string `json:"command_uuid"`
+	State       string `json:"state"` // queued | started | completed | cancelled
+}
+
+func (CommandLifecycleBody) FrameKind() FrameKind        { return KindCommandLifecycle }
+func (CommandLifecycleBody) DefaultDirection() Direction { return DirOut }
+
+// TurnBoundBody 绑定用户消息 UUID 到后端原生轮次号（Codex turnId）。
+type TurnBoundBody struct {
+	TurnID      string `json:"turn_id"`
+	CommandUUID string `json:"command_uuid,omitempty"`
+}
+
+func (TurnBoundBody) FrameKind() FrameKind        { return KindTurnBound }
+func (TurnBoundBody) DefaultDirection() Direction { return DirOut }
+
+// MessageStartBody 标志一个助手消息分片开始。
+type MessageStartBody struct {
+	MessageID string `json:"message_id"`
+	Model     string `json:"model,omitempty"`
+	Role      string `json:"role,omitempty"`
+}
+
+func (MessageStartBody) FrameKind() FrameKind        { return KindMessageStart }
+func (MessageStartBody) DefaultDirection() Direction { return DirOut }
+
+// ContentDeltaBody 是流式正文或思考增量帧（高频帧）。
+type ContentDeltaBody struct {
+	MessageID  string `json:"message_id,omitempty"`
+	BlockIndex int    `json:"block_index"`
+	BlockKind  string `json:"block_kind"` // "text" | "thinking"
+	Delta      string `json:"delta"`
+	Signature  string `json:"signature,omitempty"`
+	Fold       bool   `json:"fold,omitempty"`
+}
+
+func (ContentDeltaBody) FrameKind() FrameKind        { return KindContentDelta }
+func (ContentDeltaBody) DefaultDirection() Direction { return DirOut }
+
+// ContentBlockStopBody 标志单个流式正文/思考块闭合。
+type ContentBlockStopBody struct {
+	MessageID  string `json:"message_id,omitempty"`
+	BlockIndex int    `json:"block_index"`
+	BlockKind  string `json:"block_kind"` // "text" | "thinking"
+	Text       string `json:"text,omitempty"`
+	Signature  string `json:"signature,omitempty"`
+	Fold       bool   `json:"fold,omitempty"`
+}
+
+func (ContentBlockStopBody) FrameKind() FrameKind        { return KindContentBlockStop }
+func (ContentBlockStopBody) DefaultDirection() Direction { return DirOut }
+
+// AssistantMessageBody 是汇总后的助手消息帧。
+type AssistantMessageBody struct {
+	MessageID  string         `json:"message_id,omitempty"`
+	Model      string         `json:"model,omitempty"`
+	Blocks     []ContentBlock `json:"blocks,omitempty"`
+	Usage      *TokenUsage    `json:"usage,omitempty"`
+	StopReason string         `json:"stop_reason,omitempty"`
+	Aborted    bool           `json:"aborted,omitempty"`
+}
+
+func (AssistantMessageBody) FrameKind() FrameKind        { return KindAssistantMessage }
+func (AssistantMessageBody) DefaultDirection() Direction { return DirOut }
+
+// UserReplayBody 是回放类用户消息帧（如本地 `!` 命令输入输出回放）。
+type UserReplayBody struct {
+	Content  string         `json:"content,omitempty"`
+	Blocks   []ContentBlock `json:"blocks,omitempty"`
+	IsReplay bool           `json:"is_replay,omitempty"`
+}
+
+func (UserReplayBody) FrameKind() FrameKind        { return KindUserReplay }
+func (UserReplayBody) DefaultDirection() Direction { return DirOut }
+
+// ToolCallBody 是工具调用开始帧（能力 3）。
+type ToolCallBody struct {
+	ToolCallID string              `json:"tool_call_id"`
+	Name       string              `json:"name"`
+	Title      string              `json:"title,omitempty"`
+	Kind       string              `json:"kind,omitempty"`
+	Status     ToolStatus          `json:"status,omitempty"`
+	RawInput   json.RawMessage     `json:"raw_input,omitempty"`
+	Locations  []ToolLocation      `json:"locations,omitempty"`
+	Content    []ToolContentBlock  `json:"content,omitempty"`
+	Diffs      []ToolDiff          `json:"diffs,omitempty"`
+	Terminals  []ToolTerminalBlock `json:"terminals,omitempty"`
+	Meta       json.RawMessage     `json:"meta,omitempty"`
+}
+
+func (ToolCallBody) FrameKind() FrameKind        { return KindToolCall }
+func (ToolCallBody) DefaultDirection() Direction { return DirOut }
+
+// ToolUpdateBody 是工具执行中的实时增量更新帧（能力 3：in_progress、terminal、完整 locations[]、多份 diff）。
+type ToolUpdateBody struct {
+	ToolCallID       string              `json:"tool_call_id"`
+	Name             string              `json:"name,omitempty"`
+	Title            string              `json:"title,omitempty"`
+	Kind             string              `json:"kind,omitempty"`
+	Status           ToolStatus          `json:"status"`
+	RawInput         json.RawMessage     `json:"raw_input,omitempty"`
+	RawOutput        json.RawMessage     `json:"raw_output,omitempty"`
+	Locations        []ToolLocation      `json:"locations,omitempty"`
+	Content          []ToolContentBlock  `json:"content,omitempty"`
+	Diffs            []ToolDiff          `json:"diffs,omitempty"`
+	Terminals        []ToolTerminalBlock `json:"terminals,omitempty"`
+	SubagentID       string              `json:"subagent_id,omitempty"`
+	BackgroundTaskID string              `json:"background_task_id,omitempty"`
+	Meta             json.RawMessage     `json:"meta,omitempty"`
+}
+
+func (ToolUpdateBody) FrameKind() FrameKind        { return KindToolUpdate }
+func (ToolUpdateBody) DefaultDirection() Direction { return DirOut }
+
+// ToolResultBody 是工具调用终态结果帧（能力 3：完整保留多份 diff、terminal 退出状态、locations[]、图文结果与子代理/后台任务关联）。
+type ToolResultBody struct {
+	ToolCallID       string              `json:"tool_call_id"`
+	Name             string              `json:"name,omitempty"`
+	Title            string              `json:"title,omitempty"`
+	Kind             string              `json:"kind,omitempty"`
+	Status           ToolStatus          `json:"status"` // completed | failed | cancelled
+	IsError          bool                `json:"is_error,omitempty"`
+	ExitCode         *int                `json:"exit_code,omitempty"`
+	Text             string              `json:"text,omitempty"`
+	RawOutput        json.RawMessage     `json:"raw_output,omitempty"`
+	Locations        []ToolLocation      `json:"locations,omitempty"`
+	Content          []ToolContentBlock  `json:"content,omitempty"`
+	Diffs            []ToolDiff          `json:"diffs,omitempty"`
+	Terminals        []ToolTerminalBlock `json:"terminals,omitempty"`
+	SubagentID       string              `json:"subagent_id,omitempty"`
+	BackgroundTaskID string              `json:"background_task_id,omitempty"`
+	Meta             json.RawMessage     `json:"meta,omitempty"`
+}
+
+func (ToolResultBody) FrameKind() FrameKind        { return KindToolResult }
+func (ToolResultBody) DefaultDirection() Direction { return DirOut }
+
+// PlanUpdateBody 是计划清单更新帧（能力 4：保留 priority 与完整 6 态；非 nil 空切片表示显式清空）。
+type PlanUpdateBody struct {
+	Explanation string      `json:"explanation,omitempty"`
+	Entries     []PlanEntry `json:"entries"`
+}
+
+func (PlanUpdateBody) FrameKind() FrameKind        { return KindPlanUpdate }
+func (PlanUpdateBody) DefaultDirection() Direction { return DirOut }
+
+// UsageUpdateBody 是实时用量与上下文占用更新帧（能力 2：独立 ThoughtTokens；同时兼容 Codex last/total/serviceTier）。
+type UsageUpdateBody struct {
+	ContextUsed   int64       `json:"context_used,omitempty"`
+	ContextWindow int64       `json:"context_window,omitempty"`
+	TurnUsage     *TokenUsage `json:"turn_usage,omitempty"`
+	LastUsage     *TokenUsage `json:"last_usage,omitempty"`
+	TotalUsage    *TokenUsage `json:"total_usage,omitempty"`
+	Model         string      `json:"model,omitempty"`
+	ServiceTier   string      `json:"service_tier,omitempty"`
+	Timing        *StepTiming `json:"timing,omitempty"`
+}
+
+func (UsageUpdateBody) FrameKind() FrameKind        { return KindUsageUpdate }
+func (UsageUpdateBody) DefaultDirection() Direction { return DirOut }
+
+// TurnResultBody 是轮次结算帧（能力 2：独立 ThoughtTokens + 原生 stop_reason 透传）。
+type TurnResultBody struct {
+	Outcome          string                     `json:"outcome"`
+	StopReason       string                     `json:"stop_reason,omitempty"`
+	IsError          bool                       `json:"is_error,omitempty"`
+	ErrorMessage     string                     `json:"error_message,omitempty"`
+	Errors           []string                   `json:"errors,omitempty"`
+	DurationMs       int64                      `json:"duration_ms,omitempty"`
+	NumTurns         int                        `json:"num_turns,omitempty"`
+	Usage            *TokenUsage                `json:"usage,omitempty"`
+	ModelUsage       map[string]ModelUsageEntry `json:"model_usage,omitempty"`
+	Timing           *StepTiming                `json:"timing,omitempty"`
+	ForkMessageID    string                     `json:"fork_message_id,omitempty"`
+	LocalCommand     string                     `json:"local_command,omitempty"`
+	UserMessageUUIDs []string                   `json:"user_message_uuids,omitempty"`
+	ContextNote      bool                       `json:"context_note,omitempty"`
+}
+
+func (TurnResultBody) FrameKind() FrameKind        { return KindTurnResult }
+func (TurnResultBody) DefaultDirection() Direction { return DirOut }
+
+// PermissionRequestBody 是动态多选项权限审批请求帧（能力 5）。
+type PermissionRequestBody struct {
+	RequestID      string             `json:"request_id"`
+	ToolCallID     string             `json:"tool_call_id,omitempty"`
+	ToolName       string             `json:"tool_name"`
+	Title          string             `json:"title,omitempty"`
+	Kind           string             `json:"kind,omitempty"`
+	Input          json.RawMessage    `json:"input,omitempty"`
+	Locations      []ToolLocation     `json:"locations,omitempty"`
+	DecisionReason string             `json:"decision_reason,omitempty"`
+	AgentID        string             `json:"agent_id,omitempty"`
+	AgentLabel     string             `json:"agent_label,omitempty"`
+	NoClarify      bool               `json:"no_clarify,omitempty"`
+	Options        []PermissionOption `json:"options,omitempty"`
+	RequestedPerms json.RawMessage    `json:"requested_perms,omitempty"`
+	Meta           json.RawMessage    `json:"meta,omitempty"`
+}
+
+func (PermissionRequestBody) FrameKind() FrameKind        { return KindPermissionRequest }
+func (PermissionRequestBody) DefaultDirection() Direction { return DirOut }
+
+// ElicitationRequestBody 是结构化 JSON-Schema 表单或 URL 征询请求帧（能力 6）。
+type ElicitationRequestBody struct {
+	RequestID       string          `json:"request_id"`
+	ServerName      string          `json:"server_name,omitempty"`
+	Message         string          `json:"message,omitempty"`
+	Mode            string          `json:"mode,omitempty"` // "form" | "url"
+	URL             string          `json:"url,omitempty"`
+	RequestedSchema json.RawMessage `json:"requested_schema,omitempty"`
+	AgentID         string          `json:"agent_id,omitempty"`
+	AgentLabel      string          `json:"agent_label,omitempty"`
+	ApprovalKind    string          `json:"approval_kind,omitempty"`
+	ToolName        string          `json:"tool_name,omitempty"`
+	Meta            json.RawMessage `json:"meta,omitempty"`
+}
+
+func (ElicitationRequestBody) FrameKind() FrameKind        { return KindElicitationRequest }
+func (ElicitationRequestBody) DefaultDirection() Direction { return DirOut }
+
+// ElicitationCompleteBody 标志指定 elicitation 请求已完成。
+type ElicitationCompleteBody struct {
+	RequestID  string `json:"request_id"`
+	ServerName string `json:"server_name,omitempty"`
+}
+
+func (ElicitationCompleteBody) FrameKind() FrameKind        { return KindElicitationComplete }
+func (ElicitationCompleteBody) DefaultDirection() Direction { return DirOut }
+
+// PromptCancelBody 撤回挂起的权限或征询请求。
+type PromptCancelBody struct {
+	RequestID string `json:"request_id"`
+	Reason    string `json:"reason,omitempty"`
+	AgentID   string `json:"agent_id,omitempty"`
+}
+
+func (PromptCancelBody) FrameKind() FrameKind        { return KindPromptCancel }
+func (PromptCancelBody) DefaultDirection() Direction { return DirOut }
+
+// ControlResponseBody 是对入站 ControlRequestBody 的响应帧。
+type ControlResponseBody struct {
+	RequestID      string            `json:"request_id"`
+	OK             bool              `json:"ok"`
+	Error          string            `json:"error,omitempty"`
+	ErrorCode      string            `json:"error_code,omitempty"`
+	PendingPrompts []json.RawMessage `json:"pending_prompts,omitempty"`
+	Result         json.RawMessage   `json:"result,omitempty"`
+}
+
+func (ControlResponseBody) FrameKind() FrameKind        { return KindControlResponse }
+func (ControlResponseBody) DefaultDirection() Direction { return DirOut }
+
+// 强类型控制响应 Result 结构（配合 ControlResponseBody.Result 使用）。
+
+// InitializeResult 是 initialize 控制请求的响应载荷。
+type InitializeResult struct {
+	SessionID     string         `json:"session_id,omitempty"`
+	CurrentModel  string         `json:"current_model,omitempty"`
+	CurrentEffort string         `json:"current_effort,omitempty"`
+	Mode          ModeState      `json:"mode,omitempty"`
+	ConfigOptions []ConfigOption `json:"config_options,omitempty"`
+	Models        []ModelOption  `json:"models,omitempty"`
+	Commands      []SlashCommand `json:"commands,omitempty"`
+	Capabilities  []string       `json:"capabilities,omitempty"`
+	TierName      string         `json:"tier_name,omitempty"`
+	ServiceTier   string         `json:"service_tier,omitempty"`
+}
+
+// ContextUsageResult 是 get_context_usage 控制请求的响应载荷。
+type ContextUsageResult struct {
+	Model                string `json:"model,omitempty"`
+	TotalTokens          int64  `json:"total_tokens,omitempty"`
+	MaxTokens            int64  `json:"max_tokens,omitempty"`
+	AutoCompactThreshold int64  `json:"auto_compact_threshold,omitempty"`
+	IsAutoCompactEnabled bool   `json:"is_auto_compact_enabled,omitempty"`
+}
+
+// SettingsResult 是 get_settings 控制请求的响应载荷。
+type SettingsResult struct {
+	Model       string `json:"model,omitempty"`
+	Effort      string `json:"effort,omitempty"`
+	ServiceTier string `json:"service_tier,omitempty"`
+}
+
+// TaskOutputResult 是 get_task_output 控制请求的响应载荷。
+type TaskOutputResult struct {
+	Output     string `json:"output"`
+	TotalBytes int64  `json:"total_bytes"`
+	Truncated  bool   `json:"truncated,omitempty"`
+}
+
+// SessionTitleResult 是 generate_session_title 控制请求的响应载荷。
+type SessionTitleResult struct {
+	Title string `json:"title"`
+}
+
+// TaskStartedBody 报告子代理或后台任务启动（能力 7）。
+type TaskStartedBody struct {
+	TaskID         string   `json:"task_id"`
+	ToolUseID      string   `json:"tool_use_id,omitempty"`
+	TaskType       TaskType `json:"task_type"`
+	Description    string   `json:"description,omitempty"`
+	SubagentType   string   `json:"subagent_type,omitempty"`
+	IsBackgrounded bool     `json:"is_backgrounded,omitempty"`
+	StartedAtMs    int64    `json:"started_at_ms,omitempty"`
+}
+
+func (TaskStartedBody) FrameKind() FrameKind        { return KindTaskStarted }
+func (TaskStartedBody) DefaultDirection() Direction { return DirOut }
+
+// TaskProgressBody 报告子代理或后台任务的实时进展（能力 7）。
+type TaskProgressBody struct {
+	TaskID      string `json:"task_id"`
+	Description string `json:"description,omitempty"`
+	Progress    string `json:"progress,omitempty"`
+	ToolUses    int    `json:"tool_uses,omitempty"`
+	Status      string `json:"status,omitempty"`
+}
+
+func (TaskProgressBody) FrameKind() FrameKind        { return KindTaskProgress }
+func (TaskProgressBody) DefaultDirection() Direction { return DirOut }
+
+// TaskCompletedBody 报告子代理或后台任务终态（能力 7）。
+type TaskCompletedBody struct {
+	TaskID    string `json:"task_id"`
+	Status    string `json:"status"` // completed | failed | stopped | killed
+	Summary   string `json:"summary,omitempty"`
+	ExitCode  *int   `json:"exit_code,omitempty"`
+	EndTimeMs int64  `json:"end_time_ms,omitempty"`
+}
+
+func (TaskCompletedBody) FrameKind() FrameKind        { return KindTaskCompleted }
+func (TaskCompletedBody) DefaultDirection() Direction { return DirOut }
+
+// BackgroundTasksChangedBody 报告当前仍在运行的后台任务完整快照（能力 7）。
+type BackgroundTasksChangedBody struct {
+	Tasks []BackgroundTaskSummary `json:"tasks"`
+}
+
+func (BackgroundTasksChangedBody) FrameKind() FrameKind        { return KindBackgroundTasksChanged }
+func (BackgroundTasksChangedBody) DefaultDirection() Direction { return DirOut }
+
+// ConversationResetBody 标志 /clear 切换到新会话。
+type ConversationResetBody struct {
+	NewSessionID      string `json:"new_session_id"`
+	PreviousSessionID string `json:"previous_session_id,omitempty"`
+}
+
+func (ConversationResetBody) FrameKind() FrameKind        { return KindConversationReset }
+func (ConversationResetBody) DefaultDirection() Direction { return DirOut }
+
+// SessionTitleChangedBody 报告会话标题变更。
+type SessionTitleChangedBody struct {
+	Title string `json:"title"`
+}
+
+func (SessionTitleChangedBody) FrameKind() FrameKind        { return KindSessionTitleChanged }
+func (SessionTitleChangedBody) DefaultDirection() Direction { return DirOut }
+
+// CommandsUpdatedBody 报告可用斜杠命令或技能清单刷新。
+type CommandsUpdatedBody struct {
+	Commands []SlashCommand `json:"commands"`
+}
+
+func (CommandsUpdatedBody) FrameKind() FrameKind        { return KindCommandsUpdated }
+func (CommandsUpdatedBody) DefaultDirection() Direction { return DirOut }
+
+// CompactBoundaryBody 标志上下文压缩边界。
+type CompactBoundaryBody struct {
+	Trigger    string `json:"trigger,omitempty"`
+	PreTokens  int64  `json:"pre_tokens,omitempty"`
+	PostTokens int64  `json:"post_tokens,omitempty"`
+	Anchor     string `json:"anchor,omitempty"`
+	HasSummary bool   `json:"has_summary,omitempty"`
+}
+
+func (CompactBoundaryBody) FrameKind() FrameKind        { return KindCompactBoundary }
+func (CompactBoundaryBody) DefaultDirection() Direction { return DirOut }
+
+// NoticeBody 承载非致命告警、重试、模型回退、API 错误、权限拒绝、写盘丢失等系统提示。
+type NoticeBody struct {
+	Level         string   `json:"level,omitempty"` // "info" | "warning" | "error"
+	Subtype       string   `json:"subtype"`         // "notice" | "api_retry" | "model_fallback" | "api_error" | "permission_denied" | "instruction_size_warning" | "session_writes_lost"
+	Message       string   `json:"message,omitempty"`
+	Attempt       int      `json:"attempt,omitempty"`
+	OriginalModel string   `json:"original_model,omitempty"`
+	FallbackModel string   `json:"fallback_model,omitempty"`
+	Trigger       string   `json:"trigger,omitempty"`
+	ToolName      string   `json:"tool_name,omitempty"`
+	DenialReason  string   `json:"denial_reason,omitempty"`
+	ReasonCode    string   `json:"reason_code,omitempty"`
+	FilePath      string   `json:"file_path,omitempty"`
+	Size          int      `json:"size,omitempty"`
+	Limit         int      `json:"limit,omitempty"`
+	ErrorCode     string   `json:"error_code,omitempty"`
+	Lost          []string `json:"lost,omitempty"`
+	IsNetworkDown bool     `json:"is_network_down,omitempty"`
+	IsSSLError    bool     `json:"is_ssl_error,omitempty"`
+	ResetsAt      string   `json:"resets_at,omitempty"`
+}
+
+func (NoticeBody) FrameKind() FrameKind        { return KindNotice }
+func (NoticeBody) DefaultDirection() Direction { return DirOut }
+
+// RateLimitBody 承载订阅额度/限流实时事件（如 Codex account/rateLimits/updated）。
+type RateLimitBody struct {
+	Info json.RawMessage `json:"info"`
+}
+
+func (RateLimitBody) FrameKind() FrameKind        { return KindRateLimit }
+func (RateLimitBody) DefaultDirection() Direction { return DirOut }
+
+// ============================================================================
+// 帧构造、校验、编码与解码
+// ============================================================================
+
+// NewFrame 使用给定帧头与强类型帧体构造 Frame，自动填充 bus_protocol=2、kind、默认方向以及
+// 供 host.Tracker 直接读取的帧头摘要字段。
+func NewFrame(hdr Header, body Body) (Frame, error) {
+	if body == nil {
+		return Frame{}, ErrNilBody
+	}
+	if hdr.BusProtocol == 0 {
+		hdr.BusProtocol = ProtocolVersion
+	}
+	if hdr.Kind == "" {
+		hdr.Kind = body.FrameKind()
+	} else if hdr.Kind != body.FrameKind() {
+		return Frame{}, fmt.Errorf("%w: header=%q body=%q", ErrKindMismatch, hdr.Kind, body.FrameKind())
+	}
+	if hdr.Direction == "" {
+		hdr.Direction = body.DefaultDirection()
+	}
+	if err := hdr.Validate(); err != nil {
+		return Frame{}, err
+	}
+	syncHeaderFromBody(&hdr, body)
+
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return Frame{}, fmt.Errorf("%w: %v", ErrInvalidPayload, err)
+	}
+	return Frame{Header: hdr, Payload: payload}, nil
+}
+
+// EncodeFrame 构造并序列化单行紧凑 NDJSON 字节（不含末尾换行）。
+func EncodeFrame(hdr Header, body Body) ([]byte, error) {
+	f, err := NewFrame(hdr, body)
+	if err != nil {
+		return nil, err
+	}
+	return MarshalFrame(f)
+}
+
+// MarshalFrame 校验帧头并将 Frame 编码为紧凑单行 JSON（不转义 HTML 字符，不含末尾换行）。
+func MarshalFrame(f Frame) ([]byte, error) {
+	if err := f.Header.Validate(); err != nil {
+		return nil, err
+	}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(f); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidJSON, err)
+	}
+	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
+}
+
+// ParseHeader 仅解析单行 NDJSON 的顶层帧头并校验 bus_protocol 与显式 harness，
+// 不解码 Payload，供 host.Tracker 与流式路由高速观测。
+func ParseHeader(line []byte) (Header, error) {
+	trimmed := bytes.TrimSpace(line)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return Header{}, ErrInvalidJSON
+	}
+	var hdr Header
+	if err := json.Unmarshal(trimmed, &hdr); err != nil {
+		return Header{}, fmt.Errorf("%w: %v", ErrInvalidJSON, err)
+	}
+	if err := hdr.Validate(); err != nil {
+		return Header{}, err
+	}
+	return hdr, nil
+}
+
+// Decode 严格解码单行 NDJSON 帧为 Frame 与对应的强类型 Body。
+// 遇到未登记的 Kind 时返回 (frame, nil, *UnknownKindError)，调用方可通过 errors.Is(err, ErrUnknownFrameKind) 识别。
+func Decode(line []byte) (Frame, Body, error) {
+	trimmed := bytes.TrimSpace(line)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return Frame{}, nil, ErrInvalidJSON
+	}
+	var f Frame
+	if err := json.Unmarshal(trimmed, &f); err != nil {
+		return Frame{}, nil, fmt.Errorf("%w: %v", ErrInvalidJSON, err)
+	}
+	if err := f.Header.Validate(); err != nil {
+		return Frame{}, nil, err
+	}
+	body, err := decodeBody(f.Kind, f.Payload)
+	if err != nil {
+		return f, nil, err
+	}
+	return f, body, nil
+}
+
+// DecodeLenient 解码单行 NDJSON 帧；遇到未知 FrameKind 时不报错，而是返回 UnknownBody 以支持前向兼容跳过。
+// 帧头非法（错误 JSON、错误 bus_protocol、缺失/非法 harness、缺失 kind）或已知帧的 Payload 损坏仍返回错误。
+func DecodeLenient(line []byte) (Frame, Body, error) {
+	f, body, err := Decode(line)
+	if err != nil {
+		var unk *UnknownKindError
+		if errorsAsUnknownKind(err, &unk) {
+			return f, UnknownBody{Kind: unk.Kind, Raw: append(json.RawMessage(nil), f.Payload...)}, nil
+		}
+		return Frame{}, nil, err
+	}
+	return f, body, nil
+}
+
+func errorsAsUnknownKind(err error, target **UnknownKindError) bool {
+	if u, ok := err.(*UnknownKindError); ok {
+		*target = u
+		return true
+	}
+	return false
+}
+
+// MarshalControlResult 将强类型控制响应载荷编码为 json.RawMessage。
+func MarshalControlResult(v any) (json.RawMessage, error) {
+	if v == nil {
+		return nil, nil
+	}
+	data, err := json.Marshal(v)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidPayload, err)
+	}
+	return data, nil
+}
+
+// DecodeControlResult 将 ControlResponseBody.Result 解码到目标强类型结构中。
+func DecodeControlResult(resp ControlResponseBody, dst any) error {
+	if len(resp.Result) == 0 {
+		return fmt.Errorf("%w: empty control result", ErrInvalidPayload)
+	}
+	if err := json.Unmarshal(resp.Result, dst); err != nil {
+		return fmt.Errorf("%w: %v", ErrInvalidPayload, err)
+	}
+	return nil
+}
+
+func syncHeaderFromBody(hdr *Header, body Body) {
+	switch b := body.(type) {
+	case UserPromptBody:
+		if hdr.CommandUUID == "" {
+			hdr.CommandUUID = b.CommandUUID
+		}
+		if b.ShouldQuery != nil && !*b.ShouldQuery {
+			hdr.ContextNote = true
+		}
+	case *UserPromptBody:
+		if b != nil {
+			syncHeaderFromBody(hdr, *b)
+		}
+	case BashCommandBody:
+		if hdr.CommandUUID == "" {
+			hdr.CommandUUID = b.CommandUUID
+		}
+	case *BashCommandBody:
+		if b != nil {
+			syncHeaderFromBody(hdr, *b)
+		}
+	case ControlRequestBody:
+		if hdr.RequestID == "" {
+			hdr.RequestID = b.RequestID
+		}
+		if hdr.TaskID == "" {
+			hdr.TaskID = b.TaskID
+		}
+		if hdr.CommandUUID == "" {
+			hdr.CommandUUID = b.CommandUUID
+		}
+	case *ControlRequestBody:
+		if b != nil {
+			syncHeaderFromBody(hdr, *b)
+		}
+	case PermissionResponseBody:
+		if hdr.RequestID == "" {
+			hdr.RequestID = b.RequestID
+		}
+	case *PermissionResponseBody:
+		if b != nil {
+			syncHeaderFromBody(hdr, *b)
+		}
+	case ElicitationResponseBody:
+		if hdr.RequestID == "" {
+			hdr.RequestID = b.RequestID
+		}
+	case *ElicitationResponseBody:
+		if b != nil {
+			syncHeaderFromBody(hdr, *b)
+		}
+	case SessionInitBody:
+		if hdr.SessionID == "" {
+			hdr.SessionID = b.SessionID
+		}
+		if hdr.Mode == "" {
+			hdr.Mode = pickModeLabel(b.Mode)
+		}
+		if b.ContextNote {
+			hdr.ContextNote = true
+		}
+	case *SessionInitBody:
+		if b != nil {
+			syncHeaderFromBody(hdr, *b)
+		}
+	case ConfigOptionsUpdatedBody:
+		if hdr.Mode == "" && b.Mode != nil {
+			hdr.Mode = pickModeLabel(*b.Mode)
+		}
+	case *ConfigOptionsUpdatedBody:
+		if b != nil {
+			syncHeaderFromBody(hdr, *b)
+		}
+	case StatusUpdateBody:
+		if hdr.LifecycleState == "" {
+			hdr.LifecycleState = b.Status
+		}
+		if hdr.Mode == "" && b.Mode != nil {
+			hdr.Mode = pickModeLabel(*b.Mode)
+		}
+	case *StatusUpdateBody:
+		if b != nil {
+			syncHeaderFromBody(hdr, *b)
+		}
+	case CommandLifecycleBody:
+		if hdr.CommandUUID == "" {
+			hdr.CommandUUID = b.CommandUUID
+		}
+		if hdr.LifecycleState == "" {
+			hdr.LifecycleState = b.State
+		}
+	case *CommandLifecycleBody:
+		if b != nil {
+			syncHeaderFromBody(hdr, *b)
+		}
+	case TurnBoundBody:
+		if hdr.TurnID == "" {
+			hdr.TurnID = b.TurnID
+		}
+		if hdr.CommandUUID == "" {
+			hdr.CommandUUID = b.CommandUUID
+		}
+	case *TurnBoundBody:
+		if b != nil {
+			syncHeaderFromBody(hdr, *b)
+		}
+	case ToolCallBody:
+		if hdr.ToolCallID == "" {
+			hdr.ToolCallID = b.ToolCallID
+		}
+	case *ToolCallBody:
+		if b != nil {
+			syncHeaderFromBody(hdr, *b)
+		}
+	case ToolUpdateBody:
+		if hdr.ToolCallID == "" {
+			hdr.ToolCallID = b.ToolCallID
+		}
+		if hdr.TaskID == "" {
+			hdr.TaskID = b.BackgroundTaskID
+		}
+	case *ToolUpdateBody:
+		if b != nil {
+			syncHeaderFromBody(hdr, *b)
+		}
+	case ToolResultBody:
+		if hdr.ToolCallID == "" {
+			hdr.ToolCallID = b.ToolCallID
+		}
+		if hdr.TaskID == "" {
+			hdr.TaskID = b.BackgroundTaskID
+		}
+	case *ToolResultBody:
+		if b != nil {
+			syncHeaderFromBody(hdr, *b)
+		}
+	case TurnResultBody:
+		if b.ContextNote {
+			hdr.ContextNote = true
+		}
+		if hdr.LifecycleState == "" {
+			hdr.LifecycleState = b.Outcome
+		}
+	case *TurnResultBody:
+		if b != nil {
+			syncHeaderFromBody(hdr, *b)
+		}
+	case PermissionRequestBody:
+		if hdr.RequestID == "" {
+			hdr.RequestID = b.RequestID
+		}
+		if hdr.ToolCallID == "" {
+			hdr.ToolCallID = b.ToolCallID
+		}
+		if hdr.PromptAgentID == "" {
+			hdr.PromptAgentID = b.AgentID
+		}
+	case *PermissionRequestBody:
+		if b != nil {
+			syncHeaderFromBody(hdr, *b)
+		}
+	case ElicitationRequestBody:
+		if hdr.RequestID == "" {
+			hdr.RequestID = b.RequestID
+		}
+		if hdr.MCPServer == "" {
+			hdr.MCPServer = b.ServerName
+		}
+		if hdr.PromptAgentID == "" {
+			hdr.PromptAgentID = b.AgentID
+		}
+	case *ElicitationRequestBody:
+		if b != nil {
+			syncHeaderFromBody(hdr, *b)
+		}
+	case ElicitationCompleteBody:
+		if hdr.RequestID == "" {
+			hdr.RequestID = b.RequestID
+		}
+		if hdr.MCPServer == "" {
+			hdr.MCPServer = b.ServerName
+		}
+	case *ElicitationCompleteBody:
+		if b != nil {
+			syncHeaderFromBody(hdr, *b)
+		}
+	case PromptCancelBody:
+		if hdr.RequestID == "" {
+			hdr.RequestID = b.RequestID
+		}
+		if hdr.CancelReason == "" {
+			hdr.CancelReason = b.Reason
+		}
+		if hdr.PromptAgentID == "" {
+			hdr.PromptAgentID = b.AgentID
+		}
+	case *PromptCancelBody:
+		if b != nil {
+			syncHeaderFromBody(hdr, *b)
+		}
+	case ControlResponseBody:
+		if hdr.RequestID == "" {
+			hdr.RequestID = b.RequestID
+		}
+	case *ControlResponseBody:
+		if b != nil {
+			syncHeaderFromBody(hdr, *b)
+		}
+	case TaskStartedBody:
+		if hdr.TaskID == "" {
+			hdr.TaskID = b.TaskID
+		}
+		if hdr.ToolCallID == "" {
+			hdr.ToolCallID = b.ToolUseID
+		}
+	case *TaskStartedBody:
+		if b != nil {
+			syncHeaderFromBody(hdr, *b)
+		}
+	case TaskProgressBody:
+		if hdr.TaskID == "" {
+			hdr.TaskID = b.TaskID
+		}
+	case *TaskProgressBody:
+		if b != nil {
+			syncHeaderFromBody(hdr, *b)
+		}
+	case TaskCompletedBody:
+		if hdr.TaskID == "" {
+			hdr.TaskID = b.TaskID
+		}
+		if hdr.LifecycleState == "" {
+			hdr.LifecycleState = b.Status
+		}
+	case *TaskCompletedBody:
+		if b != nil {
+			syncHeaderFromBody(hdr, *b)
+		}
+	case BackgroundTasksChangedBody:
+		n := len(b.Tasks)
+		hdr.TaskCount = &n
+	case *BackgroundTasksChangedBody:
+		if b != nil {
+			syncHeaderFromBody(hdr, *b)
+		}
+	case ConversationResetBody:
+		if b.NewSessionID != "" {
+			hdr.SessionID = b.NewSessionID
+		}
+	case *ConversationResetBody:
+		if b != nil {
+			syncHeaderFromBody(hdr, *b)
+		}
+	}
+}
+
+func pickModeLabel(m ModeState) string {
+	if m.Canonical != "" {
+		return m.Canonical
+	}
+	return m.Native
+}
+
+func decodeBody(kind FrameKind, raw json.RawMessage) (Body, error) {
+	switch kind {
+	case KindUserPrompt:
+		return unmarshalPayload[UserPromptBody](raw)
+	case KindBashCommand:
+		return unmarshalPayload[BashCommandBody](raw)
+	case KindControlRequest:
+		return unmarshalPayload[ControlRequestBody](raw)
+	case KindPermissionResponse:
+		return unmarshalPayload[PermissionResponseBody](raw)
+	case KindElicitationResponse:
+		return unmarshalPayload[ElicitationResponseBody](raw)
+	case KindSessionInit:
+		return unmarshalPayload[SessionInitBody](raw)
+	case KindConfigOptionsUpdated:
+		return unmarshalPayload[ConfigOptionsUpdatedBody](raw)
+	case KindStatusUpdate:
+		return unmarshalPayload[StatusUpdateBody](raw)
+	case KindCommandLifecycle:
+		return unmarshalPayload[CommandLifecycleBody](raw)
+	case KindTurnBound:
+		return unmarshalPayload[TurnBoundBody](raw)
+	case KindMessageStart:
+		return unmarshalPayload[MessageStartBody](raw)
+	case KindContentDelta:
+		return unmarshalPayload[ContentDeltaBody](raw)
+	case KindContentBlockStop:
+		return unmarshalPayload[ContentBlockStopBody](raw)
+	case KindAssistantMessage:
+		return unmarshalPayload[AssistantMessageBody](raw)
+	case KindUserReplay:
+		return unmarshalPayload[UserReplayBody](raw)
+	case KindToolCall:
+		return unmarshalPayload[ToolCallBody](raw)
+	case KindToolUpdate:
+		return unmarshalPayload[ToolUpdateBody](raw)
+	case KindToolResult:
+		return unmarshalPayload[ToolResultBody](raw)
+	case KindPlanUpdate:
+		return unmarshalPayload[PlanUpdateBody](raw)
+	case KindUsageUpdate:
+		return unmarshalPayload[UsageUpdateBody](raw)
+	case KindTurnResult:
+		return unmarshalPayload[TurnResultBody](raw)
+	case KindPermissionRequest:
+		return unmarshalPayload[PermissionRequestBody](raw)
+	case KindElicitationRequest:
+		return unmarshalPayload[ElicitationRequestBody](raw)
+	case KindElicitationComplete:
+		return unmarshalPayload[ElicitationCompleteBody](raw)
+	case KindPromptCancel:
+		return unmarshalPayload[PromptCancelBody](raw)
+	case KindControlResponse:
+		return unmarshalPayload[ControlResponseBody](raw)
+	case KindTaskStarted:
+		return unmarshalPayload[TaskStartedBody](raw)
+	case KindTaskProgress:
+		return unmarshalPayload[TaskProgressBody](raw)
+	case KindTaskCompleted:
+		return unmarshalPayload[TaskCompletedBody](raw)
+	case KindBackgroundTasksChanged:
+		return unmarshalPayload[BackgroundTasksChangedBody](raw)
+	case KindConversationReset:
+		return unmarshalPayload[ConversationResetBody](raw)
+	case KindSessionTitleChanged:
+		return unmarshalPayload[SessionTitleChangedBody](raw)
+	case KindCommandsUpdated:
+		return unmarshalPayload[CommandsUpdatedBody](raw)
+	case KindCompactBoundary:
+		return unmarshalPayload[CompactBoundaryBody](raw)
+	case KindNotice:
+		return unmarshalPayload[NoticeBody](raw)
+	case KindRateLimit:
+		return unmarshalPayload[RateLimitBody](raw)
+	default:
+		return nil, &UnknownKindError{Kind: kind}
+	}
+}
+
+func unmarshalPayload[T Body](raw json.RawMessage) (Body, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return nil, fmt.Errorf("%w: expected json object", ErrInvalidPayload)
+	}
+	var v T
+	if err := json.Unmarshal(trimmed, &v); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidPayload, err)
+	}
+	return v, nil
+}
