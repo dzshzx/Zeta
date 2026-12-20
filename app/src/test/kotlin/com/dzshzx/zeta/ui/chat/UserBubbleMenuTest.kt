@@ -169,26 +169,33 @@ class UserBubbleMenuTest : ComposeUiTest() {
         compose.runOnUiThread { find.update("NEEDLE_TAIL", matches, mapOf(item.id to 0)) }
         advanceUi(400)
         compose.onNodeWithText("NEEDLE_TAIL", substring = true).assertExists()
+        compose.onAllNodesWithText(Strings.chatCollapse()).assertCountEquals(0)
     }
 
     @Test
     fun markdownSourceTextSkipsWeightSpanOnPlainCodeBackticksAndCachesResult() {
         val runtime = Fixtures.readyRuntime(app)
         val text = "普通 `code_a` 与 **粗体** 和 # 标题"
+        val denseLine = "`a` ".repeat(2000)
         var firstResult: androidx.compose.ui.text.AnnotatedString? = null
         var secondResult: androidx.compose.ui.text.AnnotatedString? = null
+        var afterDenseResult: androidx.compose.ui.text.AnnotatedString? = null
         compose.setContent {
             ProvideAppModules(runtime) {
                 ZetaTheme {
                     val style = rememberMarkdownStyle(MarkdownTone.Answer)
                     firstResult = cachedMarkdownSourceText(text, style)
                     secondResult = cachedMarkdownSourceText(text, style)
+                    // 单条高密度长行权重超过单条准入上限时不应冲刷掉已有缓存。
+                    cachedMarkdownSourceText(denseLine, style)
+                    afterDenseResult = cachedMarkdownSourceText(text, style)
                 }
             }
         }
         compose.waitForIdle()
         val styled = firstResult!!
         assertSame("同内容同配色应命中缓存", styled, secondResult)
+        assertSame("超权重密排长行不应驱逐已有缓存", styled, afterDenseResult)
         val openTick = text.indexOf('`')
         val tickSpans = styled.spanStyles.filter { it.start == openTick && it.end == openTick + 1 }
         assertTrue("反引号应有颜色标记", tickSpans.isNotEmpty())
@@ -201,7 +208,7 @@ class UserBubbleMenuTest : ComposeUiTest() {
             styled.spanStyles.firstOrNull { it.start == boldStar && it.end == boldStar + 2 }
         assertEquals(ZetaFontWeight.Body, boldMarkerSpan?.item?.fontWeight)
         assertNull(
-            "无行内代码的正文缓存仍正常返回",
+            "普通正文前缀不应附加 SpanStyle",
             styled.spanStyles.firstOrNull { it.start == 0 && it.end == 2 },
         )
     }
@@ -234,6 +241,15 @@ class UserBubbleMenuTest : ComposeUiTest() {
         advanceUi(400)
         compose.onAllNodesWithText("PEER_TAIL_HIT", substring = true).assertCountEquals(0)
 
+        compose.onNodeWithText("worker-1", substring = true).performClick()
+        advanceUi(400)
+        assertEquals(1, expandedCalls)
+        compose.onNodeWithText("PEER_TAIL_HIT", substring = true).assertExists()
+
+        compose.onNodeWithText("worker-1", substring = true).performClick()
+        advanceUi(400)
+        compose.onAllNodesWithText("PEER_TAIL_HIT", substring = true).assertCountEquals(0)
+
         val segments = FindSegments(TestInlineStyle).of(listOf(item))
         val matches = ChatFind.matches(segments, "PEER_TAIL_HIT")
         assertEquals(1, matches.size)
@@ -242,7 +258,7 @@ class UserBubbleMenuTest : ComposeUiTest() {
         advanceUi(400)
         compose.onNodeWithText("PEER_TAIL_HIT", substring = true).assertExists()
         assertTrue("分段查找应上报当前命中坐标", find.placedFor(matches.single()) != null)
-        assertEquals(0, expandedCalls)
+        assertEquals(1, expandedCalls)
     }
 
     private companion object {

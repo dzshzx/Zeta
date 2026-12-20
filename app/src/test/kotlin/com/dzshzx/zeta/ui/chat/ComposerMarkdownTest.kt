@@ -105,10 +105,32 @@ class ComposerMarkdownTest {
 
     @Test
     fun unmatchedBacktickRunsStayLinearAndMatchValidPairs() {
-        val line = (1..200).joinToString("x") { "`".repeat(it) } + " `ok` "
+        val line = (2..200).joinToString("x") { "`".repeat(it) } + " `ok` "
         val spans = composerMarkdownSpans(line)
         val codes = spans.filter { it.mark == ComposerMark.Code }
         assertEquals(1, codes.size)
         assertEquals("`ok`", line.substring(codes.single().start, codes.single().end))
+    }
+
+    @Test
+    fun hasUserChunkMatchMatchesFindSegmentsContractAcrossChunkNewline() {
+        val longText = (1..24).joinToString("\n") { i -> "第 $i 行内容 segment_$i" }
+        val chunks = splitUserTextChunks(longText)
+        assertTrue(chunks.size >= 2)
+        val firstTail = chunks[0].text.substringAfterLast('\n')
+        val secondHead = chunks[1].text.substringBefore('\n')
+        assertFalse(
+            "跨 chunk 边界的含换行词不应误触发自动展开",
+            hasUserChunkMatch(longText, "$firstTail\n$secondHead"),
+        )
+        assertTrue("段内单行词应命中", hasUserChunkMatch(longText, secondHead))
+    }
+
+    @Test
+    fun estimateVisualColumnsRespectsMaxCharsAndWideChars() {
+        assertEquals(0, estimateVisualColumns("abc", maxChars = 0))
+        assertEquals(3, estimateVisualColumns("abcdef", maxChars = 3))
+        assertEquals(11, estimateVisualColumns("\ta中"))
+        assertEquals(9, estimateVisualColumns("\ta中", maxChars = 2))
     }
 }

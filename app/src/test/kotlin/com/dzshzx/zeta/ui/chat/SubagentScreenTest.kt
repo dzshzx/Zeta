@@ -435,4 +435,42 @@ class SubagentScreenTest : ComposeUiTest() {
         compose.onAllNodesWithText(Strings.chatWorking()).assertCountEquals(0)
         compose.onNodeWithContentDescription(Strings.chatWorking()).assertExists()
     }
+
+    @Test
+    fun subagentStepUserItemCollapsesAndExpands() {
+        val runtime = Fixtures.readyRuntime(app)
+        val followUp =
+            (1..20).joinToString("\n") { i ->
+                "子代理追问第 $i 行" + if (i == 20) " SUBAGENT_TAIL" else ""
+            }
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme {
+                    SubagentPage(
+                        log =
+                            ConvSubagent(
+                                toolUseId = "ag-user-fold",
+                                state = SubagentState.Completed,
+                                prompt = "初始任务",
+                                items =
+                                    listOf(
+                                        UserItem("u0", "初始任务"),
+                                        AnswerItem("a1", "第一轮结果", streaming = false),
+                                        UserItem("u2", followUp),
+                                    ),
+                            ),
+                        onBack = {},
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onAllNodesWithText("SUBAGENT_TAIL", substring = true).assertCountEquals(0)
+        compose.onNodeWithText(Strings.chatExpand()).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("SUBAGENT_TAIL", substring = true).assertExists()
+        compose.onNodeWithText(Strings.chatCollapse()).performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithText("SUBAGENT_TAIL", substring = true).assertCountEquals(0)
+    }
 }

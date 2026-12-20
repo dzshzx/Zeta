@@ -4,12 +4,17 @@ import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -33,6 +38,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.createFontFamilyResolver
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
@@ -47,7 +53,9 @@ import com.dzshzx.zeta.ui.components.INLINE_CODE_TAG
 import com.dzshzx.zeta.ui.components.LocalSetWrapLines
 import com.dzshzx.zeta.ui.components.LocalWrapLines
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
+import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.inlineCodeBlocks
+import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.withInlineCode
 import io.ratex.DisplayList
 import kotlin.random.Random
@@ -469,6 +477,56 @@ class MarkdownRenderFixesTest : ComposeUiTest() {
                 rect.right <= result.size.width + 1f,
             )
         }
+    }
+
+    @Test
+    fun inlineCodeBackdropDrawsEllipsizedAndClippedRangesSafely() {
+        val sample =
+            (1..20).joinToString("\n") { i ->
+                "第 $i 行 `code_span_$i` 与 `مرحبا_$i` 混合文本"
+            }
+        compose.setContent {
+            ZetaTheme(darkTheme = false) {
+                val style = rememberMarkdownStyle(MarkdownTone.Answer)
+                val annotated =
+                    remember(sample, style) {
+                        com.dzshzx.zeta.ui.chat.markdownSourceText(sample, style)
+                    }
+                val backdrop = rememberInlineCodeBackdrop(annotated)
+                val scroll = rememberScrollState()
+                Column {
+                    BasicText(
+                        text = annotated,
+                        style = style.body,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { backdrop?.onTextLayout(it) },
+                        modifier =
+                            Modifier.testTag("ellipsized-code")
+                                .width(220.dp)
+                                .inlineCodeBackdrop(backdrop),
+                    )
+                    val scrollBackdrop = rememberInlineCodeBackdrop(annotated)
+                    BasicText(
+                        text = annotated,
+                        style = style.body,
+                        onTextLayout = { scrollBackdrop?.onTextLayout(it) },
+                        modifier =
+                            Modifier.testTag("clipped-code")
+                                .width(220.dp)
+                                .height(80.dp)
+                                .verticalScroll(scroll)
+                                .inlineCodeBackdrop(scrollBackdrop, scroll),
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        val ellipsizedImg =
+            compose.onNodeWithTag("ellipsized-code").captureToImage().asAndroidBitmap()
+        val clippedImg = compose.onNodeWithTag("clipped-code").captureToImage().asAndroidBitmap()
+        assertTrue("省略号行绘制结果非空", ellipsizedImg.width > 0 && ellipsizedImg.height > 0)
+        assertTrue("裁切视口绘制结果非空", clippedImg.width > 0 && clippedImg.height > 0)
     }
 
     private companion object {

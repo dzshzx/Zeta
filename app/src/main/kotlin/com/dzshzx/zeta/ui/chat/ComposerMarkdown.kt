@@ -3,7 +3,6 @@ package com.dzshzx.zeta.ui.chat
 import androidx.collection.LruCache
 import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldBuffer
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -114,6 +113,13 @@ internal fun collapsedUserPreview(text: String, collapsedLines: Int): Pair<Strin
         i++
     }
     return text to false
+}
+
+/** 按与 [FindSegments] 相同的分段契约判断 [text] 是否命中 [query]：单行词直接短路扫全文，含换行的词逐段匹配，避免跨切点误展开。 */
+internal fun hasUserChunkMatch(text: String, query: String): Boolean {
+    if (query.isEmpty()) return false
+    if (query.indexOf('\n') < 0) return text.contains(query, ignoreCase = true)
+    return splitUserTextChunks(text).any { it.text.contains(query, ignoreCase = true) }
 }
 
 private fun hasAtLeastNewlines(text: String, limit: Int): Boolean {
@@ -322,8 +328,8 @@ fun markdownSourceText(
 private data class MarkdownSourceCacheKey(
     val text: String,
     val initialFence: String?,
-    val secondaryColor: Color,
-    val linkColor: Color,
+    val secondaryColorValue: ULong,
+    val linkColorValue: ULong,
 )
 
 private const val SOURCE_CACHE_BUDGET = 256 * 1024
@@ -331,13 +337,18 @@ private const val SOURCE_CACHE_MIN_WEIGHT = 256
 private const val SOURCE_CACHE_MAX_ENTRY = 64 * 1024
 private const val SOURCE_CACHE_SPAN_WEIGHT = 16
 
+private fun markdownSourceEntryWeight(textLength: Int, spanCount: Int): Int =
+    maxOf(
+            textLength.toLong() + spanCount.toLong() * SOURCE_CACHE_SPAN_WEIGHT,
+            SOURCE_CACHE_MIN_WEIGHT.toLong(),
+        )
+        .coerceAtMost(Int.MAX_VALUE.toLong())
+        .toInt()
+
 private val markdownSourceCache =
     object : LruCache<MarkdownSourceCacheKey, AnnotatedString>(SOURCE_CACHE_BUDGET) {
         override fun sizeOf(key: MarkdownSourceCacheKey, value: AnnotatedString): Int =
-            maxOf(
-                key.text.length + value.spanStyles.size * SOURCE_CACHE_SPAN_WEIGHT,
-                SOURCE_CACHE_MIN_WEIGHT,
-            )
+            markdownSourceEntryWeight(key.text.length, value.spanStyles.size)
     }
 
 /** 带进程级 LRU 缓存的 [markdownSourceText]：用户气泡滚出 `LazyColumn` 被回收再滚回来时直接命中，避免主线程重算。 */
@@ -353,13 +364,17 @@ internal fun cachedMarkdownSourceText(
         MarkdownSourceCacheKey(
             text = text,
             initialFence = initialFence,
-            secondaryColor = answer.secondaryColor,
-            linkColor = answer.inline.linkColor,
+            secondaryColorValue = answer.secondaryColor.value,
+            linkColorValue = answer.inline.linkColor.value,
         )
     markdownSourceCache[key]?.let {
         return it
     }
-    return markdownSourceText(text, answer, initialFence).also { markdownSourceCache.put(key, it) }
+    val styled = markdownSourceText(text, answer, initialFence)
+    if (markdownSourceEntryWeight(text.length, styled.spanStyles.size) <= SOURCE_CACHE_MAX_ENTRY) {
+        markdownSourceCache.put(key, styled)
+    }
+    return styled
 }
 
 /**

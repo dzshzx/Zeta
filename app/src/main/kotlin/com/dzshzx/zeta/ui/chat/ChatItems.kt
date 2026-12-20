@@ -139,9 +139,9 @@ private val UserBubbleShape =
     )
 
 /**
- * 传入 [onExpandText] 时，长消息默认折叠，展开前通知列表暂停贴底。长按菜单：复制，能改写时还有编辑和删除。[editing] 时描一圈主题色边，表示正在编辑它。 菜单是
- * [LongPressMenu]（从气泡边上弹出，带长按震动），要在 Miuix 的 Scaffold
- * 里才显示。另一个会话发来的消息（[UserItem.peer]）画成会话消息卡片（[PeerMessage]），编辑、删除、收藏都不挂。
+ * 传入 [onExpandText] 时，己方长消息默认按 [collapsedLines] 行折叠，展开前通知列表暂停贴底；长按菜单含复制，能改写时还有编辑和删除。[editing]
+ * 时描一圈主题色边，表示正在编辑它。 菜单是 [LongPressMenu]（从气泡边上弹出，带长按震动），要在 Miuix 的 Scaffold
+ * 里才显示。另一个会话发来的消息（[UserItem.peer]）画成会话消息卡片（[PeerMessage]，固定按 4 行折叠），编辑、删除、收藏都不挂。
  */
 @Composable
 fun UserBubble(
@@ -175,9 +175,6 @@ private const val DefaultUserCollapsedLines = 4
 
 private const val PeerCollapsedLines = 4
 
-private fun hasQuery(text: String, query: String): Boolean =
-    query.isNotEmpty() && text.contains(query, ignoreCase = true)
-
 @Composable
 private fun PeerMessage(
     item: UserItem,
@@ -203,7 +200,7 @@ private fun PeerMessage(
     var visualOverflow by remember(item.id, item.text) { mutableStateOf(false) }
     val long = truncated || visualOverflow
     val query = LocalTextFinder.current?.query.orEmpty()
-    val found = remember(item.text, query) { hasQuery(item.text, query) }
+    val found = remember(item.text, query) { hasUserChunkMatch(item.text, query) }
     val open = expanded || found
     val canToggle = long && !found
     Column(
@@ -238,7 +235,7 @@ private fun PeerMessage(
                     previewRaw = previewRaw,
                     truncated = truncated,
                     open = open,
-                    onOverflow = { visualOverflow = true },
+                    onOverflowChange = { visualOverflow = it },
                 )
                 if (peerSession != null && openConversation != null) {
                     Box(modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 8.dp)) {
@@ -265,7 +262,7 @@ private fun PeerBody(
     previewRaw: String,
     truncated: Boolean,
     open: Boolean,
-    onOverflow: () -> Unit,
+    onOverflowChange: (Boolean) -> Unit,
 ) {
     val style =
         MiuixTheme.textStyles.body1.copy(
@@ -296,7 +293,7 @@ private fun PeerBody(
             color = color,
             maxLines = PeerCollapsedLines,
             overflow = TextOverflow.Ellipsis,
-            onTextLayout = { if (!truncated && it.hasVisualOverflow) onOverflow() },
+            onTextLayout = { if (!truncated) onOverflowChange(it.hasVisualOverflow) },
             modifier = modifier,
         )
     }
@@ -423,11 +420,11 @@ private fun UserTextBubble(
         }
         var expanded by rememberSaveable(item.id, item.text) { mutableStateOf(false) }
         val query = LocalTextFinder.current?.query.orEmpty()
-        val found = remember(item.text, query) { hasQuery(item.text, query) }
+        val found = remember(item.text, query) { hasUserChunkMatch(item.text, query) }
         val open = expanded || found
         val (previewRaw, truncated) =
             remember(item.text, collapsedLines) { collapsedUserPreview(item.text, collapsedLines) }
-        var visualOverflow by remember(item.text, collapsedLines) { mutableStateOf(false) }
+        var visualOverflow by remember(item.id, item.text, collapsedLines) { mutableStateOf(false) }
         val overflows = truncated || visualOverflow
         if (open) {
             UserTextChunks(item, answer, style, colors.onBackground)

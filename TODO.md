@@ -57,6 +57,9 @@
 - [ ] **将 Android 端重复实现的本地文件链接解析、嵌入标记、轮播拆页、CSV 解析、压缩包目录树、扩展名 MIME 映射与 HTML 片段外壳收口至 Go 核心 `hub/mobile` 统一提供。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/core/FileUrlPath.kt`）
 - [ ] **将 Windows 端嵌入与音视频卡片从源文本改写合成代码块迁移为 `mygo/ui/markdown` 原生块渲染，避免选中复制泄露内部围栏标记。**（起点 `windows/internal/ui/chatview/richblocks.go`）
 - [ ] **将主对话审批与委派代理审批的展示投影统一收口至中枢单轨字段，消除双端 `EffectivePrompts` 分支。**（起点 `hub/chat/state.go` 的 `EffectivePrompts`）
+- [ ] **为 Android 端大代码块、大表格、超长已定稿回答与蜂群长消息补齐默认折叠或按块虚拟化，消除滚动进屏长帧。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/MarkdownCode.kt`）
+- [ ] **为 Android 端流式思考尾部预览与超长输入框草稿补齐窗口化解析与增量着色。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/chat/ChatItems.kt` 的 `ThinkingTail`）
+- [ ] **将 Android 端压缩摘要、计划审批、结果卡片与数字助理回复区内的长 Markdown 改为虚拟化滚动。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/chat/PromptSheet.kt`）
 
 ### 安全、配置与远端连接
 

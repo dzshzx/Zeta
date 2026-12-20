@@ -171,4 +171,20 @@ class ChatFindTest {
         val edited = listOf(items[0], answer.copy(text = "换了 findme"))
         assertEquals("换了 findme", segments.of(edited)[1].text)
     }
+
+    @Test
+    fun userSegmentsAreChunkedAndCachedPerMessage() {
+        val segments = FindSegments(TestInlineStyle)
+        val longText = (1..24).joinToString("\n") { i -> "第 $i 行提问内容 item_$i" }
+        val user = UserItem("u-long", longText)
+        val first = segments.of(listOf(user))
+        assertTrue("长提问应拆成多段查找", first.size >= 2)
+        assertEquals(0, first.first().block)
+        assertTrue(first.last().block > 0)
+        val second = segments.of(listOf(user))
+        assertSame("原文未变时应命中 UserItem 分段缓存", first[0], second[0])
+        val edited = segments.of(listOf(user.copy(text = "改短了")))
+        assertEquals(1, edited.size)
+        assertEquals("改短了", edited.single().text)
+    }
 }

@@ -135,6 +135,7 @@ fun ChatFindDriver(
     val latestItems by rememberUpdatedState(items)
     val latestLeading by rememberUpdatedState(leading)
     val latestBottomInsetPx by rememberUpdatedState(bottomInsetPx)
+    val latestOnJump by rememberUpdatedState(onJump)
     LaunchedEffect(find, find.active, inline) {
         if (!find.active) return@LaunchedEffect
         val segments = FindSegments(inline)
@@ -143,12 +144,13 @@ fun ChatFindDriver(
             .collect { (query, list) ->
                 val (found, order) =
                     withContext(Dispatchers.Default) { findMatches(segments, list, query) }
+                // 命中会触发展开折叠气泡，须在更新 find.query 前暂停贴底跟随，避免同帧布局被拉回底部。
+                if (found.isNotEmpty()) latestOnJump()
                 find.update(query, found, order)
                 delay(120)
             }
     }
     val density = LocalDensity.current
-    val latestOnJump by rememberUpdatedState(onJump)
     LaunchedEffect(find, find.jumps) {
         if (find.jumps == 0) return@LaunchedEffect
         val match = find.current ?: return@LaunchedEffect

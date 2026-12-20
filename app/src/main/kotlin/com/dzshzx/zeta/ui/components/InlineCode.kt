@@ -3,6 +3,7 @@ package com.dzshzx.zeta.ui.components
 import android.graphics.Rect as AndroidRect
 import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -119,7 +120,6 @@ class InlineCodeBackdrop internal constructor() {
     private var measuredFor: TextLayoutResult? = null
     private var measuredSource: AnnotatedString? = null
     private var prepared: PreparedInlineCode? = null
-    private var cornerPx = 0f
     private val clipBounds = AndroidRect()
 
     fun onTextLayout(result: TextLayoutResult) {
@@ -133,14 +133,15 @@ class InlineCodeBackdrop internal constructor() {
             measuredFor = current
             measuredSource = annotated
             prepared = prepareInlineCode(current, annotated)
-            cornerPx = ZetaCorner.Micro.toPx()
         }
         val data = prepared ?: return
         if (current.lineCount <= 0) return
-        val hasClip = drawContext.canvas.nativeCanvas.getClipBounds(clipBounds)
-        if (hasClip && clipBounds.isEmpty) return
-        val visTop = if (hasClip) clipBounds.top.toFloat() else 0f
-        val visBottom = if (hasClip) clipBounds.bottom.toFloat() else size.height
+        if (!drawContext.canvas.nativeCanvas.getClipBounds(clipBounds) || clipBounds.isEmpty) {
+            return
+        }
+        val visTop = clipBounds.top.toFloat()
+        val visBottom = clipBounds.bottom.toFloat()
+        val cornerPx = ZetaCorner.Micro.toPx()
         val firstLine = (current.getLineForVerticalPosition(visTop) - 1).coerceAtLeast(0)
         val lastLine =
             (current.getLineForVerticalPosition(visBottom) + 1).coerceAtMost(current.lineCount - 1)
@@ -174,8 +175,11 @@ fun rememberInlineCodeBackdrop(text: AnnotatedString): InlineCodeBackdrop? {
     val hasCode = remember(text) { text.hasStringAnnotations(INLINE_CODE_TAG, 0, text.length) }
     if (!hasCode) return null
     val backdrop = remember { InlineCodeBackdrop() }
-    backdrop.color = MiuixTheme.colorScheme.fill8
-    backdrop.source = text
+    val fill = MiuixTheme.colorScheme.fill8
+    SideEffect {
+        backdrop.color = fill
+        backdrop.source = text
+    }
     return backdrop
 }
 
@@ -276,7 +280,7 @@ private fun prepareInlineCode(
                 val s = active[k]
                 if (s.end < innerStart) continue
                 active[write++] = s
-                if (s.end >= innerEnd && s.order > bestOrder) {
+                if (s.start <= innerStart && s.end >= innerEnd && s.order > bestOrder) {
                     bestOrder = s.order
                     bestSpan = s
                 }
@@ -379,8 +383,10 @@ private fun TextLayoutResult.segmentBlock(
     val leftIdx = if (leftIsFull) start else first
     val rightIsFull = end == codeEnd && end <= visibleLineEnd
     val rightIdx = if (rightIsFull) end - 1 else last
+    val ellipsized = isLineEllipsized(line)
     val pureLtr =
-        getParagraphDirection(lineStart) == ResolvedTextDirection.Ltr &&
+        !ellipsized &&
+            getParagraphDirection(lineStart) == ResolvedTextDirection.Ltr &&
             getBidiRunDirection(leftIdx) == ResolvedTextDirection.Ltr &&
             getBidiRunDirection(rightIdx) == ResolvedTextDirection.Ltr
     val rawLeft: Float
@@ -392,7 +398,7 @@ private fun TextLayoutResult.segmentBlock(
         val nextIdx = rightIdx + 1
         rawRight =
             when {
-                !isLineEllipsized(line) && nextIdx == visibleLineEnd -> getLineRight(line)
+                nextIdx == visibleLineEnd -> getLineRight(line)
                 nextIdx < lineEnd && getBidiRunDirection(nextIdx) == ResolvedTextDirection.Ltr ->
                     getHorizontalPosition(nextIdx, usePrimaryDirection = true)
                 else -> getBoundingBox(rightIdx).right
@@ -402,7 +408,11 @@ private fun TextLayoutResult.segmentBlock(
         rawRight = getBoundingBox(rightIdx).right
     }
     val left = if (leftIsFull) rawLeft else (rawLeft - pad).coerceAtLeast(0f)
-    val right = if (rightIsFull) rawRight else (rawRight + pad).coerceAtMost(size.width.toFloat())
+    val right =
+        (if (rightIsFull) rawRight else rawRight + pad).let {
+            if (rightIsFull && !ellipsized) it else it.coerceAtMost(size.width.toFloat())
+        }
+    if (right <= left) return null
     val baseline = getLineBaseline(line)
     return Rect(
         offset = Offset(left, baseline - codePx * ASCENT_EM),

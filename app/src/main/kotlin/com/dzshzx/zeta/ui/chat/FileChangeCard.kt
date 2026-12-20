@@ -708,18 +708,11 @@ private fun DrawScope.drawLineBackgrounds(
 ) {
     val maxIndex = minOf(lines.lastIndex, result.lineCount - 1)
     if (maxIndex < 0) return
-    val hasClip = drawContext.canvas.nativeCanvas.getClipBounds(clipBounds)
-    if (hasClip && clipBounds.isEmpty) return
+    if (!drawContext.canvas.nativeCanvas.getClipBounds(clipBounds) || clipBounds.isEmpty) return
     val firstLine =
-        if (hasClip)
-            (result.getLineForVerticalPosition(clipBounds.top.toFloat()) - 1).coerceAtLeast(0)
-        else 0
+        (result.getLineForVerticalPosition(clipBounds.top.toFloat()) - 1).coerceAtLeast(0)
     val lastLine =
-        if (hasClip)
-            (result.getLineForVerticalPosition(clipBounds.bottom.toFloat()) + 1).coerceAtMost(
-                maxIndex,
-            )
-        else maxIndex
+        (result.getLineForVerticalPosition(clipBounds.bottom.toFloat()) + 1).coerceAtMost(maxIndex)
     val barWidth = DiffAccentBarWidth.toPx()
     for (index in firstLine..lastLine) {
         val bg: Color
