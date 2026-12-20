@@ -1,0 +1,837 @@
+// Package migratev2 实现 Host 侧旧配置到 schema v2 的一次性事务迁移。
+//
+// 本包严格隔离全部 v1 "claude" 兼容字面量，不依赖 conv、agybridge、codexbridge 或 hub：
+//   - commands.json：将裸键升级为显式携带 "harness" 的 v2 格式（旧 Claude 项显式标 "claude"，绝不静默改 "agy"）；
+//   - context-windows.json：包装升级为 {"schema_version": 2, "windows": {...}}（裸模型键显式标 "claude:<model>"）；
+//   - settings.json 与 idle-minutes：吸收旧 idle-minutes 至 settings.json、清理已退出的 "claude" 默认引擎，并仅在提交后删除 idle-minutes；
+//   - session-accounts.jsonl 与 rate-limits.jsonl：将空 tool 行回填为显式 "claude"，保留全部历史行且不触碰 ~/.claude。
+//
+// 事务与恢复语义：
+//   - 经 helper/filelock 独占锁串行执行；
+//   - 所有目标文件在落盘前全量校验（损坏 JSON、截断、null、高版本、非法类型一律 fail-closed，零改写原文件）；
+//   - 写入不可变 .pre-v2.bak 备份 → 写入 .v2.staged 暂存文件 → 经 helper/atomicfile 原子替换目标 → 清理旧遗留 → 写入提交日志 .migrate-v2.done；
+//   - 崩溃重启不回滚窗口期新写入，重复执行完全幂等（零写入、inode 与 mtime 不变）。
+package migratev2
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"maps"
+	"math"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/dzshzx/Zeta/helper/atomicfile"
+	"github.com/dzshzx/Zeta/helper/filelock"
+)
+
+const (
+	// SchemaVersion 是 Host 侧迁移目标版本。
+	SchemaVersion = 2
+	// LegacyToolClaude 是严格隔离在本迁移包内的 v1 历史工具名。
+	LegacyToolClaude = "claude"
+
+	// BackupSuffix 是不可变备份文件后缀。
+	BackupSuffix = ".pre-v2.bak"
+	// StagedSuffix 是提交前暂存文件后缀。
+	StagedSuffix = ".v2.staged"
+	// DoneMarkerFile 是事务提交日志/完成标记文件名。
+	DoneMarkerFile = ".migrate-v2.done"
+	// LockFileName 是迁移独占锁文件名。
+	LockFileName = ".migrate-v2.lock"
+
+	maxIdleMinutes = 1440
+)
+
+// Options 配置 Host 侧各类文件所在目录；留空的目录默认回落到 MigrateHost 的 dir 参数。
+type Options struct {
+	ConfigDir string // settings.json、idle-minutes、context-windows.json
+	CacheDir  string // commands.json
+	DataDir   string // session-accounts.jsonl、rate-limits.jsonl
+}
+
+// CommandEntryV2 是 commands.json v2 中的单条工作区命令缓存记录。
+type CommandEntryV2 struct {
+	Harness  string          `json:"harness"`
+	Cwd      string          `json:"cwd"`
+	Commands json.RawMessage `json:"commands"`
+	Seq      int64           `json:"seq"`
+}
+
+// CommandsV2 是 commands.json 的 schema v2 结构。
+type CommandsV2 struct {
+	SchemaVersion int                       `json:"schema_version"`
+	Entries       map[string]CommandEntryV2 `json:"entries"`
+}
+
+// ContextWindowsV2 是 context-windows.json 的 schema v2 结构。
+type ContextWindowsV2 struct {
+	SchemaVersion int              `json:"schema_version"`
+	Windows       map[string]int64 `json:"windows"`
+}
+
+type doneMarker struct {
+	SchemaVersion int      `json:"schema_version"`
+	Files         []string `json:"files"`
+}
+
+type crashStage int
+
+const (
+	crashNone crashStage = iota
+	crashAfterBackup
+	crashAfterStage
+	crashAfterTargetRename
+	crashBeforeCommitLog
+)
+
+// testCrashHook 仅供包内单测注入 4 点崩溃，生产路径恒为 nil。
+var testCrashHook func(stage crashStage) error
+
+func maybeCrash(stage crashStage) error {
+	if testCrashHook != nil {
+		return testCrashHook(stage)
+	}
+	return nil
+}
+
+type resolvedDirs struct {
+	stateDir  string
+	configDir string
+	cacheDir  string
+	dataDir   string
+}
+
+func resolveDirs(dir string, opts []Options) (resolvedDirs, error) {
+	if strings.TrimSpace(dir) == "" {
+		return resolvedDirs{}, os.ErrInvalid
+	}
+	clean := filepath.Clean(dir)
+	d := resolvedDirs{
+		stateDir:  clean,
+		configDir: clean,
+		cacheDir:  clean,
+		dataDir:   clean,
+	}
+	if len(opts) > 0 {
+		o := opts[0]
+		if strings.TrimSpace(o.ConfigDir) != "" {
+			d.configDir = filepath.Clean(o.ConfigDir)
+		}
+		if strings.TrimSpace(o.CacheDir) != "" {
+			d.cacheDir = filepath.Clean(o.CacheDir)
+		}
+		if strings.TrimSpace(o.DataDir) != "" {
+			d.dataDir = filepath.Clean(o.DataDir)
+		}
+	}
+	return d, nil
+}
+
+type filePlan struct {
+	name         string
+	path         string
+	existed      bool
+	origBytes    []byte
+	newBytes     []byte
+	mode         os.FileMode
+	needsUpgrade bool
+}
+
+type migrationPlan struct {
+	files            []filePlan
+	legacyIdlePath   string
+	legacyIdleBytes  []byte
+	legacyIdleExists bool
+	removeLegacyIdle bool
+	hasStagedFiles   bool
+}
+
+// MigrateHost 以事务方式将 Host 侧旧配置升级至 schema v2。
+// 已提交完成的目录走只读快检（零写入、零改写文件 inode 与 mtime）；
+// 任何损坏输入、高版本文件或不可写目录均 fail-closed 报错并保持原文件字节不变。
+func MigrateHost(dir string, opts ...Options) error {
+	dirs, err := resolveDirs(dir, opts)
+	if err != nil {
+		return err
+	}
+
+	donePath := filepath.Join(dirs.stateDir, DoneMarkerFile)
+	if done, err := checkDoneFast(donePath, dirs); err != nil {
+		return err
+	} else if done {
+		return nil
+	}
+
+	unlock, err := filelock.LockFile(filepath.Join(dirs.stateDir, LockFileName))
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
+	if done, err := checkDoneFast(donePath, dirs); err != nil {
+		return err
+	} else if done {
+		return nil
+	}
+
+	plan, err := buildPlan(dirs)
+	if err != nil {
+		return err
+	}
+
+	// 1. 写入不可变 .pre-v2.bak 备份（已存在则保持不动，绝不覆盖首次备份）。
+	if err := writeBackups(plan); err != nil {
+		return err
+	}
+	if err := maybeCrash(crashAfterBackup); err != nil {
+		return err
+	}
+
+	// 2. 写入暂存文件 .v2.staged（落盘同步）。
+	if err := writeStaged(plan); err != nil {
+		return err
+	}
+	if err := maybeCrash(crashAfterStage); err != nil {
+		return err
+	}
+
+	// 3. 原子替换各目标文件。
+	if err := commitTargets(plan); err != nil {
+		return err
+	}
+	if err := maybeCrash(crashAfterTargetRename); err != nil {
+		return err
+	}
+
+	// 4. 提交后清理暂存文件与旧遗留 idle-minutes。
+	if err := postCommitCleanup(plan); err != nil {
+		return err
+	}
+	if err := maybeCrash(crashBeforeCommitLog); err != nil {
+		return err
+	}
+
+	// 5. 原子写入提交日志/完成标记。
+	return writeDoneMarker(donePath, plan)
+}
+
+func checkDoneFast(donePath string, dirs resolvedDirs) (bool, error) {
+	raw, err := os.ReadFile(donePath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("读取迁移标记 %s 失败: %w", donePath, err)
+	}
+	obj, err := parseStrictJSONObject(raw, donePath)
+	if err != nil {
+		return false, err
+	}
+	ver, hasVer, err := parseSchemaVersionField(obj, donePath)
+	if err != nil {
+		return false, err
+	}
+	if !hasVer || ver < SchemaVersion {
+		return false, fmt.Errorf("迁移标记 %s 缺少有效 schema_version", donePath)
+	}
+	if ver > SchemaVersion {
+		return false, fmt.Errorf("迁移标记 %s schema_version=%d 高于当前支持版本 %d，拒绝打开", donePath, ver, SchemaVersion)
+	}
+	// 只读核验目标文件：既校验无更高版本/损坏文件，也确认无未完成升级或残留暂存/遗留文件。
+	plan, err := buildPlan(dirs)
+	if err != nil {
+		return false, err
+	}
+	for _, f := range plan.files {
+		if f.needsUpgrade {
+			return false, nil
+		}
+	}
+	if plan.removeLegacyIdle || plan.hasStagedFiles {
+		return false, nil
+	}
+	return true, nil
+}
+
+func buildPlan(dirs resolvedDirs) (*migrationPlan, error) {
+	p := &migrationPlan{}
+
+	cmdPlan, err := planCommands(filepath.Join(dirs.cacheDir, "commands.json"))
+	if err != nil {
+		return nil, err
+	}
+	p.files = append(p.files, cmdPlan)
+
+	winPlan, err := planContextWindows(filepath.Join(dirs.configDir, "context-windows.json"))
+	if err != nil {
+		return nil, err
+	}
+	p.files = append(p.files, winPlan)
+
+	settingsPlan, idlePath, idleBytes, idleExists, removeIdle, err := planSettingsAndIdle(
+		filepath.Join(dirs.configDir, "settings.json"),
+		filepath.Join(dirs.configDir, "idle-minutes"),
+	)
+	if err != nil {
+		return nil, err
+	}
+	p.files = append(p.files, settingsPlan)
+	p.legacyIdlePath = idlePath
+	p.legacyIdleBytes = idleBytes
+	p.legacyIdleExists = idleExists
+	p.removeLegacyIdle = removeIdle
+
+	sessAcctPlan, err := planJSONLToolBackfill("session-accounts.jsonl", filepath.Join(dirs.dataDir, "session-accounts.jsonl"))
+	if err != nil {
+		return nil, err
+	}
+	p.files = append(p.files, sessAcctPlan)
+
+	rateLimitPlan, err := planJSONLToolBackfill("rate-limits.jsonl", filepath.Join(dirs.dataDir, "rate-limits.jsonl"))
+	if err != nil {
+		return nil, err
+	}
+	p.files = append(p.files, rateLimitPlan)
+
+	for _, f := range p.files {
+		if _, err := os.Stat(f.path + StagedSuffix); err == nil {
+			p.hasStagedFiles = true
+			break
+		}
+	}
+	return p, nil
+}
+
+func readExistingFile(path string) (data []byte, mode os.FileMode, existed bool, err error) {
+	info, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, 0o600, false, nil
+	}
+	if err != nil {
+		return nil, 0, false, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, 0, false, fmt.Errorf("%s 不是普通文件", path)
+	}
+	data, err = os.ReadFile(path)
+	if err != nil {
+		return nil, 0, false, err
+	}
+	perm := info.Mode().Perm()
+	if perm == 0 {
+		perm = 0o600
+	}
+	return data, perm, true, nil
+}
+
+func planCommands(path string) (filePlan, error) {
+	fp := filePlan{name: "commands.json", path: path, mode: 0o600}
+	raw, mode, existed, err := readExistingFile(path)
+	if err != nil || !existed {
+		return fp, err
+	}
+	fp.existed, fp.origBytes, fp.mode = true, raw, mode
+
+	obj, err := parseStrictJSONObject(raw, path)
+	if err != nil {
+		return fp, err
+	}
+	ver, hasVer, err := parseSchemaVersionField(obj, path)
+	if err != nil {
+		return fp, err
+	}
+	if hasVer {
+		if ver > SchemaVersion {
+			return fp, fmt.Errorf("%s schema_version=%d 高于当前支持版本 %d，拒绝迁移", path, ver, SchemaVersion)
+		}
+		if ver != SchemaVersion {
+			return fp, fmt.Errorf("%s schema_version=%d 不受支持", path, ver)
+		}
+		if err := validateCommandsV2(obj, path); err != nil {
+			return fp, err
+		}
+		return fp, nil
+	}
+
+	entries := make(map[string]CommandEntryV2, len(obj))
+	keys := slices.Sorted(maps.Keys(obj))
+	// 先处理裸键再处理显式 "<harness>\x00<cwd>" 键，确保同名共存时显式键确定性优先。
+	for _, explicitPass := range []bool{false, true} {
+		for _, k := range keys {
+			isExplicit := strings.Contains(k, "\x00")
+			if isExplicit != explicitPass {
+				continue
+			}
+			v := obj[k]
+			entryObj, ok := v.(map[string]any)
+			if !ok || entryObj == nil {
+				return fp, fmt.Errorf("%s 项 %q 不是有效 JSON 对象", path, k)
+			}
+			var rawEntry struct {
+				Commands json.RawMessage `json:"commands"`
+				Seq      int64           `json:"seq"`
+			}
+			encodedItem, err := json.Marshal(entryObj)
+			if err != nil {
+				return fp, fmt.Errorf("%s 项 %q 序列化失败: %w", path, k, err)
+			}
+			if err := json.Unmarshal(encodedItem, &rawEntry); err != nil {
+				return fp, fmt.Errorf("%s 项 %q 结构非法: %w", path, k, err)
+			}
+			harness, cwd := splitLegacyCommandKey(k)
+			v2Key := harness + "\x00" + cwd
+			entries[v2Key] = CommandEntryV2{
+				Harness:  harness,
+				Cwd:      cwd,
+				Commands: rawEntry.Commands,
+				Seq:      rawEntry.Seq,
+			}
+		}
+	}
+	out, err := marshalDeterministic(CommandsV2{
+		SchemaVersion: SchemaVersion,
+		Entries:       entries,
+	})
+	if err != nil {
+		return fp, err
+	}
+	fp.newBytes = out
+	fp.needsUpgrade = true
+	return fp, nil
+}
+
+func splitLegacyCommandKey(key string) (harness, cwd string) {
+	if h, rest, ok := strings.Cut(key, "\x00"); ok {
+		h = strings.TrimSpace(h)
+		if h == "" {
+			h = LegacyToolClaude
+		}
+		return h, rest
+	}
+	// v1 裸工作目录键隐式属于 Claude Code，迁移时显式标记为 "claude"，绝不静默改写为 "agy"。
+	return LegacyToolClaude, key
+}
+
+func validateCommandsV2(obj map[string]any, path string) error {
+	rawEntries, ok := obj["entries"]
+	if !ok || rawEntries == nil {
+		return fmt.Errorf("%s v2 缺少 entries 对象", path)
+	}
+	entries, ok := rawEntries.(map[string]any)
+	if !ok {
+		return fmt.Errorf("%s v2 entries 不是 JSON 对象", path)
+	}
+	for k, v := range entries {
+		m, ok := v.(map[string]any)
+		if !ok || m == nil {
+			return fmt.Errorf("%s v2 entries[%q] 不是对象", path, k)
+		}
+		h, _ := m["harness"].(string)
+		if strings.TrimSpace(h) == "" {
+			return fmt.Errorf("%s v2 entries[%q] 缺少 harness", path, k)
+		}
+	}
+	return nil
+}
+
+func planContextWindows(path string) (filePlan, error) {
+	fp := filePlan{name: "context-windows.json", path: path, mode: 0o600}
+	raw, mode, existed, err := readExistingFile(path)
+	if err != nil || !existed {
+		return fp, err
+	}
+	fp.existed, fp.origBytes, fp.mode = true, raw, mode
+
+	obj, err := parseStrictJSONObject(raw, path)
+	if err != nil {
+		return fp, err
+	}
+	ver, hasVer, err := parseSchemaVersionField(obj, path)
+	if err != nil {
+		return fp, err
+	}
+	if hasVer {
+		if ver > SchemaVersion {
+			return fp, fmt.Errorf("%s schema_version=%d 高于当前支持版本 %d，拒绝迁移", path, ver, SchemaVersion)
+		}
+		if ver != SchemaVersion {
+			return fp, fmt.Errorf("%s schema_version=%d 不受支持", path, ver)
+		}
+		rawWins, ok := obj["windows"]
+		if !ok || rawWins == nil {
+			return fp, fmt.Errorf("%s v2 缺少 windows 对象", path)
+		}
+		winMap, ok := rawWins.(map[string]any)
+		if !ok {
+			return fp, fmt.Errorf("%s v2 windows 不是对象", path)
+		}
+		for k, v := range winMap {
+			if _, err := strictInt64(v); err != nil {
+				return fp, fmt.Errorf("%s v2 windows[%q]: %w", path, k, err)
+			}
+		}
+		return fp, nil
+	}
+
+	windows := make(map[string]int64, len(obj))
+	keys := slices.Sorted(maps.Keys(obj))
+	// 先处理裸键再处理显式 "<harness>:<model>" 键，确保同名共存时显式键确定性优先。
+	for _, explicitPass := range []bool{false, true} {
+		for _, k := range keys {
+			isExplicit := strings.Contains(k, ":")
+			if isExplicit != explicitPass {
+				continue
+			}
+			v := obj[k]
+			n, err := strictInt64(v)
+			if err != nil {
+				return fp, fmt.Errorf("%s 模型 %q 窗口值非法: %w", path, k, err)
+			}
+			if n < 0 {
+				return fp, fmt.Errorf("%s 模型 %q 窗口值不能为负: %d", path, k, n)
+			}
+			targetKey := k
+			if !isExplicit && k != "" {
+				// v1 裸模型键隐式属于 Claude Code，显式加 "claude:" 前缀，绝不静默改 "agy"。
+				targetKey = LegacyToolClaude + ":" + k
+			}
+			windows[targetKey] = n
+		}
+	}
+	out, err := marshalDeterministic(ContextWindowsV2{
+		SchemaVersion: SchemaVersion,
+		Windows:       windows,
+	})
+	if err != nil {
+		return fp, err
+	}
+	fp.newBytes = out
+	fp.needsUpgrade = true
+	return fp, nil
+}
+
+func planSettingsAndIdle(settingsPath, idlePath string) (
+	fp filePlan,
+	legacyIdlePath string,
+	legacyIdleBytes []byte,
+	legacyIdleExists bool,
+	removeLegacyIdle bool,
+	err error,
+) {
+	fp = filePlan{name: "settings.json", path: settingsPath, mode: 0o600}
+	legacyIdlePath = idlePath
+
+	var legacyIdleVal *int
+	idleRaw, _, idleExisted, err := readExistingFile(idlePath)
+	if err != nil {
+		return fp, "", nil, false, false, err
+	}
+	if idleExisted {
+		legacyIdleExists = true
+		legacyIdleBytes = idleRaw
+		n, parseErr := strconv.Atoi(strings.TrimSpace(string(idleRaw)))
+		if parseErr != nil || n < 0 || n > maxIdleMinutes {
+			return fp, "", nil, false, false, fmt.Errorf("%s 不是合法的闲置分钟整数: %q", idlePath, strings.TrimSpace(string(idleRaw)))
+		}
+		legacyIdleVal = &n
+	}
+
+	raw, mode, existed, err := readExistingFile(settingsPath)
+	if err != nil {
+		return fp, "", nil, false, false, err
+	}
+	if !existed {
+		if !idleExisted {
+			return fp, legacyIdlePath, nil, false, false, nil
+		}
+		obj := map[string]any{
+			"schema_version": SchemaVersion,
+			"idle_minutes":   *legacyIdleVal,
+		}
+		out, err := marshalDeterministic(obj)
+		if err != nil {
+			return fp, "", nil, false, false, err
+		}
+		fp.newBytes = out
+		fp.needsUpgrade = true
+		return fp, legacyIdlePath, legacyIdleBytes, true, true, nil
+	}
+
+	fp.existed, fp.origBytes, fp.mode = true, raw, mode
+	obj, err := parseStrictJSONObject(raw, settingsPath)
+	if err != nil {
+		return fp, "", nil, false, false, err
+	}
+	ver, hasVer, err := parseSchemaVersionField(obj, settingsPath)
+	if err != nil {
+		return fp, "", nil, false, false, err
+	}
+	if hasVer {
+		if ver > SchemaVersion {
+			return fp, "", nil, false, false, fmt.Errorf("%s schema_version=%d 高于当前支持版本 %d，拒绝迁移", settingsPath, ver, SchemaVersion)
+		}
+		if ver != SchemaVersion {
+			return fp, "", nil, false, false, fmt.Errorf("%s schema_version=%d 不受支持", settingsPath, ver)
+		}
+		// settings.json 已提交为 v2（例如崩溃发生在目标替换后、清理 idle-minutes 前）：
+		// 绝不回滚或覆盖窗口期新写入，只清理遗留 idle-minutes。
+		return fp, legacyIdlePath, legacyIdleBytes, legacyIdleExists, legacyIdleExists, nil
+	}
+
+	if rawHarness, ok := obj["default_harness"]; ok && rawHarness != nil {
+		h, ok := rawHarness.(string)
+		if !ok {
+			return fp, "", nil, false, false, fmt.Errorf("%s default_harness 不是字符串", settingsPath)
+		}
+		trimmed := strings.TrimSpace(h)
+		if trimmed == "" || trimmed == LegacyToolClaude {
+			// 清理已移除的 Claude 默认引擎，由运行时按已安装工具重新识别，绝不静默改写为 "agy"。
+			delete(obj, "default_harness")
+		}
+	}
+	if legacyIdleVal != nil {
+		if _, hasIdle := obj["idle_minutes"]; !hasIdle {
+			obj["idle_minutes"] = *legacyIdleVal
+		}
+	}
+	obj["schema_version"] = SchemaVersion
+
+	out, err := marshalDeterministic(obj)
+	if err != nil {
+		return fp, "", nil, false, false, err
+	}
+	fp.newBytes = out
+	fp.needsUpgrade = true
+	return fp, legacyIdlePath, legacyIdleBytes, legacyIdleExists, legacyIdleExists, nil
+}
+
+func planJSONLToolBackfill(name, path string) (filePlan, error) {
+	fp := filePlan{name: name, path: path, mode: 0o600}
+	raw, mode, existed, err := readExistingFile(path)
+	if err != nil || !existed {
+		return fp, err
+	}
+	fp.existed, fp.origBytes, fp.mode = true, raw, mode
+
+	var buf bytes.Buffer
+	changed := false
+	lines := bytes.Split(raw, []byte{'\n'})
+	for idx, rawLine := range lines {
+		trimmed := bytes.TrimSpace(rawLine)
+		if len(trimmed) == 0 {
+			continue
+		}
+		obj, err := parseStrictJSONObject(trimmed, fmt.Sprintf("%s:%d", path, idx+1))
+		if err != nil {
+			return fp, err
+		}
+		rawTool, hasTool := obj["tool"]
+		needFill := false
+		if !hasTool || rawTool == nil {
+			needFill = true
+		} else {
+			s, ok := rawTool.(string)
+			if !ok {
+				return fp, fmt.Errorf("%s:%d tool 字段不是字符串", path, idx+1)
+			}
+			if strings.TrimSpace(s) == "" {
+				needFill = true
+			}
+		}
+		if needFill {
+			obj["tool"] = LegacyToolClaude
+			encoded, err := marshalCompactDeterministic(obj)
+			if err != nil {
+				return fp, err
+			}
+			buf.Write(encoded)
+			buf.WriteByte('\n')
+			changed = true
+		} else {
+			buf.Write(trimmed)
+			buf.WriteByte('\n')
+		}
+	}
+	if changed {
+		fp.newBytes = buf.Bytes()
+		fp.needsUpgrade = true
+	}
+	return fp, nil
+}
+
+func writeBackups(plan *migrationPlan) error {
+	for _, f := range plan.files {
+		if !f.needsUpgrade || !f.existed {
+			continue
+		}
+		if err := writeImmutableBackup(f.path+BackupSuffix, f.origBytes, f.mode); err != nil {
+			return err
+		}
+	}
+	if plan.removeLegacyIdle && plan.legacyIdleExists {
+		if err := writeImmutableBackup(plan.legacyIdlePath+BackupSuffix, plan.legacyIdleBytes, 0o600); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// writeImmutableBackup 仅在 backupPath 尚不存在时原子写入原始备份，已存在时绝不覆盖。
+func writeImmutableBackup(backupPath string, data []byte, mode os.FileMode) error {
+	if _, err := os.Stat(backupPath); err == nil {
+		return nil
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return atomicfile.Write(backupPath, data, mode)
+}
+
+func writeStaged(plan *migrationPlan) error {
+	for _, f := range plan.files {
+		if !f.needsUpgrade {
+			continue
+		}
+		if err := atomicfile.Write(f.path+StagedSuffix, f.newBytes, f.mode); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func commitTargets(plan *migrationPlan) error {
+	for _, f := range plan.files {
+		if !f.needsUpgrade {
+			continue
+		}
+		if err := atomicfile.Write(f.path, f.newBytes, f.mode); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func postCommitCleanup(plan *migrationPlan) error {
+	for _, f := range plan.files {
+		staged := f.path + StagedSuffix
+		if err := os.Remove(staged); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	if plan.removeLegacyIdle {
+		if err := os.Remove(plan.legacyIdlePath); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
+func writeDoneMarker(donePath string, plan *migrationPlan) error {
+	var names []string
+	for _, f := range plan.files {
+		if f.existed || f.needsUpgrade {
+			names = append(names, f.name)
+		}
+	}
+	slices.Sort(names)
+	encoded, err := marshalDeterministic(doneMarker{
+		SchemaVersion: SchemaVersion,
+		Files:         names,
+	})
+	if err != nil {
+		return err
+	}
+	return atomicfile.Write(donePath, encoded, 0o600)
+}
+
+func parseStrictJSONObject(raw []byte, label string) (map[string]any, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return nil, fmt.Errorf("%s 内容为空，不是合法 JSON 对象", label)
+	}
+	dec := json.NewDecoder(bytes.NewReader(trimmed))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return nil, fmt.Errorf("%s JSON 解析失败: %w", label, err)
+	}
+	// 仅允许纯空白后到达 EOF；拒绝尾随垃圾字节、多余右括号或半截拼接对象。
+	var trailing any
+	if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
+		if err == nil {
+			return nil, fmt.Errorf("%s JSON 后存在多余内容", label)
+		}
+		return nil, fmt.Errorf("%s JSON 后存在非法尾随字节: %w", label, err)
+	}
+	obj, ok := v.(map[string]any)
+	if !ok || obj == nil {
+		return nil, fmt.Errorf("%s 顶层必须是 JSON 对象（不能为 null 或数组/标量）", label)
+	}
+	return obj, nil
+}
+
+func parseSchemaVersionField(obj map[string]any, label string) (ver int, present bool, err error) {
+	raw, ok := obj["schema_version"]
+	if !ok {
+		return 0, false, nil
+	}
+	n, err := strictInt64(raw)
+	if err != nil {
+		return 0, true, fmt.Errorf("%s schema_version 非法: %w", label, err)
+	}
+	return int(n), true, nil
+}
+
+func strictInt64(v any) (int64, error) {
+	switch x := v.(type) {
+	case json.Number:
+		s := x.String()
+		if n, err := strconv.ParseInt(s, 10, 64); err == nil {
+			return n, nil
+		}
+		f, err := strconv.ParseFloat(s, 64)
+		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || math.Trunc(f) != f {
+			return 0, fmt.Errorf("值 %q 不是整数", s)
+		}
+		return int64(f), nil
+	case float64:
+		if math.IsNaN(x) || math.IsInf(x, 0) || math.Trunc(x) != x {
+			return 0, fmt.Errorf("值 %v 不是整数", x)
+		}
+		return int64(x), nil
+	case int64:
+		return x, nil
+	case int:
+		return int64(x), nil
+	default:
+		return 0, fmt.Errorf("期望整数，实际为 %T", v)
+	}
+}
+
+func marshalDeterministic(v any) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+func marshalCompactDeterministic(v any) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimRight(buf.Bytes(), "\n"), nil
+}
