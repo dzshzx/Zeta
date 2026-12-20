@@ -18,14 +18,29 @@ type loadState struct {
 	err      error
 }
 
+type errorKey struct {
+	set  bool
+	text string
+}
+
+func errorKeyOf(err error) errorKey {
+	return errorKey{err != nil, clientlocales.ErrorText(err)}
+}
+
+func errorKeyIf(cond bool, err error) errorKey {
+	if !cond {
+		return errorKey{}
+	}
+	return errorKeyOf(err)
+}
+
 type loadKey struct {
 	received uint64
-	hasErr   bool
-	err      string
+	err      errorKey
 }
 
 func (s *loadState) key() loadKey {
-	return loadKey{s.received, s.err != nil, clientlocales.ErrorText(s.err)}
+	return loadKey{s.received, errorKeyOf(s.err)}
 }
 
 func (s *loadState) bind(sc *async.Scope) {

@@ -432,23 +432,16 @@ func (p *Page) SubPage() {
 	p.noticeDialog()
 }
 
-func errorTextIf(cond bool, err error) string {
-	if !cond {
-		return ""
-	}
-	return clientlocales.ErrorText(err)
-}
-
 // pageControls 返回会改变当前页面结构和菜单内容的状态。输入框自己的文字由信号保持。
 func (p *Page) pageControls() any {
 	switch p.top() {
 	case viewEffort:
 		return struct {
 			defaults *coreapi.Defaults
-			err      string
+			err      errorKey
 			models   uint64
 			busy     bool
-		}{p.defaults, clientlocales.ErrorText(p.defaultsErr), p.modelsGen, p.working}
+		}{p.defaults, errorKeyOf(p.defaultsErr), p.modelsGen, p.working}
 	case viewMemory:
 		return p.memory.key()
 	case viewDocument:
@@ -465,18 +458,19 @@ func (p *Page) pageControls() any {
 			load                                      loadKey
 			status                                    *coreapi.McpStatus
 			budget                                    *coreapi.McpToolBudget
-			kind, problem, statusErr                  string
+			kind                                      string
+			problem, statusErr                        errorKey
 			adding, formBusy, checking, budgetLoading bool
-		}{m.load.key(), m.status, m.budget, m.form.typ, errorTextIf(m.adding, m.form.problem), clientlocales.ErrorText(m.statusErr),
+		}{m.load.key(), m.status, m.budget, m.form.typ, errorKeyIf(m.adding, m.form.problem), errorKeyOf(m.statusErr),
 			m.adding, m.form.working, m.checking, m.budgetLoading}
 	case viewMcpServer:
 		m := &p.mcp
 		return struct {
 			status                                                *coreapi.McpStatus
 			tools                                                 uint64
-			toolsErr                                              string
+			toolsErr                                              errorKey
 			statusFailed, editingToken, removing, busy, toolsBusy bool
-		}{m.status, m.toolsRead, clientlocales.ErrorText(m.toolsErr), m.statusErr != nil,
+		}{m.status, m.toolsRead, errorKeyOf(m.toolsErr), m.statusErr != nil,
 			m.tokenOpen, m.removing, m.working, m.toolsBusy}
 	case viewAgents:
 		return p.agents.load.key()
@@ -491,9 +485,10 @@ func (p *Page) pageControls() any {
 		}
 		return struct {
 			models                              uint64
-			model, effort, tools, problem       string
+			model, effort, tools                string
+			problem                             errorKey
 			saving, allTools, leaving, deleting bool
-		}{p.modelsGen, d.model, d.effort, strings.Join(selected, "\x00"), clientlocales.ErrorText(a.problem), a.saving, d.allTools, a.leaving, a.delete}
+		}{p.modelsGen, d.model, d.effort, strings.Join(selected, "\x00"), errorKeyOf(a.problem), a.saving, d.allTools, a.leaving, a.delete}
 	case viewPermissions, viewPermServer:
 		return p.permissionControls()
 	case viewAgySettings:
@@ -510,18 +505,19 @@ func (p *Page) pageControls() any {
 		return struct {
 			load                      loadKey
 			working, adding, deleting bool
-			problem                   string
+			problem                   errorKey
 			target                    *coreapi.AgyPlugin
-		}{s.load.key(), s.working, s.addOpen, s.removeAsk, errorTextIf(s.addOpen, s.addProblem), s.removing}
+		}{s.load.key(), s.working, s.addOpen, s.removeAsk, errorKeyIf(s.addOpen, s.addProblem), s.removing}
 	case viewHooks:
 		h := &p.hooks
 		return struct {
 			load                       loadKey
 			working, editing, deleting bool
-			event, scope, problem      string
+			event, scope               string
+			problem                    errorKey
 			target                     *coreapi.AgyHookEntry
 		}{
-			h.load.key(), h.working, h.editOpen, h.deleteAsk, h.draft.Event, h.draft.Scope, errorTextIf(h.editOpen, h.editProblem), h.deleting,
+			h.load.key(), h.working, h.editOpen, h.deleteAsk, h.draft.Event, h.draft.Scope, errorKeyIf(h.editOpen, h.editProblem), h.deleting,
 		}
 	case viewSidecars:
 		return struct {

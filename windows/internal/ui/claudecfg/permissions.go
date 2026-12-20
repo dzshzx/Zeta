@@ -79,29 +79,29 @@ func (p *Page) permissionControls() any {
 	top := p.top()
 	type formState struct {
 		open, busy bool
-		problem    string
+		problem    errorKey
 	}
 	var rule, dirs, auto formState
 	var behavior coreapi.Behavior
 	if e := st.edit; e != nil {
-		rule, behavior = formState{e.open, e.saving, errorTextIf(e.open, e.problem)}, e.behavior
+		rule, behavior = formState{e.open, e.saving, errorKeyIf(e.open, e.problem)}, e.behavior
 	}
 	if e := st.dirsEdit; e != nil {
-		dirs = formState{e.open, e.saving, errorTextIf(e.open, e.problem)}
+		dirs = formState{e.open, e.saving, errorKeyIf(e.open, e.problem)}
 	}
 	if e := st.autoModeEdit; e != nil {
-		auto = formState{e.open, e.saving, errorTextIf(e.open, e.problem)}
+		auto = formState{e.open, e.saving, errorKeyIf(e.open, e.problem)}
 	}
 	return struct {
 		data                                 *coreapi.Permissions
-		loadErr, toolsErr                    string
+		loadErr, toolsErr                    errorKey
 		tools                                uint64
 		rule, dirs, auto                     formState
 		behavior                             coreapi.Behavior
 		busy, more, confirmDelete, toolsBusy bool
 		bulk                                 *bulkRequest
 		deleting                             *coreapi.Rule
-	}{st.data, errorTextIf(top == viewPermissions, st.loadErr), errorTextIf(top == viewPermServer, st.toolsErr), st.toolsRead, rule, dirs, auto, behavior, st.working, st.showMore, st.deleteAsk, st.toolsBusy, st.bulk, st.deleting}
+	}{st.data, errorKeyIf(top == viewPermissions, st.loadErr), errorKeyIf(top == viewPermServer, st.toolsErr), st.toolsRead, rule, dirs, auto, behavior, st.working, st.showMore, st.deleteAsk, st.toolsBusy, st.bulk, st.deleting}
 }
 
 var choiceValues = append([]coreapi.Behavior{""}, behaviors...)

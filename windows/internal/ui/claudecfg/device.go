@@ -69,12 +69,12 @@ func (p *Page) retainedDefaults() {
 	type defaultsState struct {
 		data          *coreapi.Defaults
 		models        uint64
-		err           string
+		err           errorKey
 		working       bool
 		modelsPending bool
 	}
 	ui.DynamicOn(viewstate.Bind(func() defaultsState {
-		return defaultsState{p.defaults, p.modelsGen, clientlocales.ErrorText(p.defaultsErr), p.working, p.modelsPending}
+		return defaultsState{p.defaults, p.modelsGen, errorKeyOf(p.defaultsErr), p.working, p.modelsPending}
 	}), func(defaultsState) { p.defaultsSection() })
 }
 

@@ -1,6 +1,7 @@
 package claudecfg
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
@@ -146,19 +147,28 @@ func TestInlineAndFormErrorsUpdateOnLocaleChange(t *testing.T) {
 	en := locales.In("en")
 	coreZh := corelocales.In("zh-Hans")
 	coreEn := corelocales.In("en")
-	errLocalized := clientlocales.Err(corelocales.ErrConvClosed)
 	errSlice := uncomparableLocalizedErr{"non-comparable"}
 
 	t.Run("defaultsErr", func(t *testing.T) {
+		var readErr error = errSlice
 		f := newMemZhFixture(t, func(method string, _ map[string]any) (any, bool, error) {
 			if method == "config.defaults.read" {
-				return nil, true, errSlice
+				return nil, true, readErr
 			}
 			return nil, false, nil
 		})
 		f.page.RefreshDefaults()
 		f.refresh()
 		assertLocaleSwitch(t, f, coreZh.ErrConvClosed(), coreEn.ErrConvClosed())
+
+		// 即使错误文案为空，非 nil 错误也必须令 retainedDefaults 从 LoadingRow 切到带重试的 ErrorRow。
+		readErr = errors.New("")
+		q := f.queued()
+		f.page.RefreshDefaults()
+		f.refresh()
+		f.see(zh.CommonLoading())
+		f.drain(q)
+		f.see(zh.ClaudecfgNotRead("Claude Code"), zh.CommonRetry())
 	})
 
 	t.Run("loadStateErr", func(t *testing.T) {
@@ -179,11 +189,11 @@ func TestInlineAndFormErrorsUpdateOnLocaleChange(t *testing.T) {
 			case "config.mcp.list":
 				return []coreapi.McpServer{{Name: "alpha", Scope: "user", Type: "http", URL: "https://alpha.invalid/mcp"}}, true, nil
 			case "config.mcp.status":
-				return nil, true, errLocalized
+				return nil, true, errSlice
 			case "config.mcp.addHttp":
-				return nil, true, errLocalized
+				return nil, true, errSlice
 			case "config.mcp.tools":
-				return nil, true, errLocalized
+				return nil, true, errSlice
 			}
 			return nil, false, nil
 		})
@@ -214,7 +224,7 @@ func TestInlineAndFormErrorsUpdateOnLocaleChange(t *testing.T) {
 			case "config.agents.list":
 				return []coreapi.Subagent{}, true, nil
 			case "config.agents.save":
-				return nil, true, errLocalized
+				return nil, true, errSlice
 			}
 			return nil, false, nil
 		})
@@ -233,16 +243,16 @@ func TestInlineAndFormErrorsUpdateOnLocaleChange(t *testing.T) {
 			switch method {
 			case "config.permissions.read":
 				if failLoad {
-					return nil, true, errLocalized
+					return nil, true, errSlice
 				}
 				return coreapi.Permissions{
 					Version: "v1",
 					Servers: []coreapi.ServerView{{Name: "srv", Scope: "user", Rule: "mcp__srv"}},
 				}, true, nil
 			case "config.permissions.add", "config.permissions.setAdditionalDirectories", "config.permissions.setAutoMode":
-				return nil, true, errLocalized
+				return nil, true, errSlice
 			case "config.mcp.tools":
-				return nil, true, errLocalized
+				return nil, true, errSlice
 			}
 			return nil, false, nil
 		})
@@ -287,7 +297,7 @@ func TestInlineAndFormErrorsUpdateOnLocaleChange(t *testing.T) {
 		a := &fakeAgy{}
 		f := setupZhFixture(t, newAgyFixture(t, a), func(method string, params map[string]any) (any, bool, error) {
 			if method == "config.hooks.save" || method == "config.plugins.install" {
-				return nil, true, errLocalized
+				return nil, true, errSlice
 			}
 			return a.answer(method, params)
 		})
