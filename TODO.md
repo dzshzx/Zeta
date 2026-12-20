@@ -14,6 +14,8 @@
 
 - [ ] **在 Android 15 核实个人热点的开关和状态查询能否使用系统共享网络接口。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/phone/tools/HotspotHelper.kt`）
 - [ ] **查清数字助理答完后按返回键偶尔不收起浮窗（`AssistantTest` 在模拟器上偶发失败）。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/assistant/AssistantActivity.kt`）
+- [ ] **实测核实主线程 Handler 串行注册默认网络回调在真机与 Robolectric 下的兼容性，消除注册后二次读取网络状态的覆写窗口。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/core/HubHost.kt` 的 `watchNetwork`）
+- [ ] **实测数字助理回答区改经 `whileStarted` 订阅流式回复并按条目缓存预备视图后，浮窗在生命周期边界下的收尾贴底与高度表现。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/assistant/AssistantAnswers.kt` 的 `ReplyArea`）
 
 ### 语音识别
 
@@ -39,6 +41,12 @@
 - [ ] **将 `codexbridge` 与 `agybridge` 重复的禁用工具及 MCP 表单匹配逻辑收口至 `helper/bridgekit`。**（起点 `helper/codexbridge/prompts.go` 的 `isElicitationDenied`）
 - [ ] **将 `helper/internal/fsutil` 中的网络回环、子进程清理、环境变量工具及 `helper/internal/phonemcp` 中的纯设备标识校验拆入各自无副作用内部包。**（起点 `helper/internal/fsutil/net.go`）
 - [ ] **将 `client/sshlink` 旧测试中剩余的无钉扎 `Links.ProbeWithKey` 调用迁移至 `ProbePinnedKey`，并下线 `ProbeWithKey` 及空主机公钥放行分支。**（起点 `client/sshlink/links.go`）
+- [ ] **在 `helper/bridgeproto` 收口权限响应单一裁决入口与无歧义答案选项匹配原语。**（起点 `helper/bridgeproto/frames.go` 的 `PermissionResponseBody`）
+- [ ] **为按需唤醒协议的 `WAKE`/`ACK`/`ERR` 帧补齐请求关联标识，防止极端超时后迟到确认串帧。**（起点 `helper/internal/phonewake/proto.go`）
+- [ ] **将 `helper/conv` 打开会话时的引擎解析与配置读取移出全局互斥锁临界区。**（起点 `helper/conv/manager.go` 的 `open`）
+- [ ] **将 `helper/bridgekit` 子进程 `Pdeathsig` 属性按平台文件拆分并核对其线程绑定语义。**（起点 `helper/bridgekit/rpc.go` 的 `StartClient`）
+- [ ] **将中枢 `phone.register` 退避重试状态机收敛为随连接生命周期启停的单一重试循环。**（起点 `hub/chat.go` 的 `syncPhoneProvider`）
+- [ ] **远端安装 `zeta-helper` 在构建号未升级时一并检查并补齐缺失的附属软链。**（起点 `client/hostlink/program.go` 的 `installScript`）
 
 ### 跨端界面、侧栏与交互
 
@@ -52,8 +60,12 @@
 - [ ] **将 Android 端重复实现的本地文件链接解析、嵌入标记、轮播拆页、CSV 解析、压缩包目录树、扩展名 MIME 映射与 HTML 片段外壳收口至 Go 核心 `hub/mobile` 统一提供。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/core/FileUrlPath.kt`）
 - [ ] **将 Windows 端嵌入与音视频卡片从源文本改写合成代码块迁移为 `mygo/ui/markdown` 原生块渲染，避免选中复制泄露内部围栏标记。**（起点 `windows/internal/ui/chatview/richblocks.go`）
 - [ ] **将主对话审批与委派代理审批的展示投影统一收口至中枢单轨字段，消除双端 `EffectivePrompts` 分支。**（起点 `hub/chat/state.go` 的 `EffectivePrompts`）
-- [ ] **将 `DocumentBuilder`、`MarkdownBlocks`、`ParserSession` 中的重型块语言判定收口至 `MarkdownFences`，并减少 `ThinkingTailWindow` 单行重复引用前缀扫描。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/MarkdownFences.kt`）
+- [ ] **将 `DocumentBuilder`、`MarkdownBlocks`、`ParserSession` 中的重型块语言判定收口至 `MarkdownFences`。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/MarkdownFences.kt`）
 - [ ] **在 `FollowBottom` 内建显式收尾贴底信号取代数字助理 260ms 定时窗口，并将 `CompactionSheet` 双模滚动收敛为单层虚拟化列表。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/chat/FollowBottom.kt`）
+- [ ] **在 `hub/androidbridge` 与 `hub/mobile` 补齐在途异步请求的取消路由与 `Context` 透传。**（起点 `hub/androidbridge/bridge.go` 的 `handleCall`）
+- [ ] **将设备探测成功后的主机元数据合并与匹配私钥持久化收口至中枢供双端共用。**（起点 `hub/mobile/devices.go` 的 `refreshHostMetadata`）
+- [ ] **将 `ZetaHubClient` 子进程终态迁移与多层异步请求取消收敛为单一终态入口与单层请求句柄。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/core/hub/ZetaHubClient.kt`）
+- [ ] **将 `WatchedSetRefresher` 的状态变更与写通道入队纳入同一串行锁序，消除跨线程退订交错窗口。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/core/hub/HubConversationOps.kt` 的 `watchSetItem`）
 
 ### CI、测试与文档
 
