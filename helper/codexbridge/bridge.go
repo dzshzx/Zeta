@@ -120,6 +120,7 @@ type bridge struct {
 	ids         bridgekit.IDSource
 	prompts     bridgekit.PromptStore[pendingPrompt]
 	activeTasks map[string]*bgTask
+	bgCommands  map[string]*trackedTool
 
 	activeTurn   *turnState
 	queue        bridgekit.PromptQueue[queuedPrompt]
@@ -816,11 +817,17 @@ func (b *bridge) controlRename(reqID, title, reqSessionID string) {
 }
 
 func (b *bridge) controlGetTaskOutput(reqID, taskID string) {
-	if taskID == "" || b.curStream == nil {
+	if taskID == "" {
 		b.replyControlError(reqID, "no running command with that task_id")
 		return
 	}
-	tr := b.curStream.tools[taskID]
+	var tr *trackedTool
+	if b.curStream != nil {
+		tr = b.curStream.tools[taskID]
+	}
+	if tr == nil {
+		tr = b.bgCommands[taskID]
+	}
 	if tr == nil {
 		b.replyControlError(reqID, "no running command with that task_id")
 		return
@@ -1122,6 +1129,9 @@ func (b *bridge) finishActiveTurnLocked(status, errMsg string, durationMs int64)
 	t.finished = true
 	b.lastTurnID = t.turnID
 	if t.stream != nil {
+		if status != "interrupted" {
+			b.promoteRunningCommandsLocked(t.stream, t.turnID)
+		}
 		t.stream.CloseOpenBlock()
 		if b.curStream == t.stream {
 			b.curStream = nil
@@ -1243,6 +1253,7 @@ func (b *bridge) runClearTurn(t *turnState) {
 }
 
 func (b *bridge) stopAllActiveTasks() {
+	clear(b.bgCommands)
 	if len(b.activeTasks) == 0 {
 		return
 	}

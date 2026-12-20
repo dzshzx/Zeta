@@ -122,7 +122,7 @@ func (t Tool) SummaryKeys() []string {
 // TracksTask 报告这种工具调用是否会发起后台命令、子代理或工作流任务（host.Tracker 与 tasks.Board 共用）。
 func (t Tool) TracksTask() bool {
 	switch t.Kind {
-	case ToolCommand, ToolSubagent, ToolWorkflow:
+	case ToolCommand, ToolSubagent, ToolWorkflow, ToolSchedule:
 		return true
 	}
 	return false

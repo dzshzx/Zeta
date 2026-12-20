@@ -3,6 +3,9 @@ package mobile
 import (
 	"testing"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/tasks"
+	"github.com/dzshzx/Zeta/hub/chat"
 )
 
 func TestParkedConversationDeltaClearsBusyAndPreservesItems(t *testing.T) {
@@ -98,5 +101,49 @@ func TestCoreDropAllAfterCloseDoesNotRebuildWatches(t *testing.T) {
 	c.DropAll()
 	if got := d.Opened(id); got != openedBefore {
 		t.Fatalf("Close 后 DropAll 不应重建 WatchSessions：opened %d -> %d", openedBefore, got)
+	}
+}
+
+func TestApplyDeltaPreservesActiveTasksOnLightReopenAndClearsWhenBackgroundPresent(t *testing.T) {
+	prev := State{
+		Seq: 1,
+		Conversations: []Chat{{
+			ConvID:      "r1/w1",
+			Backend:     "r1",
+			Connected:   true,
+			ActiveTasks: 2,
+			Background:  &chat.BackgroundStatus{Active: true, Running: 2, Extra: []string{"t1", "t2"}},
+			Tasks:       OptionalField[[]tasks.Task]{Set: true, Value: []tasks.Task{{ID: "t1", State: tasks.StateRunning}}},
+		}},
+	}
+	// ch.Conv == nil 时的轻投影（Background == nil 且 Tasks 省略）：必须保留 ActiveTasks 与 Background
+	light := StateDelta{
+		Seq: 2,
+		Conversations: []Chat{{
+			ConvID:    "r1/w1",
+			Backend:   "r1",
+			Opening:   true,
+			Connected: false,
+		}},
+	}
+	merged := ApplyDelta(prev, light)
+	if len(merged.Conversations) != 1 || merged.Conversations[0].ActiveTasks != 2 || merged.Conversations[0].Background == nil || !merged.Conversations[0].Background.Active {
+		t.Fatalf("轻投影不应清零 ActiveTasks/Background：%+v", merged.Conversations)
+	}
+
+	// 真实恢复后带回非空 Background（active=false, active_tasks=0）：必须正常清零
+	cleared := StateDelta{
+		Seq: 3,
+		Conversations: []Chat{{
+			ConvID:      "r1/w1",
+			Backend:     "r1",
+			Connected:   true,
+			ActiveTasks: 0,
+			Background:  &chat.BackgroundStatus{Active: false},
+		}},
+	}
+	merged2 := ApplyDelta(merged, cleared)
+	if merged2.Conversations[0].ActiveTasks != 0 || merged2.Conversations[0].Background == nil || merged2.Conversations[0].Background.Active {
+		t.Fatalf("携带明确 Background 后应更新 ActiveTasks 为 0：%+v", merged2.Conversations[0])
 	}
 }

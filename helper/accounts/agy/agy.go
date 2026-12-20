@@ -20,6 +20,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/harnesscfg/agyparse"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -380,7 +381,7 @@ func scanAgyProcs(home string) []accounts.Proc {
 			}
 			seen[holder.PID] = true
 			status := "idle"
-			if agystore.SessionRunStatus(agyDir, holder.Session) == sessionproto.StatusBusy {
+			if agystore.SessionRunStatus(agyDir, holder.Session) == sessionproto.StatusBusy || hostedMarkActive(home, holder.HostMark) {
 				status = "busy"
 			}
 			out = append(out, accounts.Proc{
@@ -430,14 +431,27 @@ func scanAgyBridgeAndServerProcs(home string, seen, skipped map[int]bool) (bridg
 		}
 		seen[pid] = true
 		mark := accounts.ReadProcEnv(pid, fsutil.HostMark)
+		status := "idle"
+		if hostedMarkActive(home, mark) {
+			status = "busy"
+		}
 		bridges = append(bridges, accounts.Proc{
 			PID:    pid,
 			Owner:  accounts.OwnerFromMark(mark),
-			Status: "idle",
+			Status: status,
 			Kind:   "agy",
 		})
 	}
 	return bridges, sharedPIDs
+}
+
+func hostedMarkActive(home, mark string) bool {
+	pkg, key, ok := strings.Cut(mark, "/")
+	if !ok || pkg == "" || key == "" {
+		return false
+	}
+	snap, err := host.SnapshotDir(host.HostDir(home, pkg, key))
+	return err == nil && snap.Active()
 }
 
 func agyProcMatchesHome(pid int, cleanHome string) bool {

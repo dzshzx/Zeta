@@ -761,17 +761,25 @@ class HubChatDecoderTest {
                 ),
             )
         apply(
-            """{"conv_id":"r1/w1","backend":"r1","key":"c1","connected":true,"background":{"active":true,"running":1,"extra":["t1"]},"tasks":[{"id":"t1","status":"running"}]}""",
+            """{"conv_id":"r1/w1","backend":"r1","key":"c1","connected":true,"active_tasks":1,"background":{"active":true,"running":1,"extra":["t1"]},"tasks":[{"id":"t1","status":"running"}]}""",
         )
         assertEquals(listOf("t1"), conv.background.extra)
+        assertEquals(1, conv.backgroundTasks)
+        assertTrue(conv.active)
 
         apply("""{"conv_id":"r1/w1","backend":"r1","key":"c1","connected":false}""")
         assertEquals(listOf("t1"), conv.background.extra)
+        assertEquals(1, conv.backgroundTasks)
+        assertTrue(conv.background.active)
+        assertTrue(conv.active)
 
         apply(
             """{"conv_id":"r1/w1","backend":"r1","key":"c1","connected":true,"background":{"active":false}}""",
         )
         assertEquals(emptyList<String>(), conv.background.extra)
+        assertEquals(0, conv.backgroundTasks)
+        assertFalse(conv.background.active)
+        assertFalse(conv.active)
     }
 
     @Test

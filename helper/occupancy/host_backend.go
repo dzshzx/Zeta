@@ -80,7 +80,7 @@ func (b *HostSocketBackend) DeviceOf(dir string) Device {
 // IsBusy 经 host.sock 读取实时快照判断托管进程是否正忙；连不上时保守按忙处理。
 func (b *HostSocketBackend) IsBusy(dir string) bool {
 	snap, err := host.SnapshotDir(dir)
-	return err != nil || snap.Busy || snap.Tasks > 0
+	return err != nil || snap.Active()
 }
 
 // RequestRelease 经 host.sock 向托管进程发送 release 控制帧。

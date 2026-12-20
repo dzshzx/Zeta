@@ -174,6 +174,14 @@ func TestAccountsSeeOwnConversations(t *testing.T) {
 	if !convs.Busy() || convs.CloseIdle() {
 		t.Fatal("在回答时不算忙")
 	}
+	f.link().Push(`{"type":"conv.state","conv":"w1","busy":false,"tasks":[{"id":"t-cmd","type":"local_bash","kind":"command","state":"running","running":true}]}`)
+	if !convs.Busy() || convs.CloseIdle() {
+		t.Fatal("有运行中后台指令时不应判为空闲或收掉进程")
+	}
+	f.link().Push(`{"type":"conv.state","conv":"w1","busy":false,"tasks":[],"delegated_prompts":[{"request_id":"dp1","kind":"tool","tool":"run_command"}]}`)
+	if !convs.Busy() || convs.CloseIdle() {
+		t.Fatal("有委派待审批请求时不应判为空闲或收掉进程")
+	}
 }
 
 func TestOptionsOnlyCarryClientViewSettings(t *testing.T) {

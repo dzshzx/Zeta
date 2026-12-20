@@ -195,6 +195,7 @@ type bridge struct {
 	knownSubagents      map[string]knownSubagent
 	claimedSubagents    map[string]bool
 	unresolvedSubagents []*unresolvedSubagent
+	unresolvedCommands  []*unresolvedCommand
 	subagentTask        map[string]string
 	subagentLabels      map[string]string
 	asyncWatchRunning   bool

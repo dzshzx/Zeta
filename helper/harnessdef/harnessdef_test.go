@@ -223,7 +223,7 @@ func TestPermissionRulesCapAndTracksTask(t *testing.T) {
 		t.Fatalf("PermissionRules 能力位异常：agy=%v codex=%v",
 			Agy.Caps().PermissionRules, Codex.Caps().PermissionRules)
 	}
-	for _, name := range []string{"run_command", "invoke_subagent", "run_workflow", "exec_command", "shell", "spawn_agent"} {
+	for _, name := range []string{"run_command", "invoke_subagent", "run_workflow", "schedule", "exec_command", "shell", "spawn_agent"} {
 		tool, ok := ToolNamed(name)
 		if !ok || !tool.TracksTask() {
 			t.Errorf("工具 %s 应标记为可发起后台任务：ok=%v tool=%+v", name, ok, tool)

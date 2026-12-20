@@ -498,7 +498,7 @@ func (h *Hub) Leave(convID string, force bool, done func(error)) {
 	if h.convs.foregroundID == convID {
 		h.setForeground("")
 	}
-	if !force && h.trackRunning && e.conv != nil && isConvActive(e.conv) {
+	if !force && h.trackRunning && e.isActive() {
 		e.closeWhenIdle = true
 		h.detachForegroundForBackground(e)
 		done(nil)
@@ -717,8 +717,10 @@ func (h *Hub) defocusCurrent() {
 		h.detachForegroundForBackground(e)
 		return
 	}
-	if h.trackRunning && e.conv != nil && isConvActive(e.conv) {
-		e.syncBackgroundState(e.conv.State())
+	if h.trackRunning && e.isActive() {
+		if e.conv != nil {
+			e.syncBackgroundState(e.conv.State())
+		}
 		h.detachForegroundForBackground(e)
 		return
 	}

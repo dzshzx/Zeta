@@ -155,7 +155,7 @@ func (d deviceConvs) matches(st chat.State) bool {
 func (d deviceConvs) Busy() bool {
 	for _, conv := range d.conn.client.Conversations() {
 		st := conv.State()
-		if d.matches(st) && (st.Busy || len(st.Prompts) > 0 || st.ActiveBackgroundCount() > 0) {
+		if d.matches(st) && isConvActive(conv) {
 			return true
 		}
 	}
@@ -168,10 +168,13 @@ func (d deviceConvs) CloseIdle() bool {
 	}
 	for _, conv := range d.conn.client.Conversations() {
 		st := conv.State()
-		if !d.matches(st) || !st.Process {
+		if !d.matches(st) || !st.Process || isConvActive(conv) {
 			continue
 		}
 		d.run(func() {
+			if isConvActive(conv) {
+				return
+			}
 			ctx, cancel := context.WithTimeout(context.Background(), closeTimeout)
 			defer cancel()
 			if err := conv.End(ctx); err != nil {

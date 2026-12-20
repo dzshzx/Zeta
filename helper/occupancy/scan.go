@@ -172,6 +172,9 @@ func (m *Manager) scanAgyPID(pid int, loadCmd func() ([]string, bool), loadFDs f
 			} else {
 				status = m.agyStatus(m.cfg.AgyDir, sid)
 			}
+			if status != sessionproto.StatusBusy && hostDir != "" && m.cfg.Host != nil && m.cfg.Host.IsBusy(hostDir) {
+				status = sessionproto.StatusBusy
+			}
 		}
 		if hostDir != "" {
 			seenHosts[hostDir] = true
@@ -315,6 +318,9 @@ func wantHostedHarness(harness, dir string, seenAgy, seenCodex map[string]bool) 
 func (m *Manager) hostedHarnessStatus(hp HostedProcess) string {
 	switch hp.Harness {
 	case sessionproto.HarnessAgy:
+		if hp.Dir != "" && m.cfg.Host != nil && m.cfg.Host.IsBusy(hp.Dir) {
+			return sessionproto.StatusBusy
+		}
 		return m.agyStatus(m.cfg.AgyDir, hp.Session)
 	case sessionproto.HarnessCodex:
 		return m.hostedCodexStatus(hp.Dir, true)

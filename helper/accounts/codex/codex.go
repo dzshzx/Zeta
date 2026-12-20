@@ -294,7 +294,7 @@ func inspectHostedCodexDir(dir, pkgName, key string, seenPID map[int]bool, seenM
 	seenPID[pid] = true
 	seenMark[pkgName+"/"+key] = true
 	status := "idle"
-	if snap.Busy || snap.Tasks > 0 {
+	if snap.Active() {
 		status = "busy"
 	}
 	return accounts.Proc{

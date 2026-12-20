@@ -118,6 +118,7 @@ type bgTask struct {
 	id            string
 	taskType      string
 	isWorkflow    bool
+	isSchedule    bool
 	description   string
 	agentType     string
 	async         bool
@@ -488,7 +489,7 @@ func (b *bridge) mergeToolFields(ts *turnStream, callID string, tr *trackedTool,
 
 	if tr.name == "invoke_subagent" && finished && !tr.done {
 		b.fillSubagentFromTranscript(tr, u)
-	} else if (agystore.IsSwarmTool(tr.name) || tr.name == "manage_task" || tr.name == "run_workflow") && finished && !tr.done {
+	} else if (agystore.IsSwarmTool(tr.name) || tr.name == "manage_task" || isBackgroundableTaskTool(tr.name)) && finished && !tr.done {
 		b.fillSwarmToolFromTranscript(callID, tr, u)
 	}
 	if finished && !tr.done {
@@ -893,8 +894,12 @@ func (b *bridge) emitFinishedToolResult(callID string, tr *trackedTool, u acpToo
 	tr.failed = tr.status == bridgeproto.ToolFailed || u.Status == "failed"
 	b.emitToolResult("", callID, tr)
 	switch tr.name {
-	case "run_command", "run_workflow":
-		b.settleBackgroundCommand(callID, tr, agystore.ParseBgCommandID(resText))
+	case "run_command", "run_workflow", "schedule":
+		if taskID := agystore.ParseBgCommandID(resText); taskID != "" {
+			b.settleBackgroundCommand(callID, tr, taskID)
+		} else if tr.backgroundID != "" {
+			b.finishCommandFromToolResult(tr, resText)
+		}
 		return
 	case "manage_task":
 		b.applyManageTaskUpdate(tr, resText)
@@ -1172,6 +1177,8 @@ func inferFromInputKeysFor(in map[string]any, kind, home, cwd string) string {
 		return "run_command"
 	case in["Script"] != nil || in["ScriptPath"] != nil:
 		return "run_workflow"
+	case in["DurationSeconds"] != nil || in["CronExpression"] != nil:
+		return "schedule"
 	case (in["Target"] != nil && in["Replacement"] != nil) || (in["Path"] != nil && in["Edits"] != nil):
 		return "edit_file"
 	case in["Content"] != nil && in["Path"] != nil:

@@ -391,6 +391,12 @@ func TestThreeHarnessesExternalAndCrossPackageHosted(t *testing.T) {
 	// 终端 Agy 与跨包托管 Agy（去重后仅 1 条）
 	assertOccupancy(t, "终端 Agy", rig.mgr.Query(testSessB), sessionproto.StatusIdle, true, sessionproto.AppTerminal, sessionproto.HarnessAgy, "work-pc", false)
 	assertOccupancy(t, "跨包托管 Agy", rig.mgr.Query(testSessC), sessionproto.StatusBusy, false, "zeta-dev", sessionproto.HarnessAgy, "work-pc", false)
+	// 摘要库报 IDLE 但托管快照存在后台任务（Host.IsBusy=true）时，托管 Agy 仍应判忙
+	rig.agyStatus[testSessC] = sessionproto.StatusIdle
+	rig.host.busy[otherAgyDir] = true
+	assertOccupancy(t, "跨包托管 Agy 后台任务忙", rig.mgr.Query(testSessC), sessionproto.StatusBusy, false, "zeta-dev", sessionproto.HarnessAgy, "work-pc", false)
+	rig.host.busy[otherAgyDir] = false
+	rig.agyStatus[testSessC] = sessionproto.StatusBusy
 	var agyCount int
 	for _, h := range rig.mgr.Holders(ScanOptions{WithHost: true, WithStatus: true}) {
 		if h.Session == testSessC && h.HostDir == otherAgyDir {

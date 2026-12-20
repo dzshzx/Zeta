@@ -41,30 +41,31 @@ type readyWaiter struct {
 }
 
 type convEntry struct {
-	id            string
-	backend       string
-	session       hostlink.Session
-	key           string
-	keyOnly       bool
-	checkCwd      bool
-	status        convStatus
-	conv          *chat.Conversation
-	opening       *openAttempt
-	keepAlive     bool
-	closeWhenIdle bool
-	fromActivity  bool
-	unattended    *Unattended
-	handoff       Handoff
-	problem       error
-	cwdProblem    error
-	lastIdent     string
-	lastPrompts   []string
-	parkedGen     uint64
-	parkedAway    [3]uint64
-	metaRev       uint64
-	urgentRev     uint64
-	openWaiters   []func(conv *chat.Conversation, convID string, err error)
-	readyWaiters  []*readyWaiter
+	id              string
+	backend         string
+	session         hostlink.Session
+	key             string
+	keyOnly         bool
+	checkCwd        bool
+	status          convStatus
+	conv            *chat.Conversation
+	opening         *openAttempt
+	keepAlive       bool
+	closeWhenIdle   bool
+	fromActivity    bool
+	reopeningActive bool
+	unattended      *Unattended
+	handoff         Handoff
+	problem         error
+	cwdProblem      error
+	lastIdent       string
+	lastPrompts     []string
+	parkedGen       uint64
+	parkedAway      [3]uint64
+	metaRev         uint64
+	urgentRev       uint64
+	openWaiters     []func(conv *chat.Conversation, convID string, err error)
+	readyWaiters    []*readyWaiter
 }
 
 func (e *convEntry) touchMeta() {
@@ -119,6 +120,13 @@ func (e *convEntry) activeOrPendingConv() *chat.Conversation {
 		return e.opening.conv.Load()
 	}
 	return nil
+}
+
+func (e *convEntry) isActive() bool {
+	if e.conv != nil {
+		return isConvActive(e.conv)
+	}
+	return e.status == convOpening && e.reopeningActive
 }
 
 func (e *convEntry) harness() string {

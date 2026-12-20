@@ -126,7 +126,7 @@ func TestSessionsDeleteRefusesActiveSessions(t *testing.T) {
 		t.Fatal("终端的进程没退")
 	}
 
-	_, _, _ = hosted(t, e, e.Name, handoffID, turnOn...)
+	_, _, _ = hosted(t, e, e.Name, handoffID, turnDone...)
 	setAgyStatus(t, e, handoffID, "busy")
 	if r := c.call("sessions.delete", `"session":"`+handoffID+`"`); r["code"] != "active" || !lexists(record) {
 		t.Fatalf("本包托管的正忙：%v", r)
@@ -134,6 +134,17 @@ func TestSessionsDeleteRefusesActiveSessions(t *testing.T) {
 	setAgyStatus(t, e, handoffID, "idle")
 	if d := asObj(c.ok("sessions.delete", `"session":"`+handoffID+`"`)); len(asList(d["deleted"])) != 1 || lexists(record) {
 		t.Fatalf("闲着时删：%v", d)
+	}
+
+	// 即使摘要库显示 idle，托管快照存在运行中后台任务时仍须拒绝删除
+	bgRecord := writeSession(t, e, handoffID, "二")
+	bgLines := append(append([]string(nil), turnDone...),
+		`{"bus_protocol":2,"harness":"agy","dir":"out","kind":"background_tasks_changed","session_id":"`+handoffID+`","task_count":1,"payload":{"tasks":[{"task_id":"`+handoffID+`/task-1","task_type":"local_bash","status":"running"}]}}`,
+	)
+	_, _, _ = hosted(t, e, e.Name, handoffID, bgLines...)
+	setAgyStatus(t, e, handoffID, "idle")
+	if r := c.call("sessions.delete", `"session":"`+handoffID+`"`); r["code"] != "active" || !lexists(bgRecord) {
+		t.Fatalf("本包托管有后台任务时不应允许删除：%v", r)
 	}
 }
 

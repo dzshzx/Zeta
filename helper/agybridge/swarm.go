@@ -137,7 +137,9 @@ func (b *bridge) finishOutOfTurnLocked(stopReason string) {
 	}
 	b.stopOutOfTurnTimerLocked()
 	ts.CloseOpenBlock()
+	b.deferPendingCommandsLocked(ts)
 	b.curStream = nil
+	b.discoverBackgroundCommandsOnLoop()
 	b.cancelPendingPrompts(stopReason == "cancelled")
 	durMs := max(int64(0), b.Now().Sub(ts.startedAt).Milliseconds())
 	b.emitPromptResultWithTiming(b.SessionID(), acpPromptResult{StopReason: stopReason, Usage: ts.turnUsage}, durMs, "", ts)
@@ -248,6 +250,9 @@ func (b *bridge) claimSwarmOutputs(force bool) {
 		if a.tr.done {
 			b.emitToolResult("", a.callID, a.tr)
 			b.applyManageTaskUpdate(a.tr, out)
+			if isBackgroundableTaskTool(a.tr.name) {
+				b.settleBackgroundCommand(a.callID, a.tr, agystore.ParseBgCommandID(out))
+			}
 		}
 	}
 	s.awaiting = kept

@@ -8,9 +8,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/bridgekit"
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
+	"github.com/dzshzx/Zeta/helper/host"
 )
 
 func TestBackgroundRunCommandLifecycleAndManageTaskKill(t *testing.T) {
@@ -481,4 +484,194 @@ func TestManageTaskCompletionOrder(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestBackgroundCommandDiscoveredOnTurnEndAndAfterCurStreamCleared(t *testing.T) {
+	t.Run("sync_discover_before_turn_result_keeps_tracker_active", func(t *testing.T) {
+		const sid = "11111111-2222-4333-8444-555555555551"
+		h := startInProcBridge(t, sid)
+		agyDir := t.TempDir()
+		h.b.RunOnLoop(func() {
+			h.b.agyDir = agyDir
+			h.b.asyncPollInterval = time.Hour // 阻止定时轮询抢跑，专测回合收尾前同步发现
+		})
+
+		h.sendStdin(busUserText("u-bg", "run long task"))
+		req := h.waitACP("session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
+		h.waitOut("init", func(ev map[string]any) bool { return busEvKind(ev) == bridgeproto.KindSessionInit })
+
+		h.sendACP(acpUpdateMsg(sid, map[string]any{
+			"sessionUpdate": "tool_call",
+			"toolCallId":    "cmd-fast-turn",
+			"name":          "run_command",
+			"status":        "in_progress",
+			"kind":          "execute",
+			"rawInput":      map[string]any{"CommandLine": "sleep 300", "WaitMsBeforeAsync": 500, "toolSummary": "Long background job"},
+		}))
+		h.waitOut("tool_call", func(ev map[string]any) bool {
+			return busEvKind(ev) == bridgeproto.KindToolCall && busEvPayload(ev)["tool_call_id"] == "cmd-fast-turn"
+		})
+
+		taskID := sid + "/task-42"
+		tp := agystore.TranscriptPath(agyDir, sid)
+		if err := os.MkdirAll(filepath.Dir(tp), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		transcriptBody := strings.Join([]string{
+			`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"run_command","args":{"CommandLine":"\"sleep 300\"","WaitMsBeforeAsync":"500","toolSummary":"\"Long background job\""}}]}`,
+			`{"step_index":2,"source":"MODEL","type":"GENERIC","status":"RUNNING","content":"Created At: 2026-12-20T20:00:00+08:00\nTool is running as a background task with task id: ` + taskID + `\nTask Description: sleep 300"}`,
+		}, "\n") + "\n"
+		if err := os.WriteFile(tp, []byte(transcriptBody), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		// 在轮询 tick 触发前直接结束主轮：必须在 turn_result 之前发出 background_tasks_changed
+		h.sendACP(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": map[string]any{"stopReason": "end_turn"}})
+		var sawTasksBeforeResult, sawResult bool
+		tracker := host.NewTracker(sid)
+		h.waitOut("turn_result", func(ev map[string]any) bool {
+			raw, _ := json.Marshal(ev)
+			tracker.Observe(raw)
+			switch busEvKind(ev) {
+			case bridgeproto.KindBackgroundTasksChanged:
+				if list, _ := busEvPayload(ev)["tasks"].([]any); len(list) == 1 && !sawResult {
+					sawTasksBeforeResult = true
+				}
+			case bridgeproto.KindTurnResult:
+				sawResult = true
+				return true
+			}
+			return false
+		})
+		if !sawTasksBeforeResult {
+			t.Fatal("回合结束前未同步发现后台命令并在 turn_result 之前上报 background_tasks_changed")
+		}
+		if !tracker.Active() {
+			t.Fatal("有后台命令运行且主轮结束后，host.Tracker.Active() 应保持为 true")
+		}
+	})
+
+	t.Run("unresolved_command_survives_curStream_clear", func(t *testing.T) {
+		var out, acp bytes.Buffer
+		b := newTestBridge(&out, &acp)
+		b.agyDir = t.TempDir()
+		sid := b.SessionID()
+		ts := b.newTurnStream()
+		b.curStream = ts
+
+		b.onToolUpdate(json.RawMessage(`{"toolCallId":"cmd-late","name":"run_command","status":"in_progress","kind":"execute","rawInput":{"CommandLine":"sleep 600"}}`))
+		b.deferPendingCommandsLocked(ts)
+		b.curStream = nil
+
+		// 磁盘尚未写入时先轮询一次，不应丢失 pending 记录
+		b.discoverBackgroundCommands()
+		if len(b.unresolvedCommands) != 1 {
+			t.Fatalf("磁盘滞后时 unresolvedCommands = %d, want 1", len(b.unresolvedCommands))
+		}
+
+		taskID := sid + "/task-99"
+		tp := agystore.TranscriptPath(b.agyDir, sid)
+		if err := os.MkdirAll(filepath.Dir(tp), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		log := `{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"run_command","args":{"CommandLine":"\"sleep 600\""}}]}
+{"step_index":2,"source":"MODEL","type":"GENERIC","status":"RUNNING","content":"Tool is running as a background task with task id: ` + taskID + `"}
+`
+		if err := os.WriteFile(tp, []byte(log), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		b.discoverBackgroundCommands()
+		if b.activeTasks[taskID] == nil {
+			t.Fatalf("curStream 清空后延迟落盘的后台命令未被发现：active=%v", b.activeTasks)
+		}
+		if len(b.unresolvedCommands) != 0 {
+			t.Fatalf("发现后应移出 unresolvedCommands：got %d", len(b.unresolvedCommands))
+		}
+	})
+}
+
+func TestScheduleBackgroundTaskAndClaimSwarmOutputs(t *testing.T) {
+	t.Run("schedule_timer_and_cron_lifecycle", func(t *testing.T) {
+		agyDir := t.TempDir()
+		var out, acp bytes.Buffer
+		b := newTestBridge(&out, &acp)
+		b.agyDir = agyDir
+		sid := b.SessionID()
+		b.curStream = b.newTurnStream()
+
+		timerID := sid + "/task-10"
+		cronID := sid + "/task-11"
+		tp := agystore.TranscriptPath(agyDir, sid)
+		if err := os.MkdirAll(filepath.Dir(tp), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		lines := []string{
+			`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"schedule","args":{"DurationSeconds":"45","Prompt":"\"check logs\""}},{"name":"schedule","args":{"CronExpression":"\"*/3 * * * *\"","Prompt":"\"monitor tick\""}}]}`,
+			`{"step_index":2,"source":"MODEL","type":"GENERIC","status":"RUNNING","content":"Created At: 2026-12-20T20:00:00+08:00\nTool is running as a background task with task id: ` + timerID + `\nTask Description: Timer: 45s, Prompt: check logs"}`,
+			`{"step_index":3,"source":"MODEL","type":"GENERIC","status":"RUNNING","content":"Created At: 2026-12-20T20:00:01+08:00\nTool is running as a background task with task id: ` + cronID + `\nTask Description: Cron: */3 * * * *, Prompt: monitor tick"}`,
+		}
+		if err := os.WriteFile(tp, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		b.onToolUpdate(json.RawMessage(`{"toolCallId":"sched-timer","name":"schedule","status":"in_progress","rawInput":{"DurationSeconds":45,"Prompt":"check logs"}}`))
+		b.onToolUpdate(json.RawMessage(`{"toolCallId":"sched-cron","name":"schedule","status":"in_progress","rawInput":{"CronExpression":"*/3 * * * *","Prompt":"monitor tick"}}`))
+		b.discoverBackgroundCommands()
+		if b.activeTasks[timerID] == nil || b.activeTasks[cronID] == nil {
+			t.Fatalf("schedule 未登记为后台任务：active=%v", b.activeTasks)
+		}
+
+		// 一次性 timer 触发后应结束；周期 cron 触发一次不应结束
+		lines = append(lines,
+			`{"step_index":4,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","content":"[Message] timestamp=2026-12-20T12:00:45Z sender=`+timerID+` priority=MESSAGE_PRIORITY_HIGH content=check logs"}`,
+			`{"step_index":5,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","content":"[Message] timestamp=2026-12-20T12:03:00Z sender=`+cronID+` priority=MESSAGE_PRIORITY_HIGH content=monitor tick"}`,
+		)
+		if err := os.WriteFile(tp, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		b.pollAsyncTasks()
+		if b.activeTasks[timerID] != nil {
+			t.Fatal("一次性 schedule 触发后应从 activeTasks 结束")
+		}
+		if b.activeTasks[cronID] == nil {
+			t.Fatal("周期性 schedule 触发一次后仍应保持运行")
+		}
+
+		// 取消 cron 后应结束
+		b.onToolUpdate(json.RawMessage(`{"toolCallId":"kill-cron","name":"manage_task","status":"completed","rawInput":{"Action":"kill","TaskId":"` + cronID + `"},"rawOutput":{"output":"Task \"` + cronID + `\" cancelled."}}`))
+		if b.activeTasks[cronID] != nil {
+			t.Fatal("manage_task(kill) 后 cron 应从 activeTasks 结束")
+		}
+	})
+
+	t.Run("claim_swarm_outputs_registers_background_task", func(t *testing.T) {
+		agyDir := t.TempDir()
+		var out, acp bytes.Buffer
+		b := newTestBridge(&out, &acp)
+		b.agyDir = agyDir
+		sid := b.SessionID()
+		b.curStream = b.newTurnStream()
+
+		// ACP 先发送 completed 且无输出，记录随后才落盘
+		b.onToolUpdate(json.RawMessage(`{"toolCallId":"wf-empty","name":"run_workflow","status":"completed","rawInput":{"ScriptPath":"/w/run.py","Description":"Delayed backfill"}}`))
+		if len(b.swarmOutputs.awaiting) != 1 {
+			t.Fatalf("expected run_workflow to await transcript backfill, got %d", len(b.swarmOutputs.awaiting))
+		}
+
+		taskID := sid + "/task-55"
+		tp := agystore.TranscriptPath(agyDir, sid)
+		if err := os.MkdirAll(filepath.Dir(tp), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		body := `{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"id":"wf-empty","name":"run_workflow","args":{"ScriptPath":"\"/w/run.py\"","Description":"\"Delayed backfill\""}}]}
+{"step_index":2,"source":"MODEL","type":"GENERIC","status":"DONE","tool_call_id":"wf-empty","content":"Tool is running as a background task with task id: ` + taskID + `"}
+`
+		if err := os.WriteFile(tp, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		b.claimSwarmOutputs(true)
+		if b.activeTasks[taskID] == nil {
+			t.Fatalf("claimSwarmOutputs 补全回执后未登记后台任务：active=%v", b.activeTasks)
+		}
+	})
 }

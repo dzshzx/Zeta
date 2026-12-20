@@ -344,6 +344,9 @@ func (b *bridge) completePromptTurn(t *turnState, settled <-chan promptSettlemen
 		return
 	}
 
+	if pr.StopReason != "cancelled" {
+		b.discoverBackgroundCommandsWithPoll(false)
+	}
 	b.reconcileActiveTasksAfterTurn(pr.StopReason, nil)
 	forkMsgID := st.forkMsgID
 	if st.canDiskFallback {
@@ -387,6 +390,9 @@ func (b *bridge) settlePromptReplyLocked(t *turnState, pr acpPromptResult, err e
 	st := promptSettlement{pr: pr, err: err, forkMsgID: t.stream.lastMessageID, prevReportedStep: b.lastReportedStep}
 	st.canDiskFallback = st.forkMsgID == "" && t.sid != "" && err == nil && pr.StopReason != "cancelled" && b.pendingTurn == nil && b.preemptedTurn == nil
 	if b.curStream == t.stream {
+		if err == nil && pr.StopReason != "cancelled" {
+			b.deferPendingCommandsLocked(t.stream)
+		}
 		b.curStream = nil
 	}
 	cancelAll := err != nil || pr.StopReason == "cancelled"
@@ -444,6 +450,7 @@ func (b *bridge) forceFinishPreemptedLocked() {
 	prev.finished = true
 	prev.stream.CloseOpenBlock()
 	if b.curStream == prev.stream {
+		b.deferPendingCommandsLocked(prev.stream)
 		b.curStream = nil
 	}
 	b.cancelPendingPrompts(false)
@@ -618,6 +625,7 @@ func (b *bridge) runClear(uuid string) {
 		b.knownSubagents = nil
 		b.claimedSubagents = nil
 		b.unresolvedSubagents = nil
+		b.unresolvedCommands = nil
 		b.subTools = nil
 		b.pendingStepSteers = nil
 		b.stepInjectHandedOff = false

@@ -219,6 +219,7 @@ func (h *Hub) startOpen(req openRequest, notify func(*chat.Conversation, string,
 	e.keepAlive = e.keepAlive || req.keepAlive
 	e.closeWhenIdle = req.closeWhenIdle
 	e.fromActivity = req.fromActivity
+	e.reopeningActive = false
 	e.setUnattended(req.unattended)
 	e.lastIdent = cmp.Or(sess.ID, req.key, e.lastIdent)
 	e.touchUrgent(h.convs)
@@ -372,6 +373,7 @@ func (h *Hub) finishOpening(att *openAttempt, conv *chat.Conversation, cwdProble
 			h.convs.unbindConv(created)
 		}
 		h.finishFailedOpening(e, att.conn, cwdProblem, err)
+		e.reopeningActive = false
 		if wasUnnamed {
 			h.retryPendingActivity(e.backend)
 		}
@@ -381,6 +383,7 @@ func (h *Hub) finishOpening(att *openAttempt, conv *chat.Conversation, cwdProble
 	h.convs.bindConv(conv, e)
 	e.conv = conv
 	e.status = convReady
+	e.reopeningActive = false
 	e.cwdProblem = cwdProblem
 	e.problem = nil
 	e.key = cmp.Or(conv.Key(), e.key)
@@ -530,6 +533,7 @@ func (h *Hub) reopenEntry(e *convEntry) {
 	wasForeground := h.convs.foregroundID == e.id
 	prevStatus := e.status
 	prevConv := e.conv
+	wasActive := e.isActive()
 	s := e.session
 	key := e.key
 	if e.conv != nil {
@@ -565,6 +569,7 @@ func (h *Hub) reopenEntry(e *convEntry) {
 		h.abandonOpenAttempt(att, true)
 	}
 	if !h.Usable(e.backend) {
+		e.reopeningActive = false
 		why := errors.New(h.Unavailable(e.backend))
 		if wasForeground {
 			e.session = s
@@ -582,8 +587,10 @@ func (h *Hub) reopenEntry(e *convEntry) {
 
 	x, ok := h.Host(e.backend)
 	if !ok {
+		e.reopeningActive = false
 		return
 	}
+	e.reopeningActive = wasActive
 	e.session = s
 	e.key = key
 	e.keyOnly = !wasForeground && s.ID == "" && key != ""

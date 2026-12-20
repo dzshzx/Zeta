@@ -13,6 +13,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/bridgekit"
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
+	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
@@ -455,15 +456,88 @@ func TestSubagentApprovalNamesTheSubagent(t *testing.T) {
 
 func TestCommandFinishedAfterTurnStillReports(t *testing.T) {
 	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})
-	h.runTurn(func() {
+	turnEvents := h.runTurn(func() {
 		h.notifyRaw("item/started", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"commandExecution","id":"bg","command":"make","status":"inProgress"}}`)
 		h.notifyRaw("turn/completed", turnDone)
 	})
-	h.notifyRaw("item/completed", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"commandExecution","id":"bg","command":"make","status":"completed","exitCode":0,"aggregatedOutput":"做完了"}}`)
+
+	// 回合结束时仍在运行的命令必须先晋升为 local_bash 后台任务，保证 host.Tracker 在 turn_result 后依然保持 Active。
+	tracker := host.NewTracker("thr-1")
+	var sawBgBeforeResult, sawStarted, sawResult bool
+	for _, ev := range turnEvents {
+		raw, err := bridgeproto.EncodeFrame(ev.Frame.Header, ev.Body)
+		if err != nil {
+			t.Fatalf("EncodeFrame: %v", err)
+		}
+		tracker.Observe(raw)
+		switch b := ev.Body.(type) {
+		case bridgeproto.BackgroundTasksChangedBody:
+			if !sawResult && len(b.Tasks) == 1 && b.Tasks[0].TaskID == "bg" && b.Tasks[0].TaskType == bridgeproto.TaskTypeLocalBash && b.Tasks[0].Description == "make" {
+				sawBgBeforeResult = true
+			}
+		case bridgeproto.TaskStartedBody:
+			if b.TaskID == "bg" && b.TaskType == bridgeproto.TaskTypeLocalBash && b.IsBackgrounded {
+				sawStarted = true
+			}
+		case bridgeproto.TurnResultBody:
+			sawResult = true
+		}
+	}
+	if !sawBgBeforeResult || !sawStarted {
+		t.Fatalf("跨轮后台命令未在 turn_result 前登记为 local_bash 任务：changed=%v started=%v", sawBgBeforeResult, sawStarted)
+	}
+	if !tracker.Active() {
+		t.Fatal("主轮结束但跨轮后台命令仍在跑时，host.Tracker.Active() 应保持为 true")
+	}
+
+	// 主轮结束后仍应接收命令输出增量并支持 controlGetTaskOutput 查询。
+	h.notifyRaw("item/commandExecution/outputDelta", `{"threadId":"thr-1","turnId":"t-1","itemId":"bg","delta":"building...\n"}`)
 	h.waitBus(func(ev busEvent) bool {
-		tr, ok := ev.Body.(bridgeproto.ToolResultBody)
-		return ok && tr.ToolCallID == "bg" && strings.Contains(tr.Text, "做完了")
+		tu, ok := ev.Body.(bridgeproto.ToolUpdateBody)
+		return ok && tu.ToolCallID == "bg" && len(tu.Terminals) == 1 && tu.Terminals[0].OutputDelta == "building...\n"
 	})
+	h.sendBus(bridgeproto.ControlRequestBody{RequestID: "out-1", Action: bridgeproto.ControlGetTaskOutput, TaskID: "bg"})
+	outEv := h.waitBus(func(ev busEvent) bool {
+		cr, ok := ev.Body.(bridgeproto.ControlResponseBody)
+		return ok && cr.RequestID == "out-1"
+	})
+	cr := outEv.Body.(bridgeproto.ControlResponseBody)
+	if !cr.OK {
+		t.Fatalf("跨轮查询后台命令输出失败：%+v", cr)
+	}
+	var outRes bridgeproto.TaskOutputResult
+	if err := json.Unmarshal(cr.Result, &outRes); err != nil || !strings.Contains(outRes.Output, "building...") {
+		t.Fatalf("跨轮后台命令输出不对：err=%v res=%+v", err, outRes)
+	}
+
+	// 命令真正结束后应补发 tool_result、task_completed 与空的 background_tasks_changed，之后 tracker 回到非活跃。
+	h.notifyRaw("item/completed", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"commandExecution","id":"bg","command":"make","status":"completed","exitCode":0,"aggregatedOutput":"做完了"}}`)
+	var sawToolRes, sawTaskDone, sawBgEmpty bool
+	h.waitBus(func(ev busEvent) bool {
+		raw, err := bridgeproto.EncodeFrame(ev.Frame.Header, ev.Body)
+		if err != nil {
+			t.Fatalf("EncodeFrame: %v", err)
+		}
+		tracker.Observe(raw)
+		switch b := ev.Body.(type) {
+		case bridgeproto.ToolResultBody:
+			if b.ToolCallID == "bg" && strings.Contains(b.Text, "做完了") {
+				sawToolRes = true
+			}
+		case bridgeproto.TaskCompletedBody:
+			if b.TaskID == "bg" && b.Status == "completed" {
+				sawTaskDone = true
+			}
+		case bridgeproto.BackgroundTasksChangedBody:
+			if len(b.Tasks) == 0 {
+				sawBgEmpty = true
+			}
+		}
+		return sawToolRes && sawTaskDone && sawBgEmpty
+	})
+	if tracker.Active() {
+		t.Fatal("跨轮后台命令结束后 host.Tracker.Active() 应回到 false")
+	}
 }
 
 func TestLateRetryCannotChangeCurrentTurn(t *testing.T) {

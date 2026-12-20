@@ -154,9 +154,15 @@ internal data class HubChatState(
             crewRecords =
                 keepOrUse(ChatOmittedField.CrewRecords, prev.crewRecords, cur.crewRecords),
             swarmCrew = keepOrUse(ChatOmittedField.SwarmCrew, prev.swarmCrew, cur.swarmCrew),
+            activeTasks =
+                if (backgroundMissing && ChatOmittedField.Tasks in omittedFields) {
+                    prev.activeTasks
+                } else {
+                    cur.activeTasks
+                },
             background =
                 if (backgroundMissing && ChatOmittedField.Tasks in omittedFields) {
-                    cur.background.copy(extra = prev.background.extra)
+                    prev.background
                 } else {
                     cur.background
                 },

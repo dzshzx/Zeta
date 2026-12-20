@@ -469,6 +469,13 @@ func copyOmittedChatFields(dst, prev *Chat) {
 	applyOptional(&dst.Commands, prev.Commands)
 	applyOptional(&dst.Composer, prev.Composer)
 	applyOptional(&dst.ConfigOptions, prev.ConfigOptions)
+	if dst.Background == nil && !dst.Tasks.Set {
+		dst.ActiveTasks = prev.ActiveTasks
+		if prev.Background != nil {
+			bg := *prev.Background
+			dst.Background = &bg
+		}
+	}
 	applyOptional(&dst.Tasks, prev.Tasks)
 	applyOptional(&dst.Todos, prev.Todos)
 	applyOptional(&dst.Artifacts, prev.Artifacts)
