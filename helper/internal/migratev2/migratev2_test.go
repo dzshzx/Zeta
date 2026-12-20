@@ -1040,4 +1040,47 @@ func TestMigrateHostReviewFixesHeaderFallbackDupKeyAndS5(t *testing.T) {
 			t.Fatalf("符号链接 donePath 应被拒绝，实际 (%v, %v)", done, err)
 		}
 	})
+
+	t.Run("cold_path_rejects_symlinks", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("symlink creation requires elevated privilege on windows")
+		}
+		dir := t.TempDir()
+		realFile := filepath.Join(dir, "real.json")
+		writeTestFile(t, realFile, []byte(`{"auto_title":true}`))
+
+		// readExistingFile 拒绝符号链接。
+		linkFile := filepath.Join(dir, "link.json")
+		if err := os.Symlink(realFile, linkFile); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, _, err := readExistingFile(linkFile); err == nil {
+			t.Fatal("readExistingFile 应拒绝符号链接")
+		}
+
+		// writeImmutableBackup 拒绝符号链接，绝不覆盖目标。
+		backupLink := filepath.Join(dir, "backup.pre-v2.bak")
+		if err := os.Symlink(realFile, backupLink); err != nil {
+			t.Fatal(err)
+		}
+		if err := writeImmutableBackup(backupLink, []byte("overwrite"), 0o600); err == nil {
+			t.Fatal("writeImmutableBackup 应拒绝符号链接")
+		}
+
+		// buildPlan 拒绝符号链接 staged 文件。
+		stagedDir := t.TempDir()
+		stagedTarget := filepath.Join(stagedDir, "target.staged")
+		writeTestFile(t, stagedTarget, []byte(`{}`))
+		stagedLink := filepath.Join(stagedDir, "settings.json"+StagedSuffix)
+		if err := os.Symlink(stagedTarget, stagedLink); err != nil {
+			t.Fatal(err)
+		}
+		dirs, err := resolveDirs(stagedDir, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := buildPlan(dirs); err == nil {
+			t.Fatal("buildPlan 应拒绝符号链接 staged 文件")
+		}
+	})
 }

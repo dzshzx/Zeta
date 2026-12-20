@@ -46,17 +46,6 @@ echo "Installed agy 1.5.20"
 			_, _ = w.Write([]byte("#!/bin/bash\necho 'network unreachable' >&2\nexit 1\n"))
 		case "/agy-nobin.sh":
 			_, _ = w.Write([]byte("#!/bin/bash\necho 'done without binary'\n"))
-		case "/claude-ok.sh":
-			_, _ = w.Write([]byte(`#!/bin/bash
-set -e
-mkdir -p "$HOME/.local/bin"
-cat > "$HOME/.local/bin/claude" <<'EOF'
-#!/bin/bash
-if [ "$1" = "--version" ]; then echo "2.1.333 (Claude Code)"; fi
-EOF
-chmod +x "$HOME/.local/bin/claude"
-echo "Installed claude 2.1.333"
-`))
 		case "/codex-ok.sh":
 			_, _ = w.Write([]byte(`#!/bin/bash
 set -e

@@ -174,6 +174,7 @@ type modelMenuCache struct {
 	spec chat.ModelMenuSpec
 }
 
+// configOptionsRef 以不可变快照切片的首元素指针与长度作为缓存键，调用方不得原地修改该切片。
 type configOptionsRef struct {
 	head  *chat.ConfigOption
 	count int
@@ -217,7 +218,7 @@ func applyConfigOptionModels(spec *chat.ModelMenuSpec, opts []chat.ConfigOption)
 	spec.Latest = choices
 	spec.Chosen = chosen
 	spec.ChosenName = cmp.Or(chosenName, chat.ReadableModel(chosen))
-	if spec.IconKey == "" && chosen != "" {
+	if (spec.IconKey == "" || spec.IconKey == chat.ModelIconDefault) && chosen != "" {
 		spec.IconKey = chat.ModelIconKey(chosen)
 		spec.IconSymbol = chat.ModelIconSymbol(spec.IconKey)
 	}

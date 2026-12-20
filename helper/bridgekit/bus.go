@@ -1,6 +1,7 @@
 package bridgekit
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"io"
@@ -460,8 +461,8 @@ func ReplyElicitationResponse[T any](
 		onTaken(item)
 	}
 	res := map[string]any{"action": cmp.Or(resp.Action, "cancel")}
-	if len(resp.Content) > 0 && string(resp.Content) != "null" {
-		res["content"] = resp.Content
+	if trimmed := bytes.TrimSpace(resp.Content); len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null")) {
+		res["content"] = json.RawMessage(trimmed)
 	}
 	_ = client.Reply(rpcIDOf(item), res)
 }

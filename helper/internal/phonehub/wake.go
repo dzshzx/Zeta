@@ -58,6 +58,7 @@ type wakeWaiter struct {
 	clientKey    string
 	message      json.RawMessage
 	timer        *time.Timer
+	canceled     bool
 }
 
 type wakeFlight struct {
@@ -307,11 +308,21 @@ func (h *Hub) dispatchWaitersAsync(waiters []*wakeWaiter) {
 	go func() {
 		defer func() {
 			h.mu.Lock()
+			for _, w := range waiters {
+				delete(h.dispatchingWaiters, w)
+			}
 			h.dispatching -= len(waiters)
 			h.mu.Unlock()
 		}()
 		for _, w := range waiters {
-			res, err := h.dispatchCall(w.caller, w.replyID, w.host, w.clientKey, w.wantDeviceID, w.message, false)
+			res, err := h.dispatchCallForWaiter(w.caller, w.replyID, w.host, w.clientKey, w.wantDeviceID, w.message, false, w)
+			h.mu.Lock()
+			canceled := w.canceled
+			delete(h.dispatchingWaiters, w)
+			h.mu.Unlock()
+			if canceled {
+				continue
+			}
 			if err != nil {
 				w.caller.Reply(w.replyID, nil, err)
 			} else if res != core.Later {

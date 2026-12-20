@@ -17,7 +17,7 @@ object CoreStrings {
     /**
      * 「已打断，先处理插话」
      *
-     * 对话里的灰色提示：用户插话，Claude 停下当前这一轮先处理插的话。
+     * 对话里的灰色提示：用户插话，引擎停下当前这一轮先处理插的话。
      */
     fun noticeSteered(): String = catalog.say("noticeSteered")
 
@@ -38,7 +38,7 @@ object CoreStrings {
     /**
      * 「已跳过」
      *
-     * 工具那一步的结果：同一条回复里这次调用排在提问后面，Claude Code 停下等回答，没有执行它（没出错，也没被拒绝）。
+     * 工具那一步的结果：同一条回复里这次调用排在提问后面，引擎停下等回答，没有执行它（没出错，也没被拒绝）。
      */
     fun stepSkipped(): String = catalog.say("stepSkipped")
 
@@ -66,7 +66,7 @@ object CoreStrings {
     /**
      * 「上下文已清空，下面是新的对话」
      *
-     * 对话里的灰色提示：/clear 之后 Claude Code 换了一个新会话。
+     * 对话里的灰色提示：/clear 之后引擎换了一个新会话。
      */
     fun noticeContextCleared(): String = catalog.say("noticeContextCleared")
 
@@ -87,7 +87,7 @@ object CoreStrings {
     /**
      * 「上下文已自动压缩」
      *
-     * 对话里的灰色提示：Claude Code 自动压缩了上下文。
+     * 对话里的灰色提示：引擎自动压缩了上下文。
      */
     fun noticeAutoCompacted(): String = catalog.say("noticeAutoCompacted")
 
@@ -122,28 +122,28 @@ object CoreStrings {
     /**
      * 「模型已从 {from} 降级为 {to}」
      *
-     * 对话里的出错提示：Claude Code 自动换成了备用模型，from 和 to 是模型 ID 原样，如 claude-opus-5-5。
+     * 对话里的出错提示：引擎自动换成了备用模型，from 和 to 是模型 ID 原样。
      */
     fun noticeModelFallback(from: String, to_: String): String = catalog.say("noticeModelFallback", mapOf("from" to from, "to" to to_))
 
     /**
      * 「模型已降级为 {to}」
      *
-     * 对话里的出错提示：Claude Code 自动换成了备用模型，没说原来是哪个，to 是模型 ID 原样。
+     * 对话里的出错提示：引擎自动换成了备用模型，没说原来是哪个，to 是模型 ID 原样。
      */
     fun noticeModelFallbackTo(to_: String): String = catalog.say("noticeModelFallbackTo", mapOf("to" to to_))
 
     /**
      * 「模型已触发降级」
      *
-     * 对话里的出错提示：Claude Code 说换了备用模型，但没说换成哪个。
+     * 对话里的出错提示：引擎说换了备用模型，但没说换成哪个。
      */
     fun noticeModelFallbackUnknown(): String = catalog.say("noticeModelFallbackUnknown")
 
     /**
      * 「{notice}（{trigger}）」
      *
-     * 上面三句模型降级提示后面带上原因：notice 是那句提示，trigger 是 Claude Code 给的原因原样，如 overloaded。
+     * 上面三句模型降级提示后面带上原因：notice 是那句提示，trigger 是引擎给的原因原样，如 overloaded。
      */
     fun noticeModelFallbackTrigger(notice: String, trigger: String): String = catalog.say("noticeModelFallbackTrigger", mapOf("notice" to notice, "trigger" to trigger))
 
@@ -157,7 +157,7 @@ object CoreStrings {
     /**
      * 「压缩上下文失败」
      *
-     * 对话里的出错提示：压缩上下文失败；Claude Code 给了原因时用 noticeActionFailed 接在后面。
+     * 对话里的出错提示：压缩上下文失败；引擎给了原因时用 noticeActionFailed 接在后面。
      */
     fun noticeCompactFailed(): String = catalog.say("noticeCompactFailed")
 
@@ -178,21 +178,21 @@ object CoreStrings {
     /**
      * 「本地持久化写入丢失（{reason}）」
      *
-     * 对话里的出错提示：Claude Code 没能把数据写到本机磁盘，reason 是原因（下面几句之一，或错误码原样）。
+     * 对话里的出错提示：引擎没能把数据写到本机磁盘，reason 是原因（下面几句之一，或错误码原样）。
      */
     fun noticeWritesLost(reason: String): String = catalog.say("noticeWritesLost", mapOf("reason" to reason))
 
     /**
      * 「本地持久化写入丢失（{reason}）：{targets}」
      *
-     * 同上，targets 是丢了的几样东西（会话记录、全局配置，或 Claude Code 给的名称原样）。
+     * 同上，targets 是丢了的几样东西（会话记录、全局配置，或引擎给的名称原样）。
      */
     fun noticeWritesLostTargets(reason: String, targets: String): String = catalog.say("noticeWritesLostTargets", mapOf("reason" to reason, "targets" to targets))
 
     /**
      * 「写入失败」
      *
-     * 本地持久化写入丢失提示里的原因：Claude Code 没给错误码。
+     * 本地持久化写入丢失提示里的原因：引擎没给错误码。
      */
     fun noticeWritesLostFailed(): String = catalog.say("noticeWritesLostFailed")
 
@@ -220,14 +220,14 @@ object CoreStrings {
     /**
      * 「全局配置」
      *
-     * 本地持久化写入丢失提示里丢了的东西：Claude Code 的全局配置（~/.claude.json）。
+     * 本地持久化写入丢失提示里丢了的东西：引擎的全局配置。
      */
     fun noticeWritesLostGlobalConfig(): String = catalog.say("noticeWritesLostGlobalConfig")
 
     /**
      * 「接口请求出错」
      *
-     * 对话里的出错提示：请求模型接口出错，Claude Code 没给原因。
+     * 对话里的出错提示：请求模型接口出错，引擎没给原因。
      */
     fun noticeApiError(): String = catalog.say("noticeApiError")
 
@@ -241,7 +241,7 @@ object CoreStrings {
     /**
      * 「接口请求出错（{hints}）：{detail}」
      *
-     * 同上，detail 是 Claude Code 给的报错原文。
+     * 同上，detail 是引擎给的报错原文。
      */
     fun noticeApiErrorHintsDetail(hints: String, detail: String): String = catalog.say("noticeApiErrorHintsDetail", mapOf("hints" to hints, "detail" to detail))
 
@@ -262,14 +262,14 @@ object CoreStrings {
     /**
      * 「触发限流，恢复时间 {resetsAt}」
      *
-     * 接口请求出错提示里的线索：被限流了，resetsAt 是 Claude Code 给的恢复时刻原样。
+     * 接口请求出错提示里的线索：被限流了，resetsAt 是引擎给的恢复时刻原样。
      */
     fun noticeApiErrorRateLimited(resetsAt: String): String = catalog.say("noticeApiErrorRateLimited", mapOf("resetsAt" to resetsAt))
 
     /**
      * 「工具 {tool} 已被拒绝：{reason}」
      *
-     * 对话里的出错提示：工具调用被拒绝，tool 是工具名，reason 是 Claude Code 给的原因原样。
+     * 对话里的出错提示：工具调用被拒绝，tool 是工具名，reason 是引擎给的原因原样。
      */
     fun noticeToolDeniedReason(tool: String, reason: String): String = catalog.say("noticeToolDeniedReason", mapOf("tool" to tool, "reason" to reason))
 
@@ -283,7 +283,7 @@ object CoreStrings {
     /**
      * 「工具调用已被拒绝：{reason}」
      *
-     * 对话里的出错提示：工具调用被拒绝，没说是哪个工具，reason 是 Claude Code 给的原因原样。
+     * 对话里的出错提示：工具调用被拒绝，没说是哪个工具，reason 是引擎给的原因原样。
      */
     fun noticeToolCallDeniedReason(reason: String): String = catalog.say("noticeToolCallDeniedReason", mapOf("reason" to reason))
 
@@ -297,7 +297,7 @@ object CoreStrings {
     /**
      * 「指令文件 {file} 过大（{size} / {limit} 字符），部分内容可能被截断」
      *
-     * 对话里的出错提示：CLAUDE.md 这类指令文件超过大小上限，file 是路径，size 是字符数，limit 是上限。
+     * 对话里的出错提示：AGENTS.md 这类指令文件超过大小上限，file 是路径，size 是字符数，limit 是上限。
      */
     fun noticeInstructionTooLargeSize(file: String, size: String, limit: String): String = catalog.say("noticeInstructionTooLargeSize", mapOf("file" to file, "size" to size, "limit" to limit))
 
@@ -325,7 +325,7 @@ object CoreStrings {
     /**
      * 「应用权限规则失败」
      *
-     * 控制请求出错：把权限规则交给 Claude Code 失败。
+     * 控制请求出错：把权限规则交给引擎失败。
      */
     fun noticeApplyRulesFailed(): String = catalog.say("noticeApplyRulesFailed")
 
@@ -353,7 +353,7 @@ object CoreStrings {
     /**
      * 「开关 Ultracode 失败」
      *
-     * 控制请求出错：在对话里开关 Ultracode（Claude Code 每个任务都用 Workflow 编排多个子代理的模式）失败。Ultracode 是产品名，不翻译。
+     * 控制请求出错：在对话里开关 Ultracode 失败（历史兼容键）。Ultracode 是产品名，不翻译。
      */
     fun noticeSetUltracodeFailed(): String = catalog.say("noticeSetUltracodeFailed")
 
@@ -395,7 +395,7 @@ object CoreStrings {
     /**
      * 「请求出错，正在重试{attempt, plural, =0 {} other {（第 # 次）}}」
      *
-     * 等待指示旁的一句：模型请求出错，Claude Code 在重试；attempt 是第几次，不知道时为 0。
+     * 等待指示旁的一句：模型请求出错，引擎在重试；attempt 是第几次，不知道时为 0。
      */
     fun statusRetrying(attempt: Int): String = catalog.say("statusRetrying", mapOf("attempt" to attempt))
 
@@ -423,21 +423,21 @@ object CoreStrings {
     /**
      * 「已中断」
      *
-     * 一轮结束的通知：Claude Code 进程意外没了。
+     * 一轮结束的通知：引擎进程意外退出。
      */
     fun turnInterrupted(): String = catalog.say("turnInterrupted")
 
     /**
      * 「启动失败：{reason}」
      *
-     * 对话里的出错提示：起 Claude Code 进程失败，reason 是原因。
+     * 对话里的出错提示：启动引擎进程失败，reason 是原因。
      */
     fun noticeStartFailed(reason: String): String = catalog.say("noticeStartFailed", mapOf("reason" to reason))
 
     /**
      * 「插件 {plugin} 未能加载：{message}」
      *
-     * 对话里的出错提示：Claude Code 启动时有插件没加载上（init 的 plugin_errors），plugin 是插件名，message 是 Claude Code 给的原文。同一个进程每条只提示一次。
+     * 对话里的出错提示：引擎启动时有插件没加载上，plugin 是插件名，message 是引擎给的原文。同一个进程每条只提示一次。
      */
     fun noticePluginError(plugin: String, message: String): String = catalog.say("noticePluginError", mapOf("plugin" to plugin, "message" to message))
 
@@ -528,7 +528,7 @@ object CoreStrings {
     /**
      * 「重新连接后台进程失败：{reason}」
      *
-     * 对话里的出错提示：核心重启后接回托管的 Claude Code 进程失败。
+     * 对话里的出错提示：核心重启后接回托管的引擎进程失败。
      */
     fun noticeReattachFailed(reason: String): String = catalog.say("noticeReattachFailed", mapOf("reason" to reason))
 
@@ -542,7 +542,7 @@ object CoreStrings {
     /**
      * 「{event} hook 附加上下文： {text}」
      *
-     * 对话里的灰色提示：终端里 Claude Code 在第一条消息后显示的 hook（比如 SessionStart）附加上下文，event 是 hook 事件名，text 是 hook 给的原文。
+     * 对话里的灰色提示：引擎在第一条消息后显示的 hook（比如 SessionStart）附加上下文，event 是 hook 事件名，text 是 hook 给的原文。
      */
     fun noticeHookContext(event: String, text: String): String = catalog.say("noticeHookContext", mapOf("event" to event, "text" to text))
 
@@ -563,14 +563,14 @@ object CoreStrings {
     /**
      * 「Claude Code 拒绝了这次操作：{detail}」
      *
-     * 剪会话没成的原因：Claude Code 答了出错，detail 是它的原文。
+     * 剪会话没成的原因：引擎答了出错，detail 是它的原文。
      */
     fun rewindRefused(detail: String): String = catalog.say("rewindRefused", mapOf("detail" to detail))
 
     /**
      * 「Claude Code 拒绝了这次操作：未知错误」
      *
-     * 剪会话没成的原因：Claude Code 答了出错，没给原文。
+     * 剪会话没成的原因：引擎答了出错，没给原文。
      */
     fun rewindRefusedUnknown(): String = catalog.say("rewindRefusedUnknown")
 
@@ -584,7 +584,7 @@ object CoreStrings {
     /**
      * 「Claude 正在处理消息，请等待本轮结束后再试」
      *
-     * 剪会话没成的原因：Claude Code 正在一轮里。
+     * 剪会话没成的原因：引擎正在一轮里。
      */
     fun rewindTurnRunning(): String = catalog.say("rewindTurnRunning")
 
@@ -612,35 +612,35 @@ object CoreStrings {
     /**
      * 「无法写入对话记录」
      *
-     * 剪会话没成的原因：Claude Code 写不进会话记录。
+     * 剪会话没成的原因：引擎写不进会话记录。
      */
     fun rewindPersistFailed(): String = catalog.say("rewindPersistFailed")
 
     /**
      * 「Claude Code 未执行回退：{detail}」
      *
-     * 剪会话没成的原因：Claude Code 给的别的原因，detail 是原文。
+     * 剪会话没成的原因：引擎给的别的原因，detail 是原文。
      */
     fun rewindNotDone(detail: String): String = catalog.say("rewindNotDone", mapOf("detail" to detail))
 
     /**
      * 「Claude Code 未执行回退：未知原因」
      *
-     * 剪会话没成的原因：Claude Code 没说为什么。
+     * 剪会话没成的原因：引擎没说为什么。
      */
     fun rewindNotDoneUnknown(): String = catalog.say("rewindNotDoneUnknown")
 
     /**
      * 「Claude Code 拒绝了这次操作：{detail}」
      *
-     * 还原代码没成的提示：Claude Code 答了出错，detail 是原文。
+     * 还原代码没成的提示：引擎答了出错，detail 是原文。
      */
     fun restoreRefused(detail: String): String = catalog.say("restoreRefused", mapOf("detail" to detail))
 
     /**
      * 「Claude Code 拒绝了这次操作：未知错误」
      *
-     * 还原代码没成的提示：Claude Code 答了出错，没给原文。
+     * 还原代码没成的提示：引擎答了出错，没给原文。
      */
     fun restoreRefusedUnknown(): String = catalog.say("restoreRefusedUnknown")
 
@@ -654,7 +654,7 @@ object CoreStrings {
     /**
      * 「未能还原代码：{detail}」
      *
-     * 还原代码没成的提示：detail 是 Claude Code 的原文。
+     * 还原代码没成的提示：detail 是引擎的原文。
      */
     fun restoreNotDone(detail: String): String = catalog.say("restoreNotDone", mapOf("detail" to detail))
 
@@ -689,7 +689,7 @@ object CoreStrings {
     /**
      * 「有问题需要你回答」
      *
-     * 等你回应的通知：Claude 提问（AskUserQuestion）。
+     * 等你回应的通知：引擎提问。
      */
     fun promptQuestion(): String = catalog.say("promptQuestion")
 
@@ -759,14 +759,14 @@ object CoreStrings {
     /**
      * 「{mode, select, acceptEdits {当前对话自动接受编辑} bypassPermissions {当前对话完全放行} default {当前对话逐项确认} plan {当前对话切换到计划模式} other {当前对话切换到 {mode} 模式}}」
      *
-     * 确认卡「以后不再询问」列的一条：切换这个对话的权限模式，mode 是 Claude Code 的模式名。
+     * 确认卡「以后不再询问」列的一条：切换这个对话的权限模式，mode 是引擎的模式名。
      */
     fun suggestMode(mode: String): String = catalog.say("suggestMode", mapOf("mode" to mode))
 
     /**
      * 「{type}」
      *
-     * 确认卡「以后不再询问」列的一条：认不出的建议，type 是 Claude Code 给的类型名原样。
+     * 确认卡「以后不再询问」列的一条：认不出的建议，type 是引擎给的类型名原样。
      */
     fun suggestOther(type: String): String = catalog.say("suggestOther", mapOf("type" to type))
 
@@ -780,7 +780,7 @@ object CoreStrings {
     /**
      * 「替换权限规则{where, select, userSettings {（所有项目）} projectSettings {（当前项目，纳入 Git）} session {（仅当前对话）} other {}}」
      *
-     * 确认卡「以后不再询问」列的一条：替换权限规则，Claude Code 没给具体规则，where 同 suggestRule。
+     * 确认卡「以后不再询问」列的一条：替换权限规则，引擎没给具体规则，where 同 suggestRule。
      */
     fun suggestReplaceRules(where: String): String = catalog.say("suggestReplaceRules", mapOf("where" to where))
 
@@ -794,7 +794,7 @@ object CoreStrings {
     /**
      * 「移除权限规则{where, select, userSettings {（所有项目）} projectSettings {（当前项目，纳入 Git）} session {（仅当前对话）} other {}}」
      *
-     * 确认卡「以后不再询问」列的一条：移除权限规则，Claude Code 没给具体规则，where 同 suggestRule。
+     * 确认卡「以后不再询问」列的一条：移除权限规则，引擎没给具体规则，where 同 suggestRule。
      */
     fun suggestRemoveRules(where: String): String = catalog.say("suggestRemoveRules", mapOf("where" to where))
 
@@ -808,7 +808,7 @@ object CoreStrings {
     /**
      * 「任务 #{id}」
      *
-     * 任务清单里的一项：Claude 没给标题时的兜底标题，id 是任务号。
+     * 任务清单里的一项：引擎没给标题时的兜底标题，id 是任务号。
      */
     fun todoUntitled(id: String): String = catalog.say("todoUntitled", mapOf("id" to id))
 
@@ -864,7 +864,7 @@ object CoreStrings {
     /**
      * 「该对话正被其他位置的进程占用，请先接管对话」
      *
-     * 出错应答：发消息时会话正被别处的 Claude Code 占着。
+     * 出错应答：发消息时会话正被别处的 CLI 进程占着。
      */
     fun errConvBlocked(): String = catalog.say("errConvBlocked")
 
@@ -920,7 +920,7 @@ object CoreStrings {
     /**
      * 「启动目标对话进程失败」
      *
-     * 出错：给另一个对话投递消息时，没能把那个对话的 Claude Code 进程启动起来。会交给发消息的模型，也会跟在对话提示后面。
+     * 出错：给另一个对话投递消息时，没能把那个对话的引擎进程启动起来。会交给发消息的模型，也会跟在对话提示后面。
      */
     fun errPeerStartFailed(): String = catalog.say("errPeerStartFailed")
 
@@ -934,7 +934,7 @@ object CoreStrings {
     /**
      * 「等待 30 秒后仍无响应」
      *
-     * 出错应答：等 Claude Code 的控制应答超时。
+     * 出错应答：等引擎的控制应答超时。
      */
     fun errClaudeNoAnswer(): String = catalog.say("errClaudeNoAnswer")
 
@@ -948,7 +948,7 @@ object CoreStrings {
     /**
      * 「未收到额度信息：{detail}」
      *
-     * 出错应答：问额度时 Claude Code 答了出错，detail 是原文。
+     * 出错应答：问额度时引擎答了出错，detail 是原文。
      */
     fun errNoQuotaAnswer(detail: String): String = catalog.say("errNoQuotaAnswer", mapOf("detail" to detail))
 
@@ -962,14 +962,14 @@ object CoreStrings {
     /**
      * 「Claude Code 未能完成：{detail}」
      *
-     * 出错应答：管理 MCP 服务器（开关、重连、登录、退出登录）时 Claude Code 答了出错，detail 是原文。
+     * 出错应答：管理 MCP 服务器（开关、重连、登录、退出登录）时引擎答了出错，detail 是原文。
      */
     fun errMcpFailed(detail: String): String = catalog.say("errMcpFailed", mapOf("detail" to detail))
 
     /**
      * 「已连接 · {tools} 个工具 · {scope}」
      *
-     * MCP 服务器面板一行的小字：已连接的服务器，tools 是工具数，scope 是配置在哪一级（mcpScope* 或 Claude Code 原值）。
+     * MCP 服务器面板一行的小字：已连接的服务器，tools 是工具数，scope 是配置在哪一级（mcpScope* 或引擎原值）。
      */
     fun mcpRowConnected(tools: Int, scope: String): String = catalog.say("mcpRowConnected", mapOf("tools" to tools, "scope" to scope))
 
@@ -990,7 +990,7 @@ object CoreStrings {
     /**
      * 「连接失败」
      *
-     * 同上：连不上、Claude Code 没给原因时。
+     * 同上：连不上、引擎没给原因时。
      */
     fun mcpRowFailed(): String = catalog.say("mcpRowFailed")
 
@@ -1018,7 +1018,7 @@ object CoreStrings {
     /**
      * 「用户级」
      *
-     * MCP 服务器配置在哪一级：~/.claude.json 里给所有项目的（user）。
+     * MCP 服务器配置在哪一级：用户级全局配置（user）。
      */
     fun mcpScopeUser(): String = catalog.say("mcpScopeUser")
 
@@ -1032,16 +1032,9 @@ object CoreStrings {
     /**
      * 「仅此项目」
      *
-     * 同上：~/.claude.json 里只给这个项目、只给自己的（local）。
+     * 同上：只给这个项目、只给自己的本地配置（local）。
      */
     fun mcpScopeLocal(): String = catalog.say("mcpScopeLocal")
-
-    /**
-     * 「claude.ai 连接器」
-     *
-     * 同上：claude.ai 账号里接的连接器（claudeai）。
-     */
-    fun mcpScopeClaudeAi(): String = catalog.say("mcpScopeClaudeAi")
 
     /**
      * 「对话已经开始，不能再修改启动项」
@@ -1053,14 +1046,14 @@ object CoreStrings {
     /**
      * 「仅 Antigravity 对话支持终端沙箱」
      *
-     * 出错应答：在 Claude Code 对话里设了 --sandbox 启动项。
+     * 出错应答：在不支持终端沙箱的对话里设了 --sandbox 启动项。
      */
     fun errSandboxAgyOnly(): String = catalog.say("errSandboxAgyOnly")
 
     /**
      * 「仅 Claude Code 对话有 Ultracode」
      *
-     * 出错应答：在不是 Claude Code 的对话里开关 Ultracode。Ultracode 是产品名，不翻译。
+     * 出错应答：当前引擎不支持 Ultracode（历史兼容键）。Ultracode 是产品名，不翻译。
      */
     fun errUltracodeUnsupported(): String = catalog.say("errUltracodeUnsupported")
 
@@ -1074,7 +1067,7 @@ object CoreStrings {
     /**
      * 「仅 Antigravity 对话有「本对话全部放行」」
      *
-     * 出错应答：在 Claude Code 对话里开关本对话全部放行（conv.set_allow_all）。
+     * 出错应答：在不支持的对话里开关本对话全部放行（conv.set_allow_all）。
      */
     fun errAllowAllAgyOnly(): String = catalog.say("errAllowAllAgyOnly")
 
@@ -1277,7 +1270,7 @@ object CoreStrings {
     /**
      * 「助手」
      *
-     * 导出里 Claude 回答的小标题。
+     * 导出里助手回答的小标题。
      */
     fun exportAssistant(): String = catalog.say("exportAssistant")
 
@@ -1424,7 +1417,7 @@ object CoreStrings {
     /**
      * 「其他位置还运行着 {others, plural, other {# 个 Claude Code}}（如终端中的 claude）{othersBusy, plural, =0 {} other {，其中 # 个正在进行}}，请先退出。」
      *
-     * 换号被挡住时的说明：Zeta 之外开着 Claude Code。others 是几个，othersBusy 是其中几个在进行。
+     * 换号被挡住时的说明：Zeta 之外开着 CLI 进程（历史兼容键）。others 是几个，othersBusy 是其中几个在进行。
      */
     fun errSwitchBlockedElsewhere(others: Int, othersBusy: Int): String = catalog.say("errSwitchBlockedElsewhere", mapOf("others" to others, "othersBusy" to othersBusy))
 
@@ -1611,13 +1604,6 @@ object CoreStrings {
     fun errModelsNotJSON(): String = catalog.say("errModelsNotJSON")
 
     /**
-     * 「无法解析 ~/.claude.json」
-     *
-     * 出错应答：~/.claude.json 不是有效的 JSON。
-     */
-    fun errClaudeJSON(): String = catalog.say("errClaudeJSON")
-
-    /**
      * 「登录命令未输出授权网址即退出」
      *
      * 出错应答：登录命令没给授权网址就退出了。
@@ -1690,7 +1676,7 @@ object CoreStrings {
     /**
      * 「未能读取输出」
      *
-     * 后台任务页：读后台命令的输出没成，Claude Code 没说原因（conv.task_output 的 error_code）。
+     * 后台任务页：读后台命令的输出没成，引擎没说原因（conv.task_output 的 error_code）。
      */
     fun taskNoOutput(): String = catalog.say("taskNoOutput")
 
@@ -1732,7 +1718,7 @@ object CoreStrings {
     /**
      * 「当前设备正在安装或更新 Claude Code」
      *
-     * 出错应答：已经有一次 Claude Code 安装或更新在跑。
+     * 出错应答：当前设备已经有一次 CLI 安装或更新在跑（历史兼容键）。
      */
     fun errClaudeUpdating(): String = catalog.say("errClaudeUpdating")
 
@@ -1763,13 +1749,6 @@ object CoreStrings {
      * 出错应答（code 是 active）：要删的会话正在进行。
      */
     fun errSessionActive(): String = catalog.say("errSessionActive")
-
-    /**
-     * 「~/.claude.json 文件过大，无法读取」
-     *
-     * MCP 页出错：~/.claude.json 太大。
-     */
-    fun cfgClaudeJSONTooBig(): String = catalog.say("cfgClaudeJSONTooBig")
 
     /**
      * 「名称只能包含字母、数字、下划线和连字符」
@@ -2705,7 +2684,7 @@ object CoreStrings {
     /**
      * 「Antigravity 不支持该配置项」
      *
-     * 配置页出错：对 Antigravity 调用 Claude 专有配置方法，或写了 Antigravity 不认的取值。
+     * 配置页出错：对 Antigravity 调用了不支持的配置方法，或写了 Antigravity 不认的取值。
      */
     fun errAgyConfigUnsupported(): String = catalog.say("errAgyConfigUnsupported")
 
@@ -2719,7 +2698,7 @@ object CoreStrings {
     /**
      * 「仅 Antigravity 有默认工具放行」
      *
-     * 配置页出错：对 Claude Code 设默认工具放行（config.defaults.setToolPermission）。
+     * 配置页出错：对非 Antigravity 引擎设默认工具放行（config.defaults.setToolPermission）。
      */
     fun cfgToolPermissionAgyOnly(): String = catalog.say("cfgToolPermissionAgyOnly")
 
@@ -3650,7 +3629,7 @@ object CoreStrings {
     /**
      * 「默认权限」
      *
-     * 对话输入栏权限模式按钮上的字：还没选过模式、进程也还没报时（权限模式管的是放行哪些操作的工具，如 Claude Code）。
+     * 对话输入栏权限模式按钮上的字：还没选过模式、进程也还没报时（权限模式管的是放行哪些操作的工具）。
      */
     fun harnessModeUnsetPermissions(): String = catalog.say("harnessModeUnsetPermissions")
 

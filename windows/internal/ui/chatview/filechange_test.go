@@ -358,3 +358,65 @@ func TestFileChangeCollapsedCardDualIconButtons(t *testing.T) {
 		t.Fatalf("折叠卡片复制内容 = %q", got)
 	}
 }
+
+func TestExtraChangeViewsSingleDifferentPath(t *testing.T) {
+	ch := New()
+	s := items.Step{
+		Kind: items.Tool,
+		ID:   "t-multi-diff",
+		Diff: &items.Diff{
+			Path:  "/workspace/a.go",
+			Hunks: []items.Hunk{{Lines: []items.Line{{Kind: items.Added, Text: "a", New: 1}}}},
+		},
+		Diffs: []items.Diff{{
+			Path:  "/workspace/b.go",
+			Hunks: []items.Hunk{{Lines: []items.Line{{Kind: items.Added, Text: "b", New: 1}}}},
+		}},
+	}
+	extras := ch.extraChangeViews(s)
+	if len(extras) != 1 || extras[0].change.Path != "/workspace/b.go" {
+		t.Fatalf("extraChangeViews = %+v, want single /workspace/b.go", extras)
+	}
+}
+
+func TestCollapsedChangesDiffsOnly(t *testing.T) {
+	ch := New()
+	ch.SetItems([]items.Item{{
+		Kind: items.Work,
+		ID:   "w-diffs-only",
+		Steps: []items.Step{
+			{
+				Kind:   items.Tool,
+				ID:     "t-read",
+				Name:   "Read",
+				Status: items.ToolSuccess,
+				Icon:   "file",
+				Title:  "读取 helper.go",
+				Path:   "/workspace/helper.go",
+			},
+			{
+				Kind:   items.Tool,
+				ID:     "t-edit-diffs",
+				Name:   "Edit",
+				Status: items.ToolSuccess,
+				Icon:   "edit",
+				Title:  "编辑 only_diffs.go",
+				Path:   "/workspace/only_diffs.go",
+				Diffs: []items.Diff{{
+					Path:     "/workspace/only_diffs.go",
+					Numbered: true,
+					Hunks: []items.Hunk{{Lines: []items.Line{
+						{Kind: items.Added, Text: "ok := true", New: 1},
+					}}},
+				}},
+			},
+		},
+	}})
+	tt := newTester(t, ch, 760, 600, false)
+	tt.Frame()
+	uitest.Click(t, tt, "only_diffs.go")
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleButton, locales.ChatCopyDiffContent()); !ok {
+		t.Fatalf("仅含 Diffs 的折叠改动卡片未渲染或无法展开：%v", tt.AccessAll())
+	}
+}

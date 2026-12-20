@@ -38,7 +38,7 @@ const (
 	DefaultControlAddr = "127.0.0.1:19877"
 
 	authTimeout     = 10 * time.Second
-	wakeAckTimeout  = 5 * time.Second
+	wakeAckTimeout  = 12 * time.Second
 	maxLineBytes    = 4096
 	defaultDeviceID = "default"
 	minTokenLen     = 16

@@ -639,7 +639,7 @@ object SettingsBackupCore {
     ): String? {
         if (model != null && !ModelPattern.matches(model)) return Strings.settingsBackupBadModel()
         return if (Harnesses.desc(harness).permissionModeOption(mode) == null) {
-            Strings.settingsBackupUnknownMode(mode.take(40))
+            Strings.settingsBackupUnknownMode(mode.clipChars(40))
         } else {
             null
         }

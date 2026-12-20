@@ -321,3 +321,88 @@ func TestPhoneRegisterRetryCanceledWhenDisabled(t *testing.T) {
 		t.Fatalf("phone.register retried after disabling phone tools: before=%d after=%d", callsAtDisable, got)
 	}
 }
+
+func TestPhoneRegisterCallerCancelDoesNotScheduleRetry(t *testing.T) {
+	ah, link, hostID := openPhoneRetryChat(t, 20*time.Millisecond)
+	var conn *chatConn
+	ah.do(func() {
+		conn = ah.hub.conns[hostID]
+		ah.hub.SetPhoneProvider(testPhoneConfig())
+	})
+	waitUntil(t, 2*time.Second, "initial phone.register", func() bool {
+		return link.registerCalls.Load() >= 1
+	})
+	// 重置代次以便直接测试带可取消 ctx 的 syncPhoneProvider。
+	started := make(chan struct{}, 1)
+	link.setOnPhoneRegister(func(ctx context.Context, _ int) error {
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	ah.do(func() {
+		ah.hub.phoneMu.Lock()
+		ah.hub.phoneGen++
+		ah.hub.phoneMu.Unlock()
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		conn.syncPhoneProvider(ctx, ah.hub, 5*time.Second)
+	}()
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for phone.register to start")
+	}
+	callsBeforeCancel := link.registerCalls.Load()
+	cancel()
+	<-done
+	time.Sleep(100 * time.Millisecond)
+	if got := link.registerCalls.Load(); got != callsBeforeCancel {
+		t.Fatalf("caller cancel should not schedule retry: before=%d after=%d", callsBeforeCancel, got)
+	}
+}
+
+func TestPhoneRegisterDisableInFlightSuppressesReadyEvent(t *testing.T) {
+	ah, link, _ := openPhoneRetryChat(t, 50*time.Millisecond)
+	inFlight := make(chan struct{}, 1)
+	release := make(chan struct{})
+	link.setOnPhoneRegister(func(_ context.Context, _ int) error {
+		select {
+		case inFlight <- struct{}{}:
+		default:
+		}
+		<-release
+		return nil
+	})
+	var readyCount atomic.Int32
+	ah.do(func() {
+		ah.hub.OnConvEvent(func(ev ConvEvent) {
+			if ev.Type == EventPhoneProviderReady {
+				readyCount.Add(1)
+			}
+		})
+		ah.hub.SetPhoneProvider(testPhoneConfig())
+	})
+	select {
+	case <-inFlight:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for in-flight phone.register")
+	}
+	// 在途期间关闭手机工具，再放行旧的 phone.register 成功返回。
+	ah.do(func() {
+		ah.hub.SetPhoneProvider(PhoneProviderConfig{Enabled: false})
+	})
+	close(release)
+	waitUntil(t, 2*time.Second, "phone.unregister sent", func() bool {
+		return link.unregisterCalls.Load() >= 1
+	})
+	time.Sleep(60 * time.Millisecond)
+	if got := readyCount.Load(); got != 0 {
+		t.Fatalf("EventPhoneProviderReady emitted after disabling in flight: %d", got)
+	}
+}

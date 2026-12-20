@@ -7,6 +7,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.dzshzx.zeta.core.PermissionId
 import com.dzshzx.zeta.core.PhoneKeepAliveController
 import com.dzshzx.zeta.core.RemoteHosts
@@ -43,12 +46,15 @@ internal fun PhoneScreen(
     var working by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var autoRestore by remember { mutableStateOf(AccessibilityGuard.autoRestore(context)) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            connected = AccessibilityGuard.connected
-            tempRemainingMin = remainingMinutes(keepAlive)
-            tempSelectedDurationMs = keepAlive?.temporaryDurationMs ?: 0L
-            delay(700)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle, keepAlive) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                connected = AccessibilityGuard.connected
+                tempRemainingMin = remainingMinutes(keepAlive)
+                tempSelectedDurationMs = keepAlive?.temporaryDurationMs ?: 0L
+                delay(700)
+            }
         }
     }
     MiuixPage(title = Strings.settingsTitlePhone(), onBack = onBack) {

@@ -846,9 +846,13 @@ func TestValidationAndErrorHandling(t *testing.T) {
 		t.Fatalf("unexpected lenient decode: frame=%+v body=%#v", lf, lbody)
 	}
 
-	// 构造错误检查：nil body、kind 不匹配、非法 harness。
+	// 构造错误检查：nil body、typed-nil body、kind 不匹配、非法 harness。
 	if _, err := NewFrame(Header{Harness: HarnessAgy}, nil); !errors.Is(err, ErrNilBody) {
 		t.Fatalf("expected ErrNilBody, got %v", err)
+	}
+	var typedNil *ToolCallBody
+	if _, err := NewFrame(Header{Harness: HarnessAgy}, typedNil); !errors.Is(err, ErrNilBody) {
+		t.Fatalf("expected ErrNilBody for typed-nil *ToolCallBody, got %v", err)
 	}
 	if _, err := NewFrame(Header{Harness: HarnessAgy, Kind: KindNotice}, TurnResultBody{Outcome: OutcomeCompleted}); !errors.Is(err, ErrKindMismatch) {
 		t.Fatalf("expected ErrKindMismatch, got %v", err)

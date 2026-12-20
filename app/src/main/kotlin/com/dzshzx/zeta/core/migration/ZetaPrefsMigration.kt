@@ -610,7 +610,7 @@ internal object SharedPrefsXmlCodec {
                 val first = stream.read()
                 if (first < 0) return@use null
                 stream.reset()
-                scanSchemaVersionFastStream(stream, factoryProvider)
+                scanSchemaVersionFastStream(stream, factoryProvider, rethrowIo = true)
             }
         } catch (err: IOException) {
             throw MigrationException("failed to read prefs file: ${file.path}", err)
@@ -627,12 +627,17 @@ internal object SharedPrefsXmlCodec {
         factoryProvider: (() -> SAXParserFactory)? = null,
     ): Int? {
         if (bytes.isEmpty()) return null
-        return scanSchemaVersionFastStream(ByteArrayInputStream(bytes), factoryProvider)
+        return scanSchemaVersionFastStream(
+            ByteArrayInputStream(bytes),
+            factoryProvider,
+            rethrowIo = false,
+        )
     }
 
     private fun scanSchemaVersionFastStream(
         stream: InputStream,
         factoryProvider: (() -> SAXParserFactory)?,
+        rethrowIo: Boolean = false,
     ): Int? {
         val cached =
             try {
@@ -767,6 +772,9 @@ internal object SharedPrefsXmlCodec {
             if (!setLexicalHandler(parser, handler)) return null
             parser.parse(stream, handler)
             if (seenRoot && depth == 0) schemaVersion else null
+        } catch (err: IOException) {
+            if (rethrowIo) throw err
+            null
         } catch (_: Exception) {
             null
         }

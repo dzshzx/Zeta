@@ -56,6 +56,10 @@ func TestServeStopsReconnectingOnProtocolMismatch(t *testing.T) {
 			lines: []string{fmt.Sprintf(`{"type":"zeta_hello","protocol":0,"code":%q,"error":"协议版本不一致"}`, CodeProtocolMismatch)},
 		},
 		{
+			name:  "hello_empty_error_with_protocol_mismatch_code",
+			lines: []string{fmt.Sprintf(`{"type":"zeta_hello","protocol":0,"code":%q,"error":""}`, CodeProtocolMismatch)},
+		},
+		{
 			name: "reply_protocol_mismatch_after_hello",
 			lines: []string{
 				fmt.Sprintf(`{"type":"zeta_hello","protocol":%d,"hostname":"box"}`, Protocol),

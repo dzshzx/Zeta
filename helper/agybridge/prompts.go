@@ -243,7 +243,8 @@ func (b *bridge) handlePermissionResponse(resp bridgeproto.PermissionResponseBod
 		b.touchOutOfTurnLocked()
 	}
 	if pp.elicitQuestions != nil {
-		if resp.Behavior == "allow" || resp.Outcome == "selected" {
+		allow := resp.Behavior != "deny" && resp.Outcome != "cancelled" && (resp.Behavior == "allow" || resp.Outcome == "selected")
+		if allow {
 			content := pp.elicitQuestions.buildContent(resp.UpdatedInput)
 			_ = b.acp.Reply(pp.rpcID, map[string]any{"action": "accept", "content": content})
 			return
@@ -270,6 +271,20 @@ func (b *bridge) handlePermissionResponse(resp bridgeproto.PermissionResponseBod
 		return
 	}
 	if optID := strings.TrimSpace(resp.OptionID); optID != "" {
+		if len(pp.options) > 0 {
+			if _, ok := bridgeproto.LookupPermissionOptionKind(toBridgePermissionOptions(pp.options), optID); !ok {
+				b.replyPermissionDeny(pp, resp.Interrupt, resp.Message)
+				return
+			}
+		}
+		if isRejectACPOption(pp.options, optID) {
+			if resp.Behavior == "allow" {
+				b.replyPermissionDeny(pp, resp.Interrupt, resp.Message)
+				return
+			}
+			b.replyPermissionWithOptionID(pp, optID, "", nil, resp.Message)
+			return
+		}
 		b.replyPermissionWithOptionID(pp, optID, resp.SetMode, resp.UpdatedInput, resp.Message)
 		return
 	}
@@ -283,8 +298,9 @@ func (b *bridge) handlePermissionResponse(resp bridgeproto.PermissionResponseBod
 				optID = pickPermOption(pp.options, "allow_once", "allow_always")
 			}
 		}
-		if optID == "" && len(pp.options) > 0 {
-			optID = pp.options[0].OptionID
+		if optID == "" {
+			b.replyPermissionDeny(pp, resp.Interrupt, resp.Message)
+			return
 		}
 		b.replyPermissionWithOptionID(pp, optID, resp.SetMode, resp.UpdatedInput, resp.Message)
 		return
@@ -598,7 +614,13 @@ func matchMCPActionTarget(target, toolName string, input map[string]any) bool {
 		wantTool = "*"
 	}
 	if srv != "" {
-		return wildcardMatch(wantSrv, srv) && wildcardMatch(wantTool, tool)
+		if !wildcardMatch(wantSrv, srv) {
+			return false
+		}
+		if tool == "" {
+			return wantTool == "*"
+		}
+		return wildcardMatch(wantTool, tool)
 	}
 	rest, ok := strings.CutPrefix(toolName, "mcp_")
 	if !ok {
@@ -609,8 +631,15 @@ func matchMCPActionTarget(target, toolName string, input map[string]any) bool {
 
 func extractMCPIdentity(toolName string, input map[string]any) (server, tool string, isMCP bool) {
 	if rest, ok := strings.CutPrefix(toolName, "mcp__"); ok {
-		if srv, tl, ok := strings.Cut(rest, "__"); ok && srv != "" && tl != "" {
-			return srv, tl, true
+		if srv, tl, hasSep := strings.Cut(rest, "__"); hasSep {
+			if srv != "" && tl != "" {
+				return srv, tl, true
+			}
+			if srv != "" {
+				return srv, "", true
+			}
+		} else if rest != "" {
+			return rest, "", true
 		}
 	}
 	if srv := firstMetaString(input, "ServerName", "server_name"); srv != "" {

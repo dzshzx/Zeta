@@ -52,12 +52,15 @@ func (ch *Chat) changeView(s items.Step) *changeView {
 }
 
 func (ch *Chat) extraChangeViews(s items.Step) []*changeView {
-	if len(s.Diffs) <= 1 {
+	if len(s.Diffs) == 0 {
 		return nil
 	}
 	start := 1
 	if s.Diff != nil && s.Diffs[0].Path != s.Diff.Path {
 		start = 0
+	}
+	if len(s.Diffs) <= start {
+		return nil
 	}
 	need := len(s.Diffs) - start
 	cached := ch.extraChanges[s.ID]
@@ -208,7 +211,7 @@ func (ch *Chat) collapsedChanges(steps []items.Step, groupOpen *ui.Signal[bool])
 	var shown []items.Step
 	count := 0
 	for _, s := range steps {
-		if s.Diff == nil {
+		if s.Diff == nil && len(s.Diffs) == 0 {
 			continue
 		}
 		count++
@@ -229,7 +232,7 @@ func (ch *Chat) collapsedChanges(steps []items.Step, groupOpen *ui.Signal[bool])
 			widget.MutedTextButton(locales.ChatMoreChanges(count - collapsedCards)).Style(style.AlignSelf(style.Start)).OnClick(func() {
 				// 点它是要看其余的改动：把时间轴上合并的改文件行也一并点开。
 				for _, r := range items.Timeline(steps) {
-					if r.Merged() && r.Steps[0].Diff != nil {
+					if r.Merged() && (r.Steps[0].Diff != nil || len(r.Steps[0].Diffs) > 0) {
 						ch.flag("rows:"+r.ID(), false).Set(true)
 						ch.flag("more:"+r.ID(), false).Set(true)
 					}

@@ -148,7 +148,7 @@ type Hub struct {
 
 	phoneMu         sync.RWMutex
 	phoneProvider   PhoneProviderConfig
-	phoneGen        atomic.Uint64
+	phoneGen        uint64
 	onConvEvent     func(ConvEvent)
 	hasEventHandler atomic.Bool
 	trackRunning    bool

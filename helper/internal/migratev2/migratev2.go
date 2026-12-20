@@ -524,16 +524,22 @@ func buildPlan(dirs resolvedDirs) (*migrationPlan, error) {
 	}
 
 	for _, f := range p.files {
-		if _, err := os.Stat(f.path + StagedSuffix); err == nil {
+		stagedPath := f.path + StagedSuffix
+		info, err := os.Lstat(stagedPath)
+		if err == nil {
+			if !info.Mode().IsRegular() {
+				return nil, fmt.Errorf("%s 不是普通文件", stagedPath)
+			}
 			p.hasStagedFiles = true
-			break
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
 		}
 	}
 	return p, nil
 }
 
 func readExistingFile(path string) (data []byte, mode os.FileMode, existed bool, err error) {
-	info, err := os.Stat(path)
+	info, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, 0o600, false, nil
 	}
@@ -948,9 +954,13 @@ func writeBackups(plan *migrationPlan) error {
 	return nil
 }
 
-// writeImmutableBackup 仅在 backupPath 尚不存在时原子写入原始备份，已存在时绝不覆盖。
+// writeImmutableBackup 仅在 backupPath 尚不存在时原子写入原始备份，已存在时绝不覆盖；遇到符号链接或非普通文件一律拒写。
 func writeImmutableBackup(backupPath string, data []byte, mode os.FileMode) error {
-	if _, err := os.Stat(backupPath); err == nil {
+	info, err := os.Lstat(backupPath)
+	if err == nil {
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("%s 不是普通文件", backupPath)
+		}
 		return nil
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err

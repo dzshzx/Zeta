@@ -2,7 +2,7 @@
 # phone-run: --no-launch
 # 每条核心 RPC 要多久：Zeta 直连远程主机，经测试版的 Go 中枢（core/diag/LatencyBench，只在测试版的 manifest 里登记）
 # 调用 system.cpu。先预热一次，再复用常驻连接跑 WARM 次（默认 20），再经中枢断开重连
-# COLD 次（默认 5）。不起 Claude，不建会话。
+# COLD 次（默认 5）。不起 CLI，不建会话。
 # 模拟器上连回工作站临时 sshd（经 adb reverse 暴露到 127.0.0.1，测试版的公钥由脚本加进临时 authorized_keys），
 # 不经外网，量的是直连的固定开销。真机上连工作站 ~/.ssh/config 里的别名 LATENCY_ALIAS（或 git config zeta.latencyAlias）：
 # 地址取 ssh -G 解析出的用户、主机、端口，主机指纹用 ssh-keyscan 取。

@@ -126,3 +126,42 @@ func TestHandlePermissionResponseDenyOverridesAllowOptionID(t *testing.T) {
 		}
 	})
 }
+
+func TestReplyUserInputDenyWithSelectedReturnsEmptyAnswers(t *testing.T) {
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})
+	replyCh := make(chan bridgekit.RPCMessage, 1)
+	go func() {
+		replyCh <- h.srv.request("rpc-ui-deny", "item/tool/requestUserInput", map[string]any{
+			"threadId": "thr-1",
+			"turnId":   "t-1",
+			"itemId":   "item-ui-deny",
+			"questions": []map[string]any{{
+				"id":       "q1",
+				"question": "Continue?",
+			}},
+		})
+	}()
+	ev := h.waitBus(func(ev busEvent) bool {
+		req, ok := ev.Body.(bridgeproto.PermissionRequestBody)
+		return ok && req.ToolCallID == "item-ui-deny"
+	})
+	req := ev.Body.(bridgeproto.PermissionRequestBody)
+
+	h.sendPermissionResp(bridgeproto.PermissionResponseBody{
+		RequestID:    req.RequestID,
+		Behavior:     "deny",
+		Outcome:      "selected",
+		UpdatedInput: json.RawMessage(`{"answers":{"q1":"yes"}}`),
+	})
+
+	reply := <-replyCh
+	var res struct {
+		Answers map[string]any `json:"answers"`
+	}
+	if err := json.Unmarshal(reply.Result, &res); err != nil {
+		t.Fatalf("unmarshal reply failed: %v; raw=%s", err, string(reply.Result))
+	}
+	if len(res.Answers) != 0 {
+		t.Fatalf("Behavior=deny 且 Outcome=selected 不应提交答案，got %s", string(reply.Result))
+	}
+}

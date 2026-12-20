@@ -649,3 +649,16 @@ func TestEnableWALRejectsNonWALForFileDB(t *testing.T) {
 		t.Fatal("非 :memory: 文件库未能进入 WAL 模式时 enableWAL 必须返回错误")
 	}
 }
+
+func TestSQLiteURIUNCAndSpecialChars(t *testing.T) {
+	t.Parallel()
+	if got := sqliteURI(`//server/share/dir/usage.db`); !strings.HasPrefix(got, "file:////server/share/dir/usage.db?_pragma=busy_timeout(") {
+		t.Fatalf("UNC sqliteURI = %q, want file:////server/share/dir/usage.db...", got)
+	}
+	if got := sqliteURI(`/tmp/a%b?c#d/usage.db`); !strings.HasPrefix(got, "file:/tmp/a%25b%3fc%23d/usage.db?_pragma=busy_timeout(") {
+		t.Fatalf("escaped sqliteURI = %q", got)
+	}
+	if got := sqliteURI(`///triple/slash/usage.db`); !strings.HasPrefix(got, "file:///triple/slash/usage.db?_pragma=busy_timeout(") {
+		t.Fatalf("triple-slash sqliteURI = %q, must not prepend extra //", got)
+	}
+}

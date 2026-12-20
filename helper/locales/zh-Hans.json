@@ -6,7 +6,7 @@
   },
   "noticeSteered": "已打断，先处理插话",
   "@noticeSteered": {
-    "description": "对话里的灰色提示：用户插话，Claude 停下当前这一轮先处理插的话。"
+    "description": "对话里的灰色提示：用户插话，引擎停下当前这一轮先处理插的话。"
   },
   "listSeparator": "、",
   "@listSeparator": {
@@ -18,7 +18,7 @@
   },
   "stepSkipped": "已跳过",
   "@stepSkipped": {
-    "description": "工具那一步的结果：同一条回复里这次调用排在提问后面，Claude Code 停下等回答，没有执行它（没出错，也没被拒绝）。"
+    "description": "工具那一步的结果：同一条回复里这次调用排在提问后面，引擎停下等回答，没有执行它（没出错，也没被拒绝）。"
   },
   "stepShellNoOutput": "（无输出）",
   "@stepShellNoOutput": {
@@ -34,7 +34,7 @@
   },
   "noticeContextCleared": "上下文已清空，下面是新的对话",
   "@noticeContextCleared": {
-    "description": "对话里的灰色提示：/clear 之后 Claude Code 换了一个新会话。"
+    "description": "对话里的灰色提示：/clear 之后引擎换了一个新会话。"
   },
   "noticePromptCancelledByMessage": "这条确认已因新消息取消",
   "@noticePromptCancelledByMessage": {
@@ -46,7 +46,7 @@
   },
   "noticeAutoCompacted": "上下文已自动压缩",
   "@noticeAutoCompacted": {
-    "description": "对话里的灰色提示：Claude Code 自动压缩了上下文。"
+    "description": "对话里的灰色提示：引擎自动压缩了上下文。"
   },
   "noticeCompactedFrom": "上下文已压缩（压缩前 {tokens}）",
   "@noticeCompactedFrom": {
@@ -66,19 +66,19 @@
   },
   "noticeModelFallback": "模型已从 {from} 降级为 {to}",
   "@noticeModelFallback": {
-    "description": "对话里的出错提示：Claude Code 自动换成了备用模型，from 和 to 是模型 ID 原样，如 claude-opus-5-5。"
+    "description": "对话里的出错提示：引擎自动换成了备用模型，from 和 to 是模型 ID 原样。"
   },
   "noticeModelFallbackTo": "模型已降级为 {to}",
   "@noticeModelFallbackTo": {
-    "description": "对话里的出错提示：Claude Code 自动换成了备用模型，没说原来是哪个，to 是模型 ID 原样。"
+    "description": "对话里的出错提示：引擎自动换成了备用模型，没说原来是哪个，to 是模型 ID 原样。"
   },
   "noticeModelFallbackUnknown": "模型已触发降级",
   "@noticeModelFallbackUnknown": {
-    "description": "对话里的出错提示：Claude Code 说换了备用模型，但没说换成哪个。"
+    "description": "对话里的出错提示：引擎说换了备用模型，但没说换成哪个。"
   },
   "noticeModelFallbackTrigger": "{notice}（{trigger}）",
   "@noticeModelFallbackTrigger": {
-    "description": "上面三句模型降级提示后面带上原因：notice 是那句提示，trigger 是 Claude Code 给的原因原样，如 overloaded。"
+    "description": "上面三句模型降级提示后面带上原因：notice 是那句提示，trigger 是引擎给的原因原样，如 overloaded。"
   },
   "listJoin": "{head}、{tail}",
   "@listJoin": {
@@ -86,7 +86,7 @@
   },
   "noticeCompactFailed": "压缩上下文失败",
   "@noticeCompactFailed": {
-    "description": "对话里的出错提示：压缩上下文失败；Claude Code 给了原因时用 noticeActionFailed 接在后面。"
+    "description": "对话里的出错提示：压缩上下文失败；引擎给了原因时用 noticeActionFailed 接在后面。"
   },
   "noticeMcpAuthDone": "MCP 授权已完成",
   "@noticeMcpAuthDone": {
@@ -98,15 +98,15 @@
   },
   "noticeWritesLost": "本地持久化写入丢失（{reason}）",
   "@noticeWritesLost": {
-    "description": "对话里的出错提示：Claude Code 没能把数据写到本机磁盘，reason 是原因（下面几句之一，或错误码原样）。"
+    "description": "对话里的出错提示：引擎没能把数据写到本机磁盘，reason 是原因（下面几句之一，或错误码原样）。"
   },
   "noticeWritesLostTargets": "本地持久化写入丢失（{reason}）：{targets}",
   "@noticeWritesLostTargets": {
-    "description": "同上，targets 是丢了的几样东西（会话记录、全局配置，或 Claude Code 给的名称原样）。"
+    "description": "同上，targets 是丢了的几样东西（会话记录、全局配置，或引擎给的名称原样）。"
   },
   "noticeWritesLostFailed": "写入失败",
   "@noticeWritesLostFailed": {
-    "description": "本地持久化写入丢失提示里的原因：Claude Code 没给错误码。"
+    "description": "本地持久化写入丢失提示里的原因：引擎没给错误码。"
   },
   "noticeWritesLostNoSpace": "磁盘空间不足",
   "@noticeWritesLostNoSpace": {
@@ -122,11 +122,11 @@
   },
   "noticeWritesLostGlobalConfig": "全局配置",
   "@noticeWritesLostGlobalConfig": {
-    "description": "本地持久化写入丢失提示里丢了的东西：Claude Code 的全局配置（~/.claude.json）。"
+    "description": "本地持久化写入丢失提示里丢了的东西：引擎的全局配置。"
   },
   "noticeApiError": "接口请求出错",
   "@noticeApiError": {
-    "description": "对话里的出错提示：请求模型接口出错，Claude Code 没给原因。"
+    "description": "对话里的出错提示：请求模型接口出错，引擎没给原因。"
   },
   "noticeApiErrorHints": "接口请求出错：{hints}",
   "@noticeApiErrorHints": {
@@ -134,7 +134,7 @@
   },
   "noticeApiErrorHintsDetail": "接口请求出错（{hints}）：{detail}",
   "@noticeApiErrorHintsDetail": {
-    "description": "同上，detail 是 Claude Code 给的报错原文。"
+    "description": "同上，detail 是引擎给的报错原文。"
   },
   "noticeApiErrorNetworkDown": "网络连接断开",
   "@noticeApiErrorNetworkDown": {
@@ -146,11 +146,11 @@
   },
   "noticeApiErrorRateLimited": "触发限流，恢复时间 {resetsAt}",
   "@noticeApiErrorRateLimited": {
-    "description": "接口请求出错提示里的线索：被限流了，resetsAt 是 Claude Code 给的恢复时刻原样。"
+    "description": "接口请求出错提示里的线索：被限流了，resetsAt 是引擎给的恢复时刻原样。"
   },
   "noticeToolDeniedReason": "工具 {tool} 已被拒绝：{reason}",
   "@noticeToolDeniedReason": {
-    "description": "对话里的出错提示：工具调用被拒绝，tool 是工具名，reason 是 Claude Code 给的原因原样。"
+    "description": "对话里的出错提示：工具调用被拒绝，tool 是工具名，reason 是引擎给的原因原样。"
   },
   "noticeToolDenied": "工具 {tool} 已被权限规则拒绝",
   "@noticeToolDenied": {
@@ -158,7 +158,7 @@
   },
   "noticeToolCallDeniedReason": "工具调用已被拒绝：{reason}",
   "@noticeToolCallDeniedReason": {
-    "description": "对话里的出错提示：工具调用被拒绝，没说是哪个工具，reason 是 Claude Code 给的原因原样。"
+    "description": "对话里的出错提示：工具调用被拒绝，没说是哪个工具，reason 是引擎给的原因原样。"
   },
   "noticeToolCallDenied": "工具调用已被权限规则拒绝",
   "@noticeToolCallDenied": {
@@ -166,7 +166,7 @@
   },
   "noticeInstructionTooLargeSize": "指令文件 {file} 过大（{size} / {limit} 字符），部分内容可能被截断",
   "@noticeInstructionTooLargeSize": {
-    "description": "对话里的出错提示：CLAUDE.md 这类指令文件超过大小上限，file 是路径，size 是字符数，limit 是上限。"
+    "description": "对话里的出错提示：AGENTS.md 这类指令文件超过大小上限，file 是路径，size 是字符数，limit 是上限。"
   },
   "noticeInstructionTooLargeFile": "指令文件 {file} 过大，部分内容可能被截断",
   "@noticeInstructionTooLargeFile": {
@@ -182,7 +182,7 @@
   },
   "noticeApplyRulesFailed": "应用权限规则失败",
   "@noticeApplyRulesFailed": {
-    "description": "控制请求出错：把权限规则交给 Claude Code 失败。"
+    "description": "控制请求出错：把权限规则交给引擎失败。"
   },
   "noticeSetModeFailed": "切换权限模式失败",
   "@noticeSetModeFailed": {
@@ -198,7 +198,7 @@
   },
   "noticeSetUltracodeFailed": "开关 Ultracode 失败",
   "@noticeSetUltracodeFailed": {
-    "description": "控制请求出错：在对话里开关 Ultracode（Claude Code 每个任务都用 Workflow 编排多个子代理的模式）失败。Ultracode 是产品名，不翻译。"
+    "description": "控制请求出错：在对话里开关 Ultracode 失败（历史兼容键）。Ultracode 是产品名，不翻译。"
   },
   "noticeSetSpeedFailed": "切换速度失败",
   "@noticeSetSpeedFailed": {
@@ -222,7 +222,7 @@
   },
   "statusRetrying": "请求出错，正在重试{attempt, plural, =0 {} other {（第 # 次）}}",
   "@statusRetrying": {
-    "description": "等待指示旁的一句：模型请求出错，Claude Code 在重试；attempt 是第几次，不知道时为 0。"
+    "description": "等待指示旁的一句：模型请求出错，引擎在重试；attempt 是第几次，不知道时为 0。"
   },
   "turnDone": "已完成",
   "@turnDone": {
@@ -238,15 +238,15 @@
   },
   "turnInterrupted": "已中断",
   "@turnInterrupted": {
-    "description": "一轮结束的通知：Claude Code 进程意外没了。"
+    "description": "一轮结束的通知：引擎进程意外退出。"
   },
   "noticeStartFailed": "启动失败：{reason}",
   "@noticeStartFailed": {
-    "description": "对话里的出错提示：起 Claude Code 进程失败，reason 是原因。"
+    "description": "对话里的出错提示：启动引擎进程失败，reason 是原因。"
   },
   "noticePluginError": "插件 {plugin} 未能加载：{message}",
   "@noticePluginError": {
-    "description": "对话里的出错提示：Claude Code 启动时有插件没加载上（init 的 plugin_errors），plugin 是插件名，message 是 Claude Code 给的原文。同一个进程每条只提示一次。"
+    "description": "对话里的出错提示：引擎启动时有插件没加载上，plugin 是插件名，message 是引擎给的原文。同一个进程每条只提示一次。"
   },
   "noticeNoWorkDir": "{tool} 无法启动：无法进入工作目录 {cwd}（目录不存在或无权限）。新对话可在开始页点击工作目录修改；默认工作目录可在设置中对应设备页修改。",
   "@noticeNoWorkDir": {
@@ -298,7 +298,7 @@
   },
   "noticeReattachFailed": "重新连接后台进程失败：{reason}",
   "@noticeReattachFailed": {
-    "description": "对话里的出错提示：核心重启后接回托管的 Claude Code 进程失败。"
+    "description": "对话里的出错提示：核心重启后接回托管的引擎进程失败。"
   },
   "noticeHistoryFailed": "读取历史记录失败：{reason}",
   "@noticeHistoryFailed": {
@@ -306,7 +306,7 @@
   },
   "noticeHookContext": "{event} hook 附加上下文：\n{text}",
   "@noticeHookContext": {
-    "description": "对话里的灰色提示：终端里 Claude Code 在第一条消息后显示的 hook（比如 SessionStart）附加上下文，event 是 hook 事件名，text 是 hook 给的原文。"
+    "description": "对话里的灰色提示：引擎在第一条消息后显示的 hook（比如 SessionStart）附加上下文，event 是 hook 事件名，text 是 hook 给的原文。"
   },
   "forkFailed": "无法创建分支：{reason}",
   "@forkFailed": {
@@ -318,11 +318,11 @@
   },
   "rewindRefused": "Claude Code 拒绝了这次操作：{detail}",
   "@rewindRefused": {
-    "description": "剪会话没成的原因：Claude Code 答了出错，detail 是它的原文。"
+    "description": "剪会话没成的原因：引擎答了出错，detail 是它的原文。"
   },
   "rewindRefusedUnknown": "Claude Code 拒绝了这次操作：未知错误",
   "@rewindRefusedUnknown": {
-    "description": "剪会话没成的原因：Claude Code 答了出错，没给原文。"
+    "description": "剪会话没成的原因：引擎答了出错，没给原文。"
   },
   "rewindNoAnswer": "Claude Code 未返回回退结果",
   "@rewindNoAnswer": {
@@ -330,7 +330,7 @@
   },
   "rewindTurnRunning": "Claude 正在处理消息，请等待本轮结束后再试",
   "@rewindTurnRunning": {
-    "description": "剪会话没成的原因：Claude Code 正在一轮里。"
+    "description": "剪会话没成的原因：引擎正在一轮里。"
   },
   "rewindTargetNotFound": "对话记录中未找到这条消息（上下文压缩之前的消息无法修改）",
   "@rewindTargetNotFound": {
@@ -346,23 +346,23 @@
   },
   "rewindPersistFailed": "无法写入对话记录",
   "@rewindPersistFailed": {
-    "description": "剪会话没成的原因：Claude Code 写不进会话记录。"
+    "description": "剪会话没成的原因：引擎写不进会话记录。"
   },
   "rewindNotDone": "Claude Code 未执行回退：{detail}",
   "@rewindNotDone": {
-    "description": "剪会话没成的原因：Claude Code 给的别的原因，detail 是原文。"
+    "description": "剪会话没成的原因：引擎给的别的原因，detail 是原文。"
   },
   "rewindNotDoneUnknown": "Claude Code 未执行回退：未知原因",
   "@rewindNotDoneUnknown": {
-    "description": "剪会话没成的原因：Claude Code 没说为什么。"
+    "description": "剪会话没成的原因：引擎没说为什么。"
   },
   "restoreRefused": "Claude Code 拒绝了这次操作：{detail}",
   "@restoreRefused": {
-    "description": "还原代码没成的提示：Claude Code 答了出错，detail 是原文。"
+    "description": "还原代码没成的提示：引擎答了出错，detail 是原文。"
   },
   "restoreRefusedUnknown": "Claude Code 拒绝了这次操作：未知错误",
   "@restoreRefusedUnknown": {
-    "description": "还原代码没成的提示：Claude Code 答了出错，没给原文。"
+    "description": "还原代码没成的提示：引擎答了出错，没给原文。"
   },
   "restoreNoAnswer": "Claude Code 未返回还原结果",
   "@restoreNoAnswer": {
@@ -370,7 +370,7 @@
   },
   "restoreNotDone": "未能还原代码：{detail}",
   "@restoreNotDone": {
-    "description": "还原代码没成的提示：detail 是 Claude Code 的原文。"
+    "description": "还原代码没成的提示：detail 是引擎的原文。"
   },
   "restoreNoSnapshot": "未能还原代码：缺少这条消息之前的快照",
   "@restoreNoSnapshot": {
@@ -390,7 +390,7 @@
   },
   "promptQuestion": "有问题需要你回答",
   "@promptQuestion": {
-    "description": "等你回应的通知：Claude 提问（AskUserQuestion）。"
+    "description": "等你回应的通知：引擎提问。"
   },
   "promptTool": "请求使用 {tool}",
   "@promptTool": {
@@ -430,11 +430,11 @@
   },
   "suggestMode": "{mode, select, acceptEdits {当前对话自动接受编辑} bypassPermissions {当前对话完全放行} default {当前对话逐项确认} plan {当前对话切换到计划模式} other {当前对话切换到 {mode} 模式}}",
   "@suggestMode": {
-    "description": "确认卡「以后不再询问」列的一条：切换这个对话的权限模式，mode 是 Claude Code 的模式名。"
+    "description": "确认卡「以后不再询问」列的一条：切换这个对话的权限模式，mode 是引擎的模式名。"
   },
   "suggestOther": "{type}",
   "@suggestOther": {
-    "description": "确认卡「以后不再询问」列的一条：认不出的建议，type 是 Claude Code 给的类型名原样。"
+    "description": "确认卡「以后不再询问」列的一条：认不出的建议，type 是引擎给的类型名原样。"
   },
   "suggestReplaceRule": "替换规则为{behavior, select, deny {一律拒绝} ask {每次询问} other {允许}} {target}{where, select, userSettings {（所有项目）} projectSettings {（当前项目，纳入 Git）} session {（仅当前对话）} other {}}",
   "@suggestReplaceRule": {
@@ -442,7 +442,7 @@
   },
   "suggestReplaceRules": "替换权限规则{where, select, userSettings {（所有项目）} projectSettings {（当前项目，纳入 Git）} session {（仅当前对话）} other {}}",
   "@suggestReplaceRules": {
-    "description": "确认卡「以后不再询问」列的一条：替换权限规则，Claude Code 没给具体规则，where 同 suggestRule。"
+    "description": "确认卡「以后不再询问」列的一条：替换权限规则，引擎没给具体规则，where 同 suggestRule。"
   },
   "suggestRemoveRule": "移除规则 {target}{where, select, userSettings {（所有项目）} projectSettings {（当前项目，纳入 Git）} session {（仅当前对话）} other {}}",
   "@suggestRemoveRule": {
@@ -450,7 +450,7 @@
   },
   "suggestRemoveRules": "移除权限规则{where, select, userSettings {（所有项目）} projectSettings {（当前项目，纳入 Git）} session {（仅当前对话）} other {}}",
   "@suggestRemoveRules": {
-    "description": "确认卡「以后不再询问」列的一条：移除权限规则，Claude Code 没给具体规则，where 同 suggestRule。"
+    "description": "确认卡「以后不再询问」列的一条：移除权限规则，引擎没给具体规则，where 同 suggestRule。"
   },
   "suggestRemoveDirectory": "移除目录访问 {dir}{where, select, userSettings {（所有项目）} projectSettings {（当前项目，纳入 Git）} session {（仅当前对话）} other {}}",
   "@suggestRemoveDirectory": {
@@ -458,7 +458,7 @@
   },
   "todoUntitled": "任务 #{id}",
   "@todoUntitled": {
-    "description": "任务清单里的一项：Claude 没给标题时的兜底标题，id 是任务号。"
+    "description": "任务清单里的一项：引擎没给标题时的兜底标题，id 是任务号。"
   },
   "convUntitled": "新对话",
   "@convUntitled": {
@@ -490,7 +490,7 @@
   },
   "errConvBlocked": "该对话正被其他位置的进程占用，请先接管对话",
   "@errConvBlocked": {
-    "description": "出错应答：发消息时会话正被别处的 Claude Code 占着。"
+    "description": "出错应答：发消息时会话正被别处的 CLI 进程占着。"
   },
   "errHelperBinNotFound": "无法定位 zeta-helper 可执行文件",
   "@errHelperBinNotFound": {
@@ -522,7 +522,7 @@
   },
   "errPeerStartFailed": "启动目标对话进程失败",
   "@errPeerStartFailed": {
-    "description": "出错：给另一个对话投递消息时，没能把那个对话的 Claude Code 进程启动起来。会交给发消息的模型，也会跟在对话提示后面。"
+    "description": "出错：给另一个对话投递消息时，没能把那个对话的引擎进程启动起来。会交给发消息的模型，也会跟在对话提示后面。"
   },
   "errHistoryLoading": "历史记录正在加载",
   "@errHistoryLoading": {
@@ -530,7 +530,7 @@
   },
   "errClaudeNoAnswer": "等待 30 秒后仍无响应",
   "@errClaudeNoAnswer": {
-    "description": "出错应答：等 Claude Code 的控制应答超时。"
+    "description": "出错应答：等引擎的控制应答超时。"
   },
   "errNoProcess": "该对话的命令行工具进程未在运行",
   "@errNoProcess": {
@@ -538,7 +538,7 @@
   },
   "errNoQuotaAnswer": "未收到额度信息：{detail}",
   "@errNoQuotaAnswer": {
-    "description": "出错应答：问额度时 Claude Code 答了出错，detail 是原文。"
+    "description": "出错应答：问额度时引擎答了出错，detail 是原文。"
   },
   "errMcpClaudeOnly": "仅 Claude Code 对话支持管理 MCP 服务器",
   "@errMcpClaudeOnly": {
@@ -546,11 +546,11 @@
   },
   "errMcpFailed": "Claude Code 未能完成：{detail}",
   "@errMcpFailed": {
-    "description": "出错应答：管理 MCP 服务器（开关、重连、登录、退出登录）时 Claude Code 答了出错，detail 是原文。"
+    "description": "出错应答：管理 MCP 服务器（开关、重连、登录、退出登录）时引擎答了出错，detail 是原文。"
   },
   "mcpRowConnected": "已连接 · {tools} 个工具 · {scope}",
   "@mcpRowConnected": {
-    "description": "MCP 服务器面板一行的小字：已连接的服务器，tools 是工具数，scope 是配置在哪一级（mcpScope* 或 Claude Code 原值）。",
+    "description": "MCP 服务器面板一行的小字：已连接的服务器，tools 是工具数，scope 是配置在哪一级（mcpScope* 或引擎原值）。",
     "placeholders": {
       "tools": {
         "type": "int"
@@ -570,7 +570,7 @@
   },
   "mcpRowFailed": "连接失败",
   "@mcpRowFailed": {
-    "description": "同上：连不上、Claude Code 没给原因时。"
+    "description": "同上：连不上、引擎没给原因时。"
   },
   "mcpRowPending": "连接中",
   "@mcpRowPending": {
@@ -586,7 +586,7 @@
   },
   "mcpScopeUser": "用户级",
   "@mcpScopeUser": {
-    "description": "MCP 服务器配置在哪一级：~/.claude.json 里给所有项目的（user）。"
+    "description": "MCP 服务器配置在哪一级：用户级全局配置（user）。"
   },
   "mcpScopeProject": "项目级",
   "@mcpScopeProject": {
@@ -594,11 +594,7 @@
   },
   "mcpScopeLocal": "仅此项目",
   "@mcpScopeLocal": {
-    "description": "同上：~/.claude.json 里只给这个项目、只给自己的（local）。"
-  },
-  "mcpScopeClaudeAi": "claude.ai 连接器",
-  "@mcpScopeClaudeAi": {
-    "description": "同上：claude.ai 账号里接的连接器（claudeai）。"
+    "description": "同上：只给这个项目、只给自己的本地配置（local）。"
   },
   "errLaunchLocked": "对话已经开始，不能再修改启动项",
   "@errLaunchLocked": {
@@ -606,11 +602,11 @@
   },
   "errSandboxAgyOnly": "仅 Antigravity 对话支持终端沙箱",
   "@errSandboxAgyOnly": {
-    "description": "出错应答：在 Claude Code 对话里设了 --sandbox 启动项。"
+    "description": "出错应答：在不支持终端沙箱的对话里设了 --sandbox 启动项。"
   },
   "errUltracodeUnsupported": "仅 Claude Code 对话有 Ultracode",
   "@errUltracodeUnsupported": {
-    "description": "出错应答：在不是 Claude Code 的对话里开关 Ultracode。Ultracode 是产品名，不翻译。"
+    "description": "出错应答：当前引擎不支持 Ultracode（历史兼容键）。Ultracode 是产品名，不翻译。"
   },
   "errSpeedUnsupported": "此对话不支持这一档速度",
   "@errSpeedUnsupported": {
@@ -618,7 +614,7 @@
   },
   "errAllowAllAgyOnly": "仅 Antigravity 对话有「本对话全部放行」",
   "@errAllowAllAgyOnly": {
-    "description": "出错应答：在 Claude Code 对话里开关本对话全部放行（conv.set_allow_all）。"
+    "description": "出错应答：在不支持的对话里开关本对话全部放行（conv.set_allow_all）。"
   },
   "errRewinding": "正在等待 Claude Code 回退对话，请等回退完成后再发送",
   "@errRewinding": {
@@ -734,7 +730,7 @@
   },
   "exportAssistant": "助手",
   "@exportAssistant": {
-    "description": "导出里 Claude 回答的小标题。"
+    "description": "导出里助手回答的小标题。"
   },
   "exportUser": "用户",
   "@exportUser": {
@@ -818,7 +814,7 @@
   },
   "errSwitchBlockedElsewhere": "其他位置还运行着 {others, plural, other {# 个 Claude Code}}（如终端中的 claude）{othersBusy, plural, =0 {} other {，其中 # 个正在进行}}，请先退出。",
   "@errSwitchBlockedElsewhere": {
-    "description": "换号被挡住时的说明：Zeta 之外开着 Claude Code。others 是几个，othersBusy 是其中几个在进行。"
+    "description": "换号被挡住时的说明：Zeta 之外开着 CLI 进程（历史兼容键）。others 是几个，othersBusy 是其中几个在进行。"
   },
   "errSwitchBlockedBoth": "另一个 Zeta（{apps}）打开了 {count, plural, other {# 个对话}}{busy, plural, =0 {} other {，其中 # 个正在进行}}，请先在对应应用中结束对话或关闭应用；其他位置还运行着 {others, plural, other {# 个 Claude Code}}（如终端中的 claude）{othersBusy, plural, =0 {} other {，其中 # 个正在进行}}，请先退出。",
   "@errSwitchBlockedBoth": {
@@ -924,10 +920,6 @@
   "@errModelsNotJSON": {
     "description": "出错应答：拉模型列表的响应不是 JSON 或没有 data。"
   },
-  "errClaudeJSON": "无法解析 ~/.claude.json",
-  "@errClaudeJSON": {
-    "description": "出错应答：~/.claude.json 不是有效的 JSON。"
-  },
   "errLoginNoURL": "登录命令未输出授权网址即退出",
   "@errLoginNoURL": {
     "description": "出错应答：登录命令没给授权网址就退出了。"
@@ -970,7 +962,7 @@
   },
   "taskNoOutput": "未能读取输出",
   "@taskNoOutput": {
-    "description": "后台任务页：读后台命令的输出没成，Claude Code 没说原因（conv.task_output 的 error_code）。"
+    "description": "后台任务页：读后台命令的输出没成，引擎没说原因（conv.task_output 的 error_code）。"
   },
   "elapsedHours": "{h} 小时 {m} 分",
   "@elapsedHours": {
@@ -994,7 +986,7 @@
   },
   "errClaudeUpdating": "当前设备正在安装或更新 Claude Code",
   "@errClaudeUpdating": {
-    "description": "出错应答：已经有一次 Claude Code 安装或更新在跑。"
+    "description": "出错应答：当前设备已经有一次 CLI 安装或更新在跑（历史兼容键）。"
   },
   "errClaudeInstallVerify": "Claude Code 安装完成，但未能检测到可执行文件",
   "@errClaudeInstallVerify": {
@@ -1011,10 +1003,6 @@
   "errSessionActive": "对话正在进行，请结束后再删除",
   "@errSessionActive": {
     "description": "出错应答（code 是 active）：要删的会话正在进行。"
-  },
-  "cfgClaudeJSONTooBig": "~/.claude.json 文件过大，无法读取",
-  "@cfgClaudeJSONTooBig": {
-    "description": "MCP 页出错：~/.claude.json 太大。"
   },
   "cfgMcpBadName": "名称只能包含字母、数字、下划线和连字符",
   "@cfgMcpBadName": {
@@ -1555,7 +1543,7 @@
   },
   "errAgyConfigUnsupported": "Antigravity 不支持该配置项",
   "@errAgyConfigUnsupported": {
-    "description": "配置页出错：对 Antigravity 调用 Claude 专有配置方法，或写了 Antigravity 不认的取值。"
+    "description": "配置页出错：对 Antigravity 调用了不支持的配置方法，或写了 Antigravity 不认的取值。"
   },
   "errConfigUnsupported": "{tool} 不支持该配置项",
   "@errConfigUnsupported": {
@@ -1568,7 +1556,7 @@
   },
   "cfgToolPermissionAgyOnly": "仅 Antigravity 有默认工具放行",
   "@cfgToolPermissionAgyOnly": {
-    "description": "配置页出错：对 Claude Code 设默认工具放行（config.defaults.setToolPermission）。"
+    "description": "配置页出错：对非 Antigravity 引擎设默认工具放行（config.defaults.setToolPermission）。"
   },
   "cfgAgyRuleMalformed": "规则格式应为「动作(目标)」，例如 command(git status)、write_file(src/)、mcp(github/*)",
   "@cfgAgyRuleMalformed": {
@@ -2194,7 +2182,7 @@
   },
   "harnessModeUnsetPermissions": "默认权限",
   "@harnessModeUnsetPermissions": {
-    "description": "对话输入栏权限模式按钮上的字：还没选过模式、进程也还没报时（权限模式管的是放行哪些操作的工具，如 Claude Code）。"
+    "description": "对话输入栏权限模式按钮上的字：还没选过模式、进程也还没报时（权限模式管的是放行哪些操作的工具）。"
   },
   "harnessModeUnsetMode": "默认模式",
   "@harnessModeUnsetMode": {

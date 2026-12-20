@@ -385,3 +385,94 @@ func TestPhoneHubWakeConfigFileAndEnvOverride(t *testing.T) {
 		t.Fatalf("默认超时 = %v, want 20s", got)
 	}
 }
+
+func TestPhoneHubGoneCancelsDispatchingWaiter(t *testing.T) {
+	lookupEntered := make(chan struct{}, 1)
+	releaseLookup := make(chan struct{})
+	var closeOnce sync.Once
+	unblock := func() { closeOnce.Do(func() { close(releaseLookup) }) }
+	t.Cleanup(unblock)
+
+	var blockLookup atomic.Bool
+	hub := New(Options{
+		ZetaName: "zeta",
+		Lookup: func(string, int) (conv.PhoneBinding, bool) {
+			if blockLookup.Load() {
+				select {
+				case lookupEntered <- struct{}{}:
+				default:
+				}
+				<-releaseLookup
+			}
+			return conv.PhoneBinding{}, false
+		},
+	})
+	var mux core.Mux
+	mux.Handle("phone.", hub)
+	p, _, _ := startTestCore(t, &mux, time.Minute)
+
+	caller := dialTestCore(t, p)
+	prov := dialTestCore(t, p)
+	hub.wakeConfigFn = func() WakeConfig { return WakeConfig{Command: "noop", TimeoutSeconds: 10} }
+	hub.wakeRunner = func(context.Context, string, []string) error { return nil }
+
+	caller.send(t, map[string]any{
+		"id":        "call-race",
+		"method":    "phone.call",
+		"device_id": "dev-race",
+		"host":      "zeta/hk-1",
+		"message":   json.RawMessage(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"screen"}}`),
+	})
+	deadline := time.Now().Add(2 * time.Second)
+	var callerClient *core.Client
+	for time.Now().Before(deadline) {
+		hub.mu.Lock()
+		if len(hub.waiters) == 1 {
+			callerClient = hub.waiters[0].caller
+			hub.mu.Unlock()
+			break
+		}
+		hub.mu.Unlock()
+		time.Sleep(5 * time.Millisecond)
+	}
+	if callerClient == nil {
+		t.Fatal("waiter 未进入队列")
+	}
+
+	// 提供端注册：弹出 waiter 进入 dispatchWaitersAsync，并在 Lookup 处暂停。
+	blockLookup.Store(true)
+	prov.send(t, map[string]any{
+		"id":        "reg2",
+		"method":    "phone.register",
+		"device_id": "dev-race",
+		"tools":     []any{},
+	})
+	_ = prov.readMap(t)
+
+	select {
+	case <-lookupEntered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("dispatchWaitersAsync 未进入 Lookup")
+	}
+
+	// 在 waiter 已弹出但尚未写入 pending 的窗口内触发 Gone(caller)。
+	hub.Gone(callerClient)
+	unblock()
+
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if hub.Idle() {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !hub.Idle() {
+		t.Fatal("Gone 取消的在途 waiter 泄漏，Idle() 仍为 false")
+	}
+	hub.mu.Lock()
+	pendingN := len(hub.pending)
+	hub.mu.Unlock()
+	if pendingN != 0 {
+		t.Fatalf("已取消的 waiter 不应写入 pending，实际=%d", pendingN)
+	}
+}

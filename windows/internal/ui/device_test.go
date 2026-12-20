@@ -8,6 +8,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
@@ -206,5 +207,86 @@ func TestDeviceRenameAndTrustFingerprintPreserveConcurrentEdits(t *testing.T) {
 	got, _ = f.hub.Host(x.ID)
 	if got.HostKey != "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINewTestKeyForDeviceFingerprintCheck000" || got.DefaultCwd != "/srv/updated-2" {
 		t.Fatalf("信任新指纹后主机信息被旧副本覆盖：HostKey=%q DefaultCwd=%q", got.HostKey, got.DefaultCwd)
+	}
+}
+
+func TestDeviceProbeCancelAndReentryGuards(t *testing.T) {
+	f := newFixture(t)
+	x := f.withHosts(t, "box")[0]
+	f.devices.Probes[x.Target] = hubtest.Probe{
+		Found: host.Found{Home: "/home/box", Hostname: "box"},
+	}
+
+	var queued []func()
+	f.app.run = func(fn func()) { queued = append(queued, fn) }
+	f.app.post = func(fn func()) { fn() }
+
+	// 1. 换私钥在途时离页取消：状态立即重置，且延迟回调不弹窗。
+	f.app.device = x.ID
+	f.app.open(pageDevice)
+	f.app.changeKey(x, "id_ed25519")
+	if !f.app.edit.changing || f.app.edit.cancel == nil {
+		t.Fatal("换私钥后应进入 changing 状态并持有 cancel")
+	}
+	f.app.cancelDeviceProbe()
+	f.app.open(pageHome)
+	if f.app.edit.changing || f.app.edit.checking || f.app.edit.cancel != nil {
+		t.Fatalf("取消探测后状态未重置：changing=%v checking=%v cancel=%v", f.app.edit.changing, f.app.edit.checking, f.app.edit.cancel != nil)
+	}
+	for _, fn := range queued {
+		fn()
+	}
+	queued = nil
+	if f.app.notice != nil {
+		t.Fatalf("已取消的换私钥回调不应弹窗：%#v", f.app.notice)
+	}
+
+	// 2. 检查连接在途时离页取消：状态立即重置，且延迟回调不覆写检查结果。
+	f.app.device = x.ID
+	f.app.open(pageDevice)
+	f.app.checkHost(x)
+	if !f.app.edit.checking || f.app.edit.cancel == nil {
+		t.Fatal("检查连接后应进入 checking 状态并持有 cancel")
+	}
+	f.app.cancelDeviceProbe()
+	f.app.open(pageHome)
+	if f.app.edit.checking || f.app.edit.cancel != nil {
+		t.Fatalf("取消检查后状态未重置：checking=%v cancel=%v", f.app.edit.checking, f.app.edit.cancel != nil)
+	}
+	for _, fn := range queued {
+		fn()
+	}
+	queued = nil
+	if f.app.edit.check != nil || f.app.edit.checkFailed {
+		t.Fatalf("已取消的检查回调不应写入结果：check=%v failed=%v", f.app.edit.check != nil, f.app.edit.checkFailed)
+	}
+
+	// 3. 重入换私钥：第一轮过期回调不得提前清除第二轮的 cancel / changing 状态。
+	f.app.device = x.ID
+	f.app.open(pageDevice)
+	f.app.changeKey(x, "id_rsa")
+	first := queued[0]
+	f.app.changeKey(x, "id_ed25519")
+	second := queued[1]
+	queued = nil
+	first()
+	if !f.app.edit.changing || f.app.edit.cancel == nil {
+		t.Fatalf("第一轮过期回调提前清除了第二轮状态：changing=%v cancel=%v", f.app.edit.changing, f.app.edit.cancel != nil)
+	}
+	if f.app.notice != nil {
+		t.Fatalf("第一轮被取代回调不应弹窗：%#v", f.app.notice)
+	}
+	second()
+	if f.app.edit.changing || f.app.edit.cancel != nil {
+		t.Fatalf("第二轮完成后应清除状态：changing=%v cancel=%v", f.app.edit.changing, f.app.edit.cancel != nil)
+	}
+
+	// 4. refreshed 在 f.Home 为空时保留原有 Home。
+	orig := x
+	orig.Home = "/home/keep"
+	orig.Hostname = "old-name"
+	got := refreshed(orig, host.Found{Home: "", Hostname: "new-name"})
+	if got.Home != "/home/keep" || got.Hostname != "new-name" {
+		t.Fatalf("refreshed = %+v, want Home=/home/keep Hostname=new-name", got)
 	}
 }

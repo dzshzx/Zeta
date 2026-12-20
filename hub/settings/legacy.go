@@ -341,8 +341,9 @@ func transformV1ToV2(raw map[string]json.RawMessage) ([]byte, error) {
 		out[k] = v
 	}
 
-	// 1. 提取旧 keyRemoteClaude 中的主机默认 harness，并在新文档中移除该遗留键。
+	// 1. 提取旧 keyRemoteClaude 中的主机默认 harness 与 autoTitle，并在新文档中移除该遗留键。
 	legacyHostHarness := map[string]string{}
+	legacyHostAutoTitle := map[string]bool{}
 	if rcRaw, ok := out[keyRemoteClaude]; ok {
 		var entries []string
 		if err := decodeTypedEntry(rcRaw, typeSet, &entries); err != nil {
@@ -354,16 +355,27 @@ func transformV1ToV2(raw map[string]json.RawMessage) ([]byte, error) {
 				continue
 			}
 			hostID, field, hasSlash := strings.Cut(k, "/")
-			if hasSlash && field == "defaultHarness" && hostID != "" {
+			if !hasSlash || hostID == "" {
+				continue
+			}
+			switch field {
+			case "defaultHarness":
 				legacyHostHarness[hostID] = strings.ToLower(strings.TrimSpace(v))
+			case "autoTitle":
+				switch strings.ToLower(strings.TrimSpace(v)) {
+				case "true":
+					legacyHostAutoTitle[hostID] = true
+				case "false":
+					legacyHostAutoTitle[hostID] = false
+				}
 			}
 		}
 		delete(out, keyRemoteClaude)
 	}
 
-	// 2. 升级宿主机清单：缺失或为 "claude"（忽略大小写）的 defaultHarness 删键交运行时探测；保留显式 "agy"/"codex" 等。
+	// 2. 升级宿主机清单：缺失或为 "claude"（忽略大小写）的 defaultHarness 删键交运行时探测；保留显式 "agy"/"codex" 等与 autoTitle 待首次连核心上迁。
 	if hostsRaw, ok := out[keyHosts]; ok {
-		upgraded, err := migrateRemoteHostsEntry(hostsRaw, legacyHostHarness)
+		upgraded, err := migrateRemoteHostsEntry(hostsRaw, legacyHostHarness, legacyHostAutoTitle)
 		if err != nil {
 			return nil, fmt.Errorf("迁移 %s 失败：%w", keyHosts, err)
 		}
@@ -428,7 +440,7 @@ func normalizeV2DefaultHarness(raw string) (string, bool) {
 	return norm, true
 }
 
-func migrateRemoteHostsEntry(raw json.RawMessage, legacyHostHarness map[string]string) (json.RawMessage, error) {
+func migrateRemoteHostsEntry(raw json.RawMessage, legacyHostHarness map[string]string, legacyHostAutoTitle map[string]bool) (json.RawMessage, error) {
 	var text string
 	if err := decodeTypedEntry(raw, typeString, &text); err != nil {
 		return nil, err
@@ -469,6 +481,18 @@ func migrateRemoteHostsEntry(raw json.RawMessage, legacyHostHarness map[string]s
 			obj["defaultHarness"] = json.RawMessage(hb)
 		} else {
 			delete(obj, "defaultHarness")
+		}
+		if atRaw, ok := obj["autoTitle"]; ok && !isJSONNull(atRaw) {
+			var b bool
+			if err := json.Unmarshal(atRaw, &b); err != nil {
+				return nil, fmt.Errorf("%w: 主机 autoTitle 类型非法", ErrCorruptSettings)
+			}
+		} else if at, ok := legacyHostAutoTitle[hostID]; ok {
+			if at {
+				obj["autoTitle"] = json.RawMessage("true")
+			} else {
+				obj["autoTitle"] = json.RawMessage("false")
+			}
 		}
 		upgraded = append(upgraded, obj)
 	}
@@ -657,7 +681,7 @@ func (l LegacyHostSettings) Patch() sessionproto.CoreSettingsPatch {
 	}
 }
 
-// LegacyHostSettings 读取本地 zeta.json 残留的旧版主机级设置（remoteClaude 与 host.DefaultCwd）。
+// LegacyHostSettings 读取本地 zeta.json 残留的旧版主机级设置（remoteClaude、v2 remoteHosts 中的 defaultHarness/autoTitle 与 host.DefaultCwd）。
 func (s *Settings) LegacyHostSettings(backend, remoteCwd, remoteHome string) LegacyHostSettings {
 	var out LegacyHostSettings
 	prefix := backend + "/"
@@ -681,6 +705,37 @@ func (s *Settings) LegacyHostSettings(backend, remoteCwd, remoteHome string) Leg
 			}
 		}
 	}
+	if hostsText := s.store.StringOr(keyHosts, ""); strings.TrimSpace(hostsText) != "" {
+		var items []map[string]json.RawMessage
+		if json.Unmarshal([]byte(hostsText), &items) == nil {
+			for _, obj := range items {
+				var id string
+				if idRaw, ok := obj["id"]; !ok || json.Unmarshal(idRaw, &id) != nil || id != backend {
+					continue
+				}
+				if dhRaw, ok := obj["defaultHarness"]; ok && !isJSONNull(dhRaw) {
+					out.HasRawEntries = true
+					var dh string
+					if json.Unmarshal(dhRaw, &dh) == nil {
+						dh = strings.TrimSpace(dh)
+						if out.DefaultHarness == nil && sessionproto.ValidHarness(dh) {
+							val := dh
+							out.DefaultHarness = &val
+						}
+					}
+				}
+				if atRaw, ok := obj["autoTitle"]; ok && !isJSONNull(atRaw) {
+					out.HasRawEntries = true
+					var at bool
+					if json.Unmarshal(atRaw, &at) == nil && out.AutoTitle == nil {
+						b := at
+						out.AutoTitle = &b
+					}
+				}
+				break
+			}
+		}
+	}
 	if remoteCwd != "" {
 		if clean, ok := sessionproto.NormalizeDefaultCwd(remoteCwd); ok && clean != "" {
 			if clean != strings.TrimRight(remoteHome, "/") {
@@ -692,7 +747,7 @@ func (s *Settings) LegacyHostSettings(backend, remoteCwd, remoteHome string) Leg
 	return out
 }
 
-// ClearLegacyHostSettings 从本地 zeta.json 清理该主机的旧版 remoteClaude 条目。
+// ClearLegacyHostSettings 从本地 zeta.json 清理该主机的旧版 remoteClaude 条目与 v2 remoteHosts 中待上迁的 defaultHarness/autoTitle。
 func (s *Settings) ClearLegacyHostSettings(backend string) error {
 	prefix := backend + "/"
 	entries := s.store.StringsOr(keyRemoteClaude, nil)
@@ -708,6 +763,36 @@ func (s *Settings) ClearLegacyHostSettings(backend string) error {
 		} else if len(left) != len(entries) {
 			if err := s.store.SetStrings(keyRemoteClaude, left); err != nil {
 				return err
+			}
+		}
+	}
+	if hostsText := s.store.StringOr(keyHosts, ""); strings.TrimSpace(hostsText) != "" {
+		var items []map[string]json.RawMessage
+		if json.Unmarshal([]byte(hostsText), &items) == nil {
+			changed := false
+			for _, obj := range items {
+				var id string
+				if idRaw, ok := obj["id"]; !ok || json.Unmarshal(idRaw, &id) != nil || id != backend {
+					continue
+				}
+				if _, ok := obj["defaultHarness"]; ok {
+					delete(obj, "defaultHarness")
+					changed = true
+				}
+				if _, ok := obj["autoTitle"]; ok {
+					delete(obj, "autoTitle")
+					changed = true
+				}
+				break
+			}
+			if changed {
+				encoded, err := marshal(items)
+				if err != nil {
+					return err
+				}
+				if err := s.store.SetString(keyHosts, string(encoded)); err != nil {
+					return err
+				}
 			}
 		}
 	}

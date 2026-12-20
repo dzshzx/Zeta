@@ -360,7 +360,7 @@ func (b *bridge) handlePermissionResponse(resp bridgeproto.PermissionResponseBod
 
 func (b *bridge) replyUserInput(pp *pendingPrompt, resp bridgeproto.PermissionResponseBody) {
 	answers := map[string]any{}
-	allow := resp.Behavior == "allow" || resp.Outcome == "selected"
+	allow := resp.Behavior != "deny" && resp.Outcome != "cancelled" && (resp.Behavior == "allow" || resp.Outcome == "selected")
 	if allow && len(resp.UpdatedInput) > 0 {
 		var inp struct {
 			Answers map[string]string `json:"answers"`

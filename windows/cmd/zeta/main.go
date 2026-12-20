@@ -56,6 +56,9 @@ func main() {
 		runLog.Add(runlog.Error, runlog.App, "启动失败："+err.Error())
 		os.Exit(1)
 	}
+	if err := settings.MigrateV2(dir); err != nil {
+		fatal(err)
+	}
 	prefs, err := settings.Load(dir)
 	if err != nil {
 		log.Printf("zeta: %v", err)

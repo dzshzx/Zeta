@@ -521,7 +521,7 @@ func (m *Manager) tryAnswerProxyPrompt(parentConv *Conversation, requestID strin
 	if err != nil {
 		return true, err
 	}
-	isReject := reply.Kind == prompt.ReplyDeny
+	isReject := reply.Kind == prompt.ReplyDeny || reply.Kind == prompt.ReplyClarify
 	optID := strings.TrimSpace(reply.OptionID)
 	if optID != "" {
 		// 对所有 ReplyKind 统一校验 option_id：先拦截 allow_always，再要求命中已剔除 allow_always 且无 Kind 冲突的白名单。

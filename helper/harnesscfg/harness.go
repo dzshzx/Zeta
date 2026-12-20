@@ -16,7 +16,7 @@ type harnessPaths struct {
 	skillsDir      func(home string) string
 	agentKeys      []string
 	workspaceRoot  func(cwd, home string) string
-	// workspaceAgentsRel 是工作区根下 Subagent 的相对目录（例如 ".claude/agents"、".agents/agents" 或 ".codex/agents"）。
+	// workspaceAgentsRel 是工作区根下 Subagent 的相对目录（例如 ".agents/agents" 或 ".codex/agents"）。
 	workspaceAgentsRel string
 	// editSettings 不为空时 settings 指的文件由它加锁读改写（别的包也写这个文件，共用一把锁）。
 	editSettings func(home string, edit func(raw []byte, exists bool) ([]byte, error)) error

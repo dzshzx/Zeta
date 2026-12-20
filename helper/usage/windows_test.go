@@ -137,4 +137,17 @@ func TestWindowsV2SkipsMigratedHistoricalPrefixWithoutDroppingActiveEntries(t *t
 			t.Errorf("reloaded WindowFor(%q, %q) = (%d, %v), want (%d, true)", tc.h, tc.m, v, ok, tc.want)
 		}
 	}
+
+	// D13: 磁盘上归档的历史 claude: 条目在后续 LearnFor 写回后仍应完整保留。
+	rawAfter, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wf windowsFile
+	if err := json.Unmarshal(rawAfter, &wf); err != nil {
+		t.Fatalf("unmarshal after LearnFor: %v", err)
+	}
+	if got := wf.Windows["claude:claude-opus-4-6"]; got != 200_000 {
+		t.Fatalf("历史 claude 条目在 LearnFor 写回后丢失: %+v", wf.Windows)
+	}
 }

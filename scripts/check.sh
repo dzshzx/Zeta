@@ -348,16 +348,16 @@ check_desktop_no_cli_protocol() {
     out=$(GOOS=$goos GOARCH=amd64 CGO_ENABLED=0 "$go_root/bin/go" list \
       -f '{{$p := .ImportPath}}P {{$p}}{{"\n"}}{{range .Deps}}D {{$p}} {{.}}{{"\n"}}{{end}}{{range .Imports}}I {{$p}} {{.}}{{"\n"}}{{end}}' \
       ./hub/...) || return 1
-    if ! awk -v re="$hub_exempt" '$1 == "P" && $2 !~ re { found = 1; exit } END { exit !found }' <<<"$out"; then
+    if ! HUB_EXEMPT_RE="$hub_exempt" awk '$1 == "P" && $2 !~ ENVIRON["HUB_EXEMPT_RE"] { found = 1; exit } END { exit !found }' <<<"$out"; then
       echo "check: hub/（GOOS=$goos）未找到任何非测试包" >&2
       return 1
     fi
-    hit=$(awk -v re="$hub_exempt" '$1 == "D" && $2 !~ re { print $3 }' <<<"$out" | sed 's/ \[.*\]$//' | grep -E "$forbidden_deps" | LC_ALL=C sort -u || true)
+    hit=$(HUB_EXEMPT_RE="$hub_exempt" awk '$1 == "D" && $2 !~ ENVIRON["HUB_EXEMPT_RE"] { print $3 }' <<<"$out" | sed 's/ \[.*\]$//' | grep -E "$forbidden_deps" | LC_ALL=C sort -u || true)
     if [[ -n $hit ]]; then
       printf 'check: hub/（非测试，GOOS=%s）不得链接 CLI 协议桥、引擎实现、存储、账号或迁移包：\n%s\n' "$goos" "$hit" >&2
       fail=1
     fi
-    hit=$(awk -v re="$hub_exempt" '$1 == "I" && $2 !~ re { print $3 }' <<<"$out" | grep -E "$forbidden_direct" | LC_ALL=C sort -u || true)
+    hit=$(HUB_EXEMPT_RE="$hub_exempt" awk '$1 == "I" && $2 !~ ENVIRON["HUB_EXEMPT_RE"] { print $3 }' <<<"$out" | grep -E "$forbidden_direct" | LC_ALL=C sort -u || true)
     if [[ -n $hit ]]; then
       printf 'check: hub/（非测试，GOOS=%s）不得直接导入内部总线包 helper/bridgeproto：\n%s\n' "$goos" "$hit" >&2
       fail=1
@@ -369,13 +369,15 @@ check_desktop_no_cli_protocol() {
 
 # 业务运行时包严禁依赖一次性迁移包 helper/internal/migratev2（仅宿主入口 helper 根包与 migratev2 自身例外）。
 check_no_migratev2_in_runtime() {
+  local main_mod_re
+  main_mod_re=$(printf '%s' "$main_mod" | sed 's/[][\.|$(){}?+*^]/\\&/g')
   local target="$main_mod/helper/internal/migratev2"
   local raw hit fail=0
 
   raw=$(GOOS=linux GOARCH=amd64 CGO_ENABLED=0 "$go_root/bin/go" list \
     -f '{{$p := .ImportPath}}{{range .Deps}}{{if eq . "'"$target"'"}}{{$p}}{{"\n"}}{{end}}{{end}}' \
     ./helper/... ./client/... ./hub/...) || return 1
-  hit=$(grep -v -x -E "^($|$main_mod/helper(/internal/migratev2)?)$" <<<"$raw" | LC_ALL=C sort -u || true)
+  hit=$(grep -v -x -E "^($|$main_mod_re/helper(/internal/migratev2)?)$" <<<"$raw" | LC_ALL=C sort -u || true)
   if [[ -n $hit ]]; then
     printf 'check: 业务运行时包不得导入一次性迁移包 %s（仅宿主入口 helper 根包例外）：\n%s\n' "$target" "$hit" >&2
     fail=1

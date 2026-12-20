@@ -7,7 +7,10 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
+	"github.com/dzshzx/Zeta/helper/tasks"
 )
+
+const maxTerminalOutputBytes = 256 << 10
 
 // ApplyBusFrame 将 bridgeproto v2 中性总线帧归约进对话条目列表，无损承载实时 in_progress、
 // terminal 块、完整 locations[]、多份 diff[]、思考块与图文结果。
@@ -143,8 +146,12 @@ func (r *Reducer) commitBusToolStep(
 	terms []bridgeproto.ToolTerminalBlock,
 ) {
 	s := ref.step
-	applyRichToolFields(s, locs, diffs, terms)
 	s.derive()
+	applyRichToolFields(s, locs, diffs, terms)
+	if len(diffs) == 0 && len(s.Diffs) > 0 && s.Status != ToolFailed && s.Diff == nil {
+		first := s.Diffs[0]
+		s.Diff = &first
+	}
 	if created {
 		it := r.appendStep(s)
 		r.tools[s.ID] = stepRef{item: it, step: s}
@@ -193,10 +200,19 @@ func (r *Reducer) applyBusToolResult(b bridgeproto.ToolResultBody, now int64, se
 		return
 	}
 	s := ref.step
-	if b.IsError || b.Status == bridgeproto.ToolFailed {
+	if b.IsError || b.Status == bridgeproto.ToolFailed || b.Status == bridgeproto.ToolCancelled {
 		s.Status = ToolFailed
 	} else {
 		s.Status = ToolSuccess
+	}
+	if len(b.Terminals) == 0 && len(s.Terminals) > 0 {
+		for i := range s.Terminals {
+			s.Terminals[i].Running = false
+			if s.Terminals[i].ExitCode == nil && b.ExitCode != nil {
+				v := *b.ExitCode
+				s.Terminals[i].ExitCode = &v
+			}
+		}
 	}
 	if now > 0 {
 		s.EndedAt = now
@@ -231,7 +247,7 @@ func applyRichToolFields(s *Step, locs []bridgeproto.ToolLocation, diffs []bridg
 		s.Locations = slices.Clone(locs)
 	}
 	if len(terms) > 0 {
-		s.Terminals = slices.Clone(terms)
+		s.Terminals = mergeTerminalBlocks(s.Terminals, terms)
 	}
 	if len(diffs) > 0 {
 		converted := make([]Diff, 0, len(diffs))
@@ -242,6 +258,71 @@ func applyRichToolFields(s *Step, locs []bridgeproto.ToolLocation, diffs []bridg
 		first := converted[0]
 		s.Diff = &first
 	}
+}
+
+func appendTerminalOutput(dst *bridgeproto.ToolTerminalBlock, delta string) {
+	combined := dst.Output + delta
+	if len(combined) <= maxTerminalOutputBytes {
+		dst.Output = combined
+		return
+	}
+	tail, _, truncated := tasks.TailUTF8(combined, int64(len(combined)), maxTerminalOutputBytes)
+	dst.Output = tail
+	if truncated {
+		dst.Truncated = true
+	}
+}
+
+func mergeTerminalBlocks(existing, incoming []bridgeproto.ToolTerminalBlock) []bridgeproto.ToolTerminalBlock {
+	out := slices.Clone(existing)
+	for _, tb := range incoming {
+		if tb.TerminalID != "" {
+			if idx := slices.IndexFunc(out, func(cur bridgeproto.ToolTerminalBlock) bool {
+				return cur.TerminalID == tb.TerminalID
+			}); idx >= 0 {
+				cur := &out[idx]
+				if tb.Output != "" {
+					cur.Output = tb.Output
+					cur.OutputDelta = ""
+					cur.Truncated = tb.Truncated
+				} else if tb.OutputDelta != "" {
+					appendTerminalOutput(cur, tb.OutputDelta)
+					cur.OutputDelta = ""
+					if tb.Truncated {
+						cur.Truncated = true
+					}
+				} else if tb.Truncated {
+					cur.Truncated = true
+				}
+				cur.Running = tb.Running
+				if tb.Command != "" {
+					cur.Command = tb.Command
+				}
+				if tb.Cwd != "" {
+					cur.Cwd = tb.Cwd
+				}
+				if tb.Signal != "" {
+					cur.Signal = tb.Signal
+				}
+				if tb.ExitCode != nil {
+					v := *tb.ExitCode
+					cur.ExitCode = &v
+				}
+				continue
+			}
+		}
+		entry := tb
+		if entry.Output == "" && entry.OutputDelta != "" {
+			appendTerminalOutput(&entry, entry.OutputDelta)
+			entry.OutputDelta = ""
+		}
+		if entry.ExitCode != nil {
+			v := *entry.ExitCode
+			entry.ExitCode = &v
+		}
+		out = append(out, entry)
+	}
+	return out
 }
 
 func busDiffToTranscriptDiff(d bridgeproto.ToolDiff) Diff {

@@ -222,9 +222,11 @@ func (h *Hub) ClearLegacyHostSettings(id string) {
 		return
 	}
 	logSave(h.settings.ClearLegacyHostSettings(id))
-	if i := h.hostIndex(id); i >= 0 && h.hosts[i].DefaultCwd != "" {
+	if i := h.hostIndex(id); i >= 0 && (h.hosts[i].DefaultCwd != "" || h.hosts[i].DefaultHarness != "" || h.hosts[i].AutoTitle != nil) {
 		hosts := slices.Clone(h.hosts)
 		hosts[i].DefaultCwd = ""
+		hosts[i].DefaultHarness = ""
+		hosts[i].AutoTitle = nil
 		logSave(h.setHosts(hosts))
 	}
 	st.legacyCleared = true

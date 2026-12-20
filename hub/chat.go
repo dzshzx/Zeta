@@ -114,6 +114,21 @@ func (c *chatConn) Call(ctx context.Context, method string, params map[string]an
 	return result, err
 }
 
+func (c *chatConn) triggerPhoneProviderSync(h *Hub, timeout time.Duration) {
+	if !c.phoneRegMu.TryLock() {
+		return
+	}
+	wantGen, _ := h.phoneSnapshot()
+	alreadySynced := wantGen == 0 || c.phoneRegGen == wantGen
+	c.phoneRegMu.Unlock()
+	if alreadySynced {
+		return
+	}
+	h.run(func() {
+		c.syncPhoneProvider(context.Background(), h, timeout)
+	})
+}
+
 func (c *chatConn) syncPhoneProvider(ctx context.Context, h *Hub, timeout time.Duration) {
 	c.syncPhoneProviderAttempt(ctx, h, timeout, 1)
 }
@@ -122,12 +137,11 @@ func (c *chatConn) syncPhoneProviderAttempt(ctx context.Context, h *Hub, timeout
 	c.phoneRegMu.Lock()
 	defer c.phoneRegMu.Unlock()
 	for {
-		wantGen := h.phoneGen.Load()
+		wantGen, cfg := h.phoneSnapshot()
 		if wantGen == 0 || c.phoneRegGen == wantGen {
 			c.clearPhoneRetryTimer()
 			return
 		}
-		cfg := h.PhoneProvider()
 		if !cfg.Enabled && !c.phoneRegistered {
 			c.phoneRegGen = wantGen
 			c.clearPhoneRetryTimer()
@@ -153,7 +167,7 @@ func (c *chatConn) syncPhoneProviderAttempt(ctx context.Context, h *Hub, timeout
 		cleanup()
 		stillActive := c.phoneSyncStillActive(epoch)
 		if err != nil {
-			if !stillActive {
+			if !stillActive || ctx.Err() != nil {
 				return
 			}
 			delay := h.retryDelay(attempt)
@@ -171,7 +185,19 @@ func (c *chatConn) syncPhoneProviderAttempt(ctx context.Context, h *Hub, timeout
 		c.phoneRegistered = cfg.Enabled
 		c.phoneRegGen = wantGen
 		if cfg.Enabled {
-			h.post(func() { h.emitConvEvent(ConvEvent{Type: EventPhoneProviderReady, Backend: c.id}) })
+			curGen, curCfg := h.phoneSnapshot()
+			if curGen == wantGen && curCfg.Enabled {
+				h.post(func() {
+					if !c.phoneSyncStillActive(epoch) {
+						return
+					}
+					latestGen, latestCfg := h.phoneSnapshot()
+					if latestGen != wantGen || !latestCfg.Enabled {
+						return
+					}
+					h.emitConvEvent(ConvEvent{Type: EventPhoneProviderReady, Backend: c.id})
+				})
+			}
 		}
 	}
 }

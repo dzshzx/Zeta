@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	// ToolClaude、ToolCodex、ToolAgy 分别标识三家受支持的工具。
+	// ToolClaude 仅用于历史只读兼容；ToolCodex、ToolAgy 标识当前受支持的两家工具。
 	ToolClaude = "claude"
 	ToolCodex  = "codex"
 	ToolAgy    = "agy"

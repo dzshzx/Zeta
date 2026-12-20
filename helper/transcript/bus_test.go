@@ -89,4 +89,78 @@ func TestReducerApplyBusFrameRichToolAndStreaming(t *testing.T) {
 	if toolStep.Terminals[0].ExitCode == nil || *toolStep.Terminals[0].ExitCode != 0 {
 		t.Fatalf("terminal exitCode lost: %+v", toolStep.Terminals[0])
 	}
+	if toolStep.Diff == nil {
+		t.Fatalf("toolStep.Diff should be populated from native diffs: %+v", toolStep.Diffs)
+	}
+}
+
+func TestReducerApplyBusFrameCancelledDiffPreserveAndTerminalDelta(t *testing.T) {
+	r := New("bus-edge")
+	exit7 := 7
+	oldText := "old\n"
+
+	apply := func(body bridgeproto.Body, now int64) {
+		t.Helper()
+		f, err := bridgeproto.NewFrame(bridgeproto.Header{Harness: bridgeproto.HarnessAgy, SessionID: "s-bus"}, body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.ApplyBusFrame(f, body, now)
+	}
+
+	// D4: ToolCancelled 映射为 ToolFailed。
+	apply(bridgeproto.ToolCallBody{ToolCallID: "cancel-1", Name: "run_command", Status: bridgeproto.ToolInProgress}, 100)
+	apply(bridgeproto.ToolResultBody{ToolCallID: "cancel-1", Name: "run_command", Status: bridgeproto.ToolCancelled}, 110)
+
+	// D12: 仅中间帧携带 Diffs、终态帧未重发 Diffs 时仍应回填 s.Diff。
+	apply(bridgeproto.ToolCallBody{ToolCallID: "diff-1", Name: "edit_file", Status: bridgeproto.ToolInProgress}, 120)
+	apply(bridgeproto.ToolUpdateBody{
+		ToolCallID: "diff-1",
+		Name:       "edit_file",
+		Status:     bridgeproto.ToolInProgress,
+		Diffs:      []bridgeproto.ToolDiff{{Path: "a.go", OldText: &oldText, NewText: "new\n"}},
+	}, 130)
+	apply(bridgeproto.ToolResultBody{ToolCallID: "diff-1", Name: "edit_file", Status: bridgeproto.ToolCompleted, Text: "ok"}, 140)
+
+	// D38: 多分片 OutputDelta 增量累积，终态无 Terminals 时自动收口 Running=false 并回填 ExitCode。
+	apply(bridgeproto.ToolCallBody{ToolCallID: "term-1", Name: "run_command", Status: bridgeproto.ToolInProgress}, 150)
+	apply(bridgeproto.ToolUpdateBody{
+		ToolCallID: "term-1",
+		Name:       "run_command",
+		Status:     bridgeproto.ToolInProgress,
+		Terminals:  []bridgeproto.ToolTerminalBlock{{TerminalID: "t1", Command: "echo hi", OutputDelta: "chunk1-", Running: true}},
+	}, 160)
+	apply(bridgeproto.ToolUpdateBody{
+		ToolCallID: "term-1",
+		Name:       "run_command",
+		Status:     bridgeproto.ToolInProgress,
+		Terminals:  []bridgeproto.ToolTerminalBlock{{TerminalID: "t1", OutputDelta: "chunk2", Running: true}},
+	}, 170)
+	apply(bridgeproto.ToolResultBody{
+		ToolCallID: "term-1",
+		Name:       "run_command",
+		Status:     bridgeproto.ToolFailed,
+		ExitCode:   &exit7,
+	}, 180)
+
+	steps := map[string]*Step{}
+	for _, it := range r.Items {
+		for _, s := range it.Steps {
+			steps[s.ID] = s
+		}
+	}
+	if steps["cancel-1"] == nil || steps["cancel-1"].Status != ToolFailed {
+		t.Fatalf("ToolCancelled 应归约为 ToolFailed，实际=%+v", steps["cancel-1"])
+	}
+	if steps["diff-1"] == nil || steps["diff-1"].Diff == nil || steps["diff-1"].Diff.Path != "a.go" {
+		t.Fatalf("终态未重发 Diffs 时应保留既有 Diffs[0] 到 Diff，实际=%+v", steps["diff-1"])
+	}
+	ts := steps["term-1"]
+	if ts == nil || len(ts.Terminals) != 1 {
+		t.Fatalf("终端块缺失: %+v", ts)
+	}
+	tb := ts.Terminals[0]
+	if tb.Output != "chunk1-chunk2" || tb.Running || tb.Command != "echo hi" || tb.ExitCode == nil || *tb.ExitCode != 7 {
+		t.Fatalf("终端块累积或收口异常: %+v", tb)
+	}
 }

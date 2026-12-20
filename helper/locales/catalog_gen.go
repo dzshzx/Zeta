@@ -53,8 +53,7 @@ func (msgs Messages) NoticeStopped() string {
 // NoticeSteered says "已打断，先处理插话"
 // in the language the app shows.
 //
-// 对话里的灰色提示：用户插话，Claude
-// 停下当前这一轮先处理插的话。
+// 对话里的灰色提示：用户插话，引擎停下当前这一轮先处理插的话。
 func NoticeSteered() string {
 	return i18n.Say(func(l string) string { return In(l).NoticeSteered() })
 }
@@ -62,8 +61,7 @@ func NoticeSteered() string {
 // NoticeSteered says "已打断，先处理插话"
 // in the language of msgs.
 //
-// 对话里的灰色提示：用户插话，Claude
-// 停下当前这一轮先处理插的话。
+// 对话里的灰色提示：用户插话，引擎停下当前这一轮先处理插的话。
 func (msgs Messages) NoticeSteered() string {
 	return Catalog.Format(msgs.locale, "noticeSteered", nil)
 }
@@ -103,9 +101,7 @@ func (msgs Messages) StepInterrupted() string {
 // StepSkipped says "已跳过"
 // in the language the app shows.
 //
-// 工具那一步的结果：同一条回复里这次调用排在提问后面，Claude
-// Code
-// 停下等回答，没有执行它（没出错，也没被拒绝）。
+// 工具那一步的结果：同一条回复里这次调用排在提问后面，引擎停下等回答，没有执行它（没出错，也没被拒绝）。
 func StepSkipped() string {
 	return i18n.Say(func(l string) string { return In(l).StepSkipped() })
 }
@@ -113,9 +109,7 @@ func StepSkipped() string {
 // StepSkipped says "已跳过"
 // in the language of msgs.
 //
-// 工具那一步的结果：同一条回复里这次调用排在提问后面，Claude
-// Code
-// 停下等回答，没有执行它（没出错，也没被拒绝）。
+// 工具那一步的结果：同一条回复里这次调用排在提问后面，引擎停下等回答，没有执行它（没出错，也没被拒绝）。
 func (msgs Messages) StepSkipped() string {
 	return Catalog.Format(msgs.locale, "stepSkipped", nil)
 }
@@ -177,8 +171,7 @@ func (msgs Messages) StepShellNoOutputExit(code string) string {
 // NoticeContextCleared says "上下文已清空，下面是新的对话"
 // in the language the app shows.
 //
-// 对话里的灰色提示：/clear 之后 Claude Code
-// 换了一个新会话。
+// 对话里的灰色提示：/clear 之后引擎换了一个新会话。
 func NoticeContextCleared() string {
 	return i18n.Say(func(l string) string { return In(l).NoticeContextCleared() })
 }
@@ -186,8 +179,7 @@ func NoticeContextCleared() string {
 // NoticeContextCleared says "上下文已清空，下面是新的对话"
 // in the language of msgs.
 //
-// 对话里的灰色提示：/clear 之后 Claude Code
-// 换了一个新会话。
+// 对话里的灰色提示：/clear 之后引擎换了一个新会话。
 func (msgs Messages) NoticeContextCleared() string {
 	return Catalog.Format(msgs.locale, "noticeContextCleared", nil)
 }
@@ -229,7 +221,7 @@ func (msgs Messages) NoticeCompacted() string {
 // NoticeAutoCompacted says "上下文已自动压缩"
 // in the language the app shows.
 //
-// 对话里的灰色提示：Claude Code 自动压缩了上下文。
+// 对话里的灰色提示：引擎自动压缩了上下文。
 func NoticeAutoCompacted() string {
 	return i18n.Say(func(l string) string { return In(l).NoticeAutoCompacted() })
 }
@@ -237,7 +229,7 @@ func NoticeAutoCompacted() string {
 // NoticeAutoCompacted says "上下文已自动压缩"
 // in the language of msgs.
 //
-// 对话里的灰色提示：Claude Code 自动压缩了上下文。
+// 对话里的灰色提示：引擎自动压缩了上下文。
 func (msgs Messages) NoticeAutoCompacted() string {
 	return Catalog.Format(msgs.locale, "noticeAutoCompacted", nil)
 }
@@ -317,8 +309,8 @@ func (msgs Messages) NoticeTurnMaxTokens() string {
 // NoticeModelFallback says "模型已从 {from} 降级为 {to}"
 // in the language the app shows.
 //
-// 对话里的出错提示：Claude Code 自动换成了备用模型，from
-// 和 to 是模型 ID 原样，如 claude-opus-5-5。
+// 对话里的出错提示：引擎自动换成了备用模型，from 和
+// to 是模型 ID 原样。
 func NoticeModelFallback(from string, to string) string {
 	return i18n.Say(func(l string) string { return In(l).NoticeModelFallback(from, to) })
 }
@@ -326,8 +318,8 @@ func NoticeModelFallback(from string, to string) string {
 // NoticeModelFallback says "模型已从 {from} 降级为 {to}"
 // in the language of msgs.
 //
-// 对话里的出错提示：Claude Code 自动换成了备用模型，from
-// 和 to 是模型 ID 原样，如 claude-opus-5-5。
+// 对话里的出错提示：引擎自动换成了备用模型，from 和
+// to 是模型 ID 原样。
 func (msgs Messages) NoticeModelFallback(from string, to string) string {
 	return Catalog.Format(msgs.locale, "noticeModelFallback", map[string]any{"from": from, "to": to})
 }
@@ -335,9 +327,8 @@ func (msgs Messages) NoticeModelFallback(from string, to string) string {
 // NoticeModelFallbackTo says "模型已降级为 {to}"
 // in the language the app shows.
 //
-// 对话里的出错提示：Claude Code
-// 自动换成了备用模型，没说原来是哪个，to 是模型 ID
-// 原样。
+// 对话里的出错提示：引擎自动换成了备用模型，没说原来是哪个，to
+// 是模型 ID 原样。
 func NoticeModelFallbackTo(to string) string {
 	return i18n.Say(func(l string) string { return In(l).NoticeModelFallbackTo(to) })
 }
@@ -345,9 +336,8 @@ func NoticeModelFallbackTo(to string) string {
 // NoticeModelFallbackTo says "模型已降级为 {to}"
 // in the language of msgs.
 //
-// 对话里的出错提示：Claude Code
-// 自动换成了备用模型，没说原来是哪个，to 是模型 ID
-// 原样。
+// 对话里的出错提示：引擎自动换成了备用模型，没说原来是哪个，to
+// 是模型 ID 原样。
 func (msgs Messages) NoticeModelFallbackTo(to string) string {
 	return Catalog.Format(msgs.locale, "noticeModelFallbackTo", map[string]any{"to": to})
 }
@@ -355,8 +345,7 @@ func (msgs Messages) NoticeModelFallbackTo(to string) string {
 // NoticeModelFallbackUnknown says "模型已触发降级"
 // in the language the app shows.
 //
-// 对话里的出错提示：Claude Code
-// 说换了备用模型，但没说换成哪个。
+// 对话里的出错提示：引擎说换了备用模型，但没说换成哪个。
 func NoticeModelFallbackUnknown() string {
 	return i18n.Say(func(l string) string { return In(l).NoticeModelFallbackUnknown() })
 }
@@ -364,8 +353,7 @@ func NoticeModelFallbackUnknown() string {
 // NoticeModelFallbackUnknown says "模型已触发降级"
 // in the language of msgs.
 //
-// 对话里的出错提示：Claude Code
-// 说换了备用模型，但没说换成哪个。
+// 对话里的出错提示：引擎说换了备用模型，但没说换成哪个。
 func (msgs Messages) NoticeModelFallbackUnknown() string {
 	return Catalog.Format(msgs.locale, "noticeModelFallbackUnknown", nil)
 }
@@ -374,8 +362,7 @@ func (msgs Messages) NoticeModelFallbackUnknown() string {
 // in the language the app shows.
 //
 // 上面三句模型降级提示后面带上原因：notice
-// 是那句提示，trigger 是 Claude Code 给的原因原样，如
-// overloaded。
+// 是那句提示，trigger 是引擎给的原因原样，如 overloaded。
 func NoticeModelFallbackTrigger(notice string, trigger string) string {
 	return i18n.Say(func(l string) string { return In(l).NoticeModelFallbackTrigger(notice, trigger) })
 }
@@ -384,8 +371,7 @@ func NoticeModelFallbackTrigger(notice string, trigger string) string {
 // in the language of msgs.
 //
 // 上面三句模型降级提示后面带上原因：notice
-// 是那句提示，trigger 是 Claude Code 给的原因原样，如
-// overloaded。
+// 是那句提示，trigger 是引擎给的原因原样，如 overloaded。
 func (msgs Messages) NoticeModelFallbackTrigger(notice string, trigger string) string {
 	return Catalog.Format(msgs.locale, "noticeModelFallbackTrigger", map[string]any{"notice": notice, "trigger": trigger})
 }
@@ -413,8 +399,8 @@ func (msgs Messages) ListJoin(head string, tail string) string {
 // NoticeCompactFailed says "压缩上下文失败"
 // in the language the app shows.
 //
-// 对话里的出错提示：压缩上下文失败；Claude Code
-// 给了原因时用 noticeActionFailed 接在后面。
+// 对话里的出错提示：压缩上下文失败；引擎给了原因时用
+// noticeActionFailed 接在后面。
 func NoticeCompactFailed() string {
 	return i18n.Say(func(l string) string { return In(l).NoticeCompactFailed() })
 }
@@ -422,8 +408,8 @@ func NoticeCompactFailed() string {
 // NoticeCompactFailed says "压缩上下文失败"
 // in the language of msgs.
 //
-// 对话里的出错提示：压缩上下文失败；Claude Code
-// 给了原因时用 noticeActionFailed 接在后面。
+// 对话里的出错提示：压缩上下文失败；引擎给了原因时用
+// noticeActionFailed 接在后面。
 func (msgs Messages) NoticeCompactFailed() string {
 	return Catalog.Format(msgs.locale, "noticeCompactFailed", nil)
 }
@@ -467,8 +453,7 @@ func (msgs Messages) NoticeMcpServerAuthDone(server string) string {
 // NoticeWritesLost says "本地持久化写入丢失（{reason}）"
 // in the language the app shows.
 //
-// 对话里的出错提示：Claude Code
-// 没能把数据写到本机磁盘，reason
+// 对话里的出错提示：引擎没能把数据写到本机磁盘，reason
 // 是原因（下面几句之一，或错误码原样）。
 func NoticeWritesLost(reason string) string {
 	return i18n.Say(func(l string) string { return In(l).NoticeWritesLost(reason) })
@@ -477,8 +462,7 @@ func NoticeWritesLost(reason string) string {
 // NoticeWritesLost says "本地持久化写入丢失（{reason}）"
 // in the language of msgs.
 //
-// 对话里的出错提示：Claude Code
-// 没能把数据写到本机磁盘，reason
+// 对话里的出错提示：引擎没能把数据写到本机磁盘，reason
 // 是原因（下面几句之一，或错误码原样）。
 func (msgs Messages) NoticeWritesLost(reason string) string {
 	return Catalog.Format(msgs.locale, "noticeWritesLost", map[string]any{"reason": reason})
@@ -488,8 +472,7 @@ func (msgs Messages) NoticeWritesLost(reason string) string {
 // in the language the app shows.
 //
 // 同上，targets
-// 是丢了的几样东西（会话记录、全局配置，或 Claude Code
-// 给的名称原样）。
+// 是丢了的几样东西（会话记录、全局配置，或引擎给的名称原样）。
 func NoticeWritesLostTargets(reason string, targets string) string {
 	return i18n.Say(func(l string) string { return In(l).NoticeWritesLostTargets(reason, targets) })
 }
@@ -498,8 +481,7 @@ func NoticeWritesLostTargets(reason string, targets string) string {
 // in the language of msgs.
 //
 // 同上，targets
-// 是丢了的几样东西（会话记录、全局配置，或 Claude Code
-// 给的名称原样）。
+// 是丢了的几样东西（会话记录、全局配置，或引擎给的名称原样）。
 func (msgs Messages) NoticeWritesLostTargets(reason string, targets string) string {
 	return Catalog.Format(msgs.locale, "noticeWritesLostTargets", map[string]any{"reason": reason, "targets": targets})
 }
@@ -507,8 +489,7 @@ func (msgs Messages) NoticeWritesLostTargets(reason string, targets string) stri
 // NoticeWritesLostFailed says "写入失败"
 // in the language the app shows.
 //
-// 本地持久化写入丢失提示里的原因：Claude Code
-// 没给错误码。
+// 本地持久化写入丢失提示里的原因：引擎没给错误码。
 func NoticeWritesLostFailed() string {
 	return i18n.Say(func(l string) string { return In(l).NoticeWritesLostFailed() })
 }
@@ -516,8 +497,7 @@ func NoticeWritesLostFailed() string {
 // NoticeWritesLostFailed says "写入失败"
 // in the language of msgs.
 //
-// 本地持久化写入丢失提示里的原因：Claude Code
-// 没给错误码。
+// 本地持久化写入丢失提示里的原因：引擎没给错误码。
 func (msgs Messages) NoticeWritesLostFailed() string {
 	return Catalog.Format(msgs.locale, "noticeWritesLostFailed", nil)
 }
@@ -573,8 +553,7 @@ func (msgs Messages) NoticeWritesLostTranscript() string {
 // NoticeWritesLostGlobalConfig says "全局配置"
 // in the language the app shows.
 //
-// 本地持久化写入丢失提示里丢了的东西：Claude Code
-// 的全局配置（~/.claude.json）。
+// 本地持久化写入丢失提示里丢了的东西：引擎的全局配置。
 func NoticeWritesLostGlobalConfig() string {
 	return i18n.Say(func(l string) string { return In(l).NoticeWritesLostGlobalConfig() })
 }
@@ -582,8 +561,7 @@ func NoticeWritesLostGlobalConfig() string {
 // NoticeWritesLostGlobalConfig says "全局配置"
 // in the language of msgs.
 //
-// 本地持久化写入丢失提示里丢了的东西：Claude Code
-// 的全局配置（~/.claude.json）。
+// 本地持久化写入丢失提示里丢了的东西：引擎的全局配置。
 func (msgs Messages) NoticeWritesLostGlobalConfig() string {
 	return Catalog.Format(msgs.locale, "noticeWritesLostGlobalConfig", nil)
 }
@@ -591,8 +569,7 @@ func (msgs Messages) NoticeWritesLostGlobalConfig() string {
 // NoticeApiError says "接口请求出错"
 // in the language the app shows.
 //
-// 对话里的出错提示：请求模型接口出错，Claude Code
-// 没给原因。
+// 对话里的出错提示：请求模型接口出错，引擎没给原因。
 func NoticeApiError() string {
 	return i18n.Say(func(l string) string { return In(l).NoticeApiError() })
 }
@@ -600,8 +577,7 @@ func NoticeApiError() string {
 // NoticeApiError says "接口请求出错"
 // in the language of msgs.
 //
-// 对话里的出错提示：请求模型接口出错，Claude Code
-// 没给原因。
+// 对话里的出错提示：请求模型接口出错，引擎没给原因。
 func (msgs Messages) NoticeApiError() string {
 	return Catalog.Format(msgs.locale, "noticeApiError", nil)
 }
@@ -627,7 +603,7 @@ func (msgs Messages) NoticeApiErrorHints(hints string) string {
 // NoticeApiErrorHintsDetail says "接口请求出错（{hints}）：{detail}"
 // in the language the app shows.
 //
-// 同上，detail 是 Claude Code 给的报错原文。
+// 同上，detail 是引擎给的报错原文。
 func NoticeApiErrorHintsDetail(hints string, detail string) string {
 	return i18n.Say(func(l string) string { return In(l).NoticeApiErrorHintsDetail(hints, detail) })
 }
@@ -635,7 +611,7 @@ func NoticeApiErrorHintsDetail(hints string, detail string) string {
 // NoticeApiErrorHintsDetail says "接口请求出错（{hints}）：{detail}"
 // in the language of msgs.
 //
-// 同上，detail 是 Claude Code 给的报错原文。
+// 同上，detail 是引擎给的报错原文。
 func (msgs Messages) NoticeApiErrorHintsDetail(hints string, detail string) string {
 	return Catalog.Format(msgs.locale, "noticeApiErrorHintsDetail", map[string]any{"hints": hints, "detail": detail})
 }
@@ -675,8 +651,8 @@ func (msgs Messages) NoticeApiErrorSSL() string {
 // NoticeApiErrorRateLimited says "触发限流，恢复时间 {resetsAt}"
 // in the language the app shows.
 //
-// 接口请求出错提示里的线索：被限流了，resetsAt 是 Claude
-// Code 给的恢复时刻原样。
+// 接口请求出错提示里的线索：被限流了，resetsAt
+// 是引擎给的恢复时刻原样。
 func NoticeApiErrorRateLimited(resetsAt string) string {
 	return i18n.Say(func(l string) string { return In(l).NoticeApiErrorRateLimited(resetsAt) })
 }
@@ -684,8 +660,8 @@ func NoticeApiErrorRateLimited(resetsAt string) string {
 // NoticeApiErrorRateLimited says "触发限流，恢复时间 {resetsAt}"
 // in the language of msgs.
 //
-// 接口请求出错提示里的线索：被限流了，resetsAt 是 Claude
-// Code 给的恢复时刻原样。
+// 接口请求出错提示里的线索：被限流了，resetsAt
+// 是引擎给的恢复时刻原样。
 func (msgs Messages) NoticeApiErrorRateLimited(resetsAt string) string {
 	return Catalog.Format(msgs.locale, "noticeApiErrorRateLimited", map[string]any{"resetsAt": resetsAt})
 }
@@ -694,7 +670,7 @@ func (msgs Messages) NoticeApiErrorRateLimited(resetsAt string) string {
 // in the language the app shows.
 //
 // 对话里的出错提示：工具调用被拒绝，tool
-// 是工具名，reason 是 Claude Code 给的原因原样。
+// 是工具名，reason 是引擎给的原因原样。
 func NoticeToolDeniedReason(tool string, reason string) string {
 	return i18n.Say(func(l string) string { return In(l).NoticeToolDeniedReason(tool, reason) })
 }
@@ -703,7 +679,7 @@ func NoticeToolDeniedReason(tool string, reason string) string {
 // in the language of msgs.
 //
 // 对话里的出错提示：工具调用被拒绝，tool
-// 是工具名，reason 是 Claude Code 给的原因原样。
+// 是工具名，reason 是引擎给的原因原样。
 func (msgs Messages) NoticeToolDeniedReason(tool string, reason string) string {
 	return Catalog.Format(msgs.locale, "noticeToolDeniedReason", map[string]any{"tool": tool, "reason": reason})
 }
@@ -730,7 +706,7 @@ func (msgs Messages) NoticeToolDenied(tool string) string {
 // in the language the app shows.
 //
 // 对话里的出错提示：工具调用被拒绝，没说是哪个工具，reason
-// 是 Claude Code 给的原因原样。
+// 是引擎给的原因原样。
 func NoticeToolCallDeniedReason(reason string) string {
 	return i18n.Say(func(l string) string { return In(l).NoticeToolCallDeniedReason(reason) })
 }
@@ -739,7 +715,7 @@ func NoticeToolCallDeniedReason(reason string) string {
 // in the language of msgs.
 //
 // 对话里的出错提示：工具调用被拒绝，没说是哪个工具，reason
-// 是 Claude Code 给的原因原样。
+// 是引擎给的原因原样。
 func (msgs Messages) NoticeToolCallDeniedReason(reason string) string {
 	return Catalog.Format(msgs.locale, "noticeToolCallDeniedReason", map[string]any{"reason": reason})
 }
@@ -763,7 +739,7 @@ func (msgs Messages) NoticeToolCallDenied() string {
 // NoticeInstructionTooLargeSize says "指令文件 {file} 过大（{size} / {limit} 字符），部分内容可能被截断"
 // in the language the app shows.
 //
-// 对话里的出错提示：CLAUDE.md
+// 对话里的出错提示：AGENTS.md
 // 这类指令文件超过大小上限，file 是路径，size
 // 是字符数，limit 是上限。
 func NoticeInstructionTooLargeSize(file string, size string, limit string) string {
@@ -773,7 +749,7 @@ func NoticeInstructionTooLargeSize(file string, size string, limit string) strin
 // NoticeInstructionTooLargeSize says "指令文件 {file} 过大（{size} / {limit} 字符），部分内容可能被截断"
 // in the language of msgs.
 //
-// 对话里的出错提示：CLAUDE.md
+// 对话里的出错提示：AGENTS.md
 // 这类指令文件超过大小上限，file 是路径，size
 // 是字符数，limit 是上限。
 func (msgs Messages) NoticeInstructionTooLargeSize(file string, size string, limit string) string {
@@ -835,7 +811,7 @@ func (msgs Messages) NoticeActionFailed(action string, detail string) string {
 // NoticeApplyRulesFailed says "应用权限规则失败"
 // in the language the app shows.
 //
-// 控制请求出错：把权限规则交给 Claude Code 失败。
+// 控制请求出错：把权限规则交给引擎失败。
 func NoticeApplyRulesFailed() string {
 	return i18n.Say(func(l string) string { return In(l).NoticeApplyRulesFailed() })
 }
@@ -843,7 +819,7 @@ func NoticeApplyRulesFailed() string {
 // NoticeApplyRulesFailed says "应用权限规则失败"
 // in the language of msgs.
 //
-// 控制请求出错：把权限规则交给 Claude Code 失败。
+// 控制请求出错：把权限规则交给引擎失败。
 func (msgs Messages) NoticeApplyRulesFailed() string {
 	return Catalog.Format(msgs.locale, "noticeApplyRulesFailed", nil)
 }
@@ -899,10 +875,8 @@ func (msgs Messages) NoticeSetEffortFailed() string {
 // NoticeSetUltracodeFailed says "开关 Ultracode 失败"
 // in the language the app shows.
 //
-// 控制请求出错：在对话里开关 Ultracode（Claude Code
-// 每个任务都用 Workflow
-// 编排多个子代理的模式）失败。Ultracode
-// 是产品名，不翻译。
+// 控制请求出错：在对话里开关 Ultracode
+// 失败（历史兼容键）。Ultracode 是产品名，不翻译。
 func NoticeSetUltracodeFailed() string {
 	return i18n.Say(func(l string) string { return In(l).NoticeSetUltracodeFailed() })
 }
@@ -910,10 +884,8 @@ func NoticeSetUltracodeFailed() string {
 // NoticeSetUltracodeFailed says "开关 Ultracode 失败"
 // in the language of msgs.
 //
-// 控制请求出错：在对话里开关 Ultracode（Claude Code
-// 每个任务都用 Workflow
-// 编排多个子代理的模式）失败。Ultracode
-// 是产品名，不翻译。
+// 控制请求出错：在对话里开关 Ultracode
+// 失败（历史兼容键）。Ultracode 是产品名，不翻译。
 func (msgs Messages) NoticeSetUltracodeFailed() string {
 	return Catalog.Format(msgs.locale, "noticeSetUltracodeFailed", nil)
 }
@@ -1007,8 +979,8 @@ func (msgs Messages) StatusCompacting() string {
 // StatusRetrying says "请求出错，正在重试{attempt, plural, =0 {} other {（第 # 次）}}"
 // in the language the app shows.
 //
-// 等待指示旁的一句：模型请求出错，Claude Code
-// 在重试；attempt 是第几次，不知道时为 0。
+// 等待指示旁的一句：模型请求出错，引擎在重试；attempt
+// 是第几次，不知道时为 0。
 func StatusRetrying(attempt int) string {
 	return i18n.Say(func(l string) string { return In(l).StatusRetrying(attempt) })
 }
@@ -1016,8 +988,8 @@ func StatusRetrying(attempt int) string {
 // StatusRetrying says "请求出错，正在重试{attempt, plural, =0 {} other {（第 # 次）}}"
 // in the language of msgs.
 //
-// 等待指示旁的一句：模型请求出错，Claude Code
-// 在重试；attempt 是第几次，不知道时为 0。
+// 等待指示旁的一句：模型请求出错，引擎在重试；attempt
+// 是第几次，不知道时为 0。
 func (msgs Messages) StatusRetrying(attempt int) string {
 	return Catalog.Format(msgs.locale, "statusRetrying", map[string]any{"attempt": attempt})
 }
@@ -1073,7 +1045,7 @@ func (msgs Messages) TurnFailed() string {
 // TurnInterrupted says "已中断"
 // in the language the app shows.
 //
-// 一轮结束的通知：Claude Code 进程意外没了。
+// 一轮结束的通知：引擎进程意外退出。
 func TurnInterrupted() string {
 	return i18n.Say(func(l string) string { return In(l).TurnInterrupted() })
 }
@@ -1081,7 +1053,7 @@ func TurnInterrupted() string {
 // TurnInterrupted says "已中断"
 // in the language of msgs.
 //
-// 一轮结束的通知：Claude Code 进程意外没了。
+// 一轮结束的通知：引擎进程意外退出。
 func (msgs Messages) TurnInterrupted() string {
 	return Catalog.Format(msgs.locale, "turnInterrupted", nil)
 }
@@ -1089,8 +1061,7 @@ func (msgs Messages) TurnInterrupted() string {
 // NoticeStartFailed says "启动失败：{reason}"
 // in the language the app shows.
 //
-// 对话里的出错提示：起 Claude Code 进程失败，reason
-// 是原因。
+// 对话里的出错提示：启动引擎进程失败，reason 是原因。
 func NoticeStartFailed(reason string) string {
 	return i18n.Say(func(l string) string { return In(l).NoticeStartFailed(reason) })
 }
@@ -1098,8 +1069,7 @@ func NoticeStartFailed(reason string) string {
 // NoticeStartFailed says "启动失败：{reason}"
 // in the language of msgs.
 //
-// 对话里的出错提示：起 Claude Code 进程失败，reason
-// 是原因。
+// 对话里的出错提示：启动引擎进程失败，reason 是原因。
 func (msgs Messages) NoticeStartFailed(reason string) string {
 	return Catalog.Format(msgs.locale, "noticeStartFailed", map[string]any{"reason": reason})
 }
@@ -1107,10 +1077,9 @@ func (msgs Messages) NoticeStartFailed(reason string) string {
 // NoticePluginError says "插件 {plugin} 未能加载：{message}"
 // in the language the app shows.
 //
-// 对话里的出错提示：Claude Code
-// 启动时有插件没加载上（init 的 plugin_errors），plugin
-// 是插件名，message 是 Claude Code
-// 给的原文。同一个进程每条只提示一次。
+// 对话里的出错提示：引擎启动时有插件没加载上，plugin
+// 是插件名，message
+// 是引擎给的原文。同一个进程每条只提示一次。
 func NoticePluginError(plugin string, message string) string {
 	return i18n.Say(func(l string) string { return In(l).NoticePluginError(plugin, message) })
 }
@@ -1118,10 +1087,9 @@ func NoticePluginError(plugin string, message string) string {
 // NoticePluginError says "插件 {plugin} 未能加载：{message}"
 // in the language of msgs.
 //
-// 对话里的出错提示：Claude Code
-// 启动时有插件没加载上（init 的 plugin_errors），plugin
-// 是插件名，message 是 Claude Code
-// 给的原文。同一个进程每条只提示一次。
+// 对话里的出错提示：引擎启动时有插件没加载上，plugin
+// 是插件名，message
+// 是引擎给的原文。同一个进程每条只提示一次。
 func (msgs Messages) NoticePluginError(plugin string, message string) string {
 	return Catalog.Format(msgs.locale, "noticePluginError", map[string]any{"plugin": plugin, "message": message})
 }
@@ -1337,8 +1305,7 @@ func (msgs Messages) NoticeShellRunning() string {
 // NoticeReattachFailed says "重新连接后台进程失败：{reason}"
 // in the language the app shows.
 //
-// 对话里的出错提示：核心重启后接回托管的 Claude Code
-// 进程失败。
+// 对话里的出错提示：核心重启后接回托管的引擎进程失败。
 func NoticeReattachFailed(reason string) string {
 	return i18n.Say(func(l string) string { return In(l).NoticeReattachFailed(reason) })
 }
@@ -1346,8 +1313,7 @@ func NoticeReattachFailed(reason string) string {
 // NoticeReattachFailed says "重新连接后台进程失败：{reason}"
 // in the language of msgs.
 //
-// 对话里的出错提示：核心重启后接回托管的 Claude Code
-// 进程失败。
+// 对话里的出错提示：核心重启后接回托管的引擎进程失败。
 func (msgs Messages) NoticeReattachFailed(reason string) string {
 	return Catalog.Format(msgs.locale, "noticeReattachFailed", map[string]any{"reason": reason})
 }
@@ -1371,10 +1337,9 @@ func (msgs Messages) NoticeHistoryFailed(reason string) string {
 // NoticeHookContext says "{event} hook 附加上下文：\n{text}"
 // in the language the app shows.
 //
-// 对话里的灰色提示：终端里 Claude Code
-// 在第一条消息后显示的 hook（比如
-// SessionStart）附加上下文，event 是 hook 事件名，text 是 hook
-// 给的原文。
+// 对话里的灰色提示：引擎在第一条消息后显示的
+// hook（比如 SessionStart）附加上下文，event 是 hook
+// 事件名，text 是 hook 给的原文。
 func NoticeHookContext(event string, text string) string {
 	return i18n.Say(func(l string) string { return In(l).NoticeHookContext(event, text) })
 }
@@ -1382,10 +1347,9 @@ func NoticeHookContext(event string, text string) string {
 // NoticeHookContext says "{event} hook 附加上下文：\n{text}"
 // in the language of msgs.
 //
-// 对话里的灰色提示：终端里 Claude Code
-// 在第一条消息后显示的 hook（比如
-// SessionStart）附加上下文，event 是 hook 事件名，text 是 hook
-// 给的原文。
+// 对话里的灰色提示：引擎在第一条消息后显示的
+// hook（比如 SessionStart）附加上下文，event 是 hook
+// 事件名，text 是 hook 给的原文。
 func (msgs Messages) NoticeHookContext(event string, text string) string {
 	return Catalog.Format(msgs.locale, "noticeHookContext", map[string]any{"event": event, "text": text})
 }
@@ -1427,8 +1391,7 @@ func (msgs Messages) RewindProcessExited() string {
 // RewindRefused says "Claude Code 拒绝了这次操作：{detail}"
 // in the language the app shows.
 //
-// 剪会话没成的原因：Claude Code 答了出错，detail
-// 是它的原文。
+// 剪会话没成的原因：引擎答了出错，detail 是它的原文。
 func RewindRefused(detail string) string {
 	return i18n.Say(func(l string) string { return In(l).RewindRefused(detail) })
 }
@@ -1436,8 +1399,7 @@ func RewindRefused(detail string) string {
 // RewindRefused says "Claude Code 拒绝了这次操作：{detail}"
 // in the language of msgs.
 //
-// 剪会话没成的原因：Claude Code 答了出错，detail
-// 是它的原文。
+// 剪会话没成的原因：引擎答了出错，detail 是它的原文。
 func (msgs Messages) RewindRefused(detail string) string {
 	return Catalog.Format(msgs.locale, "rewindRefused", map[string]any{"detail": detail})
 }
@@ -1445,7 +1407,7 @@ func (msgs Messages) RewindRefused(detail string) string {
 // RewindRefusedUnknown says "Claude Code 拒绝了这次操作：未知错误"
 // in the language the app shows.
 //
-// 剪会话没成的原因：Claude Code 答了出错，没给原文。
+// 剪会话没成的原因：引擎答了出错，没给原文。
 func RewindRefusedUnknown() string {
 	return i18n.Say(func(l string) string { return In(l).RewindRefusedUnknown() })
 }
@@ -1453,7 +1415,7 @@ func RewindRefusedUnknown() string {
 // RewindRefusedUnknown says "Claude Code 拒绝了这次操作：未知错误"
 // in the language of msgs.
 //
-// 剪会话没成的原因：Claude Code 答了出错，没给原文。
+// 剪会话没成的原因：引擎答了出错，没给原文。
 func (msgs Messages) RewindRefusedUnknown() string {
 	return Catalog.Format(msgs.locale, "rewindRefusedUnknown", nil)
 }
@@ -1477,7 +1439,7 @@ func (msgs Messages) RewindNoAnswer() string {
 // RewindTurnRunning says "Claude 正在处理消息，请等待本轮结束后再试"
 // in the language the app shows.
 //
-// 剪会话没成的原因：Claude Code 正在一轮里。
+// 剪会话没成的原因：引擎正在一轮里。
 func RewindTurnRunning() string {
 	return i18n.Say(func(l string) string { return In(l).RewindTurnRunning() })
 }
@@ -1485,7 +1447,7 @@ func RewindTurnRunning() string {
 // RewindTurnRunning says "Claude 正在处理消息，请等待本轮结束后再试"
 // in the language of msgs.
 //
-// 剪会话没成的原因：Claude Code 正在一轮里。
+// 剪会话没成的原因：引擎正在一轮里。
 func (msgs Messages) RewindTurnRunning() string {
 	return Catalog.Format(msgs.locale, "rewindTurnRunning", nil)
 }
@@ -1541,7 +1503,7 @@ func (msgs Messages) RewindSplitsToolCall() string {
 // RewindPersistFailed says "无法写入对话记录"
 // in the language the app shows.
 //
-// 剪会话没成的原因：Claude Code 写不进会话记录。
+// 剪会话没成的原因：引擎写不进会话记录。
 func RewindPersistFailed() string {
 	return i18n.Say(func(l string) string { return In(l).RewindPersistFailed() })
 }
@@ -1549,7 +1511,7 @@ func RewindPersistFailed() string {
 // RewindPersistFailed says "无法写入对话记录"
 // in the language of msgs.
 //
-// 剪会话没成的原因：Claude Code 写不进会话记录。
+// 剪会话没成的原因：引擎写不进会话记录。
 func (msgs Messages) RewindPersistFailed() string {
 	return Catalog.Format(msgs.locale, "rewindPersistFailed", nil)
 }
@@ -1557,8 +1519,7 @@ func (msgs Messages) RewindPersistFailed() string {
 // RewindNotDone says "Claude Code 未执行回退：{detail}"
 // in the language the app shows.
 //
-// 剪会话没成的原因：Claude Code 给的别的原因，detail
-// 是原文。
+// 剪会话没成的原因：引擎给的别的原因，detail 是原文。
 func RewindNotDone(detail string) string {
 	return i18n.Say(func(l string) string { return In(l).RewindNotDone(detail) })
 }
@@ -1566,8 +1527,7 @@ func RewindNotDone(detail string) string {
 // RewindNotDone says "Claude Code 未执行回退：{detail}"
 // in the language of msgs.
 //
-// 剪会话没成的原因：Claude Code 给的别的原因，detail
-// 是原文。
+// 剪会话没成的原因：引擎给的别的原因，detail 是原文。
 func (msgs Messages) RewindNotDone(detail string) string {
 	return Catalog.Format(msgs.locale, "rewindNotDone", map[string]any{"detail": detail})
 }
@@ -1575,7 +1535,7 @@ func (msgs Messages) RewindNotDone(detail string) string {
 // RewindNotDoneUnknown says "Claude Code 未执行回退：未知原因"
 // in the language the app shows.
 //
-// 剪会话没成的原因：Claude Code 没说为什么。
+// 剪会话没成的原因：引擎没说为什么。
 func RewindNotDoneUnknown() string {
 	return i18n.Say(func(l string) string { return In(l).RewindNotDoneUnknown() })
 }
@@ -1583,7 +1543,7 @@ func RewindNotDoneUnknown() string {
 // RewindNotDoneUnknown says "Claude Code 未执行回退：未知原因"
 // in the language of msgs.
 //
-// 剪会话没成的原因：Claude Code 没说为什么。
+// 剪会话没成的原因：引擎没说为什么。
 func (msgs Messages) RewindNotDoneUnknown() string {
 	return Catalog.Format(msgs.locale, "rewindNotDoneUnknown", nil)
 }
@@ -1591,8 +1551,7 @@ func (msgs Messages) RewindNotDoneUnknown() string {
 // RestoreRefused says "Claude Code 拒绝了这次操作：{detail}"
 // in the language the app shows.
 //
-// 还原代码没成的提示：Claude Code 答了出错，detail
-// 是原文。
+// 还原代码没成的提示：引擎答了出错，detail 是原文。
 func RestoreRefused(detail string) string {
 	return i18n.Say(func(l string) string { return In(l).RestoreRefused(detail) })
 }
@@ -1600,8 +1559,7 @@ func RestoreRefused(detail string) string {
 // RestoreRefused says "Claude Code 拒绝了这次操作：{detail}"
 // in the language of msgs.
 //
-// 还原代码没成的提示：Claude Code 答了出错，detail
-// 是原文。
+// 还原代码没成的提示：引擎答了出错，detail 是原文。
 func (msgs Messages) RestoreRefused(detail string) string {
 	return Catalog.Format(msgs.locale, "restoreRefused", map[string]any{"detail": detail})
 }
@@ -1609,7 +1567,7 @@ func (msgs Messages) RestoreRefused(detail string) string {
 // RestoreRefusedUnknown says "Claude Code 拒绝了这次操作：未知错误"
 // in the language the app shows.
 //
-// 还原代码没成的提示：Claude Code 答了出错，没给原文。
+// 还原代码没成的提示：引擎答了出错，没给原文。
 func RestoreRefusedUnknown() string {
 	return i18n.Say(func(l string) string { return In(l).RestoreRefusedUnknown() })
 }
@@ -1617,7 +1575,7 @@ func RestoreRefusedUnknown() string {
 // RestoreRefusedUnknown says "Claude Code 拒绝了这次操作：未知错误"
 // in the language of msgs.
 //
-// 还原代码没成的提示：Claude Code 答了出错，没给原文。
+// 还原代码没成的提示：引擎答了出错，没给原文。
 func (msgs Messages) RestoreRefusedUnknown() string {
 	return Catalog.Format(msgs.locale, "restoreRefusedUnknown", nil)
 }
@@ -1641,7 +1599,7 @@ func (msgs Messages) RestoreNoAnswer() string {
 // RestoreNotDone says "未能还原代码：{detail}"
 // in the language the app shows.
 //
-// 还原代码没成的提示：detail 是 Claude Code 的原文。
+// 还原代码没成的提示：detail 是引擎的原文。
 func RestoreNotDone(detail string) string {
 	return i18n.Say(func(l string) string { return In(l).RestoreNotDone(detail) })
 }
@@ -1649,7 +1607,7 @@ func RestoreNotDone(detail string) string {
 // RestoreNotDone says "未能还原代码：{detail}"
 // in the language of msgs.
 //
-// 还原代码没成的提示：detail 是 Claude Code 的原文。
+// 还原代码没成的提示：detail 是引擎的原文。
 func (msgs Messages) RestoreNotDone(detail string) string {
 	return Catalog.Format(msgs.locale, "restoreNotDone", map[string]any{"detail": detail})
 }
@@ -1721,7 +1679,7 @@ func (msgs Messages) PromptPlan() string {
 // PromptQuestion says "有问题需要你回答"
 // in the language the app shows.
 //
-// 等你回应的通知：Claude 提问（AskUserQuestion）。
+// 等你回应的通知：引擎提问。
 func PromptQuestion() string {
 	return i18n.Say(func(l string) string { return In(l).PromptQuestion() })
 }
@@ -1729,7 +1687,7 @@ func PromptQuestion() string {
 // PromptQuestion says "有问题需要你回答"
 // in the language of msgs.
 //
-// 等你回应的通知：Claude 提问（AskUserQuestion）。
+// 等你回应的通知：引擎提问。
 func (msgs Messages) PromptQuestion() string {
 	return Catalog.Format(msgs.locale, "promptQuestion", nil)
 }
@@ -1892,7 +1850,7 @@ func (msgs Messages) SuggestDirectory(dir string, where string) string {
 // in the language the app shows.
 //
 // 确认卡「以后不再询问」列的一条：切换这个对话的权限模式，mode
-// 是 Claude Code 的模式名。
+// 是引擎的模式名。
 func SuggestMode(mode string) string {
 	return i18n.Say(func(l string) string { return In(l).SuggestMode(mode) })
 }
@@ -1901,7 +1859,7 @@ func SuggestMode(mode string) string {
 // in the language of msgs.
 //
 // 确认卡「以后不再询问」列的一条：切换这个对话的权限模式，mode
-// 是 Claude Code 的模式名。
+// 是引擎的模式名。
 func (msgs Messages) SuggestMode(mode string) string {
 	return Catalog.Format(msgs.locale, "suggestMode", map[string]any{"mode": mode})
 }
@@ -1910,7 +1868,7 @@ func (msgs Messages) SuggestMode(mode string) string {
 // in the language the app shows.
 //
 // 确认卡「以后不再询问」列的一条：认不出的建议，type
-// 是 Claude Code 给的类型名原样。
+// 是引擎给的类型名原样。
 func SuggestOther(type_ string) string {
 	return i18n.Say(func(l string) string { return In(l).SuggestOther(type_) })
 }
@@ -1919,7 +1877,7 @@ func SuggestOther(type_ string) string {
 // in the language of msgs.
 //
 // 确认卡「以后不再询问」列的一条：认不出的建议，type
-// 是 Claude Code 给的类型名原样。
+// 是引擎给的类型名原样。
 func (msgs Messages) SuggestOther(type_ string) string {
 	return Catalog.Format(msgs.locale, "suggestOther", map[string]any{"type": type_})
 }
@@ -1945,8 +1903,8 @@ func (msgs Messages) SuggestReplaceRule(behavior string, target string, where st
 // SuggestReplaceRules says "替换权限规则{where, select, userSettings {（所有项目）} projectSettings {（当前项目，纳入 Git）}…"
 // in the language the app shows.
 //
-// 确认卡「以后不再询问」列的一条：替换权限规则，Claude
-// Code 没给具体规则，where 同 suggestRule。
+// 确认卡「以后不再询问」列的一条：替换权限规则，引擎没给具体规则，where
+// 同 suggestRule。
 func SuggestReplaceRules(where string) string {
 	return i18n.Say(func(l string) string { return In(l).SuggestReplaceRules(where) })
 }
@@ -1954,8 +1912,8 @@ func SuggestReplaceRules(where string) string {
 // SuggestReplaceRules says "替换权限规则{where, select, userSettings {（所有项目）} projectSettings {（当前项目，纳入 Git）}…"
 // in the language of msgs.
 //
-// 确认卡「以后不再询问」列的一条：替换权限规则，Claude
-// Code 没给具体规则，where 同 suggestRule。
+// 确认卡「以后不再询问」列的一条：替换权限规则，引擎没给具体规则，where
+// 同 suggestRule。
 func (msgs Messages) SuggestReplaceRules(where string) string {
 	return Catalog.Format(msgs.locale, "suggestReplaceRules", map[string]any{"where": where})
 }
@@ -1981,8 +1939,8 @@ func (msgs Messages) SuggestRemoveRule(target string, where string) string {
 // SuggestRemoveRules says "移除权限规则{where, select, userSettings {（所有项目）} projectSettings {（当前项目，纳入 Git）}…"
 // in the language the app shows.
 //
-// 确认卡「以后不再询问」列的一条：移除权限规则，Claude
-// Code 没给具体规则，where 同 suggestRule。
+// 确认卡「以后不再询问」列的一条：移除权限规则，引擎没给具体规则，where
+// 同 suggestRule。
 func SuggestRemoveRules(where string) string {
 	return i18n.Say(func(l string) string { return In(l).SuggestRemoveRules(where) })
 }
@@ -1990,8 +1948,8 @@ func SuggestRemoveRules(where string) string {
 // SuggestRemoveRules says "移除权限规则{where, select, userSettings {（所有项目）} projectSettings {（当前项目，纳入 Git）}…"
 // in the language of msgs.
 //
-// 确认卡「以后不再询问」列的一条：移除权限规则，Claude
-// Code 没给具体规则，where 同 suggestRule。
+// 确认卡「以后不再询问」列的一条：移除权限规则，引擎没给具体规则，where
+// 同 suggestRule。
 func (msgs Messages) SuggestRemoveRules(where string) string {
 	return Catalog.Format(msgs.locale, "suggestRemoveRules", map[string]any{"where": where})
 }
@@ -2017,7 +1975,7 @@ func (msgs Messages) SuggestRemoveDirectory(dir string, where string) string {
 // TodoUntitled says "任务 #{id}"
 // in the language the app shows.
 //
-// 任务清单里的一项：Claude 没给标题时的兜底标题，id
+// 任务清单里的一项：引擎没给标题时的兜底标题，id
 // 是任务号。
 func TodoUntitled(id string) string {
 	return i18n.Say(func(l string) string { return In(l).TodoUntitled(id) })
@@ -2026,7 +1984,7 @@ func TodoUntitled(id string) string {
 // TodoUntitled says "任务 #{id}"
 // in the language of msgs.
 //
-// 任务清单里的一项：Claude 没给标题时的兜底标题，id
+// 任务清单里的一项：引擎没给标题时的兜底标题，id
 // 是任务号。
 func (msgs Messages) TodoUntitled(id string) string {
 	return Catalog.Format(msgs.locale, "todoUntitled", map[string]any{"id": id})
@@ -2155,7 +2113,7 @@ func (msgs Messages) ErrConvNotOpen() string {
 // ErrConvBlocked says "该对话正被其他位置的进程占用，请先接管对话"
 // in the language the app shows.
 //
-// 出错应答：发消息时会话正被别处的 Claude Code 占着。
+// 出错应答：发消息时会话正被别处的 CLI 进程占着。
 func ErrConvBlocked() string {
 	return i18n.Say(func(l string) string { return In(l).ErrConvBlocked() })
 }
@@ -2163,7 +2121,7 @@ func ErrConvBlocked() string {
 // ErrConvBlocked says "该对话正被其他位置的进程占用，请先接管对话"
 // in the language of msgs.
 //
-// 出错应答：发消息时会话正被别处的 Claude Code 占着。
+// 出错应答：发消息时会话正被别处的 CLI 进程占着。
 func (msgs Messages) ErrConvBlocked() string {
 	return Catalog.Format(msgs.locale, "errConvBlocked", nil)
 }
@@ -2289,9 +2247,7 @@ func (msgs Messages) ErrPeerDeliverForbidden() string {
 // ErrPeerStartFailed says "启动目标对话进程失败"
 // in the language the app shows.
 //
-// 出错：给另一个对话投递消息时，没能把那个对话的
-// Claude Code
-// 进程启动起来。会交给发消息的模型，也会跟在对话提示后面。
+// 出错：给另一个对话投递消息时，没能把那个对话的引擎进程启动起来。会交给发消息的模型，也会跟在对话提示后面。
 func ErrPeerStartFailed() string {
 	return i18n.Say(func(l string) string { return In(l).ErrPeerStartFailed() })
 }
@@ -2299,9 +2255,7 @@ func ErrPeerStartFailed() string {
 // ErrPeerStartFailed says "启动目标对话进程失败"
 // in the language of msgs.
 //
-// 出错：给另一个对话投递消息时，没能把那个对话的
-// Claude Code
-// 进程启动起来。会交给发消息的模型，也会跟在对话提示后面。
+// 出错：给另一个对话投递消息时，没能把那个对话的引擎进程启动起来。会交给发消息的模型，也会跟在对话提示后面。
 func (msgs Messages) ErrPeerStartFailed() string {
 	return Catalog.Format(msgs.locale, "errPeerStartFailed", nil)
 }
@@ -2325,7 +2279,7 @@ func (msgs Messages) ErrHistoryLoading() string {
 // ErrClaudeNoAnswer says "等待 30 秒后仍无响应"
 // in the language the app shows.
 //
-// 出错应答：等 Claude Code 的控制应答超时。
+// 出错应答：等引擎的控制应答超时。
 func ErrClaudeNoAnswer() string {
 	return i18n.Say(func(l string) string { return In(l).ErrClaudeNoAnswer() })
 }
@@ -2333,7 +2287,7 @@ func ErrClaudeNoAnswer() string {
 // ErrClaudeNoAnswer says "等待 30 秒后仍无响应"
 // in the language of msgs.
 //
-// 出错应答：等 Claude Code 的控制应答超时。
+// 出错应答：等引擎的控制应答超时。
 func (msgs Messages) ErrClaudeNoAnswer() string {
 	return Catalog.Format(msgs.locale, "errClaudeNoAnswer", nil)
 }
@@ -2357,8 +2311,7 @@ func (msgs Messages) ErrNoProcess() string {
 // ErrNoQuotaAnswer says "未收到额度信息：{detail}"
 // in the language the app shows.
 //
-// 出错应答：问额度时 Claude Code 答了出错，detail
-// 是原文。
+// 出错应答：问额度时引擎答了出错，detail 是原文。
 func ErrNoQuotaAnswer(detail string) string {
 	return i18n.Say(func(l string) string { return In(l).ErrNoQuotaAnswer(detail) })
 }
@@ -2366,8 +2319,7 @@ func ErrNoQuotaAnswer(detail string) string {
 // ErrNoQuotaAnswer says "未收到额度信息：{detail}"
 // in the language of msgs.
 //
-// 出错应答：问额度时 Claude Code 答了出错，detail
-// 是原文。
+// 出错应答：问额度时引擎答了出错，detail 是原文。
 func (msgs Messages) ErrNoQuotaAnswer(detail string) string {
 	return Catalog.Format(msgs.locale, "errNoQuotaAnswer", map[string]any{"detail": detail})
 }
@@ -2394,8 +2346,8 @@ func (msgs Messages) ErrMcpClaudeOnly() string {
 // in the language the app shows.
 //
 // 出错应答：管理 MCP
-// 服务器（开关、重连、登录、退出登录）时 Claude Code
-// 答了出错，detail 是原文。
+// 服务器（开关、重连、登录、退出登录）时引擎答了出错，detail
+// 是原文。
 func ErrMcpFailed(detail string) string {
 	return i18n.Say(func(l string) string { return In(l).ErrMcpFailed(detail) })
 }
@@ -2404,8 +2356,8 @@ func ErrMcpFailed(detail string) string {
 // in the language of msgs.
 //
 // 出错应答：管理 MCP
-// 服务器（开关、重连、登录、退出登录）时 Claude Code
-// 答了出错，detail 是原文。
+// 服务器（开关、重连、登录、退出登录）时引擎答了出错，detail
+// 是原文。
 func (msgs Messages) ErrMcpFailed(detail string) string {
 	return Catalog.Format(msgs.locale, "errMcpFailed", map[string]any{"detail": detail})
 }
@@ -2414,8 +2366,8 @@ func (msgs Messages) ErrMcpFailed(detail string) string {
 // in the language the app shows.
 //
 // MCP 服务器面板一行的小字：已连接的服务器，tools
-// 是工具数，scope 是配置在哪一级（mcpScope* 或 Claude Code
-// 原值）。
+// 是工具数，scope 是配置在哪一级（mcpScope*
+// 或引擎原值）。
 func McpRowConnected(tools int, scope string) string {
 	return i18n.Say(func(l string) string { return In(l).McpRowConnected(tools, scope) })
 }
@@ -2424,8 +2376,8 @@ func McpRowConnected(tools int, scope string) string {
 // in the language of msgs.
 //
 // MCP 服务器面板一行的小字：已连接的服务器，tools
-// 是工具数，scope 是配置在哪一级（mcpScope* 或 Claude Code
-// 原值）。
+// 是工具数，scope 是配置在哪一级（mcpScope*
+// 或引擎原值）。
 func (msgs Messages) McpRowConnected(tools int, scope string) string {
 	return Catalog.Format(msgs.locale, "mcpRowConnected", map[string]any{"tools": tools, "scope": scope})
 }
@@ -2467,7 +2419,7 @@ func (msgs Messages) McpRowNeedsAuth(transport string) string {
 // McpRowFailed says "连接失败"
 // in the language the app shows.
 //
-// 同上：连不上、Claude Code 没给原因时。
+// 同上：连不上、引擎没给原因时。
 func McpRowFailed() string {
 	return i18n.Say(func(l string) string { return In(l).McpRowFailed() })
 }
@@ -2475,7 +2427,7 @@ func McpRowFailed() string {
 // McpRowFailed says "连接失败"
 // in the language of msgs.
 //
-// 同上：连不上、Claude Code 没给原因时。
+// 同上：连不上、引擎没给原因时。
 func (msgs Messages) McpRowFailed() string {
 	return Catalog.Format(msgs.locale, "mcpRowFailed", nil)
 }
@@ -2531,8 +2483,7 @@ func (msgs Messages) McpRowPhone() string {
 // McpScopeUser says "用户级"
 // in the language the app shows.
 //
-// MCP 服务器配置在哪一级：~/.claude.json
-// 里给所有项目的（user）。
+// MCP 服务器配置在哪一级：用户级全局配置（user）。
 func McpScopeUser() string {
 	return i18n.Say(func(l string) string { return In(l).McpScopeUser() })
 }
@@ -2540,8 +2491,7 @@ func McpScopeUser() string {
 // McpScopeUser says "用户级"
 // in the language of msgs.
 //
-// MCP 服务器配置在哪一级：~/.claude.json
-// 里给所有项目的（user）。
+// MCP 服务器配置在哪一级：用户级全局配置（user）。
 func (msgs Messages) McpScopeUser() string {
 	return Catalog.Format(msgs.locale, "mcpScopeUser", nil)
 }
@@ -2565,8 +2515,7 @@ func (msgs Messages) McpScopeProject() string {
 // McpScopeLocal says "仅此项目"
 // in the language the app shows.
 //
-// 同上：~/.claude.json
-// 里只给这个项目、只给自己的（local）。
+// 同上：只给这个项目、只给自己的本地配置（local）。
 func McpScopeLocal() string {
 	return i18n.Say(func(l string) string { return In(l).McpScopeLocal() })
 }
@@ -2574,26 +2523,9 @@ func McpScopeLocal() string {
 // McpScopeLocal says "仅此项目"
 // in the language of msgs.
 //
-// 同上：~/.claude.json
-// 里只给这个项目、只给自己的（local）。
+// 同上：只给这个项目、只给自己的本地配置（local）。
 func (msgs Messages) McpScopeLocal() string {
 	return Catalog.Format(msgs.locale, "mcpScopeLocal", nil)
-}
-
-// McpScopeClaudeAi says "claude.ai 连接器"
-// in the language the app shows.
-//
-// 同上：claude.ai 账号里接的连接器（claudeai）。
-func McpScopeClaudeAi() string {
-	return i18n.Say(func(l string) string { return In(l).McpScopeClaudeAi() })
-}
-
-// McpScopeClaudeAi says "claude.ai 连接器"
-// in the language of msgs.
-//
-// 同上：claude.ai 账号里接的连接器（claudeai）。
-func (msgs Messages) McpScopeClaudeAi() string {
-	return Catalog.Format(msgs.locale, "mcpScopeClaudeAi", nil)
 }
 
 // ErrLaunchLocked says "对话已经开始，不能再修改启动项"
@@ -2617,7 +2549,8 @@ func (msgs Messages) ErrLaunchLocked() string {
 // ErrSandboxAgyOnly says "仅 Antigravity 对话支持终端沙箱"
 // in the language the app shows.
 //
-// 出错应答：在 Claude Code 对话里设了 --sandbox 启动项。
+// 出错应答：在不支持终端沙箱的对话里设了 --sandbox
+// 启动项。
 func ErrSandboxAgyOnly() string {
 	return i18n.Say(func(l string) string { return In(l).ErrSandboxAgyOnly() })
 }
@@ -2625,7 +2558,8 @@ func ErrSandboxAgyOnly() string {
 // ErrSandboxAgyOnly says "仅 Antigravity 对话支持终端沙箱"
 // in the language of msgs.
 //
-// 出错应答：在 Claude Code 对话里设了 --sandbox 启动项。
+// 出错应答：在不支持终端沙箱的对话里设了 --sandbox
+// 启动项。
 func (msgs Messages) ErrSandboxAgyOnly() string {
 	return Catalog.Format(msgs.locale, "errSandboxAgyOnly", nil)
 }
@@ -2633,8 +2567,8 @@ func (msgs Messages) ErrSandboxAgyOnly() string {
 // ErrUltracodeUnsupported says "仅 Claude Code 对话有 Ultracode"
 // in the language the app shows.
 //
-// 出错应答：在不是 Claude Code 的对话里开关
-// Ultracode。Ultracode 是产品名，不翻译。
+// 出错应答：当前引擎不支持
+// Ultracode（历史兼容键）。Ultracode 是产品名，不翻译。
 func ErrUltracodeUnsupported() string {
 	return i18n.Say(func(l string) string { return In(l).ErrUltracodeUnsupported() })
 }
@@ -2642,8 +2576,8 @@ func ErrUltracodeUnsupported() string {
 // ErrUltracodeUnsupported says "仅 Claude Code 对话有 Ultracode"
 // in the language of msgs.
 //
-// 出错应答：在不是 Claude Code 的对话里开关
-// Ultracode。Ultracode 是产品名，不翻译。
+// 出错应答：当前引擎不支持
+// Ultracode（历史兼容键）。Ultracode 是产品名，不翻译。
 func (msgs Messages) ErrUltracodeUnsupported() string {
 	return Catalog.Format(msgs.locale, "errUltracodeUnsupported", nil)
 }
@@ -2669,8 +2603,7 @@ func (msgs Messages) ErrSpeedUnsupported() string {
 // ErrAllowAllAgyOnly says "仅 Antigravity 对话有「本对话全部放行」"
 // in the language the app shows.
 //
-// 出错应答：在 Claude Code
-// 对话里开关本对话全部放行（conv.set_allow_all）。
+// 出错应答：在不支持的对话里开关本对话全部放行（conv.set_allow_all）。
 func ErrAllowAllAgyOnly() string {
 	return i18n.Say(func(l string) string { return In(l).ErrAllowAllAgyOnly() })
 }
@@ -2678,8 +2611,7 @@ func ErrAllowAllAgyOnly() string {
 // ErrAllowAllAgyOnly says "仅 Antigravity 对话有「本对话全部放行」"
 // in the language of msgs.
 //
-// 出错应答：在 Claude Code
-// 对话里开关本对话全部放行（conv.set_allow_all）。
+// 出错应答：在不支持的对话里开关本对话全部放行（conv.set_allow_all）。
 func (msgs Messages) ErrAllowAllAgyOnly() string {
 	return Catalog.Format(msgs.locale, "errAllowAllAgyOnly", nil)
 }
@@ -3145,7 +3077,7 @@ func (msgs Messages) ExportPeer(name string) string {
 // ExportAssistant says "助手"
 // in the language the app shows.
 //
-// 导出里 Claude 回答的小标题。
+// 导出里助手回答的小标题。
 func ExportAssistant() string {
 	return i18n.Say(func(l string) string { return In(l).ExportAssistant() })
 }
@@ -3153,7 +3085,7 @@ func ExportAssistant() string {
 // ExportAssistant says "助手"
 // in the language of msgs.
 //
-// 导出里 Claude 回答的小标题。
+// 导出里助手回答的小标题。
 func (msgs Messages) ExportAssistant() string {
 	return Catalog.Format(msgs.locale, "exportAssistant", nil)
 }
@@ -3499,8 +3431,9 @@ func (msgs Messages) ErrSwitchBlockedZeta(apps string, count int, busy int) stri
 // ErrSwitchBlockedElsewhere says "其他位置还运行着 {others, plural, other {# 个 Claude Code}}（如终端中的 claude）{othersBusy, plural, …"
 // in the language the app shows.
 //
-// 换号被挡住时的说明：Zeta 之外开着 Claude Code。others
-// 是几个，othersBusy 是其中几个在进行。
+// 换号被挡住时的说明：Zeta 之外开着 CLI
+// 进程（历史兼容键）。others 是几个，othersBusy
+// 是其中几个在进行。
 func ErrSwitchBlockedElsewhere(others int, othersBusy int) string {
 	return i18n.Say(func(l string) string { return In(l).ErrSwitchBlockedElsewhere(others, othersBusy) })
 }
@@ -3508,8 +3441,9 @@ func ErrSwitchBlockedElsewhere(others int, othersBusy int) string {
 // ErrSwitchBlockedElsewhere says "其他位置还运行着 {others, plural, other {# 个 Claude Code}}（如终端中的 claude）{othersBusy, plural, …"
 // in the language of msgs.
 //
-// 换号被挡住时的说明：Zeta 之外开着 Claude Code。others
-// 是几个，othersBusy 是其中几个在进行。
+// 换号被挡住时的说明：Zeta 之外开着 CLI
+// 进程（历史兼容键）。others 是几个，othersBusy
+// 是其中几个在进行。
 func (msgs Messages) ErrSwitchBlockedElsewhere(others int, othersBusy int) string {
 	return Catalog.Format(msgs.locale, "errSwitchBlockedElsewhere", map[string]any{"others": others, "othersBusy": othersBusy})
 }
@@ -3956,22 +3890,6 @@ func (msgs Messages) ErrModelsNotJSON() string {
 	return Catalog.Format(msgs.locale, "errModelsNotJSON", nil)
 }
 
-// ErrClaudeJSON says "无法解析 ~/.claude.json"
-// in the language the app shows.
-//
-// 出错应答：~/.claude.json 不是有效的 JSON。
-func ErrClaudeJSON() string {
-	return i18n.Say(func(l string) string { return In(l).ErrClaudeJSON() })
-}
-
-// ErrClaudeJSON says "无法解析 ~/.claude.json"
-// in the language of msgs.
-//
-// 出错应答：~/.claude.json 不是有效的 JSON。
-func (msgs Messages) ErrClaudeJSON() string {
-	return Catalog.Format(msgs.locale, "errClaudeJSON", nil)
-}
-
 // ErrLoginNoURL says "登录命令未输出授权网址即退出"
 // in the language the app shows.
 //
@@ -4143,8 +4061,8 @@ func (msgs Messages) ErrLoginRejected() string {
 // TaskNoOutput says "未能读取输出"
 // in the language the app shows.
 //
-// 后台任务页：读后台命令的输出没成，Claude Code
-// 没说原因（conv.task_output 的 error_code）。
+// 后台任务页：读后台命令的输出没成，引擎没说原因（conv.task_output
+// 的 error_code）。
 func TaskNoOutput() string {
 	return i18n.Say(func(l string) string { return In(l).TaskNoOutput() })
 }
@@ -4152,8 +4070,8 @@ func TaskNoOutput() string {
 // TaskNoOutput says "未能读取输出"
 // in the language of msgs.
 //
-// 后台任务页：读后台命令的输出没成，Claude Code
-// 没说原因（conv.task_output 的 error_code）。
+// 后台任务页：读后台命令的输出没成，引擎没说原因（conv.task_output
+// 的 error_code）。
 func (msgs Messages) TaskNoOutput() string {
 	return Catalog.Format(msgs.locale, "taskNoOutput", nil)
 }
@@ -4245,7 +4163,8 @@ func (msgs Messages) ErrCliInstallTimeout() string {
 // ErrClaudeUpdating says "当前设备正在安装或更新 Claude Code"
 // in the language the app shows.
 //
-// 出错应答：已经有一次 Claude Code 安装或更新在跑。
+// 出错应答：当前设备已经有一次 CLI
+// 安装或更新在跑（历史兼容键）。
 func ErrClaudeUpdating() string {
 	return i18n.Say(func(l string) string { return In(l).ErrClaudeUpdating() })
 }
@@ -4253,7 +4172,8 @@ func ErrClaudeUpdating() string {
 // ErrClaudeUpdating says "当前设备正在安装或更新 Claude Code"
 // in the language of msgs.
 //
-// 出错应答：已经有一次 Claude Code 安装或更新在跑。
+// 出错应答：当前设备已经有一次 CLI
+// 安装或更新在跑（历史兼容键）。
 func (msgs Messages) ErrClaudeUpdating() string {
 	return Catalog.Format(msgs.locale, "errClaudeUpdating", nil)
 }
@@ -4320,22 +4240,6 @@ func ErrSessionActive() string {
 // 出错应答（code 是 active）：要删的会话正在进行。
 func (msgs Messages) ErrSessionActive() string {
 	return Catalog.Format(msgs.locale, "errSessionActive", nil)
-}
-
-// CfgClaudeJSONTooBig says "~/.claude.json 文件过大，无法读取"
-// in the language the app shows.
-//
-// MCP 页出错：~/.claude.json 太大。
-func CfgClaudeJSONTooBig() string {
-	return i18n.Say(func(l string) string { return In(l).CfgClaudeJSONTooBig() })
-}
-
-// CfgClaudeJSONTooBig says "~/.claude.json 文件过大，无法读取"
-// in the language of msgs.
-//
-// MCP 页出错：~/.claude.json 太大。
-func (msgs Messages) CfgClaudeJSONTooBig() string {
-	return Catalog.Format(msgs.locale, "cfgClaudeJSONTooBig", nil)
 }
 
 // CfgMcpBadName says "名称只能包含字母、数字、下划线和连字符"
@@ -6503,8 +6407,9 @@ func (msgs Messages) ErrAgyNoRewind() string {
 // ErrAgyConfigUnsupported says "Antigravity 不支持该配置项"
 // in the language the app shows.
 //
-// 配置页出错：对 Antigravity 调用 Claude
-// 专有配置方法，或写了 Antigravity 不认的取值。
+// 配置页出错：对 Antigravity
+// 调用了不支持的配置方法，或写了 Antigravity
+// 不认的取值。
 func ErrAgyConfigUnsupported() string {
 	return i18n.Say(func(l string) string { return In(l).ErrAgyConfigUnsupported() })
 }
@@ -6512,8 +6417,9 @@ func ErrAgyConfigUnsupported() string {
 // ErrAgyConfigUnsupported says "Antigravity 不支持该配置项"
 // in the language of msgs.
 //
-// 配置页出错：对 Antigravity 调用 Claude
-// 专有配置方法，或写了 Antigravity 不认的取值。
+// 配置页出错：对 Antigravity
+// 调用了不支持的配置方法，或写了 Antigravity
+// 不认的取值。
 func (msgs Messages) ErrAgyConfigUnsupported() string {
 	return Catalog.Format(msgs.locale, "errAgyConfigUnsupported", nil)
 }
@@ -6537,8 +6443,8 @@ func (msgs Messages) ErrConfigUnsupported(tool string) string {
 // CfgToolPermissionAgyOnly says "仅 Antigravity 有默认工具放行"
 // in the language the app shows.
 //
-// 配置页出错：对 Claude Code
-// 设默认工具放行（config.defaults.setToolPermission）。
+// 配置页出错：对非 Antigravity
+// 引擎设默认工具放行（config.defaults.setToolPermission）。
 func CfgToolPermissionAgyOnly() string {
 	return i18n.Say(func(l string) string { return In(l).CfgToolPermissionAgyOnly() })
 }
@@ -6546,8 +6452,8 @@ func CfgToolPermissionAgyOnly() string {
 // CfgToolPermissionAgyOnly says "仅 Antigravity 有默认工具放行"
 // in the language of msgs.
 //
-// 配置页出错：对 Claude Code
-// 设默认工具放行（config.defaults.setToolPermission）。
+// 配置页出错：对非 Antigravity
+// 引擎设默认工具放行（config.defaults.setToolPermission）。
 func (msgs Messages) CfgToolPermissionAgyOnly() string {
 	return Catalog.Format(msgs.locale, "cfgToolPermissionAgyOnly", nil)
 }
@@ -8729,8 +8635,7 @@ func (msgs Messages) HarnessModelInherit() string {
 // HarnessModeUnsetPermissions says "默认权限"
 // in the language the app shows.
 //
-// 对话输入栏权限模式按钮上的字：还没选过模式、进程也还没报时（权限模式管的是放行哪些操作的工具，如
-// Claude Code）。
+// 对话输入栏权限模式按钮上的字：还没选过模式、进程也还没报时（权限模式管的是放行哪些操作的工具）。
 func HarnessModeUnsetPermissions() string {
 	return i18n.Say(func(l string) string { return In(l).HarnessModeUnsetPermissions() })
 }
@@ -8738,8 +8643,7 @@ func HarnessModeUnsetPermissions() string {
 // HarnessModeUnsetPermissions says "默认权限"
 // in the language of msgs.
 //
-// 对话输入栏权限模式按钮上的字：还没选过模式、进程也还没报时（权限模式管的是放行哪些操作的工具，如
-// Claude Code）。
+// 对话输入栏权限模式按钮上的字：还没选过模式、进程也还没报时（权限模式管的是放行哪些操作的工具）。
 func (msgs Messages) HarnessModeUnsetPermissions() string {
 	return Catalog.Format(msgs.locale, "harnessModeUnsetPermissions", nil)
 }

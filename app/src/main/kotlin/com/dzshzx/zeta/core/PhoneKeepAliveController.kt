@@ -35,6 +35,7 @@ class PhoneKeepAliveController(
     initialCharging: Boolean = false,
     initialWifi: Boolean = false,
     private val onChanged: (Boolean) -> Unit = {},
+    private val onStateChanged: ((active: Boolean, wakeLeaseActive: Boolean) -> Unit)? = null,
 ) {
     private val lock = Any()
     private var activeScheduler: KeepAliveScheduler? = scheduler
@@ -46,10 +47,21 @@ class PhoneKeepAliveController(
     private var lastActive: Boolean = computeActiveLocked(clock())
     private var scheduledTask: KeepAliveCancellable? = null
     private var scheduleGen: Long = 0L
+    private var lifecycleGen: Long = 0L
+    private var delivering: Boolean = false
+    private var pendingDelivery: Boolean = false
     private var stopped: Boolean = false
 
     private var androidContext: Context? = null
     private var powerReceiver: BroadcastReceiver? = null
+
+    /** 默认读取系统 BatteryManager 充电状态；纯 JVM 单测可替换以确定性构造并发时序。 */
+    internal var readBatteryCharging: (Context) -> Boolean = { appContext ->
+        runCatching {
+                appContext.getSystemService(BatteryManager::class.java)?.isCharging == true
+            }
+            .getOrDefault(false)
+    }
 
     /** 当前是否需要保持手机工具后台在线。 */
     val isActive: Boolean
@@ -59,30 +71,40 @@ class PhoneKeepAliveController(
     val isWakeLeaseActive: Boolean
         get() = synchronized(lock) { phoneToolsEnabled() && wakeUntilMs > clock() }
 
+    /** 原子读取保活状态与外部唤醒租约状态快照，避免锁外两次读取撕裂。 */
+    fun stateSnapshot(): Pair<Boolean, Boolean> =
+        synchronized(lock) {
+            val now = clock()
+            val toolsOn = phoneToolsEnabled()
+            (toolsOn && computeActiveLocked(now)) to (toolsOn && wakeUntilMs > now)
+        }
+
     /** 当前选择的临时保持在线档位毫秒数（如 30 分钟 / 2 小时）；未开启或已到期返回 0。 */
     val temporaryDurationMs: Long
         get() = synchronized(lock) { if (temporaryUntilMs > clock()) _temporaryDurationMs else 0L }
 
     /** 启动 Android 系统监听（充电广播、初始充电状态读取，并写入宿主提供的初始 WiFi 状态）。 */
     fun start(context: Context, initialWifi: Boolean) {
-        val appContext = context.applicationContext
+        val appContext = context.applicationContext ?: context
+        val gen: Long
         synchronized(lock) {
             if (androidContext != null) return
             androidContext = appContext
+            lifecycleGen++
+            gen = lifecycleGen
             if (activeScheduler == null) {
                 activeScheduler = mainLooperScheduler()
             }
         }
-        val initialBatteryCharging = runCatching {
-            appContext.getSystemService(BatteryManager::class.java)?.isCharging == true
-        }
-            .getOrDefault(false)
+        val initialBatteryCharging = readBatteryCharging(appContext)
         synchronized(lock) {
+            if (lifecycleGen != gen || androidContext !== appContext) return
             stopped = false
             isCharging = initialBatteryCharging
             isWifi = initialWifi
         }
-        registerPowerReceiver(appContext)
+        registerPowerReceiver(appContext, gen)
+        if (synchronized(lock) { stopped || lifecycleGen != gen }) return
         refresh()
     }
 
@@ -93,6 +115,8 @@ class PhoneKeepAliveController(
         val task: KeepAliveCancellable?
         synchronized(lock) {
             stopped = true
+            pendingDelivery = false
+            lifecycleGen++
             scheduleGen++
             activeScheduler = null
             ctx = androidContext
@@ -177,15 +201,16 @@ class PhoneKeepAliveController(
         return if (shouldRefresh) refresh() else false
     }
 
-    /** 按当前时间与设置开关重算保活状态并重排到期定时器；状态翻转时回调 [onChanged]，返回本次是否发生翻转。 */
+    /** 按当前时间与设置开关重算保活状态并重排到期定时器；状态翻转时串行排空回调，返回本次是否发生翻转。 */
     fun refresh(): Boolean {
-        val nextActive: Boolean
         val changed: Boolean
         val schedulerToUse: KeepAliveScheduler?
         val delayMs: Long?
         val previousTask: KeepAliveCancellable?
         val gen: Long
+        var shouldDeliver = false
         synchronized(lock) {
+            if (stopped) return false
             val now = clock()
             val toolsOn = phoneToolsEnabled()
             if (temporaryUntilMs <= now) {
@@ -193,9 +218,16 @@ class PhoneKeepAliveController(
                 _temporaryDurationMs = 0L
             }
             if (!toolsOn || wakeUntilMs <= now) wakeUntilMs = 0L
-            nextActive = toolsOn && computeActiveLocked(now)
+            val nextActive = toolsOn && computeActiveLocked(now)
             changed = nextActive != lastActive
             lastActive = nextActive
+            if (changed) {
+                pendingDelivery = true
+                if (!delivering) {
+                    delivering = true
+                    shouldDeliver = true
+                }
+            }
             previousTask = scheduledTask
             scheduledTask = null
             scheduleGen++
@@ -203,7 +235,7 @@ class PhoneKeepAliveController(
             val tempDeadline = if (temporaryUntilMs > now) temporaryUntilMs else Long.MAX_VALUE
             val wakeDeadline = if (wakeUntilMs > now) wakeUntilMs else Long.MAX_VALUE
             val nextDeadline = minOf(tempDeadline, wakeDeadline)
-            schedulerToUse = if (stopped) null else activeScheduler
+            schedulerToUse = activeScheduler
             delayMs =
                 if (nextDeadline < Long.MAX_VALUE) (nextDeadline - now).coerceAtLeast(1L) else null
         }
@@ -218,8 +250,39 @@ class PhoneKeepAliveController(
                 }
             }
         }
-        if (changed) onChanged(nextActive)
+        if (shouldDeliver) drainCallbacks()
         return changed
+    }
+
+    /** 单消费者排空最新状态快照：避免多线程并发翻转时锁外回调乱序或唤醒租约撕裂。 */
+    private fun drainCallbacks() {
+        while (true) {
+            val activeSnapshot: Boolean
+            val wakeSnapshot: Boolean
+            synchronized(lock) {
+                if (stopped || !pendingDelivery) {
+                    pendingDelivery = false
+                    delivering = false
+                    return
+                }
+                pendingDelivery = false
+                val now = clock()
+                val toolsOn = phoneToolsEnabled()
+                activeSnapshot = lastActive
+                wakeSnapshot = toolsOn && wakeUntilMs > now
+            }
+            try {
+                val callback = onStateChanged
+                if (callback != null) {
+                    callback(activeSnapshot, wakeSnapshot)
+                } else {
+                    onChanged(activeSnapshot)
+                }
+            } catch (err: Throwable) {
+                synchronized(lock) { delivering = false }
+                throw err
+            }
+        }
     }
 
     private fun computeActiveLocked(now: Long): Boolean {
@@ -231,7 +294,7 @@ class PhoneKeepAliveController(
         return false
     }
 
-    private fun registerPowerReceiver(context: Context) {
+    private fun registerPowerReceiver(context: Context, gen: Long) {
         val receiver =
             object : BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: Intent) {
@@ -250,8 +313,18 @@ class PhoneKeepAliveController(
             context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
         }
             .isSuccess
-        if (registered) {
-            synchronized(lock) { powerReceiver = receiver }
+        if (!registered) return
+        val shouldUnregister =
+            synchronized(lock) {
+                if (stopped || lifecycleGen != gen || androidContext !== context) {
+                    true
+                } else {
+                    powerReceiver = receiver
+                    false
+                }
+            }
+        if (shouldUnregister) {
+            runCatching { context.unregisterReceiver(receiver) }
         }
     }
 

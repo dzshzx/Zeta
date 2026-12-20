@@ -818,6 +818,9 @@ func (c *Conversation) HoldWithSyncFence(client int, name string, opts Options, 
 		if slot != "" && fence > 0 && c.isFenceStale != nil && c.isFenceStale(client, slot, fence) {
 			return nil, errStaleOpen
 		}
+		if c.mgr != nil && c.session != "" {
+			c.delegatedPrompts = c.mgr.delegatedPromptsForParent(c.session)
+		}
 		c.swarm.refreshOnly()
 		c.flush()
 		c.holders[client] = name

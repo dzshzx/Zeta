@@ -108,7 +108,7 @@ internal constructor(
             chargingEnabled = { settings.phoneKeepAliveCharging },
             wifiEnabled = { settings.phoneKeepAliveWifi },
             clock = SystemClock::elapsedRealtime,
-            onChanged = ::onPhoneKeepAliveChanged,
+            onStateChanged = ::onPhoneKeepAliveChanged,
         )
 
     internal var directStarted: Boolean = false
@@ -265,15 +265,19 @@ internal constructor(
     fun wakePhoneTools(durationMs: Long = PhoneKeepAliveController.DEFAULT_WAKE_LEASE_MS) {
         if (!settings.phoneTools || durationMs <= 0L) return
         if (!keepAlive.activateWakeLease(durationMs)) {
-            onPhoneKeepAliveChanged(active = keepAlive.isActive)
+            val (active, wakeLeaseActive) = keepAlive.stateSnapshot()
+            onPhoneKeepAliveChanged(active = active, wakeLeaseActive = wakeLeaseActive)
         }
     }
 
-    private fun onPhoneKeepAliveChanged(active: Boolean) {
+    private fun onPhoneKeepAliveChanged(
+        active: Boolean,
+        wakeLeaseActive: Boolean = keepAlive.isWakeLeaseActive,
+    ) {
         val shouldStartHub =
             active &&
                 shouldStartHubForPhoneKeepAlive() &&
-                (keepAlive.isWakeLeaseActive || !SwipedAway.lastExit(app))
+                (wakeLeaseActive || !SwipedAway.lastExit(app))
         hubBridge?.conversations?.syncPhoneConfig(startIfStopped = shouldStartHub)
         if (MainLoop.isMainThread()) {
             platformProvider().turnEvents.activityChanged()

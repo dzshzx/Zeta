@@ -359,7 +359,6 @@ private fun TodoRowLabel(
 ) {
     val colors = MiuixTheme.colorScheme
     val inProgress = entry.status == TodoStatus.InProgress
-    val failed = entry.status == TodoStatus.Failed
     val dimmed =
         entry.status == TodoStatus.Completed ||
             entry.status == TodoStatus.Cancelled ||
@@ -373,12 +372,7 @@ private fun TodoRowLabel(
                 fontWeight = if (inProgress) ZetaFontWeight.Selected else ZetaFontWeight.Body,
                 textDecoration = if (dimmed) TextDecoration.LineThrough else null,
             ),
-        color =
-            when {
-                failed -> statusTextColor(StatusTone.Error)
-                dimmed -> colors.onSurfaceVariantSummary
-                else -> colors.onBackground
-            },
+        color = if (dimmed) colors.onSurfaceVariantSummary else colors.onBackground,
         modifier = modifier,
     )
 }

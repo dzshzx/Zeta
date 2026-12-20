@@ -18,15 +18,17 @@ const viaDirect = "direct"
 
 // Host 是一台远程设备，上面装着 Claude Code。
 type Host struct {
-	ID         string // r- 开头的编号
-	CustomName string // 用户起的名字，没起是空
-	Target     string // 用户@主机[:端口]，或这台电脑 ~/.ssh/config 里的别名
-	Home       string
-	DefaultCwd string // 在它上面开新对话的默认工作目录
-	HostKey    string // 加设备时记下的主机公钥（SSH 线上格式的 base64），以后只认它
-	Hostname   string // 它报的主机名（uname -n），还没记下是空
-	Key        string // 登录用的私钥：Windows 上是 ~/.ssh/名字（空是照 ~/.ssh/config）；Android 上是导入密钥的编号或 KeyZeta（空是自动依次尝试并记下试通的那把）
-	Off        bool   // 设备页的「连接」关着：Zeta 不连它，它上面的对话在那边照样跑
+	ID             string // r- 开头的编号
+	CustomName     string // 用户起的名字，没起是空
+	Target         string // 用户@主机[:端口]，或这台电脑 ~/.ssh/config 里的别名
+	Home           string
+	DefaultCwd     string // 在它上面开新对话的默认工作目录
+	HostKey        string // 加设备时记下的主机公钥（SSH 线上格式的 base64），以后只认它
+	Hostname       string // 它报的主机名（uname -n），还没记下是空
+	Key            string // 登录用的私钥：Windows 上是 ~/.ssh/名字（空是照 ~/.ssh/config）；Android 上是导入密钥的编号或 KeyZeta（空是自动依次尝试并记下试通的那把）
+	Off            bool   // 设备页的「连接」关着：Zeta 不连它，它上面的对话在那边照样跑
+	DefaultHarness string // 从旧版迁移待上迁到远端核心的默认工具；上迁完成后清空
+	AutoTitle      *bool  // 从旧版迁移待上迁到远端核心的自动起标题开关；上迁完成后清空
 }
 
 // Name 是界面上的名字：用户起的，没起时是它报的主机名，还没记下时是地址。
@@ -45,25 +47,33 @@ func (h Host) Fingerprint() string { return Fingerprint(h.HostKey) }
 
 // hostJSON 是中枢设置里 remoteHosts 数组的一项，存盘键名保持既有字段格式。
 type hostJSON struct {
-	ID       string `json:"id"`
-	Name     string `json:"name,omitempty"`
-	Hostname string `json:"hostname,omitempty"`
-	Target   string `json:"target"`
-	Home     string `json:"home"`
-	Cwd      string `json:"cwd,omitempty"`
-	Via      string `json:"via"`
-	HostKey  string `json:"hostKey,omitempty"`
-	Off      bool   `json:"off,omitempty"`
-	Key      string `json:"key,omitempty"`
+	ID             string `json:"id"`
+	Name           string `json:"name,omitempty"`
+	Hostname       string `json:"hostname,omitempty"`
+	Target         string `json:"target"`
+	Home           string `json:"home"`
+	Cwd            string `json:"cwd,omitempty"`
+	Via            string `json:"via"`
+	HostKey        string `json:"hostKey,omitempty"`
+	Off            bool   `json:"off,omitempty"`
+	Key            string `json:"key,omitempty"`
+	DefaultHarness string `json:"defaultHarness,omitempty"`
+	AutoTitle      *bool  `json:"autoTitle,omitempty"`
 }
 
 // EncodeHosts 把设备清单写成设置里存的 JSON 数组。
 func EncodeHosts(hosts []Host) string {
 	items := make([]hostJSON, 0, len(hosts))
 	for _, h := range hosts {
+		var autoTitle *bool
+		if h.AutoTitle != nil {
+			b := *h.AutoTitle
+			autoTitle = &b
+		}
 		items = append(items, hostJSON{
 			ID: h.ID, Name: h.CustomName, Hostname: h.Hostname, Target: h.Target, Home: h.Home,
 			Cwd: h.DefaultCwd, Via: viaDirect, HostKey: h.HostKey, Off: h.Off, Key: h.Key,
+			DefaultHarness: h.DefaultHarness, AutoTitle: autoTitle,
 		})
 	}
 	data, _ := json.Marshal(items) // 只有字符串和布尔值，不会失败
@@ -103,13 +113,18 @@ func (item hostJSON) host() (Host, bool) {
 		return Host{}, false
 	}
 	h := Host{
-		ID:       item.ID,
-		Target:   item.Target,
-		Home:     item.Home,
-		Hostname: strings.TrimSpace(item.Hostname),
-		Off:      item.Off,
-		HostKey:  item.HostKey,
-		Key:      item.Key,
+		ID:             item.ID,
+		Target:         item.Target,
+		Home:           item.Home,
+		Hostname:       strings.TrimSpace(item.Hostname),
+		Off:            item.Off,
+		HostKey:        item.HostKey,
+		Key:            item.Key,
+		DefaultHarness: strings.TrimSpace(item.DefaultHarness),
+	}
+	if item.AutoTitle != nil {
+		b := *item.AutoTitle
+		h.AutoTitle = &b
 	}
 	// 早先没起名字时存的是地址：那不算用户起的
 	if name := strings.TrimSpace(item.Name); name != item.Target && name != DisplayTarget(item.Target) {

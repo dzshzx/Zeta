@@ -292,7 +292,7 @@ func (h *Hub) launchOpenAttempt(e *convEntry, x sshlink.Host) {
 			})
 			return
 		}
-		conn.syncPhoneProvider(ctx, h, 10*time.Second)
+		conn.triggerPhoneProviderSync(h, 10*time.Second)
 		var conv *chat.Conversation
 		err := conn.client.Attach(ctx, prepared)
 		if err == nil {

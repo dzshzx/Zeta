@@ -393,3 +393,23 @@ func TestModelShortcutKeepsDraftAndUsesCurrentCatalog(t *testing.T) {
 		t.Fatalf("模型选择请求 %q", got)
 	}
 }
+
+func TestApplyConfigOptionModelsOverridesDefaultIcon(t *testing.T) {
+	spec := chat.ModelMenuSpec{
+		IconKey: chat.ModelIconDefault,
+	}
+	opts := []chat.ConfigOption{{
+		ID:           "model",
+		Category:     "model",
+		CurrentValue: "gemini-3-pro",
+		Options: []chat.ConfigOptionChoice{{
+			Value: "gemini-3-pro",
+			Name:  "Gemini 3 Pro",
+		}},
+	}}
+	applyConfigOptionModels(&spec, opts)
+	wantKey := chat.ModelIconKey("gemini-3-pro")
+	if spec.IconKey != wantKey || spec.IconSymbol != chat.ModelIconSymbol(wantKey) {
+		t.Fatalf("IconKey=%q IconSymbol=%q, want %q/%q", spec.IconKey, spec.IconSymbol, wantKey, chat.ModelIconSymbol(wantKey))
+	}
+}

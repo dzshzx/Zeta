@@ -1,7 +1,19 @@
 package com.dzshzx.zeta.core
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.content.IntentFilter
+import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -252,5 +264,245 @@ class PhoneKeepAliveControllerTest {
         assertTrue(controller.refresh())
         assertTrue(controller.isActive)
         assertEquals(listOf(false, true), changes)
+    }
+
+    private class FakeContext(
+        private val onRegister: (BroadcastReceiver) -> Unit = {},
+        private val onUnregister: (BroadcastReceiver) -> Unit = {},
+    ) : ContextWrapper(null) {
+        val registered: MutableList<BroadcastReceiver> =
+            Collections.synchronizedList(mutableListOf())
+        val unregistered: MutableList<BroadcastReceiver> =
+            Collections.synchronizedList(mutableListOf())
+
+        override fun getApplicationContext(): Context = this
+
+        override fun registerReceiver(
+            receiver: BroadcastReceiver?,
+            filter: IntentFilter?,
+            flags: Int,
+        ): Intent? {
+            if (receiver != null) {
+                onRegister(receiver)
+                registered += receiver
+            }
+            return null
+        }
+
+        override fun unregisterReceiver(receiver: BroadcastReceiver?) {
+            if (receiver != null) {
+                onUnregister(receiver)
+                unregistered += receiver
+            }
+        }
+    }
+
+    @Test
+    fun stopPreventsSubsequentWifiAndChargingUpdatesFromFiringOnChanged() {
+        val changes = Collections.synchronizedList(mutableListOf<Boolean>())
+        val controller =
+            PhoneKeepAliveController(
+                phoneToolsEnabled = { true },
+                chargingEnabled = { true },
+                wifiEnabled = { true },
+                clock = { 1_000L },
+                scheduler = FakeScheduler { 1_000L },
+                onChanged = { changes += it },
+            )
+        val ctx = FakeContext()
+        controller.readBatteryCharging = { false }
+        controller.start(ctx, initialWifi = false)
+        controller.stop()
+
+        controller.setWifi(true)
+        controller.setCharging(true)
+        assertFalse(controller.refresh())
+        assertTrue("stop() 后不得再触发 onChanged", changes.isEmpty())
+        assertEquals(1, ctx.registered.size)
+        assertEquals(1, ctx.unregistered.size)
+    }
+
+    @Test
+    fun concurrentStopDuringBatteryReadDoesNotReviveControllerOrRegisterReceiver() {
+        val enteredBatteryRead = CountDownLatch(1)
+        val releaseBatteryRead = CountDownLatch(1)
+        val changes = Collections.synchronizedList(mutableListOf<Boolean>())
+        val controller =
+            PhoneKeepAliveController(
+                phoneToolsEnabled = { true },
+                chargingEnabled = { true },
+                wifiEnabled = { true },
+                clock = { 1_000L },
+                scheduler = FakeScheduler { 1_000L },
+                onChanged = { changes += it },
+            )
+        controller.readBatteryCharging = {
+            enteredBatteryRead.countDown()
+            releaseBatteryRead.await(5, TimeUnit.SECONDS)
+            true
+        }
+        val ctx = FakeContext()
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            val startFuture = executor.submit { controller.start(ctx, initialWifi = true) }
+            assertTrue(enteredBatteryRead.await(5, TimeUnit.SECONDS))
+            controller.stop()
+            releaseBatteryRead.countDown()
+            startFuture.get(5, TimeUnit.SECONDS)
+
+            // 已被 stop() 打断，不得复活也不得注册广播或回调 onChanged
+            controller.setWifi(true)
+            controller.setCharging(true)
+            assertFalse(controller.refresh())
+            assertTrue(ctx.registered.isEmpty())
+            assertTrue(changes.isEmpty())
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun concurrentStopDuringRegisterReceiverUnregistersImmediatelyWithoutLeak() {
+        val enteredRegister = CountDownLatch(1)
+        val releaseRegister = CountDownLatch(1)
+        val changes = Collections.synchronizedList(mutableListOf<Boolean>())
+        val controller =
+            PhoneKeepAliveController(
+                phoneToolsEnabled = { true },
+                chargingEnabled = { true },
+                wifiEnabled = { true },
+                clock = { 1_000L },
+                scheduler = FakeScheduler { 1_000L },
+                onChanged = { changes += it },
+            )
+        controller.readBatteryCharging = { false }
+        val ctx =
+            FakeContext(
+                onRegister = {
+                    enteredRegister.countDown()
+                    releaseRegister.await(5, TimeUnit.SECONDS)
+                },
+            )
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            val startFuture = executor.submit { controller.start(ctx, initialWifi = true) }
+            assertTrue(enteredRegister.await(5, TimeUnit.SECONDS))
+            controller.stop()
+            releaseRegister.countDown()
+            startFuture.get(5, TimeUnit.SECONDS)
+
+            assertEquals(1, ctx.registered.size)
+            assertEquals("并发 stop() 时刚注册的接收器必须立即注销", 1, ctx.unregistered.size)
+            assertTrue(ctx.registered.single() === ctx.unregistered.single())
+            assertFalse(controller.refresh())
+            assertTrue(changes.isEmpty())
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun concurrentFlipsSerializeDeliveryAndAlwaysEndAtLatestState() {
+        // 第一段：确定性单消费者排空（线程 A 阻塞在首次回调中，线程 B 连续翻转后再释放）
+        val enteredFirst = CountDownLatch(1)
+        val releaseFirst = CountDownLatch(1)
+        val delivered = Collections.synchronizedList(mutableListOf<Pair<Boolean, Boolean>>())
+        val inFlight = AtomicInteger(0)
+        val maxInFlight = AtomicInteger(0)
+        val controller =
+            PhoneKeepAliveController(
+                phoneToolsEnabled = { true },
+                chargingEnabled = { true },
+                wifiEnabled = { true },
+                clock = { 1_000L },
+                scheduler = FakeScheduler { 1_000L },
+                onStateChanged = { active, wake ->
+                    val current = inFlight.incrementAndGet()
+                    maxInFlight.accumulateAndGet(current, ::maxOf)
+                    try {
+                        delivered += active to wake
+                        if (delivered.size == 1) {
+                            enteredFirst.countDown()
+                            releaseFirst.await(5, TimeUnit.SECONDS)
+                        }
+                    } finally {
+                        inFlight.decrementAndGet()
+                    }
+                },
+            )
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            val firstFlip = executor.submit { controller.setWifi(true) }
+            assertTrue(enteredFirst.await(5, TimeUnit.SECONDS))
+            // 在线程 A 尚未退出回调时，主线程翻转回 false
+            controller.setWifi(false)
+            releaseFirst.countDown()
+            firstFlip.get(5, TimeUnit.SECONDS)
+
+            assertEquals(1, maxInFlight.get())
+            assertEquals(listOf(true to false, false to false), delivered)
+            assertEquals(controller.stateSnapshot(), delivered.last())
+        } finally {
+            executor.shutdownNow()
+        }
+
+        // 第二段：多线程高频并发翻转压力测试，确认无并发回调且最终送达态严格一致
+        val stressInFlight = AtomicInteger(0)
+        val stressMaxInFlight = AtomicInteger(0)
+        val lastDelivered = AtomicReference<Pair<Boolean, Boolean>?>(null)
+        val stressError = AtomicReference<Throwable?>(null)
+        val stressController =
+            PhoneKeepAliveController(
+                phoneToolsEnabled = { true },
+                chargingEnabled = { true },
+                wifiEnabled = { true },
+                clock = { 1_000L },
+                scheduler = FakeScheduler { 1_000L },
+                onStateChanged = { active, wake ->
+                    val current = stressInFlight.incrementAndGet()
+                    stressMaxInFlight.accumulateAndGet(current, ::maxOf)
+                    try {
+                        Thread.yield()
+                        lastDelivered.set(active to wake)
+                    } finally {
+                        stressInFlight.decrementAndGet()
+                    }
+                },
+            )
+        val startGate = CountDownLatch(1)
+        val doneGate = CountDownLatch(4)
+        val pool = Executors.newFixedThreadPool(4)
+        try {
+            repeat(4) { threadIdx ->
+                pool.submit {
+                    try {
+                        startGate.await(5, TimeUnit.SECONDS)
+                        repeat(200) { iter ->
+                            val value = (iter + threadIdx) % 2 == 0
+                            if (threadIdx % 2 == 0) {
+                                stressController.setWifi(value)
+                            } else {
+                                stressController.setCharging(value)
+                            }
+                        }
+                    } catch (err: Throwable) {
+                        stressError.compareAndSet(null, err)
+                    } finally {
+                        doneGate.countDown()
+                    }
+                }
+            }
+            startGate.countDown()
+            assertTrue(doneGate.await(10, TimeUnit.SECONDS))
+            assertNull(stressError.get())
+            assertEquals("回调必须严格串行派发", 1, stressMaxInFlight.get())
+            assertEquals(
+                "最终送达快照必须与最新状态严格一致",
+                stressController.stateSnapshot(),
+                lastDelivered.get(),
+            )
+        } finally {
+            pool.shutdownNow()
+        }
     }
 }

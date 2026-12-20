@@ -135,7 +135,7 @@ func (c *Conversation) controlSubagent(id, operation, text string) <-chan answer
 			return
 		}
 		var controls sessionproto.SubagentControls
-		if len(r.Result) > 0 && bridgeproto.DecodeControlResult(r, &controls) != nil {
+		if bridgeproto.DecodeControlResult(r, &controls) != nil {
 			fail(errSubagentControl)
 			return
 		}

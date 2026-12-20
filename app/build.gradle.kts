@@ -510,6 +510,10 @@ tasks.withType<Test>().configureEach {
         .dir(zetaHubDir)
         .withPropertyName("zetaHubHost")
         .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs
+        .dir("../tools/fake-agy")
+        .withPropertyName("fakeAgy")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
     jvmArgumentProviders.add(
         CommandLineArgumentProvider {
             listOf("-Dzeta.programs.zeta-hub=" + zetaHubDir.get().asFile.resolve("zeta-hub").path)

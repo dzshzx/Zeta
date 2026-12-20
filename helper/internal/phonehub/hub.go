@@ -65,19 +65,20 @@ type Hub struct {
 	notifMu sync.Mutex
 	cacheMu sync.Mutex
 
-	mu            sync.Mutex
-	providers     map[string]*deviceProvider
-	clientDevice  map[*core.Client]string
-	lastSnapshots map[string]ToolCache
-	regOrder      []string
-	lastDeviceID  string
-	slotGen       map[string]uint64
-	cachePtrGen   uint64
-	seq           uint64
-	pending       map[string]*pendingCall
-	waiters       []*wakeWaiter
-	wakeFlights   map[string]*wakeFlight
-	dispatching   int
+	mu                 sync.Mutex
+	providers          map[string]*deviceProvider
+	clientDevice       map[*core.Client]string
+	lastSnapshots      map[string]ToolCache
+	regOrder           []string
+	lastDeviceID       string
+	slotGen            map[string]uint64
+	cachePtrGen        uint64
+	seq                uint64
+	pending            map[string]*pendingCall
+	waiters            []*wakeWaiter
+	wakeFlights        map[string]*wakeFlight
+	dispatching        int
+	dispatchingWaiters map[*wakeWaiter]struct{}
 }
 
 type deviceProvider struct {
@@ -97,20 +98,21 @@ func New(opts Options) *Hub {
 		name = "zeta"
 	}
 	return &Hub{
-		zetaName:      name,
-		cachePath:     opts.CachePath,
-		dataDir:       opts.DataDir,
-		configDir:     opts.ConfigDir,
-		wakeConfigFn:  opts.WakeConfig,
-		wakeRunner:    opts.WakeRunner,
-		lookup:        opts.Lookup,
-		now:           time.Now,
-		providers:     map[string]*deviceProvider{},
-		clientDevice:  map[*core.Client]string{},
-		lastSnapshots: map[string]ToolCache{},
-		slotGen:       map[string]uint64{},
-		pending:       map[string]*pendingCall{},
-		wakeFlights:   map[string]*wakeFlight{},
+		zetaName:           name,
+		cachePath:          opts.CachePath,
+		dataDir:            opts.DataDir,
+		configDir:          opts.ConfigDir,
+		wakeConfigFn:       opts.WakeConfig,
+		wakeRunner:         opts.WakeRunner,
+		lookup:             opts.Lookup,
+		now:                time.Now,
+		providers:          map[string]*deviceProvider{},
+		clientDevice:       map[*core.Client]string{},
+		lastSnapshots:      map[string]ToolCache{},
+		slotGen:            map[string]uint64{},
+		pending:            map[string]*pendingCall{},
+		wakeFlights:        map[string]*wakeFlight{},
+		dispatchingWaiters: map[*wakeWaiter]struct{}{},
 	}
 }
 
@@ -161,6 +163,11 @@ func (h *Hub) Gone(c *core.Client) {
 		if len(h.waiters) > 0 {
 			h.removeWaitersLocked(func(w *wakeWaiter) bool { return w.caller == c })
 			flightCancels = h.cancelOrphanFlightsLocked()
+		}
+		for w := range h.dispatchingWaiters {
+			if w.caller == c {
+				w.canceled = true
+			}
 		}
 	}
 	h.mu.Unlock()
@@ -276,6 +283,9 @@ func (h *Hub) register(c *core.Client, replyID json.RawMessage, raw []byte) (any
 	matchedWaiters, flightCancels := h.popMatchingWaitersLocked(slotKey)
 	if len(matchedWaiters) > 0 {
 		h.dispatching += len(matchedWaiters)
+		for _, w := range matchedWaiters {
+			h.dispatchingWaiters[w] = struct{}{}
+		}
 	}
 	h.mu.Unlock()
 
@@ -481,6 +491,10 @@ func (h *Hub) handleCall(c *core.Client, r core.Request) (any, error) {
 }
 
 func (h *Hub) dispatchCall(c *core.Client, replyID json.RawMessage, hostEnv, clientKey, wantDeviceID string, message json.RawMessage, allowWake bool) (any, error) {
+	return h.dispatchCallForWaiter(c, replyID, hostEnv, clientKey, wantDeviceID, message, allowWake, nil)
+}
+
+func (h *Hub) dispatchCallForWaiter(c *core.Client, replyID json.RawMessage, hostEnv, clientKey, wantDeviceID string, message json.RawMessage, allowWake bool, waiter *wakeWaiter) (any, error) {
 	offlineErr := func() error {
 		if wantDeviceID != "" {
 			return fmt.Errorf("手机设备 %s 未连接或未开启手机工具", wantDeviceID)
@@ -489,6 +503,11 @@ func (h *Hub) dispatchCall(c *core.Client, replyID json.RawMessage, hostEnv, cli
 	}
 
 	h.mu.Lock()
+	if waiter != nil && waiter.canceled {
+		delete(h.dispatchingWaiters, waiter)
+		h.mu.Unlock()
+		return core.Later, nil
+	}
 	prov := h.resolveClientLocked(wantDeviceID)
 	h.mu.Unlock()
 
@@ -520,6 +539,11 @@ func (h *Hub) dispatchCall(c *core.Client, replyID json.RawMessage, hostEnv, cli
 	}
 
 	h.mu.Lock()
+	if waiter != nil && waiter.canceled {
+		delete(h.dispatchingWaiters, waiter)
+		h.mu.Unlock()
+		return core.Later, nil
+	}
 	prov = h.resolveClientLocked(wantDeviceID)
 	if prov == nil {
 		h.mu.Unlock()
@@ -567,6 +591,14 @@ func (h *Hub) dispatchCall(c *core.Client, replyID json.RawMessage, hostEnv, cli
 		call.sessionID = binding.SessionID
 		call.harness = binding.Harness
 		call.messageID = binding.MessageID
+	}
+	if waiter != nil {
+		canceled := waiter.canceled
+		delete(h.dispatchingWaiters, waiter)
+		if canceled {
+			h.mu.Unlock()
+			return core.Later, nil
+		}
 	}
 	h.pending[reqID] = call
 	h.mu.Unlock()

@@ -31,9 +31,17 @@ var (
 
 var sqliteURIPathEscaper = strings.NewReplacer("%", "%25", "?", "%3f", "#", "%23")
 
-func openSQLite(path string) (*DB, error) {
+func sqliteURI(path string) string {
 	escaped := sqliteURIPathEscaper.Replace(filepath.ToSlash(path))
-	dsn := fmt.Sprintf("file:%s?_pragma=busy_timeout(%d)", escaped, sqliteBusyTimeoutMs)
+	// Windows UNC 路径（//server/share/...）需显式使用空 authority（file:////server/share/...）。
+	if strings.HasPrefix(escaped, "//") && !strings.HasPrefix(escaped, "///") {
+		return fmt.Sprintf("file://%s?_pragma=busy_timeout(%d)", escaped, sqliteBusyTimeoutMs)
+	}
+	return fmt.Sprintf("file:%s?_pragma=busy_timeout(%d)", escaped, sqliteBusyTimeoutMs)
+}
+
+func openSQLite(path string) (*DB, error) {
+	dsn := sqliteURI(path)
 	sqlDB, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err

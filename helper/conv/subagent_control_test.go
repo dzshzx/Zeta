@@ -59,6 +59,13 @@ func TestSubagentControlRequiresLiveBridgeAndKnownAgent(t *testing.T) {
 	if r := <-stop; r.err == nil {
 		t.Fatal("后端拒绝时误报成功")
 	}
+	// D14: SubagentControlThread 收到空 Result 必须 fail-closed 报错。
+	emptyRes := send("launch")
+	_, rid = waitRequest(t, l, "subagent_control", 3)
+	h.respond(c, l, rid, "", "")
+	if r := <-emptyRes; r.err == nil {
+		t.Fatal("SubagentControlThread 空 Result 必须 fail-closed 报错")
+	}
 	if len(l.lines("user")) > 0 || len(l.lines("control_request/interrupt")) > 0 || len(l.lines("control_request/stop_task")) > 0 {
 		t.Fatal("操作发到了主对话或走了不支持的控制接口")
 	}

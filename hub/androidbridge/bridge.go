@@ -275,8 +275,11 @@ func (s *server) sendReply(id int64, result any, err error) {
 	if err != nil {
 		msg.Result, msg.Error = nil, locales.ErrorText(err)
 		var coded interface{ Code() string }
+		var sshErr *sshlink.Error
 		if errors.As(err, &coded) {
 			msg.Code = coded.Code()
+		} else if errors.As(err, &sshErr) && sshErr.Code != "" {
+			msg.Code = string(sshErr.Code)
 		}
 	}
 	_ = s.send(msg)

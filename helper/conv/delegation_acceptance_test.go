@@ -1848,4 +1848,60 @@ func TestDelegationFailurePrecedenceAfterDenialProgressAndQuota(t *testing.T) {
 		}
 	}
 	link16.emit(host.Exit{Code: 1, Stderr: "stopped"})
+
+	// 14. D8: ReplyClarify 也应视作拒绝，记录 BlockedReason/BlockedMsg 并激活 childConv.delegatedDenial。
+	taskClarify, link17 := startTask("验证 ReplyClarify 记录拒绝状态")
+	link17.emit(host.Line{N: 1, Data: []byte(busOut("agy", bridgeproto.PermissionRequestBody{
+		RequestID:  "req-clarify",
+		ToolName:   "run_command",
+		ToolCallID: "tu-clarify",
+		Options: []bridgeproto.PermissionOption{
+			{OptionID: "once", Name: "Once", Kind: bridgeproto.PermissionAllowOnce},
+			{OptionID: "rej", Name: "Deny", Kind: bridgeproto.PermissionRejectOnce},
+		},
+	}))})
+	proxyClarifyID := waitDelegatedProxyID(t, m, parentSid, taskClarify.TaskID)
+	if handled, err := m.tryAnswerProxyPrompt(parentConv, proxyClarifyID, prompt.Reply{Kind: prompt.ReplyClarify, Feedback: "先解释下命令用途"}); !handled || err != nil {
+		t.Fatalf("ReplyClarify 应受理: handled=%v err=%v", handled, err)
+	}
+	updatedClarify, ok := m.delegationsStore().Get(taskClarify.TaskID)
+	if !ok || updatedClarify.BlockedReason == "" || updatedClarify.BlockedMsg == nil {
+		t.Fatalf("ReplyClarify 必须写入 BlockedReason/BlockedMsg: task=%+v ok=%v", updatedClarify, ok)
+	}
+	childClarify := m.bySession[taskClarify.ChildSession]
+	if childClarify != nil {
+		v, _ := childClarify.Call(func() (any, error) { return childClarify.delegatedDenial.active, nil })
+		if v != true {
+			t.Fatalf("ReplyClarify 必须激活 childConv.delegatedDenial，实际=%v", v)
+		}
+	}
+	link17.emit(host.Exit{Code: 1, Stderr: "stopped"})
+
+	// 15. D9: 父会话重开（HoldWithSyncFence）时应回填挂起的 delegatedPrompts，首帧状态快照立即可见。
+	taskReopen, link18 := startTask("验证父会话重开回填 delegatedPrompts")
+	link18.emit(host.Line{N: 1, Data: []byte(busOut("agy", bridgeproto.PermissionRequestBody{
+		RequestID:  "req-reopen-fill",
+		ToolName:   "run_command",
+		ToolCallID: "tu-reopen-fill",
+		Options: []bridgeproto.PermissionOption{
+			{OptionID: "once", Name: "Once", Kind: bridgeproto.PermissionAllowOnce},
+			{OptionID: "rej", Name: "Deny", Kind: bridgeproto.PermissionRejectOnce},
+		},
+	}))})
+	proxyReopenID := waitDelegatedProxyID(t, m, parentSid, taskReopen.TaskID)
+	_, _ = parentConv.Call(func() (any, error) {
+		parentConv.delegatedPrompts = nil
+		return nil, nil
+	})
+	if err := parentConv.HoldWithSyncFence(99, "reopen-parent", Options{}, nil, "", 0); err != nil {
+		t.Fatalf("HoldWithSyncFence 失败: %v", err)
+	}
+	reloadedPrompts, _ := parentConv.Call(func() (any, error) {
+		return parentConv.delegatedPrompts, nil
+	})
+	gotPrompts, _ := reloadedPrompts.([]*prompt.Prompt)
+	if len(gotPrompts) != 1 || gotPrompts[0].RequestID != proxyReopenID {
+		t.Fatalf("父会话重开后应立即回填挂起的 delegatedPrompts (%q)，实际=%+v", proxyReopenID, gotPrompts)
+	}
+	link18.emit(host.Exit{Code: 1, Stderr: "stopped"})
 }

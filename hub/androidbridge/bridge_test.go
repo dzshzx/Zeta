@@ -2,6 +2,7 @@ package androidbridge
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -1556,4 +1557,17 @@ func TestBridgeProtocolErrorsAndUninitializedCalls(t *testing.T) {
 	h.initDefault(nil)
 	assertReplyErr(map[string]any{"method": "call", "call": ""}, "missing call method")
 	assertReplyErr(map[string]any{"method": "call", "call": "no.such.rpc"}, "unknown method")
+}
+
+func TestBridgeSendReplyPreservesSSHLinkErrorCode(t *testing.T) {
+	var buf bytes.Buffer
+	s := &server{out: &buf}
+	s.sendReply(7, nil, &sshlink.Error{Code: sshlink.CodeKeyRejected, Arg: "id_ed25519"})
+	var rep replyMsg
+	if err := json.Unmarshal(buf.Bytes(), &rep); err != nil {
+		t.Fatalf("decode reply %s: %v", buf.String(), err)
+	}
+	if rep.ID != 7 || rep.Code != string(sshlink.CodeKeyRejected) || rep.Error == "" {
+		t.Fatalf("reply = %+v, want code=%q and non-empty error", rep, sshlink.CodeKeyRejected)
+	}
 }

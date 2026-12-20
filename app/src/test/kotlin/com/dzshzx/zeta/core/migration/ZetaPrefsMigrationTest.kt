@@ -1325,4 +1325,58 @@ class ZetaPrefsMigrationTest {
         assertTrue(blankParsed.skipped.isEmpty())
         assertEquals(JsonNull, blankParsed.values["assistantHarness"])
     }
+
+    @Test
+    fun scanSchemaVersionFastRethrowsMidStreamIoExceptionOnlyForFileOverload() {
+        val validXml =
+            SharedPrefsXmlCodec.encode(
+                linkedMapOf(ZetaPrefsMigration.KEY_SCHEMA_VERSION to PrefValue.IntVal(2)),
+            )
+        val prefsFile = File(dir, "mid-stream-io.xml").apply { writeBytes(validXml) }
+        val ioFailure = java.io.IOException("simulated mid-stream I/O error")
+        val delegate = SAXParserFactory.newInstance()
+        val failingParserFactory =
+            object : SAXParserFactory() {
+                override fun newSAXParser(): SAXParser {
+                    val inner = delegate.newSAXParser()
+                    return object : SAXParser() {
+                        @Deprecated("Deprecated in Java") override fun getParser() = inner.parser
+
+                        override fun getXMLReader() = inner.xmlReader
+
+                        override fun isNamespaceAware() = inner.isNamespaceAware
+
+                        override fun isValidating() = inner.isValidating
+
+                        override fun setProperty(name: String?, value: Any?) =
+                            inner.setProperty(name, value)
+
+                        override fun getProperty(name: String?) = inner.getProperty(name)
+
+                        override fun parse(
+                            inputStream: java.io.InputStream?,
+                            dh: DefaultHandler?,
+                        ) {
+                            inputStream?.read()
+                            throw ioFailure
+                        }
+                    }
+                }
+
+                override fun setFeature(name: String?, value: Boolean) =
+                    delegate.setFeature(name, value)
+
+                override fun getFeature(name: String?): Boolean = delegate.getFeature(name)
+            }
+
+        val thrown =
+            assertThrows(MigrationException::class.java) {
+                SharedPrefsXmlCodec.scanSchemaVersionFast(prefsFile) { failingParserFactory }
+            }
+        assertEquals(ioFailure, thrown.cause)
+        assertNull(
+            "bytes 重载保持回退语义返回 null",
+            SharedPrefsXmlCodec.scanSchemaVersionFast(validXml) { failingParserFactory },
+        )
+    }
 }

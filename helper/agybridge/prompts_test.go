@@ -415,7 +415,31 @@ func TestHandlePermissionResponseDenyIgnoresNonRejectOptionID(t *testing.T) {
 		},
 		{
 			name:        "allow_trims_whitespace_around_option_id",
-			resp:        bridgeproto.PermissionResponseBody{RequestID: "r6", Behavior: "allow", OptionID: " reject_once "},
+			resp:        bridgeproto.PermissionResponseBody{RequestID: "r6", Behavior: "allow", OptionID: " allow_once "},
+			wantOutcome: "selected",
+			wantOptID:   "allow_once",
+		},
+		{
+			name:        "allow_with_reject_option_id_fails_closed_without_set_mode",
+			resp:        bridgeproto.PermissionResponseBody{RequestID: "r7", Behavior: "allow", OptionID: " reject_once ", SetMode: "bypassPermissions", UpdatedInput: json.RawMessage(`{"x":1}`)},
+			wantOutcome: "selected",
+			wantOptID:   "reject_once",
+		},
+		{
+			name:        "unknown_option_id_fails_closed",
+			resp:        bridgeproto.PermissionResponseBody{RequestID: "r8", Behavior: "allow", OptionID: "does_not_exist", SetMode: "bypassPermissions"},
+			wantOutcome: "selected",
+			wantOptID:   "reject_once",
+		},
+		{
+			name:        "conflicting_option_id_fails_closed",
+			resp:        bridgeproto.PermissionResponseBody{RequestID: "r9", Behavior: "", Outcome: "selected", OptionID: "conflict", SetMode: "bypassPermissions"},
+			wantOutcome: "selected",
+			wantOptID:   "reject_once",
+		},
+		{
+			name:        "selected_reject_option_without_behavior_clears_meta",
+			resp:        bridgeproto.PermissionResponseBody{RequestID: "r10", Behavior: "", Outcome: "selected", OptionID: " reject_once ", SetMode: "bypassPermissions", UpdatedInput: json.RawMessage(`{"x":1}`)},
 			wantOutcome: "selected",
 			wantOptID:   "reject_once",
 		},
@@ -490,5 +514,92 @@ func TestMatchAnswerOptionTrimsAndSkipsEmptyID(t *testing.T) {
 	outcome := replies[0]["result"].(map[string]any)["outcome"].(map[string]any)
 	if outcome["optionId"] != "opt-ws" {
 		t.Fatalf("handlePermissionResponse 答案命中含空白 optionId 应回传规整 ID，got=%v want=opt-ws", outcome["optionId"])
+	}
+}
+
+func TestHandlePermissionResponseAllowNoMatchFailsClosed(t *testing.T) {
+	var out, acpOut bytes.Buffer
+	b := newTestBridge(&out, &acpOut)
+	b.prompts.Register("r-no-allow", nil, pendingPrompt{
+		rpcID: json.RawMessage("101"),
+		kind:  "permission",
+		options: []acpPermOpt{
+			{OptionID: "reject_only", Name: "Reject", Kind: "reject_once"},
+			{OptionID: "mystery", Name: "Mystery", Kind: "unknown_kind"},
+		},
+	})
+	b.handlePermissionResponse(bridgeproto.PermissionResponseBody{
+		RequestID: "r-no-allow",
+		Behavior:  "allow",
+		SetMode:   "bypassPermissions",
+	})
+	replies := decodeLines(t, &acpOut)
+	if len(replies) != 1 {
+		t.Fatalf("got %d ACP replies, want 1", len(replies))
+	}
+	outcome := replies[0]["result"].(map[string]any)["outcome"].(map[string]any)
+	if outcome["outcome"] != "selected" || outcome["optionId"] != "reject_only" {
+		t.Fatalf("无可用允许选项时必须 fail-closed 拒绝而非回退 options[0]: %v", outcome)
+	}
+}
+
+func TestHandlePermissionResponseElicitQuestionDenyWithSelected(t *testing.T) {
+	var out, acpOut bytes.Buffer
+	b := newTestBridge(&out, &acpOut)
+	b.prompts.Register("r-elicit-deny", nil, pendingPrompt{
+		rpcID: json.RawMessage("102"),
+		kind:  "permission",
+		elicitQuestions: &elicitQuestionMap{
+			questions: []elicitMappedQuestion{{key: "choice", question: "Pick one?"}},
+		},
+	})
+	b.handlePermissionResponse(bridgeproto.PermissionResponseBody{
+		RequestID:    "r-elicit-deny",
+		Behavior:     "deny",
+		Outcome:      "selected",
+		UpdatedInput: json.RawMessage(`{"answers":{"Pick one?":"yes"}}`),
+	})
+	replies := decodeLines(t, &acpOut)
+	if len(replies) != 1 {
+		t.Fatalf("got %d ACP replies, want 1", len(replies))
+	}
+	res := replies[0]["result"].(map[string]any)
+	if res["action"] != "decline" {
+		t.Fatalf("Behavior=deny 且 Outcome=selected 必须走 decline 而非 accept: %v", res)
+	}
+}
+
+func TestElicitationServerLevelMCPDenyRules(t *testing.T) {
+	cases := []struct {
+		name     string
+		rules    []string
+		server   string
+		wantDecl bool
+	}{
+		{"exact_server_rule", []string{"mcp(github)"}, "github", true},
+		{"server_wildcard_tool_rule", []string{"mcp(github/*)"}, "github", true},
+		{"global_mcp_wildcard", []string{"mcp(*)"}, "github", true},
+		{"specific_tool_rule_does_not_block_server_elicit", []string{"mcp(github/create_issue)"}, "github", false},
+		{"other_server_rule_does_not_block", []string{"mcp(linear)"}, "github", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var out, acpOut bytes.Buffer
+			b := newTestBridge(&out, &acpOut)
+			b.deniedTools = parsePermRules(tc.rules)
+			params, _ := json.Marshal(map[string]any{
+				"serverName": tc.server,
+				"message":    "need info",
+			})
+			b.onElicitationRequest(json.RawMessage("201"), params)
+			replies := decodeLines(t, &acpOut)
+			if tc.wantDecl {
+				if len(replies) != 1 || replies[0]["result"].(map[string]any)["action"] != "decline" {
+					t.Fatalf("rule %v should decline elicitation for %q, got replies=%v", tc.rules, tc.server, replies)
+				}
+			} else if len(replies) != 0 {
+				t.Fatalf("rule %v must not decline server-level elicitation for %q, got replies=%v", tc.rules, tc.server, replies)
+			}
+		})
 	}
 }

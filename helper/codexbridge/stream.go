@@ -431,7 +431,7 @@ func (b *bridge) onItemCompleted(raw json.RawMessage) {
 	if ts == nil {
 		if it.Type == "commandExecution" {
 			for _, s := range it.Steps() {
-				b.emitStepResult(s, "")
+				b.emitStepResult(s, "", nil)
 			}
 		}
 		return
@@ -520,14 +520,28 @@ func (b *bridge) finishStep(ts *turnStream, it codexitem.Item, s codexitem.Step)
 		agentID = it.AgentThreadID
 		b.trackSubagentStarted(it.ID, agentID, it.AgentName())
 	}
-	b.emitStepResult(s, agentID)
+	var terms []bridgeproto.ToolTerminalBlock
+	if tr.totalBytes > 0 {
+		var exitCode *int
+		if s.ExitCode != nil {
+			v := *s.ExitCode
+			exitCode = &v
+		}
+		terms = []bridgeproto.ToolTerminalBlock{{
+			TerminalID: s.ID,
+			Output:     tr.outputBuf.String(),
+			Running:    false,
+			ExitCode:   exitCode,
+		}}
+	}
+	b.emitStepResult(s, agentID, terms)
 	ts.AdvanceMsg()
 	if !ts.hasRunningTool() {
 		ts.timing.MarkRequestStart(b.Now().UnixMilli())
 	}
 }
 
-func (b *bridge) emitStepResult(s codexitem.Step, agentID string) {
+func (b *bridge) emitStepResult(s codexitem.Step, agentID string, terms []bridgeproto.ToolTerminalBlock) {
 	status := bridgeproto.ToolCompleted
 	if s.IsErr {
 		status = bridgeproto.ToolFailed
@@ -580,6 +594,7 @@ func (b *bridge) emitStepResult(s codexitem.Step, agentID string) {
 		Text:       s.Result,
 		Content:    content,
 		Diffs:      diffs,
+		Terminals:  terms,
 		SubagentID: agentID,
 		Meta:       meta,
 	})

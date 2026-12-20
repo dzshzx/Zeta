@@ -269,7 +269,7 @@ wait_result() {
 # 前台的 Activity（「包名/类名」），不在前台时空
 resumed() { android "dumpsys activity activities | grep -E 'ResumedActivity'" | grep -o "$PKG/[A-Za-z0-9_.]*" | head -1; }
 
-# 收掉远程主机上托管输出里带 $1（grep -E 的模式）的测试对话：先结束托管进程，再删托管目录与对应的 AGY 会话目录。
+# 收掉远程主机上托管输出里带 $1（grep -E 的模式）的测试对话：先结束托管进程，再删托管目录。
 reap_marked() {
   run_probe_host "for o in \$(grep -lE $(zeta_sh_quote "$1") $(zeta_sh_quote "$HOSTS")/*/out.jsonl 2>/dev/null); do
     d=\${o%/out.jsonl}; p=\$(sed -n 's/.*\"pid\":\([0-9][0-9]*\).*/\1/p' \"\$d/meta.json\" 2>/dev/null)

@@ -648,7 +648,7 @@ func TestLockRejectsSymlinkLockFileAndCleansState(t *testing.T) {
 	}{
 		{"existing_target_symlink", existingLink},
 		{"dangling_symlink", danglingLink},
-		{"trailing_sep_dir_symlink", dirLink + string(filepath.Separator)},
+		{"dir_symlink", dirLink},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			key, err := prepareLockTarget(tc.path)
@@ -786,6 +786,8 @@ func TestLockFileRejectsDirectoryBasenames(t *testing.T) {
 		dir + string(filepath.Separator) + "..",
 		dir + string(filepath.Separator) + "." + string(filepath.Separator),
 		dir + string(filepath.Separator) + ".." + string(filepath.Separator),
+		dir + string(filepath.Separator),
+		filepath.Join(dir, "sub") + string(filepath.Separator),
 	}
 	for _, p := range cases {
 		if _, err := LockFile(p); !errors.Is(err, os.ErrInvalid) {

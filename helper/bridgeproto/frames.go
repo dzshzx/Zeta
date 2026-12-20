@@ -614,8 +614,20 @@ func putFrameEncoder(pe *pooledFrameEncoder) {
 	frameBufPool.Put(pe)
 }
 
-func prepareHeader(hdr Header, body Body) (Header, error) {
+func isNilBody(body Body) bool {
 	if body == nil {
+		return true
+	}
+	rv := reflect.ValueOf(body)
+	switch rv.Kind() {
+	case reflect.Pointer, reflect.Interface, reflect.Slice, reflect.Map, reflect.Func, reflect.Chan:
+		return rv.IsNil()
+	}
+	return false
+}
+
+func prepareHeader(hdr Header, body Body) (Header, error) {
+	if isNilBody(body) {
 		return Header{}, ErrNilBody
 	}
 	if hdr.BusProtocol == 0 {
@@ -1107,10 +1119,6 @@ func (b ConversationResetBody) syncHeader(hdr *Header) {
 }
 
 func syncHeaderFromBody(hdr *Header, body Body) {
-	rv := reflect.ValueOf(body)
-	if !rv.IsValid() || (rv.Kind() == reflect.Pointer && rv.IsNil()) {
-		return
-	}
 	if s, ok := body.(headerSyncer); ok {
 		s.syncHeader(hdr)
 	}

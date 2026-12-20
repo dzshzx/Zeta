@@ -5,7 +5,7 @@
 ## 支持的工具与架构边界
 
 - **工具范围**：桌面版支持 **Antigravity CLI（默认首选）** 与 **Codex CLI**，配置读写与异步提交经 `hub/harnesscfg` 和 `windows/internal/ui/harnesscfg` 完成；不再包含 Claude Code、Ultracode、Rewind、MCPPanel 与 autoMemory/autoDream 相关入口。
-- **编译与依赖边界**：`windows/` 与 `hub/` 严禁直接链接 `helper/bridgeproto`、CLI 协议桥/引擎（`agybridge`、`codexbridge`、`bridgekit`）、对话/托管进程（`conv`、`host`）、会话存储（`agystore`、`codexstore`、`sessionstore`）或账号实现（`accounts`）；与远程 CLI 的全部通信统一经核心协议（v9）与 `host-run` 完成（由 `scripts/check.sh` 守门）。
+- **编译与依赖边界**：`windows/` 与 `hub/` 严禁直接链接 `helper/bridgeproto`、CLI 协议桥/引擎（`agybridge`、`codexbridge`、`bridgekit`）、对话/托管进程（`conv`、`host`）、会话存储（`agystore`、`codexstore`、`sessionstore`）、账号实现（`accounts`）或一次性迁移包（`helper/internal/migratev2`，仅宿主入口 `helper` 根包与 `migratev2` 自身例外）；两处既有豁免边界为测试辅助包 `hub/hubtest`，以及共享纯数据结构包 `helper/{transcript,prompt,usage}` 内部解析 `bridgeproto` 帧。与远程 CLI 的全部通信统一经核心协议（v9）与 `host-run` 完成（由 `scripts/check.sh` 守门）。
 
 ## 平台与安装包约束
 

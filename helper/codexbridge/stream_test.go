@@ -618,6 +618,12 @@ func TestGetTaskOutputStreamsTailUTF8AndFinishStepFallback(t *testing.T) {
 	if !strings.Contains(tr.Text, "第一行") || !strings.Contains(tr.Text, strings.Repeat("中", 100)) {
 		t.Fatalf("finishStep 未用完整 outputBuf 兜底")
 	}
+	if len(tr.Terminals) != 1 || tr.Terminals[0].TerminalID != "cmd-1" || tr.Terminals[0].Running || tr.Terminals[0].ExitCode != nil {
+		t.Fatalf("终态 ToolResultBody 应携带收口的 Terminals（exitCode=0 时按 codexitem 契约为 nil），实际=%+v", tr.Terminals)
+	}
+	if tr.Terminals[0].Output != prefix+chunk {
+		t.Fatalf("终态 Terminals[0].Output 未包含完整累积输出：len=%d want=%d", len(tr.Terminals[0].Output), len(prefix+chunk))
+	}
 
 	// 轮次结束前仍可读到最终尾输出，轮次结束后返回错误
 	if got, errMsg = getTaskOut("r-3", "cmd-1"); errMsg != "" || !got.Truncated || got.TotalBytes != wantTotal {
@@ -678,5 +684,8 @@ func TestCommandExitCodeEmitsStructuredResult(t *testing.T) {
 		if s.Status != transcript.ToolFailed || s.ExitCode == nil || *s.ExitCode != tc.code || s.Outcome != tc.outcome || s.Result != tc.result {
 			t.Errorf("步骤 %s不对：status=%s exit_code=%v outcome=%q result=%q", tc.id, s.Status, s.ExitCode, s.Outcome, s.Result)
 		}
+	}
+	if deltaStep := gotSteps["cmd-delta"]; deltaStep == nil || len(deltaStep.Terminals) != 1 || deltaStep.Terminals[0].Running || deltaStep.Terminals[0].Output != "streamed stderr\n" || deltaStep.Terminals[0].ExitCode == nil || *deltaStep.Terminals[0].ExitCode != 4 {
+		t.Fatalf("cmd-delta 终态终端块异常：%+v", deltaStep)
 	}
 }

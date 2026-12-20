@@ -593,8 +593,8 @@ func (s *Serve) read(p *sshlink.Process, done <-chan struct{}, connected *bool) 
 			}
 		case *connected:
 			s.notifyMessage(head.Type, line)
-		case head.Type == "zeta_hello" && head.Error != "":
-			return head.Error, head.Code == CodeProtocolMismatch
+		case head.Type == "zeta_hello" && (head.Error != "" || head.Code == CodeProtocolMismatch):
+			return orDefault(head.Error, "客户端与主机的协议版本不一致，请更新 Zeta"), head.Code == CodeProtocolMismatch
 		case head.Type == "zeta_hello" && head.Protocol != Protocol:
 			return "客户端与主机的协议版本不一致，请更新 Zeta", true
 		case head.Type == "zeta_hello" && head.Protocol == Protocol:

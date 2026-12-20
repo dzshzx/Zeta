@@ -1,6 +1,6 @@
 #!/bin/bash
 # phone-run: --no-launch
-# README 的截图：测试版连工作站临时远程夹具并换用假 Claude（剧本 fake/readme.jsonl），在新对话里走两轮，点开第一轮的步骤，
+# README 的截图：测试版连工作站临时远程夹具并换用假 Antigravity（剧本 fake/readme.jsonl），在新对话里走两轮，点开第一轮的步骤，
 # 再看设置首页，每一步截一张。
 # 用户消息经分享 Intent 送进输入栏（vd text 只能输 ASCII），所以界面上是中文。画面里只有剧本里的假内容和测试设备自己的信息。
 #   ZETA_PHONE_OWNER=<任务名> tools/phone-run tools/phone-probes/readme-shots.sh
@@ -28,7 +28,7 @@ touch "$NEWER"
 new_chat
 share '看一下这个项目最近的提交，再告诉我怎么构建测试版。'
 vd shot 00-composer.png >/dev/null
-# 负载高时一下可能没点上：假 Claude 的日志没出现（这一轮还没开始）才补点，开始了再点就成了「停止」
+# 负载高时一下可能没点上：假 Antigravity 的日志没出现（这一轮还没开始）才补点，开始了再点就成了「停止」
 for _ in 1 2 3; do
   vd tap $SEND_X $SEND_Y >/dev/null
   for _ in $(seq 1 20); do find_log; [[ -n $log ]] && break; sleep 0.5; done

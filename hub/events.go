@@ -93,7 +93,14 @@ func (h *Hub) SetTrackRunning(on bool) {
 
 // PhoneProvider 返回当前手机工具提供端配置快照的深拷贝。可在任意 goroutine 调用。
 func (h *Hub) PhoneProvider() PhoneProviderConfig {
+	_, cfg := h.phoneSnapshot()
+	return cfg
+}
+
+// phoneSnapshot 在同一把读锁下原子快照手机工具提供端的代次与配置深拷贝。
+func (h *Hub) phoneSnapshot() (uint64, PhoneProviderConfig) {
 	h.phoneMu.RLock()
+	gen := h.phoneGen
 	cfg := h.phoneProvider
 	tools := make([]json.RawMessage, len(cfg.Tools))
 	for i, t := range cfg.Tools {
@@ -101,7 +108,7 @@ func (h *Hub) PhoneProvider() PhoneProviderConfig {
 	}
 	h.phoneMu.RUnlock()
 	cfg.Tools = tools
-	return cfg
+	return gen, cfg
 }
 
 func (h *Hub) phoneKeepAliveEnabled() bool {
@@ -149,10 +156,13 @@ func (h *Hub) SetPhoneProvider(cfg PhoneProviderConfig) {
 	h.phoneMu.Lock()
 	prev := h.phoneProvider
 	h.phoneProvider = cfg
+	changed := !phoneRegEqual(prev, cfg)
+	if changed {
+		h.phoneGen++
+	}
 	h.phoneMu.Unlock()
 
-	if !phoneRegEqual(prev, cfg) {
-		h.phoneGen.Add(1)
+	if changed {
 		for _, c := range h.conns {
 			conn := c
 			h.run(func() {

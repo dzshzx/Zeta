@@ -142,6 +142,11 @@ func prepareLockTarget(lockPath string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	vol := filepath.VolumeName(abs)
+	rest := abs[len(vol):]
+	if len(rest) > 0 && isPathSep(rune(rest[len(rest)-1])) {
+		return "", fmt.Errorf("%w: lock path %q must name a file, not a directory", os.ErrInvalid, lockPath)
+	}
 	parent, base := splitLockParentBase(abs)
 	if base == "" || base == "." || base == ".." {
 		return "", fmt.Errorf("%w: lock path %q must name a file, not a directory", os.ErrInvalid, lockPath)
@@ -376,11 +381,9 @@ func splitRootAndParts(p string) (root string, parts []string) {
 }
 
 func resolveRealPath(name string) (string, bool) {
-	abs := name
-	if !filepath.IsAbs(abs) {
-		if wd, err := os.Getwd(); err == nil {
-			abs = filepath.Join(wd, abs)
-		}
+	abs, err := absWithoutClean(name)
+	if err != nil {
+		abs = name
 	}
 	root, parts := splitRootAndParts(abs)
 	r := pathResolver{

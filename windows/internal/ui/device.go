@@ -72,6 +72,8 @@ func (e *editing) toolState(tool string) *toolEditState {
 
 func (a *App) cancelDeviceProbe() {
 	a.edit.probeSeq++
+	a.edit.changing = false
+	a.edit.checking = false
 	if a.edit.cancel != nil {
 		cancel := a.edit.cancel
 		a.edit.cancel = nil
@@ -434,13 +436,13 @@ func (a *App) changeKey(x sshlink.Host, key string) {
 	a.async(func() func() {
 		defer cancel()
 		f, err := a.hub.ProbeVerified(ctx, x.Target, x.HostKey, key)
+		canceled := ctx.Err() != nil
 		return func() {
-			if a.edit.generation == generation && a.edit.probeSeq == probeSeq {
-				a.edit.cancel = nil
+			if a.edit.generation != generation || a.edit.probeSeq != probeSeq || a.device != x.ID || a.page != pageDevice || canceled {
+				return
 			}
-			if a.edit.generation == generation {
-				a.edit.changing = false
-			}
+			a.edit.cancel = nil
+			a.edit.changing = false
 			if err != nil {
 				a.say(locales.DeviceKeyChangeFailed(name), sshlink.Describe(err))
 				return
@@ -468,13 +470,12 @@ func (a *App) checkHost(x sshlink.Host) {
 	a.async(func() func() {
 		defer cancel()
 		f, err := a.hub.ProbeVerified(ctx, x.Target, x.HostKey, x.Key)
+		canceled := ctx.Err() != nil
 		return func() {
-			if a.edit.generation != generation || a.device != x.ID || a.page != pageDevice {
+			if a.edit.generation != generation || a.edit.probeSeq != probeSeq || a.device != x.ID || a.page != pageDevice || canceled {
 				return
 			}
-			if a.edit.probeSeq == probeSeq {
-				a.edit.cancel = nil
-			}
+			a.edit.cancel = nil
 			a.edit.checking = false
 			var changed *sshlink.HostKeyChangedError
 			switch {
@@ -498,7 +499,9 @@ func (a *App) checkHost(x sshlink.Host) {
 }
 
 func refreshed(x sshlink.Host, f host.Found) sshlink.Host {
-	x.Home = f.Home
+	if f.Home != "" {
+		x.Home = f.Home
+	}
 	if f.Hostname != "" {
 		x.Hostname = f.Hostname
 	}
