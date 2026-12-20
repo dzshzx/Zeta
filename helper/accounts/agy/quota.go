@@ -9,13 +9,13 @@ import (
 	"os"
 	"os/exec"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -42,9 +42,7 @@ func runAgyCommand(ctx context.Context, home string, agyArgs ...string) ([]byte,
 	args := append([]string{"-lc", harnessdef.ShellPath + `exec ` + harnessdef.AgyBin + ` "$@"`, "zeta-agy"}, agyArgs...)
 	cmd := exec.CommandContext(ctx, "bash", args...)
 	cmd.Dir = os.TempDir()
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	cmd.WaitDelay = time.Second
+	fsutil.SetProcessGroupKill(cmd, time.Second)
 	cmd.Env = bridgekit.ReplaceEnvHome(os.Environ(), home)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout

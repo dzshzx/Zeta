@@ -18,6 +18,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/accounts/slotstore"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -526,16 +527,8 @@ func withAppServer[T any](ctx context.Context, home string, run func(context.Con
 	cmd := exec.CommandContext(ctx, "bash", "-lc",
 		harnessdef.ShellPath+`exec `+harnessdef.CodexBin+` app-server --listen stdio://`)
 	cmd.Dir = os.TempDir()
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	cmd.WaitDelay = time.Second
-	env := make([]string, 0, len(os.Environ())+3)
-	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "HOME=") && !strings.HasPrefix(kv, "CODEX_HOME=") && !strings.HasPrefix(kv, codexQuotaProbeEnv+"=") {
-			env = append(env, kv)
-		}
-	}
-	cmd.Env = append(env, "HOME="+home, "CODEX_HOME="+CodexDir(home), codexQuotaProbeEnv+"=1")
+	fsutil.SetProcessGroupKill(cmd, time.Second)
+	cmd.Env = fsutil.ReplaceEnv(os.Environ(), "HOME="+home, "CODEX_HOME="+CodexDir(home), codexQuotaProbeEnv+"=1")
 
 	stdin, err := cmd.StdinPipe()
 	if err != nil {

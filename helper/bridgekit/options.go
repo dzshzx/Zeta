@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"os"
 	"strings"
+
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
 // Options 是桥接运行的公共选项，既可由 ParseFlags 从命令行参数解析，也可由进程内调用方直接构造。
@@ -128,11 +130,5 @@ func ResolveHelperBin(bin string) string {
 
 // ReplaceEnvHome 返回一份替换了 HOME 键的环境变量切片。
 func ReplaceEnvHome(env []string, home string) []string {
-	out := make([]string, 0, len(env)+1)
-	for _, kv := range env {
-		if !strings.HasPrefix(kv, "HOME=") {
-			out = append(out, kv)
-		}
-	}
-	return append(out, "HOME="+home)
+	return fsutil.ReplaceEnv(env, "HOME="+home)
 }
