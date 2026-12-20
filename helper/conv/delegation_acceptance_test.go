@@ -1763,4 +1763,89 @@ func TestDelegationFailurePrecedenceAfterDenialProgressAndQuota(t *testing.T) {
 		t.Fatalf("子进程应收到显式钉死的 opt-once-2 且绝不收到 opt-always-2: sawPinnedOnce=%v sawAlways=%v", sawPinnedOnce, sawAlways)
 	}
 	link12.emit(host.Exit{Code: 0})
+
+	// 13. D2(a)(b) 回归：空 OptionID 拒绝项不得回退 allow_always 或被 allow_once 掩盖；同名冲突选项按 fail-closed 拦截；
+	// 有效拒绝选项经 ReplyAnswer 命中时必须记为拒绝（markDelegatedDenial + BlockedReason/BlockedMsg）。
+	taskEmptyReject, link13 := startTask("验证 ReplyAnswer 命中空 OptionID 拒绝项不回退 allow_always")
+	link13.emit(host.Line{N: 1, Data: []byte(busOut("agy", bridgeproto.PermissionRequestBody{
+		RequestID:  "req-empty-rej",
+		ToolName:   "run_command",
+		ToolCallID: "tu-empty-rej",
+		Options: []bridgeproto.PermissionOption{
+			{OptionID: "always", Name: "Always", Kind: bridgeproto.PermissionAllowAlways},
+			{OptionID: "", Name: "Deny", Kind: bridgeproto.PermissionRejectOnce},
+		},
+	}))})
+	proxyEmptyRejID := waitDelegatedProxyID(t, m, parentSid, taskEmptyReject.TaskID)
+	locErr = nil
+	if handled, err := m.tryAnswerProxyPrompt(parentConv, proxyEmptyRejID, prompt.Reply{Kind: prompt.ReplyAnswer, Answers: map[string]string{"q": "Deny"}}); !handled || !errors.As(err, &locErr) || locErr.Key != "errDelegatedElevationDenied" {
+		t.Fatalf("仅命中空 OptionID 拒绝项的 ReplyAnswer 必须返回 errDelegatedElevationDenied: handled=%v err=%v", handled, err)
+	}
+	if ps := m.delegatedPromptsForParent(parentSid); len(ps) != 1 || ps[0].RequestID != proxyEmptyRejID {
+		t.Fatalf("被拒后代理审批卡应仍保留: %+v", ps)
+	}
+	link13.emit(host.Exit{Code: 1, Stderr: "stopped"})
+
+	taskEmptyWithOnce, link14 := startTask("验证存在 allow_once 时空 OptionID 拒绝项仍被 fail-closed 拦截")
+	link14.emit(host.Line{N: 1, Data: []byte(busOut("agy", bridgeproto.PermissionRequestBody{
+		RequestID:  "req-empty-rej-once",
+		ToolName:   "run_command",
+		ToolCallID: "tu-empty-rej-once",
+		Options: []bridgeproto.PermissionOption{
+			{OptionID: "always", Name: "Always", Kind: bridgeproto.PermissionAllowAlways},
+			{OptionID: "once", Name: "Once", Kind: bridgeproto.PermissionAllowOnce},
+			{OptionID: "", Name: "Deny", Kind: bridgeproto.PermissionRejectOnce},
+		},
+	}))})
+	proxyEmptyWithOnceID := waitDelegatedProxyID(t, m, parentSid, taskEmptyWithOnce.TaskID)
+	locErr = nil
+	if handled, err := m.tryAnswerProxyPrompt(parentConv, proxyEmptyWithOnceID, prompt.Reply{Kind: prompt.ReplyAnswer, Answers: map[string]string{"q": "Deny"}}); !handled || !errors.As(err, &locErr) || locErr.Key != "errDelegatedElevationDenied" {
+		t.Fatalf("存在 allow_once 时命中空 OptionID 拒绝项也必须返回 errDelegatedElevationDenied: handled=%v err=%v", handled, err)
+	}
+	link14.emit(host.Exit{Code: 1, Stderr: "stopped"})
+
+	taskConflictAns, link15 := startTask("验证同名跨类别冲突选项按 fail-closed 拦截")
+	link15.emit(host.Line{N: 1, Data: []byte(busOut("agy", bridgeproto.PermissionRequestBody{
+		RequestID:  "req-conflict-ans",
+		ToolName:   "run_command",
+		ToolCallID: "tu-conflict-ans",
+		Options: []bridgeproto.PermissionOption{
+			{OptionID: "always", Name: "Always", Kind: bridgeproto.PermissionAllowAlways},
+			{OptionID: "opt-a", Name: "Choice", Kind: bridgeproto.PermissionAllowOnce},
+			{OptionID: "opt-r", Name: "Choice", Kind: bridgeproto.PermissionRejectOnce},
+		},
+	}))})
+	proxyConflictID := waitDelegatedProxyID(t, m, parentSid, taskConflictAns.TaskID)
+	locErr = nil
+	if handled, err := m.tryAnswerProxyPrompt(parentConv, proxyConflictID, prompt.Reply{Kind: prompt.ReplyAnswer, Answers: map[string]string{"q": "Choice"}}); !handled || !errors.As(err, &locErr) || locErr.Key != "errDelegatedElevationDenied" {
+		t.Fatalf("同名冲突选项的 ReplyAnswer 必须返回 errDelegatedElevationDenied: handled=%v err=%v", handled, err)
+	}
+	link15.emit(host.Exit{Code: 1, Stderr: "stopped"})
+
+	taskAnswerReject, link16 := startTask("验证 ReplyAnswer 命中 reject_once 正确记录拒绝状态")
+	link16.emit(host.Line{N: 1, Data: []byte(busOut("agy", bridgeproto.PermissionRequestBody{
+		RequestID:  "req-ans-rej",
+		ToolName:   "run_command",
+		ToolCallID: "tu-ans-rej",
+		Options: []bridgeproto.PermissionOption{
+			{OptionID: "always", Name: "Always", Kind: bridgeproto.PermissionAllowAlways},
+			{OptionID: "rej", Name: "Deny", Kind: bridgeproto.PermissionRejectOnce},
+		},
+	}))})
+	proxyAnsRejID := waitDelegatedProxyID(t, m, parentSid, taskAnswerReject.TaskID)
+	if handled, err := m.tryAnswerProxyPrompt(parentConv, proxyAnsRejID, prompt.Reply{Kind: prompt.ReplyAnswer, Answers: map[string]string{"q": "Deny"}}); !handled || err != nil {
+		t.Fatalf("ReplyAnswer 命中有效 reject_once 应受理: handled=%v err=%v", handled, err)
+	}
+	updatedAnsRej, ok := m.delegationsStore().Get(taskAnswerReject.TaskID)
+	if !ok || updatedAnsRej.BlockedReason == "" || updatedAnsRej.BlockedMsg == nil {
+		t.Fatalf("ReplyAnswer 命中 reject_once 必须写入 BlockedReason/BlockedMsg: task=%+v ok=%v", updatedAnsRej, ok)
+	}
+	childAnsRej := m.bySession[taskAnswerReject.ChildSession]
+	if childAnsRej != nil {
+		v, _ := childAnsRej.Call(func() (any, error) { return childAnsRej.delegatedDenial.active, nil })
+		if v != true {
+			t.Fatalf("ReplyAnswer 命中 reject_once 必须激活 childConv.delegatedDenial，实际=%v", v)
+		}
+	}
+	link16.emit(host.Exit{Code: 1, Stderr: "stopped"})
 }

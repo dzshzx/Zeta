@@ -690,3 +690,106 @@ func TestLockRejectsSymlinkLockFileAndCleansState(t *testing.T) {
 		t.Fatalf("已存在符号链接目标内容不应被改动：got=%q err=%v", got, err)
 	}
 }
+
+func TestSymlinkParentWithDotDotResolvesBeforeClean(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlink creation requires elevated privilege on windows")
+	}
+	root := t.TempDir()
+	dDir := filepath.Join(root, "d")
+	otherDir := filepath.Join(root, "other")
+	subDir := filepath.Join(otherDir, "sub")
+	if err := os.MkdirAll(dDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(subDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	linkPath := filepath.Join(dDir, "link")
+	if err := os.Symlink(subDir, linkPath); err != nil {
+		t.Fatal(err)
+	}
+
+	// 手工拼接保留 link/..，避免 filepath.Join 提前词法折叠。
+	viaLink := linkPath + string(filepath.Separator) + ".." + string(filepath.Separator) + "app.lock"
+	realLock := filepath.Join(otherDir, "app.lock")
+
+	gotViaLink, err := prepareLockTarget(viaLink)
+	if err != nil {
+		t.Fatalf("prepareLockTarget(%q) err = %v", viaLink, err)
+	}
+	gotReal, err := prepareLockTarget(realLock)
+	if err != nil {
+		t.Fatalf("prepareLockTarget(%q) err = %v", realLock, err)
+	}
+	if gotViaLink != gotReal {
+		t.Fatalf("符号链接后接 .. 应解析到同一锁文件: viaLink=%q real=%q", gotViaLink, gotReal)
+	}
+
+	// 正向互斥
+	unlock, err := LockFile(viaLink)
+	if err != nil {
+		t.Fatalf("LockFile(%q) err = %v", viaLink, err)
+	}
+	if _, err := TryLock(realLock); !errors.Is(err, ErrBusy) {
+		unlock()
+		t.Fatalf("TryLock(%q) while %q held err = %v, want ErrBusy", realLock, viaLink, err)
+	}
+	unlock()
+
+	// 反向互斥
+	unlock2, err := LockFile(realLock)
+	if err != nil {
+		t.Fatalf("LockFile(%q) err = %v", realLock, err)
+	}
+	if _, err := TryLock(viaLink); !errors.Is(err, ErrBusy) {
+		unlock2()
+		t.Fatalf("TryLock(%q) while %q held err = %v, want ErrBusy", viaLink, realLock, err)
+	}
+	unlock2()
+
+	// 相对路径形式也必须先解引符号链接再处理 ..
+	t.Chdir(dDir)
+	relViaLink := "link/../app.lock"
+	gotRel, err := prepareLockTarget(relViaLink)
+	if err != nil {
+		t.Fatalf("prepareLockTarget(%q) err = %v", relViaLink, err)
+	}
+	if gotRel != gotReal {
+		t.Fatalf("相对路径符号链接后接 .. 应解析到同一锁文件: rel=%q real=%q", gotRel, gotReal)
+	}
+	unlock3, err := LockFile(relViaLink)
+	if err != nil {
+		t.Fatalf("LockFile(%q) err = %v", relViaLink, err)
+	}
+	if _, err := TryLock(realLock); !errors.Is(err, ErrBusy) {
+		unlock3()
+		t.Fatalf("TryLock(%q) while %q held err = %v, want ErrBusy", realLock, relViaLink, err)
+	}
+	unlock3()
+
+	fileLocks.mu.Lock()
+	_, leftover := fileLocks.m[gotReal]
+	fileLocks.mu.Unlock()
+	if leftover {
+		t.Fatalf("锁释放后 fileLocks.m 仍残留条目：%q", gotReal)
+	}
+}
+
+func TestLockFileRejectsDirectoryBasenames(t *testing.T) {
+	dir := t.TempDir()
+	cases := []string{
+		string(filepath.Separator),
+		".",
+		"..",
+		dir + string(filepath.Separator) + ".",
+		dir + string(filepath.Separator) + "..",
+		dir + string(filepath.Separator) + "." + string(filepath.Separator),
+		dir + string(filepath.Separator) + ".." + string(filepath.Separator),
+	}
+	for _, p := range cases {
+		if _, err := LockFile(p); !errors.Is(err, os.ErrInvalid) {
+			t.Errorf("LockFile(%q) err = %v, want os.ErrInvalid", p, err)
+		}
+	}
+}

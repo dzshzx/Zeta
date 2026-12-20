@@ -288,4 +288,39 @@ class ArchivedPrefsListStoreTest {
             store.archivedObserved,
         )
     }
+
+    @Test
+    fun archivedOnlyMutationBeforePendingLoadDrainStillUpdatesObserved() {
+        // 场景一：首次 load 排队未消费前调用 deleteArchived，消费后 observed 与 archivedObserved 须同步更新
+        val deleteStore = TestStore()
+        val active1 = listOf(ActiveItem("a1", "活跃一"))
+        val archived1 = listOf(ArchivedItem("r1", "归档一"), ArchivedItem("r2", "归档二"))
+        writeRaw(deleteStore.key, TestStore.encode(active1, archived1))
+
+        assertEquals(active1, deleteStore.load(app))
+        assertTrue(deleteStore.observed.isEmpty())
+        assertTrue(deleteStore.removeArchived(app, "r1"))
+        assertTrue("deleteArchived 不得触发 onChanged", deleteStore.changedCalls.isEmpty())
+        assertEquals(2, deleteStore.posted.size)
+
+        deleteStore.drainMain()
+        assertEquals("deleteArchived 不得丢弃活跃列表发布", active1, deleteStore.observed)
+        assertEquals(listOf(ArchivedItem("r2", "归档二")), deleteStore.archivedObserved)
+
+        // 场景二：invalidateCache 后新 load 排队未消费前仅改归档的 replace，消费后两者均须为最新值
+        val active2 = listOf(ActiveItem("a2", "新活跃"))
+        val archived2 = listOf(ArchivedItem("r2", "归档二"), ArchivedItem("r3", "归档三"))
+        deleteStore.invalidateCache()
+        writeRaw(deleteStore.key, TestStore.encode(active2, archived1))
+
+        assertEquals(active2, deleteStore.load(app))
+        assertEquals(active1, deleteStore.observed)
+        assertEquals(active2, deleteStore.replace(app, TestStore.encode(active2, archived2)))
+        assertTrue("仅改归档的 replace 不得触发 onChanged", deleteStore.changedCalls.isEmpty())
+        assertEquals(2, deleteStore.posted.size)
+
+        deleteStore.drainMain()
+        assertEquals("仅改归档的 replace 不得丢弃新活跃列表发布", active2, deleteStore.observed)
+        assertEquals(archived2, deleteStore.archivedObserved)
+    }
 }

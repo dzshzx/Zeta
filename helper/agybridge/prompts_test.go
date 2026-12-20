@@ -407,6 +407,18 @@ func TestHandlePermissionResponseDenyIgnoresNonRejectOptionID(t *testing.T) {
 			wantOutcome: "selected",
 			wantOptID:   "reject_once",
 		},
+		{
+			name:        "deny_trims_whitespace_around_reject_option_id",
+			resp:        bridgeproto.PermissionResponseBody{RequestID: "r5", Behavior: "deny", OptionID: " reject_once "},
+			wantOutcome: "selected",
+			wantOptID:   "reject_once",
+		},
+		{
+			name:        "allow_trims_whitespace_around_option_id",
+			resp:        bridgeproto.PermissionResponseBody{RequestID: "r6", Behavior: "allow", OptionID: " reject_once "},
+			wantOutcome: "selected",
+			wantOptID:   "reject_once",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var out, acpOut bytes.Buffer
@@ -440,5 +452,43 @@ func TestHandlePermissionResponseDenyIgnoresNonRejectOptionID(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestMatchAnswerOptionTrimsAndSkipsEmptyID(t *testing.T) {
+	opts := []acpPermOpt{
+		{OptionID: "  opt-ws  ", Name: "Custom", Kind: "allow_once"},
+		{OptionID: "", Name: "EmptyID", Kind: "reject_once"},
+		{OptionID: "allow_always", Name: "Always", Kind: "allow_always"},
+	}
+	if got := matchAnswerOption(opts, json.RawMessage(`{"answers":{"q":"opt-ws"}}`)); got != "opt-ws" {
+		t.Fatalf("matchAnswerOption 含首尾空白 optionId 应匹配并返回规整 ID，got=%q want=%q", got, "opt-ws")
+	}
+	if got := matchAnswerOption(opts, json.RawMessage(`{"answers":{"q":"EmptyID"}}`)); got != "" {
+		t.Fatalf("matchAnswerOption 必须跳过空 optionId 选项，got=%q want empty", got)
+	}
+	if got := matchAnswerOption(opts, json.RawMessage(`{"answers":{"q":"Custom"}}`)); got != "opt-ws" {
+		t.Fatalf("matchAnswerOption 按 Name 命中时也应返回规整 ID，got=%q want=%q", got, "opt-ws")
+	}
+
+	var out, acpOut bytes.Buffer
+	b := newTestBridge(&out, &acpOut)
+	b.prompts.Register("r-ans-ws", nil, pendingPrompt{
+		rpcID:   json.RawMessage("100"),
+		kind:    "permission",
+		options: opts,
+	})
+	b.handlePermissionResponse(bridgeproto.PermissionResponseBody{
+		RequestID:    "r-ans-ws",
+		Behavior:     "allow",
+		UpdatedInput: json.RawMessage(`{"answers":{"q":"opt-ws"}}`),
+	})
+	replies := decodeLines(t, &acpOut)
+	if len(replies) != 1 {
+		t.Fatalf("got %d ACP replies, want 1", len(replies))
+	}
+	outcome := replies[0]["result"].(map[string]any)["outcome"].(map[string]any)
+	if outcome["optionId"] != "opt-ws" {
+		t.Fatalf("handlePermissionResponse 答案命中含空白 optionId 应回传规整 ID，got=%v want=opt-ws", outcome["optionId"])
 	}
 }

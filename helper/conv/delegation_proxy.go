@@ -102,23 +102,51 @@ func (e *proxyApprovalEntry) matchesAllowAlwaysAnswer(answers map[string]string)
 	return false
 }
 
-func (e *proxyApprovalEntry) hasAllowedOptionMatch(answers map[string]string) bool {
+type answerOptionMatch struct {
+	kind     bridgeproto.PermissionOptionKind
+	matched  bool
+	conflict bool
+	emptyID  bool
+}
+
+func (e *proxyApprovalEntry) matchAnswerOption(answers map[string]string) answerOptionMatch {
 	if e == nil || e.prompt == nil || len(e.prompt.Options) == 0 || len(answers) != 1 {
-		return false
+		return answerOptionMatch{}
 	}
 	var ans string
 	for _, v := range answers {
 		ans = strings.TrimSpace(v)
 	}
 	if ans == "" {
-		return false
+		return answerOptionMatch{}
 	}
+	var res answerOptionMatch
 	for _, o := range e.prompt.Options {
-		if optionMatchesAnswer(o, ans) {
-			return true
+		if !optionMatchesAnswer(o, ans) {
+			continue
 		}
+		id := strings.TrimSpace(o.OptionID)
+		if id == "" {
+			res.emptyID = true
+			continue
+		}
+		kind, ok := e.prompt.OptionKindByID(id)
+		if !ok || e.allowAlwaysIDs[id] || kind == bridgeproto.PermissionAllowAlways {
+			res.conflict = true
+			continue
+		}
+		if res.matched && res.kind != kind {
+			res.conflict = true
+			continue
+		}
+		res.matched = true
+		res.kind = kind
 	}
-	return false
+	if res.emptyID && res.matched {
+		// 同一答案同时命中空 OptionID 选项与有效选项时按冲突处理，避免意图歧义。
+		res.conflict = true
+	}
+	return res
 }
 
 func clonePromptForProxy(src *prompt.Prompt, proxyReqID, taskID, harness, session, title string, round int) *prompt.Prompt {
@@ -529,9 +557,22 @@ func (m *Manager) tryAnswerProxyPrompt(parentConv *Conversation, requestID strin
 			if entry.matchesAllowAlwaysAnswer(reply.Answers) {
 				return true, locales.Err("errDelegatedElevationDenied")
 			}
-			if !entry.hasAllowedOptionMatch(reply.Answers) && entry.pickSafeAllowOnceID() == "" {
+		}
+	}
+	if reply.Kind == prompt.ReplyAnswer {
+		match := entry.matchAnswerOption(reply.Answers)
+		if match.conflict || match.emptyID {
+			if len(entry.allowAlwaysOpts) > 0 {
 				return true, locales.Err("errDelegatedElevationDenied")
 			}
+			return true, fmt.Errorf("delegated answer does not match a unique allowed permission option")
+		}
+		if match.matched {
+			if bridgeproto.IsRejectOptionKind(match.kind) {
+				isReject = true
+			}
+		} else if len(entry.allowAlwaysOpts) > 0 && entry.pickSafeAllowOnceID() == "" {
+			return true, locales.Err("errDelegatedElevationDenied")
 		}
 	}
 	var denialSeq uint64

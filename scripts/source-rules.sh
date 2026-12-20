@@ -34,11 +34,11 @@ files() { git ls-files --cached --others --exclude-standard -- "$@"; }
 
 # 单元测试的临时目录统一由 TestDirs.kt（TestDir Rule 或 withTestDir）建和删，保证收尾前先结束用着目录的进程。
 ban_api '单元测试别直接调 createTempDirectory，改用 TestDirs.kt 的 TestDir Rule 或 withTestDir' \
-  'createTempDirectory' app/src/test ':!app/src/test/kotlin/com/dzshzx/zeta/core/TestDirs.kt'
+  'createTempDirectory' app/src/test app/src/androidTest ':!app/src/test/kotlin/com/dzshzx/zeta/core/TestDirs.kt'
 
 # Android 上 Process.waitFor(超时) 每 100 ms 才看一次进程结束没有。
 ban_code 'Android 上别用 Process.waitFor(超时)（每 100 ms 轮询），改用 Process.exitsWithin（core/ProcessWait.kt）' \
-  '\.waitFor\([^)]*,' app/src/main devicetest/src
+  '\.waitFor\([^)]*,' app/src/main app/src/androidTest devicetest/src
 
 # 正式版和测试版装在同一台手机上，按包名分开的东西（组件名、数据目录、远程主机上的缓存与配置目录）从运行中的包推出来。
 ban_code '包名和按包分开的目录别写死，从 AppVariant 取（packageName、linuxName 等）' \
@@ -47,7 +47,7 @@ ban_code '包名和按包分开的目录别写死，从 AppVariant 取（package
 
 # 设备测试等事件不等秒数；kit/Device.kt 的 waitFor 自己按间隔轮询，是唯一可以 sleep 的地方。
 ban_code '设备测试别写 Thread.sleep、SystemClock.sleep，改用 waitUntil 或 within 等事件（kit/Device.kt）' \
-  '(Thread|SystemClock)\.sleep\(' devicetest/src \
+  '(Thread|SystemClock)\.sleep\(' app/src/androidTest devicetest/src \
   ':!devicetest/src/main/kotlin/com/dzshzx/zeta/devicetest/kit/Device.kt'
 
 # 设备测试的类：一个文件一个测试类，类名以 Test 结尾（tools/acceptance 按类名挑项），都挂 ZetaRule（干净状态与失败现场）。
@@ -126,7 +126,7 @@ ban_api '运行时禁止使用已废弃的 NormalizeHarness 或 HarnessClaude，
 # 3. 禁绝在测试代码中使用 ~/.claude/ 或 .claude/ 路径（仅迁移包、历史只读用量回归测试与历史只读夹具例外）。
 ban_code '测试代码禁止使用 .claude/ 路径，请改用 Antigravity / Codex 原生目录或 fake-agy 夹具' \
   '(^|[^[:alnum:]_])\.claude/' \
-  app/src/test devicetest/src tools 'helper/*_test.go' 'hub/*_test.go' 'windows/*_test.go' 'client/*_test.go' \
+  app/src/test app/src/androidTest devicetest/src tools 'helper/*_test.go' 'hub/*_test.go' 'windows/*_test.go' 'client/*_test.go' \
   ':!helper/internal/migratev2/*' \
   ':!helper/usagestats/*_test.go' \
   ':!hub/settings/legacy_migrate_test.go' \
@@ -137,6 +137,6 @@ ban_code '测试代码禁止使用 .claude/ 路径，请改用 Antigravity / Cod
 # 4. 禁绝 Kotlin 测试里未登记的 @Ignore / Assume.* / AssumptionViolatedException（缺失环境须显式失败而非静默跳过）。
 ban_api 'Kotlin 测试禁止未登记的 @Ignore / Assume.* / AssumptionViolatedException，缺失前置条件应直接失败' \
   '(@Ignore([^[:alnum:]_]|$)|(^|[^[:alnum:]_])Assume\.[[:alnum:]_]+|org\.junit\.Assume([^[:alnum:]_]|$)|AssumptionViolatedException)' \
-  app/src/test devicetest/src
+  app/src/test app/src/androidTest devicetest/src
 
 exit "$fail"

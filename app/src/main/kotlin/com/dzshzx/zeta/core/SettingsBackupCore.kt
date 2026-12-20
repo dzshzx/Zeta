@@ -91,6 +91,8 @@ object SettingsBackupCore {
     const val MAX_BYTES = 256 * 1024
 
     private const val MAX_PINNED = 1000
+    internal const val MAX_ARCHIVED_ITEMS = 200
+    internal const val MAX_BACKUP_ARRAY_ITEMS = 500
     private val ModelPattern = Regex("[A-Za-z0-9][A-Za-z0-9._:/@\\[\\]-]{0,127}")
 
     /** 存储里有、但不导出的键：都和这台手机绑在一起，搬到别处没有意义或者会出错。 */
@@ -304,6 +306,9 @@ object SettingsBackupCore {
 
     /** 导入第一步：解析 JSON、核对格式和版本，逐项校验；坏的项、本机特有键、不认识的键记入 skipped。 */
     fun parse(text: String): ParsedBackup {
+        if (text.length > MAX_BYTES || text.toByteArray(Charsets.UTF_8).size > MAX_BYTES) {
+            return ParsedBackup.Invalid(Strings.settingsBackupTooLarge())
+        }
         val root =
             runCatching { Json.parseToJsonElement(text) }.getOrNull() as? JsonObject
                 ?: return ParsedBackup.Invalid(Strings.settingsBackupInvalidJson())
@@ -497,11 +502,17 @@ object SettingsBackupCore {
 
     private fun tasks(v: JsonElement): Checked {
         val array = v as? JsonArray ?: return Checked.Bad(Strings.settingsBackupBadList())
+        if (array.size > MAX_BACKUP_ARRAY_ITEMS) {
+            return Checked.Bad(Strings.settingsBackupMaxItems(MAX_BACKUP_ARRAY_ITEMS))
+        }
         val active = ArrayList<ScheduledTask>()
         val archived = ArrayList<ArchivedScheduledTask>()
         for ((index, element) in array.withIndex()) {
             if (isPhoneLocal(element)) continue
             if (isArchivedJson(element)) {
+                if (archived.size >= MAX_ARCHIVED_ITEMS) {
+                    return Checked.Bad(Strings.settingsBackupMaxItems(MAX_ARCHIVED_ITEMS))
+                }
                 val item =
                     archivedTaskOf(element)
                         ?: return Checked.Bad(Strings.settingsBackupTaskMissing(index + 1))
@@ -556,11 +567,17 @@ object SettingsBackupCore {
 
     private fun rules(v: JsonElement): Checked {
         val array = v as? JsonArray ?: return Checked.Bad(Strings.settingsBackupBadList())
+        if (array.size > MAX_BACKUP_ARRAY_ITEMS) {
+            return Checked.Bad(Strings.settingsBackupMaxEntries(MAX_BACKUP_ARRAY_ITEMS))
+        }
         val active = ArrayList<NotifyRule>()
         val archived = ArrayList<ArchivedNotifyRule>()
         for ((index, element) in array.withIndex()) {
             if (isPhoneLocal(element)) continue
             if (isArchivedJson(element)) {
+                if (archived.size >= MAX_ARCHIVED_ITEMS) {
+                    return Checked.Bad(Strings.settingsBackupMaxEntries(MAX_ARCHIVED_ITEMS))
+                }
                 val item =
                     archivedRuleOf(element)
                         ?: return Checked.Bad(Strings.settingsBackupRuleMissing(index + 1))

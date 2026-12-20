@@ -597,4 +597,146 @@ class SettingsBackupCoreTest {
         assertEquals(false, firstObj["enabled"]!!.jsonPrimitive.boolean)
         assertEquals(true, firstObj["archived"]!!.jsonPrimitive.boolean)
     }
+
+    @Test
+    fun parseRejectsOversizedPayloadInUtf8Bytes() {
+        val asciiTooLarge = "a".repeat(SettingsBackupCore.MAX_BYTES + 1)
+        val asciiResult = SettingsBackupCore.parse(asciiTooLarge) as ParsedBackup.Invalid
+        assertEquals(Strings.settingsBackupTooLarge(), asciiResult.reason)
+
+        // 字符数小于 MAX_BYTES，但 UTF-8 字节数超过上限
+        val chinesePadding = "中".repeat(SettingsBackupCore.MAX_BYTES / 3 + 1)
+        assertTrue(chinesePadding.length <= SettingsBackupCore.MAX_BYTES)
+        val utf8TooLarge =
+            """{"format":"zeta-settings","version":2,"app":"$chinesePadding","settings":{}}"""
+        assertTrue(utf8TooLarge.length <= SettingsBackupCore.MAX_BYTES)
+        assertTrue(utf8TooLarge.toByteArray(Charsets.UTF_8).size > SettingsBackupCore.MAX_BYTES)
+        val utf8Result = SettingsBackupCore.parse(utf8TooLarge) as ParsedBackup.Invalid
+        assertEquals(Strings.settingsBackupTooLarge(), utf8Result.reason)
+    }
+
+    @Test
+    fun tasksAndRulesEnforceArchivedAndTotalArrayBoundsAndAllowMaxQuotaRoundTrip() {
+        fun archivedTask(i: Int) =
+            """{"name":"归档$i","prompt":"p","rule":{"kind":"daily","time":"09:00"},"backend":"r-1","harness":"claude","archived":true,"enabled":false}"""
+        fun archivedRule(i: Int) =
+            """{"name":"归档$i","package":"com.a","prompt":"p","backend":"r-1","harness":"claude","archived":true,"enabled":false}"""
+        fun phoneLocalTask(i: Int) =
+            """{"name":"本地$i","prompt":"p","rule":{"kind":"daily","time":"09:00"}}"""
+        fun phoneLocalRule(i: Int) = """{"name":"本地$i","package":"com.a","prompt":"p"}"""
+
+        // 归档条目超上限被拒
+        val tooManyArchTasks =
+            (1..(SettingsBackupCore.MAX_ARCHIVED_ITEMS + 1)).joinToString(
+                ",",
+                transform = ::archivedTask,
+            )
+        val overArchTasks =
+            SettingsBackupCore.parse(
+                """{"format":"zeta-settings","version":2,"settings":{"scheduledTasks":[$tooManyArchTasks]}}""",
+            ) as ParsedBackup.Valid
+        assertEquals(
+            listOf(
+                BackupSkip(
+                    Schedules.KEY,
+                    Strings.settingsBackupMaxItems(SettingsBackupCore.MAX_ARCHIVED_ITEMS),
+                ),
+            ),
+            overArchTasks.skipped,
+        )
+
+        val tooManyArchRules =
+            (1..(SettingsBackupCore.MAX_ARCHIVED_ITEMS + 1)).joinToString(
+                ",",
+                transform = ::archivedRule,
+            )
+        val overArchRules =
+            SettingsBackupCore.parse(
+                """{"format":"zeta-settings","version":2,"settings":{"notifyRules":[$tooManyArchRules]}}""",
+            ) as ParsedBackup.Valid
+        assertEquals(
+            listOf(
+                BackupSkip(
+                    NotifyRules.KEY,
+                    Strings.settingsBackupMaxEntries(SettingsBackupCore.MAX_ARCHIVED_ITEMS),
+                ),
+            ),
+            overArchRules.skipped,
+        )
+
+        // 海量 isPhoneLocal 条目致总数组超上限被拒
+        val tooManyLocalTasks =
+            (1..(SettingsBackupCore.MAX_BACKUP_ARRAY_ITEMS + 1)).joinToString(
+                ",",
+                transform = ::phoneLocalTask,
+            )
+        val overLocalTasks =
+            SettingsBackupCore.parse(
+                """{"format":"zeta-settings","version":2,"settings":{"scheduledTasks":[$tooManyLocalTasks]}}""",
+            ) as ParsedBackup.Valid
+        assertEquals(
+            listOf(
+                BackupSkip(
+                    Schedules.KEY,
+                    Strings.settingsBackupMaxItems(SettingsBackupCore.MAX_BACKUP_ARRAY_ITEMS),
+                ),
+            ),
+            overLocalTasks.skipped,
+        )
+
+        val tooManyLocalRules =
+            (1..(SettingsBackupCore.MAX_BACKUP_ARRAY_ITEMS + 1)).joinToString(
+                ",",
+                transform = ::phoneLocalRule,
+            )
+        val overLocalRules =
+            SettingsBackupCore.parse(
+                """{"format":"zeta-settings","version":2,"settings":{"notifyRules":[$tooManyLocalRules]}}""",
+            ) as ParsedBackup.Valid
+        assertEquals(
+            listOf(
+                BackupSkip(
+                    NotifyRules.KEY,
+                    Strings.settingsBackupMaxEntries(SettingsBackupCore.MAX_BACKUP_ARRAY_ITEMS),
+                ),
+            ),
+            overLocalRules.skipped,
+        )
+
+        // 满额活跃项 + 满额归档项仍可正常往返导入
+        val activeTasks =
+            (1..Schedules.MAX_TASKS).joinToString(",") { i ->
+                """{"name":"活跃$i","prompt":"p","rule":{"kind":"daily","time":"08:00"},"backend":"r-1","harness":"agy","enabled":true,"permissionMode":"auto"}"""
+            }
+        val maxArchTasks =
+            (1..SettingsBackupCore.MAX_ARCHIVED_ITEMS).joinToString(",", transform = ::archivedTask)
+        val activeRules =
+            (1..NotifyRules.MAX_RULES).joinToString(",") { i ->
+                """{"name":"活跃$i","package":"com.a","prompt":"p","backend":"r-1","harness":"codex","enabled":true,"permissionMode":"default"}"""
+            }
+        val maxArchRules =
+            (1..SettingsBackupCore.MAX_ARCHIVED_ITEMS).joinToString(",", transform = ::archivedRule)
+        val fullBackup =
+            """{"format":"zeta-settings","version":2,"settings":{"scheduledTasks":[$activeTasks,$maxArchTasks],"notifyRules":[$activeRules,$maxArchRules]}}"""
+        assertTrue(fullBackup.toByteArray(Charsets.UTF_8).size <= SettingsBackupCore.MAX_BYTES)
+        val parsed = SettingsBackupCore.parse(fullBackup) as ParsedBackup.Valid
+        assertTrue("满额活跃 + 满额归档不应跳过：${parsed.skipped}", parsed.skipped.isEmpty())
+        val writes =
+            SettingsBackupCore.writes(
+                parsed,
+                SettingsBackupCore.plan(parsed, emptyMap<String, Any?>()),
+            )
+        val rawTasks = writes[Schedules.KEY] as String
+        assertEquals(Schedules.MAX_TASKS, Schedules.decode(rawTasks).size)
+        assertEquals(
+            SettingsBackupCore.MAX_ARCHIVED_ITEMS,
+            Schedules.decodeArchivedTasks(rawTasks).size,
+        )
+        val rawRules = writes[NotifyRules.KEY] as String
+        assertEquals(NotifyRules.MAX_RULES, NotifyRules.decode(rawRules).size)
+        assertEquals(
+            SettingsBackupCore.MAX_ARCHIVED_ITEMS,
+            NotifyRules.decodeArchivedRules(rawRules).size,
+        )
+    }
 }

@@ -267,15 +267,15 @@ func (b *bridge) handlePermissionResponse(resp bridgeproto.PermissionResponseBod
 		return
 	}
 	if resp.Behavior == "deny" {
-		if resp.OptionID != "" && isRejectACPOption(pp.options, resp.OptionID) {
-			b.replyPermissionWithOptionID(pp, resp.OptionID, "", nil, resp.Message)
+		if optID := strings.TrimSpace(resp.OptionID); optID != "" && isRejectACPOption(pp.options, optID) {
+			b.replyPermissionWithOptionID(pp, optID, "", nil, resp.Message)
 			return
 		}
 		b.replyPermissionDeny(pp, resp.Interrupt, resp.Message)
 		return
 	}
-	if resp.OptionID != "" {
-		b.replyPermissionWithOptionID(pp, resp.OptionID, resp.SetMode, resp.UpdatedInput, resp.Message)
+	if optID := strings.TrimSpace(resp.OptionID); optID != "" {
+		b.replyPermissionWithOptionID(pp, optID, resp.SetMode, resp.UpdatedInput, resp.Message)
 		return
 	}
 	if resp.Behavior == "allow" {
@@ -365,8 +365,12 @@ func matchAnswerOption(opts []acpPermOpt, updatedInput json.RawMessage) string {
 		return ""
 	}
 	for _, o := range opts {
-		if strings.EqualFold(o.OptionID, ans) || strings.EqualFold(strings.TrimSpace(o.Name), ans) {
-			return o.OptionID
+		id := strings.TrimSpace(o.OptionID)
+		if id == "" {
+			continue
+		}
+		if strings.EqualFold(id, ans) || strings.EqualFold(strings.TrimSpace(o.Name), ans) {
+			return id
 		}
 	}
 	return ""

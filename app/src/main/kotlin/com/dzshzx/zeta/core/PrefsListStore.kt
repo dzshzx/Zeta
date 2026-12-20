@@ -113,7 +113,7 @@ open class PrefsListStore<T>(
         }
     }
 
-    private fun publish(list: List<T>, version: Long) {
+    protected open fun publish(list: List<T>, version: Long) {
         publishIfCurrent(version) { observed = cache ?: list }
     }
 }
@@ -155,15 +155,11 @@ open class ArchivedPrefsListStore<T, A>(
         val archivedBefore = archivedCache.orEmpty()
         val archivedChanged = archivedAfter != archivedBefore
         if (!activeChanged && !archivedChanged) return null
+        val nextActive = if (activeChanged) after else cache ?: before
         if (activeChanged) cache = after
         if (archivedChanged) archivedCache = archivedAfter
-        val version = ++cacheVersion
-        if (activeChanged) {
-            publishBoth(after, archivedCache.orEmpty(), version)
-        } else {
-            publishArchived(archivedAfter, version)
-        }
-        return ReplaceResult(if (activeChanged) after else before, activeChanged = activeChanged)
+        publishBoth(nextActive, archivedCache.orEmpty(), ++cacheVersion)
+        return ReplaceResult(nextActive, activeChanged = activeChanged)
     }
 
     final override fun encodeForDisk(list: List<T>): String =
@@ -190,12 +186,12 @@ open class ArchivedPrefsListStore<T, A>(
             if (after.size == before.size) return false
             archivedCache = after
             writeDiskLocked(context, active)
-            publishArchived(after, ++cacheVersion)
+            publishBoth(active, after, ++cacheVersion)
             true
         }
 
-    private fun publishArchived(archived: List<A>, version: Long) {
-        publishIfCurrent(version) { archivedObserved = archivedCache ?: archived }
+    final override fun publish(list: List<T>, version: Long) {
+        publishBoth(list, archivedCache.orEmpty(), version)
     }
 
     private fun publishBoth(active: List<T>, archived: List<A>, version: Long) {

@@ -4,6 +4,7 @@ package filelock
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -69,20 +70,84 @@ func ResolveWritePath(path string) (string, error) {
 	return real, nil
 }
 
+func absWithoutClean(p string) (string, error) {
+	if filepath.IsAbs(p) {
+		return p, nil
+	}
+	if vol := filepath.VolumeName(p); vol != "" {
+		// Windows 盘符相对路径（如 C:a\link\..\app.lock）：仅对盘符本身取 Abs，避免 Clean 折叠后续 ..。
+		base, err := filepath.Abs(vol)
+		if err != nil {
+			return "", err
+		}
+		rest := p[len(vol):]
+		if rest == "" {
+			return base, nil
+		}
+		if isPathSep(rune(rest[0])) || strings.HasSuffix(base, string(filepath.Separator)) || (runtime.GOOS == "windows" && strings.HasSuffix(base, "/")) {
+			return base + rest, nil
+		}
+		return base + string(filepath.Separator) + rest, nil
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	if runtime.GOOS == "windows" && len(p) > 0 && isPathSep(rune(p[0])) {
+		return filepath.VolumeName(wd) + p, nil
+	}
+	if strings.HasSuffix(wd, string(filepath.Separator)) || (runtime.GOOS == "windows" && strings.HasSuffix(wd, "/")) {
+		return wd + p, nil
+	}
+	return wd + string(filepath.Separator) + p, nil
+}
+
+func lastPathSepIndex(s string) int {
+	if runtime.GOOS == "windows" {
+		return strings.LastIndexAny(s, `/\`)
+	}
+	return strings.LastIndexByte(s, '/')
+}
+
+func splitLockParentBase(abs string) (parent, base string) {
+	vol := filepath.VolumeName(abs)
+	rest := abs[len(vol):]
+	// 去除尾部多余路径分隔符，保留根路径分隔符。
+	for len(rest) > 1 && isPathSep(rune(rest[len(rest)-1])) {
+		rest = rest[:len(rest)-1]
+	}
+	if rest == "" || (len(rest) == 1 && isPathSep(rune(rest[0]))) {
+		return vol + rest, ""
+	}
+	idx := lastPathSepIndex(rest)
+	if idx < 0 {
+		return vol, rest
+	}
+	if idx == 0 {
+		return vol + rest[:1], rest[1:]
+	}
+	parentPart := rest[:idx]
+	for len(parentPart) > 1 && isPathSep(rune(parentPart[len(parentPart)-1])) {
+		parentPart = parentPart[:len(parentPart)-1]
+	}
+	return vol + parentPart, rest[idx+1:]
+}
+
 func prepareLockTarget(lockPath string) (string, error) {
 	if lockPath == "" {
 		return "", os.ErrInvalid
 	}
-	abs, err := filepath.Abs(lockPath)
+	// 直接拼接 cwd 而非调用 filepath.Abs，防止 filepath.Clean 在解引父目录符号链接之前折叠 ..。
+	abs, err := absWithoutClean(lockPath)
 	if err != nil {
 		return "", err
 	}
-	// 先解析父目录中的符号链接（如 macOS /var -> /private/var 或软链数据目录），
-	// 保留最终锁文件名交由 openLockFile（Unix 携带 O_NOFOLLOW）打开，拒绝符号链接锁文件。
-	parent, base := filepath.Dir(abs), filepath.Base(abs)
-	if base == "." || base == ".." || base == string(filepath.Separator) || (runtime.GOOS == "windows" && base == `\`) {
-		return ResolveWritePath(abs)
+	parent, base := splitLockParentBase(abs)
+	if base == "" || base == "." || base == ".." {
+		return "", fmt.Errorf("%w: lock path %q must name a file, not a directory", os.ErrInvalid, lockPath)
 	}
+	// 先将未经词法折叠的父目录交给 ResolveWritePath 逐段解引符号链接后再处理 ..，
+	// 保留最终锁文件名交由 openLockFile（Unix 携带 O_NOFOLLOW）打开，拒绝符号链接锁文件。
 	realDir, err := ResolveWritePath(parent)
 	if err != nil {
 		return "", err
