@@ -1435,4 +1435,243 @@ class ZetaHubClientTest {
                 }
         }
     }
+
+    @Test
+    fun concurrentProtocolMismatchRaceNotifiesOnceWithoutDeadlockOrRespawn() {
+        val spawns = File(tempDir, "concurrent-mismatch.spawns")
+        val holdLog = File(tempDir, "concurrent-mismatch.holds")
+        val termFlag = File(tempDir, "concurrent-mismatch.term")
+        val sleepPidFile = File(tempDir, "concurrent-mismatch.sleep.pid")
+        val script =
+            File(tempDir, "concurrent-mismatch.sh").apply {
+                writeText(
+                    """
+                    #!/bin/sh
+                    trap 'echo term >> "${termFlag.path}"' TERM
+                    echo $$ >> "${spawns.path}"
+                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
+                    while IFS= read -r line; do
+                      id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
+                      case "${'$'}line" in
+                        *'"method":"init"'*)
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
+                        *'"call":"hold"'*)
+                          echo "${'$'}id" >> "${holdLog.path}" ;;
+                        *'"call":"boom"'*)
+                          echo '{"type":"reply","id":'${'$'}id',"code":"protocol_mismatch","error":"protocol_mismatch: concurrent race"}'
+                          sleep 30 </dev/null >/dev/null 2>&1 &
+                          sp=$!
+                          echo "${'$'}sp" > "${sleepPidFile.path}"
+                          while kill -0 "${'$'}sp" 2>/dev/null; do
+                            wait "${'$'}sp" 2>/dev/null
+                          done ;;
+                      esac
+                    done
+                    """
+                        .trimIndent() + "\n",
+                )
+                setExecutable(true)
+            }
+
+        try {
+            val failed = LinkedBlockingQueue<Triple<HubExit, Int, String>>()
+            val client = newClient { script }
+            client.addObserver(
+                object : ZetaHubClient.ChildObserver {
+                    override fun onStartFailed(exit: HubExit, failures: Int) {
+                        failed.add(Triple(exit, failures, Thread.currentThread().name))
+                    }
+                },
+            )
+            val initialPid = client.start()
+            assertTrue(initialPid > 0L)
+
+            val errors = CopyOnWriteArrayList<Pair<String, Throwable>>()
+            val earlyStartPids = CopyOnWriteArrayList<Long>()
+            val workers = mutableListOf<Thread>()
+            val inflightDone = CountDownLatch(4)
+
+            repeat(2) { idx ->
+                workers +=
+                    Thread {
+                        try {
+                            client.call("hold")
+                            errors += "hold-sync-$idx" to AssertionError("expected mismatch")
+                        } catch (e: Throwable) {
+                            errors += "hold-sync-$idx" to e
+                        } finally {
+                            inflightDone.countDown()
+                        }
+                    }
+                        .apply { start() }
+                workers +=
+                    Thread {
+                        try {
+                            client.callAsync("hold").get(15, TimeUnit.SECONDS)
+                            errors += "hold-async-$idx" to AssertionError("expected mismatch")
+                        } catch (e: Throwable) {
+                            errors += "hold-async-$idx" to (e.cause ?: e)
+                        } finally {
+                            inflightDone.countDown()
+                        }
+                    }
+                        .apply { start() }
+            }
+
+            assertTrue(
+                "应有 4 个在途请求到达子进程",
+                waitUntil(5) { holdLog.isFile && holdLog.readLines().size == 4 },
+            )
+
+            val raceGate = CountDownLatch(1)
+            val raceDone = CountDownLatch(7)
+            workers +=
+                Thread {
+                    raceGate.await(5, TimeUnit.SECONDS)
+                    try {
+                        client.call("boom")
+                        errors += "boom" to AssertionError("expected mismatch")
+                    } catch (e: Throwable) {
+                        errors += "boom" to e
+                    } finally {
+                        raceDone.countDown()
+                    }
+                }
+                    .apply { start() }
+
+            repeat(2) { idx ->
+                workers +=
+                    Thread {
+                        raceGate.await(5, TimeUnit.SECONDS)
+                        try {
+                            earlyStartPids += client.start()
+                        } catch (e: Throwable) {
+                            errors += "start-$idx" to e
+                        } finally {
+                            raceDone.countDown()
+                        }
+                    }
+                        .apply { start() }
+                workers +=
+                    Thread {
+                        raceGate.await(5, TimeUnit.SECONDS)
+                        try {
+                            client.call("ping")
+                            errors += "ping-sync-$idx" to AssertionError("expected mismatch")
+                        } catch (e: Throwable) {
+                            errors += "ping-sync-$idx" to e
+                        } finally {
+                            raceDone.countDown()
+                        }
+                    }
+                        .apply { start() }
+                workers +=
+                    Thread {
+                        raceGate.await(5, TimeUnit.SECONDS)
+                        try {
+                            client.callAsync("ping").get(15, TimeUnit.SECONDS)
+                            errors += "ping-async-$idx" to AssertionError("expected mismatch")
+                        } catch (e: Throwable) {
+                            errors += "ping-async-$idx" to (e.cause ?: e)
+                        } finally {
+                            raceDone.countDown()
+                        }
+                    }
+                        .apply { start() }
+            }
+
+            raceGate.countDown()
+            assertTrue("应触发清理窗口 SIGTERM", waitUntil(5) { termFlag.isFile })
+
+            val windowErrors = CopyOnWriteArrayList<Pair<String, Throwable>>()
+            val windowDone = CountDownLatch(3)
+            workers +=
+                Thread {
+                    try {
+                        client.start()
+                        windowErrors += "window-start" to AssertionError("expected mismatch")
+                    } catch (e: Throwable) {
+                        windowErrors += "window-start" to e
+                    } finally {
+                        windowDone.countDown()
+                    }
+                }
+                    .apply { start() }
+            workers +=
+                Thread {
+                    try {
+                        client.call("ping")
+                        windowErrors += "window-call" to AssertionError("expected mismatch")
+                    } catch (e: Throwable) {
+                        windowErrors += "window-call" to e
+                    } finally {
+                        windowDone.countDown()
+                    }
+                }
+                    .apply { start() }
+            workers +=
+                Thread {
+                    try {
+                        client.callAsync("ping").get(5, TimeUnit.SECONDS)
+                        windowErrors += "window-async" to AssertionError("expected mismatch")
+                    } catch (e: Throwable) {
+                        windowErrors += "window-async" to (e.cause ?: e)
+                    } finally {
+                        windowDone.countDown()
+                    }
+                }
+                    .apply { start() }
+
+            assertTrue("清理窗口内并发请求应立即以 mismatch 返回", windowDone.await(5, TimeUnit.SECONDS))
+            assertTrue("所有在途请求均应在超时前以 mismatch 失败", inflightDone.await(15, TimeUnit.SECONDS))
+            assertTrue("所有并发交错请求均应完成无死锁", raceDone.await(15, TimeUnit.SECONDS))
+            workers.forEach { it.join(5_000L) }
+
+            assertTrue(
+                "应答到达前并发 start 只允许复用原进程 pid=$initialPid（实际：$earlyStartPids）",
+                earlyStartPids.all { it == initialPid },
+            )
+            assertEquals(
+                "全部 11 个并发调用应由复用原 PID 或 mismatch 收尾",
+                11,
+                errors.size + earlyStartPids.size,
+            )
+            (errors + windowErrors).forEach { (tag, err) ->
+                val hubErr = err as? HubException
+                assertNotNull("$tag 应抛出 HubException（实际：$err）", hubErr)
+                assertTrue("$tag 应标记为 protocol_mismatch", hubErr!!.isProtocolMismatch)
+                assertEquals(ZetaHubProtocol.CODE_PROTOCOL_MISMATCH, hubErr.code)
+            }
+            assertEquals("清理窗口内 3 个并发调用必须全部抛出 mismatch", 3, windowErrors.size)
+
+            val (exit, failures, threadName) =
+                checkNotNull(failed.poll(5, TimeUnit.SECONDS)) { "应通知一次 onStartFailed" }
+            assertEquals(1, failures)
+            assertTrue(exit.reason.contains(ZetaHubProtocol.CODE_PROTOCOL_MISMATCH))
+            assertFalse("观察者不得在 zeta-hub-read 线程回调（实际：$threadName）", threadName == "zeta-hub-read")
+            assertNull("只通知一次 onStartFailed", failed.poll(150, TimeUnit.MILLISECONDS))
+
+            val expectedMessage = Strings.hubStartFailed(1, "protocol_mismatch: concurrent race")
+            val afterStart = runCatching { client.start() }.exceptionOrNull() as? HubException
+            val afterCall = runCatching { client.call("ping") }.exceptionOrNull() as? HubException
+            val afterAsync =
+                runCatching { client.callAsync("ping").get(5, TimeUnit.SECONDS) }
+                    .exceptionOrNull()
+                    ?.cause as? HubException
+            assertEquals(expectedMessage, afterStart?.message)
+            assertEquals(expectedMessage, afterCall?.message)
+            assertEquals(expectedMessage, afterAsync?.message)
+            assertEquals("全程不得再次拉起子进程", 1, spawns.readLines().size)
+            assertTrue("绝不触发 exitApp", appExits.isEmpty())
+        } finally {
+            sleepPidFile
+                .takeIf { it.isFile }
+                ?.readText()
+                ?.trim()
+                ?.toLongOrNull()
+                ?.let { pid ->
+                    ProcessHandle.of(pid).ifPresent { it.destroyForcibly() }
+                }
+        }
+    }
 }

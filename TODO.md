@@ -57,7 +57,6 @@
 ### 安全、配置与远端连接
 
 - [ ] **两端添加远程主机统一改为先确认指纹再认证的两步 TOFU。**（起点 `hub/mobile/devices.go`）
-- [ ] **将 `ZetaHubClient` 与内部 `Child` 分散的 `protocol_mismatch` 终态字段与多处守卫分支收口为单一终态转换入口。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/core/hub/ZetaHubClient.kt`）
 
 ### CI、测试与文档
 
