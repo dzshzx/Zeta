@@ -233,10 +233,9 @@ class ChatCoreImagesTest : ComposeUiTest() {
         val images = compose.onAllNodesWithContentDescription(Strings.chatImage())
         awaitPicture()
         images.assertCountEquals(1)
-        if (!live) {
-            compose.onNodeWithText(CoreStrings.chatSummaryTools(1)).performClick()
-            images.assertCountEquals(1)
-        }
+        compose.onNodeWithText("校对图片").assertDoesNotExist()
+        compose.onNodeWithText(CoreStrings.chatSummaryTools(1)).performClick()
+        images.assertCountEquals(1)
         compose.onNodeWithText("校对记录").assertDoesNotExist()
         compose.onNodeWithText("校对图片").performClick()
         assertEquals(null, opened)

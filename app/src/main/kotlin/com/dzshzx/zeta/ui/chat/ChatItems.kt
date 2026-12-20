@@ -773,8 +773,9 @@ fun WorkCard(
 }
 
 /**
- * 一组连续的思考与工具调用，不画外框：折叠时只留左对齐的一行摘要，点开是逐步的时间轴（[WorkTimeline]）。 给了 [onOpenSubagent]
- * 时，点启动步骤进入子代理页。带图的启动步骤先展开，进入子代理的链接放在详情里。 [live] 是这一轮还停在这一组（它是对话的最后一项、回合没结束）：没点过时自动展开。
+ * 一组连续的思考与工具调用，不画外框：默认折叠成左对齐的一行摘要，点开是逐步的时间轴（[WorkTimeline]）。 给了 [onOpenSubagent]
+ * 时，点启动步骤进入子代理页。带图的启动步骤先展开，进入子代理的链接放在详情里。 [live]
+ * 是这一轮还停在这一组（它是对话的最后一项、回合没结束）：展开时间轴后正在进行的思考步骤会露出最近几行预览。
  */
 @Composable
 fun WorkGroup(
@@ -785,9 +786,7 @@ fun WorkGroup(
     liveThinking: ((ThinkingStep) -> ThinkingStep)? = null,
     live: Boolean = false,
 ) {
-    // 没点过时跟着进展走：这一轮还在这一组里干活时展开，开始回答就收起。直接在组合里推出来，和回答出现落在同一帧
-    var chosen by rememberSaveable(item.id) { mutableStateOf<Boolean?>(null) }
-    val expanded = chosen ?: live
+    var expanded by rememberSaveable(item.id) { mutableStateOf(false) }
     val folds = rememberWorkFolds(item.id)
     val running = item.steps.lastOrNull { it.running }
     val toolCount = item.steps.count { it is ToolStep }
@@ -812,7 +811,7 @@ fun WorkGroup(
             icon = if (toolCount == 0) ZetaIcons.Lightbulb else workIcon(running),
             running = running,
             expanded = expanded.takeIf { expandable },
-            onToggle = { chosen = !expanded },
+            onToggle = { expanded = !expanded },
         )
         AnimatedVisibility(visible = open, enter = FoldEnter, exit = FoldExit) {
             if (singleFinishedThinking != null && singleFinishedThinking.text.isNotBlank()) {
@@ -829,7 +828,7 @@ fun WorkGroup(
                     folds,
                     onOpenSubagent,
                     liveThinking,
-                    live = live && chosen == null,
+                    live = live,
                 )
             }
         }

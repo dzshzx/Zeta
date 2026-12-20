@@ -309,4 +309,55 @@ class QueueStripAndThinkingPreviewTest : ComposeUiTest() {
             .assertExists()
         compose.onNodeWithText("---").assertDoesNotExist()
     }
+
+    @Test
+    fun liveWorkGroupDefaultsToCollapsedUntilClicked() {
+        compose.setContent {
+            ZetaTheme {
+                Scaffold {
+                    WorkGroup(
+                        item =
+                            WorkItem(
+                                "w-live-collapsed",
+                                listOf(
+                                    ThinkingStep("t1", "思考内容", running = false, seconds = 1),
+                                    ToolStep(
+                                        id = "s1",
+                                        name = "Read",
+                                        input = null,
+                                        status = ToolStatus.Success,
+                                        result = "ok",
+                                        look = ToolLook("file", "读取 output.txt"),
+                                    ),
+                                    ToolStep(
+                                        id = "s2",
+                                        name = "swarm",
+                                        input = null,
+                                        status = ToolStatus.Success,
+                                        result = "ok",
+                                        look = ToolLook("tool", "协同代理 · status"),
+                                    ),
+                                ),
+                            ),
+                        live = true,
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        val summary = "${CoreStrings.chatSummaryThinking(1)} · ${CoreStrings.chatSummaryTools(2)}"
+        compose.onNodeWithText(summary).assertExists()
+        compose.onNodeWithText("读取 output.txt").assertDoesNotExist()
+        compose.onNodeWithText("协同代理 · status").assertDoesNotExist()
+
+        compose.onNodeWithText(summary).performClick()
+        advanceUi(400)
+        compose.onNodeWithText("读取 output.txt").assertExists()
+        compose.onNodeWithText("协同代理 · status").assertExists()
+
+        compose.onNodeWithText(summary).performClick()
+        advanceUi(400)
+        compose.onNodeWithText("读取 output.txt").assertDoesNotExist()
+        compose.onNodeWithText("协同代理 · status").assertDoesNotExist()
+    }
 }
