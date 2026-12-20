@@ -586,4 +586,80 @@ class HubPhoneBridgeTest {
         assertTrue("phone.call 应回送 MCP 应答", replyLatch.await(5, TimeUnit.SECONDS))
         assertEquals(listOf("msg-lazy-42"), session.replies)
     }
+
+    @Test
+    fun keepAliveIsEncodedIntoSetConfigAndInitWire() {
+        var toolsEnabled = true
+        var keepAlive = true
+        val bridge =
+            HubPhoneBridge(
+                phoneToolsEnabled = { toolsEnabled },
+                phoneRegistry = null,
+                main = MainHandler(),
+                resolveConversation = { null },
+                sendMcpReply = { _, _, _ -> },
+                deviceName = { "Xiaomi 17" },
+                deviceId = { "a1b2c3d4e5f6" },
+                phoneKeepAlive = { keepAlive },
+            )
+
+        assertEquals(true, bridge.currentPhoneConfig().keepAlive)
+        assertEquals(true, bridge.buildSetConfigParams().bool("keep_alive"))
+        val initParams =
+            ZetaHubProtocol.encodeInit(
+                    id = 1L,
+                    config =
+                        HubInitConfig(
+                            dir = "/tmp/hub",
+                            device = "Xiaomi 17",
+                            deviceId = "a1b2c3d4e5f6",
+                            phoneConfig = bridge.currentPhoneConfig(),
+                        ),
+                )["params"]!!
+                .jsonObject
+        assertEquals(true, initParams.bool("phone_keep_alive"))
+
+        keepAlive = false
+        assertFalse(bridge.buildSetConfigParams().bool("keep_alive") == true)
+
+        keepAlive = true
+        toolsEnabled = false
+        assertEquals(false, bridge.currentPhoneConfig().keepAlive)
+        assertFalse(bridge.buildSetConfigParams().bool("keep_alive") == true)
+    }
+
+    @Test
+    fun validPhoneCallInvokesOnPhoneCallReceivedCallback() {
+        var callCount = 0
+        val latch = CountDownLatch(1)
+        val bridge =
+            HubPhoneBridge(
+                phoneToolsEnabled = { true },
+                phoneRegistry = RecordingRegistry(bridged = RecordingSession()),
+                main = MainHandler(),
+                resolveConversation = { null },
+                sendMcpReply = { _, _, _ -> latch.countDown() },
+                onPhoneCallReceived = { callCount++ },
+            )
+
+        // 缺少 request_id 的无效事件不应触发续期回调
+        bridge.handleEvent(
+            HubEvent(
+                type = "phone.call",
+                convId = "",
+                backend = "r-1",
+                raw =
+                    buildJsonObject {
+                        putJsonObject("payload") {
+                            putJsonObject("message") { put("method", "tools/call") }
+                        }
+                    },
+            ),
+        )
+        assertEquals(0, callCount)
+
+        assertTrue(bridge.handleEvent(phoneCallEvent(requestId = "wake-renew-1")))
+        assertEquals(1, callCount)
+        awaitMain(5_000L) { latch.count == 0L }
+    }
 }

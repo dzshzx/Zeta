@@ -153,6 +153,7 @@ type initParams struct {
 	TimeZone          string            `json:"timezone"`
 	TrackRunning      *bool             `json:"track_running"`
 	Phone             bool              `json:"phone"`
+	PhoneKeepAlive    bool              `json:"phone_keep_alive"`
 	PhoneTools        []json.RawMessage `json:"phone_tools"`
 	PhoneInstructions string            `json:"phone_instructions"`
 	// Away：起来时界面就不在眼前（应用在后台被拉起），先不订阅会话列表，见 hub.SetAway。
@@ -394,6 +395,7 @@ func (s *server) handleInit(r request) {
 	if p.Phone || len(p.PhoneTools) > 0 || p.PhoneInstructions != "" {
 		cfg := hub.PhoneProviderConfig{
 			Enabled:      p.Phone,
+			KeepAlive:    p.PhoneKeepAlive,
 			Tools:        p.PhoneTools,
 			Instructions: p.PhoneInstructions,
 			Device:       p.Device,

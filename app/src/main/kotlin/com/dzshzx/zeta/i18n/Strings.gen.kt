@@ -3683,6 +3683,13 @@ object Strings {
     fun coreStatusHolding(): String = catalog.say("coreStatusHolding")
 
     /**
+     * 「Zeta 保持后台在线」
+     *
+     * 常驻通知的标题：没有活跃对话，但手机工具处于后台保持在线模式。
+     */
+    fun coreStatusPhoneKeepAlive(): String = catalog.say("coreStatusPhoneKeepAlive")
+
+    /**
      * 「{count} 个对话进行中」
      *
      * 常驻通知的正文：同时有几个对话在跑。
@@ -8973,6 +8980,83 @@ object Strings {
      * 「在后台屏幕上操作」开关的说明。
      */
     fun settingsPhoneAgentDisplaySummary(): String = catalog.say("settingsPhoneAgentDisplaySummary")
+
+    /**
+     * 「后台保持在线」
+     *
+     * 手机操作页「后台保持在线」分组标题。
+     */
+    fun settingsPhoneKeepAliveGroup(): String = catalog.say("settingsPhoneKeepAliveGroup")
+
+    /**
+     * 「满足任一条件时保留一条安静的后台常驻通知，以便远程会话随时调用手机工具；不会常驻唤醒锁，也不会抑制对话完成通知。」
+     *
+     * 手机操作页「后台保持在线」分组说明。
+     */
+    fun settingsPhoneKeepAliveFooter(): String = catalog.say("settingsPhoneKeepAliveFooter")
+
+    /**
+     * 「充电时保持在线」
+     *
+     * 手机操作页开关：连接电源充电时保持手机工具后台在线。
+     */
+    fun settingsPhoneKeepAliveCharging(): String = catalog.say("settingsPhoneKeepAliveCharging")
+
+    /**
+     * 「插电期间维持后台连接」
+     *
+     * 「充电时保持在线」开关的说明。
+     */
+    fun settingsPhoneKeepAliveChargingSummary(): String = catalog.say("settingsPhoneKeepAliveChargingSummary")
+
+    /**
+     * 「连接 WiFi 时保持在线」
+     *
+     * 手机操作页开关：连接 WiFi 网络时保持手机工具后台在线。
+     */
+    fun settingsPhoneKeepAliveWifi(): String = catalog.say("settingsPhoneKeepAliveWifi")
+
+    /**
+     * 「WiFi 期间维持后台连接」
+     *
+     * 「连接 WiFi 时保持在线」开关的说明。
+     */
+    fun settingsPhoneKeepAliveWifiSummary(): String = catalog.say("settingsPhoneKeepAliveWifiSummary")
+
+    /**
+     * 「临时保持在线」
+     *
+     * 手机操作页下拉选项：临时开启手机工具后台在线。
+     */
+    fun settingsPhoneKeepAliveTemp(): String = catalog.say("settingsPhoneKeepAliveTemp")
+
+    /**
+     * 「关闭」
+     *
+     * 临时保持在线选项：关闭。
+     */
+    fun settingsPhoneKeepAliveTempOff(): String = catalog.say("settingsPhoneKeepAliveTempOff")
+
+    /**
+     * 「30 分钟」
+     *
+     * 临时保持在线选项：30 分钟。
+     */
+    fun settingsPhoneKeepAliveTemp30m(): String = catalog.say("settingsPhoneKeepAliveTemp30m")
+
+    /**
+     * 「2 小时」
+     *
+     * 临时保持在线选项：2 小时。
+     */
+    fun settingsPhoneKeepAliveTemp2h(): String = catalog.say("settingsPhoneKeepAliveTemp2h")
+
+    /**
+     * 「剩余 {minutes} 分钟」
+     *
+     * 临时保持在线当前剩余时间。
+     */
+    fun settingsPhoneKeepAliveTempRemaining(minutes: Int): String = catalog.say("settingsPhoneKeepAliveTempRemaining", mapOf("minutes" to minutes))
 
     /**
      * 「Zeta 读取控件、输入中文和执行手势均依赖此服务，未开启时只能通过截图和坐标操作主屏幕。Zeta 需要时会自动开启。」

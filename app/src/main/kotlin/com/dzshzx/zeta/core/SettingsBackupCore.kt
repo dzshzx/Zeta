@@ -188,6 +188,8 @@ object SettingsBackupCore {
             ),
             boolSpec("autoReadAnswers", default = false),
             boolSpec("phoneTools", default = true),
+            boolSpec("phoneKeepAliveCharging", default = false),
+            boolSpec("phoneKeepAliveWifi", default = false),
             boolSpec("backgroundScreen", default = true),
             boolSpec("browserDesktop", default = true),
             boolSpec("accessibilityGuard", default = true),

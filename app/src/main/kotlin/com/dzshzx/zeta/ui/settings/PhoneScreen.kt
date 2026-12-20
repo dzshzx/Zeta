@@ -8,12 +8,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.dzshzx.zeta.core.PermissionId
+import com.dzshzx.zeta.core.PhoneKeepAliveController
 import com.dzshzx.zeta.core.RemoteHosts
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.AccessibilityGuard
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.miuix.ActionRow
+import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
+import com.dzshzx.zeta.ui.components.miuix.MenuEntry
+import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.ValueRow
@@ -31,13 +36,16 @@ internal fun PhoneScreen(
     val settings = LocalSettings.current
     val deviceSettings = LocalDeviceSettings.current
     val context = LocalContext.current
+    val keepAlive = remember { ZetaRuntime.ifCreated()?.keepAlive }
     var connected by remember { mutableStateOf(AccessibilityGuard.connected) }
+    var tempRemainingMs by remember { mutableStateOf(keepAlive?.temporaryRemainingMs() ?: 0L) }
     var working by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var autoRestore by remember { mutableStateOf(AccessibilityGuard.autoRestore(context)) }
     LaunchedEffect(Unit) {
         while (true) {
             connected = AccessibilityGuard.connected
+            tempRemainingMs = keepAlive?.temporaryRemainingMs() ?: 0L
             delay(700)
         }
     }
@@ -60,6 +68,83 @@ internal fun PhoneScreen(
                         onCheckedChange = { settings.agentDisplay = it },
                         title = Strings.settingsPhoneAgentDisplay(),
                         summary = Strings.settingsPhoneAgentDisplaySummary(),
+                    )
+                }
+            }
+        }
+        item(key = "phone-keep-alive") {
+            val remainingMinutes = ((tempRemainingMs + 59_999L) / 60_000L).toInt().coerceAtLeast(1)
+            val tempValue =
+                if (tempRemainingMs > 0L) {
+                    Strings.settingsPhoneKeepAliveTempRemaining(remainingMinutes)
+                } else {
+                    Strings.settingsPhoneKeepAliveTempOff()
+                }
+            val tempEntries =
+                listOf(
+                    MenuEntry(
+                        listOf(
+                            MenuItem(
+                                Strings.settingsPhoneKeepAliveTempOff(),
+                                selected = tempRemainingMs <= 0L,
+                                onClick = {
+                                    keepAlive?.clearTemporary()
+                                    tempRemainingMs = keepAlive?.temporaryRemainingMs() ?: 0L
+                                },
+                            ),
+                            MenuItem(
+                                Strings.settingsPhoneKeepAliveTemp30m(),
+                                selected =
+                                    tempRemainingMs in 1L..PhoneKeepAliveController.TEMP_30_MIN_MS,
+                                onClick = {
+                                    keepAlive?.enableTemporary(
+                                        PhoneKeepAliveController.TEMP_30_MIN_MS,
+                                    )
+                                    tempRemainingMs = keepAlive?.temporaryRemainingMs() ?: 0L
+                                },
+                            ),
+                            MenuItem(
+                                Strings.settingsPhoneKeepAliveTemp2h(),
+                                selected =
+                                    tempRemainingMs > PhoneKeepAliveController.TEMP_30_MIN_MS,
+                                onClick = {
+                                    keepAlive?.enableTemporary(
+                                        PhoneKeepAliveController.TEMP_2_HOUR_MS,
+                                    )
+                                    tempRemainingMs = keepAlive?.temporaryRemainingMs() ?: 0L
+                                },
+                            ),
+                        ),
+                    ),
+                )
+            PreferenceGroup(
+                title = Strings.settingsPhoneKeepAliveGroup(),
+                footer = Strings.settingsPhoneKeepAliveFooter(),
+            ) {
+                item {
+                    SwitchPreference(
+                        checked = settings.phoneKeepAliveCharging,
+                        onCheckedChange = { settings.phoneKeepAliveCharging = it },
+                        enabled = settings.phoneTools,
+                        title = Strings.settingsPhoneKeepAliveCharging(),
+                        summary = Strings.settingsPhoneKeepAliveChargingSummary(),
+                    )
+                }
+                item {
+                    SwitchPreference(
+                        checked = settings.phoneKeepAliveWifi,
+                        onCheckedChange = { settings.phoneKeepAliveWifi = it },
+                        enabled = settings.phoneTools,
+                        title = Strings.settingsPhoneKeepAliveWifi(),
+                        summary = Strings.settingsPhoneKeepAliveWifiSummary(),
+                    )
+                }
+                item {
+                    DropdownPreference(
+                        title = Strings.settingsPhoneKeepAliveTemp(),
+                        value = tempValue,
+                        entries = tempEntries,
+                        enabled = settings.phoneTools && keepAlive != null,
                     )
                 }
             }

@@ -69,6 +69,7 @@ internal constructor(
     private val bridgeProvider: () -> HubBridge?,
     private val coordinator: FocusCoordinator = FocusCoordinator(),
     private val scheduleNameProvider: (Conversation) -> String? = { null },
+    private val phoneKeepAliveProvider: () -> Boolean = { false },
 ) : TurnEvents {
     private val conversations: ConversationStore
         get() = conversationsProvider()
@@ -336,6 +337,7 @@ internal constructor(
             conversations = statuses,
             externalClientConnected = phoneHost.externalClientConnected,
             phoneCallRunning = phoneHost.phoneCallRunning(),
+            phoneKeepAlive = phoneKeepAliveProvider(),
             capsuleVisible = capsuleVisible,
             capsuleConversationKey = capsuleKey,
             resultCardVisible = resultCard != null,

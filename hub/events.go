@@ -42,6 +42,7 @@ func isHostPhonePush(t string) bool {
 // PhoneProviderConfig 是手机提供端向每台已连接主机核心登记的快照（phone.register / phone.unregister）。
 type PhoneProviderConfig struct {
 	Enabled      bool              `json:"enabled"`
+	KeepAlive    bool              `json:"keep_alive,omitempty"`
 	Tools        []json.RawMessage `json:"tools,omitempty"`
 	Instructions string            `json:"instructions,omitempty"`
 	Device       string            `json:"device,omitempty"`
@@ -102,6 +103,24 @@ func (h *Hub) PhoneProvider() PhoneProviderConfig {
 	return cfg
 }
 
+func (h *Hub) phoneKeepAliveEnabled() bool {
+	h.phoneMu.RLock()
+	on := h.phoneProvider.Enabled && h.phoneProvider.KeepAlive
+	h.phoneMu.RUnlock()
+	return on
+}
+
+func (h *Hub) ensurePhoneKeepAliveConns() {
+	if !h.phoneKeepAliveEnabled() {
+		return
+	}
+	for _, x := range h.hosts {
+		if !x.Off {
+			h.chatConn(x.ID)
+		}
+	}
+}
+
 // SetPhoneProvider 更新手机提供端开关与工具清单快照，并同步到当前所有已连接的设备核心。主线程上调用。
 func (h *Hub) SetPhoneProvider(cfg PhoneProviderConfig) {
 	tools := make([]json.RawMessage, len(cfg.Tools))
@@ -109,7 +128,9 @@ func (h *Hub) SetPhoneProvider(cfg PhoneProviderConfig) {
 		tools[i] = slices.Clone(t)
 	}
 	cfg.Tools = tools
+	cfg.KeepAlive = cfg.Enabled && cfg.KeepAlive
 	h.phoneMu.Lock()
+	wasKeepAlive := h.phoneProvider.Enabled && h.phoneProvider.KeepAlive
 	h.phoneProvider = cfg
 	h.phoneMu.Unlock()
 	h.phoneGen.Add(1)
@@ -119,6 +140,11 @@ func (h *Hub) SetPhoneProvider(cfg PhoneProviderConfig) {
 		h.run(func() {
 			conn.syncPhoneProvider(context.Background(), h, closeTimeout)
 		})
+	}
+	if cfg.Enabled && cfg.KeepAlive {
+		h.ensurePhoneKeepAliveConns()
+	} else if wasKeepAlive {
+		h.reconcileAllHosts()
 	}
 }
 

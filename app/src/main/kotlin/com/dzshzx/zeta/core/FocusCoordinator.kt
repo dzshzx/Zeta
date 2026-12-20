@@ -30,6 +30,7 @@ internal data class FocusSnapshot(
     val conversations: List<ConversationStatus>,
     val externalClientConnected: Boolean = false,
     val phoneCallRunning: Boolean = false,
+    val phoneKeepAlive: Boolean = false,
     val capsuleVisible: Boolean = false,
     val capsuleConversationKey: String? = null,
     /** 底部结果卡片是否正在展示（屏蔽并发进行中超级岛防闪现，绝不压制高优 Waiting 审批）。 */
@@ -85,14 +86,21 @@ internal class FocusCoordinator {
     private var lastBaseStatus: StatusNotice? = null
     private var lastEmittedStatus: StatusNotice? = null
 
-    /** 统一保活判定：有对话在忙（回答、等确认、后台任务）或外部客户端连着时，必须由前台服务保活；同时以此判定一轮结束时是否允许另发普通完成通知。 */
-    fun isActive(snapshot: FocusSnapshot): Boolean =
+    /** 有活跃工作（外部客户端连接或任意对话活跃）：用于判断是否抑制普通完成通知 `ID_ALERT`。 */
+    fun hasActiveWork(snapshot: FocusSnapshot): Boolean =
         snapshot.externalClientConnected || snapshot.conversations.any { it.active }
+
+    /** 统一保活判定：有活跃工作或手机工具后台保活开启时，必须由前台服务保活（`ID_STATUS`）。 */
+    fun isActive(snapshot: FocusSnapshot): Boolean =
+        hasActiveWork(snapshot) || snapshot.phoneKeepAlive
 
     /** 根据当前快照归约出前台服务、唯一超级岛焦点、完成通知清理与调度间隔。 */
     fun reconcile(snapshot: FocusSnapshot): FocusDecision {
         prunePendingState(snapshot.conversations)
-        if (!isActive(snapshot)) return reconcileInactive(snapshot)
+        if (!hasActiveWork(snapshot)) {
+            return if (snapshot.phoneKeepAlive) reconcileKeepAliveOnly(snapshot)
+            else reconcileInactive(snapshot)
+        }
         val completed = clearCompletedOnActive()
         val hasAnswering = syncTurnStarts(snapshot)
         val outcome = resolveFocus(snapshot)
@@ -128,7 +136,7 @@ internal class FocusCoordinator {
         text: String,
         preview: String = "",
     ): CompletedNoticeAction {
-        val stillActive = conversationActive || isActive(snapshot)
+        val stillActive = conversationActive || hasActiveWork(snapshot)
         if (!stopped && !quiet && !stillActive) {
             completedKey = conversationKey
             val trimmed = preview.trim()
@@ -168,19 +176,38 @@ internal class FocusCoordinator {
 
     private fun reconcileInactive(snapshot: FocusSnapshot): FocusDecision {
         clearActiveFocusState()
-        val completed =
-            if (snapshot.watchingKey != null && completedKey == snapshot.watchingKey) {
-                completedKey = null
-                CompletedNoticeAction.Clear
-            } else {
-                CompletedNoticeAction.Keep
-            }
+        val completed = clearWatchedCompleted(snapshot)
         val base =
             StatusNotice(active = false, busy = false, running = emptyList(), wakeLock = false)
         lastBaseStatus = base
         lastEmittedStatus = base
         return FocusDecision(service = base, completed = completed)
     }
+
+    private fun reconcileKeepAliveOnly(snapshot: FocusSnapshot): FocusDecision {
+        clearActiveFocusState()
+        val completed = clearWatchedCompleted(snapshot)
+        val base =
+            StatusNotice(
+                active = true,
+                busy = false,
+                running = emptyList(),
+                wakeLock = needsWakeLock(snapshot),
+                focus = null,
+                phoneKeepAlive = true,
+            )
+        lastBaseStatus = base
+        lastEmittedStatus = base
+        return FocusDecision(service = base, completed = completed)
+    }
+
+    private fun clearWatchedCompleted(snapshot: FocusSnapshot): CompletedNoticeAction =
+        if (snapshot.watchingKey != null && completedKey == snapshot.watchingKey) {
+            completedKey = null
+            CompletedNoticeAction.Clear
+        } else {
+            CompletedNoticeAction.Keep
+        }
 
     private fun clearCompletedOnActive(): CompletedNoticeAction {
         if (completedKey == null && clearedStaleAlerts) return CompletedNoticeAction.Keep

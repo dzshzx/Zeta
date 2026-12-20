@@ -13,6 +13,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import android.view.Display
 import android.widget.Toast
@@ -98,6 +99,17 @@ internal constructor(
         private set
 
     @Volatile private var notificationSync: NotificationSyncController? = null
+    @Volatile private var wakeOverrideSwipeAway: Boolean = false
+
+    /** 手机工具后台保活控制器（充电 / WiFi / 临时在线 / 外部唤醒租约）。 */
+    val keepAlive: PhoneKeepAliveController =
+        PhoneKeepAliveController(
+            phoneToolsEnabled = { settings.phoneTools },
+            chargingEnabled = { settings.phoneKeepAliveCharging },
+            wifiEnabled = { settings.phoneKeepAliveWifi },
+            clock = SystemClock::elapsedRealtime,
+            onChanged = ::onPhoneKeepAliveChanged,
+        )
 
     internal var directStarted: Boolean = false
         private set
@@ -111,11 +123,13 @@ internal constructor(
             override fun onScreenOff() = handleScreenOff()
 
             override fun onScreenOn() {
+                keepAlive.refresh()
                 browserScreenOn()
                 if (isUiInteractive(screenInteractive = true)) leaveSilent()
             }
 
             override fun onUnlocked() {
+                keepAlive.refresh()
                 browserScreenOn()
                 leaveSilent()
             }
@@ -212,7 +226,12 @@ internal constructor(
         get() = zetaHubLazy.value
 
     internal fun initDiagnostics() {
-        settings.observePhoneTools { hubBridge?.conversations?.syncPhoneConfig() }
+        settings.observePhoneTools {
+            if (!keepAlive.refresh()) hubBridge?.conversations?.syncPhoneConfig()
+        }
+        settings.observePhoneKeepAlive {
+            if (!keepAlive.refresh()) hubBridge?.conversations?.syncPhoneConfig()
+        }
         HubExitLog.shared.attach(File(app.filesDir, "diag/hub-exits.json"))
         DiagLog.init(File(app.filesDir, "diag/events.jsonl")) { level, text ->
             when (level) {
@@ -227,6 +246,7 @@ internal constructor(
         started = true
         activateHubBridge()
         if (startAndroidServices) {
+            keepAlive.start(app)
             registerTimeZoneReceiver()
             ScreenLock.attach(app, lockOwner, lockListener)
             registerLifecycleCallbacks()
@@ -234,6 +254,37 @@ internal constructor(
             AccessibilityGuard.start(app)
             watchNetwork()
         }
+    }
+
+    /** 外部显式唤醒手机工具：绕过划掉抑制允许拉起 `zeta-hub` 并激活临时唤醒租约。 */
+    fun wakePhoneTools(durationMs: Long = PhoneKeepAliveController.DEFAULT_WAKE_LEASE_MS) {
+        if (!settings.phoneTools) return
+        wakeOverrideSwipeAway = true
+        val wasActive = keepAlive.isActive
+        keepAlive.activateWakeLease(durationMs)
+        if (wasActive) {
+            hubBridge
+                ?.conversations
+                ?.syncPhoneConfig(
+                    startIfStopped = shouldStartHubForPhoneKeepAlive(),
+                )
+            platformProvider().turnEvents.activityChanged()
+        }
+    }
+
+    private fun onPhoneKeepAliveChanged(active: Boolean) {
+        val shouldStartHub =
+            active &&
+                shouldStartHubForPhoneKeepAlive() &&
+                (wakeOverrideSwipeAway || !SwipedAway.lastExit(app))
+        hubBridge?.conversations?.syncPhoneConfig(startIfStopped = shouldStartHub)
+        platformProvider().turnEvents.activityChanged()
+    }
+
+    private fun shouldStartHubForPhoneKeepAlive(): Boolean {
+        val ds = deviceSettingsProvider()
+        if (ds.devicesSynced) return ds.remoteHosts.any { it.connected }
+        return transportOverride != null || File(hubDir, "zeta.json").isFile
     }
 
     /** 主界面或数字助理首次起来：拉取会话与偏好，并在已有可用远程主机时刷新空对话与默认值。 */
@@ -264,6 +315,7 @@ internal constructor(
     fun shutdown() {
         silentState = false
         cancelLockGrace()
+        keepAlive.stop()
         resumedActivities.clear()
         ScreenLock.setMainActivityResumed(false)
         ScreenLock.detach(lockOwner)
@@ -331,6 +383,8 @@ internal constructor(
                 deviceName = { deviceName },
                 deviceId = { deviceId },
                 phoneInstructions = ::currentPhoneInstructions,
+                phoneKeepAlive = { keepAlive.isActive },
+                onPhoneCallReceived = { keepAlive.extendWakeLeaseIfActive() },
                 onPhoneProviderReady = { backend -> syncController?.onProviderReady(backend) },
                 onClosed = { syncController?.onDisconnected() },
                 isForeground = { conversations.foreground },
@@ -509,6 +563,7 @@ internal constructor(
                     device = deviceName,
                     deviceId = deviceId,
                     instructions = currentPhoneInstructions(),
+                    keepAlive = keepAlive.isActive,
                 )
         return HubInitConfig(
             dir = hubDir.path,

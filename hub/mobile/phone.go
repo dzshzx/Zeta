@@ -11,6 +11,7 @@ import (
 type (
 	phoneConfigParams struct {
 		Enabled      bool              `json:"enabled"`
+		KeepAlive    bool              `json:"keep_alive"`
 		Tools        []json.RawMessage `json:"tools"`
 		Instructions string            `json:"instructions"`
 		Device       string            `json:"device"`
@@ -34,6 +35,7 @@ func init() {
 	onLoop("phone.set_config", func(c *Core, p phoneConfigParams) (any, error) {
 		c.hub.SetPhoneProvider(hub.PhoneProviderConfig{
 			Enabled:      p.Enabled,
+			KeepAlive:    p.KeepAlive,
 			Tools:        p.Tools,
 			Instructions: p.Instructions,
 			Device:       p.Device,

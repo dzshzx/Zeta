@@ -41,6 +41,7 @@ func newCoreHandler(e *harness.Env, watch sessions.WatchOptions) core.Handler {
 		ZetaName:  e.Name,
 		CachePath: phoneCacheFile(e),
 		DataDir:   phoneDataDir(e),
+		ConfigDir: filepath.Dir(e.Settings),
 		Lookup: func(hostKey string, providerClient int) (conv.PhoneBinding, bool) {
 			if convs == nil {
 				return conv.PhoneBinding{}, false

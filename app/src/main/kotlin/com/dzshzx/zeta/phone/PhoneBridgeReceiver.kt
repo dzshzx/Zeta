@@ -12,6 +12,21 @@ import com.dzshzx.zeta.core.ZetaRuntime
  */
 class PhoneBridgeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        ZetaRuntime.get(context.applicationContext as Application)
+        val runtime = ZetaRuntime.get(context.applicationContext as Application)
+        if (intent.action == ACTION_WAKE_PHONE_TOOLS) {
+            val durationSec =
+                intent
+                    .getIntExtra(EXTRA_DURATION_SEC, DEFAULT_DURATION_SEC)
+                    .coerceIn(MIN_DURATION_SEC, MAX_DURATION_SEC)
+            runtime.host.wakePhoneTools(durationSec * 1000L)
+        }
+    }
+
+    companion object {
+        const val ACTION_WAKE_PHONE_TOOLS = "com.dzshzx.zeta.action.WAKE_PHONE_TOOLS"
+        const val EXTRA_DURATION_SEC = "duration_sec"
+        const val DEFAULT_DURATION_SEC = 120
+        const val MIN_DURATION_SEC = 15
+        const val MAX_DURATION_SEC = 600
     }
 }

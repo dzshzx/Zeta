@@ -61,6 +61,8 @@ internal constructor(
     deviceName: () -> String = { "" },
     deviceId: () -> String = { "" },
     phoneInstructions: () -> String = { PhoneToolCatalog.INSTRUCTIONS },
+    phoneKeepAlive: () -> Boolean = { false },
+    onPhoneCallReceived: () -> Unit = {},
     onPhoneProviderReady: (String) -> Unit = {},
 ) {
     private val mapLock = Any()
@@ -106,6 +108,8 @@ internal constructor(
             deviceId = deviceId,
             instructions = phoneInstructions,
             onProviderReady = onPhoneProviderReady,
+            phoneKeepAlive = phoneKeepAlive,
+            onPhoneCallReceived = onPhoneCallReceived,
         )
 
     fun currentPhoneConfig(): PhoneConfigSpec = phoneBridge.currentPhoneConfig()
@@ -1186,7 +1190,16 @@ internal constructor(
         return obj?.let(::artifactContentOf)
     }
 
-    fun syncPhoneConfig() = callIfRunning("phone.set_config", phoneBridge.buildSetConfigParams())
+    /** 将当前手机工具配置同步给中枢；[startIfStopped] 为 true 且中枢未运行时先拉起中枢再下发。 */
+    fun syncPhoneConfig(startIfStopped: Boolean = false) {
+        if (!startIfStopped) {
+            callIfRunning("phone.set_config", phoneBridge.buildSetConfigParams())
+            return
+        }
+        submitControl { client ->
+            runCatching { client.call("phone.set_config", phoneBridge.buildSetConfigParams()) }
+        }
+    }
 
     fun detachBackend(backend: String) = detachWhere { it.backend == backend }
 

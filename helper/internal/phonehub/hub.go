@@ -6,6 +6,7 @@ package phonehub
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,10 +26,13 @@ type LookupFunc func(hostKey string, providerClient int) (conv.PhoneBinding, boo
 
 // Options 是建 Hub 时的配置。
 type Options struct {
-	ZetaName  string     // 当前核心所属包名（如 zeta / zeta-dev），用于校验 ZETA_HOST 前缀
-	CachePath string     // 手机工具本地缓存文件路径（<coreDir>/phone-tools-cache.json）
-	DataDir   string     // 主机侧持久数据目录（~/.local/share/<zetaName>），用于保存手机同步通知等数据
-	Lookup    LookupFunc // 反查活跃对话，可为 nil
+	ZetaName   string                                                    // 当前核心所属包名（如 zeta / zeta-dev），用于校验 ZETA_HOST 前缀
+	CachePath  string                                                    // 手机工具本地缓存文件路径（<coreDir>/phone-tools-cache.json）
+	DataDir    string                                                    // 主机侧持久数据目录（~/.local/share/<zetaName>），用于保存手机同步通知等数据
+	ConfigDir  string                                                    // 主机侧配置目录（~/.config/<zetaName>），用于实时读取 phone-wake.json
+	WakeConfig func() WakeConfig                                         // 可选，自定义读取按需唤醒配置；非 nil 时优先于 ConfigDir
+	WakeRunner func(ctx context.Context, cmd string, env []string) error // 可选，测试注入唤醒命令执行器；默认 sh -c <cmd>
+	Lookup     LookupFunc                                                // 反查活跃对话，可为 nil
 }
 
 type pendingCall struct {
@@ -47,11 +51,15 @@ type pendingCall struct {
 
 // Hub 挂在 core.Mux 的 "phone." 前缀上，管理按 device_id 注册的手机提供端与在途工具调用。
 type Hub struct {
-	zetaName  string
-	cachePath string
-	dataDir   string
-	lookup    LookupFunc
-	now       func() time.Time
+	zetaName            string
+	cachePath           string
+	dataDir             string
+	configDir           string
+	wakeConfigFn        func() WakeConfig
+	wakeRunner          func(ctx context.Context, cmd string, env []string) error
+	wakeTimeoutOverride time.Duration
+	lookup              LookupFunc
+	now                 func() time.Time
 
 	notifMu sync.Mutex
 	cacheMu sync.Mutex
@@ -66,6 +74,9 @@ type Hub struct {
 	cachePtrGen   uint64
 	seq           uint64
 	pending       map[string]*pendingCall
+	waiters       []*wakeWaiter
+	wakeFlights   map[string]*wakeFlight
+	dispatching   int
 }
 
 // memoryDeviceKey 构造无损的内存设备索引键（仅小写与去首尾空白，空则回退 "default"），避免标点差异设备在内存中互相覆盖。
@@ -97,6 +108,9 @@ func New(opts Options) *Hub {
 		zetaName:      name,
 		cachePath:     opts.CachePath,
 		dataDir:       opts.DataDir,
+		configDir:     opts.ConfigDir,
+		wakeConfigFn:  opts.WakeConfig,
+		wakeRunner:    opts.WakeRunner,
 		lookup:        opts.Lookup,
 		now:           time.Now,
 		providers:     map[string]*deviceProvider{},
@@ -104,6 +118,7 @@ func New(opts Options) *Hub {
 		lastSnapshots: map[string]ToolCache{},
 		slotGen:       map[string]uint64{},
 		pending:       map[string]*pendingCall{},
+		wakeFlights:   map[string]*wakeFlight{},
 	}
 }
 
@@ -111,7 +126,7 @@ func New(opts Options) *Hub {
 func (h *Hub) Request(c *core.Client, r core.Request) (any, error) {
 	switch r.Method {
 	case "phone.register":
-		return h.handleRegister(c, r.Raw)
+		return h.register(c, r.ID, r.Raw)
 	case "phone.unregister":
 		return h.handleUnregister(c)
 	case "phone.tools":
@@ -134,6 +149,7 @@ func (h *Hub) Request(c *core.Client, r core.Request) (any, error) {
 func (h *Hub) Gone(c *core.Client) {
 	var failCalls []*pendingCall
 	var cancels []cancelPush
+	var flightCancels []context.CancelFunc
 
 	h.mu.Lock()
 	if _, isProvider := h.clientDevice[c]; isProvider {
@@ -150,9 +166,16 @@ func (h *Hub) Gone(c *core.Client) {
 				}
 			}
 		}
+		if len(h.waiters) > 0 {
+			h.removeWaitersLocked(func(w *wakeWaiter) bool { return w.caller == c })
+			flightCancels = h.cancelOrphanFlightsLocked()
+		}
 	}
 	h.mu.Unlock()
 
+	for _, cancel := range flightCancels {
+		cancel()
+	}
 	errGone := errors.New("手机端连接已断开，手机工具调用中止")
 	for _, p := range failCalls {
 		p.caller.Reply(p.replyID, nil, errGone)
@@ -162,11 +185,11 @@ func (h *Hub) Gone(c *core.Client) {
 	}
 }
 
-// Idle 报告是否没有在途手机工具调用。
+// Idle 报告是否没有在途手机工具调用或唤醒等待者。
 func (h *Hub) Idle() bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return len(h.pending) == 0
+	return len(h.pending) == 0 && len(h.waiters) == 0 && h.dispatching == 0
 }
 
 // Registered 报告当前是否有活跃的手机提供端。
@@ -203,6 +226,10 @@ func (h *Hub) OnCancel(ev conv.PhoneHostEvent) {
 }
 
 func (h *Hub) handleRegister(c *core.Client, raw []byte) (any, error) {
+	return h.register(c, nil, raw)
+}
+
+func (h *Hub) register(c *core.Client, replyID json.RawMessage, raw []byte) (any, error) {
 	var p struct {
 		Tools        []json.RawMessage `json:"tools"`
 		Instructions string            `json:"instructions"`
@@ -254,7 +281,15 @@ func (h *Hub) handleRegister(c *core.Client, raw []byte) (any, error) {
 	h.touchRegOrderLocked(slotKey)
 	h.lastDeviceID = p.DeviceID
 	cachePath := h.cachePath
+	matchedWaiters, flightCancels := h.popMatchingWaitersLocked(slotKey)
+	if len(matchedWaiters) > 0 {
+		h.dispatching += len(matchedWaiters)
+	}
 	h.mu.Unlock()
+
+	for _, cancel := range flightCancels {
+		cancel()
+	}
 
 	if cachePath != "" {
 		h.cacheMu.Lock()
@@ -288,6 +323,13 @@ func (h *Hub) handleRegister(c *core.Client, raw []byte) (any, error) {
 			call.caller.Reply(call.replyID, nil, errReplaced)
 		}
 	}
+	if len(matchedWaiters) > 0 && c != nil && len(replyID) > 0 {
+		// 先写回 phone.register 应答，再异步转发排队中的 phone.call，确保提供端按先应答后推送的顺序收包。
+		c.Reply(replyID, map[string]any{}, nil)
+		h.dispatchWaitersAsync(matchedWaiters)
+		return core.Later, nil
+	}
+	h.dispatchWaitersAsync(matchedWaiters)
 	return map[string]any{}, nil
 }
 
@@ -443,6 +485,10 @@ func (h *Hub) handleCall(c *core.Client, r core.Request) (any, error) {
 		return nil, errors.New("缺 message")
 	}
 	wantDeviceID := strings.TrimSpace(p.DeviceID)
+	return h.dispatchCall(c, r.ID, p.Host, p.ClientKey, wantDeviceID, p.Message, true)
+}
+
+func (h *Hub) dispatchCall(c *core.Client, replyID json.RawMessage, hostEnv, clientKey, wantDeviceID string, message json.RawMessage, allowWake bool) (any, error) {
 	offlineErr := func() error {
 		if wantDeviceID != "" {
 			return fmt.Errorf("手机设备 %s 未连接或未开启手机工具", wantDeviceID)
@@ -459,7 +505,7 @@ func (h *Hub) handleCall(c *core.Client, r core.Request) (any, error) {
 		provID = int(prov.ID())
 	}
 
-	hostKey := h.extractHostKey(p.Host)
+	hostKey := h.extractHostKey(hostEnv)
 	var binding conv.PhoneBinding
 	var hasBinding bool
 	if hostKey != "" && h.lookup != nil {
@@ -474,7 +520,7 @@ func (h *Hub) handleCall(c *core.Client, r core.Request) (any, error) {
 			Name string `json:"name"`
 		} `json:"params"`
 	}
-	_ = json.Unmarshal(p.Message, &msgHead)
+	_ = json.Unmarshal(message, &msgHead)
 	if hasBinding && msgHead.Method == "tools/call" && msgHead.Params.Name != "" && binding.IsDenied(msgHead.Params.Name) {
 		return map[string]any{
 			"response": json.RawMessage(deniedToolCallReply(msgHead.ID, msgHead.Params.Name)),
@@ -485,7 +531,33 @@ func (h *Hub) handleCall(c *core.Client, r core.Request) (any, error) {
 	prov = h.resolveClientLocked(wantDeviceID)
 	if prov == nil {
 		h.mu.Unlock()
-		return nil, offlineErr()
+		if !allowWake {
+			return nil, offlineErr()
+		}
+		wakeCfg := h.loadWakeConfig()
+		if wakeCfg.Command == "" {
+			return nil, offlineErr()
+		}
+		h.mu.Lock()
+		prov = h.resolveClientLocked(wantDeviceID)
+		if prov == nil {
+			flightKey := memoryDeviceKey(wantDeviceID)
+			w := &wakeWaiter{
+				caller:       c,
+				replyID:      replyID,
+				wantDeviceID: wantDeviceID,
+				flightKey:    flightKey,
+				host:         hostEnv,
+				clientKey:    clientKey,
+				message:      slices.Clone(message),
+			}
+			startWake, flight, cmdTimeout := h.enqueueWakeLocked(w, wakeCfg)
+			h.mu.Unlock()
+			if startWake {
+				go h.runWake(flightKey, wantDeviceID, wakeCfg.Command, cmdTimeout, flight)
+			}
+			return core.Later, nil
+		}
 	}
 	// 如果在 lookup 之后恰好换了提供端，重算一次 conv 字段即可
 	if hasBinding && int(prov.ID()) != provID && h.lookup != nil {
@@ -503,10 +575,10 @@ func (h *Hub) handleCall(c *core.Client, r core.Request) (any, error) {
 	call := &pendingCall{
 		reqID:     reqID,
 		caller:    c,
-		replyID:   r.ID,
+		replyID:   replyID,
 		provider:  prov,
 		hostKey:   hostKey,
-		clientKey: p.ClientKey,
+		clientKey: clientKey,
 	}
 	if hasBinding {
 		call.conv = binding.Conv
@@ -520,7 +592,7 @@ func (h *Hub) handleCall(c *core.Client, r core.Request) (any, error) {
 
 	push := call.pushBase("phone.call")
 	push["request_id"] = reqID
-	push["message"] = p.Message
+	push["message"] = message
 	if err := prov.Send(push); err != nil {
 		h.mu.Lock()
 		_, stillPending := h.pending[reqID]

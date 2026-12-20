@@ -981,6 +981,9 @@ func (h *Hub) AddHost(target, key string, f host.Found) (sshlink.Host, error) {
 		h.revs.Backend++
 	}
 	h.Refresh()
+	if h.phoneKeepAliveEnabled() {
+		h.chatConn(x.ID)
+	}
 	return h.decorateHost(x), saveErr
 }
 

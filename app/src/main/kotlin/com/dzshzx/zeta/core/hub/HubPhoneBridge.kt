@@ -44,6 +44,8 @@ internal class HubPhoneBridge(
     private val deviceId: () -> String = { "" },
     private val instructions: () -> String = { PhoneToolCatalog.INSTRUCTIONS },
     private val onProviderReady: (String) -> Unit = {},
+    private val phoneKeepAlive: () -> Boolean = { false },
+    private val onPhoneCallReceived: () -> Unit = {},
 ) {
     private data class ResolvedPhoneCall(
         val phone: PhoneSession?,
@@ -61,6 +63,7 @@ internal class HubPhoneBridge(
             device = deviceName(),
             deviceId = deviceId(),
             instructions = instructions(),
+            keepAlive = phoneKeepAlive(),
         )
 
     companion object {
@@ -101,6 +104,7 @@ internal class HubPhoneBridge(
             device: String = "",
             deviceId: String = "",
             instructions: String = PhoneToolCatalog.INSTRUCTIONS,
+            keepAlive: Boolean = false,
         ): PhoneConfigSpec =
             if (enabled) {
                 PhoneConfigSpec(
@@ -109,9 +113,15 @@ internal class HubPhoneBridge(
                     instructions = instructions,
                     device = device,
                     deviceId = deviceId,
+                    keepAlive = keepAlive,
                 )
             } else {
-                PhoneConfigSpec(phone = false, device = device, deviceId = deviceId)
+                PhoneConfigSpec(
+                    phone = false,
+                    device = device,
+                    deviceId = deviceId,
+                    keepAlive = false,
+                )
             }
     }
 
@@ -126,6 +136,7 @@ internal class HubPhoneBridge(
                 instructions = spec.instructions,
                 device = spec.device,
                 deviceId = spec.deviceId,
+                keepAlive = spec.phone && spec.keepAlive,
             ),
         )
     }
@@ -172,6 +183,7 @@ internal class HubPhoneBridge(
         val payload = HubChatDecoder.decodeEventPayload(event) ?: return
         val requestId = payload.str("request_id")?.takeIf { it.isNotEmpty() } ?: return
         val message = payload["message"] as? JsonObject ?: return
+        onPhoneCallReceived()
         val messageId = payload.str("message_id")?.takeIf { it.isNotEmpty() }
         val directConv = resolveConversation(event)
         val explicitHarness = payload.str("harness").orEmpty()

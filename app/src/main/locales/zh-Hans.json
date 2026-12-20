@@ -2879,6 +2879,10 @@
   "@coreStatusHolding": {
     "description": "常驻通知的标题：没有对话在跑，但会话还开着。"
   },
+  "coreStatusPhoneKeepAlive": "Zeta 保持后台在线",
+  "@coreStatusPhoneKeepAlive": {
+    "description": "常驻通知的标题：没有活跃对话，但手机工具处于后台保持在线模式。"
+  },
   "coreStatusRunningCount": "{count} 个对话进行中",
   "@coreStatusRunningCount": {
     "description": "常驻通知的正文：同时有几个对话在跑。",
@@ -6762,6 +6766,55 @@
   "settingsPhoneAgentDisplaySummary": "Zeta 打开的应用不会占用主屏幕",
   "@settingsPhoneAgentDisplaySummary": {
     "description": "「在后台屏幕上操作」开关的说明。"
+  },
+  "settingsPhoneKeepAliveGroup": "后台保持在线",
+  "@settingsPhoneKeepAliveGroup": {
+    "description": "手机操作页「后台保持在线」分组标题。"
+  },
+  "settingsPhoneKeepAliveFooter": "满足任一条件时保留一条安静的后台常驻通知，以便远程会话随时调用手机工具；不会常驻唤醒锁，也不会抑制对话完成通知。",
+  "@settingsPhoneKeepAliveFooter": {
+    "description": "手机操作页「后台保持在线」分组说明。"
+  },
+  "settingsPhoneKeepAliveCharging": "充电时保持在线",
+  "@settingsPhoneKeepAliveCharging": {
+    "description": "手机操作页开关：连接电源充电时保持手机工具后台在线。"
+  },
+  "settingsPhoneKeepAliveChargingSummary": "插电期间维持后台连接",
+  "@settingsPhoneKeepAliveChargingSummary": {
+    "description": "「充电时保持在线」开关的说明。"
+  },
+  "settingsPhoneKeepAliveWifi": "连接 WiFi 时保持在线",
+  "@settingsPhoneKeepAliveWifi": {
+    "description": "手机操作页开关：连接 WiFi 网络时保持手机工具后台在线。"
+  },
+  "settingsPhoneKeepAliveWifiSummary": "WiFi 期间维持后台连接",
+  "@settingsPhoneKeepAliveWifiSummary": {
+    "description": "「连接 WiFi 时保持在线」开关的说明。"
+  },
+  "settingsPhoneKeepAliveTemp": "临时保持在线",
+  "@settingsPhoneKeepAliveTemp": {
+    "description": "手机操作页下拉选项：临时开启手机工具后台在线。"
+  },
+  "settingsPhoneKeepAliveTempOff": "关闭",
+  "@settingsPhoneKeepAliveTempOff": {
+    "description": "临时保持在线选项：关闭。"
+  },
+  "settingsPhoneKeepAliveTemp30m": "30 分钟",
+  "@settingsPhoneKeepAliveTemp30m": {
+    "description": "临时保持在线选项：30 分钟。"
+  },
+  "settingsPhoneKeepAliveTemp2h": "2 小时",
+  "@settingsPhoneKeepAliveTemp2h": {
+    "description": "临时保持在线选项：2 小时。"
+  },
+  "settingsPhoneKeepAliveTempRemaining": "剩余 {minutes} 分钟",
+  "@settingsPhoneKeepAliveTempRemaining": {
+    "description": "临时保持在线当前剩余时间。",
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
   },
   "settingsPhoneA11yFooter": "Zeta 读取控件、输入中文和执行手势均依赖此服务，未开启时只能通过截图和坐标操作主屏幕。Zeta 需要时会自动开启。",
   "@settingsPhoneA11yFooter": {

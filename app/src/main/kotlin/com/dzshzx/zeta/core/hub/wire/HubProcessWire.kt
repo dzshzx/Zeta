@@ -13,6 +13,7 @@ data class PhoneConfigSpec(
     val instructions: String = "",
     val device: String = "",
     @SerialName("device_id") val deviceId: String = "",
+    @SerialName("keep_alive") val keepAlive: Boolean = false,
 )
 
 /** `app.set_timezone` RPC 参数。 */
@@ -26,6 +27,7 @@ internal data class PhoneSetConfigParamsWire(
     val instructions: String = "",
     val device: String = "",
     @SerialName("device_id") val deviceId: String = "",
+    @SerialName("keep_alive") val keepAlive: Boolean = false,
 )
 
 /** `phone.sync_notifications` RPC 参数。 */
@@ -65,6 +67,7 @@ internal data class InitParamsWire(
     val phone: Boolean = false,
     @SerialName("phone_tools") val phoneTools: List<JsonElement> = emptyList(),
     @SerialName("phone_instructions") val phoneInstructions: String = "",
+    @SerialName("phone_keep_alive") val phoneKeepAlive: Boolean = false,
 )
 
 @Serializable

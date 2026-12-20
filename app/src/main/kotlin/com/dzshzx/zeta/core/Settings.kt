@@ -32,6 +32,13 @@ class Settings(private val prefs: SharedPreferences, private val owner: Any) {
         phoneToolsObserver = observer
     }
 
+    /** 手机工具后台保活开关（充电/WiFi）变了时的回调。 */
+    @Volatile private var phoneKeepAliveObserver: (() -> Unit)? = null
+
+    fun observePhoneKeepAlive(observer: () -> Unit) {
+        phoneKeepAliveObserver = observer
+    }
+
     /** 存储里全部的原始值（只读）：测试版读设备测试调短的计时器（[TestTimers]）用，不经各项设置。 */
     val stored: Map<String, *>
         get() = prefs.all
@@ -112,6 +119,22 @@ class Settings(private val prefs: SharedPreferences, private val owner: Any) {
             read = { getBoolean("phoneTools", true) },
             write = { putBoolean("phoneTools", it) },
             onChange = { phoneToolsObserver?.invoke() },
+        )
+
+    /** 充电时保持手机工具后台在线。 */
+    var phoneKeepAliveCharging: Boolean by
+        pref(
+            read = { getBoolean("phoneKeepAliveCharging", false) },
+            write = { putBoolean("phoneKeepAliveCharging", it) },
+            onChange = { phoneKeepAliveObserver?.invoke() },
+        )
+
+    /** 连接 WiFi 时保持手机工具后台在线。 */
+    var phoneKeepAliveWifi: Boolean by
+        pref(
+            read = { getBoolean("phoneKeepAliveWifi", false) },
+            write = { putBoolean("phoneKeepAliveWifi", it) },
+            onChange = { phoneKeepAliveObserver?.invoke() },
         )
 
     /** 手机工具当作“主屏”的屏幕编号。平时是 0；调试构建可以指到一块虚拟屏上，免得测试打扰用手机的人。正式版固定为 0，界面里没有入口，每次现读。 */

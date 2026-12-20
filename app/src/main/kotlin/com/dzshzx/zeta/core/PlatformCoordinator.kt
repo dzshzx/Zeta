@@ -23,6 +23,7 @@ internal constructor(
     turnEventsOverride: TurnEvents? = null,
     phoneRegistryOverride: PhoneRegistry? = null,
     focusCoordinator: FocusCoordinator = FocusCoordinator(),
+    private val phoneKeepAliveProvider: () -> Boolean = { false },
 ) {
     /** 应用私有目录：输入草稿图片、诊断日志存放处。 */
     val filesDir: File
@@ -45,6 +46,7 @@ internal constructor(
             bridgeProvider = bridgeProvider,
             coordinator = focusCoordinator,
             scheduleNameProvider = ::unattendedName,
+            phoneKeepAliveProvider = phoneKeepAliveProvider,
         )
 
     internal val turnEvents: TurnEvents = turnEventsOverride ?: alerts

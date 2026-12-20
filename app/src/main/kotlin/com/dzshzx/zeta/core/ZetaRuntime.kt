@@ -62,6 +62,10 @@ internal constructor(
         host.initDiagnostics()
     }
 
+    /** 手机工具后台保活控制器（供界面读写临时在线模式）。 */
+    val keepAlive: PhoneKeepAliveController
+        get() = host.keepAlive
+
     /** 独立 Android 平台协调模块（手机工具、超级岛、定时任务）。 */
     val platform: PlatformCoordinator =
         PlatformCoordinator(
@@ -74,6 +78,7 @@ internal constructor(
             turnEventsOverride = turnEventsOverride,
             phoneRegistryOverride = phoneRegistryOverride,
             focusCoordinator = focusCoordinator,
+            phoneKeepAliveProvider = { host.keepAlive.isActive },
         )
 
     /** 独立设备与设置缓存模块。 */

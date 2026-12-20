@@ -568,6 +568,8 @@ class AgentService : Service() {
                         when {
                             locked -> privacy.title
                             state.busy -> Strings.coreStatusWorking()
+                            state.phoneKeepAlive && running.isEmpty() ->
+                                Strings.coreStatusPhoneKeepAlive()
                             else -> Strings.coreStatusHolding()
                         },
                     ),

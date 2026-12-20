@@ -129,6 +129,7 @@ internal object ZetaHubProtocol {
                         phone = config.phoneConfig?.phone == true,
                         phoneTools = config.phoneConfig?.tools.orEmpty(),
                         phoneInstructions = config.phoneConfig?.instructions.orEmpty(),
+                        phoneKeepAlive = config.phoneConfig?.keepAlive == true,
                     ),
             ),
         )

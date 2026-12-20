@@ -197,6 +197,7 @@ internal data class StatusNotice(
     val running: List<String>,
     val wakeLock: Boolean = busy,
     val focus: AgentFocus? = null,
+    val phoneKeepAlive: Boolean = false,
 )
 
 /** 通知更新的节流：小变化（[minor] 判断）离上次发出不到 [intervalMs] 时先记下，到点再发最新的那份； 其余的变化马上发，和已发出的一样就不发。只在一个线程上用。 */

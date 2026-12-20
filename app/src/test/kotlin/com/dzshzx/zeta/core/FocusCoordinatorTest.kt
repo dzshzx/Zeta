@@ -960,4 +960,60 @@ class FocusCoordinatorTest {
         assertEquals("c2", restored.key)
         assertEquals("Opus 4.6", restored.title)
     }
+
+    @Test
+    fun phoneKeepAliveKeepsServiceWithoutWakeLockAndNeverSwallowsCompletionNotice() {
+        val coordinator = FocusCoordinator()
+
+        val keepAliveIdle =
+            FocusSnapshot(
+                conversations = listOf(conv(key = "c1", active = false, busy = false)),
+                phoneKeepAlive = true,
+            )
+        val decision = coordinator.reconcile(keepAliveIdle)
+        assertTrue(decision.service.active)
+        assertFalse(decision.service.busy)
+        assertFalse(decision.service.wakeLock)
+        assertTrue(decision.service.phoneKeepAlive)
+        assertNull(decision.service.focus)
+        assertEquals(emptyList<String>(), decision.service.running)
+
+        val posted =
+            coordinator.onTurnFinished(
+                snapshot = keepAliveIdle,
+                conversationKey = "c1",
+                title = "任务完成",
+                conversationActive = false,
+                stopped = false,
+                quiet = false,
+                showedResultCard = false,
+                text = "已完成",
+                preview = "已处理完毕",
+            )
+        assertEquals(
+            CompletedNoticeAction.Post(
+                key = "c1",
+                title = "任务完成",
+                text = "已处理完毕",
+                bigText = "已处理完毕",
+                silent = false,
+            ),
+            posted,
+        )
+
+        // 随后再次 reconcile（未查看该对话）不得把刚发出的完成通知清掉
+        val afterPost = coordinator.reconcile(keepAliveIdle.copy(watchingKey = "other"))
+        assertTrue(afterPost.service.active)
+        assertFalse(afterPost.service.wakeLock)
+        assertEquals(CompletedNoticeAction.Keep, afterPost.completed)
+
+        // 用户切到该对话后才清掉完成通知
+        val watched = coordinator.reconcile(keepAliveIdle.copy(watchingKey = "c1"))
+        assertEquals(CompletedNoticeAction.Clear, watched.completed)
+
+        // 仅 phoneCallRunning 为 true 时才申请 WakeLock
+        val calling = coordinator.reconcile(keepAliveIdle.copy(phoneCallRunning = true))
+        assertTrue(calling.service.active)
+        assertTrue(calling.service.wakeLock)
+    }
 }

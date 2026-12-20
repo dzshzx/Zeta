@@ -9,7 +9,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/chat"
 )
 
-const defaultAwayParkDelay = 5 * time.Second
+const defaultAwayParkDelay = 2 * time.Minute
 
 // HostLease 是单台主机的传输租约位掩码：只有 leases(hostID) == 0 时才允许关闭该远端主机的 chatConn 与底层传输。
 type HostLease uint8
@@ -25,6 +25,8 @@ const (
 	LeasePhoneInFlight
 	// LeaseRPCInFlight：存在在途 Remote.Core RPC、bulkLink 请求或分支操作。
 	LeaseRPCInFlight
+	// LeasePhoneKeepAlive：启用手机工具长保活时，即使锁屏/退后台也保住 chatConn 最小通道（不保 WatchSessions 与 QuotaWatch）。
+	LeasePhoneKeepAlive
 )
 
 func (l HostLease) Has(f HostLease) bool { return l&f != 0 }
@@ -79,6 +81,9 @@ func (h *Hub) HostLeases(id string) HostLease {
 			continue
 		}
 		leases |= LeaseRemoteActive
+	}
+	if h.phoneKeepAliveEnabled() && h.Usable(id) {
+		leases |= LeasePhoneKeepAlive
 	}
 	return leases
 }
