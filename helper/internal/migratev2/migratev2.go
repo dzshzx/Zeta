@@ -388,12 +388,8 @@ func checkJSONHeaderFast(path string, requireSchemaVersion bool) (bool, error) {
 	return true, nil
 }
 
-// scanHeaderSchemaVersion 用有界顶层 json.Decoder 浅层扫描顶层对象的 "schema_version" 字段，
+// scanHeaderSchemaVersionWithEOF 用有界顶层 json.Decoder 浅层扫描顶层对象的 "schema_version" 字段，
 // 跳过嵌套对象/数组/字符串，遇截断、复杂嵌套超深、重复顶层 schema_version 或解析不确定时返回 valid=false 以回退冷路径。
-func scanHeaderSchemaVersion(head []byte) (ver int, found bool, valid bool) {
-	return scanHeaderSchemaVersionWithEOF(head, len(head) >= headerFastReadBytes)
-}
-
 func scanHeaderSchemaVersionWithEOF(head []byte, mayTruncate bool) (ver int, found bool, valid bool) {
 	const maxSkipDepth = 32
 	dec := json.NewDecoder(bytes.NewReader(head))

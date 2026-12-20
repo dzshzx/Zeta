@@ -756,9 +756,6 @@ func DecodeHeaderAndBody(line []byte, needsBody func(FrameKind) bool) (Frame, Bo
 	}
 	var env decodeEnvelope
 	if err := json.Unmarshal(trimmed, &env); err != nil {
-		if hdr, herr := ParseHeader(trimmed); herr == nil {
-			return Frame{Header: hdr}, nil, fmt.Errorf("%w: %v", ErrInvalidJSON, err)
-		}
 		if hdr, herr := parseHeaderBeforeBadPayload(trimmed); herr == nil {
 			return Frame{Header: hdr}, nil, fmt.Errorf("%w: %v", ErrInvalidJSON, err)
 		}
@@ -779,7 +776,7 @@ func DecodeHeaderAndBody(line []byte, needsBody func(FrameKind) bool) (Frame, Bo
 }
 
 // parseHeaderBeforeBadPayload 在顶层 payload 语法损坏导致 json.Unmarshal 整体失败时，
-// 仅截取 payload 之前的已合法顶层字段重新交给 ParseHeader 校验，恢复帧头降级能力。
+// 仅截取 payload 之前的已合法顶层字段重新解码并校验帧头，恢复帧头降级能力。
 func parseHeaderBeforeBadPayload(trimmed []byte) (Header, error) {
 	dec := json.NewDecoder(bytes.NewReader(trimmed))
 	tok, err := dec.Token()
@@ -789,6 +786,7 @@ func parseHeaderBeforeBadPayload(trimmed []byte) (Header, error) {
 	if d, ok := tok.(json.Delim); !ok || d != '{' {
 		return Header{}, ErrInvalidJSON
 	}
+	var skip borrowedRaw
 	prevEnd := dec.InputOffset()
 	for dec.More() {
 		keyTok, err := dec.Token()
@@ -799,19 +797,23 @@ func parseHeaderBeforeBadPayload(trimmed []byte) (Header, error) {
 		if !ok {
 			return Header{}, ErrInvalidJSON
 		}
-		var skip json.RawMessage
 		if err := dec.Decode(&skip); err != nil {
 			if key != "payload" {
 				return Header{}, err
 			}
 			prefix := bytes.TrimRight(trimmed[:prevEnd], " \t\r\n,")
-			if len(prefix) == 0 || prefix[0] != '{' {
-				return Header{}, ErrInvalidJSON
+			pe := getFrameEncoder()
+			defer putFrameEncoder(pe)
+			pe.buf.Write(prefix)
+			pe.buf.WriteByte('}')
+			var hdr Header
+			if err := json.Unmarshal(pe.buf.Bytes(), &hdr); err != nil {
+				return Header{}, fmt.Errorf("%w: %v", ErrInvalidJSON, err)
 			}
-			cand := make([]byte, len(prefix)+1)
-			copy(cand, prefix)
-			cand[len(prefix)] = '}'
-			return ParseHeader(cand)
+			if err := hdr.Validate(); err != nil {
+				return Header{}, err
+			}
+			return hdr, nil
 		}
 		prevEnd = dec.InputOffset()
 	}

@@ -53,31 +53,7 @@ func (p *Prompt) OptionKindByID(optionID string) (bridgeproto.PermissionOptionKi
 	if p == nil {
 		return "", false
 	}
-	optID := strings.TrimSpace(optionID)
-	if optID == "" {
-		return "", false
-	}
-	var (
-		found bool
-		kind  bridgeproto.PermissionOptionKind
-	)
-	for _, o := range p.Options {
-		if strings.TrimSpace(o.OptionID) != optID {
-			continue
-		}
-		if !found {
-			found = true
-			kind = o.Kind
-			continue
-		}
-		if o.Kind != kind {
-			return "", false
-		}
-	}
-	if !found {
-		return "", false
-	}
-	return kind, true
+	return bridgeproto.LookupPermissionOptionKind(p.Options, optionID)
 }
 
 // SelectedOptionKind 返回回应 r 在 p.Options 中选中的权限选项类别；
@@ -99,7 +75,7 @@ func (p *Prompt) StopsTurn(r Reply) bool {
 		return true
 	}
 	kind, ok := p.SelectedOptionKind(r)
-	return ok && (kind == bridgeproto.PermissionRejectOnce || kind == bridgeproto.PermissionRejectAlways)
+	return ok && bridgeproto.IsRejectOptionKind(kind)
 }
 
 // Response 是 can_use_tool 应答里的 response（behavior 那一层）。
@@ -256,15 +232,7 @@ func (p *Prompt) RespondBus(r Reply) (bridgeproto.PermissionResponseBody, error)
 			base.Interrupt = true
 			base.Message = RejectNoFeedback
 		} else {
-			if optID != "" {
-				base.Outcome = "selected"
-				base.OptionID = optID
-			} else if rejID := pickBusPermOption(p.Options, bridgeproto.PermissionRejectOnce, bridgeproto.PermissionRejectAlways); rejID != "" {
-				base.Outcome = "selected"
-				base.OptionID = rejID
-			} else {
-				base.Outcome = "cancelled"
-			}
+			p.applyDenyOption(&base, optID)
 			base.Message = RejectWithFeedback + feedback
 		}
 		return base, nil
@@ -274,15 +242,7 @@ func (p *Prompt) RespondBus(r Reply) (bridgeproto.PermissionResponseBody, error)
 		if err != nil {
 			return bridgeproto.PermissionResponseBody{}, err
 		}
-		if optID != "" {
-			base.Outcome = "selected"
-			base.OptionID = optID
-		} else if rejID := pickBusPermOption(p.Options, bridgeproto.PermissionRejectOnce, bridgeproto.PermissionRejectAlways); rejID != "" {
-			base.Outcome = "selected"
-			base.OptionID = rejID
-		} else {
-			base.Outcome = "cancelled"
-		}
+		p.applyDenyOption(&base, optID)
 		base.Message = RejectWithFeedback + clarifyText(p.Questions, r.Answers, r.Notes)
 		return base, nil
 	default:
@@ -290,8 +250,16 @@ func (p *Prompt) RespondBus(r Reply) (bridgeproto.PermissionResponseBody, error)
 	}
 }
 
-func isRejectOptionKind(kind bridgeproto.PermissionOptionKind) bool {
-	return kind == bridgeproto.PermissionRejectOnce || kind == bridgeproto.PermissionRejectAlways
+func (p *Prompt) applyDenyOption(base *bridgeproto.PermissionResponseBody, optID string) {
+	if optID != "" {
+		base.Outcome = "selected"
+		base.OptionID = optID
+	} else if rejID := pickBusPermOption(p.Options, bridgeproto.PermissionRejectOnce, bridgeproto.PermissionRejectAlways); rejID != "" {
+		base.Outcome = "selected"
+		base.OptionID = rejID
+	} else {
+		base.Outcome = "cancelled"
+	}
 }
 
 func (p *Prompt) validatedDenyOptionID(rawOptID string) (string, error) {
@@ -300,7 +268,7 @@ func (p *Prompt) validatedDenyOptionID(rawOptID string) (string, error) {
 		return "", nil
 	}
 	kind, ok := p.OptionKindByID(optID)
-	if !ok || !isRejectOptionKind(kind) {
+	if !ok || !bridgeproto.IsRejectOptionKind(kind) {
 		return "", fmt.Errorf("deny reply cannot select non-reject option_id %q", optID)
 	}
 	return optID, nil

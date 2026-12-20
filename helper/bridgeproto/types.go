@@ -273,6 +273,41 @@ type PermissionOption struct {
 	Description string               `json:"description,omitempty"`
 }
 
+// IsRejectOptionKind 报告 kind 是否属于拒绝类权限选项（reject_once 或 reject_always）。
+func IsRejectOptionKind(kind PermissionOptionKind) bool {
+	return kind == PermissionRejectOnce || kind == PermissionRejectAlways
+}
+
+// LookupPermissionOptionKind 按 optionID（双侧 TrimSpace）查找 opts 中对应的权限选项类别；
+// 空串、未命中或重复 option_id 且 Kind 冲突时，按 fail-closed 返回 ("", false)。
+func LookupPermissionOptionKind(opts []PermissionOption, optionID string) (PermissionOptionKind, bool) {
+	optID := strings.TrimSpace(optionID)
+	if optID == "" {
+		return "", false
+	}
+	var (
+		found bool
+		kind  PermissionOptionKind
+	)
+	for _, o := range opts {
+		if strings.TrimSpace(o.OptionID) != optID {
+			continue
+		}
+		if !found {
+			found = true
+			kind = o.Kind
+			continue
+		}
+		if o.Kind != kind {
+			return "", false
+		}
+	}
+	if !found {
+		return "", false
+	}
+	return kind, true
+}
+
 // --- 能力 7：子代理/后台任务控制面 ---
 
 // TaskType 标识后台任务类型。

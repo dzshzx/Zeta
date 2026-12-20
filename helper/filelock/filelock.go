@@ -73,15 +73,10 @@ func prepareLockTarget(lockPath string) (string, error) {
 	if lockPath == "" {
 		return "", os.ErrInvalid
 	}
-	abs := lockPath
-	if !filepath.IsAbs(abs) {
-		wd, err := os.Getwd()
-		if err != nil {
-			return "", err
-		}
-		abs = filepath.Join(wd, abs)
+	abs, err := filepath.Abs(lockPath)
+	if err != nil {
+		return "", err
 	}
-	abs = filepath.Clean(abs)
 	// 先解析父目录中的符号链接（如 macOS /var -> /private/var 或软链数据目录），
 	// 保留最终锁文件名交由 openLockFile（Unix 携带 O_NOFOLLOW）打开，拒绝符号链接锁文件。
 	parent, base := filepath.Dir(abs), filepath.Base(abs)

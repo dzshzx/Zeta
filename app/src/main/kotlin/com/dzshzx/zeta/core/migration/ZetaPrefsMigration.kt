@@ -20,6 +20,7 @@ import java.nio.file.StandardOpenOption
 import java.util.Locale
 import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
+import javax.xml.parsers.SAXParser
 import javax.xml.parsers.SAXParserFactory
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -265,9 +266,8 @@ internal object ZetaPrefsMigration {
                         else value
                     KEY_ASSISTANT_HARNESS -> {
                         if (value is JsonPrimitive && value.isString) {
-                            val text = value.content.trim().lowercase(Locale.ROOT)
-                            if (text.isEmpty() || text == LEGACY_CLAUDE_HARNESS) JsonNull
-                            else JsonPrimitive(text)
+                            normalizeAssistantHarness(value.content)?.let(::JsonPrimitive)
+                                ?: JsonNull
                         } else {
                             value
                         }
@@ -340,6 +340,9 @@ internal object ZetaPrefsMigration {
         return JsonObject(out)
     }
 
+    private fun normalizeAssistantHarness(raw: String): String? =
+        raw.trim().lowercase(Locale.ROOT).takeIf { it.isNotEmpty() && it != LEGACY_CLAUDE_HARNESS }
+
     private fun migratePrefsEntriesV1ToV2(
         entries: LinkedHashMap<String, PrefValue>,
     ): LinkedHashMap<String, PrefValue> {
@@ -356,10 +359,7 @@ internal object ZetaPrefsMigration {
                 }
                 KEY_ASSISTANT_HARNESS -> {
                     if (value is PrefValue.Str) {
-                        val text = value.value.trim().lowercase(Locale.ROOT)
-                        if (text.isNotEmpty() && text != LEGACY_CLAUDE_HARNESS) {
-                            out[key] = PrefValue.Str(text)
-                        }
+                        normalizeAssistantHarness(value.value)?.let { out[key] = PrefValue.Str(it) }
                     } else {
                         out[key] = value
                     }
@@ -517,19 +517,68 @@ internal sealed interface PrefValue {
 
 /** 严格解析与确定性输出 Android `SharedPreferences` XML（`<map>...</map>`）。 */
 internal object SharedPrefsXmlCodec {
-    private const val FEATURE_DISALLOW_DOCTYPE =
+    internal const val FEATURE_DISALLOW_DOCTYPE =
         "http://apache.org/xml/features/disallow-doctype-decl"
-    private const val FEATURE_LOAD_EXTERNAL_DTD =
+    internal const val FEATURE_LOAD_EXTERNAL_DTD =
         "http://apache.org/xml/features/nonvalidating/load-external-dtd"
-    private const val FEATURE_EXTERNAL_GENERAL_ENTITIES =
+    internal const val FEATURE_EXTERNAL_GENERAL_ENTITIES =
         "http://xml.org/sax/features/external-general-entities"
-    private const val FEATURE_EXTERNAL_PARAMETER_ENTITIES =
+    internal const val FEATURE_EXTERNAL_PARAMETER_ENTITIES =
         "http://xml.org/sax/features/external-parameter-entities"
-    private const val PROP_LEXICAL_HANDLER = "http://xml.org/sax/properties/lexical-handler"
+    internal const val PROP_LEXICAL_HANDLER = "http://xml.org/sax/properties/lexical-handler"
 
     private val failClosedEntityResolver = EntityResolver { _, _ ->
         throw SAXException("external entity resolution is disallowed")
     }
+
+    private open class FailClosedXmlHandler(private val dtdMessage: String) :
+        DefaultHandler(), LexicalHandler {
+        override fun resolveEntity(publicId: String?, systemId: String?): InputSource {
+            throw SAXException("external entity resolution is disallowed")
+        }
+
+        override fun startDTD(name: String?, publicId: String?, systemId: String?) {
+            throw SAXException(dtdMessage)
+        }
+
+        override fun endDTD() {}
+
+        override fun startEntity(name: String?) {}
+
+        override fun endEntity(name: String?) {}
+
+        override fun startCDATA() {}
+
+        override fun endCDATA() {}
+
+        override fun comment(ch: CharArray?, start: Int, length: Int) {}
+    }
+
+    private fun configureSecureSaxFactory(factory: SAXParserFactory): Boolean {
+        factory.isNamespaceAware = false
+        // Android ART 内置 Expat 解析器未覆写 setXIncludeAware，直接调用会抛
+        // UnsupportedOperationException。
+        try {
+            factory.isXIncludeAware = false
+        } catch (_: UnsupportedOperationException) {}
+        factory.trySetFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
+        // 实测 Android ART Harmony SAXParserFactoryImpl 不支持 disallow-doctype-decl
+        // （抛 SAXNotRecognizedException），但支持 lexical-handler 并在 startDTD 中
+        // fail-closed 拒绝 DTD；二者皆不可用时回退 DOM 严格解析。
+        val disallowDoctypeSet = factory.trySetFeature(FEATURE_DISALLOW_DOCTYPE, true)
+        factory.trySetFeature(FEATURE_LOAD_EXTERNAL_DTD, false)
+        factory.trySetFeature(FEATURE_EXTERNAL_GENERAL_ENTITIES, false)
+        factory.trySetFeature(FEATURE_EXTERNAL_PARAMETER_ENTITIES, false)
+        return disallowDoctypeSet
+    }
+
+    private fun setLexicalHandler(parser: SAXParser, handler: LexicalHandler): Boolean =
+        try {
+            parser.setProperty(PROP_LEXICAL_HANDLER, handler)
+            true
+        } catch (_: Exception) {
+            false
+        }
 
     /**
      * 稳态冷启动轻量流式校验：只用 [SAXParserFactory] 扫描事件流（零 DOM 树、零值字符串与条目 Map 分配），同时保留 fail-closed 严格检查（禁
@@ -543,22 +592,7 @@ internal object SharedPrefsXmlCodec {
         if (bytes.isEmpty()) return null
         val factory =
             try {
-                factoryProvider().apply {
-                    isNamespaceAware = false
-                    // Android ART 内置 Expat 解析器未覆写 setXIncludeAware，直接调用会抛
-                    // UnsupportedOperationException。
-                    try {
-                        isXIncludeAware = false
-                    } catch (_: UnsupportedOperationException) {}
-                    trySetFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
-                    // 实测 Android ART Harmony SAXParserFactoryImpl 不支持 disallow-doctype-decl
-                    // （抛 SAXNotRecognizedException），但支持 lexical-handler 并在 startDTD 中
-                    // fail-closed 拒绝 DTD；二者皆不可用时回退 DOM 严格解析。
-                    trySetFeature(FEATURE_DISALLOW_DOCTYPE, true)
-                    trySetFeature(FEATURE_LOAD_EXTERNAL_DTD, false)
-                    trySetFeature(FEATURE_EXTERNAL_GENERAL_ENTITIES, false)
-                    trySetFeature(FEATURE_EXTERNAL_PARAMETER_ENTITIES, false)
-                }
+                factoryProvider().also(::configureSecureSaxFactory)
             } catch (_: Exception) {
                 return null
             }
@@ -568,7 +602,7 @@ internal object SharedPrefsXmlCodec {
         var inSet = false
         var currentTag = ""
         val handler =
-            object : DefaultHandler(), LexicalHandler {
+            object : FailClosedXmlHandler("unexpected DTD") {
                 override fun startElement(
                     uri: String?,
                     localName: String?,
@@ -680,38 +714,13 @@ internal object SharedPrefsXmlCodec {
                     }
                 }
 
-                override fun resolveEntity(publicId: String?, systemId: String?): InputSource {
-                    throw SAXException("external entity resolution is disallowed")
-                }
-
-                override fun startDTD(name: String?, publicId: String?, systemId: String?) {
-                    throw SAXException("unexpected DTD")
-                }
-
-                override fun endDTD() {}
-
-                override fun startEntity(name: String?) {}
-
-                override fun endEntity(name: String?) {}
-
                 override fun startCDATA() {
                     throw SAXException("unexpected CDATA")
                 }
-
-                override fun endCDATA() {}
-
-                override fun comment(ch: CharArray?, start: Int, length: Int) {}
             }
         return try {
             val parser = factory.newSAXParser()
-            val lexicalHandlerSet =
-                try {
-                    parser.setProperty(PROP_LEXICAL_HANDLER, handler)
-                    true
-                } catch (_: Exception) {
-                    false
-                }
-            if (!lexicalHandlerSet) return null
+            if (!setLexicalHandler(parser, handler)) return null
             parser.parse(ByteArrayInputStream(bytes), handler)
             if (seenRoot && depth == 0) schemaVersion else null
         } catch (_: Exception) {
@@ -744,51 +753,16 @@ internal object SharedPrefsXmlCodec {
                     err,
                 )
             }
-        var disallowDoctypeSet = false
-        try {
-            saxFactory.isNamespaceAware = false
+        val disallowDoctypeSet =
             try {
-                saxFactory.isXIncludeAware = false
-            } catch (_: UnsupportedOperationException) {}
-            saxFactory.trySetFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
-            disallowDoctypeSet = saxFactory.trySetFeature(FEATURE_DISALLOW_DOCTYPE, true)
-            saxFactory.trySetFeature(FEATURE_LOAD_EXTERNAL_DTD, false)
-            saxFactory.trySetFeature(FEATURE_EXTERNAL_GENERAL_ENTITIES, false)
-            saxFactory.trySetFeature(FEATURE_EXTERNAL_PARAMETER_ENTITIES, false)
-        } catch (err: Exception) {
-            throw MigrationException("zeta.xml DTD precheck setup failed: ${err.message}", err)
-        }
-        val handler =
-            object : DefaultHandler(), LexicalHandler {
-                override fun resolveEntity(publicId: String?, systemId: String?): InputSource {
-                    throw SAXException("external entity resolution is disallowed")
-                }
-
-                override fun startDTD(name: String?, publicId: String?, systemId: String?) {
-                    throw SAXException("DOCTYPE is disallowed")
-                }
-
-                override fun endDTD() {}
-
-                override fun startEntity(name: String?) {}
-
-                override fun endEntity(name: String?) {}
-
-                override fun startCDATA() {}
-
-                override fun endCDATA() {}
-
-                override fun comment(ch: CharArray?, start: Int, length: Int) {}
+                configureSecureSaxFactory(saxFactory)
+            } catch (err: Exception) {
+                throw MigrationException("zeta.xml DTD precheck setup failed: ${err.message}", err)
             }
+        val handler = FailClosedXmlHandler("DOCTYPE is disallowed")
         try {
             val parser = saxFactory.newSAXParser()
-            val lexicalHandlerSet =
-                try {
-                    parser.setProperty(PROP_LEXICAL_HANDLER, handler)
-                    true
-                } catch (_: Exception) {
-                    false
-                }
+            val lexicalHandlerSet = setLexicalHandler(parser, handler)
             if (!disallowDoctypeSet && !lexicalHandlerSet) {
                 throw MigrationException(
                     "zeta.xml parser cannot enforce DOCTYPE rejection (disallow-doctype-decl and lexical-handler unsupported)",

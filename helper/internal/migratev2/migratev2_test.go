@@ -879,7 +879,7 @@ func TestCheckDoneFastRejectsV99AndDetectsResidualState(t *testing.T) {
 func TestScanHeaderSchemaVersionIgnoresNestedValues(t *testing.T) {
 	// 前 512 字节内嵌套对象与字符串均含 "schema_version": 99，但顶层为 2 时不得误触发 fail-closed。
 	headObj := []byte(`{"entries":{"a":{"nested":{"schema_version":99},"note":"{\"schema_version\": 99}"}},"schema_version":2}`)
-	if ver, found, valid := scanHeaderSchemaVersion(headObj); !found || !valid || ver != 2 {
+	if ver, found, valid := scanHeaderSchemaVersionWithEOF(headObj, false); !found || !valid || ver != 2 {
 		t.Fatalf("嵌套对象/字符串干扰时应解析出顶层 schema_version=2，实际 (%d, %v, %v)", ver, found, valid)
 	}
 
@@ -893,13 +893,13 @@ func TestScanHeaderSchemaVersionIgnoresNestedValues(t *testing.T) {
 
 	// 嵌套数组同样应跳过，顶层 schema_version=2 正常识别。
 	nestedArr := []byte(`{"entries":[{"schema_version":99},[1,{"schema_version":88}]],"schema_version":2}`)
-	if ver, found, valid := scanHeaderSchemaVersion(nestedArr); !found || !valid || ver != 2 {
+	if ver, found, valid := scanHeaderSchemaVersionWithEOF(nestedArr, false); !found || !valid || ver != 2 {
 		t.Fatalf("嵌套数组干扰时应解析出顶层 schema_version=2，实际 (%d, %v, %v)", ver, found, valid)
 	}
 
 	// 超深嵌套（>32 层）应返回 valid=false 回退冷路径。
 	deepNest := []byte(`{"entries":` + strings.Repeat("[", 40) + `1` + strings.Repeat("]", 40) + `,"schema_version":2}`)
-	if _, _, valid := scanHeaderSchemaVersion(deepNest); valid {
+	if _, _, valid := scanHeaderSchemaVersionWithEOF(deepNest, false); valid {
 		t.Fatal("超深嵌套应返回 valid=false 回退冷路径")
 	}
 
@@ -908,19 +908,19 @@ func TestScanHeaderSchemaVersionIgnoresNestedValues(t *testing.T) {
 	for i := len(truncated) - 480; i < len(truncated); i++ {
 		truncated[i] = 'x'
 	}
-	if _, _, valid := scanHeaderSchemaVersion(truncated[:headerFastReadBytes]); valid {
+	if _, _, valid := scanHeaderSchemaVersionWithEOF(truncated[:headerFastReadBytes], true); valid {
 		t.Fatal("截断的嵌套对象应返回 valid=false 以回退冷路径")
 	}
 
 	// 顶层数字紧贴缓冲末尾时应回退冷路径，防止 999 被截断误读为 99。
 	boundary := []byte(`{"schema_version":99`)
-	if _, _, valid := scanHeaderSchemaVersion(boundary); valid {
+	if _, _, valid := scanHeaderSchemaVersionWithEOF(boundary, false); valid {
 		t.Fatal("紧贴缓冲末尾的数字应返回 valid=false 以回退冷路径")
 	}
 
 	// 顶层重复 schema_version 在缓冲内应返回 valid=false 回退冷路径。
 	dup := []byte(`{"schema_version":2,"schema_version":99}`)
-	if _, _, valid := scanHeaderSchemaVersion(dup); valid {
+	if _, _, valid := scanHeaderSchemaVersionWithEOF(dup, false); valid {
 		t.Fatal("重复顶层 schema_version 应返回 valid=false 回退冷路径")
 	}
 }

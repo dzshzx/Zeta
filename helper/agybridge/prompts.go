@@ -343,28 +343,8 @@ func (b *bridge) replyPermissionDeny(pp *pendingPrompt, interrupt bool, message 
 }
 
 func isRejectACPOption(opts []acpPermOpt, optionID string) bool {
-	optID := strings.TrimSpace(optionID)
-	if optID == "" {
-		return false
-	}
-	var (
-		found bool
-		kind  string
-	)
-	for _, o := range opts {
-		if strings.TrimSpace(o.OptionID) != optID {
-			continue
-		}
-		if !found {
-			found = true
-			kind = o.Kind
-			continue
-		}
-		if o.Kind != kind {
-			return false
-		}
-	}
-	return found && (kind == "reject_once" || kind == "reject_always")
+	kind, ok := bridgeproto.LookupPermissionOptionKind(toBridgePermissionOptions(opts), optionID)
+	return ok && bridgeproto.IsRejectOptionKind(kind)
 }
 
 func matchAnswerOption(opts []acpPermOpt, updatedInput json.RawMessage) string {

@@ -76,6 +76,14 @@ func (e *proxyApprovalEntry) pickSafeAllowOnceID() string {
 	return ""
 }
 
+func optionMatchesAnswer(o bridgeproto.PermissionOption, ans string) bool {
+	if id := strings.TrimSpace(o.OptionID); id != "" && strings.EqualFold(id, ans) {
+		return true
+	}
+	name := strings.TrimSpace(o.Name)
+	return name != "" && strings.EqualFold(name, ans)
+}
+
 func (e *proxyApprovalEntry) matchesAllowAlwaysAnswer(answers map[string]string) bool {
 	if e == nil || len(e.allowAlwaysOpts) == 0 {
 		return false
@@ -86,10 +94,7 @@ func (e *proxyApprovalEntry) matchesAllowAlwaysAnswer(answers map[string]string)
 			continue
 		}
 		for _, o := range e.allowAlwaysOpts {
-			if id := strings.TrimSpace(o.OptionID); id != "" && strings.EqualFold(id, ans) {
-				return true
-			}
-			if name := strings.TrimSpace(o.Name); name != "" && strings.EqualFold(name, ans) {
+			if optionMatchesAnswer(o, ans) {
 				return true
 			}
 		}
@@ -109,10 +114,7 @@ func (e *proxyApprovalEntry) hasAllowedOptionMatch(answers map[string]string) bo
 		return false
 	}
 	for _, o := range e.prompt.Options {
-		if id := strings.TrimSpace(o.OptionID); id != "" && strings.EqualFold(id, ans) {
-			return true
-		}
-		if name := strings.TrimSpace(o.Name); name != "" && strings.EqualFold(name, ans) {
+		if optionMatchesAnswer(o, ans) {
 			return true
 		}
 	}
@@ -492,7 +494,8 @@ func (m *Manager) tryAnswerProxyPrompt(parentConv *Conversation, requestID strin
 		return true, err
 	}
 	isReject := reply.Kind == prompt.ReplyDeny
-	if optID := strings.TrimSpace(reply.OptionID); optID != "" {
+	optID := strings.TrimSpace(reply.OptionID)
+	if optID != "" {
 		// 对所有 ReplyKind 统一校验 option_id：先拦截 allow_always，再要求命中已剔除 allow_always 且无 Kind 冲突的白名单。
 		if entry.allowAlwaysIDs[optID] {
 			return true, locales.Err("errDelegatedElevationDenied")
@@ -504,7 +507,7 @@ func (m *Manager) tryAnswerProxyPrompt(parentConv *Conversation, requestID strin
 		if kind == bridgeproto.PermissionAllowAlways {
 			return true, locales.Err("errDelegatedElevationDenied")
 		}
-		if kind == bridgeproto.PermissionRejectOnce || kind == bridgeproto.PermissionRejectAlways {
+		if bridgeproto.IsRejectOptionKind(kind) {
 			if reply.Kind == prompt.ReplyAllow {
 				return true, fmt.Errorf("delegated allow reply cannot select reject option_id %q", optID)
 			}
@@ -514,7 +517,7 @@ func (m *Manager) tryAnswerProxyPrompt(parentConv *Conversation, requestID strin
 	if len(entry.allowAlwaysOpts) > 0 {
 		switch reply.Kind {
 		case prompt.ReplyAllow:
-			if strings.TrimSpace(reply.OptionID) == "" {
+			if optID == "" {
 				allowOnceID := entry.pickSafeAllowOnceID()
 				if allowOnceID == "" {
 					return true, locales.Err("errDelegatedElevationDenied")

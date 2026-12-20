@@ -538,9 +538,9 @@ object SettingsBackupCore {
             if (problem != null)
                 return Checked.Bad(Strings.settingsBackupItemProblem(index + 1, task.name, problem))
             active += task
+            if (active.size > Schedules.MAX_TASKS)
+                return Checked.Bad(Strings.settingsBackupMaxItems(Schedules.MAX_TASKS))
         }
-        if (active.size > Schedules.MAX_TASKS)
-            return Checked.Bad(Strings.settingsBackupMaxItems(Schedules.MAX_TASKS))
         if (active.isEmpty() && archived.isEmpty() && array.isNotEmpty())
             return Checked.Bad(Strings.settingsBackupOnlyPhoneLinux())
         return Checked.Ok(
@@ -595,9 +595,9 @@ object SettingsBackupCore {
                     Strings.settingsBackupEntryNamedProblem(index + 1, rule.name, problem),
                 )
             active += rule
+            if (active.size > NotifyRules.MAX_RULES)
+                return Checked.Bad(Strings.settingsBackupMaxEntries(NotifyRules.MAX_RULES))
         }
-        if (active.size > NotifyRules.MAX_RULES)
-            return Checked.Bad(Strings.settingsBackupMaxEntries(NotifyRules.MAX_RULES))
         if (active.isEmpty() && archived.isEmpty() && array.isNotEmpty())
             return Checked.Bad(Strings.settingsBackupOnlyPhoneLinux())
         return Checked.Ok(
@@ -633,6 +633,11 @@ object SettingsBackupCore {
             JsonObject(raw + ("id" to JsonPrimitive(newId)) + ("created" to JsonPrimitive(now))),
         )
 
+    private fun JsonObject.optionalText(key: String): String? {
+        val elem = this[key]
+        return if (elem != null && elem !is JsonNull) elem.text() else ""
+    }
+
     private fun archivedItemProblem(
         rawName: String,
         prompt: String,
@@ -646,11 +651,9 @@ object SettingsBackupCore {
         cwdInvalid: () -> String,
     ): String? {
         val name = rawName.trim()
-        val cwdElem = raw["cwd"]
-        val cwdText = if (cwdElem != null && cwdElem !is JsonNull) cwdElem.text() else ""
+        val cwdText = raw.optionalText("cwd")
         val cwd = cwdText?.trim().orEmpty()
-        val modelElem = raw["model"]
-        val modelText = if (modelElem != null && modelElem !is JsonNull) modelElem.text() else ""
+        val modelText = raw.optionalText("model")
         val model = modelText?.takeIf { it.isNotBlank() }
         return when {
             name.isEmpty() -> nameMissing()

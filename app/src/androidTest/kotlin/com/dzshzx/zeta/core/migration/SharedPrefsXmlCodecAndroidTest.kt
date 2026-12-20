@@ -22,12 +22,6 @@ import org.xml.sax.helpers.DefaultHandler
 class SharedPrefsXmlCodecAndroidTest {
     private companion object {
         const val TAG = "ArtXmlProbe"
-        const val FEATURE_DISALLOW_DOCTYPE = "http://apache.org/xml/features/disallow-doctype-decl"
-        const val FEATURE_LOAD_EXTERNAL_DTD =
-            "http://apache.org/xml/features/nonvalidating/load-external-dtd"
-        const val FEATURE_EXT_GENERAL = "http://xml.org/sax/features/external-general-entities"
-        const val FEATURE_EXT_PARAM = "http://xml.org/sax/features/external-parameter-entities"
-        const val PROP_LEXICAL_HANDLER = "http://xml.org/sax/properties/lexical-handler"
 
         val VALID_XML =
             """
@@ -69,16 +63,16 @@ class SharedPrefsXmlCodecAndroidTest {
         }
         val domDisallowSupported =
             probe("DOM disallow-doctype-decl=true") {
-                domFactory.setFeature(FEATURE_DISALLOW_DOCTYPE, true)
+                domFactory.setFeature(SharedPrefsXmlCodec.FEATURE_DISALLOW_DOCTYPE, true)
             }
         probe("DOM load-external-dtd=false") {
-            domFactory.setFeature(FEATURE_LOAD_EXTERNAL_DTD, false)
+            domFactory.setFeature(SharedPrefsXmlCodec.FEATURE_LOAD_EXTERNAL_DTD, false)
         }
         probe("DOM external-general-entities=false") {
-            domFactory.setFeature(FEATURE_EXT_GENERAL, false)
+            domFactory.setFeature(SharedPrefsXmlCodec.FEATURE_EXTERNAL_GENERAL_ENTITIES, false)
         }
         probe("DOM external-parameter-entities=false") {
-            domFactory.setFeature(FEATURE_EXT_PARAM, false)
+            domFactory.setFeature(SharedPrefsXmlCodec.FEATURE_EXTERNAL_PARAMETER_ENTITIES, false)
         }
 
         // 若当前 ART 的 DOM 工厂不支持 disallow-doctype-decl，确认 doc.doctype 与 SAX startDTD 至少提供有效防线。
@@ -86,19 +80,19 @@ class SharedPrefsXmlCodecAndroidTest {
         Log.i(TAG, "SAX factory=${saxFactory.javaClass.name}")
         val saxDisallowSupported =
             probe("SAX disallow-doctype-decl=true") {
-                saxFactory.setFeature(FEATURE_DISALLOW_DOCTYPE, true)
+                saxFactory.setFeature(SharedPrefsXmlCodec.FEATURE_DISALLOW_DOCTYPE, true)
             }
         probe("SAX external-general-entities=false") {
-            saxFactory.setFeature(FEATURE_EXT_GENERAL, false)
+            saxFactory.setFeature(SharedPrefsXmlCodec.FEATURE_EXTERNAL_GENERAL_ENTITIES, false)
         }
         probe("SAX external-parameter-entities=false") {
-            saxFactory.setFeature(FEATURE_EXT_PARAM, false)
+            saxFactory.setFeature(SharedPrefsXmlCodec.FEATURE_EXTERNAL_PARAMETER_ENTITIES, false)
         }
 
         var saxLexicalSupported = false
         try {
             val parser = SAXParserFactory.newInstance().newSAXParser()
-            parser.setProperty(PROP_LEXICAL_HANDLER, NoopLexicalHandler())
+            parser.setProperty(SharedPrefsXmlCodec.PROP_LEXICAL_HANDLER, NoopLexicalHandler())
             saxLexicalSupported = true
         } catch (err: Throwable) {
             Log.i(TAG, "SET[SAX lexical-handler]: ERR ${err.javaClass.name}: ${err.message}")

@@ -104,13 +104,17 @@ open class PrefsListStore<T>(
         return outcome.active
     }
 
-    private fun publish(list: List<T>, version: Long) {
+    protected fun publishIfCurrent(version: Long, applyLocked: () -> Unit) {
         postMain {
             synchronized(lock) {
                 if (cacheVersion != version) return@postMain
-                observed = cache ?: list
+                applyLocked()
             }
         }
+    }
+
+    private fun publish(list: List<T>, version: Long) {
+        publishIfCurrent(version) { observed = cache ?: list }
     }
 }
 
@@ -191,21 +195,13 @@ open class ArchivedPrefsListStore<T, A>(
         }
 
     private fun publishArchived(archived: List<A>, version: Long) {
-        postMain {
-            synchronized(lock) {
-                if (cacheVersion != version) return@postMain
-                archivedObserved = archivedCache ?: archived
-            }
-        }
+        publishIfCurrent(version) { archivedObserved = archivedCache ?: archived }
     }
 
     private fun publishBoth(active: List<T>, archived: List<A>, version: Long) {
-        postMain {
-            synchronized(lock) {
-                if (cacheVersion != version) return@postMain
-                assignObserved(cache ?: active)
-                archivedObserved = archivedCache ?: archived
-            }
+        publishIfCurrent(version) {
+            assignObserved(cache ?: active)
+            archivedObserved = archivedCache ?: archived
         }
     }
 }
