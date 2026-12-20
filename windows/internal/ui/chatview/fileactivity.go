@@ -286,7 +286,7 @@ func (ch *Chat) renderFileActivityCard(s items.Step, fa *items.FileActivity, sna
 	canOpenRead := fa.Kind == items.FileActivityRead && s.Path != "" && ch.canOpenWorkspaceFile()
 	canInspect := ch.OpenFileActivity != nil
 
-	widget.Surface{Shape: widget.ShapeBlock, Fill: k.NestedBlock, Edge: k.Divider}.Paint(ui.Column()).
+	widget.OutputSurface(k).Paint(ui.Column()).
 		Style(style.Width(style.Fill), style.Overflow(style.Clip)).Children(func() {
 		// 顶栏：路径或类别 + 快捷操作键
 		ui.Row().Style(style.Width(style.Fill), style.Padding(6, 10), style.Gap(6), style.Align(style.Center)).Children(func() {
@@ -332,24 +332,11 @@ func (ch *Chat) renderFileActivityCard(s items.Step, fa *items.FileActivity, sna
 			}
 		})
 
-		// 底栏：截断提示、read 一键跳工作区与 L3 全量检视入口
-		if canInspect || canOpenRead || snap.truncated {
+		// 底栏：仅保留截断提示（在工作区打开与查看完整内容已在顶栏提供）
+		if snap.truncated {
 			ui.Divider()
-			ui.Row().Style(style.Width(style.Fill), style.Padding(4, 10), style.Gap(8), style.Align(style.Center)).Children(func() {
-				if snap.truncated {
-					ui.Text(locales.ChatFileActTruncatedHint()).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Tertiary), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
-				}
-				ui.Spacer()
-				if canOpenRead {
-					widget.TextButton(locales.ChatFileActOpenInWorkspace()).OnClick(viewstate.Action(func() {
-						ch.openFileActivityPath(s.Path, fa.StartLine, fa.EndLine)
-					}))
-				}
-				if canInspect {
-					widget.TextButton(locales.ChatFileActInspectFull()).OnClick(viewstate.Action(func() {
-						ch.OpenFileActivity(s)
-					}))
-				}
+			ui.Row().Style(style.Width(style.Fill), style.Padding(6, 10), style.Gap(8), style.Align(style.Center)).Children(func() {
+				ui.Text(locales.ChatFileActTruncatedHint()).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Tertiary), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
 			})
 		}
 	})

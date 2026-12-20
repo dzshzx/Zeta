@@ -85,7 +85,7 @@ func (ch *Chat) userBubble(it items.Item, row int) {
 				if open {
 					label = locales.ChatCollapseMessage()
 				}
-				widget.TextButton(label).Style(s.AlignSelf(s.Start), s.Margin(4, 0, 0, -10)).Expanded(open).KeepFocus().OnClick(func() {
+				widget.MutedTextButton(label).Style(s.AlignSelf(s.Start), s.Margin(4, 0, 0, -10)).Expanded(open).KeepFocus().OnClick(func() {
 					expanded.Set(!open)
 					ch.ScrollToRow(row)
 				})

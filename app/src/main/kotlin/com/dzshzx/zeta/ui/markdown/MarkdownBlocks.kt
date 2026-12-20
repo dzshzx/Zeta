@@ -42,7 +42,6 @@ import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.TextTag
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
-import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.nestedBlock
 import com.dzshzx.zeta.ui.components.noticeSurface
 import top.yukonga.miuix.kmp.basic.Icon
@@ -321,7 +320,7 @@ private fun EmbedBlockView(block: MarkdownEmbedBlock, modifier: Modifier) {
             else -> null
         }
     MarkdownFileCard(
-        surface = modifier.fillMaxWidth().cardSurface(),
+        surface = modifier.fillMaxWidth().nestedBlock(),
         icon = ZetaIcons.Globe,
         badge = Strings.markdownInteractiveEmbed(),
         title = title,

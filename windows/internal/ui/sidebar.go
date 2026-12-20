@@ -136,7 +136,7 @@ func (a *App) sidebarTop() {
 		widget.MenuButton(func(t ui.Element) {
 			t.Label(locales.SidebarZetaMenu()).Style(style.Align(style.Center), style.Height(34), style.Padding(0, 6), style.Gap(6))
 			widget.Surface{Shape: widget.ShapeControl}.PaintSidebarInteractive(t).Children(func() {
-				ui.Text("Zeta").Style(style.FontWeight(style.Weight(widget.WeightStrong)), style.FontSize(19), style.TextColor(k.Secondary), style.SingleLine(true))
+				ui.Text("Zeta").Style(style.FontWeight(style.Weight(widget.WeightStrong)), style.FontSize(widget.SizeHeadlineM), style.TextColor(k.Secondary), style.SingleLine(true))
 				ui.Icon(widget.IconChevronDown).Style(style.Width(12), style.Height(12), style.TextColor(k.Tertiary))
 			})
 		}, func(m *widget.Menu) {

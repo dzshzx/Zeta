@@ -20,11 +20,13 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.DiffHunk
 import com.dzshzx.zeta.core.DiffKind
@@ -208,13 +210,16 @@ class ChatPolishAndStatsTest : ComposeUiTest() {
             }
         }
 
-        val footerClickLabel =
-            compose
-                .onNodeWithText(Strings.chatViewFullDiff())
-                .fetchSemanticsNode()
-                .config[SemanticsActions.OnClick]
-                .label
-        assertEquals(Strings.chatExpand(), footerClickLabel)
+        // 无预览宿主时（如数字助理浮窗）统一走中性灰 FoldToggleRow 原位展开，不出现「查看完整 Diff」蓝字。
+        compose.onNodeWithText(Strings.chatViewFullDiff()).assertDoesNotExist()
+        compose.onNodeWithText(Strings.chatExpand()).assertIsDisplayed()
+        compose.onNodeWithText(Strings.chatOmittedLines(4)).assertIsDisplayed()
+        val collapsedColor = resolvedTextColor(Strings.chatExpand())
+        val omittedColor = resolvedTextColor(Strings.chatOmittedLines(4))
+        assertEquals(omittedColor, collapsedColor)
+        val collapsedHeight =
+            compose.onNodeWithText(Strings.chatExpand()).getUnclippedBoundsInRoot().height
+        assertTrue("折叠底栏高度应不低于 40dp：actual=$collapsedHeight", collapsedHeight >= 39.dp)
 
         compose.onNodeWithContentDescription(Strings.chatCopyFilePath()).assertIsDisplayed()
         compose.onNodeWithText(Strings.chatCopyDiffContent()).assertDoesNotExist()
@@ -228,9 +233,15 @@ class ChatPolishAndStatsTest : ComposeUiTest() {
         compose.waitForIdle()
         compose.onNodeWithContentDescription(Strings.commonCopied()).assertIsDisplayed()
 
-        compose.onNodeWithText(Strings.chatOmittedLines(4)).assertIsDisplayed()
-        compose.onNodeWithText(Strings.chatViewFullDiff()).performClick()
+        compose.onNodeWithText(Strings.chatExpand()).performClick()
         compose.onNodeWithText("line 10", substring = true).assertIsDisplayed()
+        compose.onNodeWithText(Strings.chatCollapse()).assertIsDisplayed()
+        compose.onNodeWithText(Strings.chatOmittedLines(4)).assertDoesNotExist()
+        val expandedColor = resolvedTextColor(Strings.chatCollapse())
+        val expandedHeight =
+            compose.onNodeWithText(Strings.chatCollapse()).getUnclippedBoundsInRoot().height
+        assertEquals("展开与收起态底栏文字颜色应保持一致", collapsedColor, expandedColor)
+        assertEquals("展开与收起态底栏高度应保持一致", collapsedHeight, expandedHeight)
     }
 
     @Test

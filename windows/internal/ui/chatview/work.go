@@ -132,7 +132,11 @@ func (ch *Chat) mergedRow(r items.Row, row int) {
 		}
 		stepLeadIcon(stepIcon(r.Steps[0]), running != nil && !ch.WaitingPrompt, iconColor)
 		ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(8), style.Align(style.Center)).Children(func() {
-			stepTitleText(title).Style(style.TextColor(k.Text))
+			titleColor := k.Secondary
+			if running != nil {
+				titleColor = k.Text
+			}
+			stepTitleText(title).Style(style.TextColor(titleColor))
 			if running != nil {
 				if hint := lookOf(*running, locale).title; hint != "" {
 					ui.Text(hint).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Tertiary), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(50), style.MinWidth(0))
@@ -161,7 +165,7 @@ func (ch *Chat) mergedRow(r items.Row, row int) {
 				ui.Column().Key(s.ID).Style(style.Width(style.Fill)).Children(func() { ch.stepRow(s, row, stepNested, ui.Element{}) })
 			}
 			if rest := len(r.Steps) - len(shown); rest > 0 {
-				widget.TextButton(locales.ChatMoreSteps(rest)).Style(style.AlignSelf(style.Start)).OnClick(func() {
+				widget.MutedTextButton(locales.ChatMoreSteps(rest)).Style(style.AlignSelf(style.Start)).OnClick(func() {
 					more.Set(true)
 					ch.list.HoldPlace()
 				})
@@ -402,9 +406,9 @@ func stepLabel(s items.Step, title string, change *changeView, place stepPlace, 
 		}).Style(style.Grow(1))
 		return
 	}
-	color := k.Text
-	if place == stepNested || s.Kind == items.Thinking {
-		color = k.Secondary
+	color := k.Secondary
+	if s.Running() {
+		color = k.Text
 	}
 	hint := s.Hint
 	if s.Path != "" {
@@ -606,13 +610,13 @@ func (ch *Chat) collapsedThinkingPreview(text string, maxLines int, withIcon boo
 			widget.PointerCursor(),
 		).FocusRingOffset(-2).OnClick(onClick)
 	if withIcon {
-		b.Style(style.Gap(6), style.Align(style.Center))
+		b.Style(style.Gap(10), style.Align(style.Center))
 	} else {
 		b.Style(style.Align(style.Start))
 	}
 	b.Children(func() {
 		if withIcon {
-			ui.Icon(iconThinking).Style(style.Width(13), style.Height(13), style.TextColor(k.Tertiary), style.NoShrink(true))
+			ui.Icon(iconThinking).Style(style.Width(15), style.Height(15), style.TextColor(k.Tertiary), style.NoShrink(true))
 		}
 		t := ui.Text(text).Style(
 			style.FontSize(widget.SizeBodyS),
@@ -941,13 +945,13 @@ func (ch *Chat) stepDetailText(detail string) {
 	}
 	if ch.wrapLines() {
 		ch.SelectableContent(func() ui.Element {
-			return widget.Surface{Shape: widget.ShapeControl, Fill: k.NestedBlock}.Paint(ui.Box()).Style(style.Width(style.Fill), style.Padding(8, 10)).Selectable().Children(func() {
+			return widget.OutputSurface(k).Paint(ui.Box()).Style(style.Width(style.Fill), style.Overflow(style.Clip), style.Padding(8, 10)).Selectable().Children(func() {
 				output().Style(style.Width(style.Fill))
 			})
 		})
 		return
 	}
-	widget.Surface{Shape: widget.ShapeControl, Fill: k.NestedBlock}.Paint(widget.ScrollRow().Key("step-detail")).Style(style.Width(style.Fill)).Selectable().Children(func() {
+	widget.OutputSurface(k).Paint(widget.ScrollRow().Key("step-detail")).Style(style.Width(style.Fill)).Selectable().Children(func() {
 		ui.Box().Style(style.Padding(8, 10)).Children(func() {
 			output().Style(style.NoWrap(true))
 		})

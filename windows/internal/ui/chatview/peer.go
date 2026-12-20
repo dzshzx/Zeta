@@ -46,10 +46,8 @@ func (ch *Chat) peerMessage(it items.Item) {
 				ui.Text(title).Style(s.FontSize(widget.SizeBodyM), s.TextColor(k.Secondary), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.Grow(1))
 				if it.PeerSession != "" && ch.OpenConversation != nil {
 					peerID := it.PeerSession
-					ui.ButtonBase().Label(locales.ChatOpenPeerConversation()).Style(widget.PointerCursor(), s.Padding(2, 6)).OnClick(func() {
+					widget.TextButton(locales.ChatOpenPeerConversation()).OnClick(func() {
 						ch.OpenConversation(peerID)
-					}).Children(func() {
-						ui.Text(locales.ChatOpenPeerConversation()).Style(s.FontSize(widget.SizeBodyS), s.TextColor(k.PrimaryText), s.SingleLine(true))
 					})
 				}
 				if long {

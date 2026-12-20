@@ -103,7 +103,7 @@ func PasswordInput(key string, value *string, show *bool, label, placeholder str
 	return in
 }
 
-// TextButton 是透明底主色文字按钮（用于「重试」「前往」「展开全部」等轻量动作），使用真正的 ButtonBase，
+// TextButton 是透明底主色文字按钮（用于「重试」「前往」「查看对话」等导航/提交动作），使用真正的 ButtonBase，
 // 支持键盘 Tab 聚焦、统一悬停与按下反馈。
 func TextButton(label string) ui.Element {
 	k := Of()
@@ -111,6 +111,19 @@ func TextButton(label string) ui.Element {
 	Surface{Shape: ShapeCompact}.PaintInteractive(b)
 	b.Children(func() {
 		ui.Text(label).Style(s.FontSize(SizeBodyS), s.FontWeight(s.Weight(WeightAction)), s.TextColor(k.PrimaryText), s.SingleLine(true))
+	})
+	return b
+}
+
+// MutedTextButton 是透明底中性灰文字按钮（用于「展开更多」「加载更早」「收起」等原地展开/折叠动作），
+// 与蓝字 TextButton 区分导航/提交语义；使用真正的 ButtonBase，支持键盘 Tab 聚焦、统一悬停与按下反馈。
+func MutedTextButton(label string) ui.Element {
+	k := Of()
+	b := ui.ButtonBase().Label(label).Style(s.MinHeight(ControlSM), s.Padding(4, 10), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true),
+		s.TextColor(k.Secondary), s.Hover(s.TextColor(k.Text)), s.Disabled(s.TextColor(k.Tertiary)))
+	Surface{Shape: ShapeCompact}.PaintInteractive(b)
+	b.Children(func() {
+		ui.Text(label).Style(s.FontSize(SizeBodyS), s.FontWeight(s.Weight(WeightAction)), s.SingleLine(true))
 	})
 	return b
 }

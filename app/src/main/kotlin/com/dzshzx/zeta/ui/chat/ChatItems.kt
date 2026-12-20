@@ -803,7 +803,7 @@ fun WorkGroup(
     item: WorkItem,
     modifier: Modifier = Modifier,
     onOpenSubagent: ((String) -> Unit)? = null,
-    inset: Dp = LocalChatItemInsets.current.card,
+    inset: Dp = LocalChatItemInsets.current.text,
     liveThinking: ((ThinkingStep) -> ThinkingStep)? = null,
     live: () -> Boolean = { false },
 ) {

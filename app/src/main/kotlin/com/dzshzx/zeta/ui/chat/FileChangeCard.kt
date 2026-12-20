@@ -73,7 +73,7 @@ import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
-import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.miuix.nestedBlock
 import com.dzshzx.zeta.ui.components.miuix.pageBlock
 import com.dzshzx.zeta.ui.components.miuix.rememberCopiedFeedback
 import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
@@ -279,6 +279,7 @@ internal fun FileEditStepRow(
             stepId = step.id,
             running = step.running,
             detailVer = step.look.detailVer,
+            onPage = place != StepPlace.Flat,
         )
     }
 }
@@ -306,6 +307,7 @@ fun FileChangeCard(
     stepId: String = "",
     running: Boolean = false,
     detailVer: String = "",
+    onPage: Boolean = true,
 ) {
     val saveKey = stepId.ifEmpty { "${diff.path}:${diff.lineCount}:${diff.added}" }
     // 提升到 FileChangeCard 层保存，避免延迟对比重拉期间短暂切到 DeferredDiffNote 时卸载 ChangeBody 重置展开态。
@@ -336,14 +338,20 @@ fun FileChangeCard(
                 }
             }
         }
+    val diffLabel = kindLabel(resolved.diff)
+    val hasHeader =
+        resolved.diff.path.isNotBlank() || !diffLabel.isNullOrBlank() || copyTrailing != null
     Column(
-        modifier = modifier.fillMaxWidth().pageBlock(),
+        modifier = modifier.fillMaxWidth().let { if (onPage) it.pageBlock() else it.nestedBlock() },
     ) {
         FilePathBar(
             path = resolved.diff.path,
-            label = kindLabel(resolved.diff),
+            label = diffLabel,
             trailing = copyTrailing,
         )
+        if (hasHeader) {
+            WorkCardDivider()
+        }
         if (resolved.diff.deferred) {
             DeferredDiffNote(loading = resolved.loading)
         } else {
@@ -383,19 +391,26 @@ private fun ChangeBody(diff: FileDiff, expanded: Boolean, onToggleExpanded: () -
     val hidden = diff.lineCount - MaxShownLines
     if (long) {
         WorkCardDivider()
-        if (inPlace) {
-            FoldToggleRow(
-                text =
-                    if (hidden > 0) Strings.chatCollapseHidden(hidden) else Strings.chatCollapse(),
-                expanded = true,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
-                onToggle = showAll,
-            )
-        } else {
+        if (page != null) {
             DiffCardFooter(
                 omitted = preview.omitted,
-                opensPage = page != null,
                 onClick = showAll,
+            )
+        } else {
+            FoldToggleRow(
+                text =
+                    when {
+                        !inPlace -> Strings.chatExpand()
+                        hidden > 0 -> Strings.chatCollapseHidden(hidden)
+                        else -> Strings.chatCollapse()
+                    },
+                expanded = inPlace,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                onToggle = showAll,
+                minHeight = 40.dp,
+                trailing =
+                    if (!inPlace && preview.omitted > 0) Strings.chatOmittedLines(preview.omitted)
+                    else null,
             )
         }
     }
@@ -403,17 +418,13 @@ private fun ChangeBody(diff: FileDiff, expanded: Boolean, onToggleExpanded: () -
 }
 
 @Composable
-private fun DiffCardFooter(omitted: Int, opensPage: Boolean, onClick: () -> Unit) {
+private fun DiffCardFooter(omitted: Int, onClick: () -> Unit) {
     val colors = MiuixTheme.colorScheme
     Row(
         modifier =
             Modifier.fillMaxWidth()
                 .heightIn(min = 40.dp)
-                .clickable(
-                    role = Role.Button,
-                    onClickLabel = if (opensPage) null else Strings.chatExpand(),
-                    onClick = onClick,
-                )
+                .clickable(role = Role.Button, onClick = onClick)
                 .padding(horizontal = 10.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -443,9 +454,9 @@ private fun DiffCardFooter(omitted: Int, opensPage: Boolean, onClick: () -> Unit
             )
         }
         Icon(
-            imageVector = if (opensPage) MiuixSymbolIcons.ChevronForward else ZetaIcons.ChevronDown,
+            imageVector = MiuixSymbolIcons.ChevronForward,
             contentDescription = null,
-            modifier = Modifier.size(if (opensPage) 15.dp else 17.dp),
+            modifier = Modifier.size(15.dp),
             tint = colors.onSurfaceVariantSummary,
         )
     }

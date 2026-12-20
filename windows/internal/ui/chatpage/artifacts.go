@@ -402,11 +402,12 @@ func (a *Page) artifactOthers(p *chatPane, others []coreapi.ArtifactInfo) {
 			} else {
 				chip = surface.Paint(ui.Row().Key(art.Name))
 			}
-			chip.Style(style.MaxWidth(style.Percent(100)), style.Gap(8), style.Align(style.Center), style.Padding(5, 10)).Children(func() {
-				ui.Text(art.Name).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.MaxLines(1)).TruncateMiddle()
-				ui.Text(attach.FormatBytes(art.Size)).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Tertiary), style.SingleLine(true))
+			chip.Style(style.MaxWidth(style.Percent(100)), style.Gap(6), style.Align(style.Center), style.Padding(6, 10)).Children(func() {
+				ui.Icon(chatview.FileIcon(art.Name)).Style(style.Width(15), style.Height(15), style.TextColor(k.Secondary), style.NoShrink(true))
+				ui.Text(art.Name).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Text), style.MaxLines(1), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0)).TruncateMiddle()
+				ui.Text(attach.FormatBytes(art.Size)).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Tertiary), style.SingleLine(true), style.NoShrink(true))
 				if art.Path != "" {
-					ui.Icon(widget.IconDownload).Style(style.Width(12), style.Height(12), style.TextColor(k.Tertiary))
+					ui.Icon(widget.IconDownload).Style(style.Width(12), style.Height(12), style.TextColor(k.Tertiary), style.NoShrink(true))
 				}
 			})
 		}

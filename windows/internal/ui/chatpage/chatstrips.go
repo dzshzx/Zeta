@@ -214,12 +214,7 @@ func (a *Page) queueStrip(p *chatPane, act chat.TurnActivity) {
 			}
 			ui.Spacer()
 			if !p.state.Steering {
-				steer := ui.ButtonBase().Label(locales.ChatSteerNow()).Style(style.Padding(4, 10), style.Radius(widget.RadiusPill), style.Gap(4), style.Align(style.Center), widget.ButtonFeedback(style.Transparent, k.Halftone, k.Halftone), style.NoShrink(true))
-				steer.Children(func() {
-					ui.Icon(widget.IconBolt).Style(style.Width(14), style.Height(14), style.TextColor(k.PrimaryText))
-					ui.Text(locales.ChatSteerNow()).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.PrimaryText))
-				})
-				steer.OnClick(viewstate.Action(func() {
+				widget.ActionPillButton(widget.IconBolt, locales.ChatSteerNow()).OnClick(viewstate.Action(func() {
 					a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.Steer(ctx) })
 				}))
 			}

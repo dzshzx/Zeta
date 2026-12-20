@@ -182,14 +182,14 @@ func (ch *Chat) collapsedChanges(steps []items.Step, groupOpen *ui.Signal[bool])
 	if count == 0 {
 		return
 	}
-	ui.Column().Style(style.Width(style.Fill), style.Gap(8), style.Padding(2, 0, 6, 0)).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.Gap(0), style.Padding(2, 0, 6, 0)).Children(func() {
 		for _, s := range shown {
 			ui.Column().Key(s.ID).Style(style.Width(style.Fill)).Children(func() {
 				ch.changeCard(s, ch.changeView(s), true)
 			})
 		}
 		if count > collapsedCards {
-			widget.TextButton(locales.ChatMoreChanges(count - collapsedCards)).Style(style.AlignSelf(style.Start)).OnClick(func() {
+			widget.MutedTextButton(locales.ChatMoreChanges(count - collapsedCards)).Style(style.AlignSelf(style.Start)).OnClick(func() {
 				// 点它是要看其余的改动：把时间轴上合并的改文件行也一并点开。
 				for _, r := range items.Timeline(steps) {
 					if r.Merged() && r.Steps[0].Diff != nil {
@@ -251,19 +251,22 @@ func (ch *Chat) changeCard(s items.Step, v *changeView, header bool) {
 		}
 		ch.stepImages(s.Images)
 	}
-	widget.Surface{Shape: widget.ShapeControl, Fill: k.NestedBlock}.Paint(ui.Column()).Style(style.Width(style.Fill), style.Overflow(style.Clip)).Children(func() {
-		if !header {
+	if !header {
+		widget.OutputSurface(k).Paint(ui.Column()).Style(style.Width(style.Fill), style.Overflow(style.Clip)).Children(func() {
 			ui.Dynamic(func() { body(diffLabel(v.change)) })
-			return
-		}
+		})
+		return
+	}
+	ui.Column().Style(style.Width(style.Fill)).Children(func() {
 		open := ch.editOpen(s.ID)
 		p := ui.CollapsibleBase(open)
 		p.Trigger.OnChange(ch.list.HoldPlace)
 		changeHeader(p.Trigger, v, open)
 		p.Panel(func(panel ui.Element) {
-			panel.Style(style.Width(style.Fill))
-			ui.Divider()
-			ui.Dynamic(func() { body("") })
+			panel.Style(style.Width(style.Fill), style.Padding(2, 0, 8, timelineInset))
+			widget.OutputSurface(k).Paint(ui.Column()).Style(style.Width(style.Fill), style.Overflow(style.Clip)).Children(func() {
+				ui.Dynamic(func() { body("") })
+			})
 		})
 	})
 }
@@ -281,8 +284,8 @@ func changeBody(v *changeView, wrap bool) {
 		ui.Dynamic(func() {
 			head, tail := v.states(wrap)
 			for _, st := range []*editor.DiffState{head, tail} {
-				if st != nil && (st.Theme == nil || st.Theme.Background != k.NestedBlock) {
-					st.Theme = widget.EditorTheme(k.NestedBlock)
+				if st != nil && (st.Theme == nil || st.Theme.Background != k.CodeBody) {
+					st.Theme = widget.EditorTheme(k.CodeBody)
 				}
 			}
 			editor.DiffView(head).Key("diff").Style(style.Width(style.Fill))
@@ -306,16 +309,16 @@ func changeBody(v *changeView, wrap bool) {
 func changeHeader(row ui.Element, v *changeView, open *ui.Signal[bool]) {
 	k := widget.Of()
 	d := v.change
-	row.Style(style.Width(style.Fill), style.Gap(7), style.Align(style.Center), style.Padding(7, 10), widget.PointerCursor()).FocusRingOffset(-2).Tooltip(d.Path)
+	widget.Surface{Shape: widget.ShapeControl}.Paint(row).Style(style.Width(style.Fill), style.MinHeight(timelineRow), style.Gap(10), style.Align(style.Center), widget.PointerCursor()).FocusRingOffset(-2).Tooltip(d.Path)
 	if d.Path != "" {
 		row.ContextMenu(func(m *ui.Menu) { CopyFilePathItem(m, d.Path) })
 	}
 	row.Children(func() {
-		ui.Icon(iconEdit).Style(style.Width(14), style.Height(14), style.TextColor(k.Tertiary))
-		ui.Row().Style(style.Grow(1), style.Gap(6), style.Align(style.Center)).Children(func() {
-			ui.Text(items.BaseName(d.Path)).Style(style.FontSize(widget.SizeBodyS), style.FontWeight(style.Weight(widget.WeightItemTitle)), style.TextColor(k.Text), style.MaxLines(1), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0)).TruncateMiddle().Tooltip(d.Path)
+		ui.Icon(iconEdit).Style(style.Width(15), style.Height(15), style.TextColor(k.Tertiary), style.NoShrink(true))
+		ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(8), style.Align(style.Center)).Children(func() {
+			ui.Text(items.BaseName(d.Path)).Style(style.FontSize(widget.SizeBodyM), style.TextColor(k.Secondary), style.MaxLines(1), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0)).TruncateMiddle().Tooltip(d.Path)
 			if label := diffLabel(d); label != "" {
-				ui.Text(label).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.SingleLine(true))
+				ui.Text(label).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Tertiary), style.SingleLine(true))
 			}
 		})
 		changeCounts(v.added, v.removed)
@@ -334,9 +337,9 @@ func expandToggle(v *changeView) {
 		}
 		return locales.ChatCollapse()
 	}
-	b := ui.ButtonBase().Style(style.Width(style.Fill), style.Padding(7, 10), style.Gap(6), style.Align(style.Center), widget.PointerCursor()).Label(label).FocusRingOffset(-2)
+	b := ui.ButtonBase().Style(style.Width(style.Fill), style.Padding(7, 10), style.Gap(6), style.Align(style.Center), style.TextColor(k.Secondary), style.Hover(style.TextColor(k.Text)), widget.PointerCursor()).Label(label).FocusRingOffset(-2)
 	b.Children(func() {
-		ui.Text(label).Style(style.FontSize(widget.SizeBodyXS), style.FontWeight(style.Weight(widget.WeightAction)), style.TextColor(k.PrimaryText), style.Grow(1))
+		ui.Text(label).Style(style.FontSize(widget.SizeBodyXS), style.FontWeight(style.Weight(widget.WeightAction)), style.Grow(1))
 		widget.VerticalChevron(v.expanded.Get, 16)
 	})
 	b.OnClick(func() {

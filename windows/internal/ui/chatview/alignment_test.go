@@ -181,26 +181,26 @@ func TestDiffViewBackgroundAndTruncatedGap(t *testing.T) {
 	if !ok {
 		t.Fatalf("找不到 diff 末行")
 	}
-	// 末行右侧的空白处也要铺满 NestedBlock 底色。
+	// 末行右侧的空白处也要铺满 CodeBody 底色。
 	img := tt.Image()
 	colors := widget.For(true)
 	sx := int(tailLine.Bounds.X + tailLine.Bounds.W - 8)
 	sy := int(tailLine.Bounds.Y + tailLine.Bounds.H/2)
 	got := img.RGBAAt(sx, sy)
-	if got.R != colors.NestedBlock.R || got.G != colors.NestedBlock.G || got.B != colors.NestedBlock.B {
-		t.Errorf("深色 DiffView 背景 (%d,%d) = %v，期望 NestedBlock %v（而非 Window %v）", sx, sy, got, colors.NestedBlock, colors.Window)
+	if got.R != colors.CodeBody.R || got.G != colors.CodeBody.G || got.B != colors.CodeBody.B {
+		t.Errorf("深色 DiffView 背景 (%d,%d) = %v，期望 CodeBody %v（而非 Window %v）", sx, sy, got, colors.CodeBody, colors.Window)
 	}
 
 	clipped, ok := tt.Find(locales.ChatDiffClipped())
 	if !ok {
 		t.Fatalf("找不到截断提示 %q", locales.ChatDiffClipped())
 	}
-	// 无展开按钮时截断提示顶部补 6 DIP 内边距：框顶前 5 像素不应画出文字，保持纯 NestedBlock 底色。
+	// 无展开按钮时截断提示顶部补 6 DIP 内边距：框顶前 5 像素不应画出文字，保持纯 CodeBody 底色。
 	for dy := 0; dy < 5; dy++ {
 		y := int(clipped.Y) + dy
 		for x := int(clipped.X) + 10; x < int(clipped.X+clipped.W)-10; x++ {
 			p := img.RGBAAt(x, y)
-			if p.R != colors.NestedBlock.R || p.G != colors.NestedBlock.G || p.B != colors.NestedBlock.B {
+			if p.R != colors.CodeBody.R || p.G != colors.CodeBody.G || p.B != colors.CodeBody.B {
 				t.Fatalf("无展开按钮时截断提示顶部第 %d 像素 (%d,%d) 出现文字像素 %v，期望至少 6 DIP 留白", dy, x, y, p)
 			}
 		}

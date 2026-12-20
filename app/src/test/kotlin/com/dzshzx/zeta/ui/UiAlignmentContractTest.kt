@@ -37,7 +37,9 @@ import com.dzshzx.zeta.core.FileDiff
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.NoticeItem
 import com.dzshzx.zeta.core.SessionSummary
+import com.dzshzx.zeta.core.ThinkingStep
 import com.dzshzx.zeta.core.UsageView
+import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.conv.ArtifactGroup
 import com.dzshzx.zeta.core.conv.ArtifactInfo
 import com.dzshzx.zeta.core.conv.ArtifactKind
@@ -296,6 +298,49 @@ class UiAlignmentContractTest : ComposeUiTest() {
         assertTrue(
             "子代理错误卡片内文案至少距屏边 CardGroupHorizontalPadding（12dp）+ 卡片内边距：left=${errorText.left}",
             errorText.left >= CardGroupHorizontalPadding + 12.dp,
+        )
+    }
+
+    @Test
+    fun subagentPageAlignsWorkGroupWithCardTextInset() {
+        val log =
+            ConvSubagent(
+                toolUseId = "toolu_work",
+                meta = SubagentMeta(agentId = "a2", description = "工作组缩进"),
+                state = SubagentState.Completed,
+                items =
+                    listOf(
+                        AnswerItem("a1", "子代理正文基线", streaming = false),
+                        WorkItem(
+                            id = "w1",
+                            steps =
+                                listOf(
+                                    ThinkingStep(
+                                        id = "t1",
+                                        text = "思考详情",
+                                        running = false,
+                                        seconds = 2,
+                                    ),
+                                ),
+                        ),
+                    ),
+            )
+        setThemedContent { SubagentPage(log = log, onBack = {}) }
+
+        val answer = compose.onNodeWithText("子代理正文基线").getUnclippedBoundsInRoot()
+        val workRow =
+            compose.onNodeWithText(Strings.chatThinkingDoneIn(2)).getUnclippedBoundsInRoot()
+        val workTitle =
+            compose
+                .onNodeWithText(Strings.chatThinkingDoneIn(2), useUnmergedTree = true)
+                .getUnclippedBoundsInRoot()
+        assertDpClose("子代理正文左缩进为 CardTextInset（28dp）", CardTextInset, answer.left)
+        assertDpClose("子代理 WorkGroup 行左缘对齐 CardTextInset（28dp）", CardTextInset, workRow.left)
+        // FoldHeaderRow(Step) 的图标槽 18dp + 间距 8dp = 26dp；若 WorkGroup 误用 card(12dp)，标题会左偏 16dp。
+        assertDpClose(
+            "子代理 WorkGroup 标题左缘对齐正文 + 图标槽（CardTextInset + 26dp）",
+            answer.left + 26.dp,
+            workTitle.left,
         )
     }
 

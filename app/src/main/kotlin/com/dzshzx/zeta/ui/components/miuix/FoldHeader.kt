@@ -333,19 +333,37 @@ fun FoldToggleRow(
     expanded: Boolean,
     contentPadding: PaddingValues,
     onToggle: () -> Unit,
+    minHeight: Dp = Dp.Unspecified,
+    trailing: String? = null,
 ) {
     DisableSelection {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier =
                 Modifier.fillMaxWidth()
+                    .let { if (minHeight != Dp.Unspecified) it.heightIn(min = minHeight) else it }
                     .clickable(role = Role.Button, onClick = onToggle)
                     .padding(contentPadding),
         ) {
             SmallNote(
                 text,
-                modifier = Modifier.weight(1f, fill = false),
+                modifier =
+                    if (trailing != null) Modifier.weight(1f)
+                    else Modifier.weight(1f, fill = false),
             )
+            if (trailing != null) {
+                Text(
+                    text = trailing,
+                    style =
+                        MiuixTheme.textStyles.footnote2.copy(
+                            fontSize = 11.sp,
+                            fontFeatureSettings = "tnum",
+                        ),
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    modifier = Modifier.padding(start = 8.dp, end = 4.dp),
+                )
+            }
             VerticalChevron(expanded)
         }
     }

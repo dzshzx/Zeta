@@ -648,8 +648,15 @@ internal fun FileActivityCard(
                 FoldToggleRow(
                     text = if (inlineExpanded) Strings.chatCollapse() else Strings.chatExpand(),
                     expanded = inlineExpanded,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                     onToggle = openSheetOrExpand,
+                    minHeight = 40.dp,
+                    trailing =
+                        if (!inlineExpanded && preview.omitted > 0) {
+                            Strings.chatOmittedLines(preview.omitted)
+                        } else {
+                            null
+                        },
                 )
             }
         }
@@ -826,7 +833,7 @@ internal fun FileActivityLineRow(
     when (kind) {
         FileActivityKind.Read -> {
             Row(
-                modifier = modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 1.dp),
+                modifier = modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 1.dp),
                 verticalAlignment = Alignment.Top,
             ) {
                 if (numberWidth > 0 && line.lineNumber != null) {
@@ -913,9 +920,9 @@ private fun FileActivityFooter(
     Row(
         modifier =
             Modifier.fillMaxWidth()
-                .heightIn(min = 38.dp)
+                .heightIn(min = 40.dp)
                 .clickable(role = Role.Button, onClick = onClick)
-                .padding(horizontal = 10.dp, vertical = 9.dp),
+                .padding(horizontal = 10.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(

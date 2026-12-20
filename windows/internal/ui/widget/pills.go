@@ -44,6 +44,61 @@ func Tag(text string, tone StatusTone) ui.Element {
 	})
 }
 
+// ActionPillButton 是透明底主色图标文字胶囊按钮（如「立即打断并发送」），统一胶囊圆角与悬停/按下反馈。
+func ActionPillButton(icon *ui.SVG, label string) ui.Element {
+	k := Of()
+	b := ui.ButtonBase().Label(label).Style(s.Radius(RadiusPill), s.Padding(4, 10), s.Gap(4), s.Align(s.Center), s.NoShrink(true),
+		ButtonFeedback(s.Transparent, k.Halftone, k.Halftone))
+	b.Children(func() {
+		if icon != nil {
+			ui.Icon(icon).Style(s.Width(14), s.Height(14), s.TextColor(k.PrimaryText), s.NoShrink(true))
+		}
+		ui.Text(label).Style(s.FontSize(SizeBodyS), s.TextColor(k.PrimaryText), s.SingleLine(true))
+	})
+	return b
+}
+
+// SubtlePill 是淡灰底细边只读胶囊（如不可点击的上下文压缩提示），支持右键菜单与文本选中。
+func SubtlePill(icon *ui.SVG, label string, trailing *ui.SVG) ui.Element {
+	k := Of()
+	el := ui.Row().Selectable().Style(s.Radius(RadiusPill), s.Padding(5, 12), s.Gap(6), s.Align(s.Center), s.MaxWidth(s.Percent(100)),
+		s.Background(k.Tint), s.BorderWidth(1), s.BorderColor(k.Divider))
+	el.Children(func() { subtlePillBody(k, icon, label, SizeBodyXS, k.Secondary, trailing) })
+	return el
+}
+
+// SubtlePillButton 是淡灰底细边可点击胶囊按钮（如可展开摘要的上下文压缩胶囊）。
+func SubtlePillButton(icon *ui.SVG, label string, trailing *ui.SVG) ui.Element {
+	k := Of()
+	b := ui.ButtonBase().Label(label).Style(s.Radius(RadiusPill), s.Padding(5, 12), s.Gap(6), s.Align(s.Center), s.MaxWidth(s.Percent(100)),
+		ButtonFeedback(k.Tint, k.Hover, k.Press), s.BorderWidth(1), s.BorderColor(k.Divider))
+	b.Children(func() { subtlePillBody(k, icon, label, SizeBodyXS, k.Secondary, trailing) })
+	return b
+}
+
+// TonalPillButton 是淡灰底无边框胶囊按钮（如聊天中按需加载远程图片）。
+func TonalPillButton(icon *ui.SVG, label string) ui.Element {
+	k := Of()
+	b := ui.ButtonBase().Label(label).Style(s.Radius(RadiusPill), s.Padding(7, 11), s.Gap(6), s.Align(s.Center),
+		ButtonFeedback(k.Tint, k.Hover, k.Press))
+	b.Children(func() { subtlePillBody(k, icon, label, SizeBodyS, k.PrimaryText, nil) })
+	return b
+}
+
+func subtlePillBody(k *Colors, icon *ui.SVG, label string, fontSize float32, iconInk s.Color, trailing *ui.SVG) {
+	if icon != nil {
+		sz := float32(13)
+		if fontSize >= SizeBodyS {
+			sz = 15
+		}
+		ui.Icon(icon).Style(s.Width(sz), s.Height(sz), s.TextColor(iconInk), s.NoShrink(true))
+	}
+	ui.Text(label).Style(s.FontSize(fontSize), s.TextColor(k.Secondary), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
+	if trailing != nil {
+		ui.Icon(trailing).Style(s.Width(12), s.Height(12), s.TextColor(k.Tertiary), s.NoShrink(true))
+	}
+}
+
 // FloatingButton 是悬浮在滚动区之上的按钮：label 为空时为 32×32 正圆纯图标按钮，
 // 非空时为 32px 高胶囊按钮；统一带 PanelShadow 以及悬停/按下态。
 func FloatingButton(icon *ui.SVG, label string) ui.Element {

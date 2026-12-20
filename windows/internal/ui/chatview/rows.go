@@ -58,10 +58,10 @@ func fileChip(entry string) {
 	if !folder {
 		ic = FileIcon(name)
 	}
-	widget.Surface{Shape: widget.ShapeCard, Fill: k.Chip}.Paint(ui.Row()).Style(s.Gap(6), s.Align(s.Center), s.Padding(6, 12, 6, 10), s.MaxWidth(320)).
+	widget.Surface{Shape: widget.ShapeControl, Fill: k.Tint}.Paint(ui.Row()).Style(s.Gap(6), s.Align(s.Center), s.Padding(6, 10), s.MaxWidth(320)).
 		Tooltip(path).ContextMenu(func(m *ui.Menu) { CopyFilePathItem(m, path) }).Children(func() {
-		ui.Icon(ic).Style(s.Width(15), s.Height(15), s.TextColor(k.Secondary))
-		ui.Text(name).Style(s.FontSize(widget.SizeBodyS), s.MaxLines(1), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0)).TruncateMiddle()
+		ui.Icon(ic).Style(s.Width(15), s.Height(15), s.TextColor(k.Secondary), s.NoShrink(true))
+		ui.Text(name).Style(s.FontSize(widget.SizeBodyS), s.TextColor(k.Text), s.MaxLines(1), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0)).TruncateMiddle()
 	})
 }
 
@@ -190,43 +190,23 @@ func (ch *Chat) noticeRow(it items.Item) {
 }
 
 func (ch *Chat) compactionCapsule(it items.Item, said string) {
-	k := widget.Of()
 	ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(8, 0, 8, 0)).Children(func() {
-		clickable := ch.OpenCompaction != nil
 		var el ui.Element
-		if clickable {
+		if ch.OpenCompaction != nil {
 			item := it
-			el = ui.ButtonBase().Key("compaction-capsule:" + it.ID).
-				Label(said).
+			el = widget.SubtlePillButton(widget.IconCollapse, said, widget.IconForward).
+				Key("compaction-capsule:" + it.ID).
 				Tooltip(locales.ChatCompactionOpenTip()).
-				Style(widget.ButtonFeedback(k.NestedBlock, k.NestedBlock.Mix(k.Text, 0.06), k.NestedBlock.Mix(k.Text, 0.12))).
 				OnClick(viewstate.Action(func() {
 					if ch.OpenCompaction != nil {
 						ch.OpenCompaction(item)
 					}
 				}))
 		} else {
-			el = ui.Row().Key("compaction-capsule:" + it.ID).
-				Selectable().
-				Style(s.Background(k.NestedBlock))
+			el = widget.SubtlePill(widget.IconCollapse, said, nil).
+				Key("compaction-capsule:" + it.ID)
 		}
-		el.ContextMenu(func(m *ui.Menu) { widget.CopyItem(m, said) }).
-			Style(
-				s.Radius(widget.RadiusPill),
-				s.Padding(5, 12),
-				s.Gap(6),
-				s.Align(s.Center),
-				s.MaxWidth(s.Percent(100)),
-				s.BorderWidth(1),
-				s.BorderColor(k.Divider),
-			).
-			Children(func() {
-				ui.Icon(widget.IconCollapse).Style(s.Width(13), s.Height(13), s.TextColor(k.Secondary), s.NoShrink(true))
-				ui.Text(said).Style(s.FontSize(widget.SizeBodyXS), s.TextColor(k.Secondary), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
-				if clickable {
-					ui.Icon(widget.IconForward).Style(s.Width(12), s.Height(12), s.TextColor(k.Tertiary), s.NoShrink(true))
-				}
-			})
+		el.ContextMenu(func(m *ui.Menu) { widget.CopyItem(m, said) })
 	})
 }
 

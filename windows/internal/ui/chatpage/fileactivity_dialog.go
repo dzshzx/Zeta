@@ -144,7 +144,6 @@ func (a *Page) fileActivityDialog(p *chatPane) {
 }
 
 func (a *Page) fileActivityDialogContent(p *chatPane, dlg *fileActivityDialogState, closeDlg func()) {
-	k := widget.Of()
 	step := dlg.step
 	fa := step.FileActivity
 	locale := ui.Current().Locale()
@@ -180,11 +179,7 @@ func (a *Page) fileActivityDialogContent(p *chatPane, dlg *fileActivityDialogSta
 			notice = locales.ChatFileActFullTruncated(dlg.detail.TotalLines, attach.FormatBytes(int64(dlg.detail.TotalBytes)))
 		}
 		ui.Box().Style(style.Width(style.Fill), style.Padding(0, widget.DialogPadding, 8, widget.DialogPadding), style.NoShrink(true)).Children(func() {
-			widget.Surface{Shape: widget.ShapeControl, Fill: k.NestedBlock, Edge: k.Divider}.Paint(ui.Row()).
-				Style(style.Width(style.Fill), style.Padding(6, 10), style.Gap(6), style.Align(style.Center)).Children(func() {
-				ui.Icon(widget.IconInfo).Style(style.Width(14), style.Height(14), style.TextColor(k.Secondary), style.NoShrink(true))
-				ui.Text(notice).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.Grow(1), style.MinWidth(0))
-			})
+			widget.Notice(notice, widget.Info)
 		})
 	}
 

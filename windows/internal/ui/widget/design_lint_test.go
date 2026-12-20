@@ -25,7 +25,10 @@ import (
 //  8. 新增 PopoverMenu：除侧栏行尾既定白名单（sidebar.go）外，禁止散落新增 PopoverMenu / PopoverMenuButton；
 //  9. 滚动视图和滑块样式由 widget 统一提供；
 //
-// 10. 交互光标与禁用态退回：禁止业务层直接设置 style.Cursor(CursorPointer / CursorText)，且声明交互光标时同组样式须带 Disabled(Cursor(CursorDefault))。
+// 10. 交互光标与禁用态退回：禁止业务层直接设置 style.Cursor(CursorPointer / CursorText)，且声明交互光标时同组样式须带 Disabled(Cursor(CursorDefault))；
+// 11. 禁止 NestedBlock 与描边叠加：Surface{Fill: k.NestedBlock} 禁配 Edge，style.Background(k.NestedBlock) 禁配四周边框（仅放行表头底边 BorderWidth(0, 0, n, 0)）；
+// 12. 字号阶梯：除 widget/ 外禁止裸数字字面量 .FontSize(数字)，须使用 widget.Size* 常量；
+// 13. 胶囊按钮收敛：除 widget/ 外禁止手拼 RadiusPill + ButtonFeedback，须使用 widget 胶囊原语。
 func TestDesignLint(t *testing.T) {
 	uiRoot := filepath.Clean("..")
 	fset := token.NewFileSet()
@@ -157,6 +160,7 @@ func lintFile(fset *token.FileSet, file *ast.File, rel string) []string {
 		switch node := n.(type) {
 		case *ast.CompositeLit:
 			checkWeightCompositeLit(node, add)
+			checkNestedBlockSurface(node, add)
 			return true
 		case *ast.AssignStmt:
 			if len(node.Lhs) == len(node.Rhs) {
@@ -225,9 +229,19 @@ func lintFile(fset *token.FileSet, file *ast.File, rel string) []string {
 
 		case "FontSize":
 			if len(call.Args) == 1 {
-				if v, ok := numericLiteral(call.Args[0]); ok && v > 0 && v < 12 {
-					add(call.Pos(), fmt.Sprintf("禁止低于最小字号阶梯的 .FontSize(%g)（最小 12 DIP，请使用 widget.SizeBodyXS 及以上阶梯）", v))
+				if v, ok := numericLiteral(call.Args[0]); ok {
+					if v > 0 && v < 12 {
+						add(call.Pos(), fmt.Sprintf("禁止低于最小字号阶梯的 .FontSize(%g)（最小 12 DIP，请使用 widget.SizeBodyXS 及以上阶梯）", v))
+					} else if !inWidget {
+						add(call.Pos(), fmt.Sprintf("禁止业务层使用裸数字 .FontSize(%g)，请使用 widget.Size* 字号常量", v))
+					}
 				}
+			}
+
+		case "Style":
+			checkNestedBlockStyle(call, add)
+			if !inWidget {
+				checkHandRolledPillStyle(call, add)
 			}
 
 		case "Shadow":
@@ -581,5 +595,145 @@ func bindFn() s.CursorShape { return s.CursorPointer }`
 	}
 	if got := lintFile(fset, file, "widget/sample.go"); len(got) != 2 {
 		t.Fatalf("widget 层应拦截 2 处缺 Disabled(CursorDefault) 的 CursorPointer/CursorText：%v", got)
+	}
+}
+
+func isNestedBlockExpr(expr ast.Expr) bool {
+	return exprIdentName(expr) == "NestedBlock"
+}
+
+func isZeroColorExpr(expr ast.Expr) bool {
+	cl, ok := expr.(*ast.CompositeLit)
+	return ok && len(cl.Elts) == 0 && exprIdentName(cl.Type) == "Color"
+}
+
+func checkNestedBlockSurface(cl *ast.CompositeLit, add func(token.Pos, string)) {
+	if exprIdentName(cl.Type) != "Surface" {
+		return
+	}
+	hasNestedFill, hasEdge := false, false
+	for _, elt := range cl.Elts {
+		kv, ok := elt.(*ast.KeyValueExpr)
+		if !ok {
+			continue
+		}
+		k, ok := kv.Key.(*ast.Ident)
+		if !ok {
+			continue
+		}
+		switch k.Name {
+		case "Fill":
+			if isNestedBlockExpr(kv.Value) {
+				hasNestedFill = true
+			}
+		case "Edge":
+			if !isZeroColorExpr(kv.Value) {
+				hasEdge = true
+			}
+		}
+	}
+	if hasNestedFill && hasEdge {
+		add(cl.Pos(), "禁止 NestedBlock 叠加 Edge 描边，请改用 widget.OutputSurface 或 widget.Notice")
+	}
+}
+
+func isBottomOnlyBorderWidth(call *ast.CallExpr) bool {
+	if len(call.Args) != 4 {
+		return false
+	}
+	top, ok0 := numericLiteral(call.Args[0])
+	right, ok1 := numericLiteral(call.Args[1])
+	bottom, ok2 := numericLiteral(call.Args[2])
+	left, ok3 := numericLiteral(call.Args[3])
+	return ok0 && ok1 && ok2 && ok3 && top == 0 && right == 0 && left == 0 && bottom > 0
+}
+
+func checkNestedBlockStyle(call *ast.CallExpr, add func(token.Pos, string)) {
+	hasNestedBG, hasBadBorder := false, false
+	for _, arg := range call.Args {
+		fn, ok := arg.(*ast.CallExpr)
+		if !ok {
+			continue
+		}
+		switch exprIdentName(fn.Fun) {
+		case "Background":
+			if len(fn.Args) == 1 && isNestedBlockExpr(fn.Args[0]) {
+				hasNestedBG = true
+			}
+		case "BorderWidth":
+			if !isBottomOnlyBorderWidth(fn) {
+				hasBadBorder = true
+			}
+		}
+	}
+	if hasNestedBG && hasBadBorder {
+		add(call.Pos(), "禁止 Background(k.NestedBlock) 叠加四周边框 BorderWidth，仅放行表头底边 BorderWidth(0, 0, n, 0)")
+	}
+}
+
+func styleHasPillAndFeedback(call *ast.CallExpr) (hasPill, hasFeedback bool) {
+	for _, arg := range call.Args {
+		fn, ok := arg.(*ast.CallExpr)
+		if !ok {
+			continue
+		}
+		switch exprIdentName(fn.Fun) {
+		case "Radius":
+			if len(fn.Args) == 1 && isRadiusPillExpr(fn.Args[0]) {
+				hasPill = true
+			}
+		case "ButtonFeedback":
+			hasFeedback = true
+		}
+	}
+	return hasPill, hasFeedback
+}
+
+func checkHandRolledPillStyle(call *ast.CallExpr, add func(token.Pos, string)) {
+	hasPill, hasFeedback := styleHasPillAndFeedback(call)
+	if sel, ok := call.Fun.(*ast.SelectorExpr); ok {
+		cur, isCall := sel.X.(*ast.CallExpr)
+		for isCall && cur != nil {
+			curSel, isSel := cur.Fun.(*ast.SelectorExpr)
+			if !isSel {
+				break
+			}
+			if curSel.Sel.Name == "Style" {
+				p, f := styleHasPillAndFeedback(cur)
+				hasPill = hasPill || p
+				hasFeedback = hasFeedback || f
+			}
+			cur, isCall = curSel.X.(*ast.CallExpr)
+		}
+	}
+	if hasPill && hasFeedback {
+		add(call.Pos(), "禁止业务层手拼 RadiusPill + ButtonFeedback，请使用 widget.ActionPillButton / SubtlePillButton / TonalPillButton / FilterChip")
+	}
+}
+
+func TestDesignLintNewRules(t *testing.T) {
+	const src = `package p
+import s "github.com/egoist/mygo/style"
+func f() {
+	_ = widget.Surface{Shape: widget.ShapeBlock, Fill: k.NestedBlock, Edge: k.Divider}
+	_ = widget.Surface{Shape: widget.ShapeBlock, Fill: k.NestedBlock, Edge: s.Color{}}
+	el.Style(s.Background(k.NestedBlock), s.BorderWidth(1))
+	el.Style(s.Background(k.NestedBlock), s.BorderWidth(0, 0, 1, 0))
+	el.Style(s.FontSize(17))
+	el.Style(s.FontSize(widget.SizeHeadlineXS))
+	el.Style(s.Radius(widget.RadiusPill), widget.ButtonFeedback(k.Tint, k.Hover, k.Press))
+	el.Style(s.Radius(widget.RadiusPill)).Style(widget.ButtonFeedback(k.Tint, k.Hover, k.Press))
+}`
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "sample.go", src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := lintFile(fset, file, "page/sample.go")
+	if len(got) != 5 {
+		t.Fatalf("期望拦截 5 处新规范违规（NestedBlock+Edge/4边、裸数字FontSize、2处手拼胶囊），实际 %d 处: %v", len(got), got)
+	}
+	if wgot := lintFile(fset, file, "widget/sample.go"); len(wgot) != 2 {
+		t.Fatalf("widget 层应仅拦截 2 处 NestedBlock+描边违规，实际 %d 处: %v", len(wgot), wgot)
 	}
 }

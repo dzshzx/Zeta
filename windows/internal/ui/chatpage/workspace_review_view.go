@@ -106,7 +106,7 @@ func (a *Page) reviewToolbar(p *chatPane, t *workspaceTab, wide bool) {
 			if r.split {
 				label = locales.WsReviewUnified()
 			}
-			widget.TextButton(label).OnClick(viewstate.Action(func() { r.split = !r.split; r.revision++ }))
+			widget.SmallButton(label).OnClick(viewstate.Action(func() { r.split = !r.split; r.revision++ }))
 		}
 		widget.FlatButton(widget.IconRefresh, locales.CommonRefresh(), widget.FlatPanel.WithIcon(15)).OnClick(viewstate.Action(func() { a.refreshReview(p, t) }))
 		widget.MenuButton(func(b ui.Element) {

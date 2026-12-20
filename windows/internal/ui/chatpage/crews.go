@@ -90,24 +90,27 @@ func (a *Page) records(p *chatPane, it items.Item) (items.Item, []chatview.Recor
 
 func (a *Page) crewCards(p *chatPane) {
 	c := ui.Current()
-	card := func(key string, fn func()) {
-		widget.CardSurface(widget.Of()).Paint(ui.Column().Key(key)).Style(style.Width(style.Fill), style.Overflow(style.Clip)).Children(fn)
+	section := func(key string, fn func()) {
+		ui.Column().Key(key).Style(style.Width(style.Fill)).Children(func() {
+			ui.Divider()
+			fn()
+		})
 	}
 	for _, r := range p.crews.active {
-		card("workflow/"+r.ID, func() {
+		section("workflow/"+r.ID, func() {
 			crewHeader(widget.IconFlow, r.Title, a.runClock(r), nil)
 			a.workflowProgress(p, r)
 		})
 	}
 	if crew := p.crews.live(); crew != nil {
-		card("swarm", func() {
+		section("swarm", func() {
 			crewHeader(widget.IconTeam, crew.Title, "", nil)
 			crewMembers(crew.Members, widget.Of().Card, false)
 			a.swarmJump(p)
 		})
 	}
 	if p.crews.boardProblem(p.state) {
-		card("swarm", func() {
+		section("swarm", func() {
 			crewHeader(widget.IconTeam, cmp.Or(swarmStateTitle(p.state.Swarm), locales.TasksSwarmTitle()), "", nil)
 			ui.Text(swarmEntrySummary(p.state.Swarm, c.Locale())).Style(style.FontSize(widget.SizeBodyS), style.TextColor(widget.Of().Secondary), style.Padding(0, stripContentX, 8, stripContentX))
 			a.swarmJump(p)

@@ -518,17 +518,10 @@ func (ch *Chat) waitsForTap(im items.Image) bool {
 }
 
 func (ch *Chat) remotePrompt(im items.Image) {
-	k := widget.Of()
 	site := im.URL[strings.Index(im.URL, "://")+3:]
 	if i := strings.IndexByte(site, '/'); i >= 0 {
 		site = site[:i]
 	}
-	b := ui.ButtonBase().Label(locales.ChatLoadImage(site)).Tooltip(im.URL).Style(widget.ButtonFeedback(k.Tint, k.Hover, k.Press), style.Radius(widget.RadiusPill), style.Padding(7, 11))
-	b.Children(func() {
-		ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-			ui.Icon(iconImage).Style(style.Width(15), style.Height(15), style.TextColor(k.PrimaryText))
-			ui.Text(locales.ChatLoadImage(site)).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Secondary), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1))
-		})
-	})
-	b.OnClick(viewstate.Action(func() { ch.allowed[im.CacheKey()] = true }))
+	widget.TonalPillButton(iconImage, locales.ChatLoadImage(site)).Tooltip(im.URL).
+		OnClick(viewstate.Action(func() { ch.allowed[im.CacheKey()] = true }))
 }

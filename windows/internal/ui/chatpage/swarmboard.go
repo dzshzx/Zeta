@@ -264,7 +264,7 @@ func (a *Page) swarmLoadEarlierButton(p *chatPane, v *swarmView, omitted int) {
 			})
 			return
 		}
-		widget.TextButton(locales.SwarmLoadEarlier(omitted)).OnClick(viewstate.Action(func() { a.loadSwarmEarlier(p, v) }))
+		widget.MutedTextButton(locales.SwarmLoadEarlier(omitted)).OnClick(viewstate.Action(func() { a.loadSwarmEarlier(p, v) }))
 	})
 }
 

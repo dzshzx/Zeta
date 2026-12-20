@@ -174,11 +174,13 @@ func (a *Page) questionCard(p *chatPane, pr prompt.Prompt, qsState *questionProm
 			}, func() { questionOptions(activeQ, qa, a.wrapLines()) })
 		})
 		if !pr.NoClarify {
-			clarify := ui.Text(locales.PromptQuestionClarify()).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.PrimaryText), style.Padding(12, widget.DialogPadding), widget.PointerCursor()).Role(ui.RoleButton).Disabled(f.sending)
-			clarify.OnClick(viewstate.Action(func() {
-				answers, notes := qsState.replies(qs)
-				a.answer(p, pr, prompt.Reply{Kind: prompt.ReplyClarify, Answers: answers, Notes: notes})
-			}))
+			widget.TextButton(locales.PromptQuestionClarify()).
+				Style(style.AlignSelf(style.Start), style.Margin(4, 0, 4, widget.DialogPadding-10)).
+				Disabled(f.sending).
+				OnClick(viewstate.Action(func() {
+					answers, notes := qsState.replies(qs)
+					a.answer(p, pr, prompt.Reply{Kind: prompt.ReplyClarify, Answers: answers, Notes: notes})
+				}))
 		}
 	}, func() {
 		button(locales.PromptQuestionSkip(), false, func() bool { return f.sending }, func() {

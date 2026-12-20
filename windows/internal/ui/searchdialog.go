@@ -52,7 +52,7 @@ func (p *searchPanel) input(a *App, small func() bool) {
 			}
 			return true
 		})
-		in.Label(locales.ShortcutSearch()).Style(s.Grow(1), s.MinWidth(0), s.FontSize(17), s.Height(32), s.TextColor(k.Text), s.PlaceholderColor(k.Tertiary), widget.TextCursor()).FocusRing(false)
+		in.Label(locales.ShortcutSearch()).Style(s.Grow(1), s.MinWidth(0), s.FontSize(widget.SizeHeadlineXS), s.Height(32), s.TextColor(k.Text), s.PlaceholderColor(k.Tertiary), widget.TextCursor()).FocusRing(false)
 		selectAll := func() { in.Focus(); in.SetTextSelection(0, utf8.RuneCountInString(query.Peek())) }
 		ui.Shortcut(ui.Cmd, ui.KeyK, selectAll)
 		ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyP, selectAll)

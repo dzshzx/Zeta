@@ -424,7 +424,7 @@ func promptBlock(v *subagentView, prompt string) {
 		if v.promptOpen {
 			label = locales.SubagentCollapse()
 		}
-		widget.TextButton(label).Expanded(v.promptOpen).KeepFocus().Style(style.AlignSelf(style.Start), style.Margin(4, 0, 0, -10)).OnClick(viewstate.Action(func() {
+		widget.MutedTextButton(label).Expanded(v.promptOpen).KeepFocus().Style(style.AlignSelf(style.Start), style.Margin(4, 0, 0, -10)).OnClick(viewstate.Action(func() {
 			v.promptOpen = !v.promptOpen
 			v.list.ScrollToHeader()
 		}))

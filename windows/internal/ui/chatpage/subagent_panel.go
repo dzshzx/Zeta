@@ -254,7 +254,7 @@ func agentPanelMore(all bool, onClick func()) {
 	if all {
 		label = locales.SubagentCollapse()
 	}
-	widget.TextButton(label).Style(style.Margin(8, 0, 0, agentRowAvatar+agentRowGap), style.AlignSelf(style.Start)).OnClick(viewstate.Action(onClick))
+	widget.MutedTextButton(label).Style(style.Margin(8, 0, 0, agentRowAvatar+agentRowGap), style.AlignSelf(style.Start)).OnClick(viewstate.Action(onClick))
 }
 
 func agentEmptyActiveNote() {

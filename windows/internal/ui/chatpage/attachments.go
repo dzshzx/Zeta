@@ -292,16 +292,16 @@ func attachedFile(f *comp.QueuedFile, remove func()) {
 	if text.detail != "" {
 		height = 48
 	}
-	chip := widget.Surface{Shape: widget.ShapeBlock, Fill: k.Tint}.Paint(ui.Row()).Style(style.Height(height), style.MaxWidth(240), style.Padding(0, 4, 0, 10), style.Gap(6), style.Align(style.Center), style.Overflow(style.Clip))
+	chip := widget.Surface{Shape: widget.ShapeControl, Fill: k.Tint}.Paint(ui.Row()).Style(style.Height(height), style.MaxWidth(240), style.Padding(0, 4, 0, 10), style.Gap(6), style.Align(style.Center), style.Overflow(style.Clip))
 	widget.Tooltip(chip, text.tip, 10)
 	chip.Children(func() {
-		ink, detail := k.PrimaryText, k.Secondary
+		ink, detail := k.Secondary, k.Secondary
 		if f.Failed != "" {
 			ink, detail = k.Error, k.Error
 		}
-		ui.Icon(icon).Style(style.Width(16), style.Height(16), style.TextColor(ink), style.NoShrink(true))
+		ui.Icon(icon).Style(style.Width(15), style.Height(15), style.TextColor(ink), style.NoShrink(true))
 		ui.Column().Style(style.MinWidth(0), style.Shrink(1)).Children(func() {
-			ui.Text(f.Name).Label(text.label).Style(style.FontSize(widget.SizeBodyM), style.TextColor(k.Text), style.MaxLines(1), style.Ellipsis("…"), style.MinWidth(0)).TruncateMiddle()
+			ui.Text(f.Name).Label(text.label).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Text), style.MaxLines(1), style.Ellipsis("…"), style.MinWidth(0)).TruncateMiddle()
 			if text.detail != "" {
 				ui.Text(text.detail).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(detail), style.SingleLine(true))
 			}

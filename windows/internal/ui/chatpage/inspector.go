@@ -403,15 +403,14 @@ func inspectorTodoCard(todos []sessionproto.Todo) {
 	if todosDone(todos) == len(todos) {
 		countColor = widget.StatusTextColor(k, widget.StatusSuccess)
 	}
-	card := widget.CardSurface(k).Paint(ui.Column()).Style(style.Width(style.Fill), style.Overflow(style.Clip))
-	card.Children(func() {
-		ui.Row().Style(style.Width(style.Fill), style.Padding(10, 14), style.Gap(8), style.Align(style.Center)).Children(func() {
+	ui.Column().Style(style.Width(style.Fill)).Children(func() {
+		ui.Divider()
+		ui.Row().Style(style.Width(style.Fill), style.Padding(12, 14, 6, 14), style.Gap(8), style.Align(style.Center)).Children(func() {
 			inspectorTodoRing(todos)
 			widget.CompactTitle(locales.InspectorTodoTitle(), widget.WeightSectionTitle)
 			widget.NumericMeta(todoPosition(todos), countColor)
 		})
-		ui.Divider()
-		ui.Column().Style(style.Width(style.Fill), style.Padding(8, 14, 12, 14), style.Gap(8)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Padding(4, 14, 10, 14), style.Gap(8)).Children(func() {
 			for _, t := range todos {
 				inspectorTodoRow(t)
 			}
@@ -482,33 +481,33 @@ func (a *Page) inspectorBackgroundCard(p *chatPane, list []tasks.Task) {
 				failed++
 			}
 		}
-		row := widget.Row{
-			Key:     "inspector-all-tasks",
-			Title:   locales.InspectorBackgroundTitle(),
-			Summary: locales.TasksSummaryFinishedTasks(len(list)),
-			Arrow:   true,
-			OnClick: func() { a.openWorkspace(p, wsTasks) },
-		}
-		if failed > 0 {
-			row.End = func() {
-				widget.StatusText(locales.TasksFailedCount(failed), widget.StatusError)
-			}
-		}
-		widget.Card(func(l *widget.List) {
-			l.Row(row)
+		ui.Column().Style(style.Width(style.Fill)).Children(func() {
+			ui.Divider()
+			b := ui.ButtonBase().Key("inspector-all-tasks").Label(locales.InspectorBackgroundTitle()).
+				Style(style.Width(style.Fill), style.MinHeight(40), style.Padding(8, 14), style.Gap(8), style.Align(style.Center)).FocusRingOffset(-2)
+			widget.Surface{Shape: widget.ShapeControl}.PaintInteractive(b)
+			b.OnClick(viewstate.Action(func() { a.openWorkspace(p, wsTasks) })).Children(func() {
+				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+					ui.Text(locales.InspectorBackgroundTitle()).Style(style.FontSize(widget.SizeBodyS), style.FontWeight(style.Weight(widget.WeightSectionTitle)), style.TextColor(k.Text), style.SingleLine(true))
+					ui.Text(locales.TasksSummaryFinishedTasks(len(list))).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.SingleLine(true))
+				})
+				if failed > 0 {
+					widget.StatusText(locales.TasksFailedCount(failed), widget.StatusError)
+				}
+				ui.Icon(widget.IconForward).Style(style.Width(16), style.Height(16), style.TextColor(k.Tertiary), style.Margin(0, -3, 0, 0), style.NoShrink(true))
+			})
 		})
 		return
 	}
 	tone := widget.StatusRunning
-	card := widget.CardSurface(k).Paint(ui.Column()).Style(style.Width(style.Fill), style.Overflow(style.Clip))
-	card.Children(func() {
-		ui.Row().Style(style.Width(style.Fill), style.Padding(10, 14), style.Gap(8), style.Align(style.Center)).Children(func() {
+	ui.Column().Style(style.Width(style.Fill)).Children(func() {
+		ui.Divider()
+		ui.Row().Style(style.Width(style.Fill), style.Padding(12, 14, 6, 14), style.Gap(8), style.Align(style.Center)).Children(func() {
 			widget.StatusDot(tone, widget.StatusDotSM)
 			widget.CompactTitle(locales.InspectorBackgroundTitle(), widget.WeightSectionTitle)
 			widget.NumericMeta(locales.InspectorRunningCount(active), widget.StatusTextColor(k, tone))
 		})
-		ui.Divider()
-		ui.Column().Style(style.Width(style.Fill), style.Padding(10, 14, 12, 14), style.Gap(10)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Padding(4, 14, 10, 14), style.Gap(10)).Children(func() {
 			for _, t := range list {
 				if t.Running() {
 					a.inspectorTaskItem(p, t)
