@@ -14,6 +14,7 @@
 
 - [ ] **在 Android 15 核实个人热点的开关和状态查询能否使用系统共享网络接口。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/phone/tools/HotspotHelper.kt`）
 - [ ] **查清数字助理答完后按返回键偶尔不收起浮窗（`AssistantTest` 在模拟器上偶发失败）。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/assistant/AssistantActivity.kt`）
+- [ ] **在真机 ART 核实 `SharedPrefsXmlCodec.parse` 是否支持 `disallow-doctype-decl` 特性，并收紧 DOM 回退路径的 DTD 拒绝校验。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/core/migration/ZetaPrefsMigration.kt`）
 
 ### 语音识别
 
@@ -38,6 +39,7 @@
 - [ ] **合并 `peerhub` 与 `harnesscfg/agyparse` 重复的 `.git` 工作区与 `HEAD` 探测实现为共用内部包。**（起点 `helper/internal/peerhub/scope.go` 的 `findGitDir`）
 - [ ] **将 `codexbridge` 与 `agybridge` 重复的禁用工具及 MCP 表单匹配逻辑收口至 `helper/bridgekit`。**（起点 `helper/codexbridge/prompts.go` 的 `isElicitationDenied`）
 - [ ] **将 `helper/internal/fsutil` 中的网络回环、子进程清理、环境变量工具及 `helper/internal/phonemcp` 中的纯设备标识校验拆入各自无副作用内部包。**（起点 `helper/internal/fsutil/net.go`）
+- [ ] **统一 Codex 实时流与磁盘重载对空计划（`plan: []`）的处理口径，并将 `codexitem.PlanInput` 状态归一化与 `bridgeproto.NormalizePlanStatus` 对齐。**（起点 `helper/codexitem/step.go`）
 
 ### 跨端界面、侧栏与交互
 
@@ -57,6 +59,9 @@
 ### 安全、配置与远端连接
 
 - [ ] **两端添加远程主机统一改为先确认指纹再认证的两步 TOFU。**（起点 `hub/mobile/devices.go`）
+- [ ] **核实并收紧 `helper/filelock` 在 Unix 平台打开锁文件时的符号链接防绕过校验（`O_NOFOLLOW`）。**（起点 `helper/filelock/lock_unix.go`）
+- [ ] **将 `migratev2` 的 `strictInt64` 浮点数回退替换为精确整数解析，消除超 `2^53` 精度损失与高精度小数截断。**（起点 `helper/internal/migratev2/migratev2.go`）
+- [ ] **将 `ZetaHubClient` 与内部 `Child` 分散的 `protocol_mismatch` 终态字段与多处守卫分支收口为单一终态转换入口。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/core/hub/ZetaHubClient.kt`）
 
 ### CI、测试与文档
 
