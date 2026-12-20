@@ -82,7 +82,7 @@ jobs:
     # gate 没打开（跳过）也接着构建；打开了没过就不构建、不发布
     if: ${{ !cancelled() && needs.version.result == 'success' && (needs.gate.result == 'success' || needs.gate.result == 'skipped') }}
     # 默认在本机 runner 上构建：它的 .env 给 ANDROID_HOME 和持久的 GRADLE_USER_HOME，这个 job 不碰 Secrets。
-    runs-on: ${{ inputs.hosted_gate && 'ubuntu-latest' || fromJSON('["self-hosted","nerv"]') }}
+    runs-on: ${{ inputs.hosted_gate && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64"]') }}
     timeout-minutes: 40
     steps:
       - name: 每个 job 用新的 HOME
@@ -135,7 +135,7 @@ jobs:
     needs: [version, gate]
     if: ${{ !cancelled() && needs.version.result == 'success' && (needs.gate.result == 'success' || needs.gate.result == 'skipped') }}
     # 本机 runner 的主机装着 wixl；托管机上现装
-    runs-on: ${{ inputs.hosted_gate && 'ubuntu-latest' || fromJSON('["self-hosted","nerv"]') }}
+    runs-on: ${{ inputs.hosted_gate && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64"]') }}
     timeout-minutes: 40
     steps:
       - name: 每个 job 用新的 HOME

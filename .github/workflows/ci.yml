@@ -35,7 +35,7 @@ jobs:
     # 本机 runner 的 .env 给 ANDROID_HOME（已接受许可）和持久的 GRADLE_USER_HOME；托管镜像自带 ANDROID_HOME。
     # 缺的 SDK 平台和 build-tools 由 AGP 构建时下载，JDK 和 Go 两边都由下面的 setup action 装；
     # 依赖真实上游 CLI 的契约与握手测试在本 job 设 CI=true 且不设 ZETA_REQUIRE_LIVE_CLI 时跳过，统一由右侧 cli-contracts job 执行。
-    runs-on: ${{ inputs.gate_runner == 'github-hosted' && 'ubuntu-latest' || fromJSON('["self-hosted","nerv"]') }}
+    runs-on: ${{ inputs.gate_runner == 'github-hosted' && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64"]') }}
     timeout-minutes: 45
     steps:
       - name: 每个 job 用新的 HOME
