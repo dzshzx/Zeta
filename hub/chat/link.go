@@ -8,14 +8,12 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-// Link 是对话菜单里「复制会话链接」复制出去的那个会话：贴给另一个 Claude Code 或 Antigravity 会话，它不用把会话全列一遍
-// 就能找到这个会话、读它的记录、给它发消息。
+// Link 是对话菜单里「复制会话链接」复制出去的那个会话：贴给另一个 Antigravity 或 Codex 会话，它不用把会话全列一遍
+// 就能找到这个会话、读它的记录、续接上下文。
 //
-// 文字给模型读，用固定的英文写法，不随界面语言变。各字段的依据（Claude Code 2.1.333、agy 1.5.20 实测）：
-//   - 开头是工具和会话号。会话号是两种工具找记录的钥匙：Claude Code 的在 ~/.claude/projects/<目录>/<会话号>.jsonl，
-//     Antigravity 的在 ~/.gemini/antigravity-cli/brain/<会话号>/；续接也按它（claude --resume、agy --conversation）。
-//     Claude Code 的 SendMessage 不认会话号，认的是 ~/.claude/sessions 里这个会话号登记的名字，那个名字只在进程活着时登记，
-//     复制下来以后进程可能已经换了，所以不写进来，由读的一方按会话号去查。
+// 文字给模型读，用固定的英文写法，不随界面语言变。各字段的依据（agy 1.5.20 实测）：
+//   - 开头是工具和会话号。会话号是工具找记录与续接的钥匙：Antigravity 的在 ~/.gemini/antigravity-cli/brain/<会话号>/，
+//     续接也按它（agy --conversation）。
 //   - cwd 是工作目录：续接时要在那里起进程，工具才在原来的目录里干活。
 //   - host 是会话所在设备的主机名（中枢记着的，远程设备是它报的 uname -n）：读的一方在别的机器上时据此知道要连过去，同一台时可以对一下。不知道时不写。
 //   - title 只是让人和模型对得上是哪个会话，没有时不写。

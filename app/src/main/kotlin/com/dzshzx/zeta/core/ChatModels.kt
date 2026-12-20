@@ -366,7 +366,7 @@ data class ToolStep(
         get() = status == ToolStatus.Running || status == ToolStatus.InProgress
 }
 
-/** 历史会话的概要（来自 ~/.claude/projects 下的记录文件）。 */
+/** 历史会话的概要（来自各 harness 会话记录目录）。 */
 @Immutable
 data class SessionSummary(
     val id: String,

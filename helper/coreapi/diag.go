@@ -8,7 +8,7 @@ import "context"
 const (
 	DiagRunning  = "running"  // 在跑的对话进程的标准错误（托管目录的 err.log）
 	DiagFinished = "finished" // 结束的对话进程留下的那份（~/.cache/<名字>/stderr/）
-	DiagDebug    = "debug"    // 各工具的调试日志（如 ~/.claude/debug/、~/.gemini/...）
+	DiagDebug    = "debug"    // 各工具的调试日志（如 ~/.gemini/...、~/.codex/...）
 )
 
 // DiagTailBytes 是 diag.tail 最多取的字节数（文件的最后这么多）。

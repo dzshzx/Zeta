@@ -239,7 +239,7 @@ func (cl *Client) DeleteSkill(ctx context.Context, name string) error {
 	return call(ctx, cl.c, "config.skills.delete", params{"name": name})
 }
 
-// Subagent 是 ~/.claude/agents 下的一个 Subagent 文件。
+// Subagent 是当前 harness agents 目录下的一个 Subagent 文件。
 type Subagent struct {
 	File        string   `json:"file"`
 	Name        string   `json:"name"`
@@ -264,7 +264,7 @@ type SubagentDraft struct {
 	Prompt      string   `json:"prompt"`
 }
 
-// Agents 列出 ~/.claude/agents 下的 Subagent（config.agents.list）。
+// Agents 列出当前 harness agents 目录下的 Subagent（config.agents.list）。
 func (cl *Client) Agents(ctx context.Context) ([]Subagent, error) {
 	return get[[]Subagent](ctx, cl.c, "config.agents.list", nil)
 }

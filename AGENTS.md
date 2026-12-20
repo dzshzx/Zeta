@@ -3,7 +3,7 @@
 ## 架构与产品红线
 - 跨端逻辑进 `helper/`、`client/`、`hub/`；`app/`、`windows/` 只写界面与平台能力。
 - Apache-2.0；复用外部实现优先拷入宽松许可证代码（记 `ThirdParty.kt` `BUNDLED`）；非宽松许可证代码禁拷/直译，须净室移植。
-- 禁 Web UI、自建终端/模型端；按 `harness` 读写 `~/.claude`、`~/.gemini`、`~/.codex`、`AGENTS.md`。
+- 禁 Web UI、自建终端/模型端；按 `harness` 读写 `~/.gemini`、`~/.codex`、`AGENTS.md`。
 
 ## 本机配置
 - 配置表见 `docs/testing.md#本机配置`（实现 `tools/config.sh`）。

@@ -12,7 +12,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-// ~/.claude/agents 下的 Subagent 文件：前言写 name、description、model、effort、tools，正文是系统提示词。改写时只重写这几个键，
+// 当前 harness agents 目录（如 ~/.gemini/config/agents）下的 Subagent 文件：前言写 name、description、model、effort、tools，正文是系统提示词。改写时只重写这几个键，
 // 界面不管的键（color、permissionMode、skills……）按原文行留着。Codex 在 TOML 里用 model_reasoning_effort。实测 agy 1.5.20 的
 // 自定义代理前言（AgentFrontmatter）只解析 name、description、model、tools、subagent 等字段，不解析 effort，
 // define_subagent / invoke_subagent 入参也不含 effort（--effort 仅用于主会话），故 Antigravity（~/.gemini/config/agents）
@@ -20,7 +20,7 @@ import (
 
 // Subagent 是一个 Subagent 文件。
 type Subagent struct {
-	File        string   `json:"file"` // 相对 ~/.claude/agents 的路径
+	File        string   `json:"file"` // 相对当前 harness agents 目录的路径
 	Scope       string   `json:"scope,omitempty"`
 	ReadOnly    bool     `json:"readOnly,omitempty"`
 	Name        string   `json:"name"`
