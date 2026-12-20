@@ -202,8 +202,17 @@ private fun widestLine(diff: FileDiff): Dp {
     val style = rememberDiffTextStyle()
     val density = LocalDensity.current
     return remember(diff, style, density) {
-        val lines = diff.hunks.flatMap { it.lines }
-        val widest = lines.maxByOrNull { estimateVisualColumns(it.text.take(PageLineChars)) }
+        var widest: DiffLine? = null
+        var widestCols = -1
+        for (hunk in diff.hunks) {
+            for (line in hunk.lines) {
+                val cols = estimateVisualColumns(line.text, PageLineChars)
+                if (cols > widestCols) {
+                    widestCols = cols
+                    widest = line
+                }
+            }
+        }
         val gutter = "0".repeat(numberWidth(diff) + 2)
         val text = gutter + displayLine(widest?.text.orEmpty(), PageLineChars)
         val px = measurer.measure(text, style = style, softWrap = false, maxLines = 1).size.width

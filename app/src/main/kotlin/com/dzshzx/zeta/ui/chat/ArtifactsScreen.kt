@@ -945,9 +945,24 @@ internal fun ArtifactPlainTextBody(
                         .coerceAtLeast(1)
                 // 压缩过的代码一行能有几十万字，超过的行按最大宽度折行，也不拿去量
                 val maxColumns = (MAX_NO_WRAP_WIDTH_PX / (charWidthPx * 1.1f)).toInt()
-                val fitting = lines.filter { estimateVisualColumns(it) <= maxColumns }
-                val widest = fitting.maxByOrNull(::estimateVisualColumns).orEmpty()
-                val longest = fitting.maxByOrNull { it.length }.orEmpty()
+                var widest = ""
+                var widestCols = -1
+                var longest = ""
+                var hasOverflow = false
+                for (line in lines) {
+                    val cols = estimateVisualColumns(line)
+                    if (cols > maxColumns) {
+                        hasOverflow = true
+                        continue
+                    }
+                    if (cols > widestCols) {
+                        widestCols = cols
+                        widest = line
+                    }
+                    if (line.length > longest.length) {
+                        longest = line
+                    }
+                }
                 val measuredPx =
                     setOf(widest, longest).maxOf {
                         textMeasurer
@@ -955,9 +970,9 @@ internal fun ArtifactPlainTextBody(
                             .size
                             .width
                     }
-                val estimatedPx = (estimateVisualColumns(widest) * charWidthPx * 1.05f).toInt()
+                val estimatedPx = (widestCols.coerceAtLeast(0) * charWidthPx * 1.05f).toInt()
                 val maxPx =
-                    if (fitting.size < lines.size) MAX_NO_WRAP_WIDTH_PX
+                    if (hasOverflow) MAX_NO_WRAP_WIDTH_PX
                     else maxOf(estimatedPx, measuredPx).coerceAtMost(MAX_NO_WRAP_WIDTH_PX)
                 NoWrapLayout(with(density) { maxPx.toDp() } + 32.dp, maxColumns)
             }
@@ -1098,9 +1113,11 @@ private class NoWrapLayout(val width: Dp, val maxColumns: Int)
 /** Compose 的固定宽度到 262143 px 会直接抛异常，留足余量。 */
 private const val MAX_NO_WRAP_WIDTH_PX = 100_000
 
-internal fun estimateVisualColumns(line: String): Int {
+internal fun estimateVisualColumns(line: String, maxChars: Int = line.length): Int {
+    val limit = minOf(line.length, maxChars)
     var cols = 0
-    for (ch in line) {
+    for (i in 0 until limit) {
+        val ch = line[i]
         cols +=
             when {
                 ch == '\t' -> 8

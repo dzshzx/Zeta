@@ -300,6 +300,7 @@ fun SubagentPage(
                 indexOffset = if (promptInLog != null) 1 else 0,
                 markdownCache = markdownCache,
                 onOpenSubagent = onOpenSubagent,
+                onExpandUser = follow::pause,
                 onRetry = onRetry,
                 liveThinking = liveThinking,
                 liveItemText = liveItemText,
@@ -336,6 +337,7 @@ private fun LazyListScope.subagentStepsContent(
     indexOffset: Int,
     markdownCache: StreamingMarkdownStateCache,
     onOpenSubagent: ((String) -> Unit)?,
+    onExpandUser: () -> Unit,
     onRetry: (() -> Unit)?,
     liveThinking: ((String, ThinkingStep) -> ThinkingStep)?,
     liveItemText: ((Int, ChatItem) -> String)?,
@@ -368,6 +370,7 @@ private fun LazyListScope.subagentStepsContent(
             item = item,
             markdownCache = markdownCache,
             onOpenSubagent = onOpenSubagent,
+            onExpandUser = onExpandUser,
             liveThinking = liveThinking,
             liveItemText = liveItemText,
         )
@@ -543,6 +546,7 @@ private fun SubagentStep(
     item: ChatItem,
     markdownCache: StreamingMarkdownStateCache,
     onOpenSubagent: ((String) -> Unit)?,
+    onExpandUser: () -> Unit,
     liveThinking: ((String, ThinkingStep) -> ThinkingStep)?,
     liveItemText: ((Int, ChatItem) -> String)?,
 ) {
@@ -576,7 +580,7 @@ private fun SubagentStep(
                 liveThinking = stepLiveThinking,
             )
         }
-        is UserItem -> UserBubble(item)
+        is UserItem -> UserBubble(item, onExpandText = onExpandUser)
         is NoticeItem -> NoticeRow(item)
     }
     if (index == count - 1) Spacer(Modifier.height(10.dp))

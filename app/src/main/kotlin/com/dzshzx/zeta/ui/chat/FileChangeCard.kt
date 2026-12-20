@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.chat
 
+import android.graphics.Rect as AndroidRect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +29,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
@@ -569,11 +571,12 @@ private fun HunkText(
         }
     val body = remember(lines) { lines.joinToString("\n") { displayLine(it.text) } }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val clipBounds = remember { AndroidRect() }
     Row(
         modifier =
             Modifier.fillMaxWidth().drawBehind {
                 val result = layout ?: return@drawBehind
-                drawLineBackgrounds(lines, result, palette)
+                drawLineBackgrounds(lines, result, palette, clipBounds)
             },
     ) {
         Gutter(gutter, style, palette)
@@ -701,12 +704,27 @@ private fun DrawScope.drawLineBackgrounds(
     lines: List<DiffLine>,
     result: TextLayoutResult,
     palette: DiffPalette,
+    clipBounds: AndroidRect,
 ) {
+    val maxIndex = minOf(lines.lastIndex, result.lineCount - 1)
+    if (maxIndex < 0) return
+    val hasClip = drawContext.canvas.nativeCanvas.getClipBounds(clipBounds)
+    if (hasClip && clipBounds.isEmpty) return
+    val firstLine =
+        if (hasClip)
+            (result.getLineForVerticalPosition(clipBounds.top.toFloat()) - 1).coerceAtLeast(0)
+        else 0
+    val lastLine =
+        if (hasClip)
+            (result.getLineForVerticalPosition(clipBounds.bottom.toFloat()) + 1).coerceAtMost(
+                maxIndex,
+            )
+        else maxIndex
     val barWidth = DiffAccentBarWidth.toPx()
-    lines.forEachIndexed { index, line ->
+    for (index in firstLine..lastLine) {
         val bg: Color
         val accent: Color
-        when (line.kind) {
+        when (lines[index].kind) {
             DiffKind.Added -> {
                 bg = palette.addedBackground
                 accent = palette.added
@@ -715,9 +733,8 @@ private fun DrawScope.drawLineBackgrounds(
                 bg = palette.removedBackground
                 accent = palette.removed
             }
-            DiffKind.Context -> return@forEachIndexed
+            DiffKind.Context -> continue
         }
-        if (index >= result.lineCount) return@forEachIndexed
         val top = result.getLineTop(index)
         val height = result.getLineBottom(index) - top
         drawRect(bg, topLeft = Offset(0f, top), size = Size(size.width, height))
