@@ -784,7 +784,7 @@ fun WorkGroup(
     onOpenSubagent: ((String) -> Unit)? = null,
     inset: Dp = LocalChatItemInsets.current.card,
     liveThinking: ((ThinkingStep) -> ThinkingStep)? = null,
-    live: Boolean = false,
+    live: () -> Boolean = { false },
 ) {
     var expanded by rememberSaveable(item.id) { mutableStateOf(false) }
     val folds = rememberWorkFolds(item.id)

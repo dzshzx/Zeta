@@ -366,11 +366,15 @@ private fun ChatRow(
                         else item.copy(steps = item.steps.filterNot { it.id in hidden })
                     }
                 if (visible.steps.isNotEmpty()) {
+                    val live =
+                        remember(conversation, isLastShown) {
+                            { isLastShown && conversation.busy }
+                        }
                     WorkGroup(
                         visible,
                         onOpenSubagent = rows.openSubagent,
                         liveThinking = liveThinking,
-                        live = conversation.busy && isLastShown,
+                        live = live,
                     )
                 }
                 if (group != null) CrewRecords(group, conversation)

@@ -318,40 +318,41 @@ class QueueStripAndThinkingPreviewTest : ComposeUiTest() {
 
     @Test
     fun liveWorkGroupDefaultsToCollapsedUntilClicked() {
+        val item =
+            WorkItem(
+                "w-live-collapsed",
+                listOf(
+                    ThinkingStep("t1", "思考内容", running = false, seconds = 1),
+                    ToolStep(
+                        id = "s1",
+                        name = "Read",
+                        input = null,
+                        status = ToolStatus.Success,
+                        result = "ok",
+                        look = ToolLook("file", "读取 output.txt"),
+                    ),
+                    ToolStep(
+                        id = "s2",
+                        name = "swarm",
+                        input = null,
+                        status = ToolStatus.Success,
+                        result = "ok",
+                        look = ToolLook("tool", "协同代理 · status"),
+                    ),
+                ),
+            )
         compose.setContent {
             ZetaTheme {
                 Scaffold {
                     WorkGroup(
-                        item =
-                            WorkItem(
-                                "w-live-collapsed",
-                                listOf(
-                                    ThinkingStep("t1", "思考内容", running = false, seconds = 1),
-                                    ToolStep(
-                                        id = "s1",
-                                        name = "Read",
-                                        input = null,
-                                        status = ToolStatus.Success,
-                                        result = "ok",
-                                        look = ToolLook("file", "读取 output.txt"),
-                                    ),
-                                    ToolStep(
-                                        id = "s2",
-                                        name = "swarm",
-                                        input = null,
-                                        status = ToolStatus.Success,
-                                        result = "ok",
-                                        look = ToolLook("tool", "协同代理 · status"),
-                                    ),
-                                ),
-                            ),
-                        live = true,
+                        item = item,
+                        live = { true },
                     )
                 }
             }
         }
         compose.waitForIdle()
-        val summary = "${CoreStrings.chatSummaryThinking(1)} · ${CoreStrings.chatSummaryTools(2)}"
+        val summary = workSummarySaid(item.steps)
         compose.onNodeWithText(summary).assertExists()
         compose.onNodeWithText("读取 output.txt").assertDoesNotExist()
         compose.onNodeWithText("协同代理 · status").assertDoesNotExist()
@@ -365,6 +366,39 @@ class QueueStripAndThinkingPreviewTest : ComposeUiTest() {
         advanceUi(400)
         compose.onNodeWithText("读取 output.txt").assertDoesNotExist()
         compose.onNodeWithText("协同代理 · status").assertDoesNotExist()
+    }
+
+    @Test
+    fun liveWorkGroupWithRunningThinkingDefaultsToCollapsedAndShowsTailWhenExpanded() {
+        val tailMarker = "RunningThinkingTailMarker_42a"
+        val step =
+            ThinkingStep(
+                id = "th-live-tail",
+                text = "第一行思考\n第二行思考：$tailMarker",
+                running = true,
+                seconds = null,
+                preview = "正在检查运行中思考尾窗",
+            )
+        compose.setContent {
+            ZetaTheme {
+                Scaffold {
+                    WorkGroup(
+                        item = WorkItem("w-live-thinking", listOf(step)),
+                        live = { true },
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("正在检查运行中思考尾窗").assertExists()
+        compose.onNodeWithText(tailMarker, substring = true).assertDoesNotExist()
+
+        compose.onNodeWithText("正在检查运行中思考尾窗").performClick()
+        advanceUi(400)
+        awaitUi {
+            runCatching { compose.onNodeWithText(tailMarker, substring = true).assertExists() }
+                .isSuccess
+        }
     }
 
     @Test

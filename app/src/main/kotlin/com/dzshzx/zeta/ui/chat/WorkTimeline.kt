@@ -10,10 +10,12 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -184,13 +186,21 @@ internal val TimelineInset = StepGutter + StepGutterGap
 /** 一个工作组里各行的展开状态，按步骤标识记：一步做完并进合并行时，正展开着的不丢。 */
 @Stable
 internal class WorkFolds(initial: List<String> = emptyList()) {
-    private val open =
-        mutableStateMapOf<String, Boolean>().apply { initial.forEach { put(it, true) } }
+    private var open by
+        mutableStateOf<SnapshotStateMap<String, Boolean>?>(
+            if (initial.isEmpty()) null
+            else mutableStateMapOf<String, Boolean>().apply { initial.forEach { put(it, true) } },
+        )
 
-    fun isOpen(key: String): Boolean = open[key] == true
+    fun isOpen(key: String): Boolean = open?.get(key) == true
 
     fun set(key: String, value: Boolean) {
-        if (value) open[key] = true else open.remove(key)
+        if (value) {
+            val map = open ?: mutableStateMapOf<String, Boolean>().also { open = it }
+            map[key] = true
+        } else {
+            open?.remove(key)
+        }
     }
 
     fun rowOpen(row: TimelineRow): Boolean =
@@ -206,7 +216,7 @@ internal class WorkFolds(initial: List<String> = emptyList()) {
     companion object {
         val Saver =
             listSaver<WorkFolds, String>(
-                save = { it.open.keys.toList() },
+                save = { it.open?.keys?.toList() ?: emptyList() },
                 restore = { WorkFolds(it) },
             )
     }
@@ -223,7 +233,7 @@ internal fun WorkTimeline(
     folds: WorkFolds,
     onOpenSubagent: ((String) -> Unit)?,
     liveThinking: ((ThinkingStep) -> ThinkingStep)?,
-    live: Boolean = false,
+    live: () -> Boolean = { false },
 ) {
     val rows = remember(steps) { timelineRows(steps) }
     Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
@@ -240,7 +250,7 @@ internal fun WorkTimeline(
                         val step = row.steps.first()
                         // 正在想的那一步自己露出最近几行；点它看全文
                         val tail =
-                            live && step is ThinkingStep && step.running && !folds.isOpen(step.id)
+                            step is ThinkingStep && step.running && !folds.isOpen(step.id) && live()
                         WorkStepRow(
                             step = step,
                             expanded = tail || folds.isOpen(step.id),

@@ -223,7 +223,7 @@ class ChatCoreImagesTest : ComposeUiTest() {
                         WorkGroup(
                             WorkItem("w1", listOf(step)),
                             onOpenSubagent = { opened = it },
-                            live = live,
+                            live = { live },
                         )
                         AnswerBlock(answer, remember { StreamingMarkdownStateCache() })
                     }
