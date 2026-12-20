@@ -286,19 +286,20 @@ func (b *bridge) controlGetUsage(reqID string) {
 	b.PostToLoop(func() { b.replyControlSuccess(reqID, raw) })
 }
 
+func (b *bridge) failControlRPC(reqID string, err error) {
+	if b.Closing.Load() {
+		return
+	}
+	b.RunOnLoop(func() { b.replyControlError(reqID, err.Error()) })
+}
+
 func (b *bridge) controlSetModelRPC(reqID, model string) {
 	if err := b.ensureSession(); err != nil {
-		if b.Closing.Load() {
-			return
-		}
-		b.RunOnLoop(func() { b.replyControlError(reqID, err.Error()) })
+		b.failControlRPC(reqID, err)
 		return
 	}
 	if err := b.controlSetModel(model); err != nil {
-		if b.Closing.Load() {
-			return
-		}
-		b.RunOnLoop(func() { b.replyControlError(reqID, err.Error()) })
+		b.failControlRPC(reqID, err)
 		return
 	}
 	if b.Closing.Load() {
@@ -312,10 +313,7 @@ func (b *bridge) controlSetModelRPC(reqID, model string) {
 
 func (b *bridge) controlSetPermissionModeRPC(reqID, mode, nativeMode string) {
 	if err := b.ensureSession(); err != nil {
-		if b.Closing.Load() {
-			return
-		}
-		b.RunOnLoop(func() { b.replyControlError(reqID, err.Error()) })
+		b.failControlRPC(reqID, err)
 		return
 	}
 	var acp string
@@ -330,10 +328,7 @@ func (b *bridge) controlSetPermissionModeRPC(reqID, mode, nativeMode string) {
 		return
 	}
 	if err := b.setConfigOption("mode", acp); err != nil {
-		if b.Closing.Load() {
-			return
-		}
-		b.RunOnLoop(func() { b.replyControlError(reqID, err.Error()) })
+		b.failControlRPC(reqID, err)
 		return
 	}
 	if b.Closing.Load() {

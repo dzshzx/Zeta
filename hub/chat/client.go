@@ -202,8 +202,7 @@ type Spec struct {
 	Slot string
 }
 
-// Prepare 创建并登记一个 *Conversation（若 Spec.Seed 非空则同步写入 SWR 快照），但尚未向核心发送 conv.open。
-func (c *Client) Prepare(spec Spec) *Conversation {
+func (c *Client) prepareResolved(spec Spec, harness string, harnessErr error) *Conversation {
 	c.mu.Lock()
 	c.seq++
 	var fence uint64
@@ -214,13 +213,19 @@ func (c *Client) Prepare(spec Spec) *Conversation {
 		fence = c.slotFence[spec.Slot] + 1
 		c.slotFence[spec.Slot] = fence
 	}
-	conv := newConversation(c, "w"+strconv.Itoa(c.seq), spec, spec.Slot, fence)
+	conv := newResolvedConversation(c, "w"+strconv.Itoa(c.seq), spec, harness, harnessErr, spec.Slot, fence)
 	c.convs[conv.name] = conv
 	c.mu.Unlock()
 	if spec.BeforeOpen != nil {
 		spec.BeforeOpen(conv)
 	}
 	return conv
+}
+
+// Prepare 创建并登记一个 *Conversation（若 Spec.Seed 非空则同步写入 SWR 快照），但尚未向核心发送 conv.open。
+func (c *Client) Prepare(spec Spec) *Conversation {
+	resolved, harness, harnessErr := resolveSpecHarness(spec)
+	return c.prepareResolved(resolved, harness, harnessErr)
 }
 
 // Attach 对 Prepare 好的对话向核心发出 conv.open；失败时从客户端登记表中移除。
@@ -242,10 +247,11 @@ func (c *Client) Forget(conv *Conversation) {
 // Open 打开一个对话。核心里已有这个会话时拿到的就是它（别的客户端也开着时，大家看到的是同一份）。
 // 返回时第一份整份的状态和条目通常已经到了。
 func (c *Client) Open(ctx context.Context, spec Spec) (*Conversation, error) {
-	if _, _, err := resolveSpecHarness(spec); err != nil {
+	resolved, harness, err := resolveSpecHarness(spec)
+	if err != nil {
 		return nil, err
 	}
-	conv := c.Prepare(spec)
+	conv := c.prepareResolved(resolved, harness, nil)
 	if err := c.Attach(ctx, conv); err != nil {
 		return nil, err
 	}

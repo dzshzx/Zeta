@@ -225,6 +225,22 @@ func MigrateHost(dir string, opts ...Options) error {
 	return writeDoneMarker(donePath, plan)
 }
 
+type migrationTarget struct {
+	name   string
+	path   string
+	isJSON bool
+}
+
+func migrationTargets(dirs resolvedDirs) []migrationTarget {
+	return []migrationTarget{
+		{name: "commands.json", path: filepath.Join(dirs.cacheDir, "commands.json"), isJSON: true},
+		{name: "context-windows.json", path: filepath.Join(dirs.configDir, "context-windows.json"), isJSON: true},
+		{name: "settings.json", path: filepath.Join(dirs.configDir, "settings.json"), isJSON: true},
+		{name: "session-accounts.jsonl", path: filepath.Join(dirs.dataDir, "session-accounts.jsonl"), isJSON: false},
+		{name: "rate-limits.jsonl", path: filepath.Join(dirs.dataDir, "rate-limits.jsonl"), isJSON: false},
+	}
+}
+
 func checkDoneFast(donePath string, dirs resolvedDirs) (bool, error) {
 	raw, err := os.ReadFile(donePath)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -259,18 +275,7 @@ func checkDoneFast(donePath string, dirs resolvedDirs) (bool, error) {
 		return false, err
 	}
 
-	targets := []struct {
-		name   string
-		path   string
-		isJSON bool
-	}{
-		{"commands.json", filepath.Join(dirs.cacheDir, "commands.json"), true},
-		{"context-windows.json", filepath.Join(dirs.configDir, "context-windows.json"), true},
-		{"settings.json", filepath.Join(dirs.configDir, "settings.json"), true},
-		{"session-accounts.jsonl", filepath.Join(dirs.dataDir, "session-accounts.jsonl"), false},
-		{"rate-limits.jsonl", filepath.Join(dirs.dataDir, "rate-limits.jsonl"), false},
-	}
-	for _, t := range targets {
+	for _, t := range migrationTargets(dirs) {
 		if _, err := os.Stat(t.path + StagedSuffix); err == nil {
 			return false, nil
 		} else if !errors.Is(err, fs.ErrNotExist) {
@@ -362,80 +367,125 @@ func checkJSONHeaderFast(path string) (bool, error) {
 	return true, nil
 }
 
+// scanHeaderSchemaVersion 用有界顶层 json.Decoder 浅层扫描顶层对象的 "schema_version" 字段，
+// 跳过嵌套对象/数组/字符串，遇截断、复杂嵌套超深或解析不确定时返回 valid=false 以回退冷路径。
 func scanHeaderSchemaVersion(head []byte) (ver int, found bool, valid bool) {
-	idx := bytes.Index(head, []byte(`"schema_version"`))
-	if idx < 0 {
-		return 0, false, true
-	}
-	rest := bytes.TrimLeft(head[idx+len(`"schema_version"`):], " \t\r\n")
-	if len(rest) == 0 || rest[0] != ':' {
-		return 0, true, false
-	}
-	rest = bytes.TrimLeft(rest[1:], " \t\r\n")
-	if len(rest) == 0 {
-		return 0, true, false
-	}
-	end := 0
-	if rest[end] == '-' {
-		end++
-	}
-	digitsStart := end
-	for end < len(rest) && rest[end] >= '0' && rest[end] <= '9' {
-		end++
-	}
-	if end == digitsStart {
-		return 0, true, false
-	}
-	// 若数字紧贴缓冲末尾，可能被截断，回退冷路径做完整解析。
-	if end == len(rest) {
-		return 0, true, false
-	}
-	n, err := strconv.ParseInt(string(rest[:end]), 10, 32)
+	const maxSkipDepth = 32
+	dec := json.NewDecoder(bytes.NewReader(head))
+	dec.UseNumber()
+
+	tok, err := dec.Token()
 	if err != nil {
 		return 0, true, false
 	}
-	return int(n), true, true
+	if d, ok := tok.(json.Delim); !ok || d != '{' {
+		return 0, true, false
+	}
+	for {
+		tok, err = dec.Token()
+		if err != nil {
+			return 0, true, false
+		}
+		if d, ok := tok.(json.Delim); ok && d == '}' {
+			return 0, false, true
+		}
+		key, ok := tok.(string)
+		if !ok {
+			return 0, true, false
+		}
+		if key != "schema_version" {
+			if !skipJSONValue(dec, maxSkipDepth) {
+				return 0, true, false
+			}
+			continue
+		}
+		valTok, err := dec.Token()
+		if err != nil {
+			return 0, true, false
+		}
+		num, ok := valTok.(json.Number)
+		if !ok {
+			return 0, true, false
+		}
+		// 若数字紧贴缓冲末尾，可能被 512 字节截断，回退冷路径做完整解析。
+		if int(dec.InputOffset()) >= len(head) {
+			return 0, true, false
+		}
+		n, err := strconv.ParseInt(num.String(), 10, 32)
+		if err != nil {
+			return 0, true, false
+		}
+		return int(n), true, true
+	}
+}
+
+func skipJSONValue(dec *json.Decoder, maxDepth int) bool {
+	depth := 0
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			return false
+		}
+		d, ok := tok.(json.Delim)
+		if !ok {
+			if depth == 0 {
+				return true
+			}
+			continue
+		}
+		switch d {
+		case '{', '[':
+			depth++
+			if depth > maxDepth {
+				return false
+			}
+		case '}', ']':
+			depth--
+			if depth == 0 {
+				return true
+			}
+			if depth < 0 {
+				return false
+			}
+		}
+	}
 }
 
 func buildPlan(dirs resolvedDirs) (*migrationPlan, error) {
 	p := &migrationPlan{}
-
-	cmdPlan, err := planCommands(filepath.Join(dirs.cacheDir, "commands.json"))
-	if err != nil {
-		return nil, err
+	for _, t := range migrationTargets(dirs) {
+		var (
+			fp  filePlan
+			err error
+		)
+		switch t.name {
+		case "commands.json":
+			fp, err = planCommands(t.path)
+		case "context-windows.json":
+			fp, err = planContextWindows(t.path)
+		case "settings.json":
+			var (
+				idlePath   string
+				idleBytes  []byte
+				idleExists bool
+				removeIdle bool
+			)
+			fp, idlePath, idleBytes, idleExists, removeIdle, err = planSettingsAndIdle(
+				t.path,
+				filepath.Join(dirs.configDir, "idle-minutes"),
+			)
+			p.legacyIdlePath = idlePath
+			p.legacyIdleBytes = idleBytes
+			p.legacyIdleExists = idleExists
+			p.removeLegacyIdle = removeIdle
+		default:
+			fp, err = planJSONLToolBackfill(t.name, t.path)
+		}
+		if err != nil {
+			return nil, err
+		}
+		p.files = append(p.files, fp)
 	}
-	p.files = append(p.files, cmdPlan)
-
-	winPlan, err := planContextWindows(filepath.Join(dirs.configDir, "context-windows.json"))
-	if err != nil {
-		return nil, err
-	}
-	p.files = append(p.files, winPlan)
-
-	settingsPlan, idlePath, idleBytes, idleExists, removeIdle, err := planSettingsAndIdle(
-		filepath.Join(dirs.configDir, "settings.json"),
-		filepath.Join(dirs.configDir, "idle-minutes"),
-	)
-	if err != nil {
-		return nil, err
-	}
-	p.files = append(p.files, settingsPlan)
-	p.legacyIdlePath = idlePath
-	p.legacyIdleBytes = idleBytes
-	p.legacyIdleExists = idleExists
-	p.removeLegacyIdle = removeIdle
-
-	sessAcctPlan, err := planJSONLToolBackfill("session-accounts.jsonl", filepath.Join(dirs.dataDir, "session-accounts.jsonl"))
-	if err != nil {
-		return nil, err
-	}
-	p.files = append(p.files, sessAcctPlan)
-
-	rateLimitPlan, err := planJSONLToolBackfill("rate-limits.jsonl", filepath.Join(dirs.dataDir, "rate-limits.jsonl"))
-	if err != nil {
-		return nil, err
-	}
-	p.files = append(p.files, rateLimitPlan)
 
 	for _, f := range p.files {
 		if _, err := os.Stat(f.path + StagedSuffix); err == nil {
@@ -883,13 +933,13 @@ func commitTargets(plan *migrationPlan) error {
 			continue
 		}
 		// 直接将已 fsync 落盘的 .v2.staged 原子 rename 到目标路径，避免双倍临时文件写入与 fsync。
-		if err := renameStaged(f.path+StagedSuffix, f.path); err != nil {
+		if err := atomicfile.Rename(f.path+StagedSuffix, f.path); err != nil {
 			return err
 		}
 		dirs[filepath.Dir(f.path)] = struct{}{}
 	}
 	for dir := range dirs {
-		if err := syncDir(dir); err != nil {
+		if err := atomicfile.SyncDir(dir); err != nil {
 			return err
 		}
 	}
@@ -970,6 +1020,20 @@ func parseSchemaVersionField(obj map[string]any, label string) (ver int, present
 	return int(n), true, nil
 }
 
+func floatToInt64(f float64, raw any) (int64, error) {
+	label := fmt.Sprintf("%v", raw)
+	if s, ok := raw.(json.Number); ok {
+		label = strconv.Quote(s.String())
+	}
+	if math.IsNaN(f) || math.IsInf(f, 0) || math.Trunc(f) != f {
+		return 0, fmt.Errorf("值 %s 不是整数", label)
+	}
+	if f < -0x1p63 || f >= 0x1p63 {
+		return 0, fmt.Errorf("值 %s 超出 int64 范围", label)
+	}
+	return int64(f), nil
+}
+
 func strictInt64(v any) (int64, error) {
 	switch x := v.(type) {
 	case json.Number:
@@ -978,21 +1042,12 @@ func strictInt64(v any) (int64, error) {
 			return n, nil
 		}
 		f, err := strconv.ParseFloat(s, 64)
-		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || math.Trunc(f) != f {
+		if err != nil {
 			return 0, fmt.Errorf("值 %q 不是整数", s)
 		}
-		if f < -0x1p63 || f >= 0x1p63 {
-			return 0, fmt.Errorf("值 %q 超出 int64 范围", s)
-		}
-		return int64(f), nil
+		return floatToInt64(f, x)
 	case float64:
-		if math.IsNaN(x) || math.IsInf(x, 0) || math.Trunc(x) != x {
-			return 0, fmt.Errorf("值 %v 不是整数", x)
-		}
-		if x < -0x1p63 || x >= 0x1p63 {
-			return 0, fmt.Errorf("值 %v 超出 int64 范围", x)
-		}
-		return int64(x), nil
+		return floatToInt64(x, x)
 	case int64:
 		return x, nil
 	case int:

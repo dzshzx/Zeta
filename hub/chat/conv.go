@@ -205,17 +205,21 @@ func resolveSpecHarness(spec Spec) (Spec, string, error) {
 }
 
 func newConversation(client *Client, name string, spec Spec, slot string, fence uint64) *Conversation {
-	spec, h, harnessErr := resolveSpecHarness(spec)
+	resolved, h, harnessErr := resolveSpecHarness(spec)
+	return newResolvedConversation(client, name, resolved, h, harnessErr, slot, fence)
+}
+
+func newResolvedConversation(client *Client, name string, spec Spec, harness string, harnessErr error, slot string, fence uint64) *Conversation {
 	seed := spec.Seed
 	spec.BeforeOpen = nil
 	spec.Seed = nil
 	c := &Conversation{client: client, name: name, gen: nextConvGen.Add(1), slot: slot, fence: fence, openedWithSlot: slot != "", api: client.api.Conv(name), spec: spec, harnessErr: harnessErr,
-		state: State{Harness: h}, watched: map[Target]any{}, watchStreams: map[Target]*watchStream{}, wake: make(chan struct{})}
+		state: State{Harness: harness}, watched: map[Target]any{}, watchStreams: map[Target]*watchStream{}, wake: make(chan struct{})}
 	if seed != nil {
 		seedItems := cloneItems(seed.Items)
 		seedState := sanitizeSeedState(seed.State)
 		if seedState.Harness == "" {
-			seedState.Harness = h
+			seedState.Harness = harness
 		}
 		seedState.hasItems = len(seedItems) > 0
 		c.seeded = true

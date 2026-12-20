@@ -15,7 +15,13 @@ import (
 // ErrBusy 表示非阻塞 TryLock 时锁已被当前进程内其他调用方或其他进程持有。
 var ErrBusy = errors.New("filelock: lock busy")
 
-const defaultPollInterval = 10 * time.Millisecond
+var pollBackoffs = []time.Duration{
+	2 * time.Millisecond,
+	5 * time.Millisecond,
+	10 * time.Millisecond,
+	25 * time.Millisecond,
+	50 * time.Millisecond,
+}
 
 type fileLockEntry struct {
 	mu   sync.Mutex
@@ -50,27 +56,6 @@ func releaseEntryRef(key string, entry *fileLockEntry) {
 	fileLocks.mu.Unlock()
 }
 
-func acquireProcessLock(key string) func() {
-	entry := acquireEntry(key)
-	entry.mu.Lock()
-	return func() {
-		entry.mu.Unlock()
-		releaseEntryRef(key, entry)
-	}
-}
-
-func tryAcquireProcessLock(key string) (func(), bool) {
-	entry := acquireEntry(key)
-	if !entry.mu.TryLock() {
-		releaseEntryRef(key, entry)
-		return nil, false
-	}
-	return func() {
-		entry.mu.Unlock()
-		releaseEntryRef(key, entry)
-	}, true
-}
-
 // ResolveWritePath 将目标路径解引到实际要写入的目标；若解引后仍为符号链接或父目录段存在符号链接成环，返回错误。
 func ResolveWritePath(path string) (string, error) {
 	real, looped := resolveRealPath(path)
@@ -83,92 +68,154 @@ func ResolveWritePath(path string) (string, error) {
 	return real, nil
 }
 
+func prepareLockTarget(lockPath string) (string, error) {
+	if lockPath == "" {
+		return "", os.ErrInvalid
+	}
+	target, err := ResolveWritePath(lockPath)
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+		return "", err
+	}
+	return target, nil
+}
+
+func acquireFileLock(lockPath string, blocking bool) (func(), error) {
+	target, err := prepareLockTarget(lockPath)
+	if err != nil {
+		return nil, err
+	}
+	entry := acquireEntry(target)
+	if blocking {
+		entry.mu.Lock()
+	} else if !entry.mu.TryLock() {
+		releaseEntryRef(target, entry)
+		return nil, ErrBusy
+	}
+	unlockFile, err := lockOSFile(target, blocking)
+	if err != nil {
+		entry.mu.Unlock()
+		releaseEntryRef(target, entry)
+		return nil, err
+	}
+	return func() {
+		unlockFile()
+		entry.mu.Unlock()
+		releaseEntryRef(target, entry)
+	}, nil
+}
+
 // LockFile 拿住 lockPath 这把锁（进程内互斥锁 + 跨进程文件锁：Unix 为 flock，Windows 为 LockFileEx），
 // 拿到前一直等，返回放开锁的回调。
 // 进程内按解析符号链接后的锁文件路径键控互斥锁，避免进程内锁与跨进程文件锁割裂。锁不可重入。
 // 锁要跨函数拿着、或拿锁的出错要另外报时用它，其余用 WithFileLock。
 func LockFile(lockPath string) (func(), error) {
-	if lockPath == "" {
-		return nil, os.ErrInvalid
-	}
-	target, err := ResolveWritePath(lockPath)
-	if err != nil {
-		return nil, err
-	}
-	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
-		return nil, err
-	}
-	releaseProc := acquireProcessLock(target)
-	unlockFile, err := lockOSFile(target)
-	if err != nil {
-		releaseProc()
-		return nil, err
-	}
-	return func() {
-		unlockFile()
-		releaseProc()
-	}, nil
+	return acquireFileLock(lockPath, true)
 }
 
 // TryLock 非阻塞尝试拿住 lockPath 这把锁（进程内 TryLock + 跨进程非阻塞文件锁：
 // Unix 为 LOCK_EX|LOCK_NB，Windows 为 LOCKFILE_EXCLUSIVE_LOCK|LOCKFILE_FAIL_IMMEDIATELY）。
 // 锁已被占用时立即返回 ErrBusy。
 func TryLock(lockPath string) (func(), error) {
-	if lockPath == "" {
-		return nil, os.ErrInvalid
+	return acquireFileLock(lockPath, false)
+}
+
+func nextBackoff(ctx context.Context, attempt int) time.Duration {
+	d := pollBackoffs[min(attempt, len(pollBackoffs)-1)]
+	if dl, ok := ctx.Deadline(); ok {
+		if rem := time.Until(dl); rem < d {
+			return max(rem, 0)
+		}
 	}
-	target, err := ResolveWritePath(lockPath)
-	if err != nil {
-		return nil, err
-	}
-	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
-		return nil, err
-	}
-	releaseProc, ok := tryAcquireProcessLock(target)
-	if !ok {
-		return nil, ErrBusy
-	}
-	unlockFile, err := tryLockOSFile(target)
-	if err != nil {
-		releaseProc()
-		return nil, err
-	}
-	return func() {
-		unlockFile()
-		releaseProc()
-	}, nil
+	return d
 }
 
 func lockFileContext(ctx context.Context, lockPath string) (func(), error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	var timer *time.Timer
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	target, err := prepareLockTarget(lockPath)
+	if err != nil {
+		return nil, err
+	}
+	entry := acquireEntry(target)
+	var (
+		procLocked bool
+		file       *os.File
+		timer      *time.Timer
+		acquired   bool
+	)
 	defer func() {
 		if timer != nil {
 			timer.Stop()
 		}
+		if acquired {
+			return
+		}
+		if file != nil {
+			_ = file.Close()
+		}
+		if procLocked {
+			entry.mu.Unlock()
+		}
+		releaseEntryRef(target, entry)
 	}()
-	for {
+
+	wait := func(attempt int) error {
+		d := nextBackoff(ctx, attempt)
+		if timer == nil {
+			timer = time.NewTimer(d)
+		} else {
+			timer.Reset(d)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-timer.C:
+			return nil
+		}
+	}
+
+	for attempt := 0; ; attempt++ {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		unlock, err := TryLock(lockPath)
+		if !procLocked {
+			if !entry.mu.TryLock() {
+				if err := wait(attempt); err != nil {
+					return nil, err
+				}
+				continue
+			}
+			procLocked = true
+		}
+		if file == nil {
+			f, err := os.OpenFile(target, os.O_CREATE|os.O_RDWR, 0o600)
+			if err != nil {
+				return nil, err
+			}
+			file = f
+		}
+		err := tryLockOSHandle(file)
 		if err == nil {
-			return unlock, nil
+			acquired = true
+			unlockFile := unlockAndClose(file)
+			return func() {
+				unlockFile()
+				entry.mu.Unlock()
+				releaseEntryRef(target, entry)
+			}, nil
 		}
 		if !errors.Is(err, ErrBusy) {
 			return nil, err
 		}
-		if timer == nil {
-			timer = time.NewTimer(defaultPollInterval)
-		} else {
-			timer.Reset(defaultPollInterval)
-		}
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-timer.C:
+		if err := wait(attempt); err != nil {
+			return nil, err
 		}
 	}
 }

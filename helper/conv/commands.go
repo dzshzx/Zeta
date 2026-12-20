@@ -144,8 +144,17 @@ func (s *CommandStore) load() {
 			log.Print("commands.json skipped mismatched harness: ", s.loadErr)
 			continue
 		}
-		// 仅静默跳过显式标记归档的历史条目；活跃 entries 中的未知或已移除 harness 必须严格记录 loadErr。
+		// 显式标记归档的历史条目保留进 s.archived，避免后续 save() 静默丢失；活跃 entries 中的未知或已移除 harness 必须严格记录 loadErr。
 		if e.Archived {
+			if s.archived == nil {
+				s.archived = map[string]*commandEntry{}
+			}
+			if _, exists := s.archived[k]; !exists {
+				if e.Cwd == "" {
+					e.Cwd = cwd
+				}
+				s.archived[k] = e
+			}
 			continue
 		}
 		if _, err := harnessdef.Lookup(h); err != nil {

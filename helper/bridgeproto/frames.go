@@ -581,28 +581,36 @@ const (
 	maxPooledFrameBufSize = 64 << 10
 )
 
+type pooledFrameEncoder struct {
+	buf *bytes.Buffer
+	enc *json.Encoder
+}
+
 var (
 	newlineByte = []byte("\n")
 
 	frameBufPool = sync.Pool{
 		New: func() any {
-			return bytes.NewBuffer(make([]byte, 0, defaultFrameBufSize))
+			buf := bytes.NewBuffer(make([]byte, 0, defaultFrameBufSize))
+			enc := json.NewEncoder(buf)
+			enc.SetEscapeHTML(false)
+			return &pooledFrameEncoder{buf: buf, enc: enc}
 		},
 	}
 )
 
-func getFrameBuf() *bytes.Buffer {
-	buf := frameBufPool.Get().(*bytes.Buffer)
-	buf.Reset()
-	return buf
+func getFrameEncoder() *pooledFrameEncoder {
+	pe := frameBufPool.Get().(*pooledFrameEncoder)
+	pe.buf.Reset()
+	return pe
 }
 
-func putFrameBuf(buf *bytes.Buffer) {
-	if buf.Cap() > maxPooledFrameBufSize {
+func putFrameEncoder(pe *pooledFrameEncoder) {
+	if pe.buf.Cap() > maxPooledFrameBufSize {
 		return
 	}
-	buf.Reset()
-	frameBufPool.Put(buf)
+	pe.buf.Reset()
+	frameBufPool.Put(pe)
 }
 
 func prepareHeader(hdr Header, body Body) (Header, error) {
@@ -651,6 +659,32 @@ type decodeEnvelope struct {
 	Payload borrowedRaw `json:"payload,omitempty"`
 }
 
+func encodeFrameTo(pe *pooledFrameEncoder, hdr Header, body Body) error {
+	hdr, err := prepareHeader(hdr, body)
+	if err != nil {
+		return err
+	}
+	if err := pe.enc.Encode(hdr); err != nil {
+		return fmt.Errorf("%w: %v", ErrInvalidJSON, err)
+	}
+	b := pe.buf.Bytes()
+	if len(b) < 2 || b[len(b)-1] != '\n' || b[len(b)-2] != '}' {
+		return fmt.Errorf("%w: unexpected encoded header", ErrInvalidJSON)
+	}
+	pe.buf.Truncate(len(b) - 2)
+	pe.buf.WriteString(`,"payload":`)
+	payloadStart := pe.buf.Len()
+	if err := pe.enc.Encode(body); err != nil {
+		return fmt.Errorf("%w: %v", ErrInvalidPayload, err)
+	}
+	b = pe.buf.Bytes()
+	if len(b) > payloadStart && b[len(b)-1] == '\n' {
+		pe.buf.Truncate(len(b) - 1)
+	}
+	pe.buf.WriteByte('}')
+	return nil
+}
+
 // NewFrame 使用给定帧头与强类型帧体构造 Frame，自动填充 bus_protocol=2、kind、默认方向以及
 // 供 host.Tracker 直接读取的帧头摘要字段。
 func NewFrame(hdr Header, body Body) (Frame, error) {
@@ -658,49 +692,26 @@ func NewFrame(hdr Header, body Body) (Frame, error) {
 	if err != nil {
 		return Frame{}, err
 	}
-	buf := getFrameBuf()
-	defer putFrameBuf(buf)
+	pe := getFrameEncoder()
+	defer putFrameEncoder(pe)
 
-	enc := json.NewEncoder(buf)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(body); err != nil {
+	if err := pe.enc.Encode(body); err != nil {
 		return Frame{}, fmt.Errorf("%w: %v", ErrInvalidPayload, err)
 	}
-	payload := bytes.TrimSuffix(buf.Bytes(), newlineByte)
+	payload := bytes.TrimSuffix(pe.buf.Bytes(), newlineByte)
 	return Frame{Header: hdr, Payload: cloneRaw(payload)}, nil
 }
 
 // EncodeFrame 单遍构造并序列化单行紧凑 NDJSON 字节（不转义 HTML 字符，不含末尾换行）。
-// 通过 sync.Pool 复用临时缓冲，避免先 json.Marshal(body) 再经 json.Encoder 二次扫描 Payload。
+// 通过 sync.Pool 复用临时缓冲与 json.Encoder，避免先 json.Marshal(body) 再二次扫描 Payload。
 func EncodeFrame(hdr Header, body Body) ([]byte, error) {
-	hdr, err := prepareHeader(hdr, body)
-	if err != nil {
+	pe := getFrameEncoder()
+	defer putFrameEncoder(pe)
+
+	if err := encodeFrameTo(pe, hdr, body); err != nil {
 		return nil, err
 	}
-	buf := getFrameBuf()
-	defer putFrameBuf(buf)
-
-	enc := json.NewEncoder(buf)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(hdr); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrInvalidJSON, err)
-	}
-	b := buf.Bytes()
-	if len(b) < 2 || b[len(b)-1] != '\n' || b[len(b)-2] != '}' {
-		return nil, fmt.Errorf("%w: unexpected encoded header", ErrInvalidJSON)
-	}
-	buf.Truncate(len(b) - 2)
-	buf.WriteString(`,"payload":`)
-	payloadStart := buf.Len()
-	if err := enc.Encode(body); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrInvalidPayload, err)
-	}
-	b = buf.Bytes()
-	if len(b) > payloadStart && b[len(b)-1] == '\n' {
-		buf.Truncate(len(b) - 1)
-	}
-	buf.WriteByte('}')
-	return bytes.Clone(buf.Bytes()), nil
+	return bytes.Clone(pe.buf.Bytes()), nil
 }
 
 // MarshalFrame 校验帧头并将 Frame 编码为紧凑单行 JSON（不转义 HTML 字符，不含末尾换行）。
@@ -708,15 +719,13 @@ func MarshalFrame(f Frame) ([]byte, error) {
 	if err := f.Header.Validate(); err != nil {
 		return nil, err
 	}
-	buf := getFrameBuf()
-	defer putFrameBuf(buf)
+	pe := getFrameEncoder()
+	defer putFrameEncoder(pe)
 
-	enc := json.NewEncoder(buf)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(f); err != nil {
+	if err := pe.enc.Encode(f); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalidJSON, err)
 	}
-	return bytes.Clone(bytes.TrimSuffix(buf.Bytes(), newlineByte)), nil
+	return bytes.Clone(bytes.TrimSuffix(pe.buf.Bytes(), newlineByte)), nil
 }
 
 // ParseHeader 仅解析单行 NDJSON 的顶层帧头并校验 bus_protocol 与显式 harness，
@@ -734,6 +743,33 @@ func ParseHeader(line []byte) (Header, error) {
 		return Header{}, err
 	}
 	return hdr, nil
+}
+
+// DecodeHeaderAndBody 单遍解码帧头并按需解码强类型载荷（不克隆 Frame.Payload）。
+// 仅当 needsBody != nil && needsBody(hdr.Kind) 为真时直接用借用切片解码 Body；
+// 帧头合法但载荷解码失败时仍返回已校验帧头 (Frame{Header: env.Header}, nil, err)，供只需帧头降级的调用方使用。
+// 如需保留原始 Payload 字节副本，请使用 Decode 或 DecodeLenient。
+func DecodeHeaderAndBody(line []byte, needsBody func(FrameKind) bool) (Frame, Body, error) {
+	trimmed := bytes.TrimSpace(line)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return Frame{}, nil, ErrInvalidJSON
+	}
+	var env decodeEnvelope
+	if err := json.Unmarshal(trimmed, &env); err != nil {
+		return Frame{}, nil, fmt.Errorf("%w: %v", ErrInvalidJSON, err)
+	}
+	if err := env.Header.Validate(); err != nil {
+		return Frame{}, nil, err
+	}
+	f := Frame{Header: env.Header}
+	if needsBody == nil || !needsBody(env.Kind) {
+		return f, nil, nil
+	}
+	body, err := decodeBody(env.Kind, json.RawMessage(env.Payload))
+	if err != nil {
+		return f, nil, err
+	}
+	return f, body, nil
 }
 
 // Decode 严格解码单行 NDJSON 帧为 Frame 与对应的强类型 Body。

@@ -30,42 +30,46 @@ open class PrefsListStore<T>(
     protected fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(Settings.FILE, Context.MODE_PRIVATE)
 
-    protected open fun onRawLoaded(raw: String?) {}
+    protected open fun loadLocked(raw: String?): List<T> =
+        decode(raw).also {
+            cache = it
+            publish(it)
+        }
 
-    /** 备份整份替换时更新旁路数据（如历史归档项），返回旁路数据是否发生变化。 */
-    protected open fun onRawReplaced(raw: String?): Boolean = false
+    protected open fun replaceLocked(text: String?, before: List<T>): List<T>? {
+        val after = decode(text)
+        if (after == before) return null
+        cache = after
+        publish(after)
+        return after
+    }
 
     protected open fun encodeForDisk(list: List<T>): String = encode(list)
 
-    protected open fun onCacheInvalidated() {}
+    protected open fun clearCacheLocked() {
+        cache = null
+    }
+
+    protected fun writeDiskLocked(context: Context, list: List<T>) {
+        prefs(context).edit().putString(key, encodeForDisk(list)).apply()
+    }
+
+    protected fun assignObserved(list: List<T>) {
+        observed = list
+    }
 
     fun load(context: Context): List<T> =
-        synchronized(lock) {
-            cache
-                ?: run {
-                    val raw = prefs(context).getString(key, null)
-                    onRawLoaded(raw)
-                    decode(raw).also {
-                        cache = it
-                        publish(it)
-                    }
-                }
-        }
+        synchronized(lock) { cache ?: loadLocked(prefs(context).getString(key, null)) }
 
     /** 丢掉内存里的那份，从存储重读。 */
     fun reload(context: Context): List<T> =
         synchronized(lock) {
-            cache = null
-            onCacheInvalidated()
+            clearCacheLocked()
             load(context)
         }
 
     /** 仅清内存缓存，不立即打开 SharedPreferences（供 `ZetaPrefsMigration` 磁盘迁移后使用）。 */
-    internal fun invalidateCache() =
-        synchronized(lock) {
-            cache = null
-            onCacheInvalidated()
-        }
+    internal fun invalidateCache() = synchronized(lock) { clearCacheLocked() }
 
     /** 改清单并存盘。返回改后的清单。 */
     fun update(context: Context, change: (List<T>) -> List<T>): List<T> {
@@ -75,7 +79,7 @@ open class PrefsListStore<T>(
                 val after = change(before)
                 if (after == before) return before
                 cache = after
-                prefs(context).edit().putString(key, encodeForDisk(after)).apply()
+                writeDiskLocked(context, after)
                 publish(after)
                 after
             }
@@ -83,26 +87,13 @@ open class PrefsListStore<T>(
         return next
     }
 
-    /** 在同一把锁内修改旁路数据（如删除历史归档项）并写盘。 */
-    protected fun updateArchived(context: Context, change: () -> Boolean) {
-        synchronized(lock) {
-            val active = load(context)
-            if (!change()) return
-            prefs(context).edit().putString(key, encodeForDisk(active)).apply()
-        }
-    }
-
     /** 设置备份导入：整份换成存储写法 [text] 解出来的清单，和别的改动一样存盘、更新界面、做 [onChanged]（定时任务据此重排闹钟）。 */
     fun replace(context: Context, text: String?): List<T> {
         val next =
             synchronized(lock) {
                 val before = load(context)
-                val after = decode(text)
-                val archivedChanged = onRawReplaced(text)
-                if (after == before && !archivedChanged) return before
-                cache = after
-                prefs(context).edit().putString(key, encodeForDisk(after)).apply()
-                publish(after)
+                val after = replaceLocked(text, before) ?: return before
+                writeDiskLocked(context, after)
                 after
             }
         onChanged(context, next)
@@ -111,5 +102,85 @@ open class PrefsListStore<T>(
 
     private fun publish(list: List<T>) {
         postMain { observed = synchronized(lock) { cache } ?: list }
+    }
+}
+
+/**
+ * 同一份 [key] 下同时存放活跃列表 [T] 与只读历史归档列表 [A] 的清单存储。 在 [load] 与 [replace] 中仅解析一次 JSON
+ * 并同步更新活跃与归档缓存，再合并于单次主线程回调发布 [observed] 与 [archivedObserved]。
+ */
+open class ArchivedPrefsListStore<T, A>(
+    key: String,
+    private val decodePartitioned: (String?) -> Pair<List<T>, List<A>>,
+    private val encodePartitioned: (List<T>, List<A>) -> String,
+    private val archivedId: (A) -> String,
+    onChanged: (Context, List<T>) -> Unit = { _, _ -> },
+) :
+    PrefsListStore<T>(
+        key = key,
+        decode = { decodePartitioned(it).first },
+        encode = { encodePartitioned(it, emptyList()) },
+        onChanged = onChanged,
+    ) {
+    private var archivedCache: List<A>? = null
+
+    /** 界面观察的历史归档只读列表（先 [load] 或 [archivedItems] 后有内容）。 */
+    var archivedObserved by mutableStateOf<List<A>>(emptyList())
+        private set
+
+    final override fun loadLocked(raw: String?): List<T> {
+        val (active, archived) = decodePartitioned(raw)
+        cache = active
+        archivedCache = archived
+        publishBoth(active, archived)
+        return active
+    }
+
+    final override fun replaceLocked(text: String?, before: List<T>): List<T>? {
+        val (after, archivedAfter) = decodePartitioned(text)
+        val archivedBefore = archivedCache.orEmpty()
+        val archivedChanged = archivedAfter != archivedBefore
+        if (after == before && !archivedChanged) return null
+        cache = after
+        if (archivedChanged) archivedCache = archivedAfter
+        publishBoth(after, archivedCache.orEmpty())
+        return after
+    }
+
+    final override fun encodeForDisk(list: List<T>): String =
+        encodePartitioned(list, archivedCache.orEmpty())
+
+    final override fun clearCacheLocked() {
+        super.clearCacheLocked()
+        archivedCache = null
+    }
+
+    /** 只读返回本地存储的历史归档项列表。 */
+    protected fun archivedItems(context: Context): List<A> =
+        synchronized(lock) {
+            load(context)
+            archivedCache.orEmpty()
+        }
+
+    /** 删除一条本地历史归档项（不影响活跃列表与 [onChanged] 副作用）。 */
+    protected fun deleteArchived(context: Context, id: String): Boolean =
+        synchronized(lock) {
+            val active = load(context)
+            val before = archivedCache.orEmpty()
+            val after = before.filterNot { archivedId(it) == id }
+            if (after.size == before.size) return false
+            archivedCache = after
+            writeDiskLocked(context, active)
+            postMain { archivedObserved = synchronized(lock) { archivedCache } ?: after }
+            true
+        }
+
+    private fun publishBoth(active: List<T>, archived: List<A>) {
+        postMain {
+            val (nextActive, nextArchived) =
+                synchronized(lock) { (cache ?: active) to (archivedCache ?: archived) }
+            assignObserved(nextActive)
+            archivedObserved = nextArchived
+        }
     }
 }

@@ -28,12 +28,13 @@ func (c *Conversation) ForkWith(ctx context.Context, spec ForkSpec) (*Conversati
 		openSpec.Cwd = c.spec.Cwd
 	}
 	c.mu.Unlock()
-	if _, _, err := resolveSpecHarness(openSpec); err != nil {
+	resolved, harness, err := resolveSpecHarness(openSpec)
+	if err != nil {
 		return nil, err
 	}
 	cl.mu.Lock()
 	cl.seq++
-	fork := newConversation(cl, "w"+strconv.Itoa(cl.seq), openSpec, "", 0)
+	fork := newResolvedConversation(cl, "w"+strconv.Itoa(cl.seq), resolved, harness, nil, "", 0)
 	fork.forked = true
 	cl.convs[fork.name] = fork
 	cl.mu.Unlock()

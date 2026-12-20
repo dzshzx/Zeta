@@ -691,16 +691,13 @@ func (b *bridge) onTurnPlanUpdated(raw json.RawMessage) {
 		Explanation: explanation,
 		Entries:     entries,
 	})
-	input := codexitem.PlanInput(p.Plan)
-	if explanation != "" {
-		input["explanation"] = explanation
-	}
+	input := codexitem.NormalizePlanInput(p.Plan, explanation)
 	// 与 codexstore 磁盘重载口径对齐：同步发射 update_plan 完成步骤承载 steps、explanation 与结果。
 	b.finishStep(ts, codexitem.Item{}, codexitem.Step{
 		ID:     b.ids.Next("codex-plan-"),
 		Tool:   "update_plan",
 		Input:  input,
-		Result: cmp.Or(explanation, "plan updated"),
+		Result: codexitem.PlanResultText("", explanation),
 	})
 }
 

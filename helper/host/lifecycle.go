@@ -1,7 +1,6 @@
 package host
 
 import (
-	"bytes"
 	"cmp"
 	"encoding/json"
 	"strings"
@@ -113,25 +112,18 @@ func (f LifecycleFrame) DropsPromptID() string {
 	return ""
 }
 
-// ParseLifecycleFrame 严格按 bridgeproto v2 解码单行总线输出并提取生命周期字段。
+// ParseLifecycleFrame 严格按 bridgeproto v2 单遍解码单行总线输出并提取生命周期字段。
 // 拒绝一切非 v2 帧（含旧版 v8 stream-json）；高频 content_delta 帧零负载跳过。
-// 仅在需要载荷字段的帧类型上调用 DecodeLenient，若 payload 解码失败仍回退帧头保留生命周期转换。
+// 仅在需要载荷字段的帧类型上直接解码借用载荷，若 payload 解码失败仍回退帧头保留生命周期转换。
 func ParseLifecycleFrame(line []byte) (LifecycleFrame, bool) {
-	trimmed := bytes.TrimSpace(line)
-	if len(trimmed) == 0 || trimmed[0] != '{' {
+	f, body, err := bridgeproto.DecodeHeaderAndBody(line, lifecycleNeedsBody)
+	if f.Kind == "" || f.IsHighFrequencyDelta() {
 		return LifecycleFrame{}, false
 	}
-	hdr, err := bridgeproto.ParseHeader(trimmed)
-	if err != nil || hdr.IsHighFrequencyDelta() {
-		return LifecycleFrame{}, false
+	if err != nil {
+		return LifecycleFromFrame(f, nil)
 	}
-	if lifecycleNeedsBody(hdr.Kind) {
-		f, body, derr := bridgeproto.DecodeLenient(trimmed)
-		if derr == nil {
-			return LifecycleFromFrame(f, body)
-		}
-	}
-	return LifecycleFromFrame(bridgeproto.Frame{Header: hdr}, nil)
+	return LifecycleFromFrame(f, body)
 }
 
 func lifecycleNeedsBody(kind bridgeproto.FrameKind) bool {

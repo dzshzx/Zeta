@@ -1076,6 +1076,47 @@ func TestDecodeIsolatesReturnedPayloadFromInputBuffer(t *testing.T) {
 	}
 }
 
+func TestDecodeHeaderAndBody(t *testing.T) {
+	// 按需跳过时既不解载荷也不克隆 Payload，哪怕 payload 损坏也仅返回已校验帧头。
+	deltaLine := []byte(`{"bus_protocol":2,"harness":"agy","session_id":"s1","kind":"content_delta","payload":"not-an-object"}`)
+	f, body, err := DecodeHeaderAndBody(deltaLine, func(k FrameKind) bool { return k == KindToolCall })
+	if err != nil || body != nil || f.Kind != KindContentDelta || f.SessionID != "s1" || f.Payload != nil {
+		t.Fatalf("skip path got f=%+v body=%T err=%v", f, body, err)
+	}
+
+	// 需要载荷时单遍解码且返回独立 Body（不克隆 Frame.Payload）。
+	toolLine := []byte(`{"bus_protocol":2,"harness":"codex","session_id":"s2","kind":"tool_call","payload":{"tool_call_id":"tc1","name":"exec","raw_input":{"cmd":"ls"}}}`)
+	tf, tbody, err := DecodeHeaderAndBody(toolLine, func(k FrameKind) bool { return k == KindToolCall })
+	if err != nil {
+		t.Fatalf("tool_call decode failed: %v", err)
+	}
+	if tf.Payload != nil {
+		t.Fatalf("DecodeHeaderAndBody should not clone Frame.Payload, got %q", tf.Payload)
+	}
+	// 覆写输入缓冲后 Body 内 RawInput 仍保持完好。
+	for i := range toolLine {
+		toolLine[i] = 'Z'
+	}
+	tc, ok := tbody.(ToolCallBody)
+	if !ok || tc.ToolCallID != "tc1" || string(tc.RawInput) != `{"cmd":"ls"}` {
+		t.Fatalf("unexpected decoded ToolCallBody: %#v", tbody)
+	}
+
+	// 帧头合法但载荷损坏时仍保留帧头并返回错误。
+	badPayload := []byte(`{"bus_protocol":2,"harness":"agy","session_id":"s3","kind":"turn_result","payload":"broken"}`)
+	bf, bbody, err := DecodeHeaderAndBody(badPayload, func(FrameKind) bool { return true })
+	if !errors.Is(err, ErrInvalidPayload) || bbody != nil || bf.Kind != KindTurnResult || bf.SessionID != "s3" {
+		t.Fatalf("bad payload got f=%+v body=%T err=%v", bf, bbody, err)
+	}
+
+	// 帧头非法时返回零值 Frame 与错误。
+	badHdr := []byte(`{"bus_protocol":1,"harness":"agy","kind":"turn_result","payload":{}}`)
+	hf, hbody, err := DecodeHeaderAndBody(badHdr, func(FrameKind) bool { return true })
+	if err == nil || hbody != nil || hf.Kind != "" {
+		t.Fatalf("bad header got f=%+v body=%T err=%v", hf, hbody, err)
+	}
+}
+
 func TestPoolConcurrentEncodeDecodeRace(t *testing.T) {
 	const workers = 16
 	const iters = 100

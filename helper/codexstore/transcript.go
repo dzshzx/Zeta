@@ -699,7 +699,7 @@ func (b *timelineBuilder) addCall(c pendingCall) {
 		if b.pendingPlan == nil {
 			b.pendingPlan = map[string]string{}
 		}
-		b.pendingPlan[c.id] = exp
+		b.pendingPlan[c.id] = strings.TrimSpace(exp)
 	}
 	b.addToolUse(c.ts, c.id, c.name, c.input)
 }
@@ -959,10 +959,7 @@ func applyPlanOutput(content transcript.Content, explanation string) transcript.
 	if len(content.Blocks) != 0 {
 		return content
 	}
-	trimmed := strings.TrimSpace(content.Text)
-	if trimmed == "" || strings.EqualFold(trimmed, "plan updated") {
-		content.Text = cmp.Or(explanation, "plan updated")
-	}
+	content.Text = codexitem.PlanResultText(content.Text, explanation)
 	return content
 }
 
@@ -971,11 +968,8 @@ func decodeToolInputFor(name string, rawArgs, rawInput json.RawMessage) map[stri
 	if name == "update_plan" && in["plan"] != nil {
 		var plan []codexitem.PlanStep
 		if json.Unmarshal(fsutil.MarshalRaw(in["plan"]), &plan) == nil {
-			out := codexitem.PlanInput(plan)
-			if exp, _ := in["explanation"].(string); strings.TrimSpace(exp) != "" {
-				out["explanation"] = strings.TrimSpace(exp)
-			}
-			return out
+			exp, _ := in["explanation"].(string)
+			return codexitem.NormalizePlanInput(plan, exp)
 		}
 	}
 	return in

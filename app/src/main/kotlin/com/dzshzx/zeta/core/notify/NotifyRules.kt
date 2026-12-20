@@ -11,8 +11,11 @@ import com.dzshzx.zeta.core.hostBackend
 import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.long
 import com.dzshzx.zeta.core.migration.ArchivedNotifyRule
+import com.dzshzx.zeta.core.migration.decodePartitionedJson
+import com.dzshzx.zeta.core.migration.encodeWithArchivedJson
 import com.dzshzx.zeta.core.migration.isArchivedJson
 import com.dzshzx.zeta.core.migration.normalizeArchivedJson
+import com.dzshzx.zeta.core.migration.parseArchivedHeaderFields
 import com.dzshzx.zeta.core.obj
 import com.dzshzx.zeta.core.schedule.Schedules
 import com.dzshzx.zeta.core.schedule.TaskRun
@@ -28,7 +31,6 @@ import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -406,11 +408,7 @@ object NotifyRules {
     fun encodeWithArchived(
         rules: List<NotifyRule>,
         archived: List<ArchivedNotifyRule>,
-    ): String = buildJsonArray {
-        for (rule in rules) add(encodeRule(rule))
-        for (item in archived) add(encodeArchivedRule(item))
-    }
-        .toString()
+    ): String = encodeWithArchivedJson(rules, archived, ::encodeRule, ::encodeArchivedRule)
 
     internal fun encodeArchivedRule(item: ArchivedNotifyRule): JsonObject =
         normalizeArchivedJson(JsonObject(item.raw + ("id" to JsonPrimitive(item.id))))
@@ -458,51 +456,34 @@ object NotifyRules {
     /** 一次解析并将活跃通知规则与历史归档规则彻底分流。 */
     internal fun decodePartitioned(
         text: String?,
-    ): Pair<List<NotifyRule>, List<ArchivedNotifyRule>> {
-        if (text.isNullOrBlank()) return emptyList<NotifyRule>() to emptyList()
-        val array =
-            runCatching { json.parseToJsonElement(text) as? JsonArray }.getOrNull()
-                ?: return emptyList<NotifyRule>() to emptyList()
-        val active = ArrayList<NotifyRule>()
-        val archived = ArrayList<ArchivedNotifyRule>()
-        val seenActive = HashSet<String>()
-        val seenArchived = HashSet<String>()
-        for (element in array) {
-            if (isArchivedJson(element)) {
-                val item = runCatching { decodeArchivedRule(element) }.getOrNull() ?: continue
-                if (seenArchived.add(item.id)) archived += item
-            } else {
-                val rule = runCatching { decodeRule(element) }.getOrNull() ?: continue
-                if (seenActive.add(rule.id)) active += rule
-            }
-        }
-        return active to archived
-    }
+    ): Pair<List<NotifyRule>, List<ArchivedNotifyRule>> =
+        decodePartitionedJson(
+            json = json,
+            text = text,
+            activeId = NotifyRule::id,
+            archivedId = ArchivedNotifyRule::id,
+            decodeActive = ::decodeRule,
+            decodeArchived = ::decodeArchivedRule,
+        )
 
     /** 单条历史归档通知规则；未标记 `archived=true` 或缺失关键字段时返回 null。 */
     internal fun decodeArchivedRule(element: JsonElement): ArchivedNotifyRule? {
-        val o = element as? JsonObject ?: return null
-        if (!isArchivedJson(o)) return null
-        val id = o.str("id")?.takeIf { it.isNotBlank() } ?: return null
-        val prompt = o.str("prompt")?.takeIf { it.isNotBlank() } ?: return null
-        val backend = o.hostBackend() ?: return null
-        val harness = o.str("harness")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        val pkg = o.str("package")?.takeIf { PackagePattern.matches(it) }.orEmpty()
-        val name =
-            o.str("name")?.takeIf { it.isNotBlank() }
-                ?: prompt.lineSequence().first().take(MAX_NAME)
-        val appLabel = o.str("appLabel")?.takeIf { it.isNotBlank() } ?: pkg
-        val permissionMode = o.str("permissionMode")?.takeIf { it.isNotBlank() } ?: DEFAULT_MODE
+        val h =
+            parseArchivedHeaderFields(element, DEFAULT_MODE) { prompt ->
+                prompt.lineSequence().first().take(MAX_NAME)
+            } ?: return null
+        val pkg = h.raw.str("package")?.takeIf { PackagePattern.matches(it) }.orEmpty()
+        val appLabel = h.raw.str("appLabel")?.takeIf { it.isNotBlank() } ?: pkg
         return ArchivedNotifyRule(
-            id = id,
-            name = name,
-            prompt = prompt,
-            backend = backend,
-            harness = harness,
+            id = h.id,
+            name = h.name,
+            prompt = h.prompt,
+            backend = h.backend,
+            harness = h.harness,
             packageName = pkg,
             appLabel = appLabel,
-            permissionMode = permissionMode,
-            raw = normalizeArchivedJson(o),
+            permissionMode = h.permissionMode,
+            raw = h.raw,
         )
     }
 

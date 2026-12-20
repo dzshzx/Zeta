@@ -12,8 +12,11 @@ import com.dzshzx.zeta.core.hostBackend
 import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.long
 import com.dzshzx.zeta.core.migration.ArchivedScheduledTask
+import com.dzshzx.zeta.core.migration.decodePartitionedJson
+import com.dzshzx.zeta.core.migration.encodeWithArchivedJson
 import com.dzshzx.zeta.core.migration.isArchivedJson
 import com.dzshzx.zeta.core.migration.normalizeArchivedJson
+import com.dzshzx.zeta.core.migration.parseArchivedHeaderFields
 import com.dzshzx.zeta.core.obj
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
@@ -27,7 +30,6 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -534,11 +536,7 @@ object Schedules {
     fun encodeWithArchived(
         tasks: List<ScheduledTask>,
         archived: List<ArchivedScheduledTask>,
-    ): String = buildJsonArray {
-        for (task in tasks) add(encodeTask(task))
-        for (item in archived) add(encodeArchivedTask(item))
-    }
-        .toString()
+    ): String = encodeWithArchivedJson(tasks, archived, ::encodeTask, ::encodeArchivedTask)
 
     internal fun encodeArchivedTask(item: ArchivedScheduledTask): JsonObject =
         normalizeArchivedJson(JsonObject(item.raw + ("id" to JsonPrimitive(item.id))))
@@ -621,47 +619,30 @@ object Schedules {
     /** 一次解析并将活跃定时任务与历史归档任务彻底分流。 */
     internal fun decodePartitioned(
         text: String?,
-    ): Pair<List<ScheduledTask>, List<ArchivedScheduledTask>> {
-        if (text.isNullOrBlank()) return emptyList<ScheduledTask>() to emptyList()
-        val array =
-            runCatching { json.parseToJsonElement(text) as? JsonArray }.getOrNull()
-                ?: return emptyList<ScheduledTask>() to emptyList()
-        val active = ArrayList<ScheduledTask>()
-        val archived = ArrayList<ArchivedScheduledTask>()
-        val seenActive = HashSet<String>()
-        val seenArchived = HashSet<String>()
-        for (element in array) {
-            if (isArchivedJson(element)) {
-                val item = runCatching { decodeArchivedTask(element) }.getOrNull() ?: continue
-                if (seenArchived.add(item.id)) archived += item
-            } else {
-                val task = runCatching { decodeTask(element) }.getOrNull() ?: continue
-                if (seenActive.add(task.id)) active += task
-            }
-        }
-        return active to archived
-    }
+    ): Pair<List<ScheduledTask>, List<ArchivedScheduledTask>> =
+        decodePartitionedJson(
+            json = json,
+            text = text,
+            activeId = ScheduledTask::id,
+            archivedId = ArchivedScheduledTask::id,
+            decodeActive = ::decodeTask,
+            decodeArchived = ::decodeArchivedTask,
+        )
 
     /** 单个历史归档定时任务；未标记 `archived=true` 或缺失关键字段时返回 null。 */
     internal fun decodeArchivedTask(element: JsonElement): ArchivedScheduledTask? {
-        val o = element as? JsonObject ?: return null
-        if (!isArchivedJson(o)) return null
-        val id = o.str("id")?.takeIf { it.isNotBlank() } ?: return null
-        val prompt = o.str("prompt")?.takeIf { it.isNotBlank() } ?: return null
-        val backend = o.hostBackend() ?: return null
-        val harness = o.str("harness")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        val name =
-            o.str("name")?.takeIf { it.isNotBlank() }
-                ?: prompt.lineSequence().first().clipChars(MAX_NAME)
-        val permissionMode = o.str("permissionMode")?.takeIf { it.isNotBlank() } ?: DEFAULT_MODE
+        val h =
+            parseArchivedHeaderFields(element, DEFAULT_MODE) { prompt ->
+                prompt.lineSequence().first().clipChars(MAX_NAME)
+            } ?: return null
         return ArchivedScheduledTask(
-            id = id,
-            name = name,
-            prompt = prompt,
-            backend = backend,
-            harness = harness,
-            permissionMode = permissionMode,
-            raw = normalizeArchivedJson(o),
+            id = h.id,
+            name = h.name,
+            prompt = h.prompt,
+            backend = h.backend,
+            harness = h.harness,
+            permissionMode = h.permissionMode,
+            raw = h.raw,
         )
     }
 

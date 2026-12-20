@@ -425,18 +425,8 @@ func (m *Manager) tryAnswerProxyPrompt(parentConv *Conversation, requestID strin
 		if entry.allowAlwaysIDs[optID] {
 			return true, locales.Err("errDelegatedElevationDenied")
 		}
-		if reply.Kind == prompt.ReplySelectOption && entry.prompt != nil {
-			for _, o := range entry.prompt.Options {
-				if o.OptionID == optID {
-					switch o.Kind {
-					case bridgeproto.PermissionAllowAlways:
-						return true, locales.Err("errDelegatedElevationDenied")
-					case bridgeproto.PermissionRejectOnce, bridgeproto.PermissionRejectAlways:
-						isReject = true
-					}
-					break
-				}
-			}
+		if kind, ok := entry.prompt.SelectedOptionKind(reply); ok && (kind == bridgeproto.PermissionRejectOnce || kind == bridgeproto.PermissionRejectAlways) {
+			isReject = true
 		}
 	}
 	var denialSeq uint64

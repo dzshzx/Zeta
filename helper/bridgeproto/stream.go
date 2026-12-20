@@ -77,11 +77,12 @@ func (w *StreamWriter) Write(hdr Header, body Body) (uint64, error) {
 		hdr.TimestampMs = w.now().UnixMilli()
 	}
 
-	line, err := EncodeFrame(hdr, body)
-	if err != nil {
+	pe := getFrameEncoder()
+	defer putFrameEncoder(pe)
+	if err := encodeFrameTo(pe, hdr, body); err != nil {
 		return 0, err
 	}
-	if _, err := w.out.Write(line); err != nil {
+	if _, err := w.out.Write(pe.buf.Bytes()); err != nil {
 		return 0, err
 	}
 	if err := w.out.WriteByte('\n'); err != nil {

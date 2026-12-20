@@ -31,6 +31,16 @@ func WriteDurable(path string, data []byte, mode os.FileMode) error {
 	return replace(path, data, mode.Perm(), true)
 }
 
+// Rename 将 oldpath 重命名为 newpath；在 Windows 遇瞬时句柄占用时按有界退避重试。
+func Rename(oldpath, newpath string) error {
+	return renameFile(oldpath, newpath)
+}
+
+// SyncDir 同步目录项以确保持久化写入在断电后不丢失（Windows 下跳过）。
+func SyncDir(dir string) error {
+	return syncDir(dir)
+}
+
 // replace 的 mode 为 0 时按 0666 减去 umask 建文件，否则建好后改成精确的 mode。
 func replace(path string, data []byte, mode os.FileMode, durable bool) error {
 	token := make([]byte, 8)

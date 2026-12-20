@@ -139,6 +139,47 @@ func TestCommandStoreV2RejectsLegacyAndSkipsArchivedHistoricalHarness(t *testing
 		if got := string(s.recallRawFor(sessionproto.HarnessAgy, "/work/a")); got != `[{"name":"plan"}]` {
 			t.Fatalf("active agy entry should still recall cleanly, got %s", got)
 		}
+		// 写入新条目触发 save() 后，原本位于 entries 中的 archived 条目必须保留进 archived_entries，不得静默丢失。
+		s.RememberFor(sessionproto.HarnessCodex, "/work/b", json.RawMessage(`[{"name":"review"}]`))
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var saved commandsFileV2
+		if err := json.Unmarshal(raw, &saved); err != nil {
+			t.Fatal(err)
+		}
+		if got := saved.ArchivedEntries["claude\x00/work/old"]; got == nil || got.Harness != "claude" || got.Cwd != "/work/old" || !got.Archived {
+			t.Fatalf("archived entry from entries lost after save: %+v", saved.ArchivedEntries)
+		}
+		if _, leaked := saved.Entries["claude\x00/work/old"]; leaked {
+			t.Fatalf("archived entry should not remain in active entries after save: %+v", saved.Entries)
+		}
+	})
+
+	t.Run("entries_archived_does_not_overwrite_existing_archived_entries", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "commands.json")
+		migrated := `{"schema_version":2,"entries":{"claude\u0000/work/old":{"harness":"claude","cwd":"/work/old","commands":[{"name":"stale"}],"seq":1,"archived":true}},"archived_entries":{"claude\u0000/work/old":{"harness":"claude","cwd":"/work/old","commands":[{"name":"keep"}],"seq":9,"archived":true}}}`
+		if err := os.WriteFile(path, []byte(migrated), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		s := NewCommandStore(path)
+		if err := s.LoadErr(); err != nil {
+			t.Fatalf("unexpected LoadErr: %v", err)
+		}
+		s.RememberFor(sessionproto.HarnessAgy, "/work/a", json.RawMessage(`[{"name":"plan"}]`))
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var saved commandsFileV2
+		if err := json.Unmarshal(raw, &saved); err != nil {
+			t.Fatal(err)
+		}
+		got := saved.ArchivedEntries["claude\x00/work/old"]
+		if got == nil || got.Seq != 9 || string(got.Commands) != `[{"name":"keep"}]` {
+			t.Fatalf("existing archived_entries entry was overwritten: %+v", got)
+		}
 	})
 
 	t.Run("rejects_unarchived_unknown_or_removed_harness_in_active_entries", func(t *testing.T) {

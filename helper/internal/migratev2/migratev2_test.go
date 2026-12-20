@@ -837,3 +837,34 @@ func TestCheckDoneFastRejectsV99AndDetectsResidualState(t *testing.T) {
 		t.Fatalf("done v99 时快检应 fail-closed 报错，实际 (%v, %v)", done, err)
 	}
 }
+
+func TestScanHeaderSchemaVersionIgnoresNestedValues(t *testing.T) {
+	// 前 512 字节内嵌套对象与字符串均含 "schema_version": 99，但顶层为 2 时不得误触发 fail-closed。
+	headObj := []byte(`{"entries":{"a":{"nested":{"schema_version":99},"note":"{\"schema_version\": 99}"}},"schema_version":2}`)
+	if ver, found, valid := scanHeaderSchemaVersion(headObj); !found || !valid || ver != 2 {
+		t.Fatalf("嵌套对象/字符串干扰时应解析出顶层 schema_version=2，实际 (%d, %v, %v)", ver, found, valid)
+	}
+
+	// 验证经 checkJSONHeaderFast 不会误报 fail-closed。
+	dir := t.TempDir()
+	path := filepath.Join(dir, "commands.json")
+	writeTestFile(t, path, headObj)
+	if ok, err := checkJSONHeaderFast(path); err != nil || !ok {
+		t.Fatalf("嵌套 schema_version=99 但顶层=2 不应 fail-closed，实际 (%v, %v)", ok, err)
+	}
+
+	// 嵌套结构在前 512 字节内被截断时应回退冷路径（valid=false），绝不误报 fail-closed。
+	truncated := []byte(`{"entries":{"a":{"schema_version":99,"pad":"` + string(make([]byte, 480)))
+	for i := len(truncated) - 480; i < len(truncated); i++ {
+		truncated[i] = 'x'
+	}
+	if _, _, valid := scanHeaderSchemaVersion(truncated[:headerFastReadBytes]); valid {
+		t.Fatal("截断的嵌套对象应返回 valid=false 以回退冷路径")
+	}
+
+	// 顶层数字紧贴缓冲末尾时应回退冷路径，防止 999 被截断误读为 99。
+	boundary := []byte(`{"schema_version":99`)
+	if _, _, valid := scanHeaderSchemaVersion(boundary); valid {
+		t.Fatal("紧贴缓冲末尾的数字应返回 valid=false 以回退冷路径")
+	}
+}

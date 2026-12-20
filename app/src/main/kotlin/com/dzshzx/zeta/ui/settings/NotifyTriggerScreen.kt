@@ -25,7 +25,6 @@ import com.dzshzx.zeta.core.PermissionId
 import com.dzshzx.zeta.core.WallClock
 import com.dzshzx.zeta.core.clipChars
 import com.dzshzx.zeta.core.migration.ArchivedAutomationView
-import com.dzshzx.zeta.core.migration.mergeArchivedAutomations
 import com.dzshzx.zeta.core.notify.NotifyRecords
 import com.dzshzx.zeta.core.notify.NotifyRule
 import com.dzshzx.zeta.core.notify.NotifyRuleStore
@@ -82,8 +81,9 @@ private fun promptFooter() = Strings.notifyPromptFooter("{title}", "{text}", "{a
 internal fun NotifyTriggerEntry(backend: String, onOpen: () -> Unit) {
     val context = LocalContext.current
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { NotifyRuleStore.load(context) } }
-    val rules = NotifyRuleStore.observed.filter { it.backend == backend }
-    val enabled = rules.count { it.enabled }
+    val observed = NotifyRuleStore.observed
+    val rules = remember(observed, backend) { observed.filter { it.backend == backend } }
+    val enabled = remember(rules) { rules.count { it.enabled } }
     ArrowPreference(
         title = Strings.settingsTitleNotifyTriggers(),
         endActions = {
@@ -106,39 +106,26 @@ internal fun NotifyTriggerScreen(
 ) {
     val app = LocalContext.current.applicationContext as Application
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { NotifyRuleStore.load(app) } }
-    val total = NotifyRuleStore.observed.size
+    val observed = NotifyRuleStore.observed
+    val total = observed.size
     val canAdd = total < NotifyRules.MAX_RULES
-    val rules = NotifyRuleStore.observed.filter { it.backend == backend }
+    val rules = remember(observed, backend) { observed.filter { it.backend == backend } }
+    val localArchived = NotifyRuleStore.archivedObserved
     val hubArchived = rememberHubArchivedAutomations(backend)
     val archived =
-        mergeArchivedAutomations(
-            local =
-                NotifyRuleStore.archivedObserved.map { item ->
-                    ArchivedAutomationView(
-                        id = item.id,
-                        name = item.name,
-                        prompt = item.prompt,
-                        backend = item.backend,
-                        harness = item.harness,
-                        subtitle = item.appLabel.ifBlank { item.packageName },
-                        deletable = true,
-                        fromHub = false,
-                    )
-                },
-            hub =
-                hubArchived.notifyRules.map { item ->
-                    ArchivedAutomationView(
-                        id = item.id,
-                        name = item.name,
-                        prompt = item.prompt,
-                        backend = item.backend,
-                        harness = item.harness,
-                        deletable = false,
-                        fromHub = true,
-                    )
-                },
-            backend = backend,
-        )
+        remember(localArchived, hubArchived.notifyRules, backend) {
+            mergeArchivedWithHub(localArchived, hubArchived.notifyRules, backend) { item ->
+                ArchivedAutomationView(
+                    id = item.id,
+                    name = item.name,
+                    prompt = item.prompt,
+                    backend = item.backend,
+                    harness = item.harness,
+                    subtitle = item.appLabel.ifBlank { item.packageName },
+                    fromHub = false,
+                )
+            }
+        }
     val listenerGranted = rememberPermissionState(ZetaNotificationListener::granted)
     var nextOpenId by rememberSaveable { mutableIntStateOf(0) }
     var editing by

@@ -47,6 +47,24 @@ func (r Reply) StopsTurn() bool {
 	return r.Kind == ReplyDeny && !notBlank(r.Feedback)
 }
 
+// SelectedOptionKind 返回回应 r 在 p.Options 中选中的权限选项类别；
+// 仅当 r.Kind 为 ReplySelectOption、option_id 非空且命中 p.Options 时 ok 为 true。
+func (p *Prompt) SelectedOptionKind(r Reply) (bridgeproto.PermissionOptionKind, bool) {
+	if p == nil || r.Kind != ReplySelectOption {
+		return "", false
+	}
+	optID := strings.TrimSpace(r.OptionID)
+	if optID == "" {
+		return "", false
+	}
+	for _, o := range p.Options {
+		if o.OptionID == optID {
+			return o.Kind, true
+		}
+	}
+	return "", false
+}
+
 // StopsTurn 判断回应 r 对当前权限请求 p 是否等于叫停这一轮：
 // 不写理由的 ReplyDeny，或 ReplySelectOption 选中 reject_once / reject_always 且未写理由。
 func (p *Prompt) StopsTurn(r Reply) bool {
@@ -56,19 +74,8 @@ func (p *Prompt) StopsTurn(r Reply) bool {
 	if r.Kind == ReplyDeny {
 		return true
 	}
-	if p == nil || r.Kind != ReplySelectOption {
-		return false
-	}
-	optID := strings.TrimSpace(r.OptionID)
-	if optID == "" {
-		return false
-	}
-	for _, o := range p.Options {
-		if o.OptionID == optID {
-			return o.Kind == bridgeproto.PermissionRejectOnce || o.Kind == bridgeproto.PermissionRejectAlways
-		}
-	}
-	return false
+	kind, ok := p.SelectedOptionKind(r)
+	return ok && (kind == bridgeproto.PermissionRejectOnce || kind == bridgeproto.PermissionRejectAlways)
 }
 
 // Response 是 can_use_tool 应答里的 response（behavior 那一层）。
@@ -130,17 +137,14 @@ func (p *Prompt) RespondBus(r Reply) (bridgeproto.PermissionResponseBody, error)
 		base.Outcome = "selected"
 		base.OptionID = optID
 		base.Behavior = "allow"
-		for _, o := range p.Options {
-			if o.OptionID == optID {
-				switch o.Kind {
-				case bridgeproto.PermissionAllowAlways:
-					base.Scope = "always"
-				case bridgeproto.PermissionAllowOnce:
-					base.Scope = "once"
-				case bridgeproto.PermissionRejectOnce, bridgeproto.PermissionRejectAlways:
-					base.Behavior = "deny"
-				}
-				break
+		if kind, ok := p.SelectedOptionKind(r); ok {
+			switch kind {
+			case bridgeproto.PermissionAllowAlways:
+				base.Scope = "always"
+			case bridgeproto.PermissionAllowOnce:
+				base.Scope = "once"
+			case bridgeproto.PermissionRejectOnce, bridgeproto.PermissionRejectAlways:
+				base.Behavior = "deny"
 			}
 		}
 		base.UpdatedInput = p.Input

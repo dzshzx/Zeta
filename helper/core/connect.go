@@ -44,43 +44,56 @@ func Handshake(conn net.Conn, protocol int) error {
 	}
 	// 逐字节读到 \n（不做预读），确保紧随握手应答同包到达的后续帧字节零丢失。
 	const maxHandshakeLine = 1 << 20
-	b := make([]byte, 1)
-	var line []byte
+	var b [1]byte
+	line := make([]byte, 0, 256)
 	for {
-		n, err := conn.Read(b)
-		if n > 0 {
-			if b[0] == '\n' {
-				trimmed := bytes.TrimSpace(line)
-				line = line[:0]
-				if len(trimmed) > 0 {
-					var rep struct {
-						Type  string          `json:"type"`
-						ID    json.RawMessage `json:"id"`
-						OK    bool            `json:"ok"`
-						Error string          `json:"error"`
-						Code  string          `json:"code"`
-					}
-					if json.Unmarshal(trimmed, &rep) == nil && rep.Type == "zeta_reply" && string(bytes.TrimSpace(rep.ID)) == `"handshake"` {
-						if rep.OK {
-							return nil
-						}
-						if rep.Code == CodeProtocolMismatch {
-							return ErrProtocolMismatch
-						}
-						if rep.Error != "" {
-							return errors.New(rep.Error)
-						}
-						return ErrHandshakeFailed
-					}
-				}
-			} else if len(line) < maxHandshakeLine {
+		n, err := conn.Read(b[:])
+		if n > 0 && b[0] != '\n' {
+			if len(line) < maxHandshakeLine {
 				line = append(line, b[0])
+			}
+			if err != nil {
+				return err
+			}
+			continue
+		}
+		if n > 0 {
+			trimmed := bytes.TrimSpace(line)
+			line = line[:0]
+			if matched, herr := matchHandshakeReply(trimmed); matched {
+				return herr
 			}
 		}
 		if err != nil {
 			return err
 		}
 	}
+}
+
+func matchHandshakeReply(trimmed []byte) (bool, error) {
+	if len(trimmed) == 0 {
+		return false, nil
+	}
+	var rep struct {
+		Type  string          `json:"type"`
+		ID    json.RawMessage `json:"id"`
+		OK    bool            `json:"ok"`
+		Error string          `json:"error"`
+		Code  string          `json:"code"`
+	}
+	if json.Unmarshal(trimmed, &rep) != nil || rep.Type != "zeta_reply" || string(bytes.TrimSpace(rep.ID)) != `"handshake"` {
+		return false, nil
+	}
+	if rep.OK {
+		return true, nil
+	}
+	if rep.Code == CodeProtocolMismatch {
+		return true, ErrProtocolMismatch
+	}
+	if rep.Error != "" {
+		return true, errors.New(rep.Error)
+	}
+	return true, ErrHandshakeFailed
 }
 
 // DialAndHandshake 连上已在运行的核心，核验协议版本为 Protocol，并发送空 device 的 core.client 完成握手。

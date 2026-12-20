@@ -16,8 +16,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.PermissionId
+import com.dzshzx.zeta.core.hub.HubArchivedAutomation
 import com.dzshzx.zeta.core.hub.HubArchivedAutomations
 import com.dzshzx.zeta.core.migration.ArchivedAutomationView
+import com.dzshzx.zeta.core.migration.mergeArchivedAutomations
 import com.dzshzx.zeta.core.schedule.RunOutcome
 import com.dzshzx.zeta.core.schedule.ScheduledTask
 import com.dzshzx.zeta.core.schedule.Schedules
@@ -89,6 +91,28 @@ internal fun rememberHubArchivedAutomations(backend: String): HubArchivedAutomat
     }
     return archived
 }
+
+internal fun HubArchivedAutomation.toArchivedView(): ArchivedAutomationView =
+    ArchivedAutomationView(
+        id = id,
+        name = name,
+        prompt = prompt,
+        backend = backend,
+        harness = harness,
+        fromHub = true,
+    )
+
+internal fun <T> mergeArchivedWithHub(
+    local: List<T>,
+    hub: List<HubArchivedAutomation>,
+    backend: String,
+    mapLocal: (T) -> ArchivedAutomationView,
+): List<ArchivedAutomationView> =
+    mergeArchivedAutomations(
+        local = local.map(mapLocal),
+        hub = hub.map(HubArchivedAutomation::toArchivedView),
+        backend = backend,
+    )
 
 @Composable
 internal fun ArchivedAutomationsGroup(

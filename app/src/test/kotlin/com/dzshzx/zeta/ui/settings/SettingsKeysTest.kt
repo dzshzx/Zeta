@@ -183,7 +183,7 @@ class SettingsKeysTest {
             sources
                 .filter { (_, text) ->
                     opener.containsMatchIn(text) ||
-                        Regex(":\\s*PrefsListStore<").containsMatchIn(text)
+                        Regex(":\\s*(?:Archived)?PrefsListStore<").containsMatchIn(text)
                 }
                 .keys
                 .toSortedSet()

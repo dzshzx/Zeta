@@ -231,27 +231,23 @@ object SettingsBackupCore {
                 read = { prefs ->
                     val (active, archived) =
                         Schedules.decodePartitioned(prefs[Schedules.KEY] as? String)
-                    tasksJson(active, archived)
+                    encodeBackupWithArchived(
+                        active,
+                        archived,
+                        TaskFields,
+                        Schedules::encodeTask,
+                        Schedules::encodeArchivedTask,
+                    )
                 },
                 check = ::tasks,
                 write = { v ->
                     val now = System.currentTimeMillis()
-                    val (active, archived) = tasksAndArchivedOf(v)
+                    val (active, archived) = partitionBackupArray(v, ::taskOf, ::archivedTaskOf)
                     Schedules.encodeWithArchived(
                         active.map { it.copy(id = Schedules.newId(), created = now) },
                         archived.map { item ->
                             val newId = Schedules.newId()
-                            item.copy(
-                                id = newId,
-                                raw =
-                                    normalizeArchivedJson(
-                                        JsonObject(
-                                            item.raw +
-                                                ("id" to JsonPrimitive(newId)) +
-                                                ("created" to JsonPrimitive(now)),
-                                        ),
-                                    ),
-                            )
+                            item.copy(id = newId, raw = reassignArchivedRaw(item.raw, newId, now))
                         },
                     )
                 },
@@ -261,27 +257,23 @@ object SettingsBackupCore {
                 read = { prefs ->
                     val (active, archived) =
                         NotifyRules.decodePartitioned(prefs[NotifyRules.KEY] as? String)
-                    rulesJson(active, archived)
+                    encodeBackupWithArchived(
+                        active,
+                        archived,
+                        RuleFields,
+                        NotifyRules::encodeRule,
+                        NotifyRules::encodeArchivedRule,
+                    )
                 },
                 check = ::rules,
                 write = { v ->
                     val now = System.currentTimeMillis()
-                    val (active, archived) = rulesAndArchivedOf(v)
+                    val (active, archived) = partitionBackupArray(v, ::ruleOf, ::archivedRuleOf)
                     NotifyRules.encodeWithArchived(
                         active.map { it.copy(id = NotifyRules.newId(), created = now) },
                         archived.map { item ->
                             val newId = NotifyRules.newId()
-                            item.copy(
-                                id = newId,
-                                raw =
-                                    normalizeArchivedJson(
-                                        JsonObject(
-                                            item.raw +
-                                                ("id" to JsonPrimitive(newId)) +
-                                                ("created" to JsonPrimitive(now)),
-                                        ),
-                                    ),
-                            )
+                            item.copy(id = newId, raw = reassignArchivedRaw(item.raw, newId, now))
                         },
                     )
                 },
@@ -515,7 +507,19 @@ object SettingsBackupCore {
                 val item =
                     archivedTaskOf(element)
                         ?: return Checked.Bad(Strings.settingsBackupTaskMissing(index + 1))
-                val problem = archivedTaskProblem(item)
+                val problem =
+                    archivedItemProblem(
+                        rawName = item.name,
+                        prompt = item.prompt,
+                        raw = item.raw,
+                        maxName = Schedules.MAX_NAME,
+                        maxPrompt = Schedules.MAX_PROMPT,
+                        nameMissing = Strings::scheduleNameMissing,
+                        nameTooLong = Strings::scheduleNameTooLong,
+                        promptMissing = Strings::schedulePromptMissing,
+                        promptTooLong = Strings::schedulePromptTooLong,
+                        cwdInvalid = Strings::scheduleCwdNotAbsolute,
+                    )
                 if (problem != null) {
                     return Checked.Bad(
                         Strings.settingsBackupItemProblem(index + 1, item.name, problem),
@@ -539,7 +543,15 @@ object SettingsBackupCore {
         }
         if (active.isEmpty() && archived.isEmpty() && array.isNotEmpty())
             return Checked.Bad(Strings.settingsBackupOnlyPhoneLinux())
-        return Checked.Ok(tasksJson(active, archived))
+        return Checked.Ok(
+            encodeBackupWithArchived(
+                active,
+                archived,
+                TaskFields,
+                Schedules::encodeTask,
+                Schedules::encodeArchivedTask,
+            ),
+        )
     }
 
     private fun rules(v: JsonElement): Checked {
@@ -554,7 +566,19 @@ object SettingsBackupCore {
                 val item =
                     archivedRuleOf(element)
                         ?: return Checked.Bad(Strings.settingsBackupRuleMissing(index + 1))
-                val problem = archivedRuleProblem(item)
+                val problem =
+                    archivedItemProblem(
+                        rawName = item.name,
+                        prompt = item.prompt,
+                        raw = item.raw,
+                        maxName = NotifyRules.MAX_NAME,
+                        maxPrompt = NotifyRules.MAX_PROMPT,
+                        nameMissing = Strings::notifyProblemName,
+                        nameTooLong = Strings::notifyProblemNameLong,
+                        promptMissing = Strings::notifyProblemPrompt,
+                        promptTooLong = Strings::notifyProblemPromptLong,
+                        cwdInvalid = Strings::notifyProblemCwd,
+                    )
                 if (problem != null) {
                     return Checked.Bad(
                         Strings.settingsBackupEntryNamedProblem(index + 1, item.name, problem),
@@ -576,7 +600,15 @@ object SettingsBackupCore {
         }
         if (active.isEmpty() && archived.isEmpty() && array.isNotEmpty())
             return Checked.Bad(Strings.settingsBackupOnlyPhoneLinux())
-        return Checked.Ok(rulesJson(active, archived))
+        return Checked.Ok(
+            encodeBackupWithArchived(
+                active,
+                archived,
+                RuleFields,
+                NotifyRules::encodeRule,
+                NotifyRules::encodeArchivedRule,
+            ),
+        )
     }
 
     /** 旧版备份里在手机 Linux 上跑的任务或规则：丢弃它，不算整张清单坏了。 */
@@ -596,38 +628,34 @@ object SettingsBackupCore {
         }
     }
 
-    private fun archivedModelProblem(raw: JsonObject): String? {
-        val model = raw["model"]?.text()?.takeIf { it.isNotBlank() } ?: return null
-        return if (ModelPattern.matches(model)) null else Strings.settingsBackupBadModel()
-    }
+    private fun reassignArchivedRaw(raw: JsonObject, newId: String, now: Long): JsonObject =
+        normalizeArchivedJson(
+            JsonObject(raw + ("id" to JsonPrimitive(newId)) + ("created" to JsonPrimitive(now))),
+        )
 
-    private fun archivedTaskProblem(item: ArchivedScheduledTask): String? {
-        val name = item.name.trim()
-        val cwd = item.raw["cwd"]?.text()?.trim().orEmpty()
+    private fun archivedItemProblem(
+        rawName: String,
+        prompt: String,
+        raw: JsonObject,
+        maxName: Int,
+        maxPrompt: Int,
+        nameMissing: () -> String,
+        nameTooLong: (Int) -> String,
+        promptMissing: () -> String,
+        promptTooLong: (Int) -> String,
+        cwdInvalid: () -> String,
+    ): String? {
+        val name = rawName.trim()
+        val cwd = raw["cwd"]?.text()?.trim().orEmpty()
+        val model = raw["model"]?.text()?.takeIf { it.isNotBlank() }
         return when {
-            name.isEmpty() -> Strings.scheduleNameMissing()
-            name.length > Schedules.MAX_NAME -> Strings.scheduleNameTooLong(Schedules.MAX_NAME)
-            item.prompt.isBlank() -> Strings.schedulePromptMissing()
-            item.prompt.length > Schedules.MAX_PROMPT ->
-                Strings.schedulePromptTooLong(Schedules.MAX_PROMPT)
-            cwd.isNotEmpty() && (!cwd.startsWith("/") || '\n' in cwd) ->
-                Strings.scheduleCwdNotAbsolute()
-            else -> archivedModelProblem(item.raw)
-        }
-    }
-
-    private fun archivedRuleProblem(item: ArchivedNotifyRule): String? {
-        val name = item.name.trim()
-        val cwd = item.raw["cwd"]?.text()?.trim().orEmpty()
-        return when {
-            name.isEmpty() -> Strings.notifyProblemName()
-            name.length > NotifyRules.MAX_NAME ->
-                Strings.notifyProblemNameLong(NotifyRules.MAX_NAME)
-            item.prompt.isBlank() -> Strings.notifyProblemPrompt()
-            item.prompt.length > NotifyRules.MAX_PROMPT ->
-                Strings.notifyProblemPromptLong(NotifyRules.MAX_PROMPT)
-            cwd.isNotEmpty() && (!cwd.startsWith("/") || '\n' in cwd) -> Strings.notifyProblemCwd()
-            else -> archivedModelProblem(item.raw)
+            name.isEmpty() -> nameMissing()
+            name.length > maxName -> nameTooLong(maxName)
+            prompt.isBlank() -> promptMissing()
+            prompt.length > maxPrompt -> promptTooLong(maxPrompt)
+            cwd.isNotEmpty() && (!cwd.startsWith("/") || '\n' in cwd) -> cwdInvalid()
+            model != null && !ModelPattern.matches(model) -> Strings.settingsBackupBadModel()
+            else -> null
         }
     }
 
@@ -661,53 +689,30 @@ object SettingsBackupCore {
                 ?.takeIf { it.packageName.isNotEmpty() }
         }
 
-    private fun tasksJson(
-        active: List<ScheduledTask>,
-        archived: List<ArchivedScheduledTask>,
+    private fun <T, A> encodeBackupWithArchived(
+        active: List<T>,
+        archived: List<A>,
+        fields: Set<String>,
+        encodeActive: (T) -> JsonObject,
+        encodeArchived: (A) -> JsonObject,
     ): JsonArray =
         JsonArray(
-            active.map { Schedules.encodeTask(it).only(TaskFields) } +
-                archived.map {
-                    normalizeArchivedJson(Schedules.encodeArchivedTask(it).only(TaskFields))
-                },
+            active.map { encodeActive(it).only(fields) } +
+                archived.map { normalizeArchivedJson(encodeArchived(it).only(fields)) },
         )
 
-    private fun rulesJson(
-        active: List<NotifyRule>,
-        archived: List<ArchivedNotifyRule>,
-    ): JsonArray =
-        JsonArray(
-            active.map { NotifyRules.encodeRule(it).only(RuleFields) } +
-                archived.map {
-                    normalizeArchivedJson(NotifyRules.encodeArchivedRule(it).only(RuleFields))
-                },
-        )
-
-    private fun tasksAndArchivedOf(
+    private fun <T, A> partitionBackupArray(
         v: JsonElement,
-    ): Pair<List<ScheduledTask>, List<ArchivedScheduledTask>> {
-        val active = ArrayList<ScheduledTask>()
-        val archived = ArrayList<ArchivedScheduledTask>()
+        decodeActive: (JsonElement) -> T?,
+        decodeArchived: (JsonElement) -> A?,
+    ): Pair<List<T>, List<A>> {
+        val active = ArrayList<T>()
+        val archived = ArrayList<A>()
         for (element in (v as? JsonArray).orEmpty()) {
             if (isArchivedJson(element)) {
-                archivedTaskOf(element)?.let(archived::add)
+                decodeArchived(element)?.let(archived::add)
             } else {
-                taskOf(element)?.let(active::add)
-            }
-        }
-        return active to archived
-    }
-
-    private fun rulesAndArchivedOf(
-        v: JsonElement,
-    ): Pair<List<NotifyRule>, List<ArchivedNotifyRule>> {
-        val active = ArrayList<NotifyRule>()
-        val archived = ArrayList<ArchivedNotifyRule>()
-        for (element in (v as? JsonArray).orEmpty()) {
-            if (isArchivedJson(element)) {
-                archivedRuleOf(element)?.let(archived::add)
-            } else {
-                ruleOf(element)?.let(active::add)
+                decodeActive(element)?.let(active::add)
             }
         }
         return active to archived

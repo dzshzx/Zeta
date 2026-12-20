@@ -15,7 +15,6 @@ import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.PermissionId
 import com.dzshzx.zeta.core.WallClock
 import com.dzshzx.zeta.core.migration.ArchivedAutomationView
-import com.dzshzx.zeta.core.migration.mergeArchivedAutomations
 import com.dzshzx.zeta.core.schedule.ScheduleAlarms
 import com.dzshzx.zeta.core.schedule.ScheduleStore
 import com.dzshzx.zeta.core.schedule.ScheduledTask
@@ -40,8 +39,9 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
 internal fun ScheduleEntry(backend: String, onOpen: () -> Unit) {
     val context = LocalContext.current
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { ScheduleStore.load(context) } }
-    val tasks = ScheduleStore.observed.filter { it.backend == backend }
-    val enabled = tasks.filter { it.enabled }
+    val observed = ScheduleStore.observed
+    val tasks = remember(observed, backend) { observed.filter { it.backend == backend } }
+    val enabled = remember(tasks) { tasks.filter { it.enabled } }
     val now = WallClock.instant()
     val zone = ZoneId.systemDefault()
     val next = enabled.mapNotNull { Schedules.nextTrigger(it.rule, now, zone) }.minOrNull()
@@ -69,38 +69,25 @@ internal fun ScheduleScreen(
 ) {
     val app = LocalContext.current.applicationContext as Application
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { ScheduleStore.load(app) } }
-    val total = ScheduleStore.observed.size
+    val observed = ScheduleStore.observed
+    val total = observed.size
     val canAdd = total < Schedules.MAX_TASKS
-    val tasks = ScheduleStore.observed.filter { it.backend == backend }
+    val tasks = remember(observed, backend) { observed.filter { it.backend == backend } }
+    val localArchived = ScheduleStore.archivedObserved
     val hubArchived = rememberHubArchivedAutomations(backend)
     val archived =
-        mergeArchivedAutomations(
-            local =
-                ScheduleStore.archivedObserved.map { item ->
-                    ArchivedAutomationView(
-                        id = item.id,
-                        name = item.name,
-                        prompt = item.prompt,
-                        backend = item.backend,
-                        harness = item.harness,
-                        deletable = true,
-                        fromHub = false,
-                    )
-                },
-            hub =
-                hubArchived.scheduledTasks.map { item ->
-                    ArchivedAutomationView(
-                        id = item.id,
-                        name = item.name,
-                        prompt = item.prompt,
-                        backend = item.backend,
-                        harness = item.harness,
-                        deletable = false,
-                        fromHub = true,
-                    )
-                },
-            backend = backend,
-        )
+        remember(localArchived, hubArchived.scheduledTasks, backend) {
+            mergeArchivedWithHub(localArchived, hubArchived.scheduledTasks, backend) { item ->
+                ArchivedAutomationView(
+                    id = item.id,
+                    name = item.name,
+                    prompt = item.prompt,
+                    backend = item.backend,
+                    harness = item.harness,
+                    fromHub = false,
+                )
+            }
+        }
     val exact = rememberPermissionState(ScheduleAlarms::exact)
     var nextOpenId by rememberSaveable { mutableIntStateOf(0) }
     var editing by

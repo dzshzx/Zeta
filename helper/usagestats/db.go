@@ -414,9 +414,9 @@ func (d *DB) Tx(fn func() error) error {
 		return err
 	}
 	d.inTx, d.seqLoaded = true, false
-	committed := false
+	needRollback := true
 	defer func() {
-		if !committed {
+		if needRollback {
 			_, _ = d.conn.ExecContext(bg, "ROLLBACK")
 		}
 		d.inTx = false
@@ -424,14 +424,14 @@ func (d *DB) Tx(fn func() error) error {
 	err := fn()
 	if err == nil {
 		if _, err = d.conn.ExecContext(bg, "COMMIT"); err == nil {
-			committed = true
+			needRollback = false
 			return nil
 		}
 	}
+	needRollback = false
 	if _, rbErr := d.conn.ExecContext(bg, "ROLLBACK"); rbErr != nil {
 		return errors.Join(err, rbErr)
 	}
-	committed = true
 	return err
 }
 

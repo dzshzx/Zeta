@@ -236,6 +236,9 @@ type PlanStep struct {
 	Status string `json:"status"`
 }
 
+// DefaultPlanResultText 是 update_plan 未附带说明时的默认回执文本。
+const DefaultPlanResultText = "plan updated"
+
 // PlanInput 是 update_plan 的参数，按 Zeta 各工具通用的写法：steps 的每一项是 title 与 status。
 func PlanInput(plan []PlanStep) map[string]any {
 	steps := make([]any, 0, len(plan))
@@ -247,6 +250,25 @@ func PlanInput(plan []PlanStep) map[string]any {
 		steps = append(steps, map[string]any{"title": p.Step, "status": status})
 	}
 	return map[string]any{"steps": steps}
+}
+
+// NormalizePlanInput 构造 update_plan 的规范参数，含裁剪后的 explanation。
+func NormalizePlanInput(plan []PlanStep, explanation string) map[string]any {
+	input := PlanInput(plan)
+	if exp := strings.TrimSpace(explanation); exp != "" {
+		input["explanation"] = exp
+	}
+	return input
+}
+
+// PlanResultText 统一 update_plan 的结果回执口径：
+// raw 为空或等于默认回执（忽略大小写）时，优先返回裁剪后的 explanation，否则回落 DefaultPlanResultText。
+func PlanResultText(raw, explanation string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || strings.EqualFold(trimmed, DefaultPlanResultText) {
+		return cmp.Or(strings.TrimSpace(explanation), DefaultPlanResultText)
+	}
+	return raw
 }
 
 func (it Item) imageGenStep(s *Step) {

@@ -141,8 +141,6 @@ func (s *Store) UpdateAgySettings(ctx context.Context, patch AgySettingsPatch) (
 
 var errNeedAgyCatalog = errors.New("harnesscfg: need agy model catalog")
 
-const maxAgySettingsCatalogRetries = 3
-
 func (s *Store) mutateAgySettings(ctx context.Context, apply func(map[string]any, catalogLoader) error) (AgySettings, error) {
 	path := agyparse.SettingsPath(s.Home())
 	var (
@@ -161,16 +159,16 @@ func (s *Store) mutateAgySettings(ctx context.Context, apply func(map[string]any
 		_ = parseAgySettings(raw, warmLoader)
 	}
 	var out AgySettings
-	for attempt := range maxAgySettingsCatalogRetries {
-		needCatalog := false
-		lockedLoader := func() agyparse.ModelCatalog {
-			if !loaded {
-				needCatalog = true
-				return agyparse.ModelCatalog{}
-			}
-			return cat
+	needCatalog := false
+	lockedLoader := func() agyparse.ModelCatalog {
+		if !loaded {
+			needCatalog = true
+			return agyparse.ModelCatalog{}
 		}
-		err := s.mutateJSONMap(s.settingsEditor(), func(raw map[string]any) error {
+		return cat
+	}
+	mutate := func() error {
+		return s.mutateJSONMap(s.settingsEditor(), func(raw map[string]any) error {
 			needCatalog = false
 			applyErr := apply(raw, lockedLoader)
 			if needCatalog {
@@ -186,16 +184,15 @@ func (s *Store) mutateAgySettings(ctx context.Context, apply func(map[string]any
 			out = parsed
 			return nil
 		})
-		if !errors.Is(err, errNeedAgyCatalog) {
-			return out, err
-		}
-		if attempt+1 >= maxAgySettingsCatalogRetries {
-			return AgySettings{}, errNeedAgyCatalog
-		}
-		// 已释放 settings.lock：在锁外预热目录后再重新加锁重试。
-		warmLoader()
 	}
-	return out, errNeedAgyCatalog
+	err := mutate()
+	if !errors.Is(err, errNeedAgyCatalog) {
+		return out, err
+	}
+	// 已释放 settings.lock：在锁外预热目录后再重新加锁执行一次。
+	warmLoader()
+	err = mutate()
+	return out, err
 }
 
 func displayConfigPath(home, path string) string {
