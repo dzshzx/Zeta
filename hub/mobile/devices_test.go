@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -387,6 +388,7 @@ type tofuSpyConnector struct {
 	fetchCalls        int
 	fetchTargets      []string
 	fetchHasDeadline  bool
+	fetchRaw          bool
 	fetchInfo         sshlink.HostKeyInfo
 	fetchErr          error
 	probeCalls        int
@@ -403,12 +405,12 @@ func (s *tofuSpyConnector) FetchHostKey(ctx context.Context, target string) (ssh
 	s.fetchCalls++
 	s.fetchTargets = append(s.fetchTargets, target)
 	s.fetchHasDeadline = hasDeadline
-	info, err := s.fetchInfo, s.fetchErr
+	raw, info, err := s.fetchRaw, s.fetchInfo, s.fetchErr
 	s.mu.Unlock()
 	if err != nil {
 		return sshlink.HostKeyInfo{}, err
 	}
-	if info.HostKey != "" {
+	if raw || info.HostKey != "" {
 		return info, nil
 	}
 	return s.Devices.FetchHostKey(ctx, target)
@@ -496,15 +498,36 @@ func TestTwoStepTOFUHostKeyFetchProbeAndCheck(t *testing.T) {
 			spy.fetchCalls, spy.fetchHasDeadline, spy.probeCalls, spy.verifiedCalls)
 	}
 
-	// hostkey.fetch 错误透传
+	// hostkey.fetch 错误透传与超时本地化映射
 	spy.fetchErr = &sshlink.Error{Code: sshlink.CodeRefused}
 	if got := failed(t, c, "hostkey.fetch", map[string]string{"target": "me@box"}); got != locales.SshRefused() {
 		t.Fatalf("hostkey.fetch refused err = %q, want %q", got, locales.SshRefused())
 	}
+	spy.fetchErr = context.DeadlineExceeded
+	if got := failed(t, c, "hostkey.fetch", map[string]string{"target": "me@box"}); got != locales.SshTimeout() || strings.Contains(strings.ToLower(got), "context deadline exceeded") {
+		t.Fatalf("hostkey.fetch deadline err = %q, want %q", got, locales.SshTimeout())
+	}
 	spy.fetchErr = nil
 
-	// 第 2 步缺少 expected 或损坏 expected：立即 fail-closed，不调用 Probe/ProbeVerified，不签发 token
+	// hostkey.fetch 缺少主机公钥或指纹时必须 fail-closed
 	wantMissing := locales.SshMissingHostKey("me@box")
+	savedFetchInfo := spy.fetchInfo
+	spy.fetchRaw = true
+	for _, incomplete := range []sshlink.HostKeyInfo{
+		{HostKey: "", Fingerprint: fp1, Algorithm: alg1},
+		{HostKey: "   ", Fingerprint: fp1, Algorithm: alg1},
+		{HostKey: key1, Fingerprint: "", Algorithm: alg1},
+		{HostKey: key1, Fingerprint: "   ", Algorithm: alg1},
+	} {
+		spy.fetchInfo = incomplete
+		if got := failed(t, c, "hostkey.fetch", map[string]string{"target": "me@box"}); got != wantMissing {
+			t.Fatalf("hostkey.fetch incomplete %+v err = %q, want %q", incomplete, got, wantMissing)
+		}
+	}
+	spy.fetchRaw = false
+	spy.fetchInfo = savedFetchInfo
+
+	// 第 2 步缺少 expected 或损坏 expected：立即 fail-closed，不调用 Probe/ProbeVerified，不签发 token
 	if got := failed(t, c, "probe", map[string]string{"target": "me@box"}); got != wantMissing {
 		t.Fatalf("missing expected err = %q, want %q", got, wantMissing)
 	}
@@ -517,11 +540,12 @@ func TestTwoStepTOFUHostKeyFetchProbeAndCheck(t *testing.T) {
 	}
 
 	// 第 2 步携带第 1 步返回的 host_key：仅走 ProbeVerified 并签发 token，add 后落盘
+	// probeVerified 不得叠加提前截断拨号/认证/探测命令的总 deadline。
 	p := call[Probed](t, c, "probe", map[string]string{"target": "me@box", "expected": " " + hk.HostKey + " "})
 	if p.Token == "" || p.HostKey != key1 || p.HostKeyChanged {
 		t.Fatalf("probe ok = %+v", p)
 	}
-	if spy.probeCalls != 0 || spy.verifiedCalls != 1 || !spy.verifiedDeadline || spy.verifiedExpecteds[0] != key1 {
+	if spy.probeCalls != 0 || spy.verifiedCalls != 1 || spy.verifiedDeadline || spy.verifiedExpecteds[0] != key1 {
 		t.Fatalf("after probe: probe=%d verified=%d deadline=%v expecteds=%v",
 			spy.probeCalls, spy.verifiedCalls, spy.verifiedDeadline, spy.verifiedExpecteds)
 	}
@@ -529,6 +553,16 @@ func TestTwoStepTOFUHostKeyFetchProbeAndCheck(t *testing.T) {
 	if added.Device.HostKey != key1 {
 		t.Fatalf("added host_key = %q, want %q", added.Device.HostKey, key1)
 	}
+
+	// probeVerified 底层返回 context.DeadlineExceeded 时映射为本地化超时文案
+	spy.verifiedErr = context.DeadlineExceeded
+	if got := failed(t, c, "probe", map[string]string{"target": "me@box", "expected": hk.HostKey}); got != locales.SshTimeout() || strings.Contains(strings.ToLower(got), "context deadline exceeded") {
+		t.Fatalf("probe deadline err = %q, want %q", got, locales.SshTimeout())
+	}
+	if got := failed(t, c, "device.check", map[string]string{"id": added.ID}); got != locales.SshTimeout() || strings.Contains(strings.ToLower(got), "context deadline exceeded") {
+		t.Fatalf("device.check deadline err = %q, want %q", got, locales.SshTimeout())
+	}
+	spy.verifiedErr = nil
 
 	// 第 1 步与第 2 步之间主机密钥变更：返回 host_key_changed 且不签发 token
 	spy.verifiedErr = &sshlink.HostKeyChangedError{Seen: key2}

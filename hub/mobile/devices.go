@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -236,7 +237,13 @@ func (c *Core) fetchHostKey(p hostKeyFetchParams) (HostKeyReply, error) {
 	defer cancel()
 	info, err := c.hub.FetchHostKey(ctx, target)
 	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return HostKeyReply{}, &sshlink.Error{Code: sshlink.CodeTimeout, Arg: sshlink.DisplayTarget(target)}
+		}
 		return HostKeyReply{}, err
+	}
+	if strings.TrimSpace(info.HostKey) == "" || strings.TrimSpace(info.Fingerprint) == "" {
+		return HostKeyReply{}, &sshlink.Error{Code: sshlink.CodeMissingHostKey, Arg: sshlink.DisplayTarget(target)}
 	}
 	return HostKeyReply{
 		Target:      target,
@@ -254,9 +261,12 @@ func (c *Core) probeVerified(target, expected, key string) (host.Found, error) {
 	if sshlink.ParseHostKey(expected) == nil {
 		return host.Found{}, &sshlink.Error{Code: sshlink.CodeCorruptHostKey}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), sshlink.ProbeTimeout)
-	defer cancel()
-	return c.hub.ProbeVerified(ctx, target, expected, key)
+	// 拨号、多批认证与 45s 探测命令各自已有超时，此处不再叠加总超时以免提前截断。
+	found, err := c.hub.ProbeVerified(context.Background(), target, expected, key)
+	if errors.Is(err, context.DeadlineExceeded) {
+		return host.Found{}, &sshlink.Error{Code: sshlink.CodeTimeout, Arg: sshlink.DisplayTarget(target)}
+	}
+	return found, err
 }
 
 func (c *Core) pruneProbesLocked(now time.Time) {

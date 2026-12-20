@@ -1686,4 +1686,193 @@ class ZetaHubClientTest {
                 }
         }
     }
+
+    @Test
+    fun startAndInitDiscardsHealthyChildWhenNonMismatchTerminalStateWinsRace() {
+        val spawns = File(tempDir, "discard-race.spawns")
+        val dropStdout = File(tempDir, "discard-race.drop")
+        val secondInitStarted = File(tempDir, "discard-race.init2")
+        val releaseSecondInit = File(tempDir, "discard-race.release2")
+        val script =
+            File(tempDir, "discard-race.sh").apply {
+                writeText(
+                    """
+                    #!/bin/sh
+                    echo $$ >> "${spawns.path}"
+                    n=$(wc -l < "${spawns.path}" | tr -d ' ')
+                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
+                    read -r line
+                    id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
+                    if [ "${'$'}n" -eq 1 ]; then
+                      echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}'
+                      while [ ! -e "${dropStdout.path}" ]; do
+                        sleep 0.02
+                      done
+                      exec 1>&-
+                      i=0
+                      while [ ! -e "${secondInitStarted.path}" ] && [ "${'$'}i" -lt 60 ]; do
+                        sleep 0.02
+                        i=$((i + 1))
+                      done
+                      exit 1
+                    fi
+                    touch "${secondInitStarted.path}"
+                    while [ ! -e "${releaseSecondInit.path}" ]; do
+                      sleep 0.02
+                    done
+                    echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}'
+                    read -r _hold || exit 0
+                    """
+                        .trimIndent() + "\n",
+                )
+                setExecutable(true)
+            }
+
+        val exits = HubExitLog()
+        val earlier = HubExit(1L, 1L, 100L, 137, false, true, "", "")
+        repeat(ZetaHubClient.MAX_START_FAILURES - 1) { exits.failed(earlier) }
+        val exitsBefore = exits.snapshot().exits
+        val failed = LinkedBlockingQueue<Pair<HubExit, Int>>()
+        val client = newClient(exitLog = exits) { script }
+        client.addObserver(
+            object : ZetaHubClient.ChildObserver {
+                override fun onStartFailed(exit: HubExit, failures: Int) {
+                    failed.add(exit to failures)
+                }
+            },
+        )
+        val firstPid = client.start()
+        assertTrue(firstPid > 0L)
+
+        dropStdout.writeText("go")
+        assertTrue("关闭 stdout 后首进程应很快退出就绪态", waitUntil(5) { !client.isRunning })
+
+        val secondErrRef = AtomicReference<HubException?>(null)
+        val secondDone = CountDownLatch(1)
+        val secondStarter = Thread {
+            try {
+                client.start()
+            } catch (e: HubException) {
+                secondErrRef.set(e)
+            } finally {
+                secondDone.countDown()
+            }
+        }
+            .apply { start() }
+
+        assertTrue("第二个子进程应已进入 init", waitUntil(5) { secondInitStarted.isFile })
+        val (exit, failures) =
+            checkNotNull(failed.poll(5, TimeUnit.SECONDS)) { "首进程退出应触发非 protocol_mismatch 终态" }
+        assertEquals(firstPid, exit.pid)
+        assertEquals(ZetaHubClient.MAX_START_FAILURES, failures)
+
+        releaseSecondInit.writeText("go")
+        assertTrue("第二个 start 应在抛终态错误后返回", secondDone.await(5, TimeUnit.SECONDS))
+        secondStarter.join(5_000L)
+
+        val secondErr = checkNotNull(secondErrRef.get())
+        assertFalse(secondErr.isProtocolMismatch)
+        assertEquals(
+            Strings.hubStartFailed(failures, exit.reason.ifEmpty { HubExits.cause(exit) }),
+            secondErr.message,
+        )
+        val pidLines = spawns.readLines().map { it.trim().toLong() }
+        assertEquals(2, pidLines.size)
+        val secondPid = pidLines[1]
+        assertTrue(
+            "被丢弃的健康子进程 pid=$secondPid 应已结束",
+            waitUntil(5) { ProcessHandle.of(secondPid).map { !it.isAlive }.orElse(true) },
+        )
+        assertEquals("被丢弃的健康子进程不得多记退出", exitsBefore + 1, exits.snapshot().exits)
+        assertEquals(
+            "被丢弃的健康子进程不得多记连续启动失败",
+            ZetaHubClient.MAX_START_FAILURES,
+            exits.snapshot().failures,
+        )
+        assertNull("不得误发第二次 onStartFailed", failed.poll(150, TimeUnit.MILLISECONDS))
+        assertTrue(appExits.isEmpty())
+    }
+
+    @Test
+    fun startAndCallFailureDeliverOnStartFailedSynchronouslyBeforeImmediateShutdown() {
+        val spawnExits = HubExitLog()
+        val spawnNotified = AtomicBoolean(false)
+        val spawnThread = AtomicReference<Thread?>(null)
+        val spawnClient = newClient(exitLog = spawnExits) { File(tempDir, "missing-hub-sync") }
+        spawnClient.addObserver(
+            object : ZetaHubClient.ChildObserver {
+                override fun onStartFailed(exit: HubExit, failures: Int) {
+                    spawnThread.set(Thread.currentThread())
+                    spawnNotified.set(failures == 1 && !exit.started)
+                }
+            },
+        )
+        val spawnErr = runCatching { spawnClient.start() }.exceptionOrNull()
+        spawnClient.shutdown()
+        assertTrue(spawnErr is HubException)
+        assertTrue("start 失败抛错后立即 shutdown 不得丢失 onStartFailed", spawnNotified.get())
+        assertEquals(Thread.currentThread(), spawnThread.get())
+
+        val silent =
+            File(tempDir, "silent-sync.sh").apply {
+                writeText("#!/bin/sh\nexec sleep 30\n")
+                setExecutable(true)
+            }
+        val callExits = HubExitLog()
+        val callNotified = AtomicBoolean(false)
+        val callThread = AtomicReference<Thread?>(null)
+        val callClient = newClient(helloTimeoutMs = 200L, exitLog = callExits) { silent }
+        callClient.addObserver(
+            object : ZetaHubClient.ChildObserver {
+                override fun onStartFailed(exit: HubExit, failures: Int) {
+                    callThread.set(Thread.currentThread())
+                    callNotified.set(failures == 1 && !exit.started)
+                }
+            },
+        )
+        val callErr = runCatching { callClient.call("ping") }.exceptionOrNull()
+        callClient.shutdown()
+        assertTrue(callErr is HubException)
+        assertTrue("call 握手失败抛错后立即 shutdown 不得丢失 onStartFailed", callNotified.get())
+        assertEquals(Thread.currentThread(), callThread.get())
+    }
+
+    @Test
+    fun fetchHostKeyWithBlankFieldsReturnsFingerprintMismatch() {
+        val script =
+            File(tempDir, "blank-hostkey-hub.sh").apply {
+                writeText(
+                    """
+                    #!/bin/sh
+                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
+                    while IFS= read -r line; do
+                      id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
+                      case "${'$'}line" in
+                        *'"method":"init"'*)
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
+                        *'"call":"hostkey.fetch"'*'"target":"me@empty-both"'*)
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"target":"me@empty-both","host_key":"","fingerprint":""}}' ;;
+                        *'"call":"hostkey.fetch"'*'"target":"me@empty-fp"'*)
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"target":"me@empty-fp","host_key":"ssh-ed25519 AAAA","fingerprint":"   "}}' ;;
+                      esac
+                    done
+                    """
+                        .trimIndent() + "\n",
+                )
+                setExecutable(true)
+            }
+        val client = newClient { script }
+        assertTrue(client.start() > 0L)
+
+        val bothBlank = runBlocking { client.fetchHostKey("me@empty-both") }
+        assertEquals(
+            RemoteHosts.HostKeyFetch.Failed(Strings.setupRemoteFingerprintMismatch()),
+            bothBlank,
+        )
+        val fpBlank = runBlocking { client.fetchHostKey("me@empty-fp") }
+        assertEquals(
+            RemoteHosts.HostKeyFetch.Failed(Strings.setupRemoteFingerprintMismatch()),
+            fpBlank,
+        )
+    }
 }

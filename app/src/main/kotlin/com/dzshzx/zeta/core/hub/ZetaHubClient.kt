@@ -92,6 +92,7 @@ class ZetaHubClient(
 
     @Volatile private var child: Child? = null
     private val closed = AtomicBoolean(false)
+    private val inReadLoop = ThreadLocal.withInitial { false }
     private val initialSnapshotRequested = AtomicBoolean(false)
     @Volatile private var initialSnapshotDelivered = false
     private val shutdownLatch = CountDownLatch(1)
@@ -294,7 +295,7 @@ class ZetaHubClient(
                 return RemoteHosts.HostKeyFetch.Failed(err.message ?: Strings.coreNotConnected())
             }
         if (reply.hostKey.isBlank() || reply.fingerprint.isBlank()) {
-            return RemoteHosts.HostKeyFetch.Failed(Strings.coreNotConnected())
+            return RemoteHosts.HostKeyFetch.Failed(Strings.setupRemoteFingerprintMismatch())
         }
         val algorithm =
             reply.algorithm.ifBlank {
@@ -475,7 +476,7 @@ class ZetaHubClient(
                         if (terminal.isProtocolMismatch) {
                             throw enterProtocolMismatch(spawned, terminal.message.orEmpty())
                         }
-                        spawned.abandon()
+                        spawned.discard()
                         throw terminal
                     }
                     startedPid = spawned.pid
@@ -678,13 +679,17 @@ class ZetaHubClient(
         notifyStartFailed(exit, failures)
     }
 
-    /** 统一经 [callbackPool] 异步回调观察者，避免持锁或在读循环线程上同步回调。 */
+    /** 读循环线程内经 [callbackPool] 异步回调观察者防阻塞/死锁；调用方线程（不持 [stateLock]）同步送达，避免抛错后立即 [shutdown] 丢失通知。 */
     private fun notifyStartFailed(exit: HubExit, failures: Int) {
-        runCatching {
-            callbackPool.execute {
-                observers.forEach { runCatching { it.onStartFailed(exit, failures) } }
+        if (inReadLoop.get() == true) {
+            runCatching {
+                callbackPool.execute {
+                    observers.forEach { runCatching { it.onStartFailed(exit, failures) } }
+                }
             }
+            return
         }
+        observers.forEach { runCatching { it.onStartFailed(exit, failures) } }
     }
 
     private fun levelOf(exit: HubExit): DiagLevel =
@@ -1121,26 +1126,31 @@ class ZetaHubClient(
         }
 
         private fun readLoop(reader: BufferedReader) {
-            var mismatchDetail: String? = null
-            runCatching {
-                while (alive) {
-                    val line = reader.readLine() ?: break
-                    val parsed =
-                        runCatching { ZetaHubProtocol.parseObject(line) }
+            inReadLoop.set(true)
+            try {
+                var mismatchDetail: String? = null
+                runCatching {
+                    while (alive) {
+                        val line = reader.readLine() ?: break
+                        val parsed =
+                            runCatching { ZetaHubProtocol.parseObject(line) }
+                                .onFailure { err -> malformed(err, line) }
+                                .getOrNull() ?: continue
+                        val detail = runCatching {
+                            dispatch(parsed)
+                        }
                             .onFailure { err -> malformed(err, line) }
-                            .getOrNull() ?: continue
-                    val detail = runCatching {
-                        dispatch(parsed)
-                    }
-                        .onFailure { err -> malformed(err, line) }
-                        .getOrNull()
-                    if (detail != null) {
-                        mismatchDetail = detail
-                        break
+                            .getOrNull()
+                        if (detail != null) {
+                            mismatchDetail = detail
+                            break
+                        }
                     }
                 }
+                markLost(mismatchDetail)
+            } finally {
+                inReadLoop.remove()
             }
-            markLost(mismatchDetail)
         }
 
         /**
@@ -1344,7 +1354,7 @@ class ZetaHubClient(
             }
         }
 
-        /** Zeta 自己关掉不要的进程（关闭中起来的那个），不记退出。 */
+        /** Zeta 自己关掉不要的进程（关闭中或已进入非协议不匹配终态时起来的那个），不记退出。 */
         fun discard() {
             dead.set(true)
             ready = false

@@ -223,6 +223,7 @@ fun RemoteHostsScreen(
                     target?.let(::fetchFingerprint)
                 },
                 onDismiss = {
+                    if (!typing) return@TypeAddressDialog
                     typing = false
                     if (step is AddStep.Fetching) cancelActive()
                 },
@@ -304,7 +305,7 @@ private fun TypeAddressDialog(
         onDismissRequest = onDismiss,
         title = Strings.setupRemoteTypeAddress(),
         confirmText = Strings.setupRemoteFetchFingerprint(),
-        confirmEnabled = target != null && idle,
+        confirmEnabled = target != null && idle && !keyFailed,
         onConfirm = { onConfirm(target) },
     ) {
         DialogSummaryText(summary)

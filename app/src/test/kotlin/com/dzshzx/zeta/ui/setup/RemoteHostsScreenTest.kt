@@ -35,12 +35,17 @@ import com.dzshzx.zeta.ui.components.ProvideAppModules
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -182,6 +187,104 @@ class RemoteHostsScreenTest : ComposeUiTest() {
         )
     }
 
+    @Test
+    fun typeAddressDialogDismissDuringExitWindowDoesNotCancelFetching() {
+        val target = "me@exit-box"
+        val hostKey = encodeKey(SshKey.generate("host-exit").blob)
+        val fingerprint = requireNotNull(RemoteHosts.fingerprint(hostKey))
+        val fetchStarted = CountDownLatch(1)
+        val releaseFetch = CountDownLatch(1)
+        val cancelled = AtomicBoolean(false)
+        val runtime = Fixtures.readyRuntime(app)
+        val fakeSsh =
+            FakeSshBridge(
+                keyProvider = { Fixtures.sshKey },
+                keyStore = runtime.host.ssh.keyStore,
+                onFetch = { requested ->
+                    fetchStarted.countDown()
+                    try {
+                        withContext(Dispatchers.IO) {
+                            assertTrue(releaseFetch.await(5, TimeUnit.SECONDS))
+                        }
+                    } catch (err: CancellationException) {
+                        cancelled.set(true)
+                        throw err
+                    }
+                    RemoteHosts.HostKeyFetch.Ok(
+                        RemoteHosts.HostKeyInfo(
+                            target = requested,
+                            hostKey = hostKey,
+                            fingerprint = fingerprint,
+                            algorithm = SshKey.ALGORITHM,
+                        ),
+                    )
+                },
+                onProbe = { _, _ -> RemoteHosts.Probe.Ok(token = "tok", summary = "Linux") },
+            )
+        compose.setContent {
+            ProvideAppModules(runtime, LocalSsh provides fakeSsh) {
+                ZetaTheme { RemoteHostsScreen(onBack = {}) }
+            }
+        }
+        compose.waitForIdle()
+
+        compose.tap(Strings.setupRemoteTypeAddress())
+        compose.onNode(hasSetTextAction()).performTextInput(target)
+        compose.onNodeWithText(Strings.setupRemoteFetchFingerprint()).assertIsEnabled()
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithText(Strings.setupRemoteFetchFingerprint()).performClick()
+            awaitUi { fetchStarted.count == 0L }
+            compose
+                .onNodeWithText(Strings.setupRemoteFetchingFingerprint(target))
+                .assertIsDisplayed()
+            assertTrue(
+                "退场窗口内取消按钮仍在树上，用于验证非 typing 状态下的 onDismiss",
+                compose
+                    .onAllNodesWithText(Strings.commonCancel())
+                    .fetchSemanticsNodes()
+                    .isNotEmpty(),
+            )
+            compose.onNodeWithText(Strings.commonCancel()).performClick()
+            compose.mainClock.advanceTimeByFrame()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        releaseFetch.countDown()
+
+        awaitNodes(hasText(Strings.setupRemoteConfirmFingerprintTitle()))
+        assertFalse("退场窗口内误触发 onDismiss 不应取消正在进行的指纹获取", cancelled.get())
+    }
+
+    @Test
+    fun typeAddressDialogDisablesFetchButtonWhenOwnKeyReadFailed() {
+        val events = CopyOnWriteArrayList<String>()
+        val runtime = Fixtures.readyRuntime(app)
+        val fakeSsh =
+            FakeSshBridge(
+                keyProvider = { throw IllegalStateException("key read failed") },
+                keyStore = runtime.host.ssh.keyStore,
+                onFetch = { requested ->
+                    events += "fetch:$requested"
+                    RemoteHosts.HostKeyFetch.Failed("should not run")
+                },
+                onProbe = { _, _ -> RemoteHosts.Probe.Failed("unused") },
+            )
+        compose.setContent {
+            ProvideAppModules(runtime, LocalSsh provides fakeSsh) {
+                ZetaTheme { RemoteHostsScreen(onBack = {}) }
+            }
+        }
+        awaitNodes(hasText(Strings.setupRemoteKeyError("key read failed")))
+
+        compose.tap(Strings.setupRemoteTypeAddress())
+        compose.onNodeWithText(Strings.setupRemoteNoKey()).assertIsDisplayed()
+        compose.onNode(hasSetTextAction()).performTextInput("me@no-key-box")
+        compose.waitForIdle()
+        compose.onNodeWithText(Strings.setupRemoteFetchFingerprint()).assertIsNotEnabled()
+        assertTrue("本机密钥读取失败时不得发起 fetchHostKey", events.isEmpty())
+    }
+
     private fun launchTwoStepTofuFlow(
         target: String,
         seed: String,
@@ -202,7 +305,7 @@ class RemoteHostsScreenTest : ComposeUiTest() {
         val runtime = Fixtures.readyRuntime(app, transport = transport)
         val fakeSsh =
             FakeSshBridge(
-                key = Fixtures.sshKey,
+                keyProvider = { Fixtures.sshKey },
                 keyStore = runtime.host.ssh.keyStore,
                 onFetch = { requested ->
                     events += "fetch:$requested"
@@ -241,11 +344,14 @@ class RemoteHostsScreenTest : ComposeUiTest() {
     )
 
     private class FakeSshBridge(
-        override val key: SshKey,
+        private val keyProvider: () -> SshKey,
         override val keyStore: ImportedKeyStore,
         private val onFetch: suspend (String) -> RemoteHosts.HostKeyFetch,
         private val onProbe: (String, String) -> RemoteHosts.Probe,
     ) : SshBridge {
+        override val key: SshKey
+            get() = keyProvider()
+
         override fun parseKey(keyText: String, passphrase: String): KeyParseResult =
             KeyParseResult.Failed("unused")
 
