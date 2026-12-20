@@ -211,13 +211,14 @@ class HubHostLifecycleTest {
                 shadowOf(it).addTransportType(transport)
             }
         val connectivity = app.getSystemService(ConnectivityManager::class.java)!!
-        val wifi = ShadowNetwork.newInstance(201)
-        val cellular = ShadowNetwork.newInstance(202)
+        val wifi = ShadowNetwork.newInstance(ConnectivityManager.TYPE_WIFI)
+        val cellular = ShadowNetwork.newInstance(ConnectivityManager.TYPE_MOBILE)
         val wifiInfo = connectedNetworkInfo(ConnectivityManager.TYPE_WIFI)
         val cellularInfo = connectedNetworkInfo(ConnectivityManager.TYPE_MOBILE)
         val wifiCaps = transportCaps(NetworkCapabilities.TRANSPORT_WIFI)
         val cellularCaps = transportCaps(NetworkCapabilities.TRANSPORT_CELLULAR)
         shadowOf(connectivity).apply {
+            clearAllNetworks()
             setDefaultNetworkActive(true)
             addNetwork(wifi, wifiInfo)
             addNetwork(cellular, cellularInfo)
@@ -225,6 +226,7 @@ class HubHostLifecycleTest {
             setNetworkCapabilities(wifi, wifiCaps)
             setNetworkCapabilities(cellular, cellularCaps)
         }
+        assertEquals(wifi, connectivity.activeNetwork)
         val beforeCallbacks = shadowOf(connectivity).networkCallbacks.toSet()
         val transport = InMemoryHubTransport()
         val runtime =
@@ -248,11 +250,17 @@ class HubHostLifecycleTest {
         callback.onCapabilitiesChanged(wifi, wifiCaps)
         assertTrue("能力恢复 WiFi 时应开启保活", runtime.keepAlive.isActive)
 
-        // 模拟注册默认网络回调后系统上报初始默认网络，使后续 onLost(wifi) 命中当前网络
+        // 模拟注册默认网络回调后系统上报初始默认网络；即使 activeNetwork 短暂仍指向刚断开的 wifi，onLost 也应关闭保活
         callback.onAvailable(wifi)
-        shadowOf(connectivity).setActiveNetworkInfo(null)
         callback.onLost(wifi)
-        assertFalse("默认网络断开后应关闭 WiFi 保活", runtime.keepAlive.isActive)
+        assertFalse(
+            "activeNetwork 仍陈旧指向刚断开的 wifi 时，onLost 也应关闭 WiFi 保活",
+            runtime.keepAlive.isActive,
+        )
+
+        // 已断开网络的滞后 onCapabilitiesChanged 不应把 WiFi 保活误翻回 true
+        callback.onCapabilitiesChanged(wifi, wifiCaps)
+        assertFalse("已断开 wifi 的滞后能力回调不应重新开启保活", runtime.keepAlive.isActive)
 
         shadowOf(connectivity).setActiveNetworkInfo(wifiInfo)
         callback.onAvailable(wifi)

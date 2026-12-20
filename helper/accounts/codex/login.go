@@ -48,7 +48,9 @@ func defaultLoginCommand(home string) *exec.Cmd {
 	cmd := exec.Command("bash", "-lc", harnessdef.ShellPath+`BROWSER=true exec `+harnessdef.CodexBin+` login`)
 	cmd.Dir = home
 	cmd.Env = fsutil.ReplaceEnv(os.Environ(), "HOME="+home, "CODEX_HOME="+CodexDir(home), "BROWSER=true")
-	fsutil.SetProcessGroupKill(cmd, time.Second)
+	// defaultLoginCommand 使用无 context 的 exec.Command（由 clilogin.Flow 主动强杀进程组），
+	// 不可设置 cmd.Cancel，否则 Go os/exec 会在 Start() 时报错。
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	return cmd
 }
 

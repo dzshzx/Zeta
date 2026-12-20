@@ -37,7 +37,7 @@
 - [ ] **将各工具只读委派启动档与禁用工具清单收口进 `harnessdef.Harness`，并把 `zeta-peers` 工具名常量统一到 `helper/sessionproto`。**（起点 `helper/conv/delegation.go` 的 `prepareReadOnlyProfile`）
 - [ ] **合并 `peerhub` 与 `harnesscfg/agyparse` 重复的 `.git` 工作区与 `HEAD` 探测实现为共用内部包。**（起点 `helper/internal/peerhub/scope.go` 的 `findGitDir`）
 - [ ] **将 `codexbridge` 与 `agybridge` 重复的禁用工具及 MCP 表单匹配逻辑收口至 `helper/bridgekit`。**（起点 `helper/codexbridge/prompts.go` 的 `isElicitationDenied`）
-- [ ] **合并 `phonewake`、`phonemcp`、`phonehub`、`phoneuse`、`peeruse`、`sysops` 与 `accounts/codex` 重复的包名与设备标识校验、有界行读、回环判断、环境变量替换与进程组清理实现。**（起点 `helper/internal/phonewake/proto.go`）
+- [ ] **将 `helper/internal/fsutil` 中的网络回环、子进程清理、环境变量工具及 `helper/internal/phonemcp` 中的纯设备标识校验拆入各自无副作用内部包。**（起点 `helper/internal/fsutil/net.go`）
 
 ### 跨端界面、侧栏与交互
 
@@ -57,7 +57,6 @@
 ### 安全、配置与远端连接
 
 - [ ] **两端添加远程主机统一改为先确认指纹再认证的两步 TOFU。**（起点 `hub/mobile/devices.go`）
-- [ ] **将 `PhoneKeepAliveController` 的默认网络 WiFi 监听并入 `HubHost.watchNetwork`，并补齐 Go/Kotlin 跨端唤醒广播契约测试。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/core/PhoneKeepAliveController.kt`）
 
 ### CI、测试与文档
 

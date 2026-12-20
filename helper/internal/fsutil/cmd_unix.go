@@ -10,6 +10,7 @@ import (
 )
 
 // SetProcessGroupKill 将子进程置于独立进程组，取消时向整个进程组发送 SIGKILL（忽略 ESRCH），并设置 WaitDelay。
+// 注意：Unix 平台会设置 cmd.Cancel，因此 cmd 必须由 exec.CommandContext 创建（无 context 的 exec.Command 会在 Start 时报错）。
 func SetProcessGroupKill(cmd *exec.Cmd, waitDelay time.Duration) {
 	if cmd == nil {
 		return

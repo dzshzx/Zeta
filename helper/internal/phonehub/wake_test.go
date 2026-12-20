@@ -83,7 +83,7 @@ func TestPhoneHubWakeSingleFlightAndForwardOnRegister(t *testing.T) {
 	})
 	<-wakeStarted
 
-	// 第二个调用（大小写不同但同 memoryDeviceKey）必须复用同一次唤醒。
+	// 第二个调用（大小写不同但同 phonemcp.MemoryDeviceKey）必须复用同一次唤醒。
 	caller2.send(t, map[string]any{
 		"id":        "c2",
 		"method":    "phone.call",

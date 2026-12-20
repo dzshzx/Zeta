@@ -64,7 +64,7 @@ class PhoneKeepAliveController(
         get() = synchronized(lock) { if (temporaryUntilMs > clock()) _temporaryDurationMs else 0L }
 
     /** 启动 Android 系统监听（充电广播、初始充电状态读取，并写入宿主提供的初始 WiFi 状态）。 */
-    fun start(context: Context, initialWifi: Boolean = false) {
+    fun start(context: Context, initialWifi: Boolean) {
         val appContext = context.applicationContext
         synchronized(lock) {
             if (androidContext != null) return

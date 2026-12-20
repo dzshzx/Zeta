@@ -314,6 +314,13 @@ internal constructor(
     fun shutdown() {
         silentState = false
         cancelLockGrace()
+        networkCallback?.let { callback ->
+            runCatching {
+                app.getSystemService(ConnectivityManager::class.java)
+                    ?.unregisterNetworkCallback(callback)
+            }
+            networkCallback = null
+        }
         keepAlive.stop()
         resumedActivities.clear()
         ScreenLock.setMainActivityResumed(false)
@@ -321,13 +328,6 @@ internal constructor(
         timeZoneReceiver?.let {
             runCatching { app.unregisterReceiver(it) }
             timeZoneReceiver = null
-        }
-        networkCallback?.let { callback ->
-            runCatching {
-                app.getSystemService(ConnectivityManager::class.java)
-                    ?.unregisterNetworkCallback(callback)
-            }
-            networkCallback = null
         }
         detachHubBridge()
         if (zetaHubLazy.isInitialized()) {
@@ -696,7 +696,10 @@ internal constructor(
 
                 override fun onLost(network: Network) {
                     if (change.lost(network)) {
-                        keepAlive.setWifi(connectivity.hasWifi(connectivity.activeNetwork))
+                        val active = connectivity.activeNetwork
+                        keepAlive.setWifi(
+                            active != null && active != network && connectivity.hasWifi(active),
+                        )
                     }
                     DiagLog.info(DiagTopic.App, "默认网络断开（$network）")
                 }
@@ -707,6 +710,8 @@ internal constructor(
             .isSuccess
         if (registered) {
             networkCallback = callback
+            // 回调注册成功后再核对一次当前默认网络，收口 keepAlive.start 与回调注册之间的断网窗口。
+            keepAlive.setWifi(connectivity.hasWifi(connectivity.activeNetwork))
         }
     }
 

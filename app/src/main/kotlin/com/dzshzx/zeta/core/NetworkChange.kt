@@ -23,8 +23,8 @@ internal class NetworkChange<N : Any> {
         else null
     }
 
-    /** [network] 是否为当前默认网络（尚未收到首个可用回调前也返回 true，避免吞掉初始能力变化）。 */
-    fun isCurrent(network: N): Boolean = last == null || last == network
+    /** [network] 是否为当前活跃默认网络（尚未收到首个可用回调前也返回 true，避免吞掉初始能力变化；已断开时返回 false）。 */
+    fun isCurrent(network: N): Boolean = last == null || (!lost && last == network)
 
     /** 网络 [network] 断了；仅当断掉的是当前默认网络时记录并返回 true。 */
     fun lost(network: N): Boolean {

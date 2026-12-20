@@ -161,3 +161,19 @@ func TestExplainCodexLoginTokenExchangeFailed(t *testing.T) {
 		t.Fatalf("explain = %v", got)
 	}
 }
+
+func TestDefaultLoginCommandsProcessGroupSetup(t *testing.T) {
+	home := t.TempDir()
+	cmd := defaultLoginCommand(home)
+	if cmd.SysProcAttr == nil || !cmd.SysProcAttr.Setpgid {
+		t.Fatalf("defaultLoginCommand 必须启用 Setpgid")
+	}
+	if cmd.Cancel != nil {
+		t.Fatalf("defaultLoginCommand 使用无 context 的 exec.Command，不可设置 Cancel")
+	}
+
+	apiCmd := defaultAPIKeyLoginCommand(context.Background(), home)
+	if apiCmd.SysProcAttr == nil || !apiCmd.SysProcAttr.Setpgid || apiCmd.Cancel == nil {
+		t.Fatalf("defaultAPIKeyLoginCommand 必须配置进程组与 Cancel")
+	}
+}

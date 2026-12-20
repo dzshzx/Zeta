@@ -33,7 +33,9 @@ class NetworkChangeTest {
         val change = NetworkChange<String>()
         change.available("wifi")
         assertTrue(change.lost("wifi"))
+        assertFalse("已断开网络的过期能力回调不应视为当前网络", change.isCurrent("wifi"))
         assertEquals(Reconnect("wifi", wasLost = true), change.available("wifi"))
+        assertTrue(change.isCurrent("wifi"))
         assertNull(change.available("wifi"))
     }
 
