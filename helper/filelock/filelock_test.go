@@ -341,3 +341,192 @@ func TestWithFileLockContextAndTimeout(t *testing.T) {
 		t.Fatal("解锁后 WithFileLockTimeout 未执行回调")
 	}
 }
+
+func startLockHoldChild(t *testing.T, lockPath string) (release func()) {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(exe, "-test.run=^$")
+	cmd.Env = append(os.Environ(), fileLockHoldChildEnv+"="+lockPath)
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, len("locked\n"))
+	if _, err := io.ReadFull(stdout, buf); err != nil {
+		_ = stdin.Close()
+		_ = cmd.Wait()
+		t.Fatalf("read child ready: %v", err)
+	}
+	var once sync.Once
+	done := func() {
+		once.Do(func() {
+			_ = stdin.Close()
+			if err := cmd.Wait(); err != nil {
+				t.Errorf("lock holder child failed: %v", err)
+			}
+		})
+	}
+	t.Cleanup(done)
+	return done
+}
+
+func TestWithFileLockContextAcrossProcesses(t *testing.T) {
+	dir := t.TempDir()
+	lockPath := filepath.Join(dir, "ctx-cross.lock")
+	release := startLockHoldChild(t, lockPath)
+
+	// 取消
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		time.Sleep(25 * time.Millisecond)
+		cancel()
+	}()
+	if err := WithFileLockContext(ctx, lockPath, func() error {
+		t.Error("跨进程持锁期间 ctx 取消不应进入临界区")
+		return nil
+	}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("跨进程取消 err = %v, want context.Canceled", err)
+	}
+
+	// 超时
+	if err := WithFileLockTimeout(lockPath, 30*time.Millisecond, func() error {
+		t.Error("跨进程持锁期间超时不应进入临界区")
+		return nil
+	}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("跨进程超时 err = %v, want context.DeadlineExceeded", err)
+	}
+
+	// 释放后成功拿锁
+	entered := make(chan struct{}, 1)
+	done := make(chan error, 1)
+	go func() {
+		done <- WithFileLockTimeout(lockPath, 2*time.Second, func() error {
+			entered <- struct{}{}
+			return nil
+		})
+	}()
+	time.Sleep(25 * time.Millisecond)
+	release()
+	if err := <-done; err != nil {
+		t.Fatalf("子进程释放后 WithFileLockTimeout 失败: %v", err)
+	}
+	select {
+	case <-entered:
+	default:
+		t.Fatal("子进程释放后未进入临界区")
+	}
+}
+
+func TestLockFileContextOpenFailureCleansEntryAndMutex(t *testing.T) {
+	dir := t.TempDir()
+	dirAsLock := filepath.Join(dir, "is-a-dir.lock")
+	if err := os.Mkdir(dirAsLock, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	key, err := ResolveWritePath(dirAsLock)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 不持额外引用：失败后 fileLocks.m 应彻底清除该键。
+	if err := WithFileLockContext(context.Background(), dirAsLock, func() error {
+		t.Error("lockPath 是目录时不应进入临界区")
+		return nil
+	}); err == nil {
+		t.Fatal("lockPath 是目录时应返回错误")
+	}
+	fileLocks.mu.Lock()
+	_, leftover := fileLocks.m[key]
+	fileLocks.mu.Unlock()
+	if leftover {
+		t.Fatalf("OpenFile 失败后 fileLocks.m 仍残留条目: %q", key)
+	}
+
+	// 持有额外引用验证 entry.mu 已解锁。
+	entry := acquireEntry(key)
+	if err := WithFileLockContext(context.Background(), dirAsLock, func() error { return nil }); err == nil {
+		entry.mu.Unlock()
+		releaseEntryRef(key, entry)
+		t.Fatal("lockPath 是目录时应返回错误")
+	}
+	if !entry.mu.TryLock() {
+		releaseEntryRef(key, entry)
+		t.Fatal("OpenFile 失败后 entry.mu 未解锁")
+	}
+	entry.mu.Unlock()
+	releaseEntryRef(key, entry)
+}
+
+func TestWithFileLockContextUnlinkRecreateMutex(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("unlink while locked requires Unix")
+	}
+	dir := t.TempDir()
+	lockPath := filepath.Join(dir, "recreate.lock")
+
+	release1 := startLockHoldChild(t, lockPath)
+
+	entered := make(chan struct{}, 1)
+	done := make(chan error, 1)
+	go func() {
+		done <- WithFileLockTimeout(lockPath, 3*time.Second, func() error {
+			entered <- struct{}{}
+			return nil
+		})
+	}()
+	// 等待至少一次 ErrBusy 退避循环发生
+	time.Sleep(25 * time.Millisecond)
+
+	// 先由第二个子进程在新文件上持锁，再原子 rename 覆盖 lockPath，
+	// 消除 unlink 与子进程启动之间的空窗期，确保新 inode 始终处于被锁状态。
+	newLockPath := filepath.Join(dir, "recreate-new.lock")
+	release2 := startLockHoldChild(t, newLockPath)
+	if err := os.Rename(newLockPath, lockPath); err != nil {
+		t.Fatalf("rename newLockPath -> lockPath: %v", err)
+	}
+
+	// 释放第一个子进程；若父协程仍持旧 inode，则会违规与第二个子进程同时进入临界区
+	release1()
+	time.Sleep(90 * time.Millisecond)
+	select {
+	case <-entered:
+		release2()
+		t.Fatal("锁文件 unlink+recreate 后父协程误锁旧 inode，破坏互斥")
+	default:
+	}
+
+	release2()
+	if err := <-done; err != nil {
+		t.Fatalf("第二个子进程释放后父协程未拿到锁: %v", err)
+	}
+	select {
+	case <-entered:
+	default:
+		t.Fatal("第二个子进程释放后未进入临界区")
+	}
+}
+
+func TestResolveWritePathPreservesBackslashOnUnix(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("backslash is a path separator on windows")
+	}
+	dir := t.TempDir()
+	weird := filepath.Join(dir, `a\b.lock`)
+	got, err := ResolveWritePath(weird)
+	if err != nil {
+		t.Fatalf("ResolveWritePath(%q): %v", weird, err)
+	}
+	if !strings.HasSuffix(got, `/a\b.lock`) {
+		t.Fatalf("Unix 含反斜杠文件名不应被拆分: got %q, want suffix /a\\b.lock", got)
+	}
+}

@@ -614,6 +614,14 @@ func (s *Server) stopAccepting() {
 	_ = s.ln.Close()
 }
 
+// Close 在 Listen 成功后、尚未进入 Serve 前提前退出时，立即删除自身套接字、关闭监听并释放目录锁。
+func (s *Server) Close() {
+	if s == nil {
+		return
+	}
+	s.shutdown()
+}
+
 // shutdown 不再接新连接、删掉自己的套接字文件，排空后断开所有客户端并等它们的 Gone 调完，最后放开锁。
 func (s *Server) shutdown() {
 	s.stopAccepting()

@@ -47,22 +47,46 @@ func (r Reply) StopsTurn() bool {
 	return r.Kind == ReplyDeny && !notBlank(r.Feedback)
 }
 
-// SelectedOptionKind 返回回应 r 在 p.Options 中选中的权限选项类别；
-// 仅当 r.Kind 为 ReplySelectOption、option_id 非空且命中 p.Options 时 ok 为 true。
-func (p *Prompt) SelectedOptionKind(r Reply) (bridgeproto.PermissionOptionKind, bool) {
-	if p == nil || r.Kind != ReplySelectOption {
+// OptionKindByID 按 optionID（忽略首尾空白）查找 p.Options 中对应的权限选项类别；
+// 若 p.Options 中存在重复 option_id 且 Kind 冲突，按 fail-closed 返回 ("", false)。
+func (p *Prompt) OptionKindByID(optionID string) (bridgeproto.PermissionOptionKind, bool) {
+	if p == nil {
 		return "", false
 	}
-	optID := strings.TrimSpace(r.OptionID)
+	optID := strings.TrimSpace(optionID)
 	if optID == "" {
 		return "", false
 	}
+	var (
+		found bool
+		kind  bridgeproto.PermissionOptionKind
+	)
 	for _, o := range p.Options {
-		if o.OptionID == optID {
-			return o.Kind, true
+		if strings.TrimSpace(o.OptionID) != optID {
+			continue
+		}
+		if !found {
+			found = true
+			kind = o.Kind
+			continue
+		}
+		if o.Kind != kind {
+			return "", false
 		}
 	}
-	return "", false
+	if !found {
+		return "", false
+	}
+	return kind, true
+}
+
+// SelectedOptionKind 返回回应 r 在 p.Options 中选中的权限选项类别；
+// 仅当 r.Kind 为 ReplySelectOption、option_id 非空且无冲突地命中 p.Options 时 ok 为 true。
+func (p *Prompt) SelectedOptionKind(r Reply) (bridgeproto.PermissionOptionKind, bool) {
+	if r.Kind != ReplySelectOption {
+		return "", false
+	}
+	return p.OptionKindByID(r.OptionID)
 }
 
 // StopsTurn 判断回应 r 对当前权限请求 p 是否等于叫停这一轮：

@@ -1115,6 +1115,33 @@ func TestDecodeHeaderAndBody(t *testing.T) {
 	if err == nil || hbody != nil || hf.Kind != "" {
 		t.Fatalf("bad header got f=%+v body=%T err=%v", hf, hbody, err)
 	}
+
+	// payload 语法损坏时仍保留已校验帧头并返回 ErrInvalidJSON。
+	syntaxBad := []byte(`{"bus_protocol":2,"harness":"agy","session_id":"s4","kind":"turn_result","payload":{broken}}`)
+	sf, sbody, err := DecodeHeaderAndBody(syntaxBad, func(FrameKind) bool { return true })
+	if !errors.Is(err, ErrInvalidJSON) || sbody != nil || sf.Kind != KindTurnResult || sf.SessionID != "s4" || sf.Harness != HarnessAgy {
+		t.Fatalf("syntax-broken payload got f=%+v body=%T err=%v", sf, sbody, err)
+	}
+
+	// needsBody == nil 时仅返回已校验帧头，不解码载荷。
+	nilFnLine := []byte(`{"bus_protocol":2,"harness":"codex","session_id":"s5","kind":"tool_call","payload":"ignored"}`)
+	nf, nbody, err := DecodeHeaderAndBody(nilFnLine, nil)
+	if err != nil || nbody != nil || nf.Kind != KindToolCall || nf.SessionID != "s5" {
+		t.Fatalf("needsBody==nil got f=%+v body=%T err=%v", nf, nbody, err)
+	}
+
+	// 未知帧种：needsBody 返回 true 时返回已校验帧头与 ErrUnknownFrameKind。
+	unkLine := []byte(`{"bus_protocol":2,"harness":"agy","session_id":"s6","kind":"future_event_x","payload":{"k":1}}`)
+	uf, ubody, err := DecodeHeaderAndBody(unkLine, func(FrameKind) bool { return true })
+	if !errors.Is(err, ErrUnknownFrameKind) || ubody != nil || uf.Kind != "future_event_x" || uf.SessionID != "s6" {
+		t.Fatalf("unknown kind got f=%+v body=%T err=%v", uf, ubody, err)
+	}
+
+	// 空行返回零值 Frame 与 ErrInvalidJSON。
+	ef, ebody, err := DecodeHeaderAndBody([]byte("   \n\t "), func(FrameKind) bool { return true })
+	if !errors.Is(err, ErrInvalidJSON) || ebody != nil || ef.Kind != "" {
+		t.Fatalf("empty line got f=%+v body=%T err=%v", ef, ebody, err)
+	}
 }
 
 func TestPoolConcurrentEncodeDecodeRace(t *testing.T) {

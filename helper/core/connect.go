@@ -49,8 +49,9 @@ func Handshake(conn net.Conn, protocol int) error {
 	for {
 		n, err := conn.Read(b[:])
 		if n > 0 && b[0] != '\n' {
-			if len(line) < maxHandshakeLine {
-				line = append(line, b[0])
+			line = append(line, b[0])
+			if len(line) >= maxHandshakeLine {
+				return errors.New("core handshake line too long")
 			}
 			if err != nil {
 				return err

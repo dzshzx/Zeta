@@ -85,3 +85,39 @@ func TestParseAndRespondBusStructuredElicitation(t *testing.T) {
 		t.Fatalf("unexpected ElicitBus response: %+v", busResp)
 	}
 }
+
+func TestOptionKindByIDTrimAndConflict(t *testing.T) {
+	var nilPrompt *Prompt
+	if k, ok := nilPrompt.OptionKindByID("opt-a"); ok || k != "" {
+		t.Fatalf("nil prompt should miss, got (%q, %v)", k, ok)
+	}
+
+	p := &Prompt{
+		Options: []bridgeproto.PermissionOption{
+			{OptionID: "  opt-allow  ", Kind: bridgeproto.PermissionAllowOnce},
+			{OptionID: "opt-dup-same", Kind: bridgeproto.PermissionRejectOnce},
+			{OptionID: " opt-dup-same ", Kind: bridgeproto.PermissionRejectOnce},
+			{OptionID: "opt-conflict", Kind: bridgeproto.PermissionAllowOnce},
+			{OptionID: " opt-conflict ", Kind: bridgeproto.PermissionRejectOnce},
+		},
+	}
+
+	if k, ok := p.OptionKindByID("  "); ok || k != "" {
+		t.Fatalf("blank optionID should miss, got (%q, %v)", k, ok)
+	}
+	if k, ok := p.OptionKindByID("opt-allow"); !ok || k != bridgeproto.PermissionAllowOnce {
+		t.Fatalf("trimmed optionID lookup failed: (%q, %v)", k, ok)
+	}
+	if k, ok := p.SelectedOptionKind(Reply{Kind: ReplySelectOption, OptionID: " opt-allow "}); !ok || k != bridgeproto.PermissionAllowOnce {
+		t.Fatalf("SelectedOptionKind should reuse OptionKindByID: (%q, %v)", k, ok)
+	}
+	if k, ok := p.OptionKindByID("opt-dup-same"); !ok || k != bridgeproto.PermissionRejectOnce {
+		t.Fatalf("duplicate optionID with same kind should succeed: (%q, %v)", k, ok)
+	}
+	if k, ok := p.OptionKindByID("opt-conflict"); ok || k != "" {
+		t.Fatalf("duplicate optionID with conflicting kinds must fail closed: (%q, %v)", k, ok)
+	}
+	if k, ok := p.SelectedOptionKind(Reply{Kind: ReplyAllow, OptionID: "opt-allow"}); ok || k != "" {
+		t.Fatalf("SelectedOptionKind must still require ReplySelectOption: (%q, %v)", k, ok)
+	}
+}

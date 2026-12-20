@@ -211,4 +211,53 @@ func TestCommandStoreV2RejectsLegacyAndSkipsArchivedHistoricalHarness(t *testing
 			})
 		}
 	})
+
+	t.Run("rejects_invalid_archived_entries_and_fills_missing_cwd", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			body string
+		}{
+			{
+				name: "null_archived_entry",
+				body: `{"schema_version":2,"entries":{},"archived_entries":{"claude\u0000/work/nil":null}}`,
+			},
+			{
+				name: "bare_key_without_sep",
+				body: `{"schema_version":2,"entries":{},"archived_entries":{"/work/bare":{"harness":"claude","cwd":"/work/bare","commands":[],"seq":1,"archived":true}}}`,
+			},
+			{
+				name: "empty_prefix",
+				body: `{"schema_version":2,"entries":{},"archived_entries":{"\u0000/work/empty":{"harness":"claude","cwd":"/work/empty","commands":[],"seq":1,"archived":true}}}`,
+			},
+			{
+				name: "harness_mismatch",
+				body: `{"schema_version":2,"entries":{},"archived_entries":{"claude\u0000/work/mis":{"harness":"agy","cwd":"/work/mis","commands":[],"seq":1,"archived":true}}}`,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				path := filepath.Join(t.TempDir(), "commands.json")
+				if err := os.WriteFile(path, []byte(tc.body), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				s := NewCommandStore(path)
+				if s.LoadErr() == nil {
+					t.Fatalf("expected LoadErr for invalid archived_entries case %s", tc.name)
+				}
+			})
+		}
+
+		// 合法但缺失 cwd 的归档条目应自动补全 cwd 且不报错。
+		path := filepath.Join(t.TempDir(), "commands.json")
+		valid := `{"schema_version":2,"entries":{},"archived_entries":{"claude\u0000/work/auto":{"harness":"claude","commands":[{"name":"old"}],"seq":3,"archived":true}}}`
+		if err := os.WriteFile(path, []byte(valid), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		s := NewCommandStore(path)
+		if err := s.LoadErr(); err != nil {
+			t.Fatalf("valid archived entry missing cwd should not error, got %v", err)
+		}
+		if got := s.archived["claude\x00/work/auto"]; got == nil || got.Cwd != "/work/auto" {
+			t.Fatalf("expected archived cwd backfilled to /work/auto, got %+v", got)
+		}
+	})
 }

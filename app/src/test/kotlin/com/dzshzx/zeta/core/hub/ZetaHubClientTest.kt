@@ -1247,4 +1247,192 @@ class ZetaHubClientTest {
         assertTrue(appExits.isEmpty())
         assertNull("只通知一次 onStartFailed", failed.poll(100, TimeUnit.MILLISECONDS))
     }
+
+    @Test
+    fun failProtocolMismatchWindowDoesNotRespawnOnConcurrentEnsureRunning() {
+        val spawns = File(tempDir, "mismatch-window.spawns")
+        val termFlag = File(tempDir, "mismatch-window.term")
+        val sleepPidFile = File(tempDir, "mismatch-window.sleep.pid")
+        val script =
+            File(tempDir, "mismatch-window.sh").apply {
+                writeText(
+                    """
+                    #!/bin/sh
+                    trap 'echo term >> "${termFlag.path}"' TERM
+                    echo $$ >> "${spawns.path}"
+                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
+                    while IFS= read -r line; do
+                      id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
+                      case "${'$'}line" in
+                        *'"method":"init"'*)
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
+                        *'"call":"boom"'*)
+                          echo '{"type":"reply","id":'${'$'}id',"code":"protocol_mismatch","error":"protocol_mismatch: window test"}'
+                          sleep 30 </dev/null >/dev/null 2>&1 &
+                          sp=$!
+                          echo "${'$'}sp" > "${sleepPidFile.path}"
+                          while kill -0 "${'$'}sp" 2>/dev/null; do
+                            wait "${'$'}sp" 2>/dev/null
+                          done ;;
+                      esac
+                    done
+                    """
+                        .trimIndent() + "\n",
+                )
+                setExecutable(true)
+            }
+
+        try {
+            val failed = LinkedBlockingQueue<Pair<HubExit, Int>>()
+            val client = newClient { script }
+            client.addObserver(
+                object : ZetaHubClient.ChildObserver {
+                    override fun onStartFailed(exit: HubExit, failures: Int) {
+                        failed.add(exit to failures)
+                    }
+                },
+            )
+            assertTrue(client.start() > 0L)
+
+            val firstErrRef = AtomicReference<HubException?>(null)
+            val triggerDone = CountDownLatch(1)
+            val triggerThread = Thread {
+                try {
+                    client.call("boom")
+                } catch (e: HubException) {
+                    firstErrRef.set(e)
+                } finally {
+                    triggerDone.countDown()
+                }
+            }
+                .apply { start() }
+
+            assertTrue("应进入 failProtocolMismatch 的子进程终止窗口期", waitUntil(5) { termFlag.isFile })
+            assertFalse(
+                "窗口期内终止调用尚未完成（子进程仍在忽略 SIGTERM）",
+                triggerDone.await(50, TimeUnit.MILLISECONDS),
+            )
+
+            val concurrentStart = runCatching { client.start() }.exceptionOrNull() as? HubException
+            val concurrentCall =
+                runCatching { client.call("ping") }.exceptionOrNull() as? HubException
+            val concurrentAsync =
+                runCatching { client.callAsync("ping").get(5, TimeUnit.SECONDS) }
+                    .exceptionOrNull()
+                    ?.cause as? HubException
+            assertNotNull("窗口期并发 start 应立即抛 HubException", concurrentStart)
+            assertTrue(concurrentStart!!.isProtocolMismatch)
+            assertEquals(ZetaHubProtocol.CODE_PROTOCOL_MISMATCH, concurrentStart.code)
+            assertNotNull("窗口期并发 call 应立即抛 HubException", concurrentCall)
+            assertTrue(concurrentCall!!.isProtocolMismatch)
+            assertEquals(ZetaHubProtocol.CODE_PROTOCOL_MISMATCH, concurrentCall.code)
+            assertNotNull("窗口期并发 callAsync 应立即抛 HubException", concurrentAsync)
+            assertTrue(concurrentAsync!!.isProtocolMismatch)
+            assertEquals(ZetaHubProtocol.CODE_PROTOCOL_MISMATCH, concurrentAsync.code)
+            assertEquals("窗口期内绝不能再次拉起子进程", 1, spawns.readLines().size)
+
+            triggerThread.join(10_000L)
+            assertEquals(0L, triggerDone.count)
+            val firstErr = checkNotNull(firstErrRef.get())
+            assertTrue(firstErr.isProtocolMismatch)
+            assertEquals(ZetaHubProtocol.CODE_PROTOCOL_MISMATCH, firstErr.code)
+            val (exit, failures) = checkNotNull(failed.poll(5, TimeUnit.SECONDS))
+            assertEquals(1, failures)
+            assertTrue(exit.reason.contains(ZetaHubProtocol.CODE_PROTOCOL_MISMATCH))
+            assertEquals("终态完成后仍不得再次拉起子进程", 1, spawns.readLines().size)
+            assertTrue(appExits.isEmpty())
+            assertNull("只通知一次 onStartFailed", failed.poll(100, TimeUnit.MILLISECONDS))
+        } finally {
+            sleepPidFile
+                .takeIf { it.isFile }
+                ?.readText()
+                ?.trim()
+                ?.toLongOrNull()
+                ?.let { pid ->
+                    ProcessHandle.of(pid).ifPresent { it.destroyForcibly() }
+                }
+        }
+    }
+
+    @Test
+    fun startAndInitProtocolMismatchWithIgnoredTermAlwaysReportsCodeAndDoesNotRespawn() {
+        val spawns = File(tempDir, "start-mismatch-code.spawns")
+        val termFlag = File(tempDir, "start-mismatch-code.term")
+        val sleepPidFile = File(tempDir, "start-mismatch-code.sleep.pid")
+        val script =
+            File(tempDir, "start-mismatch-code.sh").apply {
+                writeText(
+                    """
+                    #!/bin/sh
+                    trap 'echo term >> "${termFlag.path}"' TERM
+                    echo $$ >> "${spawns.path}"
+                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
+                    read -r line
+                    id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
+                    echo '{"type":"reply","id":'${'$'}id',"code":"protocol_mismatch","error":"protocol_mismatch: init mismatch"}'
+                    sleep 30 </dev/null >/dev/null 2>&1 &
+                    sp=$!
+                    echo "${'$'}sp" > "${sleepPidFile.path}"
+                    while kill -0 "${'$'}sp" 2>/dev/null; do
+                      wait "${'$'}sp" 2>/dev/null
+                    done
+                    """
+                        .trimIndent() + "\n",
+                )
+                setExecutable(true)
+            }
+
+        try {
+            val failed = LinkedBlockingQueue<Pair<HubExit, Int>>()
+            val client = newClient { script }
+            client.addObserver(
+                object : ZetaHubClient.ChildObserver {
+                    override fun onStartFailed(exit: HubExit, failures: Int) {
+                        failed.add(exit to failures)
+                    }
+                },
+            )
+
+            val errRef = AtomicReference<HubException?>(null)
+            val done = CountDownLatch(1)
+            val starter = Thread {
+                try {
+                    client.start()
+                } catch (e: HubException) {
+                    errRef.set(e)
+                } finally {
+                    done.countDown()
+                }
+            }
+                .apply { start() }
+
+            assertTrue("startAndInit 应触发终止子进程", waitUntil(5) { termFlag.isFile })
+            val concurrentStart = runCatching { client.start() }.exceptionOrNull() as? HubException
+            assertNotNull(concurrentStart)
+            assertTrue(concurrentStart!!.isProtocolMismatch)
+            assertEquals(ZetaHubProtocol.CODE_PROTOCOL_MISMATCH, concurrentStart.code)
+            assertEquals(1, spawns.readLines().size)
+
+            starter.join(10_000L)
+            assertEquals(0L, done.count)
+            val err = checkNotNull(errRef.get())
+            assertTrue(err.isProtocolMismatch)
+            assertEquals(ZetaHubProtocol.CODE_PROTOCOL_MISMATCH, err.code)
+            val (exit, failures) = checkNotNull(failed.poll(5, TimeUnit.SECONDS))
+            assertEquals(1, failures)
+            assertTrue(exit.reason.contains(ZetaHubProtocol.CODE_PROTOCOL_MISMATCH))
+            assertEquals(1, spawns.readLines().size)
+            assertTrue(appExits.isEmpty())
+            assertNull("只通知一次 onStartFailed", failed.poll(100, TimeUnit.MILLISECONDS))
+        } finally {
+            sleepPidFile
+                .takeIf { it.isFile }
+                ?.readText()
+                ?.trim()
+                ?.toLongOrNull()
+                ?.let { pid ->
+                    ProcessHandle.of(pid).ifPresent { it.destroyForcibly() }
+                }
+        }
+    }
 }

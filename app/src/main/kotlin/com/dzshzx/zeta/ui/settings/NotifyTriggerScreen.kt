@@ -130,7 +130,7 @@ internal fun NotifyTriggerScreen(
     var nextOpenId by rememberSaveable { mutableIntStateOf(0) }
     var editing by
         rememberSaveable(stateSaver = OpenTargetSaver) { mutableStateOf<OpenTarget?>(null) }
-    var selectedArchived by remember { mutableStateOf<ArchivedAutomationView?>(null) }
+    var selectedArchived by remember(backend) { mutableStateOf<ArchivedAutomationView?>(null) }
     val now = WallClock.millis()
     val zone = ZoneId.systemDefault()
 

@@ -106,6 +106,7 @@ class ZetaHubClient(
 
     @Volatile private var failure: String? = null
     @Volatile private var failureCode: String = ""
+    private val protocolMismatchPending = AtomicReference<String?>(null)
     private val protocolMismatchReported = AtomicBoolean(false)
 
     private val observers = CopyOnWriteArrayList<HubTransport.LifecycleObserver>()
@@ -332,7 +333,21 @@ class ZetaHubClient(
     private fun currentChild(): Child? = child?.takeIf { it.alive && it.ready }
 
     private fun terminalFailure(): HubException? =
-        synchronized(stateLock) { failure?.let { HubException(it, code = failureCode) } }
+        synchronized(stateLock) {
+            failure?.let {
+                return HubException(it, code = failureCode)
+            }
+            protocolMismatchPending.get()?.let {
+                return HubException(it, code = ZetaHubProtocol.CODE_PROTOCOL_MISMATCH)
+            }
+            null
+        }
+
+    private fun recordProtocolMismatchPending(detail: String): String {
+        val normalized = detail.ifEmpty { ZetaHubProtocol.CODE_PROTOCOL_MISMATCH }
+        protocolMismatchPending.compareAndSet(null, normalized)
+        return protocolMismatchPending.get() ?: normalized
+    }
 
     private fun isProtocolMismatchError(err: Throwable): Boolean =
         (err as? HubException)?.isProtocolMismatch == true
@@ -344,11 +359,14 @@ class ZetaHubClient(
                 exit.stderr.contains(ZetaHubProtocol.CODE_PROTOCOL_MISMATCH))
 
     private fun failProtocolMismatch(target: Child, detail: String): HubException {
-        synchronized(stateLock) { if (child === target) child = null }
-        target.abandonProtocolMismatch(detail)
-        val message =
-            synchronized(stateLock) { failure }
-                ?: detail.ifEmpty { ZetaHubProtocol.CODE_PROTOCOL_MISMATCH }
+        val normalized =
+            synchronized(stateLock) {
+                val pending = recordProtocolMismatchPending(detail)
+                if (child === target) child = null
+                pending
+            }
+        target.abandonProtocolMismatch(normalized)
+        val message = synchronized(stateLock) { failure } ?: normalized
         return HubException(message, code = ZetaHubProtocol.CODE_PROTOCOL_MISMATCH)
     }
 
@@ -390,7 +408,10 @@ class ZetaHubClient(
                     spawned
                 } catch (e: Throwable) {
                     if (spawned.hasProtocolMismatch) {
-                        throw terminalFailure() ?: e
+                        throw failProtocolMismatch(
+                            spawned,
+                            spawned.protocolMismatchReasonOrDefault(),
+                        )
                     }
                     if (isProtocolMismatchError(e)) {
                         throw failProtocolMismatch(spawned, e.message.orEmpty())
@@ -473,9 +494,21 @@ class ZetaHubClient(
     }
 
     private fun onChildLost(lostChild: Child, exit: HubExit) {
-        synchronized(stateLock) { if (child === lostChild) child = null }
+        val isMismatch = lostChild.hasProtocolMismatch || isProtocolMismatchExit(exit)
+        synchronized(stateLock) {
+            if (isMismatch && !closed.get()) {
+                val detail =
+                    if (lostChild.hasProtocolMismatch) {
+                        lostChild.protocolMismatchReasonOrDefault()
+                    } else {
+                        exit.reason.ifEmpty { ZetaHubProtocol.CODE_PROTOCOL_MISMATCH }
+                    }
+                recordProtocolMismatchPending(detail)
+            }
+            if (child === lostChild) child = null
+        }
         if (closed.get()) return
-        if (lostChild.hasProtocolMismatch || isProtocolMismatchExit(exit)) {
+        if (isMismatch) {
             reportProtocolMismatch(exit, readThread = lostChild.readerThread)
             return
         }
@@ -1032,6 +1065,7 @@ class ZetaHubClient(
             if (mismatch) {
                 val detail = err?.ifEmpty { null } ?: ZetaHubProtocol.CODE_PROTOCOL_MISMATCH
                 protocolMismatchReason.compareAndSet(null, detail)
+                recordProtocolMismatchPending(detail)
             }
             val callback = req.onResult
             if (callback != null && !mismatch && err.isNullOrEmpty()) {
@@ -1121,6 +1155,7 @@ class ZetaHubClient(
                 failAllPending(exit.reason.ifEmpty { "zeta-hub exited" })
                 if (!closed.get()) {
                     if (isProtocolMismatchExit(exit)) {
+                        recordProtocolMismatchPending(exit.reason)
                         reportProtocolMismatch(exit)
                     } else {
                         startFailed(exit)

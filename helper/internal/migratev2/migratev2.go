@@ -226,22 +226,33 @@ func MigrateHost(dir string, opts ...Options) error {
 }
 
 type migrationTarget struct {
-	name   string
-	path   string
-	isJSON bool
+	name                 string
+	path                 string
+	isJSON               bool
+	requireSchemaVersion bool
 }
 
 func migrationTargets(dirs resolvedDirs) []migrationTarget {
 	return []migrationTarget{
-		{name: "commands.json", path: filepath.Join(dirs.cacheDir, "commands.json"), isJSON: true},
-		{name: "context-windows.json", path: filepath.Join(dirs.configDir, "context-windows.json"), isJSON: true},
-		{name: "settings.json", path: filepath.Join(dirs.configDir, "settings.json"), isJSON: true},
+		{name: "commands.json", path: filepath.Join(dirs.cacheDir, "commands.json"), isJSON: true, requireSchemaVersion: true},
+		{name: "context-windows.json", path: filepath.Join(dirs.configDir, "context-windows.json"), isJSON: true, requireSchemaVersion: true},
+		{name: "settings.json", path: filepath.Join(dirs.configDir, "settings.json"), isJSON: true, requireSchemaVersion: false},
 		{name: "session-accounts.jsonl", path: filepath.Join(dirs.dataDir, "session-accounts.jsonl"), isJSON: false},
 		{name: "rate-limits.jsonl", path: filepath.Join(dirs.dataDir, "rate-limits.jsonl"), isJSON: false},
 	}
 }
 
 func checkDoneFast(donePath string, dirs resolvedDirs) (bool, error) {
+	doneInfo, err := os.Lstat(donePath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("检查迁移标记 %s 失败: %w", donePath, err)
+	}
+	if !doneInfo.Mode().IsRegular() {
+		return false, fmt.Errorf("迁移标记 %s 不是普通文件", donePath)
+	}
 	raw, err := os.ReadFile(donePath)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
@@ -263,25 +274,25 @@ func checkDoneFast(donePath string, dirs resolvedDirs) (bool, error) {
 	if ver > SchemaVersion {
 		return false, fmt.Errorf("迁移标记 %s schema_version=%d 高于当前支持版本 %d，拒绝打开", donePath, ver, SchemaVersion)
 	}
-	// 轻量只读稳态快检：仅校验 .migrate-v2.done 与目标文件 stat/头部版本，跳过 5 个 JSON/JSONL 的全量反序列化。
+	// 轻量只读稳态快检：仅校验 .migrate-v2.done 与目标文件 lstat/头部版本，跳过 5 个 JSON/JSONL 的全量反序列化。
 	doneFiles, err := parseDoneMarkerFiles(obj, donePath)
 	if err != nil {
 		return false, err
 	}
 	idlePath := filepath.Join(dirs.configDir, "idle-minutes")
-	if _, err := os.Stat(idlePath); err == nil {
+	if _, err := os.Lstat(idlePath); err == nil {
 		return false, nil
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return false, err
 	}
 
 	for _, t := range migrationTargets(dirs) {
-		if _, err := os.Stat(t.path + StagedSuffix); err == nil {
+		if _, err := os.Lstat(t.path + StagedSuffix); err == nil {
 			return false, nil
 		} else if !errors.Is(err, fs.ErrNotExist) {
 			return false, err
 		}
-		info, err := os.Stat(t.path)
+		info, err := os.Lstat(t.path)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
@@ -291,15 +302,24 @@ func checkDoneFast(donePath string, dirs resolvedDirs) (bool, error) {
 		if !info.Mode().IsRegular() {
 			return false, fmt.Errorf("%s 不是普通文件", t.path)
 		}
-		// 若存在提交日志未登记的目标文件，回退冷路径做完整校验与升级。
+		// 若存在提交日志未登记的目标文件：仅对无 .v2.staged 且头部确认为合法 v2 的必带版本文件放行稳态快检。
 		if !doneFiles[t.name] {
+			if t.isJSON && t.requireSchemaVersion && info.Size() > 0 {
+				ok, err := checkJSONHeaderFast(t.path, true)
+				if err != nil {
+					return false, err
+				}
+				if ok {
+					continue
+				}
+			}
 			return false, nil
 		}
 		if t.isJSON {
 			if info.Size() == 0 {
 				return false, nil
 			}
-			ok, err := checkJSONHeaderFast(t.path)
+			ok, err := checkJSONHeaderFast(t.path, t.requireSchemaVersion)
 			if err != nil {
 				return false, err
 			}
@@ -334,8 +354,8 @@ func parseDoneMarkerFiles(obj map[string]any, label string) (map[string]bool, er
 const headerFastReadBytes = 512
 
 // checkJSONHeaderFast 读取 JSON 文件前 512 字节做轻量检查：
-// 确认以 '{' 开头，且若头部含 "schema_version" 字段，高版本立即 fail-closed，非 v2 回退冷路径。
-func checkJSONHeaderFast(path string) (bool, error) {
+// 确认以 '{' 开头，且若头部含 "schema_version" 字段，高版本立即 fail-closed，非 v2、重复键或缺失必带版本时回退冷路径。
+func checkJSONHeaderFast(path string, requireSchemaVersion bool) (bool, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return false, err
@@ -351,12 +371,12 @@ func checkJSONHeaderFast(path string) (bool, error) {
 	if len(head) == 0 || head[0] != '{' {
 		return false, nil
 	}
-	ver, found, valid := scanHeaderSchemaVersion(head)
-	if !found {
-		return true, nil
-	}
+	ver, found, valid := scanHeaderSchemaVersionWithEOF(head, n == headerFastReadBytes)
 	if !valid {
 		return false, nil
+	}
+	if !found {
+		return !requireSchemaVersion, nil
 	}
 	if ver > SchemaVersion {
 		return false, fmt.Errorf("%s schema_version=%d 高于当前支持版本 %d，拒绝迁移", path, ver, SchemaVersion)
@@ -368,36 +388,51 @@ func checkJSONHeaderFast(path string) (bool, error) {
 }
 
 // scanHeaderSchemaVersion 用有界顶层 json.Decoder 浅层扫描顶层对象的 "schema_version" 字段，
-// 跳过嵌套对象/数组/字符串，遇截断、复杂嵌套超深或解析不确定时返回 valid=false 以回退冷路径。
+// 跳过嵌套对象/数组/字符串，遇截断、复杂嵌套超深、重复顶层 schema_version 或解析不确定时返回 valid=false 以回退冷路径。
 func scanHeaderSchemaVersion(head []byte) (ver int, found bool, valid bool) {
+	return scanHeaderSchemaVersionWithEOF(head, len(head) >= headerFastReadBytes)
+}
+
+func scanHeaderSchemaVersionWithEOF(head []byte, mayTruncate bool) (ver int, found bool, valid bool) {
 	const maxSkipDepth = 32
 	dec := json.NewDecoder(bytes.NewReader(head))
 	dec.UseNumber()
 
 	tok, err := dec.Token()
 	if err != nil {
-		return 0, true, false
+		return 0, false, false
 	}
 	if d, ok := tok.(json.Delim); !ok || d != '{' {
-		return 0, true, false
+		return 0, false, false
 	}
 	for {
 		tok, err = dec.Token()
 		if err != nil {
-			return 0, true, false
+			if found && mayTruncate && (errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)) {
+				return ver, true, true
+			}
+			return 0, found, false
 		}
 		if d, ok := tok.(json.Delim); ok && d == '}' {
-			return 0, false, true
+			return ver, found, true
 		}
 		key, ok := tok.(string)
 		if !ok {
-			return 0, true, false
+			return 0, found, false
 		}
 		if key != "schema_version" {
-			if !skipJSONValue(dec, maxSkipDepth) {
-				return 0, true, false
+			okSkip, truncated := skipJSONValue(dec, maxSkipDepth)
+			if !okSkip {
+				if found && mayTruncate && truncated {
+					return ver, true, true
+				}
+				return 0, found, false
 			}
 			continue
+		}
+		if found {
+			// 缓冲内发现重复顶层 schema_version，回退冷路径 fail-closed。
+			return 0, true, false
 		}
 		valTok, err := dec.Token()
 		if err != nil {
@@ -415,21 +450,25 @@ func scanHeaderSchemaVersion(head []byte) (ver int, found bool, valid bool) {
 		if err != nil {
 			return 0, true, false
 		}
-		return int(n), true, true
+		ver = int(n)
+		found = true
 	}
 }
 
-func skipJSONValue(dec *json.Decoder, maxDepth int) bool {
+func skipJSONValue(dec *json.Decoder, maxDepth int) (ok bool, truncated bool) {
 	depth := 0
 	for {
 		tok, err := dec.Token()
 		if err != nil {
-			return false
+			if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+				return false, true
+			}
+			return false, false
 		}
-		d, ok := tok.(json.Delim)
-		if !ok {
+		d, isDelim := tok.(json.Delim)
+		if !isDelim {
 			if depth == 0 {
-				return true
+				return true, false
 			}
 			continue
 		}
@@ -437,15 +476,15 @@ func skipJSONValue(dec *json.Decoder, maxDepth int) bool {
 		case '{', '[':
 			depth++
 			if depth > maxDepth {
-				return false
+				return false, false
 			}
 		case '}', ']':
 			depth--
 			if depth == 0 {
-				return true
+				return true, false
 			}
 			if depth < 0 {
-				return false
+				return false, false
 			}
 		}
 	}
@@ -646,13 +685,21 @@ func validateCommandsBucket(obj map[string]any, field string, required bool, pat
 		return fmt.Errorf("%s v2 %s 不是 JSON 对象", path, field)
 	}
 	for k, v := range entries {
+		prefix, _, hasSep := strings.Cut(k, "\x00")
+		if !hasSep || strings.TrimSpace(prefix) == "" {
+			return fmt.Errorf("%s v2 %s[%q] 缺少 harness 前缀分隔符", path, field, k)
+		}
 		m, ok := v.(map[string]any)
 		if !ok || m == nil {
 			return fmt.Errorf("%s v2 %s[%q] 不是对象", path, field, k)
 		}
-		h, _ := m["harness"].(string)
-		if strings.TrimSpace(h) == "" {
+		rawH, _ := m["harness"].(string)
+		h := strings.TrimSpace(rawH)
+		if h == "" {
 			return fmt.Errorf("%s v2 %s[%q] 缺少 harness", path, field, k)
+		}
+		if h != prefix {
+			return fmt.Errorf("%s v2 %s[%q] harness %q 与键前缀 %q 不一致", path, field, k, h, prefix)
 		}
 	}
 	return nil
@@ -986,9 +1033,38 @@ func parseStrictJSONObject(raw []byte, label string) (map[string]any, error) {
 	}
 	dec := json.NewDecoder(bytes.NewReader(trimmed))
 	dec.UseNumber()
-	var v any
-	if err := dec.Decode(&v); err != nil {
+	tok, err := dec.Token()
+	if err != nil {
 		return nil, fmt.Errorf("%s JSON 解析失败: %w", label, err)
+	}
+	if d, ok := tok.(json.Delim); !ok || d != '{' {
+		return nil, fmt.Errorf("%s 顶层必须是 JSON 对象（不能为 null 或数组/标量）", label)
+	}
+	obj := make(map[string]any)
+	for dec.More() {
+		keyTok, err := dec.Token()
+		if err != nil {
+			return nil, fmt.Errorf("%s JSON 解析失败: %w", label, err)
+		}
+		key, ok := keyTok.(string)
+		if !ok {
+			return nil, fmt.Errorf("%s JSON 键不是字符串", label)
+		}
+		if _, dup := obj[key]; dup {
+			return nil, fmt.Errorf("%s JSON 顶层存在重复键 %q", label, key)
+		}
+		var val any
+		if err := dec.Decode(&val); err != nil {
+			return nil, fmt.Errorf("%s JSON 解析失败: %w", label, err)
+		}
+		obj[key] = val
+	}
+	endTok, err := dec.Token()
+	if err != nil {
+		return nil, fmt.Errorf("%s JSON 解析失败: %w", label, err)
+	}
+	if d, ok := endTok.(json.Delim); !ok || d != '}' {
+		return nil, fmt.Errorf("%s JSON 缺少结束符 '}'", label)
 	}
 	// 仅允许纯空白后到达 EOF；拒绝尾随垃圾字节、多余右括号或半截拼接对象。
 	var trailing any
@@ -997,10 +1073,6 @@ func parseStrictJSONObject(raw []byte, label string) (map[string]any, error) {
 			return nil, fmt.Errorf("%s JSON 后存在多余内容", label)
 		}
 		return nil, fmt.Errorf("%s JSON 后存在非法尾随字节: %w", label, err)
-	}
-	obj, ok := v.(map[string]any)
-	if !ok || obj == nil {
-		return nil, fmt.Errorf("%s 顶层必须是 JSON 对象（不能为 null 或数组/标量）", label)
 	}
 	return obj, nil
 }

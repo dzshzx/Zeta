@@ -497,8 +497,6 @@ object SettingsBackupCore {
 
     private fun tasks(v: JsonElement): Checked {
         val array = v as? JsonArray ?: return Checked.Bad(Strings.settingsBackupBadList())
-        if (array.size > Schedules.MAX_TASKS)
-            return Checked.Bad(Strings.settingsBackupMaxItems(Schedules.MAX_TASKS))
         val active = ArrayList<ScheduledTask>()
         val archived = ArrayList<ArchivedScheduledTask>()
         for ((index, element) in array.withIndex()) {
@@ -541,6 +539,8 @@ object SettingsBackupCore {
                 return Checked.Bad(Strings.settingsBackupItemProblem(index + 1, task.name, problem))
             active += task
         }
+        if (active.size > Schedules.MAX_TASKS)
+            return Checked.Bad(Strings.settingsBackupMaxItems(Schedules.MAX_TASKS))
         if (active.isEmpty() && archived.isEmpty() && array.isNotEmpty())
             return Checked.Bad(Strings.settingsBackupOnlyPhoneLinux())
         return Checked.Ok(
@@ -556,8 +556,6 @@ object SettingsBackupCore {
 
     private fun rules(v: JsonElement): Checked {
         val array = v as? JsonArray ?: return Checked.Bad(Strings.settingsBackupBadList())
-        if (array.size > NotifyRules.MAX_RULES)
-            return Checked.Bad(Strings.settingsBackupMaxEntries(NotifyRules.MAX_RULES))
         val active = ArrayList<NotifyRule>()
         val archived = ArrayList<ArchivedNotifyRule>()
         for ((index, element) in array.withIndex()) {
@@ -598,6 +596,8 @@ object SettingsBackupCore {
                 )
             active += rule
         }
+        if (active.size > NotifyRules.MAX_RULES)
+            return Checked.Bad(Strings.settingsBackupMaxEntries(NotifyRules.MAX_RULES))
         if (active.isEmpty() && archived.isEmpty() && array.isNotEmpty())
             return Checked.Bad(Strings.settingsBackupOnlyPhoneLinux())
         return Checked.Ok(
@@ -646,15 +646,21 @@ object SettingsBackupCore {
         cwdInvalid: () -> String,
     ): String? {
         val name = rawName.trim()
-        val cwd = raw["cwd"]?.text()?.trim().orEmpty()
-        val model = raw["model"]?.text()?.takeIf { it.isNotBlank() }
+        val cwdElem = raw["cwd"]
+        val cwdText = if (cwdElem != null && cwdElem !is JsonNull) cwdElem.text() else ""
+        val cwd = cwdText?.trim().orEmpty()
+        val modelElem = raw["model"]
+        val modelText = if (modelElem != null && modelElem !is JsonNull) modelElem.text() else ""
+        val model = modelText?.takeIf { it.isNotBlank() }
         return when {
             name.isEmpty() -> nameMissing()
             name.length > maxName -> nameTooLong(maxName)
             prompt.isBlank() -> promptMissing()
             prompt.length > maxPrompt -> promptTooLong(maxPrompt)
-            cwd.isNotEmpty() && (!cwd.startsWith("/") || '\n' in cwd) -> cwdInvalid()
-            model != null && !ModelPattern.matches(model) -> Strings.settingsBackupBadModel()
+            cwdText == null || (cwd.isNotEmpty() && (!cwd.startsWith("/") || '\n' in cwd)) ->
+                cwdInvalid()
+            modelText == null || (model != null && !ModelPattern.matches(model)) ->
+                Strings.settingsBackupBadModel()
             else -> null
         }
     }

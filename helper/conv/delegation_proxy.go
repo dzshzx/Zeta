@@ -39,11 +39,13 @@ func makeProxyReqID(taskID string, round int, origReqID string) string {
 func collectAllowAlwaysOptionIDs(opts []bridgeproto.PermissionOption) map[string]bool {
 	var ids map[string]bool
 	for _, o := range opts {
-		if o.Kind == bridgeproto.PermissionAllowAlways && o.OptionID != "" {
-			if ids == nil {
-				ids = map[string]bool{}
+		if o.Kind == bridgeproto.PermissionAllowAlways {
+			if id := strings.TrimSpace(o.OptionID); id != "" {
+				if ids == nil {
+					ids = map[string]bool{}
+				}
+				ids[id] = true
 			}
-			ids[o.OptionID] = true
 		}
 	}
 	return ids
@@ -420,12 +422,22 @@ func (m *Manager) tryAnswerProxyPrompt(parentConv *Conversation, requestID strin
 		return true, err
 	}
 	isReject := reply.Kind == prompt.ReplyDeny
-	if reply.Kind == prompt.ReplySelectOption || (reply.Kind == prompt.ReplyAllow && strings.TrimSpace(reply.OptionID) != "") {
-		optID := strings.TrimSpace(reply.OptionID)
+	if optID := strings.TrimSpace(reply.OptionID); optID != "" {
+		// 对所有 ReplyKind 统一校验 option_id：先拦截 allow_always，再要求命中已剔除 allow_always 且无 Kind 冲突的白名单。
 		if entry.allowAlwaysIDs[optID] {
 			return true, locales.Err("errDelegatedElevationDenied")
 		}
-		if kind, ok := entry.prompt.SelectedOptionKind(reply); ok && (kind == bridgeproto.PermissionRejectOnce || kind == bridgeproto.PermissionRejectAlways) {
+		kind, ok := entry.prompt.OptionKindByID(optID)
+		if !ok {
+			return true, fmt.Errorf("delegated permission option_id %q is not allowed", optID)
+		}
+		if kind == bridgeproto.PermissionAllowAlways {
+			return true, locales.Err("errDelegatedElevationDenied")
+		}
+		if kind == bridgeproto.PermissionRejectOnce || kind == bridgeproto.PermissionRejectAlways {
+			if reply.Kind == prompt.ReplyAllow {
+				return true, fmt.Errorf("delegated allow reply cannot select reject option_id %q", optID)
+			}
 			isReject = true
 		}
 	}

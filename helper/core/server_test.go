@@ -998,3 +998,21 @@ func TestCoreServerReopensForkAsTargetConv(t *testing.T) {
 		t.Fatalf("fork reply = %v", r)
 	}
 }
+
+func TestServerCloseReleasesSocketAndLock(t *testing.T) {
+	p := testPaths(t)
+	s, err := Listen(p, Info{})
+	if err != nil {
+		t.Fatalf("first Listen: %v", err)
+	}
+	s.Close()
+	if _, err := os.Lstat(p.Socket); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("Close 后套接字文件应已移除，实际 err=%v", err)
+	}
+	// 再次 Listen 必须立刻成功，证明目录锁已释放。
+	s2, err := Listen(p, Info{})
+	if err != nil {
+		t.Fatalf("second Listen after Close failed: %v", err)
+	}
+	s2.Close()
+}

@@ -126,22 +126,35 @@ func (s *CommandStore) load() {
 		return
 	}
 	if len(file.ArchivedEntries) > 0 {
-		s.archived = file.ArchivedEntries
+		for k, e := range file.ArchivedEntries {
+			if e == nil {
+				s.loadErr = fmt.Errorf("commands.json nil archived entry for key %q", k)
+				log.Print("commands.json skipped nil archived entry: ", s.loadErr)
+				continue
+			}
+			_, cwd, err := validateCommandEntryKey(k, e)
+			if err != nil {
+				s.loadErr = fmt.Errorf("commands.json archived %w", err)
+				log.Print("commands.json skipped invalid archived entry: ", s.loadErr)
+				continue
+			}
+			if e.Cwd == "" {
+				e.Cwd = cwd
+			}
+			if s.archived == nil {
+				s.archived = map[string]*commandEntry{}
+			}
+			s.archived[k] = e
+		}
 	}
 	for k, e := range file.Entries {
 		if e == nil {
 			continue
 		}
-		prefix, cwd, hasSep := strings.Cut(k, "\x00")
-		if !hasSep || strings.TrimSpace(prefix) == "" {
-			s.loadErr = fmt.Errorf("commands.json bare key without harness prefix: %q", k)
-			log.Print("commands.json skipped bare key: ", s.loadErr)
-			continue
-		}
-		h := strings.TrimSpace(e.Harness)
-		if h == "" || h != prefix {
-			s.loadErr = fmt.Errorf("commands.json harness mismatch for key %q (entry.harness=%q)", k, e.Harness)
-			log.Print("commands.json skipped mismatched harness: ", s.loadErr)
+		h, cwd, err := validateCommandEntryKey(k, e)
+		if err != nil {
+			s.loadErr = fmt.Errorf("commands.json %w", err)
+			log.Print("commands.json skipped invalid entry: ", s.loadErr)
 			continue
 		}
 		// 显式标记归档的历史条目保留进 s.archived，避免后续 save() 静默丢失；活跃 entries 中的未知或已移除 harness 必须严格记录 loadErr。
@@ -167,6 +180,18 @@ func (s *CommandStore) load() {
 		}
 		s.byKey[k] = e
 	}
+}
+
+func validateCommandEntryKey(k string, e *commandEntry) (harness, cwd string, err error) {
+	prefix, cwd, hasSep := strings.Cut(k, "\x00")
+	if !hasSep || strings.TrimSpace(prefix) == "" {
+		return "", "", fmt.Errorf("bare key without harness prefix: %q", k)
+	}
+	h := strings.TrimSpace(e.Harness)
+	if h == "" || h != prefix {
+		return "", "", fmt.Errorf("harness mismatch for key %q (entry.harness=%q)", k, e.Harness)
+	}
+	return h, cwd, nil
 }
 
 func commandBucketKey(harness, cwd string) (string, string, error) {

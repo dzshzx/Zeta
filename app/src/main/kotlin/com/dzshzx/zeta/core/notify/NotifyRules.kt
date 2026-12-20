@@ -470,7 +470,7 @@ object NotifyRules {
     internal fun decodeArchivedRule(element: JsonElement): ArchivedNotifyRule? {
         val h =
             parseArchivedHeaderFields(element, DEFAULT_MODE) { prompt ->
-                prompt.lineSequence().first().take(MAX_NAME)
+                prompt.lineSequence().first().clipChars(MAX_NAME)
             } ?: return null
         val pkg = h.raw.str("package")?.takeIf { PackagePattern.matches(it) }.orEmpty()
         val appLabel = h.raw.str("appLabel")?.takeIf { it.isNotBlank() } ?: pkg
@@ -510,7 +510,7 @@ object NotifyRules {
             id = id,
             name =
                 o.str("name")?.takeIf { it.isNotBlank() }
-                    ?: prompt.lineSequence().first().take(MAX_NAME),
+                    ?: prompt.lineSequence().first().clipChars(MAX_NAME),
             packageName = pkg,
             appLabel = o.str("appLabel")?.takeIf { it.isNotBlank() } ?: pkg,
             keywords =

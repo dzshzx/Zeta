@@ -677,9 +677,17 @@ class ZetaPrefsMigrationTest {
 
                 override fun getFeature(name: String?): Boolean = delegate.getFeature(name)
             }
-        assertNull(
-            "disallow-doctype-decl 设置失败时必须直接回退 DOM 严格解析",
+        assertEquals(
+            "仅 disallow-doctype-decl 失败但 lexical-handler 成功时应继续走快检",
+            2,
             SharedPrefsXmlCodec.scanSchemaVersionFast(validV2) { noDoctypeFeatureFactory },
+        )
+        val doctypeXml =
+            """<!DOCTYPE map [<!ENTITY x "y">]><map><int name="schemaVersion" value="2" /></map>"""
+                .toByteArray(Charsets.UTF_8)
+        assertNull(
+            "即使 disallow-doctype-decl 不支持，挂载 lexical-handler 后遇 <!DOCTYPE 仍须拒绝",
+            SharedPrefsXmlCodec.scanSchemaVersionFast(doctypeXml) { noDoctypeFeatureFactory },
         )
 
         val noLexicalHandlerFactory =
@@ -716,6 +724,48 @@ class ZetaPrefsMigrationTest {
         assertNull(
             "lexical-handler 注册失败时必须直接回退 DOM 严格解析",
             SharedPrefsXmlCodec.scanSchemaVersionFast(validV2) { noLexicalHandlerFactory },
+        )
+
+        val neitherSecurityFactory =
+            object : javax.xml.parsers.SAXParserFactory() {
+                override fun newSAXParser(): javax.xml.parsers.SAXParser {
+                    val inner = delegate.newSAXParser()
+                    return object : javax.xml.parsers.SAXParser() {
+                        @Deprecated("Deprecated in Java") override fun getParser() = inner.parser
+
+                        override fun getXMLReader() = inner.xmlReader
+
+                        override fun isNamespaceAware() = inner.isNamespaceAware
+
+                        override fun isValidating() = inner.isValidating
+
+                        override fun setProperty(name: String?, value: Any?) {
+                            if (name == "http://xml.org/sax/properties/lexical-handler") {
+                                throw org.xml.sax.SAXNotRecognizedException(
+                                    "lexical-handler unsupported",
+                                )
+                            }
+                            inner.setProperty(name, value)
+                        }
+
+                        override fun getProperty(name: String?) = inner.getProperty(name)
+                    }
+                }
+
+                override fun setFeature(name: String?, value: Boolean) {
+                    if (name == "http://apache.org/xml/features/disallow-doctype-decl") {
+                        throw org.xml.sax.SAXNotSupportedException(
+                            "disallow-doctype-decl unsupported",
+                        )
+                    }
+                    delegate.setFeature(name, value)
+                }
+
+                override fun getFeature(name: String?): Boolean = delegate.getFeature(name)
+            }
+        assertNull(
+            "disallow-doctype-decl 与 lexical-handler 皆失败时必须安全回退 null",
+            SharedPrefsXmlCodec.scanSchemaVersionFast(validV2) { neitherSecurityFactory },
         )
     }
 

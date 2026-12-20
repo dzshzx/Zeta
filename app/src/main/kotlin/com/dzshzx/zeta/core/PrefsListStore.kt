@@ -17,37 +17,41 @@ open class PrefsListStore<T>(
 ) {
     protected val lock = Any()
     protected var cache: List<T>? = null
+    protected var cacheVersion: Long = 0L
     private val main = MainHandler()
 
     /** 界面看的那份（可观察），在主线程上更新。先 [load] 过才有内容。 */
     var observed by mutableStateOf<List<T>>(emptyList())
         private set
 
-    protected fun postMain(block: () -> Unit) {
+    protected open fun postMain(block: () -> Unit) {
         if (MainLoop.isMainThread()) block() else main.post(block)
     }
 
     protected fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(Settings.FILE, Context.MODE_PRIVATE)
 
+    protected class ReplaceResult<T>(val active: List<T>, val activeChanged: Boolean)
+
     protected open fun loadLocked(raw: String?): List<T> =
         decode(raw).also {
             cache = it
-            publish(it)
+            publish(it, ++cacheVersion)
         }
 
-    protected open fun replaceLocked(text: String?, before: List<T>): List<T>? {
+    protected open fun replaceLocked(text: String?, before: List<T>): ReplaceResult<T>? {
         val after = decode(text)
         if (after == before) return null
         cache = after
-        publish(after)
-        return after
+        publish(after, ++cacheVersion)
+        return ReplaceResult(after, activeChanged = true)
     }
 
     protected open fun encodeForDisk(list: List<T>): String = encode(list)
 
     protected open fun clearCacheLocked() {
         cache = null
+        cacheVersion++
     }
 
     protected fun writeDiskLocked(context: Context, list: List<T>) {
@@ -80,28 +84,33 @@ open class PrefsListStore<T>(
                 if (after == before) return before
                 cache = after
                 writeDiskLocked(context, after)
-                publish(after)
+                publish(after, ++cacheVersion)
                 after
             }
         onChanged(context, next)
         return next
     }
 
-    /** 设置备份导入：整份换成存储写法 [text] 解出来的清单，和别的改动一样存盘、更新界面、做 [onChanged]（定时任务据此重排闹钟）。 */
+    /** 设置备份导入：整份换成存储写法 [text] 解出来的清单，和别的改动一样存盘、更新界面；仅当活跃列表变化时调用 [onChanged]（定时任务据此重排闹钟）。 */
     fun replace(context: Context, text: String?): List<T> {
-        val next =
+        val outcome =
             synchronized(lock) {
                 val before = load(context)
-                val after = replaceLocked(text, before) ?: return before
-                writeDiskLocked(context, after)
-                after
+                val result = replaceLocked(text, before) ?: return before
+                writeDiskLocked(context, result.active)
+                result
             }
-        onChanged(context, next)
-        return next
+        if (outcome.activeChanged) onChanged(context, outcome.active)
+        return outcome.active
     }
 
-    private fun publish(list: List<T>) {
-        postMain { observed = synchronized(lock) { cache } ?: list }
+    private fun publish(list: List<T>, version: Long) {
+        postMain {
+            synchronized(lock) {
+                if (cacheVersion != version) return@postMain
+                observed = cache ?: list
+            }
+        }
     }
 }
 
@@ -132,19 +141,25 @@ open class ArchivedPrefsListStore<T, A>(
         val (active, archived) = decodePartitioned(raw)
         cache = active
         archivedCache = archived
-        publishBoth(active, archived)
+        publishBoth(active, archived, ++cacheVersion)
         return active
     }
 
-    final override fun replaceLocked(text: String?, before: List<T>): List<T>? {
+    final override fun replaceLocked(text: String?, before: List<T>): ReplaceResult<T>? {
         val (after, archivedAfter) = decodePartitioned(text)
+        val activeChanged = after != before
         val archivedBefore = archivedCache.orEmpty()
         val archivedChanged = archivedAfter != archivedBefore
-        if (after == before && !archivedChanged) return null
-        cache = after
+        if (!activeChanged && !archivedChanged) return null
+        if (activeChanged) cache = after
         if (archivedChanged) archivedCache = archivedAfter
-        publishBoth(after, archivedCache.orEmpty())
-        return after
+        val version = ++cacheVersion
+        if (activeChanged) {
+            publishBoth(after, archivedCache.orEmpty(), version)
+        } else {
+            publishArchived(archivedAfter, version)
+        }
+        return ReplaceResult(if (activeChanged) after else before, activeChanged = activeChanged)
     }
 
     final override fun encodeForDisk(list: List<T>): String =
@@ -171,16 +186,26 @@ open class ArchivedPrefsListStore<T, A>(
             if (after.size == before.size) return false
             archivedCache = after
             writeDiskLocked(context, active)
-            postMain { archivedObserved = synchronized(lock) { archivedCache } ?: after }
+            publishArchived(after, ++cacheVersion)
             true
         }
 
-    private fun publishBoth(active: List<T>, archived: List<A>) {
+    private fun publishArchived(archived: List<A>, version: Long) {
         postMain {
-            val (nextActive, nextArchived) =
-                synchronized(lock) { (cache ?: active) to (archivedCache ?: archived) }
-            assignObserved(nextActive)
-            archivedObserved = nextArchived
+            synchronized(lock) {
+                if (cacheVersion != version) return@postMain
+                archivedObserved = archivedCache ?: archived
+            }
+        }
+    }
+
+    private fun publishBoth(active: List<T>, archived: List<A>, version: Long) {
+        postMain {
+            synchronized(lock) {
+                if (cacheVersion != version) return@postMain
+                assignObserved(cache ?: active)
+                archivedObserved = archivedCache ?: archived
+            }
         }
     }
 }

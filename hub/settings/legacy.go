@@ -602,15 +602,31 @@ func decodeArchivedAutomations(raw string) []ArchivedAutomation {
 	if strings.TrimSpace(raw) == "" {
 		return nil
 	}
-	var items []ArchivedAutomation
-	if json.Unmarshal([]byte(raw), &items) != nil {
+	var rawItems []json.RawMessage
+	if json.Unmarshal([]byte(raw), &rawItems) != nil {
 		return nil
 	}
-	var out []ArchivedAutomation
-	for _, it := range items {
+	var (
+		out  []ArchivedAutomation
+		seen = make(map[string]struct{}, len(rawItems))
+	)
+	for _, elem := range rawItems {
+		var it ArchivedAutomation
+		if json.Unmarshal(elem, &it) != nil {
+			continue
+		}
 		if !it.Archived {
 			continue
 		}
+		id := strings.TrimSpace(it.ID)
+		if id == "" {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		it.ID = id
 		it.Enabled = false
 		it.Archived = true
 		out = append(out, it)

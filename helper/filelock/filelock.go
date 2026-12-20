@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -214,6 +215,11 @@ func lockFileContext(ctx context.Context, lockPath string) (func(), error) {
 		if !errors.Is(err, ErrBusy) {
 			return nil, err
 		}
+		// 退避等待前释放句柄与进程内锁，既避免堵住同进程协程，也确保唤醒后重开当前路径以防 Unix unlink+recreate 误锁旧 inode。
+		_ = file.Close()
+		file = nil
+		entry.mu.Unlock()
+		procLocked = false
 		if err := wait(attempt); err != nil {
 			return nil, err
 		}
@@ -266,6 +272,17 @@ type pathResolver struct {
 	looped bool
 }
 
+func isPathSep(r rune) bool {
+	return r == '/' || (runtime.GOOS == "windows" && r == '\\')
+}
+
+func trimPathSeps(s string) string {
+	if runtime.GOOS == "windows" {
+		return strings.Trim(s, `/\`)
+	}
+	return strings.Trim(s, "/")
+}
+
 func splitRootAndParts(p string) (root string, parts []string) {
 	vol := filepath.VolumeName(p)
 	rest := p[len(vol):]
@@ -275,11 +292,11 @@ func splitRootAndParts(p string) (root string, parts []string) {
 	} else {
 		root = sep
 	}
-	trimmed := strings.Trim(rest, `/\`)
+	trimmed := trimPathSeps(rest)
 	if trimmed == "" {
 		return root, nil
 	}
-	return root, strings.FieldsFunc(trimmed, func(r rune) bool { return r == '/' || r == '\\' })
+	return root, strings.FieldsFunc(trimmed, isPathSep)
 }
 
 func resolveRealPath(name string) (string, bool) {
@@ -362,9 +379,9 @@ func (r *pathResolver) step() {
 		r.root = targetRoot
 		r.path = targetRoot
 	} else {
-		trimmed := strings.Trim(target, `/\`)
+		trimmed := trimPathSeps(target)
 		if trimmed != "" {
-			targetParts = strings.FieldsFunc(trimmed, func(r rune) bool { return r == '/' || r == '\\' })
+			targetParts = strings.FieldsFunc(trimmed, isPathSep)
 		}
 	}
 	if len(targetParts) == 0 {

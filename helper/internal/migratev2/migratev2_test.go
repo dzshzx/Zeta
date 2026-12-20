@@ -849,8 +849,20 @@ func TestScanHeaderSchemaVersionIgnoresNestedValues(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "commands.json")
 	writeTestFile(t, path, headObj)
-	if ok, err := checkJSONHeaderFast(path); err != nil || !ok {
+	if ok, err := checkJSONHeaderFast(path, true); err != nil || !ok {
 		t.Fatalf("嵌套 schema_version=99 但顶层=2 不应 fail-closed，实际 (%v, %v)", ok, err)
+	}
+
+	// 嵌套数组同样应跳过，顶层 schema_version=2 正常识别。
+	nestedArr := []byte(`{"entries":[{"schema_version":99},[1,{"schema_version":88}]],"schema_version":2}`)
+	if ver, found, valid := scanHeaderSchemaVersion(nestedArr); !found || !valid || ver != 2 {
+		t.Fatalf("嵌套数组干扰时应解析出顶层 schema_version=2，实际 (%d, %v, %v)", ver, found, valid)
+	}
+
+	// 超深嵌套（>32 层）应返回 valid=false 回退冷路径。
+	deepNest := []byte(`{"entries":` + strings.Repeat("[", 40) + `1` + strings.Repeat("]", 40) + `,"schema_version":2}`)
+	if _, _, valid := scanHeaderSchemaVersion(deepNest); valid {
+		t.Fatal("超深嵌套应返回 valid=false 回退冷路径")
 	}
 
 	// 嵌套结构在前 512 字节内被截断时应回退冷路径（valid=false），绝不误报 fail-closed。
@@ -867,4 +879,127 @@ func TestScanHeaderSchemaVersionIgnoresNestedValues(t *testing.T) {
 	if _, _, valid := scanHeaderSchemaVersion(boundary); valid {
 		t.Fatal("紧贴缓冲末尾的数字应返回 valid=false 以回退冷路径")
 	}
+
+	// 顶层重复 schema_version 在缓冲内应返回 valid=false 回退冷路径。
+	dup := []byte(`{"schema_version":2,"schema_version":99}`)
+	if _, _, valid := scanHeaderSchemaVersion(dup); valid {
+		t.Fatal("重复顶层 schema_version 应返回 valid=false 回退冷路径")
+	}
+}
+
+func TestMigrateHostReviewFixesHeaderFallbackDupKeyAndS5(t *testing.T) {
+	t.Run("under_512B_missing_schema_version_falls_back", func(t *testing.T) {
+		dir := t.TempDir()
+		writeTestFile(t, filepath.Join(dir, DoneMarkerFile), []byte(`{"schema_version":2,"files":["commands.json","context-windows.json","settings.json"]}`))
+		writeTestFile(t, filepath.Join(dir, "commands.json"), []byte(`{"/work":{"commands":[],"seq":1}}`))
+		writeTestFile(t, filepath.Join(dir, "context-windows.json"), []byte(`{"schema_version":2,"windows":{}}`))
+		writeTestFile(t, filepath.Join(dir, "settings.json"), []byte(`{"auto_title":true}`))
+
+		dirs, err := resolveDirs(dir, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if done, err := checkDoneFast(filepath.Join(dir, DoneMarkerFile), dirs); err != nil || done {
+			t.Fatalf("<512B 无 schema_version 的 commands.json 应回退冷路径，实际 (%v, %v)", done, err)
+		}
+		// settings.json requireSchemaVersion=false 时单独检查仍可返回 true
+		if ok, err := checkJSONHeaderFast(filepath.Join(dir, "settings.json"), false); err != nil || !ok {
+			t.Fatalf("settings.json 缺 schema_version 快检应通过，实际 (%v, %v)", ok, err)
+		}
+	})
+
+	t.Run("duplicate_top_level_schema_version_fail_closed", func(t *testing.T) {
+		dir := t.TempDir()
+		cmdsPath := filepath.Join(dir, "commands.json")
+		writeTestFile(t, cmdsPath, []byte(`{"schema_version":2,"schema_version":99,"entries":{}}`))
+		writeTestFile(t, filepath.Join(dir, DoneMarkerFile), []byte(`{"schema_version":2,"files":["commands.json"]}`))
+		before := fileSHA256(t, cmdsPath)
+		if err := MigrateHost(dir); err == nil {
+			t.Fatal("重复顶层 schema_version 应 fail-closed 报错")
+		}
+		if got := fileSHA256(t, cmdsPath); got != before {
+			t.Fatal("fail-closed 后原文件 SHA-256 不应变化")
+		}
+	})
+
+	t.Run("schema_version_after_512B_valid_v2_and_invalid_v99", func(t *testing.T) {
+		pad := strings.Repeat("x", 600)
+		// 合法 v2，schema_version 位于 512B 之后
+		dirOK := t.TempDir()
+		cmdsOK := filepath.Join(dirOK, "commands.json")
+		writeTestFile(t, cmdsOK, []byte(`{"entries":{"agy\u0000/work":{"harness":"agy","cwd":"/work","commands":[{"name":"`+pad+`"}],"seq":1}},"schema_version":2}`))
+		writeTestFile(t, filepath.Join(dirOK, DoneMarkerFile), []byte(`{"schema_version":2,"files":["commands.json"]}`))
+		if err := MigrateHost(dirOK); err != nil {
+			t.Fatalf("schema_version=2 位于 512B 之后应迁移/核验成功，实际: %v", err)
+		}
+
+		// 非法 v99，schema_version 位于 512B 之后，必须报错且原文件 SHA-256 不变
+		dirBad := t.TempDir()
+		cmdsBad := filepath.Join(dirBad, "commands.json")
+		writeTestFile(t, cmdsBad, []byte(`{"entries":{"agy\u0000/work":{"harness":"agy","cwd":"/work","commands":[{"name":"`+pad+`"}],"seq":1}},"schema_version":99}`))
+		writeTestFile(t, filepath.Join(dirBad, DoneMarkerFile), []byte(`{"schema_version":2,"files":["commands.json"]}`))
+		before := fileSHA256(t, cmdsBad)
+		if err := MigrateHost(dirBad); err == nil {
+			t.Fatal("schema_version=99 位于 512B 之后必须 fail-closed 报错")
+		}
+		if got := fileSHA256(t, cmdsBad); got != before {
+			t.Fatal("v99 fail-closed 后原文件 SHA-256 不应变化")
+		}
+	})
+
+	t.Run("validate_commands_bucket_prefix_and_mismatch", func(t *testing.T) {
+		dir := t.TempDir()
+		for _, tc := range []struct {
+			name string
+			body string
+		}{
+			{"missing_sep", `{"schema_version":2,"entries":{"/work/bare":{"harness":"agy","cwd":"/work/bare","commands":[],"seq":1}}}`},
+			{"mismatch", `{"schema_version":2,"entries":{"agy\u0000/work/a":{"harness":"codex","cwd":"/work/a","commands":[],"seq":1}}}`},
+			{"empty_prefix", `{"schema_version":2,"entries":{"\u0000/work/a":{"harness":"agy","cwd":"/work/a","commands":[],"seq":1}}}`},
+		} {
+			p := filepath.Join(dir, tc.name+".json")
+			writeTestFile(t, p, []byte(tc.body))
+			if _, err := planCommands(p); err == nil {
+				t.Errorf("%s 应被 validateCommandsBucket 拒绝", tc.name)
+			}
+		}
+	})
+
+	t.Run("newly_created_v2_commands_json_passes_checkDoneFast", func(t *testing.T) {
+		dir := t.TempDir()
+		// 迁移时未包含 commands.json，因此 .migrate-v2.done 中无 commands.json。
+		writeTestFile(t, filepath.Join(dir, "settings.json"), []byte(`{"auto_title":true}`))
+		if err := MigrateHost(dir); err != nil {
+			t.Fatal(err)
+		}
+		// 迁移后新建合法 v2 commands.json（无 .v2.staged），稳态快检应放行。
+		writeTestFile(t, filepath.Join(dir, "commands.json"), []byte(`{"schema_version":2,"entries":{"agy\u0000/work":{"harness":"agy","cwd":"/work","commands":[],"seq":1}}}`))
+		dirs, err := resolveDirs(dir, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if done, err := checkDoneFast(filepath.Join(dir, DoneMarkerFile), dirs); err != nil || !done {
+			t.Fatalf("迁移后新建合法 v2 commands.json 应走通 checkDoneFast，实际 (%v, %v)", done, err)
+		}
+	})
+
+	t.Run("checkDoneFast_rejects_symlinks", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("symlink creation requires elevated privilege on windows")
+		}
+		dir := t.TempDir()
+		realDone := filepath.Join(dir, "real.done")
+		writeTestFile(t, realDone, []byte(`{"schema_version":2,"files":[]}`))
+		doneLink := filepath.Join(dir, DoneMarkerFile)
+		if err := os.Symlink(realDone, doneLink); err != nil {
+			t.Fatal(err)
+		}
+		dirs, err := resolveDirs(dir, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if done, err := checkDoneFast(doneLink, dirs); err == nil || done {
+			t.Fatalf("符号链接 donePath 应被拒绝，实际 (%v, %v)", done, err)
+		}
+	})
 }

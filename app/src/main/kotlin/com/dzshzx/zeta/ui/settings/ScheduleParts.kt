@@ -149,7 +149,10 @@ internal fun ArchivedAutomationDialogs(
     onDismiss: () -> Unit,
     onDelete: (ArchivedAutomationView) -> Unit,
 ) {
-    var confirmingDelete by remember(selected?.id) { mutableStateOf<ArchivedAutomationView?>(null) }
+    var confirmingDelete by
+        remember(selected?.id, selected?.fromHub) {
+            mutableStateOf<ArchivedAutomationView?>(null)
+        }
     val shown = selected
     val summary = shown?.let { item ->
         val toolTitle = Harnesses.parseOrNull(item.harness)?.let(Harnesses::title) ?: item.harness

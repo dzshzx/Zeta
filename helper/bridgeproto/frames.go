@@ -756,6 +756,12 @@ func DecodeHeaderAndBody(line []byte, needsBody func(FrameKind) bool) (Frame, Bo
 	}
 	var env decodeEnvelope
 	if err := json.Unmarshal(trimmed, &env); err != nil {
+		if hdr, herr := ParseHeader(trimmed); herr == nil {
+			return Frame{Header: hdr}, nil, fmt.Errorf("%w: %v", ErrInvalidJSON, err)
+		}
+		if hdr, herr := parseHeaderBeforeBadPayload(trimmed); herr == nil {
+			return Frame{Header: hdr}, nil, fmt.Errorf("%w: %v", ErrInvalidJSON, err)
+		}
 		return Frame{}, nil, fmt.Errorf("%w: %v", ErrInvalidJSON, err)
 	}
 	if err := env.Header.Validate(); err != nil {
@@ -770,6 +776,46 @@ func DecodeHeaderAndBody(line []byte, needsBody func(FrameKind) bool) (Frame, Bo
 		return f, nil, err
 	}
 	return f, body, nil
+}
+
+// parseHeaderBeforeBadPayload 在顶层 payload 语法损坏导致 json.Unmarshal 整体失败时，
+// 仅截取 payload 之前的已合法顶层字段重新交给 ParseHeader 校验，恢复帧头降级能力。
+func parseHeaderBeforeBadPayload(trimmed []byte) (Header, error) {
+	dec := json.NewDecoder(bytes.NewReader(trimmed))
+	tok, err := dec.Token()
+	if err != nil {
+		return Header{}, err
+	}
+	if d, ok := tok.(json.Delim); !ok || d != '{' {
+		return Header{}, ErrInvalidJSON
+	}
+	prevEnd := dec.InputOffset()
+	for dec.More() {
+		keyTok, err := dec.Token()
+		if err != nil {
+			return Header{}, err
+		}
+		key, ok := keyTok.(string)
+		if !ok {
+			return Header{}, ErrInvalidJSON
+		}
+		var skip json.RawMessage
+		if err := dec.Decode(&skip); err != nil {
+			if key != "payload" {
+				return Header{}, err
+			}
+			prefix := bytes.TrimRight(trimmed[:prevEnd], " \t\r\n,")
+			if len(prefix) == 0 || prefix[0] != '{' {
+				return Header{}, ErrInvalidJSON
+			}
+			cand := make([]byte, len(prefix)+1)
+			copy(cand, prefix)
+			cand[len(prefix)] = '}'
+			return ParseHeader(cand)
+		}
+		prevEnd = dec.InputOffset()
+	}
+	return Header{}, ErrInvalidJSON
 }
 
 // Decode 严格解码单行 NDJSON 帧为 Frame 与对应的强类型 Body。

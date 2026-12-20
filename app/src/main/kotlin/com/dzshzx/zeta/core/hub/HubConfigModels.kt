@@ -2,6 +2,7 @@ package com.dzshzx.zeta.core.hub
 
 import androidx.compose.runtime.Immutable
 import com.dzshzx.zeta.core.EffortLevels
+import com.dzshzx.zeta.core.clipChars
 import com.dzshzx.zeta.core.harness.AutoCompactChoice
 import com.dzshzx.zeta.core.harness.HarnessDefaults
 import com.dzshzx.zeta.core.hub.wire.ArchivedAutomationWire
@@ -246,11 +247,21 @@ internal object HubConfigDecoder {
         )
     }
 
+    private const val ARCHIVED_NAME_MAX_CHARS = 40
+
     private fun decodeArchivedAutomation(wire: ArchivedAutomationWire): HubArchivedAutomation? {
         val id = wire.id.trim().takeIf { it.isNotEmpty() } ?: return null
+        val name =
+            wire.name.takeIf { it.isNotBlank() }
+                ?: wire.prompt
+                    .lineSequence()
+                    .map { it.trim() }
+                    .firstOrNull { it.isNotEmpty() }
+                    ?.clipChars(ARCHIVED_NAME_MAX_CHARS)
+                ?: id
         return HubArchivedAutomation(
             id = id,
-            name = wire.name,
+            name = name,
             prompt = wire.prompt,
             backend = wire.backend,
             harness = wire.harness,

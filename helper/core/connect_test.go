@@ -170,3 +170,54 @@ func TestDialAndHandshakeBeforeHonorsShortDeadline(t *testing.T) {
 		t.Fatalf("DialAndHandshakeBefore 未按短超时返回：耗时 %v", elapsed)
 	}
 }
+
+type handshakeTestConn struct {
+	net.Conn
+	data []byte
+	pos  int
+	hang bool
+	done chan struct{}
+}
+
+func (c *handshakeTestConn) Read(p []byte) (int, error) {
+	if c.pos < len(c.data) {
+		n := copy(p, c.data[c.pos:])
+		c.pos += n
+		return n, nil
+	}
+	if c.hang {
+		<-c.done
+	}
+	return 0, io.EOF
+}
+
+func (c *handshakeTestConn) Write(p []byte) (int, error) { return len(p), nil }
+func (c *handshakeTestConn) Close() error                { return nil }
+
+func TestHandshakeRejectsOversizedLineImmediately(t *testing.T) {
+	const maxHandshakeLine = 1 << 20
+	done := make(chan struct{})
+	defer close(done)
+
+	// 恰好返回 1 MiB 非 \n 字节后挂起：若 Handshake 未在达到上限时立刻返回，测试将卡住或触发额外读取。
+	conn := &handshakeTestConn{
+		data: bytes.Repeat([]byte("a"), maxHandshakeLine),
+		hang: true,
+		done: done,
+	}
+	err := Handshake(conn, Protocol)
+	if err == nil || err.Error() != "core handshake line too long" {
+		t.Fatalf("Handshake err = %v, want %q", err, "core handshake line too long")
+	}
+	if conn.pos != maxHandshakeLine {
+		t.Fatalf("Handshake 读取字节数 = %d, want %d", conn.pos, maxHandshakeLine)
+	}
+
+	// 边界对照：1 MiB - 1 字节的无关行正常以 \n 结束时，后续合法握手应答仍可通过。
+	okStream := append(bytes.Repeat([]byte("a"), maxHandshakeLine-1), '\n')
+	okStream = append(okStream, []byte(`{"type":"zeta_reply","id":"handshake","ok":true}`+"\n")...)
+	okConn := &handshakeTestConn{data: okStream}
+	if err := Handshake(okConn, Protocol); err != nil {
+		t.Fatalf("小于上限的行后握手应成功，实际: %v", err)
+	}
+}

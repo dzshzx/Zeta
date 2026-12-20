@@ -521,14 +521,9 @@ internal object SharedPrefsXmlCodec {
                         isXIncludeAware = false
                     } catch (_: UnsupportedOperationException) {}
                     trySetFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
-                    if (
-                        !trySetFeature(
-                            "http://apache.org/xml/features/disallow-doctype-decl",
-                            true,
-                        )
-                    ) {
-                        return null
-                    }
+                    // ART Expat SAX 可能不支持 disallow-doctype-decl；若后续成功挂载 lexical-handler，
+                    // 仍可在 startDTD 中 fail-closed 拒绝 DTD，仅在二者皆不可用时回退 DOM 严格解析。
+                    trySetFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
                     trySetFeature("http://xml.org/sax/features/external-general-entities", false)
                     trySetFeature("http://xml.org/sax/features/external-parameter-entities", false)
                 }
@@ -673,7 +668,14 @@ internal object SharedPrefsXmlCodec {
             }
         return try {
             val parser = factory.newSAXParser()
-            parser.setProperty("http://xml.org/sax/properties/lexical-handler", handler)
+            val lexicalHandlerSet =
+                try {
+                    parser.setProperty("http://xml.org/sax/properties/lexical-handler", handler)
+                    true
+                } catch (_: Exception) {
+                    false
+                }
+            if (!lexicalHandlerSet) return null
             parser.parse(ByteArrayInputStream(bytes), handler)
             if (seenRoot && depth == 0) schemaVersion else null
         } catch (_: Exception) {

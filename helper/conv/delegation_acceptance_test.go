@@ -1628,15 +1628,15 @@ func TestDelegationFailurePrecedenceAfterDenialProgressAndQuota(t *testing.T) {
 		t.Fatalf("旧盘同时存在 BlockedReason 与 quota Error 时不得掩盖额度错误，实际=%+v", f)
 	}
 
-	// 9. 动态多选项：拦截 allow_always 提权；reject_once/reject_always 计为拒绝并写入受阻原因
+	// 9. 动态多选项：拦截 allow_always 提权（覆盖全部 ReplyKind 与首尾空白）；reject_once/reject_always 计为拒绝并写入受阻原因
 	taskDyn, link9 := startTask("验证动态多选项只读防提权与拒绝记录")
 	link9.emit(host.Line{N: 1, Data: []byte(busOut("agy", bridgeproto.PermissionRequestBody{
 		RequestID:  "req-dyn-1",
 		ToolName:   "run_command",
 		ToolCallID: "tu-dyn-1",
 		Options: []bridgeproto.PermissionOption{
-			{OptionID: "opt-allow-once", Kind: bridgeproto.PermissionAllowOnce},
-			{OptionID: "opt-allow-always", Kind: bridgeproto.PermissionAllowAlways},
+			{OptionID: " opt-allow-once ", Kind: bridgeproto.PermissionAllowOnce},
+			{OptionID: " opt-allow-always ", Kind: bridgeproto.PermissionAllowAlways},
 			{OptionID: "opt-reject-once", Kind: bridgeproto.PermissionRejectOnce},
 		},
 	}))})
@@ -1651,8 +1651,23 @@ func TestDelegationFailurePrecedenceAfterDenialProgressAndQuota(t *testing.T) {
 			}
 		}
 	}
-	if handled, err := m.tryAnswerProxyPrompt(parentConv, proxyDynID, prompt.Reply{Kind: prompt.ReplySelectOption, OptionID: "opt-allow-always"}); !handled || err == nil {
-		t.Fatalf("只读委派必须拦截 ReplySelectOption allow_always: handled=%v err=%v", handled, err)
+	for _, tc := range []struct {
+		name  string
+		reply prompt.Reply
+	}{
+		{"select_allow_always", prompt.Reply{Kind: prompt.ReplySelectOption, OptionID: "opt-allow-always"}},
+		{"select_allow_always_ws", prompt.Reply{Kind: prompt.ReplySelectOption, OptionID: "  opt-allow-always  "}},
+		{"deny_allow_always", prompt.Reply{Kind: prompt.ReplyDeny, OptionID: "opt-allow-always"}},
+		{"deny_allow_always_ws", prompt.Reply{Kind: prompt.ReplyDeny, OptionID: " opt-allow-always "}},
+		{"clarify_allow_always", prompt.Reply{Kind: prompt.ReplyClarify, OptionID: " opt-allow-always "}},
+		{"allow_allow_always", prompt.Reply{Kind: prompt.ReplyAllow, OptionID: " opt-allow-always "}},
+		{"answer_allow_always", prompt.Reply{Kind: prompt.ReplyAnswer, OptionID: "opt-allow-always"}},
+		{"unknown_option_id", prompt.Reply{Kind: prompt.ReplyDeny, OptionID: "opt-unknown"}},
+		{"allow_with_reject_option", prompt.Reply{Kind: prompt.ReplyAllow, OptionID: " opt-reject-once "}},
+	} {
+		if handled, err := m.tryAnswerProxyPrompt(parentConv, proxyDynID, tc.reply); !handled || err == nil {
+			t.Fatalf("用例 %s 必须拒绝: handled=%v err=%v", tc.name, handled, err)
+		}
 	}
 	if handled, err := m.tryAnswerProxyPrompt(parentConv, proxyDynID, prompt.Reply{Kind: prompt.ReplySelectOption, OptionID: "opt-reject-once", Feedback: "禁止执行"}); !handled || err != nil {
 		t.Fatalf("ReplySelectOption reject_once 应成功回传并记拒绝: handled=%v err=%v", handled, err)
@@ -1662,4 +1677,21 @@ func TestDelegationFailurePrecedenceAfterDenialProgressAndQuota(t *testing.T) {
 		t.Fatalf("ReplySelectOption reject_once 应写入 BlockedReason/BlockedMsg，实际=%+v ok=%v", updatedDyn, ok)
 	}
 	link9.emit(host.Exit{Code: 1, Stderr: "stopped"})
+
+	// 10. ReplyAllow 携带带首尾空白的合法 allow_once OptionID 应放行
+	taskDynAllow, link10 := startTask("验证 ReplyAllow 带空白合法 option_id")
+	link10.emit(host.Line{N: 1, Data: []byte(busOut("agy", bridgeproto.PermissionRequestBody{
+		RequestID:  "req-dyn-2",
+		ToolName:   "run_command",
+		ToolCallID: "tu-dyn-2",
+		Options: []bridgeproto.PermissionOption{
+			{OptionID: " opt-allow-once ", Kind: bridgeproto.PermissionAllowOnce},
+			{OptionID: " opt-allow-always ", Kind: bridgeproto.PermissionAllowAlways},
+		},
+	}))})
+	proxyDynAllowID := waitDelegatedProxyID(t, m, parentSid, taskDynAllow.TaskID)
+	if handled, err := m.tryAnswerProxyPrompt(parentConv, proxyDynAllowID, prompt.Reply{Kind: prompt.ReplyAllow, OptionID: "  opt-allow-once  "}); !handled || err != nil {
+		t.Fatalf("ReplyAllow 带首尾空白合法 allow_once 应成功: handled=%v err=%v", handled, err)
+	}
+	link10.emit(host.Exit{Code: 0})
 }

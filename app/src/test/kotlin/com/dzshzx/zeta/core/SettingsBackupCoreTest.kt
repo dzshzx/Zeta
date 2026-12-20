@@ -1,12 +1,19 @@
 package com.dzshzx.zeta.core
 
 import com.dzshzx.zeta.core.hub.BusySendModes
+import com.dzshzx.zeta.core.notify.NotifyRules
+import com.dzshzx.zeta.core.schedule.Schedules
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.settings.SettingsBackup
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -420,5 +427,174 @@ class SettingsBackupCoreTest {
             parsed.skipped.map { it.key },
         )
         assertTrue(parsed.values.isEmpty())
+    }
+
+    @Test
+    fun fullActiveQuotaWithArchivedAndPhoneLocalRoundTripsAndReassignsArchivedRaw() {
+        val activeTasks =
+            (1..Schedules.MAX_TASKS).map { i ->
+                """{"id":"old-t-$i","name":"活跃任务$i","prompt":"跑$i","rule":{"kind":"daily","time":"08:00"},"backend":"r-1","harness":"agy","enabled":true,"permissionMode":"auto"}"""
+            }
+        val archivedTask =
+            """{"id":"old-arch-t","name":"归档任务","prompt":"旧任务","rule":{"kind":"daily","time":"09:00"},"backend":"r-1","harness":"claude","enabled":true,"archived":true,"allowAll":true,"permissionMode":"bypassPermissions","cwd":"/workspace/demo","model":"claude-opus-4-6"}"""
+        val phoneLocalTask =
+            """{"id":"old-local-t","name":"本地任务","prompt":"本地","rule":{"kind":"daily","time":"10:00"}}"""
+
+        val activeRules =
+            (1..NotifyRules.MAX_RULES).map { i ->
+                """{"id":"old-r-$i","name":"活跃规则$i","package":"com.example.app$i","prompt":"处理$i","backend":"r-1","harness":"codex","enabled":true,"permissionMode":"default"}"""
+            }
+        val archivedRule =
+            """{"id":"old-arch-r","name":"归档规则","package":"com.example.mail","prompt":"旧规则","backend":"r-1","harness":"claude","enabled":true,"archived":true,"allowAll":true,"permissionMode":"bypassPermissions","cwd":null,"model":null}"""
+        val phoneLocalRule =
+            """{"id":"old-local-r","name":"本地规则","package":"com.example.local","prompt":"本地"}"""
+
+        val backupJson =
+            """{"format":"zeta-settings","version":2,"settings":{"scheduledTasks":[${(activeTasks + archivedTask + phoneLocalTask).joinToString(",")}],"notifyRules":[${(activeRules + archivedRule + phoneLocalRule).joinToString(",")}]}}"""
+        val parsed = SettingsBackupCore.parse(backupJson) as ParsedBackup.Valid
+        assertTrue("满额活跃 + 归档/本地项不应被跳过：${parsed.skipped}", parsed.skipped.isEmpty())
+        val writes =
+            SettingsBackupCore.writes(
+                parsed,
+                SettingsBackupCore.plan(parsed, emptyMap<String, Any?>()),
+            )
+        val rawTasks = writes[Schedules.KEY] as String
+        assertEquals(Schedules.MAX_TASKS, Schedules.decode(rawTasks).size)
+        val restoredArchTask = Schedules.decodeArchivedTasks(rawTasks).single()
+        assertNotEquals("old-arch-t", restoredArchTask.id)
+        assertEquals(JsonPrimitive(restoredArchTask.id), restoredArchTask.raw["id"])
+        assertEquals(JsonPrimitive(false), restoredArchTask.raw["enabled"])
+        assertEquals(JsonPrimitive(true), restoredArchTask.raw["archived"])
+        assertFalse("归档 raw 必须剥离 allowAll", "allowAll" in restoredArchTask.raw)
+        assertTrue(
+            "归档 raw 应写入新 created 时间戳",
+            (restoredArchTask.raw["created"] as JsonPrimitive).content.toLong() > 0L,
+        )
+
+        val rawRules = writes[NotifyRules.KEY] as String
+        assertEquals(NotifyRules.MAX_RULES, NotifyRules.decode(rawRules).size)
+        val restoredArchRule = NotifyRules.decodeArchivedRules(rawRules).single()
+        assertNotEquals("old-arch-r", restoredArchRule.id)
+        assertEquals(JsonPrimitive(restoredArchRule.id), restoredArchRule.raw["id"])
+        assertEquals(JsonPrimitive(false), restoredArchRule.raw["enabled"])
+        assertEquals(JsonPrimitive(true), restoredArchRule.raw["archived"])
+        assertFalse("归档 raw 必须剥离 allowAll", "allowAll" in restoredArchRule.raw)
+        assertTrue(
+            "归档 raw 应写入新 created 时间戳",
+            (restoredArchRule.raw["created"] as JsonPrimitive).content.toLong() > 0L,
+        )
+
+        // 超过活跃上限仍须拒绝
+        val tooManyTasks =
+            (1..(Schedules.MAX_TASKS + 1)).map { i ->
+                """{"name":"超限任务$i","prompt":"跑","rule":{"kind":"daily","time":"08:00"},"backend":"r-1","harness":"agy","enabled":true,"permissionMode":"auto"}"""
+            }
+        val overTasks =
+            SettingsBackupCore.parse(
+                """{"format":"zeta-settings","version":2,"settings":{"scheduledTasks":[${tooManyTasks.joinToString(",")}]}}""",
+            ) as ParsedBackup.Valid
+        assertEquals(listOf(Schedules.KEY), overTasks.skipped.map { it.key })
+
+        val tooManyRules =
+            (1..(NotifyRules.MAX_RULES + 1)).map { i ->
+                """{"name":"超限规则$i","package":"com.example.app$i","prompt":"跑","backend":"r-1","harness":"codex","enabled":true,"permissionMode":"default"}"""
+            }
+        val overRules =
+            SettingsBackupCore.parse(
+                """{"format":"zeta-settings","version":2,"settings":{"notifyRules":[${tooManyRules.joinToString(",")}]}}""",
+            ) as ParsedBackup.Valid
+        assertEquals(listOf(NotifyRules.KEY), overRules.skipped.map { it.key })
+    }
+
+    @Test
+    fun archivedItemValidationRejectsNonStringCwdModelAndBadFields() {
+        fun parseTask(extraFields: String): ParsedBackup.Valid =
+            SettingsBackupCore.parse(
+                """{"format":"zeta-settings","version":2,"settings":{"scheduledTasks":[{"name":"归档任务","prompt":"旧任务","rule":{"kind":"daily","time":"09:00"},"backend":"r-1","harness":"claude","archived":true,"enabled":false$extraFields}]}}""",
+            ) as ParsedBackup.Valid
+
+        fun parseRule(extraFields: String): ParsedBackup.Valid =
+            SettingsBackupCore.parse(
+                """{"format":"zeta-settings","version":2,"settings":{"notifyRules":[{"name":"归档规则","package":"com.example.mail","prompt":"旧规则","backend":"r-1","harness":"claude","archived":true,"enabled":false$extraFields}]}}""",
+            ) as ParsedBackup.Valid
+
+        val badCwdCases =
+            listOf(
+                ""","cwd":123""",
+                ""","cwd":true""",
+                ""","cwd":[]""",
+                ""","cwd":"relative/path"""",
+                ""","cwd":"/ok\nbad"""",
+            )
+        for (extra in badCwdCases) {
+            val taskParsed = parseTask(extra)
+            assertEquals(
+                "task $extra 应被拒绝",
+                listOf(Schedules.KEY),
+                taskParsed.skipped.map { it.key },
+            )
+            assertTrue(
+                taskParsed.skipped.single().reason.contains(Strings.scheduleCwdNotAbsolute()),
+            )
+            val ruleParsed = parseRule(extra)
+            assertEquals(
+                "rule $extra 应被拒绝",
+                listOf(NotifyRules.KEY),
+                ruleParsed.skipped.map { it.key },
+            )
+            assertTrue(
+                ruleParsed.skipped.single().reason.contains(Strings.notifyProblemCwd()),
+            )
+        }
+
+        val badModelCases =
+            listOf(
+                ""","model":456""",
+                ""","model":false""",
+                ""","model":{}""",
+                ""","model":"bad model with space"""",
+            )
+        for (extra in badModelCases) {
+            val taskParsed = parseTask(extra)
+            assertEquals(
+                "task $extra 应被拒绝",
+                listOf(Schedules.KEY),
+                taskParsed.skipped.map { it.key },
+            )
+            assertTrue(
+                taskParsed.skipped.single().reason.contains(Strings.settingsBackupBadModel()),
+            )
+            val ruleParsed = parseRule(extra)
+            assertEquals(
+                "rule $extra 应被拒绝",
+                listOf(NotifyRules.KEY),
+                ruleParsed.skipped.map { it.key },
+            )
+            assertTrue(
+                ruleParsed.skipped.single().reason.contains(Strings.settingsBackupBadModel()),
+            )
+        }
+
+        val longName = "名".repeat(Schedules.MAX_NAME + 1)
+        val longNameParsed =
+            SettingsBackupCore.parse(
+                """{"format":"zeta-settings","version":2,"settings":{"scheduledTasks":[{"name":"$longName","prompt":"旧任务","rule":{"kind":"daily","time":"09:00"},"backend":"r-1","harness":"claude","archived":true,"enabled":false}]}}""",
+            ) as ParsedBackup.Valid
+        assertEquals(listOf(Schedules.KEY), longNameParsed.skipped.map { it.key })
+
+        // null cwd/model 仍合法，且导出时 raw 字段剥离 allowAll
+        val nullFieldsParsed = parseTask(""","cwd":null,"model":null,"allowAll":true""")
+        assertTrue(nullFieldsParsed.skipped.isEmpty())
+        val rawStr =
+            SettingsBackupCore.writes(
+                    nullFieldsParsed,
+                    SettingsBackupCore.plan(nullFieldsParsed, emptyMap<String, Any?>()),
+                )[Schedules.KEY]
+                as String
+        val encodedObj = Json.parseToJsonElement(rawStr)
+        val firstObj = (encodedObj as kotlinx.serialization.json.JsonArray).single().jsonObject
+        assertFalse("allowAll" in firstObj)
+        assertEquals(false, firstObj["enabled"]!!.jsonPrimitive.boolean)
+        assertEquals(true, firstObj["archived"]!!.jsonPrimitive.boolean)
     }
 }
