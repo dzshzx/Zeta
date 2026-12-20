@@ -266,6 +266,54 @@ private val ItalicStyle = SpanStyle(fontStyle = FontStyle.Italic)
 private val StrikeStyle = SpanStyle(textDecoration = TextDecoration.LineThrough)
 private val HeadingStyle = SpanStyle(fontWeight = ZetaFontWeight.Strong, fontSize = 1.1.em)
 
+private class ComposerStylePalette(answer: MarkdownStyle) {
+    val plainMarkerStyle = SpanStyle(color = answer.secondaryColor)
+    val strongMarkerStyle =
+        SpanStyle(color = answer.secondaryColor, fontWeight = ZetaFontWeight.Body)
+    val bulletStyle = SpanStyle(color = answer.inline.linkColor, fontWeight = ZetaFontWeight.Strong)
+
+    fun styleFor(mark: ComposerMark): SpanStyle? =
+        when (mark) {
+            ComposerMark.Bold -> BoldStyle
+            ComposerMark.Italic -> ItalicStyle
+            ComposerMark.Strike -> StrikeStyle
+            ComposerMark.CodeBlock -> InlineCodeFont
+            ComposerMark.Heading -> HeadingStyle
+            ComposerMark.Quote -> plainMarkerStyle
+            ComposerMark.Bullet -> bulletStyle
+            ComposerMark.Code,
+            ComposerMark.Marker -> null
+        }
+
+    fun markerStyle(inStrong: Boolean): SpanStyle =
+        if (inStrong) strongMarkerStyle else plainMarkerStyle
+}
+
+private fun isStrongMark(mark: ComposerMark): Boolean =
+    mark == ComposerMark.Bold || mark == ComposerMark.Heading
+
+private inline fun resolveMarkers(
+    markers: MutableList<ComposerSpan>,
+    strongRanges: MutableList<ComposerSpan>,
+    onMarker: (start: Int, end: Int, inStrong: Boolean) -> Unit,
+) {
+    if (markers.isEmpty()) return
+    if (markers.size > 1) markers.sortBy { it.start }
+    if (strongRanges.isEmpty()) {
+        for (marker in markers) onMarker(marker.start, marker.end, false)
+        return
+    }
+    if (strongRanges.size > 1) strongRanges.sortBy { it.start }
+    var strongIdx = 0
+    for (marker in markers) {
+        while (strongIdx < strongRanges.size && strongRanges[strongIdx].end <= marker.start) {
+            strongIdx++
+        }
+        val inStrong = strongIdx < strongRanges.size && strongRanges[strongIdx].start < marker.end
+        onMarker(marker.start, marker.end, inStrong)
+    }
+}
+
 /**
  * 把原文 [text] 按输入框里的样子着色：文字还是原文，只加样式。输入框（[ComposerMarkdownStyle]）和用户自己的消息气泡都用它， 发出去以后看到的和打字时一样。
  *
@@ -278,10 +326,7 @@ fun markdownSourceText(
     answer: MarkdownStyle,
     initialFence: String? = null,
 ): AnnotatedString {
-    val plainMarkerStyle = SpanStyle(color = answer.secondaryColor)
-    val strongMarkerStyle =
-        SpanStyle(color = answer.secondaryColor, fontWeight = ZetaFontWeight.Body)
-    val bulletStyle = SpanStyle(color = answer.inline.linkColor, fontWeight = ZetaFontWeight.Strong)
+    val palette = ComposerStylePalette(answer)
     val spans = composerMarkdownSpans(text, initialFence)
     val strongRanges = ArrayList<ComposerSpan>()
     val markers = ArrayList<ComposerSpan>()
@@ -292,35 +337,14 @@ fun markdownSourceText(
             when (span.mark) {
                 ComposerMark.Marker -> markers += span
                 ComposerMark.Code -> markInlineCode(span.start, span.end)
-                ComposerMark.Bold -> {
-                    strongRanges += span
-                    addStyle(BoldStyle, span.start, span.end)
+                else -> {
+                    if (isStrongMark(span.mark)) strongRanges += span
+                    palette.styleFor(span.mark)?.let { addStyle(it, span.start, span.end) }
                 }
-                ComposerMark.Italic -> addStyle(ItalicStyle, span.start, span.end)
-                ComposerMark.Strike -> addStyle(StrikeStyle, span.start, span.end)
-                ComposerMark.CodeBlock -> addStyle(InlineCodeFont, span.start, span.end)
-                ComposerMark.Heading -> {
-                    strongRanges += span
-                    addStyle(HeadingStyle, span.start, span.end)
-                }
-                ComposerMark.Quote -> addStyle(plainMarkerStyle, span.start, span.end)
-                ComposerMark.Bullet -> addStyle(bulletStyle, span.start, span.end)
             }
         }
-        if (strongRanges.size > 1) strongRanges.sortBy { it.start }
-        if (markers.size > 1 && strongRanges.isNotEmpty()) markers.sortBy { it.start }
-        var strongIdx = 0
-        for (marker in markers) {
-            while (strongIdx < strongRanges.size && strongRanges[strongIdx].end <= marker.start) {
-                strongIdx++
-            }
-            val inStrong =
-                strongIdx < strongRanges.size && strongRanges[strongIdx].start < marker.end
-            addStyle(
-                if (inStrong) strongMarkerStyle else plainMarkerStyle,
-                marker.start,
-                marker.end,
-            )
+        resolveMarkers(markers, strongRanges) { start, end, inStrong ->
+            addStyle(palette.markerStyle(inStrong), start, end)
         }
     }
 }
@@ -386,11 +410,7 @@ internal const val MAX_STYLED_DRAFT_SPANS = 2_000
  * 避免逐字编辑把聊天列表的气泡缓存挤掉；草稿超限（[MAX_STYLED_DRAFT_CHARS] 或 [MAX_STYLED_DRAFT_SPANS]）时降级为纯文本。
  */
 class ComposerMarkdownStyle(private val answer: MarkdownStyle) : OutputTransformation {
-    private val plainMarkerStyle = SpanStyle(color = answer.secondaryColor)
-    private val strongMarkerStyle =
-        SpanStyle(color = answer.secondaryColor, fontWeight = ZetaFontWeight.Body)
-    private val bulletStyle =
-        SpanStyle(color = answer.inline.linkColor, fontWeight = ZetaFontWeight.Strong)
+    private val palette = ComposerStylePalette(answer)
 
     private class RelativeSpan(
         val style: SpanStyle?,
@@ -407,7 +427,6 @@ class ComposerMarkdownStyle(private val answer: MarkdownStyle) : OutputTransform
         val fenceOut: String?,
         val contentSpans: List<RelativeSpan>,
         val markers: List<RelativeMarker>,
-        val hasStrong: Boolean,
     ) {
         val spanCount: Int
             get() = contentSpans.size + markers.size
@@ -429,10 +448,7 @@ class ComposerMarkdownStyle(private val answer: MarkdownStyle) : OutputTransform
                 return it
             }
         recomputedLinesForTest = 0
-        if (text.length > MAX_STYLED_DRAFT_CHARS) {
-            clearCache()
-            return AnnotatedString(text).also { last = it }
-        }
+        if (text.length > MAX_STYLED_DRAFT_CHARS) return fallbackPlain(text)
         val lineCount = countLines(text)
         val starts = IntArray(lineCount)
         val ends = IntArray(lineCount)
@@ -468,10 +484,7 @@ class ComposerMarkdownStyle(private val answer: MarkdownStyle) : OutputTransform
             val reused = prev[i]
             nextLines.add(reused)
             totalSpans += reused.spanCount
-            if (totalSpans > MAX_STYLED_DRAFT_SPANS) {
-                clearCache()
-                return AnnotatedString(text).also { last = it }
-            }
+            if (totalSpans > MAX_STYLED_DRAFT_SPANS) return fallbackPlain(text)
         }
 
         var fence = if (prefix > 0) prev[prefix - 1].fenceOut else null
@@ -484,10 +497,7 @@ class ComposerMarkdownStyle(private val answer: MarkdownStyle) : OutputTransform
                         val reused = prev[k]
                         nextLines.add(reused)
                         totalSpans += reused.spanCount
-                        if (totalSpans > MAX_STYLED_DRAFT_SPANS) {
-                            clearCache()
-                            return AnnotatedString(text).also { last = it }
-                        }
+                        if (totalSpans > MAX_STYLED_DRAFT_SPANS) return fallbackPlain(text)
                     }
                     break
                 }
@@ -496,10 +506,7 @@ class ComposerMarkdownStyle(private val answer: MarkdownStyle) : OutputTransform
             val computed = styleLine(lineText, fence)
             recomputedLinesForTest++
             totalSpans += computed.spanCount
-            if (totalSpans > MAX_STYLED_DRAFT_SPANS) {
-                clearCache()
-                return AnnotatedString(text).also { last = it }
-            }
+            if (totalSpans > MAX_STYLED_DRAFT_SPANS) return fallbackPlain(text)
             nextLines.add(computed)
             fence = computed.fenceOut
             idx++
@@ -517,8 +524,9 @@ class ComposerMarkdownStyle(private val answer: MarkdownStyle) : OutputTransform
         }
     }
 
-    private fun clearCache() {
+    private fun fallbackPlain(text: String): AnnotatedString {
         cachedLines = emptyList()
+        return AnnotatedString(text).also { last = it }
     }
 
     private fun styleLine(line: String, fenceIn: String?): StyledLine {
@@ -536,7 +544,6 @@ class ComposerMarkdownStyle(private val answer: MarkdownStyle) : OutputTransform
                 fenceOut = next,
                 contentSpans = content,
                 markers = markers,
-                hasStrong = false,
             )
         }
         if (fenceIn != null) {
@@ -549,7 +556,6 @@ class ComposerMarkdownStyle(private val answer: MarkdownStyle) : OutputTransform
                 fenceOut = next,
                 contentSpans = content,
                 markers = emptyList(),
-                hasStrong = false,
             )
         }
         val raw = ArrayList<ComposerSpan>()
@@ -561,7 +567,6 @@ class ComposerMarkdownStyle(private val answer: MarkdownStyle) : OutputTransform
                 fenceOut = null,
                 contentSpans = emptyList(),
                 markers = emptyList(),
-                hasStrong = false,
             )
         }
         val contentSpans = ArrayList<RelativeSpan>()
@@ -573,48 +578,21 @@ class ComposerMarkdownStyle(private val answer: MarkdownStyle) : OutputTransform
                 ComposerMark.Marker -> rawMarkers += span
                 ComposerMark.Code ->
                     contentSpans += RelativeSpan(null, span.start, span.end, isCode = true)
-                ComposerMark.Bold -> {
-                    strongRanges += span
-                    contentSpans += RelativeSpan(BoldStyle, span.start, span.end)
+                else -> {
+                    if (isStrongMark(span.mark)) strongRanges += span
+                    palette.styleFor(span.mark)?.let {
+                        contentSpans += RelativeSpan(it, span.start, span.end)
+                    }
                 }
-                ComposerMark.Italic ->
-                    contentSpans += RelativeSpan(ItalicStyle, span.start, span.end)
-                ComposerMark.Strike ->
-                    contentSpans += RelativeSpan(StrikeStyle, span.start, span.end)
-                ComposerMark.CodeBlock ->
-                    contentSpans += RelativeSpan(InlineCodeFont, span.start, span.end)
-                ComposerMark.Heading -> {
-                    strongRanges += span
-                    contentSpans += RelativeSpan(HeadingStyle, span.start, span.end)
-                }
-                ComposerMark.Quote ->
-                    contentSpans += RelativeSpan(plainMarkerStyle, span.start, span.end)
-                ComposerMark.Bullet ->
-                    contentSpans += RelativeSpan(bulletStyle, span.start, span.end)
             }
         }
-        if (strongRanges.size > 1) strongRanges.sortBy { it.start }
         val markers =
             if (rawMarkers.isEmpty()) {
                 emptyList()
-            } else if (strongRanges.isEmpty()) {
-                rawMarkers.map { RelativeMarker(it.start, it.end, inStrong = false) }
             } else {
-                // 单行含粗体或标题时，整篇 hasAnyStrong 必为 true，预排序与 markdownSourceText 的跨行排序完全一致
-                val sorted = rawMarkers.sortedBy { it.start }
-                var strongIdx = 0
-                ArrayList<RelativeMarker>(sorted.size).apply {
-                    for (marker in sorted) {
-                        while (
-                            strongIdx < strongRanges.size &&
-                                strongRanges[strongIdx].end <= marker.start
-                        ) {
-                            strongIdx++
-                        }
-                        val inStrong =
-                            strongIdx < strongRanges.size &&
-                                strongRanges[strongIdx].start < marker.end
-                        add(RelativeMarker(marker.start, marker.end, inStrong = inStrong))
+                ArrayList<RelativeMarker>(rawMarkers.size).apply {
+                    resolveMarkers(rawMarkers, strongRanges) { start, end, inStrong ->
+                        add(RelativeMarker(start, end, inStrong))
                     }
                 }
             }
@@ -624,23 +602,14 @@ class ComposerMarkdownStyle(private val answer: MarkdownStyle) : OutputTransform
             fenceOut = null,
             contentSpans = contentSpans,
             markers = markers,
-            hasStrong = strongRanges.isNotEmpty(),
         )
     }
 
-    private fun buildStyledText(text: String, lines: List<StyledLine>): AnnotatedString {
-        var hasAnyStrong = false
-        var totalMarkers = 0
-        for (line in lines) {
-            if (line.hasStrong) hasAnyStrong = true
-            totalMarkers += line.markers.size
-        }
-        return buildAnnotatedString {
+    private fun buildStyledText(text: String, lines: List<StyledLine>): AnnotatedString =
+        buildAnnotatedString {
             append(text)
             var offset = 0
-            val allMarkers =
-                if (hasAnyStrong && totalMarkers > 0) ArrayList<RelativeMarker>(totalMarkers)
-                else null
+            var hasMarkers = false
             for (line in lines) {
                 for (span in line.contentSpans) {
                     if (span.isCode) {
@@ -649,33 +618,15 @@ class ComposerMarkdownStyle(private val answer: MarkdownStyle) : OutputTransform
                         addStyle(span.style!!, offset + span.start, offset + span.end)
                     }
                 }
-                if (allMarkers != null) {
-                    for (marker in line.markers) {
-                        allMarkers +=
-                            RelativeMarker(
-                                offset + marker.start,
-                                offset + marker.end,
-                                marker.inStrong,
-                            )
-                    }
-                }
+                if (line.markers.isNotEmpty()) hasMarkers = true
                 offset += line.text.length + 1
             }
-            if (allMarkers != null) {
-                if (allMarkers.size > 1) allMarkers.sortBy { it.start }
-                for (marker in allMarkers) {
-                    addStyle(
-                        if (marker.inStrong) strongMarkerStyle else plainMarkerStyle,
-                        marker.start,
-                        marker.end,
-                    )
-                }
-            } else if (totalMarkers > 0) {
+            if (hasMarkers) {
                 var mOffset = 0
                 for (line in lines) {
                     for (marker in line.markers) {
                         addStyle(
-                            if (marker.inStrong) strongMarkerStyle else plainMarkerStyle,
+                            palette.markerStyle(marker.inStrong),
                             mOffset + marker.start,
                             mOffset + marker.end,
                         )
@@ -684,7 +635,6 @@ class ComposerMarkdownStyle(private val answer: MarkdownStyle) : OutputTransform
                 }
             }
         }
-    }
 }
 
 private fun countLines(text: String): Int {

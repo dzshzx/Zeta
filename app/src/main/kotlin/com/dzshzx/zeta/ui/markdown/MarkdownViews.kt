@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.dzshzx.zeta.core.clipChars
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.DefaultSelectionEdgeZone
 import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
 import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
@@ -98,8 +99,16 @@ private fun CollapsibleStaticMarkdownBlocks(
     modifier: Modifier,
 ) {
     var expanded by rememberSaveable(findItem, contentKey, blocks.size) { mutableStateOf(false) }
-    val hidden = remember(blocks) { blocks.subList(STATIC_COLLAPSE_PREVIEW_BLOCKS, blocks.size) }
-    val foundInHidden = currentFindLocation(remember(hidden) { listOf(hidden) }) != null
+    val finder = LocalTextFinder.current
+    val findActive = finder != null && LocalFindItem.current != null && finder.query.isNotEmpty()
+    val foundInHidden =
+        if (findActive) {
+            val hidden =
+                remember(blocks) { blocks.subList(STATIC_COLLAPSE_PREVIEW_BLOCKS, blocks.size) }
+            currentFindLocation(remember(hidden) { listOf(hidden) }) != null
+        } else {
+            false
+        }
     val open = expanded || foundInHidden
     val shown =
         remember(blocks, open) {
@@ -149,11 +158,7 @@ fun LazyStaticMarkdown(
             overscrollEffect = null,
         ) {
             header?.invoke(this)
-            if (entries != null) {
-                items(entries, key = { it.key }, contentType = { it.contentType }) { entry ->
-                    LazyEntryView(entry, scope)
-                }
-            }
+            if (entries != null) lazyMarkdownItems(entries, scope)
             footer?.invoke(this)
         }
     }
@@ -161,20 +166,12 @@ fun LazyStaticMarkdown(
         CompositionLocalProvider(LocalFindItem provides null) {
             if (!selectable) {
                 Column(modifier) { lazyContent() }
-            } else if (edgeZone != null) {
-                ProvideSelectionScrollViewport(
-                    scrollable = listState,
-                    modifier = modifier,
-                    contentPadding = contentPadding,
-                    edgeZone = edgeZone,
-                ) {
-                    TextSelectionContainer(scrollsInternally = true) { lazyContent() }
-                }
             } else {
                 ProvideSelectionScrollViewport(
                     scrollable = listState,
                     modifier = modifier,
                     contentPadding = contentPadding,
+                    edgeZone = edgeZone ?: DefaultSelectionEdgeZone,
                 ) {
                     TextSelectionContainer(scrollsInternally = true) { lazyContent() }
                 }
@@ -372,7 +369,7 @@ internal fun LazyListScope.lazyMarkdownItems(
 ) {
     items(
         entries,
-        key = { "$keyPrefix:${it.key}" },
+        key = { if (keyPrefix.isEmpty()) it.key else "$keyPrefix:${it.key}" },
         contentType = { it.contentType },
     ) { entry ->
         LazyEntryView(entry, scope, itemModifier)

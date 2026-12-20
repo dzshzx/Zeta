@@ -120,7 +120,7 @@ internal fun ReplyArea(
     LaunchedEffect(sheet, listState) {
         snapshotFlow {
             val viewport = sheet.viewport
-            if (viewport <= 0) null
+            if (!sheet.open || !sheet.autoExpand || viewport <= 0) null
             else
                 listState.layoutInfo.estimateContentHeight(
                     canScrollBackward = listState.canScrollBackward,
@@ -170,7 +170,7 @@ internal fun ReplyArea(
                                                 key = item.entry.key,
                                                 contentType = item.entry::class,
                                             ) {
-                                                ReplyRow(item.entry, cache, palette)
+                                                ReplyRow(item.entry, cache, palette, follow::pause)
                                             }
                                         }
                                         is PreparedReplyEntry.Split -> {
@@ -329,9 +329,10 @@ private fun ReplyRow(
     entry: ReplyEntry,
     cache: StreamingMarkdownStateCache,
     palette: AssistantPalette,
+    onExpandQuestion: () -> Unit,
 ) {
     when (entry) {
-        is ReplyEntry.Question -> QuestionRow(entry, palette)
+        is ReplyEntry.Question -> QuestionRow(entry, palette, onExpandQuestion)
         is ReplyEntry.Work -> WorkRow(entry.item)
         is ReplyEntry.Answer -> AnswerBlock(entry.item, cache)
         is ReplyEntry.Thought -> ThoughtBlock(entry.item, cache)
@@ -349,7 +350,11 @@ private val QuestionShape =
     )
 
 @Composable
-private fun QuestionRow(question: ReplyEntry.Question, palette: AssistantPalette) {
+private fun QuestionRow(
+    question: ReplyEntry.Question,
+    palette: AssistantPalette,
+    onExpandQuestion: () -> Unit,
+) {
     val bubble = MiuixTheme.colorScheme.userBubble
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = ReplyInset, vertical = 4.dp),
@@ -414,6 +419,7 @@ private fun QuestionRow(question: ReplyEntry.Question, palette: AssistantPalette
                             expanded = expanded,
                             contentPadding = PaddingValues(top = 8.dp, bottom = 2.dp),
                         ) {
+                            if (!expanded) onExpandQuestion()
                             expanded = !expanded
                         }
                     }

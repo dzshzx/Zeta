@@ -328,6 +328,16 @@ private fun SwarmMessageBody(msg: SwarmMessage, onLocateSeq: (Int) -> Unit) {
     }
 }
 
+private class SwarmTokenStyles(primary: Color) {
+    val mention = SpanStyle(color = primary, fontWeight = ZetaFontWeight.Label)
+    val seq =
+        TextLinkStyles(
+            style = SpanStyle(color = primary, fontWeight = ZetaFontWeight.Label),
+            pressedStyle = SpanStyle(color = primary.copy(alpha = 0.6f)),
+        )
+    val seqFill = primary.copy(alpha = 0.12f)
+}
+
 private fun buildSwarmBodyPreview(
     tokens: List<SwarmTextToken>,
     fallbackText: String,
@@ -342,57 +352,53 @@ private fun buildSwarmBodyPreview(
     var lines = 0
     var chars = 0
     var truncated = false
-    val mentionStyle = SpanStyle(color = primary, fontWeight = ZetaFontWeight.Label)
-    val seqStyles =
-        TextLinkStyles(
-            style = SpanStyle(color = primary, fontWeight = ZetaFontWeight.Label),
-            pressedStyle = SpanStyle(color = primary.copy(alpha = 0.6f)),
-        )
-    val seqFill = primary.copy(alpha = 0.12f)
+    val styles = SwarmTokenStyles(primary)
     val text = buildAnnotatedString {
         for (i in tokens.indices) {
             val token = tokens[i]
             val piece = token.text
             if (piece.isEmpty()) continue
-            val cutAt = findSwarmCut(piece, lines, chars, maxLines, SWARM_COLLAPSED_MAX_CHARS)
+            val (cutAt, nextLines) =
+                scanSwarmPiece(piece, lines, chars, maxLines, SWARM_COLLAPSED_MAX_CHARS)
             if (cutAt >= 0) {
                 if (cutAt > 0) {
                     val head = piece.substring(0, cutAt)
                     if (token.kind == SwarmTextToken.SEQ_REF && cutAt < piece.length) {
                         append(head)
                     } else {
-                        appendSwarmToken(token, head, mentionStyle, seqStyles, seqFill, onLocateSeq)
+                        appendSwarmToken(token, head, styles, onLocateSeq)
                     }
                 }
                 truncated = cutAt < piece.length || i < tokens.lastIndex
                 break
             }
-            appendSwarmToken(token, piece, mentionStyle, seqStyles, seqFill, onLocateSeq)
+            appendSwarmToken(token, piece, styles, onLocateSeq)
             chars += piece.length
-            for (ch in piece) if (ch == '\n') lines++
+            lines = nextLines
         }
     }
     return text to truncated
 }
 
-private fun findSwarmCut(
+/** 单遍扫描 [piece]：超限返回截断下标（>=0），否则返回 `-1` 与更新后的换行计数。 */
+private fun scanSwarmPiece(
     piece: String,
     existingLines: Int,
     existingChars: Int,
     maxLines: Int,
     maxChars: Int,
-): Int {
+): Pair<Int, Int> {
     var lines = existingLines
     for (i in piece.indices) {
         if (piece[i] == '\n') {
             lines++
-            if (lines >= maxLines) return safeCut(piece, i)
+            if (lines >= maxLines) return safeCut(piece, i) to lines
         }
         if (existingChars + i >= maxChars) {
-            return safeCut(piece, i + 1)
+            return safeCut(piece, i + 1) to lines
         }
     }
-    return -1
+    return -1 to lines
 }
 
 private fun buildSwarmBodyText(
@@ -401,44 +407,31 @@ private fun buildSwarmBodyText(
     primary: Color,
     onLocateSeq: (Int) -> Unit,
 ): AnnotatedString {
-    val mentionStyle = SpanStyle(color = primary, fontWeight = ZetaFontWeight.Label)
-    val seqStyles =
-        TextLinkStyles(
-            style = SpanStyle(color = primary, fontWeight = ZetaFontWeight.Label),
-            pressedStyle = SpanStyle(color = primary.copy(alpha = 0.6f)),
-        )
-    val seqFill = primary.copy(alpha = 0.12f)
+    if (tokens.isEmpty()) return AnnotatedString(fallbackText)
+    val styles = SwarmTokenStyles(primary)
     return buildAnnotatedString {
-        if (tokens.isEmpty()) {
-            append(fallbackText)
-            return@buildAnnotatedString
-        }
-        tokens.forEach { token ->
-            appendSwarmToken(token, token.text, mentionStyle, seqStyles, seqFill, onLocateSeq)
-        }
+        tokens.forEach { token -> appendSwarmToken(token, token.text, styles, onLocateSeq) }
     }
 }
 
 private fun AnnotatedString.Builder.appendSwarmToken(
     token: SwarmTextToken,
     text: String,
-    mentionStyle: SpanStyle,
-    seqStyles: TextLinkStyles,
-    seqFill: Color,
+    styles: SwarmTokenStyles,
     onLocateSeq: (Int) -> Unit,
 ) {
     when (token.kind) {
         SwarmTextToken.CODE -> withInlineCode { append(text) }
-        SwarmTextToken.MENTION -> withStyle(mentionStyle) { append(text) }
+        SwarmTextToken.MENTION -> withStyle(styles.mention) { append(text) }
         SwarmTextToken.SEQ_REF ->
             withLink(
                 LinkAnnotation.Clickable(
                     tag = "seq-${token.seq}",
-                    styles = seqStyles,
+                    styles = styles.seq,
                     linkInteractionListener = { onLocateSeq(token.seq) },
                 ),
             ) {
-                withInlineBlock(SpanStyle(), fill = seqFill) { append(text) }
+                withInlineBlock(SpanStyle(), fill = styles.seqFill) { append(text) }
             }
         else -> append(text)
     }

@@ -4,7 +4,7 @@ package com.dzshzx.zeta.ui.chat
  * 流式思考尾部预览窗口：从可能数万字符的长思考文本中截出末尾约 [WINDOW_TARGET_LINES] 行（最多 [WINDOW_MAX_CHARS] 字符），
  * 并在截点落在未闭合围栏或块公式内时做安全修复，避免 `ThinkingTail` 每帧重解析全文或触发重型组件。
  *
- * 按 [step.id] 持有实例时，流式单调追加只增量扫描新增的 `\n` 完整行；若文本缩短或抽样指纹不匹配则自动重置重扫。
+ * 按思考步骤 id 持有实例时，流式单调追加只增量扫描新增的 `\n` 完整行；若文本缩短或抽样指纹不匹配则自动重置重扫。
  */
 internal class ThinkingTailWindow {
     private var lineStarts = IntArray(64)
@@ -16,6 +16,10 @@ internal class ThinkingTailWindow {
 
     // 已提交进数组的前缀终点（若 > 0，其前一个字符必为 '\n'）
     private var scannedEnd = 0
+    // 未完成尾行已确认不含 '\n' 的最远位置及校验锚点，防止超长单行追加退化为 O(L^2)
+    private var tailScannedOffset = 0
+    private var tailHeadAnchor: String? = null
+    private var tailEndAnchor: String? = null
     private var currentFence: FenceState? = null
     private var currentMath: Byte = MATH_NONE
     private var currentMathOpenLine: Int = -1
@@ -46,6 +50,9 @@ internal class ThinkingTailWindow {
     private fun reset() {
         completedLines = 0
         scannedEnd = 0
+        tailScannedOffset = 0
+        tailHeadAnchor = null
+        tailEndAnchor = null
         currentFence = null
         currentMath = MATH_NONE
         currentMathOpenLine = -1
@@ -70,6 +77,7 @@ internal class ThinkingTailWindow {
 
     private fun recordSnapshot(text: String) {
         prevLength = text.length
+        if (scannedEnd == prevScannedEnd) return
         prevScannedEnd = scannedEnd
         anchorCount = 0
         if (scannedEnd == 0) return
@@ -82,6 +90,27 @@ internal class ThinkingTailWindow {
         }
         val tailStart = maxOf(0, scannedEnd - ANCHOR_EDGE_LEN)
         addAnchor(text, tailStart, scannedEnd - tailStart)
+    }
+
+    private fun tailMatchesCheckpoint(text: String): Boolean {
+        if (tailScannedOffset <= scannedEnd || tailScannedOffset > text.length) return false
+        val head = tailHeadAnchor ?: return false
+        val end = tailEndAnchor ?: return false
+        if (!text.regionMatches(scannedEnd, head, 0, head.length)) return false
+        return text.regionMatches(tailScannedOffset - end.length, end, 0, end.length)
+    }
+
+    private fun recordTailCheckpoint(text: String, pos: Int) {
+        tailScannedOffset = text.length
+        val tailLen = text.length - pos
+        if (tailLen >= TAIL_ANCHOR_MIN_LEN) {
+            val anchorLen = minOf(TAIL_ANCHOR_LEN, tailLen)
+            tailHeadAnchor = text.substring(pos, pos + anchorLen)
+            tailEndAnchor = text.substring(text.length - anchorLen, text.length)
+        } else {
+            tailHeadAnchor = null
+            tailEndAnchor = null
+        }
     }
 
     private fun addAnchor(text: String, offset: Int, len: Int) {
@@ -103,9 +132,13 @@ internal class ThinkingTailWindow {
 
     private fun advanceCompletedLines(text: String) {
         var pos = scannedEnd
+        var searchFrom = if (tailMatchesCheckpoint(text)) tailScannedOffset else pos
         while (pos < text.length) {
-            val nl = text.indexOf('\n', pos)
-            if (nl < 0) break
+            val nl = text.indexOf('\n', searchFrom)
+            if (nl < 0) {
+                recordTailCheckpoint(text, pos)
+                break
+            }
             val idx = completedLines
             ensureCapacity(idx + 1)
             lineStarts[idx] = pos
@@ -129,6 +162,12 @@ internal class ThinkingTailWindow {
             currentMathOpenLine = nextMathOpen
             completedLines = idx + 1
             pos = nl + 1
+            searchFrom = pos
+        }
+        if (pos >= text.length) {
+            tailScannedOffset = pos
+            tailHeadAnchor = null
+            tailEndAnchor = null
         }
         scannedEnd = pos
     }
@@ -264,36 +303,14 @@ internal class ThinkingTailWindow {
         initialFence: FenceState?,
     ): String {
         val windowStart = startOf(cutLine)
-        // 检查窗口内是否存在需要降级的 mermaid / carousel 围栏开行
-        var fence = initialFence
-        var needsRewrite = initialFence != null
-        if (!needsRewrite) {
-            for (line in cutLine until totalLines) {
-                val s = startOf(line)
-                val e = endOf(line)
-                if (fence == null) {
-                    val opened = parseFenceOpen(text, s, e)
-                    if (opened != null) {
-                        if (isHeavyFenceLang(opened.language)) {
-                            needsRewrite = true
-                            break
-                        }
-                        fence = opened
-                    }
-                } else if (closesFence(text, s, e, fence)) {
-                    fence = null
-                }
+        var sb: StringBuilder? =
+            if (initialFence != null) {
+                StringBuilder(text.length - windowStart + initialFence.safeOpener.length + 1)
+                    .append(initialFence.safeOpener)
+                    .append('\n')
+            } else {
+                null
             }
-        }
-        if (!needsRewrite) {
-            return if (windowStart == 0) text else text.substring(windowStart)
-        }
-
-        val sb =
-            StringBuilder(text.length - windowStart + (initialFence?.safeOpener?.length ?: 0) + 1)
-        if (initialFence != null) {
-            sb.append(initialFence.safeOpener).append('\n')
-        }
         var current = initialFence
         for (line in cutLine until totalLines) {
             val s = startOf(line)
@@ -302,23 +319,28 @@ internal class ThinkingTailWindow {
                 val opened = parseFenceOpen(text, s, e)
                 if (opened != null) {
                     if (isHeavyFenceLang(opened.language)) {
-                        sb.append(opened.safeOpener)
+                        val out =
+                            sb
+                                ?: StringBuilder(text.length - windowStart)
+                                    .append(text, windowStart, s)
+                                    .also { sb = it }
+                        out.append(opened.safeOpener)
                     } else {
-                        sb.append(text, s, e)
+                        sb?.append(text, s, e)
                     }
                     current = opened
                 } else {
-                    sb.append(text, s, e)
+                    sb?.append(text, s, e)
                 }
             } else {
-                sb.append(text, s, e)
+                sb?.append(text, s, e)
                 if (closesFence(text, s, e, current)) {
                     current = null
                 }
             }
-            if (line < totalLines - 1) sb.append('\n')
+            if (line < totalLines - 1) sb?.append('\n')
         }
-        return sb.toString()
+        return sb?.toString() ?: if (windowStart == 0) text else text.substring(windowStart)
     }
 
     private fun plainFallbackTail(
@@ -356,6 +378,8 @@ internal class ThinkingTailWindow {
         const val ANCHOR_CAPACITY = 5
         const val ANCHOR_EDGE_LEN = 64
         const val ANCHOR_MID_LEN = 32
+        const val TAIL_ANCHOR_MIN_LEN = 256
+        const val TAIL_ANCHOR_LEN = 16
     }
 }
 
@@ -377,14 +401,9 @@ private data class FenceState(
     val language: String,
     val info: String,
 ) {
-    /** 重建开行文本；`mermaid` / `carousel` 降级为纯围栏避免尾窗预览触发重型组件。 */
+    /** 重建开行文本；`mermaid` / `carousel` 已在构造处清空 [info]，避免尾窗预览触发重型组件。 */
     val safeOpener: String
-        get() =
-            if (isHeavyFenceLang(language) || info.isEmpty()) {
-                quotePrefix + indent + marker
-            } else {
-                quotePrefix + indent + marker + info
-            }
+        get() = quotePrefix + indent + marker + info
 }
 
 private fun isHeavyFenceLang(lang: String): Boolean =

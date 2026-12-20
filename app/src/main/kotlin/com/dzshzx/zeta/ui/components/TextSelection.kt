@@ -53,7 +53,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 
-private val DefaultSelectionEdgeZone = 56.dp
+internal val DefaultSelectionEdgeZone = 56.dp
 private val DefaultHandleBringMargin = 20.dp
 private val MinAutoScrollSpeed = 180.dp
 private val MaxAutoScrollSpeed = 1120.dp

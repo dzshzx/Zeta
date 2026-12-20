@@ -76,9 +76,11 @@ internal fun TableView(table: MarkdownTable, scope: MarkdownScope, modifier: Mod
                 table.header.size * (table.rows.size + 1) > TABLE_COLLAPSE_MIN_CELLS)
     var expanded by
         rememberSaveable(table.start, table.rows.size, table.header.size) { mutableStateOf(false) }
-    // 仅检查隐藏行是否命中查找，避免命中表头或前 8 行时误展开
+    val finder = LocalTextFinder.current
+    val findActive = finder != null && LocalFindItem.current != null && finder.query.isNotEmpty()
+    // 仅检查隐藏行是否命中查找，避免命中表头或前 8 行时误展开；未开启查找时不构造包装表
     val foundInHidden =
-        if (collapsible) {
+        if (collapsible && findActive) {
             val hiddenGroup =
                 remember(table) {
                     listOf(
@@ -87,7 +89,7 @@ internal fun TableView(table: MarkdownTable, scope: MarkdownScope, modifier: Mod
                                 table.start,
                                 table.alignments,
                                 emptyList(),
-                                table.rows.drop(TABLE_PREVIEW_ROWS),
+                                table.rows.subList(TABLE_PREVIEW_ROWS, table.rows.size),
                             ),
                         ),
                     )

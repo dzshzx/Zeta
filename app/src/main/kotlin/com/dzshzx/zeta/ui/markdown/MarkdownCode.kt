@@ -97,27 +97,36 @@ internal fun CodeBlockView(
     val setWrap = LocalSetWrapLines.current
     val overLimit = remember(block.code) { shouldCollapseCode(block.code) }
     val collapsible = block.closed && scope.reveal == null && overLimit
-    var expanded by rememberSaveable(block.start, block.code.hashCode()) { mutableStateOf(false) }
-    val found =
-        if (collapsible) {
-            currentFindLocation(remember(block) { listOf(listOf(block)) }) != null
+    val saveKey = if (collapsible) block.code.hashCode() else 0
+    var expanded by rememberSaveable(block.start, saveKey) { mutableStateOf(false) }
+    val previewEnd =
+        remember(block, collapsible) {
+            if (collapsible) codePreviewEnd(block.code).coerceAtMost(block.text.length)
+            else block.text.length
+        }
+    val finder = LocalTextFinder.current
+    val findActive = finder != null && LocalFindItem.current != null && finder.query.isNotEmpty()
+    // 仅当查找命中落入或跨越折叠尾部时自动展开，避免可见预览区命中导致隐藏收起入口
+    val foundInHidden =
+        if (collapsible && findActive) {
+            val loc = currentFindLocation(remember(block) { listOf(listOf(block)) })
+            loc != null && loc.start + finder.query.length > previewEnd
         } else {
             false
         }
-    val open = !collapsible || expanded || found
+    val open = !collapsible || expanded || foundInHidden
     // 折叠态直接截取已高亮文本前缀并复用 SpanStyle，避免重解析语法高亮
     val displayed =
-        remember(block, open) {
+        remember(block, open, previewEnd) {
             if (open) {
                 block
             } else {
-                val end = codePreviewEnd(block.code).coerceAtMost(block.text.length)
                 MarkdownCodeBlock(
                     start = block.start,
                     language = block.language,
-                    code = block.code.substring(0, end),
+                    code = block.code.substring(0, previewEnd),
                     closed = block.closed,
-                    text = block.text.subSequence(0, end),
+                    text = block.text.subSequence(0, previewEnd),
                 )
             }
         }
@@ -153,7 +162,7 @@ internal fun CodeBlockView(
                 MarkdownTextView(displayed, style.code, scope, body, softWrap = false)
             }
         }
-        if (collapsible && !found) {
+        if (collapsible && !foundInHidden) {
             DisableSelection {
                 FoldToggleRow(
                     text = if (expanded) Strings.chatCollapse() else Strings.chatExpand(),
