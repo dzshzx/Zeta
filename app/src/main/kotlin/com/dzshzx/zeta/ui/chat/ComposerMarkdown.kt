@@ -10,6 +10,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.em
+import com.dzshzx.zeta.core.safeCut
 import com.dzshzx.zeta.ui.components.InlineCodeFont
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.markInlineCode
@@ -59,10 +60,11 @@ private val Delims =
 
 /**
  * 把超长用户消息按换行边界切成多段，避免单块 `Text` / `SpannableString` 塞进数千个 Span 触发 `StaticLayout` 测量退化。
- * 切点只消费相邻两段之间的单个 `\n`（由外层 `Column` 换行补齐），保留空行与原文偏移；短消息直接返回单段。
+ * 切点只消费相邻两段之间的单个 `\n`（由外层 `Column` 换行补齐），保留空行与原文偏移；短消息直接返回单段。 注意：分段必须留在同一个 `LazyColumn` 条目内（避免破坏
+ * `KeepReadingPosition` 与 `ChatFindDriver` 索引）；若后续外包 `TextSelectionContainer`，需保留段间 `\n` 或自定义拼接。
  */
 internal fun splitUserTextChunks(text: String): List<UserTextChunk> {
-    if (text.length <= USER_CHUNK_THRESHOLD && countNewlines(text) < USER_CHUNK_MAX_LINES) {
+    if (text.length <= USER_CHUNK_THRESHOLD && !hasAtLeastNewlines(text, USER_CHUNK_MAX_LINES)) {
         return listOf(UserTextChunk(start = 0, text = text, initialFence = null))
     }
     val out = ArrayList<UserTextChunk>()
@@ -73,29 +75,24 @@ internal fun splitUserTextChunks(text: String): List<UserTextChunk> {
     var lineStart = 0
     while (lineStart <= text.length) {
         val nl = text.indexOf('\n', lineStart)
-        val lineEnd = if (nl < 0) text.length else nl
-        val line = text.substring(lineStart, lineEnd)
+        if (nl < 0 || nl + 1 >= text.length) break
+        val line = text.substring(lineStart, nl)
         fence = TexMathDelimiters.fenceAfterLine(fence, line)
         chunkLines++
-        if (nl < 0) break
-        val hasMore = nl + 1 < text.length
-        val chunkLen = lineEnd - chunkStart
-        val nextIsBlank = hasMore && text[nl + 1] == '\n'
+        val chunkLen = nl - chunkStart
+        val nextIsBlank = text[nl + 1] == '\n'
         val shouldSplit =
-            hasMore &&
-                ((chunkLen >= USER_CHUNK_TARGET || chunkLines >= USER_CHUNK_MAX_LINES) ||
-                    (chunkLen >= USER_CHUNK_SOFT_LIMIT && (line.isBlank() || nextIsBlank)))
+            (chunkLen >= USER_CHUNK_TARGET || chunkLines >= USER_CHUNK_MAX_LINES) ||
+                (chunkLen >= USER_CHUNK_SOFT_LIMIT && (line.isBlank() || nextIsBlank))
         if (shouldSplit) {
-            out += UserTextChunk(chunkStart, text.substring(chunkStart, lineEnd), chunkFence)
+            out += UserTextChunk(chunkStart, text.substring(chunkStart, nl), chunkFence)
             chunkStart = nl + 1
             chunkFence = fence
             chunkLines = 0
         }
         lineStart = nl + 1
     }
-    if (chunkStart <= text.length) {
-        out += UserTextChunk(chunkStart, text.substring(chunkStart), chunkFence)
-    }
+    out += UserTextChunk(chunkStart, text.substring(chunkStart), chunkFence)
     return out
 }
 
@@ -111,8 +108,7 @@ internal fun collapsedUserPreview(text: String, collapsedLines: Int): Pair<Strin
             if (lines >= maxLines) return text.substring(0, i) to true
         }
         if (i >= maxChars) {
-            val end =
-                if (Character.isHighSurrogate(text[i]) && i + 1 < text.length) i + 2 else i + 1
+            val end = safeCut(text, i + 1)
             return text.substring(0, end) to (end < text.length)
         }
         i++
@@ -120,10 +116,12 @@ internal fun collapsedUserPreview(text: String, collapsedLines: Int): Pair<Strin
     return text to false
 }
 
-private fun countNewlines(text: String): Int {
+private fun hasAtLeastNewlines(text: String, limit: Int): Boolean {
     var count = 0
-    for (i in text.indices) if (text[i] == '\n') count++
-    return count
+    for (i in text.indices) {
+        if (text[i] == '\n' && ++count >= limit) return true
+    }
+    return false
 }
 
 fun composerMarkdownSpans(text: String, initialFence: String? = null): List<ComposerSpan> {
@@ -177,29 +175,41 @@ private fun lineSpans(line: String, offset: Int, out: MutableList<ComposerSpan>)
 }
 
 private fun codeSpans(line: String): List<Triple<Int, Int, Int>> {
-    val found = mutableListOf<Triple<Int, Int, Int>>()
-    var i = 0
+    val firstTick = line.indexOf('`')
+    if (firstTick < 0) return emptyList()
+    val starts = ArrayList<Int>()
+    val lens = ArrayList<Int>()
+    var i = firstTick
     while (i < line.length) {
         if (line[i] != '`') {
             i++
             continue
         }
         val run = runOf(line, i, '`')
-        val close = codeSpanClose(line, i + run, run)
-        if (close >= 0) found += Triple(i, close + run, run)
-        i = if (close >= 0) close + run else i + run
+        starts += i
+        lens += run
+        i += run
+    }
+    if (starts.size < 2) return emptyList()
+    val nextSame = IntArray(starts.size) { -1 }
+    val lastByLen = HashMap<Int, Int>(starts.size)
+    for (idx in starts.lastIndex downTo 0) {
+        val len = lens[idx]
+        lastByLen[len]?.let { nextSame[idx] = it }
+        lastByLen[len] = idx
+    }
+    val found = ArrayList<Triple<Int, Int, Int>>()
+    var idx = 0
+    while (idx < starts.size) {
+        val closeIdx = nextSame[idx]
+        if (closeIdx >= 0) {
+            found += Triple(starts[idx], starts[closeIdx] + lens[closeIdx], lens[idx])
+            idx = closeIdx + 1
+        } else {
+            idx++
+        }
     }
     return found
-}
-
-private fun codeSpanClose(line: String, from: Int, run: Int): Int {
-    var j = from
-    while (j < line.length) {
-        val n = runOf(line, j, '`')
-        if (n == run) return j
-        j += maxOf(n, 1)
-    }
-    return -1
 }
 
 private fun runOf(line: String, start: Int, char: Char): Int {
@@ -245,6 +255,11 @@ private fun closes(line: String, mark: String, j: Int): Boolean {
     return next != c && !(c == '_' && next.isLetterOrDigit())
 }
 
+private val BoldStyle = SpanStyle(fontWeight = ZetaFontWeight.Strong)
+private val ItalicStyle = SpanStyle(fontStyle = FontStyle.Italic)
+private val StrikeStyle = SpanStyle(textDecoration = TextDecoration.LineThrough)
+private val HeadingStyle = SpanStyle(fontWeight = ZetaFontWeight.Strong, fontSize = 1.1.em)
+
 /**
  * 把原文 [text] 按输入框里的样子着色：文字还是原文，只加样式。输入框（[ComposerMarkdownStyle]）和用户自己的消息气泡都用它， 发出去以后看到的和打字时一样。
  *
@@ -260,44 +275,34 @@ fun markdownSourceText(
     val plainMarkerStyle = SpanStyle(color = answer.secondaryColor)
     val strongMarkerStyle =
         SpanStyle(color = answer.secondaryColor, fontWeight = ZetaFontWeight.Body)
-    val boldStyle = SpanStyle(fontWeight = ZetaFontWeight.Strong)
-    val italicStyle = SpanStyle(fontStyle = FontStyle.Italic)
-    val strikeStyle = SpanStyle(textDecoration = TextDecoration.LineThrough)
-    val headingStyle = SpanStyle(fontWeight = ZetaFontWeight.Strong, fontSize = 1.1.em)
-    val quoteStyle = SpanStyle(color = answer.secondaryColor)
     val bulletStyle = SpanStyle(color = answer.inline.linkColor, fontWeight = ZetaFontWeight.Strong)
     val spans = composerMarkdownSpans(text, initialFence)
     val strongRanges = ArrayList<ComposerSpan>()
     val markers = ArrayList<ComposerSpan>()
-    val content = ArrayList<ComposerSpan>(spans.size)
-    for (span in spans) {
-        if (span.start >= span.end) continue
-        if (span.mark == ComposerMark.Marker) {
-            markers += span
-        } else {
-            content += span
-            if (span.mark == ComposerMark.Bold || span.mark == ComposerMark.Heading) {
-                strongRanges += span
-            }
-        }
-    }
-    if (strongRanges.size > 1) strongRanges.sortBy { it.start }
-    if (markers.size > 1 && strongRanges.isNotEmpty()) markers.sortBy { it.start }
     return buildAnnotatedString {
         append(text)
-        for (span in content) {
+        for (span in spans) {
+            if (span.start >= span.end) continue
             when (span.mark) {
+                ComposerMark.Marker -> markers += span
                 ComposerMark.Code -> markInlineCode(span.start, span.end)
-                ComposerMark.Bold -> addStyle(boldStyle, span.start, span.end)
-                ComposerMark.Italic -> addStyle(italicStyle, span.start, span.end)
-                ComposerMark.Strike -> addStyle(strikeStyle, span.start, span.end)
+                ComposerMark.Bold -> {
+                    strongRanges += span
+                    addStyle(BoldStyle, span.start, span.end)
+                }
+                ComposerMark.Italic -> addStyle(ItalicStyle, span.start, span.end)
+                ComposerMark.Strike -> addStyle(StrikeStyle, span.start, span.end)
                 ComposerMark.CodeBlock -> addStyle(InlineCodeFont, span.start, span.end)
-                ComposerMark.Heading -> addStyle(headingStyle, span.start, span.end)
-                ComposerMark.Quote -> addStyle(quoteStyle, span.start, span.end)
+                ComposerMark.Heading -> {
+                    strongRanges += span
+                    addStyle(HeadingStyle, span.start, span.end)
+                }
+                ComposerMark.Quote -> addStyle(plainMarkerStyle, span.start, span.end)
                 ComposerMark.Bullet -> addStyle(bulletStyle, span.start, span.end)
-                ComposerMark.Marker -> Unit
             }
         }
+        if (strongRanges.size > 1) strongRanges.sortBy { it.start }
+        if (markers.size > 1 && strongRanges.isNotEmpty()) markers.sortBy { it.start }
         var strongIdx = 0
         for (marker in markers) {
             while (strongIdx < strongRanges.size && strongRanges[strongIdx].end <= marker.start) {
@@ -324,11 +329,15 @@ private data class MarkdownSourceCacheKey(
 private const val SOURCE_CACHE_BUDGET = 256 * 1024
 private const val SOURCE_CACHE_MIN_WEIGHT = 256
 private const val SOURCE_CACHE_MAX_ENTRY = 64 * 1024
+private const val SOURCE_CACHE_SPAN_WEIGHT = 16
 
 private val markdownSourceCache =
     object : LruCache<MarkdownSourceCacheKey, AnnotatedString>(SOURCE_CACHE_BUDGET) {
         override fun sizeOf(key: MarkdownSourceCacheKey, value: AnnotatedString): Int =
-            maxOf(key.text.length, SOURCE_CACHE_MIN_WEIGHT)
+            maxOf(
+                key.text.length + value.spanStyles.size * SOURCE_CACHE_SPAN_WEIGHT,
+                SOURCE_CACHE_MIN_WEIGHT,
+            )
     }
 
 /** 带进程级 LRU 缓存的 [markdownSourceText]：用户气泡滚出 `LazyColumn` 被回收再滚回来时直接命中，避免主线程重算。 */
@@ -355,7 +364,7 @@ internal fun cachedMarkdownSourceText(
 
 /**
  * 接到输入框 `outputTransformation` 上；只加样式、不改文字，所以光标和选区不受影响。样式见 [markdownSourceText]。
- * 输入框只收得下样式、收不下行内代码的注解， 底块由输入框按 [styled] 另画。
+ * 输入框只收得下样式、收不下行内代码的注解， 底块由输入框按 [styled] 另画。只保单槽缓存而不写入 [markdownSourceCache]，避免逐字编辑把聊天列表的气泡缓存挤掉。
  */
 class ComposerMarkdownStyle(private val answer: MarkdownStyle) : OutputTransformation {
     private var last: AnnotatedString? = null

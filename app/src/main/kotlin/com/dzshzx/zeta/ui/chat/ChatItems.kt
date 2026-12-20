@@ -118,7 +118,6 @@ import com.dzshzx.zeta.ui.markdown.StaticMarkdown
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdown
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownState
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
-import com.dzshzx.zeta.ui.markdown.findOccurrences
 import com.dzshzx.zeta.ui.markdown.rememberMarkdownStyle
 import com.dzshzx.zeta.ui.tasks.TaskLabels
 import top.yukonga.miuix.kmp.basic.Card
@@ -157,7 +156,7 @@ fun UserBubble(
     collapsedLines: Int = DefaultUserCollapsedLines,
 ) {
     val peer = item.peer
-    if (peer != null) PeerMessage(item, peer, modifier, inset)
+    if (peer != null) PeerMessage(item, peer, modifier, inset, onExpandText)
     else
         OwnUserBubble(
             item,
@@ -176,8 +175,17 @@ private const val DefaultUserCollapsedLines = 4
 
 private const val PeerCollapsedLines = 4
 
+private fun hasQuery(text: String, query: String): Boolean =
+    query.isNotEmpty() && text.contains(query, ignoreCase = true)
+
 @Composable
-private fun PeerMessage(item: UserItem, peer: String, modifier: Modifier, inset: Dp) {
+private fun PeerMessage(
+    item: UserItem,
+    peer: String,
+    modifier: Modifier,
+    inset: Dp,
+    onExpandText: (() -> Unit)?,
+) {
     val context = LocalContext.current
     val text by rememberUpdatedState(item.text)
     val menu =
@@ -189,11 +197,15 @@ private fun PeerMessage(item: UserItem, peer: String, modifier: Modifier, inset:
                 onDelete = null,
             )
         }
-    var expanded by rememberSaveable(item.id) { mutableStateOf(false) }
-    var long by remember(item.id, item.text) { mutableStateOf(false) }
+    var expanded by rememberSaveable(item.id, item.text) { mutableStateOf(false) }
+    val (previewRaw, truncated) =
+        remember(item.text) { collapsedUserPreview(item.text, PeerCollapsedLines) }
+    var visualOverflow by remember(item.id, item.text) { mutableStateOf(false) }
+    val long = truncated || visualOverflow
     val query = LocalTextFinder.current?.query.orEmpty()
-    val found = remember(item.text, query) { findOccurrences(item.text, query).isNotEmpty() }
+    val found = remember(item.text, query) { hasQuery(item.text, query) }
     val open = expanded || found
+    val canToggle = long && !found
     Column(
         modifier =
             modifier.fillMaxWidth().padding(start = inset, end = inset, top = 16.dp, bottom = 6.dp),
@@ -212,10 +224,22 @@ private fun PeerMessage(item: UserItem, peer: String, modifier: Modifier, inset:
                 FoldHeaderRow(
                     icon = MiuixSymbolIcons.Community,
                     title = peerTitle,
-                    expanded = open.takeIf { long },
-                    onClick = if (long) ({ expanded = !expanded }) else null,
+                    expanded = open.takeIf { canToggle },
+                    onClick =
+                        if (canToggle) {
+                            {
+                                if (!expanded) onExpandText?.invoke()
+                                expanded = !expanded
+                            }
+                        } else null,
                 )
-                PeerBody(item, open, onOverflow = { long = true })
+                PeerBody(
+                    item = item,
+                    previewRaw = previewRaw,
+                    truncated = truncated,
+                    open = open,
+                    onOverflow = { visualOverflow = true },
+                )
                 if (peerSession != null && openConversation != null) {
                     Box(modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 8.dp)) {
                         LinkText(
@@ -236,7 +260,13 @@ internal fun peerSenderTitle(peer: String, harness: String?): String =
         ?: Strings.chatFromSession(peer)
 
 @Composable
-private fun PeerBody(item: UserItem, open: Boolean, onOverflow: () -> Unit) {
+private fun PeerBody(
+    item: UserItem,
+    previewRaw: String,
+    truncated: Boolean,
+    open: Boolean,
+    onOverflow: () -> Unit,
+) {
     val style =
         MiuixTheme.textStyles.body1.copy(
             lineHeight = 23.sp,
@@ -245,22 +275,28 @@ private fun PeerBody(item: UserItem, open: Boolean, onOverflow: () -> Unit) {
     val color = MiuixTheme.colorScheme.onBackground
     val modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp)
     if (open) {
-        FindableText(
-            text = item.text,
-            block = 0,
-            itemId = item.id,
-            style = style,
-            color = color,
-            modifier = modifier,
-        )
+        val chunks = remember(item.text) { splitUserTextChunks(item.text) }
+        Column(modifier = modifier) {
+            for (chunk in chunks) {
+                key(chunk.start) {
+                    FindableText(
+                        text = chunk.text,
+                        block = chunk.start,
+                        itemId = item.id,
+                        style = style,
+                        color = color,
+                    )
+                }
+            }
+        }
     } else {
         Text(
-            text = item.text,
+            text = previewRaw,
             style = style,
             color = color,
             maxLines = PeerCollapsedLines,
             overflow = TextOverflow.Ellipsis,
-            onTextLayout = { if (it.hasVisualOverflow) onOverflow() },
+            onTextLayout = { if (!truncated && it.hasVisualOverflow) onOverflow() },
             modifier = modifier,
         )
     }
@@ -383,46 +419,43 @@ private fun UserTextBubble(
             )
         if (onExpandText == null) {
             UserTextChunks(item, answer, style, colors.onBackground)
+            return@Column
+        }
+        var expanded by rememberSaveable(item.id, item.text) { mutableStateOf(false) }
+        val query = LocalTextFinder.current?.query.orEmpty()
+        val found = remember(item.text, query) { hasQuery(item.text, query) }
+        val open = expanded || found
+        val (previewRaw, truncated) =
+            remember(item.text, collapsedLines) { collapsedUserPreview(item.text, collapsedLines) }
+        var visualOverflow by remember(item.text, collapsedLines) { mutableStateOf(false) }
+        val overflows = truncated || visualOverflow
+        if (open) {
+            UserTextChunks(item, answer, style, colors.onBackground)
         } else {
-            var expanded by rememberSaveable(item.id, item.text) { mutableStateOf(false) }
-            val query = LocalTextFinder.current?.query.orEmpty()
-            val found =
-                remember(item.text, query) { findOccurrences(item.text, query).isNotEmpty() }
-            val open = expanded || found
-            val (previewRaw, truncated) =
-                remember(item.text, collapsedLines) {
-                    collapsedUserPreview(item.text, collapsedLines)
-                }
-            var visualOverflow by remember(item.text, collapsedLines) { mutableStateOf(false) }
-            val overflows = truncated || visualOverflow
-            if (open) {
-                UserTextChunks(item, answer, style, colors.onBackground)
-            } else {
-                val previewStyled =
-                    remember(previewRaw, answer) { cachedMarkdownSourceText(previewRaw, answer) }
-                val backdrop = rememberInlineCodeBackdrop(previewStyled)
-                Text(
-                    text = previewStyled,
-                    modifier = Modifier.inlineCodeBackdrop(backdrop),
-                    style = style,
-                    color = colors.onBackground,
-                    maxLines = collapsedLines,
-                    overflow = TextOverflow.Ellipsis,
-                    onTextLayout = {
-                        backdrop?.onTextLayout(it)
-                        if (!truncated) visualOverflow = it.hasVisualOverflow
-                    },
-                )
-            }
-            if (overflows || expanded) {
-                FoldToggleRow(
-                    text = if (open) Strings.chatCollapse() else Strings.chatExpand(),
-                    expanded = open,
-                    contentPadding = PaddingValues(top = 8.dp, bottom = 2.dp),
-                ) {
-                    if (!open) onExpandText()
-                    expanded = !open
-                }
+            val previewStyled =
+                remember(previewRaw, answer) { cachedMarkdownSourceText(previewRaw, answer) }
+            val backdrop = rememberInlineCodeBackdrop(previewStyled)
+            Text(
+                text = previewStyled,
+                modifier = Modifier.inlineCodeBackdrop(backdrop),
+                style = style,
+                color = colors.onBackground,
+                maxLines = collapsedLines,
+                overflow = TextOverflow.Ellipsis,
+                onTextLayout = {
+                    backdrop?.onTextLayout(it)
+                    if (!truncated) visualOverflow = it.hasVisualOverflow
+                },
+            )
+        }
+        if (!found && (overflows || expanded)) {
+            FoldToggleRow(
+                text = if (expanded) Strings.chatCollapse() else Strings.chatExpand(),
+                expanded = expanded,
+                contentPadding = PaddingValues(top = 8.dp, bottom = 2.dp),
+            ) {
+                if (!expanded) onExpandText()
+                expanded = !expanded
             }
         }
     }

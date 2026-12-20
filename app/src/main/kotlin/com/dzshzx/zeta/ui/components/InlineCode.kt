@@ -136,7 +136,7 @@ class InlineCodeBackdrop internal constructor() {
             cornerPx = ZetaCorner.Micro.toPx()
         }
         val data = prepared ?: return
-        if (data.ranges.isEmpty() || current.lineCount <= 0) return
+        if (current.lineCount <= 0) return
         val hasClip = drawContext.canvas.nativeCanvas.getClipBounds(clipBounds)
         if (hasClip && clipBounds.isEmpty) return
         val visTop = if (hasClip) clipBounds.top.toFloat() else 0f
@@ -151,13 +151,14 @@ class InlineCodeBackdrop internal constructor() {
             val range = data.ranges[i]
             if (range.start >= maxOffset) break
             if (range.end <= minOffset) continue
+            val fillColor = if (range.fill.isSpecified) range.fill else color
             val segs = data.blocksFor(current, i)
             for (j in segs.indices) {
-                val (block, fill) = segs[j]
+                val block = segs[j]
                 if (block.bottom < visTop || block.top > visBottom) continue
                 val radius = minOf(cornerPx, block.height / 2)
                 drawSquircleRect(
-                    color = if (fill.isSpecified) fill else color,
+                    color = fillColor,
                     topLeft = block.topLeft,
                     size = Size(block.width, block.height),
                     cornerRadius = radius,
@@ -207,10 +208,10 @@ private class PreparedInlineCode(
     val ranges: Array<PreparedCodeRange>,
     private val monotonicEnds: Boolean,
 ) {
-    private val cache = arrayOfNulls<List<Pair<Rect, Color>>>(ranges.size)
+    private val cache = arrayOfNulls<List<Rect>>(ranges.size)
 
     fun firstRangeEndingAfter(minOffset: Int): Int {
-        if (!monotonicEnds || ranges.isEmpty()) return 0
+        if (!monotonicEnds) return 0
         var lo = 0
         var hi = ranges.size
         while (lo < hi) {
@@ -220,7 +221,7 @@ private class PreparedInlineCode(
         return lo
     }
 
-    fun blocksFor(layout: TextLayoutResult, index: Int): List<Pair<Rect, Color>> {
+    fun blocksFor(layout: TextLayoutResult, index: Int): List<Rect> {
         cache[index]?.let {
             return it
         }
@@ -334,23 +335,22 @@ internal fun TextLayoutResult.inlineCodeBlocks(
     val prepared = prepareInlineCode(this, annotated) ?: return emptyList()
     val out = ArrayList<Pair<Rect, Color>>(prepared.ranges.size)
     for (i in prepared.ranges.indices) {
-        out += computeRangeBlocks(prepared.ranges[i])
+        val range = prepared.ranges[i]
+        for (rect in computeRangeBlocks(range)) out += rect to range.fill
     }
     return out
 }
 
-private fun TextLayoutResult.computeRangeBlocks(
-    range: PreparedCodeRange,
-): List<Pair<Rect, Color>> {
+private fun TextLayoutResult.computeRangeBlocks(range: PreparedCodeRange): List<Rect> {
     val rawText = layoutInput.text.text
-    val out = ArrayList<Pair<Rect, Color>>(2)
+    val out = ArrayList<Rect>(2)
     var start = range.start
     while (start < range.end) {
         val line = getLineForOffset(start)
         val segmentEnd = minOf(range.end, getLineEnd(line))
         if (segmentEnd <= start) break
         segmentBlock(rawText, line, start, segmentEnd, range.start, range.end, range.blockPx)?.let {
-            out += it to range.fill
+            out += it
         }
         start = segmentEnd
     }
@@ -383,22 +383,24 @@ private fun TextLayoutResult.segmentBlock(
         getParagraphDirection(lineStart) == ResolvedTextDirection.Ltr &&
             getBidiRunDirection(leftIdx) == ResolvedTextDirection.Ltr &&
             getBidiRunDirection(rightIdx) == ResolvedTextDirection.Ltr
-    val rawLeft =
-        when {
-            pureLtr && leftIdx == lineStart -> getLineLeft(line)
-            pureLtr -> getHorizontalPosition(leftIdx, usePrimaryDirection = true)
-            else -> getBoundingBox(leftIdx).left
-        }
-    val rawRight =
-        when {
-            pureLtr && !isLineEllipsized(line) && rightIdx + 1 == visibleLineEnd ->
-                getLineRight(line)
-            pureLtr &&
-                rightIdx + 1 < lineEnd &&
-                getBidiRunDirection(rightIdx + 1) == ResolvedTextDirection.Ltr ->
-                getHorizontalPosition(rightIdx + 1, usePrimaryDirection = true)
-            else -> getBoundingBox(rightIdx).right
-        }
+    val rawLeft: Float
+    val rawRight: Float
+    if (pureLtr) {
+        rawLeft =
+            if (leftIdx == lineStart) getLineLeft(line)
+            else getHorizontalPosition(leftIdx, usePrimaryDirection = true)
+        val nextIdx = rightIdx + 1
+        rawRight =
+            when {
+                !isLineEllipsized(line) && nextIdx == visibleLineEnd -> getLineRight(line)
+                nextIdx < lineEnd && getBidiRunDirection(nextIdx) == ResolvedTextDirection.Ltr ->
+                    getHorizontalPosition(nextIdx, usePrimaryDirection = true)
+                else -> getBoundingBox(rightIdx).right
+            }
+    } else {
+        rawLeft = getBoundingBox(leftIdx).left
+        rawRight = getBoundingBox(rightIdx).right
+    }
     val left = if (leftIsFull) rawLeft else (rawLeft - pad).coerceAtLeast(0f)
     val right = if (rightIsFull) rawRight else (rawRight + pad).coerceAtMost(size.width.toFloat())
     val baseline = getLineBaseline(line)

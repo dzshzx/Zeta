@@ -206,6 +206,45 @@ class UserBubbleMenuTest : ComposeUiTest() {
         )
     }
 
+    @Test
+    fun longPeerMessageTruncatesAndMatchesChunkedFind() {
+        val runtime = Fixtures.readyRuntime(app)
+        val find = ChatFindState()
+        val body =
+            (1..28).joinToString("\n") { i ->
+                "第 $i 行跨会话消息内容" + if (i == 28) " PEER_TAIL_HIT" else ""
+            }
+        val item = UserItem(id = "u-peer-long", text = body, peer = "worker-1")
+        var expandedCalls = 0
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme {
+                    CompositionLocalProvider(LocalTextFinder provides find) {
+                        Scaffold {
+                            UserBubble(
+                                item = item,
+                                onExpandText = { expandedCalls++ },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        advanceUi(400)
+        compose.onAllNodesWithText("PEER_TAIL_HIT", substring = true).assertCountEquals(0)
+
+        val segments = FindSegments(TestInlineStyle).of(listOf(item))
+        val matches = ChatFind.matches(segments, "PEER_TAIL_HIT")
+        assertEquals(1, matches.size)
+        assertTrue("后半段应落在非 0 的 chunk block 上", matches.single().block > 0)
+        compose.runOnUiThread { find.update("PEER_TAIL_HIT", matches, mapOf(item.id to 0)) }
+        advanceUi(400)
+        compose.onNodeWithText("PEER_TAIL_HIT", substring = true).assertExists()
+        assertTrue("分段查找应上报当前命中坐标", find.placedFor(matches.single()) != null)
+        assertEquals(0, expandedCalls)
+    }
+
     private companion object {
         const val PNG =
             "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEklEQVR4nGP4z8CAFWEXHbQSACj/P8Fu7N9hAAAAAElFTkSuQmCC"

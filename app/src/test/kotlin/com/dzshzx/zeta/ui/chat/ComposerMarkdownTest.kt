@@ -102,4 +102,13 @@ class ComposerMarkdownTest {
             Character.isHighSurrogate(emojiPreview.last()),
         )
     }
+
+    @Test
+    fun unmatchedBacktickRunsStayLinearAndMatchValidPairs() {
+        val line = (1..200).joinToString("x") { "`".repeat(it) } + " `ok` "
+        val spans = composerMarkdownSpans(line)
+        val codes = spans.filter { it.mark == ComposerMark.Code }
+        assertEquals(1, codes.size)
+        assertEquals("`ok`", line.substring(codes.single().start, codes.single().end))
+    }
 }

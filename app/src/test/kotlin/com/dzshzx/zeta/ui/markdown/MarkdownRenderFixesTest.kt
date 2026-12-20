@@ -436,7 +436,7 @@ class MarkdownRenderFixesTest : ComposeUiTest() {
     }
 
     @Test
-    fun inlineCodeBlocksHandleDenseWrappedSpansWithHeadingScaling() {
+    fun inlineCodeBlocksHandleDenseWrappedSpans() {
         val sample = buildString {
             append("普通段落里的 ")
             repeat(60) { i ->

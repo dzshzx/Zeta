@@ -68,14 +68,23 @@ class FindSegments(private val inline: MarkdownInlineStyle) {
     /** 回答 id → 算段时的正文和段。 */
     private var answers = HashMap<String, Pair<String, List<FindSegment>>>()
 
+    /** 提问 id → 分段时的正文和段。 */
+    private var users = HashMap<String, Pair<String, List<FindSegment>>>()
+
     fun of(items: List<ChatItem>): List<FindSegment> {
-        val kept = HashMap<String, Pair<String, List<FindSegment>>>()
+        val keptAnswers = HashMap<String, Pair<String, List<FindSegment>>>()
+        val keptUsers = HashMap<String, Pair<String, List<FindSegment>>>()
         val segments = ArrayList<FindSegment>()
         for (item in items) {
             if (item is UserItem && item.text.isNotEmpty()) {
-                for (chunk in splitUserTextChunks(item.text)) {
-                    segments += FindSegment(item.id, chunk.start, chunk.text)
-                }
+                val entry =
+                    users[item.id]?.takeIf { it.first == item.text }
+                        ?: (item.text to
+                            splitUserTextChunks(item.text).map { chunk ->
+                                FindSegment(item.id, chunk.start, chunk.text)
+                            })
+                keptUsers[item.id] = entry
+                segments += entry.second
             }
             val written =
                 when {
@@ -87,11 +96,12 @@ class FindSegments(private val inline: MarkdownInlineStyle) {
                 val entry =
                     answers[item.id]?.takeIf { it.first == written }
                         ?: (written to parse(item.id, written))
-                kept[item.id] = entry
+                keptAnswers[item.id] = entry
                 segments += entry.second
             }
         }
-        answers = kept
+        answers = keptAnswers
+        users = keptUsers
         return segments
     }
 
