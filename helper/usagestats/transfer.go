@@ -207,12 +207,15 @@ func (ctx *Context) syncLocal() error {
 	if ctx.localSynced {
 		return nil
 	}
-	for _, src := range []Source{primary, codexPrimary, agyPrimary} {
+	for _, src := range []Source{codexPrimary, agyPrimary} {
 		if _, err := src.Sync(ctx); err != nil {
 			return err
 		}
 	}
 	for _, name := range sourceNames() {
+		if sources[name].Tool() == acctlog.ToolClaude {
+			continue
+		}
 		if err := sources[name].CollectReadings(ctx); err != nil {
 			return err
 		}

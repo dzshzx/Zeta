@@ -10,14 +10,12 @@ import (
 	"sync"
 
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/sessionstore"
 	ctxusage "github.com/dzshzx/Zeta/helper/usage"
 )
 
-// UsageBucket 按模型与速率档（"" 或 "fast"）分桶累计子代理用量，避免同一模型的普通与快速请求混算。
-type UsageBucket struct {
-	Model string
-	Speed string
-}
+// UsageBucket 按模型与速率档分桶累计子代理用量（类型别名，主定义见 helper/sessionstore）。
+type UsageBucket = sessionstore.UsageBucket
 
 // SubagentUsage 是 Claude Code 会话的子代理用量索引：发起它的调用 id → 子代理的记录文件，以及没有 toolUseId 的子代理记录文件；用量读记录时现算。
 type SubagentUsage struct {

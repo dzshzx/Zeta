@@ -15,7 +15,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/acctlog"
 	"github.com/dzshzx/Zeta/helper/reading"
 )
 
@@ -51,10 +50,6 @@ func (a *Args) rateLimitLog(account string) string { return reading.LogPath(a.Da
 
 func (a *Args) rateLimitLogFor(tool, account string) string {
 	return reading.LogPathFor(a.DataDir, tool, account)
-}
-
-func (a *Args) sessionAccountLog() string {
-	return acctlog.SessionLogPath(a.DataDir)
 }
 
 func envPath(name, def string) string {

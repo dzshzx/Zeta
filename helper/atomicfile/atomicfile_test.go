@@ -1,9 +1,12 @@
 package atomicfile
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
+	"time"
 )
 
 func dirNames(t *testing.T, dir string) []string {
@@ -102,4 +105,78 @@ func TestWriteDurableFailureKeepsTheOldFileAndCleansUp(t *testing.T) {
 	if err := WriteDurable(filepath.Join(dir, "missing", "file"), []byte("x"), 0o600); err == nil {
 		t.Error("父目录不存在应当失败")
 	}
+}
+
+func TestRenameWithRetryRecoversAfterTransientFailures(t *testing.T) {
+	transient := errors.New("sharing violation")
+	delays := []time.Duration{time.Millisecond, 2 * time.Millisecond, 4 * time.Millisecond}
+	var slept []time.Duration
+	calls := 0
+	err := renameWithRetry(
+		"old", "new",
+		func(string, string) error {
+			calls++
+			if calls < 3 {
+				return transient
+			}
+			return nil
+		},
+		func(err error) bool { return errors.Is(err, transient) },
+		delays,
+		func(d time.Duration) { slept = append(slept, d) },
+	)
+	if err != nil {
+		t.Fatalf("renameWithRetry err = %v, want nil", err)
+	}
+	if calls != 3 {
+		t.Fatalf("calls = %d, want 3", calls)
+	}
+	if want := delays[:2]; !slices.Equal(slept, want) {
+		t.Fatalf("slept = %v, want %v", slept, want)
+	}
+}
+
+func TestRenameWithRetryStopsOnNonRetryableAndRespectsBound(t *testing.T) {
+	transient := errors.New("access denied")
+	fatal := errors.New("not found")
+	delays := []time.Duration{time.Millisecond, 2 * time.Millisecond}
+
+	t.Run("non_retryable_stops_immediately", func(t *testing.T) {
+		calls := 0
+		sleeps := 0
+		err := renameWithRetry(
+			"old", "new",
+			func(string, string) error { calls++; return fatal },
+			func(err error) bool { return errors.Is(err, transient) },
+			delays,
+			func(time.Duration) { sleeps++ },
+		)
+		if !errors.Is(err, fatal) {
+			t.Fatalf("err = %v, want %v", err, fatal)
+		}
+		if calls != 1 || sleeps != 0 {
+			t.Fatalf("calls=%d sleeps=%d, want 1 and 0", calls, sleeps)
+		}
+	})
+
+	t.Run("bounded_retries_return_last_error", func(t *testing.T) {
+		calls := 0
+		var slept []time.Duration
+		err := renameWithRetry(
+			"old", "new",
+			func(string, string) error { calls++; return transient },
+			func(err error) bool { return errors.Is(err, transient) },
+			delays,
+			func(d time.Duration) { slept = append(slept, d) },
+		)
+		if !errors.Is(err, transient) {
+			t.Fatalf("err = %v, want %v", err, transient)
+		}
+		if calls != len(delays)+1 {
+			t.Fatalf("calls = %d, want %d", calls, len(delays)+1)
+		}
+		if !slices.Equal(slept, delays) {
+			t.Fatalf("slept = %v, want %v", slept, delays)
+		}
+	})
 }

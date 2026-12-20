@@ -472,8 +472,8 @@ func TestAdversarial_EmptyDBPricesAndPrimarySyncCount(t *testing.T) {
 		if err != nil {
 			t.Fatalf("primary.Sync: %v", err)
 		}
-		if cStats.EventsAdded != 1 {
-			t.Errorf("claude primary.Sync EventsAdded = %d, want 1", cStats.EventsAdded)
+		if cStats.EventsAdded != 0 {
+			t.Errorf("claude primary.Sync EventsAdded = %d, want 0 (stopped scanning ~/.claude/projects)", cStats.EventsAdded)
 		}
 		xStats, err := codexPrimary.Sync(ctx)
 		if err != nil {

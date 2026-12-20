@@ -1,4 +1,4 @@
-// SQLite 连接封装：单连接、显式事务、按列名取值的行；schema 版本不匹配时删除旧库（含 WAL/SHM）重建。
+// SQLite 连接封装：单连接、显式事务、按列名取值的行；损坏文件或更高 schema 版本一律 fail-closed 拒开，绝不删库。
 package usagestats
 
 import (
@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/dzshzx/Zeta/helper/acctlog"
 	_ "modernc.org/sqlite"
 )
 
@@ -23,8 +24,13 @@ type DB struct {
 	seqLoaded bool
 }
 
+var (
+	sqliteBusyTimeoutMs = 60000
+	testHookAfterRepair func(*DB) error
+)
+
 func openSQLite(path string) (*DB, error) {
-	dsn := "file:" + path + "?_pragma=busy_timeout(60000)"
+	dsn := fmt.Sprintf("file:%s?_pragma=busy_timeout(%d)", path, sqliteBusyTimeoutMs)
 	sqlDB, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
@@ -51,60 +57,117 @@ func (d *DB) stmt(query string) (*sql.Stmt, error) {
 }
 
 // openDB 打开（必要时新建）数据目录里的 usage.db。
-// 若已有库的 PRAGMA user_version 与当前 schemaVersion 不符，直接删除旧库（含 -wal/-shm）并新建空库，
-// 由调用方随后从本地日志与读数重新入库，下次 sync 自动从对端补拉远端历史。
+// 稳态（已处于当前 schemaVersion 且为 WAL 模式）走无锁快检直接返回；
+// 需要建库或从 v2 升至 v3 时加目录锁并在单个 BEGIN IMMEDIATE 事务内原子提交 DDL、runRepairs 与 user_version。
+// 损坏文件、未知结构、不支持旧版本或更高 user_version 一律 fail-closed 拒开，绝不删库。
 func openDB(dataDir string) (*DB, error) {
+	path := filepath.Join(dataDir, "usage.db")
+
+	// 稳态无锁快检：文件已存在且已是最新 schemaVersion + WAL 时直接返回，不争抢 usage.lock。
+	if _, err := os.Stat(path); err == nil {
+		db, err := openSQLite(path)
+		if err != nil {
+			return nil, err
+		}
+		ver, verr := db.userVersion()
+		if verr != nil {
+			db.Close()
+			return nil, fmt.Errorf("打开 %s 失败（文件可能损坏，已拒绝删库）: %w", path, verr)
+		}
+		if ver > schemaVersion || ver < 0 {
+			db.Close()
+			return nil, fmt.Errorf("usage.db schema version %d 高于当前支持版本 %d，拒绝打开", ver, schemaVersion)
+		}
+		if ver == schemaVersion {
+			mode, merr := db.journalMode()
+			if merr != nil {
+				db.Close()
+				return nil, merr
+			}
+			if strings.EqualFold(mode, "wal") {
+				return db, nil
+			}
+		}
+		db.Close()
+	}
+
 	unlock, err := lockUsageDir(dataDir)
 	if err != nil {
 		return nil, err
 	}
 	defer unlock()
-	path := filepath.Join(dataDir, "usage.db")
+
 	_, existedErr := os.Stat(path)
 	existed := existedErr == nil
 	db, err := openSQLite(path)
 	if err != nil {
-		if !existed || !isCorruptSQLiteErr(err) {
-			return nil, err
-		}
-		removeDBFiles(path)
-		if db, err = openSQLite(path); err != nil {
-			return nil, err
-		}
-		existed = false
+		return nil, err
 	}
-	if existed {
-		ver, verr := db.userVersion()
-		if verr != nil {
+	ver, verr := db.userVersion()
+	if verr != nil {
+		db.Close()
+		return nil, fmt.Errorf("打开 %s 失败（文件可能损坏，已拒绝删库）: %w", path, verr)
+	}
+	switch {
+	case ver > schemaVersion || ver < 0:
+		db.Close()
+		return nil, fmt.Errorf("usage.db schema version %d 高于当前支持版本 %d，拒绝打开", ver, schemaVersion)
+	case ver == schemaVersion:
+		mode, merr := db.journalMode()
+		if merr != nil {
 			db.Close()
-			if !isCorruptSQLiteErr(verr) {
-				return nil, verr
-			}
-			removeDBFiles(path)
-			if db, err = openSQLite(path); err != nil {
-				return nil, err
-			}
-		} else if ver != schemaVersion {
-			db.Close()
-			removeDBFiles(path)
-			if db, err = openSQLite(path); err != nil {
+			return nil, merr
+		}
+		if !strings.EqualFold(mode, "wal") {
+			if _, err := db.Exec("PRAGMA journal_mode=WAL"); err != nil {
+				db.Close()
 				return nil, err
 			}
 		}
+		return db, nil
+	case ver == 1:
+		db.Close()
+		return nil, fmt.Errorf("usage.db schema version %d 已不受支持，拒绝自动删库", ver)
+	case ver == 0:
+		if existed {
+			hasTables, herr := db.hasUserTables()
+			if herr != nil {
+				db.Close()
+				return nil, fmt.Errorf("检查 %s 数据表失败（已拒绝删库）: %w", path, herr)
+			}
+			if hasTables {
+				db.Close()
+				return nil, fmt.Errorf("usage.db 缺少 schema version 且包含已有数据表，拒绝覆盖或删库")
+			}
+		}
+	case ver == 2:
+		if err := db.checkpointTruncate(); err != nil {
+			db.Close()
+			return nil, err
+		}
+	default:
+		db.Close()
+		return nil, fmt.Errorf("usage.db schema version %d 不受支持，拒绝打开", ver)
 	}
+
 	if _, err := db.Exec("PRAGMA journal_mode=WAL"); err != nil {
 		db.Close()
 		return nil, err
 	}
-	if err := createSchema(db); err != nil {
-		db.Close()
-		return nil, err
-	}
-	if err := db.setUserVersion(schemaVersion); err != nil {
-		db.Close()
-		return nil, err
-	}
-	if err := runRepairs(db); err != nil {
+	if err := db.Tx(func() error {
+		if err := createSchema(db); err != nil {
+			return err
+		}
+		if err := runRepairs(db); err != nil {
+			return err
+		}
+		if testHookAfterRepair != nil {
+			if err := testHookAfterRepair(db); err != nil {
+				return err
+			}
+		}
+		return db.setUserVersion(schemaVersion)
+	}); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -115,9 +178,10 @@ const (
 	usageCalibrationRepairMetaKey = "usage_calibration_v2"
 	ultrafastRepriceMetaKey       = "usage_ultrafast_reprice_v2"
 	codexAstraRepriceMetaKey      = "usage_codex_astra_reprice_v1"
+	backfillEmptyToolMetaKey      = "usage_backfill_empty_tool_v3"
 )
 
-// runRepairs 修正存量数据，每项各在一个事务里跑一次，做完在 meta 里记下键，以后打开不再跑。
+// runRepairs 在调用方已开启的 BEGIN IMMEDIATE 事务内修正存量数据，每项做完在 meta 里记下键，幂等不重复跑。
 func runRepairs(db *DB) error {
 	for _, r := range []struct {
 		key string
@@ -126,22 +190,30 @@ func runRepairs(db *DB) error {
 		{usageCalibrationRepairMetaKey, repairCalibration},
 		{ultrafastRepriceMetaKey, repriceUltrafast},
 		{codexAstraRepriceMetaKey, repriceCodexAstra},
+		{backfillEmptyToolMetaKey, backfillEmptyTool},
 	} {
 		if done, err := db.meta(r.key); err != nil {
 			return err
 		} else if done != nil {
 			continue
 		}
-		if err := db.Tx(func() error {
-			if err := r.fix(db); err != nil {
-				return err
-			}
-			return db.setMeta(r.key, "1")
-		}); err != nil {
+		if err := r.fix(db); err != nil {
+			return err
+		}
+		if err := db.setMeta(r.key, "1"); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// backfillEmptyTool 将历史库中空 tool 行显式回填为 "claude"，确保多工具账本中每行归属明确。
+func backfillEmptyTool(db *DB) error {
+	if _, err := db.Exec("UPDATE events SET tool=? WHERE tool IS NULL OR TRIM(tool)=''", acctlog.ToolClaude); err != nil {
+		return err
+	}
+	_, err := db.Exec("UPDATE readings SET tool=? WHERE tool IS NULL OR TRIM(tool)=''", acctlog.ToolClaude)
+	return err
 }
 
 // repairCalibration 原位修正三项存量数据：
@@ -226,20 +298,30 @@ func mergeAgyLegacyReadingLimit(db *DB, oldLimit, newLimit string) error {
 	return err
 }
 
-func isCorruptSQLiteErr(err error) bool {
-	if err == nil {
-		return false
+func (d *DB) journalMode() (string, error) {
+	v, err := d.Scalar("PRAGMA journal_mode")
+	if err != nil || v == nil {
+		return "", err
 	}
-	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "not a database") ||
-		strings.Contains(msg, "malformed") ||
-		strings.Contains(msg, "corrupt")
+	return jsonText(v), nil
 }
 
-func removeDBFiles(path string) {
-	for _, suffix := range []string{"", "-wal", "-shm"} {
-		_ = os.Remove(path + suffix)
+func (d *DB) hasUserTables() (bool, error) {
+	v, err := d.Scalar("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
+	return toInt(v) > 0, err
+}
+
+// checkpointTruncate 执行 PRAGMA wal_checkpoint(TRUNCATE) 并严格校验 busy 列；非 0 时返回错误退回。
+func (d *DB) checkpointTruncate() error {
+	var busy, logFrames, checkpointed int64
+	row := d.conn.QueryRowContext(context.Background(), "PRAGMA wal_checkpoint(TRUNCATE)")
+	if err := row.Scan(&busy, &logFrames, &checkpointed); err != nil {
+		return fmt.Errorf("wal_checkpoint(TRUNCATE) 失败: %w", err)
 	}
+	if busy != 0 {
+		return fmt.Errorf("wal_checkpoint(TRUNCATE) 被阻塞 (busy=%d, log=%d, checkpointed=%d)", busy, logFrames, checkpointed)
+	}
+	return nil
 }
 
 func createSchema(db *DB) error {

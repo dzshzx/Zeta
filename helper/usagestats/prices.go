@@ -348,6 +348,9 @@ func (b *PriceBook) lookup(ev *Event) (base usage.ModelPrice, rule usage.Subscri
 	}
 	name, _ := b.Resolve(ev.Model)
 	if name == nil {
+		if base, ok = usage.LookupBasePriceNormalized(norm, at); ok {
+			return base, rule, nil, true
+		}
 		return base, rule, nil, false
 	}
 	versions := b.versions[[2]string{*name, normTier}]
@@ -356,6 +359,9 @@ func (b *PriceBook) lookup(ev *Event) (base usage.ModelPrice, rule usage.Subscri
 		versions = b.versions[[2]string{*name, "standard"}]
 	}
 	if len(versions) == 0 {
+		if base, ok = usage.LookupBasePriceNormalized(norm, at); ok {
+			return base, rule, nil, true
+		}
 		return base, rule, nil, false
 	}
 	p := &versions[0]

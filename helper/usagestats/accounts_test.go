@@ -4,82 +4,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"maps"
-	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 )
-
-func acctMessage(msgID, session, ts string, out int64, sidechain bool) obj {
-	return with(claudeMessage(msgID, out, ts, "claude-opus-5"), obj{"sessionId": session, "isSidechain": sidechain})
-}
-
-func acctMsg(msgID, session, ts string) obj { return acctMessage(msgID, session, ts, 10, false) }
-
-func acctReg(t *testing.T, ts, session, account string) obj {
-	return obj{"ts": mustParseTs(t, ts), "session_id": session, "account": account}
-}
-
-func acctTarget(t *testing.T, ts, session string) obj {
-	return obj{"ts": mustParseTs(t, ts), "session_id": session, "account": "gateway", "target": true}
-}
-
-func acctRegister(t *testing.T, ctx *Context, rows ...obj) {
-	t.Helper()
-	writeJSONL(t, ctx.Args.sessionAccountLog(), acctAny(rows)...)
-}
-
-func acctAny(rows []obj) []any {
-	out := make([]any, len(rows))
-	for i, r := range rows {
-		out[i] = r
-	}
-	return out
-}
-
-func acctResumeRegs(t *testing.T) []obj {
-	return []obj{
-		acctReg(t, "2026-10-17T00:00:00Z", "old", "claude-b"),
-		acctReg(t, "2026-10-17T05:00:00Z", "new", "claude"),
-	}
-}
-
-type acctFile struct {
-	name    string
-	records []obj
-	mtime   int64
-}
-
-func acctWriteFiles(t *testing.T, ctx *Context, files []acctFile) {
-	t.Helper()
-	projects := filepath.Join(ctx.Args.ClaudeHome, "projects", "proj")
-	for _, f := range files {
-		path := writeJSONL(t, filepath.Join(projects, f.name), acctAny(f.records)...)
-		if f.mtime != 0 {
-			tm := time.Unix(f.mtime, 0)
-			if err := os.Chtimes(path, tm, tm); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-}
-
-func acctCopyBeforeOriginal(t *testing.T, ctx *Context, copy, original []obj) {
-	t.Helper()
-	if copy == nil {
-		copy = []obj{acctMsg("m_copy", "new", "2026-10-17T01:00:00Z")}
-	}
-	acctRegister(t, ctx, acctResumeRegs(t)...)
-	files := []acctFile{{"new.jsonl", copy, 1000}}
-	if original != nil {
-		files = append(files, acctFile{"old.jsonl", original, 2000})
-	}
-	acctWriteFiles(t, ctx, files)
-}
 
 func acctSources(t *testing.T, ctx *Context) map[string]string {
 	t.Helper()
@@ -90,230 +19,32 @@ func acctSources(t *testing.T, ctx *Context) map[string]string {
 	return out
 }
 
-func acctOutputTokens(t *testing.T, ctx *Context, ukey string) int64 {
-	t.Helper()
-	rows := mustQuery(t, ctx, "SELECT output_tokens FROM events WHERE ukey=?", ukey)
-	if len(rows) == 0 {
-		t.Fatalf("找不到 %s", ukey)
-	}
-	return rows[0].Int("output_tokens")
-}
-
-func TestSessionAccountAttribution(t *testing.T) {
-	cases := []struct {
-		name               string
-		regs               func(t *testing.T) []obj
-		files              func() []acctFile
-		copyBeforeOriginal bool
-		want               map[string]string
-		check              func(t *testing.T, ctx *Context)
-	}{
-		{
-			name: "without_registry_everything_is_claude",
-			files: func() []acctFile {
-				return []acctFile{{"s1.jsonl", []obj{acctMsg("m1", "s1", "2026-10-17T01:00:00Z")}, 0}}
-			},
-			want: map[string]string{"m1": "claude-a"},
-		},
-		{
-			name: "target_sessions_are_not_counted",
-			regs: func(t *testing.T) []obj {
-				return []obj{
-					acctTarget(t, "2026-10-17T00:00:00Z", "sc"),
-					acctReg(t, "2026-10-17T00:00:00Z", "mix", "claude-b"),
-					acctTarget(t, "2026-10-17T02:00:00Z", "mix"),
-				}
-			},
-			files: func() []acctFile {
-				return []acctFile{
-					{"sc.jsonl", []obj{acctMsg("m_target", "sc", "2026-10-17T01:00:00Z")}, 0},
-					{"sc/subagents/agent-1.jsonl", []obj{acctMessage("m_target_sub", "sc", "2026-10-17T01:05:00Z", 10, true)}, 0},
-					{"mix.jsonl", []obj{
-						acctMsg("m_b", "mix", "2026-10-17T01:00:00Z"),
-						acctMsg("m_mix_target", "mix", "2026-10-17T03:00:00Z"),
-					}, 0},
-				}
-			},
-			want: map[string]string{"m_b": "claude-b", "m_target": targetSource, "m_target_sub": targetSource, "m_mix_target": targetSource},
-			check: func(t *testing.T, ctx *Context) {
-				if got, want := ctx.toolSync["claude"].added, map[string]int{"claude-b": 1, targetSource: 3}; !reflect.DeepEqual(got, want) {
-					t.Errorf("新增计数 = %v, want %v", got, want)
-				}
-				if _, ok := sources[targetSource]; ok {
-					t.Error("非账号目标不应是可报告的来源")
-				}
-			},
-		},
-		{
-			name: "target_resume_copies_stay_target",
-			regs: func(t *testing.T) []obj {
-				return []obj{
-					acctTarget(t, "2026-10-17T00:00:00Z", "old"),
-					acctTarget(t, "2026-10-17T05:00:00Z", "new"),
-					acctTarget(t, "2026-10-17T00:00:00Z", "old2"),
-					acctReg(t, "2026-10-17T05:00:00Z", "new2", "claude"),
-				}
-			},
-			files: func() []acctFile {
-				return []acctFile{
-					{"new.jsonl", []obj{acctMsg("m_old", "new", "2026-10-17T01:00:00Z")}, 1000},
-					{"new2.jsonl", []obj{acctMsg("m_old2", "new2", "2026-10-17T01:00:00Z")}, 1000},
-					{"old.jsonl", []obj{acctMsg("m_old", "old", "2026-10-17T01:00:00Z")}, 2000},
-					{"old2.jsonl", []obj{acctMsg("m_old2", "old2", "2026-10-17T01:00:00Z")}, 2000},
-				}
-			},
-			want: map[string]string{"m_old": targetSource, "m_old2": targetSource},
-			check: func(t *testing.T, ctx *Context) {
-				if rows := mustQuery(t, ctx, "SELECT ukey FROM events WHERE source != ?", targetSource); len(rows) != 0 {
-					t.Errorf("复制件被计入订阅账号：%d 行", len(rows))
-				}
-			},
-		},
-		{
-			name: "registered_sessions_and_subagents_go_to_their_accounts",
-			regs: func(t *testing.T) []obj {
-				return []obj{
-					acctReg(t, "2026-10-17T00:00:00Z", "sb", "claude-b"),
-					acctReg(t, "2026-10-17T00:00:00Z", "sa", "claude"),
-					acctReg(t, "2026-10-17T00:00:00Z", "sx", "work"),
-					acctReg(t, "2026-10-17T00:00:00Z", "sy", "Not An Account"),
-				}
-			},
-			files: func() []acctFile {
-				return []acctFile{
-					{"sb.jsonl", []obj{acctMsg("m_main", "sb", "2026-10-17T01:00:00Z")}, 0},
-					{"sb/subagents/agent-1.jsonl", []obj{acctMessage("m_sub", "sb", "2026-10-17T01:05:00Z", 10, true)}, 0},
-					{"sa.jsonl", []obj{acctMsg("m_a", "sa", "2026-10-17T01:00:00Z")}, 0},
-					{"sx.jsonl", []obj{acctMsg("m_x", "sx", "2026-10-17T01:00:00Z")}, 0},
-					{"sy.jsonl", []obj{acctMsg("m_y", "sy", "2026-10-17T01:00:00Z")}, 0},
-				}
-			},
-			want: map[string]string{"m_main": "claude-b", "m_sub": "claude-b", "m_a": "claude", "m_x": "work", "m_y": "claude-a"},
-			check: func(t *testing.T, ctx *Context) {
-				rows := mustQuery(t, ctx, "SELECT cost FROM events WHERE ukey='m_main'")
-				if len(rows) != 1 || rows[0].IsNull("cost") {
-					t.Errorf("m_main cost 为空: %v", rows)
-				}
-			},
-		},
-		{
-			name: "resume_switch_splits_session_by_time",
-			regs: func(t *testing.T) []obj {
-				return []obj{
-					acctReg(t, "2026-10-17T00:00:00Z", "s", "claude"),
-					acctReg(t, "2026-10-17T02:00:00Z", "s", "claude-b"),
-				}
-			},
-			files: func() []acctFile {
-				return []acctFile{{"s.jsonl", []obj{
-					acctMsg("m_early", "s", "2026-10-17T01:00:00Z"),
-					acctMsg("m_late", "s", "2026-10-17T03:00:00Z"),
-				}, 0}}
-			},
-			want: map[string]string{"m_early": "claude", "m_late": "claude-b"},
-		},
-		{
-			name: "registration_at_message_time_applies",
-			regs: func(t *testing.T) []obj { return []obj{acctReg(t, "2026-10-17T01:00:00Z", "s", "claude-b")} },
-			files: func() []acctFile {
-				return []acctFile{{"s.jsonl", []obj{acctMsg("m", "s", "2026-10-17T01:00:00Z")}, 0}}
-			},
-			want: map[string]string{"m": "claude-b"},
-		},
-		{
-			name:               "resume_copy_scanned_before_original_keeps_original_account",
-			copyBeforeOriginal: true,
-			files: func() []acctFile {
-				return []acctFile{
-					{"new.jsonl", []obj{
-						acctMessage("m_old", "new", "2026-10-17T01:00:00Z", 20, false),
-						acctMsg("m_new", "new", "2026-10-17T06:00:00Z"),
-					}, 0},
-					{"old.jsonl", []obj{acctMsg("m_old", "old", "2026-10-17T01:00:00Z")}, 0},
-				}
-			},
-			want: map[string]string{"m_new": "claude", "m_old": "claude-b"},
-			check: func(t *testing.T, ctx *Context) {
-				if got := count(t, ctx, "events", "ukey='m_old'"); got != 1 {
-					t.Errorf("m_old 行数 = %d, want 1", got)
-				}
-				if got := acctOutputTokens(t, ctx, "m_old"); got != 20 {
-					t.Errorf("m_old output_tokens = %d, want 20", got)
-				}
-			},
-		},
-		{
-			name:               "copy_without_original_goes_to_claude",
-			copyBeforeOriginal: true,
-			want:               map[string]string{"m_copy": "claude-a"},
-		},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			ctx := newTestContext(t)
-			acctArrange(t, ctx, c.regs, c.files, c.copyBeforeOriginal)
-			mustSync(t, ctx, "claude")
-			if got := acctSources(t, ctx); !reflect.DeepEqual(got, c.want) {
-				t.Errorf("归属 = %v, want %v", got, c.want)
-			}
-			if c.check != nil {
-				c.check(t, ctx)
-			}
-		})
-	}
-}
-
-func acctArrange(t *testing.T, ctx *Context, regs func(t *testing.T) []obj, filesOf func() []acctFile, copyBeforeOriginal bool) {
-	var files []acctFile
-	if filesOf != nil {
-		files = filesOf()
-	}
-	if copyBeforeOriginal {
-		var copy, original []obj
-		for _, f := range files {
-			switch f.name {
-			case "new.jsonl":
-				copy = f.records
-			case "old.jsonl":
-				original = f.records
-			}
-		}
-		acctCopyBeforeOriginal(t, ctx, copy, original)
-	} else {
-		if regs != nil {
-			acctRegister(t, ctx, regs(t)...)
-		}
-		acctWriteFiles(t, ctx, files)
-	}
-}
-
-func TestResumeCopiedMessagesAreNotDoubleCounted(t *testing.T) {
+func TestClaudeSyncStopsScanningProjectsDir(t *testing.T) {
 	ctx := newTestContext(t)
-	acctRegister(t, ctx, acctResumeRegs(t)...)
-	acctWriteFiles(t, ctx, []acctFile{{"old.jsonl", []obj{acctMsg("m_old", "old", "2026-10-17T01:00:00Z")}, 0}})
-	mustSync(t, ctx, "claude")
-	acctWriteFiles(t, ctx, []acctFile{{"new.jsonl", []obj{
-		acctMessage("m_old", "new", "2026-10-17T01:00:00Z", 20, false),
-		acctMsg("m_new", "new", "2026-10-17T06:00:00Z"),
-	}, 0}})
-	mustSync(t, ctx, "claude")
-	if got, want := acctSources(t, ctx), map[string]string{"m_new": "claude", "m_old": "claude-b"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("归属 = %v, want %v", got, want)
+	writeJSONL(t, filepath.Join(ctx.Args.ClaudeHome, "projects", "proj", "s.jsonl"),
+		claudeMessage("m_ignored", 10, "2026-10-17T01:00:00Z", "claude-opus-5"))
+
+	stats, err := primary.Sync(ctx)
+	if err != nil {
+		t.Fatalf("primary.Sync: %v", err)
 	}
-	if got := count(t, ctx, "events", "ukey='m_old'"); got != 1 {
-		t.Errorf("m_old 行数 = %d, want 1", got)
+	if stats.FilesScanned != 0 || stats.FilesRead != 0 || stats.EventsAdded != 0 {
+		t.Fatalf("claude Sync 应停止扫描 ~/.claude/projects，实际 %+v", stats)
 	}
-	if got := acctOutputTokens(t, ctx, "m_old"); got != 20 {
-		t.Errorf("m_old output_tokens = %d, want 20", got)
+	if len(ctx.Warnings) != 0 {
+		t.Fatalf("claude Sync 不应产生警告，实际 %q", ctx.Warnings)
+	}
+	if got := count(t, ctx, "events", ""); got != 0 {
+		t.Fatalf("不应入库 Claude 项目日志，实际 %d 行", got)
 	}
 }
 
 func TestClaudeBReadingsFromOwnFile(t *testing.T) {
 	ctx := newTestContext(t)
-	line := obj{"ts": 1790000100, "window": "seven_day", "used_percentage": 12.0, "resets_at": 1790442000}
-	writeJSONL(t, ctx.Args.rateLimitLog("claude-b"), line)
-	writeJSONL(t, ctx.Args.rateLimitLog("claude"), with(line, obj{"used_percentage": 40.0}))
-	for _, name := range []string{"claude-b", "claude"} {
+	line := `{"ts": 1790000100, "window": "seven_day", "used_percentage": 22.0, "resets_at": 1790442000}` + "\n"
+	writeFile(t, ctx.Args.rateLimitLog("claude"), line)
+	writeFile(t, ctx.Args.rateLimitLog("claude-b"), strings.Replace(line, "22.0", "44.0", 1))
+	for _, name := range []string{"claude", "claude-b"} {
 		if err := accountSource(name).CollectReadings(ctx); err != nil {
 			t.Fatal(err)
 		}
@@ -322,10 +53,8 @@ func TestClaudeBReadingsFromOwnFile(t *testing.T) {
 		where string
 		want  int64
 	}{
-		{"source='claude-b' AND used_percent=12", 1},
-		{"source='claude-b'", 1},
-		{"source='claude' AND used_percent=40", 1},
-		{"source='claude'", 1},
+		{"source='claude' AND used_percent=22", 1},
+		{"source='claude-b' AND used_percent=44", 1},
 	} {
 		if got := count(t, ctx, "readings", c.where); got != c.want {
 			t.Errorf("readings %s = %d, want %d", c.where, got, c.want)
@@ -359,42 +88,6 @@ func TestClaudeBDoesNotFetchPrices(t *testing.T) {
 	}
 	if state.LastAlignedAt == nil {
 		t.Error("LastAlignedAt 为空")
-	}
-}
-
-func TestClaudeBSyncReusesClaudeScan(t *testing.T) {
-	ctx := newTestContext(t)
-	acctRegister(t, ctx, acctReg(t, "2026-10-17T00:00:00Z", "s", "claude-b"))
-	acctWriteFiles(t, ctx, []acctFile{{"s.jsonl", []obj{acctMsg("m", "s", "2026-10-17T01:00:00Z")}, 0}})
-	claude := primary
-	before := claude.scans
-	first := mustSync(t, ctx, "claude-b")
-	if claude.scans-before != 1 || first.EventsAdded != 1 {
-		t.Errorf("扫描 %d 次、EventsAdded=%d, want 1 与 1", claude.scans-before, first.EventsAdded)
-	}
-	mustSync(t, ctx, "claude")
-	before = claude.scans
-	if got := mustSync(t, ctx, "claude-b").EventsAdded; got != 0 {
-		t.Errorf("再次 claude-b EventsAdded = %d, want 0", got)
-	}
-	if claude.scans != before {
-		t.Errorf("claude-b 又扫了 %d 次, want 0", claude.scans-before)
-	}
-}
-
-func TestIngestLineWithoutSyncDoesNotSwallow(t *testing.T) {
-	ctx := newTestContext(t)
-	line, err := json.Marshal(acctMsg("m", "s", "2026-10-17T01:00:00Z"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	src := primary
-	n, err := src.ingestLine(ctx, filepath.Join(t.TempDir(), "s.jsonl"), "s.jsonl", line, &fileState{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if n != 1 {
-		t.Errorf("ingestLine = %d, want 1", n)
 	}
 }
 
@@ -447,57 +140,19 @@ func TestMainUsesSharedPriceTableForClaudeB(t *testing.T) {
 	}
 }
 
-func TestDeferredCopySurvivesFailureDuringFinish(t *testing.T) {
-	ctx := newTestContext(t)
-	acctCopyBeforeOriginal(t, ctx, nil, nil)
-	testHookAddEvent = func(ev *Event) error {
-		if ev.Ukey == "m_copy" {
-			return errors.New("database is locked")
-		}
-		return nil
-	}
-	t.Cleanup(func() { testHookAddEvent = nil })
-	if _, err := primary.Sync(ctx); err == nil || !strings.Contains(err.Error(), "database is locked") {
-		t.Fatalf("Sync err = %v, want database is locked", err)
-	}
-	testHookAddEvent = nil
-	mustSync(t, ctx, "claude")
-	if got, want := acctSources(t, ctx), map[string]string{"m_copy": "claude-a"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("归属 = %v, want %v", got, want)
-	}
-}
-
 func TestReportListsDiscoveredAccounts(t *testing.T) {
 	ctx := newTestContext(t)
-	writeJSONL(t, ctx.Args.rateLimitLog("work"), obj{"ts": 1790000100, "window": "seven_day", "used_percentage": 5.0, "resets_at": 1790442000})
-	writeJSONL(t, ctx.Args.rateLimitLogFor("agy", "agy-a"), obj{"ts": 1790000100, "tool": "agy", "account": "agy-a", "limit_id": "gemini", "window_minutes": 10080, "used_percentage": 12.5, "step": 0, "resets_at": 1790442000})
-	syncAddEvent(t, ctx, "claude-b", "m_b", 7200)
-	syncAddEvent(t, ctx, "codex", "m_claude_named_codex", 7200)
+	writeFile(t, ctx.Args.rateLimitLog("claude-b"), "")
+	writeFile(t, ctx.Args.rateLimitLog("not-a-name!"), "")
+	writeFile(t, ctx.Args.rateLimitLogFor("agy", "work"), "")
+	syncAddEvent(t, ctx, "claude-c", "m_c", 7200)
 	syncAddEvent(t, ctx, targetSource, "m_target", 7200)
 	mustAddEvent(t, ctx, accountSource("codex:codex-a"), testEvent("m_codex", now()-7200, "f", "gpt-5.4", "codex", 10))
-	out := cliRun(t, ctx, "history", "--offline")
-	if got := strings.Join(slices.Sorted(maps.Keys(cliSources(t, out))), ","); got != "agy:agy-a,claude-b,codex,codex:codex-a,work" {
-		t.Errorf("来源 = %s，want agy:agy-a,claude-b,codex,codex:codex-a,work", got)
+	resetSources()
+	if err := discoverAccounts(ctx); err != nil {
+		t.Fatal(err)
 	}
-}
-
-func TestClaudeLoadAccountLineFiltersByTool(t *testing.T) {
-	rows := map[string][]accountRow{}
-	lines := []string{
-		`{"ts":1795299999.0,"session_id":"s0","account":"claude"}`,
-		`{"ts":1795300000.5,"tool":"claude","session_id":"s1","account":"claude-b","source":"startup"}`,
-		`{"ts":1795300001.5,"tool":"claude","session_id":"s1","account":"gateway","target":true,"source":"resume"}`,
-		`{"ts":1795300002.0,"tool":"codex","session_id":"s1","account":"codex"}`,
-	}
-	for _, line := range lines {
-		if err := primary.loadAccountLine([]byte(line), rows); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if r := rows[jsonText("s0")]; len(r) != 1 || r[0].account != "claude" {
-		t.Errorf("历史无 tool 行读出 = %+v，期望 claude", r)
-	}
-	if r := rows[jsonText("s1")]; len(r) != 2 || r[0].account != "claude-b" || r[1].account != targetSource {
-		t.Errorf("读出 = %+v，期望 claude-b 再 %s（忽略 codex 行）", r, targetSource)
+	if got, want := sourceNames(), []string{"agy:work", "claude-b", "claude-c", "codex:codex-a"}; !slices.Equal(got, want) {
+		t.Errorf("发现的账号 = %v, want %v", got, want)
 	}
 }

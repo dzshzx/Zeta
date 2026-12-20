@@ -100,11 +100,8 @@ type Context struct {
 	priceAttempts map[string]bool
 	localSynced   bool
 	// 各工具本轮会话日志扫描结果缓存（按工具只扫一次，多账号复用）
-	toolSync        map[string]*toolSyncStats
-	sessionAccounts map[string][]accountRow
-	claudeAdded     map[string]int
-	claudeDeferred  []*Event
-	attrib          map[string]*toolAttribution
+	toolSync map[string]*toolSyncStats
+	attrib   map[string]*toolAttribution
 	// 单次双向同步握手期间的本机账号映射缓存，导入远端新行或握手结束时失效
 	syncAccounts       []syncAccount
 	syncAccountsCache  bool
@@ -131,7 +128,6 @@ func newContext(db *DB, args *Args) (*Context, error) {
 		books:         map[string]*PriceBook{},
 		priceAttempts: map[string]bool{},
 		toolSync:      map[string]*toolSyncStats{},
-		claudeAdded:   map[string]int{},
 		attrib:        map[string]*toolAttribution{},
 	}, nil
 }

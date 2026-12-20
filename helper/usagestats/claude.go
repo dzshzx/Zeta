@@ -1,14 +1,10 @@
-// Claude Code 来源与多工具来源注册发现：各账号共用会话日志，按统一账号归属日志分到各账号。
+// Claude Code 历史只读来源与多工具来源注册发现：
+// 已停止新增 ~/.claude/projects 扫描入库，保留历史 claude-* 行只读查询、静态价格解析与多工具共享符号。
 package usagestats
 
 import (
-	"bytes"
-	"fmt"
-	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -18,7 +14,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
-// primaryAccount 是 Claude 主号：会话没有登记时归它，会话日志由它扫描、价格表由它抓取，其余 Claude 账号共用。
+// primaryAccount 是 Claude 主号：历史账号价格表与共享默认名。
 const primaryAccount = reading.PrimaryAccount
 
 // targetSource 收非账号目标（中转/API Key）的会话，不登记在 sources 里，报表与额度估算看不到，也不同步给对端；
@@ -135,8 +131,6 @@ UNION SELECT DISTINCT source FROM readings`)
 
 type claudeSource struct {
 	baseSource
-	// 会话日志实际扫描的次数（只在主号上累计：别的账号复用主号的扫描结果，不另扫）
-	scans int
 }
 
 func newClaudeSource() *claudeSource {
@@ -154,11 +148,9 @@ func newClaudeSource() *claudeSource {
 }
 
 var (
-	modelBracketRe = regexp.MustCompile(`\[.*$`)
-	retiredLinkRe  = regexp.MustCompile(`\s*\(\[.*$`)
+	retiredLinkRe = regexp.MustCompile(`\s*\(\[.*$`)
 	// 按提示长度分档的模型在价格表里占两行，名字后带「(for prompts up to 100,000 tokens)」或「(… over …)」
 	promptLengthRe  = regexp.MustCompile(`(?i)^(.+?)\s*\(for prompts (up to|over) ([\d,]+) tokens\)$`)
-	claudeMarkers   = [][]byte{[]byte(`"usage"`), []byte(`"assistant"`)}
 	fastModeHeaders = []string{"model", "input", "output"}
 )
 
@@ -310,44 +302,13 @@ func fastRows(rows map[[2]string]PriceRow, order *[][2]string, fast []fastPrice)
 	}
 }
 
-// Sync：主号扫描一遍会话日志，按会话账号登记分到各账号；别的账号复用本轮的扫描结果。
+// Sync：Claude Code 已停止新增 ~/.claude/projects 扫描入库，保留空实现以兼容历史账号只读查询。
 func (s *claudeSource) Sync(ctx *Context) (SyncStats, error) {
 	if s != primary {
 		return sessionStats(ctx, s)
 	}
-	s.scans++
-	root := filepath.Join(ctx.Args.ClaudeHome, "projects")
-	if !isDir(root) {
-		ctx.warn(fmt.Sprintf("claude: 找不到目录 %s", root))
-		ctx.toolSync[acctlog.ToolClaude] = &toolSyncStats{added: map[string]int{}}
-		return SyncStats{}, nil
-	}
-	paths := globRecursive(root, "*.jsonl")
-	mtimes := make(map[string]int64, len(paths))
-	for _, p := range paths {
-		if info, err := os.Stat(p); err == nil {
-			mtimes[p] = info.ModTime().UnixNano()
-		}
-	}
-	sort.SliceStable(paths, func(i, j int) bool { return mtimes[paths[i]] < mtimes[paths[j]] })
-	accounts, err := s.loadSessionAccounts(ctx)
-	if err != nil {
-		return SyncStats{}, err
-	}
-	ctx.sessionAccounts = accounts
-	ctx.claudeAdded = map[string]int{}
-	ctx.claudeDeferred = nil
-	nameOf := func(p string) string {
-		rel, _ := filepath.Rel(root, p)
-		return rel
-	}
-	stats, err := ctx.SyncFiles(s, paths, nameOf, s.ingest, s.settleDeferred)
-	if err != nil {
-		return stats, err
-	}
-	ctx.toolSync[acctlog.ToolClaude] = &toolSyncStats{SyncStats: stats, added: ctx.claudeAdded}
-	stats.EventsAdded = sumAdded(ctx.claudeAdded)
-	return stats, nil
+	ctx.toolSync[acctlog.ToolClaude] = &toolSyncStats{added: map[string]int{}}
+	return SyncStats{}, nil
 }
 
 func sumAdded(m map[string]int) int {
@@ -369,312 +330,6 @@ func sessionStats(ctx *Context, src Source) (SyncStats, error) {
 	stats := cached.SyncStats
 	stats.EventsAdded = cached.added[src.Name()]
 	return stats, nil
-}
-
-// loadSessionAccounts：读取 session-accounts.jsonl 中的 Claude 会话登记（兼容旧无 tool 行）；按会话分组、按时间排序。
-func (s *claudeSource) loadSessionAccounts(ctx *Context) (map[string][]accountRow, error) {
-	out := map[string][]accountRow{}
-	path := ctx.Args.sessionAccountLog()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return out, nil
-	}
-	bad := 0
-	for _, line := range bytes.Split(data, []byte{'\n'}) {
-		if len(bytes.TrimSpace(line)) == 0 {
-			continue
-		}
-		if err := s.loadAccountLine(line, out); err != nil {
-			if !isLineError(err) {
-				return nil, err
-			}
-			bad++
-		}
-	}
-	if bad > 0 {
-		ctx.warn(fmt.Sprintf("claude: 会话账号登记 %s 有 %d 行无法解析，已跳过", path, bad))
-	}
-	for _, rows := range out {
-		sortAccountRows(rows)
-	}
-	return out, nil
-}
-
-func (s *claudeSource) loadAccountLine(line []byte, out map[string][]accountRow) error {
-	rec, err := decodeObject(line)
-	if err != nil {
-		return err
-	}
-	if rawTool, ok := rec["tool"]; ok && rawTool != nil {
-		tool, isStr := rawTool.(string)
-		if !isStr {
-			return wrongType("tool", "字符串", rawTool)
-		}
-		if tool != "" && tool != acctlog.ToolClaude {
-			return nil
-		}
-	}
-	raw, ok := rec["account"]
-	if !ok {
-		return lineErr("缺少字段 account")
-	}
-	name, isStr := raw.(string)
-	if !isStr || !account.Valid(name) {
-		return nil
-	}
-	if rec["target"] == true {
-		name = targetSource
-	}
-	sessionID, ok := rec["session_id"]
-	if !ok {
-		return lineErr("缺少字段 session_id")
-	}
-	ts, err := requireNum(rec, "ts")
-	if err != nil {
-		return err
-	}
-	key := jsonText(sessionID)
-	out[key] = append(out[key], accountRow{
-		ts:        ts,
-		account:   name,
-		accountID: strOr(rec, "account_id"),
-		target:    name == targetSource,
-	})
-	return nil
-}
-
-// accountOf：该会话在 ts 及之前的最后一条登记；会话没有登记（含登记开始前的会话）按默认首号（或已归档历史名）归属。
-// 会话有登记但都晚于 ts 时返回 nil：这条只可能是 resume 从别的会话复制来的旧消息。
-func accountOf(ctx *Context, sessionID string, ts float64) (*accountRow, bool) {
-	rows := ctx.sessionAccounts[sessionID]
-	i := sort.Search(len(rows), func(i int) bool { return rows[i].ts > ts })
-	if i > 0 {
-		row := rows[i-1]
-		return &row, true
-	}
-	if len(rows) > 0 {
-		return nil, false
-	}
-	return &accountRow{account: ctx.defaultAccountFor(acctlog.ToolClaude, ts)}, true
-}
-
-func (s *claudeSource) settleDeferred(ctx *Context) error {
-	for _, ev := range ctx.claudeDeferred {
-		account, err := recordedAccount(ctx, ev.Ukey)
-		if err != nil {
-			return err
-		}
-		name := ctx.defaultAccountFor(acctlog.ToolClaude, ev.Ts)
-		if account != nil {
-			name = *account
-		}
-		added, err := ctx.AddEvent(accountSource(name), ev)
-		if err != nil {
-			return err
-		}
-		if added {
-			ctx.claudeAdded[name]++
-		}
-	}
-	ctx.claudeDeferred = nil
-	return nil
-}
-
-func recordedAccount(ctx *Context, ukey string) (*string, error) {
-	v, err := ctx.DB.Scalar("SELECT source FROM events WHERE ukey=?", ukey)
-	if err != nil || v == nil {
-		return nil, err
-	}
-	if name := jsonText(v); sources[name] != nil || isTargetSource(name) {
-		return &name, nil
-	}
-	return nil, nil
-}
-
-func (s *claudeSource) ingest(ctx *Context, path, name string, offset int64, state *fileState) (int64, int, error) {
-	return readJSONL(ctx, s.name, path, offset, func(line []byte) (int, error) {
-		return s.ingestLine(ctx, path, name, line, state)
-	})
-}
-
-func (s *claudeSource) ingestLine(ctx *Context, path, name string, line []byte, state *fileState) (int, error) {
-	if !bytes.Contains(line, claudeMarkers[0]) || !bytes.Contains(line, claudeMarkers[1]) {
-		return 0, nil
-	}
-	rec, err := decodeObject(line)
-	if err != nil {
-		return 0, err
-	}
-	msg, err := objOrEmpty(rec, "message")
-	if err != nil {
-		return 0, err
-	}
-	model, isStr := msg["model"].(string)
-	if truthy(msg["model"]) && !isStr {
-		return 0, wrongType("model", "字符串", msg["model"])
-	}
-	// <synthetic> 是客户端自己生成的占位消息，没有真实请求
-	if strOr(rec, "type") != "assistant" || !truthy(msg["usage"]) || !truthy(msg["id"]) || model == "" || strings.HasPrefix(model, "<") {
-		return 0, nil
-	}
-	usageMap, err := objOrEmpty(msg, "usage")
-	if err != nil {
-		return 0, err
-	}
-	msgID, ok := msg["id"].(string)
-	if !ok {
-		return 0, wrongType("id", "字符串", msg["id"])
-	}
-	read, write1h, write5m, err := claudeCacheTokens(usageMap)
-	if err != nil {
-		return 0, err
-	}
-	details, err := objOrEmpty(usageMap, "output_tokens_details")
-	if err != nil {
-		return 0, err
-	}
-	raw, err := requireStr(rec, "timestamp")
-	if err != nil {
-		return 0, err
-	}
-	ts, err := parseTs(raw)
-	if err != nil {
-		return 0, err
-	}
-	sidechain := truthy(rec["isSidechain"])
-	if sidechain && state.Agent == nil {
-		state.Agent = strp(subagentType(path))
-	}
-	input, err := numOrZero(usageMap, "input_tokens")
-	if err != nil {
-		return 0, err
-	}
-	output, err := numOrZero(usageMap, "output_tokens")
-	if err != nil {
-		return 0, err
-	}
-	thinking, err := numOrZero(details, "thinking_tokens")
-	if err != nil {
-		return 0, err
-	}
-	effort, err := strField(rec, "effort")
-	if err != nil {
-		return 0, err
-	}
-	tier := "standard"
-	if strOr(usageMap, "speed") == "fast" {
-		tier = "fast"
-	}
-	agent := strp(mainAgent)
-	if sidechain {
-		agent = state.Agent
-	}
-	cleanModel := modelBracketRe.ReplaceAllString(model, "")
-	book, err := ctx.bookForTool(acctlog.ToolClaude)
-	if err != nil {
-		return 0, err
-	}
-	pool := usage.PoolOfNormalized(acctlog.ToolClaude, book.normalizedModel(acctlog.ToolClaude, cleanModel), tier)
-	ev := &Event{
-		Tool: acctlog.ToolClaude,
-		// 同一条消息按内容块拆成多行，子代理文件里也会再出现，按消息 id 只计一次
-		Ukey:               msgID,
-		Ts:                 ts,
-		File:               name,
-		Model:              strp(cleanModel),
-		Tier:               tier,
-		FreshInputTokens:   int64(input),
-		CachedInputTokens:  read,
-		CacheWrite5mTokens: write5m,
-		CacheWrite1hTokens: write1h,
-		OutputTokens:       int64(output),
-		ReasoningTokens:    int64(thinking),
-		LimitID:            strp(pool.LimitID),
-		Agent:              agent,
-		Effort:             effort,
-	}
-	return addClaudeEvent(ctx, rec, msgID, ts, ev)
-}
-
-// claudeCacheTokens 从 usage 取缓存读取、1 小时缓存写入与 5 分钟缓存写入的 token，小数向零截断。
-// cache_creation 没有 5 分钟分项时，5 分钟写入取 cache_creation_input_tokens 减去 1 小时部分，不低于 0。
-func claudeCacheTokens(usageMap map[string]any) (read, write1h, write5m int64, err error) {
-	readN, err := numOrZero(usageMap, "cache_read_input_tokens")
-	if err != nil {
-		return 0, 0, 0, err
-	}
-	written, err := numOrZero(usageMap, "cache_creation_input_tokens")
-	if err != nil {
-		return 0, 0, 0, err
-	}
-	split, err := objOrEmpty(usageMap, "cache_creation")
-	if err != nil {
-		return 0, 0, 0, err
-	}
-	write1hN, err := numOrZero(split, "ephemeral_1h_input_tokens")
-	if err != nil {
-		return 0, 0, 0, err
-	}
-	write5mN, has5m, err := numField(split, "ephemeral_5m_input_tokens")
-	if err != nil {
-		return 0, 0, 0, err
-	}
-	read, write1h, write5m = int64(readN), int64(write1hN), int64(write5mN)
-	if !has5m {
-		write5m = max(int64(written)-write1h, 0)
-	}
-	return read, write1h, write5m, nil
-}
-
-// addClaudeEvent 把一条请求记到所属账号的来源下，返回新增的请求数。
-// 同一消息已记在某账号下时沿用该账号，否则按会话登记定归属；
-// 定不了（resume 复制来的旧消息）的放进 ctx.claudeDeferred，由 settleDeferred 在本轮扫完后再定。
-func addClaudeEvent(ctx *Context, rec map[string]any, msgID string, ts float64, ev *Event) (int, error) {
-	acctName, err := recordedAccount(ctx, msgID)
-	if err != nil {
-		return 0, err
-	}
-	if acctName == nil {
-		var sessionID string
-		if v, ok := rec["sessionId"]; ok && v != nil {
-			sessionID = jsonText(v)
-		}
-		row, ok := accountOf(ctx, sessionID, ts)
-		if !ok {
-			ctx.claudeDeferred = append(ctx.claudeDeferred, ev)
-			return 0, nil
-		}
-		acctName = strp(row.account)
-		ev.AccountID = row.accountID
-	}
-	added, err := ctx.AddEvent(accountSource(*acctName), ev)
-	if err != nil {
-		return 0, err
-	}
-	if added {
-		ctx.claudeAdded[*acctName]++
-		return 1, nil
-	}
-	return 0, nil
-}
-
-// subagentType：子代理日志 agent-<id>.jsonl 旁边的 agent-<id>.meta.json 记着 agentType。
-// 元数据读不到、不是 JSON、顶层不是对象或没有 agentType 时，都按没有元数据记作 subagent，请求照常计入。
-func subagentType(path string) string {
-	stem := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
-	data, err := os.ReadFile(filepath.Join(filepath.Dir(path), stem+".meta.json"))
-	if err != nil {
-		return "subagent"
-	}
-	v, err := decodeJSON(data)
-	if err != nil {
-		return "subagent"
-	}
-	meta, _ := v.(map[string]any)
-	if truthy(meta["agentType"]) {
-		return jsonText(meta["agentType"])
-	}
-	return "subagent"
 }
 
 // CollectReadings 读取本账号的 rate-limits*.jsonl 并增量入库。

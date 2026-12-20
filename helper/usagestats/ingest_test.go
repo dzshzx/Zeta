@@ -3,41 +3,9 @@ package usagestats
 import (
 	"encoding/json"
 	"os"
-	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 )
-
-func ingestClaudeMessage(msgID string, out int64) obj {
-	return claudeMessage(msgID, out, "2026-09-02T00:00:00Z", "claude-opus-5")
-}
-
-func TestClaudeCountsEachMessageOnce(t *testing.T) {
-	ctx := newTestContext(t)
-	projects := filepath.Join(ctx.Args.ClaudeHome, "projects")
-	writeJSONL(t, filepath.Join(projects, "proj", "session.jsonl"),
-		ingestClaudeMessage("msg_1", 40),
-		ingestClaudeMessage("msg_1", 90),
-		claudeMessage("msg_2", 10, "2026-09-02T00:00:00Z", "<synthetic>"),
-		obj{"type": "user", "message": obj{"role": "user"}},
-	)
-	writeJSONL(t, filepath.Join(projects, "proj", "session", "subagents", "agent-1.jsonl"), ingestClaudeMessage("msg_1", 90))
-	mustSync(t, ctx, "claude")
-	rows := mustQuery(t, ctx, "SELECT * FROM events WHERE source='claude-a'")
-	if len(rows) != 1 {
-		t.Fatalf("claude 请求 %d 行, want 1", len(rows))
-	}
-	row := rows[0]
-	got := [5]int64{row.Int("fresh_input_tokens"), row.Int("cached_input_tokens"), row.Int("cache_write_5m_tokens"),
-		row.Int("cache_write_1h_tokens"), row.Int("output_tokens")}
-	if want := [5]int64{2, 1000, 100, 200, 90}; got != want {
-		t.Errorf("token 计数 = %v, want %v", got, want)
-	}
-	if row.IsNull("cost") || row.Str("limit_id") != "seven_day" {
-		t.Errorf("cost=%v limit_id=%v, want 非空与 seven_day", row["cost"], row["limit_id"])
-	}
-}
 
 func TestEventStaysWithItsAccount(t *testing.T) {
 	ctx := newTestContext(t)
@@ -50,23 +18,6 @@ func TestEventStaysWithItsAccount(t *testing.T) {
 	rows := mustQuery(t, ctx, "SELECT source, output_tokens FROM events")
 	if len(rows) != 1 || rows[0].Str("source") != "claude" || rows[0].Int("output_tokens") != 10 {
 		t.Errorf("库里 = %v", rows)
-	}
-}
-
-func TestClaudeCacheWrite5mDefaultsToTotalMinus1h(t *testing.T) {
-	ctx := newTestContext(t)
-	msg := ingestClaudeMessage("msg_1", 10)
-	msg["message"].(obj)["usage"].(obj)["cache_creation"] = obj{"ephemeral_1h_input_tokens": 200}
-	writeJSONL(t, filepath.Join(ctx.Args.ClaudeHome, "projects", "proj", "session.jsonl"), msg)
-	mustSync(t, ctx, "claude")
-	rows := mustQuery(t, ctx, "SELECT * FROM events WHERE source='claude-a'")
-	if len(rows) != 1 {
-		t.Fatalf("claude 请求 %d 行, want 1", len(rows))
-	}
-	row := rows[0]
-	got := [3]int64{row.Int("fresh_input_tokens"), row.Int("cache_write_5m_tokens"), row.Int("cache_write_1h_tokens")}
-	if want := [3]int64{2, 100, 200}; got != want {
-		t.Errorf("fresh_input、5m、1h = %v, want %v", got, want)
 	}
 }
 
@@ -95,103 +46,36 @@ func TestClaudeReadingsFromReadingLog(t *testing.T) {
 
 func TestBadLinesAreSkippedWithLocationAndProgressKept(t *testing.T) {
 	ctx := newTestContext(t)
-	claudeLog := writeJSONL(t, filepath.Join(ctx.Args.ClaudeHome, "projects", "proj", "s.jsonl"),
-		ingestClaudeMessage("msg_ok1", 10),
-		without(ingestClaudeMessage("msg_bad", 10), "timestamp"),
-		with(ingestClaudeMessage("msg_odd", 10), obj{"message": []any{"usage"}}),
-		ingestClaudeMessage("msg_ok2", 10),
-	)
-	writeFile(t, ctx.Args.rateLimitLog("claude"),
+	logPath := ctx.Args.rateLimitLogFor("agy", "agy-a")
+	writeFile(t, logPath,
 		`{"ts": 1790000100, "used_percentage": 31.0}`+"\n"+
-			`{"ts": 1790000200, "used_percentage": 32.0, "resets_at": 1790442000}`+"\n")
-	syncAll := func() {
-		t.Helper()
-		mustSync(t, ctx, "claude")
-		if err := primary.CollectReadings(ctx); err != nil {
-			t.Fatal(err)
-		}
+			`not json`+"\n"+
+			`{"ts": 1790000200, "limit_id": "gemini", "window_minutes": 10080, "used_percentage": 32.0, "resets_at": 1790442000}`+"\n")
+	src := toolSource("agy", "agy-a")
+	if err := src.CollectReadings(ctx); err != nil {
+		t.Fatal(err)
 	}
-	syncAll()
 
-	if got := count(t, ctx, "events", "source='claude-a'"); got != 2 {
-		t.Errorf("claude-a events = %d, want 2", got)
+	if got := count(t, ctx, "readings", "source='agy:agy-a'"); got != 1 {
+		t.Errorf("agy readings = %d, want 1", got)
 	}
-	if got := count(t, ctx, "readings", "source='claude'"); got != 1 {
-		t.Errorf("claude readings = %d, want 1", got)
-	}
-	warns := ctx.Warnings
-	if len(warns) != 2 {
-		t.Fatalf("warnings = %q, want 2 条", warns)
-	}
-	if !strings.Contains(warns[0], claudeLog+" 第 2, 3 行") || !strings.Contains(warns[0], "timestamp") {
-		t.Errorf("warns[0] = %q", warns[0])
-	}
-	if !strings.Contains(warns[1], ctx.Args.rateLimitLog("claude")+" 第 1 行") {
-		t.Errorf("warns[1] = %q", warns[1])
+	if len(ctx.Warnings) != 1 || !strings.Contains(ctx.Warnings[0], logPath+" 第 1, 2 行") {
+		t.Fatalf("warnings = %q", ctx.Warnings)
 	}
 	ctx.Warnings = nil
-	syncAll()
+	if err := src.CollectReadings(ctx); err != nil {
+		t.Fatal(err)
+	}
 	if len(ctx.Warnings) != 0 {
 		t.Errorf("再次同步仍有警告: %q", ctx.Warnings)
 	}
-	if got := count(t, ctx, "events", "source='claude-a'"); got != 2 {
-		t.Errorf("再次同步后 claude-a events = %d, want 2", got)
-	}
-	info, err := os.Stat(claudeLog)
+	info, err := os.Stat(logPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	offsets := mustQuery(t, ctx, "SELECT name, offset FROM files WHERE source='claude' AND name='proj/s.jsonl'")
+	offsets := mustQuery(t, ctx, "SELECT name, offset FROM files WHERE source='agy:agy-a' AND name='@rate-limits'")
 	if len(offsets) != 1 || offsets[0].Int("offset") != info.Size() {
-		t.Errorf("会话日志进度 = %v, want 一行、offset %d", offsets, info.Size())
-	}
-}
-
-type ingestAgentEffort struct{ key, agent, effort string }
-
-func ingestAgentEffortRows(t *testing.T, ctx *Context, query string) []ingestAgentEffort {
-	t.Helper()
-	var out []ingestAgentEffort
-	for _, r := range mustQuery(t, ctx, query) {
-		out = append(out, ingestAgentEffort{r.Str("k"), r.Str("agent"), r.Str("effort")})
-	}
-	return out
-}
-
-func TestClaudeAgentAndEffort(t *testing.T) {
-	ctx := newTestContext(t)
-	projects := filepath.Join(ctx.Args.ClaudeHome, "projects", "proj")
-	writeJSONL(t, filepath.Join(projects, "s.jsonl"), with(ingestClaudeMessage("msg_main", 10), obj{"effort": "xhigh"}))
-	sub := filepath.Join(projects, "s", "subagents", "agent-x.jsonl")
-	writeJSONL(t, sub, with(ingestClaudeMessage("msg_sub", 10), obj{"isSidechain": true, "effort": "high"}))
-	writeFile(t, filepath.Join(filepath.Dir(sub), "agent-x.meta.json"), `{"agentType": "reviewer"}`)
-	mustSync(t, ctx, "claude")
-
-	got := ingestAgentEffortRows(t, ctx, "SELECT ukey k, agent, effort FROM events WHERE source='claude-a' ORDER BY ukey")
-	if want := []ingestAgentEffort{{"msg_main", "main", "xhigh"}, {"msg_sub", "reviewer", "high"}}; !reflect.DeepEqual(got, want) {
-		t.Errorf("got %v, want %v", got, want)
-	}
-}
-
-func TestSubagentMetaThatIsNotAnObjectCountsAsNoMeta(t *testing.T) {
-	for _, meta := range []string{`null`, `[]`, `[{"agentType": "reviewer"}]`, `"reviewer"`, `5`, `true`, `{}`, `not json`} {
-		t.Run(meta, func(t *testing.T) {
-			ctx := newTestContext(t)
-			sub := filepath.Join(ctx.Args.ClaudeHome, "projects", "proj", "s", "subagents", "agent-x.jsonl")
-			writeJSONL(t, sub,
-				with(ingestClaudeMessage("msg_sub_1", 10), obj{"isSidechain": true}),
-				with(ingestClaudeMessage("msg_sub_2", 20), obj{"isSidechain": true}))
-			writeFile(t, filepath.Join(filepath.Dir(sub), "agent-x.meta.json"), meta)
-			mustSync(t, ctx, "claude")
-
-			got := ingestAgentEffortRows(t, ctx, "SELECT ukey k, agent, '' effort FROM events WHERE source='claude-a' ORDER BY ukey")
-			if want := []ingestAgentEffort{{"msg_sub_1", "subagent", ""}, {"msg_sub_2", "subagent", ""}}; !reflect.DeepEqual(got, want) {
-				t.Errorf("got %v, want %v", got, want)
-			}
-			if len(ctx.Warnings) != 0 {
-				t.Errorf("warnings = %q, want 无", ctx.Warnings)
-			}
-		})
+		t.Errorf("读数日志进度 = %v, want offset %d", offsets, info.Size())
 	}
 }
 

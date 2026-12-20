@@ -2,13 +2,13 @@ package claudestore
 
 import (
 	"bytes"
-	"io"
 	"os"
 	"sort"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/sessionstore"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
@@ -18,13 +18,8 @@ type SubagentFound struct {
 	Meta conv.SubagentMeta
 }
 
-// SubagentRead 是一次增量读取子代理记录的结果。
-type SubagentRead struct {
-	Data       []byte
-	NextOffset int64 // 下次从这里接着读
-	Line       int64
-	Full       bool
-}
+// SubagentRead 是一次增量读取子代理记录的结果（类型别名，主定义见 helper/sessionstore）。
+type SubagentRead = sessionstore.SubagentRead
 
 func subagentDirsWithProjects(projectsDir string, sessions, projects []string) []string {
 	root := fsutil.RealPath(projectsDir) + "/"
@@ -268,44 +263,12 @@ func workflowTaskText(text string) string {
 	return strings.Join(lines, "\n")
 }
 
-// ReadJSONLSubagentChunk 从普通 .jsonl 文件按字节偏移增量读取整行块。
+// ReadJSONLSubagentChunk 从普通 .jsonl 文件按字节偏移增量读取整行块（转发至 helper/sessionstore）。
 func ReadJSONLSubagentChunk(path string, offset, line int64, chunk int) (SubagentRead, error) {
-	f, err := fsutil.OpenFile(path)
-	if err != nil {
-		return SubagentRead{}, err
-	}
-	defer f.Close()
-	return ReadSubagentChunk(f, offset, line, chunk)
+	return sessionstore.ReadJSONLSubagentChunk(path, offset, line, chunk)
 }
 
-// ReadSubagentChunk 从 offset（第 line 行）起读最多 chunk 字节，只交出写完了的整行，半行留给下次。
+// ReadSubagentChunk 从 offset（第 line 行）起读最多 chunk 字节（转发至 helper/sessionstore）。
 func ReadSubagentChunk(f *os.File, offset, line int64, chunk int) (SubagentRead, error) {
-	if _, err := f.Seek(offset, io.SeekStart); err != nil {
-		return SubagentRead{}, err
-	}
-	data, err := fsutil.ReadUpTo(f, chunk)
-	if err != nil {
-		return SubagentRead{}, err
-	}
-	r := SubagentRead{NextOffset: offset, Line: line, Full: len(data) == chunk}
-	end := bytes.LastIndexByte(data, '\n') + 1
-	if end > 0 || !r.Full {
-		r.Data, r.NextOffset = data[:end], offset+int64(end)
-		return r, nil
-	}
-	skip := int64(len(data))
-	for {
-		piece, err := fsutil.ReadUpTo(f, chunk)
-		if err != nil {
-			return SubagentRead{}, err
-		}
-		if len(piece) == 0 {
-			return r, nil
-		}
-		if i := bytes.IndexByte(piece, '\n'); i >= 0 {
-			r.NextOffset, r.Line = offset+skip+int64(i)+1, line+1
-			return r, nil
-		}
-		skip += int64(len(piece))
-	}
+	return sessionstore.ReadSubagentChunk(f, offset, line, chunk)
 }

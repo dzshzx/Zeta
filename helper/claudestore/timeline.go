@@ -11,6 +11,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/helper/sessionstore"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
@@ -18,11 +19,8 @@ const maxPatchLines = 2000
 
 var usageKeys = []string{"input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "cache_creation", "speed"}
 
-// ModelSwitch 是终端里的一次 /model：换成了 Name（Claude Code 打出来的显示名）。
-type ModelSwitch struct {
-	At   int
-	Name string
-}
+// ModelSwitch 是一次会话内切换模型的记录（类型别名，主定义见 helper/sessionstore）。
+type ModelSwitch = sessionstore.ModelSwitch
 
 // Timeline 是 Claude Code 会话记录按主线（剪切后）读出的强类型事件及元数据。
 type Timeline struct {

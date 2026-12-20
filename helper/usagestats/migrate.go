@@ -19,7 +19,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/accounts/slotstore"
 	"github.com/dzshzx/Zeta/helper/acctlog"
 	"github.com/dzshzx/Zeta/helper/atomicfile"
-	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/filelock"
 	"github.com/dzshzx/Zeta/helper/reading"
 )
 
@@ -170,7 +170,7 @@ func lockUsageDir(dataDir string) (func(), error) {
 	if err := os.MkdirAll(dataDir, 0o755); err != nil {
 		return nil, err
 	}
-	return fsutil.LockFile(filepath.Join(dataDir, "usage.lock"))
+	return filelock.LockFile(filepath.Join(dataDir, "usage.lock"))
 }
 
 // migrationHome 在 DataDir 位于当前用户 HOME 下、或显式经 AGENT_USAGE_DATA_DIR 外置配置时返回 home；

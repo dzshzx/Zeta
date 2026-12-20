@@ -7,6 +7,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/helper/sessionstore"
 )
 
 const space = `[\t-\r \x{85}\pZ]`
@@ -198,8 +199,8 @@ func HasToolResult(content any) bool {
 	return false
 }
 
-// RealModel：model 是真的请求了模型的回答用的模型。斜杠命令的输出没有模型，Claude Code 合成的回答（出错提示等）是 <synthetic>。
-func RealModel(model string) bool { return model != "" && !strings.HasPrefix(model, "<") }
+// RealModel 判断 model 是否为真实请求模型的名称（转发至 helper/sessionstore）。
+func RealModel(model string) bool { return sessionstore.RealModel(model) }
 
 // SpokenText 是一条记录里用户或 Claude 亲口说的话和说话的角色；工具调用、工具结果、系统注入的内容的文字是空串。
 func SpokenText(o fsutil.Obj, lang string) (role, text string) {
@@ -242,30 +243,5 @@ func SpokenText(o fsutil.Obj, lang string) (role, text string) {
 	return "", ""
 }
 
-// BashOutputExport 把 ! 命令的输出行（<bash-stdout>/<bash-stderr>）整理成代码块；不是输出行或没有内容时返回空串。
-func BashOutputExport(text string) string {
-	if !strings.HasPrefix(text, "<bash-stdout>") && !strings.HasPrefix(text, "<bash-stderr>") {
-		return ""
-	}
-	extract := func(tag string) string {
-		_, after, ok := strings.Cut(text, "<"+tag+">")
-		if !ok {
-			return ""
-		}
-		before, _, _ := strings.Cut(after, "</"+tag+">")
-		return strings.TrimSpace(fsutil.AnsiEscape.ReplaceAllString(before, ""))
-	}
-	var parts []string
-	for _, tag := range []string{"bash-stdout", "bash-stderr"} {
-		if s := extract(tag); s != "" {
-			parts = append(parts, s)
-		}
-	}
-	if code := extract("bash-exit-code"); code != "" && code != "0" {
-		parts = append(parts, "exit code "+code)
-	}
-	if len(parts) == 0 {
-		return ""
-	}
-	return "```\n" + strings.Join(parts, "\n") + "\n```"
-}
+// BashOutputExport 把 ! 命令的输出行整理成代码块（转发至 helper/sessionstore）。
+func BashOutputExport(text string) string { return sessionstore.BashOutputExport(text) }

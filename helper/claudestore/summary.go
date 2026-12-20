@@ -9,34 +9,21 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/lastline"
-	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/helper/sessionstore"
 )
 
-// ImagePreview 是只发了图的那条消息在预览里的样子（源语言）。
-var ImagePreview = locales.M("previewImage").String()
+// ImagePreview 是只发了图的那条消息在预览里的样子（转发至 helper/sessionstore）。
+var ImagePreview = sessionstore.ImagePreview
 
-// ReplyMark 是记录前 Size 字节里最后一次回答完的时刻 At（毫秒，没有时是 0）。
-// 会话列表的订阅拿上次读到的这个，文件只是变长了时只往回找到 Size 为止。
-type ReplyMark struct {
-	Size, At int64
-}
+// ReplyMark 是记录前 Size 字节里最后一次回答完的时刻 At（类型别名，主定义见 helper/sessionstore）。
+type ReplyMark = sessionstore.ReplyMark
 
-// Summary 是 Claude Code 会话记录的概要。
-type Summary struct {
-	ID          string
-	File        string
-	Cwd         any
-	Title       string
-	TitleCustom bool
-	Preview     string
-	Updated     int64
-	Created     int64
-	Replied     int64
-}
+// Summary 是会话记录的概要（类型别名，主定义见 helper/sessionstore）。
+type Summary = sessionstore.Summary
 
-// LiteBytes：概要读记录的开头和结尾各最多这么多字节。
-const LiteBytes = 64 * 1024
+// LiteBytes：概要读记录的开头和结尾各最多这么多字节（主定义见 helper/sessionstore）。
+const LiteBytes = sessionstore.LiteBytes
 
 type summaryScan struct {
 	custom, ai, agent string

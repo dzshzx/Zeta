@@ -54,39 +54,6 @@ func wrongType(key, want string, v any) error {
 	return lineErr("字段 %s 应为%s，实际是%s", key, want, jsonKind(v))
 }
 
-func truthy(v any) bool {
-	switch x := v.(type) {
-	case nil:
-		return false
-	case bool:
-		return x
-	case string:
-		return x != ""
-	case json.Number:
-		f, _ := x.Float64()
-		return f != 0
-	case float64:
-		return x != 0
-	case []any:
-		return len(x) > 0
-	case map[string]any:
-		return len(x) > 0
-	}
-	return true
-}
-
-func objOrEmpty(m map[string]any, key string) (map[string]any, error) {
-	v := m[key]
-	if !truthy(v) {
-		return map[string]any{}, nil
-	}
-	o, ok := v.(map[string]any)
-	if !ok {
-		return nil, wrongType(key, "对象", v)
-	}
-	return o, nil
-}
-
 func strField(m map[string]any, key string) (*string, error) {
 	v, ok := m[key]
 	if !ok || v == nil {
@@ -102,18 +69,6 @@ func strField(m map[string]any, key string) (*string, error) {
 func strOr(m map[string]any, key string) string {
 	s, _ := m[key].(string)
 	return s
-}
-
-func requireStr(m map[string]any, key string) (string, error) {
-	v, ok := m[key]
-	if !ok {
-		return "", lineErr("缺少字段 %s", key)
-	}
-	s, ok := v.(string)
-	if !ok {
-		return "", wrongType(key, "字符串", v)
-	}
-	return s, nil
 }
 
 // number 按数取 JSON 值：数字照值（小数、指数写法都行），布尔记 1 与 0；其他类型取不出。
@@ -132,18 +87,6 @@ func number(v any) (float64, bool) {
 		return 0, true
 	}
 	return 0, false
-}
-
-func numOrZero(m map[string]any, key string) (float64, error) {
-	v := m[key]
-	if !truthy(v) {
-		return 0, nil
-	}
-	n, ok := number(v)
-	if !ok {
-		return 0, wrongType(key, "数字", v)
-	}
-	return n, nil
 }
 
 func numField(m map[string]any, key string) (n float64, present bool, err error) {

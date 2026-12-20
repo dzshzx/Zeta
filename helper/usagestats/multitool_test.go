@@ -463,25 +463,28 @@ func TestClaudeMultipliersAndFastExtraUsageIsolation(t *testing.T) {
 	ctx := newTestContext(t)
 	var resets int64 = 1_790_000_000
 	begin := resets - cycWeek
-	ts := isoOf(float64(begin + 3600))
 
-	projects := filepath.Join(ctx.Args.ClaudeHome, "projects", "proj")
-	mkMsg := func(id, model, speed string, in, cached, out int64) obj {
-		return obj{
-			"type": "assistant", "timestamp": ts,
-			"message": obj{
-				"id": id, "model": model,
-				"usage": obj{"input_tokens": in, "cache_read_input_tokens": cached, "output_tokens": out, "speed": speed},
-			},
+	claudeA := accountSource("claude-a")
+	addClaude := func(id, model, tier, limitID string, in, cached, out int64) {
+		ev := &Event{
+			Tool:              acctlog.ToolClaude,
+			Ukey:              id,
+			Ts:                float64(begin + 3600),
+			File:              "proj/s.jsonl",
+			Model:             strp(model),
+			Tier:              tier,
+			FreshInputTokens:  in,
+			CachedInputTokens: cached,
+			OutputTokens:      out,
+			LimitID:           strp(limitID),
+			Agent:             strp(mainAgent),
 		}
+		mustAddEvent(t, ctx, claudeA, ev)
 	}
-	writeJSONL(t, filepath.Join(projects, "s.jsonl"),
-		mkMsg("m_opus55", "claude-opus-5-5", "standard", 1_000_000, 1_000_000, 0),
-		mkMsg("m_sonnet55", "claude-sonnet-5-5", "standard", 1_000_000, 0, 0),
-		mkMsg("m_fable52", "claude-fable-5-2", "standard", 1_000_000, 0, 0),
-		mkMsg("m_fast", "claude-opus-5-5", "fast", 1_000_000, 0, 0),
-	)
-	mustSync(t, ctx, "claude")
+	addClaude("m_opus55", "claude-opus-5-5", "standard", "seven_day", 1_000_000, 1_000_000, 0)
+	addClaude("m_sonnet55", "claude-sonnet-5-5", "standard", "seven_day", 1_000_000, 0, 0)
+	addClaude("m_fable52", "claude-fable-5-2", "standard", "seven_day", 1_000_000, 0, 0)
+	addClaude("m_fast", "claude-opus-5-5", "fast", "extra_usage", 1_000_000, 0, 0)
 
 	costs := map[string]float64{}
 	limits := map[string]string{}
@@ -496,8 +499,6 @@ func TestClaudeMultipliersAndFastExtraUsageIsolation(t *testing.T) {
 	if limits["m_fast"] != "extra_usage" || limits["m_opus55"] != "seven_day" {
 		t.Fatalf("额度池标记不符: %+v", limits)
 	}
-
-	claudeA := accountSource("claude-a")
 	if _, err := ctx.AddReadingFull("claude-a", "claude", "claude-a", "", "seven_day", weekMinutes, float64(begin+7200), 20.0, 0.1, resets, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -528,22 +529,9 @@ func TestQuotaCalibrationSubPoolsThirdPartyAndAgyLegacyLimits(t *testing.T) {
 	begin := resets - cycWeek
 	ts := isoOf(float64(begin + 3600))
 
-	projects := filepath.Join(ctx.Args.ClaudeHome, "projects", "proj")
-	mkMsg := func(id, model string, in int64) obj {
-		return obj{
-			"type": "assistant", "timestamp": ts,
-			"message": obj{
-				"id": id, "model": model,
-				"usage": obj{"input_tokens": in, "cache_read_input_tokens": 0, "output_tokens": 0},
-			},
-		}
-	}
-	writeJSONL(t, filepath.Join(projects, "s.jsonl"),
-		mkMsg("m_opus", "claude-opus-5-5", 1_000_000),
-		mkMsg("m_fable", "claude-fable-5-2", 1_000_000),
-	)
-	mustSync(t, ctx, "claude")
 	claudeA := accountSource("claude-a")
+	mustAddEvent(t, ctx, claudeA, testEvent("m_opus", float64(begin+3600), "proj/s.jsonl", "claude-opus-5-5", "seven_day", 1_000_000))
+	mustAddEvent(t, ctx, claudeA, testEvent("m_fable", float64(begin+3600), "proj/s.jsonl", "claude-fable-5-2", "seven_day", 1_000_000))
 	if _, err := ctx.AddReadingFull("claude-a", "claude", "claude-a", "", "seven_day", weekMinutes, float64(begin+1800), 10.0, 0.1, resets, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -1093,27 +1081,25 @@ func TestCodexRolloutReadingsDedupeAndDetectDrop(t *testing.T) {
 	}
 }
 
-func TestOpenDBRebuildsCorruptAndKeepsLocked(t *testing.T) {
+func TestOpenDBFailClosedKeepsCorruptFileUntouched(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "usage.db")
-	if err := os.WriteFile(dbPath, []byte("not a sqlite file"), 0o600); err != nil {
+	raw := []byte("not a sqlite file")
+	if err := os.WriteFile(dbPath, raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	db, err := openDB(dir)
-	if err != nil {
-		t.Fatalf("损坏文件应自动重建: %v", err)
+	if err == nil {
+		db.Close()
+		t.Fatal("损坏文件应 fail-closed 拒开而非自动删库")
 	}
-	ver, err := db.userVersion()
-	db.Close()
-	if err != nil || ver != schemaVersion {
-		t.Fatalf("重建后 user_version = %d (err=%v), want %d", ver, err, schemaVersion)
+	got, readErr := os.ReadFile(dbPath)
+	if readErr != nil {
+		t.Fatalf("损坏文件不应被删除: %v", readErr)
 	}
-	if isCorruptSQLiteErr(errors.New("database is locked (SQLITE_BUSY)")) {
-		t.Errorf("SQLITE_BUSY 不应被判为损坏")
-	}
-	if !isCorruptSQLiteErr(errors.New("file is not a database")) {
-		t.Errorf("file is not a database 应被判为损坏")
+	if string(got) != string(raw) {
+		t.Fatalf("损坏文件内容不应被改写: got %q, want %q", got, raw)
 	}
 }
 

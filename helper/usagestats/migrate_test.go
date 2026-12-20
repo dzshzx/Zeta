@@ -235,22 +235,38 @@ func TestMigrateBareSlotsConflictSkipsDifferentAccountIDAndMergesSame(t *testing
 	}
 }
 
-func TestMigrateBareSlotsRebuildReingestAndNewClaudeA(t *testing.T) {
-	_, args := setupMigrateHome(t)
-	writeFile(t, args.ConfigPath, `{"peers":[],"auto_sync_minutes":0,"archived":{"claude":"2026-11-25"}}`)
+func removeTestDBFiles(path string) {
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		_ = os.Remove(path + suffix)
+	}
+}
 
-	projects := filepath.Join(args.ClaudeHome, "projects", "proj")
-	writeJSONL(t, filepath.Join(projects, "old-unreg.jsonl"),
-		claudeMessage("m_old_unreg", 10, "2026-11-20T00:00:00Z", "claude-opus-5"))
-	writeJSONL(t, filepath.Join(projects, "old-reg.jsonl"),
-		with(claudeMessage("m_old_reg", 10, "2026-11-22T00:00:00Z", "claude-opus-5"), obj{"sessionId": "s-old-reg"}))
-	writeJSONL(t, filepath.Join(projects, "new-a.jsonl"),
-		claudeMessage("m_new_a", 10, "2026-12-10T00:00:00Z", "claude-opus-5"))
+func TestMigrateBareSlotsRebuildReingestAndNewCodexA(t *testing.T) {
+	_, args := setupMigrateHome(t)
+	writeFile(t, args.ConfigPath, `{"peers":[],"auto_sync_minutes":0,"archived":{"codex:codex":"2026-11-25"}}`)
+
+	writeRollout := func(day, sid, ts string) {
+		p := filepath.Join(args.CodexHome, "sessions", "2026", day[:2], day[3:], "rollout-2026-"+day+"T00-00-00-"+sid+".jsonl")
+		writeJSONL(t, p,
+			obj{"timestamp": ts, "type": "session_meta", "payload": obj{"id": sid, "cwd": "/tmp"}},
+			obj{"timestamp": ts, "type": "turn_context", "payload": obj{"model": "gpt-5.4"}},
+			obj{"timestamp": ts, "type": "event_msg", "payload": obj{
+				"type": "token_count",
+				"info": obj{"last_token_usage": obj{"input_tokens": 100, "cached_input_tokens": 0, "output_tokens": 10, "reasoning_output_tokens": 0}},
+			}},
+		)
+	}
+	sidOldUnreg := "11111111-1111-4111-8111-111111111101"
+	sidOldReg := "11111111-1111-4111-8111-111111111102"
+	sidNewA := "11111111-1111-4111-8111-111111111103"
+	writeRollout("11-20", sidOldUnreg, "2026-11-20T00:00:00Z")
+	writeRollout("11-22", sidOldReg, "2026-11-22T00:00:00Z")
+	writeRollout("12-10", sidNewA, "2026-12-10T00:00:00Z")
 	writeJSONL(t, acctlog.SessionLogPath(args.DataDir),
-		obj{"ts": float64(time.Date(2026, 11, 21, 0, 0, 0, 0, time.UTC).Unix()), "session_id": "s-old-reg", "account": "claude"},
+		obj{"ts": float64(time.Date(2026, 11, 21, 0, 0, 0, 0, time.UTC).Unix()), "tool": "codex", "session_id": sidOldReg, "account": "codex"},
 	)
-	writeJSONL(t, reading.LogPath(args.DataDir, "claude"),
-		obj{"ts": float64(time.Date(2026, 11, 22, 0, 0, 0, 0, time.UTC).Unix()), "window": "seven_day", "used_percentage": 35, "resets_at": float64(time.Date(2026, 11, 24, 0, 0, 0, 0, time.UTC).Unix())},
+	writeJSONL(t, reading.LogPathFor(args.DataDir, "codex", "codex"),
+		obj{"ts": float64(time.Date(2026, 11, 22, 0, 0, 0, 0, time.UTC).Unix()), "limit_id": "codex", "window_minutes": 10080, "used_percentage": 35, "resets_at": float64(time.Date(2026, 11, 24, 0, 0, 0, 0, time.UTC).Unix())},
 	)
 
 	args.NoSync = false
@@ -260,7 +276,7 @@ func TestMigrateBareSlotsRebuildReingestAndNewClaudeA(t *testing.T) {
 	}
 	db1.Close()
 
-	removeDBFiles(filepath.Join(args.DataDir, "usage.db"))
+	removeTestDBFiles(filepath.Join(args.DataDir, "usage.db"))
 	db2, ctx2, err := openContext(args, true)
 	if err != nil {
 		t.Fatal(err)
@@ -268,26 +284,35 @@ func TestMigrateBareSlotsRebuildReingestAndNewClaudeA(t *testing.T) {
 	defer db2.Close()
 
 	got := acctSources(t, ctx2)
-	want := map[string]string{
-		"m_old_unreg": "claude-legacy",
-		"m_old_reg":   "claude-legacy",
-		"m_new_a":     "claude-a",
-	}
 	if enc1, _ := json.Marshal(got); string(enc1) == "" {
 		t.Fatal("empty")
 	}
-	for k, w := range want {
-		if got[k] != w {
-			t.Errorf("删库重扫后 %s 归属 = %q，期望 %q（全部=%v）", k, got[k], w, got)
+	wantByPrefix := map[string]string{
+		sidOldUnreg: "codex:codex-legacy",
+		sidOldReg:   "codex:codex-legacy",
+		sidNewA:     "codex:codex-a",
+	}
+	for sid, w := range wantByPrefix {
+		found := false
+		for k, src := range got {
+			if strings.Contains(k, sid) {
+				found = true
+				if src != w {
+					t.Errorf("重扫后 %s 归属 = %q，期望 %q（全部=%v）", sid, src, w, got)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("重扫后缺少会话 %s（全部=%v）", sid, got)
 		}
 	}
-	nBare, err := db2.Scalar("SELECT COUNT(*) FROM events WHERE source='claude'")
+	nBare, err := db2.Scalar("SELECT COUNT(*) FROM events WHERE source='codex:codex'")
 	if err != nil || toInt(nBare) != 0 {
-		t.Errorf("删库重扫后不应复活裸名 claude: n=%v err=%v", nBare, err)
+		t.Errorf("重扫后不应复活裸名 codex:codex: n=%v err=%v", nBare, err)
 	}
-	nLegacyRd, err := db2.Scalar("SELECT COUNT(*) FROM readings WHERE source='claude-legacy'")
+	nLegacyRd, err := db2.Scalar("SELECT COUNT(*) FROM readings WHERE source='codex:codex-legacy'")
 	if err != nil || toInt(nLegacyRd) != 1 {
-		t.Errorf("删库重扫后旧读数应归入 claude-legacy: n=%v err=%v", nLegacyRd, err)
+		t.Errorf("重扫后旧读数应归入 codex:codex-legacy: n=%v err=%v", nLegacyRd, err)
 	}
 }
 

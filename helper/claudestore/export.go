@@ -5,22 +5,14 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/helper/sessionstore"
 )
 
-// ExportBlock 是会话导出里的一块。工具调用的结果在后面几行，先记下调用，最后一起写。
-type ExportBlock struct {
-	Kind   string // user、peer、notice、text、thinking、tool
-	Text   string
-	Notice locales.Msg
-	Images int
-	ToolID any
-	Name   string
-	Detail string
-}
+// ExportBlock 是会话导出里的一块（类型别名，主定义见 helper/sessionstore）。
+type ExportBlock = sessionstore.ExportBlock
 
 type exportReader struct {
 	blocks  []ExportBlock
@@ -167,29 +159,7 @@ func rawInputs(line []byte) []json.RawMessage {
 	return inputs
 }
 
-// ToolDetail 是工具调用的一行摘要：工具表里认得的工具取 SummaryKeys，别的把参数写成一行 JSON。
+// ToolDetail 是工具调用的一行摘要（转发至 helper/sessionstore.ToolDetail）。
 func ToolDetail(name string, input any, raw json.RawMessage) string {
-	data, ok := input.(fsutil.Obj)
-	if !ok {
-		return ""
-	}
-	t, _ := harnessdef.ToolNamed(name)
-	for _, key := range t.SummaryKeys() {
-		if v := data[key]; fsutil.Truthy(v) {
-			text := strings.TrimSpace(fsutil.PlainText(v))
-			first, _, multi := strings.Cut(text, "\n")
-			if multi {
-				first += " …"
-			}
-			return fsutil.OneLine(first, 120)
-		}
-	}
-	if len(data) == 0 {
-		return ""
-	}
-	text, ok := fsutil.SpacedJSON(raw)
-	if !ok {
-		text, _ = fsutil.SpacedJSON([]byte(fsutil.CompactJSON(data)))
-	}
-	return fsutil.OneLine(text, 120)
+	return sessionstore.ToolDetail(name, input, raw)
 }

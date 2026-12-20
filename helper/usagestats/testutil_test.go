@@ -201,16 +201,6 @@ func with(base obj, extra obj) obj {
 	return out
 }
 
-func without(base obj, key string) obj {
-	out := make(obj, len(base))
-	for k, v := range base {
-		if k != key {
-			out[k] = v
-		}
-	}
-	return out
-}
-
 func mustParseTs(t *testing.T, s string) float64 {
 	t.Helper()
 	ts, err := parseTs(s)
@@ -265,15 +255,6 @@ func mustAddReading(t *testing.T, ctx *Context, source, limitID string, window i
 	if _, err := ctx.AddReading(source, limitID, window, ts, used, resets, nil); err != nil {
 		t.Fatal(err)
 	}
-}
-
-func mustSync(t *testing.T, ctx *Context, name string) SyncStats {
-	t.Helper()
-	stats, err := accountSource(name).Sync(ctx)
-	if err != nil {
-		t.Fatalf("%s sync: %v", name, err)
-	}
-	return stats
 }
 
 func mustQuery(t *testing.T, ctx *Context, query string, args ...any) []Row {

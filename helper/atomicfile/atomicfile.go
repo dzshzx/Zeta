@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 func tempPath(path, token string) string {
@@ -50,7 +51,7 @@ func replace(path string, data []byte, mode os.FileMode, durable bool) error {
 		err = closeErr
 	}
 	if err == nil {
-		err = os.Rename(tmp, path)
+		err = renameFile(tmp, path)
 	}
 	if err != nil {
 		_ = os.Remove(tmp)
@@ -60,6 +61,28 @@ func replace(path string, data []byte, mode os.FileMode, durable bool) error {
 		return syncDir(filepath.Dir(path))
 	}
 	return nil
+}
+
+// renameWithRetry 在 renameFn 返回可重试的瞬时错误（例如 Windows 杀软/索引器短暂占住句柄）时按有界退避重试。
+func renameWithRetry(
+	oldpath, newpath string,
+	renameFn func(string, string) error,
+	retryable func(error) bool,
+	delays []time.Duration,
+	sleep func(time.Duration),
+) error {
+	err := renameFn(oldpath, newpath)
+	if err == nil || !retryable(err) {
+		return err
+	}
+	for _, d := range delays {
+		sleep(d)
+		err = renameFn(oldpath, newpath)
+		if err == nil || !retryable(err) {
+			return err
+		}
+	}
+	return err
 }
 
 func fill(file *os.File, data []byte, mode os.FileMode, durable bool) error {

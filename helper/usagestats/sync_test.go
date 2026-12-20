@@ -301,9 +301,13 @@ func TestImportIntoFreshDBPricesRowsFirst(t *testing.T) {
 			t.Fatal(err)
 		}
 		n, err := db.Scalar("SELECT COUNT(*) FROM events WHERE cost IS NOT NULL")
+		withPriceID, pidErr := db.Scalar("SELECT COUNT(*) FROM events WHERE price_id IS NOT NULL")
 		db.Close()
-		if want := map[bool]int64{false: 1, true: 0}[offline]; err != nil || toInt(n) != want {
-			t.Errorf("offline=%v: 有金额的请求 %v 条，want %d（%v）", offline, n, want, err)
+		if err != nil || toInt(n) != 1 {
+			t.Errorf("offline=%v: 有金额的请求 %v 条，want 1（%v）", offline, n, err)
+		}
+		if wantPID := map[bool]int64{false: 1, true: 0}[offline]; pidErr != nil || toInt(withPriceID) != wantPID {
+			t.Errorf("offline=%v: 带 DB price_id 的请求 %v 条，want %d（%v）", offline, withPriceID, wantPID, pidErr)
 		}
 	}
 }
@@ -453,8 +457,8 @@ func TestSyncCommandExitCodes(t *testing.T) {
 	f := &fakePeers{peers: map[string]*Context{"b": b}, down: map[string]bool{"phone": true}}
 	f.install(t)
 	writeJSONL(t, a.Args.ConfigPath, obj{"peers": []string{"b", "phone"}})
-	writeJSONL(t, filepath.Join(a.Args.ClaudeHome, "projects", "proj", "s.jsonl"),
-		claudeMessage("m1", 10, isoOf(now()-3600), "claude-opus-5"))
+	writeFile(t, filepath.Join(a.Args.AgyHome, "brain", "44444444-4444-4444-8444-444444444444", ".system_generated", "logs", "transcript.jsonl"),
+		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"`+isoOf(now()-3600)+`","model":"gemini-4-neon","input_tokens":1000,"cache_read_tokens":0,"output_tokens":100}`+"\n")
 	if err := a.DB.Close(); err != nil {
 		t.Fatal(err)
 	}

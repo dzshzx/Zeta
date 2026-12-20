@@ -33,8 +33,8 @@ const (
 	// 近期参考值：取最近若干个用得够多的周期的估算中位数
 	referenceMinUsedPercent = 30
 	referenceCycles         = 8
-	// 数据库 schema 版本（PRAGMA user_version）；升级时删旧库重建并从本地日志与读数重新入库
-	schemaVersion = 2
+	// 数据库 schema 版本（PRAGMA user_version）；v2 原位在单个 BEGIN IMMEDIATE 事务内升至 v3，损坏或更高版本 fail-closed 拒开
+	schemaVersion = 3
 	mainAgent     = "main"
 )
 

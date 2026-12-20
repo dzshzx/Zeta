@@ -47,8 +47,21 @@ func cliPathArgs(ctx *Context) []string {
 
 func cliWriteSession(t *testing.T, ctx *Context, model string) {
 	t.Helper()
-	path := filepath.Join(ctx.Args.ClaudeHome, "projects", "proj", "s.jsonl")
-	writeJSONL(t, path, claudeMessage("m1", 10, "2026-09-02T00:00:00Z", model))
+	ev := &Event{
+		Tool:             "claude",
+		Ukey:             "m1",
+		Ts:               mustParseTs(t, "2026-09-02T00:00:00Z"),
+		File:             "proj/s.jsonl",
+		Model:            strp(model),
+		Tier:             "standard",
+		FreshInputTokens: 2,
+		OutputTokens:     10,
+		LimitID:          strp("seven_day"),
+		Agent:            strp(mainAgent),
+	}
+	if _, err := ctx.AddEvent(accountSource("claude-a"), ev); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func cliMustExec(t *testing.T, ctx *Context, query string) {
@@ -201,10 +214,12 @@ func TestPriceFetchFailureNotRetried(t *testing.T) {
 	}
 }
 
-func TestOldSchemaRebuildsAndReingestsLocalLogs(t *testing.T) {
+func TestV2SchemaUpgradesInPlaceWithoutDeletingDB(t *testing.T) {
 	ctx := newTestContext(t)
 	cliWriteSession(t, ctx, "claude-opus-5")
-	if err := ctx.DB.setUserVersion(1); err != nil {
+	cliMustExec(t, ctx, "UPDATE events SET tool='' WHERE ukey='m1'")
+	cliMustExec(t, ctx, "DELETE FROM meta WHERE key='"+backfillEmptyToolMetaKey+"'")
+	if err := ctx.DB.setUserVersion(2); err != nil {
 		t.Fatal(err)
 	}
 	dir := ctx.Args.DataDir
@@ -217,9 +232,9 @@ func TestOldSchemaRebuildsAndReingestsLocalLogs(t *testing.T) {
 	if v, err := db.userVersion(); err != nil || v != schemaVersion {
 		t.Errorf("user_version = %d (err=%v)，期望 %d", v, err, schemaVersion)
 	}
-	n, err := db.Scalar("SELECT COUNT(*) FROM events WHERE source='claude-a'")
-	if err != nil || toInt(n) != 1 {
-		t.Errorf("删旧库重建后应从本地日志重新入库 1 条，实际 n=%v err=%v", n, err)
+	toolVal, err := db.Scalar("SELECT tool FROM events WHERE ukey='m1'")
+	if err != nil || jsonText(toolVal) != "claude" {
+		t.Errorf("v2 升级至 v3 后空 tool 应回填为 claude，实际 %v (err=%v)", toolVal, err)
 	}
 }
 
