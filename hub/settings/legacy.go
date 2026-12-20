@@ -153,17 +153,7 @@ func migrateV2Locked(path, backupPath, stagePath, commitPath string, hooks migra
 			return cleanupPostCommit(path, stagePath)
 		}
 		if fileExists(backupPath) || fileExists(stagePath) {
-			commitBytes, err := buildCommitRecord(backupPath, origBytes)
-			if err != nil {
-				return err
-			}
-			if err := hooks.fire(crashBeforeCommitLog); err != nil {
-				return err
-			}
-			if err := atomicfile.WriteDurable(commitPath, commitBytes, 0o600); err != nil {
-				return err
-			}
-			return cleanupPostCommit(path, stagePath)
+			return finalizeCommit(path, backupPath, stagePath, commitPath, origBytes, hooks)
 		}
 		return nil
 	}
@@ -203,8 +193,12 @@ func migrateV2Locked(path, backupPath, stagePath, commitPath string, hooks migra
 		return err
 	}
 
-	// 4. 写入提交标记日志。
-	commitBytes, err := buildCommitRecord(backupPath, v2Bytes)
+	// 4. 写入提交标记日志，并在落盘后清理暂存与旧版遗留临时文件。
+	return finalizeCommit(path, backupPath, stagePath, commitPath, v2Bytes, hooks)
+}
+
+func finalizeCommit(path, backupPath, stagePath, commitPath string, targetBytes []byte, hooks migrateHooks) error {
+	commitBytes, err := buildCommitRecord(backupPath, targetBytes)
 	if err != nil {
 		return err
 	}
@@ -214,8 +208,6 @@ func migrateV2Locked(path, backupPath, stagePath, commitPath string, hooks migra
 	if err := atomicfile.WriteDurable(commitPath, commitBytes, 0o600); err != nil {
 		return err
 	}
-
-	// 5. 仅在提交标记落盘后清理暂存与旧版遗留临时文件。
 	return cleanupPostCommit(path, stagePath)
 }
 

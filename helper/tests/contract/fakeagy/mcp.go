@@ -10,11 +10,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/atomicfile"
 )
 
 // MCPConfigPath 返回隔离 HOME 下 Antigravity 用户级 MCP 配置文件路径（<home>/.gemini/config/mcp_config.json）。
@@ -222,52 +223,7 @@ func writeMCPConfig(home string, cfg mcpConfigFile) error {
 		return err
 	}
 	data = append(data, '\n')
-	if err := atomicWriteFile(path, data, 0o600); err != nil {
-		return err
-	}
-	// 显式收紧最终权限为 0600，防止原文件为 0644 时权限残留。
-	return os.Chmod(path, 0o600)
-}
-
-func atomicWriteFile(path string, data []byte, perm os.FileMode) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, ".fakeagy-tmp-*")
-	if err != nil {
-		return err
-	}
-	tmpPath := tmp.Name()
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = os.Remove(tmpPath)
-		}
-	}()
-	if err := tmp.Chmod(perm); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		if runtime.GOOS == "windows" {
-			_ = os.Remove(path)
-			if err2 := os.Rename(tmpPath, path); err2 == nil {
-				cleanup = false
-				return nil
-			}
-		}
-		return err
-	}
-	cleanup = false
-	return nil
+	return atomicfile.Write(path, data, 0o600)
 }
 
 // stdioMCPClient 是纯 Go 的轻量 stdio MCP 客户端，供剧本里的 mcpCall 步骤直接调用本地 MCP 进程。

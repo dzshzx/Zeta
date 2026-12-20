@@ -178,6 +178,7 @@ func startWaitProc(t *testing.T, binDir, name, cwd, home string) (int, func()) {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(bin)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if cwd != "" {
 		cmd.Dir = cwd
 	}
@@ -191,7 +192,7 @@ func startWaitProc(t *testing.T, binDir, name, cwd, home string) (int, func()) {
 			return
 		}
 		stopped = true
-		_ = cmd.Process.Kill()
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		_ = cmd.Wait()
 	}
 	t.Cleanup(stop)

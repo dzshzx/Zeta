@@ -55,7 +55,7 @@ func (tr *trackedTool) tailOutput(maxBytes int) (text string, total int64, trunc
 }
 
 type turnStream struct {
-	*codexStreamEmitter
+	*bridgekit.StreamEmitter
 	streamedItems map[string]bool
 	tools         map[string]*trackedTool
 	timing        usage.StepTimer
@@ -73,9 +73,9 @@ func (ts *turnStream) hasRunningTool() bool {
 func (b *bridge) newTurnStream() *turnStream {
 	t := b.activeTurn
 	return &turnStream{
-		codexStreamEmitter: newCodexStreamEmitter(b, b.ids.Next("codex-turn-"), func() string { return t.usage.Model }),
-		streamedItems:      map[string]bool{},
-		tools:              map[string]*trackedTool{},
+		StreamEmitter: bridgekit.NewStreamEmitter(&b.bus, b.ids.Next("codex-turn-"), func() string { return t.usage.Model }),
+		streamedItems: map[string]bool{},
+		tools:         map[string]*trackedTool{},
 	}
 }
 

@@ -77,7 +77,7 @@ internal fun ConversationBottomOverlay(
     paneOpen: Boolean,
     flow: ChatFlowState,
     composerFocus: FocusRequester,
-    onOpenClaudeConfig: ((Conversation, ClaudeConfigCommand) -> Unit)?,
+    onOpenHarnessConfig: ((Conversation, HarnessConfigCommand) -> Unit)?,
     backToBottom: BackToBottomOverlayState,
 ) {
     val pending = conversation.pending
@@ -154,7 +154,7 @@ internal fun ConversationBottomOverlay(
                         onPickFiles = pickers.pickFiles,
                         onRemoveFile = sink::remove,
                         composerFocus = composerFocus,
-                        onOpenClaudeConfig = onOpenClaudeConfig,
+                        onOpenHarnessConfig = onOpenHarnessConfig,
                         bottomInsets = bottomInsets,
                         onBarHeights = { totalPx, anchorPx ->
                             backToBottom.bottomBarHeightPx = totalPx
@@ -181,7 +181,7 @@ private fun ConversationInput(
     onPickFiles: () -> Unit,
     onRemoveFile: (FileUpload) -> Unit,
     composerFocus: FocusRequester,
-    onOpenClaudeConfig: ((Conversation, ClaudeConfigCommand) -> Unit)?,
+    onOpenHarnessConfig: ((Conversation, HarnessConfigCommand) -> Unit)?,
     bottomInsets: WindowInsets,
     onBarHeights: (totalPx: Int, anchorPx: Int) -> Unit,
     modifier: Modifier = Modifier,
@@ -239,7 +239,7 @@ private fun ConversationInput(
                 // 换了对话就丢掉这一场，免得话进了别的对话的草稿
                 DisposableEffect(talk, draft) { onDispose { talk?.cancel() } }
                 if (talk != null) TalkBar(talk, Modifier.padding(bottom = 6.dp))
-                val openConfig = onOpenClaudeConfig
+                val openConfig = onOpenHarnessConfig
                 val slashController =
                     rememberHubSlash(
                         conversation = conversation,
@@ -470,7 +470,7 @@ private fun sendDraft(
     conversation: Conversation,
     draft: ComposerDraft,
     follow: FollowBottom,
-    openConfig: ((Conversation, ClaudeConfigCommand) -> Unit)?,
+    openConfig: ((Conversation, HarnessConfigCommand) -> Unit)?,
     bridge: HubBridge?,
     scope: CoroutineScope,
     flow: ChatFlowState,
@@ -498,14 +498,14 @@ private fun sendSlashCandidate(
     conversation: Conversation,
     draft: ComposerDraft,
     follow: FollowBottom,
-    openConfig: (Conversation, ClaudeConfigCommand) -> Unit,
+    openConfig: (Conversation, HarnessConfigCommand) -> Unit,
     bridge: HubBridge?,
     scope: CoroutineScope,
     flow: ChatFlowState,
 ) {
     val harness = conversation.harness
     if (bridge == null) {
-        val target = ClaudeConfigCommand.fallback(text, harness)
+        val target = HarnessConfigCommand.fallback(text, harness)
         if (target != null) {
             drafts.save(draft)
             openConfig(conversation, target)
@@ -528,8 +528,8 @@ private fun sendSlashCandidate(
                     )
                 }
             val target =
-                if (raw != null) ClaudeConfigCommand.fromHubName(raw)
-                else ClaudeConfigCommand.fallback(text, harness)
+                if (raw != null) HarnessConfigCommand.fromHubName(raw)
+                else HarnessConfigCommand.fallback(text, harness)
             if (target != null) {
                 drafts.save(draft)
                 if (scope.isActive) openConfig(conversation, target)

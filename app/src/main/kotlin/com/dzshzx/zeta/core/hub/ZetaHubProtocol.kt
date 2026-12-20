@@ -84,7 +84,7 @@ data class HubEvent(
 class HubException(message: String, cause: Throwable? = null, val code: String = "") :
     IOException(message, cause) {
     val isProtocolMismatch: Boolean
-        get() = ZetaHubProtocol.isProtocolMismatch(code, message)
+        get() = ZetaHubProtocol.isProtocolMismatch(code)
 }
 
 /**
@@ -100,9 +100,8 @@ internal object ZetaHubProtocol {
 
     val json: Json = HubWireJson.json
 
-    fun isProtocolMismatch(code: String?, message: String?): Boolean =
-        code == CODE_PROTOCOL_MISMATCH ||
-            message?.contains(CODE_PROTOCOL_MISMATCH, ignoreCase = true) == true
+    /** 严格按结构化错误码判定协议版本不匹配；不对普通 RPC 自由错误文本做子串嗅探。 */
+    fun isProtocolMismatch(code: String?): Boolean = code == CODE_PROTOCOL_MISMATCH
 
     fun parseObject(line: String): JsonObject = HubWireJson.parseObject(line)
 

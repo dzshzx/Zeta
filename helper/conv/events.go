@@ -32,13 +32,13 @@ func (c *Conversation) receive(p *process, line []byte) {
 	if f.Kind == bridgeproto.KindTurnResult {
 		c.usage.SetLiveTurnID(c.latestUserTurnID())
 	}
-	if c.usage.ObserveAt(line, now) {
+	if c.usage.ObserveBusFrame(f, body, now) {
 		c.changed()
 	}
-	if c.tasks.Observe(line, now) {
+	if c.tasks.ObserveBusFrame(f, body, now) {
 		c.changed()
 	}
-	lf, _ := host.ParseLifecycleFrame(line)
+	lf, _ := host.LifecycleFromFrame(f, body)
 	c.subagents.observeBus(f, body)
 	if c.handleBus(p, f, body, lf, line) {
 		c.status = locales.Msg{}

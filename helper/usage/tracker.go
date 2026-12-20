@@ -231,7 +231,7 @@ func (t *Tracker) Observe(line []byte) bool {
 // ObserveAt 处理一行实时输出事件，now 为宿主机收到该行的 Unix 毫秒时刻，返回用量有没有变化。
 func (t *Tracker) ObserveAt(line []byte, now int64) bool {
 	if f, body, err := bridgeproto.DecodeLenient(line); err == nil {
-		return t.observeBusFrame(f, body, now)
+		return t.ObserveBusFrame(f, body, now)
 	}
 	var e event
 	if !decode(line, &e) {
@@ -247,7 +247,8 @@ func (t *Tracker) ObserveAt(line []byte, now int64) bool {
 	return t.observeEvent(e, now)
 }
 
-func (t *Tracker) observeBusFrame(f bridgeproto.Frame, body bridgeproto.Body, now int64) bool {
+// ObserveBusFrame 消费已解码的 bridgeproto v2 总线帧，避免调用方重复解析 JSON。
+func (t *Tracker) ObserveBusFrame(f bridgeproto.Frame, body bridgeproto.Body, now int64) bool {
 	if f.ParentAgentID != "" {
 		return false
 	}

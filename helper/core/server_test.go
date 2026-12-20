@@ -398,6 +398,20 @@ func TestDialAndHandshake(t *testing.T) {
 	}
 }
 
+func TestHandshakeEmptyErrorNotProtocolMismatch(t *testing.T) {
+	c1, c2 := net.Pipe()
+	defer c1.Close()
+	defer c2.Close()
+	go func() {
+		_, _ = bufio.NewReader(c2).ReadString('\n')
+		_, _ = c2.Write([]byte(`{"type":"zeta_reply","id":"handshake","ok":false}` + "\n"))
+	}()
+	err := Handshake(c1, Protocol)
+	if !errors.Is(err, ErrHandshakeFailed) || errors.Is(err, ErrProtocolMismatch) {
+		t.Fatalf("空错误握手应答应返回 ErrHandshakeFailed 而非 ErrProtocolMismatch，实得 %v", err)
+	}
+}
+
 func TestShutdownRemovesSocketAndTellsHandler(t *testing.T) {
 	p := testPaths(t)
 	h := newFakeHandler()

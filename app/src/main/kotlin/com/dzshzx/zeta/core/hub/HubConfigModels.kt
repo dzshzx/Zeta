@@ -108,22 +108,12 @@ data class HubModelChoice(
         get() = preset.ifEmpty { label }
 }
 
-/** 随 `zeta-hub` 的默认配置与模型清单返回的默认思考强度配置页单行（对应 `hub/harnesscfg.EffortRow`）。 */
-@Immutable
-data class HubEffortRow(
-    val model: String,
-    val title: String = "",
-    val value: String = "",
-    val levels: List<String> = emptyList(),
-)
-
 /**
  * 随 `zeta-hub` 的默认配置与模型清单返回的默认思考强度统一投影（对应 `hub/harnesscfg.EffortConfig`）； `inlineLevels`
  * 非空即表示内联思考强度下拉可见。
  */
 @Immutable
 data class HubEffortConfig(
-    val rows: List<HubEffortRow> = emptyList(),
     val inlineValue: String = "",
     val inlineLevels: List<String> = emptyList(),
     val inlineClearable: Boolean = false,
@@ -333,15 +323,6 @@ internal object HubConfigDecoder {
 
     private fun decodeEffortConfigWire(wire: EffortConfigWire): HubEffortConfig =
         HubEffortConfig(
-            rows =
-                wire.rows.orEmpty().map { row ->
-                    HubEffortRow(
-                        model = row.model,
-                        title = row.title,
-                        value = row.value,
-                        levels = row.levels.orEmpty(),
-                    )
-                },
             inlineValue = wire.inlineValue,
             inlineLevels = wire.inlineLevels.orEmpty(),
             inlineClearable = wire.inlineClearable,

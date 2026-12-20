@@ -38,7 +38,7 @@ import com.dzshzx.zeta.ui.app.SystemBarsFollowTheme
 import com.dzshzx.zeta.ui.app.ZetaWindowRoot
 import com.dzshzx.zeta.ui.chat.ArtifactsScreen
 import com.dzshzx.zeta.ui.chat.ChatScreen
-import com.dzshzx.zeta.ui.chat.ClaudeConfigCommand
+import com.dzshzx.zeta.ui.chat.HarnessConfigCommand
 import com.dzshzx.zeta.ui.chat.IntakeChooser
 import com.dzshzx.zeta.ui.chat.SubagentScreen
 import com.dzshzx.zeta.ui.components.ConversationSidePaneScaffold
@@ -319,11 +319,11 @@ internal fun ZetaApp(conversationRequests: Int) {
                         pages.open(AppPage.Tasks(conversation, task))
                     },
                     paneOpen = paneOpen,
-                    onOpenClaudeConfig = { conversation, command ->
+                    onOpenHarnessConfig = { conversation, command ->
                         val cwd =
-                            conversation.cwd.takeIf { command == ClaudeConfigCommand.Permissions }
+                            conversation.cwd.takeIf { command == HarnessConfigCommand.Permissions }
                         pages.open(
-                            AppPage.ClaudeConfig(conversation.backend, cwd, conversation.harness),
+                            AppPage.HarnessConfig(conversation.backend, cwd, conversation.harness),
                         )
                     },
                 )
@@ -345,7 +345,7 @@ internal fun ZetaApp(conversationRequests: Int) {
                     },
                     onShowChat = { showChat() },
                 )
-            is AppPage.ClaudeConfig -> ClaudeConfigPage(pages, page, onShowChat = { showChat() })
+            is AppPage.HarnessConfig -> HarnessConfigPage(pages, page, onShowChat = { showChat() })
             AppPage.RemoteHosts -> RemoteHostsScreen(onBack = { pages.close(page) })
             is AppPage.Tasks ->
                 BackgroundTasksScreen(
@@ -402,9 +402,9 @@ internal fun ZetaApp(conversationRequests: Int) {
 }
 
 @Composable
-private fun ClaudeConfigPage(
+private fun HarnessConfigPage(
     pages: PageStack,
-    page: AppPage.ClaudeConfig,
+    page: AppPage.HarnessConfig,
     onShowChat: () -> Unit,
 ) {
     val deviceSettings = LocalDeviceSettings.current
@@ -414,7 +414,7 @@ private fun ClaudeConfigPage(
         val setup: (() -> Unit)? =
             if (deviceSettings.usable(page.backend)) null
             else {
-                { pages.open(AppPage.ClaudeConfig(page.backend)) }
+                { pages.open(AppPage.HarnessConfig(page.backend)) }
             }
         CompositionLocalProvider(LocalHostSetup provides setup) {
             ToolPermissionsScreen(

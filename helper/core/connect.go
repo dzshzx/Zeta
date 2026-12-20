@@ -18,6 +18,9 @@ import (
 // StartWait 是拨号、必要时启动核心、读取问候共用的总时限。
 const StartWait = 5 * time.Second
 
+// ErrHandshakeFailed 表示核心拒绝了握手应答但未携带协议不匹配错误码或具体错误信息。
+var ErrHandshakeFailed = errors.New("core handshake rejected")
+
 const maxLog = 1 << 20
 
 // DialExisting 连上已在运行的 p 那个核心，读掉它的 core_hello，返回连接和它报的 Info。
@@ -62,7 +65,7 @@ func Handshake(conn net.Conn, protocol int) error {
 				if rep.Error != "" {
 					return errors.New(rep.Error)
 				}
-				return ErrProtocolMismatch
+				return ErrHandshakeFailed
 			}
 		}
 		if err != nil {

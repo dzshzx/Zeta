@@ -518,4 +518,112 @@ class ZetaPrefsMigrationTest {
         assertEquals(PrefValue.IntVal(2), parsed["schemaVersion"])
         assertEquals(PrefValue.Str("/workspace"), parsed["cwd"])
     }
+
+    @Test
+    fun fastPathStreamingScannerValidatesStructureFailClosedAndToleratesArtFactory() {
+        val delegate = javax.xml.parsers.SAXParserFactory.newInstance()
+        val artLikeSaxFactory =
+            object : javax.xml.parsers.SAXParserFactory() {
+                override fun newSAXParser() = delegate.newSAXParser()
+
+                override fun setFeature(name: String?, value: Boolean) =
+                    delegate.setFeature(name, value)
+
+                override fun getFeature(name: String?): Boolean = delegate.getFeature(name)
+
+                override fun setXIncludeAware(state: Boolean) {
+                    throw UnsupportedOperationException("xinclude unsupported on ART Expat")
+                }
+            }
+        val validV2 =
+            SharedPrefsXmlCodec.encode(
+                linkedMapOf(
+                    ZetaPrefsMigration.KEY_SCHEMA_VERSION to PrefValue.IntVal(2),
+                    "cwd" to PrefValue.Str("/workspace"),
+                    "mutedApps" to PrefValue.StringSetVal(listOf("a=allow")),
+                ),
+            )
+        assertEquals(
+            2,
+            SharedPrefsXmlCodec.scanSchemaVersionFast(validV2) { artLikeSaxFactory },
+        )
+        assertNull(
+            "截断 XML 必须回退严格解析",
+            SharedPrefsXmlCodec.scanSchemaVersionFast(
+                "<map><int name=\"schemaVersion\" value=\"2\" />".toByteArray(Charsets.UTF_8),
+            ),
+        )
+        assertNull(
+            "非 <map> 根元素必须回退严格解析",
+            SharedPrefsXmlCodec.scanSchemaVersionFast(
+                "<other><int name=\"schemaVersion\" value=\"2\" /></other>"
+                    .toByteArray(Charsets.UTF_8),
+            ),
+        )
+        assertNull(
+            "错误 schemaVersion 类型必须回退严格解析",
+            SharedPrefsXmlCodec.scanSchemaVersionFast(
+                SharedPrefsXmlCodec.encode(
+                    linkedMapOf(ZetaPrefsMigration.KEY_SCHEMA_VERSION to PrefValue.Str("2")),
+                ),
+            ),
+        )
+        assertNull(
+            "缺失 name 属性的条目必须回退严格解析",
+            SharedPrefsXmlCodec.scanSchemaVersionFast(
+                "<map><int name=\"schemaVersion\" value=\"2\" /><string>oops</string></map>"
+                    .toByteArray(Charsets.UTF_8),
+            ),
+        )
+        assertNull(
+            "非法 int 属性必须回退严格解析",
+            SharedPrefsXmlCodec.scanSchemaVersionFast(
+                "<map><int name=\"schemaVersion\" value=\"2\" /><int name=\"n\" value=\"bad\" /></map>"
+                    .toByteArray(Charsets.UTF_8),
+            ),
+        )
+
+        // 即使 .v2.committed 已存在，zeta.xml 损坏/截断/高版本仍必须 fail-closed 报错且字节不变
+        val badCases =
+            listOf(
+                "truncated" to
+                    "<map><int name=\"schemaVersion\" value=\"2\"".toByteArray(Charsets.UTF_8),
+                "future-v99" to
+                    SharedPrefsXmlCodec.encode(
+                        linkedMapOf(ZetaPrefsMigration.KEY_SCHEMA_VERSION to PrefValue.IntVal(99)),
+                    ),
+                "corrupt-entry" to
+                    "<map><int name=\"schemaVersion\" value=\"2\" /><int name=\"n\" value=\"bad\" /></map>"
+                        .toByteArray(Charsets.UTF_8),
+            )
+        for ((name, badBytes) in badCases) {
+            val caseDir = File(dir, "committed-bad-$name").apply { mkdirs() }
+            val target = File(caseDir, "zeta.xml").apply { writeBytes(badBytes) }
+            File(caseDir, "zeta.xml${ZetaPrefsMigration.COMMIT_LOG_SUFFIX}")
+                .writeText("schemaVersion=2\n", Charsets.UTF_8)
+            val beforeSha = sha256(badBytes)
+
+            assertThrows(
+                "有 .v2.committed 时破坏输入 $name 仍须 fail-closed",
+                MigrationException::class.java,
+            ) {
+                ZetaPrefsMigration.migratePrefsFile(target)
+            }
+            assertEquals(beforeSha, sha256(target.readBytes()))
+        }
+
+        // .v2.committed 内容不是 schemaVersion=2 时不走稳态快路径，应正常执行迁移/恢复
+        val tamperedDir = File(dir, "committed-tampered").apply { mkdirs() }
+        val tamperedTarget =
+            File(tamperedDir, "zeta.xml").apply { writeText(sampleV1Xml(), Charsets.UTF_8) }
+        File(tamperedDir, "zeta.xml${ZetaPrefsMigration.COMMIT_LOG_SUFFIX}")
+            .writeText("schemaVersion=1\n", Charsets.UTF_8)
+        assertEquals(MigrationResult.Migrated, ZetaPrefsMigration.migratePrefsFile(tamperedTarget))
+        assertEquals(
+            PrefValue.IntVal(2),
+            SharedPrefsXmlCodec.parse(tamperedTarget.readBytes())[
+                    ZetaPrefsMigration.KEY_SCHEMA_VERSION,
+                ],
+        )
+    }
 }

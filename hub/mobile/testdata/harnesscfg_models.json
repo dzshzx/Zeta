@@ -47,7 +47,6 @@
     }
   ],
   "effort": {
-    "rows": [],
     "inlineValue": "high",
     "inlineLevels": [
       "low",

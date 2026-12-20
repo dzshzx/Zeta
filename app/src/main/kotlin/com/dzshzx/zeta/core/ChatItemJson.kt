@@ -87,12 +87,7 @@ internal fun workStepOf(o: JsonObject, conv: String): WorkStep? {
                 images = imagesOf(o, conv),
                 diff = o.obj("diff")?.let(::fileDiffOf),
                 diffs = o.objects("diffs").map(::fileDiffOf),
-                locations =
-                    o.objects("locations").mapNotNull { loc ->
-                        val path =
-                            loc.str("path")?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-                        ToolLocation(path = path, line = loc.int("line"))
-                    },
+                locations = toolLocationsOf(o),
                 terminals =
                     o.objects("terminals").mapNotNull { term ->
                         val tid = term.str("terminal_id").orEmpty()
@@ -126,6 +121,12 @@ internal fun workStepOf(o: JsonObject, conv: String): WorkStep? {
         else -> null
     }
 }
+
+internal fun toolLocationsOf(o: JsonObject): List<ToolLocation> =
+    o.objects("locations").mapNotNull { loc ->
+        val path = loc.str("path")?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+        ToolLocation(path = path, line = loc.int("line"))
+    }
 
 private fun toolStatusOf(status: String?): ToolStatus =
     when (status) {

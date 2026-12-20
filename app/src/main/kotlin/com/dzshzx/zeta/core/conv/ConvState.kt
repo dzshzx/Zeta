@@ -20,7 +20,6 @@ import com.dzshzx.zeta.core.TaskKind
 import com.dzshzx.zeta.core.TaskOutput
 import com.dzshzx.zeta.core.TaskState
 import com.dzshzx.zeta.core.TodoList
-import com.dzshzx.zeta.core.ToolLocation
 import com.dzshzx.zeta.core.ToolLook
 import com.dzshzx.zeta.core.UsageView
 import com.dzshzx.zeta.core.UserPrompt
@@ -33,6 +32,7 @@ import com.dzshzx.zeta.core.obj
 import com.dzshzx.zeta.core.objects
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.core.strings
+import com.dzshzx.zeta.core.toolLocationsOf
 import com.dzshzx.zeta.i18n.CoreMsg
 import com.dzshzx.zeta.i18n.coreSaid
 import kotlinx.serialization.json.JsonObject
@@ -440,12 +440,7 @@ internal fun userPromptOf(o: JsonObject): UserPrompt? {
                             description = opt.str("description").orEmpty(),
                         )
                     },
-                locations =
-                    o.objects("locations").mapNotNull { loc ->
-                        val path =
-                            loc.str("path")?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-                        ToolLocation(path = path, line = loc.int("line"))
-                    },
+                locations = toolLocationsOf(o),
                 requestedPerms = o.obj("requested_perms"),
                 reason = o.textOrNull("reason"),
                 agentLabel = o.textOrNull("agent_label"),

@@ -76,30 +76,19 @@ const (
 	ModelSourceRelay   = "relay"
 )
 
-// EffortRow 保留用于配置视图中的思考强度行结构。
-type EffortRow struct {
-	Model  string   `json:"model"`
-	Title  string   `json:"title,omitempty"`
-	Value  string   `json:"value"`
-	Levels []string `json:"levels"`
-}
-
 // EffortConfig 是默认思考强度内联下拉（EffortPerModel）的跨端统一投影。
 // InlineLevels 非空即表示内联思考强度下拉可见；InlineClearable 为真表示允许选空串清回工具内置默认。
 type EffortConfig struct {
-	Rows            []EffortRow `json:"rows"`
-	InlineValue     string      `json:"inlineValue,omitempty"`
-	InlineLevels    []string    `json:"inlineLevels,omitempty"`
-	InlineClearable bool        `json:"inlineClearable,omitempty"`
+	InlineValue     string   `json:"inlineValue,omitempty"`
+	InlineLevels    []string `json:"inlineLevels,omitempty"`
+	InlineClearable bool     `json:"inlineClearable,omitempty"`
 }
 
 // BuildEffortConfig 统一计算某工具的新对话默认思考强度配置（EffortPerModel）：
 //  1. Caps.EffortStandalone 为真（如 Codex，默认思考强度独立存储）：允许未选默认模型、走中转或仅回退清单时展示并可清回默认，命中具体模型声明时收窄至其档位；
 //  2. 否则（如 Antigravity，思考强度编码在默认模型名中）：仅在非中转且默认模型明确支持可调思考强度时返回非空 InlineLevels（精确匹配与变体后缀回落两轮匹配）。
 func BuildEffortConfig(info sessionproto.HarnessInfo, source string, models []chat.ModelChoice, defaults coreapi.Defaults) EffortConfig {
-	out := EffortConfig{
-		Rows: []EffortRow{},
-	}
+	var out EffortConfig
 	if info.Caps.Effort == sessionproto.EffortPerModel {
 		if info.Caps.EffortStandalone {
 			out.InlineLevels, out.InlineValue, out.InlineClearable = buildStandaloneEffort(info, models, defaults)

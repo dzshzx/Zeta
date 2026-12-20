@@ -18,12 +18,10 @@ import (
 )
 
 const (
-	commandUsageLimit       = 50
-	commandUsageMaxBytes    = 1024 * 1024
-	claudeConfigMaxBytes    = 32 * 1024 * 1024
-	claudeDecayHalfLifeDays = 14.0
-	codexLockTimeout        = 100 * time.Millisecond
-	codexLockRetryInterval  = 10 * time.Millisecond
+	commandUsageLimit      = 50
+	commandUsageMaxBytes   = 1024 * 1024
+	codexLockTimeout       = 100 * time.Millisecond
+	codexLockRetryInterval = 10 * time.Millisecond
 )
 
 type rawCommandMeta struct {

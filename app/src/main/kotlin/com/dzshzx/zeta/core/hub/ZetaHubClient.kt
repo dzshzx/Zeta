@@ -169,7 +169,7 @@ class ZetaHubClient(
         val id = ids.incrementAndGet()
         val reply =
             active.request(id, ZetaHubProtocol.encodeCall(id, method, params), timeoutMs, onResult)
-        return extractCallResult(active, reply)
+        return extractCallResult(reply)
     }
 
     override fun callAsync(
@@ -188,7 +188,7 @@ class ZetaHubClient(
             val id = ids.incrementAndGet()
             return active
                 .requestAsync(id, ZetaHubProtocol.encodeCall(id, method, params), timeoutMs)
-                .thenApply { reply -> extractCallResult(active, reply) }
+                .thenApply(::extractCallResult)
         }
         return try {
             CompletableFuture.supplyAsync({ call(method, params, timeoutMs) }, callbackPool)
@@ -238,8 +238,7 @@ class ZetaHubClient(
         val active = currentChild() ?: return
         val id = ids.incrementAndGet()
         runCatching {
-            val reply = active.request(id, ZetaHubProtocol.encodeSimple(id, "drop_all"), timeoutMs)
-            checkProtocolMismatch(active, reply)
+            active.request(id, ZetaHubProtocol.encodeSimple(id, "drop_all"), timeoutMs)
         }
     }
 
@@ -251,8 +250,7 @@ class ZetaHubClient(
         val active = currentChild() ?: return
         val id = ids.incrementAndGet()
         runCatching {
-            val reply = active.request(id, ZetaHubProtocol.encodeDropKey(id, keyId), timeoutMs)
-            checkProtocolMismatch(active, reply)
+            active.request(id, ZetaHubProtocol.encodeDropKey(id, keyId), timeoutMs)
         }
     }
 
@@ -261,8 +259,7 @@ class ZetaHubClient(
         val active = currentChild() ?: return
         val id = ids.incrementAndGet()
         runCatching {
-            val reply = active.request(id, ZetaHubProtocol.encodeSetLang(id, lang), timeoutMs)
-            checkProtocolMismatch(active, reply)
+            active.request(id, ZetaHubProtocol.encodeSetLang(id, lang), timeoutMs)
         }
     }
 
@@ -308,14 +305,11 @@ class ZetaHubClient(
             }
         val id = ids.incrementAndGet()
         val answer = runCatching {
-            val reply =
-                active.request(
-                    id,
-                    ZetaHubProtocol.encodeParseKey(id, keyText, passphrase),
-                    timeoutMs,
-                )
-            checkProtocolMismatch(active, reply)
-            reply
+            active.request(
+                id,
+                ZetaHubProtocol.encodeParseKey(id, keyText, passphrase),
+                timeoutMs,
+            )
         }
             .getOrElse {
                 return KeyParseResult.Failed(it.message ?: Strings.sshNoResponse())
@@ -349,12 +343,13 @@ class ZetaHubClient(
     }
 
     private fun isProtocolMismatchError(err: Throwable): Boolean =
-        (err as? HubException)?.isProtocolMismatch == true ||
-            ZetaHubProtocol.isProtocolMismatch(null, err.message)
+        (err as? HubException)?.isProtocolMismatch == true
 
+    /** 仅在未握手即退出的 hello/stderr 路径做协议版本不匹配判定。 */
     private fun isProtocolMismatchExit(exit: HubExit): Boolean =
-        ZetaHubProtocol.isProtocolMismatch(null, exit.reason) ||
-            ZetaHubProtocol.isProtocolMismatch(null, exit.stderr)
+        !exit.started &&
+            (exit.reason.contains(ZetaHubProtocol.CODE_PROTOCOL_MISMATCH) ||
+                exit.stderr.contains(ZetaHubProtocol.CODE_PROTOCOL_MISMATCH))
 
     private fun failProtocolMismatch(target: Child, detail: String): HubException {
         synchronized(stateLock) { if (child === target) child = null }
@@ -449,7 +444,7 @@ class ZetaHubClient(
     private fun initializeChild(target: Child) {
         val id = ids.incrementAndGet()
         val reply = target.request(id, ZetaHubProtocol.encodeInit(id, initConfig()), initTimeoutMs)
-        val result = extractCallResult(target, reply).jsonObject
+        val result = extractCallResult(reply).jsonObject
         val seq = result.long("seq") ?: 0L
         synchronized(pushLock) {
             syncedCursor = null
@@ -470,7 +465,7 @@ class ZetaHubClient(
                 ZetaHubProtocol.encodeCall(id, "state.delta", params),
                 DEFAULT_CALL_TIMEOUT_MS,
             )
-        val obj = extractCallResult(target, reply).jsonObject
+        val obj = extractCallResult(reply).jsonObject
         val delta = ZetaHubProtocol.decodeDelta(obj)
         if (!delta.full || delta.state == null) {
             throw HubFormatException("state", "a full state object")
@@ -481,7 +476,7 @@ class ZetaHubClient(
     private fun onChildLost(lostChild: Child, exit: HubExit) {
         synchronized(stateLock) { if (child === lostChild) child = null }
         if (closed.get()) return
-        if (isProtocolMismatchExit(exit)) {
+        if (lostChild.hasProtocolMismatch || isProtocolMismatchExit(exit)) {
             reportProtocolMismatch(exit)
             return
         }
@@ -687,7 +682,7 @@ class ZetaHubClient(
                     ZetaHubProtocol.encodeCall(id, "state.delta", params),
                     DEFAULT_CALL_TIMEOUT_MS,
                 )
-            ZetaHubProtocol.decodeDelta(extractCallResult(active, reply).jsonObject)
+            ZetaHubProtocol.decodeDelta(extractCallResult(reply).jsonObject)
         }
             .getOrElse { err ->
                 if (since <= 0L) {
@@ -745,17 +740,7 @@ class ZetaHubClient(
         }
     }
 
-    private fun checkProtocolMismatch(target: Child, reply: JsonObject) {
-        val code = reply.str("code").orEmpty()
-        val err = reply.str("error").orEmpty()
-        if (ZetaHubProtocol.isProtocolMismatch(code, err)) {
-            val detail = err.ifEmpty { ZetaHubProtocol.CODE_PROTOCOL_MISMATCH }
-            throw failProtocolMismatch(target, detail)
-        }
-    }
-
-    private fun extractCallResult(target: Child, reply: JsonObject): JsonElement {
-        checkProtocolMismatch(target, reply)
+    private fun extractCallResult(reply: JsonObject): JsonElement {
         val err = reply.str("error")
         if (!err.isNullOrEmpty()) throw HubException(err, code = reply.str("code").orEmpty())
         return reply["result"] ?: JsonNull
@@ -790,6 +775,9 @@ class ZetaHubClient(
 
         val alive: Boolean
             get() = !dead.get()
+
+        val hasProtocolMismatch: Boolean
+            get() = protocolMismatchReason != null
 
         @Volatile
         var pid: Long = runCatching { process.pid() }.getOrDefault(0L)
@@ -849,7 +837,7 @@ class ZetaHubClient(
             if (hello.str("type") != "hello") {
                 val code = hello.str("code")
                 val err = hello.str("error")
-                if (ZetaHubProtocol.isProtocolMismatch(code, err)) {
+                if (ZetaHubProtocol.isProtocolMismatch(code)) {
                     val detail = err?.ifEmpty { null } ?: ZetaHubProtocol.CODE_PROTOCOL_MISMATCH
                     return HelloResult.ProtocolMismatch(detail, helloPid)
                 }
@@ -895,11 +883,15 @@ class ZetaHubClient(
             onResult: ((JsonElement) -> Unit)? = null,
         ): JsonObject {
             val future = enqueueRequest(id, message, onResult)
-            return runCatching { future.get(timeoutMs, TimeUnit.MILLISECONDS) }
+            val reply = runCatching {
+                future.get(timeoutMs, TimeUnit.MILLISECONDS)
+            }
                 .getOrElse { err ->
                     pending.remove(id)
                     throw translateRequestError(err)
                 }
+            interceptProtocolMismatch(reply)
+            return reply
         }
 
         fun requestAsync(
@@ -913,9 +905,21 @@ class ZetaHubClient(
                 future.orTimeout(timeoutMs, TimeUnit.MILLISECONDS)
             }
             return future.handle { value, err ->
-                if (err == null) return@handle value
+                if (err == null) {
+                    interceptProtocolMismatch(value)
+                    return@handle value
+                }
                 pending.remove(id)
                 throw translateRequestError(err)
+            }
+        }
+
+        private fun interceptProtocolMismatch(reply: JsonObject) {
+            val code = reply.str("code")
+            if (ZetaHubProtocol.isProtocolMismatch(code)) {
+                val detail =
+                    reply.str("error")?.ifEmpty { null } ?: ZetaHubProtocol.CODE_PROTOCOL_MISMATCH
+                throw failProtocolMismatch(this, detail)
             }
         }
 
@@ -995,7 +999,7 @@ class ZetaHubClient(
         private fun deliverReply(req: PendingRequest, message: JsonObject) {
             val code = message.str("code")
             val err = message.str("error")
-            val mismatch = ZetaHubProtocol.isProtocolMismatch(code, err)
+            val mismatch = ZetaHubProtocol.isProtocolMismatch(code)
             if (mismatch) {
                 val detail = err?.ifEmpty { null } ?: ZetaHubProtocol.CODE_PROTOCOL_MISMATCH
                 protocolMismatchReason = detail

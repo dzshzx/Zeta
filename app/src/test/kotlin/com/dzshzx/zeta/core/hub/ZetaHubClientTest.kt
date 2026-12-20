@@ -1133,4 +1133,50 @@ class ZetaHubClientTest {
         assertTrue("$name 绝不调用 exitApp", appExits.isEmpty())
         assertNull("$name 只通知一次 onStartFailed", failed.poll(100, TimeUnit.MILLISECONDS))
     }
+
+    @Test
+    fun callFreeTextMentioningProtocolMismatchWithoutCodeDoesNotEnterTerminalFailure() {
+        val script =
+            File(tempDir, "free-text-mismatch.sh").apply {
+                writeText(
+                    """
+                    #!/bin/sh
+                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
+                    while IFS= read -r line; do
+                      id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
+                      case "${'$'}line" in
+                        *'"method":"init"'*)
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
+                        *'"call":"echo_err"'*)
+                          echo '{"type":"reply","id":'${'$'}id',"error":"user text mentions PROTOCOL_MISMATCH"}' ;;
+                        *'"call":"ping"'*)
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"pong":true}}' ;;
+                      esac
+                    done
+                    """
+                        .trimIndent() + "\n",
+                )
+                setExecutable(true)
+            }
+
+        val failed = LinkedBlockingQueue<Pair<HubExit, Int>>()
+        val client = newClient { script }
+        client.addObserver(
+            object : ZetaHubClient.ChildObserver {
+                override fun onStartFailed(exit: HubExit, failures: Int) {
+                    failed.add(exit to failures)
+                }
+            },
+        )
+        assertTrue(client.start() > 0L)
+
+        val err = runCatching { client.call("echo_err") }.exceptionOrNull() as? HubException
+        assertNotNull(err)
+        assertFalse("无结构化 code 时自由文本不得触发 protocol_mismatch 停连", err!!.isProtocolMismatch)
+        assertEquals("", err.code)
+        assertTrue("子进程应保持存活", client.isRunning)
+        assertTrue(client.call("ping").jsonObject.flag("pong"))
+        assertTrue(appExits.isEmpty())
+        assertNull(failed.poll(100, TimeUnit.MILLISECONDS))
+    }
 }

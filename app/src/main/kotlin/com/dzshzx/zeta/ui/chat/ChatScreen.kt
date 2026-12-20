@@ -69,7 +69,7 @@ fun ChatScreen(
     onOpenSubagent: (String, String) -> Unit = { _, _ -> },
     onOpenTask: (String, String) -> Unit = { key, _ -> onOpenTasks(key) },
     paneOpen: Boolean = false,
-    onOpenClaudeConfig: ((Conversation, ClaudeConfigCommand) -> Unit)? = null,
+    onOpenHarnessConfig: ((Conversation, HarnessConfigCommand) -> Unit)? = null,
 ) {
     val conversations = LocalConversations.current
     val deviceSettings = LocalDeviceSettings.current
@@ -187,7 +187,7 @@ fun ChatScreen(
                                 onOpenRemoteHosts = onOpenRemoteHosts,
                                 onOpenSettings = onOpenSettings,
                                 onOpenSubagent = onOpenSubagent,
-                                onOpenClaudeConfig = onOpenClaudeConfig,
+                                onOpenHarnessConfig = onOpenHarnessConfig,
                                 backToBottom = backToBottom,
                             )
                             ChatScreenSheets(
@@ -238,7 +238,7 @@ private fun ChatMainContent(
     onOpenRemoteHosts: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenSubagent: (String, String) -> Unit,
-    onOpenClaudeConfig: ((Conversation, ClaudeConfigCommand) -> Unit)?,
+    onOpenHarnessConfig: ((Conversation, HarnessConfigCommand) -> Unit)?,
     backToBottom: BackToBottomOverlayState,
 ) {
     if (usable) {
@@ -255,7 +255,7 @@ private fun ChatMainContent(
                     paneOpen = paneOpen,
                     flow = flow,
                     onOpenSubagent = onOpenSubagent,
-                    onOpenClaudeConfig = onOpenClaudeConfig,
+                    onOpenHarnessConfig = onOpenHarnessConfig,
                     backToBottom = backToBottom,
                 )
             }
@@ -319,7 +319,7 @@ private fun ConversationBody(
     paneOpen: Boolean,
     flow: ChatFlowState,
     onOpenSubagent: (String, String) -> Unit,
-    onOpenClaudeConfig: ((Conversation, ClaudeConfigCommand) -> Unit)?,
+    onOpenHarnessConfig: ((Conversation, HarnessConfigCommand) -> Unit)?,
     backToBottom: BackToBottomOverlayState,
 ) {
     val conversations = LocalConversations.current
@@ -403,7 +403,7 @@ private fun ConversationBody(
                 paneOpen = paneOpen,
                 flow = flow,
                 composerFocus = composerFocus,
-                onOpenClaudeConfig = onOpenClaudeConfig,
+                onOpenHarnessConfig = onOpenHarnessConfig,
                 backToBottom = backToBottom,
             )
         },

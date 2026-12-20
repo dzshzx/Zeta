@@ -19,6 +19,7 @@ import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
 import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
+import javax.xml.parsers.SAXParserFactory
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -28,6 +29,9 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import org.w3c.dom.Element
 import org.w3c.dom.Node
+import org.xml.sax.Attributes
+import org.xml.sax.SAXException
+import org.xml.sax.helpers.DefaultHandler
 
 /** 迁移事务的 4 个可注入崩溃检查点，供崩溃恢复对抗单测覆验字节等价恢复。 */
 internal enum class MigrationCheckpoint {
@@ -135,10 +139,13 @@ internal object ZetaPrefsMigration {
         if (!prefsFile.exists() && !backupFile.exists() && !tempFile.exists()) {
             return MigrationResult.NoFile
         }
-        if (prefsFile.isFile && !tempFile.exists() && commitFile.isFile) {
-            val entries = parsePrefsFileStrict(prefsFile)
-            val version = readSchemaVersionStrict(entries)
-            if (version == SCHEMA_VERSION_V2) return MigrationResult.AlreadyUpToDate
+        var preReadPrefsBytes: ByteArray? = null
+        if (prefsFile.isFile && !tempFile.exists() && isCommitLogV2(commitFile)) {
+            val bytes = readBytesStrict(prefsFile)
+            if (SharedPrefsXmlCodec.scanSchemaVersionFast(bytes) == SCHEMA_VERSION_V2) {
+                return MigrationResult.AlreadyUpToDate
+            }
+            preReadPrefsBytes = bytes
         }
 
         return synchronized(processLock) {
@@ -150,10 +157,21 @@ internal object ZetaPrefsMigration {
                     tempFile = tempFile,
                     commitFile = commitFile,
                     checkpointHook = checkpointHook,
+                    preReadPrefsBytes = preReadPrefsBytes,
                 )
             }
         }
     }
+
+    private fun isCommitLogV2(commitFile: File): Boolean =
+        try {
+            commitFile.isFile &&
+                commitFile.length() in 1L..64L &&
+                commitFile.readText(Charsets.UTF_8).trim() ==
+                    "$KEY_SCHEMA_VERSION=$SCHEMA_VERSION_V2"
+        } catch (_: IOException) {
+            false
+        }
 
     private fun migrateLocked(
         prefsFile: File,
@@ -162,6 +180,7 @@ internal object ZetaPrefsMigration {
         tempFile: File,
         commitFile: File,
         checkpointHook: (MigrationCheckpoint) -> Unit,
+        preReadPrefsBytes: ByteArray? = null,
     ): MigrationResult {
         val sourceBytes: ByteArray
         if (!prefsFile.exists()) {
@@ -171,7 +190,7 @@ internal object ZetaPrefsMigration {
             }
             sourceBytes = readBytesStrict(backupFile)
         } else {
-            sourceBytes = readBytesStrict(prefsFile)
+            sourceBytes = preReadPrefsBytes ?: readBytesStrict(prefsFile)
         }
 
         val entries = SharedPrefsXmlCodec.parse(sourceBytes)
@@ -352,9 +371,6 @@ internal object ZetaPrefsMigration {
         return migrateLegacyHarnessArray(array, strict = true).toString()
     }
 
-    private fun parsePrefsFileStrict(file: File): LinkedHashMap<String, PrefValue> =
-        SharedPrefsXmlCodec.parse(readBytesStrict(file))
-
     private fun readBytesStrict(file: File): ByteArray =
         try {
             file.readBytes()
@@ -482,6 +498,151 @@ internal sealed interface PrefValue {
 
 /** 严格解析与确定性输出 Android `SharedPreferences` XML（`<map>...</map>`）。 */
 internal object SharedPrefsXmlCodec {
+    /**
+     * 稳态冷启动轻量流式校验：只用 [SAXParserFactory] 扫描事件流（零 DOM 树、零值字符串与条目 Map 分配），同时保留 fail-closed 严格检查（禁
+     * DOCTYPE/外部实体、核验 `<map>` 根与子节点结构及 `name`/`value` 属性）。返回 `null` 表示损坏、截断、缺失 `schemaVersion`
+     * 或类型不符，由调用方回退严格 DOM 解析/报错。
+     */
+    fun scanSchemaVersionFast(
+        bytes: ByteArray,
+        factoryProvider: () -> SAXParserFactory = { SAXParserFactory.newInstance() },
+    ): Int? {
+        if (bytes.isEmpty()) return null
+        val factory =
+            try {
+                factoryProvider().apply {
+                    isNamespaceAware = false
+                    // Android ART 内置 Expat 解析器未覆写 setXIncludeAware，直接调用会抛
+                    // UnsupportedOperationException。
+                    try {
+                        isXIncludeAware = false
+                    } catch (_: UnsupportedOperationException) {}
+                    trySetFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
+                    trySetFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+                    trySetFeature("http://xml.org/sax/features/external-general-entities", false)
+                    trySetFeature("http://xml.org/sax/features/external-parameter-entities", false)
+                }
+            } catch (_: Exception) {
+                return null
+            }
+        var depth = 0
+        var seenRoot = false
+        var schemaVersion: Int? = null
+        var inSet = false
+        val handler =
+            object : DefaultHandler() {
+                override fun startElement(
+                    uri: String?,
+                    localName: String?,
+                    qName: String?,
+                    attributes: Attributes,
+                ) {
+                    val tag = qName.orEmpty()
+                    when (depth) {
+                        0 -> {
+                            if (seenRoot || tag != "map") {
+                                throw SAXException("root must be <map>")
+                            }
+                            seenRoot = true
+                        }
+                        1 -> {
+                            val name =
+                                attributes.getValue("name")
+                                    ?: throw SAXException("<$tag> missing name")
+                            when (tag) {
+                                "int" -> {
+                                    val raw =
+                                        attributes.getValue("value")
+                                            ?: throw SAXException("<int> missing value")
+                                    val parsed =
+                                        raw.toIntOrNull() ?: throw SAXException("invalid int")
+                                    if (name == ZetaPrefsMigration.KEY_SCHEMA_VERSION) {
+                                        schemaVersion = parsed
+                                    }
+                                }
+                                "long" -> {
+                                    val raw =
+                                        attributes.getValue("value")
+                                            ?: throw SAXException("<long> missing value")
+                                    raw.toLongOrNull() ?: throw SAXException("invalid long")
+                                    if (name == ZetaPrefsMigration.KEY_SCHEMA_VERSION) {
+                                        throw SAXException("schemaVersion must be int")
+                                    }
+                                }
+                                "float" -> {
+                                    val raw =
+                                        attributes.getValue("value")
+                                            ?: throw SAXException("<float> missing value")
+                                    raw.toFloatOrNull() ?: throw SAXException("invalid float")
+                                    if (name == ZetaPrefsMigration.KEY_SCHEMA_VERSION) {
+                                        throw SAXException("schemaVersion must be int")
+                                    }
+                                }
+                                "boolean" -> {
+                                    val raw =
+                                        attributes.getValue("value")
+                                            ?: throw SAXException("<boolean> missing value")
+                                    if (raw != "true" && raw != "false") {
+                                        throw SAXException("invalid boolean")
+                                    }
+                                    if (name == ZetaPrefsMigration.KEY_SCHEMA_VERSION) {
+                                        throw SAXException("schemaVersion must be int")
+                                    }
+                                }
+                                "string",
+                                "null" -> {
+                                    if (name == ZetaPrefsMigration.KEY_SCHEMA_VERSION) {
+                                        throw SAXException("schemaVersion must be int")
+                                    }
+                                }
+                                "set" -> {
+                                    if (name == ZetaPrefsMigration.KEY_SCHEMA_VERSION) {
+                                        throw SAXException("schemaVersion must be int")
+                                    }
+                                    inSet = true
+                                }
+                                else -> throw SAXException("unsupported element <$tag>")
+                            }
+                        }
+                        2 -> {
+                            if (!inSet || tag != "string") {
+                                throw SAXException("unsupported nested element <$tag>")
+                            }
+                        }
+                        else -> throw SAXException("unsupported nesting depth $depth")
+                    }
+                    depth++
+                }
+
+                override fun endElement(uri: String?, localName: String?, qName: String?) {
+                    depth--
+                    if (depth == 1) inSet = false
+                }
+
+                override fun characters(ch: CharArray, start: Int, length: Int) {
+                    if (depth == 1 || inSet && depth == 2) {
+                        for (i in start until start + length) {
+                            if (!ch[i].isWhitespace()) {
+                                throw SAXException("unexpected text node")
+                            }
+                        }
+                    }
+                }
+            }
+        return try {
+            factory.newSAXParser().parse(ByteArrayInputStream(bytes), handler)
+            if (seenRoot && depth == 0) schemaVersion else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun SAXParserFactory.trySetFeature(name: String, value: Boolean) {
+        try {
+            setFeature(name, value)
+        } catch (_: Exception) {}
+    }
+
     fun parse(
         bytes: ByteArray,
         factoryProvider: () -> DocumentBuilderFactory = { DocumentBuilderFactory.newInstance() },

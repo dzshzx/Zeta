@@ -16,6 +16,7 @@ import (
 func TestHubArchitectureBoundary(t *testing.T) {
 	forbidden := []string{
 		"github.com/dzshzx/Zeta/helper/bridgeproto",
+		"github.com/dzshzx/Zeta/helper/bridgekit",
 		"github.com/dzshzx/Zeta/helper/agybridge",
 		"github.com/dzshzx/Zeta/helper/codexbridge",
 		"github.com/dzshzx/Zeta/helper/conv",
@@ -23,6 +24,7 @@ func TestHubArchitectureBoundary(t *testing.T) {
 		"github.com/dzshzx/Zeta/helper/agystore",
 		"github.com/dzshzx/Zeta/helper/codexstore",
 		"github.com/dzshzx/Zeta/helper/accounts",
+		"github.com/dzshzx/Zeta/helper/internal/migratev2",
 	}
 
 	fset := token.NewFileSet()

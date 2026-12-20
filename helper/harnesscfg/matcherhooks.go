@@ -115,7 +115,7 @@ func (s *Store) loadMatcherHooksFile(path, scope string, spec matcherHooksSpec, 
 			continue
 		}
 		for i, item := range rawList {
-			if entry, ok := parseClaudeHookItem(ev, i, scope, enabled, item); ok {
+			if entry, ok := parseMatcherHookItem(ev, i, scope, enabled, item); ok {
 				out = append(out, entry)
 			}
 		}
@@ -123,7 +123,7 @@ func (s *Store) loadMatcherHooksFile(path, scope string, spec matcherHooksSpec, 
 	return out, fileDisabled, nil
 }
 
-func parseClaudeHookItem(event string, idx int, scope string, enabled bool, item any) (HookEntry, bool) {
+func parseMatcherHookItem(event string, idx int, scope string, enabled bool, item any) (HookEntry, bool) {
 	var matcher AgyHookMatcher
 	if json.Unmarshal([]byte(compactJSON(item)), &matcher) != nil {
 		return HookEntry{}, false
@@ -159,7 +159,7 @@ func (s *Store) writableMatcherHooksPath(spec matcherHooksSpec, cwd, scope strin
 	return writableHooksPathFor(scope, spec.userPath(s.Home()), spec.projectPath(cwd, s.Home()))
 }
 
-func parseClaudeHookRef(name string) (event string, idx int, ok bool) {
+func parseMatcherHookRef(name string) (event string, idx int, ok bool) {
 	ev, rawIdx, found := strings.Cut(strings.TrimSpace(name), "#")
 	if !found || ev == "" || rawIdx == "" {
 		return "", 0, false
@@ -241,7 +241,7 @@ func (s *Store) saveMatcherHook(spec matcherHooksSpec, cwd string, draft HookDra
 		return HooksView{}, locales.Err("cfgHookUnsupportedEvent", "event", event)
 	}
 	orig := strings.TrimSpace(draft.OriginalName)
-	origEvent, origIdx, refOK := parseClaudeHookRef(orig)
+	origEvent, origIdx, refOK := parseMatcherHookRef(orig)
 	if orig != "" && !refOK {
 		return HooksView{}, locales.Err("cfgHookNotFound", "name", orig)
 	}
@@ -293,7 +293,7 @@ func (s *Store) deleteMatcherHook(spec matcherHooksSpec, cwd, scope, name, rev s
 	if name == "" {
 		return HooksView{}, locales.Err("cfgHookNameEmpty")
 	}
-	ev, idx, ok := parseClaudeHookRef(name)
+	ev, idx, ok := parseMatcherHookRef(name)
 	if !ok {
 		return HooksView{}, locales.Err("cfgHookNotFound", "name", name)
 	}

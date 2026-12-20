@@ -38,9 +38,8 @@ type Item struct {
 	PeerHarness string   `json:"peer_harness,omitempty"` // user：发信对话的工具标识（跨 CLI 互通时标明来源工具）
 
 	// user：这一轮能做什么。归约器不管，由核心按对话的规则算好（SetRound，见 docs/core.md 的 conv.items）
-	Rewindable bool   `json:"rewindable,omitempty"`
-	Forkable   bool   `json:"forkable,omitempty"`
-	RoundLast  string `json:"round_last,omitempty"`
+	Forkable  bool   `json:"forkable,omitempty"`
+	RoundLast string `json:"round_last,omitempty"`
 	// ForkAnchor：user 这一轮末尾的分叉锚点（如 Antigravity 的 "step-<N>"），仅核心内部使用，不下发客户端。
 	ForkAnchor string `json:"-"`
 
@@ -74,11 +73,10 @@ func (it *Item) Rev() int { return it.rev }
 // 两次发布间 Rev 与 AppendRev 增量一致时，说明没有任何其他字段或步骤被改过。
 func (it *Item) AppendRev() int { return it.appendRev }
 
-// Round 是用户消息所在这一轮能做什么（Item 的 Rewindable、Forkable、RoundLast）。
+// Round 是用户消息所在这一轮能做什么（Item 的 Forkable、RoundLast）。
 type Round struct {
-	Rewindable bool
-	Forkable   bool
-	Last       string
+	Forkable bool
+	Last     string
 }
 
 // SetCompactionSummary 在实时流收到 isCompactSummary 时回填摘要并推进条目修订号，仅核心内部使用。
@@ -110,10 +108,10 @@ func (it *Item) SetTurnID(id string) {
 
 // SetRound 记下这一轮能做什么；变了才算改过一次，推送时据此重推这一项。
 func (it *Item) SetRound(r Round) {
-	if it.Rewindable == r.Rewindable && it.Forkable == r.Forkable && it.RoundLast == r.Last {
+	if it.Forkable == r.Forkable && it.RoundLast == r.Last {
 		return
 	}
-	it.Rewindable, it.Forkable, it.RoundLast = r.Rewindable, r.Forkable, r.Last
+	it.Forkable, it.RoundLast = r.Forkable, r.Last
 	touch(it)
 }
 

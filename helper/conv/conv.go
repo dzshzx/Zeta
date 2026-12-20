@@ -271,7 +271,7 @@ func New(id string, spec Spec, deps Deps, send Send) *Conversation {
 	}
 	c.usage = c.newUsageTracker()
 	c.initObservers()
-	c.modes.claudeDefault = c.defaultModeFunc()
+	c.modes.defaultMode = c.defaultModeFunc()
 	c.modes.normalize = func(mode string) string { return c.def().NormalizeMode(mode) }
 	c.setCommands(deps.Store.Commands.recallRawFor(harness, spec.Cwd))
 	if fn := c.tool().CachedModels; fn != nil {

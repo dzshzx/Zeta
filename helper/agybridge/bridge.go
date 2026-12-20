@@ -145,7 +145,7 @@ type sessionOpenCall struct {
 
 type bridge struct {
 	bridgekit.Runtime
-	bus    *bridgeproto.StreamWriter
+	bus    bridgekit.BusRuntime
 	opts   RunOptions
 	home   string
 	agyDir string
@@ -202,7 +202,7 @@ type bridge struct {
 	deniedTools         []permRule
 	allowedTools        []permRule
 
-	prompts agyPromptStore
+	prompts bridgekit.PromptStore[pendingPrompt]
 	ids     bridgekit.IDSource
 
 	turnSeq             int

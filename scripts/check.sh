@@ -325,40 +325,37 @@ check_main_deps() {
 check_desktop_no_cli_protocol() {
   local forbidden_deps="^$main_mod/helper/(bridgekit|agybridge|codexbridge|conv|host|agystore|codexstore|accounts|internal/migratev2)(/|$)"
   local forbidden_direct="^$main_mod/helper/bridgeproto(/|$)"
-  local deps direct hit fail=0
+  local out hit fail=0
 
-  deps=$(GOOS=windows GOARCH=amd64 CGO_ENABLED=0 "$go_root/bin/go" list -deps -test ./windows/...) || return 1
-  hit=$(sed 's/ \[.*\]$//' <<<"$deps" | grep -E "$forbidden_deps" | LC_ALL=C sort -u || true)
+  out=$(GOOS=windows GOARCH=amd64 CGO_ENABLED=0 "$go_root/bin/go" list -test \
+    -f '{{range .Deps}}D {{.}}{{"\n"}}{{end}}{{range .Imports}}I {{.}}{{"\n"}}{{end}}{{range .TestImports}}I {{.}}{{"\n"}}{{end}}{{range .XTestImports}}I {{.}}{{"\n"}}{{end}}' \
+    ./windows/...) || return 1
+  hit=$(sed -n 's/^D //p' <<<"$out" | sed 's/ \[.*\]$//' | grep -E "$forbidden_deps" | LC_ALL=C sort -u || true)
   if [[ -n $hit ]]; then
     printf 'check: windows/ 不得链接 CLI 协议桥、引擎实现、存储、账号或迁移包（docs/desktop.md）：\n%s\n' "$hit" >&2
     fail=1
   fi
-  direct=$(GOOS=windows GOARCH=amd64 CGO_ENABLED=0 "$go_root/bin/go" list \
-    -f '{{range .Imports}}{{.}}{{"\n"}}{{end}}{{range .TestImports}}{{.}}{{"\n"}}{{end}}{{range .XTestImports}}{{.}}{{"\n"}}{{end}}' \
-    ./windows/...) || return 1
-  hit=$(grep -E "$forbidden_direct" <<<"$direct" | LC_ALL=C sort -u || true)
+  hit=$(sed -n 's/^I //p' <<<"$out" | grep -E "$forbidden_direct" | LC_ALL=C sort -u || true)
   if [[ -n $hit ]]; then
     printf 'check: windows/ 不得直接导入内部总线包 helper/bridgeproto：\n%s\n' "$hit" >&2
     fail=1
   fi
 
-  local goos pkg_list hub_pkgs=()
+  local goos hub_exempt="^$main_mod/hub/hubtest(/|$)"
   for goos in linux windows; do
-    pkg_list=$(GOOS=$goos GOARCH=amd64 CGO_ENABLED=0 "$go_root/bin/go" list ./hub/...) || return 1
-    mapfile -t hub_pkgs < <(grep -v -E "^$main_mod/hub/hubtest(/|$)" <<<"$pkg_list" || true)
-    if ((${#hub_pkgs[@]} == 0)); then
+    out=$(GOOS=$goos GOARCH=amd64 CGO_ENABLED=0 "$go_root/bin/go" list \
+      -f '{{$p := .ImportPath}}P {{$p}}{{"\n"}}{{range .Deps}}D {{$p}} {{.}}{{"\n"}}{{end}}{{range .Imports}}I {{$p}} {{.}}{{"\n"}}{{end}}' \
+      ./hub/...) || return 1
+    if ! awk -v re="$hub_exempt" '$1 == "P" && $2 !~ re { found = 1; exit } END { exit !found }' <<<"$out"; then
       echo "check: hub/（GOOS=$goos）未找到任何非测试包" >&2
       return 1
     fi
-    deps=$(GOOS=$goos GOARCH=amd64 CGO_ENABLED=0 "$go_root/bin/go" list -deps "${hub_pkgs[@]}") || return 1
-    hit=$(sed 's/ \[.*\]$//' <<<"$deps" | grep -E "$forbidden_deps" | LC_ALL=C sort -u || true)
+    hit=$(awk -v re="$hub_exempt" '$1 == "D" && $2 !~ re { print $3 }' <<<"$out" | sed 's/ \[.*\]$//' | grep -E "$forbidden_deps" | LC_ALL=C sort -u || true)
     if [[ -n $hit ]]; then
       printf 'check: hub/（非测试，GOOS=%s）不得链接 CLI 协议桥、引擎实现、存储、账号或迁移包：\n%s\n' "$goos" "$hit" >&2
       fail=1
     fi
-    direct=$(GOOS=$goos GOARCH=amd64 CGO_ENABLED=0 "$go_root/bin/go" list \
-      -f '{{range .Imports}}{{.}}{{"\n"}}{{end}}' "${hub_pkgs[@]}") || return 1
-    hit=$(grep -E "$forbidden_direct" <<<"$direct" | LC_ALL=C sort -u || true)
+    hit=$(awk -v re="$hub_exempt" '$1 == "I" && $2 !~ re { print $3 }' <<<"$out" | grep -E "$forbidden_direct" | LC_ALL=C sort -u || true)
     if [[ -n $hit ]]; then
       printf 'check: hub/（非测试，GOOS=%s）不得直接导入内部总线包 helper/bridgeproto：\n%s\n' "$goos" "$hit" >&2
       fail=1

@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.ui.settings
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import com.dzshzx.zeta.core.Conversation
@@ -14,8 +13,6 @@ import com.dzshzx.zeta.core.effortLabel
 import com.dzshzx.zeta.core.formatTokens
 import com.dzshzx.zeta.core.harness.HarnessDefaults
 import com.dzshzx.zeta.core.hub.HubDefaultsChange
-import com.dzshzx.zeta.core.hub.HubEffortConfig
-import com.dzshzx.zeta.core.hub.HubEffortRow
 import com.dzshzx.zeta.core.hub.HubModelChoices
 import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
@@ -27,10 +24,6 @@ import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.ErrorRow
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
-import com.dzshzx.zeta.ui.components.miuix.MiuixPage
-import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
-import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
-import com.dzshzx.zeta.ui.components.miuix.ValuePickerRow
 import com.dzshzx.zeta.ui.setup.problem
 import com.dzshzx.zeta.ui.setup.runConfig
 
@@ -319,96 +312,6 @@ internal fun DefaultToolPermissionPreference(
         followLabel = null,
     ) { value ->
         value?.let { write(HubDefaultsChange.ToolPermission(it)) }
-    }
-}
-
-@Composable
-internal fun DefaultEffortEntry(
-    backend: String,
-    harness: String,
-    onOpen: () -> Unit,
-) {
-    val deviceSettings = LocalDeviceSettings.current
-    val effortConfig = deviceSettings.effortConfig(backend, harness) ?: return
-    ValuePickerRow(
-        Strings.settingsDefaultsEffort(),
-        effortSummary(effortConfig, harness),
-        onOpen,
-    )
-}
-
-@Composable
-internal fun DefaultEffortScreen(
-    backend: String,
-    harness: String,
-    onBack: () -> Unit,
-    problem: String? = null,
-) {
-    val deviceSettings = LocalDeviceSettings.current
-    val write = rememberDefaultsWriter(backend, harness)
-    val effortConfig = deviceSettings.effortConfig(backend, harness)
-    val waiting = deviceSettings.modelChoices(backend, harness).isUnknown
-    val usable = deviceSettings.usable(backend)
-    LaunchedEffect(deviceSettings, backend, harness, usable) {
-        if (usable) deviceSettings.ensureModelChoices(backend, harness)
-    }
-    MiuixPage(title = Strings.settingsDefaultsEffort(), onBack = onBack) {
-        item(key = "efforts") {
-            PreferenceGroup(footer = effortFooter(waiting, harness)) {
-                if (effortConfig == null) {
-                    item { DefaultsGroupPending(backend, harness, problem) }
-                } else {
-                    effortItems(effortConfig.rows, harnessFollowLabel(harness), write)
-                }
-            }
-        }
-    }
-}
-
-private fun PreferenceGroupScope.effortItems(
-    rows: List<HubEffortRow>,
-    followLabel: String,
-    write: (HubDefaultsChange) -> Unit,
-) {
-    for (row in rows) {
-        item {
-            val title = row.title.ifEmpty { Strings.settingsDefaultsOtherModels() }
-            FollowDropdownPreference(
-                title = title,
-                choices = effortChoices(row.levels),
-                value = row.value.ifEmpty { null },
-                unknown = { effortLabel(it) ?: it },
-                followLabel = followLabel,
-            ) { level ->
-                write(HubDefaultsChange.Effort(row.model, level))
-            }
-        }
-    }
-}
-
-internal fun effortSummary(effortConfig: HubEffortConfig, harness: String): String {
-    val perModel =
-        effortConfig.rows
-            .filter { it.model.isNotEmpty() && it.value.isNotEmpty() }
-            .map { row ->
-                Strings.settingsDefaultsModelEffort(row.title, effortLabel(row.value) ?: row.value)
-            }
-    val rest =
-        effortConfig.rows
-            .firstOrNull { it.model.isEmpty() }
-            ?.value
-            ?.ifEmpty { null }
-            ?.let { effortLabel(it) ?: it }
-    return when {
-        perModel.isEmpty() -> rest ?: Strings.settingsDefaultsEffortUnset(Harnesses.title(harness))
-        rest == null -> perModel.joinToString(Strings.settingsDefaultsCommaSeparator())
-        else ->
-            (perModel +
-                    Strings.settingsDefaultsModelEffort(
-                        Strings.settingsDefaultsOtherModels(),
-                        rest,
-                    ))
-                .joinToString(Strings.settingsDefaultsCommaSeparator())
     }
 }
 

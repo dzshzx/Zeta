@@ -74,6 +74,8 @@ private fun ToolStep.hidesTyping(): Boolean {
     return typing && !look.phoneInput(input).str("text").isNullOrEmpty()
 }
 
+internal fun ToolStep.hasDiff(): Boolean = diff != null || diffs.isNotEmpty()
+
 internal fun ToolStep.allDiffs(): List<FileDiff> = diffs.ifEmpty { listOfNotNull(diff) }
 
 internal fun formatToolLocation(location: ToolLocation): String =

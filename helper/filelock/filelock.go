@@ -47,10 +47,10 @@ func acquireProcessLock(key string) func() {
 // ResolveWritePath 将目标路径解引到实际要写入的目标；若解引后仍为符号链接或父目录段存在符号链接成环，返回错误。
 func ResolveWritePath(path string) (string, error) {
 	real, looped := resolveRealPath(path)
-	if looped || isSymlink(real) {
+	if looped {
 		return "", &os.PathError{Op: "readlink", Path: path, Err: lockLoopErr}
 	}
-	if _, err := os.Lstat(real); err != nil && errors.Is(err, lockLoopErr) {
+	if fi, err := os.Lstat(real); (err == nil && fi.Mode()&fs.ModeSymlink != 0) || (err != nil && errors.Is(err, lockLoopErr)) {
 		return "", &os.PathError{Op: "readlink", Path: path, Err: lockLoopErr}
 	}
 	return real, nil
@@ -91,11 +91,6 @@ func WithFileLock(lockPath string, fn func() error) error {
 	}
 	defer unlock()
 	return fn()
-}
-
-func isSymlink(p string) bool {
-	fi, err := os.Lstat(p)
-	return err == nil && fi.Mode()&fs.ModeSymlink != 0
 }
 
 type resolvedLink struct {

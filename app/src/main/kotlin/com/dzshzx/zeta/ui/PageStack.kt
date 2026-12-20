@@ -34,7 +34,7 @@ sealed interface AppPage {
      * 子页上（/config）。
      */
     @Serializable
-    data class ClaudeConfig(
+    data class HarnessConfig(
         val backend: String,
         val permissionsCwd: String? = null,
         val harness: String? = null,

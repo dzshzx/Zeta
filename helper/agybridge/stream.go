@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/bridgekit"
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/usage"
 )
@@ -172,7 +173,7 @@ func (st *agyStepTimer) settleOutput(now, totalOut int64) usage.StepTiming {
 }
 
 type turnStream struct {
-	*agyStreamEmitter
+	*bridgekit.StreamEmitter
 	tools                 map[string]*trackedTool
 	outOfTurn             bool
 	turnUsage             *acpUsage
@@ -200,8 +201,8 @@ func (ts *turnStream) isCoordinatorWaiting() bool {
 
 func (b *bridge) newTurnStream() *turnStream {
 	return &turnStream{
-		agyStreamEmitter: newAgyStreamEmitter(b, b.ids.Next("agy-turn-")),
-		tools:            map[string]*trackedTool{},
+		StreamEmitter: bridgekit.NewStreamEmitter(&b.bus, b.ids.Next("agy-turn-"), func() string { return b.currentModel }),
+		tools:         map[string]*trackedTool{},
 	}
 }
 

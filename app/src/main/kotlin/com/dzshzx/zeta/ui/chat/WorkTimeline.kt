@@ -305,7 +305,28 @@ private fun MergedStepRow(
     onOpenSubagent: ((String) -> Unit)?,
 ) {
     val open = folds.rowOpen(row)
-    val diffs = row.steps.flatMap { (it as? ToolStep)?.allDiffs().orEmpty() }
+    val diffCounts =
+        remember(row.steps) {
+            var hasAny = false
+            var added = 0
+            var removed = 0
+            for (step in row.steps) {
+                val tool = step as? ToolStep ?: continue
+                if (tool.diffs.isNotEmpty()) {
+                    hasAny = true
+                    for (d in tool.diffs) {
+                        added += d.added
+                        removed += d.removed
+                    }
+                } else {
+                    val d = tool.diff ?: continue
+                    hasAny = true
+                    added += d.added
+                    removed += d.removed
+                }
+            }
+            if (hasAny) added to removed else null
+        }
     val elapsed = row.steps.sumOf { it.elapsedMs(0L) ?: 0L }
     val running = row.runningStep
     val failed = row.failedCount
@@ -332,10 +353,10 @@ private fun MergedStepRow(
                     if (running == null && failed > 0) MiuixTheme.colorScheme.error
                     else Color.Unspecified,
             ) {
-                if (diffs.isNotEmpty()) {
+                if (diffCounts != null) {
                     ChangeCounts(
-                        added = diffs.sumOf { it.added },
-                        removed = diffs.sumOf { it.removed },
+                        added = diffCounts.first,
+                        removed = diffCounts.second,
                         modifier = Modifier.padding(start = 8.dp),
                     )
                 }

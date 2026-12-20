@@ -136,16 +136,16 @@ func TestRoundsMatchTheChecks(t *testing.T) {
 		c := &Conversation{r: r, session: session, harness: sessionproto.HarnessAgy}
 		c.markRounds()
 		want := map[*transcript.Item]transcript.Round{
-			u1: {Rewindable: false, Forkable: session != "", Last: work.ID},
-			u2: {Rewindable: false, Forkable: false, Last: ""},
-			u3: {Rewindable: false, Forkable: session != "", Last: failed.ID},
+			u1: {Forkable: session != "", Last: work.ID},
+			u2: {Forkable: false, Last: ""},
+			u3: {Forkable: session != "", Last: failed.ID},
 		}
 		for it, w := range want {
-			got := transcript.Round{Rewindable: it.Rewindable, Forkable: it.Forkable, Last: it.RoundLast}
+			got := transcript.Round{Forkable: it.Forkable, Last: it.RoundLast}
 			if got != w {
 				t.Errorf("会话号 %q，%s：%+v，要 %+v", session, it.Text, got, w)
 			}
-			_, _, _, ok := branchEnd(r.Items, it.ID, false, true)
+			_, _, ok := branchEnd(r.Items, it.ID, true)
 			if it.Forkable != (ok && session != "") {
 				t.Errorf("会话号 %q，%s：forkable %v，branchEnd %v", session, it.Text, it.Forkable, ok)
 			}
@@ -164,13 +164,13 @@ func TestRoundsArePushed(t *testing.T) {
 	h, c, l := twoTurns(t)
 	first, second := h.item(1, "user", "一"), h.item(1, "user", "二")
 	answer1, answer2 := h.item(1, "answer", "回答一"), h.item(1, "answer", "回答二")
-	if first["rewindable"] != nil || first["round_last"] != answer1["id"] ||
+	if first["round_last"] != answer1["id"] ||
 		second["round_last"] != answer2["id"] || second["forkable"] != true {
 		t.Fatalf("各轮：%v %v", first, second)
 	}
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "三"})
 	h.settle(c)
-	if third := h.item(1, "user", "三"); third["round_last"] != nil || third["rewindable"] != nil {
+	if third := h.item(1, "user", "三"); third["round_last"] != nil {
 		t.Fatalf("刚发出的一轮：%v", third)
 	}
 	h.feed(c, l, initLine("s1"))

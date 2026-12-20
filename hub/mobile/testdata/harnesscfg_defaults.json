@@ -35,7 +35,6 @@
     "cwd": "/work"
   },
   "effort": {
-    "rows": [],
     "inlineValue": "high",
     "inlineLevels": [
       "low",

@@ -194,8 +194,8 @@ func TestAgyUpdateStepsAndRewindDisabled(t *testing.T) {
 	}
 	u := h.item(1, "user", "执行计划")
 	a := h.item(1, "answer", "全部就绪")
-	if u["rewindable"] == true || u["forkable"] != true {
-		t.Fatalf("agy 最后一轮应仅标记可分支不可撤回：u=%v", u)
+	if u["forkable"] != true {
+		t.Fatalf("agy 最后一轮应标记可分支：u=%v", u)
 	}
 	uid, _ := u["id"].(string)
 	aid, _ := a["id"].(string)
@@ -219,11 +219,11 @@ func TestAgyUpdateStepsAndRewindDisabled(t *testing.T) {
 	u1 := h.item(1, "user", "执行计划")
 	u2 := h.item(1, "user", "第二步")
 	a2 := h.item(1, "answer", "完成")
-	if u1["forkable"] == true || u1["rewindable"] == true {
-		t.Fatalf("agy 无锚点的非最后一轮不应标记可分支或可撤回：u1=%v", u1)
+	if u1["forkable"] == true {
+		t.Fatalf("agy 无锚点的非最后一轮不应标记可分支：u1=%v", u1)
 	}
-	if u2["forkable"] != true || u2["rewindable"] == true {
-		t.Fatalf("agy 最后一轮应仅标记可分支：u2=%v", u2)
+	if u2["forkable"] != true {
+		t.Fatalf("agy 最后一轮应标记可分支：u2=%v", u2)
 	}
 	if err := callConvErr(t, h, "conv.fork", map[string]any{"conv": "a", "as": "mid-no-anchor", "last": aid}); err == nil {
 		t.Fatal("agy 无锚点的中间轮分支应当失败")
@@ -236,8 +236,8 @@ func TestAgyUpdateStepsAndRewindDisabled(t *testing.T) {
 
 	u2 = h.item(1, "user", "第二步")
 	a3 := h.item(1, "answer", "第三轮完成")
-	if u2["forkable"] != true || u2["rewindable"] == true {
-		t.Fatalf("agy 带锚点的中间轮应标记可分支不可撤回：u2=%v", u2)
+	if u2["forkable"] != true {
+		t.Fatalf("agy 带锚点的中间轮应标记可分支：u2=%v", u2)
 	}
 	h.call(1, "conv.fork", map[string]any{"conv": "a", "as": "mid", "last": a2["id"]})
 	mid := h.conv(1, "mid")

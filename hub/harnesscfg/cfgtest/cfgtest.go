@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"testing"
 
@@ -70,7 +71,11 @@ func helper() (string, error) {
 			return
 		}
 		repoRoot := filepath.Dir(src)
-		out, err = exec.Command("go", "build", "-C", repoRoot, "-o", filepath.Join(binDir, "agy"), "./tools/fake-agy").CombinedOutput()
+		agyName := "agy"
+		if runtime.GOOS == "windows" {
+			agyName += ".exe"
+		}
+		out, err = exec.Command("go", "build", "-C", repoRoot, "-o", filepath.Join(binDir, agyName), "./tools/fake-agy").CombinedOutput()
 		if err != nil {
 			buildErr = fmt.Errorf("编不出冒充 agy 的程序：%v\n%s", err, out)
 		}

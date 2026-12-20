@@ -70,7 +70,7 @@ class SlashSuggestionsScreenTest : ComposeUiTest() {
     private fun show(
         harness: String = Harnesses.DEFAULT,
         customCommands: List<SlashCommand> = commands,
-        onOpenClaudeConfig: ((Conversation, ClaudeConfigCommand) -> Unit)? = null,
+        onOpenHarnessConfig: ((Conversation, HarnessConfigCommand) -> Unit)? = null,
     ) {
         val runtime = Fixtures.readyRuntime(app, transport = startHubTransport())
         compose.runOnUiThread {
@@ -92,7 +92,7 @@ class SlashSuggestionsScreenTest : ComposeUiTest() {
                     ChatScreen(
                         onOpenPane = {},
                         onOpenSettings = {},
-                        onOpenClaudeConfig = onOpenClaudeConfig,
+                        onOpenHarnessConfig = onOpenHarnessConfig,
                     )
                 }
             }
@@ -117,12 +117,12 @@ class SlashSuggestionsScreenTest : ComposeUiTest() {
 
     @Test
     fun localConfigCommandsAreSuggestedAndOpenForTheCurrentConversation() {
-        val opened = mutableListOf<Pair<String, ClaudeConfigCommand>>()
+        val opened = mutableListOf<Pair<String, HarnessConfigCommand>>()
         show { conversation, command -> opened += conversation.key to command }
         for ((prefix, name, command) in
             listOf(
-                Triple("/conf", "/config", ClaudeConfigCommand.Config),
-                Triple("/perm", "/permissions", ClaudeConfigCommand.Permissions),
+                Triple("/conf", "/config", HarnessConfigCommand.Config),
+                Triple("/perm", "/permissions", HarnessConfigCommand.Permissions),
             )) {
             field.performTextInput(prefix)
             waitForText(name)
@@ -136,7 +136,7 @@ class SlashSuggestionsScreenTest : ComposeUiTest() {
 
     @Test
     fun permissionsCommandIsGatedByHarnessCapabilityInHub() {
-        val opened = mutableListOf<ClaudeConfigCommand>()
+        val opened = mutableListOf<HarnessConfigCommand>()
         show(harness = Harnesses.CODEX, customCommands = emptyList()) { _, command ->
             opened += command
         }
@@ -146,7 +146,7 @@ class SlashSuggestionsScreenTest : ComposeUiTest() {
         compose.onNodeWithText("/config").performClick()
         waitForFieldText("/config ")
         compose.onNodeWithContentDescription(Strings.composerSend()).performClick()
-        awaitUi(5_000L) { opened == listOf(ClaudeConfigCommand.Config) }
+        awaitUi(5_000L) { opened == listOf(HarnessConfigCommand.Config) }
     }
 
     @Test

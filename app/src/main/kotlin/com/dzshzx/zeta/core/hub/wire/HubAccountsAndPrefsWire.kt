@@ -120,16 +120,7 @@ internal data class HarnessLocalSetParamsWire(
 )
 
 @Serializable
-internal data class EffortRowWire(
-    val model: String = "",
-    val title: String = "",
-    val value: String = "",
-    val levels: List<String>? = null,
-)
-
-@Serializable
 internal data class EffortConfigWire(
-    val rows: List<EffortRowWire>? = null,
     val inlineValue: String = "",
     val inlineLevels: List<String>? = null,
     val inlineClearable: Boolean = false,

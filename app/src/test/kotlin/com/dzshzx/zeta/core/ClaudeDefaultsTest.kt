@@ -9,14 +9,12 @@ import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.hub.HubConfigDecoder
 import com.dzshzx.zeta.core.hub.HubDefaultsChange
 import com.dzshzx.zeta.core.hub.HubEffortConfig
-import com.dzshzx.zeta.core.hub.HubEffortRow
 import com.dzshzx.zeta.core.hub.HubModelChoice
 import com.dzshzx.zeta.core.hub.HubModelChoices
 import com.dzshzx.zeta.core.hub.HubOrchestratorModel
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.hub.findOrchestratorModel
 import com.dzshzx.zeta.ui.Fixtures
-import com.dzshzx.zeta.ui.settings.effortSummary
 import com.dzshzx.zeta.ui.settings.hostDefaultsSummary
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
@@ -316,22 +314,6 @@ class ClaudeDefaultsTest {
     }
 
     @Test
-    fun effortSummaryReadsProjectedRows() {
-        fun summary(vararg rows: HubEffortRow) =
-            effortSummary(HubEffortConfig(rows.toList()), Harnesses.AGY)
-        val opus = HubEffortRow("claude-opus-5-5", "Opus 5.5", "xhigh")
-        val fable = HubEffortRow("claude-fable-5-2", "Fable 5.2", "high")
-        val sonnet = HubEffortRow("claude-sonnet-5-5", "Sonnet 5.5")
-        assertEquals("未设置，使用 Antigravity 默认值", summary(sonnet, HubEffortRow("")))
-        assertEquals("高", summary(sonnet, HubEffortRow("", value = "high")))
-        assertEquals("Opus 5.5 超高，Fable 5.2 高", summary(opus, fable, HubEffortRow("")))
-        assertEquals(
-            "Opus 5.5 超高，其他模型 中",
-            summary(opus, sonnet, HubEffortRow("", value = "medium")),
-        )
-    }
-
-    @Test
     fun defaultsChangesEncodeOneFieldEach() {
         fun encode(change: HubDefaultsChange) =
             HubConfigDecoder.encodeDefaultsChange(backendA, Harnesses.AGY, change).toString()
@@ -458,11 +440,9 @@ class ClaudeDefaultsTest {
                             "cwd": "/work"
                           },
                           "effort": {
-                            "rows": [
-                              {"model": "claude-opus-5-5", "title": "Opus 5.5", "value": "", "levels": ["low", "medium", "high", "xhigh", "max"]},
-                              {"model": "claude-legacy-1", "title": "Legacy 1", "value": "high", "levels": ["low", "medium", "high", "xhigh", "max"]},
-                              {"model": "", "value": "medium", "levels": ["low", "medium", "high", "xhigh", "max"]}
-                            ]
+                            "inlineValue": "high",
+                            "inlineLevels": ["low", "medium", "high", "xhigh", "max"],
+                            "inlineClearable": true
                           }
                         }
                         """,
@@ -473,16 +453,11 @@ class ClaudeDefaultsTest {
         assertEquals(listOf(5, 30, 0), merged.local?.idleChoices)
         val expectedLevels = listOf("low", "medium", "high", "xhigh", "max")
         val effort = checkNotNull(merged.effort)
-        assertEquals(3, effort.rows.size)
-        effort.rows.forEach { row -> assertEquals(expectedLevels, row.levels) }
         assertEquals(
             HubEffortConfig(
-                rows =
-                    listOf(
-                        HubEffortRow("claude-opus-5-5", "Opus 5.5", "", expectedLevels),
-                        HubEffortRow("claude-legacy-1", "Legacy 1", "high", expectedLevels),
-                        HubEffortRow("", "", "medium", expectedLevels),
-                    ),
+                inlineValue = "high",
+                inlineLevels = expectedLevels,
+                inlineClearable = true,
             ),
             effort,
         )

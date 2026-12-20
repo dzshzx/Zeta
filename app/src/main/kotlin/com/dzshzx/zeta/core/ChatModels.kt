@@ -40,14 +40,11 @@ data class UserItem(
     val peerHarness: String? = null,
 ) : ChatItem
 
-/** 聊天列表里的一轮，从用户消息 [user] 起到下一条用户消息之前；[laterTurns] 是之后还有几轮。 */
-@Immutable data class Turn(val user: UserItem, val laterTurns: Int)
+/** 聊天列表里的一轮，从用户消息 [user] 起到下一条用户消息之前。 */
+@Immutable data class Turn(val user: UserItem)
 
 /** 列表里的各轮，按顺序。 */
-fun userTurns(items: List<ChatItem>): List<Turn> {
-    val users = items.filterIsInstance<UserItem>()
-    return users.mapIndexed { i, user -> Turn(user, users.size - i - 1) }
-}
+fun userTurns(items: List<ChatItem>): List<Turn> = items.filterIsInstance<UserItem>().map(::Turn)
 
 /** 聊天里的一张图片，显示时才载入；[key] 兼作缓存键。 */
 @Immutable

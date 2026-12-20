@@ -113,17 +113,23 @@ func (f LifecycleFrame) DropsPromptID() string {
 	return ""
 }
 
-// ParseLifecycleFrame 严格按 bridgeproto v2 帧头解析单行总线输出中的生命周期字段。
-// 拒绝一切非 v2 帧（含旧版 v8 stream-json）；高频 content_delta 帧在帧头阶段即快速跳过。
+// ParseLifecycleFrame 严格按 bridgeproto v2 解码单行总线输出并提取生命周期字段。
+// 拒绝一切非 v2 帧（含旧版 v8 stream-json）；高频 content_delta 帧直接跳过。
 func ParseLifecycleFrame(line []byte) (LifecycleFrame, bool) {
 	trimmed := bytes.TrimSpace(line)
 	if len(trimmed) == 0 || trimmed[0] != '{' {
 		return LifecycleFrame{}, false
 	}
-	hdr, err := bridgeproto.ParseHeader(trimmed)
+	f, body, err := bridgeproto.DecodeLenient(trimmed)
 	if err != nil {
 		return LifecycleFrame{}, false
 	}
+	return LifecycleFromFrame(f, body)
+}
+
+// LifecycleFromFrame 从已解码的 bridgeproto v2 帧与载荷中提取生命周期字段，避免调用方重复解析 JSON。
+func LifecycleFromFrame(frame bridgeproto.Frame, body bridgeproto.Body) (LifecycleFrame, bool) {
+	hdr := frame.Header
 	if hdr.IsHighFrequencyDelta() {
 		return LifecycleFrame{}, false
 	}
@@ -148,12 +154,10 @@ func ParseLifecycleFrame(line []byte) (LifecycleFrame, bool) {
 	switch hdr.Kind {
 	case bridgeproto.KindSessionInit:
 		f.Kind = LifecycleInit
-		if _, body, decErr := bridgeproto.Decode(trimmed); decErr == nil {
-			if b, ok := body.(bridgeproto.SessionInitBody); ok {
-				f.UserMessageUUIDs = b.UserMessageUUIDs
-				if f.PermissionMode == "" {
-					f.PermissionMode = cmp.Or(b.Mode.Canonical, b.Mode.Native)
-				}
+		if b, ok := body.(bridgeproto.SessionInitBody); ok {
+			f.UserMessageUUIDs = b.UserMessageUUIDs
+			if f.PermissionMode == "" {
+				f.PermissionMode = cmp.Or(b.Mode.Canonical, b.Mode.Native)
 			}
 		}
 	case bridgeproto.KindConfigOptionsUpdated:
@@ -164,23 +168,19 @@ func ParseLifecycleFrame(line []byte) (LifecycleFrame, bool) {
 		} else {
 			f.Kind = LifecycleSystemStatus
 		}
-		if _, body, decErr := bridgeproto.Decode(trimmed); decErr == nil {
-			if b, ok := body.(bridgeproto.StatusUpdateBody); ok {
-				f.UserMessageUUIDs = b.UserMessageUUIDs
-				if f.State == "" && b.Status != "" {
-					f.State = b.Status
-					f.Kind = LifecycleSessionState
-				}
+		if b, ok := body.(bridgeproto.StatusUpdateBody); ok {
+			f.UserMessageUUIDs = b.UserMessageUUIDs
+			if f.State == "" && b.Status != "" {
+				f.State = b.Status
+				f.Kind = LifecycleSessionState
 			}
 		}
 	case bridgeproto.KindCommandLifecycle:
 		f.Kind = LifecycleCommand
 	case bridgeproto.KindTurnResult:
 		f.Kind = LifecycleResult
-		if _, body, decErr := bridgeproto.Decode(trimmed); decErr == nil {
-			if b, ok := body.(bridgeproto.TurnResultBody); ok {
-				f.UserMessageUUIDs = b.UserMessageUUIDs
-			}
+		if b, ok := body.(bridgeproto.TurnResultBody); ok {
+			f.UserMessageUUIDs = b.UserMessageUUIDs
 		}
 	case bridgeproto.KindPermissionRequest:
 		f.Kind = LifecycleControlRequest
@@ -195,10 +195,8 @@ func ParseLifecycleFrame(line []byte) (LifecycleFrame, bool) {
 	case bridgeproto.KindConversationReset:
 		f.Kind = LifecycleConversationReset
 		if f.SessionID == "" {
-			if _, body, decErr := bridgeproto.Decode(trimmed); decErr == nil {
-				if b, ok := body.(bridgeproto.ConversationResetBody); ok {
-					f.SessionID = b.NewSessionID
-				}
+			if b, ok := body.(bridgeproto.ConversationResetBody); ok {
+				f.SessionID = b.NewSessionID
 			}
 		}
 	case bridgeproto.KindBackgroundTasksChanged:
@@ -206,17 +204,15 @@ func ParseLifecycleFrame(line []byte) (LifecycleFrame, bool) {
 		if hdr.TaskCount != nil {
 			f.TaskCount = *hdr.TaskCount
 		}
-		if _, body, decErr := bridgeproto.Decode(trimmed); decErr == nil {
-			if b, ok := body.(bridgeproto.BackgroundTasksChangedBody); ok {
-				f.TaskCount = len(b.Tasks)
-				ids := make([]string, 0, len(b.Tasks))
-				for _, item := range b.Tasks {
-					if item.TaskID != "" {
-						ids = append(ids, item.TaskID)
-					}
+		if b, ok := body.(bridgeproto.BackgroundTasksChangedBody); ok {
+			f.TaskCount = len(b.Tasks)
+			ids := make([]string, 0, len(b.Tasks))
+			for _, item := range b.Tasks {
+				if item.TaskID != "" {
+					ids = append(ids, item.TaskID)
 				}
-				f.TaskIDs = ids
 			}
+			f.TaskIDs = ids
 		}
 	case bridgeproto.KindTaskStarted:
 		f.Kind = LifecycleTaskStarted
@@ -224,27 +220,23 @@ func ParseLifecycleFrame(line []byte) (LifecycleFrame, bool) {
 		f.Kind = LifecycleTaskProgress
 	case bridgeproto.KindToolCall:
 		f.Kind = LifecycleAssistant
-		if _, body, decErr := bridgeproto.Decode(trimmed); decErr == nil {
-			if b, ok := body.(bridgeproto.ToolCallBody); ok {
-				f.ToolUses = []LifecycleToolUse{{
-					ID:    b.ToolCallID,
-					Name:  b.Name,
-					Input: cloneRawOrNil(b.RawInput),
-				}}
-			}
+		if b, ok := body.(bridgeproto.ToolCallBody); ok {
+			f.ToolUses = []LifecycleToolUse{{
+				ID:    b.ToolCallID,
+				Name:  b.Name,
+				Input: cloneRawOrNil(b.RawInput),
+			}}
 		}
 	case bridgeproto.KindAssistantMessage:
 		f.Kind = LifecycleAssistant
-		if _, body, decErr := bridgeproto.Decode(trimmed); decErr == nil {
-			if b, ok := body.(bridgeproto.AssistantMessageBody); ok {
-				for _, blk := range b.Blocks {
-					if blk.Type == "tool_use" && blk.ToolID != "" {
-						f.ToolUses = append(f.ToolUses, LifecycleToolUse{
-							ID:    blk.ToolID,
-							Name:  blk.ToolName,
-							Input: cloneRawOrNil(blk.Input),
-						})
-					}
+		if b, ok := body.(bridgeproto.AssistantMessageBody); ok {
+			for _, blk := range b.Blocks {
+				if blk.Type == "tool_use" && blk.ToolID != "" {
+					f.ToolUses = append(f.ToolUses, LifecycleToolUse{
+						ID:    blk.ToolID,
+						Name:  blk.ToolName,
+						Input: cloneRawOrNil(blk.Input),
+					})
 				}
 			}
 		}
@@ -255,12 +247,10 @@ func ParseLifecycleFrame(line []byte) (LifecycleFrame, bool) {
 		}
 	case bridgeproto.KindUserReplay:
 		f.Kind = LifecycleUser
-		if _, body, decErr := bridgeproto.Decode(trimmed); decErr == nil {
-			if b, ok := body.(bridgeproto.UserReplayBody); ok {
-				for _, blk := range b.Blocks {
-					if blk.Type == "tool_result" && blk.ToolID != "" {
-						f.ToolResultIDs = append(f.ToolResultIDs, blk.ToolID)
-					}
+		if b, ok := body.(bridgeproto.UserReplayBody); ok {
+			for _, blk := range b.Blocks {
+				if blk.Type == "tool_result" && blk.ToolID != "" {
+					f.ToolResultIDs = append(f.ToolResultIDs, blk.ToolID)
 				}
 			}
 		}

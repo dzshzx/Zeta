@@ -1029,7 +1029,8 @@ func TestDirAliveProtectsLiveV8MetaPID(t *testing.T) {
 	}
 
 	mark := testName + "/" + liveKey
-	cmd := exec.Command("bash", "-c", "echo ready; sleep 60")
+	cmd := exec.Command("bash", "-c", "echo ready; exec sleep 60")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Env = append(os.Environ(), "ZETA_HOST="+mark)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -1039,7 +1040,7 @@ func TestDirAliveProtectsLiveV8MetaPID(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		_ = cmd.Process.Kill()
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		_ = cmd.Wait()
 	})
 	if line, err := bufio.NewReader(stdout).ReadString('\n'); err != nil || line != "ready\n" {

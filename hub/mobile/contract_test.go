@@ -495,7 +495,6 @@ func contractHarnessCfgModels() modelChoices {
 		}},
 		Speeds: []chat.MenuChoice{{Value: "default", Name: "标准"}, {Value: "priority", Name: "Fast"}},
 		Effort: &cfg.EffortConfig{
-			Rows:        []cfg.EffortRow{},
 			InlineValue: "high", InlineLevels: []string{"low", "high"},
 		},
 		Rev: 8,
@@ -520,7 +519,6 @@ func contractHarnessCfgDefaults() deviceDefaults {
 			AutoTitle: true, Cwd: "/work",
 		},
 		Effort: cfg.EffortConfig{
-			Rows:            []cfg.EffortRow{},
 			InlineValue:     "high",
 			InlineLevels:    []string{"low", "medium", "high"},
 			InlineClearable: true,

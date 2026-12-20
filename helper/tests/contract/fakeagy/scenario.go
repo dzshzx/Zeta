@@ -1,7 +1,7 @@
 // Package fakeagy 提供零外部依赖的纯 Go Antigravity ACP 测试替身（供 agybridge、
 // cli-contracts、tools/devicetest、tools/acceptance 与模拟器测试共用）。
 //
-// 仅依赖 Go 标准库，不调用 bash/jq/flock 等外部程序，不发起网络请求，不触碰真实 $HOME。
+// 复用 helper/atomicfile 原子写盘，不调用 bash/jq/flock 等外部程序，不发起网络请求，不触碰真实 $HOME。
 package fakeagy
 
 import (
@@ -9,10 +9,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/atomicfile"
 )
 
 // ACPConfigChoice 表示 ACP configOptions[].options[] 中的单个候选项。
@@ -247,9 +248,6 @@ func LoadScenarioFile(path string) ([]Turn, error) {
 
 // WriteScenarioFile 将轮次切片写为 NDJSON 剧本文件。
 func WriteScenarioFile(path string, turns []Turn) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
 	var sb strings.Builder
 	for _, turn := range turns {
 		b, err := json.Marshal(turn)
@@ -259,7 +257,7 @@ func WriteScenarioFile(path string, turns []Turn) error {
 		sb.Write(b)
 		sb.WriteByte('\n')
 	}
-	return atomicWriteFile(path, []byte(sb.String()), 0o644)
+	return atomicfile.Write(path, []byte(sb.String()), 0o644)
 }
 
 // ClaimSharedTurn 使用纯 Go 锁目录原子推进 scenarioPath.turn 的共享轮次号（1-based），
@@ -295,7 +293,7 @@ func ClaimSharedTurn(scenarioPath string) (int, error) {
 		}
 	}
 	n++
-	if err := atomicWriteFile(progressPath, []byte(strconv.Itoa(n)+"\n"), 0o644); err != nil {
+	if err := atomicfile.Write(progressPath, []byte(strconv.Itoa(n)+"\n"), 0o644); err != nil {
 		return 0, err
 	}
 	return n, nil

@@ -21,10 +21,8 @@ import (
 )
 
 type forkState struct {
-	cut       string   // 发第一条消息前要剪掉的下一轮的用户消息；空是整个复制
 	messageID string   // 按点分叉时截断到的消息标识（如 Antigravity 的 "step-<N>"），空串表示整会话分叉
-	lastSeen  string   // 剪的时候报给 Claude Code 的最后一条用户消息：进程里是原会话的全部内容，报原会话的
-	cutIn     *process // 已经在这个进程里剪过了；换了进程要重新剪
+	cutIn     *process // 已经在这个进程里分叉过；换了进程要重新标记
 	model     string   // Codex 分支未显式指定模型时沿用原会话的模型
 	effort    string   // Codex 分支未显式指定思考强度时沿用原会话的思考强度
 }
@@ -62,9 +60,7 @@ func (c *Conversation) deliver(p *process, m *outgoing) {
 type forkPlan struct {
 	fullUsage     *usage.Tracker
 	source        string
-	cut           string
 	forkMessageID string
-	lastSeen      string
 	items         []*transcript.Item
 	cwd           string
 	title         string
@@ -108,7 +104,7 @@ func (c *Conversation) forkPlan(client int, last string) (*forkPlan, error) {
 	case !c.canForkNow():
 		return nil, errNotNow
 	}
-	end, cut, forkMsgID, ok := branchEnd(c.r.Items, last, false, caps.ForkAtTurn)
+	end, forkMsgID, ok := branchEnd(c.r.Items, last, caps.ForkAtTurn)
 	if !ok {
 		return nil, errForkHere
 	}
@@ -128,7 +124,7 @@ func (c *Conversation) forkPlan(client int, last string) (*forkPlan, error) {
 	}
 	return &forkPlan{
 		fullUsage: full,
-		source:    c.session, cut: cut, forkMessageID: forkMsgID, items: copyItems(c.r.Items[:end]),
+		source:    c.session, forkMessageID: forkMsgID, items: copyItems(c.r.Items[:end]),
 		cwd: c.cwd, title: c.displayTitle(), harness: c.harness,
 		earlier: c.earlier, earlierAnchor: c.earlierAnchor, earlierFile: cmp.Or(c.earlierFile, c.file), todoSeed: c.todoSeed,
 		hookSeen:   maps.Clone(c.hookSeen),
@@ -147,7 +143,7 @@ func (c *Conversation) startFork(plan *forkPlan) {
 	c.r.Items = plan.items
 	c.r.AddNoticeMsg(locales.M("noticeForkStarted"), false)
 	c.forkSource = plan.source
-	c.fork = &forkState{cut: plan.cut, messageID: plan.forkMessageID, lastSeen: plan.lastSeen}
+	c.fork = &forkState{messageID: plan.forkMessageID}
 	if plan.harness == sessionproto.HarnessCodex {
 		c.fork.model = plan.shownModel
 		c.fork.effort = plan.appliedEffort
@@ -168,13 +164,12 @@ func (c *Conversation) startFork(plan *forkPlan) {
 
 // branchEnd 找条目 last 所在那一轮的末尾（下一条用户消息的位置，没有下一轮时是列表长度）：
 // - 第一条用户消息之前的内容不属于任何一轮；
-// - 支持原地撤回（canRewind）时返回要剪掉的下一条用户消息的 uuid（cut）；
 // - 支持按点分叉（canForkAtTurn）时返回本轮末尾的分叉锚点（forkMessageID，如 Antigravity 的 "step-<N>"）；
-// - 两者都不支持时只能从最后一轮末尾分支。
-func branchEnd(items []*transcript.Item, last string, canRewind, canForkAtTurn bool) (end int, cut, forkMessageID string, ok bool) {
+// - 不支持时只能从最后一轮末尾分支。
+func branchEnd(items []*transcript.Item, last string, canForkAtTurn bool) (end int, forkMessageID string, ok bool) {
 	i := slices.IndexFunc(items, func(it *transcript.Item) bool { return it.ID == last })
 	if i < 0 {
-		return 0, "", "", false
+		return 0, "", false
 	}
 	start := -1
 	for j := i; j >= 0; j-- {
@@ -184,17 +179,17 @@ func branchEnd(items []*transcript.Item, last string, canRewind, canForkAtTurn b
 		}
 	}
 	if start < 0 {
-		return 0, "", "", false
+		return 0, "", false
 	}
 	end = len(items)
 	if next := slices.IndexFunc(items[i+1:], isUser); next >= 0 {
 		end = i + 1 + next
 	}
-	cut, forkMessageID, ok = roundCut(items, start, end, canRewind, canForkAtTurn)
+	forkMessageID, ok = roundCut(items, start, end, canForkAtTurn)
 	if !ok {
-		return 0, "", "", false
+		return 0, "", false
 	}
-	return end, cut, forkMessageID, true
+	return end, forkMessageID, true
 }
 
 func copyItems(items []*transcript.Item) []*transcript.Item {

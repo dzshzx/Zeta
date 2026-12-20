@@ -73,7 +73,7 @@ type turnState struct {
 
 type bridge struct {
 	bridgekit.Runtime
-	bus    *bridgeproto.StreamWriter
+	bus    bridgekit.BusRuntime
 	opts   RunOptions
 	home   string
 	rpc    *bridgekit.Client
@@ -118,7 +118,7 @@ type bridge struct {
 	deniedTools      []string
 
 	ids         bridgekit.IDSource
-	prompts     codexPromptStore
+	prompts     bridgekit.PromptStore[pendingPrompt]
 	activeTasks map[string]*bgTask
 
 	activeTurn   *turnState

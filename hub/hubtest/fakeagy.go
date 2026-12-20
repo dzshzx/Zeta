@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"sync"
+
+	"github.com/dzshzx/Zeta/client/testinput"
 )
 
 var (
@@ -22,6 +24,15 @@ func InstallFakeAgy(t interface {
 }, repoRoot, home, scenario string) {
 	t.Helper()
 	fakeAgyOnce.Do(func() {
+		for _, dir := range []string{
+			filepath.Join(repoRoot, "tools", "fake-agy"),
+			filepath.Join(repoRoot, "helper", "tests", "contract", "fakeagy"),
+		} {
+			if err := testinput.Tree(dir); err != nil {
+				fakeAgyErr = err
+				return
+			}
+		}
 		dir, err := os.MkdirTemp("", "zeta-hubtest-fakeagy-*")
 		if err != nil {
 			fakeAgyErr = err

@@ -533,7 +533,7 @@ object ZetaIcons {
      */
     fun gauge(level: Int, steps: Int, bolts: Int = 0): ImageVector = icon {
         when (bolts) {
-            1 -> line(ULTRACODE_UNDER_GAUGE, width = BOLT_STROKE)
+            1 -> line(BOLT_UNDER_GAUGE, width = BOLT_STROKE)
             2 -> solid(ULTRAFAST_UNDER_GAUGE)
         }
         val count = steps.coerceAtLeast(1)
@@ -767,7 +767,7 @@ object ZetaIcons {
 
     private const val BOLT_STROKE = 1.5f
 
-    private const val ULTRACODE_UNDER_GAUGE = "M7.71 14.4L6.6 16.3L11.4 16.3L9.8 21.9L15.01 14.4"
+    private const val BOLT_UNDER_GAUGE = "M7.71 14.4L6.6 16.3L11.4 16.3L9.8 21.9L15.01 14.4"
     private const val ULTRAFAST_UNDER_GAUGE =
         "M10.75 15.1 6.6 19.1H9.28L8.55 22 12.7 17.87H10.04ZM15.95 14.45 12.95 17.35H14.6L13.93 20.6 17.95 16.73H15.51Z"
 

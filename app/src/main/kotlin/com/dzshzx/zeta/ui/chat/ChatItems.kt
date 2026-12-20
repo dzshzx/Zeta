@@ -950,7 +950,12 @@ internal fun WorkStepRow(
     liveThinking: ((ThinkingStep) -> ThinkingStep)? = null,
 ) {
     val toolStep = step as? ToolStep
-    val allDiffs = toolStep?.allDiffs().orEmpty()
+    val allDiffs =
+        if (toolStep != null) {
+            remember(toolStep.diffs, toolStep.diff) { toolStep.allDiffs() }
+        } else {
+            emptyList()
+        }
     val locations = toolStep?.locations.orEmpty()
     val terminals = toolStep?.terminals.orEmpty()
     if (toolStep != null && allDiffs.isNotEmpty() && terminals.isEmpty()) {
@@ -1195,7 +1200,7 @@ private fun stepSummary(step: WorkStep, place: StepPlace): StepSummary =
                     !step.input.isNullOrEmpty() ||
                     step.hasExtraResult(place) ||
                     step.look.liveOutput ||
-                    step.allDiffs().isNotEmpty() ||
+                    step.hasDiff() ||
                     step.locations.isNotEmpty() ||
                     step.terminals.isNotEmpty() ||
                     (step.look.fileActivity != null && step.status == ToolStatus.Success),
@@ -1284,11 +1289,16 @@ private fun WorkStepHeaderRow(
         onClickLabel = if (subagent != null) Strings.chatViewSubagentSteps() else null,
     ) {
         if (step is ToolStep) {
-            val diffs = step.allDiffs()
-            if (diffs.isNotEmpty()) {
+            val diffCounts =
+                remember(step.diffs, step.diff) {
+                    val diffs = step.allDiffs()
+                    if (diffs.isEmpty()) null
+                    else diffs.sumOf { it.added } to diffs.sumOf { it.removed }
+                }
+            if (diffCounts != null) {
                 ChangeCounts(
-                    added = diffs.sumOf { it.added },
-                    removed = diffs.sumOf { it.removed },
+                    added = diffCounts.first,
+                    removed = diffCounts.second,
                     modifier = Modifier.padding(start = 8.dp),
                 )
             }

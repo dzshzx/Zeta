@@ -25,9 +25,9 @@ type modes struct {
 	retired bool
 	// wanted 是 retired 的进程忙着时要换成的模式，这一轮结束后重起时用
 	wanted string
-	// claudeDefault 是工具设置里的默认模式，不知道时为空
-	claudeDefault func() string
-	normalize     func(string) string
+	// defaultMode 是工具设置里的默认模式，不知道时为空
+	defaultMode func() string
+	normalize   func(string) string
 }
 
 // modeView 是 conv.state 的 mode：用户的、进程现在用的、输入栏显示的（shown），以及无损保留的原生模式名（native）。
@@ -41,29 +41,24 @@ type modeView struct {
 
 func (m *modes) view() modeView {
 	shown := m.user
-	if shown == "" {
+	if shown == "" && m.defaultMode != nil {
 		shown = m.defaultMode()
 	}
 	return modeView{User: m.user, Process: m.process, Shown: shown, Native: m.native}
 }
 
-// forUser 是用户的消息用的模式。这个对话没有时：进程没指定模式就不指定（用 Claude Code 的默认）；
-// 进程在后台运行的模式上时切到 Claude Code 的默认，还不知道是什么就用逐项确认，宁可多问。
+// forUser 是用户的消息用的模式。这个对话没有时：进程没指定模式就不指定（用工具的默认）；
+// 进程在后台运行的模式上时切到工具的默认，还不知道是什么就用逐项确认，宁可多问。
 func (m *modes) forUser() string {
 	if m.user != "" || m.process == "" {
 		return m.user
 	}
-	if d := m.defaultMode(); d != "" {
-		return d
+	if m.defaultMode != nil {
+		if d := m.defaultMode(); d != "" {
+			return d
+		}
 	}
 	return "default"
-}
-
-func (m *modes) defaultMode() string {
-	if m.claudeDefault == nil {
-		return ""
-	}
-	return m.claudeDefault()
 }
 
 func (m *modes) switchTo(mode string) bool {

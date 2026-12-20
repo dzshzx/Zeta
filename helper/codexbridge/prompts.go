@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dzshzx/Zeta/helper/bridgekit"
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/codexitem"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
@@ -401,7 +402,7 @@ func (b *bridge) cancelAgentPrompts(agentID, turnID string) {
 	}))
 }
 
-func (b *bridge) cancelPrompts(list []codexPromptEntry) {
+func (b *bridge) cancelPrompts(list []bridgekit.PromptEntry[pendingPrompt]) {
 	for _, reg := range list {
 		pp := reg.Data
 		b.emitPromptCancel(reg.ReqID, "", pp.agentID)

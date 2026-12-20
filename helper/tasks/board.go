@@ -216,6 +216,11 @@ func (b *Board) Observe(line []byte, now int64) bool {
 	return false
 }
 
+// ObserveBusFrame 消费已解码的 bridgeproto v2 总线帧，避免调用方重复解析 JSON。
+func (b *Board) ObserveBusFrame(f bridgeproto.Frame, body bridgeproto.Body, now int64) bool {
+	return b.observeBusFrame(nil, f, body, now)
+}
+
 func (b *Board) observeBusFrame(rawLine []byte, f bridgeproto.Frame, body bridgeproto.Body, now int64) bool {
 	ts := cmp.Or(f.TimestampMs, now)
 	switch tb := body.(type) {

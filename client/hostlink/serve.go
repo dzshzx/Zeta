@@ -580,15 +580,12 @@ func (s *Serve) read(p *sshlink.Process, done <-chan struct{}, connected *bool) 
 				zstdActive = true
 			}
 		case *connected && head.Type == "zeta_reply":
-			isMismatch := head.OK != nil && !*head.OK && head.Code == CodeProtocolMismatch
-			if s.answer(head.ID, head.OK != nil && *head.OK, head.Result, &ReplyError{Message: head.Error, Args: head.Args, code: head.Code}) {
-				if isMismatch {
-					return orDefault(head.Error, "客户端与主机的协议版本不一致，请更新 Zeta"), true
-				}
-				continue
-			}
-			if isMismatch {
+			answered := s.answer(head.ID, head.OK != nil && *head.OK, head.Result, &ReplyError{Message: head.Error, Args: head.Args, code: head.Code})
+			if head.OK != nil && !*head.OK && head.Code == CodeProtocolMismatch {
 				return orDefault(head.Error, "客户端与主机的协议版本不一致，请更新 Zeta"), true
+			}
+			if answered {
+				continue
 			}
 			// 订阅、ping 不等应答：答 false 是那边不认这个方法，两边的版本对不上
 			if head.OK != nil && !*head.OK {
