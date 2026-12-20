@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.longClick
@@ -15,6 +16,14 @@ import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
+import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.markdown.LocalTextFinder
+import com.dzshzx.zeta.ui.markdown.MarkdownTone
+import com.dzshzx.zeta.ui.markdown.TestInlineStyle
+import com.dzshzx.zeta.ui.markdown.rememberMarkdownStyle
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -111,6 +120,90 @@ class UserBubbleMenuTest : ComposeUiTest() {
         compose.onAllNodesWithText(Strings.chatSaveAsPrompt()).assertCountEquals(1)
         compose.onAllNodesWithText(Strings.chatEdit()).assertCountEquals(1)
         compose.onAllNodesWithText(Strings.chatDelete()).assertCountEquals(1)
+    }
+
+    @Test
+    fun longUserBubbleCollapsesExpandsAndAutoExpandsOnFind() {
+        val runtime = Fixtures.readyRuntime(app)
+        val find = ChatFindState()
+        val body =
+            (1..28).joinToString("\n") { i ->
+                "$i. 检查 `pkg_$i/file_$i.kt` 与 **条目 $i**" + if (i == 28) " NEEDLE_TAIL" else ""
+            }
+        val item = UserItem(id = "u-long", text = body)
+        var expandedCalls = 0
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme {
+                    CompositionLocalProvider(LocalTextFinder provides find) {
+                        Scaffold {
+                            UserBubble(
+                                item = item,
+                                onExpandText = { expandedCalls++ },
+                                collapsedLines = 12,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        advanceUi(400)
+        compose.onNodeWithText(Strings.chatExpand()).assertExists()
+        compose.onAllNodesWithText("NEEDLE_TAIL", substring = true).assertCountEquals(0)
+
+        compose.onNodeWithText(Strings.chatExpand()).performClick()
+        advanceUi(400)
+        assertEquals(1, expandedCalls)
+        compose.onNodeWithText(Strings.chatCollapse()).assertExists()
+        compose.onNodeWithText("NEEDLE_TAIL", substring = true).assertExists()
+
+        compose.onNodeWithText(Strings.chatCollapse()).performClick()
+        advanceUi(400)
+        compose.onNodeWithText(Strings.chatExpand()).assertExists()
+        compose.onAllNodesWithText("NEEDLE_TAIL", substring = true).assertCountEquals(0)
+
+        val segments = FindSegments(TestInlineStyle).of(listOf(item))
+        val matches = ChatFind.matches(segments, "NEEDLE_TAIL")
+        assertEquals(1, matches.size)
+        compose.runOnUiThread { find.update("NEEDLE_TAIL", matches, mapOf(item.id to 0)) }
+        advanceUi(400)
+        compose.onNodeWithText("NEEDLE_TAIL", substring = true).assertExists()
+    }
+
+    @Test
+    fun markdownSourceTextSkipsWeightSpanOnPlainCodeBackticksAndCachesResult() {
+        val runtime = Fixtures.readyRuntime(app)
+        val text = "普通 `code_a` 与 **粗体** 和 # 标题"
+        var firstResult: androidx.compose.ui.text.AnnotatedString? = null
+        var secondResult: androidx.compose.ui.text.AnnotatedString? = null
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme {
+                    val style = rememberMarkdownStyle(MarkdownTone.Answer)
+                    firstResult = cachedMarkdownSourceText(text, style)
+                    secondResult = cachedMarkdownSourceText(text, style)
+                }
+            }
+        }
+        compose.waitForIdle()
+        val styled = firstResult!!
+        assertSame("同内容同配色应命中缓存", styled, secondResult)
+        val openTick = text.indexOf('`')
+        val tickSpans = styled.spanStyles.filter { it.start == openTick && it.end == openTick + 1 }
+        assertTrue("反引号应有颜色标记", tickSpans.isNotEmpty())
+        assertTrue(
+            "普通行内代码反引号不应额外挂 fontWeight 触发 TypefaceSpan",
+            tickSpans.all { it.item.fontWeight == null },
+        )
+        val boldStar = text.indexOf("**")
+        val boldMarkerSpan =
+            styled.spanStyles.firstOrNull { it.start == boldStar && it.end == boldStar + 2 }
+        assertEquals(ZetaFontWeight.Body, boldMarkerSpan?.item?.fontWeight)
+        assertNull(
+            "无行内代码的正文缓存仍正常返回",
+            styled.spanStyles.firstOrNull { it.start == 0 && it.end == 2 },
+        )
     }
 
     private companion object {

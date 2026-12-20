@@ -47,6 +47,7 @@ import kotlinx.coroutines.flow.filter
 
 private const val IdleHintSeconds = 15
 private const val WaitingRowKey = "chat_waiting"
+private const val MainChatUserCollapsedLines = 12
 
 @Stable
 internal class ChatRows(
@@ -171,7 +172,7 @@ private fun ConversationList(
                 key = { _, item -> item.id },
                 contentType = { _, item -> item::class },
             ) { index, item ->
-                ChatRow(index, item, index == shown.lastIndex, rows)
+                ChatRow(index, item, index == shown.lastIndex, rows, onExpandUser = follow::pause)
             }
             if (waiting) {
                 item(key = WaitingRowKey, contentType = WaitingRowKey) {
@@ -275,7 +276,13 @@ private inline fun <reified T : ChatItem> Conversation.liveRow(index: Int, item:
     (liveMessageAt(index) as? T)?.takeIf { it.id == item.id } ?: item
 
 @Composable
-private fun ChatRow(index: Int, item: ChatItem, isLastShown: Boolean, rows: ChatRows) {
+private fun ChatRow(
+    index: Int,
+    item: ChatItem,
+    isLastShown: Boolean,
+    rows: ChatRows,
+    onExpandUser: () -> Unit,
+) {
     val conversation = rows.conversation
     val turns = rows.turns
     val actions = rows.actions
@@ -297,6 +304,8 @@ private fun ChatRow(index: Int, item: ChatItem, isLastShown: Boolean, rows: Chat
                     },
                 onDelete = turn?.let { { actions.askDelete(it) } },
                 onSave = { rows.prompts.saveMessage(item.text) }.takeIf { item.text.isNotBlank() },
+                onExpandText = onExpandUser,
+                collapsedLines = MainChatUserCollapsedLines,
             )
         }
         is AnswerItem -> {

@@ -7,6 +7,8 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -47,5 +49,57 @@ class ComposerMarkdownTest {
                 }
             assertEquals(text, want.sortedWith(order), got.sortedWith(order))
         }
+    }
+
+    @Test
+    fun splitUserTextChunksKeepsShortTextSingleAndSplitsLongTextWithFenceState() {
+        val shortText = "短消息 `code` 一行"
+        val shortChunks = splitUserTextChunks(shortText)
+        assertEquals(1, shortChunks.size)
+        assertEquals(0, shortChunks[0].start)
+        assertEquals(shortText, shortChunks[0].text)
+        assertNull(shortChunks[0].initialFence)
+
+        val longText = buildString {
+            append("### A. 第一节\n")
+            repeat(12) { i -> append("${i + 1}. 修改 `module_$i/file_$i.kt` 并核对单测结果\n") }
+            append("\n```kotlin\n")
+            repeat(20) { i -> append("val item$i = \"line_$i\" // `not inline code`\n") }
+            append("```\n\n### B. 结尾\n")
+            repeat(10) { i -> append("- 检查 `target_$i` 与 **重点项 $i**\n") }
+        }
+        val chunks = splitUserTextChunks(longText)
+        assertTrue("长文本应切成多段，实际 ${chunks.size}", chunks.size >= 3)
+        assertEquals("拼回后必须与原文逐字一致", longText, chunks.joinToString("\n") { it.text })
+        for (chunk in chunks) {
+            assertEquals(
+                "分段偏移应精确对齐原文",
+                chunk.text,
+                longText.substring(chunk.start, chunk.start + chunk.text.length),
+            )
+        }
+        val insideFence = chunks.firstOrNull { it.initialFence != null }
+        assertTrue("跨段围栏代码块应传递 initialFence", insideFence != null)
+        val fencedSpans = composerMarkdownSpans(insideFence!!.text, insideFence.initialFence)
+        assertTrue(
+            "带 initialFence 的分段首行应识别为 CodeBlock",
+            fencedSpans.any { it.mark == ComposerMark.CodeBlock && it.start == 0 },
+        )
+    }
+
+    @Test
+    fun collapsedUserPreviewTruncatesLongTextWithoutSplittingSurrogate() {
+        val shortText = (1..8).joinToString("\n") { "第 $it 行" }
+        val (shortPreview, shortTruncated) = collapsedUserPreview(shortText, collapsedLines = 4)
+        assertEquals(shortText, shortPreview)
+        assertFalse(shortTruncated)
+
+        val emojiLine = "😀".repeat(600)
+        val (emojiPreview, emojiTruncated) = collapsedUserPreview(emojiLine, collapsedLines = 4)
+        assertTrue(emojiTruncated)
+        assertFalse(
+            "不能截断在高代理码元上",
+            Character.isHighSurrogate(emojiPreview.last()),
+        )
     }
 }

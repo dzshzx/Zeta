@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -81,6 +82,7 @@ import com.dzshzx.zeta.ui.components.WatchWhileStarted
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.foldEnter
 import com.dzshzx.zeta.ui.components.foldExit
+import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
 import com.dzshzx.zeta.ui.components.miuix.FoldBlock
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
@@ -102,6 +104,7 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
+import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.rememberNow
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.userBubble
@@ -109,6 +112,7 @@ import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.markdown.FindableText
 import com.dzshzx.zeta.ui.markdown.LocalOpenConversationLink
 import com.dzshzx.zeta.ui.markdown.LocalTextFinder
+import com.dzshzx.zeta.ui.markdown.MarkdownStyle
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.StaticMarkdown
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdown
@@ -150,11 +154,25 @@ fun UserBubble(
     onSave: (() -> Unit)? = null,
     inset: Dp = LocalChatItemInsets.current.text,
     onExpandText: (() -> Unit)? = null,
+    collapsedLines: Int = DefaultUserCollapsedLines,
 ) {
     val peer = item.peer
     if (peer != null) PeerMessage(item, peer, modifier, inset)
-    else OwnUserBubble(item, modifier, editing, onEdit, onDelete, onSave, inset, onExpandText)
+    else
+        OwnUserBubble(
+            item,
+            modifier,
+            editing,
+            onEdit,
+            onDelete,
+            onSave,
+            inset,
+            onExpandText,
+            collapsedLines,
+        )
 }
+
+private const val DefaultUserCollapsedLines = 4
 
 private const val PeerCollapsedLines = 4
 
@@ -258,6 +276,7 @@ private fun OwnUserBubble(
     onSave: (() -> Unit)?,
     inset: Dp,
     onExpandText: (() -> Unit)?,
+    collapsedLines: Int,
 ) {
     val context = LocalContext.current
     val text by rememberUpdatedState(item.text)
@@ -284,7 +303,9 @@ private fun OwnUserBubble(
             remember(item.files, item.images) {
                 item.files.withoutImageFiles(item.images.take(UserThumbnailMax).map { it.original })
             }
-        LongPressMenu(entries = menu) { OwnUserContent(item, files, editing, onExpandText) }
+        LongPressMenu(entries = menu) {
+            OwnUserContent(item, files, editing, onExpandText, collapsedLines)
+        }
     }
 }
 
@@ -294,6 +315,7 @@ private fun OwnUserContent(
     files: List<String>,
     editing: Boolean,
     onExpandText: (() -> Unit)?,
+    collapsedLines: Int,
 ) {
     val hasText = item.text.isNotEmpty()
     Column(horizontalAlignment = Alignment.End) {
@@ -309,7 +331,7 @@ private fun OwnUserContent(
             )
         }
         if (hasText) {
-            UserTextBubble(item, editing, onExpandText)
+            UserTextBubble(item, editing, onExpandText, collapsedLines)
         }
     }
 }
@@ -336,10 +358,14 @@ private fun UserImages(item: UserItem, last: Boolean) {
 }
 
 @Composable
-private fun UserTextBubble(item: UserItem, editing: Boolean, onExpandText: (() -> Unit)?) {
+private fun UserTextBubble(
+    item: UserItem,
+    editing: Boolean,
+    onExpandText: (() -> Unit)?,
+    collapsedLines: Int,
+) {
     val colors = MiuixTheme.colorScheme
     val answer = rememberMarkdownStyle(MarkdownTone.Answer)
-    val text = remember(item.text, answer) { markdownSourceText(item.text, answer) }
     Column(
         modifier =
             Modifier.widthIn(max = 316.dp)
@@ -356,34 +382,73 @@ private fun UserTextBubble(item: UserItem, editing: Boolean, onExpandText: (() -
                 lineHeightStyle = EditorialLineHeightStyle,
             )
         if (onExpandText == null) {
-            FindableText(
-                text = text,
-                block = 0,
-                itemId = item.id,
-                style = style,
-                color = colors.onBackground,
-            )
+            UserTextChunks(item, answer, style, colors.onBackground)
         } else {
             var expanded by rememberSaveable(item.id, item.text) { mutableStateOf(false) }
-            var overflows by remember(item.text) { mutableStateOf(false) }
-            Text(
-                text = text,
-                style = style,
-                color = colors.onBackground,
-                maxLines = if (expanded) Int.MAX_VALUE else 4,
-                overflow = TextOverflow.Ellipsis,
-                onTextLayout = { if (!expanded) overflows = it.hasVisualOverflow },
-            )
+            val query = LocalTextFinder.current?.query.orEmpty()
+            val found =
+                remember(item.text, query) { findOccurrences(item.text, query).isNotEmpty() }
+            val open = expanded || found
+            val (previewRaw, truncated) =
+                remember(item.text, collapsedLines) {
+                    collapsedUserPreview(item.text, collapsedLines)
+                }
+            var visualOverflow by remember(item.text, collapsedLines) { mutableStateOf(false) }
+            val overflows = truncated || visualOverflow
+            if (open) {
+                UserTextChunks(item, answer, style, colors.onBackground)
+            } else {
+                val previewStyled =
+                    remember(previewRaw, answer) { cachedMarkdownSourceText(previewRaw, answer) }
+                val backdrop = rememberInlineCodeBackdrop(previewStyled)
+                Text(
+                    text = previewStyled,
+                    modifier = Modifier.inlineCodeBackdrop(backdrop),
+                    style = style,
+                    color = colors.onBackground,
+                    maxLines = collapsedLines,
+                    overflow = TextOverflow.Ellipsis,
+                    onTextLayout = {
+                        backdrop?.onTextLayout(it)
+                        if (!truncated) visualOverflow = it.hasVisualOverflow
+                    },
+                )
+            }
             if (overflows || expanded) {
                 FoldToggleRow(
-                    text = if (expanded) Strings.chatCollapse() else Strings.chatExpand(),
-                    expanded = expanded,
+                    text = if (open) Strings.chatCollapse() else Strings.chatExpand(),
+                    expanded = open,
                     contentPadding = PaddingValues(top = 8.dp, bottom = 2.dp),
                 ) {
-                    if (!expanded) onExpandText()
-                    expanded = !expanded
+                    if (!open) onExpandText()
+                    expanded = !open
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun UserTextChunks(
+    item: UserItem,
+    answer: MarkdownStyle,
+    style: TextStyle,
+    color: Color,
+) {
+    val chunks = remember(item.text) { splitUserTextChunks(item.text) }
+    for (chunk in chunks) {
+        key(chunk.start) {
+            val styled =
+                remember(chunk, answer) {
+                    cachedMarkdownSourceText(chunk.text, answer, chunk.initialFence)
+                }
+            FindableText(
+                text = styled,
+                block = chunk.start,
+                itemId = item.id,
+                style = style,
+                color = color,
+            )
         }
     }
 }

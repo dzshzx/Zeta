@@ -435,6 +435,42 @@ class MarkdownRenderFixesTest : ComposeUiTest() {
         assertEquals('r', adjacent.text[adjHit.range.last])
     }
 
+    @Test
+    fun inlineCodeBlocksHandleDenseWrappedSpansWithHeadingScaling() {
+        val sample = buildString {
+            append("普通段落里的 ")
+            repeat(60) { i ->
+                if (i > 0) append("、")
+                append("`long_identifier_segment_$i/path_$i`")
+            }
+        }
+        val paragraph =
+            StreamingGfmParserSession()
+                .parse(sample, isComplete = true, style = TestInlineStyle)
+                .document
+                .blocks
+                .single() as MarkdownParagraph
+        val text = paragraph.text
+        val density = Density(3f, 1f)
+        val measurer = TextMeasurer(createFontFamilyResolver(app), density, LayoutDirection.Ltr)
+        val style = TextStyle(fontSize = 16.sp, lineHeight = 25.sp, letterSpacing = 0.1.sp)
+        val result =
+            measurer.measure(
+                text = text,
+                style = style,
+                constraints = Constraints(maxWidth = (310 * density.density).toInt()),
+            )
+        val blocks = result.inlineCodeBlocks(text)
+        assertTrue("60 个较长行内代码折行后应产生不少于 60 个胶囊块", blocks.size >= 60)
+        for ((rect, _) in blocks) {
+            assertTrue("胶囊宽高应为正数：$rect", rect.width > 0f && rect.height > 0f)
+            assertTrue(
+                "胶囊右边界不应超出容器宽：$rect vs ${result.size.width}",
+                rect.right <= result.size.width + 1f,
+            )
+        }
+    }
+
     private companion object {
         const val TEXT = "text"
 

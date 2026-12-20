@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.components
 
+import android.graphics.Rect as AndroidRect
 import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
@@ -17,10 +18,12 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.isSpecified
@@ -103,7 +106,7 @@ fun AnnotatedString.Builder.markInlineCode(start: Int, end: Int) {
     addStyle(InlineCodeFont, start, end)
 }
 
-/** 一段文字的行内代码底块。排版结果经 [onTextLayout] 交进来，只在绘制时读取，所以换排版只重画、不重组； 底块的位置按排版结果缓存，同一个排版只算一次。 */
+/** 一段文字的行内代码底块。排版结果经 [onTextLayout] 交进来，只在绘制时读取，所以换排版只重画、不重组； 底块位置按可见行懒算并缓存，只画落进裁切视口内的胶囊。 */
 @Stable
 class InlineCodeBackdrop internal constructor() {
     private var layout by mutableStateOf<TextLayoutResult?>(null)
@@ -115,8 +118,9 @@ class InlineCodeBackdrop internal constructor() {
     internal var source by mutableStateOf(AnnotatedString(""))
     private var measuredFor: TextLayoutResult? = null
     private var measuredSource: AnnotatedString? = null
-    private var blocks: List<Pair<Rect, Color>> = emptyList()
+    private var prepared: PreparedInlineCode? = null
     private var cornerPx = 0f
+    private val clipBounds = AndroidRect()
 
     fun onTextLayout(result: TextLayoutResult) {
         layout = result
@@ -128,17 +132,37 @@ class InlineCodeBackdrop internal constructor() {
         if (current !== measuredFor || annotated !== measuredSource) {
             measuredFor = current
             measuredSource = annotated
-            blocks = current.inlineCodeBlocks(annotated)
+            prepared = prepareInlineCode(current, annotated)
             cornerPx = ZetaCorner.Micro.toPx()
         }
-        for ((block, fill) in blocks) {
-            val radius = minOf(cornerPx, block.height / 2)
-            drawSquircleRect(
-                color = if (fill.isSpecified) fill else color,
-                topLeft = block.topLeft,
-                size = Size(block.width, block.height),
-                cornerRadius = radius,
-            )
+        val data = prepared ?: return
+        if (data.ranges.isEmpty() || current.lineCount <= 0) return
+        val hasClip = drawContext.canvas.nativeCanvas.getClipBounds(clipBounds)
+        if (hasClip && clipBounds.isEmpty) return
+        val visTop = if (hasClip) clipBounds.top.toFloat() else 0f
+        val visBottom = if (hasClip) clipBounds.bottom.toFloat() else size.height
+        val firstLine = (current.getLineForVerticalPosition(visTop) - 1).coerceAtLeast(0)
+        val lastLine =
+            (current.getLineForVerticalPosition(visBottom) + 1).coerceAtMost(current.lineCount - 1)
+        val minOffset = current.getLineStart(firstLine)
+        val maxOffset = current.getLineEnd(lastLine)
+        val startIdx = data.firstRangeEndingAfter(minOffset)
+        for (i in startIdx until data.ranges.size) {
+            val range = data.ranges[i]
+            if (range.start >= maxOffset) break
+            if (range.end <= minOffset) continue
+            val segs = data.blocksFor(current, i)
+            for (j in segs.indices) {
+                val (block, fill) = segs[j]
+                if (block.bottom < visTop || block.top > visBottom) continue
+                val radius = minOf(cornerPx, block.height / 2)
+                drawSquircleRect(
+                    color = if (fill.isSpecified) fill else color,
+                    topLeft = block.topLeft,
+                    size = Size(block.width, block.height),
+                    cornerRadius = radius,
+                )
+            }
         }
     }
 }
@@ -172,60 +196,165 @@ fun Modifier.inlineCodeBackdrop(
             }
     }
 
+private class PreparedCodeRange(
+    val start: Int,
+    val end: Int,
+    val fill: Color,
+    val blockPx: Float,
+)
+
+private class PreparedInlineCode(
+    val ranges: Array<PreparedCodeRange>,
+    private val monotonicEnds: Boolean,
+) {
+    private val cache = arrayOfNulls<List<Pair<Rect, Color>>>(ranges.size)
+
+    fun firstRangeEndingAfter(minOffset: Int): Int {
+        if (!monotonicEnds || ranges.isEmpty()) return 0
+        var lo = 0
+        var hi = ranges.size
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            if (ranges[mid].end <= minOffset) lo = mid + 1 else hi = mid
+        }
+        return lo
+    }
+
+    fun blocksFor(layout: TextLayoutResult, index: Int): List<Pair<Rect, Color>> {
+        cache[index]?.let {
+            return it
+        }
+        return layout.computeRangeBlocks(ranges[index]).also { cache[index] = it }
+    }
+}
+
+private fun prepareInlineCode(
+    layout: TextLayoutResult,
+    annotated: AnnotatedString,
+): PreparedInlineCode? {
+    val rawRanges = annotated.getStringAnnotations(INLINE_CODE_TAG, 0, annotated.length)
+    if (rawRanges.isEmpty()) return null
+    val sortedRanges =
+        if (isSortedByStart(rawRanges)) rawRanges else rawRanges.sortedBy { it.start }
+    val textLen = layout.layoutInput.text.length
+    val density = layout.layoutInput.density
+    val fontSize = layout.layoutInput.style.fontSize
+    val bodyPx =
+        with(density) {
+            if (fontSize.isSpecified) fontSize.toPx() else FALLBACK_FONT_SP.sp.toPx()
+        }
+    val syntheticMask = annotated.inlineCodeSyntheticMask()
+    val fontSizeSpans = collectFontSizeSpans(annotated.spanStyles)
+    val active = ArrayList<IndexedFontSizeSpan>(4)
+    var spanIdx = 0
+    var monotonicEnds = true
+    var prevEnd = -1
+    val prepared =
+        Array(sortedRanges.size) { i ->
+            val range = sortedRanges[i]
+            val fill = range.item.toULongOrNull()?.let(::Color) ?: Color.Unspecified
+            val start = range.start.coerceAtMost(textLen)
+            val end = minOf(range.end, textLen)
+            if (end < prevEnd) monotonicEnds = false
+            prevEnd = end
+            val hasPads =
+                end - start > 2 &&
+                    syntheticMask != null &&
+                    syntheticMask[start] &&
+                    syntheticMask[end - 1]
+            val innerStart = if (hasPads) start + 1 else start
+            val innerEnd = if (hasPads) end - 1 else end
+            while (spanIdx < fontSizeSpans.size && fontSizeSpans[spanIdx].start <= innerStart) {
+                active += fontSizeSpans[spanIdx]
+                spanIdx++
+            }
+            var write = 0
+            var bestOrder = -1
+            var bestSpan: IndexedFontSizeSpan? = null
+            for (k in active.indices) {
+                val s = active[k]
+                if (s.end < innerStart) continue
+                active[write++] = s
+                if (s.end >= innerEnd && s.order > bestOrder) {
+                    bestOrder = s.order
+                    bestSpan = s
+                }
+            }
+            while (active.size > write) active.removeAt(active.lastIndex)
+            val resolvedFontSize = bestSpan?.fontSize
+            val blockPx =
+                if (resolvedFontSize == null) {
+                    if (hasPads) bodyPx else bodyPx * INLINE_CODE_EM
+                } else {
+                    when {
+                        resolvedFontSize.isEm -> bodyPx * resolvedFontSize.value
+                        resolvedFontSize.isSp -> with(density) { resolvedFontSize.toPx() }
+                        else -> bodyPx
+                    }
+                }
+            PreparedCodeRange(start, end, fill, blockPx)
+        }
+    return PreparedInlineCode(prepared, monotonicEnds)
+}
+
+private class IndexedFontSizeSpan(
+    val order: Int,
+    val start: Int,
+    val end: Int,
+    val fontSize: androidx.compose.ui.unit.TextUnit,
+)
+
+private fun isSortedByStart(ranges: List<AnnotatedString.Range<String>>): Boolean {
+    for (i in 1 until ranges.size) {
+        if (ranges[i].start < ranges[i - 1].start) return false
+    }
+    return true
+}
+
+private fun collectFontSizeSpans(
+    spanStyles: List<AnnotatedString.Range<SpanStyle>>,
+): List<IndexedFontSizeSpan> {
+    val out = ArrayList<IndexedFontSizeSpan>()
+    var sorted = true
+    var prevStart = Int.MIN_VALUE
+    for (i in spanStyles.indices) {
+        val s = spanStyles[i]
+        if (!s.item.fontSize.isSpecified) continue
+        if (s.start < prevStart) sorted = false
+        prevStart = s.start
+        out += IndexedFontSizeSpan(i, s.start, s.end, s.item.fontSize)
+    }
+    if (!sorted) out.sortBy { it.start }
+    return out
+}
+
 internal fun TextLayoutResult.inlineCodeBlocks(
     annotated: AnnotatedString,
 ): List<Pair<Rect, Color>> {
-    val text = layoutInput.text
-    val ranges = annotated.getStringAnnotations(INLINE_CODE_TAG, 0, annotated.length)
-    if (ranges.isEmpty()) return emptyList()
-    val fontSize = layoutInput.style.fontSize
-    val bodyPx =
-        with(layoutInput.density) {
-            if (fontSize.isSpecified) fontSize.toPx() else FALLBACK_FONT_SP.sp.toPx()
-        }
-    val out = ArrayList<Pair<Rect, Color>>()
-    for (range in ranges) {
-        val fill = range.item.toULongOrNull()?.let(::Color) ?: Color.Unspecified
-        val end = minOf(range.end, text.length)
-        val blockPx = annotated.blockFontPx(range.start, end, bodyPx, layoutInput.density)
-        var start = range.start
-        while (start < end) {
-            val line = getLineForOffset(start)
-            val segmentEnd = minOf(end, getLineEnd(line))
-            if (segmentEnd <= start) break
-            segmentBlock(text.text, line, start, segmentEnd, range.start, end, blockPx)?.let {
-                out += it to fill
-            }
-            start = segmentEnd
-        }
+    val prepared = prepareInlineCode(this, annotated) ?: return emptyList()
+    val out = ArrayList<Pair<Rect, Color>>(prepared.ranges.size)
+    for (i in prepared.ranges.indices) {
+        out += computeRangeBlocks(prepared.ranges[i])
     }
     return out
 }
 
-private fun AnnotatedString.blockFontPx(
-    start: Int,
-    end: Int,
-    bodyPx: Float,
-    density: androidx.compose.ui.unit.Density,
-): Float {
-    val hasPads =
-        end - start > 2 &&
-            getStringAnnotations(INLINE_CODE_SYNTHETIC_TAG, start, start + 1).isNotEmpty() &&
-            getStringAnnotations(INLINE_CODE_SYNTHETIC_TAG, end - 1, end).isNotEmpty()
-    val innerStart = if (hasPads) start + 1 else start
-    val innerEnd = if (hasPads) end - 1 else end
-    val fontSize =
-        spanStyles
-            .lastOrNull {
-                it.start <= innerStart && it.end >= innerEnd && it.item.fontSize.isSpecified
-            }
-            ?.item
-            ?.fontSize ?: return if (hasPads) bodyPx else bodyPx * INLINE_CODE_EM
-    return when {
-        fontSize.isEm -> bodyPx * fontSize.value
-        fontSize.isSp -> with(density) { fontSize.toPx() }
-        else -> bodyPx
+private fun TextLayoutResult.computeRangeBlocks(
+    range: PreparedCodeRange,
+): List<Pair<Rect, Color>> {
+    val rawText = layoutInput.text.text
+    val out = ArrayList<Pair<Rect, Color>>(2)
+    var start = range.start
+    while (start < range.end) {
+        val line = getLineForOffset(start)
+        val segmentEnd = minOf(range.end, getLineEnd(line))
+        if (segmentEnd <= start) break
+        segmentBlock(rawText, line, start, segmentEnd, range.start, range.end, range.blockPx)?.let {
+            out += it to range.fill
+        }
+        start = segmentEnd
     }
+    return out
 }
 
 private fun TextLayoutResult.segmentBlock(
@@ -243,13 +372,35 @@ private fun TextLayoutResult.segmentBlock(
     while (last >= first && text[last].isBreakableWhitespace()) last--
     if (first > last) return null
     val pad = codePx * PAD_EM
-    val left =
-        if (start == codeStart) getBoundingBox(start).left
-        else (getBoundingBox(first).left - pad).coerceAtLeast(0f)
+    val lineStart = getLineStart(line)
+    val lineEnd = getLineEnd(line)
     val visibleLineEnd = getLineEnd(line, visibleEnd = true)
-    val right =
-        if (end == codeEnd && end <= visibleLineEnd) getBoundingBox(end - 1).right
-        else (getBoundingBox(last).right + pad).coerceAtMost(size.width.toFloat())
+    val leftIsFull = start == codeStart
+    val leftIdx = if (leftIsFull) start else first
+    val rightIsFull = end == codeEnd && end <= visibleLineEnd
+    val rightIdx = if (rightIsFull) end - 1 else last
+    val pureLtr =
+        getParagraphDirection(lineStart) == ResolvedTextDirection.Ltr &&
+            getBidiRunDirection(leftIdx) == ResolvedTextDirection.Ltr &&
+            getBidiRunDirection(rightIdx) == ResolvedTextDirection.Ltr
+    val rawLeft =
+        when {
+            pureLtr && leftIdx == lineStart -> getLineLeft(line)
+            pureLtr -> getHorizontalPosition(leftIdx, usePrimaryDirection = true)
+            else -> getBoundingBox(leftIdx).left
+        }
+    val rawRight =
+        when {
+            pureLtr && !isLineEllipsized(line) && rightIdx + 1 == visibleLineEnd ->
+                getLineRight(line)
+            pureLtr &&
+                rightIdx + 1 < lineEnd &&
+                getBidiRunDirection(rightIdx + 1) == ResolvedTextDirection.Ltr ->
+                getHorizontalPosition(rightIdx + 1, usePrimaryDirection = true)
+            else -> getBoundingBox(rightIdx).right
+        }
+    val left = if (leftIsFull) rawLeft else (rawLeft - pad).coerceAtLeast(0f)
+    val right = if (rightIsFull) rawRight else (rawRight + pad).coerceAtMost(size.width.toFloat())
     val baseline = getLineBaseline(line)
     return Rect(
         offset = Offset(left, baseline - codePx * ASCENT_EM),

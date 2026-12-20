@@ -72,8 +72,11 @@ class FindSegments(private val inline: MarkdownInlineStyle) {
         val kept = HashMap<String, Pair<String, List<FindSegment>>>()
         val segments = ArrayList<FindSegment>()
         for (item in items) {
-            if (item is UserItem && item.text.isNotEmpty())
-                segments += FindSegment(item.id, 0, item.text)
+            if (item is UserItem && item.text.isNotEmpty()) {
+                for (chunk in splitUserTextChunks(item.text)) {
+                    segments += FindSegment(item.id, chunk.start, chunk.text)
+                }
+            }
             val written =
                 when {
                     item is AnswerItem && !item.streaming -> item.displayText
