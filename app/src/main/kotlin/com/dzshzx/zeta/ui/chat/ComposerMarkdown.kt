@@ -9,7 +9,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.em
-import com.dzshzx.zeta.core.safeCut
+import com.dzshzx.zeta.core.collapsedTextPreview
 import com.dzshzx.zeta.ui.components.InlineCodeFont
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.markInlineCode
@@ -95,25 +95,9 @@ internal fun splitUserTextChunks(text: String): List<UserTextChunk> {
     return out
 }
 
-/** 折叠态下截出足够填满 [collapsedLines] 并触发省略号的预览前缀，避免未展开时解析和排版全篇超长正文。 */
-internal fun collapsedUserPreview(text: String, collapsedLines: Int): Pair<String, Boolean> {
-    val maxLines = collapsedLines + 6
-    val maxChars = maxOf(collapsedLines * 90, 900)
-    var lines = 0
-    var i = 0
-    while (i < text.length) {
-        if (text[i] == '\n') {
-            lines++
-            if (lines >= maxLines) return text.substring(0, i) to true
-        }
-        if (i >= maxChars) {
-            val end = safeCut(text, i + 1)
-            return text.substring(0, end) to (end < text.length)
-        }
-        i++
-    }
-    return text to false
-}
+/** 折叠态下截出足够填满 [collapsedLines] 并触发省略号的预览前缀；实现已下沉至 [collapsedTextPreview]。 */
+internal fun collapsedUserPreview(text: String, collapsedLines: Int): Pair<String, Boolean> =
+    collapsedTextPreview(text, collapsedLines)
 
 /** 按与 [FindSegments] 相同的分段契约判断 [text] 是否命中 [query]：单行词直接短路扫全文，含换行的词逐段匹配，避免跨切点误展开。 */
 internal fun hasUserChunkMatch(text: String, query: String): Boolean {

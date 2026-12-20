@@ -16,11 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -32,12 +28,13 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalSetWrapLines
 import com.dzshzx.zeta.ui.components.LocalWrapLines
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
+import com.dzshzx.zeta.ui.components.miuix.ContentFoldToggle
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
-import com.dzshzx.zeta.ui.components.miuix.FoldToggleRow
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.nestedBlock
+import com.dzshzx.zeta.ui.components.miuix.rememberContentFoldState
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 
@@ -99,7 +96,6 @@ internal fun CodeBlockView(
     val collapsible = block.closed && scope.reveal == null && overLimit
     val saveKey = if (collapsible) block.code.hashCode() else 0
     val saveLen = if (collapsible) block.code.length else 0
-    var expanded by rememberSaveable(block.start, saveLen, saveKey) { mutableStateOf(false) }
     val previewEnd =
         remember(block, collapsible) {
             if (collapsible) codePreviewEnd(block.code).coerceAtMost(block.text.length)
@@ -115,11 +111,18 @@ internal fun CodeBlockView(
         } else {
             false
         }
-    val open = !collapsible || expanded || foundInHidden
+    val fold =
+        rememberContentFoldState(
+            block.start,
+            saveLen,
+            saveKey,
+            collapsible = collapsible,
+            forcedOpen = foundInHidden,
+        )
     // 折叠态直接截取已高亮文本前缀并复用 SpanStyle，避免重解析语法高亮
     val displayed =
-        remember(block, open, previewEnd) {
-            if (open) {
+        remember(block, fold.open, previewEnd) {
+            if (fold.open) {
                 block
             } else {
                 MarkdownCodeBlock(
@@ -163,17 +166,7 @@ internal fun CodeBlockView(
                 MarkdownTextView(displayed, style.code, scope, body, softWrap = false)
             }
         }
-        if (collapsible && !foundInHidden) {
-            DisableSelection {
-                FoldToggleRow(
-                    text = if (expanded) Strings.chatCollapse() else Strings.chatExpand(),
-                    expanded = expanded,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                ) {
-                    expanded = !expanded
-                }
-            }
-        }
+        ContentFoldToggle(fold, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp))
     }
 }
 

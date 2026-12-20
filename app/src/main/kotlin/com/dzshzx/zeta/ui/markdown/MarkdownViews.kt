@@ -1,40 +1,45 @@
 package com.dzshzx.zeta.ui.markdown
 
+import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.dzshzx.zeta.core.clipChars
-import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.DefaultSelectionEdgeZone
 import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
 import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
-import com.dzshzx.zeta.ui.components.miuix.FoldToggleRow
+import com.dzshzx.zeta.ui.components.miuix.ContentFoldToggle
+import com.dzshzx.zeta.ui.components.miuix.rememberContentFoldState
 import com.dzshzx.zeta.ui.components.overflowFade
 import com.dzshzx.zeta.ui.components.whileStarted
 import kotlinx.coroutines.Dispatchers
@@ -46,6 +51,8 @@ import kotlinx.coroutines.withContext
 private const val STATIC_RAW_FALLBACK_MAX_CHARS = 16_000
 private const val STATIC_COLLAPSE_MIN_BLOCKS = 60
 private const val STATIC_COLLAPSE_PREVIEW_BLOCKS = 24
+private const val LAZY_PLACEHOLDER_MAX_CHARS = 2_000
+private const val LAZY_PLACEHOLDER_MAX_LINES = 24
 
 @Composable
 fun StaticMarkdown(
@@ -100,8 +107,6 @@ private fun CollapsibleStaticMarkdownBlocks(
     contentKey: Int,
     modifier: Modifier,
 ) {
-    var expanded by
-        rememberSaveable(findItem, contentLength, contentKey, blocks.size) { mutableStateOf(false) }
     val finder = LocalTextFinder.current
     val findActive = finder != null && LocalFindItem.current != null && finder.query.isNotEmpty()
     val foundInHidden =
@@ -112,21 +117,92 @@ private fun CollapsibleStaticMarkdownBlocks(
         } else {
             false
         }
-    val open = expanded || foundInHidden
+    val fold =
+        rememberContentFoldState(
+            findItem,
+            contentLength,
+            contentKey,
+            blocks.size,
+            collapsible = true,
+            forcedOpen = foundInHidden,
+        )
     val shown =
-        remember(blocks, open) {
-            if (open) blocks else blocks.subList(0, STATIC_COLLAPSE_PREVIEW_BLOCKS)
+        remember(blocks, fold.open) {
+            if (fold.open) blocks else blocks.subList(0, STATIC_COLLAPSE_PREVIEW_BLOCKS)
         }
     Column(modifier) {
         MarkdownBlocks(shown, scope, Modifier.fillMaxWidth())
-        if (!foundInHidden) {
-            DisableSelection {
-                FoldToggleRow(
-                    text = if (expanded) Strings.chatCollapse() else Strings.chatExpand(),
-                    expanded = expanded,
-                    contentPadding = PaddingValues(top = 8.dp, bottom = 2.dp),
+        ContentFoldToggle(fold, contentPadding = PaddingValues(top = 8.dp, bottom = 2.dp))
+    }
+}
+
+/** 已拆块的静态 Markdown 虚拟化句柄；不对外暴露底层块结构与样式作用域，统一由 [markdownItems] 挂载进 `LazyColumn`。 */
+@Immutable
+class VirtualizedMarkdownBlocks
+internal constructor(
+    internal val entries: List<LazyMarkdownEntry>,
+    internal val scope: MarkdownScope,
+)
+
+/** 为长 Markdown 准备可挂进外部 `LazyColumn` 的虚拟化块列表；未解析完或块数少于 [minBlocks] 时返回 null，调用方据此决定整块渲染还是拆块挂载。 */
+@Composable
+fun rememberVirtualizedMarkdown(
+    content: String,
+    tone: MarkdownTone,
+    minBlocks: Int = 1,
+): VirtualizedMarkdownBlocks? {
+    val style = rememberMarkdownStyle(tone)
+    val document = rememberStaticDocument(content, style.inline) ?: return null
+    if (document.blocks.size < minBlocks) return null
+    val scope = remember(style) { MarkdownScope(style, null) }
+    val entries = remember(document, style) { lazyEntries(document, style) }
+    return remember(entries, scope) { VirtualizedMarkdownBlocks(entries, scope) }
+}
+
+/** 将 [rememberVirtualizedMarkdown] 产出的分块条目挂入外部 `LazyColumn`。 */
+fun LazyListScope.markdownItems(
+    blocks: VirtualizedMarkdownBlocks,
+    keyPrefix: String = "",
+    itemModifier: Modifier = Modifier,
+) {
+    items(
+        blocks.entries,
+        key = { if (keyPrefix.isEmpty()) it.key else "$keyPrefix:${it.key}" },
+        contentType = { it.contentType },
+    ) { entry ->
+        LazyEntryView(entry, blocks.scope, itemModifier)
+    }
+}
+
+/** 统一封装虚拟化 Markdown 列表所需的链接解析、页内查找隔离与可选的跨块框选容器，供 [LazyStaticMarkdown] 与外部混合列表共用。 */
+@Composable
+fun ProvideVirtualizedMarkdownHost(
+    scrollable: ScrollableState,
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(),
+    edgeZone: Dp = DefaultSelectionEdgeZone,
+    selectable: Boolean = true,
+    onSelectionChange: ((Boolean) -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    ProvideMarkdownLinks {
+        CompositionLocalProvider(LocalFindItem provides null) {
+            if (!selectable) {
+                Column(modifier) { content() }
+            } else {
+                ProvideSelectionScrollViewport(
+                    scrollable = scrollable,
+                    modifier = modifier,
+                    contentPadding = contentPadding,
+                    edgeZone = edgeZone,
+                    onSelectionChange = onSelectionChange,
                 ) {
-                    expanded = !expanded
+                    TextSelectionContainer(
+                        modifier = Modifier.fillMaxWidth(),
+                        scrollsInternally = true,
+                    ) {
+                        content()
+                    }
                 }
             }
         }
@@ -148,12 +224,21 @@ fun LazyStaticMarkdown(
     footer: (LazyListScope.() -> Unit)? = null,
 ) {
     val style = rememberMarkdownStyle(tone)
-    val document = rememberStaticDocument(content, style.inline)
-    if (document == null && header == null && footer == null) return
-    val scope = remember(style) { MarkdownScope(style, null) }
-    val entries = remember(document, style) { document?.let { lazyEntries(it, style) } }
+    val blocks = rememberVirtualizedMarkdown(content, tone)
+    if (blocks == null && header == null && footer == null) {
+        if (content.isNotBlank()) {
+            LazyMarkdownPlaceholder(content, style, contentPadding, modifier)
+        }
+        return
+    }
     val listModifier = if (fade) Modifier.overflowFade(listState, fadeColor) else Modifier
-    val lazyContent: @Composable () -> Unit = {
+    ProvideVirtualizedMarkdownHost(
+        scrollable = listState,
+        modifier = modifier,
+        contentPadding = contentPadding,
+        edgeZone = edgeZone ?: DefaultSelectionEdgeZone,
+        selectable = selectable,
+    ) {
         LazyColumn(
             state = listState,
             modifier = listModifier,
@@ -161,25 +246,46 @@ fun LazyStaticMarkdown(
             overscrollEffect = null,
         ) {
             header?.invoke(this)
-            if (entries != null) lazyMarkdownItems(entries, scope, keyPrefix = "md")
+            if (blocks != null) {
+                markdownItems(blocks, keyPrefix = "md")
+            } else if (content.isNotBlank()) {
+                item(key = "md:placeholder", contentType = "md_placeholder") {
+                    LazyMarkdownPlaceholder(
+                        content,
+                        style,
+                        PaddingValues(),
+                        Modifier.fillMaxWidth(),
+                    )
+                }
+            }
             footer?.invoke(this)
         }
     }
-    ProvideMarkdownLinks {
-        CompositionLocalProvider(LocalFindItem provides null) {
-            if (!selectable) {
-                Column(modifier) { lazyContent() }
+}
+
+/** 异步解析首帧完成前的轻量纯文本占位：清语义避免干扰无障碍朗读与异步就绪断言，仅消除首次打开的空白闪烁。 */
+@Composable
+private fun LazyMarkdownPlaceholder(
+    content: String,
+    style: MarkdownStyle,
+    contentPadding: PaddingValues,
+    modifier: Modifier,
+) {
+    val preview =
+        remember(content) {
+            if (content.length > LAZY_PLACEHOLDER_MAX_CHARS) {
+                content.clipChars(LAZY_PLACEHOLDER_MAX_CHARS, "…")
             } else {
-                ProvideSelectionScrollViewport(
-                    scrollable = listState,
-                    modifier = modifier,
-                    contentPadding = contentPadding,
-                    edgeZone = edgeZone ?: DefaultSelectionEdgeZone,
-                ) {
-                    TextSelectionContainer(scrollsInternally = true) { lazyContent() }
-                }
+                content
             }
         }
+    Box(modifier.fillMaxWidth().padding(contentPadding).clearAndSetSemantics {}) {
+        BasicText(
+            text = preview,
+            style = style.body,
+            maxLines = LAZY_PLACEHOLDER_MAX_LINES,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -195,8 +301,50 @@ fun StreamingMarkdown(
     tone: MarkdownTone,
     modifier: Modifier = Modifier,
     placeholder: (@Composable () -> Unit)? = null,
-    recordHandoff: Boolean = true,
     onRevealCompleteChange: (Boolean) -> Unit = {},
+) {
+    StreamingMarkdownImpl(
+        state = state,
+        contentProvider = contentProvider,
+        isStreaming = isStreaming,
+        tone = tone,
+        modifier = modifier,
+        placeholder = placeholder,
+        recordHandoff = true,
+        onRevealCompleteChange = onRevealCompleteChange,
+    )
+}
+
+/** 轻量流式预览入口（如思考尾窗）：始终保持流式解析且不向静态交接缓存写入截断片段。 */
+@Composable
+fun StreamingMarkdownPreview(
+    state: StreamingMarkdownState,
+    contentProvider: () -> String,
+    tone: MarkdownTone,
+    modifier: Modifier = Modifier,
+) {
+    StreamingMarkdownImpl(
+        state = state,
+        contentProvider = contentProvider,
+        isStreaming = true,
+        tone = tone,
+        modifier = modifier,
+        placeholder = null,
+        recordHandoff = false,
+        onRevealCompleteChange = {},
+    )
+}
+
+@Composable
+private fun StreamingMarkdownImpl(
+    state: StreamingMarkdownState,
+    contentProvider: () -> String,
+    isStreaming: Boolean,
+    tone: MarkdownTone,
+    modifier: Modifier,
+    placeholder: (@Composable () -> Unit)?,
+    recordHandoff: Boolean,
+    onRevealCompleteChange: (Boolean) -> Unit,
 ) {
     val style = rememberMarkdownStyle(tone)
     val reveal = state.revealCoordinator.takeIf { tone == MarkdownTone.Answer }
@@ -302,7 +450,7 @@ private fun RevealCompletion(
 }
 
 @Composable
-internal fun rememberStaticDocument(
+private fun rememberStaticDocument(
     content: String,
     inline: MarkdownInlineStyle,
 ): MarkdownDocument? {
@@ -334,7 +482,7 @@ internal class LazyMarkdownEntry(
         get() = block?.let { it::class } ?: MarkdownListItem::class
 }
 
-internal fun lazyEntries(
+private fun lazyEntries(
     document: MarkdownDocument,
     style: MarkdownStyle,
 ): List<LazyMarkdownEntry> {
@@ -362,21 +510,6 @@ internal fun lazyEntries(
         previous = block
     }
     return out
-}
-
-internal fun LazyListScope.lazyMarkdownItems(
-    entries: List<LazyMarkdownEntry>,
-    scope: MarkdownScope,
-    keyPrefix: String = "",
-    itemModifier: Modifier = Modifier,
-) {
-    items(
-        entries,
-        key = { if (keyPrefix.isEmpty()) it.key else "$keyPrefix:${it.key}" },
-        contentType = { it.contentType },
-    ) { entry ->
-        LazyEntryView(entry, scope, itemModifier)
-    }
 }
 
 @Composable

@@ -18,8 +18,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -320,7 +325,7 @@ private fun RowScope.FoldHeaderTitle(
 
 /**
  * 卡片末尾展开、收起的一行：[text]（「展开」「收起」或带行数的说法）后面跟纵向展开箭头 [VerticalChevron]（收起朝下、展开朝上），整行可点；字是 footnote1、说明灰。
- * [contentPadding] 让字的左缘对齐卡片里正文的左缘。长文字卡片（[textBlock]）和文件改动卡都用它。
+ * [contentPadding] 让字的左缘对齐卡片里正文的左缘。内置 [DisableSelection]，避免在可选区容器内把按钮文字误框选。
  */
 @Composable
 fun FoldToggleRow(
@@ -329,17 +334,130 @@ fun FoldToggleRow(
     contentPadding: PaddingValues,
     onToggle: () -> Unit,
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier =
-            Modifier.fillMaxWidth()
-                .clickable(role = Role.Button, onClick = onToggle)
-                .padding(contentPadding),
+    DisableSelection {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier =
+                Modifier.fillMaxWidth()
+                    .clickable(role = Role.Button, onClick = onToggle)
+                    .padding(contentPadding),
+        ) {
+            SmallNote(
+                text,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            VerticalChevron(expanded)
+        }
+    }
+}
+
+/** 块级内容（长代码块、大表格、超长静态 Markdown）通用的折叠状态原语。 */
+@Stable
+class ContentFoldState
+internal constructor(
+    private val expandedState: MutableState<Boolean>,
+    val collapsible: Boolean,
+    val forcedOpen: Boolean,
+) {
+    val expanded: Boolean
+        get() = expandedState.value
+
+    val open: Boolean
+        get() = !collapsible || expanded || forcedOpen
+
+    val showToggle: Boolean
+        get() = collapsible && !forcedOpen
+
+    fun toggle(onExpand: (() -> Unit)? = null) {
+        if (!expanded) onExpand?.invoke()
+        expandedState.value = !expanded
+    }
+}
+
+@Composable
+fun rememberContentFoldState(
+    vararg keys: Any?,
+    collapsible: Boolean,
+    forcedOpen: Boolean = false,
+): ContentFoldState {
+    val expandedState = rememberSaveable(*keys) { mutableStateOf(false) }
+    return remember(expandedState, collapsible, forcedOpen) {
+        ContentFoldState(expandedState, collapsible, forcedOpen)
+    }
+}
+
+@Composable
+fun ContentFoldToggle(
+    state: ContentFoldState,
+    contentPadding: PaddingValues,
+    onExpand: (() -> Unit)? = null,
+) {
+    if (!state.showToggle) return
+    FoldToggleRow(
+        text = if (state.expanded) Strings.chatCollapse() else Strings.chatExpand(),
+        expanded = state.expanded,
+        contentPadding = contentPadding,
     ) {
-        SmallNote(
-            text,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        VerticalChevron(expanded)
+        state.toggle(onExpand)
+    }
+}
+
+/** 带视觉溢出探测的长文本折叠状态原语（用户气泡、协同消息、蜂群长消息、数字助理长提问共用）。 */
+@Stable
+class TextOverflowFoldState
+internal constructor(
+    private val expandedState: MutableState<Boolean>,
+    private val visualOverflowState: MutableState<Boolean>,
+    val truncated: Boolean,
+    val forcedOpen: Boolean,
+) {
+    val expanded: Boolean
+        get() = expandedState.value
+
+    val overflows: Boolean
+        get() = truncated || visualOverflowState.value
+
+    val open: Boolean
+        get() = expanded || forcedOpen
+
+    val showToggle: Boolean
+        get() = !forcedOpen && (overflows || expanded)
+
+    fun updateVisualOverflow(hasOverflow: Boolean) {
+        visualOverflowState.value = hasOverflow
+    }
+
+    fun toggle(onExpand: (() -> Unit)? = null) {
+        if (!expanded) onExpand?.invoke()
+        expandedState.value = !expanded
+    }
+}
+
+@Composable
+fun rememberTextOverflowFoldState(
+    vararg keys: Any?,
+    truncated: Boolean,
+    forcedOpen: Boolean = false,
+): TextOverflowFoldState {
+    val expandedState = rememberSaveable(*keys) { mutableStateOf(false) }
+    val visualOverflowState = remember(*keys) { mutableStateOf(false) }
+    return remember(expandedState, visualOverflowState, truncated, forcedOpen) {
+        TextOverflowFoldState(expandedState, visualOverflowState, truncated, forcedOpen)
+    }
+}
+
+@Composable
+fun TextOverflowFoldToggle(
+    state: TextOverflowFoldState,
+    contentPadding: PaddingValues,
+    onExpand: (() -> Unit)? = null,
+) {
+    if (!state.showToggle) return
+    FoldToggleRow(
+        text = if (state.expanded) Strings.chatCollapse() else Strings.chatExpand(),
+        expanded = state.expanded,
+        contentPadding = contentPadding,
+    ) {
+        state.toggle(onExpand)
     }
 }

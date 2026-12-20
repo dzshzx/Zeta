@@ -1,4 +1,4 @@
-package com.dzshzx.zeta.ui.chat
+package com.dzshzx.zeta.ui.markdown
 
 /**
  * 流式思考尾部预览窗口：从可能数万字符的长思考文本中截出末尾约 [WINDOW_TARGET_LINES] 行（最多 [WINDOW_MAX_CHARS] 字符），
@@ -228,7 +228,7 @@ internal class ThinkingTailWindow {
             if (
                 fenceIn(line) == null &&
                     mathIn(line) == MATH_NONE &&
-                    isRangeBlank(text, startOf(line), endOf(line))
+                    isBlankRange(text, startOf(line), endOf(line))
             ) {
                 cutLine = line + 1
                 break
@@ -274,7 +274,7 @@ internal class ThinkingTailWindow {
             if (
                 closeLine != null &&
                     closeLine + 1 < totalLines &&
-                    !isRangeBlank(text, startOf(closeLine + 1), tailEnd)
+                    !isBlankRange(text, startOf(closeLine + 1), tailEnd)
             ) {
                 val afterLine = closeLine + 1
                 return emitWindow(
@@ -343,7 +343,7 @@ internal class ThinkingTailWindow {
             if (current == null) {
                 val opened = parseFenceOpen(text, s, e)
                 if (opened != null) {
-                    if (isHeavyFenceLang(opened.language)) {
+                    if (isHeavyFenceLanguage(opened.language)) {
                         val out =
                             sb
                                 ?: StringBuilder(text.length - windowStart)
@@ -412,9 +412,6 @@ internal class ThinkingTailWindow {
 /** 无状态便捷入口，等价于新建 [ThinkingTailWindow] 后调用 [ThinkingTailWindow.slice]。 */
 internal fun sliceThinkingTail(text: String): String = ThinkingTailWindow().slice(text)
 
-private const val MAX_FENCE_INDENT = 3
-private const val MIN_FENCE_LEN = 3
-
 private const val MATH_NONE: Byte = 0
 private const val MATH_DOLLAR: Byte = 1
 private const val MATH_BRACKET: Byte = 2
@@ -427,13 +424,10 @@ private data class FenceState(
     val language: String,
     val info: String,
 ) {
-    /** 重建开行文本；`mermaid` / `carousel` 已在构造处清空 [info]，避免尾窗预览触发重型组件。 */
+    /** 重建开行文本；重型渲染块语言已在构造处清空 [info]，避免尾窗预览触发重型组件。 */
     val safeOpener: String
         get() = quotePrefix + indent + marker + info
 }
-
-private fun isHeavyFenceLang(lang: String): Boolean =
-    lang.equals("mermaid", ignoreCase = true) || lang.equals("carousel", ignoreCase = true)
 
 private fun countLinesUpTo(text: String, limit: Int): Int {
     var lines = 1
@@ -456,32 +450,6 @@ private fun safeTailOffset(text: String, minStart: Int, end: Int, maxChars: Int)
     return cut
 }
 
-private fun isRangeBlank(text: String, start: Int, end: Int): Boolean {
-    for (i in start until end) {
-        if (!text[i].isWhitespace()) return false
-    }
-    return true
-}
-
-private fun scanQuotePrefix(text: String, start: Int, end: Int): Pair<Int, Int> {
-    var i = start
-    var depth = 0
-    while (i < end) {
-        var spaces = 0
-        var j = i
-        while (j < end && text[j] == ' ' && spaces <= MAX_FENCE_INDENT) {
-            j++
-            spaces++
-        }
-        if (spaces > MAX_FENCE_INDENT || j >= end || text[j] != '>') break
-        depth++
-        j++
-        if (j < end && text[j] == ' ') j++
-        i = j
-    }
-    return i to depth
-}
-
 private fun isQuotedFenceBroken(text: String, start: Int, end: Int, open: FenceState): Boolean {
     if (open.quoteDepth <= 0) return false
     val (_, quoteDepth) = scanQuotePrefix(text, start, end)
@@ -499,27 +467,20 @@ private fun nextFenceState(text: String, start: Int, end: Int, open: FenceState?
 
 private fun parseFenceOpen(text: String, start: Int, end: Int): FenceState? {
     val (quoteEnd, quoteDepth) = scanQuotePrefix(text, start, end)
-    var i = quoteEnd
-    var indent = 0
-    while (i < end && text[i] == ' ' && indent <= MAX_FENCE_INDENT) {
-        i++
-        indent++
-    }
-    if (indent > MAX_FENCE_INDENT || i >= end) return null
-    val markerChar = text[i]
-    if (markerChar != '`' && markerChar != '~') return null
-    var markerEnd = i
-    while (markerEnd < end && text[markerEnd] == markerChar) markerEnd++
-    if (markerEnd - i < MIN_FENCE_LEN) return null
+    val lead = scanFenceIndent(text, quoteEnd, end)
+    if (lead < 0) return null
+    val token = scanFenceToken(text, quoteEnd, end)
+    if (!token.isOpen) return null
+    val markerEnd = lead + token.length
     // 反引号围栏的 info string 不能含反引号，避免把行内代码误判为围栏开行
-    if (markerChar == '`') {
+    if (token.char == '`') {
         for (k in markerEnd until end) {
             if (text[k] == '`') return null
         }
     }
     val quotePrefix = if (quoteEnd > start) text.substring(start, quoteEnd) else ""
-    val indentStr = if (indent > 0) text.substring(quoteEnd, i) else ""
-    val marker = text.substring(i, markerEnd)
+    val indentStr = if (lead > quoteEnd) text.substring(quoteEnd, lead) else ""
+    val marker = text.substring(lead, markerEnd)
     val info = text.substring(markerEnd, end).trim()
     val lang = extractFenceLang(info)
     return FenceState(
@@ -528,7 +489,7 @@ private fun parseFenceOpen(text: String, start: Int, end: Int): FenceState? {
         quoteDepth = quoteDepth,
         indent = indentStr,
         language = lang,
-        info = if (isHeavyFenceLang(lang)) "" else info,
+        info = if (isHeavyFenceLanguage(lang)) "" else info,
     )
 }
 
@@ -536,22 +497,16 @@ private fun closesFence(text: String, start: Int, end: Int, open: FenceState): B
     val (quoteEnd, quoteDepth) = scanQuotePrefix(text, start, end)
     // 引用块内围栏遇到较浅引用的空行时随引用块一起结束
     if (open.quoteDepth > 0 && quoteDepth < open.quoteDepth) {
-        return isRangeBlank(text, quoteEnd, end)
+        return isBlankRange(text, quoteEnd, end)
     }
     if (quoteDepth != open.quoteDepth) return false
-    var i = quoteEnd
-    var indent = 0
-    while (i < end && text[i] == ' ' && indent <= MAX_FENCE_INDENT) {
-        i++
-        indent++
+    val lead = scanFenceIndent(text, quoteEnd, end)
+    if (lead < 0) return false
+    val token = scanFenceToken(text, quoteEnd, end)
+    if (!token.isOpen || token.char != open.marker[0] || token.length < open.marker.length) {
+        return false
     }
-    if (indent > MAX_FENCE_INDENT || i >= end) return false
-    val c = open.marker[0]
-    if (text[i] != c) return false
-    var markerEnd = i
-    while (markerEnd < end && text[markerEnd] == c) markerEnd++
-    if (markerEnd - i < open.marker.length) return false
-    return isRangeBlank(text, markerEnd, end)
+    return isBlankRange(text, lead + token.length, end)
 }
 
 private fun extractFenceLang(info: String): String {

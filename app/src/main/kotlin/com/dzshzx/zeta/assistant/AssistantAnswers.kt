@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.WorkItem
+import com.dzshzx.zeta.core.collapsedTextPreview
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.AnswerBlock
 import com.dzshzx.zeta.ui.chat.ChatActionBar
@@ -43,35 +44,28 @@ import com.dzshzx.zeta.ui.chat.LocalChatItemInsets
 import com.dzshzx.zeta.ui.chat.NoticeRow
 import com.dzshzx.zeta.ui.chat.ThoughtBlock
 import com.dzshzx.zeta.ui.chat.WorkStepRow
-import com.dzshzx.zeta.ui.chat.collapsedUserPreview
 import com.dzshzx.zeta.ui.chat.followBottom
 import com.dzshzx.zeta.ui.chat.rememberFollowBottom
 import com.dzshzx.zeta.ui.chat.workIcon
 import com.dzshzx.zeta.ui.components.EditorialLineHeightStyle
-import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
 import com.dzshzx.zeta.ui.components.SelectableText
-import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
 import com.dzshzx.zeta.ui.components.miuix.FoldBlock
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderRow
-import com.dzshzx.zeta.ui.components.miuix.FoldToggleRow
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
+import com.dzshzx.zeta.ui.components.miuix.TextOverflowFoldToggle
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.miuix.rememberTextOverflowFoldState
 import com.dzshzx.zeta.ui.components.userBubble
-import com.dzshzx.zeta.ui.markdown.LazyMarkdownEntry
-import com.dzshzx.zeta.ui.markdown.LocalFindItem
-import com.dzshzx.zeta.ui.markdown.MarkdownScope
-import com.dzshzx.zeta.ui.markdown.MarkdownStyle
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
-import com.dzshzx.zeta.ui.markdown.ProvideMarkdownLinks
+import com.dzshzx.zeta.ui.markdown.ProvideVirtualizedMarkdownHost
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
-import com.dzshzx.zeta.ui.markdown.lazyEntries
-import com.dzshzx.zeta.ui.markdown.lazyMarkdownItems
-import com.dzshzx.zeta.ui.markdown.rememberMarkdownStyle
-import com.dzshzx.zeta.ui.markdown.rememberStaticDocument
+import com.dzshzx.zeta.ui.markdown.VirtualizedMarkdownBlocks
+import com.dzshzx.zeta.ui.markdown.markdownItems
+import com.dzshzx.zeta.ui.markdown.rememberVirtualizedMarkdown
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -86,7 +80,7 @@ private sealed interface PreparedReplyEntry {
 
     data class Split(
         val key: String,
-        val entries: List<LazyMarkdownEntry>,
+        val blocks: VirtualizedMarkdownBlocks,
         val copyText: String?,
     ) : PreparedReplyEntry
 }
@@ -112,11 +106,9 @@ internal fun ReplyArea(
     }
     val listState = rememberLazyListState()
     val cache = remember { StreamingMarkdownStateCache() }
-    val markdownStyle = rememberMarkdownStyle(MarkdownTone.Answer)
-    val markdownScope = remember(markdownStyle) { MarkdownScope(markdownStyle, null) }
     val view = reply()
     DiscardFinishedAnswers(cache, view?.entries)
-    val prepared = rememberPreparedReplies(view?.entries, cache, markdownStyle)
+    val prepared = rememberPreparedReplies(view?.entries, cache)
     // 流式输出及终态显现（cache.states 非空）期间持续跟底；转静后保留短暂收尾窗口，确保 ChatActionBar 与末尾状态/错误行滚入视口
     val activeStream = view?.busy == true || cache.states.isNotEmpty()
     var settling by remember { mutableStateOf(activeStream) }
@@ -170,7 +162,7 @@ internal fun ReplyArea(
                 translationY = (1f - appear.value) * 14.dp.toPx()
             },
     ) {
-        ProvideSelectionScrollViewport(
+        ProvideVirtualizedMarkdownHost(
             scrollable = listState,
             edgeZone = 36.dp,
             onSelectionChange = { active ->
@@ -181,86 +173,76 @@ internal fun ReplyArea(
         ) {
             val replyInsets = ChatItemInsets(text = ReplyInset, card = ReplyInset)
             CompositionLocalProvider(LocalChatItemInsets provides replyInsets) {
-                ProvideMarkdownLinks {
-                    CompositionLocalProvider(LocalFindItem provides null) {
-                        TextSelectionContainer(
-                            modifier = Modifier.fillMaxWidth(),
-                            scrollsInternally = true,
-                        ) {
-                            val blockModifier = Modifier.padding(horizontal = ReplyInset)
-                            LazyColumn(
-                                state = listState,
-                                modifier =
-                                    Modifier.fillMaxWidth()
-                                        .onSizeChanged { sheet.viewport = it.height }
-                                        .sheetDrag(sheet, listState, onRelease)
-                                        .followBottom(follow, listState),
-                                contentPadding = PaddingValues(top = 2.dp, bottom = 8.dp),
-                                overscrollEffect = null,
-                            ) {
-                                prepared.forEach { item ->
-                                    when (item) {
-                                        is PreparedReplyEntry.Single -> {
-                                            item(
-                                                key = item.entry.key,
-                                                contentType = item.entry::class,
+                val blockModifier = Modifier.padding(horizontal = ReplyInset)
+                LazyColumn(
+                    state = listState,
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .onSizeChanged { sheet.viewport = it.height }
+                            .sheetDrag(sheet, listState, onRelease)
+                            .followBottom(follow, listState),
+                    contentPadding = PaddingValues(top = 2.dp, bottom = 8.dp),
+                    overscrollEffect = null,
+                ) {
+                    prepared.forEach { item ->
+                        when (item) {
+                            is PreparedReplyEntry.Single -> {
+                                item(
+                                    key = item.entry.key,
+                                    contentType = item.entry::class,
+                                ) {
+                                    ReplyRow(
+                                        item.entry,
+                                        cache,
+                                        palette,
+                                        onExpandQuestion = follow::pause,
+                                        externalSelecting = selecting,
+                                    )
+                                }
+                            }
+                            is PreparedReplyEntry.Split -> {
+                                item(
+                                    key = "${item.key}:top",
+                                    contentType = "split_spacer",
+                                ) {
+                                    Spacer(Modifier.height(4.dp))
+                                }
+                                markdownItems(
+                                    blocks = item.blocks,
+                                    keyPrefix = item.key,
+                                    itemModifier = blockModifier,
+                                )
+                                if (item.copyText != null) {
+                                    item(
+                                        key = "${item.key}:actions",
+                                        contentType = "split_actions",
+                                    ) {
+                                        DisableSelection {
+                                            ChatActionBar(
+                                                modifier =
+                                                    Modifier.padding(
+                                                        start = ReplyInset,
+                                                        end = ReplyInset,
+                                                        top = 6.dp,
+                                                        bottom = 6.dp,
+                                                    ),
                                             ) {
-                                                ReplyRow(
-                                                    item.entry,
-                                                    cache,
-                                                    palette,
-                                                    onExpandQuestion = follow::pause,
-                                                    externalSelecting = selecting,
+                                                CopyIconButton(
+                                                    text = item.copyText,
+                                                    size = IconButtonSize.Small,
+                                                    tint =
+                                                        MiuixTheme.colorScheme
+                                                            .onSurfaceVariantSummary,
                                                 )
                                             }
                                         }
-                                        is PreparedReplyEntry.Split -> {
-                                            item(
-                                                key = "${item.key}:top",
-                                                contentType = "split_spacer",
-                                            ) {
-                                                Spacer(Modifier.height(4.dp))
-                                            }
-                                            lazyMarkdownItems(
-                                                entries = item.entries,
-                                                scope = markdownScope,
-                                                keyPrefix = item.key,
-                                                itemModifier = blockModifier,
-                                            )
-                                            if (item.copyText != null) {
-                                                item(
-                                                    key = "${item.key}:actions",
-                                                    contentType = "split_actions",
-                                                ) {
-                                                    DisableSelection {
-                                                        ChatActionBar(
-                                                            modifier =
-                                                                Modifier.padding(
-                                                                    start = ReplyInset,
-                                                                    end = ReplyInset,
-                                                                    top = 6.dp,
-                                                                    bottom = 6.dp,
-                                                                ),
-                                                        ) {
-                                                            CopyIconButton(
-                                                                text = item.copyText,
-                                                                size = IconButtonSize.Small,
-                                                                tint =
-                                                                    MiuixTheme.colorScheme
-                                                                        .onSurfaceVariantSummary,
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                            } else {
-                                                item(
-                                                    key = "${item.key}:bottom",
-                                                    contentType = "split_spacer",
-                                                ) {
-                                                    Spacer(Modifier.height(6.dp))
-                                                }
-                                            }
-                                        }
+                                    }
+                                } else {
+                                    item(
+                                        key = "${item.key}:bottom",
+                                        contentType = "split_spacer",
+                                    ) {
+                                        Spacer(Modifier.height(6.dp))
                                     }
                                 }
                             }
@@ -282,7 +264,6 @@ internal fun ReplyArea(
 private fun rememberPreparedReplies(
     entries: List<ReplyEntry>?,
     cache: StreamingMarkdownStateCache,
-    style: MarkdownStyle,
 ): List<PreparedReplyEntry> {
     // 曾在本次展示中走过流式渲染的条目锁定为 Single，避免收尾清缓存时整条 key 切换导致滚动跳变、选区丢失或先折后展
     val pinnedSingle = remember { HashSet<String>() }
@@ -301,7 +282,6 @@ private fun rememberPreparedReplies(
                             entry.item.text.takeIf { !entry.item.streaming && it.isNotBlank() },
                         cache = cache,
                         pinnedSingle = pinnedSingle,
-                        style = style,
                     )
                 is ReplyEntry.Thought ->
                     prepareStaticReplyEntry(
@@ -313,7 +293,6 @@ private fun rememberPreparedReplies(
                         copyText = null,
                         cache = cache,
                         pinnedSingle = pinnedSingle,
-                        style = style,
                     )
                 else -> PreparedReplyEntry.Single(entry)
             }
@@ -331,7 +310,6 @@ private fun prepareStaticReplyEntry(
     copyText: String?,
     cache: StreamingMarkdownStateCache,
     pinnedSingle: MutableSet<String>,
-    style: MarkdownStyle,
 ): PreparedReplyEntry {
     if (streaming || cache.states.containsKey(id)) {
         pinnedSingle += id
@@ -340,17 +318,14 @@ private fun prepareStaticReplyEntry(
     if (hasImages || content.isBlank() || id in pinnedSingle) {
         return PreparedReplyEntry.Single(entry)
     }
-    val document = rememberStaticDocument(content, style.inline)
-    val lazyBlocks =
-        remember(document, style) {
-            document
-                ?.takeIf { it.blocks.size > SplitMarkdownMinBlocks }
-                ?.let {
-                    lazyEntries(it, style)
-                }
-        }
-    return if (lazyBlocks != null) {
-        PreparedReplyEntry.Split(entry.key, lazyBlocks, copyText)
+    val blocks =
+        rememberVirtualizedMarkdown(
+            content = content,
+            tone = MarkdownTone.Answer,
+            minBlocks = SplitMarkdownMinBlocks + 1,
+        )
+    return if (blocks != null) {
+        PreparedReplyEntry.Split(entry.key, blocks, copyText)
     } else {
         PreparedReplyEntry.Single(entry)
     }
@@ -448,15 +423,17 @@ private fun QuestionRow(
         if (question.text.isNotEmpty()) {
             val textLen = question.text.length
             val textHash = question.text.hashCode()
-            var expanded by
-                rememberSaveable(question.key, textLen, textHash) { mutableStateOf(false) }
             val (previewText, truncated) =
                 remember(question.text) {
-                    collapsedUserPreview(question.text, QuestionCollapsedLines)
+                    collapsedTextPreview(question.text, QuestionCollapsedLines)
                 }
-            var visualOverflow by
-                remember(question.key, textLen, textHash) { mutableStateOf(false) }
-            val overflows = truncated || visualOverflow
+            val fold =
+                rememberTextOverflowFoldState(
+                    question.key,
+                    textLen,
+                    textHash,
+                    truncated = truncated,
+                )
             val textStyle =
                 MiuixTheme.textStyles.body1.copy(
                     lineHeight = 23.sp,
@@ -470,27 +447,22 @@ private fun QuestionRow(
                         .padding(horizontal = 14.dp, vertical = 9.dp),
             ) {
                 SelectableText(
-                    text = if (expanded) question.text else previewText,
+                    text = if (fold.expanded) question.text else previewText,
                     style = textStyle,
                     color = MiuixTheme.colorScheme.onBackground,
-                    maxLines = if (expanded) Int.MAX_VALUE else QuestionCollapsedLines,
-                    overflow = if (expanded) TextOverflow.Clip else TextOverflow.Ellipsis,
+                    maxLines = if (fold.expanded) Int.MAX_VALUE else QuestionCollapsedLines,
+                    overflow = if (fold.expanded) TextOverflow.Clip else TextOverflow.Ellipsis,
                     onTextLayout = {
-                        if (!expanded && !truncated) visualOverflow = it.hasVisualOverflow
+                        if (!fold.expanded && !truncated) {
+                            fold.updateVisualOverflow(it.hasVisualOverflow)
+                        }
                     },
                 )
-                if (overflows || expanded) {
-                    DisableSelection {
-                        FoldToggleRow(
-                            text = if (expanded) Strings.chatCollapse() else Strings.chatExpand(),
-                            expanded = expanded,
-                            contentPadding = PaddingValues(top = 8.dp, bottom = 2.dp),
-                        ) {
-                            if (!expanded) onExpandQuestion()
-                            expanded = !expanded
-                        }
-                    }
-                }
+                TextOverflowFoldToggle(
+                    state = fold,
+                    contentPadding = PaddingValues(top = 8.dp, bottom = 2.dp),
+                    onExpand = onExpandQuestion,
+                )
             }
         }
     }

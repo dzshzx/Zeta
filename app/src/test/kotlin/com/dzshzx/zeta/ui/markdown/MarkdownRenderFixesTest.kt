@@ -24,9 +24,11 @@ import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -45,6 +47,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
@@ -729,6 +732,36 @@ class MarkdownRenderFixesTest : ComposeUiTest() {
         compose.waitForIdle()
         compose.onNodeWithText("第 65 个自然段内容").assertExists()
         compose.onNodeWithText(Strings.chatCollapse()).assertDoesNotExist()
+    }
+
+    @Test
+    fun lazyStaticMarkdownShowsPlaceholderBeforeAsyncParseCompletes() {
+        val markdown =
+            (1..20).joinToString("\n\n") { "### LazyFirstFramePara_$it\n\n首帧占位验证正文第 $it 段。" }
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ZetaTheme(darkTheme = false) {
+                Box(Modifier.testTag("lazy-placeholder-host")) {
+                    LazyStaticMarkdown(content = markdown, tone = MarkdownTone.Answer)
+                }
+            }
+        }
+        compose.mainClock.advanceTimeByFrame()
+        val initialHeight =
+            compose.onNodeWithTag("lazy-placeholder-host").getUnclippedBoundsInRoot().height
+        assertTrue("首帧异步解析完成前应渲染非零高度文本占位，实际=$initialHeight", initialHeight > 0.dp)
+        // 占位清语义，不提前暴露未解析原文本以免抢跑无障碍或异步就绪判断
+        assertEquals(
+            0,
+            compose
+                .onAllNodesWithText("LazyFirstFramePara_1", substring = true)
+                .fetchSemanticsNodes()
+                .size,
+        )
+
+        compose.mainClock.autoAdvance = true
+        awaitNodes(hasText("LazyFirstFramePara_1", substring = true))
+        compose.onNode(hasScrollToIndexAction()).assertExists()
     }
 
     private companion object {

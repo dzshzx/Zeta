@@ -15,29 +15,15 @@ object TexMathDelimiters {
      * 3 个连续反引号或波浪线开头的行；闭合要求同种记号、不短于开头、且整行只有这串记号。
      */
     fun fenceAfterLine(open: String?, line: String): String? {
-        val marker = fenceMarker(line)
-        if (open == null) return marker
-        val closes =
-            marker != null &&
-                marker[0] == open[0] &&
-                marker.length >= open.length &&
-                line.trim() == marker
-        return if (closes) null else open
+        val current =
+            if (open.isNullOrEmpty()) FenceToken.NONE else FenceToken.of(open[0], open.length)
+        val next = fenceAfterRange(current, line, 0, line.length)
+        return when {
+            !next.isOpen -> null
+            next == current -> open
+            else -> next.marker()
+        }
     }
-
-    private fun fenceMarker(line: String): String? {
-        var lead = 0
-        while (lead < line.length && line[lead] == ' ') lead++
-        if (lead > MAX_FENCE_INDENT || lead >= line.length) return null
-        val c = line[lead]
-        if (c != '`' && c != '~') return null
-        var end = lead
-        while (end < line.length && line[end] == c) end++
-        return if (end - lead >= MIN_FENCE) line.substring(lead, end) else null
-    }
-
-    private const val MAX_FENCE_INDENT = 3
-    private const val MIN_FENCE = 3
 
     private class Normalizer(private val text: String) {
         private val out = text.toCharArray()

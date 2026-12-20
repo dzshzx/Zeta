@@ -66,6 +66,7 @@ import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.WorkStep
+import com.dzshzx.zeta.core.collapsedTextPreview
 import com.dzshzx.zeta.core.formatElapsed
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.tools.BrowserTools
@@ -87,7 +88,6 @@ import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
 import com.dzshzx.zeta.ui.components.miuix.FoldBlock
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderRow
-import com.dzshzx.zeta.ui.components.miuix.FoldToggleRow
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.LinkText
 import com.dzshzx.zeta.ui.components.miuix.LongPressMenu
@@ -98,11 +98,13 @@ import com.dzshzx.zeta.ui.components.miuix.MonoBlock
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.StatusTag
+import com.dzshzx.zeta.ui.components.miuix.TextOverflowFoldToggle
 import com.dzshzx.zeta.ui.components.miuix.TypingIndicator
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
+import com.dzshzx.zeta.ui.components.miuix.rememberTextOverflowFoldState
 import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.rememberNow
@@ -116,8 +118,10 @@ import com.dzshzx.zeta.ui.markdown.MarkdownStyle
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.StaticMarkdown
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdown
+import com.dzshzx.zeta.ui.markdown.StreamingMarkdownPreview
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownState
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
+import com.dzshzx.zeta.ui.markdown.ThinkingTailWindow
 import com.dzshzx.zeta.ui.markdown.rememberMarkdownStyle
 import com.dzshzx.zeta.ui.tasks.TaskLabels
 import top.yukonga.miuix.kmp.basic.Card
@@ -194,15 +198,19 @@ private fun PeerMessage(
                 onDelete = null,
             )
         }
-    var expanded by rememberSaveable(item.id, item.text) { mutableStateOf(false) }
     val (previewRaw, truncated) =
-        remember(item.text) { collapsedUserPreview(item.text, PeerCollapsedLines) }
-    var visualOverflow by remember(item.id, item.text) { mutableStateOf(false) }
-    val long = truncated || visualOverflow
+        remember(item.text) { collapsedTextPreview(item.text, PeerCollapsedLines) }
     val query = LocalTextFinder.current?.query.orEmpty()
     val found = remember(item.text, query) { hasUserChunkMatch(item.text, query) }
-    val open = expanded || found
-    val canToggle = long && !found
+    val fold =
+        rememberTextOverflowFoldState(
+            item.id,
+            item.text.length,
+            item.text.hashCode(),
+            truncated = truncated,
+            forcedOpen = found,
+        )
+    val canToggle = fold.overflows && !found
     Column(
         modifier =
             modifier.fillMaxWidth().padding(start = inset, end = inset, top = 16.dp, bottom = 6.dp),
@@ -221,21 +229,18 @@ private fun PeerMessage(
                 FoldHeaderRow(
                     icon = MiuixSymbolIcons.Community,
                     title = peerTitle,
-                    expanded = open.takeIf { canToggle },
+                    expanded = fold.open.takeIf { canToggle },
                     onClick =
                         if (canToggle) {
-                            {
-                                if (!expanded) onExpandText?.invoke()
-                                expanded = !expanded
-                            }
+                            { fold.toggle(onExpandText) }
                         } else null,
                 )
                 PeerBody(
                     item = item,
                     previewRaw = previewRaw,
                     truncated = truncated,
-                    open = open,
-                    onOverflowChange = { visualOverflow = it },
+                    open = fold.open,
+                    onOverflowChange = fold::updateVisualOverflow,
                 )
                 if (peerSession != null && openConversation != null) {
                     Box(modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 8.dp)) {
@@ -418,15 +423,20 @@ private fun UserTextBubble(
             UserTextChunks(item, answer, style, colors.onBackground)
             return@Column
         }
-        var expanded by rememberSaveable(item.id, item.text) { mutableStateOf(false) }
         val query = LocalTextFinder.current?.query.orEmpty()
         val found = remember(item.text, query) { hasUserChunkMatch(item.text, query) }
-        val open = expanded || found
         val (previewRaw, truncated) =
-            remember(item.text, collapsedLines) { collapsedUserPreview(item.text, collapsedLines) }
-        var visualOverflow by remember(item.id, item.text, collapsedLines) { mutableStateOf(false) }
-        val overflows = truncated || visualOverflow
-        if (open) {
+            remember(item.text, collapsedLines) { collapsedTextPreview(item.text, collapsedLines) }
+        val fold =
+            rememberTextOverflowFoldState(
+                item.id,
+                item.text.length,
+                item.text.hashCode(),
+                collapsedLines,
+                truncated = truncated,
+                forcedOpen = found,
+            )
+        if (fold.open) {
             UserTextChunks(item, answer, style, colors.onBackground)
         } else {
             val previewStyled =
@@ -441,20 +451,15 @@ private fun UserTextBubble(
                 overflow = TextOverflow.Ellipsis,
                 onTextLayout = {
                     backdrop?.onTextLayout(it)
-                    if (!truncated) visualOverflow = it.hasVisualOverflow
+                    if (!truncated) fold.updateVisualOverflow(it.hasVisualOverflow)
                 },
             )
         }
-        if (!found && (overflows || expanded)) {
-            FoldToggleRow(
-                text = if (expanded) Strings.chatCollapse() else Strings.chatExpand(),
-                expanded = expanded,
-                contentPadding = PaddingValues(top = 8.dp, bottom = 2.dp),
-            ) {
-                if (!expanded) onExpandText()
-                expanded = !expanded
-            }
-        }
+        TextOverflowFoldToggle(
+            state = fold,
+            contentPadding = PaddingValues(top = 8.dp, bottom = 2.dp),
+            onExpand = onExpandText,
+        )
     }
 }
 
@@ -1360,7 +1365,7 @@ private fun ThinkingTail(
         },
     ) {
         Box(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Bottom, unbounded = true)) {
-            StreamingMarkdown(
+            StreamingMarkdownPreview(
                 state = state,
                 contentProvider = {
                     if (step.running) {
@@ -1373,10 +1378,8 @@ private fun ThinkingTail(
                             }
                     }
                 },
-                isStreaming = true,
                 tone = MarkdownTone.Thinking,
                 modifier = Modifier.fillMaxWidth(),
-                recordHandoff = false,
             )
         }
     }

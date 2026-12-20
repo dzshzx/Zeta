@@ -18,3 +18,23 @@ fun String.singleLine(): String = replace(WHITESPACE_RUN, " ").trim()
 
 /** 压成一行，再截到 [max] 个字符、接上「…」：工具调用的一句话标题用。 */
 fun String.clipLine(max: Int): String = singleLine().clipChars(max, "…")
+
+/** 折叠态下截出足够填满 [collapsedLines] 并触发省略号的预览前缀，避免未展开时解析和排版全篇超长正文。 */
+fun collapsedTextPreview(text: String, collapsedLines: Int): Pair<String, Boolean> {
+    val maxLines = collapsedLines + 6
+    val maxChars = maxOf(collapsedLines * 90, 900)
+    var lines = 0
+    var i = 0
+    while (i < text.length) {
+        if (text[i] == '\n') {
+            lines++
+            if (lines >= maxLines) return text.substring(0, i) to true
+        }
+        if (i >= maxChars) {
+            val end = safeCut(text, i + 1)
+            return text.substring(0, end) to (end < text.length)
+        }
+        i++
+    }
+    return text to false
+}

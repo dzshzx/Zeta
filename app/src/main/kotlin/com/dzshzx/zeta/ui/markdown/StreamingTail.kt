@@ -70,51 +70,6 @@ private fun embedTagPending(tail: String): Boolean {
     return open < 0 || EMBED_CLOSE.startsWith(tail.substring(open + 1).trim(), ignoreCase = true)
 }
 
-@JvmInline
-private value class Fence(private val bits: Int) {
-    val isOpen: Boolean
-        get() = bits != 0
-
-    val char: Char
-        get() = if (bits and 1 == 1) '~' else '`'
-
-    val length: Int
-        get() = bits ushr 1
-
-    fun marker(): String = char.toString().repeat(length)
-
-    companion object {
-        val NONE = Fence(0)
-
-        fun of(char: Char, length: Int) = Fence(length shl 1 or if (char == '~') 1 else 0)
-    }
-}
-
-private const val MAX_FENCE_INDENT = 3
-private const val MIN_FENCE = 3
-
-/** `[start, end)` 这一行的围栏记号：去掉不超过 3 个前导空格后至少 3 个连续反引号或波浪线，没有时 [Fence.NONE]。 */
-private fun fenceMarkerAt(text: String, start: Int, end: Int): Fence {
-    var lead = start
-    while (lead < end && text[lead] == ' ') lead++
-    if (lead - start > MAX_FENCE_INDENT || lead >= end) return Fence.NONE
-    val c = text[lead]
-    if (c != '`' && c != '~') return Fence.NONE
-    var run = lead
-    while (run < end && text[run] == c) run++
-    return if (run - lead >= MIN_FENCE) Fence.of(c, run - lead) else Fence.NONE
-}
-
-/** 看完 `[start, end)` 这一行之后开着的围栏：闭合要求同种记号、不短于开头、且记号后面只剩空白。 */
-private fun fenceAfter(open: Fence, text: String, start: Int, end: Int): Fence {
-    val marker = fenceMarkerAt(text, start, end)
-    if (!open.isOpen) return marker
-    if (!marker.isOpen || marker.char != open.char || marker.length < open.length) return open
-    var rest = start
-    while (text[rest] == ' ') rest++
-    return if (isBlank(text, rest + marker.length, end)) Fence.NONE else open
-}
-
 private fun contentStart(text: String, start: Int, end: Int): Int {
     var i = start
     while (i < end && text[i].let { it == ' ' || it == '\t' || it == '>' }) i++
@@ -187,7 +142,7 @@ private enum class MathLine {
 }
 
 private class TailLines(private val text: String) {
-    var fence = Fence.NONE
+    var fence = FenceToken.NONE
         private set
 
     var openFence = -1
@@ -217,7 +172,7 @@ private class TailLines(private val text: String) {
     private fun line(start: Int, end: Int, isLast: Boolean) {
         val content = contentStart(text, start, end)
         val before = fence
-        fence = fenceAfter(before, text, start, end)
+        fence = fenceAfterRange(before, text, start, end)
         if (!before.isOpen && fence.isOpen) openFence = start
         if (!openMath) math(start, end, content, inFence = before.isOpen || fence.isOpen)
         if (previousHasPipe && isCompleteDelimiterRow(text, content, end)) confirmedTable = true
@@ -261,7 +216,7 @@ private class TailLines(private val text: String) {
         }
 
     private fun pendingMathLine(start: Int, end: Int, content: Int): MathLine {
-        if (fenceMarkerAt(text, start, end).isOpen) return MathLine.NotFormula
+        if (scanFenceToken(text, start, end).isOpen) return MathLine.NotFormula
         val closeAt = closingDollars(text, content, end)
         return when {
             closeAt == null ->
@@ -339,13 +294,13 @@ private class CodeLines(text: String) {
     private val ends = IntArrayList()
 
     init {
-        var fence = Fence.NONE
+        var fence = FenceToken.NONE
         var previous = LineKind.Blank
         var listIndent = 0
         var lineStart = 0
         while (lineStart <= text.length) {
             val end = text.indexOf('\n', lineStart).let { if (it < 0) text.length else it }
-            val next = fenceAfter(fence, text, lineStart, end)
+            val next = fenceAfterRange(fence, text, lineStart, end)
             val fenced = fence.isOpen || next.isOpen
             fence = next
             val indent = indentOf(text, lineStart, end)

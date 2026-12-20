@@ -1,4 +1,4 @@
-package com.dzshzx.zeta.ui.chat
+package com.dzshzx.zeta.ui.markdown
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

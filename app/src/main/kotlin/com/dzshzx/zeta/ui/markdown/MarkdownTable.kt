@@ -7,13 +7,11 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -29,10 +27,10 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
-import com.dzshzx.zeta.ui.components.miuix.FoldToggleRow
+import com.dzshzx.zeta.ui.components.miuix.ContentFoldToggle
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
+import com.dzshzx.zeta.ui.components.miuix.rememberContentFoldState
 import com.dzshzx.zeta.ui.components.miuix.zetaSquircleBorder
 import com.dzshzx.zeta.ui.components.miuix.zetaSquircleClip
 
@@ -81,10 +79,6 @@ internal fun TableView(table: MarkdownTable, scope: MarkdownScope, modifier: Mod
         } else {
             0
         }
-    var expanded by
-        rememberSaveable(table.start, table.rows.size, table.header.size, contentSig) {
-            mutableStateOf(false)
-        }
     val finder = LocalTextFinder.current
     val findActive = finder != null && LocalFindItem.current != null && finder.query.isNotEmpty()
     // 仅检查隐藏行是否命中查找，避免命中表头或前 8 行时误展开；未开启查找时不构造包装表
@@ -107,10 +101,18 @@ internal fun TableView(table: MarkdownTable, scope: MarkdownScope, modifier: Mod
         } else {
             false
         }
-    val open = !collapsible || expanded || foundInHidden
+    val fold =
+        rememberContentFoldState(
+            table.start,
+            table.rows.size,
+            table.header.size,
+            contentSig,
+            collapsible = collapsible,
+            forcedOpen = foundInHidden,
+        )
     val displayedRows =
-        remember(table, open) {
-            if (open) table.rows else table.rows.subList(0, TABLE_PREVIEW_ROWS)
+        remember(table, fold.open) {
+            if (fold.open) table.rows else table.rows.subList(0, TABLE_PREVIEW_ROWS)
         }
     Column(modifier.fillMaxWidth()) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -137,17 +139,7 @@ internal fun TableView(table: MarkdownTable, scope: MarkdownScope, modifier: Mod
                 }
             }
         }
-        if (collapsible && !foundInHidden) {
-            DisableSelection {
-                FoldToggleRow(
-                    text = if (expanded) Strings.chatCollapse() else Strings.chatExpand(),
-                    expanded = expanded,
-                    contentPadding = PaddingValues(top = 6.dp, bottom = 2.dp),
-                ) {
-                    expanded = !expanded
-                }
-            }
-        }
+        ContentFoldToggle(fold, contentPadding = PaddingValues(top = 6.dp, bottom = 2.dp))
     }
 }
 

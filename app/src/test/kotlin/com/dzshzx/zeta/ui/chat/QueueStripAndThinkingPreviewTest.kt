@@ -20,6 +20,7 @@ import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.markdown.MarkdownInlineStyle
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.rememberMarkdownStyle
+import com.dzshzx.zeta.ui.markdown.sliceThinkingTail
 import com.dzshzx.zeta.ui.markdown.staticMarkdownDocumentCache
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
