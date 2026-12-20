@@ -3,6 +3,8 @@ package com.dzshzx.zeta.core.hub.wire
 import com.dzshzx.zeta.core.conv.CrewGroup
 import com.dzshzx.zeta.core.conv.SwarmCrew
 import com.dzshzx.zeta.core.conv.WorkflowRun
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
@@ -336,6 +338,7 @@ internal data class PhoneReplyParamsWire(
     val response: JsonElement,
 )
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 internal data class ConvOpenParamsWire(
     val backend: String,
@@ -343,14 +346,15 @@ internal data class ConvOpenParamsWire(
     val file: String? = null,
     val cwd: String = "",
     val title: String = "",
-    val harness: String = "",
+    @EncodeDefault(EncodeDefault.Mode.ALWAYS) val harness: String = "",
 )
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 internal data class ConvNewParamsWire(
     val backend: String,
     val cwd: String = "",
-    val harness: String = "",
+    @EncodeDefault(EncodeDefault.Mode.ALWAYS) val harness: String = "",
     val key: String = "",
 )
 
@@ -370,6 +374,7 @@ internal data class ConvSendParamsWire(
     @SerialName("attachment_count") val attachmentCount: Int = 0,
 )
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 internal data class BgOpenAndSendParamsWire(
     val backend: String,
@@ -378,7 +383,7 @@ internal data class BgOpenAndSendParamsWire(
     val key: String = "",
     val file: String = "",
     val title: String = "",
-    val harness: String = "",
+    @EncodeDefault(EncodeDefault.Mode.ALWAYS) val harness: String = "",
     val model: String = "",
     val effort: String = "",
     val hint: String = "",

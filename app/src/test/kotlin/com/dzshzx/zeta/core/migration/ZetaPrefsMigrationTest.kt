@@ -1,0 +1,476 @@
+package com.dzshzx.zeta.core.migration
+
+import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.ParsedBackup
+import com.dzshzx.zeta.core.SettingsBackupCore
+import com.dzshzx.zeta.core.TestDir
+import com.dzshzx.zeta.core.notify.NotifyRules
+import com.dzshzx.zeta.core.schedule.Schedules
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.attribute.BasicFileAttributes
+import java.nio.file.attribute.PosixFilePermissions
+import java.security.MessageDigest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+class ZetaPrefsMigrationTest {
+    @get:Rule val tempDirRule = TestDir("zeta-prefs-migration-test")
+    private val dir: File
+        get() = tempDirRule.file
+
+    private fun sha256(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+    private fun sampleV1Xml(): String {
+        val tasks =
+            """[{"id":"t-implicit","name":"旧隐式任务","prompt":"每日巡检","rule":{"kind":"daily","time":"08:00"},"enabled":true,"newSession":true,"created":1767225600000,"backend":"r-direct"},{"id":"t-explicit","name":"旧显式Claude任务","prompt":"周报","rule":{"kind":"daily","time":"09:00"},"enabled":true,"harness":"claude","newSession":true,"created":1767225600000,"backend":"r-direct"},{"id":"t-agy","name":"AGY任务","prompt":"检查队列","rule":{"kind":"daily","time":"10:00"},"enabled":true,"harness":"agy","newSession":true,"created":1767225600000,"backend":"r-direct"},{"id":"t-codex","name":"Codex任务","prompt":"构建","rule":{"kind":"daily","time":"11:00"},"enabled":true,"harness":"codex","newSession":true,"created":1767225600000,"backend":"r-direct"}]"""
+        val rules =
+            """[{"id":"n-implicit","name":"旧隐式规则","package":"com.example.mail","appLabel":"邮件","prompt":"摘要：{text}","enabled":true,"created":1767225600000,"backend":"r-direct"},{"id":"n-agy","name":"AGY规则","package":"com.example.alert","appLabel":"告警","prompt":"排查：{title}","enabled":true,"harness":"agy","created":1767225600000,"backend":"r-direct"}]"""
+        return SharedPrefsXmlCodec.encode(
+                linkedMapOf(
+                    "keepScreenOn" to PrefValue.BoolVal(false),
+                    "interfaceScale" to PrefValue.FloatVal(0.95f),
+                    "updateCheckedAt" to PrefValue.LongVal(1_767_225_600_000L),
+                    "assistantHarness" to PrefValue.Str("claude"),
+                    "mutedApps" to PrefValue.StringSetVal(listOf("com.example.music=allow")),
+                    "scheduledTasks" to PrefValue.Str(tasks),
+                    "notifyRules" to PrefValue.Str(rules),
+                ),
+            )
+            .toString(Charsets.UTF_8)
+    }
+
+    @Test
+    fun migratesRealHistoricalUpgradeV0735ZetaXml() {
+        val fixture = File("../hub/settings/testdata/upgrade-v0.7.35/shared_prefs/zeta.xml")
+        assertTrue("历史升级夹具不存在：${fixture.absolutePath}", fixture.isFile)
+        val originalBytes = fixture.readBytes()
+
+        val prefsDir = File(dir, "shared_prefs").apply { mkdirs() }
+        val target = File(prefsDir, "zeta.xml").apply { writeBytes(originalBytes) }
+
+        assertEquals(MigrationResult.Migrated, ZetaPrefsMigration.migratePrefsFile(target))
+
+        val backup = File(prefsDir, "zeta.xml${ZetaPrefsMigration.BACKUP_SUFFIX}")
+        assertTrue("应生成不可变 .pre-v2.bak", backup.isFile)
+        assertArrayEquals("备份字节必须与原文件完全一致", originalBytes, backup.readBytes())
+
+        val parsed = SharedPrefsXmlCodec.parse(target.readBytes())
+        assertEquals(PrefValue.IntVal(2), parsed[ZetaPrefsMigration.KEY_SCHEMA_VERSION])
+        assertEquals(PrefValue.BoolVal(false), parsed["keepScreenOn"])
+
+        val rawTasks =
+            Json.parseToJsonElement((parsed["scheduledTasks"] as PrefValue.Str).value).jsonArray
+        assertEquals(2, rawTasks.size)
+        for (item in rawTasks) {
+            val obj = item.jsonObject
+            assertEquals(
+                "历史无 harness 字段任务应显式标为 claude，绝不静默改 agy",
+                "claude",
+                obj["harness"]!!.jsonPrimitive.content,
+            )
+            assertFalse("旧 Claude 任务必须禁用", obj["enabled"]!!.jsonPrimitive.boolean)
+            assertTrue("旧 Claude 任务必须归档", obj["archived"]!!.jsonPrimitive.boolean)
+        }
+    }
+
+    @Test
+    fun migratesV1XmlExplicitlyArchivingClaudeWhilePreservingAgyAndCodex() {
+        val prefsDir = File(dir, "v1-full").apply { mkdirs() }
+        val target = File(prefsDir, "zeta.xml").apply { writeText(sampleV1Xml(), Charsets.UTF_8) }
+
+        assertEquals(MigrationResult.Migrated, ZetaPrefsMigration.migratePrefsFile(target))
+
+        val parsed = SharedPrefsXmlCodec.parse(target.readBytes())
+        assertEquals(PrefValue.IntVal(2), parsed[ZetaPrefsMigration.KEY_SCHEMA_VERSION])
+        assertNull("旧 assistantHarness=claude 应清空为跟随主机默认", parsed["assistantHarness"])
+        assertEquals(PrefValue.FloatVal(0.95f), parsed["interfaceScale"])
+        assertEquals(
+            PrefValue.StringSetVal(listOf("com.example.music=allow")),
+            parsed["mutedApps"],
+        )
+
+        val tasks =
+            Schedules.decode((parsed["scheduledTasks"] as PrefValue.Str).value).associateBy {
+                it.id
+            }
+        assertEquals("claude", tasks.getValue("t-implicit").harness)
+        assertFalse(tasks.getValue("t-implicit").enabled)
+        assertTrue(tasks.getValue("t-implicit").archived)
+
+        assertEquals("claude", tasks.getValue("t-explicit").harness)
+        assertFalse(tasks.getValue("t-explicit").enabled)
+        assertTrue(tasks.getValue("t-explicit").archived)
+
+        assertEquals("agy", tasks.getValue("t-agy").harness)
+        assertTrue(tasks.getValue("t-agy").enabled)
+        assertFalse(tasks.getValue("t-agy").archived)
+
+        assertEquals("codex", tasks.getValue("t-codex").harness)
+        assertTrue(tasks.getValue("t-codex").enabled)
+        assertFalse(tasks.getValue("t-codex").archived)
+
+        val rules =
+            NotifyRules.decode((parsed["notifyRules"] as PrefValue.Str).value).associateBy { it.id }
+        assertEquals("claude", rules.getValue("n-implicit").harness)
+        assertFalse(rules.getValue("n-implicit").enabled)
+        assertTrue(rules.getValue("n-implicit").archived)
+
+        assertEquals("agy", rules.getValue("n-agy").harness)
+        assertTrue(rules.getValue("n-agy").enabled)
+        assertFalse(rules.getValue("n-agy").archived)
+    }
+
+    @Test
+    fun crashRecoveryAtAllFourCheckpointsIsByteEquivalentAndNeverRollsBackWindowWrites() {
+        val baselineDir = File(dir, "baseline").apply { mkdirs() }
+        val baselineFile =
+            File(baselineDir, "zeta.xml").apply { writeText(sampleV1Xml(), Charsets.UTF_8) }
+        assertEquals(MigrationResult.Migrated, ZetaPrefsMigration.migratePrefsFile(baselineFile))
+        val expectedBytes = baselineFile.readBytes()
+        val expectedBackupBytes =
+            File(baselineDir, "zeta.xml${ZetaPrefsMigration.BACKUP_SUFFIX}").readBytes()
+
+        class SimulatedCrash : RuntimeException("simulated crash")
+
+        // 点 1、2、4：中断后重启须与基线字节完全一致
+        for (checkpoint in
+            listOf(
+                MigrationCheckpoint.AFTER_BACKUP,
+                MigrationCheckpoint.AFTER_TEMP_WRITE,
+                MigrationCheckpoint.BEFORE_COMMIT_LOG,
+            )) {
+            val caseDir = File(dir, "crash-${checkpoint.name.lowercase()}").apply { mkdirs() }
+            val target =
+                File(caseDir, "zeta.xml").apply { writeText(sampleV1Xml(), Charsets.UTF_8) }
+
+            assertThrows(SimulatedCrash::class.java) {
+                ZetaPrefsMigration.migratePrefsFile(target) { cp ->
+                    if (cp == checkpoint) throw SimulatedCrash()
+                }
+            }
+
+            val recovery = ZetaPrefsMigration.migratePrefsFile(target)
+            val expectedOutcome =
+                if (checkpoint == MigrationCheckpoint.BEFORE_COMMIT_LOG) {
+                    MigrationResult.RecoveredCommitted
+                } else {
+                    MigrationResult.Migrated
+                }
+            assertEquals("检查点 $checkpoint 恢复结果不符", expectedOutcome, recovery)
+            assertArrayEquals("检查点 $checkpoint 恢复后应与基线字节等价", expectedBytes, target.readBytes())
+            val backup = File(caseDir, "zeta.xml${ZetaPrefsMigration.BACKUP_SUFFIX}")
+            assertArrayEquals("不可变备份应保持原始字节", expectedBackupBytes, backup.readBytes())
+            assertFalse(
+                "恢复后不应残留临时文件",
+                File(caseDir, "zeta.xml${ZetaPrefsMigration.TEMP_SUFFIX}").exists(),
+            )
+        }
+
+        // 点 3（AFTER_COMMIT_RENAME）：提交重命名后窗口期发生新写入，恢复前先核验 schemaVersion==2，绝不回滚新写入！
+        val windowDir = File(dir, "crash-after-commit-window").apply { mkdirs() }
+        val windowFile =
+            File(windowDir, "zeta.xml").apply { writeText(sampleV1Xml(), Charsets.UTF_8) }
+        assertThrows(SimulatedCrash::class.java) {
+            ZetaPrefsMigration.migratePrefsFile(windowFile) { cp ->
+                if (cp == MigrationCheckpoint.AFTER_COMMIT_RENAME) throw SimulatedCrash()
+            }
+        }
+        val windowEntries = SharedPrefsXmlCodec.parse(windowFile.readBytes())
+        windowEntries["keepScreenOn"] = PrefValue.BoolVal(true)
+        windowEntries["windowWriteMarker"] = PrefValue.Str("preserved-after-commit")
+        val afterWindowBytes = SharedPrefsXmlCodec.encode(windowEntries)
+        windowFile.writeBytes(afterWindowBytes)
+        val windowInodeBefore =
+            Files.readAttributes(windowFile.toPath(), BasicFileAttributes::class.java).fileKey()
+
+        assertEquals(
+            MigrationResult.RecoveredCommitted,
+            ZetaPrefsMigration.migratePrefsFile(windowFile),
+        )
+        assertArrayEquals("已提交 v2 的窗口期新写入严禁被回滚", afterWindowBytes, windowFile.readBytes())
+        val windowInodeAfter =
+            Files.readAttributes(windowFile.toPath(), BasicFileAttributes::class.java).fileKey()
+        assertEquals("已提交 v2 不应重写 zeta.xml（inode 须不变）", windowInodeBefore, windowInodeAfter)
+    }
+
+    @Test
+    fun repeatedRunsAreIdempotentWithZeroRewriteAndUnchangedInodeMtime() {
+        val prefsDir = File(dir, "idempotent").apply { mkdirs() }
+        val target = File(prefsDir, "zeta.xml").apply { writeText(sampleV1Xml(), Charsets.UTF_8) }
+        val backup = File(prefsDir, "zeta.xml${ZetaPrefsMigration.BACKUP_SUFFIX}")
+
+        assertEquals(MigrationResult.Migrated, ZetaPrefsMigration.migratePrefsFile(target))
+        val firstBytes = target.readBytes()
+        val firstAttr = Files.readAttributes(target.toPath(), BasicFileAttributes::class.java)
+        val firstBackupAttr = Files.readAttributes(backup.toPath(), BasicFileAttributes::class.java)
+
+        repeat(2) { runIndex ->
+            assertEquals(
+                "第 ${runIndex + 2} 次运行应直接命中幂等快路径",
+                MigrationResult.AlreadyUpToDate,
+                ZetaPrefsMigration.migratePrefsFile(target),
+            )
+            assertArrayEquals(firstBytes, target.readBytes())
+            val nextAttr = Files.readAttributes(target.toPath(), BasicFileAttributes::class.java)
+            assertEquals("重复运行不应改变 zeta.xml inode", firstAttr.fileKey(), nextAttr.fileKey())
+            assertEquals(
+                "重复运行不应改变 zeta.xml mtime",
+                firstAttr.lastModifiedTime(),
+                nextAttr.lastModifiedTime(),
+            )
+            val nextBackupAttr =
+                Files.readAttributes(backup.toPath(), BasicFileAttributes::class.java)
+            assertEquals(
+                "重复运行不应触碰 .pre-v2.bak inode",
+                firstBackupAttr.fileKey(),
+                nextBackupAttr.fileKey(),
+            )
+            assertEquals(
+                "重复运行不应触碰 .pre-v2.bak mtime",
+                firstBackupAttr.lastModifiedTime(),
+                nextBackupAttr.lastModifiedTime(),
+            )
+        }
+    }
+
+    @Test
+    fun failClosedOnCorruptedTruncatedHigherVersionAndReadOnlyDirWithoutModifyingOriginal() {
+        val cases =
+            listOf(
+                "empty" to ByteArray(0),
+                "truncated-xml" to "<map><string name=\"a\">unclosed".toByteArray(Charsets.UTF_8),
+                "wrong-root" to
+                    "<?xml version='1.0' encoding='utf-8'?><other />".toByteArray(Charsets.UTF_8),
+                "future-v99" to
+                    SharedPrefsXmlCodec.encode(
+                        linkedMapOf(
+                            ZetaPrefsMigration.KEY_SCHEMA_VERSION to PrefValue.IntVal(99),
+                            "keepScreenOn" to PrefValue.BoolVal(true),
+                        ),
+                    ),
+                "invalid-v0" to
+                    SharedPrefsXmlCodec.encode(
+                        linkedMapOf(ZetaPrefsMigration.KEY_SCHEMA_VERSION to PrefValue.IntVal(0)),
+                    ),
+                "wrong-version-type" to
+                    SharedPrefsXmlCodec.encode(
+                        linkedMapOf(ZetaPrefsMigration.KEY_SCHEMA_VERSION to PrefValue.Str("2")),
+                    ),
+                "corrupt-tasks-json" to
+                    SharedPrefsXmlCodec.encode(
+                        linkedMapOf("scheduledTasks" to PrefValue.Str("[{\"id\":")),
+                    ),
+                "trailing-garbage-tasks-json" to
+                    SharedPrefsXmlCodec.encode(
+                        linkedMapOf("scheduledTasks" to PrefValue.Str("[{\"id\":\"a\"}] garbage")),
+                    ),
+                "extra-bracket-tasks-json" to
+                    SharedPrefsXmlCodec.encode(
+                        linkedMapOf("scheduledTasks" to PrefValue.Str("[{\"id\":\"a\"}]]")),
+                    ),
+                "spliced-tasks-json" to
+                    SharedPrefsXmlCodec.encode(
+                        linkedMapOf("scheduledTasks" to PrefValue.Str("[{\"id\":\"a\"}][{\"id\":")),
+                    ),
+                "null-tasks-json" to
+                    SharedPrefsXmlCodec.encode(
+                        linkedMapOf("scheduledTasks" to PrefValue.Str("null")),
+                    ),
+                "object-rules-json" to
+                    SharedPrefsXmlCodec.encode(
+                        linkedMapOf("notifyRules" to PrefValue.Str("{}")),
+                    ),
+            )
+
+        for ((name, rawBytes) in cases) {
+            val caseDir = File(dir, "fail-$name").apply { mkdirs() }
+            val target = File(caseDir, "zeta.xml").apply { writeBytes(rawBytes) }
+            val beforeSha = sha256(target.readBytes())
+            val beforeAttr = Files.readAttributes(target.toPath(), BasicFileAttributes::class.java)
+
+            assertThrows("破坏输入 $name 必须 fail-closed 报错", MigrationException::class.java) {
+                ZetaPrefsMigration.migratePrefsFile(target)
+            }
+
+            assertEquals("破坏输入 $name 不得改动原文件字节", beforeSha, sha256(target.readBytes()))
+            val afterAttr = Files.readAttributes(target.toPath(), BasicFileAttributes::class.java)
+            assertEquals("破坏输入 $name 不得改变原文件 inode", beforeAttr.fileKey(), afterAttr.fileKey())
+            assertFalse(
+                "破坏输入 $name 不应生成 .pre-v2.bak",
+                File(caseDir, "zeta.xml${ZetaPrefsMigration.BACKUP_SUFFIX}").exists(),
+            )
+            assertFalse(
+                "破坏输入 $name 不应残留 .v2.tmp",
+                File(caseDir, "zeta.xml${ZetaPrefsMigration.TEMP_SUFFIX}").exists(),
+            )
+        }
+
+        // 只读目录（0500）fail-closed 验证
+        val roDir = File(dir, "readonly-0500").apply { mkdirs() }
+        val roTarget = File(roDir, "zeta.xml").apply { writeText(sampleV1Xml(), Charsets.UTF_8) }
+        val roShaBefore = sha256(roTarget.readBytes())
+        Files.setPosixFilePermissions(roDir.toPath(), PosixFilePermissions.fromString("r-x------"))
+        try {
+            assertThrows("只读目录必须 fail-closed 报错", MigrationException::class.java) {
+                ZetaPrefsMigration.migratePrefsFile(roTarget)
+            }
+            assertEquals("只读目录失败后原文件字节不变", roShaBefore, sha256(roTarget.readBytes()))
+        } finally {
+            Files.setPosixFilePermissions(
+                roDir.toPath(),
+                PosixFilePermissions.fromString("rwx------"),
+            )
+        }
+    }
+
+    @Test
+    fun safV1BackupUsesSameMigrationPipelineAndExportUsesVersion2() {
+        val v1Backup =
+            """
+            {
+              "format": "zeta-settings",
+              "version": 1,
+              "app": "0.8.35",
+              "exportedAt": "2026-12-01T08:00:00+08:00",
+              "settings": {
+                "keepScreenOn": false,
+                "assistantHarness": "claude",
+                "scheduledTasks": [
+                  {
+                    "name": "旧无harness任务",
+                    "prompt": "汇总",
+                    "rule": {"kind": "daily", "time": "08:00"},
+                    "enabled": true,
+                    "backend": "r-1",
+                    "permissionMode": "auto",
+                    "newSession": true
+                  },
+                  {
+                    "name": "旧显式Claude任务",
+                    "prompt": "检查",
+                    "rule": {"kind": "daily", "time": "09:00"},
+                    "enabled": true,
+                    "backend": "r-1",
+                    "harness": "claude",
+                    "permissionMode": "auto",
+                    "newSession": true
+                  },
+                  {
+                    "name": "AGY任务",
+                    "prompt": "巡检",
+                    "rule": {"kind": "daily", "time": "10:00"},
+                    "enabled": true,
+                    "backend": "r-1",
+                    "harness": "agy",
+                    "permissionMode": "auto",
+                    "newSession": true
+                  }
+                ],
+                "notifyRules": [
+                  {
+                    "name": "旧通知规则",
+                    "package": "com.example.chat",
+                    "appLabel": "消息",
+                    "prompt": "整理：{text}",
+                    "enabled": true,
+                    "backend": "r-1",
+                    "permissionMode": "default",
+                    "cooldown": 5,
+                    "dailyLimit": 20
+                  },
+                  {
+                    "name": "Codex规则",
+                    "package": "com.example.ops",
+                    "appLabel": "运维",
+                    "prompt": "分析：{title}",
+                    "enabled": true,
+                    "backend": "r-1",
+                    "harness": "codex",
+                    "permissionMode": "default",
+                    "cooldown": 5,
+                    "dailyLimit": 20
+                  }
+                ]
+              }
+            }
+            """
+                .trimIndent()
+
+        val parsed = SettingsBackupCore.parse(v1Backup) as ParsedBackup.Valid
+        assertEquals("v1 SAF 备份应经迁移管线升至 v2", SettingsBackupCore.VERSION, parsed.version)
+        assertEquals(2, SettingsBackupCore.VERSION)
+        assertTrue("合法 v1 SAF 备份不应出现跳过项：${parsed.skipped}", parsed.skipped.isEmpty())
+        assertEquals(JsonNull, parsed.values["assistantHarness"])
+
+        val writes =
+            SettingsBackupCore.writes(
+                parsed,
+                SettingsBackupCore.plan(
+                    parsed,
+                    mapOf<String, Any?>("assistantHarness" to Harnesses.AGY),
+                ),
+            )
+        assertNull("v1 assistantHarness=claude 迁为 null", writes["assistantHarness"])
+        assertTrue("assistantHarness 键应出现在写回集合中", "assistantHarness" in writes)
+
+        val restoredTasks =
+            Schedules.decode(writes[Schedules.KEY] as String).associateBy { it.name }
+        assertEquals("claude", restoredTasks.getValue("旧无harness任务").harness)
+        assertFalse(restoredTasks.getValue("旧无harness任务").enabled)
+        assertTrue(restoredTasks.getValue("旧无harness任务").archived)
+
+        assertEquals("claude", restoredTasks.getValue("旧显式Claude任务").harness)
+        assertFalse(restoredTasks.getValue("旧显式Claude任务").enabled)
+        assertTrue(restoredTasks.getValue("旧显式Claude任务").archived)
+
+        assertEquals(Harnesses.AGY, restoredTasks.getValue("AGY任务").harness)
+        assertTrue(restoredTasks.getValue("AGY任务").enabled)
+        assertFalse(restoredTasks.getValue("AGY任务").archived)
+
+        val restoredRules =
+            NotifyRules.decode(writes[NotifyRules.KEY] as String).associateBy { it.name }
+        assertEquals("claude", restoredRules.getValue("旧通知规则").harness)
+        assertFalse(restoredRules.getValue("旧通知规则").enabled)
+        assertTrue(restoredRules.getValue("旧通知规则").archived)
+
+        assertEquals(Harnesses.CODEX, restoredRules.getValue("Codex规则").harness)
+        assertTrue(restoredRules.getValue("Codex规则").enabled)
+        assertFalse(restoredRules.getValue("Codex规则").archived)
+
+        // 导出版本升至 VERSION = 2 且高版本 v99 拒绝
+        val exported =
+            SettingsBackupCore.export(
+                prefs =
+                    mapOf(
+                        Schedules.KEY to writes[Schedules.KEY],
+                        NotifyRules.KEY to writes[NotifyRules.KEY],
+                    ),
+                app = "0.9.0",
+                exportedAt = "2026-12-20T09:30:00+08:00",
+            )
+        val exportedRoot = Json.parseToJsonElement(exported).jsonObject
+        assertEquals(2, exportedRoot["version"]!!.jsonPrimitive.int)
+        val futureInvalid =
+            SettingsBackupCore.parse(
+                """{"format":"zeta-settings","version":99,"settings":{}}""",
+            )
+        assertTrue(futureInvalid is ParsedBackup.Invalid)
+        assertNotEquals(SettingsBackupCore.VERSION, 1)
+    }
+}

@@ -14,12 +14,16 @@
 # LSPosed 按 resources/META-INF/xposed/java_init.list 里的类名加载模块
 -keep class com.dzshzx.zeta.xposed.ZetaModule { <init>(); }
 
-# core/hub/wire/ 的 @Serializable 协议类、伴生对象与自定义序列化器：保留反射与泛型序列化入口不被 R8 裁掉
--keep,includedescriptorclasses class com.dzshzx.zeta.core.hub.wire.**$$serializer { *; }
--keepclassmembers class com.dzshzx.zeta.core.hub.wire.** {
+# 全应用 @Serializable 类（含 core/** 与 ui/** 中的协议模型、持久化 DTO、Compose 状态快照）及全部 KSerializer 子类：
+# 保留伴生对象、$$serializer、object/sealed 类型的 serializer() 入口与自定义序列化器，避免 R8 裁掉反射与泛型序列化入口
+-keep,includedescriptorclasses class com.dzshzx.zeta.**$$serializer { *; }
+-keepclassmembers class com.dzshzx.zeta.** {
     *** Companion;
 }
--keepclasseswithmembers class com.dzshzx.zeta.core.hub.wire.**$Companion {
+-keepclasseswithmembers class com.dzshzx.zeta.**$Companion {
     kotlinx.serialization.KSerializer serializer(...);
 }
--keep class com.dzshzx.zeta.core.hub.wire.OptionalFieldSerializer { *; }
+-keepclasseswithmembers class com.dzshzx.zeta.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep,includedescriptorclasses class com.dzshzx.zeta.** implements kotlinx.serialization.KSerializer { *; }

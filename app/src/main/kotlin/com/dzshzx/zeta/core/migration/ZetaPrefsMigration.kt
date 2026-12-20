@@ -1,0 +1,704 @@
+package com.dzshzx.zeta.core.migration
+
+import android.content.Context
+import com.dzshzx.zeta.core.Settings
+import com.dzshzx.zeta.core.diag.DiagLog
+import com.dzshzx.zeta.core.diag.DiagTopic
+import com.dzshzx.zeta.core.notify.NotifyRuleStore
+import com.dzshzx.zeta.core.schedule.ScheduleStore
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.IOException
+import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
+import javax.xml.XMLConstants
+import javax.xml.parsers.DocumentBuilderFactory
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import org.w3c.dom.Element
+import org.w3c.dom.Node
+
+/** 迁移事务的 4 个可注入崩溃检查点，供崩溃恢复对抗单测覆验字节等价恢复。 */
+internal enum class MigrationCheckpoint {
+    AFTER_BACKUP,
+    AFTER_TEMP_WRITE,
+    AFTER_COMMIT_RENAME,
+    BEFORE_COMMIT_LOG,
+}
+
+/** `zeta.xml` 迁移执行结果。 */
+internal sealed interface MigrationResult {
+    /** 全新安装，磁盘尚无 `zeta.xml`。 */
+    data object NoFile : MigrationResult
+
+    /** `zeta.xml` 已提交为 schema v2 且状态洁净，未发生任何重写。 */
+    data object AlreadyUpToDate : MigrationResult
+
+    /** 本次成功从 v1 原子升级至 schema v2 并生成不可变 `.pre-v2.bak`。 */
+    data object Migrated : MigrationResult
+
+    /** 崩溃发生在提交重命名之后：核验 `zeta.xml` 已是 v2 后跳过回放，仅补齐提交日志并清理残余临时文件。 */
+    data object RecoveredCommitted : MigrationResult
+}
+
+/** Fail-closed 迁移异常：发生时原 `zeta.xml` 保持字节不变。 */
+internal class MigrationException(message: String, cause: Throwable? = null) :
+    RuntimeException(message, cause)
+
+/**
+ * Android 侧唯一的 v1 → v2 迁移管线，同时服务：
+ * 1. `ZetaApp.onCreate()` 全变体最早期同步迁移 `shared_prefs/zeta.xml`（阻断 `ScheduleReceiver` 冷启动绕过）；
+ * 2. `SettingsBackupCore` 导入 `version == 1` SAF 备份复用同一数据转换管线。
+ *
+ * 全部 Android 侧 v1 `"claude"` 迁移字面量唯一收口于本模块 [LEGACY_CLAUDE_HARNESS]。
+ */
+internal object ZetaPrefsMigration {
+    /** 唯一收口的 Android v1 遗留工具字面量：旧任务/规则迁移时显式补齐此值并禁用归档，绝不静默改写为其他工具。 */
+    internal const val LEGACY_CLAUDE_HARNESS = "claude"
+
+    const val KEY_SCHEMA_VERSION = "schemaVersion"
+    const val SCHEMA_VERSION_V1 = 1
+    const val SCHEMA_VERSION_V2 = 2
+
+    private const val KEY_SCHEDULED_TASKS = "scheduledTasks"
+    private const val KEY_NOTIFY_RULES = "notifyRules"
+    private const val KEY_ASSISTANT_HARNESS = "assistantHarness"
+
+    const val BACKUP_SUFFIX = ".pre-v2.bak"
+    const val TEMP_SUFFIX = ".v2.tmp"
+    const val COMMIT_LOG_SUFFIX = ".v2.committed"
+    const val LOCK_SUFFIX = ".migrate.lock"
+
+    private val processLock = Any()
+    private val strictJson = Json { isLenient = false }
+
+    @Volatile internal var lastStartupError: Throwable? = null
+
+    /**
+     * 在 `ZetaApp.onCreate()` 最早期同步执行 `zeta.xml` 迁移（先于 `SharedPreferences` 加载、组件回调与任何
+     * BroadcastReceiver/Service）。损坏或高版本文件按 fail-closed 保留原文件不变并记录诊断日志。
+     */
+    fun migrateOnStartup(context: Context): Result<MigrationResult> {
+        val base = context.applicationContext ?: context
+        val prefsFile = File(File(base.dataDir, "shared_prefs"), "${Settings.FILE}.xml")
+        val outcome = runCatching { migratePrefsFile(prefsFile) }
+        outcome.onSuccess { res ->
+            lastStartupError = null
+            if (res == MigrationResult.Migrated || res == MigrationResult.RecoveredCommitted) {
+                ScheduleStore.invalidateCache()
+                NotifyRuleStore.invalidateCache()
+            }
+        }
+        outcome.onFailure { err ->
+            lastStartupError = err
+            try {
+                DiagLog.warn(
+                    DiagTopic.App,
+                    "zeta.xml v2 迁移已 fail-closed 保留原文件：${err.message ?: err.javaClass.simpleName}",
+                )
+            } catch (_: Throwable) {}
+        }
+        return outcome
+    }
+
+    /**
+     * 事务性迁移指定 `zeta.xml` 文件：
+     * - 全新安装无文件返回 [MigrationResult.NoFile]，不建空文件；
+     * - 已提交 `schemaVersion == 2` 且无残余临时文件时零写入返回 [MigrationResult.AlreadyUpToDate]（inode/mtime 不变）；
+     * - 崩溃恢复重放前先核验 `zeta.xml` 是否已提交 `schemaVersion == 2`，防回滚窗口期新写入；
+     * - 生成不可变 `.pre-v2.bak`，通过临时文件 + fsync + 原子重命名提交，损坏/高版本/只读目录一律 fail-closed。
+     */
+    fun migratePrefsFile(
+        prefsFile: File,
+        checkpointHook: (MigrationCheckpoint) -> Unit = {},
+    ): MigrationResult {
+        val parent =
+            prefsFile.parentFile
+                ?: throw MigrationException("cannot resolve parent dir: ${prefsFile.path}")
+        val backupFile = File(parent, "${prefsFile.name}$BACKUP_SUFFIX")
+        val tempFile = File(parent, "${prefsFile.name}$TEMP_SUFFIX")
+        val commitFile = File(parent, "${prefsFile.name}$COMMIT_LOG_SUFFIX")
+        val lockFile = File(parent, "${prefsFile.name}$LOCK_SUFFIX")
+
+        // 快路径：无文件直接返回；已提交 v2 且状态洁净时零写入返回，保证重复运行 0 字节差异且不碰 inode/mtime。
+        if (!prefsFile.exists() && !backupFile.exists() && !tempFile.exists()) {
+            return MigrationResult.NoFile
+        }
+        if (prefsFile.isFile && !tempFile.exists() && commitFile.isFile) {
+            val entries = parsePrefsFileStrict(prefsFile)
+            val version = readSchemaVersionStrict(entries)
+            if (version == SCHEMA_VERSION_V2) return MigrationResult.AlreadyUpToDate
+        }
+
+        return synchronized(processLock) {
+            withExclusiveFileLock(lockFile) {
+                migrateLocked(
+                    prefsFile = prefsFile,
+                    parent = parent,
+                    backupFile = backupFile,
+                    tempFile = tempFile,
+                    commitFile = commitFile,
+                    checkpointHook = checkpointHook,
+                )
+            }
+        }
+    }
+
+    private fun migrateLocked(
+        prefsFile: File,
+        parent: File,
+        backupFile: File,
+        tempFile: File,
+        commitFile: File,
+        checkpointHook: (MigrationCheckpoint) -> Unit,
+    ): MigrationResult {
+        val sourceBytes: ByteArray
+        if (!prefsFile.exists()) {
+            if (!backupFile.exists()) {
+                tempFile.delete()
+                return MigrationResult.NoFile
+            }
+            sourceBytes = readBytesStrict(backupFile)
+        } else {
+            sourceBytes = readBytesStrict(prefsFile)
+        }
+
+        val entries = SharedPrefsXmlCodec.parse(sourceBytes)
+        val version = readSchemaVersionStrict(entries)
+
+        // 崩溃恢复重放前先核验目标 zeta.xml 是否已提交 schemaVersion == 2：已提交绝不回放 .pre-v2.bak 或重写 zeta.xml。
+        if (prefsFile.exists() && version == SCHEMA_VERSION_V2) {
+            var recovered = false
+            if (tempFile.exists()) {
+                if (!tempFile.delete()) {
+                    throw MigrationException("cannot remove stale temp file: ${tempFile.path}")
+                }
+                recovered = true
+            }
+            if (!commitFile.isFile) {
+                writeCommitLog(commitFile, parent)
+                recovered = true
+            }
+            return if (recovered) MigrationResult.RecoveredCommitted
+            else MigrationResult.AlreadyUpToDate
+        }
+
+        // 先在内存中完成全部校验与 v1 -> v2 转换，任何损坏输入都在触碰磁盘前 fail-closed 退出。
+        val migratedEntries = migratePrefsEntriesV1ToV2(entries)
+        val v2Bytes = SharedPrefsXmlCodec.encode(migratedEntries)
+        val verifiedVersion = readSchemaVersionStrict(SharedPrefsXmlCodec.parse(v2Bytes))
+        if (verifiedVersion != SCHEMA_VERSION_V2) {
+            throw MigrationException(
+                "migrated output failed self-check: schemaVersion=$verifiedVersion",
+            )
+        }
+
+        // 1. 生成不可变 .pre-v2.bak（已存在时绝不覆盖，防止崩溃重试破坏原始备份）。
+        if (!backupFile.exists()) {
+            val backupTmp = File(parent, "${prefsFile.name}$BACKUP_SUFFIX.tmp")
+            writeFsyncFile(backupTmp, sourceBytes)
+            atomicMove(backupTmp.toPath(), backupFile.toPath())
+            fsyncDirectory(parent)
+        }
+        checkpointHook(MigrationCheckpoint.AFTER_BACKUP)
+
+        // 2. 写入新版本临时文件并 fsync。
+        writeFsyncFile(tempFile, v2Bytes)
+        checkpointHook(MigrationCheckpoint.AFTER_TEMP_WRITE)
+
+        // 3. 原子重命名提交至 zeta.xml 并 fsync 父目录。
+        atomicMove(tempFile.toPath(), prefsFile.toPath())
+        fsyncDirectory(parent)
+        checkpointHook(MigrationCheckpoint.AFTER_COMMIT_RENAME)
+
+        // 4. 写入提交完成日志。
+        checkpointHook(MigrationCheckpoint.BEFORE_COMMIT_LOG)
+        writeCommitLog(commitFile, parent)
+        return MigrationResult.Migrated
+    }
+
+    /**
+     * SAF v1 备份与 `zeta.xml` 共用的核心字段转换：
+     * - `scheduledTasks` 与 `notifyRules` 中缺失或为 `"claude"` 的项显式补 `"harness":"claude"`，并置
+     *   `enabled=false` + `archived=true`（绝不静默改写为 `"agy"`）；
+     * - `assistantHarness` 为 `"claude"` 时清空为跟随主机默认（`null`）；
+     * - 显式指定其他工具（如 `"agy"` / `"codex"`）的任务与规则原样保留。
+     */
+    fun migrateBackupSettingsV1ToV2(settings: JsonObject): JsonObject {
+        val out = LinkedHashMap<String, JsonElement>(settings.size)
+        for ((key, value) in settings) {
+            out[key] =
+                when (key) {
+                    KEY_SCHEDULED_TASKS,
+                    KEY_NOTIFY_RULES ->
+                        if (value is JsonArray) migrateLegacyHarnessArray(value, strict = false)
+                        else value
+                    KEY_ASSISTANT_HARNESS -> {
+                        val text = (value as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+                        if (text == LEGACY_CLAUDE_HARNESS) JsonNull else value
+                    }
+                    else -> value
+                }
+        }
+        return JsonObject(out)
+    }
+
+    internal fun migrateLegacyHarnessArray(array: JsonArray, strict: Boolean): JsonArray =
+        JsonArray(
+            array.mapIndexed { index, element ->
+                when (element) {
+                    is JsonObject -> migrateLegacyHarnessItem(element, strict, index)
+                    else -> {
+                        if (strict) {
+                            throw MigrationException("migration entry #$index is not a JSON object")
+                        }
+                        element
+                    }
+                }
+            },
+        )
+
+    internal fun migrateLegacyHarnessItem(
+        item: JsonObject,
+        strict: Boolean,
+        index: Int = 0,
+    ): JsonObject {
+        val harnessElement = item["harness"]
+        val harnessValue: String? =
+            when (harnessElement) {
+                null,
+                JsonNull -> null
+                is JsonPrimitive -> {
+                    if (harnessElement.isString) {
+                        harnessElement.content.trim().takeIf { it.isNotEmpty() }
+                    } else if (strict) {
+                        throw MigrationException("migration entry #$index harness is not a string")
+                    } else {
+                        return item
+                    }
+                }
+                else -> {
+                    if (strict) {
+                        throw MigrationException("migration entry #$index harness has invalid type")
+                    }
+                    return item
+                }
+            }
+        if (harnessValue != null && harnessValue != LEGACY_CLAUDE_HARNESS) {
+            return item
+        }
+        val out = LinkedHashMap<String, JsonElement>(item.size + 2)
+        out.putAll(item)
+        out["harness"] = JsonPrimitive(LEGACY_CLAUDE_HARNESS)
+        out["enabled"] = JsonPrimitive(false)
+        out["archived"] = JsonPrimitive(true)
+        return JsonObject(out)
+    }
+
+    private fun migratePrefsEntriesV1ToV2(
+        entries: LinkedHashMap<String, PrefValue>,
+    ): LinkedHashMap<String, PrefValue> {
+        val out = LinkedHashMap<String, PrefValue>(entries.size + 1)
+        for ((key, value) in entries) {
+            when (key) {
+                KEY_SCHEDULED_TASKS,
+                KEY_NOTIFY_RULES -> {
+                    val text =
+                        (value as? PrefValue.Str)?.value
+                            ?: throw MigrationException("$key in zeta.xml is not a string")
+                    val migrated = migrateJsonArrayTextStrict(key, text)
+                    out[key] = PrefValue.Str(migrated)
+                }
+                KEY_ASSISTANT_HARNESS -> {
+                    val text = (value as? PrefValue.Str)?.value
+                    if (text != LEGACY_CLAUDE_HARNESS) {
+                        out[key] = value
+                    }
+                }
+                KEY_SCHEMA_VERSION -> out[key] = PrefValue.IntVal(SCHEMA_VERSION_V2)
+                else -> out[key] = value
+            }
+        }
+        out[KEY_SCHEMA_VERSION] = PrefValue.IntVal(SCHEMA_VERSION_V2)
+        return out
+    }
+
+    private fun migrateJsonArrayTextStrict(key: String, raw: String): String {
+        if (raw.isBlank()) {
+            throw MigrationException("$key is blank")
+        }
+        val parsed =
+            try {
+                strictJson.parseToJsonElement(raw)
+            } catch (err: Exception) {
+                throw MigrationException("$key contains malformed JSON: ${err.message}", err)
+            }
+        val array =
+            parsed as? JsonArray
+                ?: throw MigrationException(
+                    "$key must be a JSON array, got ${parsed.javaClass.simpleName}",
+                )
+        return migrateLegacyHarnessArray(array, strict = true).toString()
+    }
+
+    private fun parsePrefsFileStrict(file: File): LinkedHashMap<String, PrefValue> =
+        SharedPrefsXmlCodec.parse(readBytesStrict(file))
+
+    private fun readBytesStrict(file: File): ByteArray =
+        try {
+            file.readBytes()
+        } catch (err: IOException) {
+            throw MigrationException("failed to read prefs file: ${file.path}", err)
+        }
+
+    private fun readSchemaVersionStrict(entries: Map<String, PrefValue>): Int? {
+        val entry = entries[KEY_SCHEMA_VERSION] ?: return null
+        val intVal =
+            entry as? PrefValue.IntVal
+                ?: throw MigrationException("$KEY_SCHEMA_VERSION is not an int: $entry")
+        if (intVal.value < SCHEMA_VERSION_V1 || intVal.value > SCHEMA_VERSION_V2) {
+            throw MigrationException(
+                "unsupported zeta.xml schemaVersion=${intVal.value} (supported: $SCHEMA_VERSION_V1..$SCHEMA_VERSION_V2)",
+            )
+        }
+        return intVal.value
+    }
+
+    private fun <T> withExclusiveFileLock(lockFile: File, block: () -> T): T {
+        val raf =
+            try {
+                RandomAccessFile(lockFile, "rw")
+            } catch (err: IOException) {
+                throw MigrationException(
+                    "failed to open migration lock ${lockFile.path}: ${err.message}",
+                    err,
+                )
+            }
+        return raf.use { file ->
+            val lock =
+                try {
+                    file.channel.lock()
+                } catch (err: IOException) {
+                    throw MigrationException(
+                        "failed to acquire migration lock ${lockFile.path}: ${err.message}",
+                        err,
+                    )
+                }
+            try {
+                block()
+            } finally {
+                try {
+                    lock.release()
+                } catch (_: IOException) {}
+            }
+        }
+    }
+
+    private fun writeCommitLog(commitFile: File, parent: File) {
+        val commitTmp = File(parent, "${commitFile.name}.tmp")
+        writeFsyncFile(commitTmp, "schemaVersion=$SCHEMA_VERSION_V2\n".toByteArray(Charsets.UTF_8))
+        atomicMove(commitTmp.toPath(), commitFile.toPath())
+        fsyncDirectory(parent)
+    }
+
+    private fun writeFsyncFile(file: File, bytes: ByteArray) {
+        try {
+            FileChannel.open(
+                    file.toPath(),
+                    StandardOpenOption.CREATE,
+                    StandardOpenOption.TRUNCATE_EXISTING,
+                    StandardOpenOption.WRITE,
+                )
+                .use { channel ->
+                    val buf = ByteBuffer.wrap(bytes)
+                    while (buf.hasRemaining()) {
+                        channel.write(buf)
+                    }
+                    channel.force(true)
+                }
+        } catch (err: IOException) {
+            file.delete()
+            throw MigrationException("failed to write and fsync ${file.path}: ${err.message}", err)
+        }
+    }
+
+    private fun atomicMove(from: Path, to: Path) {
+        try {
+            Files.move(
+                from,
+                to,
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING,
+            )
+        } catch (_: AtomicMoveNotSupportedException) {
+            try {
+                Files.move(from, to, StandardCopyOption.REPLACE_EXISTING)
+            } catch (err: IOException) {
+                throw MigrationException("failed to move $from -> $to: ${err.message}", err)
+            }
+        } catch (err: IOException) {
+            throw MigrationException(
+                "failed to atomically commit $from -> $to: ${err.message}",
+                err,
+            )
+        }
+    }
+
+    private fun fsyncDirectory(dir: File) {
+        try {
+            FileChannel.open(dir.toPath(), StandardOpenOption.READ).use { it.force(true) }
+        } catch (_: IOException) {
+            // 部分虚拟文件系统不允许对目录描述符调用 fsync；文件本身已完成 fsync + 原子重命名。
+        }
+    }
+}
+
+internal sealed interface PrefValue {
+    data class Str(val value: String) : PrefValue
+
+    data class IntVal(val value: Int) : PrefValue
+
+    data class LongVal(val value: Long) : PrefValue
+
+    data class FloatVal(val value: Float) : PrefValue
+
+    data class BoolVal(val value: Boolean) : PrefValue
+
+    data class StringSetVal(val values: List<String>) : PrefValue
+
+    data object NullVal : PrefValue
+}
+
+/** 严格解析与确定性输出 Android `SharedPreferences` XML（`<map>...</map>`）。 */
+internal object SharedPrefsXmlCodec {
+    fun parse(bytes: ByteArray): LinkedHashMap<String, PrefValue> {
+        if (bytes.isEmpty()) throw MigrationException("zeta.xml is empty")
+        val doc =
+            try {
+                val factory =
+                    DocumentBuilderFactory.newInstance().apply {
+                        isNamespaceAware = false
+                        isXIncludeAware = false
+                        isExpandEntityReferences = false
+                        trySetFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
+                        trySetFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+                        trySetFeature(
+                            "http://xml.org/sax/features/external-general-entities",
+                            false,
+                        )
+                        trySetFeature(
+                            "http://xml.org/sax/features/external-parameter-entities",
+                            false,
+                        )
+                    }
+                factory.newDocumentBuilder().parse(ByteArrayInputStream(bytes))
+            } catch (err: Exception) {
+                throw MigrationException("zeta.xml XML parse failed: ${err.message}", err)
+            }
+        val root = doc.documentElement ?: throw MigrationException("zeta.xml missing root element")
+        if (root.tagName != "map") {
+            throw MigrationException("zeta.xml root element must be <map>, got <${root.tagName}>")
+        }
+        val result = LinkedHashMap<String, PrefValue>()
+        val children = root.childNodes
+        for (i in 0 until children.length) {
+            val node = children.item(i)
+            when (node.nodeType) {
+                Node.TEXT_NODE,
+                Node.COMMENT_NODE -> {
+                    if (node.nodeType == Node.TEXT_NODE && !node.textContent.isNullOrBlank()) {
+                        throw MigrationException("zeta.xml <map> contains unexpected text node")
+                    }
+                }
+                Node.ELEMENT_NODE -> {
+                    val elem = node as Element
+                    val name =
+                        if (elem.hasAttribute("name")) elem.getAttribute("name")
+                        else
+                            throw MigrationException(
+                                "zeta.xml <${elem.tagName}> missing name attribute",
+                            )
+                    result[name] = parseElementValue(elem)
+                }
+                else ->
+                    throw MigrationException("zeta.xml unsupported XML node type: ${node.nodeType}")
+            }
+        }
+        return result
+    }
+
+    private fun parseElementValue(elem: Element): PrefValue =
+        when (elem.tagName) {
+            "string" -> PrefValue.Str(elem.textContent.orEmpty())
+            "int" ->
+                PrefValue.IntVal(
+                    requireValueAttr(elem).toIntOrNull()
+                        ?: throw MigrationException(
+                            "invalid int value: ${elem.getAttribute("value")}",
+                        ),
+                )
+            "long" ->
+                PrefValue.LongVal(
+                    requireValueAttr(elem).toLongOrNull()
+                        ?: throw MigrationException(
+                            "invalid long value: ${elem.getAttribute("value")}",
+                        ),
+                )
+            "float" -> {
+                val parsed =
+                    requireValueAttr(elem).toFloatOrNull()
+                        ?: throw MigrationException(
+                            "invalid float value: ${elem.getAttribute("value")}",
+                        )
+                PrefValue.FloatVal(parsed)
+            }
+            "boolean" -> {
+                val raw = requireValueAttr(elem)
+                when (raw) {
+                    "true" -> PrefValue.BoolVal(true)
+                    "false" -> PrefValue.BoolVal(false)
+                    else -> throw MigrationException("invalid boolean value: $raw")
+                }
+            }
+            "set" -> {
+                val list = ArrayList<String>()
+                val items = elem.childNodes
+                for (j in 0 until items.length) {
+                    val child = items.item(j)
+                    when (child.nodeType) {
+                        Node.TEXT_NODE,
+                        Node.COMMENT_NODE -> {
+                            if (
+                                child.nodeType == Node.TEXT_NODE &&
+                                    !child.textContent.isNullOrBlank()
+                            ) {
+                                throw MigrationException("<set> contains unexpected text node")
+                            }
+                        }
+                        Node.ELEMENT_NODE -> {
+                            val sub = child as Element
+                            if (sub.tagName != "string") {
+                                throw MigrationException(
+                                    "<set> only supports <string>, got <${sub.tagName}>",
+                                )
+                            }
+                            list += sub.textContent.orEmpty()
+                        }
+                        else ->
+                            throw MigrationException(
+                                "<set> unsupported XML node type: ${child.nodeType}",
+                            )
+                    }
+                }
+                PrefValue.StringSetVal(list)
+            }
+            "null" -> PrefValue.NullVal
+            else -> throw MigrationException("zeta.xml unsupported element: <${elem.tagName}>")
+        }
+
+    private fun DocumentBuilderFactory.trySetFeature(name: String, value: Boolean) {
+        try {
+            setFeature(name, value)
+        } catch (_: Exception) {}
+    }
+
+    private fun requireValueAttr(elem: Element): String {
+        if (!elem.hasAttribute("value")) {
+            throw MigrationException("zeta.xml <${elem.tagName}> missing value attribute")
+        }
+        return elem.getAttribute("value")
+    }
+
+    fun encode(entries: Map<String, PrefValue>): ByteArray {
+        val sb = StringBuilder()
+        sb.append("<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n")
+        sb.append("<map>\n")
+        for ((key, value) in entries) {
+            val escapedKey = escapeAttr(key)
+            when (value) {
+                is PrefValue.Str ->
+                    sb.append("    <string name=\"")
+                        .append(escapedKey)
+                        .append("\">")
+                        .append(escapeText(value.value))
+                        .append("</string>\n")
+                is PrefValue.IntVal ->
+                    sb.append("    <int name=\"")
+                        .append(escapedKey)
+                        .append("\" value=\"")
+                        .append(value.value)
+                        .append("\" />\n")
+                is PrefValue.LongVal ->
+                    sb.append("    <long name=\"")
+                        .append(escapedKey)
+                        .append("\" value=\"")
+                        .append(value.value)
+                        .append("\" />\n")
+                is PrefValue.FloatVal ->
+                    sb.append("    <float name=\"")
+                        .append(escapedKey)
+                        .append("\" value=\"")
+                        .append(value.value)
+                        .append("\" />\n")
+                is PrefValue.BoolVal ->
+                    sb.append("    <boolean name=\"")
+                        .append(escapedKey)
+                        .append("\" value=\"")
+                        .append(value.value)
+                        .append("\" />\n")
+                is PrefValue.StringSetVal -> {
+                    sb.append("    <set name=\"").append(escapedKey).append("\">\n")
+                    for (item in value.values) {
+                        sb.append("        <string>").append(escapeText(item)).append("</string>\n")
+                    }
+                    sb.append("    </set>\n")
+                }
+                PrefValue.NullVal ->
+                    sb.append("    <null name=\"").append(escapedKey).append("\" />\n")
+            }
+        }
+        sb.append("</map>\n")
+        return sb.toString().toByteArray(Charsets.UTF_8)
+    }
+
+    private fun escapeAttr(text: String): String =
+        buildString(text.length) {
+            for (ch in text) {
+                when (ch) {
+                    '&' -> append("&amp;")
+                    '<' -> append("&lt;")
+                    '>' -> append("&gt;")
+                    '"' -> append("&quot;")
+                    '\'' -> append("&apos;")
+                    '\r' -> append("&#13;")
+                    '\n' -> append("&#10;")
+                    else -> append(ch)
+                }
+            }
+        }
+
+    private fun escapeText(text: String): String =
+        buildString(text.length) {
+            for (ch in text) {
+                when (ch) {
+                    '&' -> append("&amp;")
+                    '<' -> append("&lt;")
+                    '>' -> append("&gt;")
+                    '"' -> append("&quot;")
+                    '\r' -> append("&#13;")
+                    else -> append(ch)
+                }
+            }
+        }
+}

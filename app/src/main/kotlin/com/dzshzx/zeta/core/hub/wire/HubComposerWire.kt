@@ -1,5 +1,7 @@
 package com.dzshzx.zeta.core.hub.wire
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -98,13 +100,14 @@ internal data class ComposerCheckPathsParamsWire(val backend: String, val paths:
 
 @Serializable internal data class ComposerCheckPathsReplyWire(val kinds: List<String?>? = null)
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 internal data class ComposerSuggestParamsWire(
     @SerialName("conv_id") val convId: String = "",
     val text: String,
     val caret: Int,
     @SerialName("allow_settings") val allowSettings: Boolean = false,
-    val harness: String = "",
+    @EncodeDefault(EncodeDefault.Mode.ALWAYS) val harness: String = "",
     val commands: List<SlashCommandWire>? = null,
 )
 
@@ -116,23 +119,25 @@ internal data class SlashViewWire(
     val commands: List<SlashCommandWire>? = null,
 )
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 internal data class ComposerCompleteParamsWire(
     @SerialName("conv_id") val convId: String = "",
     val text: String,
     val caret: Int,
     val name: String,
-    val harness: String = "",
+    @EncodeDefault(EncodeDefault.Mode.ALWAYS) val harness: String = "",
 )
 
 @Serializable internal data class CompletedWire(val text: String = "", val caret: Int = 0)
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 internal data class ComposerSettingsCommandParamsWire(
     @SerialName("conv_id") val convId: String = "",
     val text: String,
     val editing: Boolean = false,
-    val harness: String = "",
+    @EncodeDefault(EncodeDefault.Mode.ALWAYS) val harness: String = "",
 )
 
 @Serializable internal data class SettingsCommandReplyWire(val command: String = "")

@@ -100,7 +100,9 @@ internal object ScheduleAlarms {
         val armed = HashSet<String>()
         for (task in tasks) {
             val after = maxOf(now, Instant.ofEpochMilli(firedAt[task.id] ?: 0L))
-            val next = if (task.enabled) Schedules.nextTrigger(task.rule, after, zone) else null
+            val next =
+                if (task.enabled && !task.archived) Schedules.nextTrigger(task.rule, after, zone)
+                else null
             if (next == null) {
                 cancel(app, task.id)
             } else {

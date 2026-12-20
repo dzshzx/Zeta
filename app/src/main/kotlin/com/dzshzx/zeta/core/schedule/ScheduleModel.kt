@@ -163,6 +163,8 @@ data class ScheduledTask(
     val harness: String = Harnesses.DEFAULT,
     /** 仅 Antigravity：运行时自动批准全部工具调用（不改设备设置）；非 Antigravity 恒为 false。 */
     val allowAll: Boolean = false,
+    /** v1 遗留工具迁移归档标记：为 true 时强制禁跑，仅保留历史记录。 */
+    val archived: Boolean = false,
 )
 
 /** 新建、编辑时用户填的那些；[toTask] 时再补上 id 和运行记录。 */
@@ -537,7 +539,8 @@ object Schedules {
         task.cwd?.let { put("cwd", it) }
         task.model?.let { put("model", it) }
         if (task.backend.isNotEmpty()) put("backend", task.backend)
-        if (task.harness != Harnesses.DEFAULT) put("harness", task.harness)
+        put("harness", task.harness)
+        if (task.archived) put("archived", true)
         put("permissionMode", task.permissionMode)
         if (Harnesses.allowAll(task.harness, task.allowAll)) put("allowAll", true)
         put("newSession", task.newSession)
@@ -636,6 +639,7 @@ object Schedules {
             onlyOnChange = o.bool("onlyOnChange") == true,
             backend = backend,
             harness = harness,
+            archived = o.bool("archived") == true,
             created = o.long("created") ?: 0L,
             lastRun = decodeRun(o.obj("lastRun")),
             skips = (o.int("skips") ?: 0).coerceAtLeast(0),

@@ -42,6 +42,9 @@ open class PrefsListStore<T>(
             load(context)
         }
 
+    /** 仅清内存缓存，不立即打开 SharedPreferences（供 `ZetaPrefsMigration` 磁盘迁移后使用）。 */
+    internal fun invalidateCache() = synchronized(lock) { cache = null }
+
     /** 改清单并存盘。返回改后的清单。 */
     fun update(context: Context, change: (List<T>) -> List<T>): List<T> {
         val next =

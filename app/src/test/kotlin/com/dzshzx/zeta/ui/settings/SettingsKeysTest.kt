@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.SavedPrompts
 import com.dzshzx.zeta.core.Settings
+import com.dzshzx.zeta.core.migration.ZetaPrefsMigration
 import com.dzshzx.zeta.core.notify.NotifyRule
 import com.dzshzx.zeta.core.notify.NotifyRuleStore
 import com.dzshzx.zeta.core.schedule.RunOutcome
@@ -98,6 +99,7 @@ class SettingsKeysTest {
         prefs().edit().putInt("phoneDisplay", 7).commit()
         prefs()
             .edit()
+            .putInt(ZetaPrefsMigration.KEY_SCHEMA_VERSION, ZetaPrefsMigration.SCHEMA_VERSION_V2)
             .putString("updateDevManifest", "http://10.0.2.2:8765/update.json")
             .putString("updateDevCert", "0".repeat(64))
             .commit()

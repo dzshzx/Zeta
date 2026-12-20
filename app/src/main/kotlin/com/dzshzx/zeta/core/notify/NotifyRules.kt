@@ -97,6 +97,8 @@ data class NotifyRule(
     val harness: String = Harnesses.DEFAULT,
     /** 仅 Antigravity：运行时自动批准全部工具调用（不改设备设置）；非 Antigravity 恒为 false。 */
     val allowAll: Boolean = false,
+    /** v1 遗留工具迁移归档标记：为 true 时强制禁触，仅保留历史记录。 */
+    val archived: Boolean = false,
 )
 
 /** 新建、编辑时用户填的那些。 */
@@ -181,7 +183,7 @@ object NotifyRules {
 
     /** 这条通知该不该让 [rule] 触发（还没看冷却和上限）。 */
     fun matches(rule: NotifyRule, n: PostedNotification, zone: ZoneId): Boolean {
-        if (!rule.enabled || n.packageName != rule.packageName) return false
+        if (!rule.enabled || rule.archived || n.packageName != rule.packageName) return false
         if (AppVariant.isZetaPackage(n.packageName)) return false
         if (n.ongoing || n.groupSummary || (n.title.isBlank() && n.text.isBlank())) return false
         if (rule.keywords.isNotEmpty()) {
@@ -414,7 +416,8 @@ object NotifyRules {
         put("prompt", rule.prompt)
         put("enabled", rule.enabled)
         if (rule.backend.isNotEmpty()) put("backend", rule.backend)
-        if (rule.harness != Harnesses.DEFAULT) put("harness", rule.harness)
+        put("harness", rule.harness)
+        if (rule.archived) put("archived", true)
         rule.cwd?.let { put("cwd", it) }
         rule.model?.let { put("model", it) }
         put("permissionMode", rule.permissionMode)
@@ -481,6 +484,7 @@ object NotifyRules {
             model = o.str("model")?.takeIf { it.isNotBlank() },
             backend = backend,
             harness = harness,
+            archived = o.bool("archived") == true,
             permissionMode = permissionMode,
             allowAll = allowAll,
             cooldownMinutes =

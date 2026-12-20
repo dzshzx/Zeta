@@ -4,6 +4,7 @@ import com.dzshzx.zeta.core.hub.wire.HarnessCapsWire
 import com.dzshzx.zeta.core.hub.wire.HarnessInfoWire
 import com.dzshzx.zeta.core.hub.wire.HarnessOptionWire
 import com.dzshzx.zeta.core.hub.wire.HubWireJson
+import com.dzshzx.zeta.core.migration.ZetaPrefsMigration
 import com.dzshzx.zeta.i18n.coreSaid
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -16,7 +17,7 @@ import kotlinx.serialization.json.JsonObject
  * 定时任务、通知触发在应用一起来就要按能力规整存着的设置。
  */
 object Harnesses {
-    const val CLAUDE = "claude"
+    const val CLAUDE = ZetaPrefsMigration.LEGACY_CLAUDE_HARNESS
     const val AGY = "agy"
     const val CODEX = "codex"
 

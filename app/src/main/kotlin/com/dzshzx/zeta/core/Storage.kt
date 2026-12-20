@@ -16,8 +16,10 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/** 像 Claude Code 会话 id 的字符串（zeta-helper 那边同样校验）：存储清理要保护的会话、设置备份里的置顶会话都按它收。 */
-internal val SessionIdPattern = Regex("[0-9a-fA-F-]{8,64}")
+/**
+ * 会话 id 校验正则（与 Go 侧 `fsutil.SessionIDPattern` 一致）：首字符为字母或数字，长 8–128，明禁 `/`、`\`、`..`、`:`、空白与 `\x00`。
+ */
+internal val SessionIdPattern = Regex("^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$")
 
 /** 存储页的四组；工具那三组的 [harness] 是工具名，组名照工具描述的叫法。 */
 enum class StorageGroup(val harness: String? = null) {

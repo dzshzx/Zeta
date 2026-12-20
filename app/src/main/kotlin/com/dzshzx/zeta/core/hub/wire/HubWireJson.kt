@@ -24,6 +24,18 @@ internal object HubWireJson {
         encodeDefaults = false
     }
 
+    /**
+     * 跨端契约测试专用严格 JSON 配置：
+     * - `ignoreUnknownKeys = false` 捕获未同步的协议新增或改名字段；
+     * - `coerceInputValues = false` 禁止 `null` 或非法值静默回落默认值；
+     * - `encodeDefaults = false` 与生产保持一致，验证 [OptionalField.Absent] 局部补丁不写出未改字段。
+     */
+    val strictContractJson: Json = Json {
+        ignoreUnknownKeys = false
+        coerceInputValues = false
+        encodeDefaults = false
+    }
+
     fun parseObject(line: String): JsonObject = json.parseToJsonElement(line).jsonObject
 
     fun <T> decode(serializer: KSerializer<T>, element: JsonElement, field: String): T =

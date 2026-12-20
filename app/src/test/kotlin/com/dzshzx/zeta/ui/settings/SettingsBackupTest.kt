@@ -152,6 +152,7 @@ class SettingsBackupTest {
                 "rule",
                 "enabled",
                 "backend",
+                "harness",
                 "model",
                 "permissionMode",
                 "newSession",
@@ -168,6 +169,7 @@ class SettingsBackupTest {
                 "prompt",
                 "enabled",
                 "backend",
+                "harness",
                 "permissionMode",
                 "cooldown",
                 "dailyLimit",
@@ -402,7 +404,7 @@ class SettingsBackupTest {
                 ),
             )
         assertEquals(
-            """[{"name":"早报","prompt":"做点事","rule":{"kind":"daily","time":"08:00"},"enabled":true,"backend":"r-1","permissionMode":"auto","newSession":true}]""",
+            """[{"name":"早报","prompt":"做点事","rule":{"kind":"daily","time":"08:00"},"enabled":true,"backend":"r-1","harness":"claude","permissionMode":"auto","newSession":true}]""",
             stale.values.getValue("scheduledTasks").toString(),
         )
     }
@@ -439,7 +441,9 @@ class SettingsBackupTest {
             "备份文件缺少格式版本号",
             reason("{\"format\":\"zeta-settings\",\"version\":\"1\",\"settings\":{}}"),
         )
-        assertTrue(reason(file(buildJsonObject {}, version = 2)).contains("更新版本"))
+        assertTrue(
+            reason(file(buildJsonObject {}, version = SettingsBackup.VERSION + 1)).contains("更新版本"),
+        )
         assertEquals("备份文件中没有设置项", reason("{\"format\":\"zeta-settings\",\"version\":1}"))
     }
 

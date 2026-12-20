@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.core
 
 import com.dzshzx.zeta.core.hub.BusySendModes
+import com.dzshzx.zeta.core.migration.ZetaPrefsMigration
 import com.dzshzx.zeta.core.notify.NotifyRule
 import com.dzshzx.zeta.core.notify.NotifyRules
 import com.dzshzx.zeta.core.schedule.ScheduleAlarms
@@ -80,7 +81,7 @@ data class BackupPlan(
  */
 object SettingsBackupCore {
     const val FORMAT = "zeta-settings"
-    const val VERSION = 1
+    const val VERSION = 2
 
     /** 备份文件只有几 KB；比这大的不当它是备份。 */
     const val MAX_BYTES = 256 * 1024
@@ -100,6 +101,7 @@ object SettingsBackupCore {
             "updateCheckedAt" to Strings::settingsBackupMachineAlarms,
             "updateNotified" to Strings::settingsBackupMachineAlarms,
             ScheduleAlarms.ARMED to Strings::settingsBackupMachineAlarms,
+            ZetaPrefsMigration.KEY_SCHEMA_VERSION to Strings::settingsBackupMachineAlarms,
         )
 
     /** 归属共用中枢的备份键（导出/比对经中枢读取，导入拆到中枢 RPC 写入）。 */
@@ -124,6 +126,7 @@ object SettingsBackupCore {
             "enabled",
             "backend",
             "harness",
+            "archived",
             "cwd",
             "model",
             "permissionMode",
@@ -143,6 +146,7 @@ object SettingsBackupCore {
             "enabled",
             "backend",
             "harness",
+            "archived",
             "cwd",
             "model",
             "permissionMode",
@@ -271,16 +275,22 @@ object SettingsBackupCore {
                 ?: return ParsedBackup.Invalid(Strings.settingsBackupInvalidJson())
         val headerError = checkHeader(root)
         if (headerError != null) return ParsedBackup.Invalid(headerError)
-        val version = (root["version"] as JsonPrimitive).intOrNull!!
-        val settings =
+        val rawVersion = (root["version"] as JsonPrimitive).intOrNull!!
+        val rawSettings =
             root["settings"] as? JsonObject
                 ?: return ParsedBackup.Invalid(Strings.settingsBackupNoSettings())
+        val settings =
+            if (rawVersion == ZetaPrefsMigration.SCHEMA_VERSION_V1) {
+                ZetaPrefsMigration.migrateBackupSettingsV1ToV2(rawSettings)
+            } else {
+                rawSettings
+            }
         val values = LinkedHashMap<String, JsonElement>()
         val skipped = ArrayList<BackupSkip>()
         parseKnownSpecs(settings, values, skipped)
         parseUnknownKeys(settings, skipped)
         return ParsedBackup.Valid(
-            version = version,
+            version = VERSION,
             app = (root["app"] as? JsonPrimitive)?.contentOrNull,
             exportedAt = (root["exportedAt"] as? JsonPrimitive)?.contentOrNull,
             values = values,

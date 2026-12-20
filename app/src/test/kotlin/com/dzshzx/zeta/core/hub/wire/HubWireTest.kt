@@ -26,7 +26,7 @@ import com.dzshzx.zeta.core.hub.defaultEffortForModel
 import java.io.File
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -480,6 +480,123 @@ class HubWireTest {
     }
 
     @Test
+    fun productionAndStrictContractJsonProtectOptionalFieldAndRequiredHarness() {
+        assertFalse(HubWireJson.json.configuration.encodeDefaults)
+        assertTrue(HubWireJson.json.configuration.ignoreUnknownKeys)
+        assertTrue(HubWireJson.json.configuration.coerceInputValues)
+
+        assertFalse(HubWireJson.strictContractJson.configuration.encodeDefaults)
+        assertFalse(HubWireJson.strictContractJson.configuration.ignoreUnknownKeys)
+        assertFalse(HubWireJson.strictContractJson.configuration.coerceInputValues)
+
+        // 严格契约配置拒绝未知字段与向非空字段写入显式 null（禁止静默回落默认值）
+        assertThrows(SerializationException::class.java) {
+            HubWireJson.strictContractJson.decodeFromString(
+                PrefsWire.serializer(),
+                """{"dark":true,"unknown_field":1}""",
+            )
+        }
+        assertThrows(SerializationException::class.java) {
+            HubWireJson.strictContractJson.decodeFromString(
+                PrefsWire.serializer(),
+                """{"auto_load_remote_images":null}""",
+            )
+        }
+
+        // 生产 encodeDefaults = false 下，必填 harness 字段仍强制写出
+        val setDefaults =
+            HubWireJson.encodeObject(
+                SetDefaultsParamsWire.serializer(),
+                SetDefaultsParamsWire(backend = "r-1", harness = "agy"),
+            )
+        assertEquals(JsonPrimitive("agy"), setDefaults["harness"])
+
+        val convOpenEmptyHarness =
+            HubWireJson.encodeObject(
+                ConvOpenParamsWire.serializer(),
+                ConvOpenParamsWire(backend = "r-1", id = "abcd1234", harness = ""),
+            )
+        assertEquals(JsonPrimitive(""), convOpenEmptyHarness["harness"])
+
+        val convNewEmptyHarness =
+            HubWireJson.encodeObject(
+                ConvNewParamsWire.serializer(),
+                ConvNewParamsWire(backend = "r-1", harness = ""),
+            )
+        assertEquals(JsonPrimitive(""), convNewEmptyHarness["harness"])
+
+        val bgSendEmptyHarness =
+            HubWireJson.encodeObject(
+                BgOpenAndSendParamsWire.serializer(),
+                BgOpenAndSendParamsWire(backend = "r-1", harness = ""),
+            )
+        assertEquals(JsonPrimitive(""), bgSendEmptyHarness["harness"])
+
+        // OptionalField.Absent 局部补丁不写出未改字段，防止误清对端已有值
+        val partialDelta =
+            HubWireJson.encodeObject(
+                StateDeltaWire.serializer(),
+                StateDeltaWire(
+                    seq = 12L,
+                    baseSeq = 11L,
+                    problem = OptionalField.Present("reconnecting"),
+                ),
+            )
+        assertEquals(JsonPrimitive("reconnecting"), partialDelta["problem"])
+        for (omitted in
+            listOf(
+                "devices",
+                "listed",
+                "backend",
+                "sessions",
+                "foreground_conv_id",
+                "conversations",
+                "side",
+            )) {
+            assertFalse("OptionalField.Absent 字段 $omitted 不应写出", omitted in partialDelta)
+        }
+
+        val partialChat =
+            HubWireJson.encodeObject(
+                ChatWire.serializer(),
+                ChatWire(
+                    convId = "c-1",
+                    commands = OptionalField.Present(emptyList()),
+                ),
+            )
+        assertEquals(JsonArray(emptyList()), partialChat["commands"])
+        for (omitted in
+            listOf(
+                "composer",
+                "tasks",
+                "todos",
+                "artifacts",
+                "swarm",
+                "agent_tree",
+                "workflows",
+                "crew_records",
+                "swarm_crew",
+                "prompts",
+                "raw_queued",
+            )) {
+            assertFalse("未修改的 OptionalField $omitted 不应写出", omitted in partialChat)
+        }
+
+        // 局部补丁反序列化后，未出现键保持 Absent，不覆盖既有值；显式 null / [] 区分于 Absent
+        val decodedPartial =
+            HubWireJson.strictContractJson.decodeFromString(
+                StateDeltaWire.serializer(),
+                """{"seq":13,"base_seq":12,"problem":null,"sessions":[]}""",
+            )
+        assertTrue(decodedPartial.devices.isAbsent)
+        assertTrue(decodedPartial.conversations.isAbsent)
+        assertTrue(decodedPartial.foregroundConvId.isAbsent)
+        assertTrue(decodedPartial.problem.isPresent)
+        assertNull(decodedPartial.problem.valueOrNull())
+        assertEquals(OptionalField.Present(emptyList<SessionWire>()), decodedPartial.sessions)
+    }
+
+    @Test
     fun decodeBase64ValidatesAndWrapsInvalidInputInHubFormatException() {
         assertArrayEquals(ByteArray(0), HubWireJson.decodeBase64(null))
         assertArrayEquals(ByteArray(0), HubWireJson.decodeBase64(""))
@@ -550,7 +667,7 @@ class HubWireTest {
     }
 
     private companion object {
-        val STRICT_JSON = Json { ignoreUnknownKeys = false }
+        val STRICT_JSON = HubWireJson.strictContractJson
 
         val STATE_ANDROID_IGNORED_PATHS = emptySet<String>()
 

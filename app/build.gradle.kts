@@ -1,7 +1,11 @@
 import groovy.json.JsonGenerator
 import groovy.json.JsonSlurper
+import java.io.ByteArrayOutputStream
 import java.time.Duration
 import javax.inject.Inject
+import org.gradle.api.GradleException
+import org.gradle.api.provider.ValueSource
+import org.gradle.api.provider.ValueSourceParameters
 import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 import org.gradle.api.tasks.testing.logging.TestLogEvent
 
@@ -281,7 +285,70 @@ val zetaHelper =
         outputDir.set(layout.buildDirectory.dir("generated/zeta-helper"))
     }
 
-val clientModule: Directory = rootProject.layout.projectDirectory.dir("client")
+/**
+ * 按目标平台（`GOOS`/`GOARCH`）与构建标签经 `go list -deps` 推导主仓（`go.mod` 本模块）包目录清单： 取代手写 `exclude(...)`
+ * 列表，新增或重命名 `helper/` 子包时自动纳入增量构建输入，并兼容 Gradle 配置缓存。
+ */
+abstract class GoMainDepsDirs : ValueSource<List<String>, GoMainDepsDirs.Params> {
+    interface Params : ValueSourceParameters {
+        val moduleDir: DirectoryProperty
+        val pkg: Property<String>
+        val goos: Property<String>
+        val goarch: Property<String>
+        val buildTags: ListProperty<String>
+    }
+
+    @get:Inject abstract val execOperations: ExecOperations
+
+    override fun obtain(): List<String> {
+        val stdout = ByteArrayOutputStream()
+        val stderr = ByteArrayOutputStream()
+        val tags = parameters.buildTags.get()
+        val result = execOperations.exec {
+            workingDir = parameters.moduleDir.get().asFile
+            environment("CGO_ENABLED", "0")
+            environment("GOOS", parameters.goos.get())
+            environment("GOARCH", parameters.goarch.get())
+            commandLine(
+                buildList {
+                    addAll(listOf("go", "list", "-deps"))
+                    if (tags.isNotEmpty()) addAll(listOf("-tags", tags.joinToString(",")))
+                    addAll(
+                        listOf(
+                            "-f",
+                            "{{if and .Module .Module.Main}}{{.Dir}}{{end}}",
+                            parameters.pkg.get(),
+                        ),
+                    )
+                },
+            )
+            standardOutput = stdout
+            errorOutput = stderr
+            isIgnoreExitValue = true
+        }
+        if (result.exitValue != 0) {
+            throw GradleException(
+                "go list -deps（${parameters.goos.get()}/${parameters.goarch.get()} ${parameters.pkg.get()}）失败（exit=${result.exitValue}）：${stderr.toString(Charsets.UTF_8).trim()}",
+            )
+        }
+        val dirs =
+            stdout
+                .toString(Charsets.UTF_8)
+                .lineSequence()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+                .sorted()
+                .toList()
+        if (dirs.isEmpty()) {
+            throw GradleException(
+                "go list -deps 未返回任何主仓包目录（${parameters.goos.get()}/${parameters.goarch.get()} ${parameters.pkg.get()}）",
+            )
+        }
+        return dirs
+    }
+}
+
 val hubModule: Directory = rootProject.layout.projectDirectory.dir("hub")
 
 /**
@@ -295,53 +362,26 @@ fun GoProgramTask.configureZetaHub(
     dir: String,
     embedVersion: Boolean = false,
 ) {
+    val (goos, goarch) = target.split("/")
+    val depDirs =
+        providers
+            .of(GoMainDepsDirs::class.java) {
+                parameters.moduleDir.set(hubModule)
+                parameters.pkg.set("./cmd/zeta-hub")
+                parameters.goos.set(goos)
+                parameters.goarch.set(goarch)
+                parameters.buildTags.set(listOf("no_embed_assets"))
+            }
+            .get()
     pkg.set("./cmd/zeta-hub")
     module.set(hubModule)
     buildTags.set(listOf("no_embed_assets"))
     sources.from(
-        fileTree(hubModule) {
-            exclude(
-                "assets/gen/**",
-                "assets/helperbin/gen/**",
-                "testasset/**",
-                "**/testdata/**",
-                "**/*_test.go",
-            )
-        },
-        fileTree(clientModule) { exclude("**/testdata/**", "**/*_test.go") },
-        fileTree(helperModule) {
-            // 仅保留 hub（及 client/windows 共用）依赖的共享子包，排除测试文件、纯宿主包与其余 internal 子包；
-            // helper/sessionproto 传递依赖的 internal/fsutil 在下方单独纳入，避免漏掉变更检测。
-            exclude(
-                "*.go",
-                "**/*_test.go",
-                "go-deps-allowlist.txt",
-                "**/testdata/**",
-                "accounts/**",
-                "acctlog/**",
-                "agybridge/**",
-                "agystore/**",
-                "bridgekit/**",
-                "claudecfg/**",
-                "claudestore/**",
-                "claudeswitch/**",
-                "clilogin/**",
-                "cmd/**",
-                "codexbridge/**",
-                "codexstore/**",
-                "conv/**",
-                "core/**",
-                "hosttest/**",
-                "internal/**",
-                "occupancy/**",
-                "reading/**",
-                "switchcli/**",
-                "tests/**",
-                "usagestats/**",
-            )
-        },
-        fileTree(helperModule.dir("internal/fsutil")) {
-            exclude("**/*_test.go", "**/testdata/**")
+        depDirs.map { pkgDir ->
+            fileTree(pkgDir) {
+                include("*")
+                exclude("*_test.go", "gen/**", "go-deps-allowlist.txt")
+            }
         },
         rootGoMod,
     )
@@ -711,3 +751,444 @@ androidComponents {
         )
     }
 }
+
+/**
+ * 校验全 `app/`（`src/main/kotlin` 与 `src/shared/kotlin`）全部 `@Serializable` 类型与 `KSerializer` 实现均被
+ * `app/proguard-rules.pro` 显式 `-keep` 覆盖；缺失任一条覆盖规则即令构建失败，避免正式版 R8 裁剪导致序列化反射崩溃。
+ */
+@CacheableTask
+abstract class VerifyProguardSerializableTask : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val kotlinSources: ConfigurableFileCollection
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val proguardFile: RegularFileProperty
+
+    @get:OutputFile abstract val reportFile: RegularFileProperty
+
+    private enum class SerializableKind {
+        CLASS,
+        OBJECT,
+        SEALED_OR_INTERFACE,
+    }
+
+    private data class SerializableEntry(
+        val fqcn: String,
+        val kind: SerializableKind,
+        val customSerializer: String?,
+        val sourcePath: String,
+    )
+
+    private data class ProguardKeepRule(
+        val directive: String,
+        val classPattern: Regex,
+        val superInterface: String?,
+        val body: String,
+    )
+
+    @TaskAction
+    fun verify() {
+        val rules = parseProguardRules(proguardFile.get().asFile.readText(Charsets.UTF_8))
+        val serializables = ArrayList<SerializableEntry>()
+        val serializers = LinkedHashMap<String, String>()
+
+        val files = kotlinSources.files.filter { it.isFile && it.extension == "kt" }.sorted()
+        for (ktFile in files) {
+            scanKotlinFile(ktFile, serializables, serializers)
+        }
+        if (serializables.isEmpty()) {
+            throw GradleException("verifyProguardSerializableRules 未扫描到任何 @Serializable 类型，请检查扫描规则")
+        }
+        if (serializers.isEmpty()) {
+            throw GradleException("verifyProguardSerializableRules 未扫描到任何 KSerializer 实现，请检查扫描规则")
+        }
+
+        val failures = ArrayList<String>()
+        for (entry in serializables.sortedBy { it.fqcn }) {
+            if (entry.customSerializer != null) {
+                if (!isSerializerKept(entry.customSerializer, rules)) {
+                    failures +=
+                        "${entry.fqcn}（${entry.sourcePath}）：自定义序列化器 ${entry.customSerializer} 未被 proguard-rules.pro 覆盖"
+                }
+                continue
+            }
+            when (entry.kind) {
+                SerializableKind.OBJECT -> {
+                    if (!isObjectSerializerKept(entry.fqcn, rules)) {
+                        failures +=
+                            "${entry.fqcn}（${entry.sourcePath}）：@Serializable object 的 serializer() 入口未被 proguard-rules.pro 覆盖"
+                    }
+                }
+                SerializableKind.SEALED_OR_INTERFACE -> {
+                    if (!isCompanionFieldKept(entry.fqcn, rules)) {
+                        failures +=
+                            "${entry.fqcn}（${entry.sourcePath}）：Companion 字段未被 proguard-rules.pro 覆盖"
+                    }
+                    if (!isCompanionSerializerKept(entry.fqcn, rules)) {
+                        failures +=
+                            "${entry.fqcn}（${entry.sourcePath}）：Companion.serializer(...) 未被 proguard-rules.pro 覆盖"
+                    }
+                }
+                SerializableKind.CLASS -> {
+                    if (!isGeneratedSerializerKept(entry.fqcn, rules)) {
+                        failures +=
+                            "${entry.fqcn}（${entry.sourcePath}）：\$\$serializer 未被 proguard-rules.pro 覆盖"
+                    }
+                    if (!isCompanionFieldKept(entry.fqcn, rules)) {
+                        failures +=
+                            "${entry.fqcn}（${entry.sourcePath}）：Companion 字段未被 proguard-rules.pro 覆盖"
+                    }
+                    if (!isCompanionSerializerKept(entry.fqcn, rules)) {
+                        failures +=
+                            "${entry.fqcn}（${entry.sourcePath}）：Companion.serializer(...) 未被 proguard-rules.pro 覆盖"
+                    }
+                }
+            }
+        }
+        for ((fqcn, sourcePath) in serializers.toSortedMap()) {
+            if (!isSerializerKept(fqcn, rules)) {
+                failures += "$fqcn（$sourcePath）：KSerializer 子类未被 proguard-rules.pro 覆盖"
+            }
+        }
+        if (failures.isNotEmpty()) {
+            throw GradleException(
+                "proguard-rules.pro 缺少以下 @Serializable / KSerializer 保护规则：\n" +
+                    failures.joinToString("\n") { "  - $it" },
+            )
+        }
+
+        val report = reportFile.get().asFile
+        report.parentFile.mkdirs()
+        report.writeText(
+            buildString {
+                appendLine("# Verified @Serializable types (${serializables.size})")
+                for (entry in serializables.sortedBy { it.fqcn }) {
+                    appendLine("${entry.kind.name} ${entry.fqcn}")
+                }
+                appendLine("# Verified KSerializer implementations (${serializers.size})")
+                for (fqcn in serializers.keys.sorted()) {
+                    appendLine("KSERIALIZER $fqcn")
+                }
+            },
+            Charsets.UTF_8,
+        )
+    }
+
+    private fun isGeneratedSerializerKept(fqcn: String, rules: List<ProguardKeepRule>): Boolean =
+        rules.any {
+            it.directive == "-keep" &&
+                it.superInterface == null &&
+                it.classPattern.matches("${fqcn}\$\$serializer")
+        }
+
+    private fun isCompanionFieldKept(fqcn: String, rules: List<ProguardKeepRule>): Boolean =
+        rules.any {
+            (it.directive == "-keepclassmembers" || it.directive == "-keep") &&
+                it.superInterface == null &&
+                it.classPattern.matches(fqcn) &&
+                Regex("""\bCompanion\b""").containsMatchIn(it.body)
+        }
+
+    private fun isCompanionSerializerKept(fqcn: String, rules: List<ProguardKeepRule>): Boolean =
+        rules.any {
+            (it.directive == "-keepclasseswithmembers" || it.directive == "-keep") &&
+                it.superInterface == null &&
+                it.classPattern.matches("${fqcn}\$Companion") &&
+                Regex("""kotlinx\.serialization\.KSerializer\s+serializer\s*\(""")
+                    .containsMatchIn(it.body)
+        }
+
+    private fun isObjectSerializerKept(fqcn: String, rules: List<ProguardKeepRule>): Boolean =
+        rules.any {
+            (it.directive == "-keepclasseswithmembers" || it.directive == "-keep") &&
+                it.superInterface == null &&
+                it.classPattern.matches(fqcn) &&
+                Regex("""kotlinx\.serialization\.KSerializer\s+serializer\s*\(""")
+                    .containsMatchIn(it.body)
+        }
+
+    private fun isSerializerKept(fqcn: String, rules: List<ProguardKeepRule>): Boolean = rules.any {
+        it.directive == "-keep" &&
+            it.classPattern.matches(fqcn) &&
+            (it.superInterface == null || it.superInterface == "kotlinx.serialization.KSerializer")
+    }
+
+    private fun parseProguardRules(content: String): List<ProguardKeepRule> {
+        val cleaned =
+            content
+                .lineSequence()
+                .map { line ->
+                    val hash = line.indexOf('#')
+                    if (hash >= 0) line.substring(0, hash) else line
+                }
+                .joinToString("\n")
+        val ruleRegex =
+            Regex(
+                """(-keepclasseswithmembers|-keepclassmembers|-keep)(?:,[A-Za-z0-9_,]+)?\s+(?:public\s+|final\s+|abstract\s+)*(?:class|interface|enum)\s+([^\s{]+)(?:\s+(?:extends|implements)\s+([^\s{]+))?\s*(?:\{([^}]*)\})?""",
+            )
+        return ruleRegex
+            .findAll(cleaned)
+            .map { m ->
+                ProguardKeepRule(
+                    directive = m.groupValues[1],
+                    classPattern = proguardPatternToRegex(m.groupValues[2]),
+                    superInterface = m.groupValues[3].takeIf { it.isNotEmpty() },
+                    body = m.groupValues[4],
+                )
+            }
+            .toList()
+    }
+
+    private fun proguardPatternToRegex(pattern: String): Regex {
+        val sb = StringBuilder("^")
+        var i = 0
+        while (i < pattern.length) {
+            when {
+                pattern.startsWith("**", i) -> {
+                    sb.append(".*")
+                    i += 2
+                }
+                pattern[i] == '*' -> {
+                    sb.append("[^.]*")
+                    i++
+                }
+                pattern[i] == '?' -> {
+                    sb.append("[^.]")
+                    i++
+                }
+                pattern[i] in ".+$^()[]{}|\\" -> {
+                    sb.append('\\').append(pattern[i])
+                    i++
+                }
+                else -> {
+                    sb.append(pattern[i])
+                    i++
+                }
+            }
+        }
+        sb.append('$')
+        return Regex(sb.toString())
+    }
+
+    private data class ScopeFrame(val name: String?, val depth: Int)
+
+    private fun scanKotlinFile(
+        file: File,
+        serializables: MutableList<SerializableEntry>,
+        serializers: MutableMap<String, String>,
+    ) {
+        val raw = file.readText(Charsets.UTF_8)
+        val stripped = stripCommentsAndStrings(raw)
+        val pkg =
+            Regex("""(?m)^\s*package\s+([A-Za-z0-9_.]+)""").find(stripped)?.groupValues?.get(1)
+                ?: ""
+        val imports =
+            Regex("""(?m)^\s*import\s+([A-Za-z0-9_.]+)(?:\s+as\s+([A-Za-z0-9_]+))?""")
+                .findAll(stripped)
+                .associate { m ->
+                    val fq = m.groupValues[1]
+                    val alias = m.groupValues[2].ifEmpty { fq.substringAfterLast('.') }
+                    alias to fq
+                }
+
+        fun resolveType(name: String): String =
+            when {
+                '.' in name -> name
+                name in imports -> imports.getValue(name)
+                pkg.isNotEmpty() -> "$pkg.$name"
+                else -> name
+            }
+
+        val typeHeaderRegex =
+            Regex(
+                """(?:^|[\s;{}])((?:@\w+(?:\([^)]*\))?\s*)*)((?:(?:public|private|internal|protected|sealed|data|enum|inner|value|open|abstract|final|companion)\s+)*)(class|interface|object)\b(?:\s+([A-Za-z_][A-Za-z0-9_]*))?""",
+            )
+        val scopes = ArrayDeque<ScopeFrame>()
+        var depth = 0
+        var i = 0
+        val n = stripped.length
+        while (i < n) {
+            val ch = stripped[i]
+            if (ch == '{') {
+                depth++
+                i++
+                continue
+            }
+            if (ch == '}') {
+                while (scopes.isNotEmpty() && scopes.last().depth >= depth) {
+                    scopes.removeLast()
+                }
+                depth = (depth - 1).coerceAtLeast(0)
+                i++
+                continue
+            }
+            val match = typeHeaderRegex.matchAt(stripped, i)
+            if (match != null) {
+                val annotations = match.groupValues[1]
+                val modifiers = match.groupValues[2]
+                val keyword = match.groupValues[3]
+                val rawName = match.groupValues[4]
+                val isCompanion =
+                    Regex("""\bcompanion\b""").containsMatchIn(modifiers) && keyword == "object"
+                val typeName =
+                    when {
+                        rawName.isNotEmpty() -> rawName
+                        isCompanion -> "Companion"
+                        else -> null
+                    }
+                if (typeName != null) {
+                    val enclosing = scopes.mapNotNull { it.name }
+                    val localName = (enclosing + typeName).joinToString("$")
+                    val fqcn = if (pkg.isNotEmpty()) "$pkg.$localName" else localName
+
+                    // 读取声明头至 `{` 或换行结束前的继承子句（检测 KSerializer 实现）
+                    val headerEnd = findDeclarationHeaderEnd(stripped, match.range.last + 1)
+                    val headerTail = stripped.substring(match.range.last + 1, headerEnd)
+                    val opensBody = headerEnd < n && stripped[headerEnd] == '{'
+                    if (opensBody) {
+                        scopes.addLast(ScopeFrame(typeName, depth + 1))
+                    }
+
+                    val serializableMatch =
+                        Regex(
+                                """@Serializable(?:\s*\(\s*with\s*=\s*([A-Za-z0-9_.]+)::class\s*\))?""",
+                            )
+                            .find(annotations)
+                    if (serializableMatch != null) {
+                        val custom =
+                            serializableMatch.groupValues[1]
+                                .takeIf { it.isNotEmpty() }
+                                ?.let(::resolveType)
+                        val kind =
+                            when {
+                                keyword == "object" -> SerializableKind.OBJECT
+                                keyword == "interface" ||
+                                    Regex("""\bsealed\b""").containsMatchIn(modifiers) ->
+                                    SerializableKind.SEALED_OR_INTERFACE
+                                else -> SerializableKind.CLASS
+                            }
+                        serializables += SerializableEntry(fqcn, kind, custom, file.name)
+                    }
+                    if (Regex(""":[^={]*\bKSerializer\s*<""").containsMatchIn(headerTail)) {
+                        serializers[fqcn] = file.name
+                    }
+                    i = match.range.last + 1
+                    continue
+                }
+            }
+            i++
+        }
+    }
+
+    private fun findDeclarationHeaderEnd(src: String, start: Int): Int {
+        var idx = start
+        var paren = 0
+        var angle = 0
+        while (idx < src.length) {
+            when (src[idx]) {
+                '(' -> paren++
+                ')' -> paren = (paren - 1).coerceAtLeast(0)
+                '<' -> angle++
+                '>' -> angle = (angle - 1).coerceAtLeast(0)
+                '{' -> if (paren == 0 && angle == 0) return idx
+                '\n' -> {
+                    if (paren == 0 && angle == 0) {
+                        // 允许冒号后换行接超类（如 `: \n KSerializer<...>`）
+                        val trimmedPrev = src.substring(start, idx).trimEnd()
+                        if (!trimmedPrev.endsWith(":") && !trimmedPrev.endsWith(",")) {
+                            val nextNonSpace =
+                                (idx + 1 until src.length).firstOrNull { !src[it].isWhitespace() }
+                            if (nextNonSpace == null || src[nextNonSpace] !in setOf(':', '{')) {
+                                return idx
+                            }
+                        }
+                    }
+                }
+            }
+            idx++
+        }
+        return src.length
+    }
+
+    private fun stripCommentsAndStrings(src: String): String {
+        val out = StringBuilder(src.length)
+        var i = 0
+        val n = src.length
+        while (i < n) {
+            when {
+                src.startsWith("//", i) -> {
+                    while (i < n && src[i] != '\n') i++
+                }
+                src.startsWith("/*", i) -> {
+                    i += 2
+                    var nest = 1
+                    while (i < n && nest > 0) {
+                        when {
+                            src.startsWith("/*", i) -> {
+                                nest++
+                                i += 2
+                            }
+                            src.startsWith("*/", i) -> {
+                                nest--
+                                i += 2
+                            }
+                            src[i] == '\n' -> {
+                                out.append('\n')
+                                i++
+                            }
+                            else -> i++
+                        }
+                    }
+                }
+                src.startsWith("\"\"\"", i) -> {
+                    out.append(' ')
+                    i += 3
+                    while (i < n && !src.startsWith("\"\"\"", i)) {
+                        if (src[i] == '\n') out.append('\n')
+                        i++
+                    }
+                    i = (i + 3).coerceAtMost(n)
+                }
+                src[i] == '"' -> {
+                    out.append(' ')
+                    i++
+                    while (i < n && src[i] != '"') {
+                        if (src[i] == '\\' && i + 1 < n) i += 2 else i++
+                    }
+                    i = (i + 1).coerceAtMost(n)
+                }
+                src[i] == '\'' -> {
+                    out.append(' ')
+                    i++
+                    while (i < n && src[i] != '\'') {
+                        if (src[i] == '\\' && i + 1 < n) i += 2 else i++
+                    }
+                    i = (i + 1).coerceAtMost(n)
+                }
+                else -> {
+                    out.append(src[i])
+                    i++
+                }
+            }
+        }
+        return out.toString()
+    }
+}
+
+val verifyProguardSerializableRules =
+    tasks.register<VerifyProguardSerializableTask>("verifyProguardSerializableRules") {
+        kotlinSources.from(
+            fileTree("src/main/kotlin") { include("**/*.kt") },
+            fileTree("src/shared/kotlin") { include("**/*.kt") },
+        )
+        proguardFile.set(layout.projectDirectory.file("proguard-rules.pro"))
+        reportFile.set(
+            layout.buildDirectory.file("generated/proguard-check/serializable-coverage.txt"),
+        )
+    }
+
+tasks.named("check") { dependsOn(verifyProguardSerializableRules) }
+
+tasks.withType<Test>().configureEach { dependsOn(verifyProguardSerializableRules) }
