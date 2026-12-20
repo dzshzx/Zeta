@@ -66,29 +66,36 @@ func (c *Chat) Harness() string {
 }
 
 type chatConn struct {
-	id              string
-	link            host.ChatLink
-	client          *chat.Client
-	onQuota         func(coreapi.QuotaState)
-	onLoginSaved    func(sessionproto.LoginSavedPush)
-	onPhonePush     func(kind string, raw []byte)
-	phoneRegMu      sync.Mutex
-	phoneRegGen     uint64
-	phoneRegistered bool
-	problem         string
-	ever            bool
-	harnesses       []sessionproto.HarnessInfo
-	reconnMu        sync.Mutex
-	reconnGen       uint64
-	reconnCancel    context.CancelFunc
-	reconnDone      chan struct{}
-	searchMu        sync.Mutex
-	searchName      int64
-	searchHit       func(session, snippet string, item *hostlink.Session)
-	remoteInFlight  atomic.Int32
-	phoneInFlight   atomic.Int32
-	quotaMu         sync.Mutex
-	quotaWatched    bool
+	id                string
+	link              host.ChatLink
+	client            *chat.Client
+	onQuota           func(coreapi.QuotaState)
+	onLoginSaved      func(sessionproto.LoginSavedPush)
+	onPhonePush       func(kind string, raw []byte)
+	phoneRegMu        sync.Mutex
+	phoneRegGen       uint64
+	phoneRegistered   bool
+	phoneRetryMu      sync.Mutex
+	phoneRetryEpoch   uint64
+	phoneSyncSeq      uint64
+	phoneRetryTimer   *time.Timer
+	phoneSyncCancel   context.CancelFunc
+	phoneDisconnected bool
+	phoneClosed       bool
+	problem           string
+	ever              bool
+	harnesses         []sessionproto.HarnessInfo
+	reconnMu          sync.Mutex
+	reconnGen         uint64
+	reconnCancel      context.CancelFunc
+	reconnDone        chan struct{}
+	searchMu          sync.Mutex
+	searchName        int64
+	searchHit         func(session, snippet string, item *hostlink.Session)
+	remoteInFlight    atomic.Int32
+	phoneInFlight     atomic.Int32
+	quotaMu           sync.Mutex
+	quotaWatched      bool
 }
 
 const slowCall = 2 * time.Second
@@ -106,19 +113,29 @@ func (c *chatConn) Call(ctx context.Context, method string, params map[string]an
 }
 
 func (c *chatConn) syncPhoneProvider(ctx context.Context, h *Hub, timeout time.Duration) {
+	c.syncPhoneProviderAttempt(ctx, h, timeout, 1)
+}
+
+func (c *chatConn) syncPhoneProviderAttempt(ctx context.Context, h *Hub, timeout time.Duration, attempt int) {
 	c.phoneRegMu.Lock()
 	defer c.phoneRegMu.Unlock()
 	for {
 		wantGen := h.phoneGen.Load()
 		if wantGen == 0 || c.phoneRegGen == wantGen {
+			c.clearPhoneRetryTimer()
 			return
 		}
 		cfg := h.PhoneProvider()
 		if !cfg.Enabled && !c.phoneRegistered {
 			c.phoneRegGen = wantGen
+			c.clearPhoneRetryTimer()
 			continue
 		}
-		rctx, cancel := context.WithTimeout(ctx, timeout)
+		callCtx, epoch, cleanup, ok := c.beginPhoneSync(ctx)
+		if !ok {
+			return
+		}
+		rctx, cancel := context.WithTimeout(callCtx, timeout)
 		var err error
 		if cfg.Enabled {
 			err = coreapi.New(c).PhoneRegister(rctx, coreapi.PhoneRegisterParams{
@@ -131,12 +148,22 @@ func (c *chatConn) syncPhoneProvider(ctx context.Context, h *Hub, timeout time.D
 			err = coreapi.New(c).PhoneUnregister(rctx)
 		}
 		cancel()
+		aborted := callCtx.Err() != nil
+		cleanup()
 		if err != nil {
-			if cfg.Enabled {
-				log.Printf("zeta: phone.register[%s]: %v", c.id, err)
-			} else {
-				log.Printf("zeta: phone.unregister[%s]: %v", c.id, err)
+			if aborted {
+				return
 			}
+			delay := h.retryDelay(attempt)
+			if cfg.Enabled {
+				log.Printf("zeta: phone.register[%s] attempt=%d: %v (retry in %v)", c.id, attempt, err, delay)
+			} else {
+				log.Printf("zeta: phone.unregister[%s] attempt=%d: %v (retry in %v)", c.id, attempt, err, delay)
+			}
+			c.schedulePhoneRetry(h, epoch, attempt, timeout, delay)
+			return
+		}
+		if aborted || !c.phoneSyncStillActive(epoch) {
 			return
 		}
 		c.phoneRegistered = cfg.Enabled
@@ -144,6 +171,119 @@ func (c *chatConn) syncPhoneProvider(ctx context.Context, h *Hub, timeout time.D
 		if cfg.Enabled {
 			h.post(func() { h.emitConvEvent(ConvEvent{Type: EventPhoneProviderReady, Backend: c.id}) })
 		}
+	}
+}
+
+func (c *chatConn) beginPhoneSync(parent context.Context) (context.Context, uint64, func(), bool) {
+	c.phoneRetryMu.Lock()
+	if c.phoneClosed || c.phoneDisconnected || parent.Err() != nil {
+		c.phoneRetryMu.Unlock()
+		return nil, 0, nil, false
+	}
+	timer := c.phoneRetryTimer
+	c.phoneRetryTimer = nil
+	epoch := c.phoneRetryEpoch
+	ctx, cancel := context.WithCancel(parent)
+	c.phoneSyncSeq++
+	seq := c.phoneSyncSeq
+	c.phoneSyncCancel = cancel
+	c.phoneRetryMu.Unlock()
+	if timer != nil {
+		timer.Stop()
+	}
+	cleanup := func() {
+		cancel()
+		c.phoneRetryMu.Lock()
+		if c.phoneSyncSeq == seq {
+			c.phoneSyncCancel = nil
+		}
+		c.phoneRetryMu.Unlock()
+	}
+	return ctx, epoch, cleanup, true
+}
+
+func (c *chatConn) phoneSyncStillActive(epoch uint64) bool {
+	c.phoneRetryMu.Lock()
+	defer c.phoneRetryMu.Unlock()
+	return !c.phoneClosed && !c.phoneDisconnected && c.phoneRetryEpoch == epoch
+}
+
+func (c *chatConn) clearPhoneRetryTimer() {
+	c.phoneRetryMu.Lock()
+	timer := c.phoneRetryTimer
+	c.phoneRetryTimer = nil
+	c.phoneRetryMu.Unlock()
+	if timer != nil {
+		timer.Stop()
+	}
+}
+
+func (c *chatConn) schedulePhoneRetry(h *Hub, epoch uint64, attempt int, timeout, delay time.Duration) {
+	c.phoneRetryMu.Lock()
+	if c.phoneClosed || c.phoneDisconnected || c.phoneRetryEpoch != epoch {
+		c.phoneRetryMu.Unlock()
+		return
+	}
+	old := c.phoneRetryTimer
+	var timer *time.Timer
+	timer = time.AfterFunc(delay, func() {
+		c.phoneRetryMu.Lock()
+		if c.phoneRetryTimer != timer || c.phoneClosed || c.phoneDisconnected || c.phoneRetryEpoch != epoch {
+			c.phoneRetryMu.Unlock()
+			return
+		}
+		c.phoneRetryTimer = nil
+		c.phoneRetryMu.Unlock()
+		h.run(func() {
+			c.syncPhoneProviderAttempt(context.Background(), h, timeout, attempt+1)
+		})
+	})
+	c.phoneRetryTimer = timer
+	c.phoneRetryMu.Unlock()
+	if old != nil {
+		old.Stop()
+	}
+}
+
+func (c *chatConn) stopPhoneSync(closed bool) {
+	c.phoneRetryMu.Lock()
+	c.phoneRetryEpoch++
+	if closed {
+		c.phoneClosed = true
+	} else {
+		c.phoneDisconnected = true
+	}
+	timer := c.phoneRetryTimer
+	c.phoneRetryTimer = nil
+	cancel := c.phoneSyncCancel
+	c.phoneSyncCancel = nil
+	c.phoneRetryMu.Unlock()
+	if timer != nil {
+		timer.Stop()
+	}
+	if cancel != nil {
+		cancel()
+	}
+}
+
+func (c *chatConn) markPhoneConnected() {
+	c.phoneRetryMu.Lock()
+	if c.phoneClosed {
+		c.phoneRetryMu.Unlock()
+		return
+	}
+	c.phoneDisconnected = false
+	c.phoneRetryEpoch++
+	timer := c.phoneRetryTimer
+	c.phoneRetryTimer = nil
+	cancel := c.phoneSyncCancel
+	c.phoneSyncCancel = nil
+	c.phoneRetryMu.Unlock()
+	if timer != nil {
+		timer.Stop()
+	}
+	if cancel != nil {
+		cancel()
 	}
 }
 
@@ -741,6 +881,7 @@ func (c *chatConn) syncQuotaWatch(ctx context.Context, wantFn func() bool) {
 
 func (c *chatConn) handleConnected(h *Hub) {
 	c.resetQuotaWatched()
+	c.markPhoneConnected()
 	c.reconnMu.Lock()
 	c.reconnGen++
 	gen := c.reconnGen
@@ -842,6 +983,7 @@ func (c *chatConn) handleProblem(h *Hub, why string, ready bool) {
 	} else {
 		log.Printf("chat: conn[%s] state=disconnected why=%s", c.id, why)
 		c.phoneInFlight.Store(0)
+		c.stopPhoneSync(false)
 		c.resetPhoneRegistered()
 		c.cancelReconnect()
 		c.client.Disconnected()
@@ -923,6 +1065,7 @@ func (h *Hub) closeConn(id string) {
 		}
 		delete(h.conns, id)
 		h.abandonConnOpenings(c)
+		c.stopPhoneSync(true)
 		c.cancelReconnect()
 		_ = c.link.Close()
 	}
