@@ -308,6 +308,7 @@ func TestAgyArtifactReviewPoliciesFollowDescriptor(t *testing.T) {
 		Harness:  sessionproto.HarnessAgy,
 		Describe: func(string) sessionproto.HarnessInfo { return info },
 	})
+	t.Cleanup(func() { f.tt.SetLocale("") })
 	f.script(func(method string, _ map[string]any) (any, bool, error) {
 		if method == "config.agy.settings.read" {
 			return coreapi.AgySettings{ArtifactReviewPolicy: "asks-for-review"}, true, nil
