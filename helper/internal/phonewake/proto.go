@@ -16,11 +16,13 @@ import (
 	"io"
 	"net"
 	"os"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/internal/phonemcp"
 )
 
 const (
@@ -40,20 +42,12 @@ const (
 	defaultDeviceID   = "default"
 	minTokenLen       = 16
 	wakeBroadcastAct  = "com.dzshzx.zeta.action.WAKE_PHONE_TOOLS"
-	wakeReceiverClass = "com.dzshzx.zeta.phone.PhoneBridgeReceiver"
-)
-
-var (
-	packagePattern  = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$`)
-	deviceIDPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
+	wakeDurationExtra = "duration_sec"
 )
 
 // ValidatePackage 校验 Android 应用包名合法性，避免命令参数注入。
 func ValidatePackage(pkg string) error {
-	if !packagePattern.MatchString(pkg) {
-		return fmt.Errorf("invalid Android package name %q", pkg)
-	}
-	return nil
+	return phonemcp.ValidatePackage(pkg)
 }
 
 // NormalizeDeviceID 校验并规范化设备标识；为空时回退 "default"。
@@ -62,18 +56,14 @@ func NormalizeDeviceID(id string) (string, error) {
 	if id == "" {
 		return defaultDeviceID, nil
 	}
-	if !deviceIDPattern.MatchString(id) {
+	if err := phonemcp.ValidateClientKey(id); err != nil {
 		return "", fmt.Errorf("invalid device_id %q", id)
 	}
 	return id, nil
 }
 
 func deviceKey(id string) string {
-	k := strings.ToLower(strings.TrimSpace(id))
-	if k == "" {
-		return defaultDeviceID
-	}
-	return k
+	return phonemcp.MemoryDeviceKey(id)
 }
 
 // ClampDurationSec 将唤醒租约时长钳位到 15..600 秒（<=0 时取默认值 120 秒）。
@@ -139,15 +129,7 @@ func verifyBearerToken(header, token string) bool {
 
 // IsLoopbackAddr 校验 host:port 地址是否为本机回环地址，防止控制口误暴露到外部网络。
 func IsLoopbackAddr(addr string) bool {
-	host, _, err := net.SplitHostPort(strings.TrimSpace(addr))
-	if err != nil {
-		return false
-	}
-	if strings.EqualFold(host, "localhost") {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
+	return fsutil.IsLoopbackAddr(addr)
 }
 
 type lineWriter struct {
@@ -164,20 +146,11 @@ func (w *lineWriter) writeLine(line string) error {
 }
 
 func readBoundedLine(r *bufio.Reader) (string, error) {
-	var buf []byte
-	for {
-		chunk, err := r.ReadSlice('\n')
-		if len(buf)+len(chunk) > maxLineBytes {
-			return "", errors.New("line too long")
-		}
-		buf = append(buf, chunk...)
-		if err != bufio.ErrBufferFull {
-			if err != nil && len(buf) == 0 {
-				return "", err
-			}
-			return strings.TrimRight(string(buf), "\r\n"), err
-		}
+	line, err := fsutil.ReadBoundedLine(r, maxLineBytes)
+	if err != nil && len(line) == 0 {
+		return "", err
 	}
+	return strings.TrimRight(string(line), "\r\n"), err
 }
 
 func parseDurationArg(raw string) (int, error) {

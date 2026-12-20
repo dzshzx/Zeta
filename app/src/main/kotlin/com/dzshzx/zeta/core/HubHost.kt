@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -114,6 +115,7 @@ internal constructor(
         private set
 
     private var timeZoneReceiver: BroadcastReceiver? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     /** 测试会同时起多个实例，各占一个持有者名，互不注销对方的监听。 */
     private val lockOwner = "${ScreenLock.OWNER_HUB_HOST}:${System.identityHashCode(this)}"
@@ -315,6 +317,13 @@ internal constructor(
         timeZoneReceiver?.let {
             runCatching { app.unregisterReceiver(it) }
             timeZoneReceiver = null
+        }
+        networkCallback?.let { callback ->
+            runCatching {
+                app.getSystemService(ConnectivityManager::class.java)
+                    ?.unregisterNetworkCallback(callback)
+            }
+            networkCallback = null
         }
         detachHubBridge()
         if (zetaHubLazy.isInitialized()) {
@@ -658,28 +667,53 @@ internal constructor(
 
     private fun watchNetwork() {
         val connectivity = app.getSystemService(ConnectivityManager::class.java) ?: return
-        runCatching {
-            connectivity.registerDefaultNetworkCallback(
-                object : ConnectivityManager.NetworkCallback() {
-                    private val change = NetworkChange<Network>()
+        keepAlive.setWifi(connectivity.hasWifi(connectivity.activeNetwork))
+        if (networkCallback != null) return
+        val callback =
+            object : ConnectivityManager.NetworkCallback() {
+                private val change = NetworkChange<Network>()
 
-                    override fun onAvailable(network: Network) {
-                        val reconnect = change.available(network) ?: return
-                        DiagLog.info(
-                            DiagTopic.App,
-                            "默认网络恢复或切换（${reconnect.previous} → $network，曾断网=${reconnect.wasLost}），通知中枢重连",
-                        )
-                        dropHubLinks()
-                    }
+                override fun onAvailable(network: Network) {
+                    keepAlive.setWifi(connectivity.hasWifi(network))
+                    val reconnect = change.available(network) ?: return
+                    DiagLog.info(
+                        DiagTopic.App,
+                        "默认网络恢复或切换（${reconnect.previous} → $network，曾断网=${reconnect.wasLost}），通知中枢重连",
+                    )
+                    dropHubLinks()
+                }
 
-                    override fun onLost(network: Network) {
-                        change.lost(network)
-                        DiagLog.info(DiagTopic.App, "默认网络断开（$network）")
-                    }
-                },
-            )
+                override fun onCapabilitiesChanged(
+                    network: Network,
+                    networkCapabilities: NetworkCapabilities,
+                ) {
+                    keepAlive.setWifi(
+                        networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
+                    )
+                }
+
+                override fun onLost(network: Network) {
+                    change.lost(network)
+                    keepAlive.setWifi(connectivity.hasWifi(connectivity.activeNetwork))
+                    DiagLog.info(DiagTopic.App, "默认网络断开（$network）")
+                }
+            }
+        val registered = runCatching {
+            connectivity.registerDefaultNetworkCallback(callback)
+        }
+            .isSuccess
+        if (registered) {
+            networkCallback = callback
         }
     }
+
+    private fun ConnectivityManager.hasWifi(network: Network?): Boolean =
+        network != null &&
+            runCatching {
+                    getNetworkCapabilities(network)
+                        ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+                }
+                .getOrDefault(false)
 
     private fun dropHubLinks() {
         if (!zetaHubLazy.isInitialized() || !zetaHubLazy.value.isRunning) {

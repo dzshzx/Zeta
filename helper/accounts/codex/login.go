@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/clilogin"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -255,18 +255,10 @@ func callbackTarget(authURL string) (redirect, state string, err error) {
 	}
 	q := auth.Query()
 	cb, err := url.Parse(q.Get("redirect_uri"))
-	if err != nil || cb.Scheme != "http" || !isLoopbackHost(cb.Hostname()) {
+	if err != nil || cb.Scheme != "http" || !fsutil.IsLoopbackHost(cb.Hostname()) {
 		return "", "", errors.New("authorization URL has no local redirect_uri")
 	}
 	return cb.String(), q.Get("state"), nil
-}
-
-func isLoopbackHost(host string) bool {
-	if host == "localhost" {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
 }
 
 func explainCodexLogin(line string) error {

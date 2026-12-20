@@ -8,13 +8,13 @@ import (
 	"io"
 	"log"
 	"net"
-	"os/exec"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/internal/phonemcp"
 )
 
 // AgentOptions 配置 Android root 侧极轻量唤醒客户端。
@@ -208,23 +208,6 @@ func runAgentSession(
 	}
 }
 
-var wakeCmdPath = "/system/bin/cmd"
-
 func broadcastWakeZeta(ctx context.Context, pkg string, durationSec int) error {
-	args := []string{
-		"activity", "broadcast",
-		"-n", pkg + "/" + wakeReceiverClass,
-		"-a", wakeBroadcastAct,
-		"--ei", "duration_sec", strconv.Itoa(ClampDurationSec(durationSec)),
-	}
-	cmd := exec.CommandContext(ctx, wakeCmdPath, args...)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		msg := strings.TrimSpace(string(out))
-		if msg != "" {
-			return fmt.Errorf("%w: %s", err, msg)
-		}
-		return err
-	}
-	return nil
+	return phonemcp.BroadcastWake(ctx, pkg, "-a", wakeBroadcastAct, "--ei", wakeDurationExtra, strconv.Itoa(ClampDurationSec(durationSec)))
 }

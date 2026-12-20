@@ -9,7 +9,6 @@ import (
 	"regexp"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/harnessdef"
@@ -62,17 +61,7 @@ func (t *CLITool) runScript(parent context.Context, home string, timeout time.Du
 	cmd.Dir = home
 	cmd.Env = append(append(os.Environ(), "HOME="+home), extraEnv...)
 	// 单独进程组，超时或取消时连同 curl/wget/安装脚本派生的子进程一起结束，避免子进程占着管道阻塞 cmd.Run 导致互斥锁不释放。
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error {
-		if cmd.Process == nil {
-			return nil
-		}
-		if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
-			return err
-		}
-		return nil
-	}
-	cmd.WaitDelay = 2 * time.Second
+	fsutil.SetProcessGroupKill(cmd, 2*time.Second)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	err := cmd.Run()

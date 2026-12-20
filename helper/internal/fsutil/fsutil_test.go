@@ -1,14 +1,21 @@
 package fsutil
 
 import (
+	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 	"unicode/utf8"
 )
 
@@ -388,5 +395,115 @@ func TestClipBytesUTF8AndClipFullDetailSanitizeWithoutInflation(t *testing.T) {
 	gotUnbounded, trunc := ClipBytesUTF8("ok\xffend", 0)
 	if !utf8.ValidString(gotUnbounded) || trunc || gotUnbounded != "ok\uFFFDend" {
 		t.Fatalf("unbounded ClipBytesUTF8 = (%q, %v)", gotUnbounded, trunc)
+	}
+}
+
+func TestReadBoundedLine(t *testing.T) {
+	t.Parallel()
+	r := bufio.NewReaderSize(strings.NewReader("hello\nworld\r\nlast"), 16)
+	line, err := ReadBoundedLine(r, 10)
+	if err != nil || string(line) != "hello\n" {
+		t.Fatalf("line1 = (%q, %v)", line, err)
+	}
+	line, err = ReadBoundedLine(r, 10)
+	if err != nil || string(line) != "world\r\n" {
+		t.Fatalf("line2 = (%q, %v)", line, err)
+	}
+	line, err = ReadBoundedLine(r, 10)
+	if !errors.Is(err, io.EOF) || string(line) != "last" {
+		t.Fatalf("last = (%q, %v)", line, err)
+	}
+	line, err = ReadBoundedLine(r, 10)
+	if !errors.Is(err, io.EOF) || len(line) != 0 {
+		t.Fatalf("eof = (%q, %v)", line, err)
+	}
+
+	// 跨多次 ReadSlice 缓冲累加，恰好等于上限成功，超出上限报错。
+	exact := strings.Repeat("a", 31) + "\n"
+	line, err = ReadBoundedLine(bufio.NewReaderSize(strings.NewReader(exact), 8), 32)
+	if err != nil || string(line) != exact {
+		t.Fatalf("exact = (len=%d, %v)", len(line), err)
+	}
+	if _, err := ReadBoundedLine(bufio.NewReaderSize(strings.NewReader(exact), 8), 31); err == nil {
+		t.Fatal("expected error when line exceeds maxBytes")
+	}
+	// 无换行但超过上限也必须立即报错。
+	if _, err := ReadBoundedLine(bufio.NewReaderSize(strings.NewReader(strings.Repeat("b", 40)), 8), 32); err == nil {
+		t.Fatal("expected error for oversized unterminated line")
+	}
+	// maxBytes <= 0 时不限制长度。
+	if line, err := ReadBoundedLine(bufio.NewReaderSize(strings.NewReader(exact), 8), 0); err != nil || string(line) != exact {
+		t.Fatalf("unbounded = (len=%d, %v)", len(line), err)
+	}
+}
+
+func TestIsLoopbackHostAndAddr(t *testing.T) {
+	t.Parallel()
+	loopbackHosts := []string{"localhost", "LOCALHOST", " Localhost ", "127.0.0.1", "127.0.0.2", "::1", "[::1]", " [::1] ", "0:0:0:0:0:0:0:1"}
+	for _, h := range loopbackHosts {
+		if !IsLoopbackHost(h) {
+			t.Errorf("IsLoopbackHost(%q) = false, want true", h)
+		}
+	}
+	nonLoopbackHosts := []string{"", "0.0.0.0", "192.168.1.1", "example.com", "localhost.localdomain", "[::1", "::1]", "[127.0.0.1]"}
+	for _, h := range nonLoopbackHosts {
+		if IsLoopbackHost(h) {
+			t.Errorf("IsLoopbackHost(%q) = true, want false", h)
+		}
+	}
+	loopbackAddrs := []string{"127.0.0.1:19877", "[::1]:19877", "localhost:80", " LOCALHOST:8080 "}
+	for _, a := range loopbackAddrs {
+		if !IsLoopbackAddr(a) {
+			t.Errorf("IsLoopbackAddr(%q) = false, want true", a)
+		}
+	}
+	nonLoopbackAddrs := []string{"", "127.0.0.1", "0.0.0.0:19877", "192.168.1.2:19877", "[::]:19877", "example.com:80"}
+	for _, a := range nonLoopbackAddrs {
+		if IsLoopbackAddr(a) {
+			t.Errorf("IsLoopbackAddr(%q) = true, want false", a)
+		}
+	}
+}
+
+func TestReplaceEnv(t *testing.T) {
+	t.Parallel()
+	base := []string{"FOO=1", "foo=keep", "BAR=old", "BAR_OTHER=keep2", "BAZ=3"}
+	got := ReplaceEnv(base, "FOO=2", "BAR=new", "NEW=4")
+	want := []string{"foo=keep", "BAR_OTHER=keep2", "BAZ=3", "FOO=2", "BAR=new", "NEW=4"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("ReplaceEnv = %v, want %v", got, want)
+	}
+	// 无覆盖时返回独立副本，不共享底层数组。
+	dup := ReplaceEnv(base)
+	dup[0] = "MUTATED=1"
+	if base[0] != "FOO=1" {
+		t.Fatalf("ReplaceEnv mutated base: %v", base)
+	}
+}
+
+func TestSetProcessGroupKill(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("unix process group test")
+	}
+	SetProcessGroupKill(nil, time.Second) // nil 安全
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "sh", "-c", "sleep 30 & wait")
+	SetProcessGroupKill(cmd, 500*time.Millisecond)
+	if cmd.SysProcAttr == nil || !cmd.SysProcAttr.Setpgid || cmd.Cancel == nil || cmd.WaitDelay != 500*time.Millisecond {
+		t.Fatalf("SetProcessGroupKill did not configure cmd properly")
+	}
+	// 未启动时调用 Cancel 应安全返回 nil。
+	if err := cmd.Cancel(); err != nil {
+		t.Fatalf("Cancel before start err = %v", err)
+	}
+	start := time.Now()
+	_ = cmd.Run()
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("process group was not killed promptly: %v", elapsed)
+	}
+	// 进程退出后再调 Cancel 应忽略 ESRCH。
+	if err := cmd.Cancel(); err != nil {
+		t.Fatalf("Cancel after exit err = %v, want nil", err)
 	}
 }

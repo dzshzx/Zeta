@@ -14,6 +14,7 @@ import (
 	"net"
 	"os/exec"
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -25,9 +26,34 @@ var (
 const (
 	phoneWait = 15 * time.Second
 	phoneStep = 200 * time.Millisecond
-	// 叫起 Zeta 的接收器：类名不随包名变（测试版只加了 applicationIdSuffix）
-	phoneReceiver = "com.dzshzx.zeta.phone.PhoneBridgeReceiver"
+	// PhoneReceiver 是叫起 Zeta 的接收器类名：不随包名变（测试版只加了 applicationIdSuffix）。
+	PhoneReceiver = "com.dzshzx.zeta.phone.PhoneBridgeReceiver"
 )
+
+// ValidatePackage 校验 Android 应用包名合法性，避免命令参数注入。
+func ValidatePackage(pkg string) error {
+	if !packagePattern.MatchString(pkg) {
+		return fmt.Errorf("invalid Android package name %q", pkg)
+	}
+	return nil
+}
+
+// ValidateClientKey 校验客户端/设备标识合法性（1..64 位字母、数字、下划线、点或连字符）。
+func ValidateClientKey(key string) error {
+	if !bridgeKeyPattern.MatchString(key) {
+		return fmt.Errorf("invalid client key %q", key)
+	}
+	return nil
+}
+
+// MemoryDeviceKey 构造无损的内存设备索引键（仅小写与去首尾空白，空则回退 "default"）。
+func MemoryDeviceKey(id string) string {
+	k := strings.ToLower(strings.TrimSpace(id))
+	if k == "" {
+		return "default"
+	}
+	return k
+}
 
 // Bridge 是 phone-mcp 用到的外部动作，测试里换成假的。
 type Bridge struct {
@@ -53,7 +79,7 @@ func Run(b Bridge, args []string, stdin io.ReadCloser, stdout, stderr io.Writer)
 	if len(args) == 2 {
 		key = args[1]
 	}
-	if len(args) < 1 || len(args) > 2 || !packagePattern.MatchString(args[0]) || !bridgeKeyPattern.MatchString(key) {
+	if len(args) < 1 || len(args) > 2 || ValidatePackage(args[0]) != nil || ValidateClientKey(key) != nil {
 		fmt.Fprintln(stderr, "usage: phone-mcp <package> [<client key>]")
 		return 1
 	}
@@ -114,13 +140,27 @@ func (b Bridge) connect(pkg string) (net.Conn, error) {
 
 var wakeCmdPath = "/system/bin/cmd"
 
-// wakeZeta 在 Android 侧以 root 通过 /system/bin/cmd 发广播叫起 Zeta。
-func wakeZeta(ctx context.Context, pkg string) error {
-	args := []string{"activity", "broadcast", "-n", pkg + "/" + phoneReceiver}
+// BroadcastWake 校验包名后，在 Android 侧以 root 通过 /system/bin/cmd 向 PhoneReceiver 发广播。
+func BroadcastWake(ctx context.Context, pkg string, extraArgs ...string) error {
+	if err := ValidatePackage(pkg); err != nil {
+		return err
+	}
+	args := make([]string, 0, 4+len(extraArgs))
+	args = append(args, "activity", "broadcast", "-n", pkg+"/"+PhoneReceiver)
+	args = append(args, extraArgs...)
 	cmd := exec.CommandContext(ctx, wakeCmdPath, args...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("%w：%s", err, out)
+		msg := strings.TrimSpace(string(out))
+		if msg != "" {
+			return fmt.Errorf("%w: %s", err, msg)
+		}
+		return err
 	}
 	return nil
+}
+
+// wakeZeta 在 Android 侧以 root 通过 /system/bin/cmd 发广播叫起 Zeta。
+func wakeZeta(ctx context.Context, pkg string) error {
+	return BroadcastWake(ctx, pkg)
 }

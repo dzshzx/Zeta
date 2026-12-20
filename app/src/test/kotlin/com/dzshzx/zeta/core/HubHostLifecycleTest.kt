@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.Application
 import android.content.Intent
 import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
@@ -32,6 +33,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowNetwork
+import org.robolectric.shadows.ShadowNetworkCapabilities
+import org.robolectric.shadows.ShadowNetworkInfo
 
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
@@ -62,6 +65,8 @@ class HubHostLifecycleTest {
         NotifyRuleStore.update(app) { emptyList() }
         Settings.of(app).apply {
             phoneTools = true
+            phoneKeepAliveCharging = false
+            phoneKeepAliveWifi = false
             assistantBackend = null
         }
     }
@@ -177,6 +182,97 @@ class HubHostLifecycleTest {
         callback.onAvailable(wifi)
         joinThreadsNamed("zeta-hub-drop")
         assertEquals(2, dropAllCount(rpcLog))
+
+        host.shutdown()
+        assertFalse(
+            "shutdown 后应注销默认网络回调",
+            shadowOf(connectivity).networkCallbacks.contains(callback),
+        )
+    }
+
+    @Suppress("DEPRECATION")
+    @Test
+    fun singleDefaultNetworkCallbackDrivesKeepAliveWifiState() {
+        Settings.of(app).apply {
+            phoneTools = true
+            phoneKeepAliveCharging = false
+            phoneKeepAliveWifi = true
+        }
+        val connectivity = app.getSystemService(ConnectivityManager::class.java)!!
+        val wifi = ShadowNetwork.newInstance(201)
+        val cellular = ShadowNetwork.newInstance(202)
+        val wifiInfo =
+            ShadowNetworkInfo.newInstance(
+                android.net.NetworkInfo.DetailedState.CONNECTED,
+                ConnectivityManager.TYPE_WIFI,
+                0,
+                true,
+                android.net.NetworkInfo.State.CONNECTED,
+            )
+        val cellularInfo =
+            ShadowNetworkInfo.newInstance(
+                android.net.NetworkInfo.DetailedState.CONNECTED,
+                ConnectivityManager.TYPE_MOBILE,
+                0,
+                true,
+                android.net.NetworkInfo.State.CONNECTED,
+            )
+        val wifiCaps =
+            ShadowNetworkCapabilities.newInstance().also {
+                shadowOf(it).addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            }
+        val cellularCaps =
+            ShadowNetworkCapabilities.newInstance().also {
+                shadowOf(it).addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
+            }
+        shadowOf(connectivity).apply {
+            setDefaultNetworkActive(true)
+            addNetwork(wifi, wifiInfo)
+            addNetwork(cellular, cellularInfo)
+            setActiveNetworkInfo(wifiInfo)
+            setNetworkCapabilities(wifi, wifiCaps)
+            setNetworkCapabilities(cellular, cellularCaps)
+        }
+        val beforeCallbacks = shadowOf(connectivity).networkCallbacks.toSet()
+        val transport = InMemoryHubTransport()
+        val runtime =
+            testRuntime(
+                    app = app,
+                    transport = transport,
+                    startAndroidServices = true,
+                    keyFactory = { SshKey.generate("zeta-wifi-sync") },
+                    keyStore = MemorySshKeyStore(),
+                )
+                .also(runtimes::add)
+        val registered = shadowOf(connectivity).networkCallbacks - beforeCallbacks
+        assertEquals("应只注册一个默认网络回调", 1, registered.size)
+        val callback = registered.single()
+
+        assertTrue("启动时应读取初始 WiFi 默认网络", runtime.keepAlive.isActive)
+
+        callback.onCapabilitiesChanged(wifi, cellularCaps)
+        assertFalse("能力变为蜂窝网络时应关闭 WiFi 保活", runtime.keepAlive.isActive)
+
+        callback.onCapabilitiesChanged(wifi, wifiCaps)
+        assertTrue("能力恢复 WiFi 时应开启保活", runtime.keepAlive.isActive)
+
+        shadowOf(connectivity).setActiveNetworkInfo(null)
+        callback.onLost(wifi)
+        assertFalse("默认网络断开后应关闭 WiFi 保活", runtime.keepAlive.isActive)
+
+        shadowOf(connectivity).setActiveNetworkInfo(wifiInfo)
+        callback.onAvailable(wifi)
+        assertTrue("重新连接 WiFi 默认网络时应开启保活", runtime.keepAlive.isActive)
+
+        shadowOf(connectivity).setActiveNetworkInfo(cellularInfo)
+        callback.onAvailable(cellular)
+        assertFalse("切到蜂窝默认网络时应关闭 WiFi 保活", runtime.keepAlive.isActive)
+
+        runtime.host.shutdown()
+        assertFalse(
+            "shutdown 后应注销网络回调",
+            shadowOf(connectivity).networkCallbacks.contains(callback),
+        )
     }
 
     @Test

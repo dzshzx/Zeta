@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/core"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/phonehub"
 )
 
@@ -281,17 +282,7 @@ func (s *server) readLines(stdin io.Reader) {
 }
 
 func readLine(br *bufio.Reader) ([]byte, error) {
-	var buf []byte
-	for {
-		chunk, err := br.ReadSlice('\n')
-		if len(buf)+len(chunk) > maxJSONRPCLineBytes {
-			return nil, errors.New("line too long")
-		}
-		buf = append(buf, chunk...)
-		if err != bufio.ErrBufferFull {
-			return buf, err
-		}
-	}
+	return fsutil.ReadBoundedLine(br, maxJSONRPCLineBytes)
 }
 
 func (s *server) handleLine(line []byte) {

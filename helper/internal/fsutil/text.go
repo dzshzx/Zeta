@@ -3,6 +3,7 @@ package fsutil
 import (
 	"bufio"
 	"bytes"
+	"errors"
 	"io"
 	"regexp"
 	"strings"
@@ -315,6 +316,22 @@ func (l *LineReader) Next() ([]byte, bool) {
 		return nil, false
 	}
 	return l.buf, len(l.buf) > 0
+}
+
+// ReadBoundedLine 从 r 按行读取（保留末尾换行符），累计字节数超过 maxBytes 时返回错误；
+// maxBytes <= 0 时不设上限。到达 EOF 且已读到未换行内容时，按既有语义返回该字节切片与 io.EOF。
+func ReadBoundedLine(r *bufio.Reader, maxBytes int) ([]byte, error) {
+	var buf []byte
+	for {
+		chunk, err := r.ReadSlice('\n')
+		if maxBytes > 0 && len(buf)+len(chunk) > maxBytes {
+			return nil, errors.New("line too long")
+		}
+		buf = append(buf, chunk...)
+		if err != bufio.ErrBufferFull {
+			return buf, err
+		}
+	}
 }
 
 // Has 在一行的原始字节里找一段 ASCII 文字（非法 UTF-8 换成替代字符不会影响 ASCII 子串在不在）。

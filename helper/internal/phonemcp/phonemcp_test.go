@@ -178,8 +178,83 @@ func TestWakeZetaRunsAndroidCmdDirectly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "activity\nbroadcast\n-n\ncom.dzshzx.zeta.dev/" + phoneReceiver + "\n"
+	want := "activity\nbroadcast\n-n\ncom.dzshzx.zeta.dev/" + PhoneReceiver + "\n"
 	if string(got) != want {
 		t.Fatalf("参数 %q，要 %q", string(got), want)
+	}
+}
+
+func TestValidateHelpersAndMemoryDeviceKey(t *testing.T) {
+	t.Parallel()
+	for _, okPkg := range []string{"com.dzshzx.zeta", "com.dzshzx.zeta.dev", "a.b_1"} {
+		if err := ValidatePackage(okPkg); err != nil {
+			t.Errorf("ValidatePackage(%q) err = %v", okPkg, err)
+		}
+	}
+	for _, badPkg := range []string{"", "zeta", "com.x;rm", "1a.b", "com.a..b"} {
+		if err := ValidatePackage(badPkg); err == nil {
+			t.Errorf("ValidatePackage(%q) = nil, want error", badPkg)
+		}
+	}
+
+	for _, okKey := range []string{"default", "desk-1", "Dev_01.a", strings.Repeat("a", 64)} {
+		if err := ValidateClientKey(okKey); err != nil {
+			t.Errorf("ValidateClientKey(%q) err = %v", okKey, err)
+		}
+	}
+	for _, badKey := range []string{"", "a b", "a/b", strings.Repeat("a", 65), "中文"} {
+		if err := ValidateClientKey(badKey); err == nil {
+			t.Errorf("ValidateClientKey(%q) = nil, want error", badKey)
+		}
+	}
+
+	if got := MemoryDeviceKey("  DevA-01 "); got != "deva-01" {
+		t.Fatalf("MemoryDeviceKey = %q, want deva-01", got)
+	}
+	if got := MemoryDeviceKey("   "); got != "default" {
+		t.Fatalf("MemoryDeviceKey(empty) = %q, want default", got)
+	}
+}
+
+func TestBroadcastWakeExtraArgsAndErrors(t *testing.T) {
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "args.txt")
+	fakeCmd := filepath.Join(dir, "cmd")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > " + logPath + "\n"
+	if err := os.WriteFile(fakeCmd, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := wakeCmdPath
+	wakeCmdPath = fakeCmd
+	t.Cleanup(func() { wakeCmdPath = old })
+
+	// 非法包名必须在调用命令前被拦截。
+	if err := BroadcastWake(context.Background(), "bad;pkg", "-a", "x"); err == nil {
+		t.Fatal("expected invalid package error")
+	}
+	if _, err := os.Stat(logPath); !os.IsNotExist(err) {
+		t.Fatalf("command should not run on invalid package, stat err=%v", err)
+	}
+
+	if err := BroadcastWake(context.Background(), "com.dzshzx.zeta", "-a", "com.dzshzx.zeta.action.WAKE_PHONE_TOOLS", "--ei", "duration_sec", "60"); err != nil {
+		t.Fatalf("BroadcastWake err = %v", err)
+	}
+	got, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "activity\nbroadcast\n-n\ncom.dzshzx.zeta/" + PhoneReceiver + "\n-a\ncom.dzshzx.zeta.action.WAKE_PHONE_TOOLS\n--ei\nduration_sec\n60\n"
+	if string(got) != want {
+		t.Fatalf("args = %q, want %q", string(got), want)
+	}
+
+	failCmd := filepath.Join(dir, "fail-cmd")
+	if err := os.WriteFile(failCmd, []byte("#!/bin/sh\necho boom >&2\nexit 3\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	wakeCmdPath = failCmd
+	err = BroadcastWake(context.Background(), "com.dzshzx.zeta")
+	if err == nil || !strings.Contains(err.Error(), "boom") {
+		t.Fatalf("expected stderr detail in error, got %v", err)
 	}
 }

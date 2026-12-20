@@ -12,10 +12,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/core"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
 const (
@@ -114,33 +114,13 @@ func (h *Hub) wakeWaitTimeout(cfg WakeConfig) time.Duration {
 }
 
 func buildWakeEnv(deviceID, zetaName string) []string {
-	base := os.Environ()
-	env := make([]string, 0, len(base)+2)
-	for _, kv := range base {
-		if strings.HasPrefix(kv, "ZETA_PHONE_DEVICE_ID=") || strings.HasPrefix(kv, "ZETA_NAME=") {
-			continue
-		}
-		env = append(env, kv)
-	}
-	env = append(env, "ZETA_PHONE_DEVICE_ID="+deviceID, "ZETA_NAME="+zetaName)
-	return env
+	return fsutil.ReplaceEnv(os.Environ(), "ZETA_PHONE_DEVICE_ID="+deviceID, "ZETA_NAME="+zetaName)
 }
 
 func defaultWakeRunner(ctx context.Context, cmd string, env []string) error {
 	c := exec.CommandContext(ctx, "sh", "-c", cmd)
 	c.Env = env
-	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	c.Cancel = func() error {
-		if c.Process == nil {
-			return nil
-		}
-		err := syscall.Kill(-c.Process.Pid, syscall.SIGKILL)
-		if errors.Is(err, syscall.ESRCH) {
-			return nil
-		}
-		return err
-	}
-	c.WaitDelay = time.Second
+	fsutil.SetProcessGroupKill(c, time.Second)
 	out, err := c.CombinedOutput()
 	if err != nil {
 		msg := strings.TrimSpace(string(out))

@@ -19,6 +19,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/core"
+	"github.com/dzshzx/Zeta/helper/internal/phonemcp"
 )
 
 // LookupFunc 按托管进程 host_key 反查当前活跃对话快照；providerClient 为当前提供端的客户端 ID（<=0 表示不填 Conv）。
@@ -81,11 +82,7 @@ type Hub struct {
 
 // memoryDeviceKey 构造无损的内存设备索引键（仅小写与去首尾空白，空则回退 "default"），避免标点差异设备在内存中互相覆盖。
 func memoryDeviceKey(id string) string {
-	k := strings.ToLower(strings.TrimSpace(id))
-	if k == "" {
-		return "default"
-	}
-	return k
+	return phonemcp.MemoryDeviceKey(id)
 }
 
 type deviceProvider struct {

@@ -4,9 +4,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.net.ConnectivityManager
-import android.net.Network
-import android.net.NetworkCapabilities
 import android.os.BatteryManager
 
 /** 到期重算的可取消句柄（供纯 JVM 单测注入假时钟与假调度器）。 */
@@ -26,7 +23,8 @@ interface KeepAliveScheduler {
  * 3. 临时在线：`temporaryUntilMs > now`（支持 30 分钟 / 2 小时 / 关闭）
  * 4. 外部唤醒宽限：`wakeUntilMs > now`（收到 `phone.call` 时若处于唤醒窗口内则自动续期）
  *
- * 核心判定与定时逻辑不依赖 Android 框架，可直接做纯 JVM 单测；[start] / [stop] 负责挂卸充电广播、WiFi 网络回调与主线程定时器。
+ * 核心判定与定时逻辑不依赖 Android 框架，可直接做纯 JVM 单测；[start] / [stop] 负责挂卸充电广播与主线程定时器，默认网络 WiFi 状态由宿主统一经
+ * [setWifi] 同步。
  */
 class PhoneKeepAliveController(
     private val phoneToolsEnabled: () -> Boolean,
@@ -52,7 +50,6 @@ class PhoneKeepAliveController(
 
     private var androidContext: Context? = null
     private var powerReceiver: BroadcastReceiver? = null
-    private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     /** 当前是否需要保持手机工具后台在线。 */
     val isActive: Boolean
@@ -66,7 +63,7 @@ class PhoneKeepAliveController(
     val temporaryDurationMs: Long
         get() = synchronized(lock) { if (temporaryUntilMs > clock()) _temporaryDurationMs else 0L }
 
-    /** 启动 Android 系统监听（充电广播、默认网络 WiFi 状态及初始状态读取）。 */
+    /** 启动 Android 系统监听（充电广播及初始充电状态读取；WiFi 状态由宿主网络监听同步）。 */
     fun start(context: Context) {
         val appContext = context.applicationContext
         synchronized(lock) {
@@ -80,18 +77,11 @@ class PhoneKeepAliveController(
             appContext.getSystemService(BatteryManager::class.java)?.isCharging == true
         }
             .getOrDefault(false)
-        val connectivity = appContext.getSystemService(ConnectivityManager::class.java)
-        val initialHasWifi =
-            connectivity?.let { cm ->
-                runCatching { cm.hasWifi(cm.activeNetwork) }.getOrDefault(false)
-            } == true
         synchronized(lock) {
             stopped = false
             isCharging = initialBatteryCharging
-            isWifi = initialHasWifi
         }
         registerPowerReceiver(appContext)
-        if (connectivity != null) registerNetworkCallback(connectivity)
         refresh()
     }
 
@@ -99,7 +89,6 @@ class PhoneKeepAliveController(
     fun stop() {
         val ctx: Context?
         val receiver: BroadcastReceiver?
-        val callback: ConnectivityManager.NetworkCallback?
         val task: KeepAliveCancellable?
         synchronized(lock) {
             stopped = true
@@ -109,20 +98,12 @@ class PhoneKeepAliveController(
             androidContext = null
             receiver = powerReceiver
             powerReceiver = null
-            callback = networkCallback
-            networkCallback = null
             task = scheduledTask
             scheduledTask = null
         }
         task?.cancel()
         if (ctx != null && receiver != null) {
             runCatching { ctx.unregisterReceiver(receiver) }
-        }
-        if (ctx != null && callback != null) {
-            runCatching {
-                ctx.getSystemService(ConnectivityManager::class.java)
-                    ?.unregisterNetworkCallback(callback)
-            }
         }
     }
 
@@ -272,41 +253,6 @@ class PhoneKeepAliveController(
             synchronized(lock) { powerReceiver = receiver }
         }
     }
-
-    private fun registerNetworkCallback(connectivity: ConnectivityManager) {
-        val callback =
-            object : ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: Network) {
-                    setWifi(connectivity.hasWifi(network))
-                }
-
-                override fun onCapabilitiesChanged(
-                    network: Network,
-                    capabilities: NetworkCapabilities,
-                ) {
-                    setWifi(capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI))
-                }
-
-                override fun onLost(network: Network) {
-                    setWifi(false)
-                }
-            }
-        val registered = runCatching {
-            connectivity.registerDefaultNetworkCallback(callback)
-        }
-            .isSuccess
-        if (registered) {
-            synchronized(lock) { networkCallback = callback }
-        }
-    }
-
-    private fun ConnectivityManager.hasWifi(network: Network?): Boolean =
-        network != null &&
-            runCatching {
-                    getNetworkCapabilities(network)
-                        ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
-                }
-                .getOrDefault(false)
 
     private fun mainLooperScheduler(): KeepAliveScheduler =
         object : KeepAliveScheduler {

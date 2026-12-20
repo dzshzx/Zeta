@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/core"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/peerhub"
 	"github.com/dzshzx/Zeta/helper/internal/phoneuse"
 )
@@ -146,17 +147,7 @@ func (s *server) serve(stdin io.Reader) int {
 }
 
 func readLine(br *bufio.Reader) ([]byte, error) {
-	var buf []byte
-	for {
-		frag, isPrefix, err := br.ReadLine()
-		if len(buf)+len(frag) > maxJSONRPCLineBytes {
-			return nil, errors.New("json-rpc line too large")
-		}
-		buf = append(buf, frag...)
-		if !isPrefix || err != nil {
-			return buf, err
-		}
-	}
+	return fsutil.ReadBoundedLine(br, maxJSONRPCLineBytes)
 }
 
 func (s *server) handleLine(raw []byte) {
