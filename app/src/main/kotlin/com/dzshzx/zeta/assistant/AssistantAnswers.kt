@@ -20,6 +20,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -71,12 +72,14 @@ import com.dzshzx.zeta.ui.markdown.lazyEntries
 import com.dzshzx.zeta.ui.markdown.lazyMarkdownItems
 import com.dzshzx.zeta.ui.markdown.rememberMarkdownStyle
 import com.dzshzx.zeta.ui.markdown.rememberStaticDocument
+import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val ReplyInset = 16.dp
 private const val SplitMarkdownMinBlocks = 12
 private const val QuestionCollapsedLines = 8
+private const val SettleFollowMs = 260L
 
 private sealed interface PreparedReplyEntry {
     data class Single(val entry: ReplyEntry) : PreparedReplyEntry
@@ -114,10 +117,38 @@ internal fun ReplyArea(
     val view = reply()
     DiscardFinishedAnswers(cache, view?.entries)
     val prepared = rememberPreparedReplies(view?.entries, cache, markdownStyle)
-    val follow = rememberFollowBottom(listState, active = view?.busy == true)
+    // 流式输出及终态显现（cache.states 非空）期间持续跟底；转静后保留短暂收尾窗口，确保 ChatActionBar 与末尾状态/错误行滚入视口
+    val activeStream = view?.busy == true || cache.states.isNotEmpty()
+    var settling by remember { mutableStateOf(activeStream) }
+    var settleToken by remember { mutableIntStateOf(0) }
+    val follow = rememberFollowBottom(listState, active = activeStream || settling)
     var selecting by remember { mutableStateOf(false) }
     val questions = view?.questions ?: 0
-    LaunchedEffect(questions) { follow.resume() }
+    val tailKey = view?.entries?.lastOrNull()?.key
+    val prevQuestions = remember { intArrayOf(questions) }
+    val prevTailKey = remember { arrayOf(tailKey) }
+    LaunchedEffect(activeStream, questions, tailKey) {
+        var triggerSettle = false
+        if (activeStream) settling = true
+        if (questions > prevQuestions[0]) {
+            follow.resume()
+            triggerSettle = true
+        }
+        prevQuestions[0] = questions
+        if (tailKey != prevTailKey[0]) {
+            if (tailKey != null) triggerSettle = true
+            prevTailKey[0] = tailKey
+        }
+        if (triggerSettle && !activeStream) {
+            settling = true
+            settleToken++
+        }
+    }
+    LaunchedEffect(activeStream, settling, settleToken) {
+        if (activeStream || !settling) return@LaunchedEffect
+        delay(SettleFollowMs)
+        settling = false
+    }
     LaunchedEffect(sheet, listState) {
         snapshotFlow {
             val viewport = sheet.viewport

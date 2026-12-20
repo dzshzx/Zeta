@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
@@ -37,6 +38,7 @@ import androidx.compose.ui.unit.height
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.AnswerItem
+import com.dzshzx.zeta.core.NoticeItem
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.voice.SpeechEngine
@@ -424,5 +426,87 @@ class AssistantScreenTest {
         compose.waitForIdle()
         compose.onNodeWithText("长答第 20 段", substring = true).assertExists()
         compose.onNodeWithText("在 Zeta 中继续").assertExists()
+    }
+
+    @Test
+    fun busyToIdleScrollsAppendedStatusAndActionBarIntoView() {
+        val tallAnswer = (1..24).joinToString("\n\n") { "第 $it 段流式回复正文内容，用于撑满整个浮窗视口。" }
+        var replyState by
+            mutableStateOf<ReplyView?>(
+                AssistantReplies.view(
+                    listOf(
+                        UserItem("u-1", "请总结当前页面"),
+                        AnswerItem("a-1", tallAnswer, streaming = true),
+                    ),
+                    busy = true,
+                    waitingFor = null,
+                ),
+            )
+        compose.setContent {
+            ZetaTheme(darkTheme = false) {
+                AssistantScreen(
+                    screen = ScreenChip("设置", null, removed = false),
+                    reply = replyState,
+                    draft = TextFieldState(),
+                    suggestions = emptyList(),
+                    sending = false,
+                    problem = null,
+                    visible = true,
+                    onSend = {},
+                    onToggleScreen = {},
+                    onOpen = {},
+                    onDismiss = {},
+                    onStop = {},
+                )
+            }
+        }
+        awaitMain(5_000) {
+            compose.waitForIdle()
+            compose
+                .onAllNodesWithText("第 24 段流式回复正文内容", substring = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+
+        // busy 转假并追加末尾状态行（waitingFor）与复制操作栏：收尾窗口应继续将其滚入视口
+        replyState =
+            AssistantReplies.view(
+                listOf(
+                    UserItem("u-1", "请总结当前页面"),
+                    AnswerItem("a-1", tallAnswer, streaming = false),
+                ),
+                busy = false,
+                waitingFor = "需要批准执行命令",
+            )
+        awaitMain(5_000) {
+            compose.waitForIdle()
+            compose
+                .onAllNodesWithText("需要批准执行命令", substring = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        compose.onNodeWithText("需要批准执行命令", substring = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription(Strings.commonCopy()).assertIsDisplayed()
+
+        // 新一问直接以 !busy + 错误提示收尾时，也应恢复跟底并把错误行滚入视口
+        replyState =
+            AssistantReplies.view(
+                listOf(
+                    UserItem("u-1", "请总结当前页面"),
+                    AnswerItem("a-1", tallAnswer, streaming = false),
+                    UserItem("u-2", "再查一下"),
+                    NoticeItem("e-2", "网络瞬断，请重试", error = true),
+                ),
+                busy = false,
+                waitingFor = null,
+            )
+        awaitMain(5_000) {
+            compose.waitForIdle()
+            compose
+                .onAllNodesWithText("网络瞬断，请重试", substring = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        compose.onNodeWithText("网络瞬断，请重试", substring = true).assertIsDisplayed()
     }
 }

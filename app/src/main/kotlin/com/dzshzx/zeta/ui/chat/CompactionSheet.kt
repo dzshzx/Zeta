@@ -1,10 +1,14 @@
 package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -14,8 +18,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isFinite
 import com.dzshzx.zeta.core.Compaction
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.NoticeDetailData
@@ -31,14 +39,41 @@ import com.dzshzx.zeta.ui.components.miuix.LinkText
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
+import com.dzshzx.zeta.ui.components.miuix.SheetBlockGap
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.StatLine
 import com.dzshzx.zeta.ui.components.miuix.rememberCopiedFeedback
+import com.dzshzx.zeta.ui.components.overflowFade
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.markdown.LazyStaticMarkdown
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 
 private val CompactionCardPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
+private val CompactionCompactViewportHeight = 400.dp
+private val CompactionMinSummaryCardHeight = 200.dp
+private val CompactionBoundedSummaryMinHeight = 160.dp
+private val CompactionBoundedSummaryMaxHeight = 260.dp
+
+internal fun shouldUseCompactionOuterScroll(
+    hasSummaryBody: Boolean,
+    availableHeight: Dp,
+    statsHeight: Dp,
+): Boolean {
+    if (!hasSummaryBody) return true
+    if (!availableHeight.isFinite) return false
+    return availableHeight < CompactionCompactViewportHeight ||
+        (statsHeight > 0.dp && availableHeight - statsHeight < CompactionMinSummaryCardHeight)
+}
+
+internal fun compactionBoundedSummaryMaxHeight(availableHeight: Dp): Dp =
+    if (availableHeight.isFinite) {
+        (availableHeight * 0.65f).coerceIn(
+            CompactionBoundedSummaryMinHeight,
+            CompactionBoundedSummaryMaxHeight,
+        )
+    } else {
+        CompactionBoundedSummaryMaxHeight
+    }
 
 @Immutable
 internal data class CompactionMetadata(
@@ -175,20 +210,60 @@ internal fun CompactionSheet(
                     activeState is CompactionSummaryState.Loaded &&
                     activeState.detail.available &&
                     activeState.detail.summary.isNotBlank()
-            CompactionStatsCard(shown, metadata)
-            CompactionSummaryCard(
-                hasSummary = shown.compaction?.hasSummary == true,
-                state = activeState,
-                onRetry = { reloadToken++ },
-                modifier = if (hasSummaryBody) Modifier.weight(1f, fill = false) else Modifier,
-            )
+            var statsHeightPx by remember(shown.id) { mutableIntStateOf(0) }
+            val statsHeight = with(LocalDensity.current) { statsHeightPx.toDp() }
+            val outerScroll = rememberScrollState()
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val availableHeight = maxHeight
+                val useOuterScroll =
+                    shouldUseCompactionOuterScroll(
+                        hasSummaryBody = hasSummaryBody,
+                        availableHeight = availableHeight,
+                        statsHeight = statsHeight,
+                    )
+                val containerModifier =
+                    if (useOuterScroll) {
+                        Modifier.fillMaxWidth()
+                            .overflowFade(outerScroll)
+                            .verticalScroll(outerScroll)
+                    } else {
+                        Modifier.fillMaxWidth()
+                    }
+                val boundedSummaryHeight = compactionBoundedSummaryMaxHeight(availableHeight)
+                Column(
+                    modifier = containerModifier,
+                    verticalArrangement = Arrangement.spacedBy(SheetBlockGap),
+                ) {
+                    CompactionStatsCard(
+                        notice = shown,
+                        metadata = metadata,
+                        modifier = Modifier.onSizeChanged { statsHeightPx = it.height },
+                    )
+                    CompactionSummaryCard(
+                        hasSummary = shown.compaction?.hasSummary == true,
+                        state = activeState,
+                        onRetry = { reloadToken++ },
+                        boundedSummaryHeight = if (useOuterScroll) boundedSummaryHeight else null,
+                        modifier =
+                            if (hasSummaryBody && !useOuterScroll) {
+                                Modifier.weight(1f, fill = false)
+                            } else {
+                                Modifier
+                            },
+                    )
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun CompactionStatsCard(notice: NoticeItem, metadata: CompactionMetadata) {
-    GlassSectionCard(insideMargin = CompactionCardPadding) {
+private fun CompactionStatsCard(
+    notice: NoticeItem,
+    metadata: CompactionMetadata,
+    modifier: Modifier = Modifier,
+) {
+    GlassSectionCard(modifier = modifier, insideMargin = CompactionCardPadding) {
         if (!metadata.hasAnyStat) {
             SmallNote(notice.said())
             return@GlassSectionCard
@@ -224,6 +299,7 @@ private fun CompactionSummaryCard(
     hasSummary: Boolean,
     state: CompactionSummaryState,
     onRetry: () -> Unit,
+    boundedSummaryHeight: Dp? = null,
     modifier: Modifier = Modifier,
 ) {
     GlassSectionCard(modifier = modifier, insideMargin = CompactionCardPadding) {
@@ -243,10 +319,16 @@ private fun CompactionSummaryCard(
             state is CompactionSummaryState.Loaded -> {
                 val detail = state.detail
                 if (detail.available && detail.summary.isNotBlank()) {
+                    val summaryModifier =
+                        if (boundedSummaryHeight != null) {
+                            Modifier.fillMaxWidth().heightIn(max = boundedSummaryHeight)
+                        } else {
+                            Modifier.weight(1f, fill = false).fillMaxWidth()
+                        }
                     LazyStaticMarkdown(
                         content = detail.summary,
                         tone = MarkdownTone.Answer,
-                        modifier = Modifier.weight(1f, fill = false).fillMaxWidth(),
+                        modifier = summaryModifier,
                         fade = true,
                     )
                     if (detail.truncated) {

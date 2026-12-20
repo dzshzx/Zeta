@@ -60,7 +60,6 @@
 - [ ] **收口 `LazyStaticMarkdown` 与 `AssistantAnswers` 的虚拟化 Markdown 挂载接口，并补充异步首帧解析前的轻量文本占位。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/MarkdownViews.kt`）
 - [ ] **将 `ThinkingTailWindow` 迁入 `ui/markdown` 并与现有围栏扫描器收敛，消除聊天层对重型块语言名的硬编码。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/chat/ThinkingTailWindow.kt`）
 - [ ] **统一代码块、表格、长回答、蜂群消息与长提问的折叠状态原语，并将 `DisableSelection` 内置进 `FoldToggleRow`。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/components/miuix/FoldHeader.kt`）
-- [ ] **补齐数字助理回答结束（`busy` 转假）后的末尾状态行/操作栏滚底，以及 `CompactionSheet` 在横屏与大字体下的外层滚动协调。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/assistant/AssistantAnswers.kt`）
 
 ### 安全、配置与远端连接
 
