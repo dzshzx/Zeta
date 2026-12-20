@@ -107,35 +107,35 @@ class ZetaPrefsMigrationTest {
             parsed["mutedApps"],
         )
 
-        val tasks =
-            Schedules.decode((parsed["scheduledTasks"] as PrefValue.Str).value).associateBy {
-                it.id
-            }
-        assertEquals("claude", tasks.getValue("t-implicit").harness)
-        assertFalse(tasks.getValue("t-implicit").enabled)
-        assertTrue(tasks.getValue("t-implicit").archived)
+        val rawTasksJson = (parsed["scheduledTasks"] as PrefValue.Str).value
+        val activeTasks = Schedules.decode(rawTasksJson).associateBy { it.id }
+        val archivedTasks = Schedules.decodeArchivedTasks(rawTasksJson).associateBy { it.id }
+        assertFalse("归档任务不得进入活跃列表", "t-implicit" in activeTasks)
+        assertFalse("归档任务不得进入活跃列表", "t-explicit" in activeTasks)
+        assertEquals("claude", archivedTasks.getValue("t-implicit").harness)
+        assertFalse(archivedTasks.getValue("t-implicit").enabled)
+        assertTrue(archivedTasks.getValue("t-implicit").archived)
 
-        assertEquals("claude", tasks.getValue("t-explicit").harness)
-        assertFalse(tasks.getValue("t-explicit").enabled)
-        assertTrue(tasks.getValue("t-explicit").archived)
+        assertEquals("claude", archivedTasks.getValue("t-explicit").harness)
+        assertFalse(archivedTasks.getValue("t-explicit").enabled)
+        assertTrue(archivedTasks.getValue("t-explicit").archived)
 
-        assertEquals("agy", tasks.getValue("t-agy").harness)
-        assertTrue(tasks.getValue("t-agy").enabled)
-        assertFalse(tasks.getValue("t-agy").archived)
+        assertEquals("agy", activeTasks.getValue("t-agy").harness)
+        assertTrue(activeTasks.getValue("t-agy").enabled)
 
-        assertEquals("codex", tasks.getValue("t-codex").harness)
-        assertTrue(tasks.getValue("t-codex").enabled)
-        assertFalse(tasks.getValue("t-codex").archived)
+        assertEquals("codex", activeTasks.getValue("t-codex").harness)
+        assertTrue(activeTasks.getValue("t-codex").enabled)
 
-        val rules =
-            NotifyRules.decode((parsed["notifyRules"] as PrefValue.Str).value).associateBy { it.id }
-        assertEquals("claude", rules.getValue("n-implicit").harness)
-        assertFalse(rules.getValue("n-implicit").enabled)
-        assertTrue(rules.getValue("n-implicit").archived)
+        val rawRulesJson = (parsed["notifyRules"] as PrefValue.Str).value
+        val activeRules = NotifyRules.decode(rawRulesJson).associateBy { it.id }
+        val archivedRules = NotifyRules.decodeArchivedRules(rawRulesJson).associateBy { it.id }
+        assertFalse("归档规则不得进入活跃列表", "n-implicit" in activeRules)
+        assertEquals("claude", archivedRules.getValue("n-implicit").harness)
+        assertFalse(archivedRules.getValue("n-implicit").enabled)
+        assertTrue(archivedRules.getValue("n-implicit").archived)
 
-        assertEquals("agy", rules.getValue("n-agy").harness)
-        assertTrue(rules.getValue("n-agy").enabled)
-        assertFalse(rules.getValue("n-agy").archived)
+        assertEquals("agy", activeRules.getValue("n-agy").harness)
+        assertTrue(activeRules.getValue("n-agy").enabled)
     }
 
     @Test
@@ -431,29 +431,34 @@ class ZetaPrefsMigrationTest {
         assertNull("v1 assistantHarness=claude 迁为 null", writes["assistantHarness"])
         assertTrue("assistantHarness 键应出现在写回集合中", "assistantHarness" in writes)
 
-        val restoredTasks =
-            Schedules.decode(writes[Schedules.KEY] as String).associateBy { it.name }
-        assertEquals("claude", restoredTasks.getValue("旧无harness任务").harness)
-        assertFalse(restoredTasks.getValue("旧无harness任务").enabled)
-        assertTrue(restoredTasks.getValue("旧无harness任务").archived)
+        val rawRestoredTasks = writes[Schedules.KEY] as String
+        val restoredTasks = Schedules.decode(rawRestoredTasks).associateBy { it.name }
+        val restoredArchivedTasks =
+            Schedules.decodeArchivedTasks(rawRestoredTasks).associateBy { it.name }
+        assertFalse("归档任务不得进入活跃列表", "旧无harness任务" in restoredTasks)
+        assertFalse("归档任务不得进入活跃列表", "旧显式Claude任务" in restoredTasks)
+        assertEquals("claude", restoredArchivedTasks.getValue("旧无harness任务").harness)
+        assertFalse(restoredArchivedTasks.getValue("旧无harness任务").enabled)
+        assertTrue(restoredArchivedTasks.getValue("旧无harness任务").archived)
 
-        assertEquals("claude", restoredTasks.getValue("旧显式Claude任务").harness)
-        assertFalse(restoredTasks.getValue("旧显式Claude任务").enabled)
-        assertTrue(restoredTasks.getValue("旧显式Claude任务").archived)
+        assertEquals("claude", restoredArchivedTasks.getValue("旧显式Claude任务").harness)
+        assertFalse(restoredArchivedTasks.getValue("旧显式Claude任务").enabled)
+        assertTrue(restoredArchivedTasks.getValue("旧显式Claude任务").archived)
 
         assertEquals(Harnesses.AGY, restoredTasks.getValue("AGY任务").harness)
         assertTrue(restoredTasks.getValue("AGY任务").enabled)
-        assertFalse(restoredTasks.getValue("AGY任务").archived)
 
-        val restoredRules =
-            NotifyRules.decode(writes[NotifyRules.KEY] as String).associateBy { it.name }
-        assertEquals("claude", restoredRules.getValue("旧通知规则").harness)
-        assertFalse(restoredRules.getValue("旧通知规则").enabled)
-        assertTrue(restoredRules.getValue("旧通知规则").archived)
+        val rawRestoredRules = writes[NotifyRules.KEY] as String
+        val restoredRules = NotifyRules.decode(rawRestoredRules).associateBy { it.name }
+        val restoredArchivedRules =
+            NotifyRules.decodeArchivedRules(rawRestoredRules).associateBy { it.name }
+        assertFalse("归档规则不得进入活跃列表", "旧通知规则" in restoredRules)
+        assertEquals("claude", restoredArchivedRules.getValue("旧通知规则").harness)
+        assertFalse(restoredArchivedRules.getValue("旧通知规则").enabled)
+        assertTrue(restoredArchivedRules.getValue("旧通知规则").archived)
 
         assertEquals(Harnesses.CODEX, restoredRules.getValue("Codex规则").harness)
         assertTrue(restoredRules.getValue("Codex规则").enabled)
-        assertFalse(restoredRules.getValue("Codex规则").archived)
 
         // 导出版本升至 VERSION = 2 且高版本 v99 拒绝
         val exported =
@@ -736,17 +741,17 @@ class ZetaPrefsMigrationTest {
         val parsed = SharedPrefsXmlCodec.parse(target.readBytes())
         assertNull("大小写混合 assistantHarness=Claude 应清空", parsed["assistantHarness"])
 
-        val migratedTasks =
-            Schedules.decode((parsed["scheduledTasks"] as PrefValue.Str).value).associateBy {
-                it.id
-            }
+        val rawMigratedTasks = (parsed["scheduledTasks"] as PrefValue.Str).value
+        assertTrue(Schedules.decode(rawMigratedTasks).isEmpty())
+        val migratedTasks = Schedules.decodeArchivedTasks(rawMigratedTasks).associateBy { it.id }
         for (id in listOf("t-cap", "t-upper")) {
             assertEquals("claude", migratedTasks.getValue(id).harness)
             assertFalse(migratedTasks.getValue(id).enabled)
             assertTrue(migratedTasks.getValue(id).archived)
         }
-        val migratedRule =
-            NotifyRules.decode((parsed["notifyRules"] as PrefValue.Str).value).single()
+        val rawMigratedRules = (parsed["notifyRules"] as PrefValue.Str).value
+        assertTrue(NotifyRules.decode(rawMigratedRules).isEmpty())
+        val migratedRule = NotifyRules.decodeArchivedRules(rawMigratedRules).single()
         assertEquals("claude", migratedRule.harness)
         assertFalse(migratedRule.enabled)
         assertTrue(migratedRule.archived)
@@ -766,5 +771,37 @@ class ZetaPrefsMigrationTest {
         assertEquals("claude", bRule["harness"]!!.jsonPrimitive.content)
         assertFalse(bRule["enabled"]!!.jsonPrimitive.boolean)
         assertTrue(bRule["archived"]!!.jsonPrimitive.boolean)
+    }
+
+    @Test
+    fun blankAutomationListsNormalizeToEmptyArrayWhileInvalidJsonStillFailsClosed() {
+        val prefsDir = File(dir, "blank-lists").apply { mkdirs() }
+        val target = File(prefsDir, "zeta.xml")
+        target.writeBytes(
+            SharedPrefsXmlCodec.encode(
+                linkedMapOf(
+                    "scheduledTasks" to PrefValue.Str("   \n\t "),
+                    "notifyRules" to PrefValue.Str(""),
+                ),
+            ),
+        )
+
+        assertEquals(MigrationResult.Migrated, ZetaPrefsMigration.migratePrefsFile(target))
+        val parsed = SharedPrefsXmlCodec.parse(target.readBytes())
+        assertEquals(PrefValue.IntVal(2), parsed[ZetaPrefsMigration.KEY_SCHEMA_VERSION])
+        assertEquals(PrefValue.Str("[]"), parsed["scheduledTasks"])
+        assertEquals(PrefValue.Str("[]"), parsed["notifyRules"])
+
+        // 非空非法 JSON 仍严格 fail-closed 报错
+        val badDir = File(dir, "bad-nonblank").apply { mkdirs() }
+        val badTarget = File(badDir, "zeta.xml")
+        badTarget.writeBytes(
+            SharedPrefsXmlCodec.encode(
+                linkedMapOf("scheduledTasks" to PrefValue.Str("  [invalid  ")),
+            ),
+        )
+        assertThrows(MigrationException::class.java) {
+            ZetaPrefsMigration.migratePrefsFile(badTarget)
+        }
     }
 }

@@ -4,14 +4,12 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"errors"
 	"maps"
 	"os"
 	"slices"
 	"strings"
-	"syscall"
-	"time"
 
+	"github.com/dzshzx/Zeta/helper/filelock"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -171,51 +169,31 @@ func lockedMarks(ctx context.Context, path string, edit func(map[string]string) 
 	if err := os.MkdirAll(fsutil.DirName(path), 0o777); err != nil {
 		return err
 	}
-	lock, err := os.OpenFile(path+".lock", os.O_RDWR|os.O_CREATE, 0o666)
-	if err != nil {
-		return err
-	}
-	defer lock.Close()
-	for {
+	return filelock.WithFileLockContext(ctx, path+".lock", func() error {
+		data, err := fsutil.ReadRegularFile(path)
+		if err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		marks := parseMarkLines(data)
+		if !edit(marks) {
+			return nil
+		}
+		var b strings.Builder
+		for _, id := range slices.Sorted(maps.Keys(marks)) {
+			b.WriteString(id)
+			if v := marks[id]; v != "" {
+				b.WriteString(" " + v)
+			}
+			b.WriteString("\n")
+		}
+		if bytes.Equal(data, []byte(b.String())) {
+			return nil
+		}
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-		if err == nil {
-			break
-		}
-		if !errors.Is(err, syscall.EWOULDBLOCK) {
-			return err
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(10 * time.Millisecond):
-		}
-	}
-	data, err := fsutil.ReadRegularFile(path)
-	if err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	marks := parseMarkLines(data)
-	if !edit(marks) {
-		return nil
-	}
-	var b strings.Builder
-	for _, id := range slices.Sorted(maps.Keys(marks)) {
-		b.WriteString(id)
-		if v := marks[id]; v != "" {
-			b.WriteString(" " + v)
-		}
-		b.WriteString("\n")
-	}
-	if bytes.Equal(data, []byte(b.String())) {
-		return nil
-	}
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	return fsutil.WriteFileAtomic(path, []byte(b.String()))
+		return fsutil.WriteFileAtomic(path, []byte(b.String()))
+	})
 }
 
 func ListedFiles(e *harness.Env) []string {

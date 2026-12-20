@@ -336,6 +336,7 @@ type timelineBuilder struct {
 	seq               int
 	turnID            string
 	pendingSubagent   map[string]subagentCallSpec
+	pendingPlan       map[string]string
 	own               ownLines
 	items             itemState
 	line              int
@@ -693,10 +694,21 @@ func (b *timelineBuilder) addCall(c pendingCall) {
 		}
 		b.pendingSubagent[c.id] = extractSpawnSpec(c.name, c.input)
 	}
+	if c.name == "update_plan" {
+		exp, _ := c.input["explanation"].(string)
+		if b.pendingPlan == nil {
+			b.pendingPlan = map[string]string{}
+		}
+		b.pendingPlan[c.id] = exp
+	}
 	b.addToolUse(c.ts, c.id, c.name, c.input)
 }
 
 func (b *timelineBuilder) addCallOutput(ts int64, callID string, content transcript.Content) {
+	if exp, ok := b.pendingPlan[callID]; ok {
+		delete(b.pendingPlan, callID)
+		content = applyPlanOutput(content, exp)
+	}
 	var res *transcript.ToolUseResult
 	if spec, ok := b.pendingSubagent[callID]; ok {
 		delete(b.pendingSubagent, callID)
@@ -941,12 +953,29 @@ func decodeContentText(raw json.RawMessage, preserveMarkdown bool) string {
 	return strings.Join(texts, "\n")
 }
 
+// applyPlanOutput 统一 update_plan 工具结果口径：
+// 磁盘记录的默认回执（空串或 "Plan updated"）与实时流一致，优先呈现 explanation，无说明时回落为 "plan updated"。
+func applyPlanOutput(content transcript.Content, explanation string) transcript.Content {
+	if len(content.Blocks) != 0 {
+		return content
+	}
+	trimmed := strings.TrimSpace(content.Text)
+	if trimmed == "" || strings.EqualFold(trimmed, "plan updated") {
+		content.Text = cmp.Or(explanation, "plan updated")
+	}
+	return content
+}
+
 func decodeToolInputFor(name string, rawArgs, rawInput json.RawMessage) map[string]any {
 	in := dropEncrypted(decodeRawToolInput(name, rawArgs, rawInput))
 	if name == "update_plan" && in["plan"] != nil {
 		var plan []codexitem.PlanStep
 		if json.Unmarshal(fsutil.MarshalRaw(in["plan"]), &plan) == nil {
-			return codexitem.PlanInput(plan)
+			out := codexitem.PlanInput(plan)
+			if exp, _ := in["explanation"].(string); strings.TrimSpace(exp) != "" {
+				out["explanation"] = strings.TrimSpace(exp)
+			}
+			return out
 		}
 	}
 	return in

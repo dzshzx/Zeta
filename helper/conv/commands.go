@@ -34,16 +34,18 @@ type CommandStore struct {
 	home      string
 	now       func() time.Time
 
-	mu      sync.Mutex
-	loaded  bool
-	loadErr error
-	byKey   map[string]*commandEntry
-	usage   usageCache
+	mu       sync.Mutex
+	loaded   bool
+	loadErr  error
+	byKey    map[string]*commandEntry
+	archived map[string]*commandEntry
+	usage    usageCache
 }
 
 type commandsFileV2 struct {
-	SchemaVersion int                      `json:"schema_version"`
-	Entries       map[string]*commandEntry `json:"entries"`
+	SchemaVersion   int                      `json:"schema_version"`
+	Entries         map[string]*commandEntry `json:"entries"`
+	ArchivedEntries map[string]*commandEntry `json:"archived_entries,omitempty"`
 }
 
 type commandEntry struct {
@@ -51,6 +53,7 @@ type commandEntry struct {
 	Cwd      string          `json:"cwd"`
 	Commands json.RawMessage `json:"commands"`
 	Seq      int64           `json:"seq"`
+	Archived bool            `json:"archived,omitempty"`
 }
 
 // NewCommandStore 用文件 path 存命令；第一次用时才读。
@@ -97,6 +100,7 @@ func (s *CommandStore) load() {
 	}
 	s.loaded = true
 	s.byKey = map[string]*commandEntry{}
+	s.archived = nil
 	if s.path == "" {
 		return
 	}
@@ -121,6 +125,9 @@ func (s *CommandStore) load() {
 		log.Print("commands.json rejected unsupported schema: ", s.loadErr)
 		return
 	}
+	if len(file.ArchivedEntries) > 0 {
+		s.archived = file.ArchivedEntries
+	}
 	for k, e := range file.Entries {
 		if e == nil {
 			continue
@@ -137,8 +144,13 @@ func (s *CommandStore) load() {
 			log.Print("commands.json skipped mismatched harness: ", s.loadErr)
 			continue
 		}
-		// 跳过已归档的非活跃历史工具条目（例如 migratev2 迁移后的 "claude" 归档），不报错也不参与活跃召回。
+		// 仅静默跳过显式标记归档的历史条目；活跃 entries 中的未知或已移除 harness 必须严格记录 loadErr。
+		if e.Archived {
+			continue
+		}
 		if _, err := harnessdef.Lookup(h); err != nil {
+			s.loadErr = fmt.Errorf("commands.json unregistered harness %q for key %q: %w", h, k, err)
+			log.Print("commands.json rejected unregistered harness: ", s.loadErr)
 			continue
 		}
 		if e.Cwd == "" {
@@ -229,8 +241,9 @@ func (s *CommandStore) save() error {
 		return nil
 	}
 	payload := commandsFileV2{
-		SchemaVersion: commandsSchemaVersion,
-		Entries:       s.byKey,
+		SchemaVersion:   commandsSchemaVersion,
+		Entries:         s.byKey,
+		ArchivedEntries: s.archived,
 	}
 	data, err := json.Marshal(payload)
 	if err != nil {

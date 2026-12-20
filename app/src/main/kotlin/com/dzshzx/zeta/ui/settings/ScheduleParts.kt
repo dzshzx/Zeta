@@ -1,19 +1,23 @@
 package com.dzshzx.zeta.ui.settings
 
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.PermissionId
+import com.dzshzx.zeta.core.hub.HubArchivedAutomations
+import com.dzshzx.zeta.core.migration.ArchivedAutomationView
 import com.dzshzx.zeta.core.schedule.RunOutcome
 import com.dzshzx.zeta.core.schedule.ScheduledTask
 import com.dzshzx.zeta.core.schedule.Schedules
@@ -22,24 +26,28 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
+import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.LocalPageLeaving
 import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ActionRow
+import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
+import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
-import com.dzshzx.zeta.ui.components.miuix.SwitchWithDividerPreference
 import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
 import com.dzshzx.zeta.ui.components.nullableJsonSaver
 import java.time.Instant
 import java.time.ZoneId
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Switch
-import top.yukonga.miuix.kmp.basic.VerticalDivider
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Serializable internal data class OpenTarget(val openId: Int, val id: String?)
 
@@ -65,37 +73,131 @@ internal data class RunParams(
 }
 
 @Composable
-internal fun ToggleableListRow(
-    title: String,
-    summary: String?,
-    checked: Boolean,
-    switchEnabled: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    onClick: () -> Unit,
-) {
-    if (switchEnabled) {
-        SwitchWithDividerPreference(
-            title = title,
-            summary = summary,
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            onClick = onClick,
-        )
-        return
+internal fun rememberHubArchivedAutomations(backend: String): HubArchivedAutomations {
+    val bridge = LocalHubBridge.current
+    var archived by remember(backend, bridge) { mutableStateOf(HubArchivedAutomations()) }
+    LaunchedEffect(backend, bridge) {
+        archived =
+            if (bridge == null) {
+                HubArchivedAutomations()
+            } else {
+                withContext(Dispatchers.IO) {
+                    runCatching { bridge.config.fetchArchivedAutomations() }
+                        .getOrDefault(HubArchivedAutomations())
+                }
+            }
     }
-    BasicComponent(
-        title = title,
-        summary = summary,
-        endActions = {
-            VerticalDivider(
-                Modifier.height(28.dp)
-                    .padding(horizontal = 12.dp)
-                    .align(Alignment.CenterVertically),
+    return archived
+}
+
+@Composable
+internal fun ArchivedAutomationsGroup(
+    title: String,
+    footer: String,
+    items: List<ArchivedAutomationView>,
+    onOpen: (ArchivedAutomationView) -> Unit,
+) {
+    if (items.isEmpty()) return
+    PreferenceGroup(title = title, footer = footer) {
+        items.forEach { item ->
+            val summary =
+                listOfNotNull(
+                        harnessBadge(item.harness),
+                        item.subtitle.takeIf { it.isNotBlank() },
+                        Strings.sidebarArchivedMark(),
+                        if (item.fromHub) Strings.settingsArchivedReadOnlyHub() else null,
+                    )
+                    .joinToString(Separator)
+            item(key = "archived-${item.id}") {
+                BasicComponent(
+                    title = item.name,
+                    summary = summary,
+                    onClick = { onOpen(item) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ArchivedAutomationDialogs(
+    selected: ArchivedAutomationView?,
+    onDismiss: () -> Unit,
+    onDelete: (ArchivedAutomationView) -> Unit,
+) {
+    var confirmingDelete by remember(selected?.id) { mutableStateOf<ArchivedAutomationView?>(null) }
+    val shown = selected
+    val summary = shown?.let { item ->
+        val toolTitle = Harnesses.parseOrNull(item.harness)?.let(Harnesses::title) ?: item.harness
+        listOfNotNull(
+                toolTitle.takeIf { it.isNotBlank() }?.let(Strings::settingsArchivedDetailHarness),
+                item.subtitle.takeIf { it.isNotBlank() },
+                if (item.fromHub) Strings.settingsArchivedReadOnlyHub() else null,
+                Strings.settingsArchivedDetailBadge(),
             )
-            Switch(checked = false, onCheckedChange = {}, enabled = false)
-        },
-        onClick = onClick,
-    )
+            .joinToString(Separator)
+    }
+    val detailContent: (@Composable () -> Unit)? =
+        shown
+            ?.prompt
+            ?.takeIf { it.isNotBlank() }
+            ?.let { prompt ->
+                {
+                    Column(
+                        modifier = Modifier.padding(top = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = Strings.settingsArchivedDetailPrompt(),
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                        Text(
+                            text = prompt,
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            }
+    if (shown != null && confirmingDelete == null) {
+        if (shown.deletable) {
+            ConfirmDialog(
+                show = true,
+                title = shown.name,
+                summary = summary,
+                cancelText = Strings.commonClose(),
+                confirmText = Strings.commonDelete(),
+                destructive = true,
+                onConfirm = { confirmingDelete = shown },
+                onDismissRequest = onDismiss,
+                content = detailContent,
+            )
+        } else {
+            NoticeDialog(
+                show = true,
+                title = shown.name,
+                summary = summary,
+                onDismissRequest = onDismiss,
+                content = detailContent,
+            )
+        }
+    }
+    confirmingDelete?.let { target ->
+        ConfirmDialog(
+            show = true,
+            title = Strings.settingsArchivedDeleteTitle(),
+            summary = Strings.settingsArchivedDeleteSummary(target.name),
+            confirmText = Strings.commonDelete(),
+            destructive = true,
+            onConfirm = {
+                confirmingDelete = null
+                onDismiss()
+                onDelete(target)
+            },
+            onDismissRequest = { confirmingDelete = null },
+        )
+    }
 }
 
 @Composable
@@ -155,7 +257,6 @@ internal fun taskSummary(task: ScheduledTask, now: Instant, zone: ZoneId): Strin
     val last = task.lastRun
     val state =
         when {
-            task.archived -> Strings.sidebarArchivedMark()
             last?.outcome == RunOutcome.Running -> Strings.settingsScheduleRunning()
             task.enabled && Schedules.nextTrigger(task.rule, now, zone) == null ->
                 Strings.settingsScheduleTimePassed()

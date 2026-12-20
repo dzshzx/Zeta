@@ -98,18 +98,76 @@ func TestCommandStoreV2RejectsLegacyAndSkipsArchivedHistoricalHarness(t *testing
 		}
 	})
 
-	t.Run("skips_archived_historical_claude_entries_without_error", func(t *testing.T) {
+	t.Run("skips_explicit_archived_entries_bucket_and_preserves_on_save", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "commands.json")
-		migrated := `{"schema_version":2,"entries":{"claude\u0000/work/old":{"harness":"claude","cwd":"/work/old","commands":[{"name":"old"}],"seq":1},"agy\u0000/work/a":{"harness":"agy","cwd":"/work/a","commands":[{"name":"plan"}],"seq":2}}}`
+		migrated := `{"schema_version":2,"entries":{"agy\u0000/work/a":{"harness":"agy","cwd":"/work/a","commands":[{"name":"plan"}],"seq":2}},"archived_entries":{"claude\u0000/work/old":{"harness":"claude","cwd":"/work/old","commands":[{"name":"old"}],"seq":1,"archived":true}}}`
 		if err := os.WriteFile(path, []byte(migrated), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		s := NewCommandStore(path)
 		if err := s.LoadErr(); err != nil {
-			t.Fatalf("archived historical claude entry must be skipped silently without LoadErr, got %v", err)
+			t.Fatalf("archived_entries bucket must be skipped silently without LoadErr, got %v", err)
 		}
 		if got := string(s.recallRawFor(sessionproto.HarnessAgy, "/work/a")); got != `[{"name":"plan"}]` {
 			t.Fatalf("active agy entry should still recall cleanly, got %s", got)
+		}
+		// 写入活跃条目后，archived_entries 桶必须被原样保留。
+		s.RememberFor(sessionproto.HarnessCodex, "/work/b", json.RawMessage(`[{"name":"review"}]`))
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var saved commandsFileV2
+		if err := json.Unmarshal(raw, &saved); err != nil {
+			t.Fatal(err)
+		}
+		if got := saved.ArchivedEntries["claude\x00/work/old"]; got == nil || got.Harness != "claude" || !got.Archived {
+			t.Fatalf("archived_entries lost after RememberFor: %+v", saved.ArchivedEntries)
+		}
+	})
+
+	t.Run("skips_explicit_archived_flag_in_entries", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "commands.json")
+		migrated := `{"schema_version":2,"entries":{"claude\u0000/work/old":{"harness":"claude","cwd":"/work/old","commands":[{"name":"old"}],"seq":1,"archived":true},"agy\u0000/work/a":{"harness":"agy","cwd":"/work/a","commands":[{"name":"plan"}],"seq":2}}}`
+		if err := os.WriteFile(path, []byte(migrated), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		s := NewCommandStore(path)
+		if err := s.LoadErr(); err != nil {
+			t.Fatalf("explicitly archived entry must be skipped silently without LoadErr, got %v", err)
+		}
+		if got := string(s.recallRawFor(sessionproto.HarnessAgy, "/work/a")); got != `[{"name":"plan"}]` {
+			t.Fatalf("active agy entry should still recall cleanly, got %s", got)
+		}
+	})
+
+	t.Run("rejects_unarchived_unknown_or_removed_harness_in_active_entries", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			body string
+		}{
+			{
+				name: "unarchived_claude",
+				body: `{"schema_version":2,"entries":{"claude\u0000/work/old":{"harness":"claude","cwd":"/work/old","commands":[{"name":"old"}],"seq":1},"agy\u0000/work/a":{"harness":"agy","cwd":"/work/a","commands":[{"name":"plan"}],"seq":2}}}`,
+			},
+			{
+				name: "typo_harness",
+				body: `{"schema_version":2,"entries":{"agyy\u0000/work/bad":{"harness":"agyy","cwd":"/work/bad","commands":[{"name":"oops"}],"seq":1},"agy\u0000/work/a":{"harness":"agy","cwd":"/work/a","commands":[{"name":"plan"}],"seq":2}}}`,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				path := filepath.Join(t.TempDir(), "commands.json")
+				if err := os.WriteFile(path, []byte(tc.body), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				s := NewCommandStore(path)
+				if s.LoadErr() == nil {
+					t.Fatalf("expected LoadErr for unarchived unknown harness in %s", tc.name)
+				}
+				if got := string(s.recallRawFor(sessionproto.HarnessAgy, "/work/a")); got != `[{"name":"plan"}]` {
+					t.Fatalf("valid active agy entry should still recall, got %s", got)
+				}
+			})
 		}
 	})
 }

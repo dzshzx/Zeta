@@ -10,3 +10,8 @@ var lockLoopErr = os.ErrInvalid
 func lockOSFile(string) (func(), error) {
 	return func() {}, nil
 }
+
+// tryLockOSFile 在非 Unix/Windows 平台为空操作。
+func tryLockOSFile(string) (func(), error) {
+	return func() {}, nil
+}

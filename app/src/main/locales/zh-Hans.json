@@ -12027,5 +12027,65 @@
   "fileActivityKindStat": "文件信息",
   "@fileActivityKindStat": {
     "description": "stat 文件工具 L2/L3 头部类别标签。"
+  },
+  "settingsScheduleArchivedTitle": "已归档定时任务 · {count}",
+  "@settingsScheduleArchivedTitle": {
+    "description": "定时任务页底部只读历史归档分组标题。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "settingsScheduleArchivedFooter": "这些是从旧版迁入的历史任务，已禁用且仅只读保留，无法编辑或启用。",
+  "@settingsScheduleArchivedFooter": {
+    "description": "定时任务页底部只读历史归档分组说明。"
+  },
+  "notifyArchivedTitle": "已归档通知规则 · {count}",
+  "@notifyArchivedTitle": {
+    "description": "通知触发页底部只读历史归档分组标题。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "notifyArchivedFooter": "这些是从旧版迁入的历史规则，已禁用且仅只读保留，无法编辑或启用。",
+  "@notifyArchivedFooter": {
+    "description": "通知触发页底部只读历史归档分组说明。"
+  },
+  "settingsArchivedReadOnlyHub": "来自中枢记录（只读）",
+  "@settingsArchivedReadOnlyHub": {
+    "description": "仅存在于中枢的历史归档自动化只读来源标记。"
+  },
+  "settingsArchivedDeleteTitle": "删除已归档项？",
+  "@settingsArchivedDeleteTitle": {
+    "description": "删除本地历史归档自动化项确认弹窗标题。"
+  },
+  "settingsArchivedDeleteSummary": "删除「{name}」后无法恢复。",
+  "@settingsArchivedDeleteSummary": {
+    "description": "删除本地历史归档自动化项确认弹窗摘要。",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsArchivedDetailHarness": "原工具：{harness}",
+  "@settingsArchivedDetailHarness": {
+    "description": "历史归档自动化只读详情弹窗中的原工具行。",
+    "placeholders": {
+      "harness": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsArchivedDetailPrompt": "原指令",
+  "@settingsArchivedDetailPrompt": {
+    "description": "历史归档自动化只读详情弹窗中的原指令标签。"
+  },
+  "settingsArchivedDetailBadge": "已归档（只读）",
+  "@settingsArchivedDetailBadge": {
+    "description": "历史归档自动化只读详情弹窗中的只读状态说明。"
   }
 }

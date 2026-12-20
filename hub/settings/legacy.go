@@ -29,9 +29,8 @@ const (
 	keyDefaultHarness   = "defaultHarness"
 	keyAssistantHarness = "assistantHarness"
 
-	// 全部中枢侧 v1 "claude" 与默认升级目标字面量严格隔离在本文件内。
-	legacyV1Tool  = "claude"
-	v2DefaultTool = "agy"
+	// 全部中枢侧 v1 "claude" 字面量严格隔离在本文件内；不再硬编码默认升级目标。
+	legacyV1Tool = "claude"
 )
 
 var (
@@ -362,7 +361,7 @@ func transformV1ToV2(raw map[string]json.RawMessage) ([]byte, error) {
 		delete(out, keyRemoteClaude)
 	}
 
-	// 2. 升级宿主机清单：缺失或为 "claude" 的默认 harness 升级至 v2（"agy"），保留 "agy"/"codex"。
+	// 2. 升级宿主机清单：缺失或为 "claude"（忽略大小写）的 defaultHarness 删键交运行时探测；保留显式 "agy"/"codex" 等。
 	if hostsRaw, ok := out[keyHosts]; ok {
 		upgraded, err := migrateRemoteHostsEntry(hostsRaw, legacyHostHarness)
 		if err != nil {
@@ -371,14 +370,22 @@ func transformV1ToV2(raw map[string]json.RawMessage) ([]byte, error) {
 		out[keyHosts] = upgraded
 	}
 
-	// 3. 升级顶层 defaultHarness / assistantHarness（若存在且为缺失或 "claude"，升级至 "agy"）。
+	// 3. 升级顶层 defaultHarness / assistantHarness：若为缺失/空或 "claude"（忽略大小写）则删键交运行时探测，保留显式 "agy"/"codex" 等。
 	for _, key := range []string{keyDefaultHarness, keyAssistantHarness} {
 		if hRaw, ok := out[key]; ok {
-			upgraded, err := migrateHarnessStringEntry(hRaw)
-			if err != nil {
+			var val string
+			if err := decodeTypedEntry(hRaw, typeString, &val); err != nil {
 				return nil, fmt.Errorf("迁移 %s 失败：%w", key, err)
 			}
-			out[key] = upgraded
+			if kept, ok := normalizeV2DefaultHarness(val); ok {
+				upgraded, err := encodeTypedEntry(typeString, kept)
+				if err != nil {
+					return nil, fmt.Errorf("迁移 %s 失败：%w", key, err)
+				}
+				out[key] = upgraded
+			} else {
+				delete(out, key)
+			}
 		}
 	}
 
@@ -413,20 +420,12 @@ func transformV1ToV2(raw map[string]json.RawMessage) ([]byte, error) {
 	return marshal(out)
 }
 
-func upgradeDefaultHarness(raw string) string {
+func normalizeV2DefaultHarness(raw string) (string, bool) {
 	norm := strings.ToLower(strings.TrimSpace(raw))
 	if norm == "" || norm == legacyV1Tool {
-		return v2DefaultTool
+		return "", false
 	}
-	return norm
-}
-
-func migrateHarnessStringEntry(raw json.RawMessage) (json.RawMessage, error) {
-	var val string
-	if err := decodeTypedEntry(raw, typeString, &val); err != nil {
-		return nil, err
-	}
-	return encodeTypedEntry(typeString, upgradeDefaultHarness(val))
+	return norm, true
 }
 
 func migrateRemoteHostsEntry(raw json.RawMessage, legacyHostHarness map[string]string) (json.RawMessage, error) {
@@ -462,11 +461,15 @@ func migrateRemoteHostsEntry(raw json.RawMessage, legacyHostHarness map[string]s
 		if strings.TrimSpace(currentHarness) == "" && hostID != "" {
 			currentHarness = legacyHostHarness[hostID]
 		}
-		hb, err := marshal(upgradeDefaultHarness(currentHarness))
-		if err != nil {
-			return nil, err
+		if kept, ok := normalizeV2DefaultHarness(currentHarness); ok {
+			hb, err := marshal(kept)
+			if err != nil {
+				return nil, err
+			}
+			obj["defaultHarness"] = json.RawMessage(hb)
+		} else {
+			delete(obj, "defaultHarness")
 		}
-		obj["defaultHarness"] = json.RawMessage(hb)
 		upgraded = append(upgraded, obj)
 	}
 	encoded, err := marshal(upgraded)
@@ -482,7 +485,8 @@ func migrateAutomationListEntry(raw json.RawMessage) (json.RawMessage, error) {
 		return nil, err
 	}
 	if strings.TrimSpace(text) == "" {
-		return encodeTypedEntry(typeString, text)
+		// 纯空白字符串视作空列表（与 Android 端一致，不报 corrupt，规整为空数组）。
+		return encodeTypedEntry(typeString, "[]")
 	}
 	var items []json.RawMessage
 	if err := unmarshalStrict([]byte(text), &items); err != nil {

@@ -358,7 +358,7 @@ internal object ZetaPrefsMigration {
 
     private fun migrateJsonArrayTextStrict(key: String, raw: String): String {
         if (raw.isBlank()) {
-            throw MigrationException("$key is blank")
+            return "[]"
         }
         val parsed =
             try {

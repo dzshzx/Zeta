@@ -252,3 +252,102 @@ func TestPlanUpdatedYieldsOnEmptyTodoWriteAndDoesNotResurrectOnEarlier(t *testin
 		t.Fatalf("epochGen 已变后 applyEarlier 不得复活失效 livePlan：got=%v", got)
 	}
 }
+
+func TestCodexPlanUpdateAndStepConsistentAcrossReload(t *testing.T) {
+	h := newHarness(t)
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "codex"})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "执行计划"})
+	c, l := h.conv(1, "a"), h.link(0)
+
+	const planInput = `{"explanation":"先调研再修改","steps":[{"title":"查","status":"completed"},{"title":"改","status":"in_progress"}]}`
+	h.feed(c, l,
+		initLineFor(bridgeproto.HarnessCodex, "codex-plan-s1"),
+		busOut(bridgeproto.HarnessCodex, bridgeproto.PlanUpdateBody{
+			Explanation: "先调研再修改",
+			Entries: []bridgeproto.PlanEntry{
+				{Content: "查", Status: bridgeproto.PlanCompleted},
+				{Content: "改", Status: bridgeproto.PlanInProgress},
+			},
+		}),
+		busOut(bridgeproto.HarnessCodex, bridgeproto.ToolCallBody{
+			ToolCallID: "codex-plan-1",
+			Name:       "update_plan",
+			Status:     bridgeproto.ToolInProgress,
+			RawInput:   json.RawMessage(planInput),
+		}),
+		busOut(bridgeproto.HarnessCodex, bridgeproto.ToolResultBody{
+			ToolCallID: "codex-plan-1",
+			Name:       "update_plan",
+			Status:     bridgeproto.ToolCompleted,
+			Text:       "先调研再修改",
+		}),
+	)
+
+	wantTodos := []string{"step-0 completed 查/查", "step-1 in_progress 改/改"}
+	if got := h.todos(1); !reflect.DeepEqual(got, wantTodos) {
+		t.Fatalf("实时 Codex todos 不对：got=%v want=%v", got, wantTodos)
+	}
+
+	var liveResult string
+	var liveInput map[string]any
+	for _, raw := range h.client(1).items {
+		it, _ := raw.(map[string]any)
+		if it["kind"] != "work" {
+			continue
+		}
+		steps, _ := it["steps"].([]any)
+		for _, sr := range steps {
+			s, _ := sr.(map[string]any)
+			if s["name"] == "update_plan" {
+				liveResult, _ = s["result"].(string)
+				liveInput, _ = s["input"].(map[string]any)
+			}
+		}
+	}
+	if liveResult != "先调研再修改" || liveInput["explanation"] != "先调研再修改" {
+		t.Fatalf("实时 update_plan 缺少 explanation：input=%v result=%q", liveInput, liveResult)
+	}
+
+	// 重载历史（含与实时一致的 update_plan tool_use + tool_result）
+	_, err := c.Call(func() (any, error) {
+		c.reloadHistory(&freshRecord{
+			file: "/tmp/codex-plan-s1.jsonl",
+			res: HistoryResult{
+				Events: []HistoryEvent{
+					histUser("u1", "执行计划"),
+					histToolUse("m1", "c1", "update_plan", planInput),
+					histToolResult("c1", "先调研再修改", false, ""),
+				},
+			},
+		})
+		return nil, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.settle(c)
+
+	if got := h.todos(1); !reflect.DeepEqual(got, wantTodos) {
+		t.Fatalf("重载后 Codex todos 与实时不一致：got=%v want=%v", got, wantTodos)
+	}
+	var reloadResult string
+	var reloadInput map[string]any
+	for _, raw := range h.client(1).items {
+		it, _ := raw.(map[string]any)
+		if it["kind"] != "work" {
+			continue
+		}
+		steps, _ := it["steps"].([]any)
+		for _, sr := range steps {
+			s, _ := sr.(map[string]any)
+			if s["name"] == "update_plan" {
+				reloadResult, _ = s["result"].(string)
+				reloadInput, _ = s["input"].(map[string]any)
+			}
+		}
+	}
+	if reloadResult != liveResult || !reflect.DeepEqual(reloadInput, liveInput) {
+		t.Fatalf("重载后 update_plan 与实时不一致：\nlive:   input=%v result=%q\nreload: input=%v result=%q",
+			liveInput, liveResult, reloadInput, reloadResult)
+	}
+}

@@ -1,7 +1,9 @@
 package filelock
 
 import (
+	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,11 +13,25 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
-const fileLockChildEnv = "ZETA_FILELOCK_TEST_CHILD"
+const (
+	fileLockChildEnv     = "ZETA_FILELOCK_TEST_CHILD"
+	fileLockHoldChildEnv = "ZETA_FILELOCK_TEST_HOLD"
+)
 
 func TestMain(m *testing.M) {
+	if lockPath := os.Getenv(fileLockHoldChildEnv); lockPath != "" {
+		unlock, err := LockFile(lockPath)
+		if err != nil {
+			os.Exit(3)
+		}
+		_, _ = os.Stdout.WriteString("locked\n")
+		_, _ = io.ReadAll(os.Stdin)
+		unlock()
+		os.Exit(0)
+	}
 	if lockPath := os.Getenv(fileLockChildEnv); lockPath != "" {
 		targetPath := os.Getenv("ZETA_FILELOCK_TEST_TARGET")
 		iters, _ := strconv.Atoi(os.Getenv("ZETA_FILELOCK_TEST_ITERS"))
@@ -197,5 +213,131 @@ func TestWithFileLockSerializesAcrossProcesses(t *testing.T) {
 	}
 	if got != procs*iters {
 		t.Fatalf("跨进程累加结果 = %d, want %d", got, procs*iters)
+	}
+}
+
+func TestTryLockInProcessAndCleanup(t *testing.T) {
+	if _, err := TryLock(""); !errors.Is(err, os.ErrInvalid) {
+		t.Fatalf("TryLock(\"\") err = %v, want os.ErrInvalid", err)
+	}
+
+	dir := t.TempDir()
+	lockPath := filepath.Join(dir, "try.lock")
+	unlock, err := TryLock(lockPath)
+	if err != nil {
+		t.Fatalf("TryLock first: %v", err)
+	}
+	if _, err := TryLock(lockPath); !errors.Is(err, ErrBusy) {
+		t.Fatalf("TryLock while held err = %v, want ErrBusy", err)
+	}
+	unlock()
+
+	key, err := ResolveWritePath(lockPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fileLocks.mu.Lock()
+	_, leftover := fileLocks.m[key]
+	fileLocks.mu.Unlock()
+	if leftover {
+		t.Fatalf("TryLock 释放后仍残留条目：%q", key)
+	}
+
+	unlock2, err := TryLock(lockPath)
+	if err != nil {
+		t.Fatalf("TryLock after unlock: %v", err)
+	}
+	unlock2()
+}
+
+func TestTryLockAcrossProcesses(t *testing.T) {
+	dir := t.TempDir()
+	lockPath := filepath.Join(dir, "cross.lock")
+
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(exe, "-test.run=^$")
+	cmd.Env = append(os.Environ(), fileLockHoldChildEnv+"="+lockPath)
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, len("locked\n"))
+	if _, err := io.ReadFull(stdout, buf); err != nil {
+		_ = stdin.Close()
+		_ = cmd.Wait()
+		t.Fatalf("read child ready: %v", err)
+	}
+
+	if _, err := TryLock(lockPath); !errors.Is(err, ErrBusy) {
+		_ = stdin.Close()
+		_ = cmd.Wait()
+		t.Fatalf("TryLock while child holds lock err = %v, want ErrBusy", err)
+	}
+
+	if err := stdin.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatalf("child failed: %v", err)
+	}
+
+	unlock, err := TryLock(lockPath)
+	if err != nil {
+		t.Fatalf("TryLock after child exit: %v", err)
+	}
+	unlock()
+}
+
+func TestWithFileLockContextAndTimeout(t *testing.T) {
+	dir := t.TempDir()
+	lockPath := filepath.Join(dir, "ctx.lock")
+
+	unlock, err := TryLock(lockPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		time.Sleep(25 * time.Millisecond)
+		cancel()
+	}()
+	if err := WithFileLockContext(ctx, lockPath, func() error {
+		t.Error("ctx 取消后不应进入临界区")
+		return nil
+	}); !errors.Is(err, context.Canceled) {
+		unlock()
+		t.Fatalf("WithFileLockContext err = %v, want context.Canceled", err)
+	}
+
+	if err := WithFileLockTimeout(lockPath, 30*time.Millisecond, func() error {
+		t.Error("超时后不应进入临界区")
+		return nil
+	}); !errors.Is(err, context.DeadlineExceeded) {
+		unlock()
+		t.Fatalf("WithFileLockTimeout err = %v, want context.DeadlineExceeded", err)
+	}
+
+	unlock()
+
+	ran := false
+	if err := WithFileLockTimeout(lockPath, time.Second, func() error {
+		ran = true
+		return nil
+	}); err != nil {
+		t.Fatalf("WithFileLockTimeout after unlock: %v", err)
+	}
+	if !ran {
+		t.Fatal("解锁后 WithFileLockTimeout 未执行回调")
 	}
 }

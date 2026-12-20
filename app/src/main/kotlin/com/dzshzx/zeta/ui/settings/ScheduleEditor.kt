@@ -94,8 +94,6 @@ internal fun TaskEditor(
     val closing = remember { CloseOnce() }
     val original =
         heldWhileLeaving(taskId?.let { id -> ScheduleStore.observed.firstOrNull { it.id == id } })
-    val isArchived = original?.archived == true
-    val editable = !isArchived
     val form = rememberSaveable(saver = TaskFormSaver) { TaskForm(original, defaultHarness) }
     var dialog by remember { mutableStateOf<EditorDialog?>(null) }
     var runMessage by remember { mutableStateOf<String?>(null) }
@@ -104,13 +102,12 @@ internal fun TaskEditor(
     val rule = form.rule()
     val edited = Schedules.edit(original, form.draft(rule), enabled = null, now, zone)
     val problem = edited.problem
-    val visibleProblem =
-        if (isArchived) null else problem?.takeIf { form.started() || original != null }
+    val visibleProblem = problem?.takeIf { form.started() || original != null }
     val footer =
-        if (isArchived || visibleProblem != null) null
+        if (visibleProblem != null) null
         else timeFooter(null, Schedules.nextTrigger(rule, now, zone), now, zone)
     fun save() {
-        if (isArchived || problem != null) return
+        if (problem != null) return
         closing.run {
             saveTask(app, backend, original, edited.draft, now)
             onBack()
@@ -120,8 +117,8 @@ internal fun TaskEditor(
     EditorPage(
         title =
             if (original == null) Strings.settingsScheduleNew() else Strings.settingsScheduleEdit(),
-        dirty = editable && form.dirty,
-        canSave = editable && problem == null && !closing.done,
+        dirty = form.dirty,
+        canSave = problem == null && !closing.done,
         onSave = ::save,
         onBack = onBack,
         dialogs = {
@@ -141,18 +138,14 @@ internal fun TaskEditor(
             )
         },
     ) {
-        item(key = "name") { NameField(form, editable) }
-        item(key = "prompt") { PromptField(form, editable) }
-        item(key = "time") { TimeGroup(form, footer, editable) { dialog = it } }
+        item(key = "name") { NameField(form) }
+        item(key = "prompt") { PromptField(form) }
+        item(key = "time") { TimeGroup(form, footer) { dialog = it } }
         visibleProblem?.let { text ->
             item(key = "problem") { ListNotice(text, StatusTone.Error) }
         }
-        item(key = "run") {
-            RunGroup(backend, form, editable) { dialog = EditorDialog.Cwd }
-        }
-        item(key = "alert") {
-            OnlyOnChangeGroup(form.onlyOnChange, enabled = editable) { form.onlyOnChange = it }
-        }
+        item(key = "run") { RunGroup(backend, form) { dialog = EditorDialog.Cwd } }
+        item(key = "alert") { OnlyOnChangeGroup(form.onlyOnChange) { form.onlyOnChange = it } }
         if (original != null) {
             item(key = "record") {
                 RecordGroup(original, now, zone, runMessage, onOpenConversation) {
@@ -194,27 +187,24 @@ private fun deleteTask(app: Application, task: ScheduledTask) {
 }
 
 @Composable
-private fun NameField(form: TaskForm, enabled: Boolean) {
+private fun NameField(form: TaskForm) {
     FieldGroup(title = Strings.settingsScheduleName()) {
         TextField(
             value = form.name,
             onValueChange = { form.name = it.clipChars(Schedules.MAX_NAME) },
             label = Strings.settingsScheduleNameHint(),
-            enabled = enabled,
-            showClearButton = enabled,
             singleLine = true,
         )
     }
 }
 
 @Composable
-private fun PromptField(form: TaskForm, enabled: Boolean) {
+private fun PromptField(form: TaskForm) {
     FieldGroup(title = Strings.settingsSchedulePrompt()) {
         TextField(
             value = form.prompt,
             onValueChange = { form.prompt = it },
             label = Strings.settingsSchedulePromptHint(),
-            enabled = enabled,
             maxLines = PromptMaxLines,
         )
     }
@@ -224,7 +214,6 @@ private fun PromptField(form: TaskForm, enabled: Boolean) {
 private fun TimeGroup(
     form: TaskForm,
     footer: String?,
-    enabled: Boolean,
     onDialog: (EditorDialog) -> Unit,
 ) {
     val today = WallClock.today()
@@ -236,7 +225,6 @@ private fun TimeGroup(
                 selectedIndex = kind.ordinal,
                 onSelect = { form.kind = RuleKind.entries[it] },
                 modifier = Modifier.fillMaxWidth().padding(CardRowPadding),
-                enabled = enabled,
             )
         }
         when (kind) {
@@ -245,21 +233,16 @@ private fun TimeGroup(
                     ArrowPreference(
                         title = Strings.settingsScheduleDate(),
                         endActions = { PreferenceValue(scheduleDateText(form.date, today)) },
-                        enabled = enabled,
                         onClick = { onDialog(EditorDialog.Date) },
                     )
                 }
             RuleKind.Daily -> Unit
-            RuleKind.Weekly ->
-                item(key = "days") {
-                    DayPills({ form.days }, enabled = enabled) { form.days = it }
-                }
+            RuleKind.Weekly -> item(key = "days") { DayPills({ form.days }) { form.days = it } }
             RuleKind.Interval -> {
                 item(key = "every") {
                     ArrowPreference(
                         title = Strings.settingsScheduleEvery(),
                         endActions = { PreferenceValue(Strings.settingsScheduleHours(form.hours)) },
-                        enabled = enabled,
                         onClick = { onDialog(EditorDialog.Hours) },
                     )
                 }
@@ -267,7 +250,6 @@ private fun TimeGroup(
                     ArrowPreference(
                         title = Strings.settingsScheduleStartDate(),
                         endActions = { PreferenceValue(scheduleDateText(form.date, today)) },
-                        enabled = enabled,
                         onClick = { onDialog(EditorDialog.Date) },
                     )
                 }
@@ -279,7 +261,6 @@ private fun TimeGroup(
                     if (kind == RuleKind.Interval) Strings.settingsScheduleStartTime()
                     else Strings.settingsScheduleTime(),
                 endActions = { PreferenceValue(Schedules.clock(form.time)) },
-                enabled = enabled,
                 onClick = { onDialog(EditorDialog.Time) },
             )
         }
@@ -318,7 +299,6 @@ internal fun DayPills(
 private fun RunGroup(
     backend: String,
     form: TaskForm,
-    enabled: Boolean,
     onPickCwd: () -> Unit,
 ) {
     UnattendedRunGroup(
@@ -327,7 +307,6 @@ private fun RunGroup(
         footer = Strings.settingsScheduleRunFooter(),
         onChange = form::applyRunParams,
         onPickCwd = onPickCwd,
-        enabled = enabled,
     ) {
         item(key = "session") {
             SwitchPreference(
@@ -336,7 +315,6 @@ private fun RunGroup(
                     if (form.newSession) Strings.settingsScheduleNewSessionOn()
                     else Strings.settingsScheduleNewSessionOff(),
                 checked = form.newSession,
-                enabled = enabled,
                 onCheckedChange = { form.newSession = it },
             )
         }
@@ -375,7 +353,7 @@ private fun RecordGroup(
                 titleColor =
                     BasicComponentDefaults.titleColor(color = MiuixTheme.colorScheme.primary),
                 summary = runNowSummary(running, task.onlyOnChange, runMessage),
-                enabled = !running && !task.archived,
+                enabled = !running,
                 onClick = onRunNow,
             )
         }
@@ -460,21 +438,9 @@ private data class TaskFormSnapshot(
     companion object {
         fun initialOf(original: ScheduledTask?, defaultHarness: String): TaskFormSnapshot {
             val rule = original?.rule
-            val rawHarness = original?.harness ?: defaultHarness
-            val resolvedHarness =
-                if (original?.archived == true) {
-                    Harnesses.parseOrNull(rawHarness)
-                        ?: rawHarness.trim().ifEmpty { Harnesses.DEFAULT }
-                } else {
-                    Harnesses.resolveOrDefault(rawHarness)
-                }
+            val resolvedHarness = Harnesses.resolveOrDefault(original?.harness ?: defaultHarness)
             val defaultMode =
-                if (Harnesses.parseOrNull(resolvedHarness) != null) {
-                    Harnesses.normalizePermission(resolvedHarness, Schedules.DEFAULT_MODE, false)
-                        .first
-                } else {
-                    Schedules.DEFAULT_MODE
-                }
+                Harnesses.normalizePermission(resolvedHarness, Schedules.DEFAULT_MODE, false).first
             return TaskFormSnapshot(
                 name = original?.name.orEmpty(),
                 prompt = original?.prompt.orEmpty(),

@@ -10,6 +10,9 @@ import com.dzshzx.zeta.core.clipChars
 import com.dzshzx.zeta.core.hostBackend
 import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.long
+import com.dzshzx.zeta.core.migration.ArchivedNotifyRule
+import com.dzshzx.zeta.core.migration.isArchivedJson
+import com.dzshzx.zeta.core.migration.normalizeArchivedJson
 import com.dzshzx.zeta.core.obj
 import com.dzshzx.zeta.core.schedule.Schedules
 import com.dzshzx.zeta.core.schedule.TaskRun
@@ -97,8 +100,6 @@ data class NotifyRule(
     val harness: String = Harnesses.DEFAULT,
     /** 仅 Antigravity：运行时自动批准全部工具调用（不改设备设置）；非 Antigravity 恒为 false。 */
     val allowAll: Boolean = false,
-    /** v1 遗留工具迁移归档标记：为 true 时强制禁触，仅保留历史记录。 */
-    val archived: Boolean = false,
 )
 
 /** 新建、编辑时用户填的那些。 */
@@ -185,7 +186,7 @@ object NotifyRules {
 
     /** 这条通知该不该让 [rule] 触发（还没看冷却和上限）。 */
     fun matches(rule: NotifyRule, n: PostedNotification, zone: ZoneId): Boolean {
-        if (!rule.enabled || rule.archived || n.packageName != rule.packageName) return false
+        if (!rule.enabled || n.packageName != rule.packageName) return false
         if (AppVariant.isZetaPackage(n.packageName)) return false
         if (n.ongoing || n.groupSummary || (n.title.isBlank() && n.text.isBlank())) return false
         if (rule.keywords.isNotEmpty()) {
@@ -402,6 +403,18 @@ object NotifyRules {
     }
         .toString()
 
+    fun encodeWithArchived(
+        rules: List<NotifyRule>,
+        archived: List<ArchivedNotifyRule>,
+    ): String = buildJsonArray {
+        for (rule in rules) add(encodeRule(rule))
+        for (item in archived) add(encodeArchivedRule(item))
+    }
+        .toString()
+
+    internal fun encodeArchivedRule(item: ArchivedNotifyRule): JsonObject =
+        normalizeArchivedJson(JsonObject(item.raw + ("id" to JsonPrimitive(item.id))))
+
     internal fun encodeRule(rule: NotifyRule): JsonObject = buildJsonObject {
         put("id", rule.id)
         put("name", rule.name)
@@ -419,7 +432,6 @@ object NotifyRules {
         put("enabled", rule.enabled)
         if (rule.backend.isNotEmpty()) put("backend", rule.backend)
         put("harness", rule.harness)
-        if (rule.archived) put("archived", true)
         rule.cwd?.let { put("cwd", it) }
         rule.model?.let { put("model", it) }
         put("permissionMode", rule.permissionMode)
@@ -436,21 +448,68 @@ object NotifyRules {
         if (rule.firedCount > 0) put("firedCount", rule.firedCount)
     }
 
-    /** 容错：整段不是 JSON 数组时当成没有规则；一条缺了必要的字段就跳过它，其余字段缺了或越界取默认值。 */
-    fun decode(text: String?): List<NotifyRule> {
-        if (text.isNullOrBlank()) return emptyList()
+    /** 容错：整段不是 JSON 数组时当成没有规则；自动排除 `"archived": true` 历史只读项，活跃规则保证 `harness` 合法。 */
+    fun decode(text: String?): List<NotifyRule> = decodePartitioned(text).first
+
+    /** 容错提取历史只读归档通知规则（`"archived": true`），不进入活跃触发匹配列表。 */
+    fun decodeArchivedRules(text: String?): List<ArchivedNotifyRule> =
+        decodePartitioned(text).second
+
+    /** 一次解析并将活跃通知规则与历史归档规则彻底分流。 */
+    internal fun decodePartitioned(
+        text: String?,
+    ): Pair<List<NotifyRule>, List<ArchivedNotifyRule>> {
+        if (text.isNullOrBlank()) return emptyList<NotifyRule>() to emptyList()
         val array =
             runCatching { json.parseToJsonElement(text) as? JsonArray }.getOrNull()
-                ?: return emptyList()
-        val seen = HashSet<String>()
-        return array
-            .mapNotNull { element -> runCatching { decodeRule(element) }.getOrNull() }
-            .filter { seen.add(it.id) }
+                ?: return emptyList<NotifyRule>() to emptyList()
+        val active = ArrayList<NotifyRule>()
+        val archived = ArrayList<ArchivedNotifyRule>()
+        val seenActive = HashSet<String>()
+        val seenArchived = HashSet<String>()
+        for (element in array) {
+            if (isArchivedJson(element)) {
+                val item = runCatching { decodeArchivedRule(element) }.getOrNull() ?: continue
+                if (seenArchived.add(item.id)) archived += item
+            } else {
+                val rule = runCatching { decodeRule(element) }.getOrNull() ?: continue
+                if (seenActive.add(rule.id)) active += rule
+            }
+        }
+        return active to archived
     }
 
-    /** 一条规则；缺了必要的字段时为 null，格式不对可能抛异常（[decode] 兜着）。 */
+    /** 单条历史归档通知规则；未标记 `archived=true` 或缺失关键字段时返回 null。 */
+    internal fun decodeArchivedRule(element: JsonElement): ArchivedNotifyRule? {
+        val o = element as? JsonObject ?: return null
+        if (!isArchivedJson(o)) return null
+        val id = o.str("id")?.takeIf { it.isNotBlank() } ?: return null
+        val prompt = o.str("prompt")?.takeIf { it.isNotBlank() } ?: return null
+        val backend = o.hostBackend() ?: return null
+        val harness = o.str("harness")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val pkg = o.str("package")?.takeIf { PackagePattern.matches(it) }.orEmpty()
+        val name =
+            o.str("name")?.takeIf { it.isNotBlank() }
+                ?: prompt.lineSequence().first().take(MAX_NAME)
+        val appLabel = o.str("appLabel")?.takeIf { it.isNotBlank() } ?: pkg
+        val permissionMode = o.str("permissionMode")?.takeIf { it.isNotBlank() } ?: DEFAULT_MODE
+        return ArchivedNotifyRule(
+            id = id,
+            name = name,
+            prompt = prompt,
+            backend = backend,
+            harness = harness,
+            packageName = pkg,
+            appLabel = appLabel,
+            permissionMode = permissionMode,
+            raw = normalizeArchivedJson(o),
+        )
+    }
+
+    /** 一条活跃规则；归档项、缺了必要的字段或工具不合法时为 null，格式不对可能抛异常（[decodePartitioned] 兜着）。 */
     internal fun decodeRule(element: JsonElement): NotifyRule? {
         val o = element as? JsonObject ?: return null
+        if (isArchivedJson(o)) return null
         val id = o.str("id")?.takeIf { it.isNotBlank() } ?: return null
         val pkg = o.str("package")?.takeIf { PackagePattern.matches(it) } ?: return null
         val prompt = o.str("prompt")?.takeIf { it.isNotBlank() } ?: return null
@@ -461,22 +520,11 @@ object NotifyRules {
                 val end = Schedules.parseTime(w.str("end"))
                 if (start != null && end != null && start != end) TimeWindow(start, end) else null
             }
-        val archived = o.bool("archived") == true
         val rawHarness = o.str("harness")?.trim().orEmpty()
-        val parsedHarness = Harnesses.parseOrNull(rawHarness)
-        val harness =
-            when {
-                parsedHarness != null -> parsedHarness
-                archived && rawHarness.isNotEmpty() -> rawHarness
-                else -> return null
-            }
+        val harness = Harnesses.parseOrNull(rawHarness) ?: return null
         val rawMode = o.str("permissionMode")?.takeIf { it.isNotBlank() } ?: DEFAULT_MODE
         val (permissionMode, allowAll) =
-            if (parsedHarness == null) {
-                rawMode to false
-            } else {
-                Harnesses.normalizePermission(harness, rawMode, o.bool("allowAll") == true)
-            }
+            Harnesses.normalizePermission(harness, rawMode, o.bool("allowAll") == true)
         return NotifyRule(
             id = id,
             name =
@@ -493,12 +541,11 @@ object NotifyRules {
                     .distinct(),
             window = window,
             prompt = prompt,
-            enabled = if (archived) false else (o.bool("enabled") ?: true),
+            enabled = o.bool("enabled") ?: true,
             cwd = o.str("cwd")?.takeIf { it.isNotBlank() },
             model = o.str("model")?.takeIf { it.isNotBlank() },
             backend = backend,
             harness = harness,
-            archived = archived,
             permissionMode = permissionMode,
             allowAll = allowAll,
             cooldownMinutes =

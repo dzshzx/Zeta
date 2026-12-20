@@ -103,7 +103,7 @@ class ScheduleRunner(
     /** 闹钟到点（排的是 [plannedAt]，[now] 是送达的时刻）。先排好下一次，再跑这一次。 */
     fun fire(id: String, plannedAt: Long, now: Long = nowMs()) {
         val task = ScheduleStore.find(app, id)
-        if (task == null || !task.enabled || task.archived) {
+        if (task == null || !task.enabled) {
             ScheduleAlarms.cancel(app, id)
             return
         }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"sync"
 )
 
 // Body 由每一种强类型帧体实现，用于将 Header.Kind 与具体 Go 结构一一绑定。
@@ -575,11 +576,38 @@ func (RateLimitBody) DefaultDirection() Direction { return DirOut }
 // 帧构造、校验、编码与解码
 // ============================================================================
 
-// NewFrame 使用给定帧头与强类型帧体构造 Frame，自动填充 bus_protocol=2、kind、默认方向以及
-// 供 host.Tracker 直接读取的帧头摘要字段。
-func NewFrame(hdr Header, body Body) (Frame, error) {
+const (
+	defaultFrameBufSize   = 512
+	maxPooledFrameBufSize = 64 << 10
+)
+
+var (
+	newlineByte = []byte("\n")
+
+	frameBufPool = sync.Pool{
+		New: func() any {
+			return bytes.NewBuffer(make([]byte, 0, defaultFrameBufSize))
+		},
+	}
+)
+
+func getFrameBuf() *bytes.Buffer {
+	buf := frameBufPool.Get().(*bytes.Buffer)
+	buf.Reset()
+	return buf
+}
+
+func putFrameBuf(buf *bytes.Buffer) {
+	if buf.Cap() > maxPooledFrameBufSize {
+		return
+	}
+	buf.Reset()
+	frameBufPool.Put(buf)
+}
+
+func prepareHeader(hdr Header, body Body) (Header, error) {
 	if body == nil {
-		return Frame{}, ErrNilBody
+		return Header{}, ErrNilBody
 	}
 	if hdr.BusProtocol == 0 {
 		hdr.BusProtocol = ProtocolVersion
@@ -587,30 +615,92 @@ func NewFrame(hdr Header, body Body) (Frame, error) {
 	if hdr.Kind == "" {
 		hdr.Kind = body.FrameKind()
 	} else if hdr.Kind != body.FrameKind() {
-		return Frame{}, fmt.Errorf("%w: header=%q body=%q", ErrKindMismatch, hdr.Kind, body.FrameKind())
+		return Header{}, fmt.Errorf("%w: header=%q body=%q", ErrKindMismatch, hdr.Kind, body.FrameKind())
 	}
 	if hdr.Direction == "" {
 		hdr.Direction = body.DefaultDirection()
 	}
 	if err := hdr.Validate(); err != nil {
-		return Frame{}, err
+		return Header{}, err
 	}
 	syncHeaderFromBody(&hdr, body)
-
-	payload, err := json.Marshal(body)
-	if err != nil {
-		return Frame{}, fmt.Errorf("%w: %v", ErrInvalidPayload, err)
-	}
-	return Frame{Header: hdr, Payload: payload}, nil
+	return hdr, nil
 }
 
-// EncodeFrame 构造并序列化单行紧凑 NDJSON 字节（不含末尾换行）。
+func cloneRaw(raw []byte) json.RawMessage {
+	if len(raw) == 0 {
+		return nil
+	}
+	return bytes.Clone(raw)
+}
+
+// borrowedRaw 在 Decode 期间零拷贝借用输入行字节，避免为已知帧或失败帧预先复制整段 payload。
+// 返回给调用方的 Frame.Payload 与 UnknownBody.Raw 仍会按需克隆一次，确保与输入缓冲解耦。
+type borrowedRaw []byte
+
+func (r *borrowedRaw) UnmarshalJSON(data []byte) error {
+	if r == nil {
+		return fmt.Errorf("%w: nil raw target", ErrInvalidJSON)
+	}
+	*r = data
+	return nil
+}
+
+type decodeEnvelope struct {
+	Header
+	Payload borrowedRaw `json:"payload,omitempty"`
+}
+
+// NewFrame 使用给定帧头与强类型帧体构造 Frame，自动填充 bus_protocol=2、kind、默认方向以及
+// 供 host.Tracker 直接读取的帧头摘要字段。
+func NewFrame(hdr Header, body Body) (Frame, error) {
+	hdr, err := prepareHeader(hdr, body)
+	if err != nil {
+		return Frame{}, err
+	}
+	buf := getFrameBuf()
+	defer putFrameBuf(buf)
+
+	enc := json.NewEncoder(buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(body); err != nil {
+		return Frame{}, fmt.Errorf("%w: %v", ErrInvalidPayload, err)
+	}
+	payload := bytes.TrimSuffix(buf.Bytes(), newlineByte)
+	return Frame{Header: hdr, Payload: cloneRaw(payload)}, nil
+}
+
+// EncodeFrame 单遍构造并序列化单行紧凑 NDJSON 字节（不转义 HTML 字符，不含末尾换行）。
+// 通过 sync.Pool 复用临时缓冲，避免先 json.Marshal(body) 再经 json.Encoder 二次扫描 Payload。
 func EncodeFrame(hdr Header, body Body) ([]byte, error) {
-	f, err := NewFrame(hdr, body)
+	hdr, err := prepareHeader(hdr, body)
 	if err != nil {
 		return nil, err
 	}
-	return MarshalFrame(f)
+	buf := getFrameBuf()
+	defer putFrameBuf(buf)
+
+	enc := json.NewEncoder(buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(hdr); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidJSON, err)
+	}
+	b := buf.Bytes()
+	if len(b) < 2 || b[len(b)-1] != '\n' || b[len(b)-2] != '}' {
+		return nil, fmt.Errorf("%w: unexpected encoded header", ErrInvalidJSON)
+	}
+	buf.Truncate(len(b) - 2)
+	buf.WriteString(`,"payload":`)
+	payloadStart := buf.Len()
+	if err := enc.Encode(body); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidPayload, err)
+	}
+	b = buf.Bytes()
+	if len(b) > payloadStart && b[len(b)-1] == '\n' {
+		buf.Truncate(len(b) - 1)
+	}
+	buf.WriteByte('}')
+	return bytes.Clone(buf.Bytes()), nil
 }
 
 // MarshalFrame 校验帧头并将 Frame 编码为紧凑单行 JSON（不转义 HTML 字符，不含末尾换行）。
@@ -618,13 +708,15 @@ func MarshalFrame(f Frame) ([]byte, error) {
 	if err := f.Header.Validate(); err != nil {
 		return nil, err
 	}
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
+	buf := getFrameBuf()
+	defer putFrameBuf(buf)
+
+	enc := json.NewEncoder(buf)
 	enc.SetEscapeHTML(false)
 	if err := enc.Encode(f); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalidJSON, err)
 	}
-	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
+	return bytes.Clone(bytes.TrimSuffix(buf.Bytes(), newlineByte)), nil
 }
 
 // ParseHeader 仅解析单行 NDJSON 的顶层帧头并校验 bus_protocol 与显式 harness，
@@ -647,44 +739,43 @@ func ParseHeader(line []byte) (Header, error) {
 // Decode 严格解码单行 NDJSON 帧为 Frame 与对应的强类型 Body。
 // 遇到未登记的 Kind 时返回 (frame, nil, *UnknownKindError)，调用方可通过 errors.Is(err, ErrUnknownFrameKind) 识别。
 func Decode(line []byte) (Frame, Body, error) {
-	trimmed := bytes.TrimSpace(line)
-	if len(trimmed) == 0 || trimmed[0] != '{' {
-		return Frame{}, nil, ErrInvalidJSON
-	}
-	var f Frame
-	if err := json.Unmarshal(trimmed, &f); err != nil {
-		return Frame{}, nil, fmt.Errorf("%w: %v", ErrInvalidJSON, err)
-	}
-	if err := f.Header.Validate(); err != nil {
-		return Frame{}, nil, err
-	}
-	body, err := decodeBody(f.Kind, f.Payload)
-	if err != nil {
-		return f, nil, err
-	}
-	return f, body, nil
+	return decodeFrame(line, false)
 }
 
 // DecodeLenient 解码单行 NDJSON 帧；遇到未知 FrameKind 时不报错，而是返回 UnknownBody 以支持前向兼容跳过。
 // 帧头非法（错误 JSON、错误 bus_protocol、缺失/非法 harness、缺失 kind）或已知帧的 Payload 损坏仍返回错误。
 func DecodeLenient(line []byte) (Frame, Body, error) {
-	f, body, err := Decode(line)
-	if err != nil {
-		var unk *UnknownKindError
-		if errorsAsUnknownKind(err, &unk) {
-			return f, UnknownBody{Kind: unk.Kind, Raw: append(json.RawMessage(nil), f.Payload...)}, nil
-		}
-		return Frame{}, nil, err
-	}
-	return f, body, nil
+	return decodeFrame(line, true)
 }
 
-func errorsAsUnknownKind(err error, target **UnknownKindError) bool {
-	if u, ok := err.(*UnknownKindError); ok {
-		*target = u
-		return true
+func decodeFrame(line []byte, lenient bool) (Frame, Body, error) {
+	trimmed := bytes.TrimSpace(line)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return Frame{}, nil, ErrInvalidJSON
 	}
-	return false
+	var env decodeEnvelope
+	if err := json.Unmarshal(trimmed, &env); err != nil {
+		return Frame{}, nil, fmt.Errorf("%w: %v", ErrInvalidJSON, err)
+	}
+	if err := env.Header.Validate(); err != nil {
+		return Frame{}, nil, err
+	}
+	body, err := decodeBody(env.Kind, json.RawMessage(env.Payload))
+	if err != nil {
+		if unk, ok := err.(*UnknownKindError); ok {
+			payload := cloneRaw(env.Payload)
+			f := Frame{Header: env.Header, Payload: payload}
+			if lenient {
+				return f, UnknownBody{Kind: unk.Kind, Raw: payload}, nil
+			}
+			return f, nil, unk
+		}
+		if lenient {
+			return Frame{}, nil, err
+		}
+		return Frame{Header: env.Header, Payload: cloneRaw(env.Payload)}, nil, err
+	}
+	return Frame{Header: env.Header, Payload: cloneRaw(env.Payload)}, body, nil
 }
 
 // MarshalControlResult 将强类型控制响应载荷编码为 json.RawMessage。

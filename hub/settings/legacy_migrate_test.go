@@ -354,8 +354,8 @@ func TestMigrateV2UpgradeBaselineV0735(t *testing.T) {
 			t.Fatal("迁移后应清理旧键 remoteClaude")
 		}
 		hostsByID := decodeListByID(t, raw, keyHosts)
-		if got := hostsByID["r-direct"]["defaultHarness"]; got != "agy" {
-			t.Errorf("r-direct defaultHarness = %v，期望 agy", got)
+		if got, exists := hostsByID["r-direct"]["defaultHarness"]; exists {
+			t.Errorf("r-direct defaultHarness = %v，期望删键交运行时探测", got)
 		}
 
 		// 迁移后 Load 与 OpenDrafts 应完整保留原有全部配置与草稿。
@@ -466,23 +466,24 @@ func TestMigrateV2UpgradeBaselineV0735(t *testing.T) {
 			t.Errorf("Codex 通知规则被错误修改：%+v", it)
 		}
 
-		// 4. 验证宿主机配置与顶层 harness 升级至 v2。
+		// 4. 验证宿主机配置与顶层 harness：空/claude 删键交运行时探测，显式 codex/agy 保留。
 		hostsByID := decodeListByID(t, raw, keyHosts)
+		for _, id := range []string{"r-upgrade", "r-direct", "r-claude"} {
+			if got, exists := hostsByID[id]["defaultHarness"]; exists {
+				t.Errorf("主机 %s defaultHarness = %v，期望删键交运行时探测", id, got)
+			}
+		}
 		for id, want := range map[string]string{
-			"r-upgrade": "agy",
-			"r-direct":  "agy",
-			"r-claude":  "agy",
-			"r-codex":   "codex",
-			"r-agy":     "agy",
+			"r-codex": "codex",
+			"r-agy":   "agy",
 		} {
 			if got := hostsByID[id]["defaultHarness"]; got != want {
 				t.Errorf("主机 %s defaultHarness = %v，期望 %q", id, got, want)
 			}
 		}
 		for _, k := range []string{keyDefaultHarness, keyAssistantHarness} {
-			var v string
-			if err := decodeTypedEntry(raw[k], typeString, &v); err != nil || v != "agy" {
-				t.Errorf("%s = %q (%v)，期望 agy", k, v, err)
+			if rawVal, exists := raw[k]; exists {
+				t.Errorf("%s 应被删除交运行时探测，实际为 %s", k, rawVal)
 			}
 		}
 
@@ -493,6 +494,46 @@ func TestMigrateV2UpgradeBaselineV0735(t *testing.T) {
 		}
 		if len(wsRows) != 2 || !strings.Contains(wsRows[0], `"harness":"claude"`) || !strings.Contains(wsRows[1], `"harness":"codex"`) {
 			t.Errorf("desktopWorkspaces 迁移结果异常：%v", wsRows)
+		}
+	})
+
+	t.Run("whitespace_automation_lists_and_case_insensitive_default_harness", func(t *testing.T) {
+		dir := t.TempDir()
+		doc := map[string]json.RawMessage{}
+		var err error
+		if doc[keyScheduledTasks], err = encodeTypedEntry(typeString, "   \t\n  "); err != nil {
+			t.Fatal(err)
+		}
+		if doc[keyNotifyRules], err = encodeTypedEntry(typeString, "  "); err != nil {
+			t.Fatal(err)
+		}
+		if doc[keyDefaultHarness], err = encodeTypedEntry(typeString, "CLAUDE"); err != nil {
+			t.Fatal(err)
+		}
+		if doc[keyAssistantHarness], err = encodeTypedEntry(typeString, "   "); err != nil {
+			t.Fatal(err)
+		}
+		data, err := marshal(doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, settingsFile), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := MigrateV2(dir); err != nil {
+			t.Fatalf("纯空白自动化列表与大写/空白默认引擎应正常迁移，实际错误：%v", err)
+		}
+		raw := readJSONObjectFile(t, filepath.Join(dir, settingsFile))
+		for _, k := range []string{keyScheduledTasks, keyNotifyRules} {
+			var val string
+			if err := decodeTypedEntry(raw[k], typeString, &val); err != nil || val != "[]" {
+				t.Errorf("%s = %q (%v)，期望规整为 \"[]\"", k, val, err)
+			}
+		}
+		for _, k := range []string{keyDefaultHarness, keyAssistantHarness} {
+			if rawVal, exists := raw[k]; exists {
+				t.Errorf("%s 应被删除交运行时探测，实际为 %s", k, rawVal)
+			}
 		}
 	})
 }

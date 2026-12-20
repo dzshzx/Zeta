@@ -19,10 +19,10 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
+	"github.com/dzshzx/Zeta/helper/filelock"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/ready"
@@ -359,14 +359,11 @@ func metaPIDAlive(dir string) bool {
 }
 
 func (m *Manager) removeStaleDir(dir string) {
-	f, err := os.OpenFile(filepath.Join(HostsDir(m.home(), m.name()), ".lock"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o666)
+	unlock, err := filelock.TryLock(filepath.Join(HostsDir(m.home(), m.name()), ".lock"))
 	if err != nil {
 		return
 	}
-	defer f.Close()
-	if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
-		return
-	}
+	defer unlock()
 	if !DirAlive(dir) {
 		_ = os.RemoveAll(dir)
 	}

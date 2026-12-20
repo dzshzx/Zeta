@@ -507,16 +507,23 @@ class ScheduleModelTest {
             """
                 .trimIndent()
         val decoded = Schedules.decode(legacyJson)
-        assertEquals(2, decoded.size)
+        assertEquals(1, decoded.size)
         assertEquals("leg", decoded[0].id)
         assertEquals("auto", decoded[0].permissionMode)
         assertTrue(decoded[0].allowAll)
-        assertEquals("cl-archived", decoded[1].id)
-        assertEquals("claude", decoded[1].harness)
-        assertTrue(decoded[1].archived)
-        assertTrue(!decoded[1].enabled)
-        assertEquals("bypassPermissions", decoded[1].permissionMode)
-        assertTrue(!decoded[1].allowAll)
+
+        val archived = Schedules.decodeArchivedTasks(legacyJson)
+        assertEquals(1, archived.size)
+        assertEquals("cl-archived", archived[0].id)
+        assertEquals("claude", archived[0].harness)
+        assertTrue(archived[0].archived)
+        assertTrue(!archived[0].enabled)
+        assertEquals("bypassPermissions", archived[0].permissionMode)
+        assertTrue("allowAll" !in archived[0].raw)
+
+        val roundTripJson = Schedules.encodeWithArchived(decoded, archived)
+        assertEquals(decoded, Schedules.decode(roundTripJson))
+        assertEquals(archived, Schedules.decodeArchivedTasks(roundTripJson))
 
         val switched =
             Schedules.applyDraft(

@@ -2344,5 +2344,15 @@
   "fileActivityKindGrep": "Search content",
   "fileActivityKindGlob": "Find files",
   "fileActivityKindListDir": "Directory listing",
-  "fileActivityKindStat": "File info"
+  "fileActivityKindStat": "File info",
+  "settingsScheduleArchivedTitle": "Archived scheduled tasks · {count}",
+  "settingsScheduleArchivedFooter": "Historical tasks migrated from an older version. They are disabled and read-only, and cannot be edited or enabled.",
+  "notifyArchivedTitle": "Archived notification rules · {count}",
+  "notifyArchivedFooter": "Historical rules migrated from an older version. They are disabled and read-only, and cannot be edited or enabled.",
+  "settingsArchivedReadOnlyHub": "From hub record (read-only)",
+  "settingsArchivedDeleteTitle": "Delete archived item?",
+  "settingsArchivedDeleteSummary": "Deleting “{name}” cannot be undone.",
+  "settingsArchivedDetailHarness": "Original tool: {harness}",
+  "settingsArchivedDetailPrompt": "Original instructions",
+  "settingsArchivedDetailBadge": "Archived (read-only)"
 }

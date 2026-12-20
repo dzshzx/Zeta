@@ -7,12 +7,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.PermissionId
 import com.dzshzx.zeta.core.WallClock
+import com.dzshzx.zeta.core.migration.ArchivedAutomationView
+import com.dzshzx.zeta.core.migration.mergeArchivedAutomations
 import com.dzshzx.zeta.core.schedule.ScheduleAlarms
 import com.dzshzx.zeta.core.schedule.ScheduleStore
 import com.dzshzx.zeta.core.schedule.ScheduledTask
@@ -27,6 +30,7 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
+import com.dzshzx.zeta.ui.components.miuix.SwitchWithDividerPreference
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -37,7 +41,7 @@ internal fun ScheduleEntry(backend: String, onOpen: () -> Unit) {
     val context = LocalContext.current
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { ScheduleStore.load(context) } }
     val tasks = ScheduleStore.observed.filter { it.backend == backend }
-    val enabled = tasks.filter { it.enabled && !it.archived }
+    val enabled = tasks.filter { it.enabled }
     val now = WallClock.instant()
     val zone = ZoneId.systemDefault()
     val next = enabled.mapNotNull { Schedules.nextTrigger(it.rule, now, zone) }.minOrNull()
@@ -68,10 +72,40 @@ internal fun ScheduleScreen(
     val total = ScheduleStore.observed.size
     val canAdd = total < Schedules.MAX_TASKS
     val tasks = ScheduleStore.observed.filter { it.backend == backend }
+    val hubArchived = rememberHubArchivedAutomations(backend)
+    val archived =
+        mergeArchivedAutomations(
+            local =
+                ScheduleStore.archivedObserved.map { item ->
+                    ArchivedAutomationView(
+                        id = item.id,
+                        name = item.name,
+                        prompt = item.prompt,
+                        backend = item.backend,
+                        harness = item.harness,
+                        deletable = true,
+                        fromHub = false,
+                    )
+                },
+            hub =
+                hubArchived.scheduledTasks.map { item ->
+                    ArchivedAutomationView(
+                        id = item.id,
+                        name = item.name,
+                        prompt = item.prompt,
+                        backend = item.backend,
+                        harness = item.harness,
+                        deletable = false,
+                        fromHub = true,
+                    )
+                },
+            backend = backend,
+        )
     val exact = rememberPermissionState(ScheduleAlarms::exact)
     var nextOpenId by rememberSaveable { mutableIntStateOf(0) }
     var editing by
         rememberSaveable(stateSaver = OpenTargetSaver) { mutableStateOf<OpenTarget?>(null) }
+    var selectedArchived by remember { mutableStateOf<ArchivedAutomationView?>(null) }
 
     MiuixPage(
         title = Strings.settingsTitleSchedules(),
@@ -84,6 +118,13 @@ internal fun ScheduleScreen(
             ) {
                 editing = OpenTarget(++nextOpenId, null)
             }
+        },
+        dialogs = {
+            ArchivedAutomationDialogs(
+                selected = selectedArchived,
+                onDismiss = { selectedArchived = null },
+                onDelete = { item -> ScheduleStore.deleteArchivedTask(app, item.id) },
+            )
         },
     ) {
         if (!exact) {
@@ -106,6 +147,16 @@ internal fun ScheduleScreen(
             }
         }
         item(key = "tasks") { TaskList(app, tasks) { editing = OpenTarget(++nextOpenId, it.id) } }
+        if (archived.isNotEmpty()) {
+            item(key = "archived") {
+                ArchivedAutomationsGroup(
+                    title = Strings.settingsScheduleArchivedTitle(archived.size),
+                    footer = Strings.settingsScheduleArchivedFooter(),
+                    items = archived,
+                    onOpen = { selectedArchived = it },
+                )
+            }
+        }
     }
 
     SlideInPage(editing, onBack = { editing = null }) { target ->
@@ -139,15 +190,12 @@ private fun TaskList(
         tasks.forEach { task ->
             val summary = taskSummary(task, now, zone)
             item(key = task.id) {
-                ToggleableListRow(
+                SwitchWithDividerPreference(
                     title = task.name,
                     summary = summary,
-                    checked = task.enabled && !task.archived,
-                    switchEnabled = !task.archived,
+                    checked = task.enabled,
                     onCheckedChange = { on ->
-                        if (!task.archived) {
-                            ScheduleStore.updateTask(app, task.id) { it.copy(enabled = on) }
-                        }
+                        ScheduleStore.updateTask(app, task.id) { it.copy(enabled = on) }
                     },
                     onClick = { onEdit(task) },
                 )

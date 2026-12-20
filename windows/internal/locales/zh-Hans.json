@@ -7783,5 +7783,31 @@
   "promptLocations": "涉及文件",
   "@promptLocations": {
     "description": "权限确认卡片中涉及文件位置列表的标题。"
+  },
+  "settingsArchivedAutomations": "已归档自动化",
+  "@settingsArchivedAutomations": {
+    "description": "桌面端常规设置页历史归档自动化只读分组标题。"
+  },
+  "settingsArchivedAutomationsFooter": "这些是从旧版迁入的历史定时任务和通知规则，已禁用且仅只读保留，不会执行。",
+  "@settingsArchivedAutomationsFooter": {
+    "description": "桌面端常规设置页历史归档自动化只读分组说明。"
+  },
+  "settingsArchivedScheduledTask": "定时任务 · {harness}",
+  "@settingsArchivedScheduledTask": {
+    "description": "桌面端历史归档定时任务副标题。",
+    "placeholders": {
+      "harness": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsArchivedNotifyRule": "通知规则 · {harness}",
+  "@settingsArchivedNotifyRule": {
+    "description": "桌面端历史归档通知规则副标题。",
+    "placeholders": {
+      "harness": {
+        "type": "String"
+      }
+    }
   }
 }

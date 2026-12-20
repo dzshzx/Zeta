@@ -171,10 +171,6 @@ func runCore(e *harness.Env, newHandler func(*harness.Env) core.Handler, idle ti
 		log.Print(err)
 		return 1
 	}
-	if err := runHostMigration(e, filepath.Dir(p.Socket)); err != nil {
-		log.Printf("host v2 migration failed: %v", err)
-		return 1
-	}
 	notify, err := ready.Take()
 	if err != nil {
 		log.Print(err)
@@ -187,6 +183,11 @@ func runCore(e *harness.Env, newHandler func(*harness.Env) core.Handler, idle ti
 	}
 	if err != nil {
 		log.Print(err)
+		return 1
+	}
+	// 在确认抢占 core.Listen 成功后再执行迁移检查，避免因 ErrRunning 立刻退出的重复进程白跑迁移。
+	if err := runHostMigration(e, filepath.Dir(p.Socket)); err != nil {
+		log.Printf("host v2 migration failed: %v", err)
 		return 1
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)

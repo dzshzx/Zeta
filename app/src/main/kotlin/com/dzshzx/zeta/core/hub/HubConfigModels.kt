@@ -4,6 +4,8 @@ import androidx.compose.runtime.Immutable
 import com.dzshzx.zeta.core.EffortLevels
 import com.dzshzx.zeta.core.harness.AutoCompactChoice
 import com.dzshzx.zeta.core.harness.HarnessDefaults
+import com.dzshzx.zeta.core.hub.wire.ArchivedAutomationWire
+import com.dzshzx.zeta.core.hub.wire.ArchivedAutomationsReplyWire
 import com.dzshzx.zeta.core.hub.wire.AssistantEffortWire
 import com.dzshzx.zeta.core.hub.wire.DeviceDefaultsWire
 import com.dzshzx.zeta.core.hub.wire.EffortConfigWire
@@ -44,6 +46,23 @@ data class HubPrefs(
     val autoLoadRemoteImages: Boolean,
     val busySendMode: String = BusySendModes.AFTER_STEP,
     val wrapLines: Boolean = true,
+)
+
+/** 从 `zeta-hub` 的 `settings.archived_automations` 返回的单条历史归档自动化只读视图。 */
+@Immutable
+data class HubArchivedAutomation(
+    val id: String,
+    val name: String,
+    val prompt: String,
+    val backend: String,
+    val harness: String,
+)
+
+/** 从 `zeta-hub` 的 `settings.archived_automations` 返回的历史归档定时任务与通知规则。 */
+@Immutable
+data class HubArchivedAutomations(
+    val scheduledTasks: List<HubArchivedAutomation> = emptyList(),
+    val notifyRules: List<HubArchivedAutomation> = emptyList(),
 )
 
 /** 发往 `zeta-hub` `prefs.set` 的局部更新补丁；[darkSet]=true 且 [dark]=null 表示清空回跟随系统。 */
@@ -211,6 +230,30 @@ internal object HubConfigDecoder {
             autoLoadRemoteImages = wire.autoLoadRemoteImages,
             busySendMode = BusySendModes.normalize(wire.busySendMode),
             wrapLines = wire.wrapLines,
+        )
+    }
+
+    fun decodeArchivedAutomations(obj: JsonObject): HubArchivedAutomations {
+        val wire =
+            HubWireJson.decode(
+                ArchivedAutomationsReplyWire.serializer(),
+                obj,
+                "settings.archived_automations",
+            )
+        return HubArchivedAutomations(
+            scheduledTasks = wire.scheduledTasks.orEmpty().mapNotNull(::decodeArchivedAutomation),
+            notifyRules = wire.notifyRules.orEmpty().mapNotNull(::decodeArchivedAutomation),
+        )
+    }
+
+    private fun decodeArchivedAutomation(wire: ArchivedAutomationWire): HubArchivedAutomation? {
+        val id = wire.id.trim().takeIf { it.isNotEmpty() } ?: return null
+        return HubArchivedAutomation(
+            id = id,
+            name = wire.name,
+            prompt = wire.prompt,
+            backend = wire.backend,
+            harness = wire.harness,
         )
     }
 

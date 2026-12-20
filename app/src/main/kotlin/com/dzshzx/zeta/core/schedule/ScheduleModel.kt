@@ -11,6 +11,9 @@ import com.dzshzx.zeta.core.clipChars
 import com.dzshzx.zeta.core.hostBackend
 import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.long
+import com.dzshzx.zeta.core.migration.ArchivedScheduledTask
+import com.dzshzx.zeta.core.migration.isArchivedJson
+import com.dzshzx.zeta.core.migration.normalizeArchivedJson
 import com.dzshzx.zeta.core.obj
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
@@ -163,8 +166,6 @@ data class ScheduledTask(
     val harness: String = Harnesses.DEFAULT,
     /** 仅 Antigravity：运行时自动批准全部工具调用（不改设备设置）；非 Antigravity 恒为 false。 */
     val allowAll: Boolean = false,
-    /** v1 遗留工具迁移归档标记：为 true 时强制禁跑，仅保留历史记录。 */
-    val archived: Boolean = false,
 )
 
 /** 新建、编辑时用户填的那些；[toTask] 时再补上 id 和运行记录。 */
@@ -530,6 +531,18 @@ object Schedules {
     }
         .toString()
 
+    fun encodeWithArchived(
+        tasks: List<ScheduledTask>,
+        archived: List<ArchivedScheduledTask>,
+    ): String = buildJsonArray {
+        for (task in tasks) add(encodeTask(task))
+        for (item in archived) add(encodeArchivedTask(item))
+    }
+        .toString()
+
+    internal fun encodeArchivedTask(item: ArchivedScheduledTask): JsonObject =
+        normalizeArchivedJson(JsonObject(item.raw + ("id" to JsonPrimitive(item.id))))
+
     internal fun encodeTask(task: ScheduledTask): JsonObject = buildJsonObject {
         put("id", task.id)
         put("name", task.name)
@@ -540,7 +553,6 @@ object Schedules {
         task.model?.let { put("model", it) }
         if (task.backend.isNotEmpty()) put("backend", task.backend)
         put("harness", task.harness)
-        if (task.archived) put("archived", true)
         put("permissionMode", task.permissionMode)
         if (Harnesses.allowAll(task.harness, task.allowAll)) put("allowAll", true)
         put("newSession", task.newSession)
@@ -599,41 +611,73 @@ object Schedules {
         }
     }
 
-    /** 容错：整段不是 JSON 数组时当成没有任务，单个任务缺了必要的字段就跳过它，其余字段缺了取默认值。 */
-    fun decode(text: String?): List<ScheduledTask> {
-        if (text.isNullOrBlank()) return emptyList()
+    /** 容错：整段不是 JSON 数组时当成没有任务；自动排除 `"archived": true` 历史只读项，活跃任务保证 `harness` 合法。 */
+    fun decode(text: String?): List<ScheduledTask> = decodePartitioned(text).first
+
+    /** 容错提取历史只读归档定时任务（`"archived": true`），不进入活跃调度列表。 */
+    fun decodeArchivedTasks(text: String?): List<ArchivedScheduledTask> =
+        decodePartitioned(text).second
+
+    /** 一次解析并将活跃定时任务与历史归档任务彻底分流。 */
+    internal fun decodePartitioned(
+        text: String?,
+    ): Pair<List<ScheduledTask>, List<ArchivedScheduledTask>> {
+        if (text.isNullOrBlank()) return emptyList<ScheduledTask>() to emptyList()
         val array =
             runCatching { json.parseToJsonElement(text) as? JsonArray }.getOrNull()
-                ?: return emptyList()
-        val seen = HashSet<String>()
-        return array
-            .mapNotNull { element -> runCatching { decodeTask(element) }.getOrNull() }
-            .filter { seen.add(it.id) }
+                ?: return emptyList<ScheduledTask>() to emptyList()
+        val active = ArrayList<ScheduledTask>()
+        val archived = ArrayList<ArchivedScheduledTask>()
+        val seenActive = HashSet<String>()
+        val seenArchived = HashSet<String>()
+        for (element in array) {
+            if (isArchivedJson(element)) {
+                val item = runCatching { decodeArchivedTask(element) }.getOrNull() ?: continue
+                if (seenArchived.add(item.id)) archived += item
+            } else {
+                val task = runCatching { decodeTask(element) }.getOrNull() ?: continue
+                if (seenActive.add(task.id)) active += task
+            }
+        }
+        return active to archived
     }
 
-    /** 一个任务；缺了必要的字段时为 null，格式不对可能抛异常（[decode] 兜着）。 */
+    /** 单个历史归档定时任务；未标记 `archived=true` 或缺失关键字段时返回 null。 */
+    internal fun decodeArchivedTask(element: JsonElement): ArchivedScheduledTask? {
+        val o = element as? JsonObject ?: return null
+        if (!isArchivedJson(o)) return null
+        val id = o.str("id")?.takeIf { it.isNotBlank() } ?: return null
+        val prompt = o.str("prompt")?.takeIf { it.isNotBlank() } ?: return null
+        val backend = o.hostBackend() ?: return null
+        val harness = o.str("harness")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val name =
+            o.str("name")?.takeIf { it.isNotBlank() }
+                ?: prompt.lineSequence().first().clipChars(MAX_NAME)
+        val permissionMode = o.str("permissionMode")?.takeIf { it.isNotBlank() } ?: DEFAULT_MODE
+        return ArchivedScheduledTask(
+            id = id,
+            name = name,
+            prompt = prompt,
+            backend = backend,
+            harness = harness,
+            permissionMode = permissionMode,
+            raw = normalizeArchivedJson(o),
+        )
+    }
+
+    /** 一个活跃任务；归档项、缺了必要的字段或工具不合法时为 null，格式不对可能抛异常（[decodePartitioned] 兜着）。 */
     internal fun decodeTask(element: JsonElement): ScheduledTask? {
         val o = element as? JsonObject ?: return null
+        if (isArchivedJson(o)) return null
         val id = o.str("id")?.takeIf { it.isNotBlank() } ?: return null
         val prompt = o.str("prompt")?.takeIf { it.isNotBlank() } ?: return null
         val rule = decodeRule(o.obj("rule")) ?: return null
         val backend = o.hostBackend() ?: return null
-        val archived = o.bool("archived") == true
         val rawHarness = o.str("harness")?.trim().orEmpty()
-        val parsedHarness = Harnesses.parseOrNull(rawHarness)
-        val harness =
-            when {
-                parsedHarness != null -> parsedHarness
-                archived && rawHarness.isNotEmpty() -> rawHarness
-                else -> return null
-            }
+        val harness = Harnesses.parseOrNull(rawHarness) ?: return null
         val rawMode = o.str("permissionMode")?.takeIf { it.isNotBlank() } ?: DEFAULT_MODE
         val (permissionMode, allowAll) =
-            if (parsedHarness == null) {
-                rawMode to false
-            } else {
-                Harnesses.normalizePermission(harness, rawMode, o.bool("allowAll") == true)
-            }
+            Harnesses.normalizePermission(harness, rawMode, o.bool("allowAll") == true)
         return ScheduledTask(
             id = id,
             name =
@@ -641,7 +685,7 @@ object Schedules {
                     ?: prompt.lineSequence().first().clipChars(MAX_NAME),
             prompt = prompt,
             rule = rule,
-            enabled = if (archived) false else (o.bool("enabled") ?: true),
+            enabled = o.bool("enabled") ?: true,
             cwd = o.str("cwd")?.takeIf { it.isNotBlank() },
             model = o.str("model")?.takeIf { it.isNotBlank() },
             permissionMode = permissionMode,
@@ -651,7 +695,6 @@ object Schedules {
             onlyOnChange = o.bool("onlyOnChange") == true,
             backend = backend,
             harness = harness,
-            archived = archived,
             created = o.long("created") ?: 0L,
             lastRun = decodeRun(o.obj("lastRun")),
             skips = (o.int("skips") ?: 0).coerceAtLeast(0),
@@ -659,7 +702,7 @@ object Schedules {
         )
     }
 
-    private fun decodeRule(o: JsonObject?): ScheduleRule? {
+    internal fun decodeRule(o: JsonObject?): ScheduleRule? {
         o ?: return null
         return when (RuleKind.of(o.str("kind"))) {
             RuleKind.Once -> parseDateTime(o.str("at"))?.let { ScheduleRule.Once(it) }

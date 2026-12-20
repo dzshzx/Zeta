@@ -675,9 +675,11 @@ func (b *bridge) onTurnPlanUpdated(raw json.RawMessage) {
 	if json.Unmarshal(raw, &p) != nil || len(p.Plan) == 0 {
 		return
 	}
-	if ts := b.streamFor(p.TurnID); ts == nil {
+	ts := b.streamFor(p.TurnID)
+	if ts == nil {
 		return
 	}
+	explanation := strings.TrimSpace(p.Explanation)
 	entries := make([]bridgeproto.PlanEntry, 0, len(p.Plan))
 	for _, step := range p.Plan {
 		entries = append(entries, bridgeproto.PlanEntry{
@@ -686,8 +688,19 @@ func (b *bridge) onTurnPlanUpdated(raw json.RawMessage) {
 		})
 	}
 	b.emitBus(bridgeproto.Header{TurnID: p.TurnID}, bridgeproto.PlanUpdateBody{
-		Explanation: p.Explanation,
+		Explanation: explanation,
 		Entries:     entries,
+	})
+	input := codexitem.PlanInput(p.Plan)
+	if explanation != "" {
+		input["explanation"] = explanation
+	}
+	// 与 codexstore 磁盘重载口径对齐：同步发射 update_plan 完成步骤承载 steps、explanation 与结果。
+	b.finishStep(ts, codexitem.Item{}, codexitem.Step{
+		ID:     b.ids.Next("codex-plan-"),
+		Tool:   "update_plan",
+		Input:  input,
+		Result: cmp.Or(explanation, "plan updated"),
 	})
 }
 

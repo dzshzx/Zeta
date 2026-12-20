@@ -95,6 +95,23 @@ internal data class PrefsWire(
     @SerialName("wrap_lines") val wrapLines: Boolean = true,
 )
 
+@Serializable
+internal data class ArchivedAutomationWire(
+    val id: String = "",
+    val name: String = "",
+    val prompt: String = "",
+    val backend: String = "",
+    val harness: String = "",
+    val enabled: Boolean = false,
+    val archived: Boolean = true,
+)
+
+@Serializable
+internal data class ArchivedAutomationsReplyWire(
+    @SerialName("scheduled_tasks") val scheduledTasks: List<ArchivedAutomationWire>? = null,
+    @SerialName("notify_rules") val notifyRules: List<ArchivedAutomationWire>? = null,
+)
+
 /** `prefs.set` 局部更新补丁；`dark` 用 [OptionalField] 区分未修改、显式 `null`（跟随系统）与 `true`/`false`。 */
 @Serializable
 internal data class PrefsPatchWire(

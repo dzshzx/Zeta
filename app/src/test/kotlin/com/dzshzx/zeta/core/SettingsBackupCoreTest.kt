@@ -245,19 +245,18 @@ class SettingsBackupCoreTest {
                 mixed,
                 SettingsBackupCore.plan(mixed, emptyMap<String, Any?>()),
             )
+        // v1 备份无 harness 字段，迁入后以只读归档保留且不进活跃列表
+        val rawTasks = writes[com.dzshzx.zeta.core.schedule.Schedules.KEY] as String
+        assertTrue(com.dzshzx.zeta.core.schedule.Schedules.decode(rawTasks).isEmpty())
         assertEquals(
             listOf("远程"),
-            com.dzshzx.zeta.core.schedule.Schedules.decode(
-                    writes[com.dzshzx.zeta.core.schedule.Schedules.KEY] as String,
-                )
-                .map { it.name },
+            com.dzshzx.zeta.core.schedule.Schedules.decodeArchivedTasks(rawTasks).map { it.name },
         )
+        val rawRules = writes[com.dzshzx.zeta.core.notify.NotifyRules.KEY] as String
+        assertTrue(com.dzshzx.zeta.core.notify.NotifyRules.decode(rawRules).isEmpty())
         assertEquals(
             listOf("远程"),
-            com.dzshzx.zeta.core.notify.NotifyRules.decode(
-                    writes[com.dzshzx.zeta.core.notify.NotifyRules.KEY] as String,
-                )
-                .map { it.name },
+            com.dzshzx.zeta.core.notify.NotifyRules.decodeArchivedRules(rawRules).map { it.name },
         )
 
         // 一条能留的都没有时整项跳过，不拿空清单盖掉现有的
@@ -332,24 +331,94 @@ class SettingsBackupCoreTest {
                 parsed,
                 SettingsBackupCore.plan(parsed, emptyMap<String, Any?>()),
             )
-        val task =
-            com.dzshzx.zeta.core.schedule.Schedules.decode(
-                    writes[com.dzshzx.zeta.core.schedule.Schedules.KEY] as String,
-                )
-                .single()
+        val rawTasks = writes[com.dzshzx.zeta.core.schedule.Schedules.KEY] as String
+        assertTrue(
+            "归档定时任务不得进入活跃列表",
+            com.dzshzx.zeta.core.schedule.Schedules.decode(rawTasks).isEmpty(),
+        )
+        val task = com.dzshzx.zeta.core.schedule.Schedules.decodeArchivedTasks(rawTasks).single()
         assertEquals("claude", task.harness)
         assertTrue(task.archived)
         assertFalse(task.enabled)
         assertEquals("bypassPermissions", task.permissionMode)
 
-        val rule =
-            com.dzshzx.zeta.core.notify.NotifyRules.decode(
-                    writes[com.dzshzx.zeta.core.notify.NotifyRules.KEY] as String,
-                )
-                .single()
+        val rawRules = writes[com.dzshzx.zeta.core.notify.NotifyRules.KEY] as String
+        assertTrue(
+            "归档通知规则不得进入活跃列表",
+            com.dzshzx.zeta.core.notify.NotifyRules.decode(rawRules).isEmpty(),
+        )
+        val rule = com.dzshzx.zeta.core.notify.NotifyRules.decodeArchivedRules(rawRules).single()
         assertEquals("claude", rule.harness)
         assertTrue(rule.archived)
         assertFalse(rule.enabled)
         assertEquals("bypassPermissions", rule.permissionMode)
+
+        // v2 导出/再导入归档条目完整只读往返（不丢失、不激活）
+        val reexported =
+            SettingsBackupCore.export(
+                prefs =
+                    mapOf(
+                        com.dzshzx.zeta.core.schedule.Schedules.KEY to rawTasks,
+                        com.dzshzx.zeta.core.notify.NotifyRules.KEY to rawRules,
+                    ),
+                app = "test",
+                exportedAt = "2026-12-20T10:00:00+08:00",
+            )
+        val reparsed = SettingsBackupCore.parse(reexported) as ParsedBackup.Valid
+        assertEquals(emptyList<BackupSkip>(), reparsed.skipped)
+        val rewrites =
+            SettingsBackupCore.writes(
+                reparsed,
+                SettingsBackupCore.plan(reparsed, emptyMap<String, Any?>()),
+            )
+        val roundTripTask =
+            com.dzshzx.zeta.core.schedule.Schedules.decodeArchivedTasks(
+                    rewrites[com.dzshzx.zeta.core.schedule.Schedules.KEY] as String,
+                )
+                .single()
+        assertEquals("claude", roundTripTask.harness)
+        assertEquals("bypassPermissions", roundTripTask.permissionMode)
+        assertTrue(roundTripTask.archived)
+        assertFalse(roundTripTask.enabled)
+        val roundTripRule =
+            com.dzshzx.zeta.core.notify.NotifyRules.decodeArchivedRules(
+                    rewrites[com.dzshzx.zeta.core.notify.NotifyRules.KEY] as String,
+                )
+                .single()
+        assertEquals("claude", roundTripRule.harness)
+        assertEquals("bypassPermissions", roundTripRule.permissionMode)
+        assertTrue(roundTripRule.archived)
+        assertFalse(roundTripRule.enabled)
+    }
+
+    @Test
+    fun activeTaskWithUnknownHarnessOrModeInV2BackupIsRejected() {
+        val raw =
+            """
+            {
+              "format": "zeta-settings",
+              "version": 2,
+              "settings": {
+                "scheduledTasks": [
+                  {
+                    "name": "非法活跃任务",
+                    "prompt": "跑",
+                    "rule": {"kind": "daily", "time": "08:00"},
+                    "backend": "r-1",
+                    "harness": "claude",
+                    "enabled": true,
+                    "permissionMode": "bypassPermissions"
+                  }
+                ]
+              }
+            }
+            """
+                .trimIndent()
+        val parsed = SettingsBackupCore.parse(raw) as ParsedBackup.Valid
+        assertEquals(
+            listOf(com.dzshzx.zeta.core.schedule.Schedules.KEY),
+            parsed.skipped.map { it.key },
+        )
+        assertTrue(parsed.values.isEmpty())
     }
 }

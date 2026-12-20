@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/dzshzx/Zeta/helper/harnesscfg/agyparse"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
@@ -139,29 +139,63 @@ func (s *Store) UpdateAgySettings(ctx context.Context, patch AgySettingsPatch) (
 	})
 }
 
+var errNeedAgyCatalog = errors.New("harnesscfg: need agy model catalog")
+
+const maxAgySettingsCatalogRetries = 3
+
 func (s *Store) mutateAgySettings(ctx context.Context, apply func(map[string]any, catalogLoader) error) (AgySettings, error) {
 	path := agyparse.SettingsPath(s.Home())
 	var (
-		once sync.Once
-		cat  agyparse.ModelCatalog
+		loaded bool
+		cat    agyparse.ModelCatalog
 	)
-	loadCatalog := func() agyparse.ModelCatalog {
-		once.Do(func() { cat = s.agyCatalog(ctx) })
+	warmLoader := func() agyparse.ModelCatalog {
+		if !loaded {
+			cat = s.agyCatalog(ctx)
+			loaded = true
+		}
 		return cat
 	}
 	// 目录探测可能要等很久，不能占着 settings.lock 做：先在锁外照现在的文件走一遍，要用目录就在这里取好。
-	if raw, err := s.readJSONMap(path); err == nil && apply(raw, loadCatalog) == nil {
-		_ = parseAgySettings(raw, loadCatalog)
+	if raw, err := s.readJSONMap(path); err == nil && apply(raw, warmLoader) == nil {
+		_ = parseAgySettings(raw, warmLoader)
 	}
 	var out AgySettings
-	err := s.mutateJSONMap(s.settingsEditor(), func(raw map[string]any) error {
-		if err := apply(raw, loadCatalog); err != nil {
-			return err
+	for attempt := range maxAgySettingsCatalogRetries {
+		needCatalog := false
+		lockedLoader := func() agyparse.ModelCatalog {
+			if !loaded {
+				needCatalog = true
+				return agyparse.ModelCatalog{}
+			}
+			return cat
 		}
-		out = parseAgySettings(raw, loadCatalog)
-		return nil
-	})
-	return out, err
+		err := s.mutateJSONMap(s.settingsEditor(), func(raw map[string]any) error {
+			needCatalog = false
+			applyErr := apply(raw, lockedLoader)
+			if needCatalog {
+				return errNeedAgyCatalog
+			}
+			if applyErr != nil {
+				return applyErr
+			}
+			parsed := parseAgySettings(raw, lockedLoader)
+			if needCatalog {
+				return errNeedAgyCatalog
+			}
+			out = parsed
+			return nil
+		})
+		if !errors.Is(err, errNeedAgyCatalog) {
+			return out, err
+		}
+		if attempt+1 >= maxAgySettingsCatalogRetries {
+			return AgySettings{}, errNeedAgyCatalog
+		}
+		// 已释放 settings.lock：在锁外预热目录后再重新加锁重试。
+		warmLoader()
+	}
+	return out, errNeedAgyCatalog
 }
 
 func displayConfigPath(home, path string) string {

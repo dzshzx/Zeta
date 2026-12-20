@@ -1392,5 +1392,9 @@
   "todoPriorityHigh": "High",
   "todoPriorityMedium": "Medium",
   "todoPriorityLow": "Low",
-  "promptLocations": "Locations"
+  "promptLocations": "Locations",
+  "settingsArchivedAutomations": "Archived automations",
+  "settingsArchivedAutomationsFooter": "Historical scheduled tasks and notification rules migrated from an older version. They are disabled, read-only, and never run.",
+  "settingsArchivedScheduledTask": "Scheduled task · {harness}",
+  "settingsArchivedNotifyRule": "Notification rule · {harness}"
 }

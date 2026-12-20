@@ -22602,3 +22602,67 @@ func PromptLocations() string {
 func (msgs Messages) PromptLocations() string {
 	return Catalog.Format(msgs.locale, "promptLocations", nil)
 }
+
+// SettingsArchivedAutomations says "已归档自动化"
+// in the language the app shows.
+//
+// 桌面端常规设置页历史归档自动化只读分组标题。
+func SettingsArchivedAutomations() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsArchivedAutomations() })
+}
+
+// SettingsArchivedAutomations says "已归档自动化"
+// in the language of msgs.
+//
+// 桌面端常规设置页历史归档自动化只读分组标题。
+func (msgs Messages) SettingsArchivedAutomations() string {
+	return Catalog.Format(msgs.locale, "settingsArchivedAutomations", nil)
+}
+
+// SettingsArchivedAutomationsFooter says "这些是从旧版迁入的历史定时任务和通知规则，已禁用且仅只读保留，不会执行。"
+// in the language the app shows.
+//
+// 桌面端常规设置页历史归档自动化只读分组说明。
+func SettingsArchivedAutomationsFooter() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsArchivedAutomationsFooter() })
+}
+
+// SettingsArchivedAutomationsFooter says "这些是从旧版迁入的历史定时任务和通知规则，已禁用且仅只读保留，不会执行。"
+// in the language of msgs.
+//
+// 桌面端常规设置页历史归档自动化只读分组说明。
+func (msgs Messages) SettingsArchivedAutomationsFooter() string {
+	return Catalog.Format(msgs.locale, "settingsArchivedAutomationsFooter", nil)
+}
+
+// SettingsArchivedScheduledTask says "定时任务 · {harness}"
+// in the language the app shows.
+//
+// 桌面端历史归档定时任务副标题。
+func SettingsArchivedScheduledTask(harness string) string {
+	return i18n.Say(func(l string) string { return In(l).SettingsArchivedScheduledTask(harness) })
+}
+
+// SettingsArchivedScheduledTask says "定时任务 · {harness}"
+// in the language of msgs.
+//
+// 桌面端历史归档定时任务副标题。
+func (msgs Messages) SettingsArchivedScheduledTask(harness string) string {
+	return Catalog.Format(msgs.locale, "settingsArchivedScheduledTask", map[string]any{"harness": harness})
+}
+
+// SettingsArchivedNotifyRule says "通知规则 · {harness}"
+// in the language the app shows.
+//
+// 桌面端历史归档通知规则副标题。
+func SettingsArchivedNotifyRule(harness string) string {
+	return i18n.Say(func(l string) string { return In(l).SettingsArchivedNotifyRule(harness) })
+}
+
+// SettingsArchivedNotifyRule says "通知规则 · {harness}"
+// in the language of msgs.
+//
+// 桌面端历史归档通知规则副标题。
+func (msgs Messages) SettingsArchivedNotifyRule(harness string) string {
+	return Catalog.Format(msgs.locale, "settingsArchivedNotifyRule", map[string]any{"harness": harness})
+}

@@ -447,16 +447,19 @@ class NotifyRulesTest {
             """
                 .trimIndent()
         val decoded = NotifyRules.decode(legacyJson)
-        assertEquals(2, decoded.size)
+        assertEquals(1, decoded.size)
         assertEquals("leg", decoded[0].id)
         assertEquals("auto", decoded[0].permissionMode)
         assertTrue(decoded[0].allowAll)
-        assertEquals("cl-archived", decoded[1].id)
-        assertEquals("claude", decoded[1].harness)
-        assertTrue(decoded[1].archived)
-        assertFalse(decoded[1].enabled)
-        assertEquals("bypassPermissions", decoded[1].permissionMode)
-        assertFalse(decoded[1].allowAll)
+
+        val archived = NotifyRules.decodeArchivedRules(legacyJson)
+        assertEquals(1, archived.size)
+        assertEquals("cl-archived", archived[0].id)
+        assertEquals("claude", archived[0].harness)
+        assertTrue(archived[0].archived)
+        assertFalse(archived[0].enabled)
+        assertEquals("bypassPermissions", archived[0].permissionMode)
+        assertFalse("allowAll" in archived[0].raw)
 
         val switched =
             NotifyRules.applyDraft(

@@ -466,3 +466,37 @@ func TestCommandExitCodeInRollout(t *testing.T) {
 		t.Fatalf("空输出非零退出码步骤不对：%+v", s)
 	}
 }
+
+func TestPlanExplanationAndOutputNormalization(t *testing.T) {
+	lines := [][2]string{
+		model(`{"type":"function_call","call_id":"c1","name":"update_plan","arguments":"{\"explanation\":\"  先调研再改  \",\"plan\":[{\"step\":\"查\",\"status\":\"completed\"},{\"step\":\"改\",\"status\":\"in_progress\"}]}"}`),
+		model(`{"type":"function_call_output","call_id":"c1","output":"Plan updated"}`),
+		model(`{"type":"function_call","call_id":"c2","name":"update_plan","arguments":"{\"explanation\":\"失败说明\",\"plan\":[{\"step\":\"验\",\"status\":\"pending\"}]}"}`),
+		model(`{"type":"function_call_output","call_id":"c2","output":"error: invalid plan"}`),
+		model(`{"type":"function_call","call_id":"c3","name":"update_plan","arguments":"{\"plan\":[{\"step\":\"收尾\",\"status\":\"completed\"}]}"}`),
+		model(`{"type":"function_call_output","call_id":"c3","output":"Plan updated"}`),
+	}
+	for _, tc := range []struct {
+		name string
+		mode string
+	}{
+		{"paginated", "paginated"},
+		{"legacy", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			all := append([][2]string{meta(testSID1, tc.mode)}, lines...)
+			tl, err := ReadTimeline(rollout(t, Dir(t.TempDir()), testSID1, 0, all...))
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantOutline(t, tl.Events,
+				`调用 update_plan {"explanation":"先调研再改","steps":[{"status":"completed","title":"查"},{"status":"in_progress","title":"改"}]}`,
+				`结果 先调研再改`,
+				`调用 update_plan {"explanation":"失败说明","steps":[{"status":"pending","title":"验"}]}`,
+				`结果 error: invalid plan`,
+				`调用 update_plan {"steps":[{"status":"completed","title":"收尾"}]}`,
+				`结果 plan updated`,
+			)
+		})
+	}
+}

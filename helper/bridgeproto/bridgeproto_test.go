@@ -969,3 +969,191 @@ func TestStreamWriterConcurrentRace(t *testing.T) {
 		t.Fatalf("unexpected concurrent replay stats: %+v", stats)
 	}
 }
+
+func TestEncodeMarshalByteEquivalenceAndNoHTMLEscape(t *testing.T) {
+	hdr := Header{
+		Harness:     HarnessAgy,
+		SessionID:   "s-eq",
+		Seq:         7,
+		TimestampMs: 1700000000123,
+	}
+	body := UserReplayBody{
+		Content:  `<bash-stdout>a & b > c && d < e</bash-stdout>`,
+		IsReplay: true,
+	}
+
+	encoded, err := EncodeFrame(hdr, body)
+	if err != nil {
+		t.Fatalf("EncodeFrame: %v", err)
+	}
+	if bytes.Contains(encoded, []byte(`\u003c`)) || bytes.Contains(encoded, []byte(`\u003e`)) || bytes.Contains(encoded, []byte(`\u0026`)) {
+		t.Fatalf("EncodeFrame must not escape HTML chars: %s", encoded)
+	}
+
+	frame, err := NewFrame(hdr, body)
+	if err != nil {
+		t.Fatalf("NewFrame: %v", err)
+	}
+	marshaled, err := MarshalFrame(frame)
+	if err != nil {
+		t.Fatalf("MarshalFrame: %v", err)
+	}
+	if !bytes.Equal(encoded, marshaled) {
+		t.Fatalf("EncodeFrame != MarshalFrame(NewFrame):\nencode:  %s\nmarshal: %s", encoded, marshaled)
+	}
+
+	// 与标准 json.Marshal 线协议 JSON 语义 100% 等价。
+	legacyPayload, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gotObj, wantObj map[string]any
+	if err := json.Unmarshal(frame.Payload, &gotObj); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(legacyPayload, &wantObj); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(gotObj, wantObj) {
+		t.Fatalf("payload semantic mismatch:\ngot:  %#v\nwant: %#v", gotObj, wantObj)
+	}
+
+	// MarshalFrame 对损坏的 RawMessage 仍 fail-closed。
+	badFrame := frame
+	badFrame.Payload = json.RawMessage(`{broken`)
+	if _, err := MarshalFrame(badFrame); !errors.Is(err, ErrInvalidJSON) {
+		t.Fatalf("MarshalFrame invalid payload err = %v, want ErrInvalidJSON", err)
+	}
+
+	// 无 payload 的合法 Frame 仍可正确序列化。
+	emptyPayloadFrame := Frame{Header: Header{BusProtocol: ProtocolVersion, Harness: HarnessAgy, Kind: KindNotice}}
+	emptyOut, err := MarshalFrame(emptyPayloadFrame)
+	if err != nil {
+		t.Fatalf("MarshalFrame empty payload: %v", err)
+	}
+	if bytes.Contains(emptyOut, []byte(`"payload"`)) {
+		t.Fatalf("empty payload should be omitted: %s", emptyOut)
+	}
+}
+
+func TestDecodeIsolatesReturnedPayloadFromInputBuffer(t *testing.T) {
+	line := []byte(`{"bus_protocol":2,"harness":"agy","seq":42,"kind":"future_event","payload":{"msg":"hello"}}`)
+	wantPayload := `{"msg":"hello"}`
+
+	f, body, err := DecodeLenient(line)
+	if err != nil {
+		t.Fatalf("DecodeLenient: %v", err)
+	}
+	// 原地覆盖输入缓冲（模拟 bufio.Scanner 复用）。
+	for i := range line {
+		line[i] = 'X'
+	}
+	ub, ok := body.(UnknownBody)
+	if !ok {
+		t.Fatalf("expected UnknownBody, got %T", body)
+	}
+	if string(f.Payload) != wantPayload || string(ub.Raw) != wantPayload {
+		t.Fatalf("returned payload corrupted after input overwrite: frame=%q body=%q", f.Payload, ub.Raw)
+	}
+	if bytes.Equal(f.Payload, ub.Raw) != true {
+		t.Fatalf("expected frame payload and unknown raw to match")
+	}
+
+	// 已知帧解码也必须与输入缓冲解耦。
+	knownLine := []byte(`{"bus_protocol":2,"harness":"agy","seq":43,"kind":"content_delta","payload":{"block_index":0,"block_kind":"text","delta":"abc"}}`)
+	kf, kbody, err := Decode(knownLine)
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	for i := range knownLine {
+		knownLine[i] = 'Y'
+	}
+	if string(kf.Payload) != `{"block_index":0,"block_kind":"text","delta":"abc"}` {
+		t.Fatalf("known frame payload corrupted: %q", kf.Payload)
+	}
+	if kbody.(ContentDeltaBody).Delta != "abc" {
+		t.Fatalf("known frame body corrupted: %+v", kbody)
+	}
+}
+
+func TestPoolConcurrentEncodeDecodeRace(t *testing.T) {
+	const workers = 16
+	const iters = 100
+	var wg sync.WaitGroup
+	for g := range workers {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for i := range iters {
+				delta := strings.Repeat("a", (i%16)+1)
+				if i%10 == 0 {
+					// 周期性触发超过池上限的大帧路径。
+					delta = strings.Repeat("z", maxPooledFrameBufSize+128)
+				}
+				hdr := Header{Harness: HarnessAgy, SessionID: "s-pool", Seq: uint64(id*iters + i + 1)}
+				body := ContentDeltaBody{BlockIndex: id, BlockKind: "text", Delta: delta}
+
+				raw, err := EncodeFrame(hdr, body)
+				if err != nil {
+					t.Errorf("EncodeFrame: %v", err)
+					return
+				}
+				f, err := NewFrame(hdr, body)
+				if err != nil {
+					t.Errorf("NewFrame: %v", err)
+					return
+				}
+				raw2, err := MarshalFrame(f)
+				if err != nil {
+					t.Errorf("MarshalFrame: %v", err)
+					return
+				}
+				if !bytes.Equal(raw, raw2) {
+					t.Errorf("EncodeFrame != MarshalFrame(NewFrame)")
+					return
+				}
+				_, dec, err := Decode(raw)
+				if err != nil {
+					t.Errorf("Decode: %v", err)
+					return
+				}
+				if got := dec.(ContentDeltaBody); got.Delta != delta || got.BlockIndex != id {
+					t.Errorf("decoded mismatch: got index=%d len=%d", got.BlockIndex, len(got.Delta))
+					return
+				}
+				if _, _, err := DecodeLenient(raw); err != nil {
+					t.Errorf("DecodeLenient: %v", err)
+					return
+				}
+			}
+		}(g)
+	}
+	wg.Wait()
+}
+
+func BenchmarkEncodeFrame(b *testing.B) {
+	hdr := Header{Harness: HarnessAgy, SessionID: "s-bench", Seq: 100}
+	body := ContentDeltaBody{MessageID: "msg-1", BlockIndex: 0, BlockKind: "text", Delta: "streaming delta payload chunk <ok>"}
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := EncodeFrame(hdr, body); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkDecode(b *testing.B) {
+	raw, err := EncodeFrame(
+		Header{Harness: HarnessAgy, SessionID: "s-bench", Seq: 100},
+		ContentDeltaBody{MessageID: "msg-1", BlockIndex: 0, BlockKind: "text", Delta: "streaming delta payload chunk <ok>"},
+	)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, _, err := Decode(raw); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

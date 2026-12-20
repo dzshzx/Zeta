@@ -9,19 +9,18 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/atomicfile"
+	"github.com/dzshzx/Zeta/helper/filelock"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 const (
-	commandUsageLimit      = 50
-	commandUsageMaxBytes   = 1024 * 1024
-	codexLockTimeout       = 100 * time.Millisecond
-	codexLockRetryInterval = 10 * time.Millisecond
+	commandUsageLimit    = 50
+	commandUsageMaxBytes = 1024 * 1024
+	codexLockTimeout     = 100 * time.Millisecond
 )
 
 type rawCommandMeta struct {
@@ -393,45 +392,25 @@ func appendCodexUsageBatch(path string, entries []string) ([]string, error) {
 		return nil, err
 	}
 	lockPath := strings.TrimSuffix(path, filepath.Ext(path)) + ".lock"
-	lockFile, err := os.OpenFile(lockPath, os.O_CREATE|os.O_WRONLY, 0o600)
+	var list []string
+	err := filelock.WithFileLockTimeout(lockPath, codexLockTimeout, func() error {
+		list = append(readCodexUsageArray(path), entries...)
+		if len(list) > commandUsageLimit {
+			list = list[len(list)-commandUsageLimit:]
+		}
+		data, err := json.Marshal(list)
+		if err != nil {
+			return err
+		}
+		if len(data) > commandUsageMaxBytes {
+			return errors.New("codex usage exceeds max bytes")
+		}
+		return atomicfile.Write(path, data, 0o600)
+	})
 	if err != nil {
-		return nil, err
-	}
-	defer lockFile.Close()
-	if err := tryLockWithTimeout(lockFile, codexLockTimeout); err != nil {
-		return nil, err
-	}
-	defer func() { _ = syscall.Flock(int(lockFile.Fd()), syscall.LOCK_UN) }()
-
-	list := append(readCodexUsageArray(path), entries...)
-	if len(list) > commandUsageLimit {
-		list = list[len(list)-commandUsageLimit:]
-	}
-	data, err := json.Marshal(list)
-	if err != nil {
-		return nil, err
-	}
-	if len(data) > commandUsageMaxBytes {
-		return nil, errors.New("codex usage exceeds max bytes")
-	}
-	if err := atomicfile.Write(path, data, 0o600); err != nil {
 		return nil, err
 	}
 	return list, nil
-}
-
-func tryLockWithTimeout(f *os.File, timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
-	for {
-		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-		if err == nil {
-			return nil
-		}
-		if time.Now().After(deadline) {
-			return err
-		}
-		time.Sleep(codexLockRetryInterval)
-	}
 }
 
 func matchUsedCommands(harness, text string, rawList json.RawMessage) []rawCommandMeta {

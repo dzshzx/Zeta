@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/atomicfile"
+	"github.com/dzshzx/Zeta/helper/filelock"
 )
 
 // ACPConfigChoice 表示 ACP configOptions[].options[] 中的单个候选项。
@@ -260,40 +261,24 @@ func WriteScenarioFile(path string, turns []Turn) error {
 	return atomicfile.Write(path, []byte(sb.String()), 0o644)
 }
 
-// ClaimSharedTurn 使用纯 Go 锁目录原子推进 scenarioPath.turn 的共享轮次号（1-based），
-// 无需外部 flock 命令，支持多进程并发测试（Linux/Windows 通用）。
+const sharedTurnLockTimeout = 5 * time.Second
+
+// ClaimSharedTurn 经 helper/filelock 独占锁原子推进 scenarioPath.turn 的共享轮次号（1-based），
+// 保持锁路径为 scenarioPath.turn.lock（兼容 FakeAgy.kt 的清理命令），支持多进程并发测试（Linux/Windows 通用）。
 func ClaimSharedTurn(scenarioPath string) (int, error) {
 	progressPath := scenarioPath + ".turn"
-	lockDir := scenarioPath + ".turn.lock"
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		err := os.Mkdir(lockDir, 0o700)
-		if err == nil {
-			break
-		}
-		if !os.IsExist(err) {
-			return 0, err
-		}
-		if time.Now().After(deadline) {
-			// 清理陈旧锁后最后重试一次。
-			_ = os.RemoveAll(lockDir)
-			if err2 := os.Mkdir(lockDir, 0o700); err2 != nil {
-				return 0, err2
+	lockPath := scenarioPath + ".turn.lock"
+	var n int
+	err := filelock.WithFileLockTimeout(lockPath, sharedTurnLockTimeout, func() error {
+		if raw, err := os.ReadFile(progressPath); err == nil {
+			if parsed, convErr := strconv.Atoi(strings.TrimSpace(string(raw))); convErr == nil && parsed > 0 {
+				n = parsed
 			}
-			break
 		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	defer func() { _ = os.RemoveAll(lockDir) }()
-
-	n := 0
-	if raw, err := os.ReadFile(progressPath); err == nil {
-		if parsed, convErr := strconv.Atoi(strings.TrimSpace(string(raw))); convErr == nil && parsed > 0 {
-			n = parsed
-		}
-	}
-	n++
-	if err := atomicfile.Write(progressPath, []byte(strconv.Itoa(n)+"\n"), 0o644); err != nil {
+		n++
+		return atomicfile.Write(progressPath, []byte(strconv.Itoa(n)+"\n"), 0o644)
+	})
+	if err != nil {
 		return 0, err
 	}
 	return n, nil

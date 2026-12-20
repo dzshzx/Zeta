@@ -2,13 +2,20 @@
 package filelock
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 )
+
+// ErrBusy 表示非阻塞 TryLock 时锁已被当前进程内其他调用方或其他进程持有。
+var ErrBusy = errors.New("filelock: lock busy")
+
+const defaultPollInterval = 10 * time.Millisecond
 
 type fileLockEntry struct {
 	mu   sync.Mutex
@@ -22,7 +29,7 @@ var fileLocks = struct {
 	m: map[string]*fileLockEntry{},
 }
 
-func acquireProcessLock(key string) func() {
+func acquireEntry(key string) *fileLockEntry {
 	fileLocks.mu.Lock()
 	entry := fileLocks.m[key]
 	if entry == nil {
@@ -31,17 +38,37 @@ func acquireProcessLock(key string) func() {
 	}
 	entry.refs++
 	fileLocks.mu.Unlock()
+	return entry
+}
 
+func releaseEntryRef(key string, entry *fileLockEntry) {
+	fileLocks.mu.Lock()
+	entry.refs--
+	if entry.refs == 0 {
+		delete(fileLocks.m, key)
+	}
+	fileLocks.mu.Unlock()
+}
+
+func acquireProcessLock(key string) func() {
+	entry := acquireEntry(key)
 	entry.mu.Lock()
 	return func() {
 		entry.mu.Unlock()
-		fileLocks.mu.Lock()
-		entry.refs--
-		if entry.refs == 0 {
-			delete(fileLocks.m, key)
-		}
-		fileLocks.mu.Unlock()
+		releaseEntryRef(key, entry)
 	}
+}
+
+func tryAcquireProcessLock(key string) (func(), bool) {
+	entry := acquireEntry(key)
+	if !entry.mu.TryLock() {
+		releaseEntryRef(key, entry)
+		return nil, false
+	}
+	return func() {
+		entry.mu.Unlock()
+		releaseEntryRef(key, entry)
+	}, true
 }
 
 // ResolveWritePath 将目标路径解引到实际要写入的目标；若解引后仍为符号链接或父目录段存在符号链接成环，返回错误。
@@ -83,6 +110,69 @@ func LockFile(lockPath string) (func(), error) {
 	}, nil
 }
 
+// TryLock 非阻塞尝试拿住 lockPath 这把锁（进程内 TryLock + 跨进程非阻塞文件锁：
+// Unix 为 LOCK_EX|LOCK_NB，Windows 为 LOCKFILE_EXCLUSIVE_LOCK|LOCKFILE_FAIL_IMMEDIATELY）。
+// 锁已被占用时立即返回 ErrBusy。
+func TryLock(lockPath string) (func(), error) {
+	if lockPath == "" {
+		return nil, os.ErrInvalid
+	}
+	target, err := ResolveWritePath(lockPath)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+		return nil, err
+	}
+	releaseProc, ok := tryAcquireProcessLock(target)
+	if !ok {
+		return nil, ErrBusy
+	}
+	unlockFile, err := tryLockOSFile(target)
+	if err != nil {
+		releaseProc()
+		return nil, err
+	}
+	return func() {
+		unlockFile()
+		releaseProc()
+	}, nil
+}
+
+func lockFileContext(ctx context.Context, lockPath string) (func(), error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	var timer *time.Timer
+	defer func() {
+		if timer != nil {
+			timer.Stop()
+		}
+	}()
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		unlock, err := TryLock(lockPath)
+		if err == nil {
+			return unlock, nil
+		}
+		if !errors.Is(err, ErrBusy) {
+			return nil, err
+		}
+		if timer == nil {
+			timer = time.NewTimer(defaultPollInterval)
+		} else {
+			timer.Reset(defaultPollInterval)
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-timer.C:
+		}
+	}
+}
+
 // WithFileLock 拿着 lockPath 这把锁（见 LockFile）运行 fn。
 func WithFileLock(lockPath string, fn func() error) error {
 	unlock, err := LockFile(lockPath)
@@ -91,6 +181,23 @@ func WithFileLock(lockPath string, fn func() error) error {
 	}
 	defer unlock()
 	return fn()
+}
+
+// WithFileLockContext 在 ctx 未取消/超时前轮询获取 lockPath 独占锁并执行 fn。
+func WithFileLockContext(ctx context.Context, lockPath string, fn func() error) error {
+	unlock, err := lockFileContext(ctx, lockPath)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return fn()
+}
+
+// WithFileLockTimeout 在 timeout 内获取 lockPath 独占锁并执行 fn。
+func WithFileLockTimeout(lockPath string, timeout time.Duration, fn func() error) error {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	return WithFileLockContext(ctx, lockPath, fn)
 }
 
 type resolvedLink struct {

@@ -37,10 +37,7 @@
 - [ ] **将各工具只读委派启动档与禁用工具清单收口进 `harnessdef.Harness`，并把 `zeta-peers` 工具名常量统一到 `helper/sessionproto`。**（起点 `helper/conv/delegation.go` 的 `prepareReadOnlyProfile`）
 - [ ] **合并 `peerhub` 与 `harnesscfg/agyparse` 重复的 `.git` 工作区与 `HEAD` 探测实现为共用内部包。**（起点 `helper/internal/peerhub/scope.go` 的 `findGitDir`）
 - [ ] **将 `codexbridge` 与 `agybridge` 重复的禁用工具及 MCP 表单匹配逻辑收口至 `helper/bridgekit`。**（起点 `helper/codexbridge/prompts.go` 的 `isElicitationDenied`）
-- [ ] **统一 Codex `turn/plan/updated` 实时流与 `codexstore` 重载后的计划步骤及 `explanation` 口径。**（起点 `helper/codexbridge/stream.go` 的 `onTurnPlanUpdated`）
-- [ ] **优化 `helper/bridgeproto` 总线帧编解码为单遍零多余拷贝并复用缓冲池。**（起点 `helper/bridgeproto/frames.go` 的 `MarshalFrame`）
-- [ ] **为 `helper/filelock` 补齐 `TryLock` 与带取消上下文锁并迁入剩余 `syscall.Flock` 及 `fakeagy` 锁调用。**（起点 `helper/filelock/filelock.go`）
-- [ ] **将 `mutateAgySettings` 锁内回退的模型目录探测移至锁外执行以缩短 `settings.lock` 持锁时间。**（起点 `helper/harnesscfg/agysettings.go` 的 `mutateAgySettings`）
+- [ ] **合并 `phonewake`、`phonemcp`、`phonehub`、`phoneuse`、`peeruse`、`sysops` 与 `accounts/codex` 重复的包名与设备标识校验、有界行读、回环判断、环境变量替换与进程组清理实现。**（起点 `helper/internal/phonewake/proto.go`）
 
 ### 跨端界面、侧栏与交互
 
@@ -56,12 +53,11 @@
 - [ ] **将主对话审批与委派代理审批的展示投影统一收口至中枢单轨字段，消除双端 `EffectivePrompts` 分支。**（起点 `hub/chat/state.go` 的 `EffectivePrompts`）
 - [ ] **将 `DocumentBuilder`、`MarkdownBlocks`、`ParserSession` 中的重型块语言判定收口至 `MarkdownFences`，并减少 `ThinkingTailWindow` 单行重复引用前缀扫描。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/MarkdownFences.kt`）
 - [ ] **在 `FollowBottom` 内建显式收尾贴底信号取代数字助理 260ms 定时窗口，并将 `CompactionSheet` 双模滚动收敛为单层虚拟化列表。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/chat/FollowBottom.kt`）
-- [ ] **将 Android 历史归档定时任务与通知规则从活跃模型拆分为独立只读类型，并接通两端 `settings.archived_automations` 展示。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/core/notify/NotifyRules.kt`）
 
 ### 安全、配置与远端连接
 
 - [ ] **两端添加远程主机统一改为先确认指纹再认证的两步 TOFU。**（起点 `hub/mobile/devices.go`）
-- [ ] **统一宿主、中枢与 Android 三端 v1→v2 迁移对默认引擎与空白自动化列表的处理策略，并优化 Host 稳态快检与 `commands.json` 显式归档结构。**（起点 `hub/settings/legacy.go`）
+- [ ] **将 `PhoneKeepAliveController` 的默认网络 WiFi 监听并入 `HubHost.watchNetwork`，并补齐 Go/Kotlin 跨端唤醒广播契约测试。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/core/PhoneKeepAliveController.kt`）
 
 ### CI、测试与文档
 

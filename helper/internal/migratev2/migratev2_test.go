@@ -80,7 +80,7 @@ func TestMigrateHostEndToEndV1ToV2(t *testing.T) {
 		t.Fatalf("MigrateHost: %v", err)
 	}
 
-	// 1. commands.json 升级为显式 harness 的 v2，裸键标 "claude"（绝不静默改 "agy"）。
+	// 1. commands.json 升级为显式 harness 的 v2：活跃工具入 entries，旧 Claude 项入显式 archived_entries（archived:true，绝不静默改 "agy"）。
 	var cmds CommandsV2
 	rawCmds, err := os.ReadFile(filepath.Join(dir, "commands.json"))
 	if err != nil {
@@ -89,12 +89,15 @@ func TestMigrateHostEndToEndV1ToV2(t *testing.T) {
 	if err := json.Unmarshal(rawCmds, &cmds); err != nil {
 		t.Fatal(err)
 	}
-	if cmds.SchemaVersion != 2 || len(cmds.Entries) != 3 {
+	if cmds.SchemaVersion != 2 || len(cmds.Entries) != 2 || len(cmds.ArchivedEntries) != 1 {
 		t.Fatalf("commands v2 = %+v", cmds)
 	}
-	oldClaude, ok := cmds.Entries["claude\x00/work/old-claude"]
-	if !ok || oldClaude.Harness != "claude" || oldClaude.Cwd != "/work/old-claude" || oldClaude.Seq != 10 {
-		t.Fatalf("旧 Claude 命令项未显式标 claude: %+v", cmds.Entries)
+	oldClaude, ok := cmds.ArchivedEntries["claude\x00/work/old-claude"]
+	if !ok || oldClaude.Harness != "claude" || oldClaude.Cwd != "/work/old-claude" || oldClaude.Seq != 10 || !oldClaude.Archived {
+		t.Fatalf("旧 Claude 命令项未显式归档到 archived_entries: %+v", cmds)
+	}
+	if _, leaked := cmds.Entries["claude\x00/work/old-claude"]; leaked {
+		t.Fatalf("旧 Claude 命令项不应出现在活跃 entries 中: %+v", cmds.Entries)
 	}
 	if agyEntry, ok := cmds.Entries["agy\x00/work/agy-app"]; !ok || agyEntry.Harness != "agy" || agyEntry.Seq != 20 {
 		t.Fatalf("AGY 命令项异常: %+v", cmds.Entries)
@@ -684,8 +687,11 @@ func TestMigrateHostDeterministicExplicitKeyPrecedence(t *testing.T) {
 			if err := json.Unmarshal(gotCmds, &c); err != nil {
 				t.Fatal(err)
 			}
-			if e := c.Entries["claude\x00/work"]; e.Seq != 2 {
-				t.Fatalf("显式键应优先，got %+v", e)
+			if len(c.Entries) != 0 {
+				t.Fatalf("旧 Claude 命令不应进入活跃 entries，got %+v", c.Entries)
+			}
+			if e := c.ArchivedEntries["claude\x00/work"]; e.Seq != 2 || !e.Archived {
+				t.Fatalf("显式归档键应优先且标 archived=true，got %+v", e)
 			}
 			var w ContextWindowsV2
 			if err := json.Unmarshal(gotWins, &w); err != nil {
@@ -780,5 +786,54 @@ func TestStrictInt64AndContextWindowsValidation(t *testing.T) {
 	writeTestFile(t, winPath, []byte(`{"schema_version":2,"windows":{"agy:gemini-4-neon":-1}}`))
 	if _, err := planContextWindows(winPath); err == nil {
 		t.Fatal("v2 context-windows.json 含负窗口值应 fail-closed 报错")
+	}
+}
+
+func TestCheckDoneFastRejectsV99AndDetectsResidualState(t *testing.T) {
+	dir := t.TempDir()
+	seedFullV1HostDir(t, dir)
+	if err := MigrateHost(dir); err != nil {
+		t.Fatalf("MigrateHost: %v", err)
+	}
+	donePath := filepath.Join(dir, DoneMarkerFile)
+	dirs, err := resolveDirs(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done, err := checkDoneFast(donePath, dirs); err != nil || !done {
+		t.Fatalf("稳态快检应返回 (true, nil)，实际 (%v, %v)", done, err)
+	}
+
+	// 残留 .v2.staged 时快检必须回退冷路径。
+	staged := filepath.Join(dir, "commands.json"+StagedSuffix)
+	writeTestFile(t, staged, []byte("{}"))
+	if done, err := checkDoneFast(donePath, dirs); err != nil || done {
+		t.Fatalf("残留 staged 时应回退冷路径，实际 (%v, %v)", done, err)
+	}
+	_ = os.Remove(staged)
+
+	// 遗留 idle-minutes 时快检必须回退冷路径。
+	idle := filepath.Join(dir, "idle-minutes")
+	writeTestFile(t, idle, []byte("10\n"))
+	if done, err := checkDoneFast(donePath, dirs); err != nil || done {
+		t.Fatalf("遗留 idle-minutes 时应回退冷路径，实际 (%v, %v)", done, err)
+	}
+	_ = os.Remove(idle)
+
+	// 目标 JSON 头部出现 schema_version=99 时快检必须 fail-closed 报错。
+	origCmds, err := os.ReadFile(filepath.Join(dir, "commands.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, filepath.Join(dir, "commands.json"), []byte(`{"schema_version":99,"entries":{}}`))
+	if done, err := checkDoneFast(donePath, dirs); err == nil || done {
+		t.Fatalf("目标 v99 时快检应 fail-closed 报错，实际 (%v, %v)", done, err)
+	}
+	writeTestFile(t, filepath.Join(dir, "commands.json"), origCmds)
+
+	// 存在 .migrate-v2.done 但内容损坏/v99 时必须 fail-closed 报错。
+	writeTestFile(t, donePath, []byte(`{"schema_version":99,"files":[]}`))
+	if done, err := checkDoneFast(donePath, dirs); err == nil || done {
+		t.Fatalf("done v99 时快检应 fail-closed 报错，实际 (%v, %v)", done, err)
 	}
 }
