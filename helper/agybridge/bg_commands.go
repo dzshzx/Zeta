@@ -3,7 +3,9 @@ package agybridge
 import (
 	"cmp"
 	"encoding/json"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
@@ -56,10 +58,7 @@ func bgTaskDescription(name string, raw json.RawMessage) string {
 			return strings.TrimSpace(first)
 		}
 		if cron, _ := decoded["CronExpression"].(string); strings.TrimSpace(cron) != "" {
-			return "Cron: " + strings.TrimSpace(cron)
-		}
-		if decoded["DurationSeconds"] != nil {
-			return "Timer"
+			return strings.TrimSpace(cron)
 		}
 		return ""
 	}
@@ -91,7 +90,7 @@ func (b *bridge) registerActiveTask(task *bgTask, toolUseID string, isBackground
 }
 
 func (b *bridge) settleBackgroundCommand(callID string, tr *trackedTool, taskID string) {
-	if tr.failed || taskID == "" || taskID == tr.backgroundID {
+	if tr.failed || tr.status == bridgeproto.ToolCancelled || taskID == "" || taskID == tr.backgroundID {
 		return
 	}
 	// 已结束的任务号可被新调用明确复用，仍在运行的任务不能重复登记。
@@ -158,9 +157,23 @@ func (b *bridge) finishCommandFromToolResult(tr *trackedTool, resText string) {
 		b.finishActiveTask(tr.backgroundID, "stopped", "")
 	case tr.failed:
 		b.finishActiveTask(tr.backgroundID, "failed", "")
-	case tr.name == "schedule":
-		b.finishActiveTask(tr.backgroundID, "completed", "")
 	}
+}
+
+func (b *bridge) emitBackgroundableToolResult(callID string, tr *trackedTool, resText string) {
+	taskID := agystore.ParseBgCommandID(resText)
+	if taskID != "" {
+		b.settleBackgroundCommand(callID, tr, taskID)
+	}
+	b.emitToolResult("", callID, tr)
+	if taskID == "" && tr.backgroundID != "" {
+		b.finishCommandFromToolResult(tr, resText)
+	}
+}
+
+func (b *bridge) invalidateBgDiscoverLocked() {
+	b.hasBgDiscoverStat = false
+	b.bgDiscoverGen++
 }
 
 func parseManageTaskStatus(out string, isWorkflow bool) (string, bool) {
@@ -216,7 +229,7 @@ func (b *bridge) deferPendingCommandsLocked(ts *turnStream) {
 		}
 	}
 	if added {
-		b.hasBgDiscoverStat = false
+		b.invalidateBgDiscoverLocked()
 		b.ensureAsyncWatch()
 	}
 }
@@ -275,7 +288,8 @@ func (b *bridge) applyDiscoveredCommandsLocked(sid string, pending map[string]*t
 	}
 	if tail != nil {
 		s := &b.swarmOutputs
-		for id, tr := range pending {
+		for _, id := range slices.Sorted(maps.Keys(pending)) {
+			tr := pending[id]
 			if !b.isTrackedPendingCommandLocked(id, tr) || tr.done || tr.backgroundID != "" {
 				continue
 			}
@@ -302,9 +316,11 @@ func (b *bridge) applyDiscoveredCommandsLocked(sid string, pending map[string]*t
 			continue
 		}
 		if countPoll {
-			u.polls++
-			if u.polls >= maxUnresolvedPolls {
-				delete(b.unresolvedCommands, id)
+			if _, checked := pending[id]; checked {
+				u.polls++
+				if u.polls >= maxUnresolvedPolls {
+					delete(b.unresolvedCommands, id)
+				}
 			}
 		}
 	}
@@ -319,8 +335,10 @@ func (b *bridge) discoverBackgroundCommandsWithPoll(countPoll bool) {
 	var pending map[string]*trackedTool
 	var lastStat fsutil.FileStat
 	var hasLastStat bool
+	var gen uint64
 	if !b.RunOnLoop(func() {
 		sid, pending = b.collectPendingCommandsLocked()
+		gen = b.bgDiscoverGen
 		if b.hasBgDiscoverStat && b.bgDiscoverSID == sid {
 			lastStat, hasLastStat = b.bgDiscoverStat, true
 		}
@@ -333,7 +351,7 @@ func (b *bridge) discoverBackgroundCommandsWithPoll(countPoll bool) {
 		tail = agystore.ReadToolOutputTail(b.agyDir, sid)
 	}
 	b.RunOnLoop(func() {
-		if b.SessionID() == sid {
+		if b.SessionID() == sid && b.bgDiscoverGen == gen && tail != nil {
 			b.bgDiscoverSID, b.bgDiscoverStat, b.hasBgDiscoverStat = sid, st, true
 		}
 		b.applyDiscoveredCommandsLocked(sid, pending, tail, countPoll)
@@ -352,7 +370,9 @@ func (b *bridge) discoverBackgroundCommandsOnLoop() {
 	var tail *agystore.ToolOutputTail
 	if !b.hasBgDiscoverStat || b.bgDiscoverSID != sid || st != b.bgDiscoverStat {
 		tail = agystore.ReadToolOutputTail(b.agyDir, sid)
-		b.bgDiscoverSID, b.bgDiscoverStat, b.hasBgDiscoverStat = sid, st, true
+		if tail != nil {
+			b.bgDiscoverSID, b.bgDiscoverStat, b.hasBgDiscoverStat = sid, st, true
+		}
 	}
 	b.applyDiscoveredCommandsLocked(sid, pending, tail, false)
 }

@@ -469,19 +469,21 @@ func (sc *endsScan) applySystemNotices(st rawStep) {
 
 func hasSystemMessageSender(content, id string) bool {
 	needle := "sender=" + id
-	for rest := content; ; {
-		idx := strings.Index(rest, needle)
-		if idx < 0 {
+	for pos := 0; pos < len(content); {
+		rel := strings.Index(content[pos:], needle)
+		if rel < 0 {
 			return false
 		}
+		idx := pos + rel
 		after := idx + len(needle)
-		validEnd := after == len(rest) || rest[after] == ' ' || rest[after] == '\t' || rest[after] == '\r' || rest[after] == '\n'
-		lineStart := strings.LastIndexByte(rest[:idx], '\n') + 1
-		if validEnd && strings.HasPrefix(strings.TrimSpace(rest[lineStart:idx]), "[Message]") {
+		validEnd := after == len(content) || content[after] == ' ' || content[after] == '\t' || content[after] == '\r' || content[after] == '\n'
+		lineStart := strings.LastIndexByte(content[:idx], '\n') + 1
+		if validEnd && strings.HasPrefix(strings.TrimSpace(content[lineStart:idx]), "[Message]") {
 			return true
 		}
-		rest = rest[after:]
+		pos = after
 	}
+	return false
 }
 
 func workflowFinishedStatus(seg string) string {

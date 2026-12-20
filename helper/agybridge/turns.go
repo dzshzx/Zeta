@@ -627,7 +627,7 @@ func (b *bridge) runClear(uuid string) {
 		b.claimedSubagents = nil
 		b.unresolvedSubagents = nil
 		b.unresolvedCommands = nil
-		b.hasBgDiscoverStat = false
+		b.invalidateBgDiscoverLocked()
 		b.subTools = nil
 		b.pendingStepSteers = nil
 		b.stepInjectHandedOff = false

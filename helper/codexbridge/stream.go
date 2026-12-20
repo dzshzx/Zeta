@@ -444,12 +444,13 @@ func (b *bridge) onItemCompleted(raw json.RawMessage) {
 	}
 	b.endActivity(it)
 	ts := b.streamFor(turnID)
-	if ts == nil {
-		if it.Type == "commandExecution" {
-			for _, s := range it.Steps() {
-				b.emitCompletedStep(it, s, b.lookupTool(nil, s.ID), "")
-			}
+	if it.Type == "commandExecution" && (ts == nil || (ts.tools[it.ID] == nil && b.lookupTool(nil, it.ID) != nil)) {
+		for _, s := range it.Steps() {
+			b.emitCompletedStep(it, s, b.lookupTool(nil, s.ID), "")
 		}
+		return
+	}
+	if ts == nil {
 		return
 	}
 	switch it.Type {

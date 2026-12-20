@@ -637,10 +637,23 @@ func TestScheduleBackgroundTaskAndClaimSwarmOutputs(t *testing.T) {
 			t.Fatal("周期性 schedule 触发一次后仍应保持运行")
 		}
 
+		// 周期性 cron 收到普通 completed（不含退出码或取消）不应被误标完成
+		b.onToolUpdate(json.RawMessage(`{"toolCallId":"sched-cron","name":"schedule","status":"completed","rawOutput":{"output":"Scheduled"}}`))
+		if b.activeTasks[cronID] == nil {
+			t.Fatal("周期性 schedule 收到普通 completed 时仍应保持运行")
+		}
+
 		// 取消 cron 后应结束
 		b.onToolUpdate(json.RawMessage(`{"toolCallId":"kill-cron","name":"manage_task","status":"completed","rawInput":{"Action":"kill","TaskId":"` + cronID + `"},"rawOutput":{"output":"Task \"` + cronID + `\" cancelled."}}`))
 		if b.activeTasks[cronID] != nil {
 			t.Fatal("manage_task(kill) 后 cron 应从 activeTasks 结束")
+		}
+
+		// cancelled 工具调用即使输出含回执文本也不应登记后台任务
+		cancelledID := sid + "/task-12"
+		b.onToolUpdate(json.RawMessage(`{"toolCallId":"cmd-cancel","name":"run_command","status":"cancelled","rawOutput":{"output":"Tool is running as a background task with task id: ` + cancelledID + `"}}`))
+		if b.activeTasks[cancelledID] != nil {
+			t.Fatal("cancelled 调用不应登记为运行中后台任务")
 		}
 	})
 

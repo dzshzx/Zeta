@@ -488,7 +488,7 @@ func (b *bridge) mergeToolFields(ts *turnStream, callID string, tr *trackedTool,
 
 	if tr.name == "invoke_subagent" && finished && !tr.done {
 		b.fillSubagentFromTranscript(tr, u)
-	} else if (agystore.IsSwarmTool(tr.name) || tr.name == "manage_task" || isBackgroundableTaskTool(tr.name)) && finished && !tr.done {
+	} else if (agystore.IsSwarmTool(tr.name) || tr.name == "manage_task" || tr.name == "run_workflow") && finished && !tr.done {
 		b.fillSwarmToolFromTranscript(callID, tr, u)
 	}
 	if finished && !tr.done {
@@ -499,7 +499,7 @@ func (b *bridge) mergeToolFields(ts *turnStream, callID string, tr *trackedTool,
 		b.emitSubagentStarted(callID, tr)
 	}
 	if !finished && isBackgroundableTaskTool(tr.name) && len(tr.rawInput) > 0 && b.agyDir != "" {
-		b.hasBgDiscoverStat = false
+		b.invalidateBgDiscoverLocked()
 		b.ensureAsyncWatch()
 	}
 	if !finished || tr.done {
@@ -892,15 +892,11 @@ func (b *bridge) emitFinishedToolResult(callID string, tr *trackedTool, u acpToo
 	}
 	tr.texts = []string{resText}
 	tr.failed = tr.status == bridgeproto.ToolFailed || u.Status == "failed"
-	b.emitToolResult("", callID, tr)
 	if isBackgroundableTaskTool(tr.name) {
-		if taskID := agystore.ParseBgCommandID(resText); taskID != "" {
-			b.settleBackgroundCommand(callID, tr, taskID)
-		} else if tr.backgroundID != "" {
-			b.finishCommandFromToolResult(tr, resText)
-		}
+		b.emitBackgroundableToolResult(callID, tr, resText)
 		return
 	}
+	b.emitToolResult("", callID, tr)
 	switch tr.name {
 	case "manage_task":
 		b.applyManageTaskUpdate(tr, resText)

@@ -540,6 +540,63 @@ func TestCommandFinishedAfterTurnStillReports(t *testing.T) {
 	}
 }
 
+func TestFailedTurnDoesNotPromoteCommandAndCrossTurnCompletePreservesOutput(t *testing.T) {
+	t.Run("failed_turn_does_not_promote", func(t *testing.T) {
+		h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})
+		events := h.runTurn(func() {
+			h.notifyRaw("item/started", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"commandExecution","id":"cmd-fail","command":"sleep 10","status":"inProgress"}}`)
+			h.notifyRaw("turn/completed", `{"threadId":"thr-1","turn":{"id":"t-1","status":"failed","error":{"message":"upstream err"}}}`)
+		})
+		for _, ev := range events {
+			if _, ok := ev.Body.(bridgeproto.BackgroundTasksChangedBody); ok {
+				t.Fatalf("失败回合不应把未完成命令晋升为后台任务：%+v", ev.Body)
+			}
+		}
+	})
+
+	t.Run("cross_turn_complete_with_empty_turn_id_during_new_turn", func(t *testing.T) {
+		h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})
+		turn1 := h.runTurn(func() {
+			h.notifyRaw("item/started", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"commandExecution","id":"bg-1","command":"make","status":"inProgress"}}`)
+			h.notifyRaw("item/commandExecution/outputDelta", `{"threadId":"thr-1","turnId":"t-1","itemId":"bg-1","delta":"step 1\n"}`)
+			h.notifyRaw("turn/completed", turnDone)
+		})
+		h.srv.on("turn/start", func(id, _ json.RawMessage) {
+			h.srv.reply(id, map[string]any{"turn": map[string]any{"id": "t-2", "status": "inProgress"}})
+			h.notifyRaw("turn/started", `{"threadId":"thr-1","turn":{"id":"t-2","status":"inProgress"}}`)
+			// 新轮运行期间，旧跨轮命令带着空 turnId 完成：不得重发 ToolCallBody，且须保留缓存输出
+			h.notifyRaw("item/completed", `{"threadId":"thr-1","item":{"type":"commandExecution","id":"bg-1","command":"make","status":"completed","exitCode":0}}`)
+			h.notifyRaw("turn/completed", `{"threadId":"thr-1","turn":{"id":"t-2","status":"completed"}}`)
+		})
+		h.sendUserText("u-2", "second")
+		h.waitBus(func(ev busEvent) bool {
+			_, ok := ev.Body.(bridgeproto.TurnResultBody)
+			return ok && ev.Frame.TurnID == "t-2"
+		})
+		events := h.outBuf.Events(h.t)[len(turn1):]
+		var sawDupCall, sawResultWithBuf, sawTaskDone bool
+		for _, ev := range events {
+			switch b := ev.Body.(type) {
+			case bridgeproto.ToolCallBody:
+				if b.ToolCallID == "bg-1" {
+					sawDupCall = true
+				}
+			case bridgeproto.ToolResultBody:
+				if b.ToolCallID == "bg-1" && strings.Contains(b.Text, "step 1") && len(b.Terminals) == 1 {
+					sawResultWithBuf = true
+				}
+			case bridgeproto.TaskCompletedBody:
+				if b.TaskID == "bg-1" && b.Status == "completed" {
+					sawTaskDone = true
+				}
+			}
+		}
+		if sawDupCall || !sawResultWithBuf || !sawTaskDone {
+			t.Fatalf("新轮期间跨轮命令完成处理异常：dupCall=%v resultWithBuf=%v taskDone=%v", sawDupCall, sawResultWithBuf, sawTaskDone)
+		}
+	})
+}
+
 func TestLateRetryCannotChangeCurrentTurn(t *testing.T) {
 	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})
 	events := h.runTurn(func() {

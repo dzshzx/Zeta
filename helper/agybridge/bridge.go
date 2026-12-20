@@ -199,6 +199,7 @@ type bridge struct {
 	bgDiscoverSID       string
 	bgDiscoverStat      fsutil.FileStat
 	hasBgDiscoverStat   bool
+	bgDiscoverGen       uint64
 	subagentTask        map[string]string
 	subagentLabels      map[string]string
 	asyncWatchRunning   bool

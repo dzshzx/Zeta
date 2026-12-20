@@ -253,10 +253,11 @@ func (b *bridge) claimSwarmOutputs(force bool) {
 		s.claimStep(stepIdx)
 		a.tr.texts = []string{out}
 		if a.tr.done {
-			b.emitToolResult("", a.callID, a.tr)
-			b.applyManageTaskUpdate(a.tr, out)
 			if isBackgroundableTaskTool(a.tr.name) {
-				b.settleBackgroundCommand(a.callID, a.tr, agystore.ParseBgCommandID(out))
+				b.emitBackgroundableToolResult(a.callID, a.tr, out)
+			} else {
+				b.emitToolResult("", a.callID, a.tr)
+				b.applyManageTaskUpdate(a.tr, out)
 			}
 		}
 	}

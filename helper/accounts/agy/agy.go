@@ -367,7 +367,7 @@ func scanAgyProcs(home string) []accounts.Proc {
 	seen := map[int]bool{}
 	skipped := map[int]bool{}
 	heldSessions := map[string]bool{}
-	markActive := map[string]bool{}
+	markSnaps := map[string]cachedHostSnap{}
 	var out []accounts.Proc
 	agyDir := AgyDir(home)
 	for _, holder := range agystore.ActiveHolders(agyDir, "") {
@@ -382,7 +382,7 @@ func scanAgyProcs(home string) []accounts.Proc {
 			}
 			seen[holder.PID] = true
 			status := "idle"
-			if agystore.SessionRunStatus(agyDir, holder.Session) == sessionproto.StatusBusy || hostedMarkActive(home, holder.HostMark, markActive) {
+			if agystore.SessionRunStatus(agyDir, holder.Session) == sessionproto.StatusBusy || hostedMarkActive(home, holder.HostMark, holder.Session, markSnaps) {
 				status = "busy"
 			}
 			out = append(out, accounts.Proc{
@@ -396,7 +396,7 @@ func scanAgyProcs(home string) []accounts.Proc {
 			heldSessions[holder.Session] = true
 		}
 	}
-	bridges, sharedPIDs := scanAgyBridgeAndServerProcs(home, seen, skipped, markActive)
+	bridges, sharedPIDs := scanAgyBridgeAndServerProcs(home, seen, skipped, markSnaps)
 	for _, pid := range sharedPIDs {
 		if busyPID := busySharedServerFor(home, pid, heldSessions); busyPID > 0 {
 			out = append(out, accounts.Proc{PID: busyPID, Status: "busy", Kind: "server"})
@@ -406,7 +406,7 @@ func scanAgyProcs(home string) []accounts.Proc {
 	return append(out, bridges...)
 }
 
-func scanAgyBridgeAndServerProcs(home string, seen, skipped map[int]bool, markActive map[string]bool) (bridges []accounts.Proc, sharedPIDs []int) {
+func scanAgyBridgeAndServerProcs(home string, seen, skipped map[int]bool, markSnaps map[string]cachedHostSnap) (bridges []accounts.Proc, sharedPIDs []int) {
 	cleanHome := filepath.Clean(home)
 	self := os.Getpid()
 	for _, pid := range fsutil.ProcIDs() {
@@ -433,7 +433,7 @@ func scanAgyBridgeAndServerProcs(home string, seen, skipped map[int]bool, markAc
 		seen[pid] = true
 		mark := accounts.ReadProcEnv(pid, fsutil.HostMark)
 		status := "idle"
-		if hostedMarkActive(home, mark, markActive) {
+		if hostedMarkActive(home, mark, "", markSnaps) {
 			status = "busy"
 		}
 		bridges = append(bridges, accounts.Proc{
@@ -446,22 +446,31 @@ func scanAgyBridgeAndServerProcs(home string, seen, skipped map[int]bool, markAc
 	return bridges, sharedPIDs
 }
 
-func hostedMarkActive(home, mark string, cache map[string]bool) bool {
+type cachedHostSnap struct {
+	snap host.Snapshot
+	ok   bool
+}
+
+func hostedMarkActive(home, mark, session string, cache map[string]cachedHostSnap) bool {
 	if mark == "" {
 		return false
 	}
-	if active, ok := cache[mark]; ok {
-		return active
+	entry, seen := cache[mark]
+	if !seen {
+		if dir, ok := host.HostDirFromMark(home, mark); ok {
+			if snap, err := host.SnapshotDir(dir); err == nil {
+				entry = cachedHostSnap{snap: snap, ok: true}
+			}
+		}
+		cache[mark] = entry
 	}
-	dir, ok := host.HostDirFromMark(home, mark)
-	if !ok {
-		cache[mark] = false
+	if !entry.ok || !entry.snap.Active() {
 		return false
 	}
-	snap, err := host.SnapshotDir(dir)
-	active := err == nil && snap.Active()
-	cache[mark] = active
-	return active
+	if session != "" && entry.snap.Meta.Session != session {
+		return false
+	}
+	return true
 }
 
 func agyProcMatchesHome(pid int, cleanHome string) bool {

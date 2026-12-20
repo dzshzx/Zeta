@@ -1122,7 +1122,7 @@ func (b *bridge) finishActiveTurnLocked(status, errMsg string, durationMs int64)
 	t.finished = true
 	b.lastTurnID = t.turnID
 	if t.stream != nil {
-		if status != "interrupted" {
+		if status == "completed" {
 			b.promoteRunningCommandsLocked(t.stream, t.turnID)
 		}
 		t.stream.CloseOpenBlock()
