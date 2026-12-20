@@ -20,6 +20,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -184,5 +185,41 @@ class SwarmBoardFeedOrderTest : ComposeUiTest() {
         compose.waitForIdle()
         compose.onNodeWithText("TAIL_PLAIN_END", substring = true).assertDoesNotExist()
         compose.onNodeWithText(Strings.chatExpand()).assertExists()
+    }
+
+    @Test
+    fun swarmPreviewIgnoresTrailingEmptyTokenAndDoesNotLeakNextTokenAtCharLimit() {
+        // 末尾空 token 且恰好 900 字：不应误判 truncated = true
+        val exact900 =
+            listOf(
+                SwarmTextToken(SwarmTextToken.PLAIN, "a".repeat(900)),
+                SwarmTextToken(SwarmTextToken.PLAIN, ""),
+            )
+        val (previewExact, truncatedExact) =
+            buildSwarmBodyPreview(
+                tokens = exact900,
+                fallbackText = "",
+                primary = androidx.compose.ui.graphics.Color.Blue,
+                onLocateSeq = {},
+            )
+        assertEquals(900, previewExact.text.length)
+        assertFalse("末尾空 token 不应触发截断标志", truncatedExact)
+
+        // 前一 token 恰好 900 字、下一 token 为 SEQ_REF "#42"：不应漏出 "#"
+        val withSeqAtBoundary =
+            listOf(
+                SwarmTextToken(SwarmTextToken.PLAIN, "a".repeat(900)),
+                SwarmTextToken(SwarmTextToken.SEQ_REF, "#42", seq = 42),
+            )
+        val (previewBoundary, truncatedBoundary) =
+            buildSwarmBodyPreview(
+                tokens = withSeqAtBoundary,
+                fallbackText = "",
+                primary = androidx.compose.ui.graphics.Color.Blue,
+                onLocateSeq = {},
+            )
+        assertTrue(truncatedBoundary)
+        assertEquals(900, previewBoundary.text.length)
+        assertFalse("900 字边界不应把下一 token 首字符漏进预览", previewBoundary.text.endsWith("#"))
     }
 }

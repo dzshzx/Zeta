@@ -82,6 +82,7 @@ fun StaticMarkdown(
                     blocks = document.blocks,
                     scope = scope,
                     findItem = findItem,
+                    contentLength = content.length,
                     contentKey = content.hashCode(),
                     modifier = modifier,
                 )
@@ -95,10 +96,12 @@ private fun CollapsibleStaticMarkdownBlocks(
     blocks: List<MarkdownBlock>,
     scope: MarkdownScope,
     findItem: String?,
+    contentLength: Int,
     contentKey: Int,
     modifier: Modifier,
 ) {
-    var expanded by rememberSaveable(findItem, contentKey, blocks.size) { mutableStateOf(false) }
+    var expanded by
+        rememberSaveable(findItem, contentLength, contentKey, blocks.size) { mutableStateOf(false) }
     val finder = LocalTextFinder.current
     val findActive = finder != null && LocalFindItem.current != null && finder.query.isNotEmpty()
     val foundInHidden =
@@ -158,7 +161,7 @@ fun LazyStaticMarkdown(
             overscrollEffect = null,
         ) {
             header?.invoke(this)
-            if (entries != null) lazyMarkdownItems(entries, scope)
+            if (entries != null) lazyMarkdownItems(entries, scope, keyPrefix = "md")
             footer?.invoke(this)
         }
     }

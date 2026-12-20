@@ -143,6 +143,7 @@ class AssistantSheetTest {
             18,
             estimateLazyContentHeight(
                 totalItemsCount = 0,
+                firstVisibleIndex = 0,
                 firstVisibleOffset = 0,
                 lastVisibleIndex = -1,
                 visibleCount = 0,
@@ -156,14 +157,15 @@ class AssistantSheetTest {
             ),
         )
         assertEquals(
-            192,
+            198,
             estimateLazyContentHeight(
                 totalItemsCount = 2,
+                firstVisibleIndex = 0,
                 firstVisibleOffset = 0,
                 lastVisibleIndex = 1,
                 visibleCount = 2,
                 maxVisibleBottom = 180,
-                beforeContentPadding = 0,
+                beforeContentPadding = 6,
                 afterContentPadding = 12,
                 canScrollBackward = false,
                 canScrollForward = false,
@@ -174,11 +176,12 @@ class AssistantSheetTest {
         val slightOverflow =
             estimateLazyContentHeight(
                 totalItemsCount = 3,
+                firstVisibleIndex = 0,
                 firstVisibleOffset = 0,
                 lastVisibleIndex = 2,
                 visibleCount = 3,
                 maxVisibleBottom = 302,
-                beforeContentPadding = 0,
+                beforeContentPadding = 2,
                 afterContentPadding = 8,
                 canScrollBackward = false,
                 canScrollForward = true,
@@ -189,11 +192,12 @@ class AssistantSheetTest {
         val manyItemsOverflow =
             estimateLazyContentHeight(
                 totalItemsCount = 30,
+                firstVisibleIndex = 0,
                 firstVisibleOffset = 0,
                 lastVisibleIndex = 4,
                 visibleCount = 5,
                 maxVisibleBottom = 320,
-                beforeContentPadding = 0,
+                beforeContentPadding = 2,
                 afterContentPadding = 8,
                 canScrollBackward = false,
                 canScrollForward = true,
@@ -201,14 +205,17 @@ class AssistantSheetTest {
                 tolerance = 6f,
             )!!
         assertTrue("多屏外项应估算为足够大的总高：$manyItemsOverflow", manyItemsOverflow > 1500)
-        assertNull(
+        // 单项或首项仍在视口内且贴底时应返回包含 beforeContentPadding 的精确总高
+        assertEquals(
+            422,
             estimateLazyContentHeight(
-                totalItemsCount = 30,
-                firstVisibleOffset = -40,
-                lastVisibleIndex = 29,
-                visibleCount = 5,
+                totalItemsCount = 1,
+                firstVisibleIndex = 0,
+                firstVisibleOffset = -120,
+                lastVisibleIndex = 0,
+                visibleCount = 1,
                 maxVisibleBottom = 292,
-                beforeContentPadding = 0,
+                beforeContentPadding = 2,
                 afterContentPadding = 8,
                 canScrollBackward = true,
                 canScrollForward = false,
@@ -216,5 +223,22 @@ class AssistantSheetTest {
                 tolerance = 6f,
             ),
         )
+        // 流式贴底（canScrollBackward && !canScrollForward 且上方有多屏隐藏项）时仍应估算足够高的总高让面板长高
+        val pinnedAtBottom =
+            estimateLazyContentHeight(
+                totalItemsCount = 30,
+                firstVisibleIndex = 25,
+                firstVisibleOffset = -40,
+                lastVisibleIndex = 29,
+                visibleCount = 5,
+                maxVisibleBottom = 292,
+                beforeContentPadding = 2,
+                afterContentPadding = 8,
+                canScrollBackward = true,
+                canScrollForward = false,
+                viewport = 300,
+                tolerance = 6f,
+            )!!
+        assertTrue("贴底时也应按上方隐藏项估算总高：$pinnedAtBottom", pinnedAtBottom > 1500)
     }
 }

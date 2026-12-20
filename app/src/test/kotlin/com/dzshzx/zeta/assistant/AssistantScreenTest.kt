@@ -401,6 +401,8 @@ class AssistantScreenTest {
                 waitingFor = null,
             )
         show(reply = reply)
+        // 未滚动前末尾段落尚未进入组合树，证明超长回答已虚拟化渲染
+        compose.onNodeWithText("长答第 20 段", substring = true).assertDoesNotExist()
         compose.onNodeWithText(Strings.chatExpand()).assertExists().performClick()
         compose.waitForIdle()
         compose.onNodeWithText(Strings.chatCollapse()).assertExists()

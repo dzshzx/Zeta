@@ -388,6 +388,7 @@ class CompactionSheetTest : ComposeUiTest() {
         }
         compose.onNodeWithText(Strings.compactionTriggerManual()).assertIsDisplayed()
         compose.onNodeWithText(Strings.compactionSummaryTruncated()).assertIsDisplayed()
+        compose.onNodeWithText("Section 80", substring = true).assertDoesNotExist()
 
         compose
             .onNode(hasScrollToIndexAction())

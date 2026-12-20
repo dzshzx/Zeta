@@ -74,8 +74,17 @@ internal fun TableView(table: MarkdownTable, scope: MarkdownScope, modifier: Mod
             table.rows.size > TABLE_PREVIEW_ROWS &&
             (table.rows.size > TABLE_COLLAPSE_MIN_ROWS ||
                 table.header.size * (table.rows.size + 1) > TABLE_COLLAPSE_MIN_CELLS)
+    val contentSig =
+        if (collapsible) {
+            table.header.firstOrNull()?.text?.text.hashCode() * 31 +
+                table.rows.firstOrNull()?.firstOrNull()?.text?.text.hashCode()
+        } else {
+            0
+        }
     var expanded by
-        rememberSaveable(table.start, table.rows.size, table.header.size) { mutableStateOf(false) }
+        rememberSaveable(table.start, table.rows.size, table.header.size, contentSig) {
+            mutableStateOf(false)
+        }
     val finder = LocalTextFinder.current
     val findActive = finder != null && LocalFindItem.current != null && finder.query.isNotEmpty()
     // 仅检查隐藏行是否命中查找，避免命中表头或前 8 行时误展开；未开启查找时不构造包装表
@@ -221,18 +230,32 @@ private fun MeasureScope.columnWidths(
     val max = MaxColumn.roundToPx()
     val widths = IntArray(columnCount) { min }
     val totalRows = (measurables.size + columnCount - 1) / columnCount
-    // 超大展开表仅采样表头 + 前 24 行估算列宽，单列达上限后跳过后续测量
-    val sampleCount =
-        if (totalRows > TABLE_WIDTH_SAMPLE_THRESHOLD_ROWS + 1) {
-            minOf(measurables.size, (TABLE_WIDTH_SAMPLE_ROWS + 1) * columnCount)
-        } else {
-            measurables.size
+    // 超大展开表均匀采样表头 + 前/中/后共 24 行估算列宽，单列达上限后跳过后续测量
+    if (totalRows > TABLE_WIDTH_SAMPLE_THRESHOLD_ROWS + 1) {
+        val dataRows = totalRows - 1
+        val denom = (TABLE_WIDTH_SAMPLE_ROWS - 1).coerceAtLeast(1)
+        for (sample in 0..TABLE_WIDTH_SAMPLE_ROWS) {
+            val row =
+                if (sample == 0) 0
+                else 1 + (((sample - 1).toLong() * (dataRows - 1)) / denom).toInt()
+            val rowStart = row * columnCount
+            val rowEnd = minOf(rowStart + columnCount, measurables.size)
+            for (index in rowStart until rowEnd) {
+                val column = index - rowStart
+                if (widths[column] >= max) continue
+                val natural =
+                    measurables[index].maxIntrinsicWidth(Constraints.Infinity).coerceIn(min, max)
+                if (natural > widths[column]) widths[column] = natural
+            }
         }
-    for (index in 0 until sampleCount) {
-        val column = index % columnCount
-        if (widths[column] >= max) continue
-        val natural = measurables[index].maxIntrinsicWidth(Constraints.Infinity).coerceIn(min, max)
-        if (natural > widths[column]) widths[column] = natural
+    } else {
+        for (index in measurables.indices) {
+            val column = index % columnCount
+            if (widths[column] >= max) continue
+            val natural =
+                measurables[index].maxIntrinsicWidth(Constraints.Infinity).coerceIn(min, max)
+            if (natural > widths[column]) widths[column] = natural
+        }
     }
     val total = widths.sum()
     if (available == Constraints.Infinity || total >= available) return widths

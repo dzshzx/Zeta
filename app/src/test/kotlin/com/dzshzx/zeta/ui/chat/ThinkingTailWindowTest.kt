@@ -211,4 +211,67 @@ class ThinkingTailWindowTest {
         val mutated = "替换头部的文本!" + replaced.substring(4)
         assertEquals(sliceThinkingTail(mutated), window.slice(mutated))
     }
+
+    @Test
+    fun longTailLineCheckpointHandlesAppendsMidLineNewlineMutationAndShortSwitch() {
+        val window = ThinkingTailWindow()
+        val prefix = "a\n".repeat(16)
+        // 先触发长单行检查点（>= 256 字符）并增量追加，再在中段原地插入换行且保持首尾 16 字符不变
+        val step1 = prefix + "x".repeat(300)
+        assertEquals(sliceThinkingTail(step1), window.slice(step1))
+        val step2 = step1 + "y".repeat(200)
+        assertEquals(sliceThinkingTail(step2), window.slice(step2))
+        val midMutated =
+            prefix + "x".repeat(16) + "z\n".repeat(134) + "x".repeat(16) + "y".repeat(200)
+        assertEquals(sliceThinkingTail(midMutated), window.slice(midMutated))
+
+        // 从「短长度多行」切到「更长但单行」的短文本应清空旧状态，随后再切长文本结果须与无状态一致
+        val w2 = ThinkingTailWindow()
+        val multiShort = "a\n".repeat(16) + "x".repeat(100)
+        assertEquals(sliceThinkingTail(multiShort), w2.slice(multiShort))
+        val longerSingleShort = "b".repeat(400)
+        assertEquals(longerSingleShort, w2.slice(longerSingleShort))
+        val nextLong = "c\n".repeat(20) + "tail"
+        assertEquals(sliceThinkingTail(nextLong), w2.slice(nextLong))
+    }
+
+    @Test
+    fun mathCloseSkipsFencedDollarsQuotedFenceStopsOnUnquotedLineAndCrlfFallbackHasNoStrayCr() {
+        // 块公式内嵌围栏里的 $$ 不应被当成公式闭定界符（使截点落在围栏前两行）
+        val mathWithFence = buildString {
+            append("$$\n")
+            repeat(25) { i -> append("line_$i = $i\n") }
+            append("```kotlin\n")
+            append("val s = \"\$\$\"\n")
+            append("```\n")
+            repeat(10) { i -> append("after_$i = $i\n") }
+        }
+        val mathTail = sliceThinkingTail(mathWithFence)
+        assertFalse(
+            "不应把围栏内 $$ 误判闭合后补出空 kotlin 围栏：\n$mathTail",
+            mathTail.startsWith("```kotlin\n```"),
+        )
+        assertTrue(mathTail.contains("line_24 = 24"))
+        assertTrue(mathTail.contains("after_9 = 9"))
+
+        // 引用块内围栏遇到无 `>` 的非空正文行即终止，不再为后续正文补 `> ```kotlin`
+        val quotedBroken = buildString {
+            append("> ```kotlin\n")
+            append("> val x = 1\n")
+            repeat(22) { i -> append("正常思考第 $i 行\n") }
+        }
+        val quoteTail = sliceThinkingTail(quotedBroken)
+        assertFalse("脱离引用块后不应再补引用围栏：\n$quoteTail", quoteTail.startsWith("> ```"))
+        assertTrue(quoteTail.contains("正常思考第 21 行"))
+
+        // CRLF 块公式回退剥离孤立 $$ 行后不残留尾随 \r
+        val crlfMath = buildString {
+            append("$$\r\n")
+            repeat(30) { i -> append("expr_$i = $i\r\n") }
+            append("$$\r\n")
+        }
+        val crlfTail = sliceThinkingTail(crlfMath)
+        assertFalse("剥离 CRLF 闭定界符后不应残留尾随 \\r", crlfTail.endsWith('\r'))
+        assertTrue(crlfTail.contains("expr_29 = 29"))
+    }
 }

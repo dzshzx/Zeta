@@ -306,6 +306,7 @@ internal fun rememberSheetState(shown: Boolean): SheetState {
 
 internal fun estimateLazyContentHeight(
     totalItemsCount: Int,
+    firstVisibleIndex: Int,
     firstVisibleOffset: Int,
     lastVisibleIndex: Int,
     visibleCount: Int,
@@ -320,25 +321,27 @@ internal fun estimateLazyContentHeight(
     if (totalItemsCount <= 0) return (beforeContentPadding + afterContentPadding).coerceAtLeast(0)
     if (visibleCount <= 0) return null
     if (!canScrollBackward && !canScrollForward) {
-        return (maxVisibleBottom + afterContentPadding).coerceAtLeast(0)
+        return (beforeContentPadding + maxVisibleBottom + afterContentPadding).coerceAtLeast(0)
     }
-    if (canScrollForward) {
-        val remaining = (totalItemsCount - 1 - lastVisibleIndex).coerceAtLeast(0)
-        val span = (maxVisibleBottom - firstVisibleOffset).coerceAtLeast(0)
-        val avg = span.toFloat() / visibleCount
-        val estimated = maxVisibleBottom + (remaining * avg).roundToInt() + afterContentPadding
-        val minOverflow = viewport + ceil(tolerance).toInt() + 1
-        return maxOf(estimated, minOverflow)
-    }
-    return null
+    val hiddenBefore = firstVisibleIndex.coerceAtLeast(0)
+    val hiddenAfter = (totalItemsCount - 1 - lastVisibleIndex).coerceAtLeast(0)
+    val span = (maxVisibleBottom - firstVisibleOffset).coerceAtLeast(0)
+    val avg = span.toFloat() / visibleCount
+    val estimated =
+        beforeContentPadding +
+            span +
+            ((hiddenBefore + hiddenAfter) * avg).roundToInt() +
+            afterContentPadding
+    val minOverflow = viewport + ceil(tolerance).toInt() + 1
+    return maxOf(estimated, minOverflow)
 }
 
 /**
  * 从 [LazyListLayoutInfo] 估算回答内容全高，供 [SheetState.content] 自动长高：
  * - 无内容时返回上下内边距之和；
- * - 首尾都在视口内时取可见项最大底边 + `afterContentPadding` 精确值；
- * - 下方仍有溢出（[canScrollForward]）时按可见项平均高度估算剩余项并保证超过 [viewport]， 促使面板平滑长到 `max` 档而不必全量测量屏外项；
- * - 已滚到底部但上方仍有内容时返回 null，保留已有估算不变。
+ * - 首尾都在视口内时取 `beforeContentPadding + maxVisibleBottom + afterContentPadding` 精确值；
+ * - 任一侧可滚动（包括流式跟底后 `canScrollBackward && !canScrollForward`）时，按可见项跨度与前后隐藏项数估算总高， 确保面板随流式输出平滑长高到
+ *   `max` 档而不必全量测量屏外项。
  */
 internal fun LazyListLayoutInfo.estimateContentHeight(
     canScrollBackward: Boolean,
@@ -349,6 +352,7 @@ internal fun LazyListLayoutInfo.estimateContentHeight(
     val visible = visibleItemsInfo
     return estimateLazyContentHeight(
         totalItemsCount = totalItemsCount,
+        firstVisibleIndex = visible.firstOrNull()?.index ?: 0,
         firstVisibleOffset = visible.firstOrNull()?.offset ?: 0,
         lastVisibleIndex = visible.lastOrNull()?.index ?: -1,
         visibleCount = visible.size,

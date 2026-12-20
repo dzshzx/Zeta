@@ -115,6 +115,7 @@ internal fun ReplyArea(
     DiscardFinishedAnswers(cache, view?.entries)
     val prepared = rememberPreparedReplies(view?.entries, cache, markdownStyle)
     val follow = rememberFollowBottom(listState, active = view?.busy == true)
+    var selecting by remember { mutableStateOf(false) }
     val questions = view?.questions ?: 0
     LaunchedEffect(questions) { follow.resume() }
     LaunchedEffect(sheet, listState) {
@@ -141,7 +142,10 @@ internal fun ReplyArea(
         ProvideSelectionScrollViewport(
             scrollable = listState,
             edgeZone = 36.dp,
-            onSelectionChange = follow::onSelectionChange,
+            onSelectionChange = { active ->
+                selecting = active
+                follow.onSelectionChange(active)
+            },
             modifier = Modifier.weight(1f).fillMaxWidth(),
         ) {
             val replyInsets = ChatItemInsets(text = ReplyInset, card = ReplyInset)
@@ -170,7 +174,13 @@ internal fun ReplyArea(
                                                 key = item.entry.key,
                                                 contentType = item.entry::class,
                                             ) {
-                                                ReplyRow(item.entry, cache, palette, follow::pause)
+                                                ReplyRow(
+                                                    item.entry,
+                                                    cache,
+                                                    palette,
+                                                    onExpandQuestion = follow::pause,
+                                                    externalSelecting = selecting,
+                                                )
                                             }
                                         }
                                         is PreparedReplyEntry.Split -> {
@@ -243,6 +253,8 @@ private fun rememberPreparedReplies(
     cache: StreamingMarkdownStateCache,
     style: MarkdownStyle,
 ): List<PreparedReplyEntry> {
+    // 曾在本次展示中走过流式渲染的条目锁定为 Single，避免收尾清缓存时整条 key 切换导致滚动跳变、选区丢失或先折后展
+    val pinnedSingle = remember { HashSet<String>() }
     if (entries.isNullOrEmpty()) return emptyList()
     return entries.map { entry ->
         key(entry.key) {
@@ -257,6 +269,7 @@ private fun rememberPreparedReplies(
                         copyText =
                             entry.item.text.takeIf { !entry.item.streaming && it.isNotBlank() },
                         cache = cache,
+                        pinnedSingle = pinnedSingle,
                         style = style,
                     )
                 is ReplyEntry.Thought ->
@@ -268,6 +281,7 @@ private fun rememberPreparedReplies(
                         hasImages = false,
                         copyText = null,
                         cache = cache,
+                        pinnedSingle = pinnedSingle,
                         style = style,
                     )
                 else -> PreparedReplyEntry.Single(entry)
@@ -285,9 +299,14 @@ private fun prepareStaticReplyEntry(
     hasImages: Boolean,
     copyText: String?,
     cache: StreamingMarkdownStateCache,
+    pinnedSingle: MutableSet<String>,
     style: MarkdownStyle,
 ): PreparedReplyEntry {
-    if (streaming || hasImages || content.isBlank() || cache.states.containsKey(id)) {
+    if (streaming || cache.states.containsKey(id)) {
+        pinnedSingle += id
+        return PreparedReplyEntry.Single(entry)
+    }
+    if (hasImages || content.isBlank() || id in pinnedSingle) {
         return PreparedReplyEntry.Single(entry)
     }
     val document = rememberStaticDocument(content, style.inline)
@@ -330,13 +349,26 @@ private fun ReplyRow(
     cache: StreamingMarkdownStateCache,
     palette: AssistantPalette,
     onExpandQuestion: () -> Unit,
+    externalSelecting: Boolean,
 ) {
     when (entry) {
         is ReplyEntry.Question -> QuestionRow(entry, palette, onExpandQuestion)
         is ReplyEntry.Work -> WorkRow(entry.item)
-        is ReplyEntry.Answer -> AnswerBlock(entry.item, cache)
-        is ReplyEntry.Thought -> ThoughtBlock(entry.item, cache)
-        is ReplyEntry.Problem -> NoticeRow(entry.item)
+        is ReplyEntry.Answer ->
+            AnswerBlock(
+                entry.item,
+                cache,
+                wrapSelection = false,
+                externalSelectionActive = externalSelecting,
+            )
+        is ReplyEntry.Thought ->
+            ThoughtBlock(
+                entry.item,
+                cache,
+                wrapSelection = false,
+                externalSelectionActive = externalSelecting,
+            )
+        is ReplyEntry.Problem -> NoticeRow(entry.item, wrapSelection = false)
         is ReplyEntry.Status -> StatusRow(entry)
     }
 }
@@ -383,12 +415,16 @@ private fun QuestionRow(
             }
         }
         if (question.text.isNotEmpty()) {
-            var expanded by rememberSaveable(question.key, question.text) { mutableStateOf(false) }
+            val textLen = question.text.length
+            val textHash = question.text.hashCode()
+            var expanded by
+                rememberSaveable(question.key, textLen, textHash) { mutableStateOf(false) }
             val (previewText, truncated) =
                 remember(question.text) {
                     collapsedUserPreview(question.text, QuestionCollapsedLines)
                 }
-            var visualOverflow by remember(question.key, question.text) { mutableStateOf(false) }
+            var visualOverflow by
+                remember(question.key, textLen, textHash) { mutableStateOf(false) }
             val overflows = truncated || visualOverflow
             val textStyle =
                 MiuixTheme.textStyles.body1.copy(

@@ -54,8 +54,8 @@ class FollowBottom(
     constructor(
         listState: LazyListState,
         following: Boolean,
-        active: () -> Boolean = { true },
         canAutoResume: () -> Boolean = { true },
+        active: () -> Boolean = { true },
     ) : this(
         scrollable = listState,
         interactions = listState.interactionSource,
@@ -178,14 +178,14 @@ private class FollowBottomPinNode(
 }
 
 /**
- * 挂在 [listState] 上的贴底跟随；[following] 是一开始跟不跟，[active] 为真时才随内容长高自动滚底，[canAutoResume] 为假时不因停在底端自动恢复。
+ * 挂在 [listState] 上的贴底跟随；[following] 是一开始跟不跟，[canAutoResume] 为假时不因停在底端自动恢复，[active] 为真时才随内容长高自动滚底。
  */
 @Composable
 fun rememberFollowBottom(
     listState: LazyListState,
     following: Boolean = true,
-    active: Boolean = true,
     canAutoResume: () -> Boolean = { true },
+    active: Boolean = true,
 ): FollowBottom {
     val activeState = rememberUpdatedState(active)
     val latestCanAutoResume by rememberUpdatedState(canAutoResume)
@@ -194,8 +194,8 @@ fun rememberFollowBottom(
             FollowBottom(
                 listState = listState,
                 following = following,
-                active = { activeState.value },
                 canAutoResume = { latestCanAutoResume() },
+                active = { activeState.value },
             )
         }
     LaunchedEffect(follow) { follow.run() }

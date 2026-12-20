@@ -98,7 +98,8 @@ internal fun CodeBlockView(
     val overLimit = remember(block.code) { shouldCollapseCode(block.code) }
     val collapsible = block.closed && scope.reveal == null && overLimit
     val saveKey = if (collapsible) block.code.hashCode() else 0
-    var expanded by rememberSaveable(block.start, saveKey) { mutableStateOf(false) }
+    val saveLen = if (collapsible) block.code.length else 0
+    var expanded by rememberSaveable(block.start, saveLen, saveKey) { mutableStateOf(false) }
     val previewEnd =
         remember(block, collapsible) {
             if (collapsible) codePreviewEnd(block.code).coerceAtMost(block.text.length)

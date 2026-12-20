@@ -16,9 +16,11 @@ internal class ThinkingTailWindow {
 
     // 已提交进数组的前缀终点（若 > 0，其前一个字符必为 '\n'）
     private var scannedEnd = 0
-    // 未完成尾行已确认不含 '\n' 的最远位置及校验锚点，防止超长单行追加退化为 O(L^2)
+    // 未完成尾行已确认不含 '\n' 的最远位置及首/中/尾校验锚点，防止超长单行追加退化为 O(L^2)
     private var tailScannedOffset = 0
     private var tailHeadAnchor: String? = null
+    private var tailMidAnchor: String? = null
+    private var tailMidOffset = 0
     private var tailEndAnchor: String? = null
     private var currentFence: FenceState? = null
     private var currentMath: Byte = MATH_NONE
@@ -36,7 +38,7 @@ internal class ThinkingTailWindow {
             text.length <= SHORT_MAX_CHARS &&
                 countLinesUpTo(text, SHORT_MAX_LINES + 1) <= SHORT_MAX_LINES
         ) {
-            if (text.length < prevLength) reset()
+            if (prevLength > 0) reset()
             return text
         }
         if (!matchesSnapshot(text)) {
@@ -52,6 +54,8 @@ internal class ThinkingTailWindow {
         scannedEnd = 0
         tailScannedOffset = 0
         tailHeadAnchor = null
+        tailMidAnchor = null
+        tailMidOffset = 0
         tailEndAnchor = null
         currentFence = null
         currentMath = MATH_NONE
@@ -95,8 +99,10 @@ internal class ThinkingTailWindow {
     private fun tailMatchesCheckpoint(text: String): Boolean {
         if (tailScannedOffset <= scannedEnd || tailScannedOffset > text.length) return false
         val head = tailHeadAnchor ?: return false
+        val mid = tailMidAnchor ?: return false
         val end = tailEndAnchor ?: return false
         if (!text.regionMatches(scannedEnd, head, 0, head.length)) return false
+        if (!text.regionMatches(tailMidOffset, mid, 0, mid.length)) return false
         return text.regionMatches(tailScannedOffset - end.length, end, 0, end.length)
     }
 
@@ -106,9 +112,13 @@ internal class ThinkingTailWindow {
         if (tailLen >= TAIL_ANCHOR_MIN_LEN) {
             val anchorLen = minOf(TAIL_ANCHOR_LEN, tailLen)
             tailHeadAnchor = text.substring(pos, pos + anchorLen)
+            tailMidOffset = pos + (tailLen - anchorLen) / 2
+            tailMidAnchor = text.substring(tailMidOffset, tailMidOffset + anchorLen)
             tailEndAnchor = text.substring(text.length - anchorLen, text.length)
         } else {
             tailHeadAnchor = null
+            tailMidAnchor = null
+            tailMidOffset = 0
             tailEndAnchor = null
         }
     }
@@ -146,6 +156,8 @@ internal class ThinkingTailWindow {
             fenceAtStart[idx] = currentFence
             mathAtStart[idx] = currentMath
             mathOpenLineAtStart[idx] = currentMathOpenLine
+            val brokenQuoteFence =
+                currentFence != null && isQuotedFenceBroken(text, pos, nl, currentFence!!)
             val nextFence = nextFenceState(text, pos, nl, currentFence)
             val (nextMath, nextMathOpen) =
                 nextMathState(
@@ -155,7 +167,7 @@ internal class ThinkingTailWindow {
                     currentMath,
                     currentMathOpenLine,
                     idx,
-                    fenceActive = currentFence != null || nextFence != null,
+                    fenceActive = (!brokenQuoteFence && currentFence != null) || nextFence != null,
                 )
             currentFence = nextFence
             currentMath = nextMath
@@ -167,6 +179,8 @@ internal class ThinkingTailWindow {
         if (pos >= text.length) {
             tailScannedOffset = pos
             tailHeadAnchor = null
+            tailMidAnchor = null
+            tailMidOffset = 0
             tailEndAnchor = null
         }
         scannedEnd = pos
@@ -238,18 +252,15 @@ internal class ThinkingTailWindow {
                     cutMath,
                     ::startOf,
                     ::endOf,
+                    ::fenceIn,
                 )
-            val backLines = cutLine - openLine
-            val backChars = startOf(cutLine) - startOf(openLine)
             val spanEndLine = closeLine ?: lastLine
-            val formulaLines = spanEndLine - openLine + 1
-            val formulaChars = endOf(spanEndLine) - startOf(openLine)
             val canBacktrack =
                 openLine >= 0 &&
-                    backLines <= MATH_BACKTRACK_MAX_LINES &&
-                    backChars <= MATH_BACKTRACK_MAX_CHARS &&
-                    formulaLines <= MATH_BACKTRACK_MAX_LINES &&
-                    formulaChars <= MATH_BACKTRACK_MAX_CHARS
+                    cutLine - openLine <= MATH_BACKTRACK_MAX_LINES &&
+                    startOf(cutLine) - startOf(openLine) <= MATH_BACKTRACK_MAX_CHARS &&
+                    spanEndLine - openLine + 1 <= MATH_BACKTRACK_MAX_LINES &&
+                    endOf(spanEndLine) - startOf(openLine) <= MATH_BACKTRACK_MAX_CHARS
             if (canBacktrack) {
                 return emitWindow(
                     text,
@@ -260,7 +271,11 @@ internal class ThinkingTailWindow {
                     initialFence = null,
                 )
             }
-            if (closeLine != null && closeLine + 1 < totalLines) {
+            if (
+                closeLine != null &&
+                    closeLine + 1 < totalLines &&
+                    !isRangeBlank(text, startOf(closeLine + 1), tailEnd)
+            ) {
                 val afterLine = closeLine + 1
                 return emitWindow(
                     text,
@@ -284,11 +299,18 @@ internal class ThinkingTailWindow {
         mathKind: Byte,
         startOf: (Int) -> Int,
         endOf: (Int) -> Int,
+        fenceIn: (Int) -> FenceState?,
     ): Int? {
         val token = if (mathKind == MATH_DOLLAR) "$$" else "\\]"
         for (line in fromLine..lastLine) {
             val s = startOf(line)
             val e = endOf(line)
+            val openFence = fenceIn(line)
+            val brokenQuoteFence = openFence != null && isQuotedFenceBroken(text, s, e, openFence)
+            val activeFence =
+                (!brokenQuoteFence && openFence != null) ||
+                    ((openFence == null || brokenQuoteFence) && parseFenceOpen(text, s, e) != null)
+            if (activeFence) continue
             if (hasUnescapedToken(text, s, e, token)) return line
         }
         return null
@@ -315,6 +337,9 @@ internal class ThinkingTailWindow {
         for (line in cutLine until totalLines) {
             val s = startOf(line)
             val e = endOf(line)
+            if (current != null && isQuotedFenceBroken(text, s, e, current)) {
+                current = null
+            }
             if (current == null) {
                 val opened = parseFenceOpen(text, s, e)
                 if (opened != null) {
@@ -358,6 +383,7 @@ internal class ThinkingTailWindow {
             val trimmed = text.substring(lineStart, tailEnd).trim()
             if (trimmed == token || trimmed.isEmpty()) {
                 tailEnd = if (prevNl < fromOffset) fromOffset else prevNl
+                if (tailEnd > fromOffset && text[tailEnd - 1] == '\r') tailEnd--
             } else {
                 break
             }
@@ -456,13 +482,19 @@ private fun scanQuotePrefix(text: String, start: Int, end: Int): Pair<Int, Int> 
     return i to depth
 }
 
+private fun isQuotedFenceBroken(text: String, start: Int, end: Int, open: FenceState): Boolean {
+    if (open.quoteDepth <= 0) return false
+    val (_, quoteDepth) = scanQuotePrefix(text, start, end)
+    return quoteDepth < open.quoteDepth
+}
+
 private fun nextFenceState(text: String, start: Int, end: Int, open: FenceState?): FenceState? =
-    if (open == null) {
-        parseFenceOpen(text, start, end)
-    } else if (closesFence(text, start, end, open)) {
-        null
-    } else {
-        open
+    when {
+        open == null -> parseFenceOpen(text, start, end)
+        // CommonMark §5.1：引用块内围栏遇到较浅引用行即在此行之前终止，随后此行按新围栏重新解析
+        isQuotedFenceBroken(text, start, end, open) -> parseFenceOpen(text, start, end)
+        closesFence(text, start, end, open) -> null
+        else -> open
     }
 
 private fun parseFenceOpen(text: String, start: Int, end: Int): FenceState? {

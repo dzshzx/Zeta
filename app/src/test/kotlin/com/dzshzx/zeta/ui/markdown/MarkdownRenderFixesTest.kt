@@ -572,6 +572,22 @@ class MarkdownRenderFixesTest : ComposeUiTest() {
         compose.waitForIdle()
         compose.onNodeWithText("val line1 = 1", substring = true).assertExists()
         compose.onNodeWithText("val line26 = 26", substring = true).assertDoesNotExist()
+
+        // 命中可见预览区时保持折叠且保留展开按钮
+        findQuery = "line2"
+        compose.waitForIdle()
+        compose.onNodeWithText("val line26 = 26", substring = true).assertDoesNotExist()
+        compose.onNodeWithText(Strings.chatExpand()).assertExists()
+
+        // 跨第 16/17 行截断点命中时自动展开
+        findQuery = "val line16 = 16\nval line17"
+        compose.waitForIdle()
+        compose.onNodeWithText("val line26 = 26", substring = true).assertExists()
+        compose.onNodeWithText(Strings.chatCollapse()).assertDoesNotExist()
+
+        findQuery = ""
+        compose.waitForIdle()
+        compose.onNodeWithText("val line26 = 26", substring = true).assertDoesNotExist()
         compose.onNodeWithText(Strings.chatExpand()).performScrollTo().performClick()
         compose.waitForIdle()
         compose.onNodeWithText("val line26 = 26", substring = true).assertExists()
@@ -655,19 +671,30 @@ class MarkdownRenderFixesTest : ComposeUiTest() {
     fun staticMarkdownCollapsesLongDocumentAndRevealsOnFind() {
         val markdown = (1..65).joinToString("\n\n") { "第 $it 个自然段内容" }
         var findQuery by mutableStateOf("")
+        var segmentsRef: List<Pair<Int, String>> = emptyList()
         val finder =
             object : TextFinder {
                 override val query: String
                     get() = findQuery
 
-                override fun isCurrent(itemId: String, block: Int, start: Int): Boolean =
-                    itemId == "static-item" && findQuery.isNotEmpty()
+                override fun isCurrent(itemId: String, block: Int, start: Int): Boolean {
+                    val seg = segmentsRef.firstOrNull { it.first == block } ?: return false
+                    return itemId == "static-item" &&
+                        findQuery.isNotEmpty() &&
+                        seg.second.indexOf(findQuery, ignoreCase = true) == start
+                }
 
                 override fun placeCurrent(bounds: Rect) {}
             }
         compose.setContent {
             CompositionLocalProvider(LocalTextFinder provides finder) {
                 ZetaTheme(darkTheme = false) {
+                    val style = rememberMarkdownStyle(MarkdownTone.Answer)
+                    val doc =
+                        remember(markdown, style.inline) {
+                            parseStaticDocument(markdown, style.inline)
+                        }
+                    segmentsRef = remember(doc) { doc.findSegments() }
                     Column(Modifier.verticalScroll(rememberScrollState())) {
                         StaticMarkdown(
                             content = markdown,
@@ -682,6 +709,15 @@ class MarkdownRenderFixesTest : ComposeUiTest() {
         compose.onNodeWithText("第 24 个自然段内容").assertExists()
         compose.onNodeWithText("第 25 个自然段内容").assertDoesNotExist()
         compose.onNodeWithText("第 65 个自然段内容").assertDoesNotExist()
+
+        // 命中可见段（第 1 段）时不应展开隐藏段
+        findQuery = "第 1 个自然段内容"
+        compose.waitForIdle()
+        compose.onNodeWithText("第 25 个自然段内容").assertDoesNotExist()
+        compose.onNodeWithText(Strings.chatExpand()).assertExists()
+
+        findQuery = ""
+        compose.waitForIdle()
         compose.onNodeWithText(Strings.chatExpand()).performScrollTo().performClick()
         compose.waitForIdle()
         compose.onNodeWithText("第 65 个自然段内容").assertExists()

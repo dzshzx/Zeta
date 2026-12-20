@@ -370,7 +370,7 @@ private fun PlanSheet(
         if (plan.isNotBlank()) {
             LazyStaticMarkdown(
                 content = plan,
-                tone = MarkdownTone.Answer,
+                tone = MarkdownTone.Thinking,
                 modifier = Modifier.fillMaxWidth().heightIn(max = PlanBlockMaxHeight),
                 edgeZone = 28.dp,
                 fade = true,

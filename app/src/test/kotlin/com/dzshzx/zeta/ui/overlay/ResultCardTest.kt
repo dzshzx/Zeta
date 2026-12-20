@@ -154,6 +154,7 @@ class ResultCardTest : ComposeUiTest() {
         awaitUi(5_000) {
             compose.onAllNodesWithText("段落 1", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
+        compose.onNodeWithText("段落 60", substring = true).assertDoesNotExist()
         compose.onNode(hasScrollToIndexAction()).performScrollToIndex(119)
         advance(100)
         compose.onNodeWithText("段落 60", substring = true).assertExists()

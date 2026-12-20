@@ -535,6 +535,8 @@ fun AnswerBlock(
     inset: Dp = LocalChatItemInsets.current.text,
     copyable: Boolean = true,
     liveText: (() -> String)? = null,
+    wrapSelection: Boolean = true,
+    externalSelectionActive: Boolean = false,
 ) {
     val displayText = item.displayText
     val imageGroups = item.answerImages?.groups.orEmpty()
@@ -543,7 +545,9 @@ fun AnswerBlock(
         else null
     var revealComplete by remember(item.id) { mutableStateOf(false) }
     var hasSelection by remember(item.id) { mutableStateOf(false) }
-    val useStreaming = streamingState != null && (item.streaming || !revealComplete || hasSelection)
+    val selectionActive = if (wrapSelection) hasSelection else externalSelectionActive
+    val useStreaming =
+        streamingState != null && (item.streaming || !revealComplete || selectionActive)
     Column(
         modifier =
             modifier.fillMaxWidth().padding(start = inset, end = inset, top = 4.dp, bottom = 6.dp),
@@ -551,11 +555,7 @@ fun AnswerBlock(
         if (item.text.isBlank() && item.streaming) {
             TypingIndicator(Modifier.padding(top = 4.dp))
         } else {
-            TextSelectionContainer(
-                modifier = Modifier.fillMaxWidth(),
-                onHasSelectionChange =
-                    if (useStreaming) { selected -> hasSelection = selected } else null,
-            ) {
+            val content: @Composable () -> Unit = {
                 if (useStreaming) {
                     StreamingAnswerContent(
                         streamingState = streamingState,
@@ -572,6 +572,17 @@ fun AnswerBlock(
                         findItem = item.id,
                     )
                 }
+            }
+            if (wrapSelection) {
+                TextSelectionContainer(
+                    modifier = Modifier.fillMaxWidth(),
+                    onHasSelectionChange =
+                        if (useStreaming) { selected -> hasSelection = selected } else null,
+                ) {
+                    content()
+                }
+            } else {
+                content()
             }
         }
         AnswerImageGroups(imageGroups)
@@ -630,6 +641,8 @@ fun ThoughtBlock(
     modifier: Modifier = Modifier,
     inset: Dp = LocalChatItemInsets.current.text,
     liveText: (() -> String)? = null,
+    wrapSelection: Boolean = true,
+    externalSelectionActive: Boolean = false,
 ) {
     AnswerBlock(
         AnswerItem(
@@ -644,6 +657,8 @@ fun ThoughtBlock(
         inset = inset,
         copyable = false,
         liveText = liveText,
+        wrapSelection = wrapSelection,
+        externalSelectionActive = externalSelectionActive,
     )
 }
 
@@ -664,19 +679,20 @@ fun NoticeRow(
     inset: Dp = LocalChatItemInsets.current.text,
     cardInset: Dp = LocalChatItemInsets.current.card,
     onOpenCompaction: ((NoticeItem) -> Unit)? = null,
+    wrapSelection: Boolean = true,
 ) {
     val colors = MiuixTheme.colorScheme
     if (item.error || item.isHookContext) {
         val horizontal = if (item.error) cardInset else inset
-        TextSelectionContainer(
-            modifier = modifier.fillMaxWidth().padding(horizontal = horizontal, vertical = 6.dp),
-        ) {
+        val rowModifier = modifier.fillMaxWidth().padding(horizontal = horizontal, vertical = 6.dp)
+        val content: @Composable () -> Unit = {
             if (item.error) NoticeBlock(item.said(), StatusTone.Error)
-            else
-                SmallNote(
-                    item.said(),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+            else SmallNote(item.said(), modifier = Modifier.fillMaxWidth())
+        }
+        if (wrapSelection) {
+            TextSelectionContainer(modifier = rowModifier) { content() }
+        } else {
+            Box(modifier = rowModifier) { content() }
         }
     } else if (item.isCompaction) {
         val clickable = onOpenCompaction != null
@@ -1348,10 +1364,13 @@ private fun ThinkingTail(
                 state = state,
                 contentProvider = {
                     if (step.running) {
-                        window.slice(text(step)).also { frozenTail[0] = it }
+                        window.slice(text(step)).also { if (it.isNotEmpty()) frozenTail[0] = it }
                     } else {
-                        // 退场动画期冻结最后一帧尾窗，保持流式模式且不写交接缓存，避免重跑终态解析与污染静态缓存
-                        frozenTail[0] ?: window.slice(text(step)).also { frozenTail[0] = it }
+                        // 退场动画期冻结最后一帧非空尾窗，保持流式模式且不写交接缓存，避免重跑终态解析与污染静态缓存
+                        frozenTail[0]
+                            ?: window.slice(text(step)).also {
+                                if (it.isNotEmpty()) frozenTail[0] = it
+                            }
                     }
                 },
                 isStreaming = true,

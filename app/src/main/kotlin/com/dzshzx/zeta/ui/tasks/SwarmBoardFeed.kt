@@ -260,8 +260,10 @@ private fun SwarmMessageBody(msg: SwarmMessage, onLocateSeq: (Int) -> Unit) {
     val colors = MiuixTheme.colorScheme
     val bodyStyle = MiuixTheme.textStyles.body2.copy(fontSize = 14.sp, lineHeight = 21.sp)
     val saveKey = if (msg.seq > 0) msg.seq else msg.text.hashCode()
-    var expanded by rememberSaveable(saveKey) { mutableStateOf(false) }
-    var visualOverflow by remember(saveKey, msg.text) { mutableStateOf(false) }
+    val textLen = msg.text.length
+    var expanded by rememberSaveable(saveKey, textLen) { mutableStateOf(false) }
+    var visualOverflow by
+        remember(saveKey, textLen, msg.text.hashCode(), msg.tokens) { mutableStateOf(false) }
     // 折叠态流式截断构建预览，避免未展开时先全量构建超长 AnnotatedString
     val (annotated, truncated) =
         remember(msg.tokens, msg.text, colors.primary, onLocateSeq, expanded) {
@@ -307,7 +309,7 @@ private fun SwarmMessageBody(msg: SwarmMessage, onLocateSeq: (Int) -> Unit) {
                     modifier = bodyModifier,
                     onTextLayout = {
                         backdrop?.onTextLayout(it)
-                        if (!expanded && !truncated) {
+                        if (!truncated) {
                             visualOverflow = it.lineCount > SWARM_COLLAPSED_LINES
                         }
                     },
@@ -338,7 +340,7 @@ private class SwarmTokenStyles(primary: Color) {
     val seqFill = primary.copy(alpha = 0.12f)
 }
 
-private fun buildSwarmBodyPreview(
+internal fun buildSwarmBodyPreview(
     tokens: List<SwarmTextToken>,
     fallbackText: String,
     primary: Color,
@@ -369,7 +371,9 @@ private fun buildSwarmBodyPreview(
                         appendSwarmToken(token, head, styles, onLocateSeq)
                     }
                 }
-                truncated = cutAt < piece.length || i < tokens.lastIndex
+                truncated =
+                    cutAt < piece.length ||
+                        (i + 1..tokens.lastIndex).any { tokens[it].text.isNotEmpty() }
                 break
             }
             appendSwarmToken(token, piece, styles, onLocateSeq)
@@ -395,7 +399,7 @@ private fun scanSwarmPiece(
             if (lines >= maxLines) return safeCut(piece, i) to lines
         }
         if (existingChars + i >= maxChars) {
-            return safeCut(piece, i + 1) to lines
+            return safeCut(piece, i) to lines
         }
     }
     return -1 to lines

@@ -57,6 +57,10 @@
 - [ ] **将 Android 端重复实现的本地文件链接解析、嵌入标记、轮播拆页、CSV 解析、压缩包目录树、扩展名 MIME 映射与 HTML 片段外壳收口至 Go 核心 `hub/mobile` 统一提供。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/core/FileUrlPath.kt`）
 - [ ] **将 Windows 端嵌入与音视频卡片从源文本改写合成代码块迁移为 `mygo/ui/markdown` 原生块渲染，避免选中复制泄露内部围栏标记。**（起点 `windows/internal/ui/chatview/richblocks.go`）
 - [ ] **将主对话审批与委派代理审批的展示投影统一收口至中枢单轨字段，消除双端 `EffectivePrompts` 分支。**（起点 `hub/chat/state.go` 的 `EffectivePrompts`）
+- [ ] **收口 `LazyStaticMarkdown` 与 `AssistantAnswers` 的虚拟化 Markdown 挂载接口，并补充异步首帧解析前的轻量文本占位。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/MarkdownViews.kt`）
+- [ ] **将 `ThinkingTailWindow` 迁入 `ui/markdown` 并与现有围栏扫描器收敛，消除聊天层对重型块语言名的硬编码。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/chat/ThinkingTailWindow.kt`）
+- [ ] **统一代码块、表格、长回答、蜂群消息与长提问的折叠状态原语，并将 `DisableSelection` 内置进 `FoldToggleRow`。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/components/miuix/FoldHeader.kt`）
+- [ ] **补齐数字助理回答结束（`busy` 转假）后的末尾状态行/操作栏滚底，以及 `CompactionSheet` 在横屏与大字体下的外层滚动协调。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/assistant/AssistantAnswers.kt`）
 
 ### 安全、配置与远端连接
 

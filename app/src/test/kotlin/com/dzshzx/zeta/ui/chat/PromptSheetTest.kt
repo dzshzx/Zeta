@@ -843,6 +843,7 @@ class PromptSheetTest : ComposeUiTest() {
         assertTrue("计划正文区应限制在 260dp 内，实际=$height", height <= 265.dp)
         compose.onNodeWithText(Strings.composerApprove()).assertIsDisplayed()
         compose.onNodeWithText(Strings.composerPlanKeepRefining()).assertIsDisplayed()
+        compose.onNodeWithText("Step 60", substring = true).assertDoesNotExist()
 
         listNode.performScrollToNode(hasText("Step 60", substring = true))
         compose.waitForIdle()

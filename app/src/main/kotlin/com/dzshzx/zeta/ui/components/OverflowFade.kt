@@ -106,14 +106,14 @@ private fun ContentDrawScope.drawOverflowFade(
         return
     }
     val maxFade = min(16.dp.toPx(), extent * 0.12f)
-    val startFade =
+    val backwardFade =
         when {
             !listState.canScrollBackward -> 0f
             listState.firstVisibleItemIndex > 0 -> maxFade
             else -> min(listState.firstVisibleItemScrollOffset.toFloat(), maxFade)
         }
     val last = info.visibleItemsInfo.lastOrNull()
-    val endFade =
+    val forwardFade =
         when {
             !listState.canScrollForward || last == null -> 0f
             last.index < info.totalItemsCount - 1 -> maxFade
@@ -123,6 +123,8 @@ private fun ContentDrawScope.drawOverflowFade(
                 min(overflow.coerceAtLeast(0).toFloat(), maxFade)
             }
         }
+    val startFade = if (info.reverseLayout) forwardFade else backwardFade
+    val endFade = if (info.reverseLayout) backwardFade else forwardFade
     drawVerticalEdgeFade(startFade, endFade, fadeColor, clip, solidBrushes, maskBrushes)
 }
 

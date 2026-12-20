@@ -459,4 +459,39 @@ class QueueStripAndThinkingPreviewTest : ComposeUiTest() {
         assertNull(staticMarkdownDocumentCache.peekHandoff(expectedTail, inline))
         assertNull(staticMarkdownDocumentCache.peekHandoff(fullText, inline))
     }
+
+    @Test
+    fun thinkingTailStartingEmptyDoesNotFreezeBlankWhenFinishedWithText() {
+        var stepText by mutableStateOf("")
+        var running by mutableStateOf(true)
+        compose.setContent {
+            ZetaTheme {
+                Scaffold {
+                    WorkStepRow(
+                        step =
+                            ThinkingStep(
+                                "th-empty-start",
+                                stepText,
+                                running = running,
+                                seconds = null,
+                            ),
+                        expanded = true,
+                        onExpandedChange = {},
+                        onOpenSubagent = null,
+                        place = StepPlace.Timeline,
+                        tail = true,
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        stepText = "极快完成的最终思考内容"
+        running = false
+        awaitUi {
+            runCatching {
+                compose.onNodeWithText("极快完成的最终思考内容", substring = true).assertExists()
+            }
+                .isSuccess
+        }
+    }
 }
