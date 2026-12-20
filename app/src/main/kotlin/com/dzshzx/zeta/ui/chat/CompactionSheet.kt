@@ -213,6 +213,7 @@ internal fun CompactionSheet(
             var statsHeightPx by remember(shown.id) { mutableIntStateOf(0) }
             val statsHeight = with(LocalDensity.current) { statsHeightPx.toDp() }
             val outerScroll = rememberScrollState()
+            LaunchedEffect(shown.id) { outerScroll.scrollTo(0) }
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val availableHeight = maxHeight
                 val useOuterScroll =
@@ -243,9 +244,11 @@ internal fun CompactionSheet(
                         hasSummary = shown.compaction?.hasSummary == true,
                         state = activeState,
                         onRetry = { reloadToken++ },
-                        boundedSummaryHeight = if (useOuterScroll) boundedSummaryHeight else null,
+                        boundedSummaryHeight =
+                            if (useOuterScroll || !availableHeight.isFinite) boundedSummaryHeight
+                            else null,
                         modifier =
-                            if (hasSummaryBody && !useOuterScroll) {
+                            if (hasSummaryBody && !useOuterScroll && availableHeight.isFinite) {
                                 Modifier.weight(1f, fill = false)
                             } else {
                                 Modifier

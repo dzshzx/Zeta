@@ -764,6 +764,25 @@ class MarkdownRenderFixesTest : ComposeUiTest() {
         compose.onNode(hasScrollToIndexAction()).assertExists()
     }
 
+    @Test
+    fun lazyStaticMarkdownDoesNotStickOnPlaceholderForZeroBlockDocument() {
+        compose.setContent {
+            ZetaTheme(darkTheme = false) {
+                Box(Modifier.testTag("lazy-zero-block-host")) {
+                    LazyStaticMarkdown(
+                        content = "<!-- comment only -->",
+                        tone = MarkdownTone.Answer,
+                    )
+                }
+            }
+        }
+        awaitUi(5_000) {
+            compose.onAllNodes(hasScrollToIndexAction()).fetchSemanticsNodes().isNotEmpty()
+        }
+        val height = compose.onNodeWithTag("lazy-zero-block-host").getUnclippedBoundsInRoot().height
+        assertEquals("0 块文档解析完成后不应残留纯文本占位高度", 0.dp, height)
+    }
+
     private companion object {
         const val TEXT = "text"
 

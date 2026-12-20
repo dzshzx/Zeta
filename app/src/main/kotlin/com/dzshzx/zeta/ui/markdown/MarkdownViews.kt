@@ -231,7 +231,7 @@ fun LazyStaticMarkdown(
     footer: (LazyListScope.() -> Unit)? = null,
 ) {
     val style = rememberMarkdownStyle(tone)
-    val blocks = rememberVirtualizedMarkdown(content, style)
+    val blocks = rememberVirtualizedMarkdown(content, style, minBlocks = 0)
     if (blocks == null && header == null && footer == null) {
         if (content.isNotBlank()) {
             LazyMarkdownPlaceholder(content, style, contentPadding, modifier)
