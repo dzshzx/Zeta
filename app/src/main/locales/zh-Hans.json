@@ -4720,10 +4720,6 @@
   "@setupRemoteNoKey": {
     "description": "输入地址对话框的说明：直连要的密钥读不到。"
   },
-  "setupRemoteConnectAndAdd": "连接并添加",
-  "@setupRemoteConnectAndAdd": {
-    "description": "输入地址对话框的确认按钮。"
-  },
   "setupRemoteFetchFingerprint": "获取指纹",
   "@setupRemoteFetchFingerprint": {
     "description": "输入地址对话框的确认按钮：先获取远程主机指纹再确认连接。"

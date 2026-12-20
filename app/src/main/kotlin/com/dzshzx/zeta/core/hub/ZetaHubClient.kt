@@ -388,6 +388,18 @@ class ZetaHubClient(
             terminalState?.let { HubException(it.message, code = it.code) }
         }
 
+    private fun protocolMismatchMessageLocked(): String? =
+        terminalState?.takeIf { ZetaHubProtocol.isProtocolMismatch(it.code) }?.message
+
+    private fun protocolMismatchMessage(): String? =
+        synchronized(stateLock) { protocolMismatchMessageLocked() }
+
+    private fun throwIfProtocolMismatch(target: Child?) {
+        if (closed.get()) return
+        val message = protocolMismatchMessage() ?: return
+        throw enterProtocolMismatch(target, message)
+    }
+
     /** 在持有 [stateLock] 时原子写入 `protocol_mismatch` 终态并摘除目标子进程，防止窗口内重复拉起。 */
     private fun recordProtocolMismatchLocked(target: Child?, detail: String): String {
         val normalized = detail.ifEmpty { ZetaHubProtocol.CODE_PROTOCOL_MISMATCH }
@@ -416,10 +428,7 @@ class ZetaHubClient(
     private fun enterProtocolMismatch(target: Child?, detail: String): HubException {
         val normalized = synchronized(stateLock) { recordProtocolMismatchLocked(target, detail) }
         target?.cleanupForProtocolMismatch(normalized)
-        val finalMessage =
-            synchronized(stateLock) {
-                terminalState?.takeIf { ZetaHubProtocol.isProtocolMismatch(it.code) }?.message
-            } ?: normalized
+        val finalMessage = protocolMismatchMessage() ?: normalized
         return HubException(finalMessage, code = ZetaHubProtocol.CODE_PROTOCOL_MISMATCH)
     }
 
@@ -475,11 +484,7 @@ class ZetaHubClient(
                     if (isProtocolMismatchError(e)) {
                         throw enterProtocolMismatch(spawned, e.message.orEmpty())
                     }
-                    if (!closed.get()) {
-                        terminalFailure()
-                            ?.takeIf { it.isProtocolMismatch }
-                            ?.let { throw enterProtocolMismatch(spawned, it.message.orEmpty()) }
-                    }
+                    throwIfProtocolMismatch(spawned)
                     spawned.abandon()
                     throw e
                 }
@@ -566,8 +571,7 @@ class ZetaHubClient(
     private fun onChildLost(lostChild: Child, exit: HubExit, mismatchDetail: String?) {
         val mismatch =
             synchronized(stateLock) {
-                val recorded =
-                    terminalState?.takeIf { ZetaHubProtocol.isProtocolMismatch(it.code) }?.message
+                val recorded = protocolMismatchMessageLocked()
                 val raw =
                     mismatchDetail
                         ?: recorded
@@ -581,10 +585,7 @@ class ZetaHubClient(
             }
         if (closed.get()) return
         if (mismatch != null) {
-            val finalExit =
-                if (exit.reason.contains(ZetaHubProtocol.CODE_PROTOCOL_MISMATCH)) exit
-                else exit.copy(reason = mismatch)
-            completeProtocolMismatch(finalExit, mismatch)
+            completeProtocolMismatch(exit, mismatch)
             return
         }
         if (!exit.started) return startFailed(exit)
@@ -613,10 +614,11 @@ class ZetaHubClient(
         reportFailed(exit, exitLog.failed(exit), terminal = false)
 
     private fun completeProtocolMismatch(exit: HubExit, fallbackDetail: String) {
-        val reason =
-            exit.reason.ifEmpty {
-                fallbackDetail.ifEmpty { ZetaHubProtocol.CODE_PROTOCOL_MISMATCH }
-            }
+        val normalizedFallback = fallbackDetail.ifEmpty { ZetaHubProtocol.CODE_PROTOCOL_MISMATCH }
+        val finalExit =
+            if (exit.reason.contains(ZetaHubProtocol.CODE_PROTOCOL_MISMATCH)) exit
+            else exit.copy(reason = normalizedFallback)
+        val reason = finalExit.reason.ifEmpty { normalizedFallback }
         val shouldReport =
             synchronized(stateLock) {
                 if (closed.get()) return
@@ -639,7 +641,7 @@ class ZetaHubClient(
                 }
             }
         if (!shouldReport) return
-        val failures = exitLog.failed(exit)
+        val failures = exitLog.failed(finalExit)
         val terminalMessage = Strings.hubStartFailed(failures, reason)
         synchronized(stateLock) {
             if (closed.get()) return
@@ -652,9 +654,9 @@ class ZetaHubClient(
         DiagLog.log(
             DiagLevel.Error,
             DiagTopic.App,
-            HubExits.logMessage(exit, total) + "\n协议版本不匹配，已停止重连",
+            HubExits.logMessage(finalExit, total) + "\n协议版本不匹配，已停止重连",
         )
-        notifyStartFailed(exit, failures)
+        notifyStartFailed(finalExit, failures)
     }
 
     private fun reportFailed(exit: HubExit, failures: Int, terminal: Boolean) {
@@ -942,7 +944,12 @@ class ZetaHubClient(
                     HelloResult.InvalidOrTimeout -> {
                         val exit = abandon()
                         if (!closed.get()) {
-                            terminalFailure()?.takeIf { it.isProtocolMismatch }?.let { throw it }
+                            protocolMismatchMessage()?.let {
+                                throw HubException(
+                                    it,
+                                    code = ZetaHubProtocol.CODE_PROTOCOL_MISMATCH,
+                                )
+                            }
                         }
                         val detail =
                             exit?.reason?.ifEmpty { null } ?: "hello timeout or invalid handshake"
@@ -1034,11 +1041,7 @@ class ZetaHubClient(
             }
                 .getOrElse { err ->
                     pending.remove(id)
-                    if (!closed.get()) {
-                        terminalFailure()
-                            ?.takeIf { it.isProtocolMismatch }
-                            ?.let { throw enterProtocolMismatch(this, it.message.orEmpty()) }
-                    }
+                    throwIfProtocolMismatch(this)
                     throw translateRequestError(err)
                 }
             interceptProtocolMismatch(reply)
@@ -1063,11 +1066,7 @@ class ZetaHubClient(
                             return@handleAsync value
                         }
                         pending.remove(id)
-                        if (!closed.get()) {
-                            terminalFailure()
-                                ?.takeIf { it.isProtocolMismatch }
-                                ?.let { throw enterProtocolMismatch(this, it.message.orEmpty()) }
-                        }
+                        throwIfProtocolMismatch(this)
                         throw translateRequestError(err)
                     },
                     callbackPool,
@@ -1250,31 +1249,26 @@ class ZetaHubClient(
 
         /** 标准输出断了、写不进去或读到 `protocol_mismatch`：先让在途请求失败，再等进程自己结束（等不到就结束它），交给 [onChildLost]。 */
         fun markLost(mismatchDetail: String? = null) {
-            val initialMismatch =
-                mismatchDetail ?: terminalFailure()?.takeIf { it.isProtocolMismatch }?.message
-            val why = initialMismatch ?: lastError.ifEmpty { "zeta-hub exited" }
+            var knownMismatch = mismatchDetail ?: protocolMismatchMessage()
+            val why = knownMismatch ?: lastError.ifEmpty { "zeta-hub exited" }
             reason = why
             if (!dead.compareAndSet(false, true)) return
             try {
                 val wasReady = ready
                 ready = false
-                val effectiveMismatch =
-                    initialMismatch ?: terminalFailure()?.takeIf { it.isProtocolMismatch }?.message
-                val code =
-                    if (effectiveMismatch != null) ZetaHubProtocol.CODE_PROTOCOL_MISMATCH else ""
-                failAllPending(effectiveMismatch ?: why, code)
+                if (knownMismatch == null) knownMismatch = protocolMismatchMessage()
+                val code = if (knownMismatch != null) ZetaHubProtocol.CODE_PROTOCOL_MISMATCH else ""
+                failAllPending(knownMismatch ?: why, code)
                 val exitedAlone = process.exitsWithin(EXIT_WAIT_MS)
                 if (!exitedAlone) stopProcess()
-                val finalMismatch =
-                    effectiveMismatch
-                        ?: terminalFailure()?.takeIf { it.isProtocolMismatch }?.message
+                if (knownMismatch == null) knownMismatch = protocolMismatchMessage()
                 val exit =
                     collectExit(
                         wasReady,
                         killedByZeta = !exitedAlone,
-                        overrideReason = finalMismatch,
+                        overrideReason = knownMismatch,
                     )
-                onChildLost(this, exit, finalMismatch)
+                onChildLost(this, exit, knownMismatch)
             } finally {
                 lostDone.countDown()
             }
@@ -1291,9 +1285,7 @@ class ZetaHubClient(
                 val alive = process.isAlive
                 stopProcess()
                 val exit = collectExit(started = false, killedByZeta = alive)
-                val recordedMismatch =
-                    if (closed.get()) null
-                    else terminalFailure()?.takeIf { it.isProtocolMismatch }?.message
+                val recordedMismatch = if (closed.get()) null else protocolMismatchMessage()
                 val mismatch =
                     when {
                         recordedMismatch != null -> recordedMismatch
@@ -1305,10 +1297,7 @@ class ZetaHubClient(
                     }
                 if (mismatch != null) {
                     failAllPending(mismatch, ZetaHubProtocol.CODE_PROTOCOL_MISMATCH)
-                    val finalExit =
-                        if (exit.reason.contains(ZetaHubProtocol.CODE_PROTOCOL_MISMATCH)) exit
-                        else exit.copy(reason = mismatch)
-                    completeProtocolMismatch(finalExit, mismatch)
+                    completeProtocolMismatch(exit, mismatch)
                 } else {
                     failAllPending(exit.reason.ifEmpty { "zeta-hub exited" })
                     if (!closed.get()) startFailed(exit)

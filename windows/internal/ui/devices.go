@@ -233,6 +233,9 @@ func (a *App) addDialogs() {
 // hostKeyDetails 补齐主机指纹与算法名（当外部桩未填 Algorithm/Fingerprint 时从公钥解析）。
 func hostKeyDetails(info sshlink.HostKeyInfo) (fp, alg string) {
 	fp, alg = info.Fingerprint, info.Algorithm
+	if fp != "" && alg != "" {
+		return fp, alg
+	}
 	if pub := sshlink.ParseHostKey(info.HostKey); pub != nil {
 		_, parsedFP, parsedAlg := sshlink.PublicKeyInfo(pub)
 		if fp == "" {
@@ -241,6 +244,9 @@ func hostKeyDetails(info sshlink.HostKeyInfo) (fp, alg string) {
 		if alg == "" {
 			alg = parsedAlg
 		}
+	}
+	if alg == "" {
+		alg = "-"
 	}
 	return fp, alg
 }
@@ -270,9 +276,6 @@ func (a *App) fetchHostKey(target, key string) {
 			if info.HostKey == "" || fp == "" {
 				a.say(locales.DevicesNotAdded(shown), locales.DevicesHostKeyMissing())
 				return
-			}
-			if alg == "" {
-				alg = "-"
 			}
 			a.add.pendingTarget = target
 			a.add.pendingKey = key
@@ -316,9 +319,6 @@ func (a *App) confirmAddHost() {
 				if changed.Seen == "" || newFP == "" {
 					a.say(locales.DevicesNotAdded(shown), sshlink.Describe(err))
 					return
-				}
-				if newAlg == "" {
-					newAlg = "-"
 				}
 				a.add.pendingTarget = target
 				a.add.pendingKey = key

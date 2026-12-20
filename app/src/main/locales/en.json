@@ -877,7 +877,6 @@
   "setupRemoteTypeAddress": "Enter address",
   "setupRemoteTypeDirect": "Zeta connects directly with its own key. Add its public key to that device first. {hint}",
   "setupRemoteNoKey": "Cannot read Zeta’s key, so direct connection is unavailable.",
-  "setupRemoteConnectAndAdd": "Connect and add",
   "setupRemoteFetchFingerprint": "Get fingerprint",
   "setupRemoteFetchingFingerprint": "Fetching host fingerprint from {target}…",
   "setupRemoteConfirmFingerprintTitle": "Verify host fingerprint",

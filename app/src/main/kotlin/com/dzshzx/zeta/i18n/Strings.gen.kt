@@ -6147,13 +6147,6 @@ object Strings {
     fun setupRemoteNoKey(): String = catalog.say("setupRemoteNoKey")
 
     /**
-     * 「连接并添加」
-     *
-     * 输入地址对话框的确认按钮。
-     */
-    fun setupRemoteConnectAndAdd(): String = catalog.say("setupRemoteConnectAndAdd")
-
-    /**
      * 「获取指纹」
      *
      * 输入地址对话框的确认按钮：先获取远程主机指纹再确认连接。

@@ -36,6 +36,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -100,88 +101,103 @@ class RemoteHostsScreenTest : ComposeUiTest() {
 
     @Test
     fun twoStepTofuFetchesFingerprintThenProbesPinnedKeyThenAddsHost() {
-        val events = CopyOnWriteArrayList<String>()
-        val hostKey = encodeKey(SshKey.generate("host-one").blob)
-        val fingerprint = requireNotNull(RemoteHosts.fingerprint(hostKey))
         val target = "me@dev-box"
-        val transport =
-            InMemoryHubTransport().onCall("add") { params ->
-                val token = (params["token"] as? JsonPrimitive)?.content.orEmpty()
-                events += "add:$token"
-                buildJsonObject {
-                    put(
-                        "device",
-                        buildJsonObject {
-                            put("id", "r-new")
-                            put("target", target)
-                            put("home", "/home/me")
-                            put("host_key", hostKey)
-                            put("default_harness", "codex")
-                        },
-                    )
-                }
-            }
-        val runtime = Fixtures.readyRuntime(app, transport = transport)
-        val fakeSsh =
-            FakeSshBridge(
-                key = Fixtures.sshKey,
-                keyStore = runtime.host.ssh.keyStore,
-                onFetch = { requested ->
-                    events += "fetch:$requested"
-                    RemoteHosts.HostKeyFetch.Ok(
-                        RemoteHosts.HostKeyInfo(
-                            target = requested,
-                            hostKey = hostKey,
-                            fingerprint = fingerprint,
-                            algorithm = SshKey.ALGORITHM,
-                        ),
-                    )
+        val flow =
+            launchTwoStepTofuFlow(
+                target = target,
+                seed = "host-one",
+                onAdd = { _, hostKey ->
+                    buildJsonObject {
+                        put(
+                            "device",
+                            buildJsonObject {
+                                put("id", "r-new")
+                                put("target", target)
+                                put("home", "/home/me")
+                                put("host_key", hostKey)
+                                put("default_harness", "codex")
+                            },
+                        )
+                    }
                 },
-                onProbe = { requested, expected ->
-                    events += "probe:$requested:$expected"
+                onProbe = { _, _ ->
                     RemoteHosts.Probe.Ok(token = "tok-1", summary = "Linux x86_64")
                 },
             )
-        compose.setContent {
-            ProvideAppModules(runtime, LocalSsh provides fakeSsh) {
-                ZetaTheme { RemoteHostsScreen(onBack = {}) }
-            }
-        }
-        compose.waitForIdle()
 
-        compose.tap(Strings.setupRemoteTypeAddress())
-        compose.onNode(hasSetTextAction()).performTextInput(target)
-        compose.tap(Strings.setupRemoteFetchFingerprint())
-
-        awaitNodes(hasText(Strings.setupRemoteConfirmFingerprintTitle()))
         compose
             .onNodeWithText(
-                Strings.setupRemoteConfirmFingerprintSummary(target, SshKey.ALGORITHM, fingerprint),
+                Strings.setupRemoteConfirmFingerprintSummary(
+                    target,
+                    SshKey.ALGORITHM,
+                    flow.fingerprint,
+                ),
             )
             .assertIsDisplayed()
-        assertEquals(listOf("fetch:$target"), events.toList())
+        assertEquals(listOf("fetch:$target"), flow.events.toList())
 
         compose.onNodeWithText(Strings.setupRemoteTrustAndConnect()).assertIsEnabled()
         compose.tap(Strings.setupRemoteTrustAndConnect())
 
         awaitNodes(hasText(Strings.setupRemoteAdded(target)))
         assertEquals(
-            listOf("fetch:$target", "probe:$target:$hostKey", "add:tok-1"),
-            events.toList(),
+            listOf("fetch:$target", "probe:$target:${flow.hostKey}", "add:tok-1"),
+            flow.events.toList(),
         )
     }
 
     @Test
     fun twoStepTofuCancelAtFingerprintDialogSkipsProbeAndAdd() {
-        val events = CopyOnWriteArrayList<String>()
-        val hostKey = encodeKey(SshKey.generate("host-cancel").blob)
-        val fingerprint = requireNotNull(RemoteHosts.fingerprint(hostKey))
         val target = "me@cancel-box"
+        val flow = launchTwoStepTofuFlow(target = target, seed = "host-cancel")
+
+        compose.tap(Strings.commonCancel())
+        awaitNodes(hasText(Strings.setupRemoteConfirmFingerprintTitle()), present = false)
+        assertEquals(listOf("fetch:$target"), flow.events.toList())
+    }
+
+    @Test
+    fun twoStepTofuHostKeyChangedBetweenStepsDoesNotAddAndShowsChangeNotice() {
+        val target = "me@changed-box"
+        val changedHostKey = encodeKey(SshKey.generate("host-step2").blob)
+        val changedFingerprint = requireNotNull(RemoteHosts.fingerprint(changedHostKey))
+        val flow =
+            launchTwoStepTofuFlow(
+                target = target,
+                seed = "host-step1",
+                onProbe = { _, _ -> RemoteHosts.Probe.HostKeyChanged(changedHostKey) },
+            )
+
+        compose.tap(Strings.setupRemoteTrustAndConnect())
+
+        awaitNodes(hasText(Strings.setupRemoteFingerprintChanged()))
+        compose
+            .onNodeWithText(
+                Strings.setupRemoteAddFingerprintChanged(flow.fingerprint, changedFingerprint),
+            )
+            .assertIsDisplayed()
+        assertEquals(
+            listOf("fetch:$target", "probe:$target:${flow.hostKey}"),
+            flow.events.toList(),
+        )
+    }
+
+    private fun launchTwoStepTofuFlow(
+        target: String,
+        seed: String,
+        onAdd: (token: String, hostKey: String) -> JsonObject = { _, _ -> buildJsonObject {} },
+        onProbe: (requested: String, expected: String) -> RemoteHosts.Probe = { _, _ ->
+            RemoteHosts.Probe.Ok(token = "tok-never", summary = "Linux")
+        },
+    ): TofuFlowHandle {
+        val events = CopyOnWriteArrayList<String>()
+        val hostKey = encodeKey(SshKey.generate(seed).blob)
+        val fingerprint = requireNotNull(RemoteHosts.fingerprint(hostKey))
         val transport =
             InMemoryHubTransport().onCall("add") { params ->
                 val token = (params["token"] as? JsonPrimitive)?.content.orEmpty()
                 events += "add:$token"
-                buildJsonObject {}
+                onAdd(token, hostKey)
             }
         val runtime = Fixtures.readyRuntime(app, transport = transport)
         val fakeSsh =
@@ -201,7 +217,7 @@ class RemoteHostsScreenTest : ComposeUiTest() {
                 },
                 onProbe = { requested, expected ->
                     events += "probe:$requested:$expected"
-                    RemoteHosts.Probe.Ok(token = "tok-never", summary = "Linux")
+                    onProbe(requested, expected)
                 },
             )
         compose.setContent {
@@ -214,70 +230,15 @@ class RemoteHostsScreenTest : ComposeUiTest() {
         compose.tap(Strings.setupRemoteTypeAddress())
         compose.onNode(hasSetTextAction()).performTextInput(target)
         compose.tap(Strings.setupRemoteFetchFingerprint())
-
         awaitNodes(hasText(Strings.setupRemoteConfirmFingerprintTitle()))
-        compose.tap(Strings.commonCancel())
-        awaitNodes(hasText(Strings.setupRemoteConfirmFingerprintTitle()), present = false)
-        assertEquals(listOf("fetch:$target"), events.toList())
+        return TofuFlowHandle(hostKey = hostKey, fingerprint = fingerprint, events = events)
     }
 
-    @Test
-    fun twoStepTofuHostKeyChangedBetweenStepsDoesNotAddAndShowsChangeNotice() {
-        val events = CopyOnWriteArrayList<String>()
-        val expectedHostKey = encodeKey(SshKey.generate("host-step1").blob)
-        val changedHostKey = encodeKey(SshKey.generate("host-step2").blob)
-        val expectedFingerprint = requireNotNull(RemoteHosts.fingerprint(expectedHostKey))
-        val changedFingerprint = requireNotNull(RemoteHosts.fingerprint(changedHostKey))
-        val target = "me@changed-box"
-        val transport =
-            InMemoryHubTransport().onCall("add") { params ->
-                val token = (params["token"] as? JsonPrimitive)?.content.orEmpty()
-                events += "add:$token"
-                buildJsonObject {}
-            }
-        val runtime = Fixtures.readyRuntime(app, transport = transport)
-        val fakeSsh =
-            FakeSshBridge(
-                key = Fixtures.sshKey,
-                keyStore = runtime.host.ssh.keyStore,
-                onFetch = { requested ->
-                    events += "fetch:$requested"
-                    RemoteHosts.HostKeyFetch.Ok(
-                        RemoteHosts.HostKeyInfo(
-                            target = requested,
-                            hostKey = expectedHostKey,
-                            fingerprint = expectedFingerprint,
-                            algorithm = SshKey.ALGORITHM,
-                        ),
-                    )
-                },
-                onProbe = { requested, expected ->
-                    events += "probe:$requested:$expected"
-                    RemoteHosts.Probe.HostKeyChanged(changedHostKey)
-                },
-            )
-        compose.setContent {
-            ProvideAppModules(runtime, LocalSsh provides fakeSsh) {
-                ZetaTheme { RemoteHostsScreen(onBack = {}) }
-            }
-        }
-        compose.waitForIdle()
-
-        compose.tap(Strings.setupRemoteTypeAddress())
-        compose.onNode(hasSetTextAction()).performTextInput(target)
-        compose.tap(Strings.setupRemoteFetchFingerprint())
-
-        awaitNodes(hasText(Strings.setupRemoteConfirmFingerprintTitle()))
-        compose.tap(Strings.setupRemoteTrustAndConnect())
-
-        awaitNodes(hasText(Strings.setupRemoteFingerprintChanged()))
-        compose
-            .onNodeWithText(
-                Strings.setupRemoteAddFingerprintChanged(expectedFingerprint, changedFingerprint),
-            )
-            .assertIsDisplayed()
-        assertEquals(listOf("fetch:$target", "probe:$target:$expectedHostKey"), events.toList())
-    }
+    private class TofuFlowHandle(
+        val hostKey: String,
+        val fingerprint: String,
+        val events: List<String>,
+    )
 
     private class FakeSshBridge(
         override val key: SshKey,

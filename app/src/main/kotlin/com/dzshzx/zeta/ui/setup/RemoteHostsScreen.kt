@@ -46,6 +46,7 @@ import com.dzshzx.zeta.ui.settings.DeviceNameRow
 import com.dzshzx.zeta.ui.settings.OwnKeyDialog
 import com.dzshzx.zeta.ui.settings.OwnKeyGroup
 import com.dzshzx.zeta.ui.settings.shortFingerprint
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -55,6 +56,16 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
 private class ProbeNotice(val title: String, val message: String)
+
+private sealed interface AddStep {
+    data object Idle : AddStep
+
+    data class Fetching(val target: String) : AddStep
+
+    data class Confirming(val info: RemoteHosts.HostKeyInfo) : AddStep
+
+    data class Probing(val target: String) : AddStep
+}
 
 /**
  * 添加直连远程主机：输入 `用户@主机[:端口]` 地址，由 Zeta 直连探测家目录、CLI 工具、系统和 CPU。
@@ -70,27 +81,45 @@ fun RemoteHostsScreen(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var key by remember { mutableStateOf<Result<SshKey>?>(null) }
-    var fetchingTarget by remember { mutableStateOf<String?>(null) }
-    var fetchJob by remember { mutableStateOf<Job?>(null) }
-    var fetchGeneration by remember { mutableIntStateOf(0) }
-    var pendingHostKey by remember { mutableStateOf<RemoteHosts.HostKeyInfo?>(null) }
-    val lastPendingHostKey = rememberRetained(pendingHostKey)
-    var probing by remember { mutableStateOf<String?>(null) }
+    var step by remember { mutableStateOf<AddStep>(AddStep.Idle) }
+    val confirming = (step as? AddStep.Confirming)?.info
+    val lastConfirming = rememberRetained(confirming)
+    var activeJob by remember { mutableStateOf<Job?>(null) }
     var notice by remember { mutableStateOf<ProbeNotice?>(null) }
     val lastNotice = rememberRetained(notice)
     var typing by remember { mutableStateOf(false) }
     var showingKey by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
 
-    fun cancelFetch() {
-        fetchGeneration++
-        fetchJob?.cancel()
-        fetchJob = null
-        fetchingTarget = null
+    fun cancelActive() {
+        val job = activeJob
+        activeJob = null
+        job?.cancel()
+        if (step is AddStep.Fetching || step is AddStep.Probing) {
+            step = AddStep.Idle
+        }
+    }
+
+    fun startStep(
+        next: AddStep,
+        block: suspend (isCurrent: () -> Boolean) -> Unit,
+    ) {
+        step = next
+        lateinit var job: Job
+        job =
+            scope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    block { activeJob === job }
+                } finally {
+                    if (activeJob === job) activeJob = null
+                }
+            }
+        activeJob = job
+        job.start()
     }
 
     LaunchedEffect(ssh) { key = withContext(Dispatchers.IO) { runCatching { ssh.key } } }
-    DisposableEffect(Unit) { onDispose { cancelFetch() } }
+    DisposableEffect(Unit) { onDispose { cancelActive() } }
 
     suspend fun finishAdd(
         target: String,
@@ -113,36 +142,35 @@ fun RemoteHostsScreen(
     }
 
     fun fetchFingerprint(target: String) {
-        if (fetchingTarget != null || probing != null) return
-        val generation = ++fetchGeneration
-        fetchingTarget = target
+        if (step is AddStep.Fetching || step is AddStep.Probing) return
         val shownTarget = RemoteHosts.displayTarget(target)
-        fetchJob = scope.launch {
+        startStep(AddStep.Fetching(target)) { isCurrent ->
             val fetched = ssh.fetchHostKey(target)
-            if (generation != fetchGeneration) return@launch
-            fetchJob = null
-            fetchingTarget = null
-            when (fetched) {
-                is RemoteHosts.HostKeyFetch.Failed ->
-                    notice =
-                        ProbeNotice(
-                            Strings.setupRemoteAddFailed(shownTarget),
-                            fetched.message,
+            if (!isCurrent()) return@startStep
+            step =
+                when (fetched) {
+                    is RemoteHosts.HostKeyFetch.Failed -> {
+                        notice =
+                            ProbeNotice(
+                                Strings.setupRemoteAddFailed(shownTarget),
+                                fetched.message,
+                            )
+                        AddStep.Idle
+                    }
+                    is RemoteHosts.HostKeyFetch.Ok ->
+                        AddStep.Confirming(
+                            fetched.info.copy(target = fetched.info.target.ifBlank { target }),
                         )
-                is RemoteHosts.HostKeyFetch.Ok ->
-                    pendingHostKey =
-                        fetched.info.copy(target = fetched.info.target.ifBlank { target })
-            }
+                }
         }
     }
 
     fun confirmAndAdd(info: RemoteHosts.HostKeyInfo) {
-        if (probing != null || key?.isSuccess != true) return
-        pendingHostKey = null
-        probing = info.target
+        if (step !is AddStep.Confirming || key?.isSuccess != true) return
         val shownTarget = RemoteHosts.displayTarget(info.target)
-        scope.launch {
+        startStep(AddStep.Probing(info.target)) { isCurrent ->
             val probe = withContext(Dispatchers.IO) { ssh.probe(info.target, info.hostKey) }
+            if (!isCurrent()) return@startStep
             val resultNotice =
                 when (probe) {
                     is RemoteHosts.Probe.Failed ->
@@ -162,7 +190,8 @@ fun RemoteHostsScreen(
                     }
                     is RemoteHosts.Probe.Ok -> finishAdd(info.target, probe)
                 }
-            probing = null
+            if (!isCurrent()) return@startStep
+            step = AddStep.Idle
             notice = resultNotice
         }
     }
@@ -170,11 +199,13 @@ fun RemoteHostsScreen(
     val keyReady = key?.isSuccess == true
     val keyFailed = key?.isFailure == true
     val statusSummary =
-        when {
-            fetchingTarget != null ->
-                Strings.setupRemoteFetchingFingerprint(RemoteHosts.displayTarget(fetchingTarget!!))
-            probing != null -> Strings.setupRemoteConnectingTo(RemoteHosts.displayTarget(probing!!))
-            else -> null
+        when (val current = step) {
+            is AddStep.Fetching ->
+                Strings.setupRemoteFetchingFingerprint(RemoteHosts.displayTarget(current.target))
+            is AddStep.Probing ->
+                Strings.setupRemoteConnectingTo(RemoteHosts.displayTarget(current.target))
+            AddStep.Idle,
+            is AddStep.Confirming -> null
         }
 
     MiuixPage(
@@ -186,23 +217,28 @@ fun RemoteHostsScreen(
                 keyFailed = keyFailed,
                 draft = draft,
                 onDraftChange = { draft = it },
-                idle = fetchingTarget == null && probing == null,
+                idle = step is AddStep.Idle || step is AddStep.Confirming,
                 onConfirm = { target ->
                     typing = false
                     target?.let(::fetchFingerprint)
                 },
                 onDismiss = {
                     typing = false
-                    cancelFetch()
+                    if (step is AddStep.Fetching) cancelActive()
                 },
             )
             ConfirmHostKeyDialog(
-                show = pendingHostKey != null,
-                info = lastPendingHostKey,
+                show = confirming != null,
+                info = lastConfirming,
                 keyState = key,
-                confirmEnabled = keyReady && probing == null,
-                onConfirm = { pendingHostKey?.let(::confirmAndAdd) },
-                onDismiss = { pendingHostKey = null },
+                confirmEnabled = keyReady && step is AddStep.Confirming,
+                onConfirm = {
+                    val current = (step as? AddStep.Confirming)?.info ?: return@ConfirmHostKeyDialog
+                    confirmAndAdd(current)
+                },
+                onDismiss = {
+                    if (step is AddStep.Confirming) step = AddStep.Idle
+                },
             )
             val authorized = key?.getOrNull()?.authorizedKey
             OwnKeyDialog(
