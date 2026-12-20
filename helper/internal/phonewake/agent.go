@@ -8,7 +8,6 @@ import (
 	"io"
 	"log"
 	"net"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -40,7 +39,7 @@ func RunAgent(ctx context.Context, opts AgentOptions) error {
 	if len(opts.Token) < minTokenLen {
 		return fmt.Errorf("token must be at least %d bytes", minTokenLen)
 	}
-	if err := ValidatePackage(opts.Package); err != nil {
+	if err := phonemcp.ValidatePackage(opts.Package); err != nil {
 		return err
 	}
 	devID, err := NormalizeDeviceID(opts.DeviceID)
@@ -209,5 +208,5 @@ func runAgentSession(
 }
 
 func broadcastWakeZeta(ctx context.Context, pkg string, durationSec int) error {
-	return phonemcp.BroadcastWake(ctx, pkg, "-a", wakeBroadcastAct, "--ei", wakeDurationExtra, strconv.Itoa(ClampDurationSec(durationSec)))
+	return phonemcp.BroadcastWakeTools(ctx, pkg, ClampDurationSec(durationSec))
 }

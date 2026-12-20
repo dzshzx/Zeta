@@ -4,7 +4,6 @@ import com.dzshzx.zeta.core.PhoneKeepAliveController
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.w3c.dom.Element
@@ -16,55 +15,46 @@ class PhoneWakeContractTest {
     @Test
     fun goAndKotlinWakeBroadcastContractMatches() {
         val protoSource = File("../helper/internal/phonewake/proto.go").readText()
-        val agentSource = File("../helper/internal/phonewake/agent.go").readText()
         val phonemcpSource = File("../helper/internal/phonemcp/phonemcp.go").readText()
 
         // 1. 广播 Action
-        val goAction = requireGoStringConst(protoSource, "wakeBroadcastAct")
-        assertEquals(PhoneBridgeReceiver.ACTION_WAKE_PHONE_TOOLS, goAction)
+        assertEquals(
+            PhoneBridgeReceiver.ACTION_WAKE_PHONE_TOOLS,
+            requireGoStringConst(phonemcpSource, "WakeBroadcastAction"),
+        )
 
-        // 2. 接收器类名（兼容导出名 PhoneReceiver 与未导出名 phoneReceiver）
-        val goReceiver =
-            goStringConst(phonemcpSource, "PhoneReceiver")
-                ?: goStringConst(phonemcpSource, "phoneReceiver")
-        assertNotNull("phonemcp.go 应定义 PhoneReceiver 或 phoneReceiver", goReceiver)
-        assertEquals(PhoneBridgeReceiver::class.java.name, goReceiver)
+        // 2. 接收器类名
+        assertEquals(
+            PhoneBridgeReceiver::class.java.name,
+            requireGoStringConst(phonemcpSource, "PhoneReceiver"),
+        )
 
         // 3. 清单安全边界：显式声明 android:exported="false"
         val manifestFile = File("src/main/AndroidManifest.xml")
         assertReceiverNotExported(manifestFile, PhoneBridgeReceiver::class.java.name)
 
-        // 4. Extra 键名（优先匹配 proto.go 的 wakeDurationExtra，兼容 agent.go 内联字面量）
-        val goExtra =
-            goStringConst(protoSource, "wakeDurationExtra")
-                ?: Regex(""""--ei"\s*,\s*"([^"]+)"""").find(agentSource)?.groupValues?.get(1)
-        assertNotNull("应能从 proto.go 或 agent.go 解析出 duration extra 键名", goExtra)
-        assertEquals(PhoneBridgeReceiver.EXTRA_DURATION_SEC, goExtra)
+        // 4. Extra 键名
+        assertEquals(
+            PhoneBridgeReceiver.EXTRA_DURATION_SEC,
+            requireGoStringConst(phonemcpSource, "WakeDurationExtra"),
+        )
 
         // 5. 唤醒时长默认 / 最小 / 最大秒数
-        assertEquals(0L, PhoneKeepAliveController.DEFAULT_WAKE_LEASE_MS % 1_000L)
-        assertEquals(0L, PhoneKeepAliveController.MIN_WAKE_LEASE_MS % 1_000L)
-        assertEquals(0L, PhoneKeepAliveController.MAX_WAKE_LEASE_MS % 1_000L)
-
-        assertEquals(
-            PhoneKeepAliveController.DEFAULT_WAKE_LEASE_MS / 1_000L,
-            requireGoIntConst(protoSource, "DefaultWakeDurationSec"),
-        )
-        assertEquals(
-            PhoneKeepAliveController.MIN_WAKE_LEASE_MS / 1_000L,
-            requireGoIntConst(protoSource, "MinWakeDurationSec"),
-        )
-        assertEquals(
-            PhoneKeepAliveController.MAX_WAKE_LEASE_MS / 1_000L,
-            requireGoIntConst(protoSource, "MaxWakeDurationSec"),
-        )
+        val durations =
+            listOf(
+                "DefaultWakeDurationSec" to PhoneKeepAliveController.DEFAULT_WAKE_LEASE_MS,
+                "MinWakeDurationSec" to PhoneKeepAliveController.MIN_WAKE_LEASE_MS,
+                "MaxWakeDurationSec" to PhoneKeepAliveController.MAX_WAKE_LEASE_MS,
+            )
+        for ((goConst, kotlinMs) in durations) {
+            assertEquals("$goConst 对应的毫秒常量应整除 1000", 0L, kotlinMs % 1_000L)
+            assertEquals(kotlinMs / 1_000L, requireGoIntConst(protoSource, goConst))
+        }
     }
 
-    private fun goStringConst(source: String, name: String): String? =
-        Regex("""\b${Regex.escape(name)}\s*=\s*"([^"]*)"""").find(source)?.groupValues?.get(1)
-
     private fun requireGoStringConst(source: String, name: String): String =
-        goStringConst(source, name) ?: error("Go 源码中找不到字符串常量 $name")
+        Regex("""\b${Regex.escape(name)}\s*=\s*"([^"]*)"""").find(source)?.groupValues?.get(1)
+            ?: error("Go 源码中找不到字符串常量 $name")
 
     private fun requireGoIntConst(source: String, name: String): Long =
         Regex("""\b${Regex.escape(name)}\s*=\s*(\d+)\b""")

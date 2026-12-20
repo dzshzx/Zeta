@@ -13,6 +13,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/internal/phonemcp"
 )
 
 var testToken = strings.Repeat("a", 32)
@@ -245,16 +248,16 @@ func TestSendCLIReadsEnvDeviceIDAndTokenFile(t *testing.T) {
 }
 
 func TestValidationHelpers(t *testing.T) {
-	if err := ValidatePackage("com.dzshzx.zeta"); err != nil {
+	if err := phonemcp.ValidatePackage("com.dzshzx.zeta"); err != nil {
 		t.Fatalf("valid package failed: %v", err)
 	}
-	if err := ValidatePackage("com.dzshzx.zeta; rm -rf /"); err == nil {
+	if err := phonemcp.ValidatePackage("com.dzshzx.zeta; rm -rf /"); err == nil {
 		t.Fatal("expected invalid package error")
 	}
-	if !IsLoopbackAddr("127.0.0.1:19877") || !IsLoopbackAddr("[::1]:19877") || !IsLoopbackAddr("localhost:19877") {
+	if !fsutil.IsLoopbackAddr("127.0.0.1:19877") || !fsutil.IsLoopbackAddr("[::1]:19877") || !fsutil.IsLoopbackAddr("localhost:19877") {
 		t.Fatal("expected loopback addresses to pass")
 	}
-	if IsLoopbackAddr("0.0.0.0:19877") || IsLoopbackAddr("192.168.1.2:19877") {
+	if fsutil.IsLoopbackAddr("0.0.0.0:19877") || fsutil.IsLoopbackAddr("192.168.1.2:19877") {
 		t.Fatal("expected non-loopback addresses to fail")
 	}
 	if ClampDurationSec(0) != DefaultWakeDurationSec || ClampDurationSec(5) != MinWakeDurationSec || ClampDurationSec(9999) != MaxWakeDurationSec {

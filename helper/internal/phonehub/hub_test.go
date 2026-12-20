@@ -12,6 +12,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/core"
+	"github.com/dzshzx/Zeta/helper/internal/phonemcp"
 )
 
 type testConn struct {
@@ -406,7 +407,7 @@ func TestPhoneHubMultiDeviceRoutingAndOfflineCache(t *testing.T) {
 
 	caller := dialTestCore(t, p)
 
-	// Online phone.tools with explicit device_id (case-insensitive via memoryDeviceKey) and empty default.
+	// Online phone.tools with explicit device_id (case-insensitive via phonemcp.MemoryDeviceKey) and empty default.
 	caller.send(t, map[string]any{"id": "ta", "method": "phone.tools", "device_id": "deva-01"})
 	assertToolsResp(t, caller.readMap(t), true, "tool_a", "instr-a")
 
@@ -478,7 +479,7 @@ func TestPhoneHubMultiDeviceRoutingAndOfflineCache(t *testing.T) {
 	_ = devA.c.Close()
 	for range 100 {
 		hub.mu.Lock()
-		_, still := hub.providers[memoryDeviceKey("DevA-01")]
+		_, still := hub.providers[phonemcp.MemoryDeviceKey("DevA-01")]
 		hub.mu.Unlock()
 		if !still {
 			break
@@ -710,7 +711,7 @@ func TestPhoneHubDistinctPunctuationDeviceIDs(t *testing.T) {
 	_ = devDot.c.Close()
 	for range 100 {
 		hub.mu.Lock()
-		_, still := hub.providers[memoryDeviceKey("dev.1")]
+		_, still := hub.providers[phonemcp.MemoryDeviceKey("dev.1")]
 		hub.mu.Unlock()
 		if !still {
 			break

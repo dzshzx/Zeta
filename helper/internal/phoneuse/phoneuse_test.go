@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/core"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/phonehub"
 )
 
@@ -519,7 +520,7 @@ func TestUnregisteredEmptyPhoneToolsNotCached(t *testing.T) {
 
 func TestReadLineRejectsOversizedLine(t *testing.T) {
 	huge := strings.Repeat("a", maxJSONRPCLineBytes+1024) + "\n"
-	_, err := readLine(bufio.NewReaderSize(strings.NewReader(huge), 4096))
+	_, err := fsutil.ReadBoundedLine(bufio.NewReaderSize(strings.NewReader(huge), 4096), maxJSONRPCLineBytes)
 	if err == nil {
 		t.Fatal("expected error for oversized line")
 	}

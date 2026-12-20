@@ -132,7 +132,7 @@ type rpcEnvelope struct {
 func (s *server) serve(stdin io.Reader) int {
 	br := bufio.NewReaderSize(stdin, 64*1024)
 	for {
-		line, err := readLine(br)
+		line, err := fsutil.ReadBoundedLine(br, maxJSONRPCLineBytes)
 		trimmed := bytes.TrimSpace(line)
 		if len(trimmed) > 0 {
 			s.handleLine(trimmed)
@@ -144,10 +144,6 @@ func (s *server) serve(stdin io.Reader) int {
 	s.cancelAll()
 	s.wg.Wait()
 	return 0
-}
-
-func readLine(br *bufio.Reader) ([]byte, error) {
-	return fsutil.ReadBoundedLine(br, maxJSONRPCLineBytes)
 }
 
 func (s *server) handleLine(raw []byte) {
@@ -305,7 +301,7 @@ func (s *server) callCore(ac *activeCall, rawMsg []byte) ([]byte, error) {
 	}
 	br := bufio.NewReaderSize(conn, 64*1024)
 	for {
-		line, err := readLine(br)
+		line, err := fsutil.ReadBoundedLine(br, maxJSONRPCLineBytes)
 		if err != nil {
 			return nil, fmt.Errorf("等待 Zeta 核心应答失败: %w", err)
 		}

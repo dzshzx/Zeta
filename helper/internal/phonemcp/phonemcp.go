@@ -14,6 +14,7 @@ import (
 	"net"
 	"os/exec"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -28,6 +29,10 @@ const (
 	phoneStep = 200 * time.Millisecond
 	// PhoneReceiver 是叫起 Zeta 的接收器类名：不随包名变（测试版只加了 applicationIdSuffix）。
 	PhoneReceiver = "com.dzshzx.zeta.phone.PhoneBridgeReceiver"
+	// WakeBroadcastAction 是按需唤醒手机工具租约的广播动作名。
+	WakeBroadcastAction = "com.dzshzx.zeta.action.WAKE_PHONE_TOOLS"
+	// WakeDurationExtra 是按需唤醒广播中携带租约时长（秒）的整型 extra 键名。
+	WakeDurationExtra = "duration_sec"
 )
 
 // ValidatePackage 校验 Android 应用包名合法性，避免命令参数注入。
@@ -140,8 +145,13 @@ func (b Bridge) connect(pkg string) (net.Conn, error) {
 
 var wakeCmdPath = "/system/bin/cmd"
 
-// BroadcastWake 校验包名后，在 Android 侧以 root 通过 /system/bin/cmd 向 PhoneReceiver 发广播。
-func BroadcastWake(ctx context.Context, pkg string, extraArgs ...string) error {
+// BroadcastWakeTools 校验包名后，向 PhoneReceiver 发送携带租约时长的按需唤醒广播。
+func BroadcastWakeTools(ctx context.Context, pkg string, durationSec int) error {
+	return broadcastWake(ctx, pkg, "-a", WakeBroadcastAction, "--ei", WakeDurationExtra, strconv.Itoa(durationSec))
+}
+
+// broadcastWake 校验包名后，在 Android 侧以 root 通过 /system/bin/cmd 向 PhoneReceiver 发广播。
+func broadcastWake(ctx context.Context, pkg string, extraArgs ...string) error {
 	if err := ValidatePackage(pkg); err != nil {
 		return err
 	}
@@ -162,5 +172,5 @@ func BroadcastWake(ctx context.Context, pkg string, extraArgs ...string) error {
 
 // wakeZeta 在 Android 侧以 root 通过 /system/bin/cmd 发广播叫起 Zeta。
 func wakeZeta(ctx context.Context, pkg string) error {
-	return BroadcastWake(ctx, pkg)
+	return broadcastWake(ctx, pkg)
 }

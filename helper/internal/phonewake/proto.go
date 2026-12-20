@@ -7,6 +7,7 @@ package phonewake
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -36,19 +37,12 @@ const (
 
 	DefaultControlAddr = "127.0.0.1:19877"
 
-	authTimeout       = 10 * time.Second
-	wakeAckTimeout    = 5 * time.Second
-	maxLineBytes      = 4096
-	defaultDeviceID   = "default"
-	minTokenLen       = 16
-	wakeBroadcastAct  = "com.dzshzx.zeta.action.WAKE_PHONE_TOOLS"
-	wakeDurationExtra = "duration_sec"
+	authTimeout     = 10 * time.Second
+	wakeAckTimeout  = 5 * time.Second
+	maxLineBytes    = 4096
+	defaultDeviceID = "default"
+	minTokenLen     = 16
 )
-
-// ValidatePackage 校验 Android 应用包名合法性，避免命令参数注入。
-func ValidatePackage(pkg string) error {
-	return phonemcp.ValidatePackage(pkg)
-}
 
 // NormalizeDeviceID 校验并规范化设备标识；为空时回退 "default"。
 func NormalizeDeviceID(id string) (string, error) {
@@ -60,10 +54,6 @@ func NormalizeDeviceID(id string) (string, error) {
 		return "", fmt.Errorf("invalid device_id %q", id)
 	}
 	return id, nil
-}
-
-func deviceKey(id string) string {
-	return phonemcp.MemoryDeviceKey(id)
 }
 
 // ClampDurationSec 将唤醒租约时长钳位到 15..600 秒（<=0 时取默认值 120 秒）。
@@ -127,11 +117,6 @@ func verifyBearerToken(header, token string) bool {
 	return hmac.Equal([]byte(token), []byte(got))
 }
 
-// IsLoopbackAddr 校验 host:port 地址是否为本机回环地址，防止控制口误暴露到外部网络。
-func IsLoopbackAddr(addr string) bool {
-	return fsutil.IsLoopbackAddr(addr)
-}
-
 type lineWriter struct {
 	mu   sync.Mutex
 	conn net.Conn
@@ -147,10 +132,7 @@ func (w *lineWriter) writeLine(line string) error {
 
 func readBoundedLine(r *bufio.Reader) (string, error) {
 	line, err := fsutil.ReadBoundedLine(r, maxLineBytes)
-	if err != nil && len(line) == 0 {
-		return "", err
-	}
-	return strings.TrimRight(string(line), "\r\n"), err
+	return string(bytes.TrimRight(line, "\r\n")), err
 }
 
 func parseDurationArg(raw string) (int, error) {

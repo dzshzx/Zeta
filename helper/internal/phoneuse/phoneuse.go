@@ -270,7 +270,7 @@ func (s *server) serve(ctx context.Context, stdin io.Reader) int {
 func (s *server) readLines(stdin io.Reader) {
 	br := bufio.NewReaderSize(stdin, 64*1024)
 	for {
-		line, err := readLine(br)
+		line, err := fsutil.ReadBoundedLine(br, maxJSONRPCLineBytes)
 		trimmed := bytes.TrimSpace(line)
 		if len(trimmed) > 0 {
 			s.handleLine(trimmed)
@@ -279,10 +279,6 @@ func (s *server) readLines(stdin io.Reader) {
 			return
 		}
 	}
-}
-
-func readLine(br *bufio.Reader) ([]byte, error) {
-	return fsutil.ReadBoundedLine(br, maxJSONRPCLineBytes)
 }
 
 func (s *server) handleLine(line []byte) {
@@ -709,7 +705,7 @@ type coreReply struct {
 func readCoreReply(conn net.Conn) (coreReply, error) {
 	br := bufio.NewReaderSize(conn, 64*1024)
 	for {
-		line, err := readLine(br)
+		line, err := fsutil.ReadBoundedLine(br, maxJSONRPCLineBytes)
 		if trimmed := bytes.TrimSpace(line); len(trimmed) > 0 {
 			var rep coreReply
 			if json.Unmarshal(trimmed, &rep) == nil && rep.Type == "zeta_reply" {

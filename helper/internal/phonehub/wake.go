@@ -16,6 +16,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/core"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/internal/phonemcp"
 )
 
 const (
@@ -113,10 +114,6 @@ func (h *Hub) wakeWaitTimeout(cfg WakeConfig) time.Duration {
 	return cfg.timeout()
 }
 
-func buildWakeEnv(deviceID, zetaName string) []string {
-	return fsutil.ReplaceEnv(os.Environ(), "ZETA_PHONE_DEVICE_ID="+deviceID, "ZETA_NAME="+zetaName)
-}
-
 func defaultWakeRunner(ctx context.Context, cmd string, env []string) error {
 	c := exec.CommandContext(ctx, "sh", "-c", cmd)
 	c.Env = env
@@ -133,7 +130,7 @@ func defaultWakeRunner(ctx context.Context, cmd string, env []string) error {
 }
 
 func (w *wakeWaiter) matchesSlot(slotKey string) bool {
-	return w.wantDeviceID == "" || memoryDeviceKey(w.wantDeviceID) == slotKey
+	return w.wantDeviceID == "" || phonemcp.MemoryDeviceKey(w.wantDeviceID) == slotKey
 }
 
 // tryEnqueueWake 在提供端仍离线时挂入唤醒等待队列并单飞触发唤醒；若期间提供端已上线则返回 false。
@@ -143,7 +140,7 @@ func (h *Hub) tryEnqueueWake(c *core.Client, replyID json.RawMessage, hostEnv, c
 		h.mu.Unlock()
 		return false
 	}
-	flightKey := memoryDeviceKey(wantDeviceID)
+	flightKey := phonemcp.MemoryDeviceKey(wantDeviceID)
 	w := &wakeWaiter{
 		caller:       c,
 		replyID:      replyID,
@@ -194,7 +191,7 @@ func (h *Hub) runWake(flightKey, wantDeviceID, cmd string, cmdTimeout time.Durat
 	if runner == nil {
 		runner = defaultWakeRunner
 	}
-	err := runner(ctx, cmd, buildWakeEnv(wantDeviceID, zetaName))
+	err := runner(ctx, cmd, fsutil.ReplaceEnv(os.Environ(), "ZETA_PHONE_DEVICE_ID="+wantDeviceID, "ZETA_NAME="+zetaName))
 
 	var failed []*wakeWaiter
 	h.mu.Lock()

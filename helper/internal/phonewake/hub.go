@@ -14,6 +14,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/internal/phonemcp"
 )
 
 // HubOptions 配置主机侧唤醒中枢（监听地址、回环控制口、鉴权密钥与超时）。
@@ -125,7 +128,7 @@ func StartHub(opts HubOptions) (*Hub, error) {
 	if strings.TrimSpace(opts.ListenAddr) == "" {
 		return nil, errors.New("listen address is required")
 	}
-	if !IsLoopbackAddr(opts.ControlAddr) {
+	if !fsutil.IsLoopbackAddr(opts.ControlAddr) {
 		return nil, fmt.Errorf("control address must be loopback, got %q", opts.ControlAddr)
 	}
 	if len(opts.Token) < minTokenLen {
@@ -333,7 +336,7 @@ func (h *Hub) serveConn(conn net.Conn) {
 
 	sess := &agentSession{
 		deviceID: devID,
-		key:      deviceKey(devID),
+		key:      phonemcp.MemoryDeviceKey(devID),
 		writer:   lineWriter{conn: conn},
 	}
 	if _, err := io.WriteString(conn, "OK\n"); err != nil {
@@ -412,7 +415,7 @@ func (h *Hub) resolveAgent(wantDeviceID string) *agentSession {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if id := strings.TrimSpace(wantDeviceID); id != "" {
-		return h.agents[deviceKey(id)]
+		return h.agents[phonemcp.MemoryDeviceKey(id)]
 	}
 	if n := len(h.regOrder); n > 0 {
 		return h.agents[h.regOrder[n-1]]

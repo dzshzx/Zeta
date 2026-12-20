@@ -59,7 +59,10 @@ func (t *CLITool) runScript(parent context.Context, home string, timeout time.Du
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "bash", append([]string{"-lc", script, t.Argv0}, args...)...)
 	cmd.Dir = home
-	cmd.Env = append(append(os.Environ(), "HOME="+home), extraEnv...)
+	overrides := make([]string, 0, 1+len(extraEnv))
+	overrides = append(overrides, "HOME="+home)
+	overrides = append(overrides, extraEnv...)
+	cmd.Env = fsutil.ReplaceEnv(os.Environ(), overrides...)
 	// 单独进程组，超时或取消时连同 curl/wget/安装脚本派生的子进程一起结束，避免子进程占着管道阻塞 cmd.Run 导致互斥锁不释放。
 	fsutil.SetProcessGroupKill(cmd, 2*time.Second)
 	var out bytes.Buffer

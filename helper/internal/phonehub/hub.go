@@ -80,11 +80,6 @@ type Hub struct {
 	dispatching   int
 }
 
-// memoryDeviceKey 构造无损的内存设备索引键（仅小写与去首尾空白，空则回退 "default"），避免标点差异设备在内存中互相覆盖。
-func memoryDeviceKey(id string) string {
-	return phonemcp.MemoryDeviceKey(id)
-}
-
 type deviceProvider struct {
 	client   *core.Client
 	snapshot ToolCache
@@ -247,7 +242,7 @@ func (h *Hub) register(c *core.Client, replyID json.RawMessage, raw []byte) (any
 		UpdatedAt:    h.now().UnixMilli(),
 	}
 
-	slotKey := memoryDeviceKey(p.DeviceID)
+	slotKey := phonemcp.MemoryDeviceKey(p.DeviceID)
 	var replaced []*pendingCall
 	h.mu.Lock()
 	h.cachePtrGen++
@@ -356,7 +351,7 @@ func (h *Hub) allProvidersLocked() []*core.Client {
 
 func (h *Hub) resolveProviderLocked(wantDeviceID string) *deviceProvider {
 	if wantDeviceID != "" {
-		return h.providers[memoryDeviceKey(wantDeviceID)]
+		return h.providers[phonemcp.MemoryDeviceKey(wantDeviceID)]
 	}
 	if n := len(h.regOrder); n > 0 {
 		return h.providers[h.regOrder[n-1]]
@@ -432,7 +427,7 @@ func (h *Hub) handleTools(raw []byte) (any, error) {
 		lookupDeviceID = h.lastDeviceID
 	}
 	if !hasSnap {
-		if prev, ok := h.lastSnapshots[memoryDeviceKey(lookupDeviceID)]; ok {
+		if prev, ok := h.lastSnapshots[phonemcp.MemoryDeviceKey(lookupDeviceID)]; ok {
 			snap = prev
 			hasSnap = true
 		}

@@ -245,13 +245,17 @@ internal constructor(
         started = true
         activateHubBridge()
         if (startAndroidServices) {
-            keepAlive.start(app)
+            val connectivity = app.getSystemService(ConnectivityManager::class.java)
+            keepAlive.start(
+                app,
+                initialWifi = connectivity?.hasWifi(connectivity.activeNetwork) == true,
+            )
             registerTimeZoneReceiver()
             ScreenLock.attach(app, lockOwner, lockListener)
             registerLifecycleCallbacks()
             platformProvider().startServices()
             AccessibilityGuard.start(app)
-            watchNetwork()
+            watchNetwork(connectivity)
         }
     }
 
@@ -665,16 +669,13 @@ internal constructor(
         )
     }
 
-    private fun watchNetwork() {
-        val connectivity = app.getSystemService(ConnectivityManager::class.java) ?: return
-        keepAlive.setWifi(connectivity.hasWifi(connectivity.activeNetwork))
-        if (networkCallback != null) return
+    private fun watchNetwork(connectivity: ConnectivityManager?) {
+        if (connectivity == null || networkCallback != null) return
         val callback =
             object : ConnectivityManager.NetworkCallback() {
                 private val change = NetworkChange<Network>()
 
                 override fun onAvailable(network: Network) {
-                    keepAlive.setWifi(connectivity.hasWifi(network))
                     val reconnect = change.available(network) ?: return
                     DiagLog.info(
                         DiagTopic.App,
@@ -687,14 +688,16 @@ internal constructor(
                     network: Network,
                     networkCapabilities: NetworkCapabilities,
                 ) {
+                    if (!change.isCurrent(network)) return
                     keepAlive.setWifi(
                         networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
                     )
                 }
 
                 override fun onLost(network: Network) {
-                    change.lost(network)
-                    keepAlive.setWifi(connectivity.hasWifi(connectivity.activeNetwork))
+                    if (change.lost(network)) {
+                        keepAlive.setWifi(connectivity.hasWifi(connectivity.activeNetwork))
+                    }
                     DiagLog.info(DiagTopic.App, "默认网络断开（$network）")
                 }
             }

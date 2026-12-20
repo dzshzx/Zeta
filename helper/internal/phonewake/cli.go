@@ -15,6 +15,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
 const subUsage = "usage: zeta-helper phone-wake <hub|agent|send> [flags]"
@@ -140,7 +142,7 @@ func runSendCLI(args []string, stdout, stderr io.Writer) int {
 
 // SendWake 向本机回环控制口发送一次唤醒请求，成功返回被唤醒的设备标识。
 func SendWake(ctx context.Context, controlAddr, token, deviceID string, durationSec int) (string, error) {
-	if !IsLoopbackAddr(controlAddr) {
+	if !fsutil.IsLoopbackAddr(controlAddr) {
 		return "", fmt.Errorf("control address must be loopback, got %q", controlAddr)
 	}
 	payload, err := json.Marshal(map[string]any{

@@ -198,33 +198,25 @@ class HubHostLifecycleTest {
             phoneKeepAliveCharging = false
             phoneKeepAliveWifi = true
         }
+        fun connectedNetworkInfo(type: Int) =
+            ShadowNetworkInfo.newInstance(
+                android.net.NetworkInfo.DetailedState.CONNECTED,
+                type,
+                0,
+                true,
+                android.net.NetworkInfo.State.CONNECTED,
+            )
+        fun transportCaps(transport: Int) =
+            ShadowNetworkCapabilities.newInstance().also {
+                shadowOf(it).addTransportType(transport)
+            }
         val connectivity = app.getSystemService(ConnectivityManager::class.java)!!
         val wifi = ShadowNetwork.newInstance(201)
         val cellular = ShadowNetwork.newInstance(202)
-        val wifiInfo =
-            ShadowNetworkInfo.newInstance(
-                android.net.NetworkInfo.DetailedState.CONNECTED,
-                ConnectivityManager.TYPE_WIFI,
-                0,
-                true,
-                android.net.NetworkInfo.State.CONNECTED,
-            )
-        val cellularInfo =
-            ShadowNetworkInfo.newInstance(
-                android.net.NetworkInfo.DetailedState.CONNECTED,
-                ConnectivityManager.TYPE_MOBILE,
-                0,
-                true,
-                android.net.NetworkInfo.State.CONNECTED,
-            )
-        val wifiCaps =
-            ShadowNetworkCapabilities.newInstance().also {
-                shadowOf(it).addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-            }
-        val cellularCaps =
-            ShadowNetworkCapabilities.newInstance().also {
-                shadowOf(it).addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
-            }
+        val wifiInfo = connectedNetworkInfo(ConnectivityManager.TYPE_WIFI)
+        val cellularInfo = connectedNetworkInfo(ConnectivityManager.TYPE_MOBILE)
+        val wifiCaps = transportCaps(NetworkCapabilities.TRANSPORT_WIFI)
+        val cellularCaps = transportCaps(NetworkCapabilities.TRANSPORT_CELLULAR)
         shadowOf(connectivity).apply {
             setDefaultNetworkActive(true)
             addNetwork(wifi, wifiInfo)
@@ -256,17 +248,31 @@ class HubHostLifecycleTest {
         callback.onCapabilitiesChanged(wifi, wifiCaps)
         assertTrue("能力恢复 WiFi 时应开启保活", runtime.keepAlive.isActive)
 
+        // 模拟注册默认网络回调后系统上报初始默认网络，使后续 onLost(wifi) 命中当前网络
+        callback.onAvailable(wifi)
         shadowOf(connectivity).setActiveNetworkInfo(null)
         callback.onLost(wifi)
         assertFalse("默认网络断开后应关闭 WiFi 保活", runtime.keepAlive.isActive)
 
         shadowOf(connectivity).setActiveNetworkInfo(wifiInfo)
         callback.onAvailable(wifi)
+        callback.onCapabilitiesChanged(wifi, wifiCaps)
         assertTrue("重新连接 WiFi 默认网络时应开启保活", runtime.keepAlive.isActive)
 
+        // 非当前默认网络的过期回调不得覆盖当前 WiFi 保活状态
+        callback.onCapabilitiesChanged(cellular, cellularCaps)
+        assertTrue("过期非默认网络的 onCapabilitiesChanged 不应关闭 WiFi 保活", runtime.keepAlive.isActive)
+
         shadowOf(connectivity).setActiveNetworkInfo(cellularInfo)
+        callback.onLost(cellular)
+        assertTrue("过期非默认网络的 onLost 不应重读并关闭 WiFi 保活", runtime.keepAlive.isActive)
+
         callback.onAvailable(cellular)
+        callback.onCapabilitiesChanged(cellular, cellularCaps)
         assertFalse("切到蜂窝默认网络时应关闭 WiFi 保活", runtime.keepAlive.isActive)
+
+        callback.onCapabilitiesChanged(wifi, wifiCaps)
+        assertFalse("切到蜂窝后过期 WiFi 的 onCapabilitiesChanged 不应重新开启保活", runtime.keepAlive.isActive)
 
         runtime.host.shutdown()
         assertFalse(

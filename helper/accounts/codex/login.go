@@ -47,14 +47,8 @@ func defaultLoginCommand(home string) *exec.Cmd {
 	// 由 deliverCallback 在本机请求该回调服务完成登录。
 	cmd := exec.Command("bash", "-lc", harnessdef.ShellPath+`BROWSER=true exec `+harnessdef.CodexBin+` login`)
 	cmd.Dir = home
-	env := make([]string, 0, len(os.Environ())+3)
-	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "HOME=") && !strings.HasPrefix(kv, "CODEX_HOME=") && !strings.HasPrefix(kv, "BROWSER=") {
-			env = append(env, kv)
-		}
-	}
-	cmd.Env = append(env, "HOME="+home, "CODEX_HOME="+CodexDir(home), "BROWSER=true")
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Env = fsutil.ReplaceEnv(os.Environ(), "HOME="+home, "CODEX_HOME="+CodexDir(home), "BROWSER=true")
+	fsutil.SetProcessGroupKill(cmd, time.Second)
 	return cmd
 }
 
@@ -67,21 +61,8 @@ func defaultAPIKeyLoginCommand(ctx context.Context, home string) *exec.Cmd {
 	}
 	cmd := exec.CommandContext(ctx, "bash", "-lc", harnessdef.ShellPath+`exec `+harnessdef.CodexBin+` login --with-api-key`)
 	cmd.Dir = home
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error {
-		if cmd.Process != nil {
-			return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		}
-		return nil
-	}
-	cmd.WaitDelay = time.Second
-	env := make([]string, 0, len(os.Environ())+2)
-	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "HOME=") && !strings.HasPrefix(kv, "CODEX_HOME=") {
-			env = append(env, kv)
-		}
-	}
-	cmd.Env = append(env, "HOME="+home, "CODEX_HOME="+CodexDir(home))
+	fsutil.SetProcessGroupKill(cmd, time.Second)
+	cmd.Env = fsutil.ReplaceEnv(os.Environ(), "HOME="+home, "CODEX_HOME="+CodexDir(home))
 	return cmd
 }
 
