@@ -770,7 +770,7 @@ class MarkdownRenderFixesTest : ComposeUiTest() {
             ZetaTheme(darkTheme = false) {
                 Box(Modifier.testTag("lazy-zero-block-host")) {
                     LazyStaticMarkdown(
-                        content = "<!-- comment only -->",
+                        content = "[ref]: https://example.com",
                         tone = MarkdownTone.Answer,
                     )
                 }
