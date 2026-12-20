@@ -126,10 +126,6 @@ func (d *Devices) ProbeVerified(ctx context.Context, target, expected, key strin
 	return ProbeVerifiedWithTZ(ctx, d.Links, target, expected, key, d.timeZone())
 }
 
-func (d *Devices) Probe(target, expected, key string) (Found, error) {
-	return ProbeWithTZ(d.Links, target, expected, key, d.timeZone())
-}
-
 // SessionWatch 是会话列表订阅的回调，都在后台 goroutine 上调用：Update 是推来的列表，Activity 是核心报的各会话忙闲
 // （conv.activity，每次整份），Hello 是每次连上时 serve 的招呼，Problem 是连上（空）、断开或连不上（原因）。
 type SessionWatch struct {

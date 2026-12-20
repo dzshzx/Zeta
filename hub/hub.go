@@ -4,7 +4,7 @@
 // 聊天窗格里的对话也在这里：开哪个会话、新对话、给对话用的各台 serve 连接（见 chat.go）。
 //
 // Hub 的方法都在主线程（界面线程）上调用；要等设备的事经 run 放到后台，拿到的结果经 post 交回主线程再改状态
-// （界面上是窗口的 Update，改完重画）。例外是 Probe、ConfigHosts、Keys：它们不碰状态、会阻塞，在后台 goroutine 上调用。
+// （界面上是窗口的 Update，改完重画）。例外是 FetchHostKey、ProbeVerified、ConfigHosts、Keys：它们不碰状态、会阻塞，在后台 goroutine 上调用。
 package hub
 
 import (
@@ -34,8 +34,6 @@ import (
 type Connector interface {
 	// FetchHostKey 执行两步 TOFU 第一步：仅握手取远端主机公钥与 SHA-256 指纹，不进入私钥认证。阻塞。
 	FetchHostKey(ctx context.Context, target string) (sshlink.HostKeyInfo, error)
-	// Probe 直连 target 查一次（见 host.ProbeWithTZ）。阻塞。
-	Probe(target, expected, key string) (host.Found, error)
 	// ProbeVerified 执行两步 TOFU 第二步：仅在主机公钥匹配 expected 时认证并运行远端探测。阻塞。
 	ProbeVerified(ctx context.Context, target, expected, key string) (host.Found, error)
 	// WatchSessions 订阅设备 h 的会话列表和各会话的忙闲，回调在后台 goroutine 上；Close 后不再回调。
@@ -929,13 +927,9 @@ func (h *Hub) withCurrent(current hostlink.Session, now time.Time) []hostlink.Se
 // Key 是会话 s 在各台设备之间不重的键（多选、新回答的标记、搜索的命中都用它）：设备编号/会话号。
 func Key(s hostlink.Session) string { return settings.PinKey(s.Backend, s.ID) }
 
-// FetchHostKey、Probe、ProbeVerified 见 Connector；在后台 goroutine 上调用。
+// FetchHostKey 见 Connector；在后台 goroutine 上调用。
 func (h *Hub) FetchHostKey(ctx context.Context, target string) (sshlink.HostKeyInfo, error) {
 	return h.conn.FetchHostKey(ctx, target)
-}
-
-func (h *Hub) Probe(target, expected, key string) (host.Found, error) {
-	return h.conn.Probe(target, expected, key)
 }
 
 // ProbeVerified 执行两步 TOFU 第二步：仅在主机公钥匹配 expected 时完成认证和远端探测。阻塞，在后台 goroutine 上调用。

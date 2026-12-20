@@ -80,23 +80,6 @@ func ProbeVerifiedWithTZ(ctx context.Context, links *sshlink.Links, target, expe
 	return f, err
 }
 
-// ProbeWithTZ 直连地址 target（私钥 key，空照 ~/.ssh/config）查一次，允许指定交给对端的 IANA 时区 tz（为空时回退本机时区）。
-// expected 是记下的主机公钥（重新检查时），加设备时是空：谁都认，看到的放进结果。指纹不对时返回 *sshlink.HostKeyChangedError，别的问题是一句给人看的话。阻塞。
-func ProbeWithTZ(links *sshlink.Links, target, expected, key, tz string) (Found, error) {
-	if tz == "" {
-		tz = hostlink.LocalTimeZone()
-	}
-	command := hostlink.RemoteCommand(ProbeScript, LinuxName, tz, true)
-	seen, matched, r, err := links.ProbeWithKey(target, key, expected, command, sshlink.ProbeTimeout)
-	if err != nil {
-		return Found{}, err
-	}
-	f, err := parseProbe(r)
-	f.HostKey = seen
-	f.MatchedKey = matched
-	return f, err
-}
-
 func parseProbe(r sshlink.Result) (Found, error) {
 	values := map[string]string{}
 	for _, line := range strings.Split(r.Stdout, "\n") {

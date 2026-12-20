@@ -391,7 +391,6 @@ type tofuSpyConnector struct {
 	fetchRaw          bool
 	fetchInfo         sshlink.HostKeyInfo
 	fetchErr          error
-	probeCalls        int
 	verifiedCalls     int
 	verifiedExpecteds []string
 	verifiedDeadline  bool
@@ -414,13 +413,6 @@ func (s *tofuSpyConnector) FetchHostKey(ctx context.Context, target string) (ssh
 		return info, nil
 	}
 	return s.Devices.FetchHostKey(ctx, target)
-}
-
-func (s *tofuSpyConnector) Probe(target, expected, key string) (host.Found, error) {
-	s.mu.Lock()
-	s.probeCalls++
-	s.mu.Unlock()
-	return s.Devices.Probe(target, expected, key)
 }
 
 func (s *tofuSpyConnector) ProbeVerified(ctx context.Context, target, expected, key string) (host.Found, error) {
@@ -484,18 +476,18 @@ func TestTwoStepTOFUHostKeyFetchProbeAndCheck(t *testing.T) {
 	if got := failed(t, c, "probe", map[string]string{"target": "   ", "expected": key1}); got != locales.SshDirectHint() {
 		t.Fatalf("empty target probe err = %q, want %q", got, locales.SshDirectHint())
 	}
-	if spy.fetchCalls != 0 || spy.probeCalls != 0 || spy.verifiedCalls != 0 {
-		t.Fatalf("empty target should not touch connector: fetch=%d probe=%d verified=%d", spy.fetchCalls, spy.probeCalls, spy.verifiedCalls)
+	if spy.fetchCalls != 0 || spy.verifiedCalls != 0 {
+		t.Fatalf("empty target should not touch connector: fetch=%d verified=%d", spy.fetchCalls, spy.verifiedCalls)
 	}
 
-	// 第 1 步：hostkey.fetch 仅取公钥与指纹，不触发 Probe/ProbeVerified
+	// 第 1 步：hostkey.fetch 仅取公钥与指纹，不触发 ProbeVerified
 	hk := call[HostKeyReply](t, c, "hostkey.fetch", map[string]string{"target": " me@box "})
 	if hk.Target != "me@box" || hk.HostKey != key1 || hk.Fingerprint != fp1 || hk.Algorithm != alg1 {
 		t.Fatalf("hostkey.fetch = %+v", hk)
 	}
-	if spy.fetchCalls != 1 || !spy.fetchHasDeadline || spy.probeCalls != 0 || spy.verifiedCalls != 0 {
-		t.Fatalf("after hostkey.fetch: fetch=%d deadline=%v probe=%d verified=%d",
-			spy.fetchCalls, spy.fetchHasDeadline, spy.probeCalls, spy.verifiedCalls)
+	if spy.fetchCalls != 1 || !spy.fetchHasDeadline || spy.verifiedCalls != 0 {
+		t.Fatalf("after hostkey.fetch: fetch=%d deadline=%v verified=%d",
+			spy.fetchCalls, spy.fetchHasDeadline, spy.verifiedCalls)
 	}
 
 	// hostkey.fetch 错误透传与超时本地化映射
@@ -527,16 +519,16 @@ func TestTwoStepTOFUHostKeyFetchProbeAndCheck(t *testing.T) {
 	spy.fetchRaw = false
 	spy.fetchInfo = savedFetchInfo
 
-	// 第 2 步缺少 expected 或损坏 expected：立即 fail-closed，不调用 Probe/ProbeVerified，不签发 token
+	// 第 2 步缺少 expected 或损坏 expected：立即 fail-closed，不调用 ProbeVerified，不签发 token
 	if got := failed(t, c, "probe", map[string]string{"target": "me@box"}); got != wantMissing {
 		t.Fatalf("missing expected err = %q, want %q", got, wantMissing)
 	}
 	if got := failed(t, c, "probe", map[string]string{"target": "me@box", "expected": "not-a-valid-key"}); got != locales.SshCorruptHostKey() {
 		t.Fatalf("corrupt expected err = %q, want %q", got, locales.SshCorruptHostKey())
 	}
-	if spy.probeCalls != 0 || spy.verifiedCalls != 0 || len(c.probes) != 0 {
-		t.Fatalf("invalid expected must fail closed: probe=%d verified=%d tokens=%d",
-			spy.probeCalls, spy.verifiedCalls, len(c.probes))
+	if spy.verifiedCalls != 0 || len(c.probes) != 0 {
+		t.Fatalf("invalid expected must fail closed: verified=%d tokens=%d",
+			spy.verifiedCalls, len(c.probes))
 	}
 
 	// 第 2 步携带第 1 步返回的 host_key：仅走 ProbeVerified 并签发 token，add 后落盘
@@ -545,9 +537,9 @@ func TestTwoStepTOFUHostKeyFetchProbeAndCheck(t *testing.T) {
 	if p.Token == "" || p.HostKey != key1 || p.HostKeyChanged {
 		t.Fatalf("probe ok = %+v", p)
 	}
-	if spy.probeCalls != 0 || spy.verifiedCalls != 1 || spy.verifiedDeadline || spy.verifiedExpecteds[0] != key1 {
-		t.Fatalf("after probe: probe=%d verified=%d deadline=%v expecteds=%v",
-			spy.probeCalls, spy.verifiedCalls, spy.verifiedDeadline, spy.verifiedExpecteds)
+	if spy.verifiedCalls != 1 || spy.verifiedDeadline || spy.verifiedExpecteds[0] != key1 {
+		t.Fatalf("after probe: verified=%d deadline=%v expecteds=%v",
+			spy.verifiedCalls, spy.verifiedDeadline, spy.verifiedExpecteds)
 	}
 	added := call[AddReply](t, c, "add", map[string]string{"token": p.Token})
 	if added.Device.HostKey != key1 {
@@ -578,15 +570,15 @@ func TestTwoStepTOFUHostKeyFetchProbeAndCheck(t *testing.T) {
 	}
 	spy.verifiedErr = nil
 
-	// device.check 走 ProbeVerified（不调用旧 Probe）
+	// device.check 走 ProbeVerified
 	verifiedBefore := spy.verifiedCalls
 	chk := call[Probed](t, c, "device.check", map[string]string{"id": added.ID})
 	if chk.HostKeyChanged || chk.HostKey != key1 || chk.Device == nil {
 		t.Fatalf("device.check = %+v", chk)
 	}
-	if spy.probeCalls != 0 || spy.verifiedCalls != verifiedBefore+1 {
-		t.Fatalf("device.check must use ProbeVerified: probe=%d verified=%d (before=%d)",
-			spy.probeCalls, spy.verifiedCalls, verifiedBefore)
+	if spy.verifiedCalls != verifiedBefore+1 {
+		t.Fatalf("device.check must use ProbeVerified: verified=%d (before=%d)",
+			spy.verifiedCalls, verifiedBefore)
 	}
 
 	// 存量设备缺失或损坏 HostKey 时，device.check 也 fail-closed
@@ -611,17 +603,17 @@ func TestTwoStepTOFUHostKeyFetchProbeAndCheck(t *testing.T) {
 	if got := failed(t, c, "device.check", map[string]string{"id": added.ID}); got != locales.SshCorruptHostKey() {
 		t.Fatalf("device.check corrupt hostkey err = %q, want %q", got, locales.SshCorruptHostKey())
 	}
-	if spy.probeCalls != 0 || spy.verifiedCalls != verifiedBefore {
-		t.Fatalf("invalid stored hostkey must fail closed: probe=%d verified=%d (before=%d)",
-			spy.probeCalls, spy.verifiedCalls, verifiedBefore)
+	if spy.verifiedCalls != verifiedBefore {
+		t.Fatalf("invalid stored hostkey must fail closed: verified=%d (before=%d)",
+			spy.verifiedCalls, verifiedBefore)
 	}
 
-	// device.setkey 不触发 Probe 或 ProbeVerified，直接更新密钥
+	// device.setkey 不触发 ProbeVerified，直接更新密钥
 	c.keys = &stubMobileKeyStore{ids: []string{"k-1"}}
 	call[OKReply](t, c, "device.setkey", map[string]string{"id": added.ID, "key": "k-1"})
-	if spy.probeCalls != 0 || spy.verifiedCalls != verifiedBefore {
-		t.Fatalf("device.setkey must not probe: probe=%d verified=%d (before=%d)",
-			spy.probeCalls, spy.verifiedCalls, verifiedBefore)
+	if spy.verifiedCalls != verifiedBefore {
+		t.Fatalf("device.setkey must not probe: verified=%d (before=%d)",
+			spy.verifiedCalls, verifiedBefore)
 	}
 	if got := device(t, c, added.ID).Key; got != "k-1" {
 		t.Fatalf("device key after setkey = %q, want k-1", got)

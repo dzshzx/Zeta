@@ -38,8 +38,6 @@
 - [ ] **合并 `peerhub` 与 `harnesscfg/agyparse` 重复的 `.git` 工作区与 `HEAD` 探测实现为共用内部包。**（起点 `helper/internal/peerhub/scope.go` 的 `findGitDir`）
 - [ ] **将 `codexbridge` 与 `agybridge` 重复的禁用工具及 MCP 表单匹配逻辑收口至 `helper/bridgekit`。**（起点 `helper/codexbridge/prompts.go` 的 `isElicitationDenied`）
 - [ ] **将 `helper/internal/fsutil` 中的网络回环、子进程清理、环境变量工具及 `helper/internal/phonemcp` 中的纯设备标识校验拆入各自无副作用内部包。**（起点 `helper/internal/fsutil/net.go`）
-- [ ] **将旧测试中剩余的无钉扎 `Hub.Probe` / `Devices.Probe` / `ProbeWithTZ` 调用迁移至 `FetchHostKey` + `ProbeVerified`，并下线旧无钉扎探测接口。**（起点 `hub/hub.go`）
-- [ ] **为 `ZetaHubClient.callAsync` 与 `requestAsync` 补齐取消传播与 `pending` 清理，并将 `fetchHostKey` 改为响应协程取消的非阻塞调用。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/core/hub/ZetaHubClient.kt`）
 
 ### 跨端界面、侧栏与交互
 

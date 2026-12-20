@@ -27,9 +27,13 @@ func newSyncHub(t *testing.T) (*Hub, *hubtest.Devices) {
 
 func mustAddHost(t *testing.T, h *Hub, target string) sshlink.Host {
 	t.Helper()
-	found, err := h.Probe(target, "", "")
+	info, err := h.FetchHostKey(t.Context(), target)
 	if err != nil {
-		t.Fatalf("Probe(%s): %v", target, err)
+		t.Fatalf("FetchHostKey(%s): %v", target, err)
+	}
+	found, err := h.ProbeVerified(t.Context(), target, info.HostKey, "")
+	if err != nil {
+		t.Fatalf("ProbeVerified(%s): %v", target, err)
 	}
 	x, err := h.AddHost(target, "", found)
 	if err != nil {

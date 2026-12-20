@@ -25,7 +25,12 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -2025,5 +2030,220 @@ class ZetaHubClientTest {
         assertEquals("终态后不得再 respawn 子进程", 1, spawns.readLines().size)
         assertTrue("绝不触发 exitApp", appExits.isEmpty())
         assertNull("只通知一次 onStartFailed", failed.poll(150, TimeUnit.MILLISECONDS))
+    }
+
+    @Test
+    fun callAsyncCancelRemovesPendingImmediatelyAndLateReplyIsIgnored() {
+        val seen = File(tempDir, "slow-seen")
+        val release = File(tempDir, "slow-release")
+        val script =
+            File(tempDir, "cancel-async-hub.sh").apply {
+                writeText(
+                    """
+                    #!/bin/sh
+                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
+                    while IFS= read -r line; do
+                      id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
+                      case "${'$'}line" in
+                        *'"method":"init"'*)
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
+                        *'"call":"slow"'*)
+                          echo "${'$'}id" > "${seen.path}"
+                          (
+                            while [ ! -f "${release.path}" ]; do sleep 0.02; done
+                            echo '{"type":"reply","id":'${'$'}id',"result":{"late":true}}'
+                          ) & ;;
+                        *'"call":"ping"'*)
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"pong":true}}' ;;
+                      esac
+                    done
+                    """
+                        .trimIndent() + "\n",
+                )
+                setExecutable(true)
+            }
+
+        val client = newClient { script }
+        assertTrue(client.start() > 0L)
+
+        val future = client.callAsync("slow", timeoutMs = 30_000L)
+        assertTrue("应发出 slow 请求", waitUntil(5) { seen.isFile })
+        assertEquals(1, client.pendingRequestCount())
+
+        assertTrue(future.cancel(true))
+        assertTrue(future.isCancelled)
+        assertEquals("取消 callAsync 应立即清理 pending", 0, client.pendingRequestCount())
+
+        release.writeText("go")
+        val pong = client.call("ping", timeoutMs = 5_000L).jsonObject
+        assertEquals(true, pong.flag("pong"))
+        assertEquals(0, client.pendingRequestCount())
+    }
+
+    @Test
+    fun callAsyncColdStartCancelSkipsRpcAndLeavesPendingClean() {
+        val initSeen = File(tempDir, "cold-init-seen")
+        val releaseInit = File(tempDir, "cold-init-release")
+        val slowCalls = File(tempDir, "cold-slow-calls")
+        val script =
+            File(tempDir, "cancel-cold-start-hub.sh").apply {
+                writeText(
+                    """
+                    #!/bin/sh
+                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
+                    while IFS= read -r line; do
+                      id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
+                      case "${'$'}line" in
+                        *'"method":"init"'*)
+                          echo 1 > "${initSeen.path}"
+                          while [ ! -f "${releaseInit.path}" ]; do sleep 0.02; done
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
+                        *'"call":"slow"'*)
+                          echo "${'$'}id" >> "${slowCalls.path}"
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"unexpected":true}}' ;;
+                        *'"call":"ping"'*)
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"pong":true}}' ;;
+                      esac
+                    done
+                    """
+                        .trimIndent() + "\n",
+                )
+                setExecutable(true)
+            }
+
+        val client = newClient { script }
+        val future = client.callAsync("slow", timeoutMs = 30_000L)
+        assertTrue("冷启动应进入 init 握手", waitUntil(5) { initSeen.isFile })
+
+        assertTrue(future.cancel(true))
+        assertTrue(future.isCancelled)
+
+        releaseInit.writeText("go")
+        assertTrue("子进程握手应能正常完成", waitUntil(5) { client.isRunning })
+        val pong = client.call("ping", timeoutMs = 5_000L).jsonObject
+        assertEquals(true, pong.flag("pong"))
+        assertFalse("冷启动期间已取消的 callAsync 不应再发出 RPC", slowCalls.exists())
+        assertEquals(0, client.pendingRequestCount())
+    }
+
+    @Test
+    fun callAsyncCancelStillCatchesLateProtocolMismatchReply() {
+        val seen = File(tempDir, "cancel-mismatch-seen")
+        val release = File(tempDir, "cancel-mismatch-release")
+        val spawns = File(tempDir, "cancel-mismatch.spawns")
+        val script =
+            File(tempDir, "cancel-mismatch-hub.sh").apply {
+                writeText(
+                    """
+                    #!/bin/sh
+                    echo $$ >> "${spawns.path}"
+                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
+                    while IFS= read -r line; do
+                      id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
+                      case "${'$'}line" in
+                        *'"method":"init"'*)
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
+                        *'"call":"slow"'*)
+                          echo "${'$'}id" > "${seen.path}"
+                          (
+                            while [ ! -f "${release.path}" ]; do sleep 0.02; done
+                            echo '{"type":"reply","id":'${'$'}id',"code":"protocol_mismatch","error":"protocol_mismatch: cancelled late reply"}'
+                          ) & ;;
+                      esac
+                    done
+                    """
+                        .trimIndent() + "\n",
+                )
+                setExecutable(true)
+            }
+
+        val failed = LinkedBlockingQueue<Pair<HubExit, Int>>()
+        val client = newClient { script }
+        client.addObserver(
+            object : ZetaHubClient.ChildObserver {
+                override fun onStartFailed(exit: HubExit, failures: Int) {
+                    failed.add(exit to failures)
+                }
+            },
+        )
+        val pid = client.start()
+        assertTrue(pid > 0L)
+
+        val future = client.callAsync("slow", timeoutMs = 30_000L)
+        assertTrue(waitUntil(5) { seen.isFile })
+        assertEquals(1, client.pendingRequestCount())
+        assertTrue(future.cancel(true))
+        assertEquals(0, client.pendingRequestCount())
+
+        release.writeText("go")
+        val (exit, failures) =
+            checkNotNull(failed.poll(5, TimeUnit.SECONDS)) {
+                "取消后迟到的 protocol_mismatch 仍应通知 onStartFailed"
+            }
+        assertEquals(1, failures)
+        assertEquals("protocol_mismatch: cancelled late reply", exit.reason)
+        assertFalse(client.isRunning)
+        assertTrue(
+            waitUntil(5) { ProcessHandle.of(pid).map { !it.isAlive }.orElse(true) },
+        )
+        assertEquals(1, spawns.readLines().size)
+        assertTrue(appExits.isEmpty())
+    }
+
+    @Test
+    fun fetchHostKeyCancelsPromptlyOnCoroutineCancellationAndCleansPending() = runBlocking {
+        val seen = File(tempDir, "fetch-hang-seen")
+        val script =
+            File(tempDir, "fetch-cancel-hub.sh").apply {
+                writeText(
+                    """
+                    #!/bin/sh
+                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
+                    while IFS= read -r line; do
+                      id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
+                      case "${'$'}line" in
+                        *'"method":"init"'*)
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
+                        *'"call":"hostkey.fetch"'*'"target":"me@hang"'*)
+                          echo "${'$'}id" > "${seen.path}" ;;
+                        *'"call":"hostkey.fetch"'*'"target":"me@ok"'*)
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"target":"me@ok","host_key":"AAAAC3NzaC1lZDI1NTE5AAAA","fingerprint":"SHA256:testfp","algorithm":"ssh-ed25519"}}' ;;
+                      esac
+                    done
+                    """
+                        .trimIndent() + "\n",
+                )
+                setExecutable(true)
+            }
+
+        val client = newClient { script }
+        assertTrue(client.start() > 0L)
+
+        val cancelled = AtomicBoolean(false)
+        val unexpectedResult = AtomicReference<RemoteHosts.HostKeyFetch?>(null)
+        val job =
+            launch(Dispatchers.Default) {
+                try {
+                    unexpectedResult.set(client.fetchHostKey("me@hang"))
+                } catch (err: CancellationException) {
+                    cancelled.set(true)
+                    throw err
+                }
+            }
+
+        assertTrue("fetchHostKey 应已发送 hostkey.fetch 请求", waitUntil(5) { seen.isFile })
+        assertEquals(1, client.pendingRequestCount())
+
+        withTimeout(2_000L) { job.cancelAndJoin() }
+        assertTrue("fetchHostKey 应响应协程取消并抛出 CancellationException", cancelled.get())
+        assertNull("取消后不应吞掉异常返回 HostKeyFetch", unexpectedResult.get())
+        assertEquals("协程取消后应立即清理 pending", 0, client.pendingRequestCount())
+
+        val ok = client.fetchHostKey("me@ok") as? RemoteHosts.HostKeyFetch.Ok
+        assertNotNull("取消后后续 fetchHostKey 应正常成功", ok)
+        assertEquals("me@ok", ok!!.info.target)
+        assertEquals("SHA256:testfp", ok.info.fingerprint)
+        assertEquals("ssh-ed25519", ok.info.algorithm)
+        assertEquals(0, client.pendingRequestCount())
     }
 }

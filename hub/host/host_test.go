@@ -80,7 +80,14 @@ func TestProbeReportsTheDevice(t *testing.T) {
 	b := newBox(t)
 	b.fakeAgy(t)
 	b.file(t, ".profile", "echo 'Welcome!'\n", 0o644)
-	f, err := ProbeWithTZ(b.links, b.host.Target, "", "", "")
+	info, err := b.links.FetchHostKey(t.Context(), b.host.Target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.HostKey != b.host.HostKey || info.Fingerprint == "" {
+		t.Fatalf("FetchHostKey = %+v, want HostKey %q", info, b.host.HostKey)
+	}
+	f, err := ProbeVerifiedWithTZ(t.Context(), b.links, b.host.Target, info.HostKey, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,8 +97,8 @@ func TestProbeReportsTheDevice(t *testing.T) {
 	if !strings.HasPrefix(f.Summary(), "Antigravity 0.2.0 · Linux ") {
 		t.Errorf("summary %q", f.Summary())
 	}
-	if _, err := ProbeWithTZ(b.links, b.host.Target, b.host.HostKey, "", ""); err != nil {
-		t.Errorf("expected key: %v", err)
+	if _, err := ProbeVerifiedWithTZ(t.Context(), b.links, b.host.Target, "", "", ""); err == nil {
+		t.Errorf("empty expected host key should fail")
 	}
 	wrongKey, goodKey := sshtest.NewKey(t), sshtest.NewKey(t)
 	authServer := sshtest.Start(t, t.TempDir(), goodKey.PublicKey())
@@ -99,12 +106,16 @@ func TestProbeReportsTheDevice(t *testing.T) {
 	authBox := &box{server: authServer}
 	authBox.fakeAgy(t)
 	authTarget := "zeta@127.0.0.1:" + strconv.Itoa(authServer.Port)
-	mf, err := ProbeWithTZ(authLinks, authTarget, "", "", "")
+	authInfo, err := authLinks.FetchHostKey(t.Context(), authTarget)
+	if err != nil {
+		t.Fatalf("FetchHostKey(%s): %v", authTarget, err)
+	}
+	mf, err := ProbeVerifiedWithTZ(t.Context(), authLinks, authTarget, authInfo.HostKey, "", "")
 	if err != nil || mf.MatchedKey != "k-good" {
-		t.Fatalf("auto Probe MatchedKey = %q, err = %v", mf.MatchedKey, err)
+		t.Fatalf("auto ProbeVerified MatchedKey = %q, err = %v", mf.MatchedKey, err)
 	}
 	other := newBox(t)
-	_, err = ProbeWithTZ(b.links, b.host.Target, other.host.HostKey, "", "")
+	_, err = ProbeVerifiedWithTZ(t.Context(), b.links, b.host.Target, other.host.HostKey, "", "")
 	var changed *sshlink.HostKeyChangedError
 	if !errors.As(err, &changed) || changed.Seen != b.host.HostKey {
 		t.Errorf("changed: %v", err)
@@ -113,7 +124,11 @@ func TestProbeReportsTheDevice(t *testing.T) {
 
 func TestProbeExplainsAMissingCLI(t *testing.T) {
 	b := newBox(t)
-	_, err := ProbeWithTZ(b.links, b.host.Target, "", "", "")
+	info, err := b.links.FetchHostKey(t.Context(), b.host.Target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = ProbeVerifiedWithTZ(t.Context(), b.links, b.host.Target, info.HostKey, "", "")
 	if err == nil {
 		t.Errorf("missing CLI should fail")
 	}
@@ -122,7 +137,11 @@ func TestProbeExplainsAMissingCLI(t *testing.T) {
 func TestProbeSupportsAntigravityAndCodex(t *testing.T) {
 	b := newBox(t)
 	b.fakeCodex(t)
-	f, err := ProbeWithTZ(b.links, b.host.Target, "", "", "")
+	info, err := b.links.FetchHostKey(t.Context(), b.host.Target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := ProbeVerifiedWithTZ(t.Context(), b.links, b.host.Target, info.HostKey, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +152,7 @@ func TestProbeSupportsAntigravityAndCodex(t *testing.T) {
 		t.Errorf("summary %q", f.Summary())
 	}
 	b.fakeAgy(t)
-	f, err = ProbeWithTZ(b.links, b.host.Target, "", "", "")
+	f, err = ProbeVerifiedWithTZ(t.Context(), b.links, b.host.Target, info.HostKey, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}

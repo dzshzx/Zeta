@@ -240,25 +240,22 @@ func (d *Devices) FetchHostKey(_ context.Context, target string) (sshlink.HostKe
 	return sshlink.HostKeyInfo{HostKey: hk, Fingerprint: sshlink.Fingerprint(hk)}, nil
 }
 
-func (d *Devices) Probe(target, _, key string) (host.Found, error) {
+func (d *Devices) ProbeVerified(_ context.Context, target, expected, key string) (host.Found, error) {
+	if strings.TrimSpace(expected) == "" {
+		return host.Found{}, errors.New("expected host key is required")
+	}
 	d.mu.Lock()
 	d.probed = append(d.probed, target)
 	d.probedKeys = append(d.probedKeys, key)
 	p, ok := d.Probes[target]
 	d.mu.Unlock()
+	var f host.Found
 	if !ok {
-		return d.Found(target), nil
-	}
-	return p.Found, p.Err
-}
-
-func (d *Devices) ProbeVerified(_ context.Context, target, expected, key string) (host.Found, error) {
-	if strings.TrimSpace(expected) == "" {
-		return host.Found{}, errors.New("expected host key is required")
-	}
-	f, err := d.Probe(target, expected, key)
-	if err != nil {
-		return host.Found{}, err
+		f = d.Found(target)
+	} else if p.Err != nil {
+		return host.Found{}, p.Err
+	} else {
+		f = p.Found
 	}
 	if f.HostKey != "" && f.HostKey != expected {
 		return host.Found{}, &sshlink.HostKeyChangedError{Seen: f.HostKey}
@@ -266,7 +263,7 @@ func (d *Devices) ProbeVerified(_ context.Context, target, expected, key string)
 	return f, nil
 }
 
-// ProbedKeys 返回每次 Probe 传入的 key，按先后。
+// ProbedKeys 返回每次 ProbeVerified 传入的 key，按先后。
 func (d *Devices) ProbedKeys() []string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
