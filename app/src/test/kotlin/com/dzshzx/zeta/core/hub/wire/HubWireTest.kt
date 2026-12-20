@@ -605,6 +605,19 @@ class HubWireTest {
     }
 
     @Test
+    fun optionalFieldSerializerFailsClosedWhenSerializingAbsent() {
+        val encodeDefaultsJson = kotlinx.serialization.json.Json { encodeDefaults = true }
+        val err =
+            assertThrows(SerializationException::class.java) {
+                encodeDefaultsJson.encodeToString(OptionalSample.serializer(), OptionalSample())
+            }
+        assertTrue(
+            "序列化 OptionalField.Absent 必须 fail-closed 报错（实际：${err.message}）",
+            err.message.orEmpty().contains("OptionalField.Absent"),
+        )
+    }
+
+    @Test
     fun decodeBase64ValidatesAndWrapsInvalidInputInHubFormatException() {
         assertArrayEquals(ByteArray(0), HubWireJson.decodeBase64(null))
         assertArrayEquals(ByteArray(0), HubWireJson.decodeBase64(""))

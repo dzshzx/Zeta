@@ -1,8 +1,8 @@
 package com.dzshzx.zeta.core.hub.wire
 
-import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
@@ -63,10 +63,12 @@ class OptionalFieldSerializer<T>(private val valueSerializer: KSerializer<T>) :
     override fun deserialize(decoder: Decoder): OptionalField<T> =
         OptionalField.Present(decoder.decodeSerializableValue(valueSerializer))
 
-    @OptIn(ExperimentalSerializationApi::class)
     override fun serialize(encoder: Encoder, value: OptionalField<T>) {
         when (value) {
-            OptionalField.Absent -> encoder.encodeNull()
+            OptionalField.Absent ->
+                throw SerializationException(
+                    "OptionalField.Absent must not be serialized; omit via encodeDefaults = false and default value",
+                )
             is OptionalField.Present ->
                 encoder.encodeSerializableValue(valueSerializer, value.value)
         }

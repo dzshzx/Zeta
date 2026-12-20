@@ -62,13 +62,14 @@ type Revs struct {
 // Conversation 是 Client 上打开的一个对话。界面按游标用 ReadSince 无副作用地读取推送带来的变化；别的方法把用户的操作发给核心，
 // 结果照样经推送回来（发出的消息、改了的模式都从 conv.state、conv.items 里看到）。
 type Conversation struct {
-	client *Client
-	name   string
-	gen    uint64
-	slot   string
-	fence  uint64
-	api    coreapi.Conv
-	spec   Spec
+	client     *Client
+	name       string
+	gen        uint64
+	slot       string
+	fence      uint64
+	api        coreapi.Conv
+	spec       Spec
+	harnessErr error
 
 	// toggling 让逐项权限一次只切一项：下一项要在上一项的结果上算
 	toggling sync.Mutex
@@ -188,21 +189,27 @@ const (
 	OutcomeInterrupted = sessionproto.TurnOutcomeInterrupted
 )
 
-func newConversation(client *Client, name string, spec Spec, slot string, fence uint64) *Conversation {
+func resolveSpecHarness(spec Spec) (Spec, string, error) {
 	if spec.Choices.Harness != nil {
 		spec.Harness = *spec.Choices.Harness
 	}
-	h := sessionproto.DefaultNewHarness()
-	if spec.Harness != "" {
-		if parsed, err := sessionproto.ParseHarness(spec.Harness); err == nil {
-			spec.Harness = parsed
-			h = parsed
-		}
+	if spec.Harness == "" {
+		return spec, sessionproto.DefaultNewHarness(), nil
 	}
+	parsed, err := sessionproto.ParseHarness(spec.Harness)
+	if err != nil {
+		return spec, "", err
+	}
+	spec.Harness = parsed
+	return spec, parsed, nil
+}
+
+func newConversation(client *Client, name string, spec Spec, slot string, fence uint64) *Conversation {
+	spec, h, harnessErr := resolveSpecHarness(spec)
 	seed := spec.Seed
 	spec.BeforeOpen = nil
 	spec.Seed = nil
-	c := &Conversation{client: client, name: name, gen: nextConvGen.Add(1), slot: slot, fence: fence, openedWithSlot: slot != "", api: client.api.Conv(name), spec: spec,
+	c := &Conversation{client: client, name: name, gen: nextConvGen.Add(1), slot: slot, fence: fence, openedWithSlot: slot != "", api: client.api.Conv(name), spec: spec, harnessErr: harnessErr,
 		state: State{Harness: h}, watched: map[Target]any{}, watchStreams: map[Target]*watchStream{}, wake: make(chan struct{})}
 	if seed != nil {
 		seedItems := cloneItems(seed.Items)
@@ -478,6 +485,11 @@ func (c *Conversation) open(ctx context.Context) error {
 	if c.closed {
 		c.mu.Unlock()
 		return context.Canceled
+	}
+	if c.harnessErr != nil {
+		err := c.harnessErr
+		c.mu.Unlock()
+		return err
 	}
 	spec := c.spec
 	if c.state.Session != "" && c.state.Session != spec.Session {

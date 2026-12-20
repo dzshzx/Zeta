@@ -549,3 +549,59 @@ func TestEventFieldsCoverTable(t *testing.T) {
 		t.Errorf("events 的列 %v，eventFields 加 id 是 %v", cols, want)
 	}
 }
+
+func TestOpenSQLiteEscapesURIPath(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "a#b?c%20d")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dbPath := filepath.Join(dir, "usage.db")
+	d, err := openSQLite(dbPath)
+	if err != nil {
+		t.Fatalf("openSQLite(%q): %v", dbPath, err)
+	}
+	defer d.Close()
+	if err := d.ExecScript(`CREATE TABLE t (x INTEGER); INSERT INTO t (x) VALUES (7);`); err != nil {
+		t.Fatalf("ExecScript: %v", err)
+	}
+	if _, err := os.Stat(dbPath); err != nil {
+		t.Fatalf("数据库文件未按原路径 %q 创建: %v", dbPath, err)
+	}
+}
+
+func TestDBTxRollsBackAndResetsOnPanic(t *testing.T) {
+	ctx := newTestContext(t)
+	if err := ctx.DB.ExecScript(`CREATE TABLE tx_test (v INTEGER);`); err != nil {
+		t.Fatal(err)
+	}
+	func() {
+		defer func() {
+			if r := recover(); r == nil {
+				t.Fatal("预期捕获 panic")
+			}
+		}()
+		_ = ctx.DB.Tx(func() error {
+			if _, err := ctx.DB.Exec(`INSERT INTO tx_test (v) VALUES (1)`); err != nil {
+				t.Fatal(err)
+			}
+			panic("boom")
+		})
+	}()
+	if ctx.DB.inTx {
+		t.Fatal("Tx panic 后必须复位 inTx = false")
+	}
+	rows, err := ctx.DB.Query(`SELECT COUNT(*) AS c FROM tx_test`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := rows[0]["c"].(int64); got != 0 {
+		t.Fatalf("Tx panic 后必须自动 ROLLBACK，实际行数=%d", got)
+	}
+	// 后续事务仍可正常开启与提交
+	if err := ctx.DB.Tx(func() error {
+		_, err := ctx.DB.Exec(`INSERT INTO tx_test (v) VALUES (2)`)
+		return err
+	}); err != nil {
+		t.Fatalf("panic 后后续事务失败: %v", err)
+	}
+}

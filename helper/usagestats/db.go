@@ -29,8 +29,11 @@ var (
 	testHookAfterRepair func(*DB) error
 )
 
+var sqliteURIPathEscaper = strings.NewReplacer("%", "%25", "?", "%3f", "#", "%23")
+
 func openSQLite(path string) (*DB, error) {
-	dsn := fmt.Sprintf("file:%s?_pragma=busy_timeout(%d)", path, sqliteBusyTimeoutMs)
+	escaped := sqliteURIPathEscaper.Replace(filepath.ToSlash(path))
+	dsn := fmt.Sprintf("file:%s?_pragma=busy_timeout(%d)", escaped, sqliteBusyTimeoutMs)
 	sqlDB, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
@@ -411,16 +414,24 @@ func (d *DB) Tx(fn func() error) error {
 		return err
 	}
 	d.inTx, d.seqLoaded = true, false
-	defer func() { d.inTx = false }()
+	committed := false
+	defer func() {
+		if !committed {
+			_, _ = d.conn.ExecContext(bg, "ROLLBACK")
+		}
+		d.inTx = false
+	}()
 	err := fn()
 	if err == nil {
 		if _, err = d.conn.ExecContext(bg, "COMMIT"); err == nil {
+			committed = true
 			return nil
 		}
 	}
 	if _, rbErr := d.conn.ExecContext(bg, "ROLLBACK"); rbErr != nil {
 		return errors.Join(err, rbErr)
 	}
+	committed = true
 	return err
 }
 

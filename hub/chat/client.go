@@ -242,6 +242,9 @@ func (c *Client) Forget(conv *Conversation) {
 // Open 打开一个对话。核心里已有这个会话时拿到的就是它（别的客户端也开着时，大家看到的是同一份）。
 // 返回时第一份整份的状态和条目通常已经到了。
 func (c *Client) Open(ctx context.Context, spec Spec) (*Conversation, error) {
+	if _, _, err := resolveSpecHarness(spec); err != nil {
+		return nil, err
+	}
 	conv := c.Prepare(spec)
 	if err := c.Attach(ctx, conv); err != nil {
 		return nil, err

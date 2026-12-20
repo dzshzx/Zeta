@@ -250,9 +250,9 @@ wait_result() {
     else
       ((${count:-0} > 0)) || find_log
     fi
-    [[ -n $log ]] && count=$(run_probe_host "grep -c '\"kind\":\"turn_result\"' '$log'" | tr -d '\r' || true)
+    [[ -n $log ]] && count=$(run_probe_host "grep -c '\"kind\":\"turn_result\"' $(zeta_sh_quote "$log")" | tr -d '\r' || true)
     if ((${count:-0} >= n)); then
-      RESULT=$(run_probe_host "grep '\"kind\":\"turn_result\"' '$log' | sed -n '${n}p'")
+      RESULT=$(run_probe_host "grep '\"kind\":\"turn_result\"' $(zeta_sh_quote "$log") | sed -n '${n}p'")
       return 0
     fi
     ((SECONDS < deadline)) || break
@@ -271,7 +271,7 @@ resumed() { android "dumpsys activity activities | grep -E 'ResumedActivity'" | 
 
 # 收掉远程主机上托管输出里带 $1（grep -E 的模式）的测试对话：先结束托管进程，再删托管目录与对应的 AGY 会话目录。
 reap_marked() {
-  run_probe_host "for o in \$(grep -lE '$1' '$HOSTS'/*/out.jsonl 2>/dev/null); do
+  run_probe_host "for o in \$(grep -lE $(zeta_sh_quote "$1") $(zeta_sh_quote "$HOSTS")/*/out.jsonl 2>/dev/null); do
     d=\${o%/out.jsonl}; p=\$(sed -n 's/.*\"pid\":\([0-9][0-9]*\).*/\1/p' \"\$d/meta.json\" 2>/dev/null)
     if [ -n \"\$p\" ] && kill \"\$p\" 2>/dev/null; then
       n=0; while kill -0 \"\$p\" 2>/dev/null && [ \$n -lt 50 ]; do sleep 0.1; n=\$((n + 1)); done

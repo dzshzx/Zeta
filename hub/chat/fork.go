@@ -28,6 +28,9 @@ func (c *Conversation) ForkWith(ctx context.Context, spec ForkSpec) (*Conversati
 		openSpec.Cwd = c.spec.Cwd
 	}
 	c.mu.Unlock()
+	if _, _, err := resolveSpecHarness(openSpec); err != nil {
+		return nil, err
+	}
 	cl.mu.Lock()
 	cl.seq++
 	fork := newConversation(cl, "w"+strconv.Itoa(cl.seq), openSpec, "", 0)

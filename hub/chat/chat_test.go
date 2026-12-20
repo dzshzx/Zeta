@@ -1041,3 +1041,22 @@ func TestTogglePermissionBuildsOnLastPick(t *testing.T) {
 		t.Fatalf("没收下时仍应是照设置，实际 %q", got)
 	}
 }
+
+func TestOpenRejectsInvalidHarnessFailClosed(t *testing.T) {
+	link := &fakeLink{results: map[string]string{}, errs: map[string]error{}}
+	client := NewClient(link, nil)
+	if _, err := client.Open(context.Background(), Spec{Cwd: "/w", Harness: "bogus"}); err == nil {
+		t.Fatal("Open 对非法非空 harness 应 fail-closed 返回错误")
+	}
+	if got := link.took(); len(got) != 0 {
+		t.Fatalf("Open 非法 harness 不应发出任何请求，实际 %v", got)
+	}
+
+	prepared := client.Prepare(Spec{Cwd: "/w", Harness: "bogus"})
+	if prepared.State().Harness != "" {
+		t.Fatalf("Prepare 非法 harness 不得静默回退为 %q", prepared.State().Harness)
+	}
+	if err := client.Attach(context.Background(), prepared); err == nil {
+		t.Fatal("Attach 对非法 harness 的 Prepare 对话应 fail-closed 返回错误")
+	}
+}
