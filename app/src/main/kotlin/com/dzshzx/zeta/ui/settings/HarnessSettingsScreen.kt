@@ -20,13 +20,12 @@ import com.dzshzx.zeta.ui.setup.AgySettingsScreen
 import com.dzshzx.zeta.ui.setup.AgySidecarsScreen
 import com.dzshzx.zeta.ui.setup.ClaudeAgentsScreen
 import com.dzshzx.zeta.ui.setup.ClaudeMcpScreen
-import com.dzshzx.zeta.ui.setup.ClaudeMemoryScreen
 import com.dzshzx.zeta.ui.setup.ClaudeSkillsScreen
+import com.dzshzx.zeta.ui.setup.HarnessRulesScreen
 import com.dzshzx.zeta.ui.setup.ToolPermissionsScreen
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 
 internal enum class HarnessPage {
-    DefaultEffort,
     Accounts,
     Memory,
     Skills,
@@ -52,25 +51,26 @@ internal fun HarnessSettingsScreen(
 ) {
     val deviceSettings = LocalDeviceSettings.current
     val reason = unusableReason(deviceSettings, backend, ready)
-    val caps = Harnesses.desc(harness).caps
-    LaunchedEffect(backend, harness, ready) {
-        if (ready) deviceSettings.refreshClaudeDefaults(backend, harness)
+    val resolvedHarness = Harnesses.resolveOrDefault(harness)
+    val caps = Harnesses.desc(resolvedHarness).caps
+    LaunchedEffect(backend, resolvedHarness, ready) {
+        if (ready) deviceSettings.refreshHarnessDefaults(backend, resolvedHarness)
     }
     Box(Modifier.fillMaxSize()) {
-        MiuixPage(title = Harnesses.title(harness), onBack = onBack) {
+        MiuixPage(title = Harnesses.title(resolvedHarness), onBack = onBack) {
             item(key = "account-cli") {
-                accountAndCliGroup(backend, harness, ready, reason, cliVersion, onOpen)
+                accountAndCliGroup(backend, resolvedHarness, ready, reason, cliVersion, onOpen)
             }
-            item(key = "defaults") { hostDefaultsGroup(backend, harness, problem, onOpen) }
-            if (caps.contextWindow || caps.autoCompactLimit || caps.autoCompact) {
+            item(key = "defaults") { hostDefaultsGroup(backend, resolvedHarness, problem) }
+            if (caps.contextWindow || caps.autoCompactLimit) {
                 item(key = "context") {
-                    contextAndCompactionGroup(backend, harness, ready, problem)
+                    contextAndCompactionGroup(backend, resolvedHarness, ready, problem)
                 }
             }
-            item(key = "config") { hostConfigGroup(harness, ready, onOpen) }
+            item(key = "config") { hostConfigGroup(resolvedHarness, ready, onOpen) }
         }
         SlideInPage(page, onBack = { onOpen(null) }) { shown ->
-            HarnessSubPage(backend, harness, problem, shown, close = { onOpen(null) })
+            HarnessSubPage(backend, resolvedHarness, shown, close = { onOpen(null) })
         }
     }
 }
@@ -79,21 +79,13 @@ internal fun HarnessSettingsScreen(
 private fun HarnessSubPage(
     backend: String,
     harness: String,
-    problem: String?,
     shown: HarnessPage,
     close: () -> Unit,
 ) {
     when (shown) {
-        HarnessPage.DefaultEffort ->
-            DefaultEffortScreen(
-                backend = backend,
-                harness = harness,
-                onBack = close,
-                problem = problem,
-            )
         HarnessPage.Accounts -> AccountsScreen(backend = backend, onBack = close, harness = harness)
         HarnessPage.Memory ->
-            ClaudeMemoryScreen(backend = backend, onBack = close, harness = harness)
+            HarnessRulesScreen(backend = backend, onBack = close, harness = harness)
         HarnessPage.Skills ->
             ClaudeSkillsScreen(backend = backend, onBack = close, harness = harness)
         HarnessPage.Mcp -> ClaudeMcpScreen(backend = backend, onBack = close, harness = harness)
@@ -115,7 +107,6 @@ private fun hostDefaultsGroup(
     backend: String,
     harness: String,
     problem: String?,
-    onOpen: (HarnessPage) -> Unit,
 ) {
     val deviceSettings = LocalDeviceSettings.current
     val desc = Harnesses.desc(harness)
@@ -131,7 +122,7 @@ private fun hostDefaultsGroup(
                 if (desc.permissionFields.isNotEmpty()) "yes" else "no",
             ),
     ) {
-        if (deviceSettings.claudeDefaults(backend, harness) == null) {
+        if (deviceSettings.harnessDefaults(backend, harness) == null) {
             item { DefaultsGroupPending(backend, harness, problem) }
             return@PreferenceGroup
         }
@@ -150,15 +141,6 @@ private fun hostDefaultsGroup(
                     levels = effortConfig.inlineLevels,
                     value = effortConfig.inlineValue.ifEmpty { null },
                     clearable = effortConfig.inlineClearable,
-                )
-            }
-        }
-        if (desc.caps.effort == HarnessCaps.EFFORT_FIXED) {
-            item {
-                DefaultEffortEntry(
-                    backend,
-                    harness,
-                    onOpen = { onOpen(HarnessPage.DefaultEffort) },
                 )
             }
         }
@@ -210,10 +192,10 @@ private fun contextAndCompactionGroup(
     val deviceSettings = LocalDeviceSettings.current
     val desc = Harnesses.desc(harness)
     val caps = desc.caps
-    val defaults = deviceSettings.claudeDefaults(backend, harness)
+    val defaults = deviceSettings.harnessDefaults(backend, harness)
     val pendingSummary =
         problem
-            ?: deviceSettings.claudeDefaultsError(backend, harness)
+            ?: deviceSettings.harnessDefaultsError(backend, harness)
             ?: if (defaults == null) Strings.settingsDefaultsReading(desc.title) else null
     val defaultsEnabled = ready && defaults != null
     PreferenceGroup(
@@ -229,10 +211,6 @@ private fun contextAndCompactionGroup(
                     pendingSummary = pendingSummary,
                 )
             }
-        }
-        if (caps.autoCompact) {
-            item { AutoCompactSwitch(backend, harness, enabled = ready) }
-            item { CompactTimingPreference(backend, harness, enabled = ready) }
         }
         if (caps.autoCompactLimit) {
             item {
@@ -262,8 +240,8 @@ private fun extraConfigPages(pages: List<String>): List<Pair<String, HarnessPage
         when (page) {
             HarnessCaps.PAGE_AGY_SETTINGS ->
                 Strings.setupAgySettingsTitle() to HarnessPage.AgySettings
-            HarnessCaps.PAGE_AGY_PLUGINS -> Strings.setupAgyPluginsTitle() to HarnessPage.AgyPlugins
-            HarnessCaps.PAGE_AGY_HOOKS -> Strings.setupAgyHooksTitle() to HarnessPage.AgyHooks
+            HarnessCaps.PAGE_PLUGINS -> Strings.setupAgyPluginsTitle() to HarnessPage.AgyPlugins
+            HarnessCaps.PAGE_HOOKS -> Strings.setupAgyHooksTitle() to HarnessPage.AgyHooks
             HarnessCaps.PAGE_AGY_SIDECARS ->
                 Strings.setupAgySidecarsTitle() to HarnessPage.AgySidecars
             else -> null

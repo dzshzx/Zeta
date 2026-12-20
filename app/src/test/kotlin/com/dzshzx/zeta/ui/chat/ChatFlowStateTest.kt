@@ -1,10 +1,7 @@
 package com.dzshzx.zeta.ui.chat
 
 import com.dzshzx.zeta.core.ActionConfirm
-import com.dzshzx.zeta.core.CodeRewind
 import com.dzshzx.zeta.core.PermissionRequest
-import com.dzshzx.zeta.core.Turn
-import com.dzshzx.zeta.core.UserItem
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -15,16 +12,10 @@ class ChatFlowStateTest {
     private fun prompt(id: String) =
         PermissionRequest(requestId = id, toolName = "Bash", input = JsonObject(emptyMap()))
 
-    private fun turn(id: String = "u1", laterTurns: Int = 0) =
-        Turn(user = UserItem(id = id, text = "你好", rewindable = true), laterTurns = laterTurns)
-
     @Test
     fun overlaysAreMutuallyExclusiveOnEveryTransition() {
         val state = ChatFlowState()
         assertEquals(ChatOverlay.None, state.overlay)
-
-        state.openMcp()
-        assertEquals(ChatOverlay.McpPanel, state.overlay)
 
         state.openLaunch()
         assertEquals(ChatOverlay.LaunchOptions, state.overlay)
@@ -123,56 +114,18 @@ class ChatFlowStateTest {
     }
 
     @Test
-    fun visibleOverlayRespectsAvailabilityAndHasItemsGates() {
+    fun visibleOverlayRespectsAvailabilityGate() {
         val state = ChatFlowState()
-
-        state.openMcp()
-        assertEquals(
-            ChatOverlay.None,
-            state.visibleOverlay(usable = true, hasItems = false, mcpAvailable = false),
-        )
-        assertEquals(
-            ChatOverlay.McpPanel,
-            state.visibleOverlay(usable = true, hasItems = false, mcpAvailable = true),
-        )
 
         state.openLaunch()
         assertEquals(
             ChatOverlay.None,
-            state.visibleOverlay(usable = false, hasItems = false, mcpAvailable = true),
+            state.visibleOverlay(usable = false, hasItems = false),
         )
         assertEquals(
             ChatOverlay.LaunchOptions,
-            state.visibleOverlay(usable = true, hasItems = false, mcpAvailable = false),
+            state.visibleOverlay(usable = true, hasItems = false),
         )
-    }
-
-    @Test
-    fun pendingConfirmResolvesRegenerateAndDeleteScopesDeterministically() {
-        val changes = CodeRewind.Changes(files = listOf("a.kt"), insertions = 3, deletions = 1)
-
-        val regen = PendingConfirm(turn(), RewindConfirmKind.Regenerate(restoreCode = true))
-        assertTrue(regen.isRegenerate)
-        assertEquals(RewindResolution.Regenerate(restoreCode = false), regen.resolve())
-
-        regen.changes = changes
-        assertEquals(RewindResolution.Regenerate(restoreCode = true), regen.resolve())
-
-        regen.kind = RewindConfirmKind.Regenerate(restoreCode = false)
-        assertEquals(RewindResolution.Regenerate(restoreCode = false), regen.resolve())
-
-        val delete = PendingConfirm(turn(), RewindConfirmKind.Delete(DeleteScope.CodeOnly))
-        assertFalse(delete.isRegenerate)
-        assertEquals(RewindResolution.DeleteConversation(restoreCode = false), delete.resolve())
-
-        delete.changes = changes
-        assertEquals(RewindResolution.RestoreCodeOnly, delete.resolve())
-
-        delete.kind = RewindConfirmKind.Delete(DeleteScope.ConversationAndCode)
-        assertEquals(RewindResolution.DeleteConversation(restoreCode = true), delete.resolve())
-
-        delete.kind = RewindConfirmKind.Delete(DeleteScope.ConversationOnly)
-        assertEquals(RewindResolution.DeleteConversation(restoreCode = false), delete.resolve())
     }
 
     @Test
@@ -183,14 +136,13 @@ class ChatFlowStateTest {
         state.openStatusSheet(StatusSheetTab.Todos)
         assertEquals(
             ChatOverlay.StatusSheet(StatusSheetTab.Todos),
-            state.visibleOverlay(usable = true, hasItems = true, mcpAvailable = true),
+            state.visibleOverlay(usable = true, hasItems = true),
         )
         assertEquals(
             ChatOverlay.None,
             state.visibleOverlay(
                 usable = true,
                 hasItems = true,
-                mcpAvailable = true,
                 paneOpen = true,
             ),
         )
@@ -199,7 +151,6 @@ class ChatFlowStateTest {
             state.visibleOverlay(
                 usable = true,
                 hasItems = true,
-                mcpAvailable = true,
                 pending = req,
             ),
         )
@@ -209,7 +160,6 @@ class ChatFlowStateTest {
             state.visibleOverlay(
                 usable = true,
                 hasItems = true,
-                mcpAvailable = true,
                 pending = req,
             ),
         )
@@ -221,7 +171,6 @@ class ChatFlowStateTest {
             state.visibleOverlay(
                 usable = true,
                 hasItems = true,
-                mcpAvailable = true,
                 pending = nextReq,
             ),
         )
@@ -230,13 +179,12 @@ class ChatFlowStateTest {
             state.visibleOverlay(
                 usable = true,
                 hasItems = true,
-                mcpAvailable = true,
                 paneOpen = true,
             ),
         )
         assertEquals(
             ChatOverlay.AgentDisplayViewer,
-            state.visibleOverlay(usable = true, hasItems = true, mcpAvailable = true),
+            state.visibleOverlay(usable = true, hasItems = true),
         )
     }
 }

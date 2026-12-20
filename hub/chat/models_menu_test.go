@@ -18,10 +18,10 @@ func TestBuildModelMenuAndEffortSpec(t *testing.T) {
 	}
 	chosen := "opus"
 	spec := BuildModelMenu(ModelMenuInput{
-		State:         State{Model: &chosen, ReportedModel: "claude-opus-4-6", Process: true},
+		State:         State{Harness: sessionproto.HarnessAgy, Model: &chosen, ReportedModel: "claude-opus-4-6", Process: true},
 		Catalog:       coreapi.ModelCatalog{Model: "sonnet"},
 		HarnessModels: models,
-		Tool:          sessionproto.HarnessClaude,
+		Tool:          sessionproto.HarnessAgy,
 		Ready:         true,
 	})
 	if !spec.Available || !spec.Harness || !spec.CanOpen {
@@ -35,9 +35,9 @@ func TestBuildModelMenuAndEffortSpec(t *testing.T) {
 	}
 
 	relaySpec := BuildModelMenu(ModelMenuInput{
-		State:   State{Process: false},
+		State:   State{Harness: sessionproto.HarnessAgy, Process: false},
 		Catalog: coreapi.ModelCatalog{Relay: "my-relay", Model: "gpt-5", Models: []coreapi.RelayModel{{ID: "gpt-5", DisplayName: "GPT-5"}}},
-		Tool:    sessionproto.HarnessClaude,
+		Tool:    sessionproto.HarnessAgy,
 		Ready:   true,
 	})
 	if !relaySpec.Available || relaySpec.Harness || !relaySpec.CanOpen || relaySpec.ChosenName != "GPT-5" {
@@ -45,12 +45,12 @@ func TestBuildModelMenuAndEffortSpec(t *testing.T) {
 	}
 
 	haiku := "haiku"
-	eff := BuildEffortSpec(State{Model: &haiku, Models: models}, "", "")
+	eff := BuildEffortSpec(State{Harness: sessionproto.HarnessAgy, Model: &haiku, Models: models}, "", "")
 	if eff.Visible || len(eff.Levels) != 0 {
 		t.Fatalf("haiku with supportsEffort=false should hide effort: %+v", eff)
 	}
 	high := "high"
-	effOpus := BuildEffortSpec(State{Model: &chosen, Effort: &high, Models: models}, "", "")
+	effOpus := BuildEffortSpec(State{Harness: sessionproto.HarnessAgy, Model: &chosen, Effort: &high, Models: models}, "", "")
 	if !effOpus.Visible || effOpus.Active != "high" || effOpus.ActiveIndex != 3 {
 		t.Fatalf("unexpected opus effort spec: %+v", effOpus)
 	}
@@ -70,7 +70,7 @@ func TestBuildModelMenuAndEffortSpec(t *testing.T) {
 func TestBuildModelMenuCheckedAlias(t *testing.T) {
 	models := []ModelOption{{Value: DefaultModel, ResolvedModel: "claude-opus-5-5"}, {Value: "opus", ResolvedModel: "claude-opus-5-5"}, {Value: "sonnet", ResolvedModel: "claude-sonnet-5-5"}}
 	for reported, want := range map[string]string{"": "opus", "claude-sonnet-5-5": "sonnet"} {
-		spec := BuildModelMenu(ModelMenuInput{State: State{ReportedModel: reported}, HarnessModels: models, Tool: sessionproto.HarnessClaude, Ready: true})
+		spec := BuildModelMenu(ModelMenuInput{State: State{Harness: sessionproto.HarnessAgy, ReportedModel: reported}, HarnessModels: models, Tool: sessionproto.HarnessAgy, Ready: true})
 		if spec.Chosen != want || len(spec.Latest) != 2 {
 			t.Fatalf("实际模型 %s：%+v", reported, spec)
 		}
@@ -164,7 +164,7 @@ func TestEffortMenuFollowsRelayWhenRestoringHistory(t *testing.T) {
 }
 
 func TestCodexEffortModes(t *testing.T) {
-	for _, tool := range []string{sessionproto.HarnessCodex, sessionproto.HarnessAgy, sessionproto.HarnessClaude} {
+	for _, tool := range []string{sessionproto.HarnessCodex, sessionproto.HarnessAgy} {
 		o := ModelOption{Value: "astra", DefaultEffort: "medium", SupportedEffortLevels: []string{"persistent", "low", "medium", "high", "xhigh", "max", "ultra", "ultra"}}
 		s := State{Harness: tool, Models: []ModelOption{o}}
 		spec := BuildModelMenu(ModelMenuInput{Tool: tool, State: s, Ready: true, Catalog: coreapi.ModelCatalog{Model: "astra", Effort: "persistent"}})

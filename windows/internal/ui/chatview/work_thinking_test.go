@@ -200,18 +200,18 @@ func TestCollapsedThinkingPureMultiStepAndMixedEdges(t *testing.T) {
 		Kind: items.Work,
 		ID:   "w-pure-multi",
 		Steps: []items.Step{
-			{Kind: items.Thinking, ID: "th-a", Thinking: false, Text: "先分析 Claude Code 公开思考在步骤结束后的折叠行为。"},
+			{Kind: items.Thinking, ID: "th-a", Thinking: false, Text: "先分析公开思考在步骤结束后的折叠行为。"},
 			{Kind: items.Thinking, ID: "th-b", Thinking: false, Text: "再核对 Windows 与 Android 两端配色和行高约束。"},
 		},
 	}})
 	tt := newTester(t, ch, 800, 600, false)
 	tt.Frame()
-	wantMerged := "先分析 Claude Code 公开思考在步骤结束后的折叠行为。 再核对 Windows 与 Android 两端配色和行高约束。"
+	wantMerged := "先分析公开思考在步骤结束后的折叠行为。 再核对 Windows 与 Android 两端配色和行高约束。"
 	if !tt.HasText(locales.ChatThinkingDone()) || !tt.HasText(wantMerged) {
 		t.Fatalf("多步纯思考折叠态应展示合并摘录：%q", tt.Texts())
 	}
 	uitest.Click(t, tt, wantMerged)
-	if !tt.HasText("先分析 Claude Code 公开思考在步骤结束后的折叠行为。") {
+	if !tt.HasText("先分析公开思考在步骤结束后的折叠行为。") {
 		t.Fatalf("点击多步纯思考摘录应展开正文：%q", tt.Texts())
 	}
 

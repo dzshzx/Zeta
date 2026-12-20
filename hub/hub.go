@@ -601,9 +601,17 @@ func (h *Hub) received(id string, u hostlink.SessionsUpdate) {
 			}
 		}
 	}
-	upsert := make([]hostlink.Session, len(u.Upsert), capacity)
-	copy(upsert, u.Upsert)
-	next := upsert
+	upsert := make([]hostlink.Session, 0, len(u.Upsert))
+	for _, s := range u.Upsert {
+		parsed, err := sessionproto.ParseHarness(s.Harness)
+		if err != nil {
+			continue
+		}
+		s.Harness = parsed
+		upsert = append(upsert, s)
+	}
+	next := make([]hostlink.Session, len(upsert), len(upsert)+len(h.sessions))
+	copy(next, upsert)
 	for i, s := range h.sessions {
 		if s.Backend == id {
 			if _, ok := replaced[s.ID]; ok {
@@ -617,19 +625,18 @@ func (h *Hub) received(id string, u hostlink.SessionsUpdate) {
 		next = append(next, s)
 	}
 	for i := range upsert {
-		upsert[i].Harness = sessionproto.NormalizeHarness(upsert[i].Harness)
 		var previous hostlink.Session
-		if pos := replaced[upsert[i].ID]; pos > 0 {
+		if pos := replaced[next[i].ID]; pos > 0 {
 			previous = h.sessions[pos-1]
 		}
-		k := Key(upsert[i])
-		h.reconcilePendingRank(k, &upsert[i], previous)
-		if !upsert[i].Archived {
+		k := Key(next[i])
+		h.reconcilePendingRank(k, &next[i], previous)
+		if !next[i].Archived {
 			h.archiveGen[k]++
 		}
 		if len(h.search.extra) > 0 {
 			if _, ok := h.search.extra[k]; ok {
-				h.search.extra[k] = upsert[i]
+				h.search.extra[k] = next[i]
 			}
 		}
 	}
@@ -795,6 +802,10 @@ func sessionSummaryToHostlink(backend string, sum coreapi.SessionSummary) hostli
 			cwd = string(raw)
 		}
 	}
+	harness := sum.Harness
+	if parsed, err := sessionproto.ParseHarness(harness); err == nil {
+		harness = parsed
+	}
 	return hostlink.Session{
 		ID:             sum.ID,
 		File:           sum.File,
@@ -802,7 +813,7 @@ func sessionSummaryToHostlink(backend string, sum coreapi.SessionSummary) hostli
 		Title:          sum.Title,
 		Preview:        sum.Preview,
 		PreviewCode:    sum.PreviewCode,
-		Harness:        sessionproto.NormalizeHarness(sum.Harness),
+		Harness:        harness,
 		Updated:        sum.Updated,
 		Created:        sum.Created,
 		Replied:        sum.Replied,
@@ -898,7 +909,9 @@ func (h *Hub) withCurrent(current hostlink.Session, now time.Time) []hostlink.Se
 		return h.sessions
 	}
 	ms := now.UnixMilli()
-	current.Harness = sessionproto.NormalizeHarness(current.Harness)
+	if parsed, err := sessionproto.ParseHarness(current.Harness); err == nil {
+		current.Harness = parsed
+	}
 	if current.File != "" || current.RankRev > 0 {
 		if current.RankRev == 0 {
 			current.Rank = cmp.Or(current.Rank, float64(current.Created))
@@ -956,8 +969,8 @@ func (h *Hub) AddHost(target, key string, f host.Found) (sshlink.Host, error) {
 		HostKey:  f.HostKey,
 		Key:      key,
 	}
-	if dh := f.DefaultHarness(); dh != "" {
-		h.coreState(x.ID).snap.DefaultHarness = sessionproto.NormalizeHarness(dh)
+	if parsed, err := sessionproto.ParseHarness(f.DefaultHarness()); err == nil {
+		h.coreState(x.ID).snap.DefaultHarness = parsed
 	}
 	first := h.Backend() == ""
 	saveErr := h.setHosts(append(slices.Clone(h.hosts), x))

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -57,7 +58,7 @@ func TestAgySwarmDiskStateAndToolRefresh(t *testing.T) {
 	c, l := h.conv(1, "a"), h.link(0)
 	h.feed(c, l, initLine(sid))
 
-	h.feed(c, l, `{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","id":"sw-1","name":"swarm","input":{"action":"title","title":"ReplayIgnored"}}]}}`)
+	h.feed(c, l, busOut("agy", bridgeproto.ToolCallBody{ToolCallID: "sw-1", Name: "swarm", RawInput: json.RawMessage(`{"action":"title","title":"ReplayIgnored"}`)}))
 	mu.Lock()
 	snap = &sessionproto.SwarmSnapshot{
 		SessionID:    sid,
@@ -79,7 +80,7 @@ func TestAgySwarmDiskStateAndToolRefresh(t *testing.T) {
 	}
 	mu.Unlock()
 
-	h.feed(c, l, `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"sw-1","content":"{\"status\":\"titled\"}"}]}}`)
+	h.feed(c, l, busOut("agy", bridgeproto.ToolResultBody{ToolCallID: "sw-1", Status: bridgeproto.ToolCompleted, Text: `{"status":"titled"}`}))
 
 	sw, ok := h.state(1, "swarm").(map[string]any)
 	if !ok {
@@ -143,7 +144,7 @@ func TestAgySwarmActivePreventsReleaseAndCountsActivity(t *testing.T) {
 
 	h.feed(c, l,
 		initLine(sid),
-		`{"type":"system","subtype":"background_tasks_changed","tasks":[{"id":"t1"}]}`,
+		busOut("agy", bridgeproto.BackgroundTasksChangedBody{Tasks: []bridgeproto.BackgroundTaskSummary{{TaskID: "t1", TaskType: bridgeproto.TaskTypeLocalBash}}}),
 		resultOK,
 	)
 
@@ -152,7 +153,7 @@ func TestAgySwarmActivePreventsReleaseAndCountsActivity(t *testing.T) {
 		t.Fatalf("应计入后台任务与 swarm 工作中成员：got %v, want background/3", act)
 	}
 
-	h.feed(c, l, `{"type":"system","subtype":"background_tasks_changed","tasks":[]}`)
+	h.feed(c, l, busOut("agy", bridgeproto.BackgroundTasksChangedBody{Tasks: []bridgeproto.BackgroundTaskSummary{}}))
 	act2 := h.activityOf(9)[sid].(map[string]any)
 	if act2["activity"] != "background" || act2["tasks"] != float64(2) {
 		t.Fatalf("仅 swarm 工作中时 conv.activity 不对：%v", act2)

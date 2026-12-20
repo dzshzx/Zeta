@@ -11,8 +11,8 @@ import (
 )
 
 const newerCore = `{"harnesses":[
-	{"name":"claude","names":{"title":"Claude Code","glow":"x"},"caps":{"auto_title":true,"teleport":true},"later":[1]},
-	{"name":"nova","names":{"title":"Nova"},"caps":{"auto_compact":true}}]}`
+	{"name":"agy","names":{"title":"Antigravity","glow":"x"},"caps":{"auto_title":true,"sandbox":true},"later":[1]},
+	{"name":"nova","names":{"title":"Nova"},"caps":{"sandbox":true}}]}`
 
 func (f *chatFixture) reconnect(answer func() (json.RawMessage, error)) *hubtest.ChatLink {
 	f.t.Helper()
@@ -39,22 +39,22 @@ func TestHarnessesFromCore(t *testing.T) {
 	start := len(f.link().QuotaWatches())
 	l := f.reconnect(func() (json.RawMessage, error) { return json.RawMessage(newerCore), nil })
 	got := f.hub.Harnesses(f.id)
-	if len(got) != 1 || got[0].Name != "claude" || !got[0].Caps.AutoTitle || got[0].Caps.AutoCompact {
+	if len(got) != 1 || got[0].Name != "agy" || !got[0].Caps.AutoTitle || !got[0].Caps.Sandbox {
 		t.Fatalf("核心下发的：%+v", got)
 	}
 	if nova := f.hub.Harness(f.id, "nova"); nova.Name != "" {
 		t.Errorf("中枢不认识的工具应去掉：%+v", nova)
 	}
-	if agy := f.hub.Harness(f.id, "agy"); agy.Name != "" || agy.Caps.Sandbox {
-		t.Errorf("核心没下发的工具应是零值：%+v", agy)
+	if codex := f.hub.Harness(f.id, "codex"); codex.Name != "" || codex.Caps.Speed {
+		t.Errorf("核心没下发的工具应是零值：%+v", codex)
 	}
-	if watches := l.QuotaWatches()[start:]; len(watches) != 3 || watches[0].Str("harness") != "agy" || watches[1].Str("harness") != "" || watches[2].Str("harness") != "codex" {
+	if watches := l.QuotaWatches()[start:]; len(watches) != 2 || watches[0].Str("harness") != "agy" || watches[1].Str("harness") != "codex" {
 		t.Fatalf("额度订阅：%+v", watches)
 	}
 
 	before := len(l.QuotaWatches())
 	f.reconnect(func() (json.RawMessage, error) { return nil, errors.New("没有这个方法") })
-	if got := f.hub.Harnesses(f.id); len(got) != 1 || got[0].Caps.AutoCompact {
+	if got := f.hub.Harnesses(f.id); len(got) != 1 || !got[0].Caps.Sandbox {
 		t.Fatalf("没答成时留着上次的：%+v", got)
 	}
 	if n := len(l.QuotaWatches()) - before; n != len(harnessdef.All) {

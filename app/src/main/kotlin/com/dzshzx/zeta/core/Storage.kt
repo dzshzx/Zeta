@@ -21,10 +21,9 @@ import kotlinx.serialization.json.put
  */
 internal val SessionIdPattern = Regex("^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$")
 
-/** 存储页的四组；工具那三组的 [harness] 是工具名，组名照工具描述的叫法。 */
+/** 存储页的三组；工具那两组的 [harness] 是工具名，组名照工具描述的叫法。 */
 enum class StorageGroup(val harness: String? = null) {
     Zeta,
-    Claude(Harnesses.CLAUDE),
     Agy(Harnesses.AGY),
     Codex(Harnesses.CODEX);
 
@@ -72,54 +71,12 @@ enum class StorageKind(
         Strings::coreStorageZetaHostsWhat,
         Strings::coreStorageZetaHostsKept,
     ),
-    ClaudeResidue(
-        "claude-residue",
-        StorageGroup.Claude,
-        Strings::coreStorageClaudeResidueTitle,
-        Strings::coreStorageClaudeResidueWhat,
-        Strings::coreStorageClaudeResidueKept,
-    ),
-    ClaudeDebug(
-        "claude-debug",
-        StorageGroup.Claude,
-        Strings::coreStorageClaudeDebugTitle,
-        Strings::coreStorageClaudeDebugWhat,
-        Strings::coreStorageClaudeDebugKept,
-    ),
-    ClaudeSnapshots(
-        "claude-snapshots",
-        StorageGroup.Claude,
-        Strings::coreStorageClaudeSnapshotsTitle,
-        Strings::coreStorageClaudeSnapshotsWhat,
-        Strings::coreStorageClaudeSnapshotsKept,
-    ),
-    ClaudePaste(
-        "claude-paste",
-        StorageGroup.Claude,
-        Strings::coreStorageClaudePasteTitle,
-        Strings::coreStorageClaudePasteWhat,
-        Strings::coreStorageClaudePasteKept,
-    ),
-    ClaudeImageCache(
-        "claude-image-cache",
-        StorageGroup.Claude,
-        Strings::coreStorageClaudeImageCacheTitle,
-        Strings::coreStorageClaudeImageCacheWhat,
-        Strings::coreStorageKeptRunningSessions,
-    ),
-    ClaudeTelemetry(
-        "claude-telemetry",
-        StorageGroup.Claude,
-        Strings::coreStorageClaudeTelemetryTitle,
-        Strings::coreStorageClaudeTelemetryWhat,
-        Strings::coreStorageKeptRunningSessions,
-    ),
-    AgyLogs(
-        "agy-logs",
+    AgyCache(
+        "agy-cache",
         StorageGroup.Agy,
-        Strings::coreStorageAgyLogsTitle,
-        Strings::coreStorageAgyLogsWhat,
-        Strings::coreStorageAgyLogsKept,
+        Strings::coreStorageAgyCacheTitle,
+        Strings::coreStorageAgyCacheWhat,
+        Strings::coreStorageAgyCacheKept,
     ),
     AgyOrphan(
         "agy-orphan",
@@ -127,6 +84,13 @@ enum class StorageKind(
         Strings::coreStorageAgyOrphanTitle,
         Strings::coreStorageAgyOrphanWhat,
         Strings::coreStorageAgyOrphanKept,
+    ),
+    AgyLogs(
+        "agy-logs",
+        StorageGroup.Agy,
+        Strings::coreStorageAgyLogsTitle,
+        Strings::coreStorageAgyLogsWhat,
+        Strings::coreStorageAgyLogsKept,
     ),
     CodexLogs(
         "codex-logs",
@@ -169,11 +133,40 @@ data class StorageUsage(
     val failed: Boolean = false,
 )
 
-/** ~/.claude/projects 下的一个项目目录。 */
+/** 一组对话记录的占用统计（如 `__agy__`、`__codex__`）。 */
 data class ProjectUsage(val dir: String, val cwd: String, val bytes: Long, val sessions: Int) {
-    /** 列表里显示的名字：工作目录；看不出来（项目里没有会话记录）时用目录名，太长就截掉中间。 */
+    /** 识别到的工具分组；未知目录为 null。 */
+    val group: StorageGroup?
+        get() =
+            when (dir) {
+                AGY_DIR -> StorageGroup.Agy
+                CODEX_DIR -> StorageGroup.Codex
+                else -> null
+            }
+
+    /** 列表和二级页标题显示的名字：已识别工具用工具名，其余用工作目录或截断目录名。 */
     val label: String
-        get() = cwd.ifBlank { if (dir.length <= 32) dir else dir.take(16) + "…" + dir.takeLast(15) }
+        get() =
+            group?.title
+                ?: cwd.ifBlank {
+                    if (dir.length <= 32) dir else dir.take(16) + "…" + dir.takeLast(15)
+                }
+
+    /** 二级页眉显示的副路径。 */
+    val subtitlePath: String
+        get() =
+            when (dir) {
+                AGY_DIR -> AGY_PATH
+                CODEX_DIR -> CODEX_PATH
+                else -> label
+            }
+
+    companion object {
+        const val AGY_DIR = "__agy__"
+        const val CODEX_DIR = "__codex__"
+        const val AGY_PATH = "~/.gemini/antigravity-cli"
+        const val CODEX_PATH = "~/.codex"
+    }
 }
 
 /** 项目里的一个会话：记录文件加同名目录一共占多少。[live] 是它正在进行（这时不能删）。 */
@@ -188,7 +181,6 @@ data class SessionUsage(
 class StorageReport(
     val linux: Map<String, StorageUsage>,
     val projects: List<ProjectUsage>,
-    val cleanupPeriodDays: Int?,
 ) {
     val projectBytes: Long
         get() = projects.sumOf { it.bytes }
@@ -204,9 +196,6 @@ data class CleanOutcome(
 
 /** 存储页：读核心的 storage.* 方法的结果、拼确认框的文字（纯函数，有单元测试），以及在后台线程上做统计和清理。 */
 object Storage {
-    /** Claude Code 的 cleanupPeriodDays 没设时的默认值（2.1.328 实测）。 */
-    const val DEFAULT_CLEANUP_DAYS = 30
-
     private fun JsonObject.count(key: String): Long = long(key) ?: 0L
 
     private fun JsonObject.items(key: String): List<JsonObject> =
@@ -247,7 +236,6 @@ object Storage {
         return StorageReport(
             linux,
             projects.sortedByDescending { it.bytes },
-            result.int("cleanupPeriodDays"),
         )
     }
 
@@ -284,11 +272,9 @@ object Storage {
     /** 字节数给人看（见 [formatBytes]）。 */
     fun size(bytes: Long): String = formatBytes(bytes)
 
-    /** 小计的来源名：残留按 ~/.claude 下的目录，/tmp 分 Claude Code 的和别的。 */
+    /** 小计的来源名：目录名（如 cache/scratch/crashes/conversations/annotations/presence/brain）直出。 */
     fun partName(name: String): String =
         when (name) {
-            "projects" -> Strings.coreStoragePartProjects()
-            "claude" -> Strings.coreStoragePartClaude()
             "other" -> Strings.coreStoragePartOther()
             else -> name
         }
@@ -313,7 +299,11 @@ object Storage {
             else Strings.coreStorageConfirmFreeItems(size(usage.freeable), usage.items),
         )
         val parts = usage.parts.filter { it.items > 0 }
-        if (parts.size > 1 || (parts.size == 1 && kind == StorageKind.ClaudeResidue)) {
+        if (
+            parts.size > 1 ||
+                (parts.isNotEmpty() &&
+                    (kind == StorageKind.AgyCache || kind == StorageKind.AgyOrphan))
+        ) {
             append(
                 Strings.coreStorageConfirmParts(
                     parts.joinToString(Strings.coreStorageListSeparator()) {
@@ -336,11 +326,6 @@ object Storage {
             else -> Strings.coreStorageFreed(size(outcome.freed))
         }
 
-    /** cleanupPeriodDays 的显示：没设时是 Claude Code 的默认值。 */
-    fun cleanupText(days: Int?): String =
-        if (days == null) Strings.coreStorageCleanupDaysDefault(DEFAULT_CLEANUP_DAYS)
-        else Strings.coreStorageCleanupDays(days)
-
     /** 手机 /data 分区的剩余和总量。 */
     fun phoneSpace(): Pair<Long, Long> = runCatching {
         val stat = StatFs(Environment.getDataDirectory().path)
@@ -348,7 +333,7 @@ object Storage {
     }
         .getOrDefault(0L to 0L)
 
-    /** 应用认为正在进行的会话：当前对话，侧栏里在跑、等确认、有后台任务的，和别处的 Claude Code 开着的。在主线程上调用。 */
+    /** 应用认为正在进行的会话：当前对话，侧栏里在跑、等确认、有后台任务的，和外部开着的。在主线程上调用。 */
     fun keepIds(conversations: ConversationStore, sessionList: SessionList): List<String> =
         keepArguments(
             listOfNotNull(conversations.current.sessionId) +

@@ -16,6 +16,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/tests/contract/harness"
 )
@@ -240,7 +241,7 @@ func TestBridgeExitsWhenAgyDiesMidTurn(t *testing.T) {
 		exitCh <- h.b.WaitExit(h.b.acpDone())
 	}()
 
-	h.sendStdin(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": []any{map[string]any{"type": "text", "text": "hi"}}}})
+	h.sendStdin(busUserText("u-1", "hi"))
 	h.waitACP("session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
 
 	h.sendACP(map[string]any{
@@ -251,8 +252,11 @@ func TestBridgeExitsWhenAgyDiesMidTurn(t *testing.T) {
 		},
 	})
 	h.waitOut("半句回答", func(ev map[string]any) bool {
+		if ev["kind"] != string(bridgeproto.KindContentDelta) {
+			return false
+		}
 		b, _ := json.Marshal(ev)
-		return strings.Contains(string(b), `"text":"half"`)
+		return strings.Contains(string(b), `"delta":"half"`)
 	})
 
 	h.closeACPWriter()

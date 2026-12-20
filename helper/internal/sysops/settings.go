@@ -15,11 +15,10 @@ import (
 )
 
 type storedCoreSettings struct {
-	DefaultHarness     *string `json:"default_harness,omitempty"`
-	AutoTitle          *bool   `json:"auto_title,omitempty"`
-	AutoCompactPercent *int    `json:"auto_compact_percent,omitempty"`
-	DefaultCwd         *string `json:"default_cwd,omitempty"`
-	IdleMinutes        *int    `json:"idle_minutes,omitempty"`
+	DefaultHarness *string `json:"default_harness,omitempty"`
+	AutoTitle      *bool   `json:"auto_title,omitempty"`
+	DefaultCwd     *string `json:"default_cwd,omitempty"`
+	IdleMinutes    *int    `json:"idle_minutes,omitempty"`
 }
 
 // SettingsStore 管理一台主机上的 ~/.config/<ZETA_NAME>/settings.json，并在首次读取时自动吸收旧版 idle-minutes 文件。
@@ -31,7 +30,7 @@ type SettingsStore struct {
 	mu sync.Mutex
 }
 
-// NewSettingsStore 构造主机核心设置存储。detectDefault 可为空，为空时未显式设置默认 CLI 时回退 claude。
+// NewSettingsStore 构造主机核心设置存储。detectDefault 可为空，为空时未显式设置默认 CLI 时使用 DefaultNewHarness()。
 func NewSettingsStore(path, legacyIdlePath string, detectDefault func() string) *SettingsStore {
 	return &SettingsStore{
 		path:           path,
@@ -65,7 +64,6 @@ func (s *SettingsStore) Update(patch sessionproto.CoreSettingsPatch) (sessionpro
 
 	changed = applyOptionalStringPatch(&stored.DefaultHarness, patch.DefaultHarness, patch.IfUnset, strings.TrimSpace) || changed
 	changed = applyPtrPatch(&stored.AutoTitle, patch.AutoTitle, patch.IfUnset) || changed
-	changed = applyPtrPatch(&stored.AutoCompactPercent, patch.AutoCompactPercent, patch.IfUnset) || changed
 	changed = applyOptionalStringPatch(&stored.DefaultCwd, patch.DefaultCwd, patch.IfUnset, func(raw string) string {
 		clean, _ := sessionproto.NormalizeDefaultCwd(raw)
 		return clean
@@ -122,12 +120,6 @@ func validateCoreSettingsPatch(p sessionproto.CoreSettingsPatch) error {
 			return errors.New("不支持的默认命令行工具：" + val)
 		}
 	}
-	if p.AutoCompactPercent != nil {
-		v := *p.AutoCompactPercent
-		if v < 0 || v > sessionproto.MaxCompactPercent {
-			return errors.New("自动压缩触发百分比须在 0～100 之间")
-		}
-	}
 	if p.DefaultCwd != nil {
 		if _, ok := sessionproto.NormalizeDefaultCwd(*p.DefaultCwd); !ok {
 			return errors.New("默认工作目录须为以 / 开头的绝对路径")
@@ -181,12 +173,6 @@ func sanitizeStored(stored *storedCoreSettings) {
 			stored.DefaultHarness = &v
 		}
 	}
-	if stored.AutoCompactPercent != nil {
-		v := *stored.AutoCompactPercent
-		if v < 0 || v > sessionproto.MaxCompactPercent {
-			stored.AutoCompactPercent = nil
-		}
-	}
 	if stored.DefaultCwd != nil {
 		clean, ok := sessionproto.NormalizeDefaultCwd(*stored.DefaultCwd)
 		if !ok || clean == "" {
@@ -236,15 +222,13 @@ func (s *SettingsStore) snapshotLocked(stored storedCoreSettings) sessionproto.C
 		out.DefaultHarness = *stored.DefaultHarness
 		out.DefaultHarnessSet = true
 	} else if s.detectDefault != nil {
-		out.DefaultHarness = sessionproto.NormalizeHarness(s.detectDefault())
+		if h, err := sessionproto.ParseHarness(s.detectDefault()); err == nil {
+			out.DefaultHarness = h
+		}
 	}
 	if stored.AutoTitle != nil {
 		out.AutoTitle = *stored.AutoTitle
 		out.AutoTitleSet = true
-	}
-	if stored.AutoCompactPercent != nil {
-		out.AutoCompactPercent = *stored.AutoCompactPercent
-		out.AutoCompactPercentSet = true
 	}
 	if stored.DefaultCwd != nil {
 		out.DefaultCwd = *stored.DefaultCwd

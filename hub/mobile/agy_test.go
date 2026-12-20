@@ -15,7 +15,7 @@ func answerMobileAgy(l *hubtest.ChatLink, req hubtest.Call) (json.RawMessage, er
 	if req.Method == "conv.open" {
 		h := req.Str("harness")
 		if h == "" {
-			h = "claude"
+			h = "agy"
 		}
 		l.Push(`{"type":"conv.state","conv":"` + req.Conv() + `","harness":"` + h + `"}`)
 		return nil, nil
@@ -36,9 +36,10 @@ func TestMobileDeviceHarnessAndSessionState(t *testing.T) {
 		l.OnCall(func(req hubtest.Call) (json.RawMessage, error) { return answerMobileAgy(l, req) })
 	}
 	id := addBareDevice(t, c)
-	if got := device(t, c, id); got.DefaultHarness != "claude" {
+	if got := device(t, c, id); got.DefaultHarness != "agy" {
 		t.Fatalf("initial DefaultHarness = %q", got.DefaultHarness)
 	}
+	call[map[string]bool](t, c, "device.setharness", map[string]string{"id": id, "harness": "codex"})
 	call[map[string]bool](t, c, "device.setharness", map[string]string{"id": id, "harness": "agy"})
 	call[map[string]bool](t, c, "settings.open", nil)
 	until(t, c, changed, func() bool {
@@ -84,12 +85,12 @@ func TestMobileComposerHarnessAndModels(t *testing.T) {
 		return nil, nil
 	})
 	fg := fullState(t, x.c).ForegroundChat()
-	if fg == nil || fg.Harness != "claude" || !fg.CanSwitchHarness {
+	if fg == nil || fg.Harness != "agy" || !fg.CanSwitchHarness {
 		t.Fatalf("initial chat: %+v", fg)
 	}
-	call[map[string]bool](t, x.c, "composer.harness", map[string]string{"value": "agy"})
+	call[map[string]bool](t, x.c, "composer.harness", map[string]string{"value": "codex"})
 	hCall := x.waitCall(t, "conv.harness")
-	if hCall.Str("value") != "agy" {
+	if hCall.Str("value") != "codex" {
 		t.Fatalf("conv.harness: %s", hCall.JSON())
 	}
 	x.push(t, `"harness":"agy"`)
@@ -106,16 +107,16 @@ func TestMobileComposerHarnessAndModels(t *testing.T) {
 		comp.Model.Latest[0].Value != "gemini-pro-orchestrator-neon" || comp.Model.Latest[1].Value != "gemini-4-neon" {
 		t.Fatalf("composer agy models (single orchestrator): %+v", comp.Model)
 	}
-	rawModels := string(x.c.Call("claudecfg.models", []byte(`{"backend":"`+id+`","harness":"agy"}`)))
+	rawModels := string(x.c.Call("harnesscfg.models", []byte(`{"backend":"`+id+`","harness":"agy"}`)))
 	if !strings.Contains(rawModels, `"effortLevels":[]`) {
-		t.Fatalf("claudecfg.models 不可调模型必须显式序列化 effortLevels:[]，实际：%s", rawModels)
+		t.Fatalf("harnesscfg.models 不可调模型必须显式序列化 effortLevels:[]，实际：%s", rawModels)
 	}
-	got := call[modelChoices](t, x.c, "claudecfg.models", map[string]string{"backend": id, "harness": "agy"})
+	got := call[modelChoices](t, x.c, "harnesscfg.models", map[string]string{"backend": id, "harness": "agy"})
 	if got.Source != "harness" || len(got.Models) != 2 || got.Models[0].Value != "gemini-4-neon" ||
 		!slices.Equal(got.Models[0].EffortLevels, []string{"low", "medium", "high", "xhigh"}) ||
 		got.Models[1].EffortLevels == nil || len(got.Models[1].EffortLevels) != 0 ||
 		!got.Models[1].Orchestrator || got.Models[1].Preset != "Neon" {
-		t.Fatalf("claudecfg.models(agy): %+v", got)
+		t.Fatalf("harnesscfg.models(agy): %+v", got)
 	}
 }
 

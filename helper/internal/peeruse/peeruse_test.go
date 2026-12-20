@@ -4,12 +4,15 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/core"
 )
 
 func TestHandshakeOfflineAndMethodNotFound(t *testing.T) {
@@ -103,15 +106,32 @@ func TestForwardToolCallOverCoreSock(t *testing.T) {
 			return
 		}
 		defer conn.Close()
-		_, _ = conn.Write([]byte(`{"type":"core_hello","build":1}` + "\n"))
-		buf := make([]byte, 4096)
-		n, _ := conn.Read(buf)
+		_, _ = conn.Write([]byte(fmt.Sprintf(`{"type":"core_hello","protocol":%d,"build":1}`+"\n", core.Protocol)))
+		br := bufio.NewReader(conn)
+		hsLine, err := br.ReadBytes('\n')
+		if err != nil {
+			return
+		}
+		var hs struct {
+			ID       json.RawMessage `json:"id"`
+			Method   string          `json:"method"`
+			Device   string          `json:"device"`
+			Protocol int             `json:"protocol"`
+		}
+		if json.Unmarshal(hsLine, &hs) != nil || hs.Method != "core.client" || hs.Device != "" || hs.Protocol != core.Protocol {
+			return
+		}
+		_, _ = conn.Write([]byte(fmt.Sprintf(`{"type":"zeta_reply","id":%s,"ok":true}`+"\n", strings.TrimSpace(string(hs.ID)))))
+		reqLine, err := br.ReadBytes('\n')
+		if err != nil {
+			return
+		}
 		var req struct {
 			ID     int    `json:"id"`
 			Method string `json:"method"`
 			Host   string `json:"host"`
 		}
-		_ = json.Unmarshal(bytes.TrimSpace(buf[:n]), &req)
+		_ = json.Unmarshal(bytes.TrimSpace(reqLine), &req)
 		if req.Method == "peer.call" && req.Host == "zeta/hk-9" {
 			_, _ = conn.Write([]byte(`{"type":"zeta_reply","id":1,"ok":true,"result":{"response":{"jsonrpc":"2.0","id":7,"result":{"content":[{"type":"text","text":"ok-peer"}]}}}}` + "\n"))
 		}
@@ -148,5 +168,53 @@ func TestForwardToolCallOverCoreSock(t *testing.T) {
 	}
 	if !strings.Contains(line, "ok-peer") {
 		t.Fatalf("应收到核心返回的正文，got=%s", line)
+	}
+}
+
+func TestPeerUseRejectsProtocolMismatch(t *testing.T) {
+	tmp := t.TempDir()
+	sock := filepath.Join(tmp, "core.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_, _ = conn.Write([]byte(fmt.Sprintf(`{"type":"core_hello","protocol":%d,"build":1}`+"\n", core.Protocol-1)))
+	}()
+
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	done := make(chan int, 1)
+	go func() {
+		done <- Run(Options{
+			Version:            "test",
+			HandoverRetryDelay: 5 * time.Millisecond,
+			Getenv: func(k string) string {
+				switch k {
+				case "ZETA_CORE_DIR":
+					return tmp
+				case "ZETA_HOST":
+					return "zeta/hk-9"
+				}
+				return ""
+			},
+		}, inR, outW, &bytes.Buffer{})
+		_ = outW.Close()
+	}()
+	_, _ = inW.Write([]byte(`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"list_conversations","arguments":{}}}` + "\n"))
+	line, err := bufio.NewReader(outR).ReadString('\n')
+	_ = inW.Close()
+	if code := <-done; code != 0 {
+		t.Fatalf("退出码应为 0，got=%d", code)
+	}
+	if err != nil || !strings.Contains(line, `"isError":true`) || !strings.Contains(line, "协议版本") {
+		t.Fatalf("v8 协议错配应返回工具错误，err=%v got=%s", err, line)
 	}
 }

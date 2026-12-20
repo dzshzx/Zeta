@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 )
 
 type nopWriteCloser struct{ *bytes.Buffer }
@@ -20,6 +21,7 @@ func newTestBridge(out, acpOut *bytes.Buffer) *bridge {
 		Runtime: bridgekit.NewRuntime(context.Background(), out),
 		acp:     bridgekit.NewClient(nopWriteCloser{acpOut}, nil, acpClientConfig(nil, nil)),
 	}
+	b.initBus(out)
 	b.SetSessionID("11111111-1111-1111-1111-111111111111")
 	return b
 }
@@ -44,8 +46,8 @@ func TestEmitInjectsSessionID(t *testing.T) {
 	var out, acpOut bytes.Buffer
 	b := newTestBridge(&out, &acpOut)
 
-	b.Emit(map[string]any{"type": "system", "subtype": "status"})
-	b.Emit(map[string]any{"type": "system", "session_id": "explicit-id"})
+	b.emitBus(bridgeproto.Header{}, bridgeproto.StatusUpdateBody{Status: bridgeproto.StatusIdle})
+	b.emitBus(bridgeproto.Header{SessionID: "explicit-id"}, bridgeproto.StatusUpdateBody{Status: bridgeproto.StatusIdle})
 
 	lines := decodeLines(t, &out)
 	if len(lines) != 2 {
@@ -67,12 +69,14 @@ func TestCanUseToolResponseSetModeUpdatedInputAndDenyMessage(t *testing.T) {
 		{OptionID: "opt-reject", Kind: "reject_once"},
 	}
 
-	b.registerPrompt("req-allow", "permission", json.RawMessage(`1`), opts, nil)
-	b.handlePromptResponse("req-allow", json.RawMessage(`{
-		"behavior": "allow",
-		"updatedPermissions": [{"type": "setMode", "mode": "acceptEdits"}],
-		"updatedInput": {"cmd": "ls -la"}
-	}`))
+	b.prompts.Register("req-allow", nil, pendingPrompt{rpcID: json.RawMessage(`1`), kind: "permission", options: opts})
+	b.handlePermissionResponse(bridgeproto.PermissionResponseBody{
+		RequestID:    "req-allow",
+		Outcome:      "selected",
+		Behavior:     "allow",
+		SetMode:      "acceptEdits",
+		UpdatedInput: json.RawMessage(`{"cmd": "ls -la"}`),
+	})
 
 	if got := b.effectiveMode(); got != "acceptEdits" {
 		t.Fatalf("effectiveMode = %q, want acceptEdits", got)
@@ -88,11 +92,13 @@ func TestCanUseToolResponseSetModeUpdatedInputAndDenyMessage(t *testing.T) {
 	}
 
 	acpOut.Reset()
-	b.registerPrompt("req-deny", "permission", json.RawMessage(`2`), opts, nil)
-	b.handlePromptResponse("req-deny", json.RawMessage(`{
-		"behavior": "deny",
-		"message": "不要删文件"
-	}`))
+	b.prompts.Register("req-deny", nil, pendingPrompt{rpcID: json.RawMessage(`2`), kind: "permission", options: opts})
+	b.handlePermissionResponse(bridgeproto.PermissionResponseBody{
+		RequestID: "req-deny",
+		Outcome:   "selected",
+		Behavior:  "deny",
+		Message:   "不要删文件",
+	})
 
 	denyLines := decodeLines(t, &acpOut)
 	if len(denyLines) != 1 {
@@ -110,8 +116,8 @@ func TestHandleBashCommand(t *testing.T) {
 	b := newTestBridge(&out, &acpOut)
 	b.opts.Cwd = t.TempDir()
 
-	b.Emit(map[string]any{"type": "command_lifecycle", "command_uuid": "u1", "state": "started"})
-	b.RunBash(b.opts.Cwd, "u1", "echo hello-zeta")
+	b.emitCommandLifecycle("u1", bridgeproto.LifecycleStarted)
+	b.runLocalBash(b.opts.Cwd, "u1", "echo hello-zeta")
 
 	lines := decodeLines(t, &out)
 	if len(lines) < 3 {
@@ -121,16 +127,16 @@ func TestHandleBashCommand(t *testing.T) {
 		t.Errorf("expected bash output to contain hello-zeta, got %s", out.String())
 	}
 	last := lines[len(lines)-1]
-	if last["type"] != "command_lifecycle" || last["state"] != "completed" {
+	if last["kind"] != string(bridgeproto.KindCommandLifecycle) || last["lifecycle_state"] != bridgeproto.LifecycleCompleted {
 		t.Errorf("last event = %v, want command_lifecycle/completed", last)
 	}
 	for _, l := range lines {
-		if l["type"] == "result" {
-			t.Errorf("bash command must not emit result event: %v", lines)
+		if l["kind"] == string(bridgeproto.KindTurnResult) {
+			t.Errorf("bash command must not emit turn_result event: %v", lines)
 		}
 	}
 	if notes := b.TakeContextNotes(); len(notes) != 0 {
-		t.Errorf("RunBash should not duplicate contextNotes, got %v", notes)
+		t.Errorf("runLocalBash should not duplicate contextNotes, got %v", notes)
 	}
 }
 
@@ -154,23 +160,28 @@ func TestReadAgySettingsDefaultModeAndCompactPrompt(t *testing.T) {
 func TestEmitPromptResultStopReason(t *testing.T) {
 	cases := []struct {
 		stopReason  string
-		wantSubtype string
+		wantOutcome string
 		wantErr     bool
 	}{
-		{"end_turn", "success", false},
-		{"max_tokens", "error_max_turns", false},
-		{"refusal", "error_during_execution", true},
+		{"end_turn", bridgeproto.OutcomeCompleted, false},
+		{"max_tokens", bridgeproto.OutcomeMaxTokens, false},
+		{"refusal", bridgeproto.OutcomeRefusal, true},
 	}
 	for _, tc := range cases {
 		var out, acpOut bytes.Buffer
 		b := newTestBridge(&out, &acpOut)
 		b.emitPromptResult(b.SessionID(), acpPromptResult{StopReason: tc.stopReason}, 42)
-		lines := decodeLines(t, &out)
-		if len(lines) != 1 {
-			t.Fatalf("%s: got %d lines, want 1", tc.stopReason, len(lines))
+		rawLines := strings.Split(strings.TrimSpace(out.String()), "\n")
+		if len(rawLines) != 1 {
+			t.Fatalf("%s: got %d lines, want 1", tc.stopReason, len(rawLines))
 		}
-		if lines[0]["subtype"] != tc.wantSubtype || lines[0]["is_error"] != tc.wantErr || lines[0]["stop_reason"] != tc.stopReason {
-			t.Errorf("%s: got %v", tc.stopReason, lines[0])
+		_, body, err := bridgeproto.Decode([]byte(rawLines[0]))
+		if err != nil {
+			t.Fatalf("%s: Decode: %v", tc.stopReason, err)
+		}
+		tr, ok := body.(bridgeproto.TurnResultBody)
+		if !ok || tr.Outcome != tc.wantOutcome || tr.IsError != tc.wantErr || tr.StopReason != tc.stopReason {
+			t.Errorf("%s: got %+v", tc.stopReason, tr)
 		}
 	}
 }

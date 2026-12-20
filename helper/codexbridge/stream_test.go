@@ -12,7 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/bridgekit"
-	"github.com/dzshzx/Zeta/helper/tasks"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
@@ -25,43 +25,52 @@ func (h *testHarness) notifyRaw(method, params string) {
 	h.srv.notify(method, json.RawMessage(params))
 }
 
-func (h *testHarness) runTurn(serve func()) []map[string]any {
+func (h *testHarness) runTurn(serve func()) []busEvent {
 	h.t.Helper()
 	h.srv.on("turn/start", func(id, _ json.RawMessage) {
 		h.srv.reply(id, map[string]any{"turn": map[string]any{"id": "t-1", "status": "inProgress"}})
 		h.notifyRaw("turn/started", `{"threadId":"thr-1","turn":{"id":"t-1","status":"inProgress"}}`)
 		serve()
 	})
-	h.sendInbound(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "go"}})
-	h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" })
-	return h.outBuf.Lines()
+	h.sendUserText("u-1", "go")
+	h.waitBus(func(ev busEvent) bool {
+		_, ok := ev.Body.(bridgeproto.TurnResultBody)
+		return ok
+	})
+	return h.outBuf.Events(h.t)
 }
 
 const turnDone = `{"threadId":"thr-1","turn":{"id":"t-1","status":"completed"}}`
 
-func toolCalls(lines []map[string]any) (names []string, inputs []map[string]any) {
-	for _, m := range lines {
-		msg, _ := m["message"].(map[string]any)
-		content, _ := msg["content"].([]any)
-		for _, c := range content {
-			if b, _ := c.(map[string]any); m["type"] == "assistant" && b["type"] == "tool_use" {
-				in, _ := b["input"].(map[string]any)
-				names, inputs = append(names, b["name"].(string)), append(inputs, in)
+func toolCalls(events []busEvent) (names []string, inputs []map[string]any) {
+	idxByID := map[string]int{}
+	for _, ev := range events {
+		switch b := ev.Body.(type) {
+		case bridgeproto.ToolCallBody:
+			var in map[string]any
+			if len(b.RawInput) > 0 {
+				_ = json.Unmarshal(b.RawInput, &in)
+			}
+			idxByID[b.ToolCallID] = len(names)
+			names = append(names, b.Name)
+			inputs = append(inputs, in)
+		case bridgeproto.ToolUpdateBody:
+			if i, ok := idxByID[b.ToolCallID]; ok && len(b.RawInput) > 0 {
+				var in map[string]any
+				if json.Unmarshal(b.RawInput, &in) == nil {
+					inputs[i] = in
+				}
 			}
 		}
 	}
 	return names, inputs
 }
 
-func texts(lines []map[string]any) []string {
+func texts(events []busEvent) []string {
 	var out []string
-	for _, m := range lines {
-		msg, _ := m["message"].(map[string]any)
-		content, _ := msg["content"].([]any)
-		for _, c := range content {
-			if b, _ := c.(map[string]any); m["type"] == "assistant" && b["type"] == "text" {
-				out = append(out, b["text"].(string))
-			}
+	for _, ev := range events {
+		if b, ok := ev.Body.(bridgeproto.ContentBlockStopBody); ok && b.BlockKind == "text" {
+			out = append(out, b.Text)
 		}
 	}
 	return out
@@ -69,7 +78,7 @@ func texts(lines []map[string]any) []string {
 
 func TestOtherThreadStaysOut(t *testing.T) {
 	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})
-	lines := h.runTurn(func() {
+	events := h.runTurn(func() {
 		h.notifyRaw("item/completed", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"subAgentActivity","id":"call-1","kind":"started","agentThreadId":"child","agentPath":"/root/count_files","model":"gpt-6.1-terra"}}`)
 		h.notifyRaw("turn/started", `{"threadId":"child","turn":{"id":"t-child"}}`)
 		h.notifyRaw("item/completed", `{"threadId":"child","turnId":"t-child","item":{"type":"commandExecution","id":"c-child","command":"/usr/bin/zsh -lc 'ls -la'","status":"completed","exitCode":0}}`)
@@ -79,10 +88,10 @@ func TestOtherThreadStaysOut(t *testing.T) {
 		h.notifyRaw("item/completed", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"agentMessage","id":"m-1","text":"有 4 个文件"}}`)
 		h.notifyRaw("turn/completed", turnDone)
 	})
-	if names, in := toolCalls(lines); !slices.Equal(names, []string{"spawn_agent", "send_message"}) || in[0]["task_name"] != "count_files" {
+	if names, in := toolCalls(events); !slices.Equal(names, []string{"spawn_agent", "send_message"}) || in[0]["task_name"] != "count_files" {
 		t.Errorf("工具步骤 = %v %v，应只有派出子代理、给它发消息两步", names, in)
 	}
-	if got := texts(lines); !slices.Equal(got, []string{"有 4 个文件"}) {
+	if got := texts(events); !slices.Equal(got, []string{"有 4 个文件"}) {
 		t.Errorf("回复 = %q", got)
 	}
 }
@@ -100,11 +109,17 @@ func TestSteerRunsOnce(t *testing.T) {
 		h.notifyRaw("item/started", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"userMessage","id":"um-2","clientId":null,"content":[{"type":"text","text":"再加一步","text_elements":[]}]}}`)
 		h.notifyRaw("turn/completed", turnDone)
 	})
-	h.sendInbound(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "go"}})
+	h.sendUserText("u-1", "go")
 	<-started
-	h.sendInbound(map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "再加一步"}})
-	h.waitEvent(func(m map[string]any) bool { return m["type"] == "command_lifecycle" && m["command_uuid"] == "u-2" })
-	h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" })
+	h.sendUserText("u-2", "再加一步")
+	h.waitBus(func(ev busEvent) bool {
+		lc, ok := ev.Body.(bridgeproto.CommandLifecycleBody)
+		return ok && lc.CommandUUID == "u-2"
+	})
+	h.waitBus(func(ev busEvent) bool {
+		_, ok := ev.Body.(bridgeproto.TurnResultBody)
+		return ok
+	})
 	h.b.RunOnLoop(func() {
 		if h.b.activeTurn != nil {
 			t.Error("追加的消息又另开了一轮")
@@ -116,14 +131,16 @@ func TestSteerRunsOnce(t *testing.T) {
 }
 
 // boundTurns 按先后列出开始处理的用户消息（started <uuid>）与它们归入的轮次（<uuid>=<轮次>）。
-func boundTurns(lines []map[string]any) []string {
+func boundTurns(events []busEvent) []string {
 	var out []string
-	for _, m := range lines {
-		switch {
-		case m["type"] == "command_lifecycle" && m["state"] == "started":
-			out = append(out, fmt.Sprint("started ", m["command_uuid"]))
-		case m["subtype"] == "turn_bound":
-			out = append(out, fmt.Sprintf("%v=%v", m["command_uuid"], m["turn_id"]))
+	for _, ev := range events {
+		switch b := ev.Body.(type) {
+		case bridgeproto.CommandLifecycleBody:
+			if b.State == bridgeproto.LifecycleStarted {
+				out = append(out, "started "+b.CommandUUID)
+			}
+		case bridgeproto.TurnBoundBody:
+			out = append(out, fmt.Sprintf("%s=%s", b.CommandUUID, b.TurnID))
 		}
 	}
 	return out
@@ -140,16 +157,19 @@ func TestReviewEndsWithItsOwnTurn(t *testing.T) {
 		h.notifyRaw("item/completed", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"agentMessage","id":"m-1","text":"没有问题"}}`)
 		h.notifyRaw("turn/completed", turnDone)
 	})
-	h.sendInbound(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "/review"}})
-	h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" && m["subtype"] == "success" })
-	lines := h.outBuf.Lines()
-	if names, _ := toolCalls(lines); !slices.Equal(names, []string{"review_mode"}) {
+	h.sendUserText("u-1", "/review")
+	h.waitBus(func(ev busEvent) bool {
+		res, ok := ev.Body.(bridgeproto.TurnResultBody)
+		return ok && res.Outcome == bridgeproto.OutcomeCompleted
+	})
+	events := h.outBuf.Events(t)
+	if names, _ := toolCalls(events); !slices.Equal(names, []string{"review_mode"}) {
 		t.Errorf("工具步骤 = %v", names)
 	}
-	if got := texts(lines); !slices.Equal(got, []string{"没有问题"}) {
+	if got := texts(events); !slices.Equal(got, []string{"没有问题"}) {
 		t.Errorf("回复 = %q，审查结论应只出现一次", got)
 	}
-	if got := boundTurns(lines); !slices.Equal(got, []string{"started u-1", "u-1=t-inner", "u-1=t-1"}) {
+	if got := boundTurns(events); !slices.Equal(got, []string{"started u-1", "u-1=t-inner", "u-1=t-1"}) {
 		t.Errorf("轮次标识 = %v，应以应答里的为准", got)
 	}
 }
@@ -159,14 +179,14 @@ func TestStepsFromRealShapes(t *testing.T) {
 	change := `{"threadId":"thr-1","turnId":"t-1","item":{"type":"fileChange","id":"fc","status":%s,"changes":[` +
 		`{"path":"/repo/a.go","kind":{"type":"update","move_path":null},"diff":"@@ -1,2 +1,2 @@\n-old\n+new\n ctx\n"},` +
 		`{"path":"/repo/n.txt","kind":{"type":"add"},"diff":"hi\n"}]}}`
-	lines := h.runTurn(func() {
+	events := h.runTurn(func() {
 		h.notifyRaw("item/started", strings.Replace(change, "%s", `"inProgress"`, 1))
 		h.notifyRaw("item/completed", strings.Replace(change, "%s", `"completed"`, 1))
 		h.notifyRaw("item/started", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"webSearch","id":"ws","query":"","action":null,"results":null}}`)
 		h.notifyRaw("item/completed", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"webSearch","id":"ws","query":"Go 1.27","action":{"type":"search","query":"Go 1.27","queries":null},"results":[{"type":"text_result","title":"Go 1.27","url":"https://go.dev","snippet":"发布"}]}}`)
 		h.notifyRaw("turn/completed", turnDone)
 	})
-	names, in := toolCalls(lines)
+	names, in := toolCalls(events)
 	if !slices.Equal(names, []string{"file_change", "file_add", "web_search"}) {
 		t.Fatalf("工具步骤 = %v", names)
 	}
@@ -174,8 +194,8 @@ func TestStepsFromRealShapes(t *testing.T) {
 		t.Errorf("参数 = %v", in)
 	}
 	results := 0
-	for _, m := range lines {
-		if m["type"] == "user" {
+	for _, ev := range events {
+		if _, ok := ev.Body.(bridgeproto.ToolResultBody); ok {
 			results++
 		}
 	}
@@ -186,7 +206,7 @@ func TestStepsFromRealShapes(t *testing.T) {
 
 func TestNotices(t *testing.T) {
 	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})
-	lines := h.runTurn(func() {
+	events := h.runTurn(func() {
 		h.notifyRaw("warning", `{"threadId":"thr-1","message":"额度快用完了"}`)
 		h.notifyRaw("warning", `{"threadId":"thr-1","message":"额度快用完了"}`)
 		h.notifyRaw("warning", `{"threadId":"child","message":"别的线程"}`)
@@ -200,14 +220,18 @@ func TestNotices(t *testing.T) {
 	})
 	var got []string
 	var retry, fallback bool
-	for _, m := range lines {
-		switch m["subtype"] {
+	for _, ev := range events {
+		nb, ok := ev.Body.(bridgeproto.NoticeBody)
+		if !ok {
+			continue
+		}
+		switch nb.Subtype {
 		case "notice":
-			got = append(got, m["content"].(string))
+			got = append(got, nb.Message)
 		case "api_retry":
-			retry = m["attempt"] == 2.0
+			retry = nb.Attempt == 2
 		case "model_fallback":
-			fallback = m["fallback_model"] == "b"
+			fallback = nb.FallbackModel == "b"
 		}
 	}
 	if want := []string{"额度快用完了", "配置有误\n第 3 行", "MCP docs: 连不上", "hook 叫停"}; !slices.Equal(got, want) {
@@ -225,26 +249,22 @@ func TestResolvedRequestClosesPrompt(t *testing.T) {
 		h.srv.send(map[string]any{"id": 7, "method": "item/commandExecution/requestApproval", "params": json.RawMessage(
 			`{"threadId":"thr-1","turnId":"t-1","itemId":"cmd","command":"/usr/bin/zsh -lc 'rm a.txt'","cwd":"/repo"}`)})
 	})
-	h.sendInbound(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "go"}})
-	ask := h.waitEvent(func(m map[string]any) bool { return m["type"] == "control_request" })
-	req, _ := ask["request"].(map[string]any)
-	if in, _ := req["input"].(map[string]any); in["command"] != "rm a.txt" {
+	h.sendUserText("u-1", "go")
+	askEv := h.waitBus(func(ev busEvent) bool {
+		_, ok := ev.Body.(bridgeproto.PermissionRequestBody)
+		return ok
+	})
+	ask := askEv.Body.(bridgeproto.PermissionRequestBody)
+	var in map[string]any
+	_ = json.Unmarshal(ask.Input, &in)
+	if in["command"] != "rm a.txt" {
 		t.Errorf("确认里的命令 = %v，应去掉外壳", in["command"])
 	}
 	h.notifyRaw("serverRequest/resolved", `{"threadId":"child","requestId":7}`)
-	h.waitEvent(func(m map[string]any) bool {
-		return m["type"] == "control_cancel_request" && m["request_id"] == ask["request_id"]
+	h.waitBus(func(ev busEvent) bool {
+		c, ok := ev.Body.(bridgeproto.PromptCancelBody)
+		return ok && c.RequestID == ask.RequestID
 	})
-}
-
-func (h *testHarness) controlReply(reqID string, request map[string]any) map[string]any {
-	h.t.Helper()
-	h.sendInbound(map[string]any{"type": "control_request", "request_id": reqID, "request": request})
-	ev := h.waitEvent(func(m map[string]any) bool {
-		r, _ := m["response"].(map[string]any)
-		return m["type"] == "control_response" && r["request_id"] == reqID
-	})
-	return ev["response"].(map[string]any)
 }
 
 func TestControlErrorsAreReported(t *testing.T) {
@@ -258,14 +278,17 @@ func TestControlErrorsAreReported(t *testing.T) {
 		h.notifyRaw("item/completed", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"agentMessage","id":"m-1","text":"在做"}}`)
 	})
 	h.srv.on("thread/name/set", func(id, _ json.RawMessage) { h.srv.reply(id, map[string]any{}) })
-	h.sendInbound(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "go"}})
-	h.waitEvent(func(m map[string]any) bool { return m["type"] == "assistant" })
+	h.sendUserText("u-1", "go")
+	h.waitBus(func(ev busEvent) bool {
+		b, ok := ev.Body.(bridgeproto.ContentBlockStopBody)
+		return ok && b.BlockKind == "text"
+	})
 	h.srv.on("thread/name/set", fail)
-	if r := h.controlReply("r-1", map[string]any{"subtype": "interrupt"}); r["subtype"] != "error" {
-		t.Errorf("停不下来应报错：%v", r)
+	if r := h.controlReq(bridgeproto.ControlRequestBody{RequestID: "r-1", Action: bridgeproto.ControlInterrupt}); r.OK {
+		t.Errorf("停不下来应报错：%+v", r)
 	}
-	if r := h.controlReply("r-2", map[string]any{"subtype": "rename_session", "title": "新名"}); r["subtype"] != "error" {
-		t.Errorf("改不了名应报错：%v", r)
+	if r := h.controlReq(bridgeproto.ControlRequestBody{RequestID: "r-2", Action: bridgeproto.ControlRenameSession, Title: "新名"}); r.OK {
+		t.Errorf("改不了名应报错：%+v", r)
 	}
 	h.b.RunOnLoop(func() {
 		if h.b.title != "原名" {
@@ -274,21 +297,31 @@ func TestControlErrorsAreReported(t *testing.T) {
 	})
 	h.notifyRaw("error", `{"threadId":"thr-1","turnId":"t-0","willRetry":false,"error":{"message":"旧的"}}`)
 	h.notifyRaw("turn/completed", turnDone)
-	if r := h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" }); r["subtype"] != "success" {
-		t.Errorf("这一轮应当正常结束：%v", r)
+	resEv := h.waitBus(func(ev busEvent) bool {
+		_, ok := ev.Body.(bridgeproto.TurnResultBody)
+		return ok
+	})
+	if res := resEv.Body.(bridgeproto.TurnResultBody); res.Outcome != bridgeproto.OutcomeCompleted {
+		t.Errorf("这一轮应当正常结束：%+v", res)
 	}
 }
 
 func TestBadImageStopsTheTurn(t *testing.T) {
 	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})
 	h.srv.on("turn/start", func(_, _ json.RawMessage) { t.Error("图片坏了，不该发出去") })
-	h.sendInbound(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": []any{
-		map[string]any{"type": "text", "text": "看图"},
-		map[string]any{"type": "image", "source": map[string]any{"type": "base64", "media_type": "image/png", "data": "!!"}},
-	}}})
-	r := h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" })
-	if text, _ := r["result"].(string); r["is_error"] != true || !strings.Contains(text, "图片") {
-		t.Errorf("应说明图片没发出去：%v", r)
+	h.sendBus(bridgeproto.UserPromptBody{
+		CommandUUID: "u-1",
+		Blocks: []bridgeproto.ContentBlock{
+			{Type: "text", Text: "看图"},
+			{Type: "image", MediaType: "image/png", Data: "!!"},
+		},
+	})
+	resEv := h.waitBus(func(ev busEvent) bool {
+		_, ok := ev.Body.(bridgeproto.TurnResultBody)
+		return ok
+	})
+	if res := resEv.Body.(bridgeproto.TurnResultBody); !res.IsError || !strings.Contains(res.ErrorMessage, "图片") {
+		t.Errorf("应说明图片没发出去：%+v", res)
 	}
 }
 
@@ -318,8 +351,12 @@ func TestLoadModelsReadsEveryPage(t *testing.T) {
 	h.b.RunOnLoop(func() { h.b.defaultModel = "" })
 	h.b.loadModels()
 	h.b.RunOnLoop(func() {
-		if s := string(h.b.models); !strings.Contains(s, `"a"`) || !strings.Contains(s, `"b"`) || h.b.defaultModel != "b" {
-			t.Errorf("模型 = %s，默认 %q", s, h.b.defaultModel)
+		var vals []string
+		for _, m := range h.b.models {
+			vals = append(vals, m.Value)
+		}
+		if !slices.Contains(vals, "a") || !slices.Contains(vals, "b") || h.b.defaultModel != "b" {
+			t.Errorf("模型 = %v，默认 %q", vals, h.b.defaultModel)
 		}
 	})
 }
@@ -336,9 +373,13 @@ func TestSubagentEndsAfterMainTurn(t *testing.T) {
 	h.notifyRaw("item/completed", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"subAgentActivity","id":"done-a","kind":"completed","agentThreadId":"a","agentPath":"/root/a"}}`)
 	h.notifyRaw("turn/completed", `{"threadId":"b","turn":{"id":"t-b","status":"failed","error":{"message":"额度用完"}}}`)
 	for id, want := range map[string]string{"a": "completed", "b": "failed"} {
-		ev := h.waitEvent(func(m map[string]any) bool { return m["subtype"] == "task_notification" && m["task_id"] == id })
-		if ev["status"] != want {
-			t.Errorf("子代理 %s 的结局 = %v，应为 %s", id, ev["status"], want)
+		targetID := id
+		ev := h.waitBus(func(ev busEvent) bool {
+			tc, ok := ev.Body.(bridgeproto.TaskCompletedBody)
+			return ok && tc.TaskID == targetID
+		})
+		if tc := ev.Body.(bridgeproto.TaskCompletedBody); tc.Status != want {
+			t.Errorf("子代理 %s 的结局 = %q，应为 %s", id, tc.Status, want)
 		}
 	}
 }
@@ -363,30 +404,30 @@ func TestFailedInterruptKeepsSteersOnce(t *testing.T) {
 		h.srv.reply(id, map[string]any{"turn": map[string]any{"id": "t-1", "status": "inProgress"}})
 		h.notifyRaw("item/started", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"userMessage","id":"um-1"}}`)
 	})
-	user := func(uuid, text string) {
-		h.sendInbound(map[string]any{"type": "user", "uuid": uuid, "message": map[string]any{"content": text}})
-	}
-	user("u-1", "开始")
+	h.sendUserText("u-1", "开始")
 	<-starts
-	user("u-2", "追加")
+	h.sendUserText("u-2", "追加")
 	if got := <-steered; got != "追加" {
 		t.Fatalf("追加的是 %q", got)
 	}
-	h.sendInbound(map[string]any{"type": "control_request", "request_id": "int", "request": map[string]any{"subtype": "interrupt"}})
-	h.waitEvent(func(m map[string]any) bool {
-		return m["type"] == "command_lifecycle" && m["command_uuid"] == "u-2" && m["state"] == "started"
+	h.sendControl(bridgeproto.ControlRequestBody{RequestID: "int", Action: bridgeproto.ControlInterrupt})
+	h.waitBus(func(ev busEvent) bool {
+		lc, ok := ev.Body.(bridgeproto.CommandLifecycleBody)
+		return ok && lc.CommandUUID == "u-2" && lc.State == bridgeproto.LifecycleStarted
 	})
-	h.waitEvent(func(m map[string]any) bool {
-		r, _ := m["response"].(map[string]any)
-		return m["type"] == "control_response" && r["request_id"] == "int" && r["subtype"] == "error"
-	})
-	user("u-3", "再追加")
+	if r := h.waitControlResp("int"); r.OK {
+		t.Fatalf("interrupt 应返回失败：%+v", r)
+	}
+	h.sendUserText("u-3", "再追加")
 	if got := <-steered; got != "再追加" {
 		t.Fatalf("停止失败后追加的是 %q", got)
 	}
 	h.notifyRaw("item/started", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"userMessage","id":"um-3"}}`)
 	h.notifyRaw("turn/completed", turnDone)
-	h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" })
+	h.waitBus(func(ev busEvent) bool {
+		_, ok := ev.Body.(bridgeproto.TurnResultBody)
+		return ok
+	})
 	h.b.RunOnLoop(func() {
 		if h.b.activeTurn != nil || h.b.queue.Len() != 0 {
 			t.Error("已经收下的追加消息又排了一遍")
@@ -401,12 +442,13 @@ func TestSubagentApprovalNamesTheSubagent(t *testing.T) {
 		id := 900 + i
 		h.srv.send(map[string]any{"id": id, "method": "item/commandExecution/requestApproval",
 			"params": map[string]any{"threadId": tc.thread, "turnId": "t", "itemId": "c", "command": "rm -rf x"}})
-		ev := h.waitEvent(func(m map[string]any) bool {
-			r, _ := m["request"].(map[string]any)
-			return m["type"] == "control_request" && r["subtype"] == "can_use_tool" && m["request_id"] != nil && (r["agent_id"] != nil) == (tc.want != "")
+		wantAgent := tc.want
+		ev := h.waitBus(func(ev busEvent) bool {
+			req, ok := ev.Body.(bridgeproto.PermissionRequestBody)
+			return ok && (req.AgentID != "") == (wantAgent != "")
 		})
-		if got, _ := ev["request"].(map[string]any)["agent_id"].(string); got != tc.want {
-			t.Errorf("线程 %s 的确认标成了子代理 %q", tc.thread, got)
+		if req := ev.Body.(bridgeproto.PermissionRequestBody); req.AgentID != tc.want {
+			t.Errorf("线程 %s 的确认标成了子代理 %q", tc.thread, req.AgentID)
 		}
 	}
 }
@@ -418,26 +460,29 @@ func TestCommandFinishedAfterTurnStillReports(t *testing.T) {
 		h.notifyRaw("turn/completed", turnDone)
 	})
 	h.notifyRaw("item/completed", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"commandExecution","id":"bg","command":"make","status":"completed","exitCode":0,"aggregatedOutput":"做完了"}}`)
-	h.waitEvent(func(m map[string]any) bool {
-		b, _ := json.Marshal(m)
-		return m["type"] == "user" && strings.Contains(string(b), "做完了") && strings.Contains(string(b), `"bg"`)
+	h.waitBus(func(ev busEvent) bool {
+		tr, ok := ev.Body.(bridgeproto.ToolResultBody)
+		return ok && tr.ToolCallID == "bg" && strings.Contains(tr.Text, "做完了")
 	})
 }
 
 func TestLateRetryCannotChangeCurrentTurn(t *testing.T) {
 	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})
-	lines := h.runTurn(func() {
+	events := h.runTurn(func() {
 		h.notifyRaw("error", `{"threadId":"thr-1","turnId":"old","willRetry":true,"error":{"message":"Reconnecting... 2/5"}}`)
 		h.notifyRaw("turn/completed", turnDone)
 	})
-	if slices.ContainsFunc(lines, func(m map[string]any) bool { return m["subtype"] == "api_retry" }) {
+	if slices.ContainsFunc(events, func(ev busEvent) bool {
+		nb, ok := ev.Body.(bridgeproto.NoticeBody)
+		return ok && nb.Subtype == "api_retry"
+	}) {
 		t.Error("上一轮重试通知影响了当前轮")
 	}
 }
 
 func TestLateItemsCannotSplitCurrentTurn(t *testing.T) {
 	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})
-	lines := h.runTurn(func() {
+	events := h.runTurn(func() {
 		h.notifyRaw("item/agentMessage/delta", `{"threadId":"thr-1","turnId":"t-1","itemId":"a","delta":"本轮"}`)
 		h.notifyRaw("item/started", `{"threadId":"thr-1","turnId":"old","item":{"type":"commandExecution","id":"bg","command":"make","status":"inProgress"}}`)
 		h.notifyRaw("item/completed", `{"threadId":"thr-1","turnId":"old","item":{"type":"commandExecution","id":"bg","command":"make","status":"completed","exitCode":0,"aggregatedOutput":"旧命令结束"}}`)
@@ -448,15 +493,15 @@ func TestLateItemsCannotSplitCurrentTurn(t *testing.T) {
 		h.notifyRaw("item/completed", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"agentMessage","id":"a","text":"本轮回答"}}`)
 		h.notifyRaw("turn/completed", turnDone)
 	})
-	if got := texts(lines); !slices.Equal(got, []string{"本轮回答"}) {
+	if got := texts(events); !slices.Equal(got, []string{"本轮回答"}) {
 		t.Errorf("迟到的条目污染或切断了新回答 %q", got)
 	}
-	if names, _ := toolCalls(lines); len(names) != 0 {
+	if names, _ := toolCalls(events); len(names) != 0 {
 		t.Error("迟到的工具调用在新轮次里重新开始", names)
 	}
-	if !slices.ContainsFunc(lines, func(m map[string]any) bool {
-		b, _ := json.Marshal(m)
-		return m["type"] == "user" && strings.Contains(string(b), "旧命令结束")
+	if !slices.ContainsFunc(events, func(ev busEvent) bool {
+		tr, ok := ev.Body.(bridgeproto.ToolResultBody)
+		return ok && strings.Contains(tr.Text, "旧命令结束")
 	}) {
 		t.Error("缺少旧轮的后台命令结果")
 	}
@@ -465,6 +510,7 @@ func TestLateItemsCannotSplitCurrentTurn(t *testing.T) {
 func TestLateUserItemDoesNotConsumeSteer(t *testing.T) {
 	turn := &turnState{sid: "s", prevTurnID: "old", seenInitialUserMsg: true, pendingSteers: []*queuedSteer{{sent: true}}}
 	b := &bridge{Runtime: bridgekit.NewRuntime(t.Context(), io.Discard), activeTurn: turn}
+	b.initBus(io.Discard)
 	b.SetSessionID("s")
 	turn.stream = b.newTurnStream()
 	b.curStream = turn.stream
@@ -490,26 +536,31 @@ func TestGetTaskOutputStreamsTailUTF8AndFinishStepFallback(t *testing.T) {
 		h.notifyRaw("item/started", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"commandExecution","id":"cmd-1","command":"go test ./...","status":"inProgress"}}`)
 		started <- struct{}{}
 	})
-	h.sendInbound(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "run tests"}})
+	h.sendUserText("u-1", "run tests")
 	<-started
-	h.waitEvent(func(m map[string]any) bool {
-		if m["type"] != "assistant" {
-			return false
-		}
-		b, _ := json.Marshal(m)
-		return strings.Contains(string(b), `"cmd-1"`)
+	h.waitBus(func(ev busEvent) bool {
+		tc, ok := ev.Body.(bridgeproto.ToolCallBody)
+		return ok && tc.ToolCallID == "cmd-1"
 	})
 
-	parseReply := func(reqID, taskID string) tasks.Output {
+	getTaskOut := func(reqID, taskID string) (bridgeproto.TaskOutputResult, string) {
 		t.Helper()
-		resp := h.controlReply(reqID, map[string]any{"subtype": "get_task_output", "task_id": taskID})
-		b, _ := json.Marshal(resp)
-		return tasks.ParseOutput(b)
+		resp := h.controlReq(bridgeproto.ControlRequestBody{
+			RequestID: reqID,
+			Action:    bridgeproto.ControlGetTaskOutput,
+			TaskID:    taskID,
+		})
+		if !resp.OK {
+			return bridgeproto.TaskOutputResult{}, resp.Error
+		}
+		var out bridgeproto.TaskOutputResult
+		h.decodeControlResult(resp, &out)
+		return out, ""
 	}
 
 	// 未知 task_id 返回错误
-	if got := parseReply("r-miss", "no-such-cmd"); got.Error == "" {
-		t.Fatalf("未知 task_id 应报错，实际：%+v", got)
+	if _, errMsg := getTaskOut("r-miss", "no-such-cmd"); errMsg == "" {
+		t.Fatal("未知 task_id 应报错")
 	}
 
 	waitBytes := func(want int64) {
@@ -534,9 +585,9 @@ func TestGetTaskOutputStreamsTailUTF8AndFinishStepFallback(t *testing.T) {
 	h.notifyRaw("item/commandExecution/outputDelta", `{"threadId":"thr-1","turnId":"t-1","itemId":"cmd-1","delta":"第一行\n"}`)
 	h.notifyRaw("item/commandExecution/outputDelta", `{"threadId":"thr-1","turnId":"t-1","itemId":"cmd-1","delta":"第二行\n"}`)
 	waitBytes(int64(len("第一行\n第二行\n")))
-	got := parseReply("r-1", "cmd-1")
-	if got.Error != "" || got.Text != "第一行\n第二行\n" || got.TotalBytes != int64(len("第一行\n第二行\n")) || got.Truncated {
-		t.Fatalf("未截断读取异常：%+v", got)
+	got, errMsg := getTaskOut("r-1", "cmd-1")
+	if errMsg != "" || got.Output != "第一行\n第二行\n" || got.TotalBytes != int64(len("第一行\n第二行\n")) || got.Truncated {
+		t.Fatalf("未截断读取异常：%+v err=%q", got, errMsg)
 	}
 
 	// 超过 8 KiB 且边界落在多字节 UTF-8 字符中间
@@ -546,45 +597,45 @@ func TestGetTaskOutputStreamsTailUTF8AndFinishStepFallback(t *testing.T) {
 	h.notifyRaw("item/commandExecution/outputDelta", string(deltaJSON))
 	wantTotal := int64(len(prefix) + len(chunk))
 	waitBytes(wantTotal)
-	got = parseReply("r-2", "cmd-1")
-	if got.Error != "" || !got.Truncated || got.TotalBytes != wantTotal {
-		t.Fatalf("截断元信息不对：%+v，wantTotal=%d", got, wantTotal)
+	got, errMsg = getTaskOut("r-2", "cmd-1")
+	if errMsg != "" || !got.Truncated || got.TotalBytes != wantTotal {
+		t.Fatalf("截断元信息不对：%+v err=%q wantTotal=%d", got, errMsg, wantTotal)
 	}
-	if len(got.Text) > maxTaskOutputBytes || len(got.Text) < maxTaskOutputBytes-utf8.UTFMax {
-		t.Fatalf("尾窗口长度异常：%d", len(got.Text))
+	if len(got.Output) > maxTaskOutputBytes || len(got.Output) < maxTaskOutputBytes-utf8.UTFMax {
+		t.Fatalf("尾窗口长度异常：%d", len(got.Output))
 	}
-	if !utf8.ValidString(got.Text) || !strings.HasSuffix(prefix+chunk, got.Text) {
+	if !utf8.ValidString(got.Output) || !strings.HasSuffix(prefix+chunk, got.Output) {
 		t.Fatalf("尾窗口未对齐 UTF-8 边界或非真实尾部")
 	}
 
 	// 结束时不带 aggregatedOutput，finishStep 照旧用 outputBuf 兜底
 	h.notifyRaw("item/completed", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"commandExecution","id":"cmd-1","command":"go test ./...","status":"completed","exitCode":0}}`)
-	ev := h.waitEvent(func(m map[string]any) bool {
-		if m["type"] != "user" {
-			return false
-		}
-		b, _ := json.Marshal(m)
-		return strings.Contains(string(b), `"cmd-1"`)
+	ev := h.waitBus(func(ev busEvent) bool {
+		tr, ok := ev.Body.(bridgeproto.ToolResultBody)
+		return ok && tr.ToolCallID == "cmd-1"
 	})
-	b, _ := json.Marshal(ev)
-	if !strings.Contains(string(b), "第一行") || !strings.Contains(string(b), strings.Repeat("中", 100)) {
+	tr := ev.Body.(bridgeproto.ToolResultBody)
+	if !strings.Contains(tr.Text, "第一行") || !strings.Contains(tr.Text, strings.Repeat("中", 100)) {
 		t.Fatalf("finishStep 未用完整 outputBuf 兜底")
 	}
 
 	// 轮次结束前仍可读到最终尾输出，轮次结束后返回错误
-	if got := parseReply("r-3", "cmd-1"); got.Error != "" || !got.Truncated || got.TotalBytes != wantTotal {
-		t.Fatalf("步骤刚结束时最后一次读取异常：%+v", got)
+	if got, errMsg = getTaskOut("r-3", "cmd-1"); errMsg != "" || !got.Truncated || got.TotalBytes != wantTotal {
+		t.Fatalf("步骤刚结束时最后一次读取异常：%+v err=%q", got, errMsg)
 	}
 	h.notifyRaw("turn/completed", turnDone)
-	h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" })
-	if got := parseReply("r-4", "cmd-1"); got.Error == "" {
-		t.Fatalf("轮次结束后应报错，实际：%+v", got)
+	h.waitBus(func(ev busEvent) bool {
+		_, ok := ev.Body.(bridgeproto.TurnResultBody)
+		return ok
+	})
+	if _, errMsg = getTaskOut("r-4", "cmd-1"); errMsg == "" {
+		t.Fatal("轮次结束后应报错")
 	}
 }
 
 func TestCommandExitCodeEmitsStructuredResult(t *testing.T) {
 	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})
-	lines := h.runTurn(func() {
+	events := h.runTurn(func() {
 		// 1. 有输出且含误导性退出码文本
 		h.notifyRaw("item/started", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"commandExecution","id":"cmd-out","command":"false","status":"inProgress"}}`)
 		h.notifyRaw("item/completed", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"commandExecution","id":"cmd-out","command":"false","status":"failed","exitCode":3,"aggregatedOutput":"boom\nexit code 9\n"}}`)
@@ -599,25 +650,8 @@ func TestCommandExitCodeEmitsStructuredResult(t *testing.T) {
 	})
 
 	r := transcript.New("")
-	for _, m := range lines {
-		b, err := json.Marshal(m)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var ev struct {
-			Type          string                    `json:"type"`
-			Message       *transcript.Message       `json:"message"`
-			ToolUseResult *transcript.ToolUseResult `json:"tool_use_result"`
-		}
-		if err := json.Unmarshal(b, &ev); err != nil || ev.Message == nil {
-			continue
-		}
-		switch ev.Type {
-		case "assistant":
-			r.ApplyAssistant(*ev.Message, false)
-		case "user":
-			r.ApplyUser(*ev.Message, false, transcript.UserOptions{Result: ev.ToolUseResult})
-		}
+	for _, ev := range events {
+		r.ApplyBusFrame(ev.Frame, ev.Body, ev.Frame.TimestampMs)
 	}
 
 	gotSteps := map[string]*transcript.Step{}

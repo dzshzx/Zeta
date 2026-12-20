@@ -250,7 +250,7 @@ object Schedules {
 
     /** 编辑保存：规则以外的运行记录照旧；换了“开新对话”的方式或切换工具就不再接着原来那个会话。 */
     fun applyDraft(task: ScheduledTask, draft: TaskDraft): ScheduledTask {
-        val nextHarness = Harnesses.normalize(draft.harness)
+        val nextHarness = Harnesses.resolveOrDefault(draft.harness)
         val resetSession = draft.newSession != task.newSession || nextHarness != task.harness
         return task.copy(
             name = draft.name.trim(),
@@ -618,10 +618,22 @@ object Schedules {
         val prompt = o.str("prompt")?.takeIf { it.isNotBlank() } ?: return null
         val rule = decodeRule(o.obj("rule")) ?: return null
         val backend = o.hostBackend() ?: return null
-        val harness = Harnesses.normalize(o.str("harness"))
+        val archived = o.bool("archived") == true
+        val rawHarness = o.str("harness")?.trim().orEmpty()
+        val parsedHarness = Harnesses.parseOrNull(rawHarness)
+        val harness =
+            when {
+                parsedHarness != null -> parsedHarness
+                archived && rawHarness.isNotEmpty() -> rawHarness
+                else -> return null
+            }
         val rawMode = o.str("permissionMode")?.takeIf { it.isNotBlank() } ?: DEFAULT_MODE
         val (permissionMode, allowAll) =
-            Harnesses.normalizePermission(harness, rawMode, o.bool("allowAll") == true)
+            if (parsedHarness == null) {
+                rawMode to false
+            } else {
+                Harnesses.normalizePermission(harness, rawMode, o.bool("allowAll") == true)
+            }
         return ScheduledTask(
             id = id,
             name =
@@ -629,7 +641,7 @@ object Schedules {
                     ?: prompt.lineSequence().first().clipChars(MAX_NAME),
             prompt = prompt,
             rule = rule,
-            enabled = o.bool("enabled") ?: true,
+            enabled = if (archived) false else (o.bool("enabled") ?: true),
             cwd = o.str("cwd")?.takeIf { it.isNotBlank() },
             model = o.str("model")?.takeIf { it.isNotBlank() },
             permissionMode = permissionMode,
@@ -639,7 +651,7 @@ object Schedules {
             onlyOnChange = o.bool("onlyOnChange") == true,
             backend = backend,
             harness = harness,
-            archived = o.bool("archived") == true,
+            archived = archived,
             created = o.long("created") ?: 0L,
             lastRun = decodeRun(o.obj("lastRun")),
             skips = (o.int("skips") ?: 0).coerceAtLeast(0),

@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -503,12 +504,16 @@ func (s *subagentObserver) resolveDescendant(toolUseID string) (resolvedDescenda
 	return s.resolveTreeOrSwarmDescendant(toolUseID)
 }
 
+var directSessionIDPattern = regexp.MustCompile(`^[0-9a-fA-F-]{8,64}$`)
+
+func isDirectSessionID(s string) bool { return directSessionIDPattern.MatchString(s) }
+
 func (s *subagentObserver) resolveNormalDescendant(toolUseID string) resolvedDescendant {
 	aid := s.ids.get(toolUseID)
 	if aid == "" && s.host.subagentID != nil {
 		aid = s.host.subagentID(toolUseID)
 	}
-	if aid == "" && fsutil.IsSessionID(toolUseID) {
+	if aid == "" && isDirectSessionID(toolUseID) {
 		aid = toolUseID
 	}
 	res := resolvedDescendant{agentID: aid, callID: toolUseID}
@@ -519,7 +524,7 @@ func (s *subagentObserver) resolveNormalDescendant(toolUseID string) resolvedDes
 }
 
 func (s *subagentObserver) resolveTreeOrSwarmDescendant(toolUseID string) (resolvedDescendant, error) {
-	if !fsutil.IsSessionID(toolUseID) {
+	if !isDirectSessionID(toolUseID) {
 		if node, ok := s.lookupTreeNode(toolUseID); ok {
 			return resolvedDescendant{
 				agentID:  toolUseID,

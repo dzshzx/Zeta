@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 )
 
 func TestConfigReadUsesSessionDir(t *testing.T) {
@@ -41,7 +42,7 @@ type openParams struct {
 }
 
 // initialize 打开会话，返回 method 收到的参数与 initialize 应答；Codex 报会话在用 threadModel。
-func (h *testHarness) initialize(method, threadModel string) (openParams, map[string]any) {
+func (h *testHarness) initialize(method, threadModel string) (openParams, bridgeproto.InitializeResult) {
 	h.t.Helper()
 	ch := make(chan openParams, 1)
 	h.srv.on(method, func(id, params json.RawMessage) {
@@ -50,13 +51,13 @@ func (h *testHarness) initialize(method, threadModel string) (openParams, map[st
 		ch <- p
 		h.srv.reply(id, map[string]any{"model": threadModel, "thread": map[string]any{"id": "thr-1"}})
 	})
-	h.sendInbound(map[string]any{"type": "control_request", "request_id": "init", "request": map[string]any{"subtype": "initialize"}})
-	resp := h.waitControlResp("init")
-	if resp["subtype"] != "success" {
-		h.t.Fatalf("initialize 失败：%v", resp)
-	}
-	body, _ := resp["response"].(map[string]any)
-	return <-ch, body
+	resp := h.controlReq(bridgeproto.ControlRequestBody{
+		RequestID: "init",
+		Action:    bridgeproto.ControlInitialize,
+	})
+	var res bridgeproto.InitializeResult
+	h.decodeControlResult(resp, &res)
+	return <-ch, res
 }
 
 type sentTurn struct {
@@ -77,16 +78,20 @@ func (h *testHarness) turns() func() sentTurn {
 	})
 	return func() sentTurn {
 		h.t.Helper()
-		h.sendInbound(map[string]any{"type": "user", "uuid": "u", "message": map[string]any{"content": "hi"}})
+		h.sendUserText("u", "hi")
 		return <-ch
 	}
 }
 
 func (h *testHarness) setMode(mode string) {
 	h.t.Helper()
-	h.sendInbound(map[string]any{"type": "control_request", "request_id": "mode-" + mode, "request": map[string]any{"subtype": "set_permission_mode", "mode": mode}})
-	if resp := h.waitControlResp("mode-" + mode); resp["subtype"] != "success" {
-		h.t.Fatalf("切到 %q 失败：%v", mode, resp)
+	resp := h.controlReq(bridgeproto.ControlRequestBody{
+		RequestID: "mode-" + mode,
+		Action:    bridgeproto.ControlSetPermissionMode,
+		Mode:      mode,
+	})
+	if !resp.OK {
+		h.t.Fatalf("切到 %q 失败：%+v", mode, resp)
 	}
 }
 
@@ -110,8 +115,8 @@ func TestPermissionsFollowConfig(t *testing.T) {
 			if open.ApprovalPolicy != tc.approval || open.ApprovalsReviewer != tc.reviewer || open.Sandbox != tc.sandbox {
 				t.Fatalf("thread/start 权限 = %+v", open)
 			}
-			if resp["current_permission_mode"] != "config" {
-				t.Fatalf("报给对话的权限模式 = %v", resp["current_permission_mode"])
+			if resp.Mode.Canonical != "config" {
+				t.Fatalf("报给对话的权限模式 = %+v", resp.Mode)
 			}
 			if got := turn(); got.ApprovalPolicy != tc.approval || got.ApprovalsReviewer != tc.reviewer || got.SandboxPolicy["type"] != tc.policy {
 				t.Fatalf("turn/start 权限 = %+v", got)
@@ -132,8 +137,8 @@ func TestPermissionPicksOverrideConfig(t *testing.T) {
 	turn := h.turns()
 	h.setMode(mode)
 	open, resp := h.initialize("thread/start", "gpt-5.4")
-	if open.ApprovalPolicy != "never" || open.ApprovalsReviewer != "auto_review" || open.Sandbox != "read-only" || resp["current_permission_mode"] != mode {
-		t.Fatalf("thread/start 权限 = %+v，应答 = %v", open, resp)
+	if open.ApprovalPolicy != "never" || open.ApprovalsReviewer != "auto_review" || open.Sandbox != "read-only" || resp.Mode.Canonical != mode {
+		t.Fatalf("thread/start 权限 = %+v，应答 = %+v", open, resp)
 	}
 	h.setMode("sandbox_mode=workspace-write")
 	if got := turn(); got.ApprovalPolicy != "on-request" || got.ApprovalsReviewer != "auto_review" || got.SandboxPolicy["type"] != "workspaceWrite" {
@@ -187,7 +192,7 @@ func TestReviewTurnTakesChosenPermissions(t *testing.T) {
 		h.srv.reply(id, map[string]any{})
 	})
 	h.setMode("approval_policy=on-request,sandbox_mode=read-only")
-	h.sendInbound(map[string]any{"type": "user", "uuid": "u-review", "message": map[string]any{"content": "/review"}})
+	h.sendUserText("u-review", "/review")
 	if got := <-updates; got.ApprovalPolicy != "on-request" || got.SandboxPolicy["type"] != "readOnly" {
 		t.Fatalf("审查前写的会话设置 = %+v", got)
 	}
@@ -213,12 +218,15 @@ func TestUnreadableConfigDoesNotLoosen(t *testing.T) {
 func TestSetModeRenamesOldAndRejectsUnknown(t *testing.T) {
 	h := newTestHarness(t, RunOptions{})
 	h.setMode("read-only")
-	h.sendInbound(map[string]any{"type": "control_request", "request_id": "bad", "request": map[string]any{"subtype": "set_permission_mode", "mode": "bogus"}})
-	if resp := h.waitControlResp("bad"); resp["subtype"] != "error" {
-		t.Fatalf("不认识的模式应报错：%v", resp)
+	if resp := h.controlReq(bridgeproto.ControlRequestBody{
+		RequestID: "bad",
+		Action:    bridgeproto.ControlSetPermissionMode,
+		Mode:      "bogus",
+	}); resp.OK {
+		t.Fatalf("不认识的模式应报错：%+v", resp)
 	}
-	if _, body := h.initialize("thread/start", "gpt-5.4"); body["current_permission_mode"] != "approval_policy=on-request,approvals_reviewer=auto_review" {
-		t.Fatalf("权限模式 = %v", body["current_permission_mode"])
+	if _, body := h.initialize("thread/start", "gpt-5.4"); body.Mode.Canonical != "approval_policy=on-request,approvals_reviewer=auto_review" {
+		t.Fatalf("权限模式 = %+v", body.Mode)
 	}
 }
 
@@ -231,22 +239,26 @@ func TestClearTakesNewThreadEffort(t *testing.T) {
 	}
 	h.srv.on("thread/resume", open("thr-old", "high"))
 	h.srv.on("thread/start", open("thr-new", "low"))
-	effort := func(reqID string) any {
+	effort := func(reqID string) string {
 		t.Helper()
-		h.sendInbound(map[string]any{"type": "control_request", "request_id": reqID, "request": map[string]any{"subtype": "get_settings"}})
-		body, _ := h.waitControlResp(reqID)["response"].(map[string]any)
-		applied, _ := body["applied"].(map[string]any)
-		return applied["effort"]
+		var res bridgeproto.SettingsResult
+		h.decodeControlResult(h.controlReq(bridgeproto.ControlRequestBody{
+			RequestID: reqID,
+			Action:    bridgeproto.ControlGetSettings,
+		}), &res)
+		return res.Effort
 	}
-	h.sendInbound(map[string]any{"type": "control_request", "request_id": "init", "request": map[string]any{"subtype": "initialize"}})
-	h.waitControlResp("init")
+	h.controlReq(bridgeproto.ControlRequestBody{RequestID: "init", Action: bridgeproto.ControlInitialize})
 	if got := effort("s1"); got != "high" {
-		t.Fatalf("续接后的思考强度 = %v", got)
+		t.Fatalf("续接后的思考强度 = %q", got)
 	}
-	h.sendInbound(map[string]any{"type": "user", "uuid": "u-clear", "message": map[string]any{"content": "/clear"}})
-	h.waitEvent(func(m map[string]any) bool { return m["type"] == "conversation_reset" })
+	h.sendUserText("u-clear", "/clear")
+	h.waitBus(func(ev busEvent) bool {
+		_, ok := ev.Body.(bridgeproto.ConversationResetBody)
+		return ok
+	})
 	if got := effort("s2"); got != "low" {
-		t.Fatalf("清空后的思考强度 = %v", got)
+		t.Fatalf("清空后的思考强度 = %q", got)
 	}
 }
 
@@ -290,7 +302,9 @@ func TestOnlyMCPToolCallsAutoAccepted(t *testing.T) {
 				return
 			}
 			h.srv.send(map[string]any{"id": "ask", "method": tc.method, "params": tc.params})
-			h.waitEvent(func(m map[string]any) bool { return m["type"] == "control_request" })
+			h.waitBus(func(ev busEvent) bool {
+				return ev.Frame.IsPromptRequest()
+			})
 		})
 	}
 }
@@ -312,11 +326,14 @@ func TestModelLeftToCodexUnlessSpecified(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newConfiguredHarness(t, RunOptions{Options: tc.opts}, config)
 			open, resp := h.initialize(tc.method, tc.threadModel)
-			if open.Model != tc.wantSent || resp["current_model"] != tc.wantReported {
-				t.Fatalf("发出的模型 = %q，报给对话的 = %v，应为 %q、%q", open.Model, resp["current_model"], tc.wantSent, tc.wantReported)
+			if open.Model != tc.wantSent || resp.CurrentModel != tc.wantReported {
+				t.Fatalf("发出的模型 = %q，报给对话的 = %q，应为 %q、%q", open.Model, resp.CurrentModel, tc.wantSent, tc.wantReported)
 			}
-			h.sendInbound(map[string]any{"type": "control_request", "request_id": "m", "request": map[string]any{"subtype": "set_model", "model": "default"}})
-			h.waitControlResp("m")
+			h.controlReq(bridgeproto.ControlRequestBody{
+				RequestID: "m",
+				Action:    bridgeproto.ControlSetModel,
+				Model:     "default",
+			})
 			var got string
 			h.b.RunOnLoop(func() { got = h.b.currentModel })
 			if got != "gpt-5.5" {
@@ -355,9 +372,11 @@ func TestDangerFullAccessAutoAcceptsMCPToolCallsOnly(t *testing.T) {
 
 		// MCP 表单与命令确认仍转发给用户
 		h.srv.send(map[string]any{"id": "ask-form", "method": "mcpServer/elicitation/request", "params": map[string]any{"serverName": "toy", "mode": "form"}})
-		ev := h.waitEvent(func(m map[string]any) bool { return m["type"] == "control_request" })
-		if req, _ := ev["request"].(map[string]any); req["subtype"] != "elicitation" {
-			t.Fatalf("MCP 表单应转发给用户，实际 %v", ev)
+		ev := h.waitBus(func(ev busEvent) bool {
+			return ev.Frame.IsPromptRequest()
+		})
+		if _, ok := ev.Body.(bridgeproto.ElicitationRequestBody); !ok {
+			t.Fatalf("MCP 表单应转发为 elicitation_request，实际 %T", ev.Body)
 		}
 	})
 
@@ -372,9 +391,11 @@ func TestDangerFullAccessAutoAcceptsMCPToolCallsOnly(t *testing.T) {
 			"method": "mcpServer/elicitation/request",
 			"params": map[string]any{"serverName": "toy", "mode": "form", "_meta": map[string]any{"codex_approval_kind": "mcp_tool_call"}},
 		})
-		ev := h.waitEvent(func(m map[string]any) bool { return m["type"] == "control_request" })
-		if req, _ := ev["request"].(map[string]any); req["subtype"] != "elicitation" {
-			t.Fatalf("workspace-write 下 mcp_tool_call 应转发给用户，实际 %v", ev)
+		ev := h.waitBus(func(ev busEvent) bool {
+			return ev.Frame.IsPromptRequest()
+		})
+		if _, ok := ev.Body.(bridgeproto.ElicitationRequestBody); !ok {
+			t.Fatalf("workspace-write 下 mcp_tool_call 应转发为 elicitation_request，实际 %T", ev.Body)
 		}
 	})
 }
@@ -384,30 +405,29 @@ func TestInitializeAndStatusReportConfigPermissions(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		config map[string]any
-		want   map[string]any
+		want   map[string]string
 	}{
 		{
 			"项目层限制写工作区",
 			map[string]any{"approval_policy": "on-request", "approvals_reviewer": "user", "sandbox_mode": "workspace-write"},
-			map[string]any{"approval_policy": "on-request", "approvals_reviewer": "user", "sandbox_mode": "workspace-write"},
+			map[string]string{"approval_policy": "on-request", "approvals_reviewer": "user", "sandbox_mode": "workspace-write"},
 		},
 		{
 			"custom 审批表与自定义权限档",
 			map[string]any{"approval_policy": granular, "approvals_reviewer": "auto_review", "default_permissions": "mine"},
-			map[string]any{"approval_policy": "custom", "approvals_reviewer": "auto_review", "sandbox_mode": "mine"},
+			map[string]string{"approval_policy": "custom", "approvals_reviewer": "auto_review", "sandbox_mode": "mine"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newConfiguredHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}}, tc.config)
 			_, resp := h.initialize("thread/start", "gpt-5.4")
-			got, _ := resp["config_permissions"].(map[string]any)
-			if !maps.Equal(got, tc.want) {
-				t.Fatalf("initialize config_permissions = %v，应为 %v", got, tc.want)
+			if !maps.Equal(resp.Mode.ConfigPermissions, tc.want) {
+				t.Fatalf("initialize config_permissions = %v，应为 %v", resp.Mode.ConfigPermissions, tc.want)
 			}
 		})
 	}
 
-	// 会话已初始化后配置改变，开轮读取配置时应通过 system/status 推送最新 config_permissions
+	// 会话已初始化后配置改变，开轮读取配置时应通过 status_update 推送最新 config_permissions
 	h := newConfiguredHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}}, map[string]any{
 		"approval_policy": "never", "sandbox_mode": "danger-full-access",
 	})
@@ -419,13 +439,14 @@ func TestInitializeAndStatusReportConfigPermissions(t *testing.T) {
 		}})
 	})
 	turn()
-	ev := h.waitEvent(func(m map[string]any) bool {
-		return m["type"] == "system" && m["subtype"] == "status" && m["config_permissions"] != nil
+	ev := h.waitBus(func(ev busEvent) bool {
+		st, ok := ev.Body.(bridgeproto.StatusUpdateBody)
+		return ok && st.Mode != nil && len(st.Mode.ConfigPermissions) > 0
 	})
-	got, _ := ev["config_permissions"].(map[string]any)
-	want := map[string]any{"approval_policy": "on-request", "approvals_reviewer": "user", "sandbox_mode": "workspace-write"}
-	if !maps.Equal(got, want) {
-		t.Fatalf("system/status config_permissions = %v，应为 %v", got, want)
+	st := ev.Body.(bridgeproto.StatusUpdateBody)
+	want := map[string]string{"approval_policy": "on-request", "approvals_reviewer": "user", "sandbox_mode": "workspace-write"}
+	if !maps.Equal(st.Mode.ConfigPermissions, want) {
+		t.Fatalf("status_update config_permissions = %v，应为 %v", st.Mode.ConfigPermissions, want)
 	}
 }
 
@@ -463,9 +484,8 @@ func TestResetEffortOnResumedAndUnsupportedConfig(t *testing.T) {
 			h.srv.reply(id, map[string]any{"turn": map[string]any{"id": tid, "status": "inProgress"}})
 			h.srv.notify("turn/completed", map[string]any{"threadId": "thr-eff", "turn": map[string]any{"id": tid, "status": "completed"}})
 		})
-		h.sendInbound(map[string]any{"type": "control_request", "request_id": "init", "request": map[string]any{"subtype": "initialize"}})
-		if resp := h.waitControlResp("init"); resp["subtype"] != "success" {
-			t.Fatalf("initialize 失败：%v", resp)
+		if resp := h.controlReq(bridgeproto.ControlRequestBody{RequestID: "init", Action: bridgeproto.ControlInitialize}); !resp.OK {
+			t.Fatalf("initialize 失败：%+v", resp)
 		}
 		return h, func() []map[string]any {
 			mu.Lock()
@@ -487,34 +507,37 @@ func TestResetEffortOnResumedAndUnsupportedConfig(t *testing.T) {
 		},
 	}}
 
-	resetAndTurn := func(t *testing.T, h *testHarness, turns func() []map[string]any, wantTurnCount int) map[string]any {
+	resetAndTurn := func(t *testing.T, h *testHarness, turns func() []map[string]any, wantTurnCount int) bridgeproto.SettingsResult {
 		t.Helper()
 		resetID := fmt.Sprintf("reset-%d", wantTurnCount)
 		gsID := fmt.Sprintf("gs-%d", wantTurnCount)
 		userID := fmt.Sprintf("u-next-%d", wantTurnCount)
-		h.sendInbound(map[string]any{
-			"type":       "control_request",
-			"request_id": resetID,
-			"request":    map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"effortLevel": nil}},
-		})
-		h.waitControlResp(resetID)
-		h.sendInbound(map[string]any{"type": "control_request", "request_id": gsID, "request": map[string]any{"subtype": "get_settings"}})
-		gs := h.waitControlResp(gsID)
-		body, _ := gs["response"].(map[string]any)
-		applied, _ := body["applied"].(map[string]any)
+		if resp := h.controlReq(bridgeproto.ControlRequestBody{
+			RequestID:   resetID,
+			Action:      bridgeproto.ControlApplyFlagSettings,
+			EffortLevel: strPtr(""),
+		}); !resp.OK {
+			t.Fatalf("reset failed: %+v", resp)
+		}
+		var gs bridgeproto.SettingsResult
+		h.decodeControlResult(h.controlReq(bridgeproto.ControlRequestBody{
+			RequestID: gsID,
+			Action:    bridgeproto.ControlGetSettings,
+		}), &gs)
 
-		h.sendInbound(map[string]any{"type": "user", "uuid": userID, "message": map[string]any{"content": "hi"}})
-		h.waitEvent(func(m map[string]any) bool {
-			return m["type"] == "result" && len(turns()) == wantTurnCount
+		h.sendUserText(userID, "hi")
+		h.waitBus(func(ev busEvent) bool {
+			_, ok := ev.Body.(bridgeproto.TurnResultBody)
+			return ok && len(turns()) == wantTurnCount
 		})
-		return applied
+		return gs
 	}
 
 	t.Run("续接原强度 high，配置默认 low", func(t *testing.T) {
 		h, turns := setup(t, bridgekit.Options{Resume: "thr-eff"}, map[string]any{"model_reasoning_effort": "low"}, modelsWithDefault, "high")
 		applied := resetAndTurn(t, h, turns, 1)
-		if applied["effort"] != "low" {
-			t.Fatalf("恢复默认后 get_settings.applied.effort = %v，应为 low", applied["effort"])
+		if applied.Effort != "low" {
+			t.Fatalf("恢复默认后 get_settings.effort = %q，应为 low", applied.Effort)
 		}
 		if got := turns()[0]["effort"]; got != "low" {
 			t.Fatalf("恢复默认后下一轮 turn/start effort = %v，应为 low", got)
@@ -524,8 +547,8 @@ func TestResetEffortOnResumedAndUnsupportedConfig(t *testing.T) {
 	t.Run("续接原强度 high，配置未设且模型默认 medium", func(t *testing.T) {
 		h, turns := setup(t, bridgekit.Options{Resume: "thr-eff"}, map[string]any{}, modelsWithDefault, "high")
 		applied := resetAndTurn(t, h, turns, 1)
-		if applied["effort"] != "medium" {
-			t.Fatalf("恢复默认后 get_settings.applied.effort = %v，应为 medium", applied["effort"])
+		if applied.Effort != "medium" {
+			t.Fatalf("恢复默认后 get_settings.effort = %q，应为 medium", applied.Effort)
 		}
 		if got := turns()[0]["effort"]; got != "medium" {
 			t.Fatalf("恢复默认后下一轮 turn/start effort = %v，应为 medium", got)
@@ -535,8 +558,8 @@ func TestResetEffortOnResumedAndUnsupportedConfig(t *testing.T) {
 	t.Run("配置默认 xhigh 但模型只支持 low/medium/high（默认 medium）", func(t *testing.T) {
 		h, turns := setup(t, bridgekit.Options{}, map[string]any{"model_reasoning_effort": "xhigh"}, modelsWithDefault, "high")
 		applied := resetAndTurn(t, h, turns, 1)
-		if applied["effort"] != "medium" {
-			t.Fatalf("恢复默认后 get_settings.applied.effort = %v，应为 medium", applied["effort"])
+		if applied.Effort != "medium" {
+			t.Fatalf("恢复默认后 get_settings.effort = %q，应为 medium", applied.Effort)
 		}
 		if got := turns()[0]["effort"]; got != "medium" {
 			t.Fatalf("恢复默认后下一轮 turn/start effort = %v，应为 medium", got)
@@ -546,8 +569,8 @@ func TestResetEffortOnResumedAndUnsupportedConfig(t *testing.T) {
 			h.srv.reply(id, map[string]any{"config": map[string]any{"model_reasoning_effort": "low"}})
 		})
 		applied2 := resetAndTurn(t, h, turns, 2)
-		if applied2["effort"] != "low" {
-			t.Fatalf("刷新配置后 get_settings.applied.effort = %v，应为 low", applied2["effort"])
+		if applied2.Effort != "low" {
+			t.Fatalf("刷新配置后 get_settings.effort = %q，应为 low", applied2.Effort)
 		}
 		if got := turns()[1]["effort"]; got != "low" {
 			t.Fatalf("刷新配置并恢复默认后下一轮 turn/start effort = %v，应为 low", got)
@@ -567,8 +590,8 @@ func TestResetEffortOnResumedAndUnsupportedConfig(t *testing.T) {
 		}}
 		h, turns := setup(t, bridgekit.Options{Resume: "thr-eff"}, map[string]any{}, modelsNoDefault, "high")
 		applied := resetAndTurn(t, h, turns, 1)
-		if applied["effort"] != "" {
-			t.Fatalf("恢复默认后不应再把续接旧强度 high 当成默认，实际 %v", applied["effort"])
+		if applied.Effort != "" {
+			t.Fatalf("恢复默认后不应再把续接旧强度 high 当成默认，实际 %q", applied.Effort)
 		}
 		if _, hasEffort := turns()[0]["effort"]; hasEffort {
 			t.Fatalf("配置与模型默认均为空时不该显式带旧强度，实际 %v", turns()[0]["effort"])

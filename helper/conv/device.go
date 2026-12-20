@@ -42,10 +42,6 @@ func (c *Conversation) syncHostMeta() {
 		patch.UserEffort = &e
 		changed = true
 	}
-	if on := c.ultracode.on; c.def().Caps().Ultracode && (!sameKey || c.syncedMeta.ultracode != on) {
-		patch.Ultracode = &on
-		changed = true
-	}
 	if c.def().Caps().AllowAll {
 		if (!sameKey && c.allow.user) || (sameKey && c.syncedMeta.allowAll != c.allow.user) {
 			on := c.allow.user
@@ -66,7 +62,6 @@ func (c *Conversation) syncHostMeta() {
 		c.syncedMeta.title = c.title
 		c.syncedMeta.userMode = c.modes.user
 		c.syncedMeta.userEffort = c.effort
-		c.syncedMeta.ultracode = c.ultracode.on
 		c.syncedMeta.allowAll = c.allow.user
 		c.syncedMeta.device = c.device
 		c.syncedMeta.valid = true

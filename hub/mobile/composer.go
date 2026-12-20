@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/client/sshlink"
-	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/helper/usage"
@@ -89,7 +88,10 @@ func (c *Core) modelMenu(convID, backend string, s chat.State) (out ModelMenu, s
 	if r == nil {
 		return out, spec
 	}
-	h := sessionproto.NormalizeHarness(s.Harness)
+	h, err := sessionproto.ParseHarness(s.Harness)
+	if err != nil {
+		return out, spec
+	}
 	tok := c.modelTokens[convID]
 	if tok == nil {
 		for id := range c.modelTokens {
@@ -153,8 +155,11 @@ func (c *Core) convModelListsForHarness(conv *chat.Conversation, s chat.State, t
 		return nil
 	}
 	backend := c.convBackend(conv)
-	h := sessionproto.NormalizeHarness(cmp.Or(targetHarness, s.Harness))
-	if h == sessionproto.NormalizeHarness(s.Harness) {
+	h, err := sessionproto.ParseHarness(cmp.Or(targetHarness, s.Harness))
+	if err != nil {
+		return nil
+	}
+	if cur, cerr := sessionproto.ParseHarness(s.Harness); cerr == nil && h == cur {
 		return c.hub.ModelLists(backend, h, s.Models)
 	}
 	return c.hub.ModelLists(backend, h, nil)
@@ -175,57 +180,61 @@ const usageTurnsShown = 50
 
 // UsageView 是用量：数都按给人看的写好了，说明的句子由界面按这几个标记出字（同桌面版 contextNotes、totalsNote）。
 type UsageView struct {
-	Fraction         *float32          `json:"fraction"`
-	Level            string            `json:"level"`
-	Context          string            `json:"context"`
-	ContextKnown     bool              `json:"context_known"`
-	ContextEstimated bool              `json:"context_estimated"`
-	AutoCompactOff   bool              `json:"auto_compact_off"`
-	CompactAt        string            `json:"compact_at"`
-	CompactPercent   *int              `json:"compact_percent"`
-	Compactions      int               `json:"compactions"`
-	Model            string            `json:"model"`
-	AppliedEffort    string            `json:"applied_effort"`
-	ShowTotals       bool              `json:"show_totals"`
-	ShowCacheRead    bool              `json:"show_cache_read"`
-	ShowCacheWrite   bool              `json:"show_cache_write"`
-	CacheHitRate     string            `json:"cache_hit_rate"`
-	Input            string            `json:"input"`
-	CacheRead        string            `json:"cache_read"`
-	CacheWrite       string            `json:"cache_write"`
-	Output           string            `json:"output"`
-	Cost             string            `json:"cost"`
-	TTFT             string            `json:"ttft,omitempty"`
-	Speed            string            `json:"speed,omitempty"`
-	CostPartial      bool              `json:"cost_partial"`
-	Earlier          bool              `json:"earlier"`
-	TurnCount        int               `json:"turn_count"`
-	Turns            []TurnView        `json:"turns"`
-	TurnStats        map[string]string `json:"turn_stats,omitempty"`
+	Fraction           *float32          `json:"fraction"`
+	Level              string            `json:"level"`
+	Context            string            `json:"context"`
+	ContextKnown       bool              `json:"context_known"`
+	ContextEstimated   bool              `json:"context_estimated"`
+	Compactions        int               `json:"compactions"`
+	Model              string            `json:"model"`
+	AppliedEffort      string            `json:"applied_effort"`
+	ShowTotals         bool              `json:"show_totals"`
+	ShowCacheRead      bool              `json:"show_cache_read"`
+	ShowCacheWrite     bool              `json:"show_cache_write"`
+	CacheHitRate       string            `json:"cache_hit_rate"`
+	Input              string            `json:"input"`
+	CacheRead          string            `json:"cache_read"`
+	CacheWrite         string            `json:"cache_write"`
+	Output             string            `json:"output"`
+	ThoughtTokens      string            `json:"thought_tokens,omitempty"`
+	TotalThoughtTokens int64             `json:"total_thought_tokens,omitempty"`
+	Cost               string            `json:"cost"`
+	TTFT               string            `json:"ttft,omitempty"`
+	Speed              string            `json:"speed,omitempty"`
+	CostPartial        bool              `json:"cost_partial"`
+	Earlier            bool              `json:"earlier"`
+	TurnCount          int               `json:"turn_count"`
+	Turns              []TurnView        `json:"turns"`
+	TurnStats          map[string]string `json:"turn_stats,omitempty"`
 }
 
 // TurnView 是一轮：新的在前。
 type TurnView struct {
-	N        int    `json:"n"`
-	TurnID   string `json:"turn_id,omitempty"`
-	Duration string `json:"duration"`
-	TTFT     string `json:"ttft,omitempty"`
-	Speed    string `json:"speed,omitempty"`
-	Cost     string `json:"cost"`
-	Detail   string `json:"detail"`
+	N             int    `json:"n"`
+	TurnID        string `json:"turn_id,omitempty"`
+	Duration      string `json:"duration"`
+	TTFT          string `json:"ttft,omitempty"`
+	Speed         string `json:"speed,omitempty"`
+	ThoughtTokens int64  `json:"thought_tokens,omitempty"`
+	Cost          string `json:"cost"`
+	Detail        string `json:"detail"`
 }
 
-func usageView(u usage.Usage, earlier int, busy, supportsAutoCompact bool, locale string, modelLists ...[]chat.ModelOption) UsageView {
+func usageView(u usage.Usage, earlier int, busy bool, locale string, modelLists ...[]chat.ModelOption) UsageView {
 	f := usage.FormatTokens
 	showCacheRead := u.Total.CacheRead > 0
 	showCacheWrite := u.Total.CacheWrite > 0
 	out := UsageView{Fraction: u.Fraction, Level: cmp.Or(string(u.Level), string(usage.LevelNormal)), Context: comp.FormatContextSummary(u), ContextKnown: u.ContextTokens != nil,
-		ContextEstimated: u.ContextEstimated, AutoCompactOff: supportsAutoCompact && u.AutoCompact != nil && !*u.AutoCompact, Compactions: u.Compactions,
+		ContextEstimated: u.ContextEstimated, Compactions: u.Compactions,
 		AppliedEffort: u.AppliedEffort, ShowTotals: comp.ShowUsageTotals(u, earlier), ShowCacheRead: showCacheRead,
 		ShowCacheWrite: showCacheWrite, CacheHitRate: usage.FormatCacheHitRate(u.Total), Input: f(u.Total.Input),
 		CacheRead: f(u.Total.CacheRead), CacheWrite: f(u.Total.CacheWrite), Output: f(u.Total.Output),
-		Cost:        comp.FormatCost(u.TotalCost, u.CostEstimated),
-		CostPartial: u.CostPartial, Earlier: earlier > 0, TurnCount: len(u.Turns), Turns: []TurnView{}}
+		TotalThoughtTokens: u.TotalThoughtTokens,
+		Cost:               comp.FormatCost(u.TotalCost, u.CostEstimated),
+		CostPartial:        u.CostPartial, Earlier: earlier > 0, TurnCount: len(u.Turns), Turns: []TurnView{}}
+	if u.TotalThoughtTokens > 0 {
+		out.ThoughtTokens = f(u.TotalThoughtTokens)
+	}
 	if u.AvgTTFTMs != nil {
 		out.TTFT = usage.FormatTTFT(locale, *u.AvgTTFTMs)
 	}
@@ -234,13 +243,6 @@ func usageView(u usage.Usage, earlier int, busy, supportsAutoCompact bool, local
 	}
 	if u.Model != "" {
 		out.Model = chat.ModelName(u.Model, modelLists...)
-	}
-	if supportsAutoCompact && u.CompactAt != nil && !out.AutoCompactOff {
-		out.CompactAt = f(*u.CompactAt)
-		if u.CompactFraction != nil {
-			p := int(*u.CompactFraction * 100)
-			out.CompactPercent = &p
-		}
 	}
 	var turnStats map[string]string
 	firstShown := max(0, len(u.Turns)-usageTurnsShown)
@@ -264,13 +266,14 @@ func usageView(u usage.Usage, earlier int, busy, supportsAutoCompact bool, local
 		if shown {
 			ttft, speed := comp.FormatTurnMetrics(locale, t)
 			out.Turns = append(out.Turns, TurnView{
-				N:        i + 1,
-				TurnID:   t.TurnID,
-				Duration: duration,
-				TTFT:     ttft,
-				Speed:    speed,
-				Cost:     comp.FormatCost(t.CostUSD, t.CostEstimated),
-				Detail:   comp.FormatTurnDetail(locale, t, showCacheRead, showCacheWrite),
+				N:             i + 1,
+				TurnID:        t.TurnID,
+				Duration:      duration,
+				TTFT:          ttft,
+				Speed:         speed,
+				ThoughtTokens: t.ThoughtTokens,
+				Cost:          comp.FormatCost(t.CostUSD, t.CostEstimated),
+				Detail:        comp.FormatTurnDetail(locale, t, showCacheRead, showCacheWrite),
 			})
 		}
 	}
@@ -285,8 +288,7 @@ type Composer struct {
 	AppliedEffort string                `json:"applied_effort"`
 	EffortModes   []Choice              `json:"effort_modes,omitempty"`
 	EffortLevels  []string              `json:"effort_levels"`
-	Ultracode     *bool                 `json:"ultracode,omitempty"` // 思考强度菜单里的 Ultracode 开关：没有时不给开关，否则是开着没有
-	Speed         chat.SpeedSpec        `json:"speed"`               // 思考强度菜单里的速度档（Codex）：choices 为空时不列
+	Speed         chat.SpeedSpec        `json:"speed"` // 思考强度菜单里的速度档（Codex）：choices 为空时不列
 	Mode          string                `json:"mode"`
 	ModeLabel     string                `json:"mode_label"`
 	Modes         []Choice              `json:"modes"`
@@ -349,17 +351,15 @@ func (c *Core) projectComposer(ch *hub.Chat, s chat.State, convCanSwitch bool, l
 		Harness:       ch.Harness(),
 		State:         s,
 	})
-	supportsAutoCompact := harnessdef.For(cmp.Or(s.Harness, ch.Harness())).Caps().AutoCompact
 	v := &Composer{
 		Model:         menu,
 		AppliedEffort: effort.Active,
 		EffortModes:   toMenuChoices(effort.Modes),
 		EffortLevels:  effort.Levels,
-		Ultracode:     effort.Ultracode,
 		Speed:         chat.BuildSpeedSpec(s, spec.Harness, spec.FallbackModel, spec.LatestOptions, spec.OlderOptions),
 		Mode:          proj.EffectiveMode, ModeLabel: proj.ModeLabel, Modes: proj.Modes, Permissions: proj.Permissions,
 		AllowAll: proj.AllowAll, Queued: queued(proj.Queued), Steering: s.Steering,
-		Usage: usageView(s.Usage, s.Earlier, s.Busy, supportsAutoCompact, locale, s.Models, spec.LatestOptions, spec.OlderOptions),
+		Usage: usageView(s.Usage, s.Earlier, s.Busy, locale, s.Models, spec.LatestOptions, spec.OlderOptions),
 	}
 	if s.Effort != nil {
 		v.Effort = *s.Effort
@@ -536,11 +536,6 @@ func init() {
 	})
 	inChat("composer.effort", func(p choiceParams) (convDo, error) {
 		return func(ctx context.Context, conv *chat.Conversation) error { return conv.SetEffort(ctx, p.Value) }, nil
-	})
-	inChat("composer.ultracode", func(p struct {
-		On bool `json:"on"`
-	}) (convDo, error) {
-		return func(ctx context.Context, conv *chat.Conversation) error { return conv.SetUltracode(ctx, p.On) }, nil
 	})
 	inChat("composer.speed", func(p harnessValueParams) (convDo, error) {
 		return func(ctx context.Context, conv *chat.Conversation) error { return conv.SetSpeed(ctx, p.Value) }, nil

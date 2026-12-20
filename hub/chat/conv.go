@@ -164,6 +164,8 @@ type Turn struct {
 	Preview string `json:"preview,omitempty"`
 	// Answer 是核心在 conv.turn(finished) 附带的本轮最终回答正文，供息屏静默未拉取 conv.items 的客户端使用。
 	Answer string `json:"answer,omitempty"`
+	// StopReason 是本轮结束时的原生停止原因（如 end_turn / max_tokens / refusal / cancelled）。
+	StopReason string `json:"stop_reason,omitempty"`
 }
 
 // Said 是结局那句用界面语言 locale 说出来的文字，取字规则见 `locales.Msg.InOr`。
@@ -190,10 +192,13 @@ func newConversation(client *Client, name string, spec Spec, slot string, fence 
 	if spec.Choices.Harness != nil {
 		spec.Harness = *spec.Choices.Harness
 	}
+	h := sessionproto.DefaultNewHarness()
 	if spec.Harness != "" {
-		spec.Harness = sessionproto.NormalizeHarness(spec.Harness)
+		if parsed, err := sessionproto.ParseHarness(spec.Harness); err == nil {
+			spec.Harness = parsed
+			h = parsed
+		}
 	}
-	h := sessionproto.NormalizeHarness(spec.Harness)
 	seed := spec.Seed
 	spec.BeforeOpen = nil
 	spec.Seed = nil
@@ -779,7 +784,7 @@ func bumpStateRevs(r *Revs, prev, next State, present map[string]json.RawMessage
 		case "queued":
 			r.Queued++
 			composerDirty = true
-		case "models", "effort", "ultracode", "speed", "speed_inherited", "agent", "extra_dirs", "sandbox", "allow_all", "steering":
+		case "models", "config_options", "effort", "speed", "speed_inherited", "agent", "extra_dirs", "sandbox", "allow_all", "steering", "stop_reason":
 			composerDirty = true
 		case "process", "agent_control", "model", "reported_model", "mode", "harness", "session", "busy", "loading_history", "earlier":
 			coreDirty = true
@@ -807,7 +812,6 @@ func bumpStateRevs(r *Revs, prev, next State, present map[string]json.RawMessage
 	urgent := prev.Busy != next.Busy ||
 		prev.Blocked != next.Blocked ||
 		prevSharedBlocked != nextSharedBlocked ||
-		prev.Rewinding != next.Rewinding ||
 		prev.Status != next.Status ||
 		prev.StatusCode != next.StatusCode ||
 		prev.ActiveBackgroundCount() != next.ActiveBackgroundCount() ||

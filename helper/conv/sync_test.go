@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/host"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
@@ -193,7 +193,7 @@ func TestSyncTailAppend(t *testing.T) {
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "第一问"})
 	c, l := h.conv(1, "a"), h.link(0)
 	h.feed(c, l, initLine("s1"))
-	h.feed(c, l, append(answerLines("m1", "第一答"), resultOK)...)
+	h.feed(c, l, append(answerLines("m1", "第一答"), busOut(bridgeproto.HarnessAgy, bridgeproto.TurnResultBody{Outcome: bridgeproto.OutcomeCompleted, ForkMessageID: "anc-1"}))...)
 	hint := syncCursorFromClient(t, h.client(1))
 	if hint.Count != 2 || hint.Epoch == "" || hint.Digest == "" {
 		t.Fatalf("初始游标异常：%+v", hint)
@@ -258,9 +258,8 @@ func TestSyncTailMutateAndAppend(t *testing.T) {
 	c, l := h.conv(1, "a"), h.link(0)
 	h.feed(c, l,
 		initLine("s1"),
-		`{"type":"stream_event","event":{"type":"message_start","message":{"id":"m1"}}}`,
-		`{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}`,
-		`{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"半句"}}}`,
+		busOut(bridgeproto.HarnessAgy, bridgeproto.MessageStartBody{MessageID: "m1"}),
+		busOut(bridgeproto.HarnessAgy, bridgeproto.ContentDeltaBody{MessageID: "m1", BlockIndex: 0, BlockKind: "text", Delta: "半句"}),
 	)
 	hint := syncCursorFromClient(t, h.client(1))
 	if hint.Count != 2 || hint.PrevDigest == "" {
@@ -272,10 +271,10 @@ func TestSyncTailMutateAndAppend(t *testing.T) {
 
 	// 客户端 1 离开期间：尾部条目标记更新完成 + 再追加一轮
 	h.feed(c, l,
-		`{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"完成"}}}`,
-		`{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"半句完成"}]}}`,
-		`{"type":"stream_event","event":{"type":"content_block_stop","index":0}}`,
-		resultOK,
+		busOut(bridgeproto.HarnessAgy, bridgeproto.ContentDeltaBody{MessageID: "m1", BlockIndex: 0, BlockKind: "text", Delta: "完成"}),
+		busOut(bridgeproto.HarnessAgy, bridgeproto.AssistantMessageBody{MessageID: "m1", Blocks: []bridgeproto.ContentBlock{{Type: "text", Text: "半句完成"}}}),
+		busOut(bridgeproto.HarnessAgy, bridgeproto.ContentBlockStopBody{MessageID: "m1", BlockIndex: 0, BlockKind: "text", Text: "半句完成"}),
+		busOut(bridgeproto.HarnessAgy, bridgeproto.TurnResultBody{Outcome: bridgeproto.OutcomeCompleted, ForkMessageID: "anc-1"}),
 	)
 	h.call(2, "conv.send", map[string]any{"conv": "bg", "text": "后续问题"})
 	h.feed(c, l, append(answerLines("m2", "后续回答"), resultOK)...)
@@ -309,55 +308,6 @@ func TestSyncTailMutateAndAppend(t *testing.T) {
 }
 
 func TestSyncEpochInvalidationFallback(t *testing.T) {
-	t.Run("drop_rewinds_epoch", func(t *testing.T) {
-		h := newHarness(t)
-		h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
-		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "第一问"})
-		c, l := h.conv(1, "a"), h.link(0)
-		h.feed(c, l, initLine("s1"), `{"type":"user","uuid":"u1"}`)
-		h.feed(c, l, append(answerLines("m1", "第一答"), resultOK)...)
-		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "第二问"})
-		h.feed(c, l, `{"type":"user","uuid":"u2"}`)
-		h.feed(c, l, append(answerLines("m2", "第二答"), resultOK)...)
-		hint := syncCursorFromClient(t, h.client(1))
-
-		targetID := h.client(1).items[2].(map[string]any)["id"].(string)
-		h.call(2, "conv.open", map[string]any{"conv": "bg", "session": "s1", "cwd": "/w"})
-		h.call(1, "conv.close", map[string]any{"conv": "a"})
-
-		h.call(2, "conv.drop", map[string]any{"conv": "bg", "target": targetID})
-		reqs := l.lines("control_request/rewind_conversation")
-		if len(reqs) == 0 {
-			t.Fatal("未发出 rewind_conversation 请求")
-		}
-		l.emit(host.Line{Data: mustJSON(t, map[string]any{
-			"type": "control_response",
-			"response": map[string]any{
-				"subtype":    "success",
-				"request_id": reqs[len(reqs)-1]["request_id"],
-				"response":   map[string]any{"rewound": true},
-			},
-		})})
-		h.settle(c)
-
-		before := len(h.client(1).msgs)
-		h.call(1, "conv.open", map[string]any{"conv": "a2", "session": "s1", "cwd": "/w", "sync": hint})
-		h.settle(c)
-
-		var gotFull bool
-		for _, m := range h.client(1).msgs[before:] {
-			if m["type"] == "conv.items" && m["full"] == true {
-				gotFull = true
-				if m["epoch"] == hint.Epoch {
-					t.Fatalf("drop 后 epoch 必须变化：old=%s new=%v", hint.Epoch, m["epoch"])
-				}
-			}
-		}
-		if !gotFull {
-			t.Fatal("drop 后带旧 hint 打开必须回退 Full: true")
-		}
-	})
-
 	t.Run("apply_earlier_changes_epoch", func(t *testing.T) {
 		h := newHarness(t)
 		h.history = HistoryResult{
@@ -453,9 +403,11 @@ func TestSyncEpochInvalidationFallback(t *testing.T) {
 }
 
 func TestSyncDeferredLoadingHistoryNoBlanking(t *testing.T) {
+	u1 := histUser("u1", "历史一")
+	u1.ForkAnchor = "anc-1"
 	baseHist := HistoryResult{
 		Events: []HistoryEvent{
-			histUser("u1", "历史一"),
+			u1,
 			histAnswer("m1", "答一"),
 		},
 	}
@@ -513,7 +465,7 @@ func TestSyncDeferredLoadingHistoryNoBlanking(t *testing.T) {
 		h := newHarness(t)
 		h.history = HistoryResult{
 			Events: []HistoryEvent{
-				histUser("u1", "历史一"),
+				u1,
 				histAnswer("m1", "答一"),
 				histUser("u2", "新增二"),
 				histAnswer("m2", "新增答二"),

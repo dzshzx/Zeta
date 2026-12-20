@@ -40,11 +40,21 @@ func (cl *Client) Caller() Caller {
 type harnessCaller struct {
 	c       Caller
 	harness string
+	err     error
+}
+
+func isHarnessScopedMethod(method string) bool {
+	return strings.HasPrefix(method, "config.") ||
+		strings.HasPrefix(method, "accounts.") ||
+		strings.HasPrefix(method, "quota.") ||
+		strings.HasPrefix(method, "system.cli")
 }
 
 func (h harnessCaller) Call(ctx context.Context, method string, p map[string]any) (json.RawMessage, error) {
-	if h.harness != "" && h.harness != sessionproto.HarnessClaude &&
-		(strings.HasPrefix(method, "config.") || strings.HasPrefix(method, "accounts.") || strings.HasPrefix(method, "quota.") || strings.HasPrefix(method, "system.cli")) {
+	if isHarnessScopedMethod(method) {
+		if h.err != nil {
+			return nil, h.err
+		}
 		cp := make(map[string]any, len(p)+1)
 		for k, v := range p {
 			cp[k] = v
@@ -56,13 +66,11 @@ func (h harnessCaller) Call(ctx context.Context, method string, p map[string]any
 }
 
 // WithHarness 返回配置（config.*）、账号（accounts.*）、额度（quota.*）和 CLI 维护（system.cli*）请求针对指定 harness 的 Client。
+// harness 必须为受支持的显式值（"agy" / "codex"）；未知或空串返回 fail-closed Client，发起按工具路由的调用时直接报错。
 func (cl *Client) WithHarness(harness string) *Client {
-	h := sessionproto.NormalizeHarness(harness)
 	base := cl.Caller()
-	if h == sessionproto.HarnessClaude {
-		return &Client{c: base}
-	}
-	return &Client{c: harnessCaller{c: base, harness: h}}
+	h, err := sessionproto.ParseHarness(harness)
+	return &Client{c: harnessCaller{c: base, harness: h, err: err}}
 }
 
 type params = map[string]any

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -227,8 +228,12 @@ func serveHandoverAttempt(conn net.Conn, attempt int32, receivedCalls *atomic.In
 	if attempt == 1 {
 		return
 	}
-	_, _ = io.WriteString(conn, `{"type":"core_hello","build":1,"version":"v1"}`+"\n")
-	line, err := bufio.NewReader(conn).ReadBytes('\n')
+	_, _ = io.WriteString(conn, fmt.Sprintf(`{"type":"core_hello","protocol":%d,"build":1,"version":"v1"}`+"\n", core.Protocol))
+	br := bufio.NewReader(conn)
+	if err := expectCoreClientHandshake(br, conn); err != nil {
+		return
+	}
+	line, err := br.ReadBytes('\n')
 	if err != nil || !strings.Contains(string(line), `"phone.call"`) {
 		return
 	}
@@ -312,7 +317,7 @@ func externalClientAfterCall(t *testing.T) (stdin io.Closer, done <-chan int, cl
 	t.Cleanup(cancel)
 	go func() { _ = srv.Serve(ctx, &mux, time.Minute) }()
 
-	provConn, _, err := core.DialExisting(p)
+	provConn, _, err := core.DialAndHandshake(p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -555,8 +560,12 @@ func TestDeviceIDLoadsPerSlotCacheAndForwardsRPC(t *testing.T) {
 			}
 			go func(c net.Conn) {
 				defer c.Close()
-				_, _ = io.WriteString(c, `{"type":"core_hello","build":1,"version":"v1"}`+"\n")
-				line, err := bufio.NewReader(c).ReadBytes('\n')
+				_, _ = io.WriteString(c, fmt.Sprintf(`{"type":"core_hello","protocol":%d,"build":1,"version":"v1"}`+"\n", core.Protocol))
+				br := bufio.NewReader(c)
+				if err := expectCoreClientHandshake(br, c); err != nil {
+					return
+				}
+				line, err := br.ReadBytes('\n')
 				if err != nil {
 					return
 				}
@@ -682,8 +691,12 @@ func TestDeviceIDFetchToolsOnceForwardsDeviceIDAndWritesSlotOnly(t *testing.T) {
 			return
 		}
 		defer conn.Close()
-		_, _ = io.WriteString(conn, `{"type":"core_hello","build":1,"version":"v1"}`+"\n")
-		line, err := bufio.NewReader(conn).ReadBytes('\n')
+		_, _ = io.WriteString(conn, fmt.Sprintf(`{"type":"core_hello","protocol":%d,"build":1,"version":"v1"}`+"\n", core.Protocol))
+		br := bufio.NewReader(conn)
+		if err := expectCoreClientHandshake(br, conn); err != nil {
+			return
+		}
+		line, err := br.ReadBytes('\n')
 		if err != nil {
 			return
 		}
@@ -746,8 +759,12 @@ func TestOfflineDevBDoesNotPoisonSlotCacheWithCompatFallback(t *testing.T) {
 			return
 		}
 		defer conn.Close()
-		_, _ = io.WriteString(conn, `{"type":"core_hello","build":1,"version":"v1"}`+"\n")
-		if _, err := bufio.NewReader(conn).ReadBytes('\n'); err != nil {
+		_, _ = io.WriteString(conn, fmt.Sprintf(`{"type":"core_hello","protocol":%d,"build":1,"version":"v1"}`+"\n", core.Protocol))
+		br := bufio.NewReader(conn)
+		if err := expectCoreClientHandshake(br, conn); err != nil {
+			return
+		}
+		if _, err := br.ReadBytes('\n'); err != nil {
 			return
 		}
 		_, _ = io.WriteString(conn, `{"type":"zeta_reply","id":"t1","ok":true,"result":{"registered":false,"device_id":"devA","device":"Phone A","tools":[{"name":"tool_a"}],"instructions":"instr-a"}}`+"\n")
@@ -802,8 +819,12 @@ func TestOnlineDevBFetchesLiveToolsDespiteCompatPointer(t *testing.T) {
 			return
 		}
 		defer conn.Close()
-		_, _ = io.WriteString(conn, `{"type":"core_hello","build":1,"version":"v1"}`+"\n")
-		line, err := bufio.NewReader(conn).ReadBytes('\n')
+		_, _ = io.WriteString(conn, fmt.Sprintf(`{"type":"core_hello","protocol":%d,"build":1,"version":"v1"}`+"\n", core.Protocol))
+		br := bufio.NewReader(conn)
+		if err := expectCoreClientHandshake(br, conn); err != nil {
+			return
+		}
+		line, err := br.ReadBytes('\n')
 		if err != nil {
 			return
 		}
@@ -852,5 +873,72 @@ func TestOnlineDevBFetchesLiveToolsDespiteCompatPointer(t *testing.T) {
 	compat, err := phonehub.ReadCache(compatPath)
 	if err != nil || compat.DeviceID != "devA" {
 		t.Fatalf("compat pointer should remain devA, got %+v err=%v", compat, err)
+	}
+}
+
+func expectCoreClientHandshake(br *bufio.Reader, conn net.Conn) error {
+	line, err := br.ReadBytes('\n')
+	if err != nil {
+		return err
+	}
+	var req struct {
+		ID       json.RawMessage `json:"id"`
+		Method   string          `json:"method"`
+		Device   string          `json:"device"`
+		Protocol int             `json:"protocol"`
+	}
+	if err := json.Unmarshal(line, &req); err != nil {
+		return err
+	}
+	if req.Method != "core.client" || req.Device != "" || req.Protocol != core.Protocol {
+		return fmt.Errorf("unexpected handshake: %s", strings.TrimSpace(string(line)))
+	}
+	_, err = io.WriteString(conn, fmt.Sprintf(`{"type":"zeta_reply","id":%s,"ok":true}`+"\n", strings.TrimSpace(string(req.ID))))
+	return err
+}
+
+func TestPhoneUseCoreClientHandshakeAndProtocolMismatch(t *testing.T) {
+	coreDir := t.TempDir()
+	sockPath := filepath.Join(coreDir, "core.sock")
+	ln, err := net.Listen("unix", sockPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+
+	// 模拟 v8 核心，应被 phoneuse 直接拒连。
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_, _ = io.WriteString(conn, fmt.Sprintf(`{"type":"core_hello","protocol":%d,"build":1,"version":"v8"}`+"\n", core.Protocol-1))
+	}()
+
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	done := make(chan int, 1)
+	go func() {
+		done <- Run(Options{
+			Version: "1.0",
+			Getenv: func(k string) string {
+				if k == core.DirEnv {
+					return coreDir
+				}
+				return ""
+			},
+			HandoverRetryDelay: 5 * time.Millisecond,
+		}, inR, outW, io.Discard)
+		_ = outW.Close()
+	}()
+	_, _ = io.WriteString(inW, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"tap"}}`+"\n")
+	line, err := bufio.NewReader(outR).ReadString('\n')
+	_ = inW.Close()
+	if code := <-done; code != 0 {
+		t.Fatalf("Run exit=%d", code)
+	}
+	if err != nil || !strings.Contains(line, `"isError":true`) {
+		t.Fatalf("v8 协议错配应返回工具错误，err=%v got=%s", err, line)
 	}
 }

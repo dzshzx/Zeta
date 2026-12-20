@@ -73,7 +73,7 @@ class SessionRestoreTest {
                 "sessions.lookup_any",
             ) { _ ->
                 Json.parseToJsonElement(
-                    """{"found":true,"session":{"backend":"${Fixtures.workstation.id}","id":"s-done","file":"/home/user/.claude/projects/-w/s-done.jsonl","cwd":"/w","title":"跑完的"}}""",
+                    """{"found":true,"session":{"backend":"${Fixtures.workstation.id}","id":"s-done","file":"/home/user/.gemini/antigravity/conversations/s-done.pb","cwd":"/w","title":"跑完的"}}""",
                 )
             }
         val runtime = testRuntime(app, transport = transport, syncInitialSnapshot = false)
@@ -125,13 +125,12 @@ class SessionRestoreTest {
                             put("backend", Fixtures.workstation.id)
                             put("session", "s-old")
                             put("connected", true)
-                            put("can_rewind", true)
                             put("items", itemsChange)
                         },
                     ),
                 foregroundConvId = convId,
             )
-            awaitCore { source.canRewind && source.items.size == 2 }
+            awaitCore { source.items.size == 2 }
             runtime.conversations.branch("a1")
             val fork = transport.awaitCall("fork")
             runtime.host.flushSync()

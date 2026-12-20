@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/prompt"
 )
 
@@ -179,12 +180,16 @@ func TestPermissionAllowDenyAndWithdraw(t *testing.T) {
 	var out, acpOut bytes.Buffer
 	b := newTestBridge(&out, &acpOut)
 
-	b.controlApplyFlagSettings("cfg-1", json.RawMessage(`{
-		"permissions": {
-			"allow": ["command(git status)", "mcp(phone/report_scheduled_run)"],
-			"deny": ["command(rm -rf *)", "mcp(phone/create_scheduled_task)"]
-		}
-	}`))
+	b.controlApplyFlagSettings("cfg-1", bridgeproto.ControlRequestBody{
+		RequestID: "cfg-1",
+		Action:    bridgeproto.ControlApplyFlagSettings,
+		RawSettings: json.RawMessage(`{
+			"permissions": {
+				"allow": ["command(git status)", "mcp(phone/report_scheduled_run)"],
+				"deny": ["command(rm -rf *)", "mcp(phone/create_scheduled_task)"]
+			}
+		}`),
+	})
 	out.Reset()
 	acpOut.Reset()
 
@@ -231,7 +236,11 @@ func TestPermissionAllowDenyAndWithdraw(t *testing.T) {
 	b.prompts.DrainAll()
 	out.Reset()
 
-	b.controlApplyFlagSettings("cfg-2", json.RawMessage(`{"permissions":null}`))
+	b.controlApplyFlagSettings("cfg-2", bridgeproto.ControlRequestBody{
+		RequestID:   "cfg-2",
+		Action:      bridgeproto.ControlApplyFlagSettings,
+		RawSettings: json.RawMessage(`{"permissions":null}`),
+	})
 	out.Reset()
 	acpOut.Reset()
 	b.onPermissionRequest(json.RawMessage("4"), json.RawMessage(`{
@@ -295,18 +304,14 @@ func TestAskQuestionRoundTripThroughBridgeAndPrompt(t *testing.T) {
 	if p == nil || len(p.Questions) != 1 || !p.Questions[0].MultiSelect || len(p.Questions[0].Options) != 2 {
 		t.Fatalf("prompt.Parse 未正确解析 agy ask_question：%+v", p)
 	}
-	resp, err := p.Respond(prompt.Reply{
+	resp, err := p.RespondBus(prompt.Reply{
 		Kind:    prompt.ReplyAnswer,
 		Answers: map[string]string{"选择模式？": "快速, 完整"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	respBytes, err := json.Marshal(resp)
-	if err != nil {
-		t.Fatal(err)
-	}
-	b.handlePromptResponse(p.RequestID, respBytes)
+	b.handlePermissionResponse(resp)
 
 	replies := decodeLines(t, &acpOut)
 	if len(replies) != 1 {

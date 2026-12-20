@@ -184,7 +184,7 @@ internal constructor(
 
     /** 远程主机恢复连接时，若当前对话就在那台且已有会话号，则重建并重新打开。在主线程调用。 */
     internal fun reconnectHost(id: String) {
-        if (deviceSettings.backend == id) deviceSettings.refreshClaudeDefaults(id)
+        if (deviceSettings.backend == id) deviceSettings.refreshHarnessDefaults(id)
         val shown = current
         val session = shown.sessionId ?: return
         if (shown.backend == id) {
@@ -239,9 +239,10 @@ internal constructor(
     }
 
     private fun onHost(backend: String, harness: String?): (Conversation) -> Boolean {
-        val target = harness?.let(Harnesses::normalize)
+        val target = harness?.let(Harnesses::resolveOrDefault)
         return {
-            it.backend == backend && (target == null || Harnesses.normalize(it.harness) == target)
+            it.backend == backend &&
+                (target == null || Harnesses.resolveOrDefault(it.harness) == target)
         }
     }
 
@@ -323,7 +324,7 @@ internal constructor(
 
     fun branch(turnItemId: String) {
         val source = current
-        if (source.sessionId == null || !source.canRewind) return
+        if (source.sessionId == null || source.busy) return
         val child =
             Conversation(
                 store = this,

@@ -32,7 +32,7 @@ func TestOpenConversationLink(t *testing.T) {
 	)
 	f := newChatFixture(t)
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Upsert: []hostlink.Session{
-		{ID: cachedID, File: "/home/box/.claude/projects/-w/" + cachedID + ".jsonl", Title: "缓存会话", Cwd: "/home/box/web", Updated: at(15)},
+		{ID: cachedID, Harness: "agy", File: "/home/box/.gemini/antigravity-cli/conversations/" + cachedID + ".pb", Title: "缓存会话", Cwd: "/home/box/web", Updated: at(15)},
 	}})
 	f.tt.Frame()
 
@@ -64,7 +64,7 @@ func TestOpenConversationLink(t *testing.T) {
 	f.see(t, locales.ChatConversationNotFound())
 
 	// 2. 列表里没有的会话：经 sessions.lookup 确认存在后再打开。
-	f.answers["sessions.lookup"] = `[{"id":"` + remoteID + `","file":"/tmp/r.jsonl","harness":"claude","cwd":"/home/box/web","title":"远端会话","live":true}]`
+	f.answers["sessions.lookup"] = `[{"id":"` + remoteID + `","file":"/tmp/r.pb","harness":"agy","cwd":"/home/box/web","title":"远端会话","live":true}]`
 	clickLink(t, f.tt, "远端链接")
 	if calls := f.devices.TakeCallStrings("sessions.lookup"); len(calls) != 1 || !strings.Contains(calls[0], remoteID) {
 		t.Fatalf("远端会话 sessions.lookup = %v", calls)
@@ -100,7 +100,7 @@ func TestPlanCardOpenConversationLink(t *testing.T) {
 	)
 	f := newChatFixture(t)
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Upsert: []hostlink.Session{
-		{ID: cachedID, File: "/home/box/.claude/projects/-w/" + cachedID + ".jsonl", Title: "缓存会话", Cwd: "/home/box/web", Updated: at(15)},
+		{ID: cachedID, Harness: "agy", File: "/home/box/.gemini/antigravity-cli/conversations/" + cachedID + ".pb", Title: "缓存会话", Cwd: "/home/box/web", Updated: at(15)},
 	}})
 	f.tt.Frame()
 

@@ -30,39 +30,80 @@ class StorageTest {
     private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
 
     @Test
+    fun groupsAndKindsFollowAgyFirstCutover() {
+        assertEquals(
+            listOf(StorageGroup.Zeta, StorageGroup.Agy, StorageGroup.Codex),
+            StorageGroup.entries,
+        )
+        assertEquals(
+            listOf(StorageKind.AgyCache, StorageKind.AgyOrphan, StorageKind.AgyLogs),
+            StorageKind.entries.filter { it.group == StorageGroup.Agy },
+        )
+        assertEquals(
+            listOf(StorageKind.CodexLogs),
+            StorageKind.entries.filter { it.group == StorageGroup.Codex },
+        )
+        assertEquals(StorageKind.AgyCache, StorageKind.of("agy-cache"))
+        assertEquals(StorageKind.AgyOrphan, StorageKind.of("agy-orphan"))
+        assertEquals(StorageKind.AgyLogs, StorageKind.of("agy-logs"))
+        assertEquals(StorageKind.CodexLogs, StorageKind.of("codex-logs"))
+        assertNull(StorageKind.of("claude-residue"))
+        assertNull(StorageKind.of("claude-debug"))
+    }
+
+    @Test
     fun parsesTheScanResult() {
         val result =
             json(
                 """
                 {"kinds":[
-                  {"key":"claude-residue","bytes":9000,"files":3,"freeable":8000,"items":2,"busy":null,"parts":[{"name":"file-history","bytes":5000,"items":1},{"name":"projects","bytes":3000,"items":1}]},
-                  {"key":"npm","bytes":100,"files":1,"freeable":100,"items":1,"busy":"npm","parts":[]},
-                  {"key":"tmp","bytes":0,"files":0,"freeable":0,"items":0,"busy":null,"parts":[],"error":true}],
+                  {"key":"agy-cache","bytes":9000,"files":3,"freeable":8000,"items":2,"busy":null,"parts":[{"name":"cache","bytes":5000,"items":1},{"name":"scratch","bytes":3000,"items":1}]},
+                  {"key":"agy-orphan","bytes":6000,"files":4,"freeable":4000,"items":2,"busy":null,"parts":[{"name":"conversations","bytes":2500,"items":1},{"name":"brain","bytes":1500,"items":1}]},
+                  {"key":"agy-logs","bytes":1200,"files":2,"freeable":1200,"items":2,"busy":"agy","parts":[]},
+                  {"key":"codex-logs","bytes":0,"files":0,"freeable":0,"items":0,"busy":null,"parts":[],"error":true}],
                  "projects":[
-                  {"dir":"-small","bytes":10,"files":1,"sessions":1,"cwd":"/small"},
-                  {"dir":"-workspace-claude","bytes":1000,"files":9,"sessions":4,"cwd":"/workspace/claude"}],
-                 "cleanupPeriodDays":null}
+                  {"dir":"__codex__","bytes":100,"files":2,"sessions":1,"cwd":"Codex"},
+                  {"dir":"__agy__","bytes":1000,"files":9,"sessions":4,"cwd":"Antigravity"}]}
                 """,
             )
         val report = Storage.parseReport(result)
-        assertNull(report.cleanupPeriodDays)
-        val residue = report.linux.getValue("claude-residue")
-        assertEquals(8000, residue.freeable)
-        assertEquals(listOf("file-history", "projects"), residue.parts.map { it.name })
-        assertEquals("npm", report.linux.getValue("npm").busy)
-        assertTrue(report.linux.getValue("tmp").failed)
-        assertEquals(listOf("-workspace-claude", "-small"), report.projects.map { it.dir })
-        assertEquals(1010, report.projectBytes)
-        assertEquals("/workspace/claude", report.projects.first().label)
-        val leftover =
+        val cache = report.linux.getValue("agy-cache")
+        assertEquals(8000, cache.freeable)
+        assertEquals(listOf("cache", "scratch"), cache.parts.map { it.name })
+        val orphan = report.linux.getValue("agy-orphan")
+        assertEquals(4000, orphan.freeable)
+        assertEquals(listOf("conversations", "brain"), orphan.parts.map { it.name })
+        assertEquals("agy", report.linux.getValue("agy-logs").busy)
+        assertTrue(report.linux.getValue("codex-logs").failed)
+        assertEquals(
+            listOf(ProjectUsage.AGY_DIR, ProjectUsage.CODEX_DIR),
+            report.projects.map { it.dir },
+        )
+        assertEquals(1100, report.projectBytes)
+        val agy = report.projects[0]
+        assertEquals(StorageGroup.Agy, agy.group)
+        assertEquals(Harnesses.title(Harnesses.AGY), agy.label)
+        assertEquals("~/.gemini/antigravity-cli", agy.subtitlePath)
+        val codex = report.projects[1]
+        assertEquals(StorageGroup.Codex, codex.group)
+        assertEquals(Harnesses.title(Harnesses.CODEX), codex.label)
+        assertEquals("~/.codex", codex.subtitlePath)
+        val agyNoCwd = ProjectUsage(ProjectUsage.AGY_DIR, "", 50, 1)
+        assertEquals(Harnesses.title(Harnesses.AGY), agyNoCwd.label)
+        assertEquals("~/.gemini/antigravity-cli", agyNoCwd.subtitlePath)
+        val codexNoCwd = ProjectUsage(ProjectUsage.CODEX_DIR, "", 50, 1)
+        assertEquals(Harnesses.title(Harnesses.CODEX), codexNoCwd.label)
+        assertEquals("~/.codex", codexNoCwd.subtitlePath)
+        val fallback =
             ProjectUsage(
-                "-tmp-claude-5000--workspace-claude-fddb288d-ee63-439a-904b-692d6c77e5e3-scratchpad",
+                "-tmp-unknown-5000--workspace-demo-fddb288d-ee63-439a-904b-692d6c77e5e3-scratchpad",
                 "",
                 7000,
                 0,
             )
-        assertEquals("-tmp-claude-5000…e5e3-scratchpad", leftover.label)
-        assertEquals(7, Storage.parseReport(json("""{"cleanupPeriodDays":7}""")).cleanupPeriodDays)
+        assertNull(fallback.group)
+        assertEquals("-tmp-unknown-500…e5e3-scratchpad", fallback.label)
+        assertEquals(fallback.label, fallback.subtitlePath)
         assertTrue(Storage.parseReport(json("{}")).linux.isEmpty())
     }
 
@@ -72,15 +113,15 @@ class StorageTest {
             json(
                 """
                 {"sessions":[
-                  {"id":"a","file":"/p/a.jsonl","bytes":10,"updated":2,"live":false},
-                  {"id":"b","file":"/p/b.jsonl","bytes":30,"updated":1,"live":true}],
-                 "rest":5}
+                  {"id":"a","file":"/p/a/transcript.jsonl","bytes":10,"updated":2,"live":false},
+                  {"id":"b","file":"/p/b/transcript.jsonl","bytes":30,"updated":1,"live":true}],
+                 "rest":96800}
                 """,
             )
         val (sessions, rest) = Storage.parseSessions(result)
         assertEquals(listOf("b", "a"), sessions.map { it.id })
         assertTrue(sessions.first().live)
-        assertEquals(5, rest)
+        assertEquals(96800, rest)
     }
 
     @Test
@@ -122,20 +163,75 @@ class StorageTest {
     }
 
     @Test
+    fun partNameKeepsDirectoryNamesVerbatim() {
+        assertEquals("其他", Storage.partName("other"))
+        for (dir in
+            listOf(
+                "cache",
+                "scratch",
+                "crashes",
+                "conversations",
+                "annotations",
+                "presence",
+                "brain",
+                "claude",
+                "projects",
+            )) {
+            assertEquals(dir, Storage.partName(dir))
+        }
+    }
+
+    @Test
     fun confirmSaysWhatHowMuchAndWhatStays() {
-        val usage =
+        val cacheUsage =
             StorageUsage(
                 9000,
                 8000,
                 2,
-                listOf(StoragePart("file-history", 5000, 1), StoragePart("projects", 3000, 1)),
+                listOf(StoragePart("cache", 5000, 1), StoragePart("scratch", 3000, 1)),
             )
-        val text = Storage.confirmMessage(StorageKind.ClaudeResidue, usage)
-        assertTrue(text.startsWith("删除："))
-        assertTrue(text.contains("预计可释放约 8 KB（2 项）"))
-        assertTrue(text.contains("file-history 5 KB"))
-        assertTrue(text.contains("项目中的同名目录 3 KB"))
-        assertTrue(text.contains("对话记录本身不会删除"))
+        val cacheText = Storage.confirmMessage(StorageKind.AgyCache, cacheUsage)
+        assertTrue(cacheText.startsWith("删除："))
+        assertTrue(cacheText.contains("预计可释放约 8 KB（2 项）"))
+        assertTrue(cacheText.contains("其中："))
+        assertTrue(cacheText.contains("cache 5 KB"))
+        assertTrue(cacheText.contains("scratch 3 KB"))
+        assertTrue(cacheText.contains("\n保留："))
+
+        val singleCache =
+            Storage.confirmMessage(
+                StorageKind.AgyCache,
+                StorageUsage(4000, 4000, 1, listOf(StoragePart("crashes", 4000, 1))),
+            )
+        assertTrue(singleCache.contains("其中：crashes 4 KB"))
+
+        val singleOrphan =
+            Storage.confirmMessage(
+                StorageKind.AgyOrphan,
+                StorageUsage(3000, 3000, 1, listOf(StoragePart("brain", 3000, 1))),
+            )
+        assertTrue(singleOrphan.contains("其中：brain 3 KB"))
+
+        val singleLog =
+            Storage.confirmMessage(
+                StorageKind.AgyLogs,
+                StorageUsage(2000, 2000, 1, listOf(StoragePart("log", 2000, 1))),
+            )
+        assertFalse(singleLog.contains("其中："))
+
+        val multiLog =
+            Storage.confirmMessage(
+                StorageKind.CodexLogs,
+                StorageUsage(
+                    5000,
+                    5000,
+                    2,
+                    listOf(StoragePart("log", 3000, 1), StoragePart("other", 2000, 1)),
+                ),
+            )
+        assertTrue(multiLog.contains("log 3 KB"))
+        assertTrue(multiLog.contains("其他 2 KB"))
+
         for (kind in StorageKind.entries) assertTrue(
             kind.name,
             Storage.confirmMessage(kind, StorageUsage(1, 1, 1)).contains("\n保留："),
@@ -144,30 +240,28 @@ class StorageTest {
 
     @Test
     fun summariesAndOutcomes() {
-        assertEquals("正在读取…", Storage.summary(StorageKind.ClaudeResidue, null))
+        assertEquals("正在读取…", Storage.summary(StorageKind.AgyCache, null))
         assertEquals(
-            "claude 正在运行，请稍后清理",
-            Storage.summary(StorageKind.ClaudeResidue, StorageUsage(1, 1, 1, busy = "claude")),
+            "agy 正在运行，请稍后清理",
+            Storage.summary(StorageKind.AgyCache, StorageUsage(1, 1, 1, busy = "agy")),
         )
-        assertEquals("无可清理内容", Storage.summary(StorageKind.ClaudeResidue, StorageUsage(5)))
+        assertEquals("无可清理内容", Storage.summary(StorageKind.AgyOrphan, StorageUsage(5)))
         assertEquals(
             "可清理 2 KB（3 项）",
-            Storage.summary(StorageKind.ClaudeResidue, StorageUsage(5000, 2000, 3)),
+            Storage.summary(StorageKind.AgyLogs, StorageUsage(5000, 2000, 3)),
         )
         assertEquals(
             "已释放 2 KB",
-            Storage.outcomeText(StorageKind.ClaudeResidue, CleanOutcome(2000, 3)),
+            Storage.outcomeText(StorageKind.CodexLogs, CleanOutcome(2000, 3)),
         )
         assertTrue(
-            Storage.outcomeText(StorageKind.ClaudeResidue, CleanOutcome(2000, 3, failed = 1))
+            Storage.outcomeText(StorageKind.AgyOrphan, CleanOutcome(2000, 3, failed = 1))
                 .contains("1 项未删除"),
         )
         assertEquals(
-            "claude 正在运行，本次跳过清理已删对话的残留",
-            Storage.outcomeText(StorageKind.ClaudeResidue, CleanOutcome(0, 0, busy = "claude")),
+            "agy 正在运行，本次跳过清理${StorageKind.AgyCache.title}",
+            Storage.outcomeText(StorageKind.AgyCache, CleanOutcome(0, 0, busy = "agy")),
         )
-        assertEquals("30 天（默认）", Storage.cleanupText(null))
-        assertEquals("7 天", Storage.cleanupText(7))
     }
 
     private fun aged(file: File, ago: Long = 60 * 60 * 1000L): File {

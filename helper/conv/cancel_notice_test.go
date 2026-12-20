@@ -1,9 +1,13 @@
 package conv
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
 
-// Antigravity 的桥因用户发了新消息撤回确认时，确认收起并留一句提示；Claude Code 自己撤回的（不带 reason）、
-// 撤回的确认本就不在的，都不留提示。
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
+)
+
+// Antigravity 的桥因用户发了新消息撤回确认时，确认收起并留一句提示；不带 reason 或撤回已不在的确认，都不留提示。
 func TestPromptCancelledByNewMessageNotice(t *testing.T) {
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
@@ -21,17 +25,19 @@ func TestPromptCancelledByNewMessageNotice(t *testing.T) {
 		return n
 	}
 	ask := func(id string) string {
-		return `{"type":"control_request","request_id":"` + id + `","request":{"subtype":"can_use_tool","tool_name":"run_command","input":{"CommandLine":"ls"}}}`
+		return busOut("agy", bridgeproto.PermissionRequestBody{
+			RequestID: id, ToolName: "run_command", Input: json.RawMessage(`{"CommandLine":"ls"}`),
+		})
 	}
-	h.feed(c, l, initLine("s1"), ask("p1"), `{"type":"control_cancel_request","request_id":"p1"}`)
+	h.feed(c, l, initLine("s1"), ask("p1"), busOut("agy", bridgeproto.PromptCancelBody{RequestID: "p1"}))
 	if n := notices(); n != 0 {
 		t.Fatalf("不带 reason 的撤回：%d 条提示", n)
 	}
-	h.feed(c, l, ask("p2"), `{"type":"control_cancel_request","request_id":"p2","reason":"`+CancelReasonNewMessage+`"}`)
+	h.feed(c, l, ask("p2"), busOut("agy", bridgeproto.PromptCancelBody{RequestID: "p2", Reason: bridgeproto.CancelReasonNewMessage}))
 	if n := notices(); n != 1 {
 		t.Fatalf("因新消息撤回：%d 条提示", n)
 	}
-	h.feed(c, l, `{"type":"control_cancel_request","request_id":"p2","reason":"`+CancelReasonNewMessage+`"}`)
+	h.feed(c, l, busOut("agy", bridgeproto.PromptCancelBody{RequestID: "p2", Reason: bridgeproto.CancelReasonNewMessage}))
 	if n := notices(); n != 1 {
 		t.Fatalf("撤回已不在的确认：%d 条提示", n)
 	}

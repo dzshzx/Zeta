@@ -20,16 +20,20 @@ func TestDataDirUsesEnvOrHome(t *testing.T) {
 	}
 }
 
-func TestSessionLogRoundTripAndLegacyCompatibility(t *testing.T) {
+func TestSessionLogRoundTripAndRejectsMissingTool(t *testing.T) {
 	dir := t.TempDir()
-	// 写入一条历史 Claude 记录（无 tool / account_id）与一条坏行
-	legacy := "{\"ts\":1795300000.5,\"session_id\":\"s-legacy\",\"account\":\"claude-b\"}\n" +
+	// 缺 tool 的未迁移行与坏行均视为坏行跳过（零运行时回退）
+	raw := "{\"ts\":1795300000.5,\"session_id\":\"s-no-tool\",\"account\":\"claude-b\"}\n" +
+		"{\"ts\":1795300000.6,\"tool\":\"claude\",\"session_id\":\"s-claude\",\"account\":\"claude-b\"}\n" +
 		"{not json\n" +
-		"{\"ts\":1795300001,\"session_id\":\"\"}\n"
-	if err := os.WriteFile(SessionLogPath(dir), []byte(legacy), 0o644); err != nil {
+		"{\"ts\":1795300001,\"tool\":\"codex\",\"session_id\":\"\"}\n"
+	if err := os.WriteFile(SessionLogPath(dir), []byte(raw), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Unix(1795300010, 250_000_000)
+	if err := AppendSession(dir, SessionEntry{Tool: "", SessionID: "s-empty", Account: "agy-a"}, now); err == nil {
+		t.Fatal("AppendSession 缺少 tool 应报错")
+	}
 	if err := AppendSession(dir, SessionEntry{
 		Tool:      ToolCodex,
 		SessionID: "s-codex",
@@ -53,11 +57,11 @@ func TestSessionLogRoundTripAndLegacyCompatibility(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bad != 2 || len(all) != 3 {
-		t.Fatalf("ReadSessions('') = len %d, bad %d; want 3, 2", len(all), bad)
+	if bad != 3 || len(all) != 3 {
+		t.Fatalf("ReadSessions('') = len %d, bad %d; want 3, 3", len(all), bad)
 	}
-	if all[0].EffectiveTool() != ToolClaude || all[0].SessionID != "s-legacy" || all[0].Account != "claude-b" {
-		t.Errorf("历史行解析不符: %+v", all[0])
+	if all[0].EffectiveTool() != ToolClaude || all[0].SessionID != "s-claude" || all[0].Account != "claude-b" {
+		t.Errorf("显式历史 Claude 行解析不符: %+v", all[0])
 	}
 	if all[1].Tool != ToolCodex || all[1].AccountID != "0123456789abcdef" || all[1].TS != 1795300010.25 {
 		t.Errorf("Codex 行解析不符: %+v", all[1])
@@ -67,7 +71,7 @@ func TestSessionLogRoundTripAndLegacyCompatibility(t *testing.T) {
 	}
 
 	claudeOnly, bad, err := ReadSessions(dir, ToolClaude)
-	if err != nil || bad != 2 || len(claudeOnly) != 1 || claudeOnly[0].SessionID != "s-legacy" {
+	if err != nil || bad != 3 || len(claudeOnly) != 1 || claudeOnly[0].SessionID != "s-claude" {
 		t.Fatalf("ReadSessions(claude) = %+v (bad=%d, err=%v)", claudeOnly, bad, err)
 	}
 	codexOnly, _, err := ReadSessions(dir, ToolCodex)

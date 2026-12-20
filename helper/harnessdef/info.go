@@ -33,43 +33,7 @@ func subagentModelsHead() []sessionproto.HarnessOption {
 	return []sessionproto.HarnessOption{option("", locales.M("harnessModelDefault")), option("inherit", locales.M("harnessModelInherit"))}
 }
 
-// Info 只算一次（claudeInfo），之后给同一份：结果只读。
-func (claude) Info() sessionproto.HarnessInfo { return claudeInfo() }
-
-var claudeInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
-	c := claude{}
-	modeOpts := []sessionproto.HarnessOption{
-		modeOption("default", locales.M("harnessModeDefault"), sessionproto.RiskSafe),
-		modeOption("acceptEdits", locales.M("harnessModeAcceptEdits"), sessionproto.RiskEdits),
-		modeOption("plan", locales.M("harnessModePlan"), sessionproto.RiskPlan),
-		modeOption("auto", locales.M("harnessModeAuto"), sessionproto.RiskAuto),
-		modeOption("dontAsk", locales.M("harnessModeDontAsk"), sessionproto.RiskSafe),
-		modeOption("bypassPermissions", locales.M("harnessModeBypass"), sessionproto.RiskDanger),
-	}
-	return withEffortMenu(sessionproto.HarnessInfo{
-		Name:  c.Name(),
-		Names: sessionproto.HarnessNames{Title: c.DisplayName(), Short: "Claude", CLI: "Claude Code", Command: "claude", Site: "claude.ai"},
-		Files: sessionproto.HarnessFiles{Instructions: "CLAUDE.md", GlobalRules: "~/.claude/CLAUDE.md", MemoryIndex: "MEMORY.md",
-			ConfigDir: "~/.claude", Settings: "~/.claude/settings.json", Agents: "~/.claude/agents", Skills: "~/.claude/skills",
-			Hooks: "~/.claude/settings.json", ProjectHooks: ".claude/settings.json"},
-		Login:                 sessionproto.LoginCodeWithState,
-		Relay:                 sessionproto.HarnessRelay{Protocol: "Anthropic Messages", KeyHint: "sk-…"},
-		RuleExample:           "Bash(npm run test:*)",
-		EffortCommand:         "/effort",
-		Caps:                  c.Caps().HarnessCaps,
-		PermissionModeOptions: modeOpts,
-		DefaultMode:           "default",
-		ModeUnset:             option("", locales.M("harnessModeUnsetPermissions")),
-		FallbackModels:        []sessionproto.HarnessOption{fixed("fable", "Fable"), fixed("opus", "Opus"), fixed("sonnet", "Sonnet"), fixed("haiku", "Haiku")},
-		ModelEfforts:          []sessionproto.HarnessModelEffort{{Match: "haiku", Levels: []string{"low", "medium", "high", "xhigh", "max"}}},
-		SubagentModels: append(subagentModelsHead(), fixed("sonnet", "Sonnet"), fixed("opus", "Opus"),
-			fixed("haiku", "Haiku"), fixed("fable", "Fable")),
-		Tools:      infoTools(c.Tools()),
-		HookEvents: sessionproto.ClaudeHookEvents,
-	})
-})
-
-// Info 同 claude.Info。
+// Info 只算一次（agyInfo），之后给同一份：结果只读。
 func (agy) Info() sessionproto.HarnessInfo { return agyInfo() }
 
 var agyInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
@@ -136,7 +100,7 @@ const (
 	CodexCompactScopeBodyAfterPrefix = "body_after_prefix"
 )
 
-// Info 同 claude.Info。
+// Info 同 agy.Info。
 func (codex) Info() sessionproto.HarnessInfo { return codexInfo() }
 
 // IsAutoApproveMode 按工具各自声明的 PermissionModeOptions 判断 mode 是否属于免逐项人工审批模式（RiskAuto / RiskDanger）；

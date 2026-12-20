@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
@@ -40,7 +41,7 @@ func (f *fakeSubagent) call(n int) SubagentRequest {
 	return f.calls[n]
 }
 
-const testFile = "/home/u/.claude/projects/p/s1/subagents/agent-a1.jsonl"
+const testFile = "/home/u/.zeta/projects/p/s1/subagents/agent-a1.jsonl"
 
 func boolPtr(v bool) *bool { return &v }
 
@@ -298,9 +299,20 @@ func TestSubagentLiveEventsAndDedup(t *testing.T) {
 		return last["loaded"] == true
 	})
 	h.feed(c, l,
-		`{"type":"assistant","parent_tool_use_id":"toolu_1","message":{"id":"m1","content":[{"type":"tool_use","id":"t1","name":"Read","input":{}}]}}`,
-		`{"type":"user","parent_tool_use_id":"toolu_1","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"内容"}]}}`,
-		`{"type":"assistant","parent_tool_use_id":"toolu_2","message":{"id":"m9","content":[{"type":"tool_use","id":"t9","name":"Bash","input":{}}]}}`)
+		busOutHdr(bridgeproto.Header{Harness: bridgeproto.HarnessAgy, ParentAgentID: "toolu_1"}, bridgeproto.AssistantMessageBody{
+			MessageID: "m1",
+			Blocks:    []bridgeproto.ContentBlock{{Type: "tool_use", ToolID: "t1", ToolName: "Read", Input: json.RawMessage(`{}`)}},
+		}),
+		busOutHdr(bridgeproto.Header{Harness: bridgeproto.HarnessAgy, ParentAgentID: "toolu_1"}, bridgeproto.ToolResultBody{
+			ToolCallID: "t1",
+			Status:     bridgeproto.ToolCompleted,
+			Text:       "内容",
+		}),
+		busOutHdr(bridgeproto.Header{Harness: bridgeproto.HarnessAgy, ParentAgentID: "toolu_2"}, bridgeproto.AssistantMessageBody{
+			MessageID: "m9",
+			Blocks:    []bridgeproto.ContentBlock{{Type: "tool_use", ToolID: "t9", ToolName: "Bash", Input: json.RawMessage(`{}`)}},
+		}),
+	)
 	items, last := h.subagentView(1, "toolu_1")
 	if got := kinds(items); !reflect.DeepEqual(got, []string{"work Read/success"}) || last["tool_uses"] != 1.0 {
 		t.Fatalf("输出流补上的：%v，工具调用 %v", got, last["tool_uses"])
@@ -336,7 +348,11 @@ func TestSubagentOutcomeAndSettle(t *testing.T) {
 		return res, nil
 	}}
 	h, c, l := subagentHarness(t, fake)
-	h.feed(c, l, `{"type":"system","subtype":"task_started","task_id":"a1","tool_use_id":"toolu_1","task_type":"local_agent"}`)
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.TaskStartedBody{
+		TaskID:    "a1",
+		ToolUseID: "toolu_1",
+		TaskType:  bridgeproto.TaskTypeLocalAgent,
+	}))
 	h.call(1, "conv.subagent", map[string]any{"conv": "a", "tool_use_id": "toolu_1", "watch": true})
 	waitFor(t, "读到记录", func() bool { return fake.count() > 0 })
 	if got := fake.call(0).AgentID; got != "a1" {
@@ -346,7 +362,10 @@ func TestSubagentOutcomeAndSettle(t *testing.T) {
 		_, last := h.subagentView(1, "toolu_1")
 		return last["running"] == true && last["loaded"] == true
 	})
-	h.feed(c, l, `{"type":"system","subtype":"task_notification","task_id":"a1","status":"completed"}`)
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.TaskCompletedBody{
+		TaskID: "a1",
+		Status: "completed",
+	}))
 	items, last := h.subagentView(1, "toolu_1")
 	if last["running"] != false || last["outcome"] != "completed" {
 		t.Fatalf("报了结局还在跑：%v", last)
@@ -371,25 +390,39 @@ func TestResumedSubagentRunsAgain(t *testing.T) {
 		return res, nil
 	}}
 	h, c, l := subagentHarness(t, fake)
-	h.feed(c, l, `{"type":"system","subtype":"task_started","task_id":"a1","tool_use_id":"toolu_1","task_type":"local_agent"}`)
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.TaskStartedBody{
+		TaskID:    "a1",
+		ToolUseID: "toolu_1",
+		TaskType:  bridgeproto.TaskTypeLocalAgent,
+	}))
 	h.call(1, "conv.subagent", map[string]any{"conv": "a", "tool_use_id": "toolu_1", "watch": true})
 	waitFor(t, "在跑", func() bool {
 		_, last := h.subagentView(1, "toolu_1")
 		return last["running"] == true && last["loaded"] == true
 	})
-	h.feed(c, l, `{"type":"system","subtype":"task_notification","task_id":"a1","status":"completed"}`)
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.TaskCompletedBody{
+		TaskID: "a1",
+		Status: "completed",
+	}))
 	if _, last := h.subagentView(1, "toolu_1"); last["running"] != false || last["outcome"] != "completed" {
 		t.Fatalf("报了结局还在跑：%v", last)
 	}
 
-	h.feed(c, l, `{"type":"system","subtype":"task_started","task_id":"a1","tool_use_id":"toolu_send","task_type":"local_agent"}`)
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.TaskStartedBody{
+		TaskID:    "a1",
+		ToolUseID: "toolu_send",
+		TaskType:  bridgeproto.TaskTypeLocalAgent,
+	}))
 	if _, last := h.subagentView(1, "toolu_1"); last["running"] != true || last["outcome"] != nil {
 		t.Fatalf("续派以后该重新算在跑、没有结局：%v", last)
 	}
 	n := fake.count()
 	waitFor(t, "续派以后接着读记录", func() bool { return fake.count() > n+2 })
 
-	h.feed(c, l, `{"type":"system","subtype":"task_notification","task_id":"a1","status":"failed"}`)
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.TaskCompletedBody{
+		TaskID: "a1",
+		Status: "failed",
+	}))
 	if _, last := h.subagentView(1, "toolu_1"); last["running"] != false || last["outcome"] != "failed" {
 		t.Fatalf("续派的这一次报了结局：%v", last)
 	}
@@ -458,7 +491,10 @@ func TestSubagentUnwatchAndRelease(t *testing.T) {
 	h.call(1, "conv.subagent", map[string]any{"conv": "a", "tool_use_id": "toolu_1", "watch": false})
 	h.call(2, "conv.close", map[string]any{"conv": "b"})
 	a, b := len(h.subagentPushes(1, "toolu_1")), len(h.subagentPushes(2, "toolu_1"))
-	h.feed(c, l, `{"type":"assistant","parent_tool_use_id":"toolu_1","message":{"id":"m1","content":[{"type":"tool_use","id":"t1","name":"Read","input":{}}]}}`)
+	h.feed(c, l, busOutHdr(bridgeproto.Header{Harness: bridgeproto.HarnessAgy, ParentAgentID: "toolu_1"}, bridgeproto.AssistantMessageBody{
+		MessageID: "m1",
+		Blocks:    []bridgeproto.ContentBlock{{Type: "tool_use", ToolID: "t1", ToolName: "Read", Input: json.RawMessage(`{}`)}},
+	}))
 	waitSubagentStopped(t, c, "toolu_1", "没人看时不读")
 	if len(h.subagentPushes(1, "toolu_1")) != a || len(h.subagentPushes(2, "toolu_1")) != b {
 		t.Fatal("停止看以后还在推")
@@ -483,7 +519,7 @@ func TestSubagentSessionsAfterClear(t *testing.T) {
 		return SubagentResult{Missing: true}, nil
 	}}
 	h, c, l := subagentHarness(t, fake)
-	h.feed(c, l, `{"type":"conversation_reset","new_conversation_id":"s2"}`)
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.ConversationResetBody{NewSessionID: "s2"}))
 	h.call(1, "conv.subagent", map[string]any{"conv": "a", "tool_use_id": "toolu_1", "watch": true})
 	waitFor(t, "读一次", func() bool { return fake.count() > 0 })
 	if got := fake.call(0).Sessions; !reflect.DeepEqual(got, []string{"s2", "s1"}) {
@@ -646,11 +682,20 @@ func TestForkedSkillStepOpensItsSubagent(t *testing.T) {
 	}}
 	h, c, l := subagentHarness(t, fake)
 	marked := func() bool { return stepOf(c, "toolu_skill").Subagent }
-	h.feed(c, l, `{"type":"assistant","message":{"id":"m9","content":[{"type":"tool_use","id":"toolu_skill","name":"Skill","input":{"skill":"code-review"}}]}}`)
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.AssistantMessageBody{
+		MessageID: "m9",
+		Blocks:    []bridgeproto.ContentBlock{{Type: "tool_use", ToolID: "toolu_skill", ToolName: "Skill", Input: json.RawMessage(`{"skill":"code-review"}`)}},
+	}))
 	if marked() {
 		t.Fatal("技能还没报在子代理里跑，那一步不该标成起了子代理")
 	}
-	h.feed(c, l, `{"type":"system","subtype":"task_started","task_id":"aa652907e421fbd19","tool_use_id":"toolu_skill","description":"/code-review","subagent_type":"general-purpose","is_backgrounded":false,"spawn_depth":1,"task_type":"local_agent","skip_transcript":true,"ambient":true}`)
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.TaskStartedBody{
+		TaskID:       "aa652907e421fbd19",
+		ToolUseID:    "toolu_skill",
+		Description:  "/code-review",
+		SubagentType: "general-purpose",
+		TaskType:     bridgeproto.TaskTypeLocalAgent,
+	}))
 	if !marked() {
 		t.Fatal("task_started 报了以后，那一步该标成起了子代理")
 	}
@@ -672,7 +717,11 @@ func TestForkedCommandGetsAStepThatOpensItsSubagent(t *testing.T) {
 	}}
 	h, c, l := subagentHarness(t, fake)
 	id := transcript.ForkedCommandID("ae97b81ce0b0e991b")
-	h.feed(c, l, `{"type":"system","subtype":"task_started","task_id":"ae97b81ce0b0e991b","description":"/code-review","task_type":"local_agent"}`)
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.TaskStartedBody{
+		TaskID:      "ae97b81ce0b0e991b",
+		Description: "/code-review",
+		TaskType:    bridgeproto.TaskTypeLocalAgent,
+	}))
 	if s := stepOf(c, id); !s.Subagent || s.Status != transcript.ToolRunning || s.Name != "Skill" {
 		t.Fatalf("task_started 报了以后该有在跑、起了子代理的技能那一步：%+v", s)
 	}
@@ -685,15 +734,26 @@ func TestForkedCommandGetsAStepThatOpensItsSubagent(t *testing.T) {
 		t.Fatalf("交给 zeta-helper 的子代理 id：%q", got)
 	}
 	h.feed(c, l,
-		`{"type":"assistant","parent_tool_use_id":"forked-command-code-review","message":{"id":"s1","content":[{"type":"tool_use","id":"t1","name":"Read","input":{}}]}}`,
-		`{"type":"user","parent_tool_use_id":"forked-command-code-review","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"内容"}]}}`)
+		busOutHdr(bridgeproto.Header{Harness: bridgeproto.HarnessAgy, ParentAgentID: "forked-command-code-review"}, bridgeproto.AssistantMessageBody{
+			MessageID: "s1",
+			Blocks:    []bridgeproto.ContentBlock{{Type: "tool_use", ToolID: "t1", ToolName: "Read", Input: json.RawMessage(`{}`)}},
+		}),
+		busOutHdr(bridgeproto.Header{Harness: bridgeproto.HarnessAgy, ParentAgentID: "forked-command-code-review"}, bridgeproto.ToolResultBody{
+			ToolCallID: "t1",
+			Status:     bridgeproto.ToolCompleted,
+			Text:       "内容",
+		}),
+	)
 	if items, _ := h.subagentView(1, id); !reflect.DeepEqual(kinds(items), []string{"work Read/success"}) {
 		t.Fatalf("输出流补上的：%v", kinds(items))
 	}
 	if _, last := h.subagentView(1, id); last["state"] != sessionproto.SubagentRunning {
 		t.Fatalf("还在跑时查看页的状态：%v", last["state"])
 	}
-	h.feed(c, l, `{"type":"system","subtype":"task_notification","task_id":"ae97b81ce0b0e991b","status":"completed"}`)
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.TaskCompletedBody{
+		TaskID: "ae97b81ce0b0e991b",
+		Status: "completed",
+	}))
 	if s := stepOf(c, id); s.Status != transcript.ToolSuccess || !s.Subagent {
 		t.Fatalf("结局到了那一步该做完：%+v", s)
 	}
@@ -721,8 +781,9 @@ func TestStoppedForkedCommandIsNotMarkedFailed(t *testing.T) {
 	h, c, l := subagentHarness(t, &fakeSubagent{})
 	id := transcript.ForkedCommandID("a2")
 	h.feed(c, l,
-		`{"type":"system","subtype":"task_started","task_id":"a2","description":"/code-review","task_type":"local_agent"}`,
-		`{"type":"system","subtype":"task_notification","task_id":"a2","status":"stopped"}`)
+		busOut(bridgeproto.HarnessAgy, bridgeproto.TaskStartedBody{TaskID: "a2", Description: "/code-review", TaskType: bridgeproto.TaskTypeLocalAgent}),
+		busOut(bridgeproto.HarnessAgy, bridgeproto.TaskCompletedBody{TaskID: "a2", Status: "stopped"}),
+	)
 	if s := stepOf(c, id); s.Status != transcript.ToolRunning {
 		t.Fatalf("停下以后还没到一轮结束，那一步该留着：%+v", s)
 	}
@@ -732,7 +793,11 @@ func TestTaskStartedWithoutCallOrCommandAddsNoStep(t *testing.T) {
 	h, c, l := subagentHarness(t, &fakeSubagent{})
 	count := func() any { v, _ := c.Call(func() (any, error) { return len(c.r.Items), nil }); return v }
 	before := count()
-	h.feed(c, l, `{"type":"system","subtype":"task_started","task_id":"a1","description":"compact","task_type":"local_agent"}`)
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.TaskStartedBody{
+		TaskID:      "a1",
+		Description: "compact",
+		TaskType:    bridgeproto.TaskTypeLocalAgent,
+	}))
 	if after := count(); after != before {
 		t.Fatalf("不该补出条目：之前 %v 条，之后 %v 条", before, after)
 	}
@@ -768,10 +833,8 @@ func TestSubagentOutcomeFromHistoryStep(t *testing.T) {
 		result     *HistoryEvent
 		want       string
 	}{
-		{"技能答完", "Skill", ptrEvent(histToolResult("toolu_x", "", false, "a1")), sessionproto.SubagentCompleted},
-		{"技能出错", "Skill", ptrEvent(histToolResult("toolu_x", "", true, "a1")), sessionproto.SubagentFailed},
-		{"技能没等到结果就中断了", "Skill", nil, sessionproto.SubagentUnfinished},
-		{"Agent 派到后台", "Agent", ptrEvent(histToolResult("toolu_x", "", false, "a1")), sessionproto.SubagentUnfinished},
+		{"invoke_subagent 派到后台", "invoke_subagent", ptrEvent(histToolResult("toolu_x", "", false, "a1")), sessionproto.SubagentUnfinished},
+		{"invoke_subagent 没等到结果就中断了", "invoke_subagent", nil, sessionproto.SubagentUnfinished},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t)
@@ -834,13 +897,20 @@ func TestResumedSubagentWithFinishedMetaRestartsPolling(t *testing.T) {
 	})
 	readsBefore := fake.count()
 
-	h.feed(c, l, `{"type":"system","subtype":"task_started","tool_use_id":"toolu_a","task_id":"a1","task_type":"local_agent"}`)
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.TaskStartedBody{
+		ToolUseID: "toolu_a",
+		TaskID:    "a1",
+		TaskType:  bridgeproto.TaskTypeLocalAgent,
+	}))
 	waitFor(t, "续派后切回在跑并读到新日志", func() bool {
 		_, last := h.subagentView(1, "toolu_a")
 		return last["running"] == true && last["state"] == sessionproto.SubagentRunning && fake.count() > readsBefore
 	})
 
-	h.feed(c, l, `{"type":"system","subtype":"task_notification","task_id":"a1","status":"completed"}`)
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.TaskCompletedBody{
+		TaskID: "a1",
+		Status: "completed",
+	}))
 	waitFor(t, "新结局到达后回到已完成", func() bool {
 		_, last := h.subagentView(1, "toolu_a")
 		return last["running"] == false && last["state"] == sessionproto.SubagentCompleted
@@ -854,26 +924,42 @@ func TestSubagentTaskNotificationErrorPropagationAndRecovery(t *testing.T) {
 		return res, nil
 	}}
 	h, c, l := subagentHarness(t, fake)
-	h.feed(c, l, `{"type":"system","subtype":"task_started","task_id":"a1","tool_use_id":"toolu_1","task_type":"local_agent"}`)
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.TaskStartedBody{
+		TaskID:    "a1",
+		ToolUseID: "toolu_1",
+		TaskType:  bridgeproto.TaskTypeLocalAgent,
+	}))
 	h.call(1, "conv.subagent", map[string]any{"conv": "a", "tool_use_id": "toolu_1", "watch": true})
 	waitFor(t, "在跑", func() bool {
 		_, last := h.subagentView(1, "toolu_1")
 		return last["running"] == true && last["loaded"] == true
 	})
 
-	h.feed(c, l, `{"type":"system","subtype":"task_notification","task_id":"a1","status":"failed","summary":"API 请求限流"}`)
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.TaskCompletedBody{
+		TaskID:  "a1",
+		Status:  "failed",
+		Summary: "API 请求限流",
+	}))
 	_, last := h.subagentView(1, "toolu_1")
 	if last["state"] != sessionproto.SubagentFailed || last["error"] != "API 请求限流" {
 		t.Fatalf("失败时应透传 error：state=%v error=%v", last["state"], last["error"])
 	}
 
-	h.feed(c, l, `{"type":"system","subtype":"task_started","task_id":"a1","tool_use_id":"toolu_send","task_type":"local_agent"}`)
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.TaskStartedBody{
+		TaskID:    "a1",
+		ToolUseID: "toolu_send",
+		TaskType:  bridgeproto.TaskTypeLocalAgent,
+	}))
 	_, last = h.subagentView(1, "toolu_1")
 	if _, hasErr := last["error"]; last["state"] != sessionproto.SubagentRunning || hasErr {
 		t.Fatalf("续派恢复后应清空 error：state=%v error=%v", last["state"], last["error"])
 	}
 
-	h.feed(c, l, `{"type":"system","subtype":"task_notification","task_id":"a1","status":"completed","summary":"已完成"}`)
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.TaskCompletedBody{
+		TaskID:  "a1",
+		Status:  "completed",
+		Summary: "已完成",
+	}))
 	_, last = h.subagentView(1, "toolu_1")
 	if _, hasErr := last["error"]; last["state"] != sessionproto.SubagentCompleted || hasErr {
 		t.Fatalf("完成后不应带 error：state=%v error=%v", last["state"], last["error"])

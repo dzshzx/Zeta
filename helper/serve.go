@@ -21,7 +21,7 @@ import (
 // 协议一行一个 JSON，除 ping 外均原样转发给常驻核心进程 zeta-helper core。
 
 const (
-	serveProtocol    = 8
+	serveProtocol    = core.Protocol
 	serveIdle        = 90 * time.Second
 	coreWriteTimeout = 30 * time.Second
 	handoverWait     = 10 * time.Second
@@ -238,10 +238,14 @@ func cmdServe(e *harness.Env, idle time.Duration, in io.ReadCloser, out io.Write
 	s := &serveSession{o: newServeOut(out)}
 	link, err := dialCore(e, s.o)
 	if err != nil {
-		if !errors.Is(err, errCoreProtocol) {
-			err = errors.New("无法连接 Zeta 核心：" + err.Error())
+		hello := fsutil.Obj{"type": "zeta_hello", "protocol": 0}
+		if errors.Is(err, errCoreProtocol) {
+			hello["code"] = core.CodeProtocolMismatch
+			hello["error"] = err.Error()
+		} else {
+			hello["error"] = "无法连接 Zeta 核心：" + err.Error()
 		}
-		sendErr := s.o.send(fsutil.Obj{"type": "zeta_hello", "protocol": 0, "error": err.Error()})
+		sendErr := s.o.send(hello)
 		s.o.drain(time.Second)
 		s.o.abort()
 		_ = out.Close()

@@ -6,19 +6,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
+	"strings"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
-	"github.com/dzshzx/Zeta/helper/acctlog"
-	"github.com/dzshzx/Zeta/helper/claudeswitch"
-	"github.com/dzshzx/Zeta/helper/claudeswitch/account"
 	"github.com/dzshzx/Zeta/helper/reading"
 )
 
-// runRecord 是 usage record：读 stdin、解析额度载荷并记入对应账号的读数文件。
-// 读数属于 --account 指定的来源，未指定时归本进程当前的 Claude 账号（currentAccount）。
-// 没有有效窗口、读数未变化或当前是非账号目标时正常返回 nil；非认得的额度 JSON 返回 reading.ErrNotReading。
+// runRecord 是 usage record：读 stdin、解析额度载荷并记入 --account 显式指定的来源读数文件。
+// 未指定 --account 时报错（零 Claude 实时探针回退）；非认得的额度 JSON 返回 reading.ErrNotReading。
 func runRecord(args *Args, stdin io.Reader, now time.Time) error {
 	data, err := io.ReadAll(stdin)
 	if err != nil {
@@ -31,11 +27,11 @@ func runRecord(args *Args, stdin io.Reader, now time.Time) error {
 		}
 		return err
 	}
-	tool, name, acctID, skip, err := resolveRecordTarget(args)
-	if err != nil || skip {
+	tool, name, err := resolveRecordTarget(args)
+	if err != nil {
 		return err
 	}
-	entries := accounts.SnapshotReadingEntries(tool, name, acctID, snap)
+	entries := accounts.SnapshotReadingEntries(tool, name, "", snap)
 	for _, entry := range entries {
 		if _, err := reading.Append(args.DataDir, entry, now); err != nil {
 			return err
@@ -44,29 +40,14 @@ func runRecord(args *Args, stdin io.Reader, now time.Time) error {
 	return nil
 }
 
-func resolveRecordTarget(args *Args) (tool, name, acctID string, skip bool, err error) {
-	if args.Account != "" {
-		t, a, ok := parseSourceKey(args.Account)
-		if !ok {
-			return "", "", "", false, fmt.Errorf("record: 不是账号名: '%s'", args.Account)
-		}
-		return t, a, "", false, nil
+func resolveRecordTarget(args *Args) (tool, name string, err error) {
+	raw := strings.TrimSpace(args.Account)
+	if raw == "" {
+		return "", "", errors.New("record: 请通过 --account 显式指定目标账号（如 agy:agy-a、codex:codex-a）")
 	}
-	name, acctID, isTarget := currentAccount()
-	// 非账号目标，或有明确账号标识但默认槽位已被他号占用时跳过写入。
-	if isTarget || (name == "" && acctID != "") {
-		return "", "", "", true, nil
+	t, a, ok := parseSourceKey(raw)
+	if !ok {
+		return "", "", fmt.Errorf("record: 不是账号名: '%s'", args.Account)
 	}
-	if !isAccountName(name) {
-		return "", "", "", false, fmt.Errorf("record: 不是账号名: '%s'", name)
-	}
-	return acctlog.ToolClaude, name, acctID, false, nil
-}
-
-func currentAccount() (name, accountID string, target bool) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return account.NameAt(home), "", false
-	}
-	return claudeswitch.CurrentSessionAccount(home)
+	return t, a, nil
 }

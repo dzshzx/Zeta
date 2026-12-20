@@ -66,7 +66,6 @@ internal fun ChatTopBar(
     onFind: (() -> Unit)?,
     onLaunch: (() -> Unit)?,
     launchActive: Boolean,
-    onMcp: (() -> Unit)?,
     backgroundCount: Int?,
     onBackground: () -> Unit,
     artifactCount: Int,
@@ -99,7 +98,6 @@ internal fun ChatTopBar(
                     onFind,
                     onLaunch,
                     launchActive,
-                    onMcp,
                     backgroundCount,
                     onBackground,
                     artifactCount,
@@ -113,7 +111,6 @@ internal fun ChatTopBar(
                         onFind = onFind,
                         onLaunch = onLaunch,
                         launchActive = launchActive,
-                        onMcp = onMcp,
                         backgroundCount = backgroundCount,
                         onBackground = onBackground,
                         artifactCount = artifactCount,
@@ -249,7 +246,6 @@ private fun overflowEntries(
     onFind: (() -> Unit)?,
     onLaunch: (() -> Unit)?,
     launchActive: Boolean,
-    onMcp: (() -> Unit)?,
     backgroundCount: Int?,
     onBackground: () -> Unit,
     artifactCount: Int,
@@ -276,7 +272,6 @@ private fun overflowEntries(
                             selected = launchActive,
                         )
                     },
-                    onMcp?.let { MenuItem(Strings.chatMcpServers(), ZetaIcons.Puzzle, it) },
                     backgroundCount?.let {
                         MenuItem(
                             Strings.chatStatusTabAgents(it),

@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
@@ -48,20 +49,24 @@ func TestLiveConversationLinksAsyncCheckAndCombinedImages(t *testing.T) {
 	h.feed(c, l, initLine("s1"))
 
 	h.feed(c, l,
-		`{"type":"stream_event","event":{"type":"message_start","message":{"id":"m1"}}}`,
-		`{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}}`,
-		`{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"先看 <conversation://`+idMissing+`>"}}}`,
+		busOut("agy", bridgeproto.MessageStartBody{MessageID: "m1"}),
+		busOut("agy", bridgeproto.ContentDeltaBody{MessageID: "m1", BlockIndex: 0, BlockKind: "thinking", Delta: "先看 <conversation://" + idMissing + ">"}),
 	)
 	if n := checkCount.Load(); n != 0 {
 		t.Fatalf("流式思考期间不应调用 SessionFile，实际 %d", n)
 	}
 
 	h.feed(c, l,
-		`{"type":"stream_event","event":{"type":"content_block_stop","index":0}}`,
-		`{"type":"stream_event","event":{"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}}`,
-		`{"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"参考 [旧话](conversation://`+idExist+`) 和 [已删](conversation://`+idMissing+`)\n\n![图](pic.png)"}}}`,
-		`{"type":"stream_event","event":{"type":"content_block_stop","index":1}}`,
-		`{"type":"assistant","message":{"id":"m1","content":[{"type":"thinking","thinking":"先看 <conversation://`+idMissing+`>"},{"type":"text","text":"参考 [旧话](conversation://`+idExist+`) 和 [已删](conversation://`+idMissing+`)\n\n![图](pic.png)"}]}}`,
+		busOut("agy", bridgeproto.ContentBlockStopBody{MessageID: "m1", BlockIndex: 0, BlockKind: "thinking"}),
+		busOut("agy", bridgeproto.ContentDeltaBody{MessageID: "m1", BlockIndex: 1, BlockKind: "text", Delta: "参考 [旧话](conversation://" + idExist + ") 和 [已删](conversation://" + idMissing + ")\n\n![图](pic.png)"}),
+		busOut("agy", bridgeproto.ContentBlockStopBody{MessageID: "m1", BlockIndex: 1, BlockKind: "text"}),
+		busOut("agy", bridgeproto.AssistantMessageBody{
+			MessageID: "m1",
+			Blocks: []bridgeproto.ContentBlock{
+				{Type: "thinking", Text: "先看 <conversation://" + idMissing + ">"},
+				{Type: "text", Text: "参考 [旧话](conversation://" + idExist + ") 和 [已删](conversation://" + idMissing + ")\n\n![图](pic.png)"},
+			},
+		}),
 		resultOK,
 	)
 
@@ -184,7 +189,10 @@ func TestSubagentConversationLinksFileAndLive(t *testing.T) {
 		return m["rendered_text"] == "已删 目标 (deadbeef)"
 	})
 
-	h.feed(c, l, `{"type":"assistant","parent_tool_use_id":"toolu_1","message":{"id":"sm2","content":[{"type":"text","text":"实时 [文件](out.zip) <conversation://`+idExist+`>"}]}}`)
+	h.feed(c, l, busOutHdr(bridgeproto.Header{Harness: "agy", ParentAgentID: "toolu_1"}, bridgeproto.AssistantMessageBody{
+		MessageID: "sm2",
+		Blocks:    []bridgeproto.ContentBlock{{Type: "text", Text: "实时 [文件](out.zip) <conversation://" + idExist + ">"}},
+	}))
 	c.bg.Wait()
 	waitFor(t, "子代理实时回答异步改写链接", func() bool {
 		items, _ := h.subagentView(1, "toolu_1")
@@ -216,12 +224,15 @@ func TestMarkdownAttachmentLinkLiveAndHistory(t *testing.T) {
 		} else {
 			h.call(1, "conv.send", map[string]any{"conv": "a", "text": "打包"})
 			h.feed(c, h.link(0), initLine("s1"),
-				`{"type":"stream_event","event":{"type":"message_start","message":{"id":"m1"}}}`,
-				`{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}`,
-				`{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"[最新候选 ZIP](module/"}}}`,
-				`{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"release/build_abc1234.zip)"}}}`,
-				`{"type":"stream_event","event":{"type":"content_block_stop","index":0}}`,
-				`{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"`+src+`"}]}}`, resultOK)
+				busOut("agy", bridgeproto.MessageStartBody{MessageID: "m1"}),
+				busOut("agy", bridgeproto.ContentDeltaBody{MessageID: "m1", BlockIndex: 0, BlockKind: "text", Delta: "[最新候选 ZIP](module/"}),
+				busOut("agy", bridgeproto.ContentDeltaBody{MessageID: "m1", BlockIndex: 0, BlockKind: "text", Delta: "release/build_abc1234.zip)"}),
+				busOut("agy", bridgeproto.ContentBlockStopBody{MessageID: "m1", BlockIndex: 0, BlockKind: "text"}),
+				busOut("agy", bridgeproto.AssistantMessageBody{
+					MessageID: "m1",
+					Blocks:    []bridgeproto.ContentBlock{{Type: "text", Text: src}},
+				}),
+				resultOK)
 		}
 		h.settle(c)
 		if got := h.item(1, "answer", src)["rendered_text"]; got != want {
@@ -344,11 +355,14 @@ func TestPlanPromptRenderedPlanKeepsInputUntouchedAndSVGSplit(t *testing.T) {
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/work"})
 	c := h.conv(1, "a")
 
-	const rawInput = `{"plan":"修改 ` + "`src/main.go:12`" + ` 与 [配置](cfg.yaml:3-8)\n\uE200visualize\uE202{\"path\":\"out/c.html\"}\uE201","planFilePath":"/h/.claude/plans/x.md"}`
-	line := []byte(`{"type":"control_request","request_id":"req-plan","request":{"subtype":"can_use_tool","tool_name":"ExitPlanMode","input":` + rawInput + `}}`)
-	p := prompt.Parse(line)
+	const rawInput = `{"plan":"修改 ` + "`src/main.go:12`" + ` 与 [配置](cfg.yaml:3-8)\n\uE200visualize\uE202{\"path\":\"out/c.html\"}\uE201","planFilePath":"/h/.zeta/plans/x.md"}`
+	p := prompt.ParseBusFrame(bridgeproto.Frame{Harness: "agy", Kind: bridgeproto.KindPermissionRequest}, bridgeproto.PermissionRequestBody{
+		RequestID: "req-plan",
+		ToolName:  "ExitPlanMode",
+		Input:     []byte(rawInput),
+	})
 	if p == nil || !p.IsPlan {
-		t.Fatalf("prompt.Parse failed: %+v", p)
+		t.Fatalf("prompt.ParseBusFrame failed: %+v", p)
 	}
 	origInput := string(p.Input)
 	_, err := c.Call(func() (any, error) {

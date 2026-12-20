@@ -20,11 +20,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.HarnessDesc
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.claude.Subagent
-import com.dzshzx.zeta.core.claude.SubagentDraft
 import com.dzshzx.zeta.core.clipLine
 import com.dzshzx.zeta.core.effortChoices
 import com.dzshzx.zeta.core.effortLabel
+import com.dzshzx.zeta.core.harness.Subagent
+import com.dzshzx.zeta.core.harness.SubagentDraft
 import com.dzshzx.zeta.core.hub.HubModelChoice
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage

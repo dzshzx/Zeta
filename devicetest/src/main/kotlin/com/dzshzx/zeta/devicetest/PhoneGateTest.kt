@@ -3,7 +3,7 @@ package com.dzshzx.zeta.devicetest
 import com.dzshzx.zeta.core.TestTimer
 import com.dzshzx.zeta.devicetest.kit.ColdStart
 import com.dzshzx.zeta.devicetest.kit.Device
-import com.dzshzx.zeta.devicetest.kit.FakeClaude
+import com.dzshzx.zeta.devicetest.kit.FakeAgy
 import com.dzshzx.zeta.devicetest.kit.RemoteHost
 import com.dzshzx.zeta.devicetest.kit.SETTINGS_APP
 import com.dzshzx.zeta.devicetest.kit.Step
@@ -20,22 +20,22 @@ import org.junit.Rule
 import org.junit.Test
 
 /**
- * 后台屏幕的睡、醒与收掉（虚拟屏真的关掉、再打开、销毁）。假 Claude 先在后台屏幕上开系统设置，测试读到结果后放标记，Claude Code
+ * 后台屏幕的睡、醒与收掉（虚拟屏真的关掉、再打开、销毁）。假 AGY 先在后台屏幕上开系统设置，测试读到结果后放标记，AGY
  * 进程随即意外退出：对话把后台屏幕留着、让它睡下，上面应用的音频焦点还回去。接下来：
  * - 新进程接着会话再调 screen：后台屏幕被唤醒，结果里提一句「刚从休眠中唤醒」，音频焦点重新禁掉；
  * - 或者人离开这个对话不再回来：没有对话拿着的后台屏幕到点（[TestTimer.AgentDisplayUnheld]，正式版 30 分钟）收掉，设置随它关闭。
  *
  * 唤醒与那一句的判断、暂停与接管的闸门、哪些屏算没人用由单元测试覆盖（AgentDisplayWakeTest、ControlGateTest、PhoneHostReclaimTest）。 假
- * Claude 不写会话记录，没有要删的测试会话。
+ * AGY 不写会话记录，没有要删的测试会话。
  */
 class PhoneGateTest {
     @get:Rule val zeta = ZetaRule()
 
     @Test
     fun backgroundScreenSleepsWhenProcessExitsAndWakesOnNextUse() = closingSettings {
-        FakeClaude.play(
+        FakeAgy.play(
             OPEN_THEN_EXIT,
-            turn("假 Claude · 后台屏幕醒来", Step.phone("screen"), Step.text("后台屏幕醒了。")),
+            turn("假 AGY · 后台屏幕醒来", Step.phone("screen"), Step.text("后台屏幕醒了。")),
         )
         Zeta.launch()
         val results = ToolResults()
@@ -60,7 +60,7 @@ class PhoneGateTest {
     @ColdStart
     fun backgroundScreenNobodyHoldsIsReclaimedWithItsApps() = closingSettings {
         shortenTimers(TestTimer.AgentDisplayUnheld to 5_000)
-        FakeClaude.play(OPEN_THEN_EXIT)
+        FakeAgy.play(OPEN_THEN_EXIT)
         Zeta.coldStart()
         RemoteHost.authorizeZetaKey()
         val screen = openOnScreenThatFallsAsleep(ToolResults())
@@ -79,7 +79,7 @@ class PhoneGateTest {
         }
     }
 
-    /** 让假 Claude 在后台屏幕上打开设置再退出，等到后台屏幕睡下，返回它的屏号。 */
+    /** 让假 AGY 在后台屏幕上打开设置再退出，等到后台屏幕睡下，返回它的屏号。 */
     private fun openOnScreenThatFallsAsleep(results: ToolResults): Int {
         Zeta.send("gate-sleep")
         val opened = results.await(1, 30_000)
@@ -87,7 +87,7 @@ class PhoneGateTest {
         val on = Zeta.displaysWith("$SETTINGS/")
         assertTrue("设置没有只开在后台屏幕上：开在屏 $on", on.size == 1 && 0 !in on)
         assertTrue("设置在后台屏幕上，音频焦点没有禁掉：${audioFocus()}", audioFocusIgnored())
-        FakeClaude.mark("seen")
+        FakeAgy.mark("seen")
         // 虚拟屏摘下画面后变成 OFF，上面的应用像熄屏一样停到 STOPPED，任务和页面都留着
         waitUntil("进程退出后后台屏幕睡下，上面的设置停下（STOPPED）", 30_000) {
             Zeta.activityState("$SETTINGS/") == "STOPPED"
@@ -120,7 +120,7 @@ class PhoneGateTest {
         val DISPLAY = Regex("""^\s*Display #(\d+)""", RegexOption.MULTILINE)
         val OPEN_THEN_EXIT: JSONObject =
             turn(
-                "假 Claude · 后台屏幕睡下",
+                "假 AGY · 后台屏幕睡下",
                 Step.text("我在后台屏幕上打开系统设置。"),
                 Step.phone("open_app", "app" to SETTINGS, "display" to "background"),
                 Step.wait("seen"),

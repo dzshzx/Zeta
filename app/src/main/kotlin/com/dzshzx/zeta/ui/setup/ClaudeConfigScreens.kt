@@ -47,9 +47,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.ServeError
-import com.dzshzx.zeta.core.claude.AgyConfigCore
-import com.dzshzx.zeta.core.claude.ClaudeConfigCore
-import com.dzshzx.zeta.core.claude.TextDocument
+import com.dzshzx.zeta.core.harness.HarnessConfigCore
+import com.dzshzx.zeta.core.harness.HarnessExtensionsCore
+import com.dzshzx.zeta.core.harness.TextDocument
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.FloatingBarPlacement
 import com.dzshzx.zeta.ui.components.FloatingBarVisibility
@@ -101,11 +101,12 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
 internal fun rememberConfigClient(
     backend: String,
     harness: String = Harnesses.DEFAULT,
-): ClaudeConfigCore {
+): HarnessConfigCore {
     val bridge = LocalHubBridge.current
-    return remember(bridge, backend, harness) {
-        bridge?.let { ClaudeConfigCore.of(it, backend, harness) }
-            ?: ClaudeConfigCore(Harnesses.normalize(harness)) { _, _, _ ->
+    val resolved = Harnesses.resolveOrDefault(harness)
+    return remember(bridge, backend, resolved) {
+        bridge?.let { HarnessConfigCore.of(it, backend, resolved) }
+            ?: HarnessConfigCore(resolved) { _, _, _ ->
                 throw ServeError(Strings.coreNotConnected())
             }
     }
@@ -114,12 +115,13 @@ internal fun rememberConfigClient(
 @Composable
 internal fun rememberAgyConfigClient(
     backend: String,
-    harness: String = AgyConfigCore.DEFAULT_HARNESS,
-): AgyConfigCore {
+    harness: String = HarnessExtensionsCore.DEFAULT_HARNESS,
+): HarnessExtensionsCore {
     val bridge = LocalHubBridge.current
-    return remember(bridge, backend, harness) {
-        bridge?.let { AgyConfigCore.of(it, backend, harness) }
-            ?: AgyConfigCore(Harnesses.normalize(harness)) { _, _, _ ->
+    val resolved = Harnesses.resolveOrDefault(harness)
+    return remember(bridge, backend, resolved) {
+        bridge?.let { HarnessExtensionsCore.of(it, backend, resolved) }
+            ?: HarnessExtensionsCore(resolved) { _, _, _ ->
                 throw ServeError(Strings.coreNotConnected())
             }
     }
@@ -291,7 +293,7 @@ private const val MAX_DOCUMENT_BYTES = 1024 * 1024
 
 @Composable
 internal fun ConfigDocumentEditor(
-    client: ClaudeConfigCore,
+    client: HarnessConfigCore,
     path: String,
     title: String,
     fileLabel: String,

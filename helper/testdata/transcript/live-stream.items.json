@@ -24,7 +24,7 @@
       {
         "kind": "tool",
         "id": "toolu_1",
-        "name": "Bash",
+        "name": "run_command",
         "input": {
           "command": "ls",
           "timeout": 1.5e3

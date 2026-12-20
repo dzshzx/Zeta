@@ -16,16 +16,29 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/internal/ready"
-	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 const (
-	endSessionFrame   = `{"type":"control_request","request_id":"zeta-end","request":{"subtype":"end_session"}}`
 	termGrace         = 5 * time.Second
 	detachGrace       = 3 * time.Second
 	unopenedIdleLimit = time.Minute
 )
+
+func endSessionPayload(harness string) []byte {
+	b, err := bridgeproto.EncodeFrame(bridgeproto.Header{
+		Harness:   harness,
+		Direction: bridgeproto.DirIn,
+	}, bridgeproto.ControlRequestBody{
+		RequestID: "zeta-end",
+		Action:    bridgeproto.ControlEndSession,
+	})
+	if err != nil {
+		return nil
+	}
+	return b
+}
 
 // DaemonConfig 是 host-run 守护进程的启动参数。
 type DaemonConfig struct {
@@ -51,7 +64,7 @@ func ParseDaemonArgs(argv []string) (DaemonConfig, error) {
 	fs.StringVar(&cfg.Key, "key", "", "host key")
 	fs.StringVar(&cfg.Cwd, "cwd", "", "working directory")
 	fs.StringVar(&cfg.Title, "title", "", "initial title")
-	fs.StringVar(&cfg.Harness, "harness", sessionproto.HarnessClaude, "harness name")
+	fs.StringVar(&cfg.Harness, "harness", "", "harness name")
 	fs.StringVar(&cfg.UserMode, "user-mode", "", "initial user mode")
 	fs.BoolVar(&cfg.AllowAll, "allow-all", false, "initial allow all")
 	fs.StringVar(&clientJSON, "client", "", "initial client json")
@@ -75,7 +88,11 @@ func ParseDaemonArgs(argv []string) (DaemonConfig, error) {
 func RunDaemon(cfg DaemonConfig) int {
 	home := cmp.Or(cfg.Home, os.Getenv("HOME"))
 	name := cmp.Or(cfg.Name, os.Getenv("ZETA_NAME"), "zeta")
-	harness := sessionproto.NormalizeHarness(cmp.Or(cfg.Harness, os.Getenv("ZETA_HARNESS")))
+	harness := cmp.Or(cfg.Harness, os.Getenv("ZETA_HARNESS"))
+	if err := bridgeproto.ValidateHarness(harness); err != nil {
+		fmt.Fprintf(os.Stderr, "zeta: invalid harness: %v\n", err)
+		return 97
+	}
 	if !validKey(cfg.Key) {
 		fmt.Fprintln(os.Stderr, "zeta: 托管标识无效")
 		return 97
@@ -150,6 +167,9 @@ type daemon struct {
 }
 
 func newDaemon(home, name, dir, harness string, cfg DaemonConfig) (*daemon, error) {
+	if err := bridgeproto.ValidateHarness(harness); err != nil {
+		return nil, err
+	}
 	_ = os.RemoveAll(dir)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
@@ -166,7 +186,7 @@ func newDaemon(home, name, dir, harness string, cfg DaemonConfig) (*daemon, erro
 		return nil, err
 	}
 
-	parsed := parseLaunchArgs(cfg.Args, os.Getenv("ANTHROPIC_BASE_URL"))
+	parsed := parseLaunchArgs(cfg.Args)
 	mark := name + "/" + cfg.Key
 	child, err := launchChild(home, name, cfg.Cwd, harness, mark, parsed, cfg.Bridges, errFile)
 	if err != nil {
@@ -177,14 +197,15 @@ func newDaemon(home, name, dir, harness string, cfg DaemonConfig) (*daemon, erro
 	}
 
 	meta := Meta{
-		PID:      child.PID(),
-		Harness:  harness,
-		Session:  parsed.resume,
-		Cwd:      cfg.Cwd,
-		Title:    cfg.Title,
-		UserMode: cfg.UserMode,
-		AllowAll: cfg.AllowAll,
-		Client:   cfg.Client,
+		BusProtocol: bridgeproto.ProtocolVersion,
+		PID:         child.PID(),
+		Harness:     harness,
+		Session:     parsed.resume,
+		Cwd:         cfg.Cwd,
+		Title:       cfg.Title,
+		UserMode:    cfg.UserMode,
+		AllowAll:    cfg.AllowAll,
+		Client:      cfg.Client,
 	}
 	if err := WriteMeta(dir, meta); err != nil {
 		child.Kill()
@@ -241,10 +262,7 @@ func launchChild(home, name, cwd, harness, mark string, parsed parsedLaunchArgs,
 	}
 	bin := harness
 	args := parsed.args
-	if harness == sessionproto.HarnessClaude {
-		bin, args = resolveClaudeLaunch(home, name, parsed)
-	}
-	env := buildChildEnv(os.Environ(), home, name, filepath.Base(mark), harness, lang)
+	env := buildChildEnv(os.Environ(), home, name, filepath.Base(mark), lang)
 	return startExecChild(bin, args, cwd, env, errLog, mark)
 }
 
@@ -453,7 +471,9 @@ func (d *daemon) requestStop(released bool) {
 }
 
 func (d *daemon) runStopSequence() {
-	d.enqueueInput([]byte(endSessionFrame), true, nil)
+	if frame := endSessionPayload(d.harness); len(frame) > 0 {
+		d.enqueueInput(frame, true, nil)
+	}
 	select {
 	case <-d.doneCh:
 		return
@@ -580,7 +600,7 @@ func (d *daemon) handleAttach(conn net.Conn, r *bufio.Reader, from int) {
 		defer writeMu.Unlock()
 		return writeFrame(conn, resp)
 	}
-	if err := send(sockResp{Type: frameAttached, From: from, Key: d.key}); err != nil {
+	if err := send(sockResp{Type: frameAttached, BusProtocol: bridgeproto.ProtocolVersion, From: from, Key: d.key}); err != nil {
 		return
 	}
 

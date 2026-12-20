@@ -138,8 +138,8 @@ func (l *ChatLink) Call(ctx context.Context, method string, params map[string]an
 	before := l.pushes()
 	result, err := l.dispatch(c, onCall)
 	if method == "conv.prepare" && err == nil && l.pushes() == before {
-		l.Push(`{"type":"conv.items","conv":"` + c.Conv() + `","full":true,"items":[{"kind":"notice","id":"n1","text":"启动失败：假设备上没有 claude",` +
-			`"code":"noticeStartFailed","args":{"reason":"假设备上没有 claude"}}]}`)
+		l.Push(`{"type":"conv.items","conv":"` + c.Conv() + `","full":true,"items":[{"kind":"notice","id":"n1","text":"启动失败：假设备上没有 agy",` +
+			`"code":"noticeStartFailed","args":{"reason":"假设备上没有 agy"}}]}`)
 	}
 	return result, err
 }

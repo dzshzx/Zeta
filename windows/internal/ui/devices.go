@@ -152,7 +152,7 @@ func (a *App) addHost(target string) {
 	})
 }
 
-// addedSummary 是加上以后给人看的：Claude Code 版本、系统、私钥、主机指纹。
+// addedSummary 是加上以后给人看的：工具版本、系统、私钥、主机指纹。
 func addedSummary(f host.Found, key string) string {
 	text := f.Summary()
 	if key != "" {

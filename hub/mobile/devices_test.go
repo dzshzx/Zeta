@@ -275,7 +275,7 @@ func TestDeviceTrustHostKeyClearKeyAndCheck(t *testing.T) {
 		Found: host.Found{
 			Home:       "/home/newme",
 			Hostname:   "new-host",
-			Claude:     "2.0.0",
+			Agy:        "0.24.0",
 			System:     "Linux x86_64",
 			HostKey:    key2,
 			MatchedKey: "k-1",

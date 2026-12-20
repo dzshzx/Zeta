@@ -110,7 +110,9 @@ func (h *Hub) searchHosts(ctx context.Context, conns map[string]*chatConn, needl
 						if item != nil {
 							s := *item
 							s.Backend = id
-							s.Harness = sessionproto.NormalizeHarness(s.Harness)
+							if parsed, err := sessionproto.ParseHarness(s.Harness); err == nil {
+								s.Harness = parsed
+							}
 							h.search.extra[key] = s
 						}
 						h.revs.Sessions++

@@ -12,12 +12,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/claudestore"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/occupancy"
-	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/helper/sessionstore"
 )
 
 const ListLimit = harness.ListLimit
@@ -44,7 +43,7 @@ func SummaryItem(s harness.Summary, marks SessionMarks) fsutil.Obj {
 		"id": s.ID, "file": s.File, "cwd": s.Cwd, "title": s.Title,
 		"preview": s.Preview, "preview_code": s.PreviewCode(),
 		"updated": s.Updated, "created": s.Created, "replied": cmp.Or(s.Replied, s.Created),
-		"rank": pos.Rank, "rank_rev": pos.Rev, "harness": cmp.Or(s.Harness, sessionproto.HarnessClaude),
+		"rank": pos.Rank, "rank_rev": pos.Rev, "harness": s.Harness,
 		"external": marks.External[s.ID], "archived": archived, "pinned": pinned,
 		"live": marks.Owners[s.ID] != "",
 	}
@@ -244,7 +243,7 @@ func LookupSessions(e *harness.Env, ids []string) []fsutil.Obj {
 	files := e.SessionFilesByID(context.Background(), ids)
 	for _, id := range ids {
 		for _, f := range validCopies(context.Background(), SortedSessionFiles(files[id])) {
-			s, ok, err := f.record.Summarize(&claudestore.ReplyMark{})
+			s, ok, err := f.record.Summarize(&sessionstore.ReplyMark{})
 			if err == nil && ok {
 				items = append(items, SummaryItem(s, marks))
 				break

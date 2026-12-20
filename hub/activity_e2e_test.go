@@ -2,8 +2,6 @@ package hub
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
@@ -11,20 +9,13 @@ import (
 )
 
 func TestAnotherClientsTurnShowsAsAnsweringThenUnread(t *testing.T) {
-	e := newE2E(t, `{"steps":[{"text":"前半"},{"wait":"go","ms":20000},{"text":"后半"}]}`+"\n")
+	e := newE2E(t, `{"steps":[{"text":"前半"},{"waitMark":"go","waitMs":20000},{"text":"后半"}]}`+"\n")
 	h := e.hub
 	const id = "aaaaaaaa-0000-4000-8000-000000000021"
-	dir := filepath.Join(e.server.Home, ".claude/projects/-w")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, id+".jsonl"),
-		[]byte(`{"type":"user","cwd":"`+e.server.Home+`","sessionId":"`+id+`","message":{"role":"user","content":"别处的"}}`+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	seedAgySession(t, e.server.Home, id, e.server.Home, "", "别处的")
 	h.Start()
 	e.until(t, "侧栏列出它", func() bool { return find(h, id).ID != "" })
-	session := hostlink.Session{ID: id, Backend: h.Hosts()[0].ID}
+	session := hostlink.Session{ID: id, Backend: h.Hosts()[0].ID, Harness: "agy"}
 	if got := h.Status(session, Local{}); got.Activity != Quiet {
 		t.Fatalf("还没人开着时：%+v", got)
 	}
@@ -42,12 +33,6 @@ func TestAnotherClientsTurnShowsAsAnsweringThenUnread(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	marks := filepath.Join(e.server.Home, ".local/bin/marks")
-	if err := os.MkdirAll(marks, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(marks, "go"), nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeFakeAgyMark(t, e.server.Home, "go")
 	e.until(t, "侧栏显示新回答", func() bool { return h.Status(session, Local{}).Activity == Unread })
 }

@@ -7,8 +7,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sync"
 
 	"github.com/dzshzx/Zeta/client/drafts"
+	"github.com/dzshzx/Zeta/helper/atomicfile"
+	"github.com/dzshzx/Zeta/helper/filelock"
 )
 
 const (
@@ -17,8 +20,9 @@ const (
 	draftsDir  = "drafts"
 )
 
-// Drafts 是存草稿的文件和图片目录。哪个 goroutine 上用都行，但同一时间只该有一个在写。
+// Drafts 是存草稿的文件和图片目录。哪个 goroutine 或进程上并发读写都安全（经 helper/filelock 与 helper/atomicfile 串行落盘）。
 type Drafts struct {
+	mu    sync.Mutex
 	store *Store
 	dir   string
 }
@@ -44,22 +48,34 @@ func (d *Drafts) Save(list []drafts.Draft, image func(id string) []byte) error {
 	if err := d.store.unreadable; err != nil {
 		return fmt.Errorf("草稿文件打开时没读出来，这次运行不存草稿：%w", err)
 	}
-	kept := drafts.Fit(list)
-	var err error
-	if len(kept) == 0 {
-		err = d.store.Delete(keyDrafts)
-	} else {
-		err = d.store.SetString(keyDrafts, drafts.Encode(kept))
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	baseDir := filepath.Dir(d.store.path)
+	if err := os.MkdirAll(baseDir, 0o755); err != nil {
+		return err
 	}
-	wanted := map[string]bool{}
-	for _, r := range kept {
-		for _, im := range r.Images {
-			if imageName.MatchString(im.ID) {
-				wanted[im.ID] = true
+	return filelock.WithFileLock(draftsLockPath(baseDir), func() error {
+		kept := drafts.Fit(list)
+		var err error
+		if len(kept) == 0 {
+			err = d.store.Delete(keyDrafts)
+		} else {
+			err = d.store.SetString(keyDrafts, drafts.Encode(kept))
+		}
+		wanted := map[string]bool{}
+		for _, r := range kept {
+			for _, im := range r.Images {
+				if imageName.MatchString(im.ID) {
+					wanted[im.ID] = true
+				}
 			}
 		}
-	}
-	return errors.Join(err, d.syncImages(image, wanted))
+		return errors.Join(err, d.syncImages(image, wanted))
+	})
+}
+
+func draftsLockPath(dir string) string {
+	return filepath.Join(dir, ".zeta_drafts.lock")
 }
 
 // Image 读草稿里图片 id 的内容。
@@ -83,7 +99,7 @@ func (d *Drafts) syncImages(image func(id string) []byte, wanted map[string]bool
 			continue
 		}
 		if data := image(id); data != nil {
-			errs = append(errs, writeAtomic(file, data, 0o600))
+			errs = append(errs, atomicfile.WriteDurable(file, data, 0o600))
 		}
 	}
 	entries, err := os.ReadDir(d.dir)

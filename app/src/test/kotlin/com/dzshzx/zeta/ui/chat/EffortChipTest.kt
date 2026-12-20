@@ -44,39 +44,7 @@ class EffortChipTest : ComposeUiTest() {
     }
 
     @Test
-    fun ultracodeToggleGroupAndBoltGauge() {
-        val levels = EffortLevels.filter { it.first in listOf("low", "high") }
-        assertEquals(1, effortMenuEntries("high", levels, ultracode = null, onPick = {}).size)
-        val toggled = mutableListOf<Boolean>()
-        for (on in listOf(false, true)) {
-            val groups =
-                effortMenuEntries(
-                    "high",
-                    levels,
-                    ultracode = on,
-                    onUltracode = { toggled += it },
-                    onPick = {},
-                )
-            assertEquals(2, groups.size)
-            val item = groups[1].items.single()
-            assertEquals("Ultracode", item.text)
-            assertSame(if (on) ZetaIcons.UltracodeOn else ZetaIcons.UltracodeOff, item.icon)
-            assertEquals(
-                if (on) Strings.composerUltracodeOn() else Strings.composerUltracodeOff(),
-                item.stateDescription,
-            )
-            assertEquals(1, groups.sumOf { g -> g.items.count { it.selected } })
-            item.onClick?.invoke()
-        }
-        assertEquals(listOf(true, false), toggled)
-
-        val toggleOnly = effortMenuEntries(null, emptyList(), ultracode = false, onPick = {})
-        assertEquals(listOf("Ultracode"), toggleOnly.flatMap { g -> g.items.map { it.text } })
-        assertEquals(
-            1,
-            effortMenuEntries("high", emptyList(), ultracode = false, onPick = {}).size,
-        )
-
+    fun boltGaugeCachesDistinctFromPlainGauge() {
         val plain = effortGauge(2, 4)
         val bolt = effortGauge(2, 4, bolts = 1)
         assertTrue(plain !== bolt)
@@ -112,7 +80,7 @@ class EffortChipTest : ComposeUiTest() {
         assertEquals(speed.choices.map { it.second }, groups[1].items.map { it.text })
         assertEquals(listOf(false, true, false), groups[1].items.map { it.selected })
         assertEquals(
-            listOf(ZetaIcons.UltracodeOff, ZetaIcons.UltracodeOn, ZetaIcons.BoltDouble),
+            listOf(ZetaIcons.SpeedOff, ZetaIcons.SpeedOn, ZetaIcons.BoltDouble),
             groups[1].items.map { it.icon },
         )
         assertEquals(List(2) { effortGauge(it + 1, 2) }, groups[0].items.map { it.icon })

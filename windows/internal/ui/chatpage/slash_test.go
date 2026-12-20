@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
-	"github.com/dzshzx/Zeta/hub/chat/items"
 	comp "github.com/dzshzx/Zeta/hub/composer"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
@@ -59,7 +58,7 @@ func TestSlashCommandsFilterAndInsert(t *testing.T) {
 	f.notSee(t, "/review")
 }
 
-// 句中空一格再打 / 也提示（同 Claude Code 终端界面），选了只换掉那个词；紧挨着别的字时不提示；光标挪回那个词又列出来。
+// 句中空一格再打 / 也提示，选了只换掉那个词；紧挨着别的字时不提示；光标挪回那个词又列出来。
 func TestSlashCommandsMidText(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -118,17 +117,21 @@ func TestSlashCaretFollowsTyping(t *testing.T) {
 	}
 }
 
-// 还没接着 Claude Code 进程时开始打 /，让核心先起好进程（conv.prepare）：一个词只问一次，起好后列的是 Claude Code 报的命令，
+// 还没接着进程时开始打 /，让核心先起好进程（conv.prepare）：一个词只问一次，起好后列的是工具报的命令，
 // 模型菜单换成它报的模型；已经接着进程时不再问。
 func TestSlashPreparesTheProcess(t *testing.T) {
 	f := newChatFixture(t)
+	f.answers["config.models.read"] = `{"relay":"","model":"","models":[` +
+		`{"id":"gemini-4-neon","displayName":"Gemini 4 Neon"},` +
+		`{"id":"claude-sonnet-4-6","displayName":"Claude Sonnet 4.6"}` +
+		`]}`
 	f.newChat(t)
 	f.push(`"process":false,"commands":null,"models":null`)
 	f.click(t, "模型")
-	f.see(t, "Opus", "Sonnet", "Haiku")
-	f.clickMenuItem(t, "Fable")
-	if got := f.link().Took(); len(got) != 1 || got[0].Method != "conv.model" || got[0].JSON() != `{"conv":"w1","value":"fable"}` {
-		t.Fatalf("新对话选 Fable：%+v", got)
+	f.see(t, "Neon", "Sonnet 4.6")
+	f.clickMenuItem(t, "Neon")
+	if got := f.link().Took(); len(got) != 1 || got[0].Method != "conv.model" || got[0].JSON() != `{"conv":"w1","value":"gemini-4-neon"}` {
+		t.Fatalf("新对话选 Neon：%+v", got)
 	}
 	f.click(t, "消息")
 	f.tt.Type("看一下")
@@ -145,7 +148,7 @@ func TestSlashPreparesTheProcess(t *testing.T) {
 	f.see(t, "/review", "审查改动")
 	f.tt.Key(0, ui.KeyEscape)
 	f.tt.Type(" /c")
-	if got := f.link().Methods(); len(got) != 0 {
+	if got := f.sent("conv.prepare"); len(got) != 0 {
 		t.Fatalf("已经接着进程又问了：%v", got)
 	}
 	f.click(t, "模型")
@@ -176,8 +179,8 @@ func TestSlashSettingsSuggestions(t *testing.T) {
 	}
 	f.push(`"commands":[{"name":"config","description":"native config"},{"name":"permissions","description":"native permissions"}]`)
 	_, got = f.app.suggestions(p, "/", 1)
-	if len(got) != 2 || got[0].Name != "config" || got[0].Description != locales.ClaudecfgConfigTitle(Harness(f.hub, "", "").Names.Title) ||
-		got[1].Name != "permissions" || got[1].Description != locales.ClaudecfgPermissions() {
+	if len(got) != 2 || got[0].Name != "config" || got[0].Description != locales.HarnesscfgConfigTitle(Harness(f.hub, "", "").Names.Title) ||
+		got[1].Name != "permissions" || got[1].Description != locales.HarnesscfgPermissions() {
 		t.Fatalf("同名时应只列本地补全：%+v", got)
 	}
 }
@@ -207,12 +210,12 @@ func TestSlashSettingsOpenForCurrentChat(t *testing.T) {
 			} else {
 				f.tt.Key(0, ui.KeyEnter)
 			}
-			want := settingsOpened{id: f.id, tool: sessionproto.HarnessClaude, permissions: tc.permissions, cwd: "/home/box/this-chat"}
+			want := settingsOpened{id: f.id, tool: sessionproto.HarnessAgy, permissions: tc.permissions, cwd: "/home/box/this-chat"}
 			if len(f.shell.settings) != 1 || f.shell.settings[0] != want {
 				t.Fatalf("应打开当前对话设备的设置，实际为 %+v", f.shell.settings)
 			}
 			if got := f.sent("conv.send"); got != nil {
-				t.Fatalf("裸命令不应发给 Claude Code：%v", got)
+				t.Fatalf("裸命令不应直接发送：%v", got)
 			}
 			if f.app.pane != p || p.draft != "" || len(p.att.Files) != 1 || p.att.Files[0] != file {
 				t.Fatal("只应清除命令文字，保留对话与附件")
@@ -221,7 +224,7 @@ func TestSlashSettingsOpenForCurrentChat(t *testing.T) {
 	}
 }
 
-func TestSlashSettingsPreserveNormalSendAndEdit(t *testing.T) {
+func TestSlashSettingsPreserveNormalSend(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
 	for _, text := range []string{"/config theme=dark", "/permissions extra", "看看 /config 怎么用"} {
@@ -231,13 +234,6 @@ func TestSlashSettingsPreserveNormalSendAndEdit(t *testing.T) {
 		if got := f.sent("conv.send"); len(got) != 1 || !strings.Contains(got[0], `"text":"`+text+`"`) {
 			t.Fatalf("发送请求：%v", got)
 		}
-	}
-	f.app.pane.acts.editing = &edit{user: items.Item{ID: "u1"}}
-	if !f.app.sendWith("/permissions", nil) || len(f.shell.settings) != 0 {
-		t.Fatal("编辑旧消息时不应打开设置")
-	}
-	if got := f.sent("conv.rewrite"); len(got) != 1 || !strings.Contains(got[0], `"text":"/permissions"`) {
-		t.Fatalf("编辑请求：%v", got)
 	}
 }
 

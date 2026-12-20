@@ -1,10 +1,10 @@
 package com.dzshzx.zeta.ui.setup
 
 import com.dzshzx.zeta.core.DEFAULT_CORE_TIMEOUT_MS
-import com.dzshzx.zeta.core.claude.ClaudeConfigCore
-import com.dzshzx.zeta.core.claude.PermissionBehavior
-import com.dzshzx.zeta.core.claude.PermissionRule
-import com.dzshzx.zeta.core.claude.PermissionsQuery
+import com.dzshzx.zeta.core.harness.HarnessConfigCore
+import com.dzshzx.zeta.core.harness.PermissionBehavior
+import com.dzshzx.zeta.core.harness.PermissionRule
+import com.dzshzx.zeta.core.harness.PermissionsQuery
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -18,7 +18,7 @@ class BulkMessageTest {
         var sentMethod = ""
         var sentParams = JsonObject(emptyMap())
         var sentTimeout = 0L
-        val core = ClaudeConfigCore { method, params, timeoutMs ->
+        val core = HarnessConfigCore { method, params, timeoutMs ->
             sentMethod = method
             sentParams = params
             sentTimeout = timeoutMs
@@ -62,7 +62,7 @@ class BulkMessageTest {
     @Test
     fun mcpParsesTerminalStateAndForwardsRawFormText() {
         var sentParams = JsonObject(emptyMap())
-        val core = ClaudeConfigCore { method, params, _ ->
+        val core = HarnessConfigCore { method, params, _ ->
             sentParams = params
             if (method == "config.mcp.list") {
                 Json.parseToJsonElement(

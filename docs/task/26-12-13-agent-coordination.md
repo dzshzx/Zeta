@@ -9,7 +9,7 @@
 - [x] 核对官方能力、社区实现、当前命令行接口和 Zeta 现状（见「可复用的能力」）
 - [x] 里程碑 1：加固可靠投递底座，验证增强版主会话互通（见「主会话互通」）
 - [x] 里程碑 2：落地三家真只读门禁、核心租约与跨端审批代理，完成单层只读跨工具委派、真实模型六向实测与对照验收（见「跨工具委派」「六个方向的验收」）
-- [ ] 里程碑 3：在单层只读跑稳后，引入 Go 核心托管 Git worktree 的受控可写并行委派
+- [ ] 里程碑 3：在单层只读跑稳后，引入 Go 核心托管 Git worktree 的受控可写并行委派（现已退场 Claude Code 运行时，里程碑 3 面向 Antigravity 与 Codex）
 
 ## 可复用的能力
 
@@ -70,7 +70,7 @@
    - **Codex**：以对话模式 `approval_policy=on-request,approvals_reviewer=user,sandbox_mode=read-only` 起子会话（`turn/start` 随之传 `readOnly` 沙箱，不会自动同意），在 `onElicitationRequest` 与权限审批中执行 `deniedTools` 并拒绝写与提权。
    - **Claude Code**：启用只读权限档；若经 `--setting-sources` 隔离用户插件与钩子，须显式用 `--mcp-config`/`--settings` 回注 `zeta-peers` 与中转配置，并在 [占用扫描](../../helper/occupancy/scan.go) 过滤无头委派子会话的 `sessions/<pid>.json`（`cc-socks`），防止其泄漏进顶层对等发现。
    - **Antigravity**：使用 `agy acp --cli_dir_name` 隔离只读子目录的 `settings.json` 并配合 `--sandbox`（实机工具调用阶段核验审批弹窗），不因全局 `always-proceed` 一律拒启。
-2. **核心租约、审批代理路由与追问**：复用 [Claude Code 流式协议](../claude-protocol.md)、[Codex 桥接](../../helper/codexbridge/bridge.go)和 [Antigravity 桥接](../../helper/agybridge/turns.go)。由核心通过内部租约与代次保住热态子会话内存对象、任务回调与热升级 `Adopt` 接管（无需改动 `host-run` 的 `unopenedIdleLimit`）。启动后立即返回任务号，按主机、工具、会话号和本次轮次关联事件；就绪等待与回复等待共享单一超时预算；Codex 终态判定兼容嵌套 `collabAgentToolCall` 子线程排水。子会话审批在主机核心 `helper/conv` 经**独立代理审批路由表**随父会话推送至 Android 与 Windows 全部持有者，答复按 `(子会话, 轮次, requestID)` 回传子进程、轮次取消即双端撤卡，与父会话自身的 `c.prompts`、`interruptRequested`、`dismissPrompts` 及 `waiting` 态彻底隔离，父模型禁止代批。完成后追问沿用子会话并另记新一轮，避免按仓库选错最近一次任务。
+2. **核心租约、审批代理路由与追问**：复用统一 [内部总线协议（`bridgeproto` v2）](../bridge-protocol.md)、[Antigravity 桥接](../../helper/agybridge/turns.go)与 [Codex 桥接](../../helper/codexbridge/bridge.go)（注：Claude Code 运行时已于后续协议 v9 切流中退场，下方 2026-12-19 表格保留当时六向实测历史记录）。由核心通过内部租约与代次保住热态子会话内存对象、任务回调与热升级 `Adopt` 接管（无需改动 `host-run` 的 `unopenedIdleLimit`）。启动后立即返回任务号，按主机、工具、会话号和本次轮次关联事件；就绪等待与回复等待共享单一超时预算；Codex 终态判定兼容嵌套 `collabAgentToolCall` 子线程排水。子会话审批在主机核心 `helper/conv` 经**独立代理审批路由表**随父会话推送至 Android 与 Windows 全部持有者，答复按 `(子会话, 轮次, requestID)` 回传子进程、轮次取消即双端撤卡，与父会话自身的 `c.prompts`、`interruptRequested`、`dismissPrompts` 及 `waiting` 态彻底隔离，父模型禁止代批。完成后追问沿用子会话并另记新一轮，避免按仓库选错最近一次任务。
 3. **可靠落盘、确认投递、限长回传与三阶段演进**：分开记录执行结果与投递结果，以对应轮次的结束事件确认完成、失败或取消。任务完成后先可靠保存限长摘要、正文落盘路径引用和待投递记录，再按里程碑 1 的可核验确认机制通知父会话（父会话忙时排队、待审批时不抢占注入、离线时等重开；重试沿用同一结果标识并去重；状态不明时先核对原会话再决定）。结果封装为不可信外部内容；跨工具父子节点投影到现有执行树，Android 与 Windows 均可查看。单层只读跑稳后，在里程碑 3 引入核心托管独立 Git worktree 的受控可写并行委派（协调态留主根、尊重外部终端占用锁、取消或关机不强删脏工作区）。
 
 **验收。** 同时派两次任务，只取消其中一次。另一项须能完成并自动送回证据，父会话可以继续工作。把子代理回复里的指令当作外部内容，不能据此提升权限、再派任务或把其他会话挂到自己名下。复用原生插件时同一任务只计一次进度和用量。

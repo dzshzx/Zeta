@@ -22,7 +22,7 @@ trap stop_remote_fixture EXIT
 # 上次没跑完留在输入栏里的草稿会和这次分享的文字拼在一起，试过的语音配置会显示在设置首页：先删掉，再起远程夹具并冷启动
 android "am force-stop $PKG; rm -rf /data/user/0/$PKG/files/hub/zeta_drafts.json /data/user/0/$PKG/files/hub/drafts /data/user/0/$PKG/files/voice_input"
 start_remote_fixture --with-phone-bin
-install_fake_claude "$HERE/fake/readme.jsonl"
+install_fake_agy "$HERE/fake/readme.jsonl"
 NEWER=$PROBE_TMP/mark
 touch "$NEWER"
 new_chat

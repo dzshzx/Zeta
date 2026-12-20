@@ -3,25 +3,37 @@ package usage
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
+	"strings"
 	"sync"
 
 	"github.com/dzshzx/Zeta/helper/atomicfile"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-// Windows 是这台主机上从 Claude Code 学到的各模型的上下文窗口（模型 → 窗口），记在一个 JSON 文件里，
-// 给还没起进程的旧会话算占比用。窗口跟着这台 Claude Code 的设置（autoCompactWindow）走，所以每台主机各记各的。
-// 文件只是缓存：丢了、坏了都只是要等下次 get_context_usage 再学一遍。几个对话（goroutine）共用一个，自带锁。
+// WindowsSchemaVersion 是 context-windows.json 的当前 schema 版本（v2 包装格式，显式 harness 键）。
+const WindowsSchemaVersion = 2
+
+// ErrInvalidWindowsFormat 表示 context-windows.json 不是合法的 v2 包装格式或 schema_version 不支持。
+var ErrInvalidWindowsFormat = errors.New("usage: invalid context-windows v2 format")
+
+type windowsFile struct {
+	SchemaVersion int              `json:"schema_version"`
+	Windows       map[string]int64 `json:"windows"`
+}
+
+// Windows 是这台主机上从各引擎（agy/codex）学到的各模型上下文窗口缓存（"<harness>:<model>" -> 窗口），
+// 以 {schema_version: 2, windows: {...}} 持久化，无空 harness 回退。
 type Windows struct {
 	path  string
 	mu    sync.Mutex
 	known map[string]int64
 }
 
-// LoadWindows 读 path 处的记录。文件不存在时是空的；读不了或不是这个格式时也当空的用，同时返回原因。
-// 返回的 *Windows 总能用。
+// LoadWindows 读取 path 处的 v2 窗口缓存。文件不存在时返回空缓存；格式非法、版本不符或含非法的无 harness 裸键时返回错误且返回可用的空 *Windows。
 func LoadWindows(path string) (*Windows, error) {
 	w := &Windows{path: path, known: map[string]int64{}}
 	known, err := readWindows(path)
@@ -39,55 +51,83 @@ func readWindows(path string) (map[string]int64, error) {
 	if err != nil {
 		return nil, err
 	}
-	known := map[string]int64{}
-	if err := json.Unmarshal(data, &known); err != nil {
-		return nil, err
+	var wf windowsFile
+	if err := json.Unmarshal(data, &wf); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidWindowsFormat, err)
 	}
-	if known == nil {
-		known = map[string]int64{}
+	if wf.SchemaVersion != WindowsSchemaVersion || wf.Windows == nil {
+		return nil, fmt.Errorf("%w: schema_version=%d", ErrInvalidWindowsFormat, wf.SchemaVersion)
 	}
-	return known, nil
+	out := make(map[string]int64, len(wf.Windows))
+	for k, v := range wf.Windows {
+		h, m, ok := strings.Cut(k, ":")
+		if !ok || strings.TrimSpace(h) == "" || strings.TrimSpace(h) != h || strings.TrimSpace(m) == "" || v <= 0 {
+			return nil, fmt.Errorf("%w: invalid entry %q=%d", ErrInvalidWindowsFormat, k, v)
+		}
+		if bridgeproto.ValidateHarness(h) != nil {
+			// 格式合法的非活跃历史引擎显式键（如 migratev2 归档条目）跳过，不令整份缓存失效。
+			continue
+		}
+		out[k] = v
+	}
+	return out, nil
 }
 
-// windowKey 把引擎名与模型名拼成缓存键：Claude 沿用裸模型名兼容旧缓存，其余引擎加 "<harness>:" 前缀隔离。
-func windowKey(harness, model string) string {
-	if harness == "" || harness == "claude" || model == "" {
-		return model
+// windowKey 把显式引擎名与模型名拼成缓存键 "<harness>:<model>"；空值或非法引擎一律拒绝，不做隐式回退。
+func windowKey(harness, model string) (string, bool) {
+	h := strings.TrimSpace(harness)
+	m := strings.TrimSpace(model)
+	if m == "" || bridgeproto.ValidateHarness(h) != nil {
+		return "", false
 	}
-	return harness + ":" + model
+	return h + ":" + m, true
 }
 
-// WindowFor 是指定引擎下以前学到的模型 model 的窗口。w 是 nil 时什么也没有。
+// WindowFor 返回指定显式引擎下学到的模型上下文窗口。harness 非法或缺失时返回 (0, false)。
 func (w *Windows) WindowFor(harness, model string) (int64, bool) {
 	if w == nil {
 		return 0, false
 	}
+	key, ok := windowKey(harness, model)
+	if !ok {
+		return 0, false
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if v, ok := w.known[windowKey(harness, model)]; ok {
+	if v, found := w.known[key]; found {
 		return v, true
 	}
-	if base, _, ok := sessionproto.SplitEffortVariant(model); ok {
-		v, ok := w.known[windowKey(harness, base)]
-		return v, ok
+	if base, _, split := sessionproto.SplitEffortVariant(model); split {
+		if baseKey, ok := windowKey(harness, base); ok {
+			v, found := w.known[baseKey]
+			return v, found
+		}
 	}
 	return 0, false
 }
 
-// LearnFor 记下指定引擎下模型 model 的窗口。和记着的一样时什么也不做；不一样时先重读文件（同一台主机上别的核心进程可能刚写过），
-// 并上这一项再整份替换写回。写不成时内存里照样记着，返回原因。
+// LearnFor 记下指定显式引擎下模型 model 的窗口，以 v2 包装格式原子写回磁盘。
 func (w *Windows) LearnFor(harness, model string, window int64) error {
-	key := windowKey(harness, model)
+	key, ok := windowKey(harness, model)
+	if !ok {
+		return fmt.Errorf("usage: invalid harness/model (%q, %q)", harness, model)
+	}
+	if window <= 0 {
+		return fmt.Errorf("usage: invalid window %d", window)
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if v, ok := w.known[key]; ok && v == window {
+	if v, found := w.known[key]; found && v == window {
 		return nil
 	}
 	if fresh, err := readWindows(w.path); err == nil {
 		w.known = fresh
 	}
 	w.known[key] = window
-	data, err := json.Marshal(w.known)
+	data, err := json.Marshal(windowsFile{
+		SchemaVersion: WindowsSchemaVersion,
+		Windows:       w.known,
+	})
 	if err != nil {
 		return err
 	}

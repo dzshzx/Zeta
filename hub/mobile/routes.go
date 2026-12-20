@@ -14,7 +14,7 @@ import (
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/chat/items"
-	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
+	cfg "github.com/dzshzx/Zeta/hub/harnesscfg"
 )
 
 type (
@@ -330,15 +330,13 @@ var forwardedExact = map[string]bool{
 const coreTimeout = sessionproto.DefaultCoreCallTimeout
 
 var slowMethods = map[string]time.Duration{
-	"sessions.export":       2 * time.Minute,
-	"system.cli_update":     cfg.CLIActionTimeout,
-	"system.cli_install":    cfg.CLIActionTimeout,
-	"system.claude_update":  cfg.CLIActionTimeout,
-	"system.claude_install": cfg.CLIActionTimeout,
-	"system.agy_update":     cfg.CLIActionTimeout,
-	"system.agy_install":    cfg.CLIActionTimeout,
-	"system.codex_update":   cfg.CLIActionTimeout,
-	"system.codex_install":  cfg.CLIActionTimeout,
+	"sessions.export":      2 * time.Minute,
+	"system.cli_update":    cfg.CLIActionTimeout,
+	"system.cli_install":   cfg.CLIActionTimeout,
+	"system.agy_update":    cfg.CLIActionTimeout,
+	"system.agy_install":   cfg.CLIActionTimeout,
+	"system.codex_update":  cfg.CLIActionTimeout,
+	"system.codex_install": cfg.CLIActionTimeout,
 }
 
 func coreCallTimeout(method string) time.Duration {
@@ -397,7 +395,7 @@ func forwardable(method string) bool {
 	if forwardedExact[method] {
 		return true
 	}
-	// 新对话默认配置只走 claudecfg.defaults / claudecfg.setdefaults：绕过去的写入中枢不知道，后面的思考强度投影会按旧值算
+	// 新对话默认配置只走 harnesscfg.defaults / harnesscfg.setdefaults：绕过去的写入中枢不知道，后面的思考强度投影会按旧值算
 	if strings.HasPrefix(method, "config.defaults.") {
 		return false
 	}

@@ -25,7 +25,7 @@ func TestPromptDetailSharesPanelScroll(t *testing.T) {
 		f.app.setWrapLines(wrap)
 		tt := f.tt
 		tt.Resize(1280, 720)
-		f.push(`"busy":true,"prompts":[{"kind":"permission","request_id":"p1","tool_name":"Bash","input":{"command":` + string(command) + `,"description":"检查目录"},"suggestion_lines":["仅对当前项目应用这个选择"]}]`)
+		f.push(`"busy":true,"prompts":[{"kind":"permission","request_id":"p1","tool_name":"run_command","input":{"command":` + string(command) + `,"description":"检查目录"},"suggestion_lines":["仅对当前项目应用这个选择"]}]`)
 		tt.Frame()
 		block, ok := tt.Find(text)
 		if !ok {

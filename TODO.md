@@ -19,13 +19,6 @@
 
 - [ ] **用真实的百炼账号和转写接口实测云端语音识别（回环测试只覆盖协议）。**（起点 `hub/speech/dashscope.go`）
 
-### 在真实 Claude Code 上取样
-
-- [ ] **实测取消 `!` 命令且无后续回答时的事件序列，修正对话保持忙碌的问题。**（起点 `helper/conv/events.go`）
-- [ ] **重新测试 `/clear` 后记录的会话 ID 与实际记录文件是否稳定不一致并确定切换时机。**（起点 `helper/conv/events.go`）
-- [ ] **在真实 Claude Code 会话中带缓存实测订阅缓存读权重（验证约 0.031 vs 官方 API 0.05），并更新计价系数表。** [docs/usage-pricing.md](docs/usage-pricing.md)
-- [ ] **在 WSL 镜像网络下实测 MCP 服务器 OAuth 回调直接到达本机时，登录面板是否停在「粘贴网址」、服务器是否要手动重连。**（起点 `helper/conv/mcp.go`）
-
 ### 在真实 Antigravity 上取样
 
 - [ ] **实测以工具结果收尾的一轮，实时结果的分叉锚点与重开历史算出的锚点是否一致，不一致时统一取法。**（起点 `helper/agystore/transcript.go` 的 `bumpForkAnchor`）
@@ -40,9 +33,9 @@
 ### 会话、桥接与工具链
 
 - [ ] **确认是否重新开放 Antigravity 的上下文自动压缩阈值设置。**（起点 `helper/agybridge/compactwindow.go`）
-- [ ] **统一 Antigravity 与 Claude Code 在实时与历史中的 hook 附加上下文显示、指纹去重与 `!` 首条提示位置。** [docs/task/26-12-07-hook-context-consistency.md](docs/task/26-12-07-hook-context-consistency.md)
+- [ ] **补齐 Antigravity 对话进行中实时显示 SessionStart hook 注入内容，并与重开历史一致去重。** [docs/task/26-12-07-hook-context-consistency.md](docs/task/26-12-07-hook-context-consistency.md)
 - [ ] **将各工具只读委派启动档与禁用工具清单收口进 `harnessdef.Harness`，并把 `zeta-peers` 工具名常量统一到 `helper/sessionproto`。**（起点 `helper/conv/delegation.go` 的 `prepareReadOnlyProfile`）
-- [ ] **合并 `peerhub`、`agycfg` 与 `claudecfg` 重复的 `.git` 工作区与 `HEAD` 探测实现为共用内部包。**（起点 `helper/internal/peerhub/scope.go` 的 `findGitDir`）
+- [ ] **合并 `peerhub` 与 `harnesscfg/agyparse` 重复的 `.git` 工作区与 `HEAD` 探测实现为共用内部包。**（起点 `helper/internal/peerhub/scope.go` 的 `findGitDir`）
 - [ ] **将 `codexbridge` 与 `agybridge` 重复的禁用工具及 MCP 表单匹配逻辑收口至 `helper/bridgekit`。**（起点 `helper/codexbridge/prompts.go` 的 `isElicitationDenied`）
 
 ### 跨端界面、侧栏与交互

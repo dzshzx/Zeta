@@ -15,10 +15,9 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/agystore"
-	"github.com/dzshzx/Zeta/helper/claudecfg"
-	"github.com/dzshzx/Zeta/helper/claudestore"
 	"github.com/dzshzx/Zeta/helper/clilogin"
 	"github.com/dzshzx/Zeta/helper/conv"
+	"github.com/dzshzx/Zeta/helper/harnesscfg"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/acctrpc"
 	"github.com/dzshzx/Zeta/helper/internal/files"
@@ -27,6 +26,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/sysops"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/helper/sessionstore"
 	"github.com/dzshzx/Zeta/helper/transcript"
 	ctxusage "github.com/dzshzx/Zeta/helper/usage"
 )
@@ -37,7 +37,7 @@ const (
 	ListLimit    = 100
 )
 
-// Harness 是核心对一种工具（Claude Code、Antigravity、Codex）在主机侧的完整实现接缝。
+// Harness 是核心对一种工具（Antigravity、Codex）在主机侧的完整实现接缝。
 type Harness interface {
 	harnessdef.Harness
 
@@ -46,7 +46,7 @@ type Harness interface {
 	LoginFlow(e *Env) *clilogin.Flow
 	Quota(e *Env) acctrpc.QuotaBackend
 	Launch(e *Env, args []string, env map[string]string) ([]string, map[string]string)
-	RelayOps(home string) claudecfg.RelayOps
+	RelayOps(home string) harnesscfg.RelayOps
 	Conversation(e *Env, quotaChanged func()) *conv.Harness
 	DebugLogs(e *Env) (dir, suffix string)
 	CLI() *sysops.CLITool
@@ -74,12 +74,12 @@ type Record interface {
 	// ThreadTimes 返回首次扫描的创建时间，以及本次扫描的首尾有效事件。
 	ThreadTimes(context.Context, ThreadCursor) (created int64, first, last sessionproto.ThreadEvent, err error)
 	Harness() Harness
-	Summarize(known *claudestore.ReplyMark) (Summary, bool, error)
+	Summarize(known *sessionstore.ReplyMark) (Summary, bool, error)
 	Rename(title string) error
 	Delete(e *Env) (DeletedRecord, error)
 	SessionID() string
 	ReadTimeline() (*Timeline, error)
-	ExportBlocks() ([]claudestore.ExportBlock, map[string]fsutil.Obj, error)
+	ExportBlocks() ([]sessionstore.ExportBlock, map[string]fsutil.Obj, error)
 	Search(q SearchQuery) (role, snip string, found bool)
 	Title() string
 	TitleInfo() (title string, custom bool)
@@ -104,7 +104,7 @@ type SubagentChunk struct {
 }
 
 func readJSONLSubagentChunk(path string, offset, line int64, chunk int, parse func(data []byte, line int64) ([]conv.SubagentEvent, int64)) (SubagentChunk, error) {
-	read, err := claudestore.ReadJSONLSubagentChunk(path, offset, line, chunk)
+	read, err := sessionstore.ReadJSONLSubagentChunk(path, offset, line, chunk)
 	if err != nil {
 		return SubagentChunk{}, err
 	}
@@ -132,7 +132,7 @@ type Summary struct {
 
 // PreviewCode 是 Preview 为图片占位文案时的种类码，否则为空。
 func (s Summary) PreviewCode() string {
-	if s.Preview == claudestore.ImagePreview {
+	if s.Preview == sessionstore.ImagePreview {
 		return "previewImage"
 	}
 	return ""
@@ -142,7 +142,7 @@ func (s Summary) PreviewCode() string {
 type Timeline struct {
 	Events     []conv.HistoryEvent
 	Owners     []string
-	Switches   []claudestore.ModelSwitch
+	Switches   []sessionstore.ModelSwitch
 	MetaModel  string
 	MetaEffort string
 	MetaSpeed  string
@@ -192,13 +192,61 @@ func SessionTitleInfo(path string) (string, bool) {
 }
 
 // All 是核心认得的全部工具实现。
-var All = []Harness{agyHarness{harnessdef.Agy}, codexHarness{harnessdef.Codex}, claudeHarness{harnessdef.Claude}}
+var All = []Harness{agyHarness{harnessdef.Agy}, codexHarness{harnessdef.Codex}}
 
 func Of(d harnessdef.Harness) Harness {
 	return All[slices.IndexFunc(All, func(h Harness) bool { return h.Name() == d.Name() })]
 }
 
-func For(name string) Harness { return Of(harnessdef.For(name)) }
+// DefaultNew 返回新建对话的默认工具实现（Antigravity）。
+func DefaultNew() Harness { return Of(harnessdef.DefaultNew()) }
+
+// Lookup 严格按工具名查找对应实现（仅认 agy / codex），未知或缺失时返回错误（零运行时回退）。
+func Lookup(name string) (Harness, error) {
+	d, err := harnessdef.Lookup(name)
+	if err != nil {
+		return nil, err
+	}
+	return Of(d), nil
+}
+
+// errUnknownRecord 是路径不属于任何受支持引擎会话目录时返回的错误。
+var errUnknownRecord = errors.New("unsupported session record")
+
+type unknownRecord struct{ path string }
+
+func (unknownRecord) ListFlags(bool, bool) (bool, bool, bool) { return false, false, true }
+func (unknownRecord) ThreadTimes(context.Context, ThreadCursor) (int64, sessionproto.ThreadEvent, sessionproto.ThreadEvent, error) {
+	return 0, sessionproto.ThreadEvent{}, sessionproto.ThreadEvent{}, errUnknownRecord
+}
+func (unknownRecord) Harness() Harness { return nil }
+func (unknownRecord) Summarize(*sessionstore.ReplyMark) (Summary, bool, error) {
+	return Summary{}, false, nil
+}
+func (unknownRecord) Rename(string) error                { return errUnknownRecord }
+func (unknownRecord) Delete(*Env) (DeletedRecord, error) { return DeletedRecord{}, errUnknownRecord }
+func (unknownRecord) SessionID() string                  { return "" }
+func (unknownRecord) ReadTimeline() (*Timeline, error)   { return nil, errUnknownRecord }
+func (unknownRecord) ExportBlocks() ([]sessionstore.ExportBlock, map[string]fsutil.Obj, error) {
+	return nil, nil, errUnknownRecord
+}
+func (unknownRecord) Search(SearchQuery) (string, string, bool)     { return "", "", false }
+func (unknownRecord) Title() string                                 { return "" }
+func (unknownRecord) TitleInfo() (string, bool)                     { return "", false }
+func (unknownRecord) MetaStamp(map[string]map[string]string) string { return "" }
+func (unknownRecord) Image(string) (files.RecordImage, error) {
+	return files.RecordImage{}, errUnknownRecord
+}
+func (unknownRecord) SubagentUsages(*Env) SubagentUsages { return EmptySubagentUsages() }
+func (unknownRecord) ReadSubagentChunk(*Env, int64, int64, int) (SubagentChunk, error) {
+	return SubagentChunk{}, errUnknownRecord
+}
+func (unknownRecord) FullToolResult(string, int, int) (string, int, int, bool, bool, error) {
+	return "", 0, 0, false, false, errUnknownRecord
+}
+func (unknownRecord) CompactionSummary(string, string, int) (string, bool, bool, error) {
+	return "", false, false, errUnknownRecord
+}
 
 func OpenRecord(path string) Record {
 	for _, h := range All {
@@ -206,7 +254,7 @@ func OpenRecord(path string) Record {
 			return r
 		}
 	}
-	return claudeRecord{h: Of(harnessdef.Default).(claudeHarness), path: path}
+	return unknownRecord{path: path}
 }
 
 func RecordHarness(path string) Harness { return OpenRecord(path).Harness() }
@@ -217,13 +265,12 @@ func SessionHarness(e *Env, id string) Harness {
 			return h
 		}
 	}
-	return Of(harnessdef.Default)
+	return nil
 }
 
 func OpenHarness(e *Env, session, file string) Harness {
 	if file != "" {
-		h := RecordHarness(file)
-		if session == "" || h.Name() != harnessdef.Default.Name() {
+		if h := RecordHarness(file); h != nil {
 			return h
 		}
 	}
@@ -243,11 +290,11 @@ func ValidCopy(r Record, stat fsutil.FileStat) bool {
 
 func Summarize(path string) (Summary, bool, error) { return ScanSummary(path, nil) }
 
-func SummarizeAfter(path string, known claudestore.ReplyMark) (Summary, bool, error) {
+func SummarizeAfter(path string, known sessionstore.ReplyMark) (Summary, bool, error) {
 	return ScanSummary(path, &known)
 }
 
-func ScanSummary(path string, known *claudestore.ReplyMark) (Summary, bool, error) {
+func ScanSummary(path string, known *sessionstore.ReplyMark) (Summary, bool, error) {
 	return OpenRecord(path).Summarize(known)
 }
 
@@ -355,9 +402,21 @@ func AccountsResolver(e *Env) acctrpc.Resolver {
 		home = e.Tilde()
 	}
 	return acctrpc.Resolver{
-		Home:     home,
-		Accounts: func(name, lang string) acctrpc.Host { return For(name).Accounts(e, lang) },
-		Quota:    func(name string) acctrpc.QuotaBackend { return For(name).Quota(e) },
+		Home: home,
+		Accounts: func(name, lang string) acctrpc.Host {
+			h, err := Lookup(name)
+			if err != nil {
+				return nil
+			}
+			return h.Accounts(e, lang)
+		},
+		Quota: func(name string) acctrpc.QuotaBackend {
+			h, err := Lookup(name)
+			if err != nil {
+				return acctrpc.QuotaBackend{}
+			}
+			return h.Quota(e)
+		},
 		AnyLoginActive: func() bool {
 			if e == nil {
 				return false
@@ -373,10 +432,10 @@ func AccountsResolver(e *Env) acctrpc.Resolver {
 	}
 }
 
-func relayOpsFor(p accounts.RelayProvider, home string) claudecfg.RelayOps {
-	ops := claudecfg.RelayOps{
+func relayOpsFor(p accounts.RelayProvider, home string) harnesscfg.RelayOps {
+	ops := harnesscfg.RelayOps{
 		Active:          func() bool { return p.CurrentRelay(home) != "" },
-		ReadCatalog:     func(ctx context.Context) (claudecfg.ModelCatalog, error) { return p.ReadModelCatalog(ctx, home) },
+		ReadCatalog:     func(ctx context.Context) (harnesscfg.ModelCatalog, error) { return p.ReadModelCatalog(ctx, home) },
 		DefaultModel:    func(ctx context.Context) (string, error) { return p.RelayDefaultModel(ctx, home) },
 		SetDefaultModel: func(ctx context.Context, v string) (bool, error) { return p.SetRelayDefaultModel(ctx, home, v) },
 	}
@@ -438,22 +497,11 @@ func (c *SettingCache[T]) Get() T {
 	return c.value
 }
 
-// ClaudeDefaultMode 从 Claude Code 的 settings.json 原文读默认权限模式，没设时为空。
-func ClaudeDefaultMode(data []byte) string {
-	var s struct {
-		Permissions struct {
-			DefaultMode string `json:"defaultMode"`
-		} `json:"permissions"`
-	}
-	_ = json.Unmarshal(data, &s)
-	return s.Permissions.DefaultMode
-}
-
 type SubagentUsages struct{ SubagentTally }
 
 type SubagentTally interface {
 	Has(id string) bool
-	Add(id string, into map[claudestore.UsageBucket]ctxusage.APITokens)
+	Add(id string, into map[sessionstore.UsageBucket]ctxusage.APITokens)
 	UnmatchedEvent() *conv.HistoryEvent
 	Baseline() *conv.HistoryUsageBaseline
 }
@@ -466,7 +514,7 @@ func (s SubagentUsages) Has(id string) bool {
 	return s.SubagentTally != nil && s.SubagentTally.Has(id)
 }
 
-func (s SubagentUsages) Add(id string, into map[claudestore.UsageBucket]ctxusage.APITokens) {
+func (s SubagentUsages) Add(id string, into map[sessionstore.UsageBucket]ctxusage.APITokens) {
 	if s.SubagentTally != nil {
 		s.SubagentTally.Add(id, into)
 	}
@@ -487,7 +535,7 @@ func (s SubagentUsages) Baseline() *conv.HistoryUsageBaseline {
 }
 
 func (s SubagentUsages) Event(toolUse string) *conv.HistoryEvent {
-	models := map[claudestore.UsageBucket]ctxusage.APITokens{}
+	models := map[sessionstore.UsageBucket]ctxusage.APITokens{}
 	s.Add(toolUse, models)
 	return SubagentUsageEvent(toolUse, models)
 }
@@ -505,12 +553,12 @@ func (s SubagentUsages) SubagentCalls(e conv.HistoryEvent) []string {
 	return out
 }
 
-func SubagentUsageEvent(toolUse string, models map[claudestore.UsageBucket]ctxusage.APITokens) *conv.HistoryEvent {
+func SubagentUsageEvent(toolUse string, models map[sessionstore.UsageBucket]ctxusage.APITokens) *conv.HistoryEvent {
 	if len(models) == 0 {
 		return nil
 	}
 	keys := slices.Collect(maps.Keys(models))
-	slices.SortFunc(keys, func(a, b claudestore.UsageBucket) int {
+	slices.SortFunc(keys, func(a, b sessionstore.UsageBucket) int {
 		if a.Model != b.Model {
 			return strings.Compare(a.Model, b.Model)
 		}
@@ -532,17 +580,6 @@ func SubagentUsageEvent(toolUse string, models map[claudestore.UsageBucket]ctxus
 		Raw:       raw,
 	}
 }
-
-type claudeSubagentTally struct{ u *claudestore.SubagentUsage }
-
-func (c claudeSubagentTally) Has(id string) bool { return c.u.Has(id) }
-func (c claudeSubagentTally) Add(id string, into map[claudestore.UsageBucket]ctxusage.APITokens) {
-	c.u.Add(id, into)
-}
-func (c claudeSubagentTally) UnmatchedEvent() *conv.HistoryEvent {
-	return SubagentUsageEvent("claude-subagents", c.u.UnmatchedModels())
-}
-func (claudeSubagentTally) Baseline() *conv.HistoryUsageBaseline { return nil }
 
 type ModelSubagents struct {
 	unmatchedID string
@@ -584,20 +621,20 @@ func AgyModelTokens(src map[string][3]int64) map[string]ctxusage.Tokens {
 	return out
 }
 
-func agyModelBuckets(src map[string][3]int64) map[claudestore.UsageBucket]ctxusage.APITokens {
+func agyModelBuckets(src map[string][3]int64) map[sessionstore.UsageBucket]ctxusage.APITokens {
 	if len(src) == 0 {
 		return nil
 	}
-	out := make(map[claudestore.UsageBucket]ctxusage.APITokens, len(src))
+	out := make(map[sessionstore.UsageBucket]ctxusage.APITokens, len(src))
 	for m, v := range src {
-		out[claudestore.UsageBucket{Model: m}] = agyAPITokens(v)
+		out[sessionstore.UsageBucket{Model: m}] = agyAPITokens(v)
 	}
 	return out
 }
 
-func (s ModelSubagents) Add(id string, into map[claudestore.UsageBucket]ctxusage.APITokens) {
+func (s ModelSubagents) Add(id string, into map[sessionstore.UsageBucket]ctxusage.APITokens) {
 	for m, v := range s.byCall[id] {
-		k := claudestore.UsageBucket{Model: m}
+		k := sessionstore.UsageBucket{Model: m}
 		into[k] = into[k].Add(agyAPITokens(v))
 	}
 }
@@ -620,14 +657,14 @@ func (s ModelSubagents) Baseline() *conv.HistoryUsageBaseline {
 	}
 }
 
-func ExportTimelineBlocks(events []conv.HistoryEvent) ([]claudestore.ExportBlock, map[string]fsutil.Obj) {
-	var blocks []claudestore.ExportBlock
+func ExportTimelineBlocks(events []conv.HistoryEvent) ([]sessionstore.ExportBlock, map[string]fsutil.Obj) {
+	var blocks []sessionstore.ExportBlock
 	results := map[string]fsutil.Obj{}
 	for _, ev := range events {
 		switch ev.Type {
 		case "system":
 			if ev.Subtype == "compact_boundary" {
-				blocks = append(blocks, claudestore.ExportBlock{Kind: "notice", Notice: locales.M("noticeCompacted")})
+				blocks = append(blocks, sessionstore.ExportBlock{Kind: "notice", Notice: locales.M("noticeCompacted")})
 			}
 		case "user":
 			blocks = appendExportUser(blocks, results, ev)
@@ -638,7 +675,7 @@ func ExportTimelineBlocks(events []conv.HistoryEvent) ([]claudestore.ExportBlock
 	return blocks, results
 }
 
-func appendExportUser(blocks []claudestore.ExportBlock, results map[string]fsutil.Obj, ev conv.HistoryEvent) []claudestore.ExportBlock {
+func appendExportUser(blocks []sessionstore.ExportBlock, results map[string]fsutil.Obj, ev conv.HistoryEvent) []sessionstore.ExportBlock {
 	if ev.Message == nil {
 		return blocks
 	}
@@ -661,7 +698,7 @@ func appendExportUser(blocks []claudestore.ExportBlock, results map[string]fsuti
 	}
 	if ev.Peer != "" {
 		if body := strings.TrimSpace(ev.Message.Content.Flatten()); body != "" {
-			blocks = append(blocks, claudestore.ExportBlock{Kind: "peer", Name: ev.Peer, Text: body})
+			blocks = append(blocks, sessionstore.ExportBlock{Kind: "peer", Name: ev.Peer, Text: body})
 		}
 		return blocks
 	}
@@ -678,50 +715,50 @@ func appendExportUser(blocks []claudestore.ExportBlock, results map[string]fsuti
 		}
 	}
 	if text != "" || images > 0 {
-		blocks = append(blocks, claudestore.ExportBlock{Kind: "user", Text: text, Images: images})
+		blocks = append(blocks, sessionstore.ExportBlock{Kind: "user", Text: text, Images: images})
 	}
 	return blocks
 }
 
-func appendExportShell(blocks []claudestore.ExportBlock, text string) ([]claudestore.ExportBlock, bool) {
+func appendExportShell(blocks []sessionstore.ExportBlock, text string) ([]sessionstore.ExportBlock, bool) {
 	if cmd, rest, ok := transcript.SplitShellInput(text); ok {
-		blocks = append(blocks, claudestore.ExportBlock{Kind: "user", Text: "! " + cmd})
+		blocks = append(blocks, sessionstore.ExportBlock{Kind: "user", Text: "! " + cmd})
 		return appendExportShellTail(blocks, rest), true
 	}
 	if strings.HasPrefix(text, "<bash-stdout>") || strings.HasPrefix(text, "<bash-stderr>") {
-		if out := claudestore.BashOutputExport(text); out != "" {
-			blocks = append(blocks, claudestore.ExportBlock{Kind: "text", Text: out})
+		if out := sessionstore.BashOutputExport(text); out != "" {
+			blocks = append(blocks, sessionstore.ExportBlock{Kind: "text", Text: out})
 		}
 		return blocks, true
 	}
 	return blocks, false
 }
 
-func appendExportShellTail(blocks []claudestore.ExportBlock, rest string) []claudestore.ExportBlock {
+func appendExportShellTail(blocks []sessionstore.ExportBlock, rest string) []sessionstore.ExportBlock {
 	if rest == "" {
 		return blocks
 	}
 	if strings.HasPrefix(rest, "<bash-stdout>") || strings.HasPrefix(rest, "<bash-stderr>") {
-		if out := claudestore.BashOutputExport(rest); out != "" {
-			return append(blocks, claudestore.ExportBlock{Kind: "text", Text: out})
+		if out := sessionstore.BashOutputExport(rest); out != "" {
+			return append(blocks, sessionstore.ExportBlock{Kind: "text", Text: out})
 		}
 		return blocks
 	}
-	return append(blocks, claudestore.ExportBlock{Kind: "user", Text: rest})
+	return append(blocks, sessionstore.ExportBlock{Kind: "user", Text: rest})
 }
 
-func appendExportAssistant(blocks []claudestore.ExportBlock, results map[string]fsutil.Obj, ev conv.HistoryEvent) []claudestore.ExportBlock {
+func appendExportAssistant(blocks []sessionstore.ExportBlock, results map[string]fsutil.Obj, ev conv.HistoryEvent) []sessionstore.ExportBlock {
 	if ev.Message == nil {
 		return blocks
 	}
 	for _, b := range ev.Message.Content.Blocks {
 		switch {
 		case b.Type == "text" && strings.TrimSpace(b.Text) != "":
-			blocks = append(blocks, claudestore.ExportBlock{Kind: "text", Text: strings.TrimSpace(b.Text)})
+			blocks = append(blocks, sessionstore.ExportBlock{Kind: "text", Text: strings.TrimSpace(b.Text)})
 		case b.Type == "thinking" && strings.TrimSpace(b.Thinking) != "":
-			blocks = append(blocks, claudestore.ExportBlock{Kind: "thinking", Text: strings.TrimSpace(b.Thinking)})
+			blocks = append(blocks, sessionstore.ExportBlock{Kind: "thinking", Text: strings.TrimSpace(b.Thinking)})
 		case b.Type == "tool_use" || b.Type == "server_tool_use":
-			blocks = append(blocks, claudestore.ExportBlock{Kind: "tool", ToolID: b.ID, Name: b.Name, Detail: toolDetailFromBlock(b)})
+			blocks = append(blocks, sessionstore.ExportBlock{Kind: "tool", ToolID: b.ID, Name: b.Name, Detail: toolDetailFromBlock(b)})
 		case b.ToolUseID != "" && strings.HasSuffix(b.Type, "_tool_result"):
 			results[b.ToolUseID] = fsutil.Obj{}
 		}
@@ -737,5 +774,5 @@ func toolDetailFromBlock(b transcript.Block) string {
 	if parsed, ok := fsutil.ParseObject(b.Input); ok {
 		data = parsed
 	}
-	return claudestore.ToolDetail(b.Name, data, b.Input)
+	return sessionstore.ToolDetail(b.Name, data, b.Input)
 }

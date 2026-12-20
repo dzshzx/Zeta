@@ -398,7 +398,7 @@ func TestWorkingDirectoryRightClickCopiesCwd(t *testing.T) {
 	f.newChat(t)
 	f.push(`"cwd":"/home/box/Zeta"`)
 
-	subText := "box · Claude Code · /home/box/Zeta"
+	subText := "box · Antigravity · /home/box/Zeta"
 	r, ok := f.tt.Find(subText)
 	if !ok {
 		t.Fatalf("找不到新对话的工作目录 %q：%q", subText, f.tt.Texts())

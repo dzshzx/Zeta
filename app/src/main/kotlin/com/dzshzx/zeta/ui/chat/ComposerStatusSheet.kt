@@ -43,6 +43,7 @@ import com.dzshzx.zeta.core.conv.ChatAgentTreeRoot
 import com.dzshzx.zeta.core.conv.SwarmState
 import com.dzshzx.zeta.core.conv.WorkflowRun
 import com.dzshzx.zeta.core.singleLine
+import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.AgentEmptyActiveNote
 import com.dzshzx.zeta.ui.components.AgentListRow
@@ -67,6 +68,7 @@ import com.dzshzx.zeta.ui.components.miuix.RowArrow
 import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
 import com.dzshzx.zeta.ui.components.miuix.SheetBlockGap
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
+import com.dzshzx.zeta.ui.components.miuix.StatusTag
 import com.dzshzx.zeta.ui.components.miuix.dialogOptionSelectedColor
 import com.dzshzx.zeta.ui.components.overflowFade
 import com.dzshzx.zeta.ui.components.statusTextColor
@@ -273,8 +275,15 @@ private fun TodoSheetBody(todos: TodoList) {
 @Composable
 private fun SheetTodoRow(entry: TodoEntry, showDivider: Boolean) {
     val inProgress = entry.status == TodoStatus.InProgress
-    val completed = entry.status == TodoStatus.Completed
     val rowBg = if (inProgress) Modifier.background(dialogOptionSelectedColor()) else Modifier
+    val priority = entry.priority.trim()
+    val statusBadge =
+        when (entry.status) {
+            TodoStatus.Failed -> Strings.chatFailed() to StatusTone.Error
+            TodoStatus.Cancelled -> Strings.tasksStateStopped() to null
+            TodoStatus.Skipped -> CoreStrings.stepSkipped() to null
+            else -> null
+        }
     Column(Modifier.fillMaxWidth()) {
         if (showDivider)
             PanelRowDivider(
@@ -287,10 +296,28 @@ private fun SheetTodoRow(entry: TodoEntry, showDivider: Boolean) {
         ) {
             TodoRowStatusMark(entry.status)
             Spacer(Modifier.width(12.dp))
-            TodoRowLabel(entry, inProgress, completed, Modifier.weight(1f))
+            TodoRowLabel(entry, Modifier.weight(1f))
+            if (priority.isNotEmpty()) {
+                Spacer(Modifier.width(8.dp))
+                StatusTag(priority, todoPriorityTone(priority))
+            }
+            if (statusBadge != null) {
+                Spacer(Modifier.width(8.dp))
+                StatusTag(statusBadge.first, statusBadge.second)
+            }
         }
     }
 }
+
+private fun todoPriorityTone(priority: String): StatusTone? =
+    when (priority.trim().lowercase()) {
+        "high",
+        "urgent",
+        "critical",
+        "p0",
+        "p1" -> StatusTone.Warning
+        else -> null
+    }
 
 @Composable
 private fun TodoRowStatusMark(status: TodoStatus) {
@@ -299,6 +326,9 @@ private fun TodoRowStatusMark(status: TodoStatus) {
             TodoStatus.Completed -> Strings.chatDone()
             TodoStatus.InProgress -> Strings.chatStatusTodoInProgress()
             TodoStatus.Pending -> null
+            TodoStatus.Failed -> Strings.chatFailed()
+            TodoStatus.Cancelled -> Strings.tasksStateStopped()
+            TodoStatus.Skipped -> CoreStrings.stepSkipped()
         }
     StatusMark(
         kind = todoMark(status),
@@ -317,16 +347,23 @@ private fun todoMark(status: TodoStatus): StatusMarkKind =
         TodoStatus.Completed -> StatusMarkKind.Done
         TodoStatus.InProgress -> StatusMarkKind.Running
         TodoStatus.Pending -> StatusMarkKind.Idle
+        TodoStatus.Failed -> StatusMarkKind.Failed
+        TodoStatus.Cancelled -> StatusMarkKind.Stopped
+        TodoStatus.Skipped -> StatusMarkKind.Stopped
     }
 
 @Composable
 private fun TodoRowLabel(
     entry: TodoEntry,
-    inProgress: Boolean,
-    completed: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
+    val inProgress = entry.status == TodoStatus.InProgress
+    val failed = entry.status == TodoStatus.Failed
+    val dimmed =
+        entry.status == TodoStatus.Completed ||
+            entry.status == TodoStatus.Cancelled ||
+            entry.status == TodoStatus.Skipped
     Text(
         text = if (inProgress) entry.activeFormSaid() else entry.contentSaid(),
         style =
@@ -334,9 +371,14 @@ private fun TodoRowLabel(
                 fontSize = 15.sp,
                 lineHeight = 22.sp,
                 fontWeight = if (inProgress) ZetaFontWeight.Selected else ZetaFontWeight.Body,
-                textDecoration = if (completed) TextDecoration.LineThrough else null,
+                textDecoration = if (dimmed) TextDecoration.LineThrough else null,
             ),
-        color = if (completed) colors.onSurfaceVariantSummary else colors.onBackground,
+        color =
+            when {
+                failed -> statusTextColor(StatusTone.Error)
+                dimmed -> colors.onSurfaceVariantSummary
+                else -> colors.onBackground
+            },
         modifier = modifier,
     )
 }

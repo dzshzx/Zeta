@@ -65,18 +65,19 @@ type sockReq struct {
 }
 
 type sockResp struct {
-	Type     string          `json:"type"`
-	From     int             `json:"from,omitempty"`
-	Key      string          `json:"key,omitempty"`
-	N        int             `json:"n,omitempty"`
-	Seq      uint64          `json:"seq,omitempty"`
-	Data     json.RawMessage `json:"data,omitempty"`
-	Code     int             `json:"code,omitempty"`
-	Reason   string          `json:"reason,omitempty"`
-	Stderr   string          `json:"stderr,omitempty"`
-	Meta     *Meta           `json:"meta,omitempty"`
-	Snapshot *Snapshot       `json:"snapshot,omitempty"`
-	Error    string          `json:"error,omitempty"`
+	Type        string          `json:"type"`
+	BusProtocol int             `json:"bus_protocol,omitempty"`
+	From        int             `json:"from,omitempty"`
+	Key         string          `json:"key,omitempty"`
+	N           int             `json:"n,omitempty"`
+	Seq         uint64          `json:"seq,omitempty"`
+	Data        json.RawMessage `json:"data,omitempty"`
+	Code        int             `json:"code,omitempty"`
+	Reason      string          `json:"reason,omitempty"`
+	Stderr      string          `json:"stderr,omitempty"`
+	Meta        *Meta           `json:"meta,omitempty"`
+	Snapshot    *Snapshot       `json:"snapshot,omitempty"`
+	Error       string          `json:"error,omitempty"`
 }
 
 func writeFrame(w io.Writer, v any) error {

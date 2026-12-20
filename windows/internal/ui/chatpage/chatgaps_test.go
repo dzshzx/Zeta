@@ -131,18 +131,16 @@ func TestUsageContextSection(t *testing.T) {
 		notSee      []string
 		button      string
 	}{
-		{"实测", `"context_tokens":42000,"context_window":200000,"model":"claude-opus-5-5","applied_effort":"high","auto_compact":true,` +
-			`"compact_at":167000,"compactions":2,"fraction":0.21,"compact_fraction":0.835,"level":"normal"`,
-			[]string{"42K / 200K · 21.0%", "Opus 5.5 · 思考 高", "自动压缩 167K（83%） · 已压缩 2 次"},
+		{"实测", `"context_tokens":42000,"context_window":200000,"model":"claude-opus-5-5","applied_effort":"high",` +
+			`"compactions":2,"fraction":0.21,"level":"normal"`,
+			[]string{"42K / 200K · 21.0%", "Opus 5.5 · 思考 高", "已压缩 2 次"},
 			[]string{"实测", "估算", "接近上限"}, "上下文用量：21%"},
 		{"估算", `"context_tokens":42000,"context_window":200000,"context_estimated":true,"fraction":0.21,"level":"normal"`,
-			[]string{"估算值"}, []string{"自动压缩", "已压缩", "思考 "}, "上下文用量：21%"},
-		{"快满了", `"context_tokens":190000,"context_window":200000,"auto_compact":true,"compact_at":167000,"fraction":0.95,"compact_fraction":0.835,"level":"critical"`,
-			[]string{"接近上限，即将自动压缩", "自动压缩 167K（83%）"}, nil, "上下文用量：95%"},
-		{"关了自动压缩", `"context_tokens":120000,"context_window":200000,"auto_compact":false,"fraction":0.6,"level":"warning"`,
-			[]string{"自动压缩已关"}, []string{"自动压缩 167K"}, "上下文用量：60%"},
-		{"关了自动压缩又快满了", `"context_tokens":190000,"context_window":200000,"auto_compact":false,"fraction":0.95,"level":"critical"`,
-			[]string{"接近上限，请手动压缩"}, nil, "上下文用量：95%"},
+			[]string{"估算值"}, []string{"已压缩", "思考 "}, "上下文用量：21%"},
+		{"快满了", `"context_tokens":190000,"context_window":200000,"fraction":0.95,"level":"critical"`,
+			[]string{"190K / 200K · 95.0%"}, nil, "上下文用量：95%"},
+		{"独立思考", `"context_tokens":120000,"context_window":200000,"fraction":0.6,"level":"warning","total_thought_tokens":2400`,
+			[]string{"120K / 200K · 60.0%", "思考", "2.4K"}, nil, "上下文用量：60%"},
 		{"还没发", ``, []string{"首轮后显示"}, []string{"实测"}, "上下文用量"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -368,23 +366,22 @@ func TestComposerDockTrayFullLoadGeometry(t *testing.T) {
 		t.Errorf("输入栏 %v 与右侧详情轨 %v 重叠", composerIdle, railHead)
 	}
 
-	// 2. dockTray 满载（排队 + 编辑同时存在）：仅 1px Divider 间隔，紧贴底座，居中对齐，衔接处无窗口底色透缝。
+	// 2. dockTray 满载（排队控制条）：紧贴底座，居中对齐，衔接处无窗口底色透缝。
 	f = newWideChatFixture(t)
 	// 浅色下底座和窗口同为白色。用深色底明确区分托盘、窗口与输入卡片。
 	tester.Update(f.tt, func() { ui.Current().SetTheme(widget.Theme(true)) })
 	f.newChat(t)
 	f.pushItems(`[` +
-		`{"kind":"user","id":"u1","uuid":"uu1","rewindable":true,"text":"先收口底部输入区设计"},` +
-		`{"kind":"answer","id":"a1","text":"已将任务进度与后台运行收口到右侧可折叠会话详情轨，底部仅在排队或编辑时保留精简控制条。"},` +
-		`{"kind":"user","id":"u2","uuid":"uu2","rewindable":true,"text":"继续核对排队与编辑控制条间距"}` +
+		`{"kind":"user","id":"u1","uuid":"uu1","text":"先收口底部输入区设计"},` +
+		`{"kind":"answer","id":"a1","text":"已将任务进度与后台运行收口到右侧可折叠会话详情轨，底部仅在排队时保留精简控制条。"},` +
+		`{"kind":"user","id":"u2","uuid":"uu2","text":"继续核对排队控制条间距"}` +
 		`]`)
-	f.push(`"process":true,"busy":true,"can_rewind":true,"status":"正在压缩上下文",` +
+	f.push(`"process":true,"busy":true,"status":"正在压缩上下文",` +
 		`"tasks":[{"id":"cmd1","kind":"command","description":"go test ./windows/...","state":"running"}],` +
 		`"todos":[{"key":"todo-1","content":"收敛侧栏色阶","active_form":"正在收敛侧栏色阶","status":"completed"},` +
 		`{"key":"todo-2","content":"重构底部 Dock","active_form":"正在重构底部 Dock","status":"in_progress"},` +
 		`{"key":"todo-3","content":"实机验收","active_form":"正在实机验收","status":"pending"}],` +
 		`"queued":[{"uuid":"q1","text":"完成后跑全量检查"}]`)
-	f.menu(t, "继续核对排队与编辑控制条间距", "编辑")
 
 	queueHeader, ok := f.tt.Find("立即打断并发送")
 	if !ok {
@@ -393,10 +390,6 @@ func TestComposerDockTrayFullLoadGeometry(t *testing.T) {
 	queueItem, ok := f.tt.Find("完成后跑全量检查")
 	if !ok {
 		t.Fatalf("找不到排队消息项：%q", f.tt.Texts())
-	}
-	editCancel, ok := f.tt.Find("取消编辑")
-	if !ok {
-		t.Fatalf("找不到编辑取消按钮：%q", f.tt.Texts())
 	}
 	statusRow, ok := f.tt.Find("正在压缩上下文")
 	if !ok {
@@ -410,28 +403,17 @@ func TestComposerDockTrayFullLoadGeometry(t *testing.T) {
 	if !ok {
 		t.Fatalf("找不到右侧详情轨任务进度卡：%q", f.tt.Texts())
 	}
-	// 托盘内排队段与编辑段之间仅 1px Divider：两行都按 DockRowHeight 垂直居中，所以排队文字与取消按钮的中心距
-	// 恰好是一行加一条分隔线。比中心不比边框：文字框高度随字体行高变，
-	// 测试字体虽已固定（uitest/tester），换字体后中心距照样成立，边框距离不成立。
-	queueMid, editMid := queueItem.Y+queueItem.H/2, editCancel.Y+editCancel.H/2
-	if d, want := editMid-queueMid, widget.DockRowHeight+1; math.Abs(float64(d-want)) > 0.5 {
-		t.Errorf("托盘内排队行 %v 与编辑行 %v 中心距 %.1f，应为一行加分隔线 %.1f", queueItem, editCancel, d, want)
-	}
-	// 中心距对上了，排队文字溢出本行（例如折成多行）时仍会压住编辑行，单独守住不重叠。
-	if gap := editCancel.Y - (queueItem.Y + queueItem.H); gap < 0 {
-		t.Errorf("托盘内排队行 %v 与编辑行 %v 重叠 %.1f", queueItem, editCancel, -gap)
-	}
 	// 流尾状态行位于托盘顶边之上且不遮挡排队条。
 	if statusRow.Y+statusRow.H > queueHeader.Y {
 		t.Errorf("流尾状态行 %v 与托盘首行 %v 发生重叠", statusRow, queueHeader)
 	}
-	// 托盘编辑行紧贴输入栏底座顶边，无大间隙断层。
-	if gap := composerInput.Y - (editCancel.Y + editCancel.H); gap < 0 || gap > 24 {
-		t.Errorf("托盘末行 %v 到底座输入区 %v 间距 %.1f 异常", editCancel, composerInput, gap)
+	// 托盘末行紧贴输入栏底座顶边，无大间隙断层。
+	if gap := composerInput.Y - (queueItem.Y + queueItem.H); gap < 0 || gap > 24 {
+		t.Errorf("托盘末行 %v 到底座输入区 %v 间距 %.1f 异常", queueItem, composerInput, gap)
 	}
-	// 托盘整体高度受控（仅两段控制条），且输入栏不越过右侧详情轨左边界。
+	// 托盘整体高度受控，且输入栏不越过右侧详情轨左边界。
 	if trayTotal := composerInput.Y - queueHeader.Y; trayTotal > 120 {
-		t.Errorf("双段托盘总高度 %.1f 偏高，未实现紧凑收口", trayTotal)
+		t.Errorf("托盘总高度 %.1f 偏高，未实现紧凑收口", trayTotal)
 	}
 	if composerInput.X+composerInput.W > railCard.X {
 		t.Errorf("满载时输入栏 %v 与右侧详情轨 %v 重叠", composerInput, railCard)
@@ -448,8 +430,8 @@ func TestComposerDockTrayFullLoadGeometry(t *testing.T) {
 	img := f.tt.Image()
 	bg := widget.For(true).Window
 	trayLeftX := int(queueItem.X)
-	trayRightX := int(editCancel.X + editCancel.W)
-	seamStartY := int(editCancel.Y + editCancel.H)
+	trayRightX := int(queueHeader.X + queueHeader.W)
+	seamStartY := int(queueItem.Y + queueItem.H)
 	seamEndY := int(composerInput.Y)
 	if got := img.RGBAAt(int(f.shell.width+8), seamStartY); got.R != bg.R || got.G != bg.G || got.B != bg.B {
 		t.Fatalf("对照位置应为窗口底色，实际 %v", got)
@@ -462,19 +444,4 @@ func TestComposerDockTrayFullLoadGeometry(t *testing.T) {
 			}
 		}
 	}
-}
-
-// 会话被外部占用弹出 handoffCard 替换输入栏时，互斥隐藏 editStrip；解除占用后恢复编辑态提示条。
-func TestHandoffCardHidesEditStrip(t *testing.T) {
-	f := openedForActions(t)
-	f.menu(t, "看看有什么文件", "编辑")
-	f.see(t, "编辑消息", "发送后将替换这条消息及之后的内容", "消息")
-
-	f.push(`"blocked":true,"occupant":{"status":"idle","waiting_for":null,"hands_over":true}`)
-	f.see(t, "接管对话")
-	f.notSee(t, "编辑消息", "发送后将替换这条消息及之后的内容")
-
-	f.push(`"blocked":false,"occupant":null`)
-	f.notSee(t, "接管对话")
-	f.see(t, "编辑消息", "发送后将替换这条消息及之后的内容", "消息")
 }

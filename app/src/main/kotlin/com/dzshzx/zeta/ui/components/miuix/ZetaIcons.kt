@@ -19,8 +19,8 @@ import kotlin.math.sin
  * Miuix 没有的图标，照它的画法自己画，和 Miuix 图标放在一起粗细、大小一致。规格只写在这里：
  * - 24×24 的画布，图形落在 2–22 之内（四周留 2，算描边中线，不算线宽）；`ZetaIconsTest` 逐个核对。
  * - 描边默认用 [line]（线宽 1.7，圆头圆角；工具标识等个别图形可按需指定线宽），实心部分用 [solid]；圆角按部件大小取，大框 2.5–3.5，小部件可以更小。
- * - 工具标识（[HarnessClaude]、[HarnessAgy]、[HarnessCodex]）与 Windows
- *   `windows/internal/ui/widget/icons/harness-*.svg` 保持同一套 24×24 路径。
+ * - 工具标识（[HarnessAgy]、[HarnessCodex]）与 Windows `windows/internal/ui/widget/icons/harness-*.svg`
+ *   保持同一套 24×24 路径。
  * - 路径用 SVG 的写法。颜色由 Icon 的 tint 决定；淡的部分（刻度表没亮的格）用半透明，tint 以后仍是淡的。 新图标写成 `val 名字 by lazy { icon { …
  *   } }`，`ZetaIconsTest` 按反射列出来，不用登记。
  */
@@ -421,24 +421,6 @@ object ZetaIcons {
         }
     }
 
-    val HarnessClaude: ImageVector by lazy {
-        icon {
-            solid(
-                "M7.81 2.60L8.64 2.70L8.93 2.99L12.10 9.81L12.73 3.96L13.02 3.28L13.46 2.94" +
-                    "L14.05 3.09L14.39 3.57L13.46 9.22L17.41 4.79L18.33 4.69L18.87 5.47" +
-                    "L18.67 6.45L16.19 9.66L15.51 10.88L20.67 10.00L21.30 10.34L21.11 11.17" +
-                    "L15.02 12.68L20.43 13.02L21.40 14.00L21.35 14.29L20.23 14.73L14.92 13.51" +
-                    "L19.35 17.80L19.40 18.19L19.16 18.48L18.92 18.43L14.92 15.26L17.07 18.67" +
-                    "L17.02 19.84L16.58 19.99L15.99 19.79L12.97 15.12L12.78 15.51L12.29 20.96" +
-                    "L11.56 21.40L11.03 21.01L10.83 20.28L11.95 14.58L7.96 19.55L7.37 19.99" +
-                    "L6.79 19.74L6.98 18.96L10.83 13.90L5.86 17.11L4.89 17.21L4.60 16.92" +
-                    "L4.79 16.14L10.05 12.97L10.00 12.73L9.52 12.68L3.28 12.44L2.60 11.85" +
-                    "L2.99 11.32L10.10 11.81L4.16 7.47L4.06 6.64L4.40 6.25L5.38 6.20" +
-                    "L9.71 9.52L10.00 9.47L7.13 4.45L6.93 3.53L7.47 2.75Z",
-            )
-        }
-    }
-
     val HarnessAgy: ImageVector by lazy {
         icon {
             solid(
@@ -469,10 +451,9 @@ object ZetaIcons {
 
     /** 工具 [harness]（[Harnesses] 的工具名）的标识；认不出的工具名按默认工具画。 */
     fun harness(harness: String): ImageVector =
-        when (Harnesses.normalize(harness)) {
-            Harnesses.AGY -> HarnessAgy
+        when (Harnesses.resolveOrDefault(harness)) {
             Harnesses.CODEX -> HarnessCodex
-            else -> HarnessClaude
+            else -> HarnessAgy
         }
 
     val WrapText: ImageVector by lazy {
@@ -484,7 +465,8 @@ object ZetaIcons {
         }
     }
 
-    val UltracodeOn: ImageVector by lazy {
+    /** 速度档开启态（Codex Fast / Ultrafast）：实心闪电。 */
+    val SpeedOn: ImageVector by lazy {
         icon {
             addPath(
                 addPathNodes("M13.6 2.85 5.2 13.4h6.4l-1.2 7.75 8.4-10.55h-6.4l1.2-7.75Z"),
@@ -497,10 +479,9 @@ object ZetaIcons {
     }
 
     /**
-     * 思考强度菜单里的 Ultracode 关着：[UltracodeOn] 那道闪电的虚线轮廓。Compose 的矢量图不支持虚线，按边切好一段段： 每条边空隙 1.8，实线按边长分成最接近
-     * 2.2 的几段，两头都是实线。
+     * 速度档标准态（[SpeedOn] 那道闪电的虚线轮廓）。Compose 的矢量图不支持虚线，按边切好一段段：每条边空隙 1.8，实线按边长分成最接近 2.2 的几段，两头都是实线。
      */
-    val UltracodeOff: ImageVector by lazy {
+    val SpeedOff: ImageVector by lazy {
         icon {
             line(
                 "M13.6 2.85L12.34 4.43M11.22 5.84L9.96 7.42M8.84 8.83L7.58 10.41M6.46 11.82L5.2 13.4" +

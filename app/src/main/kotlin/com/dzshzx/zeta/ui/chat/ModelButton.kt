@@ -44,7 +44,7 @@ internal fun ModelButton(conversation: Conversation) {
         BarButton(
             description = Strings.composerModelDescription(conversation.shownModelName),
             onClick = {
-                deviceSettings.ensureClaudeDefaults(conversation.backend, conversation.harness)
+                deviceSettings.ensureHarnessDefaults(conversation.backend, conversation.harness)
                 expanded = true
             },
             enabled = enabled,

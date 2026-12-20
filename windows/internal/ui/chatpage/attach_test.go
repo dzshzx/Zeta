@@ -164,16 +164,26 @@ func TestDraftPictureOpensOriginalAndRemovalDeletesUpload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var mu sync.Mutex
 	var got []byte
 	testSystem(f.app).Save = func(_, name string, _ []mygo.FileFilter, data []byte) (string, error) {
-		got = data
+		mu.Lock()
+		got = slices.Clone(data)
+		mu.Unlock()
 		return name, nil
 	}
 	f.click(t, fileText(pic).label)
 	f.clickWhenEnabled(t, "保存")
-	waitFor(t, f, func() bool { return got != nil })
-	if !bytes.Equal(got, original) {
-		t.Fatalf("看的不是本机原文件：%d 字节，原文件 %d 字节", len(got), len(original))
+	waitFor(t, f, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return got != nil
+	})
+	mu.Lock()
+	saved := got
+	mu.Unlock()
+	if !bytes.Equal(saved, original) {
+		t.Fatalf("看的不是本机原文件：%d 字节，原文件 %d 字节", len(saved), len(original))
 	}
 	f.tt.Key(0, ui.KeyEscape)
 	f.tt.Advance(time.Second)

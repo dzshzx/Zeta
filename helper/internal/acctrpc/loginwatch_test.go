@@ -34,10 +34,10 @@ func TestLoginWatchIsIndependentOfQuota(t *testing.T) {
 	store := &stubQuotaStore{}
 	var last atomic.Pointer[clilogin.Saved]
 	last.Store(&clilogin.Saved{})
-	quota := NewQuotaWatch([]QuotaBackend{{Harness: "claude", Store: store, CurrentRelay: func() string { return "" }}}, nil)
+	quota := NewQuotaWatch([]QuotaBackend{{Harness: "agy", Store: store, CurrentRelay: func() string { return "" }}}, nil)
 	logins := NewLoginWatch([]LoginSource{
-		{Harness: "agy", Last: func() clilogin.Saved { return clilogin.Saved{} }},
-		{Harness: "claude", Last: func() clilogin.Saved { return *last.Load() }},
+		{Harness: "codex", Last: func() clilogin.Saved { return clilogin.Saved{} }},
+		{Harness: "agy", Last: func() clilogin.Saved { return *last.Load() }},
 	})
 	h := Handler{Quota: quota, Logins: logins}
 
@@ -59,7 +59,7 @@ func TestLoginWatchIsIndependentOfQuota(t *testing.T) {
 		br   *bufio.Reader
 	}
 	dial := func() client {
-		conn, _, err := core.DialExisting(paths)
+		conn, _, err := core.DialAndHandshake(paths)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -96,12 +96,12 @@ func TestLoginWatchIsIndependentOfQuota(t *testing.T) {
 	}
 	call := func(c client, method string, watch bool) []map[string]any {
 		t.Helper()
-		return send(c, map[string]any{"id": "1", "method": method, "harness": "claude", "watch": watch})
+		return send(c, map[string]any{"id": "1", "method": method, "harness": "agy", "watch": watch})
 	}
 	wantLogin := func(m map[string]any, id, name string) {
 		t.Helper()
 		login, _ := m["login"].(map[string]any)
-		if m["type"] != "accounts.login_saved" || m["harness"] != "claude" || login["id"] != id || login["name"] != name {
+		if m["type"] != "accounts.login_saved" || m["harness"] != "agy" || login["id"] != id || login["name"] != name {
 			t.Fatalf("推送 = %v，want %s %s", m, id, name)
 		}
 	}
@@ -111,7 +111,7 @@ func TestLoginWatchIsIndependentOfQuota(t *testing.T) {
 		t.Fatalf("还没有登录完成过，不该补推：%v", got)
 	}
 	last.Store(&clilogin.Saved{ID: "login-1", Name: "acct-a"})
-	logins.Saved("claude")
+	logins.Saved("agy")
 	wantLogin(read(c), "login-1", "acct-a")
 	if n := store.gets.Load(); n != 0 {
 		t.Fatalf("推登录不该读额度，读了 %d 次", n)
@@ -131,7 +131,7 @@ func TestLoginWatchIsIndependentOfQuota(t *testing.T) {
 
 	call(c, "accounts.watch", false)
 	last.Store(&clilogin.Saved{ID: "login-2", Name: "acct-b"})
-	logins.Saved("claude")
+	logins.Saved("agy")
 	wantLogin(read(later), "login-2", "acct-b")
 	if got := call(c, "accounts.watch", false); len(got) != 0 {
 		t.Fatalf("退订了还推：%v", got)

@@ -216,8 +216,8 @@ class GlassBackdropContractTest : ComposeUiTest() {
                         busy = true,
                         tools = {
                             PermissionModeChip(
-                                harness = Harnesses.CLAUDE,
-                                mode = "bypassPermissions",
+                                harness = Harnesses.AGY,
+                                mode = "auto",
                                 onChange = {},
                             )
                             EffortChip(
@@ -252,7 +252,7 @@ class GlassBackdropContractTest : ComposeUiTest() {
         val descriptions =
             listOf(
                 Strings.composerAttach(),
-                Strings.composerPermissionMode(permissionModeLabel("bypassPermissions")),
+                Strings.composerPermissionMode(permissionModeLabel("auto")),
                 Strings.composerContextUsagePercent(50),
                 Strings.chatDeviceLoadCpu(50),
                 Strings.composerStop(),

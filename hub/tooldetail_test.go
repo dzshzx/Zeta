@@ -86,7 +86,7 @@ func TestToolDetailCallerAndFallback(t *testing.T) {
 	offlineID := f.hub.NewChat()
 	offlineCh := f.hub.Conv(offlineID)
 	f.link().Push(`{"type":"conv.state","conv":"` + offlineCh.Conv.Name() + `","full":true,"key":""}`)
-	f.link().Push(`{"type":"conv.items","conv":"` + offlineCh.Conv.Name() + `","full":true,"items":[{"kind":"work","id":"w1","steps":[{"kind":"tool","id":"off-1","name":"Read","status":"success","input":{"file_path":"/w/off.txt"},"result":"offline content\nline2\nline3\nline4\nline5\nline6\nline7\nline8\nline9\nline10\nline11\nline12","file_activity":{"kind":"read","start_line":1,"end_line":12,"total_lines":12}}]}]}`)
+	f.link().Push(`{"type":"conv.items","conv":"` + offlineCh.Conv.Name() + `","full":true,"items":[{"kind":"work","id":"w1","steps":[{"kind":"tool","id":"off-1","name":"read_file","status":"success","input":{"Path":"/w/off.txt"},"result":"offline content\nline2\nline3\nline4\nline5\nline6\nline7\nline8\nline9\nline10\nline11\nline12","file_activity":{"kind":"read","start_line":1,"end_line":12,"total_lines":12}}]}]}`)
 	offlineFullLoad := f.hub.ToolDetailFullLoader(offlineCh.Backend, offlineCh.Conv, "")
 	offPrev, err := offlineFullLoad("off-1", "en", false)
 	if err != nil || !offPrev.Degraded || !strings.Contains(offPrev.Result, "offline content") || offPrev.FileActivityView == nil || offPrev.FileActivityView.HeadCount != 6 || offPrev.FileActivityView.Omitted != 3 {
@@ -104,7 +104,7 @@ func TestToolDetailCallerAndFallback(t *testing.T) {
 	leanID := f.hub.NewChat()
 	leanCh := f.hub.Conv(leanID)
 	f.link().Push(`{"type":"conv.state","conv":"` + leanCh.Conv.Name() + `","full":true,"key":""}`)
-	f.link().Push(`{"type":"conv.items","conv":"` + leanCh.Conv.Name() + `","full":true,"items":[{"kind":"work","id":"w2","steps":[{"kind":"tool","id":"lean-read","name":"Read","status":"success","input":{"file_path":"/w/lean.txt"},"result":"","result_in_detail":true,"file_activity":{"kind":"read","start_line":1,"end_line":5,"total_lines":5}},{"kind":"tool","id":"lean-grep","name":"Grep","status":"success","input":{"pattern":"needle"},"result":"","result_in_detail":true,"file_activity":{"kind":"grep","match_count":3,"file_count":1}}]}]}`)
+	f.link().Push(`{"type":"conv.items","conv":"` + leanCh.Conv.Name() + `","full":true,"items":[{"kind":"work","id":"w2","steps":[{"kind":"tool","id":"lean-read","name":"read_file","status":"success","input":{"Path":"/w/lean.txt"},"result":"","result_in_detail":true,"file_activity":{"kind":"read","start_line":1,"end_line":5,"total_lines":5}},{"kind":"tool","id":"lean-grep","name":"grep_search","status":"success","input":{"Query":"needle"},"result":"","result_in_detail":true,"file_activity":{"kind":"grep","match_count":3,"file_count":1}}]}]}`)
 	leanLoad := f.hub.ToolDetailFullLoader(leanCh.Backend, leanCh.Conv, "")
 	if leanReadRes, err := leanLoad("lean-read", "en", false); err == nil || leanReadRes.FileActivityView != nil {
 		t.Fatalf("offline leaned Read step must not fabricate empty FileActivityView: %+v err=%v", leanReadRes, err)

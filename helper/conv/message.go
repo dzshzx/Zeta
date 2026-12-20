@@ -2,10 +2,11 @@ package conv
 
 import (
 	"crypto/rand"
-	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
@@ -97,40 +98,49 @@ func (m *outgoing) inlineImages() []transcript.Image {
 	return out
 }
 
-// line 是发进 Claude Code 标准输入的那一行（stream-json 的 user 消息，uuid 就是它在会话记录里的 uuid）。
-func (m *outgoing) line() []byte {
-	type source struct {
-		Type      string `json:"type"`
-		MediaType string `json:"media_type"`
-		Data      string `json:"data"`
-	}
-	type block struct {
-		Type   string  `json:"type"`
-		Text   string  `json:"text,omitempty"`
-		Source *source `json:"source,omitempty"`
-	}
-	var content []block
+// line 将待发消息编码为 bridgeproto v2 的 user_prompt 帧（携带显式 harness 与 command_uuid）。
+func (m *outgoing) line(harness string) []byte {
+	var blocks []bridgeproto.ContentBlock
 	for _, im := range m.images {
-		content = append(content, block{Type: "image", Source: &source{"base64", im.MediaType, im.Data}})
+		blocks = append(blocks, bridgeproto.ContentBlock{
+			Type:      "image",
+			MediaType: im.MediaType,
+			Data:      im.Data,
+		})
 	}
 	body := m.text
 	if m.wireText != "" {
 		body = m.wireText
 	}
 	if text := transcript.WithAttachedFiles(body, m.files); text != "" {
-		content = append(content, block{Type: "text", Text: text})
+		blocks = append(blocks, bridgeproto.ContentBlock{Type: "text", Text: text})
 	}
-	return userLine(m.sendUUID(), content)
+	trimmed := strings.TrimSpace(body)
+	ub := bridgeproto.UserPromptBody{
+		CommandUUID: m.sendUUID(),
+		Blocks:      blocks,
+		IsClear:     isClearCommand(trimmed, m.images, m.files),
+		IsCompact:   trimmed == "/compact" && len(m.images) == 0 && len(m.files) == 0,
+		IsReview:    (trimmed == "/review" || strings.HasPrefix(trimmed, "/review ")) && len(m.images) == 0 && len(m.files) == 0,
+	}
+	return encodeBusIn(harness, ub)
 }
 
-// userMessage 是发给 Claude Code 的一条用户消息（stream-json 的 user 行）。
-func userMessage(uuid string, content any) map[string]any {
-	return map[string]any{"type": "user", "uuid": uuid, "message": map[string]any{"role": "user", "content": content}}
-}
-
-func userLine(uuid string, content any) []byte {
-	b, _ := json.Marshal(userMessage(uuid, content))
+func encodeBusIn(harness string, body bridgeproto.Body) []byte {
+	b, _ := bridgeproto.EncodeFrame(bridgeproto.Header{
+		Harness:   harness,
+		Direction: bridgeproto.DirIn,
+	}, body)
 	return b
+}
+
+func userPromptLine(harness, uuid, text string, shouldQuery *bool) []byte {
+	return encodeBusIn(harness, bridgeproto.UserPromptBody{
+		CommandUUID: uuid,
+		Blocks:      []bridgeproto.ContentBlock{{Type: "text", Text: text}},
+		ShouldQuery: shouldQuery,
+		IsCompact:   strings.TrimSpace(text) == "/compact",
+	})
 }
 
 func merge(before, m *outgoing) *outgoing {

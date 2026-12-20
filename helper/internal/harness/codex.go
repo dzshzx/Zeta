@@ -11,11 +11,10 @@ import (
 	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/accounts/codex"
-	"github.com/dzshzx/Zeta/helper/claudecfg"
-	"github.com/dzshzx/Zeta/helper/claudestore"
 	"github.com/dzshzx/Zeta/helper/clilogin"
 	"github.com/dzshzx/Zeta/helper/codexstore"
 	"github.com/dzshzx/Zeta/helper/conv"
+	"github.com/dzshzx/Zeta/helper/harnesscfg"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/acctrpc"
 	"github.com/dzshzx/Zeta/helper/internal/files"
@@ -24,6 +23,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/sysops"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/helper/sessionstore"
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
@@ -56,7 +56,7 @@ func (codexHarness) Launch(e *Env, args []string, env map[string]string) ([]stri
 	return launchWithRelayEnv(args, env, codex.ActiveRelayEnv(e.Tilde()))
 }
 
-func (codexHarness) RelayOps(home string) claudecfg.RelayOps {
+func (codexHarness) RelayOps(home string) harnesscfg.RelayOps {
 	return relayOpsFor(codex.RelayProvider(), home)
 }
 
@@ -65,8 +65,8 @@ func (h codexHarness) Conversation(e *Env, quotaChanged func()) *conv.Harness {
 	codexDir := codexstore.Dir(e.Home)
 	cfgPath := codexDir + "/config.toml"
 	agentTree := e.codexAgentTree()
-	defaultSpeed := &SettingCache[string]{Path: cfgPath, Parse: claudecfg.CodexDefaultSpeedFromConfig}
-	permissions := &SettingCache[map[string]string]{Path: cfgPath, Parse: claudecfg.CodexPermissionsFromConfig}
+	defaultSpeed := &SettingCache[string]{Path: cfgPath, Parse: harnesscfg.CodexDefaultSpeedFromConfig}
+	permissions := &SettingCache[map[string]string]{Path: cfgPath, Parse: harnesscfg.CodexPermissionsFromConfig}
 	return &conv.Harness{
 		DefaultMode:  func() string { return harnessdef.CodexModeConfig },
 		DefaultSpeed: defaultSpeed.Get,
@@ -85,7 +85,7 @@ func (h codexHarness) Conversation(e *Env, quotaChanged func()) *conv.Harness {
 			if codex.CurrentRelay(e.Tilde()) != "" {
 				return nil
 			}
-			models := claudecfg.CodexCachedModels(e.Home)
+			models := harnesscfg.CodexCachedModels(e.Home)
 			if len(models) == 0 {
 				return nil
 			}
@@ -268,7 +268,7 @@ type codexRecord struct {
 
 func (r codexRecord) Harness() Harness { return r.h }
 
-func (r codexRecord) Summarize(*claudestore.ReplyMark) (Summary, bool, error) {
+func (r codexRecord) Summarize(*sessionstore.ReplyMark) (Summary, bool, error) {
 	cs, ok, err := codexstore.Summarize(r.codexDir, r.path)
 	if err != nil || !ok {
 		return Summary{}, false, err
@@ -323,7 +323,7 @@ func (r codexRecord) ReadTimeline() (*Timeline, error) {
 	}, nil
 }
 
-func (r codexRecord) ExportBlocks() ([]claudestore.ExportBlock, map[string]fsutil.Obj, error) {
+func (r codexRecord) ExportBlocks() ([]sessionstore.ExportBlock, map[string]fsutil.Obj, error) {
 	tl, err := codexstore.ReadTimeline(r.path)
 	if err != nil {
 		return nil, nil, err

@@ -18,7 +18,7 @@ class SessionExporterPureTest {
     private fun session(id: String = "s1", title: String = "", preview: String = "") =
         SessionSummary(
             id = id,
-            file = "/home/u/.claude/projects/-w/$id.jsonl",
+            file = "/home/u/.codex/sessions/2026/12/05/$id.jsonl",
             cwd = "/w",
             title = title,
             preview = preview,

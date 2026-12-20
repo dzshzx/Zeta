@@ -63,7 +63,7 @@ class HubConversationBridgeForegroundGuardTest {
                         put("backend", "local")
                         put("cwd", "/workspace")
                         put("session", "")
-                        put("harness", Harnesses.CLAUDE)
+                        put("harness", Harnesses.AGY)
                     }
                 }
             }
@@ -101,7 +101,7 @@ class HubConversationBridgeForegroundGuardTest {
                 sessionId = "s-other",
                 title = "别的对话",
                 backend = "local",
-                harness = Harnesses.CLAUDE,
+                harness = Harnesses.AGY,
             )
         assertNotSame(conversations.current, other)
 
@@ -112,9 +112,9 @@ class HubConversationBridgeForegroundGuardTest {
             null,
             "/workspace",
             "别的对话",
-            Harnesses.CLAUDE,
+            Harnesses.AGY,
         )
-        bridge.conversations.startNew(other, "local", "/workspace", Harnesses.CLAUDE)
+        bridge.conversations.startNew(other, "local", "/workspace", Harnesses.AGY)
         val child =
             Conversation(
                 store = conversations,
@@ -122,7 +122,7 @@ class HubConversationBridgeForegroundGuardTest {
                 sessionId = null,
                 title = "",
                 backend = "local",
-                harness = Harnesses.CLAUDE,
+                harness = Harnesses.AGY,
             )
         bridge.conversations.fork(other, child, "turn-1")
         bridge.flush()
@@ -173,7 +173,7 @@ class HubConversationBridgeForegroundGuardTest {
                 null,
                 "/workspace",
                 "旧对话",
-                Harnesses.CLAUDE,
+                Harnesses.AGY,
             )
             gConvs.renewBlank()
             assertNotSame(first, gConvs.current)
@@ -201,7 +201,7 @@ class HubConversationBridgeForegroundGuardTest {
             null,
             "/workspace",
             "旧对话",
-            Harnesses.CLAUDE,
+            Harnesses.AGY,
         )
         bridge.flush()
         val firstConvId = bridge.convIdOf(first)
@@ -216,7 +216,7 @@ class HubConversationBridgeForegroundGuardTest {
                 sessionId = null,
                 title = "新对话",
                 backend = "local",
-                harness = Harnesses.CLAUDE,
+                harness = Harnesses.AGY,
             )
         conversations.park(second)
         conversations.openConversation(second.key)
@@ -261,7 +261,7 @@ class HubConversationBridgeForegroundGuardTest {
             null,
             "/workspace",
             "当前对话",
-            Harnesses.CLAUDE,
+            Harnesses.AGY,
         )
         bridge.flush()
         assertEquals("c-fg-1", bridge.convIdOf(conv))
@@ -279,7 +279,7 @@ class HubConversationBridgeForegroundGuardTest {
             null,
             "/workspace",
             "当前对话",
-            Harnesses.CLAUDE,
+            Harnesses.AGY,
         )
         bridge.flush()
         assertEquals("c-fg-2", bridge.convIdOf(conv))
@@ -311,7 +311,7 @@ class HubConversationBridgeForegroundGuardTest {
                         put("backend", "local")
                         put("cwd", "/workspace")
                         put("session", "")
-                        put("harness", Harnesses.CLAUDE)
+                        put("harness", Harnesses.AGY)
                     }
                 }
                 onCall("chat.send") { params ->
@@ -350,7 +350,7 @@ class HubConversationBridgeForegroundGuardTest {
                 null,
                 "/workspace",
                 "A",
-                Harnesses.CLAUDE,
+                Harnesses.AGY,
             )
             val convB =
                 Conversation(
@@ -359,7 +359,7 @@ class HubConversationBridgeForegroundGuardTest {
                     sessionId = "s-b",
                     title = "B",
                     backend = "local",
-                    harness = Harnesses.CLAUDE,
+                    harness = Harnesses.AGY,
                 )
             gConvs.park(convB)
             gBridge.conversations.openBackgroundAndSend(
@@ -422,7 +422,7 @@ class HubConversationBridgeForegroundGuardTest {
                 sessionId = null,
                 title = "",
                 backend = "local",
-                harness = Harnesses.CLAUDE,
+                harness = Harnesses.AGY,
             )
         var forkErr: String? = null
         var forkedCount = 0
@@ -447,7 +447,7 @@ class HubConversationBridgeForegroundGuardTest {
                 sessionId = null,
                 title = "",
                 backend = "local",
-                harness = Harnesses.CLAUDE,
+                harness = Harnesses.AGY,
             )
         targetBridge.conversations.fork(
             source = convA,
@@ -481,7 +481,7 @@ class HubConversationBridgeForegroundGuardTest {
             null,
             "/workspace",
             "A",
-            Harnesses.CLAUDE,
+            Harnesses.AGY,
         )
         bridge.flush()
         val convAId = bridge.convIdOf(convA)
@@ -507,7 +507,7 @@ class HubConversationBridgeForegroundGuardTest {
             null,
             "/workspace",
             "B",
-            Harnesses.CLAUDE,
+            Harnesses.AGY,
         )
         bridge.flush()
 

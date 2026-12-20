@@ -1,5 +1,7 @@
 package com.dzshzx.zeta.ui.settings
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -7,7 +9,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.PermissionId
 import com.dzshzx.zeta.core.schedule.RunOutcome
 import com.dzshzx.zeta.core.schedule.ScheduledTask
@@ -23,6 +28,7 @@ import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ActionRow
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
+import com.dzshzx.zeta.ui.components.miuix.SwitchWithDividerPreference
 import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
 import com.dzshzx.zeta.ui.components.nullableJsonSaver
 import java.time.Instant
@@ -30,6 +36,8 @@ import java.time.ZoneId
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.Switch
+import top.yukonga.miuix.kmp.basic.VerticalDivider
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
@@ -57,17 +65,53 @@ internal data class RunParams(
 }
 
 @Composable
+internal fun ToggleableListRow(
+    title: String,
+    summary: String?,
+    checked: Boolean,
+    switchEnabled: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    onClick: () -> Unit,
+) {
+    if (switchEnabled) {
+        SwitchWithDividerPreference(
+            title = title,
+            summary = summary,
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            onClick = onClick,
+        )
+        return
+    }
+    BasicComponent(
+        title = title,
+        summary = summary,
+        endActions = {
+            VerticalDivider(
+                Modifier.height(28.dp)
+                    .padding(horizontal = 12.dp)
+                    .align(Alignment.CenterVertically),
+            )
+            Switch(checked = false, onCheckedChange = {}, enabled = false)
+        },
+        onClick = onClick,
+    )
+}
+
+@Composable
 internal fun UnattendedRunGroup(
     backend: String,
     params: RunParams,
     footer: String,
     onChange: (RunParams) -> Unit,
     onPickCwd: () -> Unit,
+    enabled: Boolean = true,
     cwdRow: @Composable (cwd: String, defaultCwd: String, onPick: () -> Unit) -> Unit =
         { cwd, defaultCwd, onPick ->
             ActionRow(
                 title = Strings.commonWorkingDir(),
                 summary = cwd.ifBlank { Strings.settingsScheduleDefaultCwd(defaultCwd) },
+                enabled = enabled,
                 onClick = onPick,
             )
         },
@@ -79,11 +123,13 @@ internal fun UnattendedRunGroup(
         footer = footer,
     ) {
         item(key = "harness") {
-            HarnessPreference(params.harness) { chosen -> onChange(params.withHarness(chosen)) }
+            HarnessPreference(params.harness, enabled = enabled) { chosen ->
+                onChange(params.withHarness(chosen))
+            }
         }
         item(key = "cwd") { cwdRow(params.cwd, defaultCwd, onPickCwd) }
         item(key = "model") {
-            ModelPreference(backend, params.model, params.harness) { model ->
+            ModelPreference(backend, params.model, params.harness, enabled = enabled) { model ->
                 onChange(params.copy(model = model))
             }
         }
@@ -92,6 +138,7 @@ internal fun UnattendedRunGroup(
                 harness = params.harness,
                 mode = params.mode,
                 allowAll = params.allowAll,
+                enabled = enabled,
                 onMode = { mode -> onChange(params.copy(mode = mode)) },
                 onAllowAll = { allowAll -> onChange(params.copy(allowAll = allowAll)) },
             )
@@ -108,6 +155,7 @@ internal fun taskSummary(task: ScheduledTask, now: Instant, zone: ZoneId): Strin
     val last = task.lastRun
     val state =
         when {
+            task.archived -> Strings.sidebarArchivedMark()
             last?.outcome == RunOutcome.Running -> Strings.settingsScheduleRunning()
             task.enabled && Schedules.nextTrigger(task.rule, now, zone) == null ->
                 Strings.settingsScheduleTimePassed()
@@ -227,6 +275,7 @@ internal fun SkipsRow(skips: Int, lastSkip: Long?, reason: String, now: Instant,
 @Composable
 internal fun OnlyOnChangeGroup(
     checked: Boolean,
+    enabled: Boolean = true,
     onChange: (Boolean) -> Unit,
 ) {
     val settings = LocalSettings.current
@@ -245,6 +294,7 @@ internal fun OnlyOnChangeGroup(
                 title = Strings.settingsScheduleOnlyOnChange(),
                 summary = summary,
                 checked = checked,
+                enabled = enabled,
                 onCheckedChange = onChange,
             )
         }

@@ -24,9 +24,9 @@ func newOpsFixture(t *testing.T) *chatFixture {
 	t.Helper()
 	f := newChatFixture(t)
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
-		{ID: "s1", File: "/home/box/.claude/projects/-w/s1.jsonl", Title: "修登录页", Cwd: "/home/box/web", Updated: at(14)},
-		{ID: "s2", File: "/home/box/.claude/projects/-w/s2.jsonl", Title: "看看日志", Cwd: "/srv/logs", Updated: at(10)},
-		{ID: "s3", File: "/home/box/.claude/projects/-w/s3.jsonl", Title: "部署脚本", Cwd: "/srv/deploy", Updated: at(14) - 30*3600*1000, Ended: true},
+		{ID: "s1", File: "/home/box/.gemini/antigravity-cli/brain/s1/transcript.jsonl", Title: "修登录页", Cwd: "/home/box/web", Harness: "agy", Updated: at(14)},
+		{ID: "s2", File: "/home/box/.gemini/antigravity-cli/brain/s2/transcript.jsonl", Title: "看看日志", Cwd: "/srv/logs", Harness: "agy", Updated: at(10)},
+		{ID: "s3", File: "/home/box/.gemini/antigravity-cli/brain/s3/transcript.jsonl", Title: "部署脚本", Cwd: "/srv/deploy", Harness: "agy", Updated: at(14) - 30*3600*1000, Ended: true},
 	}})
 	tester.Refresh(f.tt)
 	return f
@@ -44,7 +44,7 @@ func TestSessionMenu(t *testing.T) {
 
 	// 复制对话链接：会话号、工作目录、主机名、标题放进剪贴板
 	f.menu(t, "看看日志", "复制对话链接")
-	if got, want := f.tt.Clipboard(), "Claude Code session s2 | cwd: /srv/logs | host: box | title: 看看日志"; got != want {
+	if got, want := f.tt.Clipboard(), "Antigravity conversation s2 | cwd: /srv/logs | host: box | title: 看看日志"; got != want {
 		t.Errorf("剪贴板 %q，要的是 %q", got, want)
 	}
 
@@ -354,7 +354,7 @@ func TestEndConversation(t *testing.T) {
 
 	// 别处运行的：说明换成停掉那边的进程，经 sessions.end_elsewhere
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Upsert: []hostlink.Session{
-		{ID: "s4", File: "/home/box/.claude/projects/-w/s4.jsonl", Title: "终端里开着的", Cwd: "/w", Updated: at(15), External: true},
+		{ID: "s4", File: "/home/box/.gemini/antigravity-cli/brain/s4/transcript.jsonl", Title: "终端里开着的", Cwd: "/w", Harness: "agy", Updated: at(15), External: true},
 	}})
 	tester.Refresh(f.tt)
 	f.menu(t, "终端里开着的", "结束对话")
@@ -420,7 +420,7 @@ func TestEndSelectedIdleConversationsSkipsConfirm(t *testing.T) {
 
 func TestSearchMultiSelectActsOnBeyondLimitHit(t *testing.T) {
 	f := newOpsFixture(t)
-	older := hostlink.Session{ID: "old-1", File: "/home/box/.claude/projects/-w/old-1.jsonl", Title: "早期配置", Cwd: "/w", Updated: at(1), Created: at(1), Replied: at(1), Ended: true}
+	older := hostlink.Session{ID: "old-1", File: "/home/box/.gemini/antigravity-cli/brain/old-1/transcript.jsonl", Title: "早期配置", Cwd: "/w", Harness: "agy", Updated: at(1), Created: at(1), Replied: at(1), Ended: true}
 	f.devices.Handle("sessions.search", func(l *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
 		l.PushMatchItem(c.Params["search"], "old-1", "早期配置命中", &older)
 		return json.RawMessage(`{"scanned":1,"total":1,"matched":1,"complete":true}`), nil

@@ -63,7 +63,7 @@ func TestRelayGroup(t *testing.T) {
 	hasAll(t, tt, "中转", "cpa", "https://relay.example.com/cpa2 · 默认模型 gpt-5", "编辑", "添加中转")
 }
 
-// 点一行先问，确认了才换；换好后中转那一行写「当前」，没有订阅额度一组，也不再问 Claude Code。
+// 点一行先问，确认了才换；换好后中转那一行写「当前」，没有订阅额度一组，也不再问额度来源。
 func TestRelaySwitch(t *testing.T) {
 	f := relayFixture()
 	tt := f.window(t, 640, 1400)
@@ -81,7 +81,7 @@ func TestRelaySwitch(t *testing.T) {
 	}
 	hasAll(t, tt, "cpa", "当前")
 	if shows(tt, "订阅额度") || shows(tt, "已用 86%") || shows(tt, "刷新") || f.src.asked.Load() != asked {
-		t.Fatalf("在用中转还显示额度或问了 Claude Code：%q，问 %d 次", tt.Texts(), f.src.asked.Load())
+		t.Fatalf("在用中转还显示额度或问了额度来源：%q，问 %d 次", tt.Texts(), f.src.asked.Load())
 	}
 }
 
@@ -96,7 +96,7 @@ func TestRelayEditOpens(t *testing.T) {
 	if f.page.Title() != "编辑中转 cpa" {
 		t.Fatalf("%q", f.page.Title())
 	}
-	hasAll(t, tt, "创建后无法修改名称", "需为 Anthropic Messages 协议接入点；OpenAI 协议上游请通过协议转换中转接入。", "密钥", "默认模型", "删除", "保存")
+	hasAll(t, tt, "创建后无法修改名称", "留空则直连官方 Gemini API 接口；使用第三方中转时再填写兼容地址。", "密钥", "默认模型", "删除", "保存")
 	if !f.page.Back() || f.page.edit != nil || f.page.Back() {
 		t.Fatal("Back 该回到账号页")
 	}

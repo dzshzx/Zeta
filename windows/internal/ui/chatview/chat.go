@@ -119,10 +119,9 @@ type Chat struct {
 	Top float32
 	// Now 是当前时刻的来源（算运行中步骤已执行多久）；没给时用 time.Now。
 	Now func() time.Time
-	// 消息操作（见 actions.go）：用户消息右键菜单里「复制」后面的项、挂在一轮最后一项（用户消息的 RoundLast）下面的操作排、
-	// 正在编辑的那条。都拿到这一轮的用户消息和之后还有几轮（later，0 是最后一轮）。
+	// 消息操作（见 actions.go）：用户消息右键菜单里「复制」后面的项、挂在一轮最后一项（用户消息的 RoundLast）下面的操作排。
+	// 都拿到这一轮的用户消息和之后还有几轮（later，0 是最后一轮）。
 	FormatPrompt func(string) richtext.Text
-	EditUser     func(items.Item, int)
 	Quote        func(string)
 	UserMenu     func(m *ui.Menu, user items.Item, later int)
 	Actions      func(user items.Item, later int)

@@ -1,0 +1,48 @@
+{
+  "defaults": {
+    "model": "gemini-4-neon",
+    "permissionMode": "default",
+    "efforts": [],
+    "effort": "medium",
+    "compactWindow": 200000,
+    "toolPermission": "proceed-in-sandbox",
+    "autoCompactTokenLimit": 250000,
+    "autoCompactTokenLimitScope": "total",
+    "permissionFields": {
+      "sandbox_mode": "read-only"
+    },
+    "speed": "priority"
+  },
+  "local": {
+    "compactWindows": [
+      200000,
+      300000,
+      400000,
+      500000,
+      600000,
+      800000,
+      1000000
+    ],
+    "idleChoices": [
+      5,
+      10,
+      30,
+      60,
+      120,
+      0
+    ],
+    "autoTitle": true,
+    "cwd": "/work"
+  },
+  "effort": {
+    "rows": [],
+    "inlineValue": "high",
+    "inlineLevels": [
+      "low",
+      "medium",
+      "high"
+    ],
+    "inlineClearable": true
+  },
+  "rev": 7
+}

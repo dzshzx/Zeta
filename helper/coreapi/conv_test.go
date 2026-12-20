@@ -94,23 +94,6 @@ func TestConvRequests(t *testing.T) {
 			"conv.handoff", `{"conv":"w1"}`, sessionproto.Handoff{Status: convPtr(sessionproto.StatusStuck)}},
 		{"更早一页", "", func(v Conv) (any, error) { return nil, v.LoadEarlier(ctx, false) }, "conv.earlier", `{"conv":"w1"}`, nil},
 		{"载完全部", "", func(v Conv) (any, error) { return nil, v.LoadEarlier(ctx, true) }, "conv.earlier", `{"conv":"w1","rest":true}`, nil},
-		{"编辑", "", func(v Conv) (any, error) {
-			return nil, v.Rewrite(ctx, "u1", Outgoing{Text: "改好的", Files: []string{"/h/a.txt"}})
-		}, "conv.rewrite", `{"conv":"w1","files":["/h/a.txt"],"target":"u1","text":"改好的"}`, nil},
-		{"重新生成", "", func(v Conv) (any, error) { return nil, v.Regenerate(ctx, "u1") },
-			"conv.rewrite", `{"conv":"w1","resend":true,"target":"u1"}`, nil},
-		{"删一轮", "", func(v Conv) (any, error) { return nil, v.Drop(ctx, "u1") }, "conv.drop", `{"conv":"w1","target":"u1"}`, nil},
-		{"会改动的文件", `{"files":["/h/p/a.go"],"insertions":3,"deletions":1}`, func(v Conv) (any, error) { return v.CodeChanges(ctx, "u1") },
-			"conv.code_changes", `{"conv":"w1","target":"u1"}`, &CodeChanges{Files: []string{"/h/p/a.go"}, Insertions: 3, Deletions: 1}},
-		{"没有可还原的", "null", func(v Conv) (any, error) { return v.CodeChanges(ctx, "u1") },
-			"conv.code_changes", `{"conv":"w1","target":"u1"}`, (*CodeChanges)(nil)},
-		{"还原并删一轮", "", func(v Conv) (any, error) { return nil, v.RestoreCode(ctx, Restore{Target: "u1", Drop: true}) },
-			"conv.restore_code", `{"conv":"w1","drop":true,"target":"u1"}`, nil},
-		{"还原并重新生成", "", func(v Conv) (any, error) { return nil, v.RestoreCode(ctx, Restore{Target: "u1", Resend: true}) },
-			"conv.restore_code", `{"conv":"w1","resend":true,"target":"u1"}`, nil},
-		{"还原并编辑", "", func(v Conv) (any, error) {
-			return nil, v.RestoreCode(ctx, Restore{Target: "u1", Then: &Outgoing{Text: "换个说法"}})
-		}, "conv.restore_code", `{"conv":"w1","target":"u1","text":"换个说法"}`, nil},
 		{"分支", "", func(v Conv) (any, error) { return nil, v.Fork(ctx, ForkSpec{As: "w2", Last: "b"}) },
 			"conv.fork", `{"as":"w2","conv":"w1","last":"b"}`, nil},
 		{"带设置分支", "", func(v Conv) (any, error) {

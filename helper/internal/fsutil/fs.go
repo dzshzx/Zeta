@@ -16,8 +16,9 @@ import (
 	"github.com/dzshzx/Zeta/helper/atomicfile"
 )
 
-// SessionIDPattern 匹配合法的会话号格式。
-var SessionIDPattern = regexp.MustCompile(`^[0-9a-fA-F-]{8,64}$`)
+// SessionIDPattern 匹配合法的安全会话号格式（8–128 位字母/数字/下划线/连字符，首字符为字母或数字，
+// 明禁 /、\、..、:、空白与空字节，跨 Go/Kotlin 双端统一）。
+var SessionIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$`)
 
 // IsSessionID 判断 s 是否符合会话号格式。
 func IsSessionID(s string) bool { return SessionIDPattern.MatchString(s) }

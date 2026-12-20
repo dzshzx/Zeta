@@ -50,15 +50,15 @@ func diagHome(t *testing.T) *env {
 		}
 	}
 	write(e.Hosts+"/a1/err.log", "older running", base)
-	write(e.Hosts+"/a1/meta.json", `{"pid":1,"harness":"claude","title":"修\t好\n登录"}`, base)
+	write(e.Hosts+"/a1/meta.json", `{"pid":1,"harness":"agy","title":"修\t好\n登录"}`, base)
 	write(e.Hosts+"/b2/err.log", "newer running", base.Add(time.Minute))
 	for i := range 25 {
 		write(e.DiagCache()+"/stderr/"+strings.Repeat("x", i+1)+".log", "finished", base.Add(time.Duration(i)*time.Second))
 	}
 	write(e.DiagCache()+"/stderr/notes.txt", "not a log", base)
-	write(e.Claude+"/debug/one.txt", "debug one", base)
-	write(e.Claude+"/debug/two.txt", "debug two", base.Add(time.Hour))
-	if err := os.Symlink(e.Claude+"/debug/two.txt", e.Claude+"/debug/latest"); err != nil {
+	write(e.Agy+"/log/one.log", "debug one", base)
+	write(e.Agy+"/log/two.log", "debug two", base.Add(time.Hour))
+	if err := os.Symlink(e.Agy+"/log/two.log", e.Agy+"/log/latest.log"); err != nil {
 		t.Fatal(err)
 	}
 	return e
@@ -86,7 +86,7 @@ func TestDiagFilesListsThreeKindsNewestFirst(t *testing.T) {
 		t.Errorf("结束的第一份：%+v", fin)
 	}
 	last := files[len(files)-1]
-	if last.Kind != sysops.DiagDebug || last.Path != e.Claude+"/debug/one.txt" {
+	if last.Kind != sysops.DiagDebug || last.Path != e.Agy+"/log/one.log" {
 		t.Errorf("最后一份应是旧的调试日志（latest 链接不列）：%+v", last)
 	}
 	if files[len(files)-2].Modified-last.Modified != time.Hour.Milliseconds() {
@@ -104,7 +104,8 @@ func TestDiagFilesOnAnEmptyHome(t *testing.T) {
 func TestDiagReadableOnlyThoseThreePlaces(t *testing.T) {
 	e := newEnvAt("/home/u", "zeta")
 	for _, p := range []string{
-		"/home/u/.claude/debug/x.txt",
+		"/home/u/.gemini/antigravity-cli/log/x.log",
+		"/home/u/.codex/log/x.log",
 		"/home/u/.cache/zeta/stderr/x.log",
 		"/home/u/.cache/zeta/hosts/abc/err.log",
 	} {
@@ -115,16 +116,16 @@ func TestDiagReadableOnlyThoseThreePlaces(t *testing.T) {
 	for _, p := range []string{
 		"",
 		"relative/x.log",
-		"/home/u/.claude/debug/",
-		"/home/u/.claude/debug/sub/x.txt",
-		"/home/u/.claude/debug/../settings.json",
-		"/home/u/.claude/debug/./x.txt",
-		"/home/u/.claude//debug/x.txt",
+		"/home/u/.gemini/antigravity-cli/log/",
+		"/home/u/.gemini/antigravity-cli/log/sub/x.log",
+		"/home/u/.gemini/antigravity-cli/log/../settings.json",
+		"/home/u/.gemini/antigravity-cli/log/./x.log",
+		"/home/u/.gemini/antigravity-cli//log/x.log",
 		"/home/u/.cache/zeta-dev/stderr/x.log",
 		"/home/u/.cache/zeta/hosts/abc/out.jsonl",
 		"/home/u/.cache/zeta/hosts/err.log",
 		"/home/u/.cache/zeta/hosts/a/b/err.log",
-		"/home/u/.claude/.credentials.json",
+		"/home/u/.gemini/antigravity-cli/antigravity-oauth-token",
 		"/etc/passwd",
 	} {
 		if sysops.DiagReadable(e.Hosts, e.DiagCache(), e.DebugLogSources(), p) {
@@ -163,7 +164,7 @@ func TestDiagTailCutsAtTheEndAndRedacts(t *testing.T) {
 
 func TestDiagTailSmallFileAndBadBytes(t *testing.T) {
 	e := newEnvAt(t.TempDir(), "zeta")
-	path := e.Claude + "/debug/x.txt"
+	path := e.Agy + "/log/x.log"
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -181,11 +182,11 @@ func TestDiagTailSmallFileAndBadBytes(t *testing.T) {
 
 func TestDiagTailRefusesOtherPathsAndLinks(t *testing.T) {
 	e := newEnvAt(t.TempDir(), "zeta")
-	if _, err := diagTailCall(e, sessions.OneShotParams{Path: e.Claude + "/settings.json"}); !errors.Is(err, sessions.ErrBadRequest) {
+	if _, err := diagTailCall(e, sessions.OneShotParams{Path: e.Agy + "/settings.json"}); !errors.Is(err, sessions.ErrBadRequest) {
 		t.Errorf("别处的文件应拒绝：%v", err)
 	}
 	secret := e.Home + "/secret"
-	link := e.Claude + "/debug/latest"
+	link := e.Agy + "/log/latest.log"
 	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -198,17 +199,17 @@ func TestDiagTailRefusesOtherPathsAndLinks(t *testing.T) {
 	if _, err := diagTailCall(e, sessions.OneShotParams{Path: link}); err == nil {
 		t.Error("符号链接不该跟过去读")
 	}
-	if _, err := diagTailCall(e, sessions.OneShotParams{Path: e.Claude + "/debug/none.txt"}); err == nil {
+	if _, err := diagTailCall(e, sessions.OneShotParams{Path: e.Agy + "/log/none.log"}); err == nil {
 		t.Error("没有的文件应出错")
 	}
 }
 
 func TestDiagDebugLogsCarryTheirHarness(t *testing.T) {
 	e := diagHome(t)
-	if err := os.MkdirAll(e.Agy+"/log", 0o755); err != nil {
+	if err := os.MkdirAll(e.Home+"/.codex/log", 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(e.Agy+"/log/run.log", []byte("agy"), 0o644); err != nil {
+	if err := os.WriteFile(e.Home+"/.codex/log/run.log", []byte("codex"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	v, err := diagFilesCall(e)
@@ -223,7 +224,7 @@ func TestDiagDebugLogsCarryTheirHarness(t *testing.T) {
 			t.Errorf("不是调试日志却带了工具：%+v", f)
 		}
 	}
-	if got[e.Claude+"/debug/one.txt"] != "claude" || got[e.Agy+"/log/run.log"] != "agy" {
+	if got[e.Agy+"/log/one.log"] != "agy" || got[e.Home+"/.codex/log/run.log"] != "codex" {
 		t.Fatalf("调试日志的工具：%v", got)
 	}
 }

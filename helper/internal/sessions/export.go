@@ -4,10 +4,10 @@ import (
 	"cmp"
 	"strings"
 
-	"github.com/dzshzx/Zeta/helper/claudestore"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
 	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/sessionstore"
 )
 
 // ExportSession 导出会话记录 path：标题和 Markdown。
@@ -48,7 +48,7 @@ func quoteBlock(lines []string) string {
 }
 
 // RenderExport 把导出块写成 Markdown。
-func RenderExport(title string, blocks []claudestore.ExportBlock, results map[string]fsutil.Obj, lang string) string {
+func RenderExport(title string, blocks []sessionstore.ExportBlock, results map[string]fsutil.Obj, lang string) string {
 	parts := []string{"# " + title}
 	answering := false
 	for _, b := range blocks {
@@ -82,7 +82,7 @@ func RenderExport(title string, blocks []claudestore.ExportBlock, results map[st
 	return strings.Join(parts, "\n\n") + "\n"
 }
 
-func renderUser(b claudestore.ExportBlock, lang string) string {
+func renderUser(b sessionstore.ExportBlock, lang string) string {
 	var filesList, body []string
 	for _, l := range strings.Split(b.Text, "\n") {
 		if p, ok := fsutil.AttachedPath(l); ok {
@@ -104,7 +104,7 @@ func renderUser(b claudestore.ExportBlock, lang string) string {
 	return block
 }
 
-func renderTool(b claudestore.ExportBlock, results map[string]fsutil.Obj, lang string) string {
+func renderTool(b sessionstore.ExportBlock, results map[string]fsutil.Obj, lang string) string {
 	result, known := results[fsutil.ValueKey(b.ToolID)]
 	status := locales.M("exportToolUnknown")
 	switch {

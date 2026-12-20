@@ -20,18 +20,15 @@ func TestOccupantPlace(t *testing.T) {
 		local                bool
 		wantZh               string
 	}{
-		{"terminal", "claude", "", true, "本机终端中"},
-		{"terminal", "claude", "work-pc", false, "work-pc 的终端中"},
-		{"terminal", "claude", "192.0.2.9", false, "192.0.2.9 的终端中"},
+		{"terminal", "agy", "", true, "本机终端中"},
+		{"terminal", "agy", "work-pc", false, "work-pc 的终端中"},
+		{"terminal", "agy", "192.0.2.9", false, "192.0.2.9 的终端中"},
 		{"terminal", "agy", "", false, "终端中"},
-		{"zeta", "claude", "", true, "本机的 Zeta 中"},
-		{"zeta", "claude", "DESKTOP-7", false, "DESKTOP-7 的 Zeta 中"},
-		{"zeta-dev", "claude", "work-pc", false, "work-pc 的 Zeta 测试版中"},
-		{"zeta-dev", "claude", "", true, "本机的 Zeta 测试版中"},
+		{"zeta", "agy", "", true, "本机的 Zeta 中"},
+		{"zeta", "agy", "DESKTOP-7", false, "DESKTOP-7 的 Zeta 中"},
+		{"zeta-dev", "agy", "work-pc", false, "work-pc 的 Zeta 测试版中"},
+		{"zeta-dev", "agy", "", true, "本机的 Zeta 测试版中"},
 		{"zeta-dev", "agy", "", false, "Zeta 测试版中"},
-		{"claude-vscode", "claude", "", false, "VS Code 中"},
-		{"claude-vscode", "claude", "小米 17", false, "小米 17 的 VS Code 中"},
-		{"claude-desktop", "claude", "", true, "本机的 Claude 桌面版中"},
 		{"agy", "agy", "", false, "Antigravity CLI 中"},
 		{"agy", "agy", "work-pc", false, "work-pc 的 Antigravity CLI 中"},
 		{"codex", "codex", "", false, "Codex CLI 中"},
@@ -43,7 +40,7 @@ func TestOccupantPlace(t *testing.T) {
 		{"shared", "foo", "", false, ""},
 		{"agy", "", "work-pc", false, ""},
 		{"agy", "foo", "", false, ""},
-		{"sdk-ts", "claude", "work-pc", false, ""},
+		{"sdk-ts", "agy", "work-pc", false, ""},
 		{"", "", "", true, ""},
 	} {
 		o := sessionproto.Occupancy{App: c.app, Harness: c.harness, Device: c.device, Local: c.local}

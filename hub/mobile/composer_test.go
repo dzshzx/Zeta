@@ -179,29 +179,29 @@ func TestComposerSlashAndSettingsRoutes(t *testing.T) {
 	}
 
 	unboundPerm := call[SettingsCommandReply](t, x.c, "composer.settings_command", map[string]any{
-		"conv_id": "", "text": "/permissions", "harness": "claude",
+		"conv_id": "", "text": "/permissions", "harness": "agy",
 	})
 	if unboundPerm.Command != "permissions" {
-		t.Fatalf("未绑定 Claude 对话传空 conv_id 被前台 Codex 覆盖：%q", unboundPerm.Command)
+		t.Fatalf("未绑定 AGY 对话传空 conv_id 被前台 Codex 覆盖：%q", unboundPerm.Command)
 	}
 	unboundSuggest := call[SlashView](t, x.c, "composer.suggest", map[string]any{
-		"conv_id": "", "text": "$gr", "caret": 3, "allow_settings": true, "harness": "claude",
+		"conv_id": "", "text": "$gr", "caret": 3, "allow_settings": true, "harness": "agy",
 		"commands": []map[string]any{{"name": "grill-me", "kind": "skill"}},
 	})
 	if unboundSuggest.Typing || len(unboundSuggest.Commands) != 0 {
-		t.Fatalf("未绑定 Claude 对话不应串用前台 Codex 触发 $：%+v", unboundSuggest)
+		t.Fatalf("未绑定 AGY 对话不应串用前台 Codex 触发 $：%+v", unboundSuggest)
 	}
 	unboundComplete := call[Completed](t, x.c, "composer.complete", map[string]any{
-		"conv_id": "", "text": "先 $gr", "caret": 5, "name": "grill-me", "harness": "claude",
+		"conv_id": "", "text": "先 $gr", "caret": 5, "name": "grill-me", "harness": "agy",
 	})
 	if unboundComplete.Text != "先 $gr" || unboundComplete.Caret != 5 {
-		t.Fatalf("未绑定 Claude 对话不应按前台 Codex 补全 $：%+v", unboundComplete)
+		t.Fatalf("未绑定 AGY 对话不应按前台 Codex 补全 $：%+v", unboundComplete)
 	}
 }
 
 func TestComposerModelsAndChoices(t *testing.T) {
 	x := openComposer(t, t.TempDir())
-	x.push(t, `"process":true,"models":[{"value":"default","displayName":"Default"},{"value":"opus","resolvedModel":"claude-opus-5-5"},`+
+	x.push(t, `"harness":"agy","process":true,"models":[{"value":"default","displayName":"Default"},{"value":"opus","resolvedModel":"claude-opus-5-5"},`+
 		`{"value":"claude-opus-4-6"}],"mode":{"user":"","process":"plan"}`)
 	composerOf(t, x.c)
 	until(t, x.c, x.changed, func() bool {
@@ -209,13 +209,13 @@ func TestComposerModelsAndChoices(t *testing.T) {
 		if ch == nil {
 			return false
 		}
-		s := x.c.hub.CachedModelSource(ch.Backend, "")
+		s := x.c.hub.CachedModelSource(ch.Backend, "agy")
 		return s != nil && s.Ready()
 	})
 	got := composerOf(t, x.c)
 	if !got.Model.Available || len(got.Model.Latest) != 1 || got.Model.Latest[0].Value != "opus" ||
-		len(got.Model.Older) != 1 || got.Mode != "plan" || len(got.Modes) != 6 {
-		t.Fatalf("模型 %+v 模式 %q", got.Model, got.Mode)
+		len(got.Model.Older) != 1 || got.Mode != "plan" || len(got.Modes) != 4 {
+		t.Fatalf("模型 %+v 模式 %q modes=%d", got.Model, got.Mode, len(got.Modes))
 	}
 	call[map[string]bool](t, x.c, "composer.model", map[string]any{"value": "opus"})
 	if m := x.waitCall(t, "conv.model"); !strings.Contains(m.JSON(), `"value":"opus"`) {
@@ -223,21 +223,14 @@ func TestComposerModelsAndChoices(t *testing.T) {
 	}
 	call[map[string]bool](t, x.c, "composer.effort", map[string]any{"value": nil})
 	x.waitCall(t, "conv.effort")
-	call[map[string]bool](t, x.c, "composer.ultracode", map[string]any{"on": true})
-	if m := x.waitCall(t, "conv.ultracode"); !strings.Contains(m.JSON(), `"on":true`) {
-		t.Fatalf("Ultracode %s", m.JSON())
-	}
 	call[map[string]bool](t, x.c, "composer.mode", map[string]any{"value": "auto"})
 	x.waitCall(t, "conv.mode")
-	if got.AllowAll != nil {
-		t.Fatalf("Claude Code 对话不该有本对话全部放行：%+v", got.AllowAll)
-	}
 }
 
 func TestComposerAgyModesAndAllowAll(t *testing.T) {
 	x := openComposer(t, t.TempDir())
-	if got := composerOf(t, x.c); got.Mode != "" || got.ModeLabel != "默认权限" {
-		t.Fatalf("Claude 未选模式时 Mode=%q ModeLabel=%q", got.Mode, got.ModeLabel)
+	if got := composerOf(t, x.c); got.Mode != "" || got.ModeLabel != "默认模式" {
+		t.Fatalf("AGY 未选模式时 Mode=%q ModeLabel=%q", got.Mode, got.ModeLabel)
 	}
 	x.push(t, `"harness":"agy","mode":{"user":"","process":""},"allow_all":{"on":false,"locked":false}`)
 	if got := composerOf(t, x.c); got.Mode != "" || got.ModeLabel != "默认模式" {
@@ -351,30 +344,6 @@ func TestComposerQueueAndUsage(t *testing.T) {
 	}
 	call[map[string]bool](t, x.c, "composer.compact", nil)
 	x.waitCall(t, "conv.compact")
-}
-
-func TestComposerUsageAutoCompactCapability(t *testing.T) {
-	x := openComposer(t, t.TempDir())
-	x.push(t, `"harness":"claude","usage":{"context_tokens":50000,"context_window":200000,"auto_compact":false,"compact_at":167000,"compact_fraction":0.835}`)
-	got := composerOf(t, x.c).Usage
-	if !got.AutoCompactOff || got.CompactAt != "" || got.CompactPercent != nil {
-		t.Fatalf("Claude 关闭自动压缩时异常：%+v", got)
-	}
-	x.push(t, `"harness":"claude","usage":{"context_tokens":50000,"context_window":200000,"auto_compact":true,"compact_at":167000,"compact_fraction":0.835}`)
-	got = composerOf(t, x.c).Usage
-	if got.AutoCompactOff || got.CompactAt != "167K" || got.CompactPercent == nil || *got.CompactPercent != 83 {
-		t.Fatalf("Claude 开启自动压缩时异常：%+v", got)
-	}
-	x.push(t, `"harness":"agy","usage":{"context_tokens":50000,"context_window":200000,"auto_compact":false,"compact_at":167000,"compact_fraction":0.835}`)
-	got = composerOf(t, x.c).Usage
-	if got.AutoCompactOff || got.CompactAt != "" || got.CompactPercent != nil {
-		t.Fatalf("Antigravity auto_compact=false 时不应透出自动压缩字段：%+v", got)
-	}
-	x.push(t, `"harness":"agy","usage":{"context_tokens":50000,"context_window":200000,"auto_compact":true,"compact_at":167000,"compact_fraction":0.835}`)
-	got = composerOf(t, x.c).Usage
-	if got.AutoCompactOff || got.CompactAt != "" || got.CompactPercent != nil {
-		t.Fatalf("Antigravity auto_compact=true 时不应透出自动压缩字段：%+v", got)
-	}
 }
 
 func TestRecallTakenByChatTakeRecalled(t *testing.T) {

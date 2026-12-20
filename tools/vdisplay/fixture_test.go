@@ -17,6 +17,7 @@ func TestDevicetestCtlExecAndAuth(t *testing.T) {
 		home:     home,
 		token:    "secret-tok",
 		phoneBin: "/tmp/fake-zeta-phone-use",
+		agyBin:   "/tmp/fake-agy",
 	}
 	srv := httptest.NewServer(ctl.handler())
 	defer srv.Close()
@@ -32,7 +33,7 @@ func TestDevicetestCtlExecAndAuth(t *testing.T) {
 	}
 
 	// 携带正确 token 在隔离 HOME 与环境变量下执行
-	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/exec", bytes.NewBufferString(`{"script":"pwd && printf '%s|%s|%s' \"$HOME\" \"$ZETA_NAME\" \"$FAKE_CLAUDE_PHONE_BIN\""}`))
+	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/exec", bytes.NewBufferString(`{"script":"pwd && printf '%s|%s|%s|%s' \"$HOME\" \"$ZETA_NAME\" \"$FAKE_AGY_MCP_BIN\" \"$ZETA_AGY_BIN\""}`))
 	req.Header.Set("Authorization", "Bearer secret-tok")
 	req.Header.Set("Content-Type", "application/json")
 	resp, err = http.DefaultClient.Do(req)
@@ -47,7 +48,7 @@ func TestDevicetestCtlExecAndAuth(t *testing.T) {
 	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
 		t.Fatal(err)
 	}
-	want := home + "\n" + home + "|zeta-dev|/tmp/fake-zeta-phone-use"
+	want := home + "\n" + home + "|zeta-dev|/tmp/fake-zeta-phone-use|/tmp/fake-agy"
 	if body.Code != 0 || body.Out != want {
 		t.Fatalf("exec = %+v, want code=0 out=%q", body, want)
 	}

@@ -17,16 +17,16 @@ import (
 )
 
 const agentItems = `[{"kind":"user","id":"u1","text":"看看哪些地方直接读配置文件"},
-{"kind":"work","id":"w1","steps":[{"kind":"tool","id":"toolu_a1","name":"Agent","subagent":true,"status":"success",
+{"kind":"work","id":"w1","steps":[{"kind":"tool","id":"toolu_a1","name":"invoke_subagent","subagent":true,"status":"success",
  "input":{"description":"查找读配置的地方","subagent_type":"Explore","prompt":"找出所有直接读 config 文件的地方，列出文件和行号"},"result":"一共三处"}]},
 {"kind":"answer","id":"a1","text":"一共三处。"}]`
 
 const agentLog = `{"type":"conv.subagent","conv":"w1","tool_use_id":"toolu_a1","full":true,"at":0,"remove":0,"items":[
  {"kind":"work","id":"s1","steps":[{"kind":"tool","id":"g1","name":"Grep","status":"success","input":{"pattern":"config\\.Load"},"result":"config.go:12\nmain.go:30"},
-  {"kind":"tool","id":"toolu_n1","name":"Agent","subagent":true,"status":"running","input":{"description":"细看 server.go","prompt":"读 server.go"}}]},
+  {"kind":"tool","id":"toolu_n1","name":"invoke_subagent","subagent":true,"status":"running","input":{"description":"细看 server.go","prompt":"读 server.go"}}]},
  {"kind":"answer","id":"s2","text":"找到 config.go 和 main.go 两处，server.go 交给另一个子代理细看。"}],
  "meta":{"agent_id":"ag1","agent_type":"Explore","description":"查找读配置的地方","model":"claude-haiku-4-5","finished":false,"stopped":false,"background":false},
- "prompt":"找出所有直接读 config 文件的地方，列出文件和行号","tool_uses":2,"running":true,"loaded":true,"missing":false,"file":"/home/box/.claude/a.jsonl","skipped":0,"state":"running"}`
+ "prompt":"找出所有直接读 config 文件的地方，列出文件和行号","tool_uses":2,"running":true,"loaded":true,"missing":false,"file":"/home/box/.gemini/antigravity-cli/conversations/a.pb","skipped":0,"state":"running"}`
 
 func TestSubagentPageFromTheChat(t *testing.T) {
 	f := newChatFixture(t)
@@ -50,7 +50,7 @@ func TestSubagentPageFromTheChat(t *testing.T) {
 	f.notSee(t, "交给它的指令")
 	f.link().Push(uitest.ToolLooks(agentLog))
 	f.tt.Frame()
-	f.see(t, "运行中", "Haiku 4.5", "Explore · 工具调用 2 次", "找到 config.go 和 main.go 两处，server.go 交给另一个子代理细看。", "正在工作")
+	f.see(t, "运行中", "claude-haiku-4-5", "Explore · 工具调用 2 次", "找到 config.go 和 main.go 两处，server.go 交给另一个子代理细看。", "正在工作")
 	f.notSee(t, "正在读取")
 
 	if f.shows("子代理：细看 server.go") {
@@ -118,10 +118,10 @@ func TestSubagentHeaderUsesRootNameAndElapsedWithoutTask(t *testing.T) {
 	log := strings.Replace(agentLog, `"model":"claude-haiku-4-5"`, `"model":"claude-haiku-4-5","effort":"high"`, 1)
 	f.link().Push(uitest.ToolLooks(log))
 	f.tt.Frame()
-	f.see(t, "核对配置", "Haiku 4.5 · 高", "1 分 05 秒")
+	f.see(t, "核对配置", "claude-haiku-4-5 · 高", "1 分 05 秒")
 	f.notSee(t, "停止这个任务", "所属对话")
 	name, ok := f.tt.Find("核对配置")
-	model, found := f.tt.Find("Haiku 4.5 · 高")
+	model, found := f.tt.Find("claude-haiku-4-5 · 高")
 	if !ok || !found || name.Y >= 3*widget.TitleBarHeight || model.Y >= 3*widget.TitleBarHeight || name.X+name.W > model.X {
 		t.Fatalf("标题和模型应在顶栏并排显示：%v %v", name, model)
 	}
@@ -404,7 +404,7 @@ func longAgentLog(n int) string {
 	for i := range n {
 		id := strconv.Itoa(i)
 		list = append(list, `{"kind":"work","id":"w`+id+`","steps":[`+
-			`{"kind":"tool","id":"r`+id+`","name":"Read","status":"success","input":{"file_path":"/src/pkg`+id+`/config.go"},"result":"package pkg"},`+
+			`{"kind":"tool","id":"r`+id+`","name":"read_file","status":"success","input":{"file_path":"/src/pkg`+id+`/config.go"},"result":"package pkg"},`+
 			`{"kind":"tool","id":"g`+id+`","name":"Grep","status":"success","input":{"pattern":"config\\.Load"},"result":"pkg`+id+`/main.go:30"}]}`,
 			`{"kind":"answer","id":"a`+id+`","text":"第 `+strconv.Itoa(i+1)+` 个包看完了：读配置都经 config.Load。"}`)
 	}

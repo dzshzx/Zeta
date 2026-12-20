@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
@@ -763,8 +764,16 @@ func TestConvSwarmMemberFailurePropagationAndStaleEndedOverride(t *testing.T) {
 	h.feed(c, l, initLine(sid), resultOK)
 
 	h.feed(c, l,
-		`{"type":"system","subtype":"task_started","task_id":"`+alphaID+`","tool_use_id":"call_alpha","task_type":"local_agent"}`,
-		`{"type":"system","subtype":"task_notification","task_id":"`+alphaID+`","status":"failed","summary":"旧通知报错"}`,
+		busOut(bridgeproto.HarnessAgy, bridgeproto.TaskStartedBody{
+			TaskID:    alphaID,
+			ToolUseID: "call_alpha",
+			TaskType:  bridgeproto.TaskTypeLocalAgent,
+		}),
+		busOut(bridgeproto.HarnessAgy, bridgeproto.TaskCompletedBody{
+			TaskID:  alphaID,
+			Status:  "failed",
+			Summary: "旧通知报错",
+		}),
 	)
 
 	h.call(1, "conv.subagent", map[string]any{"conv": "a", "tool_use_id": alphaID, "watch": true})

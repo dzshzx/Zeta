@@ -66,7 +66,14 @@ class ConversationEndTest {
     }
 
     private fun summary(id: String) =
-        SessionSummary(id, "/home/dzshzx/.claude/projects/-w/$id.jsonl", cwd, "会话 $id", "", 0)
+        SessionSummary(
+            id,
+            "/home/dzshzx/.codex/sessions/2026/12/05/$id.jsonl",
+            cwd,
+            "会话 $id",
+            "",
+            0,
+        )
 
     private fun Harness.opened(id: String, connect: Boolean = false): Conversation {
         val s = summary(id)

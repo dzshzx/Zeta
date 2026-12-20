@@ -6,8 +6,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import com.dzshzx.zeta.core.claude.AgyConfigCore
-import com.dzshzx.zeta.core.claude.AgyPlugin
+import com.dzshzx.zeta.core.harness.HarnessExtensionsCore
+import com.dzshzx.zeta.core.harness.HarnessPlugin
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
@@ -25,16 +25,16 @@ import com.dzshzx.zeta.ui.components.rememberRetained
 @Composable
 internal fun AgyPluginsScreen(
     backend: String,
-    harness: String = AgyConfigCore.DEFAULT_HARNESS,
+    harness: String = HarnessExtensionsCore.DEFAULT_HARNESS,
     onBack: () -> Unit,
 ) {
     val client = rememberAgyConfigClient(backend, harness)
-    val state = rememberConfigState<List<AgyPlugin>>()
+    val state = rememberConfigState<List<HarnessPlugin>>()
     val list = state.value
     val installing = state.isBusy(InstallPluginKey)
     var showInstall by remember { mutableStateOf(false) }
     var target by remember { mutableStateOf("") }
-    var removing by remember { mutableStateOf<AgyPlugin?>(null) }
+    var removing by remember { mutableStateOf<HarnessPlugin?>(null) }
 
     LaunchedEffect(backend, harness) {
         state.load(Strings.setupAgyPluginsLoadFailed()) { client.plugins() }
@@ -135,7 +135,7 @@ private const val InstallPluginKey = "__install__"
 
 @Composable
 private fun PluginRow(
-    plugin: AgyPlugin,
+    plugin: HarnessPlugin,
     busy: Boolean,
     onToggle: (Boolean) -> Unit,
     onUpdate: () -> Unit,

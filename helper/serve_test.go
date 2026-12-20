@@ -25,6 +25,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/proctest"
 	"github.com/dzshzx/Zeta/helper/internal/ready"
 	"github.com/dzshzx/Zeta/helper/internal/sessions"
+	"github.com/dzshzx/Zeta/helper/tests/contract/fakeagy"
 )
 
 const testIdle = time.Minute
@@ -42,7 +43,7 @@ type serveClient struct {
 
 func startServe(t *testing.T, e *env, idle time.Duration) *serveClient {
 	c := startBareServe(t, e, idle)
-	c.ok("core.client", `"protocol":8`)
+	c.ok("core.client", `"protocol":9`)
 	return c
 }
 
@@ -202,8 +203,10 @@ const (
 
 func writeSession(t *testing.T, e *env, id, text string) string {
 	t.Helper()
-	path := e.Root + "/-w/" + id + ".jsonl"
-	writeLines(t, path, `{"type":"user","cwd":"/w","message":{"content":"`+text+`"}}`)
+	path := codexPath(e, id)
+	writeLines(t, path,
+		`{"type":"session_meta","payload":{"id":"`+id+`","cwd":"/w","source":"cli"}}`,
+		`{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":`+strconv.Quote(text)+`}]}}`)
 	return path
 }
 
@@ -333,8 +336,10 @@ func TestServeWatchWaitsForTheProjectsDirectory(t *testing.T) {
 	if !slices.Equal(ids(got["upsert"]), []string{sessionA}) {
 		t.Fatalf("first %v", got)
 	}
-	path := e.Root + "/-other/" + sessionB + ".jsonl"
-	writeLines(t, path, `{"type":"user","cwd":"/o","message":{"content":"别处"}}`)
+	path := filepath.Join(e.Home, ".codex", "sessions", "2026", "12", "02", "rollout-2026-12-02T08-00-00-"+sessionB+".jsonl")
+	writeLines(t, path,
+		`{"timestamp":"2026-12-02T08:00:00Z","type":"session_meta","payload":{"id":"`+sessionB+`","cwd":"/o","source":"cli"}}`,
+		`{"timestamp":"2026-12-02T08:00:01Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"别处"}]}}`)
 	got = c.next("zeta_sessions")
 	if !slices.Equal(ids(got["upsert"]), []string{sessionB}) {
 		t.Fatalf("other project %v", got)
@@ -349,6 +354,7 @@ const testMainEnv = "ZETA_HELPER_TEST_MAIN"
 const testBuildEnv = "ZETA_HELPER_TEST_BUILD"
 
 func TestMain(m *testing.M) {
+	fakeagy.MaybeRun()
 	build = os.Getenv(testBuildEnv)
 	if os.Getenv(testMainEnv) == "1" || (len(os.Args) > 1 && os.Args[1] == "host-run") {
 		main()
@@ -629,7 +635,7 @@ func TestPublishedClientCannotUseNewCore(t *testing.T) {
 
 func TestServeRefusesCoreWithoutProtocol(t *testing.T) {
 	e, p := coreEnv(t, "zeta-dev")
-	s, err := core.Listen(p, core.Info{Build: 999})
+	s, err := core.Listen(p, core.Info{Build: 999, Protocol: core.Protocol - 1})
 	if err != nil {
 		t.Fatal(err)
 	}

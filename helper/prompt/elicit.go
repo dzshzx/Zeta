@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -49,6 +50,19 @@ func (p *Prompt) Elicit(action ElicitAction, values map[string][]string, lang st
 	default:
 		return ElicitResponse{}, nil, fmt.Errorf("认不出的回应 %q", action)
 	}
+}
+
+// ElicitBus 将表单或网址征询应答编码为中性总线 bridgeproto.ElicitationResponseBody。
+func (p *Prompt) ElicitBus(action ElicitAction, values map[string][]string, lang string) (bridgeproto.ElicitationResponseBody, map[string]string, error) {
+	resp, problems, err := p.Elicit(action, values, lang)
+	if err != nil || len(problems) > 0 {
+		return bridgeproto.ElicitationResponseBody{}, problems, err
+	}
+	return bridgeproto.ElicitationResponseBody{
+		RequestID: p.RequestID,
+		Action:    string(resp.Action),
+		Content:   resp.Content,
+	}, nil, nil
 }
 
 // Content 把表单里填的（键 → 输入框里的字；多选是选中的值，开关是 "true"/"false"）换成要交回去的 content，

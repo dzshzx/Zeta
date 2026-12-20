@@ -3,7 +3,6 @@ package occupancy
 import (
 	"bytes"
 	"os"
-	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -139,7 +138,7 @@ func (osProc) Signal(pid int, sig syscall.Signal) error {
 	return syscall.Kill(pid, sig)
 }
 
-// IsSessionCmdline 报告命令行 argv 是否属于 Claude Code、Antigravity、Codex 的会话进程或 host-run 托管守护进程。
+// IsSessionCmdline 报告命令行 argv 是否属于 Antigravity、Codex 的会话进程或 host-run 托管守护进程。
 func IsSessionCmdline(argv []string) bool {
 	if len(argv) == 0 {
 		return false
@@ -147,13 +146,7 @@ func IsSessionCmdline(argv []string) bool {
 	if len(argv) >= 2 && argv[1] == "host-run" {
 		return true
 	}
-	return isClaudeCmdline(argv) || agystore.IsAgySessionCmdline(argv) || codexstore.IsCodexSessionCmdline(argv)
-}
-
-func isClaudeCmdline(argv []string) bool {
-	return slices.ContainsFunc(argv, func(a string) bool {
-		return strings.Contains(a, "claude")
-	})
+	return agystore.IsAgySessionCmdline(argv) || codexstore.IsCodexSessionCmdline(argv)
 }
 
 func (m *Manager) running(pid int, start string) bool {

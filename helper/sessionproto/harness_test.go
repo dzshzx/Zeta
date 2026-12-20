@@ -6,23 +6,45 @@ import (
 )
 
 func TestValidHarnessRequiresCanonicalName(t *testing.T) {
-	for _, name := range []string{HarnessClaude, HarnessCodex, HarnessAgy} {
+	for _, name := range []string{HarnessCodex, HarnessAgy} {
 		if !ValidHarness(name) {
 			t.Errorf("拒绝了正式工具名 %q", name)
 		}
 	}
-	for _, name := range []string{"", "unknown", "CLAUDE", " agy", "codex "} {
+	for _, name := range []string{"", "claude", "unknown", "AGY", " agy", "codex "} {
 		if ValidHarness(name) {
 			t.Errorf("接受了非正式工具名 %q", name)
+		}
+	}
+	if DefaultNewHarness() != HarnessAgy {
+		t.Fatalf("DefaultNewHarness() = %q, want %q", DefaultNewHarness(), HarnessAgy)
+	}
+	for _, tc := range []struct {
+		in   string
+		want string
+	}{
+		{"agy", HarnessAgy},
+		{" Agy ", HarnessAgy},
+		{"codex", HarnessCodex},
+		{" CODEX ", HarnessCodex},
+	} {
+		got, err := ParseHarness(tc.in)
+		if err != nil || got != tc.want {
+			t.Errorf("ParseHarness(%q) = (%q, %v), want %q", tc.in, got, err, tc.want)
+		}
+	}
+	for _, bad := range []string{"", " ", "claude", "claude-code", "antigravity", "nova"} {
+		if got, err := ParseHarness(bad); err == nil || got != "" {
+			t.Errorf("ParseHarness(%q) 应报错，实得 (%q, %v)", bad, got, err)
 		}
 	}
 }
 
 func TestHarnessInfoFromNewerCore(t *testing.T) {
 	raw := `{"harnesses":[
-		{"name":"claude","names":{"title":"Claude Code","shiny":"x"},"caps":{"mcp_panel":true,"teleport":true},
-		 "files":{"instructions":"CLAUDE.md"},"later":{"a":1},
-		 "tools":[{"name":"Read","label":"读取文件","label_code":"harnessToolRead","common":true,"icon":"doc"}]},
+		{"name":"agy","names":{"title":"Antigravity","shiny":"x"},"caps":{"allow_all":true,"teleport":true},
+		 "files":{"instructions":"AGENTS.md"},"later":{"a":1},
+		 "tools":[{"name":"read_file","label":"读取文件","label_code":"harnessToolRead","common":true,"icon":"doc"}]},
 		{"name":"nova","names":{"title":"Nova"}}]}`
 	var r HarnessesReply
 	if err := json.Unmarshal([]byte(raw), &r); err != nil {
@@ -31,14 +53,17 @@ func TestHarnessInfoFromNewerCore(t *testing.T) {
 	if len(r.Harnesses) != 2 {
 		t.Fatalf("工具数：%d", len(r.Harnesses))
 	}
-	c, ok := FindHarness(r.Harnesses, "")
-	if !ok || c.Names.Title != "Claude Code" || !c.Caps.MCPPanel || c.Files.Instructions != "CLAUDE.md" {
-		t.Errorf("默认工具：%+v", c)
+	if _, ok := FindHarness(r.Harnesses, ""); ok {
+		t.Error("空工具名不应隐式回退匹配")
 	}
-	if tool := c.Tools[0]; tool.Name != "Read" || !tool.Common {
-		t.Errorf("Read：%+v", tool)
+	a, ok := FindHarness(r.Harnesses, "agy")
+	if !ok || a.Names.Title != "Antigravity" || !a.Caps.AllowAll || a.Files.Instructions != "AGENTS.md" {
+		t.Errorf("agy：%+v", a)
 	}
-	if _, ok := FindHarness(r.Harnesses, "agy"); ok {
+	if tool := a.Tools[0]; tool.Name != "read_file" || !tool.Common {
+		t.Errorf("read_file：%+v", tool)
+	}
+	if _, ok := FindHarness(r.Harnesses, "codex"); ok {
 		t.Error("没下发的工具不该查到")
 	}
 }
@@ -70,14 +95,16 @@ func TestHarnessInfoIn(t *testing.T) {
 }
 
 func TestFindHarness(t *testing.T) {
-	list := []HarnessInfo{{Name: HarnessClaude}, {Name: "nova"}}
-	for name, want := range map[string]string{"": HarnessClaude, " ": HarnessClaude, "claude": HarnessClaude, " Claude ": HarnessClaude, "nova": "nova"} {
+	list := []HarnessInfo{{Name: HarnessAgy}, {Name: "nova"}}
+	for name, want := range map[string]string{"agy": HarnessAgy, " Agy ": HarnessAgy, "nova": "nova"} {
 		if got, ok := FindHarness(list, name); !ok || got.Name != want {
 			t.Errorf("FindHarness(%q) = %q %v", name, got.Name, ok)
 		}
 	}
-	if _, ok := FindHarness(list, HarnessAgy); ok {
-		t.Error("没下发的工具不该查到")
+	for _, miss := range []string{"", " ", HarnessCodex, "claude"} {
+		if _, ok := FindHarness(list, miss); ok {
+			t.Errorf("FindHarness(%q) 不应查到", miss)
+		}
 	}
 }
 

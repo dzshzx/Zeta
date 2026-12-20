@@ -5,15 +5,20 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/tests/contract/fakeagy"
 )
 
 func TestEndIdleHostedLeavesBusyOnes(t *testing.T) {
 	e, _ := coreEnv(t, "zeta-dev")
-	fake := fakeClaudeIn(t, e, `{"steps":[{"text":"答完了"}]}`+"\n"+`{"steps":[{"wait":"release","ms":60000},{"text":"放开了"}]}`)
+	fake := fakeAgyIn(t, e, []fakeagy.Turn{
+		{Steps: []fakeagy.Step{{Text: "答完了"}}},
+		{Steps: []fakeagy.Step{{WaitMark: "release", WaitMs: 60000}, {Text: "放开了"}}},
+	})
 	c := startServe(t, e, testIdle)
 	view := &convView{}
 	for i, conv := range []string{"a", "b"} {
-		c.send(`{"id":` + strconv.Itoa(i+1) + `,"method":"conv.open","conv":"` + conv + `","cwd":` + quote(e.Home) + `}`)
+		c.send(`{"id":` + strconv.Itoa(i+1) + `,"method":"conv.open","conv":"` + conv + `","harness":"agy","cwd":` + quote(e.Home) + `}`)
 		view.until(t, c, func(m obj) bool { return m["type"] == "zeta_reply" && m["ok"] == true })
 	}
 	c.send(`{"id":3,"method":"conv.send","conv":"a","text":"第一轮"}`)

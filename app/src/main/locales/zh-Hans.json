@@ -6920,6 +6920,15 @@
       }
     }
   },
+  "settingsStorageAgySessionsSummary": "{count, plural, other {{count} 个对话（含记录与工作区脑图）}}",
+  "@settingsStorageAgySessionsSummary": {
+    "description": "存储页「对话记录」中 Antigravity 一行的副标题摘要。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "settingsStorageCountFailed": "统计失败",
   "@settingsStorageCountFailed": {
     "description": "存储页统计失败时的一行。"
@@ -6932,17 +6941,29 @@
   "@settingsStorageProjectFooter": {
     "description": "存储页一个项目的会话列表下面的说明。"
   },
+  "settingsStorageAgyProjectFooter": "占用空间包含对话记录（conversations）与工作区脑图（brain）。如需删除对话，请在侧栏长按或多选；进行中的对话无法删除。",
+  "@settingsStorageAgyProjectFooter": {
+    "description": "存储页 Antigravity 对话列表页底部的说明。"
+  },
   "settingsStorageProjectEmpty": "该项目暂无对话记录",
   "@settingsStorageProjectEmpty": {
     "description": "存储页一个项目里一个会话都没有时。"
   },
-  "settingsStorageRestFooter": "项目目录中不属于单个对话的文件，例如自动记忆或已删除对话残留的同名目录。",
+  "settingsStorageRestFooter": "项目目录中不属于单个对话的文件。",
   "@settingsStorageRestFooter": {
     "description": "存储页项目里「其他」一行上面的说明。"
   },
   "settingsStorageOther": "其他",
   "@settingsStorageOther": {
     "description": "存储页项目里不属于某个会话的占用。"
+  },
+  "settingsStorageRestIndex": "摘要索引",
+  "@settingsStorageRestIndex": {
+    "description": "存储页 Antigravity 二级页中不属于单个对话的共享索引项标题。"
+  },
+  "settingsStorageRestIndexFooter": "不属于单个对话的共享摘要索引（如 presence 等元数据文件）。",
+  "@settingsStorageRestIndexFooter": {
+    "description": "存储页 Antigravity 二级页中「摘要索引」一行下面的说明。"
   },
   "settingsStorageNoContent": "无对话内容",
   "@settingsStorageNoContent": {
@@ -9883,17 +9904,29 @@
   "@coreStorageCodexLogsKept": {
     "description": "存储页清理 Codex 日志确认框的「什么不删」。"
   },
-  "coreStorageAgyOrphanTitle": "Antigravity 孤立数据",
-  "@coreStorageAgyOrphanTitle": {
-    "description": "存储页 Antigravity 组里孤立脑图/会话目录清理项的标题。"
+  "coreStorageAgyCacheTitle": "Antigravity 运行缓存",
+  "@coreStorageAgyCacheTitle": {
+    "description": "存储页 Antigravity 组里运行缓存清理项的标题。"
   },
-  "coreStorageAgyOrphanWhat": "数据库里已不存在对应记录的旧对话目录（~/.gemini/antigravity-cli/brain）",
+  "coreStorageAgyCacheWhat": "Antigravity 运行期临时缓存（~/.gemini/antigravity-cli/cache、tmp、code_tracker、implicit、context_state）",
+  "@coreStorageAgyCacheWhat": {
+    "description": "存储页清理 Antigravity 运行缓存确认框的「删什么」。"
+  },
+  "coreStorageAgyCacheKept": "所有对话记录、工作区脑图、插件与账号配置均不受影响",
+  "@coreStorageAgyCacheKept": {
+    "description": "存储页清理 Antigravity 运行缓存确认框的「什么不删」。"
+  },
+  "coreStorageAgyOrphanTitle": "Antigravity 孤立残留",
+  "@coreStorageAgyOrphanTitle": {
+    "description": "存储页 Antigravity 组里孤立残留清理项的标题。"
+  },
+  "coreStorageAgyOrphanWhat": "无对应历史记录的孤立对话数据（~/.gemini/antigravity-cli 下的 brain、conversations、annotations 与 presence 残留）",
   "@coreStorageAgyOrphanWhat": {
-    "description": "存储页清理 Antigravity 孤立数据确认框的「删什么」。"
+    "description": "存储页清理 Antigravity 孤立残留确认框的「删什么」。"
   },
   "coreStorageAgyOrphanKept": "历史列表中的有效对话以及正在运行的对话",
   "@coreStorageAgyOrphanKept": {
-    "description": "存储页清理 Antigravity 孤立数据确认框的「什么不删」。"
+    "description": "存储页清理 Antigravity 孤立残留确认框的「什么不删」。"
   },
   "setupAgySettingsTitle": "Antigravity 高级设置",
   "@setupAgySettingsTitle": {

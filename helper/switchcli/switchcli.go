@@ -1,5 +1,5 @@
 // Package switchcli 实现 `zeta-helper switch [...]` 统一多工具账号与中转冷切换命令行入口，
-// 复用 helper/internal/acctrpc.Host 驱动 claude / codex / agy 同一套状态机、锁机制与状态目录。
+// 复用 helper/internal/acctrpc.Host 驱动 agy / codex 同一套状态机、锁机制与状态目录。
 package switchcli
 
 import (
@@ -17,7 +17,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/accounts/agy"
 	"github.com/dzshzx/Zeta/helper/accounts/codex"
 	"github.com/dzshzx/Zeta/helper/acctlog"
-	"github.com/dzshzx/Zeta/helper/claudeswitch/account"
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/internal/acctrpc"
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -30,7 +29,7 @@ const (
 
 	usageText = `用法:
   zeta-helper switch [--json]                                列出全部工具的账号与中转
-  zeta-helper switch <工具> [list] [--json]                  列出指定工具（claude|codex|agy）的账号与中转
+  zeta-helper switch <工具> [list] [--json]                  列出指定工具（agy|codex）的账号与中转
   zeta-helper switch <工具> [use] <名字> [--json]            切换到已保存账号或中转
   zeta-helper switch <工具> save [--json]                    归档当前未命名登录
   zeta-helper switch <工具> add [--json]                     归档当前登录并准备登录新账号
@@ -38,18 +37,16 @@ const (
   zeta-helper switch <工具> logout [--json]                  退出当前登录或中转
   zeta-helper switch <工具> relay add <名字> --key <密钥> [--url <地址>] [--model <模型>] [--json]
   zeta-helper switch <工具> relay set <名字> [--url <地址>] [--key <密钥>] [--model <模型>] [--json]
-  zeta-helper switch <工具> relay remove <名字> [--json]
-  zeta-helper switch claude settings                         打印 Claude 中转启动参数用的 --settings 路径`
+  zeta-helper switch <工具> relay remove <名字> [--json]`
 )
 
 // Tools 是统一账号切换支持的全部工具列表。
-var Tools = []string{acctlog.ToolClaude, acctlog.ToolCodex, acctlog.ToolAgy}
+var Tools = []string{acctlog.ToolAgy, acctlog.ToolCodex}
 
 // AllStatus 是不指定工具时 `switch --json` 的输出结构。
 type AllStatus struct {
-	Claude accounts.State `json:"claude"`
-	Codex  accounts.State `json:"codex"`
-	Agy    accounts.State `json:"agy"`
+	Agy   accounts.State `json:"agy"`
+	Codex accounts.State `json:"codex"`
 }
 
 // ActionResult 是切号、归档、增删号、退出与中转写操作在 `--json` 模式下的输出结构。
@@ -119,37 +116,11 @@ func (r *Runner) host(tool string) acctrpc.Host {
 		h := codex.NewHost(r.Home, lang, pkg, gate, nil, nil)
 		h.Wait = wait
 		return h
-	case acctlog.ToolAgy:
+	default:
 		h := agy.NewHost(r.Home, lang, pkg, gate, nil, nil)
 		h.Wait = wait
 		return h
-	default:
-		return claudeCLIHost{
-			Host: &accounts.Host{
-				Home:    r.Home,
-				Lang:    lang,
-				Package: pkg,
-				Gate:    gate,
-				Wait:    wait,
-			},
-		}
 	}
-}
-
-type claudeCLIHost struct {
-	*accounts.Host
-}
-
-func (claudeCLIHost) LoginStart(context.Context) (any, error) {
-	return nil, errors.New("终端子命令不支持交互式登录流，请使用 add 后在 claude 中运行 /login")
-}
-func (claudeCLIHost) LoginSubmit(context.Context, string) (any, error) {
-	return nil, errors.New("终端子命令不支持交互式登录流")
-}
-func (claudeCLIHost) LoginCancel()      {}
-func (claudeCLIHost) LoginActive() bool { return false }
-func (h claudeCLIHost) Logout(ctx context.Context) error {
-	return acctrpc.LogoutClaude(ctx, h.Home)
 }
 
 // Run 解析参数并执行对应工具的账号与中转操作，返回进程退出码（0 成功，1 业务失败/被进程阻断，2 用法错误）。
@@ -204,15 +175,6 @@ func (r *Runner) Run(ctx context.Context, args []string, stdout, stderr io.Write
 		return r.runSwitch(ctx, tool, sub[1], asJSON, stdout, stderr)
 	case "relay":
 		return r.runRelay(ctx, tool, sub[1:], asJSON, stdout, stderr)
-	case "settings":
-		if tool != acctlog.ToolClaude || len(sub) != 1 || asJSON {
-			fmt.Fprintln(stderr, usageText)
-			return 2
-		}
-		if s := account.Environ().Settings(r.Home); s != "" {
-			fmt.Fprintln(stdout, s)
-		}
-		return 0
 	default:
 		if len(sub) == 1 && !strings.HasPrefix(sub[0], "-") {
 			return r.runSwitch(ctx, tool, sub[0], asJSON, stdout, stderr)
@@ -224,8 +186,6 @@ func (r *Runner) Run(ctx context.Context, args []string, stdout, stderr io.Write
 
 func parseTool(s string) (string, bool) {
 	switch strings.ToLower(strings.TrimSpace(s)) {
-	case acctlog.ToolClaude:
-		return acctlog.ToolClaude, true
 	case acctlog.ToolCodex:
 		return acctlog.ToolCodex, true
 	case acctlog.ToolAgy:
@@ -253,7 +213,7 @@ func extractJSONFlag(args []string) (asJSON bool, rest []string) {
 }
 
 func (r *Runner) runListAll(ctx context.Context, asJSON bool, stdout, stderr io.Writer) int {
-	claudeSt, err := r.host(acctlog.ToolClaude).List(ctx)
+	agySt, err := r.host(acctlog.ToolAgy).List(ctx)
 	if err != nil {
 		return r.fail(stderr, err)
 	}
@@ -261,20 +221,15 @@ func (r *Runner) runListAll(ctx context.Context, asJSON bool, stdout, stderr io.
 	if err != nil {
 		return r.fail(stderr, err)
 	}
-	agySt, err := r.host(acctlog.ToolAgy).List(ctx)
-	if err != nil {
-		return r.fail(stderr, err)
-	}
 	if asJSON {
-		return r.writeJSON(stdout, stderr, AllStatus{Claude: claudeSt, Codex: codexSt, Agy: agySt})
+		return r.writeJSON(stdout, stderr, AllStatus{Agy: agySt, Codex: codexSt})
 	}
 	for i, item := range []struct {
 		tool string
 		st   accounts.State
 	}{
-		{acctlog.ToolClaude, claudeSt},
-		{acctlog.ToolCodex, codexSt},
 		{acctlog.ToolAgy, agySt},
+		{acctlog.ToolCodex, codexSt},
 	} {
 		if i > 0 {
 			fmt.Fprintln(stdout)
@@ -371,10 +326,8 @@ func loginHint(tool string) string {
 	switch tool {
 	case acctlog.ToolCodex:
 		return "运行 codex login 后可执行 zeta-helper switch codex save"
-	case acctlog.ToolAgy:
-		return "运行 agy auth login 后可执行 zeta-helper switch agy save"
 	default:
-		return "启动 claude 并运行 /login"
+		return "运行 agy auth login 后可执行 zeta-helper switch agy save"
 	}
 }
 

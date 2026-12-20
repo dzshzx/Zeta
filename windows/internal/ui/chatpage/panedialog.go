@@ -14,23 +14,19 @@ type paneDialogKind int
 const (
 	paneDialogNone paneDialogKind = iota
 	paneDialogEndChat
-	paneDialogConfirm
 	paneDialogLaunch
-	paneDialogMCP
 	paneDialogCwd
 	paneDialogDownload
 	paneDialogFileActivity
 	paneDialogCompaction
 )
 
-// paneDialog 统一管理聊天窗格上互斥的模态对话框状态（结束对话确认、消息操作确认、启动项、MCP 面板、工作目录选择、文件活动全量检视、上下文压缩详情），
+// paneDialog 统一管理聊天窗格上互斥的模态对话框状态（结束对话确认、启动项、工作目录选择、下载确认、文件活动全量检视、上下文压缩详情），
 // 保证任意时刻至多一个对话框生效；切换或关闭时自动释放上一个对话框的异步状态。
 type paneDialog struct {
 	kind         paneDialogKind
 	endConfirm   *hub.ActionConfirm
-	confirm      *confirm
 	launch       *launchState
-	mcp          *mcpPanel
 	cwd          dirpicker.Dialog
 	download     *downloadConfirm
 	fileActivity *fileActivityDialogState
@@ -50,9 +46,7 @@ func (d *paneDialog) close() {
 	}
 	d.kind = paneDialogNone
 	d.endConfirm = nil
-	d.confirm = nil
 	d.launch = nil
-	d.mcp = nil
 	d.download = nil
 	d.fileActivity = nil
 	d.compaction = nil
@@ -64,25 +58,12 @@ func (d *paneDialog) openEndChat(cf *hub.ActionConfirm) {
 	d.endConfirm = cf
 }
 
-func (d *paneDialog) openConfirm(cf *confirm) {
-	d.close()
-	d.kind = paneDialogConfirm
-	d.confirm = cf
-}
-
 func (d *paneDialog) openLaunch(s launchState) *launchState {
 	d.close()
 	s.open = true
 	d.launch = &s
 	d.kind = paneDialogLaunch
 	return d.launch
-}
-
-func (d *paneDialog) openMCP() *mcpPanel {
-	d.close()
-	d.mcp = &mcpPanel{open: true}
-	d.kind = paneDialogMCP
-	return d.mcp
 }
 
 func (d *paneDialog) openCwd(opt dirpicker.Options) {
@@ -132,25 +113,11 @@ func (d *paneDialog) downloadState() *downloadConfirm {
 	return d.download
 }
 
-func (d *paneDialog) confirmState() *confirm {
-	if d.kind != paneDialogConfirm {
-		return nil
-	}
-	return d.confirm
-}
-
 func (d *paneDialog) launchState() *launchState {
 	if d.kind != paneDialogLaunch || d.launch == nil || !d.launch.open {
 		return nil
 	}
 	return d.launch
-}
-
-func (d *paneDialog) mcpState() *mcpPanel {
-	if d.kind != paneDialogMCP || d.mcp == nil || !d.mcp.open {
-		return nil
-	}
-	return d.mcp
 }
 
 func (p *chatPane) prepareModal() {
@@ -161,12 +128,8 @@ func (a *Page) paneDialogs(p *chatPane) {
 	switch p.dialog.active() {
 	case paneDialogEndChat:
 		a.endChatAlert(p)
-	case paneDialogConfirm:
-		a.messageDialogs(p)
 	case paneDialogLaunch:
 		a.launchDialog(p)
-	case paneDialogMCP:
-		a.mcpDialog(p)
 	case paneDialogCwd:
 		a.cwdDialog(p)
 	case paneDialogDownload:

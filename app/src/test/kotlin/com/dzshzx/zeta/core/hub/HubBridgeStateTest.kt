@@ -100,7 +100,7 @@ class HubBridgeStateTest {
             )
         settings.applyHubDevices(initial)
         settings.updateModelChoices(testHostId, old, Harnesses.CODEX)
-        settings.updateModelChoices(testHostId, old, Harnesses.CLAUDE)
+        settings.updateModelChoices(testHostId, old, Harnesses.AGY)
         val changed =
             HubDevicesDecoder.decodeSnapshot(
                 HubWireJson.parseObject(
@@ -113,7 +113,7 @@ class HubBridgeStateTest {
             settings.harnessDescription(testHostId, Harnesses.CODEX).subagentModels.single().value,
         )
         assertTrue(settings.modelChoices(testHostId, Harnesses.CODEX).isUnknown)
-        assertEquals(old, settings.modelChoices(testHostId, Harnesses.CLAUDE))
+        assertEquals(old, settings.modelChoices(testHostId, Harnesses.AGY))
     }
 
     @Test
@@ -368,7 +368,7 @@ class HubBridgeStateTest {
                 target = "keep@host",
                 home = "/home/keep",
                 defaultCwd = "/home/keep",
-                defaultHarness = Harnesses.CLAUDE,
+                defaultHarness = Harnesses.AGY,
             )
         val remoteId = "r-del-01"
         val remoteDevice =
@@ -378,7 +378,7 @@ class HubBridgeStateTest {
                 target = "dev@host",
                 home = "/home/dev",
                 defaultCwd = "/home/dev/work",
-                defaultHarness = Harnesses.CLAUDE,
+                defaultHarness = Harnesses.AGY,
             )
         transport.setSnapshot(
             StateWire(
@@ -458,7 +458,7 @@ class HubBridgeStateTest {
             HubDevicesPatch(
                 full = false,
                 remoteHosts = emptyList(),
-                coreSettingsByBackend = mapOf(backend to HubDeviceCoreSettings(true, null, 60)),
+                coreSettingsByBackend = mapOf(backend to HubDeviceCoreSettings(true, 60)),
             ),
         )
         next(30)
@@ -495,10 +495,8 @@ class HubBridgeStateTest {
     @Test
     fun settingsSessionAndFocusControlShareSingleOrderedControlQueueWithoutBarrier() {
         transport.onCall("new") { buildJsonObject { put("conv_id", "c-fifo") } }
-        transport.onCall("claudecfg.setlocal") {
+        transport.onCall("harnesscfg.setlocal") {
             buildJsonObject {
-                put("auto_compact", false)
-                put("compact_percent", 65)
                 put("auto_title", false)
                 put("cwd", "/workspace/ordered")
             }
@@ -508,10 +506,9 @@ class HubBridgeStateTest {
         transport.clearCalls()
 
         runtime.deviceSettings.setDarkTheme(true)
-        runtime.deviceSettings.setLocalClaude(
+        runtime.deviceSettings.setLocalHarness(
             testHostId,
-            autoCompact = false,
-            compactPercent = 65,
+            autoTitle = false,
         )
         runtime.deviceSettings.setDefaultHarness(testHostId, Harnesses.AGY)
         runtime.deviceSettings.setDefaultCwd(testHostId, "/workspace/ordered")
@@ -520,7 +517,7 @@ class HubBridgeStateTest {
 
         val methods = transport.recordedCalls.map { it.method }
         val prefsIdx = methods.indexOf("prefs.set")
-        val localIdx = methods.indexOf("claudecfg.setlocal")
+        val localIdx = methods.indexOf("harnesscfg.setlocal")
         val harnessIdx = methods.indexOf("device.setharness")
         val cwdIdx = methods.indexOf("device.setcwd")
         val newIdx = methods.indexOf("new")

@@ -9,10 +9,15 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/codexstore"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
+
+func codexRolloutPath(e *harness.Env, id string) string {
+	return e.Home + "/.codex/sessions/2026/12/01/rollout-2026-12-01T08-00-00-" + id + ".jsonl"
+}
 
 func TestThreadOrderOwners(t *testing.T) {
 	var p position
@@ -34,9 +39,9 @@ func TestThreadOrderOwners(t *testing.T) {
 func TestFirstReplyKeepsManualPosition(t *testing.T) {
 	e := harness.NewEnvAt(t.TempDir(), "zeta")
 	const id = "11111111-0000-0000-0000-000000000001"
-	path := e.Root + "/-w/" + id + ".jsonl"
-	input := `{"type":"user","timestamp":"2026-12-01T08:00:00Z","message":{"content":"第一句"}}`
-	reply := `{"type":"assistant","timestamp":"2026-12-01T08:01:00Z","message":{"stop_reason":"end_turn","content":[{"type":"text","text":"已完成"}]}}`
+	path := codexRolloutPath(e, id)
+	input := `{"timestamp":"2026-12-01T08:00:00Z","type":"event_msg","payload":{"type":"user_message","message":"第一句"}}`
+	reply := `{"timestamp":"2026-12-01T08:01:00Z","type":"event_msg","payload":{"type":"task_complete","last_agent_message":"已完成"}}`
 	writeLinesForTest(t, path, input)
 	Snapshot(e)
 	rev, err := OrderSession(e, id, 0)
@@ -94,9 +99,9 @@ func TestThreadOrderNativeRecords(t *testing.T) {
 func TestWatchBumpAcrossWindow(t *testing.T) {
 	e := harness.NewEnvAt(t.TempDir(), "zeta")
 	id := func(i int) string { return fmt.Sprintf("11111111-2222-4444-8888-%012d", i) }
-	file := func(i int) string { return e.Root + "/-p/" + id(i) + ".jsonl" }
+	file := func(i int) string { return codexRolloutPath(e, id(i)) }
 	user := func(sec int) string {
-		return fmt.Sprintf(`{"type":"user","timestamp":"%s","message":{"content":"实际输入"}}`, time.Unix(1700000000+int64(sec), 0).UTC().Format(time.RFC3339))
+		return fmt.Sprintf(`{"timestamp":"%s","type":"event_msg","payload":{"type":"user_message","message":"实际输入"}}`, time.Unix(1700000000+int64(sec), 0).UTC().Format(time.RFC3339))
 	}
 	for i := 0; i <= ListLimit; i++ {
 		writeLinesForTest(t, file(i), user(i))
@@ -144,14 +149,14 @@ func TestWatchBumpAcrossWindow(t *testing.T) {
 func TestPinAndManualMoveConsumePendingResume(t *testing.T) {
 	e := harness.NewEnvAt(t.TempDir(), "zeta")
 	const id = "11111111-0000-0000-0000-000000000001"
-	path := e.Root + "/-w/" + id + ".jsonl"
-	lines := []string{`{"type":"user","timestamp":"2026-12-01T08:00:00Z","message":{"content":"第一句"}}`}
+	path := codexRolloutPath(e, id)
+	lines := []string{`{"timestamp":"2026-12-01T08:00:00Z","type":"event_msg","payload":{"type":"user_message","message":"第一句"}}`}
 	writeLinesForTest(t, path, lines...)
 	if err := PinSessions(e, []string{id}, true); err != nil {
 		t.Fatal(err)
 	}
 	first := Snapshot(e)[0]
-	lines = append(lines, `{"type":"user","timestamp":"2026-12-01T09:00:00Z","message":{"content":"置顶期间续聊"}}`)
+	lines = append(lines, `{"timestamp":"2026-12-01T09:00:00Z","type":"event_msg","payload":{"type":"user_message","message":"置顶期间续聊"}}`)
 	writeLinesForTest(t, path, lines...)
 	if got := Snapshot(e)[0]; got["rank"] != first["rank"] || got["rank_rev"] != first["rank_rev"] {
 		t.Fatal("置顶续聊改变位置", got)
@@ -162,7 +167,7 @@ func TestPinAndManualMoveConsumePendingResume(t *testing.T) {
 	if got := Snapshot(e)[0]; got["rank"] != first["rank"] {
 		t.Fatal("取消置顶补发了旧的上浮", got)
 	}
-	lines = append(lines, `{"type":"user","timestamp":"2026-12-01T10:00:00Z","message":{"content":"拖拽前续聊"}}`)
+	lines = append(lines, `{"timestamp":"2026-12-01T10:00:00Z","type":"event_msg","payload":{"type":"user_message","message":"拖拽前续聊"}}`)
 	writeLinesForTest(t, path, lines...)
 	if _, err := OrderSession(e, id, 0); err != nil {
 		t.Fatal(err)
@@ -170,7 +175,7 @@ func TestPinAndManualMoveConsumePendingResume(t *testing.T) {
 	if got := Snapshot(e)[0]; got["rank"] != float64(0) {
 		t.Fatal("迟到扫描冲掉手动位置", got)
 	}
-	lines = append(lines, `{"type":"user","timestamp":"2026-12-01T11:00:00Z","message":{"content":"重新开始"}}`, `{"type":"assistant","timestamp":"2026-12-01T11:00:01Z","message":{"stop_reason":"end_turn","content":[{"type":"text","text":"已完成"}]}}`)
+	lines = append(lines, `{"timestamp":"2026-12-01T11:00:00Z","type":"event_msg","payload":{"type":"user_message","message":"重新开始"}}`, `{"timestamp":"2026-12-01T11:00:01Z","type":"event_msg","payload":{"type":"task_complete","last_agent_message":"已完成"}}`)
 	writeLinesForTest(t, path, lines...)
 	if got := Snapshot(e)[0]; got["rank"] != float64(time.Date(2026, 12, 1, 11, 0, 0, 0, time.UTC).UnixMilli()) {
 		t.Fatal("一次扫描读到发送和回答应只按首次发送上浮", got)
@@ -180,14 +185,17 @@ func TestPinAndManualMoveConsumePendingResume(t *testing.T) {
 func TestWatchKeepsMetadataOnlyProgressInMemory(t *testing.T) {
 	e := harness.NewEnvAt(t.TempDir(), "zeta")
 	const id = "11111111-0000-0000-0000-000000000001"
-	path := e.Root + "/-w/" + id + ".jsonl"
-	first := `{"type":"user","timestamp":"2026-12-01T08:00:00Z","message":{"content":"第一句"}}`
+	path := codexRolloutPath(e, id)
+	first := `{"timestamp":"2026-12-01T08:00:00Z","type":"event_msg","payload":{"type":"user_message","message":"第一句"}}`
 	writeLinesForTest(t, path, first)
 	w := &SessionWatch{e: e}
 	w.snapshot()
 	before := fsutil.ReadText(e.Order)
 	old := w.positions[id]
-	writeLinesForTest(t, path, first, `{"type":"custom-title","customTitle":"改名"}`)
+	writeLinesForTest(t, path, first, `{"timestamp":"2026-12-01T08:00:02Z","type":"event_msg","payload":{"type":"agent_message","phase":"commentary","message":"进度"}}`)
+	if err := codexstore.Rename(codexstore.Dir(e.Home), id, "改名"); err != nil {
+		t.Fatal(err)
+	}
 	rows := w.snapshot()
 	if len(rows) != 1 || rows[0]["title"] != "改名" || w.positions[id].Size <= old.Size {
 		t.Fatalf("没有读取新标题和进度：%v", rows)

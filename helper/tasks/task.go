@@ -11,6 +11,7 @@ import (
 	"errors"
 	"unicode/utf8"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
@@ -139,6 +140,25 @@ type Output struct {
 // ErrorIn 是 Error 在语言 lang 里怎么说，取字规则见 `locales.Msg.InOr`。
 func (o Output) ErrorIn(lang string) string {
 	return locales.Msg{Key: o.ErrorCode}.InOr(lang, o.Error)
+}
+
+// ParseBusOutput 解 bridgeproto v2 的 get_task_output 控制响应。
+func ParseBusOutput(resp bridgeproto.ControlResponseBody) Output {
+	if !resp.OK {
+		if resp.Error != "" {
+			return Output{Error: resp.Error}
+		}
+		noOutput := locales.M("taskNoOutput")
+		return Output{Error: noOutput.String(), ErrorCode: noOutput.Key}
+	}
+	if len(resp.Result) == 0 {
+		return Output{}
+	}
+	var res bridgeproto.TaskOutputResult
+	if err := bridgeproto.DecodeControlResult(resp, &res); err != nil {
+		return Output{}
+	}
+	return Output{Text: res.Output, TotalBytes: res.TotalBytes, Truncated: res.Truncated}
 }
 
 // ParseOutput 解 get_task_output 的应答（control_response 里的 response 一项）。

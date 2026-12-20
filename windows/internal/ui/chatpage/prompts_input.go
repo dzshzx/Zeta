@@ -3,7 +3,9 @@ package chatpage
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -376,36 +378,182 @@ func (s *elicitPromptState) applyError(err error) bool {
 	return true
 }
 
-// elicitCard 是 MCP 服务器的表单（逐项填，核心核对，不对的原因写在那一项下面）或网址（去网页上做，点「打开网页」算同意），
+// elicitFields 返回征询表单的字段清单：优先使用核心已解析好的 Fields，缺失时从 RequestedSchema（JSON Schema）兜底解析。
+func elicitFields(pr prompt.Prompt) []prompt.Field {
+	if len(pr.Fields) > 0 {
+		return pr.Fields
+	}
+	return parseElicitSchema(pr.RequestedSchema)
+}
+
+func parseElicitSchema(raw json.RawMessage) []prompt.Field {
+	if len(raw) == 0 {
+		return nil
+	}
+	var doc struct {
+		Required   []string                   `json:"required"`
+		Properties map[string]json.RawMessage `json:"properties"`
+	}
+	if json.Unmarshal(raw, &doc) != nil || len(doc.Properties) == 0 {
+		return nil
+	}
+	keys := slices.Sorted(maps.Keys(doc.Properties))
+	out := make([]prompt.Field, 0, len(keys))
+	for _, key := range keys {
+		var prop struct {
+			Type        string   `json:"type"`
+			Title       string   `json:"title"`
+			Description string   `json:"description"`
+			Format      string   `json:"format"`
+			Enum        []string `json:"enum"`
+			EnumNames   []string `json:"enumNames"`
+			OneOf       []struct {
+				Const string `json:"const"`
+				Title string `json:"title"`
+			} `json:"oneOf"`
+			Items *struct {
+				Enum  []string `json:"enum"`
+				AnyOf []struct {
+					Const string `json:"const"`
+					Title string `json:"title"`
+				} `json:"anyOf"`
+			} `json:"items"`
+			Default   json.RawMessage `json:"default"`
+			Minimum   *float64        `json:"minimum"`
+			Maximum   *float64        `json:"maximum"`
+			MinItems  *float64        `json:"minItems"`
+			MaxItems  *float64        `json:"maxItems"`
+			MinLength *int            `json:"minLength"`
+			MaxLength *int            `json:"maxLength"`
+		}
+		if json.Unmarshal(doc.Properties[key], &prop) != nil {
+			continue
+		}
+		f := prompt.Field{
+			Key:         key,
+			Title:       cmp.Or(prop.Title, key),
+			Description: prop.Description,
+			Required:    slices.Contains(doc.Required, key),
+			Format:      prop.Format,
+			Min:         cmp.Or(prop.Minimum, prop.MinItems),
+			Max:         cmp.Or(prop.Maximum, prop.MaxItems),
+			MinLength:   prop.MinLength,
+			MaxLength:   prop.MaxLength,
+		}
+		switch prop.Type {
+		case "boolean":
+			f.Kind = prompt.FieldToggle
+			var b bool
+			if json.Unmarshal(prop.Default, &b) == nil {
+				f.Default = []string{strconv.FormatBool(b)}
+			}
+		case "integer":
+			f.Kind = prompt.FieldInteger
+		case "number":
+			f.Kind = prompt.FieldNumber
+		case "array":
+			f.Kind = prompt.FieldMulti
+			if prop.Items != nil {
+				for _, v := range prop.Items.Enum {
+					f.Choices = append(f.Choices, prompt.Choice{Value: v, Label: v})
+				}
+				for _, o := range prop.Items.AnyOf {
+					f.Choices = append(f.Choices, prompt.Choice{Value: o.Const, Label: cmp.Or(o.Title, o.Const)})
+				}
+			}
+			var arr []string
+			if json.Unmarshal(prop.Default, &arr) == nil {
+				f.Default = arr
+			}
+		default:
+			if len(prop.OneOf) > 0 {
+				f.Kind = prompt.FieldSingle
+				for _, o := range prop.OneOf {
+					f.Choices = append(f.Choices, prompt.Choice{Value: o.Const, Label: cmp.Or(o.Title, o.Const)})
+				}
+			} else if len(prop.Enum) > 0 {
+				f.Kind = prompt.FieldSingle
+				for i, v := range prop.Enum {
+					lbl := v
+					if i < len(prop.EnumNames) && prop.EnumNames[i] != "" {
+						lbl = prop.EnumNames[i]
+					}
+					f.Choices = append(f.Choices, prompt.Choice{Value: v, Label: lbl})
+				}
+			} else {
+				f.Kind = prompt.FieldText
+			}
+		}
+		if len(f.Default) == 0 && len(prop.Default) > 0 {
+			var s string
+			if json.Unmarshal(prop.Default, &s) == nil {
+				f.Default = []string{s}
+			} else if n, err := strconv.ParseFloat(strings.TrimSpace(string(prop.Default)), 64); err == nil {
+				f.Default = []string{strconv.FormatFloat(n, 'f', -1, 64)}
+			}
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
+func fieldConstraintHint(field prompt.Field) string {
+	var parts []string
+	if field.Format != "" {
+		parts = append(parts, field.Format)
+	}
+	if field.Min != nil && field.Max != nil {
+		parts = append(parts, strconv.FormatFloat(*field.Min, 'f', -1, 64)+".."+strconv.FormatFloat(*field.Max, 'f', -1, 64))
+	} else if field.Min != nil {
+		parts = append(parts, ">="+strconv.FormatFloat(*field.Min, 'f', -1, 64))
+	} else if field.Max != nil {
+		parts = append(parts, "<="+strconv.FormatFloat(*field.Max, 'f', -1, 64))
+	}
+	if field.MinLength != nil && field.MaxLength != nil {
+		parts = append(parts, strconv.Itoa(*field.MinLength)+".."+strconv.Itoa(*field.MaxLength))
+	} else if field.MinLength != nil {
+		parts = append(parts, ">="+strconv.Itoa(*field.MinLength))
+	} else if field.MaxLength != nil {
+		parts = append(parts, "<="+strconv.Itoa(*field.MaxLength))
+	}
+	return strings.Join(parts, " · ")
+}
+
+// elicitCard 是 MCP/ACP 结构化表单（支持 JSON Schema 字段约束，核心核对并将错误标在对应项下方）或网址授权卡，
 // 照手机版的 ElicitationSheet。
 func (a *Page) elicitCard(p *chatPane, pr prompt.Prompt, es *elicitPromptState) {
 	c := ui.Current()
 	k := widget.Of()
 	f := &p.form
+	fields := elicitFields(pr)
 	title := locales.PromptElicitForm(pr.Server)
-	if pr.URL != "" {
+	if pr.URL != "" && len(fields) == 0 {
 		title = locales.PromptElicitUrl(pr.Server)
 	}
 	widget.Panel(title, pr.Message, 520, func() {
 		if pr.URL != "" {
-			ui.Text(pr.URL).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.PrimaryText), style.TextAlign(style.Center), style.Width(style.Fill), style.Padding(0, widget.DialogPadding)).Selectable()
-
+			ui.Column().Style(style.Width(style.Fill), style.Padding(0, widget.DialogPadding), style.Gap(6), style.Align(style.Center)).Children(func() {
+				ui.Text(pr.URL).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.PrimaryText), style.TextAlign(style.Center), style.Width(style.Fill)).Selectable()
+				if len(fields) > 0 {
+					widget.SmallButton(locales.PromptOpenPage()).OnClick(func() { c.OpenURL(pr.URL) })
+				}
+			})
 		}
-		for _, field := range pr.Fields {
+		for _, field := range fields {
 			ui.Column().Key("field/" + field.Key).Style(style.Width(style.Fill)).Children(func() {
 				chatBranch(func() string { return strings.Join(es.values[field.Key], "\x00") }, func() { elicitField(field, es) })
 			})
 		}
 	}, func() {
 		cardButton(locales.PromptDecline(), false, f.sending, func() { a.elicit(p, pr, prompt.ElicitDecline, false) })
-		if pr.URL != "" {
+		if pr.URL != "" && len(fields) == 0 {
 			cardButton(locales.PromptOpenPage(), true, f.sending, func() {
 				c.OpenURL(pr.URL)
 				a.elicit(p, pr, prompt.ElicitAccept, false)
 			})
 			return
 		}
-		cardButtonWhen(locales.PromptSubmit(), true, func() bool { return f.sending || !es.requiredFilled(pr.Fields) }, func() {
+		cardButtonWhen(locales.PromptSubmit(), true, func() bool { return f.sending || !es.requiredFilled(fields) }, func() {
 			a.elicit(p, pr, prompt.ElicitAccept, true)
 		})
 	})
@@ -420,6 +568,7 @@ func elicitField(field prompt.Field, es *elicitPromptState) {
 	if field.Required {
 		title += " *"
 	}
+	constraint := fieldConstraintHint(field)
 	value := es.values[field.Key]
 	switch field.Kind {
 	case prompt.FieldToggle:
@@ -431,6 +580,9 @@ func elicitField(field prompt.Field, es *elicitPromptState) {
 			ui.Text(title).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Secondary))
 			if field.Kind == prompt.FieldMulti {
 				widget.Tag(locales.PromptQuestionMultiHint(), widget.StatusNeutral)
+			}
+			if constraint != "" {
+				widget.Tag(constraint, widget.StatusNeutral)
 			}
 		})
 		mark := widget.MarkRadio
@@ -450,10 +602,15 @@ func elicitField(field prompt.Field, es *elicitPromptState) {
 	default:
 		text := es.textPtr(field.Key)
 		ui.Column().Style(style.Width(style.Fill), style.Gap(6), style.Padding(4, widget.DialogPadding, 0, widget.DialogPadding)).Children(func() {
-			ui.Text(title).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Secondary))
+			ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+				ui.Text(title).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Secondary))
+				if constraint != "" {
+					widget.Tag(constraint, widget.StatusNeutral)
+				}
+			})
 			hint := field.Description
 			if hint == "" {
-				hint = title
+				hint = cmp.Or(constraint, title)
 			}
 			input := widget.LineInput(text, 1, hint).Label(title)
 			input.OnChange(viewstate.Action(func() {

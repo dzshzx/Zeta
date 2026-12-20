@@ -11,6 +11,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
@@ -18,29 +19,23 @@ func pngBytes(tail string) []byte { return append([]byte("\x89PNG\r\n\x1a\n"), t
 
 func toolResultImages(t *testing.T, ev map[string]any, callID string) (text string, refs []string) {
 	t.Helper()
-	msg, _ := ev["message"].(map[string]any)
-	blocks, _ := msg["content"].([]any)
-	for _, raw := range blocks {
-		blk, _ := raw.(map[string]any)
-		if blk["type"] != "tool_result" || blk["tool_use_id"] != callID {
-			continue
-		}
-		if s, ok := blk["content"].(string); ok {
-			return s, nil
-		}
-		inner, _ := blk["content"].([]any)
-		for _, r := range inner {
-			b, _ := r.(map[string]any)
-			switch b["type"] {
-			case "text":
-				text, _ = b["text"].(string)
-			case "image":
-				if b["source"] != nil {
-					t.Fatalf("落盘的图不该整张随结果带着：%v", b)
-				}
-				ref, _ := b["ref"].(string)
-				refs = append(refs, ref)
+	if busEvKind(ev) != bridgeproto.KindToolResult {
+		return "", nil
+	}
+	p := busEvPayload(ev)
+	if p["tool_call_id"] != callID {
+		return "", nil
+	}
+	text, _ = p["text"].(string)
+	blocks, _ := p["content"].([]any)
+	for _, r := range blocks {
+		b, _ := r.(map[string]any)
+		if b["type"] == "image" {
+			if data, _ := b["data"].(string); data != "" {
+				t.Fatalf("落盘的图不该整张随结果带着：%v", b)
 			}
+			ref, _ := b["ref"].(string)
+			refs = append(refs, ref)
 		}
 	}
 	return text, refs
@@ -53,17 +48,7 @@ func mediaLine(media string, step int, file string) string {
 
 func isToolResultFor(callID string) func(map[string]any) bool {
 	return func(ev map[string]any) bool {
-		if ev["type"] != "user" {
-			return false
-		}
-		msg, _ := ev["message"].(map[string]any)
-		blocks, _ := msg["content"].([]any)
-		for _, raw := range blocks {
-			if blk, _ := raw.(map[string]any); blk["type"] == "tool_result" && blk["tool_use_id"] == callID {
-				return true
-			}
-		}
-		return false
+		return busEvKind(ev) == bridgeproto.KindToolResult && busEvPayload(ev)["tool_call_id"] == callID
 	}
 }
 
@@ -234,7 +219,7 @@ func (r *mediaRig) resent(id, wantFile string) {
 // prompt 发一条用户消息开始一轮，返回桥发给 agy 的 session/prompt。
 func (r *mediaRig) prompt(uuid string) bridgekit.RPCMessage {
 	r.t.Helper()
-	r.h.sendStdin(map[string]any{"type": "user", "uuid": uuid, "message": map[string]any{"content": "看图"}})
+	r.h.sendStdin(busUserText(uuid, "看图"))
 	return r.h.waitACP("session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
 }
 
@@ -245,7 +230,7 @@ func (r *mediaRig) endTurn(prompt bridgekit.RPCMessage) {
 
 func (r *mediaRig) waitResult() {
 	r.t.Helper()
-	r.h.waitOut("这一轮的结果", func(ev map[string]any) bool { return ev["type"] == "result" })
+	r.h.waitOut("这一轮的结果", func(ev map[string]any) bool { return busEvKind(ev) == bridgeproto.KindTurnResult })
 }
 
 // agy 的 ACP 在 read_file 读图片时只推一句文字，图存在会话的 logs/media 里：桥看新写入的文件属于记录里哪次调用，把图的位置补进

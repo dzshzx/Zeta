@@ -112,7 +112,6 @@ func (c *Conversation) end() bool {
 	if c.session == "" || c.deps.Host.EndHosted == nil || !c.deps.Host.EndHosted(c.session) {
 		return false
 	}
-	c.ultracodeProcessEnded()
 	c.changed()
 	return true
 }

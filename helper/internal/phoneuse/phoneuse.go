@@ -1,5 +1,5 @@
 // Package phoneuse 实现独立手机工具 MCP 服务器（zeta-phone-use / zeta-helper phone-use）：
-// 通过标准输入输出（stdio JSON-RPC）服务 Antigravity、Claude Code、Codex 等客户端；
+// 通过标准输入输出（stdio JSON-RPC）服务 Antigravity、Codex 等客户端；
 // 本地缓存无阻塞应答 initialize / tools/list / ping，对未实现方法返回 -32601，
 // 仅在 tools/call 时按需短连 zeta-helper core 反向中转至手机端。
 package phoneuse
@@ -105,7 +105,7 @@ func Run(opts Options, stdin io.Reader, stdout, stderr io.Writer) int {
 		stdout:          stdout,
 		inFlight:        map[string]*activeCall{},
 	}
-	// Claude Code 结束 MCP 服务器时直接发 SIGINT，不先关 stdin：两种结束都要走收尾，手机端才知道这个客户端不会再来。
+	// 结束 MCP 服务器时客户端可能直接发 SIGINT 而不先关 stdin：两种结束都要走收尾，手机端才知道这个客户端不会再来。
 	ctx, release := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer release()
 	return s.serve(ctx, stdin)
@@ -464,7 +464,7 @@ func (s *server) saveFetchedLocked(fetched phonehub.ToolCache, registered bool) 
 
 // fetchToolsOnce 仅在缺少目标缓存且核心恰好在线时，用短超时拉取一次工具定义，不拉起孤立核心。
 func (s *server) fetchToolsOnce() (phonehub.ToolCache, bool, error) {
-	conn, _, err := core.DialExisting(s.paths)
+	conn, _, err := core.DialAndHandshake(s.paths)
 	if err != nil {
 		return phonehub.ToolCache{}, false, err
 	}
@@ -632,7 +632,7 @@ func (s *server) dialForCall(ac *activeCall) (net.Conn, error) {
 		if ac.isCanceled() {
 			return nil, errors.New("canceled")
 		}
-		conn, _, err := core.DialExisting(s.paths)
+		conn, _, err := core.DialAndHandshake(s.paths)
 		if err == nil {
 			if !ac.setConn(conn) {
 				_ = conn.Close()
@@ -641,6 +641,9 @@ func (s *server) dialForCall(ac *activeCall) (net.Conn, error) {
 			return conn, nil
 		}
 		lastErr = err
+		if errors.Is(err, core.ErrProtocolMismatch) {
+			return nil, lastErr
+		}
 		if attempt == 0 {
 			time.Sleep(s.opts.HandoverRetryDelay)
 		}
@@ -681,7 +684,7 @@ func (s *server) stop() {
 }
 
 func (s *server) notifyClientClosed() {
-	conn, _, err := core.DialExisting(s.paths)
+	conn, _, err := core.DialAndHandshake(s.paths)
 	if err != nil {
 		return
 	}

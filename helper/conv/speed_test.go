@@ -4,14 +4,14 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 func speedRequests(l *fakeLink) []string {
 	var out []string
 	for _, m := range l.lines("control_request/apply_flag_settings") {
-		settings, _ := m["request"].(map[string]any)["settings"].(map[string]any)
-		if v, ok := settings["serviceTier"].(string); ok {
+		if v, ok := m["request"].(map[string]any)["service_tier"].(string); ok {
 			out = append(out, v)
 		}
 	}
@@ -37,7 +37,7 @@ func (h *harness) startCodex() (*Conversation, *fakeLink) {
 	h.t.Helper()
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
 	c, l := h.conv(1, "a"), h.link(0)
-	h.feed(c, l, initLine("s1"))
+	h.feed(c, l, initLineFor(bridgeproto.HarnessCodex, "s1"))
 	return c, l
 }
 
@@ -72,13 +72,13 @@ func TestSpeedNotChosenFollowsReported(t *testing.T) {
 	if got := speedRequests(l); len(got) != 0 {
 		t.Fatalf("没选过不该下发：%v", got)
 	}
-	answerSettings(h, c, l, `{"serviceTier":"priority"}`)
+	answerSettings(h, c, l, `{"service_tier":"priority"}`)
 	wantSpeed(t, h, "priority")
 	if got := h.state(1, "speed_inherited"); got != false {
 		t.Fatalf("进程已报告实际速度，不需要再按模型退档：%v", got)
 	}
 	h.call(1, "conv.effort", map[string]any{"conv": "a", "value": "low"})
-	answerSettings(h, c, l, `{"serviceTier":"flex"}`)
+	answerSettings(h, c, l, `{"service_tier":"flex"}`)
 	wantSpeed(t, h, sessionproto.SpeedStandard)
 }
 
@@ -86,7 +86,7 @@ func TestUnsupportedSpeedShownAsStandardButKept(t *testing.T) {
 	h := codexChat(t, "")
 	h.call(1, "conv.speed", map[string]any{"conv": "a", "value": "ultrafast"})
 	c, l := h.startCodex()
-	answerSettings(h, c, l, `{"serviceTier":"default"}`)
+	answerSettings(h, c, l, `{"service_tier":"default"}`)
 	wantSpeed(t, h, sessionproto.SpeedStandard)
 	if c.speed.picked != "ultrafast" {
 		t.Fatalf("用户选的不该丢：%+v", c.speed)
@@ -97,7 +97,7 @@ func TestChosenSpeedShownWithoutProcess(t *testing.T) {
 	h := codexChat(t, "")
 	h.call(1, "conv.speed", map[string]any{"conv": "a", "value": "ultrafast"})
 	c, l := h.startCodex()
-	answerSettings(h, c, l, `{"serviceTier":"default"}`)
+	answerSettings(h, c, l, `{"service_tier":"default"}`)
 	wantSpeed(t, h, sessionproto.SpeedStandard)
 	h.call(1, "conv.end", map[string]any{"conv": "a"})
 	h.settle(c)
@@ -133,7 +133,7 @@ func TestSpeedOnlyForCodex(t *testing.T) {
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
 	wantSpeed(t, h, nil)
 	if err := callConvErr(t, h, "conv.speed", map[string]any{"conv": "a", "value": "priority"}); err != errSpeedUnsupported {
-		t.Fatalf("Claude Code 对话不该能选速度档：%v", err)
+		t.Fatalf("Antigravity 对话不该能选速度档：%v", err)
 	}
 	h = codexChat(t, "")
 	for _, v := range []string{"", "warp"} {
@@ -148,7 +148,7 @@ func TestSpeedInChoicesAndClearedBySwitch(t *testing.T) {
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": sessionproto.HarnessCodex,
 		"choices": map[string]any{"speed": "ultrafast"}})
 	wantSpeed(t, h, "ultrafast")
-	h.call(1, "conv.harness", map[string]any{"conv": "a", "value": sessionproto.HarnessClaude})
+	h.call(1, "conv.harness", map[string]any{"conv": "a", "value": sessionproto.HarnessAgy})
 	wantSpeed(t, h, nil)
 	h.call(1, "conv.harness", map[string]any{"conv": "a", "value": sessionproto.HarnessCodex})
 	wantSpeed(t, h, sessionproto.SpeedStandard)
@@ -186,11 +186,9 @@ func TestStandardRestoredFromHistoryBeatsDefault(t *testing.T) {
 func TestForkCarriesSpeed(t *testing.T) {
 	h := codexChat(t, "")
 	c, l := h.startCodex()
-	answerSettings(h, c, l, `{"serviceTier":"priority"}`)
-	h.feed(c, l,
-		`{"type":"user","uuid":"u1","message":{"role":"user","content":"一"}}`,
-		`{"type":"assistant","uuid":"a1","message":{"role":"assistant","content":[{"type":"text","text":"答一"}]}}`,
-		resultOK)
+	answerSettings(h, c, l, `{"service_tier":"priority"}`)
+	h.feed(c, l, answerLinesFor(bridgeproto.HarnessCodex, "a1", "答一")...)
+	h.feed(c, l, resultOKFor(bridgeproto.HarnessCodex))
 	b := h.forkFrom(h.item(1, "answer", "答一")["id"])
 	h.call(1, "conv.send", map[string]any{"conv": "b", "text": "二"})
 	h.settle(b)

@@ -16,7 +16,9 @@ enum class ClaudeConfigCommand(val commandName: String) {
             when (text.trim()) {
                 "/${Config.commandName}" -> Config
                 "/${Permissions.commandName}" ->
-                    Permissions.takeIf { Harnesses.desc(harness).caps.permissionRules }
+                    Permissions.takeIf {
+                        Harnesses.desc(Harnesses.resolveOrDefault(harness)).caps.permissionRules
+                    }
                 else -> null
             }
     }

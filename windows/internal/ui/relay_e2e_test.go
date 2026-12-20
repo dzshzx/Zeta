@@ -9,11 +9,12 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/egoist/mygo/ui"
 )
 
-// 中转的整条链路：账号页经 SSH 起的真 serve 和核心（临时家目录）添加中转——填名称、地址、
+// 中转的整条链路：账号页经 SSH 起的真 serve 和核心（临时家目录）为 Codex 添加中转——填名称、地址、
 // 密钥（没有协议或鉴权方式可选），「获取模型列表」（核心向本机的假中转要 /v1/models，带着密钥）、点一个模型、保存；再点那一行
 // 换过去：核心报在用中转，账号页和设置侧栏都不再有订阅额度；在用的中转编辑页里删不了。密钥是假的。
 func TestRelayThroughServe(t *testing.T) {
@@ -24,29 +25,29 @@ func TestRelayThroughServe(t *testing.T) {
 			http.NotFound(w, r)
 			return
 		}
-		// 核心两个头都带（不让选鉴权方式）
-		if r.Header.Get("X-Api-Key") != key || r.Header.Get("Authorization") != "Bearer "+key {
+		if r.Header.Get("Authorization") != "Bearer "+key {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
 		keyed.Store(true)
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": []map[string]string{{"id": "claude-e2e-1", "display_name": "E2E Model"}}})
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": []map[string]string{{"id": "gpt-5-e2e", "display_name": "E2E Model"}}})
 	}))
 	defer relay.Close()
 
 	f := newCoreFixture(t, 1800)
-	// 装过 Claude Code 的主机都有 ~/.claude
-	if err := os.MkdirAll(filepath.Join(f.server.Home, ".claude"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(f.server.Home, ".codex"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	f.click(t, "设置")
 	r := f.hub.Remote(f.host.ID)
-	f.until(t, "读到账号", func() bool { _, ok := r.AccountsFor("").State(); return ok || r.AccountsFor("").Problem() != "" })
+	const tool = sessionproto.HarnessCodex
 	f.app.device = f.host.ID
 	f.app.open(pageDevice)
+	f.app.openDeviceTool(tool)
 	f.app.openAccounts()
 	tester.Refresh(f.tt)
-	f.until(t, "账号页", func() bool { return f.shows("添加中转") && !r.QuotaFor("").Refreshing() })
+	f.until(t, "读到账号", func() bool { _, ok := r.AccountsFor(tool).State(); return ok || r.AccountsFor(tool).Problem() != "" })
+	f.until(t, "账号页", func() bool { return f.shows("添加中转") && !r.QuotaFor(tool).Refreshing() })
 
 	f.click(t, "添加中转")
 	f.until(t, "编辑页", func() bool { return f.shows("获取模型列表") })
@@ -67,32 +68,32 @@ func TestRelayThroughServe(t *testing.T) {
 	}
 	f.click(t, "E2E Model")
 	f.click(t, "保存")
-	f.until(t, "保存好", func() bool { return f.shows("e2e") && f.shows("添加中转") && r.AccountsFor("").Working() == "" })
-	if p := r.AccountsFor("").Problem(); p != "" {
+	f.until(t, "保存好", func() bool { return f.shows("e2e") && f.shows("添加中转") && r.AccountsFor(tool).Working() == "" })
+	if p := r.AccountsFor(tool).Problem(); p != "" {
 		t.Fatalf("没保存成：%s", p)
 	}
-	f.see(t, relay.URL+" · 默认模型 claude-e2e-1")
-	target := filepath.Join(f.server.Home, ".config", "claude-switch", "targets", "e2e.json")
-	if _, err := os.Stat(target); err != nil {
-		t.Fatalf("没写设置目标：%v", err)
+	f.see(t, relay.URL+" · 默认模型 gpt-5-e2e")
+	stateDir := filepath.Join(f.server.Home, ".local", "state", "zeta-codex-accounts")
+	if _, err := os.Stat(stateDir); err != nil {
+		t.Fatalf("没写 Codex 账号状态目录：%v", err)
 	}
 
 	f.click(t, "e2e")
 	f.until(t, "问换不换", func() bool { return f.shows("切换到中转 e2e？") })
 	f.clickButton(t, "切换", 0)
 	f.until(t, "换好", func() bool {
-		st, ok := r.AccountsFor("").State()
-		return ok && r.AccountsFor("").Working() == "" && st.CurrentRelay() != nil && !r.QuotaFor("").Refreshing()
+		st, ok := r.AccountsFor(tool).State()
+		return ok && r.AccountsFor(tool).Working() == "" && st.CurrentRelay() != nil && !r.QuotaFor(tool).Refreshing()
 	})
-	if p := r.AccountsFor("").Problem(); p != "" {
+	if p := r.AccountsFor(tool).Problem(); p != "" {
 		t.Fatalf("没换成：%s", p)
 	}
-	r.QuotaFor("").Refresh(true) // 核心的 quota.get 报在用中转
-	f.until(t, "读完额度", func() bool { return !r.QuotaFor("").Refreshing() })
-	if r.QuotaFor("").Relay() != "e2e" || r.QuotaFor("").Shown() {
-		t.Fatalf("在用中转：relay %q，显示额度 %v", r.QuotaFor("").Relay(), r.QuotaFor("").Shown())
+	r.QuotaFor(tool).Refresh(true) // 核心的 quota.get 报在用中转
+	f.until(t, "读完额度", func() bool { return !r.QuotaFor(tool).Refreshing() })
+	if r.QuotaFor(tool).Relay() != "e2e" || r.QuotaFor(tool).Shown() {
+		t.Fatalf("在用中转：relay %q，显示额度 %v", r.QuotaFor(tool).Relay(), r.QuotaFor(tool).Shown())
 	}
-	f.see(t, "当前", "中转 e2e") // 中转那一行、设置侧栏那台的小字
+	f.see(t, "当前")
 	if f.shows("订阅额度") || f.shows("刷新") {
 		t.Fatalf("在用中转还显示额度：%q", f.tt.Texts())
 	}

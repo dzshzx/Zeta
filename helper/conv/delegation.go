@@ -71,13 +71,11 @@ type activeDelegation struct {
 }
 
 type delegatedLaunchProfile struct {
-	mode                  string
-	rules                 json.RawMessage
-	cliDirName            string
-	sandbox               bool
-	disallowedTools       []string
-	isolateSettingSources bool
-	env                   map[string]string
+	mode       string
+	rules      json.RawMessage
+	cliDirName string
+	sandbox    bool
+	env        map[string]string
 }
 
 func (m *Manager) delegationsStore() *DelegationStore {
@@ -107,10 +105,11 @@ func clampDelegationTimeout(sec int) time.Duration {
 }
 
 func normalizeTargetHarness(raw string) (string, error) {
-	if parsed, ok := sessionproto.ParseHarness(raw); ok {
-		return parsed, nil
+	parsed, err := sessionproto.ParseHarness(raw)
+	if err != nil {
+		return "", fmt.Errorf("unsupported target_harness %q (allowed: agy, codex)", raw)
 	}
-	return "", fmt.Errorf("unsupported target_harness %q (allowed: claude, codex, agy)", raw)
+	return parsed, nil
 }
 
 func formatDelegatedTaskPrompt(task string, materials []string) string {
@@ -150,7 +149,7 @@ func updateTaskRound(t *DelegationTask, round, generation int, fn func(*Delegati
 	}
 }
 
-// prepareReadOnlyProfile 为三家工具构造真只读与隔离启动档；无法落实时返回错误并拒绝启动。
+// prepareReadOnlyProfile 为受支持的工具构造真只读与隔离启动档；无法落实时返回错误并拒绝启动。
 func (m *Manager) prepareReadOnlyProfile(targetHarness string) (delegatedLaunchProfile, error) {
 	baseEnv := map[string]string{
 		sessionproto.DelegatedMark: "1",
@@ -161,24 +160,6 @@ func (m *Manager) prepareReadOnlyProfile(targetHarness string) (delegatedLaunchP
 			mode:  "approval_policy=on-request,approvals_reviewer=user,sandbox_mode=read-only",
 			rules: marshalDenyRules("file_change", "permissions"),
 			env:   baseEnv,
-		}, nil
-
-	case sessionproto.HarnessClaude:
-		return delegatedLaunchProfile{
-			mode:  "default",
-			rules: marshalDenyRules("Edit", "MultiEdit", "Write", "NotebookEdit", "Agent", "SendMessage", "ListAgents", "EnterPlanMode", "ExitPlanMode"),
-			disallowedTools: []string{
-				"Edit", "MultiEdit", "Write", "NotebookEdit", "Agent", "SendMessage", "ListAgents",
-				"EnterPlanMode", "ExitPlanMode",
-				"mcp__zeta-peers__delegate_task",
-				"mcp__zeta-peers__send_to_conversation",
-				"mcp__zeta-peers__followup_delegation",
-				"mcp__zeta-peers__cancel_delegation",
-				"mcp__zeta-peers__get_delegation_status",
-				"mcp__zeta-peers__list_conversations",
-			},
-			isolateSettingSources: true,
-			env:                   baseEnv,
 		}, nil
 
 	case sessionproto.HarnessAgy:
@@ -1250,6 +1231,13 @@ type delegatedSubagentTarget struct {
 	meta    SubagentMeta
 }
 
+func harnessDisplayName(name string) string {
+	if h, err := harnessdef.Lookup(name); err == nil {
+		return h.DisplayName()
+	}
+	return name
+}
+
 func (c *Conversation) lookupDelegatedSubagent(nodeID string) (delegatedSubagentTarget, bool) {
 	taskID, ok := strings.CutPrefix(nodeID, delegatedNodePrefix)
 	if !ok || taskID == "" {
@@ -1274,7 +1262,7 @@ func (c *Conversation) lookupDelegatedSubagent(nodeID string) (delegatedSubagent
 	meta := SubagentMeta{
 		AgentID:     nodeID,
 		AgentType:   t.ChildHarness,
-		Description: cmp.Or(t.Title, harnessdef.For(t.ChildHarness).DisplayName(), t.ChildHarness),
+		Description: cmp.Or(t.Title, harnessDisplayName(t.ChildHarness), t.ChildHarness),
 		Model:       t.Model,
 		Finished:    status == sessionproto.AgentNodeCompleted,
 		Failed:      status == sessionproto.AgentNodeFailed,
@@ -1308,7 +1296,7 @@ func delegatedAgentTreeSnapshotFromStore(store *DelegationStore, parentSession s
 			ParentID:       parentSession,
 			Depth:          1,
 			TypeName:       t.ChildHarness,
-			Role:           harnessdef.For(t.ChildHarness).DisplayName(),
+			Role:           harnessDisplayName(t.ChildHarness),
 			Label:          cmp.Or(t.Title, t.ChildHarness),
 			Harness:        t.ChildHarness,
 			SessionID:      t.ChildSession,

@@ -5,6 +5,8 @@
 package sessionproto
 
 import (
+	"errors"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -21,7 +23,7 @@ const (
 	CodeActive = "active"
 	// CodeHistoryChanged：conv.earlier 没读成，会话记录在别处改过；重试没用，要重新打开对话
 	CodeHistoryChanged = "history_changed"
-	// CodeNoSubscription：conv.quota 时这台主机在用中转（claude-switch 的非账号目标）或在用的登录已经结束，没有订阅额度可问（读 quota.get 分得清是哪种）；客户端不显示额度、不再自己起进程问
+	// CodeNoSubscription：conv.quota 时这台主机在用中转或在用的登录已经结束，没有订阅额度可问（读 quota.get 分得清是哪种）；客户端不显示额度、不再自己起进程问
 	CodeNoSubscription = "errNoSubscription"
 	// CodeNoNoticeDetail：conv.notice_detail 未找到对应压缩摘要条目
 	CodeNoNoticeDetail = "errNoNoticeDetail"
@@ -56,25 +58,24 @@ func AtOffset(t time.Time, minutes int) time.Time {
 	return t.In(time.FixedZone("", minutes*60))
 }
 
-// Claude Code 在 ~/.claude/sessions 登记的忙闲（Occupancy.Status），和接管不成时的 stuck。
+// 外部进程占着会话时的忙闲（Occupancy.Status），和接管不成时的 stuck。
 const (
 	StatusIdle    = "idle"    // 闲着
 	StatusWaiting = "waiting" // 在等确认
 	StatusBusy    = "busy"    // 正在跑一轮
-	StatusShell   = "shell"   // 在跑 ! 命令
-	StatusUnknown = "unknown" // 旧版 Claude Code 不报忙闲
+	StatusShell   = "shell"   // 在跑外部命令
+	StatusUnknown = "unknown" // 外部进程未报忙闲
 	StatusStuck   = "stuck"   // 接管时发了中断，到时候还没退出
 )
 
-// Occupancy 是 Zeta 之外占着一个会话的 Claude Code 进程的样子（终端里开着的，或另一个包托管的），「别处运行」卡片照它说话。
+// Occupancy 是 Zeta 之外占着一个会话的进程的样子（终端里开着的，或另一个包托管的），「别处运行」卡片照它说话。
 // conv.occupant 的 result。
 type Occupancy struct {
-	// Status：没有别处的进程占着时为 null；有时是 StatusIdle、StatusWaiting、StatusBusy、StatusShell，
-	// 旧版 Claude Code 不报状态时是 StatusUnknown
+	// Status：没有别处的进程占着时为 null；有时是 StatusIdle、StatusWaiting、StatusBusy、StatusShell 或 StatusUnknown
 	Status *string `json:"status"`
-	// WaitingFor：在等确认时等的是什么（Claude Code 报了才有）
+	// WaitingFor：在等确认时等的是什么（外部进程报了才有）
 	WaitingFor *string `json:"waiting_for"`
-	// HandsOver：现在能交给 Zeta：闲着、在等确认；Claude Code 看不出忙闲（旧版）时也算，agy 看不出时不算
+	// HandsOver：现在能交给 Zeta：闲着、在等确认；agy 看不出忙闲时不算
 	HandsOver bool `json:"hands_over"`
 	// Shared：会话开在 agy 的共享 server 里（agy --server 终端或 Agent View 打开的），或 Codex 的 app-server 里
 	// （连着常驻后台服务的终端、远程控制、IDE 打开的）。这个进程同时托管着别的会话，
@@ -84,8 +85,7 @@ type Occupancy struct {
 	// SharedNote 是源语言原文
 	SharedNoteCode string `json:"shared_note_code,omitempty"`
 	SharedNote     string `json:"shared_note,omitempty"`
-	// App：占着会话的是什么应用（几个占着时取 Status 那个）：AppTerminal、AppShared、AppZeta、AppZetaDev（Zeta 托管的给托管它的包名），
-	// 别的给 Claude Code 登记的 entrypoint 原样（比如 claude-vscode、claude-desktop、sdk-ts）；登记里没有时省掉
+	// App：占着会话的是什么应用（几个占着时取 Status 那个）：AppTerminal、AppAgy、AppShared、AppZeta、AppZetaDev（Zeta 托管的给托管它的包名）
 	App string `json:"app,omitempty"`
 	// Harness 是占着会话的进程是哪种工具的（工具名）。App 是 AppAgy（那种工具自己的应用）时，客户端用这种工具描述里的
 	// 命令行名说它是什么；没人占着时省掉
@@ -110,52 +110,47 @@ func (o Occupancy) SharedNoteIn(lang, fallback string) string {
 
 // Occupancy.App 的取值里 Zeta 自己认的几个。
 const (
-	AppTerminal = "terminal" // 终端里的 CLI（Claude Code 登记的 entrypoint 是 cli，或终端里的 agy）
+	AppTerminal = "terminal" // 终端里的 CLI（终端里的 agy / codex）
 	AppAgy      = "agy"      // Antigravity 桌面端等经 agy acp 占着会话
 	AppShared   = "shared"   // 工具自己的共享服务（见 Occupancy.Shared）；会话是从终端、IDE 还是远程控制打开的看不出来
 	AppZeta     = "zeta"     // Zeta 正式版（和桌面版同一个包）托管的
 	AppZetaDev  = "zeta-dev" // Zeta 测试版托管的
 )
 
-// Harness 是会话和配置所属的 CLI 工具：Claude Code（默认）、Antigravity CLI（agy）或 Codex CLI（codex）。
+// Harness 是会话和配置所属的 CLI 工具：Antigravity CLI（agy）或 Codex CLI（codex）。
 const (
-	HarnessClaude = "claude"
-	HarnessAgy    = "agy"
-	HarnessCodex  = "codex"
+	HarnessAgy   = "agy"
+	HarnessCodex = "codex"
 )
 
-// ParseHarness 严格解析已知的 CLI 工具名及常见别名（如 claude-code、antigravity），未知或空白返回 false。
-func ParseHarness(h string) (string, bool) {
-	switch strings.ToLower(strings.TrimSpace(h)) {
-	case HarnessClaude, "claude-code":
-		return HarnessClaude, true
-	case HarnessAgy, "antigravity":
-		return HarnessAgy, true
-	case HarnessCodex:
-		return HarnessCodex, true
-	default:
-		return "", false
-	}
-}
+// ErrUnsupportedHarness 表示请求或配置里的 harness 缺失或不属于受支持引擎（agy / codex）。
+var ErrUnsupportedHarness = errors.New("unsupported harness")
 
-// NormalizeHarness 把空串或不认识的值归一到默认的 claude。
-func NormalizeHarness(h string) string {
-	if parsed, ok := ParseHarness(h); ok {
-		return parsed
+// DefaultNewHarness 返回新建对话与新配置的默认工具名（与解析逻辑彻底解耦，绝不用于旧数据回退）。
+func DefaultNewHarness() string { return HarnessAgy }
+
+// ParseHarness 严格解析已知的 CLI 工具名（仅认 "agy" / "codex"），缺失或未知一律 fail-closed 报错。
+func ParseHarness(raw string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case HarnessAgy:
+		return HarnessAgy, nil
+	case HarnessCodex:
+		return HarnessCodex, nil
+	default:
+		return "", fmt.Errorf("%w: %q", ErrUnsupportedHarness, raw)
 	}
-	return HarnessClaude
 }
 
 // SessionLinkHead 是会话链接中会话号前面的说法：说清是哪种工具的会话，后面直接接会话号。
 // 链接给另一个会话里的模型读，用固定的英文写法。
 func SessionLinkHead(harness string) string {
-	switch NormalizeHarness(harness) {
+	switch strings.ToLower(strings.TrimSpace(harness)) {
 	case HarnessAgy:
 		return "Antigravity conversation "
 	case HarnessCodex:
 		return "Codex session "
 	default:
-		return "Claude Code session "
+		return "Conversation "
 	}
 }
 

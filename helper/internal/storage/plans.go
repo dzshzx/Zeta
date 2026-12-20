@@ -2,7 +2,6 @@ package storage
 
 import (
 	"bytes"
-	"fmt"
 	"os"
 	"regexp"
 	"strconv"
@@ -248,12 +247,9 @@ func PlanTmp(ctx *Ctx) *Plan {
 		root = "/tmp"
 	}
 	t := &tmpPlanner{Plan: NewPlan(ctx), inUse: openPaths(root), uid: os.Getuid()}
-	mine := fmt.Sprintf("claude-%d", t.uid)
 	for _, name := range fsutil.Children(root) {
 		path := fsutil.JoinPath(root, name)
 		switch {
-		case name == mine && fsutil.IsRealDir(path):
-			t.claudeDir(path)
 		case hasAnyPrefix(name, tmpServicePrefixes):
 			t.Count(path)
 		default:
@@ -273,32 +269,6 @@ func hasAnyPrefix(s string, prefixes []string) bool {
 		}
 	}
 	return false
-}
-
-func (t *tmpPlanner) claudeDir(claude string) {
-	for _, project := range fsutil.Children(claude) {
-		parent := fsutil.JoinPath(claude, project)
-		if !fsutil.IsRealDir(parent) {
-			t.Count(parent)
-			continue
-		}
-		entries := fsutil.Children(parent)
-		before := len(t.Items)
-		for _, entry := range entries {
-			if t.Ctx.Keep[entry] {
-				t.Count(fsutil.JoinPath(parent, entry))
-			} else {
-				t.removable(parent, entry, "claude")
-			}
-		}
-		fi, err := os.Lstat(parent)
-		if err != nil {
-			continue
-		}
-		if ownerOf(fi) == t.uid && t.Ctx.Now-fsutil.MtimeOf(fi) >= TmpIdleSeconds && len(t.Items)-before == len(entries) {
-			t.Prune = append(t.Prune, [2]string{claude, project})
-		}
-	}
 }
 
 func (t *tmpPlanner) removable(parent, name, part string) {

@@ -16,31 +16,30 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 平铺对话列表对等显示 Claude Code 与 Antigravity 图标标识；未开始的新对话可在输入栏切换 Claude Code / Antigravity、选模型和超高（xhigh）思考强度，对话开始后隐藏工具胶囊。
+// 平铺对话列表对等显示 Antigravity 与 Codex 图标标识；未开始的新对话可在输入栏切换 Antigravity / Codex、选模型和超高（xhigh）思考强度，对话开始后隐藏工具胶囊。
 func TestSidebarBadgeAndComposerHarnessSwitch(t *testing.T) {
 	f := newChatFixture(t)
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Full: false, Upsert: []hostlink.Session{
 		{ID: "s-agy", File: "/home/box/.gemini/antigravity/s-agy.pb", Title: "重构路由", Cwd: "/home/box/web", Harness: "agy", Updated: at(14)},
-		{ID: "s-cc", File: "/home/box/.claude/projects/web/s-cc.jsonl", Title: "修复测试", Cwd: "/home/box/web", Harness: "claude", Updated: at(13)},
+		{ID: "s-codex", File: "/home/box/.codex/sessions/s-codex.jsonl", Title: "修复测试", Cwd: "/home/box/web", Harness: "codex", Updated: at(13)},
 	}})
 	tester.Refresh(f.tt)
-	f.see(t, "重构路由", "Antigravity", "修复测试", "Claude Code")
+	f.see(t, "重构路由", "Antigravity", "修复测试", "Codex")
 
+	f.answers["config.models.read"] = `{"relay":"","model":"","models":[` +
+		`{"id":"gemini-4-neon","displayName":"Gemini 4 Neon","supportsEffort":true,"supportedEffortLevels":["low","medium","high","xhigh"]},` +
+		`{"id":"gemini-pro-orchestrator-neon","displayName":"Orchestrator (Neon)","supportsEffort":false,"supportedEffortLevels":[]}` +
+		`]}`
 	f.newChat(t)
-	f.link().OnCall(func(c hubtest.Call) (json.RawMessage, error) {
-		if c.Method == "config.models.read" && c.Str("harness") == "agy" {
-			return json.RawMessage(`{"relay":"","model":"","models":[` +
-				`{"id":"gemini-4-neon","displayName":"Gemini 4 Neon","supportsEffort":true,"supportedEffortLevels":["low","medium","high","xhigh"]},` +
-				`{"id":"gemini-pro-orchestrator-neon","displayName":"Orchestrator (Neon)","supportsEffort":false,"supportedEffortLevels":[]}` +
-				`]}`), nil
-		}
-		if c.Method == "config.models.read" {
-			return json.RawMessage(`{"relay":"","model":"","models":[]}`), nil
-		}
-		return json.RawMessage(`{}`), nil
-	})
-	f.see(t, "Claude Code")
-	f.click(t, "命令行工具：Claude Code")
+	f.see(t, "Antigravity")
+	f.click(t, "命令行工具：Antigravity")
+	f.clickMenuItem(t, "Codex")
+	if got := f.sent("conv.harness"); len(got) != 1 || !strings.Contains(got[0], `"value":"codex"`) {
+		t.Fatalf("conv.harness: %v", got)
+	}
+	f.push(`"harness":"codex"`)
+	f.see(t, "Codex")
+	f.click(t, "命令行工具：Codex")
 	f.clickMenuItem(t, "Antigravity")
 	if got := f.sent("conv.harness"); len(got) != 1 || !strings.Contains(got[0], `"value":"agy"`) {
 		t.Fatalf("conv.harness: %v", got)
@@ -75,14 +74,14 @@ func mockAgyDeviceAnswer(c hubtest.Call, agyUpdated *bool) (json.RawMessage, err
 		if c.Str("harness") == "agy" {
 			return json.RawMessage(`{"version":"0.2.1"}`), nil
 		}
-		return json.RawMessage(`{"version":"2.1.330"}`), nil
+		return json.RawMessage(`{"version":"0.9.0"}`), nil
 	case "system.cli_update":
 		if c.Str("harness") == "agy" {
 			*agyUpdated = true
 			return json.RawMessage(`{"ok":true,"before":"0.2.1","version":"0.2.2","output":"updated","note":"已从 0.2.1 更新到 0.2.2"}`), nil
 		}
 	case "system.settings":
-		return json.RawMessage(`{"default_harness":"claude","auto_title":true,"auto_compact_percent":0,"idle_minutes":0,"idle_minutes_set":true}`), nil
+		return json.RawMessage(`{"default_harness":"codex","auto_title":true,"idle_minutes":0,"idle_minutes_set":true}`), nil
 	case "system.set_settings":
 		return nil, nil
 	case "config.defaults.read":
@@ -135,9 +134,9 @@ func newAgyDeviceFixture(t *testing.T, onCall func(hubtest.Call) (json.RawMessag
 	return f, posts, x.ID
 }
 
-// 设备页：首页可设默认对话工具（默认工具仅在首行选择器体现，各工具行不重复贴「默认」标签），工具列表点进 Claude Code / Antigravity 的工具页查看对应 CLI 版本与更新、
+// 设备页：首页可设默认对话工具（默认工具仅在首行选择器体现，各工具行不重复贴「默认」标签），工具列表点进 Antigravity / Codex 的工具页查看对应 CLI 版本与更新、
 // 规则与指令及各自账号与额度；工具页标题是「设备名 › 工具名」，返回回到首页。
-func TestDevicePageOpensClaudeAndAntigravity(t *testing.T) {
+func TestDevicePageOpensAgyAndCodex(t *testing.T) {
 	var agyUpdated bool
 	f, posts, hostID := newAgyDeviceFixture(t, func(c hubtest.Call) (json.RawMessage, error) {
 		return mockAgyDeviceAnswer(c, &agyUpdated)
@@ -145,7 +144,7 @@ func TestDevicePageOpensClaudeAndAntigravity(t *testing.T) {
 
 	f.click(t, "设置")
 	f.clickButton(t, "box", 0)
-	f.see(t, "默认命令行工具", "命令行工具", "Claude Code", "Antigravity")
+	f.see(t, "默认命令行工具", "命令行工具", "Antigravity", "Codex")
 	if slices.Contains(f.tt.Texts(), "默认") {
 		t.Fatalf("各工具行不应再重复显示独立「默认」标签：%q", f.tt.Texts())
 	}
@@ -181,11 +180,11 @@ func TestDevicePageOpensClaudeAndAntigravity(t *testing.T) {
 		t.Fatalf("返回后还在工具页 %q", f.app.edit.tool)
 	}
 	f.see(t, "0.2.2", "检查连接")
-	f.clickButton(t, "Claude Code", 0)
-	if f.app.cfg == nil || f.app.cfg == cfgAgy || f.app.edit.tool != "claude" {
-		t.Fatalf("没进 Claude Code 的工具页：%q", f.app.edit.tool)
+	f.clickButton(t, "Codex", 0)
+	if f.app.cfg == nil || f.app.cfg == cfgAgy || f.app.edit.tool != "codex" {
+		t.Fatalf("没进 Codex 的工具页：%q", f.app.edit.tool)
 	}
-	f.see(t, "Claude Code 配置")
+	f.see(t, "Codex 配置")
 }
 
 // 远程主机未安装 Antigravity CLI 时，设备页的工具列表写「未安装」，工具页显示「未安装」和「安装」按钮；点击后调 system.agy_install，安装完成后显示版本号、刷新模型目录并切回「更新」。

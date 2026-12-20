@@ -35,22 +35,18 @@ func TestOpenUsesCoreDefaultHarnessAndCwd(t *testing.T) {
 	}
 }
 
-func TestCompactConfigAndAutoTitleFollowCoreSettings(t *testing.T) {
-	compactEnabled := true
-	compactPct := 70
+func TestAutoTitleFollowsCoreSettings(t *testing.T) {
 	autoTitle := false
 	deps := Deps{
 		Settings: func() sessionproto.CoreSettings {
 			return sessionproto.CoreSettings{
-				DefaultHarness:     sessionproto.HarnessClaude,
-				AutoTitle:          autoTitle,
-				AutoCompactPercent: compactPct,
-				IdleMinutes:        10,
+				DefaultHarness: sessionproto.HarnessAgy,
+				AutoTitle:      autoTitle,
+				IdleMinutes:    10,
 			}
 		},
-		AutoCompactEnabled: func() bool { return compactEnabled },
 	}
-	c := New("c1", Spec{Cwd: "/p", Harness: sessionproto.HarnessClaude}, deps, func(int, any) {})
+	c := New("c1", Spec{Cwd: "/p", Harness: sessionproto.HarnessAgy}, deps, func(int, any) {})
 	defer c.close()
 
 	if c.autoTitleEnabled() {
@@ -59,23 +55,5 @@ func TestCompactConfigAndAutoTitleFollowCoreSettings(t *testing.T) {
 	autoTitle = true
 	if !c.autoTitleEnabled() {
 		t.Fatal("核心设置 auto_title=true 时 autoTitleEnabled 应为 true")
-	}
-
-	env, pct := c.compactConfig()
-	if pct != 70 || env["CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"] != "70" || env["DISABLE_AUTO_COMPACT"] != "" {
-		t.Fatalf("开启自动压缩且设 70%% 时不符：env=%v pct=%d", env, pct)
-	}
-
-	compactEnabled = false
-	env, pct = c.compactConfig()
-	if pct != 0 || env["DISABLE_AUTO_COMPACT"] != "1" || env["CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"] != "" {
-		t.Fatalf("关闭自动压缩时应注 DISABLE_AUTO_COMPACT=1 且 pct=0：env=%v pct=%d", env, pct)
-	}
-
-	agyConv := New("c2", Spec{Cwd: "/p", Harness: sessionproto.HarnessAgy}, deps, func(int, any) {})
-	defer agyConv.close()
-	env, pct = agyConv.compactConfig()
-	if pct != 0 || len(env) != 0 {
-		t.Fatalf("非自动压缩工具不应注入压缩环境变量：env=%v pct=%d", env, pct)
 	}
 }

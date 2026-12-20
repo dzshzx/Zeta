@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/acctlog"
-	"github.com/dzshzx/Zeta/helper/claudeswitch/account"
 	"github.com/dzshzx/Zeta/helper/reading"
 	"github.com/dzshzx/Zeta/helper/usage"
 )
@@ -20,9 +19,6 @@ const primaryAccount = reading.PrimaryAccount
 // targetSource 收非账号目标（中转/API Key）的会话，不登记在 sources 里，报表与额度估算看不到，也不同步给对端；
 // 留在库里是为了 resume 复制件能查到原件、不被归到订阅账号。名字带 @，不与任何真实账号冲突。
 const targetSource = "@target"
-
-// isAccountName：能当 Claude 报表来源的账号名（account.Valid；targetSource 不符合）。
-func isAccountName(name string) bool { return account.Valid(name) }
 
 var (
 	primary   = newClaudeSource()

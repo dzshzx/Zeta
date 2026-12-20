@@ -7,55 +7,12 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/codexstore"
-	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 )
 
-func TestClaudeAndCodexHarnessWireAgentTreeAndFindSubagent(t *testing.T) {
+func TestCodexHarnessWireAgentTreeAndFindSubagent(t *testing.T) {
 	home := t.TempDir()
 	e := NewEnvAt(home, "test")
-
-	claudeRoot := "11111111-1111-4111-8111-111111111111"
-	claudeSubDir := filepath.Join(e.Root, "-proj", claudeRoot, "subagents")
-	if err := os.MkdirAll(claudeSubDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(e.Root, "-proj", claudeRoot+".jsonl"), []byte(
-		`{"type":"assistant","timestamp":"2026-12-08T01:00:00Z","message":{"id":"m1","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"toolu_c1","name":"Agent","input":{"description":"L1","prompt":"hello L1"}}]}}`+"\n",
-	), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(claudeSubDir, "agent-a1.meta.json"), []byte(`{"agentType":"general-purpose","description":"L1","toolUseId":"toolu_c1","spawnDepth":1,"finished":true}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(claudeSubDir, "agent-a1.jsonl"), []byte(`{"type":"assistant","timestamp":"2026-12-08T01:00:05Z","message":{"id":"m2","model":"claude-opus-5-5","stop_reason":"end_turn","content":[{"type":"text","text":"L1 report body"}]}}`+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(claudeSubDir, "agent-a2.meta.json"), []byte(`{"agentType":"revise","description":"L2","toolUseId":"toolu_c2","parentAgentId":"a1","spawnDepth":2,"finished":true}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(claudeSubDir, "agent-a2.jsonl"), []byte(`{"type":"assistant","timestamp":"2026-12-08T01:00:06Z","message":{"id":"m3","model":"claude-haiku-5-5","stop_reason":"end_turn","content":[{"type":"text","text":"L2 report body"}]}}`+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	ch := For(sessionproto.HarnessClaude)
-	cc := ch.Conversation(e, nil)
-	if cc.AgentTree == nil || cc.ReadAgentTreeMessage == nil {
-		t.Fatal("claude Conversation 未接上 AgentTree / ReadAgentTreeMessage")
-	}
-	csnap := cc.AgentTree(claudeRoot, true)
-	if csnap == nil || len(csnap.Nodes) != 2 {
-		t.Fatalf("claude AgentTree = %+v", csnap)
-	}
-	if n2, ok := csnap.NodeByID("a2"); !ok || n2.ParentID != "a1" || n2.Depth != 2 {
-		t.Fatalf("claude L2 node = (%+v, %v)", n2, ok)
-	}
-	cmsg, err := cc.ReadAgentTreeMessage([]string{claudeRoot}, "a2", "report-a2")
-	if err != nil || cmsg.Content != "L2 report body" {
-		t.Fatalf("claude ReadAgentTreeMessage = (%+v, %v)", cmsg, err)
-	}
-	if cf, ok, err := ch.FindSubagent(e, "a2", "a2", []string{claudeRoot}); err != nil || !ok || cf.Meta.AgentID != "a2" {
-		t.Fatalf("claude FindSubagent nested canonical = (%+v, %v, %v)", cf, ok, err)
-	}
 
 	codexDir := codexstore.Dir(e.Home)
 	codexRoot := "019c2222-0000-7000-8000-000000000001"
@@ -86,7 +43,7 @@ func TestClaudeAndCodexHarnessWireAgentTreeAndFindSubagent(t *testing.T) {
 		`{"ordinal":2,"timestamp":"2026-12-08T01:00:06Z","type":"event_msg","payload":{"type":"task_complete"}}`,
 	})
 
-	xh := For(sessionproto.HarnessCodex)
+	xh := Of(harnessdef.Codex)
 	xc := xh.Conversation(e, nil)
 	if xc.AgentTree == nil || xc.ReadAgentTreeMessage == nil {
 		t.Fatal("codex Conversation 未接上 AgentTree / ReadAgentTreeMessage")

@@ -7,10 +7,8 @@ import (
 	"strings"
 )
 
-// SessionStart hook 的附加上下文（hook 输出的 JSON 里的 hookSpecificOutput.additionalContext）：读历史时照会话记录里的
-// hook_additional_context 附件显示（claudestore 的 hookContext）；进程在跑时记录还没写，这里从输出里的 hook_response
-// 得出同样的结果。Claude Code 什么时候跑 hook、什么时候写附件、哪些不再写，见 docs/claude-protocol.md
-// 「SessionStart hook 附加上下文（5 项尚未入契约测试的边界）」。
+// SessionStart hook 的附加上下文（hook 输出的 JSON 里的 hookSpecificOutput.additionalContext）：
+// 读历史时照会话记录里的 hook_additional_context 附件显示；进程在跑时按会话去重并挂在对应轮次之后。
 
 // HookContextKey 是一段附加上下文的指纹：读历史的一方（history 的 hook_seen）和对话靠它认同一段，不把原文传来传去。
 func HookContextKey(text string) string {
@@ -18,11 +16,9 @@ func HookContextKey(text string) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-// collectHookContext 记下一行 hook_response 里的附加上下文，等下一轮开头再显示（showHookContext）。
-// 压缩时跑的那次排在压缩那一轮的 init 和压缩标记之前，记录里它却写在压缩标记之后、读历史时接在压缩后的下一条用户消息后面，
-// 所以先扣着，压缩标记到了再放行（hookContextCompacted），到下一轮开头显示。
-func (p *process) collectHookContext(e event) {
-	if e.HookEvent != "SessionStart" {
+// collectHookContext 记下 hook 产生的附加上下文，等下一轮开头再显示（showHookContext）。
+func (p *process) collectHookContext(hookEvent, hookName, stdout string) {
+	if hookEvent != "SessionStart" {
 		return
 	}
 	var out struct {
@@ -30,11 +26,11 @@ func (p *process) collectHookContext(e event) {
 			AdditionalContext string `json:"additionalContext"`
 		} `json:"hookSpecificOutput"`
 	}
-	if json.Unmarshal([]byte(e.Stdout), &out) != nil || out.HookSpecificOutput.AdditionalContext == "" {
+	if json.Unmarshal([]byte(stdout), &out) != nil || out.HookSpecificOutput.AdditionalContext == "" {
 		return
 	}
 	p.hookContext = append(p.hookContext, out.HookSpecificOutput.AdditionalContext)
-	p.hookHeld = p.hookHeld || e.HookName == "SessionStart:compact"
+	p.hookHeld = p.hookHeld || hookName == "SessionStart:compact"
 }
 
 // showHookContext 在一轮开头（init）把攒着的附加上下文合成一个步骤，排在这一轮的用户消息后面。

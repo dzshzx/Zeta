@@ -223,13 +223,6 @@ type Snapshot struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
-func (s Snapshot) withPlan(plan string) Snapshot {
-	if plan != "" {
-		s.Plan, s.PlanCode = plan, ""
-	}
-	return s
-}
-
 // At 是按 now 看的额度：过了重置时刻的窗口从零算起，过了解除时刻的拒绝不再算数。
 func (s Snapshot) At(now time.Time) Snapshot {
 	expired := slices.ContainsFunc(s.Windows, func(w Window) bool {
@@ -895,4 +888,54 @@ func label(windows []Window) {
 	for i := range windows {
 		windows[i].setLabel()
 	}
+}
+
+func carryBalance(next, prev *Extra) *Extra {
+	if prev == nil {
+		return next
+	}
+	if next == nil {
+		if IsCredits(prev.Currency) {
+			return prev
+		}
+		return nil
+	}
+	if next.BalanceMin != nil || prev.BalanceMin == nil || IsCredits(prev.Currency) != IsCredits(next.Currency) {
+		return next
+	}
+	out := *next
+	out.BalanceMin = prev.BalanceMin
+	if out.DecimalPlaces == nil {
+		out.DecimalPlaces = prev.DecimalPlaces
+	}
+	return &out
+}
+
+func hasQuotaData(s Snapshot) bool {
+	return len(s.Windows) > 0 || (s.Extra != nil && s.Extra.Enabled)
+}
+
+// MergeUsage 将新解析的额度快照 parsed 与旧快照 prev 合并，沿用被拒状态并按 now 归零过期窗口：
+//   - 新应答没有窗口而旧快照有时，窗口留着旧的、fresh 为 false（新应答带的 Extra 照样换上）；
+//   - 新应答既无窗口也无启用的 Extra 而旧快照有额度时，整份保留旧的；
+//   - 余额按 carryBalance 沿用：新应答未带 Extra 时只沿用旧的积分余额（积分查询偶发失败），金额型 Extra 跟着每次应答走，
+//     但应答里没有的预付余额留着旧的。
+func MergeUsage(prev *Snapshot, parsed Snapshot, now time.Time) (Snapshot, bool) {
+	if prev != nil {
+		if !parsed.Unavailable {
+			if len(parsed.Windows) == 0 && len(prev.Windows) > 0 {
+				kept := *prev
+				if parsed.Extra != nil {
+					kept.Extra = carryBalance(parsed.Extra, prev.Extra)
+				}
+				return kept, false
+			}
+			if !hasQuotaData(parsed) && hasQuotaData(*prev) {
+				return *prev, false
+			}
+			parsed.Extra = carryBalance(parsed.Extra, prev.Extra)
+		}
+		parsed.Blocked, parsed.BlockedUntil = prev.Blocked, prev.BlockedUntil
+	}
+	return parsed.At(now), true
 }

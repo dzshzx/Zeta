@@ -144,8 +144,10 @@ internal fun ModelDropdownPreference(
 internal fun harnessFollowLabel(harness: String): String =
     Strings.commonFollowTool(Harnesses.title(harness))
 
-internal fun harnessBadge(harness: String): String? =
-    if (Harnesses.normalize(harness) == Harnesses.DEFAULT) null else Harnesses.shortTitle(harness)
+internal fun harnessBadge(harness: String): String? {
+    val active = Harnesses.parseOrNull(harness) ?: return harness.trim().ifEmpty { null }
+    return if (active == Harnesses.DEFAULT) null else Harnesses.shortTitle(active)
+}
 
 @Composable
 internal fun rememberDeviceModelChoices(backend: String, harness: String): HubModelChoices {
@@ -163,6 +165,7 @@ internal fun ModelPreference(
     model: String?,
     harness: String = Harnesses.DEFAULT,
     pendingSummary: String? = null,
+    enabled: Boolean = true,
     onChange: (String?) -> Unit,
 ) {
     val deviceSettings = LocalDeviceSettings.current
@@ -176,7 +179,7 @@ internal fun ModelPreference(
         summary =
             if (choices.isUnknown) pendingSummary ?: modelListPending(deviceSettings, backend)
             else null,
-        enabled = !choices.isUnknown,
+        enabled = enabled && !choices.isUnknown,
     ) { value ->
         if (deviceSettings.modelChoiceSelectable(backend, value, harness)) onChange(value)
     }
@@ -209,13 +212,20 @@ internal fun EffortPreference(
 }
 
 @Composable
-internal fun HarnessPreference(harness: String, onChange: (String) -> Unit) =
-    HarnessPreference(Harnesses.normalize(harness), followLabel = null) { it?.let(onChange) }
+internal fun HarnessPreference(
+    harness: String,
+    enabled: Boolean = true,
+    onChange: (String) -> Unit,
+) {
+    val shown = Harnesses.parseOrNull(harness) ?: harness.trim().ifEmpty { Harnesses.DEFAULT }
+    HarnessPreference(shown, followLabel = null, enabled = enabled) { it?.let(onChange) }
+}
 
 @Composable
 internal fun HarnessPreference(
     harness: String?,
     followLabel: String?,
+    enabled: Boolean = true,
     onChange: (String?) -> Unit,
 ) =
     FollowDropdownPreference(
@@ -223,6 +233,7 @@ internal fun HarnessPreference(
         Harnesses.DISPLAY.map { it to Harnesses.shortTitle(it) },
         harness,
         followLabel = followLabel,
+        enabled = enabled,
         onChange = onChange,
     )
 
@@ -237,6 +248,7 @@ internal fun PermissionModePreference(
     harness: String,
     mode: String,
     allowAll: Boolean,
+    enabled: Boolean = true,
     onMode: (String) -> Unit,
     onAllowAll: (Boolean) -> Unit,
 ) {
@@ -246,6 +258,7 @@ internal fun PermissionModePreference(
         value = mode,
         unknown = ::permissionModeLabel,
         followLabel = null,
+        enabled = enabled,
     ) {
         it?.let(onMode)
     }
@@ -254,6 +267,7 @@ internal fun PermissionModePreference(
             title = Strings.settingsFollowAgyAllowAll(),
             summary = Strings.settingsFollowAgyAllowAllSummary(),
             checked = allowAll,
+            enabled = enabled,
             onCheckedChange = onAllowAll,
         )
     }

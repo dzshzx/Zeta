@@ -10,7 +10,7 @@ import (
 	"github.com/egoist/mygo"
 )
 
-// 设置里的「诊断」：Zeta 自己的运行日志和环境，各台设备上 Claude Code 那边的日志，导出诊断包（ui/diag）。
+// 设置里的「诊断」：Zeta 自己的运行日志和环境，各台设备上核心与工具那边的日志，导出诊断包（ui/diag）。
 
 func (a *App) startDiag() {
 	a.diag = diag.New(diag.Options{

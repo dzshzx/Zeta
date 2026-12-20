@@ -37,7 +37,7 @@ class ConversationReducerTest {
             initialCwd = "/workspace",
             initialSession = sessionId,
             initialTitle = "",
-            initialHarness = Harnesses.CLAUDE,
+            initialHarness = Harnesses.AGY,
         )
 
     private fun permission(id: String) =
@@ -269,7 +269,7 @@ class ConversationReducerTest {
                 key = "k-bg",
                 title = "后台任务",
                 cwd = "/workspace",
-                harness = Harnesses.CLAUDE,
+                harness = Harnesses.AGY,
                 busy = true,
                 prompts = emptyList(),
             )
@@ -463,7 +463,7 @@ class ConversationReducerTest {
                     key = "k-1",
                     title = "",
                     cwd = "/workspace",
-                    harness = Harnesses.CLAUDE,
+                    harness = Harnesses.AGY,
                     busy = busy,
                     prompts = emptyList(),
                 ),

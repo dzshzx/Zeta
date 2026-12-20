@@ -207,7 +207,7 @@ func NewQuotaStore(home string) slotstore.QuotaStore {
 	return slotstore.QuotaStore{Store: store, Home: home}
 }
 
-// RelayProvider 返回 Antigravity 的中转能力提供方（供核心统一装配 claudecfg.RelayOps）。
+// RelayProvider 返回 Antigravity 的中转能力提供方（供核心统一装配 harnesscfg.RelayOps）。
 func RelayProvider() accounts.RelayProvider { return store }
 
 // CurrentRelay 返回当前启用的 agy 中转名；处于 Google OAuth 账号或未登录时返回空串。

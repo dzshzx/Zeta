@@ -1,7 +1,6 @@
 package conv
 
 import (
-	"bytes"
 	"cmp"
 	"encoding/json"
 	"regexp"
@@ -27,7 +26,7 @@ import (
 // 接着旧会话时，没载入的更早历史里的清单工具调用在读历史时一并给出（todo_seed），先套用它们。
 // 清单的一项是 sessionproto.Todo，客户端照它解。
 
-var todoTools = map[string]bool{"TodoWrite": true, "TaskCreate": true, "TaskUpdate": true, "update_steps": true}
+var todoTools = map[string]bool{"TodoWrite": true, "TaskCreate": true, "TaskUpdate": true, "update_steps": true, "update_plan": true}
 
 type livePlanState struct {
 	valid     bool
@@ -98,18 +97,6 @@ func countPopulatedTodoSteps(items []*transcript.Item) int {
 		}
 	}
 	return n
-}
-
-func parsePlanTodos(raw json.RawMessage) ([]sessionproto.Todo, bool) {
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
-		return nil, false
-	}
-	var items []sessionproto.Todo
-	if json.Unmarshal(trimmed, &items) != nil {
-		return nil, false
-	}
-	return sessionproto.NormalizePlanTodos(items)
 }
 
 // createdID 认 TaskCreate 的结果里给的编号。
@@ -239,10 +226,13 @@ func (b *todoBoard) apply(s *transcript.Step) {
 
 func updateSteps(input map[string]any) []sessionproto.Todo {
 	all, _ := input["steps"].([]any)
+	if len(all) == 0 {
+		all, _ = input["plan"].([]any)
+	}
 	list := []sessionproto.Todo{}
 	for i, v := range all {
 		item, _ := v.(map[string]any)
-		title := cmp.Or(str(item, "title"), str(item, "content"))
+		title := cmp.Or(str(item, "title"), str(item, "content"), str(item, "step"))
 		if title == "" {
 			continue
 		}

@@ -17,7 +17,7 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/ui/about"
 	uiacct "github.com/dzshzx/Zeta/windows/internal/ui/accounts"
 	"github.com/dzshzx/Zeta/windows/internal/ui/chatpage"
-	"github.com/dzshzx/Zeta/windows/internal/ui/claudecfg"
+	"github.com/dzshzx/Zeta/windows/internal/ui/harnesscfg"
 	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/dzshzx/Zeta/windows/internal/update"
@@ -34,7 +34,9 @@ func (a *App) startSettings() {
 		if r == nil {
 			continue
 		}
-		refreshAccounts(r, a.hub.DefaultHarness(x.ID))
+		if tool, err := sessionproto.ParseHarness(a.hub.DefaultHarness(x.ID)); err == nil {
+			refreshAccounts(r, tool)
+		}
 	}
 }
 
@@ -126,7 +128,14 @@ func (a *App) settingsCategories() {
 }
 
 func (a *App) accountsHint(x sshlink.Host) string {
-	return a.accountsHintFor(x, a.hub.DefaultHarness(x.ID))
+	if a.hub.Remote(x.ID) == nil {
+		return chatpage.OffLabel(x)
+	}
+	tool, err := sessionproto.ParseHarness(a.hub.DefaultHarness(x.ID))
+	if err != nil {
+		return ""
+	}
+	return a.accountsHintFor(x, tool)
 }
 
 func (a *App) accountsHintFor(x sshlink.Host, tool string) string {
@@ -349,13 +358,13 @@ func (a *App) startDeviceConfig(x sshlink.Host) {
 	a.edit.remote = r
 	if r == nil {
 		a.hub.ForgetModels(x.ID)
-		a.edit.host = claudecfg.NewHost(nil, a.run, a.post).BindSettings(a.hub.BindCoreSettings(x.ID))
+		a.edit.host = harnesscfg.NewHost(nil, a.run, a.post).BindSettings(a.hub.BindCoreSettings(x.ID))
 		a.closeDeviceTool()
 		return
 	}
-	a.edit.host = claudecfg.NewHost(r.Core, a.run, a.post).BindSettings(r.Settings)
-	makeCfg := func(tool string) *claudecfg.Page {
-		return claudecfg.New(claudecfg.Options{
+	a.edit.host = harnesscfg.NewHost(r.Core, a.run, a.post).BindSettings(r.Settings)
+	makeCfg := func(tool string) *harnesscfg.Page {
+		return harnesscfg.New(harnesscfg.Options{
 			Core:         r.CoreFor(tool),
 			Harness:      tool,
 			Describe:     func(name string) sessionproto.HarnessInfo { return chatpage.Harness(a.hub, x.ID, name) },
@@ -370,12 +379,16 @@ func (a *App) startDeviceConfig(x sshlink.Host) {
 			},
 			OnCLIChanged: func() {
 				a.hub.ForgetModels(x.ID)
-				a.edit.toolState(tool).models = chatpage.DeviceModels{}
+				if ts := a.edit.toolState(tool); ts != nil {
+					ts.models = chatpage.DeviceModels{}
+				}
 			},
 		})
 	}
 	for _, h := range a.hub.Harnesses(x.ID) {
-		a.edit.toolState(h.Name).cfg = makeCfg(h.Name)
+		if ts := a.edit.toolState(h.Name); ts != nil {
+			ts.cfg = makeCfg(h.Name)
+		}
 	}
 	tool := a.edit.tool
 	a.closeDeviceTool()

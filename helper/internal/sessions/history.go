@@ -9,10 +9,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/dzshzx/Zeta/helper/claudestore"
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/helper/sessionstore"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
@@ -349,7 +349,7 @@ func LastAnswer(events []conv.HistoryEvent) (model, effort string, ok bool) {
 		if e.Type != "assistant" || e.Message == nil {
 			continue
 		}
-		if claudestore.RealModel(e.Message.Model) {
+		if sessionstore.RealModel(e.Message.Model) {
 			return e.Message.Model, e.Effort, true
 		}
 	}

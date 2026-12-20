@@ -9,6 +9,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 )
 
 // 样本取自 Claude Code 2.1.327 在手机上的一次真实 stream-json 输出（三轮：两条短消息、一次 /compact），
@@ -62,7 +64,7 @@ func near(t *testing.T, what string, got *float64, want, tolerance float64) {
 
 func TestContextIsTheLastRequestAndCompactionShrinksIt(t *testing.T) {
 	meter := New()
-	meter.ProcessStarted(&Carried{}, 0)
+	meter.ProcessStarted(0)
 	observe(meter, start1)
 	eqPtr(t, "context", meter.Snapshot(nil).ContextTokens, 24356)
 	observe(meter, delta1, result1, delta2)
@@ -90,7 +92,7 @@ func TestContextIsTheLastRequestAndCompactionShrinksIt(t *testing.T) {
 
 func TestTurnsAreDeltasOfTheProcessTotals(t *testing.T) {
 	meter := New()
-	meter.ProcessStarted(&Carried{}, 0)
+	meter.ProcessStarted(0)
 	observe(meter, start1, delta1, result1, delta2, result2, boundary, result3)
 	u := meter.Snapshot(nil)
 	if len(u.Turns) != 3 {
@@ -108,38 +110,16 @@ func TestTurnsAreDeltasOfTheProcessTotals(t *testing.T) {
 	eq(t, "cost partial", u.CostPartial, false)
 }
 
-func TestResumedProcessCarriesOldTotalsSoFirstCostIsUnknown(t *testing.T) {
-	// --resume 之后 Claude Code 把上次进程的累计带了过来：0.2337 + 这一轮
-	resumed := `{"type":"result","subtype":"success","total_cost_usd":0.33235440000000005,"usage":{"input_tokens":2,"output_tokens":3,"cache_read_input_tokens":15102,"cache_creation_input_tokens":11945},"modelUsage":{"claude-opus-5-5":{"inputTokens":2166,"outputTokens":610,"cacheReadInputTokens":67852,"cacheCreationInputTokens":37240,"costUSD":0.33235440000000005,"contextWindow":1000000}}}`
-	meter := New()
-	meter.ProcessStarted(nil, 0)
-	observe(meter, resumed)
-	turns := meter.Snapshot(nil).Turns
-	if len(turns) != 1 {
-		t.Fatalf("turns = %d，应为 1", len(turns))
-	}
-	eq(t, "first", turns[0].Tokens, Tokens{2, 3, 15102, 11945})
-	if turns[0].CostUSD != nil {
-		t.Errorf("第一轮的费用应当不知道，得到 %v", *turns[0].CostUSD)
-	}
-	next := `{"type":"result","total_cost_usd":0.40,"usage":{"input_tokens":1,"output_tokens":1,"cache_read_input_tokens":1,"cache_creation_input_tokens":1},"modelUsage":{"claude-opus-5-5":{"inputTokens":2167,"outputTokens":620,"cacheReadInputTokens":67900,"cacheCreationInputTokens":37300}}}`
-	observe(meter, next)
-	u := meter.Snapshot(nil)
-	eq(t, "second", u.Turns[1].Tokens, Tokens{1, 10, 48, 60})
-	near(t, "second cost", u.Turns[1].CostUSD, 0.40-0.3323544, 1e-9)
-	eq(t, "cost partial", u.CostPartial, true)
-}
-
 func TestResumedProcessWithoutCarriedTotalsKeepsCost(t *testing.T) {
 	meter := New()
-	meter.ProcessStarted(nil, 0)
+	meter.ProcessStarted(0)
 	observe(meter, result1)
 	near(t, "cost", meter.Snapshot(nil).Turns[0].CostUSD, 0.0933242, 1e-9)
 }
 
 func TestCountersThatStartOverDoNotGiveNegativeTurns(t *testing.T) {
 	meter := New()
-	meter.ProcessStarted(&Carried{}, 0)
+	meter.ProcessStarted(0)
 	observe(meter, result1, result2, `{"type":"conversation_reset","new_conversation_id":"s2"}`)
 	if c := meter.Snapshot(nil).ContextTokens; c != nil {
 		t.Errorf("/clear 之后 context 应当没有，得到 %d", *c)
@@ -198,11 +178,11 @@ func TestHistoryRestoresContextAndTurns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := known.LearnFor("", "claude-opus-5-5", 400_000); err != nil {
+	if err := known.LearnFor("agy", "claude-opus-5-5", 400_000); err != nil {
 		t.Fatal(err)
 	}
 	history := readHistory(historyLines)
-	restored := history.Snapshot(known)
+	restored := history.SnapshotFor(known, "agy")
 	eqPtr(t, "context", restored.ContextTokens, 181)
 	eqPtr(t, "window", restored.ContextWindow, 400_000)
 	if len(restored.Turns) != 2 {
@@ -228,7 +208,7 @@ func TestHistoryRestoresContextAndTurns(t *testing.T) {
 	eqPtr(t, "重新打开后 context", reopened.Snapshot(nil).ContextTokens, 24400)
 
 	live := New()
-	live.ProcessStarted(nil, 0)
+	live.ProcessStarted(0)
 	observe(live, result1)
 	live.PrependHistory(history)
 	merged := live.Snapshot(nil)
@@ -322,7 +302,7 @@ func TestCacheHitRateAndFormatting(t *testing.T) {
 // 压缩点：Claude Code 报的不含百分比，按百分比压到更早；关着时没有压缩点。
 func TestCompactPointAndFractions(t *testing.T) {
 	meter := New()
-	meter.ProcessStarted(&Carried{}, 50)
+	meter.ProcessStarted(50)
 	meter.ContextUsageAnswered([]byte(`{"response":{"totalTokens":100000,"maxTokens":400000,"isAutoCompactEnabled":true,"autoCompactThreshold":367000}}`))
 	u := meter.Snapshot(nil)
 	eqPtr(t, "compact at", u.CompactAt, 190_000)
@@ -347,7 +327,7 @@ func TestCompactPointAndFractions(t *testing.T) {
 		t.Errorf("自动压缩关着时不该有压缩点：%v %v", u.CompactAt, u.CompactFraction)
 	}
 	eqPtr(t, "auto compact", u.AutoCompact, false)
-	meter.ProcessStarted(nil, 50)
+	meter.ProcessStarted(50)
 	if meter.Snapshot(nil).AutoCompact != nil {
 		t.Error("新进程还没报开关")
 	}
@@ -460,7 +440,7 @@ func TestAgyMultiTurnEstimatesEveryTurn(t *testing.T) {
 
 func TestLiveAssistantIncludesMainAndSubagentBeforeResult(t *testing.T) {
 	meter := New()
-	meter.ProcessStarted(&Carried{}, 0)
+	meter.ProcessStarted(0)
 	m1 := `{"type":"assistant","message":{"id":"m1","model":"claude-opus-5-5","usage":{"input_tokens":1000,"output_tokens":200,"cache_read_input_tokens":10000,"cache_creation_input_tokens":0}},"parent_tool_use_id":null}`
 	if !meter.Observe([]byte(m1)) {
 		t.Fatal("首条主对话 assistant 应触发变化")
@@ -543,36 +523,40 @@ func TestKnownWindowsAreKeptPerHost(t *testing.T) {
 	dir := t.TempDir()
 	local, _ := LoadWindows(filepath.Join(dir, "local", "context-windows.json"))
 	remote, _ := LoadWindows(filepath.Join(dir, "r-00000001", "context-windows.json"))
-	if err := local.LearnFor("", "claude-fable-5-2", 400_000); err != nil {
+	if err := local.LearnFor("agy", "claude-fable-5-2", 400_000); err != nil {
 		t.Fatal(err)
 	}
-	if err := remote.LearnFor("", "claude-fable-5-2", 500_000); err != nil {
+	if err := remote.LearnFor("agy", "claude-fable-5-2", 500_000); err != nil {
 		t.Fatal(err)
 	}
-	if w, _ := local.WindowFor("", "claude-fable-5-2"); w != 400_000 {
+	if w, _ := local.WindowFor("agy", "claude-fable-5-2"); w != 400_000 {
 		t.Errorf("local = %d", w)
 	}
-	if w, _ := remote.WindowFor("", "claude-fable-5-2"); w != 500_000 {
+	if w, _ := remote.WindowFor("agy", "claude-fable-5-2"); w != 500_000 {
 		t.Errorf("remote = %d", w)
 	}
 	other, err := LoadWindows(filepath.Join(dir, "r-00000002", "context-windows.json"))
-	if _, ok := other.WindowFor("", "claude-fable-5-2"); ok || err != nil {
+	if _, ok := other.WindowFor("agy", "claude-fable-5-2"); ok || err != nil {
 		t.Errorf("别的主机不该有：%v", err)
 	}
 
 	path := filepath.Join(dir, "local", "context-windows.json")
 	second, _ := LoadWindows(path)
-	if err := second.LearnFor("", "claude-opus-5-5", 1_000_000); err != nil {
+	if err := second.LearnFor("agy", "claude-opus-5-5", 1_000_000); err != nil {
 		t.Fatal(err)
 	}
-	if err := local.LearnFor("", "claude-sonnet-5-5", 200_000); err != nil {
+	if err := local.LearnFor("codex", "claude-sonnet-5-5", 200_000); err != nil {
 		t.Fatal(err)
 	}
 	reloaded, err := LoadWindows(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]int64{"claude-fable-5-2": 400_000, "claude-opus-5-5": 1_000_000, "claude-sonnet-5-5": 200_000}
+	want := map[string]int64{
+		"agy:claude-fable-5-2":    400_000,
+		"agy:claude-opus-5-5":     1_000_000,
+		"codex:claude-sonnet-5-5": 200_000,
+	}
 	if !reflect.DeepEqual(reloaded.known, want) {
 		t.Errorf("文件里是 %v，应为 %v", reloaded.known, want)
 	}
@@ -588,14 +572,14 @@ func TestKnownWindowsAreKeptPerHost(t *testing.T) {
 	if err == nil {
 		t.Error("坏文件应当报出原因")
 	}
-	if _, ok := broken.WindowFor("", "claude-fable-5-2"); ok {
+	if _, ok := broken.WindowFor("agy", "claude-fable-5-2"); ok {
 		t.Error("坏文件应当当空的用")
 	}
 }
 
 func TestUsageJSON(t *testing.T) {
 	meter := New()
-	meter.ProcessStarted(&Carried{}, 0)
+	meter.ProcessStarted(0)
 	observe(meter, start1, delta1, result1)
 	data, err := json.Marshal(meter.Snapshot(nil))
 	if err != nil {
@@ -708,7 +692,7 @@ func TestObserveHistoryCacheCreationSpeedAndTurnDuration(t *testing.T) {
 
 func TestCodexResultEstimatesCostFromModelUsageKey(t *testing.T) {
 	meter := New()
-	meter.ProcessStarted(&Carried{}, 0)
+	meter.ProcessStarted(0)
 	// 首轮未先收到带 model 的 assistant，result 仅通过 modelUsage 携带模型键 gpt-6.2-astra
 	observe(meter,
 		`{"type":"result","subtype":"success","usage":{"input_tokens":100000,"output_tokens":10000,"cache_read_input_tokens":500000,"cache_creation_input_tokens":0},`+
@@ -733,7 +717,7 @@ func TestCodexUsageDuringHistoryLoadAndResume(t *testing.T) {
 	tracker.Observe([]byte(update))
 	tracker.Observe([]byte(result))
 	tracker.PrependHistory(history)
-	tracker.ProcessStarted(nil, 0)
+	tracker.ProcessStarted(0)
 	if tracker.Observe([]byte(update)) {
 		t.Fatal("重复的累计通知不应再次计入")
 	}
@@ -777,7 +761,7 @@ func TestCodexLegacyResultAfterAdoption(t *testing.T) {
 		history.ObserveCodex(CodexUsage{TurnID: "a", Model: "gpt-5.4", Total: &Tokens{Input: 100}})
 		meter := New()
 		meter.PrependHistory(history)
-		meter.ProcessStarted(nil, 0)
+		meter.ProcessStarted(0)
 		const result = `{"type":"result","duration_ms":30,"usage":{"input_tokens":10},"modelUsage":{"gpt-5.4":{"inputTokens":%d}}}`
 		observe(meter, fmt.Sprintf(result, total), `{"type":"system","subtype":"init"}`, fmt.Sprintf(result, total+40))
 		got := meter.Snapshot(nil)
@@ -887,5 +871,81 @@ func TestConversationResetClearsLiveTurnID(t *testing.T) {
 	snap := meter.Snapshot(nil)
 	if len(snap.Turns) != 2 || snap.Turns[1].TurnID != "" {
 		t.Fatalf("conversation_reset 后新轮次不应沿用旧 TurnID：%+v", snap.Turns)
+	}
+}
+
+func TestBridgeProtoV2UsageWithThoughtTokens(t *testing.T) {
+	meter := New()
+	meter.ProcessStarted(0)
+	meter.SetLiveTurnID("u-v2-1")
+
+	initLine, err := bridgeproto.EncodeFrame(bridgeproto.Header{Harness: bridgeproto.HarnessAgy, SessionID: "s-v2"}, bridgeproto.SessionInitBody{
+		SessionID: "s-v2",
+		Model:     "gemini-4-neon",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	usageLine, err := bridgeproto.EncodeFrame(bridgeproto.Header{Harness: bridgeproto.HarnessAgy, SessionID: "s-v2"}, bridgeproto.UsageUpdateBody{
+		ContextUsed:   42000,
+		ContextWindow: 1_000_000,
+		Model:         "gemini-4-neon",
+		TurnUsage: &bridgeproto.TokenUsage{
+			InputTokens:           2000,
+			OutputTokens:          500,
+			ThoughtTokens:         320,
+			CacheReadTokens:       40000,
+			OutputIncludesThought: true,
+		},
+		Timing: &bridgeproto.StepTiming{TTFTMs: 250, DurationMs: 1000, OutputTokens: 500},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resultLine, err := bridgeproto.EncodeFrame(bridgeproto.Header{Harness: bridgeproto.HarnessAgy, SessionID: "s-v2"}, bridgeproto.TurnResultBody{
+		Outcome:    bridgeproto.OutcomeCompleted,
+		StopReason: bridgeproto.StopReasonEndTurn,
+		DurationMs: 1800,
+		Usage: &bridgeproto.TokenUsage{
+			InputTokens:           2000,
+			OutputTokens:          500,
+			ThoughtTokens:         320,
+			CacheReadTokens:       40000,
+			OutputIncludesThought: true,
+		},
+		ModelUsage: map[string]bridgeproto.ModelUsageEntry{
+			"gemini-4-neon": {
+				InputTokens:           2000,
+				OutputTokens:          500,
+				ThoughtTokens:         320,
+				CacheReadTokens:       40000,
+				ContextWindow:         1_000_000,
+				OutputIncludesThought: true,
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	meter.Observe(initLine)
+	if !meter.Observe(usageLine) {
+		t.Fatal("UsageUpdateBody should update tracker")
+	}
+	if !meter.Observe(resultLine) {
+		t.Fatal("TurnResultBody should update tracker")
+	}
+	snap := meter.Snapshot(nil)
+	if snap.ContextTokens == nil || *snap.ContextTokens != 42000 {
+		t.Fatalf("ContextTokens = %v, want 42000", snap.ContextTokens)
+	}
+	if snap.ContextWindow == nil || *snap.ContextWindow != 1_000_000 {
+		t.Fatalf("ContextWindow = %v, want 1000000", snap.ContextWindow)
+	}
+	if len(snap.Turns) != 1 || snap.Turns[0].ThoughtTokens != 320 || snap.TotalThoughtTokens != 320 {
+		t.Fatalf("ThoughtTokens mismatch: %+v", snap)
+	}
+	if snap.Total != (Tokens{Input: 2000, Output: 500, CacheRead: 40000}) {
+		t.Fatalf("Total mismatch: %+v", snap.Total)
 	}
 }

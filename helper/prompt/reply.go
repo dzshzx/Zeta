@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 )
 
 // ReplyKind 是用户对 can_use_tool 的哪种回应。
@@ -22,15 +24,18 @@ const (
 	ReplyApprovePlan ReplyKind = "approve_plan"
 	// ReplyAnswer 回答 AskUserQuestion。
 	ReplyAnswer ReplyKind = "answer"
-	// ReplyClarify 先不回答，想和 Claude 聊聊这些问题（TUI 的 “Chat about this”），带上已经选了、写了的。
+	// ReplyClarify 先不回答，想和助手聊聊这些问题，带上已经选了、写了的。
 	ReplyClarify ReplyKind = "clarify"
+	// ReplySelectOption 直接选中动态多选项权限审批（ACP session/request_permission）中的某个 option_id。
+	ReplySelectOption ReplyKind = "select_option"
 )
 
-// Reply 是客户端对 can_use_tool 的回应，即 conv.answer 的 reply。
+// Reply 是客户端对权限确认的回应，即 conv.answer 的 reply。
 type Reply struct {
 	Kind     ReplyKind `json:"kind"`
-	Feedback string    `json:"feedback,omitempty"` // deny：拒绝的理由
-	Mode     string    `json:"mode,omitempty"`     // approve_plan：批准后的权限模式
+	OptionID string    `json:"option_id,omitempty"` // select_option：动态多选项的 option_id
+	Feedback string    `json:"feedback,omitempty"`  // deny：拒绝的理由
+	Mode     string    `json:"mode,omitempty"`      // approve_plan：批准后的权限模式
 	// Answers 按题目的 AnswerKey 索引，没有编号时按题干索引。多选用 ", " 连起来。
 	Answers map[string]string `json:"answers,omitempty"`
 	// Notes 是问题 → 备注（answer、clarify）。
@@ -84,6 +89,140 @@ func (p *Prompt) Respond(r Reply) (Response, error) {
 	default:
 		return Response{}, fmt.Errorf("认不出的回应 %q", r.Kind)
 	}
+}
+
+// RespondBus 将用户回应编码为中性总线 bridgeproto.PermissionResponseBody（完整支持动态多选项 option_id 与 Codex 权限授予）。
+func (p *Prompt) RespondBus(r Reply) (bridgeproto.PermissionResponseBody, error) {
+	if p.Kind != KindPermission {
+		return bridgeproto.PermissionResponseBody{}, errors.New("这个请求不是工具确认，不能这样回应")
+	}
+	base := bridgeproto.PermissionResponseBody{RequestID: p.RequestID}
+	switch r.Kind {
+	case ReplySelectOption:
+		optID := strings.TrimSpace(r.OptionID)
+		if optID == "" {
+			return bridgeproto.PermissionResponseBody{}, errors.New("option_id is required for select_option")
+		}
+		base.Outcome = "selected"
+		base.OptionID = optID
+		base.Behavior = "allow"
+		for _, o := range p.Options {
+			if o.OptionID == optID {
+				switch o.Kind {
+				case bridgeproto.PermissionAllowAlways:
+					base.Scope = "always"
+				case bridgeproto.PermissionAllowOnce:
+					base.Scope = "once"
+				case bridgeproto.PermissionRejectOnce, bridgeproto.PermissionRejectAlways:
+					base.Behavior = "deny"
+				}
+				break
+			}
+		}
+		base.UpdatedInput = p.Input
+		return base, nil
+	case ReplyAllow:
+		base.Outcome = "selected"
+		base.Behavior = "allow"
+		base.Scope = "once"
+		if optID := strings.TrimSpace(r.OptionID); optID != "" {
+			base.OptionID = optID
+		} else {
+			base.OptionID = pickBusPermOption(p.Options, bridgeproto.PermissionAllowOnce, bridgeproto.PermissionAllowAlways)
+		}
+		base.UpdatedInput = p.Input
+		base.GrantedPermissions = p.RequestedPerms
+		return base, nil
+	case ReplyAllowAlways:
+		base.Outcome = "selected"
+		base.Behavior = "allow"
+		base.Scope = "session"
+		if optID := strings.TrimSpace(r.OptionID); optID != "" {
+			base.OptionID = optID
+		} else {
+			base.OptionID = pickBusPermOption(p.Options, bridgeproto.PermissionAllowAlways, bridgeproto.PermissionAllowOnce)
+		}
+		base.UpdatedInput = p.Input
+		base.GrantedPermissions = p.RequestedPerms
+		return base, nil
+	case ReplyApprovePlan:
+		if r.Mode == "" {
+			return bridgeproto.PermissionResponseBody{}, errors.New("批准计划要带 mode")
+		}
+		base.Outcome = "selected"
+		base.Behavior = "allow"
+		base.Scope = "session"
+		base.SetMode = r.Mode
+		if optID := strings.TrimSpace(r.OptionID); optID != "" {
+			base.OptionID = optID
+		} else {
+			base.OptionID = pickBusPermOption(p.Options, bridgeproto.PermissionAllowAlways, bridgeproto.PermissionAllowOnce)
+		}
+		base.UpdatedInput = p.Input
+		return base, nil
+	case ReplyAnswer:
+		input, err := p.answered(r.Answers, r.Notes)
+		if err != nil {
+			return bridgeproto.PermissionResponseBody{}, err
+		}
+		base.Outcome = "selected"
+		base.Behavior = "allow"
+		base.Scope = "once"
+		base.UpdatedInput = input
+		return base, nil
+	case ReplyDeny:
+		feedback := strings.TrimSpace(r.Feedback)
+		base.Behavior = "deny"
+		optID := strings.TrimSpace(r.OptionID)
+		if feedback == "" {
+			if optID != "" {
+				base.Outcome = "selected"
+				base.OptionID = optID
+			} else {
+				base.Outcome = "cancelled"
+			}
+			base.Interrupt = true
+			base.Message = "User rejected tool use"
+		} else {
+			if optID != "" {
+				base.Outcome = "selected"
+				base.OptionID = optID
+			} else if rejID := pickBusPermOption(p.Options, bridgeproto.PermissionRejectOnce, bridgeproto.PermissionRejectAlways); rejID != "" {
+				base.Outcome = "selected"
+				base.OptionID = rejID
+			} else {
+				base.Outcome = "cancelled"
+			}
+			base.Message = RejectWithFeedback + feedback
+		}
+		return base, nil
+	case ReplyClarify:
+		base.Behavior = "deny"
+		if optID := strings.TrimSpace(r.OptionID); optID != "" {
+			base.Outcome = "selected"
+			base.OptionID = optID
+		} else if rejID := pickBusPermOption(p.Options, bridgeproto.PermissionRejectOnce, bridgeproto.PermissionRejectAlways); rejID != "" {
+			base.Outcome = "selected"
+			base.OptionID = rejID
+		} else {
+			base.Outcome = "cancelled"
+		}
+		base.Message = RejectWithFeedback + clarifyText(p.Questions, r.Answers, r.Notes)
+		return base, nil
+	default:
+		return bridgeproto.PermissionResponseBody{}, fmt.Errorf("认不出的回应 %q", r.Kind)
+	}
+}
+
+func pickBusPermOption(opts []bridgeproto.PermissionOption, kinds ...bridgeproto.PermissionOptionKind) string {
+	for _, want := range kinds {
+		for _, o := range opts {
+			if o.Kind == want && o.OptionID != "" {
+				return o.OptionID
+			}
+		}
+	}
+	return ""
 }
 
 func allow(input json.RawMessage, classification string) Response {

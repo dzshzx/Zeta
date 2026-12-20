@@ -16,21 +16,22 @@ import (
 )
 
 const windowID = "019b1234-5678-7abc-def0-000000000099"
-const windowFirst = `{"type":"user","timestamp":"2026-12-01T08:00:00Z","message":{"content":"保留的正文"}}`
-const windowNext = `{"type":"user","timestamp":"2026-12-01T09:00:00Z","message":{"content":"新输入"}}`
+const windowFirst = `{"timestamp":"2026-12-01T08:00:00Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"保留的正文"}]}}`
+const windowNext = `{"timestamp":"2026-12-01T09:00:00Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"新输入"}]}}`
 
 func TestWindowValidCopies(t *testing.T) {
 	e := harness.NewEnvAt(t.TempDir(), "zeta")
-	good := e.Root + "/-old/" + windowID + ".jsonl"
+	good := filepath.Join(e.Home, ".codex", "sessions", "2026", "12", "01", "rollout-2026-12-01T08-00-00-"+windowID+".jsonl")
 	writeLinesForTest(t, good, windowFirst)
 	if err := os.Chtimes(good, time.Unix(0, 0), time.Unix(0, 0)); err != nil {
 		t.Fatal(err)
 	}
-	for i, body := range []string{"", "{", `{"type":"custom-title","customTitle":"只有标题"}`} {
-		writeLinesForTest(t, e.Root+"/-copy"+string(rune('a'+i))+"/"+windowID+".jsonl", body)
+	for i, body := range []string{"", "{", `{}`} {
+		day := "0" + string(rune('2'+i))
+		writeLinesForTest(t, filepath.Join(e.Home, ".codex", "sessions", "2026", "12", day, "rollout-2026-12-"+day+"T08-00-00-"+windowID+".jsonl"), body)
 	}
 	for _, suffix := range []string{" 备份", "\n" + windowID + " 999"} {
-		writeLinesForTest(t, e.Root+"/-old/"+windowID+suffix+".jsonl", windowNext)
+		writeLinesForTest(t, filepath.Join(e.Home, ".codex", "sessions", "2026", "12", "01", "rollout-2026-12-01T08-00-00-"+windowID+suffix+".jsonl"), windowNext)
 	}
 	check := func(rows []fsutil.Obj) {
 		t.Helper()
@@ -58,7 +59,7 @@ func TestLookupSessionsPreservesRequestOrder(t *testing.T) {
 	e := harness.NewEnvAt(t.TempDir(), "zeta")
 	second := strings.Replace(windowID, "099", "100", 1)
 	for _, id := range []string{windowID, second} {
-		writeLinesForTest(t, e.Root+"/-project/"+id+".jsonl", windowFirst)
+		writeLinesForTest(t, codexRolloutPath(e, id), windowFirst)
 	}
 	got := LookupSessions(e, []string{second, windowID, second})
 	if len(got) != 3 || got[0]["id"] != second || got[1]["id"] != windowID || got[2]["id"] != second {
@@ -146,7 +147,7 @@ func TestWindowReplaysFirstInputAfterRewrite(t *testing.T) {
 
 func TestWindowDoesNotPublishFailedWrite(t *testing.T) {
 	e := harness.NewEnvAt(t.TempDir(), "zeta")
-	path := e.Root + "/-p/" + windowID + ".jsonl"
+	path := codexRolloutPath(e, windowID)
 	writeLinesForTest(t, path, windowFirst)
 	w := SessionWatch{e: e}
 	base := w.snapshot()[0]
@@ -172,7 +173,7 @@ func TestWindowDoesNotPublishFailedWrite(t *testing.T) {
 func TestWindowCancelWhileWaitingForLock(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		e := harness.NewEnvAt(t.TempDir(), "zeta")
-		path := e.Root + "/-p/" + windowID + ".jsonl"
+		path := codexRolloutPath(e, windowID)
 		writeLinesForTest(t, path, windowFirst)
 		Snapshot(e)
 		before := fsutil.ReadText(e.Order)
@@ -206,8 +207,8 @@ func TestWindowCancelWhileWaitingForLock(t *testing.T) {
 
 func TestWindowSameTimeReplayDoesNotBump(t *testing.T) {
 	e := harness.NewEnvAt(t.TempDir(), "zeta")
-	path := e.Root + "/-p/" + windowID + ".jsonl"
-	writeLinesForTest(t, path, windowFirst, `{"type":"assistant","timestamp":"2026-12-01T08:00:00Z","message":{"stop_reason":"end_turn","content":[{"type":"text","text":"回答"}]}}`)
+	path := codexRolloutPath(e, windowID)
+	writeLinesForTest(t, path, windowFirst, `{"timestamp":"2026-12-01T08:00:00Z","type":"event_msg","payload":{"type":"task_complete","last_agent_message":"回答"}}`)
 	w := SessionWatch{e: e}
 	first := w.snapshot()[0]
 	if err := os.Chtimes(path, time.Unix(2, 0), time.Unix(2, 0)); err != nil {

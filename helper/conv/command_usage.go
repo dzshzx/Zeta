@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
-	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -66,7 +65,6 @@ type usageCache struct {
 	mu         sync.Mutex
 	writeMu    sync.Mutex
 	local      cachedFile[map[string][]usageRecord]
-	claude     cachedFile[map[string]claudeSkillUsageEntry]
 	codexCmd   cachedFile[[]string]
 	codexSkill cachedFile[[]string]
 }
@@ -82,7 +80,11 @@ func (s *CommandStore) rankAndStripCommands(harness string, rawList json.RawMess
 	if len(items) == 0 {
 		return raw(nonNilSlice(items))
 	}
-	h := harnessdef.For(harness).Name()
+	hDef, err := harnessdef.Lookup(harness)
+	if err != nil {
+		return rawList
+	}
+	h := hDef.Name()
 	lookup := s.buildUsageLookup(h)
 	type rankedItem struct {
 		rank  commandRank
@@ -133,8 +135,6 @@ func (s *CommandStore) buildUsageLookup(harness string) usageLookup {
 	switch harness {
 	case sessionproto.HarnessCodex:
 		s.loadCodexUsage(&l)
-	case sessionproto.HarnessClaude:
-		s.loadClaudeUsage(&l)
 	default:
 		s.loadLocalUsage(harness, &l)
 	}
@@ -150,29 +150,6 @@ func (s *CommandStore) homeDir() string {
 func (s *CommandStore) loadLocalUsage(harness string, l *usageLookup) {
 	buckets, _ := loadCachedFile(&s.usage.mu, &s.usage.local, s.usagePath, commandUsageMaxBytes, parseUsageBuckets)
 	mergeWindowRecords(l.byName, buckets[harness])
-}
-
-func (s *CommandStore) loadClaudeUsage(l *usageLookup) {
-	s.loadLocalUsage(sessionproto.HarnessClaude, l)
-	home := s.homeDir()
-	if home == "" {
-		return
-	}
-	native, _ := loadCachedFile(&s.usage.mu, &s.usage.claude, filepath.Join(home, ".claude.json"), claudeConfigMaxBytes, parseClaudeSkillUsage)
-	nowMs := s.nowTime().UnixMilli()
-	for name, entry := range native {
-		if entry.UsageCount <= 0 {
-			continue
-		}
-		ageDays := max(0.0, float64(nowMs-entry.LastUsedAt)/float64(24*time.Hour/time.Millisecond))
-		score := max(0.01, float64(entry.UsageCount)*math.Pow(0.5, ageDays/claudeDecayHalfLifeDays))
-		key := strings.ToLower(name)
-		cur := l.byName[key]
-		l.byName[key] = commandRank{
-			score:   max(cur.score, score),
-			recency: max(cur.recency, entry.LastUsedAt),
-		}
-	}
 }
 
 func (s *CommandStore) loadCodexUsage(l *usageLookup) {
@@ -285,21 +262,6 @@ func mergeCodexArray(dst map[string]commandRank, entries []string, baseMs int64,
 	}
 }
 
-type claudeSkillUsageEntry struct {
-	UsageCount int   `json:"usageCount"`
-	LastUsedAt int64 `json:"lastUsedAt"`
-}
-
-func parseClaudeSkillUsage(path string, maxBytes int64) map[string]claudeSkillUsageEntry {
-	var doc struct {
-		SkillUsage map[string]claudeSkillUsageEntry `json:"skillUsage"`
-	}
-	if !readBoundedJSON(path, maxBytes, &doc) {
-		return nil
-	}
-	return doc.SkillUsage
-}
-
 func parseCodexUsageArray(path string, maxBytes int64) []string {
 	var list []string
 	if !readBoundedJSON(path, maxBytes, &list) {
@@ -347,7 +309,11 @@ func (s *CommandStore) RecordFromMessage(harness, text string, rawList json.RawM
 	if s == nil || len(rawList) == 0 || strings.TrimSpace(text) == "" {
 		return false
 	}
-	h := harnessdef.For(harness).Name()
+	hDef, err := harnessdef.Lookup(harness)
+	if err != nil {
+		return false
+	}
+	h := hDef.Name()
 	matched := matchUsedCommands(h, text, rawList)
 	if len(matched) == 0 {
 		return false
@@ -471,7 +437,11 @@ func tryLockWithTimeout(f *os.File, timeout time.Duration) error {
 }
 
 func matchUsedCommands(harness, text string, rawList json.RawMessage) []rawCommandMeta {
-	allowDollar := harnessdef.For(harness).Caps().DollarSkillTrigger
+	hDef, err := harnessdef.Lookup(harness)
+	if err != nil {
+		return nil
+	}
+	allowDollar := hDef.Caps().DollarSkillTrigger
 	tokens := sessionproto.ScanCommandTokens(text, allowDollar)
 	if len(tokens) == 0 {
 		return nil

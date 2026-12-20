@@ -13,8 +13,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 新对话的启动项（Claude Code 和 Antigravity 都有）：顶栏右上角菜单的「启动项」点开弹框，填子代理（--agent）和附加目录（--add-dir）；
-// 终端沙箱（--sandbox）只有 Antigravity 有，Claude 对话不显示也不发 conv.set_sandbox（核心会答 errSandboxAgyOnly）。
+// 新对话的启动项（Antigravity 与 Codex 均有）：顶栏右上角菜单的「启动项」点开弹框，填子代理（--agent）和附加目录（--add-dir）；
+// 终端沙箱（--sandbox）按工具能力（Caps.Sandbox）展示，不支持的工具不显示也不发 conv.set_sandbox。
 // 只在还能换工具的新对话里显示：对话开始后核心答 errLaunchLocked。
 
 type launchState struct {
@@ -96,7 +96,7 @@ func (a *Page) launchDialog(p *chatPane) {
 			ui.Column().Style(style.Width(style.Fill)).Children(func() {
 				if h.Caps.Sandbox {
 					chatBranch(func() bool { return s.sandbox }, func() {
-						widget.Choice(locales.ClaudecfgSandbox(), "", widget.MarkSwitch, s.sandbox).Key("launch-sandbox").OnClick(viewstate.Action(func() { s.sandbox = !s.sandbox }))
+						widget.Choice(locales.HarnesscfgSandbox(), "", widget.MarkSwitch, s.sandbox).Key("launch-sandbox").OnClick(viewstate.Action(func() { s.sandbox = !s.sandbox }))
 					})
 				}
 				ui.Column().Style(style.Width(style.Fill), style.Padding(4, widget.DialogPadding, 8, widget.DialogPadding), style.Gap(12)).Children(func() {

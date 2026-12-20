@@ -11,10 +11,23 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
 	"github.com/dzshzx/Zeta/helper/internal/storage"
 )
+
+func busFrameJSON(t *testing.T, body bridgeproto.Body) string {
+	t.Helper()
+	b, err := bridgeproto.EncodeFrame(bridgeproto.Header{
+		Harness:   bridgeproto.HarnessAgy,
+		Direction: bridgeproto.DirOut,
+	}, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
 
 func TestTrackerListsEveryUnansweredPrompt(t *testing.T) {
 	cases := []struct {
@@ -23,36 +36,34 @@ func TestTrackerListsEveryUnansweredPrompt(t *testing.T) {
 		want  []string
 	}{
 		{"两个同时等", []string{
-			`{"type":"system","subtype":"init","session_id":"s"}`,
-			`{"type":"control_request","request_id":"main","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"m1"}}`,
-			`{"type":"control_request","request_id":"sub","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"s1","agent_id":"a1"}}`,
+			busFrameJSON(t, bridgeproto.SessionInitBody{SessionID: "s"}),
+			busFrameJSON(t, bridgeproto.PermissionRequestBody{RequestID: "main", ToolName: "run_command", ToolCallID: "m1"}),
+			busFrameJSON(t, bridgeproto.PermissionRequestBody{RequestID: "sub", ToolName: "run_command", ToolCallID: "s1", AgentID: "a1"}),
 		}, []string{"main", "sub"}},
 		{"答了一个", []string{
-			`{"type":"control_request","request_id":"main","request":{"subtype":"can_use_tool","tool_use_id":"m1"}}`,
-			`{"type":"control_request","request_id":"sub","request":{"subtype":"can_use_tool","tool_use_id":"s1","agent_id":"a1"}}`,
-			`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"m1","content":"ok"}]}}`,
+			busFrameJSON(t, bridgeproto.PermissionRequestBody{RequestID: "main", ToolName: "run_command", ToolCallID: "m1"}),
+			busFrameJSON(t, bridgeproto.PermissionRequestBody{RequestID: "sub", ToolName: "run_command", ToolCallID: "s1", AgentID: "a1"}),
+			busFrameJSON(t, bridgeproto.ToolResultBody{ToolCallID: "m1", Status: bridgeproto.ToolCompleted, Text: "ok"}),
 		}, []string{"sub"}},
 		{"撤回", []string{
-			`{"type":"control_request","request_id":"main","request":{"subtype":"can_use_tool","tool_use_id":"m1"}}`,
-			`{"type":"control_cancel_request","request_id":"main"}`,
+			busFrameJSON(t, bridgeproto.PermissionRequestBody{RequestID: "main", ToolName: "run_command", ToolCallID: "m1"}),
+			busFrameJSON(t, bridgeproto.PromptCancelBody{RequestID: "main"}),
 		}, nil},
 		{"一轮结束时子代理的还在等", []string{
-			`{"type":"control_request","request_id":"main","request":{"subtype":"can_use_tool","tool_use_id":"m1"}}`,
-			`{"type":"control_request","request_id":"sub","request":{"subtype":"can_use_tool","tool_use_id":"s1","agent_id":"a1"}}`,
-			`{"type":"result","subtype":"success"}`,
+			busFrameJSON(t, bridgeproto.PermissionRequestBody{RequestID: "main", ToolName: "run_command", ToolCallID: "m1"}),
+			busFrameJSON(t, bridgeproto.PermissionRequestBody{RequestID: "sub", ToolName: "run_command", ToolCallID: "s1", AgentID: "a1"}),
+			busFrameJSON(t, bridgeproto.TurnResultBody{Outcome: bridgeproto.OutcomeCompleted}),
 		}, []string{"sub"}},
 		{"elicitation 在那台服务器的调用出结果后去掉", []string{
-			`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"mcp__my_srv__ask"},{"type":"tool_use","id":"t2","name":"mcp__other__x"}]}}`,
-			`{"type":"control_request","request_id":"el","request":{"subtype":"elicitation","mcp_server_name":"my.srv","mode":"form"}}`,
-			`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t2","content":"ok"}]}}`,
+			busFrameJSON(t, bridgeproto.ToolCallBody{ToolCallID: "t1", Name: "mcp__my_srv__ask"}),
+			busFrameJSON(t, bridgeproto.ToolCallBody{ToolCallID: "t2", Name: "mcp__other__x"}),
+			busFrameJSON(t, bridgeproto.ElicitationRequestBody{RequestID: "el", ServerName: "my.srv", Mode: "form"}),
+			busFrameJSON(t, bridgeproto.ToolResultBody{ToolCallID: "t2", Status: bridgeproto.ToolCompleted, Text: "ok"}),
 		}, []string{"el"}},
 		{"elicitation 答过", []string{
-			`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"mcp__my_srv__ask"}]}}`,
-			`{"type":"control_request","request_id":"el","request":{"subtype":"elicitation","mcp_server_name":"my.srv","mode":"form"}}`,
-			`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}}`,
-		}, nil},
-		{"手机工具的 MCP 消息不算", []string{
-			`{"type":"control_request","request_id":"mcp","request":{"subtype":"mcp_message","server_name":"phone"}}`,
+			busFrameJSON(t, bridgeproto.ToolCallBody{ToolCallID: "t1", Name: "mcp__my_srv__ask"}),
+			busFrameJSON(t, bridgeproto.ElicitationRequestBody{RequestID: "el", ServerName: "my.srv", Mode: "form"}),
+			busFrameJSON(t, bridgeproto.ToolResultBody{ToolCallID: "t1", Status: bridgeproto.ToolCompleted, Text: "ok"}),
 		}, nil},
 	}
 	for _, c := range cases {
@@ -79,7 +90,7 @@ func TestStorageLeavesTheStartLockAlone(t *testing.T) {
 	writeFile(t, lock, "")
 	age(t, lock, 48*time.Hour)
 	ended := filepath.Join(e.Hosts, "k-old")
-	writeLines(t, filepath.Join(ended, "out.jsonl"), `{"type":"system","subtype":"init","session_id":"s"}`)
+	writeLines(t, filepath.Join(ended, "out.jsonl"), busFrameJSON(t, bridgeproto.SessionInitBody{SessionID: "s"}))
 	for _, p := range []string{ended, filepath.Join(ended, "out.jsonl")} {
 		age(t, p, 48*time.Hour)
 	}
@@ -110,12 +121,11 @@ func TestHostItemMapsSnapshotFields(t *testing.T) {
 		t.Fatalf("hostItem 映射异常：%+v", item)
 	}
 
-	path := filepath.Join(e.Root, "-w", sessionA+".jsonl")
-	writeLines(t, path, `{"type":"user","cwd":"/w","message":{"content":"整理文档"}}`)
+	path := writeSession(t, e, sessionA, "整理文档")
 	if summary, ok, err := harness.Summarize(path); err != nil || !ok || summary.Preview != "整理文档" {
 		t.Fatalf("首句预览 %q，ok=%v，err=%v", summary.Preview, ok, err)
 	}
-	snap.Meta = host.Meta{Harness: "claude", Session: sessionA}
+	snap.Meta = host.Meta{Harness: "codex", Session: sessionA}
 	if got := e.HostItem(snap); got.File != path || got.Title != "" {
 		t.Fatalf("无标题的会话不应以首句命名：file=%q title=%q", got.File, got.Title)
 	}
@@ -123,17 +133,24 @@ func TestHostItemMapsSnapshotFields(t *testing.T) {
 
 func TestSettingCacheRereadsWhenSettingsChange(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
-	c := &harness.SettingCache[string]{Path: path, Parse: harness.ClaudeDefaultMode}
+	parseMode := func(data []byte) string {
+		var s struct {
+			AgentMode string `json:"agentMode"`
+		}
+		_ = json.Unmarshal(data, &s)
+		return s.AgentMode
+	}
+	c := &harness.SettingCache[string]{Path: path, Parse: parseMode}
 	if got := c.Get(); got != "" {
 		t.Fatalf("没有设置文件：%q", got)
 	}
-	writeFile(t, path, `{"permissions":{"defaultMode":"plan"}}`)
+	writeFile(t, path, `{"agentMode":"plan"}`)
 	if got := c.Get(); got != "plan" {
 		t.Fatalf("读到：%q", got)
 	}
-	writeFile(t, path, `{"permissions":{"defaultMode":"acceptEdits"}}`)
+	writeFile(t, path, `{"agentMode":"accept-edits"}`)
 	age(t, path, time.Minute)
-	if got := c.Get(); got != "acceptEdits" {
+	if got := c.Get(); got != "accept-edits" {
 		t.Fatalf("改了以后：%q", got)
 	}
 	if err := os.Remove(path); err != nil {
@@ -172,22 +189,24 @@ func TestHostsLeavesADirBeingStarted(t *testing.T) {
 func TestTrackerReplaysTheFirstTaskStarted(t *testing.T) {
 	tr := host.NewTracker("")
 	for _, line := range []string{
-		`{"type":"system","subtype":"init","session_id":"s"}`,
-		`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_agent","name":"Agent","input":{"prompt":"build it"}}]}}`,
-		`{"type":"system","subtype":"task_started","task_id":"a1","tool_use_id":"toolu_agent","task_type":"local_agent"}`,
-		`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_send","name":"SendMessage","input":{"to":"a1","message":"go on"}}]}}`,
-		`{"type":"system","subtype":"task_started","task_id":"a1","tool_use_id":"toolu_send","task_type":"local_agent"}`,
-		`{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"a1","task_type":"local_agent"}]}`,
+		busFrameJSON(t, bridgeproto.SessionInitBody{SessionID: "s"}),
+		busFrameJSON(t, bridgeproto.ToolCallBody{ToolCallID: "toolu_agent", Name: "invoke_subagent", RawInput: json.RawMessage(`{"Prompt":"build it"}`)}),
+		busFrameJSON(t, bridgeproto.TaskStartedBody{TaskID: "a1", ToolUseID: "toolu_agent", TaskType: bridgeproto.TaskTypeLocalAgent}),
+		busFrameJSON(t, bridgeproto.ToolCallBody{ToolCallID: "toolu_send", Name: "send_message", RawInput: json.RawMessage(`{"Recipient":"a1","Message":"go on"}`)}),
+		busFrameJSON(t, bridgeproto.TaskStartedBody{TaskID: "a1", ToolUseID: "toolu_send", TaskType: bridgeproto.TaskTypeLocalAgent}),
+		busFrameJSON(t, bridgeproto.BackgroundTasksChangedBody{Tasks: []bridgeproto.BackgroundTaskSummary{{TaskID: "a1", TaskType: bridgeproto.TaskTypeLocalAgent}}}),
 	} {
 		tr.Observe([]byte(line))
 	}
 	snap := tr.Snapshot("k1", host.Meta{}, 0)
-	var uses []any
+	var uses []string
 	for _, raw := range snap.TaskEvents {
-		var o map[string]any
-		_ = json.Unmarshal(raw, &o)
-		if o["subtype"] == "task_started" {
-			uses = append(uses, o["tool_use_id"])
+		_, body, err := bridgeproto.DecodeLenient(raw)
+		if err != nil {
+			t.Fatalf("DecodeLenient: %v", err)
+		}
+		if ts, ok := body.(bridgeproto.TaskStartedBody); ok {
+			uses = append(uses, ts.ToolUseID)
 		}
 	}
 	if len(uses) != 1 || uses[0] != "toolu_agent" {

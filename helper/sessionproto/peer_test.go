@@ -26,20 +26,10 @@ func TestPeerEnvelopeRoundTrip(t *testing.T) {
 	}
 }
 
-func TestParseClaudePeerEnvelope(t *testing.T) {
-	wire := `<cross-session-message from="uds:/run/user/1000/cc-socks/42.sock" from-session="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" from-name="peer-a" from-mode="prompting">` + "\n已修完\n</cross-session-message>"
-	got, body, ok := ParsePeerEnvelope(wire)
-	if !ok {
-		t.Fatalf("应解析出 Claude 对等信封")
-	}
-	if got.Name != "peer-a" || got.Session != "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" || got.Harness != HarnessClaude || got.IsZeta {
-		t.Fatalf("元数据不符：got=%+v", got)
-	}
-	if body != "已修完" {
-		t.Fatalf("正文不符：got=%q", body)
-	}
-	if from := ParseClaudePeerFrom(wire); from != "uds:/run/user/1000/cc-socks/42.sock" {
-		t.Fatalf("from 不符：got=%q", from)
+func TestParsePeerEnvelopeIgnoresLegacyCrossSessionTag(t *testing.T) {
+	wire := `<cross-session-message from="uds:/run/user/1000/legacy-socks/42.sock" from-session="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" from-name="peer-a">` + "\n已修完\n</cross-session-message>"
+	if _, _, ok := ParsePeerEnvelope(wire); ok {
+		t.Fatalf("ParsePeerEnvelope 不应识别已移除的 <cross-session-message>")
 	}
 	if _, _, ok := ParseZetaPeerEnvelope(wire); ok {
 		t.Fatalf("ParseZetaPeerEnvelope 不应识别 <cross-session-message>")

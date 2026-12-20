@@ -6,9 +6,11 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/internal/testfs"
 	"github.com/dzshzx/Zeta/helper/transcript"
 	"github.com/dzshzx/Zeta/helper/usage"
@@ -51,31 +53,16 @@ func TestCallMcpToolRealtimeAndPhoneArguments(t *testing.T) {
 		RawInput:   json.RawMessage(`{"ServerName":"phone","ToolName":"open_app","Arguments":"{\"uri\":\"https://example.com\"}"}`),
 	})
 
-	lines := decodeLines(t, &out)
 	r := transcript.New("")
-	for _, ev := range lines {
-		switch ev["type"] {
-		case "stream_event":
-			rawEv, err := json.Marshal(ev["event"])
-			if err != nil {
-				t.Fatal(err)
-			}
-			var se transcript.StreamEvent
-			if err := json.Unmarshal(rawEv, &se); err != nil {
-				t.Fatal(err)
-			}
-			r.ApplyStream(se, 1000)
-		case "assistant":
-			rawMsg, err := json.Marshal(ev["message"])
-			if err != nil {
-				t.Fatal(err)
-			}
-			var msg transcript.Message
-			if err := json.Unmarshal(rawMsg, &msg); err != nil {
-				t.Fatal(err)
-			}
-			r.ApplyAssistant(msg, false)
+	for _, rawLine := range strings.Split(strings.TrimSpace(out.String()), "\n") {
+		if strings.TrimSpace(rawLine) == "" {
+			continue
 		}
+		f, body, err := bridgeproto.Decode([]byte(rawLine))
+		if err != nil {
+			t.Fatalf("Decode: %v", err)
+		}
+		r.ApplyBusFrame(f, body, 1000)
 	}
 	if len(r.Items) != 1 || len(r.Items[0].Steps) != 2 {
 		t.Fatalf("items = %#v, want 1 work group with 2 steps", r.Items)
@@ -139,25 +126,26 @@ func TestCallMcpToolPermissionDenyRuleAndOrigWirePreserved(t *testing.T) {
 	}`))
 	outLines := decodeLines(t, &out)
 	if len(outLines) != 1 {
-		t.Fatalf("expected 1 permission control_request, got %d", len(outLines))
+		t.Fatalf("expected 1 permission_request, got %d", len(outLines))
 	}
 	reqID := outLines[0]["request_id"].(string)
-	req := outLines[0]["request"].(map[string]any)
-	if req["tool_name"] != "mcp__phone__shell" {
-		t.Fatalf("prompt tool_name = %v, want mcp__phone__shell", req["tool_name"])
+	payload := outLines[0]["payload"].(map[string]any)
+	if payload["tool_name"] != "mcp__phone__shell" {
+		t.Fatalf("prompt tool_name = %v, want mcp__phone__shell", payload["tool_name"])
 	}
-	inMap := req["input"].(map[string]any)
+	inMap := payload["input"].(map[string]any)
 	argsMap, ok := inMap["Arguments"].(map[string]any)
 	if !ok || argsMap["command"] != "id" {
 		t.Fatalf("prompt input Arguments = %#v, want object with command=id", inMap["Arguments"])
 	}
 
 	roundTrippedInput, _ := json.Marshal(inMap)
-	respJSON, _ := json.Marshal(map[string]any{
-		"behavior":     "allow",
-		"updatedInput": json.RawMessage(roundTrippedInput),
+	b.handlePermissionResponse(bridgeproto.PermissionResponseBody{
+		RequestID:    reqID,
+		Outcome:      "selected",
+		Behavior:     "allow",
+		UpdatedInput: json.RawMessage(roundTrippedInput),
 	})
-	b.handlePromptResponse(reqID, respJSON)
 	acpLines = decodeLines(t, &acpOut)
 	if len(acpLines) != 1 {
 		t.Fatalf("expected 1 ACP allow reply, got %d", len(acpLines))
@@ -197,15 +185,20 @@ func TestSubagentAndDirectMCPWorkspacePluginResolution(t *testing.T) {
 		RawInput:   json.RawMessage(`{"ServerName":"github","ToolName":"create_issue"}`),
 	})
 
-	lines := decodeLines(t, &out)
 	var names []string
-	for _, ev := range lines {
-		msg, _ := ev["message"].(map[string]any)
-		for _, blk := range msg["content"].([]any) {
-			m := blk.(map[string]any)
-			if m["type"] == "tool_use" {
-				names = append(names, m["name"].(string))
+	for _, rawLine := range strings.Split(strings.TrimSpace(out.String()), "\n") {
+		if strings.TrimSpace(rawLine) == "" {
+			continue
+		}
+		f, body, err := bridgeproto.Decode([]byte(rawLine))
+		if err != nil {
+			t.Fatalf("Decode: %v", err)
+		}
+		if tc, ok := body.(bridgeproto.ToolCallBody); ok {
+			if f.ParentAgentID != "aaaaaaaa-1111-2222-3333-444444444444" {
+				t.Fatalf("ParentAgentID = %q", f.ParentAgentID)
 			}
+			names = append(names, tc.Name)
 		}
 	}
 	if len(names) != 2 || names[0] != "mcp__phone_ws_helper__find_device" || names[1] != "mcp__github__create_issue" {
@@ -276,37 +269,21 @@ func snapshotItemsForParity(items []*transcript.Item) []parityItemView {
 	return out
 }
 
-func reduceLiveOutputs(t *testing.T, lines []map[string]any, userText string) ([]*transcript.Item, usage.Usage) {
+func reduceLiveOutputs(t *testing.T, raw string, userText string) ([]*transcript.Item, usage.Usage) {
 	t.Helper()
 	r := transcript.New("")
 	r.AddUser(userText, nil, nil, "u-1")
 	tr := usage.New()
-	for _, ev := range lines {
-		rawLine, _ := json.Marshal(ev)
-		tr.Observe(rawLine)
-		switch ev["type"] {
-		case "stream_event":
-			rawEv, _ := json.Marshal(ev["event"])
-			var se transcript.StreamEvent
-			if err := json.Unmarshal(rawEv, &se); err != nil {
-				t.Fatal(err)
-			}
-			r.ApplyStream(se, 1000)
-		case "assistant":
-			rawMsg, _ := json.Marshal(ev["message"])
-			var msg transcript.Message
-			if err := json.Unmarshal(rawMsg, &msg); err != nil {
-				t.Fatal(err)
-			}
-			r.ApplyAssistant(msg, false)
-		case "user":
-			rawMsg, _ := json.Marshal(ev["message"])
-			var msg transcript.Message
-			if err := json.Unmarshal(rawMsg, &msg); err != nil {
-				t.Fatal(err)
-			}
-			r.ApplyUser(msg, false, transcript.UserOptions{})
+	for _, line := range strings.Split(strings.TrimSpace(raw), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
 		}
+		tr.Observe([]byte(line))
+		f, body, err := bridgeproto.Decode([]byte(line))
+		if err != nil {
+			t.Fatalf("Decode(%s): %v", line, err)
+		}
+		r.ApplyBusFrame(f, body, 1000)
 	}
 	r.FinishTurn(false)
 	return r.Items, tr.Snapshot(nil)
@@ -390,7 +367,7 @@ func TestRealtimeAndHistoryParityItemsToolsAndUsage(t *testing.T) {
 		},
 	}, 42)
 
-	liveItems, liveUsage := reduceLiveOutputs(t, decodeLines(t, &out), userText)
+	liveItems, liveUsage := reduceLiveOutputs(t, out.String(), userText)
 
 	tlPath := agystore.TranscriptPath(agystore.Dir(home), "33333333-3333-3333-3333-333333333333")
 	if err := os.MkdirAll(filepath.Dir(tlPath), 0o755); err != nil {
@@ -443,12 +420,12 @@ func TestRealtimeAndHistoryParityItemsToolsAndUsage(t *testing.T) {
 		t.Fatalf("实时上下文占用 = %v, want 12000", liveUsage.ContextTokens)
 	}
 
-	inLive, outLive, readLive, writeLive := (&bridge{}).accumulateUsageLocked(acpPromptResult{
+	inLive, outLive, thoughtLive, readLive, writeLive := (&bridge{}).accumulateUsageLocked(acpPromptResult{
 		Usage: &acpUsage{InputTokens: 500, OutputTokens: 0, CachedReadTokens: 100, ThoughtTokens: 80},
 	})
 	inHist, outHist, readHist, writeHist := agystore.NormalizeUsage(500, 0, 100, 0, 80)
-	if inLive != inHist || outLive != outHist || readLive != readHist || writeLive != writeHist || outLive != 80 {
-		t.Fatalf("thought 回退不一致: live=(%d,%d,%d,%d) hist=(%d,%d,%d,%d)", inLive, outLive, readLive, writeLive, inHist, outHist, readHist, writeHist)
+	if inLive != inHist || outLive != outHist || thoughtLive != 80 || readLive != readHist || writeLive != writeHist || outLive != 80 {
+		t.Fatalf("thought 回退不一致: live=(%d,%d,%d,%d,%d) hist=(%d,%d,%d,%d)", inLive, outLive, thoughtLive, readLive, writeLive, inHist, outHist, readHist, writeHist)
 	}
 }
 
@@ -508,10 +485,12 @@ func TestMCPInputNormalizationAndToolInferenceEdges(t *testing.T) {
 		"options": [{"optionId": "allow-once", "kind": "allow_once"}]
 	}`))
 	reqID := decodeLines(t, &out)[0]["request_id"].(string)
-	b.handlePromptResponse(reqID, json.RawMessage(`{
-		"behavior": "allow",
-		"updatedInput": {"ServerName":"phone","ToolName":"shell","Arguments":{"command":"whoami"}}
-	}`))
+	b.handlePermissionResponse(bridgeproto.PermissionResponseBody{
+		RequestID:    reqID,
+		Outcome:      "selected",
+		Behavior:     "allow",
+		UpdatedInput: json.RawMessage(`{"ServerName":"phone","ToolName":"shell","Arguments":{"command":"whoami"}}`),
+	})
 	acpLines := decodeLines(t, &acpOut)
 	updated := acpLines[0]["result"].(map[string]any)["_meta"].(map[string]any)["updatedInput"].(map[string]any)
 	argsObj, ok := updated["Arguments"].(map[string]any)

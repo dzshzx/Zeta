@@ -1,21 +1,16 @@
-// Package prompt 处理 Claude Code 等用户回应的请求，和终端版（TUI）里弹出的那些对话框一一对应。它们经
-// --permission-prompt-tool stdio 变成 control_request 发过来：
-//   - can_use_tool：批准一次工具调用（权限确认）、计划审批（ExitPlanMode）、回答问题（AskUserQuestion）。
-//   - elicitation：MCP 服务器要用户填一张表（表单）或去网页上做一件事（网址）。
-//
-// Parse 把请求读成 Prompt，它的 JSON 就是核心推给客户端的格式（conv.state 的 prompts，见 docs/core.md）。
-// 客户端的回应由 Prompt.Respond（can_use_tool）和 Prompt.Elicit（elicitation）拼成和 TUI 一样的应答。
-//
-// 用例在 prompt_test.go；真的 Claude Code 怎么理解这些应答由 helper/tests/contract/interaction/interaction_test.go 核对。
+// Package prompt 处理桥接发来的交互确认请求（权限审批、动态多选项审批、提问、结构化 JSON-Schema 征询
+// 以及 Zeta 跨对话权限对等扣留），并构造回传给中性总线（helper/bridgeproto）的应答。
 package prompt
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"maps"
 	"slices"
 	"strings"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
@@ -72,19 +67,25 @@ type Prompt struct {
 	NoClarify bool `json:"no_clarify,omitempty"`
 	// 异步问题允许继续输入，跳过时不打断当前轮次。
 	AsyncQuestion bool `json:"async_question,omitempty"`
+	// Options 是 ACP session/request_permission 下发的动态多选项清单（原样保留 option_id/name/kind/description）。
+	Options []bridgeproto.PermissionOption `json:"options,omitempty"`
+	// Locations 是工具调用涉及的完整文件位置列表。
+	Locations []bridgeproto.ToolLocation `json:"locations,omitempty"`
+	// RequestedPerms 是 Codex 权限升级请求载荷。
+	RequestedPerms json.RawMessage `json:"requested_perms,omitempty"`
 	// Look 是要批准的这次工具调用的样子（图标类别、标题、手机工具），同工具步骤的（helper/transcript 的 Look）：
 	// 标题是源语言，另带种类码（TitleIn）。展开后的详情不在这里，客户端要看时另取（docs/core.md）。
 	transcript.Look
 
 	// 下面是 elicitation 的。
 
-	Server  string `json:"server,omitempty"`
-	Message string `json:"message,omitempty"`
-	// URL 不为空时是网址模式（去网页上做），否则是表单，Fields 是要填的各项。
-	URL    string  `json:"url,omitempty"`
-	Fields []Field `json:"fields,omitempty"`
+	Server          string          `json:"server,omitempty"`
+	Message         string          `json:"message,omitempty"`
+	URL             string          `json:"url,omitempty"`
+	Fields          []Field         `json:"fields,omitempty"`
+	RequestedSchema json.RawMessage `json:"requested_schema,omitempty"`
 
-	// 下面是 peer_hold 的（跨对话入站消息待放行：Claude 原生 peer_message_hold 与 Zeta 核心权限对等扣留共用）。
+	// 下面是 peer_hold 的（Zeta 核心跨对话权限对等扣留）。
 	PeerFrom       string `json:"peer_from,omitempty"`
 	PeerSession    string `json:"peer_session,omitempty"`
 	PeerHarness    string `json:"peer_harness,omitempty"`
@@ -153,6 +154,20 @@ func (p *Prompt) Clone() *Prompt {
 			cp.SuggestionMsgs[i] = mc
 		}
 	}
+	cp.Options = slices.Clone(p.Options)
+	if p.Locations != nil {
+		cp.Locations = make([]bridgeproto.ToolLocation, len(p.Locations))
+		for i, loc := range p.Locations {
+			lc := loc
+			if loc.Line != nil {
+				v := *loc.Line
+				lc.Line = &v
+			}
+			cp.Locations[i] = lc
+		}
+	}
+	cp.RequestedPerms = bytes.Clone(p.RequestedPerms)
+	cp.RequestedSchema = bytes.Clone(p.RequestedSchema)
 	cp.Look.TitleArgs = maps.Clone(p.Look.TitleArgs)
 	cp.Look.PhoneArgs = maps.Clone(p.Look.PhoneArgs)
 	if p.Look.ExitCode != nil {
@@ -248,8 +263,11 @@ type Choice struct {
 	Label string `json:"label"`
 }
 
-// Parse 读一行 control_request。不是要用户回应的（比如手机工具的 mcp_message）、读不出来的返回 nil。
+// Parse 读一行中性总线帧（bus_protocol: 2）或历史控制请求帧，不是要用户回应的返回 nil。
 func Parse(line []byte) *Prompt {
+	if f, body, err := bridgeproto.DecodeLenient(line); err == nil {
+		return ParseBusFrame(f, body)
+	}
 	var event controlRequest
 	if !decode(line, &event) || event.Type != "control_request" || event.RequestID == nil || event.Request == nil {
 		return nil
@@ -264,6 +282,74 @@ func Parse(line []byte) *Prompt {
 		return nil
 	}
 	p.RequestID = *event.RequestID
+	notice := p.notice()
+	p.Notice, p.NoticeCode, p.NoticeArgs = notice.String(), notice.Key, notice.Args
+	return p
+}
+
+// ParseBusFrame 将 bridgeproto v2 的权限或征询帧无损转为 Prompt（完整保留动态多选项与结构化 JSON-Schema）。
+func ParseBusFrame(f bridgeproto.Frame, body bridgeproto.Body) *Prompt {
+	var p *Prompt
+	switch b := body.(type) {
+	case bridgeproto.PermissionRequestBody:
+		p = &Prompt{
+			Kind:           KindPermission,
+			RequestID:      cmp.Or(b.RequestID, f.RequestID),
+			ToolName:       b.ToolName,
+			Input:          json.RawMessage("{}"),
+			Reason:         b.DecisionReason,
+			AgentID:        cmp.Or(b.AgentID, f.PromptAgentID),
+			AgentLabel:     strings.TrimSpace(b.AgentLabel),
+			ToolUseID:      cmp.Or(b.ToolCallID, f.ToolCallID),
+			IsPlan:         isExitPlanTool(b.ToolName),
+			NoClarify:      b.NoClarify,
+			AsksInput:      isAskQuestionTool(b.ToolName),
+			Options:        slices.Clone(b.Options),
+			Locations:      slices.Clone(b.Locations),
+			RequestedPerms: bytes.Clone(b.RequestedPerms),
+		}
+		if isObject(b.Input) {
+			p.Input = bytes.Clone(b.Input)
+		}
+		p.Look = transcript.PresentLook(p.ToolName, p.Input, "")
+		p.Look.Act, p.Look.Hint = "", ""
+		if p.AsksInput {
+			p.Questions = parseQuestions(p.Input)
+			if len(b.Meta) > 0 && len(p.Questions) > 0 {
+				var meta struct {
+					AsyncQuestion bool `json:"async_question"`
+				}
+				if json.Unmarshal(b.Meta, &meta) == nil && meta.AsyncQuestion {
+					p.AsyncQuestion = true
+				}
+			}
+		}
+	case bridgeproto.ElicitationRequestBody:
+		p = &Prompt{
+			Kind:            KindElicitation,
+			RequestID:       cmp.Or(b.RequestID, f.RequestID),
+			Server:          cmp.Or(b.ServerName, f.MCPServer),
+			Message:         b.Message,
+			AgentID:         cmp.Or(b.AgentID, f.PromptAgentID),
+			AgentLabel:      strings.TrimSpace(b.AgentLabel),
+			RequestedSchema: bytes.Clone(b.RequestedSchema),
+			AsksInput:       true,
+		}
+		if b.Mode == "url" {
+			p.URL = b.URL
+		}
+		if len(b.RequestedSchema) > 0 {
+			var sch schema
+			if decode(b.RequestedSchema, &sch) {
+				p.Fields = sch.fields(nil)
+			}
+		}
+	default:
+		return nil
+	}
+	if p.RequestID == "" {
+		return nil
+	}
 	notice := p.notice()
 	p.Notice, p.NoticeCode, p.NoticeArgs = notice.String(), notice.Key, notice.Args
 	return p
@@ -402,8 +488,6 @@ func normalizePeerCause(raw string) string {
 	switch strings.TrimSpace(raw) {
 	case "permission-mismatch", "permissionMismatch":
 		return "permissionMismatch"
-	case "no-mode-asserted", "noModeAsserted":
-		return "noModeAsserted"
 	case "loop-guard", "loopGuard":
 		return "loopGuard"
 	default:

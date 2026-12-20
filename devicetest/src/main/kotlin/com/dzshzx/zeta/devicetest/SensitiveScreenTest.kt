@@ -1,7 +1,7 @@
 package com.dzshzx.zeta.devicetest
 
 import com.dzshzx.zeta.devicetest.kit.Device
-import com.dzshzx.zeta.devicetest.kit.FakeClaude
+import com.dzshzx.zeta.devicetest.kit.FakeAgy
 import com.dzshzx.zeta.devicetest.kit.Step
 import com.dzshzx.zeta.devicetest.kit.ToolResult
 import com.dzshzx.zeta.devicetest.kit.ToolResults
@@ -15,7 +15,7 @@ import org.junit.Test
 
 /**
  * 敏感画面不截图：不许截屏的窗口（FLAG_SECURE）和焦点在密码框里时，系统真的让手机工具认得出来，screen 要截图时只回一句原因；
- * 往密码框里输入以后结果里标明是密码框，也不把填的字读回来。 拿探针应用的 SecretActivity 在后台屏幕上试，假 Claude 经 Zeta 真调手机工具。 几种情形怎么判断、怎么说由
+ * 往密码框里输入以后结果里标明是密码框，也不把填的字读回来。 拿探针应用的 SecretActivity 在后台屏幕上试，假 AGY 经 Zeta 真调手机工具。 几种情形怎么判断、怎么说由
  * PhoneToolsOrchestrationTest 覆盖，记录里抹掉填的字由 helper/transcript/secret_test.go 覆盖。
  */
 class SensitiveScreenTest {
@@ -27,9 +27,9 @@ class SensitiveScreenTest {
         Device.writeFile(PROBE_APK, apk)
         try {
             Device.sh("pm install -r $PROBE_APK")
-            FakeClaude.play(
+            FakeAgy.play(
                 turn(
-                    "假 Claude · 敏感画面",
+                    "假 AGY · 敏感画面",
                     Step.phone("open_app", "app" to PROBE, "uri" to "zeta-probe://secure"),
                     Step.phone("wait", "match" to "probe secure page", "timeout_ms" to 15_000),
                     Step.phone("screen", "screenshot" to true),

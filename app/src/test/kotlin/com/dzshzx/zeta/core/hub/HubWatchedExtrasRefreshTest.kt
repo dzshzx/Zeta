@@ -555,7 +555,7 @@ class HubWatchedExtrasRefreshTest {
             file = null,
             cwd = "/workspace",
             title = title,
-            harness = Harnesses.CLAUDE,
+            harness = Harnesses.AGY,
         )
     }
 
@@ -617,7 +617,7 @@ class HubWatchedExtrasRefreshTest {
         put("connected", true)
         put("session", "sid-$convId")
         put("cwd", "/workspace")
-        put("harness", Harnesses.CLAUDE)
+        put("harness", Harnesses.AGY)
     }
 
     private fun taskOutputCalls(): Int = transport.calls("taskoutput").size

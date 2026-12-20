@@ -15,6 +15,9 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/atomicfile"
+	"github.com/dzshzx/Zeta/helper/filelock"
 )
 
 const (
@@ -56,10 +59,16 @@ func Open(path string) (*Store, error) {
 		return s, err
 	}
 	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(data, &raw); err != nil {
+	if err := json.Unmarshal(data, &raw); err != nil || raw == nil {
+		if err == nil {
+			err = errors.New("顶层不是 JSON 对象")
+		}
 		err = fmt.Errorf("设置文件 %s 坏了：%w", path, err)
 		kept := path + ".bad-" + time.Now().Format("20060102-150405")
-		if moveErr := os.Rename(path, kept); moveErr != nil {
+		moveErr := filelock.WithFileLock(storeLockPath(path), func() error {
+			return os.Rename(path, kept)
+		})
+		if moveErr != nil {
 			s.unreadable = err
 			joined := errors.Join(err, moveErr)
 			s.loadErr = joined
@@ -68,6 +77,11 @@ func Open(path string) (*Store, error) {
 		wrapped := fmt.Errorf("%w（原文件留在 %s）", err, kept)
 		s.loadErr = wrapped
 		return s, wrapped
+	}
+	if _, err := parseSchemaVersion(raw); err != nil {
+		s.unreadable = err
+		s.loadErr = err
+		return s, err
 	}
 	for key, value := range raw {
 		var e entry
@@ -255,7 +269,10 @@ func (s *Store) save() error {
 		s.dirty = true
 		return err
 	}
-	if err := writeAtomic(s.path, data, 0o644); err != nil {
+	err = filelock.WithFileLock(storeLockPath(s.path), func() error {
+		return atomicfile.WriteDurable(s.path, data, 0o644)
+	})
+	if err != nil {
 		s.dirty = true
 		return err
 	}
@@ -263,22 +280,8 @@ func (s *Store) save() error {
 	return nil
 }
 
-// writeAtomic 把 data 写成文件 path：先写同目录下的临时文件（path 加 .tmp）并同步写盘，再换名，path 下要么是旧的一份要么是完整的新一份。
-// 换名前先同步写盘：只换名不同步时，断电后新名字下可能是一份空文件，旧的那份也没了。
-func writeAtomic(path string, data []byte, perm fs.FileMode) error {
-	temp := path + ".tmp"
-	f, err := os.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm)
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(data)
-	if err == nil {
-		err = f.Sync()
-	}
-	if err = errors.Join(err, f.Close()); err != nil {
-		return err
-	}
-	return os.Rename(temp, path)
+func storeLockPath(path string) string {
+	return filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".lock")
 }
 
 func marshal(v any) ([]byte, error) {

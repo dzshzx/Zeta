@@ -116,44 +116,23 @@ func TestComposingSurvivesTurnEnd(t *testing.T) {
 	}
 }
 
-func TestContextNotesAutoCompact(t *testing.T) {
+func TestContextNotes(t *testing.T) {
 	tokens := int64(50000)
-	compactAt := int64(180000)
-	compactFrac := float32(0.9)
-	off := false
 	u := usage.Usage{
 		ContextTokens: &tokens,
-		AutoCompact:   &off,
-		CompactAt:     &compactAt,
 	}
-	withCap := contextNotes(u, true)
-	if !slices.Equal(withCap, []string{locales.ComposerContextOff()}) {
-		t.Fatalf("支持自动压缩且关闭时 = %q, want [%q]", withCap, locales.ComposerContextOff())
+	if got := contextNotes(u); len(got) != 0 {
+		t.Fatalf("常态实测时应为空：%q", got)
 	}
-	withoutCap := contextNotes(u, false)
-	if len(withoutCap) != 0 {
-		t.Fatalf("不支持自动压缩且常态实测时应为空：%q", withoutCap)
-	}
-	on := true
-	u.AutoCompact = &on
-	u.CompactFraction = &compactFrac
 	u.Compactions = 2
 	u.Model = "claude-opus-5-5"
 	u.AppliedEffort = "high"
-	withoutCapOn := contextNotes(u, false)
-	if !slices.Equal(withoutCapOn, []string{"Opus 5.5 · 思考 高", "已压缩 2 次"}) {
-		t.Fatalf("不支持自动压缩时不应显示自动压缩点：%q", withoutCapOn)
+	if got := contextNotes(u); !slices.Equal(got, []string{"Opus 5.5 · 思考 高", "已压缩 2 次"}) {
+		t.Fatalf("模型、思考强度与压缩次数合并行不对：%q", got)
 	}
-	withCapOn := contextNotes(u, true)
-	if !slices.Equal(withCapOn, []string{"Opus 5.5 · 思考 高", "自动压缩 180K（90%） · 已压缩 2 次"}) {
-		t.Fatalf("支持自动压缩时合并行不对：%q", withCapOn)
-	}
-	u.CompactFraction = nil
-	u.Compactions = 0
-	u.Model = ""
-	u.AppliedEffort = ""
-	if got := contextNotes(u, true); !slices.Equal(got, []string{"自动压缩 180K"}) {
-		t.Fatalf("无比例自动压缩点 = %q", got)
+	u.Level = usage.LevelCritical
+	if got := contextNotes(u); len(got) != 3 || got[0] != locales.ComposerContextFull() {
+		t.Fatalf("临界告警时应包含上限提示：%q", got)
 	}
 }
 

@@ -19,6 +19,7 @@ import (
 
 	codexacct "github.com/dzshzx/Zeta/helper/accounts/codex"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/codexitem"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -35,7 +36,7 @@ type RunOptions struct {
 
 type queuedPrompt struct {
 	bridgekit.PromptMeta
-	blocks      []bridgekit.InboundBlock
+	blocks      []bridgeproto.ContentBlock
 	text        string
 	notes       []string
 	compact     bool
@@ -55,6 +56,8 @@ type turnState struct {
 	prevTurnID         string
 	clearing           bool
 	usage              usage.CodexUsage
+	lastBusUsage       *bridgeproto.TokenUsage
+	totalBusUsage      *bridgeproto.TokenUsage
 	lastCompactID      string
 	q                  queuedPrompt
 	stream             *turnStream
@@ -70,6 +73,7 @@ type turnState struct {
 
 type bridge struct {
 	bridgekit.Runtime
+	bus    *bridgeproto.StreamWriter
 	opts   RunOptions
 	home   string
 	rpc    *bridgekit.Client
@@ -102,11 +106,11 @@ type bridge struct {
 	localAttrTarget  bool
 	localRelay       string
 	userMode         string
-	perms            atomic.Pointer[permissions] // 上次读到的配置
-	autoAccept       atomic.Bool                 // 从不询问或完全访问：MCP 工具的确认替用户同意
-	readOnly         atomic.Bool                 // 只读沙箱生效时禁止文件修改、提权与 MCP 自动放行
+	perms            atomic.Pointer[permissions]
+	autoAccept       atomic.Bool
+	readOnly         atomic.Bool
 	configRead       bool
-	models           json.RawMessage
+	models           []bridgeproto.ModelOption
 	windowSize       int64
 	contextTokens    int64
 	lastTotalOut     int64
@@ -114,7 +118,7 @@ type bridge struct {
 	deniedTools      []string
 
 	ids         bridgekit.IDSource
-	prompts     bridgekit.PromptRegistry[pendingPrompt]
+	prompts     codexPromptStore
 	activeTasks map[string]*bgTask
 
 	activeTurn   *turnState
@@ -134,22 +138,13 @@ func (b *bridge) rpcDone() <-chan struct{} {
 	return b.rpc.Done()
 }
 
-func (b *bridge) inboundHandler() bridgekit.InboundHandler {
-	return bridgekit.InboundHandler{
-		Cwd:              b.opts.Cwd,
-		OnControlRequest: b.handleControlRequest,
-		OnPromptResponse: b.handlePromptResponse,
-		OnUserMessage:    b.handleUserMessage,
-	}
-}
-
 func newBridge(ctx context.Context, opts RunOptions, stdout, stderr io.Writer) *bridge {
 	userMode, ok := harnessdef.NormalizeCodexMode(opts.PermissionMode)
 	if !ok {
 		userMode = harnessdef.CodexModeAsk
 		_, _ = io.WriteString(stderr, "codexbridge: unknown permission mode: "+opts.PermissionMode+"; using "+userMode+"\n")
 	}
-	return &bridge{
+	b := &bridge{
 		Runtime:          bridgekit.NewRuntime(ctx, stdout),
 		opts:             opts,
 		home:             opts.Home,
@@ -160,6 +155,8 @@ func newBridge(ctx context.Context, opts RunOptions, stdout, stderr io.Writer) *
 		effortOverridden: strings.TrimSpace(opts.Effort) != "",
 		title:            opts.Title,
 	}
+	b.initBus(stdout)
+	return b
 }
 
 // RunWithOptions 以给定配置在当前进程内运行 codex 桥接，直到 stdin 关闭、ctx 取消或子进程退出，返回退出码。
@@ -175,7 +172,7 @@ func RunWithOptions(ctx context.Context, opts RunOptions, stdin io.Reader, stdou
 	}
 	defer b.shutdown()
 
-	go b.ReadStdin(stdin, b.inboundHandler())
+	go b.readBusStdin(stdin)
 	return b.WaitExit(b.rpcDone())
 }
 
@@ -231,10 +228,8 @@ func (b *bridge) shutdown() {
 	b.imgMu.Unlock()
 }
 
-// loadModels 读模型清单，配置没设默认模型时补上清单里的。没指定模型时 currentModel 留空、打开会话不带 model：
-// 新会话由 Codex 照配置定，续接的由它照会话记录恢复，定下的随应答带回（applyThreadResultLocked）。
 func (b *bridge) loadModels() {
-	var list []map[string]any
+	var list []bridgeproto.ModelOption
 	var defModel string
 	tiers := map[string][]string{}
 	efforts := map[string]modelEffort{}
@@ -254,14 +249,13 @@ func (b *bridge) loadModels() {
 		params["cursor"] = page.next
 	}
 	if defModel == "" && len(list) > 0 {
-		defModel, _ = list[0]["value"].(string)
+		defModel = list[0].Value
 	}
 	if len(list) == 0 {
 		list, defModel = fallbackModels()
 	}
-	encoded, _ := json.Marshal(list)
 	b.RunOnLoop(func() {
-		b.models = encoded
+		b.models = list
 		b.speed.tiers = tiers
 		b.efforts = efforts
 		b.defaultModel = cmp.Or(b.defaultModel, defModel)
@@ -275,8 +269,8 @@ const maxModelPages = 20
 
 type modelPage struct {
 	efforts  map[string]modelEffort
-	models   []map[string]any
-	tiers    map[string][]string // 各模型标准以外能用的速度档；隐藏的模型不进 models，速度档照记（config.toml 可能正用着它）
+	models   []bridgeproto.ModelOption
+	tiers    map[string][]string
 	defModel string
 	next     string
 }
@@ -301,7 +295,12 @@ func parseModelList(raw json.RawMessage) modelPage {
 	if json.Unmarshal(raw, &res) != nil {
 		return modelPage{}
 	}
-	page := modelPage{efforts: map[string]modelEffort{}, models: make([]map[string]any, 0, len(res.Data)), tiers: make(map[string][]string, len(res.Data)), next: res.NextCursor}
+	page := modelPage{
+		efforts: map[string]modelEffort{},
+		models:  make([]bridgeproto.ModelOption, 0, len(res.Data)),
+		tiers:   make(map[string][]string, len(res.Data)),
+		next:    res.NextCursor,
+	}
 	for _, m := range res.Data {
 		val := cmp.Or(m.Model, m.ID)
 		if val == "" {
@@ -321,41 +320,34 @@ func parseModelList(raw json.RawMessage) modelPage {
 		if m.IsDefault && page.defModel == "" {
 			page.defModel = val
 		}
-		entry := map[string]any{
-			"value":          val,
-			"defaultEffort":  m.DefaultReasoningEffort,
-			"supportsEffort": len(levels) > 0,
-			"displayName":    cmp.Or(m.DisplayName, val),
-			"description":    m.Description,
-		}
-		if len(levels) > 0 {
-			entry["supportedEffortLevels"] = levels
-		}
-		if len(page.tiers[val]) > 0 {
-			entry["speedTiers"] = page.tiers[val]
-		}
-		page.models = append(page.models, entry)
+		page.models = append(page.models, bridgeproto.ModelOption{
+			Value:                 val,
+			DisplayName:           cmp.Or(m.DisplayName, val),
+			Description:           m.Description,
+			DefaultEffort:         m.DefaultReasoningEffort,
+			SupportsEffort:        len(levels) > 0,
+			SupportedEffortLevels: levels,
+			SpeedTiers:            page.tiers[val],
+		})
 	}
 	return page
 }
 
-func fallbackModels() ([]map[string]any, string) {
+func fallbackModels() ([]bridgeproto.ModelOption, string) {
 	info := harnessdef.Codex.Info()
-	out := make([]map[string]any, 0, len(info.FallbackModels))
+	out := make([]bridgeproto.ModelOption, 0, len(info.FallbackModels))
 	var defModel string
 	for _, m := range info.FallbackModels {
 		if defModel == "" {
 			defModel = m.Value
 		}
-		entry := map[string]any{
-			"value":       m.Value,
-			"displayName": cmp.Or(m.Label, m.Value),
-		}
-		if levels := info.EffortLevelsFor(m.Value); len(levels) > 0 {
-			entry["supportsEffort"] = true
-			entry["supportedEffortLevels"] = levels
-		}
-		out = append(out, entry)
+		levels := info.EffortLevelsFor(m.Value)
+		out = append(out, bridgeproto.ModelOption{
+			Value:                 m.Value,
+			DisplayName:           cmp.Or(m.Label, m.Value),
+			SupportsEffort:        len(levels) > 0,
+			SupportedEffortLevels: levels,
+		})
 	}
 	return out, defModel
 }
@@ -449,7 +441,6 @@ func (b *bridge) applyThreadResultLocked(threadID, model, reasoningEffort string
 	b.opts.Resume = ""
 	b.opts.ForkSession = false
 	b.currentModel = cmp.Or(b.currentModel, model, b.defaultModel)
-	// 新建线程（含 /clear）的应答反映配置/模型默认；续接或分支的应答是原会话历史强度，不能当作重置默认时的回退值。
 	if isFresh {
 		b.defaultEffort = reasoningEffort
 	} else {
@@ -463,83 +454,69 @@ func (b *bridge) applyThreadResultLocked(threadID, model, reasoningEffort string
 	return strings.TrimSpace(b.title)
 }
 
-func (b *bridge) handleControlRequest(reqID string, rawReq json.RawMessage) {
-	var req struct {
-		Subtype      string          `json:"subtype"`
-		Model        string          `json:"model"`
-		Mode         string          `json:"mode"`
-		Title        string          `json:"title"`
-		TaskID       string          `json:"task_id"`
-		SessionID    string          `json:"session_id"`
-		Description  string          `json:"description"`
-		Persist      bool            `json:"persist"`
-		MessageUUID  string          `json:"message_uuid"`
-		CancelQueued bool            `json:"cancel_queued"`
-		Settings     json.RawMessage `json:"settings"`
-	}
-	if json.Unmarshal(rawReq, &req) != nil {
-		b.ReplyControlError(reqID, "invalid control request")
-		return
-	}
-	switch req.Subtype {
-	case "initialize":
+func (b *bridge) handleControlRequest(req bridgeproto.ControlRequestBody) {
+	reqID := req.RequestID
+	switch req.Action {
+	case bridgeproto.ControlInitialize:
 		b.PostConfigRPC(func() { b.controlInitialize(reqID) })
-	case "subagent_control":
-		b.controlSubagent(reqID, rawReq)
-	case "get_context_usage":
+	case bridgeproto.ControlSubagentControl:
+		b.controlSubagent(reqID, req.Subagent)
+	case bridgeproto.ControlGetContextUsage:
 		b.AfterConfigOnLoop(func() {
-			b.ReplyContextUsage(reqID, b.currentModel, b.windowSize, b.contextTokens)
+			b.replyContextUsage(reqID, b.currentModel, b.windowSize, b.contextTokens)
 		})
-	case "get_settings":
+	case bridgeproto.ControlGetSettings:
 		b.AfterConfigOnLoop(func() {
-			b.ReplyControlSuccess(reqID, map[string]any{"applied": map[string]any{
-				"effort": b.effectiveEffort(), "serviceTier": b.speed.wanted(b.currentModel),
-			}})
+			b.replyControlSuccess(reqID, bridgeproto.SettingsResult{
+				Model:       b.currentModel,
+				Effort:      b.effectiveEffort(),
+				ServiceTier: b.speed.wanted(b.currentModel),
+			})
 		})
-	case "get_usage":
+	case bridgeproto.ControlGetUsage:
 		go b.controlGetUsage(reqID)
-	case "set_model":
+	case bridgeproto.ControlSetModel:
 		b.AfterConfigOnLoop(func() {
 			if req.Model == "" || req.Model == "default" {
 				b.currentModel = b.defaultModel
 			} else {
 				b.currentModel = req.Model
 			}
-			b.ReplyControlSuccess(reqID, map[string]any{})
+			b.replyControlSuccess(reqID, nil)
 		})
-	case "set_permission_mode":
+	case bridgeproto.ControlSetPermissionMode:
 		mode, ok := harnessdef.NormalizeCodexMode(req.Mode)
 		if !ok {
-			b.ReplyControlError(reqID, "unknown permission mode: "+req.Mode)
+			b.replyControlError(reqID, "unknown permission mode: "+req.Mode)
 			return
 		}
 		b.userMode = mode
 		b.emitModeStatus()
-		b.ReplyControlSuccess(reqID, map[string]any{})
-	case "apply_flag_settings":
-		b.controlApplyFlagSettings(reqID, req.Settings)
-	case "interrupt":
+		b.replyControlSuccess(reqID, nil)
+	case bridgeproto.ControlApplyFlagSettings:
+		b.controlApplyFlagSettings(reqID, req)
+	case bridgeproto.ControlInterrupt:
 		b.controlInterrupt(reqID, req.CancelQueued)
-	case "cancel_async_message":
-		b.queue.Cancel(req.MessageUUID, b.Emit)
-		b.ReplyControlSuccess(reqID, map[string]any{})
-	case "rename_session":
-		b.AfterConfigOnLoop(func() { b.controlRename(reqID, req.Title, req.SessionID) })
-	case "generate_session_title":
+	case bridgeproto.ControlCancelQueuedMessage:
+		b.cancelQueueItem(req.CommandUUID)
+		b.replyControlSuccess(reqID, nil)
+	case bridgeproto.ControlRenameSession:
+		b.AfterConfigOnLoop(func() { b.controlRename(reqID, req.Title, req.TargetSessionID) })
+	case bridgeproto.ControlGenerateSessionTitle:
 		b.controlGenerateSessionTitle(reqID, req.Description, req.Persist)
-	case "get_task_output":
+	case bridgeproto.ControlGetTaskOutput:
 		b.controlGetTaskOutput(reqID, req.TaskID)
-	case "end_session":
+	case bridgeproto.ControlEndSession:
 		b.controlEndSession(reqID)
 	default:
-		b.ReplyControlSuccess(reqID, map[string]any{})
+		b.replyControlSuccess(reqID, nil)
 	}
 }
 
 func (b *bridge) controlInitialize(reqID string) {
 	if err := b.ensureThread(); err != nil {
 		if !b.Closing.Load() {
-			b.PostToLoop(func() { b.ReplyControlError(reqID, err.Error()) })
+			b.PostToLoop(func() { b.replyControlError(reqID, err.Error()) })
 		}
 		return
 	}
@@ -548,25 +525,24 @@ func (b *bridge) controlInitialize(reqID string) {
 			return
 		}
 		models := b.models
-		if len(models) == 0 {
-			models = json.RawMessage(`[]`)
+		if models == nil {
+			models = []bridgeproto.ModelOption{}
 		}
-		cmds := b.buildCommandsList()
-		resp := map[string]any{
-			"models":                  models,
-			"commands":                cmds,
-			"current_permission_mode": b.userMode,
-			"capabilities":            bridgeCapabilities,
+		res := bridgeproto.InitializeResult{
+			SessionID:     b.SessionID(),
+			CurrentModel:  b.currentModel,
+			CurrentEffort: b.effectiveEffort(),
+			Mode:          b.currentModeState(),
+			Models:        models,
+			Commands:      b.buildCommandsList(),
+			Capabilities:  slices.Clone(bridgeCapabilities),
+			ServiceTier:   b.speed.wanted(b.currentModel),
 		}
-		if b.currentModel != "" {
-			resp["current_model"] = b.currentModel
-		}
-		b.ReplyInitializeSuccess(reqID, b.withConfigPermissions(resp), b.prompts.Snapshot())
+		b.replyInitializeSuccess(reqID, res, b.prompts.Snapshot())
 	})
 }
 
 func (b *bridge) controlGetUsage(reqID string) {
-	// 优先复用当前 app-server 连接查询额度并转换为 accounts.ParseUsage 兼容格式，避免多起子进程。
 	if stamp := codexacct.NewQuotaStore(b.home).LoginStamp(); b.rpc != nil && stamp != "" {
 		acctRaw, _ := b.rpc.Call("account/read", map[string]any{"refreshToken": false})
 		if limitsRaw, err := b.rpc.Call("account/rateLimits/read", map[string]any{"excludeResetCreditDetails": true}); err == nil {
@@ -574,7 +550,7 @@ func (b *bridge) controlGetUsage(reqID string) {
 				if email != "" || plan != "" {
 					codexacct.SaveCurrentMeta(b.home, stamp, email, plan)
 				}
-				b.PostToLoop(func() { b.ReplyControlSuccess(reqID, formatted) })
+				b.PostToLoop(func() { b.replyControlSuccess(reqID, formatted) })
 				return
 			}
 		}
@@ -584,40 +560,63 @@ func (b *bridge) controlGetUsage(reqID string) {
 		defer cancel()
 		raw, err := b.opts.UsageQuery(ctx, b.home)
 		if err != nil {
-			b.PostToLoop(func() { b.ReplyControlError(reqID, err.Error()) })
+			b.PostToLoop(func() { b.replyControlError(reqID, err.Error()) })
 			return
 		}
-		b.PostToLoop(func() { b.ReplyControlSuccess(reqID, raw) })
+		b.PostToLoop(func() { b.replyControlSuccess(reqID, raw) })
 		return
 	}
-	b.PostToLoop(func() { b.ReplyControlError(reqID, "quota query unavailable") })
+	b.PostToLoop(func() { b.replyControlError(reqID, "quota query unavailable") })
 }
 
-func (b *bridge) controlApplyFlagSettings(reqID string, rawSettings json.RawMessage) {
-	var fields map[string]json.RawMessage
-	_ = json.Unmarshal(rawSettings, &fields)
-	text := func(key string) (value string, ok bool) {
-		raw, ok := fields[key]
-		_ = json.Unmarshal(raw, &value)
-		return strings.TrimSpace(value), ok
+func (b *bridge) controlApplyFlagSettings(reqID string, req bridgeproto.ControlRequestBody) {
+	var effort, tier string
+	hasEffort := false
+	hasTier := false
+
+	if req.EffortLevel != nil {
+		hasEffort = true
+		effort = strings.TrimSpace(*req.EffortLevel)
 	}
-	effort, hasEffort := text("effortLevel")
-	tier, hasTier := text("serviceTier")
+	if req.ServiceTier != nil {
+		hasTier = true
+		tier = strings.TrimSpace(*req.ServiceTier)
+	}
+	if req.DenyRules != nil {
+		b.deniedTools = normalizeDeniedTools(req.DenyRules)
+	}
+	if len(req.RawSettings) > 0 {
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(req.RawSettings, &fields) == nil {
+			text := func(key string) (value string, ok bool) {
+				raw, ok := fields[key]
+				_ = json.Unmarshal(raw, &value)
+				return strings.TrimSpace(value), ok
+			}
+			if v, ok := text("effortLevel"); ok && !hasEffort {
+				hasEffort, effort = true, v
+			}
+			if v, ok := text("serviceTier"); ok && !hasTier {
+				hasTier, tier = true, v
+			}
+			if rawPerms, ok := fields["permissions"]; ok && req.DenyRules == nil {
+				var p struct {
+					Deny []string `json:"deny"`
+				}
+				if json.Unmarshal(rawPerms, &p) == nil {
+					b.deniedTools = normalizeDeniedTools(p.Deny)
+				}
+			}
+		}
+	}
+
 	speed, known := sessionproto.NormalizeSpeed(tier)
 	if hasTier && !known {
-		b.ReplyControlError(reqID, "unknown service tier: "+tier)
+		b.replyControlError(reqID, "unknown service tier: "+tier)
 		return
 	}
-	if rawPerms, ok := fields["permissions"]; ok {
-		var p struct {
-			Deny []string `json:"deny"`
-		}
-		if json.Unmarshal(rawPerms, &p) == nil {
-			b.deniedTools = normalizeDeniedTools(p.Deny)
-		}
-	}
 	if !hasEffort && !hasTier {
-		b.ReplyControlSuccess(reqID, map[string]any{})
+		b.replyControlSuccess(reqID, nil)
 		return
 	}
 	b.PostConfigRPC(func() {
@@ -643,7 +642,7 @@ func (b *bridge) controlApplyFlagSettings(reqID string, rawSettings json.RawMess
 			if hasTier {
 				b.speed.chosen = speed
 			}
-			b.ReplyControlSuccess(reqID, map[string]any{})
+			b.replyControlSuccess(reqID, nil)
 		})
 	})
 }
@@ -651,7 +650,7 @@ func (b *bridge) controlApplyFlagSettings(reqID string, rawSettings json.RawMess
 func (b *bridge) controlInterrupt(reqID string, cancelQueued bool) {
 	b.cancelAgentPrompts("", "")
 	if cancelQueued {
-		b.queue.CancelAll(b.Emit)
+		b.cancelAllQueue()
 		b.cancelPendingSteersLocked(b.activeTurn)
 	}
 	sid := b.SessionID()
@@ -662,7 +661,7 @@ func (b *bridge) controlInterrupt(reqID string, cancelQueued bool) {
 		turnID = t.turnID
 	}
 	if sid == "" || turnID == "" {
-		b.ReplyControlSuccess(reqID, map[string]any{})
+		b.replyControlSuccess(reqID, nil)
 		return
 	}
 	go func() {
@@ -673,10 +672,10 @@ func (b *bridge) controlInterrupt(reqID string, cancelQueued bool) {
 					t.interrupted = false
 					b.pumpSteersLocked(t)
 				}
-				b.ReplyControlError(reqID, err.Error())
+				b.replyControlError(reqID, err.Error())
 				return
 			}
-			b.ReplyControlSuccess(reqID, map[string]any{})
+			b.replyControlSuccess(reqID, nil)
 		})
 	}()
 }
@@ -692,9 +691,7 @@ func (b *bridge) cancelPendingSteersLocked(t *turnState) {
 			continue
 		}
 		st.cancelled = true
-		if st.q.UUID != "" {
-			b.Emit(map[string]any{"type": "command_lifecycle", "command_uuid": st.q.UUID, "state": "cancelled"})
-		}
+		b.emitCommandLifecycle(st.q.UUID, bridgeproto.LifecycleCancelled)
 	}
 }
 
@@ -738,9 +735,6 @@ func nextPendingSteerLocked(t *turnState) *queuedSteer {
 	return nil
 }
 
-// pumpSteersLocked 按顺序每次向活跃轮次发送一条 turn/steer RPC，确保插话顺序不乱。
-// turnID 尚未就绪时等待 turn/started 或 turn/start 应答回填后再调用本方法；
-// command_lifecycle/started 延后至收到 item/started(userMessage) 时再发出。
 func (b *bridge) pumpSteersLocked(t *turnState) {
 	if t == nil || b.activeTurn != t || t.finished || t.interrupted || t.turnID == "" || t.steerInFlight {
 		return
@@ -759,7 +753,6 @@ func (b *bridge) pumpSteersLocked(t *turnState) {
 			b.PostToLoop(func() { b.handleSteerReplyLocked(t, next, tid, err) })
 			return
 		}
-		// 应答按到达顺序投进事件循环，不会落到紧随其后的 item/started、turn/completed 通知之后。
 		_, _ = b.rpc.CallOrdered("turn/steer", map[string]any{
 			"threadId":       sid,
 			"expectedTurnId": tid,
@@ -797,12 +790,12 @@ func (b *bridge) controlRename(reqID, title, reqSessionID string) {
 	b.cancelTitleGenLocked()
 	name := strings.TrimSpace(title)
 	if name == "" {
-		b.ReplyControlError(reqID, "empty title")
+		b.replyControlError(reqID, "empty title")
 		return
 	}
 	sid := b.SessionID()
 	if sid == "" || (reqSessionID != "" && reqSessionID != sid) {
-		b.ReplyControlError(reqID, "session unavailable for rename")
+		b.replyControlError(reqID, "session unavailable for rename")
 		return
 	}
 	go func() {
@@ -811,29 +804,29 @@ func (b *bridge) controlRename(reqID, title, reqSessionID string) {
 		b.nameSetMu.Unlock()
 		b.PostToLoop(func() {
 			if err != nil {
-				b.ReplyControlError(reqID, err.Error())
+				b.replyControlError(reqID, err.Error())
 				return
 			}
 			if b.SessionID() == sid {
 				b.title = name
 			}
-			b.ReplyControlSuccess(reqID, map[string]any{})
+			b.replyControlSuccess(reqID, nil)
 		})
 	}()
 }
 
 func (b *bridge) controlGetTaskOutput(reqID, taskID string) {
 	if taskID == "" || b.curStream == nil {
-		b.ReplyControlError(reqID, "no running command with that task_id")
+		b.replyControlError(reqID, "no running command with that task_id")
 		return
 	}
 	tr := b.curStream.tools[taskID]
 	if tr == nil {
-		b.ReplyControlError(reqID, "no running command with that task_id")
+		b.replyControlError(reqID, "no running command with that task_id")
 		return
 	}
 	text, total, truncated := tr.tailOutput(maxTaskOutputBytes)
-	b.ReplyTaskOutput(reqID, text, total, truncated)
+	b.replyTaskOutput(reqID, text, total, truncated)
 }
 
 func (b *bridge) controlEndSession(reqID string) {
@@ -849,35 +842,41 @@ func (b *bridge) controlEndSession(reqID string) {
 		if sid != "" && turnID != "" {
 			_, _ = b.rpc.Call("turn/interrupt", map[string]any{"threadId": sid, "turnId": turnID})
 		}
-		b.RunOnLoop(func() { b.ReplyControlSuccess(reqID, map[string]any{}) })
+		b.RunOnLoop(func() { b.replyControlSuccess(reqID, nil) })
 		b.RequestExit(0)
 	}()
 }
 
-func (b *bridge) handleUserMessage(uuid string, shouldQuery *bool, rawContent json.RawMessage) {
-	blocks, text := bridgekit.ParseInboundUserContent(rawContent)
-	if b.HandleContextNote(uuid, shouldQuery, text) {
+func (b *bridge) handleUserPrompt(m bridgeproto.UserPromptBody) {
+	var texts []string
+	for _, blk := range m.Blocks {
+		if blk.Type == "text" {
+			texts = append(texts, blk.Text)
+		}
+	}
+	text := strings.Join(texts, "\n")
+	if b.handleContextNote(m.CommandUUID, m.ShouldQuery, text) {
 		return
 	}
 	trimmed := strings.TrimSpace(text)
-	if trimmed == "/clear" && len(blocks) <= 1 {
-		b.enqueueClear(uuid)
+	if m.IsClear || (trimmed == "/clear" && len(m.Blocks) <= 1) {
+		b.enqueueClear(m.CommandUUID)
 		return
 	}
-	if (trimmed == "/compact" || strings.HasPrefix(trimmed, "/compact ")) && len(blocks) <= 1 {
-		b.queue.Push(queuedPrompt{PromptMeta: bridgekit.PromptMeta{UUID: uuid, WaitCh: b.ConfigBarrier()}, text: trimmed, compact: true})
+	if m.IsCompact || ((trimmed == "/compact" || strings.HasPrefix(trimmed, "/compact ")) && len(m.Blocks) <= 1) {
+		b.queue.Push(queuedPrompt{PromptMeta: bridgekit.PromptMeta{UUID: m.CommandUUID, WaitCh: b.ConfigBarrier()}, text: trimmed, compact: true})
 		b.scheduleNextLocked()
 		return
 	}
-	if (trimmed == "/review" || strings.HasPrefix(trimmed, "/review ")) && len(blocks) <= 1 {
-		b.queue.Push(queuedPrompt{PromptMeta: bridgekit.PromptMeta{UUID: uuid, WaitCh: b.ConfigBarrier()}, text: trimmed, review: true})
+	if m.IsReview || ((trimmed == "/review" || strings.HasPrefix(trimmed, "/review ")) && len(m.Blocks) <= 1) {
+		b.queue.Push(queuedPrompt{PromptMeta: bridgekit.PromptMeta{UUID: m.CommandUUID, WaitCh: b.ConfigBarrier()}, text: trimmed, review: true})
 		b.scheduleNextLocked()
 		return
 	}
 
 	q := queuedPrompt{
-		PromptMeta: bridgekit.PromptMeta{UUID: uuid, WaitCh: b.ConfigBarrier()},
-		blocks:     blocks,
+		PromptMeta: bridgekit.PromptMeta{UUID: m.CommandUUID, WaitCh: b.ConfigBarrier()},
+		blocks:     slices.Clone(m.Blocks),
 		text:       text,
 		notes:      b.TakeContextNotes(),
 	}
@@ -893,7 +892,7 @@ func (b *bridge) handleUserMessage(uuid string, shouldQuery *bool, rawContent js
 
 func (b *bridge) enqueueClear(uuid string) {
 	b.cancelPendingSteersLocked(b.activeTurn)
-	b.queue.ReplaceWithClear(queuedPrompt{PromptMeta: bridgekit.PromptMeta{UUID: uuid, WaitCh: b.ConfigBarrier(), Clear: true}}, b.Emit)
+	b.replaceQueueWithClear(queuedPrompt{PromptMeta: bridgekit.PromptMeta{UUID: uuid, WaitCh: b.ConfigBarrier(), Clear: true}})
 	if b.activeTurn == nil {
 		b.scheduleNextLocked()
 		return
@@ -952,8 +951,6 @@ type modelEffort struct {
 	levels   []string
 }
 
-// Codex 会沿用上一轮的强度，即使新模型没声明该模式。切换时必须显式覆盖。
-// 未指定过强度的线程让 Codex 继承配置，界面按 model/list 的默认值显示。
 func (b *bridge) effectiveEffort() string {
 	m, ok := b.efforts[b.currentModel]
 	if b.currentEffort == "" {
@@ -968,7 +965,6 @@ func (b *bridge) effectiveEffort() string {
 	return b.currentEffort
 }
 
-// turnChoices 是开轮时用的会话号、模型、思考强度、速度档和权限模式。model、effort、speed 为空时不发，由 Codex 照会话的来。
 type turnChoices struct {
 	sid, model, effort, speed, mode string
 }
@@ -991,7 +987,6 @@ func (c turnChoices) params() map[string]any {
 	return p
 }
 
-// turnParams 是 turn/start 与 thread/settings/update 共有的那几项。权限每次现读配置，要在事件循环外调。
 func (b *bridge) turnParams(c turnChoices) map[string]any {
 	p := c.params()
 	perms := b.readPermissions(c.mode)
@@ -999,7 +994,6 @@ func (b *bridge) turnParams(c turnChoices) map[string]any {
 	return p
 }
 
-// callWithSettings 发请求里带不了模型、思考强度、速度档和权限的开轮请求（review/start、thread/compact/start）：先把这几项写进会话设置。
 func (b *bridge) callWithSettings(c turnChoices, method string, params map[string]any, onReply func(json.RawMessage, error)) {
 	if _, err := b.rpc.Call("thread/settings/update", b.turnParams(c)); err != nil {
 		onReply(nil, err)
@@ -1018,12 +1012,10 @@ func (b *bridge) rememberEffort(c turnChoices) {
 	}
 }
 
-// runStreamTurn 发出开轮请求（普通、审查或压缩）。call 须用 CallOrdered 并把 onReply 原样传入：
-// 应答由读 app-server 输出的协程按到达顺序投进事件循环，不会落到紧随其后的 turn/completed 等通知之后。
 func (b *bridge) runStreamTurn(t *turnState, call func(c turnChoices, onReply func(json.RawMessage, error))) {
 	if t.q.UUID != "" {
 		if !b.RunOnLoop(func() {
-			b.Emit(map[string]any{"type": "command_lifecycle", "command_uuid": t.q.UUID, "state": "started"})
+			b.emitCommandLifecycle(t.q.UUID, bridgeproto.LifecycleStarted)
 		}) {
 			return
 		}
@@ -1033,11 +1025,10 @@ func (b *bridge) runStreamTurn(t *turnState, call func(c turnChoices, onReply fu
 	}
 	if err := b.ensureThread(); err != nil {
 		b.PostToLoop(func() {
-			b.Emit(map[string]any{
-				"type":     "result",
-				"subtype":  "error_during_execution",
-				"is_error": true,
-				"result":   err.Error(),
+			b.emitBus(bridgeproto.Header{}, bridgeproto.TurnResultBody{
+				Outcome:      bridgeproto.OutcomeFailed,
+				IsError:      true,
+				ErrorMessage: err.Error(),
 			})
 			b.releaseTurnLocked(t)
 		})
@@ -1095,7 +1086,6 @@ func (b *bridge) applyTurnStartResultLocked(t *turnState, res turnStartResult) {
 	if res.Turn.ID != "" && t.turnID != res.Turn.ID && running {
 		b.setTurnIDLocked(t, res.Turn.ID)
 	}
-	// 若服务端同步返回了终态（极少见），兜底收尾；正常流程由 turn/completed 通知收尾。
 	if !running && !t.finished {
 		errMsg := ""
 		if res.Turn.Error != nil {
@@ -1144,49 +1134,67 @@ func (b *bridge) finishActiveTurnLocked(status, errMsg string, durationMs int64)
 	}
 	b.settlePendingSteersLocked(t)
 
-	subtype := "success"
+	outcome := bridgeproto.OutcomeCompleted
 	isErr := false
-	stopReason := "end_turn"
+	stopReason := bridgeproto.StopReasonEndTurn
 	switch status {
 	case "interrupted":
-		stopReason = "cancelled"
+		outcome = bridgeproto.OutcomeCancelled
+		stopReason = bridgeproto.StopReasonCancelled
 	case "failed":
-		subtype = "error_during_execution"
+		outcome = bridgeproto.OutcomeFailed
 		isErr = true
 		stopReason = "error"
 	}
 
-	res := map[string]any{
-		"type":          "result",
-		"codex_turn_id": t.usage.TurnID,
-		"subtype":       subtype,
-		"is_error":      isErr,
-		"session_id":    cmp.Or(t.sid, b.SessionID()),
-		"duration_ms":   durationMs,
-		"stop_reason":   stopReason,
+	res := bridgeproto.TurnResultBody{
+		Outcome:    outcome,
+		StopReason: stopReason,
+		IsError:    isErr,
+		DurationMs: durationMs,
 	}
 	if isErr && errMsg != "" {
-		res["result"] = errMsg
+		res.ErrorMessage = errMsg
 	}
 	model := cmp.Or(t.usage.Model, "codex")
-	if last := t.usage.Last; last != nil {
-		res["usage"] = usage.APITokens{
-			Input: last.Input, Output: last.Output, CacheRead: last.CacheRead, CacheWrite: last.CacheWrite,
+	if t.lastBusUsage != nil {
+		cp := *t.lastBusUsage
+		res.Usage = &cp
+	} else if last := t.usage.Last; last != nil {
+		res.Usage = &bridgeproto.TokenUsage{
+			InputTokens:      last.Input,
+			OutputTokens:     last.Output,
+			CacheReadTokens:  last.CacheRead,
+			CacheWriteTokens: last.CacheWrite,
 		}
 	}
-	if total := t.usage.Total; total != nil {
-		mu := map[string]any{
-			"inputTokens":              total.Input,
-			"outputTokens":             total.Output,
-			"cacheReadInputTokens":     total.CacheRead,
-			"cacheCreationInputTokens": total.CacheWrite,
+	if t.totalBusUsage != nil {
+		res.ModelUsage = map[string]bridgeproto.ModelUsageEntry{
+			model: {
+				InputTokens:           t.totalBusUsage.InputTokens,
+				OutputTokens:          t.totalBusUsage.OutputTokens,
+				ThoughtTokens:         t.totalBusUsage.ThoughtTokens,
+				CacheReadTokens:       t.totalBusUsage.CacheReadTokens,
+				CacheWriteTokens:      t.totalBusUsage.CacheWriteTokens,
+				ContextWindow:         b.windowSize,
+				OutputIncludesThought: t.totalBusUsage.OutputIncludesThought,
+			},
 		}
-		if b.windowSize > 0 {
-			mu["contextWindow"] = b.windowSize
+	} else if total := t.usage.Total; total != nil {
+		res.ModelUsage = map[string]bridgeproto.ModelUsageEntry{
+			model: {
+				InputTokens:      total.Input,
+				OutputTokens:     total.Output,
+				CacheReadTokens:  total.CacheRead,
+				CacheWriteTokens: total.CacheWrite,
+				ContextWindow:    b.windowSize,
+			},
 		}
-		res["modelUsage"] = map[string]any{model: mu}
 	}
-	b.Emit(res)
+	b.emitBus(bridgeproto.Header{
+		SessionID: cmp.Or(t.sid, b.SessionID()),
+		TurnID:    cmp.Or(t.usage.TurnID, t.turnID),
+	}, res)
 	b.releaseTurnLocked(t)
 }
 
@@ -1197,7 +1205,9 @@ func (b *bridge) runClearTurn(t *turnState) {
 	if !b.WaitBarrier(t.q.WaitCh, b.rpcDone()) {
 		return
 	}
+	var oldSID string
 	if !b.RunOnLoop(func() {
+		oldSID = b.SessionID()
 		b.stopAllActiveTasks()
 		b.cancelTitleGenLocked()
 		b.SetSessionID("")
@@ -1205,23 +1215,30 @@ func (b *bridge) runClearTurn(t *turnState) {
 		b.contextTokens = 0
 		b.lastTotalOut = 0
 		b.ResetContextNotes()
-		if t.q.UUID != "" {
-			b.Emit(map[string]any{"type": "command_lifecycle", "command_uuid": t.q.UUID, "state": "started"})
-		}
+		b.emitCommandLifecycle(t.q.UUID, bridgeproto.LifecycleStarted)
 	}) {
 		return
 	}
 	if err := b.ensureThread(); err != nil {
 		b.PostToLoop(func() {
-			b.Emit(map[string]any{"type": "result", "subtype": "error_during_execution", "is_error": true, "result": err.Error()})
+			b.emitBus(bridgeproto.Header{}, bridgeproto.TurnResultBody{
+				Outcome:      bridgeproto.OutcomeFailed,
+				IsError:      true,
+				ErrorMessage: err.Error(),
+			})
 		})
 		return
 	}
 	b.RunOnLoop(func() {
 		newID := b.SessionID()
-		b.Emit(map[string]any{"type": "conversation_reset", "new_conversation_id": newID})
+		b.emitBus(bridgeproto.Header{SessionID: newID}, bridgeproto.ConversationResetBody{
+			NewSessionID:      newID,
+			PreviousSessionID: oldSID,
+		})
 		b.emitInit(newID, b.currentModel, b.userMode)
-		b.Emit(map[string]any{"type": "result", "subtype": "success", "session_id": newID})
+		b.emitBus(bridgeproto.Header{SessionID: newID}, bridgeproto.TurnResultBody{
+			Outcome: bridgeproto.OutcomeCompleted,
+		})
 	})
 }
 
@@ -1239,8 +1256,6 @@ func (b *bridge) stopAllActiveTasks() {
 	}
 }
 
-// runCompactTurn 压缩上下文。Codex 把压缩当成一轮来跑：应答立即返回且不带轮次编号，编号从 turn/started 来，
-// 压缩标记跟 contextCompaction 步骤走，这一轮由 turn/completed 收尾。
 func (b *bridge) runCompactTurn(t *turnState) {
 	b.runStreamTurn(t, func(c turnChoices, onReply func(json.RawMessage, error)) {
 		b.callWithSettings(c, "thread/compact/start", map[string]any{"threadId": c.sid}, onReply)
@@ -1270,7 +1285,7 @@ func reviewTarget(args string) map[string]any {
 	return map[string]any{"type": "custom", "instructions": args}
 }
 
-func (b *bridge) buildUserInputs(blocks []bridgekit.InboundBlock, notes []string) ([]map[string]any, error) {
+func (b *bridge) buildUserInputs(blocks []bridgeproto.ContentBlock, notes []string) ([]map[string]any, error) {
 	out := make([]map[string]any, 0, len(notes)+len(blocks))
 	for _, n := range notes {
 		out = append(out, map[string]any{"type": "text", "text": n})
@@ -1278,15 +1293,14 @@ func (b *bridge) buildUserInputs(blocks []bridgekit.InboundBlock, notes []string
 	seenSkills := map[string]bool{}
 	var attachedSkills []codexSkill
 	for _, blk := range blocks {
-		switch blk.Kind {
+		switch blk.Type {
 		case "text":
 			out = append(out, map[string]any{"type": "text", "text": blk.Text})
-			// 回答里含有模型写的题干，不能把其中的技能名当作用户主动选择。
 			if len(codexitem.ParseQuestionReply(blk.Text)) == 0 {
 				attachedSkills = b.appendMatchedSkills(attachedSkills, seenSkills, blk.Text)
 			}
 		case "image":
-			p, err := b.writeTempImage(blk.MediaType, blk.Data)
+			p, err := b.writeTempImage(cmp.Or(blk.MediaType, "image/png"), blk.Data)
 			if err != nil {
 				return nil, locales.Err("errCodexImage", "reason", locales.ErrArg(err))
 			}
@@ -1346,36 +1360,44 @@ func normalizeDeniedTools(rules []string) []string {
 	return denied
 }
 
-func (b *bridge) withConfigPermissions(m map[string]any) map[string]any {
-	if p := b.perms.Load(); p != nil {
-		m["config_permissions"] = p.fields()
+func (b *bridge) currentModeState() bridgeproto.ModeState {
+	ms := bridgeproto.ModeState{
+		Native:    b.userMode,
+		Canonical: b.userMode,
 	}
-	return m
+	if p := b.perms.Load(); p != nil {
+		ms.ConfigPermissions = p.fields()
+	}
+	return ms
 }
 
 func (b *bridge) emitInit(sid, model, mode string) {
-	b.Emit(b.withConfigPermissions(map[string]any{
-		"type":           "system",
-		"subtype":        "init",
-		"session_id":     sid,
-		"model":          model,
-		"permissionMode": mode,
-		"capabilities":   bridgeCapabilities,
-	}))
+	ms := b.currentModeState()
+	ms.Native = mode
+	ms.Canonical = mode
+	b.emitBus(bridgeproto.Header{SessionID: sid}, bridgeproto.SessionInitBody{
+		SessionID:    sid,
+		Model:        model,
+		Effort:       b.effectiveEffort(),
+		Mode:         ms,
+		Models:       slices.Clone(b.models),
+		Commands:     b.buildCommandsList(),
+		Capabilities: slices.Clone(bridgeCapabilities),
+		ServiceTier:  b.speed.wanted(model),
+	})
 }
 
 func (b *bridge) emitModeStatus() {
-	b.Emit(b.withConfigPermissions(map[string]any{
-		"type":           "system",
-		"subtype":        "status",
-		"permissionMode": b.userMode,
-	}))
+	ms := b.currentModeState()
+	b.emitBus(bridgeproto.Header{}, bridgeproto.StatusUpdateBody{
+		Mode: &ms,
+	})
 }
 
 func (b *bridge) emitConfigPermissionsStatus(fields map[string]string) {
-	b.Emit(map[string]any{
-		"type":               "system",
-		"subtype":            "status",
-		"config_permissions": fields,
+	ms := b.currentModeState()
+	ms.ConfigPermissions = fields
+	b.emitBus(bridgeproto.Header{}, bridgeproto.StatusUpdateBody{
+		Mode: &ms,
 	})
 }

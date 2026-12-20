@@ -28,8 +28,11 @@ func TestRealModel(t *testing.T) {
 }
 
 func TestToolDetail(t *testing.T) {
-	if got := ToolDetail("Bash", fsutil.Obj{"command": "git status\nmore"}, nil); got != "git status …" {
-		t.Fatalf("ToolDetail(Bash) = %q, want %q", got, "git status …")
+	if got := ToolDetail("run_command", fsutil.Obj{"CommandLine": "git status\nmore"}, nil); got != "git status …" {
+		t.Fatalf("ToolDetail(run_command) = %q, want %q", got, "git status …")
+	}
+	if got := ToolDetail("exec_command", fsutil.Obj{"cmd": "go test ./...\nmore"}, nil); got != "go test ./... …" {
+		t.Fatalf("ToolDetail(exec_command) = %q, want %q", got, "go test ./... …")
 	}
 	raw := json.RawMessage(`{"a":1,"b":"ok"}`)
 	if got := ToolDetail("custom_tool", fsutil.Obj{"a": float64(1), "b": "ok"}, raw); got == "" || !strings.Contains(got, `"b": "ok"`) {

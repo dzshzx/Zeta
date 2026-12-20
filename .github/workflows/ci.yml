@@ -2,7 +2,7 @@ name: CI
 
 # 全量检查 ZETA_GATE_FULL=1 bash scripts/check.sh。wt land 合入时仅跑纯 JVM 单元测试与 Go -short，这里含 Robolectric、Go 端到端与竞态检测，一个不落。
 # check 默认在本机 runner 上（本机 runner 不在线时 gate_runner=github-hosted）；
-# cli-contracts 单独在 GitHub 托管机（ubuntu-latest）安装三家最新官方 CLI 跑契约与握手测试，不落到本机 runner。
+# cli-contracts 单独在 GitHub 托管机（ubuntu-latest）安装 Antigravity 与 Codex 最新官方 CLI 跑契约与握手测试，不落到本机 runner。
 # 推送不触发；手动、每天定时和 release.yml 调用时跑，定时的也兜住没经 wt land 推上来的提交。
 # 不设 pull_request 触发：公开仓的 PR 不能在本机 runner 上跑代码。装机与真机验收不在这里，见 AGENTS.md「构建、检查与测试」。
 on:
@@ -70,6 +70,9 @@ jobs:
           ZETA_GATE_FULL: '1'
         run: bash scripts/check.sh
 
+      - name: R8 混淆与序列化门禁（未签名 Release）
+        run: tools/gradle --console=plain :app:verifyProguardSerializableRules :app:assembleRelease
+
   cli-contracts:
     # 独立跑在一次性托管虚拟机里安装最新官方 CLI，不在本机 runner 上执行外部安装脚本；
     # 必须校验 ZETA_REQUIRE_LIVE_CLI=1 与无 SKIP，防止缺命令时被 CI 跳过逻辑判成假绿。
@@ -93,17 +96,18 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: 安装 Claude Code
+      - name: 安装 Antigravity CLI
         shell: bash
         run: |
           set -euo pipefail
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/claude-install.sh" https://claude.ai/install.sh
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/agy-install.sh" https://antigravity.google/cli/install.sh
           for attempt in 1 2 3; do
-            bash "$RUNNER_TEMP/claude-install.sh" latest && break
+            rm -f "$HOME/.local/bin/agy"
+            bash "$RUNNER_TEMP/agy-install.sh" --dir "$HOME/.local/bin" && break
             [ "$attempt" -lt 3 ] || exit 1
             sleep 10
           done
-          "$HOME/.local/bin/claude" --version
+          "$HOME/.local/bin/agy" --version
 
       - name: 安装 Codex
         shell: bash
@@ -129,33 +133,21 @@ jobs:
           done
           "$HOME/.local/bin/codex" --version
 
-      - name: 安装 Antigravity CLI
-        shell: bash
-        run: |
-          set -euo pipefail
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/agy-install.sh" https://antigravity.google/cli/install.sh
-          for attempt in 1 2 3; do
-            rm -f "$HOME/.local/bin/agy"
-            bash "$RUNNER_TEMP/agy-install.sh" --dir "$HOME/.local/bin" && break
-            [ "$attempt" -lt 3 ] || exit 1
-            sleep 10
-          done
-          "$HOME/.local/bin/agy" --version
-
-      - name: 运行上游 CLI 契约与握手测试
+      - name: 运行上游 CLI 契约与握手测试（AGY 首优 + Codex）
         shell: bash
         env:
           ZETA_REQUIRE_LIVE_CLI: '1'
         run: |
           set -euo pipefail
-          for bin in claude codex agy jq; do
+          for bin in agy codex; do
             command -v "$bin" >/dev/null
           done
           log=$(mktemp)
           trap 'rm -f "$log"' EXIT
-          go test -race -count=1 -timeout=5m -v ./helper/tests/contract/... 2>&1 | tee -a "$log"
-          go test -race -count=1 -timeout=3m -v -run '^TestLiveCodexAppServerHandshake$' ./helper/codexbridge 2>&1 | tee -a "$log"
+          go test -race -count=1 -timeout=5m -v ./helper/tests/contract/agy 2>&1 | tee -a "$log"
+          go test -race -count=1 -timeout=5m -v -run '^TestLiveAgyMCPMode$' ./helper/tests/contract/agy 2>&1 | tee -a "$log"
           go test -race -count=1 -timeout=3m -v -run '^TestLiveAgyACPHandshake$' ./helper/agybridge 2>&1 | tee -a "$log"
+          go test -race -count=1 -timeout=3m -v -run '^TestLiveCodexAppServerHandshake$' ./helper/codexbridge 2>&1 | tee -a "$log"
           if grep -Eq '(^| )--- SKIP:|\[no tests to run\]' "$log"; then
             echo "上游 CLI 契约与握手测试存在被跳过或未匹配到的用例，判为失败" >&2
             exit 1

@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/core"
 	"github.com/klauspost/compress/zstd"
 )
@@ -188,7 +189,7 @@ func startGatedServe(t *testing.T, e *env) (*serveClient, *gateWriteCloser) {
 	if hello := c.next("zeta_hello"); hello["protocol"] != json.Number(strconv.Itoa(serveProtocol)) {
 		t.Fatalf("unexpected hello: %v", hello)
 	}
-	c.ok("core.client", `"protocol":8`)
+	c.ok("core.client", `"protocol":9`)
 	return c, gw
 }
 
@@ -562,7 +563,7 @@ func TestServeZstdStreamingFramingAndCompressionRatio(t *testing.T) {
 	}
 
 	// 1. 协商启用 zstd 压缩；zeta_stream 后立即开启加密计数并切换解码器。
-	_, _ = io.WriteString(inW, `{"id":1,"method":"core.client","protocol":8,"device":"test","compress":"zstd"}`+"\n")
+	_, _ = io.WriteString(inW, `{"id":1,"method":"core.client","protocol":9,"device":"test","compress":"zstd"}`+"\n")
 	streamMarker := readPlainLine()
 	if streamMarker["type"] != "zeta_stream" || streamMarker["compress"] != "zstd" {
 		t.Fatalf("expected zeta_stream zstd marker, got %v", streamMarker)
@@ -595,7 +596,7 @@ func TestServeZstdStreamingFramingAndCompressionRatio(t *testing.T) {
 	}
 
 	// 2. 中途再次发送 core.client（语言切换 Introduce 场景）：不得重复发出 zeta_stream 或破坏 zstd 流。
-	_, _ = io.WriteString(inW, `{"id":2,"method":"core.client","protocol":8,"device":"test","lang":"en","compress":"zstd"}`+"\n")
+	_, _ = io.WriteString(inW, `{"id":2,"method":"core.client","protocol":9,"device":"test","lang":"en","compress":"zstd"}`+"\n")
 	if r := readZstdLine(); r["type"] != "zeta_reply" || r["id"] != float64(2) || r["ok"] != true {
 		t.Fatalf("second core.client reply corrupted: %v", r)
 	}
@@ -732,10 +733,11 @@ func TestServeOutCancelConvWakesBlockedPushAndDropsStaleBulk(t *testing.T) {
 
 func TestServeForkReopensClosedConvName(t *testing.T) {
 	e := testEnv(t)
-	writeLines(t, e.Root+"/-w/"+sessionA+".jsonl",
-		`{"type":"user","uuid":"11111111-1111-4111-8111-111111111111","cwd":"/w","message":{"role":"user","content":"第一句"}}`,
-		`{"type":"assistant","uuid":"22222222-2222-4222-8222-222222222222","parentUuid":"11111111-1111-4111-8111-111111111111","message":{"id":"msg_1","role":"assistant","content":[{"type":"text","text":"回答"}]}}`,
+	writeLines(t, agyPath(e, sessionA),
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-01T08:00:00Z","content":"第一句"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-01T08:00:01Z","content":"回答"}`,
 	)
+	agystore.WriteZetaMeta(e.Agy, sessionA, agystore.ZetaMeta{Cwd: "/w"})
 	inProcessCore(t, e, fastWatch)
 	c := startServe(t, e, testIdle)
 

@@ -2,7 +2,6 @@ package conv
 
 import (
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -12,18 +11,33 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
 func toolCall(msg, id, name, input, result string, failed bool) []string {
-	lines := []string{`{"type":"assistant","message":{"id":"` + msg + `","content":[{"type":"tool_use","id":"` + id +
-		`","name":"` + name + `","input":` + input + `}]}}`}
+	lines := []string{busOut(bridgeproto.HarnessAgy, bridgeproto.AssistantMessageBody{
+		MessageID: msg,
+		Blocks: []bridgeproto.ContentBlock{{
+			Type:     "tool_use",
+			ToolID:   id,
+			ToolName: name,
+			Input:    json.RawMessage(input),
+		}},
+	})}
 	if result != "" {
-		b, _ := json.Marshal(map[string]any{"type": "user", "message": map[string]any{"content": []any{
-			map[string]any{"type": "tool_result", "tool_use_id": id, "content": result, "is_error": failed}}}})
-		lines = append(lines, string(b))
+		status := bridgeproto.ToolCompleted
+		if failed {
+			status = bridgeproto.ToolFailed
+		}
+		lines = append(lines, busOut(bridgeproto.HarnessAgy, bridgeproto.ToolResultBody{
+			ToolCallID: id,
+			Status:     status,
+			IsError:    failed,
+			Text:       result,
+		}))
 	}
 	return lines
 }
@@ -50,7 +64,7 @@ func (h *harness) todoPushes(client int) int {
 	return n
 }
 
-func TestTodosFollowTaskTools(t *testing.T) {
+func TestTodosFollowStepTools(t *testing.T) {
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "开工"})
@@ -59,37 +73,29 @@ func TestTodosFollowTaskTools(t *testing.T) {
 	if got := h.todos(1); len(got) != 0 {
 		t.Fatalf("还没有清单：%v", got)
 	}
-	h.feed(c, l, toolCall("m1", "t1", "TaskCreate", `{"subject":"写代码","activeForm":"正在写代码"}`, "Task #1 created successfully: 写代码", false)...)
-	h.feed(c, l, toolCall("m2", "t2", "TaskCreate", `{"subject":"跑测试"}`, "", false)...)
-	if got := h.todos(1); !reflect.DeepEqual(got, []string{"1 pending 写代码/正在写代码", "t2 pending 跑测试/跑测试"}) {
+	h.feed(c, l, toolCall("m1", "t1", "update_steps", `{"steps":[{"title":"写代码","status":"in_progress"},{"title":"跑测试","status":"pending"}]}`, "ok", false)...)
+	if got := h.todos(1); !reflect.DeepEqual(got, []string{"step-0 in_progress 写代码/写代码", "step-1 pending 跑测试/跑测试"}) {
 		t.Fatalf("新建中的清单：%v", got)
-	}
-	h.feed(c, l, `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t2","content":"Task #2 created successfully: 跑测试"}]}}`)
-	h.feed(c, l, toolCall("m3", "t3", "TaskCreate", `{"subject":"没建成"}`, "出错了", true)...)
-	h.feed(c, l, toolCall("m4", "t4", "TaskUpdate", `{"taskId":"1","status":"in_progress"}`, "ok", false)...)
-	if got := h.todos(1); !reflect.DeepEqual(got, []string{"1 in_progress 写代码/正在写代码", "2 pending 跑测试/跑测试"}) {
-		t.Fatalf("改过状态的清单：%v", got)
 	}
 	pushes := h.todoPushes(1)
 	h.feed(c, l, answerLines("m5", "做着呢")...)
 	if h.todoPushes(1) != pushes {
 		t.Fatal("清单没变也推了 todos")
 	}
-	h.feed(c, l, toolCall("m6", "t6", "TaskUpdate", `{"taskId":"2","status":"deleted"}`, "ok", false)...)
-	h.feed(c, l, toolCall("m7", "t7", "TaskUpdate", `{"taskId":"1","status":"completed","subject":"写完代码"}`, "ok", false)...)
-	if got := h.todos(1); !reflect.DeepEqual(got, []string{"1 completed 写完代码/正在写代码"}) {
-		t.Fatalf("删掉一项、做完一项：%v", got)
+	h.feed(c, l, toolCall("m6", "t6", "update_steps", `{"steps":[{"title":"写完代码","status":"done"}]}`, "ok", false)...)
+	if got := h.todos(1); !reflect.DeepEqual(got, []string{"step-0 completed 写完代码/写完代码"}) {
+		t.Fatalf("做完一项：%v", got)
 	}
-	h.feed(c, l, toolCall("m8", "t8", "TaskCreate", `{"subject":"下一件"}`, "Task #3 created successfully: 下一件", false)...)
-	if got := h.todos(1); !reflect.DeepEqual(got, []string{"3 pending 下一件/下一件"}) {
+	h.feed(c, l, toolCall("m8", "t8", "update_plan", `{"plan":[{"step":"下一件","status":"pending"}]}`, "ok", false)...)
+	if got := h.todos(1); !reflect.DeepEqual(got, []string{"step-0 pending 下一件/下一件"}) {
 		t.Fatalf("新的一份清单：%v", got)
 	}
 }
 
-func TestTodosFromSeedAndTodoWrite(t *testing.T) {
+func TestTodosFromSeedAndUpdateSteps(t *testing.T) {
 	h := newHarness(t)
 	seed := ReduceTodoSeed([]HistoryEvent{
-		histToolUse("m0", "w0", "TodoWrite", `{"todos":[{"content":"读需求","status":"completed","activeForm":"正在读需求"},{"content":"动手","status":"in_progress","activeForm":"正在动手"},{"content":" ","status":"pending"}]}`),
+		histToolUse("m0", "w0", "update_steps", `{"steps":[{"title":"读需求","status":"done"},{"title":"动手","status":"in_progress"},{"title":" ","status":"pending"}]}`),
 		histToolResult("w0", "ok", false, ""),
 	})
 	h.history = HistoryResult{
@@ -102,53 +108,50 @@ func TestTodosFromSeedAndTodoWrite(t *testing.T) {
 	c := h.conv(1, "a")
 	waitLoaded(t, h, c)
 	h.settle(c)
-	if got := h.todos(1); !reflect.DeepEqual(got, []string{"todo-0 completed 读需求/正在读需求", "todo-1 in_progress 动手/正在动手"}) {
+	if got := h.todos(1); !reflect.DeepEqual(got, []string{"step-0 completed 读需求/读需求", "step-1 in_progress 动手/动手"}) {
 		t.Fatalf("从没载入的历史还原的清单：%v", got)
 	}
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "继续"})
 	l := h.link(0)
 	h.feed(c, l, initLine("s1"))
-	h.feed(c, l, toolCall("m1", "w1", "TodoWrite", `{"todos":[{"content":"收尾","status":"pending"}]}`, "ok", false)...)
-	if got := h.todos(1); !reflect.DeepEqual(got, []string{"todo-0 pending 收尾/收尾"}) {
-		t.Fatalf("后一次 TodoWrite 换掉整份：%v", got)
-	}
-	h.feed(c, l, toolCall("m2", "t1", "TaskCreate", `{"subject":"任务"}`, "Task #1 created successfully: 任务", false)...)
-	if got := h.todos(1); !reflect.DeepEqual(got, []string{"1 pending 任务/任务"}) {
-		t.Fatalf("任务工具优先：%v", got)
+	h.feed(c, l, toolCall("m1", "w1", "update_steps", `{"steps":[{"title":"收尾","status":"pending"}]}`, "ok", false)...)
+	if got := h.todos(1); !reflect.DeepEqual(got, []string{"step-0 pending 收尾/收尾"}) {
+		t.Fatalf("后一次 update_steps 换掉整份：%v", got)
 	}
 }
 
 func TestRoundsMatchTheChecks(t *testing.T) {
 	r := transcript.New("")
 	u1 := r.AddUser("一", nil, nil, "uuid-1")
+	u1.ForkAnchor = "step-1"
 	work := &transcript.Item{Kind: transcript.KindWork, ID: "w-1"}
 	r.Items = append(r.Items, work)
 	r.AddNotice("已停止", false)
-	u2 := r.AddUser("二", nil, nil, "") // Claude Code 不认得：不能改，前一轮也剪不准
+	u2 := r.AddUser("二", nil, nil, "") // 无 ForkAnchor，且不是最后一轮：不能分叉
 	r.AddNotice("已停止", false)
 	u3 := r.AddUser("三", nil, nil, "uuid-3")
 	failed := r.AddNotice("出错了", true)
 	r.AddNotice("已停止", false)
 	for _, session := range []string{"s1", ""} {
-		c := &Conversation{r: r, session: session}
+		c := &Conversation{r: r, session: session, harness: sessionproto.HarnessAgy}
 		c.markRounds()
 		want := map[*transcript.Item]transcript.Round{
-			u1: {Rewindable: true, Forkable: false, Last: work.ID},
-			u2: {Rewindable: false, Forkable: session != "", Last: ""},
-			u3: {Rewindable: true, Forkable: session != "", Last: failed.ID},
+			u1: {Rewindable: false, Forkable: session != "", Last: work.ID},
+			u2: {Rewindable: false, Forkable: false, Last: ""},
+			u3: {Rewindable: false, Forkable: session != "", Last: failed.ID},
 		}
 		for it, w := range want {
 			got := transcript.Round{Rewindable: it.Rewindable, Forkable: it.Forkable, Last: it.RoundLast}
 			if got != w {
 				t.Errorf("会话号 %q，%s：%+v，要 %+v", session, it.Text, got, w)
 			}
-			_, _, _, ok := branchEnd(r.Items, it.ID, true, false)
+			_, _, _, ok := branchEnd(r.Items, it.ID, false, true)
 			if it.Forkable != (ok && session != "") {
 				t.Errorf("会话号 %q，%s：forkable %v，branchEnd %v", session, it.Text, it.Forkable, ok)
 			}
 		}
 	}
-	c := &Conversation{r: r, session: "s1"}
+	c := &Conversation{r: r, session: "s1", harness: sessionproto.HarnessAgy}
 	c.markRounds()
 	rev := u1.Rev()
 	c.markRounds()
@@ -161,13 +164,13 @@ func TestRoundsArePushed(t *testing.T) {
 	h, c, l := twoTurns(t)
 	first, second := h.item(1, "user", "一"), h.item(1, "user", "二")
 	answer1, answer2 := h.item(1, "answer", "回答一"), h.item(1, "answer", "回答二")
-	if first["rewindable"] != true || first["forkable"] != true || first["round_last"] != answer1["id"] ||
+	if first["rewindable"] != nil || first["round_last"] != answer1["id"] ||
 		second["round_last"] != answer2["id"] || second["forkable"] != true {
 		t.Fatalf("各轮：%v %v", first, second)
 	}
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "三"})
 	h.settle(c)
-	if third := h.item(1, "user", "三"); third["round_last"] != nil || third["rewindable"] != true {
+	if third := h.item(1, "user", "三"); third["round_last"] != nil || third["rewindable"] != nil {
 		t.Fatalf("刚发出的一轮：%v", third)
 	}
 	h.feed(c, l, initLine("s1"))
@@ -186,110 +189,9 @@ func sentUser(t *testing.T, l *fakeLink) []map[string]any {
 		t.Fatal("没发用户消息")
 	}
 	var blocks []map[string]any
-	b, _ := json.Marshal(users[len(users)-1]["message"].(map[string]any)["content"])
+	b, _ := json.Marshal(users[len(users)-1]["blocks"])
 	_ = json.Unmarshal(b, &blocks)
 	return blocks
-}
-
-func TestResendRewritesTheSameMessage(t *testing.T) {
-	h := newHarness(t)
-	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
-	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "看这张图",
-		"images": []any{map[string]any{"media_type": "image/png", "data": pngData}}, "files": []any{"/w/a.txt"}})
-	c, l := h.conv(1, "a"), h.link(0)
-	h.feed(c, l, initLine("s1"))
-	h.feed(c, l, answerLines("m1", "看到了")...)
-	h.feed(c, l, resultOK)
-	first := sentUser(t, l)
-	target := h.item(1, "user", "看这张图")
-
-	h.call(1, "conv.rewrite", map[string]any{"conv": "a", "target": target["id"], "resend": true, "text": "不看这句"})
-	req, id := waitRequest(t, l, "rewind_conversation", 1)
-	if req["target_message_uuid"] != target["uuid"] {
-		t.Fatalf("剪的位置：%v", req)
-	}
-	h.respond(c, l, id, `{"rewound":true}`, "")
-	if len(l.lines("user")) != 2 {
-		t.Fatalf("剪完没重发：%v", l.lines("user"))
-	}
-	again := sentUser(t, l)
-	if !reflect.DeepEqual(again, first) {
-		t.Fatalf("重发的和原来的不一样\n原来：%v\n重发：%v", first, again)
-	}
-	if got := h.texts(1); !reflect.DeepEqual(got, []string{"user:看这张图"}) {
-		t.Fatalf("剪完重发后的条目：%v", got)
-	}
-}
-
-func TestResendFetchesImagesFromTheRecord(t *testing.T) {
-	h := newHarness(t)
-	var fetched atomic.Int32
-	fail := atomic.Bool{}
-	h.m.deps.Store.SessionImage = func(file, ref string) (Image, error) {
-		fetched.Add(1)
-		if file != "/f.jsonl" || ref != "0.1" || fail.Load() {
-			return Image{}, errors.New("no such image")
-		}
-		return Image{MediaType: "image/png", Data: pngData}, nil
-	}
-	h.history = HistoryResult{
-		Events: []HistoryEvent{
-			{
-				Type: "user",
-				UUID: "u1",
-				Message: &transcript.Message{
-					Content: transcript.Content{Blocks: []transcript.Block{
-						{Type: "text", Text: "[Attached file: /w/b.txt]\n\n记录里的图"},
-						{Type: "image", Ref: "0.1"},
-					}},
-				},
-			},
-			histAnswer("m0", "旧回答"),
-		},
-	}
-	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "file": "/f.jsonl", "cwd": "/w"})
-	c := h.conv(1, "a")
-	waitLoaded(t, h, c)
-	h.settle(c)
-	target := h.item(1, "user", "记录里的图")
-
-	fail.Store(true)
-	b, _ := json.Marshal(map[string]any{"conv": "a", "target": target["id"], "resend": true})
-	if _, err := h.m.Request(1, "conv.rewrite", b); err == nil || !strings.Contains(err.Error(), "图片") {
-		t.Fatalf("取不回图时：%v", err)
-	}
-	if len(h.links) != 0 {
-		t.Fatal("取不回图还起了进程去剪")
-	}
-
-	fail.Store(false)
-	h.call(1, "conv.rewrite", map[string]any{"conv": "a", "target": target["id"], "resend": true})
-	l := h.link(0)
-	_, id := waitRequest(t, l, "rewind_conversation", 1)
-	h.respond(c, l, id, `{"rewound":true}`, "")
-	blocks := sentUser(t, l)
-	if len(blocks) != 2 || blocks[0]["type"] != "image" || blocks[1]["text"] != "[Attached file: /w/b.txt]\n\n记录里的图" {
-		t.Fatalf("重发的内容：%v", blocks)
-	}
-	if src := blocks[0]["source"].(map[string]any); src["media_type"] != "image/png" || src["data"] != pngData {
-		t.Fatalf("重发的图：%v", src)
-	}
-	if fetched.Load() != 2 {
-		t.Fatalf("取了 %d 次图", fetched.Load())
-	}
-}
-
-func TestRestoreCodeThenResend(t *testing.T) {
-	h, c, l := twoTurns(t)
-	second := h.item(1, "user", "二")
-	h.call(1, "conv.restore_code", map[string]any{"conv": "a", "target": second["id"], "resend": true})
-	_, id := waitRequest(t, l, "rewind_files", 1)
-	h.respond(c, l, id, `{"canRewind":true}`, "")
-	_, id = waitRequest(t, l, "rewind_conversation", 1)
-	h.respond(c, l, id, `{"rewound":true}`, "")
-	if got := sentTexts(l); !reflect.DeepEqual(got, []string{"一", "二", "二"}) {
-		t.Fatalf("发出去的：%v", got)
-	}
 }
 
 func TestOccupantIsWatchedAndReleases(t *testing.T) {
@@ -421,17 +323,17 @@ func TestCommandsAreRememberedPerCwd(t *testing.T) {
 		t.Fatal("给命令还起了进程")
 	}
 	store := NewCommandStore(path)
-	store.RememberFor(sessionproto.HarnessClaude, "/other", json.RawMessage(`[{"name":"other"}]`))
-	if got := string(store.recallFor(sessionproto.HarnessClaude, "/w")); !strings.Contains(got, "review") {
+	store.RememberFor(sessionproto.HarnessAgy, "/other", json.RawMessage(`[{"name":"other"}]`))
+	if got := string(store.recallFor(sessionproto.HarnessAgy, "/w")); !strings.Contains(got, "review") {
 		t.Fatalf("/w 的命令：%s", got)
 	}
-	if got := string(store.recallFor(sessionproto.HarnessClaude, "/new")); !strings.Contains(got, "other") {
+	if got := string(store.recallFor(sessionproto.HarnessAgy, "/new")); !strings.Contains(got, "other") {
 		t.Fatalf("没记过的目录用最近的：%s", got)
 	}
 	if err := os.WriteFile(path, []byte("{坏"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := NewCommandStore(path).recallFor(sessionproto.HarnessClaude, "/w"); got != nil {
+	if got := NewCommandStore(path).recallFor(sessionproto.HarnessAgy, "/w"); got != nil {
 		t.Fatalf("坏文件读出了：%s", got)
 	}
 }
@@ -480,8 +382,18 @@ func TestTaskOutputIsPushedWhileWatched(t *testing.T) {
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "后台跑个命令"})
 	c, l := h.conv(1, "a"), h.link(0)
 	h.feed(c, l, initLine("s1"))
-	h.feed(c, l, `{"type":"system","subtype":"task_started","task_id":"b1","task_type":"local_bash","description":"构建"}`)
-	h.feed(c, l, `{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"b1","task_type":"local_bash","description":"构建"}]}`)
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.TaskStartedBody{
+		TaskID:      "b1",
+		TaskType:    bridgeproto.TaskTypeLocalBash,
+		Description: "构建",
+	}))
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.BackgroundTasksChangedBody{
+		Tasks: []bridgeproto.BackgroundTaskSummary{{
+			TaskID:      "b1",
+			TaskType:    bridgeproto.TaskTypeLocalBash,
+			Description: "构建",
+		}},
+	}))
 
 	if v := h.call(1, "conv.task_output", map[string]any{"conv": "a", "task": "b1", "watch": true}); v != nil {
 		t.Fatalf("带 watch 的应答：%v", v)
@@ -489,7 +401,7 @@ func TestTaskOutputIsPushedWhileWatched(t *testing.T) {
 	answer := func(n int, text string) {
 		t.Helper()
 		_, id := waitRequest(t, l, "get_task_output", n)
-		b, _ := json.Marshal(map[string]any{"output": text, "total_bytes": len(text), "truncated": false})
+		b, _ := json.Marshal(bridgeproto.TaskOutputResult{Output: text, TotalBytes: int64(len(text)), Truncated: false})
 		h.respond(c, l, id, string(b), "")
 	}
 	next := func() {
@@ -506,7 +418,11 @@ func TestTaskOutputIsPushedWhileWatched(t *testing.T) {
 	if got := h.taskOutputs(1, "b1"); !reflect.DeepEqual(got, []string{"第一行\n", "第一行\n第二行\n"}) {
 		t.Fatalf("推来的输出：%q", got)
 	}
-	h.feed(c, l, `{"type":"system","subtype":"task_notification","task_id":"b1","status":"completed","summary":"退出码 0"}`)
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.TaskCompletedBody{
+		TaskID:  "b1",
+		Status:  "completed",
+		Summary: "退出码 0",
+	}))
 	next()
 	answer(4, "第一行\n第二行\n完成\n")
 	if tickTaskOutput(c, "b1") {
@@ -579,25 +495,18 @@ func TestSubagentMetaGapsFromTheAgentCall(t *testing.T) {
 }
 
 func TestUntitledTodoCarriesCode(t *testing.T) {
-	h := newHarness(t)
-	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
-	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "开工"})
-	c, l := h.conv(1, "a"), h.link(0)
-	h.feed(c, l, initLine("s1"))
-	h.feed(c, l, toolCall("m1", "t1", "TaskUpdate", `{"taskId":"9","status":"in_progress"}`, "ok", false)...)
-	todos := h.state(1, "todos").([]any)
-	var todo sessionproto.Todo
-	b, _ := json.Marshal(todos[0])
-	if err := json.Unmarshal(b, &todo); err != nil {
-		t.Fatal(err)
+	b := todoBoard{tasks: map[string]sessionproto.Todo{}}
+	b.update(map[string]any{"taskId": "9", "status": "in_progress"})
+	todos := b.list()
+	if len(todos) != 1 {
+		t.Fatalf("兜底清单长度=%d", len(todos))
 	}
+	todo := todos[0]
 	if todo.Content != "任务 #9" || todo.ContentCode != "todoUntitled" || todo.ContentIn("en") != "Task #9" || todo.ActiveFormIn("en") != "Task #9" {
 		t.Fatalf("兜底标题：%+v %q", todo, todo.ContentIn("en"))
 	}
-	h.feed(c, l, toolCall("m2", "t2", "TaskUpdate", `{"taskId":"9","subject":"写代码"}`, "ok", false)...)
-	b, _ = json.Marshal(h.state(1, "todos").([]any)[0])
-	todo = sessionproto.Todo{}
-	_ = json.Unmarshal(b, &todo)
+	b.update(map[string]any{"taskId": "9", "subject": "写代码"})
+	todo = b.list()[0]
 	if todo.Content != "写代码" || todo.ContentCode != "" || todo.ContentIn("en") != "写代码" {
 		t.Fatalf("给了标题以后：%+v", todo)
 	}

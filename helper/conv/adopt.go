@@ -3,6 +3,7 @@ package conv
 import (
 	"encoding/json"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
@@ -29,8 +30,6 @@ type Hosted struct {
 	UserMode string `json:"user_mode"`
 	// UserEffort 是用户在这个对话里显式覆盖的思考强度（核心记在托管目录的 user_effort）；未覆盖时为空
 	UserEffort string `json:"user_effort"`
-	// Ultracode 是这个进程开着 Ultracode 没有（核心记在托管目录的 ultracode）
-	Ultracode bool `json:"ultracode"`
 	// AllowAll 是 Antigravity 对话的本对话全部放行开没开（核心记在托管目录的 allow_all，经 Deps.Host.UpdateMeta）；没记过时为假
 	AllowAll bool `json:"allow_all"`
 	// Tasks 是还在跑的后台任务数；TaskEvents 是它们的事件（task_started、最后一条 background_tasks_changed、最近的 task_progress）
@@ -88,10 +87,8 @@ func (c *Conversation) adopt(h *Hosted) {
 	c.lastActivity = now
 	for _, line := range h.TaskEvents {
 		c.tasks.Observe(line, now)
-		// 后台子代理的 task_started：记下它是哪个 Agent 调用发起的（确认框上的叫法要用）
-		var e event
-		if json.Unmarshal(line, &e) == nil {
-			c.subagents.observe(e, line)
+		if f, body, err := bridgeproto.DecodeLenient(line); err == nil {
+			c.subagents.observeBus(f, body)
 		}
 	}
 	// 进程现在的模式可能是后台运行的，用户的另记在托管目录的 meta.json 里
@@ -101,14 +98,12 @@ func (c *Conversation) adopt(h *Hosted) {
 	if sessionproto.ValidEffort(c.harness, h.UserEffort) {
 		c.effort = h.UserEffort
 	}
-	c.ultracode.on = h.Ultracode
 	// 托管目录记的是用户的开关；进程的可能被后台运行切成了别的，记成未知，用户或后台运行的下一条照它自己的开关发 set_allow_all
 	c.allow.user, c.allow.process, c.allow.processUnknown = h.AllowAll, h.AllowAll, true
 	c.syncedMeta.key = h.Key
 	c.syncedMeta.title = h.Title
 	c.syncedMeta.userMode = h.UserMode
 	c.syncedMeta.userEffort = c.effort
-	c.syncedMeta.ultracode = h.Ultracode
 	c.syncedMeta.allowAll = h.AllowAll
 	c.syncedMeta.valid = true
 	if h.File != "" {
@@ -119,7 +114,7 @@ func (c *Conversation) adopt(h *Hosted) {
 }
 
 func (c *Conversation) attach(h *Hosted) {
-	p := newProcess()
+	p := newProcess(c.harness)
 	link, err := c.deps.Host.Attach(h.Key, h.Lines+1)
 	if err != nil {
 		c.endTurnState()
@@ -130,9 +125,7 @@ func (c *Conversation) attach(h *Hosted) {
 	p.link = link
 	p.events = link.Events()
 	c.proc = p
-	// 接回托管进程时按当前核心的自动压缩配置计算用量条触发线
-	_, compactPercent := c.compactConfig()
-	c.processStarted(p, nil, compactPercent)
+	c.processStarted(p)
 	// 若历史异步加载期间用户调整或清空了显式思考强度，附着完成后立即补发给已运行进程
 	if c.effort != h.UserEffort {
 		p.request(effortSettingsControl(c.effort), nil)

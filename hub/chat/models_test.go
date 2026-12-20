@@ -216,8 +216,8 @@ func TestSplitModelsAndEffortForAgy(t *testing.T) {
 	if got := FallbackModels(sessionproto.HarnessAgy); len(got) != 0 {
 		t.Fatalf("FallbackModels(agy) 应为空，实际 %+v", got)
 	}
-	if got := values(FallbackModels("")); !slices.Equal(got, []string{"fable", "opus", "sonnet", "haiku"}) {
-		t.Fatalf("默认工具的后备清单 %q", got)
+	if got := FallbackModels(""); len(got) != 0 {
+		t.Fatalf("空 harness 不应静默回退到后备清单：%+v", got)
 	}
 	catalog := coreapi.ModelCatalog{Models: []coreapi.RelayModel{{ID: "gemini-4-neon"}}}
 	if got := values(CatalogModels(sessionproto.HarnessAgy, catalog)); !slices.Equal(got, []string{"gemini-4-neon"}) {
@@ -254,14 +254,16 @@ func TestSplitModelsAndEffortForAgy(t *testing.T) {
 	if got := effortLevelsIn(harnessInfo(sessionproto.HarnessAgy), "gemini-pro-orchestrator-neon", agyModels); got == nil || len(got) != 0 {
 		t.Errorf("unadjustable model should return non-nil empty slice, got %#v", got)
 	}
-	claudeHas := func(model, level string) bool { return slices.Contains(harnessInfo("").EffortLevelsFor(model), level) }
-	if !claudeHas("gemini-4-neon-high", "xhigh") || !claudeHas("claude-opus-4-6-thinking", "xhigh") {
-		t.Error("xhigh should be supported on non-haiku models")
+	if len(harnessInfo("").EffortLevelsFor("gemini-4-neon")) != 0 {
+		t.Error("empty harness must not silently fall back to effort levels")
 	}
-	if !claudeHas("claude-haiku-5-5", "xhigh") || !claudeHas("haiku", "max") {
-		t.Error("haiku should support xhigh and max")
+	agyHas := func(model, level string) bool {
+		return slices.Contains(harnessInfo(sessionproto.HarnessAgy).EffortLevelsFor(model), level)
 	}
-	if claudeHas("opus", "unknown") {
+	if !agyHas("gemini-4-neon-high", "xhigh") || !agyHas("claude-opus-4-6-thinking", "xhigh") {
+		t.Error("xhigh should be supported on AGY models")
+	}
+	if agyHas("opus", "unknown") {
 		t.Error("unexpected effort support")
 	}
 	if got := NormalizeEffortLevels([]string{"high", "none", "low"}); !slices.Equal(got, []string{"none", "low", "high"}) {
@@ -420,45 +422,14 @@ func TestEffortMappingVariantsAndGaugeScaling(t *testing.T) {
 	}
 }
 
-func TestEffortSpecUltracodeToggle(t *testing.T) {
-	f := false
-	noEffort := []ModelOption{{Value: "plain", DisplayName: "Plain", ResolvedModel: "plain", SupportsEffort: &f}}
-	claude := sessionproto.HarnessClaude
-	cases := []struct {
-		name      string
-		harness   string
-		ultracode *Ultracode
-		models    []ModelOption
-		want      *bool
-		visible   bool
-	}{
-		{"别的工具不推", claude, nil, nil, nil, true},
-		{"用不了不给", claude, &Ultracode{On: false, Available: false}, nil, nil, true},
-		{"关着", claude, &Ultracode{On: false, Available: true}, nil, &f, true},
-		{"开着", claude, &Ultracode{On: true, Available: true}, nil, new(true), true},
-		{"模型不支持思考强度也给", claude, &Ultracode{On: true, Available: true}, noEffort, new(true), true},
-		{"模型不支持思考强度且用不了时菜单藏起来", claude, &Ultracode{Available: false}, noEffort, nil, false},
-	}
-	for _, c := range cases {
-		s := State{Harness: c.harness, ReportedModel: "plain", Ultracode: c.ultracode, Models: c.models}
-		if c.models == nil {
-			s.ReportedModel = "claude-opus-5-5"
-		}
-		spec := BuildEffortSpec(s, "", "")
-		if (spec.Ultracode == nil) != (c.want == nil) || (spec.Ultracode != nil && *spec.Ultracode != *c.want) || spec.Visible != c.visible {
-			t.Errorf("%s：Ultracode=%v Visible=%v，应为 %v %v", c.name, spec.Ultracode, spec.Visible, c.want, c.visible)
-		}
-	}
-}
-
 func TestStateDeltaFieldsClassifiedForComposer(t *testing.T) {
 	composer := []string{
-		"usage", "queued", "models", "effort", "ultracode", "speed", "speed_inherited", "agent", "extra_dirs", "sandbox", "allow_all", "steering",
+		"usage", "queued", "models", "config_options", "effort", "speed", "speed_inherited", "agent", "extra_dirs", "sandbox", "allow_all", "steering", "stop_reason",
 		"process", "agent_control", "model", "reported_model", "mode", "harness", "session", "busy", "loading_history", "earlier",
 	}
 	other := []string{
 		"title", "preview", "cwd", "status", "status_code", "status_args", "blocked", "earlier_loading", "recalled", "artifacts",
-		"swarm", "agent_tree", "prompts", "delegated_prompts", "tasks", "commands", "todos", "occupant", "key", "can_rewind", "rewinding",
+		"swarm", "agent_tree", "prompts", "delegated_prompts", "tasks", "commands", "todos", "occupant", "key",
 		"last_activity", "turn_started_at",
 	}
 	for key := range stateFields {
@@ -520,9 +491,9 @@ func TestSubagentModelDisplayAndEffort(t *testing.T) {
 	if got := SubagentModelText(sessionproto.HarnessAgy, "Gemini 4 Neon (Extra high)", "xhigh", "zh-Hans", opts); got != "Gemini 4 Neon (Extra high)" {
 		t.Fatalf("英文 Extra high 展示后缀匹配 xhigh 时不应重复拼接，got %q", got)
 	}
-	// Claude Code 与 Codex 保持原有可读名规则，并在有 effort 时补拼。
-	if got := SubagentModelText(sessionproto.HarnessClaude, "claude-haiku-4-5", "high", "zh-Hans", opts); got != "Haiku 4.5 · 高" {
-		t.Fatalf("claude 子代理模型名+思考强度不对，got %q", got)
+	// Codex 保持原有可读名规则（含中转下 claude-* 模型品牌解析），并在有 effort 时补拼。
+	if got := SubagentModelText(sessionproto.HarnessCodex, "claude-haiku-4-5", "high", "zh-Hans", opts); got != "Haiku 4.5 · 高" {
+		t.Fatalf("claude-* 模型名+思考强度不对，got %q", got)
 	}
 	if got := SubagentModelText(sessionproto.HarnessCodex, "gpt-5.4", "medium", "zh-Hans", opts); got != "GPT-5.4 · 中" {
 		t.Fatalf("codex 子代理模型名+思考强度不对，got %q", got)

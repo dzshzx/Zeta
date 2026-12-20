@@ -11,7 +11,7 @@ class SessionSelectionTest {
     private fun session(id: String, archived: Boolean = false, external: Boolean = false) =
         SessionSummary(
             id,
-            "/home/u/.claude/projects/-w/$id.jsonl",
+            "/home/u/.codex/sessions/2026/12/05/$id.jsonl",
             "/w",
             "t-$id",
             "",

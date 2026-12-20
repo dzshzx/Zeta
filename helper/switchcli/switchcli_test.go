@@ -41,14 +41,6 @@ func writeFile(t *testing.T, path, content string, perm os.FileMode) {
 	}
 }
 
-func writeClaudeLogin(t *testing.T, home, uuid, email, refresh string) {
-	t.Helper()
-	writeFile(t, filepath.Join(home, ".claude.json"),
-		fmt.Sprintf(`{"oauthAccount":{"accountUuid":%q,"emailAddress":%q,"displayName":%q}}`, uuid, email, email), 0o600)
-	writeFile(t, filepath.Join(home, ".claude", ".credentials.json"),
-		fmt.Sprintf(`{"claudeAiOauth":{"accessToken":"tok-%s","refreshToken":%q,"subscriptionType":"pro"}}`, uuid, refresh), 0o600)
-}
-
 func runCLI(t *testing.T, r *Runner, args ...string) (int, string, string) {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
@@ -75,7 +67,6 @@ func TestSwitchCLIMultiToolLifecycleRelaysJSONAndLogs(t *testing.T) {
 	r := New(home)
 	r.Now = func() time.Time { return fixedNow }
 
-	writeClaudeLogin(t, home, "uuid-claude-a", "a@claude.example", "ref-a")
 	writeFile(t, filepath.Join(home, ".codex", "auth.json"),
 		`{"auth_mode":"chatgpt","tokens":{"account_id":"acct-codex-a","access_token":"tok-codex-a"}}`, 0o600)
 	writeFile(t, filepath.Join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token"),
@@ -93,8 +84,7 @@ func TestSwitchCLIMultiToolLifecycleRelaysJSONAndLogs(t *testing.T) {
 	if err := json.Unmarshal([]byte(mustRunCLI(t, r, "--json")), &all); err != nil {
 		t.Fatalf("AllStatus unmarshal: %v", err)
 	}
-	if all.Claude.Current == nil || all.Claude.Current.Name != "claude-a" ||
-		all.Codex.Current == nil || all.Codex.Current.Name != "codex-a" ||
+	if all.Codex.Current == nil || all.Codex.Current.Name != "codex-a" ||
 		all.Agy.Current == nil || all.Agy.Current.Name != "agy-a" {
 		t.Fatalf("AllStatus mismatch: %+v", all)
 	}
@@ -102,7 +92,6 @@ func TestSwitchCLIMultiToolLifecycleRelaysJSONAndLogs(t *testing.T) {
 	const relaySecret = "sk-relay-secret-never-echo-999"
 	verifyCodexSwitchFlow(t, r, home, relaySecret)
 	verifyAgySwitchFlow(t, r, relaySecret)
-	verifyClaudeSwitchFlow(t, r, relaySecret)
 	verifySwitchLogCoversAllTools(t, home)
 }
 
@@ -144,16 +133,6 @@ func verifyAgySwitchFlow(t *testing.T, r *Runner, relaySecret string) {
 	if out := mustRunCLI(t, r, "agy", "logout", "--json"); !strings.Contains(out, `"logout"`) {
 		t.Fatalf("agy logout out=%s", out)
 	}
-}
-
-func verifyClaudeSwitchFlow(t *testing.T, r *Runner, relaySecret string) {
-	t.Helper()
-	mustRunCLI(t, r, "claude", "relay", "add", "cpa", "--url", "https://cpa.example.com", "--key", relaySecret)
-	mustRunCLI(t, r, "claude", "cpa")
-	if out := mustRunCLI(t, r, "claude", "settings"); !strings.Contains(out, "cpa.json") {
-		t.Fatalf("claude settings out=%q", out)
-	}
-	mustRunCLI(t, r, "claude", "claude-a")
 }
 
 func verifySwitchLogCoversAllTools(t *testing.T, home string) {
@@ -315,65 +294,16 @@ func TestSwitchCLIBadUsageReturns2(t *testing.T) {
 	r := New(t.TempDir())
 	for _, args := range [][]string{
 		{"unknown-tool"},
+		{"claude"},
 		{"codex", "remove"},
-		{"codex", "settings"},
+		{"codex", "use"},
 		{"codex", "relay", "add", "r1", "--unknown", "x"},
-		{"claude", "save", "extra"},
+		{"agy", "save", "extra"},
 	} {
 		code, _, errOut := runCLI(t, r, args...)
 		if code != 2 || !strings.Contains(errOut, "用法:") {
 			t.Fatalf("%v: code=%d stderr=%q, want 2 with usage", args, code, errOut)
 		}
-	}
-}
-
-func TestSwitchClaudeSettingsHonorsEnvOverrides(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("ANTHROPIC_BASE_URL", "")
-	t.Setenv("CLAUDE_CONFIG_DIR", "")
-	r := New(home)
-
-	targetFile := filepath.Join(home, ".config", "claude-switch", "targets", "cpa.json")
-	writeFile(t, targetFile, `{"env":{"ANTHROPIC_BASE_URL":"https://cpa.example"}}`, 0o600)
-	writeFile(t, filepath.Join(home, ".local", "state", "claude-switch", "current"), "cpa\n", 0o600)
-
-	code, out, errOut := runCLI(t, r, "claude", "settings")
-	if code != 0 || strings.TrimSpace(out) != targetFile {
-		t.Fatalf("默认应输出目标路径：code=%d out=%q err=%q", code, out, errOut)
-	}
-
-	// 进程已设 ANTHROPIC_BASE_URL 时必须抑制输出。
-	t.Setenv("ANTHROPIC_BASE_URL", "https://custom.example")
-	code, out, errOut = runCLI(t, r, "claude", "settings")
-	if code != 0 || strings.TrimSpace(out) != "" {
-		t.Fatalf("设置 ANTHROPIC_BASE_URL 后应抑制输出：code=%d out=%q err=%q", code, out, errOut)
-	}
-	t.Setenv("ANTHROPIC_BASE_URL", "")
-
-	// CLAUDE_CONFIG_DIR 指向带 env.ANTHROPIC_BASE_URL 的目录时也应抑制输出。
-	otherDir := filepath.Join(home, ".claude-other")
-	writeFile(t, filepath.Join(otherDir, "settings.json"), `{"env":{"ANTHROPIC_BASE_URL":"https://other.example"}}`, 0o600)
-	t.Setenv("CLAUDE_CONFIG_DIR", otherDir)
-	code, out, errOut = runCLI(t, r, "claude", "settings")
-	if code != 0 || strings.TrimSpace(out) != "" {
-		t.Fatalf("自定义 CLAUDE_CONFIG_DIR 含 base url 时应抑制输出：code=%d out=%q err=%q", code, out, errOut)
-	}
-
-	dataDir := filepath.Join(home, "usage-data")
-	t.Setenv("AGENT_USAGE_DATA_DIR", dataDir)
-	writeFile(t, filepath.Join(home, ".claude", ".credentials.json"), `{"claudeAiOauth":{"accessToken":"tok-a","refreshToken":"ref-a"}}`, 0o600)
-	writeFile(t, filepath.Join(home, ".claude.json"), `{"oauthAccount":{"accountUuid":"uuid-a","emailAddress":"a@example.com"}}`, 0o600)
-	writeFile(t, filepath.Join(home, ".local", "state", "claude-switch", "current"), "claude-a\n", 0o600)
-	if code, _, errOut := runCLI(t, r, "claude", "cpa"); code != 0 {
-		t.Fatalf("claude switch cpa: %s", errOut)
-	}
-	switches, bad, err := acctlog.ReadSwitches(dataDir, acctlog.ToolClaude)
-	if err != nil || bad != 0 || len(switches) != 1 {
-		t.Fatalf("ReadSwitches = %d (bad=%d err=%v): %+v", len(switches), bad, err, switches)
-	}
-	if switches[0].Account != "cpa" || switches[0].Before != "claude-a" || !switches[0].Target {
-		t.Fatalf("切号日志不应受 CLAUDE_CONFIG_DIR 污染：%+v", switches[0])
 	}
 }
 

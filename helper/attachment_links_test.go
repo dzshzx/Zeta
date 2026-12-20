@@ -12,7 +12,7 @@ import (
 // 从通知或会话链接打开时，列表可能还未加载。只给会话号，按各工具的原生格式读回回答。
 func TestAttachmentLinksFromSessionID(t *testing.T) {
 	const sid = "01a24bc1-541c-7c71-8f02-a4b7b8b1edad"
-	for _, tool := range []string{"claude", "agy", "codex", "codex-response"} {
+	for _, tool := range []string{"agy", "codex", "codex-response"} {
 		t.Run(tool, func(t *testing.T) {
 			e := testEnv(t)
 			cwd := filepath.Join(e.Home, "work")
@@ -20,10 +20,6 @@ func TestAttachmentLinksFromSessionID(t *testing.T) {
 			const answer = "    ![示例](example.png)\n\n[包](out/app.zip) [源码](/repo/main.go:42:3) [说明](file:///repo/README.md#L5)\n\n![预览](out/%E5%9B%BE.png)"
 			rollout := filepath.Join(e.Home, ".codex", "sessions", "2026", "12", "06", "rollout-2026-12-06T22-28-10-"+sid+".jsonl")
 			switch tool {
-			case "claude":
-				writeLines(t, filepath.Join(e.Root, "-work", sid+".jsonl"),
-					`{"type":"user","uuid":"u","cwd":`+quote(cwd)+`,"message":{"content":"打包"}}`,
-					answerLine("a", answer))
 			case "agy":
 				writeLines(t, agystore.TranscriptPath(e.Agy, sid),
 					`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>打包</USER_REQUEST>"}`,

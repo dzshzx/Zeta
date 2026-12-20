@@ -12,7 +12,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.claude.ClaudeDefaults
+import com.dzshzx.zeta.core.harness.HarnessDefaults
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.updateRemoteHosts
 import com.dzshzx.zeta.i18n.Strings
@@ -31,21 +31,11 @@ class SettingsHierarchyTest : ComposeUiTest() {
         runtime.deviceSettings.updateModelChoices(
             Fixtures.workstation.id,
             Fixtures.modelChoices,
-            Harnesses.CLAUDE,
-        )
-        runtime.deviceSettings.updateClaudeDefaults(
-            Fixtures.workstation.id,
-            ClaudeDefaults("opus", null, mapOf("claude-opus-5-5" to "high"), null),
-            Harnesses.CLAUDE,
-        )
-        runtime.deviceSettings.updateModelChoices(
-            Fixtures.workstation.id,
-            Fixtures.modelChoices,
             Harnesses.CODEX,
         )
-        runtime.deviceSettings.updateClaudeDefaults(
+        runtime.deviceSettings.updateHarnessDefaults(
             Fixtures.workstation.id,
-            ClaudeDefaults("gpt-5", null, emptyMap(), null),
+            HarnessDefaults("gpt-5", null, emptyMap(), null),
             Harnesses.CODEX,
         )
         runtime.deviceSettings.updateModelChoices(
@@ -53,13 +43,13 @@ class SettingsHierarchyTest : ComposeUiTest() {
             Fixtures.modelChoices,
             Harnesses.AGY,
         )
-        runtime.deviceSettings.updateClaudeDefaults(
+        runtime.deviceSettings.updateHarnessDefaults(
             Fixtures.workstation.id,
-            ClaudeDefaults("gemini-2.5-pro", null, emptyMap(), null),
+            HarnessDefaults("gemini-2.5-pro", null, emptyMap(), null),
             Harnesses.AGY,
         )
 
-        var activeHarness by mutableStateOf(Harnesses.CLAUDE)
+        var activeHarness by mutableStateOf(Harnesses.CODEX)
         compose.setContent {
             ProvideAppModules(runtime) {
                 ZetaTheme {
@@ -74,28 +64,19 @@ class SettingsHierarchyTest : ComposeUiTest() {
             }
         }
 
-        // Claude 本机页：第 1 组含账号与额度 + CLI 行（本机也可见），第 3 组为上下文与压缩，自动标题不在 Agent 页
+        // Codex 页：第 1 组含账号与额度 + CLI 行，第 3 组显示上下文窗口 + 自动压缩阈值与范围，无 Claude 自动压缩开关与自动标题
         compose.onNodeWithText(Strings.settingsHostAccountAndCli()).assertExists()
         compose.onNodeWithText(Strings.settingsAccountsTitle()).assertExists()
-        compose.onAllNodesWithText(Harnesses.cliName(Harnesses.CLAUDE)).assertCountEquals(2)
+        compose.onAllNodesWithText(Harnesses.cliName(Harnesses.CODEX)).assertCountEquals(1)
         compose.onNodeWithText(Strings.settingsHostDefaults()).assertExists()
         compose.scrollListTo(Strings.settingsHostContextAndCompaction()).assertExists()
         compose.scrollListTo(Strings.settingsDefaultsContextWindow()).assertExists()
-        compose.scrollListTo(Strings.settingsCompactAuto()).assertExists()
-        compose.scrollListTo(Strings.settingsCompactTiming()).assertExists()
-        compose
-            .scrollListTo(Strings.settingsHostClaudeConfig(Harnesses.title(Harnesses.CLAUDE)))
-            .assertExists()
-        compose.onAllNodesWithText(Strings.settingsCompactAutoTitle()).assertCountEquals(0)
-
-        // Codex 页：第 3 组显示上下文窗口 + 自动压缩阈值与范围，不显示自动压缩上下文开关
-        compose.runOnIdle { activeHarness = Harnesses.CODEX }
-        compose.waitForIdle()
-        compose.scrollListTo(Strings.settingsHostAccountAndCli()).assertExists()
-        compose.scrollListTo(Strings.settingsHostContextAndCompaction()).assertExists()
         compose.scrollListTo(Strings.settingsDefaultsAutoCompactLimit()).assertExists()
         compose.scrollListTo(Strings.settingsDefaultsAutoCompactScope()).assertExists()
-        compose.onAllNodesWithText(Strings.settingsCompactAuto()).assertCountEquals(0)
+        compose
+            .scrollListTo(Strings.settingsHostClaudeConfig(Harnesses.title(Harnesses.CODEX)))
+            .assertExists()
+        compose.onAllNodesWithText(Strings.settingsCompactAutoTitle()).assertCountEquals(0)
 
         // Antigravity 页：无第 3 组，第 4 组中 Sidecar 使用本地化标题
         compose.runOnIdle { activeHarness = Harnesses.AGY }

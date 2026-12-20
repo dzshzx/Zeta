@@ -21,9 +21,9 @@ type testConn struct {
 
 func dialTestCore(t *testing.T, p core.Paths) *testConn {
 	t.Helper()
-	c, _, err := core.DialExisting(p)
+	c, _, err := core.DialAndHandshake(p)
 	if err != nil {
-		t.Fatalf("DialExisting: %v", err)
+		t.Fatalf("DialAndHandshake: %v", err)
 	}
 	t.Cleanup(func() { _ = c.Close() })
 	return &testConn{c: c, br: bufio.NewReader(c)}
@@ -62,7 +62,7 @@ func startTestCore(t *testing.T, h core.Handler, idle time.Duration) (core.Paths
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv, err := core.Listen(p, core.Info{Build: 1, Version: "test"})
+	srv, err := core.Listen(p, core.Info{Build: 1, Version: "test", Protocol: core.Protocol})
 	if err != nil {
 		t.Fatal(err)
 	}

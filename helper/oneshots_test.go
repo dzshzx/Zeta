@@ -43,17 +43,10 @@ func TestStorageMethodsOverServe(t *testing.T) {
 	e, c := startOneShots(t)
 	outside := t.TempDir()
 	writeFile(t, outside+"/x.jsonl", "{}\n")
-	if err := os.MkdirAll(e.Root, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(outside, e.Root+"/escape"); err != nil {
-		t.Fatal(err)
-	}
 	writeSession(t, e, sessionA, "你好")
-	writeFile(t, e.Claude+"/settings.json", `{"cleanupPeriodDays": 7}`)
-	debug := e.Claude + "/debug/dddddddd-dddd-dddd-dddd-dddddddddddd.txt"
-	writeFile(t, debug, strings.Repeat("d", 5000))
-	age(t, debug, 2*time.Hour)
+	agyLog := filepath.Join(e.Agy, "log", "old.log")
+	writeFile(t, agyLog, strings.Repeat("d", 5000))
+	age(t, agyLog, 2*time.Hour)
 	keep := `"keep":["` + sessionA + `"]`
 
 	report := result(c, "storage.scan", keep)
@@ -62,28 +55,28 @@ func TestStorageMethodsOverServe(t *testing.T) {
 		keys = append(keys, asString(asObj(k)["key"]))
 	}
 	plans := storage.AllPlans(harness.StorageProviders())
-	if len(keys) != len(plans) || keys[0] != plans[0].Key || num(t, report["cleanupPeriodDays"]) != 7 {
+	if len(keys) != len(plans) || keys[0] != plans[0].Key {
 		t.Fatalf("scan %v", report)
 	}
 	projects := asList(report["projects"])
-	if len(projects) != 1 || asObj(projects[0])["dir"] != "-w" || asObj(projects[0])["cwd"] != "/w" || num(t, asObj(projects[0])["sessions"]) != 1 {
+	if len(projects) != 1 || asObj(projects[0])["dir"] != harness.CodexStorageProjectDir || num(t, asObj(projects[0])["sessions"]) != 1 {
 		t.Fatalf("projects %v", projects)
 	}
-	usage := result(c, "storage.sessions", `"project":"-w",`+keep)
-	sessions := asList(usage["sessions"])
-	if len(sessions) != 1 || asObj(sessions[0])["id"] != sessionA || asObj(sessions[0])["live"] != true {
+	usage := result(c, "storage.sessions", `"project":`+quoted(harness.CodexStorageProjectDir)+`,`+keep)
+	sessList := asList(usage["sessions"])
+	if len(sessList) != 1 || asObj(sessList[0])["id"] != sessionA || asObj(sessList[0])["live"] != true {
 		t.Fatalf("storage.sessions %v", usage)
 	}
-	cleaned := result(c, "storage.clean", `"kind":"claude-debug"`)
-	if cleaned["key"] != "claude-debug" || num(t, cleaned["removed"]) != 1 || cleaned["busy"] != nil {
+	cleaned := result(c, "storage.clean", `"kind":"agy-logs"`)
+	if cleaned["key"] != "agy-logs" || num(t, cleaned["removed"]) != 1 || cleaned["busy"] != nil {
 		t.Fatalf("clean %v", cleaned)
 	}
-	if _, err := os.Stat(debug); !os.IsNotExist(err) {
+	if _, err := os.Stat(agyLog); !os.IsNotExist(err) {
 		t.Fatalf("没删掉：%v", err)
 	}
 	refused(c, "storage.clean", `"kind":"apt"`)
 	refused(c, "storage.clean", `"kind":"nope"`)
-	refused(c, "storage.clean", `"kind":"tmp","keep":["../x"]`)
+	refused(c, "storage.clean", `"kind":"agy-logs","keep":["../x"]`)
 	refused(c, "storage.sessions", `"project":".."`)
 	refused(c, "storage.sessions", `"project":"../../`+filepath.Base(outside)+`"`)
 	refused(c, "storage.sessions", `"project":"escape"`)
@@ -210,10 +203,8 @@ func TestFilesLsDirsOnlyTruncatesOverMaxList(t *testing.T) {
 func TestEndElsewhereOverServe(t *testing.T) {
 	e, c := startOneShots(t)
 	const id = "aaaaaaaa-1111-4222-8333-444444444444"
-	busy, busyDone := fakeClaude(t, false)
-	register(t, e, busy, id, "", `,"status":"busy"`)
-	other, otherDone := fakeClaude(t, false)
-	register(t, e, other, "bbbbbbbb-1111-4222-8333-444444444444", "")
+	_, busyDone := agyProc(t, e, id, "busy", false)
+	_, otherDone := agyProc(t, e, "bbbbbbbb-1111-4222-8333-444444444444", "idle", false)
 
 	if got := result(c, "sessions.end_elsewhere", `"session":"`+id+`"`); num(t, got["ended"]) != 1 {
 		t.Fatalf("end_elsewhere %v", got)

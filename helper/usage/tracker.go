@@ -11,6 +11,8 @@ import (
 	"cmp"
 	"maps"
 	"strconv"
+
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 )
 
 // Tracker 累计一个对话的用量。
@@ -145,24 +147,15 @@ func (t *Tracker) changed() bool {
 	return true
 }
 
-// ProcessStarted：起了一个新进程。carried 是它起来时带着的累计（见 Carried），不知道时为 nil。compactPercent 是给这个进程的
-// 自动压缩百分比（CLAUDE_AUTOCOMPACT_PCT_OVERRIDE，0 是没给），Claude Code 报的压缩点不含它，算压缩点要用。
-func (t *Tracker) ProcessStarted(carried *Carried, compactPercent int) {
-	t.Rebase(carried)
+// ProcessStarted：起了一个新进程。compactPercent 是给这个进程的自动压缩百分比（0 是没给）。
+func (t *Tracker) ProcessStarted(compactPercent int) {
+	t.baseTokens, t.baseCost = ptr(Tokens{}), ptr(0.0)
 	t.compactPercent = compactPercent
 	// 新进程的开关和压缩点要等它自己报
 	t.autoCompact = nil
 	t.reportedThreshold = nil
 	t.liveTiming = StepTiming{}
 	t.resetClaudeTurn()
-}
-
-// Rebase：下一个 result 的基线换成 carried（见 Carried），不知道时为 nil。
-func (t *Tracker) Rebase(carried *Carried) {
-	t.baseTokens, t.baseCost = nil, nil
-	if carried != nil {
-		t.baseTokens, t.baseCost = ptr(carried.Tokens), ptr(carried.CostUSD)
-	}
 }
 
 // message 是 assistant 事件和 message_start 里的消息。
@@ -237,6 +230,9 @@ func (t *Tracker) Observe(line []byte) bool {
 
 // ObserveAt 处理一行实时输出事件，now 为宿主机收到该行的 Unix 毫秒时刻，返回用量有没有变化。
 func (t *Tracker) ObserveAt(line []byte, now int64) bool {
+	if f, body, err := bridgeproto.DecodeLenient(line); err == nil {
+		return t.observeBusFrame(f, body, now)
+	}
 	var e event
 	if !decode(line, &e) {
 		return false
@@ -249,6 +245,200 @@ func (t *Tracker) ObserveAt(line []byte, now int64) bool {
 		return false
 	}
 	return t.observeEvent(e, now)
+}
+
+func (t *Tracker) observeBusFrame(f bridgeproto.Frame, body bridgeproto.Body, now int64) bool {
+	if f.ParentAgentID != "" {
+		return false
+	}
+	switch b := body.(type) {
+	case bridgeproto.SessionInitBody:
+		t.legacyResumeTurn = ""
+		if b.Model != "" {
+			t.model = b.Model
+		}
+		return false
+	case bridgeproto.UsageUpdateBody:
+		t.externalTiming = true
+		changed := false
+		if b.Model != "" && b.Model != t.model {
+			t.model = b.Model
+			changed = t.changed()
+		}
+		if b.ContextWindow > 0 && (t.modelWindow == nil || *t.modelWindow != b.ContextWindow) {
+			t.modelWindow = ptr(b.ContextWindow)
+			if t.model != "" {
+				t.learnedModel, t.learnedWindow = t.model, b.ContextWindow
+			}
+			changed = t.changed()
+		}
+		if b.LastUsage != nil || b.TotalUsage != nil {
+			cu := CodexUsage{
+				TurnID: cmp.Or(f.TurnID, t.liveTurnID),
+				Model:  cmp.Or(b.Model, t.model),
+				Tier:   b.ServiceTier,
+				Window: b.ContextWindow,
+				AtMs:   cmp.Or(f.TimestampMs, now),
+			}
+			if b.LastUsage != nil {
+				cu.Last = busTokensPtr(b.LastUsage)
+			}
+			if b.TotalUsage != nil {
+				cu.Total = busTokensPtr(b.TotalUsage)
+			}
+			if b.Timing != nil {
+				st := busStepTiming(*b.Timing)
+				if !st.Empty() {
+					cu.Timing = &st
+				}
+			}
+			if t.ObserveCodex(cu) {
+				if turn := t.lastTurn(); turn != nil && turn.TurnID == t.codexTurn {
+					turn.InFlight = true
+				}
+				changed = true
+			}
+			if b.ContextUsed > 0 && t.setContext(b.ContextUsed) {
+				changed = true
+			}
+			return changed
+		}
+		if b.Timing != nil {
+			if st := busStepTiming(*b.Timing); !st.Empty() {
+				t.liveTiming = t.liveTiming.Add(st)
+				changed = t.changed()
+			}
+		}
+		if b.ContextUsed > 0 && t.setContext(b.ContextUsed) {
+			changed = true
+		}
+		return changed
+	case bridgeproto.TurnResultBody:
+		if b.ContextNote {
+			return false
+		}
+		t.externalTiming = true
+		if b.Timing != nil {
+			if st := busStepTiming(*b.Timing); !st.Empty() {
+				t.liveTiming = t.liveTiming.Add(st)
+			}
+		}
+		var own Tokens
+		var thought int64
+		if b.Usage != nil {
+			own = busTokens(*b.Usage)
+			thought = max(int64(0), b.Usage.ThoughtTokens)
+		}
+		models := make(map[string]modelUsage, len(b.ModelUsage))
+		for k, v := range b.ModelUsage {
+			var cw *int64
+			if v.ContextWindow > 0 {
+				cw = ptr(v.ContextWindow)
+			}
+			models[k] = modelUsage{
+				InputTokens:              v.InputTokens,
+				OutputTokens:             v.OutputTokens,
+				CacheReadInputTokens:     v.CacheReadTokens,
+				CacheCreationInputTokens: v.CacheWriteTokens,
+				ContextWindow:            cw,
+			}
+		}
+		if w := t.windowOf(models); w != nil {
+			t.modelWindow = w
+		}
+		if t.model == "" && len(models) == 1 {
+			t.model = singleModelKey(models)
+		}
+		var dur *int64
+		if b.DurationMs > 0 {
+			dur = ptr(b.DurationMs)
+		}
+		if f.Harness == bridgeproto.HarnessCodex && (t.codexTurn != "" || f.TurnID != "") {
+			return t.settleCodexTurn(cmp.Or(f.TurnID, t.codexTurn), dur)
+		}
+		if own.Total() > 0 || thought > 0 {
+			var cost *float64
+			estimated := false
+			if usd, ok := estimateTokensCost(t.model, own); ok {
+				cost, estimated = ptr(usd), true
+			}
+			turn := Turn{
+				TurnID:        cmp.Or(t.liveTurnID, f.TurnID),
+				Tokens:        own,
+				ThoughtTokens: thought,
+				CostUSD:       cost,
+				DurationMs:    dur,
+				CostEstimated: estimated,
+			}
+			turn.addTiming(t.liveTiming)
+			t.turns = append(t.turns, turn)
+			t.mainSettled = t.mainSettled.Add(own)
+			t.liveTiming = StepTiming{}
+		} else if b.IsError {
+			t.liveTiming = StepTiming{}
+		}
+		return t.changed()
+	case bridgeproto.CompactBoundaryBody:
+		t.compactions++
+		if b.PostTokens > 0 {
+			t.contextTokens = ptr(b.PostTokens)
+		} else {
+			t.contextTokens = nil
+		}
+		t.estimated = true
+		return t.changed()
+	case bridgeproto.ConversationResetBody:
+		t.contextTokens = nil
+		t.estimated = true
+		t.baseTokens, t.baseCost = nil, nil
+		if t.codexTotal.Total() > 0 {
+			t.modelWindow = nil
+		}
+		t.codexTotal, t.codexTurn, t.legacyResumeTurn = Tokens{}, "", ""
+		t.liveTurnID = ""
+		clear(t.liveMsgs)
+		t.liveTiming = StepTiming{}
+		t.resetClaudeTurn()
+		t.mainSettled, t.extMainTotal, t.extMainModel = Tokens{}, Tokens{}, ""
+		clear(t.childBase)
+		clear(t.extChildren)
+		return t.changed()
+	}
+	return false
+}
+
+func busTokens(u bridgeproto.TokenUsage) Tokens {
+	out := max(int64(0), u.OutputTokens)
+	if out == 0 {
+		out = max(int64(0), u.ThoughtTokens)
+	}
+	return Tokens{
+		Input:      max(int64(0), u.InputTokens),
+		Output:     out,
+		CacheRead:  max(int64(0), u.CacheReadTokens),
+		CacheWrite: max(int64(0), u.CacheWriteTokens),
+	}
+}
+
+func busTokensPtr(u *bridgeproto.TokenUsage) *Tokens {
+	if u == nil {
+		return nil
+	}
+	t := busTokens(*u)
+	return &t
+}
+
+func busStepTiming(st bridgeproto.StepTiming) StepTiming {
+	var out StepTiming
+	if st.TTFTMs > 0 {
+		out.TTFTMs = st.TTFTMs
+		out.TTFTSteps = 1
+	}
+	if st.DurationMs > 0 && st.OutputTokens > 0 {
+		out.DecodeMs = st.DurationMs
+		out.DecodeTokens = st.OutputTokens
+	}
+	return out
 }
 
 func (t *Tracker) observeEvent(e event, now int64) bool {
@@ -633,6 +823,49 @@ type contextUsage struct {
 	Model                string `json:"model"`
 	IsAutoCompactEnabled *bool  `json:"isAutoCompactEnabled"`
 	AutoCompactThreshold *int64 `json:"autoCompactThreshold"`
+}
+
+// ContextUsageAnsweredBus 处理 bridgeproto v2 的 get_context_usage 应答，返回用量有没有变化。
+func (t *Tracker) ContextUsageAnsweredBus(resp bridgeproto.ControlResponseBody) bool {
+	if !resp.OK || len(resp.Result) == 0 {
+		return false
+	}
+	var r bridgeproto.ContextUsageResult
+	if err := bridgeproto.DecodeControlResult(resp, &r); err != nil || r.MaxTokens <= 0 {
+		return false
+	}
+	t.claudeWindow = ptr(r.MaxTokens)
+	if r.Model != "" {
+		t.model = r.Model
+		t.learnedModel, t.learnedWindow = r.Model, r.MaxTokens
+	}
+	if t.estimated && r.TotalTokens > 0 {
+		t.contextTokens = ptr(r.TotalTokens)
+	}
+	if r.IsAutoCompactEnabled || r.AutoCompactThreshold > 0 {
+		t.autoCompact = ptr(r.IsAutoCompactEnabled)
+		t.reportedThreshold = nil
+		if r.IsAutoCompactEnabled && r.AutoCompactThreshold > 0 {
+			t.reportedThreshold = ptr(r.AutoCompactThreshold)
+		}
+	}
+	return t.changed()
+}
+
+// SettingsAnsweredBus 处理 bridgeproto v2 的 get_settings 应答：同步实际生效的思考强度，返回有没有变化。
+func (t *Tracker) SettingsAnsweredBus(resp bridgeproto.ControlResponseBody) bool {
+	if !resp.OK || len(resp.Result) == 0 {
+		return false
+	}
+	var r bridgeproto.SettingsResult
+	if err := bridgeproto.DecodeControlResult(resp, &r); err != nil {
+		return false
+	}
+	if r.Effort == t.appliedEffort {
+		return false
+	}
+	t.appliedEffort = r.Effort
+	return t.changed()
 }
 
 // ContextUsageAnswered 处理 get_context_usage 的应答（control_response 里的 response 一项），返回用量有没有变化。

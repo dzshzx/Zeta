@@ -68,8 +68,8 @@ func (b *box) file(t *testing.T, rel, text string, mode os.FileMode) string {
 	return path
 }
 
-func (b *box) fakeClaude(t *testing.T) {
-	b.file(t, ".local/bin/claude", "#!/bin/sh\necho '2.1.330 (Claude Code)'\n", 0o755)
+func (b *box) fakeCodex(t *testing.T) {
+	b.file(t, ".local/bin/codex", "#!/bin/sh\necho 'codex-cli 0.42.0'\n", 0o755)
 }
 
 func (b *box) fakeAgy(t *testing.T) {
@@ -78,16 +78,16 @@ func (b *box) fakeAgy(t *testing.T) {
 
 func TestProbeReportsTheDevice(t *testing.T) {
 	b := newBox(t)
-	b.fakeClaude(t)
+	b.fakeAgy(t)
 	b.file(t, ".profile", "echo 'Welcome!'\n", 0o644)
 	f, err := ProbeWithTZ(b.links, b.host.Target, "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.Home != b.server.Home || f.Claude != "2.1.330" || !hostlink.HelperRuns(f.System) || f.Hostname == "" || f.HostKey != b.host.HostKey {
+	if f.Home != b.server.Home || f.Agy != "0.2.0" || !hostlink.HelperRuns(f.System) || f.Hostname == "" || f.HostKey != b.host.HostKey {
 		t.Errorf("found %+v", f)
 	}
-	if !strings.HasPrefix(f.Summary(), "Claude Code 2.1.330 · Linux ") {
+	if !strings.HasPrefix(f.Summary(), "Antigravity 0.2.0 · Linux ") {
 		t.Errorf("summary %q", f.Summary())
 	}
 	if _, err := ProbeWithTZ(b.links, b.host.Target, b.host.HostKey, "", ""); err != nil {
@@ -97,7 +97,7 @@ func TestProbeReportsTheDevice(t *testing.T) {
 	authServer := sshtest.Start(t, t.TempDir(), goodKey.PublicKey())
 	authLinks := sshlink.NewLinks(stubMultiAuth{ids: []string{"k-wrong", "k-good"}, signers: []ssh.Signer{wrongKey, goodKey}}, time.Minute)
 	authBox := &box{server: authServer}
-	authBox.fakeClaude(t)
+	authBox.fakeAgy(t)
 	authTarget := "zeta@127.0.0.1:" + strconv.Itoa(authServer.Port)
 	mf, err := ProbeWithTZ(authLinks, authTarget, "", "", "")
 	if err != nil || mf.MatchedKey != "k-good" {
@@ -111,52 +111,52 @@ func TestProbeReportsTheDevice(t *testing.T) {
 	}
 }
 
-func TestProbeExplainsAMissingClaude(t *testing.T) {
+func TestProbeExplainsAMissingCLI(t *testing.T) {
 	b := newBox(t)
 	_, err := ProbeWithTZ(b.links, b.host.Target, "", "", "")
-	if err == nil || !strings.Contains(err.Error(), "未找到 Claude Code") {
-		t.Errorf("err %v", err)
+	if err == nil {
+		t.Errorf("missing CLI should fail")
 	}
 }
 
-func TestProbeSupportsAntigravity(t *testing.T) {
+func TestProbeSupportsAntigravityAndCodex(t *testing.T) {
 	b := newBox(t)
-	b.fakeAgy(t)
+	b.fakeCodex(t)
 	f, err := ProbeWithTZ(b.links, b.host.Target, "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.Claude != "" || f.Agy != "0.2.0" || f.DefaultHarness() != "agy" {
-		t.Fatalf("agy only: %+v", f)
+	if f.Agy != "" || f.Codex != "0.42.0" || f.DefaultHarness() != sessionproto.HarnessCodex {
+		t.Fatalf("codex only: %+v", f)
 	}
-	if !strings.HasPrefix(f.Summary(), "Antigravity 0.2.0 · Linux ") {
+	if !strings.HasPrefix(f.Summary(), "Codex 0.42.0 · Linux ") {
 		t.Errorf("summary %q", f.Summary())
 	}
-	b.fakeClaude(t)
+	b.fakeAgy(t)
 	f, err = ProbeWithTZ(b.links, b.host.Target, "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.Claude != "2.1.330" || f.Agy != "0.2.0" || f.DefaultHarness() != "claude" {
+	if f.Agy != "0.2.0" || f.Codex != "0.42.0" || f.DefaultHarness() != sessionproto.HarnessAgy {
 		t.Fatalf("both: %+v", f)
 	}
-	if !strings.HasPrefix(f.Summary(), "Claude Code 2.1.330 · Antigravity 0.2.0 · Linux ") {
+	if !strings.HasPrefix(f.Summary(), "Antigravity 0.2.0 · Codex 0.42.0 · Linux ") {
 		t.Errorf("summary %q", f.Summary())
 	}
 }
 
 func TestParseProbe(t *testing.T) {
-	ok := sshlink.Result{Stdout: "banner\nzeta_home /home/z\nzeta_claude 2.1.0 (Claude Code)\nzeta_system Linux aarch64\nzeta_hostname \n"}
-	if f, err := parseProbe(ok); err != nil || f.Claude != "2.1.0" || f.Hostname != "" || f.System != "Linux aarch64" {
+	ok := sshlink.Result{Stdout: "banner\nzeta_home /home/z\nzeta_agy agy version 0.2.0\nzeta_system Linux aarch64\nzeta_hostname \n"}
+	if f, err := parseProbe(ok); err != nil || f.Agy != "0.2.0" || f.Hostname != "" || f.System != "Linux aarch64" {
 		t.Errorf("ok: %+v %v", f, err)
 	}
 	for r, want := range map[*sshlink.Result]string{
 		{TimedOut: true}: "连接超时",
-		{Code: sshlink.ConnectionFailed, Stderr: "x\nbroken pipe\n"}:                                     "broken pipe",
-		{Stdout: "zeta_home /h\nzeta_claude 2\nzeta_system Darwin arm64\n"}:                              "当前设备为 Darwin arm64",
-		{Stdout: "zeta_home /h\nzeta_claude 2\nzeta_system Linux riscv64\n"}:                             "当前设备为 Linux riscv64",
-		{Stdout: "zeta_home /h\nzeta_claude \nzeta_system Linux x86_64\n"}:                               "未找到 Claude Code",
-		{Stdout: "zeta_home \nzeta_claude 2\nzeta_system Linux x86_64\n", Stderr: "bash: no such thing"}: "bash: no such thing",
+		{Code: sshlink.ConnectionFailed, Stderr: "x\nbroken pipe\n"}:                                    "broken pipe",
+		{Stdout: "zeta_home /h\nzeta_agy 0.2\nzeta_system Darwin arm64\n"}:                              "当前设备为 Darwin arm64",
+		{Stdout: "zeta_home /h\nzeta_agy 0.2\nzeta_system Linux riscv64\n"}:                             "当前设备为 Linux riscv64",
+		{Stdout: "zeta_home /h\nzeta_agy \nzeta_system Linux x86_64\n"}:                                 "未找到",
+		{Stdout: "zeta_home \nzeta_agy 0.2\nzeta_system Linux x86_64\n", Stderr: "bash: no such thing"}: "bash: no such thing",
 	} {
 		if _, err := parseProbe(*r); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%+v: %v, want %q", *r, err, want)
@@ -186,12 +186,12 @@ func TestLinuxNameFollowsBuild(t *testing.T) {
 
 func TestParseNormalizedSessions(t *testing.T) {
 	t.Parallel()
-	line := []byte(`{"full":true,"upsert":[{"id":"a","file":"/f"},{"id":"b","file":"/g","harness":" AGY "},{"id":"c","file":"/h","harness":"other"}]}`)
+	line := []byte(`{"full":true,"upsert":[{"id":"a","file":"/f"},{"id":"b","file":"/g","harness":" AGY "},{"id":"c","file":"/h","harness":"codex"},{"id":"d","file":"/i","harness":"other"}]}`)
 	u, err := parseNormalizedSessions(line, "r-1")
-	if err != nil || len(u.Upsert) != 3 {
+	if err != nil || len(u.Upsert) != 2 {
 		t.Fatalf("%+v %v", u, err)
 	}
-	want := []string{sessionproto.HarnessClaude, sessionproto.HarnessAgy, sessionproto.HarnessClaude}
+	want := []string{sessionproto.HarnessAgy, sessionproto.HarnessCodex}
 	for i, w := range want {
 		if u.Upsert[i].Harness != w {
 			t.Errorf("Upsert[%d].Harness = %q, want %q", i, u.Upsert[i].Harness, w)

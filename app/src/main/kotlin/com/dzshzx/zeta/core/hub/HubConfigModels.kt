@@ -2,13 +2,13 @@ package com.dzshzx.zeta.core.hub
 
 import androidx.compose.runtime.Immutable
 import com.dzshzx.zeta.core.EffortLevels
-import com.dzshzx.zeta.core.claude.AutoCompactChoice
-import com.dzshzx.zeta.core.claude.ClaudeDefaults
+import com.dzshzx.zeta.core.harness.AutoCompactChoice
+import com.dzshzx.zeta.core.harness.HarnessDefaults
 import com.dzshzx.zeta.core.hub.wire.AssistantEffortWire
-import com.dzshzx.zeta.core.hub.wire.ClaudeDefaultsWire
-import com.dzshzx.zeta.core.hub.wire.ClaudeLocalWire
 import com.dzshzx.zeta.core.hub.wire.DeviceDefaultsWire
 import com.dzshzx.zeta.core.hub.wire.EffortConfigWire
+import com.dzshzx.zeta.core.hub.wire.HarnessDefaultsWire
+import com.dzshzx.zeta.core.hub.wire.HarnessLocalWire
 import com.dzshzx.zeta.core.hub.wire.HubWireJson
 import com.dzshzx.zeta.core.hub.wire.ModelChoicesWire
 import com.dzshzx.zeta.core.hub.wire.ModelEffortWire
@@ -59,19 +59,13 @@ data class HubPrefsPatch(
             !darkSet && autoLoadRemoteImages == null && busySendMode == null && wrapLines == null
 }
 
-/** 从 `zeta-hub` 的 `claudecfg.local` 返回的单台设备本地 Claude 设置。 */
-data class HubClaudeLocal(
-    val autoCompact: Boolean,
-    val compactPercent: Int?,
+/** 从 `zeta-hub` 的 `harnesscfg.local` 返回的单台设备本地配置。 */
+data class HubHarnessLocal(
     val autoTitle: Boolean,
     val cwd: String,
-    val compactPercents: List<Int> = emptyList(),
     val compactWindows: List<Long> = emptyList(),
     val idleChoices: List<Int> = emptyList(),
 ) {
-    fun effectiveCompactPercents(): List<Int> =
-        compactPercents.filter { it in 1..100 }.ifEmpty { DEFAULT_COMPACT_PERCENTS }
-
     fun effectiveCompactWindows(): List<Long> =
         compactWindows.filter { it > 0L }.ifEmpty { DEFAULT_COMPACT_WINDOWS }
 
@@ -79,14 +73,13 @@ data class HubClaudeLocal(
         idleChoices.filter { it >= 0 }.ifEmpty { DEFAULT_IDLE_CHOICES }
 
     companion object {
-        private val DEFAULT_COMPACT_PERCENTS = listOf(50, 60, 70, 80, 90)
         private val DEFAULT_COMPACT_WINDOWS =
             listOf(200_000L, 300_000L, 400_000L, 500_000L, 600_000L, 800_000L, 1_000_000L)
         private val DEFAULT_IDLE_CHOICES = listOf(5, 10, 30, 60, 120, 0)
     }
 }
 
-/** 从 `zeta-hub` 的 `claudecfg.models` 返回的单个模型选项（对应 `hub/chat.ModelChoice`）。 */
+/** 从 `zeta-hub` 的 `harnesscfg.models` 返回的单个模型选项（对应 `hub/chat.ModelChoice`）。 */
 @Immutable
 data class HubModelChoice(
     val value: String,
@@ -115,7 +108,7 @@ data class HubModelChoice(
         get() = preset.ifEmpty { label }
 }
 
-/** 随 `zeta-hub` 的默认配置与模型清单返回的默认思考强度配置页单行（对应 `hub/claudecfg.EffortRow`）。 */
+/** 随 `zeta-hub` 的默认配置与模型清单返回的默认思考强度配置页单行（对应 `hub/harnesscfg.EffortRow`）。 */
 @Immutable
 data class HubEffortRow(
     val model: String,
@@ -125,7 +118,7 @@ data class HubEffortRow(
 )
 
 /**
- * 随 `zeta-hub` 的默认配置与模型清单返回的默认思考强度统一投影（对应 `hub/claudecfg.EffortConfig`）； `inlineLevels`
+ * 随 `zeta-hub` 的默认配置与模型清单返回的默认思考强度统一投影（对应 `hub/harnesscfg.EffortConfig`）； `inlineLevels`
  * 非空即表示内联思考强度下拉可见。
  */
 @Immutable
@@ -137,30 +130,30 @@ data class HubEffortConfig(
 )
 
 /**
- * 从 `zeta-hub` 的 `claudecfg.defaults` / `claudecfg.setdefaults` 返回的设备本地偏好与远端默认值合并快照。 [rev]
+ * 从 `zeta-hub` 的 `harnesscfg.defaults` / `harnesscfg.setdefaults` 返回的设备本地偏好与远端默认值合并快照。 [rev]
  * 按中枢算出投影的先后递增，回包可能乱序到达，比手上小的不采用。
  */
 data class HubDeviceDefaults(
-    val local: HubClaudeLocal?,
-    val defaults: ClaudeDefaults,
+    val local: HubHarnessLocal?,
+    val defaults: HarnessDefaults,
     val effort: HubEffortConfig = HubEffortConfig(),
     val rev: Long = 0L,
 )
 
 /**
- * 从 `zeta-hub` 的 `claudecfg.assistant_effort` 返回的数字助理可选思考强度。[ready] 为 false
+ * 从 `zeta-hub` 的 `harnesscfg.assistant_effort` 返回的数字助理可选思考强度。[ready] 为 false
  * 时中枢还没读到模型清单或默认配置，[levels] 不作数。
  */
 data class HubAssistantEffort(val ready: Boolean, val levels: List<String>)
 
-/** 从 `zeta-hub` 的 `claudecfg.models` 返回的清单，以及按它重算的思考强度投影（中枢还没读到默认配置时为 null）。 */
+/** 从 `zeta-hub` 的 `harnesscfg.models` 返回的清单，以及按它重算的思考强度投影（中枢还没读到默认配置时为 null）。 */
 data class HubModelsReply(
     val choices: HubModelChoices,
     val effort: HubEffortConfig? = null,
     val rev: Long = 0L,
 )
 
-/** 发往 `zeta-hub` `claudecfg.setdefaults` 的一项默认配置改动；空串或 0 是清回工具默认。 */
+/** 发往 `zeta-hub` `harnesscfg.setdefaults` 的一项默认配置改动；空串或 0 是清回工具默认。 */
 sealed interface HubDefaultsChange {
     data class Model(val value: String?) : HubDefaultsChange
 
@@ -182,7 +175,7 @@ sealed interface HubDefaultsChange {
     data class AutoCompactScope(val scope: String) : HubDefaultsChange
 }
 
-/** 从 `zeta-hub` 的 `claudecfg.models` 返回的 Orchestrator 可选基础模型与支持思考强度档位。 */
+/** 从 `zeta-hub` 的 `harnesscfg.models` 返回的 Orchestrator 可选基础模型与支持思考强度档位。 */
 @Immutable
 data class HubOrchestratorModel(
     val value: String,
@@ -192,7 +185,7 @@ data class HubOrchestratorModel(
     val defaultEffort: String = "",
 )
 
-/** 从 `zeta-hub` 的 `claudecfg.models` 返回的模型来源与清单。 */
+/** 从 `zeta-hub` 的 `harnesscfg.models` 返回的模型来源与清单。 */
 @Immutable
 data class HubModelChoices(
     val source: String,
@@ -243,24 +236,21 @@ internal object HubConfigDecoder {
             ),
         )
 
-    fun decodeLocal(obj: JsonObject): HubClaudeLocal {
-        val wire = HubWireJson.decode(ClaudeLocalWire.serializer(), obj, "claudecfg.local")
+    fun decodeLocal(obj: JsonObject): HubHarnessLocal {
+        val wire = HubWireJson.decode(HarnessLocalWire.serializer(), obj, "harnesscfg.local")
         return decodeLocalWire(wire)
     }
 
-    private fun decodeLocalWire(wire: ClaudeLocalWire): HubClaudeLocal =
-        HubClaudeLocal(
-            autoCompact = wire.autoCompact,
-            compactPercent = wire.compactPercent.takeIf { it in 1..100 },
+    private fun decodeLocalWire(wire: HarnessLocalWire): HubHarnessLocal =
+        HubHarnessLocal(
             autoTitle = wire.autoTitle,
             cwd = wire.cwd,
-            compactPercents = wire.compactPercents.orEmpty(),
             compactWindows = wire.compactWindows.orEmpty(),
             idleChoices = wire.idleChoices.orEmpty(),
         )
 
     fun decodeDeviceDefaults(obj: JsonObject): HubDeviceDefaults {
-        val wire = HubWireJson.decode(DeviceDefaultsWire.serializer(), obj, "claudecfg.defaults")
+        val wire = HubWireJson.decode(DeviceDefaultsWire.serializer(), obj, "harnesscfg.defaults")
         return HubDeviceDefaults(
             local = decodeLocalWire(wire.local),
             defaults = decodeDefaultsWire(wire.defaults),
@@ -269,9 +259,9 @@ internal object HubConfigDecoder {
         )
     }
 
-    private fun decodeDefaultsWire(wire: ClaudeDefaultsWire?): ClaudeDefaults {
-        val w = wire ?: ClaudeDefaultsWire()
-        return ClaudeDefaults(
+    private fun decodeDefaultsWire(wire: HarnessDefaultsWire?): HarnessDefaults {
+        val w = wire ?: HarnessDefaultsWire()
+        return HarnessDefaults(
             model = w.model.ifEmpty { null },
             permissionMode = w.permissionMode.ifEmpty { null },
             efforts =
@@ -287,7 +277,6 @@ internal object HubConfigDecoder {
             compactWindow = w.compactWindow.takeIf { it > 0 },
             compactWindowMin = w.compactWindowMin,
             toolPermission = w.toolPermission.ifEmpty { null },
-            autoCompactEnabled = w.autoCompactEnabled,
             autoCompactPercent = w.autoCompactPercent.takeIf { it > 0 },
             autoCompactChoices =
                 w.autoCompactChoices.orEmpty().map { AutoCompactChoice(it.percent, it.tokens) },
@@ -300,7 +289,11 @@ internal object HubConfigDecoder {
 
     fun decodeAssistantEffort(obj: JsonObject): HubAssistantEffort {
         val wire =
-            HubWireJson.decode(AssistantEffortWire.serializer(), obj, "claudecfg.assistant_effort")
+            HubWireJson.decode(
+                AssistantEffortWire.serializer(),
+                obj,
+                "harnesscfg.assistant_effort",
+            )
         return HubAssistantEffort(wire.ready, wire.levels.orEmpty())
     }
 
@@ -355,7 +348,7 @@ internal object HubConfigDecoder {
         )
 
     fun decodeModelsReply(obj: JsonObject): HubModelsReply {
-        val wire = HubWireJson.decode(ModelChoicesWire.serializer(), obj, "claudecfg.models")
+        val wire = HubWireJson.decode(ModelChoicesWire.serializer(), obj, "harnesscfg.models")
         return HubModelsReply(
             choices = decodeModelsWire(wire),
             effort = wire.effort?.let(::decodeEffortConfigWire),

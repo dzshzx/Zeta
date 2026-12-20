@@ -305,7 +305,7 @@ private fun MergedStepRow(
     onOpenSubagent: ((String) -> Unit)?,
 ) {
     val open = folds.rowOpen(row)
-    val diffs = row.steps.mapNotNull { (it as? ToolStep)?.diff }
+    val diffs = row.steps.flatMap { (it as? ToolStep)?.allDiffs().orEmpty() }
     val elapsed = row.steps.sumOf { it.elapsedMs(0L) ?: 0L }
     val running = row.runningStep
     val failed = row.failedCount

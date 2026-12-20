@@ -1,4 +1,4 @@
-// Package uitest 是界面测试共用的等待：界面接着真的后台（假 serve、核心、假 Claude）时，等它在真的时间里走到某个状态。只给测试用。
+// Package uitest 是界面测试共用的等待：界面接着真的后台（假 serve、核心、假 AGY）时，等它在真的时间里走到某个状态。只给测试用。
 package uitest
 
 import (

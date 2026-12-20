@@ -7,12 +7,11 @@ import (
 	"strings"
 )
 
-// 起工具 CLI 的 shell 脚本统一用下面几段拼：ShellPath 打头把 ~/.local/bin 补到 PATH 末尾（Claude Code 等 CLI 的安装程序
-// 放在那里，有的设备只在交互 shell 里把它加进 PATH）；命令名用 ClaudeBin、AgyBin、CodexBin，环境变量 ZETA_*_BIN
+// 起工具 CLI 的 shell 脚本统一用下面几段拼：ShellPath 打头把 ~/.local/bin 补到 PATH 末尾（CLI 的安装程序
+// 放在那里，有的设备只在交互 shell 里把它加进 PATH）；命令名用 AgyBin、CodexBin，环境变量 ZETA_*_BIN
 // 指定了可执行文件就用它，否则按名字在 PATH 里找。
 const (
 	ShellPath = `export PATH="$PATH:$HOME/.local/bin"; `
-	ClaudeBin = `"${ZETA_CLAUDE_BIN:-claude}"`
 	AgyBin    = `"${ZETA_AGY_BIN:-agy}"`
 	CodexBin  = `"${ZETA_CODEX_BIN:-codex}"`
 )

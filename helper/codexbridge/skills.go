@@ -6,6 +6,7 @@ import (
 	"maps"
 	"strings"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
@@ -62,11 +63,7 @@ func (b *bridge) reloadSkillsAndEmit() {
 		if b.Closing.Load() {
 			return
 		}
-		b.Emit(map[string]any{
-			"type":     "system",
-			"subtype":  "commands_updated",
-			"commands": cmds,
-		})
+		b.emitBus(bridgeproto.Header{}, bridgeproto.CommandsUpdatedBody{Commands: cmds})
 	})
 }
 
@@ -116,27 +113,27 @@ func parseSkillsList(raw json.RawMessage) ([]codexSkill, map[string]codexSkill) 
 	return ordered, byName
 }
 
-func (b *bridge) buildCommandsList() []map[string]any {
+func (b *bridge) buildCommandsList() []bridgeproto.SlashCommand {
 	b.skillsMu.RLock()
 	skills := append([]codexSkill(nil), b.skills...)
 	b.skillsMu.RUnlock()
 
-	cmds := make([]map[string]any, 0, len(builtinCodexCommands)+len(skills))
+	cmds := make([]bridgeproto.SlashCommand, 0, len(builtinCodexCommands)+len(skills))
 	for _, c := range builtinCodexCommands {
-		cmds = append(cmds, map[string]any{
-			"name":        c.Name,
-			"description": c.Description,
+		cmds = append(cmds, bridgeproto.SlashCommand{
+			Name:        c.Name,
+			Description: c.Description,
+			Kind:        "command",
 		})
 	}
 	for _, s := range skills {
 		if isBuiltinCodexCommand(strings.ToLower(s.Name)) {
 			continue
 		}
-		cmds = append(cmds, map[string]any{
-			"name":        s.Name,
-			"description": s.Description,
-			"kind":        "skill",
-			"skillPath":   s.Path,
+		cmds = append(cmds, bridgeproto.SlashCommand{
+			Name:        s.Name,
+			Description: s.Description,
+			Kind:        "skill",
 		})
 	}
 	return cmds

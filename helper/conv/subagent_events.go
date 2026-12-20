@@ -1,17 +1,17 @@
 package conv
 
 import (
-	"bytes"
 	"cmp"
 	"encoding/json"
 	"slices"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
-// subagentSystem 是输出流里子代理开始（task_started）、结局（task_notification）用到的几项。
+// subagentSystem 是输出流里子代理开始（task_started）、结局（task_completed）用到的几项。
 type subagentSystem struct {
 	TaskType    string `json:"task_type"`
 	ToolUseID   string `json:"tool_use_id"`
@@ -21,39 +21,124 @@ type subagentSystem struct {
 	Summary     string `json:"summary"`
 }
 
-// agentResult 是主对话里 Agent 调用的结果上带着的子代理 id（前台的做完时、后台的一起来就有）。
-type agentResult struct {
-	ToolUseResult struct {
-		AgentID string `json:"agentId"`
-	} `json:"tool_use_result"`
-}
-
-func (s *subagentObserver) observe(e event, line []byte) {
-	switch {
-	case e.Type == "system" && (e.Subtype == "task_started" || e.Subtype == "task_notification"):
-		var sys subagentSystem
-		if json.Unmarshal(line, &sys) == nil && sys.TaskID != "" {
-			s.observeTask(e.Subtype, sys)
+func (s *subagentObserver) observeBus(f bridgeproto.Frame, body bridgeproto.Body) {
+	switch b := body.(type) {
+	case bridgeproto.TaskStartedBody:
+		if b.TaskID != "" {
+			s.observeTask("task_started", subagentSystem{
+				TaskType:    string(b.TaskType),
+				ToolUseID:   b.ToolUseID,
+				TaskID:      b.TaskID,
+				Description: b.Description,
+			})
 		}
-	case (e.Type == "assistant" || e.Type == "user") && e.Message != nil && e.ParentToolUseID != "":
-		// 兼容 Claude Code（callID -> s.ids.get -> AgentID）、斜杠命令子代理（s.parents）与 Antigravity（直接 UUID）
-		l := s.resolveLog(cmp.Or(s.parents.get(e.ParentToolUseID), e.ParentToolUseID))
-		if l != nil && len(l.watchers) > 0 &&
-			l.t.observeLive(SubagentEvent{Type: e.Type, Timestamp: s.now(), watchStart: l.watchStart, Message: *e.Message, ToolUseResult: e.ToolUseResult}) {
-			s.publish(l)
-			s.follow(l)
+	case bridgeproto.TaskCompletedBody:
+		if b.TaskID != "" {
+			status := b.Status
+			if status == "killed" {
+				status = "stopped"
+			}
+			s.observeTask("task_notification", subagentSystem{
+				TaskID:  b.TaskID,
+				Status:  status,
+				Summary: b.Summary,
+			})
 		}
-	case e.Type == "user" && e.Message != nil && bytes.Contains(line, []byte(`"agentId"`)):
-		var r agentResult
-		if json.Unmarshal(line, &r) != nil || r.ToolUseResult.AgentID == "" {
-			return
+	case bridgeproto.ToolUpdateBody:
+		if b.SubagentID != "" && b.ToolCallID != "" {
+			s.bindCallToAgent(b.ToolCallID, b.SubagentID)
 		}
-		for _, b := range e.Message.Content.Blocks {
-			if b.ToolUseID != "" {
-				s.bindCallToAgent(b.ToolUseID, r.ToolUseResult.AgentID)
-				return
+		if f.ParentAgentID != "" {
+			s.observeBusSubagentTool(f.ParentAgentID, b.ToolCallID, b.Name, b.RawInput)
+		}
+	case bridgeproto.ToolResultBody:
+		if b.SubagentID != "" && b.ToolCallID != "" {
+			s.bindCallToAgent(b.ToolCallID, b.SubagentID)
+		}
+		if f.ParentAgentID != "" {
+			l := s.resolveLog(cmp.Or(s.parents.get(f.ParentAgentID), f.ParentAgentID))
+			if l != nil && len(l.watchers) > 0 {
+				var content transcript.Content
+				if len(b.Content) > 0 {
+					for _, cb := range b.Content {
+						switch cb.Type {
+						case "text":
+							if cb.Text != "" {
+								content.Blocks = append(content.Blocks, transcript.Block{Type: "text", Text: cb.Text})
+							}
+						case "image":
+							blk := transcript.Block{Type: "image", Ref: cb.Ref}
+							blk.Source.Data = cb.Data
+							content.Blocks = append(content.Blocks, blk)
+						}
+					}
+				}
+				if len(content.Blocks) == 0 {
+					content.Text = b.Text
+				}
+				msg := transcript.Message{
+					Content: transcript.Content{Blocks: []transcript.Block{{
+						Type:      "tool_result",
+						ToolUseID: b.ToolCallID,
+						IsError:   b.IsError || b.Status == bridgeproto.ToolFailed,
+						Content:   content,
+					}}},
+				}
+				if l.t.observeLive(SubagentEvent{Type: "user", Timestamp: s.now(), watchStart: l.watchStart, Message: msg}) {
+					s.publish(l)
+					s.follow(l)
+				}
 			}
 		}
+	case bridgeproto.ToolCallBody:
+		if f.ParentAgentID != "" {
+			s.observeBusSubagentTool(f.ParentAgentID, b.ToolCallID, b.Name, b.RawInput)
+		}
+	case bridgeproto.AssistantMessageBody:
+		if f.ParentAgentID != "" {
+			l := s.resolveLog(cmp.Or(s.parents.get(f.ParentAgentID), f.ParentAgentID))
+			if l != nil && len(l.watchers) > 0 {
+				blocks := make([]transcript.Block, 0, len(b.Blocks))
+				for _, cb := range b.Blocks {
+					blocks = append(blocks, transcript.Block{
+						Type:     cb.Type,
+						Text:     cb.Text,
+						Thinking: cb.Thinking,
+						Fold:     cb.Fold,
+						ID:       cb.ToolID,
+						Name:     cb.ToolName,
+						Input:    cb.Input,
+					})
+				}
+				msg := transcript.Message{ID: b.MessageID, Model: b.Model, Content: transcript.Content{Blocks: blocks}}
+				if l.t.observeLive(SubagentEvent{Type: "assistant", Timestamp: s.now(), watchStart: l.watchStart, Message: msg}) {
+					s.publish(l)
+					s.follow(l)
+				}
+			}
+		}
+	}
+}
+
+func (s *subagentObserver) observeBusSubagentTool(parentID, callID, name string, input json.RawMessage) {
+	if callID == "" {
+		return
+	}
+	l := s.resolveLog(cmp.Or(s.parents.get(parentID), parentID))
+	if l == nil || len(l.watchers) == 0 {
+		return
+	}
+	msg := transcript.Message{
+		Content: transcript.Content{Blocks: []transcript.Block{{
+			Type:  "tool_use",
+			ID:    callID,
+			Name:  cmp.Or(name, "tool"),
+			Input: input,
+		}}},
+	}
+	if l.t.observeLive(SubagentEvent{Type: "assistant", Timestamp: s.now(), watchStart: l.watchStart, Message: msg}) {
+		s.publish(l)
+		s.follow(l)
 	}
 }
 

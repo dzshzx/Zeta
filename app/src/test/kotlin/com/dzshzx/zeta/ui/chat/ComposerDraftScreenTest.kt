@@ -3,16 +3,10 @@ package com.dzshzx.zeta.ui.chat
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTouchInput
-import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.ChatItem
 import com.dzshzx.zeta.core.Conversation
-import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.core.coreItems
@@ -43,10 +37,8 @@ class ComposerDraftScreenTest : ComposeUiTest() {
             )
         if (items.isNotEmpty()) {
             conversation.coreItems(items)
-            conversation.core { it.copy(canRewind = true) }
-        } else {
-            conversation.core { it }
         }
+        conversation.core { it }
         conversations.park(conversation)
         conversations.openConversation(id)
     }
@@ -132,39 +124,5 @@ class ComposerDraftScreenTest : ComposeUiTest() {
         show(runtime)
         compose.onNode(hasSetTextAction()).performTextInput("停手就存")
         awaitStored(runtime, "s-a", "停手就存")
-    }
-
-    @Test
-    fun editingKeepsTheRealDraft() {
-        val runtime = readyRuntimeWithDrafts()
-        val chat =
-            listOf(
-                UserItem("u1", "原来的问题", uuid = "uuid-1", rewindable = true),
-                AnswerItem("a1", "原来的回答", streaming = false),
-            )
-        compose.runOnUiThread { runtime.openSession("s-a", chat) }
-        show(runtime)
-        compose.onNode(hasSetTextAction()).performTextInput("我的草稿")
-        awaitStored(runtime, "s-a", "我的草稿")
-
-        compose.onNodeWithText("原来的问题").performTouchInput { longClick() }
-        compose.waitForIdle()
-        compose.onNodeWithText("编辑").performClick()
-        compose.waitForIdle()
-        compose.onNode(hasSetTextAction()).assertTextEquals("原来的问题")
-        pause(1_000)
-        runtime.bridge.flush()
-        compose.waitForIdle()
-        assertEquals("编辑中不存", "我的草稿", storedText("s-a"))
-
-        compose.runOnUiThread { runtime.conversations.startNew() }
-        compose.waitForIdle()
-        runtime.bridge.flush()
-        compose.waitForIdle()
-        assertEquals("我的草稿", storedText("s-a"))
-        compose.runOnUiThread { runtime.openSession("s-a", chat) }
-        compose.waitForIdle()
-        compose.onNode(hasSetTextAction()).assertTextEquals("我的草稿")
-        compose.onAllNodesWithText("编辑消息").assertCountEquals(0)
     }
 }

@@ -20,8 +20,8 @@ import (
 func TestSidebarSearch(t *testing.T) {
 	f := newChatFixture(t)
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Upsert: []hostlink.Session{
-		{ID: "s2", File: "/home/box/.claude/projects/-w/s2.jsonl", Title: "看看日志", Cwd: "/srv/logs", Updated: at(10)},
-		{ID: "s3", File: "/home/box/.claude/projects/-w/s3.jsonl", Title: "部署脚本", Cwd: "/srv/deploy", Updated: at(5), Archived: true},
+		{ID: "s2", File: "/home/box/.gemini/antigravity-cli/brain/s2.jsonl", Title: "看看日志", Cwd: "/srv/logs", Updated: at(10)},
+		{ID: "s3", File: "/home/box/.gemini/antigravity-cli/brain/s3.jsonl", Title: "部署脚本", Cwd: "/srv/deploy", Updated: at(5), Archived: true},
 	}})
 	f.devices.Handle("sessions.search", func(l *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
 		if strings.Contains(strings.ToLower("…部署前先跑登录的测试…"), strings.ToLower(c.Str("query"))) {
@@ -82,9 +82,9 @@ func TestCurrentSessionCard(t *testing.T) {
 
 func (f *chatFixture) listSample() {
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
-		{ID: "s1", File: "/home/box/.claude/projects/-w/s1.jsonl", Title: "改 README 的构建命令", Cwd: "/home/box/project", Updated: at(14)},
-		{ID: "s2", File: "/home/box/.claude/projects/-w/s2.jsonl", Title: "修登录页", Cwd: "/home/box/web", Updated: at(13)},
-		{ID: "s3", File: "/home/box/.claude/projects/-w/s3.jsonl", Title: "看看日志", Cwd: "/srv/logs", Updated: at(14) - 3*86400*1000},
+		{ID: "s1", File: "/home/box/.gemini/antigravity-cli/brain/s1.jsonl", Title: "改 README 的构建命令", Cwd: "/home/box/project", Updated: at(14)},
+		{ID: "s2", File: "/home/box/.gemini/antigravity-cli/brain/s2.jsonl", Title: "修登录页", Cwd: "/home/box/web", Updated: at(13)},
+		{ID: "s3", File: "/home/box/.gemini/antigravity-cli/brain/s3.jsonl", Title: "看看日志", Cwd: "/srv/logs", Updated: at(14) - 3*86400*1000},
 	}})
 	tester.Refresh(f.tt)
 }
@@ -92,8 +92,8 @@ func (f *chatFixture) listSample() {
 func TestEndedSessionsKeepTitleInk(t *testing.T) {
 	f := newChatFixture(t)
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Upsert: []hostlink.Session{
-		{ID: "s2", File: "/home/box/.claude/projects/-w/s2.jsonl", Title: "跑完的对话", Cwd: "/srv/done", Updated: at(12), Ended: true},
-		{ID: "s3", File: "/home/box/.claude/projects/-w/s3.jsonl", Title: "还开着的对话", Cwd: "/srv/live", Updated: at(11)},
+		{ID: "s2", File: "/home/box/.gemini/antigravity-cli/brain/s2.jsonl", Title: "跑完的对话", Cwd: "/srv/done", Updated: at(12), Ended: true},
+		{ID: "s3", File: "/home/box/.gemini/antigravity-cli/brain/s3.jsonl", Title: "还开着的对话", Cwd: "/srv/live", Updated: at(11)},
 	}})
 	tester.Refresh(f.tt)
 	ended := func(title string) bool {
@@ -118,7 +118,7 @@ func TestEndedSessionsKeepTitleInk(t *testing.T) {
 	}
 	// 进程又起来了（live 为真推来）：读屏不再说已结束
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Upsert: []hostlink.Session{
-		{ID: "s2", File: "/home/box/.claude/projects/-w/s2.jsonl", Title: "跑完的对话", Cwd: "/srv/done", Updated: at(12)},
+		{ID: "s2", File: "/home/box/.gemini/antigravity-cli/brain/s2.jsonl", Title: "跑完的对话", Cwd: "/srv/done", Updated: at(12)},
 	}})
 	tester.Refresh(f.tt)
 	if ended("跑完的对话") {
@@ -151,7 +151,7 @@ func (f *fixture) darkestInk(t *testing.T, text string) int {
 func TestRowMoreMenuStaysOpenOffRow(t *testing.T) {
 	f := newChatFixture(t)
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Upsert: []hostlink.Session{
-		{ID: "s4", File: "/home/box/.claude/projects/-w/s4.jsonl", Title: "别的对话", Cwd: "/w", Updated: at(13)},
+		{ID: "s4", File: "/home/box/.gemini/antigravity-cli/brain/s4.jsonl", Title: "别的对话", Cwd: "/w", Updated: at(13)},
 	}})
 	tester.Refresh(f.tt)
 	r, ok := f.tt.Find("别的对话")
@@ -208,7 +208,7 @@ func TestRowMoreMenuStaysOpenOffRow(t *testing.T) {
 func TestRowHoverCard(t *testing.T) {
 	f := newChatFixture(t)
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Upsert: []hostlink.Session{
-		{ID: "s4", File: "/home/box/.claude/projects/-w/s4.jsonl", Title: "终端里的对话", Cwd: "/srv/term", Updated: at(13), External: true},
+		{ID: "s4", File: "/home/box/.gemini/antigravity-cli/brain/s4.jsonl", Title: "终端里的对话", Cwd: "/srv/term", Updated: at(13), External: true},
 	}})
 	f.devices.PushActivity(f.id, map[string]hostlink.Activity{"s4": {State: "waiting"}})
 	tester.Refresh(f.tt)
@@ -281,7 +281,7 @@ func TestSidebarMarksDrafts(t *testing.T) {
 func TestEndedSessionDescriptionKeepsPlaceAndDraft(t *testing.T) {
 	f := newChatFixture(t)
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Upsert: []hostlink.Session{
-		{ID: "s2", File: "/home/box/.claude/projects/-w/s2.jsonl", Title: "已结束带草稿", Cwd: "/srv/done", Updated: at(12), Ended: true},
+		{ID: "s2", File: "/home/box/.gemini/antigravity-cli/brain/s2.jsonl", Title: "已结束带草稿", Cwd: "/srv/done", Updated: at(12), Ended: true},
 	}})
 	tester.Refresh(f.tt)
 	f.click(t, "已结束带草稿")
@@ -303,8 +303,8 @@ func TestEndedSessionDescriptionKeepsPlaceAndDraft(t *testing.T) {
 func TestSidebarTrailingSlotNoJumpAndWaitingPreserved(t *testing.T) {
 	f := newChatFixture(t)
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
-		{ID: "s1", File: "/home/box/.claude/projects/-w/s1.jsonl", Title: "一个足够长会被截断的标题用于测试行尾零横跳效果", Cwd: "/home/box/project", Updated: at(14)},
-		{ID: "s2", File: "/home/box/.claude/projects/-w/s2.jsonl", Title: "待确认的会话", Cwd: "/home/box/web", Updated: at(13)},
+		{ID: "s1", File: "/home/box/.gemini/antigravity-cli/brain/s1.jsonl", Title: "一个足够长会被截断的标题用于测试行尾零横跳效果", Cwd: "/home/box/project", Updated: at(14)},
+		{ID: "s2", File: "/home/box/.gemini/antigravity-cli/brain/s2.jsonl", Title: "待确认的会话", Cwd: "/home/box/web", Updated: at(13)},
 	}})
 	f.devices.PushActivity(f.id, map[string]hostlink.Activity{
 		"s1": {State: "answering"},
@@ -502,7 +502,7 @@ func TestSidebarFoldFiltersSelectionAndRevealsResult(t *testing.T) {
 	f := newChatFixture(t)
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
 		{ID: "s1", Pinned: true, Title: "修登录页", Harness: "codex", Updated: at(13)},
-		{ID: "s2", Title: "查索引", Harness: "claude", Updated: at(12)},
+		{ID: "s2", Title: "查索引", Harness: "agy", Updated: at(12)},
 	}})
 	f.tt.Frame()
 	f.click(t, "置顶")

@@ -8,6 +8,7 @@ import (
 
 	codexacct "github.com/dzshzx/Zeta/helper/accounts/codex"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/codexitem"
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/helper/usage"
@@ -41,6 +42,8 @@ type bgTask struct {
 const maxTaskOutputBytes = tasks.MaxOutputBytes
 
 type trackedTool struct {
+	name       string
+	callSent   bool
 	inputSent  bool
 	done       bool
 	outputBuf  strings.Builder
@@ -52,7 +55,7 @@ func (tr *trackedTool) tailOutput(maxBytes int) (text string, total int64, trunc
 }
 
 type turnStream struct {
-	*bridgekit.TurnStream
+	*codexStreamEmitter
 	streamedItems map[string]bool
 	tools         map[string]*trackedTool
 	timing        usage.StepTimer
@@ -70,13 +73,13 @@ func (ts *turnStream) hasRunningTool() bool {
 func (b *bridge) newTurnStream() *turnStream {
 	t := b.activeTurn
 	return &turnStream{
-		TurnStream:    bridgekit.NewTurnStream(b.ids.Next("codex-turn-"), b.Emit, func() string { return t.usage.Model }),
-		streamedItems: map[string]bool{},
-		tools:         map[string]*trackedTool{},
+		codexStreamEmitter: newCodexStreamEmitter(b, b.ids.Next("codex-turn-"), func() string { return t.usage.Model }),
+		streamedItems:      map[string]bool{},
+		tools:              map[string]*trackedTool{},
 	}
 }
 
-// handleServerNotify 处理 app-server 的通知。Codex 终端界面不显示的通知这里也不管（见 codex-rs/tui/src/chatwidget/protocol.rs）。
+// handleServerNotify 处理 app-server 的通知。
 func (b *bridge) handleServerNotify(method string, params json.RawMessage) {
 	if method == "serverRequest/resolved" {
 		b.onRequestResolved(params)
@@ -132,8 +135,6 @@ func (b *bridge) handleServerNotify(method string, params json.RawMessage) {
 	}
 }
 
-// otherThread 是通知所属的别的线程，属于主对话时为空。子代理的通知也从同一条连接来，混进来会把它的步骤、回复算到主对话里，
-// 还会在它结束时提前结束主对话这一轮。子代理自己的内容由核心读它的会话记录显示。
 func (b *bridge) otherThread(params json.RawMessage) string {
 	return b.otherThreadID("", params)
 }
@@ -152,7 +153,6 @@ func (b *bridge) otherThreadID(tid string, params json.RawMessage) string {
 	return tid
 }
 
-// onSubagentTurnCompleted：子代理出错或被停下时 Codex 不发 subAgentActivity，只有它自己这一轮的结束通知。
 func (b *bridge) onSubagentTurnCompleted(threadID string, raw json.RawMessage) {
 	var p struct {
 		Turn agentTurn `json:"turn"`
@@ -190,7 +190,10 @@ func (b *bridge) compactBoundary(raw json.RawMessage, itemID string) {
 		return
 	}
 	t.lastCompactID = cmp.Or(itemID, "legacy")
-	b.Emit(map[string]any{"type": "system", "subtype": "compact_boundary", "session_id": t.sid})
+	b.emitBus(bridgeproto.Header{SessionID: t.sid}, bridgeproto.CompactBoundaryBody{
+		Trigger: "auto",
+		Anchor:  itemID,
+	})
 }
 
 func (t *turnState) matches(turnID string) bool {
@@ -207,17 +210,17 @@ func (b *bridge) onTurnStarted(raw json.RawMessage) {
 	if json.Unmarshal(raw, &p) != nil {
 		return
 	}
-	// 轮次编号以开轮请求的应答为准，通知只在还不知道时补上：审查时这条通知带的是内部子线程的编号
 	if t := b.activeTurn; p.Turn.ID != "" && t.matches(p.Turn.ID) && t.turnID == "" {
 		b.setTurnIDLocked(t, p.Turn.ID)
 	}
 }
 
-// emitTurnBound 报出用户消息 uuid 归入哪一个原生轮次，核心据此标记那条消息。开轮的在轮次编号确定时报（编号更正时再报一次），
-// 中途追加的在 Codex 收下时报。
 func (b *bridge) emitTurnBound(uuid, turnID string) {
 	if turnID != "" {
-		b.Emit(map[string]any{"type": "system", "subtype": "turn_bound", "turn_id": turnID, "command_uuid": uuid})
+		b.emitBus(bridgeproto.Header{}, bridgeproto.TurnBoundBody{
+			TurnID:      turnID,
+			CommandUUID: uuid,
+		})
 	}
 }
 
@@ -234,7 +237,6 @@ func (b *bridge) setTurnIDLocked(t *turnState, id string) {
 	}
 }
 
-// interruptAsync 让 Codex 停下这一轮，不等结果：停下后由 turn/completed 收尾。
 func (b *bridge) interruptAsync(sid, turnID string) {
 	go func() { _, _ = b.rpc.Call("turn/interrupt", map[string]any{"threadId": sid, "turnId": turnID}) }()
 }
@@ -324,6 +326,16 @@ func (b *bridge) onToolOutputDelta(raw json.RawMessage) {
 	if tr := ts.tools[p.ItemID]; tr != nil {
 		tr.outputBuf.WriteString(p.Delta)
 		tr.totalBytes += int64(len(p.Delta))
+		b.emitBus(bridgeproto.Header{}, bridgeproto.ToolUpdateBody{
+			ToolCallID: p.ItemID,
+			Name:       tr.name,
+			Status:     bridgeproto.ToolInProgress,
+			Terminals: []bridgeproto.ToolTerminalBlock{{
+				TerminalID:  p.ItemID,
+				OutputDelta: p.Delta,
+				Running:     true,
+			}},
+		})
 	}
 }
 
@@ -377,7 +389,7 @@ func (b *bridge) onItemStarted(raw json.RawMessage) {
 	case "contextCompaction":
 		ts.timing.LockEnd(b.Now().UnixMilli())
 		ts.timing.ClearRequestStart()
-		b.Emit(map[string]any{"type": "system", "subtype": "status", "status": "compacting", "session_id": b.SessionID()})
+		b.emitBus(bridgeproto.Header{}, bridgeproto.StatusUpdateBody{Status: bridgeproto.StatusCompacting})
 	default:
 		for _, s := range it.Steps() {
 			b.startStep(ts, s)
@@ -385,7 +397,6 @@ func (b *bridge) onItemStarted(raw json.RawMessage) {
 	}
 }
 
-// onUserMessageStarted：Codex 收下了一条用户消息。第一条是开这一轮的，之后的是中途追加的，按发送顺序对上。
 func (b *bridge) onUserMessageStarted(ts *turnStream) {
 	t := b.activeTurn
 	if t == nil || t.finished || t.stream != ts {
@@ -405,7 +416,7 @@ func (b *bridge) onUserMessageStarted(ts *turnStream) {
 		ts.timing.MarkRequestStart(b.Now().UnixMilli())
 	}
 	if st.q.UUID != "" {
-		b.Emit(map[string]any{"type": "command_lifecycle", "command_uuid": st.q.UUID, "state": "started"})
+		b.emitCommandLifecycle(st.q.UUID, bridgeproto.LifecycleStarted)
 		b.emitTurnBound(st.q.UUID, t.turnID)
 	}
 }
@@ -420,7 +431,7 @@ func (b *bridge) onItemCompleted(raw json.RawMessage) {
 	if ts == nil {
 		if it.Type == "commandExecution" {
 			for _, s := range it.Steps() {
-				b.Emit(stepResult(s, ""))
+				b.emitStepResult(s, "")
 			}
 		}
 		return
@@ -443,7 +454,7 @@ func (b *bridge) onItemCompleted(raw json.RawMessage) {
 	case "userMessage":
 		b.remoteAnswer(ts, it)
 	case "contextCompaction":
-		b.Emit(map[string]any{"type": "system", "subtype": "status", "status": nil, "session_id": b.SessionID()})
+		b.emitBus(bridgeproto.Header{}, bridgeproto.StatusUpdateBody{Status: bridgeproto.StatusIdle})
 		b.compactBoundary(raw, it.ID)
 		if !ts.hasRunningTool() {
 			ts.timing.MarkRequestStart(b.Now().UnixMilli())
@@ -459,15 +470,34 @@ func (b *bridge) startStep(ts *turnStream, s codexitem.Step) *trackedTool {
 	tr, exists := ts.tools[s.ID]
 	if !exists {
 		ts.timing.LockEnd(b.Now().UnixMilli())
-		tr = &trackedTool{}
+		ts.CloseOpenBlock()
+		tr = &trackedTool{name: s.Tool}
 		ts.tools[s.ID] = tr
-		ts.StartToolBlock(s.ID, s.Tool)
-	} else if !tr.inputSent {
-		ts.BeginToolPrep()
+	} else {
+		ts.CloseOpenBlock()
 	}
-	if !tr.inputSent && !s.Pending {
+	if !tr.callSent {
+		tr.callSent = true
+		var rawIn json.RawMessage
+		if !s.Pending && len(s.Input) > 0 {
+			tr.inputSent = true
+			rawIn, _ = json.Marshal(s.Input)
+		}
+		b.emitBus(bridgeproto.Header{}, bridgeproto.ToolCallBody{
+			ToolCallID: s.ID,
+			Name:       s.Tool,
+			Status:     bridgeproto.ToolInProgress,
+			RawInput:   rawIn,
+		})
+	} else if !tr.inputSent && !s.Pending {
 		tr.inputSent = true
-		ts.EmitToolInput(s.ID, s.Tool, s.Input)
+		rawIn, _ := json.Marshal(s.Input)
+		b.emitBus(bridgeproto.Header{}, bridgeproto.ToolUpdateBody{
+			ToolCallID: s.ID,
+			Name:       s.Tool,
+			Status:     bridgeproto.ToolInProgress,
+			RawInput:   rawIn,
+		})
 	}
 	return tr
 }
@@ -490,32 +520,69 @@ func (b *bridge) finishStep(ts *turnStream, it codexitem.Item, s codexitem.Step)
 		agentID = it.AgentThreadID
 		b.trackSubagentStarted(it.ID, agentID, it.AgentName())
 	}
-	b.Emit(stepResult(s, agentID))
+	b.emitStepResult(s, agentID)
 	ts.AdvanceMsg()
 	if !ts.hasRunningTool() {
 		ts.timing.MarkRequestStart(b.Now().UnixMilli())
 	}
 }
 
-func stepResult(s codexitem.Step, agentID string) map[string]any {
-	var images []any
+func (b *bridge) emitStepResult(s codexitem.Step, agentID string) {
+	status := bridgeproto.ToolCompleted
+	if s.IsErr {
+		status = bridgeproto.ToolFailed
+	}
+	var content []bridgeproto.ToolContentBlock
+	if s.Result != "" {
+		content = append(content, bridgeproto.ToolContentBlock{Type: "text", Text: s.Result})
+	}
 	for _, img := range s.Images {
 		if mediaType, data, ok := img.Load(); ok {
-			images = append(images, bridgekit.ImageBlock(mediaType, data))
+			content = append(content, bridgeproto.ToolContentBlock{
+				Type:      "image",
+				MediaType: mediaType,
+				Data:      data,
+			})
 		}
 	}
-	ev := bridgekit.ToolResultEvent("", s.ID, s.IsErr, bridgekit.ResultContent(s.Result, images))
-	tur := s.ToolUseResultMap()
-	if agentID != "" {
-		if tur == nil {
-			tur = map[string]any{}
+	var diffs []bridgeproto.ToolDiff
+	if s.Extra != nil {
+		if hunks, ok := s.Extra["structuredPatch"].([]bridgekit.PatchHunk); ok && len(hunks) > 0 {
+			protoHunks := make([]bridgeproto.PatchHunk, 0, len(hunks))
+			for _, h := range hunks {
+				protoHunks = append(protoHunks, bridgeproto.PatchHunk{
+					OldStart: h.OldStart,
+					OldLines: h.OldLines,
+					NewStart: h.NewStart,
+					NewLines: h.NewLines,
+					Lines:    slices.Clone(h.Lines),
+				})
+			}
+			oldEmpty := ""
+			pathStr, _ := s.Input["path"].(string)
+			diffs = append(diffs, bridgeproto.ToolDiff{
+				Path:    cmp.Or(pathStr, s.Result),
+				OldText: &oldEmpty,
+				Hunks:   protoHunks,
+			})
 		}
-		tur["agentId"] = agentID
 	}
-	if tur != nil {
-		ev["tool_use_result"] = tur
+	var meta json.RawMessage
+	if tur := s.ToolUseResultMap(); tur != nil {
+		meta, _ = json.Marshal(tur)
 	}
-	return ev
+	b.emitBus(bridgeproto.Header{}, bridgeproto.ToolResultBody{
+		ToolCallID: s.ID,
+		Name:       s.Tool,
+		Status:     status,
+		IsError:    s.IsErr,
+		ExitCode:   s.ExitCode,
+		Text:       s.Result,
+		Content:    content,
+		Diffs:      diffs,
+		SubagentID: agentID,
+		Meta:       meta,
+	})
 }
 
 func (b *bridge) trackCollab(it codexitem.Item, tool string) string {
@@ -558,17 +625,13 @@ func (b *bridge) trackSubagentStarted(callID, agentID, desc string) {
 	}
 	b.activeTasks[agentID] = &bgTask{id: agentID, description: desc}
 	b.emitBackgroundTasksChanged()
-	ev := map[string]any{
-		"type":        "system",
-		"subtype":     "task_started",
-		"task_id":     agentID,
-		"tool_use_id": callID,
-		"task_type":   "local_agent",
-	}
-	if desc != "" {
-		ev["description"] = desc
-	}
-	b.Emit(ev)
+	b.emitBus(bridgeproto.Header{}, bridgeproto.TaskStartedBody{
+		TaskID:      agentID,
+		ToolUseID:   callID,
+		TaskType:    bridgeproto.TaskTypeLocalAgent,
+		Description: desc,
+		StartedAtMs: b.Now().UnixMilli(),
+	})
 }
 
 func (b *bridge) finishSubagentTask(agentID, status string) {
@@ -579,29 +642,28 @@ func (b *bridge) finishSubagentTask(agentID, status string) {
 		return
 	}
 	delete(b.activeTasks, agentID)
-	b.Emit(map[string]any{
-		"type":    "system",
-		"subtype": "task_notification",
-		"task_id": agentID,
-		"status":  status,
+	b.emitBus(bridgeproto.Header{}, bridgeproto.TaskCompletedBody{
+		TaskID:    agentID,
+		Status:    status,
+		EndTimeMs: b.Now().UnixMilli(),
 	})
 	b.emitBackgroundTasksChanged()
 }
 
 func (b *bridge) emitBackgroundTasksChanged() {
-	list := make([]map[string]any, 0, len(b.activeTasks))
+	list := make([]bridgeproto.BackgroundTaskSummary, 0, len(b.activeTasks))
 	for _, t := range b.activeTasks {
-		item := map[string]any{"task_id": t.id, "task_type": "local_agent"}
-		if t.description != "" {
-			item["description"] = t.description
-		}
-		list = append(list, item)
+		list = append(list, bridgeproto.BackgroundTaskSummary{
+			TaskID:      t.id,
+			TaskType:    bridgeproto.TaskTypeLocalAgent,
+			Description: t.description,
+			Status:      "running",
+		})
 	}
-	b.Emit(map[string]any{
-		"type":    "system",
-		"subtype": "background_tasks_changed",
-		"tasks":   list,
+	slices.SortFunc(list, func(a, b bridgeproto.BackgroundTaskSummary) int {
+		return cmp.Compare(a.TaskID, b.TaskID)
 	})
+	b.emitBus(bridgeproto.Header{}, bridgeproto.BackgroundTasksChangedBody{Tasks: list})
 }
 
 func (b *bridge) onTurnPlanUpdated(raw json.RawMessage) {
@@ -613,13 +675,19 @@ func (b *bridge) onTurnPlanUpdated(raw json.RawMessage) {
 	if json.Unmarshal(raw, &p) != nil || len(p.Plan) == 0 {
 		return
 	}
-	ts := b.streamFor(p.TurnID)
-	if ts == nil {
+	if ts := b.streamFor(p.TurnID); ts == nil {
 		return
 	}
-	b.finishStep(ts, codexitem.Item{}, codexitem.Step{
-		ID: b.ids.Next("codex-plan-"), Tool: "update_plan", Input: codexitem.PlanInput(p.Plan),
-		Result: cmp.Or(p.Explanation, "plan updated"),
+	entries := make([]bridgeproto.PlanEntry, 0, len(p.Plan))
+	for _, step := range p.Plan {
+		entries = append(entries, bridgeproto.PlanEntry{
+			Content: step.Step,
+			Status:  bridgeproto.NormalizePlanStatus(step.Status),
+		})
+	}
+	b.emitBus(bridgeproto.Header{TurnID: p.TurnID}, bridgeproto.PlanUpdateBody{
+		Explanation: p.Explanation,
+		Entries:     entries,
 	})
 }
 
@@ -652,6 +720,8 @@ func (b *bridge) onTokenUsageUpdated(raw json.RawMessage) {
 	t.usage.TurnID, t.usage.Window = id, b.windowSize
 	t.usage.AtMs = b.Now().UnixMilli()
 	t.usage.Last, t.usage.Total = p.TokenUsage.Last.tokens(), p.TokenUsage.Total.tokens()
+	t.lastBusUsage = p.TokenUsage.Last.bridgeTokens()
+	t.totalBusUsage = p.TokenUsage.Total.bridgeTokens()
 	t.usage.Timing = nil
 	var hasNewOutput bool
 	var stepOut int64
@@ -674,11 +744,15 @@ func (b *bridge) onTokenUsageUpdated(raw json.RawMessage) {
 			t.usage.Timing = &timing
 		}
 	}
-	b.Emit(bridgekit.StreamEvent(map[string]any{
-		"type":        "message_delta",
-		"usage":       map[string]any{"input_tokens": b.contextTokens},
-		"codex_usage": t.usage,
-	}))
+	b.emitBus(bridgeproto.Header{TurnID: id}, bridgeproto.UsageUpdateBody{
+		ContextUsed:   b.contextTokens,
+		ContextWindow: b.windowSize,
+		LastUsage:     t.lastBusUsage,
+		TotalUsage:    t.totalBusUsage,
+		Model:         t.usage.Model,
+		ServiceTier:   t.usage.Tier,
+		Timing:        toBridgeTiming(t.usage.Timing),
+	})
 }
 
 func (b *bridge) onThreadNameUpdated(raw json.RawMessage) {
@@ -699,7 +773,7 @@ func (b *bridge) updateThreadName(name string) {
 		return
 	}
 	b.title = title
-	b.Emit(map[string]any{"type": "system", "subtype": "session_title_changed", "title": title})
+	b.emitBus(bridgeproto.Header{}, bridgeproto.SessionTitleChangedBody{Title: title})
 }
 
 func (b *bridge) onRateLimitsUpdated(raw json.RawMessage) {
@@ -707,12 +781,9 @@ func (b *bridge) onRateLimitsUpdated(raw json.RawMessage) {
 	if err != nil || len(info) == 0 {
 		return
 	}
-	ev := map[string]any{
-		"type":            "rate_limit_event",
-		"rate_limit_info": info,
+	infoRaw, err := json.Marshal(info)
+	if err != nil {
+		return
 	}
-	if sid := b.SessionID(); sid != "" {
-		ev["session_id"] = sid
-	}
-	b.Emit(ev)
+	b.emitBus(bridgeproto.Header{}, bridgeproto.RateLimitBody{Info: infoRaw})
 }

@@ -19,7 +19,7 @@ class LiveUpdateTest {
             LiveUpdate.status(
                 key = "s1",
                 modelLabel = "Claude Sonnet 4.5",
-                harness = Harnesses.CLAUDE,
+                harness = Harnesses.AGY,
                 step = Step("运行 ls", StepKind.TOOL),
                 startedAt = 42,
             )
@@ -48,7 +48,7 @@ class LiveUpdateTest {
             LiveUpdate.resolveRunTitle(
                 scheduleName = "每日早报",
                 modelLabel = "Claude Sonnet 4.5",
-                harness = Harnesses.CLAUDE,
+                harness = Harnesses.AGY,
             ),
         )
         assertEquals(
@@ -56,15 +56,15 @@ class LiveUpdateTest {
             LiveUpdate.resolveRunTitle(
                 scheduleName = null,
                 modelLabel = "Opus 4.6",
-                harness = Harnesses.CLAUDE,
+                harness = Harnesses.AGY,
             ),
         )
         assertEquals(
-            "Claude",
+            "Antigravity",
             LiveUpdate.resolveRunTitle(
                 scheduleName = null,
                 modelLabel = "",
-                harness = Harnesses.CLAUDE,
+                harness = Harnesses.AGY,
             ),
         )
         assertEquals(

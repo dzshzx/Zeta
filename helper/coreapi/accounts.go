@@ -87,8 +87,8 @@ func planLabel(plan, subscription string) string {
 	return string(unicode.ToUpper(r)) + subscription[size:]
 }
 
-// ClaudeProcess 是 ~/.claude/sessions 登记的一个还开着的 Claude Code 进程。Owner 是托管它的 Zeta 包（zeta、zeta-dev…），别处起的为空。
-type ClaudeProcess struct {
+// HarnessProcess 是登记在册的一个活跃 CLI 会话进程。Owner 是托管它的 Zeta 包（zeta、zeta-dev…），别处起的为空。
+type HarnessProcess struct {
 	PID    int    `json:"pid"`
 	Owner  string `json:"owner"`
 	Status string `json:"status"`
@@ -101,11 +101,11 @@ type AccountList struct {
 	Current *Account `json:"current"`
 	// Accounts 是要列的账号：在用的在前，再是存着的其他账号。
 	Accounts []Account `json:"accounts"`
-	// Procs 是开着的 Claude Code 进程。
-	Procs []ClaudeProcess `json:"procs"`
-	// Blocker 说明别的包或终端里的 Claude Code 挡着换号，没有时为空。
+	// Procs 是活跃的 CLI 进程。
+	Procs []HarnessProcess `json:"procs"`
+	// Blocker 说明别的包或终端里的进程挡着换号，没有时为空。
 	Blocker string `json:"blocker,omitempty"`
-	// Relays 是中转（claude-switch 的非账号目标），按名字排；在用中转时 Current 为 nil，那一项的 Current 为真。
+	// Relays 是中转，按名字排；在用中转时 Current 为 nil，那一项的 Current 为真。
 	Relays []Relay `json:"relays"`
 }
 

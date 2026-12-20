@@ -602,7 +602,7 @@ class PromptSheetTest : ComposeUiTest() {
             listOf(
                 SessionSummary(
                     id = targetId,
-                    file = "/home/dzshzx/.claude/projects/-w/$targetId.jsonl",
+                    file = "/home/dzshzx/.codex/sessions/2026/12/05/$targetId.jsonl",
                     cwd = "/workspace/claude",
                     title = "目标会话",
                     preview = "",

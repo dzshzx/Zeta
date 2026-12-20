@@ -52,10 +52,10 @@ func TestSaidFillsToolTitleInUILanguage(t *testing.T) {
 }
 
 func TestPromptsSaidFillsToolTitle(t *testing.T) {
-	p := prompt.Parse([]byte(`{"type":"control_request","request_id":"r","request":{"subtype":"can_use_tool","tool_name":"Read",
-		"input":{"file_path":"/w/a.go"}}}`))
+	p := prompt.Parse([]byte(`{"type":"control_request","request_id":"r","request":{"subtype":"can_use_tool","tool_name":"read_file",
+		"input":{"Path":"/w/a.go"}}}`))
 	out := promptsSaid([]prompt.Prompt{*p}, "en")
-	if out[0].Title != "Read a.go" || out[0].Notice != "Zeta wants to use Read" || out[0].Icon != "code" {
+	if out[0].Title != "Read a.go" || out[0].Notice != "Zeta wants to use read_file" || out[0].Icon != "code" {
 		t.Errorf("确认 = %+v", out[0])
 	}
 	if p.Title != "读取 a.go" {
@@ -78,10 +78,10 @@ func TestToolDetail(t *testing.T) {
 		}
 		return rep.Text
 	}
-	if got := call(`{"name":"Write","input":{"file_path":"/w/a.txt","content":"整个文件"}}`); got != "/w/a.txt\n\n整个文件" {
-		t.Errorf("Write 的详情 = %q", got)
+	if got := call(`{"name":"write_file","input":{"Path":"/w/a.txt","Content":"整个文件"}}`); got != "/w/a.txt\n\n整个文件" {
+		t.Errorf("write_file 的详情 = %q", got)
 	}
-	if got := call(`{"step_id":"s-off","name":"Bash","input":{"command":"echo hi"}}`); got != "echo hi" {
+	if got := call(`{"step_id":"s-off","name":"run_command","input":{"CommandLine":"echo hi"}}`); got != "echo hi" {
 		t.Errorf("带 step_id 的离线回退详情 = %q", got)
 	}
 	if got := call(`{"name":"call_mcp_tool","input":{"ServerName":"phone","ToolName":"shell","Arguments":{"command":"id"}}}`); got != "id" {
@@ -90,7 +90,7 @@ func TestToolDetail(t *testing.T) {
 	if got := call(`{"name":"mcp__github__create_issue","input":{"title":"bug"}}`); !strings.Contains(got, `"title": "bug"`) {
 		t.Errorf("MCP 工具的详情是整份参数：%q", got)
 	}
-	if got := call(`{"name":"Read"}`); got != "" {
+	if got := call(`{"name":"read_file"}`); got != "" {
 		t.Errorf("没有参数时详情为空：%q", got)
 	}
 }

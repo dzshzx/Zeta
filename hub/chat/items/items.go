@@ -42,12 +42,10 @@ type Item struct {
 	Peer        string `json:"peer"`
 	PeerSession string `json:"peer_session,omitempty"`
 	PeerHarness string `json:"peer_harness,omitempty"`
-	// Rewindable、Forkable、RoundLast：user 这一轮能做什么，核心算好的（docs/core.md 的 conv.items）。Rewindable 是能编辑、
-	// 重新生成、删除这一轮、还原代码；Forkable 是能从这一轮之后分支；RoundLast 是这一轮的操作排挂在哪一项下面，
-	// 这一轮除了用户消息只有灰色提示时为空。真能做还要 conv.state 的 can_rewind 为真。
-	Rewindable bool   `json:"rewindable"`
-	Forkable   bool   `json:"forkable"`
-	RoundLast  string `json:"round_last"`
+	// Forkable、RoundLast：user 这一轮能做什么，核心算好的（docs/core.md 的 conv.items）。Forkable 是能从这一轮之后分支；
+	// RoundLast 是这一轮的操作排挂在哪一项下面，这一轮除了用户消息只有灰色提示时为空。
+	Forkable  bool   `json:"forkable"`
+	RoundLast string `json:"round_last"`
 	// Streaming：answer、thought 还在逐字送来。
 	Streaming bool `json:"streaming"`
 	// Error：notice 是出错的提示。
@@ -144,29 +142,54 @@ const (
 type ToolStatus string
 
 const (
-	ToolRunning ToolStatus = "running"
-	ToolSuccess ToolStatus = "success"
-	ToolFailed  ToolStatus = "failed"
+	ToolRunning    ToolStatus = "running"
+	ToolInProgress ToolStatus = "in_progress"
+	ToolSuccess    ToolStatus = "success"
+	ToolFailed     ToolStatus = "failed"
 )
+
+// ToolLocation 表示工具调用涉及的精确文件位置（含可选 1-based 行号）。
+type ToolLocation struct {
+	Path string `json:"path"`
+	Line *int   `json:"line,omitempty"`
+}
+
+// ToolTerminalBlock 表示工具调用携带的实时或终态终端块。
+type ToolTerminalBlock struct {
+	TerminalID  string `json:"terminal_id"`
+	Command     string `json:"command,omitempty"`
+	Cwd         string `json:"cwd,omitempty"`
+	Output      string `json:"output,omitempty"`
+	OutputDelta string `json:"output_delta,omitempty"`
+	Truncated   bool   `json:"truncated,omitempty"`
+	ExitCode    *int   `json:"exit_code,omitempty"`
+	Signal      string `json:"signal,omitempty"`
+	Running     bool   `json:"running,omitempty"`
+}
 
 // Step 是工作组里的一步：一段思考，或一次工具调用。
 type Step struct {
 	Kind StepKind `json:"kind"`
 	ID   string   `json:"id"`
-	// 思考：Text 是想的内容，Thinking 是还在想，Seconds 是想了几秒（只有实时看着它想完的才知道，否则为 nil）。
-	Text     string `json:"text"`
-	Thinking bool   `json:"running"`
-	Seconds  *int   `json:"seconds"`
+	// 思考：Text 是想的内容，Thinking 是还在想，Seconds 是想了几秒（只有实时看着它想完的才知道，否则为 nil），
+	// ThoughtTokens 是独立思考 token 数（实时与磁盘口径一致）。
+	Text          string `json:"text"`
+	Thinking      bool   `json:"running"`
+	Seconds       *int   `json:"seconds"`
+	ThoughtTokens int64  `json:"thought_tokens,omitempty"`
 	// Preview 是还在想时折叠起来的那一行（见 LivePreview），交给手机版时才填。
 	Preview string `json:"preview,omitempty"`
 	// 工具调用：Name 是工具名，Input 是原始参数 JSON（还没收到时为 nil，有没有参数用 HasInput 判断），Result 是结果的文字，Images 是结果里的图，
-	// Diff 是改文件的工具改了什么、该怎么画（核心算好的）。
-	Name   string          `json:"name"`
-	Input  json.RawMessage `json:"input"`
-	Status ToolStatus      `json:"status"`
-	Result string          `json:"result"`
-	Images []Image         `json:"images"`
-	Diff   *Diff           `json:"diff"`
+	// Diff / Diffs 是改文件的工具改了什么、该怎么画（核心算好的），Locations / Terminals 完整透传文件位置与终端块。
+	Name      string              `json:"name"`
+	Input     json.RawMessage     `json:"input"`
+	Status    ToolStatus          `json:"status"`
+	Result    string              `json:"result"`
+	Images    []Image             `json:"images"`
+	Diff      *Diff               `json:"diff"`
+	Diffs     []Diff              `json:"diffs,omitempty"`
+	Locations []ToolLocation      `json:"locations,omitempty"`
+	Terminals []ToolTerminalBlock `json:"terminals,omitempty"`
 	// Clipped：参数里有长字符串被核心截断了（会话记录里读来的，截断处是 "\n…"），改文件的对比只画得出一部分。
 	Clipped bool `json:"clipped"`
 	// Subagent：这一步起了子代理（发起子代理的工具，或在子代理里跑的技能），点了进子代理查看页。核心定的，界面不看工具名。
@@ -351,12 +374,12 @@ func (s Step) TitleSaid(locale string) string {
 	return locales.Msg{Key: s.TitleCode, Args: s.TitleArgs}.InOr(locale, s.Title)
 }
 
-// Running 报告这一步还在进行：思考还在想，或工具还在跑。
+// Running 报告这一步还在进行：思考还在想，或工具还在跑（含实时 in_progress）。
 func (s Step) Running() bool {
 	if s.Kind == Thinking {
 		return s.Thinking
 	}
-	return s.Status == ToolRunning
+	return s.Status == ToolRunning || s.Status == ToolInProgress
 }
 
 // LastRunningStep 扫描工作组步骤，返回最后一个仍在进行的步骤指针（无则为 nil）与工具步骤总数。

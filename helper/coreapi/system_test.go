@@ -10,7 +10,6 @@ func TestSystemMethods(t *testing.T) {
 	busy := 37
 	agy := sessionproto.HarnessAgy
 	idle := 30
-	pct := 70
 	autoTitle := false
 	cwd := "/workspace/app"
 	runCases(t, []apiCase{
@@ -19,51 +18,54 @@ func TestSystemMethods(t *testing.T) {
 		{"CPU unknown", func(cl *Client) (any, error) { return cl.CPU(ctx) },
 			"system.cpu", `{}`, `{"percent":null,"cores":4}`, CPU{Cores: 4}},
 		{"Settings", func(cl *Client) (any, error) { return cl.Settings(ctx) },
-			"system.settings", `{}`, `{"default_harness":"claude","auto_title":true,"auto_compact_percent":0,"idle_minutes":10}`,
-			sessionproto.CoreSettings{DefaultHarness: "claude", AutoTitle: true, IdleMinutes: 10}},
+			"system.settings", `{}`, `{"default_harness":"agy","auto_title":true,"idle_minutes":10}`,
+			sessionproto.CoreSettings{DefaultHarness: "agy", AutoTitle: true, IdleMinutes: 10}},
 		{"SetSettings", func(cl *Client) (any, error) {
 			return cl.SetSettings(ctx, sessionproto.CoreSettingsPatch{
-				DefaultHarness:     &agy,
-				AutoTitle:          &autoTitle,
-				AutoCompactPercent: &pct,
-				DefaultCwd:         &cwd,
-				IdleMinutes:        &idle,
-				IfUnset:            true,
+				DefaultHarness: &agy,
+				AutoTitle:      &autoTitle,
+				DefaultCwd:     &cwd,
+				IdleMinutes:    &idle,
+				IfUnset:        true,
 			})
 		},
 			"system.set_settings",
-			`{"auto_compact_percent":70,"auto_title":false,"default_cwd":"/workspace/app","default_harness":"agy","idle_minutes":30,"if_unset":true}`,
-			`{"default_harness":"agy","default_harness_set":true,"auto_title":false,"auto_title_set":true,"auto_compact_percent":70,"auto_compact_percent_set":true,"default_cwd":"/workspace/app","idle_minutes":30,"idle_minutes_set":true}`,
+			`{"auto_title":false,"default_cwd":"/workspace/app","default_harness":"agy","idle_minutes":30,"if_unset":true}`,
+			`{"default_harness":"agy","default_harness_set":true,"auto_title":false,"auto_title_set":true,"default_cwd":"/workspace/app","idle_minutes":30,"idle_minutes_set":true}`,
 			sessionproto.CoreSettings{
-				DefaultHarness:        "agy",
-				DefaultHarnessSet:     true,
-				AutoTitle:             false,
-				AutoTitleSet:          true,
-				AutoCompactPercent:    70,
-				AutoCompactPercentSet: true,
-				DefaultCwd:            "/workspace/app",
-				IdleMinutes:           30,
-				IdleMinutesSet:        true,
+				DefaultHarness:    "agy",
+				DefaultHarnessSet: true,
+				AutoTitle:         false,
+				AutoTitleSet:      true,
+				DefaultCwd:        "/workspace/app",
+				IdleMinutes:       30,
+				IdleMinutesSet:    true,
 			}},
 		{"WatchSettings", func(cl *Client) (any, error) { return nil, cl.WatchSettings(ctx, true) },
 			"system.settings_watch", `{"watch":true}`, `{}`, nil},
-		{"CLIVersion", func(cl *Client) (any, error) { return cl.CLIVersion(ctx) },
-			"system.cli", `{}`, `{"version":"2.1.330"}`, "2.1.330"},
-		{"CLIVersion missing", func(cl *Client) (any, error) { return cl.CLIVersion(ctx) },
-			"system.cli", `{}`, `{"version":null}`, ""},
+		{"CLIVersion agy", func(cl *Client) (any, error) { return cl.WithHarness(sessionproto.HarnessAgy).CLIVersion(ctx) },
+			"system.cli", `{"harness":"agy"}`, `{"version":"1.5.7"}`, "1.5.7"},
+		{"CLIVersion missing", func(cl *Client) (any, error) { return cl.WithHarness(sessionproto.HarnessAgy).CLIVersion(ctx) },
+			"system.cli", `{"harness":"agy"}`, `{"version":null}`, ""},
 		{"CLIVersion codex", func(cl *Client) (any, error) { return cl.WithHarness(sessionproto.HarnessCodex).CLIVersion(ctx) },
 			"system.cli", `{"harness":"codex"}`, `{"version":"0.174.0"}`, "0.174.0"},
-		{"UpdateCLI", func(cl *Client) (any, error) { return cl.UpdateCLI(ctx) },
-			"system.cli_update", `{}`, `{"ok":true,"before":"2.1.329","version":"2.1.330","output":"Updated"}`,
-			ClaudeUpdate{OK: true, Before: "2.1.329", Version: "2.1.330", Output: "Updated"}},
+		{"UpdateCLI agy", func(cl *Client) (any, error) { return cl.WithHarness(sessionproto.HarnessAgy).UpdateCLI(ctx) },
+			"system.cli_update", `{"harness":"agy"}`, `{"ok":true,"before":"1.5.6","version":"1.5.7","output":"Updated"}`,
+			CLIUpdate{OK: true, Before: "1.5.6", Version: "1.5.7", Output: "Updated"}},
 		{"UpdateCLI codex", func(cl *Client) (any, error) { return cl.WithHarness(sessionproto.HarnessCodex).UpdateCLI(ctx) },
 			"system.cli_update", `{"harness":"codex"}`, `{"ok":true,"before":"0.173.0","version":"0.174.0","output":"Updated"}`,
-			ClaudeUpdate{OK: true, Before: "0.173.0", Version: "0.174.0", Output: "Updated"}},
+			CLIUpdate{OK: true, Before: "0.173.0", Version: "0.174.0", Output: "Updated"}},
 		{"InstallCLI codex", func(cl *Client) (any, error) { return cl.WithHarness(sessionproto.HarnessCodex).InstallCLI(ctx) },
 			"system.cli_install", `{"harness":"codex"}`, `{"ok":true,"before":null,"version":"0.174.0","output":"Installed"}`,
-			ClaudeUpdate{OK: true, Version: "0.174.0", Output: "Installed"}},
-		{"UpdateCLI not installed", func(cl *Client) (any, error) { return cl.UpdateCLI(ctx) },
-			"system.cli_update", `{}`, `{"ok":false,"before":null,"version":null,"output":"claude: not found"}`,
-			ClaudeUpdate{Output: "claude: not found"}},
+			CLIUpdate{OK: true, Version: "0.174.0", Output: "Installed"}},
+		{"UpdateCLI not installed", func(cl *Client) (any, error) { return cl.WithHarness(sessionproto.HarnessAgy).UpdateCLI(ctx) },
+			"system.cli_update", `{"harness":"agy"}`, `{"ok":false,"before":null,"version":null,"output":"agy: not found"}`,
+			CLIUpdate{Output: "agy: not found"}},
 	})
+	if _, err := New(&fakeCaller{}).WithHarness("claude").CLIVersion(ctx); err == nil {
+		t.Fatal("WithHarness(claude) 应 fail-closed 报错")
+	}
+	if _, err := New(&fakeCaller{}).WithHarness("").CLIVersion(ctx); err == nil {
+		t.Fatal("WithHarness(\"\") 应 fail-closed 报错")
+	}
 }

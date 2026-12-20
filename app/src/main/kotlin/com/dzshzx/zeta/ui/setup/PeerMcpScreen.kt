@@ -1,7 +1,7 @@
 package com.dzshzx.zeta.ui.setup
 
 import androidx.compose.runtime.Composable
-import com.dzshzx.zeta.core.claude.PeerMcpStatus
+import com.dzshzx.zeta.core.harness.PeerMcpStatus
 import com.dzshzx.zeta.i18n.Strings
 
 @Composable

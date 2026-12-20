@@ -15,6 +15,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 )
 
 const testQueueSID = "11111111-1111-1111-1111-111111111111"
@@ -62,6 +63,7 @@ func startInProcBridgeWithOpts(t *testing.T, sid string, opts RunOptions) *inPro
 		commandsReady: make(chan struct{}, 1),
 		commandsWait:  20 * time.Millisecond,
 	}
+	b.initBus(outW)
 	b.SetSessionID(sid)
 	b.sessionReady = sid != ""
 	b.StartQueues()
@@ -110,7 +112,7 @@ func startInProcBridgeWithOpts(t *testing.T, sid string, opts RunOptions) *inPro
 		_ = acpStdoutW.Close()
 	}()
 
-	go b.ReadStdin(stdinR, b.inboundHandler())
+	go b.readBusStdin(stdinR)
 	t.Cleanup(h.close)
 	return h
 }
@@ -185,10 +187,10 @@ func (h *inProcBridge) waitControlReply(reqID string) map[string]any {
 
 func (h *inProcBridge) waitFenceNoPrompt(fenceID, context string) {
 	h.t.Helper()
-	h.sendStdin(map[string]any{"type": "control_request", "request_id": fenceID, "request": map[string]any{"subtype": "get_settings"}})
+	h.sendStdin(busControlReq(fenceID, bridgeproto.ControlGetSettings, nil))
 	h.waitOut("栅栏 "+fenceID, func(ev map[string]any) bool {
-		if ev["type"] == "control_request" {
-			h.t.Fatalf("%s 不应弹出 can_use_tool: %v", context, ev)
+		if ev["kind"] == string(bridgeproto.KindPermissionRequest) || ev["kind"] == string(bridgeproto.KindElicitationRequest) {
+			h.t.Fatalf("%s 不应弹出 permission_request: %v", context, ev)
 		}
 		return isControlReply(ev, fenceID)
 	})
@@ -214,22 +216,58 @@ func (h *inProcBridge) waitACP(what string, match func(bridgekit.RPCMessage) boo
 }
 
 func isControlReply(ev map[string]any, reqID string) bool {
-	if ev["type"] != "control_response" {
+	if ev["kind"] != string(bridgeproto.KindControlResponse) {
 		return false
 	}
-	resp, _ := ev["response"].(map[string]any)
-	return resp["request_id"] == reqID
+	if ev["request_id"] == reqID {
+		return true
+	}
+	payload, _ := ev["payload"].(map[string]any)
+	return payload["request_id"] == reqID
 }
 
-func allowResponseLine(reqID string) map[string]any {
-	return map[string]any{
-		"type": "control_response",
-		"response": map[string]any{
-			"subtype":    "success",
-			"request_id": reqID,
-			"response":   map[string]any{"behavior": "allow"},
-		},
+func busControlReq(reqID string, action bridgeproto.ControlAction, fill func(*bridgeproto.ControlRequestBody)) json.RawMessage {
+	body := bridgeproto.ControlRequestBody{RequestID: reqID, Action: action}
+	if fill != nil {
+		fill(&body)
 	}
+	b, err := bridgeproto.EncodeFrame(bridgeproto.Header{
+		Harness:   bridgeproto.HarnessAgy,
+		Direction: bridgeproto.DirIn,
+	}, body)
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
+
+func busUserText(uuid, text string) json.RawMessage {
+	b, err := bridgeproto.EncodeFrame(bridgeproto.Header{
+		Harness:   bridgeproto.HarnessAgy,
+		Direction: bridgeproto.DirIn,
+	}, bridgeproto.UserPromptBody{
+		CommandUUID: uuid,
+		Blocks:      []bridgeproto.ContentBlock{{Type: "text", Text: text}},
+	})
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
+
+func allowResponseLine(reqID string) json.RawMessage {
+	b, err := bridgeproto.EncodeFrame(bridgeproto.Header{
+		Harness:   bridgeproto.HarnessAgy,
+		Direction: bridgeproto.DirIn,
+	}, bridgeproto.PermissionResponseBody{
+		RequestID: reqID,
+		Outcome:   "selected",
+		Behavior:  "allow",
+	})
+	if err != nil {
+		panic(err)
+	}
+	return b
 }
 
 func permRequestMsg(rpcID int, sid, callID, toolName string) map[string]any {
@@ -254,14 +292,37 @@ func permRequestMsg(rpcID int, sid, callID, toolName string) map[string]any {
 	}
 }
 
+func busEvKind(ev map[string]any) bridgeproto.FrameKind {
+	s, _ := ev["kind"].(string)
+	return bridgeproto.FrameKind(s)
+}
+
+func busEvPayload(ev map[string]any) map[string]any {
+	p, _ := ev["payload"].(map[string]any)
+	return p
+}
+
+func busSetAllowAllReq(reqID string, on bool) json.RawMessage {
+	return busControlReq(reqID, bridgeproto.ControlSetAllowAll, func(r *bridgeproto.ControlRequestBody) {
+		v := on
+		r.AllowAll = &v
+	})
+}
+
 func TestQueueAllowAllAdjacentPermissionAutoApproved(t *testing.T) {
 	h := startInProcBridge(t, testQueueSID)
 	for i := range 30 {
-		h.sendStdin(map[string]any{"type": "control_request", "request_id": "reset-adj", "request": map[string]any{"subtype": "set_allow_all", "allow_all": false}})
+		h.sendStdin(busControlReq("reset-adj", bridgeproto.ControlSetAllowAll, func(r *bridgeproto.ControlRequestBody) {
+			v := false
+			r.AllowAll = &v
+		}))
 		h.waitControlReply("reset-adj")
 
 		h.b.PostToLoop(func() {
-			h.b.HandleInboundLine([]byte(`{"type":"control_request","request_id":"aa-adj","request":{"subtype":"set_allow_all","allow_all":true}}`), h.b.inboundHandler())
+			h.b.handleInboundBusLine(busControlReq("aa-adj", bridgeproto.ControlSetAllowAll, func(r *bridgeproto.ControlRequestBody) {
+				v := true
+				r.AllowAll = &v
+			}))
 		})
 		h.b.enqueueACPRequest(
 			json.RawMessage(strconv.Itoa(1500+i)),
@@ -280,15 +341,15 @@ func TestQueueAllowAllAdjacentPermissionAutoApproved(t *testing.T) {
 func TestQueueAllowAllThenControlResponseTriggersAutoApprove(t *testing.T) {
 	h := startInProcBridge(t, testQueueSID)
 	for i := range 30 {
-		h.sendStdin(map[string]any{"type": "control_request", "request_id": "reset", "request": map[string]any{"subtype": "set_allow_all", "allow_all": false}})
+		h.sendStdin(busSetAllowAllReq("reset", false))
 		h.waitControlReply("reset")
 
 		h.sendACP(permRequestMsg(1000+i*2, testQueueSID, "tc-1", "edit_file"))
-		p1 := h.waitOut("P1弹出", func(ev map[string]any) bool { return ev["type"] == "control_request" })
-		p1ReqID, _ := p1["request_id"].(string)
+		p1 := h.waitOut("P1弹出", func(ev map[string]any) bool { return busEvKind(ev) == bridgeproto.KindPermissionRequest })
+		p1ReqID, _ := busEvPayload(p1)["request_id"].(string)
 
 		h.sendStdin(
-			map[string]any{"type": "control_request", "request_id": "aa-on", "request": map[string]any{"subtype": "set_allow_all", "allow_all": true}},
+			busSetAllowAllReq("aa-on", true),
 			allowResponseLine(p1ReqID),
 		)
 		h.waitACP("P1回复", func(m bridgekit.RPCMessage) bool { return bridgekit.IDKey(m.ID) == strconv.Itoa(1000+i*2) })
@@ -305,14 +366,13 @@ func TestQueueAllowAllThenControlResponseTriggersAutoApprove(t *testing.T) {
 func TestQueueApplyFlagSettingsDenyBeforeNextPermission(t *testing.T) {
 	h := startInProcBridge(t, testQueueSID)
 	h.sendACP(permRequestMsg(2001, testQueueSID, "tc-first", "edit_file"))
-	p1 := h.waitOut("P1弹出", func(ev map[string]any) bool { return ev["type"] == "control_request" })
-	p1ReqID, _ := p1["request_id"].(string)
+	p1 := h.waitOut("P1弹出", func(ev map[string]any) bool { return busEvKind(ev) == bridgeproto.KindPermissionRequest })
+	p1ReqID, _ := busEvPayload(p1)["request_id"].(string)
 
 	h.sendStdin(
-		map[string]any{"type": "control_request", "request_id": "flag-1", "request": map[string]any{
-			"subtype":  "apply_flag_settings",
-			"settings": map[string]any{"permissions": map[string]any{"deny": []string{"run_command"}}},
-		}},
+		busControlReq("flag-1", bridgeproto.ControlApplyFlagSettings, func(r *bridgeproto.ControlRequestBody) {
+			r.DenyRules = []string{"run_command"}
+		}),
 		allowResponseLine(p1ReqID),
 	)
 	h.waitACP("P1回复", func(m bridgekit.RPCMessage) bool { return bridgekit.IDKey(m.ID) == "2001" })
@@ -328,19 +388,19 @@ func TestQueueApplyFlagSettingsDenyBeforeNextPermission(t *testing.T) {
 func TestQueueConsecutiveSetAllowAllPreservesOrder(t *testing.T) {
 	h := startInProcBridge(t, testQueueSID)
 	h.sendStdin(
-		map[string]any{"type": "control_request", "request_id": "s1", "request": map[string]any{"subtype": "set_allow_all", "allow_all": true}},
-		map[string]any{"type": "control_request", "request_id": "s2", "request": map[string]any{"subtype": "set_allow_all", "allow_all": false}},
+		busSetAllowAllReq("s1", true),
+		busSetAllowAllReq("s2", false),
 	)
 	var statuses []bool
 	var replies []string
 	h.waitOut("s2应答", func(ev map[string]any) bool {
-		if ev["type"] == "system" && ev["subtype"] == "status" {
-			on, _ := ev["allowAll"].(bool)
+		if busEvKind(ev) == bridgeproto.KindStatusUpdate {
+			mode, _ := busEvPayload(ev)["mode"].(map[string]any)
+			on, _ := mode["allow_all"].(bool)
 			statuses = append(statuses, on)
 		}
-		if ev["type"] == "control_response" {
-			resp, _ := ev["response"].(map[string]any)
-			id, _ := resp["request_id"].(string)
+		if busEvKind(ev) == bridgeproto.KindControlResponse {
+			id, _ := busEvPayload(ev)["request_id"].(string)
 			replies = append(replies, id)
 			return id == "s2"
 		}
@@ -355,20 +415,18 @@ func TestQueueConsecutiveSetAllowAllPreservesOrder(t *testing.T) {
 }
 
 func classifyTurnOrderEvent(ev map[string]any) (tag string, done bool) {
-	switch ev["type"] {
-	case "assistant":
-		if b, _ := json.Marshal(ev); strings.Contains(string(b), `"type":"tool_use"`) {
-			return "tool_use", false
-		}
-	case "control_request":
+	switch busEvKind(ev) {
+	case bridgeproto.KindToolCall:
+		return "tool_use", false
+	case bridgeproto.KindPermissionRequest:
 		return "can_use_tool", false
-	case "stream_event":
-		if b, _ := json.Marshal(ev); strings.Contains(string(b), `"after-perm"`) {
+	case bridgeproto.KindContentDelta:
+		if delta, _ := busEvPayload(ev)["delta"].(string); strings.Contains(delta, "after-perm") {
 			return "after-perm", false
 		}
-	case "control_cancel_request":
+	case bridgeproto.KindPromptCancel:
 		return "cancel_prompt", false
-	case "result":
+	case bridgeproto.KindTurnResult:
 		return "result", true
 	}
 	return "", false
@@ -378,7 +436,7 @@ func TestQueueACPStreamAndPermissionAndTurnEndOrder(t *testing.T) {
 	h := startInProcBridge(t, testQueueSID)
 	want := []string{"tool_use", "can_use_tool", "after-perm", "cancel_prompt", "result"}
 	for i := range 20 {
-		h.sendStdin(map[string]any{"type": "user", "uuid": "u-ord", "message": map[string]any{"content": "go"}})
+		h.sendStdin(busUserText("u-ord", "go"))
 		promptReq := h.waitACP("session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
 
 		h.sendACP(map[string]any{
@@ -436,10 +494,10 @@ func TestQueueSlowGetUsageDoesNotBlockEvents(t *testing.T) {
 			return nil, ctx.Err()
 		}
 	}
-	h.sendStdin(map[string]any{"type": "control_request", "request_id": "u-1", "request": map[string]any{"subtype": "get_usage"}})
+	h.sendStdin(busControlReq("u-1", bridgeproto.ControlGetUsage, nil))
 	<-usageStarted
 
-	h.sendStdin(map[string]any{"type": "control_request", "request_id": "aa-1", "request": map[string]any{"subtype": "set_allow_all", "allow_all": true}})
+	h.sendStdin(busSetAllowAllReq("aa-1", true))
 	h.waitControlReply("aa-1")
 
 	h.sendACP(permRequestMsg(4001, testQueueSID, "tc-during-usage", "edit_file"))
@@ -455,10 +513,12 @@ func TestQueueSlowGetUsageDoesNotBlockEvents(t *testing.T) {
 func TestQueueSlowConfigOptionDoesNotBlockTurnOrInterrupt(t *testing.T) {
 	h := startInProcBridge(t, testQueueSID)
 
-	h.sendStdin(map[string]any{"type": "user", "uuid": "u-slow", "message": map[string]any{"content": "work"}})
+	h.sendStdin(busUserText("u-slow", "work"))
 	promptReq := h.waitACP("session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
 
-	h.sendStdin(map[string]any{"type": "control_request", "request_id": "mode-1", "request": map[string]any{"subtype": "set_permission_mode", "mode": "plan"}})
+	h.sendStdin(busControlReq("mode-1", bridgeproto.ControlSetPermissionMode, func(r *bridgeproto.ControlRequestBody) {
+		r.Mode = "plan"
+	}))
 	cfgReq := h.waitACP("session/set_config_option", func(m bridgekit.RPCMessage) bool { return m.Method == "session/set_config_option" })
 
 	h.sendACP(map[string]any{
@@ -469,11 +529,10 @@ func TestQueueSlowConfigOptionDoesNotBlockTurnOrInterrupt(t *testing.T) {
 		},
 	})
 	h.waitOut("流式chunk", func(ev map[string]any) bool {
-		b, _ := json.Marshal(ev)
-		return strings.Contains(string(b), `"live-chunk"`)
+		return busEvKind(ev) == bridgeproto.KindContentDelta && busEvPayload(ev)["delta"] == "live-chunk"
 	})
 
-	h.sendStdin(map[string]any{"type": "control_request", "request_id": "aa-live", "request": map[string]any{"subtype": "set_allow_all", "allow_all": true}})
+	h.sendStdin(busSetAllowAllReq("aa-live", true))
 	h.waitControlReply("aa-live")
 	h.sendACP(permRequestMsg(5001, testQueueSID, "tc-live", "edit_file"))
 	autoReply := h.waitACP("tc-live自动批准", func(m bridgekit.RPCMessage) bool { return bridgekit.IDKey(m.ID) == "5001" })
@@ -483,9 +542,9 @@ func TestQueueSlowConfigOptionDoesNotBlockTurnOrInterrupt(t *testing.T) {
 
 	// 提问类确认弹出后，interrupt 立即取消并下发单向 session/cancel 通知，不被慢配置 RPC 挡住
 	h.sendACP(permRequestMsg(5002, testQueueSID, "tc-ask", "AskUserQuestion"))
-	h.waitOut("提问弹出", func(ev map[string]any) bool { return ev["type"] == "control_request" })
-	h.sendStdin(map[string]any{"type": "control_request", "request_id": "int-1", "request": map[string]any{"subtype": "interrupt"}})
-	h.waitOut("取消确认通知", func(ev map[string]any) bool { return ev["type"] == "control_cancel_request" })
+	h.waitOut("提问弹出", func(ev map[string]any) bool { return busEvKind(ev) == bridgeproto.KindPermissionRequest })
+	h.sendStdin(busControlReq("int-1", bridgeproto.ControlInterrupt, nil))
+	h.waitOut("取消确认通知", func(ev map[string]any) bool { return busEvKind(ev) == bridgeproto.KindPromptCancel })
 	cancelReq := h.waitACP("session/cancel", func(m bridgekit.RPCMessage) bool { return m.Method == "session/cancel" })
 	if len(cancelReq.ID) != 0 {
 		t.Fatalf("session/cancel 必须是无 id 的单向通知，实际 id=%s", string(cancelReq.ID))
@@ -495,14 +554,14 @@ func TestQueueSlowConfigOptionDoesNotBlockTurnOrInterrupt(t *testing.T) {
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": cfgReq.ID, "result": map[string]any{"configOptions": []any{map[string]any{"id": "mode", "currentValue": "plan"}}}})
 	h.waitControlReply("mode-1")
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": promptReq.ID, "result": map[string]any{"stopReason": "cancelled"}})
-	h.waitOut("本轮result", func(ev map[string]any) bool { return ev["type"] == "result" })
+	h.waitOut("本轮result", func(ev map[string]any) bool { return busEvKind(ev) == bridgeproto.KindTurnResult })
 }
 
 func TestQueueConsecutiveSetPermissionModeSerialized(t *testing.T) {
 	h := startInProcBridge(t, testQueueSID)
 	h.sendStdin(
-		map[string]any{"type": "control_request", "request_id": "m1", "request": map[string]any{"subtype": "set_permission_mode", "mode": "plan"}},
-		map[string]any{"type": "control_request", "request_id": "m2", "request": map[string]any{"subtype": "set_permission_mode", "mode": "default"}},
+		busControlReq("m1", bridgeproto.ControlSetPermissionMode, func(r *bridgeproto.ControlRequestBody) { r.Mode = "plan" }),
+		busControlReq("m2", bridgeproto.ControlSetPermissionMode, func(r *bridgeproto.ControlRequestBody) { r.Mode = "default" }),
 	)
 
 	req1 := h.waitACP("第一个set_config_option", func(m bridgekit.RPCMessage) bool { return m.Method == "session/set_config_option" })
@@ -525,11 +584,11 @@ func TestQueueConsecutiveSetPermissionModeSerialized(t *testing.T) {
 func TestUnknownPermissionModeIsRejected(t *testing.T) {
 	h := startInProcBridge(t, testQueueSID)
 	h.sendStdin(
-		map[string]any{"type": "control_request", "request_id": "m1", "request": map[string]any{"subtype": "set_permission_mode", "mode": "bypassPermissions"}},
-		map[string]any{"type": "control_request", "request_id": "m2", "request": map[string]any{"subtype": "set_permission_mode", "mode": "plan"}},
+		busControlReq("m1", bridgeproto.ControlSetPermissionMode, func(r *bridgeproto.ControlRequestBody) { r.Mode = "bypassPermissions" }),
+		busControlReq("m2", bridgeproto.ControlSetPermissionMode, func(r *bridgeproto.ControlRequestBody) { r.Mode = "plan" }),
 	)
 	reply := h.waitControlReply("m1")
-	if resp, _ := reply["response"].(map[string]any); resp["subtype"] != "error" {
+	if ok, _ := busEvPayload(reply)["ok"].(bool); ok {
 		t.Fatalf("不认识的模式应答出错：%v", reply)
 	}
 	req := h.waitACP("set_config_option", func(m bridgekit.RPCMessage) bool { return m.Method == "session/set_config_option" })
@@ -554,26 +613,33 @@ func TestQueueStepInjectBarrierCancelledBeforePromptSent(t *testing.T) {
 		}
 	})
 
-	h.sendStdin(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "run"}})
+	h.sendStdin(busUserText("u-1", "run"))
 	p1Req := h.waitACP("P1 session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
-	h.waitOut("P1 init", func(ev map[string]any) bool { return ev["type"] == "system" && ev["subtype"] == "init" })
+	h.waitOut("P1 init", func(ev map[string]any) bool { return busEvKind(ev) == bridgeproto.KindSessionInit })
 
-	h.sendStdin(map[string]any{"type": "control_request", "request_id": "mode-slow", "request": map[string]any{"subtype": "set_permission_mode", "mode": "plan"}})
+	h.sendStdin(busControlReq("mode-slow", bridgeproto.ControlSetPermissionMode, func(r *bridgeproto.ControlRequestBody) {
+		r.Mode = "plan"
+	}))
 	cfgReq := h.waitACP("set_config_option", func(m bridgekit.RPCMessage) bool { return m.Method == "session/set_config_option" })
 
 	h.sendStdin(
-		map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "should not send"}},
-		map[string]any{"type": "control_request", "request_id": "int-1", "request": map[string]any{"subtype": "interrupt", "cancel_queued": true}},
+		busUserText("u-2", "should not send"),
+		busControlReq("int-1", bridgeproto.ControlInterrupt, func(r *bridgeproto.ControlRequestBody) {
+			r.CancelQueued = true
+		}),
 	)
 	h.waitACP("session/cancel", func(m bridgekit.RPCMessage) bool { return m.Method == "session/cancel" })
 	var sawCancelled, sawFalseStarted bool
 	h.waitOut("int-1 reply", func(ev map[string]any) bool {
-		if ev["type"] == "command_lifecycle" && ev["command_uuid"] == "u-2" {
-			switch ev["state"] {
-			case "cancelled":
-				sawCancelled = true
-			case "started":
-				sawFalseStarted = true
+		if busEvKind(ev) == bridgeproto.KindCommandLifecycle {
+			p := busEvPayload(ev)
+			if p["command_uuid"] == "u-2" {
+				switch p["state"] {
+				case bridgeproto.LifecycleCancelled:
+					sawCancelled = true
+				case bridgeproto.LifecycleStarted:
+					sawFalseStarted = true
+				}
 			}
 		}
 		return isControlReply(ev, "int-1")
@@ -588,10 +654,13 @@ func TestQueueStepInjectBarrierCancelledBeforePromptSent(t *testing.T) {
 	}
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p1Req.ID, "result": map[string]any{"stopReason": "cancelled"}})
 	h.waitOut("turn result", func(ev map[string]any) bool {
-		if ev["type"] == "command_lifecycle" && ev["command_uuid"] == "u-2" && ev["state"] == "started" {
-			sawFalseStarted = true
+		if busEvKind(ev) == bridgeproto.KindCommandLifecycle {
+			p := busEvPayload(ev)
+			if p["command_uuid"] == "u-2" && p["state"] == bridgeproto.LifecycleStarted {
+				sawFalseStarted = true
+			}
 		}
-		return ev["type"] == "result"
+		return busEvKind(ev) == bridgeproto.KindTurnResult
 	})
 	h.waitFenceNoPrompt("fence-after-barrier", "屏障解除后")
 
@@ -619,36 +688,43 @@ func TestQueueInterruptCancelQueuedClearsQueueAndPendingStepSteers(t *testing.T)
 		}
 	})
 
-	h.sendStdin(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "P1"}})
+	h.sendStdin(busUserText("u-1", "P1"))
 	p1Req := h.waitACP("P1", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
-	h.waitOut("P1 init", func(ev map[string]any) bool { return ev["type"] == "system" && ev["subtype"] == "init" })
+	h.waitOut("P1 init", func(ev map[string]any) bool { return busEvKind(ev) == bridgeproto.KindSessionInit })
 
 	h.sendStdin(
-		map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "P2"}},
-		map[string]any{"type": "control_request", "request_id": "can-p2", "request": map[string]any{"subtype": "cancel_async_message", "message_uuid": "u-2"}},
+		busUserText("u-2", "P2"),
+		busControlReq("can-p2", bridgeproto.ControlCancelQueuedMessage, func(r *bridgeproto.ControlRequestBody) {
+			r.CommandUUID = "u-2"
+		}),
 	)
 	p2Req := h.waitACP("P2", func(m bridgekit.RPCMessage) bool {
 		return m.Method == "session/prompt" && bridgekit.IDKey(m.ID) != bridgekit.IDKey(p1Req.ID)
 	})
 	h.waitOut("can-p2 reply", func(ev map[string]any) bool {
-		if ev["type"] == "command_lifecycle" && ev["command_uuid"] == "u-2" {
-			t.Fatalf("pendingStepSteers 不可由 cancel_async_message 单条撤回：%v", ev)
+		if busEvKind(ev) == bridgeproto.KindCommandLifecycle && busEvPayload(ev)["command_uuid"] == "u-2" {
+			t.Fatalf("pendingStepSteers 不可由 cancel_queued_message 单条撤回：%v", ev)
 		}
 		return isControlReply(ev, "can-p2")
 	})
 
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p2Req.ID, "result": map[string]any{"stopReason": "end_turn"}})
-	h.waitOut("P2 result", func(ev map[string]any) bool { return ev["type"] == "result" })
+	h.waitOut("P2 result", func(ev map[string]any) bool { return busEvKind(ev) == bridgeproto.KindTurnResult })
 
 	h.sendStdin(
-		map[string]any{"type": "user", "uuid": "u-3", "message": map[string]any{"content": "queued-u3"}},
-		map[string]any{"type": "control_request", "request_id": "int-q", "request": map[string]any{"subtype": "interrupt", "cancel_queued": true}},
+		busUserText("u-3", "queued-u3"),
+		busControlReq("int-q", bridgeproto.ControlInterrupt, func(r *bridgeproto.ControlRequestBody) {
+			r.CancelQueued = true
+		}),
 	)
 	h.waitACP("session/cancel", func(m bridgekit.RPCMessage) bool { return m.Method == "session/cancel" })
 	var u3Cancelled bool
 	h.waitOut("int-q reply", func(ev map[string]any) bool {
-		if ev["type"] == "command_lifecycle" && ev["command_uuid"] == "u-3" && ev["state"] == "cancelled" {
-			u3Cancelled = true
+		if busEvKind(ev) == bridgeproto.KindCommandLifecycle {
+			p := busEvPayload(ev)
+			if p["command_uuid"] == "u-3" && p["state"] == bridgeproto.LifecycleCancelled {
+				u3Cancelled = true
+			}
 		}
 		return isControlReply(ev, "int-q")
 	})

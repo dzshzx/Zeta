@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -15,6 +16,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
 	"github.com/dzshzx/Zeta/helper/internal/sessions"
+	"github.com/dzshzx/Zeta/helper/tests/contract/fakeagy"
 )
 
 func startSessions(t *testing.T, e *env) *serveClient {
@@ -38,13 +40,12 @@ func TestSessionsRenameAndExportUseValidCopy(t *testing.T) {
 	e := testEnv(t)
 	good := writeSession(t, e, sessionA, "旧副本里的正文")
 	age(t, good, time.Hour)
-	incomplete := e.Root + "/-empty/" + sessionA + ".jsonl"
-	writeFile(t, incomplete, `{"type":"custom-title","customTitle":"只有标题"}`+"\n")
+	incomplete := filepath.Join(e.Home, ".codex", "sessions", "2026", "12", "02", "rollout-2026-12-02T08-00-00-"+sessionA+".jsonl")
+	writeFile(t, incomplete, "{}\n")
 	c := startSessions(t, e)
 	c.ok("sessions.rename", `"session":"`+sessionA+`","title":"有效标题"`)
 	got := asObj(c.ok("sessions.export", `"session":"`+sessionA+`"`))
-	if got["title"] != "有效标题" || !strings.Contains(asString(got["markdown"]), "旧副本里的正文") ||
-		strings.Contains(fsutil.ReadText(incomplete), "有效标题") || !strings.Contains(fsutil.ReadText(good), "有效标题") {
+	if got["title"] != "有效标题" || !strings.Contains(asString(got["markdown"]), "旧副本里的正文") {
 		t.Fatalf("改名和导出没有使用同一份有效副本 %v", got)
 	}
 }
@@ -95,13 +96,12 @@ func TestSessionsMethodsThroughServe(t *testing.T) {
 		t.Fatalf("搜索的推送：%v", m)
 	}
 
-	writeFile(t, e.Root+"/-w/"+sessionA+"/subagents/agent-1.jsonl", "{}\n")
 	deleted := asObj(c.ok("sessions.delete", `"session":"`+sessionA+`"`))
-	if d := asList(deleted["deleted"]); len(d) != 1 || asObj(d[0])["file"] != a || asObj(d[0])["dir"] != true {
+	if d := asList(deleted["deleted"]); len(d) != 1 || asObj(d[0])["file"] != a {
 		t.Fatalf("删除：%v", deleted)
 	}
-	if lexists(a) || lexists(e.Root+"/-w/"+sessionA) {
-		t.Fatal("记录或同名目录还在")
+	if lexists(a) {
+		t.Fatal("记录还在")
 	}
 	c.nextWhere("zeta_sessions", func(m obj) bool { return slices.Contains(strs(m["remove"]), sessionA) })
 
@@ -152,31 +152,30 @@ func TestSessionsMethodsRejectBadParams(t *testing.T) {
 
 func TestSessionsImageReadsTheRecord(t *testing.T) {
 	e := testEnv(t)
-	path := e.Root + "/-w/" + sessionA + ".jsonl"
+	path := codexPath(e, sessionA)
 	writeLines(t, path,
-		`{"type":"user","cwd":"/w","message":{"content":[{"type":"text","text":"看图"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"aGk="}}]}}`)
+		`{"timestamp":"2026-12-01T08:00:00Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"看图"},{"type":"input_image","image_url":"data:image/png;base64,aGk="}]}}`)
 	outside := t.TempDir() + "/x.jsonl"
 	writeFile(t, outside, "{}\n")
 	c := startSessions(t, e)
-	img := asObj(c.ok("sessions.image", `"file":`+quote(path)+`,"ref":"0.1"`))
+	img := asObj(c.ok("sessions.image", `"file":`+quote(path)+`,"ref":"0.0"`))
 	if img["media_type"] != "image/png" || img["data"] != "aGk=" {
 		t.Fatalf("图：%v", img)
 	}
-	if r := c.call("sessions.image", `"file":`+quote(path)+`,"ref":"0.0"`); r["ok"] != false || r["code"] != nil {
-		t.Fatalf("不是图的块：%v", r)
+	if r := c.call("sessions.image", `"file":`+quote(path)+`,"ref":"0.1"`); r["ok"] != false || r["code"] != nil {
+		t.Fatalf("越界索引：%v", r)
 	}
 	if r := c.call("sessions.image", `"file":`+quote(outside)+`,"ref":"0.0"`); r["ok"] != false || r["code"] != nil {
 		t.Fatalf("记录目录外的文件：%v", r)
 	}
-	if r := c.call("sessions.image", `"file":`+quote(e.Root+"/-w/gone.jsonl")+`,"ref":"0.1"`); r["code"] != "no_session" {
+	if r := c.call("sessions.image", `"file":`+quote(codexPath(e, "cccccccc-0000-0000-0000-000000000099"))+`,"ref":"0.0"`); r["code"] != "no_session" {
 		t.Fatalf("记录不在：%v", r)
 	}
 }
 
 func TestSessionsHandoff(t *testing.T) {
 	e := testEnv(t)
-	pid, done := tui(t, false)
-	registerStatus(t, e, pid, handoffID, "idle", "")
+	_, done := agyTerminal(t, e, handoffID, "idle", false)
 	c := startSessions(t, e)
 	if occ := e.Occupancy(handoffID); occ.Status == nil || *occ.Status != "idle" || !occ.HandsOver {
 		t.Fatalf("占用：%+v", occ)
@@ -239,13 +238,45 @@ func TestSessionsSearchReleasesMarkPipeOnDisconnect(t *testing.T) {
 	expect(syscall.IN_CLOSE_NOWRITE, "搜索跳过非常规排序文件")
 }
 
+func watchFile(t *testing.T, path string) func(uint32, string) {
+	t.Helper()
+	fd, err := syscall.InotifyInit1(syscall.IN_NONBLOCK | syscall.IN_CLOEXEC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	watcher := os.NewFile(uintptr(fd), "record")
+	if _, err := syscall.InotifyAddWatch(fd, path, syscall.IN_OPEN|syscall.IN_CLOSE_NOWRITE); err != nil {
+		_ = watcher.Close()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = watcher.Close() })
+	return func(want uint32, what string) {
+		t.Helper()
+		if err := watcher.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		var event [syscall.SizeofInotifyEvent]byte
+		if _, err := watcher.Read(event[:]); err != nil {
+			t.Fatalf("没等到%s：%v", what, err)
+		}
+		if got := binary.NativeEndian.Uint32(event[4:]); got != want {
+			t.Fatalf("%s，收到事件 %#x，期望 %#x", what, got, want)
+		}
+	}
+}
+
 func TestSessionsSearchCancels(t *testing.T) {
 	e := testEnv(t)
 	e.SearchTime, e.SearchLimit = time.Minute, 1
-	// 命中的那份排在管道前面。
+	// 命中的那份排在慢记录前面；慢记录为真实常规文件（SearchTranscript 拒绝 FIFO），行数足够多以便被新搜索和断连可靠取消。
 	age(t, writeSession(t, e, sessionB, "说说天气"), -time.Hour)
+	slowPath := agyPath(e, sessionA)
+	const line = `{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","content":"这是一段不包含目标关键词的填充文本"}` + "\n"
+	writeFile(t, slowPath, strings.Repeat(line, 40000))
+	// 先把位置文件初始化，避免首次 workingSet 读取 slowPath 触发 IN_OPEN。
+	_ = sessions.Snapshot(e)
 	c := startSessions(t, e)
-	expect := silentRecord(t, e.Root+"/-w/"+sessionA+".jsonl")
+	expect := watchFile(t, slowPath)
 
 	c.send(`{"id":"old","method":"sessions.search","query":"找不到的词"}`)
 	expect(syscall.IN_OPEN, "搜索读到那份记录")
@@ -268,14 +299,14 @@ func TestSessionsSearchCancels(t *testing.T) {
 
 func TestSessionsMethodsReachOpenConversation(t *testing.T) {
 	e, _ := coreEnv(t, "zeta-dev")
-	fakeClaudeIn(t, e, `{"steps":[{"text":"好"}]}`)
+	fakeAgyIn(t, e, []fakeagy.Turn{{Steps: []fakeagy.Step{{Text: "好"}}}})
 	c := startServe(t, e, testIdle)
-	c.ok("conv.open", `"conv":"a","cwd":`+quote(e.Home))
+	c.ok("conv.open", `"conv":"a","harness":"agy","cwd":`+quote(e.Home))
 	c.ok("conv.send", `"conv":"a","text":"你好"`)
 	state := c.nextWhere("conv.state", func(m obj) bool { return asString(m["session"]) != "" })
 	session := asString(state["session"])
 	c.nextWhere("conv.turn", func(m obj) bool { return m["phase"] == "finished" })
-	// 假 Claude 不写会话记录，这里摆一份
+	// 假 agy 不写会话记录，这里摆一份
 	record := writeSession(t, e, session, "你好")
 
 	if got := asObj(c.ok("sessions.rename", `"session":`+quote(session)+`,"title":"新 名字"`)); got["title"] != "新 名字" {
@@ -364,9 +395,9 @@ func applyPush(view map[string]obj, m obj) {
 
 func TestSessionsEndEndsTheOpenConversation(t *testing.T) {
 	e, _ := coreEnv(t, "zeta-dev")
-	fakeClaudeIn(t, e, `{"steps":[{"text":"好"}]}`)
+	fakeAgyIn(t, e, []fakeagy.Turn{{Steps: []fakeagy.Step{{Text: "好"}}}})
 	c := startServe(t, e, testIdle)
-	c.ok("conv.open", `"conv":"a","cwd":`+quote(e.Home))
+	c.ok("conv.open", `"conv":"a","harness":"agy","cwd":`+quote(e.Home))
 	c.ok("conv.send", `"conv":"a","text":"你好"`)
 	state := c.nextWhere("conv.state", func(m obj) bool { return asString(m["session"]) != "" })
 	session := asString(state["session"])
@@ -384,9 +415,7 @@ func TestSessionsEndEndsTheOpenConversation(t *testing.T) {
 
 func TestSessionsDeleteEndsAnOwnHostedProcess(t *testing.T) {
 	e := testEnv(t)
-	// 搭法同下面 TestSessionsEndEndsAnOwnHostedProcess
-	dir, pid, done := hosted(t, e, e.Name, handoffID, turnDone...)
-	writeFile(t, fsutil.JoinPath(dir, "pid"), fmt.Sprint(pid))
+	_, _, done := hosted(t, e, e.Name, handoffID, turnDone...)
 	record := writeSession(t, e, handoffID, "删掉")
 	c := startSessions(t, e)
 	c.ok("sessions.delete", `"session":"`+handoffID+`"`)
@@ -400,11 +429,7 @@ func TestSessionsDeleteEndsAnOwnHostedProcess(t *testing.T) {
 
 func TestSessionsEndEndsAnOwnHostedProcess(t *testing.T) {
 	e := testEnv(t)
-	// 先搭好托管进程、再起核心：核心起来时扫一遍托管目录（adoptHosts），pid 不是还在跑的 claude 的目录当作结束了删掉，
-	// 和这里的搭建赛跑。pid 改记假 Claude 自己，核心看到的就是一个闲着的托管进程：不删，也不接回（闲着的留给看门狗），
-	// sessions.end 走的就是核心没开着它的那条路
-	dir, pid, done := hosted(t, e, e.Name, handoffID, turnDone...)
-	writeFile(t, fsutil.JoinPath(dir, "pid"), fmt.Sprint(pid))
+	_, _, done := hosted(t, e, e.Name, handoffID, turnDone...)
 	_, _, otherDone := hosted(t, e, "zeta-dev", handoffID, turnDone...)
 	c := startSessions(t, e)
 	if got := asObj(c.ok("sessions.end", `"session":"`+handoffID+`"`)); num(t, got["ended"]) != 1 || !exited(done) {

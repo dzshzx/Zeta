@@ -17,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -256,11 +257,17 @@ private fun DiffCopyContentButton(
 @Composable
 internal fun FileEditStepRow(
     step: ToolStep,
-    diff: FileDiff,
+    diffs: List<FileDiff>,
     open: Boolean,
     onOpenChange: (Boolean) -> Unit,
     place: StepPlace,
 ) {
+    val totalAdded = remember(diffs) { diffs.sumOf { it.added } }
+    val totalRemoved = remember(diffs) { diffs.sumOf { it.removed } }
+    val showLocations =
+        step.locations.isNotEmpty() &&
+            (step.locations.any { it.line != null && it.line > 0 } ||
+                step.locations.size > diffs.size)
     FoldBlock(
         open = open,
         bodyStart = place.bodyStart,
@@ -279,20 +286,29 @@ internal fun FileEditStepRow(
                     bullet = place == StepPlace.Nested,
                     iconTint = place.iconTint(step),
                 ) {
-                    ChangeCounts(diff.added, diff.removed, Modifier.padding(start = 8.dp))
+                    ChangeCounts(totalAdded, totalRemoved, Modifier.padding(start = 8.dp))
                     ToolStatusTrail(step, place)
                 }
             }
         },
     ) {
-        FileChangeCard(
-            diff = diff,
-            images = step.images,
-            stepId = step.id,
-            running = step.running,
-            detailVer = step.look.detailVer,
-            onPage = place != StepPlace.Flat,
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (showLocations) {
+                ToolLocationsSection(step.locations, place)
+            }
+            diffs.forEachIndexed { index, diff ->
+                key(diff.path.ifEmpty { index }) {
+                    FileChangeCard(
+                        diff = diff,
+                        images = if (index == 0) step.images else emptyList(),
+                        stepId = step.id,
+                        running = step.running,
+                        detailVer = step.look.detailVer,
+                        onPage = place != StepPlace.Flat,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -321,7 +337,9 @@ fun FileChangeCard(
     detailVer: String = "",
     onPage: Boolean = true,
 ) {
-    val saveKey = stepId.ifEmpty { "${diff.path}:${diff.lineCount}:${diff.added}" }
+    val saveKey =
+        if (stepId.isNotEmpty()) "$stepId:${diff.path}"
+        else "${diff.path}:${diff.lineCount}:${diff.added}"
     // 提升到 FileChangeCard 层保存，避免延迟对比重拉期间短暂切到 DeferredDiffNote 时卸载 ChangeBody 重置展开态。
     var expanded by rememberSaveable(saveKey) { mutableStateOf(false) }
     val resolved =

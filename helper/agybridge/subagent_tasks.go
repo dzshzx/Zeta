@@ -3,14 +3,13 @@ package agybridge
 import (
 	"cmp"
 	"encoding/json"
-	"fmt"
 	"maps"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
-	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -124,30 +123,80 @@ func (b *bridge) onSubagentToolUpdate(subagentID string, u acpToolUpdate) (toolN
 	}
 	tr, exists := b.subTools[u.ToolCallID]
 	if !exists {
-		tr = &trackedTool{name: b.inferToolName(u)}
+		tr = &trackedTool{name: b.inferToolName(u), status: normalizeToolStatus(u.Status)}
 		b.subTools[u.ToolCallID] = tr
 	}
 	b.absorbToolUpdate(tr, u)
-	finished := u.Status == "completed" || u.Status == "failed"
+	status := normalizeToolStatus(u.Status)
+	if u.Status != "" {
+		tr.status = status
+	}
+	finished := isTerminalToolStatus(status)
 
-	if !tr.inputSent && (len(tr.rawInput) > 0 || finished) {
+	if !tr.callSent {
+		tr.callSent = true
+		if len(tr.rawInput) > 0 {
+			tr.inputSent = true
+		}
+		shouldBump = true
+		initStatus := tr.status
+		if finished {
+			initStatus = bridgeproto.ToolInProgress
+		}
+		b.emitBus(bridgeproto.Header{ParentAgentID: subagentID}, bridgeproto.ToolCallBody{
+			ToolCallID: u.ToolCallID,
+			Name:       tr.name,
+			Title:      tr.title,
+			Kind:       tr.kind,
+			Status:     initStatus,
+			RawInput:   normalizeInputObj(tr.rawInput),
+			Locations:  cloneLocations(tr.locations),
+			Content:    buildToolContentBlocks(tr),
+			Diffs:      cloneDiffs(tr.diffs),
+			Terminals:  cloneTerminals(tr.terminals),
+			Meta:       tr.meta,
+		})
+	} else if !finished && !tr.done {
+		if !tr.inputSent && len(tr.rawInput) > 0 {
+			tr.inputSent = true
+			shouldBump = true
+		}
+		b.emitBus(bridgeproto.Header{ParentAgentID: subagentID}, bridgeproto.ToolUpdateBody{
+			ToolCallID: u.ToolCallID,
+			Name:       tr.name,
+			Title:      tr.title,
+			Kind:       tr.kind,
+			Status:     cmp.Or(tr.status, bridgeproto.ToolInProgress),
+			RawInput:   normalizeInputObj(tr.rawInput),
+			RawOutput:  tr.rawOutput,
+			Locations:  cloneLocations(tr.locations),
+			Content:    buildToolContentBlocks(tr),
+			Diffs:      cloneDiffs(tr.diffs),
+			Terminals:  cloneTerminals(tr.terminals),
+			Meta:       tr.meta,
+		})
+	} else if exists && !tr.inputSent && len(tr.rawInput) > 0 {
 		tr.inputSent = true
 		shouldBump = true
-		b.Emit(bridgekit.AssistantBlocksEvent(
-			subagentID,
-			fmt.Sprintf("agy-sub-%s-%s", subagentID, u.ToolCallID),
-			b.currentModel,
-			[]any{map[string]any{"type": "tool_use", "id": u.ToolCallID, "name": tr.name, "input": normalizeInputObj(tr.rawInput)}},
-		))
+		b.emitBus(bridgeproto.Header{ParentAgentID: subagentID}, bridgeproto.ToolUpdateBody{
+			ToolCallID: u.ToolCallID,
+			Name:       tr.name,
+			Title:      tr.title,
+			Kind:       tr.kind,
+			Status:     bridgeproto.ToolInProgress,
+			RawInput:   normalizeInputObj(tr.rawInput),
+			Locations:  cloneLocations(tr.locations),
+			Meta:       tr.meta,
+		})
 	}
 	if !finished || tr.done {
 		return tr.name, shouldBump
 	}
 	tr.done = true
 	tr.texts = []string{toolResultText(tr, u.RawOutput)}
-	tr.failed = u.Status == "failed"
+	tr.failed = status == bridgeproto.ToolFailed
 	b.emitToolResult(subagentID, u.ToolCallID, tr)
-	tr.rawInput, tr.texts, tr.images, tr.patch = nil, nil, nil, nil
+	tr.rawInput, tr.rawOutput, tr.texts, tr.images, tr.diffs, tr.terminals, tr.locations, tr.contentBlocks = nil, nil, nil, nil, nil, nil, nil, nil
 	return tr.name, shouldBump
 }
 
@@ -192,16 +241,13 @@ func toolSummaryForProgress(toolName string, u acpToolUpdate) string {
 }
 
 func (b *bridge) emitTaskProgress(taskID, description string, toolUses int) {
-	ev := map[string]any{
-		"type":        "system",
-		"subtype":     "task_progress",
-		"task_id":     taskID,
-		"description": description,
-	}
-	if toolUses > 0 {
-		ev["usage"] = map[string]any{"tool_uses": toolUses}
-	}
-	b.Emit(ev)
+	b.emitBus(bridgeproto.Header{}, bridgeproto.TaskProgressBody{
+		TaskID:      taskID,
+		Description: description,
+		Progress:    description,
+		ToolUses:    toolUses,
+		Status:      "running",
+	})
 }
 
 func (b *bridge) markAsyncSubagent(id string) {
@@ -517,16 +563,12 @@ func (b *bridge) finishActiveTask(id, status, summary string) {
 		}
 	}
 
-	ev := map[string]any{
-		"type":    "system",
-		"subtype": "task_notification",
-		"task_id": id,
-		"status":  status,
-	}
-	if s := strings.TrimSpace(summary); s != "" {
-		ev["summary"] = s
-	}
-	b.Emit(ev)
+	b.emitBus(bridgeproto.Header{}, bridgeproto.TaskCompletedBody{
+		TaskID:    id,
+		Status:    status,
+		Summary:   strings.TrimSpace(summary),
+		EndTimeMs: b.Now().UnixMilli(),
+	})
 	b.emitBackgroundTasksChanged()
 }
 

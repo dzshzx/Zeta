@@ -270,7 +270,7 @@ class HubConversationOrderingTest {
                 put("backend", "local")
                 put("session_id", "s-bg")
                 put("cwd", "/workspace")
-                put("harness", Harnesses.CLAUDE)
+                put("harness", Harnesses.AGY)
             }
         }
         transport.onCall("answer") { buildJsonObject {} }
@@ -296,7 +296,7 @@ class HubConversationOrderingTest {
                 put("backend", "local")
                 put("session_id", "s-bg")
                 put("cwd", "/workspace")
-                put("harness", Harnesses.CLAUDE)
+                put("harness", Harnesses.AGY)
             }
         }
         val bg = parkedConversation("s-bg")
@@ -352,7 +352,7 @@ class HubConversationOrderingTest {
                 put("backend", "local")
                 put("session_id", "s-bg")
                 put("cwd", "/workspace")
-                put("harness", Harnesses.CLAUDE)
+                put("harness", Harnesses.AGY)
             }
         }
         val bound = CountDownLatch(1)
@@ -432,7 +432,7 @@ class HubConversationOrderingTest {
         bridge.sessions.refresh()
         assertTrue(sortEntered.await(5, TimeUnit.SECONDS))
         var failed = false
-        bridge.conversations.startNew(blank, "local", "/workspace", Harnesses.CLAUDE) {
+        bridge.conversations.startNew(blank, "local", "/workspace", Harnesses.AGY) {
             failed = true
         }
         conversations.renewBlank()
@@ -618,7 +618,7 @@ class HubConversationOrderingTest {
             null,
             "/workspace",
             "关机后",
-            Harnesses.CLAUDE,
+            Harnesses.AGY,
         )
         bridge.conversations.send(
             conv,
@@ -669,7 +669,7 @@ class HubConversationOrderingTest {
             null,
             "/workspace",
             "对话 $sessionId",
-            Harnesses.CLAUDE,
+            Harnesses.AGY,
         )
     }
 
@@ -691,7 +691,6 @@ class HubConversationOrderingTest {
                         put("backend", "local")
                         put("session", conv.sessionId)
                         put("connected", true)
-                        put("can_rewind", true)
                         put(
                             "items",
                             buildJsonArray {
@@ -719,7 +718,7 @@ class HubConversationOrderingTest {
             foregroundConvId = convId,
         )
         ShadowLooper.idleMainLooper()
-        assertTrue("源对话应可分叉", conv.canRewind)
+        assertEquals("源对话应已有消息可分叉", 1, conv.items.size)
     }
 
     private fun parkedConversation(sessionId: String): Conversation =
@@ -729,7 +728,7 @@ class HubConversationOrderingTest {
                 sessionId = sessionId,
                 title = "对话 $sessionId",
                 backend = "local",
-                harness = Harnesses.CLAUDE,
+                harness = Harnesses.AGY,
             )
             .also(conversations::park)
 
@@ -740,7 +739,7 @@ class HubConversationOrderingTest {
             sessionId = null,
             title = "",
             backend = "local",
-            harness = Harnesses.CLAUDE,
+            harness = Harnesses.AGY,
         )
 
     private fun settle() {

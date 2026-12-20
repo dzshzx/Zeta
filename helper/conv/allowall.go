@@ -1,6 +1,9 @@
 package conv
 
-import "github.com/dzshzx/Zeta/helper/locales"
+import (
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
+	"github.com/dzshzx/Zeta/helper/locales"
+)
 
 var errAllowAllAgyOnly = locales.Err("errAllowAllAgyOnly")
 
@@ -60,7 +63,11 @@ func (c *Conversation) switchAllowAll(p *process, on bool) {
 		return
 	}
 	c.allow.process, c.allow.processUnknown = on, false
-	p.request(control("set_allow_all", "allow_all", on), nil)
+	allow := on
+	p.request(bridgeproto.ControlRequestBody{
+		Action:   bridgeproto.ControlSetAllowAll,
+		AllowAll: &allow,
+	}, nil)
 }
 
 // observeAllowAllLocked 记下进程报的锁定（init、status 行和 initialize 应答里的）。

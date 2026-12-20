@@ -12,7 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.claude.McpToolBudget
+import com.dzshzx.zeta.core.harness.McpToolBudget
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ActionPill

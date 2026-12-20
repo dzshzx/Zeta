@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
@@ -19,13 +20,12 @@ func openCodexWithSession(t *testing.T, h *harness, sid, model, effort string, e
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "原消息"})
 	c, l := h.conv(1, "a"), h.link(0)
 	h.feed(c, l,
-		`{"type":"system","subtype":"init","session_id":"`+sid+`","model":"`+model+`","permissionMode":"config"}`,
-		`{"type":"user","uuid":"u1","message":{"role":"user","content":"原消息"}}`,
-		`{"type":"assistant","uuid":"a1","message":{"role":"assistant","content":[{"type":"text","text":"原回答"}]}}`,
-		resultOK)
+		busOutHdr(bridgeproto.Header{Harness: "codex", SessionID: sid}, bridgeproto.SessionInitBody{SessionID: sid, Model: model, Mode: bridgeproto.ModeState{Canonical: "config"}}),
+		busOut("codex", bridgeproto.AssistantMessageBody{MessageID: "a1", Blocks: []bridgeproto.ContentBlock{{Type: "text", Text: "原回答"}}}),
+		resultOKFor("codex"))
 	if !explicitEffort && effort != "" {
 		_, id := lastRequest(t, l, "get_settings")
-		h.respond(c, l, id, `{"applied":{"effort":"`+effort+`"}}`, "")
+		h.respond(c, l, id, `{"effort":"`+effort+`"}`, "")
 	}
 	h.settle(c)
 }
@@ -159,9 +159,9 @@ func TestCodexForkCarriesParentModelAndEffort(t *testing.T) {
 		h.settle(b)
 
 		if !slices.ContainsFunc(bl.sent, func(line []byte) bool {
-			return bytes.Contains(line, []byte(`"subtype":"apply_flag_settings"`)) && bytes.Contains(line, []byte(`"effortLevel":null`))
+			return bytes.Contains(line, []byte(`"action":"apply_flag_settings"`)) && bytes.Contains(line, []byte(`"effort_level":""`))
 		}) {
-			t.Fatalf("预热进程已起时切到不支持 persistent 的模型应发 effortLevel:null，实际 sent=%v", bl.sent)
+			t.Fatalf("预热进程已起时切到不支持 persistent 的模型应发 effort_level:\"\"，实际 sent=%v", bl.sent)
 		}
 	})
 
@@ -180,9 +180,9 @@ func TestCodexForkCarriesParentModelAndEffort(t *testing.T) {
 			t.Fatalf("首轮启动参数应带原模型与原强度，实际 %v", h.starts[1].Args)
 		}
 		h.feed(b, bl,
-			`{"type":"system","subtype":"init","session_id":"thr-forked","model":"gpt-5.3","permissionMode":"config"}`,
-			`{"type":"assistant","uuid":"fa1","message":{"role":"assistant","content":[{"type":"text","text":"分支回答"}]}}`,
-			resultOK)
+			busOutHdr(bridgeproto.Header{Harness: "codex", SessionID: "thr-forked"}, bridgeproto.SessionInitBody{SessionID: "thr-forked", Model: "gpt-5.3", Mode: bridgeproto.ModeState{Canonical: "config"}}),
+			busOut("codex", bridgeproto.AssistantMessageBody{MessageID: "fa1", Blocks: []bridgeproto.ContentBlock{{Type: "text", Text: "分支回答"}}}),
+			resultOKFor("codex"))
 		h.call(1, "conv.effort", map[string]any{"conv": "b", "value": ""})
 		bl.emit(host.Exit{})
 		h.settle(b)

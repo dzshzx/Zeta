@@ -1,6 +1,8 @@
 package core
 
 import (
+	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,6 +24,71 @@ const maxLog = 1 << 20
 // 没人在听时直接返回错误，不拉起新核心进程。
 func DialExisting(p Paths) (net.Conn, Info, error) {
 	return dialBefore(p, time.Now().Add(StartWait))
+}
+
+// Handshake 在已建立的核心连接上发送 core.client（空 device + 指定协议号）完成准入握手并校验应答。
+func Handshake(conn net.Conn, protocol int) error {
+	req, err := json.Marshal(map[string]any{
+		"id":       "handshake",
+		"method":   clientMethod,
+		"device":   "",
+		"protocol": protocol,
+	})
+	if err != nil {
+		return err
+	}
+	if _, err := conn.Write(append(req, '\n')); err != nil {
+		return err
+	}
+	br := bufio.NewReaderSize(conn, 4096)
+	for {
+		line, err := br.ReadBytes('\n')
+		trimmed := bytes.TrimSpace(line)
+		if len(trimmed) > 0 {
+			var rep struct {
+				Type  string          `json:"type"`
+				ID    json.RawMessage `json:"id"`
+				OK    bool            `json:"ok"`
+				Error string          `json:"error"`
+				Code  string          `json:"code"`
+			}
+			if json.Unmarshal(trimmed, &rep) == nil && rep.Type == "zeta_reply" && string(bytes.TrimSpace(rep.ID)) == `"handshake"` {
+				if rep.OK {
+					return nil
+				}
+				if rep.Code == CodeProtocolMismatch {
+					return ErrProtocolMismatch
+				}
+				if rep.Error != "" {
+					return errors.New(rep.Error)
+				}
+				return ErrProtocolMismatch
+			}
+		}
+		if err != nil {
+			return err
+		}
+	}
+}
+
+// DialAndHandshake 连上已在运行的核心，核验协议版本为 Protocol，并发送空 device 的 core.client 完成握手。
+func DialAndHandshake(p Paths) (net.Conn, Info, error) {
+	deadline := time.Now().Add(StartWait)
+	conn, info, err := dialBefore(p, deadline)
+	if err != nil {
+		return nil, Info{}, err
+	}
+	if info.Protocol != Protocol {
+		_ = conn.Close()
+		return nil, info, ErrProtocolMismatch
+	}
+	_ = conn.SetDeadline(deadline)
+	if err := Handshake(conn, Protocol); err != nil {
+		_ = conn.Close()
+		return nil, info, err
+	}
+	_ = conn.SetDeadline(time.Time{})
+	return conn, info, nil
 }
 
 func dialBefore(p Paths, deadline time.Time) (net.Conn, Info, error) {

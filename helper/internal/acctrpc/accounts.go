@@ -10,7 +10,6 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
@@ -18,6 +17,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/core"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 const accountsTimeout = 2 * time.Minute
@@ -61,8 +61,6 @@ type QuotaBackend struct {
 	LoginStamp         func() string
 	ConsumeResetCredit func(context.Context, string) (string, error)
 	FetchUsage         func(context.Context) (json.RawMessage, error)
-	// RefreshBalance 另问一次余额并进已存的额度（Claude 的预付余额不在 get_usage 里）；没有时不问。changed 为真时返回现在的额度。
-	RefreshBalance func(context.Context) (accounts.Snapshot, bool, error)
 }
 
 // NewQuotaBackend 构造带登录指纹检查的额度后端。
@@ -89,29 +87,6 @@ func NewQuotaBackend(
 }
 
 func (b QuotaBackend) isLoginEnded() bool { return b.LoginEnded != nil && b.LoginEnded() }
-
-// balanceTimeout：另问余额最多等这么久，问不到就先用没有新余额的额度（quota.usage 的应答要等它）。
-const balanceTimeout = 5 * time.Second
-
-func (b QuotaBackend) refreshBalance(ctx context.Context) (accounts.Snapshot, bool) {
-	if b.RefreshBalance == nil {
-		return accounts.Snapshot{}, false
-	}
-	ctx, cancel := context.WithTimeout(ctx, balanceTimeout)
-	defer cancel()
-	snap, changed, err := b.RefreshBalance(ctx)
-	if err != nil {
-		log.Printf("问余额（%s）：%v", b.Harness, err)
-		return accounts.Snapshot{}, false
-	}
-	return snap, changed
-}
-
-// ClaudeLoginEnded 报告这台主机在用的 Claude 登录已经结束；读不了凭据时当作没结束。
-func ClaudeLoginEnded(home string) bool {
-	out, _ := accounts.LoginEnded(home)
-	return out
-}
 
 // Resolver 按引擎名解析账号主机、额度后端与登录活跃态。
 type Resolver struct {
@@ -142,6 +117,11 @@ func Handle(ctx context.Context, r Resolver, method, lang string, params json.Ra
 			return nil, errors.New("bad params: " + err.Error())
 		}
 	}
+	harness, err := sessionproto.ParseHarness(p.Harness)
+	if err != nil {
+		return nil, err
+	}
+	p.Harness = harness
 	if method == "quota.consumeResetCredit" {
 		b := r.Quota(p.Harness)
 		if b.ConsumeResetCredit == nil || p.Key == "" || b.CurrentRelay() != "" || b.isLoginEnded() {
@@ -155,14 +135,22 @@ func Handle(ctx context.Context, r Resolver, method, lang string, params json.Ra
 		return b.ConsumeResetCredit(ctx, p.Key)
 	}
 	if strings.HasPrefix(method, "quota.") {
-		return HandleQuota(ctx, r.Quota(p.Harness), method, p.Response, p.Info)
+		b := r.Quota(p.Harness)
+		if b.Store == nil {
+			return nil, sessionproto.ErrUnsupportedHarness
+		}
+		return HandleQuota(ctx, b, method, p.Response, p.Info)
 	}
 	if !strings.HasPrefix(method, "accounts.") {
 		return nil, errors.New("unknown method: " + method)
 	}
+	h := r.Accounts(p.Harness, lang)
+	if h == nil {
+		return nil, sessionproto.ErrUnsupportedHarness
+	}
 	ctx, cancel := context.WithTimeout(ctx, accountsTimeout)
 	defer cancel()
-	return dispatchAccounts(ctx, r.Home, method, p, r.Accounts(p.Harness, lang))
+	return dispatchAccounts(ctx, r.Home, method, p, h)
 }
 
 func dispatchAccounts(ctx context.Context, home, method string, p accountsParams, h Host) (any, error) {
@@ -242,7 +230,7 @@ func RecordLoginSaved(home, harness, name, before string) {
 
 func recordSwitchLogged(home, harness, target, before, action string) {
 	if err := RecordSwitch(home, harness, target, before, action, time.Now()); err != nil {
-		log.Printf("记录账号切换日志失败（%s/%s）：%v", NormalizeTool(harness), action, err)
+		log.Printf("记录账号切换日志失败（%s/%s）：%v", harness, action, err)
 	}
 }
 
@@ -312,9 +300,6 @@ func HandleQuota(ctx context.Context, b QuotaBackend, method string, response, i
 		if err != nil {
 			return nil, err
 		}
-		if withBalance, changed := b.refreshBalance(ctx); changed {
-			snap = withBalance
-		}
 		return map[string]any{"harness": b.Harness, "snapshot": snap, "fresh": fresh}, nil
 	case "quota.event":
 		snap, changed, err := b.Store.Event(info, now)
@@ -349,10 +334,9 @@ type QuotaSink struct {
 	Now       func() time.Time
 	changed   func()
 
-	mu          sync.Mutex
-	lastAsked   time.Time
-	askedAs     string
-	balanceBusy atomic.Bool
+	mu        sync.Mutex
+	lastAsked time.Time
+	askedAs   string
 }
 
 func NewQuotaSink(b QuotaBackend, changed func()) *QuotaSink {
@@ -413,15 +397,6 @@ func (q *QuotaSink) Usage(response json.RawMessage) {
 		return
 	}
 	q.stored()
-	if q.Backend.RefreshBalance != nil && q.balanceBusy.CompareAndSwap(false, true) {
-		// 余额要联网另问，放到后台：这里是对话处理进程输出的地方，不能等。
-		go func() {
-			defer q.balanceBusy.Store(false)
-			if _, changed := q.Backend.refreshBalance(context.Background()); changed {
-				q.stored()
-			}
-		}()
-	}
 }
 
 // Handler 做核心的 accounts.* 和 quota.* 请求。
@@ -455,7 +430,11 @@ func (h Handler) Request(c *core.Client, r core.Request) (result any, err error)
 	on := hdr.Watch == nil || *hdr.Watch
 	switch r.Method {
 	case "quota.watch":
-		h.Quota.WatchFor(c, hdr.Harness, on)
+		harness, err := sessionproto.ParseHarness(hdr.Harness)
+		if err != nil {
+			return nil, err
+		}
+		h.Quota.WatchFor(c, harness, on)
 		return nil, nil
 	case "accounts.watch":
 		h.Logins.Watch(c, on)

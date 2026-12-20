@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
@@ -134,7 +134,7 @@ func TestSilentStopsSwarmAgentTreeSubagentAndOccupantPolling(t *testing.T) {
 			AgentTreeWatch: 10 * time.Millisecond,
 		},
 		Harnesses: map[string]*Harness{
-			harnessdef.Default.Name(): {
+			sessionproto.HarnessAgy: {
 				Swarm: func(string) *sessionproto.SwarmSnapshot {
 					swarmReads.Add(1)
 					return &sessionproto.SwarmSnapshot{
@@ -358,7 +358,7 @@ func TestSilentSubagentSwarmAgentTreePauseAndWake(t *testing.T) {
 
 	_, _ = c.Call(func() (any, error) {
 		c.subagents.pace = subagentPace{poll: 15 * time.Millisecond, slow: 15 * time.Millisecond, settle: 15 * time.Millisecond, slowAfter: 4}
-		p := newProcess()
+		p := newProcess(sessionproto.HarnessAgy)
 		p.link = newFakeLink("k1")
 		c.proc = p
 		c.busy = true
@@ -486,8 +486,18 @@ func TestSilentTaskOutputStopsPollingSkipsSilentAndResumesOnWake(t *testing.T) {
 	c, l := h.conv(1, "a"), h.link(0)
 	h.feed(c, l, initLine("s1"))
 	h.call(2, "conv.open", map[string]any{"conv": "b", "session": "s1", "cwd": "/w"})
-	h.feed(c, l, `{"type":"system","subtype":"task_started","task_id":"b1","task_type":"local_bash","description":"构建"}`)
-	h.feed(c, l, `{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"b1","task_type":"local_bash","description":"构建"}]}`)
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.TaskStartedBody{
+		TaskID:      "b1",
+		TaskType:    bridgeproto.TaskTypeLocalBash,
+		Description: "构建",
+	}))
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.BackgroundTasksChangedBody{
+		Tasks: []bridgeproto.BackgroundTaskSummary{{
+			TaskID:      "b1",
+			TaskType:    bridgeproto.TaskTypeLocalBash,
+			Description: "构建",
+		}},
+	}))
 
 	h.call(1, "conv.task_output", map[string]any{"conv": "a", "task": "b1", "watch": true})
 	_, id1 := waitRequest(t, l, "get_task_output", 1)
@@ -642,7 +652,7 @@ func TestSilentSkipsLiveUsageAndSyncRichItems(t *testing.T) {
 	}
 
 	_, _ = c.Call(func() (any, error) {
-		p := newProcess()
+		p := newProcess(sessionproto.HarnessAgy)
 		p.link = newFakeLink("k-io")
 		c.proc = p
 		c.modes.user = "plan"

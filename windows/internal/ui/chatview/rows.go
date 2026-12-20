@@ -105,7 +105,7 @@ func (ch *Chat) answerBlock(it items.Item, row int) {
 	})
 }
 
-// thoughtBlock 是一段中间说明（Claude 在工具调用之间说它在做什么）：同回答一样排正文，不带复制键和回答的操作；
+// thoughtBlock 是一段中间说明（助手在工具调用之间说它在做什么）：同回答一样排正文，不带复制键和回答的操作；
 // 一轮的操作排挂在它下面时照样画（核心定的 round_last）。
 func (ch *Chat) thoughtBlock(it items.Item, row int) {
 	shown := it

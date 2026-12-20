@@ -55,33 +55,32 @@ type State struct {
 	AgentTree     *coreapi.AgentTreeState `json:"agent_tree"`
 	ReportedModel string                  `json:"reported_model"`
 	Mode          Mode                    `json:"mode"`
-	// AllowAll 是 Antigravity 对话的「本对话全部放行」；Claude Code 的对话没有（nil）。
+	// ConfigOptions 是 ACP 动态下发的会话配置项（model / thought_level / mode 等）。
+	ConfigOptions []ConfigOption `json:"config_options,omitempty"`
+	// AllowAll 是 Antigravity 对话的「本对话全部放行」；其余工具的对话没有（nil）。
 	AllowAll *AllowAll `json:"allow_all"`
-	// Ultracode 是 Claude Code 对话的 Ultracode（每个任务都用 Workflow 工具编排多个子代理）；别的工具的对话没有（nil）。
-	Ultracode *Ultracode `json:"ultracode"`
 	// Speed 是 Codex 对话在用的速度档（sessionproto.SpeedStandard 等）；别的工具的对话没有（nil）。
 	Speed *string `json:"speed"`
 	// SpeedInherited 表示 Speed 是尚待按模型退档的默认 Ultrafast。
 	SpeedInherited bool `json:"speed_inherited"`
+	// StopReason 是最近一轮的原生停止原因（如 end_turn / max_tokens / refusal / cancelled）。
+	StopReason string `json:"stop_reason,omitempty"`
 	// Prompts 是等用户回应的请求，按到达顺序，界面弹第一个。
 	Prompts []prompt.Prompt `json:"prompts"`
 	// DelegatedPrompts 是经独立代理审批路由表随父会话推送的跨工具委派子会话待审批请求，与 Prompts 隔离。
 	DelegatedPrompts []prompt.Prompt `json:"delegated_prompts"`
 	Tasks            []tasks.Task    `json:"tasks"`
 	Usage            usage.Usage     `json:"usage"`
-	// Models 是 Claude Code 报的可选模型，进程还没起过时为空。
+	// Models 是工具报的可选模型，进程还没起过时为空。
 	Models []ModelOption `json:"models"`
-	// Commands 是斜杠命令：Claude Code 报的，还没起进程时是核心记着的这个工作目录（或这台主机）上次那份；内部命令已滤掉。
+	// Commands 是斜杠命令：工具报的，还没起进程时是核心记着的这个工作目录（或这台主机）上次那份；内部命令已滤掉。
 	Commands []Command `json:"commands"`
-	// Todos 是 Claude 当前的任务清单（核心归并好的），没有时为空。
+	// Todos 是当前的任务/计划清单（核心归并好的，保留 priority 与完整 6 态），没有时为空。
 	Todos []sessionproto.Todo `json:"todos"`
 	// Occupant 是会话被别处占着（Blocked）时那个进程的样子，核心盯着、变了才推；不占着或还没查到时为 nil。
 	Occupant *sessionproto.Occupancy `json:"occupant"`
 	// Key 是这个对话在核心里的标识：还没有会话号的分支断线重连时按它重新打开。
 	Key string `json:"key"`
-	// CanRewind：现在能编辑、重新生成、删除一轮、还原代码、分支。Rewinding：正在等 Claude Code 剪会话或还原代码。
-	CanRewind bool `json:"can_rewind"`
-	Rewinding bool `json:"rewinding"`
 	// LastActivity 是核心记的最近一次有动静的时刻（主机的 Unix 毫秒，取整到秒）：发出消息、一轮开始、输出改了条目、重试、压缩时更新。
 	// 界面只看它变没变（主机和这台电脑的钟可能对不上），算「已等待 N 秒」。
 	LastActivity int64 `json:"last_activity"`
@@ -112,11 +111,31 @@ func (s State) CanSwitchHarness() bool {
 }
 
 // Mode 是权限模式：User 是用户选的，Process 是进程此刻实际在用的（计划模式批准后等会变），Shown 是用户的消息会用的
-// （用户没选过时是设置里的默认）。
+// （用户没选过时是设置里的默认），Native 无损保留 ACP 原生模式名。
 type Mode struct {
 	User    string `json:"user"`
 	Process string `json:"process"`
 	Shown   string `json:"shown"`
+	Native  string `json:"native,omitempty"`
+}
+
+// ConfigOptionChoice 表示 ACP 动态会话配置项的可选取值。
+type ConfigOptionChoice struct {
+	Value       string `json:"value"`
+	Name        string `json:"name,omitempty"`
+	Description string `json:"description,omitempty"`
+	Group       string `json:"group,omitempty"`
+}
+
+// ConfigOption 表示 ACP 动态下发的会话配置项（如 model / thought_level / mode 及扩展项）。
+type ConfigOption struct {
+	ID           string               `json:"id"`
+	Category     string               `json:"category,omitempty"`
+	Name         string               `json:"name,omitempty"`
+	Description  string               `json:"description,omitempty"`
+	Type         string               `json:"type,omitempty"`
+	CurrentValue string               `json:"current_value"`
+	Options      []ConfigOptionChoice `json:"options,omitempty"`
 }
 
 // Effective 是用户的消息会用的权限模式。进程现在的可能是后台运行的，只在别的都不知道时用。
@@ -127,12 +146,6 @@ func (m Mode) Effective() string { return cmp.Or(m.User, m.Shown, m.Process) }
 type AllowAll struct {
 	On     bool `json:"on"`
 	Locked bool `json:"locked"`
-}
-
-// Ultracode：On 是实际开着没有；Available 为假是这个进程用不了（关了 Workflow 或 Claude Code 版本太旧），界面不给开关。
-type Ultracode struct {
-	On        bool `json:"on"`
-	Available bool `json:"available"`
 }
 
 var stateFields = func() map[string]int {
@@ -203,9 +216,13 @@ func (msg *statePush) applyTo(s *State) {
 	}
 	s.hasItems = prevItems
 	if _, has := msg.present["harness"]; has || s.Harness != "" {
-		s.Harness = sessionproto.NormalizeHarness(s.Harness)
+		if parsed, err := sessionproto.ParseHarness(s.Harness); err == nil {
+			s.Harness = parsed
+		}
+	} else if parsed, err := sessionproto.ParseHarness(prevHarness); err == nil {
+		s.Harness = parsed
 	} else {
-		s.Harness = sessionproto.NormalizeHarness(prevHarness)
+		s.Harness = prevHarness
 	}
 }
 

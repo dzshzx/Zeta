@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 )
 
 func TestGenerateSessionTitleUsesIsolatedEphemeralThread(t *testing.T) {
@@ -103,20 +104,22 @@ func TestGenerateSessionTitleUsesIsolatedEphemeralThread(t *testing.T) {
 	})
 
 	// 先跑一轮主会话，确保主线程 thr-1 已建立。
-	h.sendInbound(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "请帮我修复同步冲突"}})
-	h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" })
-
-	resp := h.controlReply("gen-1", map[string]any{
-		"subtype":     "generate_session_title",
-		"description": "请帮我修复同步冲突\n\n好的，排查分支合并逻辑",
-		"persist":     true,
+	h.sendUserText("u-1", "请帮我修复同步冲突")
+	h.waitBus(func(ev busEvent) bool {
+		_, ok := ev.Body.(bridgeproto.TurnResultBody)
+		return ok
 	})
-	if resp["subtype"] != "success" {
-		t.Fatalf("generate_session_title 失败：%v", resp)
-	}
-	body, _ := resp["response"].(map[string]any)
-	if body["title"] != "修复同步冲突" {
-		t.Fatalf("返回标题 = %q，应为 修复同步冲突", body["title"])
+
+	resp := h.controlReq(bridgeproto.ControlRequestBody{
+		RequestID:   "gen-1",
+		Action:      bridgeproto.ControlGenerateSessionTitle,
+		Description: "请帮我修复同步冲突\n\n好的，排查分支合并逻辑",
+		Persist:     true,
+	})
+	var titleRes bridgeproto.SessionTitleResult
+	h.decodeControlResult(resp, &titleRes)
+	if titleRes.Title != "修复同步冲突" {
+		t.Fatalf("返回标题 = %q，应为 修复同步冲突", titleRes.Title)
 	}
 
 	mu.Lock()
@@ -143,12 +146,12 @@ func TestGenerateSessionTitleUsesIsolatedEphemeralThread(t *testing.T) {
 		t.Fatalf("未通过 thread/name/set 落盘主线程标题：%v", named)
 	}
 	// 确认主会话流没有泄漏临时线程的文本或审批请求。
-	for _, line := range h.outBuf.Lines() {
-		if line["type"] == "control_request" {
-			t.Fatalf("临时线程审批泄漏到主会话：%v", line)
+	for _, ev := range h.outBuf.Events(t) {
+		if ev.Frame.IsPromptRequest() {
+			t.Fatalf("临时线程审批泄漏到主会话：%+v", ev.Body)
 		}
-		if raw, _ := json.Marshal(line); strings.Contains(string(raw), `\"title\":\"修复同步冲突\"`) {
-			t.Fatalf("临时线程输出泄漏到主会话：%s", raw)
+		if strings.Contains(string(ev.Raw), `\"title\":\"修复同步冲突\"`) {
+			t.Fatalf("临时线程输出泄漏到主会话：%s", string(ev.Raw))
 		}
 	}
 }
@@ -193,17 +196,17 @@ func TestGenerateSessionTitleCancelledByManualRename(t *testing.T) {
 		h.srv.reply(id, map[string]any{})
 	})
 
-	h.sendInbound(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "请检查构建脚本"}})
-	h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" })
+	h.sendUserText("u-1", "请检查构建脚本")
+	h.waitBus(func(ev busEvent) bool {
+		_, ok := ev.Body.(bridgeproto.TurnResultBody)
+		return ok
+	})
 
-	h.sendInbound(map[string]any{
-		"type":       "control_request",
-		"request_id": "gen-cancel",
-		"request": map[string]any{
-			"subtype":     "generate_session_title",
-			"description": "请检查构建脚本",
-			"persist":     true,
-		},
+	h.sendControl(bridgeproto.ControlRequestBody{
+		RequestID:   "gen-cancel",
+		Action:      bridgeproto.ControlGenerateSessionTitle,
+		Description: "请检查构建脚本",
+		Persist:     true,
 	})
 	select {
 	case <-started:
@@ -212,16 +215,17 @@ func TestGenerateSessionTitleCancelledByManualRename(t *testing.T) {
 	}
 
 	// 生成尚未结束时用户手动改名，应取消生成且不覆盖用户名称。
-	if r := h.controlReply("ren-1", map[string]any{"subtype": "rename_session", "title": "用户手动名"}); r["subtype"] != "success" {
-		t.Fatalf("手动改名失败：%v", r)
+	if r := h.controlReq(bridgeproto.ControlRequestBody{
+		RequestID: "ren-1",
+		Action:    bridgeproto.ControlRenameSession,
+		Title:     "用户手动名",
+	}); !r.OK {
+		t.Fatalf("手动改名失败：%+v", r)
 	}
-	ev := h.waitEvent(func(m map[string]any) bool {
-		r, _ := m["response"].(map[string]any)
-		return m["type"] == "control_response" && r["request_id"] == "gen-cancel"
-	})
-	body, _ := ev["response"].(map[string]any)["response"].(map[string]any)
-	if body["title"] != "" {
-		t.Fatalf("被手动改名取消后应返回空标题，got %v", body)
+	var genRes bridgeproto.SessionTitleResult
+	h.decodeControlResult(h.waitControlResp("gen-cancel"), &genRes)
+	if genRes.Title != "" {
+		t.Fatalf("被手动改名取消后应返回空标题，got %+v", genRes)
 	}
 	mu.Lock()
 	defer mu.Unlock()
@@ -258,29 +262,35 @@ func TestGenerateSessionTitleFailClosedOnConfigReadErrorAndRenameSessionGuard(t 
 		h.srv.reply(id, map[string]any{"turn": map[string]any{"id": "t-1", "status": "inProgress"}})
 		h.notifyRaw("turn/completed", turnDone)
 	})
-	h.sendInbound(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "排查问题"}})
-	h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" })
+	h.sendUserText("u-1", "排查问题")
+	h.waitBus(func(ev busEvent) bool {
+		_, ok := ev.Body.(bridgeproto.TurnResultBody)
+		return ok
+	})
 
 	// config/read 失败时必须 fail-closed，不启动临时线程。
 	h.srv.on("config/read", func(id, _ json.RawMessage) {
 		h.srv.send(map[string]any{"id": id, "error": map[string]any{"code": -32000, "message": "config unavailable"}})
 	})
-	resp := h.controlReply("gen-fail-closed", map[string]any{
-		"subtype":     "generate_session_title",
-		"description": "排查问题",
-		"persist":     true,
+	resp := h.controlReq(bridgeproto.ControlRequestBody{
+		RequestID:   "gen-fail-closed",
+		Action:      bridgeproto.ControlGenerateSessionTitle,
+		Description: "排查问题",
+		Persist:     true,
 	})
-	body, _ := resp["response"].(map[string]any)
-	if ephemeralStarted || body["title"] != "" {
-		t.Fatalf("config/read 失败未 fail-closed：ephemeralStarted=%v resp=%v", ephemeralStarted, resp)
+	var genRes bridgeproto.SessionTitleResult
+	h.decodeControlResult(resp, &genRes)
+	if ephemeralStarted || genRes.Title != "" {
+		t.Fatalf("config/read 失败未 fail-closed：ephemeralStarted=%v resp=%+v", ephemeralStarted, genRes)
 	}
 
-	// rename_session 传入不匹配的 session_id 必须返回错误而非静默成功。
-	if r := h.controlReply("ren-mismatch", map[string]any{
-		"subtype":    "rename_session",
-		"title":      "误改标题",
-		"session_id": "other-thread",
-	}); r["subtype"] != "error" {
-		t.Fatalf("session_id 不匹配应报错：%v", r)
+	// rename_session 传入不匹配的 target_session_id 必须返回错误而非静默成功。
+	if r := h.controlReq(bridgeproto.ControlRequestBody{
+		RequestID:       "ren-mismatch",
+		Action:          bridgeproto.ControlRenameSession,
+		Title:           "误改标题",
+		TargetSessionID: "other-thread",
+	}); r.OK {
+		t.Fatalf("session_id 不匹配应报错：%+v", r)
 	}
 }

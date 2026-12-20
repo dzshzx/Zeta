@@ -3,6 +3,7 @@ package conv
 import (
 	"cmp"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
@@ -35,8 +36,12 @@ func (c *Conversation) speedView() (value *string, inherited bool) {
 	return &v, inherited
 }
 
-func speedControl(value string) map[string]any {
-	return control("apply_flag_settings", "settings", map[string]any{"serviceTier": value})
+func speedControl(value string) bridgeproto.ControlRequestBody {
+	v := value
+	return bridgeproto.ControlRequestBody{
+		Action:      bridgeproto.ControlApplyFlagSettings,
+		ServiceTier: &v,
+	}
 }
 
 func (c *Conversation) chooseSpeed(value string) error {
@@ -81,28 +86,23 @@ func (s speed) forFork() speed {
 	return speed{picked: cmp.Or(s.picked, s.known)}
 }
 
-// speedAnswered 照 get_settings 的应答记下实际生效的速度档，返回有没有变化。
-// 应答里没有这一项的是核心更新前启动、还在跑的进程：它不认速度档，下发时照样回成功，所以在这里撤销用户选的并说明。
-func (c *Conversation) speedAnswered(r controlResponse) bool {
-	if !c.def().Caps().Speed {
+// speedAnswered 照 get_settings 的 bridgeproto v2 应答记下实际生效的速度档，返回有没有变化。
+func (c *Conversation) speedAnswered(r bridgeproto.ControlResponseBody) bool {
+	if !c.def().Caps().Speed || !r.OK || len(r.Result) == 0 {
 		return false
 	}
-	var s struct {
-		Applied *struct {
-			ServiceTier *string `json:"serviceTier"`
-		} `json:"applied"`
-	}
-	if !decodeAnswer(r, &s) || s.Applied == nil {
+	var s bridgeproto.SettingsResult
+	if bridgeproto.DecodeControlResult(r, &s) != nil {
 		return false
 	}
 	prev := c.speed
-	if s.Applied.ServiceTier == nil {
+	if s.ServiceTier == "" {
 		c.speed = speed{known: prev.known}
 		if prev.picked != "" {
 			c.r.AddNoticeMsg(locales.M("noticeSpeedNeedsNewProcess"), true)
 		}
 		return c.speed != prev
 	}
-	c.speed.known, c.speed.pending = shownSpeed(*s.Applied.ServiceTier), false
+	c.speed.known, c.speed.pending = shownSpeed(s.ServiceTier), false
 	return c.speed != prev
 }

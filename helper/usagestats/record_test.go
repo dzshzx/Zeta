@@ -2,13 +2,10 @@ package usagestats
 
 import (
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/claudeswitch/account"
 	"github.com/dzshzx/Zeta/helper/reading"
 )
 
@@ -17,83 +14,37 @@ const (
 	weekUsage = `{"rate_limits_available":true,"rate_limits":{"seven_day":{"utilization":40,"resets_at":"2026-11-22T02:05:10Z"}}}`
 )
 
-func recordHome(t *testing.T, current string, targets ...string) string {
-	t.Helper()
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("CLAUDE_CONFIG_DIR", "")
-	if current != "" {
-		writeFile(t, filepath.Join(home, account.StateDir, "current"), current+"\n")
-	}
-	for _, name := range targets {
-		writeFile(t, filepath.Join(home, account.TargetsDir, name+".json"), "{}")
-	}
-	return home
-}
-
-func readLines(t *testing.T, path string) []string {
-	t.Helper()
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	return strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
-}
-
-func TestRecordWritesToTheCurrentAccount(t *testing.T) {
+func TestRecordWritesToExplicitAccount(t *testing.T) {
 	ctx := newTestContext(t)
-	recordHome(t, "claude-b")
+	ctx.Args.Account = "agy:agy-a"
 	now := time.Unix(1795300000, 0)
 	for _, in := range []string{weekInfo, weekInfo, strings.Replace(weekInfo, `"utilization":0.9`, `"utilization":0.91`, 1)} {
 		if err := runRecord(ctx.Args, strings.NewReader(in), now); err != nil {
 			t.Fatal(err)
 		}
 	}
-	lines, bad, err := reading.ReadLog(ctx.Args.rateLimitLog("claude-b"))
+	lines, bad, err := reading.ReadLog(ctx.Args.rateLimitLogFor("agy", "agy-a"))
 	if err != nil || bad != 0 || len(lines) != 2 {
 		t.Fatalf("ReadLog = %+v (bad=%d, err=%v)，期望 2 行", lines, bad, err)
 	}
-	if lines[0].TS != 1795300000 || lines[0].EffectiveLimitID() != "seven_day" || lines[0].Used != 90 || lines[0].ResetsAt != 1795313110 || lines[0].EffectiveStep() != 1 {
+	if lines[0].TS != 1795300000 || lines[0].EffectiveTool() != "agy" || lines[0].EffectiveLimitID() != "seven_day" || lines[0].Used != 90 || lines[0].ResetsAt != 1795313110 {
 		t.Errorf("第 1 行读数 = %+v", lines[0])
 	}
-	if lines[1].Used != 91 || lines[1].ResetsAt != 1795313110 || lines[1].EffectiveStep() != 1 {
+	if lines[1].Used != 91 || lines[1].ResetsAt != 1795313110 {
 		t.Errorf("第 2 行读数 = %+v", lines[1])
 	}
-	if lines := readLines(t, ctx.Args.rateLimitLog("claude")); lines != nil {
-		t.Errorf("主号不该有读数：%q", lines)
-	}
 }
 
-func TestRecordAccountFlagOverridesTheSwitchRecord(t *testing.T) {
+func TestRecordRequiresExplicitAccount(t *testing.T) {
 	ctx := newTestContext(t)
-	recordHome(t, "claude-b")
-	ctx.Args.Account = "claude"
-	if err := runRecord(ctx.Args, strings.NewReader(weekUsage), time.Unix(1795300000, 0)); err != nil {
-		t.Fatal(err)
-	}
-	if n := len(readLines(t, ctx.Args.rateLimitLog("claude"))); n != 1 {
-		t.Errorf("主号记了 %d 行，期望 1", n)
-	}
-}
-
-func TestRecordSkipsSettingsTargets(t *testing.T) {
-	ctx := newTestContext(t)
-	recordHome(t, "gateway", "gateway")
-	if err := runRecord(ctx.Args, strings.NewReader(weekInfo), time.Unix(1795300000, 0)); err != nil {
-		t.Fatal(err)
-	}
-	matches, _ := filepath.Glob(filepath.Join(ctx.Args.DataDir, "rate-limits*.jsonl"))
-	if len(matches) != 0 {
-		t.Errorf("非账号目标不该有读数：%v", matches)
+	if err := runRecord(ctx.Args, strings.NewReader(weekUsage), time.Unix(1795300000, 0)); err == nil {
+		t.Fatal("未指定 --account 应报错（零 Claude 实时探针回退）")
 	}
 }
 
 func TestRecordRejectsUnknownInput(t *testing.T) {
 	ctx := newTestContext(t)
-	recordHome(t, "")
+	ctx.Args.Account = "agy:agy-a"
 	if err := runRecord(ctx.Args, strings.NewReader(`{"type":"assistant"}`), time.Now()); !errors.Is(err, reading.ErrNotReading) {
 		t.Errorf("err = %v，期望 reading.ErrNotReading", err)
 	}
@@ -101,7 +52,7 @@ func TestRecordRejectsUnknownInput(t *testing.T) {
 
 func TestRecordedReadingFeedsTheCycleReport(t *testing.T) {
 	ctx := newTestContext(t)
-	recordHome(t, "")
+	ctx.Args.Account = "claude:claude-a"
 	var resets int64 = 1_790_000_000
 	for i := int64(1); i <= 6; i++ {
 		cycAddEvent(t, ctx, "claude-a", resets-cycWeek+i*1000)

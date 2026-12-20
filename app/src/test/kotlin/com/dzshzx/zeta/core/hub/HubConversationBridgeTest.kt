@@ -217,28 +217,14 @@ class HubConversationBridgeTest {
             get() = runtime.bridge
     }
 
-    private fun installFakeClaude(home: File, scenarioLines: List<String>) {
-        val script = File(home, "fake-claude.sh")
-        File("../tools/fake-claude/fake-claude.sh").copyTo(script, overwrite = true)
-        script.setExecutable(true)
-        val scenario = File(home, "scenario.jsonl")
-        scenario.writeText(scenarioLines.joinToString("\n") + "\n")
-        val binDir = File(home, ".local/bin").apply { mkdirs() }
-        val wrapper = File(binDir, "claude")
-        wrapper.writeText(
-            "#!/bin/bash\n" +
-                "exec env FAKE_CLAUDE_SCENARIO=\"${scenario.path}\" \"${script.path}\" \"\$@\"\n",
-        )
-        wrapper.setExecutable(true)
-    }
-
     private fun buildTestEnv(
         scenarioLines: List<String>,
         wireDeviceBridge: Boolean = false,
         trackRunning: Boolean = true,
+        scenarioTransform: (File, List<String>) -> List<String> = { _, lines -> lines },
     ): TestEnv {
         val home = File(tempDir, "home-${System.nanoTime()}").apply { mkdirs() }
-        installFakeClaude(home, scenarioLines)
+        installFakeAgy(home, scenarioTransform(home, scenarioLines))
         val srv = TestSshServer(key, home).also(servers::add)
         val target = "zeta-test@127.0.0.1:${srv.target.port}"
         val host =
@@ -375,9 +361,9 @@ class HubConversationBridgeTest {
         val env =
             buildTestEnv(
                 listOf(
-                    """{"title":"第一轮标题","steps":[{"text":"你好世界","chunk":4,"delay":10}]}""",
-                    """{"steps":[{"tool":"Bash","input":{"command":"echo hi"},"result":"hi","ask":true},{"text":"已执行完毕","chunk":6,"delay":10}]}""",
-                    """{"steps":[{"wait":"never-arrives","ms":60000}]}""",
+                    """{"title":"第一轮标题","steps":[{"text":"你好世界","chunk":4,"delayMs":10}]}""",
+                    """{"steps":[{"permission":{"name":"run_command","title":"echo hi","kind":"execute","rawInput":{"command":"echo hi"},"options":[{"optionId":"allow_once","name":"Allow once","kind":"allow_once"},{"optionId":"reject_once","name":"Reject","kind":"reject_once"}],"emitResult":true}},{"text":"已执行完毕","chunk":6,"delayMs":10}]}""",
+                    """{"steps":[{"pauseMs":60000}]}""",
                 ),
             )
         val conversations = env.runtime.conversations
@@ -403,7 +389,7 @@ class HubConversationBridgeTest {
         conv.send("请执行命令")
         awaitMain(20_000L) { conv.pending is PermissionRequest }
         val req = conv.pending as PermissionRequest
-        assertEquals("Bash", req.toolName)
+        assertEquals("run_command", req.toolName)
         assertTrue(env.alerts.events.any { it.kind == "pending" && it.conversation === conv })
         conv.reply(req, PermissionReply.Allow)
         awaitMain(20_000L) {
@@ -428,10 +414,17 @@ class HubConversationBridgeTest {
     fun phoneToolRoundTripAndBackgroundSend() {
         val env =
             buildTestEnv(
-                listOf(
-                    """{"title":"手机工具测试","steps":[{"phone":"open_app","input":{"app":"设置"},"ask":false},{"text":"手机操作完成","chunk":6,"delay":10}]}""",
-                    """{"title":"后台任务测试","steps":[{"text":"后台执行结果","chunk":6,"delay":10}]}""",
-                ),
+                scenarioLines = emptyList(),
+                scenarioTransform = { home, _ ->
+                    val phoneBin = File(home, ".local/bin/zeta-phone-use")
+                    phoneBin.parentFile?.mkdirs()
+                    TestHelper.binary.copyTo(phoneBin, overwrite = true)
+                    phoneBin.setExecutable(true)
+                    listOf(
+                        """{"title":"手机工具测试","steps":[{"mcpCall":{"serverBin":"${phoneBin.path}","toolName":"open_app","arguments":{"app":"设置"}}},{"tool":{"name":"mcp__zeta-phone-use__open_app","rawInput":{"app":"设置"},"status":"completed","rawOutput":{"ok":true}}},{"text":"手机操作完成","chunk":6,"delayMs":10}]}""",
+                        """{"title":"后台任务测试","steps":[{"text":"后台执行结果","chunk":6,"delayMs":10}]}""",
+                    )
+                },
             )
         val conversations = env.runtime.conversations
 
@@ -465,7 +458,7 @@ class HubConversationBridgeTest {
                 sessionId = null,
                 title = "定时巡检",
                 backend = env.host.id,
-                harness = Harnesses.CLAUDE,
+                harness = Harnesses.AGY,
             )
         conversations.park(bgConv)
         var bgDone = false
@@ -479,7 +472,7 @@ class HubConversationBridgeTest {
                     cwd = env.host.defaultCwd,
                     title = "定时巡检",
                     text = "巡检一下",
-                    mode = "dontAsk",
+                    mode = "auto",
                     unattended =
                         HubUnattendedSpec(runId = "schedule:1", name = "定时巡检", source = "schedule"),
                 ),
@@ -504,7 +497,7 @@ class HubConversationBridgeTest {
         val env =
             buildTestEnv(
                 listOf(
-                    """{"title":"后台接着答","steps":[{"text":"${"甲".repeat(60)}","chunk":2,"delay":40}]}""",
+                    """{"title":"后台接着答","steps":[{"text":"${"甲".repeat(60)}","chunk":2,"delayMs":40}]}""",
                 ),
             )
         val conversations = env.runtime.conversations
@@ -540,10 +533,10 @@ class HubConversationBridgeTest {
         val env =
             buildTestEnv(
                 listOf(
-                    """{"title":"后台目标","steps":[{"text":"初次回答","chunk":4,"delay":10}]}""",
-                    """{"steps":[{"text":"后台初次发送","chunk":4,"delay":10}]}""",
-                    """{"steps":[{"text":"后台再次发送","chunk":4,"delay":10}]}""",
-                    """{"steps":[{"text":"前台仍可用","chunk":4,"delay":10}]}""",
+                    """{"title":"后台目标","steps":[{"text":"初次回答","chunk":4,"delayMs":10}]}""",
+                    """{"steps":[{"text":"后台初次发送","chunk":4,"delayMs":10}]}""",
+                    """{"steps":[{"text":"后台再次发送","chunk":4,"delayMs":10}]}""",
+                    """{"steps":[{"text":"前台仍可用","chunk":4,"delayMs":10}]}""",
                 ),
             )
         val conversations = env.runtime.conversations
@@ -563,7 +556,7 @@ class HubConversationBridgeTest {
                 sessionId = sid,
                 title = "未开后台",
                 backend = env.host.id,
-                harness = Harnesses.CLAUDE,
+                harness = Harnesses.AGY,
             )
         conversations.park(unopened)
         assertEquals(null, env.bridge.convIdOf(unopened))
@@ -612,7 +605,7 @@ class HubConversationBridgeTest {
         val env =
             buildTestEnv(
                 listOf(
-                    """{"title":"待确认后台","steps":[{"tool":"Bash","input":{"command":"echo ok"},"result":"ok","ask":true},{"wait":"never-arrives","ms":60000}]}""",
+                    """{"title":"待确认后台","steps":[{"permission":{"name":"run_command","title":"echo ok","kind":"execute","rawInput":{"command":"echo ok"},"options":[{"optionId":"allow_once","name":"Allow once","kind":"allow_once"},{"optionId":"reject_once","name":"Reject","kind":"reject_once"}],"emitResult":true}},{"pauseMs":60000}]}""",
                 ),
             )
         val conversations = env.runtime.conversations
@@ -642,7 +635,7 @@ class HubConversationBridgeTest {
                 sessionId = sid,
                 title = "待答后台",
                 backend = env.host.id,
-                harness = Harnesses.CLAUDE,
+                harness = Harnesses.AGY,
             )
         conversations.park(bgAnswer)
         assertEquals(null, env.bridge.convIdOf(bgAnswer))
@@ -663,7 +656,7 @@ class HubConversationBridgeTest {
                 sessionId = sid,
                 title = "待停后台",
                 backend = env.host.id,
-                harness = Harnesses.CLAUDE,
+                harness = Harnesses.AGY,
             )
         conversations.park(bgStop)
         assertEquals(null, env.bridge.convIdOf(bgStop))
@@ -681,7 +674,7 @@ class HubConversationBridgeTest {
     fun disconnectAndReconnectClearsMappingsAndAvoidsDuplicateOpenRunning() {
         val env =
             buildTestEnv(
-                listOf("""{"title":"重连会话","steps":[{"wait":"never-arrives","ms":60000}]}"""),
+                listOf("""{"title":"重连会话","steps":[{"pauseMs":60000}]}"""),
                 wireDeviceBridge = true,
             )
         val conversations = env.runtime.conversations
@@ -723,16 +716,18 @@ class HubConversationBridgeTest {
     private fun assertAgyAllowAllFollowsHubComposerState(conversations: ConversationStore) {
         conversations.startNew()
         val conv = conversations.current
-        awaitMain(20_000L) { conv.view.state.key.isNotEmpty() && conv.permissionModes.size == 6 }
-        assertEquals(null, conv.allowAll)
-
-        conv.setHarness(Harnesses.AGY)
         awaitMain(20_000L) {
-            conv.harness == Harnesses.AGY && conv.permissionModes.size == 4 && conv.allowAll != null
+            conv.view.state.key.isNotEmpty() &&
+                conv.harness == Harnesses.AGY &&
+                conv.permissionModes.size == 4 &&
+                conv.allowAll != null
         }
         assertEquals(AllowAll(on = false, locked = false), conv.allowAll)
         conv.setAllowAll(true)
         awaitMain(20_000L) { conv.allowAll == AllowAll(on = true, locked = false) }
+
+        conv.setHarness(Harnesses.CODEX)
+        awaitMain(20_000L) { conv.harness == Harnesses.CODEX && conv.allowAll == null }
     }
 
     @Test
@@ -740,8 +735,8 @@ class HubConversationBridgeTest {
         val env =
             buildTestEnv(
                 listOf(
-                    """{"title":"原对话","steps":[{"text":"建立完成","chunk":4,"delay":10}]}""",
-                    """{"steps":[{"text":"重开后答复","chunk":4,"delay":10}]}""",
+                    """{"title":"原对话","steps":[{"text":"建立完成","chunk":4,"delayMs":10}]}""",
+                    """{"steps":[{"text":"重开后答复","chunk":4,"delayMs":10}]}""",
                 ),
             )
         val conversations = env.runtime.conversations
@@ -953,7 +948,7 @@ class HubConversationBridgeTest {
                 sessionId = null,
                 title = "",
                 backend = env.host.id,
-                harness = Harnesses.CLAUDE,
+                harness = Harnesses.AGY,
             )
             .also(env.runtime.conversations::park)
 
@@ -964,7 +959,7 @@ class HubConversationBridgeTest {
                 sessionId = null,
                 title = "",
                 backend = env.host.id,
-                harness = Harnesses.CLAUDE,
+                harness = Harnesses.AGY,
             )
             .also(env.runtime.conversations::park)
 
@@ -1023,8 +1018,8 @@ class HubConversationBridgeTest {
         val env =
             buildTestEnv(
                 listOf(
-                    """{"title":"后台","steps":[{"tool":"Bash","input":{"command":"echo hi"},"result":"hi","ask":false},{"text":"第一轮回答","chunk":4,"delay":10}]}""",
-                    """{"steps":[{"text":"第二轮回答","chunk":4,"delay":10}]}""",
+                    """{"title":"后台","steps":[{"tool":{"name":"run_command","rawInput":{"command":"echo hi"},"status":"completed","rawOutput":"hi"}},{"text":"第一轮回答","chunk":4,"delayMs":10}]}""",
+                    """{"steps":[{"text":"第二轮回答","chunk":4,"delayMs":10}]}""",
                 ),
             )
         val conv = parkedConversation(env)
@@ -1046,8 +1041,8 @@ class HubConversationBridgeTest {
         val env =
             buildTestEnv(
                 listOf(
-                    """{"title":"后台","steps":[{"text":"第一轮回答","chunk":4,"delay":10}]}""",
-                    """{"steps":[{"text":"第二轮回答","chunk":4,"delay":10}]}""",
+                    """{"title":"后台","steps":[{"text":"第一轮回答","chunk":4,"delayMs":10}]}""",
+                    """{"steps":[{"text":"第二轮回答","chunk":4,"delayMs":10}]}""",
                 ),
             )
         val conv = parkedConversation(env)
@@ -1069,7 +1064,7 @@ class HubConversationBridgeTest {
             conversations =
                 listOf(
                     ZetaHubProtocol.parseObject(
-                        """{"conv_id":"c-auto","backend":"r-conv0001","session":"s-auto","title":"后台接回","cwd":"/w","harness":"claude","connected":true,"busy":true,"prompts":[],"tasks":[],"todos":[],"artifacts":[],"swarm":null,"agent_tree":null,"workflows":[],"swarm_crew":null,"crew_records":null,"composer":null,"commands":[],"raw_queued":[],"items":[{"full":true,"at":0,"remove":0,"items":[{"kind":"answer","id":"a-auto","text":"进行中"}]}]}""",
+                        """{"conv_id":"c-auto","backend":"r-conv0001","session":"s-auto","title":"后台接回","cwd":"/w","harness":"agy","connected":true,"busy":true,"prompts":[],"tasks":[],"todos":[],"artifacts":[],"swarm":null,"agent_tree":null,"workflows":[],"swarm_crew":null,"crew_records":null,"composer":null,"commands":[],"config_options":[],"raw_queued":[],"items":[{"full":true,"at":0,"remove":0,"items":[{"kind":"answer","id":"a-auto","text":"进行中"}]}]}""",
                     ),
                 ),
             deltaSeq = 2L,
@@ -1132,9 +1127,9 @@ class HubConversationBridgeTest {
         val env =
             buildTestEnv(
                 listOf(
-                    """{"title":"聊天页","steps":[{"text":"开始等","chunk":4,"delay":10},{"wait":"never-arrives","ms":60000}]}""",
-                    """{"title":"助手","steps":[{"text":"助手回答","chunk":4,"delay":10}]}""",
-                    """{"steps":[{"text":"助手再答","chunk":4,"delay":10}]}""",
+                    """{"title":"聊天页","steps":[{"text":"开始等","chunk":4,"delayMs":10},{"pauseMs":60000}]}""",
+                    """{"title":"助手","steps":[{"text":"助手回答","chunk":4,"delayMs":10}]}""",
+                    """{"steps":[{"text":"助手再答","chunk":4,"delayMs":10}]}""",
                 ),
             )
         val conversations = env.runtime.conversations
@@ -1150,7 +1145,7 @@ class HubConversationBridgeTest {
                 sessionId = null,
                 title = "",
                 backend = env.host.id,
-                harness = Harnesses.CLAUDE,
+                harness = Harnesses.AGY,
             )
         other.watchLive(true)
         other.startOutsideChat(
@@ -1187,7 +1182,7 @@ class HubConversationBridgeTest {
             val seq = if (openedFlag.get()) 2L else 1L
             ZetaHubProtocol.decodeDelta(
                 ZetaHubProtocol.parseObject(
-                    """{"seq":$seq,"base_seq":0,"full":true,"cursor":"c$seq","state":{"seq":$seq,"foreground_conv_id":"$fg","conversations":[{"conv_id":"c-idle","backend":"r-conv0001","session":"s-idle","title":"空闲后台","cwd":"/w","harness":"claude","connected":true,"busy":false,"prompts":[],"tasks":[],"todos":[],"artifacts":[],"swarm":null,"agent_tree":null,"workflows":[],"swarm_crew":null,"composer":null,"commands":[{"name":"review","description":"审查"}],"raw_queued":[],"items":[{"full":true,"at":0,"remove":0,"items":[{"kind":"answer","id":"a-old","text":"历史回复"}]}]}]}}""",
+                    """{"seq":$seq,"base_seq":0,"full":true,"cursor":"c$seq","state":{"seq":$seq,"foreground_conv_id":"$fg","conversations":[{"conv_id":"c-idle","backend":"r-conv0001","session":"s-idle","title":"空闲后台","cwd":"/w","harness":"agy","connected":true,"busy":false,"prompts":[],"tasks":[],"todos":[],"artifacts":[],"swarm":null,"agent_tree":null,"workflows":[],"swarm_crew":null,"composer":null,"commands":[{"name":"review","description":"审查"}],"raw_queued":[],"items":[{"full":true,"at":0,"remove":0,"items":[{"kind":"answer","id":"a-old","text":"历史回复"}]}]}]}}""",
                 ),
             )
         }
@@ -1218,7 +1213,7 @@ class HubConversationBridgeTest {
             null,
             "/w",
             "空闲后台",
-            Harnesses.CLAUDE,
+            Harnesses.AGY,
         )
         env.bridge.flush()
         assertTrue("重开中枢里已有的对话应请求整份快照", env.transport.snapshotRequests > snapshotsBefore)
@@ -1256,7 +1251,7 @@ class HubConversationBridgeTest {
             null,
             "/w",
             "空闲后台",
-            Harnesses.CLAUDE,
+            Harnesses.AGY,
         )
         env.bridge.flush()
         assertTrue("重开中枢里已有的对话应请求整份快照", env.transport.snapshotRequests > snapshotsBefore)
@@ -1275,7 +1270,7 @@ class HubConversationBridgeTest {
                 val seq = if (busy) 2L else 1L
                 ZetaHubProtocol.decodeDelta(
                     ZetaHubProtocol.parseObject(
-                        """{"seq":$seq,"base_seq":0,"full":true,"cursor":"c$seq","state":{"seq":$seq,"foreground_conv_id":"","conversations":[{"conv_id":"c-bg-idle","backend":"r-conv0001","session":"s-bg-idle","title":"后台旧对话","cwd":"/w","harness":"claude","connected":true,"busy":$busy,"prompts":[],"tasks":[],"todos":[],"artifacts":[],"swarm":null,"agent_tree":null,"workflows":[],"swarm_crew":null,"composer":null,"commands":[{"name":"compact","description":"压缩"}],"raw_queued":[],"items":[{"full":true,"at":0,"remove":0,"items":[{"kind":"answer","id":"a-prev","text":"先前历史"}]}]}]}}""",
+                        """{"seq":$seq,"base_seq":0,"full":true,"cursor":"c$seq","state":{"seq":$seq,"foreground_conv_id":"","conversations":[{"conv_id":"c-bg-idle","backend":"r-conv0001","session":"s-bg-idle","title":"后台旧对话","cwd":"/w","harness":"agy","connected":true,"busy":$busy,"prompts":[],"tasks":[],"todos":[],"artifacts":[],"swarm":null,"agent_tree":null,"workflows":[],"swarm_crew":null,"composer":null,"commands":[{"name":"compact","description":"压缩"}],"raw_queued":[],"items":[{"full":true,"at":0,"remove":0,"items":[{"kind":"answer","id":"a-prev","text":"先前历史"}]}]}]}}""",
                     ),
                 )
             }
@@ -1294,7 +1289,7 @@ class HubConversationBridgeTest {
             conversations =
                 listOf(
                     ZetaHubProtocol.parseObject(
-                        """{"conv_id":"c-bg-idle","backend":"r-conv0001","session":"s-bg-idle","title":"后台旧对话","cwd":"/w","harness":"claude","connected":true,"busy":true,"items":[]}""",
+                        """{"conv_id":"c-bg-idle","backend":"r-conv0001","session":"s-bg-idle","title":"后台旧对话","cwd":"/w","harness":"agy","connected":true,"busy":true,"items":[]}""",
                     ),
                 ),
             deltaSeq = 2L,
@@ -1310,5 +1305,36 @@ class HubConversationBridgeTest {
                 conv.view.state.commands.any { it.name == "compact" }
         }
         assertTrue(env.transport.snapshotRequests > snapshotsBefore)
+    }
+}
+
+private val fakeAgyBinary: File by lazy {
+    val dir = File("build/tmp/fake-agy-${ProcessHandle.current().pid()}").apply { mkdirs() }
+    val out = File(dir, "agy")
+    val goTmp = File(dir, "go-tmp").apply { mkdirs() }
+    val pb =
+        ProcessBuilder("go", "build", "-o", out.absolutePath, "./tools/fake-agy")
+            .directory(File(".."))
+            .redirectErrorStream(true)
+    pb.environment()["TMPDIR"] = goTmp.absolutePath
+    val proc = pb.start()
+    val log = proc.inputStream.bufferedReader().readText()
+    check(proc.waitFor() == 0) { "go build ./tools/fake-agy failed:\n$log" }
+    out.setExecutable(true)
+    out.deleteOnExit()
+    goTmp.deleteOnExit()
+    dir.deleteOnExit()
+    out
+}
+
+internal fun installFakeAgy(home: File, scenarioLines: List<String> = emptyList()) {
+    val bin = File(home, ".local/bin/agy")
+    bin.parentFile?.mkdirs()
+    fakeAgyBinary.copyTo(bin, overwrite = true)
+    bin.setExecutable(true)
+    if (scenarioLines.isNotEmpty()) {
+        val scFile = File(home, ".config/zeta-dev/fake-agy/scenario.jsonl")
+        scFile.parentFile?.mkdirs()
+        scFile.writeText(scenarioLines.joinToString("\n") + "\n")
     }
 }

@@ -8,7 +8,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
-// EffortLevels 是 Claude Code 认的几档思考强度（--effort、settings 的 effortLevel、Subagent 前言的 effort），从低到高。
+// EffortLevels 是标准思考强度档位（--effort、Subagent 前言的 effort），从低到高。
 // 核心、中枢和桌面版共用这一份。
 var EffortLevels = []string{"low", "medium", "high", "xhigh", "max"}
 
@@ -37,26 +37,28 @@ func ValidAgentEffort(tool, value string) bool {
 	if tool == HarnessCodex {
 		return strings.TrimSpace(value) != "" && !strings.ContainsAny(value, "\r\n\x00")
 	}
-	return tool == HarnessClaude && slices.Contains(EffortLevels, value)
+	return false
 }
 
 // FallbackEffortLevels 是工具没声明档位时整张拿来当菜单的几档，从低到高：KnownEffortLevels 去掉 none。
-// none（不思考）只有模型自己声明了才列出来，Claude Code、Codex 等不认它的工具不会冒出这一档。
+// none（不思考）只有模型自己声明了才列出来，不认它的工具不会冒出这一档。
 var FallbackEffortLevels = EffortLevels
 
-// Todo 是 Claude 当前任务清单里的一项（conv.state 的 todos）。ActiveForm 是进行中时的说法（「正在运行测试」），没有时同 Content。
+// Todo 是当前任务/计划清单里的一项（conv.state 的 todos）。ActiveForm 是进行中时的说法（「正在运行测试」），没有时同 Content。
 type Todo struct {
 	Key        string `json:"key"`
 	Content    string `json:"content"`
 	ActiveForm string `json:"active_form"`
-	// Status 是 TodoPending、TodoInProgress、TodoCompleted 之一
+	// Status 是 TodoPending、TodoInProgress、TodoCompleted、TodoFailed、TodoCancelled、TodoSkipped 之一
 	Status string `json:"status"`
-	// ContentCode：Claude 没给标题、Content 是核心起的兜底标题（「任务 #3」）时它的种类码（docs/i18n.md），参数 id 就是 Key；
+	// Priority 是 ACP 计划条目的优先级（high / medium / low），没有时省略
+	Priority string `json:"priority,omitempty"`
+	// ContentCode：未给标题、Content 是核心起的兜底标题（「任务 #3」）时它的种类码（docs/i18n.md），参数 id 就是 Key；
 	// 客户端按自己的语言出字（ContentIn），Content 是源语言。不另带 args：Todo 要能用 == 比较
 	ContentCode string `json:"content_code,omitempty"`
 }
 
-// ContentIn 是 Content 在语言 lang 里怎么说：兜底标题有种类码，Claude 给的标题没有，取字规则见 `locales.Msg.InOr`。
+// ContentIn 是 Content 在语言 lang 里怎么说：兜底标题有种类码，模型给的标题没有，取字规则见 `locales.Msg.InOr`。
 func (t Todo) ContentIn(lang string) string {
 	return locales.Msg{Key: t.ContentCode, Args: map[string]any{"id": t.Key}}.InOr(lang, t.Content)
 }
@@ -69,15 +71,18 @@ func (t Todo) ActiveFormIn(lang string) string {
 	return t.ActiveForm
 }
 
-// 任务清单里一项的状态（Todo.Status）。
+// 任务/计划清单里一项的完整 6 态（Todo.Status）。
 const (
 	TodoPending    = "pending"
 	TodoInProgress = "in_progress"
 	TodoCompleted  = "completed"
+	TodoFailed     = "failed"
+	TodoCancelled  = "cancelled"
+	TodoSkipped    = "skipped"
 )
 
 // NormalizePlanTodos 规范化来自 ACP plan / system/plan_updated 的待办列表：
-// 去除空白内容项，补齐缺省 Key（plan-<idx>）与 ActiveForm，并规范化 Status 为三态。
+// 去除空白内容项，补齐缺省 Key（plan-<idx>）与 ActiveForm，无损保留 Priority 与完整 6 态。
 // 若原列表非空但全部条目内容为空白，返回 (nil, false) 以免误清空已有列表。
 func NormalizePlanTodos(items []Todo) ([]Todo, bool) {
 	out := make([]Todo, 0, len(items))
@@ -99,6 +104,7 @@ func NormalizePlanTodos(items []Todo) ([]Todo, bool) {
 			Content:     content,
 			ActiveForm:  activeForm,
 			Status:      NormalizeStepStatus(it.Status),
+			Priority:    strings.ToLower(strings.TrimSpace(it.Priority)),
 			ContentCode: it.ContentCode,
 		})
 	}
@@ -108,13 +114,17 @@ func NormalizePlanTodos(items []Todo) ([]Todo, bool) {
 	return out, true
 }
 
-// NormalizeStepStatus 将 Antigravity update_steps / ACP plan 的步骤状态规范映射为 Todo 三态。
-// 清单状态只有 pending / in_progress / completed 三态，done / skipped / failed / cancelled 等终态统一记为 completed，
-// 避免失败或取消步骤落入 pending 被误显示为未开始或下一待办。
+// NormalizeStepStatus 将 Antigravity update_steps / ACP plan 的步骤状态无损规整为完整 6 态。
 func NormalizeStepStatus(s string) string {
 	switch strings.ToLower(strings.TrimSpace(s)) {
-	case "done", "skipped", "failed", "cancelled", "canceled", TodoCompleted:
+	case "done", TodoCompleted:
 		return TodoCompleted
+	case "failed", "error":
+		return TodoFailed
+	case "cancelled", "canceled":
+		return TodoCancelled
+	case "skipped":
+		return TodoSkipped
 	case TodoInProgress, "in-progress", "inprogress":
 		return TodoInProgress
 	}
@@ -139,7 +149,7 @@ const (
 
 // EffortLevelsFor 是工具 h 下的模型 model 没声明档位时的几档，从低到高，从 FallbackEffortLevels 里挑（不给 none），没有时是非 nil 空切片：
 // 不能设思考强度（Caps.Effort 为空）时为空；ModelEfforts 里第一条 Match 被 model 包含（不分大小写）的限定只有那几档，空 Match 是这种工具的兜底；
-// 都对不上时固定分档（EffortFixed）的只认 Caps.EffortLevels，别的给整张 FallbackEffortLevels。model 为空时就是工具级的菜单（EffortMenu）。
+// 都对不上时给整张 FallbackEffortLevels。model 为空时就是工具级的菜单（EffortMenu）。
 // Orchestrator 预设不能调思考强度，也为空。
 func (h HarnessInfo) EffortLevelsFor(model string) []string {
 	out := []string{}
@@ -150,8 +160,6 @@ func (h HarnessInfo) EffortLevelsFor(model string) []string {
 	m := strings.ToLower(strings.TrimSpace(model))
 	if i := slices.IndexFunc(h.ModelEfforts, func(e HarnessModelEffort) bool { return strings.Contains(m, strings.ToLower(e.Match)) }); i >= 0 {
 		allowed = h.ModelEfforts[i].Levels
-	} else if h.Caps.Effort == EffortFixed && len(h.Caps.EffortLevels) > 0 {
-		allowed = h.Caps.EffortLevels
 	}
 	for _, lv := range FallbackEffortLevels {
 		if slices.Contains(allowed, lv) {

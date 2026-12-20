@@ -218,7 +218,6 @@ func (b *fakeHostBackend) RequestRelease(dir string) error {
 type testRig struct {
 	t         *testing.T
 	home      string
-	sessions  string
 	agyDir    string
 	proc      *fakeProcTable
 	host      *fakeHostBackend
@@ -231,11 +230,7 @@ type testRig struct {
 func newTestRig(t *testing.T, pkg string) *testRig {
 	t.Helper()
 	home := t.TempDir()
-	sessions := filepath.Join(home, ".claude", "sessions")
 	agyDir := filepath.Join(home, ".gemini", "antigravity-cli")
-	if err := os.MkdirAll(sessions, 0o755); err != nil {
-		t.Fatal(err)
-	}
 	if err := os.MkdirAll(filepath.Join(agyDir, "presence"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +241,6 @@ func newTestRig(t *testing.T, pkg string) *testRig {
 	rig := &testRig{
 		t:         t,
 		home:      home,
-		sessions:  sessions,
 		agyDir:    agyDir,
 		proc:      newFakeProcTable(),
 		host:      newFakeHostBackend(),
@@ -260,15 +254,14 @@ func newTestRig(t *testing.T, pkg string) *testRig {
 	ts.now = func() time.Time { return rig.now }
 
 	mgr := New(Config{
-		Home:              home,
-		Package:           pkg,
-		ClaudeSessionsDir: sessions,
-		AgyDir:            agyDir,
-		Host:              rig.host,
-		Tailscale:         ts,
-		HandoffGrace:      50 * time.Millisecond,
-		ReleaseGrace:      50 * time.Millisecond,
-		EndGrace:          50 * time.Millisecond,
+		Home:         home,
+		Package:      pkg,
+		AgyDir:       agyDir,
+		Host:         rig.host,
+		Tailscale:    ts,
+		HandoffGrace: 50 * time.Millisecond,
+		ReleaseGrace: 50 * time.Millisecond,
+		EndGrace:     50 * time.Millisecond,
 	})
 	mgr.proc = rig.proc
 	mgr.agyStatus = func(_, sid string) string { return rig.agyStatus[sid] }
@@ -281,12 +274,8 @@ func newTestRig(t *testing.T, pkg string) *testRig {
 	return rig
 }
 
-func (r *testRig) writeClaudeReg(pid int, content string) {
-	r.t.Helper()
-	path := filepath.Join(r.sessions, strconv.Itoa(pid)+".json")
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		r.t.Fatal(err)
-	}
+func (r *testRig) presenceLock(session string) string {
+	return filepath.Join(r.agyDir, "presence", session+".lock")
 }
 
 func (r *testRig) hostDir(pkg, key string) string {
@@ -300,33 +289,19 @@ func TestPIDReuseAndZombieFilteringAcrossAllHarnesses(t *testing.T) {
 		presenceDir = resolved
 	}
 
-	// 1. Claude: 正常存活、僵尸进程、PID 复用（procStart 不匹配）
-	rig.proc.add(101, &fakeProcEntry{
-		stat:    procStatInfo{Start: "5001", State: 'S'},
-		cmdline: []string{"claude", "--resume", testSessA},
+	// 1. Agy: 正常存活与僵尸进程持有 presence 锁
+	rig.proc.add(200, &fakeProcEntry{
+		stat:      procStatInfo{Start: "6000", State: 'S'},
+		cmdline:   []string{"agy"},
+		fdTargets: []string{filepath.Join(presenceDir, testSessA+".lock")},
 	})
-	rig.writeClaudeReg(101, `{"pid":101,"sessionId":"`+testSessA+`","procStart":"5001","status":"idle","entrypoint":"cli"}`)
-
-	rig.proc.add(102, &fakeProcEntry{
-		stat:    procStatInfo{Start: "5002", State: 'Z'},
-		cmdline: []string{"claude"},
-	})
-	rig.writeClaudeReg(102, `{"pid":102,"sessionId":"`+testSessB+`","procStart":"5002","status":"busy","entrypoint":"cli"}`)
-
-	rig.proc.add(103, &fakeProcEntry{
-		stat:    procStatInfo{Start: "9999", State: 'S'},
-		cmdline: []string{"claude"},
-	})
-	rig.writeClaudeReg(103, `{"pid":103,"sessionId":"`+testSessC+`","procStart":"5003","status":"busy","entrypoint":"cli"}`)
-
-	// 2. Agy: 僵尸进程持有 presence 锁应被忽略
 	rig.proc.add(201, &fakeProcEntry{
 		stat:      procStatInfo{Start: "6001", State: 'Z'},
 		cmdline:   []string{"agy"},
 		fdTargets: []string{filepath.Join(presenceDir, testSessB+".lock")},
 	})
 
-	// 3. Codex: 僵尸进程与短命令应被忽略
+	// 2. Codex: 僵尸进程与短命令应被忽略
 	rig.proc.add(301, &fakeProcEntry{
 		stat:    procStatInfo{Start: "7001", State: 'Z'},
 		cmdline: []string{"codex", "resume", testSessB},
@@ -337,11 +312,11 @@ func TestPIDReuseAndZombieFilteringAcrossAllHarnesses(t *testing.T) {
 	})
 
 	marks := rig.mgr.SessionMarks()
-	if marks.Owners[testSessA] != "101/5001" || !marks.External[testSessA] {
-		t.Fatalf("存活 Claude 会话应被识别：live=%v external=%v", marks.Owners, marks.External)
+	if marks.Owners[testSessA] != "200/6000" || !marks.External[testSessA] {
+		t.Fatalf("存活 Agy 会话应被识别：live=%v external=%v", marks.Owners, marks.External)
 	}
 	if marks.Owners[testSessB] != "" || marks.Owners[testSessC] != "" {
-		t.Fatalf("僵尸进程、PID 复用与短命令不应被算作存活：live=%v", marks.Owners)
+		t.Fatalf("僵尸进程与短命令不应被算作存活：live=%v", marks.Owners)
 	}
 }
 
@@ -360,14 +335,15 @@ func TestThreeHarnessesExternalAndCrossPackageHosted(t *testing.T) {
 		presenceDir = resolved
 	}
 
-	// Claude: 本包托管（不算外部）
-	ownClaudeDir := rig.hostDir("zeta", "c-own")
-	rig.host.hosts[ownClaudeDir] = HostedProcess{Dir: ownClaudeDir, Package: "zeta", PID: 110, Harness: sessionproto.HarnessClaude, Session: testSessA}
+	// Agy: 本包托管（不算外部）
+	ownAgyDir := rig.hostDir("zeta", "a-own")
+	rig.host.hosts[ownAgyDir] = HostedProcess{Dir: ownAgyDir, Package: "zeta", PID: 110, Harness: sessionproto.HarnessAgy, Session: testSessA}
 	rig.proc.add(110, &fakeProcEntry{
-		cmdline: []string{"claude"},
-		env:     map[string]string{HostMark: "zeta/c-own"},
+		cmdline:   []string{"agy", "acp"},
+		env:       map[string]string{HostMark: "zeta/a-own"},
+		fdTargets: []string{filepath.Join(presenceDir, testSessA+".lock")},
 	})
-	rig.writeClaudeReg(110, `{"pid":110,"sessionId":"`+testSessA+`","status":"idle","entrypoint":"sdk-cli"}`)
+	rig.agyStatus[testSessA] = sessionproto.StatusIdle
 
 	// Agy: 终端 presence 锁 + 另一包托管（同时有 presence 锁与托管记录去重）
 	rig.proc.add(210, &fakeProcEntry{
@@ -404,12 +380,12 @@ func TestThreeHarnessesExternalAndCrossPackageHosted(t *testing.T) {
 	})
 	rig.host.busy[otherCodexDir] = false
 
-	// 本包托管 Claude：对本包不算外部占用，但 live 为真
+	// 本包托管 Agy：对本包不算外部占用，但 live 为真
 	if occ := rig.mgr.Query(testSessA); occ.Status != nil || !occ.HandsOver {
-		t.Fatalf("本包托管 Claude 不应算外部占用：%+v", occ)
+		t.Fatalf("本包托管 Agy 不应算外部占用：%+v", occ)
 	}
 	if rig.mgr.SessionOwners()[testSessA] == "" {
-		t.Fatal("SessionOwners 漏掉本包托管 Claude")
+		t.Fatal("SessionOwners 漏掉本包托管 Agy")
 	}
 
 	// 终端 Agy 与跨包托管 Agy（去重后仅 1 条）
@@ -435,13 +411,21 @@ func TestThreeHarnessesExternalAndCrossPackageHosted(t *testing.T) {
 func TestNestedChildInheritingHostMarkAndMalformedMarks(t *testing.T) {
 	rig := newTestRig(t, "zeta")
 	dir := rig.hostDir("zeta", "k1")
-	rig.host.hosts[dir] = HostedProcess{Dir: dir, Package: "zeta", PID: 120, Harness: sessionproto.HarnessClaude, Session: testSessA}
-	rig.proc.add(120, &fakeProcEntry{cmdline: []string{"claude"}, env: map[string]string{HostMark: "zeta/k1"}})
-	rig.writeClaudeReg(120, `{"pid":120,"sessionId":"`+testSessA+`","status":"idle"}`)
+	rig.host.hosts[dir] = HostedProcess{Dir: dir, Package: "zeta", PID: 120, Harness: sessionproto.HarnessAgy, Session: testSessA}
+	rig.proc.add(120, &fakeProcEntry{
+		cmdline:   []string{"agy", "acp"},
+		env:       map[string]string{HostMark: "zeta/k1"},
+		fdTargets: []string{rig.presenceLock(testSessA)},
+	})
+	rig.agyStatus[testSessA] = sessionproto.StatusIdle
 
 	// 子进程继承了 ZETA_HOST=zeta/k1 但持有另一个会话 testSessB：不能认成该托管目录的进程
-	rig.proc.add(121, &fakeProcEntry{cmdline: []string{"claude"}, env: map[string]string{HostMark: "zeta/k1"}})
-	rig.writeClaudeReg(121, `{"pid":121,"sessionId":"`+testSessB+`","status":"idle"}`)
+	rig.proc.add(121, &fakeProcEntry{
+		cmdline:   []string{"agy"},
+		env:       map[string]string{HostMark: "zeta/k1"},
+		fdTargets: []string{rig.presenceLock(testSessB)},
+	})
+	rig.agyStatus[testSessB] = sessionproto.StatusIdle
 
 	if occ := rig.mgr.Query(testSessB); occ.Status == nil || *occ.Status != sessionproto.StatusIdle {
 		t.Fatalf("嵌套子进程应被识别为外部占用：%+v", occ)
@@ -451,7 +435,7 @@ func TestNestedChildInheritingHostMarkAndMalformedMarks(t *testing.T) {
 	}
 
 	for _, bad := range []string{"zeta", "zeta/", "zeta/..", "other/k", "zeta/a/b"} {
-		rig.proc.add(122, &fakeProcEntry{cmdline: []string{"claude"}, env: map[string]string{HostMark: bad}})
+		rig.proc.add(122, &fakeProcEntry{cmdline: []string{"agy"}, env: map[string]string{HostMark: bad}})
 		if got, ok := rig.mgr.HostDirOf(122, testSessA); ok {
 			t.Fatalf("非法记号 %q 被误认为 %s", bad, got)
 		}
@@ -461,26 +445,16 @@ func TestNestedChildInheritingHostMarkAndMalformedMarks(t *testing.T) {
 func TestStatusRankingAndDeviceAttribution(t *testing.T) {
 	rig := newTestRig(t, "zeta")
 
-	rig.proc.add(130, &fakeProcEntry{cmdline: []string{"claude"}})
-	rig.writeClaudeReg(130, `{"pid":130,"sessionId":"`+testSessA+`","status":"idle","entrypoint":"claude-vscode"}`)
-
-	rig.proc.add(131, &fakeProcEntry{cmdline: []string{"claude"}})
-	rig.writeClaudeReg(131, `{"pid":131,"sessionId":"`+testSessA+`","status":"waiting","waitingFor":"approve Bash","entrypoint":"cli"}`)
-
-	if occ := rig.mgr.Query(testSessA); occ.Status == nil || *occ.Status != sessionproto.StatusWaiting ||
-		occ.WaitingFor == nil || *occ.WaitingFor != "approve Bash" || !occ.HandsOver {
-		t.Fatalf("waiting 应压过 idle：%+v", occ)
-	}
-
-	rig.proc.add(132, &fakeProcEntry{
-		cmdline: []string{"claude"},
-		env:     map[string]string{"SSH_CONNECTION": "2001:db8::4 51234 2001:db8::2 22"},
+	rig.proc.add(130, &fakeProcEntry{
+		cmdline:   []string{"agy"},
+		fdTargets: []string{rig.presenceLock(testSessA)},
+		env:       map[string]string{"SSH_CONNECTION": "2001:db8::4 51234 2001:db8::2 22"},
 	})
-	rig.writeClaudeReg(132, `{"pid":132,"sessionId":"`+testSessA+`","status":"busy","entrypoint":"cli"}`)
+	rig.agyStatus[testSessA] = sessionproto.StatusBusy
 
 	if occ := rig.mgr.Query(testSessA); occ.Status == nil || *occ.Status != sessionproto.StatusBusy ||
 		occ.HandsOver || occ.App != sessionproto.AppTerminal || occ.Device != "work-pc" || occ.Local {
-		t.Fatalf("busy 应压过 waiting 并附带设备名：%+v", occ)
+		t.Fatalf("busy 并附带设备名异常：%+v", occ)
 	}
 
 	_ = rig.mgr.PlaceOf("192.0.2.4 1 192.0.2.2 22", "DESKTOP")
@@ -503,10 +477,11 @@ func TestStatusRankingAndDeviceAttribution(t *testing.T) {
 
 	// 托管进程忽略自身环境中的 SSH_CONNECTION
 	dir := rig.hostDir("zeta-dev", "k-no-client")
-	rig.host.hosts[dir] = HostedProcess{Dir: dir, Package: "zeta-dev", PID: 133, Harness: sessionproto.HarnessClaude, Session: testSessB}
+	rig.host.hosts[dir] = HostedProcess{Dir: dir, Package: "zeta-dev", PID: 133, Harness: sessionproto.HarnessAgy, Session: testSessB}
 	rig.proc.add(133, &fakeProcEntry{
-		cmdline: []string{"claude"},
-		env:     map[string]string{HostMark: "zeta-dev/k-no-client", "SSH_CONNECTION": "192.0.2.4 1 192.0.2.2 22"},
+		cmdline:   []string{"agy", "acp"},
+		env:       map[string]string{HostMark: "zeta-dev/k-no-client", "SSH_CONNECTION": "192.0.2.4 1 192.0.2.2 22"},
+		fdTargets: []string{rig.presenceLock(testSessB)},
 	})
 	if got := rig.mgr.DeviceOf(Holder{PID: 133, HostDir: dir}); got != (Device{}) {
 		t.Fatalf("托管进程不应读取环境 SSH_CONNECTION：%+v", got)
@@ -528,12 +503,16 @@ func TestHandOffTerminalAndOtherPackageHosted(t *testing.T) {
 
 	// 空闲终端收到 SIGINT 后退出，不影响其他会话
 	rig.proc.add(140, &fakeProcEntry{
-		cmdline:  []string{"claude"},
-		onSignal: func(sig syscall.Signal) bool { return sig == syscall.SIGINT },
+		cmdline:   []string{"agy"},
+		fdTargets: []string{rig.presenceLock(testSessA)},
+		onSignal:  func(sig syscall.Signal) bool { return sig == syscall.SIGINT },
 	})
-	rig.writeClaudeReg(140, `{"pid":140,"sessionId":"`+testSessA+`","status":"idle","entrypoint":"cli"}`)
-	rig.proc.add(141, &fakeProcEntry{cmdline: []string{"claude"}})
-	rig.writeClaudeReg(141, `{"pid":141,"sessionId":"`+testSessB+`","status":"idle","entrypoint":"cli"}`)
+	rig.agyStatus[testSessA] = sessionproto.StatusIdle
+	rig.proc.add(141, &fakeProcEntry{
+		cmdline:   []string{"agy"},
+		fdTargets: []string{rig.presenceLock(testSessB)},
+	})
+	rig.agyStatus[testSessB] = sessionproto.StatusIdle
 
 	if res := rig.mgr.HandOff(testSessA); !res.Handed {
 		t.Fatalf("空闲终端交接失败：%+v", res)
@@ -545,8 +524,11 @@ func TestHandOffTerminalAndOtherPackageHosted(t *testing.T) {
 		t.Fatalf("其他会话不应收到信号：%v", rig.proc.received(141))
 	}
 
-	rig.proc.add(142, &fakeProcEntry{cmdline: []string{"claude"}})
-	rig.writeClaudeReg(142, `{"pid":142,"sessionId":"`+testSessA+`","status":"busy","entrypoint":"cli"}`)
+	rig.proc.add(142, &fakeProcEntry{
+		cmdline:   []string{"agy"},
+		fdTargets: []string{rig.presenceLock(testSessA)},
+	})
+	rig.agyStatus[testSessA] = sessionproto.StatusBusy
 	if res := rig.mgr.HandOff(testSessA); res.Handed || res.Status == nil || *res.Status != sessionproto.StatusBusy {
 		t.Fatalf("忙终端不应交接：%+v", res)
 	}
@@ -557,10 +539,11 @@ func TestHandOffTerminalAndOtherPackageHosted(t *testing.T) {
 
 	// 忽略 SIGINT 的终端返回 stuck，不升级 SIGKILL
 	rig.proc.add(143, &fakeProcEntry{
-		cmdline:  []string{"claude"},
-		onSignal: func(syscall.Signal) bool { return false },
+		cmdline:   []string{"agy"},
+		fdTargets: []string{rig.presenceLock(testSessA)},
+		onSignal:  func(syscall.Signal) bool { return false },
 	})
-	rig.writeClaudeReg(143, `{"pid":143,"sessionId":"`+testSessA+`","status":"waiting","entrypoint":"cli"}`)
+	rig.agyStatus[testSessA] = sessionproto.StatusWaiting
 	if res := rig.mgr.HandOff(testSessA); res.Handed || res.Status == nil || *res.Status != sessionproto.StatusStuck {
 		t.Fatalf("不退出的终端应返回 stuck：%+v", res)
 	}
@@ -570,7 +553,7 @@ func TestHandOffTerminalAndOtherPackageHosted(t *testing.T) {
 	rig.proc.remove(143)
 
 	otherDir := rig.hostDir("zeta-dev", "k-rel")
-	rig.host.hosts[otherDir] = HostedProcess{Dir: otherDir, Package: "zeta-dev", PID: 144, Harness: sessionproto.HarnessClaude, Session: testSessA}
+	rig.host.hosts[otherDir] = HostedProcess{Dir: otherDir, Package: "zeta-dev", PID: 144, Harness: sessionproto.HarnessAgy, Session: testSessA}
 	rig.host.onRel = func(dir string) error {
 		if dir == otherDir {
 			rig.proc.remove(144)
@@ -578,10 +561,11 @@ func TestHandOffTerminalAndOtherPackageHosted(t *testing.T) {
 		return nil
 	}
 	rig.proc.add(144, &fakeProcEntry{
-		cmdline: []string{"claude"},
-		env:     map[string]string{HostMark: "zeta-dev/k-rel"},
+		cmdline:   []string{"agy", "acp"},
+		env:       map[string]string{HostMark: "zeta-dev/k-rel"},
+		fdTargets: []string{rig.presenceLock(testSessA)},
 	})
-	rig.writeClaudeReg(144, `{"pid":144,"sessionId":"`+testSessA+`","status":"idle","entrypoint":"sdk-cli"}`)
+	rig.agyStatus[testSessA] = sessionproto.StatusIdle
 	if res := rig.mgr.HandOff(testSessA); !res.Handed || !slices.Contains(rig.host.released, otherDir) {
 		t.Fatalf("跨包托管交接失败：%+v released=%v", res, rig.host.released)
 	}
@@ -608,7 +592,7 @@ func TestAgySharedServerOccupiesWithoutBeingSignaled(t *testing.T) {
 			rig := newTestRig(t, "zeta")
 			// server 由本包托管的会话 A 里的命令拉起，带着 ZETA_HOST，也不算本包托管的进程
 			dir := rig.hostDir("zeta", "k")
-			rig.host.hosts[dir] = HostedProcess{Dir: dir, Package: "zeta", PID: 300, Harness: sessionproto.HarnessClaude, Session: testSessA}
+			rig.host.hosts[dir] = HostedProcess{Dir: dir, Package: "zeta", PID: 299, Harness: sessionproto.HarnessAgy, Session: testSessA}
 			entry := server(rig)
 			entry.env = map[string]string{HostMark: "zeta/k", "SSH_CONNECTION": "192.0.2.4 1 192.0.2.2 22"}
 			entry.onSignal = func(syscall.Signal) bool { return true }
@@ -766,14 +750,15 @@ func TestAgyAnySharedHolderBlocksHandOff(t *testing.T) {
 func TestReleaseHostedSkipsBusyAncestorsAndEscalates(t *testing.T) {
 	rig := newTestRig(t, "zeta")
 	dir := rig.hostDir("zeta", "k-wait")
-	rig.host.hosts[dir] = HostedProcess{Dir: dir, Package: "zeta", PID: 150, Harness: sessionproto.HarnessClaude, Session: testSessA}
+	rig.host.hosts[dir] = HostedProcess{Dir: dir, Package: "zeta", PID: 150, Harness: sessionproto.HarnessAgy, Session: testSessA}
 	rig.host.busy[dir] = true
 	rig.proc.add(150, &fakeProcEntry{
-		cmdline:  []string{"claude"},
-		env:      map[string]string{HostMark: "zeta/k-wait"},
-		onSignal: func(sig syscall.Signal) bool { return sig == syscall.SIGKILL },
+		cmdline:   []string{"agy", "acp"},
+		env:       map[string]string{HostMark: "zeta/k-wait"},
+		fdTargets: []string{rig.presenceLock(testSessA)},
+		onSignal:  func(sig syscall.Signal) bool { return sig == syscall.SIGKILL },
 	})
-	rig.writeClaudeReg(150, `{"pid":150,"sessionId":"`+testSessA+`","status":"idle"}`)
+	rig.agyStatus[testSessA] = sessionproto.StatusIdle
 
 	if released, busy := rig.mgr.ReleaseHosted(testSessA); released != 0 || !busy {
 		t.Fatalf("正忙不应释放：released=%d busy=%v", released, busy)
@@ -801,11 +786,11 @@ func TestEndElsewhereEscalatesAndProtectsPIDReuse(t *testing.T) {
 
 	// 外部进程忽略 SIGTERM，升级 SIGKILL
 	rig.proc.add(160, &fakeProcEntry{
-		stat:     procStatInfo{Start: "8160", State: 'S'},
-		cmdline:  []string{"claude"},
-		onSignal: func(sig syscall.Signal) bool { return sig == syscall.SIGKILL },
+		stat:      procStatInfo{Start: "8160", State: 'S'},
+		cmdline:   []string{"agy"},
+		fdTargets: []string{rig.presenceLock(testSessA)},
+		onSignal:  func(sig syscall.Signal) bool { return sig == syscall.SIGKILL },
 	})
-	rig.writeClaudeReg(160, `{"pid":160,"sessionId":"`+testSessA+`","procStart":"8160"}`)
 
 	// 外部进程收到 SIGTERM 后退出，且同一 PID 立即被新进程（不同 Start）复用：绝不能再发 SIGKILL
 	rig.proc.add(161, &fakeProcEntry{
@@ -823,13 +808,14 @@ func TestEndElsewhereEscalatesAndProtectsPIDReuse(t *testing.T) {
 	})
 
 	ownDir := rig.hostDir("zeta", "k-own")
-	rig.host.hosts[ownDir] = HostedProcess{Dir: ownDir, Package: "zeta", PID: 162, Harness: sessionproto.HarnessClaude, Session: testSessA}
+	rig.host.hosts[ownDir] = HostedProcess{Dir: ownDir, Package: "zeta", PID: 162, Harness: sessionproto.HarnessAgy, Session: testSessA}
 	rig.proc.add(162, &fakeProcEntry{
-		stat:    procStatInfo{Start: "8162", State: 'S'},
-		cmdline: []string{"claude"},
-		env:     map[string]string{HostMark: "zeta/k-own"},
+		stat:      procStatInfo{Start: "8162", State: 'S'},
+		cmdline:   []string{"agy", "acp"},
+		env:       map[string]string{HostMark: "zeta/k-own"},
+		fdTargets: []string{rig.presenceLock(testSessA)},
 	})
-	rig.writeClaudeReg(162, `{"pid":162,"sessionId":"`+testSessA+`","procStart":"8162"}`)
+	rig.agyStatus[testSessA] = sessionproto.StatusIdle
 
 	if ended, err := rig.mgr.EndElsewhere(testSessA); ended != 2 || err != nil {
 		t.Fatalf("应结束 2 个外部进程，实际 %d，错误 %v", ended, err)
@@ -850,7 +836,7 @@ func TestEndElsewhereEscalatesAndProtectsPIDReuse(t *testing.T) {
 	if rig.mgr.Active(testSessA) {
 		t.Fatal("外部已清且本包空闲时 Active 应为假")
 	}
-	rig.writeClaudeReg(162, `{"pid":162,"sessionId":"`+testSessA+`","procStart":"8162","status":"busy"}`)
+	rig.agyStatus[testSessA] = sessionproto.StatusBusy
 	if !rig.mgr.Active(testSessA) {
 		t.Fatal("本包托管进程正忙时 Active 应为真")
 	}
@@ -958,13 +944,13 @@ func TestCodexWriterHoldersByKind(t *testing.T) {
 		t.Fatalf("带托管标记的常驻后台服务应算共享占用：%+v", occ)
 	}
 
-	// 托管的 Claude Code 对话里运行的 codex resume --last 带着那个对话的 ZETA_HOST，却不是 Zeta 托管的 Codex：照算别处占着
+	// 托管的 Antigravity 对话里运行的 codex resume --last 带着那个对话的 ZETA_HOST，却不是 Zeta 托管的 Codex：照算别处占着
 	const sessE = "eeeeeeee-1111-4222-8333-444444444444"
-	cl := rig.hostDir("zeta", "cl")
-	rig.host.hosts[cl] = HostedProcess{Dir: cl, Package: "zeta", PID: 240, Harness: sessionproto.HarnessClaude, Session: testSessA}
+	ag := rig.hostDir("zeta", "ag")
+	rig.host.hosts[ag] = HostedProcess{Dir: ag, Package: "zeta", PID: 240, Harness: sessionproto.HarnessAgy, Session: testSessA}
 	rig.proc.add(241, &fakeProcEntry{
 		cmdline:   []string{"codex", "resume", "--last"},
-		env:       map[string]string{HostMark: "zeta/cl"},
+		env:       map[string]string{HostMark: "zeta/ag"},
 		fdTargets: []string{filepath.Join(locks, sessE+".lock")},
 	})
 	if occ := rig.mgr.Query(sessE); occ.Status == nil || occ.Shared {

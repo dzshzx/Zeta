@@ -83,7 +83,11 @@ func (a *Page) paneAlerts(p *chatPane, turns []chat.Turn) {
 		if t.Phase != chat.TurnFinished || t.Outcome == chat.OutcomeStopped {
 			continue
 		}
-		bodies = append(bodies, finishedBody(t.Preview, t.Outcome, t.Said(i18n.Locale())))
+		fallback := t.Said(i18n.Locale())
+		if reason := strings.TrimSpace(t.StopReason); reason != "" && !strings.EqualFold(reason, "end_turn") {
+			fallback = stopReasonLabel(reason)
+		}
+		bodies = append(bodies, finishedBody(t.Preview, t.Outcome, fallback))
 	}
 	waiting := false
 	var waitingPrompt *prompt.Prompt
@@ -128,19 +132,45 @@ func (a *Page) noteActions(p *chatPane, id string, pr prompt.Prompt) []NotifyAct
 		return nil
 	}
 	reqID := pr.RequestID
+	allowReply := prompt.Reply{Kind: prompt.ReplyAllow}
+	denyReply := prompt.Reply{Kind: prompt.ReplyDeny}
+	if len(pr.Options) > 0 {
+		for _, want := range []string{"allow_once", "allow_always"} {
+			for _, o := range pr.Options {
+				if string(o.Kind) == want && o.OptionID != "" {
+					allowReply = prompt.Reply{Kind: prompt.ReplySelectOption, OptionID: o.OptionID}
+					break
+				}
+			}
+			if allowReply.OptionID != "" {
+				break
+			}
+		}
+		for _, want := range []string{"reject_once", "reject_always"} {
+			for _, o := range pr.Options {
+				if string(o.Kind) == want && o.OptionID != "" {
+					denyReply = prompt.Reply{Kind: prompt.ReplySelectOption, OptionID: o.OptionID}
+					break
+				}
+			}
+			if denyReply.OptionID != "" {
+				break
+			}
+		}
+	}
 	return []NotifyAction{
 		{
 			ID:    NotifyActionApprove,
 			Label: locales.PromptAllow(),
 			OnClick: func() {
-				a.quickAnswer(p, id, reqID, prompt.Reply{Kind: prompt.ReplyAllow})
+				a.quickAnswer(p, id, reqID, allowReply)
 			},
 		},
 		{
 			ID:    NotifyActionDeny,
 			Label: locales.PromptDeny(),
 			OnClick: func() {
-				a.quickAnswer(p, id, reqID, prompt.Reply{Kind: prompt.ReplyDeny})
+				a.quickAnswer(p, id, reqID, denyReply)
 			},
 		},
 	}

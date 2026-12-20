@@ -32,8 +32,7 @@ type Options struct {
 	LookupActive    func(sessionID string) (conv.PeerConvSummary, bool)
 	ListSessions    func(wantHarness string, limit int) []SessionEntry
 	LookupSession   func(sessionID string) (SessionEntry, bool)
-	ScanOccupancy   func() (liveClaude, blocked map[string]bool)
-	LiveClaudePeers func() map[string]bool
+	ScanOccupancy   func() map[string]bool
 	Deliver         func(sessionID, harness, title string, req conv.PeerDeliveryRequest) (conv.PeerDeliveryResult, error)
 	Delegate        func(req conv.DelegationRequest) (conv.DelegationTask, bool, error)
 	DelegationState func(parentSession, taskID string) (any, error)
@@ -173,10 +172,9 @@ type listedPeer struct {
 
 func (h *Hub) listConversations(sender conv.PeerConvSummary, raw json.RawMessage) (any, error) {
 	var p struct {
-		Harness             string `json:"harness"`
-		IncludeOffline      *bool  `json:"include_offline"`
-		IncludeNativeClaude bool   `json:"include_native_claude"`
-		Limit               int    `json:"limit"`
+		Harness        string `json:"harness"`
+		IncludeOffline *bool  `json:"include_offline"`
+		Limit          int    `json:"limit"`
 	}
 	if len(bytes.TrimSpace(raw)) > 0 {
 		if err := json.Unmarshal(raw, &p); err != nil {
@@ -185,11 +183,13 @@ func (h *Hub) listConversations(sender conv.PeerConvSummary, raw json.RawMessage
 	}
 	includeOffline := p.IncludeOffline == nil || *p.IncludeOffline
 	limit := clampLimit(p.Limit, 20, 50)
-	skipNative, blockedSet := h.scanListOccupancy(sender.Harness, p.IncludeNativeClaude, includeOffline)
+	var blockedSet map[string]bool
+	if includeOffline && h.opts.ScanOccupancy != nil {
+		blockedSet = h.opts.ScanOccupancy()
+	}
 	filter := listFilter{
 		selfSid:     sender.SessionID,
 		wantHarness: strings.TrimSpace(p.Harness),
-		skipNative:  skipNative,
 	}
 
 	seen := map[string]bool{}
@@ -217,7 +217,6 @@ func (h *Hub) listConversations(sender conv.PeerConvSummary, raw json.RawMessage
 type listFilter struct {
 	selfSid     string
 	wantHarness string
-	skipNative  map[string]bool
 }
 
 func (f listFilter) accept(sid, harness string) bool {
@@ -227,25 +226,7 @@ func (f listFilter) accept(sid, harness string) bool {
 	if f.wantHarness != "" && harness != f.wantHarness {
 		return false
 	}
-	return !f.skipNative[sid]
-}
-
-func (h *Hub) scanListOccupancy(callerHarness string, includeNative, includeOffline bool) (skipNative, blocked map[string]bool) {
-	needNative := callerHarness == sessionproto.HarnessClaude && !includeNative
-	if !needNative && !includeOffline {
-		return nil, nil
-	}
-	if h.opts.ScanOccupancy != nil {
-		live, ext := h.opts.ScanOccupancy()
-		if needNative {
-			skipNative = live
-		}
-		return skipNative, ext
-	}
-	if needNative && h.opts.LiveClaudePeers != nil {
-		skipNative = h.opts.LiveClaudePeers()
-	}
-	return skipNative, nil
+	return true
 }
 
 type resolvedScope struct {

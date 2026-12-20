@@ -1,16 +1,15 @@
 {
   "defaults": {
-    "model": "claude-opus-4-6",
+    "model": "gemini-4-neon",
     "permissionMode": "default",
     "efforts": [
       {
-        "model": "claude-opus-4-6",
+        "model": "gemini-4-neon",
         "level": "high"
       }
     ],
     "effort": "medium",
-    "compactWindow": 400000,
-    "autoCompactEnabled": true
+    "compactWindow": 400000
   },
   "permissions": {
     "version": "0123456789abcdef",
@@ -125,17 +124,7 @@
         "state": "shadowed",
         "issue": "已被本地配置中的同名服务器覆盖"
       }
-    },
-    "connectors": [
-      {
-        "name": "claude.ai Gmail",
-        "label": "Gmail",
-        "state": {
-          "state": "connected",
-          "issue": ""
-        }
-      }
-    ]
+    }
   },
   "agySettings": {
     "toolPermission": "request-review",

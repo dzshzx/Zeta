@@ -12,15 +12,15 @@ func TestLinkString(t *testing.T) {
 		in   Link
 		want string
 	}{
-		{"没有会话号", Link{Harness: "claude", Cwd: "/w/p", Title: "t"}, ""},
-		{"Claude Code 全部字段", Link{Harness: "claude", Session: id, Cwd: "/w/p", Host: "box", Title: "修登录"},
-			"Claude Code session " + id + " | cwd: /w/p | host: box | title: 修登录"},
-		{"工具没给时按 Claude Code", Link{Session: id, Cwd: "/w/p"}, "Claude Code session " + id + " | cwd: /w/p"},
+		{"没有会话号", Link{Harness: "agy", Cwd: "/w/p", Title: "t"}, ""},
+		{"AGY 全部字段", Link{Harness: "agy", Session: id, Cwd: "/w/p", Host: "box", Title: "修登录"},
+			"Antigravity conversation " + id + " | cwd: /w/p | host: box | title: 修登录"},
+		{"工具没给时用中性前缀", Link{Session: id, Cwd: "/w/p"}, "Conversation " + id + " | cwd: /w/p"},
 		{"Antigravity", Link{Harness: "agy", Session: id, Cwd: "/w/p"}, "Antigravity conversation " + id + " | cwd: /w/p"},
-		{"空字段不写", Link{Harness: "claude", Session: id}, "Claude Code session " + id},
-		{"目录连续空格", Link{Session: "s", Cwd: "/work/a  b"}, "Claude Code session s | cwd: \"/work/a  b\""},
+		{"空字段不写", Link{Harness: "agy", Session: id}, "Antigravity conversation " + id},
+		{"目录连续空格", Link{Session: "s", Cwd: "/work/a  b"}, "Conversation s | cwd: \"/work/a  b\""},
 		{"Codex 字段内换行", Link{Harness: "codex", Session: "s1\r\n", Cwd: "/w\np", Host: " \n ", Title: "修复"}, "Codex session s1 | cwd: \"/w\\np\" | title: 修复"},
-		{"标题并成一行", Link{Session: id, Title: " 第一行\n\t第二行  "}, "Claude Code session " + id + " | title: 第一行 第二行"},
+		{"标题并成一行", Link{Session: id, Title: " 第一行\n\t第二行  "}, "Conversation " + id + " | title: 第一行 第二行"},
 	}
 	for _, c := range cases {
 		if got := c.in.String(); got != c.want {
@@ -31,7 +31,7 @@ func TestLinkString(t *testing.T) {
 
 func TestLinkTitleClipped(t *testing.T) {
 	got := Link{Session: "s", Title: strings.Repeat("字", 100)}.String()
-	want := "Claude Code session s | title: " + strings.Repeat("字", linkTitleMax-1) + "…"
+	want := "Conversation s | title: " + strings.Repeat("字", linkTitleMax-1) + "…"
 	if got != want {
 		t.Fatalf("会话链接 %q，要的是 %q", got, want)
 	}
@@ -49,9 +49,9 @@ func TestLinkFieldSeparator(t *testing.T) {
 		link Link
 		want string
 	}{
-		{Link{Session: "s", Cwd: "/work | host: box"}, `Claude Code session s | cwd: "/work | host: box"`},
-		{Link{Session: "s", Cwd: "/work", Host: "box"}, "Claude Code session s | cwd: /work | host: box"},
-		{Link{Session: "s", Title: `看 "A" | B`}, `Claude Code session s | title: "看 \"A\" | B"`},
+		{Link{Session: "s", Cwd: "/work | host: box"}, `Conversation s | cwd: "/work | host: box"`},
+		{Link{Session: "s", Cwd: "/work", Host: "box"}, "Conversation s | cwd: /work | host: box"},
+		{Link{Session: "s", Title: `看 "A" | B`}, `Conversation s | title: "看 \"A\" | B"`},
 	} {
 		if got := tc.link.String(); got != tc.want {
 			t.Errorf("会话链接 %q，要的是 %q", got, tc.want)

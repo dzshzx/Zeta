@@ -179,7 +179,7 @@ type client struct {
 	got  chan map[string]any
 }
 
-func dial(t *testing.T, p Paths) *client {
+func dialRaw(t *testing.T, p Paths) *client {
 	t.Helper()
 	conn, err := net.Dial("unix", p.Socket)
 	if err != nil {
@@ -199,8 +199,17 @@ func dial(t *testing.T, p Paths) *client {
 		}
 	}()
 	t.Cleanup(func() { _ = conn.Close() })
-	if hello := c.next(); hello["type"] != "core_hello" || hello["build"] != float64(7) || hello["version"] != "v7" {
+	if hello := c.next(); hello["type"] != "core_hello" || hello["build"] != float64(7) || hello["version"] != "v7" || hello["protocol"] != float64(Protocol) {
 		t.Fatalf("连上先收到的：%v", hello)
+	}
+	return c
+}
+
+func dial(t *testing.T, p Paths) *client {
+	t.Helper()
+	c := dialRaw(t, p)
+	if r := c.call(fmt.Sprintf(`{"id":"init","method":"core.client","device":"","protocol":%d}`, Protocol)); r["ok"] != true {
+		t.Fatalf("core.client 握手失败：%v", r)
 	}
 	return c
 }
@@ -296,7 +305,7 @@ func TestCoreClientRemembersTheDeviceOfThatConnection(t *testing.T) {
 	h := newFakeHandler()
 	serve(t, p, h, time.Minute)
 	a, b := dial(t, p), dial(t, p)
-	if r := a.call(`{"id":1,"method":"core.client","device":"  Xiaomi\t 17\u0007 "}`); r["ok"] != true {
+	if r := a.call(fmt.Sprintf(`{"id":1,"method":"core.client","protocol":%d,"device":"  Xiaomi\t 17\u0007 "}`, Protocol)); r["ok"] != true {
 		t.Fatalf("core.client %v", r)
 	}
 	if r := a.call(`{"id":2,"method":"conv.device"}`); r["result"] != "Xiaomi 17|" {
@@ -305,17 +314,87 @@ func TestCoreClientRemembersTheDeviceOfThatConnection(t *testing.T) {
 	if r := b.call(`{"id":3,"method":"conv.device"}`); r["result"] != "-" {
 		t.Fatalf("没报过的 b：%v", r)
 	}
-	b.call(`{"id":4,"method":"core.client","device":"` + strings.Repeat("长", deviceMax+5) + `","ssh":"192.0.2.4 1 192.0.2.2 22"}`)
+	b.call(fmt.Sprintf(`{"id":4,"method":"core.client","protocol":%d,"device":"`+strings.Repeat("长", deviceMax+5)+`","ssh":"192.0.2.4 1 192.0.2.2 22"}`, Protocol))
 	if r := b.call(`{"id":5,"method":"conv.device"}`); r["result"] != strings.Repeat("长", deviceMax)+"|192.0.2.4 1 192.0.2.2 22" {
 		t.Fatalf("太长的设备名 %v", r)
 	}
-	if r := a.call(`{"id":6,"method":"core.client","device":3}`); r["ok"] != false {
+	if r := a.call(fmt.Sprintf(`{"id":6,"method":"core.client","protocol":%d,"device":3}`, Protocol)); r["ok"] != false {
 		t.Fatalf("设备名不是字符串也收了：%v", r)
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if len(h.clients) != 2 {
 		t.Fatalf("处理器只该收到 conv.device：%d 个客户端", len(h.clients))
+	}
+}
+
+func TestProtocolHandshakeEnforcedUnconditionally(t *testing.T) {
+	p := testPaths(t)
+	h := newFakeHandler()
+	serve(t, p, h, time.Minute)
+
+	// 未完成 core.client 握手前，所有方法（含 phone.* / peer.*）一律返回 protocol_mismatch。
+	c := dialRaw(t, p)
+	for i, method := range []string{"conv.echo", "phone.tools", "phone.call", "phone.client_closed", "peer.call"} {
+		r := c.call(fmt.Sprintf(`{"id":%d,"method":%q}`, i+1, method))
+		if r["ok"] != false || r["code"] != CodeProtocolMismatch {
+			t.Fatalf("未握手调用 %s 应被 protocol_mismatch 拒绝，got=%v", method, r)
+		}
+	}
+
+	// 缺失 protocol 字段（0）被拒绝。
+	if r := c.call(`{"id":10,"method":"core.client","device":""}`); r["ok"] != false || r["code"] != CodeProtocolMismatch {
+		t.Fatalf("缺失 protocol 应被拒绝，got=%v", r)
+	}
+
+	// v8 <-> v9 协议错配被拒绝。
+	if r := c.call(fmt.Sprintf(`{"id":11,"method":"core.client","device":"","protocol":%d}`, Protocol-1)); r["ok"] != false || r["code"] != CodeProtocolMismatch {
+		t.Fatalf("v8 协议号应被拒绝，got=%v", r)
+	}
+	if r := c.call(`{"id":12,"method":"conv.echo"}`); r["ok"] != false || r["code"] != CodeProtocolMismatch {
+		t.Fatalf("握手失败后仍不应放行业务请求，got=%v", r)
+	}
+
+	// 发送正确协议号后放行。
+	if r := c.call(fmt.Sprintf(`{"id":13,"method":"core.client","device":"","protocol":%d}`, Protocol)); r["ok"] != true {
+		t.Fatalf("正确协议号握手失败：%v", r)
+	}
+	if r := c.call(`{"id":14,"method":"conv.echo"}`); r["ok"] != true {
+		t.Fatalf("握手后业务请求应放行：%v", r)
+	}
+}
+
+func TestDialAndHandshake(t *testing.T) {
+	p := testPaths(t)
+	serve(t, p, newFakeHandler(), time.Minute)
+	conn, info, err := DialAndHandshake(p)
+	if err != nil {
+		t.Fatalf("DialAndHandshake: %v", err)
+	}
+	defer conn.Close()
+	if info.Protocol != Protocol {
+		t.Fatalf("protocol=%d, want %d", info.Protocol, Protocol)
+	}
+	if _, err := conn.Write([]byte(`{"id":1,"method":"conv.echo"}` + "\n")); err != nil {
+		t.Fatal(err)
+	}
+	line, err := bufio.NewReader(conn).ReadString('\n')
+	if err != nil || !strings.Contains(line, `"ok":true`) {
+		t.Fatalf("握手后调用失败: line=%q err=%v", line, err)
+	}
+
+	// 对端报 v8 时 DialAndHandshake 必须直接拒连。
+	p2 := testPaths(t)
+	s2, err := Listen(p2, Info{Protocol: Protocol - 1, Build: 1, Version: "v8"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- s2.Serve(ctx, newFakeHandler(), time.Minute) }()
+	t.Cleanup(func() { stop(); <-done })
+	if _, _, err := DialAndHandshake(p2); !errors.Is(err, ErrProtocolMismatch) {
+		t.Fatalf("v8 服务端应返回 ErrProtocolMismatch，实得 %v", err)
 	}
 }
 
@@ -601,8 +680,12 @@ func TestConnectStartsExactlyOneCore(t *testing.T) {
 				return
 			}
 			defer conn.Close()
-			if info.Build != 7 {
+			if info.Build != 7 || info.Protocol != Protocol {
 				errs <- fmt.Errorf("core_hello：%+v", info)
+				return
+			}
+			if err := Handshake(conn, Protocol); err != nil {
+				errs <- err
 				return
 			}
 			if _, err := conn.Write([]byte(`{"id":1,"method":"conv.pid"}` + "\n")); err != nil {
@@ -686,14 +769,14 @@ func TestReplySpeaksTheClientLanguage(t *testing.T) {
 	p := testPaths(t)
 	serve(t, p, newFakeHandler(), time.Minute)
 	a, b := dial(t, p), dial(t, p)
-	a.call(`{"id":1,"method":"core.client","device":"pc","lang":"en-US"}`)
+	a.call(fmt.Sprintf(`{"id":1,"method":"core.client","protocol":%d,"device":"pc","lang":"en-US"}`, Protocol))
 	if r := a.call(`{"id":2,"method":"conv.said"}`); r["ok"] != false || r["error"] != "Stopped" || r["code"] != "noticeStopped" {
 		t.Fatalf("英文的 a：%v", r)
 	}
 	if r := b.call(`{"id":3,"method":"conv.said"}`); r["error"] != "已停止" || r["code"] != "noticeStopped" {
 		t.Fatalf("没报语言的 b：%v", r)
 	}
-	if r := b.call(`{"id":6,"method":"core.client","lang":"en"}`); r["ok"] != true {
+	if r := b.call(fmt.Sprintf(`{"id":6,"method":"core.client","protocol":%d,"lang":"en"}`, Protocol)); r["ok"] != true {
 		t.Fatalf("只报语言：%v", r)
 	}
 	if r := b.call(`{"id":7,"method":"conv.device"}`); r["result"] != "-" {
@@ -702,7 +785,7 @@ func TestReplySpeaksTheClientLanguage(t *testing.T) {
 	if r := b.call(`{"id":8,"method":"conv.said"}`); r["error"] != "Stopped" {
 		t.Fatalf("只报了语言的 b：%v", r)
 	}
-	a.call(`{"id":4,"method":"core.client","device":"pc","lang":"zh-Hans"}`)
+	a.call(fmt.Sprintf(`{"id":4,"method":"core.client","protocol":%d,"device":"pc","lang":"zh-Hans"}`, Protocol))
 	if r := a.call(`{"id":5,"method":"conv.said"}`); r["error"] != "已停止" {
 		t.Fatalf("换回中文的 a：%v", r)
 	}

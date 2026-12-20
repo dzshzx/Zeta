@@ -14,7 +14,7 @@ func TestSubagentOutputReadsSwarmMemberAndDoesNotFallbackWhenMissing(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &env{Root: t.TempDir(), Agy: agyDir}
+	e := &env{Agy: agyDir}
 	const (
 		coordID   = "59484fb8-e546-44ff-bcc3-b24e1c5cbf57"
 		alphaID   = "b7bf66b7-9073-48c4-9f85-40ebeb98eb3f"

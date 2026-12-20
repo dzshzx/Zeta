@@ -7,7 +7,7 @@ import com.dzshzx.zeta.core.SettingsWriteGenerations
 import com.dzshzx.zeta.core.callCore
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
-import com.dzshzx.zeta.core.hub.wire.ClaudeLocalSetParamsWire
+import com.dzshzx.zeta.core.hub.wire.HarnessLocalSetParamsWire
 import com.dzshzx.zeta.core.hub.wire.HubWireJson
 import java.util.Collections
 import java.util.concurrent.CompletableFuture
@@ -41,8 +41,8 @@ internal constructor(
     private val queuedRefreshGen = AtomicLong(NO_REFRESH_QUEUED)
     private val pendingByDomain = ConcurrentHashMap<String, Int>()
 
-    internal fun hasPendingLocalClaudeWrite(backend: String): Boolean =
-        pendingByDomain.containsKey(SettingsWriteGenerations.localClaude(backend))
+    internal fun hasPendingLocalHarnessWrite(backend: String): Boolean =
+        pendingByDomain.containsKey(SettingsWriteGenerations.localHarness(backend))
 
     internal fun hasPendingDefaultHarnessWrite(backend: String): Boolean =
         pendingByDomain.containsKey(SettingsWriteGenerations.defaultHarness(backend))
@@ -69,22 +69,22 @@ internal constructor(
     }
 
     fun fetchModels(backend: String, harness: String): HubModelsReply {
-        val normalized = Harnesses.normalize(harness)
+        val validated = Harnesses.require(harness)
         val params = buildJsonObject {
             put("backend", backend)
-            put("harness", normalized)
+            put("harness", validated)
         }
-        val result = callConfig("claudecfg.models", params, MODELS_TIMEOUT_MS)
+        val result = callConfig("harnesscfg.models", params, MODELS_TIMEOUT_MS)
         return HubConfigDecoder.decodeModelsReply(result)
     }
 
     fun fetchDeviceDefaults(backend: String, harness: String): HubDeviceDefaults {
-        val normalized = Harnesses.normalize(harness)
+        val validated = Harnesses.require(harness)
         val params = buildJsonObject {
             put("backend", backend)
-            put("harness", normalized)
+            put("harness", validated)
         }
-        val result = callConfig("claudecfg.defaults", params, MODELS_TIMEOUT_MS)
+        val result = callConfig("harnesscfg.defaults", params, MODELS_TIMEOUT_MS)
         return HubConfigDecoder.decodeDeviceDefaults(result)
     }
 
@@ -96,10 +96,10 @@ internal constructor(
     ): HubAssistantEffort {
         val params = buildJsonObject {
             put("backend", backend)
-            put("harness", Harnesses.normalize(harness))
+            put("harness", Harnesses.require(harness))
             put("model", model.orEmpty())
         }
-        val result = callConfig("claudecfg.assistant_effort", params, MODELS_TIMEOUT_MS)
+        val result = callConfig("harnesscfg.assistant_effort", params, MODELS_TIMEOUT_MS)
         return HubConfigDecoder.decodeAssistantEffort(result)
     }
 
@@ -110,8 +110,8 @@ internal constructor(
         change: HubDefaultsChange,
     ): HubDeviceDefaults {
         val params =
-            HubConfigDecoder.encodeDefaultsChange(backend, Harnesses.normalize(harness), change)
-        val result = callConfig("claudecfg.setdefaults", params, MODELS_TIMEOUT_MS)
+            HubConfigDecoder.encodeDefaultsChange(backend, Harnesses.require(harness), change)
+        val result = callConfig("harnesscfg.setdefaults", params, MODELS_TIMEOUT_MS)
         return HubConfigDecoder.decodeDeviceDefaults(result)
     }
 
@@ -146,41 +146,30 @@ internal constructor(
         }
     }
 
-    fun refreshLocalClaude(backend: String) {
+    fun refreshLocalHarness(backend: String) {
         if (runtime.closed.get()) return
-        val expectedGen = writeGens.current(SettingsWriteGenerations.localClaude(backend))
+        val expectedGen = writeGens.current(SettingsWriteGenerations.localHarness(backend))
         submitAsync { client ->
-            val local = fetchLocalClaude(client, backend) ?: return@submitAsync
-            postLocalClaudeIfCurrent(expectedGen, backend, local)
+            val local = fetchLocalHarness(client, backend) ?: return@submitAsync
+            postLocalHarnessIfCurrent(expectedGen, backend, local)
         }
     }
 
-    fun setLocalClaude(
+    fun setLocalHarness(
         backend: String,
-        autoCompact: Boolean? = null,
-        compactPercent: Int? = null,
-        clearCompactPercent: Boolean = false,
         autoTitle: Boolean? = null,
         harness: String? = null,
     ) {
         if (runtime.closed.get()) return
-        val expectedGen = writeGens.advance(SettingsWriteGenerations.localClaude(backend))
-        val params =
-            encodeSetLocalParams(
-                backend,
-                autoCompact,
-                compactPercent,
-                clearCompactPercent,
-                autoTitle,
-                harness,
-            )
-        submitWrite(SettingsWriteGenerations.localClaude(backend)) { client ->
-            val local = writeLocalClaude(client, backend, params)
+        val expectedGen = writeGens.advance(SettingsWriteGenerations.localHarness(backend))
+        val params = encodeSetLocalParams(backend, autoTitle, harness)
+        submitWrite(SettingsWriteGenerations.localHarness(backend)) { client ->
+            val local = writeLocalHarness(client, backend, params)
             if (local != null) {
-                postLocalClaudeIfCurrent(expectedGen, backend, local)
+                postLocalHarnessIfCurrent(expectedGen, backend, local)
             } else {
-                fetchLocalClaude(client, backend)?.let {
-                    postLocalClaudeIfCurrent(expectedGen, backend, it)
+                fetchLocalHarness(client, backend)?.let {
+                    postLocalHarnessIfCurrent(expectedGen, backend, it)
                 }
                 client.requestSnapshot()
             }
@@ -191,7 +180,7 @@ internal constructor(
         if (runtime.closed.get()) return
         val params = buildJsonObject {
             put("id", backend)
-            put("harness", Harnesses.normalize(harness))
+            put("harness", Harnesses.require(harness))
         }
         submitWrite(SettingsWriteGenerations.defaultHarness(backend)) { client ->
             runCatching { client.call("device.setharness", params) }
@@ -325,33 +314,33 @@ internal constructor(
         }
         .isSuccess
 
-    private fun fetchLocalClaude(
+    private fun fetchLocalHarness(
         client: HubTransport,
         backend: String,
-    ): HubClaudeLocal? = runCatching {
+    ): HubHarnessLocal? = runCatching {
         val params = buildJsonObject { put("backend", backend) }
-        HubConfigDecoder.decodeLocal(client.call("claudecfg.local", params).jsonObject)
+        HubConfigDecoder.decodeLocal(client.call("harnesscfg.local", params).jsonObject)
     }
         .onFailure { err ->
             DiagLog.warn(
                 DiagTopic.App,
-                "zeta-hub 读取本地 Claude 设置失败（$backend）：${err.message}",
+                "zeta-hub 读取本地工具配置失败（$backend）：${err.message}",
             )
         }
         .getOrNull()
 
-    private fun writeLocalClaude(
+    private fun writeLocalHarness(
         client: HubTransport,
         backend: String,
         params: JsonObject,
-    ): HubClaudeLocal? = runCatching {
-        HubConfigDecoder.decodeLocal(client.call("claudecfg.setlocal", params).jsonObject)
+    ): HubHarnessLocal? = runCatching {
+        HubConfigDecoder.decodeLocal(client.call("harnesscfg.setlocal", params).jsonObject)
     }
         .onFailure { err ->
             val detail = err.message ?: err.javaClass.simpleName
             DiagLog.warn(
                 DiagTopic.App,
-                "zeta-hub 写入本地 Claude 设置失败（$backend）：$detail",
+                "zeta-hub 写入本地工具配置失败（$backend）：$detail",
             )
             notifyWriteError(detail)
         }
@@ -365,33 +354,28 @@ internal constructor(
         }
     }
 
-    private fun postLocalClaudeIfCurrent(
+    private fun postLocalHarnessIfCurrent(
         expectedGen: Long,
         backend: String,
-        local: HubClaudeLocal,
+        local: HubHarnessLocal,
     ) {
         runtime.main.post {
             if (!runtime.closed.get()) {
-                deviceSettings?.applyHubClaudeLocal(backend, local, expectedGen)
+                deviceSettings?.applyHubHarnessLocal(backend, local, expectedGen)
             }
         }
     }
 
     private fun encodeSetLocalParams(
         backend: String,
-        autoCompact: Boolean?,
-        compactPercent: Int?,
-        clearCompactPercent: Boolean,
         autoTitle: Boolean?,
         harness: String?,
     ): JsonObject =
         HubWireJson.encodeObject(
-            ClaudeLocalSetParamsWire.serializer(),
-            ClaudeLocalSetParamsWire(
+            HarnessLocalSetParamsWire.serializer(),
+            HarnessLocalSetParamsWire(
                 backend = backend,
-                harness = harness?.let(Harnesses::normalize),
-                autoCompact = autoCompact,
-                compactPercent = if (clearCompactPercent) 0 else compactPercent,
+                harness = harness?.takeIf { it.isNotBlank() }?.let(Harnesses::require),
                 autoTitle = autoTitle,
             ),
         )

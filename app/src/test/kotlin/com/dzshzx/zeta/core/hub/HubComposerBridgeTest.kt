@@ -95,13 +95,15 @@ class HubComposerBridgeTest {
     }
 
     private fun writeSessionFile(home: File, id: String, title: String) {
-        val dir = File(home, ".claude/projects/-home-drafts").apply { mkdirs() }
+        val dir = File(home, ".codex/sessions/2026/12/05").apply { mkdirs() }
         val lines =
             listOf(
-                """{"type":"user","timestamp":"2026-11-29T01:00:00Z","cwd":"/home/drafts","message":{"role":"user","content":"$title"}}""",
-                """{"type":"assistant","timestamp":"2026-11-29T02:00:00Z","message":{"role":"assistant","content":[{"type":"text","text":"好的"}]}}""",
+                """{"ordinal":1,"timestamp":"2026-11-29T01:00:00.000Z","type":"session_meta","payload":{"id":"$id","session_id":"$id","cwd":"/home/drafts","timestamp":"2026-11-29T01:00:00.000Z","cli_version":"0.174.0"}}""",
+                """{"ordinal":2,"timestamp":"2026-11-29T01:00:01.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"$title"}]}}""",
+                """{"ordinal":3,"timestamp":"2026-11-29T02:00:00.000Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"好的"}]}}""",
             )
-        File(dir, "$id.jsonl").writeText(lines.joinToString("\n") + "\n")
+        File(dir, "rollout-2026-11-29T01-00-00-$id.jsonl")
+            .writeText(lines.joinToString("\n") + "\n")
     }
 
     private fun newConvStore(): ConversationStore =
@@ -420,7 +422,7 @@ class HubComposerBridgeTest {
                 text = "😀 /co",
                 caretUtf16 = 6,
                 allowSettings = true,
-                harness = Harnesses.CLAUDE,
+                harness = Harnesses.AGY,
                 fallbackCommands = cmds,
             )
         assertTrue(suggested.typing)
@@ -433,7 +435,7 @@ class HubComposerBridgeTest {
                 text = "/c",
                 caretUtf16 = 3,
                 allowSettings = true,
-                harness = Harnesses.CLAUDE,
+                harness = Harnesses.AGY,
                 fallbackCommands = cmds,
             )
         assertFalse(oob.typing)
@@ -445,7 +447,7 @@ class HubComposerBridgeTest {
                 text = "😀 /co",
                 caretUtf16 = 6,
                 name = "compact",
-                harness = Harnesses.CLAUDE,
+                harness = Harnesses.AGY,
             )
         assertEquals(HubComposerOps.SlashCompleted("😀 /compact ", 12), done)
 
@@ -464,7 +466,7 @@ class HubComposerBridgeTest {
 
         assertEquals(
             "permissions",
-            bridge.composer.resolveSettingsCommand(null, "/permissions", false, Harnesses.CLAUDE),
+            bridge.composer.resolveSettingsCommand(null, "/permissions", false, Harnesses.AGY),
         )
         assertEquals(
             "",
@@ -472,7 +474,7 @@ class HubComposerBridgeTest {
         )
         assertEquals(
             "",
-            bridge.composer.resolveSettingsCommand(null, "/config", true, Harnesses.CLAUDE),
+            bridge.composer.resolveSettingsCommand(null, "/config", true, Harnesses.AGY),
         )
         assertEquals(
             "config",

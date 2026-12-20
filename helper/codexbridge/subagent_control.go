@@ -7,22 +7,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 )
 
 var errAgentControl = errors.New("subagent_control_unavailable")
 
-type agentControlRequest struct {
-	Session   string `json:"session_id"`
-	ID        string `json:"subagent_id"`
-	CallID    string `json:"tool_use_id"`
-	Operation string `json:"operation"`
-	Text      string `json:"text"`
-}
-
 type agentAction struct {
-	agentControlRequest
-	sessionproto.SubagentControls
+	req bridgeproto.SubagentControlRequest
+	bridgeproto.SubagentControls
 	turnID string
 	name   string
 }
@@ -45,12 +37,10 @@ type agentTurn struct {
 	Status string `json:"status"`
 }
 
-// 只用当前 app-server 查询。每一跳必须匹配要读的线程，并沿原生 parentThreadId 回到当前主线程。
-// 不恢复已卸载的子线程，不传递权限、模型、工作目录等覆盖项。
-func (b *bridge) readAgentThread(req agentControlRequest, deadline time.Time) (agentThread, error) {
+func (b *bridge) readAgentThread(req bridgeproto.SubagentControlRequest, deadline time.Time) (agentThread, error) {
 	var child agentThread
 	seen := map[string]bool{}
-	for id := req.ID; id != req.Session; {
+	for id := req.SubagentID; id != req.SessionID; {
 		remaining := time.Until(deadline)
 		if id == "" || seen[id] || len(seen) >= 32 || remaining <= 0 {
 			return agentThread{}, errAgentControl
@@ -66,7 +56,7 @@ func (b *bridge) readAgentThread(req agentControlRequest, deadline time.Time) (a
 		if json.Unmarshal(raw, &result) != nil || result.Thread.ID != id {
 			return agentThread{}, errAgentControl
 		}
-		if id == req.ID {
+		if id == req.SubagentID {
 			child = result.Thread
 		}
 		id = result.Thread.Parent
@@ -77,14 +67,15 @@ func (b *bridge) readAgentThread(req agentControlRequest, deadline time.Time) (a
 	return child, nil
 }
 
-func (b *bridge) agentControls(req agentControlRequest) (agentAction, error) {
+func (b *bridge) agentControls(req bridgeproto.SubagentControlRequest) (agentAction, error) {
 	deadline := time.Now().Add(10 * time.Second)
 	thread, err := b.readAgentThread(req, deadline)
-	state := agentAction{agentControlRequest: req}
+	state := agentAction{req: req}
 	if err != nil {
 		return state, err
 	}
 	state.Model, state.Effort = thread.Model, thread.Effort
+	state.Status = thread.Status.Type
 	state.name = cmp.Or(thread.Nickname, thread.Role)
 	switch thread.Status.Type {
 	case "idle":
@@ -94,7 +85,7 @@ func (b *bridge) agentControls(req agentControlRequest) (agentAction, error) {
 		if remaining <= 0 {
 			return state, errAgentControl
 		}
-		raw, err := b.rpc.CallWithTimeout("thread/turns/list", map[string]any{"threadId": req.ID, "limit": 1, "sortDirection": "desc", "itemsView": "notLoaded"}, remaining, nil)
+		raw, err := b.rpc.CallWithTimeout("thread/turns/list", map[string]any{"threadId": req.SubagentID, "limit": 1, "sortDirection": "desc", "itemsView": "notLoaded"}, remaining, nil)
 		if err != nil {
 			return state, err
 		}
@@ -103,6 +94,7 @@ func (b *bridge) agentControls(req agentControlRequest) (agentAction, error) {
 		}
 		if json.Unmarshal(raw, &result) == nil && len(result.Data) == 1 && result.Data[0].Status == "inProgress" {
 			state.turnID = result.Data[0].ID
+			state.ActiveTurnID = state.turnID
 			state.CanSend = thread.Direct && state.turnID != ""
 			state.CanStop = state.turnID != ""
 		}
@@ -110,17 +102,17 @@ func (b *bridge) agentControls(req agentControlRequest) (agentAction, error) {
 	return state, nil
 }
 
-func (b *bridge) controlSubagent(reqID string, raw json.RawMessage) {
-	var req agentControlRequest
-	if json.Unmarshal(raw, &req) != nil || req.Session == "" || req.Session != b.SessionID() || req.ID == "" || req.ID == req.Session || b.Closing.Load() {
-		b.ReplyControlError(reqID, errAgentControl.Error())
+func (b *bridge) controlSubagent(reqID string, req *bridgeproto.SubagentControlRequest) {
+	if req == nil || req.SessionID == "" || req.SessionID != b.SessionID() || req.SubagentID == "" || req.SubagentID == req.SessionID || b.Closing.Load() {
+		b.replyControlError(reqID, errAgentControl.Error())
 		return
 	}
+	cp := *req
 	go func() {
-		a, err := b.agentControls(req)
+		a, err := b.agentControls(cp)
 		b.PostToLoop(func() {
 			if err != nil {
-				b.ReplyControlError(reqID, err.Error())
+				b.replyControlError(reqID, err.Error())
 				return
 			}
 			b.dispatchAgentAction(reqID, a)
@@ -129,31 +121,30 @@ func (b *bridge) controlSubagent(reqID string, raw json.RawMessage) {
 }
 
 func (b *bridge) dispatchAgentAction(reqID string, a agentAction) {
-	if b.SessionID() != a.Session || b.Closing.Load() || b.activeTurn != nil && b.activeTurn.clearing {
-		b.ReplyControlError(reqID, errAgentControl.Error())
+	if b.SessionID() != a.req.SessionID || b.Closing.Load() || b.activeTurn != nil && b.activeTurn.clearing {
+		b.replyControlError(reqID, errAgentControl.Error())
 		return
 	}
-	params := map[string]any{"threadId": a.ID}
+	params := map[string]any{"threadId": a.req.SubagentID}
 	var method string
 	switch {
-	case a.Operation == "query":
-		b.ReplyControlSuccess(reqID, a.SubagentControls)
+	case a.req.Operation == bridgeproto.SubagentOpQuery:
+		b.replyControlSuccess(reqID, a.SubagentControls)
 		return
-	case a.Operation == "stop" && a.CanStop:
+	case a.req.Operation == bridgeproto.SubagentOpStop && a.CanStop:
 		method = "turn/interrupt"
 		params["turnId"] = a.turnID
-	case a.Operation == "send" && a.CanSend && strings.TrimSpace(a.Text) != "":
-		params["input"] = []map[string]any{{"type": "text", "text": a.Text, "text_elements": []any{}}}
+	case a.req.Operation == bridgeproto.SubagentOpSend && a.CanSend && strings.TrimSpace(a.req.Text) != "":
+		params["input"] = []map[string]any{{"type": "text", "text": a.req.Text, "text_elements": []any{}}}
 		method = "turn/start"
 		if a.turnID != "" {
 			method = "turn/steer"
 			params["expectedTurnId"] = a.turnID
 		}
 	default:
-		b.ReplyControlError(reqID, errAgentControl.Error())
+		b.replyControlError(reqID, errAgentControl.Error())
 		return
 	}
-	// 应答按与通知相同的顺序排队，避免很快完成的子轮在结束后被误记成还在运行。
 	go func() {
 		_, _ = b.rpc.CallOrdered(method, params, func(result json.RawMessage, err error) {
 			b.PostToLoop(func() { b.finishAgentAction(reqID, a, method, result, err) })
@@ -163,11 +154,11 @@ func (b *bridge) dispatchAgentAction(reqID string, a agentAction) {
 
 func (b *bridge) finishAgentAction(reqID string, a agentAction, method string, result json.RawMessage, err error) {
 	if err != nil {
-		b.ReplyControlError(reqID, err.Error())
+		b.replyControlError(reqID, err.Error())
 		return
 	}
-	if b.SessionID() != a.Session {
-		b.ReplyControlError(reqID, errAgentControl.Error())
+	if b.SessionID() != a.req.SessionID {
+		b.replyControlError(reqID, errAgentControl.Error())
 		return
 	}
 	if method == "turn/start" {
@@ -175,13 +166,13 @@ func (b *bridge) finishAgentAction(reqID string, a agentAction, method string, r
 			Turn agentTurn `json:"turn"`
 		}
 		if json.Unmarshal(result, &reply) != nil || reply.Turn.ID == "" || (reply.Turn.Status != "completed" && reply.Turn.Status != "inProgress") {
-			b.ReplyControlError(reqID, errAgentControl.Error())
+			b.replyControlError(reqID, errAgentControl.Error())
 			return
 		}
 		if reply.Turn.Status == "inProgress" {
-			b.trackSubagentStarted(cmp.Or(a.CallID, a.ID), a.ID, a.name)
-			b.activeTasks[a.ID].turnID = reply.Turn.ID
+			b.trackSubagentStarted(cmp.Or(a.req.ToolUseID, a.req.SubagentID), a.req.SubagentID, a.name)
+			b.activeTasks[a.req.SubagentID].turnID = reply.Turn.ID
 		}
 	}
-	b.ReplyControlSuccess(reqID, a.SubagentControls)
+	b.replyControlSuccess(reqID, a.SubagentControls)
 }

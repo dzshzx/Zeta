@@ -3,7 +3,7 @@ package com.dzshzx.zeta.ui.setup
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.claude.AgySidecar
+import com.dzshzx.zeta.core.harness.AgySidecar
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage

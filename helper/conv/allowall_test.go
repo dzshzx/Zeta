@@ -1,19 +1,20 @@
 package conv
 
 import (
-	"encoding/json"
-	"fmt"
 	"slices"
 	"sync"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/host"
 )
 
 func agyInit(session, mode string, on, locked bool) string {
-	b, _ := json.Marshal(map[string]any{"type": "system", "subtype": "init", "session_id": session, "model": "gemini-fake",
-		"permissionMode": mode, "allowAll": on, "allowAllLocked": locked})
-	return string(b)
+	return busOutHdr(bridgeproto.Header{Harness: "agy", SessionID: session}, bridgeproto.SessionInitBody{
+		SessionID: session,
+		Model:     "gemini-fake",
+		Mode:      bridgeproto.ModeState{Canonical: mode, Native: bridgeproto.CanonicalModeToACP(mode), AllowAll: on, AllowAllLocked: locked},
+	})
 }
 
 func allowAllState(t *testing.T, h *harness) map[string]any {
@@ -133,28 +134,27 @@ func TestAgyAllowAllLocked(t *testing.T) {
 	mu.Unlock()
 	h.feed(c, l, agyInit("s1", "plan", true, true), resultOK)
 	wantAllowAllState(t, h, true, true)
-	h.feed(c, l, `{"type":"system","subtype":"status","permissionMode":"plan","allowAll":false,"allowAllLocked":false}`)
+	h.feed(c, l, busOut("agy", bridgeproto.StatusUpdateBody{
+		Mode: &bridgeproto.ModeState{Canonical: "plan", Native: "plan", AllowAll: false, AllowAllLocked: false},
+	}))
 	wantAllowAllState(t, h, false, false)
 }
 
-func TestClaudeHasNoAllowAll(t *testing.T) {
+func TestCodexHasNoAllowAll(t *testing.T) {
 	h := newHarness(t)
-	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "codex"})
 	if v := h.state(1, "allow_all"); v != nil {
-		t.Fatalf("Claude Code 对话的 allow_all 应为 null：%v", v)
+		t.Fatalf("Codex 对话的 allow_all 应为 null：%v", v)
 	}
 	if err := callConvErr(t, h, "conv.set_allow_all", map[string]any{"conv": "a", "allow_all": true}); err != errAllowAllAgyOnly {
-		t.Fatalf("Claude Code 对话开关全部放行：%v", err)
+		t.Fatalf("Codex 对话开关全部放行：%v", err)
 	}
-	h.call(1, "conv.mode", map[string]any{"conv": "a", "value": "bypassPermissions"})
+	h.call(1, "conv.mode", map[string]any{"conv": "a", "value": "full-access"})
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
 	c, l := h.conv(1, "a"), h.link(0)
 	h.settle(c)
-	if mode := h.state(1, "mode").(map[string]any); mode["user"] != "bypassPermissions" {
-		t.Fatalf("Claude Code 的完全放行应照旧：%v", mode)
-	}
 	if slices.Contains(h.starts[0].Args, "--allow-all") || len(allowAllRequests(l)) != 0 {
-		t.Fatalf("Claude Code 对话不该带全部放行：%v", h.starts[0].Args)
+		t.Fatalf("Codex 对话不该带全部放行：%v", h.starts[0].Args)
 	}
 }
 
@@ -279,7 +279,9 @@ func TestAgyBackgroundAllowAll(t *testing.T) {
 		h.settle(c)
 		wantAllowAllState(t, h, false, false)
 		l := linkOf(t, h, "k1")
-		h.feed(c, l, `{"type":"system","subtype":"status","permissionMode":"default","allowAll":true,"allowAllLocked":false}`, resultOK)
+		h.feed(c, l, busOut("agy", bridgeproto.StatusUpdateBody{
+			Mode: &bridgeproto.ModeState{Canonical: "default", Native: "default", AllowAll: true, AllowAllLocked: false},
+		}), resultOK)
 		wantAllowAllState(t, h, false, false)
 
 		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "用户自己的"})
@@ -298,11 +300,16 @@ func sentKinds(l *fakeLink, kinds ...string) []string {
 	defer l.mu.Unlock()
 	var out []string
 	for _, b := range l.sent {
-		var m map[string]any
-		_ = json.Unmarshal(b, &m)
-		k, _ := m["type"].(string)
-		if req, ok := m["request"].(map[string]any); ok {
-			k += "/" + fmt.Sprint(req["subtype"])
+		f, body, err := bridgeproto.DecodeLenient(b)
+		if err != nil {
+			continue
+		}
+		k := string(f.Kind)
+		if k == string(bridgeproto.KindUserPrompt) {
+			k = "user"
+		}
+		if req, ok := body.(bridgeproto.ControlRequestBody); ok {
+			k = "control_request/" + string(req.Action)
 		}
 		if slices.Contains(kinds, k) {
 			out = append(out, k)

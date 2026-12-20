@@ -45,8 +45,6 @@ internal fun ChatScreenSheets(
     conversation: Conversation,
     paneOpen: Boolean,
     flow: ChatFlowState,
-    mcp: McpPanelState,
-    mcpAvailable: Boolean,
     usable: Boolean,
     onOpenTasks: (String) -> Unit = {},
     onOpenSwarm: (String) -> Unit = onOpenTasks,
@@ -60,7 +58,6 @@ internal fun ChatScreenSheets(
         flow.visibleOverlay(
             usable = usable,
             hasItems = conversation.hasItems,
-            mcpAvailable = mcpAvailable,
             paneOpen = paneOpen,
             pending = conversation.pending,
         )
@@ -94,11 +91,6 @@ internal fun ChatScreenSheets(
             if (conversations.current === conversation) conversations.endCurrent(confirmed = true)
         },
         onDismissRequest = { flow.dismissIf<ChatOverlay.EndConfirm>() },
-    )
-    McpSheet(
-        show = visible is ChatOverlay.McpPanel,
-        state = mcp,
-        onDismissRequest = { flow.dismissIf<ChatOverlay.McpPanel>() },
     )
     val statusSheet = visible as? ChatOverlay.StatusSheet
     ComposerStatusSheet(

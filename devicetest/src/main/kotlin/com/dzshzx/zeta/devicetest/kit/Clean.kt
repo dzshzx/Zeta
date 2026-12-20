@@ -12,7 +12,7 @@ annotation class ColdStart
 
 /**
  * 测试之间不杀进程，靠「干净状态」隔离：一次运行里只在第一个测试前冷启动测试版，之后的测试接着用。干净是指：
- * - 没有在跑的假 Claude（上个测试的对话都结束了，它们的托管日志不会再变）；
+ * - 没有在跑的假 AGY（上个测试的对话都结束了，它们的托管日志不会再变）；
  * - 设置都改回了（[ZetaPrefs]、[HubPrefs] 没有记着原值）；
  * - Zeta 的悬浮窗口（胶囊、结果卡片、边缘流光、手势指示）都收起了；
  * - 主屏以外的屏上没有别的应用的任务（上个测试经手机工具在后台屏幕上开的应用）；
@@ -25,13 +25,20 @@ object Clean {
     val OVERLAYS = listOf("ZetaCapsule", "ZetaResultCard", "ZetaEdgeGlow", "ZetaGestureIndicator")
 
     private fun fakeCheckSnippet(): String {
-        val target = Device.q("${FakeClaude.dir}/fake-claude.sh")
-        // 路径经标准输入给 grep：写在命令行里会认成它自己
-        return "fake_running=0; printf '%s\\n' $target | " +
-            "grep -qszFxf - /proc/[0-9]*/cmdline && fake_running=1"
+        val bin = RemoteHost.agyBin ?: return "fake_running=0"
+        val target = Device.q(bin)
+        // 只核对 argv[0]：devicetest-ctl 命令行参数里带 --agy-bin <path>，不能按全参数匹配
+        return """
+            fake_running=0
+            for f in /proc/[0-9]*/cmdline; do
+              IFS= read -r -d '' arg0 < "${'$'}f" 2>/dev/null || continue
+              if [ "${'$'}arg0" = $target ]; then fake_running=1; break; fi
+            done
+            """
+            .trimIndent()
     }
 
-    fun fakeClaudeRunning(): Boolean {
+    fun fakeAgyRunning(): Boolean {
         if (!RemoteHost.configured) return false
         return RemoteHost.run("${fakeCheckSnippet()}\n[ \"${'$'}fake_running\" = 1 ]").ok
     }
@@ -67,7 +74,7 @@ object Clean {
                 .lines()
         val remoteLines =
             if (RemoteHost.configured) {
-                val dirQ = Device.q(FakeClaude.dir)
+                val dirQ = Device.q(FakeAgy.dir)
                 RemoteHost.run(
                         """
                         ${fakeCheckSnippet()}
@@ -122,7 +129,7 @@ object Clean {
     fun leftovers(chat: Boolean = true): List<String> {
         val s = state()
         return listOfNotNull(
-            "还有在跑的假 Claude（上个对话没结束）".takeIf { s.fakeRunning },
+            "还有在跑的假 AGY（上个对话没结束）".takeIf { s.fakeRunning },
             "改过的设置没改回：${s.prefs.joinToString()}".takeIf { s.prefs.isNotEmpty() },
             "测试版的 libzeta_hub*.so 缺少可执行权限".takeIf { s.hubNotExecutable },
             "直连测试的远端 authorized_keys 备份未还原".takeIf { s.authBackup },
@@ -153,7 +160,7 @@ object Clean {
     }
 
     /**
-     * 把状态收回干净，只收拾不干净的那几样（先读一遍状态）：撤下假 Claude 并等它退出，改回设置，恢复被改权限的 libzeta_hub*.so 与直连测试的远端
+     * 把状态收回干净，只收拾不干净的那几样（先读一遍状态）：撤下假 AGY 并等它退出，改回设置，恢复被改权限的 libzeta_hub*.so 与直连测试的远端
      * authorized_keys 备份，移走主屏以外的任务；测试版在跑、没停在空的新对话上时
      * 开一个新对话（顺带拉回前台）；悬浮窗口还挂着时等它收起。改回设置会结束测试版（改设置都是先停再写），这时下一个测试冷启动。 [ui] 为 false
      * 时不碰测试版的界面（测试失败后、运行开头）。返回收拾过测试版的界面没有：测试版没在跑时没收拾，之后核对也不该看界面（[leftovers] 的 chat）——
@@ -161,8 +168,8 @@ object Clean {
      */
     fun reset(ui: Boolean = true): Boolean {
         val s = state()
-        if (s.scenario || s.fakeRunning) FakeClaude.off()
-        if (s.fakeRunning) within("假 Claude 退出", 5_000) { !fakeClaudeRunning() }
+        if (s.scenario || s.fakeRunning) FakeAgy.off()
+        if (s.fakeRunning) within("假 AGY 退出", 5_000) { !fakeAgyRunning() }
         if (s.prefs.isNotEmpty()) {
             ZetaPrefs.restore()
             HubPrefs.restore()

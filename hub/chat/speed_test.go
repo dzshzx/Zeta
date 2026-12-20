@@ -43,7 +43,7 @@ func TestBuildSpeedSpec(t *testing.T) {
 			t.Errorf("%s：%+v", c.name, spec)
 		}
 	}
-	if spec := BuildSpeedSpec(State{Harness: sessionproto.HarnessClaude, ReportedModel: "gpt-6.2-sol", Models: models}, true, ""); len(spec.Choices) != 0 {
+	if spec := BuildSpeedSpec(State{Harness: sessionproto.HarnessAgy, ReportedModel: "gpt-6.2-sol", Models: models}, true, ""); len(spec.Choices) != 0 {
 		t.Errorf("没报速度档的对话不给选：%+v", spec)
 	}
 	priority := sessionproto.SpeedFast

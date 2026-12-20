@@ -14,7 +14,7 @@ func TestRunRulesGoOutAsFlagSettingsAndAreWithdrawnForTheUser(t *testing.T) {
 	c, l := h.conv(1, "a"), h.link(0)
 	h.settle(c)
 	req, _ := lastRequest(t, l, "apply_flag_settings")
-	if got, _ := json.Marshal(req["settings"]); string(got) != `{"permissions":`+rules+`}` {
+	if got, _ := json.Marshal(req["raw_settings"]); string(got) != `{"permissions":`+rules+`}` {
 		t.Fatalf("后台运行这一条的 apply_flag_settings：%s", got)
 	}
 	if got := sentKinds(l, "control_request/apply_flag_settings", "user"); !slices.Equal(got, []string{"control_request/apply_flag_settings", "user"}) {
@@ -25,7 +25,7 @@ func TestRunRulesGoOutAsFlagSettingsAndAreWithdrawnForTheUser(t *testing.T) {
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "我自己发的"})
 	h.settle(c)
 	req, _ = lastRequest(t, l, "apply_flag_settings")
-	if got, _ := json.Marshal(req["settings"]); string(got) != `{"permissions":null}` {
+	if got, _ := json.Marshal(req["raw_settings"]); string(got) != `{"permissions":null}` {
 		t.Fatalf("用户自己发的这一条该撤掉规则：%s", got)
 	}
 }

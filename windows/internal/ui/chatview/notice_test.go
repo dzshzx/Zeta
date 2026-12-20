@@ -8,7 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 核心给了种类码的提示按界面语言出字，换语言跟着换；没有码的（旧核心、Claude Code 的原文）照 text 画。
+// 核心给了种类码的提示按界面语言出字，换语言跟着换；没有码的（旧核心或工具原文）照 text 画。
 func TestNoticeSaysTheUILanguage(t *testing.T) {
 	ch := New()
 	ch.SetItems(decodeItems(t, `[

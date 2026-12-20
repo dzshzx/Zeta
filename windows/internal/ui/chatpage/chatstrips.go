@@ -32,7 +32,6 @@ func (a *Page) chatNotices(p *chatPane) {
 func (a *Page) dockTray(p *chatPane) {
 	c := ui.Current()
 	hasQueued := len(p.state.Queued) > 0
-	hasEdit := !p.blockingPrompt() && !p.state.Blocked && p.acts.editing != nil
 	var sections []func()
 	if !a.crewDetailsVisible(p) {
 		sections = a.crewDock(p)
@@ -47,9 +46,6 @@ func (a *Page) dockTray(p *chatPane) {
 	if hasQueued {
 		act := p.state.TurnActivity(p.list.Items(), c.Locale())
 		sections = append(sections, func() { a.queueStrip(p, act) })
-	}
-	if hasEdit {
-		sections = append(sections, func() { a.editStrip(p) })
 	}
 	if len(sections) == 0 {
 		return

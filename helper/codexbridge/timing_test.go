@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
@@ -19,6 +20,7 @@ func TestCodexBridgeStepTimingExcludesToolsAndCompaction(t *testing.T) {
 		Runtime: bridgekit.NewRuntime(context.Background(), &out),
 	}
 	b.SetNowFunc(func() time.Time { return now })
+	b.initBus(&out)
 	b.SetSessionID("thr-1")
 	tState := &turnState{
 		sid:    "thr-1",
@@ -79,6 +81,13 @@ func TestCodexBridgeStepTimingExcludesToolsAndCompaction(t *testing.T) {
 	tracker := usage.New()
 	tracker.SetExternalTiming(true)
 	for _, line := range bytes.Split(bytes.TrimSpace(out.Bytes()), []byte("\n")) {
+		f, _, err := bridgeproto.Decode(line)
+		if err != nil {
+			t.Fatalf("invalid bus frame: %v (%s)", err, string(line))
+		}
+		if f.Harness != bridgeproto.HarnessCodex || f.BusProtocol != bridgeproto.ProtocolVersion {
+			t.Fatalf("unexpected header: %+v", f.Header)
+		}
 		tracker.Observe(line)
 	}
 	snap := tracker.Snapshot(nil)

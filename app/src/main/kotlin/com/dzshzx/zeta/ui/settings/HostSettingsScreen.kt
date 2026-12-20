@@ -46,10 +46,12 @@ internal fun HostSettingsScreen(
     val bridge = LocalHubBridge.current
     var page by rememberSaveable(backend) { mutableStateOf<HostPage?>(null) }
     var harness by
-        rememberSaveable(backend) { mutableStateOf(initialHarness?.let(Harnesses::normalize)) }
+        rememberSaveable(backend) {
+            mutableStateOf(initialHarness?.let(Harnesses::resolveOrDefault))
+        }
     var harnessPage by rememberSaveable(backend) { mutableStateOf<HarnessPage?>(null) }
     val openHarness = { target: String, sub: HarnessPage? ->
-        harness = Harnesses.normalize(target)
+        harness = Harnesses.resolveOrDefault(target)
         harnessPage = sub
     }
     val closeHarness = {
@@ -59,7 +61,7 @@ internal fun HostSettingsScreen(
     val close = { page = null }
     val ready = deviceSettings.usable(backend)
     val problem = hostProblem(deviceSettings, backend)
-    LaunchedEffect(backend, bridge) { bridge?.config?.refreshLocalClaude(backend) }
+    LaunchedEffect(backend, bridge) { bridge?.config?.refreshLocalHarness(backend) }
     if (ready) KeepWatchedQuotasCurrent()
     val versions = Harnesses.DISPLAY.associateWith { rememberCliVersion(backend, it, ready) }
     val items: LazyListScope.() -> Unit = {
@@ -92,7 +94,7 @@ internal fun HostSettingsScreen(
                     onBack = closeHarness,
                     ready = ready,
                     problem = problem,
-                    cliVersion = versions.getValue(Harnesses.normalize(shown)),
+                    cliVersion = versions.getValue(Harnesses.resolveOrDefault(shown)),
                 )
             }
             SlideInPage(page, onBack = close) { shown ->

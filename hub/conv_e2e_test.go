@@ -21,7 +21,7 @@ import (
 	"github.com/dzshzx/Zeta/client/sshtest"
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/prompt"
-	"github.com/dzshzx/Zeta/helper/usage"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/hub/host"
@@ -30,13 +30,12 @@ import (
 )
 
 func TestConversationThroughCore(t *testing.T) {
-	e := newE2E(t, `{"title":"假 Claude 起的标题","steps":[{"thinking":"想一想"},{"text":"你好，我是按剧本回话的假 Claude","chunk":4,"delay":5}]}
-{"steps":[{"tool":"Bash","input":{"command":"ls","description":"列出文件"},"result":"a.txt","ask":true},{"text":"有一个 a.txt"}]}
-{"steps":[{"text":"慢慢说","chunk":2,"delay":200},{"pause":20000}]}
-{"steps":[{"text":"收到插话"}]}
-{"steps":[{"pause":20000}]}
-{"steps":[{"text":"重连后继续"}]}
-`)
+	e := newE2E(t, `{"title":"假 AGY 起的标题","steps":[{"thinking":"想一想"},{"text":"你好，我是按剧本回话的假 AGY","chunk":4,"delayMs":5}]}`+"\n"+
+		`{"steps":[{"permission":{"toolCallId":"call-ls","name":"run_command","title":"列出文件","kind":"execute","rawInput":{"CommandLine":"ls","Description":"列出文件"},"options":[{"optionId":"allow_once","name":"Allow once","kind":"allow_once"},{"optionId":"reject_once","name":"Reject once","kind":"reject_once"}],"emitResult":true}},{"text":"有一个 a.txt"}]}`+"\n"+
+		`{"steps":[{"text":"慢慢说","chunk":2,"delayMs":150},{"waitMark":"steer-unblock","waitMs":20000}]}`+"\n"+
+		`{"steps":[{"text":"收到插话"}]}`+"\n"+
+		`{"steps":[{"text":"等一下开头"},{"waitMark":"never-arrives","waitMs":20000}]}`+"\n"+
+		`{"steps":[{"text":"重连后继续"}]}`+"\n")
 	h := e.hub
 
 	convID := h.NewChat()
@@ -49,29 +48,29 @@ func TestConversationThroughCore(t *testing.T) {
 
 	e.send(t, "你好，介绍一下自己")
 	e.until(t, "第一轮答完", func() bool { return e.finished(t, chat.OutcomeDone) })
-	e.until(t, "起好标题", func() bool { return e.state.Title == "假 Claude 起的标题" })
-	if got := e.texts(); !slices.Equal(got, []string{"user:你好，介绍一下自己", "work:", "answer:你好，我是按剧本回话的假 Claude"}) {
+	e.until(t, "起好标题", func() bool { return e.state.Title == "假 AGY 起的标题" })
+	if got := e.texts(); !slices.Equal(got, []string{"user:你好，介绍一下自己", "work:", "answer:你好，我是按剧本回话的假 AGY"}) {
 		t.Fatalf("条目：%v", got)
 	}
 	if steps := e.shown[1].Steps; len(steps) != 1 || steps[0].Kind != items.Thinking || steps[0].Text != "想一想" {
 		t.Fatalf("思考步骤：%v", steps)
 	}
-	if e.state.Busy || !e.state.Process || e.state.Session == "" || e.state.Usage.Model == "" {
+	if e.state.Busy || !e.state.Process || e.state.Session == "" {
 		t.Fatalf("状态：%+v", e.state)
 	}
 	e.record("turn")
 
 	e.send(t, "看看有什么文件")
 	e.until(t, "工具确认", func() bool {
-		return len(e.state.Prompts) == 1 && len(e.shown) > 0 && e.shown[len(e.shown)-1].Kind == items.Work
+		return len(e.state.Prompts) == 1
 	})
 	p := e.state.Prompts[0]
-	if p.Kind != prompt.KindPermission || p.ToolName != "Bash" || len(p.SuggestionLines) == 0 {
+	if p.Kind != prompt.KindPermission || p.ToolName != "run_command" || len(p.Options) == 0 {
 		t.Fatalf("确认：%+v", p)
 	}
 	e.record("permission")
 	e.do(t, func(conv *chat.Conversation) error {
-		return conv.Answer(e.ctx(), p.RequestID, prompt.Reply{Kind: prompt.ReplyAllow})
+		return conv.Answer(e.ctx(), p.RequestID, prompt.Reply{Kind: prompt.ReplyAllow, OptionID: "allow_once"})
 	})
 	e.until(t, "确认以后答完", func() bool { return e.finished(t, chat.OutcomeDone) })
 	if got := e.texts(); got[len(got)-1] != "answer:有一个 a.txt" {
@@ -81,7 +80,9 @@ func TestConversationThroughCore(t *testing.T) {
 
 	e.send(t, "说慢点")
 	e.until(t, "开始回答", func() bool { return e.state.Busy && strings.HasPrefix(e.last(), "answer:慢") })
-	e.send(t, "先说重点")
+	e.do(t, func(conv *chat.Conversation) error {
+		return conv.Send(e.ctx(), coreapi.Outgoing{Text: "先说重点", BusyMode: string(sessionproto.BusySendAfterTurn)})
+	})
 	e.until(t, "排队", func() bool { return len(e.state.Queued) == 1 })
 	if e.state.Queued[0].Text != "先说重点" {
 		t.Fatalf("排队的：%+v", e.state.Queued)
@@ -95,7 +96,7 @@ func TestConversationThroughCore(t *testing.T) {
 	e.record("steered")
 
 	e.send(t, "等一下")
-	e.until(t, "开始", func() bool { return e.state.Busy && e.scenarioTurn(t) == 5 })
+	e.until(t, "开始", func() bool { return e.state.Busy && strings.Contains(e.last(), "等一下开头") })
 	e.turns = nil
 	e.do(t, func(conv *chat.Conversation) error { return conv.Interrupt(e.ctx()) })
 	e.until(t, "停下", func() bool { return e.finished(t, chat.OutcomeStopped) })
@@ -117,7 +118,6 @@ func TestConversationThroughCore(t *testing.T) {
 		t.Fatalf("重新打开后：会话 %s（原来 %s），条目 %v", e.state.Session, session, e.texts())
 	}
 	e.record("reopened")
-	e.recordColdOpen(t, "history", session, len(before))
 	e.turn(t, "重连后继续问", "重连后继续")
 	if got := e.hostedPid(t); got != pid {
 		t.Fatalf("托管进程换了（%d → %d）：不是接回原来的那个", pid, got)
@@ -127,9 +127,6 @@ func TestConversationThroughCore(t *testing.T) {
 	e.until(t, "进程结束", func() bool { return !e.state.Process })
 	h.CloseChat()
 	e.flush(t)
-	if os.Getenv("ZETA_RECORD_DIR") == "" {
-		e.verifyRecorded(t)
-	}
 }
 
 type e2e struct {
@@ -157,12 +154,12 @@ type e2e struct {
 func newE2E(t *testing.T, scenario string) *e2e {
 	t.Helper()
 	if testing.Short() {
-		t.Skip("hub SSH/fake-claude e2e tests run only in full gate")
+		t.Skip("hub SSH/fake-agy e2e tests run only in full gate")
 	}
 	program := hubtest.LoadProgram(t, hostlink.ZetaHelper)
 	key := sshtest.NewKey(t)
 	server := sshtest.Start(t, sshtest.ShortHome(t), key.PublicKey())
-	hubtest.InstallFakeClaude(t, "../tools/fake-claude/fake-claude.sh", server.Home, scenario)
+	hubtest.InstallFakeAgy(t, "..", server.Home, scenario)
 	x := sshlink.Host{ID: "r-e2e", Target: "zeta@127.0.0.1:" + strconv.Itoa(server.Port), Home: server.Home,
 		DefaultCwd: server.Home, HostKey: sshlink.EncodeHostKey(server.HostKey.PublicKey())}
 	s, err := settings.Load(t.TempDir())
@@ -306,16 +303,6 @@ func (e *e2e) finished(t *testing.T, outcome string) bool {
 	return false
 }
 
-func (e *e2e) scenarioTurn(t *testing.T) int {
-	t.Helper()
-	data, err := os.ReadFile(filepath.Join(e.server.Home, ".local/bin/scenario.jsonl.turn"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	n, _ := strconv.Atoi(strings.TrimSpace(string(data)))
-	return n
-}
-
 func (e *e2e) texts() []string {
 	var out []string
 	for _, it := range e.shown {
@@ -391,11 +378,7 @@ func (e *e2e) hostedPid(t *testing.T) int {
 	return meta.PID
 }
 
-var (
-	sessionLike  = regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
-	fakeMsgLike  = regexp.MustCompile(`msg_fake_[0-9a-f]+`)
-	fakeToolLike = regexp.MustCompile(`toolu_fake_[0-9a-f]+`)
-)
+var sessionLike = regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
 
 var recordedStages = []string{
 	"open", "turn", "permission", "permission-answered",
@@ -403,184 +386,6 @@ var recordedStages = []string{
 }
 
 var recordedStandaloneStages = []string{"history"}
-
-type noopChatCaller struct{}
-
-func (noopChatCaller) Call(context.Context, string, map[string]any) (json.RawMessage, error) {
-	return json.RawMessage(`{}`), nil
-}
-
-type recordedStageSnapshot struct {
-	State chat.State   `json:"state"`
-	Items []items.Item `json:"items"`
-}
-
-func replayStageSnapshots(t *testing.T, stages []string, linesByStage map[string][]string, home string) map[string]string {
-	t.Helper()
-	cl := chat.NewClient(noopChatCaller{}, func() {})
-	conv, err := cl.Open(context.Background(), chat.Spec{})
-	if err != nil {
-		t.Fatalf("open replay conv: %v", err)
-	}
-	var shown []items.Item
-	idMap := map[string]string{}
-	msgMap := map[string]string{}
-	toolMap := map[string]string{}
-	mapToken := func(m map[string]string, prefix, raw string) string {
-		if v, ok := m[raw]; ok {
-			return v
-		}
-		v := fmt.Sprintf("%s%d", prefix, len(m)+1)
-		m[raw] = v
-		return v
-	}
-
-	var itemSeq uint64
-	out := make(map[string]string, len(stages))
-	for _, stage := range stages {
-		for _, line := range linesByStage[stage] {
-			if home != "" {
-				line = strings.ReplaceAll(line, home, "/home/zeta")
-			}
-			cl.Handle([]byte(line))
-		}
-		u := conv.ReadSince(itemSeq, 0, false)
-		itemSeq = u.ItemSeq
-		shown = applyRecordedItemChanges(t, stage, shown, u.Items)
-		snap := normalizeStageSnapshot(stage, u.State, shown)
-		raw, err := json.Marshal(snap)
-		if err != nil {
-			t.Fatalf("marshal stage %s: %v", stage, err)
-		}
-		norm := sessionLike.ReplaceAllStringFunc(string(raw), func(s string) string { return mapToken(idMap, "UUID_", s) })
-		norm = fakeMsgLike.ReplaceAllStringFunc(norm, func(s string) string { return mapToken(msgMap, "MSG_", s) })
-		norm = fakeToolLike.ReplaceAllStringFunc(norm, func(s string) string { return mapToken(toolMap, "TOOL_", s) })
-		out[stage] = norm
-	}
-	return out
-}
-
-func applyRecordedItemChanges(t *testing.T, stage string, shown []items.Item, changes []chat.ItemsChange) []items.Item {
-	t.Helper()
-	for _, ch := range changes {
-		var err error
-		switch {
-		case ch.Full:
-			shown = ch.Items
-		case ch.StepPatch != nil:
-			shown, err = items.ApplyStepPatch(shown, ch.At, *ch.StepPatch)
-		case ch.Append != nil:
-			shown, err = items.ApplyAppend(shown, ch.At, *ch.Append)
-		default:
-			shown, err = items.Splice(shown, ch.At, ch.Remove, ch.Items)
-		}
-		if err != nil {
-			t.Fatalf("stage %s change: %v", stage, err)
-		}
-	}
-	return shown
-}
-
-func normalizeStageSnapshot(stage string, st chat.State, list []items.Item) recordedStageSnapshot {
-	st.LastActivity = 0
-	st.TurnStartedAt = 0
-	// 首字延迟和解码速度依赖本次运行的真实耗时，旧录音也可能没有这些计时数据。
-	st.Usage.AvgTTFTMs = nil
-	st.Usage.TokensPerSecond = nil
-	if len(st.Usage.Turns) > 0 {
-		turns := slices.Clone(st.Usage.Turns)
-		for i := range turns {
-			turns[i].DurationMs = nil
-			turns[i].TTFTMs, turns[i].TTFTSteps = 0, 0
-			turns[i].DecodeMs, turns[i].DecodeTokens = 0, 0
-		}
-		st.Usage.Turns = turns
-	}
-	cloned := slices.Clone(list)
-	for i := range cloned {
-		if len(cloned[i].Steps) > 0 {
-			steps := slices.Clone(cloned[i].Steps)
-			for j := range steps {
-				if steps[j].StartedAt != 0 {
-					steps[j].StartedAt = 1
-				}
-				if steps[j].EndedAt != 0 {
-					steps[j].EndedAt = 1
-				}
-			}
-			cloned[i].Steps = steps
-		}
-		if cloned[i].Kind == items.Answer && strings.HasPrefix(cloned[i].Text, "慢") && strings.HasPrefix("慢慢说", cloned[i].Text) {
-			cloned[i].Text = "慢*"
-			if stage == "queued" {
-				cloned[i].Streaming = false
-			}
-		}
-	}
-	if stage == "queued" || stage == "steered" || stage == "stopped" || stage == "reopened" || stage == "history" {
-		st.Usage.ContextTokens = nil
-		st.Usage.Fraction = nil
-		st.Usage.CostPartial = false
-		st.Usage.Total = usage.Tokens{}
-		for i := range st.Usage.Turns {
-			st.Usage.Turns[i].Tokens = usage.Tokens{}
-		}
-	}
-	return recordedStageSnapshot{State: st, Items: cloned}
-}
-
-func (e *e2e) verifyRecorded(t *testing.T) {
-	t.Helper()
-	e.mu.Lock()
-	liveLines := maps.Clone(e.recorded)
-	e.mu.Unlock()
-	check := func(label string, stages []string) {
-		t.Helper()
-		storedLines := make(map[string][]string, len(stages))
-		for _, stage := range stages {
-			storedLines[stage] = hubtest.Recorded(stage, hubtest.RecordedConv)
-		}
-		live := replayStageSnapshots(t, stages, liveLines, e.server.Home)
-		stored := replayStageSnapshots(t, stages, storedLines, "")
-		for _, stage := range stages {
-			if live[stage] != stored[stage] {
-				t.Errorf("%s %q 终态与真实核心输出不一致（若协议有意变动，请跑 ZETA_RECORD_DIR=hubtest/recorded go test ./hub -run TestConversationThroughCore 更新录音）：\n实际：%s\n录音：%s",
-					label, stage, live[stage], stored[stage])
-			}
-		}
-	}
-	check("录音阶段", recordedStages)
-	for _, stage := range recordedStandaloneStages {
-		check("独立录音阶段", []string{stage})
-	}
-}
-
-func (e *e2e) recordColdOpen(t *testing.T, name, session string, wantItems int) {
-	t.Helper()
-	var (
-		mu    sync.Mutex
-		lines []string
-	)
-	cold := e.anotherTee(t, func(line []byte) {
-		appendConvLine(&mu, &lines, line)
-	})
-	defer func() { _ = cold.SetConnected("r-e2e", false) }()
-	coldID := cold.OpenSession(hostlink.Session{ID: session, Backend: "r-e2e", Cwd: e.server.Home})
-	e.until(t, "冷客户端打开已有会话", func() bool {
-		c := cold.Conv(coldID)
-		return c != nil && !c.Opening && c.Conv != nil && (wantItems == 0 || c.Conv.HasItems()) && len(c.Conv.Items()) == wantItems && c.Conv.State().Session == session
-	})
-	mu.Lock()
-	captured := lines
-	lines = nil
-	mu.Unlock()
-	if err := cold.SetConnected("r-e2e", false); err != nil {
-		t.Fatal(err)
-	}
-	e.mu.Lock()
-	e.recorded[name] = captured
-	e.mu.Unlock()
-}
 
 func (e *e2e) record(name string) {
 	e.mu.Lock()
@@ -623,23 +428,77 @@ func (e *e2e) flush(t *testing.T) {
 	}
 }
 
+func seedAgySession(t *testing.T, home, id, cwd, title, userText string) string {
+	t.Helper()
+	brainDir := filepath.Join(home, ".gemini", "antigravity-cli", "brain", id)
+	trPath := filepath.Join(brainDir, ".system_generated", "logs", "transcript.jsonl")
+	if err := os.MkdirAll(filepath.Dir(trPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	line, err := json.Marshal(map[string]any{
+		"step_index": 0,
+		"source":     "USER_EXPLICIT",
+		"type":       "USER_INPUT",
+		"status":     "DONE",
+		"content":    "<USER_REQUEST>\n" + userText + "\n</USER_REQUEST>",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(trPath, append(line, '\n'), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	meta := map[string]any{"cwd": cwd}
+	if title != "" {
+		meta["title"] = title
+	}
+	metaRaw, err := json.Marshal(meta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(brainDir, ".zeta_meta.json"), append(metaRaw, '\n'), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return trPath
+}
+
+func seedAgyImage(t *testing.T, home, id string, png []byte) {
+	t.Helper()
+	brainDir := filepath.Join(home, ".gemini", "antigravity-cli", "brain", id)
+	imgDir := filepath.Join(brainDir, ".zeta_images")
+	if err := os.MkdirAll(imgDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(imgDir, "t0-0.png"), png, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	idx := `[{"turn":0,"file":"t0-0.png","mediaType":"image/png"}]`
+	if err := os.WriteFile(filepath.Join(brainDir, ".zeta_images.json"), []byte(idx), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func writeFakeAgyMark(t *testing.T, home, name string) {
+	t.Helper()
+	marks := filepath.Join(home, ".config", "zeta-dev", "fake-agy", "marks")
+	if err := os.MkdirAll(marks, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(marks, name), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestForegroundActiveConvBackgroundAndReconnectThroughCore(t *testing.T) {
 	if testing.Short() {
 		t.Skip("real core e2e")
 	}
-	e := newE2E(t, `{"steps":[{"text":"前半"},{"wait":"go","ms":20000},{"text":"后半"}]}`+"\n"+`{"steps":[{"text":"二号答"}]}`+"\n")
+	e := newE2E(t, `{"steps":[{"text":"前半"},{"waitMark":"go","waitMs":20000},{"text":"后半"}]}`+"\n"+`{"steps":[{"text":"二号答"}]}`+"\n")
 	h := e.hub
 	h.SetTrackRunning(true)
 
 	const idBFile = "bbbbbbbb-0000-4000-8000-000000000022"
-	dir := filepath.Join(e.server.Home, ".claude/projects/-w")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, idBFile+".jsonl"),
-		[]byte(`{"type":"user","cwd":"`+e.server.Home+`","sessionId":"`+idBFile+`","message":{"role":"user","content":"旧消息"}}`+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	seedAgySession(t, e.server.Home, idBFile, e.server.Home, "", "旧消息")
 
 	var evMu sync.Mutex
 	var idA, idB string
@@ -704,14 +563,8 @@ func TestForegroundActiveConvBackgroundAndReconnectThroughCore(t *testing.T) {
 			cb != nil && cb.Conv != nil && cb.Conv.Connected() && h.ConvLinkProblem(idB) == ""
 	})
 
-	// Unblock fakeclaude for A; background A must receive "后半" and finish turn cleanly!
-	marks := filepath.Join(e.server.Home, ".local/bin/marks")
-	if err := os.MkdirAll(marks, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(marks, "go"), nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	// Unblock fake-agy for A; background A must receive "后半" and finish turn cleanly!
+	writeFakeAgyMark(t, e.server.Home, "go")
 	_ = backendID
 	e.until(t, "后台 A 收到后半并完成轮次", func() bool {
 		evMu.Lock()

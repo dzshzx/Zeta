@@ -15,7 +15,7 @@ object UiLanguage {
     /** 界面能用的语言（BCP 47），源语言在前；每种在文字表目录里都有 <语言>.json。 */
     val supported: List<String> = listOf(SOURCE, ENGLISH)
 
-    /** 界面现在的语言，[supported] 之一；在 [forClaude] 里是源语言。 */
+    /** 界面现在的语言，[supported] 之一；在 [forAgent] 里是源语言。 */
     var current: String
         get() = scoped.get() ?: chosen
         set(value) {
@@ -30,7 +30,7 @@ object UiLanguage {
      * 在这个线程上跑 [block] 时取字固定用源语言：交给 Claude 的文字（工具结果）不随界面语言变（docs/i18n.md「不翻译的范围」）。
      * 手机工具借用界面那边的取字结果（定时任务的规则说明、运行结果的叫法）写进工具结果时，整个调用包在这里面。
      */
-    fun <T> forClaude(block: () -> T): T = within(SOURCE, block)
+    fun <T> forAgent(block: () -> T): T = within(SOURCE, block)
 
     /** 在这个线程上跑 [block] 时取字固定用语言 [lang]（[supported] 之一）：比如朗读时补的话跟着回答的语言。 */
     fun <T> within(lang: String, block: () -> T): T {

@@ -73,7 +73,7 @@ func TestActiveHolders(t *testing.T) {
 	}
 
 	acp := holdLocks(t, []string{presence(sidA + ".lock"), presence(sidB + ".lock")}, []string{"acp"}, "ZETA_HOST=zeta/k1")
-	holdLocks(t, []string{presence("not-a-session.lock"), presence(sidC + ".txt"), filepath.Join(other, sidC+".lock")}, nil)
+	holdLocks(t, []string{presence("not.a.session.lock"), presence("short.lock"), presence(sidC + ".txt"), filepath.Join(other, sidC+".lock")}, nil)
 	deleted := holdLocks(t, []string{presence(sidD + ".lock")}, nil)
 	if err := os.Remove(presence(sidD + ".lock")); err != nil {
 		t.Fatal(err)

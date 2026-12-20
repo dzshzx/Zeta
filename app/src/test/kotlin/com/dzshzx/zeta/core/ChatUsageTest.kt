@@ -34,8 +34,6 @@ class ChatUsageTest {
                 level = ContextLevel.Warning,
                 context = "214K / 400K · 53.6%",
                 contextKnown = true,
-                compactAt = "266K",
-                compactPercent = 66,
                 compactions = 1,
                 model = "Opus 5.5",
                 appliedEffort = "high",
@@ -43,7 +41,7 @@ class ChatUsageTest {
 
         UiLanguage.within(UiLanguage.SOURCE) {
             assertEquals(
-                listOf("Opus 5.5 · 思考 高", "自动压缩 266K（66%） · 已压缩 1 次"),
+                listOf("Opus 5.5 · 思考 高", "已压缩 1 次"),
                 contextNotes(typical),
             )
             assertEquals(
@@ -62,36 +60,22 @@ class ChatUsageTest {
             )
             assertEquals(listOf("首轮后显示"), contextNotes(UsageView()))
             assertEquals(
-                listOf("估算值", "自动压缩 160K"),
+                listOf("估算值"),
                 contextNotes(
                     UsageView(
                         context = "10K",
                         contextKnown = true,
                         contextEstimated = true,
-                        compactAt = "160K",
                     ),
                 ),
             )
             assertEquals(
-                listOf("自动压缩已关", "已压缩 2 次"),
+                listOf("已压缩 2 次"),
                 contextNotes(
                     UsageView(
                         context = "100K",
                         contextKnown = true,
-                        autoCompactOff = true,
-                        compactAt = "160K",
                         compactions = 2,
-                    ),
-                ),
-            )
-            assertEquals(
-                listOf("接近上限，请手动压缩"),
-                contextNotes(
-                    UsageView(
-                        context = "190K",
-                        contextKnown = true,
-                        autoCompactOff = true,
-                        level = ContextLevel.Critical,
                     ),
                 ),
             )
@@ -109,36 +93,18 @@ class ChatUsageTest {
 
         UiLanguage.within(UiLanguage.ENGLISH) {
             assertEquals(
-                listOf("Opus 5.5 · High effort", "Auto-compact 266K (66%) · Compacted once"),
+                listOf("Opus 5.5 · High effort", "Compacted once"),
                 contextNotes(typical),
             )
             assertEquals(listOf("Shown after first turn"), contextNotes(UsageView()))
             assertEquals(
-                listOf("Estimated", "Auto-compact 160K · Compacted 2 times"),
+                listOf("Estimated", "Compacted 2 times"),
                 contextNotes(
                     UsageView(
                         context = "10K",
                         contextKnown = true,
                         contextEstimated = true,
-                        compactAt = "160K",
                         compactions = 2,
-                    ),
-                ),
-            )
-            assertEquals(
-                listOf("Auto-compact off"),
-                contextNotes(
-                    UsageView(context = "100K", contextKnown = true, autoCompactOff = true),
-                ),
-            )
-            assertEquals(
-                listOf("Almost full, compact manually"),
-                contextNotes(
-                    UsageView(
-                        context = "190K",
-                        contextKnown = true,
-                        autoCompactOff = true,
-                        level = ContextLevel.Critical,
                     ),
                 ),
             )
@@ -189,8 +155,8 @@ class ChatUsageTest {
             defaultEffortLevels(Harnesses.CODEX).map { it.first },
         )
         assertEquals(
-            listOf("low", "medium", "high", "xhigh", "max"),
-            defaultEffortLevels(Harnesses.CLAUDE).map { it.first },
+            listOf("low", "medium", "high", "xhigh"),
+            defaultEffortLevels(Harnesses.AGY).map { it.first },
         )
         assertEquals(
             listOf("none", "medium"),

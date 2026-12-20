@@ -4,12 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/agybridge"
-	"github.com/dzshzx/Zeta/helper/agystore"
-	"github.com/dzshzx/Zeta/helper/claudecfg"
 	"github.com/dzshzx/Zeta/helper/core"
+	"github.com/dzshzx/Zeta/helper/harnesscfg"
+	"github.com/dzshzx/Zeta/helper/harnesscfg/agyparse"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -25,12 +26,12 @@ var errConfigParams = errors.New("参数不对")
 // ProbeAgyModels 通过临时 ACP 会话探测 Antigravity 模型目录；测试可替换。
 var ProbeAgyModels = agybridge.ProbeModels
 
-// NewStoreFor 构造绑定指定 ZETA_NAME（正式版 zeta、测试版 zeta-dev）的 claudecfg.Store。
-func NewStoreFor(home, zetaName string, relay func(harnessdef.Harness, string) claudecfg.RelayOps) *claudecfg.Store {
-	return claudecfg.NewWithOptions(home, claudecfg.Options{
+// NewStoreFor 构造绑定指定 ZETA_NAME（正式版 zeta、测试版 zeta-dev）的 harnesscfg.Store。
+func NewStoreFor(home, zetaName string, relay func(harnessdef.Harness, string) harnesscfg.RelayOps) *harnesscfg.Store {
+	return harnesscfg.NewWithOptions(home, harnesscfg.Options{
 		Relay:    relay,
 		ZetaName: zetaName,
-		ProbeAgyModels: func(ctx context.Context, home string) (agystore.ModelCatalog, error) {
+		ProbeAgyModels: func(ctx context.Context, home string) (agyparse.ModelCatalog, error) {
 			return ProbeAgyModels(ctx, home)
 		},
 	})
@@ -46,7 +47,7 @@ func methodTimeout(method string) time.Duration {
 // Handler 做核心的 config.* RPC。实现 core.ContextHandler，经 core.Mux.HandleAsync 挂载后
 // 由核心按连接取消并在退出排空时中止在途请求。
 type Handler struct {
-	Store *claudecfg.Store
+	Store *harnesscfg.Store
 }
 
 func (h Handler) Request(c *core.Client, r core.Request) (any, error) {
@@ -67,24 +68,36 @@ func (Handler) Gone(*core.Client) {}
 
 func (Handler) Idle() bool { return true }
 
+func isHostWideConfigMethod(method string) bool {
+	return strings.HasPrefix(method, "config.phone_mcp.") || strings.HasPrefix(method, "config.peer_mcp.")
+}
+
 // Handle 处理一个 config.* 请求。
-func Handle(ctx context.Context, s *claudecfg.Store, method string, params json.RawMessage) (any, error) {
+// 除跨引擎全局接口（config.phone_mcp.*、config.peer_mcp.*）外，其余 config.* 必须显式携带合法 harness，缺失或未知直接报错。
+func Handle(ctx context.Context, s *harnesscfg.Store, method string, params json.RawMessage) (any, error) {
 	f, ok := configMethods[method]
 	if !ok {
 		return nil, errors.New("unknown method: " + method)
 	}
-	if len(params) > 0 {
+	if !isHostWideConfigMethod(method) {
 		var hdr struct {
 			Harness string `json:"harness"`
 		}
-		if json.Unmarshal(params, &hdr) == nil && hdr.Harness != "" {
-			s = s.ForHarness(hdr.Harness)
+		if len(params) > 0 {
+			if err := json.Unmarshal(params, &hdr); err != nil {
+				return nil, errConfigParams
+			}
 		}
+		sub, err := s.ForHarness(hdr.Harness)
+		if err != nil {
+			return nil, err
+		}
+		s = sub
 	}
 	return f(ctx, s, params)
 }
 
-var configMethods = map[string]func(context.Context, *claudecfg.Store, json.RawMessage) (any, error){
+var configMethods = map[string]func(context.Context, *harnesscfg.Store, json.RawMessage) (any, error){
 	"config.models.read":                  noParams(readModelCatalog),
 	"config.defaults.read":                noParams(readDefaults),
 	"config.defaults.setModel":            withParams(setDefaultModel),
@@ -94,17 +107,14 @@ var configMethods = map[string]func(context.Context, *claudecfg.Store, json.RawM
 	"config.defaults.setEffort":           withParams(setDefaultEffort),
 	"config.defaults.setSpeed":            withParams(setDefaultSpeed),
 	"config.defaults.setCompactWindow":    withParams(setCompactWindow),
-	"config.defaults.setAutoCompact":      withParams(setAutoCompact),
 	"config.defaults.setAutoCompactLimit": withParams(setAutoCompactLimit),
 
-	"config.memory.read":         withParams(readMemory),
-	"config.memory.readFile":     withParams(readMemoryFile),
-	"config.memory.writeFile":    withParams(writeMemoryFile),
-	"config.memory.delete":       withParams(deleteMemory),
-	"config.memory.setAuto":      withParams(setAutoMemory),
-	"config.memory.setAutoDream": withParams(setAutoDream),
+	"config.memory.read":      withParams(readMemory),
+	"config.memory.readFile":  withParams(readMemoryFile),
+	"config.memory.writeFile": withParams(writeMemoryFile),
+	"config.memory.delete":    withParams(deleteMemory),
 
-	"config.skills.list": withParams(func(_ context.Context, s *claudecfg.Store, p struct {
+	"config.skills.list": withParams(func(_ context.Context, s *harnesscfg.Store, p struct {
 		Cwd string `json:"cwd"`
 	}) (any, error) {
 		return s.SkillsIn(p.Cwd), nil
@@ -113,7 +123,7 @@ var configMethods = map[string]func(context.Context, *claudecfg.Store, json.RawM
 	"config.skills.setEnabled": withParams(setSkillEnabled),
 	"config.skills.delete":     withParams(deleteSkill),
 
-	"config.agents.list": withParams(func(_ context.Context, s *claudecfg.Store, p struct {
+	"config.agents.list": withParams(func(_ context.Context, s *harnesscfg.Store, p struct {
 		Cwd string `json:"cwd"`
 	}) (any, error) {
 		return s.AgentsIn(p.Cwd), nil
@@ -121,15 +131,12 @@ var configMethods = map[string]func(context.Context, *claudecfg.Store, json.RawM
 	"config.agents.save":   withParams(saveAgent),
 	"config.agents.delete": withParams(deleteAgent),
 
-	"config.permissions.read":                        withParams(readPermissions),
-	"config.permissions.setTool":                     withParams(setToolPermission),
-	"config.permissions.add":                         withParams(addPermissionRule),
-	"config.permissions.remove":                      withParams(removePermissionRule),
-	"config.permissions.replace":                     withParams(replacePermissionRule),
-	"config.permissions.bulk":                        withParams(bulkPermission),
-	"config.permissions.setAutoMode":                 withParams(setAutoMode),
-	"config.permissions.setAdditionalDirectories":    withParams(setAdditionalDirectories),
-	"config.permissions.setDisableBypassPermissions": withParams(setDisableBypassPermissions),
+	"config.permissions.read":    withParams(readPermissions),
+	"config.permissions.setTool": withParams(setToolPermission),
+	"config.permissions.add":     withParams(addPermissionRule),
+	"config.permissions.remove":  withParams(removePermissionRule),
+	"config.permissions.replace": withParams(replacePermissionRule),
+	"config.permissions.bulk":    withParams(bulkPermission),
 
 	"config.mcp.list":        withParams(listMcp),
 	"config.mcp.status":      withParams(mcpStatus),
@@ -148,13 +155,13 @@ var configMethods = map[string]func(context.Context, *claudecfg.Store, json.RawM
 	"config.peer_mcp.install":   withParams(installPeerMcp),
 	"config.peer_mcp.uninstall": withParams(uninstallPeerMcp),
 
-	"config.agy.settings.read": noParams(func(ctx context.Context, s *claudecfg.Store) (any, error) {
+	"config.agy.settings.read": noParams(func(ctx context.Context, s *harnesscfg.Store) (any, error) {
 		return s.ReadAgySettings(ctx)
 	}),
-	"config.agy.settings.update": withParams(func(ctx context.Context, s *claudecfg.Store, p struct {
-		Patch claudecfg.AgySettingsPatch  `json:"patch"`
-		Draft *claudecfg.AgySettingsDraft `json:"draft,omitempty"`
-		Base  *claudecfg.AgySettings      `json:"base,omitempty"`
+	"config.agy.settings.update": withParams(func(ctx context.Context, s *harnesscfg.Store, p struct {
+		Patch harnesscfg.AgySettingsPatch  `json:"patch"`
+		Draft *harnesscfg.AgySettingsDraft `json:"draft,omitempty"`
+		Base  *harnesscfg.AgySettings      `json:"base,omitempty"`
 	}) (any, error) {
 		if p.Draft != nil && p.Base != nil {
 			return s.SaveAgySettingsFrom(ctx, *p.Base, *p.Draft)
@@ -164,36 +171,36 @@ var configMethods = map[string]func(context.Context, *claudecfg.Store, json.RawM
 		}
 		return s.UpdateAgySettings(ctx, p.Patch)
 	}),
-	"config.plugins.list": noParams(func(ctx context.Context, s *claudecfg.Store) (any, error) {
+	"config.plugins.list": noParams(func(ctx context.Context, s *harnesscfg.Store) (any, error) {
 		return s.ListPlugins(ctx)
 	}),
-	"config.plugins.setEnabled": withParams(func(ctx context.Context, s *claudecfg.Store, p struct {
+	"config.plugins.setEnabled": withParams(func(ctx context.Context, s *harnesscfg.Store, p struct {
 		Name    string `json:"name"`
 		Enabled bool   `json:"enabled"`
 	}) (any, error) {
 		return s.SetPluginEnabled(ctx, p.Name, p.Enabled)
 	}),
-	"config.plugins.install": withParams(func(ctx context.Context, s *claudecfg.Store, p struct {
+	"config.plugins.install": withParams(func(ctx context.Context, s *harnesscfg.Store, p struct {
 		Target string `json:"target"`
 	}) (any, error) {
 		return s.InstallPlugin(ctx, p.Target)
 	}),
-	"config.plugins.uninstall": withParams(func(ctx context.Context, s *claudecfg.Store, p struct {
+	"config.plugins.uninstall": withParams(func(ctx context.Context, s *harnesscfg.Store, p struct {
 		Name string `json:"name"`
 	}) (any, error) {
 		return s.UninstallPlugin(ctx, p.Name)
 	}),
-	"config.plugins.update": withParams(func(ctx context.Context, s *claudecfg.Store, p struct {
+	"config.plugins.update": withParams(func(ctx context.Context, s *harnesscfg.Store, p struct {
 		Name string `json:"name"`
 	}) (any, error) {
 		return s.UpdatePlugin(ctx, p.Name)
 	}),
-	"config.hooks.read": withParams(func(_ context.Context, s *claudecfg.Store, p struct {
+	"config.hooks.read": withParams(func(_ context.Context, s *harnesscfg.Store, p struct {
 		Cwd string `json:"cwd"`
 	}) (any, error) {
 		return s.ReadHooks(p.Cwd)
 	}),
-	"config.hooks.setEnabled": withParams(func(_ context.Context, s *claudecfg.Store, p struct {
+	"config.hooks.setEnabled": withParams(func(_ context.Context, s *harnesscfg.Store, p struct {
 		Cwd     string `json:"cwd"`
 		Scope   string `json:"scope"`
 		Name    string `json:"name"`
@@ -201,13 +208,13 @@ var configMethods = map[string]func(context.Context, *claudecfg.Store, json.RawM
 	}) (any, error) {
 		return s.SetHookEnabled(p.Cwd, p.Scope, p.Name, p.Enabled)
 	}),
-	"config.hooks.save": withParams(func(_ context.Context, s *claudecfg.Store, p struct {
-		Cwd   string                 `json:"cwd"`
-		Draft claudecfg.AgyHookDraft `json:"draft"`
+	"config.hooks.save": withParams(func(_ context.Context, s *harnesscfg.Store, p struct {
+		Cwd   string               `json:"cwd"`
+		Draft harnesscfg.HookDraft `json:"draft"`
 	}) (any, error) {
 		return s.SaveHook(p.Cwd, p.Draft)
 	}),
-	"config.hooks.delete": withParams(func(_ context.Context, s *claudecfg.Store, p struct {
+	"config.hooks.delete": withParams(func(_ context.Context, s *harnesscfg.Store, p struct {
 		Cwd   string `json:"cwd"`
 		Scope string `json:"scope"`
 		Name  string `json:"name"`
@@ -215,10 +222,10 @@ var configMethods = map[string]func(context.Context, *claudecfg.Store, json.RawM
 	}) (any, error) {
 		return s.DeleteHook(p.Cwd, p.Scope, p.Name, p.Rev)
 	}),
-	"config.sidecars.list": noParams(func(_ context.Context, s *claudecfg.Store) (any, error) {
+	"config.sidecars.list": noParams(func(_ context.Context, s *harnesscfg.Store) (any, error) {
 		return s.ListSidecars()
 	}),
-	"config.sidecars.setEnabled": withParams(func(_ context.Context, s *claudecfg.Store, p struct {
+	"config.sidecars.setEnabled": withParams(func(_ context.Context, s *harnesscfg.Store, p struct {
 		ID        string  `json:"id"`
 		Enabled   bool    `json:"enabled"`
 		ProjectID *string `json:"projectId,omitempty"`
@@ -227,12 +234,12 @@ var configMethods = map[string]func(context.Context, *claudecfg.Store, json.RawM
 	}),
 }
 
-func noParams(f func(context.Context, *claudecfg.Store) (any, error)) func(context.Context, *claudecfg.Store, json.RawMessage) (any, error) {
-	return func(ctx context.Context, s *claudecfg.Store, _ json.RawMessage) (any, error) { return f(ctx, s) }
+func noParams(f func(context.Context, *harnesscfg.Store) (any, error)) func(context.Context, *harnesscfg.Store, json.RawMessage) (any, error) {
+	return func(ctx context.Context, s *harnesscfg.Store, _ json.RawMessage) (any, error) { return f(ctx, s) }
 }
 
-func withParams[P any](f func(context.Context, *claudecfg.Store, P) (any, error)) func(context.Context, *claudecfg.Store, json.RawMessage) (any, error) {
-	return func(ctx context.Context, s *claudecfg.Store, raw json.RawMessage) (any, error) {
+func withParams[P any](f func(context.Context, *harnesscfg.Store, P) (any, error)) func(context.Context, *harnesscfg.Store, json.RawMessage) (any, error) {
+	return func(ctx context.Context, s *harnesscfg.Store, raw json.RawMessage) (any, error) {
 		var p P
 		if len(raw) > 0 {
 			if err := json.Unmarshal(raw, &p); err != nil {
@@ -247,26 +254,26 @@ type valueParams struct {
 	Value string `json:"value"`
 }
 
-func readModelCatalog(ctx context.Context, s *claudecfg.Store) (any, error) {
+func readModelCatalog(ctx context.Context, s *harnesscfg.Store) (any, error) {
 	return s.ModelCatalog(ctx)
 }
 
-func readDefaults(ctx context.Context, s *claudecfg.Store) (any, error) {
+func readDefaults(ctx context.Context, s *harnesscfg.Store) (any, error) {
 	return s.Defaults(ctx)
 }
 
-func setDefaultModel(ctx context.Context, s *claudecfg.Store, p valueParams) (any, error) {
+func setDefaultModel(ctx context.Context, s *harnesscfg.Store, p valueParams) (any, error) {
 	return s.SetDefaultModel(ctx, p.Value)
 }
 
-func setDefaultPermissionMode(ctx context.Context, s *claudecfg.Store, p valueParams) (any, error) {
+func setDefaultPermissionMode(ctx context.Context, s *harnesscfg.Store, p valueParams) (any, error) {
 	if p.Value == "" {
 		return nil, errConfigParams
 	}
 	return s.SetDefaultPermissionMode(ctx, p.Value)
 }
 
-func setPermissionField(ctx context.Context, s *claudecfg.Store, p struct {
+func setPermissionField(ctx context.Context, s *harnesscfg.Store, p struct {
 	Key   string `json:"key"`
 	Value string `json:"value"`
 },
@@ -274,34 +281,28 @@ func setPermissionField(ctx context.Context, s *claudecfg.Store, p struct {
 	return s.SetPermissionField(ctx, p.Key, p.Value)
 }
 
-func setDefaultSpeed(ctx context.Context, s *claudecfg.Store, p valueParams) (any, error) {
+func setDefaultSpeed(ctx context.Context, s *harnesscfg.Store, p valueParams) (any, error) {
 	return s.SetDefaultSpeed(ctx, p.Value)
 }
 
-func setDefaultToolPermission(ctx context.Context, s *claudecfg.Store, p valueParams) (any, error) {
+func setDefaultToolPermission(ctx context.Context, s *harnesscfg.Store, p valueParams) (any, error) {
 	return s.SetDefaultToolPermission(ctx, p.Value)
 }
 
-func setDefaultEffort(ctx context.Context, s *claudecfg.Store, p struct {
+func setDefaultEffort(ctx context.Context, s *harnesscfg.Store, p struct {
 	Model string `json:"model"`
 	Value string `json:"value"`
 }) (any, error) {
 	return s.SetDefaultEffort(ctx, p.Model, p.Value)
 }
 
-func setCompactWindow(ctx context.Context, s *claudecfg.Store, p struct {
+func setCompactWindow(ctx context.Context, s *harnesscfg.Store, p struct {
 	Value int64 `json:"value"`
 }) (any, error) {
 	return s.SetCompactWindow(ctx, p.Value)
 }
 
-func setAutoCompact(ctx context.Context, s *claudecfg.Store, p struct {
-	Value bool `json:"value"`
-}) (any, error) {
-	return s.SetAutoCompactEnabled(ctx, p.Value)
-}
-
-func setAutoCompactLimit(ctx context.Context, s *claudecfg.Store, p struct {
+func setAutoCompactLimit(ctx context.Context, s *harnesscfg.Store, p struct {
 	Percent *int    `json:"percent"`
 	Scope   *string `json:"scope"`
 }) (any, error) {
@@ -312,25 +313,25 @@ type pathParams struct {
 	Path string `json:"path"`
 }
 
-func readMemory(_ context.Context, s *claudecfg.Store, p struct {
+func readMemory(_ context.Context, s *harnesscfg.Store, p struct {
 	Cwd     string `json:"cwd"`
 	Project string `json:"project"`
 }) (any, error) {
 	return s.Memory(p.Cwd, p.Project), nil
 }
 
-func readMemoryFile(_ context.Context, s *claudecfg.Store, p pathParams) (any, error) {
+func readMemoryFile(_ context.Context, s *harnesscfg.Store, p pathParams) (any, error) {
 	return s.ReadDocument(p.Path)
 }
 
-func writeMemoryFile(_ context.Context, s *claudecfg.Store, p struct {
+func writeMemoryFile(_ context.Context, s *harnesscfg.Store, p struct {
 	Path    string `json:"path"`
 	Content string `json:"content"`
 	SHA     string `json:"sha"`
 	Force   bool   `json:"force"`
 }) (any, error) {
 	sha, err := s.WriteDocument(p.Path, p.Content, p.SHA, p.Force)
-	if err == claudecfg.ErrConflict {
+	if err == harnesscfg.ErrConflict {
 		return fsutil.Obj{"conflict": true}, nil
 	}
 	if err != nil {
@@ -339,23 +340,11 @@ func writeMemoryFile(_ context.Context, s *claudecfg.Store, p struct {
 	return fsutil.Obj{"sha": sha}, nil
 }
 
-func deleteMemory(_ context.Context, s *claudecfg.Store, p pathParams) (any, error) {
+func deleteMemory(_ context.Context, s *harnesscfg.Store, p pathParams) (any, error) {
 	return nil, s.DeleteMemory(p.Path)
 }
 
-func setAutoMemory(_ context.Context, s *claudecfg.Store, p struct {
-	On bool `json:"on"`
-}) (any, error) {
-	return nil, s.SetAutoMemory(p.On)
-}
-
-func setAutoDream(_ context.Context, s *claudecfg.Store, p struct {
-	On bool `json:"on"`
-}) (any, error) {
-	return nil, s.SetAutoDream(p.On)
-}
-
-func importSkill(_ context.Context, s *claudecfg.Store, p struct {
+func importSkill(_ context.Context, s *harnesscfg.Store, p struct {
 	FileName string `json:"fileName"`
 	Zip      []byte `json:"zip"`
 	Replace  bool   `json:"replace"`
@@ -363,23 +352,23 @@ func importSkill(_ context.Context, s *claudecfg.Store, p struct {
 	return s.ImportSkill(p.FileName, p.Zip, p.Replace)
 }
 
-func setSkillEnabled(_ context.Context, s *claudecfg.Store, p struct {
+func setSkillEnabled(_ context.Context, s *harnesscfg.Store, p struct {
 	Name    string `json:"name"`
 	Title   string `json:"title"`
 	Enabled bool   `json:"enabled"`
 }) (any, error) {
-	return nil, s.SetSkillEnabled(claudecfg.Skill{Name: p.Name, Title: p.Title}, p.Enabled)
+	return nil, s.SetSkillEnabled(harnesscfg.Skill{Name: p.Name, Title: p.Title}, p.Enabled)
 }
 
-func deleteSkill(_ context.Context, s *claudecfg.Store, p struct {
+func deleteSkill(_ context.Context, s *harnesscfg.Store, p struct {
 	Name string `json:"name"`
 }) (any, error) {
 	return nil, s.DeleteSkill(p.Name)
 }
 
-func saveAgent(_ context.Context, s *claudecfg.Store, p struct {
-	Original *claudecfg.Subagent     `json:"original"`
-	Draft    claudecfg.SubagentDraft `json:"draft"`
+func saveAgent(_ context.Context, s *harnesscfg.Store, p struct {
+	Original *harnesscfg.Subagent     `json:"original"`
+	Draft    harnesscfg.SubagentDraft `json:"draft"`
 }) (any, error) {
 	file, err := s.SaveAgent(p.Original, p.Draft)
 	if err != nil {
@@ -388,7 +377,7 @@ func saveAgent(_ context.Context, s *claudecfg.Store, p struct {
 	return fsutil.Obj{"file": file}, nil
 }
 
-func deleteAgent(_ context.Context, s *claudecfg.Store, p struct {
+func deleteAgent(_ context.Context, s *harnesscfg.Store, p struct {
 	File string `json:"file"`
 }) (any, error) {
 	return nil, s.DeleteAgent(p.File)
@@ -401,8 +390,8 @@ type viewParams struct {
 	ExpectedVersion string   `json:"expectedVersion"`
 }
 
-func (v viewParams) query() claudecfg.PermissionsQuery {
-	return claudecfg.PermissionsQuery{
+func (v viewParams) query() harnesscfg.PermissionsQuery {
+	return harnesscfg.PermissionsQuery{
 		Cwd:             v.Cwd,
 		Server:          v.Server,
 		Tools:           v.Tools,
@@ -410,69 +399,48 @@ func (v viewParams) query() claudecfg.PermissionsQuery {
 	}
 }
 
-func readPermissions(_ context.Context, s *claudecfg.Store, p viewParams) (any, error) {
+func readPermissions(_ context.Context, s *harnesscfg.Store, p viewParams) (any, error) {
 	return s.ReadPermissionsView(p.query())
 }
 
-func setToolPermission(_ context.Context, s *claudecfg.Store, p struct {
+func setToolPermission(_ context.Context, s *harnesscfg.Store, p struct {
 	viewParams
-	Tool     string             `json:"tool"`
-	Behavior claudecfg.Behavior `json:"behavior"`
+	Tool     string              `json:"tool"`
+	Behavior harnesscfg.Behavior `json:"behavior"`
 }) (any, error) {
 	return s.SetToolPermissionView(p.query(), p.Tool, p.Behavior)
 }
 
 type ruleParams struct {
 	viewParams
-	claudecfg.Rule
+	harnesscfg.Rule
 }
 
-func addPermissionRule(_ context.Context, s *claudecfg.Store, p ruleParams) (any, error) {
+func addPermissionRule(_ context.Context, s *harnesscfg.Store, p ruleParams) (any, error) {
 	return s.AddPermissionRuleView(p.query(), p.Rule)
 }
 
-func removePermissionRule(_ context.Context, s *claudecfg.Store, p ruleParams) (any, error) {
+func removePermissionRule(_ context.Context, s *harnesscfg.Store, p ruleParams) (any, error) {
 	return s.RemovePermissionRuleView(p.query(), p.Rule)
 }
 
-func replacePermissionRule(_ context.Context, s *claudecfg.Store, p struct {
+func replacePermissionRule(_ context.Context, s *harnesscfg.Store, p struct {
 	viewParams
-	Old claudecfg.Rule `json:"old"`
-	New claudecfg.Rule `json:"new"`
+	Old harnesscfg.Rule `json:"old"`
+	New harnesscfg.Rule `json:"new"`
 }) (any, error) {
 	return s.ReplacePermissionRuleView(p.query(), p.Old, p.New)
 }
 
-func bulkPermission(_ context.Context, s *claudecfg.Store, p struct {
+func bulkPermission(_ context.Context, s *harnesscfg.Store, p struct {
 	viewParams
-	Group  claudecfg.PermissionGroup `json:"group"`
-	Enable bool                      `json:"enable"`
+	Group  harnesscfg.PermissionGroup `json:"group"`
+	Enable bool                       `json:"enable"`
 }) (any, error) {
 	if len(p.Group.Tools) == 0 && p.Group.Server == "" {
 		return nil, errConfigParams
 	}
 	return s.SetGroupPermissionView(p.query(), p.Group, p.Enable)
-}
-
-func setAutoMode(_ context.Context, s *claudecfg.Store, p struct {
-	viewParams
-	AutoMode *claudecfg.AutoModeConfig `json:"autoMode"`
-}) (any, error) {
-	return s.SetAutoModeView(p.query(), p.AutoMode)
-}
-
-func setAdditionalDirectories(_ context.Context, s *claudecfg.Store, p struct {
-	viewParams
-	Directories []string `json:"directories"`
-}) (any, error) {
-	return s.SetAdditionalDirectoriesView(p.query(), p.Directories)
-}
-
-func setDisableBypassPermissions(_ context.Context, s *claudecfg.Store, p struct {
-	viewParams
-	Value string `json:"value"`
-}) (any, error) {
-	return s.SetDisableBypassPermissionsModeView(p.query(), p.Value)
 }
 
 type serverParams struct {
@@ -481,23 +449,23 @@ type serverParams struct {
 	Name  string `json:"name"`
 }
 
-func listMcp(_ context.Context, s *claudecfg.Store, p struct {
+func listMcp(_ context.Context, s *harnesscfg.Store, p struct {
 	Cwd string `json:"cwd"`
 }) (any, error) {
 	return s.McpServers(p.Cwd)
 }
 
-func mcpStatus(ctx context.Context, s *claudecfg.Store, p struct {
+func mcpStatus(ctx context.Context, s *harnesscfg.Store, p struct {
 	Cwd string `json:"cwd"`
 }) (any, error) {
 	return s.McpStatus(ctx, p.Cwd)
 }
 
-func mcpTools(ctx context.Context, s *claudecfg.Store, p serverParams) (any, error) {
+func mcpTools(ctx context.Context, s *harnesscfg.Store, p serverParams) (any, error) {
 	return s.McpTools(ctx, p.Scope, p.Name, p.Cwd)
 }
 
-func mcpToolBudget(ctx context.Context, s *claudecfg.Store, p struct {
+func mcpToolBudget(ctx context.Context, s *harnesscfg.Store, p struct {
 	Cwd            string `json:"cwd"`
 	Refresh        bool   `json:"refresh"`
 	IncludeProject bool   `json:"includeProject"`
@@ -505,7 +473,7 @@ func mcpToolBudget(ctx context.Context, s *claudecfg.Store, p struct {
 	return s.McpToolBudget(ctx, p.Cwd, p.Refresh, p.IncludeProject)
 }
 
-func addHTTPMcp(ctx context.Context, s *claudecfg.Store, p struct {
+func addHTTPMcp(ctx context.Context, s *harnesscfg.Store, p struct {
 	Name  string `json:"name"`
 	Type  string `json:"type"`
 	URL   string `json:"url"`
@@ -517,7 +485,7 @@ func addHTTPMcp(ctx context.Context, s *claudecfg.Store, p struct {
 	return nil, s.AddHTTPServer(ctx, p.Name, p.Type, p.URL, p.Token)
 }
 
-func addStdioMcp(ctx context.Context, s *claudecfg.Store, p struct {
+func addStdioMcp(ctx context.Context, s *harnesscfg.Store, p struct {
 	Name     string            `json:"name"`
 	Command  string            `json:"command"`
 	Args     []string          `json:"args"`
@@ -527,12 +495,12 @@ func addStdioMcp(ctx context.Context, s *claudecfg.Store, p struct {
 }) (any, error) {
 	args := p.Args
 	if len(args) == 0 && p.ArgsText != "" {
-		args = claudecfg.SplitMcpArgs(p.ArgsText)
+		args = harnesscfg.SplitMcpArgs(p.ArgsText)
 	}
 	env := p.Env
 	if len(env) == 0 && p.EnvText != "" {
 		var err error
-		env, err = claudecfg.ParseMcpEnvText(p.EnvText)
+		env, err = harnesscfg.ParseMcpEnvText(p.EnvText)
 		if err != nil {
 			return nil, err
 		}
@@ -540,11 +508,11 @@ func addStdioMcp(ctx context.Context, s *claudecfg.Store, p struct {
 	return nil, s.AddStdioServer(ctx, p.Name, p.Command, args, env)
 }
 
-func removeMcp(ctx context.Context, s *claudecfg.Store, p serverParams) (any, error) {
+func removeMcp(ctx context.Context, s *harnesscfg.Store, p serverParams) (any, error) {
 	return nil, s.RemoveMcp(ctx, p.Scope, p.Name, p.Cwd)
 }
 
-func setMcpToken(ctx context.Context, s *claudecfg.Store, p struct {
+func setMcpToken(ctx context.Context, s *harnesscfg.Store, p struct {
 	serverParams
 	Token string `json:"token"`
 }) (any, error) {
@@ -555,26 +523,26 @@ type phoneMcpHarnessesParams struct {
 	Harnesses []string `json:"harnesses"`
 }
 
-func phoneMcpStatus(ctx context.Context, s *claudecfg.Store) (any, error) {
+func phoneMcpStatus(ctx context.Context, s *harnesscfg.Store) (any, error) {
 	return s.PhoneMcpStatus(ctx)
 }
 
-func installPhoneMcp(ctx context.Context, s *claudecfg.Store, p phoneMcpHarnessesParams) (any, error) {
+func installPhoneMcp(ctx context.Context, s *harnesscfg.Store, p phoneMcpHarnessesParams) (any, error) {
 	return s.InstallPhoneMcp(ctx, p.Harnesses)
 }
 
-func uninstallPhoneMcp(ctx context.Context, s *claudecfg.Store, p phoneMcpHarnessesParams) (any, error) {
+func uninstallPhoneMcp(ctx context.Context, s *harnesscfg.Store, p phoneMcpHarnessesParams) (any, error) {
 	return s.UninstallPhoneMcp(ctx, p.Harnesses)
 }
 
-func peerMcpStatus(ctx context.Context, s *claudecfg.Store) (any, error) {
+func peerMcpStatus(ctx context.Context, s *harnesscfg.Store) (any, error) {
 	return s.PeerMcpStatus(ctx)
 }
 
-func installPeerMcp(ctx context.Context, s *claudecfg.Store, p phoneMcpHarnessesParams) (any, error) {
+func installPeerMcp(ctx context.Context, s *harnesscfg.Store, p phoneMcpHarnessesParams) (any, error) {
 	return s.InstallPeerMcp(ctx, p.Harnesses)
 }
 
-func uninstallPeerMcp(ctx context.Context, s *claudecfg.Store, p phoneMcpHarnessesParams) (any, error) {
+func uninstallPeerMcp(ctx context.Context, s *harnesscfg.Store, p phoneMcpHarnessesParams) (any, error) {
 	return s.UninstallPeerMcp(ctx, p.Harnesses)
 }

@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
 	"github.com/dzshzx/Zeta/helper/transcript"
@@ -40,26 +41,29 @@ func TestPageStartSplitsFewestCalls(t *testing.T) {
 	}
 }
 
-func TestEarlierPageIncludesLaterMCPResult(t *testing.T) {
+func TestEarlierPagePagingWithAgyHistory(t *testing.T) {
 	e := harness.NewEnvAt(t.TempDir(), "zeta")
-	path := e.Root + "/-w/77777777-0000-0000-0001-000000000001.jsonl"
+	const id = "77777777-0000-0000-0001-000000000001"
+	path := agystore.TranscriptPath(e.Agy, id)
 	writeLinesForTest(t, path,
-		`{"type":"assistant","uuid":"a","message":{"role":"assistant","id":"msg","content":[{"type":"tool_use","id":"tool","name":"mcp__probe__large","input":{}}]}}`,
-		`{"type":"user","uuid":"b","parentUuid":"a","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tool","content":"MCP tool \"probe/large\" was moved to the background as task k1"}]}}`,
-		`{"type":"user","uuid":"c","parentUuid":"b","turnOrigin":"task_notification","message":{"role":"user","content":"<task-notification><task-id>k1</task-id><status>completed</status><summary>MCP task k1</summary><result>完成</result></task-notification>"}}`)
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-01T08:00:00Z","content":"第一问"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-01T08:00:01Z","content":"第一答"}`,
+		`{"step_index":2,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-01T08:00:02Z","content":"第二问"}`)
 	res, err := ReadHistory(e, conv.HistoryRequest{File: path, Paging: true, End: 2, Rest: true})
-	if err != nil || len(res.Events) != 2 || len(res.LaterMCPNotices) != 1 {
-		t.Fatalf("读取前页得到 %d 条事件和 %d 条通知，错误 %v", len(res.Events), len(res.LaterMCPNotices), err)
+	if err != nil || len(res.Events) != 2 {
+		t.Fatalf("读取前页得到 %d 条事件，错误 %v", len(res.Events), err)
 	}
 }
 
 func TestHistoryRestoresFirstPromptWithoutList(t *testing.T) {
 	e := harness.NewEnvAt(t.TempDir(), "zeta")
-	path := e.Root + "/-w/77777777-0000-0000-0001-000000000001.jsonl"
-	writeLinesForTest(t, path, `{"type":"user","uuid":"a","message":{"role":"user","content":"<command-name>/skill</command-name><command-args>整理数据</command-args>"}}`,
-		`{"type":"user","uuid":"b","parentUuid":"a","message":{"role":"user","content":"是的"}}`)
+	const id = "77777777-0000-0000-0001-000000000001"
+	path := agystore.TranscriptPath(e.Agy, id)
+	writeLinesForTest(t, path,
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-01T08:00:00Z","content":"<USER_REQUEST>\n整理数据\n</USER_REQUEST>"}`,
+		`{"step_index":1,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-01T08:00:01Z","content":"是的"}`)
 	res, err := ReadHistory(e, conv.HistoryRequest{File: path, NeedTitle: true})
-	if err != nil || res.Title != "" || res.Preview != "/skill 整理数据" {
+	if err != nil || res.Title != "" || res.Preview != "整理数据" {
 		t.Fatalf("标题 %q，预览 %q，错误 %v", res.Title, res.Preview, err)
 	}
 }
@@ -67,8 +71,9 @@ func TestHistoryRestoresFirstPromptWithoutList(t *testing.T) {
 func TestHistoryChecksEncodedConversationLinks(t *testing.T) {
 	e := harness.NewEnvAt(t.TempDir(), "zeta")
 	const id = "77777777-0000-0000-0001-000000000001"
-	file := e.Root + "/-w/" + id + ".jsonl"
-	writeLinesForTest(t, file, `{"type":"assistant","uuid":"a","message":{"id":"m1","content":[{"type":"text","text":"[会话](conversation&#58;//`+id+`)"}]}}`)
+	file := agystore.TranscriptPath(e.Agy, id)
+	writeLinesForTest(t, file,
+		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-01T08:00:00Z","content":"[会话](conversation&#58;//`+id+`)"}`)
 	res, err := ReadHistory(e, conv.HistoryRequest{File: file, Cwd: "/w"})
 	if err != nil || !res.SessionExists[id] {
 		t.Fatalf("未找到引用的会话：%v，%v", res.SessionExists, err)

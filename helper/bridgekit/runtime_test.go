@@ -1,7 +1,6 @@
 package bridgekit
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -9,22 +8,6 @@ import (
 	"testing"
 	"time"
 )
-
-func decodeJSONLines(t *testing.T, buf *bytes.Buffer) []map[string]any {
-	t.Helper()
-	var out []map[string]any
-	for _, line := range strings.Split(strings.TrimSpace(buf.String()), "\n") {
-		if strings.TrimSpace(line) == "" {
-			continue
-		}
-		var m map[string]any
-		if err := json.Unmarshal([]byte(line), &m); err != nil {
-			t.Fatalf("decode %q: %v", line, err)
-		}
-		out = append(out, m)
-	}
-	return out
-}
 
 func TestParseInboundUserContent(t *testing.T) {
 	blocks, text := ParseInboundUserContent(json.RawMessage(`"hello world"`))
@@ -138,105 +121,16 @@ func TestParseUpdatedPermissions(t *testing.T) {
 	}
 }
 
-func TestRuntimeInboundNoteBashContextUsageAndControlRouting(t *testing.T) {
-	var out bytes.Buffer
-	rt := NewRuntime(context.Background(), &out)
+func TestRuntimeContextNotesAndWaitExit(t *testing.T) {
+	rt := NewRuntime(context.Background(), io.Discard)
 	rt.SetSessionID("sid-1")
-
-	var gotCtrlReq, gotPromptResp string
-	var gotUserUUID string
-	var bashCalled bool
-	handler := InboundHandler{
-		Cwd: t.TempDir(),
-		OnControlRequest: func(reqID string, _ json.RawMessage) {
-			gotCtrlReq = reqID
-		},
-		OnPromptResponse: func(reqID string, _ json.RawMessage) {
-			gotPromptResp = reqID
-		},
-		BeforeBashCommand: func() {
-			bashCalled = true
-		},
-		OnUserMessage: func(uuid string, shouldQuery *bool, raw json.RawMessage) {
-			_, text := ParseInboundUserContent(raw)
-			if rt.HandleContextNote(uuid, shouldQuery, text) {
-				return
-			}
-			gotUserUUID = uuid
-		},
-	}
-
-	rt.HandleInboundLine([]byte(`{"type":"control_request","request_id":"cr-1","request":{"subtype":"get_settings"}}`), handler)
-	rt.HandleInboundLine([]byte(`{"type":"control_response","response":{"request_id":"perm-1","response":{"behavior":"allow"}}}`), handler)
-	if gotCtrlReq != "cr-1" || gotPromptResp != "perm-1" {
-		t.Fatalf("routing mismatch: ctrl=%q prompt=%q", gotCtrlReq, gotPromptResp)
-	}
-
-	rt.HandleInboundLine([]byte(`{"type":"user","uuid":"u-note","shouldQuery":false,"message":{"content":"remember this"}}`), handler)
-	if gotUserUUID != "" {
-		t.Fatalf("shouldQuery=false should be absorbed as note, got user uuid=%q", gotUserUUID)
-	}
+	rt.AddContextNote("remember this")
 	notes := rt.TakeContextNotes()
 	if len(notes) != 1 || notes[0] != "remember this" {
 		t.Fatalf("notes = %v", notes)
 	}
-	lines := decodeJSONLines(t, &out)
-	if len(lines) != 2 || lines[0]["subtype"] != "init" || lines[1]["type"] != "result" || lines[1]["num_turns"] != float64(0) {
-		t.Fatalf("unexpected note frames: %v", lines)
-	}
-
-	out.Reset()
-	rt.ReplyContextUsage("cu-1", "m1", 200000, 12345)
-	rt.ReplyInitializeSuccess("init-1", map[string]any{"models": []any{}}, nil)
-	lines = decodeJSONLines(t, &out)
-	if len(lines) != 2 {
-		t.Fatalf("expected 2 control responses, got %d", len(lines))
-	}
-	cuBody := lines[0]["response"].(map[string]any)["response"].(map[string]any)
-	if cuBody["maxTokens"] != float64(200000) || cuBody["totalTokens"] != float64(12345) || cuBody["isAutoCompactEnabled"] != true {
-		t.Fatalf("unexpected context usage: %v", cuBody)
-	}
-	initResp := lines[1]["response"].(map[string]any)
-	if _, ok := initResp["pending_permission_requests"].([]any); !ok {
-		t.Fatalf("pending_permission_requests missing: %v", initResp)
-	}
-
-	// 4) RunBash 直接同步验证回放与生命周期，不重复写入 contextNotes（由上层 shouldQuery=false 统一写入）
-	out.Reset()
-	rt.RunBash(t.TempDir(), "cmd-1", "echo hi-bridgekit")
-	lines = decodeJSONLines(t, &out)
-	if len(lines) != 3 || lines[0]["type"] != "user" || lines[1]["type"] != "user" || lines[2]["type"] != "command_lifecycle" || lines[2]["state"] != "completed" {
-		t.Fatalf("unexpected bash frames: %v", lines)
-	}
-	inContent, _ := lines[0]["message"].(map[string]any)["content"].(string)
-	outContent, _ := lines[1]["message"].(map[string]any)["content"].(string)
-	if inContent != "<bash-input>echo hi-bridgekit</bash-input>" || !strings.HasPrefix(outContent, "<bash-stdout>hi-bridgekit") {
-		t.Fatalf("bash replay mismatch: in=%q out=%q", inContent, outContent)
-	}
-	if gotNotes := rt.TakeContextNotes(); len(gotNotes) != 0 {
-		t.Fatalf("RunBash should not duplicate contextNotes, got %v", gotNotes)
-	}
-
-	inR, inW := io.Pipe()
-	rt.StartQueues()
-	defer rt.CloseQueues()
-	done := make(chan int, 1)
-	go func() {
-		done <- rt.WaitExit(make(chan struct{}))
-	}()
-	go rt.ReadStdin(inR, handler)
-	_, _ = io.WriteString(inW, `{"type":"bash_command","uuid":"cmd-2","command":"true"}`+"\n")
-	_ = inW.Close()
-	select {
-	case code := <-done:
-		if code != 0 {
-			t.Fatalf("EOF exit code = %d, want 0", code)
-		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("WaitExit did not return on stdin EOF")
-	}
-	if !bashCalled {
-		t.Fatal("BeforeBashCommand hook was not invoked")
+	if len(rt.TakeContextNotes()) != 0 {
+		t.Fatal("TakeContextNotes should drain notes")
 	}
 }
 

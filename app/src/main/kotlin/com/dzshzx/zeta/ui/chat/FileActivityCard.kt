@@ -211,16 +211,14 @@ internal fun fileActivityCopyText(step: ToolStep, data: ToolDetailData?): String
             data.fileActivityView == null &&
             data.head.isNotEmpty() &&
             step.look.resultInDetail &&
-            step.status != ToolStatus.Running ->
+            !step.running ->
             if (data.text.startsWith(data.head)) {
                 stripDetailHead(data.text, data.head)
             } else {
                 step.resultSaid().orEmpty()
             }
-        !data.degraded &&
-            data.head.isEmpty() &&
-            step.look.resultInDetail &&
-            step.status != ToolStatus.Running -> data.text.ifEmpty { step.resultSaid().orEmpty() }
+        !data.degraded && data.head.isEmpty() && step.look.resultInDetail && !step.running ->
+            data.text.ifEmpty { step.resultSaid().orEmpty() }
         else -> step.resultSaid().orEmpty()
     }.trimEnd('\r', '\n')
 
@@ -490,7 +488,7 @@ internal fun FileActivityCard(
     val fetchInlineFull =
         inlineExpanded &&
             filePreview == null &&
-            step.status != ToolStatus.Running &&
+            !step.running &&
             (detail?.fileActivityView?.omitted ?: step.fileActivityPreview?.omitted ?: 0) > 0 &&
             step.canFetchDetail() &&
             bridge != null
@@ -555,7 +553,7 @@ internal fun FileActivityCard(
             fallbackText.isEmpty() &&
             bridge != null &&
             step.look.resultInDetail &&
-            step.status != ToolStatus.Running
+            !step.running
     val isTruncated = activity.truncated || effectiveDetail?.truncated == true
     val canOpenFile =
         activity.kind == FileActivityKind.Read && step.filePath.isNotBlank() && filePreview != null

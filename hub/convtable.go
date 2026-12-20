@@ -123,11 +123,14 @@ func (e *convEntry) activeOrPendingConv() *chat.Conversation {
 
 func (e *convEntry) harness() string {
 	if e.conv != nil {
-		if h := e.conv.State().Harness; h != "" {
-			return sessionproto.NormalizeHarness(h)
+		if h, err := sessionproto.ParseHarness(e.conv.State().Harness); err == nil {
+			return h
 		}
 	}
-	return sessionproto.NormalizeHarness(e.session.Harness)
+	if h, err := sessionproto.ParseHarness(e.session.Harness); err == nil {
+		return h
+	}
+	return e.session.Harness
 }
 
 func (e *convEntry) matchesIdentity(backend, sessionID, key string) bool {
@@ -164,8 +167,7 @@ func (e *convEntry) syncBackgroundState(next chat.State) {
 		e.session.Cwd = next.Cwd
 		changed = true
 	}
-	if next.Harness != "" {
-		nh := sessionproto.NormalizeHarness(next.Harness)
+	if nh, err := sessionproto.ParseHarness(next.Harness); err == nil {
 		if e.session.Harness != nh {
 			e.session.Harness = nh
 			changed = true

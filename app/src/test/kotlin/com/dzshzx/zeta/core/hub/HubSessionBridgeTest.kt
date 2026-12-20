@@ -91,13 +91,15 @@ class HubSessionBridgeTest {
         createdIso: String,
         repliedIso: String,
     ) {
-        val dir = File(home, ".claude/projects/$projectSlug").apply { mkdirs() }
+        val dir = File(home, ".codex/sessions/2026/12/05").apply { mkdirs() }
+        val safeTs = createdIso.replace(":", "-").substringBefore(".")
         val lines =
             listOf(
-                """{"type":"user","sessionId":"$id","cwd":"$cwd","timestamp":"$createdIso","message":{"role":"user","content":"$userText"}}""",
-                """{"type":"assistant","sessionId":"$id","cwd":"$cwd","timestamp":"$repliedIso","message":{"role":"assistant","stop_reason":"end_turn","content":[{"type":"text","text":"$assistantText"}]}}""",
+                """{"ordinal":1,"timestamp":"$createdIso","type":"session_meta","payload":{"id":"$id","session_id":"$id","cwd":"$cwd","timestamp":"$createdIso","cli_version":"0.174.0"}}""",
+                """{"ordinal":2,"timestamp":"$createdIso","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"$userText"}]}}""",
+                """{"ordinal":3,"timestamp":"$repliedIso","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"$assistantText"}]}}""",
             )
-        File(dir, "$id.jsonl").writeText(lines.joinToString("\n") + "\n")
+        File(dir, "rollout-$safeTs-$id.jsonl").writeText(lines.joinToString("\n") + "\n")
     }
 
     private fun startRealHubClient(dir: File): ZetaHubClient =
@@ -274,8 +276,8 @@ class HubSessionBridgeTest {
         NotifyRuleStore.reload(app)
         val remoteHome = File(tempDir, "dev-home").apply { mkdirs() }
         File(remoteHome, ".local/bin").mkdirs()
-        File(remoteHome, ".local/bin/claude").apply {
-            writeText("#!/bin/sh\necho '2.1.0 (Claude Code)'\n")
+        File(remoteHome, ".local/bin/agy").apply {
+            writeText("#!/bin/sh\necho '1.5.28'\n")
             setExecutable(true)
         }
         val srv = TestSshServer(key, remoteHome).also(servers::add)

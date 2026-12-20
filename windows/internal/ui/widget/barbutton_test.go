@@ -80,31 +80,31 @@ func TestBarIconsMatchAndroid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	files := map[string]string{
-		"plus": "Plus", "server": "Server",
-		"shield-m": "ShieldM", "shield-a": "ShieldA", "shield-p": "ShieldP", "shield-e": "ShieldE", "shield-alert": "ShieldAlert",
-		"harness-claude": "HarnessClaude", "harness-agy": "HarnessAgy", "harness-codex": "HarnessCodex",
-		"model-claude-fable": "ModelClaudeFable", "model-claude-opus": "ModelClaudeOpus", "model-claude-sonnet": "ModelClaudeSonnet",
-		"model-claude-haiku": "ModelClaudeHaiku", "model-claude-mythos": "ModelClaudeMythos",
-		"model-codex-astra": "ModelCodexAstra", "model-codex-sol": "ModelCodexSol", "model-codex-terra": "ModelCodexTerra",
-		"model-codex-luna": "ModelCodexLuna", "model-orchestrator-halo": "ModelOrchestratorHalo",
-		"model-default": "ModelDefault", "model-generic": "ModelGeneric",
-		"ultracode-on": "UltracodeOn", "ultracode-off": "UltracodeOff", "bolt-double": "BoltDouble",
+	files := map[string][]string{
+		"plus": {"Plus"}, "server": {"Server"},
+		"shield-m": {"ShieldM"}, "shield-a": {"ShieldA"}, "shield-p": {"ShieldP"}, "shield-e": {"ShieldE"}, "shield-alert": {"ShieldAlert"},
+		"harness-agy": {"HarnessAgy"}, "harness-codex": {"HarnessCodex"},
+		"model-claude-fable": {"ModelClaudeFable"}, "model-claude-opus": {"ModelClaudeOpus"}, "model-claude-sonnet": {"ModelClaudeSonnet"},
+		"model-claude-haiku": {"ModelClaudeHaiku"}, "model-claude-mythos": {"ModelClaudeMythos"},
+		"model-codex-astra": {"ModelCodexAstra"}, "model-codex-sol": {"ModelCodexSol"}, "model-codex-terra": {"ModelCodexTerra"},
+		"model-codex-luna": {"ModelCodexLuna"}, "model-orchestrator-halo": {"ModelOrchestratorHalo"},
+		"model-default": {"ModelDefault"}, "model-generic": {"ModelGeneric"},
+		"bolt-on": {"SpeedOn", "SpeedFastOn", "BoltOn", "UltracodeOn"}, "bolt-off": {"SpeedOff", "SpeedFastOff", "BoltOff", "UltracodeOff"}, "bolt-double": {"BoltDouble"},
 	}
-	for file, name := range files {
+	for file, names := range files {
 		svg, err := os.ReadFile("icons/" + file + ".svg")
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := ktStrokes(t, string(kt), name)
+		want := ktStrokesAny(t, string(kt), names...)
 		got := svgStrokes(string(svg))
 		if !slices.Equal(got, want) {
-			t.Errorf("%s.svg 和 ZetaIcons.%s 不一样：\n svg %q\n  kt %q", file, name, got, want)
+			t.Errorf("%s.svg 和 ZetaIcons.%v 不一样：\n svg %q\n  kt %q", file, names, got, want)
 		}
 	}
 }
 
-func TestUltracodeBoltIsSteerBolt(t *testing.T) {
+func TestSpeedFastBoltIsSteerBolt(t *testing.T) {
 	d := func(file string) string {
 		svg, err := os.ReadFile("icons/" + file + ".svg")
 		if err != nil {
@@ -116,8 +116,8 @@ func TestUltracodeBoltIsSteerBolt(t *testing.T) {
 		}
 		return string(m[1])
 	}
-	if on, bolt := d("ultracode-on"), d("bolt"); on != bolt {
-		t.Errorf("ultracode-on.svg 的闪电 %q 和 bolt.svg 的 %q 不是同一道", on, bolt)
+	if on, bolt := d("bolt-on"), d("bolt"); on != bolt {
+		t.Errorf("bolt-on.svg 的闪电 %q 和 bolt.svg 的 %q 不是同一道", on, bolt)
 	}
 }
 
@@ -200,6 +200,17 @@ func ktArgs(s string, open int) string {
 	return s[open+1:]
 }
 
+func ktStrokesAny(t *testing.T, kt string, names ...string) []string {
+	t.Helper()
+	for _, name := range names {
+		if strings.Contains(kt, "val "+name+": ImageVector") {
+			return ktStrokes(t, kt, name)
+		}
+	}
+	t.Fatalf("ZetaIcons.kt 里没有 %v", names)
+	return nil
+}
+
 func ktStrokes(t *testing.T, kt, name string) []string {
 	t.Helper()
 	block := ktBlock(t, kt, "val "+name+": ImageVector")
@@ -276,27 +287,27 @@ func TestGaugeMatchesAndroid(t *testing.T) {
 	}
 }
 
-// Ultracode 开着时表盘压在闪电上：先画闪电（在刻度底下），路径和手机版 ZetaIcons 的 ULTRACODE_UNDER_GAUGE 一字不差；按开没开分开缓存。
-func TestGaugeUltracodeBoltMatchesAndroid(t *testing.T) {
+// 加速档（Fast）开着时表盘压在闪电上：先画闪电（在刻度底下），路径和手机版 ZetaIcons 一致；按闪电档位分开缓存。
+func TestGaugeSpeedFastBoltMatchesAndroid(t *testing.T) {
 	kt, err := os.ReadFile(zetaIconsKt)
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := regexp.MustCompile(`ULTRACODE_UNDER_GAUGE = "([^"]*)"`).FindSubmatch(kt)
+	m := regexp.MustCompile(`(?:SPEED_FAST|SPEED|BOLT|ULTRACODE)_UNDER_GAUGE\s*=\s*"([^"]*)"`).FindSubmatch(kt)
 	if m == nil {
-		t.Fatal("ZetaIcons.kt 里没有 ULTRACODE_UNDER_GAUGE")
+		t.Fatal("ZetaIcons.kt 里没有单闪电表盘路径常量")
 	}
 	want := `<path d="` + string(m[1]) + `" stroke-width="1.5"/>`
 	on := gaugeSVG(2, 4, 1)
 	if i := strings.Index(on, want); i < 0 || i > strings.Index(on, `stroke-opacity`) {
-		t.Errorf("开着时应先画和手机版一样的闪电 %q：%s", want, on)
+		t.Errorf("加速档开着时应先画和手机版一样的闪电 %q：%s", want, on)
 	}
 	if strings.Contains(gaugeSVG(2, 4, 0), want) {
-		t.Error("关着时不该画闪电")
+		t.Error("标准档时不该画闪电")
 	}
 	bolt := Gauge(2, 4, 1)
 	if bolt == Gauge(2, 4, 0) || bolt != Gauge(2, 4, 1) {
-		t.Error("表盘应按 Ultracode 开没开分开缓存")
+		t.Error("表盘应按闪电档位分开缓存")
 	}
 }
 

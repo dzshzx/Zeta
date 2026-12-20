@@ -131,7 +131,7 @@ func TestStateDeltaUnifiedConversationsIdempotencyAndFallbacks(t *testing.T) {
 	}
 
 	waitHarnessesFetched(t, c, changed, id)
-	waitModelCatalogReady(t, c, changed, id, "")
+	waitModelCatalogReady(t, c, changed, id, "agy")
 	dc.pull(t, c)
 
 	l := d.Chat(id)
@@ -205,7 +205,7 @@ func TestStateDeltaOmitsUnchangedLargeFieldsAndMeasuresBytes(t *testing.T) {
 	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && !ch.Opening })
 	dc.pull(t, c)
 	waitHarnessesFetched(t, c, changed, id)
-	waitModelCatalogReady(t, c, changed, id, "")
+	waitModelCatalogReady(t, c, changed, id, "agy")
 	dc.pull(t, c)
 
 	l := d.Chat(id)
@@ -360,7 +360,7 @@ func TestAwayThrottlesStreamingChangedButNotCriticalOrWatching(t *testing.T) {
 	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && !ch.Opening })
 	dc.pull(t, c)
 	waitHarnessesFetched(t, c, changed, id)
-	waitModelCatalogReady(t, c, changed, id, "")
+	waitModelCatalogReady(t, c, changed, id, "agy")
 	l := d.Chat(id)
 	l.Push(`{"type":"conv.state","conv":"w1","busy":true,"process":true}`)
 	l.Push(`{"type":"conv.items","conv":"w1","at":0,"remove":0,"items":[{"kind":"answer","id":"a1","text":"头","streaming":true}]}`)
@@ -453,7 +453,7 @@ func TestStateDeltaAccountsChangedFlag(t *testing.T) {
 	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && !ch.Opening })
 	dc.pull(t, c)
 	waitHarnessesFetched(t, c, changed, id)
-	waitModelCatalogReady(t, c, changed, id, "")
+	waitModelCatalogReady(t, c, changed, id, "agy")
 	l := d.Chat(id)
 	l.Push(`{"type":"conv.state","conv":"w1","busy":true,"process":true}`)
 	l.Push(`{"type":"conv.items","conv":"w1","at":0,"remove":0,"items":[{"kind":"answer","id":"a1","text":"你好","streaming":true}]}`)
@@ -467,7 +467,7 @@ func TestStateDeltaAccountsChangedFlag(t *testing.T) {
 		t.Fatal("纯聊天更新不应置 accounts_changed")
 	}
 
-	call[OKReply](t, c, "accounts.dismiss", map[string]any{"id": id})
+	call[OKReply](t, c, "accounts.dismiss", map[string]any{"id": id, "harness": "agy"})
 	l.Push(`{"type":"conv.items","conv":"w1","at":0,"remove":0,"items":[],"append":{"id":"a1","text":"世界"}}`)
 	c.Do(func() {})
 	dBoth := dc.pull(t, c)

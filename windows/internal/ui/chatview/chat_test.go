@@ -226,7 +226,7 @@ func TestLongChangeExpands(t *testing.T) {
 	for k := range 30 {
 		lines = append(lines, `{"kind":"added","text":"line `+string(rune('A'+k%26))+`","new":`+strconv.Itoa(k+1)+`}`)
 	}
-	list := decodeItems(t, `[{"kind":"work","id":"w","steps":[{"kind":"tool","id":"t","name":"Write","status":"success",
+	list := decodeItems(t, `[{"kind":"work","id":"w","steps":[{"kind":"tool","id":"t","name":"write_file","status":"success",
 		"input":{"file_path":"/work/big.txt","content":`+jsonString(content.String())+`},
 		"diff":{"path":"/work/big.txt","created":true,"numbered":true,"hunks":[{"lines":[`+strings.Join(lines, ",")+`]}]}}]}]`)
 	ch := New()
@@ -533,7 +533,7 @@ func TestImages(t *testing.T) {
 
 func TestImageWithoutLoader(t *testing.T) {
 	ch := New()
-	ch.SetItems(decodeItems(t, `[{"kind":"work","id":"w","steps":[{"kind":"tool","id":"r","name":"Read","status":"success",
+	ch.SetItems(decodeItems(t, `[{"kind":"work","id":"w","steps":[{"kind":"tool","id":"r","name":"read_file","status":"success",
 		"input":{"file_path":"/a.png"},"result":"","images":[{"kind":"session","file":"/s.jsonl","ref":"2.0"},{"kind":"inline","key":"k","data":"不是base64"}]}]}]`))
 	tt := newTester(t, ch, 700, 900, false)
 	uitest.Click(t, tt, "读取 a.png")
@@ -646,7 +646,7 @@ func TestThoughtShowsInline(t *testing.T) {
 	list := decodeItems(t, `[
 		{"kind":"user","id":"u1","text":"看看构建"},
 		{"kind":"thought","id":"m1:0","text":"先看一下构建脚本在哪"},
-		{"kind":"work","id":"w:t1","steps":[{"kind":"tool","id":"t1","name":"Bash","status":"success","input":{"command":"ls"},"result":"build.sh"}]},
+		{"kind":"work","id":"w:t1","steps":[{"kind":"tool","id":"t1","name":"run_command","status":"success","input":{"command":"ls"},"result":"build.sh"}]},
 		{"kind":"thought","id":"m2:0","text":"找到了，接下来跑一遍"},
 		{"kind":"answer","id":"m3:0","text":"构建通过了"}]`)
 	ch := New()

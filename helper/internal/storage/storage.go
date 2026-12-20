@@ -1,7 +1,6 @@
 package storage
 
 import (
-	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
@@ -79,9 +78,7 @@ type HostPaths struct {
 	Home              string
 	Tilde             string
 	Name              string
-	Claude            string
 	Agy               string
-	Root              string
 	Hosts             string
 	Uploads           string
 	AptRoot           string
@@ -89,7 +86,6 @@ type HostPaths struct {
 	SessionIDs        func() map[string]bool
 	SessionFilesNamed func(id string) []string
 	OccupancyHolders  func() []occupancy.Holder
-	CleanupPeriodDays func() *json.Number
 }
 
 // Ctx 是一次统计或清理共用的信息。
@@ -327,9 +323,8 @@ func Cleanable(providers []Provider, key string) bool {
 
 // Report 是存储页的统计（storage.scan）。
 type Report struct {
-	Kinds             []Kind       `json:"kinds"`
-	Projects          []Project    `json:"projects"`
-	CleanupPeriodDays *json.Number `json:"cleanupPeriodDays"`
+	Kinds    []Kind    `json:"kinds"`
+	Projects []Project `json:"projects"`
 }
 
 // Project 是存储页的一个项目条目。
@@ -368,11 +363,7 @@ type Cleaned struct {
 // Scan 统计各类和各工具的项目。
 func Scan(paths HostPaths, providers []Provider, keep []string) Report {
 	ctx := NewCtx(paths, keep)
-	var period *json.Number
-	if paths.CleanupPeriodDays != nil {
-		period = paths.CleanupPeriodDays()
-	}
-	r := Report{Kinds: []Kind{}, Projects: []Project{}, CleanupPeriodDays: period}
+	r := Report{Kinds: []Kind{}, Projects: []Project{}}
 	for _, p := range AllPlans(providers) {
 		r.Kinds = append(r.Kinds, safeReport(ctx, p.Key, p.Plan))
 	}

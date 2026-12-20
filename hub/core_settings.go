@@ -12,16 +12,14 @@ import (
 )
 
 type coreSettingsState struct {
-	snap               sessionproto.CoreSettings
-	nextVersion        uint64
-	version            uint64
-	lastWrite          uint64
-	ready              bool
-	migrated           bool
-	legacyCleared      bool
-	legacy             *settings.LegacyHostSettings
-	autoCompact        *bool
-	autoCompactVersion uint64
+	snap          sessionproto.CoreSettings
+	nextVersion   uint64
+	version       uint64
+	lastWrite     uint64
+	ready         bool
+	migrated      bool
+	legacyCleared bool
+	legacy        *settings.LegacyHostSettings
 }
 
 func (h *Hub) coreState(id string) *coreSettingsState {
@@ -120,7 +118,11 @@ func (h *Hub) ApplyCoreSettings(id string, snap sessionproto.CoreSettings) {
 }
 
 func (h *Hub) applyCoreSettings(st *coreSettingsState, snap sessionproto.CoreSettings, version uint64) {
-	snap.DefaultHarness = sessionproto.NormalizeHarness(snap.DefaultHarness)
+	if parsed, err := sessionproto.ParseHarness(snap.DefaultHarness); err == nil {
+		snap.DefaultHarness = parsed
+	} else {
+		snap.DefaultHarness = sessionproto.DefaultNewHarness()
+	}
 	changed := !st.ready || st.snap != snap
 	st.snap = snap
 	st.version = version
@@ -128,39 +130,6 @@ func (h *Hub) applyCoreSettings(st *coreSettingsState, snap sessionproto.CoreSet
 	if changed {
 		h.revs.Devices++
 	}
-}
-
-// BeginAutoCompactRead 给 CLI 开关的读取单独编号。核心设置和 CLI 配置可以先后收到。
-func (b CoreSettingsBinding) BeginAutoCompactRead() func(*bool) *bool {
-	version := b.state.reserveVersion()
-	return func(enabled *bool) *bool {
-		if !b.Valid() {
-			return nil
-		}
-		if b.state.autoCompactVersion >= version {
-			return b.h.AutoCompact(b.id)
-		}
-		b.state.autoCompactVersion = version
-		b.state.autoCompact = new(enabled == nil || *enabled)
-		return enabled
-	}
-}
-
-// RecordAutoCompact 记录最近从目标主机 CLI 配置文件读写到的 autoCompactEnabled 状态。主线程调用。
-func (h *Hub) RecordAutoCompact(id string, enabled bool) {
-	st := h.coreState(id)
-	st.autoCompactVersion = st.reserveVersion()
-	st.autoCompact = &enabled
-}
-
-// AutoCompact 返回最近从目标主机读到的 autoCompactEnabled；尚未读取过时返回 nil。主线程调用。
-func (h *Hub) AutoCompact(id string) *bool {
-	st := h.coreSettings[id]
-	if st == nil || st.autoCompact == nil {
-		return nil
-	}
-	v := *st.autoCompact
-	return &v
 }
 
 // CoreSettings 返回设备 id 的主机核心设置快照以及是否已从目标主机同步过。
@@ -188,10 +157,6 @@ func (h *Hub) coreSettingsFor(id string, host *sshlink.Host) (sessionproto.CoreS
 		fallback.AutoTitle = *legacy.AutoTitle
 		fallback.AutoTitleSet = true
 	}
-	if legacy.AutoCompactPercent != nil {
-		fallback.AutoCompactPercent = *legacy.AutoCompactPercent
-		fallback.AutoCompactPercentSet = true
-	}
 	if legacy.DefaultCwd != nil {
 		fallback.DefaultCwd = *legacy.DefaultCwd
 	}
@@ -201,7 +166,10 @@ func (h *Hub) coreSettingsFor(id string, host *sshlink.Host) (sessionproto.CoreS
 // DefaultHarness 返回设备 id 上新对话默认使用的 CLI 工具（真值来自目标主机核心）。
 func (h *Hub) DefaultHarness(id string) string {
 	cs, _ := h.CoreSettings(id)
-	return sessionproto.NormalizeHarness(cs.DefaultHarness)
+	if parsed, err := sessionproto.ParseHarness(cs.DefaultHarness); err == nil {
+		return parsed
+	}
+	return sessionproto.DefaultNewHarness()
 }
 
 // DefaultCwd 返回设备 id 生效的默认工作目录：优先核心显式设置，空值时回退设备家目录。
@@ -247,7 +215,7 @@ func (h *Hub) legacyHostSettingsFor(id string, host *sshlink.Host) settings.Lega
 	return l
 }
 
-// ClearLegacyHostSettings 清理本地 zeta.json 残留的旧版单设备配置（remoteClaude 与 remoteHosts[].cwd）。主线程调用。
+// ClearLegacyHostSettings 清理本地 zeta.json 残留的旧版单设备配置（遗留键与 remoteHosts[].cwd）。主线程调用。
 func (h *Hub) ClearLegacyHostSettings(id string) {
 	st := h.coreState(id)
 	if st.legacyCleared {

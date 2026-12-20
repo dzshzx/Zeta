@@ -10,6 +10,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 )
 
 const (
@@ -66,38 +67,39 @@ func appendLine(t *testing.T, path, line string) {
 
 func (r *boostStreamResult) observe(t *testing.T, line string, ev map[string]any) {
 	t.Helper()
-	switch ev["type"] {
-	case "assistant":
-		r.observeAssistant(t, line, ev)
-	case "system":
-		r.observeSystem(ev)
+	switch busEvKind(ev) {
+	case bridgeproto.KindToolCall:
+		r.observeToolCall(t, line, ev)
+	case bridgeproto.KindTaskProgress, bridgeproto.KindTaskCompleted, bridgeproto.KindBackgroundTasksChanged:
+		r.observeTaskEvent(ev)
 	}
 }
 
-func (r *boostStreamResult) observeAssistant(t *testing.T, line string, ev map[string]any) {
+func (r *boostStreamResult) observeToolCall(t *testing.T, line string, ev map[string]any) {
 	t.Helper()
-	if !strings.Contains(line, testBoostL0ID+":call_cmd_1") {
+	if busEvPayload(ev)["tool_call_id"] != testBoostL0ID+":call_cmd_1" {
 		return
 	}
-	if ev["parent_tool_use_id"] != testBoostL0ID {
-		t.Fatalf("子代理前缀工具调用未带独立 parent_tool_use_id=%s: %s", testBoostL0ID, line)
+	if ev["parent_agent_id"] != testBoostL0ID {
+		t.Fatalf("子代理前缀工具调用未带独立 parent_agent_id=%s: %s", testBoostL0ID, line)
 	}
 	r.sawSubToolUse = true
 }
 
-func (r *boostStreamResult) observeSystem(ev map[string]any) {
-	switch ev["subtype"] {
-	case "task_progress":
-		desc, _ := ev["description"].(string)
-		if ev["task_id"] == testBoostCoordID && strings.Contains(desc, "Layer 0 Coding Worker") {
+func (r *boostStreamResult) observeTaskEvent(ev map[string]any) {
+	p := busEvPayload(ev)
+	switch busEvKind(ev) {
+	case bridgeproto.KindTaskProgress:
+		desc, _ := p["description"].(string)
+		if p["task_id"] == testBoostCoordID && strings.Contains(desc, "Layer 0 Coding Worker") {
 			r.sawProgress = true
 		}
-	case "task_notification":
-		if ev["task_id"] == testBoostCoordID && ev["status"] == "completed" {
+	case bridgeproto.KindTaskCompleted:
+		if p["task_id"] == testBoostCoordID && p["status"] == "completed" {
 			r.sawTaskComplete = true
 		}
-	case "background_tasks_changed":
-		tasks, _ := ev["tasks"].([]any)
+	case bridgeproto.KindBackgroundTasksChanged:
+		tasks, _ := p["tasks"].([]any)
 		r.lastTasksCount = len(tasks)
 	}
 }
@@ -107,7 +109,7 @@ func TestBoostCommandHintAndSubagentRoutingLifecycle(t *testing.T) {
 	coordPath, l0Path := seedBoostBridgeTranscripts(t, tmp)
 	h := startInProcBridgeWithOpts(t, "", RunOptions{Options: bridgekit.Options{Home: tmp, Cwd: tmp}})
 
-	h.sendStdin(map[string]any{"type": "control_request", "request_id": "init-1", "request": map[string]any{"subtype": "initialize"}})
+	h.sendStdin(busControlReq("init-1", bridgeproto.ControlInitialize, nil))
 	newReq := h.waitACP("session/new", func(m bridgekit.RPCMessage) bool { return m.Method == "session/new" })
 	h.sendACP(acpUpdateMsg(testBoostRootID, map[string]any{
 		"sessionUpdate":     "available_commands_update",
@@ -125,14 +127,18 @@ func TestBoostCommandHintAndSubagentRoutingLifecycle(t *testing.T) {
 
 	res := boostStreamResult{lastTasksCount: -1}
 	initEv := h.waitControlReply("init-1")
-	initLine, _ := json.Marshal(initEv)
-	res.sawBoostHint = strings.Contains(string(initLine), `"name":"boost"`) && strings.Contains(string(initLine), `"argumentHint":"\u003ctask\u003e"`)
+	rawRes, _ := json.Marshal(busEvPayload(initEv)["result"])
+	var initResult bridgeproto.InitializeResult
+	if err := json.Unmarshal(rawRes, &initResult); err != nil {
+		t.Fatalf("解析 initialize result 失败: %v (%s)", err, rawRes)
+	}
+	for _, cmd := range initResult.Commands {
+		if cmd.Name == "boost" && cmd.ArgumentHint == "<task>" {
+			res.sawBoostHint = true
+		}
+	}
 
-	h.sendStdin(map[string]any{
-		"type":    "user",
-		"uuid":    "u-boost",
-		"message": map[string]any{"content": []any{map[string]any{"type": "text", "text": "/boost fix bug"}}},
-	})
+	h.sendStdin(busUserText("u-boost", "/boost fix bug"))
 	promptReq := h.waitACP("session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
 
 	h.sendACP(acpUpdateMsg(testBoostRootID, map[string]any{
@@ -167,12 +173,12 @@ func TestBoostCommandHintAndSubagentRoutingLifecycle(t *testing.T) {
 	permEv := h.waitOut("subagent permission", func(ev map[string]any) bool {
 		b, _ := json.Marshal(ev)
 		res.observe(t, string(b), ev)
-		return ev["type"] == "control_request"
+		return busEvKind(ev) == bridgeproto.KindPermissionRequest
 	})
-	req, _ := permEv["request"].(map[string]any)
+	req := busEvPayload(permEv)
 	res.sawPermAgent = req["agent_id"] == testBoostL0ID
 	res.sawPermLabel = req["agent_label"] == "Layer 0 Coding Worker"
-	h.sendStdin(allowResponseLine(permEv["request_id"].(string)))
+	h.sendStdin(allowResponseLine(req["request_id"].(string)))
 
 	permReply := h.waitACP("perm reply", func(m bridgekit.RPCMessage) bool { return bridgekit.IDKey(m.ID) == "77" })
 	if !strings.Contains(string(permReply.Result), `"opt-allow"`) {
@@ -193,7 +199,7 @@ func TestBoostCommandHintAndSubagentRoutingLifecycle(t *testing.T) {
 	h.waitOut("result", func(ev map[string]any) bool {
 		b, _ := json.Marshal(ev)
 		res.observe(t, string(b), ev)
-		return ev["type"] == "result"
+		return busEvKind(ev) == bridgeproto.KindTurnResult
 	})
 	if !res.sawBoostHint || !res.sawPermAgent || !res.sawPermLabel || !res.sawSubToolUse || !res.sawProgress || !res.sawTaskComplete || res.lastTasksCount != 0 {
 		t.Fatalf("boost lifecycle assertions failed: %+v", res)
@@ -216,10 +222,10 @@ func TestReconcileActiveTasksOnCancel(t *testing.T) {
 	if len(lines) != 2 {
 		t.Fatalf("got %d events, want 2: %v", len(lines), lines)
 	}
-	if lines[0]["subtype"] != "task_notification" || lines[0]["status"] != "stopped" {
-		t.Fatalf("first event = %v, want task_notification/stopped", lines[0])
+	if busEvKind(lines[0]) != bridgeproto.KindTaskCompleted || busEvPayload(lines[0])["status"] != "stopped" {
+		t.Fatalf("first event = %v, want task_completed/stopped", lines[0])
 	}
-	if tasks, _ := lines[1]["tasks"].([]any); lines[1]["subtype"] != "background_tasks_changed" || len(tasks) != 0 {
+	if tasks, _ := busEvPayload(lines[1])["tasks"].([]any); busEvKind(lines[1]) != bridgeproto.KindBackgroundTasksChanged || len(tasks) != 0 {
 		t.Fatalf("second event = %v, want empty background_tasks_changed", lines[1])
 	}
 }
@@ -251,12 +257,13 @@ func TestAsyncSubagentOutlivesTurnAndRoutesAfterEndTurn(t *testing.T) {
 	lines := decodeLines(t, &out)
 	var sawProgress, sawResult bool
 	for _, ev := range lines {
-		if ev["type"] == "system" && ev["subtype"] == "task_progress" && ev["task_id"] == testBoostCoordID {
-			if desc, _ := ev["description"].(string); strings.Contains(desc, "Layer 0 Coding Worker") && strings.Contains(desc, "Background test") {
+		p := busEvPayload(ev)
+		if busEvKind(ev) == bridgeproto.KindTaskProgress && p["task_id"] == testBoostCoordID {
+			if desc, _ := p["description"].(string); strings.Contains(desc, "Layer 0 Coding Worker") && strings.Contains(desc, "Background test") {
 				sawProgress = true
 			}
 		}
-		if ev["type"] == "user" && ev["parent_tool_use_id"] == testBoostL0ID {
+		if busEvKind(ev) == bridgeproto.KindToolResult && ev["parent_agent_id"] == testBoostL0ID {
 			sawResult = true
 		}
 	}

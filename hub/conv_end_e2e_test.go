@@ -9,7 +9,7 @@ import (
 )
 
 func TestEndWhileAnswering(t *testing.T) {
-	e := newE2E(t, `{"steps":[{"text":"开始了。"},{"pause":60000}]}
+	e := newE2E(t, `{"steps":[{"text":"开始了。"},{"pauseMs":60000}]}
 `)
 	h := e.hub
 	convID := h.NewChat()

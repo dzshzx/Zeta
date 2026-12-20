@@ -37,7 +37,7 @@ class SessionPaneTopTest : ComposeUiTest() {
     ) =
         SessionSummary(
             id,
-            "/home/u/.claude/projects/-w/$id.jsonl",
+            "/home/u/.codex/sessions/2026/12/05/$id.jsonl",
             "/w",
             title,
             "",

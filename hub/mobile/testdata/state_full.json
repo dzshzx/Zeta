@@ -13,40 +13,37 @@
       "host_key": "AAAAC3NzaC1lZDI1NTE5AAAA",
       "fingerprint": "SHA256:abc",
       "key": "zeta",
-      "default_harness": "claude",
+      "default_harness": "agy",
       "auto_title": false,
       "idle_minutes": 0,
       "harnesses": [
         {
-          "name": "claude",
+          "name": "agy",
           "names": {
-            "title": "Claude Code",
-            "short": "Claude",
-            "cli": "Claude Code",
-            "command": "claude"
+            "title": "Antigravity",
+            "short": "Antigravity",
+            "cli": "Antigravity CLI",
+            "command": "agy"
           },
           "files": {
-            "instructions": "CLAUDE.md",
-            "global_rules": "~/.claude/CLAUDE.md",
-            "memory_index": "MEMORY.md",
-            "config_dir": "~/.claude",
-            "settings": "~/.claude/settings.json",
-            "agents": "~/.claude/agents",
-            "skills": "~/.claude/skills"
+            "instructions": "AGENTS.md",
+            "global_rules": "~/.gemini/config/rules/AGENTS.md",
+            "config_dir": "~/.gemini",
+            "settings": "~/.gemini/settings.json",
+            "agents": "~/.gemini/agents",
+            "skills": "~/.gemini/skills"
           },
-          "login": "code_with_state",
+          "login": "code_or_url",
           "relay": {
-            "protocol": "Anthropic Messages",
-            "key_hint": "sk-…"
+            "protocol": "Gemini API",
+            "key_hint": "AIza…",
+            "url_optional": true
           },
-          "rule_example": "Bash(npm run test:*)",
+          "rule_example": "command(git status)",
           "caps": {
-            "mcp_panel": true,
-            "effort": "fixed",
-            "effort_levels": [
-              "low",
-              "high"
-            ]
+            "sandbox": true,
+            "allow_all": true,
+            "effort": "per_model"
           },
           "permission_mode_options": [
             {
@@ -61,8 +58,8 @@
           "default_mode": "default",
           "mode_unset": {
             "value": "",
-            "label": "默认权限",
-            "label_code": "harnessModeUnsetPermissions"
+            "label": "默认模式",
+            "label_code": "harnessModeUnset"
           },
           "subagent_models": [
             {
@@ -71,13 +68,13 @@
               "label_code": "harnessModelDefault"
             },
             {
-              "value": "opus",
-              "label": "Opus"
+              "value": "gemini-4-neon",
+              "label": "Gemini 4 Neon"
             }
           ],
           "tools": [
             {
-              "name": "Read",
+              "name": "read_file",
               "label": "读取文件",
               "label_code": "harnessToolRead",
               "common": true
@@ -93,7 +90,7 @@
     {
       "backend": "dev-1",
       "id": "s1",
-      "harness": "claude",
+      "harness": "agy",
       "title": "修 Bug",
       "place": "proj",
       "updated": 1700000000000,
@@ -115,7 +112,7 @@
       "conv_id": "c-1",
       "backend": "dev-1",
       "session": "s1",
-      "harness": "claude",
+      "harness": "agy",
       "can_switch_harness": false,
       "title": "修 Bug",
       "cwd": "/home/me/proj",
@@ -126,7 +123,7 @@
       "busy": true,
       "blocked": false,
       "status": "",
-      "model": "claude-opus-4-6",
+      "model": "gemini-4-neon",
       "earlier": 0,
       "prompts": [],
       "items": [],
@@ -141,12 +138,12 @@
         "model": {
           "available": true,
           "can_open": true,
-          "chosen": "opus",
-          "chosen_name": "Opus 4.6",
+          "chosen": "gemini-4-neon",
+          "chosen_name": "Gemini 4 Neon",
           "latest": [
             {
-              "value": "opus",
-              "name": "Opus 4.6"
+              "value": "gemini-4-neon",
+              "name": "Gemini 4 Neon"
             }
           ],
           "older": []
@@ -192,9 +189,6 @@
           "context": "",
           "context_known": false,
           "context_estimated": false,
-          "auto_compact_off": false,
-          "compact_at": "",
-          "compact_percent": null,
           "compactions": 0,
           "model": "",
           "applied_effort": "high",
@@ -220,8 +214,7 @@
           ]
         }
       },
-      "can_rewind": false,
-      "rewinding": false,
+      "config_options": [],
       "earlier_loading": false,
       "occupant": null,
       "handing": false,

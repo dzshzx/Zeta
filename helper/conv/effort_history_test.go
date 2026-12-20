@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
@@ -17,16 +18,15 @@ func onJoinEffortLevel(opts host.StartOptions, existing host.Meta) (present bool
 		lines = append(lines, opts.OnJoinFor(existing)...)
 	}
 	for _, raw := range lines {
-		var msg struct {
-			Request struct {
-				Subtype  string         `json:"subtype"`
-				Settings map[string]any `json:"settings"`
-			} `json:"request"`
+		_, body, err := bridgeproto.DecodeLenient(raw)
+		if err != nil {
+			continue
 		}
-		if json.Unmarshal(raw, &msg) == nil && msg.Request.Subtype == "apply_flag_settings" {
-			if v, ok := msg.Request.Settings["effortLevel"]; ok {
-				return true, v
+		if req, ok := body.(bridgeproto.ControlRequestBody); ok && req.Action == bridgeproto.ControlApplyFlagSettings && req.EffortLevel != nil {
+			if *req.EffortLevel == "" {
+				return true, nil
 			}
+			return true, *req.EffortLevel
 		}
 	}
 	return false, nil
@@ -78,7 +78,7 @@ func TestHistoryDefaultEffortNotSolidifiedOnReopenOrJoin(t *testing.T) {
 
 	l := h.link(0)
 	_, id := lastRequest(t, l, "get_settings")
-	h.respond(c, l, id, `{"applied":{"effort":"medium"}}`, "")
+	h.respond(c, l, id, `{"effort":"medium"}`, "")
 	if got := appliedEffortOf(h, 1); got != "medium" {
 		t.Fatalf("get_settings 应答后 applied_effort 应更新为 medium，实际 %q", got)
 	}
@@ -337,7 +337,7 @@ func TestForkDefaultEffortKeepsPreviewAndForgetSessionEffort(t *testing.T) {
 	h, c, l := twoTurns(t)
 	h.m.deps.Store.Efforts = store
 	_, id := lastRequest(t, l, "get_settings")
-	h.respond(c, l, id, `{"applied":{"effort":"medium"}}`, "")
+	h.respond(c, l, id, `{"effort":"medium"}`, "")
 
 	b := h.forkFrom(h.item(1, "answer", "回答一")["id"])
 	h.settle(b)
@@ -453,9 +453,8 @@ func TestAdoptResetEffortDuringHistoryLoadSyncsAttachedProcess(t *testing.T) {
 		t.Fatalf("附着已运行进程后应补发 1 条 apply_flag_settings，实际 %d 条：%v", len(reqs), reqs)
 	}
 	req, _ := reqs[0]["request"].(map[string]any)
-	settings, _ := req["settings"].(map[string]any)
-	if val, ok := settings["effortLevel"]; !ok || val != nil {
-		t.Fatalf("附着已运行进程后应补发 effortLevel: null，实际 settings=%v", settings)
+	if val, ok := req["effort_level"]; !ok || val != "" {
+		t.Fatalf("附着已运行进程后应补发 effort_level=\"\"，实际 req=%v", req)
 	}
 }
 
@@ -484,7 +483,7 @@ func TestCodexModesReopen(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, tool := range []string{"codex", "claude", "agy"} {
+			for _, tool := range []string{"codex", "agy"} {
 				next := newHarness(t)
 				next.m.deps.Store.Efforts = reloaded
 				open["harness"] = tool

@@ -17,11 +17,9 @@ type Deps struct {
 	Store SessionStore
 	Coord SessionCoord
 	Poll  PollConfig
-	// Settings 读取当前主机核心设置（默认 CLI、自动标题、自动压缩百分比、默认目录、闲置超时）；为 nil 时按默认值。
-	Settings func() sessionproto.CoreSettings
-	// AutoCompactEnabled 读取主机的 Claude Code settings.json 自动压缩开关；为 nil 时按 true。
-	AutoCompactEnabled func() bool
-	Harnesses          map[string]*Harness
+	// Settings 读取当前主机核心设置（默认 CLI、自动标题、默认目录、闲置超时）；为 nil 时按默认值。
+	Settings  func() sessionproto.CoreSettings
+	Harnesses map[string]*Harness
 	// PublishDelay 是前台流式攒批推送间隔；<=0 时回退默认 publishDelay（100ms）。
 	PublishDelay time.Duration
 	// Now 是现在的时刻，测试里换成假的；不给时用 time.Now
@@ -97,8 +95,6 @@ type SessionCoord struct {
 	ClientLang func(client int) string
 	// PhoneCancel：当前回合被打断或插话，通知主机级手机提供端取消挂起等待；可以是 nil。
 	PhoneCancel func(ev PhoneHostEvent)
-	// ResolveClaudePeer 按 PID（校验 procStart）或对等来源（uds:<sock>）反查存活 Claude 会话号与展示名；可以是 nil。
-	ResolveClaudePeer func(pid int, procStart, from string) (sessionID, displayName string)
 }
 
 // PollConfig 是磁盘状态轮询间隔配置；各项 <=0 时使用默认值，测试里可调短。
@@ -195,13 +191,6 @@ func (d Deps) coreSettings() sessionproto.CoreSettings {
 		return d.Settings()
 	}
 	return sessionproto.DefaultCoreSettings("")
-}
-
-func (d Deps) autoCompactEnabled() bool {
-	if d.AutoCompactEnabled != nil {
-		return d.AutoCompactEnabled()
-	}
-	return true
 }
 
 func (s SessionStore) sessionFile(session string) string {

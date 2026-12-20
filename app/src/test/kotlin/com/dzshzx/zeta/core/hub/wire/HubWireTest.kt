@@ -5,7 +5,7 @@ import com.dzshzx.zeta.core.DraftImage
 import com.dzshzx.zeta.core.DraftRecord
 import com.dzshzx.zeta.core.HarnessDesc
 import com.dzshzx.zeta.core.PathKind
-import com.dzshzx.zeta.core.claude.AutoCompactChoice
+import com.dzshzx.zeta.core.harness.AutoCompactChoice
 import com.dzshzx.zeta.core.hub.BusySendModes
 import com.dzshzx.zeta.core.hub.ChatOmittedField
 import com.dzshzx.zeta.core.hub.DeviceCheckResult
@@ -386,9 +386,9 @@ class HubWireTest {
             )
         assertEquals(8L, deltaWire.seq)
 
-        val modelsWire = decodeStrict(ModelChoicesWire.serializer(), "claudecfg_models.json")
+        val modelsWire = decodeStrict(ModelChoicesWire.serializer(), "harnesscfg_models.json")
         val models =
-            HubConfigDecoder.decodeModelsReply(parseFixture("claudecfg_models.json")).choices
+            HubConfigDecoder.decodeModelsReply(parseFixture("harnesscfg_models.json")).choices
         assertEquals("high", modelsWire.orchestratorModels?.single()?.defaultEffort)
         assertEquals("high", models.orchestratorModels.single().defaultEffort)
         assertEquals(listOf("default" to "标准", "priority" to "Fast"), models.speeds)
@@ -396,13 +396,12 @@ class HubWireTest {
         val defaultsWire =
             decodeStrict(
                 DeviceDefaultsWire.serializer(),
-                "claudecfg_defaults.json",
-                CLAUDECFG_DEFAULTS_IGNORED_PATHS,
+                "harnesscfg_defaults.json",
+                HARNESSCFG_DEFAULTS_IGNORED_PATHS,
             )
         val defaults =
-            HubConfigDecoder.decodeDeviceDefaults(parseFixture("claudecfg_defaults.json"))
-        assertEquals("opus", defaultsWire.defaults?.model)
-        assertEquals(listOf(50, 60, 70, 80, 90), defaults.local?.compactPercents)
+            HubConfigDecoder.decodeDeviceDefaults(parseFixture("harnesscfg_defaults.json"))
+        assertEquals("gemini-4-neon", defaultsWire.defaults?.model)
         assertEquals(
             listOf(200_000L, 300_000L, 400_000L, 500_000L, 600_000L, 800_000L, 1_000_000L),
             defaults.local?.compactWindows,
@@ -412,10 +411,9 @@ class HubWireTest {
         assertNull(defaults.defaults.autoCompactPercent)
         assertTrue(defaults.defaults.autoCompactChoices.isEmpty())
         assertEquals("total", defaults.defaults.autoCompactTokenLimitScope)
-        assertEquals(true, defaults.defaults.autoCompactEnabled)
         assertEquals("high", defaults.effort.inlineValue)
         assertEquals(7L, defaults.rev)
-        val modelsReply = HubConfigDecoder.decodeModelsReply(parseFixture("claudecfg_models.json"))
+        val modelsReply = HubConfigDecoder.decodeModelsReply(parseFixture("harnesscfg_models.json"))
         assertEquals(listOf("low", "high"), modelsReply.effort?.inlineLevels)
         assertEquals(8L, modelsReply.rev)
         assertEquals("priority", defaults.defaults.speed)
@@ -453,9 +451,19 @@ class HubWireTest {
         assertEquals("agy", agy.name)
         assertEquals(true, harnessesWire.harnesses?.single()?.caps?.effortStandalone)
         assertTrue(agy.caps.autoCompactLimit)
-        assertEquals("/effort", agy.effortCommand)
         assertEquals(listOf("asks-for-review"), agy.artifactReviewPolicies.map { it.value })
         assertEquals("harnessAgyReviewAsk", agy.artifactReviewPolicies.single().labelCode)
+
+        // 验证 7 项 AGY 原生能力字段从 state_android.json 零损解码
+        val androidChat =
+            HubChatDecoder.decodeSnapshot(parseFixture("state_android.json")).foregroundChat()!!
+        assertEquals("end_turn", androidChat.state.stopReason)
+        assertEquals("plan", androidChat.state.mode.native)
+        assertEquals("mode", androidChat.state.configOptions.single().id)
+        assertEquals("high", androidChat.state.todos?.entries?.single()?.priority)
+        assertEquals("500", androidChat.state.usage.thoughtTokens)
+        assertEquals(500L, androidChat.state.usage.totalThoughtTokens)
+        assertEquals(500L, androidChat.state.usage.turns.single().thoughtTokens)
     }
 
     @Test
@@ -673,7 +681,7 @@ class HubWireTest {
 
         val STATE_DELTA_ANDROID_IGNORED_PATHS = emptySet<String>()
 
-        val CLAUDECFG_DEFAULTS_IGNORED_PATHS = emptySet<String>()
+        val HARNESSCFG_DEFAULTS_IGNORED_PATHS = emptySet<String>()
 
         val ACCOUNTS_IGNORED_PATHS =
             setOf(
@@ -682,12 +690,9 @@ class HubWireTest {
 
         val SYSTEM_HARNESSES_IGNORED_PATHS =
             setOf(
-                "harnesses[].files.settings",
                 "harnesses[].mode_unset",
                 "harnesses[].fallback_models",
                 "harnesses[].model_efforts",
-                "harnesses[].caps.in_process_quota",
-                "harnesses[].caps.catalog_models",
             )
     }
 }

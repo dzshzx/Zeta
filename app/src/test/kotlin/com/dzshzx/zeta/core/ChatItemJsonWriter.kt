@@ -19,7 +19,6 @@ internal fun chatItemJson(item: ChatItem): JsonObject =
                 put("files", JsonArray(item.files.map(::JsonPrimitive)))
                 put("uuid", item.uuid)
                 put("turn_id", item.turnId)
-                put("rewindable", item.rewindable)
                 put("forkable", item.forkable)
                 put("round_last", item.roundLast)
                 put("peer", item.peer)

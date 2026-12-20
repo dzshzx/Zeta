@@ -12,12 +12,12 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import com.dzshzx.zeta.core.TestDeviceHarness
-import com.dzshzx.zeta.core.claude.AgyGCP
-import com.dzshzx.zeta.core.claude.AgyOrchestrator
-import com.dzshzx.zeta.core.claude.AgySandboxProxy
-import com.dzshzx.zeta.core.claude.AgySettings
-import com.dzshzx.zeta.core.claude.parseAgySettings
 import com.dzshzx.zeta.core.effortLabel
+import com.dzshzx.zeta.core.harness.AgyGCP
+import com.dzshzx.zeta.core.harness.AgyOrchestrator
+import com.dzshzx.zeta.core.harness.AgySandboxProxy
+import com.dzshzx.zeta.core.harness.AgySettings
+import com.dzshzx.zeta.core.harness.parseAgySettings
 import com.dzshzx.zeta.core.hub.HubOrchestratorModel
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.testDeviceHarness

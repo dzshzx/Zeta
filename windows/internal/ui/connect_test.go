@@ -56,7 +56,7 @@ func TestConnectSwitch(t *testing.T) {
 			t.Fatalf("断开时未找到控件 %q：%q", name, f.tt.Texts())
 		}
 	}
-	if _, ok := f.tt.AccessByRole(ui.RoleButton, "Claude Code"); ok {
+	if _, ok := f.tt.AccessByRole(ui.RoleButton, "Antigravity"); ok {
 		t.Fatal("断开时工具列表的行还能点")
 	}
 	f.app.open(pageSettings)

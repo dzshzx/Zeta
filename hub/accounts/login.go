@@ -23,8 +23,7 @@ type loginAttempt struct {
 }
 
 var (
-	errIncompleteCode = locales.Err(locales.AccountsCodeIncomplete)
-	errEmptyCode      = locales.Err(locales.AccountsCodeEmpty)
+	errEmptyCode = locales.Err(locales.AccountsCodeEmpty)
 )
 
 // Login 是正在进行的登录；没有时 ok 为 false。
@@ -100,10 +99,6 @@ func (s *Service) SubmitCode(code string) {
 	code = strings.TrimSpace(code)
 	if code == "" {
 		l.Notice = errEmptyCode
-		return
-	}
-	if s.requireHash && !strings.Contains(code, "#") {
-		l.Notice = errIncompleteCode
 		return
 	}
 	gen := s.nextGen()

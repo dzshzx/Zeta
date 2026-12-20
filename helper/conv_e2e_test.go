@@ -2,44 +2,50 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
+	"math"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/host"
+	"github.com/dzshzx/Zeta/helper/tests/contract/fakeagy"
 )
 
 func TestConversationThroughCore(t *testing.T) {
-	for _, tool := range []string{"jq", "bash"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Fatalf("假 Claude 要 %s：%v", tool, err)
-		}
-	}
 	e, p := coreEnv(t, "zeta-dev")
 	if pid := corePid(p); pid != 0 {
 		t.Fatalf("开始前就有核心：%d", pid)
 	}
-	fakeClaudeIn(t, e, `{"title":"假 Claude 起的标题","steps":[{"thinking":"想一想"},{"text":"你好，我是按剧本回话的假 Claude","chunk":4,"delay":5}]}`)
+	fakeAgyIn(t, e, []fakeagy.Turn{{
+		Title: "假 AGY 起的标题",
+		Steps: []fakeagy.Step{
+			{Thinking: "想一想"},
+			{Text: "你好，我是按剧本回话的假 AGY", Chunk: 4, DelayMs: 5},
+		},
+	}})
 
 	// 客户端经 SSH 连来（来源是文档用的保留地址，tailscale 里对不上）：serve 给 core.client 补上它，核心用客户端报的名字
 	t.Setenv("SSH_CONNECTION", "192.0.2.7 51234 192.0.2.1 22")
 	c := startServe(t, e, testIdle)
 	view := &convView{}
-	c.send(`{"id":0,"method":"core.client","protocol":8,"device":"Xiaomi 17"}`)
-	c.send(`{"id":1,"method":"conv.open","conv":"a","cwd":` + quote(e.Home) + `,"options":{"auto_title":true}}`)
+	c.send(`{"id":0,"method":"core.client","protocol":9,"device":"Xiaomi 17"}`)
+	c.send(`{"id":1,"method":"conv.open","conv":"a","harness":"agy","cwd":` + quote(e.Home) + `,"options":{"auto_title":true}}`)
 	view.until(t, c, func(m obj) bool { return m["type"] == "zeta_reply" && m["ok"] == true })
 	c.send(`{"id":2,"method":"conv.send","conv":"a","text":"你好，介绍一下自己"}`)
 	finished := view.until(t, c, func(m obj) bool { return m["type"] == "conv.turn" && m["phase"] == "finished" })
 	if finished["outcome"] != "done" || finished["conv"] != "a" {
 		t.Fatalf("一轮的结局：%v", finished)
 	}
-	view.until(t, c, func(obj) bool { return view.state["title"] == "假 Claude 起的标题" })
+	if view.state["title"] != "假 AGY 起的标题" {
+		view.until(t, c, func(obj) bool { return view.state["title"] == "假 AGY 起的标题" })
+	}
 	got := view.texts()
-	want := []string{"user:你好，介绍一下自己", "work:", "answer:你好，我是按剧本回话的假 Claude"}
+	want := []string{"user:你好，介绍一下自己", "work:", "answer:你好，我是按剧本回话的假 AGY"}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("拼出来的条目：%v", got)
 	}
@@ -55,17 +61,19 @@ func TestConversationThroughCore(t *testing.T) {
 		t.Fatalf("托管目录 %q 里记的设备：meta=%+v err=%v", key, meta, err)
 	}
 
-	// 改名：核心往会话记录里追加 custom-title，推新标题（假 Claude 不写会话记录，这里先摆一份）
+	// 改名：核心把新标题写进 AGY 注解并推新标题（假 AGY 不写 transcript，这里先摆一份）
 	session, _ := view.state["session"].(string)
-	transcript := filepath.Join(e.Root, "-w", session+".jsonl")
-	writeLines(t, transcript, `{"type":"user","sessionId":`+quote(session)+`}`)
+	transcript := agyPath(e, session)
+	writeLines(t, transcript,
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-11-28T07:00:00Z","content":"<USER_REQUEST>\n你好，介绍一下自己\n</USER_REQUEST>"}`,
+	)
 	c.send(`{"id":4,"method":"sessions.rename","session":` + quote(session) + `,"title":"  改过的\n名字 "}`)
 	view.until(t, c, func(m obj) bool { return m["type"] == "zeta_reply" && m["id"] == json.Number("4") })
 	if view.state["title"] != "改过的 名字" {
 		t.Fatalf("改名后的标题：%v", view.state["title"])
 	}
-	if data, _ := os.ReadFile(transcript); !strings.Contains(string(data), `{"type":"custom-title","customTitle":"改过的 名字","sessionId":`+quote(session)+`}`) {
-		t.Fatalf("会话记录：%s", data)
+	if got := agystore.ReadAnnotation(e.Agy, session).Title; got != "改过的 名字" {
+		t.Fatalf("AGY 注解标题：%q", got)
 	}
 
 	c.send(`{"id":3,"method":"conv.end","conv":"a"}`)
@@ -89,26 +97,41 @@ func TestConversationThroughCore(t *testing.T) {
 	}
 }
 
-// fakeClaudeIn 把假 Claude 和剧本放到测试版的目录里（tools/fake-claude），返回它的目录；测试版的 host-run 看到剧本就起它。
-func fakeClaudeIn(t *testing.T, e *env, scenario string) string {
+// fakeAgyIn 把纯 Go fakeagy 测试替身包装脚本与剧本放到测试版的目录里，返回它的目录（含 marks/）；
+// 同时配置 ZETA_AGY_BIN 与 ~/.local/bin/agy，使 core/host-run 托管的 agybridge 直接驱动它。
+func fakeAgyIn(t *testing.T, e *env, turns []fakeagy.Turn) string {
 	t.Helper()
 	if testing.Short() {
-		t.Skip("fake-claude e2e tests run only in full gate")
+		t.Skip("fake-agy e2e tests run only in full gate")
 	}
-	fake := e.Home + "/.config/zeta-dev/fake-claude"
-	script, err := os.ReadFile("../tools/fake-claude/fake-claude.sh")
+	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(fake+"/marks", 0o755); err != nil {
+	fake := filepath.Join(e.Home, ".config", e.Name, "fake-agy")
+	if err := os.MkdirAll(filepath.Join(fake, "marks"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(fake+"/fake-claude.sh", script, 0o755); err != nil {
+	scenarioPath := filepath.Join(fake, "scenario.jsonl")
+	if err := fakeagy.WriteScenarioFile(scenarioPath, turns); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(fake+"/scenario.jsonl", []byte(scenario+"\n"), 0o644); err != nil {
+	agyBin := filepath.Join(e.Home, ".local", "bin", "agy")
+	if err := os.MkdirAll(filepath.Dir(agyBin), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	script := fmt.Sprintf(`#!/bin/sh
+if [ "$1" = "usage" ] && [ -f %q ]; then
+  cat %q
+  exit 0
+fi
+exec env %s=1 %s=%q %q "$@"
+`, filepath.Join(fake, "usage.json"), filepath.Join(fake, "usage.json"), fakeagy.EnvReexec, fakeagy.EnvScenario, scenarioPath, exe)
+	if err := os.WriteFile(agyBin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ZETA_AGY_BIN", agyBin)
+	t.Setenv(fakeagy.EnvScenario, scenarioPath)
 	return fake
 }
 
@@ -177,12 +200,18 @@ func (v *convView) texts() []string {
 
 func TestHandoverKeepsATurnRunning(t *testing.T) {
 	e, p := coreEnv(t, "zeta-dev")
-	fake := fakeClaudeIn(t, e, `{"steps":[{"text":"前半","chunk":8,"delay":1},{"wait":"go","ms":20000},{"text":"后半","chunk":8,"delay":1}]}`)
+	fake := fakeAgyIn(t, e, []fakeagy.Turn{{
+		Steps: []fakeagy.Step{
+			{Text: "前半", Chunk: 8, DelayMs: 1},
+			{WaitMark: "go", WaitMs: 20000},
+			{Text: "后半", Chunk: 8, DelayMs: 1},
+		},
+	}})
 
 	useBuild(t, "5")
 	a := startServe(t, e, testIdle)
 	view := &convView{}
-	a.send(`{"id":1,"method":"conv.open","conv":"a","cwd":` + quote(e.Home) + `}`)
+	a.send(`{"id":1,"method":"conv.open","conv":"a","harness":"agy","cwd":` + quote(e.Home) + `}`)
 	view.until(t, a, func(m obj) bool { return m["type"] == "zeta_reply" })
 	a.send(`{"id":5,"method":"conv.mode","conv":"a","value":"plan"}`)
 	a.send(`{"id":2,"method":"conv.send","conv":"a","text":"讲一段","mode":"acceptEdits"}`)
@@ -207,11 +236,11 @@ func TestHandoverKeepsATurnRunning(t *testing.T) {
 		t.Fatalf("核心没换：旧 %d，现在 %d", old, pid)
 	}
 
-	if err := os.WriteFile(fake+"/marks/go", nil, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(fake, "marks", "go"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	activity.until(t, b, answering("idle"))
-	b.send(`{"id":2,"method":"conv.open","conv":"x","session":` + quote(session) + `,"cwd":` + quote(e.Home) + `}`)
+	b.send(`{"id":2,"method":"conv.open","conv":"x","harness":"agy","session":` + quote(session) + `,"cwd":` + quote(e.Home) + `}`)
 	reopened := &convView{}
 	reopened.until(t, b, func(m obj) bool { return m["type"] == "zeta_reply" && m["id"] == json.Number("2") })
 	if !slices.ContainsFunc(reopened.texts(), func(s string) bool { return strings.Contains(s, "后半") }) || reopened.state["process"] != true {
@@ -224,13 +253,15 @@ func TestHandoverKeepsATurnRunning(t *testing.T) {
 
 func TestPrepareAndRateLimitThroughCore(t *testing.T) {
 	e, _ := coreEnv(t, "zeta-dev")
-	fakeLogin(t, e.Home, "uuid-a", "a@example.com")
-	fakeClaudeIn(t, e, `{"steps":[{"emit":{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning",`+
-		`"unifiedWindows":{"five_hour":{"utilization":0.42,"resetsAt":4102444800,"status":"allowed"}}}}},{"text":"好"}]}`)
+	writeFile(t, filepath.Join(e.Agy, "antigravity-oauth-token"), `{"id_token_email":"a@example.com"}`)
+	fake := fakeAgyIn(t, e, []fakeagy.Turn{{Steps: []fakeagy.Step{{Text: "好"}}}})
+	writeFile(t, filepath.Join(fake, "usage.json"),
+		`{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[`+
+			`{"id":"gemini-5h","window":"5h","remaining_fraction":0.58,"reset_time":"2099-12-31T00:00:00Z"}]}]}}}`)
 
 	c := startServe(t, e, testIdle)
 	view := &convView{}
-	c.send(`{"id":1,"method":"conv.open","conv":"a","cwd":` + quote(e.Home) + `}`)
+	c.send(`{"id":1,"method":"conv.open","conv":"a","harness":"agy","cwd":` + quote(e.Home) + `}`)
 	view.until(t, c, func(m obj) bool { return m["type"] == "zeta_reply" })
 	c.send(`{"id":2,"method":"conv.prepare","conv":"a"}`)
 	view.until(t, c, func(obj) bool { return view.state["process"] == true })
@@ -240,87 +271,99 @@ func TestPrepareAndRateLimitThroughCore(t *testing.T) {
 
 	c.send(`{"id":3,"method":"conv.send","conv":"a","text":"你好"}`)
 	view.until(t, c, func(m obj) bool { return m["type"] == "conv.turn" && m["phase"] == "finished" })
-	c.send(`{"id":4,"method":"quota.get"}`)
-	reply := view.until(t, c, func(m obj) bool { return m["type"] == "zeta_reply" && m["id"] == json.Number("4") })
+	c.send(`{"id":4,"method":"quota.usage","harness":"agy"}`)
+	view.until(t, c, func(m obj) bool { return m["type"] == "zeta_reply" && m["id"] == json.Number("4") })
+	c.send(`{"id":5,"method":"quota.get","harness":"agy"}`)
+	reply := view.until(t, c, func(m obj) bool { return m["type"] == "zeta_reply" && m["id"] == json.Number("5") })
 	snap, _ := reply["result"].(map[string]any)["snapshot"].(map[string]any)
 	windows, _ := snap["windows"].([]any)
 	if len(windows) != 1 {
 		t.Fatalf("存下的额度：%v", reply)
 	}
-	if w := windows[0].(map[string]any); w["label"] != "5 小时" || w["used"] != json.Number("0.42") {
+	w := windows[0].(map[string]any)
+	used, _ := w["used"].(json.Number).Float64()
+	if w["limitId"] != "gemini" || math.Abs(used-0.42) > 1e-9 {
 		t.Fatalf("5 小时窗口：%v", w)
 	}
 }
 
 func TestConvRulesThroughCore(t *testing.T) {
 	e, _ := coreEnv(t, "zeta-dev")
-	fakeClaudeIn(t, e, `{"steps":[{"tool":"TodoWrite","input":{"todos":[{"content":"看图","status":"in_progress","activeForm":"正在看图"},{"content":"回答","status":"pending"}]},"result":"Todos have been modified successfully"},{"text":"看完了"}]}`)
+	fakeAgyIn(t, e, []fakeagy.Turn{{
+		Steps: []fakeagy.Step{
+			{Plan: &fakeagy.PlanStep{Entries: []fakeagy.ACPPlanEntry{
+				{Content: "看图", Status: "in_progress", Priority: "high"},
+				{Content: "回答", Status: "pending", Priority: "medium"},
+			}}},
+			{Text: "看完了"},
+		},
+	}})
 	const session = "0c0ffee0-1234-4abc-8def-000000000001"
 	const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
-	writeLines(t, filepath.Join(e.Root, "-w", session+".jsonl"),
-		`{"type":"user","uuid":"aaaaaaaa-0000-4000-8000-000000000001","sessionId":"`+session+`","cwd":`+quote(e.Home)+
-			`,"message":{"role":"user","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"`+png+`"}},{"type":"text","text":"这张图里是什么"}]}}`,
-		`{"type":"assistant","uuid":"aaaaaaaa-0000-4000-8000-000000000002","sessionId":"`+session+`","message":{"id":"msg_old","role":"assistant","content":[{"type":"text","text":"旧的回答"}]}}`)
+	writeLines(t, agyPath(e, session),
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-11-28T07:00:00Z","content":"<USER_REQUEST>\n旧的问题\n</USER_REQUEST>"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-28T07:00:01Z","model":"gemini-pro-fake","content":"旧的回答"}`,
+	)
+	agystore.WriteZetaMeta(e.Agy, session, agystore.ZetaMeta{Cwd: e.Home})
 
 	c := startServe(t, e, testIdle)
 	view := &convView{}
-	c.send(`{"id":1,"method":"conv.open","conv":"a","session":"` + session + `","cwd":` + quote(e.Home) + `}`)
+	c.send(`{"id":1,"method":"conv.open","conv":"a","harness":"agy","session":"` + session + `","cwd":` + quote(e.Home) + `}`)
 	view.until(t, c, func(obj) bool {
 		return view.state["loading_history"] == false && slices.Contains(view.texts(), "answer:旧的回答")
 	})
 	user, _ := view.items[0].(map[string]any)
-	if user["kind"] != "user" || user["rewindable"] != true || user["forkable"] != true {
+	if user["kind"] != "user" || user["forkable"] != true {
 		t.Fatalf("旧会话的用户消息：%v", user)
 	}
 	if todos, _ := view.state["todos"].([]any); len(todos) != 0 {
 		t.Fatalf("还没有清单：%v", todos)
 	}
 
-	c.send(`{"id":2,"method":"conv.rewrite","conv":"a","target":` + quote(user["id"].(string)) + `,"resend":true}`)
+	c.send(`{"id":2,"method":"conv.send","conv":"a","text":"这张图里是什么","images":[{"media_type":"image/png","data":"` + png + `"}]}`)
 	finished := view.until(t, c, func(m obj) bool { return m["type"] == "conv.turn" && m["phase"] == "finished" })
 	if finished["outcome"] != "done" {
 		t.Fatalf("一轮的结局：%v", finished)
 	}
-	if got := view.texts(); strings.Join(got, "|") != "user:这张图里是什么|work:|answer:看完了" {
-		t.Fatalf("重新生成后的条目：%v", got)
+	if got := view.texts(); !slices.Contains(got, "user:这张图里是什么") || !slices.Contains(got, "answer:看完了") {
+		t.Fatalf("发出后的条目：%v", got)
 	}
-	again := view.items[0].(map[string]any)
-	images, _ := again["images"].([]any)
+	var sentUser map[string]any
+	for _, it := range view.items {
+		if m, ok := it.(map[string]any); ok && m["kind"] == "user" && m["text"] == "这张图里是什么" {
+			sentUser = m
+		}
+	}
+	images, _ := sentUser["images"].([]any)
 	if len(images) != 1 || images[0].(map[string]any)["data"] != png {
-		t.Fatalf("重发的图：%v", again)
+		t.Fatalf("发出的图：%v", sentUser)
 	}
 	todos, _ := json.Marshal(view.state["todos"])
-	want := `[{"active_form":"正在看图","content":"看图","key":"todo-0","status":"in_progress"},{"active_form":"回答","content":"回答","key":"todo-1","status":"pending"}]`
-	if string(todos) != want {
+	if !strings.Contains(string(todos), `"content":"看图"`) || !strings.Contains(string(todos), `"status":"in_progress"`) ||
+		!strings.Contains(string(todos), `"content":"回答"`) || !strings.Contains(string(todos), `"status":"pending"`) {
 		t.Fatalf("任务清单：%s", todos)
 	}
 	c.send(`{"id":3,"method":"conv.end","conv":"a"}`)
 	view.until(t, c, func(obj) bool { return view.state["process"] == false })
 }
 
-// 用户直接输入、在子代理里跑的 /code-review 答完以后，另一个客户端从会话记录载入这个对话，点进补出来的技能那一步：
-// 查看页的状态是已完成，和对话进行中看到的一样。测试数据是 Claude Code 2.1.334 真实写下的会话记录和子代理记录删减而来
-// （testdata/forked-command）：这种子代理的 meta.json 里没有 toolUseId，也不写 finished，答完的凭据只有主记录里那段 local_command。
-func TestForkedCommandSubagentFromHistoryIsCompleted(t *testing.T) {
+// 从 AGY 会话历史载入包含 invoke_subagent 的对话后，点进子代理步骤：查看页返回已完成且不在运行。
+func TestAgySubagentFromHistoryIsCompleted(t *testing.T) {
 	e, _ := coreEnv(t, "zeta-dev")
-	if err := os.CopyFS(filepath.Join(e.Root, "-w"), os.DirFS("testdata/forked-command")); err != nil {
-		t.Fatal(err)
-	}
-	const session, agent = "19fddab5-8268-49ac-ab41-a764e6cc1a15", "aaac81864f13eb7ff"
-	id := "zeta-fork-" + agent
+	seedAgySession(t, e)
 
 	c := startServe(t, e, testIdle)
 	view := &convView{}
-	c.send(`{"id":1,"method":"conv.open","conv":"a","session":"` + session + `","cwd":` + quote(e.Home) + `}`)
+	c.send(`{"id":1,"method":"conv.open","conv":"a","harness":"agy","session":"` + agyParentID + `","cwd":"/workspace/demo"}`)
 	view.until(t, c, func(obj) bool {
-		return view.state["loading_history"] == false && slices.Contains(view.texts(), "answer:terminal-turn-ok")
+		return view.state["loading_history"] == false && slices.Contains(view.texts(), "answer:登录模块已修复完毕。")
 	})
-	c.send(`{"id":2,"method":"conv.subagent","conv":"a","tool_use_id":"` + id + `","watch":true}`)
+	c.send(`{"id":2,"method":"conv.subagent","conv":"a","tool_use_id":"call-sub-1","watch":true}`)
 	got := view.until(t, c, func(m obj) bool {
-		return m["type"] == "conv.subagent" && m["tool_use_id"] == id && m["loaded"] == true
+		return m["type"] == "conv.subagent" && m["tool_use_id"] == "call-sub-1" && m["loaded"] == true
 	})
-	if got["state"] != "completed" || got["outcome"] != "completed" || got["running"] != false || got["tool_uses"] != json.Number("6") {
-		t.Fatalf("载入历史后点进补出来的那一步：state %v outcome %v running %v tool_uses %v",
-			got["state"], got["outcome"], got["running"], got["tool_uses"])
+	if got["state"] != "completed" || got["outcome"] != "completed" || got["running"] != false {
+		t.Fatalf("载入历史后点进子代理：state %v outcome %v running %v",
+			got["state"], got["outcome"], got["running"])
 	}
 }

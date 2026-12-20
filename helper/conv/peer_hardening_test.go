@@ -19,7 +19,7 @@ func TestPeerLedgerSplitPersistErrorIdempotencyAndTwoPhaseAck(t *testing.T) {
 	auditPath := filepath.Join(dir, "peer-ledger.json")
 	ledger := LoadPeerLedger(auditPath)
 
-	from := sessionproto.PeerMeta{Name: "Claude A", Session: "s-from", Harness: sessionproto.HarnessClaude, ReplyTo: "orig-0"}
+	from := sessionproto.PeerMeta{Name: "Agy A", Session: "s-from", Harness: sessionproto.HarnessAgy, ReplyTo: "orig-0"}
 	entry, dedup, err := ledger.EnqueuePending("s-to", QueuedPeerMessage{
 		MsgID:          "m-1",
 		IdempotencyKey: "idem-1",
@@ -173,7 +173,7 @@ func TestDeliverPeerConfirmationUnverifiedAndSendFailure(t *testing.T) {
 		defer m.Release()
 
 		const sid = "unverified-1"
-		if _, err := m.Request(1, "conv.open", []byte(`{"conv":"u","session":"`+sid+`","cwd":"/repo","harness":"claude"}`)); err != nil {
+		if _, err := m.Request(1, "conv.open", []byte(`{"conv":"u","session":"`+sid+`","cwd":"/repo","harness":"agy"}`)); err != nil {
 			t.Fatal(err)
 		}
 		go func() {
@@ -184,7 +184,7 @@ func TestDeliverPeerConfirmationUnverifiedAndSendFailure(t *testing.T) {
 			link.emit(host.Exit{Code: host.ExitDisconnected})
 		}()
 
-		res, err := m.DeliverPeer(sid, sessionproto.HarnessClaude, "目标", PeerDeliveryRequest{
+		res, err := m.DeliverPeer(sid, sessionproto.HarnessAgy, "目标", PeerDeliveryRequest{
 			From:            sessionproto.PeerMeta{Name: "Codex", Session: "src-1", Harness: sessionproto.HarnessCodex},
 			FromAutoApprove: true,
 			Text:            "请确认",
@@ -224,7 +224,7 @@ func TestDeliverPeerConfirmationUnverifiedAndSendFailure(t *testing.T) {
 		link.mu.Unlock()
 
 		res, err := m.DeliverPeer(sid, sessionproto.HarnessCodex, "目标", PeerDeliveryRequest{
-			From:            sessionproto.PeerMeta{Name: "Claude", Session: "src-2", Harness: sessionproto.HarnessClaude},
+			From:            sessionproto.PeerMeta{Name: "Agy", Session: "src-2", Harness: sessionproto.HarnessAgy},
 			FromAutoApprove: true,
 			Text:            "不可静默丢弃",
 		})
@@ -258,7 +258,7 @@ func TestHandoverPersistsCoreHeldPeersAndRecovers(t *testing.T) {
 		return nil, nil
 	})
 	held, err := m1.DeliverPeer(sid, sessionproto.HarnessAgy, "高权限目标", PeerDeliveryRequest{
-		From:            sessionproto.PeerMeta{Name: "低权限源", Session: "low-1", Harness: sessionproto.HarnessClaude},
+		From:            sessionproto.PeerMeta{Name: "低权限源", Session: "low-1", Harness: sessionproto.HarnessCodex},
 		FromAutoApprove: false,
 		Text:            "交班前扣留的消息",
 	})
@@ -293,15 +293,13 @@ func TestSixWayMatrixOutOfOrderCorrelationAndNotifyWhenIdle(t *testing.T) {
 	}, func(int, any) {})
 	defer m.Release()
 
-	// 三家工具各开 2 个隔离会话（同工具 3 组 + 跨工具 3 组，覆盖全部双向互通）
+	// 两家工具各开 2 个隔离会话（同工具 2 组 + 跨工具 1 组，覆盖全部双向互通）
 	type sessSpec struct {
 		conv    string
 		sid     string
 		harness string
 	}
 	specs := []sessSpec{
-		{"c1", "claude-1", sessionproto.HarnessClaude},
-		{"c2", "claude-2", sessionproto.HarnessClaude},
 		{"x1", "codex-1", sessionproto.HarnessCodex},
 		{"x2", "codex-2", sessionproto.HarnessCodex},
 		{"a1", "agy-1", sessionproto.HarnessAgy},
@@ -314,14 +312,11 @@ func TestSixWayMatrixOutOfOrderCorrelationAndNotifyWhenIdle(t *testing.T) {
 		}
 	}
 
-	// 双向矩阵：3 组同工具 + 3 组跨工具
+	// 双向矩阵：2 组同工具 + 1 组跨工具
 	pairs := [][2]sessSpec{
-		{specs[0], specs[1]}, // claude <-> claude
-		{specs[2], specs[3]}, // codex <-> codex
-		{specs[4], specs[5]}, // agy <-> agy
-		{specs[0], specs[2]}, // claude <-> codex
-		{specs[0], specs[4]}, // claude <-> agy
-		{specs[2], specs[4]}, // codex <-> agy
+		{specs[0], specs[1]}, // codex <-> codex
+		{specs[2], specs[3]}, // agy <-> agy
+		{specs[0], specs[2]}, // codex <-> agy
 	}
 	for _, pair := range pairs {
 		for _, dir := range [][2]sessSpec{{pair[0], pair[1]}, {pair[1], pair[0]}} {
@@ -359,9 +354,9 @@ func TestSixWayMatrixOutOfOrderCorrelationAndNotifyWhenIdle(t *testing.T) {
 		}
 	}
 
-	// 验证 notify_when_idle：对 agy-2 订阅空闲通知，目标从 answering -> idle 后源 claude-1 收到一次性空闲提醒
+	// 验证 notify_when_idle：对 agy-2 订阅空闲通知，目标从 answering -> idle 后源 codex-1 收到一次性空闲提醒
 	resIdle, err := m.DeliverPeer("agy-2", sessionproto.HarnessAgy, "agy-2", PeerDeliveryRequest{
-		From:            sessionproto.PeerMeta{MsgID: "watch-1", Name: "claude-1", Session: "claude-1", Harness: sessionproto.HarnessClaude},
+		From:            sessionproto.PeerMeta{MsgID: "watch-1", Name: "codex-1", Session: "codex-1", Harness: sessionproto.HarnessCodex},
 		FromAutoApprove: true,
 		NotifyWhenIdle:  true,
 		Text:            "干完告诉我空闲",
@@ -377,11 +372,11 @@ func TestSixWayMatrixOutOfOrderCorrelationAndNotifyWhenIdle(t *testing.T) {
 		targetConv.reportActivity()
 		return nil, nil
 	})
-	// 等待一次性空闲通知投递回 claude-1 的台账
+	// 等待一次性空闲通知投递回 codex-1 的台账
 	deadline := time.Now().Add(2 * time.Second)
 	var notified bool
 	for time.Now().Before(deadline) {
-		if e, ok := m.deps.Store.PeerLedger.LookupByIdempotency("agy-2", "claude-1", "idle-notify:watch-1:claude-1"); ok && strings.TrimSpace(e.MsgID) != "" {
+		if e, ok := m.deps.Store.PeerLedger.LookupByIdempotency("agy-2", "codex-1", "idle-notify:watch-1:codex-1"); ok && strings.TrimSpace(e.MsgID) != "" {
 			notified = true
 			break
 		}
@@ -531,7 +526,7 @@ func TestDrainQueuedPeersDeduplicatesInFlightDuringAsyncAck(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := m.Request(1, "conv.open", []byte(`{"conv":"d","session":"`+sid+`","cwd":"/repo","harness":"claude"}`)); err != nil {
+	if _, err := m.Request(1, "conv.open", []byte(`{"conv":"d","session":"`+sid+`","cwd":"/repo","harness":"agy"}`)); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(time.Second)

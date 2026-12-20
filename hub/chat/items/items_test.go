@@ -42,20 +42,20 @@ func TestDecodeFixtures(t *testing.T) {
 	if user.Kind != User || user.Text != "看看这些文件" || len(user.Files) != 3 || user.UUID != "uuid-1" {
 		t.Errorf("第一条用户消息：%+v", user)
 	}
-	read := stepsOf(history, "Read")[0]
+	read := stepsOf(history, "read_file")[0]
 	if !strings.Contains(string(read.Input), `"/work/x.png"`) || read.Status != ToolSuccess || read.Result != "读到图片" {
-		t.Errorf("Read 那一步：%+v", read)
+		t.Errorf("read_file 那一步：%+v", read)
 	}
 	if len(read.Images) != 2 || read.Images[0].Kind != Session || read.Images[1].Kind != Inline || read.Images[1].Data != "AAAA" ||
 		read.Images[0].ReadFrom != "/work/x.png" || read.Images[1].ReadFrom != "/work/x.png" {
-		t.Errorf("Read 的图（该标着读的文件）：%+v", read.Images)
+		t.Errorf("read_file 的图（该标着读的文件）：%+v", read.Images)
 	}
 	if read.Diff != nil || read.Running() {
-		t.Errorf("Read 不该有改动、不该在跑：%+v", read)
+		t.Errorf("read_file 不该有改动、不该在跑：%+v", read)
 	}
 	var patched []Step
 	for _, list := range all {
-		for _, s := range append(stepsOf(list, "Edit"), stepsOf(list, "Write")...) {
+		for _, s := range append(stepsOf(list, "edit_file"), stepsOf(list, "write_file")...) {
 			if s.Diff != nil && len(s.Diff.Hunks) > 0 {
 				patched = append(patched, s)
 			}
@@ -292,16 +292,16 @@ func TestDecodeConversationLinks(t *testing.T) {
 
 func TestRounds(t *testing.T) {
 	list, err := Decode([]byte(`[{"kind":"notice","id":"n0"},
-		{"kind":"user","id":"u1","uuid":"x1","rewindable":true,"round_last":"a1"},{"kind":"work","id":"w1"},{"kind":"answer","id":"a1"},
+		{"kind":"user","id":"u1","uuid":"x1","round_last":"a1"},{"kind":"work","id":"w1"},{"kind":"answer","id":"a1"},
 		{"kind":"user","id":"u2","forkable":true,"round_last":"e2"},{"kind":"notice","id":"e2","error":true},
-		{"kind":"user","id":"u3","uuid":"x3","rewindable":true,"forkable":true}]`))
+		{"kind":"user","id":"u3","uuid":"x3","forkable":true}]`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if u := list[1]; !u.Rewindable || u.Forkable || u.RoundLast != "a1" {
+	if u := list[1]; u.Forkable || u.RoundLast != "a1" {
 		t.Fatalf("第一轮：%+v", u)
 	}
-	if u := list[4]; u.Rewindable || !u.Forkable || u.RoundLast != "e2" {
+	if u := list[4]; !u.Forkable || u.RoundLast != "e2" {
 		t.Fatalf("第二轮：%+v", u)
 	}
 }

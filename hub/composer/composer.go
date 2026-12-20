@@ -54,6 +54,14 @@ type Projection struct {
 	AllowAll      *chat.AllowAll // Antigravity 对话的「本对话全部放行」（开、锁定），Claude Code 的对话为 nil
 }
 
+func lookupHarnessInfo(harness string) sessionproto.HarnessInfo {
+	h, err := harnessdef.Lookup(harness)
+	if err != nil {
+		return sessionproto.HarnessInfo{}
+	}
+	return h.Info()
+}
+
 // Project 一次性算出输入栏的启动项可改、权限模式与排队摘要。
 func Project(in ProjectionInput) Projection {
 	harness := cmp.Or(in.State.Harness, in.Harness)
@@ -63,7 +71,7 @@ func Project(in ProjectionInput) Projection {
 		EffectiveMode: effectiveMode,
 		ModeLabel:     ModeLabelFor(harness, effectiveMode),
 		Modes:         ModeChoicesFor(harness),
-		Permissions:   PermissionMenus(harnessdef.For(harness).Info(), effectiveMode),
+		Permissions:   PermissionMenus(lookupHarnessInfo(harness), effectiveMode),
 		AllowAll:      in.State.AllowAll,
 		Queued:        ProjectQueued(in.State.Queued),
 	}
@@ -110,7 +118,7 @@ func PermissionMenus(info sessionproto.HarnessInfo, mode string) []PermissionMen
 
 // ModeChoicesFor 返回工具 harness 按当前语言出好标签的有序模式选项列表（Antigravity 四种，没有完全放行）。
 func ModeChoicesFor(harness string) []Choice {
-	modes := harnessdef.For(harness).Info().In(i18n.Locale()).PermissionModeOptions
+	modes := lookupHarnessInfo(harness).In(i18n.Locale()).PermissionModeOptions
 	out := make([]Choice, 0, len(modes))
 	for _, m := range modes {
 		out = append(out, Choice{Value: m.Value, Name: m.Label})
@@ -133,7 +141,7 @@ func ModeLabelForInfo(info sessionproto.HarnessInfo, mode string) string {
 // ModeLabelFor 返回工具 harness 下权限模式 mode 按当前语言显示的标签；
 // 空串返回工具描述里未选时的叫法（ModeUnset），不认识时原样返回。
 func ModeLabelFor(harness, mode string) string {
-	return ModeLabelForInfo(harnessdef.For(harness).Info(), mode)
+	return ModeLabelForInfo(lookupHarnessInfo(harness), mode)
 }
 
 func utf16ToRunesExact(text string, utf16Offset int) (int, bool) {

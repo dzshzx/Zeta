@@ -201,9 +201,9 @@ class ModelMenuTest {
                 .isEmpty(),
         )
         var pickedHarness: String? = null
-        val agents = harnessMenuEntries(Harnesses.CLAUDE) { pickedHarness = it }.single().items
-        assertEquals(Harnesses.title(Harnesses.CLAUDE), agents.single { it.selected }.text)
-        agents.first { it.text == Harnesses.title(Harnesses.AGY) }.onClick?.invoke()
-        assertEquals(Harnesses.AGY, pickedHarness)
+        val agents = harnessMenuEntries(Harnesses.AGY) { pickedHarness = it }.single().items
+        assertEquals(Harnesses.title(Harnesses.AGY), agents.single { it.selected }.text)
+        agents.first { it.text == Harnesses.title(Harnesses.CODEX) }.onClick?.invoke()
+        assertEquals(Harnesses.CODEX, pickedHarness)
     }
 }

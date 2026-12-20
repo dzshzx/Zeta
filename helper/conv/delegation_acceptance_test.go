@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/prompt"
@@ -18,18 +19,17 @@ import (
 )
 
 func emitChildTurnResult(link *fakeLink, childSid, text string, isErr bool) {
-	link.emit(host.Line{N: 1, Data: []byte(`{"type":"system","subtype":"init","session_id":"` + childSid + `"}`)})
-	link.emit(host.Line{N: 2, Data: []byte(`{"type":"assistant","session_id":"` + childSid + `","message":{"id":"msg-1","role":"assistant","content":[{"type":"text","text":` + string(raw(text)) + `}]}}`)})
-	subtype := "success"
+	link.emit(host.Line{N: 1, Data: []byte(initLine(childSid))})
+	link.emit(host.Line{N: 2, Data: []byte(busOut("agy", bridgeproto.AssistantMessageBody{
+		MessageID: "msg-1",
+		Blocks:    []bridgeproto.ContentBlock{{Type: "text", Text: text}},
+	}))})
+	res := bridgeproto.TurnResultBody{Outcome: bridgeproto.OutcomeCompleted, IsError: isErr}
 	if isErr {
-		subtype = "error_during_execution"
+		res.Outcome = bridgeproto.OutcomeFailed
+		res.ErrorMessage = text
 	}
-	link.emit(host.Line{N: 3, Data: []byte(`{"type":"result","subtype":"` + subtype + `","is_error":` + func() string {
-		if isErr {
-			return "true"
-		}
-		return "false"
-	}() + `,"session_id":"` + childSid + `","result":` + string(raw(text)) + `}`)})
+	link.emit(host.Line{N: 3, Data: []byte(busOut("agy", res))})
 }
 
 func waitForDelegation(t *testing.T, m *Manager, taskID string, pred func(DelegationTask) bool) DelegationTask {
@@ -88,7 +88,7 @@ func TestDelegationScenario1IdempotentRetryAndReconnect(t *testing.T) {
 
 	req := DelegationRequest{
 		ParentSession:  "parent-1",
-		ParentHarness:  sessionproto.HarnessClaude,
+		ParentHarness:  sessionproto.HarnessAgy,
 		ParentCwd:      dir,
 		TargetHarness:  sessionproto.HarnessCodex,
 		Task:           "只读核查接口缺陷",
@@ -158,16 +158,16 @@ func TestDelegationScenario2ProxyApprovalTwoClientsDenyAndIsolation(t *testing.T
 
 	// 两个客户端（1=Windows，2=Android）共同打开父会话
 	const parentSid = "parent-proxy-1"
-	if _, err := m.Request(1, "conv.open", []byte(`{"conv":"win","session":"`+parentSid+`","cwd":"`+dir+`","harness":"claude"}`)); err != nil {
+	if _, err := m.Request(1, "conv.open", []byte(`{"conv":"win","session":"`+parentSid+`","cwd":"`+dir+`","harness":"codex"}`)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.Request(2, "conv.open", []byte(`{"conv":"and","session":"`+parentSid+`","cwd":"`+dir+`","harness":"claude"}`)); err != nil {
+	if _, err := m.Request(2, "conv.open", []byte(`{"conv":"and","session":"`+parentSid+`","cwd":"`+dir+`","harness":"codex"}`)); err != nil {
 		t.Fatal(err)
 	}
 
 	task, _, err := m.DelegateTask(DelegationRequest{
 		ParentSession: parentSid,
-		ParentHarness: sessionproto.HarnessClaude,
+		ParentHarness: sessionproto.HarnessCodex,
 		ParentCwd:     dir,
 		TargetHarness: sessionproto.HarnessAgy,
 		Title:         "Agy 只读检查",
@@ -189,8 +189,13 @@ func TestDelegationScenario2ProxyApprovalTwoClientsDenyAndIsolation(t *testing.T
 		t.Fatal("未拉起 Agy 子进程")
 	}
 
-	// 子代理发起额外权限请求（can_use_tool）
-	childLink.emit(host.Line{N: 1, Data: []byte(`{"type":"control_request","request_id":"child-req-1","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"tu-1","input":{"command":"rm -rf /tmp/x"}}}`)})
+	// 子代理发起额外权限请求（permission_request）
+	childLink.emit(host.Line{N: 1, Data: []byte(busOut("agy", bridgeproto.PermissionRequestBody{
+		RequestID:  "child-req-1",
+		ToolName:   "run_command",
+		ToolCallID: "tu-1",
+		Input:      json.RawMessage(`{"CommandLine":"rm -rf /tmp/x"}`),
+	}))})
 
 	// 等待父会话收到独立 delegated_prompts 推送（而非混入 c.prompts）
 	proxyReqID := makeProxyReqID(task.TaskID, 1, "child-req-1")
@@ -313,20 +318,20 @@ func TestDelegationScenario3CancelSuccessRaceAndFollowup(t *testing.T) {
 	defer m.Release()
 
 	const parentSid = "parent-race-1"
-	if _, err := m.Request(1, "conv.open", []byte(`{"conv":"p","session":"`+parentSid+`","cwd":"`+dir+`","harness":"claude"}`)); err != nil {
+	if _, err := m.Request(1, "conv.open", []byte(`{"conv":"p","session":"`+parentSid+`","cwd":"`+dir+`","harness":"agy"}`)); err != nil {
 		t.Fatal(err)
 	}
 
 	// 同时派发两项任务：taskA 取消，taskB 正常完成并自动送回证据
 	taskA, _, err := m.DelegateTask(DelegationRequest{
-		ParentSession: parentSid, ParentHarness: sessionproto.HarnessClaude, ParentCwd: dir,
+		ParentSession: parentSid, ParentHarness: sessionproto.HarnessAgy, ParentCwd: dir,
 		TargetHarness: sessionproto.HarnessCodex, Title: "任务A", Task: "检查 A",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	taskB, _, err := m.DelegateTask(DelegationRequest{
-		ParentSession: parentSid, ParentHarness: sessionproto.HarnessClaude, ParentCwd: dir,
+		ParentSession: parentSid, ParentHarness: sessionproto.HarnessAgy, ParentCwd: dir,
 		TargetHarness: sessionproto.HarnessAgy, Title: "任务B", Task: "检查 B",
 	})
 	if err != nil {
@@ -428,7 +433,7 @@ func TestDelegationScenario4WriteFailureHandoverAndDedup(t *testing.T) {
 	_, _, err := seedStore.Create(DelegationTask{
 		TaskID:         "del-handover-1",
 		ParentSession:  "parent-ho",
-		ParentHarness:  sessionproto.HarnessClaude,
+		ParentHarness:  sessionproto.HarnessAgy,
 		ChildHarness:   sessionproto.HarnessCodex,
 		ChildSession:   "child-ho",
 		ChildHostKey:   "hk-child-ho",
@@ -534,11 +539,11 @@ func TestDelegationScenario5ParentClearedBlockedAndChildCrash(t *testing.T) {
 
 	// 子场景 A：父会话 /clear 换号后，原委派结果绝不串入新会话且标记 blocked_parent_gone
 	const oldParent = "parent-old-clear"
-	if _, err := m.Request(1, "conv.open", []byte(`{"conv":"p","session":"`+oldParent+`","cwd":"`+dir+`","harness":"claude"}`)); err != nil {
+	if _, err := m.Request(1, "conv.open", []byte(`{"conv":"p","session":"`+oldParent+`","cwd":"`+dir+`","harness":"agy"}`)); err != nil {
 		t.Fatal(err)
 	}
 	taskClear, _, err := m.DelegateTask(DelegationRequest{
-		ParentSession: oldParent, ParentHarness: sessionproto.HarnessClaude, ParentCwd: dir,
+		ParentSession: oldParent, ParentHarness: sessionproto.HarnessAgy, ParentCwd: dir,
 		TargetHarness: sessionproto.HarnessCodex, Task: "清空测试",
 	})
 	if err != nil {
@@ -547,7 +552,7 @@ func TestDelegationScenario5ParentClearedBlockedAndChildCrash(t *testing.T) {
 	parentConv := m.bySession[oldParent]
 	_, _ = parentConv.Call(func() (any, error) {
 		p := parentConv.authorize("", false, nil)
-		parentConv.receive(p, []byte(`{"type":"conversation_reset","session_id":"parent-new-after-clear"}`))
+		parentConv.receive(p, []byte(busOut("agy", bridgeproto.ConversationResetBody{NewSessionID: "parent-new-after-clear"})))
 		return nil, nil
 	})
 	mu.Lock()
@@ -567,7 +572,7 @@ func TestDelegationScenario5ParentClearedBlockedAndChildCrash(t *testing.T) {
 	// 子场景 B：父会话被外部终端接管 -> 不抢占终端，标 blocked_elsewhere
 	const termParent = "parent-terminal-blocked"
 	taskTerm, _, err := m.DelegateTask(DelegationRequest{
-		ParentSession: termParent, ParentHarness: sessionproto.HarnessClaude, ParentCwd: dir,
+		ParentSession: termParent, ParentHarness: sessionproto.HarnessCodex, ParentCwd: dir,
 		TargetHarness: sessionproto.HarnessAgy, Task: "终端占用测试",
 	})
 	if err != nil {
@@ -587,8 +592,8 @@ func TestDelegationScenario5ParentClearedBlockedAndChildCrash(t *testing.T) {
 
 	// 子场景 C：子进程异常退出 -> 必须记为 failed，绝不记为 completed
 	taskCrash, _, err := m.DelegateTask(DelegationRequest{
-		ParentSession: "parent-crash", ParentHarness: sessionproto.HarnessClaude, ParentCwd: dir,
-		TargetHarness: sessionproto.HarnessClaude, Task: "崩毁测试",
+		ParentSession: "parent-crash", ParentHarness: sessionproto.HarnessAgy, ParentCwd: dir,
+		TargetHarness: sessionproto.HarnessAgy, Task: "崩毁测试",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -605,14 +610,10 @@ func TestDelegationScenario5ParentClearedBlockedAndChildCrash(t *testing.T) {
 	}
 }
 
-// TestDelegationSixDirectionsEndToEnd 验证六向跨工具单层只读委派（Claude↔Codex、Claude↔Agy、Codex↔Agy）：
-// 覆盖三家真只读启动参数校验、预埋缺陷样例定位（文件/行号/理由）、同任务追问边界条件、不可信外部内容封装与执行树投影。
-func TestDelegationSixDirectionsEndToEnd(t *testing.T) {
+// TestDelegationCrossHarnessDirectionsEndToEnd 验证跨工具单层只读委派（Codex↔Agy）：
+// 覆盖两家真只读启动参数校验、预埋缺陷样例定位（文件/行号/理由）、同任务追问边界条件、不可信外部内容封装与执行树投影。
+func TestDelegationCrossHarnessDirectionsEndToEnd(t *testing.T) {
 	directions := [][2]string{
-		{sessionproto.HarnessClaude, sessionproto.HarnessCodex},
-		{sessionproto.HarnessCodex, sessionproto.HarnessClaude},
-		{sessionproto.HarnessClaude, sessionproto.HarnessAgy},
-		{sessionproto.HarnessAgy, sessionproto.HarnessClaude},
 		{sessionproto.HarnessCodex, sessionproto.HarnessAgy},
 		{sessionproto.HarnessAgy, sessionproto.HarnessCodex},
 	}
@@ -680,10 +681,6 @@ func TestDelegationSixDirectionsEndToEnd(t *testing.T) {
 				if !slices.Contains(childOpts.Args, "--cli-dir-name") || !slices.Contains(childOpts.Args, delegationAgyROCliDir) || !slices.Contains(childOpts.Args, "--sandbox") {
 					t.Fatalf("Agy 缺少 --cli-dir-name/--sandbox: %v", childOpts.Args)
 				}
-			case sessionproto.HarnessClaude:
-				if !slices.Contains(childOpts.Args, "--disallowedTools") || !slices.Contains(childOpts.Args, "--setting-sources") {
-					t.Fatalf("Claude 缺少 --disallowedTools/--setting-sources: %v", childOpts.Args)
-				}
 			}
 
 			childSid := "child-" + parentH + "-" + childH
@@ -749,13 +746,13 @@ func TestDelegationSecurityAndLifecycleHardening(t *testing.T) {
 
 	parentSid := "parent-sec-1"
 	otherSid := "other-sec-2"
-	if _, err := m.Request(1, "conv.open", []byte(`{"conv":"p","session":"`+parentSid+`","cwd":"`+dir+`","harness":"claude"}`)); err != nil {
+	if _, err := m.Request(1, "conv.open", []byte(`{"conv":"p","session":"`+parentSid+`","cwd":"`+dir+`","harness":"agy"}`)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.Request(1, "conv.open", []byte(`{"conv":"o","session":"`+otherSid+`","cwd":"`+dir+`","harness":"claude"}`)); err != nil {
+	if _, err := m.Request(1, "conv.open", []byte(`{"conv":"o","session":"`+otherSid+`","cwd":"`+dir+`","harness":"agy"}`)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.Request(1, "conv.open", []byte(`{"conv":"blank","cwd":"`+dir+`","harness":"claude"}`)); err != nil {
+	if _, err := m.Request(1, "conv.open", []byte(`{"conv":"blank","cwd":"`+dir+`","harness":"agy"}`)); err != nil {
 		t.Fatal(err)
 	}
 	parentConv := m.find(1, "p")
@@ -764,7 +761,7 @@ func TestDelegationSecurityAndLifecycleHardening(t *testing.T) {
 
 	task, _, err := m.DelegateTask(DelegationRequest{
 		ParentSession: parentSid,
-		ParentHarness: sessionproto.HarnessClaude,
+		ParentHarness: sessionproto.HarnessAgy,
 		ParentCwd:     dir,
 		TargetHarness: sessionproto.HarnessCodex,
 		Task:          "只读检查权限边界",
@@ -777,7 +774,12 @@ func TestDelegationSecurityAndLifecycleHardening(t *testing.T) {
 	mu.Unlock()
 
 	// 子会话发起需要审批的工具请求
-	childLink.emit(host.Line{Data: []byte(`{"type":"control_request","request_id":"req-ro-1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"git status"},"tool_use_id":"tu-ro-1"}}`)})
+	childLink.emit(host.Line{Data: []byte(busOut("codex", bridgeproto.PermissionRequestBody{
+		RequestID:  "req-ro-1",
+		ToolName:   "exec_command",
+		ToolCallID: "tu-ro-1",
+		Input:      json.RawMessage(`{"cmd":"git status"}`),
+	}))})
 	deadline := time.Now().Add(2 * time.Second)
 	var proxyID string
 	for time.Now().Before(deadline) {
@@ -846,7 +848,7 @@ func TestDelegationSecurityAndLifecycleHardening(t *testing.T) {
 	// 4. 忙碌中的委派子进程异常退出必须落盘为 failed，而非 cancelled
 	task2, _, err := m.DelegateTask(DelegationRequest{
 		ParentSession: parentSid,
-		ParentHarness: sessionproto.HarnessClaude,
+		ParentHarness: sessionproto.HarnessAgy,
 		ParentCwd:     dir,
 		TargetHarness: sessionproto.HarnessCodex,
 		Task:          "模拟忙碌中子进程崩溃",
@@ -868,9 +870,9 @@ func TestDelegationSecurityAndLifecycleHardening(t *testing.T) {
 	// 5. 第一轮完成后空闲子会话被 sweep 回收关闭，随后发起 FollowupDelegation 必须按原 ChildSession 自动复接而非报 errClosed
 	task3, _, err := m.DelegateTask(DelegationRequest{
 		ParentSession: parentSid,
-		ParentHarness: sessionproto.HarnessClaude,
+		ParentHarness: sessionproto.HarnessAgy,
 		ParentCwd:     dir,
-		TargetHarness: sessionproto.HarnessClaude,
+		TargetHarness: sessionproto.HarnessAgy,
 		Task:          "首轮完成后等待闲置回收再追问",
 	})
 	if err != nil {
@@ -1016,7 +1018,7 @@ func TestDelegationReviewRegressions(t *testing.T) {
 	}, func(int, any) {})
 	failedTask, _, startErr := failMgr.DelegateTask(DelegationRequest{
 		ParentSession: "p-fail",
-		ParentHarness: sessionproto.HarnessClaude,
+		ParentHarness: sessionproto.HarnessAgy,
 		ParentCwd:     dir,
 		TargetHarness: sessionproto.HarnessCodex,
 		Task:          "同步启动失败测试",
@@ -1052,18 +1054,18 @@ func TestDelegationReviewRegressions(t *testing.T) {
 	}, func(int, any) {})
 	defer m.Release()
 
-	cp := clonePromptForProxy(&prompt.Prompt{Kind: prompt.KindPermission, RequestID: "orig", IsPlan: true}, "del:t:r1:orig", "t", "claude", "s", "标题", 1)
+	cp := clonePromptForProxy(&prompt.Prompt{Kind: prompt.KindPermission, RequestID: "orig", IsPlan: true}, "del:t:r1:orig", "t", "agy", "s", "标题", 1)
 	if cp.IsPlan {
 		t.Fatal("只读委派代理审批克隆体必须清除 IsPlan")
 	}
 
 	const parentSid = "parent-reg-1"
-	if _, err := m.Request(1, "conv.open", []byte(`{"conv":"p","session":"`+parentSid+`","cwd":"`+dir+`","harness":"claude"}`)); err != nil {
+	if _, err := m.Request(1, "conv.open", []byte(`{"conv":"p","session":"`+parentSid+`","cwd":"`+dir+`","harness":"agy"}`)); err != nil {
 		t.Fatal(err)
 	}
 	task, _, err := m.DelegateTask(DelegationRequest{
 		ParentSession: parentSid,
-		ParentHarness: sessionproto.HarnessClaude,
+		ParentHarness: sessionproto.HarnessAgy,
 		ParentCwd:     dir,
 		TargetHarness: sessionproto.HarnessCodex,
 		Task:          "第一轮检查",
@@ -1178,7 +1180,7 @@ func TestDelegationBlockedReasonSplitsModelDiagnosticAndUILocales(t *testing.T) 
 	defer m.Release()
 
 	const parentSid = "parent-split-i18n"
-	if _, err := m.Request(1, "conv.open", []byte(`{"conv":"p","session":"`+parentSid+`","cwd":"`+dir+`","harness":"claude"}`)); err != nil {
+	if _, err := m.Request(1, "conv.open", []byte(`{"conv":"p","session":"`+parentSid+`","cwd":"`+dir+`","harness":"agy"}`)); err != nil {
 		t.Fatal(err)
 	}
 	parentConv := m.find(1, "p")
@@ -1186,7 +1188,7 @@ func TestDelegationBlockedReasonSplitsModelDiagnosticAndUILocales(t *testing.T) 
 	// 1. 工具确认被拒绝（带反馈）：父模型回传保持英文诊断，界面执行树失败带本地化种类码
 	taskTool, _, err := m.DelegateTask(DelegationRequest{
 		ParentSession: parentSid,
-		ParentHarness: sessionproto.HarnessClaude,
+		ParentHarness: sessionproto.HarnessAgy,
 		ParentCwd:     dir,
 		TargetHarness: sessionproto.HarnessCodex,
 		Task:          "验证工具拒绝多语言拆分",
@@ -1197,7 +1199,11 @@ func TestDelegationBlockedReasonSplitsModelDiagnosticAndUILocales(t *testing.T) 
 	mu.Lock()
 	childLink1 := linksByKey[taskTool.ChildHostKey]
 	mu.Unlock()
-	childLink1.emit(host.Line{N: 1, Data: []byte(`{"type":"control_request","request_id":"req-bash-1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"rm -rf /tmp/x"}}}`)})
+	childLink1.emit(host.Line{N: 1, Data: []byte(busOut("codex", bridgeproto.PermissionRequestBody{
+		RequestID: "req-bash-1",
+		ToolName:  "Bash",
+		Input:     json.RawMessage(`{"command":"rm -rf /tmp/x"}`),
+	}))})
 	proxyID := waitDelegatedProxyID(t, m, parentSid, taskTool.TaskID)
 	if handled, err := m.tryAnswerProxyPrompt(parentConv, proxyID, prompt.Reply{Kind: prompt.ReplyDeny, Feedback: "不要删 429 临时目录"}); !handled || err != nil {
 		t.Fatalf("拒绝代理审批失败: handled=%v err=%v", handled, err)
@@ -1271,7 +1277,7 @@ func TestDelegationBlockedReasonSplitsModelDiagnosticAndUILocales(t *testing.T) 
 	// 2. MCP 表单被拒绝：验证 delegatedElicitationDeclined 种类码
 	taskForm, _, err := m.DelegateTask(DelegationRequest{
 		ParentSession: parentSid,
-		ParentHarness: sessionproto.HarnessClaude,
+		ParentHarness: sessionproto.HarnessAgy,
 		ParentCwd:     dir,
 		TargetHarness: sessionproto.HarnessCodex,
 		Task:          "验证表单拒绝多语言拆分",
@@ -1282,7 +1288,12 @@ func TestDelegationBlockedReasonSplitsModelDiagnosticAndUILocales(t *testing.T) 
 	mu.Lock()
 	childLink2 := linksByKey[taskForm.ChildHostKey]
 	mu.Unlock()
-	childLink2.emit(host.Line{N: 1, Data: []byte(`{"type":"control_request","request_id":"req-form-1","request":{"subtype":"elicitation","mcp_server_name":"github","message":"请输入令牌","requested_schema":{"type":"object","properties":{"tok":{"type":"string"}}}}}`)})
+	childLink2.emit(host.Line{N: 1, Data: []byte(busOut("codex", bridgeproto.ElicitationRequestBody{
+		RequestID:       "req-form-1",
+		ServerName:      "github",
+		Message:         "请输入令牌",
+		RequestedSchema: json.RawMessage(`{"type":"object","properties":{"tok":{"type":"string"}}}`),
+	}))})
 	formProxyID := waitDelegatedProxyID(t, m, parentSid, taskForm.TaskID)
 	if handled, _, err := m.tryElicitProxyPrompt(parentConv, 1, formProxyID, prompt.ElicitDecline, nil); !handled || err != nil {
 		t.Fatalf("拒绝 MCP 表单失败: handled=%v err=%v", handled, err)
@@ -1330,7 +1341,7 @@ func TestDelegationFailurePrecedenceAfterDenialProgressAndQuota(t *testing.T) {
 	defer m.Release()
 
 	const parentSid = "parent-failure-precedence"
-	if _, err := m.Request(1, "conv.open", []byte(`{"conv":"p","session":"`+parentSid+`","cwd":"`+dir+`","harness":"claude"}`)); err != nil {
+	if _, err := m.Request(1, "conv.open", []byte(`{"conv":"p","session":"`+parentSid+`","cwd":"`+dir+`","harness":"agy"}`)); err != nil {
 		t.Fatal(err)
 	}
 	parentConv := m.find(1, "p")
@@ -1339,7 +1350,7 @@ func TestDelegationFailurePrecedenceAfterDenialProgressAndQuota(t *testing.T) {
 		t.Helper()
 		task, _, err := m.DelegateTask(DelegationRequest{
 			ParentSession: parentSid,
-			ParentHarness: sessionproto.HarnessClaude,
+			ParentHarness: sessionproto.HarnessAgy,
 			ParentCwd:     dir,
 			TargetHarness: sessionproto.HarnessCodex,
 			Task:          desc,
@@ -1369,17 +1380,31 @@ func TestDelegationFailurePrecedenceAfterDenialProgressAndQuota(t *testing.T) {
 	// 1. 拒绝审批后子会话继续推进后续步骤（新 assistant + tool_use + tool_result），随后因非额度错误失败：
 	//    旧拒绝原因必须清除，且终态错误不得被较早的助手文本或旧拒绝原因掩盖。
 	taskProgress, link1 := startTask("验证拒绝后推进后续步骤再失败")
-	link1.emit(host.Line{N: 1, Data: []byte(`{"type":"system","subtype":"init","session_id":"child-prog-1"}`)})
-	link1.emit(host.Line{N: 2, Data: []byte(`{"type":"assistant","session_id":"child-prog-1","message":{"id":"m1","role":"assistant","content":[{"type":"text","text":"准备执行命令"},{"type":"tool_use","id":"tu-bash-1","name":"Bash","input":{"command":"rm -rf /tmp/x"}}]}}`)})
-	link1.emit(host.Line{N: 3, Data: []byte(`{"type":"control_request","request_id":"req-prog-1","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"tu-bash-1","input":{"command":"rm -rf /tmp/x"}}}`)})
+	link1.emit(host.Line{N: 1, Data: []byte(initLineFor("codex", "child-prog-1"))})
+	link1.emit(host.Line{N: 2, Data: []byte(busOut("codex", bridgeproto.AssistantMessageBody{
+		MessageID: "m1",
+		Blocks: []bridgeproto.ContentBlock{
+			{Type: "text", Text: "准备执行命令"},
+			{Type: "tool_use", ToolID: "tu-bash-1", ToolName: "Bash", Input: json.RawMessage(`{"command":"rm -rf /tmp/x"}`)},
+		},
+	}))})
+	link1.emit(host.Line{N: 3, Data: []byte(busOut("codex", bridgeproto.PermissionRequestBody{
+		RequestID: "req-prog-1", ToolName: "Bash", ToolCallID: "tu-bash-1", Input: json.RawMessage(`{"command":"rm -rf /tmp/x"}`),
+	}))})
 	if handled, err := m.tryAnswerProxyPrompt(parentConv, waitDelegatedProxyID(t, m, parentSid, taskProgress.TaskID), prompt.Reply{Kind: prompt.ReplyDeny, Feedback: "不要删，改读 README"}); !handled || err != nil {
 		t.Fatalf("拒绝审批失败: handled=%v err=%v", handled, err)
 	}
 	// 先回放被拒绝工具自身的 tool_result，再推进到新步骤并命中非额度终态错误
-	link1.emit(host.Line{N: 4, Data: []byte(`{"type":"user","session_id":"child-prog-1","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu-bash-1","is_error":true,"content":"User denied tool request"}]}}`)})
-	link1.emit(host.Line{N: 5, Data: []byte(`{"type":"assistant","session_id":"child-prog-1","message":{"id":"m2","role":"assistant","content":[{"type":"text","text":"好的，改读 README"},{"type":"tool_use","id":"tu-read-2","name":"Read","input":{"file_path":"README.md"}}]}}`)})
-	link1.emit(host.Line{N: 6, Data: []byte(`{"type":"user","session_id":"child-prog-1","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu-read-2","is_error":false,"content":"# Zeta"}]}}`)})
-	link1.emit(host.Line{N: 7, Data: []byte(`{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"child-prog-1","result":"upstream 503 service unavailable"}`)})
+	link1.emit(host.Line{N: 4, Data: []byte(busOut("codex", bridgeproto.ToolResultBody{ToolCallID: "tu-bash-1", IsError: true, Text: "User denied tool request"}))})
+	link1.emit(host.Line{N: 5, Data: []byte(busOut("codex", bridgeproto.AssistantMessageBody{
+		MessageID: "m2",
+		Blocks: []bridgeproto.ContentBlock{
+			{Type: "text", Text: "好的，改读 README"},
+			{Type: "tool_use", ToolID: "tu-read-2", ToolName: "read_file", Input: json.RawMessage(`{"Path":"README.md"}`)},
+		},
+	}))})
+	link1.emit(host.Line{N: 6, Data: []byte(busOut("codex", bridgeproto.ToolResultBody{ToolCallID: "tu-read-2", Text: "# Zeta"}))})
+	link1.emit(host.Line{N: 7, Data: []byte(busOut("codex", bridgeproto.TurnResultBody{Outcome: bridgeproto.OutcomeFailed, IsError: true, ErrorMessage: "upstream 503 service unavailable"}))})
 
 	doneProg := waitForDelegation(t, m, taskProgress.TaskID, func(d DelegationTask) bool {
 		return d.ExecStatus == DelegationExecFailed && d.DeliveryStatus != DelegationDeliveryPending
@@ -1411,14 +1436,22 @@ func TestDelegationFailurePrecedenceAfterDenialProgressAndQuota(t *testing.T) {
 
 	// 2. 拒绝审批后未推进后续步骤、紧接着命中额度错误（result 429）：quota 必须优先于旧拒绝原因与较早助手文本
 	taskQuota, link2 := startTask("验证拒绝后立刻命中额度错误")
-	link2.emit(host.Line{N: 1, Data: []byte(`{"type":"system","subtype":"init","session_id":"child-quota-1"}`)})
-	link2.emit(host.Line{N: 2, Data: []byte(`{"type":"assistant","session_id":"child-quota-1","message":{"id":"qm1","role":"assistant","content":[{"type":"text","text":"准备运行命令"},{"type":"tool_use","id":"tu-q-1","name":"Bash","input":{"command":"ls"}}]}}`)})
-	link2.emit(host.Line{N: 3, Data: []byte(`{"type":"control_request","request_id":"req-q-1","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"tu-q-1","input":{"command":"ls"}}}`)})
+	link2.emit(host.Line{N: 1, Data: []byte(initLineFor("codex", "child-quota-1"))})
+	link2.emit(host.Line{N: 2, Data: []byte(busOut("codex", bridgeproto.AssistantMessageBody{
+		MessageID: "qm1",
+		Blocks: []bridgeproto.ContentBlock{
+			{Type: "text", Text: "准备运行命令"},
+			{Type: "tool_use", ToolID: "tu-q-1", ToolName: "Bash", Input: json.RawMessage(`{"command":"ls"}`)},
+		},
+	}))})
+	link2.emit(host.Line{N: 3, Data: []byte(busOut("codex", bridgeproto.PermissionRequestBody{
+		RequestID: "req-q-1", ToolName: "Bash", ToolCallID: "tu-q-1", Input: json.RawMessage(`{"command":"ls"}`),
+	}))})
 	if handled, err := m.tryAnswerProxyPrompt(parentConv, waitDelegatedProxyID(t, m, parentSid, taskQuota.TaskID), prompt.Reply{Kind: prompt.ReplyDeny, Feedback: "改用只读方式"}); !handled || err != nil {
 		t.Fatalf("拒绝审批失败: handled=%v err=%v", handled, err)
 	}
-	link2.emit(host.Line{N: 4, Data: []byte(`{"type":"user","session_id":"child-quota-1","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu-q-1","is_error":true,"content":"User denied"}]}}`)})
-	link2.emit(host.Line{N: 5, Data: []byte(`{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"child-quota-1","result":"429 rate limit exceeded"}`)})
+	link2.emit(host.Line{N: 4, Data: []byte(busOut("codex", bridgeproto.ToolResultBody{ToolCallID: "tu-q-1", IsError: true, Text: "User denied"}))})
+	link2.emit(host.Line{N: 5, Data: []byte(busOut("codex", bridgeproto.TurnResultBody{Outcome: bridgeproto.OutcomeFailed, IsError: true, ErrorMessage: "429 rate limit exceeded"}))})
 
 	doneQuota := waitForDelegation(t, m, taskQuota.TaskID, func(d DelegationTask) bool {
 		return d.ExecStatus == DelegationExecFailed && d.DeliveryStatus != DelegationDeliveryPending
@@ -1447,17 +1480,24 @@ func TestDelegationFailurePrecedenceAfterDenialProgressAndQuota(t *testing.T) {
 	// 3. 拒绝审批后仅收到被拒绝工具自身的 tool_result、含 429 的 permission_denied 与嵌套子代理插话，随后以空正文 result 失败：
 	//    属于真正的拒绝导致失败，仍应保留本地化拒绝原因（且反馈/permission_denied 里的 429 不得误判为 quota）。
 	taskDeniedOnly, link3 := startTask("验证仅被拒后失败保留拒绝原因")
-	link3.emit(host.Line{N: 1, Data: []byte(`{"type":"system","subtype":"init","session_id":"child-deny-only"}`)})
-	link3.emit(host.Line{N: 2, Data: []byte(`{"type":"assistant","session_id":"child-deny-only","message":{"id":"dm1","role":"assistant","content":[{"type":"tool_use","id":"tu-deny-only","name":"Bash","input":{"command":"rm -rf /tmp/429"}}]}}`)})
-	link3.emit(host.Line{N: 3, Data: []byte(`{"type":"control_request","request_id":"req-deny-only","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"tu-deny-only","input":{"command":"rm -rf /tmp/429"}}}`)})
+	link3.emit(host.Line{N: 1, Data: []byte(initLineFor("codex", "child-deny-only"))})
+	link3.emit(host.Line{N: 2, Data: []byte(busOut("codex", bridgeproto.AssistantMessageBody{
+		MessageID: "dm1",
+		Blocks:    []bridgeproto.ContentBlock{{Type: "tool_use", ToolID: "tu-deny-only", ToolName: "Bash", Input: json.RawMessage(`{"command":"rm -rf /tmp/429"}`)}},
+	}))})
+	link3.emit(host.Line{N: 3, Data: []byte(busOut("codex", bridgeproto.PermissionRequestBody{
+		RequestID: "req-deny-only", ToolName: "Bash", ToolCallID: "tu-deny-only", Input: json.RawMessage(`{"command":"rm -rf /tmp/429"}`),
+	}))})
 	if handled, err := m.tryAnswerProxyPrompt(parentConv, waitDelegatedProxyID(t, m, parentSid, taskDeniedOnly.TaskID), prompt.Reply{Kind: prompt.ReplyDeny, Feedback: "禁止删除 429 目录"}); !handled || err != nil {
 		t.Fatalf("拒绝审批失败: handled=%v err=%v", handled, err)
 	}
-	link3.emit(host.Line{N: 4, Data: []byte(`{"type":"user","session_id":"child-deny-only","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu-deny-only","is_error":true,"content":"User denied"}]}}`)})
-	link3.emit(host.Line{N: 5, Data: []byte(`{"type":"assistant","parent_tool_use_id":"sub-parent-1","session_id":"child-deny-only","message":{"id":"sub-m1","role":"assistant","content":[{"type":"text","text":"subagent noise"}]}}`)})
-	link3.emit(host.Line{N: 6, Data: []byte(`{"type":"stream_event","session_id":"child-deny-only","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"tail"}}}`)})
-	link3.emit(host.Line{N: 7, Data: []byte(`{"type":"system","subtype":"permission_denied","tool_name":"Bash","denial_reason":"禁止删除 429 目录"}`)})
-	link3.emit(host.Line{N: 8, Data: []byte(`{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"child-deny-only"}`)})
+	link3.emit(host.Line{N: 4, Data: []byte(busOut("codex", bridgeproto.ToolResultBody{ToolCallID: "tu-deny-only", IsError: true, Text: "User denied"}))})
+	link3.emit(host.Line{N: 5, Data: []byte(busOutHdr(bridgeproto.Header{Harness: "codex", ParentAgentID: "sub-parent-1"}, bridgeproto.AssistantMessageBody{
+		MessageID: "sub-m1",
+		Blocks:    []bridgeproto.ContentBlock{{Type: "text", Text: "subagent noise"}},
+	}))})
+	link3.emit(host.Line{N: 6, Data: []byte(busOut("codex", bridgeproto.NoticeBody{Subtype: "permission_denied", ToolName: "Bash", DenialReason: "禁止删除 429 目录"}))})
+	link3.emit(host.Line{N: 7, Data: []byte(busOut("codex", bridgeproto.TurnResultBody{Outcome: bridgeproto.OutcomeFailed, IsError: true}))})
 
 	waitForDelegation(t, m, taskDeniedOnly.TaskID, func(d DelegationTask) bool {
 		return d.ExecStatus == DelegationExecFailed && d.DeliveryStatus != DelegationDeliveryPending
@@ -1470,13 +1510,18 @@ func TestDelegationFailurePrecedenceAfterDenialProgressAndQuota(t *testing.T) {
 
 	// 4. 拒绝审批后子会话推进到 api_error（空 result 正文）再失败：应提取 api_error 原文并清除旧拒绝原因
 	taskAPI, link4 := startTask("验证拒绝后遇到 api_error")
-	link4.emit(host.Line{N: 1, Data: []byte(`{"type":"system","subtype":"init","session_id":"child-api-err"}`)})
-	link4.emit(host.Line{N: 2, Data: []byte(`{"type":"control_request","request_id":"req-api-1","request":{"subtype":"elicitation","mcp_server_name":"github","message":"请输入令牌","requested_schema":{"type":"object","properties":{"tok":{"type":"string"}}}}}`)})
+	link4.emit(host.Line{N: 1, Data: []byte(initLineFor("codex", "child-api-err"))})
+	link4.emit(host.Line{N: 2, Data: []byte(busOut("codex", bridgeproto.ElicitationRequestBody{
+		RequestID:       "req-api-1",
+		ServerName:      "github",
+		Message:         "请输入令牌",
+		RequestedSchema: json.RawMessage(`{"type":"object","properties":{"tok":{"type":"string"}}}`),
+	}))})
 	if handled, _, err := m.tryElicitProxyPrompt(parentConv, 1, waitDelegatedProxyID(t, m, parentSid, taskAPI.TaskID), prompt.ElicitDecline, nil); !handled || err != nil {
 		t.Fatalf("拒绝表单失败: handled=%v err=%v", handled, err)
 	}
-	link4.emit(host.Line{N: 3, Data: []byte(`{"type":"system","subtype":"api_error","error":{"message":"502 bad gateway"}}`)})
-	link4.emit(host.Line{N: 4, Data: []byte(`{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"child-api-err"}`)})
+	link4.emit(host.Line{N: 3, Data: []byte(busOut("codex", bridgeproto.NoticeBody{Subtype: "api_error", Message: "502 bad gateway"}))})
+	link4.emit(host.Line{N: 4, Data: []byte(busOut("codex", bridgeproto.TurnResultBody{Outcome: bridgeproto.OutcomeFailed, IsError: true}))})
 
 	doneAPI := waitForDelegation(t, m, taskAPI.TaskID, func(d DelegationTask) bool {
 		return d.ExecStatus == DelegationExecFailed && d.DeliveryStatus != DelegationDeliveryPending
@@ -1492,11 +1537,15 @@ func TestDelegationFailurePrecedenceAfterDenialProgressAndQuota(t *testing.T) {
 
 	// 5. 拒绝首个审批 -> 发起新审批并拒绝第二个审批 -> 立即退出：应展示第二个拒绝原因而非第一个
 	taskSecondDeny, link5 := startTask("验证第二次拒绝覆盖第一次拒绝")
-	link5.emit(host.Line{N: 1, Data: []byte(`{"type":"control_request","request_id":"req-d1","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"tu-d1","input":{"command":"rm"}}}`)})
+	link5.emit(host.Line{N: 1, Data: []byte(busOut("codex", bridgeproto.PermissionRequestBody{
+		RequestID: "req-d1", ToolName: "Bash", ToolCallID: "tu-d1", Input: json.RawMessage(`{"command":"rm"}`),
+	}))})
 	if handled, err := m.tryAnswerProxyPrompt(parentConv, waitDelegatedProxyID(t, m, parentSid, taskSecondDeny.TaskID), prompt.Reply{Kind: prompt.ReplyDeny, Feedback: "别用 Bash"}); !handled || err != nil {
 		t.Fatalf("第一次拒绝失败: handled=%v err=%v", handled, err)
 	}
-	link5.emit(host.Line{N: 2, Data: []byte(`{"type":"control_request","request_id":"req-d2","request":{"subtype":"can_use_tool","tool_name":"WebFetch","tool_use_id":"tu-d2","input":{"url":"https://example.com"}}}`)})
+	link5.emit(host.Line{N: 2, Data: []byte(busOut("codex", bridgeproto.PermissionRequestBody{
+		RequestID: "req-d2", ToolName: "WebFetch", ToolCallID: "tu-d2", Input: json.RawMessage(`{"url":"https://example.com"}`),
+	}))})
 	if handled, err := m.tryAnswerProxyPrompt(parentConv, waitDelegatedProxyID(t, m, parentSid, taskSecondDeny.TaskID), prompt.Reply{Kind: prompt.ReplyDeny, Feedback: "别联网"}); !handled || err != nil {
 		t.Fatalf("第二次拒绝失败: handled=%v err=%v", handled, err)
 	}
@@ -1510,15 +1559,17 @@ func TestDelegationFailurePrecedenceAfterDenialProgressAndQuota(t *testing.T) {
 		t.Fatalf("第二次拒绝应覆盖第一次拒绝原因，实际=%+v", node5.Failure)
 	}
 
-	// 6. 拒绝后遇到仅带 rate_limits.resets_at 的 api_error 与空 result：须按英文限流提示识别为 quota
+	// 6. 拒绝后遇到仅带 resets_at 的 api_error 与空 result：须按英文限流提示识别为 quota
 	taskRateHint, link6 := startTask("验证结构化限流 api_error 识别为 quota")
-	link6.emit(host.Line{N: 1, Data: []byte(`{"type":"system","subtype":"init","session_id":"child-rate-hint"}`)})
-	link6.emit(host.Line{N: 2, Data: []byte(`{"type":"control_request","request_id":"req-rh-1","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"tu-rh-1","input":{"command":"ls"}}}`)})
+	link6.emit(host.Line{N: 1, Data: []byte(initLineFor("codex", "child-rate-hint"))})
+	link6.emit(host.Line{N: 2, Data: []byte(busOut("codex", bridgeproto.PermissionRequestBody{
+		RequestID: "req-rh-1", ToolName: "Bash", ToolCallID: "tu-rh-1", Input: json.RawMessage(`{"command":"ls"}`),
+	}))})
 	if handled, err := m.tryAnswerProxyPrompt(parentConv, waitDelegatedProxyID(t, m, parentSid, taskRateHint.TaskID), prompt.Reply{Kind: prompt.ReplyDeny, Feedback: "别跑命令"}); !handled || err != nil {
 		t.Fatalf("拒绝审批失败: handled=%v err=%v", handled, err)
 	}
-	link6.emit(host.Line{N: 3, Data: []byte(`{"type":"system","subtype":"api_error","rate_limits":{"resets_at":"21:00"}}`)})
-	link6.emit(host.Line{N: 4, Data: []byte(`{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"child-rate-hint"}`)})
+	link6.emit(host.Line{N: 3, Data: []byte(busOut("codex", bridgeproto.NoticeBody{Subtype: "api_error", ResetsAt: "21:00"}))})
+	link6.emit(host.Line{N: 4, Data: []byte(busOut("codex", bridgeproto.TurnResultBody{Outcome: bridgeproto.OutcomeFailed, IsError: true}))})
 	doneRateHint := waitForDelegation(t, m, taskRateHint.TaskID, func(d DelegationTask) bool {
 		return d.ExecStatus == DelegationExecFailed && d.DeliveryStatus != DelegationDeliveryPending
 	})
@@ -1533,7 +1584,12 @@ func TestDelegationFailurePrecedenceAfterDenialProgressAndQuota(t *testing.T) {
 
 	// 7. 异步提问拒答不得误记为阻塞性工具拒绝
 	taskAsyncQ, link7 := startTask("验证异步提问拒答不记阻塞拒绝")
-	link7.emit(host.Line{N: 1, Data: []byte(`{"type":"control_request","request_id":"req-aq-1","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","async_question":true,"input":{"questions":[{"question":"选哪个","answer_key":"k1"}]}}}`)})
+	link7.emit(host.Line{N: 1, Data: []byte(busOut("codex", bridgeproto.PermissionRequestBody{
+		RequestID: "req-aq-1",
+		ToolName:  "AskUserQuestion",
+		Input:     json.RawMessage(`{"questions":[{"question":"选哪个","answer_key":"k1"}]}`),
+		Meta:      json.RawMessage(`{"async_question":true}`),
+	}))})
 	if handled, err := m.tryAnswerProxyPrompt(parentConv, waitDelegatedProxyID(t, m, parentSid, taskAsyncQ.TaskID), prompt.Reply{Kind: prompt.ReplyDeny}); !handled || err != nil {
 		t.Fatalf("跳过异步提问失败: handled=%v err=%v", handled, err)
 	}

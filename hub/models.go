@@ -94,7 +94,11 @@ func (h *Hub) ModelSource(backend, tool string, reopen bool) *ModelSource {
 // ModelSourceFor 取设备 backend 上工具 tool 在连接 r 下的模型来源缓存，必要时发起后台 config.models.read。
 // r 为 nil 时清除对应缓存并返回 nil；仅在主线程调用。
 func (h *Hub) ModelSourceFor(backend, tool string, r *Remote, reopen bool) *ModelSource {
-	tool = sessionproto.NormalizeHarness(tool)
+	parsed, err := sessionproto.ParseHarness(tool)
+	if err != nil {
+		return nil
+	}
+	tool = parsed
 	k := modelKey{backend: backend, harness: tool}
 	if r == nil {
 		if _, ok := h.modelLists[k]; ok {
@@ -137,7 +141,11 @@ func (h *Hub) CachedModelSource(backend, tool string) *ModelSource {
 	if backend == "" || h.modelLists == nil {
 		return nil
 	}
-	s := h.modelLists[modelKey{backend: backend, harness: sessionproto.NormalizeHarness(tool)}]
+	parsed, err := sessionproto.ParseHarness(tool)
+	if err != nil {
+		return nil
+	}
+	s := h.modelLists[modelKey{backend: backend, harness: parsed}]
 	if s != nil && !s.Current(s.remote) {
 		return nil
 	}
@@ -330,7 +338,8 @@ func (s *ModelSource) setHarness(list []chat.ModelOption) {
 // 目录即工具清单的工具（catalogIsList）不采纳，只在对不上时重读目录。
 // token 可为 nil（调用方不按对话跟踪来源切换时）。
 func (s *ModelSource) ObserveConversation(token **ModelHarness, tool string, reported []chat.ModelOption) {
-	if s == nil || sessionproto.NormalizeHarness(tool) != s.tool {
+	parsed, err := sessionproto.ParseHarness(tool)
+	if s == nil || err != nil || parsed != s.tool {
 		return
 	}
 	if token != nil {
@@ -432,7 +441,10 @@ func (s *ModelSource) BuildChoices() []chat.ModelChoice {
 
 // BuildMenu 计算输入栏模型菜单投影（s 为 nil 时按 tool 与 state 生成未就绪菜单）。
 func (s *ModelSource) BuildMenu(tool string, state chat.State) chat.ModelMenuSpec {
-	in := chat.ModelMenuInput{State: state, Tool: sessionproto.NormalizeHarness(tool)}
+	if parsed, err := sessionproto.ParseHarness(tool); err == nil {
+		tool = parsed
+	}
+	in := chat.ModelMenuInput{State: state, Tool: tool}
 	if s != nil {
 		in.Tool = s.tool
 		in.Catalog = s.catalog
@@ -463,7 +475,11 @@ func (s *ModelSource) ModelLists(reported []chat.ModelOption) [][]chat.ModelOpti
 
 // ModelsFor 问这台设备上指定 harness 名称对应的模型清单：开一个不发消息的临时对话调 conv.prepare 等清单推来。
 func (r *Remote) ModelsFor(ctx context.Context, cwd, harness string) ([]chat.ModelOption, error) {
-	conv, err := r.conn.client.Open(ctx, chat.Spec{Cwd: cwd, Harness: sessionproto.NormalizeHarness(harness)})
+	parsed, err := sessionproto.ParseHarness(harness)
+	if err != nil {
+		return nil, err
+	}
+	conv, err := r.conn.client.Open(ctx, chat.Spec{Cwd: cwd, Harness: parsed})
 	if err != nil {
 		return nil, err
 	}

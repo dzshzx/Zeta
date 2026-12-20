@@ -6,7 +6,7 @@
       {
         "kind": "tool",
         "id": "sh-1",
-        "name": "Bash",
+        "name": "run_command",
         "input": {
           "command": "ls -la\r\nsecond line",
           "description": "! ls -la"
@@ -33,7 +33,7 @@
       {
         "kind": "tool",
         "id": "sh-2",
-        "name": "Bash",
+        "name": "run_command",
         "input": {
           "command": "",
           "description": "! "
@@ -54,7 +54,7 @@
       {
         "kind": "tool",
         "id": "sh-3",
-        "name": "Bash",
+        "name": "run_command",
         "input": {
           "command": "true",
           "description": "! true"

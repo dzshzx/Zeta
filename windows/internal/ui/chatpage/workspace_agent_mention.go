@@ -15,7 +15,7 @@ import (
 
 // 只把开头的 @ 词当选择收件人的入口。单独开子代理输入框，保留主对话的草稿和附件。
 func (p *chatPane) agentMentionText() string {
-	if p.acts.editing != nil || !p.state.CanQuerySubagents() || !strings.HasPrefix(p.input.visible, "@") {
+	if !p.state.CanQuerySubagents() || !strings.HasPrefix(p.input.visible, "@") {
 		return ""
 	}
 	text, caret := p.slashInput()

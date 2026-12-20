@@ -92,7 +92,7 @@ func (nopWriteCloser) Close() error { return nil }
 
 func fakeHelloThenEOF(t *testing.T) *sshlink.Process {
 	t.Helper()
-	outR := strings.NewReader(`{"type":"zeta_hello","protocol":8,"hostname":"box"}` + "\n")
+	outR := strings.NewReader(`{"type":"zeta_hello","protocol":9,"hostname":"box"}` + "\n")
 	errR := strings.NewReader("")
 	return sshlink.NewProcess(nopWriteCloser{io.Discard}, outR, errR, func() int { return 0 }, func() {})
 }
@@ -101,7 +101,7 @@ func TestServeReportsCoreStartupErrorBeforeReady(t *testing.T) {
 	p := fakeHelloThenEOF(t)
 	p.Stdout = strings.NewReader("{\"type\":\"zeta_hello\",\"protocol\":0,\"error\":\"无法启动核心：路径过长\"}\n")
 	connected := false
-	if got := new(Serve).read(p, make(chan struct{}), &connected); connected || got != "无法启动核心：路径过长" {
-		t.Fatalf("connected=%v problem=%s", connected, got)
+	if got, fatal := new(Serve).read(p, make(chan struct{}), &connected); connected || fatal || got != "无法启动核心：路径过长" {
+		t.Fatalf("connected=%v fatal=%v problem=%s", connected, fatal, got)
 	}
 }

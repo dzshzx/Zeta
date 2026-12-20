@@ -123,11 +123,11 @@ func TestDelegationSubagentWatchLifecycleAndIsolation(t *testing.T) {
 		ParentSession: parentSid,
 		ParentHarness: sessionproto.HarnessCodex,
 		ParentCwd:     dir,
-		TargetHarness: sessionproto.HarnessClaude,
+		TargetHarness: sessionproto.HarnessAgy,
 		Task:          "审查 calc.go 除零风险",
 		Title:         "审查 calc.go",
 		Cwd:           childCwd,
-		Model:         "claude-sonnet-4-6",
+		Model:         "gemini-2.5-pro",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -203,9 +203,9 @@ func TestDelegationSubagentWatchLifecycleAndIsolation(t *testing.T) {
 			Effort: "high",
 			Message: transcript.Message{
 				ID:    "m1",
-				Model: "claude-sonnet-4-6",
+				Model: "gemini-2.5-pro",
 				Content: transcript.Content{Blocks: []transcript.Block{
-					{Type: "tool_use", ID: "toolu_bash_1", Name: "Bash", Input: json.RawMessage(`{"command":"go test ./calc"}`)},
+					{Type: "tool_use", ID: "toolu_bash_1", Name: "run_command", Input: json.RawMessage(`{"CommandLine":"go test ./calc"}`)},
 				}},
 			},
 		},
@@ -251,7 +251,7 @@ func TestDelegationSubagentWatchLifecycleAndIsolation(t *testing.T) {
 		}
 	}
 	mu.Unlock()
-	if matchedReq == nil || matchedReq.DelegatedHarness != sessionproto.HarnessClaude || matchedReq.Cwd != childCwd {
+	if matchedReq == nil || matchedReq.DelegatedHarness != sessionproto.HarnessAgy || matchedReq.Cwd != childCwd {
 		t.Fatalf("SubagentRequest 应携带委派工具、子会话号与子工作目录: %+v", matchedReq)
 	}
 
@@ -340,7 +340,7 @@ func TestDelegationSubagentWatchLifecycleAndIsolation(t *testing.T) {
 	mu.Unlock()
 	otherTask, _, err := m.DelegateTask(DelegationRequest{
 		ParentSession: otherParentSid,
-		ParentHarness: sessionproto.HarnessClaude,
+		ParentHarness: sessionproto.HarnessAgy,
 		ParentCwd:     dir,
 		TargetHarness: sessionproto.HarnessCodex,
 		Task:          "别的会话的任务",

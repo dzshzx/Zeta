@@ -23,7 +23,7 @@ func TestCodexAutoApprovesFollowsConfig(t *testing.T) {
 	if err := os.Mkdir(filepath.Dir(cfg), 0700); err != nil {
 		t.Fatal(err)
 	}
-	auto := For("codex").Conversation(&Env{Home: home}, func() {}).AutoApproves
+	auto := Of(harnessdef.Codex).Conversation(&Env{Home: home}, func() {}).AutoApproves
 	if !auto("config", nil) {
 		t.Fatal("没有配置时是完全访问，应算自动放行")
 	}
@@ -73,7 +73,7 @@ func TestCodexModeCapabilitiesBeforeFirstTurn(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "models_cache.json"), []byte(data), 0600); err != nil {
 		t.Fatal(err)
 	}
-	h := For("codex").Conversation(&Env{Home: home}, func() {})
+	h := Of(harnessdef.Codex).Conversation(&Env{Home: home}, func() {})
 	var list []struct {
 		Value, DefaultEffort              string
 		SupportedEffortLevels, SpeedTiers []string
@@ -335,7 +335,7 @@ func TestCodexSessionDeleteClearsSubagentAndZstCache(t *testing.T) {
 	warmCaches := func(t *testing.T, e *Env, parentID, childPath, grandPath string, withTree bool) {
 		t.Helper()
 		if withTree {
-			if _, ok, err := For("codex").FindSubagent(e, "c_child", "", []string{parentID}); err != nil || !ok {
+			if _, ok, err := Of(harnessdef.Codex).FindSubagent(e, "c_child", "", []string{parentID}); err != nil || !ok {
 				t.Fatalf("FindSubagent failed: ok=%v err=%v", ok, err)
 			}
 		}
@@ -388,7 +388,7 @@ func TestCodexSessionDeleteClearsSubagentAndZstCache(t *testing.T) {
 		e, parentID, _, _, childPath, _, grandPath := setupTree(t)
 		warmCaches(t, e, parentID, childPath, grandPath, true)
 
-		del, ok, err := For("codex").DeleteUnrecorded(e, parentID)
+		del, ok, err := Of(harnessdef.Codex).DeleteUnrecorded(e, parentID)
 		if err != nil || !ok || del.File == "" {
 			t.Fatalf("DeleteUnrecorded = (%+v, %v, %v)", del, ok, err)
 		}
@@ -442,7 +442,7 @@ func TestCodexSubagentCacheEnvConcurrentReadAndDelete(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for j := 0; j < 20; j++ {
-				_, _, _ = For("codex").FindSubagent(e1, "c1", "", []string{parentID})
+				_, _, _ = Of(harnessdef.Codex).FindSubagent(e1, "c1", "", []string{parentID})
 				rc := OpenRecord(childPath)
 				if got, err := rc.ReadSubagentChunk(e1, 0, 0, len(rawChild)*3/4); err == nil {
 					_, _ = rc.ReadSubagentChunk(e1, got.NextOffset, got.NextLine, 1<<20)

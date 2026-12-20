@@ -50,7 +50,7 @@ class SessionListTest {
     private fun summary(id: String, title: String = "会话 $id") =
         SessionSummary(
             id,
-            "/home/dzshzx/.claude/projects/-w/$id.jsonl",
+            "/home/dzshzx/.codex/sessions/2026/12/05/$id.jsonl",
             "/workspace/claude",
             title,
             "",

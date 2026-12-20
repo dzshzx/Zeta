@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
-	"github.com/dzshzx/Zeta/helper/claudestore"
 	"github.com/dzshzx/Zeta/helper/codexstore"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/lastline"
@@ -33,14 +32,8 @@ func (r codexRecord) ListFlags(pin, archive bool) (bool, bool, bool) {
 	return pin, archive, codexstore.IsSubagentRecord(r.path)
 }
 
-func (claudeRecord) ListFlags(pin, archive bool) (bool, bool, bool) { return pin, archive, false }
-
 func (r agyRecord) ThreadTimes(ctx context.Context, p ThreadCursor) (int64, sessionproto.ThreadEvent, sessionproto.ThreadEvent, error) {
 	return readThreadTimes(ctx, r.path, p, agystore.ThreadEvent)
-}
-
-func (r claudeRecord) ThreadTimes(ctx context.Context, p ThreadCursor) (int64, sessionproto.ThreadEvent, sessionproto.ThreadEvent, error) {
-	return readThreadTimes(ctx, r.path, p, claudestore.ThreadEvent)
 }
 
 func (r codexRecord) ThreadTimes(ctx context.Context, p ThreadCursor) (int64, sessionproto.ThreadEvent, sessionproto.ThreadEvent, error) {

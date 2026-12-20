@@ -1,4 +1,4 @@
-// Command zeta 是 Zeta 的 Windows 桌面版：经 SSH 用远程设备上的 Claude Code（见 docs/desktop.md）。
+// Command zeta 是 Zeta 的 Windows 桌面版：经 SSH 用远程设备上的 AI 编程助手（Antigravity / Codex，见 docs/desktop.md）。
 package main
 
 import (

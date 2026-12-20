@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/hub"
-	"github.com/dzshzx/Zeta/hub/chat/items"
 	hubpicker "github.com/dzshzx/Zeta/hub/dirpicker"
 	"github.com/dzshzx/Zeta/windows/internal/ui/dirpicker"
 )
@@ -29,32 +28,14 @@ func TestPaneDialogMutualExclusionAndCleanup(t *testing.T) {
 	if got := p.dialog.active(); got != paneDialogEndChat {
 		t.Fatalf("打开结束对话确认后 active = %v，期望 paneDialogEndChat", got)
 	}
-	if p.dialog.confirmState() != nil || p.dialog.launchState() != nil || p.dialog.mcpState() != nil {
+	if p.dialog.launchState() != nil {
 		t.Fatal("处于结束对话确认态时不应暴露其他模态状态")
 	}
 
-	// 切到消息确认框：自动覆盖上一个模态。
-	cf := &confirm{kind: confirmDrop, user: items.Item{ID: "u1"}, open: true}
-	p.dialog.openConfirm(cf)
-	if got := p.dialog.active(); got != paneDialogConfirm || p.dialog.confirmState() != cf {
-		t.Fatalf("切到消息确认框失败：active=%v confirm=%v", got, p.dialog.confirmState())
-	}
-
-	// 切到启动项对话框：清掉 confirm。
+	// 切到启动项对话框：自动覆盖结束对话确认。
 	launch := p.dialog.openLaunch(launchState{agent: "reviewer", sandbox: true})
 	if got := p.dialog.active(); got != paneDialogLaunch || p.dialog.launchState() != launch || !launch.open {
 		t.Fatalf("切到启动项失败：active=%v launch=%v", got, p.dialog.launchState())
-	}
-	if p.dialog.confirmState() != nil {
-		t.Fatal("切到启动项后未清空消息确认框状态")
-	}
-
-	mcp1 := p.dialog.openMCP()
-	if got := p.dialog.active(); got != paneDialogMCP || p.dialog.mcpState() != mcp1 {
-		t.Fatalf("第一次打开 MCP 面板：active=%v mcp=%+v", got, mcp1)
-	}
-	if p.dialog.launchState() != nil {
-		t.Fatal("切到 MCP 面板后未清空启动项状态")
 	}
 
 	p.dialog.openCwd(dirpicker.Options{
@@ -67,21 +48,21 @@ func TestPaneDialogMutualExclusionAndCleanup(t *testing.T) {
 	if got := p.dialog.active(); got != paneDialogCwd || !p.dialog.cwd.IsOpen() {
 		t.Fatalf("切到目录选择器失败：active=%v cwdOpen=%v", got, p.dialog.cwd.IsOpen())
 	}
-	if p.dialog.mcpState() != nil {
-		t.Fatal("切走后 MCP 面板仍在活动")
+	if p.dialog.launchState() != nil {
+		t.Fatal("切走后启动项弹窗仍在活动")
 	}
 
-	mcp2 := p.dialog.openMCP()
+	launch2 := p.dialog.openLaunch(launchState{agent: "coder", sandbox: false})
 	if p.dialog.cwd.IsOpen() {
-		t.Fatal("从目录选择器切到 MCP 面板后未关闭目录选择器")
+		t.Fatal("从目录选择器切到启动项后未关闭目录选择器")
 	}
-	if mcp2 == mcp1 || p.dialog.mcpState() != mcp2 {
-		t.Fatal("重新打开后应当只有新面板处于活动状态")
+	if launch2 == launch || p.dialog.launchState() != launch2 {
+		t.Fatal("重新打开后应当只有新启动项弹窗处于活动状态")
 	}
 
 	p.dialog.close()
-	if got := p.dialog.active(); got != paneDialogNone || p.dialog.mcpState() != nil {
-		t.Fatalf("关闭后状态不对：active=%v mcp=%v", got, p.dialog.mcpState())
+	if got := p.dialog.active(); got != paneDialogNone || p.dialog.launchState() != nil {
+		t.Fatalf("关闭后状态不对：active=%v launch=%v", got, p.dialog.launchState())
 	}
 }
 

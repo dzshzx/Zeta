@@ -159,11 +159,11 @@ class HubControlSyncTest {
     fun clientFailureReasonReachesCaller() {
         providerError.set(HubException("连不上主机：认证失败"))
 
-        val modelsError = runCatching { bridge.config.fetchModels("local", Harnesses.CLAUDE) }
+        val modelsError = runCatching { bridge.config.fetchModels("local", Harnesses.AGY) }
         assertTrue(modelsError.exceptionOrNull() is ServeError)
         assertEquals("连不上主机：认证失败", modelsError.exceptionOrNull()?.message)
 
-        val logoutError = runCatching { bridge.accounts.logout("local", Harnesses.CLAUDE) }
+        val logoutError = runCatching { bridge.accounts.logout("local", Harnesses.AGY) }
         assertEquals("连不上主机：认证失败", logoutError.exceptionOrNull()?.message)
     }
 

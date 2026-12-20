@@ -54,10 +54,10 @@ func TestSettingsStoreMigratesLegacyIdleAndSupportsIfUnset(t *testing.T) {
 	}
 
 	// 再次 IfUnset 不应覆盖已设项，且 changed 应为 false
-	claude := sessionproto.HarnessClaude
+	agy := sessionproto.HarnessAgy
 	otherCwd := "/other"
 	snap2, changed2, err := store.Update(sessionproto.CoreSettingsPatch{
-		DefaultHarness: &claude,
+		DefaultHarness: &agy,
 		DefaultCwd:     &otherCwd,
 		IfUnset:        true,
 	})

@@ -4,7 +4,7 @@ import android.media.MediaDataSource
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import com.dzshzx.zeta.devicetest.kit.Device
-import com.dzshzx.zeta.devicetest.kit.FakeClaude
+import com.dzshzx.zeta.devicetest.kit.FakeAgy
 import com.dzshzx.zeta.devicetest.kit.RemoteHost
 import com.dzshzx.zeta.devicetest.kit.Step
 import com.dzshzx.zeta.devicetest.kit.ToolResult
@@ -21,7 +21,7 @@ import org.junit.Test
 /**
  * 手机工具里要系统真做的几样：app_control 真的装、清数据、卸载，tap 的 count 被系统认成双击，swipe 的 hold_ms 被认成拖动，
  * screen_record（后台屏幕由 Zeta 自己编码，主屏用系统的 screenrecord）。 拿探针应用
- * com.dzshzx.zeta.probe（:devicetest:probe，整屏一行字， 数单击、双击和拖动，打进测试包的 assets）试，假 Claude 经 Zeta
+ * com.dzshzx.zeta.probe（:devicetest:probe，整屏一行字， 数单击、双击和拖动，打进测试包的 assets）试，假 AGY 经 Zeta
  * 真调手机工具，一轮里按顺序做完；要在两步之间看设备的地方，剧本等测试放标记。 不卸载、不清除离不开的包，录不了时、count
  * 超出时的说法由单元测试覆盖（PhoneToolRepliesTest），录屏的参数、命令和编码尺寸由 ScreenRecordingTest 覆盖。
  */
@@ -36,7 +36,7 @@ class PhoneToolGapsTest {
         removeProbe()
         Device.writeFile(PROBE_APK, apk)
         try {
-            FakeClaude.play(turn("假 Claude · 手机工具里要系统真做的", *steps()))
+            FakeAgy.play(turn("假 AGY · 手机工具里要系统真做的", *steps()))
             Zeta.launch()
             Zeta.send("phone-tool-gaps")
             val results = ToolResults()
@@ -109,10 +109,10 @@ class PhoneToolGapsTest {
 
     private fun clearsAndRemoves(results: ToolResults) {
         assertTrue("探针启动后没在 files/ 里留下 opened.txt：${probeFiles()}", "opened.txt" in probeFiles())
-        FakeClaude.mark("before-clear")
+        FakeAgy.mark("before-clear")
         expect(results.await(9, TOOL_MS), false, "cleared data of Zeta Probe ($PROBE)")
         assertFalse("清除数据后 opened.txt 还在：${probeFiles()}", "opened.txt" in probeFiles())
-        FakeClaude.mark("cleared")
+        FakeAgy.mark("cleared")
         expect(results.await(10, TOOL_MS), false, "uninstalled Zeta Probe ($PROBE)")
         expect(results.await(11, TOOL_MS), true, "没有安装 $PROBE")
         val left = Device.sh("pm list packages $PROBE").trim()
@@ -124,7 +124,7 @@ class PhoneToolGapsTest {
         waitUntil("主屏的 screenrecord 到时限退出", 15_000) {
             Device.run("pidof screenrecord").out.isBlank()
         }
-        FakeClaude.mark("main-stopped")
+        FakeAgy.mark("main-stopped")
         val stopped = results.await(14, TOOL_MS)
         expect(stopped, false, "到了时限自己停的")
         // screenrecord 只在画面变了时出帧：0 号屏没人动时可能只有一帧

@@ -32,18 +32,18 @@ class AssistantEffortTest : ComposeUiTest() {
     private val transport =
         InMemoryHubTransport()
             .installDefaultConvHandlers()
-            .onCall("claudecfg.models") {
+            .onCall("harnesscfg.models") {
                 Json.parseToJsonElement(
                     """{"source":"harness","models":[""" +
                         """{"value":"neon","label":"Neon","id":"neon"},{"value":"plain","label":"Plain","id":"plain"}]}""",
                 )
             }
-            .onCall("claudecfg.defaults") {
+            .onCall("harnesscfg.defaults") {
                 Json.parseToJsonElement(
-                    """{"defaults":{"model":"neon"},"local":{"autoCompact":true,"cwd":"/w"}}""",
+                    """{"defaults":{"model":"neon"},"local":{"autoTitle":true,"cwd":"/w"}}""",
                 )
             }
-            .onCall("claudecfg.assistant_effort") { params ->
+            .onCall("harnesscfg.assistant_effort") { params ->
                 Json.parseToJsonElement(
                     answers.get()[params.str("model").orEmpty()] ?: error("offline"),
                 )
@@ -77,7 +77,7 @@ class AssistantEffortTest : ComposeUiTest() {
         hasText(option) and hasClickAction() and !hasText(Strings.settingsFollowModel())
 
     private fun awaitAsked(model: String) = awaitUi {
-        transport.calls("claudecfg.assistant_effort").any { it.params.str("model") == model }
+        transport.calls("harnesscfg.assistant_effort").any { it.params.str("model") == model }
     }
 
     @Test
@@ -99,11 +99,11 @@ class AssistantEffortTest : ComposeUiTest() {
     fun asksAgainOnceDefaultsWithoutModelArrive() {
         val gate = CountDownLatch(1)
         answers.set(mapOf("" to """{"ready":false,"levels":[]}"""))
-        transport.onCall("claudecfg.defaults") {
+        transport.onCall("harnesscfg.defaults") {
             gate.await(10, TimeUnit.SECONDS)
             answers.set(mapOf("" to """{"ready":true,"levels":["low","high"]}"""))
             Json.parseToJsonElement(
-                """{"defaults":{"model":""},"local":{"autoCompact":true,"cwd":"/w"}}""",
+                """{"defaults":{"model":""},"local":{"autoTitle":true,"cwd":"/w"}}""",
             )
         }
         val runtime = show(model = null, effort = "xhigh")

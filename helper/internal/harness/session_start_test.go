@@ -17,10 +17,6 @@ func TestSessionStartAllSourcesAndReleaseFlag(t *testing.T) {
 		wantSource  string
 		wantRelease bool
 	}{
-		{"claude_startup", fsutil.Obj{"session_id": sid, "source": "startup"}, sessionproto.HarnessClaude, "startup", false},
-		{"claude_resume", fsutil.Obj{"session_id": sid, "source": "resume"}, sessionproto.HarnessClaude, "resume", true},
-		{"claude_clear", fsutil.Obj{"session_id": sid, "source": "clear"}, sessionproto.HarnessClaude, "clear", false},
-		{"claude_compact", fsutil.Obj{"session_id": sid, "source": "compact"}, sessionproto.HarnessClaude, "compact", false},
 		{"codex_startup", fsutil.Obj{"thread_id": sid, "source": "startup"}, sessionproto.HarnessCodex, "startup", false},
 		{"codex_resume", fsutil.Obj{"thread_id": sid, "source": "resume"}, sessionproto.HarnessCodex, "resume", true},
 		{"codex_clear", fsutil.Obj{"threadId": sid, "source": "clear"}, sessionproto.HarnessCodex, "clear", false},

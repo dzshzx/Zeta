@@ -9,10 +9,10 @@ import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.HarnessField
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.ServeError
-import com.dzshzx.zeta.core.claude.ClaudeDefaults
 import com.dzshzx.zeta.core.effortChoices
 import com.dzshzx.zeta.core.effortLabel
 import com.dzshzx.zeta.core.formatTokens
+import com.dzshzx.zeta.core.harness.HarnessDefaults
 import com.dzshzx.zeta.core.hub.HubDefaultsChange
 import com.dzshzx.zeta.core.hub.HubEffortConfig
 import com.dzshzx.zeta.core.hub.HubEffortRow
@@ -76,7 +76,7 @@ private fun rememberDefaultsWriter(
                     if (deviceSettings.isCurrentModelEpoch(backend, epoch, harness)) {
                         deviceSettings.acceptDefaults(backend, harness, updated)
                     } else {
-                        deviceSettings.refreshClaudeDefaults(backend, harness)
+                        deviceSettings.refreshHarnessDefaults(backend, harness)
                     }
                 }
                 .onFailure {
@@ -97,7 +97,7 @@ internal fun DefaultModelPreference(
 ) {
     val deviceSettings = LocalDeviceSettings.current
     val write = rememberDefaultsWriter(backend, harness)
-    val defaults = deviceSettings.claudeDefaults(backend, harness)
+    val defaults = deviceSettings.harnessDefaults(backend, harness)
     val choices = deviceSettings.modelChoices(backend, harness)
     val unavailable = choices.isUnknown
     ModelDropdownPreference(
@@ -146,7 +146,7 @@ internal fun DefaultSpeedPreference(backend: String, harness: String) {
     FollowDropdownPreference(
         title = Strings.settingsDefaultsSpeed(),
         choices = speeds,
-        value = deviceSettings.claudeDefaults(backend, harness)?.speed ?: speeds.first().first,
+        value = deviceSettings.harnessDefaults(backend, harness)?.speed ?: speeds.first().first,
         unknown = { it.replaceFirstChar(Char::uppercase) },
         followLabel = null,
     ) { value ->
@@ -186,7 +186,7 @@ internal fun AutoCompactLimitPreference(
 ) {
     val deviceSettings = LocalDeviceSettings.current
     val write = rememberDefaultsWriter(backend, harness)
-    val defaults = deviceSettings.claudeDefaults(backend, harness)
+    val defaults = deviceSettings.harnessDefaults(backend, harness)
     val choices =
         defaults?.autoCompactChoices.orEmpty().map { (percent, tokens) ->
             percent.toString() to
@@ -226,7 +226,7 @@ internal fun AutoCompactLimitScopePreference(
 ) {
     val deviceSettings = LocalDeviceSettings.current
     val write = rememberDefaultsWriter(backend, harness)
-    val defaults = deviceSettings.claudeDefaults(backend, harness)
+    val defaults = deviceSettings.harnessDefaults(backend, harness)
     val choices = Harnesses.desc(harness).autoCompactLimitScopes.map { it.value to it.label }
     val canPick = enabled && defaults != null
     FollowDropdownPreference(
@@ -251,12 +251,12 @@ internal fun CompactWindowPreference(
 ) {
     val deviceSettings = LocalDeviceSettings.current
     val write = rememberDefaultsWriter(backend, harness)
-    val defaults = deviceSettings.claudeDefaults(backend, harness)
+    val defaults = deviceSettings.harnessDefaults(backend, harness)
     val canPick = enabled && defaults != null
     TokenChoicePreference(
         title = Strings.settingsDefaultsContextWindow(),
         presets =
-            deviceSettings.claudeLocal(backend).effectiveCompactWindows().filter {
+            deviceSettings.harnessLocal(backend).effectiveCompactWindows().filter {
                 it >= (defaults?.compactWindowMin ?: 0L)
             },
         current = defaults?.compactWindow,
@@ -296,7 +296,7 @@ internal fun PermissionFieldPreference(backend: String, harness: String, field: 
     FollowDropdownPreference(
         title = field.label,
         choices = field.options.map { it.value to it.label },
-        value = deviceSettings.claudeDefaults(backend, harness)?.permissionFields?.get(field.key),
+        value = deviceSettings.harnessDefaults(backend, harness)?.permissionFields?.get(field.key),
         unknown = field::unlistedLabel,
         followLabel = null,
     ) { value ->
@@ -311,7 +311,7 @@ internal fun DefaultToolPermissionPreference(
 ) {
     val deviceSettings = LocalDeviceSettings.current
     val write = rememberDefaultsWriter(backend, harness)
-    val defaults = deviceSettings.claudeDefaults(backend, harness)
+    val defaults = deviceSettings.harnessDefaults(backend, harness)
     FollowDropdownPreference(
         title = Strings.settingsDefaultsAgyToolPerm(),
         choices = toolPermissionsOf(harness),
@@ -413,7 +413,7 @@ internal fun effortSummary(effortConfig: HubEffortConfig, harness: String): Stri
 }
 
 internal fun hostDefaultsSummary(
-    defaults: ClaudeDefaults,
+    defaults: HarnessDefaults,
     choices: HubModelChoices,
     harness: String = Harnesses.DEFAULT,
 ): String {
@@ -439,14 +439,14 @@ internal fun DefaultsGroupPending(
 ) {
     val deviceSettings = LocalDeviceSettings.current
     val shown = problem ?: hostProblem(deviceSettings, backend)
-    val error = deviceSettings.claudeDefaultsError(backend, harness)
+    val error = deviceSettings.harnessDefaultsError(backend, harness)
     when {
         shown != null -> EmptyRow(notReadFor(harness), shown)
         error != null ->
             ErrorRow(
                 title = notReadFor(harness),
                 summary = error,
-                onRetry = { deviceSettings.refreshClaudeDefaults(backend, harness) },
+                onRetry = { deviceSettings.refreshHarnessDefaults(backend, harness) },
             )
         else -> LoadingRow(Strings.settingsDefaultsReading(Harnesses.title(harness)))
     }

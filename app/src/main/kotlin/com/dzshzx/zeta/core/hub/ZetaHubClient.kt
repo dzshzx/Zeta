@@ -15,7 +15,6 @@ import com.dzshzx.zeta.core.hub.wire.HubWireJson
 import com.dzshzx.zeta.core.hub.wire.ProbeParamsWire
 import com.dzshzx.zeta.core.hub.wire.ProbeReplyWire
 import com.dzshzx.zeta.core.hub.wire.StateDeltaParamsWire
-import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.long
 import com.dzshzx.zeta.core.ssh.ImportedKeyStore
 import com.dzshzx.zeta.core.ssh.InvalidImportedKeyException
@@ -46,6 +45,8 @@ import kotlin.concurrent.thread
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 
 /**
@@ -103,6 +104,7 @@ class ZetaHubClient(
         PriorityQueue<QueuedEvent>(compareBy({ eventSortSeq(it.event.seq) }, { it.arrival }))
 
     @Volatile private var failure: String? = null
+    @Volatile private var failureCode: String = ""
 
     private val observers = CopyOnWriteArrayList<HubTransport.LifecycleObserver>()
     private val eventListeners = CopyOnWriteArrayList<(HubEvent) -> Unit>()
@@ -167,7 +169,7 @@ class ZetaHubClient(
         val id = ids.incrementAndGet()
         val reply =
             active.request(id, ZetaHubProtocol.encodeCall(id, method, params), timeoutMs, onResult)
-        return extractCallResult(reply)
+        return extractCallResult(active, reply)
     }
 
     override fun callAsync(
@@ -178,12 +180,15 @@ class ZetaHubClient(
         if (closed.get()) {
             return CompletableFuture.failedFuture(HubException("zeta-hub is shut down"))
         }
+        terminalFailure()?.let {
+            return CompletableFuture.failedFuture(it)
+        }
         val active = currentChild()
         if (active != null) {
             val id = ids.incrementAndGet()
             return active
                 .requestAsync(id, ZetaHubProtocol.encodeCall(id, method, params), timeoutMs)
-                .thenApply(::extractCallResult)
+                .thenApply { reply -> extractCallResult(active, reply) }
         }
         return try {
             CompletableFuture.supplyAsync({ call(method, params, timeoutMs) }, callbackPool)
@@ -232,7 +237,10 @@ class ZetaHubClient(
     fun dropAll(timeoutMs: Long) {
         val active = currentChild() ?: return
         val id = ids.incrementAndGet()
-        runCatching { active.request(id, ZetaHubProtocol.encodeSimple(id, "drop_all"), timeoutMs) }
+        runCatching {
+            val reply = active.request(id, ZetaHubProtocol.encodeSimple(id, "drop_all"), timeoutMs)
+            checkProtocolMismatch(active, reply)
+        }
     }
 
     /** 清除子进程缓存的导入私钥并断开相关连接；子进程未运行时跳过。 */
@@ -242,14 +250,20 @@ class ZetaHubClient(
         if (keyId.isEmpty()) return
         val active = currentChild() ?: return
         val id = ids.incrementAndGet()
-        runCatching { active.request(id, ZetaHubProtocol.encodeDropKey(id, keyId), timeoutMs) }
+        runCatching {
+            val reply = active.request(id, ZetaHubProtocol.encodeDropKey(id, keyId), timeoutMs)
+            checkProtocolMismatch(active, reply)
+        }
     }
 
     /** 通知运行中的 `zeta-hub` 更新界面语言并重新向已连接核心上报 `core.client`；子进程未运行时跳过。 */
     fun setLang(lang: String, timeoutMs: Long = DEFAULT_CONTROL_TIMEOUT_MS) {
         val active = currentChild() ?: return
         val id = ids.incrementAndGet()
-        runCatching { active.request(id, ZetaHubProtocol.encodeSetLang(id, lang), timeoutMs) }
+        runCatching {
+            val reply = active.request(id, ZetaHubProtocol.encodeSetLang(id, lang), timeoutMs)
+            checkProtocolMismatch(active, reply)
+        }
     }
 
     override fun probe(
@@ -294,7 +308,14 @@ class ZetaHubClient(
             }
         val id = ids.incrementAndGet()
         val answer = runCatching {
-            active.request(id, ZetaHubProtocol.encodeParseKey(id, keyText, passphrase), timeoutMs)
+            val reply =
+                active.request(
+                    id,
+                    ZetaHubProtocol.encodeParseKey(id, keyText, passphrase),
+                    timeoutMs,
+                )
+            checkProtocolMismatch(active, reply)
+            reply
         }
             .getOrElse {
                 return KeyParseResult.Failed(it.message ?: Strings.sshNoResponse())
@@ -314,8 +335,39 @@ class ZetaHubClient(
 
     private fun currentChild(): Child? = child?.takeIf { it.alive && it.ready }
 
+    private fun terminalFailure(): HubException? =
+        synchronized(stateLock) { failure?.let { HubException(it, code = failureCode) } }
+
+    private fun ensureTerminalProtocolMismatch(detail: String) {
+        val msg = detail.ifEmpty { ZetaHubProtocol.CODE_PROTOCOL_MISMATCH }
+        synchronized(stateLock) {
+            if (failure == null) {
+                failureCode = ZetaHubProtocol.CODE_PROTOCOL_MISMATCH
+                failure = msg
+            }
+        }
+    }
+
+    private fun isProtocolMismatchError(err: Throwable): Boolean =
+        (err as? HubException)?.isProtocolMismatch == true ||
+            ZetaHubProtocol.isProtocolMismatch(null, err.message)
+
+    private fun isProtocolMismatchExit(exit: HubExit): Boolean =
+        ZetaHubProtocol.isProtocolMismatch(null, exit.reason) ||
+            ZetaHubProtocol.isProtocolMismatch(null, exit.stderr)
+
+    private fun failProtocolMismatch(target: Child, detail: String): HubException {
+        synchronized(stateLock) { if (child === target) child = null }
+        target.abandonProtocolMismatch(detail)
+        val message =
+            synchronized(stateLock) { failure }
+                ?: detail.ifEmpty { ZetaHubProtocol.CODE_PROTOCOL_MISMATCH }
+        return HubException(message, code = ZetaHubProtocol.CODE_PROTOCOL_MISMATCH)
+    }
+
     private fun ensureRunning(): Child {
         if (closed.get()) throw HubException("zeta-hub is shut down")
+        terminalFailure()?.let { throw it }
         currentChild()?.let {
             return it
         }
@@ -327,7 +379,7 @@ class ZetaHubClient(
         val created: Child =
             synchronized(startLock) {
                 if (closed.get()) throw HubException("zeta-hub is shut down")
-                failure?.let { throw HubException(it) }
+                terminalFailure()?.let { throw it }
                 currentChild()?.let {
                     return it
                 }
@@ -346,6 +398,9 @@ class ZetaHubClient(
                     startedPid = spawned.pid
                     spawned
                 } catch (e: Throwable) {
+                    if (isProtocolMismatchError(e)) {
+                        throw failProtocolMismatch(spawned, e.message.orEmpty())
+                    }
                     spawned.abandon()
                     throw e
                 }
@@ -394,7 +449,7 @@ class ZetaHubClient(
     private fun initializeChild(target: Child) {
         val id = ids.incrementAndGet()
         val reply = target.request(id, ZetaHubProtocol.encodeInit(id, initConfig()), initTimeoutMs)
-        val result = extractCallResult(reply).jsonObject
+        val result = extractCallResult(target, reply).jsonObject
         val seq = result.long("seq") ?: 0L
         synchronized(pushLock) {
             syncedCursor = null
@@ -415,7 +470,7 @@ class ZetaHubClient(
                 ZetaHubProtocol.encodeCall(id, "state.delta", params),
                 DEFAULT_CALL_TIMEOUT_MS,
             )
-        val obj = extractCallResult(reply).jsonObject
+        val obj = extractCallResult(target, reply).jsonObject
         val delta = ZetaHubProtocol.decodeDelta(obj)
         if (!delta.full || delta.state == null) {
             throw HubFormatException("state", "a full state object")
@@ -426,6 +481,10 @@ class ZetaHubClient(
     private fun onChildLost(lostChild: Child, exit: HubExit) {
         synchronized(stateLock) { if (child === lostChild) child = null }
         if (closed.get()) return
+        if (isProtocolMismatchExit(exit)) {
+            reportProtocolMismatch(exit)
+            return
+        }
         if (!exit.started) return startFailed(exit)
         if (exit.uptimeMs >= stableUptimeMs) return endWithHub(exit, exitLog.record(exit), 0)
         val failures = exitLog.failed(exit)
@@ -451,6 +510,23 @@ class ZetaHubClient(
     private fun startFailed(exit: HubExit) =
         reportFailed(exit, exitLog.failed(exit), terminal = false)
 
+    private fun reportProtocolMismatch(exit: HubExit) {
+        val failures = exitLog.failed(exit)
+        val reason = exit.reason.ifEmpty { ZetaHubProtocol.CODE_PROTOCOL_MISMATCH }
+        val terminalMessage = Strings.hubStartFailed(failures, reason)
+        synchronized(stateLock) {
+            failureCode = ZetaHubProtocol.CODE_PROTOCOL_MISMATCH
+            failure = terminalMessage
+        }
+        val total = exitLog.snapshot().exits
+        DiagLog.log(
+            DiagLevel.Error,
+            DiagTopic.App,
+            HubExits.logMessage(exit, total) + "\n协议版本不匹配，已停止重连",
+        )
+        observers.forEach { runCatching { it.onStartFailed(exit, failures) } }
+    }
+
     private fun reportFailed(exit: HubExit, failures: Int, terminal: Boolean) {
         val total = exitLog.snapshot().exits
         DiagLog.log(
@@ -459,7 +535,10 @@ class ZetaHubClient(
             HubExits.logMessage(exit, total) + "\n连续启动失败 $failures 次",
         )
         if (terminal) {
-            failure = Strings.hubStartFailed(failures, exit.reason.ifEmpty { HubExits.cause(exit) })
+            synchronized(stateLock) {
+                failure =
+                    Strings.hubStartFailed(failures, exit.reason.ifEmpty { HubExits.cause(exit) })
+            }
         }
         observers.forEach { runCatching { it.onStartFailed(exit, failures) } }
     }
@@ -608,7 +687,7 @@ class ZetaHubClient(
                     ZetaHubProtocol.encodeCall(id, "state.delta", params),
                     DEFAULT_CALL_TIMEOUT_MS,
                 )
-            ZetaHubProtocol.decodeDelta(extractCallResult(reply).jsonObject)
+            ZetaHubProtocol.decodeDelta(extractCallResult(active, reply).jsonObject)
         }
             .getOrElse { err ->
                 if (since <= 0L) {
@@ -666,10 +745,28 @@ class ZetaHubClient(
         }
     }
 
-    private fun extractCallResult(reply: JsonObject): JsonElement {
+    private fun checkProtocolMismatch(target: Child, reply: JsonObject) {
+        val code = reply.str("code").orEmpty()
+        val err = reply.str("error").orEmpty()
+        if (ZetaHubProtocol.isProtocolMismatch(code, err)) {
+            val detail = err.ifEmpty { ZetaHubProtocol.CODE_PROTOCOL_MISMATCH }
+            throw failProtocolMismatch(target, detail)
+        }
+    }
+
+    private fun extractCallResult(target: Child, reply: JsonObject): JsonElement {
+        checkProtocolMismatch(target, reply)
         val err = reply.str("error")
-        if (!err.isNullOrEmpty()) throw HubException(err)
+        if (!err.isNullOrEmpty()) throw HubException(err, code = reply.str("code").orEmpty())
         return reply["result"] ?: JsonNull
+    }
+
+    private sealed interface HelloResult {
+        data class Ok(val hello: JsonObject) : HelloResult
+
+        data class ProtocolMismatch(val reason: String, val pid: Long? = null) : HelloResult
+
+        data object InvalidOrTimeout : HelloResult
     }
 
     private inner class Child(binary: File) {
@@ -679,6 +776,7 @@ class ZetaHubClient(
         private val output = process.inputStream.bufferedReader()
         private val pending = ConcurrentHashMap<Long, PendingRequest>()
         private val dead = AtomicBoolean(false)
+        private val lostDone = CountDownLatch(1)
         private val spawnedAt = System.nanoTime()
 
         private val stderrLines = ArrayDeque<String>()
@@ -687,6 +785,8 @@ class ZetaHubClient(
         @Volatile var ready: Boolean = false
         @Volatile private var lastError: String = ""
         @Volatile var reason: String = ""
+        @Volatile private var protocolMismatchReason: String? = null
+        @Volatile private var readThread: Thread? = null
 
         val alive: Boolean
             get() = !dead.get()
@@ -702,15 +802,21 @@ class ZetaHubClient(
         /** 等首行 `hello` 并记下 PID，接着开始读应答；握手不成时结束进程、记退出并抛出。 */
         fun handshake() {
             val hello =
-                readHelloLine()
-                    ?: run {
+                when (val result = readHelloLine()) {
+                    is HelloResult.Ok -> result.hello
+                    is HelloResult.ProtocolMismatch -> {
+                        result.pid?.let { pid = it }
+                        throw failProtocolMismatch(this, result.reason)
+                    }
+                    HelloResult.InvalidOrTimeout -> {
                         val exit = abandon()
                         val detail =
                             exit?.reason?.ifEmpty { null } ?: "hello timeout or invalid handshake"
                         throw HubException(detail)
                     }
+                }
             hello.long("pid")?.takeIf { it > 0L }?.let { pid = it }
-            thread(name = "zeta-hub-read", isDaemon = true) { readLoop(output) }
+            readThread = thread(name = "zeta-hub-read", isDaemon = true) { readLoop(output) }
         }
 
         private fun readStderr() {
@@ -727,7 +833,7 @@ class ZetaHubClient(
             stderrDone.countDown()
         }
 
-        private fun readHelloLine(): JsonObject? {
+        private fun readHelloLine(): HelloResult {
             val future =
                 CompletableFuture.supplyAsync(
                     { runCatching { output.readLine() }.getOrNull() },
@@ -735,15 +841,42 @@ class ZetaHubClient(
                 )
             val line = runCatching { future.get(helloTimeoutMs, TimeUnit.MILLISECONDS) }.getOrNull()
             val hello = line?.let { runCatching { ZetaHubProtocol.parseObject(it) }.getOrNull() }
-            val valid =
-                hello?.str("type") == "hello" &&
-                    (hello.int("protocol") ?: ZetaHubProtocol.PROTOCOL_VERSION) ==
-                        ZetaHubProtocol.PROTOCOL_VERSION
-            if (!valid) {
+            if (hello == null) {
                 future.cancel(true)
-                return null
+                return HelloResult.InvalidOrTimeout
             }
-            return hello
+            val helloPid = hello.long("pid")?.takeIf { it > 0L }
+            if (hello.str("type") != "hello") {
+                val code = hello.str("code")
+                val err = hello.str("error")
+                if (ZetaHubProtocol.isProtocolMismatch(code, err)) {
+                    val detail = err?.ifEmpty { null } ?: ZetaHubProtocol.CODE_PROTOCOL_MISMATCH
+                    return HelloResult.ProtocolMismatch(detail, helloPid)
+                }
+                future.cancel(true)
+                return HelloResult.InvalidOrTimeout
+            }
+            val protocolElem = hello["protocol"]
+            if (protocolElem == null || protocolElem is JsonNull) {
+                return HelloResult.ProtocolMismatch(
+                    "${ZetaHubProtocol.CODE_PROTOCOL_MISMATCH}: hello missing protocol (expected ${ZetaHubProtocol.PROTOCOL_VERSION})",
+                    helloPid,
+                )
+            }
+            val protocol = (protocolElem as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull
+            if (protocol == null) {
+                return HelloResult.ProtocolMismatch(
+                    "${ZetaHubProtocol.CODE_PROTOCOL_MISMATCH}: hello invalid protocol (expected ${ZetaHubProtocol.PROTOCOL_VERSION})",
+                    helloPid,
+                )
+            }
+            if (protocol != ZetaHubProtocol.PROTOCOL_VERSION) {
+                return HelloResult.ProtocolMismatch(
+                    "${ZetaHubProtocol.CODE_PROTOCOL_MISMATCH}: hello protocol=$protocol (expected ${ZetaHubProtocol.PROTOCOL_VERSION})",
+                    helloPid,
+                )
+            }
+            return HelloResult.Ok(hello)
         }
 
         fun send(message: JsonObject): Boolean =
@@ -817,7 +950,7 @@ class ZetaHubClient(
 
         private fun readLoop(reader: BufferedReader) {
             runCatching {
-                while (true) {
+                while (alive) {
                     val line = reader.readLine() ?: break
                     runCatching { dispatch(ZetaHubProtocol.parseObject(line)) }
                         .onFailure { err -> malformed(err, line) }
@@ -860,8 +993,16 @@ class ZetaHubClient(
         }
 
         private fun deliverReply(req: PendingRequest, message: JsonObject) {
+            val code = message.str("code")
+            val err = message.str("error")
+            val mismatch = ZetaHubProtocol.isProtocolMismatch(code, err)
+            if (mismatch) {
+                val detail = err?.ifEmpty { null } ?: ZetaHubProtocol.CODE_PROTOCOL_MISMATCH
+                protocolMismatchReason = detail
+                ensureTerminalProtocolMismatch(detail)
+            }
             val callback = req.onResult
-            if (callback != null && message.str("error").isNullOrEmpty()) {
+            if (callback != null && !mismatch && err.isNullOrEmpty()) {
                 val callbackError = runCatching {
                     callback(message["result"] ?: JsonNull)
                 }
@@ -919,27 +1060,79 @@ class ZetaHubClient(
 
         /** 标准输出断了或写不进去：先让在途请求失败，再等进程自己结束（等不到就结束它），交给 [onChildLost]。 */
         fun markLost() {
-            val why = lastError.ifEmpty { "zeta-hub exited" }
+            val why = protocolMismatchReason ?: lastError.ifEmpty { "zeta-hub exited" }
             reason = why
             if (!dead.compareAndSet(false, true)) return
-            val wasReady = ready
-            ready = false
-            failAllPending(why)
-            val exitedAlone = process.exitsWithin(EXIT_WAIT_MS)
-            if (!exitedAlone) stopProcess()
-            onChildLost(this, collectExit(wasReady, killedByZeta = !exitedAlone))
+            try {
+                val wasReady = ready
+                ready = false
+                failAllPending(why)
+                val exitedAlone = process.exitsWithin(EXIT_WAIT_MS)
+                if (!exitedAlone) stopProcess()
+                onChildLost(this, collectExit(wasReady, killedByZeta = !exitedAlone))
+            } finally {
+                lostDone.countDown()
+            }
         }
 
         /** 启动没成（握手超时、`init` 出错、关闭中）：结束进程并记一条启动中退出；已经记过（进程自己先退出了）时返回 null。 */
         fun abandon(): HubExit? {
-            if (!dead.compareAndSet(false, true)) return null
-            ready = false
-            val alive = process.isAlive
-            stopProcess()
-            val exit = collectExit(started = false, killedByZeta = alive)
-            failAllPending(exit.reason.ifEmpty { "zeta-hub exited" })
-            if (!closed.get()) startFailed(exit)
-            return exit
+            if (!dead.compareAndSet(false, true)) {
+                awaitLostDone()
+                return null
+            }
+            try {
+                ready = false
+                val alive = process.isAlive
+                stopProcess()
+                val exit = collectExit(started = false, killedByZeta = alive)
+                failAllPending(exit.reason.ifEmpty { "zeta-hub exited" })
+                if (!closed.get()) {
+                    if (isProtocolMismatchExit(exit)) {
+                        reportProtocolMismatch(exit)
+                    } else {
+                        startFailed(exit)
+                    }
+                }
+                return exit
+            } finally {
+                lostDone.countDown()
+            }
+        }
+
+        /** 协议版本不匹配：结束进程并进入终态停重连（绝不调用 [exitApp]）。 */
+        fun abandonProtocolMismatch(detail: String): HubExit? {
+            val mismatch = detail.ifEmpty { ZetaHubProtocol.CODE_PROTOCOL_MISMATCH }
+            protocolMismatchReason = mismatch
+            ensureTerminalProtocolMismatch(mismatch)
+            if (!dead.compareAndSet(false, true)) {
+                awaitLostDone()
+                return null
+            }
+            try {
+                val wasReady = ready
+                ready = false
+                val alive = process.isAlive
+                stopProcess()
+                val exit =
+                    collectExit(
+                        started = wasReady,
+                        killedByZeta = alive,
+                        overrideReason = mismatch,
+                    )
+                failAllPending(mismatch)
+                if (!closed.get()) reportProtocolMismatch(exit)
+                return exit
+            } finally {
+                lostDone.countDown()
+            }
+        }
+
+        private fun awaitLostDone() {
+            if (Thread.currentThread() === readThread) return
+            runCatching {
+                lostDone.await(EXIT_WAIT_MS + STDERR_WAIT_MS + 500L, TimeUnit.MILLISECONDS)
+            }
         }
 
         /** Zeta 自己关掉不要的进程（关闭中起来的那个），不记退出。 */
@@ -947,16 +1140,24 @@ class ZetaHubClient(
             dead.set(true)
             ready = false
             terminateProcess()
+            lostDone.countDown()
         }
 
-        private fun collectExit(started: Boolean, killedByZeta: Boolean): HubExit {
+        private fun collectExit(
+            started: Boolean,
+            killedByZeta: Boolean,
+            overrideReason: String? = null,
+        ): HubExit {
             val uptimeMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - spawnedAt)
             // 进程结束后标准错误很快读到头；孙进程继承了它时读不到头，最多等这么久
             stderrDone.await(STDERR_WAIT_MS, TimeUnit.MILLISECONDS)
             val lines = synchronized(stderrLines) { stderrLines.toList() }
             closeStreams()
             val code = runCatching { process.exitValue() }.getOrNull()
-            val said = HubExits.reason(lines, lastError)
+            val said =
+                overrideReason?.ifEmpty { null }
+                    ?: protocolMismatchReason?.ifEmpty { null }
+                    ?: HubExits.reason(lines, lastError)
             reason = said.ifEmpty { "zeta-hub exited" }
             return HubExit(
                 at = System.currentTimeMillis(),
@@ -972,15 +1173,19 @@ class ZetaHubClient(
 
         fun stopGracefully() {
             if (dead.compareAndSet(false, true)) {
-                ready = false
-                reason = "zeta-hub shutdown"
-                val id = ids.incrementAndGet()
-                send(ZetaHubProtocol.encodeSimple(id, "shutdown"))
-                runCatching { synchronized(input) { input.close() } }
-                if (!process.exitsWithin(SHUTDOWN_WAIT_MS)) {
-                    terminateProcess()
+                try {
+                    ready = false
+                    reason = "zeta-hub shutdown"
+                    val id = ids.incrementAndGet()
+                    send(ZetaHubProtocol.encodeSimple(id, "shutdown"))
+                    runCatching { synchronized(input) { input.close() } }
+                    if (!process.exitsWithin(SHUTDOWN_WAIT_MS)) {
+                        terminateProcess()
+                    }
+                    failAllPending(reason)
+                } finally {
+                    lostDone.countDown()
                 }
-                failAllPending(reason)
             } else {
                 terminateProcess()
             }

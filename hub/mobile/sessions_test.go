@@ -547,7 +547,7 @@ func TestLookupSingleBackendProjectionAndErrors(t *testing.T) {
 	})
 	d.Push(devID, hostlink.SessionsUpdate{
 		Full:   true,
-		Upsert: []hostlink.Session{{Backend: devID, ID: "s-cached", File: "/home/box/s-cached.jsonl", Cwd: "/w", Title: "已缓存", Harness: "claude"}},
+		Upsert: []hostlink.Session{{Backend: devID, ID: "s-cached", File: "/home/box/s-cached.jsonl", Cwd: "/w", Title: "已缓存", Harness: "agy"}},
 	})
 	c.Do(func() {})
 

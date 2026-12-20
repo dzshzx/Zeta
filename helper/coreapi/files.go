@@ -2,7 +2,6 @@ package coreapi
 
 import (
 	"context"
-	"encoding/json"
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
@@ -31,7 +30,7 @@ type StoragePart struct {
 	Items int64  `json:"items"`
 }
 
-// StorageProject 是 ~/.claude/projects 下的一个项目目录：占多少、几个文件、几个会话记录，对应的工作目录（看不出来时是空串）。
+// StorageProject 是对话记录存储中的一个逻辑分组（如 __agy__、__codex__）：占多少、几个文件、几个会话记录。
 type StorageProject struct {
 	Dir      string `json:"dir"`
 	Bytes    int64  `json:"bytes"`
@@ -40,11 +39,10 @@ type StorageProject struct {
 	Cwd      string `json:"cwd"`
 }
 
-// StorageReport 是 storage.scan 的结果；CleanupPeriodDays 是 settings.json 的 cleanupPeriodDays，没设时为 nil。
+// StorageReport 是 storage.scan 的结果。
 type StorageReport struct {
-	Kinds             []StorageKind    `json:"kinds"`
-	Projects          []StorageProject `json:"projects"`
-	CleanupPeriodDays *json.Number     `json:"cleanupPeriodDays"`
+	Kinds    []StorageKind    `json:"kinds"`
+	Projects []StorageProject `json:"projects"`
 }
 
 // ScanStorage 统计存储页的各类和各项目（storage.scan）。慢，几秒到几分钟。

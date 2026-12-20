@@ -16,11 +16,12 @@ import (
 )
 
 const (
-	keyHosts        = "remoteHosts"
-	keyBackend      = "backend"
-	keyPaneAll      = "paneAll"
-	keyPins         = "pinnedSessions"
-	keyRemoteClaude = "remoteClaude"
+	settingsFile = "zeta.json"
+
+	keyHosts   = "remoteHosts"
+	keyBackend = "backend"
+	keyPaneAll = "paneAll"
+	keyPins    = "pinnedSessions"
 )
 
 // Settings 是客户端用到的各项设置。写不成（盘满、没权限）时返回错误，内存里的照样换成新值。
@@ -50,8 +51,16 @@ func dirName(goos string, v appversion.Version) string {
 
 // Load 打开目录 dir 里的设置文件 zeta.json。读不成时给一份空的能用的设置，同时返回原因。
 func Load(dir string) (*Settings, error) {
-	store, err := Open(filepath.Join(dir, "zeta.json"))
+	store, err := Open(filepath.Join(dir, settingsFile))
 	return &Settings{store: store}, err
+}
+
+// SchemaVersion 返回设置文件记录的架构版本号；未写入时返回 0。
+func (s *Settings) SchemaVersion() int {
+	if s == nil || s.store == nil {
+		return 0
+	}
+	return int(s.store.IntOr(keySchemaVersion, 0))
 }
 
 // LoadError 返回启动读设置文件时的错误；未出错或已被重新保存有效主机清单后为 nil。
@@ -178,7 +187,7 @@ func logSave(err error) {
 	}
 }
 
-// Store 是底下的设置文件：按键读写的部件（Claude Code 配置页的 claudecfg.Prefs）直接用它。
+// Store 是底下的设置文件：按键读写的部件直接用它。
 func (s *Settings) Store() *Store { return s.store }
 
 const keyDark = "dark"

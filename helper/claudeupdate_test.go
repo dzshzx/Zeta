@@ -12,72 +12,11 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/core"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
 	"github.com/dzshzx/Zeta/helper/internal/sessions"
 	"github.com/dzshzx/Zeta/helper/internal/sysops"
 )
-
-// installFakeClaude 在 e 的家目录 ~/.local/bin 放一个假的 claude：--version 报 version 文件里的版本，
-// update 把它换成 next（next 为空时说已是最新）。PATH 收窄到系统目录，免得找到本机真的 claude。
-func installFakeClaude(t *testing.T, e *env, version, next string) {
-	t.Helper()
-	t.Setenv("PATH", "/usr/bin:/bin")
-	bin := filepath.Join(e.Home, ".local/bin")
-	if err := os.MkdirAll(bin, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(e.Home, "version"), []byte(version), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	script := `#!/bin/bash
-v=$(cat "$HOME/version")
-case $1 in
---version) echo "$v (Claude Code)" ;;
-update)
-  echo "Current version: $v"
-  if [ -n "` + next + `" ]; then echo "` + next + `" > "$HOME/version"; echo "Successfully updated from $v to version ` + next + `"
-  else echo "Claude Code is up to date ($v)"; fi ;;
-esac
-`
-	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestSystemClaude(t *testing.T) {
-	if testing.Short() {
-		t.Skip("起外部假 CLI 脚本的测试仅在全量检查执行")
-	}
-	e, c := startOneShots(t)
-	t.Setenv("PATH", "/usr/bin:/bin")
-	if v := result(c, "system.claude", ""); v["version"] != nil {
-		t.Errorf("没装时版本是 null：%v", v)
-	}
-	if r := result(c, "system.claude_update", ""); r["ok"] != false || r["before"] != nil || r["version"] != nil {
-		t.Errorf("没装时更新不成：%v", r)
-	}
-	installFakeClaude(t, e, "2.1.330", "2.1.331")
-	if v := result(c, "system.claude", ""); v["version"] != "2.1.330" {
-		t.Errorf("版本：%v", v)
-	}
-	r := result(c, "system.claude_update", "")
-	if r["ok"] != true || r["before"] != "2.1.330" || r["version"] != "2.1.331" ||
-		r["output"] != "Current version: 2.1.330\nSuccessfully updated from 2.1.330 to version 2.1.331" ||
-		r["note"] != "已从 2.1.330 更新到 2.1.331" {
-		t.Errorf("更新到新版：%v", r)
-	}
-	installFakeClaude(t, e, "2.1.331", "")
-	if r := result(c, "system.claude_update", ""); r["ok"] != true || r["before"] != r["version"] || r["note"] != "已是最新" {
-		t.Errorf("已是最新：%v", r)
-	}
-	broken := "#!/bin/bash\ncase $1 in\n--version) echo \"2.1.331 (Claude Code)\" ;;\nupdate) rm -f \"$0\" ;;\nesac\n"
-	if err := os.WriteFile(filepath.Join(e.Home, ".local/bin/claude"), []byte(broken), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if r := result(c, "system.claude_update", ""); r["ok"] != false || r["before"] != "2.1.331" || r["version"] != nil {
-		t.Errorf("更新后丢失可执行文件不应报成功：%v", r)
-	}
-}
 
 func TestSystemCLIInstall(t *testing.T) {
 	if testing.Short() {
@@ -146,10 +85,10 @@ echo "Installed codex 0.173.0"
 	}))
 	t.Cleanup(srv.Close)
 
-	agyCLI, claudeCLI, codexCLI := harness.For("agy").CLI(), harness.For("claude").CLI(), harness.For("codex").CLI()
-	origAgyURL, origClaudeURL, origCodexURL := agyCLI.InstallURL, claudeCLI.InstallURL, codexCLI.InstallURL
+	agyCLI, codexCLI := harness.Of(harnessdef.Agy).CLI(), harness.Of(harnessdef.Codex).CLI()
+	origAgyURL, origCodexURL := agyCLI.InstallURL, codexCLI.InstallURL
 	t.Cleanup(func() {
-		agyCLI.InstallURL, claudeCLI.InstallURL, codexCLI.InstallURL = origAgyURL, origClaudeURL, origCodexURL
+		agyCLI.InstallURL, codexCLI.InstallURL = origAgyURL, origCodexURL
 	})
 
 	agyCLI.InstallURL = srv.URL + "/agy-fail.sh"
@@ -200,15 +139,6 @@ echo "Installed codex 0.173.0"
 		t.Fatalf("system.agy_update 不应重新注入 SessionStart hook：%s", raw)
 	}
 
-	// Claude Code 同样支持远程安装。
-	claudeCLI.InstallURL = srv.URL + "/claude-ok.sh"
-	if r := result(c, "system.claude_install", ""); r["ok"] != true || r["before"] != nil || r["version"] != "2.1.333" {
-		t.Fatalf("system.claude_install = %v", r)
-	}
-	if v := result(c, "system.claude", ""); v["version"] != "2.1.333" {
-		t.Fatalf("安装后 system.claude = %v", v)
-	}
-
 	// Codex 走官方独立版安装脚本（非交互模式）和 codex update 自更新。
 	codexCLI.InstallURL = srv.URL + "/codex-ok.sh"
 	if r := result(c, "system.cli_install", `"harness":"codex"`); r["ok"] != true || r["before"] != nil || r["version"] != "0.173.0" {
@@ -242,7 +172,7 @@ func TestSystemCLIInstallTimeoutKillsProcessGroupAndUnlocks(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	agyCLI := harness.For("agy").CLI()
+	agyCLI := harness.Of(harnessdef.Agy).CLI()
 	origURL, origTimeout := agyCLI.InstallURL, sysops.CLIUpdateTimeout
 	t.Cleanup(func() {
 		agyCLI.InstallURL, sysops.CLIUpdateTimeout = origURL, origTimeout
@@ -267,56 +197,6 @@ func TestSystemCLIInstallTimeoutKillsProcessGroupAndUnlocks(t *testing.T) {
 	}
 	if m := rep.(obj); m["ok"] != false {
 		t.Fatalf("fast-fail 应返回 ok=false：%v", m)
-	}
-}
-
-func TestSystemClaudeStatusMetadata(t *testing.T) {
-	e, c := startOneShots(t)
-	installFakeClaude(t, e, "2.1.337", "")
-
-	v := result(c, "system.claude", "")
-	if v["version"] != "2.1.337" {
-		t.Fatalf("version = %v", v["version"])
-	}
-	for _, k := range []string{"installMethod", "autoUpdatesChannel", "lastUpdateResult"} {
-		if _, exists := v[k]; exists {
-			t.Errorf("缺文件时不应出现 %s：%v", k, v)
-		}
-	}
-
-	claudeDir := filepath.Join(e.Home, ".claude")
-	if err := os.MkdirAll(claudeDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(e.Home, ".claude.json"), []byte(`{"installMethod":"native"}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(claudeDir, "settings.json"), []byte(`{"autoUpdatesChannel":"latest"}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	lastJSON := `{"timestamp":"2026-12-05T10:00:00Z","path":"native","outcome":"success","status":"updated","version_from":"2.1.336","version_to":"2.1.337","error_code":null}`
-	if err := os.WriteFile(filepath.Join(claudeDir, ".last-update-result.json"), []byte(lastJSON), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	v = result(c, "system.claude", "")
-	if v["version"] != "2.1.337" || v["installMethod"] != "native" || v["autoUpdatesChannel"] != "latest" {
-		t.Fatalf("状态元数据不对：%v", v)
-	}
-	last, ok := v["lastUpdateResult"].(map[string]any)
-	if !ok || last["outcome"] != "success" || last["version_from"] != "2.1.336" || last["version_to"] != "2.1.337" {
-		t.Fatalf("lastUpdateResult = %#v", v["lastUpdateResult"])
-	}
-
-	if err := os.WriteFile(filepath.Join(claudeDir, "settings.json"), []byte(`{bad json`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	v = result(c, "system.claude", "")
-	if v["version"] != "2.1.337" || v["installMethod"] != "native" {
-		t.Fatalf("损坏配置不应影响版本与其他字段：%v", v)
-	}
-	if _, exists := v["autoUpdatesChannel"]; exists {
-		t.Errorf("损坏的 settings.json 不应输出 autoUpdatesChannel：%v", v)
 	}
 }
 
@@ -351,6 +231,9 @@ func TestOneShotCLIUpdateCancelsOnClientGoneAndDrain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := core.Handshake(conn1, core.Protocol); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := conn1.Write([]byte("{\"id\":1,\"method\":\"system.cli_update\",\"harness\":\"agy\"}\n")); err != nil {
 		t.Fatal(err)
 	}
@@ -365,6 +248,9 @@ func TestOneShotCLIUpdateCancelsOnClientGoneAndDrain(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn2.Close()
+	if err := core.Handshake(conn2, core.Protocol); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := conn2.Write([]byte("{\"id\":2,\"method\":\"system.cli_update\",\"harness\":\"agy\"}\n")); err != nil {
 		t.Fatal(err)
 	}

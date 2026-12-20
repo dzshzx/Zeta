@@ -68,7 +68,7 @@ data class RelayDraft(
         harness: String = Harnesses.DEFAULT,
     ): String? {
         val name = name.trim()
-        val reserved = name == Harnesses.normalize(harness)
+        val reserved = name == Harnesses.resolveOrDefault(harness)
         val optional = Harnesses.desc(harness).relayUrlOptional && baseUrl.isBlank()
         val badUrl = !optional && !validBaseUrl(baseUrl)
         return when {

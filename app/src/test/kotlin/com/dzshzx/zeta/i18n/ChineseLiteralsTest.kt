@@ -44,7 +44,7 @@ class ChineseLiteralsTest {
             val d = ${"\"\"\""}原始字符串
               第二行${"\"\"\""}
             fun f() { DiagLog.info(DiagTopic.App, "日志" + g("也算日志")) }
-            fun h() = UiLanguage.forClaude { Strings.foo() + "给 Claude 的" }
+            fun h() = UiLanguage.forAgent { Strings.foo() + "给代理的" }
             val e = "转义的 \" 引号里的字"
             """
                 .trimIndent()
@@ -59,7 +59,7 @@ class ChineseLiteralsTest {
                     "原始字符串\n  第二行" to false,
                     "日志" to true,
                     "也算日志" to true,
-                    "给 Claude 的" to true,
+                    "给代理的" to true,
                     "转义的 \\\" 引号里的字" to false,
                 ),
         )
@@ -108,7 +108,7 @@ class ChineseLiteralsTest {
 
         val EXEMPT_CALLS =
             Regex(
-                """^(DiagLog\.(log|info|warn|error)|Log\.[vdiwe]|log\.info|UiLanguage\.forClaude)$""",
+                """^(DiagLog\.(log|info|warn|error)|Log\.[vdiwe]|log\.info|UiLanguage\.forAgent)$""",
             )
 
         fun isChinese(c: Char): Boolean =

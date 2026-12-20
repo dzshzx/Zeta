@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 )
 
 const allowAllSID = "33333333-4444-5555-6666-777777777777"
@@ -131,41 +132,46 @@ func (r *allowAllRun) serveACP() {
 	}
 }
 
-func (r *allowAllRun) control(id string, req map[string]any) {
-	r.h.sendStdin(map[string]any{"type": "control_request", "request_id": id, "request": req})
+func (r *allowAllRun) control(id string, action bridgeproto.ControlAction, fill func(*bridgeproto.ControlRequestBody)) {
+	r.h.sendStdin(busControlReq(id, action, fill))
 }
 
 func (r *allowAllRun) controlReply(id string) map[string]any {
 	r.t.Helper()
 	ev := r.h.waitControlReply(id)
-	resp, _ := ev["response"].(map[string]any)
-	body, _ := resp["response"].(map[string]any)
+	payload := busEvPayload(ev)
+	if ok, _ := payload["ok"].(bool); !ok {
+		r.t.Fatalf("控制请求 %s 失败：%v", id, ev)
+	}
+	body, _ := payload["result"].(map[string]any)
 	return body
 }
 
 func (r *allowAllRun) turn(uuid string) (asked []string, init map[string]any) {
 	r.t.Helper()
-	r.h.sendStdin(map[string]any{"type": "user", "uuid": uuid, "message": map[string]any{"content": "改 a.go"}})
+	r.h.sendStdin(busUserText(uuid, "改 a.go"))
 	r.h.waitOut("一轮结束", func(ev map[string]any) bool {
-		switch {
-		case ev["type"] == "system" && ev["subtype"] == "init":
-			init = ev
-		case ev["type"] == "control_request":
-			req, _ := ev["request"].(map[string]any)
-			if req["subtype"] == "can_use_tool" {
-				asked = append(asked, req["tool_name"].(string))
-				reqID, _ := ev["request_id"].(string)
-				r.h.sendStdin(allowResponseLine(reqID))
+		switch busEvKind(ev) {
+		case bridgeproto.KindSessionInit:
+			init = busEvPayload(ev)
+		case bridgeproto.KindPermissionRequest:
+			payload := busEvPayload(ev)
+			if name, _ := payload["tool_name"].(string); name != "" {
+				asked = append(asked, name)
 			}
+			reqID, _ := payload["request_id"].(string)
+			r.h.sendStdin(allowResponseLine(reqID))
+		case bridgeproto.KindTurnResult:
+			return true
 		}
-		return ev["type"] == "result"
+		return false
 	})
 	return asked, init
 }
 
 func (r *allowAllRun) finish() {
 	r.t.Helper()
-	r.control("end-1", map[string]any{"subtype": "end_session"})
+	r.control("end-1", bridgeproto.ControlEndSession, nil)
 	r.h.waitControlReply("end-1")
 	r.h.close()
 	<-r.done
@@ -183,7 +189,17 @@ func (r *allowAllRun) sessions() []string {
 	return slices.Clone(r.sessionReqs)
 }
 
-func wantAllowAll(t *testing.T, where string, gotOn, gotLocked any, on, locked bool) {
+func modeMap(m map[string]any) map[string]any {
+	mode, _ := m["mode"].(map[string]any)
+	return mode
+}
+
+func boolVal(m map[string]any, key string) bool {
+	v, _ := m[key].(bool)
+	return v
+}
+
+func wantAllowAll(t *testing.T, where string, gotOn, gotLocked bool, on, locked bool) {
 	t.Helper()
 	if gotOn != on || gotLocked != locked {
 		t.Fatalf("%s：全部放行 = (%v, 锁定 %v)，应为 (%v, 锁定 %v)", where, gotOn, gotLocked, on, locked)
@@ -206,21 +222,23 @@ func checkAllowAllWithMode(t *testing.T, mode string, on bool) {
 	acpOf := map[string]string{"default": "default", "acceptEdits": "accept-edits", "plan": "plan", "auto": "auto"}
 	home := t.TempDir()
 	r := startAllowAllBridge(t, home, "--permission-mode", mode)
-	r.control("init-1", map[string]any{"subtype": "initialize"})
+	r.control("init-1", bridgeproto.ControlInitialize, nil)
 	init := r.controlReply("init-1")
-	if init["current_permission_mode"] != mode {
-		t.Fatalf("initialize 报的模式 = %v，应为 %s", init["current_permission_mode"], mode)
+	initMode := modeMap(init)
+	if initMode["canonical"] != mode {
+		t.Fatalf("initialize 报的模式 = %v，应为 %s", initMode["canonical"], mode)
 	}
-	wantAllowAll(t, "initialize", init["allow_all"], init["allow_all_locked"], false, false)
+	wantAllowAll(t, "initialize", boolVal(initMode, "allow_all"), boolVal(initMode, "allow_all_locked"), false, false)
 	if on {
-		r.control("aa-1", map[string]any{"subtype": "set_allow_all", "allow_all": true})
-		status := r.h.waitOut("开关后的 status 行", func(ev map[string]any) bool { return ev["subtype"] == "status" })
-		wantAllowAll(t, "status", status["allowAll"], status["allowAllLocked"], true, false)
-		if status["permissionMode"] != mode {
-			t.Fatalf("开了全部放行后模式变成了 %v，应仍是 %s", status["permissionMode"], mode)
+		r.h.sendStdin(busSetAllowAllReq("aa-1", true))
+		status := r.h.waitOut("开关后的 status 行", func(ev map[string]any) bool { return busEvKind(ev) == bridgeproto.KindStatusUpdate })
+		statusMode := modeMap(busEvPayload(status))
+		wantAllowAll(t, "status", boolVal(statusMode, "allow_all"), boolVal(statusMode, "allow_all_locked"), true, false)
+		if statusMode["canonical"] != mode {
+			t.Fatalf("开了全部放行后模式变成了 %v，应仍是 %s", statusMode["canonical"], mode)
 		}
 		got := r.controlReply("aa-1")
-		wantAllowAll(t, "set_allow_all 应答", got["allow_all"], got["allow_all_locked"], true, false)
+		wantAllowAll(t, "set_allow_all 应答", boolVal(got, "allow_all"), boolVal(got, "allow_all_locked"), true, false)
 	}
 	asked, turnInit := r.turn("u-1")
 	r.finish()
@@ -232,10 +250,11 @@ func checkAllowAllWithMode(t *testing.T, mode string, on bool) {
 	if !slices.Equal(asked, want) {
 		t.Fatalf("交给 Zeta 的确认 = %v，应为 %v", asked, want)
 	}
-	if turnInit["permissionMode"] != mode {
-		t.Fatalf("这一轮 init 报的模式 = %v，应为 %s", turnInit["permissionMode"], mode)
+	turnMode := modeMap(turnInit)
+	if turnMode["canonical"] != mode {
+		t.Fatalf("这一轮 init 报的模式 = %v，应为 %s", turnMode["canonical"], mode)
 	}
-	wantAllowAll(t, "这一轮 init", turnInit["allowAll"], turnInit["allowAllLocked"], on, false)
+	wantAllowAll(t, "这一轮 init", boolVal(turnMode, "allow_all"), boolVal(turnMode, "allow_all_locked"), on, false)
 	// 模式只按选的设给 ACP（会话开始时是 default 就不用设），开关不把它改成 auto
 	var wantModes []string
 	if mode != "default" {
@@ -256,23 +275,25 @@ func TestBridgeAllowAllLockedBySettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := startAllowAllBridge(t, home)
-	r.control("init-1", map[string]any{"subtype": "initialize"})
+	r.control("init-1", bridgeproto.ControlInitialize, nil)
 	init := r.controlReply("init-1")
-	if init["current_permission_mode"] != "plan" {
-		t.Fatalf("模式应照设置里的 agentMode 为 plan，实际 %v", init["current_permission_mode"])
+	initMode := modeMap(init)
+	if initMode["canonical"] != "plan" {
+		t.Fatalf("模式应照设置里的 agentMode 为 plan，实际 %v", initMode["canonical"])
 	}
-	wantAllowAll(t, "initialize", init["allow_all"], init["allow_all_locked"], true, true)
+	wantAllowAll(t, "initialize", boolVal(initMode, "allow_all"), boolVal(initMode, "allow_all_locked"), true, true)
 
-	r.control("aa-1", map[string]any{"subtype": "set_allow_all", "allow_all": false})
+	r.h.sendStdin(busSetAllowAllReq("aa-1", false))
 	got := r.controlReply("aa-1")
-	wantAllowAll(t, "关开关的应答", got["allow_all"], got["allow_all_locked"], true, true)
+	wantAllowAll(t, "关开关的应答", boolVal(got, "allow_all"), boolVal(got, "allow_all_locked"), true, true)
 
 	asked, turnInit := r.turn("u-1")
 	r.finish()
 	if !slices.Equal(asked, []string{"AskUserQuestion"}) {
 		t.Fatalf("锁定时交给 Zeta 的确认 = %v，应只有提问", asked)
 	}
-	wantAllowAll(t, "这一轮 init", turnInit["allowAll"], turnInit["allowAllLocked"], true, true)
+	turnMode := modeMap(turnInit)
+	wantAllowAll(t, "这一轮 init", boolVal(turnMode, "allow_all"), boolVal(turnMode, "allow_all_locked"), true, true)
 	if raw, _ := os.ReadFile(settings); string(raw) != `{"agentMode":"plan","toolPermission":"always-proceed"}` {
 		t.Fatalf("桥改了设置文件：%s", raw)
 	}
@@ -281,26 +302,29 @@ func TestBridgeAllowAllLockedBySettings(t *testing.T) {
 func TestBridgeAllowAllKeptOnResumeAndToggledOff(t *testing.T) {
 	home := t.TempDir()
 	r := startAllowAllBridge(t, home, "--resume", allowAllSID, "--permission-mode", "acceptEdits", "--allow-all")
-	r.control("init-1", map[string]any{"subtype": "initialize"})
+	r.control("init-1", bridgeproto.ControlInitialize, nil)
 	init := r.controlReply("init-1")
-	if init["current_permission_mode"] != "acceptEdits" {
-		t.Fatalf("接着的会话模式 = %v，应为 acceptEdits", init["current_permission_mode"])
+	initMode := modeMap(init)
+	if initMode["canonical"] != "acceptEdits" {
+		t.Fatalf("接着的会话模式 = %v，应为 acceptEdits", initMode["canonical"])
 	}
-	wantAllowAll(t, "接着会话后的 initialize", init["allow_all"], init["allow_all_locked"], true, false)
+	wantAllowAll(t, "接着会话后的 initialize", boolVal(initMode, "allow_all"), boolVal(initMode, "allow_all_locked"), true, false)
 	if asked, _ := r.turn("u-1"); !slices.Equal(asked, []string{"AskUserQuestion"}) {
 		t.Fatalf("开着时交给 Zeta 的确认 = %v，应只有提问", asked)
 	}
 
-	r.control("aa-1", map[string]any{"subtype": "set_allow_all", "allow_all": false})
-	status := r.h.waitOut("关掉后的 status 行", func(ev map[string]any) bool { return ev["subtype"] == "status" })
-	wantAllowAll(t, "关掉后的 status", status["allowAll"], status["allowAllLocked"], false, false)
+	r.h.sendStdin(busSetAllowAllReq("aa-1", false))
+	status := r.h.waitOut("关掉后的 status 行", func(ev map[string]any) bool { return busEvKind(ev) == bridgeproto.KindStatusUpdate })
+	statusMode := modeMap(busEvPayload(status))
+	wantAllowAll(t, "关掉后的 status", boolVal(statusMode, "allow_all"), boolVal(statusMode, "allow_all_locked"), false, false)
 	r.controlReply("aa-1")
 	asked, turnInit := r.turn("u-2")
 	r.finish()
 	if !slices.Equal(asked, []string{"edit_file", "AskUserQuestion"}) {
 		t.Fatalf("关掉后交给 Zeta 的确认 = %v，应两个都有", asked)
 	}
-	wantAllowAll(t, "关掉后这一轮 init", turnInit["allowAll"], turnInit["allowAllLocked"], false, false)
+	turnMode := modeMap(turnInit)
+	wantAllowAll(t, "关掉后这一轮 init", boolVal(turnMode, "allow_all"), boolVal(turnMode, "allow_all_locked"), false, false)
 	if !slices.Contains(r.sessions(), "session/resume") {
 		t.Fatalf("没有接着原会话：%v", r.sessions())
 	}
@@ -316,12 +340,13 @@ func TestBridgeIgnoresUnknownLaunchMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := startAllowAllBridge(t, home, "--permission-mode", "bypassPermissions")
-	r.control("init-1", map[string]any{"subtype": "initialize"})
+	r.control("init-1", bridgeproto.ControlInitialize, nil)
 	init := r.controlReply("init-1")
-	if init["current_permission_mode"] != "plan" {
-		t.Fatalf("模式应照设置里的 agentMode 为 plan，实际 %v", init["current_permission_mode"])
+	initMode := modeMap(init)
+	if initMode["canonical"] != "plan" {
+		t.Fatalf("模式应照设置里的 agentMode 为 plan，实际 %v", initMode["canonical"])
 	}
-	wantAllowAll(t, "initialize", init["allow_all"], init["allow_all_locked"], false, false)
+	wantAllowAll(t, "initialize", boolVal(initMode, "allow_all"), boolVal(initMode, "allow_all_locked"), false, false)
 	r.finish()
 	if got := r.modes(); !slices.Equal(got, []string{"plan"}) {
 		t.Fatalf("设给 ACP 的模式 = %v，应为 [plan]", got)

@@ -16,8 +16,8 @@ import (
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/chat"
-	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
 	"github.com/dzshzx/Zeta/hub/dirpicker"
+	cfg "github.com/dzshzx/Zeta/hub/harnesscfg"
 	"github.com/dzshzx/Zeta/hub/speech"
 )
 
@@ -33,7 +33,8 @@ func TestRegisteredMethodsIncludesCoreProtocol(t *testing.T) {
 		"dirpicker.open", "dirpicker.go", "dirpicker.set", "dirpicker.confirm", "dirpicker.close", "device.setcwd",
 		"prefs", "prefs.set", "pins.list", "pins.import",
 		"composer.suggest", "composer.complete", "composer.settings_command",
-		"core", "sessions.lookup", "sessions.lookup_any", "claudecfg.defaults", "claudecfg.setdefaults", "claudecfg.assistant_effort", "claudecfg.local", "claudecfg.setlocal", "claudecfg.models",
+		"core", "sessions.lookup", "sessions.lookup_any", "harnesscfg.defaults", "harnesscfg.setdefaults", "harnesscfg.assistant_effort", "harnesscfg.local", "harnesscfg.setlocal", "harnesscfg.models",
+		"settings.archived_automations",
 		"watch", "swarm", "swarm.earlier", "agent_tree", "agent_tree.message",
 		"files.stat", "files.read", "files.download", "files.archive_ls", "files.archive_entry",
 		"speech.check", "speech.open", "speech.push", "speech.finish", "speech.cancel",
@@ -52,21 +53,21 @@ func TestJSONContractFixtures(t *testing.T) {
 				ID: "dev-1", Name: "box", CustomName: "工作站", Hostname: "box-host",
 				Target: "me@box", Home: "/home/me", DefaultCwd: "/home/me/work",
 				Off: false, HostKey: "AAAAC3NzaC1lZDI1NTE5AAAA", Fingerprint: "SHA256:abc",
-				Key: "zeta", DefaultHarness: "claude",
+				Key: "zeta", DefaultHarness: "agy",
 				Harnesses: &[]sessionproto.HarnessInfo{{
-					Name:  "claude",
-					Names: sessionproto.HarnessNames{Title: "Claude Code", Short: "Claude", CLI: "Claude Code", Command: "claude"},
-					Files: sessionproto.HarnessFiles{Instructions: "CLAUDE.md", GlobalRules: "~/.claude/CLAUDE.md", MemoryIndex: "MEMORY.md", ConfigDir: "~/.claude",
-						Settings: "~/.claude/settings.json", Agents: "~/.claude/agents", Skills: "~/.claude/skills"},
-					Login:                 sessionproto.LoginCodeWithState,
-					Relay:                 sessionproto.HarnessRelay{Protocol: "Anthropic Messages", KeyHint: "sk-…"},
-					RuleExample:           "Bash(npm run test:*)",
-					Caps:                  sessionproto.HarnessCaps{MCPPanel: true, Effort: sessionproto.EffortFixed, EffortLevels: []string{"low", "high"}},
+					Name:  "agy",
+					Names: sessionproto.HarnessNames{Title: "Antigravity", Short: "Antigravity", CLI: "Antigravity CLI", Command: "agy"},
+					Files: sessionproto.HarnessFiles{Instructions: "AGENTS.md", GlobalRules: "~/.gemini/config/rules/AGENTS.md", ConfigDir: "~/.gemini",
+						Settings: "~/.gemini/settings.json", Agents: "~/.gemini/agents", Skills: "~/.gemini/skills"},
+					Login:                 sessionproto.LoginCodeOrURL,
+					Relay:                 sessionproto.HarnessRelay{Protocol: "Gemini API", KeyHint: "AIza…", URLOptional: true},
+					RuleExample:           "command(git status)",
+					Caps:                  sessionproto.HarnessCaps{Sandbox: true, AllowAll: true, Effort: sessionproto.EffortPerModel},
 					PermissionModeOptions: []sessionproto.HarnessOption{{Value: "default", Label: "默认"}, {Value: "plan", Label: "计划"}},
 					DefaultMode:           "default",
-					ModeUnset:             sessionproto.HarnessOption{Value: "", Label: "默认权限", LabelCode: "harnessModeUnsetPermissions"},
-					SubagentModels:        []sessionproto.HarnessOption{{Value: "", Label: "默认", LabelCode: "harnessModelDefault"}, {Value: "opus", Label: "Opus"}},
-					Tools:                 []sessionproto.HarnessTool{{Name: "Read", Label: "读取文件", LabelCode: "harnessToolRead", Common: true}},
+					ModeUnset:             sessionproto.HarnessOption{Value: "", Label: "默认模式", LabelCode: "harnessModeUnset"},
+					SubagentModels:        []sessionproto.HarnessOption{{Value: "", Label: "默认", LabelCode: "harnessModelDefault"}, {Value: "gemini-4-neon", Label: "Gemini 4 Neon"}},
+					Tools:                 []sessionproto.HarnessTool{{Name: "read_file", Label: "读取文件", LabelCode: "harnessToolRead", Common: true}},
 				}},
 			},
 		},
@@ -74,25 +75,26 @@ func TestJSONContractFixtures(t *testing.T) {
 		Backend: "dev-1",
 		Sessions: []Session{
 			{
-				Backend: "dev-1", ID: "s1", Harness: "claude", Title: "修 Bug", Place: "proj",
+				Backend: "dev-1", ID: "s1", Harness: "agy", Title: "修 Bug", Place: "proj",
 				Updated: 1700000000000, Pinned: true, CanEnd: true, Activity: "answering", Tasks: 1,
 			},
 		},
 		Problem:          "",
 		ForegroundConvID: "c-1",
 		Conversations: []Chat{{
-			ConvID: "c-1", Backend: "dev-1", Session: "s1", Harness: "claude", Title: "修 Bug",
-			Cwd: "/home/me/proj", Connected: true, Busy: true, Model: "claude-opus-4-6",
+			ConvID: "c-1", Backend: "dev-1", Session: "s1", Harness: "agy", Title: "修 Bug",
+			Cwd: "/home/me/proj", Connected: true, Busy: true, Model: "gemini-4-neon",
 			Prompts: SomeSlice[prompt.Prompt](nil), Items: []chat.ItemsChange{},
 			Tasks: SomeSlice[tasks.Task](nil), Todos: SomeSlice[Todo](nil),
 			Artifacts: SomeSlice[coreapi.ArtifactInfo](nil), Swarm: SomeField[*coreapi.SwarmState](nil), AgentTree: SomeField[*ChatAgentTree](nil),
 			Process: true, CanEnd: true,
-			Commands:  SomeSlice[chat.Command](nil),
-			RawQueued: SomeSlice([]coreapi.Message{{UUID: "q1", Text: "接着检查测试", Images: []coreapi.Image{}, Files: []string{}}}),
+			ConfigOptions: SomeSlice[chat.ConfigOption](nil),
+			Commands:      SomeSlice[chat.Command](nil),
+			RawQueued:     SomeSlice([]coreapi.Message{{UUID: "q1", Text: "接着检查测试", Images: []coreapi.Image{}, Files: []string{}}}),
 			Composer: SomeField(&Composer{
 				Model: ModelMenu{
-					Available: true, CanOpen: true, Chosen: "opus", ChosenName: "Opus 4.6",
-					Latest: []Choice{{Value: "opus", Name: "Opus 4.6"}}, Older: []Choice{},
+					Available: true, CanOpen: true, Chosen: "gemini-4-neon", ChosenName: "Gemini 4 Neon",
+					Latest: []Choice{{Value: "gemini-4-neon", Name: "Gemini 4 Neon"}}, Older: []Choice{},
 				},
 				Effort: "high", AppliedEffort: "high", EffortLevels: []string{"low", "medium", "high"},
 				Speed: chat.SpeedSpec{Active: "priority", Choices: []chat.MenuChoice{{Value: "default", Name: "标准"}, {Value: "priority", Name: "Fast"}}},
@@ -114,7 +116,7 @@ func TestJSONContractFixtures(t *testing.T) {
 	}
 
 	patchSessions := []Session{
-		{Backend: "dev-1", ID: "s1", Harness: "claude", Title: "新标题", Place: "proj", Updated: 1700000001000, CanEnd: true},
+		{Backend: "dev-1", ID: "s1", Harness: "agy", Title: "新标题", Place: "proj", Updated: 1700000001000, CanEnd: true},
 	}
 	emptyFullState := State{
 		Seq: 5, Devices: []Device{}, Sessions: []Session{},
@@ -140,8 +142,8 @@ func TestJSONContractFixtures(t *testing.T) {
 			Summary: "该对话仍在进行（正在回答、等待确认或有后台任务），结束将一并停止。对话记录会保留，之后可从历史对话中继续。",
 			Button:  "结束",
 		}}, make: func() any { return new(ActionReply) }},
-		{file: "claudecfg_models.json", value: contractClaudeCfgModels(), make: func() any { return new(modelChoices) }},
-		{file: "claudecfg_defaults.json", value: contractClaudeCfgDefaults(), make: func() any { return new(deviceDefaults) }},
+		{file: "harnesscfg_models.json", value: contractHarnessCfgModels(), make: func() any { return new(modelChoices) }},
+		{file: "harnesscfg_defaults.json", value: contractHarnessCfgDefaults(), make: func() any { return new(deviceDefaults) }},
 		{file: "accounts.json", value: contractAccounts(), make: func() any { return new(Accounts) }},
 		{file: "dirpicker.json", value: contractDirPicker(), make: func() any { return new(DirPickerSnapshot) }},
 		{file: "speech_push.json", value: speech.Status{Text: "打开 Zeta 的设置", Level: 0.5, Stop: speech.StopSilence}, make: func() any { return new(speech.Status) }},
@@ -198,22 +200,23 @@ func androidBackgroundChat() Chat {
 		Prompts: SomeSlice[prompt.Prompt](nil), Items: []chat.ItemsChange{},
 		Tasks: SomeSlice[tasks.Task](nil), Todos: SomeSlice[Todo](nil),
 		Artifacts: SomeSlice[coreapi.ArtifactInfo](nil), Swarm: SomeField[*coreapi.SwarmState](nil), AgentTree: SomeField[*ChatAgentTree](nil),
-		Composer: SomeField[*Composer](nil), Commands: SomeSlice[chat.Command](nil),
+		Composer: SomeField[*Composer](nil), ConfigOptions: SomeSlice[chat.ConfigOption](nil), Commands: SomeSlice[chat.Command](nil),
 		RawQueued: SomeSlice[coreapi.Message](nil),
 	}
 }
 
 func androidState() State {
 	fraction := float32(0.25)
-	compactPct := 80
 	notes := chat.Link{Harness: "agy", Session: "s2", Cwd: "/home/me/notes", Title: "整理笔记", Host: "pc-host"}.String()
 	fg := Chat{
 		ConvID: "c-7", Backend: "dev-2", Session: "s2", Harness: "agy", CanSwitchHarness: false, Title: "整理笔记", Cwd: "/home/me/notes",
 		Connected: true, Model: "gemini-3-pro",
 		Prompts: SomeSlice[prompt.Prompt](nil), Items: []chat.ItemsChange{},
-		Tasks: SomeSlice[tasks.Task](nil), Todos: SomeSlice[Todo](nil),
+		Tasks: SomeSlice[tasks.Task](nil), Todos: SomeSlice([]Todo{{Key: "t1", Content: "整理笔记", Status: "in_progress", Priority: "high"}}),
 		Artifacts: SomeSlice[coreapi.ArtifactInfo](nil), Swarm: SomeField[*coreapi.SwarmState](nil), AgentTree: SomeField[*ChatAgentTree](nil),
 		Process: true, CanEnd: true,
+		ConfigOptions: SomeSlice([]chat.ConfigOption{{ID: "mode", Name: "Mode", Category: "mode", CurrentValue: "plan", Options: []chat.ConfigOptionChoice{{Value: "plan", Name: "Plan"}}}}),
+		StopReason:    "end_turn",
 		Composer: SomeField(&Composer{
 			Model: ModelMenu{
 				Available: true, CanOpen: true, Chosen: "gemini-3-pro", ChosenName: "Gemini 3 Pro",
@@ -226,14 +229,14 @@ func androidState() State {
 			Queued: []Queued{{UUID: "q2", Preview: "再跑一遍"}},
 			Usage: UsageView{
 				Fraction: &fraction, Level: "warning", Context: "50K / 200K · 25.0%",
-				ContextKnown: true, ContextEstimated: true, AutoCompactOff: false,
-				CompactAt: "160K", CompactPercent: &compactPct, Compactions: 1,
+				ContextKnown: true, ContextEstimated: true, Compactions: 1,
 				Model: "Gemini 3 Pro", AppliedEffort: "medium",
 				ShowTotals: true, ShowCacheRead: true, ShowCacheWrite: true, CacheHitRate: "37.5%",
 				Input: "10", CacheRead: "30", CacheWrite: "40", Output: "20",
+				ThoughtTokens: "500", TotalThoughtTokens: 500,
 				Cost: "≈$0.5000", CostPartial: true, Earlier: false, TurnCount: 1,
 				Turns: []TurnView{{
-					N: 1, Duration: "1 秒", Cost: "≈$0.5000",
+					N: 1, Duration: "1 秒", ThoughtTokens: 500, Cost: "≈$0.5000",
 					Detail: "输入 10 · 缓存读 30（37.5%） · 缓存写 40 · 输出 20",
 				}},
 			},
@@ -243,7 +246,7 @@ func androidState() State {
 		Key:            "k-7",
 		LoadingHistory: true,
 		ChosenModel:    "gemini-3-pro",
-		ConvMode:       &chat.Mode{User: "plan", Process: "default"},
+		ConvMode:       &chat.Mode{User: "plan", Process: "default", Native: "plan"},
 		Commands:       SomeSlice([]chat.Command{{Name: "review", Description: "审查改动", ArgumentHint: "[文件]"}}),
 		LastActivity:   1700000003000,
 		RawQueued: SomeSlice([]coreapi.Message{{
@@ -424,7 +427,6 @@ func TestCoreForwardContract(t *testing.T) {
 		}
 	}
 
-	autoCompact := true
 	modelsReply := modelChoices{
 		Source: "harness",
 		Models: []ModelChoice{{Value: "gemini-3-pro", Label: "Gemini 3 Pro", ID: "gemini-3-pro", EffortLevels: []string{"low", "high"}}},
@@ -449,19 +451,14 @@ func TestCoreForwardContract(t *testing.T) {
 
 	defaultsReply := cfg.DeviceDefaults{
 		Defaults: coreapi.Defaults{
-			Model: "opus", PermissionMode: "default", Efforts: []coreapi.ModelEffort{},
-			AutoCompactEnabled: &autoCompact,
+			Model: "gemini-4-neon", PermissionMode: "default", Efforts: []coreapi.ModelEffort{},
 		},
 		Local: cfg.LocalSettings{
-			AutoCompact: true, CompactPercent: 70, CompactPercents: cfg.CompactPercents,
 			CompactWindows: cfg.CompactWindows, IdleChoices: cfg.IdleChoices,
 			AutoTitle: true, Cwd: "/work",
 		},
 		Effort: cfg.EffortConfig{
-			Rows: []cfg.EffortRow{
-				{Model: "claude-opus-5-5", Title: "Opus 5.5", Value: "high", Levels: []string{"low", "medium", "high"}},
-				{Model: "", Value: "", Levels: []string{"low", "medium", "high"}},
-			},
+			InlineValue: "high", InlineLevels: []string{"low", "medium", "high"},
 		},
 	}
 	rawDefaults, err := json.Marshal(defaultsReply)
@@ -479,7 +476,7 @@ func TestCoreForwardContract(t *testing.T) {
 	}
 }
 
-func contractClaudeCfgModels() modelChoices {
+func contractHarnessCfgModels() modelChoices {
 	return modelChoices{
 		Source: "harness",
 		Models: []ModelChoice{
@@ -505,15 +502,13 @@ func contractClaudeCfgModels() modelChoices {
 	}
 }
 
-func contractClaudeCfgDefaults() deviceDefaults {
-	autoCompact := true
+func contractHarnessCfgDefaults() deviceDefaults {
 	return deviceDefaults{Rev: 7, DeviceDefaults: cfg.DeviceDefaults{
 		Defaults: coreapi.Defaults{
-			Model: "opus", PermissionMode: "default",
-			Efforts:                    []coreapi.ModelEffort{{Model: "claude-opus-5-5", Level: "high"}},
+			Model: "gemini-4-neon", PermissionMode: "default",
+			Efforts:                    []coreapi.ModelEffort{},
 			Effort:                     "medium",
 			CompactWindow:              200_000,
-			AutoCompactEnabled:         &autoCompact,
 			ToolPermission:             "proceed-in-sandbox",
 			AutoCompactTokenLimit:      250_000,
 			AutoCompactTokenLimitScope: "total",
@@ -521,15 +516,11 @@ func contractClaudeCfgDefaults() deviceDefaults {
 			Speed:                      "priority",
 		},
 		Local: cfg.LocalSettings{
-			AutoCompact: true, CompactPercent: 70, CompactPercents: cfg.CompactPercents,
 			CompactWindows: cfg.CompactWindows, IdleChoices: cfg.IdleChoices,
 			AutoTitle: true, Cwd: "/work",
 		},
 		Effort: cfg.EffortConfig{
-			Rows: []cfg.EffortRow{
-				{Model: "claude-opus-5-5", Title: "Opus 5.5", Value: "high", Levels: []string{"low", "medium", "high"}},
-				{Model: "", Value: "", Levels: []string{"low", "medium", "high"}},
-			},
+			Rows:            []cfg.EffortRow{},
 			InlineValue:     "high",
 			InlineLevels:    []string{"low", "medium", "high"},
 			InlineClearable: true,
@@ -549,13 +540,13 @@ func contractAccounts() Accounts {
 			Current: true, Expired: false, Organization: "Acme", DisplayName: "工作账号", Subscription: "max_5x",
 		}},
 		Relays: []coreapi.Relay{{
-			Name: "gw", BaseURL: "https://relay.example.com", Model: "claude-opus-5-5",
+			Name: "gw", BaseURL: "https://relay.example.com", Model: "gemini-4-neon",
 			HasKey: true, KeyEditable: true, Current: false,
 		}},
 		Blocker: "",
 		Working: "",
 		Problem: "",
-		Login:   &LoginState{URL: "https://claude.ai/login", Notice: "请粘贴授权码"},
+		Login:   &LoginState{URL: "https://accounts.google.com/o/oauth2/v2/auth", Notice: "请粘贴授权码"},
 		Relay:   "",
 		Quota: &QuotaView{
 			Plan: "Max", Unavailable: false, LoginEnded: false, Blocked: false, BlockedText: "",
@@ -608,26 +599,25 @@ func contractSystemHarnesses() sessionproto.HarnessesReply {
 			Name: sessionproto.HarnessAgy,
 			Names: sessionproto.HarnessNames{
 				Title: "Antigravity", Short: "Antigravity", CLI: "Antigravity CLI",
-				Command: "agy", Site: "antigravity.google", Provider: "Google",
+				Command: "agy", Provider: "Google",
 			},
 			Files: sessionproto.HarnessFiles{
 				Instructions: "AGENTS.md", InstructionsAlt: "GEMINI.md",
 				GlobalRules: "~/.gemini/config/rules/AGENTS.md", RulesDir: ".agents/rules",
-				MemoryIndex: "MEMORY.md", ConfigDir: "~/.gemini", Settings: "~/.gemini/settings.json",
+				ConfigDir: "~/.gemini", Settings: "~/.gemini/settings.json",
 				Agents: "~/.gemini/agents", Skills: "~/.gemini/skills",
 				ReadonlySkills: []string{".agents/skills"},
 				Hooks:          "~/.gemini/hooks.json", ProjectHooks: ".gemini/hooks.json", Sidecars: "~/.gemini/sidecars.json",
 			},
-			Login:         sessionproto.LoginCodeOrURL,
-			Relay:         sessionproto.HarnessRelay{Protocol: "Gemini API", KeyHint: "AIza…", URLOptional: true},
-			RuleExample:   "command(git status)",
-			EffortCommand: "/effort",
+			Login:       sessionproto.LoginCodeOrURL,
+			Relay:       sessionproto.HarnessRelay{Protocol: "Gemini API", KeyHint: "AIza…", URLOptional: true},
+			RuleExample: "command(git status)",
 			Caps: sessionproto.HarnessCaps{
-				MCPPanel: true, Sandbox: true, AllowAll: true, AutoCompact: true, AutoCompactLimit: true,
-				ContextWindow: true, AutoMemory: true, RuleFiles: true, SkillToggle: true,
-				DollarSkillTrigger: true, ToolPermission: true, PermissionRules: true, PermissionExtras: true,
+				Sandbox: true, AllowAll: true, AutoCompactLimit: true,
+				ContextWindow: true, RuleFiles: true, SkillToggle: true,
+				DollarSkillTrigger: true, ToolPermission: true, PermissionRules: true,
 				SubagentEffort: true, AutoTitle: true, InProcessQuota: true, CatalogModels: true,
-				Effort: sessionproto.EffortPerModel, EffortLevels: []string{"low", "high"},
+				Effort:           sessionproto.EffortPerModel,
 				EffortStandalone: true, HookToggle: sessionproto.HookTogglePerEntry, Pages: []string{"agy_settings"},
 			},
 			PermissionModeOptions: []sessionproto.HarnessOption{{

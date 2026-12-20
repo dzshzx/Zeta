@@ -16,7 +16,7 @@ class QuotaService(
     private val backend: String,
     val harness: String = Harnesses.DEFAULT,
 ) {
-    private val normalizedHarness = Harnesses.normalize(harness)
+    private val normalizedHarness = Harnesses.require(harness)
 
     /** 这台在用的中转名；在用订阅账号时为 null。不为 null 时不显示订阅额度。 */
     var relay by mutableStateOf<String?>(null)

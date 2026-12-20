@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
@@ -56,23 +57,15 @@ func (b *bridge) registerActiveTask(task *bgTask, toolUseID string, isBackground
 	}
 	b.activeTasks[task.id] = task
 	b.emitBackgroundTasksChanged()
-	ev := map[string]any{
-		"type":        "system",
-		"subtype":     "task_started",
-		"task_id":     task.id,
-		"tool_use_id": toolUseID,
-		"task_type":   activeTaskType(task),
-	}
-	if isBackgrounded {
-		ev["is_backgrounded"] = true
-	}
-	if task.description != "" {
-		ev["description"] = task.description
-	}
-	if task.agentType != "" {
-		ev["subagent_type"] = task.agentType
-	}
-	b.Emit(ev)
+	b.emitBus(bridgeproto.Header{}, bridgeproto.TaskStartedBody{
+		TaskID:         task.id,
+		ToolUseID:      toolUseID,
+		TaskType:       bridgeproto.TaskType(activeTaskType(task)),
+		Description:    task.description,
+		SubagentType:   task.agentType,
+		IsBackgrounded: isBackgrounded,
+		StartedAtMs:    b.Now().UnixMilli(),
+	})
 }
 
 func (b *bridge) settleBackgroundCommand(callID string, tr *trackedTool, taskID string) {

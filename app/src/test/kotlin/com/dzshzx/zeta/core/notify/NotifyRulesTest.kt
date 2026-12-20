@@ -385,7 +385,7 @@ class NotifyRulesTest {
         val text =
             """
             [
-              {"id":"ok","package":"com.example.a","prompt":"do it","backend":"r-1","cooldown":0,"dailyLimit":500,"window":{"start":"09:00","end":"09:00"},"future":1},
+              {"id":"ok","package":"com.example.a","prompt":"do it","backend":"r-1","harness":"agy","cooldown":0,"dailyLimit":500,"window":{"start":"09:00","end":"09:00"},"future":1},
               {"id":"legacy-local","package":"com.example.a","prompt":"old","backend":"local"},
               {"id":"no-backend","package":"com.example.a","prompt":"old"},
               {"id":"no-package","prompt":"x","backend":"r-1"},
@@ -441,21 +441,27 @@ class NotifyRulesTest {
             """
             [
               {"id":"leg","name":"旧规则","package":"com.example.a","prompt":"处理","backend":"r-1","harness":"agy","permissionMode":"bypassPermissions"},
-              {"id":"cl","name":"Claude","package":"com.example.b","prompt":"处理","backend":"r-1","harness":"claude","permissionMode":"bypassPermissions","allowAll":true}
+              {"id":"cl-archived","name":"Claude 归档","package":"com.example.b","prompt":"处理","backend":"r-1","harness":"claude","archived":true,"enabled":true,"permissionMode":"bypassPermissions","allowAll":true},
+              {"id":"cl-active","name":"Claude 活跃非法","package":"com.example.c","prompt":"处理","backend":"r-1","harness":"claude","permissionMode":"bypassPermissions"}
             ]
             """
                 .trimIndent()
         val decoded = NotifyRules.decode(legacyJson)
         assertEquals(2, decoded.size)
+        assertEquals("leg", decoded[0].id)
         assertEquals("auto", decoded[0].permissionMode)
         assertTrue(decoded[0].allowAll)
+        assertEquals("cl-archived", decoded[1].id)
+        assertEquals("claude", decoded[1].harness)
+        assertTrue(decoded[1].archived)
+        assertFalse(decoded[1].enabled)
         assertEquals("bypassPermissions", decoded[1].permissionMode)
         assertFalse(decoded[1].allowAll)
 
         val switched =
             NotifyRules.applyDraft(
                 agyRule,
-                NotifyRules.draftOf(agyRule).copy(harness = Harnesses.CLAUDE),
+                NotifyRules.draftOf(agyRule).copy(harness = Harnesses.CODEX),
             )
         assertFalse(switched.allowAll)
 
@@ -465,7 +471,6 @@ class NotifyRulesTest {
         assertTrue(NotifyRules.hasRisk(Harnesses.AGY, "plan", allowAll = true))
         assertTrue(NotifyRules.hasRisk(Harnesses.AGY, "acceptEdits", allowAll = false))
         assertTrue(NotifyRules.hasRisk(Harnesses.AGY, "auto", allowAll = false))
-        assertFalse(NotifyRules.hasRisk(Harnesses.CLAUDE, "default", allowAll = true))
-        assertTrue(NotifyRules.hasRisk(Harnesses.CLAUDE, "bypassPermissions", allowAll = false))
+        assertFalse(NotifyRules.hasRisk("claude", "bypassPermissions", allowAll = true))
     }
 }

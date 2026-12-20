@@ -6,6 +6,15 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func hasMenuItem(items []ui.AccessInfo, name string) bool {
+	for _, a := range items {
+		if a.Role == ui.RoleMenuItem && a.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
 func TestCopySessionLink(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)

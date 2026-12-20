@@ -69,7 +69,7 @@ class ChatMoreMenuTest : ComposeUiTest() {
         val summary =
             SessionSummary(
                 id,
-                "/home/dzshzx/.claude/projects/-w/$id.jsonl",
+                "/home/dzshzx/.codex/sessions/2026/12/05/$id.jsonl",
                 Fixtures.workstation.defaultCwd,
                 "会话 $id",
                 "",

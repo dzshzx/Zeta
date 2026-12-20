@@ -458,7 +458,7 @@ class ScheduleRunner(
         runs[run.key] === run && (run.conversation.isReleased || idle(run.conversation))
 
     private fun idle(conversation: Conversation): Boolean =
-        !conversation.busy && conversation.pending == null && !conversation.rewinding
+        !conversation.busy && conversation.pending == null
 
     private fun disconnectFailure(conversation: Conversation): String? =
         if (conversation.isReleased || !conversation.isConnected) Strings.coreConvHostLost()

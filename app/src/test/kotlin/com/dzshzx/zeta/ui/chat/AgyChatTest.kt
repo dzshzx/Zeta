@@ -6,7 +6,7 @@ import androidx.compose.ui.test.performClick
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.core.awaitCore
-import com.dzshzx.zeta.core.claude.ClaudeDefaults
+import com.dzshzx.zeta.core.harness.HarnessDefaults
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
@@ -41,41 +41,41 @@ class AgyChatTest : ComposeUiTest() {
             }
         }
         val model = Strings.chatModel()
-        compose.onNodeWithText(Harnesses.title(Harnesses.CLAUDE)).performClick()
         compose.onNodeWithText(Harnesses.title(Harnesses.AGY)).performClick()
+        compose.onNodeWithText(Harnesses.title(Harnesses.CODEX)).performClick()
         val switched = transport.awaitCall("composer.harness")
-        assertEquals(Harnesses.AGY, switched.params.str("value"))
-        awaitCore { runtime.conversations.current.harness == Harnesses.AGY }
+        assertEquals(Harnesses.CODEX, switched.params.str("value"))
+        awaitCore { runtime.conversations.current.harness == Harnesses.CODEX }
         compose.mainClock.advanceTimeBy(600)
         compose.waitForIdle()
-        val tool = Harnesses.shortTitle(Harnesses.AGY)
-        compose.onNodeWithText(Harnesses.title(Harnesses.AGY)).assertExists()
+        val tool = Harnesses.shortTitle(Harnesses.CODEX)
+        compose.onNodeWithText(Harnesses.title(Harnesses.CODEX)).assertExists()
         compose.onNodeWithContentDescription(Strings.composerModelDescription(model)).assertExists()
         compose.onNodeWithText(Strings.composerHintIdle(tool)).assertExists()
     }
 
     @Test
-    fun sessionPaneShowsAgyBadge() {
+    fun sessionPaneShowsAgyAndCodexBadges() {
         val runtime = Fixtures.readyRuntime(app)
         val sessions =
             listOf(
                 SessionSummary(
                     id = "s-agy",
                     file = "/f/s-agy.jsonl",
-                    cwd = "/workspace/claude",
+                    cwd = "/workspace/repo",
                     title = "Antigravity 会话",
                     preview = "摘要",
                     updated = 1_795_000_000_000L,
                     harness = Harnesses.AGY,
                 ),
                 SessionSummary(
-                    id = "s-cc",
-                    file = "/f/s-cc.jsonl",
-                    cwd = "/workspace/claude",
-                    title = "Claude 会话",
+                    id = "s-codex",
+                    file = "/f/s-codex.jsonl",
+                    cwd = "/workspace/repo",
+                    title = "Codex 会话",
                     preview = "摘要",
                     updated = 1_794_999_000_000L,
-                    harness = Harnesses.CLAUDE,
+                    harness = Harnesses.CODEX,
                 ),
             )
         compose.setContent {
@@ -87,16 +87,16 @@ class AgyChatTest : ComposeUiTest() {
         }
         compose.onNodeWithText("Antigravity 会话").assertExists()
         compose.onNodeWithContentDescription("Antigravity").assertExists()
-        compose.onNodeWithText("Claude 会话").assertExists()
-        compose.onNodeWithContentDescription("Claude Code").assertExists()
+        compose.onNodeWithText("Codex 会话").assertExists()
+        compose.onNodeWithContentDescription("Codex").assertExists()
     }
 
     @Test
     fun hostSettingsShowsDefaultHarnessAndAntigravityItems() {
         val runtime = Fixtures.readyRuntime(app)
-        runtime.deviceSettings.updateClaudeDefaults(
+        runtime.deviceSettings.updateHarnessDefaults(
             Fixtures.workstation.id,
-            ClaudeDefaults(null, null, emptyMap(), null),
+            HarnessDefaults(null, null, emptyMap(), null),
             Harnesses.AGY,
         )
         compose.setContent {

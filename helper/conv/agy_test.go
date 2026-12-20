@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
@@ -94,15 +95,15 @@ func callConvErr(t *testing.T, h *harness, method string, params map[string]any)
 
 func TestAgyHarnessSwitchBeforeStart(t *testing.T) {
 	cmds := NewCommandStore(filepath.Join(t.TempDir(), "commands.json"))
-	cmds.RememberFor(sessionproto.HarnessClaude, "/w", json.RawMessage(`[{"name":"compact"}]`))
+	cmds.RememberFor(sessionproto.HarnessCodex, "/w", json.RawMessage(`[{"name":"compact"}]`))
 	cmds.RememberFor(sessionproto.HarnessAgy, "/w", json.RawMessage(`[{"name":"plan"}]`))
 	h := newAgyHarness(t, func(d *Deps) {
 		d.Store.Commands = cmds
 		toolOf(d, sessionproto.HarnessAgy).DefaultMode = func() string { return "auto" }
-		toolOf(d, sessionproto.HarnessClaude).DefaultMode = func() string { return "default" }
+		toolOf(d, sessionproto.HarnessCodex).DefaultMode = func() string { return "default" }
 	})
-	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
-	if h.state(1, "harness") != "claude" || !strings.Contains(stringify(h.state(1, "mode")), "default") {
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "codex"})
+	if h.state(1, "harness") != "codex" || !strings.Contains(stringify(h.state(1, "mode")), "default") {
 		t.Fatalf("初始状态不对：harness=%v mode=%v", h.state(1, "harness"), h.state(1, "mode"))
 	}
 	if !strings.Contains(stringify(h.state(1, "commands")), "compact") {
@@ -110,16 +111,16 @@ func TestAgyHarnessSwitchBeforeStart(t *testing.T) {
 	}
 
 	h.call(1, "conv.harness", map[string]any{"conv": "a", "value": "agy"})
-	if h.state(1, "harness") != "agy" || !strings.Contains(stringify(h.state(1, "mode")), "auto") || h.state(1, "can_rewind") != true {
-		t.Fatalf("切到 agy 后状态不对：harness=%v mode=%v rewind=%v",
-			h.state(1, "harness"), h.state(1, "mode"), h.state(1, "can_rewind"))
+	if h.state(1, "harness") != "agy" || !strings.Contains(stringify(h.state(1, "mode")), "auto") {
+		t.Fatalf("切到 agy 后状态不对：harness=%v mode=%v",
+			h.state(1, "harness"), h.state(1, "mode"))
 	}
 	if got := stringify(h.state(1, "commands")); !strings.Contains(got, "plan") || strings.Contains(got, "compact") {
 		t.Fatalf("切到 agy 后命令桶未隔离：%s", got)
 	}
 
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "开始"})
-	if err := callConvErr(t, h, "conv.harness", map[string]any{"conv": "a", "value": "claude"}); err == nil {
+	if err := callConvErr(t, h, "conv.harness", map[string]any{"conv": "a", "value": "codex"}); err == nil {
 		t.Fatal("对话开始后不应允许再切换引擎")
 	}
 }
@@ -170,8 +171,11 @@ func TestAgyUpdateStepsAndRewindDisabled(t *testing.T) {
 	const sid = "11111111-2222-3333-4444-555555555555"
 	h.feed(c, l,
 		initLine(sid),
-		`{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","id":"tc-steps","name":"update_steps","input":{"steps":[{"title":"第一步","status":"done"},{"title":"第二步","status":"failed"},{"title":"第三步","status":"skipped"},{"title":"第四步","status":"in_progress"},{"title":"第五步","status":"pending"}]}}]}}`,
-		`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tc-steps","content":"ok"}]}}`,
+		busOut("agy", bridgeproto.ToolCallBody{
+			ToolCallID: "tc-steps", Name: "update_steps",
+			RawInput: json.RawMessage(`{"steps":[{"title":"第一步","status":"done"},{"title":"第二步","status":"failed"},{"title":"第三步","status":"skipped"},{"title":"第四步","status":"in_progress"},{"title":"第五步","status":"pending"}]}`),
+		}),
+		busOut("agy", bridgeproto.ToolResultBody{ToolCallID: "tc-steps", Status: bridgeproto.ToolCompleted, Text: "ok"}),
 	)
 	h.feed(c, l, answerLines("m2", "全部就绪")...)
 	h.feed(c, l, resultOK)
@@ -179,8 +183,8 @@ func TestAgyUpdateStepsAndRewindDisabled(t *testing.T) {
 	todos := stringify(h.state(1, "todos"))
 	for _, want := range []string{
 		`"content":"第一步","key":"step-0","status":"completed"`,
-		`"content":"第二步","key":"step-1","status":"completed"`,
-		`"content":"第三步","key":"step-2","status":"completed"`,
+		`"content":"第二步","key":"step-1","status":"failed"`,
+		`"content":"第三步","key":"step-2","status":"skipped"`,
 		`"content":"第四步","key":"step-3","status":"in_progress"`,
 		`"content":"第五步","key":"step-4","status":"pending"`,
 	} {
@@ -210,7 +214,7 @@ func TestAgyUpdateStepsAndRewindDisabled(t *testing.T) {
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "第二步"})
 	h.feed(c, l, initLine(sid))
 	h.feed(c, l, answerLines("m3", "完成")...)
-	h.feed(c, l, `{"type":"result","subtype":"success","is_error":false,"fork_message_id":"step-3"}`)
+	h.feed(c, l, busOut("agy", bridgeproto.TurnResultBody{Outcome: bridgeproto.OutcomeCompleted, ForkMessageID: "step-3"}))
 
 	u1 := h.item(1, "user", "执行计划")
 	u2 := h.item(1, "user", "第二步")
@@ -228,7 +232,7 @@ func TestAgyUpdateStepsAndRewindDisabled(t *testing.T) {
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "第三步"})
 	h.feed(c, l, initLine(sid))
 	h.feed(c, l, answerLines("m3b", "第三轮完成")...)
-	h.feed(c, l, `{"type":"result","subtype":"success","is_error":false,"fork_message_id":"step-5"}`)
+	h.feed(c, l, busOut("agy", bridgeproto.TurnResultBody{Outcome: bridgeproto.OutcomeCompleted, ForkMessageID: "step-5"}))
 
 	u2 = h.item(1, "user", "第二步")
 	a3 := h.item(1, "answer", "第三轮完成")
@@ -251,7 +255,7 @@ func TestAgyUpdateStepsAndRewindDisabled(t *testing.T) {
 	const midSID = "33333333-4444-5555-6666-777777777777"
 	h.feed(mid, midLink, initLine(midSID))
 	h.feed(mid, midLink, answerLines("m-mid", "中间轮分支回答")...)
-	h.feed(mid, midLink, `{"type":"result","subtype":"success","is_error":false,"fork_message_id":"step-5"}`)
+	h.feed(mid, midLink, busOut("agy", bridgeproto.TurnResultBody{Outcome: bridgeproto.OutcomeCompleted, ForkMessageID: "step-5"}))
 	if h.clientState(1, "mid")["session"] != midSID || mid.forkSource != sid {
 		t.Fatalf("中间轮分支拿到新会话号不对：session=%v forkSource=%q", h.clientState(1, "mid")["session"], mid.forkSource)
 	}
@@ -301,7 +305,7 @@ func TestAgyStepInjectNonCancellableAndInterruptUpgrade(t *testing.T) {
 		t.Fatal("未发出 initialize 控制请求")
 	}
 	initReqID := initReqs[0]["request_id"].(string)
-	h.feed(c, l, `{"type":"control_response","response":{"subtype":"success","request_id":"`+initReqID+`","response":{"capabilities":["step_inject_non_cancellable_v1"]}}}`)
+	h.respond(c, l, initReqID, `{"capabilities":["step_inject_non_cancellable_v1"]}`, "")
 
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "插话一"})
 	queued := h.state(1, "queued").([]any)
@@ -338,7 +342,7 @@ func TestAgyAutoDetectSessionAndDirectQuota(t *testing.T) {
 			if s == sid {
 				return sessionproto.HarnessAgy
 			}
-			return sessionproto.HarnessClaude
+			return sessionproto.HarnessCodex
 		}
 		agyTool(d).Quota = q
 		agyTool(d).QueryQuota = func() (json.RawMessage, error) {
@@ -361,30 +365,12 @@ func TestAgyModelSwitchClearsIncompatibleEffort(t *testing.T) {
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "agy"})
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "开始"})
 	c, l := h.conv(1, "a"), h.link(0)
-	var initReqID string
-	for _, raw := range l.sent {
-		var m struct {
-			Type      string `json:"type"`
-			RequestID string `json:"request_id"`
-			Request   struct {
-				Subtype string `json:"subtype"`
-			} `json:"request"`
-		}
-		if json.Unmarshal([]byte(raw), &m) == nil && m.Type == "control_request" && m.Request.Subtype == "initialize" {
-			initReqID = m.RequestID
-			break
-		}
-	}
-	if initReqID == "" {
-		t.Fatalf("未找到 initialize 请求：%v", l.sent)
-	}
-	h.feed(c, l,
-		`{"type":"control_response","response":{"subtype":"success","request_id":"`+initReqID+`","response":{"models":[`+
-			`{"value":"gemini-4-neon","displayName":"Gemini 4 Neon","supportsEffort":true,"supportedEffortLevels":["low","medium","high","xhigh"]},`+
-			`{"value":"claude-opus-5-5","displayName":"Claude Opus 5.5","supportsEffort":true,"supportedEffortLevels":["low","medium","high"]},`+
-			`{"value":"gemini-pro-orchestrator-neon","displayName":"Orchestrator (Neon)","supportsEffort":false,"supportedEffortLevels":[]}`+
-			`]}}}`,
-	)
+	_, initReqID := lastRequest(t, l, "initialize")
+	h.respond(c, l, initReqID, `{"models":[`+
+		`{"value":"gemini-4-neon","display_name":"Gemini 4 Neon","supports_effort":true,"supported_effort_levels":["low","medium","high","xhigh"]},`+
+		`{"value":"claude-opus-5-5","display_name":"Claude Opus 5.5","supports_effort":true,"supported_effort_levels":["low","medium","high"]},`+
+		`{"value":"gemini-pro-orchestrator-neon","display_name":"Orchestrator (Neon)","supports_effort":false,"supported_effort_levels":[]}`+
+		`]}`, "")
 	h.call(1, "conv.model", map[string]any{"conv": "a", "value": "gemini-4-neon"})
 	h.call(1, "conv.effort", map[string]any{"conv": "a", "value": "xhigh"})
 	if h.state(1, "effort") != "xhigh" {
@@ -404,18 +390,18 @@ func TestAgyModelSwitchClearsIncompatibleEffort(t *testing.T) {
 }
 
 func TestAgyHarnessSwitchClearsModelAndEffort(t *testing.T) {
-	claudeModels := json.RawMessage(`[{"value":"claude-opus-5-5","displayName":"Claude Opus 5.5"}]`)
+	codexModels := json.RawMessage(`[{"value":"gpt-5.4","displayName":"GPT 5.4"}]`)
 	agyModels := json.RawMessage(`[{"value":"gemini-4-neon","displayName":"Gemini 4 Neon"}]`)
 	h := newAgyHarness(t, func(d *Deps) {
-		toolOf(d, sessionproto.HarnessClaude).DefaultMode = func() string { return "default" }
+		toolOf(d, sessionproto.HarnessCodex).DefaultMode = func() string { return "default" }
 		toolOf(d, sessionproto.HarnessAgy).DefaultMode = func() string { return "auto" }
-		toolOf(d, sessionproto.HarnessClaude).CachedModels = func() json.RawMessage { return claudeModels }
+		toolOf(d, sessionproto.HarnessCodex).CachedModels = func() json.RawMessage { return codexModels }
 		toolOf(d, sessionproto.HarnessAgy).CachedModels = func() json.RawMessage { return agyModels }
 	})
-	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "claude"})
-	h.call(1, "conv.mode", map[string]any{"conv": "a", "value": "bypassPermissions"})
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "codex"})
+	h.call(1, "conv.mode", map[string]any{"conv": "a", "value": "full-access"})
 	h.call(1, "conv.set_agent", map[string]any{"conv": "a", "value": "reviewer"})
-	h.call(1, "conv.model", map[string]any{"conv": "a", "value": "claude-opus-5-5"})
+	h.call(1, "conv.model", map[string]any{"conv": "a", "value": "gpt-5.4"})
 	h.call(1, "conv.effort", map[string]any{"conv": "a", "value": "high"})
 
 	h.call(1, "conv.harness", map[string]any{"conv": "a", "value": "agy"})
@@ -426,7 +412,7 @@ func TestAgyHarnessSwitchClearsModelAndEffort(t *testing.T) {
 	if mode := stringify(h.state(1, "mode")); !strings.Contains(mode, `"user":""`) || !strings.Contains(mode, `"shown":"auto"`) {
 		t.Fatalf("切到 agy 后 modes.user 应清空并回落到 agy 默认模式：%s", mode)
 	}
-	if models := stringify(h.state(1, "models")); !strings.Contains(models, "gemini-4-neon") || strings.Contains(models, "claude-opus-5-5") {
+	if models := stringify(h.state(1, "models")); !strings.Contains(models, "gemini-4-neon") || strings.Contains(models, "gpt-5.4") {
 		t.Fatalf("切到 agy 后未重载缓存模型：%s", models)
 	}
 
@@ -437,24 +423,25 @@ func TestAgyHarnessSwitchClearsModelAndEffort(t *testing.T) {
 	h.call(1, "conv.model", map[string]any{"conv": "a", "value": "gemini-4-neon"})
 	h.call(1, "conv.effort", map[string]any{"conv": "a", "value": "xhigh"})
 
-	h.call(1, "conv.harness", map[string]any{"conv": "a", "value": "claude"})
+	h.call(1, "conv.harness", map[string]any{"conv": "a", "value": "codex"})
 	if h.state(1, "model") != nil || h.state(1, "effort") != nil || h.state(1, "agent") != nil || h.state(1, "sandbox") != false {
-		t.Fatalf("切回 claude 后 model/effort/agent/sandbox 应清空：model=%v effort=%v agent=%v sandbox=%v",
+		t.Fatalf("切回 codex 后 model/effort/agent/sandbox 应清空：model=%v effort=%v agent=%v sandbox=%v",
 			h.state(1, "model"), h.state(1, "effort"), h.state(1, "agent"), h.state(1, "sandbox"))
 	}
 	if mode := stringify(h.state(1, "mode")); !strings.Contains(mode, `"user":""`) || !strings.Contains(mode, `"shown":"default"`) {
-		t.Fatalf("切回 claude 后 modes.user 应清空并回落到 claude 默认模式：%s", mode)
+		t.Fatalf("切回 codex 后 modes.user 应清空并回落到 codex 默认模式：%s", mode)
 	}
-	if models := stringify(h.state(1, "models")); !strings.Contains(models, "claude-opus-5-5") || strings.Contains(models, "gemini-4-neon") {
-		t.Fatalf("切回 claude 后未重载缓存模型：%s", models)
+	if models := stringify(h.state(1, "models")); !strings.Contains(models, "gpt-5.4") || strings.Contains(models, "gemini-4-neon") {
+		t.Fatalf("切回 codex 后未重载缓存模型：%s", models)
 	}
 }
 
 func TestAgyStepStatus(t *testing.T) {
 	cases := map[string]string{
 		"done":        sessionproto.TodoCompleted,
-		"skipped":     sessionproto.TodoCompleted,
-		"failed":      sessionproto.TodoCompleted,
+		"skipped":     sessionproto.TodoSkipped,
+		"failed":      sessionproto.TodoFailed,
+		"cancelled":   sessionproto.TodoCancelled,
 		"completed":   sessionproto.TodoCompleted,
 		"in_progress": sessionproto.TodoInProgress,
 		"pending":     sessionproto.TodoPending,
@@ -543,12 +530,10 @@ func TestAgyModelSupportedEffortsVariantAndOrchestratorAndConversationResetUsage
 		t.Fatal("未找到 initialize 请求")
 	}
 	initReqID := initReqs[0]["request_id"].(string)
-	h.feed(c, l,
-		`{"type":"control_response","response":{"subtype":"success","request_id":"`+initReqID+`","response":{"current_model":"gemini-4-neon","models":[`+
-			`{"value":"gemini-4-neon","displayName":"Gemini 4 Neon","supportsEffort":true,"supportedEffortLevels":["low","medium","high","xhigh"]},`+
-			`{"value":"claude-opus-5-5","displayName":"Claude Opus 5.5","supportsEffort":true,"supportedEffortLevels":["low","medium","high"]}`+
-			`]}}}`,
-	)
+	h.respond(c, l, initReqID, `{"current_model":"gemini-4-neon","models":[`+
+		`{"value":"gemini-4-neon","display_name":"Gemini 4 Neon","supports_effort":true,"supported_effort_levels":["low","medium","high","xhigh"]},`+
+		`{"value":"claude-opus-5-5","display_name":"Claude Opus 5.5","supports_effort":true,"supported_effort_levels":["low","medium","high"]}`+
+		`]}`, "")
 	if h.state(1, "reported_model") != "gemini-4-neon" {
 		t.Fatalf("initialize current_model 未更新 reported_model：%v", h.state(1, "reported_model"))
 	}
@@ -561,19 +546,18 @@ func TestAgyModelSupportedEffortsVariantAndOrchestratorAndConversationResetUsage
 	}
 	flags := l.lines("control_request/apply_flag_settings")
 	if len(flags) != flagBefore+1 {
-		t.Fatalf("切换模型清空 effort 后应下发 apply_flag_settings(effortLevel: null)，实际数=%d", len(flags)-flagBefore)
+		t.Fatalf("切换模型清空 effort 后应下发 apply_flag_settings，实际数=%d", len(flags)-flagBefore)
 	}
 	if req, _ := flags[len(flags)-1]["request"].(map[string]any); req != nil {
-		settings, _ := req["settings"].(map[string]any)
-		if v, exists := settings["effortLevel"]; !exists || v != nil {
-			t.Fatalf("清空 effort 的 apply_flag_settings 应携带 effortLevel: null，实际=%v", settings)
+		if v, exists := req["effort_level"]; !exists || v != "" {
+			t.Fatalf("清空 effort 的 apply_flag_settings 应携带 effort_level:\"\"，实际=%v", req)
 		}
 	}
 
 	setModelReqs := l.lines("control_request/set_model")
 	setModelReqID := setModelReqs[len(setModelReqs)-1]["request_id"].(string)
 	flagBeforeRollback := len(l.lines("control_request/apply_flag_settings"))
-	h.feed(c, l, `{"type":"control_response","response":{"subtype":"error","request_id":"`+setModelReqID+`","error":"switch denied"}}`)
+	h.respond(c, l, setModelReqID, "", "switch denied")
 	if h.state(1, "effort") != "xhigh" {
 		t.Fatalf("set_model 失败后应回滚 effort 为 xhigh：%v", h.state(1, "effort"))
 	}
@@ -582,9 +566,8 @@ func TestAgyModelSupportedEffortsVariantAndOrchestratorAndConversationResetUsage
 		t.Fatalf("set_model 失败回滚 effort 时应补发 apply_flag_settings，实际数=%d", len(flagsAfterRollback)-flagBeforeRollback)
 	}
 	if req, _ := flagsAfterRollback[len(flagsAfterRollback)-1]["request"].(map[string]any); req != nil {
-		settings, _ := req["settings"].(map[string]any)
-		if settings["effortLevel"] != "xhigh" {
-			t.Fatalf("回滚 apply_flag_settings 应恢复 effortLevel=xhigh，实际=%v", settings)
+		if req["effort_level"] != "xhigh" {
+			t.Fatalf("回滚 apply_flag_settings 应恢复 effort_level=xhigh，实际=%v", req)
 		}
 	}
 
@@ -596,7 +579,7 @@ func TestAgyModelSupportedEffortsVariantAndOrchestratorAndConversationResetUsage
 
 	cuBefore := len(l.lines("control_request/get_context_usage"))
 	gsBefore := len(l.lines("control_request/get_settings"))
-	h.feed(c, l, `{"type":"conversation_reset","new_conversation_id":"new-sid-after-clear"}`)
+	h.feed(c, l, busOut("agy", bridgeproto.ConversationResetBody{NewSessionID: "new-sid-after-clear"}))
 	if cuAfter := len(l.lines("control_request/get_context_usage")); cuAfter != cuBefore+1 {
 		t.Fatalf("conversation_reset 后 get_context_usage 请求数 = %d，want %d", cuAfter, cuBefore+1)
 	}

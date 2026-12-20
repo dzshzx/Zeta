@@ -53,7 +53,7 @@ func newPickerFixture(t *testing.T) *pickerFixture {
 	h.Start()
 	x := hubfix.AddHosts(t, h, d, "box")[0]
 	h.ApplyCoreSettings(x.ID, sessionproto.CoreSettings{
-		DefaultHarness: sessionproto.HarnessClaude,
+		DefaultHarness: sessionproto.HarnessAgy,
 		AutoTitle:      true,
 		DefaultCwd:     "/home/box/work",
 		IdleMinutes:    10,

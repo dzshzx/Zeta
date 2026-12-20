@@ -119,7 +119,6 @@ data class RemoteDirPickerSnapshot(
 
 internal data class HubDeviceCoreSettings(
     val autoTitle: Boolean,
-    val compactPercent: Int?,
     val idleMinutes: Int,
 )
 
@@ -183,7 +182,7 @@ internal object HubDevicesDecoder {
         toRemoteHost(wire)?.let { host ->
             AddedHost(
                 host = host,
-                defaultHarness = Harnesses.normalize(wire.defaultHarness),
+                defaultHarness = Harnesses.resolveOrDefault(wire.defaultHarness),
             )
         }
 
@@ -278,12 +277,12 @@ internal object HubDevicesDecoder {
             }
             item.defaultHarness
                 .takeIf { it.isNotEmpty() }
-                ?.let { harnesses[id] = Harnesses.normalize(it) }
+                ?.let { Harnesses.parseOrNull(it) }
+                ?.let { harnesses[id] = it }
             if (item.settingsReady) {
                 coreSettings[id] =
                     HubDeviceCoreSettings(
                         autoTitle = item.autoTitle,
-                        compactPercent = item.autoCompactPercent.takeIf { it in 1..100 },
                         idleMinutes = item.idleMinutes,
                     )
             }

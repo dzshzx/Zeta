@@ -176,10 +176,14 @@ func TestReadLogBackwardsCompatibilityAndExplicitZeroStep(t *testing.T) {
 	if err != nil || bad != 1 || len(lines) != 4 {
 		t.Fatalf("ReadLog = %d 条 (bad=%d err=%v)", len(lines), bad, err)
 	}
-	// 历史缺省行：默认 claude / seven_day / 10080m / 整数步长 1
-	if lines[0].EffectiveTool() != "claude" || lines[0].EffectiveLimitID() != "seven_day" ||
+	// 历史缺省行：EffectiveTool 零回退为空，其余历史字段仍兼容
+	if lines[0].EffectiveTool() != "" || lines[0].EffectiveLimitID() != "seven_day" ||
 		lines[0].EffectiveWindowMinutes() != WeeklyMinutes || lines[0].EffectiveStep() != 1 {
 		t.Fatalf("历史整数行兼容失败：%+v", lines[0])
+	}
+	// 缺少 tool 的写入必须报错（零运行时回退）
+	if _, err := Append(dir, Entry{Tool: "", Account: "agy", LimitID: "gemini", WindowMinutes: WeeklyMinutes, Used: 10, ResetsAt: 1795500000}, time.Unix(1795000000, 0)); err == nil {
+		t.Fatal("Append 缺少 tool 应报错")
 	}
 	// 历史缺省小数行：EffectiveStep 为 0
 	if lines[1].EffectiveStep() != 0 {

@@ -232,10 +232,78 @@ func sameTurnChanges(a, b []chat.TurnChange) bool {
 	})
 }
 
-// 摘要与审查页共享同一份只读数据，避免逐次重算大补丁的行数。
+func stepDiffs(s *items.Step) []*items.Diff {
+	if s.Status != items.ToolSuccess {
+		return nil
+	}
+	if len(s.Diffs) > 0 {
+		out := make([]*items.Diff, 0, len(s.Diffs))
+		for i := range s.Diffs {
+			d := &s.Diffs[i]
+			if strings.TrimSpace(cmp.Or(d.Path, s.Path)) != "" {
+				out = append(out, d)
+			}
+		}
+		if len(out) > 0 {
+			return out
+		}
+	}
+	if s.Diff != nil && strings.TrimSpace(cmp.Or(s.Diff.Path, s.Path)) != "" {
+		return []*items.Diff{s.Diff}
+	}
+	return nil
+}
+
+func hasLastTurnChanges(list []items.Item) bool {
+	if chat.HasLastTurnChanges(list) {
+		return true
+	}
+	for i := len(list) - 1; i >= 0 && list[i].Kind != items.User; i-- {
+		for j := range list[i].Steps {
+			if len(stepDiffs(&list[i].Steps[j])) > 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func collectLastTurnChanges(list []items.Item) []chat.TurnChange {
+	start := len(list)
+	for start > 0 && list[start-1].Kind != items.User {
+		start--
+	}
+	var changes []chat.TurnChange
+	indices := make(map[string]int)
+	for _, it := range list[start:] {
+		for j := range it.Steps {
+			step := &it.Steps[j]
+			for _, d := range stepDiffs(step) {
+				file := cmp.Or(d.Path, step.Path)
+				if strings.TrimSpace(file) == "" {
+					continue
+				}
+				idx, ok := indices[file]
+				if !ok {
+					idx = len(changes)
+					indices[file] = idx
+					changes = append(changes, chat.TurnChange{Path: file})
+				}
+				f := &changes[idx]
+				f.Edits = append(f.Edits, chat.TurnEdit{ID: step.ID, Version: step.DetailVer, Diff: d})
+				added, removed, _ := d.Counts()
+				f.Added += added
+				f.Deleted += removed
+			}
+		}
+	}
+	return changes
+}
+
+// 摘要与审查页共享同一份只读数据，避免逐次重算大补丁的行数（同时兼容单份 Diff 与多份 Diffs）。
 func (p *chatPane) lastTurnChanges() []chat.TurnChange {
 	if p.turnChanges == nil {
-		changes := chat.LastTurnChanges(p.list.Items())
+		changes := collectLastTurnChanges(p.list.Items())
 		p.turnChanges = &changes
 	}
 	return *p.turnChanges
@@ -456,7 +524,7 @@ func (d *reviewDiff) sourceLine() int {
 }
 
 func reviewCanComment(p *chatPane) bool {
-	return p.list.Quote != nil && p.acts.editing == nil && p.src.Conv != nil
+	return p.list.Quote != nil && p.src.Conv != nil
 }
 
 func reviewSide(side editor.DiffSide) string {

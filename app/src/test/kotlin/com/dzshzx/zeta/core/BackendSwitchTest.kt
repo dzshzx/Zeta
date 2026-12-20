@@ -114,7 +114,7 @@ class BackendSwitchTest {
             val summary =
                 SessionSummary(
                     "s-remote",
-                    "/root/.claude/projects/-w/s-remote.jsonl",
+                    "/root/.codex/sessions/2026/12/05/s-remote.jsonl",
                     "/root/Zeta",
                     "远程会话",
                     "",
@@ -214,7 +214,7 @@ class BackendSwitchTest {
             h.conversations.open(
                 SessionSummary(
                     "s-remote",
-                    "/home/user/.claude/projects/-w/s-remote.jsonl",
+                    "/home/user/.codex/sessions/2026/12/05/s-remote.jsonl",
                     "/home/user/workspace/Zeta",
                     "远程会话",
                     "",

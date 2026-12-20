@@ -10,6 +10,7 @@ import (
 
 	codexacct "github.com/dzshzx/Zeta/helper/accounts/codex"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/internal/acctrpc"
 )
@@ -36,7 +37,11 @@ func TestRateLimitsUpdatedDrivesMultiBucketQuotaSink(t *testing.T) {
 			"planType":  "pro",
 		},
 	})
-	ev1 := h.waitEvent(func(m map[string]any) bool { return m["type"] == "rate_limit_event" })
+	ev1 := h.waitBus(func(ev busEvent) bool {
+		_, ok := ev.Body.(bridgeproto.RateLimitBody)
+		return ok
+	})
+	rl1 := ev1.Body.(bridgeproto.RateLimitBody)
 
 	h.srv.notify("account/rateLimits/updated", map[string]any{
 		"rateLimits": map[string]any{
@@ -47,13 +52,11 @@ func TestRateLimitsUpdatedDrivesMultiBucketQuotaSink(t *testing.T) {
 			"planType":  "pro",
 		},
 	})
-	ev2 := h.waitEvent(func(m map[string]any) bool {
-		if m["type"] != "rate_limit_event" {
-			return false
-		}
-		raw, _ := json.Marshal(m["rate_limit_info"])
-		return json.Valid(raw) && string(raw) != "" && containsScope(raw, "GPT-5.3-Codex-Spark")
+	ev2 := h.waitBus(func(ev busEvent) bool {
+		rl, ok := ev.Body.(bridgeproto.RateLimitBody)
+		return ok && json.Valid(rl.Info) && containsScope(rl.Info, "GPT-5.3-Codex-Spark")
 	})
+	rl2 := ev2.Body.(bridgeproto.RateLimitBody)
 
 	// 沿着 QuotaSink -> slotstore.QuotaStore -> QuotaWatch 回调链验证实时推送与多桶隔离
 	qs := codexacct.NewQuotaStore(home)
@@ -68,26 +71,17 @@ func TestRateLimitsUpdatedDrivesMultiBucketQuotaSink(t *testing.T) {
 	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
 	sink.Now = func() time.Time { return now }
 
-	info1, err := json.Marshal(ev1["rate_limit_info"])
-	if err != nil {
-		t.Fatal(err)
-	}
-	info2, err := json.Marshal(ev2["rate_limit_info"])
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	sink.RateLimit(info1)
+	sink.RateLimit(rl1.Info)
 	if watchTriggers != 1 {
 		t.Fatalf("默认桶推送后 watchTriggers = %d, want 1", watchTriggers)
 	}
 	now = now.Add(time.Second)
-	sink.RateLimit(info2)
+	sink.RateLimit(rl2.Info)
 	if watchTriggers != 2 {
 		t.Fatalf("Spark 桶推送后 watchTriggers = %d, want 2", watchTriggers)
 	}
 	now = now.Add(time.Second)
-	sink.RateLimit(info2)
+	sink.RateLimit(rl2.Info)
 	if watchTriggers != 2 {
 		t.Fatalf("同值重复推送不应触发 QuotaWatch：watchTriggers = %d", watchTriggers)
 	}
@@ -119,13 +113,13 @@ func TestRateLimitsUpdatedDrivesMultiBucketQuotaSink(t *testing.T) {
 	}
 
 	rateEvents := 0
-	for _, line := range h.outBuf.Lines() {
-		if line["type"] == "rate_limit_event" {
+	for _, ev := range h.outBuf.Events(t) {
+		if _, ok := ev.Body.(bridgeproto.RateLimitBody); ok {
 			rateEvents++
 		}
 	}
 	if rateEvents != 2 {
-		t.Fatalf("rate_limit_event 计数 = %d, want 2", rateEvents)
+		t.Fatalf("rate_limit 计数 = %d, want 2", rateEvents)
 	}
 }
 

@@ -6,20 +6,26 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/tests/contract/harness"
 	ctxusage "github.com/dzshzx/Zeta/helper/usage"
 )
+
+func strPtr(s string) *string { return &s }
+func boolPtr(v bool) *bool    { return &v }
 
 // fakeAppServer 在内存中用 io.Pipe 模拟 codex app-server 的 JSONL stdio 协议（不含 "jsonrpc":"2.0" 字段）。
 type fakeAppServer struct {
@@ -130,6 +136,12 @@ func (s *fakeAppServer) request(id string, method string, params any) bridgekit.
 	}
 }
 
+type busEvent struct {
+	Frame bridgeproto.Frame
+	Body  bridgeproto.Body
+	Raw   []byte
+}
+
 type testHarness struct {
 	t      *testing.T
 	srv    *fakeAppServer
@@ -156,19 +168,34 @@ func (sb *syncBuffer) Write(p []byte) (int, error) {
 	return n, err
 }
 
-func (sb *syncBuffer) Lines() []map[string]any {
+func (sb *syncBuffer) RawLines() [][]byte {
 	sb.mu.Lock()
 	raw := sb.buf.String()
 	sb.mu.Unlock()
-	var out []map[string]any
+	var out [][]byte
 	for _, line := range strings.Split(strings.TrimSpace(raw), "\n") {
-		if strings.TrimSpace(line) == "" {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
 			continue
 		}
-		var m map[string]any
-		if json.Unmarshal([]byte(line), &m) == nil {
-			out = append(out, m)
+		out = append(out, []byte(trimmed))
+	}
+	return out
+}
+
+func (sb *syncBuffer) Events(t *testing.T) []busEvent {
+	t.Helper()
+	raws := sb.RawLines()
+	out := make([]busEvent, 0, len(raws))
+	for _, raw := range raws {
+		f, body, err := bridgeproto.Decode(raw)
+		if err != nil {
+			t.Fatalf("invalid bridgeproto v2 frame: %v; line=%s", err, string(raw))
 		}
+		if f.BusProtocol != bridgeproto.ProtocolVersion || f.Harness != bridgeproto.HarnessCodex || f.Direction != bridgeproto.DirOut {
+			t.Fatalf("unexpected frame header: %+v", f.Header)
+		}
+		out = append(out, busEvent{Frame: f, Body: body, Raw: raw})
 	}
 	return out
 }
@@ -243,27 +270,91 @@ func newConfiguredHarness(t *testing.T, opts RunOptions, config map[string]any) 
 	return &testHarness{t: t, srv: srv, b: b, outBuf: outBuf}
 }
 
-func (h *testHarness) sendInbound(v any) {
-	raw, _ := json.Marshal(v)
-	h.b.PostToLoop(func() { h.b.HandleInboundLine(raw, h.b.inboundHandler()) })
+var controlSeq atomic.Int64
+
+func (h *testHarness) sendBus(body bridgeproto.Body) {
+	h.t.Helper()
+	raw, err := bridgeproto.EncodeFrame(bridgeproto.Header{
+		Harness:   bridgeproto.HarnessCodex,
+		Direction: bridgeproto.DirIn,
+	}, body)
+	if err != nil {
+		h.t.Fatalf("encode inbound frame: %v", err)
+	}
+	h.b.PostToLoop(func() { h.b.handleInboundBusLine(raw) })
 }
 
-func (h *testHarness) waitEvent(pred func(map[string]any) bool) map[string]any {
+func (h *testHarness) sendUserText(uuid, text string) {
+	h.t.Helper()
+	h.sendBus(bridgeproto.UserPromptBody{
+		CommandUUID: uuid,
+		Blocks:      []bridgeproto.ContentBlock{{Type: "text", Text: text}},
+	})
+}
+
+func (h *testHarness) sendControl(req bridgeproto.ControlRequestBody) {
+	h.t.Helper()
+	h.sendBus(req)
+}
+
+func (h *testHarness) sendPermissionResp(resp bridgeproto.PermissionResponseBody) {
+	h.t.Helper()
+	h.sendBus(resp)
+}
+
+func (h *testHarness) sendElicitationResp(resp bridgeproto.ElicitationResponseBody) {
+	h.t.Helper()
+	h.sendBus(resp)
+}
+
+func (h *testHarness) waitBus(pred func(busEvent) bool) busEvent {
 	h.t.Helper()
 	timer := time.NewTimer(3 * time.Second)
 	defer timer.Stop()
 	for {
-		for _, m := range h.outBuf.Lines() {
-			if pred(m) {
-				return m
+		for _, ev := range h.outBuf.Events(h.t) {
+			if pred(ev) {
+				return ev
 			}
 		}
 		select {
 		case <-h.outBuf.notify:
 		case <-timer.C:
-			h.t.Fatalf("timeout waiting for event; got lines: %v", h.outBuf.Lines())
-			return nil
+			var dump []string
+			for _, raw := range h.outBuf.RawLines() {
+				dump = append(dump, string(raw))
+			}
+			h.t.Fatalf("timeout waiting for bus event; got lines:\n%s", strings.Join(dump, "\n"))
+			return busEvent{}
 		}
+	}
+}
+
+func (h *testHarness) waitControlResp(reqID string) bridgeproto.ControlResponseBody {
+	h.t.Helper()
+	ev := h.waitBus(func(ev busEvent) bool {
+		resp, ok := ev.Body.(bridgeproto.ControlResponseBody)
+		return ok && resp.RequestID == reqID
+	})
+	return ev.Body.(bridgeproto.ControlResponseBody)
+}
+
+func (h *testHarness) controlReq(req bridgeproto.ControlRequestBody) bridgeproto.ControlResponseBody {
+	h.t.Helper()
+	if req.RequestID == "" {
+		req.RequestID = fmt.Sprintf("%s-%d", req.Action, controlSeq.Add(1))
+	}
+	h.sendControl(req)
+	return h.waitControlResp(req.RequestID)
+}
+
+func (h *testHarness) decodeControlResult(resp bridgeproto.ControlResponseBody, dst any) {
+	h.t.Helper()
+	if !resp.OK {
+		h.t.Fatalf("control response %s failed: %s", resp.RequestID, resp.Error)
+	}
+	if err := bridgeproto.DecodeControlResult(resp, dst); err != nil {
+		h.t.Fatalf("decode control result %s: %v (raw=%s)", resp.RequestID, err, string(resp.Result))
 	}
 }
 
@@ -279,26 +370,17 @@ func TestBuildAppServerArgs(t *testing.T) {
 func TestHandshakeStreamToolsAndUsage(t *testing.T) {
 	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", PermissionMode: "default"}})
 
-	h.sendInbound(map[string]any{
-		"type":       "control_request",
-		"request_id": "init-1",
-		"request":    map[string]any{"subtype": "initialize"},
+	initResp := h.controlReq(bridgeproto.ControlRequestBody{
+		RequestID: "init-1",
+		Action:    bridgeproto.ControlInitialize,
 	})
-	initResp := h.waitEvent(func(m map[string]any) bool {
-		if m["type"] != "control_response" {
-			return false
-		}
-		r, _ := m["response"].(map[string]any)
-		return r["request_id"] == "init-1"
-	})
-	respBody := initResp["response"].(map[string]any)["response"].(map[string]any)
-	caps, _ := respBody["capabilities"].([]any)
-	if !slices.Contains(caps, any("step_inject_non_cancellable_v1")) {
-		t.Fatalf("unexpected capabilities in initialize response: %v", respBody["capabilities"])
+	var initRes bridgeproto.InitializeResult
+	h.decodeControlResult(initResp, &initRes)
+	if !slices.Contains(initRes.Capabilities, "step_inject_non_cancellable_v1") {
+		t.Fatalf("unexpected capabilities in initialize response: %v", initRes.Capabilities)
 	}
-	models := respBody["models"].([]any)
-	if len(models) != 1 || models[0].(map[string]any)["value"] != "gpt-5.4" {
-		t.Fatalf("unexpected models in initialize response: %v", models)
+	if len(initRes.Models) != 1 || initRes.Models[0].Value != "gpt-5.4" {
+		t.Fatalf("unexpected models in initialize response: %+v", initRes.Models)
 	}
 
 	h.srv.on("turn/start", func(id, params json.RawMessage) {
@@ -338,37 +420,32 @@ func TestHandshakeStreamToolsAndUsage(t *testing.T) {
 		h.srv.notify("turn/completed", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "turn-1", "status": "completed", "durationMs": 42}})
 	})
 
-	h.sendInbound(map[string]any{
-		"type":    "user",
-		"uuid":    "u-1",
-		"message": map[string]any{"content": "run tests"},
+	h.sendUserText("u-1", "run tests")
+
+	resEv := h.waitBus(func(ev busEvent) bool {
+		_, ok := ev.Body.(bridgeproto.TurnResultBody)
+		return ok
 	})
-
-	res := h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" })
-	if res["subtype"] != "success" || res["is_error"] != false {
-		t.Fatalf("unexpected result: %v", res)
+	res := resEv.Body.(bridgeproto.TurnResultBody)
+	if res.Outcome != bridgeproto.OutcomeCompleted || res.IsError {
+		t.Fatalf("unexpected result: %+v", res)
 	}
-	usage, _ := res["usage"].(map[string]any)
-	if usage["input_tokens"] != float64(800) || usage["output_tokens"] != float64(300) || usage["cache_read_input_tokens"] != float64(400) {
-		t.Fatalf("unexpected usage: %v", usage)
+	if res.Usage == nil || res.Usage.InputTokens != 800 || res.Usage.OutputTokens != 300 || res.Usage.CacheReadTokens != 400 {
+		t.Fatalf("unexpected usage: %+v", res.Usage)
 	}
-	modelUsage, _ := res["modelUsage"].(map[string]any)
-	mu, _ := modelUsage["gpt-5.4"].(map[string]any)
-	if mu["inputTokens"] != float64(1300) || mu["outputTokens"] != float64(350) || mu["cacheReadInputTokens"] != float64(400) {
-		t.Fatalf("unexpected modelUsage: %v", modelUsage)
+	mu, ok := res.ModelUsage["gpt-5.4"]
+	if !ok || mu.InputTokens != 1300 || mu.OutputTokens != 350 || mu.CacheReadTokens != 400 {
+		t.Fatalf("unexpected modelUsage: %+v", res.ModelUsage)
 	}
 
-	assertStreamedTurnBlocks(t, h.outBuf.Lines())
+	events := h.outBuf.Events(t)
+	assertStreamedTurnBlocks(t, events)
 	tracker := ctxusage.New()
-	for _, frame := range h.outBuf.Lines() {
-		if frame["type"] == "result" {
+	for _, ev := range events {
+		if _, isRes := ev.Body.(bridgeproto.TurnResultBody); isRes {
 			checkLiveUsage(t, tracker.Snapshot(nil))
 		}
-		line, err := json.Marshal(frame)
-		if err != nil {
-			t.Fatal(err)
-		}
-		tracker.Observe(line)
+		tracker.Observe(ev.Raw)
 	}
 	u := tracker.Snapshot(nil)
 	checkLiveUsage(t, u)
@@ -385,27 +462,25 @@ func checkLiveUsage(t *testing.T, u ctxusage.Usage) {
 	}
 }
 
-func assertStreamedTurnBlocks(t *testing.T, lines []map[string]any) {
+func assertStreamedTurnBlocks(t *testing.T, events []busEvent) {
 	t.Helper()
 	var sawThinking, sawToolUse, sawToolResult, sawText bool
-	for _, m := range lines {
-		typ, _ := m["type"].(string)
-		if typ != "assistant" && typ != "user" {
-			continue
-		}
-		msg, _ := m["message"].(map[string]any)
-		content, _ := msg["content"].([]any)
-		for _, rawBlk := range content {
-			blk, _ := rawBlk.(map[string]any)
-			switch blk["type"] {
-			case "thinking":
-				sawThinking = sawThinking || blk["thinking"] == "thinking..."
-			case "tool_use":
-				sawToolUse = sawToolUse || (blk["name"] == "exec_command" && blk["id"] == "cmd-1")
-			case "text":
-				sawText = sawText || blk["text"] == "[源码](/repo/main.go:42:3) [包](out/app.zip)"
-			case "tool_result":
-				sawToolResult = sawToolResult || (blk["tool_use_id"] == "cmd-1" && blk["content"] == "PASS\n")
+	for _, ev := range events {
+		switch b := ev.Body.(type) {
+		case bridgeproto.ContentBlockStopBody:
+			if b.BlockKind == "thinking" && b.Text == "thinking..." {
+				sawThinking = true
+			}
+			if b.BlockKind == "text" && b.Text == "[源码](/repo/main.go:42:3) [包](out/app.zip)" {
+				sawText = true
+			}
+		case bridgeproto.ToolCallBody:
+			if b.Name == "exec_command" && b.ToolCallID == "cmd-1" {
+				sawToolUse = true
+			}
+		case bridgeproto.ToolResultBody:
+			if b.ToolCallID == "cmd-1" && b.Text == "PASS\n" {
+				sawToolResult = true
 			}
 		}
 	}
@@ -423,19 +498,15 @@ func TestApprovalsAndUserInput(t *testing.T) {
 			"threadId": "thr-1", "turnId": "t-1", "itemId": "item-fc-1", "grantRoot": "/repo",
 		})
 	}()
-	fcReq := h.waitEvent(func(m map[string]any) bool {
-		if m["type"] != "control_request" {
-			return false
-		}
-		req, _ := m["request"].(map[string]any)
-		return req["subtype"] == "can_use_tool" && req["tool_name"] == "file_change"
+	fcEv := h.waitBus(func(ev busEvent) bool {
+		req, ok := ev.Body.(bridgeproto.PermissionRequestBody)
+		return ok && req.ToolName == "file_change"
 	})
-	h.sendInbound(map[string]any{
-		"type": "control_response",
-		"response": map[string]any{
-			"request_id": fcReq["request_id"],
-			"response":   map[string]any{"behavior": "allow"},
-		},
+	fcReq := fcEv.Body.(bridgeproto.PermissionRequestBody)
+	h.sendPermissionResp(bridgeproto.PermissionResponseBody{
+		RequestID: fcReq.RequestID,
+		Outcome:   "selected",
+		Behavior:  "allow",
 	})
 	fcReply := <-doneFC
 	var fcDec struct {
@@ -451,22 +522,17 @@ func TestApprovalsAndUserInput(t *testing.T) {
 			"threadId": "thr-1", "turnId": "t-1", "itemId": "item-cmd-1", "command": "rm -rf /tmp/x", "cwd": "/repo",
 		})
 	}()
-	ctrlReq := h.waitEvent(func(m map[string]any) bool {
-		if m["type"] != "control_request" {
-			return false
-		}
-		req, _ := m["request"].(map[string]any)
-		return req["subtype"] == "can_use_tool" && req["tool_name"] == "exec_command"
+	cmdEv := h.waitBus(func(ev busEvent) bool {
+		req, ok := ev.Body.(bridgeproto.PermissionRequestBody)
+		return ok && req.ToolName == "exec_command"
 	})
-	h.sendInbound(map[string]any{
-		"type": "control_response",
-		"response": map[string]any{
-			"request_id": ctrlReq["request_id"],
-			"response": map[string]any{
-				"behavior":           "allow",
-				"updatedPermissions": []any{map[string]any{"type": "addRules"}},
-			},
-		},
+	cmdReq := cmdEv.Body.(bridgeproto.PermissionRequestBody)
+	h.sendPermissionResp(bridgeproto.PermissionResponseBody{
+		RequestID: cmdReq.RequestID,
+		Outcome:   "selected",
+		OptionID:  "acceptForSession",
+		Behavior:  "allow",
+		Scope:     "session",
 	})
 	cmdReply := <-doneCmd
 	var cmdDec struct {
@@ -485,22 +551,17 @@ func TestApprovalsAndUserInput(t *testing.T) {
 			},
 		})
 	}()
-	askReq := h.waitEvent(func(m map[string]any) bool {
-		if m["type"] != "control_request" {
-			return false
-		}
-		req, _ := m["request"].(map[string]any)
-		return req["tool_name"] == "AskUserQuestion"
+	askEv := h.waitBus(func(ev busEvent) bool {
+		req, ok := ev.Body.(bridgeproto.PermissionRequestBody)
+		return ok && req.ToolName == "AskUserQuestion"
 	})
-	h.sendInbound(map[string]any{
-		"type": "control_response",
-		"response": map[string]any{
-			"request_id": askReq["request_id"],
-			"response": map[string]any{
-				"behavior":     "allow",
-				"updatedInput": map[string]any{"answers": map[string]string{"Pick one?": "Option A"}},
-			},
-		},
+	askReq := askEv.Body.(bridgeproto.PermissionRequestBody)
+	ansRaw, _ := json.Marshal(map[string]any{"answers": map[string]string{"Pick one?": "Option A"}})
+	h.sendPermissionResp(bridgeproto.PermissionResponseBody{
+		RequestID:    askReq.RequestID,
+		Outcome:      "selected",
+		Behavior:     "allow",
+		UpdatedInput: ansRaw,
 	})
 	askReply := <-doneAsk
 	var askRes struct {
@@ -545,27 +606,22 @@ func TestImageInputInterruptAndSteer(t *testing.T) {
 	})
 
 	imgBytes := []byte("fake-png-bytes")
-	h.sendInbound(map[string]any{
-		"type": "user",
-		"uuid": "u-img",
-		"message": map[string]any{
-			"content": []any{
-				map[string]any{"type": "text", "text": "describe image"},
-				map[string]any{
-					"type":   "image",
-					"source": map[string]any{"media_type": "image/png", "data": base64.StdEncoding.EncodeToString(imgBytes)},
-				},
-			},
+	h.sendBus(bridgeproto.UserPromptBody{
+		CommandUUID: "u-img",
+		Blocks: []bridgeproto.ContentBlock{
+			{Type: "text", Text: "describe image"},
+			{Type: "image", MediaType: "image/png", Data: base64.StdEncoding.EncodeToString(imgBytes)},
 		},
 	})
 	<-turnStarted
 
-	initEv := h.waitEvent(func(m map[string]any) bool {
-		return m["type"] == "system" && m["subtype"] == "init"
+	initEv := h.waitBus(func(ev busEvent) bool {
+		_, ok := ev.Body.(bridgeproto.SessionInitBody)
+		return ok
 	})
-	caps, _ := initEv["capabilities"].([]any)
-	if len(caps) == 0 || caps[0] != "step_inject_non_cancellable_v1" {
-		t.Fatalf("expected system/init capabilities to include step_inject_non_cancellable_v1, got %v", initEv["capabilities"])
+	initBody := initEv.Body.(bridgeproto.SessionInitBody)
+	if len(initBody.Capabilities) == 0 || initBody.Capabilities[0] != "step_inject_non_cancellable_v1" {
+		t.Fatalf("expected session_init capabilities to include step_inject_non_cancellable_v1, got %v", initBody.Capabilities)
 	}
 
 	inputs := gotTurnParams["input"].([]any)
@@ -578,11 +634,7 @@ func TestImageInputInterruptAndSteer(t *testing.T) {
 		t.Fatalf("localImage file mismatch: err=%v bytes=%q", err, diskBytes)
 	}
 
-	h.sendInbound(map[string]any{
-		"type":    "user",
-		"uuid":    "u-steer",
-		"message": map[string]any{"content": "also check edge cases"},
-	})
+	h.sendUserText("u-steer", "also check edge cases")
 	select {
 	case st := <-steeredCh:
 		if st["expectedTurnId"] != "turn-plan-1" {
@@ -597,21 +649,22 @@ func TestImageInputInterruptAndSteer(t *testing.T) {
 		t.Fatal("timeout waiting for steer ack")
 	}
 	h.b.RunOnLoop(func() {})
-	for _, m := range h.outBuf.Lines() {
-		if m["type"] == "command_lifecycle" && m["command_uuid"] == "u-steer" {
-			t.Fatalf("u-steer should not emit command_lifecycle before item/started(userMessage), got %v", m)
+	for _, ev := range h.outBuf.Events(t) {
+		if lc, ok := ev.Body.(bridgeproto.CommandLifecycleBody); ok && lc.CommandUUID == "u-steer" {
+			t.Fatalf("u-steer should not emit command_lifecycle before item/started(userMessage), got %+v", lc)
 		}
 	}
 
 	h.srv.notify("item/started", map[string]any{"threadId": "thr-1", "turnId": "turn-plan-1", "item": map[string]any{"id": "um-steer", "type": "userMessage"}})
-	h.waitEvent(func(m map[string]any) bool {
-		return m["type"] == "command_lifecycle" && m["command_uuid"] == "u-steer" && m["state"] == "started"
+	h.waitBus(func(ev busEvent) bool {
+		lc, ok := ev.Body.(bridgeproto.CommandLifecycleBody)
+		return ok && lc.CommandUUID == "u-steer" && lc.State == bridgeproto.LifecycleStarted
 	})
 
-	h.sendInbound(map[string]any{
-		"type":       "control_request",
-		"request_id": "int-1",
-		"request":    map[string]any{"subtype": "interrupt", "cancel_queued": true},
+	h.sendControl(bridgeproto.ControlRequestBody{
+		RequestID:    "int-1",
+		Action:       bridgeproto.ControlInterrupt,
+		CancelQueued: true,
 	})
 	select {
 	case intr := <-interruptedCh:
@@ -621,9 +674,13 @@ func TestImageInputInterruptAndSteer(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("timeout waiting for turn/interrupt")
 	}
-	res := h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" })
-	if res["stop_reason"] != "cancelled" {
-		t.Fatalf("expected cancelled stop_reason, got %v", res)
+	resEv := h.waitBus(func(ev busEvent) bool {
+		_, ok := ev.Body.(bridgeproto.TurnResultBody)
+		return ok
+	})
+	res := resEv.Body.(bridgeproto.TurnResultBody)
+	if res.StopReason != bridgeproto.StopReasonCancelled || res.Outcome != bridgeproto.OutcomeCancelled {
+		t.Fatalf("expected cancelled stop_reason, got %+v", res)
 	}
 }
 
@@ -704,17 +761,37 @@ done
 		_ = outW.Close()
 	}()
 
-	_, _ = io.WriteString(inW, `{"type":"control_request","request_id":"i1","request":{"subtype":"initialize"}}`+"\n")
-	_, _ = io.WriteString(inW, `{"type":"control_request","request_id":"u1","request":{"subtype":"get_usage"}}`+"\n")
+	writeIn := func(body bridgeproto.Body) {
+		raw, err := bridgeproto.EncodeFrame(bridgeproto.Header{
+			Harness:   bridgeproto.HarnessCodex,
+			Direction: bridgeproto.DirIn,
+		}, body)
+		if err != nil {
+			t.Fatalf("encode frame: %v", err)
+		}
+		_, _ = inW.Write(append(raw, '\n'))
+	}
+	writeIn(bridgeproto.ControlRequestBody{RequestID: "i1", Action: bridgeproto.ControlInitialize})
+	writeIn(bridgeproto.ControlRequestBody{RequestID: "u1", Action: bridgeproto.ControlGetUsage})
 
 	sc := bufio.NewScanner(outR)
 	gotInit, gotUsage := false, false
 	for !(gotInit && gotUsage) && sc.Scan() {
-		line := sc.Text()
-		if strings.Contains(line, `"request_id":"i1"`) {
+		f, body, err := bridgeproto.Decode(sc.Bytes())
+		if err != nil {
+			t.Fatalf("invalid output bus frame: %v (%s)", err, sc.Text())
+		}
+		if f.Harness != bridgeproto.HarnessCodex || f.BusProtocol != bridgeproto.ProtocolVersion {
+			t.Fatalf("unexpected header: %+v", f.Header)
+		}
+		resp, ok := body.(bridgeproto.ControlResponseBody)
+		if !ok {
+			continue
+		}
+		if resp.RequestID == "i1" && resp.OK {
 			gotInit = true
 		}
-		if strings.Contains(line, `"request_id":"u1"`) && strings.Contains(line, tmp) {
+		if resp.RequestID == "u1" && resp.OK && strings.Contains(string(resp.Result), tmp) {
 			gotUsage = true
 		}
 	}
@@ -828,26 +905,23 @@ func TestBashCommandFollowedByShellContextSendsOnce(t *testing.T) {
 		h.srv.notify("turn/completed", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "turn-sh-1", "status": "completed", "durationMs": 12}})
 	})
 
-	h.sendInbound(map[string]any{"type": "bash_command", "uuid": "sh-1", "command": "echo hi-codex"})
-	h.waitEvent(func(m map[string]any) bool {
-		return m["type"] == "command_lifecycle" && m["command_uuid"] == "sh-1" && m["state"] == "completed"
+	h.sendBus(bridgeproto.BashCommandBody{CommandUUID: "sh-1", Command: "echo hi-codex"})
+	h.waitBus(func(ev busEvent) bool {
+		lc, ok := ev.Body.(bridgeproto.CommandLifecycleBody)
+		return ok && lc.CommandUUID == "sh-1" && lc.State == bridgeproto.LifecycleCompleted
 	})
 
 	// 模拟 conv.shellIntoContext：命令作 shouldQuery=false 旁注，输出作普通用户消息触发模型回复
-	h.sendInbound(map[string]any{
-		"type":        "user",
-		"uuid":        "note-1",
-		"shouldQuery": false,
-		"message":     map[string]any{"role": "user", "content": "<bash-input>echo hi-codex</bash-input>"},
+	h.sendBus(bridgeproto.UserPromptBody{
+		CommandUUID: "note-1",
+		ShouldQuery: boolPtr(false),
+		Blocks:      []bridgeproto.ContentBlock{{Type: "text", Text: "<bash-input>echo hi-codex</bash-input>"}},
 	})
-	h.sendInbound(map[string]any{
-		"type":    "user",
-		"uuid":    "ask-1",
-		"message": map[string]any{"role": "user", "content": "<bash-stdout>hi-codex\n</bash-stdout><bash-stderr></bash-stderr>"},
-	})
+	h.sendUserText("ask-1", "<bash-stdout>hi-codex\n</bash-stdout><bash-stderr></bash-stderr>")
 
-	h.waitEvent(func(m map[string]any) bool {
-		return m["type"] == "result" && m["stop_reason"] == "end_turn"
+	h.waitBus(func(ev busEvent) bool {
+		res, ok := ev.Body.(bridgeproto.TurnResultBody)
+		return ok && !res.ContextNote && res.StopReason == bridgeproto.StopReasonEndTurn
 	})
 
 	mu.Lock()
@@ -888,47 +962,39 @@ func TestPipelinedInitSettingsAndEffortReset(t *testing.T) {
 		h.srv.notify("turn/completed", map[string]any{"threadId": "thr-eff", "turn": map[string]any{"id": tid, "status": "completed", "durationMs": 5}})
 	})
 
-	waitCtrl := func(reqID string) map[string]any {
-		ev := h.waitEvent(func(m map[string]any) bool {
-			if m["type"] != "control_response" {
-				return false
-			}
-			r, _ := m["response"].(map[string]any)
-			return r["request_id"] == reqID
-		})
-		r, _ := ev["response"].(map[string]any)
-		body, _ := r["response"].(map[string]any)
-		return body
+	h.sendControl(bridgeproto.ControlRequestBody{RequestID: "init-1", Action: bridgeproto.ControlInitialize})
+	h.sendControl(bridgeproto.ControlRequestBody{RequestID: "cu-1", Action: bridgeproto.ControlGetContextUsage})
+	h.sendControl(bridgeproto.ControlRequestBody{RequestID: "gs-1", Action: bridgeproto.ControlGetSettings})
+
+	var initRes bridgeproto.InitializeResult
+	h.decodeControlResult(h.waitControlResp("init-1"), &initRes)
+	if initRes.CurrentModel != "gpt-5.4" {
+		t.Fatalf("initialize current_model = %q, want gpt-5.4", initRes.CurrentModel)
+	}
+	var cuRes bridgeproto.ContextUsageResult
+	h.decodeControlResult(h.waitControlResp("cu-1"), &cuRes)
+	if cuRes.Model != "gpt-5.4" {
+		t.Fatalf("get_context_usage model = %q, want gpt-5.4", cuRes.Model)
+	}
+	var gs1 bridgeproto.SettingsResult
+	h.decodeControlResult(h.waitControlResp("gs-1"), &gs1)
+	if gs1.Effort != "medium" {
+		t.Fatalf("initial get_settings effort = %q, want medium", gs1.Effort)
 	}
 
-	h.sendInbound(map[string]any{"type": "control_request", "request_id": "init-1", "request": map[string]any{"subtype": "initialize"}})
-	h.sendInbound(map[string]any{"type": "control_request", "request_id": "cu-1", "request": map[string]any{"subtype": "get_context_usage"}})
-	h.sendInbound(map[string]any{"type": "control_request", "request_id": "gs-1", "request": map[string]any{"subtype": "get_settings"}})
-
-	initBody := waitCtrl("init-1")
-	if initBody["current_model"] != "gpt-5.4" {
-		t.Fatalf("initialize current_model = %v, want gpt-5.4", initBody["current_model"])
+	h.sendControl(bridgeproto.ControlRequestBody{RequestID: "af-high", Action: bridgeproto.ControlApplyFlagSettings, EffortLevel: strPtr("high")})
+	h.sendControl(bridgeproto.ControlRequestBody{RequestID: "gs-2", Action: bridgeproto.ControlGetSettings})
+	if r := h.waitControlResp("af-high"); !r.OK {
+		t.Fatalf("af-high failed: %+v", r)
 	}
-	cuBody := waitCtrl("cu-1")
-	if cuBody["model"] != "gpt-5.4" {
-		t.Fatalf("get_context_usage model = %v, want gpt-5.4", cuBody["model"])
+	var gs2 bridgeproto.SettingsResult
+	h.decodeControlResult(h.waitControlResp("gs-2"), &gs2)
+	if gs2.Effort != "high" {
+		t.Fatalf("overridden get_settings effort = %q, want high", gs2.Effort)
 	}
-	gs1 := waitCtrl("gs-1")
-	applied1, _ := gs1["applied"].(map[string]any)
-	if applied1["effort"] != "medium" {
-		t.Fatalf("initial get_settings effort = %v, want medium", applied1["effort"])
-	}
-
-	h.sendInbound(map[string]any{"type": "control_request", "request_id": "af-high", "request": map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"effortLevel": "high"}}})
-	h.sendInbound(map[string]any{"type": "control_request", "request_id": "gs-2", "request": map[string]any{"subtype": "get_settings"}})
-	waitCtrl("af-high")
-	gs2 := waitCtrl("gs-2")
-	if gs2["applied"].(map[string]any)["effort"] != "high" {
-		t.Fatalf("overridden get_settings effort = %v, want high", gs2["applied"])
-	}
-	h.sendInbound(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "turn 1"}})
-	h.waitEvent(func(m map[string]any) bool {
-		if m["type"] != "result" {
+	h.sendUserText("u-1", "turn 1")
+	h.waitBus(func(ev busEvent) bool {
+		if _, ok := ev.Body.(bridgeproto.TurnResultBody); !ok {
 			return false
 		}
 		turnMu.Lock()
@@ -936,16 +1002,19 @@ func TestPipelinedInitSettingsAndEffortReset(t *testing.T) {
 		return len(turnParams) == 1
 	})
 
-	h.sendInbound(map[string]any{"type": "control_request", "request_id": "af-null", "request": map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"effortLevel": nil}}})
-	h.sendInbound(map[string]any{"type": "control_request", "request_id": "gs-3", "request": map[string]any{"subtype": "get_settings"}})
-	waitCtrl("af-null")
-	gs3 := waitCtrl("gs-3")
-	if gs3["applied"].(map[string]any)["effort"] != "medium" {
-		t.Fatalf("reset get_settings effort = %v, want medium", gs3["applied"])
+	h.sendControl(bridgeproto.ControlRequestBody{RequestID: "af-null", Action: bridgeproto.ControlApplyFlagSettings, EffortLevel: strPtr("")})
+	h.sendControl(bridgeproto.ControlRequestBody{RequestID: "gs-3", Action: bridgeproto.ControlGetSettings})
+	if r := h.waitControlResp("af-null"); !r.OK {
+		t.Fatalf("af-null failed: %+v", r)
 	}
-	h.sendInbound(map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "turn 2"}})
-	h.waitEvent(func(m map[string]any) bool {
-		if m["type"] != "result" {
+	var gs3 bridgeproto.SettingsResult
+	h.decodeControlResult(h.waitControlResp("gs-3"), &gs3)
+	if gs3.Effort != "medium" {
+		t.Fatalf("reset get_settings effort = %q, want medium", gs3.Effort)
+	}
+	h.sendUserText("u-2", "turn 2")
+	h.waitBus(func(ev busEvent) bool {
+		if _, ok := ev.Body.(bridgeproto.TurnResultBody); !ok {
 			return false
 		}
 		turnMu.Lock()
@@ -976,26 +1045,14 @@ func TestPipelinedGetSettingsDoesNotRetryAfterInitializeFailure(t *testing.T) {
 		h.srv.send(map[string]any{"id": id, "error": map[string]any{"code": -32000, "message": "boom"}})
 	})
 
-	h.sendInbound(map[string]any{"type": "control_request", "request_id": "init-fail", "request": map[string]any{"subtype": "initialize"}})
-	h.sendInbound(map[string]any{"type": "control_request", "request_id": "gs-after-fail", "request": map[string]any{"subtype": "get_settings"}})
+	h.sendControl(bridgeproto.ControlRequestBody{RequestID: "init-fail", Action: bridgeproto.ControlInitialize})
+	h.sendControl(bridgeproto.ControlRequestBody{RequestID: "gs-after-fail", Action: bridgeproto.ControlGetSettings})
 
-	initEv := h.waitEvent(func(m map[string]any) bool {
-		if m["type"] != "control_response" {
-			return false
-		}
-		r, _ := m["response"].(map[string]any)
-		return r["request_id"] == "init-fail"
-	})
-	if initEv["response"].(map[string]any)["subtype"] != "error" {
-		t.Fatalf("initialize should fail, got %v", initEv)
+	initResp := h.waitControlResp("init-fail")
+	if initResp.OK {
+		t.Fatalf("initialize should fail, got %+v", initResp)
 	}
-	h.waitEvent(func(m map[string]any) bool {
-		if m["type"] != "control_response" {
-			return false
-		}
-		r, _ := m["response"].(map[string]any)
-		return r["request_id"] == "gs-after-fail"
-	})
+	h.waitControlResp("gs-after-fail")
 
 	mu.Lock()
 	gotCalls := startCalls
@@ -1003,29 +1060,6 @@ func TestPipelinedGetSettingsDoesNotRetryAfterInitializeFailure(t *testing.T) {
 	if gotCalls != 1 {
 		t.Fatalf("thread/start calls = %d, want 1 (get_settings must not retry ensureThread)", gotCalls)
 	}
-}
-
-func (h *testHarness) waitControlResp(reqID string) map[string]any {
-	h.t.Helper()
-	ev := h.waitEvent(func(m map[string]any) bool {
-		if m["type"] != "control_response" {
-			return false
-		}
-		r, _ := m["response"].(map[string]any)
-		return r["request_id"] == reqID
-	})
-	r, _ := ev["response"].(map[string]any)
-	return r
-}
-
-func (h *testHarness) sendPromptResp(reqID string, body map[string]any) {
-	h.sendInbound(map[string]any{
-		"type": "control_response",
-		"response": map[string]any{
-			"request_id": reqID,
-			"response":   body,
-		},
-	})
 }
 
 func TestCompactCommandStartsAndHandlesFailure(t *testing.T) {
@@ -1060,39 +1094,35 @@ func TestCompactCommandStartsAndHandlesFailure(t *testing.T) {
 		h.srv.send(map[string]any{"id": id, "error": map[string]any{"code": -32000, "message": "compact failed"}})
 	})
 
-	h.sendInbound(map[string]any{
-		"type":    "user",
-		"uuid":    "u-cmp-1",
-		"message": map[string]any{"content": "/compact 保留关键结论"},
+	h.sendUserText("u-cmp-1", "/compact 保留关键结论")
+	h.waitBus(func(ev busEvent) bool {
+		_, ok := ev.Body.(bridgeproto.CompactBoundaryBody)
+		return ok && ev.Frame.SessionID == "thr-1"
 	})
-	h.waitEvent(func(m map[string]any) bool {
-		return m["type"] == "system" && m["subtype"] == "compact_boundary" && m["session_id"] == "thr-1"
+	resOKEv := h.waitBus(func(ev busEvent) bool {
+		res, ok := ev.Body.(bridgeproto.TurnResultBody)
+		return ok && res.Outcome == bridgeproto.OutcomeCompleted && ev.Frame.SessionID == "thr-1"
 	})
-	resOK := h.waitEvent(func(m map[string]any) bool {
-		return m["type"] == "result" && m["subtype"] == "success" && m["session_id"] == "thr-1"
-	})
-	if resOK["is_error"] == true || resOK["duration_ms"] != float64(42) {
-		t.Fatalf("compact success result should not be error: %v", resOK)
+	resOK := resOKEv.Body.(bridgeproto.TurnResultBody)
+	if resOK.IsError || resOK.DurationMs != 42 {
+		t.Fatalf("compact success result should not be error: %+v", resOK)
 	}
 	meter := ctxusage.New()
-	for _, frame := range h.outBuf.Lines() {
-		line, _ := json.Marshal(frame)
-		meter.Observe(line)
+	for _, ev := range h.outBuf.Events(t) {
+		meter.Observe(ev.Raw)
 	}
 	if got := meter.Snapshot(nil); got.Compactions != 1 || len(got.Turns) != 1 || got.Total.Input != 200 {
 		t.Fatalf("压缩用量 = %+v", got)
 	}
 
-	h.sendInbound(map[string]any{
-		"type":    "user",
-		"uuid":    "u-cmp-2",
-		"message": map[string]any{"content": "/compact"},
+	h.sendUserText("u-cmp-2", "/compact")
+	resErrEv := h.waitBus(func(ev busEvent) bool {
+		res, ok := ev.Body.(bridgeproto.TurnResultBody)
+		return ok && res.Outcome == bridgeproto.OutcomeFailed
 	})
-	resErr := h.waitEvent(func(m map[string]any) bool {
-		return m["type"] == "result" && m["subtype"] == "error_during_execution"
-	})
-	if resErr["is_error"] != true || !strings.Contains(resErr["result"].(string), "compact failed") {
-		t.Fatalf("unexpected compact error result: %v", resErr)
+	resErr := resErrEv.Body.(bridgeproto.TurnResultBody)
+	if !resErr.IsError || !strings.Contains(resErr.ErrorMessage, "compact failed") {
+		t.Fatalf("unexpected compact error result: %+v", resErr)
 	}
 
 	mu.Lock()
@@ -1150,9 +1180,10 @@ func TestClearCommandInterruptsResetsSessionAndClearsState(t *testing.T) {
 		h.srv.notify("turn/completed", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "turn-thr-1", "status": "interrupted"}})
 	})
 
-	h.sendInbound(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "first"}})
-	h.waitEvent(func(m map[string]any) bool {
-		return m["type"] == "stream_event"
+	h.sendUserText("u-1", "first")
+	h.waitBus(func(ev busEvent) bool {
+		_, ok := ev.Body.(bridgeproto.UsageUpdateBody)
+		return ok
 	})
 
 	permCh := make(chan bridgekit.RPCMessage, 1)
@@ -1161,13 +1192,18 @@ func TestClearCommandInterruptsResetsSessionAndClearsState(t *testing.T) {
 			"threadId": "thr-1", "turnId": "turn-thr-1", "itemId": "item-clr-1", "command": "ls",
 		})
 	}()
-	h.waitEvent(func(m map[string]any) bool {
-		return m["type"] == "control_request"
+	h.waitBus(func(ev busEvent) bool {
+		_, ok := ev.Body.(bridgeproto.PermissionRequestBody)
+		return ok
 	})
 
-	h.sendInbound(map[string]any{"type": "user", "uuid": "u-note", "shouldQuery": false, "message": map[string]any{"content": "stale note"}})
-	h.sendInbound(map[string]any{"type": "user", "uuid": "u-queued", "message": map[string]any{"content": "queued"}})
-	h.sendInbound(map[string]any{"type": "user", "uuid": "u-clear", "message": map[string]any{"content": "/clear"}})
+	h.sendBus(bridgeproto.UserPromptBody{
+		CommandUUID: "u-note",
+		ShouldQuery: boolPtr(false),
+		Blocks:      []bridgeproto.ContentBlock{{Type: "text", Text: "stale note"}},
+	})
+	h.sendUserText("u-queued", "queued")
+	h.sendUserText("u-clear", "/clear")
 
 	select {
 	case intr := <-intCalled:
@@ -1181,25 +1217,32 @@ func TestClearCommandInterruptsResetsSessionAndClearsState(t *testing.T) {
 		t.Fatalf("pending prompt should cancel on /clear, got %s", string(reply.Result))
 	}
 
-	h.waitEvent(func(m map[string]any) bool {
-		return m["type"] == "command_lifecycle" && m["command_uuid"] == "u-queued" && m["state"] == "cancelled"
+	h.waitBus(func(ev busEvent) bool {
+		lc, ok := ev.Body.(bridgeproto.CommandLifecycleBody)
+		return ok && lc.CommandUUID == "u-queued" && lc.State == bridgeproto.LifecycleCancelled
 	})
-	h.waitEvent(func(m map[string]any) bool {
-		return m["type"] == "conversation_reset" && m["new_conversation_id"] == "thr-2"
+	h.waitBus(func(ev busEvent) bool {
+		rst, ok := ev.Body.(bridgeproto.ConversationResetBody)
+		return ok && rst.NewSessionID == "thr-2"
 	})
-	h.waitEvent(func(m map[string]any) bool {
-		return m["type"] == "result" && m["subtype"] == "success" && m["session_id"] == "thr-2"
+	h.waitBus(func(ev busEvent) bool {
+		res, ok := ev.Body.(bridgeproto.TurnResultBody)
+		return ok && res.Outcome == bridgeproto.OutcomeCompleted && ev.Frame.SessionID == "thr-2"
 	})
 
-	h.sendInbound(map[string]any{"type": "control_request", "request_id": "cu-after", "request": map[string]any{"subtype": "get_context_usage"}})
-	cuResp := h.waitControlResp("cu-after")["response"].(map[string]any)
-	if _, has := cuResp["totalTokens"]; has {
-		t.Fatalf("totalTokens after /clear = %v, want omitted", cuResp["totalTokens"])
+	var cuRes bridgeproto.ContextUsageResult
+	h.decodeControlResult(h.controlReq(bridgeproto.ControlRequestBody{
+		RequestID: "cu-after",
+		Action:    bridgeproto.ControlGetContextUsage,
+	}), &cuRes)
+	if cuRes.TotalTokens != 0 {
+		t.Fatalf("totalTokens after /clear = %d, want 0", cuRes.TotalTokens)
 	}
 
-	h.sendInbound(map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "after clear"}})
-	h.waitEvent(func(m map[string]any) bool {
-		return m["type"] == "result" && m["session_id"] == "thr-2" && m["stop_reason"] == "end_turn"
+	h.sendUserText("u-2", "after clear")
+	h.waitBus(func(ev busEvent) bool {
+		res, ok := ev.Body.(bridgeproto.TurnResultBody)
+		return ok && ev.Frame.SessionID == "thr-2" && res.StopReason == bridgeproto.StopReasonEndTurn
 	})
 
 	mu.Lock()
@@ -1211,7 +1254,10 @@ func TestClearCommandInterruptsResetsSessionAndClearsState(t *testing.T) {
 
 func (h *testHarness) waitOutTitle(want string) {
 	h.t.Helper()
-	h.waitEvent(func(m map[string]any) bool { return m["subtype"] == "session_title_changed" && m["title"] == want })
+	h.waitBus(func(ev busEvent) bool {
+		tc, ok := ev.Body.(bridgeproto.SessionTitleChangedBody)
+		return ok && tc.Title == want
+	})
 }
 
 func TestThreadResumeAndForkOpenRequests(t *testing.T) {
@@ -1232,10 +1278,9 @@ func TestThreadResumeAndForkOpenRequests(t *testing.T) {
 			h.srv.reply(id, map[string]any{})
 		})
 
-		h.sendInbound(map[string]any{"type": "control_request", "request_id": "init-res", "request": map[string]any{"subtype": "initialize"}})
-		resp := h.waitControlResp("init-res")
-		if resp["subtype"] != "success" || h.b.SessionID() != "thr-old" {
-			t.Fatalf("resume failed: resp=%v sid=%q", resp, h.b.SessionID())
+		resp := h.controlReq(bridgeproto.ControlRequestBody{RequestID: "init-res", Action: bridgeproto.ControlInitialize})
+		if !resp.OK || h.b.SessionID() != "thr-old" {
+			t.Fatalf("resume failed: resp=%+v sid=%q", resp, h.b.SessionID())
 		}
 		if gotParams["threadId"] != "thr-old" || gotParams["developerInstructions"] != "stay concise" || gotParams["approvalsReviewer"] != "user" {
 			t.Fatalf("unexpected thread/resume params: %v", gotParams)
@@ -1250,7 +1295,7 @@ func TestThreadResumeAndForkOpenRequests(t *testing.T) {
 		h.srv.on("thread/resume", func(id, _ json.RawMessage) {
 			h.srv.reply(id, map[string]any{"thread": map[string]any{"id": "thr-native", "name": "原生名称", "preview": "用户首句"}})
 		})
-		h.sendInbound(map[string]any{"type": "control_request", "request_id": "init-native", "request": map[string]any{"subtype": "initialize"}})
+		h.sendControl(bridgeproto.ControlRequestBody{RequestID: "init-native", Action: bridgeproto.ControlInitialize})
 		h.waitOutTitle("原生名称")
 		h.notifyRaw("thread/name/updated", `{"threadId":"thr-native","threadName":"改名后"}`)
 		h.waitOutTitle("改名后")
@@ -1284,18 +1329,18 @@ func TestThreadResumeAndForkOpenRequests(t *testing.T) {
 			h.srv.reply(id, map[string]any{"model": "gpt-5.4", "thread": map[string]any{"id": "thr-new"}})
 		})
 
-		h.sendInbound(map[string]any{"type": "control_request", "request_id": "init-fork", "request": map[string]any{"subtype": "initialize"}})
-		resp := h.waitControlResp("init-fork")
-		if resp["subtype"] != "success" || h.b.SessionID() != "thr-forked" {
-			t.Fatalf("fork failed: resp=%v sid=%q", resp, h.b.SessionID())
+		resp := h.controlReq(bridgeproto.ControlRequestBody{RequestID: "init-fork", Action: bridgeproto.ControlInitialize})
+		if !resp.OK || h.b.SessionID() != "thr-forked" {
+			t.Fatalf("fork failed: resp=%+v sid=%q", resp, h.b.SessionID())
 		}
 		if forkParams["threadId"] != "thr-src" || forkParams["approvalPolicy"] != "never" {
 			t.Fatalf("unexpected thread/fork params: %v", forkParams)
 		}
 
-		h.sendInbound(map[string]any{"type": "user", "uuid": "u-clr", "message": map[string]any{"content": "/clear"}})
-		h.waitEvent(func(m map[string]any) bool {
-			return m["type"] == "conversation_reset" && m["new_conversation_id"] == "thr-new"
+		h.sendUserText("u-clr", "/clear")
+		h.waitBus(func(ev busEvent) bool {
+			rst, ok := ev.Body.(bridgeproto.ConversationResetBody)
+			return ok && rst.NewSessionID == "thr-new"
 		})
 		if startCalls != 1 {
 			t.Fatalf("expected thread/start once after /clear, got %d", startCalls)
@@ -1310,7 +1355,7 @@ type permApprovalCase struct {
 	name      string
 	itemID    string
 	perms     any
-	resp      map[string]any
+	resp      bridgeproto.PermissionResponseBody
 	wantScope string
 	emptyPerm bool
 }
@@ -1325,15 +1370,17 @@ func assertPermissionApprovalCase(t *testing.T, h *testHarness, tc permApprovalC
 	go func() {
 		replyCh <- h.srv.request("rpc-"+tc.itemID, "item/permissions/requestApproval", params)
 	}()
-	ctrl := h.waitEvent(func(m map[string]any) bool {
-		req, _ := m["request"].(map[string]any)
-		return m["type"] == "control_request" && req != nil && req["subtype"] == "can_use_tool" && req["tool_use_id"] == tc.itemID
+	ev := h.waitBus(func(ev busEvent) bool {
+		req, ok := ev.Body.(bridgeproto.PermissionRequestBody)
+		return ok && req.ToolCallID == tc.itemID
 	})
-	reqBody := ctrl["request"].(map[string]any)
-	if reqBody["tool_name"] != "exec_command" || reqBody["decision_reason"] != "need write" || reqBody["permission_suggestions"] != nil {
-		t.Fatalf("unexpected permissions control_request: %v", reqBody)
+	reqBody := ev.Body.(bridgeproto.PermissionRequestBody)
+	if reqBody.ToolName != "exec_command" || reqBody.DecisionReason != "need write" || len(reqBody.Options) != 0 {
+		t.Fatalf("unexpected permissions request: %+v", reqBody)
 	}
-	h.sendPromptResp(ctrl["request_id"].(string), tc.resp)
+	resp := tc.resp
+	resp.RequestID = reqBody.RequestID
+	h.sendPermissionResp(resp)
 
 	rpcReply := <-replyCh
 	var res map[string]any
@@ -1364,21 +1411,21 @@ func TestPermissionsApprovalPrompts(t *testing.T) {
 			name:      "allow_turn",
 			itemID:    "p-1",
 			perms:     map[string]any{"fileSystem": map[string]any{"write": []string{"/tmp"}}},
-			resp:      map[string]any{"behavior": "allow"},
+			resp:      bridgeproto.PermissionResponseBody{Outcome: "selected", Behavior: "allow"},
 			wantScope: "turn",
 		},
 		{
 			name:      "allow_session",
 			itemID:    "p-2",
 			perms:     map[string]any{"network": true},
-			resp:      map[string]any{"behavior": "allow", "updatedPermissions": []any{map[string]any{"type": "addRules"}}},
+			resp:      bridgeproto.PermissionResponseBody{Outcome: "selected", Behavior: "allow", Scope: "session"},
 			wantScope: "session",
 		},
 		{
 			name:      "allow_empty_permissions",
 			itemID:    "p-3",
 			perms:     nil,
-			resp:      map[string]any{"behavior": "allow"},
+			resp:      bridgeproto.PermissionResponseBody{Outcome: "selected", Behavior: "allow"},
 			wantScope: "turn",
 			emptyPerm: true,
 		},
@@ -1386,7 +1433,7 @@ func TestPermissionsApprovalPrompts(t *testing.T) {
 			name:      "deny",
 			itemID:    "p-4",
 			perms:     map[string]any{"network": true},
-			resp:      map[string]any{"behavior": "deny"},
+			resp:      bridgeproto.PermissionResponseBody{Outcome: "selected", Behavior: "deny"},
 			emptyPerm: true,
 		},
 	}
@@ -1410,17 +1457,18 @@ func TestElicitationPrompts(t *testing.T) {
 			"requestedSchema": map[string]any{"type": "object"},
 		})
 	}()
-	elReq1 := h.waitEvent(func(m map[string]any) bool {
-		req, _ := m["request"].(map[string]any)
-		return m["type"] == "control_request" && req != nil && req["subtype"] == "elicitation"
+	elEv1 := h.waitBus(func(ev busEvent) bool {
+		_, ok := ev.Body.(bridgeproto.ElicitationRequestBody)
+		return ok
 	})
-	body1 := elReq1["request"].(map[string]any)
-	if body1["mcp_server_name"] != "github" || body1["message"] != "请输入凭据" || body1["requested_schema"] == nil {
-		t.Fatalf("unexpected elicitation request: %v", body1)
+	body1 := elEv1.Body.(bridgeproto.ElicitationRequestBody)
+	if body1.ServerName != "github" || body1.Message != "请输入凭据" || len(body1.RequestedSchema) == 0 {
+		t.Fatalf("unexpected elicitation request: %+v", body1)
 	}
-	h.sendPromptResp(elReq1["request_id"].(string), map[string]any{
-		"action":  "accept",
-		"content": map[string]any{"token": "sec"},
+	h.sendElicitationResp(bridgeproto.ElicitationResponseBody{
+		RequestID: body1.RequestID,
+		Action:    "accept",
+		Content:   json.RawMessage(`{"token":"sec"}`),
 	})
 	var r1 struct {
 		Action  string         `json:"action"`
@@ -1434,14 +1482,15 @@ func TestElicitationPrompts(t *testing.T) {
 	go func() {
 		elReply2 <- h.srv.request("el-2", "mcpServer/elicitation/request", map[string]any{"message": "confirm"})
 	}()
-	elReq2 := h.waitEvent(func(m map[string]any) bool {
-		req, _ := m["request"].(map[string]any)
-		return m["type"] == "control_request" && m["request_id"] != elReq1["request_id"] && req != nil && req["subtype"] == "elicitation"
+	elEv2 := h.waitBus(func(ev busEvent) bool {
+		req, ok := ev.Body.(bridgeproto.ElicitationRequestBody)
+		return ok && req.RequestID != body1.RequestID
 	})
-	if elReq2["request"].(map[string]any)["mcp_server_name"] != "Codex" {
-		t.Fatalf("empty serverName should fallback to Codex, got %v", elReq2["request"])
+	body2 := elEv2.Body.(bridgeproto.ElicitationRequestBody)
+	if body2.ServerName != "Codex" {
+		t.Fatalf("empty serverName should fallback to Codex, got %+v", body2)
 	}
-	h.sendPromptResp(elReq2["request_id"].(string), map[string]any{})
+	h.sendElicitationResp(bridgeproto.ElicitationResponseBody{RequestID: body2.RequestID})
 	var r2 struct {
 		Action string `json:"action"`
 	}
@@ -1460,15 +1509,11 @@ func TestDeniedToolsRulesAndAutoDecline(t *testing.T) {
 	}
 
 	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})
-	h.sendInbound(map[string]any{
-		"type":       "control_request",
-		"request_id": "deny-set",
-		"request": map[string]any{
-			"subtype":  "apply_flag_settings",
-			"settings": map[string]any{"permissions": map[string]any{"deny": []string{" exec_command(rm *) ", "file_change"}}},
-		},
+	h.controlReq(bridgeproto.ControlRequestBody{
+		RequestID: "deny-set",
+		Action:    bridgeproto.ControlApplyFlagSettings,
+		DenyRules: []string{" exec_command(rm *) ", "file_change"},
 	})
-	h.waitControlResp("deny-set")
 
 	cmdReply := h.srv.request("deny-cmd", "item/commandExecution/requestApproval", map[string]any{
 		"threadId": "thr-1", "turnId": "t-1", "itemId": "i-cmd", "command": "rm -rf /tmp/x",
@@ -1479,21 +1524,17 @@ func TestDeniedToolsRulesAndAutoDecline(t *testing.T) {
 	if !strings.Contains(string(cmdReply.Result), `"decline"`) || !strings.Contains(string(fcReply.Result), `"decline"`) {
 		t.Fatalf("denied tools should auto-decline: cmd=%s fc=%s", string(cmdReply.Result), string(fcReply.Result))
 	}
-	for _, m := range h.outBuf.Lines() {
-		if m["type"] == "control_request" {
-			t.Fatalf("denied tools must not emit control_request: %v", m)
+	for _, ev := range h.outBuf.Events(t) {
+		if _, ok := ev.Body.(bridgeproto.PermissionRequestBody); ok {
+			t.Fatalf("denied tools must not emit permission_request: %+v", ev.Body)
 		}
 	}
 
-	h.sendInbound(map[string]any{
-		"type":       "control_request",
-		"request_id": "deny-clear",
-		"request": map[string]any{
-			"subtype":  "apply_flag_settings",
-			"settings": map[string]any{"permissions": map[string]any{"deny": []string{}}},
-		},
+	h.controlReq(bridgeproto.ControlRequestBody{
+		RequestID:   "deny-clear",
+		Action:      bridgeproto.ControlApplyFlagSettings,
+		RawSettings: json.RawMessage(`{"permissions":{"deny":[]}}`),
 	})
-	h.waitControlResp("deny-clear")
 
 	allowCh := make(chan bridgekit.RPCMessage, 1)
 	go func() {
@@ -1501,8 +1542,16 @@ func TestDeniedToolsRulesAndAutoDecline(t *testing.T) {
 			"threadId": "thr-1", "turnId": "t-1", "itemId": "i-cmd-2", "command": "ls",
 		})
 	}()
-	ctrl := h.waitEvent(func(m map[string]any) bool { return m["type"] == "control_request" })
-	h.sendPromptResp(ctrl["request_id"].(string), map[string]any{"behavior": "allow"})
+	permEv := h.waitBus(func(ev busEvent) bool {
+		_, ok := ev.Body.(bridgeproto.PermissionRequestBody)
+		return ok
+	})
+	permReq := permEv.Body.(bridgeproto.PermissionRequestBody)
+	h.sendPermissionResp(bridgeproto.PermissionResponseBody{
+		RequestID: permReq.RequestID,
+		Outcome:   "selected",
+		Behavior:  "allow",
+	})
 	if reply := <-allowCh; !strings.Contains(string(reply.Result), `"accept"`) {
 		t.Fatalf("cleared deny list should prompt and accept, got %s", string(reply.Result))
 	}
@@ -1529,26 +1578,28 @@ func TestControlEndSessionCancelsPromptsAndInterruptsTurn(t *testing.T) {
 		h.srv.reply(id, map[string]any{})
 	})
 
-	h.sendInbound(map[string]any{"type": "user", "uuid": "u-end", "message": map[string]any{"content": "working"}})
+	h.sendUserText("u-end", "working")
 	<-turnReady
-	h.waitEvent(func(m map[string]any) bool {
-		return m["type"] == "system" && m["subtype"] == "init"
+	h.waitBus(func(ev busEvent) bool {
+		_, ok := ev.Body.(bridgeproto.SessionInitBody)
+		return ok
 	})
 
 	elReplyCh := make(chan bridgekit.RPCMessage, 1)
 	go func() {
 		elReplyCh <- h.srv.request("el-end", "mcpServer/elicitation/request", map[string]any{"serverName": "s", "message": "wait"})
 	}()
-	elReq := h.waitEvent(func(m map[string]any) bool { return m["type"] == "control_request" })
-
-	h.sendInbound(map[string]any{
-		"type":       "control_request",
-		"request_id": "end-1",
-		"request":    map[string]any{"subtype": "end_session"},
+	elEv := h.waitBus(func(ev busEvent) bool {
+		_, ok := ev.Body.(bridgeproto.ElicitationRequestBody)
+		return ok
 	})
+	elReq := elEv.Body.(bridgeproto.ElicitationRequestBody)
 
-	h.waitEvent(func(m map[string]any) bool {
-		return m["type"] == "control_cancel_request" && m["request_id"] == elReq["request_id"]
+	h.sendControl(bridgeproto.ControlRequestBody{RequestID: "end-1", Action: bridgeproto.ControlEndSession})
+
+	h.waitBus(func(ev busEvent) bool {
+		c, ok := ev.Body.(bridgeproto.PromptCancelBody)
+		return ok && c.RequestID == elReq.RequestID
 	})
 	if reply := <-elReplyCh; !strings.Contains(string(reply.Result), `"cancel"`) {
 		t.Fatalf("pending elicitation should cancel on end_session, got %s", string(reply.Result))
@@ -1563,8 +1614,8 @@ func TestControlEndSessionCancelsPromptsAndInterruptsTurn(t *testing.T) {
 	}
 
 	endResp := h.waitControlResp("end-1")
-	if endResp["subtype"] != "success" || !h.b.Closing.Load() {
-		t.Fatalf("end_session response=%v closing=%v", endResp, h.b.Closing.Load())
+	if !endResp.OK || !h.b.Closing.Load() {
+		t.Fatalf("end_session response=%+v closing=%v", endResp, h.b.Closing.Load())
 	}
 	select {
 	case code := <-exitCh:
@@ -1584,11 +1635,10 @@ func TestFallbackModelsEffortLevelsExcludeNone(t *testing.T) {
 	}
 	full := 0
 	for _, m := range models {
-		levels, _ := m["supportedEffortLevels"].([]string)
-		if slices.Contains(levels, "none") {
-			t.Errorf("%v 的档位不该含 none：%v", m["value"], levels)
+		if slices.Contains(m.SupportedEffortLevels, "none") {
+			t.Errorf("%v 的档位不该含 none：%v", m.Value, m.SupportedEffortLevels)
 		}
-		if slices.Equal(levels, sessionproto.FallbackEffortLevels) {
+		if slices.Equal(m.SupportedEffortLevels, sessionproto.FallbackEffortLevels) {
 			full++
 		}
 	}
@@ -1608,6 +1658,7 @@ func TestStepInjectStartsOnUserMessageAfterToolAndAdvancesMsgPart(t *testing.T) 
 			h.srv.reply(id, map[string]any{"turn": map[string]any{"id": "turn-1", "status": "inProgress"}})
 			h.srv.notify("turn/started", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "turn-1"}})
 			h.srv.notify("item/started", map[string]any{"threadId": "thr-1", "turnId": "turn-1", "item": map[string]any{"id": "um-init", "type": "userMessage"}})
+			h.srv.notify("item/agentMessage/delta", map[string]any{"threadId": "thr-1", "turnId": "turn-1", "itemId": "m-pre", "delta": "running..."})
 			h.srv.notify("item/started", map[string]any{
 				"threadId": "thr-1", "turnId": "turn-1",
 				"item": map[string]any{"id": "cmd-1", "type": "commandExecution", "command": "sleep 1", "cwd": "/repo"},
@@ -1620,26 +1671,23 @@ func TestStepInjectStartsOnUserMessageAfterToolAndAdvancesMsgPart(t *testing.T) 
 			h.srv.reply(id, map[string]any{"turnId": "turn-1"})
 		})
 
-		h.sendInbound(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "run tool"}})
-		toolStartEv := h.waitEvent(func(m map[string]any) bool {
-			if m["type"] != "stream_event" {
-				return false
-			}
-			se, _ := m["event"].(map[string]any)
-			msg, _ := se["message"].(map[string]any)
-			return se["type"] == "message_start" && msg != nil
+		h.sendUserText("u-1", "run tool")
+		part1Ev := h.waitBus(func(ev busEvent) bool {
+			_, ok := ev.Body.(bridgeproto.MessageStartBody)
+			return ok
 		})
-		part1MsgID := toolStartEv["event"].(map[string]any)["message"].(map[string]any)["id"].(string)
-		h.waitEvent(func(m map[string]any) bool {
-			if m["type"] != "assistant" {
-				return false
-			}
-			b, _ := json.Marshal(m)
-			return strings.Contains(string(b), `"id":"cmd-1"`)
+		part1MsgID := part1Ev.Body.(bridgeproto.MessageStartBody).MessageID
+		h.waitBus(func(ev busEvent) bool {
+			tc, ok := ev.Body.(bridgeproto.ToolCallBody)
+			return ok && tc.ToolCallID == "cmd-1"
 		})
 
-		h.sendInbound(map[string]any{"type": "user", "uuid": "u-note", "shouldQuery": false, "message": map[string]any{"content": "note context"}})
-		h.sendInbound(map[string]any{"type": "user", "uuid": "u-steer", "message": map[string]any{"content": "check edge"}})
+		h.sendBus(bridgeproto.UserPromptBody{
+			CommandUUID: "u-note",
+			ShouldQuery: boolPtr(false),
+			Blocks:      []bridgeproto.ContentBlock{{Type: "text", Text: "note context"}},
+		})
+		h.sendUserText("u-steer", "check edge")
 
 		var steerReq map[string]any
 		select {
@@ -1657,9 +1705,9 @@ func TestStepInjectStartsOnUserMessageAfterToolAndAdvancesMsgPart(t *testing.T) 
 			t.Fatal("timeout waiting for turn/steer ack")
 		}
 		h.b.RunOnLoop(func() {})
-		for _, m := range h.outBuf.Lines() {
-			if m["type"] == "command_lifecycle" && m["command_uuid"] == "u-steer" {
-				t.Fatalf("turn/steer 应答后尚未收到 item/started(userMessage)，不应提前发出 started：%v", m)
+		for _, ev := range h.outBuf.Events(t) {
+			if lc, ok := ev.Body.(bridgeproto.CommandLifecycleBody); ok && lc.CommandUUID == "u-steer" {
+				t.Fatalf("turn/steer 应答后尚未收到 item/started(userMessage)，不应提前发出 started：%v", lc)
 			}
 		}
 
@@ -1667,60 +1715,56 @@ func TestStepInjectStartsOnUserMessageAfterToolAndAdvancesMsgPart(t *testing.T) 
 			"threadId": "thr-1", "turnId": "turn-1",
 			"item": map[string]any{"id": "cmd-1", "type": "commandExecution", "command": "sleep 1", "status": "completed", "exitCode": 0, "aggregatedOutput": "ok"},
 		})
-		h.waitEvent(func(m map[string]any) bool {
-			if m["type"] != "user" {
-				return false
-			}
-			b, _ := json.Marshal(m)
-			return strings.Contains(string(b), `"tool_use_id":"cmd-1"`)
+		h.waitBus(func(ev busEvent) bool {
+			tr, ok := ev.Body.(bridgeproto.ToolResultBody)
+			return ok && tr.ToolCallID == "cmd-1"
 		})
 		h.b.RunOnLoop(func() {})
-		for _, m := range h.outBuf.Lines() {
-			if m["type"] == "command_lifecycle" && m["command_uuid"] == "u-steer" {
-				t.Fatalf("tool 刚完成、item/started(userMessage) 未到前不应发出 started：%v", m)
+		for _, ev := range h.outBuf.Events(t) {
+			if lc, ok := ev.Body.(bridgeproto.CommandLifecycleBody); ok && lc.CommandUUID == "u-steer" {
+				t.Fatalf("tool 刚完成、item/started(userMessage) 未到前不应发出 started：%v", lc)
 			}
 		}
 
 		h.srv.notify("item/started", map[string]any{"threadId": "thr-1", "turnId": "turn-1", "item": map[string]any{"id": "um-steer", "type": "userMessage"}})
-		h.waitEvent(func(m map[string]any) bool {
-			return m["type"] == "command_lifecycle" && m["command_uuid"] == "u-steer" && m["state"] == "started"
+		h.waitBus(func(ev busEvent) bool {
+			lc, ok := ev.Body.(bridgeproto.CommandLifecycleBody)
+			return ok && lc.CommandUUID == "u-steer" && lc.State == bridgeproto.LifecycleStarted
 		})
 
 		h.srv.notify("item/agentMessage/delta", map[string]any{"threadId": "thr-1", "turnId": "turn-1", "itemId": "m-after", "delta": "got steer"})
 		h.srv.notify("item/completed", map[string]any{"threadId": "thr-1", "turnId": "turn-1", "item": map[string]any{"id": "m-after", "type": "agentMessage", "text": "got steer"}})
 		h.srv.notify("turn/completed", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "turn-1", "status": "completed", "durationMs": 20}})
-		// 等这一轮自己的 result：前面那条旁注（shouldQuery=false）已经补发过一条带 zeta_context_note 的 result，
-		// 只认 type 会立刻匹配到它，下面检查事件顺序时第二段回答可能还没输出。
-		h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" && m["zeta_context_note"] == nil })
+		h.waitBus(func(ev busEvent) bool {
+			res, ok := ev.Body.(bridgeproto.TurnResultBody)
+			return ok && !res.ContextNote
+		})
 
-		lines := h.outBuf.Lines()
-		var idxToolResult, idxSteerStarted, idxSecondMsgStart int = -1, -1, -1
+		events := h.outBuf.Events(t)
+		idxToolResult, idxSteerStarted, idxSecondMsgStart := -1, -1, -1
 		var part2MsgID string
-		for i, m := range lines {
-			switch m["type"] {
-			case "user":
-				b, _ := json.Marshal(m)
-				if strings.Contains(string(b), `"tool_use_id":"cmd-1"`) {
+		for i, ev := range events {
+			switch b := ev.Body.(type) {
+			case bridgeproto.ToolResultBody:
+				if b.ToolCallID == "cmd-1" {
 					idxToolResult = i
 				}
-			case "command_lifecycle":
-				if m["command_uuid"] == "u-steer" && m["state"] == "started" {
+			case bridgeproto.CommandLifecycleBody:
+				if b.CommandUUID == "u-steer" && b.State == bridgeproto.LifecycleStarted {
 					idxSteerStarted = i
 				}
-			case "stream_event":
-				se, _ := m["event"].(map[string]any)
-				msg, _ := se["message"].(map[string]any)
-				if se["type"] == "message_start" && msg != nil && i > idxSteerStarted && idxSteerStarted >= 0 && idxSecondMsgStart < 0 {
+			case bridgeproto.MessageStartBody:
+				if idxSteerStarted >= 0 && i > idxSteerStarted && idxSecondMsgStart < 0 {
 					idxSecondMsgStart = i
-					part2MsgID, _ = msg["id"].(string)
+					part2MsgID = b.MessageID
 				}
 			}
 		}
 		if idxToolResult < 0 || idxSteerStarted <= idxToolResult || idxSecondMsgStart <= idxSteerStarted {
 			t.Fatalf("事件顺序不对：toolResult=%d steerStarted=%d secondMsgStart=%d", idxToolResult, idxSteerStarted, idxSecondMsgStart)
 		}
-		if part1MsgID == "" || part2MsgID == "" || part1MsgID == part2MsgID || !strings.HasSuffix(part1MsgID, "-1") || !strings.HasSuffix(part2MsgID, "-2") {
-			t.Fatalf("msgPart 未按预期从 -1 推进到 -2：part1=%q part2=%q", part1MsgID, part2MsgID)
+		if part1MsgID == "" || part2MsgID == "" || part1MsgID == part2MsgID || !strings.HasSuffix(part1MsgID, "-0") || !strings.HasSuffix(part2MsgID, "-1") {
+			t.Fatalf("msgPart 未按预期从 -0 推进到 -1：part1=%q part2=%q", part1MsgID, part2MsgID)
 		}
 	})
 
@@ -1758,20 +1802,20 @@ func TestStepInjectStartsOnUserMessageAfterToolAndAdvancesMsgPart(t *testing.T) 
 			h.srv.reply(id, map[string]any{"turnId": "turn-seq"})
 		})
 
-		h.sendInbound(map[string]any{"type": "user", "uuid": "u-0", "message": map[string]any{"content": "start"}})
-		h.waitEvent(func(m map[string]any) bool {
-			se, _ := m["event"].(map[string]any)
-			return m["type"] == "stream_event" && se["type"] == "content_block_delta"
+		h.sendUserText("u-0", "start")
+		h.waitBus(func(ev busEvent) bool {
+			_, ok := ev.Body.(bridgeproto.ContentDeltaBody)
+			return ok
 		})
 
-		h.sendInbound(map[string]any{"type": "user", "uuid": "u-s1", "message": map[string]any{"content": "steer-one"}})
+		h.sendUserText("u-s1", "steer-one")
 		var id1 json.RawMessage
 		select {
 		case id1 = <-steer1Called:
 		case <-time.After(3 * time.Second):
 			t.Fatal("timeout waiting for first turn/steer")
 		}
-		h.sendInbound(map[string]any{"type": "user", "uuid": "u-s2", "message": map[string]any{"content": "steer-two"}})
+		h.sendUserText("u-s2", "steer-two")
 		h.b.RunOnLoop(func() {})
 		select {
 		case got := <-steer2Called:
@@ -1800,29 +1844,31 @@ func TestStepInjectStartsOnUserMessageAfterToolAndAdvancesMsgPart(t *testing.T) 
 		}
 
 		h.srv.notify("item/started", map[string]any{"threadId": "thr-1", "turnId": "turn-seq", "item": map[string]any{"id": "um-1", "type": "userMessage"}})
-		h.waitEvent(func(m map[string]any) bool {
-			return m["type"] == "command_lifecycle" && m["command_uuid"] == "u-s1" && m["state"] == "started"
+		h.waitBus(func(ev busEvent) bool {
+			lc, ok := ev.Body.(bridgeproto.CommandLifecycleBody)
+			return ok && lc.CommandUUID == "u-s1" && lc.State == bridgeproto.LifecycleStarted
 		})
 		h.srv.notify("item/agentMessage/delta", map[string]any{"threadId": "thr-1", "turnId": "turn-seq", "itemId": "m-2", "delta": "part2"})
 		h.srv.notify("item/started", map[string]any{"threadId": "thr-1", "turnId": "turn-seq", "item": map[string]any{"id": "um-2", "type": "userMessage"}})
-		h.waitEvent(func(m map[string]any) bool {
-			return m["type"] == "command_lifecycle" && m["command_uuid"] == "u-s2" && m["state"] == "started"
+		h.waitBus(func(ev busEvent) bool {
+			lc, ok := ev.Body.(bridgeproto.CommandLifecycleBody)
+			return ok && lc.CommandUUID == "u-s2" && lc.State == bridgeproto.LifecycleStarted
 		})
 		h.srv.notify("item/agentMessage/delta", map[string]any{"threadId": "thr-1", "turnId": "turn-seq", "itemId": "m-3", "delta": "part3"})
 		h.srv.notify("turn/completed", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "turn-seq", "status": "completed"}})
-		h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" })
+		h.waitBus(func(ev busEvent) bool {
+			_, ok := ev.Body.(bridgeproto.TurnResultBody)
+			return ok
+		})
 
 		var msgIDs []string
-		for _, m := range h.outBuf.Lines() {
-			if m["type"] == "assistant" {
-				msg, _ := m["message"].(map[string]any)
-				if id, _ := msg["id"].(string); id != "" {
-					msgIDs = append(msgIDs, id)
-				}
+		for _, ev := range h.outBuf.Events(t) {
+			if ms, ok := ev.Body.(bridgeproto.MessageStartBody); ok && ms.MessageID != "" {
+				msgIDs = append(msgIDs, ms.MessageID)
 			}
 		}
-		if len(msgIDs) != 3 || !strings.HasSuffix(msgIDs[0], "-1") || !strings.HasSuffix(msgIDs[1], "-2") || !strings.HasSuffix(msgIDs[2], "-3") {
-			t.Fatalf("expected 3 assistant parts (-1, -2, -3), got %v", msgIDs)
+		if len(msgIDs) != 3 || !strings.HasSuffix(msgIDs[0], "-0") || !strings.HasSuffix(msgIDs[1], "-1") || !strings.HasSuffix(msgIDs[2], "-2") {
+			t.Fatalf("expected 3 assistant parts (-0, -1, -2), got %v", msgIDs)
 		}
 	})
 }
@@ -1885,35 +1931,36 @@ func TestInterruptCancelQueuedCancelsPendingSteersAndQueue(t *testing.T) {
 		h.srv.notify("turn/completed", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "turn-1", "status": "interrupted"}})
 	})
 
-	h.sendInbound(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "start tool"}})
-	h.waitEvent(func(m map[string]any) bool {
-		b, _ := json.Marshal(m)
-		return m["type"] == "assistant" && strings.Contains(string(b), `"id":"cmd-1"`)
+	h.sendUserText("u-1", "start tool")
+	h.waitBus(func(ev busEvent) bool {
+		tc, ok := ev.Body.(bridgeproto.ToolCallBody)
+		return ok && tc.ToolCallID == "cmd-1"
 	})
 
-	h.sendInbound(map[string]any{"type": "user", "uuid": "u-s1", "message": map[string]any{"content": "steer accepted"}})
+	h.sendUserText("u-s1", "steer accepted")
 	<-steer1Done
 	<-steerAcked
 
-	h.sendInbound(map[string]any{"type": "user", "uuid": "u-s2", "message": map[string]any{"content": "steer inflight"}})
+	h.sendUserText("u-s2", "steer inflight")
 	var inflightID json.RawMessage
 	select {
 	case inflightID = <-steer2IDCh:
 	case <-time.After(3 * time.Second):
 		t.Fatal("timeout waiting for second turn/steer")
 	}
-	h.sendInbound(map[string]any{"type": "user", "uuid": "u-cmp", "message": map[string]any{"content": "/compact"}})
+	h.sendUserText("u-cmp", "/compact")
 	h.b.RunOnLoop(func() {})
 
-	h.sendInbound(map[string]any{
-		"type":       "control_request",
-		"request_id": "int-cq",
-		"request":    map[string]any{"subtype": "interrupt", "cancel_queued": true},
+	h.sendControl(bridgeproto.ControlRequestBody{
+		RequestID:    "int-cq",
+		Action:       bridgeproto.ControlInterrupt,
+		CancelQueued: true,
 	})
 	for _, uuid := range []string{"u-s1", "u-s2", "u-cmp"} {
 		want := uuid
-		h.waitEvent(func(m map[string]any) bool {
-			return m["type"] == "command_lifecycle" && m["command_uuid"] == want && m["state"] == "cancelled"
+		h.waitBus(func(ev busEvent) bool {
+			lc, ok := ev.Body.(bridgeproto.CommandLifecycleBody)
+			return ok && lc.CommandUUID == want && lc.State == bridgeproto.LifecycleCancelled
 		})
 	}
 	select {
@@ -1929,12 +1976,12 @@ func TestInterruptCancelQueuedCancelsPendingSteersAndQueue(t *testing.T) {
 	<-steerAcked
 
 	h.waitControlResp("int-cq")
-	res1 := h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" && m["stop_reason"] == "cancelled" })
-	if res1 == nil {
-		t.Fatal("missing cancelled result")
-	}
+	h.waitBus(func(ev busEvent) bool {
+		res, ok := ev.Body.(bridgeproto.TurnResultBody)
+		return ok && res.StopReason == bridgeproto.StopReasonCancelled
+	})
 
-	h.sendInbound(map[string]any{"type": "user", "uuid": "u-next", "message": map[string]any{"content": "fresh turn"}})
+	h.sendUserText("u-next", "fresh turn")
 	select {
 	case p := <-turn2Started:
 		inp := p["input"].([]any)
@@ -1944,15 +1991,19 @@ func TestInterruptCancelQueuedCancelsPendingSteersAndQueue(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("timeout waiting for turn 2")
 	}
-	h.waitEvent(func(m map[string]any) bool {
-		return m["type"] == "command_lifecycle" && m["command_uuid"] == "u-next" && m["state"] == "started"
+	h.waitBus(func(ev busEvent) bool {
+		lc, ok := ev.Body.(bridgeproto.CommandLifecycleBody)
+		return ok && lc.CommandUUID == "u-next" && lc.State == bridgeproto.LifecycleStarted
 	})
-	h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" && m["stop_reason"] == "end_turn" })
+	h.waitBus(func(ev busEvent) bool {
+		res, ok := ev.Body.(bridgeproto.TurnResultBody)
+		return ok && res.StopReason == bridgeproto.StopReasonEndTurn
+	})
 
-	for _, m := range h.outBuf.Lines() {
-		if m["type"] == "command_lifecycle" && m["state"] == "started" {
-			if m["command_uuid"] == "u-s1" || m["command_uuid"] == "u-s2" || m["command_uuid"] == "u-cmp" {
-				t.Fatalf("cancelled message must not emit started: %v", m)
+	for _, ev := range h.outBuf.Events(t) {
+		if lc, ok := ev.Body.(bridgeproto.CommandLifecycleBody); ok && lc.State == bridgeproto.LifecycleStarted {
+			if lc.CommandUUID == "u-s1" || lc.CommandUUID == "u-s2" || lc.CommandUUID == "u-cmp" {
+				t.Fatalf("cancelled message must not emit started: %+v", lc)
 			}
 		}
 	}
@@ -1976,7 +2027,7 @@ func TestSteerBeforeTurnIDWaitsForTurnStarted(t *testing.T) {
 		h.srv.reply(id, map[string]any{"turnId": "turn-early-1"})
 	})
 
-	h.sendInbound(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "initial"}})
+	h.sendUserText("u-1", "initial")
 	var startRPCID json.RawMessage
 	select {
 	case startRPCID = <-turnStartIDCh:
@@ -1985,7 +2036,7 @@ func TestSteerBeforeTurnIDWaitsForTurnStarted(t *testing.T) {
 	}
 
 	// turnID 尚未填入前发新消息，必须先挂在 pendingSteers，暂不发 turn/steer。
-	h.sendInbound(map[string]any{"type": "user", "uuid": "u-early", "message": map[string]any{"content": "early steer"}})
+	h.sendUserText("u-early", "early steer")
 	h.b.RunOnLoop(func() {
 		if h.b.activeTurn == nil || h.b.activeTurn.turnID != "" || len(h.b.activeTurn.pendingSteers) != 1 || h.b.activeTurn.pendingSteers[0].sent {
 			t.Errorf("expected unsent pendingSteer waiting for turnID, activeTurn=%+v", h.b.activeTurn)
@@ -2012,13 +2063,17 @@ func TestSteerBeforeTurnIDWaitsForTurnStarted(t *testing.T) {
 
 	h.srv.notify("item/started", map[string]any{"threadId": "thr-1", "turnId": "turn-early-1", "item": map[string]any{"id": "um-init", "type": "userMessage"}})
 	h.srv.notify("item/started", map[string]any{"threadId": "thr-1", "turnId": "turn-early-1", "item": map[string]any{"id": "um-early", "type": "userMessage"}})
-	h.waitEvent(func(m map[string]any) bool {
-		return m["type"] == "command_lifecycle" && m["command_uuid"] == "u-early" && m["state"] == "started"
+	h.waitBus(func(ev busEvent) bool {
+		lc, ok := ev.Body.(bridgeproto.CommandLifecycleBody)
+		return ok && lc.CommandUUID == "u-early" && lc.State == bridgeproto.LifecycleStarted
 	})
 	h.srv.notify("turn/completed", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "turn-early-1", "status": "completed"}})
-	h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" && m["stop_reason"] == "end_turn" })
+	h.waitBus(func(ev busEvent) bool {
+		res, ok := ev.Body.(bridgeproto.TurnResultBody)
+		return ok && res.StopReason == bridgeproto.StopReasonEndTurn
+	})
 	want := []string{"started u-1", "u-1=turn-early-1", "started u-early", "u-early=turn-early-1"}
-	if got := boundTurns(h.outBuf.Lines()); !slices.Equal(got, want) {
+	if got := boundTurns(h.outBuf.Events(t)); !slices.Equal(got, want) {
 		t.Fatalf("轮次标识 = %v，要 %v", got, want)
 	}
 }
@@ -2062,17 +2117,20 @@ func TestSteerRPCFailureFallsBackToQueueAndNextTurn(t *testing.T) {
 			steer1Hold <- id
 		})
 
-		h.sendInbound(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "turn1"}})
-		h.waitEvent(func(m map[string]any) bool { return m["type"] == "system" && m["subtype"] == "init" })
+		h.sendUserText("u-1", "turn1")
+		h.waitBus(func(ev busEvent) bool {
+			_, ok := ev.Body.(bridgeproto.SessionInitBody)
+			return ok
+		})
 
-		h.sendInbound(map[string]any{"type": "user", "uuid": "u-fb-1", "message": map[string]any{"content": "fallback-1"}})
+		h.sendUserText("u-fb-1", "fallback-1")
 		var steerID json.RawMessage
 		select {
 		case steerID = <-steer1Hold:
 		case <-time.After(3 * time.Second):
 			t.Fatal("timeout waiting for turn/steer")
 		}
-		h.sendInbound(map[string]any{"type": "user", "uuid": "u-fb-2", "message": map[string]any{"content": "fallback-2"}})
+		h.sendUserText("u-fb-2", "fallback-2")
 		h.b.RunOnLoop(func() {})
 
 		h.srv.send(map[string]any{"id": steerID, "error": map[string]any{"code": -32000, "message": "steer rejected"}})
@@ -2083,23 +2141,25 @@ func TestSteerRPCFailureFallsBackToQueueAndNextTurn(t *testing.T) {
 				t.Errorf("expected 2 fallback items in b.queue, got %d", h.b.queue.Len())
 			}
 		})
-		for _, m := range h.outBuf.Lines() {
-			if m["type"] == "command_lifecycle" && (m["command_uuid"] == "u-fb-1" || m["command_uuid"] == "u-fb-2") {
-				t.Fatalf("fallback steers must not emit command_lifecycle before next turn starts: %v", m)
+		for _, ev := range h.outBuf.Events(t) {
+			if lc, ok := ev.Body.(bridgeproto.CommandLifecycleBody); ok && (lc.CommandUUID == "u-fb-1" || lc.CommandUUID == "u-fb-2") {
+				t.Fatalf("fallback steers must not emit command_lifecycle before next turn starts: %+v", lc)
 			}
 		}
 
 		h.srv.notify("turn/completed", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "turn-fb-1", "status": "completed"}})
-		h.waitEvent(func(m map[string]any) bool {
-			return m["type"] == "command_lifecycle" && m["command_uuid"] == "u-fb-1" && m["state"] == "started"
+		h.waitBus(func(ev busEvent) bool {
+			lc, ok := ev.Body.(bridgeproto.CommandLifecycleBody)
+			return ok && lc.CommandUUID == "u-fb-1" && lc.State == bridgeproto.LifecycleStarted
 		})
-		h.waitEvent(func(m map[string]any) bool {
-			return m["type"] == "command_lifecycle" && m["command_uuid"] == "u-fb-2" && m["state"] == "started"
+		h.waitBus(func(ev busEvent) bool {
+			lc, ok := ev.Body.(bridgeproto.CommandLifecycleBody)
+			return ok && lc.CommandUUID == "u-fb-2" && lc.State == bridgeproto.LifecycleStarted
 		})
-		h.waitEvent(func(m map[string]any) bool {
+		h.waitBus(func(_ busEvent) bool {
 			resCount := 0
-			for _, line := range h.outBuf.Lines() {
-				if line["type"] == "result" {
+			for _, ev := range h.outBuf.Events(t) {
+				if _, ok := ev.Body.(bridgeproto.TurnResultBody); ok {
 					resCount++
 				}
 			}
@@ -2151,21 +2211,25 @@ func TestSteerRPCFailureFallsBackToQueueAndNextTurn(t *testing.T) {
 			h.srv.reply(id, map[string]any{"turnId": "turn-uc-1"})
 		})
 
-		h.sendInbound(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "first"}})
-		h.waitEvent(func(m map[string]any) bool { return m["type"] == "system" && m["subtype"] == "init" })
+		h.sendUserText("u-1", "first")
+		h.waitBus(func(ev busEvent) bool {
+			_, ok := ev.Body.(bridgeproto.SessionInitBody)
+			return ok
+		})
 
-		h.sendInbound(map[string]any{"type": "user", "uuid": "u-uc", "message": map[string]any{"content": "unconsumed-steer"}})
+		h.sendUserText("u-uc", "unconsumed-steer")
 		<-steerAcked
 
 		// 不发 item/started(userMessage) 直接结束第 1 轮，未消费的 steer 必须兜底进入第 2 轮。
 		h.srv.notify("turn/completed", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "turn-uc-1", "status": "completed"}})
-		h.waitEvent(func(m map[string]any) bool {
-			return m["type"] == "command_lifecycle" && m["command_uuid"] == "u-uc" && m["state"] == "started"
+		h.waitBus(func(ev busEvent) bool {
+			lc, ok := ev.Body.(bridgeproto.CommandLifecycleBody)
+			return ok && lc.CommandUUID == "u-uc" && lc.State == bridgeproto.LifecycleStarted
 		})
-		h.waitEvent(func(m map[string]any) bool {
+		h.waitBus(func(_ busEvent) bool {
 			resCount := 0
-			for _, line := range h.outBuf.Lines() {
-				if line["type"] == "result" {
+			for _, ev := range h.outBuf.Events(t) {
+				if _, ok := ev.Body.(bridgeproto.TurnResultBody); ok {
 					resCount++
 				}
 			}
@@ -2190,21 +2254,29 @@ func TestCodexUsageKeepsTurnModel(t *testing.T) {
 		h.srv.reply(id, map[string]any{"turn": map[string]any{"id": "a", "status": "inProgress"}})
 		notify(100)
 	})
-	h.sendInbound(map[string]any{"type": "user", "message": map[string]any{"content": "start"}})
-	h.waitEvent(func(m map[string]any) bool { return m["type"] == "stream_event" })
-	h.sendInbound(map[string]any{"type": "control_request", "request_id": "switch", "request": map[string]any{"subtype": "set_model", "model": "gpt-6.3-astra"}})
-	h.waitControlResp("switch")
+	h.sendUserText("", "start")
+	h.waitBus(func(ev busEvent) bool {
+		_, ok := ev.Body.(bridgeproto.UsageUpdateBody)
+		return ok
+	})
+	h.controlReq(bridgeproto.ControlRequestBody{
+		RequestID: "switch",
+		Action:    bridgeproto.ControlSetModel,
+		Model:     "gpt-6.3-astra",
+	})
 	notify(200)
 	h.srv.notify("turn/completed", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "a", "status": "completed"}})
-	res := h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" })
-	models, _ := res["modelUsage"].(map[string]any)
-	if models["gpt-5.4"] == nil {
-		t.Fatalf("结算模型不对：%v", models)
+	resEv := h.waitBus(func(ev busEvent) bool {
+		_, ok := ev.Body.(bridgeproto.TurnResultBody)
+		return ok
+	})
+	res := resEv.Body.(bridgeproto.TurnResultBody)
+	if _, ok := res.ModelUsage["gpt-5.4"]; !ok {
+		t.Fatalf("结算模型不对：%+v", res.ModelUsage)
 	}
 	meter := ctxusage.New()
-	for _, frame := range h.outBuf.Lines() {
-		line, _ := json.Marshal(frame)
-		meter.Observe(line)
+	for _, ev := range h.outBuf.Events(t) {
+		meter.Observe(ev.Raw)
 	}
 	if got := meter.Snapshot(nil); got.Model != "gpt-5.4" || got.Total.Input != 200 {
 		t.Fatalf("本轮模型不对：%+v", got)

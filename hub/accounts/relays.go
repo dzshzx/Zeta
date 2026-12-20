@@ -40,7 +40,10 @@ func EditRelayDraftFor(harness string, r coreapi.Relay) *RelayDraft {
 }
 
 // urlOptional：工具 harness 的中转地址可以不填（Antigravity 的 Gemini API Key 不填地址时直连官方接口）。
-func urlOptional(harness string) bool { return harnessdef.For(harness).Info().Relay.URLOptional }
+func urlOptional(harness string) bool {
+	h, err := harnessdef.Lookup(harness)
+	return err == nil && h.Info().Relay.URLOptional
+}
 
 // Ready 报告能不能保存：名字（添加时）已填、地址已填（或 OptionalURL 允许留空），添加时密钥也填了。填得对不对由核心说。
 func (d *RelayDraft) Ready() bool {

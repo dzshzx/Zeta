@@ -8,13 +8,15 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
-	"github.com/dzshzx/Zeta/helper/claudecfg"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
+	"github.com/dzshzx/Zeta/helper/harnesscfg"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
@@ -30,13 +32,47 @@ type RunOptions struct {
 
 type acpConfigOption struct {
 	ID           string `json:"id"`
-	Category     string `json:"category"`
+	Category     string `json:"category,omitempty"`
+	Name         string `json:"name,omitempty"`
+	Description  string `json:"description,omitempty"`
+	Type         string `json:"type,omitempty"`
 	CurrentValue string `json:"currentValue"`
 	Options      []struct {
 		Value       string `json:"value"`
-		Name        string `json:"name"`
-		Description string `json:"description"`
-	} `json:"options"`
+		Name        string `json:"name,omitempty"`
+		Description string `json:"description,omitempty"`
+		Group       string `json:"group,omitempty"`
+	} `json:"options,omitempty"`
+}
+
+func toBridgeConfigOptions(opts []acpConfigOption) []bridgeproto.ConfigOption {
+	if len(opts) == 0 {
+		return nil
+	}
+	out := make([]bridgeproto.ConfigOption, 0, len(opts))
+	for _, opt := range opts {
+		co := bridgeproto.ConfigOption{
+			ID:           opt.ID,
+			Category:     opt.Category,
+			Name:         opt.Name,
+			Description:  opt.Description,
+			Type:         opt.Type,
+			CurrentValue: opt.CurrentValue,
+		}
+		if len(opt.Options) > 0 {
+			co.Options = make([]bridgeproto.ConfigOptionChoice, 0, len(opt.Options))
+			for _, c := range opt.Options {
+				co.Options = append(co.Options, bridgeproto.ConfigOptionChoice{
+					Value:       c.Value,
+					Name:        c.Name,
+					Description: c.Description,
+					Group:       c.Group,
+				})
+			}
+		}
+		out = append(out, co)
+	}
+	return out
 }
 
 type acpModelItem struct {
@@ -83,7 +119,7 @@ type acpPromptResult struct {
 
 type queuedPrompt struct {
 	bridgekit.PromptMeta
-	blocks []bridgekit.InboundBlock
+	blocks []bridgeproto.ContentBlock
 	text   string
 	notes  []string
 }
@@ -109,6 +145,7 @@ type sessionOpenCall struct {
 
 type bridge struct {
 	bridgekit.Runtime
+	bus    *bridgeproto.StreamWriter
 	opts   RunOptions
 	home   string
 	agyDir string
@@ -124,17 +161,20 @@ type bridge struct {
 	prompted                   bool
 	supportsAppendSystemPrompt bool
 	title                      string
+	tierName                   string
 	currentModel               string
 	defaultModel               string
 	defaultEffort              string
 	currentEffort              string
 	userMode                   string
 	acpMode                    string
+	nativeMode                 string
 	windowSize                 int64
 	contextTokens              int64
 	catalog                    agystore.ModelCatalog
-	models                     json.RawMessage
-	commands                   json.RawMessage
+	configOptions              []bridgeproto.ConfigOption
+	models                     []bridgeproto.ModelOption
+	commands                   []bridgeproto.SlashCommand
 	commandsReady              chan struct{}
 	commandsWait               time.Duration
 
@@ -147,6 +187,7 @@ type bridge struct {
 
 	cumInput      int64
 	cumOutput     int64
+	cumThought    int64
 	cumCacheRead  int64
 	cumCacheWrite int64
 
@@ -161,7 +202,7 @@ type bridge struct {
 	deniedTools         []permRule
 	allowedTools        []permRule
 
-	prompts bridgekit.PromptRegistry[pendingPrompt]
+	prompts agyPromptStore
 	ids     bridgekit.IDSource
 
 	turnSeq             int
@@ -247,6 +288,7 @@ func RunWithOptions(ctx context.Context, opts RunOptions, stdin io.Reader, stdou
 		commandsReady:    make(chan struct{}, 1),
 		lastReportedStep: -1,
 	}
+	b.initBus(stdout)
 	b.initReaders()
 	if err := b.start(); err != nil {
 		_, _ = io.WriteString(stderr, "agybridge: "+err.Error()+"\n")
@@ -254,7 +296,7 @@ func RunWithOptions(ctx context.Context, opts RunOptions, stdin io.Reader, stdou
 	}
 	defer b.shutdown()
 
-	go b.ReadStdin(stdin, b.inboundHandler())
+	go b.readBusStdin(stdin)
 	return b.WaitExit(b.acpDone())
 }
 
@@ -413,6 +455,7 @@ func (b *bridge) openSessionOnce() error {
 	}
 	var initModel, initEffort, initMode string
 	if !b.RunOnLoop(func() {
+		b.tierName = res.tierName()
 		if len(cat.Models) > 0 || len(cat.Variants) > 0 {
 			b.catalog = cat
 		}
@@ -524,7 +567,6 @@ func (b *bridge) reportSessionTier(res acpSessionResult) {
 }
 
 // syncSettingsDefault 在新会话启动时把 ~/.gemini/antigravity-cli/settings.json 的 model 同步到 ACP。
-// agy acp（1.5.19）在 session/new 时不读 settings.json 的 model；若 ACP 当前值已一致则跳过，待 agy acp 自行读取后可删除此段。
 func (b *bridge) syncSettingsDefault(initModel, rawSetting string) {
 	if rawSetting == "" {
 		return
@@ -557,7 +599,6 @@ func (b *bridge) syncSettingsDefault(initModel, rawSetting string) {
 			b.setConfigOption("thought_level", targetEffort)
 		}
 	} else {
-		// 未知或已下线的展示名：尽力尝试设置，ACP 返回错误（如 -32602）时容错忽略并沿用内置默认。
 		b.setConfigOption("model", rawSetting)
 	}
 	b.RunOnLoop(func() {
@@ -566,8 +607,6 @@ func (b *bridge) syncSettingsDefault(initModel, rawSetting string) {
 	})
 }
 
-// agySettings 是会话开始时从 settings.json 读的：relay 是走中转（GEMINI_API_KEY 或 modelProvider 为 gemini），
-// model 是默认模型的原生展示名，mode 是默认模式（只看 agentMode），toolPermission 是默认工具放行。读不到的为零值。
 type agySettings struct {
 	relay          bool
 	model          string
@@ -595,8 +634,8 @@ func (b *bridge) readAgySettings() agySettings {
 	}
 	out.relay = out.relay || strings.TrimSpace(s.ModelProvider) == "gemini"
 	out.model = strings.TrimSpace(s.Model)
-	out.mode = claudecfg.AgyDefaultModeFromSettings(data)
-	out.toolPermission = claudecfg.AgyToolPermissionFromSettings(data)
+	out.mode = harnesscfg.AgyDefaultModeFromSettings(data)
+	out.toolPermission = harnesscfg.AgyToolPermissionFromSettings(data)
 	return out
 }
 
@@ -623,6 +662,9 @@ func (b *bridge) applyInitialOptions(model, effort, mode string) {
 }
 
 func (b *bridge) applyConfigOptions(opts []acpConfigOption) {
+	if len(opts) > 0 {
+		b.configOptions = toBridgeConfigOptions(opts)
+	}
 	var sawModel, sawThought bool
 	for _, opt := range opts {
 		switch opt.ID {
@@ -633,7 +675,10 @@ func (b *bridge) applyConfigOptions(opts []acpConfigOption) {
 			sawThought = true
 			b.currentEffort = opt.CurrentValue
 		case "mode":
-			b.acpMode = cmp.Or(acpModeToZeta(opt.CurrentValue), b.acpMode)
+			if opt.CurrentValue != "" {
+				b.nativeMode = opt.CurrentValue
+				b.acpMode = bridgeproto.ACPModeToCanonical(opt.CurrentValue)
+			}
 		}
 	}
 	if sawModel && !sawThought {
@@ -651,29 +696,29 @@ func (b *bridge) applyModelOption(opt acpConfigOption) {
 	if len(opt.Options) == 0 {
 		return
 	}
-	models := make([]map[string]any, 0, len(opt.Options))
+	models := make([]bridgeproto.ModelOption, 0, len(opt.Options))
 	for _, m := range opt.Options {
-		entry := map[string]any{
-			"value":       m.Value,
-			"displayName": cmp.Or(m.Name, m.Value),
-			"description": m.Description,
+		entry := bridgeproto.ModelOption{
+			Value:       m.Value,
+			DisplayName: cmp.Or(m.Name, m.Value),
+			Description: m.Description,
 		}
 		if base, ok := b.catalog.FindBase(m.Value); ok {
-			entry["defaultEffort"] = base.DefaultEffort
+			entry.DefaultEffort = base.DefaultEffort
 		}
 		if levels, hasInfo := b.catalog.EffortLevels(m.Value); hasInfo {
-			entry["supportsEffort"] = len(levels) > 0
-			entry["supportedEffortLevels"] = levels
+			entry.SupportsEffort = len(levels) > 0
+			entry.SupportedEffortLevels = levels
 		}
 		models = append(models, entry)
 	}
-	b.models, _ = json.Marshal(models)
+	b.models = models
 }
 
-func (b *bridge) setConfigOption(configID, value string) {
+func (b *bridge) setConfigOption(configID, value string) error {
 	var sid string
 	if !b.RunOnLoop(func() { sid = b.SessionID() }) || sid == "" {
-		return
+		return nil
 	}
 	resRaw, err := b.acp.Call("session/set_config_option", map[string]any{
 		"sessionId": sid,
@@ -681,7 +726,7 @@ func (b *bridge) setConfigOption(configID, value string) {
 		"value":     value,
 	})
 	if err != nil {
-		return
+		return err
 	}
 	var res acpConfigUpdate
 	var curModel, curEffort string
@@ -690,20 +735,27 @@ func (b *bridge) setConfigOption(configID, value string) {
 		if hasOptions {
 			b.applyConfigOptions(res.ConfigOptions)
 		} else {
+			for i := range b.configOptions {
+				if b.configOptions[i].ID == configID {
+					b.configOptions[i].CurrentValue = value
+				}
+			}
 			switch configID {
 			case "model":
 				b.currentModel = value
 			case "thought_level":
 				b.currentEffort = value
 			case "mode":
-				b.acpMode = acpModeToZeta(value)
+				b.nativeMode = value
+				b.acpMode = bridgeproto.ACPModeToCanonical(value)
 			}
 		}
 		curModel, curEffort = b.currentModel, b.currentEffort
 	}) {
-		return
+		return nil
 	}
 	b.saveModelEffortMeta(sid, curModel, curEffort)
+	return nil
 }
 
 func (b *bridge) saveModelEffortMeta(sid, model, effort string) {
@@ -715,8 +767,7 @@ func (b *bridge) saveModelEffortMeta(sid, model, effort string) {
 	})
 }
 
-// zetaModeToACP 把 Zeta 的权限模式换成 agy acp 的 mode 取值；空串是 default。agy 只有这四种模式，
-// 别的值 ok 为假，不交给 agy、也不记成当前模式。
+// zetaModeToACP 把 Zeta 规范权限模式无损换成 agy acp 的 mode 取值。
 func zetaModeToACP(mode string) (acp string, ok bool) {
 	switch mode {
 	case "acceptEdits":
@@ -730,21 +781,56 @@ func zetaModeToACP(mode string) (acp string, ok bool) {
 	}
 }
 
-func acpModeToZeta(mode string) string {
-	if mode == "accept-edits" {
-		return "acceptEdits"
+// resolveModeForACP 在已知模式之外，也允许选择 ACP 当前 configOptions["mode"] 动态宣告的任意模式（能力 1）。
+func (b *bridge) resolveModeForACP(canonical, native string) (acp string, ok bool) {
+	if strings.TrimSpace(native) != "" {
+		return strings.TrimSpace(native), true
 	}
-	return mode
+	if mapped, known := zetaModeToACP(canonical); known {
+		return mapped, true
+	}
+	for _, opt := range b.configOptions {
+		if opt.ID != "mode" {
+			continue
+		}
+		for _, c := range opt.Options {
+			if c.Value == canonical || bridgeproto.ACPModeToCanonical(c.Value) == canonical {
+				return c.Value, true
+			}
+		}
+	}
+	return "", false
 }
 
 func (b *bridge) applyPermissionModeRPC(mode string) {
-	acp, _ := zetaModeToACP(mode)
-	b.RunOnLoop(func() { b.userMode = mode })
-	b.setConfigOption("mode", acp)
+	var acp string
+	var ok bool
+	b.RunOnLoop(func() {
+		acp, ok = b.resolveModeForACP(mode, "")
+		if ok {
+			b.userMode = bridgeproto.ACPModeToCanonical(acp)
+		}
+	})
+	if !ok {
+		return
+	}
+	_ = b.setConfigOption("mode", acp)
 }
 
 func (b *bridge) effectiveMode() string {
 	return cmp.Or(b.acpMode, b.userMode, "default")
+}
+
+func (b *bridge) currentModeState() bridgeproto.ModeState {
+	on, locked := b.allowAllState()
+	canonical := b.effectiveMode()
+	native := cmp.Or(b.nativeMode, bridgeproto.CanonicalModeToACP(canonical))
+	return bridgeproto.ModeState{
+		Native:         native,
+		Canonical:      canonical,
+		AllowAll:       on,
+		AllowAllLocked: locked,
+	}
 }
 
 // allowAllState 是「本对话全部放行」现在的样子：on 是开着（用户开的，或设置锁定的），locked 是设置里已是 always-proceed、关不掉。
@@ -752,14 +838,20 @@ func (b *bridge) allowAllState() (on, locked bool) {
 	return b.allowAll || b.allowAllLocked, b.allowAllLocked
 }
 
-func (b *bridge) withModeFields(line map[string]any) map[string]any {
-	on, locked := b.allowAllState()
-	line["permissionMode"] = b.effectiveMode()
-	line["allowAll"] = on
-	line["allowAllLocked"] = locked
-	return line
+func (b *bridge) emitModeStatus() {
+	ms := b.currentModeState()
+	b.emitBus(bridgeproto.Header{}, bridgeproto.StatusUpdateBody{
+		Mode: &ms,
+	})
 }
 
-func (b *bridge) emitModeStatus() {
-	b.Emit(b.withModeFields(map[string]any{"type": "system", "subtype": "status"}))
+func (b *bridge) emitConfigOptionsUpdatedLocked() {
+	ms := b.currentModeState()
+	b.emitBus(bridgeproto.Header{}, bridgeproto.ConfigOptionsUpdatedBody{
+		ConfigOptions: slices.Clone(b.configOptions),
+		Mode:          &ms,
+		CurrentModel:  b.currentModel,
+		CurrentEffort: b.currentEffort,
+		Models:        slices.Clone(b.models),
+	})
 }

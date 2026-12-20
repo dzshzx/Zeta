@@ -3,12 +3,14 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/codexstore"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
 	"github.com/dzshzx/Zeta/helper/internal/sessions"
@@ -32,14 +34,13 @@ func TestSearchFindsSpokenTextOnly(t *testing.T) {
 	e := testEnv(t)
 	session := func(n int, lines ...string) string {
 		id := fmt.Sprintf("%08d-0000-0000-0000-000000000000", n)
-		writeLines(t, e.Root+"/-p/"+id+".jsonl", lines...)
+		writeLines(t, codexPath(e, id), lines...)
 		return id
 	}
-	inTool := session(1, `{"type":"user","message":{"content":[{"type":"tool_result","content":"needle \"q\""}]}}`)
-	inPath := session(2, `{"type":"user","message":{"content":"x"},"cwd":"/needle \"q\""}`)
-	quoted := session(3, `{"type":"user","message":{"content":"[Attached file: /very/long/path/needle \"Q\".txt]\nSay NEEDLE \"q\" please"}}`)
-	queued := session(4, `{"type":"attachment","attachment":{"type":"queued_command","prompt":"插话 needle \"q\""}}`)
-	answer := session(5, `{"type":"assistant","message":{"content":[{"type":"text","text":"Needle \"Q\" here"}]}}`)
+	inTool := session(1, `{"timestamp":"2026-12-01T08:00:00Z","type":"response_item","payload":{"type":"function_call_output","call_id":"c1","output":"needle \"q\""}}`)
+	inPath := session(2, `{"timestamp":"2026-12-01T08:00:00Z","type":"session_meta","payload":{"id":"00000002-0000-0000-0000-000000000000","cwd":"/needle \"q\""}}`, `{"timestamp":"2026-12-01T08:00:01Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"x"}]}}`)
+	quoted := session(3, `{"timestamp":"2026-12-01T08:00:00Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Say NEEDLE \"q\" please"}]}}`)
+	answer := session(4, `{"timestamp":"2026-12-01T08:00:00Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Needle \"Q\" here"}]}}`)
 	matches, done, err := searched(t, e, `  NEEDLE "q"  `)
 	if err != nil {
 		t.Fatal(err)
@@ -54,13 +55,10 @@ func TestSearchFindsSpokenTextOnly(t *testing.T) {
 	if _, ok := found[inPath]; ok {
 		t.Error("matched a path field")
 	}
-	if got := asString(found[quoted]["snippet"]); got != `附件 needle "Q".txt Say NEEDLE "q" please` {
-		t.Errorf("attachment snippet %q", got)
+	if found[quoted]["role"] != "user" || found[answer]["role"] != "assistant" {
+		t.Errorf("roles: %v %v", found[quoted], found[answer])
 	}
-	if found[queued]["role"] != "user" || found[answer]["role"] != "assistant" {
-		t.Errorf("roles: %v %v", found[queued], found[answer])
-	}
-	if done.Matched != 3 || done.Scanned != 5 || !done.Complete {
+	if done.Matched != 2 || done.Scanned != 4 || !done.Complete {
 		t.Errorf("done %+v", done)
 	}
 	if _, _, err := searched(t, e, " \t "); err == nil {
@@ -73,32 +71,24 @@ func TestSearchFindsOlderSessionTitlesAndPreviews(t *testing.T) {
 	now := time.Now()
 	for i := range harness.ListLimit {
 		id := fmt.Sprintf("10000000-0000-0000-0000-%012d", i+1)
-		p := e.Root + "/-p/" + id + ".jsonl"
-		writeLines(t, p, fmt.Sprintf(`{"type":"user","cwd":"/recent","message":{"content":"recent prompt %d"}}`, i))
 		mt := now.Add(-time.Duration(i+1) * time.Minute)
-		if err := os.Chtimes(p, mt, mt); err != nil {
-			t.Fatal(err)
-		}
+		searchSession(t, e, "01", id, fmt.Sprintf("recent prompt %d", i), mt)
 	}
 
 	olderTitleID := "20000000-0000-0000-0000-000000000001"
-	olderTitlePath := e.Root + "/-p/" + olderTitleID + ".jsonl"
-	writeLines(t, olderTitlePath,
-		`{"type":"user","timestamp":"2026-11-01T10:00:00Z","cwd":"/cwd-should-not-match","message":{"content":"first prompt"}}`,
-		`{"type":"assistant","timestamp":"2026-11-01T10:00:05Z","message":{"content":[{"type":"text","text":"deep body hidden"}]}}`,
-		`{"type":"custom-title","customTitle":"Alpha Older Title"}`,
-	)
 	mtTitle := now.Add(-200 * time.Hour)
-	_ = os.Chtimes(olderTitlePath, mtTitle, mtTitle)
+	searchSession(t, e, "01", olderTitleID, "first prompt", mtTitle,
+		`{"timestamp":"2026-11-01T10:00:05Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"deep body hidden"}]}}`)
+	_ = codexstore.Rename(codexstore.Dir(e.Home), olderTitleID, "Alpha Older Title")
 
 	olderPreviewID := "20000000-0000-0000-0000-000000000002"
-	olderPreviewPath := e.Root + "/-p/" + olderPreviewID + ".jsonl"
-	writeLines(t, olderPreviewPath,
-		`{"type":"user","timestamp":"2026-11-01T09:00:00Z","cwd":"/only-cwd-needle","message":{"content":"Find Older Preview Needle please"}}`,
-		`{"type":"assistant","timestamp":"2026-11-01T09:00:09Z","message":{"stop_reason":"end_turn","content":[{"type":"text","text":"deep-only-token"}]}}`,
-		strings.Repeat(`{"type":"progress","data":"pad"}`+"\n", 2500)+`{"type":"system","subtype":"turn_duration"}`,
-	)
 	mtPreview := now.Add(-201 * time.Hour)
+	olderPreviewPath := codexPath(e, olderPreviewID)
+	writeLines(t, olderPreviewPath,
+		`{"timestamp":"2026-11-01T09:00:00Z","type":"session_meta","payload":{"id":"`+olderPreviewID+`","cwd":"/only-cwd-needle"}}`,
+		`{"timestamp":"2026-11-01T09:00:00Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Find Older Preview Needle please"}]}}`,
+		`{"timestamp":"2026-11-01T09:00:09Z","type":"event_msg","payload":{"type":"task_complete","last_agent_message":"deep-only-token"}}`,
+	)
 	_ = os.Chtimes(olderPreviewPath, mtPreview, mtPreview)
 
 	agyID := "33333333-0000-4000-8000-000000000099"
@@ -127,7 +117,7 @@ func TestSearchFindsOlderSessionTitlesAndPreviews(t *testing.T) {
 		t.Fatalf("titleMatches = %v", titleMatches)
 	}
 	item := asObj(titleMatches[0]["item"])
-	if item["id"] != olderTitleID || item["title"] != "Alpha Older Title" || item["harness"] != "claude" {
+	if item["id"] != olderTitleID || item["title"] != "Alpha Older Title" || item["harness"] != "codex" {
 		t.Fatalf("title item = %v", item)
 	}
 
@@ -167,19 +157,12 @@ func TestSearchDeduplicatesAcrossProjectDirs(t *testing.T) {
 	e := testEnv(t)
 	now := time.Now()
 	dupID := "44444444-0000-0000-0000-000000000001"
-	newerDup := e.Root + "/-p-new/" + dupID + ".jsonl"
-	olderDup := e.Root + "/-p-old/" + dupID + ".jsonl"
-	writeLines(t, newerDup, `{"type":"user","message":{"content":"newer project copy dupneedle"}}`)
-	writeLines(t, olderDup, `{"type":"user","message":{"content":"older project copy staleword"}}`)
-	_ = os.Chtimes(newerDup, now.Add(-1*time.Minute), now.Add(-1*time.Minute))
-	_ = os.Chtimes(olderDup, now.Add(-200*time.Hour), now.Add(-200*time.Hour))
+	searchSession(t, e, "02", dupID, "newer project copy dupneedle", now.Add(-1*time.Minute))
+	searchSession(t, e, "01", dupID, "older project copy staleword", now.Add(-200*time.Hour))
 
 	for i := range harness.ListLimit - 1 {
 		id := fmt.Sprintf("44444444-0000-0000-0001-%012d", i+1)
-		p := e.Root + "/-p-fill/" + id + ".jsonl"
-		writeLines(t, p, `{"type":"user","message":{"content":"filler"}}`)
-		mt := now.Add(-time.Duration(i+2) * time.Minute)
-		_ = os.Chtimes(p, mt, mt)
+		searchSession(t, e, "01", id, "filler", now.Add(-time.Duration(i+2)*time.Minute))
 	}
 
 	matches, done, err := searched(t, e, "dupneedle")
@@ -200,30 +183,18 @@ func TestSearchCacheInvalidationAndConcurrency(t *testing.T) {
 	now := time.Now()
 	for i := range harness.ListLimit {
 		id := fmt.Sprintf("55555555-0000-0000-0000-%012d", i+1)
-		p := e.Root + "/-p/" + id + ".jsonl"
-		writeLines(t, p, `{"type":"user","message":{"content":"filler"}}`)
-		mt := now.Add(-time.Duration(i+1) * time.Minute)
-		_ = os.Chtimes(p, mt, mt)
+		searchSession(t, e, "01", id, "filler", now.Add(-time.Duration(i+1)*time.Minute))
 	}
 	oldID := "55555555-0000-0000-0001-000000000001"
-	oldPath := e.Root + "/-p/" + oldID + ".jsonl"
-	writeLines(t, oldPath,
-		`{"type":"user","message":{"content":"cached older prompt"}}`,
-		`{"type":"custom-title","customTitle":"First Cached Title"}`,
-	)
 	mt := now.Add(-150 * time.Hour)
-	_ = os.Chtimes(oldPath, mt, mt)
+	searchSession(t, e, "01", oldID, "cached older prompt", mt)
+	_ = codexstore.Rename(codexstore.Dir(e.Home), oldID, "First Cached Title")
 
 	if m, _, err := searchedWithCache(t, e, cache, "first cached"); err != nil || len(m) != 1 {
 		t.Fatalf("initial search: %v %v", m, err)
 	}
 
-	writeLines(t, oldPath,
-		`{"type":"user","message":{"content":"cached older prompt"}}`,
-		`{"type":"custom-title","customTitle":"Second Updated Title"}`,
-	)
-	mt2 := mt.Add(2 * time.Second)
-	_ = os.Chtimes(oldPath, mt2, mt2)
+	_ = codexstore.Rename(codexstore.Dir(e.Home), oldID, "Second Updated Title")
 	if m, _, err := searchedWithCache(t, e, cache, "second updated"); err != nil || len(m) != 1 {
 		t.Fatalf("cache did not invalidate: %v %v", m, err)
 	}
@@ -242,11 +213,15 @@ func TestSearchCacheInvalidationAndConcurrency(t *testing.T) {
 	wg.Wait()
 }
 
-// searchSession 写一份 Claude Code 的会话记录：一句用户的话 text，修改时刻 mt。
-func searchSession(t *testing.T, e *env, dir, id, text string, mt time.Time, extra ...string) string {
+// searchSession 写一份 Codex 会话记录：一句用户的话 text，修改时刻 mt。
+func searchSession(t *testing.T, e *env, day, id, text string, mt time.Time, extra ...string) string {
 	t.Helper()
-	p := e.Root + "/" + dir + "/" + id + ".jsonl"
-	writeLines(t, p, append([]string{fmt.Sprintf(`{"type":"user","message":{"content":%q}}`, text)}, extra...)...)
+	p := filepath.Join(e.Home, ".codex", "sessions", "2026", "12", day, "rollout-2026-12-"+day+"T08-00-00-"+id+".jsonl")
+	ts := mt.UTC().Format(time.RFC3339)
+	lines := append([]string{
+		fmt.Sprintf(`{"timestamp":%q,"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":%q}]}}`, ts, text),
+	}, extra...)
+	writeLines(t, p, lines...)
 	if err := os.Chtimes(p, mt, mt); err != nil {
 		t.Fatal(err)
 	}
@@ -257,13 +232,14 @@ func TestSearchRecentSessionsComeFirst(t *testing.T) {
 	e := testEnv(t)
 	now := time.Now()
 	recentID := "77777777-0000-0000-0000-000000000001"
-	searchSession(t, e, "-p", recentID, "the body says commonword here", now.Add(-time.Minute))
+	searchSession(t, e, "01", recentID, "the body says commonword here", now.Add(-time.Minute))
 	for i := 1; i < harness.ListLimit; i++ {
-		searchSession(t, e, "-p", fmt.Sprintf("77777777-0000-0000-0001-%012d", i), "filler", now.Add(-time.Duration(i+1)*time.Minute))
+		searchSession(t, e, "01", fmt.Sprintf("77777777-0000-0000-0001-%012d", i), "filler", now.Add(-time.Duration(i+1)*time.Minute))
 	}
 	for i := range harness.DefaultSearchLimit + 5 {
-		searchSession(t, e, "-p", fmt.Sprintf("77777777-0000-0000-0002-%012d", i), "old prompt", now.Add(-time.Duration(200+i)*time.Hour),
-			fmt.Sprintf(`{"type":"custom-title","customTitle":"Commonword title %d"}`, i))
+		oldID := fmt.Sprintf("77777777-0000-0000-0002-%012d", i)
+		searchSession(t, e, "01", oldID, "old prompt", now.Add(-time.Duration(200+i)*time.Hour))
+		_ = codexstore.Rename(codexstore.Dir(e.Home), oldID, fmt.Sprintf("Commonword title %d", i))
 	}
 	matches, done, err := searched(t, e, "commonword")
 	if err != nil {
@@ -285,17 +261,17 @@ func TestSearchUsesTheListedSessions(t *testing.T) {
 	e := testEnv(t)
 	now := time.Now()
 	dupID := "88888888-0000-0000-0000-000000000001"
-	searchSession(t, e, "-a", dupID, "dup copy a", now.Add(-time.Minute))
-	searchSession(t, e, "-b", dupID, "dup copy b", now.Add(-2*time.Minute))
+	searchSession(t, e, "02", dupID, "dup copy a", now.Add(-time.Minute))
+	searchSession(t, e, "01", dupID, "dup copy b", now.Add(-2*time.Minute))
 	// 两个副本只占一个位置，补足其余 99 个普通会话。
 	for i := 1; i < harness.ListLimit; i++ {
-		searchSession(t, e, "-p", fmt.Sprintf("88888888-0000-0000-0001-%012d", i), "filler", now.Add(-time.Duration(i+2)*time.Minute))
+		searchSession(t, e, "01", fmt.Sprintf("88888888-0000-0000-0001-%012d", i), "filler", now.Add(-time.Duration(i+2)*time.Minute))
 	}
 	edgeID := "88888888-0000-0000-0002-000000000001"
-	searchSession(t, e, "-p", edgeID, "edgeword in the first prompt", now.Add(-time.Duration(harness.ListLimit+5)*time.Minute))
+	searchSession(t, e, "01", edgeID, "edgeword in the first prompt", now.Add(-time.Duration(harness.ListLimit+5)*time.Minute))
 	pinnedID := "88888888-0000-0000-0003-000000000001"
-	searchSession(t, e, "-p", pinnedID, "pinned first prompt", now.Add(-300*time.Hour),
-		`{"type":"assistant","message":{"content":[{"type":"text","text":"pinnedbodyword deep in the reply"}]}}`)
+	searchSession(t, e, "01", pinnedID, "pinned first prompt", now.Add(-300*time.Hour),
+		`{"timestamp":"2026-11-01T08:00:00Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"pinnedbodyword deep in the reply"}]}}`)
 	if err := sessions.PinSessions(e, []string{pinnedID}, true); err != nil {
 		t.Fatal(err)
 	}
@@ -324,26 +300,11 @@ func TestSearchUsesTheListedSessions(t *testing.T) {
 	}
 }
 
-func TestSearchAppliesRewindCutAndAllowsToolResultInUserText(t *testing.T) {
+func TestSearchAllowsToolResultInUserText(t *testing.T) {
 	e := testEnv(t)
-	rewoundID := "40000000-0000-0000-0000-000000000001"
-	writeLines(t, e.Root+"/-p/"+rewoundID+".jsonl",
-		`{"type":"user","uuid":"u1","message":{"content":"keep this intro"}}`,
-		`{"type":"user","uuid":"u2","message":{"content":"obsolete secretphrase"}}`,
-		`{"type":"assistant","uuid":"a2","message":{"content":[{"type":"text","text":"reply to obsolete secretphrase"}]}}`,
-		`{"type":"last-prompt","explicit":true,"rewound":true,"cutUuid":"u2","leafUuid":"u1"}`,
-		`{"type":"user","uuid":"u3","message":{"content":"fresh replacement"}}`,
-	)
-	if matches, _, err := searched(t, e, "secretphrase"); err != nil || len(matches) != 0 {
-		t.Fatalf("rewound text should not match: err=%v matches=%+v", err, matches)
-	}
-	if matches, _, err := searched(t, e, "replacement"); err != nil || len(matches) != 1 || matches[0]["id"] != rewoundID {
-		t.Fatalf("post-rewind text should match: err=%v matches=%+v", err, matches)
-	}
-
 	userMentionsID := "40000000-0000-0000-0000-000000000002"
-	writeLines(t, e.Root+"/-p/"+userMentionsID+".jsonl",
-		`{"type":"user","uuid":"u1","message":{"content":"please inspect \"tool_result\" parsing for alpha99"}}`,
+	writeLines(t, codexPath(e, userMentionsID),
+		`{"timestamp":"2026-12-01T08:00:00Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"please inspect \"tool_result\" parsing for alpha99"}]}}`,
 	)
 	if matches, _, err := searched(t, e, "alpha99"); err != nil || len(matches) != 1 || matches[0]["id"] != userMentionsID {
 		t.Fatalf("user text mentioning tool_result should match: err=%v matches=%+v", err, matches)

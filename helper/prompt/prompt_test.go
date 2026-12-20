@@ -18,7 +18,7 @@ const bashSuggestions = `[{"type":"addRules","rules":[{"toolName":"Bash","ruleCo
 	{"type":"addDirectories","directories":["/w/proj"],"destination":"session"},{"type":"setMode","mode":"acceptEdits","destination":"session"}]`
 
 const planLine = `{"type":"control_request","request_id":"p","request":{"subtype":"can_use_tool","tool_name":"ExitPlanMode",
-	"input":{"plan":"# 计划","planFilePath":"/h/.claude/plans/x.md"}}}`
+	"input":{"plan":"# 计划","planFilePath":"/h/.zeta/plans/x.md"}}}`
 
 const askLine = `{"type":"control_request","request_id":"q","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[
 	{"question":"用哪个库？","header":"库","multiSelect":false,"options":[{"label":"A","description":"a","preview":"import a"},{"label":"B","description":"b"}]},
@@ -88,7 +88,7 @@ func TestParse(t *testing.T) {
 		{"不是 control_request", `{"type":"assistant","request_id":"m","request":{"subtype":"can_use_tool"}}`, `null`},
 		{"不是 JSON", `{"type":`, `null`},
 		{"计划审批", planLine, `{"kind":"permission","request_id":"p","tool_name":"ExitPlanMode",
-			"input":{"plan":"# 计划","planFilePath":"/h/.claude/plans/x.md"},"is_plan":true,"notice":"计划已提交，等待审批"}`},
+			"input":{"plan":"# 计划","planFilePath":"/h/.zeta/plans/x.md"},"is_plan":true,"notice":"计划已提交，等待审批"}`},
 		{"提问", askLine, `{"kind":"permission","request_id":"q","tool_name":"AskUserQuestion","input":{"questions":` + askQuestions + `},
 			"questions":[
 				{"question":"用哪个库？","header":"库","options":[{"label":"A","description":"a","preview":"import a"},{"label":"B","description":"b"}],"takes_notes":true},
@@ -202,7 +202,7 @@ func TestRespond(t *testing.T) {
 		{"不再问：原样交回 Claude Code 的建议", bashLine, `{"kind":"allow_always"}`,
 			`{"behavior":"allow","updatedInput":{"command":"touch a"},"updatedPermissions":` + bashSuggestions + `,"decisionClassification":"user_permanent"}`, false},
 		{"没有建议时不再问也不带", planLine, `{"kind":"allow_always"}`,
-			`{"behavior":"allow","updatedInput":{"plan":"# 计划","planFilePath":"/h/.claude/plans/x.md"},"decisionClassification":"user_permanent"}`, false},
+			`{"behavior":"allow","updatedInput":{"plan":"# 计划","planFilePath":"/h/.zeta/plans/x.md"},"decisionClassification":"user_permanent"}`, false},
 		{"不写理由：带 interrupt，这一轮停下", bashLine, `{"kind":"deny","feedback":"  "}`,
 			`{"behavior":"deny","message":"User rejected tool use","interrupt":true,"decisionClassification":"user_reject"}`, true},
 		{"不带 feedback 也是停下", bashLine, `{"kind":"deny"}`,
@@ -210,13 +210,13 @@ func TestRespond(t *testing.T) {
 		{"写了理由：TUI 的那句开头加上用户的话，不打断", bashLine, `{"kind":"deny","feedback":" 用 ls "}`,
 			`{"behavior":"deny","message":` + string(marshalString(RejectWithFeedback+"用 ls")) + `,"decisionClassification":"user_reject"}`, false},
 		{"批准计划并设好这个对话的模式", planLine, `{"kind":"approve_plan","mode":"default"}`,
-			`{"behavior":"allow","updatedInput":{"plan":"# 计划","planFilePath":"/h/.claude/plans/x.md"},
+			`{"behavior":"allow","updatedInput":{"plan":"# 计划","planFilePath":"/h/.zeta/plans/x.md"},
 			"updatedPermissions":[{"type":"setMode","mode":"default","destination":"session"}],"decisionClassification":"user_permanent"}`, false},
 		{"批准计划透传 auto 模式", planLine, `{"kind":"approve_plan","mode":"auto"}`,
-			`{"behavior":"allow","updatedInput":{"plan":"# 计划","planFilePath":"/h/.claude/plans/x.md"},
+			`{"behavior":"allow","updatedInput":{"plan":"# 计划","planFilePath":"/h/.zeta/plans/x.md"},
 			"updatedPermissions":[{"type":"setMode","mode":"auto","destination":"session"}],"decisionClassification":"user_permanent"}`, false},
 		{"批准计划透传 bypassPermissions 模式", planLine, `{"kind":"approve_plan","mode":"bypassPermissions"}`,
-			`{"behavior":"allow","updatedInput":{"plan":"# 计划","planFilePath":"/h/.claude/plans/x.md"},
+			`{"behavior":"allow","updatedInput":{"plan":"# 计划","planFilePath":"/h/.zeta/plans/x.md"},
 			"updatedPermissions":[{"type":"setMode","mode":"bypassPermissions","destination":"session"}],"decisionClassification":"user_permanent"}`, false},
 		{"回答带上预览和备注，多选题的备注不交", askLine,
 			`{"kind":"answer","answers":{"用哪个库？":"A","要哪些？":"X, 自己写的"},"notes":{"用哪个库？":" 要新版 ","要哪些？":"多选题的备注不交"}}`,

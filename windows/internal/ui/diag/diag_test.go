@@ -27,11 +27,11 @@ func TestDebugGroups(t *testing.T) {
 		t.Fatalf("旧核心兼容：%#v", gs)
 	}
 
-	// 同时有 agy 和 claude 时按工具顺序（Claude Code 在前，Antigravity 在后）分组，未知工具和无工具名跟在后面
+	// 同时有 agy 和 codex 时按工具顺序（Antigravity 在前，Codex 在后）分组，未知工具和无工具名跟在后面
 	mixed := []coreapi.DiagFile{
 		{Kind: coreapi.DiagFinished, Path: "/tmp/f.log"},
+		{Kind: coreapi.DiagDebug, Harness: "codex", Path: "/tmp/codex.log"},
 		{Kind: coreapi.DiagDebug, Harness: "agy", Path: "/tmp/agy.log"},
-		{Kind: coreapi.DiagDebug, Harness: "claude", Path: "/tmp/claude.log"},
 		{Kind: coreapi.DiagDebug, Harness: "other", Path: "/tmp/other.log"},
 		{Kind: coreapi.DiagDebug, Path: "/tmp/legacy.log"},
 	}
@@ -40,8 +40,8 @@ func TestDebugGroups(t *testing.T) {
 		t.Fatalf("分组数 = %d，要 4：%#v", len(gs), gs)
 	}
 	wantTitles := []string{
-		locales.DiagHarnessDebugGroup("Claude Code"),
 		locales.DiagHarnessDebugGroup("Antigravity"),
+		locales.DiagHarnessDebugGroup("Codex"),
 		locales.DiagHarnessDebugGroup("other"),
 		locales.DiagDebugGroup(),
 	}

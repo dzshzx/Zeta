@@ -4,6 +4,7 @@ package hosttest
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -14,7 +15,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/host"
+	"github.com/dzshzx/Zeta/helper/tests/contract/fakeagy"
 )
 
 var (
@@ -24,6 +27,9 @@ var (
 )
 
 func TestMain(m *testing.M) {
+	if os.Getenv(fakeagy.EnvReexec) == "1" {
+		os.Exit(fakeagy.RunCLI(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+	}
 	code := m.Run()
 	if helperBin != "" {
 		_ = os.RemoveAll(filepath.Dir(helperBin))
@@ -96,39 +102,24 @@ func ensureHelperBin(t testing.TB) string {
 	return helperBin
 }
 
-const fakeCLI = `#!/bin/bash
-SID="${ZETA_TEST_SID:-11111111-1111-1111-1111-111111111111}"
-mkdir -p "$HOME/.claude/sessions"
-printf '{"sessionId":"%s","pid":%s}\n' "$SID" "$$" > "$HOME/.claude/sessions/$$.json"
-trap 'rm -f "$HOME/.claude/sessions/$$.json"' EXIT
-printf '{"type":"system","subtype":"init","session_id":"%s","args":"%s"}\n' "$SID" "$*"
-printf '{"type":"result","session_id":"%s"}\n' "$SID"
-while IFS= read -r line; do
-  case $line in
-    *'"subtype":"end_session"'*)
-      echo "fake cli exit" >&2
-      exit 0
-      ;;
-    *)
-      printf '{"type":"echo","got":%s}\n' "$line"
-      ;;
-  esac
-done
-`
-
 func newTestManager(t *testing.T, home, name string) *host.Manager {
 	t.Helper()
 	bin := ensureHelperBin(t)
+	selfExe, err := os.Executable()
+	if err != nil {
+		t.Fatalf("os.Executable: %v", err)
+	}
 	binDir := filepath.Join(home, "bin")
 	if err := os.MkdirAll(binDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(binDir, "claude"), []byte(fakeCLI), 0o755); err != nil {
+	agyWrapper := fmt.Sprintf("#!/bin/sh\nexec env %s=1 %q \"$@\"\n", fakeagy.EnvReexec, selfExe)
+	if err := os.WriteFile(filepath.Join(binDir, "agy"), []byte(agyWrapper), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", binDir+":"+os.Getenv("PATH"))
 	t.Setenv("ZETA_IDLE_STEP", "1")
-	for _, k := range []string{"ZETA_HOST", "ZETA_HELPER_BIN", "ANTHROPIC_BASE_URL"} {
+	for _, k := range []string{"ZETA_HOST", "ZETA_HELPER_BIN", fakeagy.EnvReexec} {
 		t.Setenv(k, "")
 		_ = os.Unsetenv(k)
 	}
@@ -146,6 +137,17 @@ func newTestManager(t *testing.T, home, name string) *host.Manager {
 	return mgr
 }
 
+func mustEncodeAgyFrame(t *testing.T, body bridgeproto.Body) []byte {
+	t.Helper()
+	b, err := bridgeproto.EncodeFrame(bridgeproto.Header{
+		Harness: bridgeproto.HarnessAgy,
+	}, body)
+	if err != nil {
+		t.Fatalf("EncodeFrame: %v", err)
+	}
+	return b
+}
+
 func nextEvent(t *testing.T, ch <-chan host.Event) host.Event {
 	t.Helper()
 	select {
@@ -160,43 +162,118 @@ func nextEvent(t *testing.T, ch <-chan host.Event) host.Event {
 	}
 }
 
+func waitBusFrame(t *testing.T, ch <-chan host.Event, desc string, pred func(bridgeproto.Frame, bridgeproto.Body) bool) (host.Line, bridgeproto.Frame, bridgeproto.Body) {
+	t.Helper()
+	deadline := time.After(15 * time.Second)
+	for {
+		select {
+		case ev, ok := <-ch:
+			if !ok {
+				t.Fatalf("等待 %s 时事件通道提前关闭", desc)
+			}
+			switch e := ev.(type) {
+			case host.Line:
+				f, body, err := bridgeproto.DecodeLenient(e.Data)
+				if err != nil {
+					t.Fatalf("解码总线帧失败 (%s): %v", string(e.Data), err)
+				}
+				if pred(f, body) {
+					return e, f, body
+				}
+			case host.Exit:
+				t.Fatalf("等待 %s 时收到意外退出: %#v", desc, e)
+			}
+		case <-deadline:
+			t.Fatalf("等待 %s 超时", desc)
+		}
+	}
+}
+
+func waitExitEvent(t *testing.T, ch <-chan host.Event) host.Exit {
+	t.Helper()
+	deadline := time.After(15 * time.Second)
+	for {
+		select {
+		case ev, ok := <-ch:
+			if !ok {
+				t.Fatal("等待 Exit 时事件通道提前关闭")
+			}
+			if ex, ok := ev.(host.Exit); ok {
+				return ex
+			}
+		case <-deadline:
+			t.Fatal("等待 Exit 超时")
+		}
+	}
+}
+
 func TestPackageIsolationAndSharedAttach(t *testing.T) {
 	home := t.TempDir()
 	cwd := t.TempDir()
 	prod := newTestManager(t, home, "zeta")
 	dev := newTestManager(t, home, "zeta-dev")
 
-	l1, err := prod.Start(host.StartOptions{Key: "shared-k", Cwd: cwd, Title: "主会话"})
+	l1, err := prod.Start(host.StartOptions{
+		Key:     "shared-k",
+		Cwd:     cwd,
+		Title:   "主会话",
+		Harness: bridgeproto.HarnessAgy,
+	})
 	if err != nil {
 		t.Fatalf("prod.Start: %v", err)
 	}
-	_ = nextEvent(t, l1.Events())
-	_ = nextEvent(t, l1.Events())
-	_ = nextEvent(t, l1.Events())
+	if _, ok := nextEvent(t, l1.Events()).(host.Attached); !ok {
+		t.Fatal("l1 首事件应为 Attached")
+	}
+
+	if err := l1.Send(mustEncodeAgyFrame(t, bridgeproto.ControlRequestBody{
+		RequestID: "init-shared",
+		Action:    bridgeproto.ControlInitialize,
+	})); err != nil {
+		t.Fatalf("Send init: %v", err)
+	}
+	initLine, _, initBody := waitBusFrame(t, l1.Events(), "initialize response", func(_ bridgeproto.Frame, b bridgeproto.Body) bool {
+		resp, ok := b.(bridgeproto.ControlResponseBody)
+		return ok && resp.RequestID == "init-shared"
+	})
+	if resp := initBody.(bridgeproto.ControlResponseBody); !resp.OK {
+		t.Fatalf("initialize 失败: %+v", resp)
+	}
 
 	if got := dev.List(); len(got) != 0 {
 		t.Fatalf("zeta-dev 不应看到 zeta 的进程: %+v", got)
 	}
 
-	l2, err := prod.Attach("shared-k", 3)
+	l2, err := prod.Attach("shared-k", initLine.N+1)
 	if err != nil {
 		t.Fatalf("prod.Attach: %v", err)
 	}
-	_ = nextEvent(t, l2.Events())
+	if _, ok := nextEvent(t, l2.Events()).(host.Attached); !ok {
+		t.Fatal("l2 首事件应为 Attached")
+	}
 
-	l1.Send([]byte(`{"msg":"hi"}`))
-	ev1, _ := nextEvent(t, l1.Events()).(host.Line)
-	ev2, _ := nextEvent(t, l2.Events()).(host.Line)
-	if !strings.Contains(string(ev1.Data), `"hi"`) || !strings.Contains(string(ev2.Data), `"hi"`) {
-		t.Fatalf("共享附着未收到相同消息: ev1=%s ev2=%s", ev1.Data, ev2.Data)
+	if err := l1.Send(mustEncodeAgyFrame(t, bridgeproto.UserPromptBody{
+		CommandUUID: "u-shared-1",
+		Blocks:      []bridgeproto.ContentBlock{{Type: "text", Text: "hi"}},
+	})); err != nil {
+		t.Fatalf("Send prompt: %v", err)
+	}
+	isTurnResult := func(_ bridgeproto.Frame, b bridgeproto.Body) bool {
+		_, ok := b.(bridgeproto.TurnResultBody)
+		return ok
+	}
+	ev1, _, _ := waitBusFrame(t, l1.Events(), "l1 turn_result", isTurnResult)
+	ev2, _, _ := waitBusFrame(t, l2.Events(), "l2 turn_result", isTurnResult)
+	if ev1.N != ev2.N || string(ev1.Data) != string(ev2.Data) {
+		t.Fatalf("共享附着未收到相同帧: ev1=(#%d %s) ev2=(#%d %s)", ev1.N, ev1.Data, ev2.N, ev2.Data)
 	}
 
 	l1.Leave()
 	if err := prod.Stop("shared-k", true); err != nil {
 		t.Fatalf("prod.Stop: %v", err)
 	}
-	ex, ok := nextEvent(t, l2.Events()).(host.Exit)
-	if !ok || ex.Code != 0 {
+	ex := waitExitEvent(t, l2.Events())
+	if ex.Code != 0 {
 		t.Fatalf("意外的退出事件: %#v", ex)
 	}
 }
@@ -204,23 +281,59 @@ func TestPackageIsolationAndSharedAttach(t *testing.T) {
 func TestSessionStartReleasesHostedProcess(t *testing.T) {
 	home := t.TempDir()
 	cwd := t.TempDir()
-	sid := "22222222-2222-2222-2222-222222222222"
 	mgr := newTestManager(t, home, "zeta")
 
 	l, err := mgr.Start(host.StartOptions{
-		Key: "rel-k",
-		Cwd: cwd,
-		Env: map[string]string{"ZETA_TEST_SID": sid},
+		Key:     "rel-k",
+		Cwd:     cwd,
+		Harness: bridgeproto.HarnessAgy,
 	})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	_ = nextEvent(t, l.Events())
-	_ = nextEvent(t, l.Events())
-	_ = nextEvent(t, l.Events())
+	if _, ok := nextEvent(t, l.Events()).(host.Attached); !ok {
+		t.Fatal("首事件应为 Attached")
+	}
+	if err := l.Send(mustEncodeAgyFrame(t, bridgeproto.ControlRequestBody{
+		RequestID: "init-rel",
+		Action:    bridgeproto.ControlInitialize,
+	})); err != nil {
+		t.Fatalf("Send init: %v", err)
+	}
+	_, initFrame, initBody := waitBusFrame(t, l.Events(), "initialize response", func(_ bridgeproto.Frame, b bridgeproto.Body) bool {
+		resp, ok := b.(bridgeproto.ControlResponseBody)
+		return ok && resp.RequestID == "init-rel"
+	})
+	resp := initBody.(bridgeproto.ControlResponseBody)
+	if !resp.OK {
+		t.Fatalf("initialize 失败: %+v", resp)
+	}
+	var initRes bridgeproto.InitializeResult
+	if err := bridgeproto.DecodeControlResult(resp, &initRes); err != nil {
+		t.Fatalf("DecodeControlResult: %v", err)
+	}
+	sid := initRes.SessionID
+	if sid == "" {
+		sid = initFrame.SessionID
+	}
+	if sid == "" {
+		t.Fatalf("未拿到 session_id: initRes=%+v frame=%+v", initRes, initFrame)
+	}
 
-	// 模拟终端 claude --resume 触发 SessionStart hook
-	hookInput, _ := json.Marshal(map[string]string{"session_id": sid, "source": "resume"})
+	// 完成一轮对话确保托管进程已处于空闲态且 meta.json 写入会话号。
+	if err := l.Send(mustEncodeAgyFrame(t, bridgeproto.UserPromptBody{
+		CommandUUID: "u-rel-1",
+		Blocks:      []bridgeproto.ContentBlock{{Type: "text", Text: "hello"}},
+	})); err != nil {
+		t.Fatalf("Send prompt: %v", err)
+	}
+	waitBusFrame(t, l.Events(), "turn_result", func(_ bridgeproto.Frame, b bridgeproto.Body) bool {
+		_, ok := b.(bridgeproto.TurnResultBody)
+		return ok
+	})
+
+	// 模拟终端 agy --conversation 触发 SessionStart hook
+	hookInput, _ := json.Marshal(map[string]string{"conversationId": sid, "source": "resume"})
 	cmd := exec.Command(mgr.HelperBin, "session-start")
 	cmd.Env = append(os.Environ(), "HOME="+home, "ZETA_NAME=zeta")
 	cmd.Stdin = bytes.NewReader(hookInput)
@@ -228,49 +341,61 @@ func TestSessionStartReleasesHostedProcess(t *testing.T) {
 		t.Fatalf("session-start 失败: %v\n%s", err, out)
 	}
 
-	ex, ok := nextEvent(t, l.Events()).(host.Exit)
-	if !ok || ex.Reason != host.ReasonReleased {
+	ex := waitExitEvent(t, l.Events())
+	if ex.Reason != host.ReasonReleased {
 		t.Fatalf("应收到 ReasonReleased，实际: %#v", ex)
 	}
 }
 
-func TestDevFakeClaudeAndHaikuDefaultModel(t *testing.T) {
+func TestExplicitHarnessRequiredAndDevFakeAgy(t *testing.T) {
 	home := t.TempDir()
 	cwd := t.TempDir()
 	dev := newTestManager(t, home, "zeta-dev")
 
-	l1, err := dev.Start(host.StartOptions{Key: "haiku-k", Cwd: cwd, Args: []string{"-p"}})
-	if err != nil {
-		t.Fatalf("Start haiku: %v", err)
+	// 缺失或非法 harness 必须 fail-closed 拒绝启动。
+	if _, err := dev.Start(host.StartOptions{Key: "no-harness", Cwd: cwd}); !errors.Is(err, bridgeproto.ErrMissingHarness) {
+		t.Fatalf("缺失 harness 应报 ErrMissingHarness，实际: %v", err)
 	}
-	_ = nextEvent(t, l1.Events())
-	initLine, _ := nextEvent(t, l1.Events()).(host.Line)
-	if !strings.Contains(string(initLine.Data), "--model claude-haiku-5-5") {
-		t.Fatalf("zeta-dev 未补默认 Haiku 模型: %s", initLine.Data)
+	if _, err := dev.Start(host.StartOptions{Key: "bad-harness", Cwd: cwd, Harness: "claude"}); !errors.Is(err, bridgeproto.ErrInvalidHarness) {
+		t.Fatalf("非法 harness=claude 应报 ErrInvalidHarness，实际: %v", err)
 	}
-	l1.Leave()
-	_ = dev.Stop("haiku-k", true)
 
-	fakeDir := filepath.Join(home, ".config", "zeta-dev", "fake-claude")
-	if err := os.MkdirAll(fakeDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(fakeDir, "scenario.jsonl"), []byte("{}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	fakeScript := "#!/bin/bash\necho '{\"type\":\"fake_ok\"}'\nwhile IFS= read -r line; do case $line in *end_session*) exit 0 ;; esac; done\n"
-	if err := os.WriteFile(filepath.Join(fakeDir, "fake-claude.sh"), []byte(fakeScript), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	l2, err := dev.Start(host.StartOptions{Key: "fake-k", Cwd: cwd})
+	// zeta-dev 显式指定 agy 时经 fakeagy 正常初始化并优雅退出。
+	l, err := dev.Start(host.StartOptions{
+		Key:     "dev-agy-k",
+		Cwd:     cwd,
+		Harness: bridgeproto.HarnessAgy,
+	})
 	if err != nil {
-		t.Fatalf("Start fake: %v", err)
+		t.Fatalf("Start dev agy: %v", err)
 	}
-	_ = nextEvent(t, l2.Events())
-	fakeLine, _ := nextEvent(t, l2.Events()).(host.Line)
-	if !strings.Contains(string(fakeLine.Data), `"fake_ok"`) {
-		t.Fatalf("未切到 fake-claude.sh: %s", fakeLine.Data)
+	att, ok := nextEvent(t, l.Events()).(host.Attached)
+	if !ok || att.BusProtocol != bridgeproto.ProtocolVersion {
+		t.Fatalf("Attached 异常: %#v", att)
 	}
-	_ = dev.Stop("fake-k", true)
-	_ = nextEvent(t, l2.Events())
+	if err := l.Send(mustEncodeAgyFrame(t, bridgeproto.ControlRequestBody{
+		RequestID: "init-dev",
+		Action:    bridgeproto.ControlInitialize,
+	})); err != nil {
+		t.Fatalf("Send init: %v", err)
+	}
+	_, _, body := waitBusFrame(t, l.Events(), "initialize response", func(_ bridgeproto.Frame, b bridgeproto.Body) bool {
+		resp, ok := b.(bridgeproto.ControlResponseBody)
+		return ok && resp.RequestID == "init-dev"
+	})
+	resp := body.(bridgeproto.ControlResponseBody)
+	if !resp.OK {
+		t.Fatalf("initialize 失败: %+v", resp)
+	}
+	var initRes bridgeproto.InitializeResult
+	if err := bridgeproto.DecodeControlResult(resp, &initRes); err != nil || initRes.SessionID == "" {
+		t.Fatalf("InitializeResult 异常: %+v err=%v", initRes, err)
+	}
+	if err := dev.Stop("dev-agy-k", true); err != nil {
+		t.Fatalf("dev.Stop: %v", err)
+	}
+	ex := waitExitEvent(t, l.Events())
+	if ex.Code != 0 {
+		t.Fatalf("意外的退出事件: %#v", ex)
+	}
 }

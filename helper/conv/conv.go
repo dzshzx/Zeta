@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -61,9 +62,6 @@ type Conversation struct {
 	file    string
 
 	r              *transcript.Reducer
-	mcpPoll        diskPoller
-	mcpRetries     int
-	mcpReadAgain   bool
 	answerImages   map[*transcript.Item]answerImageStamp
 	convLinks      map[*transcript.Item]convLinkStamp
 	epochGen       uint64
@@ -89,7 +87,6 @@ type Conversation struct {
 	earlierAnchor          string // 已载入那段之前的一行（uuid），要更早一页时交回去
 	earlierFile            string // 还没载入的那段在哪份会话记录里（分支是原会话的）
 	earlierLoading         bool
-	deferredEarlier        func()             // 剪的期间读出来的更早一页，剪完再接上
 	todoSeed               []*transcript.Step // 没载入的更早历史里的清单工具调用（读历史时给的 todo_seed）还原成的工具步骤，任务清单先套用它们
 	livePlan               livePlanState      // 仅存于内存的实时计划（如 Antigravity 不落盘 ACP plan 通知），有效时优先喂给 conv.state.todos
 	swarm                  swarmObserver
@@ -114,17 +111,15 @@ type Conversation struct {
 	delegatedTurnGen       int
 	delegatedProfile       *delegatedLaunchProfile
 	delegatedDenial        delegatedDenialState
-	delegatedMainReplyID   string                    // 主会话最近一条非子代理 assistant/stream 消息 ID（供委派拒绝推进比对，避免被子代理污染）
-	delegatedLastErr       string                    // 本轮最近一次真实终态/上游 API 错误原文（与渲染层通知解耦）
-	delegatedWaitingDrain  bool                      // 委派子会话主轮已完成但仍在等待嵌套后台子代理排水
-	exitingProcess         bool                      // closeProcess/onExit/handedAway 清理期间避免 turnFinished(interrupted) 与 DelegatedExited 竞态
-	closing                bool                      // sweep 判定 releasable 为真后置位，阻止回收空窗期内被复接拉起新进程
-	leaseCount             int                       // 核心租约计数：>0 时不被 sweep 闲置回收
-	claudeHeldPeers        map[string]claudeHeldPeer // Claude 原生 peer_message_hold 待决项（键为 requestID）
+	delegatedMainReplyID   string // 主会话最近一条非子代理 assistant/stream 消息 ID（供委派拒绝推进比对，避免被子代理污染）
+	delegatedLastErr       string // 本轮最近一次真实终态/上游 API 错误原文（与渲染层通知解耦）
+	delegatedWaitingDrain  bool   // 委派子会话主轮已完成但仍在等待嵌套后台子代理排水
+	exitingProcess         bool   // closeProcess/onExit/handedAway 清理期间避免 turnFinished(interrupted) 与 DelegatedExited 竞态
+	closing                bool   // sweep 判定 releasable 为真后置位，阻止回收空窗期内被复接拉起新进程
+	leaseCount             int    // 核心租约计数：>0 时不被 sweep 闲置回收
 	coreHeldPeers          map[string]*coreHeldPeer
 	allowPeerAlways        bool
-	peerHopCount           int // 无人工介入时的连续自动跨对话触发跳数，用于防止互发死循环
-	seenLivePeers          map[string]bool
+	peerHopCount           int             // 无人工介入时的连续自动跨对话触发跳数，用于防止互发死循环
 	inFlightPeers          map[string]bool // drainQueuedPeers 异步等 InputAck 期间在途的 (session\x00msgID) 集合，防重入双发
 	launchHint             string
 	liveOutputReducer      *transcript.Reducer
@@ -132,27 +127,26 @@ type Conversation struct {
 	liveOutputRev          map[*transcript.Item]int
 	liveOutputBg           map[string]bool
 
-	model                  *string // 这个对话指定的模型；nil 是不指定
-	reportedModel          string  // Claude Code 报的、实际在用的模型
-	switchedInTerminal     string
-	effort                 string // 这个对话显式覆盖的思考强度；空串为跟随默认
-	effortTouched          bool   // 历史加载完成前用户已调整思考强度，阻止延迟返回的历史记录回填旧的 applied_effort
-	ultracode              ultracode
-	speed                  speed
-	fastModeState          string
-	fastModeDisabledReason string
-	agent                  string
-	extraDirs              []string
-	sandbox                bool
-	modes                  modes
-	configPermissions      map[string]string
-	allow                  allowAll
-	rawCommands            json.RawMessage
-	commands               json.RawMessage
-	models                 json.RawMessage
-	usage                  *usage.Tracker
-	tasks                  *tasks.Board
-	backgroundTasks        int
+	model              *string // 这个对话指定的模型；nil 是不指定
+	reportedModel      string  // Claude Code 报的、实际在用的模型
+	switchedInTerminal string
+	effort             string // 这个对话显式覆盖的思考强度；空串为跟随默认
+	effortTouched      bool   // 历史加载完成前用户已调整思考强度，阻止延迟返回的历史记录回填旧的 applied_effort
+	speed              speed
+	configOptions      []bridgeproto.ConfigOption // ACP 动态下发的会话配置项（能力 1）
+	lastStopReason     string                     // 本轮或上一轮的原生 stop_reason（能力 2）
+	agent              string
+	extraDirs          []string
+	sandbox            bool
+	modes              modes
+	configPermissions  map[string]string
+	allow              allowAll
+	rawCommands        json.RawMessage
+	commands           json.RawMessage
+	models             json.RawMessage
+	usage              *usage.Tracker
+	tasks              *tasks.Board
+	backgroundTasks    int
 
 	proc      *process
 	lastReply string // 最近一条回复的消息 id，手机工具据此换控件编号
@@ -168,7 +162,6 @@ type Conversation struct {
 
 	forkSource string
 	fork       *forkState
-	rewind     *pendingRewind // 在等 Claude Code 剪会话或还原代码；这期间不收新消息，见 rewind.go
 
 	options map[int]Options
 	starter int
@@ -179,7 +172,6 @@ type Conversation struct {
 		key        string
 		userMode   string
 		userEffort string
-		ultracode  bool
 		allowAll   bool
 		device     Device
 		valid      bool
@@ -232,7 +224,6 @@ type Spec struct {
 	Harness                string
 	Blocked                bool                    // 打开时会话正被 Zeta 之外的进程占着：输入栏先锁着，等 conv.handoff 或那边自己退出
 	Occupant               *sessionproto.Occupancy // Blocked 时已经查到的那边的样子
-	Ultracode              bool                    // 打开时会话的进程还在跑、开着 Ultracode（这边还没接上它，发消息时才接）
 	attach                 *Hosted                 // 接回的托管进程（Manager.Adopt）
 	delegatedTaskID        string                  // Adopt 复接委派子会话时在首帧重放前就绪，确保 Pending 审批同步到父会话
 	delegatedParentSession string
@@ -250,7 +241,10 @@ type Spec struct {
 
 // New 建一个对话并开始它的 goroutine；有会话记录时先在后台载入历史。
 func New(id string, spec Spec, deps Deps, send Send) *Conversation {
-	harness := sessionproto.NormalizeHarness(spec.Harness)
+	harness, err := sessionproto.ParseHarness(spec.Harness)
+	if err != nil {
+		harness = sessionproto.DefaultNewHarness()
+	}
 	stateRefs := spec.stateRefs
 	if stateRefs == nil {
 		stateRefs = newStateRefCache()
@@ -276,7 +270,6 @@ func New(id string, spec Spec, deps Deps, send Send) *Conversation {
 		stateRefs:              stateRefs, isFenceStale: spec.isFenceStale,
 	}
 	c.usage = c.newUsageTracker()
-	c.ultracode.on = spec.Ultracode
 	c.initObservers()
 	c.modes.claudeDefault = c.defaultModeFunc()
 	c.modes.normalize = func(mode string) string { return c.def().NormalizeMode(mode) }
@@ -300,7 +293,7 @@ func New(id string, spec Spec, deps Deps, send Send) *Conversation {
 	}
 	go c.loop()
 	if spec.File != "" {
-		go c.loadHistory(spec.File, spec.Title == "" || c.def().Caps().AutoTitleReeval)
+		go c.loadHistory(spec.File, spec.Title == "")
 	}
 	return c
 }
@@ -446,7 +439,6 @@ func (c *Conversation) loop() {
 				c.awayFlushTimer.Stop()
 				c.awayFlushTimer = nil
 			}
-			c.mcpPoll.stopPoll()
 			c.swarm.stopPoll()
 			c.agentTree.stopPoll()
 			c.subagents.stopTimers()
@@ -931,7 +923,12 @@ func (c *Conversation) tool() *Harness {
 	return &Harness{}
 }
 
-func (c *Conversation) def() harnessdef.Harness { return harnessdef.For(c.harness) }
+func (c *Conversation) def() harnessdef.Harness {
+	if h, err := harnessdef.Lookup(c.harness); err == nil {
+		return h
+	}
+	return harnessdef.DefaultNew()
+}
 
 func (c *Conversation) newUsageTracker() *usage.Tracker {
 	t := usage.New()

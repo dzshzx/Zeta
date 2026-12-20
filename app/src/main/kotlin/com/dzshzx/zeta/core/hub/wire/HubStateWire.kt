@@ -54,7 +54,6 @@ internal data class DeviceWire(
     val key: String = "",
     @SerialName("default_harness") val defaultHarness: String = "",
     @SerialName("auto_title") val autoTitle: Boolean = true,
-    @SerialName("auto_compact_percent") val autoCompactPercent: Int = 0,
     @SerialName("idle_minutes") val idleMinutes: Int = 10,
     @SerialName("settings_ready") val settingsReady: Boolean = false,
     val unavailable: String = "",

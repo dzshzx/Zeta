@@ -193,8 +193,8 @@ var chatKeys = []struct {
 }{
 	{"Alt+L", locales.ShortcutFocusComposer},
 	{"Ctrl+U", locales.ComposerPickFiles},
-	{"Alt+M", locales.ClaudecfgAgentModel},
-	{"Ctrl+Shift+M", locales.ClaudecfgAgentEffort},
+	{"Alt+M", locales.HarnesscfgAgentModel},
+	{"Ctrl+Shift+M", locales.HarnesscfgAgentEffort},
 	{"Ctrl+Shift+C", locales.ShortcutCopyCwd},
 	{"Ctrl+Alt+L", locales.SessionCopyLink},
 	{"Ctrl+Shift+;", locales.ChatCopyLastCode},

@@ -58,7 +58,7 @@ func TestAgyQuestionElicitationRoundTrip(t *testing.T) {
 		t.Fatalf("单/多选解析错误：q0=%v q1=%v", p.Questions[0].MultiSelect, p.Questions[1].MultiSelect)
 	}
 
-	resp, err := p.Respond(prompt.Reply{
+	resp, err := p.RespondBus(prompt.Reply{
 		Kind: prompt.ReplyAnswer,
 		Answers: map[string]string{
 			"探测路径收口边界？":  "(Recommended) 下沉共享握手原语：保留独立返回结构",
@@ -68,8 +68,7 @@ func TestAgyQuestionElicitationRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	respBytes, _ := json.Marshal(resp)
-	b.handlePromptResponse(p.RequestID, respBytes)
+	b.handlePermissionResponse(resp)
 
 	replies := decodeLines(t, &acpOut)
 	if len(replies) != 1 {
@@ -109,15 +108,14 @@ func TestAgyQuestionElicitationOtherAndDecline(t *testing.T) {
 	}`
 	b.onElicitationRequest(json.RawMessage("32"), json.RawMessage(raw))
 	p := prompt.Parse(b.prompts.Snapshot()[0])
-	resp, err := p.Respond(prompt.Reply{
+	resp, err := p.RespondBus(prompt.Reply{
 		Kind:    prompt.ReplyAnswer,
 		Answers: map[string]string{"怎么处理？": "我选自定义方案 C"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	respBytes, _ := json.Marshal(resp)
-	b.handlePromptResponse(p.RequestID, respBytes)
+	b.handlePermissionResponse(resp)
 
 	replies := decodeLines(t, &acpOut)
 	content := replies[0]["result"].(map[string]any)["content"].(map[string]any)

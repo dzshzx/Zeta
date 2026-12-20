@@ -1,7 +1,6 @@
 package chatpage
 
 import (
-	"encoding/json"
 	"slices"
 	"testing"
 	"time"
@@ -13,7 +12,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
-	"github.com/dzshzx/Zeta/windows/internal/ui/claudecfg"
+	"github.com/dzshzx/Zeta/windows/internal/ui/harnesscfg"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/hubfix"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
@@ -40,7 +39,7 @@ func TestComposerUsesRelayModelIDs(t *testing.T) {
 func TestComposerModelMenuSplitsOlder(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
-	// 空白对话停留到模型目录重读后，启动 Claude Code 仍能收下它报来的清单。
+	// 空白对话停留到模型目录重读后，启动进程仍能收下它报来的清单。
 	f.app.now = func() time.Time { return now.Add(hub.ModelsTTL) }
 	f.push(`"process":true,"models":` + uitest.ReportedModels)
 	if calls := f.sent("config.models.read"); len(calls) != 1 {
@@ -163,12 +162,13 @@ func TestComposerModelMenuDisabledWhileSwitchingAccount(t *testing.T) {
 	f.id = f.withHosts(t, "box")[0].ID
 	f.tt.Frame()
 
+	f.answers["config.models.read"] = `{"relay":"","model":"","models":[{"id":"gemini-4-neon","displayName":"Gemini 4 Neon"},{"id":"gemini-helium","displayName":"Gemini Helium"}]}`
 	f.newChat(t)
 	if btn := f.control(t, "模型"); btn.Disabled {
 		t.Fatalf("切换账号前模型按钮应可点：%+v", btn)
 	}
 	deferPost = true
-	f.hub.Remote(f.id).AccountsFor("").Switch(coreapi.Account{Name: "other"})
+	f.hub.Remote(f.id).AccountsFor(sessionproto.HarnessAgy).Switch(coreapi.Account{Name: "other"})
 	tester.Refresh(f.tt)
 	if btn := f.control(t, "模型"); !btn.Disabled {
 		t.Fatalf("切换账号中模型按钮应禁用：%+v", btn)
@@ -192,25 +192,18 @@ func TestComposerModelMenuDisabledWhileSwitchingAccount(t *testing.T) {
 		t.Fatalf("切换账号完成后模型按钮应恢复可点：%+v", btn)
 	}
 	f.click(t, "模型")
-	f.see(t, "Opus", "Sonnet")
+	f.see(t, "Neon", "Helium")
 }
 
 // Antigravity ≥2 个 Orchestrator 预设收进 Orchestrator 子菜单，选中后按钮与用量弹框都写完整名、子菜单旁写短名。
 func TestComposerAgyOrchestratorSubmenu(t *testing.T) {
 	f := newChatFixture(t)
+	f.answers["config.models.read"] = `{"relay":"","model":"","models":[` +
+		`{"id":"gemini-helium","displayName":"Gemini Helium"},` +
+		`{"id":"gemini-pro-orchestrator-neon","displayName":"Orchestrator (Neon)"},` +
+		`{"id":"gemini-pro-orchestrator","displayName":"Orchestrator (Carbon)"}` +
+		`]}`
 	f.newChat(t)
-	f.link().OnCall(func(c hubtest.Call) (json.RawMessage, error) {
-		if c.Method == "config.models.read" && c.Str("harness") == "agy" {
-			return json.RawMessage(`{"relay":"","model":"","models":[` +
-				`{"id":"gemini-helium","displayName":"Gemini Helium"},` +
-				`{"id":"gemini-pro-orchestrator-neon","displayName":"Orchestrator (Neon)"},` +
-				`{"id":"gemini-pro-orchestrator","displayName":"Orchestrator (Carbon)"}` +
-				`]}`), nil
-		}
-		return json.RawMessage(`{}`), nil
-	})
-	f.click(t, "命令行工具：Claude Code")
-	f.clickMenuItem(t, "Antigravity")
 	f.push(`"harness":"agy"`)
 	f.click(t, "模型")
 	f.see(t, "Orchestrator", "Helium")
@@ -249,7 +242,7 @@ func TestSetDefaultModelInvalidatesModelMenuCache(t *testing.T) {
 	f.newChat(t)
 	f.see(t, "Relay A")
 
-	f.hub.SetDefaultModel(f.id, sessionproto.HarnessClaude, f.hub.Remote(f.id), "relay-b")
+	f.hub.SetDefaultModel(f.id, sessionproto.HarnessAgy, f.hub.Remote(f.id), "relay-b")
 	tester.Refresh(f.tt)
 	f.see(t, "Relay B")
 }
@@ -272,17 +265,10 @@ func TestComposerEffortGaugeScalingAndOutOfRangeChosen(t *testing.T) {
 	}
 
 	f := newChatFixture(t)
+	f.answers["config.models.read"] = `{"relay":"","model":"","models":[` +
+		`{"id":"claude-opus-5-5","displayName":"Claude Opus 5.5","supportsEffort":true,"supportedEffortLevels":["low","medium","high"]}` +
+		`]}`
 	f.newChat(t)
-	f.link().OnCall(func(c hubtest.Call) (json.RawMessage, error) {
-		if c.Method == "config.models.read" && c.Str("harness") == "agy" {
-			return json.RawMessage(`{"relay":"","model":"","models":[` +
-				`{"id":"claude-opus-5-5","displayName":"Claude Opus 5.5","supportsEffort":true,"supportedEffortLevels":["low","medium","high"]}` +
-				`]}`), nil
-		}
-		return json.RawMessage(`{}`), nil
-	})
-	f.click(t, "命令行工具：Claude Code")
-	f.clickMenuItem(t, "Antigravity")
 	f.push(`"harness":"agy","process":true,"reported_model":"claude-opus-5-5-high","effort":"high"`)
 
 	spec := chat.BuildEffortSpec(f.app.pane.state, "", "", f.hub.ModelLists(f.id, sessionproto.HarnessAgy, f.app.pane.state.Models)...)
@@ -295,68 +281,7 @@ func TestComposerEffortGaugeScalingAndOutOfRangeChosen(t *testing.T) {
 
 	f.push(`"effort":"max"`)
 	f.click(t, "思考强度：高")
-	f.notSee(t, claudecfg.EffortLabel("max"))
-}
-
-// Claude Code 对话的思考强度菜单：核心报了能用才在分隔线下多一项 Ultracode；读屏看到的是勾选框项（开着时勾着），档位那组照旧只有一个勾；
-// 点它只发 conv.ultracode；开着时按钮名字补一句。这个进程用不了时没有这一项。
-func TestComposerUltracodeToggle(t *testing.T) {
-	f := newChatFixture(t)
-	f.newChat(t)
-	f.replay("turn")
-	ultracodeItems := func() []ui.AccessInfo {
-		return slices.DeleteFunc(f.itemsByRole(ui.RoleMenuItemCheckBox), func(a ui.AccessInfo) bool { return a.Name != "Ultracode" })
-	}
-
-	f.push(`"ultracode":null`)
-	f.click(t, "思考强度：中")
-	if got := ultracodeItems(); len(got) != 0 {
-		t.Fatalf("没报 ultracode 时不该有开关：%+v", got)
-	}
-	f.click(t, "中")
-	f.link().Took()
-
-	f.push(`"ultracode":{"on":false,"available":true}`)
-	f.click(t, "思考强度：中")
-	if got := ultracodeItems(); len(got) != 1 || got[0].Checked {
-		t.Fatalf("关着时：%+v", got)
-	}
-	f.click(t, "Ultracode")
-	if got := f.sent("conv.ultracode"); !slices.Equal(got, []string{`{"conv":"w1","on":true}`}) {
-		t.Fatalf("打开：%v", got)
-	}
-
-	f.push(`"ultracode":{"on":true,"available":true}`)
-	label := locales.ComposerEffortUltracode("思考强度：中")
-	f.see(t, label)
-	f.click(t, label)
-	if got := ultracodeItems(); len(got) != 1 || !got[0].Checked {
-		t.Fatalf("开着时：%+v", got)
-	}
-	if n := len(slices.DeleteFunc(f.itemsByRole(ui.RoleMenuItemRadio), func(a ui.AccessInfo) bool { return !a.Checked })); n != 1 {
-		t.Fatalf("档位那组应只有一个勾：%d", n)
-	}
-	f.click(t, "Ultracode")
-	if got := f.sent("conv.ultracode"); !slices.Equal(got, []string{`{"conv":"w1","on":false}`}) {
-		t.Fatalf("关掉：%v", got)
-	}
-
-	f.push(`"ultracode":{"on":false,"available":false}`)
-	f.click(t, "思考强度：中")
-	if got := ultracodeItems(); len(got) != 0 {
-		t.Fatalf("用不了时不该有开关：%+v", got)
-	}
-	f.click(t, "中")
-	f.link().Took()
-
-	f.push(`"ultracode":{"on":false,"available":true},"reported_model":"plain","models":[{"value":"plain","displayName":"Plain","resolvedModel":"plain","supportsEffort":false}]`)
-	f.click(t, "思考强度")
-	if got := ultracodeItems(); len(got) != 1 {
-		t.Fatalf("模型不支持思考强度时应仍有 Ultracode 开关：%+v", got)
-	}
-	if radios := f.itemsByRole(ui.RoleMenuItemRadio); len(radios) != 0 {
-		t.Fatalf("模型不支持思考强度时不该列档位：%+v", radios)
-	}
+	f.notSee(t, harnesscfg.EffortLabel("max"))
 }
 
 // Codex 对话的思考强度菜单另有一组速度档：列当前模型能用的，勾在生效的那一档；点了发 conv.speed；比标准快时按钮名字补一句。
@@ -369,7 +294,7 @@ func TestComposerSpeedChoices(t *testing.T) {
 		return `"reported_model":"gpt-6.2-sol","models":[{"value":"gpt-6.2-sol","displayName":"GPT-6.2 Sol","resolvedModel":"gpt-6.2-sol",` +
 			`"supportsEffort":true,"supportedEffortLevels":["low","medium","high"],"speedTiers":` + tiers + `}]`
 	}
-	f.push(`"harness":"codex","ultracode":null,"speed":"default",` + model(`["priority","ultrafast"]`))
+	f.push(`"harness":"codex","speed":"default",` + model(`["priority","ultrafast"]`))
 	const label = "思考强度：中"
 	checked := func() []string {
 		var names []string
@@ -418,7 +343,7 @@ func TestComposerCodexModesAndSpeed(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
 	f.replay("turn")
-	f.push(`"harness":"codex","ultracode":null,"reported_model":"astra","models":[{"value":"astra","supportedEffortLevels":["low","high","ultra","persistent"],"speedTiers":["priority"]}],"effort":"ultra","speed":"priority"`)
+	f.push(`"harness":"codex","reported_model":"astra","models":[{"value":"astra","supportedEffortLevels":["low","high","ultra","persistent"],"speedTiers":["priority"]}],"effort":"ultra","speed":"priority"`)
 	f.click(t, locales.ComposerEffortSpeed(locales.ComposerEffortChosen("Ultra"), "Fast"))
 	var checked []string
 	for _, row := range f.itemsByRole(ui.RoleMenuItemRadio) {

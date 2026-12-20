@@ -2,10 +2,11 @@ package conv
 
 import (
 	"encoding/json"
-	"fmt"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 )
 
 func TestCommandsChangedEvent(t *testing.T) {
@@ -15,16 +16,20 @@ func TestCommandsChangedEvent(t *testing.T) {
 	c, l := h.conv(1, "a"), h.link(0)
 	h.feed(c, l, initLine("s1"))
 
-	h.feed(c, l, `{"type":"system","subtype":"commands_changed","commands":[{"name":"review","description":"代码审查"}]}`)
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.CommandsUpdatedBody{
+		Commands: []bridgeproto.SlashCommand{{Name: "review", Description: "代码审查"}},
+	}))
 	cmds, _ := h.state(1, "commands").([]any)
 	if len(cmds) != 1 || cmds[0].(map[string]any)["name"] != "review" {
-		t.Fatalf("commands_changed 未刷新命令列表：%v", cmds)
+		t.Fatalf("commands_updated 未刷新命令列表：%v", cmds)
 	}
 
-	h.feed(c, l, `{"type":"system","subtype":"commands_updated","commands":[{"name":"plan","description":"规划"}]}`)
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.CommandsUpdatedBody{
+		Commands: []bridgeproto.SlashCommand{{Name: "plan", Description: "规划"}},
+	}))
 	cmds, _ = h.state(1, "commands").([]any)
 	if len(cmds) != 1 || cmds[0].(map[string]any)["name"] != "plan" {
-		t.Fatalf("commands_updated 兼容失效：%v", cmds)
+		t.Fatalf("后续 commands_updated 未更新命令列表：%v", cmds)
 	}
 }
 
@@ -46,7 +51,7 @@ func TestControlRequestErrorRollback(t *testing.T) {
 		t.Fatalf("缺少权限模式报错提示：%v", h.texts(1))
 	}
 
-	h.call(1, "conv.model", map[string]any{"conv": "a", "value": "opus"})
+	h.call(1, "conv.model", map[string]any{"conv": "a", "value": "gemini-4-pro"})
 	_, modelReqID := lastRequest(t, l, "set_model")
 	h.respond(c, l, modelReqID, "", "模型不可用")
 	if h.state(1, "model") != nil {
@@ -83,11 +88,11 @@ func TestSystemEvents21337(t *testing.T) {
 	c, l := h.conv(1, "a"), h.link(0)
 	h.feed(c, l, initLine("s1"))
 
-	h.feed(c, l, `{"type":"system","subtype":"status","status":"compacting"}`)
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.StatusUpdateBody{Status: bridgeproto.StatusCompacting}))
 	if h.state(1, "status_code") != "statusCompacting" {
 		t.Fatalf("应进入压缩状态：%v", h.state(1, "status_code"))
 	}
-	h.feed(c, l, `{"type":"system","subtype":"status","status":null,"compact_result":"failed","compact_error":"token 超限"}`)
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.StatusUpdateBody{CompactResult: "failed", CompactError: "token 超限"}))
 	if h.state(1, "status") != "" {
 		t.Fatalf("压缩失败后应清除状态：%v", h.state(1, "status"))
 	}
@@ -95,25 +100,43 @@ func TestSystemEvents21337(t *testing.T) {
 		t.Fatalf("缺少压缩失败提示：%v", h.texts(1))
 	}
 
-	h.feed(c, l, `{"type":"system","subtype":"session_writes_lost","error_code":"ENOSPC","lost":["transcript","global_config"]}`)
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.NoticeBody{
+		Subtype:   "session_writes_lost",
+		ErrorCode: "ENOSPC",
+		Lost:      []string{"transcript", "global_config"},
+	}))
 	if !hasNoticeContaining(h.texts(1), "磁盘空间不足") || !hasNoticeContaining(h.texts(1), "会话记录") {
 		t.Fatalf("缺少写入丢失提示：%v", h.texts(1))
 	}
 
-	h.feed(c, l, `{"type":"system","subtype":"model_fallback","trigger":"overloaded","original_model":"claude-opus-5-5","fallback_model":"claude-sonnet-5-5"}`)
-	if h.state(1, "reported_model") != "claude-sonnet-5-5" {
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.NoticeBody{
+		Subtype:       "model_fallback",
+		Trigger:       "overloaded",
+		OriginalModel: "gemini-4-neon",
+		FallbackModel: "gemini-4-flash",
+	}))
+	if h.state(1, "reported_model") != "gemini-4-flash" {
 		t.Fatalf("model_fallback 未更新 reported_model：%v", h.state(1, "reported_model"))
 	}
-	if !hasNoticeContaining(h.texts(1), "claude-opus-5-5") || !hasNoticeContaining(h.texts(1), "claude-sonnet-5-5") {
+	if !hasNoticeContaining(h.texts(1), "gemini-4-neon") || !hasNoticeContaining(h.texts(1), "gemini-4-flash") {
 		t.Fatalf("缺少模型降级提示：%v", h.texts(1))
 	}
-	h.feed(c, l, `{"type":"system","subtype":"model_fallback","fallback_model":"claude-opus-5","content":"Switched to Opus 5 for this message"}`)
-	if !hasNoticeContaining(h.texts(1), "Switched to Opus 5 for this message") {
-		t.Fatalf("缺少 Claude Code 给的降级说明：%v", h.texts(1))
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.NoticeBody{
+		Subtype:       "model_fallback",
+		FallbackModel: "gemini-4-lite",
+		Message:       "Switched to Lite for this message",
+	}))
+	if !hasNoticeContaining(h.texts(1), "Switched to Lite for this message") {
+		t.Fatalf("缺少模型降级说明：%v", h.texts(1))
 	}
 
-	h.feed(c, l, `{"type":"system","subtype":"api_retry","attempt":1}`)
-	h.feed(c, l, `{"type":"system","subtype":"api_error","error":{"formatted":"upstream 503"},"is_network_down":true,"rate_limits":{"resets_at":"2026-12-05T12:00:00Z"}}`)
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.NoticeBody{Subtype: "api_retry", Attempt: 1}))
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.NoticeBody{
+		Subtype:       "api_error",
+		Message:       "upstream 503",
+		IsNetworkDown: true,
+		ResetsAt:      "2026-12-05T12:00:00Z",
+	}))
 	if h.state(1, "status") != "" {
 		t.Fatalf("api_error 后应清除重试状态：%v", h.state(1, "status"))
 	}
@@ -121,29 +144,28 @@ func TestSystemEvents21337(t *testing.T) {
 		t.Fatalf("缺少 API 错误提示：%v", h.texts(1))
 	}
 
-	h.feed(c, l, `{"type":"apply_flag_settings","settings":{"effortLevel":"xhigh","fastMode":true}}`)
-	if h.state(1, "effort") != "xhigh" {
-		t.Fatalf("apply_flag_settings 未同步 effort：%v", h.state(1, "effort"))
-	}
-	if _, err := c.Call(func() (any, error) {
-		if c.fastModeState != "on" {
-			return nil, fmt.Errorf("apply_flag_settings 未同步 fastMode：%q", c.fastModeState)
-		}
-		return nil, nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	h.feed(c, l, `{"type":"system","subtype":"permission_denied","tool_name":"Bash","denial_reason":"规则禁止"}`)
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.NoticeBody{
+		Subtype:      "permission_denied",
+		ToolName:     "Bash",
+		DenialReason: "规则禁止",
+	}))
 	if !hasNoticeContaining(h.texts(1), "工具 Bash 已被拒绝：规则禁止") {
 		t.Fatalf("缺少 permission_denied 提示：%v", h.texts(1))
 	}
 
-	h.feed(c, l, `{"type":"control_request","request_id":"e1","request":{"subtype":"elicitation","mcp_server_name":"srv","mode":"url","url":"https://example.com"}}`)
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.ElicitationRequestBody{
+		RequestID:  "e1",
+		ServerName: "srv",
+		Mode:       "url",
+		URL:        "https://example.com",
+	}))
 	if prompts, _ := h.state(1, "prompts").([]any); len(prompts) != 1 {
 		t.Fatalf("应排入 elicitation：%v", prompts)
 	}
-	h.feed(c, l, `{"type":"system","subtype":"elicitation_complete","mcp_server_name":"srv","elicitation_id":"e1"}`)
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.ElicitationCompleteBody{
+		RequestID:  "e1",
+		ServerName: "srv",
+	}))
 	if prompts, _ := h.state(1, "prompts").([]any); len(prompts) != 0 {
 		t.Fatalf("elicitation_complete 应移除对应 prompt：%v", prompts)
 	}
@@ -151,19 +173,24 @@ func TestSystemEvents21337(t *testing.T) {
 		t.Fatalf("缺少 elicitation_complete 提示：%v", h.texts(1))
 	}
 
-	h.feed(c, l, `{"type":"system","subtype":"api_retry","attempt":1}`)
-	h.feed(c, l, `{"type":"system","subtype":"session_state_changed","state":"requires_action"}`)
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.NoticeBody{Subtype: "api_retry", Attempt: 1}))
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.StatusUpdateBody{Status: bridgeproto.StatusRequiresAction}))
 	if h.state(1, "status") != "" {
 		t.Fatalf("requires_action 应清除等待状态：%v", h.state(1, "status"))
 	}
 
-	h.feed(c, l, `{"type":"system","subtype":"instruction_size_warning","file_path":"CLAUDE.md","size":50000,"limit":40000}`)
-	if !hasNoticeContaining(h.texts(1), "CLAUDE.md") || !hasNoticeContaining(h.texts(1), "50000 / 40000") {
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.NoticeBody{
+		Subtype:  "instruction_size_warning",
+		FilePath: "AGENTS.md",
+		Size:     50000,
+		Limit:    40000,
+	}))
+	if !hasNoticeContaining(h.texts(1), "AGENTS.md") || !hasNoticeContaining(h.texts(1), "50000 / 40000") {
 		t.Fatalf("缺少 instruction_size_warning 提示：%v", h.texts(1))
 	}
 }
 
-func TestPendingElicitationReconcileAndFastMode(t *testing.T) {
+func TestPendingPromptsReconcile(t *testing.T) {
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "hello"})
@@ -171,24 +198,33 @@ func TestPendingElicitationReconcileAndFastMode(t *testing.T) {
 	_, initID := lastRequest(t, l, "initialize")
 
 	h.feed(c, l,
-		`{"type":"control_request","request_id":"e-old","request":{"subtype":"elicitation","mcp_server_name":"old","message":"旧表单"}}`,
-		`{"type":"control_request","request_id":"p-keep","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"}}}`,
+		busOut(bridgeproto.HarnessAgy, bridgeproto.ElicitationRequestBody{
+			RequestID:  "e-old",
+			ServerName: "old",
+			Message:    "旧表单",
+		}),
+		busOut(bridgeproto.HarnessAgy, bridgeproto.PermissionRequestBody{
+			RequestID: "p-keep",
+			ToolName:  "Bash",
+			Input:     json.RawMessage(`{"command":"ls"}`),
+		}),
 	)
 
-	newElicit := json.RawMessage(`{"type":"control_request","request_id":"e-new","request":{"subtype":"elicitation","mcp_server_name":"new","message":"新表单"}}`)
-	respLine, _ := json.Marshal(map[string]any{
-		"type": "control_response",
-		"response": map[string]any{
-			"subtype":    "success",
-			"request_id": initID,
-			"response": map[string]any{
-				"fast_mode_state":           "off",
-				"fast_mode_disabled_reason": "sdk_opt_in_required",
-			},
-			"pending_elicitation_requests": []json.RawMessage{newElicit},
-		},
-	})
-	h.feed(c, l, string(respLine))
+	keepPerm := json.RawMessage(busOut(bridgeproto.HarnessAgy, bridgeproto.PermissionRequestBody{
+		RequestID: "p-keep",
+		ToolName:  "Bash",
+		Input:     json.RawMessage(`{"command":"ls"}`),
+	}))
+	newElicit := json.RawMessage(busOut(bridgeproto.HarnessAgy, bridgeproto.ElicitationRequestBody{
+		RequestID:  "e-new",
+		ServerName: "new",
+		Message:    "新表单",
+	}))
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.ControlResponseBody{
+		RequestID:      initID,
+		OK:             true,
+		PendingPrompts: []json.RawMessage{keepPerm, newElicit},
+	}))
 
 	prompts, _ := h.state(1, "prompts").([]any)
 	var ids []string
@@ -196,25 +232,7 @@ func TestPendingElicitationReconcileAndFastMode(t *testing.T) {
 		ids = append(ids, item.(map[string]any)["request_id"].(string))
 	}
 	if !slices.Equal(ids, []string{"p-keep", "e-new"}) {
-		t.Fatalf("pending_elicitation_requests 对齐错误：%v", ids)
-	}
-	if _, err := c.Call(func() (any, error) {
-		if c.fastModeState != "off" || c.fastModeDisabledReason != "sdk_opt_in_required" {
-			return nil, fmt.Errorf("fast_mode 状态未解析：%q %q", c.fastModeState, c.fastModeDisabledReason)
-		}
-		return nil, nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	h.feed(c, l, `{"type":"result","subtype":"success","fast_mode_state":"cooldown"}`)
-	if _, err := c.Call(func() (any, error) {
-		if c.fastModeState != "cooldown" {
-			return nil, fmt.Errorf("result 未更新 fast_mode_state：%q", c.fastModeState)
-		}
-		return nil, nil
-	}); err != nil {
-		t.Fatal(err)
+		t.Fatalf("pending_prompts 对齐错误：%v", ids)
 	}
 }
 
@@ -227,8 +245,8 @@ func TestInterruptPayload(t *testing.T) {
 
 	h.call(1, "conv.interrupt", map[string]any{"conv": "a"})
 	req, _ := lastRequest(t, l, "interrupt")
-	if req["cancel_queued"] != true || req["reason"] != "interrupt" {
-		t.Fatalf("interrupt 载荷缺少 cancel_queued/reason：%v", req)
+	if req["cancel_queued"] != true {
+		t.Fatalf("interrupt 载荷缺少 cancel_queued：%v", req)
 	}
 }
 

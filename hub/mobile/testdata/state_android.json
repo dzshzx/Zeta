@@ -64,7 +64,15 @@
       "prompts": [],
       "items": [],
       "tasks": [],
-      "todos": [],
+      "todos": [
+        {
+          "key": "t1",
+          "content": "整理笔记",
+          "active_form": "",
+          "status": "in_progress",
+          "priority": "high"
+        }
+      ],
       "artifacts": [],
       "swarm": null,
       "agent_tree": null,
@@ -128,9 +136,6 @@
           "context": "50K / 200K · 25.0%",
           "context_known": true,
           "context_estimated": true,
-          "auto_compact_off": false,
-          "compact_at": "160K",
-          "compact_percent": 80,
           "compactions": 1,
           "model": "Gemini 3 Pro",
           "applied_effort": "medium",
@@ -142,6 +147,8 @@
           "cache_read": "30",
           "cache_write": "40",
           "output": "20",
+          "thought_tokens": "500",
+          "total_thought_tokens": 500,
           "cost": "≈$0.5000",
           "cost_partial": true,
           "earlier": false,
@@ -150,6 +157,7 @@
             {
               "n": 1,
               "duration": "1 秒",
+              "thought_tokens": 500,
               "cost": "≈$0.5000",
               "detail": "输入 10 · 缓存读 30（37.5%） · 缓存写 40 · 输出 20"
             }
@@ -160,8 +168,21 @@
           "locked": true
         }
       },
-      "can_rewind": false,
-      "rewinding": false,
+      "config_options": [
+        {
+          "id": "mode",
+          "category": "mode",
+          "name": "Mode",
+          "current_value": "plan",
+          "options": [
+            {
+              "value": "plan",
+              "name": "Plan"
+            }
+          ]
+        }
+      ],
+      "stop_reason": "end_turn",
       "earlier_loading": false,
       "occupant": null,
       "handing": false,
@@ -173,7 +194,8 @@
       "conv_mode": {
         "user": "plan",
         "process": "default",
-        "shown": ""
+        "shown": "",
+        "native": "plan"
       },
       "commands": [
         {
@@ -232,8 +254,7 @@
       "agent_tree": null,
       "process": false,
       "composer": null,
-      "can_rewind": false,
-      "rewinding": false,
+      "config_options": [],
       "earlier_loading": false,
       "occupant": null,
       "handing": false,

@@ -7,17 +7,17 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/dzshzx/Zeta/helper/agystore"
-	"github.com/dzshzx/Zeta/helper/claudecfg"
+	"github.com/dzshzx/Zeta/helper/harnesscfg"
+	"github.com/dzshzx/Zeta/helper/harnesscfg/agyparse"
 )
 
-func testAgyCatalog() agystore.ModelCatalog {
-	return agystore.ModelCatalog{Models: []agystore.BaseModel{{
+func testAgyCatalog() agyparse.ModelCatalog {
+	return agyparse.ModelCatalog{Models: []agyparse.BaseModel{{
 		ID:                    "gemini-4-neon",
 		DisplayName:           "Gemini 4 Neon",
 		DefaultEffort:         "high",
 		SupportedEffortLevels: []string{"low", "medium", "high"},
-		Variants: []agystore.ModelVariant{
+		Variants: []agyparse.ModelVariant{
 			{ID: "gemini-4-neon-low", DisplayName: "Gemini 4 Neon (Low)"},
 			{ID: "gemini-4-neon-medium", DisplayName: "Gemini 4 Neon (Medium)"},
 			{ID: "gemini-4-neon-high", DisplayName: "Gemini 4 Neon (High)"},
@@ -40,11 +40,11 @@ func TestAgySettingsUpdateWithBaseKeepsExternalEdits(t *testing.T) {
 	write(`{"orchestrator":{"planner":"Gemini 4 Neon (Medium)","executor":"gemini-4-neon-low"},` +
 		`"trustedWorkspaces":["/w/a"],"sandboxProxy":{"http":"http://old:1","password":"secret"}}`)
 
-	s := claudecfg.NewWithOptions(home, claudecfg.Options{
-		ProbeAgyModels: func(context.Context, string) (agystore.ModelCatalog, error) { return testAgyCatalog(), nil },
+	s := harnesscfg.NewWithOptions(home, harnesscfg.Options{
+		ProbeAgyModels: func(context.Context, string) (agyparse.ModelCatalog, error) { return testAgyCatalog(), nil },
 	})
 	ctx := context.Background()
-	call := func(method string, params any) claudecfg.AgySettings {
+	call := func(method string, params any) harnesscfg.AgySettings {
 		t.Helper()
 		raw, err := json.Marshal(params)
 		if err != nil {
@@ -54,16 +54,16 @@ func TestAgySettingsUpdateWithBaseKeepsExternalEdits(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", method, err)
 		}
-		return res.(claudecfg.AgySettings)
+		return res.(harnesscfg.AgySettings)
 	}
 	base := call("config.agy.settings.read", map[string]any{"harness": "agy"})
 
-	draft := claudecfg.AgySettingsDraft{
-		Orchestrator: claudecfg.AgyOrchestratorDraft{
+	draft := harnesscfg.AgySettingsDraft{
+		Orchestrator: harnesscfg.AgyOrchestratorDraft{
 			PlannerModel: base.Orchestrator.PlannerModel, PlannerEffort: "high",
 			ExecutorModel: base.Orchestrator.ExecutorModel, ExecutorEffort: base.Orchestrator.ExecutorEffort,
 		},
-		SandboxProxy:      claudecfg.AgySandboxProxyDraft{HTTP: base.SandboxProxy.HTTP},
+		SandboxProxy:      harnesscfg.AgySandboxProxyDraft{HTTP: base.SandboxProxy.HTTP},
 		TrustedWorkspaces: base.TrustedWorkspaces,
 	}
 

@@ -16,14 +16,13 @@ import com.dzshzx.zeta.core.conv.ChatAgentTree
 import com.dzshzx.zeta.core.conv.ComposerModelMenu
 import com.dzshzx.zeta.core.conv.ComposerPermission
 import com.dzshzx.zeta.core.conv.ComposerSpeed
+import com.dzshzx.zeta.core.conv.ConfigOption
 import com.dzshzx.zeta.core.conv.ConvImage
 import com.dzshzx.zeta.core.conv.ConvMessage
 import com.dzshzx.zeta.core.conv.ConvState
 import com.dzshzx.zeta.core.conv.ConvSubagent
 import com.dzshzx.zeta.core.conv.ConvView
 import com.dzshzx.zeta.core.conv.CrewGroup
-import com.dzshzx.zeta.core.conv.McpLogin
-import com.dzshzx.zeta.core.conv.McpServer
 import com.dzshzx.zeta.core.conv.SwarmCrew
 import com.dzshzx.zeta.core.conv.SwarmEarlierReply
 import com.dzshzx.zeta.core.conv.SwarmPage
@@ -86,7 +85,7 @@ class Conversation(
             initialCwd = cwd,
             initialSession = sessionId,
             initialTitle = title,
-            initialHarness = Harnesses.normalize(harness),
+            initialHarness = Harnesses.resolveOrDefault(harness),
             knownSession = sessionId,
             openPhase = initialPhase,
         )
@@ -281,13 +280,17 @@ class Conversation(
     val effortLevels: List<String>?
         get() = slots.effortLevels
 
-    /** 思考强度菜单里的 Ultracode 开关（中枢 `composer.ultracode`）：null 是不给开关，否则是开着没有。 */
-    val ultracode: Boolean?
-        get() = slots.ultracode
-
     /** 思考强度菜单里的速度档（中枢 `composer.speed`），Codex 对话才有。 */
     val speed: ComposerSpeed
         get() = slots.speed
+
+    /** 本轮结算的原生结束原因（`stop_reason`）。 */
+    val stopReason: String
+        get() = slots.stopReason
+
+    /** ACP 动态下发的会话配置项（`config_options`）。 */
+    val configOptions: List<ConfigOption>
+        get() = slots.configOptions
 
     /** 用户在这个对话里的权限模式；null 是还没选过、也还没报过。 */
     val permissionMode: String?
@@ -375,14 +378,6 @@ class Conversation(
     /** 最近一次有动静的时刻（核心记的，Unix 毫秒），界面据此显示“已等待多久”。还没有过、或刚发出消息核心还没答（这时核心那份还是上一次的）时为 null。 */
     val lastActivityAt: Long?
         get() = slots.lastActivity.takeIf { it > 0 && !slots.sending }
-
-    /** 正在等 Claude Code 剪会话或还原代码（核心说的，谁发起的都算）：这期间输入栏不收字。 */
-    val rewinding: Boolean
-        get() = !slots.released && slots.rewinding
-
-    /** 现在能不能编辑、重新生成、删除一轮或分支（核心说的）。 */
-    val canRewind: Boolean
-        get() = !slots.released && slots.canRewind
 
     /** 这个会话的手机工具（各有各的后台屏幕）；真机上始终是 [PhoneTools]，测试可经 [PhoneRegistry] 注入假 [PhoneSession]。 */
     val phoneSession: PhoneSession? = store.phoneRegistry.phoneFor(openKey, backend)
@@ -610,43 +605,6 @@ class Conversation(
         hubBridge?.compact(this)
     }
 
-    /** 编辑：丢掉 [target] 这条用户消息和之后的内容，从那里用新消息接着跑。 */
-    fun rewrite(
-        target: UserItem,
-        text: String,
-        attachments: List<Attachment> = emptyList(),
-        files: List<String> = emptyList(),
-    ) {
-        if (text.isBlank() && attachments.isEmpty() && files.isEmpty()) return
-        val images = attachments.map { ConvImage(it.mediaType, it.base64, it.original.orEmpty()) }
-        hubBridge?.rewrite(this, target.id, text, images, files)
-    }
-
-    /** 删除 [target] 开始的这一轮和之后的内容（只剪不发）。 */
-    fun dropFrom(target: UserItem) {
-        hubBridge?.drop(this, target.id)
-    }
-
-    /** 还原 [target] 之前的代码会动到哪些文件（只看不改），结果交给 [onResult]（主线程）。 */
-    fun previewCodeRewind(target: UserItem, onResult: (CodeRewind.Changes?) -> Unit) {
-        val bridge = hubBridge
-        if (bridge == null) {
-            onResult(null)
-            return
-        }
-        bridge.codeChanges(this, target.id, onResult)
-    }
-
-    /** 把文件改回 [target] 这条消息之前的样子；[drop] 时还原成了接着删这一轮。 */
-    fun restoreCode(target: UserItem, drop: Boolean = false) {
-        hubBridge?.restoreCode(this, target.id, drop)
-    }
-
-    /** 重新生成：照 [target] 原样重发，丢掉它之后的内容；[withCode] 时先还原代码。 */
-    fun regenerate(target: UserItem, withCode: Boolean = false) {
-        hubBridge?.regenerate(this, target.id, withCode)
-    }
-
     /** 接着 [other] 当前选中的工具：还没开始的新对话按新的默认工作目录重建时（[ConversationStore.renewBlank]）。 */
     internal fun takeChoicesFrom(other: Conversation) {
         reduceAndPublish(ConversationEvent.InitialHarnessUpdated(other.harness))
@@ -654,9 +612,9 @@ class Conversation(
 
     /** 切换尚未开始的新对话所用的工具（[Harnesses.ALL] 之一），经中枢 `composer.harness` 推送新状态。 */
     fun setHarness(value: String) {
-        val normalized = Harnesses.normalize(value)
-        if (!canSwitchHarness || normalized == harness) return
-        hubBridge?.setHarness(this, normalized)
+        val validated = Harnesses.parseOrNull(value) ?: return
+        if (!canSwitchHarness || validated == harness) return
+        hubBridge?.setHarness(this, validated)
     }
 
     /** 新对话的启动项 `--agent`（两种工具都有）；没设时为空。 */
@@ -696,27 +654,10 @@ class Conversation(
     val swarmCrew: SwarmCrew?
         get() = slots.swarmCrew
 
-    /** 设新对话的启动项（对话开始前才行）。[sandbox] 只有 Antigravity 有，Claude Code 对话传 null。 */
+    /** 设新对话的启动项（对话开始前才行）。[sandbox] 只有 Antigravity 有，非 Antigravity 对话传 null。 */
     fun setLaunchOptions(agent: String, dirs: List<String>, sandbox: Boolean?) {
         hubBridge?.setLaunchOptions(this, agent, dirs, sandbox)
     }
-
-    private val mcpBridge: HubConversationOps
-        get() = hubBridge ?: error(Strings.coreConvHostLost())
-
-    fun mcpStatus(): List<McpServer> = mcpBridge.mcpStatus(this)
-
-    fun mcpToggle(name: String, enabled: Boolean): List<McpServer> =
-        mcpBridge.mcpToggle(this, name, enabled)
-
-    fun mcpReconnect(name: String): List<McpServer> = mcpBridge.mcpReconnect(this, name)
-
-    fun mcpLogout(name: String): List<McpServer> = mcpBridge.mcpLogout(this, name)
-
-    fun mcpLogin(name: String): McpLogin = mcpBridge.mcpLogin(this, name)
-
-    fun mcpLoginCallback(name: String, callbackUrl: String): List<McpServer> =
-        mcpBridge.mcpLoginCallback(this, name, callbackUrl)
 
     fun readArtifact(name: String): ArtifactContent? = hubBridge?.readArtifact(this, name)
 
@@ -728,11 +669,6 @@ class Conversation(
     /** 思考强度：只管这个对话，null 回到默认设置。 */
     fun chooseEffort(value: String?) {
         hubBridge?.setEffort(this, value)
-    }
-
-    /** 用户在思考强度菜单里开关 Ultracode（每个任务都用 Workflow 编排多个子代理）：只管本次会话进程，进程结束就关。 */
-    fun setUltracode(on: Boolean) {
-        hubBridge?.setUltracode(this, on)
     }
 
     /** 用户在思考强度菜单里选 Codex 的速度档：只管这个对话，下一轮起生效。 */
@@ -1207,8 +1143,8 @@ class Conversation(
         var handoff by mutableStateOf(initial.view.state.handoff)
         var loadingHistoryCore by mutableStateOf(initial.view.state.loadingHistory)
         var earlier by mutableStateOf(initial.view.state.earlier)
-        var rewinding by mutableStateOf(initial.view.state.rewinding)
-        var canRewind by mutableStateOf(initial.view.state.canRewind)
+        var stopReason by mutableStateOf(initial.view.state.stopReason)
+        var configOptions by mutableStateOf(initial.view.state.configOptions)
 
         var todos by mutableStateOf(initial.view.state.todos)
         var tasks by mutableStateOf(initial.view.state.tasks)
@@ -1233,7 +1169,6 @@ class Conversation(
         var appliedEffort by mutableStateOf(initial.view.state.appliedEffort)
         var effortModes by mutableStateOf(initial.view.state.effortModes)
         var effortLevels by mutableStateOf(initial.view.state.effortLevels)
-        var ultracode by mutableStateOf(initial.view.state.ultracode)
         var speed by mutableStateOf(initial.view.state.speed)
         var mode by mutableStateOf(initial.view.state.mode)
         var modeLabel by mutableStateOf(initial.view.state.modeLabel)
@@ -1297,8 +1232,8 @@ class Conversation(
             setIfChanged(handoff, st.handoff) { handoff = it }
             setIfChanged(loadingHistoryCore, st.loadingHistory) { loadingHistoryCore = it }
             setIfChanged(earlier, st.earlier) { earlier = it }
-            setIfChanged(rewinding, st.rewinding) { rewinding = it }
-            setIfChanged(canRewind, st.canRewind) { canRewind = it }
+            setIfChanged(stopReason, st.stopReason) { stopReason = it }
+            setIfChanged(configOptions, st.configOptions) { configOptions = it }
         }
 
         private fun publishInteractionAndPanels(st: ConvState) {
@@ -1327,7 +1262,6 @@ class Conversation(
             setIfChanged(appliedEffort, st.appliedEffort) { appliedEffort = it }
             setIfChanged(effortModes, st.effortModes) { effortModes = it }
             setIfChanged(effortLevels, st.effortLevels) { effortLevels = it }
-            setIfChanged(ultracode, st.ultracode) { ultracode = it }
             setIfChanged(speed, st.speed) { speed = it }
             setIfChanged(mode, st.mode) { mode = it }
             setIfChanged(modeLabel, st.modeLabel) { modeLabel = it }

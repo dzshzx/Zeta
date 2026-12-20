@@ -34,7 +34,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.DeviceSettingsStore
-import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.NoticeItem
 import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.core.userTurns
@@ -81,8 +80,6 @@ fun ChatScreen(
     SyncChatEntry(deviceSettings = deviceSettings, conversation = conversation, usable = usable)
     val remoteCwdKeys = remember { RemoteCwdKeyCounter() }
     val flow = remember(conversation) { ChatFlowState(remoteCwdKeys) }
-    val mcp = remember(conversation) { McpPanelState(conversationMcp(conversation)) }
-    val mcpAvailable = usable && Harnesses.desc(conversation.harness).caps.mcpPanel
     val context = LocalContext.current
     val backToBottom = remember { BackToBottomOverlayState() }
     val bottomBarHeightPx = remember(backToBottom) { { backToBottom.bottomBarHeightPx } }
@@ -160,7 +157,6 @@ fun ChatScreen(
                                 onLaunch =
                                     flow::openLaunch.takeIf { canEditLaunch(usable, conversation) },
                                 launchActive = conversation.hasLaunchOptions(),
-                                onMcp = flow::openMcp.takeIf { mcpAvailable },
                                 backgroundCount = statusSummary.background?.total,
                                 onBackground =
                                     remember(flow) {
@@ -198,8 +194,6 @@ fun ChatScreen(
                                 conversation = conversation,
                                 paneOpen = paneOpen,
                                 flow = flow,
-                                mcp = mcp,
-                                mcpAvailable = mcpAvailable,
                                 usable = usable,
                                 onOpenTasks = onOpenTasks,
                                 onOpenSwarm = onOpenSwarm,
@@ -309,9 +303,9 @@ private fun SyncChatEntry(
     LaunchedEffect(conversation) { conversation.ensureOpened() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(lifecycle, deviceSettings, conversation.backend, conversation.harness) {
-        deviceSettings.refreshClaudeDefaults(conversation.backend, conversation.harness)
+        deviceSettings.refreshHarnessDefaults(conversation.backend, conversation.harness)
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            deviceSettings.ensureClaudeDefaults(conversation.backend, conversation.harness)
+            deviceSettings.ensureHarnessDefaults(conversation.backend, conversation.harness)
         }
     }
 }
@@ -353,9 +347,7 @@ private fun ConversationBody(
             backend = conversation.backend,
         )
     }
-    val actions = remember {
-        MessageActions(conversations, bridge, platform, conversation, draft, scope)
-    }
+    val actions = remember(conversations) { MessageActions(conversations) }
     val pickers = rememberAttachmentPickers(sink::addFiles)
     val incoming = conversations.incoming
     LaunchedEffect(incoming) {
@@ -375,10 +367,9 @@ private fun ConversationBody(
                     .joinToString("\n\n"),
             )
     }
-    SaveDraft(drafts, draft, actions)
+    SaveDraft(drafts, draft)
     val prompts = rememberPromptsUi(input)
-    val follow = rememberFollowBottom(listState, canAutoResume = { actions.editing == null })
-    LaunchedEffect(find.active) { if (find.active) actions.cancelEdit() }
+    val follow = rememberFollowBottom(listState)
     val earlierPaging = rememberEarlierPaging(conversation, listState, onLoad = follow::pause)
     val composerFocus = remember { FocusRequester() }
     val swipeKeyboard = rememberSwipeKeyboard(composerFocus)
@@ -403,7 +394,6 @@ private fun ConversationBody(
                 conversation = conversation,
                 hasItems = hasItems,
                 draft = draft,
-                actions = actions,
                 follow = follow,
                 prompts = prompts,
                 pathAttach = pathAttach,
@@ -451,7 +441,6 @@ private fun ConversationBody(
             }
         },
     )
-    MessageActionDialogs(actions)
     ConversationUsageDialog(conversation = conversation, flow = flow, hasItems = hasItems)
     IntakeProblemsDialog(sink)
     SavedPromptsDialogs(prompts)
@@ -570,7 +559,7 @@ private fun ConversationMessagesLayer(
     DiscardFinishedMarkdownStates(markdownCache, items)
     val turnList = remember(items) { userTurns(items) }
     val turns = remember(turnList) { TurnIndex(turnList) }
-    val shown = actions.visible(items)
+    val shown = items
     val leading = if (conversation.earlier != null) 1 else 0
     KeepReadingPosition(listState, shown.firstOrNull()?.id) { key ->
         listIndexOf(shown, key, leading)

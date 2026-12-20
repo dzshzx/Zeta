@@ -15,12 +15,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.dzshzx.zeta.core.HarnessDesc
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.claude.ClaudeConfigCore
-import com.dzshzx.zeta.core.claude.SkillImport
-import com.dzshzx.zeta.core.claude.SkillInfo
-import com.dzshzx.zeta.core.claude.SkillList
-import com.dzshzx.zeta.core.claude.SyncedSkill
 import com.dzshzx.zeta.core.clipLine
+import com.dzshzx.zeta.core.harness.HarnessConfigCore
+import com.dzshzx.zeta.core.harness.SkillImport
+import com.dzshzx.zeta.core.harness.SkillInfo
+import com.dzshzx.zeta.core.harness.SkillList
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.ActionRow
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
@@ -31,7 +30,6 @@ import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
-import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.RowMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.SwitchLoadingPreference
 import com.dzshzx.zeta.ui.components.rememberRetained
@@ -173,19 +171,6 @@ internal fun ClaudeSkillsScreen(
                 onDelete = { deleting = it },
             )
         }
-        val synced = l?.synced.orEmpty()
-        if (synced.isNotEmpty()) {
-            item(key = "synced") {
-                SyncedSkillsGroup(
-                    synced,
-                    Harnesses.desc(harness),
-                    onDescribe = {
-                        describing =
-                            it.name to it.description.ifBlank { Strings.setupSkillsNoDescription() }
-                    },
-                )
-            }
-        }
     }
 }
 
@@ -197,10 +182,10 @@ private fun readPickedZip(context: Context, uri: Uri): PickedZip {
         } ?: "skill.zip"
     val bytes =
         resolver.openInputStream(uri)?.use { input ->
-            val data = input.readNBytes(ClaudeConfigCore.MAX_SKILL_ZIP + 1)
-            if (data.size > ClaudeConfigCore.MAX_SKILL_ZIP)
+            val data = input.readNBytes(HarnessConfigCore.MAX_SKILL_ZIP + 1)
+            if (data.size > HarnessConfigCore.MAX_SKILL_ZIP)
                 throw IOException(
-                    Strings.setupSkillsZipTooLarge(ClaudeConfigCore.MAX_SKILL_ZIP shr 20),
+                    Strings.setupSkillsZipTooLarge(HarnessConfigCore.MAX_SKILL_ZIP shr 20),
                 )
             data
         } ?: throw IOException(Strings.setupSkillsZipUnreadable())
@@ -281,41 +266,6 @@ private fun UserSkillsGroup(
                         )
                     }
                 }
-        }
-    }
-}
-
-@Composable
-private fun SyncedSkillsGroup(
-    synced: List<SyncedSkill>,
-    desc: HarnessDesc,
-    onDescribe: (SyncedSkill) -> Unit,
-) {
-    PreferenceGroup(
-        title =
-            if (desc.site.isNotEmpty()) Strings.setupSkillsSynced(synced.size)
-            else Strings.setupSkillsReadonly(synced.size),
-        footer =
-            when {
-                desc.site.isNotEmpty() -> Strings.setupManagedOnSite(desc.site)
-                desc.readonlySkillDirs.isNotEmpty() ->
-                    Strings.setupSkillsReadonlyFooter(
-                        desc.readonlySkillDirs.joinToString(Strings.commonListSeparator()),
-                    )
-                else -> Strings.setupSkillsSyncedFooter()
-            },
-    ) {
-        synced.forEach { skill ->
-            item(key = skill.name) {
-                BasicComponent(
-                    title = skill.name,
-                    summary = skill.description.clipLine(90).ifBlank { null },
-                    endActions =
-                        if (skill.enabled) null
-                        else ({ PreferenceValue(Strings.setupClaudeDisabled()) }),
-                    onClick = { onDescribe(skill) },
-                )
-            }
         }
     }
 }

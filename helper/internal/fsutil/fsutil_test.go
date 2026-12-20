@@ -35,6 +35,47 @@ func TestFixUTF8ReplacesMaximalSubparts(t *testing.T) {
 	}
 }
 
+func TestSessionIDPatternVectors(t *testing.T) {
+	t.Parallel()
+	valid := []string{
+		"12345678",                               // 最小长度 8
+		"a1b2c3d4",                               // 字母+数字
+		"0195f1a2-3b4c-7d8e-9f01-23456789abcd",   // UUID v7
+		"550e8400-e29b-41d4-a716-446655440000",   // UUID v4
+		"thread_01ABC-def_99",                    // 含下划线与连字符
+		"A" + strings.Repeat("b0_-", 31) + "xyz", // 最大长度 128
+	}
+	for _, id := range valid {
+		if !IsSessionID(id) {
+			t.Errorf("IsSessionID(%q) (len=%d) = false, want true", id, len(id))
+		}
+	}
+
+	invalid := []string{
+		"",                             // 空串
+		"1234567",                      // 长度 7（< 8）
+		"A" + strings.Repeat("x", 128), // 长度 129（> 128）
+		"-12345678",                    // 首字符连字符
+		"_12345678",                    // 首字符下划线
+		"../etc/passwd",                // 路径穿越 .. 与 /
+		"abc..def123",                  // 含 ..
+		"abc/def12345",                 // 含 /
+		`abc\def12345`,                 // 含 \
+		"abc:def12345",                 // 含 :
+		"abc def12345",                 // 含空格
+		"abc\tdef1234",                 // 含 tab
+		"abc\ndef1234",                 // 含换行
+		"abc\x00def12",                 // 含 NUL
+		"会话编号1234",                     // 非 ASCII
+		"abc.def12345",                 // 含点号
+	}
+	for _, id := range invalid {
+		if IsSessionID(id) {
+			t.Errorf("IsSessionID(%q) (len=%d) = true, want false", id, len(id))
+		}
+	}
+}
+
 func TestRuneHelpersCountCharacters(t *testing.T) {
 	t.Parallel()
 	s := strings.Repeat("长", MaxText+5)

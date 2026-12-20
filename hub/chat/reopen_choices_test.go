@@ -58,15 +58,8 @@ func TestSetHarnessClearsLaunchChoicesBeforeReopen(t *testing.T) {
 	if err := conv.SetSandbox(context.Background(), true); err != nil {
 		t.Fatal(err)
 	}
-	client.Handle(line(`{"type":"conv.state","conv":"w1","ultracode":{"on":false,"available":true}}`))
-	if err := conv.SetUltracode(context.Background(), true); err != nil {
+	if err := conv.SetHarness(context.Background(), "codex"); err != nil {
 		t.Fatal(err)
-	}
-	if err := conv.SetHarness(context.Background(), "agy"); err != nil {
-		t.Fatal(err)
-	}
-	if u := conv.State().Ultracode; u != nil {
-		t.Fatalf("切工具后不该留着 Ultracode：%+v", u)
 	}
 	link.took()
 
@@ -87,10 +80,10 @@ func TestSetHarnessClearsLaunchChoicesBeforeReopen(t *testing.T) {
 		t.Fatalf("重连应先按 key 打开再以新对话重开：%v", calls)
 	}
 	reopen := calls[1]
-	if reopen.method != "conv.open" || strings.Contains(reopen.params, `"agent"`) || strings.Contains(reopen.params, `"sandbox"`) || strings.Contains(reopen.params, `"ultracode"`) {
-		t.Fatalf("切引擎后重开不应残留旧 agent、sandbox 或 ultracode：%v", reopen)
+	if reopen.method != "conv.open" || strings.Contains(reopen.params, `"agent"`) || strings.Contains(reopen.params, `"sandbox"`) {
+		t.Fatalf("切引擎后重开不应残留旧 agent 或 sandbox：%v", reopen)
 	}
-	if !strings.Contains(reopen.params, `"harness":"agy"`) {
+	if !strings.Contains(reopen.params, `"harness":"codex"`) {
 		t.Fatalf("切引擎后重开应保留新 harness：%v", reopen)
 	}
 }
@@ -102,7 +95,7 @@ func TestHarnessReplyKeepsReportedSpeed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	client.Handle(line(`{"type":"conv.state","conv":"w1","full":true,"harness":"claude"}`))
+	client.Handle(line(`{"type":"conv.state","conv":"w1","full":true,"harness":"agy"}`))
 	link.onCall = func(method string, _ map[string]any) {
 		if method == "conv.harness" {
 			client.Handle(line(`{"type":"conv.state","conv":"w1","harness":"codex","speed":"default"}`))

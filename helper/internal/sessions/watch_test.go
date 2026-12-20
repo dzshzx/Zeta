@@ -19,7 +19,9 @@ func TestSessionWatchForcedItems(t *testing.T) {
 	e := harness.NewEnvAt(t.TempDir(), "zeta")
 	e.TmpDir = t.TempDir()
 	const sessionA = "aaaaaaaa-0000-0000-0000-000000000001"
-	writeLinesForTest(t, e.Root+"/-w/"+sessionA+".jsonl", `{"type":"user","cwd":"/w","message":{"content":"一"}}`)
+	writeLinesForTest(t, codexRolloutPath(e, sessionA),
+		`{"timestamp":"2026-12-01T08:00:00Z","type":"session_meta","payload":{"id":"`+sessionA+`","cwd":"/w","source":"cli"}}`,
+		`{"timestamp":"2026-12-01T08:00:01Z","type":"event_msg","payload":{"type":"user_message","message":"一"}}`)
 	var sent []fsutil.Obj
 	w := &SessionWatch{e: e, send: func(v any) error {
 		sent = append(sent, v.(fsutil.Obj))
@@ -50,7 +52,8 @@ func TestSessionWatchForcedItems(t *testing.T) {
 
 func TestSessionWatchCatchesDirCreatedWhileRegistering(t *testing.T) {
 	e := harness.NewEnvAt(t.TempDir(), "zeta")
-	if err := os.MkdirAll(e.Root, 0o755); err != nil {
+	brain := e.Agy + "/brain"
+	if err := os.MkdirAll(brain, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	w := &SessionWatch{e: e, watched: map[string]watch{}}
@@ -63,7 +66,7 @@ func TestSessionWatchCatchesDirCreatedWhileRegistering(t *testing.T) {
 		for range events {
 		}
 	}()
-	late := e.Root + "/-late"
+	late := brain + "/11111111-0000-0000-0000-000000000099"
 	w.ensureWatches(func() map[string]uint32 {
 		want := w.wantedDirs()
 		if err := os.MkdirAll(late, 0o755); err != nil {
@@ -72,7 +75,7 @@ func TestSessionWatchCatchesDirCreatedWhileRegistering(t *testing.T) {
 		return want
 	})
 	if _, ok := w.watched[late]; !ok {
-		t.Fatalf("没有监听刚建的项目目录，已监听 %v", slices.Sorted(maps.Keys(w.watched)))
+		t.Fatalf("没有监听刚建的会话目录，已监听 %v", slices.Sorted(maps.Keys(w.watched)))
 	}
 }
 
@@ -82,7 +85,7 @@ func TestSessionWatchFollowsRecreatedDir(t *testing.T) {
 		"挪走": func(dir string) error { return os.Rename(dir, dir+".old") },
 	} {
 		e := harness.NewEnvAt(t.TempDir(), "zeta")
-		dir := e.Root + "/-p"
+		dir := e.Agy + "/brain/11111111-0000-0000-0000-000000000088"
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -141,7 +144,7 @@ func TestWatchCoalescesBurstsAndJoinsOnUnwatch(t *testing.T) {
 		if pushes.Load() != 1 {
 			t.Fatalf("初始推送 %d 次", pushes.Load())
 		}
-		writeLinesForTest(t, e.Root+"/-w/aaaaaaaa-0000-0000-0000-000000000001.jsonl", `{"type":"user","message":{"content":"消息"}}`)
+		writeLinesForTest(t, codexRolloutPath(e, "aaaaaaaa-0000-0000-0000-000000000001"), `{"timestamp":"2026-12-01T08:00:00Z","type":"event_msg","payload":{"type":"user_message","message":"消息"}}`)
 		for i := range 10 {
 			events <- true
 			synctest.Wait()

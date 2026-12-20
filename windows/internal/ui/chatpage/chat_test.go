@@ -37,7 +37,7 @@ func newChatFixture(t *testing.T) *chatFixture {
 	hubfix.ServeChats(f.devices, f.answers)
 	f.id = f.withHosts(t, "box")[0].ID
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
-		{ID: "s1", File: "/home/box/.claude/projects/-w/s1.jsonl", Title: "修登录页", Cwd: "/home/box/web", Updated: at(14)},
+		{ID: "s1", Harness: "agy", File: "/home/box/.gemini/antigravity-cli/conversations/s1.pb", Title: "修登录页", Cwd: "/home/box/web", Updated: at(14)},
 	}})
 	f.tt.Frame()
 	return f
@@ -87,15 +87,15 @@ func TestOpeningASessionShowsItsHistory(t *testing.T) {
 	f.tt.Resize(1280, 1100) // 同一屏校验前后五轮，避开虚拟列表的可见行裁剪。
 	f.click(t, "修登录页")
 	open := f.sent("conv.open")
-	if len(open) != 1 || !strings.Contains(open[0], `"session":"s1"`) || !strings.Contains(open[0], `"file":"/home/box/.claude/projects/-w/s1.jsonl"`) {
+	if len(open) != 1 || !strings.Contains(open[0], `"session":"s1"`) || !strings.Contains(open[0], `"file":"/home/box/.gemini/antigravity-cli/conversations/s1.pb"`) {
 		t.Fatalf("打开：%v", open)
 	}
-	f.see(t, "假 Claude 起的标题", "box · Claude Code · /home/zeta", "你好，介绍一下自己", "收到插话", "已停止")
+	f.see(t, "box · Antigravity · /home/zeta", "你好，介绍一下自己", "收到插话", "已停止")
 	f.click(t, "新对话")
 	if got := f.link().Methods(); len(got) != 2 || got[0] != "conv.close" || got[1] != "conv.open" {
 		t.Fatalf("换到新对话：%v", got)
 	}
-	f.see(t, "新对话", "box · Claude Code · /home/zeta")
+	f.see(t, "新对话", "box · Antigravity · /home/zeta")
 	f.notSee(t, "你好，介绍一下自己")
 }
 
@@ -376,14 +376,14 @@ func TestNewChatInAMissingDirectory(t *testing.T) {
 	f := newChatFixture(t)
 	f.devices.DirProblems = map[string]error{"/home/box": host.DirProblem("zeta_dir missing\n", "box", "/home/box")}
 	f.click(t, "新对话")
-	f.see(t, "Claude Code 无法启动：「box」上不存在目录 /home/box。请点击上方的工作目录重新选择，或在「设备」页修改默认工作目录。")
+	f.see(t, "Antigravity 无法启动：「box」上不存在目录 /home/box。请点击上方的工作目录重新选择，或在「设备」页修改默认工作目录。")
 	if a, _ := f.tt.AccessByRole(ui.RoleButton, "发送"); !a.Disabled {
 		t.Error("进不去还能发")
 	}
 	// 切换界面语言后，目录错误原因应同步更新
 	t.Cleanup(func() { f.tt.SetLocale("") })
 	f.tt.SetLocale("en")
-	f.see(t, "Claude Code couldn't start: “box” has no directory /home/box. Click the working directory above to choose another, or change the default working directory on the Devices page.")
+	f.see(t, "Antigravity couldn't start: “box” has no directory /home/box. Click the working directory above to choose another, or change the default working directory on the Devices page.")
 	f.tt.SetLocale("")
 	// 新对话还没发消息：点顶栏的工作目录换一个，在那里重开。这一行和标题一样靠左
 	if dir, ok := f.tt.Find("切换工作目录"); !ok || dir.W > 400 {
@@ -407,7 +407,7 @@ func TestNewChatInAMissingDirectory(t *testing.T) {
 	f.click(t, "前往")
 	f.click(t, "使用此目录")
 	f.tt.Frame()
-	f.notSee(t, "Claude Code 无法启动：「box」上不存在目录 /home/box。请点击上方的工作目录重新选择，或在「设备」页修改默认工作目录。")
+	f.notSee(t, "Antigravity 无法启动：「box」上不存在目录 /home/box。请点击上方的工作目录重新选择，或在「设备」页修改默认工作目录。")
 	if c := f.hub.Conv(f.hub.ForegroundID()); c == nil || c.Session.Cwd != "/srv/work" || c.CwdProblem != nil {
 		t.Fatalf("换目录后：%+v", c)
 	}
@@ -479,6 +479,7 @@ func TestModeModelEffortAndUsage(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
 	f.replay("turn")
+	f.push(`"models":[{"value":"opus","displayName":"Opus"},{"value":"sonnet","displayName":"Sonnet"}]`)
 	f.see(t, "逐项确认", "claude-fake", "思考强度：中")
 	f.click(t, "权限模式：逐项确认")
 	f.click(t, "计划模式")

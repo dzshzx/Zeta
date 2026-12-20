@@ -312,9 +312,9 @@ func TestNotificationQuickActions(t *testing.T) {
 
 func (f *chatFixture) listSample() {
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
-		{ID: "s1", File: "/home/box/.claude/projects/-w/s1.jsonl", Title: "改 README 的构建命令", Cwd: "/home/box/project", Updated: at(14)},
-		{ID: "s2", File: "/home/box/.claude/projects/-w/s2.jsonl", Title: "修登录页", Cwd: "/home/box/web", Updated: at(13)},
-		{ID: "s3", File: "/home/box/.claude/projects/-w/s3.jsonl", Title: "看看日志", Cwd: "/srv/logs", Updated: at(14) - 3*86400*1000},
+		{ID: "s1", Harness: "agy", File: "/home/box/.gemini/antigravity-cli/conversations/s1.pb", Title: "改 README 的构建命令", Cwd: "/home/box/project", Updated: at(14)},
+		{ID: "s2", Harness: "agy", File: "/home/box/.gemini/antigravity-cli/conversations/s2.pb", Title: "修登录页", Cwd: "/home/box/web", Updated: at(13)},
+		{ID: "s3", Harness: "agy", File: "/home/box/.gemini/antigravity-cli/conversations/s3.pb", Title: "看看日志", Cwd: "/srv/logs", Updated: at(14) - 3*86400*1000},
 	}})
 	f.tt.Frame()
 }

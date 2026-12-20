@@ -88,7 +88,7 @@ func TestFirstRunAddsADeviceFromTheSSHConfig(t *testing.T) {
 	if err := f.tt.Click("添加"); err != nil {
 		t.Fatal(err)
 	}
-	f.see(t, "已添加「box」", "Claude Code 2.1.330 · Linux x86_64 · SSH 密钥 work", "主机指纹 SHA256:")
+	f.see(t, "已添加「box」", f.devices.Found("box").Summary()+" · SSH 密钥 work", "主机指纹 SHA256:")
 	f.click(t, "好")
 	x := f.hub.Hosts()[0]
 	if x.Target != "box" || x.Key != "~/.ssh/work" || f.hub.Backend() != x.ID {
@@ -273,7 +273,7 @@ func TestCheckingFindsAChangedHostKey(t *testing.T) {
 	moved.Home = "/srv/box"
 	f.devices.Probes["box"] = hubtest.Probe{Found: moved}
 	f.click(t, "检查连接")
-	f.see(t, "连接成功：Claude Code 2.1.330")
+	f.see(t, "连接成功："+moved.Summary())
 	if got, _ := f.hub.Host(x.ID); got.Home != "/srv/box" || got.DefaultCwd != "/srv/box" {
 		t.Errorf("host %+v", got)
 	}
@@ -311,7 +311,7 @@ func (f *fixture) clickMenuItem(t *testing.T, name string) {
 // deviceSystemAnswer 是假设备对设备页那几个 system.* 的应答：各工具的 CLI 版本（Codex 没装）和核心设置（闲置超时 30 分钟）。
 func deviceSystemAnswer(c hubtest.Call) json.RawMessage {
 	if c.Method == "system.settings" {
-		return json.RawMessage(`{"default_harness":"claude","auto_title":true,"auto_compact_percent":0,"idle_minutes":30,"idle_minutes_set":true}`)
+		return json.RawMessage(`{"default_harness":"agy","auto_title":true,"idle_minutes":30,"idle_minutes_set":true}`)
 	}
 	switch c.Str("harness") {
 	case sessionproto.HarnessAgy:
@@ -319,5 +319,5 @@ func deviceSystemAnswer(c hubtest.Call) json.RawMessage {
 	case sessionproto.HarnessCodex:
 		return json.RawMessage(`{"version":null}`)
 	}
-	return json.RawMessage(`{"version":"2.1.330"}`)
+	return json.RawMessage(`{"version":null}`)
 }

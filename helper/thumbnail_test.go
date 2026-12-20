@@ -41,12 +41,13 @@ func decodedSize(t *testing.T, data string) (w, h int, format string) {
 
 func TestSessionsImageMaxEdge(t *testing.T) {
 	e := testEnv(t)
-	path := e.Root + "/-w/" + sessionA + ".jsonl"
+	path := codexPath(e, sessionA)
 	opaque := base64.StdEncoding.EncodeToString(noisyPNG(t, 400, 200, 255))
 	clear := base64.StdEncoding.EncodeToString(noisyPNG(t, 120, 300, 128))
 	writeLines(t, path,
-		`{"type":"user","cwd":"/w","message":{"content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"`+opaque+`"}},`+
-			`{"type":"image","source":{"type":"base64","media_type":"image/png","data":"`+clear+`"}}]}}`)
+		`{"timestamp":"2026-12-01T08:00:00Z","type":"response_item","payload":{"type":"message","role":"user","content":[`+
+			`{"type":"input_image","image_url":"data:image/png;base64,`+opaque+`"},`+
+			`{"type":"input_image","image_url":"data:image/png;base64,`+clear+`"}]}}`)
 	c := startSessions(t, e)
 	get := func(ref, extra string) obj {
 		t.Helper()
@@ -69,17 +70,17 @@ func TestSessionsImageMaxEdge(t *testing.T) {
 
 func TestSessionsImageMinEdge(t *testing.T) {
 	e := testEnv(t)
-	path := e.Root + "/-w/" + sessionA + ".jsonl"
+	path := codexPath(e, sessionA)
 	tall := base64.StdEncoding.EncodeToString(noisyPNG(t, 240, 520, 255))
 	wide := base64.StdEncoding.EncodeToString(noisyPNG(t, 640, 300, 255))
 	ultraTall := base64.StdEncoding.EncodeToString(noisyPNG(t, 240, 1000, 255))
 	small := base64.StdEncoding.EncodeToString(noisyPNG(t, 120, 260, 255))
 	writeLines(t, path,
-		`{"type":"user","cwd":"/w","message":{"content":[`+
-			`{"type":"image","source":{"type":"base64","media_type":"image/png","data":"`+tall+`"}},`+
-			`{"type":"image","source":{"type":"base64","media_type":"image/png","data":"`+wide+`"}},`+
-			`{"type":"image","source":{"type":"base64","media_type":"image/png","data":"`+ultraTall+`"}},`+
-			`{"type":"image","source":{"type":"base64","media_type":"image/png","data":"`+small+`"}}]}}`)
+		`{"timestamp":"2026-12-01T08:00:00Z","type":"response_item","payload":{"type":"message","role":"user","content":[`+
+			`{"type":"input_image","image_url":"data:image/png;base64,`+tall+`"},`+
+			`{"type":"input_image","image_url":"data:image/png;base64,`+wide+`"},`+
+			`{"type":"input_image","image_url":"data:image/png;base64,`+ultraTall+`"},`+
+			`{"type":"input_image","image_url":"data:image/png;base64,`+small+`"}]}}`)
 	c := startSessions(t, e)
 	get := func(ref, extra string) obj {
 		t.Helper()

@@ -1,9 +1,11 @@
 package conv
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -15,16 +17,20 @@ func TestToolDetailEmptyFailedCommandShowsLocalizedExitCode(t *testing.T) {
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "run"})
 	l := h.link(0)
 
+	exit1, exit0, exit2 := 1, 0, 2
 	h.feed(c, l,
-		initLine("s1"),
-		`{"type":"assistant","message":{"id":"m1","content":[`+
-			`{"type":"tool_use","id":"c-empty","name":"Bash","input":{"command":"rg nope"}},`+
-			`{"type":"tool_use","id":"c-zero","name":"Bash","input":{"command":"zero"}},`+
-			`{"type":"tool_use","id":"c-text","name":"Bash","input":{"command":"fail"}}`+
-			`]}}`,
-		`{"type":"user","tool_use_result":{"exitCode":1},"message":{"content":[{"type":"tool_result","tool_use_id":"c-empty","is_error":true,"content":""}]}}`,
-		`{"type":"user","tool_use_result":{"exitCode":0},"message":{"content":[{"type":"tool_result","tool_use_id":"c-zero","is_error":true,"content":""}]}}`,
-		`{"type":"user","tool_use_result":{"exitCode":2},"message":{"content":[{"type":"tool_result","tool_use_id":"c-text","is_error":true,"content":"boom"}]}}`,
+		initLineFor(bridgeproto.HarnessCodex, "s1"),
+		busOut(bridgeproto.HarnessCodex, bridgeproto.AssistantMessageBody{
+			MessageID: "m1",
+			Blocks: []bridgeproto.ContentBlock{
+				{Type: "tool_use", ToolID: "c-empty", ToolName: "Bash", Input: json.RawMessage(`{"command":"rg nope"}`)},
+				{Type: "tool_use", ToolID: "c-zero", ToolName: "Bash", Input: json.RawMessage(`{"command":"zero"}`)},
+				{Type: "tool_use", ToolID: "c-text", ToolName: "Bash", Input: json.RawMessage(`{"command":"fail"}`)},
+			},
+		}),
+		busOut(bridgeproto.HarnessCodex, bridgeproto.ToolResultBody{ToolCallID: "c-empty", Status: bridgeproto.ToolFailed, IsError: true, ExitCode: &exit1, Text: ""}),
+		busOut(bridgeproto.HarnessCodex, bridgeproto.ToolResultBody{ToolCallID: "c-zero", Status: bridgeproto.ToolFailed, IsError: true, ExitCode: &exit0, Text: ""}),
+		busOut(bridgeproto.HarnessCodex, bridgeproto.ToolResultBody{ToolCallID: "c-text", Status: bridgeproto.ToolFailed, IsError: true, ExitCode: &exit2, Text: "boom"}),
 	)
 
 	wantZH := locales.In("zh-CN").StepShellNoOutputExit("1")

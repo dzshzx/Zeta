@@ -498,3 +498,45 @@ func TestSummarizeSquashesMultilinePreview(t *testing.T) {
 		t.Fatalf("Preview 未压单行：sum=%+v ok=%v err=%v", sum, ok, err)
 	}
 }
+
+func TestConcurrentAnnotationUpdatesPreserveAllFields(t *testing.T) {
+	agyDir := t.TempDir()
+	const sid = "aaaaaaaa-1111-4222-8333-444444444455"
+	done := make(chan error, 3)
+	go func() {
+		for range 20 {
+			if err := SetAnnotationTitle(agyDir, sid, "新的 名字"); err != nil {
+				done <- err
+				return
+			}
+		}
+		done <- nil
+	}()
+	go func() {
+		for range 20 {
+			if err := SetAnnotationArchived(agyDir, sid, true); err != nil {
+				done <- err
+				return
+			}
+		}
+		done <- nil
+	}()
+	go func() {
+		for range 20 {
+			if err := SetAnnotationPinned(agyDir, sid, true); err != nil {
+				done <- err
+				return
+			}
+		}
+		done <- nil
+	}()
+	for range 3 {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := ReadAnnotation(agyDir, sid)
+	if got.Title != "新的 名字" || !got.Archived || !got.Pinned {
+		t.Fatalf("并发写 annotation 丢失字段：%#v", got)
+	}
+}

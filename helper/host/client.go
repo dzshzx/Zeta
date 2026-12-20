@@ -22,11 +22,11 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/ready"
 	"github.com/dzshzx/Zeta/helper/locales"
-	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 const (
@@ -60,9 +60,10 @@ type Event interface{ event() }
 
 // Attached 表示连接已附着到托管进程，之后开始按序推送 Line。
 type Attached struct {
-	From   int
-	Key    string
-	Joined bool
+	BusProtocol int
+	From        int
+	Key         string
+	Joined      bool
 }
 
 // Line 表示输出日志中的一行 JSON 对象（不含换行）。
@@ -156,8 +157,11 @@ func (m *Manager) Start(opts StartOptions) (*Link, error) {
 	if err := checkWorkDir(opts.Cwd); err != nil {
 		return nil, err
 	}
-	harness := sessionproto.NormalizeHarness(opts.Harness)
-	parsed := parseLaunchArgs(opts.Args, opts.Env["ANTHROPIC_BASE_URL"])
+	if err := bridgeproto.ValidateHarness(opts.Harness); err != nil {
+		return nil, err
+	}
+	harness := opts.Harness
+	parsed := parseLaunchArgs(opts.Args)
 	heldCheck := opts.HeldElsewhere
 	if heldCheck == nil {
 		heldCheck = m.HeldElsewhere
@@ -330,12 +334,28 @@ func (m *Manager) FindRunningSession(session string) (Snapshot, bool) {
 	return Snapshot{}, false
 }
 
-// DirAlive 判断托管目录 dir 对应的守护进程（或旧版脚本托管进程/接入方）是否仍在运行。
+// DirAlive 判断托管目录 dir 对应的守护进程是否仍在运行。
+// 优先探测 host.sock；连接失败时回退校验 meta.json 中的 PID 与 ZETA_HOST 标记，
+// 防止升级切换期仍在运行的旧版 v8 托管目录被误删。
 func DirAlive(dir string) bool {
 	if _, err := SnapshotDir(dir); err == nil {
 		return true
 	}
-	return legacyDirAlive(dir)
+	return metaPIDAlive(dir)
+}
+
+func metaPIDAlive(dir string) bool {
+	meta, err := ReadMeta(dir)
+	if err != nil || meta.PID <= 0 {
+		return false
+	}
+	_, state, ok := fsutil.ProcStat(meta.PID)
+	if !ok || state == 'Z' || state == 'X' {
+		return false
+	}
+	cleanDir := filepath.Clean(dir)
+	mark := filepath.Base(filepath.Dir(filepath.Dir(cleanDir))) + "/" + filepath.Base(cleanDir)
+	return procHasMark(meta.PID, mark)
 }
 
 func (m *Manager) removeStaleDir(dir string) {
@@ -723,7 +743,7 @@ func (s *Link) handleAttached(resp sockResp) {
 		s.queue = append(first, s.queue...)
 	}
 	s.attached = true
-	ev := Attached{From: from, Key: s.key, Joined: s.joined}
+	ev := Attached{BusProtocol: resp.BusProtocol, From: from, Key: s.key, Joined: s.joined}
 	s.wake.Broadcast()
 	s.mu.Unlock()
 	s.deliver(ev)

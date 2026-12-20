@@ -8,27 +8,24 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 )
 
-// agy 1.5.21 改文件时 ACP diff 块里的 oldText、newText 是整份文件（testdata/agy-1.5.21-file-edits.jsonl 是真实 agy acp
-// 发来的三条 tool_call_update：edit_file 改 30 行文件的第 20 行、write_file 新建文件、write_file 整份重写已有文件），
-// 所以 buildToolPatch 算出的行号就是文件里的行号，可以当 structuredPatch 下发。
-func TestToolPatchFromRealDiffBlocks(t *testing.T) {
+func TestToolDiffFromRealDiffBlocks(t *testing.T) {
 	f, err := os.Open("testdata/agy-1.5.21-file-edits.jsonl")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer f.Close()
 	want := map[string]struct {
-		kind  string
-		hunks []bridgekit.PatchHunk
+		isCreate bool
+		hunks    []bridgeproto.PatchHunk
 	}{
-		"/tmp/agyprobe-ws/f.txt": {"update", []bridgekit.PatchHunk{{OldStart: 17, OldLines: 7, NewStart: 17, NewLines: 7,
+		"/tmp/agyprobe-ws/f.txt": {false, []bridgeproto.PatchHunk{{OldStart: 17, OldLines: 7, NewStart: 17, NewLines: 7,
 			Lines: []string{" l17", " l18", " l19", "-l20", "+L20", " l21", " l22", " l23"}}}},
-		"/tmp/agyprobe-ws/g.txt": {"create", []bridgekit.PatchHunk{{OldStart: 1, OldLines: 0, NewStart: 1, NewLines: 2,
+		"/tmp/agyprobe-ws/g.txt": {true, []bridgeproto.PatchHunk{{OldStart: 1, OldLines: 0, NewStart: 1, NewLines: 2,
 			Lines: []string{"+one", "+two"}}}},
-		"/tmp/agyprobe-ws/h.txt": {"update", []bridgekit.PatchHunk{{OldStart: 1, OldLines: 3, NewStart: 1, NewLines: 3,
+		"/tmp/agyprobe-ws/h.txt": {false, []bridgeproto.PatchHunk{{OldStart: 1, OldLines: 3, NewStart: 1, NewLines: 3,
 			Lines: []string{" a1", "-a2", "+B2", " a3"}}}},
 	}
 	sc := bufio.NewScanner(f)
@@ -48,9 +45,10 @@ func TestToolPatchFromRealDiffBlocks(t *testing.T) {
 				t.Fatalf("用例里多了 %s", blk.Path)
 			}
 			seen++
-			p := buildToolPatch(blk.OldText, blk.NewText)
-			if p["type"] != w.kind || !reflect.DeepEqual(p["structuredPatch"], w.hunks) {
-				t.Errorf("%s(%s)：type=%v structuredPatch=%+v，想要 %s %+v", u.Name, blk.Path, p["type"], p["structuredPatch"], w.kind, w.hunks)
+			td := buildToolDiff(blk.Path, blk.OldText, blk.NewText)
+			isCreate := td.OldText == nil || *td.OldText == ""
+			if isCreate != w.isCreate || !reflect.DeepEqual(td.Hunks, w.hunks) {
+				t.Errorf("%s(%s)：create=%v hunks=%+v，想要 create=%v %+v", u.Name, blk.Path, isCreate, td.Hunks, w.isCreate, w.hunks)
 			}
 		}
 	}
@@ -62,10 +60,14 @@ func TestToolPatchFromRealDiffBlocks(t *testing.T) {
 	}
 }
 
-func TestBuildToolPatchSkipsOverMaxLines(t *testing.T) {
+func TestBuildToolDiffSkipsOverMaxLines(t *testing.T) {
 	bigOld := strings.Repeat("line\n", 1001)
 	bigNew := strings.Repeat("changed\n", 1001)
-	if got := buildToolPatch(bigOld, bigNew); got != nil {
-		t.Fatalf("新旧合计超过 %d 行应返回 nil，实际：%v", maxDiffLines, got)
+	td := buildToolDiff("/tmp/big.txt", &bigOld, bigNew)
+	if len(td.Hunks) != 0 {
+		t.Fatalf("新旧合计超过 %d 行应省略 Hunks，实际：%v", maxDiffLines, td.Hunks)
+	}
+	if td.Path != "/tmp/big.txt" || td.OldText == nil || td.NewText != bigNew {
+		t.Fatalf("省略 Hunks 时仍应保留 Path/OldText/NewText: %+v", td)
 	}
 }

@@ -29,6 +29,7 @@ data class UsageTurnView(
     val speed: String = "",
     val cost: String = "",
     val detail: String = "",
+    val thoughtTokens: Long = 0L,
 )
 
 /** 界面直接消费的对话用量视图（中枢 `hub/mobile.UsageView`）：数值与明细已由中枢按当前界面语言格式化好。 */
@@ -39,9 +40,6 @@ data class UsageView(
     val context: String = "",
     val contextKnown: Boolean = false,
     val contextEstimated: Boolean = false,
-    val autoCompactOff: Boolean = false,
-    val compactAt: String = "",
-    val compactPercent: Int? = null,
     val compactions: Int = 0,
     val model: String = "",
     val appliedEffort: String = "",
@@ -53,6 +51,8 @@ data class UsageView(
     val cacheRead: String = "",
     val cacheWrite: String = "",
     val output: String = "",
+    val thoughtTokens: String = "",
+    val totalThoughtTokens: Long = 0L,
     val cost: String = "",
     val ttft: String = "",
     val speed: String = "",
@@ -103,24 +103,10 @@ internal fun contextNotes(usage: UsageView): List<String> = buildList {
 private fun contextStatusNote(usage: UsageView): String? =
     when {
         !usage.contextKnown -> Strings.composerContextEmpty()
-        usage.autoCompactOff && usage.level == ContextLevel.Critical ->
-            Strings.composerContextFullNoAuto()
-        usage.autoCompactOff -> Strings.composerContextNoAuto()
         usage.level == ContextLevel.Critical -> Strings.composerContextFull()
         usage.contextEstimated -> Strings.composerContextEstimated()
         else -> null
     }
 
-private fun contextCompactLine(usage: UsageView): String {
-    val autoCompact =
-        if (usage.compactAt.isNotEmpty() && !usage.autoCompactOff) {
-            usage.compactPercent?.let {
-                Strings.composerCompactAtPercent(usage.compactAt, it)
-            } ?: Strings.composerCompactAt(usage.compactAt)
-        } else {
-            null
-        }
-    val compactions =
-        if (usage.compactions > 0) Strings.composerCompactions(usage.compactions) else null
-    return listOfNotNull(autoCompact, compactions).joinToString(" · ")
-}
+private fun contextCompactLine(usage: UsageView): String =
+    if (usage.compactions > 0) Strings.composerCompactions(usage.compactions) else ""

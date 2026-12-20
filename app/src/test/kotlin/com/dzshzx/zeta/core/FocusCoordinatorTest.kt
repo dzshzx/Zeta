@@ -790,7 +790,7 @@ class FocusCoordinatorTest {
                                 key = "c1",
                                 title = "帮我查一下老板昨晚发的机密合同",
                                 modelLabel = "Claude Sonnet 4.5",
-                                harness = Harnesses.CLAUDE,
+                                harness = Harnesses.AGY,
                                 step = Step("正在思考", StepKind.THINKING),
                             ),
                         ),

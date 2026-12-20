@@ -19,8 +19,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.bool
-import com.dzshzx.zeta.core.claude.McpNames
+import com.dzshzx.zeta.core.harness.McpNames
 import com.dzshzx.zeta.core.hub.HubException
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.str
@@ -195,60 +194,13 @@ class ToolPermissionsDetailTest {
     }
 
     @Test
-    fun permissionExtrasShownOnlyForClaudeAndToggleDisableBypass() {
+    fun harnessRulesScreenLoadsGlobalAndProjectInstructions() {
         var loaded = false
-        var disableValue: String? = null
         val transport =
-            InMemoryHubTransport()
-                .onCore("config.permissions.read") {
-                    loaded = true
-                    Json.parseToJsonElement(EXTRAS_VIEW)
-                }
-                .onCore("config.permissions.setDisableBypassPermissions") { params ->
-                    disableValue = params.str("value")
-                    Json.parseToJsonElement(EXTRAS_VIEW_DISABLED)
-                }
-        testDeviceHarness(app, transport = transport).use { harness ->
-            harness.deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation))
-            compose.setContent {
-                ZetaTheme {
-                    CompositionLocalProvider(
-                        LocalSettings provides harness.settings,
-                        LocalDeviceSettings provides harness.deviceSettings,
-                        LocalHubBridge provides harness.bridge,
-                    ) {
-                        ToolPermissionsScreen(
-                            backend = Fixtures.workstation.id,
-                            harness = Harnesses.CLAUDE,
-                            onBack = {},
-                        )
-                    }
-                }
+            InMemoryHubTransport().onCore("config.memory.read") {
+                loaded = true
+                Json.parseToJsonElement(RULES_VIEW)
             }
-            awaitUi { loaded && present(hasText(Strings.setupToolPermMoreBuiltin())) }
-            scrollListTo(Strings.setupToolPermDisableBypassTitle())
-            assertTrue(present(hasText(Strings.setupToolPermExtrasTitle())))
-            assertTrue(present(hasText(Strings.setupToolPermAdditionalDirsTitle())))
-            assertTrue(present(hasText(Strings.setupToolPermAutoModeTitle())))
-            compose.onNodeWithText(Strings.setupToolPermDisableBypassTitle()).performClick()
-            awaitUi { disableValue == "disable" }
-        }
-    }
-
-    @Test
-    fun claudeMemoryAutoDreamToggleCallsRpc() {
-        var loaded = false
-        var dreamOn: Boolean? = null
-        val transport =
-            InMemoryHubTransport()
-                .onCore("config.memory.read") {
-                    loaded = true
-                    Json.parseToJsonElement(MEMORY_VIEW)
-                }
-                .onCore("config.memory.setAutoDream") { params ->
-                    dreamOn = params.bool("on")
-                    Json.parseToJsonElement("{}")
-                }
         testDeviceHarness(app, transport = transport).use { harness ->
             harness.deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation))
             compose.setContent {
@@ -258,19 +210,16 @@ class ToolPermissionsDetailTest {
                         LocalDeviceSettings provides harness.deviceSettings,
                         LocalHubBridge provides harness.bridge,
                     ) {
-                        ClaudeMemoryScreen(
+                        HarnessRulesScreen(
                             backend = Fixtures.workstation.id,
-                            harness = Harnesses.CLAUDE,
+                            harness = Harnesses.AGY,
                             onBack = {},
                         )
                     }
                 }
             }
             awaitUi { loaded && !present(hasText(Strings.commonReading())) }
-            scrollListTo(Strings.setupMemoryAutoDream())
-            assertTrue(present(hasText(Strings.setupMemoryAutoDream())))
-            compose.onNodeWithText(Strings.setupMemoryAutoDream()).performClick()
-            awaitUi { dreamOn == true }
+            assertTrue(present(hasText("AGENTS.md", substring = true)))
         }
     }
 
@@ -283,11 +232,7 @@ class ToolPermissionsDetailTest {
         const val USER_SERVERS = """{"servers":[{"name":"gh","rule":"mcp__gh","scope":"user"}]}"""
         const val USER_FOCUS = """{"focus":{"name":"gh","rule":"mcp__gh","scope":"user"}}"""
         const val TOOLS = """[{"name":"create_issue","description":"Open a new issue"}]"""
-        const val EXTRAS_VIEW =
-            """{"servers":[],"additionalDirectories":["/opt/shared"],"autoMode":{"allow":["Read"]},"disableBypassPermissionsMode":""}"""
-        const val EXTRAS_VIEW_DISABLED =
-            """{"servers":[],"additionalDirectories":["/opt/shared"],"autoMode":{"allow":["Read"]},"disableBypassPermissionsMode":"disable"}"""
-        const val MEMORY_VIEW =
-            """{"autoMemory":true,"autoDream":false,"forcedOff":false,"instructions":{"path":"/h/.claude/CLAUDE.md","exists":true,"size":10},"projects":[],"files":[]}"""
+        const val RULES_VIEW =
+            """{"user":{"path":"/h/.gemini/config/rules/AGENTS.md","exists":true,"size":10},"project":{"path":"/w/AGENTS.md","exists":true,"size":20},"projects":[],"files":[]}"""
     }
 }

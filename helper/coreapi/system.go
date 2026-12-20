@@ -6,7 +6,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-// 这一组是 system.* 方法：这台主机的负载、闲置超时和 Claude Code 版本。
+// 这一组是 system.* 方法：这台主机的负载、闲置超时和 CLI 版本。
 
 // CPU 是这台主机整机的 CPU 负载（helper/cpu.go）。
 type CPU struct {
@@ -33,9 +33,6 @@ func (cl *Client) SetSettings(ctx context.Context, patch sessionproto.CoreSettin
 	if patch.AutoTitle != nil {
 		p["auto_title"] = *patch.AutoTitle
 	}
-	if patch.AutoCompactPercent != nil {
-		p["auto_compact_percent"] = *patch.AutoCompactPercent
-	}
 	if patch.DefaultCwd != nil {
 		p["default_cwd"] = *patch.DefaultCwd
 	}
@@ -53,8 +50,8 @@ func (cl *Client) WatchSettings(ctx context.Context, watch bool) error {
 	return call(ctx, cl.c, "system.settings_watch", params{"watch": watch})
 }
 
-// ClaudeUpdate 是在主机上跑一次 CLI 安装或更新的结果。
-type ClaudeUpdate struct {
+// CLIUpdate 是在主机上跑一次 CLI 安装或更新的结果。
+type CLIUpdate struct {
 	OK      bool   `json:"ok"`             // 命令退出码为 0
 	Before  string `json:"before"`         // 更新前的版本，没装时为空串
 	Version string `json:"version"`        // 更新后的版本，没装时为空串
@@ -73,14 +70,14 @@ func (cl *Client) CLIVersion(ctx context.Context) (string, error) {
 
 // UpdateCLI 按当前 Client 绑定的 harness 更新对应 CLI（system.cli_update，最多 5 分钟）；
 // 同一工具已有安装或更新在跑时出错。
-func (cl *Client) UpdateCLI(ctx context.Context) (ClaudeUpdate, error) {
-	return get[ClaudeUpdate](ctx, cl.c, "system.cli_update", nil)
+func (cl *Client) UpdateCLI(ctx context.Context) (CLIUpdate, error) {
+	return get[CLIUpdate](ctx, cl.c, "system.cli_update", nil)
 }
 
 // InstallCLI 按当前 Client 绑定的 harness 安装对应 CLI（system.cli_install，最多 5 分钟）；
 // 同一工具已有安装或更新在跑时出错。
-func (cl *Client) InstallCLI(ctx context.Context) (ClaudeUpdate, error) {
-	return get[ClaudeUpdate](ctx, cl.c, "system.cli_install", nil)
+func (cl *Client) InstallCLI(ctx context.Context) (CLIUpdate, error) {
+	return get[CLIUpdate](ctx, cl.c, "system.cli_install", nil)
 }
 
 // Harnesses 是这台主机的核心认得的每种工具的描述，按界面名字母序（system.harnesses，先后见 harnessdef.Infos）。叫法是源语言，

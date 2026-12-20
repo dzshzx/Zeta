@@ -35,9 +35,6 @@ androidComponents {
         variant.sources.kotlin?.addStaticSourceDirectory(
             rootProject.layout.projectDirectory.dir("app/src/shared/kotlin").asFile.path,
         )
-        variant.sources.assets?.addStaticSourceDirectory(
-            rootProject.layout.projectDirectory.dir("tools/fake-claude").asFile.path,
-        )
     }
 }
 

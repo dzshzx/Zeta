@@ -13,7 +13,7 @@ import (
 
 // 后台任务页上的说法（同手机版 TaskLabels.kt）。
 
-// taskKind 是任务的种类：后台命令、监视器、子代理（带类型），别的用 Claude Code 报的类型。
+// taskKind 是任务的种类：后台命令、监视器、子代理（带类型），别的用工具报的类型。
 func taskKind(t tasks.Task) string {
 	switch t.Kind {
 	case tasks.KindCommand:
@@ -81,7 +81,7 @@ func outputHeader(o tasks.Output) string {
 
 const maxStopSummaryTitleRunes = 80
 
-// stopSummary 是停止确认框里的说明：是哪个任务；子代理停下后 Claude 会接着处理。
+// stopSummary 是停止确认框里的说明：是哪个任务；子代理停下后主对话会接着处理。
 func stopSummary(t tasks.Task) string {
 	title := clipRunes(taskTitle(t), maxStopSummaryTitleRunes)
 	if t.Kind == tasks.KindAgent && t.Workflow == nil {

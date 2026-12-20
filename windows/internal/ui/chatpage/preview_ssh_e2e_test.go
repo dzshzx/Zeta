@@ -12,7 +12,7 @@ import (
 // 经临时 SSH 主机和真实的 zeta-helper 读取网页与资源，目录边界由主机在打开文件时复核。
 func TestHTMLPreviewThroughCore(t *testing.T) {
 	f := newCoreFixture(t, 860)
-	f.fakeClaude(t, `{"steps":[{"text":"好"}]}
+	f.fakeAgy(t, `{"steps":[{"text":"好"}]}
 `)
 	root := f.core.Server.Home
 	site := filepath.Join(root, "网站 1")

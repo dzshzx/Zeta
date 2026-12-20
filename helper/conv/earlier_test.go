@@ -5,7 +5,6 @@ import (
 	"reflect"
 	"sync/atomic"
 	"testing"
-	"testing/synctest"
 )
 
 func TestEarlierPage(t *testing.T) {
@@ -89,64 +88,6 @@ func TestEarlierStaleAndRest(t *testing.T) {
 func waitLoaded(t *testing.T, h *harness, c *Conversation) {
 	t.Helper()
 	waitFor(t, "历史载完", func() bool { h.settle(c); return h.state(1, "loading_history") == false })
-}
-
-func TestEarlierWaitsForRewind(t *testing.T) { synctest.Test(t, testEarlierWaitsForRewind) }
-func testEarlierWaitsForRewind(t *testing.T) {
-	h := newHarness(t)
-	h.history = HistoryResult{
-		Skipped: 4,
-		Anchor:  "u1",
-		Events: []HistoryEvent{
-			histUser("u1", "一"),
-			histAnswer("m1", "回答一"),
-		},
-	}
-	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "file": "/f.jsonl", "cwd": "/w"})
-	c := h.conv(1, "a")
-	waitLoaded(t, h, c)
-	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "二"})
-	l := h.link(0)
-	h.feed(c, l, initLine("s1"))
-	h.feed(c, l, answerLines("m2", "回答二")...)
-	h.feed(c, l, resultOK)
-	h.mu.Lock()
-	h.history = HistoryResult{
-		Skipped: 0,
-		Events:  []HistoryEvent{histUser("u0", "早的问题")},
-	}
-	h.mu.Unlock()
-	second := h.item(1, "user", "二")
-	h.call(1, "conv.drop", map[string]any{"conv": "a", "target": second["id"]})
-	_, id := waitRequest(t, l, "rewind_conversation", 1)
-
-	done := make(chan error, 1)
-	go func() {
-		_, err := h.m.Request(1, "conv.earlier", []byte(`{"conv":"a"}`))
-		done <- err
-	}()
-	waitFor(t, "更早一页读完、等剪完再接", func() bool {
-		v, _ := c.Call(func() (any, error) { return c.deferredEarlier != nil, nil })
-		return v == true
-	})
-	synctest.Wait()
-	select {
-	case err := <-done:
-		t.Fatalf("剪完之前就接上了：%v", err)
-	default:
-	}
-	h.respond(c, l, id, `{"rewound":true}`, "")
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
-	h.settle(c)
-	if got := h.texts(1); !reflect.DeepEqual(got, []string{"user:早的问题", "user:一", "answer:回答一"}) {
-		t.Fatalf("条目：%v", got)
-	}
-	wantReq := HistoryRequest{File: "/f.jsonl", Cwd: "/w", Paging: true, End: 4, Anchor: "u1"}
-	if got := h.historyReqs[len(h.historyReqs)-1]; got != wantReq {
-		t.Fatalf("要页的请求：%+v，应为 %+v", got, wantReq)
-	}
 }
 
 func TestEmptyConversationEncoding(t *testing.T) {

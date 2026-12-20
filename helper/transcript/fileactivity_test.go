@@ -10,12 +10,12 @@ import (
 )
 
 func TestFileActivityKindsAndSizeUnder120B(t *testing.T) {
-	// 1. Read with Claude toolUseResult rich counts (even when Result is clipped at 6000 chars)
+	// 1. read_file with toolUseResult rich counts (even when Result is clipped at 6000 chars)
 	clipped := strings.Repeat("x\n", 100) + fsutil.TruncMark
 	readStep := &Step{
 		Kind:   StepTool,
 		ID:     "r1",
-		Name:   "Read",
+		Name:   "read_file",
 		Input:  rawJSON(`{"file_path":"/repo/main.go","offset":10,"limit":50}`),
 		Status: ToolSuccess,
 		Result: clipped,
@@ -50,11 +50,11 @@ func TestFileActivityKindsAndSizeUnder120B(t *testing.T) {
 		t.Fatalf("agy read FileActivity = %+v", agyRead.FileActivity)
 	}
 
-	// 3. Grep with Claude toolUseResult
+	// 3. grep_search with toolUseResult
 	grepStep := &Step{
 		Kind:   StepTool,
 		ID:     "g1",
-		Name:   "Grep",
+		Name:   "grep_search",
 		Input:  rawJSON(`{"pattern":"HunkGapLines","path":"/repo/hub"}`),
 		Status: ToolSuccess,
 		Result: clipped,
@@ -70,11 +70,11 @@ func TestFileActivityKindsAndSizeUnder120B(t *testing.T) {
 		t.Fatalf("grep FileActivity = %+v", grepStep.FileActivity)
 	}
 
-	// 4. Glob
+	// 4. find_by_name
 	globStep := &Step{
 		Kind:   StepTool,
 		ID:     "gl1",
-		Name:   "Glob",
+		Name:   "find_by_name",
 		Input:  rawJSON(`{"pattern":"**/*.go","path":"/repo"}`),
 		Status: ToolSuccess,
 		Result: "a.go\nb.go\nc.go\n",
@@ -111,8 +111,8 @@ func TestFileActivityKindsAndSizeUnder120B(t *testing.T) {
 		t.Fatalf("codex list_path step = icon:%q fa:%+v", codexListStep.Icon, codexListStep.FileActivity)
 	}
 
-	// 6. ToolSearch and LSP must NOT be treated as ToolGrep / FileActivity
-	for _, name := range []string{"ToolSearch", "LSP"} {
+	// 6. Non-file tools must NOT be treated as ToolGrep / FileActivity
+	for _, name := range []string{"search_web", "manage_task"} {
 		st := &Step{Kind: StepTool, ID: "x", Name: name, Input: rawJSON(`{"query":"foo"}`), Status: ToolSuccess, Result: "ok"}
 		st.derive()
 		if st.FileActivity != nil {
@@ -168,7 +168,7 @@ func TestCommandTitleSkipsHashComments(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			in, _ := json.Marshal(map[string]any{"command": tc.cmd})
-			got := PresentLook("Bash", in, "zh-Hans").Title
+			got := PresentLook("run_command", in, "zh-Hans").Title
 			if got != tc.want {
 				t.Errorf("title = %q, want %q", got, tc.want)
 			}
@@ -392,7 +392,7 @@ func TestStepInlineFileActivityPreviewAndLeanStripping(t *testing.T) {
 	st := &Step{
 		Kind:   StepTool,
 		ID:     "gl-inline",
-		Name:   "Glob",
+		Name:   "find_by_name",
 		Input:  rawJSON(`{"pattern":"**/*.go"}`),
 		Status: ToolSuccess,
 		Result: body.String(),
@@ -418,7 +418,7 @@ func TestStepInlineFileActivityPreviewAndLeanStripping(t *testing.T) {
 	failStep := &Step{
 		Kind:   StepTool,
 		ID:     "r-fail",
-		Name:   "Read",
+		Name:   "read_file",
 		Input:  rawJSON(`{"file_path":"/nope"}`),
 		Status: ToolFailed,
 		Result: "file not found",
@@ -429,11 +429,11 @@ func TestStepInlineFileActivityPreviewAndLeanStripping(t *testing.T) {
 	}
 }
 
-func TestReadActivityClaudeCatLinesWithoutMeta(t *testing.T) {
+func TestReadActivityCatLinesWithoutMeta(t *testing.T) {
 	st := &Step{
 		Kind:   StepTool,
 		ID:     "r-cat",
-		Name:   "Read",
+		Name:   "read_file",
 		Input:  rawJSON(`{"file_path":"/repo/main.go","offset":15}`),
 		Status: ToolSuccess,
 		Result: "    15→package main\n    16→\n    17→func main() {}\n",
@@ -450,7 +450,7 @@ func TestReadActivityClaudeCatLinesWithoutMeta(t *testing.T) {
 	stTop := &Step{
 		Kind:   StepTool,
 		ID:     "r-cat-top",
-		Name:   "Read",
+		Name:   "read_file",
 		Input:  rawJSON(`{"file_path":"/repo/main.go"}`),
 		Status: ToolSuccess,
 		Result: "     1\talpha\n     2\tbeta\n",

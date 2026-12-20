@@ -3,25 +3,33 @@ package agybridge
 import (
 	"cmp"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
-func (b *bridge) handleUserMessage(uuid string, shouldQuery *bool, rawContent json.RawMessage) {
-	blocks, text := bridgekit.ParseInboundUserContent(rawContent)
-	if b.HandleContextNote(uuid, shouldQuery, text) {
+func (b *bridge) handleUserPrompt(m bridgeproto.UserPromptBody) {
+	var texts []string
+	for _, blk := range m.Blocks {
+		if blk.Type == "text" {
+			texts = append(texts, blk.Text)
+		}
+	}
+	text := strings.Join(texts, "\n")
+	if b.handleContextNote(m.CommandUUID, m.ShouldQuery, text) {
 		return
 	}
-	if strings.TrimSpace(text) == "/clear" && len(blocks) <= 1 {
-		b.enqueueClear(uuid)
+	if m.IsClear || (strings.TrimSpace(text) == "/clear" && len(m.Blocks) <= 1) {
+		b.enqueueClear(m.CommandUUID)
 		return
 	}
 	q := queuedPrompt{
-		PromptMeta: bridgekit.PromptMeta{UUID: uuid, WaitCh: b.ConfigBarrier()},
-		blocks:     blocks,
+		PromptMeta: bridgekit.PromptMeta{UUID: m.CommandUUID, WaitCh: b.ConfigBarrier()},
+		blocks:     slices.Clone(m.Blocks),
 		text:       text,
 		notes:      b.TakeContextNotes(),
 	}
@@ -30,9 +38,8 @@ func (b *bridge) handleUserMessage(uuid string, shouldQuery *bool, rawContent js
 
 func (b *bridge) enqueuePrompt(q queuedPrompt) {
 	if b.curStream != nil && b.curStream.outOfTurn {
-		// 协调者自己醒来输出时用户发了新消息：新消息抢占这段输出，当时挂着的确认随之撤回，告诉界面是因为新消息
 		b.cancelPendingPromptsFor(false, cancelReasonNewMessage)
-		b.finishOutOfTurnLocked("end_turn")
+		b.finishOutOfTurnLocked(bridgeproto.StopReasonEndTurn)
 	}
 	if b.canPreemptActiveTurn() {
 		b.startPreemptingTurnLocked(q)
@@ -60,9 +67,6 @@ func (b *bridge) canStepInjectLocked() bool {
 	return ts != nil && !ts.outOfTurn && ts == b.activeTurn.stream
 }
 
-// startStepInjectTurnLocked 将当前活跃轮次的归属交棒给单步插话 prompt：
-// 立即并发发出 session/prompt 以便 agy acp 在当前步骤完成时接管，共享同一条 turnStream 以承接进行中的工具结果；
-// 此时暂不发出 command_lifecycle/started，先记入 pendingStepSteers，等当前步骤完成后再推进消息号并对外宣布开始。
 func (b *bridge) startStepInjectTurnLocked(q queuedPrompt) {
 	prev := b.activeTurn
 	prev.steered = true
@@ -85,12 +89,9 @@ func (b *bridge) flushPendingStepSteersLocked() {
 	}
 	b.curStream.CloseOpenBlock()
 	b.curStream.AdvanceMsg()
-	// 插话之后的输出才属于整轮结束时挂锚点的那条用户消息，交棒前的消息号不能沿用
 	b.curStream.lastMessageID = ""
 	for _, q := range b.pendingStepSteers {
-		if q.UUID != "" {
-			b.Emit(map[string]any{"type": "command_lifecycle", "command_uuid": q.UUID, "state": "started"})
-		}
+		b.emitCommandLifecycle(q.UUID, bridgeproto.LifecycleStarted)
 	}
 	b.pendingStepSteers = nil
 	b.stepInjectHandedOff = false
@@ -98,23 +99,21 @@ func (b *bridge) flushPendingStepSteersLocked() {
 
 func (b *bridge) cancelPendingStepSteersLocked() {
 	for _, q := range b.pendingStepSteers {
-		if q.UUID != "" {
-			b.Emit(map[string]any{"type": "command_lifecycle", "command_uuid": q.UUID, "state": "cancelled"})
-		}
+		b.emitCommandLifecycle(q.UUID, bridgeproto.LifecycleCancelled)
 	}
 	b.pendingStepSteers = nil
 	b.stepInjectHandedOff = false
 }
 
 func (b *bridge) enqueueClear(uuid string) {
-	b.queue.ReplaceWithClear(queuedPrompt{PromptMeta: bridgekit.PromptMeta{UUID: uuid, WaitCh: b.ConfigBarrier(), Clear: true}}, b.Emit)
+	b.replaceQueueWithClear(queuedPrompt{PromptMeta: bridgekit.PromptMeta{UUID: uuid, WaitCh: b.ConfigBarrier(), Clear: true}})
 	b.cancelPendingStepSteersLocked()
 	if b.activeTurn != nil {
 		b.activeTurn.interrupted = true
 	}
 	wasOutOfTurn := b.curStream != nil && b.curStream.outOfTurn
 	if wasOutOfTurn {
-		b.finishOutOfTurnLocked("cancelled")
+		b.finishOutOfTurnLocked(bridgeproto.StopReasonCancelled)
 	}
 	if b.activeTurn == nil && b.inFlightTurns == 0 {
 		if wasOutOfTurn && b.SessionID() != "" {
@@ -203,7 +202,7 @@ func (b *bridge) runPromptTurn(t *turnState) {
 	}()
 	if t.q.UUID != "" {
 		if !b.RunOnLoop(func() {
-			b.Emit(map[string]any{"type": "command_lifecycle", "command_uuid": t.q.UUID, "state": "started"})
+			b.emitCommandLifecycle(t.q.UUID, bridgeproto.LifecycleStarted)
 		}) {
 			return
 		}
@@ -213,11 +212,10 @@ func (b *bridge) runPromptTurn(t *turnState) {
 	}
 	if err := b.ensureSession(); err != nil {
 		b.PostToLoop(func() {
-			b.Emit(map[string]any{
-				"type":     "result",
-				"subtype":  "error_during_execution",
-				"is_error": true,
-				"result":   err.Error(),
+			b.emitBus(bridgeproto.Header{}, bridgeproto.TurnResultBody{
+				Outcome:      bridgeproto.OutcomeFailed,
+				IsError:      true,
+				ErrorMessage: err.Error(),
 			})
 		})
 		return
@@ -241,7 +239,7 @@ func (b *bridge) runPromptTurn(t *turnState) {
 		b.emitSystemInitLocked(sid, model)
 		if b.queue.HasClear() || t.interrupted {
 			t.finished = true
-			b.emitPromptResult(sid, acpPromptResult{StopReason: "cancelled"}, b.Now().Sub(t.start).Milliseconds())
+			b.emitPromptResult(sid, acpPromptResult{StopReason: bridgeproto.StopReasonCancelled}, b.Now().Sub(t.start).Milliseconds())
 			cancelled = true
 			return
 		}
@@ -298,11 +296,8 @@ func (b *bridge) runConcurrentPromptTurn(t *turnState) {
 	})
 }
 
-// callPrompt 发出 session/prompt 并收尾本轮。应答由读 agy 输出的协程按到达顺序投进事件循环先行结算，
-// 与它前后的 session/update 通知保持子进程原本的次序；等在 Call 上的协程醒得早晚不再影响交棒与插话宣布的先后。
 func (b *bridge) callPrompt(t *turnState, params map[string]any) {
 	settled := make(chan promptSettlement, 1)
-	// 应答与错误只经 onReply 进结算，调用协程从 settled 取，免得两条路各拿一份
 	_, _ = b.acp.CallOrdered("session/prompt", params, func(raw json.RawMessage, err error) {
 		b.postPromptSettle(t, raw, err, settled)
 	})
@@ -403,12 +398,10 @@ func (b *bridge) emitTurnErrorAndFinishLocked(t *turnState, err error) {
 	if !t.finished {
 		t.finished = true
 		b.media.stopWaiting()
-		b.Emit(map[string]any{
-			"type":       "result",
-			"subtype":    "error_during_execution",
-			"is_error":   true,
-			"session_id": t.sid,
-			"result":     err.Error(),
+		b.emitBus(bridgeproto.Header{SessionID: t.sid}, bridgeproto.TurnResultBody{
+			Outcome:      bridgeproto.OutcomeFailed,
+			IsError:      true,
+			ErrorMessage: err.Error(),
 		})
 	}
 	b.finishPreemptionHandoffLocked(t)
@@ -419,10 +412,8 @@ func (b *bridge) emitTurnSuccessAndFinishLocked(t *turnState, pr acpPromptResult
 	if !t.finished {
 		t.finished = true
 		if isCompactPrompt(t.q.text) && pr.StopReason != "cancelled" {
-			b.Emit(map[string]any{
-				"type":       "system",
-				"subtype":    "compact_boundary",
-				"session_id": t.sid,
+			b.emitBus(bridgeproto.Header{SessionID: t.sid}, bridgeproto.CompactBoundaryBody{
+				Trigger: "manual",
 			})
 		}
 		b.emitPromptResultWithTiming(t.sid, pr, max(int64(0), b.Now().Sub(t.start).Milliseconds()), forkMsgID, t.stream)
@@ -456,7 +447,7 @@ func (b *bridge) forceFinishPreemptedLocked() {
 		b.curStream = nil
 	}
 	b.cancelPendingPrompts(false)
-	b.emitPromptResultWithTiming(prev.sid, acpPromptResult{StopReason: "end_turn"}, max(int64(0), b.Now().Sub(prev.start).Milliseconds()), prev.stream.lastMessageID, nil)
+	b.emitPromptResultWithTiming(prev.sid, acpPromptResult{StopReason: bridgeproto.StopReasonEndTurn}, max(int64(0), b.Now().Sub(prev.start).Milliseconds()), prev.stream.lastMessageID, nil)
 }
 
 func (b *bridge) activatePendingTurnLocked() {
@@ -465,9 +456,7 @@ func (b *bridge) activatePendingTurnLocked() {
 		return
 	}
 	b.pendingTurn = nil
-	if next.q.UUID != "" {
-		b.Emit(map[string]any{"type": "command_lifecycle", "command_uuid": next.q.UUID, "state": "started"})
-	}
+	b.emitCommandLifecycle(next.q.UUID, bridgeproto.LifecycleStarted)
 	b.emitSystemInitLocked(cmp.Or(next.sid, b.SessionID()), b.currentModel)
 	b.curStream = next.stream
 	updates := b.pendingUpdates
@@ -482,24 +471,24 @@ func isCompactPrompt(text string) bool {
 	return trimmed == "/compact" || strings.HasPrefix(trimmed, "/compact ")
 }
 
-func toACPPromptBlocks(blocks []bridgekit.InboundBlock) []map[string]any {
+func toACPPromptBlocks(blocks []bridgeproto.ContentBlock) []map[string]any {
 	out := make([]map[string]any, 0, len(blocks))
 	for _, blk := range blocks {
-		switch blk.Kind {
+		switch blk.Type {
 		case "text":
 			out = append(out, map[string]any{"type": "text", "text": blk.Text})
 		case "image":
-			out = append(out, map[string]any{"type": "image", "mimeType": blk.MediaType, "data": blk.Data})
+			out = append(out, map[string]any{"type": "image", "mimeType": cmp.Or(blk.MediaType, "image/png"), "data": blk.Data})
 		}
 	}
 	return out
 }
 
-func (b *bridge) savePromptImages(sid string, blocks []bridgekit.InboundBlock) {
+func (b *bridge) savePromptImages(sid string, blocks []bridgeproto.ContentBlock) {
 	var imgs []agystore.ImageInput
 	for _, blk := range blocks {
-		if blk.Kind == "image" && blk.Data != "" {
-			imgs = append(imgs, agystore.ImageInput{MediaType: blk.MediaType, Data: blk.Data})
+		if blk.Type == "image" && blk.Data != "" {
+			imgs = append(imgs, agystore.ImageInput{MediaType: cmp.Or(blk.MediaType, "image/png"), Data: blk.Data})
 		}
 	}
 	if len(imgs) == 0 {
@@ -523,18 +512,20 @@ func prependPromptContext(blocks []map[string]any, notes []string, sysPrompt str
 	return append(extra, blocks...)
 }
 
-func (b *bridge) accumulateUsageLocked(pr acpPromptResult) (inTok, outTok, cacheRead, cacheWrite int64) {
+func (b *bridge) accumulateUsageLocked(pr acpPromptResult) (inTok, outTok, thoughtTok, cacheRead, cacheWrite int64) {
 	if pr.Usage == nil {
-		return 0, 0, 0, 0
+		return 0, 0, 0, 0, 0
 	}
 	inTok, outTok, cacheRead, cacheWrite = agystore.NormalizeUsage(
 		pr.Usage.InputTokens, pr.Usage.OutputTokens, pr.Usage.CachedReadTokens, pr.Usage.CachedWriteTokens, pr.Usage.ThoughtTokens,
 	)
+	thoughtTok = pr.Usage.ThoughtTokens
 	b.cumInput += inTok
 	b.cumOutput += outTok
+	b.cumThought += thoughtTok
 	b.cumCacheRead += cacheRead
 	b.cumCacheWrite += cacheWrite
-	return inTok, outTok, cacheRead, cacheWrite
+	return inTok, outTok, thoughtTok, cacheRead, cacheWrite
 }
 
 func (b *bridge) emitPromptResult(sid string, pr acpPromptResult, durationMs int64) {
@@ -542,7 +533,6 @@ func (b *bridge) emitPromptResult(sid string, pr acpPromptResult, durationMs int
 }
 
 func (b *bridge) emitPromptResultWithTiming(sid string, pr acpPromptResult, durationMs int64, forkMsgID string, ts *turnStream) {
-	// 已报过的步号在每个带锚点的 result 处推进（含被抢占后提前收尾的那一轮），磁盘兜底只认比它新的步号
 	if n, ok := agystore.ParseStepID(forkMsgID); ok && n > b.lastReportedStep {
 		b.lastReportedStep = n
 	}
@@ -550,8 +540,8 @@ func (b *bridge) emitPromptResultWithTiming(sid string, pr acpPromptResult, dura
 	b.settleSwarmOutputs()
 	model := cmp.Or(b.currentModel, "agy")
 	win := b.contextWindow()
-	inTok, outTok, cacheRead, cacheWrite := b.accumulateUsageLocked(pr)
-	cumIn, cumOut, cumCache, cumWrite := b.cumInput, b.cumOutput, b.cumCacheRead, b.cumCacheWrite
+	inTok, outTok, thoughtTok, cacheRead, cacheWrite := b.accumulateUsageLocked(pr)
+	cumIn, cumOut, cumThought, cumCache, cumWrite := b.cumInput, b.cumOutput, b.cumThought, b.cumCacheRead, b.cumCacheWrite
 	used := b.contextTokens
 
 	var remTiming usage.StepTiming
@@ -559,58 +549,55 @@ func (b *bridge) emitPromptResultWithTiming(sid string, pr acpPromptResult, dura
 		remTiming = ts.timing.settleOutput(b.Now().UnixMilli(), outTok)
 	}
 
-	subtype := "success"
+	outcome := bridgeproto.OutcomeCompleted
 	isErr := false
 	switch pr.StopReason {
-	case "max_tokens":
-		subtype = "error_max_turns"
-	case "refusal":
-		subtype = "error_during_execution"
+	case bridgeproto.StopReasonMaxTokens:
+		outcome = bridgeproto.OutcomeMaxTokens
+	case bridgeproto.StopReasonRefusal:
+		outcome = bridgeproto.OutcomeRefusal
 		isErr = true
+	case bridgeproto.StopReasonCancelled:
+		outcome = bridgeproto.OutcomeCancelled
 	}
-	res := map[string]any{
-		"type":        "result",
-		"subtype":     subtype,
-		"is_error":    isErr,
-		"session_id":  sid,
-		"duration_ms": durationMs,
-	}
-	if !remTiming.Empty() {
-		res["timing"] = remTiming
-	}
-	if pr.StopReason != "" {
-		res["stop_reason"] = pr.StopReason
-	}
-	if forkMsgID != "" {
-		res["fork_message_id"] = forkMsgID
+
+	res := bridgeproto.TurnResultBody{
+		Outcome:       outcome,
+		StopReason:    pr.StopReason,
+		IsError:       isErr,
+		DurationMs:    durationMs,
+		Timing:        toBridgeTiming(remTiming),
+		ForkMessageID: forkMsgID,
 	}
 	if pr.Usage != nil {
-		usageMap := map[string]any{
-			"input_tokens":                inTok,
-			"output_tokens":               outTok,
-			"cache_read_input_tokens":     cacheRead,
-			"cache_creation_input_tokens": cacheWrite,
+		res.Usage = &bridgeproto.TokenUsage{
+			InputTokens:           inTok,
+			OutputTokens:          outTok,
+			ThoughtTokens:         thoughtTok,
+			CacheReadTokens:       cacheRead,
+			CacheWriteTokens:      cacheWrite,
+			OutputIncludesThought: true,
 		}
-		res["usage"] = usageMap
-		// pr.Usage 是整轮多次请求的累计用量，缓存读取会重复计入，只用于计费；
-		// 上下文占用只认 usage_update 报的 used。
-		msg := map[string]any{"model": model}
 		if used > 0 {
-			msg["usage"] = map[string]any{"input_tokens": used}
+			b.emitBus(bridgeproto.Header{SessionID: sid}, bridgeproto.UsageUpdateBody{
+				ContextUsed:   used,
+				ContextWindow: win,
+				Model:         model,
+			})
 		}
-		b.Emit(map[string]any{"type": "assistant", "message": msg})
-		mu := map[string]any{
-			"inputTokens":              cumIn,
-			"outputTokens":             cumOut,
-			"cacheReadInputTokens":     cumCache,
-			"cacheCreationInputTokens": cumWrite,
+		res.ModelUsage = map[string]bridgeproto.ModelUsageEntry{
+			model: {
+				InputTokens:           cumIn,
+				OutputTokens:          cumOut,
+				ThoughtTokens:         cumThought,
+				CacheReadTokens:       cumCache,
+				CacheWriteTokens:      cumWrite,
+				ContextWindow:         win,
+				OutputIncludesThought: true,
+			},
 		}
-		if win > 0 {
-			mu["contextWindow"] = win
-		}
-		res["modelUsage"] = map[string]any{model: mu}
 	}
-	b.Emit(res)
+	b.emitBus(bridgeproto.Header{SessionID: sid}, res)
 }
 
 func (b *bridge) runClear(uuid string) {
@@ -624,7 +611,7 @@ func (b *bridge) runClear(uuid string) {
 		mode = b.userMode
 		b.windowSize = 0
 		b.contextTokens = 0
-		b.cumInput, b.cumOutput, b.cumCacheRead, b.cumCacheWrite = 0, 0, 0, 0
+		b.cumInput, b.cumOutput, b.cumThought, b.cumCacheRead, b.cumCacheWrite = 0, 0, 0, 0, 0
 		b.ResetContextNotes()
 		b.subagentTask = nil
 		b.subagentLabels = nil
@@ -654,33 +641,44 @@ func (b *bridge) runClear(uuid string) {
 		b.opts.Model = model
 		b.opts.Effort = effort
 		b.userMode = mode
-		if uuid != "" {
-			b.Emit(map[string]any{"type": "command_lifecycle", "command_uuid": uuid, "state": "started"})
-		}
+		b.emitCommandLifecycle(uuid, bridgeproto.LifecycleStarted)
 	}) {
 		return
 	}
 	if err := b.ensureSession(); err != nil {
 		b.PostToLoop(func() {
-			b.Emit(map[string]any{"type": "result", "subtype": "error_during_execution", "is_error": true, "result": err.Error()})
+			b.emitBus(bridgeproto.Header{}, bridgeproto.TurnResultBody{
+				Outcome:      bridgeproto.OutcomeFailed,
+				IsError:      true,
+				ErrorMessage: err.Error(),
+			})
 		})
 		return
 	}
 	b.RunOnLoop(func() {
 		newID := b.SessionID()
 		curModel := cmp.Or(b.currentModel, model)
-		b.Emit(map[string]any{"type": "conversation_reset", "new_conversation_id": newID})
+		b.emitBus(bridgeproto.Header{SessionID: newID}, bridgeproto.ConversationResetBody{
+			NewSessionID:      newID,
+			PreviousSessionID: oldSID,
+		})
 		b.emitSystemInitLocked(newID, curModel)
-		b.Emit(map[string]any{"type": "result", "subtype": "success", "session_id": newID})
+		b.emitBus(bridgeproto.Header{SessionID: newID}, bridgeproto.TurnResultBody{
+			Outcome: bridgeproto.OutcomeCompleted,
+		})
 	})
 }
 
 func (b *bridge) emitSystemInitLocked(sid, model string) {
-	b.Emit(b.withModeFields(map[string]any{
-		"type":         "system",
-		"subtype":      "init",
-		"session_id":   sid,
-		"model":        model,
-		"capabilities": bridgeCapabilities,
-	}))
+	b.emitBus(bridgeproto.Header{SessionID: sid}, bridgeproto.SessionInitBody{
+		SessionID:     sid,
+		Model:         model,
+		Effort:        b.currentEffort,
+		Mode:          b.currentModeState(),
+		ConfigOptions: slices.Clone(b.configOptions),
+		Models:        slices.Clone(b.models),
+		Commands:      slices.Clone(b.commands),
+		Capabilities:  slices.Clone(bridgeCapabilities),
+		TierName:      b.tierName,
+	})
 }

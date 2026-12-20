@@ -14,8 +14,8 @@ import com.dzshzx.zeta.core.FileDiff
 import com.dzshzx.zeta.core.PermissionRequest
 import com.dzshzx.zeta.core.ToolDetailCacheKey
 import com.dzshzx.zeta.core.ToolDetailData
+import com.dzshzx.zeta.core.ToolLocation
 import com.dzshzx.zeta.core.ToolLook
-import com.dzshzx.zeta.core.ToolStatus
 import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.str
@@ -67,12 +67,18 @@ fun ToolStep.titleSaid(): String =
 
 /** 往手机上输入的字，等结果回来才知道是不是密码（核心那时已经抹掉）：还在输的时候标题里先不写出来。 */
 private fun ToolStep.hidesTyping(): Boolean {
-    if (status != ToolStatus.Running) return false
+    if (!running) return false
     val typing =
         look.phoneTool == "type_text" ||
             (look.phoneTool == "browser" && look.phoneInput(input).str("action") == "type")
     return typing && !look.phoneInput(input).str("text").isNullOrEmpty()
 }
+
+internal fun ToolStep.allDiffs(): List<FileDiff> = diffs.ifEmpty { listOfNotNull(diff) }
+
+internal fun formatToolLocation(location: ToolLocation): String =
+    if (location.line != null && location.line > 0) "${location.path}:${location.line}"
+    else location.path
 
 fun PermissionRequest.titleSaid(): String = look.titleFor(input)
 
@@ -107,7 +113,7 @@ fun rememberToolDetailData(
         hasDetail = step.look.hasDetail,
         resultInDetail = step.look.resultInDetail,
         detailVer = step.look.detailVer,
-        running = step.status == ToolStatus.Running,
+        running = step.running,
         load = load,
         full = full,
     )

@@ -3,7 +3,6 @@ package host
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -19,8 +18,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/locales"
-	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 const (
@@ -60,7 +59,7 @@ func TestMain(m *testing.M) {
 			os.Exit(1)
 		}
 		cfg.Bridges = map[string]BridgeFunc{
-			sessionproto.HarnessAgy: testEchoBridge,
+			bridgeproto.HarnessAgy: testEchoBridge,
 		}
 		os.Exit(RunDaemon(cfg))
 	}
@@ -68,7 +67,13 @@ func TestMain(m *testing.M) {
 }
 
 func testEchoBridge(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	_, _ = fmt.Fprintf(stdout, `{"type":"system","subtype":"init","session_id":"agy-sess-1","permissionMode":"default","args":%q}`+"\n", strings.Join(args, " "))
+	w, err := bridgeproto.NewStreamWriter(stdout, bridgeproto.HarnessAgy, bridgeproto.DirOut)
+	if err != nil {
+		return 1
+	}
+	_, _ = w.Write(bridgeproto.Header{SessionID: "agy-sess-1"}, bridgeproto.SessionInitBody{
+		Mode: bridgeproto.ModeState{Canonical: "default"},
+	})
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -77,11 +82,14 @@ func testEchoBridge(ctx context.Context, args []string, stdin io.Reader, stdout,
 			line, err := r.ReadBytes('\n')
 			if len(line) > 0 {
 				s := strings.TrimSpace(string(line))
-				if strings.Contains(s, `"subtype":"end_session"`) {
+				if strings.Contains(s, `"action":"end_session"`) {
 					_, _ = fmt.Fprintln(stderr, "bridge bye")
 					return
 				}
-				_, _ = fmt.Fprintf(stdout, `{"type":"bridge_echo","got":%s}`+"\n", s)
+				_, _ = w.Write(bridgeproto.Header{SessionID: "agy-sess-1"}, bridgeproto.NoticeBody{
+					Subtype: "bridge_echo",
+					Message: s,
+				})
 			}
 			if err != nil {
 				return
@@ -98,34 +106,34 @@ func testEchoBridge(ctx context.Context, args []string, stdin io.Reader, stdout,
 }
 
 const daemonFakeCLI = `#!/bin/bash
-printf '{"type":"hello","args":"%s","t":"%s","login":"%s","host":"%s","todo":"%s","bad":%s}\n' \
-  "$*" "${ZETA_T-}" "${ZETA_LOGIN-}" "${ZETA_HOST-}" "${CLAUDE_CODE_ENABLE_TODO_TOOLS-}" "$(env | grep -c '^bad-name=')"
+printf '{"bus_protocol":2,"harness":"codex","dir":"out","kind":"notice","payload":{"subtype":"hello","message":"args=%s|t=%s|login=%s|host=%s|bad=%s"}}\n' \
+  "$*" "${ZETA_T-}" "${ZETA_LOGIN-}" "${ZETA_HOST-}" "$(env | grep -c '^bad-name=')"
 while IFS= read -r line; do
   case $line in
-    *'"subtype":"end_session"'*)
+    *'"action":"end_session"'*)
       echo "bye 再见" >&2
       exit 0
       ;;
     *'"cmd":"emit_state"'*)
-      echo '{"type":"system","subtype":"init","session_id":"sess-live","permissionMode":"acceptEdits"}'
-      echo '{"type":"assistant","timestamp":"2026-12-05T10:00:00.000Z","message":{"content":[{"type":"tool_use","id":"call-1","name":"Bash","input":{"command":"sleep 1"}}]}}'
-      echo '{"type":"system","subtype":"task_started","task_id":"t-1","tool_use_id":"call-1"}'
-      echo '{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"t-1"}]}'
-      echo '{"type":"system","subtype":"task_progress","task_id":"t-1","status":"running"}'
-      echo '{"type":"control_request","request_id":"req-1","request":{"subtype":"can_use_tool","tool_use_id":"tu-1"}}'
+      echo '{"bus_protocol":2,"harness":"codex","dir":"out","session_id":"sess-live","mode":"acceptEdits","kind":"session_init","payload":{"mode":{"canonical":"acceptEdits"}}}'
+      echo '{"bus_protocol":2,"harness":"codex","dir":"out","ts_ms":1764928800000,"tool_call_id":"call-1","kind":"tool_call","payload":{"tool_call_id":"call-1","tool_name":"Bash","input":{"command":"sleep 1"}}}'
+      echo '{"bus_protocol":2,"harness":"codex","dir":"out","task_id":"t-1","tool_call_id":"call-1","kind":"task_started","payload":{"task_id":"t-1","tool_use_id":"call-1","task_type":"local_bash"}}'
+      echo '{"bus_protocol":2,"harness":"codex","dir":"out","task_count":1,"kind":"background_tasks_changed","payload":{"tasks":[{"task_id":"t-1","task_type":"local_bash"}]}}'
+      echo '{"bus_protocol":2,"harness":"codex","dir":"out","task_id":"t-1","kind":"task_progress","payload":{"task_id":"t-1","status":"running"}}'
+      echo '{"bus_protocol":2,"harness":"codex","dir":"out","request_id":"req-1","tool_call_id":"tu-1","kind":"permission_request","payload":{"request_id":"req-1","tool_call_id":"tu-1","tool_name":"Bash"}}'
       ;;
     *'"cmd":"finish_turn"'*)
-      echo '{"type":"system","subtype":"background_tasks_changed","tasks":[]}'
-      echo '{"type":"result","session_id":"sess-live"}'
+      echo '{"bus_protocol":2,"harness":"codex","dir":"out","task_count":0,"kind":"background_tasks_changed","payload":{"tasks":[]}}'
+      echo '{"bus_protocol":2,"harness":"codex","dir":"out","session_id":"sess-live","lifecycle_state":"completed","kind":"turn_result","payload":{"outcome":"completed"}}'
       ;;
     *'"cmd":"stall_stdin"'*)
-      echo '{"type":"stalled"}'
+      echo '{"bus_protocol":2,"harness":"codex","dir":"out","kind":"notice","payload":{"subtype":"stalled"}}'
       sleep 60
       exit 0
       ;;
     *'"cmd":"ignore_term"'*)
       trap '' TERM
-      echo '{"type":"ignoring_term"}'
+      echo '{"bus_protocol":2,"harness":"codex","dir":"out","kind":"notice","payload":{"subtype":"ignoring_term"}}'
       exec sleep 60
       ;;
     *'"cmd":"big_stderr"'*)
@@ -134,7 +142,7 @@ while IFS= read -r line; do
       exit 3
       ;;
     *)
-      printf '{"type":"echo","got":%s}\n' "$line"
+      printf '{"bus_protocol":2,"harness":"codex","dir":"out","kind":"notice","payload":{"subtype":"echo"},"got":%s}\n' "$line"
       ;;
   esac
 done
@@ -143,7 +151,7 @@ done
 func setupDaemonTest(t *testing.T, skipLogin bool) (*Manager, string) {
 	t.Helper()
 	home := t.TempDir()
-	writeFile(t, filepath.Join(home, "bin", "claude"), daemonFakeCLI, 0o755)
+	writeFile(t, filepath.Join(home, "bin", "codex"), daemonFakeCLI, 0o755)
 	writeFile(t, filepath.Join(home, ".bash_profile"), "export ZETA_LOGIN=yes\necho 'login noise'\n", 0o644)
 	t.Setenv("HOME", home)
 	t.Setenv("PATH", filepath.Join(home, "bin")+":"+os.Getenv("PATH"))
@@ -181,10 +189,11 @@ func TestDaemonStartAttachResume(t *testing.T) {
 	cwd := t.TempDir()
 
 	sess, err := mgr.Start(StartOptions{
-		Key:   "k1",
-		Cwd:   cwd,
-		Title: "初始标题",
-		Args:  []string{"--flag", "v1"},
+		Key:     "k1",
+		Cwd:     cwd,
+		Title:   "初始标题",
+		Harness: bridgeproto.HarnessCodex,
+		Args:    []string{"--flag", "v1"},
 		Env: map[string]string{
 			"ZETA_T":   "ok",
 			"bad-name": "drop",
@@ -195,7 +204,7 @@ func TestDaemonStartAttachResume(t *testing.T) {
 	}
 
 	att, ok := waitEvent(t, sess.Events()).(Attached)
-	if !ok || att.Key != "k1" || att.From != 1 || att.Joined {
+	if !ok || att.Key != "k1" || att.From != 1 || att.Joined || att.BusProtocol != bridgeproto.ProtocolVersion {
 		t.Fatalf("意外的 Attached: %#v", att)
 	}
 
@@ -203,20 +212,16 @@ func TestDaemonStartAttachResume(t *testing.T) {
 	if !ok || helloLine.N != 1 {
 		t.Fatalf("意外的首行: %#v", helloLine)
 	}
-	var hello struct {
-		Type  string `json:"type"`
-		Args  string `json:"args"`
-		T     string `json:"t"`
-		Login string `json:"login"`
-		Host  string `json:"host"`
-		Todo  string `json:"todo"`
-		Bad   int    `json:"bad"`
+	_, body, err := bridgeproto.Decode(helloLine.Data)
+	if err != nil {
+		t.Fatalf("解码 hello: %v", err)
 	}
-	if err := json.Unmarshal(helloLine.Data, &hello); err != nil {
-		t.Fatalf("解析 hello: %v", err)
+	nb, ok := body.(bridgeproto.NoticeBody)
+	if !ok || nb.Subtype != "hello" {
+		t.Fatalf("意外 hello body: %#v", body)
 	}
-	if hello.Login != "yes" || hello.T != "ok" || hello.Bad != 0 || hello.Todo != "1" || hello.Host != testName+"/k1" {
-		t.Fatalf("环境继承异常: %+v", hello)
+	if !strings.Contains(nb.Message, "login=yes") || !strings.Contains(nb.Message, "t=ok") || !strings.Contains(nb.Message, "bad=0") || !strings.Contains(nb.Message, "host="+testName+"/k1") {
+		t.Fatalf("环境继承异常: %q", nb.Message)
 	}
 
 	entries, err := os.ReadDir(HostDir(home, testName, "k1"))
@@ -237,7 +242,7 @@ func TestDaemonStartAttachResume(t *testing.T) {
 	}
 
 	meta, err := ReadMeta(HostDir(home, testName, "k1"))
-	if err != nil || meta.PID <= 0 || meta.Cwd != cwd || meta.Title != "初始标题" || meta.Harness != "claude" {
+	if err != nil || meta.PID <= 0 || meta.Cwd != cwd || meta.Title != "初始标题" || meta.Harness != bridgeproto.HarnessCodex || meta.BusProtocol != bridgeproto.ProtocolVersion {
 		t.Fatalf("meta.json 内容异常: meta=%+v err=%v", meta, err)
 	}
 
@@ -281,7 +286,7 @@ func TestDaemonJoinAndHeldElsewhere(t *testing.T) {
 	mgr, _ := setupDaemonTest(t, true)
 	cwd := t.TempDir()
 
-	s1, err := mgr.Start(StartOptions{Key: "first", Cwd: cwd, Args: []string{"--resume", "sess-join-1"}})
+	s1, err := mgr.Start(StartOptions{Key: "first", Cwd: cwd, Harness: bridgeproto.HarnessCodex, Args: []string{"--resume", "sess-join-1"}})
 	if err != nil {
 		t.Fatalf("Start first: %v", err)
 	}
@@ -293,10 +298,11 @@ func TestDaemonJoinAndHeldElsewhere(t *testing.T) {
 		t.Fatalf("UpdateMeta first: %v", err)
 	}
 	s2, err := mgr.Start(StartOptions{
-		Key:    "second",
-		Cwd:    cwd,
-		Args:   []string{"--resume", "sess-join-1"},
-		OnJoin: [][]byte{[]byte(`{"order":"on_join"}`)},
+		Key:     "second",
+		Cwd:     cwd,
+		Harness: bridgeproto.HarnessCodex,
+		Args:    []string{"--resume", "sess-join-1"},
+		OnJoin:  [][]byte{[]byte(`{"order":"on_join"}`)},
 		OnJoinFor: func(meta Meta) [][]byte {
 			if meta.UserEffort == "" {
 				return nil
@@ -322,7 +328,7 @@ func TestDaemonJoinAndHeldElsewhere(t *testing.T) {
 		t.Fatalf("OnJoin/OnJoinFor 顺序错误: l1=%s l2=%s l3=%s", l1.Data, l2.Data, l3.Data)
 	}
 
-	s4, err := mgr.Start(StartOptions{Key: "fresh", Cwd: cwd, Args: []string{"--resume", "sess-join-1"},
+	s4, err := mgr.Start(StartOptions{Key: "fresh", Cwd: cwd, Harness: bridgeproto.HarnessCodex, Args: []string{"--resume", "sess-join-1"},
 		Replace: func(s Snapshot) bool { return s.Key == "first" }})
 	if err != nil {
 		t.Fatalf("Start fresh: %v", err)
@@ -335,7 +341,7 @@ func TestDaemonJoinAndHeldElsewhere(t *testing.T) {
 	}
 
 	mgr.HeldElsewhere = func(harness, session string) bool { return session == "sess-elsewhere" }
-	s3, err := mgr.Start(StartOptions{Key: "third", Cwd: cwd, Args: []string{"--resume", "sess-elsewhere"}})
+	s3, err := mgr.Start(StartOptions{Key: "third", Cwd: cwd, Harness: bridgeproto.HarnessCodex, Args: []string{"--resume", "sess-elsewhere"}})
 	if err != nil {
 		t.Fatalf("Start third: %v", err)
 	}
@@ -354,7 +360,7 @@ func TestDaemonLargeMessageDoesNotBlockControl(t *testing.T) {
 	t.Setenv("ZETA_STOP_GRACE", "0.3")
 	cwd := t.TempDir()
 
-	s, err := mgr.Start(StartOptions{Key: "big", Cwd: cwd})
+	s, err := mgr.Start(StartOptions{Key: "big", Cwd: cwd, Harness: bridgeproto.HarnessCodex})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -403,7 +409,7 @@ func TestDaemonSnapshotAndMetaAtomicUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s, err := mgr.Start(StartOptions{Key: "snap1", Cwd: cwd, Title: "T1"})
+	s, err := mgr.Start(StartOptions{Key: "snap1", Cwd: cwd, Title: "T1", Harness: bridgeproto.HarnessCodex})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -463,7 +469,10 @@ func TestDaemonSnapshotAndMetaAtomicUpdate(t *testing.T) {
 }
 
 func TestIdleLoopCountsOnlyQuietTicks(t *testing.T) {
-	const turnStart, turnEnd = `{"type":"system","subtype":"init","session_id":"s1"}`, `{"type":"result","subtype":"success","session_id":"s1"}`
+	const (
+		turnStart = `{"bus_protocol":2,"harness":"codex","dir":"out","session_id":"s1","kind":"session_init","payload":{}}`
+		turnEnd   = `{"bus_protocol":2,"harness":"codex","dir":"out","session_id":"s1","lifecycle_state":"completed","kind":"turn_result","payload":{"outcome":"completed"}}`
+	)
 	synctest.Test(t, func(t *testing.T) {
 		home := t.TempDir()
 		idleFile := filepath.Join(home, ".config", testName, "idle-minutes")
@@ -544,7 +553,7 @@ func TestDaemonIdleExit(t *testing.T) {
 	writeFile(t, filepath.Join(home, ".config", testName, "idle-minutes"), "2\n", 0o644)
 	cwd := t.TempDir()
 
-	s, err := mgr.Start(StartOptions{Key: "idle1", Cwd: cwd})
+	s, err := mgr.Start(StartOptions{Key: "idle1", Cwd: cwd, Harness: bridgeproto.HarnessCodex})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -579,7 +588,7 @@ func TestDaemonStderrArchive(t *testing.T) {
 	mgr, home := setupDaemonTest(t, true)
 	cwd := t.TempDir()
 
-	s, err := mgr.Start(StartOptions{Key: "errcase", Cwd: cwd})
+	s, err := mgr.Start(StartOptions{Key: "errcase", Cwd: cwd, Harness: bridgeproto.HarnessCodex})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -610,7 +619,7 @@ func TestDaemonStderrArchive(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadFile archive: %v", err)
 	}
-	if !strings.HasPrefix(string(data), "# zeta: claude 退出码 3") || !strings.Contains(string(data), "TAIL_MARKER") {
+	if !strings.HasPrefix(string(data), "# zeta: codex 退出码 3") || !strings.Contains(string(data), "TAIL_MARKER") {
 		t.Fatalf("归档内容异常，开头=%q", string(data[:min(80, len(data))]))
 	}
 	if len(data) > archiveStderrMaxBytes+200 {
@@ -621,7 +630,7 @@ func TestDaemonStderrArchive(t *testing.T) {
 	for i := 0; i < 24; i++ {
 		tmpErr := filepath.Join(t.TempDir(), "e.log")
 		_ = os.WriteFile(tmpErr, []byte("err"), 0o644)
-		if err := archiveStderr(cacheRoot(home, testName), fmt.Sprintf("k%02d", i), "claude", 1, tmpErr, baseTime.Add(time.Duration(i)*time.Second)); err != nil {
+		if err := archiveStderr(cacheRoot(home, testName), fmt.Sprintf("k%02d", i), bridgeproto.HarnessCodex, 1, tmpErr, baseTime.Add(time.Duration(i)*time.Second)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -638,7 +647,7 @@ func TestDaemonInProcessBridge(t *testing.T) {
 	s, err := mgr.Start(StartOptions{
 		Key:     "agy1",
 		Cwd:     cwd,
-		Harness: sessionproto.HarnessAgy,
+		Harness: bridgeproto.HarnessAgy,
 		Args:    []string{"--model", "pro"},
 	})
 	if err != nil {
@@ -679,28 +688,13 @@ func TestDaemonInProcessBridge(t *testing.T) {
 }
 
 func TestEnvAndLaunchRules(t *testing.T) {
-	p := parseLaunchArgs([]string{"--settings", "/tmp/s.json", "--resume", "s1"}, "https://proxy.example")
-	if len(p.args) != 2 || p.args[0] != "--resume" || p.resume != "s1" || p.relay {
+	p := parseLaunchArgs([]string{"--model", "pro", "--resume", "s1"})
+	if len(p.args) != 4 || p.resume != "s1" || !p.model {
 		t.Fatalf("parseLaunchArgs 异常: %+v", p)
 	}
-	pFork := parseLaunchArgs([]string{"--resume", "s1", "--fork-session"}, "")
+	pFork := parseLaunchArgs([]string{"--resume", "s1", "--fork-session"})
 	if pFork.resume != "" || !pFork.fork {
 		t.Fatalf("fork-session 应清空 resume: %+v", pFork)
-	}
-
-	home := t.TempDir()
-	bin, args := resolveClaudeLaunch(home, zetaDevName, parseLaunchArgs([]string{"-p"}, ""))
-	if bin != "claude" || len(args) != 3 || args[1] != "--model" || args[2] != devDefaultModel {
-		t.Fatalf("zeta-dev 应补默认 Haiku 模型: bin=%s args=%v", bin, args)
-	}
-	_, relayArgs := resolveClaudeLaunch(home, zetaDevName, parseLaunchArgs([]string{"--settings", "/tmp/s.json"}, ""))
-	if len(relayArgs) != 2 {
-		t.Fatalf("走中转时不应补 Haiku: %v", relayArgs)
-	}
-	writeFile(t, filepath.Join(home, ".config", zetaDevName, "fake-claude", "scenario.jsonl"), "{}\n", 0o644)
-	fakeBin, _ := resolveClaudeLaunch(home, zetaDevName, parseLaunchArgs([]string{"-p"}, ""))
-	if !strings.HasSuffix(fakeBin, "fake-claude.sh") {
-		t.Fatalf("应切换为 fake-claude.sh，实际: %s", fakeBin)
 	}
 
 	// resolveHostLang 校验与回退
@@ -726,7 +720,7 @@ func TestStartRejectsUnenterableWorkDir(t *testing.T) {
 	file := filepath.Join(home, "plain-file")
 	writeFile(t, file, "x", 0o644)
 	for _, cwd := range []string{filepath.Join(home, "missing"), file} {
-		_, err := mgr.Start(StartOptions{Key: "nowd", Cwd: cwd})
+		_, err := mgr.Start(StartOptions{Key: "nowd", Cwd: cwd, Harness: bridgeproto.HarnessAgy})
 		if !errors.Is(err, ErrNoWorkDir) {
 			t.Fatalf("%s: 期望 ErrNoWorkDir，得到 %v", cwd, err)
 		}
@@ -797,7 +791,7 @@ func TestBridgeChildKillReapsMarkedDescendants(t *testing.T) {
 func startInProcessDaemon(t *testing.T, home, key, cwd string, stopGrace, termGrace, unopenedIdle, idleStep time.Duration) (*daemon, <-chan struct{}, *int) {
 	t.Helper()
 	dir := HostDir(home, testName, key)
-	d, err := newDaemon(home, testName, dir, sessionproto.HarnessClaude, DaemonConfig{Key: key, Cwd: cwd})
+	d, err := newDaemon(home, testName, dir, bridgeproto.HarnessCodex, DaemonConfig{Key: key, Cwd: cwd})
 	if err != nil {
 		t.Fatalf("newDaemon: %v", err)
 	}
@@ -928,7 +922,7 @@ func TestStartReportsEarlyExit(t *testing.T) {
 				t.Fatalf("找不到 %s：%v", tc.bin, err)
 			}
 			mgr.HelperBin = bin
-			_, err = mgr.Start(StartOptions{Key: "early-" + tc.bin, Cwd: home})
+			_, err = mgr.Start(StartOptions{Key: "early-" + tc.bin, Cwd: home, Harness: bridgeproto.HarnessCodex})
 			said, ok := errors.AsType[*locales.Error](err)
 			if !ok || said.Key != "errHostExited" || said.Args["reason"] != tc.reason {
 				t.Fatalf("期望 errHostExited（%s），得到 %#v", tc.reason, err)
@@ -941,7 +935,7 @@ func TestLinkSendErrorsAndInputAck(t *testing.T) {
 	mgr, _ := setupDaemonTest(t, true)
 	cwd := t.TempDir()
 
-	s, err := mgr.Start(StartOptions{Key: "ack1", Cwd: cwd})
+	s, err := mgr.Start(StartOptions{Key: "ack1", Cwd: cwd, Harness: bridgeproto.HarnessCodex})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -984,7 +978,7 @@ func TestLinkDisconnectDuringTrackedSendDoesNotPanicDaemon(t *testing.T) {
 	mgr, _ := setupDaemonTest(t, true)
 	cwd := t.TempDir()
 
-	s, err := mgr.Start(StartOptions{Key: "ack-race", Cwd: cwd})
+	s, err := mgr.Start(StartOptions{Key: "ack-race", Cwd: cwd, Harness: bridgeproto.HarnessCodex})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -1013,5 +1007,77 @@ func TestLinkDisconnectDuringTrackedSendDoesNotPanicDaemon(t *testing.T) {
 	check.Leave()
 	if err := mgr.Stop("ack-race", true); err != nil {
 		t.Fatalf("Stop: %v", err)
+	}
+}
+
+func TestStartRejectsInvalidOrEmptyHarness(t *testing.T) {
+	mgr, _ := setupDaemonTest(t, true)
+	cwd := t.TempDir()
+	for _, bad := range []string{"", "claude", "unknown"} {
+		if _, err := mgr.Start(StartOptions{Key: "bad-h", Cwd: cwd, Harness: bad}); err == nil {
+			t.Fatalf("harness=%q 应被严格拒绝", bad)
+		}
+	}
+}
+
+func TestDirAliveProtectsLiveV8MetaPID(t *testing.T) {
+	mgr, home := setupDaemonTest(t, true)
+	const liveKey = "v8-live-host"
+	liveDir := HostDir(home, testName, liveKey)
+	if err := os.MkdirAll(liveDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	mark := testName + "/" + liveKey
+	cmd := exec.Command("bash", "-c", "echo ready; sleep 60")
+	cmd.Env = append(os.Environ(), "ZETA_HOST="+mark)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	})
+	if line, err := bufio.NewReader(stdout).ReadString('\n'); err != nil || line != "ready\n" {
+		t.Fatalf("等待测试子进程就绪失败: line=%q err=%v", line, err)
+	}
+
+	// 写入不含 bus_protocol 且无 host.sock 的旧版 v8 meta.json，模拟升级窗口期仍在运行的旧版托管目录。
+	v8Meta := fmt.Sprintf(`{"pid":%d,"harness":"claude","session":"v8-sess-1","cwd":%q,"ultracode":true}`+"\n", cmd.Process.Pid, home)
+	writeFile(t, filepath.Join(liveDir, MetaFile), v8Meta, 0o644)
+
+	if !DirAlive(liveDir) {
+		t.Fatal("带有效 ZETA_HOST 标记的存活 v8 meta.json PID 必须被 DirAlive 判为存活")
+	}
+	// List 清理残留目录时绝不能误删存活 v8 目录。
+	_ = mgr.List()
+	if _, err := os.Stat(liveDir); err != nil {
+		t.Fatalf("存活 v8 托管目录被 List 误删: %v", err)
+	}
+
+	// 同一个存活 PID 但 ZETA_HOST 标记不匹配的目录应判为死亡并可被 List 清理。
+	mismatchDir := HostDir(home, testName, "v8-wrong-mark")
+	writeFile(t, filepath.Join(mismatchDir, MetaFile), v8Meta, 0o644)
+	if DirAlive(mismatchDir) {
+		t.Fatal("ZETA_HOST 标记不匹配的目录不应判为存活")
+	}
+	_ = mgr.List()
+	if _, err := os.Stat(mismatchDir); !os.IsNotExist(err) {
+		t.Fatalf("标记不匹配的残留目录未被 List 清理: %v", err)
+	}
+
+	// 终止进程后，v8 目录应判为死亡并被 List 清理。
+	_ = cmd.Process.Kill()
+	_ = cmd.Wait()
+	if DirAlive(liveDir) {
+		t.Fatal("进程退出后 DirAlive 应返回 false")
+	}
+	_ = mgr.List()
+	if _, err := os.Stat(liveDir); !os.IsNotExist(err) {
+		t.Fatalf("已退出 v8 托管目录未被 List 清理: %v", err)
 	}
 }

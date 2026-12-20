@@ -49,10 +49,10 @@ func SwitchLogPath(dataDir string) string {
 }
 
 // SessionEntry 是会话归属日志（session-accounts.jsonl）里的一行。
-// 兼容历史 Claude 记录：tool 为空时视为 ToolClaude；target 为真表示非账号目标（中转）。
+// target 为真表示非账号目标（中转）。
 type SessionEntry struct {
 	TS        float64 `json:"ts"`
-	Tool      string  `json:"tool,omitempty"`
+	Tool      string  `json:"tool"`
 	SessionID string  `json:"session_id"`
 	Account   string  `json:"account"`
 	AccountID string  `json:"account_id,omitempty"`
@@ -60,12 +60,9 @@ type SessionEntry struct {
 	Source    string  `json:"source,omitempty"`
 }
 
-// EffectiveTool 返回归属工具名；历史记录省略 tool 时返回 ToolClaude。
+// EffectiveTool 返回归属工具名（零空值回退）。
 func (e SessionEntry) EffectiveTool() string {
-	if e.Tool == "" {
-		return ToolClaude
-	}
-	return e.Tool
+	return strings.TrimSpace(e.Tool)
 }
 
 // SwitchEntry 是统一账号切换日志（account-switches.jsonl）里的一行。
@@ -85,6 +82,9 @@ func AppendSession(dataDir string, entry SessionEntry, now time.Time) error {
 	entry.Tool = strings.TrimSpace(entry.Tool)
 	entry.SessionID = strings.TrimSpace(entry.SessionID)
 	entry.Account = strings.TrimSpace(entry.Account)
+	if entry.Tool == "" {
+		return errors.New("会话归属记录缺少 tool")
+	}
 	if entry.SessionID == "" {
 		return errors.New("会话归属记录缺少 session_id")
 	}
@@ -119,7 +119,7 @@ func ReadSessions(dataDir, tool string) (entries []SessionEntry, badLines int, e
 	}
 	for _, line := range lines {
 		var e SessionEntry
-		if json.Unmarshal(line, &e) != nil || e.TS <= 0 || e.SessionID == "" || e.Account == "" {
+		if json.Unmarshal(line, &e) != nil || e.TS <= 0 || strings.TrimSpace(e.Tool) == "" || e.SessionID == "" || e.Account == "" {
 			badLines++
 			continue
 		}

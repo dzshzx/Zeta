@@ -40,7 +40,7 @@ class LeftBlankConversationTest {
             val session =
                 SessionSummary(
                     "s-1",
-                    "/home/u/.claude/projects/-w/s-1.jsonl",
+                    "/home/u/.codex/sessions/2026/12/05/s-1.jsonl",
                     "/home/u/w",
                     "会话",
                     "",

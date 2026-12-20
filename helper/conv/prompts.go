@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/codexitem"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/prompt"
@@ -184,7 +185,7 @@ func (c *Conversation) answer(requestID string, reply prompt.Reply) error {
 	if p.AsyncQuestion {
 		return c.answerAsync(p, reply)
 	}
-	response, err := p.Respond(reply)
+	resp, err := p.RespondBus(reply)
 	if err != nil {
 		return err
 	}
@@ -192,13 +193,17 @@ func (c *Conversation) answer(requestID string, reply prompt.Reply) error {
 	if reply.StopsTurn() && p.AgentID == "" {
 		c.interruptRequested = true
 	}
-	c.respond(requestID, response)
+	c.respondBus(requestID, resp)
 	return nil
 }
 
 func (c *Conversation) answerAsync(p *prompt.Prompt, r prompt.Reply) error {
 	if r.Kind == prompt.ReplyDeny {
-		c.respond(p.RequestID, struct{}{})
+		c.respondBus(p.RequestID, bridgeproto.PermissionResponseBody{
+			RequestID: p.RequestID,
+			Outcome:   "cancelled",
+			Behavior:  "deny",
+		})
 		return nil
 	}
 	if r.Kind != prompt.ReplyAnswer || !c.busy || c.proc == nil || c.interruptRequested {
@@ -222,30 +227,35 @@ func (c *Conversation) answerAsync(p *prompt.Prompt, r prompt.Reply) error {
 		copy(c.queued[i+1:], c.queued[i:len(c.queued)-1])
 		c.queued[i] = m
 	}
-	c.respond(p.RequestID, codexitem.AsyncAnswer{UUID: m.uuid, Replies: answers})
+	rawAns, _ := json.Marshal(codexitem.AsyncAnswer{UUID: m.uuid, Replies: answers})
+	c.respondBus(p.RequestID, bridgeproto.PermissionResponseBody{
+		RequestID:    p.RequestID,
+		Outcome:      "selected",
+		Behavior:     "allow",
+		UpdatedInput: rawAns,
+	})
 	return nil
 }
 
-// elicit 回应一次 MCP 表单：接受表单时 values 是各项填的（键 → 输入框里的字，多选是选中的值）。
-// 填得不对时返回各项的错误（键 → 说明），不交给 Claude Code。
+// elicit 回应一次结构化表单或 URL 征询（能力 6）。
 func (c *Conversation) elicit(client int, requestID string, action prompt.ElicitAction, values map[string][]string) (map[string]string, error) {
 	p := c.findPrompt(requestID, prompt.KindElicitation)
 	if p == nil {
 		return nil, errNoPrompt
 	}
-	response, problems, err := p.Elicit(action, values, c.deps.Coord.langOf(client))
+	resp, problems, err := p.ElicitBus(action, values, c.deps.Coord.langOf(client))
 	if err != nil || len(problems) > 0 {
 		return problems, err
 	}
-	c.respond(requestID, response)
+	c.respondBus(requestID, resp)
 	return nil, nil
 }
 
-// respond 把应答交回 Claude Code，收起这个请求。
-func (c *Conversation) respond(requestID string, response any) {
+// respondBus 将权限/征询应答以 bridgeproto v2 帧交回桥接进程，并收起这个请求。
+func (c *Conversation) respondBus(requestID string, body bridgeproto.Body) {
 	c.dropPrompt(requestID)
 	if c.proc != nil {
-		c.proc.link.Send(controlSuccess(requestID, response))
+		_ = c.proc.link.Send(encodeBusIn(c.harness, body))
 	}
 }
 

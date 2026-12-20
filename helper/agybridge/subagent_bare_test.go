@@ -9,6 +9,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 )
 
 // agy 1.5.20 的 ACP 在 invoke_subagent 完成时只带参数，不带子代理 UUID 和结果文字（实测输出见提交说明）；
@@ -42,7 +43,7 @@ func TestBareInvokeSubagentStartsAsyncTaskFromTranscript(t *testing.T) {
 	h := startInProcBridgeWithOpts(t, parentID, RunOptions{Options: bridgekit.Options{Home: tmp, Cwd: tmp}})
 	args := map[string]any{"Prompt": "answer 1+1", "Role": "probe", "TypeName": "research"}
 
-	h.sendStdin(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "go"}})
+	h.sendStdin(busUserText("u-1", "go"))
 	promptReq := h.waitACP("session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
 
 	h.sendACP(map[string]any{
@@ -71,18 +72,23 @@ func TestBareInvokeSubagentStartsAsyncTaskFromTranscript(t *testing.T) {
 	h.waitOut("result", func(ev map[string]any) bool {
 		b, _ := json.Marshal(ev)
 		line := string(b)
-		switch {
-		case strings.Contains(line, `"subtype":"task_started"`):
-			sawStarted = strings.Contains(line, `"task_id":"`+childID+`"`) && strings.Contains(line, `"tool_use_id":"call_1"`) &&
-				strings.Contains(line, `"description":"probe"`)
-		case strings.Contains(line, `"subtype":"background_tasks_changed"`):
+		p := busEvPayload(ev)
+		switch busEvKind(ev) {
+		case bridgeproto.KindTaskStarted:
+			sawStarted = p["task_id"] == childID && p["tool_use_id"] == "call_1" && p["description"] == "probe"
+		case bridgeproto.KindBackgroundTasksChanged:
 			sawTaskListed = sawTaskListed || strings.Contains(line, `"task_id":"`+childID+`"`)
-		case strings.Contains(line, `"tool_use_id":"call_1"`) && strings.Contains(line, `"tool_result"`):
-			sawReceipt = strings.Contains(line, "Created the following subagent") && strings.Contains(line, `"agentId":"`+childID+`"`)
-		case strings.Contains(line, `"subtype":"task_notification"`):
+		case bridgeproto.KindToolResult:
+			if p["tool_call_id"] == "call_1" {
+				text, _ := p["text"].(string)
+				sawReceipt = strings.Contains(text, "Created the following subagent") && p["subagent_id"] == childID
+			}
+		case bridgeproto.KindTaskCompleted:
 			finishedEarly = true
+		case bridgeproto.KindTurnResult:
+			return true
 		}
-		return ev["type"] == "result"
+		return false
 	})
 
 	if !sawStarted || !sawTaskListed || !sawReceipt {

@@ -42,23 +42,22 @@ func MaybeRunStdioMCP() {
 	os.Exit(0)
 }
 
-// InstallClaudeUserMCP 在隔离 HOME 的 ~/.claude.json 中安装指定名称的用户级 stdio MCP 服务器。
-func InstallClaudeUserMCP(t *testing.T, home, serverName, binPath string) {
+// InstallAgyUserMCP 在隔离 HOME 的 ~/.gemini/config/mcp_config.json 中安装指定名称的用户级 stdio MCP 服务器。
+func InstallAgyUserMCP(t *testing.T, home, serverName, binPath string) {
 	t.Helper()
 	cfg := map[string]any{
 		"mcpServers": map[string]any{
 			serverName: map[string]any{
-				"type":    "stdio",
 				"command": binPath,
 				"args":    []string{},
 			},
 		},
 	}
-	WriteFile(t, filepath.Join(home, ".claude.json"), MustJSON(cfg), 0o600)
+	WriteFile(t, filepath.Join(home, ".gemini", "config", "mcp_config.json"), MustJSON(cfg), 0o600)
 }
 
 // StartStdioMCP 在测试进程内启动一个本地 stdio MCP 服务器并返回可执行入口路径。
-// 外部 CLI（真 Claude Code 或 fake-claude.sh）拉起该入口后会经短 Unix 套接字连回本测试进程，
+// 外部 CLI（真 Antigravity CLI 或 fakeagy）拉起该入口后会经短 Unix 套接字连回本测试进程，
 // 由 handler 响应 tools/list 与 tools/call；收到 notifications/cancelled 或连接断开时会取消 callCtx。
 func StartStdioMCP(t *testing.T, serverName string, handler func(ctx context.Context, method string, params map[string]any) map[string]any) string {
 	t.Helper()

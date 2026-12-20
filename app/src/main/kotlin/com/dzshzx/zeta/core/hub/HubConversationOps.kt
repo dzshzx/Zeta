@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.core.hub
 
 import com.dzshzx.zeta.core.ActionConfirm
-import com.dzshzx.zeta.core.CodeRewind
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationStore
 import com.dzshzx.zeta.core.DeviceSettingsStore
@@ -16,15 +15,10 @@ import com.dzshzx.zeta.core.conv.AgentTreeMessageContent
 import com.dzshzx.zeta.core.conv.ArtifactContent
 import com.dzshzx.zeta.core.conv.ConvImage
 import com.dzshzx.zeta.core.conv.ConvMessage
-import com.dzshzx.zeta.core.conv.McpLogin
-import com.dzshzx.zeta.core.conv.McpServer
 import com.dzshzx.zeta.core.conv.SwarmEarlierReply
 import com.dzshzx.zeta.core.conv.artifactContentOf
-import com.dzshzx.zeta.core.conv.codeChangesOf
 import com.dzshzx.zeta.core.conv.convMessageOf
 import com.dzshzx.zeta.core.conv.convSubagentOf
-import com.dzshzx.zeta.core.conv.mcpLoginOf
-import com.dzshzx.zeta.core.conv.mcpServersOf
 import com.dzshzx.zeta.core.conv.taskOutputOf
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
@@ -616,42 +610,6 @@ internal constructor(
         }
     }
 
-    fun rewrite(
-        conversation: Conversation,
-        target: String,
-        text: String,
-        images: List<ConvImage>,
-        files: List<String>,
-    ) =
-        submitChatRpc(
-            conversation,
-            "rewrite",
-            HubConvParams.rewriteParams(target, text, images, files),
-        )
-
-    fun drop(conversation: Conversation, target: String) =
-        submitChatRpc(conversation, "drop", buildJsonObject { put("target", target) })
-
-    fun codeChanges(
-        conversation: Conversation,
-        target: String,
-        onResult: (CodeRewind.Changes?) -> Unit,
-    ) {
-        submitConvWrite(conversation, onUnavailable = { runtime.main.post { onResult(null) } }) {
-            client ->
-            val params = buildJsonObject {
-                put("target", target)
-            }
-                .onConv(optionalConvId(conversation))
-            val res = runCatching {
-                client.call("codechanges", params, LONG_CALL_TIMEOUT_MS) as? JsonObject
-            }
-                .getOrNull()
-            val changes = res?.let(::codeChangesOf)
-            runtime.main.post { onResult(changes) }
-        }
-    }
-
     fun toolDetail(
         conversation: Conversation? = null,
         stepId: String = "",
@@ -778,26 +736,6 @@ internal constructor(
         }
         .getOrNull()
 
-    fun restoreCode(conversation: Conversation, target: String, drop: Boolean) =
-        submitChatRpc(
-            conversation,
-            "restorecode",
-            buildJsonObject {
-                put("target", target)
-                put("drop", drop)
-            },
-        )
-
-    fun regenerate(conversation: Conversation, target: String, withCode: Boolean) =
-        submitChatRpc(
-            conversation,
-            "regenerate",
-            buildJsonObject {
-                put("target", target)
-                put("code", withCode)
-            },
-        )
-
     fun setHarness(conversation: Conversation, value: String) =
         submitChatRpc(conversation, "composer.harness", buildJsonObject { put("value", value) })
 
@@ -845,9 +783,6 @@ internal constructor(
                 put("value", value)
             },
         )
-
-    fun setUltracode(conversation: Conversation, on: Boolean) =
-        submitChatRpc(conversation, "composer.ultracode", buildJsonObject { put("on", on) })
 
     fun setSpeed(conversation: Conversation, value: String) =
         submitChatRpc(conversation, "composer.speed", buildJsonObject { put("value", value) })
@@ -1301,64 +1236,6 @@ internal constructor(
         submitControl {
             runCatching { client.call(method, params) }.onSuccess { onSuccess?.invoke(client) }
         }
-    }
-
-    fun mcpStatus(conversation: Conversation): List<McpServer> =
-        mcpServersOf(callMcp(conversation, "chat.mcp_status", JsonObject(emptyMap())))
-
-    fun mcpToggle(
-        conversation: Conversation,
-        name: String,
-        enabled: Boolean,
-    ): List<McpServer> =
-        mcpServersOf(
-            callMcp(
-                conversation,
-                "chat.mcp_toggle",
-                buildJsonObject {
-                    put("name", name)
-                    put("enabled", enabled)
-                },
-            ),
-        )
-
-    fun mcpReconnect(conversation: Conversation, name: String): List<McpServer> =
-        mcpServersOf(
-            callMcp(conversation, "chat.mcp_reconnect", buildJsonObject { put("name", name) }),
-        )
-
-    fun mcpLogout(conversation: Conversation, name: String): List<McpServer> =
-        mcpServersOf(
-            callMcp(conversation, "chat.mcp_logout", buildJsonObject { put("name", name) }),
-        )
-
-    fun mcpLogin(conversation: Conversation, name: String): McpLogin =
-        mcpLoginOf(callMcp(conversation, "chat.mcp_login", buildJsonObject { put("name", name) }))
-
-    fun mcpLoginCallback(
-        conversation: Conversation,
-        name: String,
-        callbackUrl: String,
-    ): List<McpServer> =
-        mcpServersOf(
-            callMcp(
-                conversation,
-                "chat.mcp_login_callback",
-                buildJsonObject {
-                    put("name", name)
-                    put("callback_url", callbackUrl)
-                },
-            ),
-        )
-
-    private fun callMcp(
-        conversation: Conversation,
-        method: String,
-        params: JsonObject,
-    ): JsonObject? {
-        val client = runtime.ensureReadyClient("chat") ?: error(Strings.coreConvHostLost())
-        return client.call(method, params.onConv(optionalConvId(conversation)), MCP_CALL_TIMEOUT_MS)
-            as? JsonObject
     }
 
     internal fun decodeDeltaOrResync(delta: HubDelta): HubChatPatch? {

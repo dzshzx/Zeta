@@ -2,10 +2,10 @@ package conv
 
 import (
 	"cmp"
-	"encoding/json"
 	"errors"
 	"strings"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/tasks"
@@ -14,16 +14,14 @@ import (
 var errSubagentControl = locales.Err("errSubagentControlUnavailable")
 
 func (c *Conversation) agentControlMode() string {
-	if c.proc == nil || c.blocked || c.loadingHistory || c.rewind != nil {
+	if c.proc == nil || c.blocked || c.loadingHistory {
 		return ""
 	}
-	switch c.harness {
-	case sessionproto.HarnessClaude:
+	if c.proc.subagentControl {
+		return sessionproto.SubagentControlThread
+	}
+	if c.harness == sessionproto.HarnessAgy {
 		return sessionproto.SubagentControlTask
-	case sessionproto.HarnessCodex:
-		if c.proc.subagentControl {
-			return sessionproto.SubagentControlThread
-		}
 	}
 	return ""
 }
@@ -52,22 +50,25 @@ func (c *Conversation) controlSubagent(id, operation, text string) <-chan answer
 	out := make(chan answer, 1)
 	fail := func(err error) <-chan answer { out <- answer{err: err}; return out }
 	mode := c.agentControlMode()
-	if mode == "" || (operation != "query" && operation != "send" && operation != "stop") || operation == "send" && strings.TrimSpace(text) == "" {
+	if mode == "" || (operation != "query" && operation != "send" && operation != "stop" && operation != "list" && operation != "kill") || (operation == "send" && strings.TrimSpace(text) == "") {
 		return fail(errSubagentControl)
 	}
-	target, task := c.agentTarget(id)
-	if target == "" || target == c.session {
-		return fail(locales.Err("errSubagentNotInTree"))
-	}
-	if isDelegatedNodeID(target) {
-		if operation == "query" {
-			out <- answer{v: sessionproto.SubagentControls{}}
-			return out
+	var target string
+	var task tasks.Task
+	if operation != "list" {
+		target, task = c.agentTarget(id)
+		if target == "" || target == c.session {
+			return fail(locales.Err("errSubagentNotInTree"))
 		}
-		return fail(errSubagentControl)
+		if isDelegatedNodeID(target) {
+			if operation == "query" {
+				out <- answer{v: sessionproto.SubagentControls{}}
+				return out
+			}
+			return fail(errSubagentControl)
+		}
 	}
 	p, session := c.proc, c.session
-	var body map[string]any
 	if mode == sessionproto.SubagentControlTask {
 		canStop := task.ID != "" && task.Running() && !task.Stopping
 		if operation == "query" {
@@ -77,26 +78,53 @@ func (c *Conversation) controlSubagent(id, operation, text string) <-chan answer
 		if operation != "stop" || !canStop {
 			return fail(errSubagentControl)
 		}
-		body = control("stop_task", "task_id", target)
-	} else {
-		if session == "" {
-			return fail(errNoProcess)
+		if c.tasks.StopRequested(target) {
+			c.changed()
 		}
-		callID := cmp.Or(task.ToolUseID, c.subagents.ids.keyOf(target))
-		body = control("subagent_control", "session_id", session, "subagent_id", target,
-			"tool_use_id", callID, "operation", operation, "text", text)
+		p.requestOr(bridgeproto.ControlRequestBody{
+			Action: bridgeproto.ControlStopTask,
+			TaskID: target,
+		}, func(r bridgeproto.ControlResponseBody) {
+			if c.proc != p {
+				fail(errNoProcess)
+				return
+			}
+			if !r.OK {
+				if c.tasks.StopAnsweredBus(target, r) {
+					c.changed()
+				}
+				fail(errors.New(cmp.Or(r.Error, errSubagentControl.Error())))
+				return
+			}
+			out <- answer{}
+		}, func() { fail(errNoProcess) })
+		return out
 	}
-	stopping := operation == "stop" && c.tasks.StopRequested(target)
+	if session == "" {
+		return fail(errNoProcess)
+	}
+	callID := cmp.Or(task.ToolUseID, c.subagents.ids.keyOf(target))
+	req := bridgeproto.ControlRequestBody{
+		Action: bridgeproto.ControlSubagentControl,
+		Subagent: &bridgeproto.SubagentControlRequest{
+			SessionID:  session,
+			SubagentID: target,
+			ToolUseID:  callID,
+			Operation:  bridgeproto.SubagentControlOp(operation),
+			Text:       text,
+		},
+	}
+	stopping := (operation == "stop" || operation == "kill") && target != "" && c.tasks.StopRequested(target)
 	if stopping {
 		c.changed()
 	}
-	p.requestOr(body, func(r controlResponse) {
+	p.requestOr(req, func(r bridgeproto.ControlResponseBody) {
 		if c.proc != p || c.session != session {
 			fail(errNoProcess)
 			return
 		}
-		if !r.ok() {
-			if stopping && c.tasks.StopAnswered(target, raw(r)) {
+		if !r.OK {
+			if stopping && c.tasks.StopAnsweredBus(target, r) {
 				c.changed()
 			}
 			if r.Error == "" || r.Error == "subagent_control_unavailable" {
@@ -107,11 +135,11 @@ func (c *Conversation) controlSubagent(id, operation, text string) <-chan answer
 			return
 		}
 		var controls sessionproto.SubagentControls
-		if mode == sessionproto.SubagentControlThread && json.Unmarshal(r.Response, &controls) != nil {
+		if len(r.Result) > 0 && bridgeproto.DecodeControlResult(r, &controls) != nil {
 			fail(errSubagentControl)
 			return
 		}
-		if operation != "query" {
+		if operation != "query" && operation != "list" {
 			c.agentTree.refreshAsync()
 			if l := c.subagents.resolveLog(target); l != nil && len(l.watchers) > 0 {
 				c.subagents.readNow(l)

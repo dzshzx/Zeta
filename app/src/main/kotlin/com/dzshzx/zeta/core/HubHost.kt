@@ -245,7 +245,7 @@ internal constructor(
         val ds = deviceSettingsProvider()
         if (ds.backend.isEmpty()) return
         conversationsProvider().renewBlank()
-        ds.refreshClaudeDefaults(ds.backend)
+        ds.refreshHarnessDefaults(ds.backend)
     }
 
     /** 通知运行中的 `zeta-hub` 更新界面语言并重新向核心上报 `core.client`（未运行时跳过）。 */

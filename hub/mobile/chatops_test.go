@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 )
 
@@ -54,74 +53,6 @@ func tookCall(t *testing.T, c *Core, changed chan struct{}, l *hubtest.ChatLink,
 		return got != nil
 	})
 	return *got
-}
-
-func TestRoundActions(t *testing.T) {
-	c, _, l, changed := openChat(t, nil)
-	fg := fullState(t, c).ForegroundChat()
-	if fg == nil || !fg.CanRewind {
-		t.Fatalf("打开后 can_rewind 为假：%+v", fg)
-	}
-	call[map[string]bool](t, c, "rewrite", map[string]any{"target": "u1", "text": "改过的"})
-	if x := tookCall(t, c, changed, l, "conv.rewrite"); x.Str("target") != "u1" || x.Str("text") != "改过的" {
-		t.Fatalf("改写 %s", x.JSON())
-	}
-	png := base64.StdEncoding.EncodeToString([]byte("\x89PNG\r\n\x1a\n0000"))
-	call[map[string]bool](t, c, "rewrite", map[string]any{"target": "u5", "text": "带图", "images": []map[string]string{
-		{"data": png, "original": "/w/a.png"}, {"data": base64.StdEncoding.EncodeToString([]byte("不是图"))}}})
-	var x hubtest.Call
-	until(t, c, changed, func() bool {
-		for _, y := range l.Took() {
-			if y.Method == "conv.rewrite" && y.Str("target") == "u5" {
-				x = y
-				return true
-			}
-		}
-		return false
-	})
-	var sent struct {
-		Images []coreapi.Image `json:"images"`
-	}
-	if err := json.Unmarshal([]byte(x.JSON()), &sent); err != nil || len(sent.Images) != 1 ||
-		sent.Images[0].MediaType != "image/png" || sent.Images[0].Original != "/w/a.png" {
-		t.Fatalf("改写带的图 %s", x.JSON())
-	}
-	call[map[string]bool](t, c, "drop", map[string]any{"target": "u2"})
-	if x := tookCall(t, c, changed, l, "conv.drop"); x.Str("target") != "u2" {
-		t.Fatalf("删除 %s", x.JSON())
-	}
-	call[map[string]bool](t, c, "restorecode", map[string]any{"target": "u3", "drop": true})
-	if x := tookCall(t, c, changed, l, "conv.restore_code"); x.Str("target") != "u3" || x.Params["drop"] != true {
-		t.Fatalf("还原代码 %s", x.JSON())
-	}
-	call[map[string]bool](t, c, "regenerate", map[string]any{"target": "u4"})
-	until(t, c, changed, func() bool {
-		for _, x := range l.Took() {
-			if x.Method == "conv.rewrite" && x.Str("target") == "u4" && x.Params["resend"] == true {
-				return true
-			}
-		}
-		return false
-	})
-}
-
-func TestCodeChanges(t *testing.T) {
-	c, _, _, _ := openChat(t, func(x hubtest.Call) (json.RawMessage, error) {
-		if x.Method == "conv.code_changes" && x.Str("target") == "u1" {
-			return json.RawMessage(`{"files":["/h/a.go"],"insertions":3,"deletions":1}`), nil
-		}
-		return nil, nil
-	})
-	got := call[*struct {
-		Files      []string `json:"files"`
-		Insertions int      `json:"insertions"`
-	}](t, c, "codechanges", map[string]string{"target": "u1"})
-	if got == nil || len(got.Files) != 1 || got.Insertions != 3 {
-		t.Fatalf("改动 %+v", got)
-	}
-	if none := call[*struct{}](t, c, "codechanges", map[string]string{"target": "u2"}); none != nil {
-		t.Fatalf("没有可还原的却答了 %+v", none)
-	}
 }
 
 func TestFork(t *testing.T) {

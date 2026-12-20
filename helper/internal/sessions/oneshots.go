@@ -173,15 +173,27 @@ func systemCPUMethod(_ context.Context, _ *harness.Env, _ OneShotParams) (any, e
 }
 
 func systemCLIMethod(ctx context.Context, e *harness.Env, p OneShotParams) (any, error) {
-	return harness.For(p.Harness).CLI().Status(ctx, e.Tilde())
+	h, err := harness.Lookup(p.Harness)
+	if err != nil {
+		return nil, err
+	}
+	return h.CLI().Status(ctx, e.Tilde())
 }
 
 func systemCLIUpdateMethod(ctx context.Context, e *harness.Env, p OneShotParams) (any, error) {
-	return harness.For(p.Harness).CLI().Update(ctx, e.Tilde(), p.lang)
+	h, err := harness.Lookup(p.Harness)
+	if err != nil {
+		return nil, err
+	}
+	return h.CLI().Update(ctx, e.Tilde(), p.lang)
 }
 
 func systemCLIInstallMethod(ctx context.Context, e *harness.Env, p OneShotParams) (any, error) {
-	return harness.For(p.Harness).CLI().Install(ctx, e.Tilde(), p.lang)
+	h, err := harness.Lookup(p.Harness)
+	if err != nil {
+		return nil, err
+	}
+	return h.CLI().Install(ctx, e.Tilde(), p.lang)
 }
 
 func systemHarnessesMethod(_ context.Context, _ *harness.Env, _ OneShotParams) (any, error) {
@@ -200,7 +212,7 @@ func diagTailMethod(_ context.Context, e *harness.Env, p OneShotParams) (any, er
 }
 
 // CmdSessionStartWithStderr 是终端 CLI 的 SessionStart hook 子命令（可指定 stderr 输出目标）：
-// 登记三家工具（claude / codex / agy）的会话账号归属，并仅在 resume 时释放 Zeta 托管进程。
+// 登记各工具（agy / codex）的会话账号归属，并仅在 resume 时释放 Zeta 托管进程。
 // 登记失败只写 stderr、不污染 stdout、退出码保持 0。
 func CmdSessionStartWithStderr(e *harness.Env, o *fsutil.Emitter, in io.Reader, stderr io.Writer) error {
 	data, err := io.ReadAll(io.LimitReader(in, 1<<20))
@@ -233,7 +245,10 @@ func CmdSessionStartWithStderr(e *harness.Env, o *fsutil.Emitter, in io.Reader, 
 }
 
 func registerSessionAccount(home string, target harness.SessionStartInfo, now time.Time) error {
-	tool := acctrpc.NormalizeTool(target.Harness)
+	tool, err := acctrpc.ParseTool(target.Harness)
+	if err != nil {
+		return err
+	}
 	name, accountID, isTarget := acctrpc.CurrentSessionAccount(home, tool)
 	if name == "" {
 		// 有明确账号标识却未命中已知槽位时说明默认槽位已被其他账号占用，不强行回退默认槽位。

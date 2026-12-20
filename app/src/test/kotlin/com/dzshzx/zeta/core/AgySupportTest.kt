@@ -4,7 +4,7 @@ import android.app.Application
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
-import com.dzshzx.zeta.core.claude.parseAgySettings
+import com.dzshzx.zeta.core.harness.parseAgySettings
 import com.dzshzx.zeta.core.hub.AddedHost
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.hub.HubSessionDecoder
@@ -50,8 +50,8 @@ class AgySupportTest {
             assertEquals(Harnesses.AGY, h.deviceSettings.defaultHarness(agy.id))
 
             val both = RemoteHost("r-both", null, "both@example.com", "/home/user", "/home/user")
-            h.deviceSettings.onRemoteHostAdded(AddedHost(both, Harnesses.CLAUDE))
-            assertEquals(Harnesses.CLAUDE, h.deviceSettings.defaultHarness(both.id))
+            h.deviceSettings.onRemoteHostAdded(AddedHost(both, Harnesses.CODEX))
+            assertEquals(Harnesses.CODEX, h.deviceSettings.defaultHarness(both.id))
         }
     }
 
@@ -59,11 +59,11 @@ class AgySupportTest {
     fun settingsDefaultHarnessAndSessionSummaryHarness() {
         val backend = Fixtures.workstation.id
         testDeviceHarness(app).use { h ->
-            assertEquals(Harnesses.CLAUDE, h.deviceSettings.defaultHarness(backend))
+            assertEquals(Harnesses.AGY, h.deviceSettings.defaultHarness(backend))
+            h.deviceSettings.setDefaultHarness(backend, Harnesses.CODEX)
+            assertEquals(Harnesses.CODEX, h.deviceSettings.defaultHarness(backend))
             h.deviceSettings.setDefaultHarness(backend, Harnesses.AGY)
             assertEquals(Harnesses.AGY, h.deviceSettings.defaultHarness(backend))
-            h.deviceSettings.setDefaultHarness(backend, Harnesses.CLAUDE)
-            assertEquals(Harnesses.CLAUDE, h.deviceSettings.defaultHarness(backend))
         }
 
         val agySession =
@@ -83,7 +83,7 @@ class AgySupportTest {
             HubSessionDecoder.toSessionSummary(
                 SessionWire(backend = backend, id = "c-1", file = "/f/c-1.jsonl", canEnd = true),
             )!!
-        assertEquals(Harnesses.CLAUDE, defaultSession.harness)
+        assertEquals(Harnesses.AGY, defaultSession.harness)
     }
 
     @Test
@@ -103,14 +103,17 @@ class AgySupportTest {
         try {
             runtime.conversations.renewBlank()
             val conv = runtime.conversations.current
-            assertEquals(Harnesses.CLAUDE, conv.harness)
+            assertEquals(Harnesses.AGY, conv.harness)
             assertTrue(conv.canSwitchHarness)
 
-            conv.setHarness(Harnesses.AGY)
-            assertEquals(Harnesses.CLAUDE, conv.harness)
+            conv.setHarness(Harnesses.CODEX)
+            assertEquals(Harnesses.AGY, conv.harness)
             val opened = transport.awaitCall("new")
-            assertEquals(Harnesses.CLAUDE, opened.params.str("harness"))
-            assertEquals(Harnesses.AGY, transport.awaitCall("composer.harness").params.str("value"))
+            assertEquals(Harnesses.AGY, opened.params.str("harness"))
+            assertEquals(
+                Harnesses.CODEX,
+                transport.awaitCall("composer.harness").params.str("value"),
+            )
             runtime.host.flushSync()
             val convId = checkNotNull(runtime.bridge.convIdOf(conv))
             transport.pushConversationsDelta(
@@ -119,35 +122,35 @@ class AgySupportTest {
                         buildJsonObject {
                             put("conv_id", convId)
                             put("backend", backend)
-                            put("harness", Harnesses.AGY)
+                            put("harness", Harnesses.CODEX)
                             put("can_switch_harness", true)
-                            put("key", "k-agy")
+                            put("key", "k-codex")
                             put("connected", true)
                         },
                     ),
                 foregroundConvId = convId,
             )
-            awaitCore { conv.harness == Harnesses.AGY && conv.view.state.key.isNotEmpty() }
+            awaitCore { conv.harness == Harnesses.CODEX && conv.view.state.key.isNotEmpty() }
 
-            conv.setHarness(Harnesses.CLAUDE)
-            assertEquals(Harnesses.AGY, conv.harness)
+            conv.setHarness(Harnesses.AGY)
+            assertEquals(Harnesses.CODEX, conv.harness)
             val switched = transport.awaitCall("composer.harness")
-            assertEquals(Harnesses.CLAUDE, switched.params.str("value"))
+            assertEquals(Harnesses.AGY, switched.params.str("value"))
             transport.pushConversationsDelta(
                 conversations =
                     listOf(
                         buildJsonObject {
                             put("conv_id", convId)
                             put("backend", backend)
-                            put("harness", Harnesses.CLAUDE)
+                            put("harness", Harnesses.AGY)
                             put("can_switch_harness", true)
-                            put("key", "k-agy")
+                            put("key", "k-codex")
                             put("connected", true)
                         },
                     ),
                 foregroundConvId = convId,
             )
-            awaitCore { conv.harness == Harnesses.CLAUDE }
+            awaitCore { conv.harness == Harnesses.AGY }
 
             conv.coreItems(listOf(UserItem("u1", "你好")))
             assertFalse(conv.canSwitchHarness)
@@ -170,41 +173,41 @@ class AgySupportTest {
         try {
             runtime.conversations.renewBlank()
             val conv = runtime.conversations.current
-            assertEquals(Harnesses.CLAUDE, conv.harness)
+            assertEquals(Harnesses.AGY, conv.harness)
             transport.clearCalls()
 
-            conv.setHarness(Harnesses.AGY)
+            conv.setHarness(Harnesses.CODEX)
             val opened = transport.awaitCall("new")
             val switched = transport.awaitCall("composer.harness")
             joinThreadsNamed("zeta-defaults")
             joinThreadsNamed("zeta-models")
             shadowOf(Looper.getMainLooper()).idle()
-            assertEquals(Harnesses.CLAUDE, conv.harness)
-            assertEquals(Harnesses.CLAUDE, opened.params.str("harness"))
-            assertEquals(Harnesses.AGY, switched.params.str("value"))
+            assertEquals(Harnesses.AGY, conv.harness)
+            assertEquals(Harnesses.AGY, opened.params.str("harness"))
+            assertEquals(Harnesses.CODEX, switched.params.str("value"))
             assertTrue(transport.coreCalls("config.defaults.read").isEmpty())
-            assertTrue(transport.calls("claudecfg.models").isEmpty())
+            assertTrue(transport.calls("harnesscfg.models").isEmpty())
 
             transport.clearCalls()
-            conv.core { it.copy(harness = Harnesses.AGY, canSwitchHarness = true) }
-            assertEquals(Harnesses.AGY, conv.harness)
-            conv.setHarness(Harnesses.AGY)
+            conv.core { it.copy(harness = Harnesses.CODEX, canSwitchHarness = true) }
+            assertEquals(Harnesses.CODEX, conv.harness)
+            conv.setHarness(Harnesses.CODEX)
             runtime.host.flushSync()
             assertTrue(transport.calls("composer.harness").isEmpty())
 
+            // 非法工具名（如已废弃的 claude 或 unknown）直接忽略，不发 RPC
             conv.setHarness("unknown")
-            assertEquals(Harnesses.AGY, conv.harness)
-            assertEquals(
-                Harnesses.CLAUDE,
-                transport.awaitCall("composer.harness").params.str("value"),
-            )
+            conv.setHarness("claude")
+            runtime.host.flushSync()
+            assertEquals(Harnesses.CODEX, conv.harness)
+            assertTrue(transport.calls("composer.harness").isEmpty())
 
             runtime.conversations.renewBlank()
-            assertEquals(Harnesses.AGY, runtime.conversations.current.harness)
+            assertEquals(Harnesses.CODEX, runtime.conversations.current.harness)
 
             transport.clearCalls()
             runtime.conversations.current.coreItems(listOf(UserItem("u1", "已开始")))
-            runtime.conversations.current.setHarness(Harnesses.CLAUDE)
+            runtime.conversations.current.setHarness(Harnesses.AGY)
             runtime.host.flushSync()
             assertTrue(transport.calls("composer.harness").isEmpty())
         } finally {
@@ -253,10 +256,8 @@ class AgySupportTest {
     fun configAccountsLoginRelayAndSystemAgyProtocol() {
         val geminiDraft = RelayDraft("gemini-key", "", "AIzaSyTestKey0001", "gemini-2.5-pro")
         assertNull(geminiDraft.problem(create = true, taken = emptySet(), harness = Harnesses.AGY))
-        assertTrue(
-            geminiDraft.problem(create = true, taken = emptySet(), harness = Harnesses.CLAUDE) !=
-                null,
-        )
+        val codexDraft = RelayDraft("openai-key", "", "sk-test-0001", "gpt-5")
+        assertNull(codexDraft.problem(create = true, taken = emptySet(), harness = Harnesses.CODEX))
 
         val transport =
             InMemoryHubTransport()
@@ -308,9 +309,9 @@ class AgySupportTest {
         val switched =
             Schedules.applyDraft(
                 decodedTask,
-                Schedules.draftOf(decodedTask).copy(harness = Harnesses.CLAUDE),
+                Schedules.draftOf(decodedTask).copy(harness = Harnesses.CODEX),
             )
-        assertEquals(Harnesses.CLAUDE, switched.harness)
+        assertEquals(Harnesses.CODEX, switched.harness)
         assertNull(switched.sessionId)
 
         val ruleDraft =
@@ -333,8 +334,8 @@ class AgySupportTest {
         assertEquals(Harnesses.AGY, settings.assistantHarness)
 
         assertEquals(
-            "问问 Claude",
-            Strings.assistantInputHint(Harnesses.shortTitle(Harnesses.CLAUDE)),
+            "问问 Codex",
+            Strings.assistantInputHint(Harnesses.shortTitle(Harnesses.CODEX)),
         )
         assertEquals(
             "问问 Antigravity",

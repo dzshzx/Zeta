@@ -6,9 +6,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/accounts/slotstore"
 	"github.com/dzshzx/Zeta/helper/acctlog"
-	"github.com/dzshzx/Zeta/helper/claudeswitch/account"
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
@@ -208,11 +208,11 @@ func (s *builtInToolSource) Sync(ctx *Context) (SyncStats, error) {
 	return s.syncFn(ctx)
 }
 
-// validToolAccount 校验 tool 下的账号名格式：Claude 沿用 account.Valid，Codex / Agy 用槽位名规则。
+// validToolAccount 校验 tool 下的账号名格式：历史 Claude 沿用 ValidSlotName，Codex / Agy 用槽位名规则。
 func validToolAccount(tool, name string) bool {
 	switch tool {
 	case "", acctlog.ToolClaude:
-		return account.Valid(name)
+		return accounts.ValidSlotName(name)
 	case acctlog.ToolCodex, acctlog.ToolAgy:
 		return slotstore.ValidAccountName(name)
 	default:

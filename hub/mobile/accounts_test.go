@@ -36,7 +36,7 @@ func (f *fakeAccounts) answer(call hubtest.Call) (json.RawMessage, error) {
 		}
 		f.current = ""
 	case "accounts.login_start":
-		return json.RawMessage(`{"url":"https://claude.ai/oauth/authorize?x=1"}`), nil
+		return json.RawMessage(`{"url":"https://accounts.google.com/o/oauth2/v2/auth?x=1"}`), nil
 	case "accounts.relay_models":
 		return json.RawMessage(`{"models":[{"id":"m1"},{"id":"m2","displayName":"M2"}]}`), nil
 	case "quota.get", "quota.usage":
@@ -96,18 +96,18 @@ func accountsCoreWith(t *testing.T, onCall func(f *fakeAccounts, req hubtest.Cal
 		})
 	}
 	id := addBareDevice(t, c)
-	call[map[string]bool](t, c, "accounts.open", map[string]string{"id": id})
+	call[map[string]bool](t, c, "accounts.open", map[string]string{"id": id, "harness": "agy"})
 	until(t, c, changed, func() bool {
 		r := c.hub.Remote(id)
-		_, loaded := r.AccountsFor("").State()
-		return loaded && !r.QuotaFor("").Refreshing() && r.QuotaFor("").Shown()
+		_, loaded := r.AccountsFor("agy").State()
+		return loaded && !r.QuotaFor("agy").Refreshing() && r.QuotaFor("agy").Shown()
 	})
 	return c, id, changed, f
 }
 
 func TestAccountsSwitch(t *testing.T) {
 	c, id, changed, f := accountsCore(t)
-	v := call[Accounts](t, c, "accounts", map[string]string{"id": id})
+	v := call[Accounts](t, c, "accounts", map[string]string{"id": id, "harness": "agy"})
 	if !v.Loaded || len(v.Accounts) != 2 || !v.Accounts[0].Current || v.Accounts[1].Current || v.Quota == nil ||
 		len(v.Quota.Windows) != 1 || v.Quota.Windows[0].Percent != "已用 42%" || v.Quota.Windows[0].Severity != "warning" {
 		t.Fatalf("打开时 %+v", v)
@@ -121,48 +121,48 @@ func TestAccountsSwitch(t *testing.T) {
 		t.Fatalf("中转 %+v", v.Relays)
 	}
 
-	call[map[string]bool](t, c, "accounts.switch", map[string]string{"id": id, "name": "b"})
+	call[map[string]bool](t, c, "accounts.switch", map[string]string{"id": id, "harness": "agy", "name": "b"})
 	until(t, c, changed, func() bool {
-		return c.hub.Remote(id).AccountsFor("").Working() == "" && len(f.called("accounts.switch")) == 1
+		return c.hub.Remote(id).AccountsFor("agy").Working() == "" && len(f.called("accounts.switch")) == 1
 	})
-	until(t, c, changed, func() bool { return !c.hub.Remote(id).QuotaFor("").Refreshing() })
-	if v := call[Accounts](t, c, "accounts", map[string]string{"id": id}); !v.Accounts[1].Current || v.Problem != "" {
+	until(t, c, changed, func() bool { return !c.hub.Remote(id).QuotaFor("agy").Refreshing() })
+	if v := call[Accounts](t, c, "accounts", map[string]string{"id": id, "harness": "agy"}); !v.Accounts[1].Current || v.Problem != "" {
 		t.Fatalf("换到 b 后 %+v", v)
 	}
-	failed(t, c, "accounts.switch", map[string]string{"id": id, "name": "nobody"})
+	failed(t, c, "accounts.switch", map[string]string{"id": id, "harness": "agy", "name": "nobody"})
 
-	call[map[string]bool](t, c, "relay.switch", map[string]string{"id": id, "name": "r1"})
+	call[map[string]bool](t, c, "relay.switch", map[string]string{"id": id, "harness": "agy", "name": "r1"})
 	until(t, c, changed, func() bool {
-		return c.hub.Remote(id).AccountsFor("").Working() == "" && len(f.called("accounts.switch")) == 2
+		return c.hub.Remote(id).AccountsFor("agy").Working() == "" && len(f.called("accounts.switch")) == 2
 	})
 	until(t, c, changed, func() bool {
 		r := c.hub.Remote(id)
-		return !r.QuotaFor("").Refreshing() && r.QuotaFor("").Relay() == "r1"
+		return !r.QuotaFor("agy").Refreshing() && r.QuotaFor("agy").Relay() == "r1"
 	})
-	if v := call[Accounts](t, c, "accounts", map[string]string{"id": id}); v.Relay != "r1" || v.Quota != nil {
+	if v := call[Accounts](t, c, "accounts", map[string]string{"id": id, "harness": "agy"}); v.Relay != "r1" || v.Quota != nil {
 		t.Fatalf("在用中转时 relay %q，额度 %+v", v.Relay, v.Quota)
 	}
 }
 
 func TestAccountsLogin(t *testing.T) {
 	c, id, changed, f := accountsCore(t)
-	call[map[string]bool](t, c, "accounts.login", map[string]string{"id": id})
+	call[map[string]bool](t, c, "accounts.login", map[string]string{"id": id, "harness": "agy"})
 	until(t, c, changed, func() bool {
-		a := c.hub.Remote(id).AccountsFor("")
+		a := c.hub.Remote(id).AccountsFor("agy")
 		_, ok := a.Login()
 		return ok && a.Working() == ""
 	})
-	v := call[Accounts](t, c, "accounts", map[string]string{"id": id})
-	if v.Login == nil || v.Login.URL != "https://claude.ai/oauth/authorize?x=1" {
+	v := call[Accounts](t, c, "accounts", map[string]string{"id": id, "harness": "agy"})
+	if v.Login == nil || v.Login.URL != "https://accounts.google.com/o/oauth2/v2/auth?x=1" {
 		t.Fatalf("登录 %+v", v.Login)
 	}
-	call[map[string]bool](t, c, "accounts.code", map[string]string{"id": id, "code": "abc"})
-	if v := call[Accounts](t, c, "accounts", map[string]string{"id": id}); v.Login == nil || v.Login.Notice == "" {
-		t.Fatalf("不完整的码 %+v", v.Login)
+	call[map[string]bool](t, c, "accounts.code", map[string]string{"id": id, "harness": "agy", "code": "   "})
+	if v := call[Accounts](t, c, "accounts", map[string]string{"id": id, "harness": "agy"}); v.Login == nil || v.Login.Notice == "" {
+		t.Fatalf("空白码 %+v", v.Login)
 	}
-	call[map[string]bool](t, c, "accounts.code", map[string]string{"id": id, "code": "abc#def"})
-	until(t, c, changed, func() bool { _, ok := c.hub.Remote(id).AccountsFor("").Login(); return !ok })
-	if got := f.called("accounts.login_code"); len(got) != 1 || got[0].Str("code") != "abc#def" {
+	call[map[string]bool](t, c, "accounts.code", map[string]string{"id": id, "harness": "agy", "code": "http://localhost:43115/oauth-callback?code=4/0Axyz"})
+	until(t, c, changed, func() bool { _, ok := c.hub.Remote(id).AccountsFor("agy").Login(); return !ok })
+	if got := f.called("accounts.login_code"); len(got) != 1 || got[0].Str("code") != "http://localhost:43115/oauth-callback?code=4/0Axyz" {
 		t.Fatalf("交给设备的 %+v", got)
 	}
 }
@@ -175,61 +175,61 @@ func TestAccountsCancelLoginBeforeURL(t *testing.T) {
 		if req.Method == "accounts.login_start" && starts.Add(1) == 1 {
 			close(started)
 			<-release
-			return json.RawMessage(`{"url":"https://claude.ai/oauth/authorize?x=1","id":"boot-1"}`), nil, true
+			return json.RawMessage(`{"url":"https://accounts.google.com/o/oauth2/v2/auth?x=1","id":"boot-1"}`), nil, true
 		}
 		return nil, nil, false
 	})
 
-	call[map[string]bool](t, c, "accounts.login", map[string]string{"id": id})
+	call[map[string]bool](t, c, "accounts.login", map[string]string{"id": id, "harness": "agy"})
 	<-started
-	call[map[string]bool](t, c, "accounts.cancel", map[string]string{"id": id})
-	if v := call[Accounts](t, c, "accounts", map[string]string{"id": id}); v.Login != nil || v.Working == "" {
+	call[map[string]bool](t, c, "accounts.cancel", map[string]string{"id": id, "harness": "agy"})
+	if v := call[Accounts](t, c, "accounts", map[string]string{"id": id, "harness": "agy"}); v.Login != nil || v.Working == "" {
 		t.Fatalf("取消中不应出现 Login 且 Working 应非空：%+v", v)
 	}
 
 	close(release)
 	until(t, c, changed, func() bool {
-		a := c.hub.Remote(id).AccountsFor("")
+		a := c.hub.Remote(id).AccountsFor("agy")
 		return a.Working() == "" && len(f.called("accounts.login_cancel")) == 1
 	})
-	v := call[Accounts](t, c, "accounts", map[string]string{"id": id})
+	v := call[Accounts](t, c, "accounts", map[string]string{"id": id, "harness": "agy"})
 	if v.Login != nil || v.Problem != "" || v.Working != "" {
 		t.Fatalf("晚到网址后不应弹出登录：%+v", v)
 	}
 
-	call[map[string]bool](t, c, "accounts.login", map[string]string{"id": id})
+	call[map[string]bool](t, c, "accounts.login", map[string]string{"id": id, "harness": "agy"})
 	until(t, c, changed, func() bool {
-		a := c.hub.Remote(id).AccountsFor("")
+		a := c.hub.Remote(id).AccountsFor("agy")
 		_, ok := a.Login()
 		return ok && a.Working() == ""
 	})
-	if v := call[Accounts](t, c, "accounts", map[string]string{"id": id}); v.Login == nil || v.Login.URL == "" {
+	if v := call[Accounts](t, c, "accounts", map[string]string{"id": id, "harness": "agy"}); v.Login == nil || v.Login.URL == "" {
 		t.Fatalf("取消后再次登录失败：%+v", v)
 	}
 }
 
 func TestRelayDraft(t *testing.T) {
 	c, id, changed, f := accountsCore(t)
-	call[map[string]bool](t, c, "relay.edit", map[string]string{"id": id, "name": "r1"})
-	call[map[string]bool](t, c, "relay.draft", map[string]string{"id": id, "name": "改名", "base_url": "https://r2", "model": "m2"})
-	v := call[Accounts](t, c, "accounts", map[string]string{"id": id})
+	call[map[string]bool](t, c, "relay.edit", map[string]string{"id": id, "harness": "agy", "name": "r1"})
+	call[map[string]bool](t, c, "relay.draft", map[string]string{"id": id, "harness": "agy", "name": "改名", "base_url": "https://r2", "model": "m2"})
+	v := call[Accounts](t, c, "accounts", map[string]string{"id": id, "harness": "agy"})
 	if d := v.Draft; d == nil || d.Create || d.Name != "r1" || d.BaseURL != "https://r2" || d.KeyEditable || !d.Ready || !d.CanFetch {
 		t.Fatalf("草稿 %+v", v.Draft)
 	}
-	call[map[string]bool](t, c, "relay.fetch", map[string]string{"id": id})
+	call[map[string]bool](t, c, "relay.fetch", map[string]string{"id": id, "harness": "agy"})
 	until(t, c, changed, func() bool { m, ok := c.relay.d.Models(); return ok && len(m) == 2 })
-	call[map[string]bool](t, c, "relay.save", map[string]string{"id": id})
+	call[map[string]bool](t, c, "relay.save", map[string]string{"id": id, "harness": "agy"})
 	until(t, c, changed, func() bool { return c.relay.saved })
 	saved := f.called("accounts.relay_save")
 	if len(saved) != 1 || saved[0].Str("name") != "r1" || saved[0].Str("baseUrl") != "https://r2" {
 		t.Fatalf("保存的 %+v", saved)
 	}
-	if v := call[Accounts](t, c, "accounts", map[string]string{"id": id}); v.Draft == nil || !v.Draft.Saved ||
+	if v := call[Accounts](t, c, "accounts", map[string]string{"id": id, "harness": "agy"}); v.Draft == nil || !v.Draft.Saved ||
 		!slices.ContainsFunc(v.Draft.Models, func(m coreapi.RelayModel) bool { return m.ID == "m2" }) {
 		t.Fatalf("保存后 %+v", v.Draft)
 	}
 	call[map[string]bool](t, c, "relay.close", nil)
-	failed(t, c, "relay.save", map[string]string{"id": id})
+	failed(t, c, "relay.save", map[string]string{"id": id, "harness": "agy"})
 }
 
 func TestAccountsReadingUntilListAnswered(t *testing.T) {
@@ -246,13 +246,13 @@ func TestAccountsReadingUntilListAnswered(t *testing.T) {
 		})
 	}
 	id := addBareDevice(t, c)
-	call[map[string]bool](t, c, "accounts.open", map[string]string{"id": id})
-	if v := call[Accounts](t, c, "accounts", map[string]string{"id": id}); !v.Reading || v.Loaded {
+	call[map[string]bool](t, c, "accounts.open", map[string]string{"id": id, "harness": "agy"})
+	if v := call[Accounts](t, c, "accounts", map[string]string{"id": id, "harness": "agy"}); !v.Reading || v.Loaded {
 		t.Fatalf("重读还没答回来时 %+v", v)
 	}
 	close(release)
-	until(t, c, changed, func() bool { return !c.hub.Remote(id).AccountsFor("").Reading() })
-	if v := call[Accounts](t, c, "accounts", map[string]string{"id": id}); v.Reading || !v.Loaded || len(v.Accounts) != 2 {
+	until(t, c, changed, func() bool { return !c.hub.Remote(id).AccountsFor("agy").Reading() })
+	if v := call[Accounts](t, c, "accounts", map[string]string{"id": id, "harness": "agy"}); v.Reading || !v.Loaded || len(v.Accounts) != 2 {
 		t.Fatalf("重读答回来后 %+v", v)
 	}
 }
@@ -262,12 +262,12 @@ func TestAccountsLoginEnded(t *testing.T) {
 	f.mu.Lock()
 	f.ended = true
 	f.mu.Unlock()
-	call[map[string]bool](t, c, "accounts.refresh", map[string]any{"id": id, "force": true})
+	call[map[string]bool](t, c, "accounts.refresh", map[string]any{"id": id, "harness": "agy", "force": true})
 	until(t, c, changed, func() bool {
 		r := c.hub.Remote(id)
-		return !r.AccountsFor("").Reading() && !r.QuotaFor("").Refreshing() && r.QuotaFor("").LoginEnded()
+		return !r.AccountsFor("agy").Reading() && !r.QuotaFor("agy").Refreshing() && r.QuotaFor("agy").LoginEnded()
 	})
-	v := call[Accounts](t, c, "accounts", map[string]string{"id": id})
+	v := call[Accounts](t, c, "accounts", map[string]string{"id": id, "harness": "agy"})
 	if a := v.Accounts[0]; !a.Current || !a.Expired || v.Accounts[1].Expired {
 		t.Fatalf("账号 %+v", v.Accounts)
 	}
@@ -278,18 +278,19 @@ func TestAccountsLoginEnded(t *testing.T) {
 
 func TestAccountsLogout(t *testing.T) {
 	c, id, changed, f := accountsCore(t)
-	call[map[string]bool](t, c, "accounts.logout", map[string]string{"id": id, "harness": "claude"})
+	call[map[string]bool](t, c, "accounts.logout", map[string]string{"id": id, "harness": "agy"})
 	if got := f.called("accounts.logout"); len(got) != 1 {
 		t.Fatalf("交给核心的退出登录：%v", got)
 	}
 	until(t, c, changed, func() bool {
-		st, loaded := c.hub.Remote(id).AccountsFor("").State()
+		st, loaded := c.hub.Remote(id).AccountsFor("agy").State()
 		return loaded && st.Current == nil
 	})
 
 	f.mu.Lock()
 	f.logoutErr = errors.New("disk full")
 	f.mu.Unlock()
+	failed(t, c, "accounts.logout", map[string]string{"id": id, "harness": "agy"})
 	failed(t, c, "accounts.logout", map[string]string{"id": id, "harness": "claude"})
 }
 
@@ -321,10 +322,10 @@ func TestAccountsResetTimeUsesDeviceTimeZone(t *testing.T) {
 		})
 	}
 	id := addBareDevice(t, c)
-	call[map[string]bool](t, c, "accounts.open", map[string]string{"id": id})
+	call[map[string]bool](t, c, "accounts.open", map[string]string{"id": id, "harness": "agy"})
 	until(t, c, changed, func() bool {
 		r := c.hub.Remote(id)
-		return !r.QuotaFor("").Refreshing() && r.QuotaFor("").Shown()
+		return !r.QuotaFor("agy").Refreshing() && r.QuotaFor("agy").Shown()
 	})
 
 	shanghai, err := time.LoadLocation("Asia/Shanghai")
@@ -332,14 +333,14 @@ func TestAccountsResetTimeUsesDeviceTimeZone(t *testing.T) {
 		t.Fatalf("load Asia/Shanghai: %v", err)
 	}
 	call[map[string]bool](t, c, "app.set_timezone", map[string]string{"timezone": "Asia/Shanghai"})
-	v := call[Accounts](t, c, "accounts", map[string]string{"id": id})
+	v := call[Accounts](t, c, "accounts", map[string]string{"id": id, "harness": "agy"})
 	wantCST := resetUTC.In(shanghai).Format("15:04")
 	if v.Quota == nil || len(v.Quota.Windows) != 1 || !strings.Contains(v.Quota.Windows[0].Reset, wantCST) {
 		t.Fatalf("Asia/Shanghai 重置时间应含 %s，实际 %+v", wantCST, v.Quota)
 	}
 
 	call[map[string]bool](t, c, "app.set_timezone", map[string]string{"timezone": "UTC"})
-	vUTC := call[Accounts](t, c, "accounts", map[string]string{"id": id})
+	vUTC := call[Accounts](t, c, "accounts", map[string]string{"id": id, "harness": "agy"})
 	wantUTC := resetUTC.UTC().Format("15:04")
 	if vUTC.Quota == nil || len(vUTC.Quota.Windows) != 1 || !strings.Contains(vUTC.Quota.Windows[0].Reset, wantUTC) {
 		t.Fatalf("UTC 重置时间应含 %s，实际 %+v", wantUTC, vUTC.Quota)

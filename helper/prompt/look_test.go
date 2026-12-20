@@ -7,7 +7,7 @@ import (
 )
 
 func TestPermissionLook(t *testing.T) {
-	line := `{"type":"control_request","request_id":"w","request":{"subtype":"can_use_tool","tool_name":"Write",
+	line := `{"type":"control_request","request_id":"w","request":{"subtype":"can_use_tool","tool_name":"write_file",
 		"input":{"file_path":"/w/a.txt","content":"整个文件的内容"}}}`
 	p := Parse([]byte(line))
 	if p.Icon != "edit" || p.Title != "写入 a.txt" || p.TitleCode != "chatToolWrite" || p.PhoneTool != "" {
@@ -30,7 +30,7 @@ func TestPermissionLook(t *testing.T) {
 		t.Errorf("手机工具的样子 = %+v", phone.Look)
 	}
 
-	bash := Parse([]byte(`{"type":"control_request","request_id":"b","request":{"subtype":"can_use_tool","tool_name":"Bash",
+	bash := Parse([]byte(`{"type":"control_request","request_id":"b","request":{"subtype":"can_use_tool","tool_name":"run_command",
 		"input":{"command":"ls","description":"列出文件"}}}`))
 	if bash.Title != "列出文件" || bash.TitleCode != "" || bash.TitleIn("en") != "列出文件" {
 		t.Errorf("标题是原文时各语言一样：%+v", bash.Look)

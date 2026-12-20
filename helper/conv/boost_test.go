@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
@@ -60,7 +61,14 @@ func TestBoostNestedSubagentPromptLabelAndAgentCallFallback(t *testing.T) {
 
 	h.feed(c, l,
 		initLine(rootID),
-		`{"type":"control_request","request_id":"agy-perm-1","request":{"subtype":"can_use_tool","tool_name":"run_command","tool_use_id":"`+l0ID+`:call_1","input":{"CommandLine":"go test ./..."},"agent_id":"`+l0ID+`","agent_label":"Layer 0 Coding Worker"}}`,
+		busOut("agy", bridgeproto.PermissionRequestBody{
+			RequestID:  "agy-perm-1",
+			ToolName:   "run_command",
+			ToolCallID: l0ID + ":call_1",
+			Input:      json.RawMessage(`{"CommandLine":"go test ./..."}`),
+			AgentID:    l0ID,
+			AgentLabel: "Layer 0 Coding Worker",
+		}),
 	)
 	promptsJSON := stringify(h.state(1, "prompts"))
 	if !strings.Contains(promptsJSON, `"agent_label":"Layer 0 Coding Worker"`) {
@@ -99,8 +107,12 @@ func TestBoostNestedSubagentPromptLabelAndAgentCallFallback(t *testing.T) {
 	}
 
 	h.feed(c, l,
-		`{"type":"assistant","parent_tool_use_id":"`+l0ID+`","message":{"id":"agy-sub-`+l0ID+`-1","model":"gemini-4-neon-high","content":[{"type":"tool_use","id":"`+l0ID+`:call_1","name":"run_command","input":{"CommandLine":"go test ./..."}}]}}`,
-		`{"type":"user","parent_tool_use_id":"`+l0ID+`","message":{"content":[{"type":"tool_result","tool_use_id":"`+l0ID+`:call_1","is_error":false,"content":"ok"}]}}`,
+		busOutHdr(bridgeproto.Header{Harness: "agy", ParentAgentID: l0ID}, bridgeproto.ToolCallBody{
+			ToolCallID: l0ID + ":call_1", Name: "run_command", RawInput: json.RawMessage(`{"CommandLine":"go test ./..."}`),
+		}),
+		busOutHdr(bridgeproto.Header{Harness: "agy", ParentAgentID: l0ID}, bridgeproto.ToolResultBody{
+			ToolCallID: l0ID + ":call_1", Status: bridgeproto.ToolCompleted, Text: "ok",
+		}),
 	)
 	if promptsAfter := stringify(h.state(1, "prompts")); promptsAfter != "[]" {
 		t.Fatalf("L2 tool_result 应清理对应权限确认，实际 prompts=%s", promptsAfter)

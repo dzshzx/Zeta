@@ -273,10 +273,12 @@ func (h SessionOps) deleteSession(q sessionParams) (any, error) {
 		deleted = append(deleted, d)
 	}
 	if len(deleted) == 0 {
-		if d, ok, err := harness.SessionHarness(h.Env, q.Session).DeleteUnrecorded(h.Env, q.Session); err != nil {
-			return nil, err
-		} else if ok {
-			deleted = append(deleted, d)
+		if hh := harness.SessionHarness(h.Env, q.Session); hh != nil {
+			if d, ok, err := hh.DeleteUnrecorded(h.Env, q.Session); err != nil {
+				return nil, err
+			} else if ok {
+				deleted = append(deleted, d)
+			}
 		}
 	}
 	h.Env.ForgetSession(q.Session)

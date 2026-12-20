@@ -24,7 +24,6 @@ func sampleFile(t *testing.T) (dir string, hostKey string) {
 		`"backend":{"t":"s","v":"r-2"},"paneAll":{"t":"b","v":true},` +
 		`"pinnedSessions":{"t":"set","v":["r-1/aaa","r-2/bbb"]},` +
 		`"interfaceScale":{"t":"f","v":1.25},"updateNotified":{"t":"i","v":7},"updateCheckedAt":{"t":"l","v":1700000000000},` +
-		`"remoteClaude":{"t":"set","v":["r-1/autoTitle=false","r-2/autoCompact=true","legacyNoPrefix=true","local/autoTitle=false"]},` +
 		`"contextWindows":{"t":"set","v":["r-1/opus=200000"]},` +
 		`"commands":{"t":"s","v":"{\"r-1\":[],\"r-2\":[{\"name\":\"x\"}]}"},` +
 		`"prompts":{"t":"s","v":"[{\"text\":\"<b>&\"}]"},"broken":{"x":1}}`
@@ -87,11 +86,14 @@ func TestWritingKeepsWhatThisVersionDoesNotUse(t *testing.T) {
 func TestRemovingAHostForgetsItsSettings(t *testing.T) {
 	dir, _ := sampleFile(t)
 	s, _ := Load(dir)
+	if err := s.SetLegacyHostSettingsRaw([]string{"r-1/autoTitle=false", "r-2/autoTitle=true", "legacyNoPrefix=true", "local/autoTitle=false"}); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.SetHosts(s.Hosts()[1:]); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := s.store.Strings(keyRemoteClaude); !reflect.DeepEqual(got, []string{"r-2/autoCompact=true"}) {
-		t.Errorf("remoteClaude %v", got)
+	if got := s.LegacyHostSettingsRaw(); !reflect.DeepEqual(got, []string{"r-2/autoTitle=true"}) {
+		t.Errorf("legacy host settings %v", got)
 	}
 	if len(s.Pins()) != 2 {
 		t.Errorf("pins %v", s.Pins())

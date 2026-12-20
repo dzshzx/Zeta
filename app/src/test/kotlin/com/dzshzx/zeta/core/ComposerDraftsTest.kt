@@ -463,7 +463,7 @@ class ComposerDraftsTest {
                 listOf(
                     SessionSummary(
                         "s-gone",
-                        "/home/dzshzx/.claude/projects/-w/s-gone.jsonl",
+                        "/home/dzshzx/.codex/sessions/2026/12/05/s-gone.jsonl",
                         cwd,
                         "要删的",
                         "",

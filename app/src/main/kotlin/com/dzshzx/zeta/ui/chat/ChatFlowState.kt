@@ -22,8 +22,6 @@ enum class StatusSheetTab {
 sealed interface ChatOverlay {
     data object None : ChatOverlay
 
-    data object McpPanel : ChatOverlay
-
     data object LaunchOptions : ChatOverlay
 
     data class EndConfirm(val confirm: ActionConfirm) : ChatOverlay
@@ -60,10 +58,6 @@ class ChatFlowState(private val remoteCwdKeys: RemoteCwdKeyCounter = RemoteCwdKe
 
     var minimizedPromptRequestId: String? by mutableStateOf(null)
         private set
-
-    fun openMcp() {
-        overlay = ChatOverlay.McpPanel
-    }
 
     fun openLaunch() {
         overlay = ChatOverlay.LaunchOptions
@@ -142,13 +136,11 @@ class ChatFlowState(private val remoteCwdKeys: RemoteCwdKeyCounter = RemoteCwdKe
     fun visibleOverlay(
         usable: Boolean,
         hasItems: Boolean,
-        mcpAvailable: Boolean,
         paneOpen: Boolean = false,
         pending: UserPrompt? = null,
     ): ChatOverlay {
         val suppressed = paneOpen || isPromptOpen(pending)
         return when (val current = overlay) {
-            ChatOverlay.McpPanel -> if (mcpAvailable) current else ChatOverlay.None
             ChatOverlay.LaunchOptions -> if (usable) current else ChatOverlay.None
             is ChatOverlay.StatusSheet,
             is ChatOverlay.Compaction,

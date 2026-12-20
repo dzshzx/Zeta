@@ -5,16 +5,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.dzshzx.zeta.core.claude.ClaudeConfigCore
-import com.dzshzx.zeta.core.claude.ClaudeDefaults
+import com.dzshzx.zeta.core.harness.HarnessConfigCore
+import com.dzshzx.zeta.core.harness.HarnessDefaults
 import com.dzshzx.zeta.core.hub.AddedHost
 import com.dzshzx.zeta.core.hub.BusySendModes
 import com.dzshzx.zeta.core.hub.DeviceCheckResult
 import com.dzshzx.zeta.core.hub.HubBridge
-import com.dzshzx.zeta.core.hub.HubClaudeLocal
 import com.dzshzx.zeta.core.hub.HubDeviceDefaults
 import com.dzshzx.zeta.core.hub.HubDevicesPatch
 import com.dzshzx.zeta.core.hub.HubEffortConfig
+import com.dzshzx.zeta.core.hub.HubHarnessLocal
 import com.dzshzx.zeta.core.hub.HubModelChoices
 import com.dzshzx.zeta.core.hub.HubPrefs
 import com.dzshzx.zeta.core.hub.HubPrefsPatch
@@ -85,28 +85,28 @@ internal class SettingsWriteGenerations {
     companion object {
         const val PREFS = "prefs"
 
-        fun localClaude(backend: String): String = "claude_local:$backend"
+        fun localHarness(backend: String): String = "harness_local:$backend"
 
         fun defaultHarness(backend: String): String = "default_harness:$backend"
 
         fun idle(backend: String): String = "idle:$backend"
 
         fun model(backend: String, harness: String): String =
-            "model:$backend:${Harnesses.normalize(harness)}"
+            "model:$backend:${Harnesses.resolveOrDefault(harness)}"
     }
 }
 
 /**
- * 设备与设置缓存深度模块：统一管理远程主机清单、侧栏选中设备、中枢偏好、各设备本地 Claude 选项、 模型清单与新对话默认值，并以 [SettingsWriteGenerations]
+ * 设备与设置缓存深度模块：统一管理远程主机清单、侧栏选中设备、中枢偏好、各设备本地工具选项、 模型清单与新对话默认值，并以 [SettingsWriteGenerations]
  * 单一写代次保护所有异步回写不覆盖最新修改。
  */
 class DeviceSettingsStore
 internal constructor(
     private val settings: Settings,
     private val bridgeProvider: () -> HubBridge? = { null },
-    private val configCoreProvider: (backend: String, harness: String) -> ClaudeConfigCore =
+    private val configCoreProvider: (backend: String, harness: String) -> HarnessConfigCore =
         { backend, harness ->
-            ClaudeConfigCore(Harnesses.normalize(harness)) { method, params, timeoutMs ->
+            HarnessConfigCore(Harnesses.require(harness)) { method, params, timeoutMs ->
                 val active = bridgeProvider() ?: throw ServeError(Strings.coreNotConnected())
                 active.callCore(backend, method, params, timeoutMs)
             }
@@ -174,7 +174,7 @@ internal constructor(
     private var hubAutoLoadRemoteImages by mutableStateOf(false)
     private var hubWrapLines by mutableStateOf(true)
     private var hubBusySendMode by mutableStateOf(BusySendModes.AFTER_STEP)
-    private val hubClaudeLocals = mutableStateMapOf<String, HubClaudeLocal>()
+    private val hubHarnessLocals = mutableStateMapOf<String, HubHarnessLocal>()
     private val hubDefaultHarnesses = mutableStateMapOf<String, String>()
     private val hubCoreIdleMinutes = mutableStateMapOf<String, Int>()
     private var descriptions by mutableStateOf<Map<DeviceHarnessKey, HarnessDesc>>(emptyMap())
@@ -296,65 +296,50 @@ internal constructor(
         }
     }
 
-    fun claudeLocal(backend: String): HubClaudeLocal =
-        hubClaudeLocals[backend]
-            ?: HubClaudeLocal(
-                autoCompact = true,
-                compactPercent = null,
+    fun harnessLocal(backend: String): HubHarnessLocal =
+        hubHarnessLocals[backend]
+            ?: HubHarnessLocal(
                 autoTitle = true,
                 cwd = defaultCwd(backend),
             )
 
-    fun setLocalClaude(
+    fun setLocalHarness(
         backend: String,
-        autoCompact: Boolean? = null,
-        compactPercent: Int? = null,
-        clearCompactPercent: Boolean = false,
         autoTitle: Boolean? = null,
         harness: String? = null,
     ) {
-        writeGens.advance(SettingsWriteGenerations.localClaude(backend))
-        val current = claudeLocal(backend)
-        hubClaudeLocals[backend] =
+        writeGens.advance(SettingsWriteGenerations.localHarness(backend))
+        val current = harnessLocal(backend)
+        hubHarnessLocals[backend] =
             current.copy(
-                autoCompact = autoCompact ?: current.autoCompact,
-                compactPercent =
-                    when {
-                        clearCompactPercent -> null
-                        compactPercent != null -> compactPercent
-                        else -> current.compactPercent
-                    },
                 autoTitle = autoTitle ?: current.autoTitle,
             )
         bridgeProvider()
             ?.config
-            ?.setLocalClaude(
+            ?.setLocalHarness(
                 backend = backend,
-                autoCompact = autoCompact,
-                compactPercent = compactPercent,
-                clearCompactPercent = clearCompactPercent,
                 autoTitle = autoTitle,
                 harness = harness,
             )
     }
 
-    /** 接收中枢 `claudecfg.local` / `claudecfg.setlocal` 返回；若 [expectedGen] 已过期则忽略。在主线程调用。 */
-    internal fun applyHubClaudeLocal(
+    /** 接收中枢 `harnesscfg.local` / `harnesscfg.setlocal` 返回；若 [expectedGen] 已过期则忽略。在主线程调用。 */
+    internal fun applyHubHarnessLocal(
         backend: String,
-        local: HubClaudeLocal,
+        local: HubHarnessLocal,
         expectedGen: Long? = null,
     ) {
-        val domain = SettingsWriteGenerations.localClaude(backend)
+        val domain = SettingsWriteGenerations.localHarness(backend)
         if (expectedGen != null && !writeGens.isCurrent(domain, expectedGen)) return
-        hubClaudeLocals[backend] = local
+        hubHarnessLocals[backend] = local
     }
 
     fun defaultHarness(backend: String): String = hubDefaultHarnesses[backend] ?: Harnesses.DEFAULT
 
     fun setDefaultHarness(backend: String, harness: String) {
-        val normalized = Harnesses.normalize(harness)
-        hubDefaultHarnesses[backend] = normalized
-        bridgeProvider()?.config?.setDefaultHarness(backend, normalized)
+        val validated = Harnesses.require(harness)
+        hubDefaultHarnesses[backend] = validated
+        bridgeProvider()?.config?.setDefaultHarness(backend, validated)
     }
 
     /** 强类型备份导入写盘完成后同步内存状态并推进对应写代次（不重复发 RPC）。在主线程调用。 */
@@ -542,7 +527,9 @@ internal constructor(
         rawBackend = backend
         if (allHosts) bridgeProvider()?.sessions?.selectBackend(backend)
         else onRelistBackend(backend)
-        refreshClaudeDefaults(backend)
+        if (devicesSynced && backend in hubDefaultHarnesses) {
+            refreshHarnessDefaults(backend)
+        }
     }
 
     internal fun applyHubDevices(patch: HubDevicesPatch) {
@@ -563,12 +550,11 @@ internal constructor(
                 patch.coreSettingsByBackend.forEach { (id, cs) ->
                     writeGens.advance(SettingsWriteGenerations.idle(id))
                     hubCoreIdleMinutes[id] = cs.idleMinutes
-                    if (configOps?.hasPendingLocalClaudeWrite(id) != true) {
-                        val cur = claudeLocal(id)
-                        hubClaudeLocals[id] =
+                    if (configOps?.hasPendingLocalHarnessWrite(id) != true) {
+                        val cur = harnessLocal(id)
+                        hubHarnessLocals[id] =
                             cur.copy(
                                 autoTitle = cs.autoTitle,
-                                compactPercent = cs.compactPercent,
                                 cwd = defaultCwd(id),
                             )
                     }
@@ -630,7 +616,7 @@ internal constructor(
             onRenewBlank()
         }
         if (firstSync && onDirectStartedQuery() && backend.isNotEmpty()) {
-            refreshClaudeDefaults(backend)
+            refreshHarnessDefaults(backend)
         }
     }
 
@@ -650,7 +636,7 @@ internal constructor(
     internal fun cleanupRemovedDeviceCaches() {
         val ids = backends.toSet()
         modelStates.keys.retainAll { it.backend in ids }
-        hubClaudeLocals.keys.retainAll { it in ids }
+        hubHarnessLocals.keys.retainAll { it in ids }
         hubDefaultHarnesses.keys.retainAll { it in ids }
         hubCoreIdleMinutes.keys.retainAll { it in ids }
         onCleanupRemovedHosts(ids)
@@ -668,7 +654,7 @@ internal constructor(
     }
 
     private fun harnessKey(backend: String, harness: String = Harnesses.DEFAULT): DeviceHarnessKey =
-        DeviceHarnessKey(backend, Harnesses.normalize(harness))
+        DeviceHarnessKey(backend, Harnesses.resolveOrDefault(harness))
 
     private fun modelState(backend: String, harness: String = Harnesses.DEFAULT): DeviceModelState =
         modelStates.getOrPut(harnessKey(backend, harness)) { DeviceModelState() }
@@ -678,25 +664,25 @@ internal constructor(
         modelStates[harnessKey(backend, harness)] = DeviceModelState()
     }
 
-    fun claudeDefaults(backend: String, harness: String = Harnesses.DEFAULT): ClaudeDefaults? =
+    fun harnessDefaults(backend: String, harness: String = Harnesses.DEFAULT): HarnessDefaults? =
         modelStates[harnessKey(backend, harness)]?.defaults
 
     fun effortConfig(backend: String, harness: String = Harnesses.DEFAULT): HubEffortConfig? =
         modelStates[harnessKey(backend, harness)]?.effortConfig
 
-    fun claudeDefaultsError(backend: String, harness: String = Harnesses.DEFAULT): String? =
+    fun harnessDefaultsError(backend: String, harness: String = Harnesses.DEFAULT): String? =
         modelStates[harnessKey(backend, harness)]?.defaultsError
 
     fun defaultPermissionMode(backend: String, harness: String = Harnesses.DEFAULT): String? =
-        claudeDefaults(backend, harness)?.let {
+        harnessDefaults(backend, harness)?.let {
             it.permissionMode ?: Harnesses.desc(harness).defaultMode.ifEmpty { "default" }
         }
 
     /** 测试直接塞入某台设备的默认配置与思考强度投影，并作废在途的读取；生产代码只采用中枢的回包（[acceptDefaults]）。 */
     @VisibleForTesting
-    fun updateClaudeDefaults(
+    fun updateHarnessDefaults(
         backend: String,
-        defaults: ClaudeDefaults,
+        defaults: HarnessDefaults,
         harness: String = Harnesses.DEFAULT,
         effortConfig: HubEffortConfig = HubEffortConfig(),
     ) {
@@ -714,43 +700,44 @@ internal constructor(
         state.adopt(next)
     }
 
-    fun ensureClaudeDefaults(
+    fun ensureHarnessDefaults(
         backend: String,
         harness: String = defaultHarness(backend),
     ) {
-        if (claudeDefaults(backend, harness) != null) return
+        if (harnessDefaults(backend, harness) != null) return
         ensureModelChoices(backend, harness)
-        readClaudeDefaults(backend, harness)
+        readHarnessDefaults(backend, harness)
     }
 
-    fun refreshClaudeDefaults(
+    fun refreshHarnessDefaults(
         backend: String,
         harness: String = defaultHarness(backend),
     ) {
         refreshModelChoices(backend, harness)
-        readClaudeDefaults(backend, harness)
+        readHarnessDefaults(backend, harness)
     }
 
-    private fun readClaudeDefaults(backend: String, harness: String = Harnesses.DEFAULT) {
-        val key = harnessKey(backend, harness)
+    private fun readHarnessDefaults(backend: String, harness: String = Harnesses.DEFAULT) {
+        val validated = Harnesses.parseOrNull(harness) ?: return
+        val key = harnessKey(backend, validated)
         if (modelStates[key]?.readingDefaults != null) return
         val activeBridge = bridgeProvider()?.config ?: return
         if (!usable(backend)) return
-        val state = modelState(backend, harness)
+        val state = modelState(backend, validated)
         state.defaultsError = null
-        val localGen = writeGens.current(SettingsWriteGenerations.localClaude(backend))
+        val localGen = writeGens.current(SettingsWriteGenerations.localHarness(backend))
         readOnce(
             backend,
-            harness,
+            validated,
             "zeta-defaults",
-            { activeBridge.fetchDeviceDefaults(backend, harness) },
+            { activeBridge.fetchDeviceDefaults(backend, validated) },
             DeviceModelState::readingDefaults,
             onFailure = { err ->
                 defaultsError = err.message?.trim().orEmpty().ifEmpty { err.javaClass.simpleName }
             },
         ) { merged ->
             adopt(merged)
-            merged.local?.let { applyHubClaudeLocal(backend, it, localGen) }
+            merged.local?.let { applyHubHarnessLocal(backend, it, localGen) }
         }
     }
 
@@ -805,26 +792,27 @@ internal constructor(
     }
 
     fun refreshModelChoices(backend: String, harness: String = Harnesses.DEFAULT) {
-        val key = harnessKey(backend, harness)
+        val validated = Harnesses.parseOrNull(harness) ?: return
+        val key = harnessKey(backend, validated)
         if (modelStates[key]?.readingChoices != null || !usable(backend)) return
         val activeBridge = bridgeProvider()?.config ?: return
         readOnce(
             backend,
-            harness,
+            validated,
             "zeta-models",
-            { activeBridge.fetchModels(backend, harness) },
+            { activeBridge.fetchModels(backend, validated) },
             DeviceModelState::readingChoices,
         ) { reply ->
             val prev = choices
             val next = reply.choices
             choices = next
             if (prev != null && !prev.isUnknown && !next.isUnknown && prev.source != next.source) {
-                writeGens.advance(SettingsWriteGenerations.model(backend, harness))
+                writeGens.advance(SettingsWriteGenerations.model(backend, validated))
                 defaults = null
                 effortConfig = null
                 // 在途的读取属于旧来源，上面换了代次后会被丢弃；不清掉这一格，重读就发不出去
                 readingDefaults = null
-                readClaudeDefaults(backend, harness)
+                readHarnessDefaults(backend, validated)
             } else if (reply.effort != null) {
                 adoptEffort(reply.effort, reply.rev)
             }
@@ -837,14 +825,14 @@ internal constructor(
     ) {
         if (backend !in backends) return
         initFreshModelState(backend, harness)
-        refreshClaudeDefaults(backend, harness)
+        refreshHarnessDefaults(backend, harness)
     }
 
     private fun <T : Any> readOnce(
         backend: String,
         harness: String,
         name: String,
-        read: (ClaudeConfigCore) -> T,
+        read: (HarnessConfigCore) -> T,
         pending: KMutableProperty1<DeviceModelState, Any?>,
         onFailure: DeviceModelState.(Throwable) -> Unit = {},
         accept: DeviceModelState.(T) -> Unit,
@@ -870,7 +858,7 @@ internal constructor(
     }
 
     private class DeviceModelState {
-        var defaults by mutableStateOf<ClaudeDefaults?>(null)
+        var defaults by mutableStateOf<HarnessDefaults?>(null)
         var effortConfig by mutableStateOf<HubEffortConfig?>(null)
         var defaultsError by mutableStateOf<String?>(null)
         var choices by mutableStateOf<HubModelChoices?>(null)

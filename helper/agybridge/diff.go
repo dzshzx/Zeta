@@ -1,26 +1,34 @@
 package agybridge
 
 import (
-	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
-// maxDiffLines 是 ACP diff 块计算 structuredPatch 的前置行总数阈值；超过时返回 nil，退回核心按参数对比，
+// maxDiffLines 是 ACP diff 块计算 Hunks 的前置行总数阈值；超过时省略 Hunks，仍保留 Path/OldText/NewText，
 // 防止大文件落入 transcript.DiffMaxLines 放大 stdio 载荷。
 const maxDiffLines = 2000
 
-// buildToolPatch 从 ACP diff 块（oldText -> newText）构造 Zeta 识别的 tool_use_result（含 structuredPatch 与 create/update 类型）。
-// agy 1.5.21 的 edit_file、write_file 在 diff 块里给的是整份文件（新建时 oldText 为 null），算出的行号就是文件里的行号
-// （真实样本见 testdata/agy-1.5.21-file-edits.jsonl）；新旧合计超过 2000 行时不算，退回核心按参数对比。
-func buildToolPatch(oldText, newText string) map[string]any {
-	if oldText == newText {
-		return nil
+// buildToolDiff 从 ACP diff 块（path, oldText -> newText）构造强类型 bridgeproto.ToolDiff。
+// 当 oldText 为 nil（新建文件）时按空串算增量 hunk；新旧合计超过 2000 行时省略 Hunks。
+func buildToolDiff(path string, oldText *string, newText string) bridgeproto.ToolDiff {
+	td := bridgeproto.ToolDiff{
+		Path:    path,
+		NewText: newText,
 	}
-	hunks := computePatchHunks(transcript.SplitDiffLines(oldText), transcript.SplitDiffLines(newText))
-	return bridgekit.WrapStructuredPatch(oldText == "", hunks)
+	oldVal := ""
+	if oldText != nil {
+		cp := *oldText
+		td.OldText = &cp
+		oldVal = cp
+	}
+	if oldVal != newText {
+		td.Hunks = computePatchHunks(transcript.SplitDiffLines(oldVal), transcript.SplitDiffLines(newText))
+	}
+	return td
 }
 
-func computePatchHunks(oldLines, newLines []string) []bridgekit.PatchHunk {
+func computePatchHunks(oldLines, newLines []string) []bridgeproto.PatchHunk {
 	if len(oldLines)+len(newLines) > maxDiffLines {
 		return nil
 	}
@@ -40,14 +48,14 @@ func computePatchHunks(oldLines, newLines []string) []bridgekit.PatchHunk {
 	if len(grouped) == 0 {
 		return nil
 	}
-	out := make([]bridgekit.PatchHunk, 0, len(grouped))
+	out := make([]bridgeproto.PatchHunk, 0, len(grouped))
 	for _, h := range grouped {
 		out = append(out, toPatchHunk(h))
 	}
 	return out
 }
 
-func toPatchHunk(h transcript.Hunk) bridgekit.PatchHunk {
+func toPatchHunk(h transcript.Hunk) bridgeproto.PatchHunk {
 	oldStart, newStart := 1, 1
 	for _, l := range h.Lines {
 		if l.Old > 0 {
@@ -77,7 +85,7 @@ func toPatchHunk(h transcript.Hunk) bridgekit.PatchHunk {
 			newLines++
 		}
 	}
-	return bridgekit.PatchHunk{
+	return bridgeproto.PatchHunk{
 		OldStart: oldStart,
 		OldLines: oldLines,
 		NewStart: newStart,

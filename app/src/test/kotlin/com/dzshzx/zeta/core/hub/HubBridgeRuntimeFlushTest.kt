@@ -31,10 +31,10 @@ class HubBridgeRuntimeFlushTest {
     fun failedClientLookupReleasesPendingSettingsWrites() {
         val ops = HubConfigOps(deviceSettings = null, runtime = runtime)
         ops.setDefaultHarness("host", "codex")
-        ops.setLocalClaude("host", autoTitle = false)
+        ops.setLocalHarness("host", autoTitle = false)
         runtime.flush()
         assertFalse(ops.hasPendingDefaultHarnessWrite("host"))
-        assertFalse(ops.hasPendingLocalClaudeWrite("host"))
+        assertFalse(ops.hasPendingLocalHarnessWrite("host"))
     }
 
     private fun occupyWorker() {

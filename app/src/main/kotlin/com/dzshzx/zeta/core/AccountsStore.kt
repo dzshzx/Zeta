@@ -20,13 +20,13 @@ internal constructor(
 
     /** 获取设备 [backend] 上工具 [harness] 的订阅额度服务。 */
     fun quota(backend: String, harness: String = Harnesses.DEFAULT): QuotaService {
-        val key = DeviceHarnessKey(backend, Harnesses.normalize(harness))
+        val key = DeviceHarnessKey(backend, Harnesses.require(harness))
         return quotas.getOrPut(key) { QuotaService(bridgeProvider, backend, key.harness) }
     }
 
     /** 获取设备 [backend] 上工具 [harness] 的账号与中转服务。 */
     fun accounts(backend: String, harness: String = Harnesses.DEFAULT): AccountService {
-        val key = DeviceHarnessKey(backend, Harnesses.normalize(harness))
+        val key = DeviceHarnessKey(backend, Harnesses.require(harness))
         return accountServices.getOrPut(key) {
             AccountService(
                 bridgeProvider = bridgeProvider,
@@ -42,7 +42,7 @@ internal constructor(
     }
 
     internal fun accountSourceChanged(backend: String, service: AccountService) {
-        val key = DeviceHarnessKey(backend, Harnesses.normalize(service.harness))
+        val key = DeviceHarnessKey(backend, Harnesses.require(service.harness))
         if (accountServices[key] === service) deviceSettings.resetModels(backend, service.harness)
     }
 

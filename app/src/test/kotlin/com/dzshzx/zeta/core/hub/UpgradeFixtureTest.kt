@@ -6,6 +6,8 @@ import com.dzshzx.zeta.core.SavedPrompt
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.awaitMain
+import com.dzshzx.zeta.core.migration.MigrationResult
+import com.dzshzx.zeta.core.migration.ZetaPrefsMigration
 import com.dzshzx.zeta.core.schedule.ScheduleStore
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
@@ -37,6 +39,10 @@ class UpgradeFixtureTest : ComposeUiTest() {
         File(fixture, "shared_prefs/zeta.xml")
             .copyTo(File(app.dataDir, "shared_prefs/${Settings.FILE}.xml"))
         File(fixture, "files").copyRecursively(app.filesDir)
+        assertEquals(
+            MigrationResult.Migrated,
+            ZetaPrefsMigration.migrateOnStartup(app).getOrThrow(),
+        )
         ScheduleStore.reload(app) // 进程级缓存，同一个 JVM 里别的测试可能读过
 
         val runtime =
@@ -59,7 +65,7 @@ class UpgradeFixtureTest : ComposeUiTest() {
 
         assertTrue(runtime.host.zetaHub.start() > 0L)
 
-        awaitMain { deviceSettings.darkTheme == true }
+        awaitMain { deviceSettings.darkTheme == true && deviceSettings.devicesSynced }
         assertEquals(
             "只丢旧版 via=debian 主机",
             listOf("r-direct"),

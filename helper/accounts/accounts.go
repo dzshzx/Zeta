@@ -1,29 +1,12 @@
-// Package accounts 是一台主机上的 Claude 账号与订阅额度，zeta-helper serve 的 accounts.*、quota.* 方法用它。
-//
-// 账号的存档、换号、加号、删号由 helper/claudeswitch 包实现（有 Claude Code 进程在跑时拒绝也是它），
-// 这里在核心进程里直接调它，另外按 ~/.claude/sessions 的登记和进程身上的 ZETA_HOST 列出开着的 Claude Code 归哪个 Zeta 包，
-// 好说清是谁挡着。读到的状态里没有令牌；这里也不读凭据文件。
-//
-// 额度都是 Claude Code 给的（get_usage 的应答、对话里的 rate_limit_event），由对话核心交来，存在 QuotaStore；这里不碰令牌、
-// 不自己调接口。
+// Package accounts 定义一台主机上各引擎共用的账号、中转、进程锁与额度快照数据结构及辅助函数。
 package accounts
 
 import (
-	"context"
-	"encoding/json"
-	"errors"
-	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
-	"sync"
-	"time"
 
 	"github.com/dzshzx/Zeta/helper/acctlog"
-	"github.com/dzshzx/Zeta/helper/claudeswitch"
-	"github.com/dzshzx/Zeta/helper/claudeswitch/account"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -34,28 +17,23 @@ const PlanUnknown = "planUnknown"
 type Account struct {
 	// AccountKey 是当前账号的匿名标识，供账号列表与额度读数核对归属。
 	AccountKey string `json:"accountKey,omitempty"`
-	// Name 是账号名（claude、claude-b…）；在用的登录还没记过、认不出是哪个号时为空。
+	// Name 是账号名（agy-a、codex-a…）；在用的登录还没记过、认不出是哪个号时为空。
 	Name         string `json:"name"`
 	Email        string `json:"email,omitempty"`
 	Organization string `json:"organization,omitempty"`
 	DisplayName  string `json:"displayName,omitempty"`
-	// Subscription 是订阅类型（pro、max、team…）；Max 与 Ultra 都是 max，分不开。
+	// Subscription 是订阅类型（pro、plus、team…）。
 	Subscription string `json:"subscription,omitempty"`
-	// Plan 是套餐的展示名（Pro、Max、Ultra…），Claude Code 照服务器的账号资料写的；存档里没有时为空，界面回落到 Subscription。
+	// Plan 是套餐的展示名；存档里没有时为空，界面回落到 Subscription。
 	Plan string `json:"plan,omitempty"`
 	// PlanCode 是套餐名的种类码：PlanUnknown 表示还不知道套餐，Plan 只是占位的默认名。
 	PlanCode string `json:"planCode,omitempty"`
 	// RefreshExpiresAt 是续期凭证的到期时刻（Unix 毫秒），过了只能重新登录；不知道时为 0。
 	RefreshExpiresAt int64 `json:"refreshExpiresAt,omitempty"`
-	// LoginEnded 是 Claude Code 已经结束了这个号的登录（凭据里的续期令牌是空字符串，见 claudeswitch.Account），只能重新登录。
+	// LoginEnded 表示当前登录已失效，只能重新登录。
 	LoginEnded bool `json:"loginEnded,omitempty"`
 	Current    bool `json:"current"`
 	Parked     bool `json:"parked"`
-}
-
-func accountFrom(a claudeswitch.Account) Account {
-	return Account{Name: a.Name, Email: a.Email, Organization: a.Organization, DisplayName: a.DisplayName,
-		Subscription: a.Subscription, Plan: a.Plan, RefreshExpiresAt: a.RefreshExpiresAt, LoginEnded: a.LoginEnded, Current: a.Current, Parked: a.Parked}
 }
 
 // Title 是给人看的名字：邮箱，没有时是显示名，再没有是账号名。
@@ -68,7 +46,7 @@ func (a Account) Title() string {
 	return a.Name
 }
 
-// Proc 是一个还活着的 Claude Code 进程（~/.claude/sessions 里登记的）。Owner 是托管它的 Zeta 包（zeta、zeta-dev…），别处起的为空。
+// Proc 是一个还活着的引擎进程。Owner 是托管它的 Zeta 包（zeta、zeta-dev…），别处起的为空。
 type Proc struct {
 	PID    int    `json:"pid"`
 	Owner  string `json:"owner"`
@@ -79,66 +57,23 @@ type Proc struct {
 // Busy 报告它在忙（不是闲着）。
 func (p Proc) Busy() bool { return p.Status != "" && p.Status != "idle" }
 
-// State 是一台主机上的账号，也是 accounts.list 的结果。
+// State 是一台主机上某个引擎的账号状态，也是 accounts.list 的结果。
 type State struct {
 	// Current 是在用的登录，未登录时为 nil；认不出是哪个号时 Name 为空。
 	Current *Account `json:"current"`
 	// Accounts 是界面列的账号：在用的在前，再是存着的其他账号，按名字排。
 	Accounts []Account `json:"accounts"`
-	// Procs 是开着的 Claude Code 进程。
+	// Procs 是开着的引擎进程。
 	Procs []Proc `json:"procs"`
-	// Blocker 说明别的 Claude Code 挡着换号（见 Blocker），没有时为空。
+	// Blocker 说明别的进程挡着换号，没有时为空。
 	Blocker string `json:"blocker,omitempty"`
-	// Relays 是中转（非账号目标，见 relays.go），按名字排。切换记录指着其中一个时 Current 为 nil、那一项的 Current 为真。
+	// Relays 是中转列表，按名字排。切换记录指着其中一个时 Current 为 nil、那一项的 Current 为真。
 	Relays []Relay `json:"relays"`
-	// taken 是新账号、新中转不能用的名字：列出的账号、非账号目标和切换记录里的名字。
-	taken   map[string]bool
-	targets []string
-	record  string
 }
 
-// Host 是一台主机上的账号。方法都阻塞（换号前等进程退出），可以并发调用：改登录状态的几个一个一个来。
-type Host struct {
-	Home string
-	// Lang 是发请求的客户端的语言：只回给它的字（State.Blocker）用它写；空是源语言。
-	Lang string
-	// Package 是调用方所属的 Zeta 包（ZETA_NAME）：它自己的对话由它先收掉，不算阻碍。
-	Package string
-	// Gate 是这个核心改登录状态的闸门（见 Gate）：核心退出前关上它，等手上的做完。
-	Gate *Gate
-	// Wait 是换号前等开着的 Claude Code 退出最多多久（调用方刚叫停的自己的对话要几秒）；0 是 8 秒。
-	Wait time.Duration
-	// EndIdle 在换号、存档前结束本包闲着的托管进程（它们平常留给看门狗按闲置超时收，开着时换不了号）；可以是 nil。
-	EndIdle func()
-
-	// writeJSON 交给 claudeswitch.Switcher.WriteJSON；测试用它停在换号中途。
-	writeJSON func(path string, data any, mode os.FileMode) error
-}
-
-func (h *Host) switcher() *claudeswitch.Switcher {
-	s := claudeswitch.New(h.Home)
-	s.WriteJSON = h.writeJSON
-	return s
-}
-
-// changing 让改登录状态的操作一个一个来（同一个进程里几个请求并发时）。
-var changing sync.Mutex
-
-func (h *Host) begin(ctx context.Context) (context.Context, func(), error) {
-	ctx, leave, err := h.Gate.Enter(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
-	changing.Lock()
-	return ctx, func() {
-		changing.Unlock()
-		leave()
-	}, nil
-}
-
-// BusyError 是还有 Claude Code 进程开着，没有换。
+// BusyError 是还有引擎进程开着，没有换。
 type BusyError struct {
-	// Blocker 是能认出的挡着的进程（Blocker），认不出时 Key 为空；Message 是账号逻辑的原话（列着它看到的进程）。
+	// Blocker 是能认出的挡着的进程（BlockerFor），认不出时 Key 为空；Message 是底层原话。
 	Blocker locales.Msg
 	Message string
 	Own     bool // 只剩调用方自己的对话进程还没退出
@@ -151,7 +86,7 @@ func (e *BusyError) Error() string {
 	return e.Message
 }
 
-// Unwrap 是核心自己说的那句（core.Client.Reply 按客户端的语言出字），说的是账号逻辑的原话时为 nil。
+// Unwrap 是核心自己说的那句（core.Client.Reply 按客户端的语言出字），说的是底层原话时为 nil。
 func (e *BusyError) Unwrap() error {
 	if said := e.said(); said != nil {
 		return said
@@ -172,262 +107,32 @@ func (e *BusyError) said() *locales.Error {
 // ErrMissing 是要换、要删的号已经不在了。
 var ErrMissing = locales.Err("errAccountMissing")
 
-func (h *Host) err(err error) error {
-	var busy *claudeswitch.BusyError
-	switch {
-	case errors.As(err, &busy):
-		procs := h.procs()
-		return &BusyError{Blocker: Blocker(procs, h.Package), Message: busy.Error(), Own: len(procs) > 0}
-	case errors.Is(err, claudeswitch.ErrNotFound):
-		return ErrMissing
-	}
-	return err
+var slotNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
+
+var reservedSlotNames = []string{"add", "remove", "version", "update", "accounts", "pending", "settings"}
+
+// ValidSlotName 报告 name 能不能当账号槽位名或中转名。
+func ValidSlotName(name string) bool {
+	return slotNamePattern.MatchString(name) && !slices.Contains(reservedSlotNames, name)
 }
 
-func stateFrom(st claudeswitch.Status) State {
-	state := State{Accounts: []Account{}, Procs: []Proc{}, Relays: []Relay{}, taken: map[string]bool{}, record: st.Current}
-	if st.Live != nil {
-		live := accountFrom(*st.Live)
-		state.Current = &live
-	}
-	var saved []Account
-	for _, a := range st.Accounts {
-		state.taken[a.Name] = true
-		// 切换记录里刚 add、还没登录的号既不在用也没有存档，不列；在用的单独放在最前
-		if a.Name != "" && (a.Parked || a.Current) && (st.Live == nil || a.Name != st.Live.Name) {
-			saved = append(saved, accountFrom(a))
+// LastLine 返回 s 里最后一个非空行（去掉首尾空白），全空时返回空串。
+func LastLine(s string) string {
+	lines := strings.Split(strings.TrimSpace(s), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if line := strings.TrimSpace(lines[i]); line != "" {
+			return line
 		}
 	}
-	for _, t := range st.Targets {
-		state.taken[t.Name] = true
-		state.targets = append(state.targets, t.Name)
-	}
-	state.taken[st.Current] = true
-	delete(state.taken, "")
-	slices.SortStableFunc(saved, func(a, b Account) int {
-		return strings.Compare(strings.ToLower(a.Title()), strings.ToLower(b.Title()))
-	})
-	if state.Current != nil {
-		state.Accounts = append(state.Accounts, *state.Current)
-	}
-	state.Accounts = append(state.Accounts, saved...)
-	return state
+	return ""
 }
-
-// List 读这台主机上的账号和开着的 Claude Code 进程。
-func (h *Host) List(context.Context) (State, error) {
-	procs := h.procs()
-	status, err := h.switcher().Status()
-	if err != nil {
-		return State{}, err
-	}
-	st := stateFrom(status)
-	st.Relays = relays(h.Home, st.targets, st.record)
-	if procs != nil {
-		st.Procs = procs
-	}
-	if b := Blocker(procs, h.Package); b.Key != "" {
-		st.Blocker = b.In(h.Lang)
-	}
-	return st, nil
-}
-
-// LoginEnded 报告 Claude Code 已经结束了这台主机在用的登录（Account.LoginEnded），未登录时为假：这时没有订阅额度可问，
-// 核心不问、不存。先读凭据文件，续期令牌被清空了才读 ~/.claude.json，快。
-func LoginEnded(home string) (bool, error) { return claudeswitch.New(home).LoginEnded() }
-
-// Switch 换成存着的账号或中转（非账号目标） name。没换成时是 *BusyError、ErrMissing 或账号逻辑的出错。
-func (h *Host) Switch(ctx context.Context, name string) error {
-	if name == "" {
-		return ErrMissing
-	}
-	ctx, done, err := h.begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer done()
-	return h.change(ctx, switchTo(name))
-}
-
-func switchTo(name string) func(*claudeswitch.Switcher) error {
-	return func(s *claudeswitch.Switcher) error {
-		_, err := s.Switch(name)
-		return err
-	}
-}
-
-func add(name string) func(*claudeswitch.Switcher) error {
-	return func(s *claudeswitch.Switcher) error {
-		_, err := s.Add(name)
-		return err
-	}
-}
-
-// Save 给还没记过（认不出是哪个号）的在用登录挑个空闲的名字记下（Add，不改登录）。在用的是记过的号、切换记录却指着别的
-// 账号名时（登录时登回了记过的号，比如重新登录失效的号：PrepareLogin 给新号起的名字还留在切换记录里），把切换记录改回
-// 这个号的名字（Switch 到在用的号，不搬令牌，顺带删掉它登录前存下的旧存档），用量和进程才记在它名下。返回在用的账号名；
-// 没登录时为空。
-func (h *Host) Save(ctx context.Context) (string, error) {
-	ctx, done, err := h.begin(ctx)
-	if err != nil {
-		return "", err
-	}
-	defer done()
-	st, err := h.List(ctx)
-	if err != nil || st.Current == nil {
-		return "", err
-	}
-	if name := st.Current.Name; name != "" {
-		if slices.Contains(st.targets, st.record) {
-			return name, nil
-		}
-		if st.record == name && h.accountRecorded(name) {
-			return name, nil
-		}
-		return name, h.change(ctx, switchTo(name))
-	}
-	name := FreeName(st.taken)
-	return name, h.change(ctx, add(name))
-}
-
-func (h *Host) accountRecorded(name string) bool {
-	data, err := os.ReadFile(filepath.Join(h.Home, account.StateDir, "accounts.json"))
-	if err != nil {
-		return false
-	}
-	var accts map[string]string
-	if json.Unmarshal(data, &accts) != nil {
-		return false
-	}
-	got := accts[name]
-	if got == "" {
-		return false
-	}
-	uuid := claudeswitch.CurrentAccountID(h.Home)
-	return uuid == "" || got == uuid
-}
-
-// PrepareLogin 为登录另一个号做准备：挑个空闲的名字，把在用的号存档并退出登录，登录后的新号由账号逻辑下次读状态、换号时
-// 记成这个名字（默认首号用 Switch，别的用 Add）。在用的登录还没记过时先 Add 一个名字把它记下，不丢它的令牌。
-// 返回新号的名字；没登录时什么都不做，返回空。
-func (h *Host) PrepareLogin(ctx context.Context) (string, error) {
-	ctx, done, err := h.begin(ctx)
-	if err != nil {
-		return "", err
-	}
-	defer done()
-	st, err := h.List(ctx)
-	if err != nil || st.Current == nil {
-		return "", err
-	}
-	taken := st.taken
-	if st.Current.Name == "" {
-		name := FreeName(taken)
-		if err := h.change(ctx, add(name)); err != nil {
-			return "", err
-		}
-		taken[name] = true
-	}
-	name := FreeName(taken)
-	if name == account.Default {
-		return name, h.change(ctx, switchTo(name))
-	}
-	return name, h.change(ctx, add(name))
-}
-
-// Remove 删掉一个不在用的号的存档与记录（只删这台主机上的这一份，不注销那个账号）。
-func (h *Host) Remove(ctx context.Context, name string) error {
-	_, done, err := h.begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer done()
-	return h.err(h.switcher().Remove(name))
-}
-
-// change 做一个改登录状态的操作 op：开着的 Claude Code 都是调用方自己的（它刚叫停、几秒内会退出）时先等它们退出
-// （最多 Wait）；有别人的就不等，那些不会自己退。不管等没等到都交给账号逻辑，它自己会拒绝。
-//
-// 等的是进程真退出，不只是登记没了：Claude Code 收到 end_session 先删 ~/.claude/sessions 里的登记，进程还要再活约半秒
-// （2.1.330 实测：约 25 毫秒删登记，约 540 毫秒才退出），账号逻辑按 /proc 认进程，那时交给它会被拒。所以叫停前记下
-// 本包登记着的进程，叫停后连它们一起等。
-func (h *Host) change(ctx context.Context, op func(*claudeswitch.Switcher) error) error {
-	// 不做、不再等的出错取 context.Cause：闸门关上时是 ErrClosing，请求到期时是 context.DeadlineExceeded
-	if ctx.Err() != nil {
-		return context.Cause(ctx)
-	}
-	var mine []procID
-	for _, p := range h.procs() {
-		if p.Owner != h.Package {
-			continue
-		}
-		if start, ok := procStart(p.PID); ok {
-			mine = append(mine, procID{p.PID, start})
-		}
-	}
-	if h.EndIdle != nil {
-		h.EndIdle()
-	}
-	wait := h.Wait
-	if wait == 0 {
-		wait = 8 * time.Second
-	}
-	deadline := time.Now().Add(wait)
-	ticker := time.NewTicker(50 * time.Millisecond)
-	defer ticker.Stop()
-	for worthWaiting(h.procs(), mine, h.Package) && time.Now().Before(deadline) {
-		select {
-		case <-ctx.Done():
-			return context.Cause(ctx)
-		case <-ticker.C:
-		}
-	}
-	return h.err(op(h.switcher()))
-}
-
-// procID 是一个进程：进程号和启动时刻（/proc/<pid>/stat 的第 22 项），进程号被复用时认得出不是同一个。
-type procID struct {
-	pid   int
-	start string
-}
-
-// worthWaiting 是换号前还值得等：登记着的 Claude Code 都是 pkg 这个包的，且还有登记着的、或叫停前记下的本包进程 before
-// 还活着。有别人的就不等，那些不会自己退。
-func worthWaiting(procs []Proc, before []procID, pkg string) bool {
-	if slices.ContainsFunc(procs, func(p Proc) bool { return p.Owner != pkg }) {
-		return false
-	}
-	return len(procs) > 0 || slices.ContainsFunc(before, alive)
-}
-
-// alive 是进程 p 还在：同一个进程（启动时刻对得上），不是僵尸（账号逻辑读不到僵尸的可执行文件，不算它）。
-func alive(p procID) bool { return ProcAlive(p.pid, p.start) }
-
-const builtin = acctlog.ToolClaude
-
-// FreeName 是新号的名字：claude-a、claude-b……claude-z、claude-27……里第一个不在 taken 里的。
-func FreeName(taken map[string]bool) string { return FreeNameWith(builtin, taken) }
 
 // FreeNameWith 按 prefix 挑第一个不在 taken 里的账号名（prefix-a、prefix-b……prefix-z、prefix-27……）。
 func FreeNameWith(prefix string, taken map[string]bool) string {
 	return acctlog.NextFreeSlot(prefix, taken)
 }
 
-// Blocker 说明别的 Claude Code 进程挡着换号；没有时 Key 为空。mine 是调用方的包：它自己的对话由它先收掉，闲着的不算阻碍；
-// 别的 Claude Code 进程哪怕闲着也不行：按账号统计用量的程序假定一个进程只属于一个账号，开着换号会把用量和额度读数分错账号（见 claude-switch 的 README「为什么是冷切换」）。
-// 账号逻辑自己也会拒绝，这里只是为了说清是谁挡着、怎么让开。
-func Blocker(procs []Proc, mine string) locales.Msg {
-	return BlockerFor(procs, mine,
-		func(apps []locales.Msg, count, busy, others, othersBusy int) locales.Msg {
-			return locales.M("errSwitchBlockedBoth", "apps", apps, "count", count, "busy", busy, "others", others, "othersBusy", othersBusy)
-		},
-		func(others, othersBusy int) locales.Msg {
-			return locales.M("errSwitchBlockedElsewhere", "others", others, "othersBusy", othersBusy)
-		},
-	)
-}
-
-// BlockerFor 按指定的本地化构造器组装换号阻碍提示（供 Claude 与 agy 共用）。
+// BlockerFor 按指定的本地化构造器组装换号阻碍提示（供 agy 与 codex 共用）。
 func BlockerFor(
 	procs []Proc,
 	mine string,
@@ -495,63 +200,6 @@ func zetaName(owner string) locales.Msg {
 	return locales.M("zetaOther", "name", owner)
 }
 
-// hostMark 是 host-run 给它起的 Claude Code 设的环境变量（helper/host/env.go 的 buildChildEnv），值是 <包>/<托管目录名>，样子同 zeta-helper 的 hostMark：
+// hostMark 是 host-run 给托管子进程设的环境变量（helper/host/env.go 的 buildChildEnv），值是 <包>/<托管目录名>：
 // 包名以 zeta 开头，托管目录名不空、不含 /、不以 . 开头。
 var hostMark = regexp.MustCompile(`^ZETA_HOST=(zeta[^/]*)/[^/.][^/]*$`)
-
-// procs 是 ~/.claude/sessions 里登记的、还活着的 Claude Code 进程；pid 被别的进程复用了（启动时刻对不上）的不算。
-// 登记目录读不了时为 nil。
-func (h *Host) procs() []Proc {
-	files, err := filepath.Glob(filepath.Join(h.Home, ".claude", "sessions", "*.json"))
-	if err != nil {
-		return nil
-	}
-	var out []Proc
-	for _, f := range files {
-		data, err := os.ReadFile(f)
-		if err != nil {
-			continue
-		}
-		var reg struct {
-			PID       json.RawMessage `json:"pid"`
-			ProcStart json.RawMessage `json:"procStart"`
-			Status    string          `json:"status"`
-			Kind      string          `json:"kind"`
-		}
-		if json.Unmarshal(data, &reg) != nil {
-			continue
-		}
-		pid, err := strconv.Atoi(plain(reg.PID))
-		if err != nil || pid <= 0 {
-			continue
-		}
-		start, ok := procStart(pid)
-		ps := plain(reg.ProcStart)
-		if !ok || (ps != "" && ps != start) {
-			continue
-		}
-		out = append(out, Proc{PID: pid, Owner: owner(pid), Status: reg.Status, Kind: reg.Kind})
-	}
-	return out
-}
-
-// procStart 是进程的启动时刻（/proc/<pid>/stat 第 22 项，原样的文字）。
-func procStart(pid int) (string, bool) {
-	s, _, ok := ReadProcStat(pid)
-	return s, ok
-}
-
-func owner(pid int) string {
-	return OwnerFromMark(ReadProcEnv(pid, "ZETA_HOST"))
-}
-
-func plain(raw json.RawMessage) string {
-	var s string
-	if json.Unmarshal(raw, &s) == nil {
-		return strings.TrimSpace(s)
-	}
-	if t := strings.TrimSpace(string(raw)); t != "null" {
-		return t
-	}
-	return ""
-}

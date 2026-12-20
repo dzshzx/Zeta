@@ -12,6 +12,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 )
 
 func TestSessionForkEnsureSessionAndPrompt(t *testing.T) {
@@ -36,11 +37,7 @@ func TestSessionForkEnsureSessionAndPrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	h.sendStdin(map[string]any{
-		"type":       "control_request",
-		"request_id": "init-1",
-		"request":    map[string]any{"subtype": "initialize"},
-	})
+	h.sendStdin(busControlReq("init-1", bridgeproto.ControlInitialize, nil))
 
 	forkReq := h.waitACP("session/fork", func(m bridgekit.RPCMessage) bool { return m.Method == "session/fork" })
 	var fp struct {
@@ -84,14 +81,8 @@ func TestSessionForkEnsureSessionAndPrompt(t *testing.T) {
 		},
 	})
 
-	initResp := h.waitOut("initialize 应答", func(ev map[string]any) bool {
-		if ev["type"] != "control_response" {
-			return false
-		}
-		resp, _ := ev["response"].(map[string]any)
-		return resp["request_id"] == "init-1"
-	})
-	respBody := initResp["response"].(map[string]any)["response"].(map[string]any)
+	initResp := h.waitControlReply("init-1")
+	respBody, _ := busEvPayload(initResp)["result"].(map[string]any)
 	caps, _ := respBody["capabilities"].([]any)
 	if !slices.Contains(caps, any("step_inject_non_cancellable_v1")) {
 		t.Fatalf("initialize 应声明 step_inject_non_cancellable_v1，实际 %v", caps)
@@ -105,7 +96,7 @@ func TestSessionForkEnsureSessionAndPrompt(t *testing.T) {
 		t.Fatalf("fork 会话元数据不对：%+v", meta)
 	}
 
-	h.sendStdin(map[string]any{"type": "user", "uuid": "u-fork-1", "message": map[string]any{"content": "继续"}})
+	h.sendStdin(busUserText("u-fork-1", "继续"))
 	promptReq := h.waitACP("fork 后直接 session/prompt", func(m bridgekit.RPCMessage) bool {
 		if m.Method == "session/load" || m.Method == "session/resume" {
 			t.Fatalf("session/fork 后不应再调用 %s", m.Method)
@@ -119,22 +110,23 @@ func TestSessionForkEnsureSessionAndPrompt(t *testing.T) {
 	if pp.SessionID != forkSID {
 		t.Fatalf("session/prompt sessionId = %q，期望 %q", pp.SessionID, forkSID)
 	}
-	initEv := h.waitOut("system/init", func(ev map[string]any) bool {
-		return ev["type"] == "system" && ev["subtype"] == "init"
+	initEv := h.waitOut("session_init", func(ev map[string]any) bool {
+		return busEvKind(ev) == bridgeproto.KindSessionInit
 	})
-	initCaps, _ := initEv["capabilities"].([]any)
+	initPayload := busEvPayload(initEv)
+	initCaps, _ := initPayload["capabilities"].([]any)
 	if !slices.Contains(initCaps, any("step_inject_non_cancellable_v1")) {
-		t.Fatalf("system/init 应声明 step_inject_non_cancellable_v1，实际 %v", initCaps)
+		t.Fatalf("session_init 应声明 step_inject_non_cancellable_v1，实际 %v", initCaps)
 	}
-	if initEv["session_id"] != forkSID || initEv["model"] != "gemini-inherited" {
-		t.Fatalf("system/init 不对：%v", initEv)
+	if initPayload["session_id"] != forkSID || initPayload["model"] != "gemini-inherited" {
+		t.Fatalf("session_init 不对：%v", initEv)
 	}
 	h.sendACP(map[string]any{
 		"jsonrpc": "2.0",
 		"id":      promptReq.ID,
 		"result":  map[string]any{"stopReason": "end_turn"},
 	})
-	h.waitOut("result", func(ev map[string]any) bool { return ev["type"] == "result" })
+	h.waitOut("result", func(ev map[string]any) bool { return busEvKind(ev) == bridgeproto.KindTurnResult })
 }
 
 func TestSessionForkUnpromptedCleanupDoesNotDeleteSource(t *testing.T) {
@@ -155,18 +147,14 @@ func TestSessionForkUnpromptedCleanupDoesNotDeleteSource(t *testing.T) {
 		}
 	}
 
-	h.sendStdin(map[string]any{
-		"type":       "control_request",
-		"request_id": "init-clean",
-		"request":    map[string]any{"subtype": "initialize"},
-	})
+	h.sendStdin(busControlReq("init-clean", bridgeproto.ControlInitialize, nil))
 	forkReq := h.waitACP("session/fork", func(m bridgekit.RPCMessage) bool { return m.Method == "session/fork" })
 	h.sendACP(map[string]any{
 		"jsonrpc": "2.0",
 		"id":      forkReq.ID,
 		"result":  map[string]any{"sessionId": forkSID},
 	})
-	h.waitOut("initialize 应答", func(ev map[string]any) bool { return ev["type"] == "control_response" })
+	h.waitControlReply("init-clean")
 
 	h.close()
 	if _, err := os.Stat(srcDir); err != nil {
@@ -191,9 +179,9 @@ func TestStepInjectToolRunningDefersStartedUntilToolResult(t *testing.T) {
 		}
 	})
 
-	h.sendStdin(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "先跑工具"}})
+	h.sendStdin(busUserText("u-1", "先跑工具"))
 	p1Req := h.waitACP("P1 session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
-	h.waitOut("P1 init", func(ev map[string]any) bool { return ev["type"] == "system" && ev["subtype"] == "init" })
+	h.waitOut("P1 init", func(ev map[string]any) bool { return busEvKind(ev) == bridgeproto.KindSessionInit })
 
 	h.sendACP(map[string]any{
 		"jsonrpc": "2.0",
@@ -207,13 +195,9 @@ func TestStepInjectToolRunningDefersStartedUntilToolResult(t *testing.T) {
 		},
 	})
 	msg1Start := h.waitOut("P1 message_start", func(ev map[string]any) bool {
-		if ev["type"] != "stream_event" {
-			return false
-		}
-		se, _ := ev["event"].(map[string]any)
-		return se["type"] == "message_start"
+		return busEvKind(ev) == bridgeproto.KindMessageStart
 	})
-	msg1ID := msg1Start["event"].(map[string]any)["message"].(map[string]any)["id"].(string)
+	msg1ID := busEvPayload(msg1Start)["message_id"].(string)
 
 	h.sendACP(map[string]any{
 		"jsonrpc": "2.0",
@@ -229,15 +213,11 @@ func TestStepInjectToolRunningDefersStartedUntilToolResult(t *testing.T) {
 			},
 		},
 	})
-	h.waitOut("tc-1 tool_use", func(ev map[string]any) bool {
-		if ev["type"] != "assistant" {
-			return false
-		}
-		b, _ := json.Marshal(ev)
-		return strings.Contains(string(b), `"id":"tc-1"`)
+	h.waitOut("tc-1 tool_call", func(ev map[string]any) bool {
+		return busEvKind(ev) == bridgeproto.KindToolCall && busEvPayload(ev)["tool_call_id"] == "tc-1"
 	})
 
-	h.sendStdin(map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "改看重点"}})
+	h.sendStdin(busUserText("u-2", "改看重点"))
 	p2Req := h.waitACP("P2 并发 session/prompt", func(m bridgekit.RPCMessage) bool {
 		if m.Method == "session/cancel" {
 			t.Fatal("自动单步插话不应退化为 session/cancel")
@@ -312,21 +292,24 @@ func TestStepInjectToolRunningDefersStartedUntilToolResult(t *testing.T) {
 	if summary.msgID == "" || summary.msgID == msg1ID {
 		t.Fatalf("插话后输出应推进新消息号，msg1=%q msg2=%q", msg1ID, summary.msgID)
 	}
-	mu, _ := summary.result["modelUsage"].(map[string]any)
+	mu, _ := busEvPayload(summary.result)["model_usage"].(map[string]any)
 	rawMU, _ := json.Marshal(mu)
-	if !strings.Contains(string(rawMU), `"inputTokens":150`) || !strings.Contains(string(rawMU), `"outputTokens":50`) {
+	if !strings.Contains(string(rawMU), `"input_tokens":150`) || !strings.Contains(string(rawMU), `"output_tokens":50`) {
 		t.Fatalf("累计用量未合入交棒前 P1 的用量：%s", rawMU)
 	}
 }
 
 func assertNoStartedOrResultBeforeFence(t *testing.T, h *inProcBridge, fenceID, cmdUUID string) {
 	t.Helper()
-	h.sendStdin(map[string]any{"type": "control_request", "request_id": fenceID, "request": map[string]any{"subtype": "get_settings"}})
+	h.sendStdin(busControlReq(fenceID, bridgeproto.ControlGetSettings, nil))
 	h.waitOut("栅栏 "+fenceID, func(ev map[string]any) bool {
-		if ev["type"] == "command_lifecycle" && ev["command_uuid"] == cmdUUID && ev["state"] == "started" {
-			t.Fatalf("%s 期间不应提前发出 command_lifecycle/started：%v", fenceID, ev)
+		if busEvKind(ev) == bridgeproto.KindCommandLifecycle {
+			p := busEvPayload(ev)
+			if p["command_uuid"] == cmdUUID && p["state"] == bridgeproto.LifecycleStarted {
+				t.Fatalf("%s 期间不应提前发出 command_lifecycle/started：%v", fenceID, ev)
+			}
 		}
-		if ev["type"] == "result" {
+		if busEvKind(ev) == bridgeproto.KindTurnResult {
 			t.Fatalf("%s 期间不应提前发出 result：%v", fenceID, ev)
 		}
 		return isControlReply(ev, fenceID)
@@ -343,29 +326,25 @@ func collectStepInjectUntilResult(h *inProcBridge, u2UUID, toolID, toolText, rep
 	var out stepInjectEventSummary
 	for out.result == nil {
 		ev := h.waitOut("单步插话后续事件", func(map[string]any) bool { return true })
-		switch ev["type"] {
-		case "command_lifecycle":
-			if ev["command_uuid"] == u2UUID && ev["state"] == "started" {
+		p := busEvPayload(ev)
+		switch busEvKind(ev) {
+		case bridgeproto.KindCommandLifecycle:
+			if p["command_uuid"] == u2UUID && p["state"] == bridgeproto.LifecycleStarted {
 				out.order = append(out.order, "u2_started")
 			}
-		case "user":
-			b, _ := json.Marshal(ev)
-			if strings.Contains(string(b), `"tool_use_id":"`+toolID+`"`) && strings.Contains(string(b), toolText) {
+		case bridgeproto.KindToolResult:
+			text, _ := p["text"].(string)
+			if p["tool_call_id"] == toolID && strings.Contains(text, toolText) {
 				out.order = append(out.order, "tool_result")
 			}
-		case "stream_event":
-			se, _ := ev["event"].(map[string]any)
-			msg, _ := se["message"].(map[string]any)
-			if se["type"] == "message_start" && msg != nil {
-				out.msgID, _ = msg["id"].(string)
-				out.order = append(out.order, "msg_start")
+		case bridgeproto.KindMessageStart:
+			out.msgID, _ = p["message_id"].(string)
+			out.order = append(out.order, "msg_start")
+		case bridgeproto.KindContentDelta:
+			if delta, _ := p["delta"].(string); strings.Contains(delta, replyText) {
+				out.order = append(out.order, "msg_text")
 			}
-			if se["type"] == "content_block_delta" {
-				if b, _ := json.Marshal(se); strings.Contains(string(b), replyText) {
-					out.order = append(out.order, "msg_text")
-				}
-			}
-		case "result":
+		case bridgeproto.KindTurnResult:
 			out.order = append(out.order, "result")
 			out.result = ev
 		}
@@ -386,21 +365,20 @@ func TestStepInjectTextOnlyHandoffFlushesAtHandoff(t *testing.T) {
 			}
 		}
 	})
-	h.sendStdin(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "讲一下"}})
+	h.sendStdin(busUserText("u-1", "讲一下"))
 	p1Req := h.waitACP("P1 session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
-	h.waitOut("P1 init", func(ev map[string]any) bool { return ev["type"] == "system" && ev["subtype"] == "init" })
+	h.waitOut("P1 init", func(ev map[string]any) bool { return busEvKind(ev) == bridgeproto.KindSessionInit })
 
 	h.sendACP(acpUpdateMsg(testQueueSID, map[string]any{
 		"sessionUpdate": "agent_message_chunk",
 		"content":       map[string]any{"type": "text", "text": "前半句"},
 	}))
 	msg1Start := h.waitOut("P1 message_start", func(ev map[string]any) bool {
-		se, _ := ev["event"].(map[string]any)
-		return ev["type"] == "stream_event" && se["type"] == "message_start"
+		return busEvKind(ev) == bridgeproto.KindMessageStart
 	})
-	msg1ID := msg1Start["event"].(map[string]any)["message"].(map[string]any)["id"].(string)
+	msg1ID := busEvPayload(msg1Start)["message_id"].(string)
 
-	h.sendStdin(map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "补充一句"}})
+	h.sendStdin(busUserText("u-2", "补充一句"))
 	p2Req := h.waitACP("P2 session/prompt", func(m bridgekit.RPCMessage) bool {
 		return m.Method == "session/prompt" && bridgekit.IDKey(m.ID) != bridgekit.IDKey(p1Req.ID)
 	})
@@ -409,11 +387,11 @@ func TestStepInjectTextOnlyHandoffFlushesAtHandoff(t *testing.T) {
 		"content":       map[string]any{"type": "text", "text": "尾巴"},
 	}))
 	h.waitOut("P1 尾巴 delta", func(ev map[string]any) bool {
-		if ev["type"] == "command_lifecycle" && ev["command_uuid"] == "u-2" && ev["state"] == "started" {
+		p := busEvPayload(ev)
+		if busEvKind(ev) == bridgeproto.KindCommandLifecycle && p["command_uuid"] == "u-2" && p["state"] == bridgeproto.LifecycleStarted {
 			t.Fatal("P1 交棒前到达的旧文字不应触发 u-2 started")
 		}
-		b, _ := json.Marshal(ev)
-		return strings.Contains(string(b), `"尾巴"`)
+		return busEvKind(ev) == bridgeproto.KindContentDelta && p["delta"] == "尾巴"
 	})
 
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p1Req.ID, "result": map[string]any{"stopReason": "end_turn"}})
@@ -431,26 +409,24 @@ func TestStepInjectTextOnlyHandoffFlushesAtHandoff(t *testing.T) {
 	var order []string
 	var msg2ID string
 	h.waitOut("P2 result", func(ev map[string]any) bool {
-		b, _ := json.Marshal(ev)
-		line := string(b)
-		switch ev["type"] {
-		case "assistant":
-			if strings.Contains(line, "前半句尾巴") {
+		p := busEvPayload(ev)
+		switch busEvKind(ev) {
+		case bridgeproto.KindContentBlockStop:
+			if text, _ := p["text"].(string); strings.Contains(text, "前半句尾巴") {
 				order = append(order, "p1_closed")
 			}
-		case "command_lifecycle":
-			if ev["command_uuid"] == "u-2" && ev["state"] == "started" {
+		case bridgeproto.KindCommandLifecycle:
+			if p["command_uuid"] == "u-2" && p["state"] == bridgeproto.LifecycleStarted {
 				order = append(order, "u2_started")
 			}
-		case "stream_event":
-			se, _ := ev["event"].(map[string]any)
-			if se["type"] == "message_start" {
-				msg2ID, _ = se["message"].(map[string]any)["id"].(string)
-				order = append(order, "msg2_start")
-			} else if strings.Contains(line, `"收到补充"`) {
+		case bridgeproto.KindMessageStart:
+			msg2ID, _ = p["message_id"].(string)
+			order = append(order, "msg2_start")
+		case bridgeproto.KindContentDelta:
+			if delta, _ := p["delta"].(string); strings.Contains(delta, "收到补充") {
 				order = append(order, "p2_text")
 			}
-		case "result":
+		case bridgeproto.KindTurnResult:
 			order = append(order, "result")
 			return true
 		}
@@ -468,30 +444,27 @@ func TestStepInjectTextOnlyHandoffFlushesAtHandoff(t *testing.T) {
 func TestStepInjectCancelWhileToolRunning(t *testing.T) {
 	h := startInProcBridge(t, testQueueSID)
 
-	h.sendStdin(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "长任务"}})
+	h.sendStdin(busUserText("u-1", "长任务"))
 	p1Req := h.waitACP("P1 session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
-	h.waitOut("P1 init", func(ev map[string]any) bool { return ev["type"] == "system" && ev["subtype"] == "init" })
+	h.waitOut("P1 init", func(ev map[string]any) bool { return busEvKind(ev) == bridgeproto.KindSessionInit })
 
 	h.sendACP(acpUpdateMsg(testQueueSID, map[string]any{
 		"sessionUpdate": "tool_call", "toolCallId": "tc-cancel", "name": "run_command",
 		"status": "in_progress", "rawInput": map[string]any{"command": "sleep 30"},
 	}))
-	h.waitOut("tc-cancel tool_use", func(ev map[string]any) bool {
-		b, _ := json.Marshal(ev)
-		return ev["type"] == "assistant" && strings.Contains(string(b), `"tc-cancel"`)
+	h.waitOut("tc-cancel tool_call", func(ev map[string]any) bool {
+		return busEvKind(ev) == bridgeproto.KindToolCall && busEvPayload(ev)["tool_call_id"] == "tc-cancel"
 	})
 
-	h.sendStdin(map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "待取消的插话"}})
+	h.sendStdin(busUserText("u-2", "待取消的插话"))
 	p2Req := h.waitACP("P2 session/prompt", func(m bridgekit.RPCMessage) bool {
 		return m.Method == "session/prompt" && bridgekit.IDKey(m.ID) != bridgekit.IDKey(p1Req.ID)
 	})
 	assertNoStartedOrResultBeforeFence(t, h, "fence-pending", "u-2")
 
-	h.sendStdin(map[string]any{
-		"type":       "control_request",
-		"request_id": "cancel-1",
-		"request":    map[string]any{"subtype": "interrupt", "cancel_queued": true},
-	})
+	h.sendStdin(busControlReq("cancel-1", bridgeproto.ControlInterrupt, func(r *bridgeproto.ControlRequestBody) {
+		r.CancelQueued = true
+	}))
 	cancelMsg := h.waitACP("session/cancel", func(m bridgekit.RPCMessage) bool { return m.Method == "session/cancel" })
 	if len(cancelMsg.ID) != 0 {
 		t.Fatalf("session/cancel 必须是单向通知，实际 id=%s", string(cancelMsg.ID))
@@ -499,12 +472,15 @@ func TestStepInjectCancelWhileToolRunning(t *testing.T) {
 
 	var sawCancelled, sawFalseStarted, sawCancelReply bool
 	h.waitOut("interrupt 控制应答", func(ev map[string]any) bool {
-		if ev["type"] == "command_lifecycle" && ev["command_uuid"] == "u-2" {
-			switch ev["state"] {
-			case "cancelled":
-				sawCancelled = true
-			case "started":
-				sawFalseStarted = true
+		if busEvKind(ev) == bridgeproto.KindCommandLifecycle {
+			p := busEvPayload(ev)
+			if p["command_uuid"] == "u-2" {
+				switch p["state"] {
+				case bridgeproto.LifecycleCancelled:
+					sawCancelled = true
+				case bridgeproto.LifecycleStarted:
+					sawFalseStarted = true
+				}
 			}
 		}
 		if isControlReply(ev, "cancel-1") {
@@ -526,15 +502,18 @@ func TestStepInjectCancelWhileToolRunning(t *testing.T) {
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p2Req.ID, "result": map[string]any{"stopReason": "cancelled"}})
 
 	res := h.waitOut("cancelled result", func(ev map[string]any) bool {
-		if ev["type"] == "command_lifecycle" && ev["command_uuid"] == "u-2" {
-			switch ev["state"] {
-			case "cancelled":
-				sawCancelled = true
-			case "started":
-				sawFalseStarted = true
+		if busEvKind(ev) == bridgeproto.KindCommandLifecycle {
+			p := busEvPayload(ev)
+			if p["command_uuid"] == "u-2" {
+				switch p["state"] {
+				case bridgeproto.LifecycleCancelled:
+					sawCancelled = true
+				case bridgeproto.LifecycleStarted:
+					sawFalseStarted = true
+				}
 			}
 		}
-		return ev["type"] == "result"
+		return busEvKind(ev) == bridgeproto.KindTurnResult
 	})
 	if !sawCancelReply || !sawCancelled {
 		t.Fatalf("未收到取消应答或 command_lifecycle/cancelled：reply=%v cancelled=%v", sawCancelReply, sawCancelled)
@@ -542,31 +521,31 @@ func TestStepInjectCancelWhileToolRunning(t *testing.T) {
 	if sawFalseStarted {
 		t.Fatal("已取消的待单步插话消息不应误发 command_lifecycle/started")
 	}
-	if res["stop_reason"] != "cancelled" {
-		t.Fatalf("取消后 stop_reason = %v，期望 cancelled", res["stop_reason"])
+	if busEvPayload(res)["stop_reason"] != "cancelled" {
+		t.Fatalf("取消后 stop_reason = %v，期望 cancelled", busEvPayload(res)["stop_reason"])
 	}
 
-	h.sendStdin(map[string]any{"type": "user", "uuid": "u-3", "message": map[string]any{"content": "下一轮"}})
+	h.sendStdin(busUserText("u-3", "下一轮"))
 	p3Req := h.waitACP("P3 session/prompt", func(m bridgekit.RPCMessage) bool {
 		return m.Method == "session/prompt" && bridgekit.IDKey(m.ID) != bridgekit.IDKey(p2Req.ID)
 	})
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p3Req.ID, "result": map[string]any{"stopReason": "end_turn"}})
-	h.waitOut("P3 result", func(ev map[string]any) bool { return ev["type"] == "result" })
+	h.waitOut("P3 result", func(ev map[string]any) bool { return busEvKind(ev) == bridgeproto.KindTurnResult })
 }
 
 func TestStepInjectChainedReverseOrderAndSerialAfterRelease(t *testing.T) {
 	h := startInProcBridge(t, testQueueSID)
 
-	h.sendStdin(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "P1"}})
+	h.sendStdin(busUserText("u-1", "P1"))
 	p1Req := h.waitACP("P1", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
-	h.waitOut("P1 init", func(ev map[string]any) bool { return ev["type"] == "system" && ev["subtype"] == "init" })
+	h.waitOut("P1 init", func(ev map[string]any) bool { return busEvKind(ev) == bridgeproto.KindSessionInit })
 
-	h.sendStdin(map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "P2"}})
+	h.sendStdin(busUserText("u-2", "P2"))
 	p2Req := h.waitACP("P2", func(m bridgekit.RPCMessage) bool {
 		return m.Method == "session/prompt" && bridgekit.IDKey(m.ID) != bridgekit.IDKey(p1Req.ID)
 	})
 
-	h.sendStdin(map[string]any{"type": "user", "uuid": "u-3", "message": map[string]any{"content": "P3"}})
+	h.sendStdin(busUserText("u-3", "P3"))
 	p3Req := h.waitACP("P3", func(m bridgekit.RPCMessage) bool {
 		return m.Method == "session/prompt" && bridgekit.IDKey(m.ID) != bridgekit.IDKey(p2Req.ID)
 	})
@@ -575,19 +554,22 @@ func TestStepInjectChainedReverseOrderAndSerialAfterRelease(t *testing.T) {
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p3Req.ID, "result": map[string]any{"stopReason": "end_turn"}})
 	var beforeResult []string
 	h.waitOut("P3 result", func(ev map[string]any) bool {
-		if ev["type"] == "command_lifecycle" && ev["state"] == "started" {
-			id, _ := ev["command_uuid"].(string)
-			beforeResult = append(beforeResult, id)
+		if busEvKind(ev) == bridgeproto.KindCommandLifecycle {
+			p := busEvPayload(ev)
+			if p["state"] == bridgeproto.LifecycleStarted {
+				id, _ := p["command_uuid"].(string)
+				beforeResult = append(beforeResult, id)
+			}
 		}
-		return ev["type"] == "result"
+		return busEvKind(ev) == bridgeproto.KindTurnResult
 	})
 	if !slices.Equal(beforeResult, []string{"u-2", "u-3"}) {
 		t.Fatalf("P3 提前返回时未按序冲刷 started：%v", beforeResult)
 	}
 
 	h.sendStdin(
-		map[string]any{"type": "user", "uuid": "u-4", "message": map[string]any{"content": "P4"}},
-		map[string]any{"type": "control_request", "request_id": "fence-drain", "request": map[string]any{"subtype": "get_settings"}},
+		busUserText("u-4", "P4"),
+		busControlReq("fence-drain", bridgeproto.ControlGetSettings, nil),
 	)
 	h.waitControlReply("fence-drain")
 	select {
@@ -602,16 +584,16 @@ func TestStepInjectChainedReverseOrderAndSerialAfterRelease(t *testing.T) {
 	p4Req := h.waitACP("P4", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
 	var extraResults int
 	h.waitOut("P4 init", func(ev map[string]any) bool {
-		if ev["type"] == "result" {
+		if busEvKind(ev) == bridgeproto.KindTurnResult {
 			extraResults++
 		}
-		return ev["type"] == "system" && ev["subtype"] == "init"
+		return busEvKind(ev) == bridgeproto.KindSessionInit
 	})
 	if extraResults != 0 {
 		t.Fatalf("已交棒的 P2/P1 不应再发 result，多发了 %d 个", extraResults)
 	}
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p4Req.ID, "result": map[string]any{"stopReason": "end_turn"}})
-	h.waitOut("P4 result", func(ev map[string]any) bool { return ev["type"] == "result" })
+	h.waitOut("P4 result", func(ev map[string]any) bool { return busEvKind(ev) == bridgeproto.KindTurnResult })
 }
 
 func TestStepInjectFlushesWhileBackgroundToolStaysInProgress(t *testing.T) {
@@ -628,9 +610,9 @@ func TestStepInjectFlushesWhileBackgroundToolStaysInProgress(t *testing.T) {
 		}
 	})
 
-	h.sendStdin(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "派子代理并挂定时"}})
+	h.sendStdin(busUserText("u-1", "派子代理并挂定时"))
 	p1Req := h.waitACP("P1 session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
-	h.waitOut("P1 init", func(ev map[string]any) bool { return ev["type"] == "system" && ev["subtype"] == "init" })
+	h.waitOut("P1 init", func(ev map[string]any) bool { return busEvKind(ev) == bridgeproto.KindSessionInit })
 
 	// 实测 agy acp：schedule 在定时器触发或被取消前一直保持 in_progress，同时模型继续输出文字并等待子代理。
 	h.sendACP(acpUpdateMsg(testQueueSID, map[string]any{
@@ -640,21 +622,19 @@ func TestStepInjectFlushesWhileBackgroundToolStaysInProgress(t *testing.T) {
 		"status":        "in_progress",
 		"rawInput":      map[string]any{"DurationSeconds": 480, "Prompt": "watchdog"},
 	}))
-	h.waitOut("schedule tool_use", func(ev map[string]any) bool {
-		b, _ := json.Marshal(ev)
-		return ev["type"] == "assistant" && strings.Contains(string(b), `"id":"tc-sched"`)
+	h.waitOut("schedule tool_call", func(ev map[string]any) bool {
+		return busEvKind(ev) == bridgeproto.KindToolCall && busEvPayload(ev)["tool_call_id"] == "tc-sched"
 	})
 	h.sendACP(acpUpdateMsg(testQueueSID, map[string]any{
 		"sessionUpdate": "agent_message_chunk",
 		"content":       map[string]any{"type": "text", "text": "等待子代理回报"},
 	}))
 	h.waitOut("P1 text", func(ev map[string]any) bool {
-		b, _ := json.Marshal(ev)
-		return ev["type"] == "stream_event" && strings.Contains(string(b), `"等待子代理回报"`)
+		return busEvKind(ev) == bridgeproto.KindContentDelta && busEvPayload(ev)["delta"] == "等待子代理回报"
 	})
 
 	// P1 仍在挂起中，用户发单步插话 P2；P1 交棒后，即便 tc-sched 仍是 in_progress，也必须立即宣布 u-2 started。
-	h.sendStdin(map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "扩大验收"}})
+	h.sendStdin(busUserText("u-2", "扩大验收"))
 	p2Req := h.waitACP("P2 session/prompt", func(m bridgekit.RPCMessage) bool {
 		return m.Method == "session/prompt" && bridgekit.IDKey(m.ID) != bridgekit.IDKey(p1Req.ID)
 	})
@@ -665,11 +645,14 @@ func TestStepInjectFlushesWhileBackgroundToolStaysInProgress(t *testing.T) {
 		t.Fatal("ACP 提前关闭，未等到 P1 交棒释放")
 	}
 
-	h.sendStdin(map[string]any{"type": "control_request", "request_id": "fence-bg-started", "request": map[string]any{"subtype": "get_settings"}})
+	h.sendStdin(busControlReq("fence-bg-started", bridgeproto.ControlGetSettings, nil))
 	var sawStarted bool
 	h.waitOut("fence-bg-started", func(ev map[string]any) bool {
-		if ev["type"] == "command_lifecycle" && ev["command_uuid"] == "u-2" && ev["state"] == "started" {
-			sawStarted = true
+		if busEvKind(ev) == bridgeproto.KindCommandLifecycle {
+			p := busEvPayload(ev)
+			if p["command_uuid"] == "u-2" && p["state"] == bridgeproto.LifecycleStarted {
+				sawStarted = true
+			}
 		}
 		return isControlReply(ev, "fence-bg-started")
 	})
@@ -678,15 +661,15 @@ func TestStepInjectFlushesWhileBackgroundToolStaysInProgress(t *testing.T) {
 	}
 
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p2Req.ID, "result": map[string]any{"stopReason": "end_turn"}})
-	h.waitOut("P2 result", func(ev map[string]any) bool { return ev["type"] == "result" })
+	h.waitOut("P2 result", func(ev map[string]any) bool { return busEvKind(ev) == bridgeproto.KindTurnResult })
 }
 
 func TestStepInjectFlushesBeforeP2NewOutputWithBackgroundToolRunning(t *testing.T) {
 	h := startInProcBridge(t, testQueueSID)
 
-	h.sendStdin(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "挂后台定时"}})
+	h.sendStdin(busUserText("u-1", "挂后台定时"))
 	p1Req := h.waitACP("P1 session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
-	h.waitOut("P1 init", func(ev map[string]any) bool { return ev["type"] == "system" && ev["subtype"] == "init" })
+	h.waitOut("P1 init", func(ev map[string]any) bool { return busEvKind(ev) == bridgeproto.KindSessionInit })
 
 	h.sendACP(acpUpdateMsg(testQueueSID, map[string]any{
 		"sessionUpdate": "tool_call",
@@ -695,12 +678,11 @@ func TestStepInjectFlushesBeforeP2NewOutputWithBackgroundToolRunning(t *testing.
 		"status":        "in_progress",
 		"rawInput":      map[string]any{"DurationSeconds": 480, "Prompt": "watchdog"},
 	}))
-	h.waitOut("schedule tool_use", func(ev map[string]any) bool {
-		b, _ := json.Marshal(ev)
-		return ev["type"] == "assistant" && strings.Contains(string(b), `"id":"tc-sched"`)
+	h.waitOut("schedule tool_call", func(ev map[string]any) bool {
+		return busEvKind(ev) == bridgeproto.KindToolCall && busEvPayload(ev)["tool_call_id"] == "tc-sched"
 	})
 
-	h.sendStdin(map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "先查文件再回复"}})
+	h.sendStdin(busUserText("u-2", "先查文件再回复"))
 	p2Req := h.waitACP("P2 session/prompt", func(m bridgekit.RPCMessage) bool {
 		return m.Method == "session/prompt" && bridgekit.IDKey(m.ID) != bridgekit.IDKey(p1Req.ID)
 	})
@@ -727,22 +709,21 @@ func TestStepInjectFlushesBeforeP2NewOutputWithBackgroundToolRunning(t *testing.
 
 	var order []string
 	h.waitOut("P2 result", func(ev map[string]any) bool {
-		b, _ := json.Marshal(ev)
-		line := string(b)
-		switch ev["type"] {
-		case "command_lifecycle":
-			if ev["command_uuid"] == "u-2" && ev["state"] == "started" {
+		p := busEvPayload(ev)
+		switch busEvKind(ev) {
+		case bridgeproto.KindCommandLifecycle:
+			if p["command_uuid"] == "u-2" && p["state"] == bridgeproto.LifecycleStarted {
 				order = append(order, "u2_started")
 			}
-		case "assistant":
-			if strings.Contains(line, `"id":"tc-p2-read"`) {
+		case bridgeproto.KindToolCall:
+			if p["tool_call_id"] == "tc-p2-read" {
 				order = append(order, "p2_tool")
 			}
-		case "stream_event":
-			if strings.Contains(line, `"已开始处理插话"`) {
+		case bridgeproto.KindContentDelta:
+			if delta, _ := p["delta"].(string); strings.Contains(delta, "已开始处理插话") {
 				order = append(order, "p2_text")
 			}
-		case "result":
+		case bridgeproto.KindTurnResult:
 			order = append(order, "result")
 			return true
 		}
@@ -768,9 +749,9 @@ func TestStepInjectHandoffKeepsWireOrderWhenPromptCallerWakesLate(t *testing.T) 
 		}
 	})
 
-	h.sendStdin(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "挂后台定时"}})
+	h.sendStdin(busUserText("u-1", "挂后台定时"))
 	p1Req := h.waitACP("P1 session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
-	h.waitOut("P1 init", func(ev map[string]any) bool { return ev["type"] == "system" && ev["subtype"] == "init" })
+	h.waitOut("P1 init", func(ev map[string]any) bool { return busEvKind(ev) == bridgeproto.KindSessionInit })
 	h.sendACP(acpUpdateMsg(testQueueSID, map[string]any{
 		"sessionUpdate": "tool_call",
 		"toolCallId":    "tc-sched",
@@ -778,12 +759,11 @@ func TestStepInjectHandoffKeepsWireOrderWhenPromptCallerWakesLate(t *testing.T) 
 		"status":        "in_progress",
 		"rawInput":      map[string]any{"DurationSeconds": 480, "Prompt": "watchdog"},
 	}))
-	h.waitOut("schedule tool_use", func(ev map[string]any) bool {
-		b, _ := json.Marshal(ev)
-		return ev["type"] == "assistant" && strings.Contains(string(b), `"id":"tc-sched"`)
+	h.waitOut("schedule tool_call", func(ev map[string]any) bool {
+		return busEvKind(ev) == bridgeproto.KindToolCall && busEvPayload(ev)["tool_call_id"] == "tc-sched"
 	})
 
-	h.sendStdin(map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "先查文件再回复"}})
+	h.sendStdin(busUserText("u-2", "先查文件再回复"))
 	p2Req := h.waitACP("P2 session/prompt", func(m bridgekit.RPCMessage) bool {
 		return m.Method == "session/prompt" && bridgekit.IDKey(m.ID) != bridgekit.IDKey(p1Req.ID)
 	})
@@ -804,19 +784,18 @@ func TestStepInjectHandoffKeepsWireOrderWhenPromptCallerWakesLate(t *testing.T) 
 
 	var order []string
 	h.waitOut("P2 text", func(ev map[string]any) bool {
-		b, _ := json.Marshal(ev)
-		line := string(b)
-		switch ev["type"] {
-		case "command_lifecycle":
-			if ev["command_uuid"] == "u-2" && ev["state"] == "started" {
+		p := busEvPayload(ev)
+		switch busEvKind(ev) {
+		case bridgeproto.KindCommandLifecycle:
+			if p["command_uuid"] == "u-2" && p["state"] == bridgeproto.LifecycleStarted {
 				order = append(order, "u2_started")
 			}
-		case "assistant":
-			if strings.Contains(line, `"id":"tc-p2-read"`) {
+		case bridgeproto.KindToolCall:
+			if p["tool_call_id"] == "tc-p2-read" {
 				order = append(order, "p2_tool")
 			}
-		case "stream_event":
-			if strings.Contains(line, `"已开始处理插话"`) {
+		case bridgeproto.KindContentDelta:
+			if delta, _ := p["delta"].(string); strings.Contains(delta, "已开始处理插话") {
 				order = append(order, "p2_text")
 				return true
 			}
@@ -829,7 +808,7 @@ func TestStepInjectHandoffKeepsWireOrderWhenPromptCallerWakesLate(t *testing.T) 
 	}
 
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p2Req.ID, "result": map[string]any{"stopReason": "end_turn"}})
-	h.waitOut("P2 result", func(ev map[string]any) bool { return ev["type"] == "result" })
+	h.waitOut("P2 result", func(ev map[string]any) bool { return busEvKind(ev) == bridgeproto.KindTurnResult })
 }
 
 func loadAgy1528ContractFrames(t *testing.T) map[string]json.RawMessage {
@@ -863,7 +842,7 @@ func TestSessionForkWithMessageIDContract(t *testing.T) {
 	t.Run("流式messageId透出为fork_message_id", func(t *testing.T) {
 		const sid = "d7873be6-6665-48ab-97ba-0e71f0ee16b9"
 		h := startInProcBridge(t, sid)
-		h.sendStdin(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "turn1"}})
+		h.sendStdin(busUserText("u-1", "turn1"))
 		req := h.waitACP("session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
 
 		var chunk map[string]any
@@ -880,8 +859,8 @@ func TestSessionForkWithMessageIDContract(t *testing.T) {
 		}
 		h.sendACP(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": promptRes.Result})
 
-		res := h.waitOut("turn1 result", func(ev map[string]any) bool { return ev["type"] == "result" })
-		if got, _ := res["fork_message_id"].(string); got != "step-1" {
+		res := h.waitOut("turn1 result", func(ev map[string]any) bool { return busEvKind(ev) == bridgeproto.KindTurnResult })
+		if got, _ := busEvPayload(res)["fork_message_id"].(string); got != "step-1" {
 			t.Fatalf("result.fork_message_id = %q，期望 step-1（res=%v）", got, res)
 		}
 	})
@@ -897,11 +876,7 @@ func TestSessionForkWithMessageIDContract(t *testing.T) {
 		h.b.opts.SystemPrompt = "extra instruction"
 		h.b.supportsAppendSystemPrompt = true
 
-		h.sendStdin(map[string]any{
-			"type":       "control_request",
-			"request_id": "init-fork",
-			"request":    map[string]any{"subtype": "initialize"},
-		})
+		h.sendStdin(busControlReq("init-fork", bridgeproto.ControlInitialize, nil))
 
 		forkReq := h.waitACP("session/fork", func(m bridgekit.RPCMessage) bool { return m.Method == "session/fork" })
 		var fp struct {
@@ -937,8 +912,7 @@ func TestSessionForkWithMessageIDContract(t *testing.T) {
 		h.sendACP(map[string]any{"jsonrpc": "2.0", "id": forkReq.ID, "result": forkRes.Result})
 
 		initResp := h.waitControlReply("init-fork")
-		resp, _ := initResp["response"].(map[string]any)
-		if resp["subtype"] != "success" {
+		if busEvPayload(initResp)["ok"] != true {
 			t.Fatalf("initialize 失败：%v", initResp)
 		}
 		if got := h.b.SessionID(); got != "b54d1a1c-c9ac-4e44-84fa-ad1ee0396a4e" {
@@ -959,7 +933,7 @@ func TestSessionForkWithMessageIDContract(t *testing.T) {
 			h.b.opts.ForkSession = true
 			h.b.opts.ForkMessageID = "nonexistent-msg-id-999"
 
-			h.sendStdin(map[string]any{"type": "user", "uuid": "u-fail", "message": map[string]any{"content": "try fork"}})
+			h.sendStdin(busUserText("u-fail", "try fork"))
 			forkReq := h.waitACP("session/fork", func(m bridgekit.RPCMessage) bool { return m.Method == "session/fork" })
 
 			var errFrame struct {
@@ -970,8 +944,8 @@ func TestSessionForkWithMessageIDContract(t *testing.T) {
 			}
 			h.sendACP(map[string]any{"jsonrpc": "2.0", "id": forkReq.ID, "error": errFrame.Error})
 
-			res := h.waitOut("error result", func(ev map[string]any) bool { return ev["type"] == "result" })
-			if res["is_error"] != true {
+			res := h.waitOut("error result", func(ev map[string]any) bool { return busEvKind(ev) == bridgeproto.KindTurnResult })
+			if busEvPayload(res)["is_error"] != true {
 				t.Fatalf("预期失败 result，实际：%v", res)
 			}
 			if got := h.b.SessionID(); got != "" {
@@ -995,7 +969,7 @@ func TestStepInjectDropsForkAnchorFromBeforeHandoff(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := startInProcBridge(t, testQueueSID)
-			h.sendStdin(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "先讲一段"}})
+			h.sendStdin(busUserText("u-1", "先讲一段"))
 			p1Req := h.waitACP("P1 session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
 			h.sendACP(acpUpdateMsg(testQueueSID, map[string]any{
 				"sessionUpdate": "agent_message_chunk",
@@ -1003,17 +977,17 @@ func TestStepInjectDropsForkAnchorFromBeforeHandoff(t *testing.T) {
 				"content":       map[string]any{"type": "text", "text": "第一步"},
 			}))
 			h.waitOut("P1 text", func(ev map[string]any) bool {
-				b, _ := json.Marshal(ev)
-				return ev["type"] == "stream_event" && strings.Contains(string(b), `"第一步"`)
+				return busEvKind(ev) == bridgeproto.KindContentDelta && busEvPayload(ev)["delta"] == "第一步"
 			})
 
-			h.sendStdin(map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "换个方向"}})
+			h.sendStdin(busUserText("u-2", "换个方向"))
 			p2Req := h.waitACP("P2 session/prompt", func(m bridgekit.RPCMessage) bool {
 				return m.Method == "session/prompt" && bridgekit.IDKey(m.ID) != bridgekit.IDKey(p1Req.ID)
 			})
 			h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p1Req.ID, "result": map[string]any{"stopReason": "end_turn"}})
 			h.waitOut("u-2 started", func(ev map[string]any) bool {
-				return ev["type"] == "command_lifecycle" && ev["command_uuid"] == "u-2" && ev["state"] == "started"
+				p := busEvPayload(ev)
+				return busEvKind(ev) == bridgeproto.KindCommandLifecycle && p["command_uuid"] == "u-2" && p["state"] == bridgeproto.LifecycleStarted
 			})
 			if tc.p2MsgID != "" {
 				h.sendACP(acpUpdateMsg(testQueueSID, map[string]any{
@@ -1023,8 +997,8 @@ func TestStepInjectDropsForkAnchorFromBeforeHandoff(t *testing.T) {
 				}))
 			}
 			h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p2Req.ID, "result": map[string]any{"stopReason": "end_turn"}})
-			res := h.waitOut("P2 result", func(ev map[string]any) bool { return ev["type"] == "result" })
-			if got, _ := res["fork_message_id"].(string); got != tc.want {
+			res := h.waitOut("P2 result", func(ev map[string]any) bool { return busEvKind(ev) == bridgeproto.KindTurnResult })
+			if got, _ := busEvPayload(res)["fork_message_id"].(string); got != tc.want {
 				t.Fatalf("result.fork_message_id = %q，期望 %q", got, tc.want)
 			}
 		})
@@ -1049,11 +1023,11 @@ func TestForkAnchorFallsBackToNewTranscriptStep(t *testing.T) {
 		}
 	}
 	turn := func(uuid string) string {
-		h.sendStdin(map[string]any{"type": "user", "uuid": uuid, "message": map[string]any{"content": uuid}})
+		h.sendStdin(busUserText(uuid, uuid))
 		req := h.waitACP(uuid+" session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
 		h.sendACP(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": map[string]any{"stopReason": "end_turn"}})
-		res := h.waitOut(uuid+" result", func(ev map[string]any) bool { return ev["type"] == "result" })
-		got, _ := res["fork_message_id"].(string)
+		res := h.waitOut(uuid+" result", func(ev map[string]any) bool { return busEvKind(ev) == bridgeproto.KindTurnResult })
+		got, _ := busEvPayload(res)["fork_message_id"].(string)
 		return got
 	}
 

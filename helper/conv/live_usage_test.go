@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
 	"github.com/dzshzx/Zeta/helper/usage"
@@ -227,10 +228,13 @@ func TestProcessStartedIgnoresCompactPercentWhenHarnessLacksAutoCompact(t *testi
 	var got usage.Usage
 	var reported int64 = 180_000
 	if _, err := c.Call(func() (any, error) {
-		p := newProcess()
+		p := newProcess(sessionproto.HarnessAgy)
 		p.link = &fakeLink{}
-		c.processStarted(p, nil, 70)
-		c.usage.ContextUsageAnswered([]byte(`{"response":{"maxTokens":200000,"isAutoCompactEnabled":true,"autoCompactThreshold":180000}}`))
+		c.processStarted(p)
+		c.usage.ContextUsageAnsweredBus(bridgeproto.ControlResponseBody{
+			OK:     true,
+			Result: raw(bridgeproto.ContextUsageResult{MaxTokens: 200000, IsAutoCompactEnabled: true, AutoCompactThreshold: 180000}),
+		})
 		got = c.usage.SnapshotFor(nil, c.harness)
 		return nil, nil
 	}); err != nil {
@@ -258,7 +262,14 @@ func TestCodexUsageStateIncludesRunningTurn(t *testing.T) {
 	})
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "继续"})
 	l := h.link(0)
-	h.feed(c, l, initLine("s1"), turnBound(l, "two"), `{"type":"stream_event","event":{"type":"message_delta","codex_usage":{"turn_id":"two","model":"gpt-6.3-astra","total":{"input":120,"cache_read":80,"output":15}}}}`)
+	h.feed(c, l, initLineFor("codex", "s1"), turnBound(l, "two"), busOutHdr(bridgeproto.Header{Harness: "codex", TurnID: "two"}, bridgeproto.UsageUpdateBody{
+		Model: "gpt-6.3-astra",
+		TotalUsage: &bridgeproto.TokenUsage{
+			InputTokens:     120,
+			CacheReadTokens: 80,
+			OutputTokens:    15,
+		},
+	}))
 	readUsage := func() usage.Usage {
 		t.Helper()
 		var u usage.Usage
@@ -279,7 +290,12 @@ func TestCodexUsageStateIncludesRunningTurn(t *testing.T) {
 	if got := h.item(1, "user", "继续")["turn_id"]; got != "two" {
 		t.Fatalf("实时用户消息 turn_id = %v, want two", got)
 	}
-	h.feed(c, l, `{"type":"result","subtype":"success","codex_turn_id":"two","duration_ms":50,"stop_reason":"cancelled","usage":{"input_tokens":20,"output_tokens":5}}`)
+	h.feed(c, l, busOutHdr(bridgeproto.Header{Harness: "codex", TurnID: "two"}, bridgeproto.TurnResultBody{
+		Outcome:    bridgeproto.OutcomeCompleted,
+		DurationMs: 50,
+		StopReason: "cancelled",
+		Usage:      &bridgeproto.TokenUsage{InputTokens: 20, OutputTokens: 5},
+	}))
 	u = readUsage()
 	if len(u.Turns) != 2 || u.Turns[1].TurnID != "two" || u.Turns[1].InFlight || u.Turns[1].DurationMs == nil || *u.Turns[1].DurationMs != 50 {
 		t.Fatalf("结算后客户端收到的用量 = %+v", u)
@@ -321,7 +337,10 @@ func TestCodexUsageForkAndEarlier(t *testing.T) {
 	h.settle(fork)
 	check(1, 100)
 	h.call(1, "conv.send", map[string]any{"conv": "b", "text": "继续"})
-	h.feed(fork, h.link(0), initLine("s2"), `{"type":"stream_event","event":{"type":"message_delta","codex_usage":{"turn_id":"two","model":"gpt-5.4","total":{"input":120}}}}`)
+	h.feed(fork, h.link(0), initLineFor("codex", "s2"), busOutHdr(bridgeproto.Header{Harness: "codex", TurnID: "two"}, bridgeproto.UsageUpdateBody{
+		Model:      "gpt-5.4",
+		TotalUsage: &bridgeproto.TokenUsage{InputTokens: 120},
+	}))
 	check(2, 120)
 	v, err := parent.Call(func() (any, error) { return parent.usage.Snapshot(nil), nil })
 	if err != nil || v.(usage.Usage).Total.Input != 100 {
@@ -336,9 +355,12 @@ func TestCodexQueuedTurnDoesNotStealPreviousTurnID(t *testing.T) {
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "第一轮"})
 	l := h.link(0)
 	h.feed(c, l,
-		initLine("s1"),
+		initLineFor("codex", "s1"),
 		turnBound(l, "t1"),
-		`{"type":"stream_event","event":{"type":"message_delta","codex_usage":{"turn_id":"t1","model":"gpt-6.3-astra","total":{"input":100,"output":10}}}}`,
+		busOutHdr(bridgeproto.Header{Harness: "codex", TurnID: "t1"}, bridgeproto.UsageUpdateBody{
+			Model:      "gpt-6.3-astra",
+			TotalUsage: &bridgeproto.TokenUsage{InputTokens: 100, OutputTokens: 10},
+		}),
 	)
 	readUsage := func() usage.Usage {
 		t.Helper()
@@ -357,7 +379,7 @@ func TestCodexQueuedTurnDoesNotStealPreviousTurnID(t *testing.T) {
 	}
 
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "第二轮", "busy_mode": "after_turn"})
-	h.feed(c, l, `{"type":"result","subtype":"success","codex_turn_id":"t1","duration_ms":40}`)
+	h.feed(c, l, busOutHdr(bridgeproto.Header{Harness: "codex", TurnID: "t1"}, bridgeproto.TurnResultBody{Outcome: bridgeproto.OutcomeCompleted, DurationMs: 40}))
 	if u := readUsage(); len(u.Turns) != 1 || u.Turns[0].InFlight {
 		t.Fatalf("排队切轮后上一轮 InFlight 应已清零：%+v", u)
 	}
@@ -370,9 +392,12 @@ func TestCodexQueuedTurnDoesNotStealPreviousTurnID(t *testing.T) {
 
 	// 第 2 轮的编号确定之前，用量读数与结果都不动消息的轮次标识
 	h.feed(c, l,
-		`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"\"codex_usage\":\"t1\""}}}`,
-		`{"type":"stream_event","event":{"type":"message_delta","codex_usage":{"turn_id":"t1","model":"gpt-6.3-astra","total":{"input":100,"output":10}}}}`,
-		`{"type":"result","subtype":"success","codex_turn_id":"","stop_reason":"cancelled"}`,
+		busOut("codex", bridgeproto.ContentDeltaBody{MessageID: "m1", BlockKind: "text", Delta: `"codex_usage":"t1"`}),
+		busOutHdr(bridgeproto.Header{Harness: "codex", TurnID: "t1"}, bridgeproto.UsageUpdateBody{
+			Model:      "gpt-6.3-astra",
+			TotalUsage: &bridgeproto.TokenUsage{InputTokens: 100, OutputTokens: 10},
+		}),
+		busOut("codex", bridgeproto.TurnResultBody{Outcome: bridgeproto.OutcomeCompleted, StopReason: "cancelled"}),
 	)
 	if got := h.item(1, "user", "第一轮")["turn_id"]; got != "t1" {
 		t.Fatalf("噪声事件后 u1 应保留 t1，实际 %v", got)
@@ -398,7 +423,7 @@ func turnBound(l *fakeLink, turnID string) string {
 }
 
 func turnBoundTo(uuid, turnID string) string {
-	return fmt.Sprintf(`{"type":"system","subtype":"turn_bound","command_uuid":%q,"turn_id":%q}`, uuid, turnID)
+	return busOut("codex", bridgeproto.TurnBoundBody{CommandUUID: uuid, TurnID: turnID})
 }
 
 func TestCodexTurnBinding(t *testing.T) {
@@ -430,7 +455,7 @@ func TestCodexTurnBinding(t *testing.T) {
 		users := l.lines("user")
 		uuid := users[len(users)-1]["uuid"].(string)
 		check(t, h, "一", "t1")
-		h.feed(c, l, lifecycle(uuid, "started"), turnBoundTo(uuid, "t1"))
+		h.feed(c, l, lifecycleFor("codex", uuid, "started"), turnBoundTo(uuid, "t1"))
 		check(t, h, "一", "")
 		check(t, h, "补充", "t1")
 	})
@@ -442,12 +467,12 @@ func TestCodexTurnBinding(t *testing.T) {
 		users := l.lines("user")
 		old := users[len(users)-1]["uuid"].(string)
 		h.call(1, "conv.steer", map[string]any{"conv": "a"})
-		h.feed(c, l, lifecycle(old, "cancelled"), `{"type":"result","subtype":"success","codex_turn_id":"","stop_reason":"cancelled"}`)
+		h.feed(c, l, lifecycleFor("codex", old, "cancelled"), busOut("codex", bridgeproto.TurnResultBody{Outcome: bridgeproto.OutcomeCompleted, StopReason: "cancelled"}))
 		users = l.lines("user")
 		if resent := users[len(users)-1]["uuid"].(string); resent == old {
 			t.Fatal("没有换编号重发")
 		} else {
-			h.feed(c, l, lifecycle(resent, "started"), turnBoundTo(resent, "t2"))
+			h.feed(c, l, lifecycleFor("codex", resent, "started"), turnBoundTo(resent, "t2"))
 		}
 		check(t, h, "一", "t1")
 		check(t, h, "插话", "t2")
@@ -469,7 +494,7 @@ func TestCodexTurnBinding(t *testing.T) {
 		waitFor(t, "接上托管进程", func() bool { return h.state(1, "process") == true })
 		c, l := h.conv(1, "a"), h.link(0)
 		check(t, h, "在跑的", "t1")
-		h.feed(c, l, `{"type":"result","subtype":"success","codex_turn_id":"t1","duration_ms":40}`)
+		h.feed(c, l, busOutHdr(bridgeproto.Header{Harness: "codex", TurnID: "t1"}, bridgeproto.TurnResultBody{Outcome: bridgeproto.OutcomeCompleted, DurationMs: 40}))
 		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "接着"})
 		h.feed(c, l, turnBound(l, "t2"))
 		check(t, h, "在跑的", "t1")

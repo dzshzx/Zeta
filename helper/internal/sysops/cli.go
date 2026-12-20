@@ -3,11 +3,9 @@ package sysops
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -244,48 +242,4 @@ func ParseAgyVersion(out string) string {
 		}
 	}
 	return ""
-}
-
-type claudeLastUpdateResult struct {
-	Timestamp   string `json:"timestamp,omitempty"`
-	Path        string `json:"path,omitempty"`
-	Outcome     string `json:"outcome,omitempty"`
-	Status      string `json:"status,omitempty"`
-	VersionFrom string `json:"version_from,omitempty"`
-	VersionTo   string `json:"version_to,omitempty"`
-	ErrorCode   string `json:"error_code,omitempty"`
-}
-
-func (r claudeLastUpdateResult) empty() bool {
-	return r.Timestamp == "" && r.Path == "" && r.Outcome == "" && r.Status == "" &&
-		r.VersionFrom == "" && r.VersionTo == "" && r.ErrorCode == ""
-}
-
-// EnrichClaudeStatus 从 ~/.claude.json、~/.claude/settings.json 与 ~/.claude/.last-update-result.json 补充状态字段。
-func EnrichClaudeStatus(home string, reply fsutil.Obj) {
-	if home == "" {
-		return
-	}
-	if data, err := os.ReadFile(filepath.Join(home, ".claude.json")); err == nil {
-		var cfg struct {
-			InstallMethod string `json:"installMethod"`
-		}
-		if json.Unmarshal(data, &cfg) == nil && cfg.InstallMethod != "" {
-			reply["installMethod"] = cfg.InstallMethod
-		}
-	}
-	if data, err := os.ReadFile(filepath.Join(home, ".claude", "settings.json")); err == nil {
-		var settings struct {
-			AutoUpdatesChannel string `json:"autoUpdatesChannel"`
-		}
-		if json.Unmarshal(data, &settings) == nil && settings.AutoUpdatesChannel != "" {
-			reply["autoUpdatesChannel"] = settings.AutoUpdatesChannel
-		}
-	}
-	if data, err := os.ReadFile(filepath.Join(home, ".claude", ".last-update-result.json")); err == nil {
-		var last claudeLastUpdateResult
-		if json.Unmarshal(data, &last) == nil && !last.empty() {
-			reply["lastUpdateResult"] = last
-		}
-	}
 }

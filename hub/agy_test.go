@@ -13,7 +13,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/hubtest"
 )
 
-func TestAddHostDefaultsToAgyWhenClaudeMissing(t *testing.T) {
+func TestAddHostDefaultsToAgy(t *testing.T) {
 	d := hubtest.NewDevices()
 	d.OnChat = func(l *hubtest.ChatLink) {
 		l.Connect()
@@ -26,7 +26,6 @@ func TestAddHostDefaultsToAgyWhenClaudeMissing(t *testing.T) {
 	}
 	h, _ := newHub(t, d)
 	found := d.Found("agybox")
-	found.Claude = ""
 	found.Agy = "0.2.0"
 	x, err := h.AddHost("agybox", "", found)
 	if err != nil {
@@ -56,18 +55,18 @@ func TestChatHarnessSwitchAndOpenSession(t *testing.T) {
 	f := newChatFixture(t)
 	convID := f.hub.NewChat()
 	f.take()
-	if !f.hub.Conv(convID).Conv.CanSwitchHarness() || f.state.Harness != "claude" {
+	if !f.hub.Conv(convID).Conv.CanSwitchHarness() || f.state.Harness != "agy" {
 		t.Fatalf("initial state: %+v", f.state)
 	}
 	f.link().Took()
 	f.run(func(conv *chat.Conversation) error {
-		return conv.SetHarness(context.Background(), "agy")
+		return conv.SetHarness(context.Background(), "codex")
 	})
 	calls := f.link().Took()
-	if len(calls) != 1 || calls[0].Method != "conv.harness" || calls[0].Str("value") != "agy" {
+	if len(calls) != 1 || calls[0].Method != "conv.harness" || calls[0].Str("value") != "codex" {
 		t.Fatalf("SetHarness calls: %+v", calls)
 	}
-	if f.hub.Conv(convID).Harness() != "agy" {
+	if f.hub.Conv(convID).Harness() != "codex" {
 		t.Fatalf("Harness after switch = %q", f.hub.Conv(convID).Harness())
 	}
 
@@ -87,13 +86,13 @@ func TestRemoteDualAccountsAndQuotaPush(t *testing.T) {
 	f, until := queuedFixture(t)
 	r := f.hub.Remote(f.id)
 	watches := f.link().QuotaWatches()
-	if len(watches) != 3 || watches[0].Str("harness") != "agy" || watches[1].Str("harness") != "" || watches[2].Str("harness") != "codex" {
+	if len(watches) != 2 || watches[0].Str("harness") != "agy" || watches[1].Str("harness") != "codex" {
 		t.Fatalf("quota.watch: %+v", watches)
 	}
 	f.link().Push(`{"type":"quota.snapshot","harness":"agy","snapshot":{"windows":[{"kind":"model_pool","label":"Gemini Pro","used":0.25,"severity":"normal"}],"updatedAt":"2099-01-01T00:00:00Z"},"relay":""}`)
 	until("agy 额度推送", func() bool { _, ok := r.QuotaFor(sessionproto.HarnessAgy).Snapshot(); return ok })
-	if _, ok := r.QuotaFor("").Snapshot(); ok {
-		t.Fatal("agy 额度推送污染了 claude 额度")
+	if _, ok := r.QuotaFor(sessionproto.HarnessCodex).Snapshot(); ok {
+		t.Fatal("agy 额度推送污染了 codex 额度")
 	}
 
 	var gotCode hubtest.Call
@@ -198,21 +197,27 @@ func TestSessionHarnessNormalizedOnEntry(t *testing.T) {
 	for _, s := range h.Sessions() {
 		got[s.ID] = s.Harness
 	}
-	if got["s-empty"] != sessionproto.HarnessClaude || got["s-agy"] != sessionproto.HarnessAgy || got["s-odd"] != sessionproto.HarnessClaude {
+	if got["s-agy"] != sessionproto.HarnessAgy {
 		t.Fatalf("received sessions harness = %v", got)
+	}
+	if _, ok := got["s-empty"]; ok {
+		t.Fatalf("empty harness session should be ignored: %v", got)
+	}
+	if _, ok := got["s-odd"]; ok {
+		t.Fatalf("unknown harness session should be ignored: %v", got)
 	}
 
 	cur := MergeCurrentSession(&Chat{Backend: x.ID, Session: hostlink.Session{ID: "s-new", Backend: x.ID, Harness: " AGY "}}, nil)
 	if cur.Harness != sessionproto.HarnessAgy {
 		t.Fatalf("MergeCurrentSession = %q, want agy", cur.Harness)
 	}
-	row := h.SessionRow(hostlink.Session{ID: "s-raw", Backend: x.ID}, hostlink.Session{}, Local{}, "zh-Hans", "")
-	if row.Harness != sessionproto.HarnessClaude || row.Session.Harness != sessionproto.HarnessClaude {
+	row := h.SessionRow(hostlink.Session{ID: "s-raw", Backend: x.ID, Harness: " AGY "}, hostlink.Session{}, Local{}, "zh-Hans", "")
+	if row.Harness != sessionproto.HarnessAgy || row.Session.Harness != sessionproto.HarnessAgy {
 		t.Fatalf("SessionRow harness = %q / %q", row.Harness, row.Session.Harness)
 	}
-	ordered := h.Ordered(time.Now(), hostlink.Session{ID: "s-unlisted", Backend: x.ID})
+	ordered := h.Ordered(time.Now(), hostlink.Session{ID: "s-unlisted", Backend: x.ID, Harness: " codex "})
 	idx := slices.IndexFunc(ordered, func(s hostlink.Session) bool { return s.ID == "s-unlisted" })
-	if idx < 0 || ordered[idx].Harness != sessionproto.HarnessClaude {
+	if idx < 0 || ordered[idx].Harness != sessionproto.HarnessCodex {
 		t.Fatalf("withCurrent harness = %+v", ordered)
 	}
 }

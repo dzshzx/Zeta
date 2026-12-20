@@ -2,26 +2,14 @@ package bridgekit
 
 import (
 	"context"
-	"encoding/json"
 	"io"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 )
 
-// InboundHandler 是 Runtime 处理标准 stream-json 入站帧时交给具体桥接的回调集合。
-type InboundHandler struct {
-	Cwd               string
-	OnControlRequest  func(reqID string, rawReq json.RawMessage)
-	OnPromptResponse  func(reqID string, resp json.RawMessage)
-	BeforeBashCommand func()
-	OnUserMessage     func(uuid string, shouldQuery *bool, rawContent json.RawMessage)
-}
-
 // Runtime 是 agybridge 与 codexbridge 共用的协议运行时骨架：
-// 双队列调度（Events / ConfigRPC）、标准输出帧与控制应答、stdin 入站读取与分发、
-// 本地 `!` 命令与旁注（shouldQuery=false）处理、以及退出协调。
+// 双队列调度（Events / ConfigRPC）、标准输出写入、上下文附注与退出协调。
 type Runtime struct {
 	Ctx       context.Context
 	Out       *Emitter
@@ -190,139 +178,6 @@ func (r *Runtime) EmitRaw(data []byte) {
 	if r.Out != nil {
 		r.Out.EmitRaw(data)
 	}
-}
-
-// ReplyControlSuccess 写出成功的 control_response 帧（事件循环上调用）。
-func (r *Runtime) ReplyControlSuccess(reqID string, resp any) {
-	if r.Out != nil {
-		r.Out.ReplyControlSuccess(r.sessionID, reqID, resp)
-	}
-}
-
-// ReplyControlError 写出失败的 control_response 帧（事件循环上调用）。
-func (r *Runtime) ReplyControlError(reqID, errMsg string) {
-	if r.Out != nil {
-		r.Out.ReplyControlError(r.sessionID, reqID, errMsg)
-	}
-}
-
-// ReplyInitializeSuccess 写出 initialize 成功应答并附带 pending_permission_requests 快照。
-func (r *Runtime) ReplyInitializeSuccess(reqID string, resp map[string]any, pending []json.RawMessage) {
-	if pending == nil {
-		pending = []json.RawMessage{}
-	}
-	r.Emit(map[string]any{
-		"type": "control_response",
-		"response": map[string]any{
-			"subtype":                     "success",
-			"request_id":                  reqID,
-			"response":                    resp,
-			"pending_permission_requests": pending,
-		},
-	})
-}
-
-// ReplyTaskOutput 写出标准的 get_task_output 成功控制应答。
-func (r *Runtime) ReplyTaskOutput(reqID, text string, total int64, truncated bool) {
-	r.ReplyControlSuccess(reqID, map[string]any{
-		"output":      text,
-		"total_bytes": total,
-		"truncated":   truncated,
-	})
-}
-
-// ReplyContextUsage 写出标准的 get_context_usage 控制应答。
-func (r *Runtime) ReplyContextUsage(reqID, model string, windowSize, contextTokens int64) {
-	res := map[string]any{
-		"maxTokens":            windowSize,
-		"model":                model,
-		"isAutoCompactEnabled": windowSize > 0,
-	}
-	if windowSize > 0 {
-		res["autoCompactThreshold"] = windowSize
-	}
-	if contextTokens > 0 {
-		res["totalTokens"] = contextTokens
-	}
-	r.ReplyControlSuccess(reqID, res)
-}
-
-// HandleContextNote 处理 shouldQuery=false 的旁注入站消息：记录上下文附注并回发 0 轮 result。
-// 返回 true 表示该消息是旁注且已处理完毕。
-func (r *Runtime) HandleContextNote(uuid string, shouldQuery *bool, text string) bool {
-	if shouldQuery == nil || *shouldQuery {
-		return false
-	}
-	if strings.TrimSpace(text) != "" {
-		r.AddContextNote(text)
-		r.Emit(map[string]any{"type": "system", "subtype": "init", "session_id": r.sessionID, "user_message_uuids": []string{uuid}, "zeta_context_note": true})
-		r.Emit(map[string]any{"type": "result", "subtype": "success", "session_id": r.sessionID, "num_turns": 0, "user_message_uuids": []string{uuid}, "zeta_context_note": true})
-	}
-	return true
-}
-
-// ReadStdin 按行读取标准输入并投递到主事件循环处理；遇 EOF 时在事件循环排空后请求正常退出。
-func (r *Runtime) ReadStdin(stdin io.Reader, h InboundHandler) {
-	ReadLines(stdin,
-		func(line []byte) {
-			r.PostToLoop(func() {
-				r.HandleInboundLine(line, h)
-			})
-		},
-		func() {
-			if !r.PostToLoop(func() { r.RequestExit(0) }) {
-				r.RequestExit(0)
-			}
-		},
-	)
-}
-
-// HandleInboundLine 解析并分发一条标准 stream-json 入站帧（应在事件循环上调用）。
-func (r *Runtime) HandleInboundLine(line []byte, h InboundHandler) {
-	hdr, ok := ParseInboundFrame(line)
-	if !ok {
-		return
-	}
-	switch hdr.Type {
-	case "control_request":
-		if h.OnControlRequest != nil {
-			h.OnControlRequest(hdr.RequestID, hdr.Request)
-		}
-	case "control_response":
-		r.HandleControlResponse(hdr.Response, h.OnPromptResponse)
-	case "bash_command":
-		if h.BeforeBashCommand != nil {
-			h.BeforeBashCommand()
-		}
-		r.Emit(map[string]any{"type": "command_lifecycle", "command_uuid": hdr.UUID, "state": "started"})
-		go r.RunBash(h.Cwd, hdr.UUID, hdr.Command)
-	case "user":
-		if h.OnUserMessage != nil {
-			h.OnUserMessage(hdr.UUID, hdr.ShouldQuery, hdr.Message.Content)
-		}
-	}
-}
-
-// HandleControlResponse 解析 control_response 并交给待确认提示回调。
-func (r *Runtime) HandleControlResponse(rawResp json.RawMessage, onPrompt func(reqID string, resp json.RawMessage)) {
-	reqID, resp, ok := ParseControlResponse(rawResp)
-	if !ok {
-		return
-	}
-	if onPrompt != nil {
-		onPrompt(reqID, resp)
-	}
-}
-
-// RunBash 执行本地 `!` 命令，把输入输出作为 isReplay 消息回放并完成生命周期。
-// 命令入上下文与触发后续回答由上层 conv.shellIntoContext 统一经 shouldQuery=false 与普通用户消息驱动，此处不重复写入 contextNotes。
-func (r *Runtime) RunBash(cwd, uuid, command string) {
-	inText, outText := RunBashCommand(r.Ctx, cwd, command)
-	r.RunOnLoop(func() {
-		r.Emit(map[string]any{"type": "user", "isReplay": true, "message": map[string]any{"content": inText}})
-		r.Emit(map[string]any{"type": "user", "isReplay": true, "message": map[string]any{"content": outText}})
-		r.Emit(map[string]any{"type": "command_lifecycle", "command_uuid": uuid, "state": "completed"})
-	})
 }
 
 // RequestExit 记录桥接退出码（只生效一次）。

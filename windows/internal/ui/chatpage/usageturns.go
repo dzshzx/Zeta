@@ -12,7 +12,7 @@ import (
 	comp "github.com/dzshzx/Zeta/hub/composer"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	uiacct "github.com/dzshzx/Zeta/windows/internal/ui/accounts"
-	"github.com/dzshzx/Zeta/windows/internal/ui/claudecfg"
+	"github.com/dzshzx/Zeta/windows/internal/ui/harnesscfg"
 	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/i18n"
@@ -108,10 +108,13 @@ func (a *Page) usageDetails(p *chatPane, spec chat.ModelMenuSpec) {
 	if u.Fraction != nil {
 		widget.ProgressBar(float32(*u.Fraction), contextColor(k, u.Level), locales.ComposerContextUsage())
 	}
-	if notes := contextNotes(u, a.harness(p).Caps.AutoCompact, p.state.Models, spec.LatestOptions, spec.OlderOptions); len(notes) > 0 {
+	if notes := contextNotes(u, p.state.Models, spec.LatestOptions, spec.OlderOptions); len(notes) > 0 {
 		ui.Text(strings.Join(notes, "\n")).Style(s.FontSize(widget.SizeBodyXS), s.TextColor(k.Secondary))
 	}
-	if comp.ShowUsageTotals(u, p.state.Earlier) {
+	if reason := strings.TrimSpace(p.state.StopReason); reason != "" {
+		widget.StatLine(locales.UsageStopReason(), stopReasonLabel(reason))
+	}
+	if comp.ShowUsageTotals(u, p.state.Earlier) || u.TotalThoughtTokens > 0 {
 		ui.Divider()
 		totalsTitle := locales.ComposerTotalsNoTurns()
 		if len(u.Turns) > 0 {
@@ -125,6 +128,9 @@ func (a *Page) usageDetails(p *chatPane, spec chat.ModelMenuSpec) {
 		}
 		if u.Total.CacheWrite > 0 {
 			widget.StatLine(locales.ComposerCacheWrite(), usage.FormatTokens(u.Total.CacheWrite))
+		}
+		if u.TotalThoughtTokens > 0 {
+			widget.StatLine(locales.ComposerThoughtTokens(), usage.FormatTokens(u.TotalThoughtTokens))
 		}
 		widget.StatLine(locales.ComposerOutput(), usage.FormatTokens(u.Total.Output))
 		widget.StatLine(locales.ComposerCost(), comp.FormatCost(u.TotalCost, u.CostEstimated))
@@ -145,17 +151,12 @@ func (a *Page) usageDetails(p *chatPane, spec chat.ModelMenuSpec) {
 }
 
 // contextNotes 是用量弹出框里上下文一节的说明（同手机版 UsageControls.kt 的 ContextSection）：非默认或告警状态、
-// 「模型 · 思考强度」、「自动压缩点 · 压缩次数」（自动压缩仅 supportsAutoCompact 为真时提示）；常态实测不输出多余说明。
-func contextNotes(u usage.Usage, supportsAutoCompact bool, modelLists ...[]chat.ModelOption) []string {
-	off := supportsAutoCompact && u.AutoCompact != nil && !*u.AutoCompact
+// 「模型 · 思考强度」与压缩次数；常态实测不输出多余说明。
+func contextNotes(u usage.Usage, modelLists ...[]chat.ModelOption) []string {
 	var notes []string
 	switch {
 	case u.ContextTokens == nil:
 		notes = append(notes, locales.ComposerContextNotYet())
-	case off && u.Level == usage.LevelCritical:
-		notes = append(notes, locales.ComposerContextFullOff())
-	case off:
-		notes = append(notes, locales.ComposerContextOff())
 	case u.Level == usage.LevelCritical:
 		notes = append(notes, locales.ComposerContextFull())
 	case u.ContextEstimated:
@@ -166,26 +167,32 @@ func contextNotes(u usage.Usage, supportsAutoCompact bool, modelLists ...[]chat.
 		meta = append(meta, chat.ModelName(u.Model, modelLists...))
 	}
 	if u.AppliedEffort != "" {
-		meta = append(meta, locales.ComposerEffortMeta(claudecfg.EffortLabel(u.AppliedEffort)))
+		meta = append(meta, locales.ComposerEffortMeta(harnesscfg.EffortLabel(u.AppliedEffort)))
 	}
 	if len(meta) > 0 {
 		notes = append(notes, strings.Join(meta, " · "))
 	}
-	var compact []string
-	if supportsAutoCompact && u.CompactAt != nil && !off {
-		at := locales.ComposerCompactAt(usage.FormatTokens(*u.CompactAt))
-		if u.CompactFraction != nil {
-			at = locales.ComposerCompactAtPercent(usage.FormatTokens(*u.CompactAt), int(*u.CompactFraction*100))
-		}
-		compact = append(compact, at)
-	}
 	if u.Compactions > 0 {
-		compact = append(compact, locales.ComposerCompactions(u.Compactions))
-	}
-	if len(compact) > 0 {
-		notes = append(notes, strings.Join(compact, " · "))
+		notes = append(notes, locales.ComposerCompactions(u.Compactions))
 	}
 	return notes
+}
+
+func stopReasonLabel(reason string) string {
+	switch strings.ToLower(strings.TrimSpace(reason)) {
+	case "end_turn":
+		return locales.UsageStopReasonEndTurn()
+	case "max_tokens":
+		return locales.UsageStopReasonMaxTokens()
+	case "max_turn_requests":
+		return locales.UsageStopReasonMaxTurnRequests()
+	case "refusal":
+		return locales.UsageStopReasonRefusal()
+	case "cancelled", "canceled":
+		return locales.UsageStopReasonCancelled()
+	default:
+		return strings.TrimSpace(reason)
+	}
 }
 
 func totalsNote(u usage.Usage, earlier int) string {
@@ -226,5 +233,13 @@ func turnLines(n int, turn usage.Turn, showCacheRead, showCacheWrite bool) (head
 	}
 	cost = comp.FormatCost(turn.CostUSD, turn.CostEstimated)
 	detail = comp.FormatTurnDetail(i18n.Locale(), turn, showCacheRead, showCacheWrite)
+	if turn.ThoughtTokens > 0 {
+		thought := locales.UsageTurnThought(usage.FormatTokens(turn.ThoughtTokens))
+		if detail != "" {
+			detail += " · " + thought
+		} else {
+			detail = thought
+		}
+	}
 	return head, cost, detail
 }

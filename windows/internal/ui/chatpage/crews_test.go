@@ -139,7 +139,7 @@ func TestWorkflowRunInRailAndStream(t *testing.T) {
 func TestWorkflowPageFoldsAgentsAndStop(t *testing.T) {
 	f := newWideChatFixture(t)
 	f.newChat(t)
-	f.push(`"process":true,"tasks":[` + cleanupRun + `]`)
+	f.push(`"harness":"codex","process":true,"tasks":[` + cleanupRun + `]`)
 	f.click(t, "查看每个子代理")
 	f.see(t, "正在读取…")
 	f.pushEvent(cleanupAgents)

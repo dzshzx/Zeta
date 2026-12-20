@@ -288,21 +288,8 @@ private fun ChatRow(
     val actions = rows.actions
     when (item) {
         is UserItem -> {
-            val turn =
-                turns.byUser[item.id]?.takeIf {
-                    it.user.rewindable && conversation.canRewind && actions.editing == null
-                }
             UserBubble(
                 item,
-                editing = actions.editing?.user?.id == item.id,
-                onEdit =
-                    turn?.let {
-                        {
-                            rows.find.close()
-                            actions.beginEdit(it)
-                        }
-                    },
-                onDelete = turn?.let { { actions.askDelete(it) } },
                 onSave = { rows.prompts.saveMessage(item.text) }.takeIf { item.text.isNotBlank() },
                 onExpandText = onExpandUser,
                 collapsedLines = MainChatUserCollapsedLines,

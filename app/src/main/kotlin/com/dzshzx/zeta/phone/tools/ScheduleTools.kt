@@ -7,9 +7,9 @@ import com.dzshzx.zeta.core.PhoneHost
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.arr
 import com.dzshzx.zeta.core.bool
-import com.dzshzx.zeta.core.claude.McpNames
 import com.dzshzx.zeta.core.clipChars
 import com.dzshzx.zeta.core.clipLine
+import com.dzshzx.zeta.core.harness.McpNames
 import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.onMain
 import com.dzshzx.zeta.core.schedule.RuleKind
@@ -255,11 +255,11 @@ internal object ScheduleTools : PhoneToolGroup {
     /**
      * 后台运行里调到管理定时任务的工具时不执行（[refusal]，第二道）；上报记在这次调用所在的运行上。 结果借用了设置页那边的取字（规则说明
      * [Schedules.describe]、时间、运行结果的叫法、校验的问题），交给 Claude 的固定用源语言
-     * （[UiLanguage.forClaude]，只管这个工具线程；立即运行在主线程上起，不受它影响）。
+     * （[UiLanguage.forAgent]，只管这个工具线程；立即运行在主线程上起，不受它影响）。
      */
     override fun call(call: CallContext, name: String, input: JsonObject): JsonObject =
         refusal(name, call.unattended)
-            ?: UiLanguage.forClaude {
+            ?: UiLanguage.forAgent {
                 toolCall {
                     val context = call.context
                     when (name) {
@@ -408,7 +408,7 @@ internal object ScheduleTools : PhoneToolGroup {
     private fun harness(input: JsonObject, fallback: String): String {
         val raw =
             input.str("harness")?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
-                ?: return Harnesses.normalize(fallback)
+                ?: return Harnesses.resolveOrDefault(fallback)
         if (raw !in Harnesses.ALL) throw BadInput("harness 只能是 " + Harnesses.ALL.joinToString("、"))
         return raw
     }

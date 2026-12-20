@@ -19,7 +19,7 @@ import com.dzshzx.zeta.assistant.assistantHarness
 import com.dzshzx.zeta.assistant.assistantHost
 import com.dzshzx.zeta.core.AppVariant
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.claude.ClaudeDefaults
+import com.dzshzx.zeta.core.harness.HarnessDefaults
 import com.dzshzx.zeta.core.hub.HubAssistantEffort
 import com.dzshzx.zeta.core.hub.HubModelChoices
 import com.dzshzx.zeta.core.showToast
@@ -117,7 +117,7 @@ private fun AssistantConversationGroup(
     var model by remember { mutableStateOf(settings.assistantModel) }
     var effort by remember { mutableStateOf(settings.assistantEffort) }
     LaunchedEffect(backend, effectiveHarness) {
-        if (backend != null) deviceSettings.ensureClaudeDefaults(backend, effectiveHarness)
+        if (backend != null) deviceSettings.ensureHarnessDefaults(backend, effectiveHarness)
     }
     val choices = backend?.let { deviceSettings.modelChoices(it, effectiveHarness) }
     val config = LocalHubBridge.current?.config
@@ -127,7 +127,7 @@ private fun AssistantConversationGroup(
                 backend = backend,
                 harness = effectiveHarness,
                 model = model,
-                defaults = deviceSettings.claudeDefaults(backend, effectiveHarness),
+                defaults = deviceSettings.harnessDefaults(backend, effectiveHarness),
                 choices = choices,
             )
         } else {
@@ -242,7 +242,7 @@ private data class AssistantEffortTarget(
     val backend: String,
     val harness: String,
     val model: String?,
-    val defaults: ClaudeDefaults?,
+    val defaults: HarnessDefaults?,
     val choices: HubModelChoices?,
 )
 

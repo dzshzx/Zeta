@@ -2,11 +2,11 @@ package conv
 
 import (
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
@@ -43,7 +43,7 @@ func TestToolDetailFullAndNoticeDetail(t *testing.T) {
 		Events: []HistoryEvent{
 			{
 				Type:    "assistant",
-				Message: &transcript.Message{ID: "m1", Content: transcript.Content{Blocks: []transcript.Block{{Type: "tool_use", ID: "read-1", Name: "Read", Input: json.RawMessage(`{"file_path":"/repo/big.go"}`)}}}},
+				Message: &transcript.Message{ID: "m1", Content: transcript.Content{Blocks: []transcript.Block{{Type: "tool_use", ID: "read-1", Name: "read_file", Input: json.RawMessage(`{"Path":"/repo/big.go"}`)}}}},
 			},
 			{
 				Type:    "user",
@@ -132,17 +132,7 @@ func TestToolDetailFullAndNoticeDetail(t *testing.T) {
 func TestToolDetailDiskReadEdgeCasesAndLiveCompactionTruncated(t *testing.T) {
 	dir := t.TempDir()
 	sessionFile := filepath.Join(dir, "sess.jsonl")
-	savedDir := filepath.Join(dir, "sess", "tool-results")
-	if err := os.MkdirAll(savedDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	savedName := "mcp-task-result-1-abc.txt"
-	savedPath := filepath.Join(savedDir, savedName)
-	bigExpanded := strings.Repeat("mcp-line\n", 2100) // > fullToolDetailMaxLines (2000)
-	if err := os.WriteFile(savedPath, []byte(bigExpanded), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	mcpPointer := "summary prefix\n\n[The complete 12345-character output was saved to " + savedPath + "; read or search it for the portion truncated above.]"
+	bigExpanded := strings.Repeat("out-line\n", 2100) // > fullToolDetailMaxLines (2000)
 
 	h := newHarness(t)
 	h.m.deps.Store.SessionFile = func(session string) string { return sessionFile }
@@ -150,10 +140,9 @@ func TestToolDetailDiskReadEdgeCasesAndLiveCompactionTruncated(t *testing.T) {
 		switch stepID {
 		case "empty-disk":
 			return "", 0, 0, false, true, nil
-		case "grep-1":
-			return "a.go:1:hit\nb.go:2:hit", 2, 22, false, true, nil
-		case "mcp-1":
-			return mcpPointer, 3, len(mcpPointer), false, true, nil
+		case "read-1":
+			body := "Showing lines 1-5 of 100\nline1\nline2\nline3\nline4\nline5"
+			return body, 6, len(body), false, true, nil
 		default:
 			return "", 0, 0, false, false, nil
 		}
@@ -167,23 +156,13 @@ func TestToolDetailDiskReadEdgeCasesAndLiveCompactionTruncated(t *testing.T) {
 
 	h.feed(c, l,
 		initLine("s1"),
-		`{"type":"assistant","message":{"id":"m1","content":[`+
-			`{"type":"tool_use","id":"empty-disk","name":"Bash","input":{"command":"echo hi"}},`+
-			`{"type":"tool_use","id":"grep-1","name":"Grep","input":{"pattern":"hit"}},`+
-			`{"type":"tool_use","id":"mcp-1","name":"mcp__demo__run","input":{}}`+
-			`]}}`,
-		`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"empty-disk","content":"keep-preview\n…"}]}}`,
-		`{"type":"user","tool_use_result":{"mode":"content","numMatches":2,"appliedLimit":2},"message":{"content":[{"type":"tool_result","tool_use_id":"grep-1","content":"clipped\n…"}]}}`,
-		`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"mcp-1","content":"MCP tool \"demo/run\" moved to the background as task task-1."}]}}`,
+		busOut(bridgeproto.HarnessAgy, bridgeproto.ToolCallBody{ToolCallID: "empty-disk", Name: "Bash", RawInput: json.RawMessage(`{"command":"echo hi"}`)}),
+		busOut(bridgeproto.HarnessAgy, bridgeproto.ToolCallBody{ToolCallID: "read-1", Name: "read_file", RawInput: json.RawMessage(`{"Path":"/repo/big.go"}`)}),
+		busOut(bridgeproto.HarnessAgy, bridgeproto.ToolCallBody{ToolCallID: "big-inline", Name: "Bash", RawInput: json.RawMessage(`{"command":"seq 2100"}`)}),
+		busOut(bridgeproto.HarnessAgy, bridgeproto.ToolResultBody{ToolCallID: "empty-disk", Status: bridgeproto.ToolCompleted, Text: "keep-preview\n…"}),
+		busOut(bridgeproto.HarnessAgy, bridgeproto.ToolResultBody{ToolCallID: "read-1", Status: bridgeproto.ToolCompleted, Text: "Showing lines 1-5 of 100\nline1\n…"}),
+		busOut(bridgeproto.HarnessAgy, bridgeproto.ToolResultBody{ToolCallID: "big-inline", Status: bridgeproto.ToolCompleted, Text: bigExpanded}),
 	)
-	notice := "<task-notification>\n<task-id>task-1</task-id>\n<status>completed</status>\n<summary>MCP task task-1 (demo/run) completed.</summary>\n<result>\nsummary prefix\n…\n</result>\n</task-notification>"
-	_, _ = c.Call(func() (any, error) {
-		if !c.r.ApplyMCPNotice(notice) {
-			t.Error("ApplyMCPNotice did not match mcp-1")
-		}
-		c.changed()
-		return nil, nil
-	})
 
 	// 1. diskRead returning empty fullText must NOT clobber non-empty preview.
 	keepRes := h.call(1, "conv.tool_detail", map[string]any{"key": key, "step_id": "empty-disk", "full": true}).(toolDetailReply)
@@ -191,22 +170,22 @@ func TestToolDetailDiskReadEdgeCasesAndLiveCompactionTruncated(t *testing.T) {
 		t.Fatalf("empty diskRead clobbered preview: %+v", keepRes)
 	}
 
-	// 2. diskRead must preserve upstream Grep appliedLimit/truncated flag.
-	grepRes := h.call(1, "conv.tool_detail", map[string]any{"key": key, "step_id": "grep-1", "full": true}).(toolDetailReply)
-	if !grepRes.Truncated || !strings.Contains(grepRes.Text, "a.go:1:hit") {
-		t.Fatalf("grep upstream truncation lost after diskRead: %+v", grepRes)
+	// 2. diskRead must preserve upstream Read partial-file truncation flag.
+	readRes := h.call(1, "conv.tool_detail", map[string]any{"key": key, "step_id": "read-1", "full": true}).(toolDetailReply)
+	if !readRes.Truncated || !strings.Contains(readRes.Text, "line5") {
+		t.Fatalf("read upstream truncation lost after diskRead: %+v", readRes)
 	}
 
-	// 3. expandMCP still runs after diskRead and clips output to hard guardrails.
-	mcpRes := h.call(1, "conv.tool_detail", map[string]any{"key": key, "step_id": "mcp-1", "full": true}).(toolDetailReply)
-	if !mcpRes.Truncated || !strings.Contains(mcpRes.Text, "mcp-line") || strings.Count(mcpRes.Text, "\n") > fullToolDetailMaxLines+20 {
-		t.Fatalf("expandMCP after diskRead failed: trunc=%v lines=%d totalLines=%d", mcpRes.Truncated, strings.Count(mcpRes.Text, "\n")+1, mcpRes.TotalLines)
+	// 3. full=true clips oversized inline output to hard guardrails.
+	bigRes := h.call(1, "conv.tool_detail", map[string]any{"key": key, "step_id": "big-inline", "full": true}).(toolDetailReply)
+	if !bigRes.Truncated || !strings.Contains(bigRes.Text, "out-line") || strings.Count(bigRes.Text, "\n") > fullToolDetailMaxLines+20 {
+		t.Fatalf("oversized inline clip failed: trunc=%v lines=%d totalLines=%d", bigRes.Truncated, strings.Count(bigRes.Text, "\n")+1, bigRes.TotalLines)
 	}
 
 	// 4. Empty result leaves Head empty (no dangling Head when no result is appended).
 	h.feed(c, l,
-		`{"type":"assistant","message":{"id":"m2","content":[{"type":"tool_use","id":"no-out","name":"Bash","input":{"command":"true"}}]}}`,
-		`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"no-out","content":""}]}}`,
+		busOut(bridgeproto.HarnessAgy, bridgeproto.ToolCallBody{ToolCallID: "no-out", Name: "Bash", RawInput: json.RawMessage(`{"command":"true"}`)}),
+		busOut(bridgeproto.HarnessAgy, bridgeproto.ToolResultBody{ToolCallID: "no-out", Status: bridgeproto.ToolCompleted, Text: ""}),
 	)
 	noOutRes := h.call(1, "conv.tool_detail", map[string]any{"key": key, "step_id": "no-out", "full": true}).(toolDetailReply)
 	if noOutRes.Head != "" {
@@ -216,13 +195,13 @@ func TestToolDetailDiskReadEdgeCasesAndLiveCompactionTruncated(t *testing.T) {
 	// 5. Live compaction summary > 64 KiB must report Truncated: true from conv.notice_detail.
 	oversized := strings.Repeat("Z", noticeDetailMaxBytes+1024)
 	h.feed(c, l,
-		`{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"auto","pre_tokens":50000}}`,
-		`{"type":"user","uuid":"sum-big","isCompactSummary":true,"message":{"content":"`+oversized+`"}}`,
+		busOut(bridgeproto.HarnessAgy, bridgeproto.CompactBoundaryBody{Trigger: "auto", PreTokens: 50000, Anchor: "cb-live", HasSummary: true}),
 	)
 	var liveNoticeID string
 	_, _ = c.Call(func() (any, error) {
 		for _, it := range c.r.Items {
 			if it.Kind == transcript.KindNotice && it.Compaction != nil {
+				it.SetCompactionSummary(oversized, "sum-big", false)
 				liveNoticeID = it.ID
 			}
 		}
@@ -254,14 +233,12 @@ func TestToolDetailResultAndFileActivityView(t *testing.T) {
 
 	h.feed(c, l,
 		initLine("s1"),
-		`{"type":"assistant","message":{"id":"m1","content":[`+
-			`{"type":"tool_use","id":"r-inline","name":"read_file","input":{"Path":"/repo/a.go"}},`+
-			`{"type":"tool_use","id":"r-fail","name":"read_file","input":{"Path":"/repo/missing.go"}},`+
-			`{"type":"tool_use","id":"r-empty","name":"Glob","input":{"pattern":"*.none"}}`+
-			`]}}`,
-		`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"r-inline","content":`+mustJSONString(t, rawBody)+`}]}}`,
-		`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"r-fail","is_error":true,"content":"permission denied"}]}}`,
-		`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"r-empty","content":""}]}}`,
+		busOut(bridgeproto.HarnessAgy, bridgeproto.ToolCallBody{ToolCallID: "r-inline", Name: "read_file", RawInput: json.RawMessage(`{"Path":"/repo/a.go"}`)}),
+		busOut(bridgeproto.HarnessAgy, bridgeproto.ToolCallBody{ToolCallID: "r-fail", Name: "read_file", RawInput: json.RawMessage(`{"Path":"/repo/missing.go"}`)}),
+		busOut(bridgeproto.HarnessAgy, bridgeproto.ToolCallBody{ToolCallID: "r-empty", Name: "find_by_name", RawInput: json.RawMessage(`{"Pattern":"*.none"}`)}),
+		busOut(bridgeproto.HarnessAgy, bridgeproto.ToolResultBody{ToolCallID: "r-inline", Status: bridgeproto.ToolCompleted, Text: rawBody}),
+		busOut(bridgeproto.HarnessAgy, bridgeproto.ToolResultBody{ToolCallID: "r-fail", Status: bridgeproto.ToolFailed, IsError: true, Text: "permission denied"}),
+		busOut(bridgeproto.HarnessAgy, bridgeproto.ToolResultBody{ToolCallID: "r-empty", Status: bridgeproto.ToolCompleted, Text: ""}),
 	)
 
 	// 1. full=false returns pure Result + preview FileActivityView (head+tail sampled)
@@ -290,13 +267,4 @@ func TestToolDetailResultAndFileActivityView(t *testing.T) {
 	if emptyRes.Result != "" || emptyRes.FileActivityView == nil || emptyRes.FileActivityView.Kind != transcript.FileActivityGlob || !emptyRes.FileActivityView.Empty {
 		t.Fatalf("empty file activity reply unexpected: %+v", emptyRes)
 	}
-}
-
-func mustJSONString(t *testing.T, s string) string {
-	t.Helper()
-	b, err := json.Marshal(s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(b)
 }

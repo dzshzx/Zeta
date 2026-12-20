@@ -11,10 +11,13 @@ import com.dzshzx.zeta.core.UsageTurnView
 import com.dzshzx.zeta.core.UsageView
 import com.dzshzx.zeta.core.conv.AllowAll
 import com.dzshzx.zeta.core.conv.ComposerModelChoice
+import com.dzshzx.zeta.core.conv.ConfigOption
+import com.dzshzx.zeta.core.conv.ConfigOptionChoice
 import com.dzshzx.zeta.core.conv.ConvImage
 import com.dzshzx.zeta.core.conv.ConvMessage
 import com.dzshzx.zeta.core.conv.ConvMode
 import com.dzshzx.zeta.core.conv.SessionActivity
+import com.dzshzx.zeta.core.harness.HarnessDefaults
 import java.io.File
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
@@ -44,7 +47,7 @@ class HubStateFixturesTest {
         assertEquals("修 Bug", session.title)
         assertEquals("没有 cwd 时用 place", "proj", session.cwd)
         assertEquals(1_700_000_000_000L, session.updated)
-        assertEquals(Harnesses.CLAUDE, session.harness)
+        assertEquals(Harnesses.AGY, session.harness)
         assertTrue(session.pinned)
         assertTrue("没结束的会话算在跑", session.live)
         assertFalse(session.external)
@@ -83,7 +86,7 @@ class HubStateFixturesTest {
             ),
             patch.remoteHosts,
         )
-        assertEquals(mapOf("dev-1" to Harnesses.CLAUDE), patch.defaultHarnesses)
+        assertEquals(mapOf("dev-1" to Harnesses.AGY), patch.defaultHarnesses)
         assertEquals("dev-1", patch.backend)
         assertEquals("dev-1", patch.listed)
     }
@@ -106,11 +109,11 @@ class HubStateFixturesTest {
         assertEquals("s1", state.session)
         assertEquals("修 Bug", state.title)
         assertEquals("/home/me/proj", state.cwd)
-        assertEquals(Harnesses.CLAUDE, state.harness)
+        assertEquals(Harnesses.AGY, state.harness)
         assertTrue(state.busy)
         assertTrue(state.process)
         assertTrue(state.canEnd)
-        assertEquals("claude-opus-4-6", state.reportedModel)
+        assertEquals("gemini-4-neon", state.reportedModel)
         assertNull("继承模型不写成显式选择", state.model)
         assertEquals("high", state.effort)
         assertEquals("high", state.appliedEffort)
@@ -121,13 +124,13 @@ class HubStateFixturesTest {
         assertEquals(ConvMode(shown = "default"), state.mode)
         assertEquals("默认", state.modeLabel)
         assertEquals(listOf("default" to "默认"), state.modes)
-        assertNull("Claude Code 对话没有全部放行开关", state.allowAll)
+        assertNull(state.allowAll)
         val menu = state.composerModel
         assertTrue(menu.available && menu.canOpen)
-        assertEquals("opus", menu.chosen)
-        assertEquals("Opus 4.6", menu.chosenName)
+        assertEquals("gemini-4-neon", menu.chosen)
+        assertEquals("Gemini 4 Neon", menu.chosenName)
 
-        assertEquals(listOf(ComposerModelChoice("opus", "Opus 4.6")), menu.latest)
+        assertEquals(listOf(ComposerModelChoice("gemini-4-neon", "Gemini 4 Neon")), menu.latest)
         assertEquals(emptyList<ComposerModelChoice>(), menu.older)
         assertEquals(listOf(ConvMessage(uuid = "q1", text = "接着检查测试")), state.queued)
     }
@@ -236,8 +239,22 @@ class HubStateFixturesTest {
         assertEquals("chosen_model 优先于输入栏菜单", "gemini-3-pro", state.model)
         assertEquals(
             "conv_mode",
-            ConvMode(user = "plan", process = "default", shown = "plan"),
+            ConvMode(user = "plan", process = "default", shown = "plan", native = "plan"),
             state.mode,
+        )
+        assertEquals("stop_reason", "end_turn", state.stopReason)
+        assertEquals(
+            "config_options",
+            listOf(
+                ConfigOption(
+                    id = "mode",
+                    category = "mode",
+                    name = "Mode",
+                    currentValue = "plan",
+                    options = listOf(ConfigOptionChoice(value = "plan", name = "Plan")),
+                ),
+            ),
+            state.configOptions,
         )
         assertEquals("commands", listOf(SlashCommand("review", "审查改动", "[文件]")), state.commands)
         assertEquals("composer.usage", androidUsageView, state.usage)
@@ -268,6 +285,43 @@ class HubStateFixturesTest {
         val background = checkNotNull(patch.conversation("c-8"))
         assertEquals("conversations[].conv_id", "c-8", background.convId)
         assertFalse("background without process/blocked has can_end=false", background.state.canEnd)
+    }
+
+    @Test
+    fun harnessConfigFixtures() {
+        val defaults = HubConfigDecoder.decodeDeviceDefaults(fixture("harnesscfg_defaults.json"))
+        assertEquals(7L, defaults.rev)
+        assertEquals(
+            HarnessDefaults(
+                model = "gemini-4-neon",
+                permissionMode = "default",
+                efforts = emptyMap(),
+                effort = "medium",
+                compactWindow = 200_000L,
+                toolPermission = "proceed-in-sandbox",
+                autoCompactTokenLimit = 250_000L,
+                autoCompactTokenLimitScope = "total",
+                permissionFields = mapOf("sandbox_mode" to "read-only"),
+                speed = "priority",
+            ),
+            defaults.defaults,
+        )
+        assertEquals(true, defaults.local?.autoTitle)
+        assertEquals("/work", defaults.local?.cwd)
+        assertEquals("high", defaults.effort.inlineValue)
+        assertEquals(listOf("low", "medium", "high"), defaults.effort.inlineLevels)
+        assertTrue(defaults.effort.inlineClearable)
+
+        val models = HubConfigDecoder.decodeModelsReply(fixture("harnesscfg_models.json"))
+        assertEquals(8L, models.rev)
+        assertEquals(HubModelChoices.SOURCE_HARNESS, models.choices.source)
+        assertEquals(
+            listOf("gemini-3-pro", "gemini-pro-orchestrator-neon"),
+            models.choices.models.map { it.value },
+        )
+        assertEquals(listOf("gemini-3-pro"), models.choices.orchestratorModels.map { it.value })
+        assertEquals(listOf("default" to "标准", "priority" to "Fast"), models.choices.speeds)
+        assertEquals(listOf("low", "high"), models.effort?.inlineLevels)
     }
 
     @Test
@@ -315,9 +369,6 @@ class HubStateFixturesTest {
                 context = "",
                 contextKnown = false,
                 contextEstimated = false,
-                autoCompactOff = false,
-                compactAt = "",
-                compactPercent = null,
                 compactions = 0,
                 model = "",
                 appliedEffort = "high",
@@ -351,9 +402,6 @@ class HubStateFixturesTest {
                 context = "50K / 200K · 25.0%",
                 contextKnown = true,
                 contextEstimated = true,
-                autoCompactOff = false,
-                compactAt = "160K",
-                compactPercent = 80,
                 compactions = 1,
                 model = "Gemini 3 Pro",
                 appliedEffort = "medium",
@@ -365,6 +413,8 @@ class HubStateFixturesTest {
                 cacheRead = "30",
                 cacheWrite = "40",
                 output = "20",
+                thoughtTokens = "500",
+                totalThoughtTokens = 500L,
                 cost = "≈$0.5000",
                 costPartial = true,
                 earlier = false,
@@ -376,6 +426,7 @@ class HubStateFixturesTest {
                             duration = "1 秒",
                             cost = "≈$0.5000",
                             detail = "输入 10 · 缓存读 30（37.5%） · 缓存写 40 · 输出 20",
+                            thoughtTokens = 500L,
                         ),
                     ),
             )

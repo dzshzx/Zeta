@@ -1,23 +1,46 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"sync"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/codexstore"
 	"github.com/dzshzx/Zeta/helper/internal/sessions"
 )
 
-// 会话列表每一项的 live：有活着的 Claude Code 进程登记着它时为真。进程被杀、登记文件留着（目录不变，inotify 看不出）时，
-// 订阅按 poll 核对登记的进程，推一份 live 为假的这一项。
+func liveBaseTime() time.Time {
+	return time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
+}
+
+func ms(sec int) int64 {
+	return liveBaseTime().Add(time.Duration(sec) * time.Second).UnixMilli()
+}
+
+func codexUserAt(sec int, text string) string {
+	ts := liveBaseTime().Add(time.Duration(sec) * time.Second).Format(time.RFC3339)
+	return fmt.Sprintf(`{"timestamp":%q,"type":"event_msg","payload":{"type":"user_message","message":%q}}`, ts, text)
+}
+
+func codexCompleteAt(sec int, text string) string {
+	ts := liveBaseTime().Add(time.Duration(sec) * time.Second).Format(time.RFC3339)
+	return fmt.Sprintf(`{"timestamp":%q,"type":"event_msg","payload":{"type":"task_complete","last_agent_message":%q}}`, ts, text)
+}
+
+func codexCommentaryAt(sec int, text string) string {
+	ts := liveBaseTime().Add(time.Duration(sec) * time.Second).Format(time.RFC3339)
+	return fmt.Sprintf(`{"timestamp":%q,"type":"event_msg","payload":{"type":"agent_message","phase":"commentary","message":%q}}`, ts, text)
+}
+
+// 会话列表每一项的 live：有活着的 agy 进程持有它的 presence 锁时为真。进程被杀后，订阅按 poll 核对进程，推一份 live 为假的这一项。
 func TestSessionsWatchLiveFollowsProcesses(t *testing.T) {
 	e := testEnv(t)
 	writeSession(t, e, sessionA, "开着的")
 	writeSession(t, e, sessionB, "结束了的")
-	pid, done := fakeClaude(t, false)
-	register(t, e, pid, sessionA, "")
+	pid, done := agyProc(t, e, sessionA, "idle", false)
 
 	inProcessCore(t, e, sessions.WatchOptions{Debounce: 20 * time.Millisecond, Poll: 50 * time.Millisecond})
 	c := startServe(t, e, testIdle)
@@ -43,10 +66,10 @@ func TestSessionsWatchLiveFollowsProcesses(t *testing.T) {
 
 func TestBumpOnlyFirstRealMessageAfterEnd(t *testing.T) {
 	e := testEnv(t)
-	a := e.Root + "/-w/" + sessionA + ".jsonl"
-	b := e.Root + "/-w/" + sessionB + ".jsonl"
-	writeLines(t, a, userAt(1, "第一句"), assistantLine(2, "end_turn", false))
-	writeLines(t, b, userAt(3, "更新的会话"))
+	a := codexPath(e, sessionA)
+	b := codexPath(e, sessionB)
+	writeLines(t, a, codexUserAt(1, "第一句"), codexCompleteAt(2, "答完了"))
+	writeLines(t, b, codexUserAt(3, "更新的会话"))
 	appendLine := func(line string) {
 		t.Helper()
 		f, err := os.OpenFile(a, os.O_APPEND|os.O_WRONLY, 0)
@@ -74,14 +97,17 @@ func TestBumpOnlyFirstRealMessageAfterEnd(t *testing.T) {
 	if _, err := sessions.OrderSession(e, sessionA, 0.5); err != nil {
 		t.Fatal(err)
 	}
-	pid, done := fakeClaude(t, false)
-	register(t, e, pid, sessionA, "")
+	pid, done := agyProc(t, e, sessionA, "idle", false)
 	check(sessionB, 0.5, true)
-	for _, line := range []string{userAt(4, "/rename 改名"), assistantLine(5, "tool_use", false), assistantLine(6, "max_tokens", false), assistantLine(7, "end_turn", true), `{"type":"custom-title","customTitle":"改名"}`} {
+	for _, line := range []string{codexCommentaryAt(5, "进度"), codexCommentaryAt(6, "再看")} {
 		appendLine(line)
 		check(sessionB, 0.5, true)
 	}
-	appendLine(userAt(8, "重新聊"))
+	if err := codexstore.Rename(codexstore.Dir(e.Home), sessionA, "改名"); err != nil {
+		t.Fatal(err)
+	}
+	check(sessionB, 0.5, true)
+	appendLine(codexUserAt(8, "重新聊"))
 	var wg sync.WaitGroup
 	for range 2 {
 		wg.Go(func() { sessions.Snapshot(e) })
@@ -94,7 +120,7 @@ func TestBumpOnlyFirstRealMessageAfterEnd(t *testing.T) {
 	if _, err := sessions.OrderSession(e, sessionA, -2.5); err != nil {
 		t.Fatal(err)
 	}
-	for _, line := range []string{assistantLine(9, "end_turn", false), userAt(10, "活跃期间再聊"), assistantLine(11, "end_turn", false)} {
+	for _, line := range []string{codexCompleteAt(9, "完成"), codexUserAt(10, "活跃期间再聊"), codexCompleteAt(11, "完成2")} {
 		appendLine(line)
 		check(sessionB, -2.5, true)
 	}
@@ -102,11 +128,11 @@ func TestBumpOnlyFirstRealMessageAfterEnd(t *testing.T) {
 		t.Fatal("结束假进程失败", err)
 	}
 	check(sessionB, -2.5, false)
-	appendLine(userAt(12, "终端短暂续聊"))
+	appendLine(codexUserAt(12, "终端短暂续聊"))
 	check(sessionA, float64(ms(12)), false)
 	if _, err := sessions.OrderSession(e, sessionA, 5); err != nil {
 		t.Fatal(err)
 	}
-	appendLine(assistantLine(13, "end_turn", false))
+	appendLine(codexCompleteAt(13, "结束"))
 	check(sessionB, 5, false)
 }

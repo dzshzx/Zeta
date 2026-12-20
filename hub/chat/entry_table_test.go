@@ -107,7 +107,7 @@ func TestEntryTableHub(t *testing.T) {
 	for _, tool := range []struct {
 		name    string
 		running int
-	}{{"claude", 4}, {"codex", 3}, {"agy", 4}} {
+	}{{"codex", 3}, {"agy", 4}} {
 		tree, nodes := loadTreeFixture(t, tool.name+"-parallel-running")
 		want := entryWant{active: true, lane: tool.running, tone: BackgroundToneRunning, hasEntries: true, total: len(nodes)}
 		t.Run("只有运行中代理/"+tool.name, func(t *testing.T) {
@@ -119,7 +119,7 @@ func TestEntryTableHub(t *testing.T) {
 			checkEntries(t, st, nodes, st.BackgroundStatus(true), want)
 		})
 	}
-	for _, tool := range []string{"claude", "codex", "agy"} {
+	for _, tool := range []string{"codex", "agy"} {
 		tree, nodes := loadTreeFixture(t, tool+"-failed")
 		t.Run("有失败且空闲/"+tool, func(t *testing.T) {
 			st := State{Process: true, AgentTree: tree}
@@ -134,7 +134,6 @@ func TestEntryTableHub(t *testing.T) {
 		tool string
 		want func(nodes int) entryWant
 	}{
-		{"claude", func(n int) entryWant { return entryWant{tone: BackgroundToneNeutral, hasEntries: true, total: n} }},
 		{"codex", func(n int) entryWant { return entryWant{tone: BackgroundToneNeutral, hasEntries: true, total: n} }},
 		{"agy", func(n int) entryWant {
 			return entryWant{active: true, lane: 3, tone: BackgroundToneRunning, hasEntries: true, total: n}
@@ -146,8 +145,8 @@ func TestEntryTableHub(t *testing.T) {
 			checkEntries(t, conv.state, nodes, conv.Background(), tc.want(len(nodes)))
 		})
 	}
-	t.Run("本轮派出且已跑完/claude", func(t *testing.T) {
-		tree, nodes := loadTreeFixture(t, "claude-earlier-turn")
+	t.Run("本轮派出且已跑完/codex", func(t *testing.T) {
+		tree, nodes := loadTreeFixture(t, "codex-earlier-turn")
 		earliest := tree.Roots[0].StartedAt
 		for _, r := range tree.Roots {
 			earliest = min(earliest, r.StartedAt)
@@ -205,8 +204,8 @@ func mustJSON(t *testing.T, v any) string {
 }
 
 func TestEntryTableModelIconFromFixtures(t *testing.T) {
-	want := map[string]string{"claude": "claude.", "codex": "codex.", "agy": "agy."}
-	for _, name := range []string{"claude-parallel-running", "claude-failed", "codex-parallel-running", "codex-failed", "agy-parallel-running", "agy-failed"} {
+	want := map[string]string{"codex": "codex.", "agy": "agy."}
+	for _, name := range []string{"codex-parallel-running", "codex-failed", "agy-parallel-running", "agy-failed"} {
 		_, nodes := loadTreeFixture(t, name)
 		tool, _, _ := strings.Cut(name, "-")
 		for _, n := range nodes {

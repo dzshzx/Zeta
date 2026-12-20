@@ -44,19 +44,19 @@ func TestReopenedToolUsesUpdatedWorkingDirectory(t *testing.T) {
 	x := f.withHosts(t, "box")[0]
 	f.app.device = x.ID
 	f.app.open(pageDevice)
-	f.app.openDeviceTool(sessionproto.HarnessClaude)
+	f.app.openDeviceTool(sessionproto.HarnessAgy)
 	old := f.app.cfg
 	if old == nil {
 		t.Fatal("未打开工具页")
 	}
-	cs := sessionproto.DefaultCoreSettings("claude")
+	cs := sessionproto.DefaultCoreSettings(sessionproto.HarnessAgy)
 	cs.DefaultCwd = "/project"
 	f.hub.ReceiveCoreSettings(x.ID, cs)
 	if f.app.cfg != old {
 		t.Fatal("推送打断了正在使用的工具页")
 	}
 	f.app.closeDeviceTool()
-	f.app.openDeviceTool(sessionproto.HarnessClaude)
+	f.app.openDeviceTool(sessionproto.HarnessAgy)
 	if f.app.cfg == old || f.app.cfg == nil {
 		t.Fatal("重新打开工具页仍沿用旧目录")
 	}
@@ -179,7 +179,7 @@ func TestDeviceRenameAndTrustFingerprintPreserveConcurrentEdits(t *testing.T) {
 	f.app.edit.name = "新机器"
 	tester.Refresh(f.tt)
 	f.hub.ApplyCoreSettings(x.ID, sessionproto.CoreSettings{
-		DefaultHarness: sessionproto.HarnessClaude,
+		DefaultHarness: sessionproto.HarnessAgy,
 		AutoTitle:      true,
 		DefaultCwd:     "/srv/updated-1",
 		IdleMinutes:    10,
@@ -196,7 +196,7 @@ func TestDeviceRenameAndTrustFingerprintPreserveConcurrentEdits(t *testing.T) {
 	f.app.edit.trusting = true
 	tester.Refresh(f.tt)
 	f.hub.ApplyCoreSettings(x.ID, sessionproto.CoreSettings{
-		DefaultHarness: sessionproto.HarnessClaude,
+		DefaultHarness: sessionproto.HarnessAgy,
 		AutoTitle:      true,
 		DefaultCwd:     "/srv/updated-2",
 		IdleMinutes:    10,

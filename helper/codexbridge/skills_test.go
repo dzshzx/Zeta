@@ -5,6 +5,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 )
 
 func TestCodexSkillsInitializeAndChangedNotification(t *testing.T) {
@@ -49,26 +51,17 @@ func TestCodexSkillsInitializeAndChangedNotification(t *testing.T) {
 	})
 
 	h.b.loadSkills()
-	h.sendInbound(map[string]any{
-		"type":       "control_request",
-		"request_id": "init-skills",
-		"request":    map[string]any{"subtype": "initialize"},
+	resp := h.controlReq(bridgeproto.ControlRequestBody{
+		RequestID: "init-skills",
+		Action:    bridgeproto.ControlInitialize,
 	})
-	resp := h.waitEvent(func(m map[string]any) bool {
-		if m["type"] != "control_response" {
-			return false
-		}
-		r, _ := m["response"].(map[string]any)
-		return r["request_id"] == "init-skills"
-	})
-	body := resp["response"].(map[string]any)["response"].(map[string]any)
-	cmds := body["commands"].([]any)
+	var initRes bridgeproto.InitializeResult
+	h.decodeControlResult(resp, &initRes)
 	var names []string
-	var grillEntry map[string]any
-	for _, rawCmd := range cmds {
-		cm := rawCmd.(map[string]any)
-		names = append(names, cm["name"].(string))
-		if cm["name"] == "grill-me" {
+	var grillEntry bridgeproto.SlashCommand
+	for _, cm := range initRes.Commands {
+		names = append(names, cm.Name)
+		if cm.Name == "grill-me" {
 			grillEntry = cm
 		}
 	}
@@ -76,18 +69,25 @@ func TestCodexSkillsInitializeAndChangedNotification(t *testing.T) {
 	if !slices.Equal(names, wantNames) {
 		t.Fatalf("commands = %v, want %v", names, wantNames)
 	}
-	if grillEntry["kind"] != "skill" || grillEntry["description"] != "Interview me relentlessly" ||
-		grillEntry["skillPath"] != "/home/u/.agents/skills/grill-me/SKILL.md" {
+	if grillEntry.Kind != "skill" || grillEntry.Description != "Interview me relentlessly" {
 		t.Fatalf("grill-me entry = %+v", grillEntry)
+	}
+	h.b.skillsMu.RLock()
+	grillPath := h.b.skillByName["grill-me"].Path
+	h.b.skillsMu.RUnlock()
+	if grillPath != "/home/u/.agents/skills/grill-me/SKILL.md" {
+		t.Fatalf("grill-me path = %q", grillPath)
 	}
 
 	h.srv.notify("skills/changed", map[string]any{})
-	updated := h.waitEvent(func(m map[string]any) bool {
-		return m["type"] == "system" && m["subtype"] == "commands_updated"
+	updatedEv := h.waitBus(func(ev busEvent) bool {
+		_, ok := ev.Body.(bridgeproto.CommandsUpdatedBody)
+		return ok
 	})
+	updated := updatedEv.Body.(bridgeproto.CommandsUpdatedBody)
 	var updatedNames []string
-	for _, rawCmd := range updated["commands"].([]any) {
-		updatedNames = append(updatedNames, rawCmd.(map[string]any)["name"].(string))
+	for _, cm := range updated.Commands {
+		updatedNames = append(updatedNames, cm.Name)
 	}
 	if !slices.Contains(updatedNames, "simplify") {
 		t.Fatalf("skills/changed 后未刷新出 simplify：%v", updatedNames)
@@ -130,11 +130,7 @@ func TestCodexSkillInvocationForwardingAndConflict(t *testing.T) {
 	})
 
 	// 1. /技能名 与 $技能名 混用，同时跳过长得像路径的 /simplify/file.go
-	h.sendInbound(map[string]any{
-		"type":    "user",
-		"uuid":    "u-1",
-		"message": map[string]any{"content": "/grill-me 看看 /simplify/file.go 再用 $simplify"},
-	})
+	h.sendUserText("u-1", "/grill-me 看看 /simplify/file.go 再用 $simplify")
 	select {
 	case inputs := <-turnCh:
 		if len(inputs) != 3 {
@@ -152,14 +148,13 @@ func TestCodexSkillInvocationForwardingAndConflict(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("timeout waiting for turn/start")
 	}
-	h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" })
+	h.waitBus(func(ev busEvent) bool {
+		_, ok := ev.Body.(bridgeproto.TurnResultBody)
+		return ok
+	})
 
 	// 2. 与内置命令重名的技能：$review 走普通 turn/start + skill 块；/review 仍走 review/start
-	h.sendInbound(map[string]any{
-		"type":    "user",
-		"uuid":    "u-2",
-		"message": map[string]any{"content": "$review 帮我看一下"},
-	})
+	h.sendUserText("u-2", "$review 帮我看一下")
 	select {
 	case inputs := <-turnCh:
 		if len(inputs) != 2 || inputs[1]["type"] != "skill" || inputs[1]["name"] != "review" {
@@ -169,11 +164,7 @@ func TestCodexSkillInvocationForwardingAndConflict(t *testing.T) {
 		t.Fatal("timeout waiting for $review turn/start")
 	}
 
-	h.sendInbound(map[string]any{
-		"type":    "user",
-		"uuid":    "u-3",
-		"message": map[string]any{"content": "请查看 /grill-me/foo.go 文件"},
-	})
+	h.sendUserText("u-3", "请查看 /grill-me/foo.go 文件")
 	select {
 	case inputs := <-turnCh:
 		if len(inputs) != 1 || inputs[0]["type"] != "text" {
@@ -183,11 +174,7 @@ func TestCodexSkillInvocationForwardingAndConflict(t *testing.T) {
 		t.Fatal("timeout waiting for path turn/start")
 	}
 
-	h.sendInbound(map[string]any{
-		"type":    "user",
-		"uuid":    "u-4",
-		"message": map[string]any{"content": "/review"},
-	})
+	h.sendUserText("u-4", "/review")
 	select {
 	case <-reviewCh:
 	case <-time.After(2 * time.Second):
@@ -227,11 +214,7 @@ func TestCodexSkillShortNameResolutionDisambiguationAndDedup(t *testing.T) {
 	})
 
 	// 1. 唯一短名 /simplify 与全名 $MYPLUG:Simplify 同发时只附加一次且携带规范全名
-	h.sendInbound(map[string]any{
-		"type":    "user",
-		"uuid":    "u-s1",
-		"message": map[string]any{"content": "/simplify 再确认下 $MYPLUG:Simplify 和 $onlyshort"},
-	})
+	h.sendUserText("u-s1", "/simplify 再确认下 $MYPLUG:Simplify 和 $onlyshort")
 	select {
 	case inputs := <-turnCh:
 		if len(inputs) != 3 {
@@ -246,14 +229,13 @@ func TestCodexSkillShortNameResolutionDisambiguationAndDedup(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("timeout waiting for short skill turn/start")
 	}
-	h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" })
+	h.waitBus(func(ev busEvent) bool {
+		_, ok := ev.Body.(bridgeproto.TurnResultBody)
+		return ok
+	})
 
 	// 2. 多插件同名短名（plugA:deploy / plugB:deploy）视为歧义不猜；写全名可命中
-	h.sendInbound(map[string]any{
-		"type":    "user",
-		"uuid":    "u-s2",
-		"message": map[string]any{"content": "$deploy 不猜，用 $plugB:deploy"},
-	})
+	h.sendUserText("u-s2", "$deploy 不猜，用 $plugB:deploy")
 	select {
 	case inputs := <-turnCh:
 		if len(inputs) != 2 || inputs[1]["name"] != "plugB:deploy" {
@@ -262,14 +244,13 @@ func TestCodexSkillShortNameResolutionDisambiguationAndDedup(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("timeout waiting for ambiguous deploy turn/start")
 	}
-	h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" })
+	h.waitBus(func(ev busEvent) bool {
+		_, ok := ev.Body.(bridgeproto.TurnResultBody)
+		return ok
+	})
 
 	// 3. 存在同名全名技能 review 时，$review 命中全名 review 而非 plugA:review
-	h.sendInbound(map[string]any{
-		"type":    "user",
-		"uuid":    "u-s3",
-		"message": map[string]any{"content": "$review 与 $plugA:review"},
-	})
+	h.sendUserText("u-s3", "$review 与 $plugA:review")
 	select {
 	case inputs := <-turnCh:
 		if len(inputs) != 3 || inputs[1]["name"] != "review" || inputs[2]["name"] != "plugA:review" {

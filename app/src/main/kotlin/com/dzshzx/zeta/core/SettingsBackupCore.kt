@@ -476,7 +476,7 @@ object SettingsBackupCore {
                     Instant.now(),
                     ZoneId.systemDefault(),
                     checkRule = false,
-                ) ?: runProblem(task.harness, task.model, task.permissionMode)
+                ) ?: runProblem(task.harness, task.model, task.permissionMode, task.archived)
             if (problem != null)
                 return Checked.Bad(Strings.settingsBackupItemProblem(index + 1, task.name, problem))
             list += task
@@ -497,7 +497,7 @@ object SettingsBackupCore {
                 ruleOf(element) ?: return Checked.Bad(Strings.settingsBackupRuleMissing(index + 1))
             val problem =
                 NotifyRules.problem(NotifyRules.draftOf(rule))
-                    ?: runProblem(rule.harness, rule.model, rule.permissionMode)
+                    ?: runProblem(rule.harness, rule.model, rule.permissionMode, rule.archived)
             if (problem != null)
                 return Checked.Bad(
                     Strings.settingsBackupEntryNamedProblem(index + 1, rule.name, problem),
@@ -513,12 +513,18 @@ object SettingsBackupCore {
     private fun isPhoneLocal(element: JsonElement): Boolean =
         element is JsonObject && element.hostBackend() == null
 
-    private fun runProblem(harness: String, model: String?, mode: String): String? {
-        return when {
-            model != null && !ModelPattern.matches(model) -> Strings.settingsBackupBadModel()
-            Harnesses.desc(harness).permissionModeOption(mode) == null ->
-                Strings.settingsBackupUnknownMode(mode.take(40))
-            else -> null
+    private fun runProblem(
+        harness: String,
+        model: String?,
+        mode: String,
+        archived: Boolean = false,
+    ): String? {
+        if (model != null && !ModelPattern.matches(model)) return Strings.settingsBackupBadModel()
+        if (archived && Harnesses.parseOrNull(harness) == null) return null
+        return if (Harnesses.desc(harness).permissionModeOption(mode) == null) {
+            Strings.settingsBackupUnknownMode(mode.take(40))
+        } else {
+            null
         }
     }
 

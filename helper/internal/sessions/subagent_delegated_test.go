@@ -16,7 +16,6 @@ func TestReadSubagentDelegatedAcrossHarnesses(t *testing.T) {
 
 	parentID := "019c8e12-dddd-7000-8000-000000000001"
 	codexChildID := "019c8e12-dddd-7000-8000-000000000002"
-	claudeChildID := "11111111-2222-4333-8444-555555555555"
 	agyChildID := "22222222-3333-4444-8555-666666666666"
 
 	codexPath := filepath.Join(e.Home, ".codex", "sessions", "2026", "12", "19", "rollout-2026-12-19T18-00-00-"+codexChildID+".jsonl")
@@ -25,12 +24,6 @@ func TestReadSubagentDelegatedAcrossHarnesses(t *testing.T) {
 		`{"ordinal":1,"timestamp":"2026-12-19T18:00:00Z","type":"turn_context","payload":{"model":"gpt-5.4","effort":"medium"}}`,
 		`{"ordinal":2,"timestamp":"2026-12-19T18:00:01Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage","id":"u1","content":[{"type":"text","text":"审查 calc.go 除零"}]}}}`,
 		`{"ordinal":3,"timestamp":"2026-12-19T18:00:02Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"AgentMessage","id":"m1","content":[{"type":"Text","text":"calc.go:5 缺 b==0 判断"}]}}}`,
-	)
-
-	claudePath := filepath.Join(e.Home, ".claude", "projects", "-repo", claudeChildID+".jsonl")
-	writeLinesForTest(t, claudePath,
-		`{"type":"user","message":{"role":"user","content":"核对并发锁序"}}`,
-		`{"type":"assistant","effort":"high","message":{"id":"msg_1","model":"claude-sonnet-4-6","role":"assistant","content":[{"type":"text","text":"锁序一致"}]}}`,
 	)
 
 	agyPath := filepath.Join(e.Home, ".gemini", "antigravity-cli", "brain", agyChildID, ".system_generated", "logs", "transcript.jsonl")
@@ -47,7 +40,6 @@ func TestReadSubagentDelegatedAcrossHarnesses(t *testing.T) {
 		wantTxt string
 	}{
 		{"codex", sessionproto.HarnessCodex, codexChildID, "delegation:del-codex", "calc.go:5"},
-		{"claude", sessionproto.HarnessClaude, claudeChildID, "delegation:del-claude", "锁序一致"},
 		{"agy", sessionproto.HarnessAgy, agyChildID, "delegation:del-agy", "MinInt / -1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

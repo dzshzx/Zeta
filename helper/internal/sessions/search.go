@@ -11,9 +11,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/dzshzx/Zeta/helper/claudestore"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
+	"github.com/dzshzx/Zeta/helper/sessionstore"
 )
 
 // SearchMatch 是一个会话里的第一处命中。
@@ -104,7 +104,7 @@ func (c *SummaryCache) ensureReply(f SessionFileMeta, sum harness.Summary) harne
 			return e.s
 		}
 	}
-	full, ok, err := f.record.Summarize(&claudestore.ReplyMark{})
+	full, ok, err := f.record.Summarize(&sessionstore.ReplyMark{})
 	if err != nil || !ok {
 		return sum
 	}

@@ -3,10 +3,11 @@ package conv
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -15,12 +16,16 @@ import (
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 )
 
-// 斜杠命令（conv.state 的 commands）：Claude Code 在 initialize 的应答里给，核心滤掉 __ 开头的内部命令，按工作目录记下这台主机上
-// 最近一次拿到的（CommandStore），还没起进程时打开对话也直接给出来，输入斜杠命令时不用先等进程起来。
+// 斜杠命令（conv.state 的 commands）：桥接在 initialize 的应答里给，核心滤掉 __ 开头的内部命令，
+// 按显式 "<harness>\x00<cwd>" 记下这台主机上最近一次拿到的（CommandStore，commands.json schema_version=2），
+// 还没起进程时打开对话也直接给出来。
 
-const commandsKept = 32
+const (
+	commandsSchemaVersion = 2
+	commandsKept          = 32
+)
 
-// CommandStore 记着各工作目录最近一次拿到的斜杠命令，存在一个文件里（核心目录的 commands.json）。文件丢了、坏了只是少一份提示。
+// CommandStore 记着各工具与工作目录最近一次拿到的斜杠命令，存在核心目录的 commands.json（v2 格式）。
 // 同目录的 command-usage.json 保存跨目录的命令使用记录，用于按近期频次与最近使用重排候选列表。
 // 几个对话共用一份，方法可以在不同的 goroutine 上调。
 type CommandStore struct {
@@ -29,13 +34,21 @@ type CommandStore struct {
 	home      string
 	now       func() time.Time
 
-	mu     sync.Mutex
-	loaded bool
-	byCwd  map[string]*commandEntry
-	usage  usageCache
+	mu      sync.Mutex
+	loaded  bool
+	loadErr error
+	byKey   map[string]*commandEntry
+	usage   usageCache
+}
+
+type commandsFileV2 struct {
+	SchemaVersion int                      `json:"schema_version"`
+	Entries       map[string]*commandEntry `json:"entries"`
 }
 
 type commandEntry struct {
+	Harness  string          `json:"harness"`
+	Cwd      string          `json:"cwd"`
 	Commands json.RawMessage `json:"commands"`
 	Seq      int64           `json:"seq"`
 }
@@ -49,7 +62,7 @@ func NewCommandStore(path string) *CommandStore {
 	return &CommandStore{path: path, usagePath: usagePath}
 }
 
-// WithHome 配置主机用户家目录，用于读取 Claude Code 与读写 Codex 原生命令使用记录。
+// WithHome 配置主机用户家目录，用于读写 Codex 原生命令使用记录。
 func (s *CommandStore) WithHome(home string) *CommandStore {
 	if s == nil {
 		return nil
@@ -67,36 +80,80 @@ func (s *CommandStore) nowTime() time.Time {
 	return time.Now()
 }
 
+// LoadErr 返回最近一次加载 commands.json 时遇到的结构校验错误（文件不存在为 nil）。
+func (s *CommandStore) LoadErr() error {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.load()
+	return s.loadErr
+}
+
 func (s *CommandStore) load() {
 	if s.loaded {
 		return
 	}
 	s.loaded = true
-	s.byCwd = map[string]*commandEntry{}
+	s.byKey = map[string]*commandEntry{}
+	if s.path == "" {
+		return
+	}
 	data, err := os.ReadFile(s.path)
-	if err == nil {
-		_ = json.Unmarshal(data, &s.byCwd)
-		if s.byCwd == nil {
-			s.byCwd = map[string]*commandEntry{}
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			s.loadErr = err
 		}
+		return
+	}
+	if len(bytes.TrimSpace(data)) == 0 {
+		return
+	}
+	var file commandsFileV2
+	if err := json.Unmarshal(data, &file); err != nil {
+		s.loadErr = fmt.Errorf("commands.json decode failed: %w", err)
+		log.Print("commands.json decode failed: ", s.loadErr)
+		return
+	}
+	if file.SchemaVersion != commandsSchemaVersion || file.Entries == nil {
+		s.loadErr = fmt.Errorf("commands.json requires schema_version=%d with explicit harness entries (got %d)", commandsSchemaVersion, file.SchemaVersion)
+		log.Print("commands.json rejected unsupported schema: ", s.loadErr)
+		return
+	}
+	for k, e := range file.Entries {
+		if e == nil {
+			continue
+		}
+		prefix, cwd, hasSep := strings.Cut(k, "\x00")
+		if !hasSep || strings.TrimSpace(prefix) == "" {
+			s.loadErr = fmt.Errorf("commands.json bare key without harness prefix: %q", k)
+			log.Print("commands.json skipped bare key: ", s.loadErr)
+			continue
+		}
+		h := strings.TrimSpace(e.Harness)
+		if h == "" || h != prefix {
+			s.loadErr = fmt.Errorf("commands.json harness mismatch for key %q (entry.harness=%q)", k, e.Harness)
+			log.Print("commands.json skipped mismatched harness: ", s.loadErr)
+			continue
+		}
+		// 跳过已归档的非活跃历史工具条目（例如 migratev2 迁移后的 "claude" 归档），不报错也不参与活跃召回。
+		if _, err := harnessdef.Lookup(h); err != nil {
+			continue
+		}
+		if e.Cwd == "" {
+			e.Cwd = cwd
+		}
+		s.byKey[k] = e
 	}
 }
 
-// commandBucketKey 是工具 harness 在工作目录 cwd 的那一项的键：默认工具（harnessdef.Default，Claude Code）的键只是 cwd，
-// 别的工具前面加上「工具名\x00」。
-func commandBucketKey(harness, cwd string) string {
-	if h := harnessdef.For(harness); h != harnessdef.Default {
-		return h.Name() + "\x00" + cwd
+func commandBucketKey(harness, cwd string) (string, string, error) {
+	h, err := harnessdef.Lookup(harness)
+	if err != nil {
+		return "", "", err
 	}
-	return cwd
-}
-
-func sameCommandHarness(bucketKey, harness string) bool {
-	name, _, ok := strings.Cut(bucketKey, "\x00")
-	if !ok {
-		name = ""
-	}
-	return harnessdef.For(name).Name() == harnessdef.For(harness).Name()
+	return h.Name() + "\x00" + cwd, h.Name(), nil
 }
 
 func (s *CommandStore) recallFor(harness, cwd string) json.RawMessage {
@@ -107,15 +164,19 @@ func (s *CommandStore) recallRawFor(harness, cwd string) json.RawMessage {
 	if s == nil {
 		return nil
 	}
+	key, hName, err := commandBucketKey(harness, cwd)
+	if err != nil {
+		return nil
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.load()
-	if e := s.byCwd[commandBucketKey(harness, cwd)]; e != nil {
+	if e := s.byKey[key]; e != nil {
 		return e.Commands
 	}
 	var newest *commandEntry
-	for k, e := range s.byCwd {
-		if sameCommandHarness(k, harness) && (newest == nil || e.Seq > newest.Seq) {
+	for _, e := range s.byKey {
+		if e != nil && e.Harness == hName && (newest == nil || e.Seq > newest.Seq) {
 			newest = e
 		}
 	}
@@ -129,31 +190,34 @@ func (s *CommandStore) rankFor(harness string, rawList json.RawMessage) json.Raw
 	return s.rankAndStripCommands(harness, rawList)
 }
 
-// RememberFor 记下引擎 harness 在工作目录 cwd 刚拿到的命令 list，写进文件；和记着的一样时不写。
+// RememberFor 记下引擎 harness 在工作目录 cwd 刚拿到的命令 list，以 v2 格式写进文件；和记着的一样时不写。
 func (s *CommandStore) RememberFor(harness, cwd string, list json.RawMessage) {
 	if s == nil || len(list) == 0 {
 		return
 	}
-	key := commandBucketKey(harness, cwd)
+	key, hName, err := commandBucketKey(harness, cwd)
+	if err != nil {
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.load()
 	var newest int64
-	for _, e := range s.byCwd {
+	for _, e := range s.byKey {
 		newest = max(newest, e.Seq)
 	}
-	if e := s.byCwd[key]; e != nil && bytes.Equal(e.Commands, list) && e.Seq == newest {
+	if e := s.byKey[key]; e != nil && bytes.Equal(e.Commands, list) && e.Seq == newest {
 		return
 	}
-	s.byCwd[key] = &commandEntry{Commands: list, Seq: newest + 1}
-	for len(s.byCwd) > commandsKept {
+	s.byKey[key] = &commandEntry{Harness: hName, Cwd: cwd, Commands: list, Seq: newest + 1}
+	for len(s.byKey) > commandsKept {
 		oldest := ""
-		for k, e := range s.byCwd {
-			if oldest == "" || e.Seq < s.byCwd[oldest].Seq {
+		for k, e := range s.byKey {
+			if oldest == "" || e.Seq < s.byKey[oldest].Seq {
 				oldest = k
 			}
 		}
-		delete(s.byCwd, oldest)
+		delete(s.byKey, oldest)
 	}
 	if err := s.save(); err != nil {
 		log.Print("记下斜杠命令：", err)
@@ -161,26 +225,18 @@ func (s *CommandStore) RememberFor(harness, cwd string, list json.RawMessage) {
 }
 
 func (s *CommandStore) save() error {
-	data, err := json.Marshal(s.byCwd)
+	if s.path == "" {
+		return nil
+	}
+	payload := commandsFileV2{
+		SchemaVersion: commandsSchemaVersion,
+		Entries:       s.byKey,
+	}
+	data, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}
 	return atomicfile.Write(s.path, data, 0o600)
-}
-
-// visibleCommands 是 initialize 应答里的命令去掉 __ 开头的内部命令和没有名字的项（客户端不列它们）。不是数组时原样返回。
-func visibleCommands(list json.RawMessage) json.RawMessage {
-	var all []json.RawMessage
-	if json.Unmarshal(list, &all) != nil {
-		return list
-	}
-	kept := slices.DeleteFunc(all, func(item json.RawMessage) bool {
-		var c struct {
-			Name string `json:"name"`
-		}
-		return json.Unmarshal(item, &c) != nil || c.Name == "" || strings.HasPrefix(c.Name, "__")
-	})
-	return raw(nonNilSlice(kept))
 }
 
 func (c *Conversation) setCommands(rawList json.RawMessage) {

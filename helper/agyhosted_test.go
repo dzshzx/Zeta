@@ -22,7 +22,7 @@ func agyHosted(t *testing.T, e *env, name, session string) (*mockHost, int) {
 	if err := os.MkdirAll(filepath.Join(e.Agy, "presence"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	pid, _ := stub(t, "exec -a agy sleep 300\n", dir, harness.HostMark+"="+name+"/"+filepath.Base(dir))
+	pid, _ := stub(t, "exec -a agy sleep 300\n", dir, nil, harness.HostMark+"="+name+"/"+filepath.Base(dir))
 	waitAgyExec(t, pid, name+"/"+filepath.Base(dir))
 	mh := startMockHost(t, dir, host.Meta{
 		PID:     pid,
@@ -43,7 +43,7 @@ func presenceHolder(t *testing.T, e *env, session, mark string) int {
 	if mark != "" {
 		env = append(env, harness.HostMark+"="+mark)
 	}
-	pid, _ := stub(t, `exec 4<"$1"; : > "`+ready+`"; exec -a agy sleep 300`+"\n", lock, env...)
+	pid, _ := stub(t, `exec 4<"$1"; : > "`+ready+`"; exec -a agy sleep 300`+"\n", lock, nil, env...)
 	waitFile(t, ready)
 	waitAgyExec(t, pid, mark)
 	waitFor(t, func() bool { return len(agyHeldBy(e, pid)) > 0 })
@@ -109,9 +109,9 @@ func TestHostedAgyFollowsTheHostsCurrentSession(t *testing.T) {
 	if live := e.OccupancyManager().SessionOwners(); live[handoffID] != "" || live[next] == "" {
 		t.Fatalf("live %v", live)
 	}
-	mh.setMeta(func(m *host.Meta) { m.Harness = sessionproto.HarnessClaude })
+	mh.setMeta(func(m *host.Meta) { m.Harness = "unknown" })
 	if e.OccupancyManager().SessionOwners()[next] != "" {
-		t.Fatal("a Claude Code host dir was taken as a hosted agy")
+		t.Fatal("an unknown harness host dir was taken as a hosted agy")
 	}
 }
 

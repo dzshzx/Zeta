@@ -145,9 +145,12 @@ start_remote_fixture() {
   HOSTS=$PROBE_HOME/.cache/zeta-dev/hosts
   mkdir -p "$HOSTS"
   local env_line="HOME=$PROBE_HOME ZETA_NAME=zeta-dev"
+  mkdir -p "$PROBE_TMP/bin"
+  (cd "$ZETA_ROOT" && go build -o "$PROBE_TMP/bin/fake-agy" ./tools/fake-agy)
+  env_line="$env_line ZETA_AGY_BIN=$PROBE_TMP/bin/fake-agy"
   if ((with_phone_bin == 1)); then
     (cd "$ZETA_ROOT" && go build -o "$PROBE_TMP/bin/zeta-phone-use" ./helper)
-    env_line="$env_line FAKE_CLAUDE_PHONE_BIN=$PROBE_TMP/bin/zeta-phone-use"
+    env_line="$env_line FAKE_AGY_MCP_BIN=$PROBE_TMP/bin/zeta-phone-use"
   fi
   PROBE_SSH_PORT=$(zeta_pick_port)
   PROBE_HOST_KEY=$(zeta_sshd_fixture "$sshd_bin" "$PROBE_TMP" "$PROBE_SSH_PORT" "$env_line")
@@ -168,14 +171,12 @@ start_remote_fixture() {
   ((launch == 0)) || launch_on_fixture
 }
 
-# install_fake_claude <剧本.jsonl>：在临时夹具 HOME 中部署假 Claude 剧本。
-install_fake_claude() {
+# install_fake_agy <剧本.jsonl>：在临时夹具 HOME 中部署假 Antigravity 剧本。
+install_fake_agy() {
   [[ -n $PROBE_HOME ]] || { echo "尚未启动远程夹具" >&2; return 1; }
-  local dir=$PROBE_HOME/.config/zeta-dev/fake-claude
+  local dir=$PROBE_HOME/.config/zeta-dev/fake-agy
   rm -rf "$dir/marks" "$dir/scenario.jsonl.turn" "$dir/scenario.jsonl"
   mkdir -p "$dir/marks"
-  cp "$ZETA_ROOT/tools/fake-claude/fake-claude.sh" "$dir/fake-claude.sh"
-  chmod 755 "$dir/fake-claude.sh"
   cp "$1" "$dir/scenario.jsonl.tmp"
   mv "$dir/scenario.jsonl.tmp" "$dir/scenario.jsonl"
 }
@@ -207,12 +208,10 @@ run_probe_host() {
   fi
 }
 
-# find_log [--real]：把这次对话的托管日志放进 log。
-# 默认找假 Claude（init 里有 fake_claude）的、最新的那份；带 --real 时排除假 Claude，只找已经答过一轮的真 Claude 日志。
-# 还没有时 log 是空的。
+# find_log [--real]：把这次对话的托管日志放进 log（bridgeproto v2 out.jsonl）。
+# 默认找已经产生输出或结束轮次的最新托管日志；还没有时 log 是空的。
 # NEWER 设成日志所在主机上的一个文件时，只看比它新的（别的测试留下的日志就不算），
-# 假 Claude 模式下其中已经答过一轮的优先：中枢查模型清单时会另起一个不发消息的假 Claude（hub/models.go 的 ModelsFor，等不到清单
-# 要一分钟才收），对话答出第一轮之前选中的可能是它，wait_result 在那之前每次都重新找。
+# 其中已经答过一轮（含 turn_result）的优先。
 NEWER=''
 log=''
 find_log() {
@@ -220,18 +219,17 @@ find_log() {
   [[ -n $HOSTS ]] || { echo "HOSTS 未设置" >&2; return 1; }
   if [[ $mode == --real ]]; then
     log=$(run_probe_host "set -- \$(find '$HOSTS' -mindepth 2 -maxdepth 2 -name out.jsonl ${NEWER:+-newer '$NEWER'} 2>/dev/null); [ \$# -gt 0 ] || exit 0; \
-for f in \$(ls -t \"\$@\"); do grep -q '\"fake_claude\":true' \"\$f\" || ! grep -q '\"type\":\"result\"' \"\$f\" || { echo \"\$f\"; break; }; done; true" | tr -d '\r' || true)
+for f in \$(ls -t \"\$@\"); do grep -q '\"kind\":\"turn_result\"' \"\$f\" && { echo \"\$f\"; break; }; done; true" | tr -d '\r' || true)
     return
   fi
   local answered_first=''
-  [[ -z $NEWER ]] || answered_first="answered=\$(grep -l '\"type\":\"result\"' \"\$@\"); [ -z \"\$answered\" ] || set -- \$answered; "
+  [[ -z $NEWER ]] || answered_first="answered=\$(grep -l '\"kind\":\"turn_result\"' \"\$@\"); [ -z \"\$answered\" ] || set -- \$answered; "
   log=$(run_probe_host "set -- \$(find '$HOSTS' -mindepth 2 -maxdepth 2 -name out.jsonl ${NEWER:+-newer '$NEWER'} 2>/dev/null); [ \$# -gt 0 ] || exit 0; \
-set -- \$(grep -l '\"fake_claude\":true' \"\$@\"); [ \$# -gt 0 ] || exit 0; \
 ${answered_first}ls -t \"\$@\" | head -n 1" | tr -d '\r' || true)
 }
 
-# wait_result [--real] [--interval <秒>] <第几轮> <最多等几秒>：等到日志里有第 n 个 result（一轮结束），放进 RESULT。
-# 默认找假 Claude 的日志，每 0.5 秒看一次；--real 改找真 Claude 的日志；--interval 改轮询间隔（秒）。
+# wait_result [--real] [--interval <秒>] <第几轮> <最多等几秒>：等到日志里有第 n 个 turn_result（一轮结束），放进 RESULT。
+# 每 0.5 秒看一次；--interval 改轮询间隔（秒）。
 # 没等到时说一句、返回 1（要不要截图、退出由脚本定：截图可能照到个人数据）
 RESULT=''
 wait_result() {
@@ -252,9 +250,9 @@ wait_result() {
     else
       ((${count:-0} > 0)) || find_log
     fi
-    [[ -n $log ]] && count=$(run_probe_host "grep -c '\"type\":\"result\"' '$log'" | tr -d '\r' || true)
+    [[ -n $log ]] && count=$(run_probe_host "grep -c '\"kind\":\"turn_result\"' '$log'" | tr -d '\r' || true)
     if ((${count:-0} >= n)); then
-      RESULT=$(run_probe_host "grep '\"type\":\"result\"' '$log' | sed -n '${n}p'")
+      RESULT=$(run_probe_host "grep '\"kind\":\"turn_result\"' '$log' | sed -n '${n}p'")
       return 0
     fi
     ((SECONDS < deadline)) || break
@@ -263,7 +261,7 @@ wait_result() {
   if [[ $mode == --real ]]; then
     echo "第 $n 轮 $seconds 秒没等到回答（日志：${log:-还没找到托管日志}）"
   else
-    echo "第 $n 轮 $seconds 秒没等到 result（日志：${log:-还没有假 Claude 的日志，测试版起的可能是真的 claude}）"
+    echo "第 $n 轮 $seconds 秒没等到 turn_result（日志：${log:-还没找到假 Antigravity 的托管日志}）"
   fi
   return 1
 }
@@ -271,29 +269,23 @@ wait_result() {
 # 前台的 Activity（「包名/类名」），不在前台时空
 resumed() { android "dumpsys activity activities | grep -E 'ResumedActivity'" | grep -o "$PKG/[A-Za-z0-9_.]*" | head -1; }
 
-# 收掉远程主机上会话记录里带 $1（grep -E 的模式）的测试对话：先按会话 ID 找到接着它的托管进程并结束，再删托管目录和会话记录
-# （托管进程的输出里没有用户发的话，只有会话 ID）。
-# 只删会话记录不够：进程还在跑或在等确认时，测试版下次冷启动会把它接回来放在后台，挡住别人的测试，
-# 账号页也会因为「还有对话在进行」不让换号。进程先收 TERM（Claude Code 借此放掉手里的锁），5 秒内没退出再 KILL。
+# 收掉远程主机上托管输出里带 $1（grep -E 的模式）的测试对话：先结束托管进程，再删托管目录与对应的 AGY 会话目录。
 reap_marked() {
-  run_probe_host "for f in \$(grep -lE '$1' \"\$HOME\"/.claude/projects/*/*.jsonl 2>/dev/null); do
-    id=\${f##*/}; id=\${id%.jsonl}
-    for o in \$(grep -l \"\$id\" '$HOSTS'/*/out.jsonl 2>/dev/null); do
-      d=\${o%/out.jsonl}; p=\$(sed -n 's/.*\"pid\":\([0-9][0-9]*\).*/\1/p' \"\$d/meta.json\" 2>/dev/null)
-      if [ -n \"\$p\" ] && kill \"\$p\" 2>/dev/null; then
-        n=0; while kill -0 \"\$p\" 2>/dev/null && [ \$n -lt 50 ]; do sleep 0.1; n=\$((n + 1)); done
-        kill -9 \"\$p\" 2>/dev/null
-      fi
-      rm -rf \"\$d\"; echo \"结束托管进程 \${d##*/}\"; done
-    rm -rf \"\$f\" \"\${f%.jsonl}\"; echo \"删掉测试会话 \$id\"; done; true"
+  run_probe_host "for o in \$(grep -lE '$1' '$HOSTS'/*/out.jsonl 2>/dev/null); do
+    d=\${o%/out.jsonl}; p=\$(sed -n 's/.*\"pid\":\([0-9][0-9]*\).*/\1/p' \"\$d/meta.json\" 2>/dev/null)
+    if [ -n \"\$p\" ] && kill \"\$p\" 2>/dev/null; then
+      n=0; while kill -0 \"\$p\" 2>/dev/null && [ \$n -lt 50 ]; do sleep 0.1; n=\$((n + 1)); done
+      kill -9 \"\$p\" 2>/dev/null
+    fi
+    rm -rf \"\$d\"; echo \"结束托管进程 \${d##*/}\"; done; true"
 }
 
-# cpu_warm_up <剧本>：量 CPU 的脚本的开头：起工作站临时远程夹具、放假 Claude 的 <剧本>，开个新对话、记下测试版的进程号 pid，
+# cpu_warm_up <剧本>：量 CPU 的脚本的开头：起工作站临时远程夹具、放假 Antigravity 的 <剧本>，开个新对话、记下测试版的进程号 pid，
 # 答完第一轮（预热）再清零帧数，之后发的第二轮由脚本用 measure_cpu 量
 cpu_warm_up() {
   trap stop_remote_fixture EXIT
   start_remote_fixture
-  install_fake_claude "$1"
+  install_fake_agy "$1"
   NEWER=$PROBE_TMP/mark
   touch "$NEWER"
   new_chat

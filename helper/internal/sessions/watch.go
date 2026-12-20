@@ -11,12 +11,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/claudestore"
 	"github.com/dzshzx/Zeta/helper/core"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
 	"github.com/dzshzx/Zeta/helper/occupancy"
+	"github.com/dzshzx/Zeta/helper/sessionstore"
 )
 
 // WatchOptions 是会话列表订阅的节奏。
@@ -401,9 +401,9 @@ func (w *SessionWatch) summaryOf(path string, dbRows map[string]map[string]strin
 	if c, ok := w.cache[path]; ok && c.size == size && c.mtime == mtime && c.metaStamp == stamp {
 		return c, true
 	}
-	var known claudestore.ReplyMark
+	var known sessionstore.ReplyMark
 	if c, ok := w.cache[path]; ok && c.ok && c.size < size {
-		known = claudestore.ReplyMark{Size: c.size, At: c.s.Replied}
+		known = sessionstore.ReplyMark{Size: c.size, At: c.s.Replied}
 	}
 	s, ok, err := harness.SummarizeAfter(path, known)
 	if err != nil {

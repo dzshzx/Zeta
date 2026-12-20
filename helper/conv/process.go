@@ -8,24 +8,25 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
-	"github.com/dzshzx/Zeta/helper/usage"
 )
 
 var errClosed = locales.Err("errConvClosed")
 
-// process 是对话背后接着的那个 Claude Code 进程：托管连接，和这条连接上发出、还在等应答的控制请求。
+// process 是对话背后接着的那个托管 CLI 桥接进程：托管连接，以及这条连接上发出、还在等应答的 bridgeproto v2 控制请求。
 type process struct {
+	harness         string
 	subagentControl bool
 	link            Link
 	events          <-chan host.Event
 	prefix          string
 	seq             int
-	waiting         map[string]func(controlResponse)
+	waiting         map[string]func(bridgeproto.ControlResponseBody)
 	pendingAcks     map[uint64]func(error)
 	pluginErrors    map[pluginError]bool
 	// SessionStart hook 给的、还没轮到显示的附加上下文；hookHeld：里面有压缩时给的，等压缩标记；
@@ -36,11 +37,10 @@ type process struct {
 	unanswered  map[*func()]struct{}
 }
 
-// requestOr 发一个控制请求；应答到之前这条连接就结束的话改调 dropped（dropUnanswered）。Claude Code 取额度要联网，
-// 拿到模型清单就结束的临时对话等不到 get_usage 的应答。
-func (p *process) requestOr(body any, onResponse func(controlResponse), dropped func()) {
+// requestOr 发一个控制请求；应答到之前这条连接就结束的话改调 dropped（dropUnanswered）。
+func (p *process) requestOr(req bridgeproto.ControlRequestBody, onResponse func(bridgeproto.ControlResponseBody), dropped func()) {
 	p.unanswered[&dropped] = struct{}{}
-	p.request(body, func(r controlResponse) {
+	p.request(req, func(r bridgeproto.ControlResponseBody) {
 		delete(p.unanswered, &dropped)
 		onResponse(r)
 	})
@@ -53,22 +53,11 @@ func (p *process) dropUnanswered() {
 	}
 }
 
-type controlResponse struct {
-	Subtype   string          `json:"subtype"`
-	RequestID string          `json:"request_id"`
-	Error     string          `json:"error"`
-	Response  json.RawMessage `json:"response"`
-	// initialize 的应答：还没答的工具确认与 MCP 表单（接回进程时以它们为准）
-	PendingPermissionRequests  []json.RawMessage `json:"pending_permission_requests"`
-	PendingElicitationRequests []json.RawMessage `json:"pending_elicitation_requests"`
-}
-
-func (r controlResponse) ok() bool { return r.Subtype == "success" }
-
-func newProcess() *process {
+func newProcess(harness string) *process {
 	return &process{
+		harness:      harness,
 		prefix:       "zeta-" + newUUID()[:8] + "-",
-		waiting:      map[string]func(controlResponse){},
+		waiting:      map[string]func(bridgeproto.ControlResponseBody){},
 		pendingAcks:  map[uint64]func(error){},
 		pluginErrors: map[pluginError]bool{},
 		unanswered:   map[*func()]struct{}{},
@@ -106,22 +95,22 @@ func (p *process) failUnacked(err error) {
 	}
 }
 
-// requestLine 给 body（control_request 的 request 一项）编上号，组成整行；onResponse 不为空时记下等应答。
-func (p *process) requestLine(body any, onResponse func(controlResponse)) []byte {
+// requestLine 给 req 编上号并编码为 bridgeproto v2 入站帧；onResponse 不为空时记下等应答。
+func (p *process) requestLine(req bridgeproto.ControlRequestBody, onResponse func(bridgeproto.ControlResponseBody)) []byte {
 	p.seq++
 	id := p.prefix + strconv.Itoa(p.seq)
+	req.RequestID = id
 	if onResponse != nil {
 		p.waiting[id] = onResponse
 	}
-	b, _ := json.Marshal(map[string]any{"type": "control_request", "request_id": id, "request": body})
-	return b
+	return encodeBusIn(p.harness, req)
 }
 
-func (p *process) request(body any, onResponse func(controlResponse)) {
-	p.link.Send(p.requestLine(body, onResponse))
+func (p *process) request(req bridgeproto.ControlRequestBody, onResponse func(bridgeproto.ControlResponseBody)) {
+	_ = p.link.Send(p.requestLine(req, onResponse))
 }
 
-func (p *process) answer(r controlResponse) bool {
+func (p *process) answer(r bridgeproto.ControlResponseBody) bool {
 	f, ok := p.waiting[r.RequestID]
 	if ok {
 		delete(p.waiting, r.RequestID)
@@ -130,17 +119,9 @@ func (p *process) answer(r controlResponse) bool {
 	return ok
 }
 
-func control(subtype string, fields ...any) map[string]any {
-	m := map[string]any{"subtype": subtype}
-	for i := 0; i+1 < len(fields); i += 2 {
-		m[fields[i].(string)] = fields[i+1]
-	}
-	return m
+func initializeRequest() bridgeproto.ControlRequestBody {
+	return bridgeproto.ControlRequestBody{Action: bridgeproto.ControlInitialize}
 }
-
-// initializeRequest 声明后台任务页有逐个停止的按钮（接 stop_task）：声明了，停止一轮（interrupt）只停这一轮，
-// 后台子代理接着跑；不声明时 Claude Code 会把后台子代理一起结束。一个进程只认第一次 initialize 里的声明。
-func initializeRequest() map[string]any { return control("initialize", "perTaskStopAffordance", true) }
 
 func (c *Conversation) launchOptions() Options {
 	if o, ok := c.options[c.starter]; ok {
@@ -171,8 +152,6 @@ func (c *Conversation) launchArgs(mode string, o Options) []string {
 	}
 	if c.delegatedProfile != nil {
 		l.CliDirName = c.delegatedProfile.cliDirName
-		l.DisallowedTools = c.delegatedProfile.disallowedTools
-		l.IsolateSettingSources = c.delegatedProfile.isolateSettingSources
 		l.Sandbox = l.Sandbox || c.delegatedProfile.sandbox
 		l.AllowAll = false
 	}
@@ -181,19 +160,30 @@ func (c *Conversation) launchArgs(mode string, o Options) []string {
 
 // joinRequests：host.Manager.Start 没起新进程、接上了本包已在跑这个会话的进程时先发的请求：
 // 起进程的参数里这个对话自己定的权限模式、模型和思考强度（Antigravity 另有本对话全部放行），在那个进程上照样定下来。
-func (c *Conversation) joinRequests(mode string) []map[string]any {
-	var out []map[string]any
+func (c *Conversation) joinRequests(mode string) []bridgeproto.ControlRequestBody {
+	var out []bridgeproto.ControlRequestBody
 	if mode != "" {
-		out = append(out, control("set_permission_mode", "mode", mode))
+		out = append(out, bridgeproto.ControlRequestBody{
+			Action:     bridgeproto.ControlSetPermissionMode,
+			Mode:       mode,
+			NativeMode: bridgeproto.CanonicalModeToACP(mode),
+		})
 	}
 	if c.def().Caps().AllowAll {
-		out = append(out, control("set_allow_all", "allow_all", c.allow.process))
+		allow := c.allow.process
+		out = append(out, bridgeproto.ControlRequestBody{
+			Action:   bridgeproto.ControlSetAllowAll,
+			AllowAll: &allow,
+		})
 	}
 	if c.model != nil {
-		out = append(out, control("set_model", "model", *c.model))
+		out = append(out, bridgeproto.ControlRequestBody{
+			Action: bridgeproto.ControlSetModel,
+			Model:  *c.model,
+		})
 	}
 	if c.effort != "" {
-		out = append(out, control("apply_flag_settings", "settings", map[string]any{"effortLevel": c.effort}))
+		out = append(out, effortSettingsControl(c.effort))
 	}
 	return out
 }
@@ -216,10 +206,6 @@ func (c *Conversation) ensureProcessFor(mode string, allow bool) *process {
 	for k, v := range o.Env {
 		env[k] = v
 	}
-	compactEnv, compactPercent := c.compactConfig()
-	for k, v := range compactEnv {
-		env[k] = v
-	}
 	for k, v := range c.def().LaunchEnv() {
 		env[k] = v
 	}
@@ -228,10 +214,10 @@ func (c *Conversation) ensureProcessFor(mode string, allow bool) *process {
 			env[k] = v
 		}
 	}
-	p := newProcess()
+	p := newProcess(c.harness)
 	var join [][]byte
-	for _, body := range c.joinRequests(mode) {
-		join = append(join, p.requestLine(body, nil))
+	for _, req := range c.joinRequests(mode) {
+		join = append(join, p.requestLine(req, nil))
 	}
 	var onJoinFor func(host.Meta) [][]byte
 	if c.effort == "" {
@@ -260,43 +246,8 @@ func (c *Conversation) ensureProcessFor(mode string, allow bool) *process {
 	p.link = link
 	p.events = link.Events()
 	c.proc = p
-	c.processStarted(p, c.carriedUsage(), compactPercent)
+	c.processStarted(p)
 	return p
-}
-
-func (c *Conversation) compactConfig() (map[string]string, int) {
-	if !c.def().Caps().AutoCompact {
-		return nil, 0
-	}
-	if !c.deps.autoCompactEnabled() {
-		return map[string]string{"DISABLE_AUTO_COMPACT": "1"}, 0
-	}
-	pct := c.deps.coreSettings().AutoCompactPercent
-	if pct >= sessionproto.MinCompactPercent && pct <= sessionproto.MaxCompactPercent {
-		return map[string]string{"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": strconv.Itoa(pct)}, pct
-	}
-	return nil, 0
-}
-
-// carriedUsage 是要起的进程带着的累计用量（usage.Carried）：新对话从零起；续上会话、分支时是 --resume 的那份会话记录里
-// 最后一行 cost-state 记的，Claude Code 从它接着累计。找不到、读不了记录时不知道（nil）。
-func (c *Conversation) carriedUsage() *usage.Carried {
-	resumed := cmp.Or(c.session, c.forkSource) // 同起进程时接着的（harnessdef.Launch 的 Session、ForkSource）
-	if resumed == "" {
-		return &usage.Carried{}
-	}
-	if !c.def().Caps().CarriedUsage {
-		return nil
-	}
-	file := c.deps.Store.sessionFile(resumed)
-	if file == "" {
-		return nil
-	}
-	carried, err := usage.LastCostState(file)
-	if err != nil {
-		return nil
-	}
-	return &carried
 }
 
 func (c *Conversation) onHostEvent(p *process, ev host.Event) {
@@ -312,17 +263,13 @@ func (c *Conversation) onHostEvent(p *process, ev host.Event) {
 	}
 }
 
-func (c *Conversation) processStarted(p *process, carried *usage.Carried, compactPercent int) {
+func (c *Conversation) processStarted(p *process) {
 	c.stepInjectNonCancellable = false
 	c.inited = false
-	p.request(initializeRequest(), func(r controlResponse) { c.initialized(r) })
+	p.request(initializeRequest(), func(r bridgeproto.ControlResponseBody) { c.initialized(r) })
 	c.sendPeerDeliveryConfig(p)
-	if !c.def().Caps().AutoCompact {
-		compactPercent = 0
-	}
-	c.applyUltracode(p)
 	c.applySpeed(p)
-	c.usage.ProcessStarted(carried, compactPercent)
+	c.usage.ProcessStarted(0)
 	c.queryUsage(p)
 	c.autoQueryQuota(p)
 	c.swarm.refresh()
@@ -336,81 +283,89 @@ func (c *Conversation) autoQueryQuota(p *process) {
 	if q == nil || !q.ClaimQuery() {
 		return
 	}
-	p.requestOr(usageRequest(), func(r controlResponse) {
-		if r.ok() {
-			q.Usage(r.Response)
+	p.requestOr(usageRequest(), func(r bridgeproto.ControlResponseBody) {
+		if r.OK && len(r.Result) > 0 {
+			q.Usage(r.Result)
 		}
 	}, q.QueryDropped)
 }
 
-type initializeResponse struct {
-	Models                 []json.RawMessage `json:"models"`
-	Commands               json.RawMessage   `json:"commands"`
-	CurrentModel           string            `json:"current_model"`
-	CurrentPermissionMode  string            `json:"current_permission_mode"`
-	Capabilities           []string          `json:"capabilities"`
-	FastModeState          string            `json:"fast_mode_state"`
-	FastModeDisabledReason string            `json:"fast_mode_disabled_reason"`
-	// AllowAllLocked 只有 Antigravity 的桥报：设置里已是全部放行，本对话全部放行关不掉
-	AllowAllLocked    *bool             `json:"allow_all_locked"`
-	ConfigPermissions map[string]string `json:"config_permissions"`
+func (c *Conversation) applyModeState(ms bridgeproto.ModeState, atStart bool) {
+	if atStart {
+		c.modes.reportedAtStartBus(ms)
+	} else {
+		c.modes.reportedBus(ms)
+	}
+	if ms.AllowAllLocked || (c.def().Caps().AllowAll && c.allow.reportedLocked != nil) {
+		locked := ms.AllowAllLocked
+		c.observeAllowAllLocked(&locked)
+	} else if c.def().Caps().AllowAll && (ms.Native != "" || ms.Canonical != "" || ms.AllowAll) {
+		locked := ms.AllowAllLocked
+		c.observeAllowAllLocked(&locked)
+	}
+	if ms.ConfigPermissions != nil {
+		c.configPermissions = ms.ConfigPermissions
+	}
 }
 
-func (c *Conversation) initialized(r controlResponse) {
-	var body initializeResponse
-	if json.Unmarshal(r.Response, &body) == nil {
+func (c *Conversation) initialized(r bridgeproto.ControlResponseBody) {
+	var body bridgeproto.InitializeResult
+	if r.OK && len(r.Result) > 0 && bridgeproto.DecodeControlResult(r, &body) == nil {
+		if body.SessionID != "" {
+			c.setSession(body.SessionID)
+		}
 		if c.proc != nil {
 			c.proc.subagentControl = slices.Contains(body.Capabilities, sessionproto.SubagentControlCapability)
 		}
+		if body.ConfigOptions != nil {
+			c.configOptions = slices.Clone(body.ConfigOptions)
+		}
 		if body.Models != nil {
-			c.models = raw(body.Models)
+			c.models = busModelsToJSON(body.Models)
 		}
 		if len(body.Commands) > 0 {
-			rawList := visibleCommands(body.Commands)
+			rawList := busCommandsToJSON(body.Commands)
 			c.deps.Store.Commands.RememberFor(c.harness, c.cwd, rawList)
 			c.setCommands(rawList)
 		}
 		if body.CurrentModel != "" {
 			c.reportedModel = body.CurrentModel
 		}
-		if body.CurrentPermissionMode != "" {
-			c.modes.reportedAtStart(body.CurrentPermissionMode)
+		if body.CurrentEffort != "" && c.effort == "" && !c.effortTouched {
+			c.usage.SeedAppliedEffort(body.CurrentEffort)
 		}
-		if body.ConfigPermissions != nil {
-			c.configPermissions = body.ConfigPermissions
-		}
+		c.applyModeState(body.Mode, true)
 		if slices.Contains(body.Capabilities, "step_inject_non_cancellable_v1") {
 			c.stepInjectNonCancellable = true
 		}
-		if body.FastModeState != "" {
-			c.fastModeState = body.FastModeState
-			c.fastModeDisabledReason = body.FastModeDisabledReason
+		if body.ServiceTier != "" && c.def().Caps().Speed {
+			c.speed.known, c.speed.pending = shownSpeed(body.ServiceTier), false
 		}
-		c.observeAllowAllLocked(body.AllowAllLocked)
 	}
 	c.inited = true
-	// 接回进程时：还在等的工具确认与 MCP 表单以 Claude Code 报的为准（输出里看不出答没答过）
-	if r.PendingPermissionRequests != nil {
-		c.reconcilePrompts(prompt.KindPermission, r.PendingPermissionRequests)
-	}
-	if r.PendingElicitationRequests != nil {
-		c.reconcilePrompts(prompt.KindElicitation, r.PendingElicitationRequests)
+	// 接回进程时：还在等的工具确认与表单征询以桥接报的 PendingPrompts 为准
+	if r.PendingPrompts != nil {
+		c.reconcileBusPrompts(r.PendingPrompts)
 	}
 	c.changed()
 }
 
-func (c *Conversation) reconcilePrompts(kind prompt.Kind, lines []json.RawMessage) {
+func (c *Conversation) reconcileBusPrompts(lines []json.RawMessage) {
 	listed := map[string]bool{}
 	var waiting []*prompt.Prompt
 	for _, line := range lines {
-		if p := prompt.Parse(line); p != nil && p.Kind == kind {
+		f, body, err := bridgeproto.Decode(line)
+		if err != nil {
+			continue
+		}
+		if p := prompt.ParseBusFrame(f, body); p != nil {
 			listed[p.RequestID] = true
 			waiting = append(waiting, p)
 		}
 	}
 	kept := c.prompts[:0]
 	for _, p := range c.prompts {
-		if p.Kind != kind || listed[p.RequestID] {
+		if p.Kind == prompt.KindPeerHold || listed[p.RequestID] {
 			kept = append(kept, p)
 		}
 	}
@@ -420,10 +375,59 @@ func (c *Conversation) reconcilePrompts(kind prompt.Kind, lines []json.RawMessag
 	}
 }
 
-// queryUsage 问 Claude Code 上下文窗口和实际生效的思考强度。
+// busModelsToJSON 将 bridgeproto.ModelOption 转为客户端期望的 camelCase 模型列表 JSON。
+func busModelsToJSON(models []bridgeproto.ModelOption) json.RawMessage {
+	type wireModel struct {
+		Value                 string   `json:"value"`
+		DisplayName           string   `json:"displayName,omitempty"`
+		Description           string   `json:"description,omitempty"`
+		DefaultEffort         string   `json:"defaultEffort,omitempty"`
+		SupportsEffort        bool     `json:"supportsEffort"`
+		SupportedEffortLevels []string `json:"supportedEffortLevels,omitempty"`
+		SpeedTiers            []string `json:"speedTiers,omitempty"`
+	}
+	out := make([]wireModel, 0, len(models))
+	for _, m := range models {
+		out = append(out, wireModel{
+			Value:                 m.Value,
+			DisplayName:           m.DisplayName,
+			Description:           m.Description,
+			DefaultEffort:         m.DefaultEffort,
+			SupportsEffort:        m.SupportsEffort,
+			SupportedEffortLevels: m.SupportedEffortLevels,
+			SpeedTiers:            m.SpeedTiers,
+		})
+	}
+	return raw(out)
+}
+
+// busCommandsToJSON 将 bridgeproto.SlashCommand 过滤内部命令后转为客户端期望的命令列表 JSON。
+func busCommandsToJSON(cmds []bridgeproto.SlashCommand) json.RawMessage {
+	type wireCmd struct {
+		Name         string `json:"name"`
+		Description  string `json:"description,omitempty"`
+		ArgumentHint string `json:"argumentHint,omitempty"`
+		Kind         string `json:"kind,omitempty"`
+	}
+	out := make([]wireCmd, 0, len(cmds))
+	for _, cmd := range cmds {
+		if cmd.Name == "" || strings.HasPrefix(cmd.Name, "__") {
+			continue
+		}
+		out = append(out, wireCmd{
+			Name:         cmd.Name,
+			Description:  cmd.Description,
+			ArgumentHint: cmd.ArgumentHint,
+			Kind:         cmd.Kind,
+		})
+	}
+	return raw(out)
+}
+
+// queryUsage 问进程上下文窗口和实际生效的思考强度。
 func (c *Conversation) queryUsage(p *process) {
-	p.request(control("get_context_usage"), func(r controlResponse) {
-		if c.usage.ContextUsageAnswered(raw(r)) {
+	p.request(bridgeproto.ControlRequestBody{Action: bridgeproto.ControlGetContextUsage}, func(r bridgeproto.ControlResponseBody) {
+		if c.usage.ContextUsageAnsweredBus(r) {
 			c.changed()
 		}
 	})
@@ -431,10 +435,10 @@ func (c *Conversation) queryUsage(p *process) {
 }
 
 func (c *Conversation) querySettings(p *process) {
-	p.request(control("get_settings"), func(r controlResponse) {
-		effortChanged := c.usage.SettingsAnswered(raw(r))
+	p.request(bridgeproto.ControlRequestBody{Action: bridgeproto.ControlGetSettings}, func(r bridgeproto.ControlResponseBody) {
+		effortChanged := c.usage.SettingsAnsweredBus(r)
 		speedChanged := c.speedAnswered(r)
-		if c.ultracodeAnswered(r) || effortChanged || speedChanged {
+		if effortChanged || speedChanged {
 			c.changed()
 		}
 	})
@@ -449,7 +453,6 @@ func (c *Conversation) closeProcess(end bool) {
 	c.proc = nil
 	p.dropUnanswered()
 	p.failUnacked(errPeerDeliveryUnverified)
-	c.abortRewind(errClosed.Msg)
 	if end {
 		p.link.Stop()
 	} else {
@@ -492,7 +495,6 @@ func (c *Conversation) endTurnState() {
 	c.taskOutputsProcessEnded()
 	c.swarm.processEnded()
 	c.agentTree.processEnded()
-	c.ultracodeProcessEnded()
 	c.refreshLiveUsage()
 	c.changed()
 	if wasBusy {
@@ -507,24 +509,19 @@ func (c *Conversation) onExit(p *process, e host.Exit) {
 	c.proc = nil
 	p.dropUnanswered()
 	p.failUnacked(errPeerDeliveryUnverified)
-	c.abortRewind(locales.M("rewindProcessExited"))
 	// 连接意外断开时进程可能还活着：照样留给看门狗按闲置超时收
 	p.link.Leave()
 	if e.Reason == host.ReasonReleased || e.Reason == host.ReasonHeldElsewhere {
 		c.handedAway(e.Reason == host.ReasonReleased)
 		return
 	}
-	wasBusy, ultracodeOn := c.busy, c.ultracode.on
+	wasBusy := c.busy
 	c.recallAllUnopened()
 	c.exitingProcess = true
 	c.endTurnState()
 	c.exitingProcess = false
 	if c.delegatedTaskID != "" && c.mgr != nil {
 		c.mgr.onDelegatedChildExited(c.delegatedTaskID, c.delegatedRound, c.delegatedGeneration, e.Stderr)
-	}
-	if e.Code == host.ExitDisconnected && c.session != "" {
-		// 进程可能还活着：Ultracode 先照旧显示，清扫时核对（recheckUltracode）
-		c.ultracode.on = ultracodeOn
 	}
 	if wasBusy || e.Code != 0 {
 		c.r.AddNoticeMsg(exitNotice(e, c.session == "", c.def().DisplayName()), true)
@@ -560,7 +557,6 @@ func startFailedNotice(err error, cwd, tool string) locales.Msg {
 // handedAway：会话到了别处（终端里接回去了，或要起进程时它正被别处占着）。没送到的消息放回输入框，输入栏锁住，
 // 等客户端经交接把会话接过来（conv.handoff，见 handOff）。
 func (c *Conversation) handedAway(released bool) {
-	ultracode := c.ultracode
 	for _, m := range c.inFlight {
 		if m.phase == handed && m.item != nil {
 			c.r.Remove(m.item)
@@ -570,10 +566,6 @@ func (c *Conversation) handedAway(released bool) {
 	c.exitingProcess = true
 	c.endTurnState()
 	c.exitingProcess = false
-	if !released && ultracode.picked != nil {
-		// 没起成进程，用户选的还没用上：留着，接管后起进程时下发
-		c.ultracode = ultracode
-	}
 	if released {
 		c.r.AddNoticeMsg(locales.M("noticeHandedToTerminal"), false)
 	}

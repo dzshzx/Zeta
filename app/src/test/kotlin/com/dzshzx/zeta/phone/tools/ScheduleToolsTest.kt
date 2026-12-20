@@ -202,7 +202,7 @@ class ScheduleToolsTest {
         )
         assertEquals(custom, update(custom, """{"id":"t1","cwd":null}"""))
         assertEquals(
-            "permission_mode 只能是 default、acceptEdits、plan、auto、dontAsk、bypassPermissions",
+            "permission_mode 只能是 default、acceptEdits、plan、auto",
             runCatching { update(daily, """{"id":"t1","permission_mode":"yolo"}""") }
                 .exceptionOrNull()
                 ?.message,
@@ -275,40 +275,43 @@ class ScheduleToolsTest {
             "permission_mode 只能是 default、acceptEdits、plan、auto" in text(badAgyCreate),
         )
 
-        val badClaudeCreate =
+        val badCodexCreate =
             ScheduleTools.call(
-                CallContext(app, "r-1", harness = Harnesses.CLAUDE),
+                CallContext(app, "r-1", harness = Harnesses.CODEX),
                 "create_scheduled_task",
                 args(
                     """{"name":"坏任务","prompt":"看看","repeat":"daily","time":"09:00","allow_all":true}""",
                 ),
             )
-        assertTrue(failed(badClaudeCreate))
+        assertTrue(failed(badCodexCreate))
 
-        val claudeBypass =
-            daily.copy(harness = Harnesses.CLAUDE, permissionMode = "bypassPermissions")
-        val switched = update(claudeBypass, """{"id":"t1","harness":"agy"}""")
+        val codexDanger =
+            daily.copy(
+                harness = Harnesses.CODEX,
+                permissionMode = "approval_policy=never,sandbox_mode=danger-full-access",
+            )
+        val switched = update(codexDanger, """{"id":"t1","harness":"agy"}""")
         assertEquals(Harnesses.AGY, switched.harness)
         assertEquals("auto", switched.permissionMode)
         assertTrue(switched.allowAll)
 
         val planned =
-            update(claudeBypass, """{"id":"t1","harness":"agy","permission_mode":"plan"}""")
+            update(codexDanger, """{"id":"t1","harness":"agy","permission_mode":"plan"}""")
         assertEquals("plan", planned.permissionMode)
         assertFalse(planned.allowAll)
 
         val migrated =
             update(
-                claudeBypass,
+                codexDanger,
                 """{"id":"t1","harness":"agy","permission_mode":"auto","allow_all":true}""",
             )
         assertEquals(Harnesses.AGY, migrated.harness)
         assertEquals("auto", migrated.permissionMode)
         assertTrue(migrated.allowAll)
 
-        val backToClaude = update(migrated, """{"id":"t1","harness":"claude"}""")
-        assertEquals(Harnesses.CLAUDE, backToClaude.harness)
-        assertFalse(backToClaude.allowAll)
+        val backToCodex = update(migrated, """{"id":"t1","harness":"codex"}""")
+        assertEquals(Harnesses.CODEX, backToCodex.harness)
+        assertFalse(backToCodex.allowAll)
     }
 
     @Test

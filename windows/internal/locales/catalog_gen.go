@@ -875,36 +875,36 @@ func (msgs Messages) UpdateInstallerFailed(error string) string {
 	return Catalog.Format(msgs.locale, "updateInstallerFailed", map[string]any{"error": error})
 }
 
-// ClaudecfgOK says "知道了"
+// HarnesscfgOK says "知道了"
 // in the language the app shows.
 //
-// 设备页、Claude Code 配置各页弹出提示框的确认按钮。
-func ClaudecfgOK() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgOK() })
+// 设备页、编程助手 配置各页弹出提示框的确认按钮。
+func HarnesscfgOK() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgOK() })
 }
 
-// ClaudecfgOK says "知道了"
+// HarnesscfgOK says "知道了"
 // in the language of msgs.
 //
-// 设备页、Claude Code 配置各页弹出提示框的确认按钮。
-func (msgs Messages) ClaudecfgOK() string {
-	return Catalog.Format(msgs.locale, "claudecfgOK", nil)
+// 设备页、编程助手 配置各页弹出提示框的确认按钮。
+func (msgs Messages) HarnesscfgOK() string {
+	return Catalog.Format(msgs.locale, "harnesscfgOK", nil)
 }
 
-// ClaudecfgOpenEntry says "打开{name}"
+// HarnesscfgOpenEntry says "打开{name}"
 // in the language the app shows.
 //
 // 点了进下一页的一行的读屏名字。
-func ClaudecfgOpenEntry(name string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgOpenEntry(name) })
+func HarnesscfgOpenEntry(name string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgOpenEntry(name) })
 }
 
-// ClaudecfgOpenEntry says "打开{name}"
+// HarnesscfgOpenEntry says "打开{name}"
 // in the language of msgs.
 //
 // 点了进下一页的一行的读屏名字。
-func (msgs Messages) ClaudecfgOpenEntry(name string) string {
-	return Catalog.Format(msgs.locale, "claudecfgOpenEntry", map[string]any{"name": name})
+func (msgs Messages) HarnesscfgOpenEntry(name string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgOpenEntry", map[string]any{"name": name})
 }
 
 // CommonLoading says "正在读取…"
@@ -941,68 +941,68 @@ func (msgs Messages) CommonConnecting() string {
 	return Catalog.Format(msgs.locale, "commonConnecting", nil)
 }
 
-// ClaudecfgEditItem says "编辑：{name}"
+// HarnesscfgEditItem says "编辑：{name}"
 // in the language the app shows.
 //
 // 一行右边编辑按钮的读屏名字。
-func ClaudecfgEditItem(name string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgEditItem(name) })
+func HarnesscfgEditItem(name string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgEditItem(name) })
 }
 
-// ClaudecfgEditItem says "编辑：{name}"
+// HarnesscfgEditItem says "编辑：{name}"
 // in the language of msgs.
 //
 // 一行右边编辑按钮的读屏名字。
-func (msgs Messages) ClaudecfgEditItem(name string) string {
-	return Catalog.Format(msgs.locale, "claudecfgEditItem", map[string]any{"name": name})
+func (msgs Messages) HarnesscfgEditItem(name string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgEditItem", map[string]any{"name": name})
 }
 
-// ClaudecfgDeleteItem says "删除：{name}"
+// HarnesscfgDeleteItem says "删除：{name}"
 // in the language the app shows.
 //
 // 一行右边删除按钮的读屏名字。
-func ClaudecfgDeleteItem(name string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgDeleteItem(name) })
+func HarnesscfgDeleteItem(name string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgDeleteItem(name) })
 }
 
-// ClaudecfgDeleteItem says "删除：{name}"
+// HarnesscfgDeleteItem says "删除：{name}"
 // in the language of msgs.
 //
 // 一行右边删除按钮的读屏名字。
-func (msgs Messages) ClaudecfgDeleteItem(name string) string {
-	return Catalog.Format(msgs.locale, "claudecfgDeleteItem", map[string]any{"name": name})
+func (msgs Messages) HarnesscfgDeleteItem(name string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgDeleteItem", map[string]any{"name": name})
 }
 
-// ClaudecfgUpdateItem says "更新：{name}"
+// HarnesscfgUpdateItem says "更新：{name}"
 // in the language the app shows.
 //
 // 一行右边更新按钮的读屏名字与悬停提示。
-func ClaudecfgUpdateItem(name string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgUpdateItem(name) })
+func HarnesscfgUpdateItem(name string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgUpdateItem(name) })
 }
 
-// ClaudecfgUpdateItem says "更新：{name}"
+// HarnesscfgUpdateItem says "更新：{name}"
 // in the language of msgs.
 //
 // 一行右边更新按钮的读屏名字与悬停提示。
-func (msgs Messages) ClaudecfgUpdateItem(name string) string {
-	return Catalog.Format(msgs.locale, "claudecfgUpdateItem", map[string]any{"name": name})
+func (msgs Messages) HarnesscfgUpdateItem(name string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgUpdateItem", map[string]any{"name": name})
 }
 
-// ClaudecfgDeleteFailed says "删除失败"
+// HarnesscfgDeleteFailed says "删除失败"
 // in the language the app shows.
 //
 // 删除没成功时弹出提示的标题。
-func ClaudecfgDeleteFailed() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgDeleteFailed() })
+func HarnesscfgDeleteFailed() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgDeleteFailed() })
 }
 
-// ClaudecfgDeleteFailed says "删除失败"
+// HarnesscfgDeleteFailed says "删除失败"
 // in the language of msgs.
 //
 // 删除没成功时弹出提示的标题。
-func (msgs Messages) ClaudecfgDeleteFailed() string {
-	return Catalog.Format(msgs.locale, "claudecfgDeleteFailed", nil)
+func (msgs Messages) HarnesscfgDeleteFailed() string {
+	return Catalog.Format(msgs.locale, "harnesscfgDeleteFailed", nil)
 }
 
 // CommonSave says "保存"
@@ -1021,58 +1021,58 @@ func (msgs Messages) CommonSave() string {
 	return Catalog.Format(msgs.locale, "commonSave", nil)
 }
 
-// ClaudecfgSaving says "保存中"
+// HarnesscfgSaving says "保存中"
 // in the language the app shows.
 //
 // 编辑页保存按钮在保存时的字样。
-func ClaudecfgSaving() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgSaving() })
+func HarnesscfgSaving() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgSaving() })
 }
 
-// ClaudecfgSaving says "保存中"
+// HarnesscfgSaving says "保存中"
 // in the language of msgs.
 //
 // 编辑页保存按钮在保存时的字样。
-func (msgs Messages) ClaudecfgSaving() string {
-	return Catalog.Format(msgs.locale, "claudecfgSaving", nil)
+func (msgs Messages) HarnesscfgSaving() string {
+	return Catalog.Format(msgs.locale, "harnesscfgSaving", nil)
 }
 
-// ClaudecfgDiscard says "放弃"
+// HarnesscfgDiscard says "放弃"
 // in the language the app shows.
 //
 // 放弃未保存的更改的按钮。
-func ClaudecfgDiscard() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgDiscard() })
+func HarnesscfgDiscard() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgDiscard() })
 }
 
-// ClaudecfgDiscard says "放弃"
+// HarnesscfgDiscard says "放弃"
 // in the language of msgs.
 //
 // 放弃未保存的更改的按钮。
-func (msgs Messages) ClaudecfgDiscard() string {
-	return Catalog.Format(msgs.locale, "claudecfgDiscard", nil)
+func (msgs Messages) HarnesscfgDiscard() string {
+	return Catalog.Format(msgs.locale, "harnesscfgDiscard", nil)
 }
 
-// ClaudecfgDiscardTitle says "放弃未保存的更改？"
+// HarnesscfgDiscardTitle says "放弃未保存的更改？"
 // in the language the app shows.
 //
 // 有改动时离开编辑页的确认框标题。
-func ClaudecfgDiscardTitle() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgDiscardTitle() })
+func HarnesscfgDiscardTitle() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgDiscardTitle() })
 }
 
-// ClaudecfgDiscardTitle says "放弃未保存的更改？"
+// HarnesscfgDiscardTitle says "放弃未保存的更改？"
 // in the language of msgs.
 //
 // 有改动时离开编辑页的确认框标题。
-func (msgs Messages) ClaudecfgDiscardTitle() string {
-	return Catalog.Format(msgs.locale, "claudecfgDiscardTitle", nil)
+func (msgs Messages) HarnesscfgDiscardTitle() string {
+	return Catalog.Format(msgs.locale, "harnesscfgDiscardTitle", nil)
 }
 
 // CommonNew says "新建"
 // in the language the app shows.
 //
-// 新建一条的按钮（常用指令、Claude Code 配置各页）。
+// 新建一条的按钮（常用指令、编程助手 配置各页）。
 func CommonNew() string {
 	return i18n.Say(func(l string) string { return In(l).CommonNew() })
 }
@@ -1080,25 +1080,25 @@ func CommonNew() string {
 // CommonNew says "新建"
 // in the language of msgs.
 //
-// 新建一条的按钮（常用指令、Claude Code 配置各页）。
+// 新建一条的按钮（常用指令、编程助手 配置各页）。
 func (msgs Messages) CommonNew() string {
 	return Catalog.Format(msgs.locale, "commonNew", nil)
 }
 
-// ClaudecfgChangeFailed says "修改失败"
+// HarnesscfgChangeFailed says "修改失败"
 // in the language the app shows.
 //
 // 改设置没成功时弹出提示的标题。
-func ClaudecfgChangeFailed() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgChangeFailed() })
+func HarnesscfgChangeFailed() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgChangeFailed() })
 }
 
-// ClaudecfgChangeFailed says "修改失败"
+// HarnesscfgChangeFailed says "修改失败"
 // in the language of msgs.
 //
 // 改设置没成功时弹出提示的标题。
-func (msgs Messages) ClaudecfgChangeFailed() string {
-	return Catalog.Format(msgs.locale, "claudecfgChangeFailed", nil)
+func (msgs Messages) HarnesscfgChangeFailed() string {
+	return Catalog.Format(msgs.locale, "harnesscfgChangeFailed", nil)
 }
 
 // CommonSaveFailed says "保存失败"
@@ -1117,2032 +1117,1658 @@ func (msgs Messages) CommonSaveFailed() string {
 	return Catalog.Format(msgs.locale, "commonSaveFailed", nil)
 }
 
-// ClaudecfgLoadFailed says "读取失败：{error}"
+// HarnesscfgLoadFailed says "读取失败：{error}"
 // in the language the app shows.
 //
 // 新对话默认、工具权限说明里读取失败的原因。
-func ClaudecfgLoadFailed(error string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgLoadFailed(error) })
+func HarnesscfgLoadFailed(error string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgLoadFailed(error) })
 }
 
-// ClaudecfgLoadFailed says "读取失败：{error}"
+// HarnesscfgLoadFailed says "读取失败：{error}"
 // in the language of msgs.
 //
 // 新对话默认、工具权限说明里读取失败的原因。
-func (msgs Messages) ClaudecfgLoadFailed(error string) string {
-	return Catalog.Format(msgs.locale, "claudecfgLoadFailed", map[string]any{"error": error})
+func (msgs Messages) HarnesscfgLoadFailed(error string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgLoadFailed", map[string]any{"error": error})
 }
 
-// ClaudecfgReadFailed says "读取失败"
+// HarnesscfgReadFailed says "读取失败"
 // in the language the app shows.
 //
 // 打开记忆文件读取失败时弹出提示的标题。
-func ClaudecfgReadFailed() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgReadFailed() })
+func HarnesscfgReadFailed() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgReadFailed() })
 }
 
-// ClaudecfgReadFailed says "读取失败"
+// HarnesscfgReadFailed says "读取失败"
 // in the language of msgs.
 //
 // 打开记忆文件读取失败时弹出提示的标题。
-func (msgs Messages) ClaudecfgReadFailed() string {
-	return Catalog.Format(msgs.locale, "claudecfgReadFailed", nil)
+func (msgs Messages) HarnesscfgReadFailed() string {
+	return Catalog.Format(msgs.locale, "harnesscfgReadFailed", nil)
 }
 
-// ClaudecfgSaveError says "保存失败"
+// HarnesscfgSaveError says "保存失败"
 // in the language the app shows.
 //
 // 记忆文件保存失败时弹出提示的标题。
-func ClaudecfgSaveError() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgSaveError() })
+func HarnesscfgSaveError() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgSaveError() })
 }
 
-// ClaudecfgSaveError says "保存失败"
+// HarnesscfgSaveError says "保存失败"
 // in the language of msgs.
 //
 // 记忆文件保存失败时弹出提示的标题。
-func (msgs Messages) ClaudecfgSaveError() string {
-	return Catalog.Format(msgs.locale, "claudecfgSaveError", nil)
+func (msgs Messages) HarnesscfgSaveError() string {
+	return Catalog.Format(msgs.locale, "harnesscfgSaveError", nil)
 }
 
-// ClaudecfgListSeparator says "、"
+// HarnesscfgListSeparator says "、"
 // in the language the app shows.
 //
 // 列出几个名字时的分隔（键名、规则、附件名、文件名等）。
-func ClaudecfgListSeparator() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgListSeparator() })
+func HarnesscfgListSeparator() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgListSeparator() })
 }
 
-// ClaudecfgListSeparator says "、"
+// HarnesscfgListSeparator says "、"
 // in the language of msgs.
 //
 // 列出几个名字时的分隔（键名、规则、附件名、文件名等）。
-func (msgs Messages) ClaudecfgListSeparator() string {
-	return Catalog.Format(msgs.locale, "claudecfgListSeparator", nil)
+func (msgs Messages) HarnesscfgListSeparator() string {
+	return Catalog.Format(msgs.locale, "harnesscfgListSeparator", nil)
 }
 
-// ClaudecfgCommaSeparator says "，"
-// in the language the app shows.
-//
-// 几个模型的思考强度连成一句时的分隔。
-func ClaudecfgCommaSeparator() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgCommaSeparator() })
-}
-
-// ClaudecfgCommaSeparator says "，"
-// in the language of msgs.
-//
-// 几个模型的思考强度连成一句时的分隔。
-func (msgs Messages) ClaudecfgCommaSeparator() string {
-	return Catalog.Format(msgs.locale, "claudecfgCommaSeparator", nil)
-}
-
-// ClaudecfgConfirmQuestion says "{action}？"
+// HarnesscfgConfirmQuestion says "{action}？"
 // in the language the app shows.
 //
 // 确认框标题：把按钮上的操作写成问句。
-func ClaudecfgConfirmQuestion(action string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgConfirmQuestion(action) })
+func HarnesscfgConfirmQuestion(action string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgConfirmQuestion(action) })
 }
 
-// ClaudecfgConfirmQuestion says "{action}？"
+// HarnesscfgConfirmQuestion says "{action}？"
 // in the language of msgs.
 //
 // 确认框标题：把按钮上的操作写成问句。
-func (msgs Messages) ClaudecfgConfirmQuestion(action string) string {
-	return Catalog.Format(msgs.locale, "claudecfgConfirmQuestion", map[string]any{"action": action})
+func (msgs Messages) HarnesscfgConfirmQuestion(action string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgConfirmQuestion", map[string]any{"action": action})
 }
 
-// ClaudecfgManagedOnSite says "由 {site} 管理，此处仅可查看。"
-// in the language the app shows.
-//
-// 账号同步的 Skills、账号的连接器一组下面的说明；site
-// 是账号的网站（工具描述的
-// names.site），没有时不显示这句。
-func ClaudecfgManagedOnSite(site string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgManagedOnSite(site) })
-}
-
-// ClaudecfgManagedOnSite says "由 {site} 管理，此处仅可查看。"
-// in the language of msgs.
-//
-// 账号同步的 Skills、账号的连接器一组下面的说明；site
-// 是账号的网站（工具描述的
-// names.site），没有时不显示这句。
-func (msgs Messages) ClaudecfgManagedOnSite(site string) string {
-	return Catalog.Format(msgs.locale, "claudecfgManagedOnSite", map[string]any{"site": site})
-}
-
-// ClaudecfgNotConfigured says "未配置"
+// HarnesscfgNotConfigured says "未配置"
 // in the language the app shows.
 //
 // MCP 服务器的状态或身份认证：没配。
-func ClaudecfgNotConfigured() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgNotConfigured() })
+func HarnesscfgNotConfigured() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgNotConfigured() })
 }
 
-// ClaudecfgNotConfigured says "未配置"
+// HarnesscfgNotConfigured says "未配置"
 // in the language of msgs.
 //
 // MCP 服务器的状态或身份认证：没配。
-func (msgs Messages) ClaudecfgNotConfigured() string {
-	return Catalog.Format(msgs.locale, "claudecfgNotConfigured", nil)
+func (msgs Messages) HarnesscfgNotConfigured() string {
+	return Catalog.Format(msgs.locale, "harnesscfgNotConfigured", nil)
 }
 
-// ClaudecfgZipDialogTitle says "选择 Skill 包"
+// HarnesscfgZipDialogTitle says "选择 Skill 包"
 // in the language the app shows.
 //
 // 导入 Skill 时系统文件对话框的标题。
-func ClaudecfgZipDialogTitle() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgZipDialogTitle() })
+func HarnesscfgZipDialogTitle() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgZipDialogTitle() })
 }
 
-// ClaudecfgZipDialogTitle says "选择 Skill 包"
+// HarnesscfgZipDialogTitle says "选择 Skill 包"
 // in the language of msgs.
 //
 // 导入 Skill 时系统文件对话框的标题。
-func (msgs Messages) ClaudecfgZipDialogTitle() string {
-	return Catalog.Format(msgs.locale, "claudecfgZipDialogTitle", nil)
+func (msgs Messages) HarnesscfgZipDialogTitle() string {
+	return Catalog.Format(msgs.locale, "harnesscfgZipDialogTitle", nil)
 }
 
-// ClaudecfgZipUnreadable says "无法读取该文件"
+// HarnesscfgZipUnreadable says "无法读取该文件"
 // in the language the app shows.
 //
 // 导入 Skill 时选的文件读不了。
-func ClaudecfgZipUnreadable() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgZipUnreadable() })
+func HarnesscfgZipUnreadable() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgZipUnreadable() })
 }
 
-// ClaudecfgZipUnreadable says "无法读取该文件"
+// HarnesscfgZipUnreadable says "无法读取该文件"
 // in the language of msgs.
 //
 // 导入 Skill 时选的文件读不了。
-func (msgs Messages) ClaudecfgZipUnreadable() string {
-	return Catalog.Format(msgs.locale, "claudecfgZipUnreadable", nil)
+func (msgs Messages) HarnesscfgZipUnreadable() string {
+	return Catalog.Format(msgs.locale, "harnesscfgZipUnreadable", nil)
 }
 
-// ClaudecfgZipTooLarge says "文件超过 45 MB，可能不是有效的 Skill 包"
+// HarnesscfgZipTooLarge says "文件超过 45 MB，可能不是有效的 Skill 包"
 // in the language the app shows.
 //
 // 导入 Skill 时选的文件太大。
-func ClaudecfgZipTooLarge() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgZipTooLarge() })
+func HarnesscfgZipTooLarge() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgZipTooLarge() })
 }
 
-// ClaudecfgZipTooLarge says "文件超过 45 MB，可能不是有效的 Skill 包"
+// HarnesscfgZipTooLarge says "文件超过 45 MB，可能不是有效的 Skill 包"
 // in the language of msgs.
 //
 // 导入 Skill 时选的文件太大。
-func (msgs Messages) ClaudecfgZipTooLarge() string {
-	return Catalog.Format(msgs.locale, "claudecfgZipTooLarge", nil)
+func (msgs Messages) HarnesscfgZipTooLarge() string {
+	return Catalog.Format(msgs.locale, "harnesscfgZipTooLarge", nil)
 }
 
-// ClaudecfgBehaviorAllow says "允许"
+// HarnesscfgBehaviorAllow says "允许"
 // in the language the app shows.
 //
 // 工具权限的一张表，也是下拉里的选项。
-func ClaudecfgBehaviorAllow() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgBehaviorAllow() })
+func HarnesscfgBehaviorAllow() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgBehaviorAllow() })
 }
 
-// ClaudecfgBehaviorAllow says "允许"
+// HarnesscfgBehaviorAllow says "允许"
 // in the language of msgs.
 //
 // 工具权限的一张表，也是下拉里的选项。
-func (msgs Messages) ClaudecfgBehaviorAllow() string {
-	return Catalog.Format(msgs.locale, "claudecfgBehaviorAllow", nil)
+func (msgs Messages) HarnesscfgBehaviorAllow() string {
+	return Catalog.Format(msgs.locale, "harnesscfgBehaviorAllow", nil)
 }
 
-// ClaudecfgBehaviorAsk says "询问"
+// HarnesscfgBehaviorAsk says "询问"
 // in the language the app shows.
 //
 // 工具权限的一张表，也是下拉里的选项。
-func ClaudecfgBehaviorAsk() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgBehaviorAsk() })
+func HarnesscfgBehaviorAsk() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgBehaviorAsk() })
 }
 
-// ClaudecfgBehaviorAsk says "询问"
+// HarnesscfgBehaviorAsk says "询问"
 // in the language of msgs.
 //
 // 工具权限的一张表，也是下拉里的选项。
-func (msgs Messages) ClaudecfgBehaviorAsk() string {
-	return Catalog.Format(msgs.locale, "claudecfgBehaviorAsk", nil)
+func (msgs Messages) HarnesscfgBehaviorAsk() string {
+	return Catalog.Format(msgs.locale, "harnesscfgBehaviorAsk", nil)
 }
 
-// ClaudecfgBehaviorDeny says "拒绝"
+// HarnesscfgBehaviorDeny says "拒绝"
 // in the language the app shows.
 //
 // 工具权限的一张表，也是下拉里的选项。
-func ClaudecfgBehaviorDeny() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgBehaviorDeny() })
+func HarnesscfgBehaviorDeny() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgBehaviorDeny() })
 }
 
-// ClaudecfgBehaviorDeny says "拒绝"
+// HarnesscfgBehaviorDeny says "拒绝"
 // in the language of msgs.
 //
 // 工具权限的一张表，也是下拉里的选项。
-func (msgs Messages) ClaudecfgBehaviorDeny() string {
-	return Catalog.Format(msgs.locale, "claudecfgBehaviorDeny", nil)
+func (msgs Messages) HarnesscfgBehaviorDeny() string {
+	return Catalog.Format(msgs.locale, "harnesscfgBehaviorDeny", nil)
 }
 
-// ClaudecfgBehaviorNone says "未设置"
+// HarnesscfgBehaviorNone says "未设置"
 // in the language the app shows.
 //
 // 工具权限下拉里的选项：不在任何一张表里。
-func ClaudecfgBehaviorNone() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgBehaviorNone() })
+func HarnesscfgBehaviorNone() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgBehaviorNone() })
 }
 
-// ClaudecfgBehaviorNone says "未设置"
+// HarnesscfgBehaviorNone says "未设置"
 // in the language of msgs.
 //
 // 工具权限下拉里的选项：不在任何一张表里。
-func (msgs Messages) ClaudecfgBehaviorNone() string {
-	return Catalog.Format(msgs.locale, "claudecfgBehaviorNone", nil)
+func (msgs Messages) HarnesscfgBehaviorNone() string {
+	return Catalog.Format(msgs.locale, "harnesscfgBehaviorNone", nil)
 }
 
-// ClaudecfgIdleNever says "不自动结束"
+// HarnesscfgIdleNever says "不自动结束"
 // in the language the app shows.
 //
 // 闲置超时的一档：对话进程闲着也不结束。
-func ClaudecfgIdleNever() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgIdleNever() })
+func HarnesscfgIdleNever() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgIdleNever() })
 }
 
-// ClaudecfgIdleNever says "不自动结束"
+// HarnesscfgIdleNever says "不自动结束"
 // in the language of msgs.
 //
 // 闲置超时的一档：对话进程闲着也不结束。
-func (msgs Messages) ClaudecfgIdleNever() string {
-	return Catalog.Format(msgs.locale, "claudecfgIdleNever", nil)
+func (msgs Messages) HarnesscfgIdleNever() string {
+	return Catalog.Format(msgs.locale, "harnesscfgIdleNever", nil)
 }
 
-// ClaudecfgIdleDays says "{count, plural, other {# 天}}"
+// HarnesscfgIdleDays says "{count, plural, other {# 天}}"
 // in the language the app shows.
 //
 // 闲置超时的一档。
-func ClaudecfgIdleDays(count int) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgIdleDays(count) })
+func HarnesscfgIdleDays(count int) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgIdleDays(count) })
 }
 
-// ClaudecfgIdleDays says "{count, plural, other {# 天}}"
+// HarnesscfgIdleDays says "{count, plural, other {# 天}}"
 // in the language of msgs.
 //
 // 闲置超时的一档。
-func (msgs Messages) ClaudecfgIdleDays(count int) string {
-	return Catalog.Format(msgs.locale, "claudecfgIdleDays", map[string]any{"count": count})
+func (msgs Messages) HarnesscfgIdleDays(count int) string {
+	return Catalog.Format(msgs.locale, "harnesscfgIdleDays", map[string]any{"count": count})
 }
 
-// ClaudecfgIdleHours says "{count, plural, other {# 小时}}"
+// HarnesscfgIdleHours says "{count, plural, other {# 小时}}"
 // in the language the app shows.
 //
 // 闲置超时的一档。
-func ClaudecfgIdleHours(count int) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgIdleHours(count) })
+func HarnesscfgIdleHours(count int) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgIdleHours(count) })
 }
 
-// ClaudecfgIdleHours says "{count, plural, other {# 小时}}"
+// HarnesscfgIdleHours says "{count, plural, other {# 小时}}"
 // in the language of msgs.
 //
 // 闲置超时的一档。
-func (msgs Messages) ClaudecfgIdleHours(count int) string {
-	return Catalog.Format(msgs.locale, "claudecfgIdleHours", map[string]any{"count": count})
+func (msgs Messages) HarnesscfgIdleHours(count int) string {
+	return Catalog.Format(msgs.locale, "harnesscfgIdleHours", map[string]any{"count": count})
 }
 
-// ClaudecfgIdleMinutes says "{count, plural, other {# 分钟}}"
+// HarnesscfgIdleMinutes says "{count, plural, other {# 分钟}}"
 // in the language the app shows.
 //
 // 闲置超时的一档。
-func ClaudecfgIdleMinutes(count int) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgIdleMinutes(count) })
+func HarnesscfgIdleMinutes(count int) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgIdleMinutes(count) })
 }
 
-// ClaudecfgIdleMinutes says "{count, plural, other {# 分钟}}"
+// HarnesscfgIdleMinutes says "{count, plural, other {# 分钟}}"
 // in the language of msgs.
 //
 // 闲置超时的一档。
-func (msgs Messages) ClaudecfgIdleMinutes(count int) string {
-	return Catalog.Format(msgs.locale, "claudecfgIdleMinutes", map[string]any{"count": count})
+func (msgs Messages) HarnesscfgIdleMinutes(count int) string {
+	return Catalog.Format(msgs.locale, "harnesscfgIdleMinutes", map[string]any{"count": count})
 }
 
-// ClaudecfgConfigTitle says "{name} 配置"
+// HarnesscfgConfigTitle says "{name} 配置"
 // in the language the app shows.
 //
 // 设备页配置入口一组的标题；name 是工具名。
-func ClaudecfgConfigTitle(name string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgConfigTitle(name) })
+func HarnesscfgConfigTitle(name string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgConfigTitle(name) })
 }
 
-// ClaudecfgConfigTitle says "{name} 配置"
+// HarnesscfgConfigTitle says "{name} 配置"
 // in the language of msgs.
 //
 // 设备页配置入口一组的标题；name 是工具名。
-func (msgs Messages) ClaudecfgConfigTitle(name string) string {
-	return Catalog.Format(msgs.locale, "claudecfgConfigTitle", map[string]any{"name": name})
+func (msgs Messages) HarnesscfgConfigTitle(name string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgConfigTitle", map[string]any{"name": name})
 }
 
-// ClaudecfgConfigFooter says "此处修改的是该设备上 {name} 自身的配置（{dir}），终端中的 {command} 也会同步生效。"
+// HarnesscfgConfigFooter says "此处修改的是该设备上 {name} 自身的配置（{dir}），终端中的 {command} 也会同步生效。"
 // in the language the app shows.
 //
 // 设备页配置入口一组的说明；name 是工具名，dir
 // 是配置目录（工具描述的 files.config_dir），command
 // 是终端里的命令。
-func ClaudecfgConfigFooter(name string, dir string, command string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgConfigFooter(name, dir, command) })
+func HarnesscfgConfigFooter(name string, dir string, command string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgConfigFooter(name, dir, command) })
 }
 
-// ClaudecfgConfigFooter says "此处修改的是该设备上 {name} 自身的配置（{dir}），终端中的 {command} 也会同步生效。"
+// HarnesscfgConfigFooter says "此处修改的是该设备上 {name} 自身的配置（{dir}），终端中的 {command} 也会同步生效。"
 // in the language of msgs.
 //
 // 设备页配置入口一组的说明；name 是工具名，dir
 // 是配置目录（工具描述的 files.config_dir），command
 // 是终端里的命令。
-func (msgs Messages) ClaudecfgConfigFooter(name string, dir string, command string) string {
-	return Catalog.Format(msgs.locale, "claudecfgConfigFooter", map[string]any{"name": name, "dir": dir, "command": command})
+func (msgs Messages) HarnesscfgConfigFooter(name string, dir string, command string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgConfigFooter", map[string]any{"name": name, "dir": dir, "command": command})
 }
 
-// ClaudecfgMemory says "记忆"
+// HarnesscfgMcpServers says "MCP 服务器"
 // in the language the app shows.
 //
-// Claude Code 配置的一项，也是那一页的标题。
-func ClaudecfgMemory() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMemory() })
-}
-
-// ClaudecfgMemory says "记忆"
-// in the language of msgs.
-//
-// Claude Code 配置的一项，也是那一页的标题。
-func (msgs Messages) ClaudecfgMemory() string {
-	return Catalog.Format(msgs.locale, "claudecfgMemory", nil)
-}
-
-// ClaudecfgMcpServers says "MCP 服务器"
-// in the language the app shows.
-//
-// Claude Code
+// 编程助手
 // 配置的一项，也是那一页的标题；工具权限页里的一组标题。
-func ClaudecfgMcpServers() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpServers() })
+func HarnesscfgMcpServers() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpServers() })
 }
 
-// ClaudecfgMcpServers says "MCP 服务器"
+// HarnesscfgMcpServers says "MCP 服务器"
 // in the language of msgs.
 //
-// Claude Code
+// 编程助手
 // 配置的一项，也是那一页的标题；工具权限页里的一组标题。
-func (msgs Messages) ClaudecfgMcpServers() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpServers", nil)
+func (msgs Messages) HarnesscfgMcpServers() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpServers", nil)
 }
 
-// ClaudecfgSubagents says "子代理"
+// HarnesscfgSubagents says "子代理"
 // in the language the app shows.
 //
-// Claude Code 配置的一项，也是那一页的标题。
-func ClaudecfgSubagents() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgSubagents() })
+// 编程助手 配置的一项，也是那一页的标题。
+func HarnesscfgSubagents() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgSubagents() })
 }
 
-// ClaudecfgSubagents says "子代理"
+// HarnesscfgSubagents says "子代理"
 // in the language of msgs.
 //
-// Claude Code 配置的一项，也是那一页的标题。
-func (msgs Messages) ClaudecfgSubagents() string {
-	return Catalog.Format(msgs.locale, "claudecfgSubagents", nil)
+// 编程助手 配置的一项，也是那一页的标题。
+func (msgs Messages) HarnesscfgSubagents() string {
+	return Catalog.Format(msgs.locale, "harnesscfgSubagents", nil)
 }
 
-// ClaudecfgPermissions says "工具权限"
+// HarnesscfgPermissions says "工具权限"
 // in the language the app shows.
 //
-// Claude Code 配置的一项，也是那一页的标题。
-func ClaudecfgPermissions() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermissions() })
+// 编程助手 配置的一项，也是那一页的标题。
+func HarnesscfgPermissions() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPermissions() })
 }
 
-// ClaudecfgPermissions says "工具权限"
+// HarnesscfgPermissions says "工具权限"
 // in the language of msgs.
 //
-// Claude Code 配置的一项，也是那一页的标题。
-func (msgs Messages) ClaudecfgPermissions() string {
-	return Catalog.Format(msgs.locale, "claudecfgPermissions", nil)
+// 编程助手 配置的一项，也是那一页的标题。
+func (msgs Messages) HarnesscfgPermissions() string {
+	return Catalog.Format(msgs.locale, "harnesscfgPermissions", nil)
 }
 
-// ClaudecfgDefaultsTitle says "新对话默认设置"
+// HarnesscfgDefaultsTitle says "新对话默认设置"
 // in the language the app shows.
 //
 // 设备页上一组的标题。
-func ClaudecfgDefaultsTitle() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgDefaultsTitle() })
+func HarnesscfgDefaultsTitle() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgDefaultsTitle() })
 }
 
-// ClaudecfgDefaultsTitle says "新对话默认设置"
+// HarnesscfgDefaultsTitle says "新对话默认设置"
 // in the language of msgs.
 //
 // 设备页上一组的标题。
-func (msgs Messages) ClaudecfgDefaultsTitle() string {
-	return Catalog.Format(msgs.locale, "claudecfgDefaultsTitle", nil)
+func (msgs Messages) HarnesscfgDefaultsTitle() string {
+	return Catalog.Format(msgs.locale, "harnesscfgDefaultsTitle", nil)
 }
 
-// ClaudecfgDefaultsFooter says "用于该设备上新建的 {name} …"
+// HarnesscfgDefaultsFooter says "用于该设备上新建的 {name} …"
 // in the language the app shows.
 //
 // 「新对话默认」的说明；name 是工具名，effort
-// 是思考强度怎么存的那句（claudecfgDefaultsEffort*，没有时为空），permissions
-// 是逐项权限那句（claudecfgDefaultsPermissions，没有时为空）。
-func ClaudecfgDefaultsFooter(name string, effort string, permissions string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgDefaultsFooter(name, effort, permissions) })
+// 是思考强度怎么存的那句（harnesscfgDefaultsEffort*，没有时为空），permissions
+// 是逐项权限那句（harnesscfgDefaultsPermissions，没有时为空）。
+func HarnesscfgDefaultsFooter(name string, effort string, permissions string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgDefaultsFooter(name, effort, permissions) })
 }
 
-// ClaudecfgDefaultsFooter says "用于该设备上新建的 {name} …"
+// HarnesscfgDefaultsFooter says "用于该设备上新建的 {name} …"
 // in the language of msgs.
 //
 // 「新对话默认」的说明；name 是工具名，effort
-// 是思考强度怎么存的那句（claudecfgDefaultsEffort*，没有时为空），permissions
-// 是逐项权限那句（claudecfgDefaultsPermissions，没有时为空）。
-func (msgs Messages) ClaudecfgDefaultsFooter(name string, effort string, permissions string) string {
-	return Catalog.Format(msgs.locale, "claudecfgDefaultsFooter", map[string]any{"name": name, "effort": effort, "permissions": permissions})
+// 是思考强度怎么存的那句（harnesscfgDefaultsEffort*，没有时为空），permissions
+// 是逐项权限那句（harnesscfgDefaultsPermissions，没有时为空）。
+func (msgs Messages) HarnesscfgDefaultsFooter(name string, effort string, permissions string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgDefaultsFooter", map[string]any{"name": name, "effort": effort, "permissions": permissions})
 }
 
-// ClaudecfgNotRead says "尚未读取到 {name} 的设置"
+// HarnesscfgNotRead says "尚未读取到 {name} 的设置"
 // in the language the app shows.
 //
 // 「新对话默认」还没读到时的一行；name 是工具名。
-func ClaudecfgNotRead(name string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgNotRead(name) })
+func HarnesscfgNotRead(name string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgNotRead(name) })
 }
 
-// ClaudecfgNotRead says "尚未读取到 {name} 的设置"
+// HarnesscfgNotRead says "尚未读取到 {name} 的设置"
 // in the language of msgs.
 //
 // 「新对话默认」还没读到时的一行；name 是工具名。
-func (msgs Messages) ClaudecfgNotRead(name string) string {
-	return Catalog.Format(msgs.locale, "claudecfgNotRead", map[string]any{"name": name})
+func (msgs Messages) HarnesscfgNotRead(name string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgNotRead", map[string]any{"name": name})
 }
 
-// ClaudecfgModelBuiltin says "{name} 内置默认"
+// HarnesscfgModelBuiltin says "{name} 内置默认"
 // in the language the app shows.
 //
 // 默认模型下拉里「不指定」那一项；name 是工具名。
-func ClaudecfgModelBuiltin(name string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgModelBuiltin(name) })
+func HarnesscfgModelBuiltin(name string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgModelBuiltin(name) })
 }
 
-// ClaudecfgModelBuiltin says "{name} 内置默认"
+// HarnesscfgModelBuiltin says "{name} 内置默认"
 // in the language of msgs.
 //
 // 默认模型下拉里「不指定」那一项；name 是工具名。
-func (msgs Messages) ClaudecfgModelBuiltin(name string) string {
-	return Catalog.Format(msgs.locale, "claudecfgModelBuiltin", map[string]any{"name": name})
+func (msgs Messages) HarnesscfgModelBuiltin(name string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgModelBuiltin", map[string]any{"name": name})
 }
 
-// ClaudecfgDefaultModel says "默认模型"
+// HarnesscfgDefaultModel says "默认模型"
 // in the language the app shows.
 //
 // 新对话默认的一行。
-func ClaudecfgDefaultModel() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgDefaultModel() })
+func HarnesscfgDefaultModel() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgDefaultModel() })
 }
 
-// ClaudecfgDefaultModel says "默认模型"
+// HarnesscfgDefaultModel says "默认模型"
 // in the language of msgs.
 //
 // 新对话默认的一行。
-func (msgs Messages) ClaudecfgDefaultModel() string {
-	return Catalog.Format(msgs.locale, "claudecfgDefaultModel", nil)
+func (msgs Messages) HarnesscfgDefaultModel() string {
+	return Catalog.Format(msgs.locale, "harnesscfgDefaultModel", nil)
 }
 
-// ClaudecfgDefaultEffort says "默认思考强度"
+// HarnesscfgDefaultEffort says "默认思考强度"
 // in the language the app shows.
 //
 // 新对话默认的一行，也是点进去那一页的标题。
-func ClaudecfgDefaultEffort() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgDefaultEffort() })
+func HarnesscfgDefaultEffort() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgDefaultEffort() })
 }
 
-// ClaudecfgDefaultEffort says "默认思考强度"
+// HarnesscfgDefaultEffort says "默认思考强度"
 // in the language of msgs.
 //
 // 新对话默认的一行，也是点进去那一页的标题。
-func (msgs Messages) ClaudecfgDefaultEffort() string {
-	return Catalog.Format(msgs.locale, "claudecfgDefaultEffort", nil)
+func (msgs Messages) HarnesscfgDefaultEffort() string {
+	return Catalog.Format(msgs.locale, "harnesscfgDefaultEffort", nil)
 }
 
-// ClaudecfgDefaultSpeed says "默认速度"
+// HarnesscfgDefaultSpeed says "默认速度"
 // in the language the app shows.
 //
 // Codex「新对话默认」的一行：标准、Fast、Ultrafast，写
 // config.toml 的 service_tier。
-func ClaudecfgDefaultSpeed() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgDefaultSpeed() })
+func HarnesscfgDefaultSpeed() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgDefaultSpeed() })
 }
 
-// ClaudecfgDefaultSpeed says "默认速度"
+// HarnesscfgDefaultSpeed says "默认速度"
 // in the language of msgs.
 //
 // Codex「新对话默认」的一行：标准、Fast、Ultrafast，写
 // config.toml 的 service_tier。
-func (msgs Messages) ClaudecfgDefaultSpeed() string {
-	return Catalog.Format(msgs.locale, "claudecfgDefaultSpeed", nil)
+func (msgs Messages) HarnesscfgDefaultSpeed() string {
+	return Catalog.Format(msgs.locale, "harnesscfgDefaultSpeed", nil)
 }
 
-// ClaudecfgDefaultMode says "默认权限模式"
+// HarnesscfgDefaultMode says "默认权限模式"
 // in the language the app shows.
 //
 // 新对话默认的一行。
-func ClaudecfgDefaultMode() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgDefaultMode() })
+func HarnesscfgDefaultMode() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgDefaultMode() })
 }
 
-// ClaudecfgDefaultMode says "默认权限模式"
+// HarnesscfgDefaultMode says "默认权限模式"
 // in the language of msgs.
 //
 // 新对话默认的一行。
-func (msgs Messages) ClaudecfgDefaultMode() string {
-	return Catalog.Format(msgs.locale, "claudecfgDefaultMode", nil)
+func (msgs Messages) HarnesscfgDefaultMode() string {
+	return Catalog.Format(msgs.locale, "harnesscfgDefaultMode", nil)
 }
 
-// ClaudecfgContextWindow says "上下文窗口"
+// HarnesscfgContextWindow says "上下文窗口"
 // in the language the app shows.
 //
 // 新对话默认的一行。
-func ClaudecfgContextWindow() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgContextWindow() })
+func HarnesscfgContextWindow() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgContextWindow() })
 }
 
-// ClaudecfgContextWindow says "上下文窗口"
+// HarnesscfgContextWindow says "上下文窗口"
 // in the language of msgs.
 //
 // 新对话默认的一行。
-func (msgs Messages) ClaudecfgContextWindow() string {
-	return Catalog.Format(msgs.locale, "claudecfgContextWindow", nil)
+func (msgs Messages) HarnesscfgContextWindow() string {
+	return Catalog.Format(msgs.locale, "harnesscfgContextWindow", nil)
 }
 
-// ClaudecfgContextWindowModel says "使用模型默认窗口"
+// HarnesscfgContextWindowModel says "使用模型默认窗口"
 // in the language the app shows.
 //
 // 上下文窗口下拉的第一项：按模型本身的窗口。
-func ClaudecfgContextWindowModel() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgContextWindowModel() })
+func HarnesscfgContextWindowModel() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgContextWindowModel() })
 }
 
-// ClaudecfgContextWindowModel says "使用模型默认窗口"
+// HarnesscfgContextWindowModel says "使用模型默认窗口"
 // in the language of msgs.
 //
 // 上下文窗口下拉的第一项：按模型本身的窗口。
-func (msgs Messages) ClaudecfgContextWindowModel() string {
-	return Catalog.Format(msgs.locale, "claudecfgContextWindowModel", nil)
+func (msgs Messages) HarnesscfgContextWindowModel() string {
+	return Catalog.Format(msgs.locale, "harnesscfgContextWindowModel", nil)
 }
 
-// ClaudecfgEffortUnset says "未设置，沿用 {name} 默认值"
-// in the language the app shows.
-//
-// 默认思考强度一行的说明：一档都没设；name
-// 是工具名。
-func ClaudecfgEffortUnset(name string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgEffortUnset(name) })
-}
-
-// ClaudecfgEffortUnset says "未设置，沿用 {name} 默认值"
-// in the language of msgs.
-//
-// 默认思考强度一行的说明：一档都没设；name
-// 是工具名。
-func (msgs Messages) ClaudecfgEffortUnset(name string) string {
-	return Catalog.Format(msgs.locale, "claudecfgEffortUnset", map[string]any{"name": name})
-}
-
-// ClaudecfgEffortOtherModels says "其他模型"
-// in the language the app shows.
-//
-// 默认思考强度页的最后一行：没单独设的模型共用的那一档。
-func ClaudecfgEffortOtherModels() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgEffortOtherModels() })
-}
-
-// ClaudecfgEffortOtherModels says "其他模型"
-// in the language of msgs.
-//
-// 默认思考强度页的最后一行：没单独设的模型共用的那一档。
-func (msgs Messages) ClaudecfgEffortOtherModels() string {
-	return Catalog.Format(msgs.locale, "claudecfgEffortOtherModels", nil)
-}
-
-// ClaudecfgEffortModelLevel says "{model} {level}"
-// in the language the app shows.
-//
-// 默认思考强度一行的说明里的一项：模型和它的那一档。
-func ClaudecfgEffortModelLevel(model string, level string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgEffortModelLevel(model, level) })
-}
-
-// ClaudecfgEffortModelLevel says "{model} {level}"
-// in the language of msgs.
-//
-// 默认思考强度一行的说明里的一项：模型和它的那一档。
-func (msgs Messages) ClaudecfgEffortModelLevel(model string, level string) string {
-	return Catalog.Format(msgs.locale, "claudecfgEffortModelLevel", map[string]any{"model": model, "level": level})
-}
-
-// ClaudecfgEffortFooter says "该设备上的新对话会按所用模型读取此处设置；未单独设置的模型沿用「其他模型」一档。"
-// in the language the app shows.
-//
-// 默认思考强度页的说明（工具没有对应终端命令时）。
-func ClaudecfgEffortFooter() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgEffortFooter() })
-}
-
-// ClaudecfgEffortFooter says "该设备上的新对话会按所用模型读取此处设置；未单独设置的模型沿用「其他模型」一档。"
-// in the language of msgs.
-//
-// 默认思考强度页的说明（工具没有对应终端命令时）。
-func (msgs Messages) ClaudecfgEffortFooter() string {
-	return Catalog.Format(msgs.locale, "claudecfgEffortFooter", nil)
-}
-
-// ClaudecfgEffortFooterWithCommand says "该设备上的新对话会按所用模型读取此处设置，与终端中 {command} …"
-// in the language the app shows.
-//
-// 默认思考强度页的说明（工具提供终端命令时）；command
-// 是终端里的斜杠命令。
-func ClaudecfgEffortFooterWithCommand(command string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgEffortFooterWithCommand(command) })
-}
-
-// ClaudecfgEffortFooterWithCommand says "该设备上的新对话会按所用模型读取此处设置，与终端中 {command} …"
-// in the language of msgs.
-//
-// 默认思考强度页的说明（工具提供终端命令时）；command
-// 是终端里的斜杠命令。
-func (msgs Messages) ClaudecfgEffortFooterWithCommand(command string) string {
-	return Catalog.Format(msgs.locale, "claudecfgEffortFooterWithCommand", map[string]any{"command": command})
-}
-
-// ClaudecfgEffortFollow says "跟随 {name}"
+// HarnesscfgEffortFollow says "跟随 {name}"
 // in the language the app shows.
 //
 // 默认思考强度下拉的第一项：不设，由工具定；name
 // 是工具名。
-func ClaudecfgEffortFollow(name string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgEffortFollow(name) })
+func HarnesscfgEffortFollow(name string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgEffortFollow(name) })
 }
 
-// ClaudecfgEffortFollow says "跟随 {name}"
+// HarnesscfgEffortFollow says "跟随 {name}"
 // in the language of msgs.
 //
 // 默认思考强度下拉的第一项：不设，由工具定；name
 // 是工具名。
-func (msgs Messages) ClaudecfgEffortFollow(name string) string {
-	return Catalog.Format(msgs.locale, "claudecfgEffortFollow", map[string]any{"name": name})
+func (msgs Messages) HarnesscfgEffortFollow(name string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgEffortFollow", map[string]any{"name": name})
 }
 
-// ClaudecfgClaudeFooter says "未安装时可安装，已安装时运行 {command} update 更新，进行中的对话不受影响。"
+// HarnesscfgCliFooter says "未安装时可安装，已安装时运行 {command} update 更新，进行中的对话不受影响。"
 // in the language the app shows.
 //
 // 工具页「账号与程序」一组的说明；command
 // 是终端里的命令。
-func ClaudecfgClaudeFooter(command string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgClaudeFooter(command) })
+func HarnesscfgCliFooter(command string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgCliFooter(command) })
 }
 
-// ClaudecfgClaudeFooter says "未安装时可安装，已安装时运行 {command} update 更新，进行中的对话不受影响。"
+// HarnesscfgCliFooter says "未安装时可安装，已安装时运行 {command} update 更新，进行中的对话不受影响。"
 // in the language of msgs.
 //
 // 工具页「账号与程序」一组的说明；command
 // 是终端里的命令。
-func (msgs Messages) ClaudecfgClaudeFooter(command string) string {
-	return Catalog.Format(msgs.locale, "claudecfgClaudeFooter", map[string]any{"command": command})
+func (msgs Messages) HarnesscfgCliFooter(command string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgCliFooter", map[string]any{"command": command})
 }
 
-// ClaudecfgAutoCompact says "自动压缩上下文"
-// in the language the app shows.
-//
-// 工具页「上下文与压缩」一组的开关。
-func ClaudecfgAutoCompact() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAutoCompact() })
-}
-
-// ClaudecfgAutoCompact says "自动压缩上下文"
-// in the language of msgs.
-//
-// 工具页「上下文与压缩」一组的开关。
-func (msgs Messages) ClaudecfgAutoCompact() string {
-	return Catalog.Format(msgs.locale, "claudecfgAutoCompact", nil)
-}
-
-// ClaudecfgCompactAt says "压缩时机"
-// in the language the app shows.
-//
-// 工具页「上下文与压缩」一组的下拉：上下文用到多少时压缩。
-func ClaudecfgCompactAt() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgCompactAt() })
-}
-
-// ClaudecfgCompactAt says "压缩时机"
-// in the language of msgs.
-//
-// 工具页「上下文与压缩」一组的下拉：上下文用到多少时压缩。
-func (msgs Messages) ClaudecfgCompactAt() string {
-	return Catalog.Format(msgs.locale, "claudecfgCompactAt", nil)
-}
-
-// ClaudecfgCompactAtDefault says "默认（快满时）"
-// in the language the app shows.
-//
-// 压缩时机的一档。
-func ClaudecfgCompactAtDefault() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgCompactAtDefault() })
-}
-
-// ClaudecfgCompactAtDefault says "默认（快满时）"
-// in the language of msgs.
-//
-// 压缩时机的一档。
-func (msgs Messages) ClaudecfgCompactAtDefault() string {
-	return Catalog.Format(msgs.locale, "claudecfgCompactAtDefault", nil)
-}
-
-// ClaudecfgCompactAtPercent says "用到 {percent}% 时"
-// in the language the app shows.
-//
-// 压缩时机的一档。
-func ClaudecfgCompactAtPercent(percent int) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgCompactAtPercent(percent) })
-}
-
-// ClaudecfgCompactAtPercent says "用到 {percent}% 时"
-// in the language of msgs.
-//
-// 压缩时机的一档。
-func (msgs Messages) ClaudecfgCompactAtPercent(percent int) string {
-	return Catalog.Format(msgs.locale, "claudecfgCompactAtPercent", map[string]any{"percent": percent})
-}
-
-// ClaudecfgAutoTitle says "自动生成对话标题"
+// HarnesscfgAutoTitle says "自动生成对话标题"
 // in the language the app shows.
 //
 // 设备页「这台设备」一组的开关。
-func ClaudecfgAutoTitle() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAutoTitle() })
+func HarnesscfgAutoTitle() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAutoTitle() })
 }
 
-// ClaudecfgAutoTitle says "自动生成对话标题"
+// HarnesscfgAutoTitle says "自动生成对话标题"
 // in the language of msgs.
 //
 // 设备页「这台设备」一组的开关。
-func (msgs Messages) ClaudecfgAutoTitle() string {
-	return Catalog.Format(msgs.locale, "claudecfgAutoTitle", nil)
+func (msgs Messages) HarnesscfgAutoTitle() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAutoTitle", nil)
 }
 
-// ClaudecfgAutoTitleSummary says "首轮回答后自动生成简短标题，已手动重命名的保持不变"
+// HarnesscfgAutoTitleSummary says "首轮回答后自动生成简短标题，已手动重命名的保持不变"
 // in the language the app shows.
 //
 // 「自动生成对话标题」一行的小字。
-func ClaudecfgAutoTitleSummary() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAutoTitleSummary() })
+func HarnesscfgAutoTitleSummary() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAutoTitleSummary() })
 }
 
-// ClaudecfgAutoTitleSummary says "首轮回答后自动生成简短标题，已手动重命名的保持不变"
+// HarnesscfgAutoTitleSummary says "首轮回答后自动生成简短标题，已手动重命名的保持不变"
 // in the language of msgs.
 //
 // 「自动生成对话标题」一行的小字。
-func (msgs Messages) ClaudecfgAutoTitleSummary() string {
-	return Catalog.Format(msgs.locale, "claudecfgAutoTitleSummary", nil)
+func (msgs Messages) HarnesscfgAutoTitleSummary() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAutoTitleSummary", nil)
 }
 
-// ClaudecfgIdleTimeout says "闲置超时"
+// HarnesscfgIdleTimeout says "闲置超时"
 // in the language the app shows.
 //
 // 设备页「这台设备」一组的下拉：对话进程闲多久后结束。
-func ClaudecfgIdleTimeout() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgIdleTimeout() })
+func HarnesscfgIdleTimeout() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgIdleTimeout() })
 }
 
-// ClaudecfgIdleTimeout says "闲置超时"
+// HarnesscfgIdleTimeout says "闲置超时"
 // in the language of msgs.
 //
 // 设备页「这台设备」一组的下拉：对话进程闲多久后结束。
-func (msgs Messages) ClaudecfgIdleTimeout() string {
-	return Catalog.Format(msgs.locale, "claudecfgIdleTimeout", nil)
+func (msgs Messages) HarnesscfgIdleTimeout() string {
+	return Catalog.Format(msgs.locale, "harnesscfgIdleTimeout", nil)
 }
 
-// ClaudecfgPeerMcp says "跨对话互通（zeta-peers）"
+// HarnesscfgPeerMcp says "跨对话互通（zeta-peers）"
 // in the language the app shows.
 //
 // 设备页「这台设备」里跨对话互通 MCP 的行标题。
-func ClaudecfgPeerMcp() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPeerMcp() })
+func HarnesscfgPeerMcp() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPeerMcp() })
 }
 
-// ClaudecfgPeerMcp says "跨对话互通（zeta-peers）"
+// HarnesscfgPeerMcp says "跨对话互通（zeta-peers）"
 // in the language of msgs.
 //
 // 设备页「这台设备」里跨对话互通 MCP 的行标题。
-func (msgs Messages) ClaudecfgPeerMcp() string {
-	return Catalog.Format(msgs.locale, "claudecfgPeerMcp", nil)
+func (msgs Messages) HarnesscfgPeerMcp() string {
+	return Catalog.Format(msgs.locale, "harnesscfgPeerMcp", nil)
 }
 
-// ClaudecfgPeerMcpInstalled says "已安装 {configured}/{total}"
+// HarnesscfgPeerMcpInstalled says "已安装 {configured}/{total}"
 // in the language the app shows.
 //
 // 设备页跨对话互通 MCP 已安装工具数量摘要。
-func ClaudecfgPeerMcpInstalled(configured int, total int) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPeerMcpInstalled(configured, total) })
+func HarnesscfgPeerMcpInstalled(configured int, total int) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPeerMcpInstalled(configured, total) })
 }
 
-// ClaudecfgPeerMcpInstalled says "已安装 {configured}/{total}"
+// HarnesscfgPeerMcpInstalled says "已安装 {configured}/{total}"
 // in the language of msgs.
 //
 // 设备页跨对话互通 MCP 已安装工具数量摘要。
-func (msgs Messages) ClaudecfgPeerMcpInstalled(configured int, total int) string {
-	return Catalog.Format(msgs.locale, "claudecfgPeerMcpInstalled", map[string]any{"configured": configured, "total": total})
+func (msgs Messages) HarnesscfgPeerMcpInstalled(configured int, total int) string {
+	return Catalog.Format(msgs.locale, "harnesscfgPeerMcpInstalled", map[string]any{"configured": configured, "total": total})
 }
 
-// ClaudecfgPeerMcpInstalledNeedsUpdate says "已安装 {configured}/{total} · 可更新"
+// HarnesscfgPeerMcpInstalledNeedsUpdate says "已安装 {configured}/{total} · 可更新"
 // in the language the app shows.
 //
 // 设备页跨对话互通 MCP 已安装但可更新时的摘要。
-func ClaudecfgPeerMcpInstalledNeedsUpdate(configured int, total int) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPeerMcpInstalledNeedsUpdate(configured, total) })
+func HarnesscfgPeerMcpInstalledNeedsUpdate(configured int, total int) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPeerMcpInstalledNeedsUpdate(configured, total) })
 }
 
-// ClaudecfgPeerMcpInstalledNeedsUpdate says "已安装 {configured}/{total} · 可更新"
+// HarnesscfgPeerMcpInstalledNeedsUpdate says "已安装 {configured}/{total} · 可更新"
 // in the language of msgs.
 //
 // 设备页跨对话互通 MCP 已安装但可更新时的摘要。
-func (msgs Messages) ClaudecfgPeerMcpInstalledNeedsUpdate(configured int, total int) string {
-	return Catalog.Format(msgs.locale, "claudecfgPeerMcpInstalledNeedsUpdate", map[string]any{"configured": configured, "total": total})
+func (msgs Messages) HarnesscfgPeerMcpInstalledNeedsUpdate(configured int, total int) string {
+	return Catalog.Format(msgs.locale, "harnesscfgPeerMcpInstalledNeedsUpdate", map[string]any{"configured": configured, "total": total})
 }
 
-// ClaudecfgPeerMcpNotInstalled says "未安装"
+// HarnesscfgPeerMcpNotInstalled says "未安装"
 // in the language the app shows.
 //
 // 设备页跨对话互通 MCP 尚未安装到任何工具时的摘要。
-func ClaudecfgPeerMcpNotInstalled() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPeerMcpNotInstalled() })
+func HarnesscfgPeerMcpNotInstalled() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPeerMcpNotInstalled() })
 }
 
-// ClaudecfgPeerMcpNotInstalled says "未安装"
+// HarnesscfgPeerMcpNotInstalled says "未安装"
 // in the language of msgs.
 //
 // 设备页跨对话互通 MCP 尚未安装到任何工具时的摘要。
-func (msgs Messages) ClaudecfgPeerMcpNotInstalled() string {
-	return Catalog.Format(msgs.locale, "claudecfgPeerMcpNotInstalled", nil)
+func (msgs Messages) HarnesscfgPeerMcpNotInstalled() string {
+	return Catalog.Format(msgs.locale, "harnesscfgPeerMcpNotInstalled", nil)
 }
 
-// ClaudecfgPhoneMcp says "手机控制（zeta-phone-use）"
+// HarnesscfgPhoneMcp says "手机控制（zeta-phone-use）"
 // in the language the app shows.
 //
 // 设备页「这台设备」里独立手机工具 MCP 的行标题。
-func ClaudecfgPhoneMcp() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPhoneMcp() })
+func HarnesscfgPhoneMcp() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPhoneMcp() })
 }
 
-// ClaudecfgPhoneMcp says "手机控制（zeta-phone-use）"
+// HarnesscfgPhoneMcp says "手机控制（zeta-phone-use）"
 // in the language of msgs.
 //
 // 设备页「这台设备」里独立手机工具 MCP 的行标题。
-func (msgs Messages) ClaudecfgPhoneMcp() string {
-	return Catalog.Format(msgs.locale, "claudecfgPhoneMcp", nil)
+func (msgs Messages) HarnesscfgPhoneMcp() string {
+	return Catalog.Format(msgs.locale, "harnesscfgPhoneMcp", nil)
 }
 
-// ClaudecfgPhoneMcpInstalled says "已安装 {configured}/{total}"
+// HarnesscfgPhoneMcpInstalled says "已安装 {configured}/{total}"
 // in the language the app shows.
 //
 // 设备页独立手机工具 MCP 已安装工具数量摘要。
-func ClaudecfgPhoneMcpInstalled(configured int, total int) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPhoneMcpInstalled(configured, total) })
+func HarnesscfgPhoneMcpInstalled(configured int, total int) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPhoneMcpInstalled(configured, total) })
 }
 
-// ClaudecfgPhoneMcpInstalled says "已安装 {configured}/{total}"
+// HarnesscfgPhoneMcpInstalled says "已安装 {configured}/{total}"
 // in the language of msgs.
 //
 // 设备页独立手机工具 MCP 已安装工具数量摘要。
-func (msgs Messages) ClaudecfgPhoneMcpInstalled(configured int, total int) string {
-	return Catalog.Format(msgs.locale, "claudecfgPhoneMcpInstalled", map[string]any{"configured": configured, "total": total})
+func (msgs Messages) HarnesscfgPhoneMcpInstalled(configured int, total int) string {
+	return Catalog.Format(msgs.locale, "harnesscfgPhoneMcpInstalled", map[string]any{"configured": configured, "total": total})
 }
 
-// ClaudecfgPhoneMcpInstalledNeedsUpdate says "已安装 {configured}/{total} · 可更新"
+// HarnesscfgPhoneMcpInstalledNeedsUpdate says "已安装 {configured}/{total} · 可更新"
 // in the language the app shows.
 //
 // 设备页独立手机工具 MCP 已安装但可更新时的摘要。
-func ClaudecfgPhoneMcpInstalledNeedsUpdate(configured int, total int) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPhoneMcpInstalledNeedsUpdate(configured, total) })
+func HarnesscfgPhoneMcpInstalledNeedsUpdate(configured int, total int) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPhoneMcpInstalledNeedsUpdate(configured, total) })
 }
 
-// ClaudecfgPhoneMcpInstalledNeedsUpdate says "已安装 {configured}/{total} · 可更新"
+// HarnesscfgPhoneMcpInstalledNeedsUpdate says "已安装 {configured}/{total} · 可更新"
 // in the language of msgs.
 //
 // 设备页独立手机工具 MCP 已安装但可更新时的摘要。
-func (msgs Messages) ClaudecfgPhoneMcpInstalledNeedsUpdate(configured int, total int) string {
-	return Catalog.Format(msgs.locale, "claudecfgPhoneMcpInstalledNeedsUpdate", map[string]any{"configured": configured, "total": total})
+func (msgs Messages) HarnesscfgPhoneMcpInstalledNeedsUpdate(configured int, total int) string {
+	return Catalog.Format(msgs.locale, "harnesscfgPhoneMcpInstalledNeedsUpdate", map[string]any{"configured": configured, "total": total})
 }
 
-// ClaudecfgPhoneMcpNotInstalled says "未安装"
+// HarnesscfgPhoneMcpNotInstalled says "未安装"
 // in the language the app shows.
 //
 // 设备页独立手机工具 MCP
 // 尚未安装到任何工具时的摘要。
-func ClaudecfgPhoneMcpNotInstalled() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPhoneMcpNotInstalled() })
+func HarnesscfgPhoneMcpNotInstalled() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPhoneMcpNotInstalled() })
 }
 
-// ClaudecfgPhoneMcpNotInstalled says "未安装"
+// HarnesscfgPhoneMcpNotInstalled says "未安装"
 // in the language of msgs.
 //
 // 设备页独立手机工具 MCP
 // 尚未安装到任何工具时的摘要。
-func (msgs Messages) ClaudecfgPhoneMcpNotInstalled() string {
-	return Catalog.Format(msgs.locale, "claudecfgPhoneMcpNotInstalled", nil)
+func (msgs Messages) HarnesscfgPhoneMcpNotInstalled() string {
+	return Catalog.Format(msgs.locale, "harnesscfgPhoneMcpNotInstalled", nil)
 }
 
-// ClaudecfgPhoneMcpCachedTools says "{summary} · 已缓存 {tools} 个工具"
+// HarnesscfgPhoneMcpCachedTools says "{summary} · 已缓存 {tools} 个工具"
 // in the language the app shows.
 //
 // 设备页独立手机工具 MCP 摘要附带已缓存工具数。
-func ClaudecfgPhoneMcpCachedTools(summary string, tools int) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPhoneMcpCachedTools(summary, tools) })
+func HarnesscfgPhoneMcpCachedTools(summary string, tools int) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPhoneMcpCachedTools(summary, tools) })
 }
 
-// ClaudecfgPhoneMcpCachedTools says "{summary} · 已缓存 {tools} 个工具"
+// HarnesscfgPhoneMcpCachedTools says "{summary} · 已缓存 {tools} 个工具"
 // in the language of msgs.
 //
 // 设备页独立手机工具 MCP 摘要附带已缓存工具数。
-func (msgs Messages) ClaudecfgPhoneMcpCachedTools(summary string, tools int) string {
-	return Catalog.Format(msgs.locale, "claudecfgPhoneMcpCachedTools", map[string]any{"summary": summary, "tools": tools})
+func (msgs Messages) HarnesscfgPhoneMcpCachedTools(summary string, tools int) string {
+	return Catalog.Format(msgs.locale, "harnesscfgPhoneMcpCachedTools", map[string]any{"summary": summary, "tools": tools})
 }
 
-// ClaudecfgClaudeVersionFailed says "无法读取版本：{error}"
+// HarnesscfgCliVersionFailed says "无法读取版本：{error}"
 // in the language the app shows.
 //
-// 设备页 Claude Code 一行的说明。
-func ClaudecfgClaudeVersionFailed(error string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgClaudeVersionFailed(error) })
+// 设备页 编程助手 一行的说明。
+func HarnesscfgCliVersionFailed(error string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgCliVersionFailed(error) })
 }
 
-// ClaudecfgClaudeVersionFailed says "无法读取版本：{error}"
+// HarnesscfgCliVersionFailed says "无法读取版本：{error}"
 // in the language of msgs.
 //
-// 设备页 Claude Code 一行的说明。
-func (msgs Messages) ClaudecfgClaudeVersionFailed(error string) string {
-	return Catalog.Format(msgs.locale, "claudecfgClaudeVersionFailed", map[string]any{"error": error})
+// 设备页 编程助手 一行的说明。
+func (msgs Messages) HarnesscfgCliVersionFailed(error string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgCliVersionFailed", map[string]any{"error": error})
 }
 
-// ClaudecfgClaudeUpdating says "正在更新…"
+// HarnesscfgCliUpdating says "正在更新…"
 // in the language the app shows.
 //
-// 设备页 Claude Code 一行的说明：正在跑 claude update。
-func ClaudecfgClaudeUpdating() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgClaudeUpdating() })
+// 设备页 编程助手 一行的说明：正在跑 claude update。
+func HarnesscfgCliUpdating() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgCliUpdating() })
 }
 
-// ClaudecfgClaudeUpdating says "正在更新…"
+// HarnesscfgCliUpdating says "正在更新…"
 // in the language of msgs.
 //
-// 设备页 Claude Code 一行的说明：正在跑 claude update。
-func (msgs Messages) ClaudecfgClaudeUpdating() string {
-	return Catalog.Format(msgs.locale, "claudecfgClaudeUpdating", nil)
+// 设备页 编程助手 一行的说明：正在跑 claude update。
+func (msgs Messages) HarnesscfgCliUpdating() string {
+	return Catalog.Format(msgs.locale, "harnesscfgCliUpdating", nil)
 }
 
-// ClaudecfgClaudeInstalling says "正在安装…"
+// HarnesscfgCliInstalling says "正在安装…"
 // in the language the app shows.
 //
 // 设备页 CLI 一行的说明：正在安装对应 CLI。
-func ClaudecfgClaudeInstalling() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgClaudeInstalling() })
+func HarnesscfgCliInstalling() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgCliInstalling() })
 }
 
-// ClaudecfgClaudeInstalling says "正在安装…"
+// HarnesscfgCliInstalling says "正在安装…"
 // in the language of msgs.
 //
 // 设备页 CLI 一行的说明：正在安装对应 CLI。
-func (msgs Messages) ClaudecfgClaudeInstalling() string {
-	return Catalog.Format(msgs.locale, "claudecfgClaudeInstalling", nil)
+func (msgs Messages) HarnesscfgCliInstalling() string {
+	return Catalog.Format(msgs.locale, "harnesscfgCliInstalling", nil)
 }
 
-// ClaudecfgClaudeNotInstalled says "未安装"
+// HarnesscfgCliNotInstalled says "未安装"
 // in the language the app shows.
 //
-// 设备页 Claude Code 一行的版本：那边没装。
-func ClaudecfgClaudeNotInstalled() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgClaudeNotInstalled() })
+// 设备页 编程助手 一行的版本：那边没装。
+func HarnesscfgCliNotInstalled() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgCliNotInstalled() })
 }
 
-// ClaudecfgClaudeNotInstalled says "未安装"
+// HarnesscfgCliNotInstalled says "未安装"
 // in the language of msgs.
 //
-// 设备页 Claude Code 一行的版本：那边没装。
-func (msgs Messages) ClaudecfgClaudeNotInstalled() string {
-	return Catalog.Format(msgs.locale, "claudecfgClaudeNotInstalled", nil)
+// 设备页 编程助手 一行的版本：那边没装。
+func (msgs Messages) HarnesscfgCliNotInstalled() string {
+	return Catalog.Format(msgs.locale, "harnesscfgCliNotInstalled", nil)
 }
 
-// ClaudecfgClaudeInstall says "安装"
+// HarnesscfgCliInstall says "安装"
 // in the language the app shows.
 //
 // 设备页 CLI 一行右边的按钮：未安装时在那台上安装。
-func ClaudecfgClaudeInstall() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgClaudeInstall() })
+func HarnesscfgCliInstall() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgCliInstall() })
 }
 
-// ClaudecfgClaudeInstall says "安装"
+// HarnesscfgCliInstall says "安装"
 // in the language of msgs.
 //
 // 设备页 CLI 一行右边的按钮：未安装时在那台上安装。
-func (msgs Messages) ClaudecfgClaudeInstall() string {
-	return Catalog.Format(msgs.locale, "claudecfgClaudeInstall", nil)
+func (msgs Messages) HarnesscfgCliInstall() string {
+	return Catalog.Format(msgs.locale, "harnesscfgCliInstall", nil)
 }
 
-// ClaudecfgClaudeUpdate says "更新"
+// HarnesscfgCliUpdate says "更新"
 // in the language the app shows.
 //
-// 设备页 Claude Code 一行右边的按钮：在那台上跑 claude
+// 设备页 编程助手 一行右边的按钮：在那台上跑 claude
 // update。
-func ClaudecfgClaudeUpdate() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgClaudeUpdate() })
+func HarnesscfgCliUpdate() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgCliUpdate() })
 }
 
-// ClaudecfgClaudeUpdate says "更新"
+// HarnesscfgCliUpdate says "更新"
 // in the language of msgs.
 //
-// 设备页 Claude Code 一行右边的按钮：在那台上跑 claude
+// 设备页 编程助手 一行右边的按钮：在那台上跑 claude
 // update。
-func (msgs Messages) ClaudecfgClaudeUpdate() string {
-	return Catalog.Format(msgs.locale, "claudecfgClaudeUpdate", nil)
+func (msgs Messages) HarnesscfgCliUpdate() string {
+	return Catalog.Format(msgs.locale, "harnesscfgCliUpdate", nil)
 }
 
-// ClaudecfgClaudeInstallFailed says "安装失败：{reason}"
+// HarnesscfgCliInstallFailed says "安装失败：{reason}"
 // in the language the app shows.
 //
 // 设备页 CLI
 // 一行的说明：安装没成，原因是报错或安装脚本输出的最后一行。
-func ClaudecfgClaudeInstallFailed(reason string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgClaudeInstallFailed(reason) })
+func HarnesscfgCliInstallFailed(reason string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgCliInstallFailed(reason) })
 }
 
-// ClaudecfgClaudeInstallFailed says "安装失败：{reason}"
+// HarnesscfgCliInstallFailed says "安装失败：{reason}"
 // in the language of msgs.
 //
 // 设备页 CLI
 // 一行的说明：安装没成，原因是报错或安装脚本输出的最后一行。
-func (msgs Messages) ClaudecfgClaudeInstallFailed(reason string) string {
-	return Catalog.Format(msgs.locale, "claudecfgClaudeInstallFailed", map[string]any{"reason": reason})
+func (msgs Messages) HarnesscfgCliInstallFailed(reason string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgCliInstallFailed", map[string]any{"reason": reason})
 }
 
-// ClaudecfgClaudeUpdateFailed says "更新失败：{reason}"
+// HarnesscfgCliUpdateFailed says "更新失败：{reason}"
 // in the language the app shows.
 //
-// 设备页 Claude Code 一行的说明：更新没成，原因是报错或
-// claude update 输出的最后一行。
-func ClaudecfgClaudeUpdateFailed(reason string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgClaudeUpdateFailed(reason) })
+// 设备页 编程助手
+// 一行的说明：更新没成，原因是报错或 claude update
+// 输出的最后一行。
+func HarnesscfgCliUpdateFailed(reason string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgCliUpdateFailed(reason) })
 }
 
-// ClaudecfgClaudeUpdateFailed says "更新失败：{reason}"
+// HarnesscfgCliUpdateFailed says "更新失败：{reason}"
 // in the language of msgs.
 //
-// 设备页 Claude Code 一行的说明：更新没成，原因是报错或
-// claude update 输出的最后一行。
-func (msgs Messages) ClaudecfgClaudeUpdateFailed(reason string) string {
-	return Catalog.Format(msgs.locale, "claudecfgClaudeUpdateFailed", map[string]any{"reason": reason})
+// 设备页 编程助手
+// 一行的说明：更新没成，原因是报错或 claude update
+// 输出的最后一行。
+func (msgs Messages) HarnesscfgCliUpdateFailed(reason string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgCliUpdateFailed", map[string]any{"reason": reason})
 }
 
-// ClaudecfgAgentNameInvalid says "名称仅支持小写字母、数字和连字符，且须以字母或数字开头"
+// HarnesscfgAgentNameInvalid says "名称仅支持小写字母、数字和连字符，且须以字母或数字开头"
 // in the language the app shows.
 //
 // Subagent 编辑页：名称不合规时的提示。
-func ClaudecfgAgentNameInvalid() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgentNameInvalid() })
+func HarnesscfgAgentNameInvalid() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgentNameInvalid() })
 }
 
-// ClaudecfgAgentNameInvalid says "名称仅支持小写字母、数字和连字符，且须以字母或数字开头"
+// HarnesscfgAgentNameInvalid says "名称仅支持小写字母、数字和连字符，且须以字母或数字开头"
 // in the language of msgs.
 //
 // Subagent 编辑页：名称不合规时的提示。
-func (msgs Messages) ClaudecfgAgentNameInvalid() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgentNameInvalid", nil)
+func (msgs Messages) HarnesscfgAgentNameInvalid() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgentNameInvalid", nil)
 }
 
-// ClaudecfgAgentWhenMissing says "请填写适用场景后再保存"
+// HarnesscfgAgentWhenMissing says "请填写适用场景后再保存"
 // in the language the app shows.
 //
 // Subagent 编辑页：还没写什么时候用时的提示。
-func ClaudecfgAgentWhenMissing() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgentWhenMissing() })
+func HarnesscfgAgentWhenMissing() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgentWhenMissing() })
 }
 
-// ClaudecfgAgentWhenMissing says "请填写适用场景后再保存"
+// HarnesscfgAgentWhenMissing says "请填写适用场景后再保存"
 // in the language of msgs.
 //
 // Subagent 编辑页：还没写什么时候用时的提示。
-func (msgs Messages) ClaudecfgAgentWhenMissing() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgentWhenMissing", nil)
+func (msgs Messages) HarnesscfgAgentWhenMissing() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgentWhenMissing", nil)
 }
 
-// ClaudecfgAgentsLoadFailed says "读取子代理失败"
+// HarnesscfgAgentsLoadFailed says "读取子代理失败"
 // in the language the app shows.
 //
 // Subagent 页读取失败时弹出提示的标题。
-func ClaudecfgAgentsLoadFailed() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgentsLoadFailed() })
+func HarnesscfgAgentsLoadFailed() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgentsLoadFailed() })
 }
 
-// ClaudecfgAgentsLoadFailed says "读取子代理失败"
+// HarnesscfgAgentsLoadFailed says "读取子代理失败"
 // in the language of msgs.
 //
 // Subagent 页读取失败时弹出提示的标题。
-func (msgs Messages) ClaudecfgAgentsLoadFailed() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgentsLoadFailed", nil)
+func (msgs Messages) HarnesscfgAgentsLoadFailed() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgentsLoadFailed", nil)
 }
 
-// ClaudecfgAgentNew says "新建子代理"
+// HarnesscfgAgentNew says "新建子代理"
 // in the language the app shows.
 //
 // 新建按钮的读屏名字，也是新建页的标题。
-func ClaudecfgAgentNew() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgentNew() })
+func HarnesscfgAgentNew() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgentNew() })
 }
 
-// ClaudecfgAgentNew says "新建子代理"
+// HarnesscfgAgentNew says "新建子代理"
 // in the language of msgs.
 //
 // 新建按钮的读屏名字，也是新建页的标题。
-func (msgs Messages) ClaudecfgAgentNew() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgentNew", nil)
+func (msgs Messages) HarnesscfgAgentNew() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgentNew", nil)
 }
 
-// ClaudecfgAgentEdit says "编辑子代理"
+// HarnesscfgAgentEdit says "编辑子代理"
 // in the language the app shows.
 //
 // 编辑页的标题。
-func ClaudecfgAgentEdit() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgentEdit() })
+func HarnesscfgAgentEdit() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgentEdit() })
 }
 
-// ClaudecfgAgentEdit says "编辑子代理"
+// HarnesscfgAgentEdit says "编辑子代理"
 // in the language of msgs.
 //
 // 编辑页的标题。
-func (msgs Messages) ClaudecfgAgentEdit() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgentEdit", nil)
+func (msgs Messages) HarnesscfgAgentEdit() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgentEdit", nil)
 }
 
-// ClaudecfgAgentsFooter says "保存在 {dir}，所有项目均可使用。{name} …"
+// HarnesscfgAgentsFooter says "保存在 {dir}，所有项目均可使用。{name} …"
 // in the language the app shows.
 //
 // Subagent 页的说明；dir 是工具的 Subagent
 // 目录（工具描述的 files.agents），name 是工具的短名。
-func ClaudecfgAgentsFooter(dir string, name string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgentsFooter(dir, name) })
+func HarnesscfgAgentsFooter(dir string, name string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgentsFooter(dir, name) })
 }
 
-// ClaudecfgAgentsFooter says "保存在 {dir}，所有项目均可使用。{name} …"
+// HarnesscfgAgentsFooter says "保存在 {dir}，所有项目均可使用。{name} …"
 // in the language of msgs.
 //
 // Subagent 页的说明；dir 是工具的 Subagent
 // 目录（工具描述的 files.agents），name 是工具的短名。
-func (msgs Messages) ClaudecfgAgentsFooter(dir string, name string) string {
-	return Catalog.Format(msgs.locale, "claudecfgAgentsFooter", map[string]any{"dir": dir, "name": name})
+func (msgs Messages) HarnesscfgAgentsFooter(dir string, name string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgentsFooter", map[string]any{"dir": dir, "name": name})
 }
 
-// ClaudecfgAgentsCount says "自定义子代理 · {count}"
+// HarnesscfgAgentsCount says "自定义子代理 · {count}"
 // in the language the app shows.
 //
 // Subagent 页一组的标题和个数。
-func ClaudecfgAgentsCount(count int) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgentsCount(count) })
+func HarnesscfgAgentsCount(count int) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgentsCount(count) })
 }
 
-// ClaudecfgAgentsCount says "自定义子代理 · {count}"
+// HarnesscfgAgentsCount says "自定义子代理 · {count}"
 // in the language of msgs.
 //
 // Subagent 页一组的标题和个数。
-func (msgs Messages) ClaudecfgAgentsCount(count int) string {
-	return Catalog.Format(msgs.locale, "claudecfgAgentsCount", map[string]any{"count": count})
+func (msgs Messages) HarnesscfgAgentsCount(count int) string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgentsCount", map[string]any{"count": count})
 }
 
-// ClaudecfgAgentsEmpty says "暂无自定义子代理"
+// HarnesscfgAgentsEmpty says "暂无自定义子代理"
 // in the language the app shows.
 //
 // Subagent 页没有时的一行。
-func ClaudecfgAgentsEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgentsEmpty() })
+func HarnesscfgAgentsEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgentsEmpty() })
 }
 
-// ClaudecfgAgentsEmpty says "暂无自定义子代理"
+// HarnesscfgAgentsEmpty says "暂无自定义子代理"
 // in the language of msgs.
 //
 // Subagent 页没有时的一行。
-func (msgs Messages) ClaudecfgAgentsEmpty() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgentsEmpty", nil)
+func (msgs Messages) HarnesscfgAgentsEmpty() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgentsEmpty", nil)
 }
 
-// ClaudecfgAgentsEmptyHint says "可让模型生成一个，或点击右上角的「新建」"
+// HarnesscfgAgentsEmptyHint says "可让模型生成一个，或点击右上角的「新建」"
 // in the language the app shows.
 //
 // Subagent 页没有时那一行的说明。
-func ClaudecfgAgentsEmptyHint() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgentsEmptyHint() })
+func HarnesscfgAgentsEmptyHint() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgentsEmptyHint() })
 }
 
-// ClaudecfgAgentsEmptyHint says "可让模型生成一个，或点击右上角的「新建」"
+// HarnesscfgAgentsEmptyHint says "可让模型生成一个，或点击右上角的「新建」"
 // in the language of msgs.
 //
 // Subagent 页没有时那一行的说明。
-func (msgs Messages) ClaudecfgAgentsEmptyHint() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgentsEmptyHint", nil)
+func (msgs Messages) HarnesscfgAgentsEmptyHint() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgentsEmptyHint", nil)
 }
 
-// ClaudecfgName says "名称"
+// HarnesscfgName says "名称"
 // in the language the app shows.
 //
 // Subagent 编辑页的一组和输入框，添加 MCP
 // 服务器对话框的输入框。
-func ClaudecfgName() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgName() })
+func HarnesscfgName() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgName() })
 }
 
-// ClaudecfgName says "名称"
+// HarnesscfgName says "名称"
 // in the language of msgs.
 //
 // Subagent 编辑页的一组和输入框，添加 MCP
 // 服务器对话框的输入框。
-func (msgs Messages) ClaudecfgName() string {
-	return Catalog.Format(msgs.locale, "claudecfgName", nil)
+func (msgs Messages) HarnesscfgName() string {
+	return Catalog.Format(msgs.locale, "harnesscfgName", nil)
 }
 
-// ClaudecfgAgentNameFooter says "支持小写字母、数字和连字符，例如 code-reviewer。"
+// HarnesscfgAgentNameFooter says "支持小写字母、数字和连字符，例如 code-reviewer。"
 // in the language the app shows.
 //
 // Subagent 编辑页名称一组下面的说明。
-func ClaudecfgAgentNameFooter() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgentNameFooter() })
+func HarnesscfgAgentNameFooter() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgentNameFooter() })
 }
 
-// ClaudecfgAgentNameFooter says "支持小写字母、数字和连字符，例如 code-reviewer。"
+// HarnesscfgAgentNameFooter says "支持小写字母、数字和连字符，例如 code-reviewer。"
 // in the language of msgs.
 //
 // Subagent 编辑页名称一组下面的说明。
-func (msgs Messages) ClaudecfgAgentNameFooter() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgentNameFooter", nil)
+func (msgs Messages) HarnesscfgAgentNameFooter() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgentNameFooter", nil)
 }
 
-// ClaudecfgAgentWhen says "适用场景"
+// HarnesscfgAgentWhen says "适用场景"
 // in the language the app shows.
 //
 // Subagent 编辑页的一组和输入框。
-func ClaudecfgAgentWhen() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgentWhen() })
+func HarnesscfgAgentWhen() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgentWhen() })
 }
 
-// ClaudecfgAgentWhen says "适用场景"
+// HarnesscfgAgentWhen says "适用场景"
 // in the language of msgs.
 //
 // Subagent 编辑页的一组和输入框。
-func (msgs Messages) ClaudecfgAgentWhen() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgentWhen", nil)
+func (msgs Messages) HarnesscfgAgentWhen() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgentWhen", nil)
 }
 
-// ClaudecfgAgentWhenFooter says "模型依据这段说明判断是否调用该子代理，请写明它擅长的任务。"
+// HarnesscfgAgentWhenFooter says "模型依据这段说明判断是否调用该子代理，请写明它擅长的任务。"
 // in the language the app shows.
 //
 // Subagent 编辑页什么时候用一组下面的说明。
-func ClaudecfgAgentWhenFooter() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgentWhenFooter() })
+func HarnesscfgAgentWhenFooter() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgentWhenFooter() })
 }
 
-// ClaudecfgAgentWhenFooter says "模型依据这段说明判断是否调用该子代理，请写明它擅长的任务。"
+// HarnesscfgAgentWhenFooter says "模型依据这段说明判断是否调用该子代理，请写明它擅长的任务。"
 // in the language of msgs.
 //
 // Subagent 编辑页什么时候用一组下面的说明。
-func (msgs Messages) ClaudecfgAgentWhenFooter() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgentWhenFooter", nil)
+func (msgs Messages) HarnesscfgAgentWhenFooter() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgentWhenFooter", nil)
 }
 
-// ClaudecfgAgentWhenPlaceholder says "例如：修改代码后用它审查改动，排查 bug 与潜在问题"
+// HarnesscfgAgentWhenPlaceholder says "例如：修改代码后用它审查改动，排查 bug 与潜在问题"
 // in the language the app shows.
 //
 // Subagent 编辑页什么时候用的占位。
-func ClaudecfgAgentWhenPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgentWhenPlaceholder() })
+func HarnesscfgAgentWhenPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgentWhenPlaceholder() })
 }
 
-// ClaudecfgAgentWhenPlaceholder says "例如：修改代码后用它审查改动，排查 bug 与潜在问题"
+// HarnesscfgAgentWhenPlaceholder says "例如：修改代码后用它审查改动，排查 bug 与潜在问题"
 // in the language of msgs.
 //
 // Subagent 编辑页什么时候用的占位。
-func (msgs Messages) ClaudecfgAgentWhenPlaceholder() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgentWhenPlaceholder", nil)
+func (msgs Messages) HarnesscfgAgentWhenPlaceholder() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgentWhenPlaceholder", nil)
 }
 
-// ClaudecfgAgentPrompt says "系统提示词"
+// HarnesscfgAgentPrompt says "系统提示词"
 // in the language the app shows.
 //
 // Subagent 编辑页的一组和输入框。
-func ClaudecfgAgentPrompt() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgentPrompt() })
+func HarnesscfgAgentPrompt() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgentPrompt() })
 }
 
-// ClaudecfgAgentPrompt says "系统提示词"
+// HarnesscfgAgentPrompt says "系统提示词"
 // in the language of msgs.
 //
 // Subagent 编辑页的一组和输入框。
-func (msgs Messages) ClaudecfgAgentPrompt() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgentPrompt", nil)
+func (msgs Messages) HarnesscfgAgentPrompt() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgentPrompt", nil)
 }
 
-// ClaudecfgAgentPromptFooter says "设定它的角色与工作方式。它无法看到主对话，只能获取这段提示词与分派给它的任务。"
+// HarnesscfgAgentPromptFooter says "设定它的角色与工作方式。它无法看到主对话，只能获取这段提示词与分派给它的任务。"
 // in the language the app shows.
 //
 // Subagent 编辑页系统提示词一组下面的说明。
-func ClaudecfgAgentPromptFooter() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgentPromptFooter() })
+func HarnesscfgAgentPromptFooter() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgentPromptFooter() })
 }
 
-// ClaudecfgAgentPromptFooter says "设定它的角色与工作方式。它无法看到主对话，只能获取这段提示词与分派给它的任务。"
+// HarnesscfgAgentPromptFooter says "设定它的角色与工作方式。它无法看到主对话，只能获取这段提示词与分派给它的任务。"
 // in the language of msgs.
 //
 // Subagent 编辑页系统提示词一组下面的说明。
-func (msgs Messages) ClaudecfgAgentPromptFooter() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgentPromptFooter", nil)
+func (msgs Messages) HarnesscfgAgentPromptFooter() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgentPromptFooter", nil)
 }
 
-// ClaudecfgAgentPromptPlaceholder says "你是一名代码审查员……"
+// HarnesscfgAgentPromptPlaceholder says "你是一名代码审查员……"
 // in the language the app shows.
 //
 // Subagent 编辑页系统提示词的占位。
-func ClaudecfgAgentPromptPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgentPromptPlaceholder() })
+func HarnesscfgAgentPromptPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgentPromptPlaceholder() })
 }
 
-// ClaudecfgAgentPromptPlaceholder says "你是一名代码审查员……"
+// HarnesscfgAgentPromptPlaceholder says "你是一名代码审查员……"
 // in the language of msgs.
 //
 // Subagent 编辑页系统提示词的占位。
-func (msgs Messages) ClaudecfgAgentPromptPlaceholder() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgentPromptPlaceholder", nil)
+func (msgs Messages) HarnesscfgAgentPromptPlaceholder() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgentPromptPlaceholder", nil)
 }
 
-// ClaudecfgAgentExtraKeys says "另配置了 {keys}，保存时会原样保留。"
+// HarnesscfgAgentExtraKeys says "另配置了 {keys}，保存时会原样保留。"
 // in the language the app shows.
 //
 // Subagent 编辑页底下：文件里还有别的前言项。
-func ClaudecfgAgentExtraKeys(keys string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgentExtraKeys(keys) })
+func HarnesscfgAgentExtraKeys(keys string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgentExtraKeys(keys) })
 }
 
-// ClaudecfgAgentExtraKeys says "另配置了 {keys}，保存时会原样保留。"
+// HarnesscfgAgentExtraKeys says "另配置了 {keys}，保存时会原样保留。"
 // in the language of msgs.
 //
 // Subagent 编辑页底下：文件里还有别的前言项。
-func (msgs Messages) ClaudecfgAgentExtraKeys(keys string) string {
-	return Catalog.Format(msgs.locale, "claudecfgAgentExtraKeys", map[string]any{"keys": keys})
+func (msgs Messages) HarnesscfgAgentExtraKeys(keys string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgentExtraKeys", map[string]any{"keys": keys})
 }
 
-// ClaudecfgAgentModel says "模型"
+// HarnesscfgAgentModel says "模型"
 // in the language the app shows.
 //
 // Subagent 编辑页的一组和下拉。
-func ClaudecfgAgentModel() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgentModel() })
+func HarnesscfgAgentModel() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgentModel() })
 }
 
-// ClaudecfgAgentModel says "模型"
+// HarnesscfgAgentModel says "模型"
 // in the language of msgs.
 //
 // Subagent 编辑页的一组和下拉。
-func (msgs Messages) ClaudecfgAgentModel() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgentModel", nil)
+func (msgs Messages) HarnesscfgAgentModel() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgentModel", nil)
 }
 
-// ClaudecfgAgentEffort says "思考强度"
+// HarnesscfgAgentEffort says "思考强度"
 // in the language the app shows.
 //
 // Subagent 编辑页模型一组里选思考强度（前言的
-// effort）的一行和下拉；只有 Claude Code 有。
-func ClaudecfgAgentEffort() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgentEffort() })
+// effort）的一行和下拉；只有 编程助手 有。
+func HarnesscfgAgentEffort() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgentEffort() })
 }
 
-// ClaudecfgAgentEffort says "思考强度"
+// HarnesscfgAgentEffort says "思考强度"
 // in the language of msgs.
 //
 // Subagent 编辑页模型一组里选思考强度（前言的
-// effort）的一行和下拉；只有 Claude Code 有。
-func (msgs Messages) ClaudecfgAgentEffort() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgentEffort", nil)
+// effort）的一行和下拉；只有 编程助手 有。
+func (msgs Messages) HarnesscfgAgentEffort() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgentEffort", nil)
 }
 
-// ClaudecfgAgentEffortFollow says "跟随对话"
+// HarnesscfgAgentEffortFollow says "跟随对话"
 // in the language the app shows.
 //
 // Subagent 编辑页思考强度的选项：不写
 // effort，沿用会话的思考强度。
-func ClaudecfgAgentEffortFollow() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgentEffortFollow() })
+func HarnesscfgAgentEffortFollow() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgentEffortFollow() })
 }
 
-// ClaudecfgAgentEffortFollow says "跟随对话"
+// HarnesscfgAgentEffortFollow says "跟随对话"
 // in the language of msgs.
 //
 // Subagent 编辑页思考强度的选项：不写
 // effort，沿用会话的思考强度。
-func (msgs Messages) ClaudecfgAgentEffortFollow() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgentEffortFollow", nil)
+func (msgs Messages) HarnesscfgAgentEffortFollow() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgentEffortFollow", nil)
 }
 
-// ClaudecfgAgentModelFooter says "默认跟随主对话所用的模型。"
+// HarnesscfgAgentModelFooter says "默认跟随主对话所用的模型。"
 // in the language the app shows.
 //
 // Subagent 编辑页模型一组下面的说明。
-func ClaudecfgAgentModelFooter() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgentModelFooter() })
+func HarnesscfgAgentModelFooter() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgentModelFooter() })
 }
 
-// ClaudecfgAgentModelFooter says "默认跟随主对话所用的模型。"
+// HarnesscfgAgentModelFooter says "默认跟随主对话所用的模型。"
 // in the language of msgs.
 //
 // Subagent 编辑页模型一组下面的说明。
-func (msgs Messages) ClaudecfgAgentModelFooter() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgentModelFooter", nil)
+func (msgs Messages) HarnesscfgAgentModelFooter() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgentModelFooter", nil)
 }
 
-// ClaudecfgAgentToolsFooter says "关闭「全部工具」后仅可使用勾选的工具。MCP 工具格式为 mcp__服务器__…"
+// HarnesscfgAgentToolsFooter says "关闭「全部工具」后仅可使用勾选的工具。MCP 工具格式为 mcp__服务器__…"
 // in the language the app shows.
 //
 // Subagent 编辑页工具一组下面的说明。
-func ClaudecfgAgentToolsFooter() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgentToolsFooter() })
+func HarnesscfgAgentToolsFooter() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgentToolsFooter() })
 }
 
-// ClaudecfgAgentToolsFooter says "关闭「全部工具」后仅可使用勾选的工具。MCP 工具格式为 mcp__服务器__…"
+// HarnesscfgAgentToolsFooter says "关闭「全部工具」后仅可使用勾选的工具。MCP 工具格式为 mcp__服务器__…"
 // in the language of msgs.
 //
 // Subagent 编辑页工具一组下面的说明。
-func (msgs Messages) ClaudecfgAgentToolsFooter() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgentToolsFooter", nil)
+func (msgs Messages) HarnesscfgAgentToolsFooter() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgentToolsFooter", nil)
 }
 
-// ClaudecfgTools says "工具"
+// HarnesscfgTools says "工具"
 // in the language the app shows.
 //
 // Subagent 编辑页、MCP 服务器页、工具权限页的一组标题。
-func ClaudecfgTools() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgTools() })
+func HarnesscfgTools() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgTools() })
 }
 
-// ClaudecfgTools says "工具"
+// HarnesscfgTools says "工具"
 // in the language of msgs.
 //
 // Subagent 编辑页、MCP 服务器页、工具权限页的一组标题。
-func (msgs Messages) ClaudecfgTools() string {
-	return Catalog.Format(msgs.locale, "claudecfgTools", nil)
+func (msgs Messages) HarnesscfgTools() string {
+	return Catalog.Format(msgs.locale, "harnesscfgTools", nil)
 }
 
-// ClaudecfgToolsCount says "工具 · {count}"
+// HarnesscfgToolsCount says "工具 · {count}"
 // in the language the app shows.
 //
 // MCP 服务器页、工具权限页取到工具清单后的一组标题。
-func ClaudecfgToolsCount(count int) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgToolsCount(count) })
+func HarnesscfgToolsCount(count int) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgToolsCount(count) })
 }
 
-// ClaudecfgToolsCount says "工具 · {count}"
+// HarnesscfgToolsCount says "工具 · {count}"
 // in the language of msgs.
 //
 // MCP 服务器页、工具权限页取到工具清单后的一组标题。
-func (msgs Messages) ClaudecfgToolsCount(count int) string {
-	return Catalog.Format(msgs.locale, "claudecfgToolsCount", map[string]any{"count": count})
+func (msgs Messages) HarnesscfgToolsCount(count int) string {
+	return Catalog.Format(msgs.locale, "harnesscfgToolsCount", map[string]any{"count": count})
 }
 
-// ClaudecfgAllTools says "全部工具"
+// HarnesscfgAllTools says "全部工具"
 // in the language the app shows.
 //
 // Subagent 编辑页的开关。
-func ClaudecfgAllTools() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAllTools() })
+func HarnesscfgAllTools() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAllTools() })
 }
 
-// ClaudecfgAllTools says "全部工具"
+// HarnesscfgAllTools says "全部工具"
 // in the language of msgs.
 //
 // Subagent 编辑页的开关。
-func (msgs Messages) ClaudecfgAllTools() string {
-	return Catalog.Format(msgs.locale, "claudecfgAllTools", nil)
+func (msgs Messages) HarnesscfgAllTools() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAllTools", nil)
 }
 
-// ClaudecfgAllToolsSummary says "包括 MCP 工具"
+// HarnesscfgAllToolsSummary says "包括 MCP 工具"
 // in the language the app shows.
 //
 // 全部工具开关下面的说明。
-func ClaudecfgAllToolsSummary() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAllToolsSummary() })
+func HarnesscfgAllToolsSummary() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAllToolsSummary() })
 }
 
-// ClaudecfgAllToolsSummary says "包括 MCP 工具"
+// HarnesscfgAllToolsSummary says "包括 MCP 工具"
 // in the language of msgs.
 //
 // 全部工具开关下面的说明。
-func (msgs Messages) ClaudecfgAllToolsSummary() string {
-	return Catalog.Format(msgs.locale, "claudecfgAllToolsSummary", nil)
+func (msgs Messages) HarnesscfgAllToolsSummary() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAllToolsSummary", nil)
 }
 
-// ClaudecfgOtherTools says "其他工具"
+// HarnesscfgOtherTools says "其他工具"
 // in the language the app shows.
 //
 // Subagent 编辑页的输入框：不在清单里的工具。
-func ClaudecfgOtherTools() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgOtherTools() })
+func HarnesscfgOtherTools() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgOtherTools() })
 }
 
-// ClaudecfgOtherTools says "其他工具"
+// HarnesscfgOtherTools says "其他工具"
 // in the language of msgs.
 //
 // Subagent 编辑页的输入框：不在清单里的工具。
-func (msgs Messages) ClaudecfgOtherTools() string {
-	return Catalog.Format(msgs.locale, "claudecfgOtherTools", nil)
+func (msgs Messages) HarnesscfgOtherTools() string {
+	return Catalog.Format(msgs.locale, "harnesscfgOtherTools", nil)
 }
 
-// ClaudecfgAgentDeleteTitle says "删除子代理"
+// HarnesscfgAgentDeleteTitle says "删除子代理"
 // in the language the app shows.
 //
 // 删除 Subagent 的确认框标题。
-func ClaudecfgAgentDeleteTitle() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgentDeleteTitle() })
+func HarnesscfgAgentDeleteTitle() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgentDeleteTitle() })
 }
 
-// ClaudecfgAgentDeleteTitle says "删除子代理"
+// HarnesscfgAgentDeleteTitle says "删除子代理"
 // in the language of msgs.
 //
 // 删除 Subagent 的确认框标题。
-func (msgs Messages) ClaudecfgAgentDeleteTitle() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgentDeleteTitle", nil)
+func (msgs Messages) HarnesscfgAgentDeleteTitle() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgentDeleteTitle", nil)
 }
 
-// ClaudecfgAgentDeleteMessage says "确定删除「{name}」？删除后无法恢复。"
+// HarnesscfgAgentDeleteMessage says "确定删除「{name}」？删除后无法恢复。"
 // in the language the app shows.
 //
 // 删除 Subagent 的确认框说明。
-func ClaudecfgAgentDeleteMessage(name string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgentDeleteMessage(name) })
+func HarnesscfgAgentDeleteMessage(name string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgentDeleteMessage(name) })
 }
 
-// ClaudecfgAgentDeleteMessage says "确定删除「{name}」？删除后无法恢复。"
+// HarnesscfgAgentDeleteMessage says "确定删除「{name}」？删除后无法恢复。"
 // in the language of msgs.
 //
 // 删除 Subagent 的确认框说明。
-func (msgs Messages) ClaudecfgAgentDeleteMessage(name string) string {
-	return Catalog.Format(msgs.locale, "claudecfgAgentDeleteMessage", map[string]any{"name": name})
+func (msgs Messages) HarnesscfgAgentDeleteMessage(name string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgentDeleteMessage", map[string]any{"name": name})
 }
 
-// ClaudecfgMemoryLoadFailed says "读取记忆失败"
+// HarnesscfgMemoryLoadFailed says "读取记忆失败"
 // in the language the app shows.
 //
 // 记忆页读取失败时弹出提示的标题。
-func ClaudecfgMemoryLoadFailed() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMemoryLoadFailed() })
+func HarnesscfgMemoryLoadFailed() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMemoryLoadFailed() })
 }
 
-// ClaudecfgMemoryLoadFailed says "读取记忆失败"
+// HarnesscfgMemoryLoadFailed says "读取记忆失败"
 // in the language of msgs.
 //
 // 记忆页读取失败时弹出提示的标题。
-func (msgs Messages) ClaudecfgMemoryLoadFailed() string {
-	return Catalog.Format(msgs.locale, "claudecfgMemoryLoadFailed", nil)
+func (msgs Messages) HarnesscfgMemoryLoadFailed() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMemoryLoadFailed", nil)
 }
 
-// ClaudecfgMemoryTypeUser says "用户"
-// in the language the app shows.
-//
-// 一条记忆的类型。
-func ClaudecfgMemoryTypeUser() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMemoryTypeUser() })
-}
-
-// ClaudecfgMemoryTypeUser says "用户"
-// in the language of msgs.
-//
-// 一条记忆的类型。
-func (msgs Messages) ClaudecfgMemoryTypeUser() string {
-	return Catalog.Format(msgs.locale, "claudecfgMemoryTypeUser", nil)
-}
-
-// ClaudecfgMemoryTypeFeedback says "反馈"
-// in the language the app shows.
-//
-// 一条记忆的类型。
-func ClaudecfgMemoryTypeFeedback() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMemoryTypeFeedback() })
-}
-
-// ClaudecfgMemoryTypeFeedback says "反馈"
-// in the language of msgs.
-//
-// 一条记忆的类型。
-func (msgs Messages) ClaudecfgMemoryTypeFeedback() string {
-	return Catalog.Format(msgs.locale, "claudecfgMemoryTypeFeedback", nil)
-}
-
-// ClaudecfgMemoryTypeProject says "项目"
-// in the language the app shows.
-//
-// 一条记忆的类型。
-func ClaudecfgMemoryTypeProject() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMemoryTypeProject() })
-}
-
-// ClaudecfgMemoryTypeProject says "项目"
-// in the language of msgs.
-//
-// 一条记忆的类型。
-func (msgs Messages) ClaudecfgMemoryTypeProject() string {
-	return Catalog.Format(msgs.locale, "claudecfgMemoryTypeProject", nil)
-}
-
-// ClaudecfgMemoryTypeReference says "参考"
-// in the language the app shows.
-//
-// 一条记忆的类型。
-func ClaudecfgMemoryTypeReference() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMemoryTypeReference() })
-}
-
-// ClaudecfgMemoryTypeReference says "参考"
-// in the language of msgs.
-//
-// 一条记忆的类型。
-func (msgs Messages) ClaudecfgMemoryTypeReference() string {
-	return Catalog.Format(msgs.locale, "claudecfgMemoryTypeReference", nil)
-}
-
-// ClaudecfgMemoryInstructions says "用户指令"
+// HarnesscfgMemoryInstructions says "用户指令"
 // in the language the app shows.
 //
 // 记忆页的一组标题，也是编辑 CLAUDE.md 那一页的标题。
-func ClaudecfgMemoryInstructions() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMemoryInstructions() })
+func HarnesscfgMemoryInstructions() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMemoryInstructions() })
 }
 
-// ClaudecfgMemoryInstructions says "用户指令"
+// HarnesscfgMemoryInstructions says "用户指令"
 // in the language of msgs.
 //
 // 记忆页的一组标题，也是编辑 CLAUDE.md 那一页的标题。
-func (msgs Messages) ClaudecfgMemoryInstructions() string {
-	return Catalog.Format(msgs.locale, "claudecfgMemoryInstructions", nil)
+func (msgs Messages) HarnesscfgMemoryInstructions() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMemoryInstructions", nil)
 }
 
-// ClaudecfgMemoryInstructionsFooter says "{file} 用于存放给 {name} 的长期指令，所有项目通用。修改后对后续新建的对话生效。"
+// HarnesscfgMemoryInstructionsFooter says "{file} 用于存放给 {name} 的长期指令，所有项目通用。修改后对后续新建的对话生效。"
 // in the language the app shows.
 //
 // 记忆页「用户指令」一组的说明；file
 // 是所有项目通用的用户级指令文件（工具描述的
 // files.global_rules），name 是工具的短名。
-func ClaudecfgMemoryInstructionsFooter(file string, name string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMemoryInstructionsFooter(file, name) })
+func HarnesscfgMemoryInstructionsFooter(file string, name string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMemoryInstructionsFooter(file, name) })
 }
 
-// ClaudecfgMemoryInstructionsFooter says "{file} 用于存放给 {name} 的长期指令，所有项目通用。修改后对后续新建的对话生效。"
+// HarnesscfgMemoryInstructionsFooter says "{file} 用于存放给 {name} 的长期指令，所有项目通用。修改后对后续新建的对话生效。"
 // in the language of msgs.
 //
 // 记忆页「用户指令」一组的说明；file
 // 是所有项目通用的用户级指令文件（工具描述的
 // files.global_rules），name 是工具的短名。
-func (msgs Messages) ClaudecfgMemoryInstructionsFooter(file string, name string) string {
-	return Catalog.Format(msgs.locale, "claudecfgMemoryInstructionsFooter", map[string]any{"file": file, "name": name})
+func (msgs Messages) HarnesscfgMemoryInstructionsFooter(file string, name string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgMemoryInstructionsFooter", map[string]any{"file": file, "name": name})
 }
 
-// ClaudecfgMemoryInstructionsMissing says "尚未创建，打开即可编辑"
+// HarnesscfgMemoryInstructionsMissing says "尚未创建，打开即可编辑"
 // in the language the app shows.
 //
 // CLAUDE.md 一行的说明：文件还不存在。
-func ClaudecfgMemoryInstructionsMissing() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMemoryInstructionsMissing() })
+func HarnesscfgMemoryInstructionsMissing() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMemoryInstructionsMissing() })
 }
 
-// ClaudecfgMemoryInstructionsMissing says "尚未创建，打开即可编辑"
+// HarnesscfgMemoryInstructionsMissing says "尚未创建，打开即可编辑"
 // in the language of msgs.
 //
 // CLAUDE.md 一行的说明：文件还不存在。
-func (msgs Messages) ClaudecfgMemoryInstructionsMissing() string {
-	return Catalog.Format(msgs.locale, "claudecfgMemoryInstructionsMissing", nil)
+func (msgs Messages) HarnesscfgMemoryInstructionsMissing() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMemoryInstructionsMissing", nil)
 }
 
-// ClaudecfgMemoryInstructionsPlaceholder says "例如：使用中文回答；我的主要技术栈是 Go；修改代码前先说明改动方案"
+// HarnesscfgMemoryInstructionsPlaceholder says "例如：使用中文回答；我的主要技术栈是 Go；修改代码前先说明改动方案"
 // in the language the app shows.
 //
 // 编辑 CLAUDE.md 时正文的占位。
-func ClaudecfgMemoryInstructionsPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMemoryInstructionsPlaceholder() })
+func HarnesscfgMemoryInstructionsPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMemoryInstructionsPlaceholder() })
 }
 
-// ClaudecfgMemoryInstructionsPlaceholder says "例如：使用中文回答；我的主要技术栈是 Go；修改代码前先说明改动方案"
+// HarnesscfgMemoryInstructionsPlaceholder says "例如：使用中文回答；我的主要技术栈是 Go；修改代码前先说明改动方案"
 // in the language of msgs.
 //
 // 编辑 CLAUDE.md 时正文的占位。
-func (msgs Messages) ClaudecfgMemoryInstructionsPlaceholder() string {
-	return Catalog.Format(msgs.locale, "claudecfgMemoryInstructionsPlaceholder", nil)
+func (msgs Messages) HarnesscfgMemoryInstructionsPlaceholder() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMemoryInstructionsPlaceholder", nil)
 }
 
-// ClaudecfgAutoMemory says "自动记忆"
-// in the language the app shows.
-//
-// 记忆页的一组标题。
-func ClaudecfgAutoMemory() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAutoMemory() })
-}
-
-// ClaudecfgAutoMemory says "自动记忆"
-// in the language of msgs.
-//
-// 记忆页的一组标题。
-func (msgs Messages) ClaudecfgAutoMemory() string {
-	return Catalog.Format(msgs.locale, "claudecfgAutoMemory", nil)
-}
-
-// ClaudecfgAutoMemoryFooter says "{name} …"
-// in the language the app shows.
-//
-// 记忆页「自动记忆」一组的说明；name 是工具的短名。
-func ClaudecfgAutoMemoryFooter(name string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAutoMemoryFooter(name) })
-}
-
-// ClaudecfgAutoMemoryFooter says "{name} …"
-// in the language of msgs.
-//
-// 记忆页「自动记忆」一组的说明；name 是工具的短名。
-func (msgs Messages) ClaudecfgAutoMemoryFooter(name string) string {
-	return Catalog.Format(msgs.locale, "claudecfgAutoMemoryFooter", map[string]any{"name": name})
-}
-
-// ClaudecfgAutoMemoryForcedOff says "已被环境变量禁用，无法在此修改"
-// in the language the app shows.
-//
-// 启用自动记忆开关下面的说明。
-func ClaudecfgAutoMemoryForcedOff() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAutoMemoryForcedOff() })
-}
-
-// ClaudecfgAutoMemoryForcedOff says "已被环境变量禁用，无法在此修改"
-// in the language of msgs.
-//
-// 启用自动记忆开关下面的说明。
-func (msgs Messages) ClaudecfgAutoMemoryForcedOff() string {
-	return Catalog.Format(msgs.locale, "claudecfgAutoMemoryForcedOff", nil)
-}
-
-// ClaudecfgAutoMemoryEnable says "启用自动记忆"
-// in the language the app shows.
-//
-// 记忆页的开关。
-func ClaudecfgAutoMemoryEnable() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAutoMemoryEnable() })
-}
-
-// ClaudecfgAutoMemoryEnable says "启用自动记忆"
-// in the language of msgs.
-//
-// 记忆页的开关。
-func (msgs Messages) ClaudecfgAutoMemoryEnable() string {
-	return Catalog.Format(msgs.locale, "claudecfgAutoMemoryEnable", nil)
-}
-
-// ClaudecfgMemoryDir says "记忆目录"
-// in the language the app shows.
-//
-// 记忆页的一行：settings.json 里设的记忆目录。
-func ClaudecfgMemoryDir() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMemoryDir() })
-}
-
-// ClaudecfgMemoryDir says "记忆目录"
-// in the language of msgs.
-//
-// 记忆页的一行：settings.json 里设的记忆目录。
-func (msgs Messages) ClaudecfgMemoryDir() string {
-	return Catalog.Format(msgs.locale, "claudecfgMemoryDir", nil)
-}
-
-// ClaudecfgMemoryDirShared says "所有项目共用"
-// in the language the app shows.
-//
-// 记忆目录一行右边的值。
-func ClaudecfgMemoryDirShared() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMemoryDirShared() })
-}
-
-// ClaudecfgMemoryDirShared says "所有项目共用"
-// in the language of msgs.
-//
-// 记忆目录一行右边的值。
-func (msgs Messages) ClaudecfgMemoryDirShared() string {
-	return Catalog.Format(msgs.locale, "claudecfgMemoryDirShared", nil)
-}
-
-// ClaudecfgMemoryDefaultProject says "{project}（默认工作目录）"
+// HarnesscfgMemoryDefaultProject says "{project}（默认工作目录）"
 // in the language the app shows.
 //
 // 记忆页项目下拉里默认工作目录所在的那个项目。
-func ClaudecfgMemoryDefaultProject(project string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMemoryDefaultProject(project) })
+func HarnesscfgMemoryDefaultProject(project string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMemoryDefaultProject(project) })
 }
 
-// ClaudecfgMemoryDefaultProject says "{project}（默认工作目录）"
+// HarnesscfgMemoryDefaultProject says "{project}（默认工作目录）"
 // in the language of msgs.
 //
 // 记忆页项目下拉里默认工作目录所在的那个项目。
-func (msgs Messages) ClaudecfgMemoryDefaultProject(project string) string {
-	return Catalog.Format(msgs.locale, "claudecfgMemoryDefaultProject", map[string]any{"project": project})
+func (msgs Messages) HarnesscfgMemoryDefaultProject(project string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgMemoryDefaultProject", map[string]any{"project": project})
 }
 
-// ClaudecfgMemoryProject says "项目"
+// HarnesscfgMemoryProject says "项目"
 // in the language the app shows.
 //
 // 记忆页的下拉：看哪个项目的自动记忆。
-func ClaudecfgMemoryProject() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMemoryProject() })
+func HarnesscfgMemoryProject() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMemoryProject() })
 }
 
-// ClaudecfgMemoryProject says "项目"
+// HarnesscfgMemoryProject says "项目"
 // in the language of msgs.
 //
 // 记忆页的下拉：看哪个项目的自动记忆。
-func (msgs Messages) ClaudecfgMemoryProject() string {
-	return Catalog.Format(msgs.locale, "claudecfgMemoryProject", nil)
+func (msgs Messages) HarnesscfgMemoryProject() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMemoryProject", nil)
 }
 
-// ClaudecfgMemoryIndexMissing says "记忆索引，尚未创建"
+// HarnesscfgMemoryIndexMissing says "记忆索引，尚未创建"
 // in the language the app shows.
 //
 // MEMORY.md 一行的说明：文件还不存在。
-func ClaudecfgMemoryIndexMissing() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMemoryIndexMissing() })
+func HarnesscfgMemoryIndexMissing() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMemoryIndexMissing() })
 }
 
-// ClaudecfgMemoryIndexMissing says "记忆索引，尚未创建"
+// HarnesscfgMemoryIndexMissing says "记忆索引，尚未创建"
 // in the language of msgs.
 //
 // MEMORY.md 一行的说明：文件还不存在。
-func (msgs Messages) ClaudecfgMemoryIndexMissing() string {
-	return Catalog.Format(msgs.locale, "claudecfgMemoryIndexMissing", nil)
+func (msgs Messages) HarnesscfgMemoryIndexMissing() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMemoryIndexMissing", nil)
 }
 
-// ClaudecfgMemoryIndex says "记忆索引"
+// HarnesscfgMemoryIndex says "记忆索引"
 // in the language the app shows.
 //
 // MEMORY.md 一行的说明。
-func ClaudecfgMemoryIndex() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMemoryIndex() })
+func HarnesscfgMemoryIndex() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMemoryIndex() })
 }
 
-// ClaudecfgMemoryIndex says "记忆索引"
+// HarnesscfgMemoryIndex says "记忆索引"
 // in the language of msgs.
 //
 // MEMORY.md 一行的说明。
-func (msgs Messages) ClaudecfgMemoryIndex() string {
-	return Catalog.Format(msgs.locale, "claudecfgMemoryIndex", nil)
+func (msgs Messages) HarnesscfgMemoryIndex() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMemoryIndex", nil)
 }
 
-// ClaudecfgMemoryIndexPlaceholder says "一行一条记忆：- [标题](文件名.md) — 一句话说明"
+// HarnesscfgMemoryIndexPlaceholder says "一行一条记忆：- [标题](文件名.md) — 一句话说明"
 // in the language the app shows.
 //
 // 编辑 MEMORY.md 时正文的占位。
-func ClaudecfgMemoryIndexPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMemoryIndexPlaceholder() })
+func HarnesscfgMemoryIndexPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMemoryIndexPlaceholder() })
 }
 
-// ClaudecfgMemoryIndexPlaceholder says "一行一条记忆：- [标题](文件名.md) — 一句话说明"
+// HarnesscfgMemoryIndexPlaceholder says "一行一条记忆：- [标题](文件名.md) — 一句话说明"
 // in the language of msgs.
 //
 // 编辑 MEMORY.md 时正文的占位。
-func (msgs Messages) ClaudecfgMemoryIndexPlaceholder() string {
-	return Catalog.Format(msgs.locale, "claudecfgMemoryIndexPlaceholder", nil)
+func (msgs Messages) HarnesscfgMemoryIndexPlaceholder() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMemoryIndexPlaceholder", nil)
 }
 
-// ClaudecfgMemoryFiles says "记忆 · {count}"
-// in the language the app shows.
-//
-// 记忆页列出各条记忆的一组标题。
-func ClaudecfgMemoryFiles(count int) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMemoryFiles(count) })
-}
-
-// ClaudecfgMemoryFiles says "记忆 · {count}"
-// in the language of msgs.
-//
-// 记忆页列出各条记忆的一组标题。
-func (msgs Messages) ClaudecfgMemoryFiles(count int) string {
-	return Catalog.Format(msgs.locale, "claudecfgMemoryFiles", map[string]any{"count": count})
-}
-
-// ClaudecfgMemoryFilesEmpty says "该项目暂无记忆"
+// HarnesscfgMemoryFilesEmpty says "该项目暂无记忆"
 // in the language the app shows.
 //
 // 记忆页这个项目没有记忆时的一行。
-func ClaudecfgMemoryFilesEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMemoryFilesEmpty() })
+func HarnesscfgMemoryFilesEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMemoryFilesEmpty() })
 }
 
-// ClaudecfgMemoryFilesEmpty says "该项目暂无记忆"
+// HarnesscfgMemoryFilesEmpty says "该项目暂无记忆"
 // in the language of msgs.
 //
 // 记忆页这个项目没有记忆时的一行。
-func (msgs Messages) ClaudecfgMemoryFilesEmpty() string {
-	return Catalog.Format(msgs.locale, "claudecfgMemoryFilesEmpty", nil)
+func (msgs Messages) HarnesscfgMemoryFilesEmpty() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMemoryFilesEmpty", nil)
 }
 
-// ClaudecfgMemoryFilesEmptyHint says "让模型记住的内容会显示在这里"
+// HarnesscfgMemoryFilesEmptyHint says "让模型记住的内容会显示在这里"
 // in the language the app shows.
 //
 // 没有记忆那一行的说明。
-func ClaudecfgMemoryFilesEmptyHint() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMemoryFilesEmptyHint() })
+func HarnesscfgMemoryFilesEmptyHint() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMemoryFilesEmptyHint() })
 }
 
-// ClaudecfgMemoryFilesEmptyHint says "让模型记住的内容会显示在这里"
+// HarnesscfgMemoryFilesEmptyHint says "让模型记住的内容会显示在这里"
 // in the language of msgs.
 //
 // 没有记忆那一行的说明。
-func (msgs Messages) ClaudecfgMemoryFilesEmptyHint() string {
-	return Catalog.Format(msgs.locale, "claudecfgMemoryFilesEmptyHint", nil)
+func (msgs Messages) HarnesscfgMemoryFilesEmptyHint() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMemoryFilesEmptyHint", nil)
 }
 
-// ClaudecfgDocumentOverLimit says "超过上限"
+// HarnesscfgDocumentOverLimit says "超过上限"
 // in the language the app shows.
 //
 // 编辑记忆文件时顶上一行：文件超过 1 MiB。
-func ClaudecfgDocumentOverLimit() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgDocumentOverLimit() })
+func HarnesscfgDocumentOverLimit() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgDocumentOverLimit() })
 }
 
-// ClaudecfgDocumentOverLimit says "超过上限"
+// HarnesscfgDocumentOverLimit says "超过上限"
 // in the language of msgs.
 //
 // 编辑记忆文件时顶上一行：文件超过 1 MiB。
-func (msgs Messages) ClaudecfgDocumentOverLimit() string {
-	return Catalog.Format(msgs.locale, "claudecfgDocumentOverLimit", nil)
+func (msgs Messages) HarnesscfgDocumentOverLimit() string {
+	return Catalog.Format(msgs.locale, "harnesscfgDocumentOverLimit", nil)
 }
 
-// ClaudecfgDocumentUnsaved says "未保存的更改"
+// HarnesscfgDocumentUnsaved says "未保存的更改"
 // in the language the app shows.
 //
 // 编辑记忆文件时底下一行：有没保存的改动。
-func ClaudecfgDocumentUnsaved() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgDocumentUnsaved() })
+func HarnesscfgDocumentUnsaved() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgDocumentUnsaved() })
 }
 
-// ClaudecfgDocumentUnsaved says "未保存的更改"
+// HarnesscfgDocumentUnsaved says "未保存的更改"
 // in the language of msgs.
 //
 // 编辑记忆文件时底下一行：有没保存的改动。
-func (msgs Messages) ClaudecfgDocumentUnsaved() string {
-	return Catalog.Format(msgs.locale, "claudecfgDocumentUnsaved", nil)
+func (msgs Messages) HarnesscfgDocumentUnsaved() string {
+	return Catalog.Format(msgs.locale, "harnesscfgDocumentUnsaved", nil)
 }
 
-// ClaudecfgDocumentTooLarge says "已超过 1 MiB 上限，请精简内容"
+// HarnesscfgDocumentTooLarge says "已超过 1 MiB 上限，请精简内容"
 // in the language the app shows.
 //
 // 编辑记忆文件时底下一行：太大存不了。
-func ClaudecfgDocumentTooLarge() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgDocumentTooLarge() })
+func HarnesscfgDocumentTooLarge() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgDocumentTooLarge() })
 }
 
-// ClaudecfgDocumentTooLarge says "已超过 1 MiB 上限，请精简内容"
+// HarnesscfgDocumentTooLarge says "已超过 1 MiB 上限，请精简内容"
 // in the language of msgs.
 //
 // 编辑记忆文件时底下一行：太大存不了。
-func (msgs Messages) ClaudecfgDocumentTooLarge() string {
-	return Catalog.Format(msgs.locale, "claudecfgDocumentTooLarge", nil)
+func (msgs Messages) HarnesscfgDocumentTooLarge() string {
+	return Catalog.Format(msgs.locale, "harnesscfgDocumentTooLarge", nil)
 }
 
-// ClaudecfgConflictTitle says "文件已发生变更"
+// HarnesscfgConflictTitle says "文件已发生变更"
 // in the language the app shows.
 //
 // 保存记忆文件时发现文件在编辑期间被改过的确认框标题。
-func ClaudecfgConflictTitle() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgConflictTitle() })
+func HarnesscfgConflictTitle() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgConflictTitle() })
 }
 
-// ClaudecfgConflictTitle says "文件已发生变更"
+// HarnesscfgConflictTitle says "文件已发生变更"
 // in the language of msgs.
 //
 // 保存记忆文件时发现文件在编辑期间被改过的确认框标题。
-func (msgs Messages) ClaudecfgConflictTitle() string {
-	return Catalog.Format(msgs.locale, "claudecfgConflictTitle", nil)
+func (msgs Messages) HarnesscfgConflictTitle() string {
+	return Catalog.Format(msgs.locale, "harnesscfgConflictTitle", nil)
 }
 
-// ClaudecfgConflictMessage says "编辑期间该文件已有改动，可能来自对话。继续保存将用当前内容覆盖。"
+// HarnesscfgConflictMessage says "编辑期间该文件已有改动，可能来自对话。继续保存将用当前内容覆盖。"
 // in the language the app shows.
 //
 // 文件已经变了确认框的说明。
-func ClaudecfgConflictMessage() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgConflictMessage() })
+func HarnesscfgConflictMessage() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgConflictMessage() })
 }
 
-// ClaudecfgConflictMessage says "编辑期间该文件已有改动，可能来自对话。继续保存将用当前内容覆盖。"
+// HarnesscfgConflictMessage says "编辑期间该文件已有改动，可能来自对话。继续保存将用当前内容覆盖。"
 // in the language of msgs.
 //
 // 文件已经变了确认框的说明。
-func (msgs Messages) ClaudecfgConflictMessage() string {
-	return Catalog.Format(msgs.locale, "claudecfgConflictMessage", nil)
+func (msgs Messages) HarnesscfgConflictMessage() string {
+	return Catalog.Format(msgs.locale, "harnesscfgConflictMessage", nil)
 }
 
 // CommonSaveAnyway says "仍然保存"
@@ -3161,810 +2787,792 @@ func (msgs Messages) CommonSaveAnyway() string {
 	return Catalog.Format(msgs.locale, "commonSaveAnyway", nil)
 }
 
-// ClaudecfgMemoryDeleteTitle says "删除这条记忆"
+// HarnesscfgMemoryDeleteTitle says "删除这条记忆"
 // in the language the app shows.
 //
 // 删除一条记忆的确认框标题。
-func ClaudecfgMemoryDeleteTitle() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMemoryDeleteTitle() })
+func HarnesscfgMemoryDeleteTitle() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMemoryDeleteTitle() })
 }
 
-// ClaudecfgMemoryDeleteTitle says "删除这条记忆"
+// HarnesscfgMemoryDeleteTitle says "删除这条记忆"
 // in the language of msgs.
 //
 // 删除一条记忆的确认框标题。
-func (msgs Messages) ClaudecfgMemoryDeleteTitle() string {
-	return Catalog.Format(msgs.locale, "claudecfgMemoryDeleteTitle", nil)
+func (msgs Messages) HarnesscfgMemoryDeleteTitle() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMemoryDeleteTitle", nil)
 }
 
-// ClaudecfgMemoryDeleteMessage says "将删除 {file}，并从 MEMORY.md 中移除对应条目。删除后无法恢复。"
+// HarnesscfgMemoryDeleteMessage says "将删除 {file}，并从 MEMORY.md 中移除对应条目。删除后无法恢复。"
 // in the language the app shows.
 //
 // 删除一条记忆的确认框说明。
-func ClaudecfgMemoryDeleteMessage(file string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMemoryDeleteMessage(file) })
+func HarnesscfgMemoryDeleteMessage(file string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMemoryDeleteMessage(file) })
 }
 
-// ClaudecfgMemoryDeleteMessage says "将删除 {file}，并从 MEMORY.md 中移除对应条目。删除后无法恢复。"
+// HarnesscfgMemoryDeleteMessage says "将删除 {file}，并从 MEMORY.md 中移除对应条目。删除后无法恢复。"
 // in the language of msgs.
 //
 // 删除一条记忆的确认框说明。
-func (msgs Messages) ClaudecfgMemoryDeleteMessage(file string) string {
-	return Catalog.Format(msgs.locale, "claudecfgMemoryDeleteMessage", map[string]any{"file": file})
+func (msgs Messages) HarnesscfgMemoryDeleteMessage(file string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgMemoryDeleteMessage", map[string]any{"file": file})
 }
 
-// ClaudecfgMcpTypeCommand says "命令"
+// HarnesscfgMcpTypeCommand says "命令"
 // in the language the app shows.
 //
 // MCP
 // 服务器的类型：本地命令（stdio）；也是添加对话框和详情页里命令的标签。
-func ClaudecfgMcpTypeCommand() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpTypeCommand() })
+func HarnesscfgMcpTypeCommand() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpTypeCommand() })
 }
 
-// ClaudecfgMcpTypeCommand says "命令"
+// HarnesscfgMcpTypeCommand says "命令"
 // in the language of msgs.
 //
 // MCP
 // 服务器的类型：本地命令（stdio）；也是添加对话框和详情页里命令的标签。
-func (msgs Messages) ClaudecfgMcpTypeCommand() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpTypeCommand", nil)
+func (msgs Messages) HarnesscfgMcpTypeCommand() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpTypeCommand", nil)
 }
 
-// ClaudecfgMcpScopeUser says "所有项目"
+// HarnesscfgMcpScopeUser says "所有项目"
 // in the language the app shows.
 //
 // MCP 服务器的范围：用户配置。
-func ClaudecfgMcpScopeUser() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpScopeUser() })
+func HarnesscfgMcpScopeUser() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpScopeUser() })
 }
 
-// ClaudecfgMcpScopeUser says "所有项目"
+// HarnesscfgMcpScopeUser says "所有项目"
 // in the language of msgs.
 //
 // MCP 服务器的范围：用户配置。
-func (msgs Messages) ClaudecfgMcpScopeUser() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpScopeUser", nil)
+func (msgs Messages) HarnesscfgMcpScopeUser() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpScopeUser", nil)
 }
 
-// ClaudecfgMcpScopeLocal says "仅限默认工作目录"
+// HarnesscfgMcpScopeLocal says "仅限默认工作目录"
 // in the language the app shows.
 //
 // MCP 服务器的范围：本地配置。
-func ClaudecfgMcpScopeLocal() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpScopeLocal() })
+func HarnesscfgMcpScopeLocal() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpScopeLocal() })
 }
 
-// ClaudecfgMcpScopeLocal says "仅限默认工作目录"
+// HarnesscfgMcpScopeLocal says "仅限默认工作目录"
 // in the language of msgs.
 //
 // MCP 服务器的范围：本地配置。
-func (msgs Messages) ClaudecfgMcpScopeLocal() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpScopeLocal", nil)
+func (msgs Messages) HarnesscfgMcpScopeLocal() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpScopeLocal", nil)
 }
 
-// ClaudecfgMcpScopeProject says "项目的 .mcp.json"
+// HarnesscfgMcpScopeProject says "项目的 .mcp.json"
 // in the language the app shows.
 //
 // MCP 服务器的范围：项目配置。
-func ClaudecfgMcpScopeProject() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpScopeProject() })
+func HarnesscfgMcpScopeProject() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpScopeProject() })
 }
 
-// ClaudecfgMcpScopeProject says "项目的 .mcp.json"
+// HarnesscfgMcpScopeProject says "项目的 .mcp.json"
 // in the language of msgs.
 //
 // MCP 服务器的范围：项目配置。
-func (msgs Messages) ClaudecfgMcpScopeProject() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpScopeProject", nil)
+func (msgs Messages) HarnesscfgMcpScopeProject() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpScopeProject", nil)
 }
 
-// ClaudecfgMcpStateChecking says "检查中…"
+// HarnesscfgMcpStateChecking says "检查中…"
 // in the language the app shows.
 //
 // MCP 服务器的状态：健康检查还没回来。
-func ClaudecfgMcpStateChecking() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpStateChecking() })
+func HarnesscfgMcpStateChecking() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpStateChecking() })
 }
 
-// ClaudecfgMcpStateChecking says "检查中…"
+// HarnesscfgMcpStateChecking says "检查中…"
 // in the language of msgs.
 //
 // MCP 服务器的状态：健康检查还没回来。
-func (msgs Messages) ClaudecfgMcpStateChecking() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpStateChecking", nil)
+func (msgs Messages) HarnesscfgMcpStateChecking() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpStateChecking", nil)
 }
 
-// ClaudecfgMcpStateConnected says "已连接"
+// HarnesscfgMcpStateConnected says "已连接"
 // in the language the app shows.
 //
 // MCP 服务器的状态。
-func ClaudecfgMcpStateConnected() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpStateConnected() })
+func HarnesscfgMcpStateConnected() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpStateConnected() })
 }
 
-// ClaudecfgMcpStateConnected says "已连接"
+// HarnesscfgMcpStateConnected says "已连接"
 // in the language of msgs.
 //
 // MCP 服务器的状态。
-func (msgs Messages) ClaudecfgMcpStateConnected() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpStateConnected", nil)
+func (msgs Messages) HarnesscfgMcpStateConnected() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpStateConnected", nil)
 }
 
-// ClaudecfgMcpStatePartial says "已连接 · 获取工具失败"
+// HarnesscfgMcpStatePartial says "已连接 · 获取工具失败"
 // in the language the app shows.
 //
 // MCP 服务器的状态。
-func ClaudecfgMcpStatePartial() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpStatePartial() })
+func HarnesscfgMcpStatePartial() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpStatePartial() })
 }
 
-// ClaudecfgMcpStatePartial says "已连接 · 获取工具失败"
+// HarnesscfgMcpStatePartial says "已连接 · 获取工具失败"
 // in the language of msgs.
 //
 // MCP 服务器的状态。
-func (msgs Messages) ClaudecfgMcpStatePartial() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpStatePartial", nil)
+func (msgs Messages) HarnesscfgMcpStatePartial() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpStatePartial", nil)
 }
 
-// ClaudecfgMcpStateFailed says "无法连接"
+// HarnesscfgMcpStateFailed says "无法连接"
 // in the language the app shows.
 //
 // MCP 服务器的状态。
-func ClaudecfgMcpStateFailed() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpStateFailed() })
+func HarnesscfgMcpStateFailed() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpStateFailed() })
 }
 
-// ClaudecfgMcpStateFailed says "无法连接"
+// HarnesscfgMcpStateFailed says "无法连接"
 // in the language of msgs.
 //
 // MCP 服务器的状态。
-func (msgs Messages) ClaudecfgMcpStateFailed() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpStateFailed", nil)
+func (msgs Messages) HarnesscfgMcpStateFailed() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpStateFailed", nil)
 }
 
-// ClaudecfgMcpStateAuth says "需要登录"
+// HarnesscfgMcpStateAuth says "需要登录"
 // in the language the app shows.
 //
 // MCP 服务器的状态。
-func ClaudecfgMcpStateAuth() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpStateAuth() })
+func HarnesscfgMcpStateAuth() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpStateAuth() })
 }
 
-// ClaudecfgMcpStateAuth says "需要登录"
+// HarnesscfgMcpStateAuth says "需要登录"
 // in the language of msgs.
 //
 // MCP 服务器的状态。
-func (msgs Messages) ClaudecfgMcpStateAuth() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpStateAuth", nil)
+func (msgs Messages) HarnesscfgMcpStateAuth() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpStateAuth", nil)
 }
 
-// ClaudecfgMcpStatePending says "等待批准"
+// HarnesscfgMcpStatePending says "等待批准"
 // in the language the app shows.
 //
 // MCP 服务器的状态：项目的 .mcp.json
 // 里的服务器还没批准。
-func ClaudecfgMcpStatePending() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpStatePending() })
+func HarnesscfgMcpStatePending() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpStatePending() })
 }
 
-// ClaudecfgMcpStatePending says "等待批准"
+// HarnesscfgMcpStatePending says "等待批准"
 // in the language of msgs.
 //
 // MCP 服务器的状态：项目的 .mcp.json
 // 里的服务器还没批准。
-func (msgs Messages) ClaudecfgMcpStatePending() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpStatePending", nil)
+func (msgs Messages) HarnesscfgMcpStatePending() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpStatePending", nil)
 }
 
-// ClaudecfgMcpStateRejected says "已拒绝"
+// HarnesscfgMcpStateRejected says "已拒绝"
 // in the language the app shows.
 //
 // MCP 服务器的状态。
-func ClaudecfgMcpStateRejected() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpStateRejected() })
+func HarnesscfgMcpStateRejected() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpStateRejected() })
 }
 
-// ClaudecfgMcpStateRejected says "已拒绝"
+// HarnesscfgMcpStateRejected says "已拒绝"
 // in the language of msgs.
 //
 // MCP 服务器的状态。
-func (msgs Messages) ClaudecfgMcpStateRejected() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpStateRejected", nil)
+func (msgs Messages) HarnesscfgMcpStateRejected() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpStateRejected", nil)
 }
 
-// ClaudecfgMcpStateDisabled says "已停用"
+// HarnesscfgMcpStateDisabled says "已停用"
 // in the language the app shows.
 //
 // MCP 服务器的状态。
-func ClaudecfgMcpStateDisabled() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpStateDisabled() })
+func HarnesscfgMcpStateDisabled() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpStateDisabled() })
 }
 
-// ClaudecfgMcpStateDisabled says "已停用"
+// HarnesscfgMcpStateDisabled says "已停用"
 // in the language of msgs.
 //
 // MCP 服务器的状态。
-func (msgs Messages) ClaudecfgMcpStateDisabled() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpStateDisabled", nil)
+func (msgs Messages) HarnesscfgMcpStateDisabled() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpStateDisabled", nil)
 }
 
-// ClaudecfgMcpStateShadowed says "未生效"
+// HarnesscfgMcpStateShadowed says "未生效"
 // in the language the app shows.
 //
 // MCP 服务器的状态：被同名服务器盖住。
-func ClaudecfgMcpStateShadowed() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpStateShadowed() })
+func HarnesscfgMcpStateShadowed() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpStateShadowed() })
 }
 
-// ClaudecfgMcpStateShadowed says "未生效"
+// HarnesscfgMcpStateShadowed says "未生效"
 // in the language of msgs.
 //
 // MCP 服务器的状态：被同名服务器盖住。
-func (msgs Messages) ClaudecfgMcpStateShadowed() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpStateShadowed", nil)
+func (msgs Messages) HarnesscfgMcpStateShadowed() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpStateShadowed", nil)
 }
 
-// ClaudecfgMcpStateUnknown says "未知"
+// HarnesscfgMcpStateUnknown says "未知"
 // in the language the app shows.
 //
 // MCP 服务器的状态：健康检查里没有它。
-func ClaudecfgMcpStateUnknown() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpStateUnknown() })
+func HarnesscfgMcpStateUnknown() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpStateUnknown() })
 }
 
-// ClaudecfgMcpStateUnknown says "未知"
+// HarnesscfgMcpStateUnknown says "未知"
 // in the language of msgs.
 //
 // MCP 服务器的状态：健康检查里没有它。
-func (msgs Messages) ClaudecfgMcpStateUnknown() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpStateUnknown", nil)
+func (msgs Messages) HarnesscfgMcpStateUnknown() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpStateUnknown", nil)
 }
 
-// ClaudecfgMcpLoadFailed says "读取 MCP 配置失败"
+// HarnesscfgMcpLoadFailed says "读取 MCP 配置失败"
 // in the language the app shows.
 //
 // MCP 服务器页读取失败时弹出提示的标题。
-func ClaudecfgMcpLoadFailed() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpLoadFailed() })
+func HarnesscfgMcpLoadFailed() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpLoadFailed() })
 }
 
-// ClaudecfgMcpLoadFailed says "读取 MCP 配置失败"
+// HarnesscfgMcpLoadFailed says "读取 MCP 配置失败"
 // in the language of msgs.
 //
 // MCP 服务器页读取失败时弹出提示的标题。
-func (msgs Messages) ClaudecfgMcpLoadFailed() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpLoadFailed", nil)
+func (msgs Messages) HarnesscfgMcpLoadFailed() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpLoadFailed", nil)
 }
 
-// ClaudecfgMcpRecheck says "重新检查"
+// HarnesscfgMcpRecheck says "重新检查"
 // in the language the app shows.
 //
 // MCP 服务器页右上角的按钮：重新做健康检查。
-func ClaudecfgMcpRecheck() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpRecheck() })
+func HarnesscfgMcpRecheck() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpRecheck() })
 }
 
-// ClaudecfgMcpRecheck says "重新检查"
+// HarnesscfgMcpRecheck says "重新检查"
 // in the language of msgs.
 //
 // MCP 服务器页右上角的按钮：重新做健康检查。
-func (msgs Messages) ClaudecfgMcpRecheck() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpRecheck", nil)
+func (msgs Messages) HarnesscfgMcpRecheck() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpRecheck", nil)
 }
 
-// ClaudecfgMcpAdd says "添加服务器"
+// HarnesscfgMcpAdd says "添加服务器"
 // in the language the app shows.
 //
 // MCP 服务器页右上角的按钮，也是添加对话框的标题。
-func ClaudecfgMcpAdd() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpAdd() })
+func HarnesscfgMcpAdd() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpAdd() })
 }
 
-// ClaudecfgMcpAdd says "添加服务器"
+// HarnesscfgMcpAdd says "添加服务器"
 // in the language of msgs.
 //
 // MCP 服务器页右上角的按钮，也是添加对话框的标题。
-func (msgs Messages) ClaudecfgMcpAdd() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpAdd", nil)
+func (msgs Messages) HarnesscfgMcpAdd() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpAdd", nil)
 }
 
-// ClaudecfgMcpFooter says "新增的服务器对所有项目生效，修改将在后续新建的对话中生效。"
+// HarnesscfgMcpFooter says "新增的服务器对所有项目生效，修改将在后续新建的对话中生效。"
 // in the language the app shows.
 //
 // MCP 服务器页一组下面的说明。
-func ClaudecfgMcpFooter() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpFooter() })
+func HarnesscfgMcpFooter() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpFooter() })
 }
 
-// ClaudecfgMcpFooter says "新增的服务器对所有项目生效，修改将在后续新建的对话中生效。"
+// HarnesscfgMcpFooter says "新增的服务器对所有项目生效，修改将在后续新建的对话中生效。"
 // in the language of msgs.
 //
 // MCP 服务器页一组下面的说明。
-func (msgs Messages) ClaudecfgMcpFooter() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpFooter", nil)
+func (msgs Messages) HarnesscfgMcpFooter() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpFooter", nil)
 }
 
-// ClaudecfgMcpStatusFailed says "状态检查失败：{error}"
+// HarnesscfgMcpStatusFailed says "状态检查失败：{error}"
 // in the language the app shows.
 //
 // MCP 服务器页一组下面：健康检查没成功。
-func ClaudecfgMcpStatusFailed(error string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpStatusFailed(error) })
+func HarnesscfgMcpStatusFailed(error string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpStatusFailed(error) })
 }
 
-// ClaudecfgMcpStatusFailed says "状态检查失败：{error}"
+// HarnesscfgMcpStatusFailed says "状态检查失败：{error}"
 // in the language of msgs.
 //
 // MCP 服务器页一组下面：健康检查没成功。
-func (msgs Messages) ClaudecfgMcpStatusFailed(error string) string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpStatusFailed", map[string]any{"error": error})
+func (msgs Messages) HarnesscfgMcpStatusFailed(error string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpStatusFailed", map[string]any{"error": error})
 }
 
-// ClaudecfgMcpServersCount says "服务器 · {count}"
+// HarnesscfgMcpServersCount says "服务器 · {count}"
 // in the language the app shows.
 //
 // MCP 服务器页一组的标题和个数。
-func ClaudecfgMcpServersCount(count int) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpServersCount(count) })
+func HarnesscfgMcpServersCount(count int) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpServersCount(count) })
 }
 
-// ClaudecfgMcpServersCount says "服务器 · {count}"
+// HarnesscfgMcpServersCount says "服务器 · {count}"
 // in the language of msgs.
 //
 // MCP 服务器页一组的标题和个数。
-func (msgs Messages) ClaudecfgMcpServersCount(count int) string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpServersCount", map[string]any{"count": count})
+func (msgs Messages) HarnesscfgMcpServersCount(count int) string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpServersCount", map[string]any{"count": count})
 }
 
-// ClaudecfgMcpEmpty says "暂无 MCP 服务器"
+// HarnesscfgMcpEmpty says "暂无 MCP 服务器"
 // in the language the app shows.
 //
 // MCP 服务器页没有服务器时的一行。
-func ClaudecfgMcpEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpEmpty() })
+func HarnesscfgMcpEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpEmpty() })
 }
 
-// ClaudecfgMcpEmpty says "暂无 MCP 服务器"
+// HarnesscfgMcpEmpty says "暂无 MCP 服务器"
 // in the language of msgs.
 //
 // MCP 服务器页没有服务器时的一行。
-func (msgs Messages) ClaudecfgMcpEmpty() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpEmpty", nil)
+func (msgs Messages) HarnesscfgMcpEmpty() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpEmpty", nil)
 }
 
-// ClaudecfgMcpEmptyHint says "点击右上角的「添加服务器」"
+// HarnesscfgMcpEmptyHint says "点击右上角的「添加服务器」"
 // in the language the app shows.
 //
 // 没有 MCP 服务器那一行的说明。
-func ClaudecfgMcpEmptyHint() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpEmptyHint() })
+func HarnesscfgMcpEmptyHint() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpEmptyHint() })
 }
 
-// ClaudecfgMcpEmptyHint says "点击右上角的「添加服务器」"
+// HarnesscfgMcpEmptyHint says "点击右上角的「添加服务器」"
 // in the language of msgs.
 //
 // 没有 MCP 服务器那一行的说明。
-func (msgs Messages) ClaudecfgMcpEmptyHint() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpEmptyHint", nil)
+func (msgs Messages) HarnesscfgMcpEmptyHint() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpEmptyHint", nil)
 }
 
-// ClaudecfgMcpConnectors says "{name} 账号的连接器"
-// in the language the app shows.
-//
-// MCP 服务器页的一组：账号上的连接器；name
-// 是工具的短名（工具描述的 names.short）。
-func ClaudecfgMcpConnectors(name string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpConnectors(name) })
-}
-
-// ClaudecfgMcpConnectors says "{name} 账号的连接器"
-// in the language of msgs.
-//
-// MCP 服务器页的一组：账号上的连接器；name
-// 是工具的短名（工具描述的 names.short）。
-func (msgs Messages) ClaudecfgMcpConnectors(name string) string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpConnectors", map[string]any{"name": name})
-}
-
-// ClaudecfgMcpBudgetTitle says "Codex 工具数量预算"
+// HarnesscfgMcpBudgetTitle says "Codex 工具数量预算"
 // in the language the app shows.
 //
 // Codex MCP 服务器页顶部的 128 工具预算卡片标题。
-func ClaudecfgMcpBudgetTitle() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpBudgetTitle() })
+func HarnesscfgMcpBudgetTitle() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpBudgetTitle() })
 }
 
-// ClaudecfgMcpBudgetTitle says "Codex 工具数量预算"
+// HarnesscfgMcpBudgetTitle says "Codex 工具数量预算"
 // in the language of msgs.
 //
 // Codex MCP 服务器页顶部的 128 工具预算卡片标题。
-func (msgs Messages) ClaudecfgMcpBudgetTitle() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpBudgetTitle", nil)
+func (msgs Messages) HarnesscfgMcpBudgetTitle() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpBudgetTitle", nil)
 }
 
-// ClaudecfgMcpBudgetCount says "{used} / {limit} 个工具"
+// HarnesscfgMcpBudgetCount says "{used} / {limit} 个工具"
 // in the language the app shows.
 //
 // Codex MCP 工具预算卡片中显示的已用/上限数量。
-func ClaudecfgMcpBudgetCount(used int, limit int) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpBudgetCount(used, limit) })
+func HarnesscfgMcpBudgetCount(used int, limit int) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpBudgetCount(used, limit) })
 }
 
-// ClaudecfgMcpBudgetCount says "{used} / {limit} 个工具"
+// HarnesscfgMcpBudgetCount says "{used} / {limit} 个工具"
 // in the language of msgs.
 //
 // Codex MCP 工具预算卡片中显示的已用/上限数量。
-func (msgs Messages) ClaudecfgMcpBudgetCount(used int, limit int) string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpBudgetCount", map[string]any{"used": used, "limit": limit})
+func (msgs Messages) HarnesscfgMcpBudgetCount(used int, limit int) string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpBudgetCount", map[string]any{"used": used, "limit": limit})
 }
 
-// ClaudecfgMcpBudgetLevelOk says "正常"
+// HarnesscfgMcpBudgetLevelOk says "正常"
 // in the language the app shows.
 //
 // Codex MCP 工具预算状态标签：正常。
-func ClaudecfgMcpBudgetLevelOk() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpBudgetLevelOk() })
+func HarnesscfgMcpBudgetLevelOk() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpBudgetLevelOk() })
 }
 
-// ClaudecfgMcpBudgetLevelOk says "正常"
+// HarnesscfgMcpBudgetLevelOk says "正常"
 // in the language of msgs.
 //
 // Codex MCP 工具预算状态标签：正常。
-func (msgs Messages) ClaudecfgMcpBudgetLevelOk() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpBudgetLevelOk", nil)
+func (msgs Messages) HarnesscfgMcpBudgetLevelOk() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpBudgetLevelOk", nil)
 }
 
-// ClaudecfgMcpBudgetLevelCaution says "接近上限"
+// HarnesscfgMcpBudgetLevelCaution says "接近上限"
 // in the language the app shows.
 //
 // Codex MCP 工具预算状态标签：接近上限（>=96）。
-func ClaudecfgMcpBudgetLevelCaution() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpBudgetLevelCaution() })
+func HarnesscfgMcpBudgetLevelCaution() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpBudgetLevelCaution() })
 }
 
-// ClaudecfgMcpBudgetLevelCaution says "接近上限"
+// HarnesscfgMcpBudgetLevelCaution says "接近上限"
 // in the language of msgs.
 //
 // Codex MCP 工具预算状态标签：接近上限（>=96）。
-func (msgs Messages) ClaudecfgMcpBudgetLevelCaution() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpBudgetLevelCaution", nil)
+func (msgs Messages) HarnesscfgMcpBudgetLevelCaution() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpBudgetLevelCaution", nil)
 }
 
-// ClaudecfgMcpBudgetLevelWarning says "即将超限"
+// HarnesscfgMcpBudgetLevelWarning says "即将超限"
 // in the language the app shows.
 //
 // Codex MCP 工具预算状态标签：即将超限（>=115）。
-func ClaudecfgMcpBudgetLevelWarning() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpBudgetLevelWarning() })
+func HarnesscfgMcpBudgetLevelWarning() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpBudgetLevelWarning() })
 }
 
-// ClaudecfgMcpBudgetLevelWarning says "即将超限"
+// HarnesscfgMcpBudgetLevelWarning says "即将超限"
 // in the language of msgs.
 //
 // Codex MCP 工具预算状态标签：即将超限（>=115）。
-func (msgs Messages) ClaudecfgMcpBudgetLevelWarning() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpBudgetLevelWarning", nil)
+func (msgs Messages) HarnesscfgMcpBudgetLevelWarning() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpBudgetLevelWarning", nil)
 }
 
-// ClaudecfgMcpBudgetLevelExceeded says "已超限"
+// HarnesscfgMcpBudgetLevelExceeded says "已超限"
 // in the language the app shows.
 //
 // Codex MCP 工具预算状态标签：已超限（>=128）。
-func ClaudecfgMcpBudgetLevelExceeded() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpBudgetLevelExceeded() })
+func HarnesscfgMcpBudgetLevelExceeded() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpBudgetLevelExceeded() })
 }
 
-// ClaudecfgMcpBudgetLevelExceeded says "已超限"
+// HarnesscfgMcpBudgetLevelExceeded says "已超限"
 // in the language of msgs.
 //
 // Codex MCP 工具预算状态标签：已超限（>=128）。
-func (msgs Messages) ClaudecfgMcpBudgetLevelExceeded() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpBudgetLevelExceeded", nil)
+func (msgs Messages) HarnesscfgMcpBudgetLevelExceeded() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpBudgetLevelExceeded", nil)
 }
 
-// ClaudecfgMcpBudgetSummaryOk says "Codex 最多允许 {limit} 个工具，当前用量在安全范围内"
+// HarnesscfgMcpBudgetSummaryOk says "Codex 最多允许 {limit} 个工具，当前用量在安全范围内"
 // in the language the app shows.
 //
 // Codex MCP 工具预算卡片在正常档位的说明。
-func ClaudecfgMcpBudgetSummaryOk(limit int) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpBudgetSummaryOk(limit) })
+func HarnesscfgMcpBudgetSummaryOk(limit int) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpBudgetSummaryOk(limit) })
 }
 
-// ClaudecfgMcpBudgetSummaryOk says "Codex 最多允许 {limit} 个工具，当前用量在安全范围内"
+// HarnesscfgMcpBudgetSummaryOk says "Codex 最多允许 {limit} 个工具，当前用量在安全范围内"
 // in the language of msgs.
 //
 // Codex MCP 工具预算卡片在正常档位的说明。
-func (msgs Messages) ClaudecfgMcpBudgetSummaryOk(limit int) string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpBudgetSummaryOk", map[string]any{"limit": limit})
+func (msgs Messages) HarnesscfgMcpBudgetSummaryOk(limit int) string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpBudgetSummaryOk", map[string]any{"limit": limit})
 }
 
-// ClaudecfgMcpBudgetSummaryCaution says "已接近 Codex 的 {limit} 个工具上限，新增服务器前建议精简工具"
+// HarnesscfgMcpBudgetSummaryCaution says "已接近 Codex 的 {limit} 个工具上限，新增服务器前建议精简工具"
 // in the language the app shows.
 //
 // Codex MCP 工具预算卡片在接近上限档位的说明。
-func ClaudecfgMcpBudgetSummaryCaution(limit int) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpBudgetSummaryCaution(limit) })
+func HarnesscfgMcpBudgetSummaryCaution(limit int) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpBudgetSummaryCaution(limit) })
 }
 
-// ClaudecfgMcpBudgetSummaryCaution says "已接近 Codex 的 {limit} 个工具上限，新增服务器前建议精简工具"
+// HarnesscfgMcpBudgetSummaryCaution says "已接近 Codex 的 {limit} 个工具上限，新增服务器前建议精简工具"
 // in the language of msgs.
 //
 // Codex MCP 工具预算卡片在接近上限档位的说明。
-func (msgs Messages) ClaudecfgMcpBudgetSummaryCaution(limit int) string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpBudgetSummaryCaution", map[string]any{"limit": limit})
+func (msgs Messages) HarnesscfgMcpBudgetSummaryCaution(limit int) string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpBudgetSummaryCaution", map[string]any{"limit": limit})
 }
 
-// ClaudecfgMcpBudgetSummaryWarning says "即将达到 Codex 的 {limit} 个工具上限，建议停用部分服务器或配置 enabled_tools"
+// HarnesscfgMcpBudgetSummaryWarning says "即将达到 Codex 的 {limit} 个工具上限，建议停用部分服务器或配置 enabled_tools"
 // in the language the app shows.
 //
 // Codex MCP 工具预算卡片在即将超限档位的说明。
-func ClaudecfgMcpBudgetSummaryWarning(limit int) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpBudgetSummaryWarning(limit) })
+func HarnesscfgMcpBudgetSummaryWarning(limit int) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpBudgetSummaryWarning(limit) })
 }
 
-// ClaudecfgMcpBudgetSummaryWarning says "即将达到 Codex 的 {limit} 个工具上限，建议停用部分服务器或配置 enabled_tools"
+// HarnesscfgMcpBudgetSummaryWarning says "即将达到 Codex 的 {limit} 个工具上限，建议停用部分服务器或配置 enabled_tools"
 // in the language of msgs.
 //
 // Codex MCP 工具预算卡片在即将超限档位的说明。
-func (msgs Messages) ClaudecfgMcpBudgetSummaryWarning(limit int) string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpBudgetSummaryWarning", map[string]any{"limit": limit})
+func (msgs Messages) HarnesscfgMcpBudgetSummaryWarning(limit int) string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpBudgetSummaryWarning", map[string]any{"limit": limit})
 }
 
-// ClaudecfgMcpBudgetSummaryExceeded says "已达到或超过 Codex 的 {limit} 个工具上限，部分工具将无法加载"
+// HarnesscfgMcpBudgetSummaryExceeded says "已达到或超过 Codex 的 {limit} 个工具上限，部分工具将无法加载"
 // in the language the app shows.
 //
 // Codex MCP 工具预算卡片在已超限档位的说明。
-func ClaudecfgMcpBudgetSummaryExceeded(limit int) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpBudgetSummaryExceeded(limit) })
+func HarnesscfgMcpBudgetSummaryExceeded(limit int) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpBudgetSummaryExceeded(limit) })
 }
 
-// ClaudecfgMcpBudgetSummaryExceeded says "已达到或超过 Codex 的 {limit} 个工具上限，部分工具将无法加载"
+// HarnesscfgMcpBudgetSummaryExceeded says "已达到或超过 Codex 的 {limit} 个工具上限，部分工具将无法加载"
 // in the language of msgs.
 //
 // Codex MCP 工具预算卡片在已超限档位的说明。
-func (msgs Messages) ClaudecfgMcpBudgetSummaryExceeded(limit int) string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpBudgetSummaryExceeded", map[string]any{"limit": limit})
+func (msgs Messages) HarnesscfgMcpBudgetSummaryExceeded(limit int) string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpBudgetSummaryExceeded", map[string]any{"limit": limit})
 }
 
-// ClaudecfgMcpBudgetUnknown says "另有 {count} 个服务器尚未探测工具数"
+// HarnesscfgMcpBudgetUnknown says "另有 {count} 个服务器尚未探测工具数"
 // in the language the app shows.
 //
 // Codex MCP 工具预算卡片中存在未探测服务器时的提示。
-func ClaudecfgMcpBudgetUnknown(count int) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpBudgetUnknown(count) })
+func HarnesscfgMcpBudgetUnknown(count int) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpBudgetUnknown(count) })
 }
 
-// ClaudecfgMcpBudgetUnknown says "另有 {count} 个服务器尚未探测工具数"
+// HarnesscfgMcpBudgetUnknown says "另有 {count} 个服务器尚未探测工具数"
 // in the language of msgs.
 //
 // Codex MCP 工具预算卡片中存在未探测服务器时的提示。
-func (msgs Messages) ClaudecfgMcpBudgetUnknown(count int) string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpBudgetUnknown", map[string]any{"count": count})
+func (msgs Messages) HarnesscfgMcpBudgetUnknown(count int) string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpBudgetUnknown", map[string]any{"count": count})
 }
 
-// ClaudecfgMcpBudgetRefresh says "刷新计数"
+// HarnesscfgMcpBudgetRefresh says "刷新计数"
 // in the language the app shows.
 //
 // Codex MCP 工具预算卡片中的刷新按钮文字。
-func ClaudecfgMcpBudgetRefresh() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpBudgetRefresh() })
+func HarnesscfgMcpBudgetRefresh() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpBudgetRefresh() })
 }
 
-// ClaudecfgMcpBudgetRefresh says "刷新计数"
+// HarnesscfgMcpBudgetRefresh says "刷新计数"
 // in the language of msgs.
 //
 // Codex MCP 工具预算卡片中的刷新按钮文字。
-func (msgs Messages) ClaudecfgMcpBudgetRefresh() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpBudgetRefresh", nil)
+func (msgs Messages) HarnesscfgMcpBudgetRefresh() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpBudgetRefresh", nil)
 }
 
-// ClaudecfgMcpBudgetRefreshing says "统计中…"
+// HarnesscfgMcpBudgetRefreshing says "统计中…"
 // in the language the app shows.
 //
 // Codex MCP 工具预算卡片正在探测工具数时的按钮文字。
-func ClaudecfgMcpBudgetRefreshing() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpBudgetRefreshing() })
+func HarnesscfgMcpBudgetRefreshing() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpBudgetRefreshing() })
 }
 
-// ClaudecfgMcpBudgetRefreshing says "统计中…"
+// HarnesscfgMcpBudgetRefreshing says "统计中…"
 // in the language of msgs.
 //
 // Codex MCP 工具预算卡片正在探测工具数时的按钮文字。
-func (msgs Messages) ClaudecfgMcpBudgetRefreshing() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpBudgetRefreshing", nil)
+func (msgs Messages) HarnesscfgMcpBudgetRefreshing() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpBudgetRefreshing", nil)
 }
 
-// ClaudecfgMcpNameMissing says "请输入服务器名称"
+// HarnesscfgMcpNameMissing says "请输入服务器名称"
 // in the language the app shows.
 //
 // 添加 MCP 服务器对话框的提示。
-func ClaudecfgMcpNameMissing() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpNameMissing() })
+func HarnesscfgMcpNameMissing() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpNameMissing() })
 }
 
-// ClaudecfgMcpNameMissing says "请输入服务器名称"
+// HarnesscfgMcpNameMissing says "请输入服务器名称"
 // in the language of msgs.
 //
 // 添加 MCP 服务器对话框的提示。
-func (msgs Messages) ClaudecfgMcpNameMissing() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpNameMissing", nil)
+func (msgs Messages) HarnesscfgMcpNameMissing() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpNameMissing", nil)
 }
 
-// ClaudecfgMcpCommandMissing says "请输入要运行的命令"
+// HarnesscfgMcpCommandMissing says "请输入要运行的命令"
 // in the language the app shows.
 //
 // 添加 MCP 服务器对话框的提示。
-func ClaudecfgMcpCommandMissing() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpCommandMissing() })
+func HarnesscfgMcpCommandMissing() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpCommandMissing() })
 }
 
-// ClaudecfgMcpCommandMissing says "请输入要运行的命令"
+// HarnesscfgMcpCommandMissing says "请输入要运行的命令"
 // in the language of msgs.
 //
 // 添加 MCP 服务器对话框的提示。
-func (msgs Messages) ClaudecfgMcpCommandMissing() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpCommandMissing", nil)
+func (msgs Messages) HarnesscfgMcpCommandMissing() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpCommandMissing", nil)
 }
 
-// ClaudecfgMcpType says "类型"
+// HarnesscfgMcpType says "类型"
 // in the language the app shows.
 //
 // 添加 MCP 服务器对话框的下拉，详情页的一行。
-func ClaudecfgMcpType() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpType() })
+func HarnesscfgMcpType() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpType() })
 }
 
-// ClaudecfgMcpType says "类型"
+// HarnesscfgMcpType says "类型"
 // in the language of msgs.
 //
 // 添加 MCP 服务器对话框的下拉，详情页的一行。
-func (msgs Messages) ClaudecfgMcpType() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpType", nil)
+func (msgs Messages) HarnesscfgMcpType() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpType", nil)
 }
 
-// ClaudecfgMcpNamePlaceholder says "名称，例如 github"
+// HarnesscfgMcpNamePlaceholder says "名称，例如 github"
 // in the language the app shows.
 //
 // 添加 MCP 服务器对话框的占位。
-func ClaudecfgMcpNamePlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpNamePlaceholder() })
+func HarnesscfgMcpNamePlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpNamePlaceholder() })
 }
 
-// ClaudecfgMcpNamePlaceholder says "名称，例如 github"
+// HarnesscfgMcpNamePlaceholder says "名称，例如 github"
 // in the language of msgs.
 //
 // 添加 MCP 服务器对话框的占位。
-func (msgs Messages) ClaudecfgMcpNamePlaceholder() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpNamePlaceholder", nil)
+func (msgs Messages) HarnesscfgMcpNamePlaceholder() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpNamePlaceholder", nil)
 }
 
-// ClaudecfgMcpCommandPlaceholder says "命令，例如 npx"
+// HarnesscfgMcpCommandPlaceholder says "命令，例如 npx"
 // in the language the app shows.
 //
 // 添加 MCP 服务器对话框的占位。
-func ClaudecfgMcpCommandPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpCommandPlaceholder() })
+func HarnesscfgMcpCommandPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpCommandPlaceholder() })
 }
 
-// ClaudecfgMcpCommandPlaceholder says "命令，例如 npx"
+// HarnesscfgMcpCommandPlaceholder says "命令，例如 npx"
 // in the language of msgs.
 //
 // 添加 MCP 服务器对话框的占位。
-func (msgs Messages) ClaudecfgMcpCommandPlaceholder() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpCommandPlaceholder", nil)
+func (msgs Messages) HarnesscfgMcpCommandPlaceholder() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpCommandPlaceholder", nil)
 }
 
-// ClaudecfgMcpArgsPlaceholder says "参数（可选，以空格分隔）"
+// HarnesscfgMcpArgsPlaceholder says "参数（可选，以空格分隔）"
 // in the language the app shows.
 //
 // 添加 MCP 服务器对话框的占位。
-func ClaudecfgMcpArgsPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpArgsPlaceholder() })
+func HarnesscfgMcpArgsPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpArgsPlaceholder() })
 }
 
-// ClaudecfgMcpArgsPlaceholder says "参数（可选，以空格分隔）"
+// HarnesscfgMcpArgsPlaceholder says "参数（可选，以空格分隔）"
 // in the language of msgs.
 //
 // 添加 MCP 服务器对话框的占位。
-func (msgs Messages) ClaudecfgMcpArgsPlaceholder() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpArgsPlaceholder", nil)
+func (msgs Messages) HarnesscfgMcpArgsPlaceholder() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpArgsPlaceholder", nil)
 }
 
-// ClaudecfgMcpArgs says "参数"
+// HarnesscfgMcpArgs says "参数"
 // in the language the app shows.
 //
 // 添加 MCP 服务器对话框参数输入框的读屏名字。
-func ClaudecfgMcpArgs() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpArgs() })
+func HarnesscfgMcpArgs() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpArgs() })
 }
 
-// ClaudecfgMcpArgs says "参数"
+// HarnesscfgMcpArgs says "参数"
 // in the language of msgs.
 //
 // 添加 MCP 服务器对话框参数输入框的读屏名字。
-func (msgs Messages) ClaudecfgMcpArgs() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpArgs", nil)
+func (msgs Messages) HarnesscfgMcpArgs() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpArgs", nil)
 }
 
-// ClaudecfgMcpEnvPlaceholder says "环境变量（可选，每行一项 KEY=VALUE）"
+// HarnesscfgMcpEnvPlaceholder says "环境变量（可选，每行一项 KEY=VALUE）"
 // in the language the app shows.
 //
 // 添加 MCP 服务器对话框的占位。
-func ClaudecfgMcpEnvPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpEnvPlaceholder() })
+func HarnesscfgMcpEnvPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpEnvPlaceholder() })
 }
 
-// ClaudecfgMcpEnvPlaceholder says "环境变量（可选，每行一项 KEY=VALUE）"
+// HarnesscfgMcpEnvPlaceholder says "环境变量（可选，每行一项 KEY=VALUE）"
 // in the language of msgs.
 //
 // 添加 MCP 服务器对话框的占位。
-func (msgs Messages) ClaudecfgMcpEnvPlaceholder() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpEnvPlaceholder", nil)
+func (msgs Messages) HarnesscfgMcpEnvPlaceholder() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpEnvPlaceholder", nil)
 }
 
-// ClaudecfgMcpEnv says "环境变量"
+// HarnesscfgMcpEnv says "环境变量"
 // in the language the app shows.
 //
 // 添加 MCP 服务器对话框的读屏名字，详情页的一行。
-func ClaudecfgMcpEnv() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpEnv() })
+func HarnesscfgMcpEnv() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpEnv() })
 }
 
-// ClaudecfgMcpEnv says "环境变量"
+// HarnesscfgMcpEnv says "环境变量"
 // in the language of msgs.
 //
 // 添加 MCP 服务器对话框的读屏名字，详情页的一行。
-func (msgs Messages) ClaudecfgMcpEnv() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpEnv", nil)
+func (msgs Messages) HarnesscfgMcpEnv() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpEnv", nil)
 }
 
-// ClaudecfgMcpURLPlaceholder says "服务器地址 https://"
+// HarnesscfgMcpURLPlaceholder says "服务器地址 https://"
 // in the language the app shows.
 //
 // 添加 MCP 服务器对话框的占位。
-func ClaudecfgMcpURLPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpURLPlaceholder() })
+func HarnesscfgMcpURLPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpURLPlaceholder() })
 }
 
-// ClaudecfgMcpURLPlaceholder says "服务器地址 https://"
+// HarnesscfgMcpURLPlaceholder says "服务器地址 https://"
 // in the language of msgs.
 //
 // 添加 MCP 服务器对话框的占位。
-func (msgs Messages) ClaudecfgMcpURLPlaceholder() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpURLPlaceholder", nil)
+func (msgs Messages) HarnesscfgMcpURLPlaceholder() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpURLPlaceholder", nil)
 }
 
-// ClaudecfgMcpURL says "服务器地址"
+// HarnesscfgMcpURL says "服务器地址"
 // in the language the app shows.
 //
 // 添加 MCP 服务器对话框地址输入框的读屏名字。
-func ClaudecfgMcpURL() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpURL() })
+func HarnesscfgMcpURL() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpURL() })
 }
 
-// ClaudecfgMcpURL says "服务器地址"
+// HarnesscfgMcpURL says "服务器地址"
 // in the language of msgs.
 //
 // 添加 MCP 服务器对话框地址输入框的读屏名字。
-func (msgs Messages) ClaudecfgMcpURL() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpURL", nil)
+func (msgs Messages) HarnesscfgMcpURL() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpURL", nil)
 }
 
-// ClaudecfgMcpTokenOptional says "Bearer Token（可选）"
+// HarnesscfgMcpTokenOptional says "Bearer Token（可选）"
 // in the language the app shows.
 //
 // 添加 MCP 服务器对话框的占位。
-func ClaudecfgMcpTokenOptional() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpTokenOptional() })
+func HarnesscfgMcpTokenOptional() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpTokenOptional() })
 }
 
-// ClaudecfgMcpTokenOptional says "Bearer Token（可选）"
+// HarnesscfgMcpTokenOptional says "Bearer Token（可选）"
 // in the language of msgs.
 //
 // 添加 MCP 服务器对话框的占位。
-func (msgs Messages) ClaudecfgMcpTokenOptional() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpTokenOptional", nil)
+func (msgs Messages) HarnesscfgMcpTokenOptional() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpTokenOptional", nil)
 }
 
 // CommonAdd says "添加"
@@ -3983,784 +3591,784 @@ func (msgs Messages) CommonAdd() string {
 	return Catalog.Format(msgs.locale, "commonAdd", nil)
 }
 
-// ClaudecfgMcpAdding says "正在添加…"
+// HarnesscfgMcpAdding says "正在添加…"
 // in the language the app shows.
 //
 // 添加 MCP 服务器对话框确认按钮正在添加时。
-func ClaudecfgMcpAdding() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpAdding() })
+func HarnesscfgMcpAdding() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpAdding() })
 }
 
-// ClaudecfgMcpAdding says "正在添加…"
+// HarnesscfgMcpAdding says "正在添加…"
 // in the language of msgs.
 //
 // 添加 MCP 服务器对话框确认按钮正在添加时。
-func (msgs Messages) ClaudecfgMcpAdding() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpAdding", nil)
+func (msgs Messages) HarnesscfgMcpAdding() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpAdding", nil)
 }
 
-// ClaudecfgMcpRefreshTools says "刷新工具"
+// HarnesscfgMcpRefreshTools says "刷新工具"
 // in the language the app shows.
 //
 // MCP 服务器详情页、工具权限的服务器页右上角的按钮。
-func ClaudecfgMcpRefreshTools() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpRefreshTools() })
+func HarnesscfgMcpRefreshTools() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpRefreshTools() })
 }
 
-// ClaudecfgMcpRefreshTools says "刷新工具"
+// HarnesscfgMcpRefreshTools says "刷新工具"
 // in the language of msgs.
 //
 // MCP 服务器详情页、工具权限的服务器页右上角的按钮。
-func (msgs Messages) ClaudecfgMcpRefreshTools() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpRefreshTools", nil)
+func (msgs Messages) HarnesscfgMcpRefreshTools() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpRefreshTools", nil)
 }
 
-// ClaudecfgMcpServer says "服务器"
+// HarnesscfgMcpServer says "服务器"
 // in the language the app shows.
 //
 // MCP 服务器详情页的一组标题。
-func ClaudecfgMcpServer() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpServer() })
+func HarnesscfgMcpServer() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpServer() })
 }
 
-// ClaudecfgMcpServer says "服务器"
+// HarnesscfgMcpServer says "服务器"
 // in the language of msgs.
 //
 // MCP 服务器详情页的一组标题。
-func (msgs Messages) ClaudecfgMcpServer() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpServer", nil)
+func (msgs Messages) HarnesscfgMcpServer() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpServer", nil)
 }
 
-// ClaudecfgMcpStatus says "状态"
+// HarnesscfgMcpStatus says "状态"
 // in the language the app shows.
 //
 // MCP 服务器详情页的一行。
-func ClaudecfgMcpStatus() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpStatus() })
+func HarnesscfgMcpStatus() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpStatus() })
 }
 
-// ClaudecfgMcpStatus says "状态"
+// HarnesscfgMcpStatus says "状态"
 // in the language of msgs.
 //
 // MCP 服务器详情页的一行。
-func (msgs Messages) ClaudecfgMcpStatus() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpStatus", nil)
+func (msgs Messages) HarnesscfgMcpStatus() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpStatus", nil)
 }
 
-// ClaudecfgMcpScope says "范围"
+// HarnesscfgMcpScope says "范围"
 // in the language the app shows.
 //
 // MCP 服务器详情页的一行。
-func ClaudecfgMcpScope() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpScope() })
+func HarnesscfgMcpScope() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpScope() })
 }
 
-// ClaudecfgMcpScope says "范围"
+// HarnesscfgMcpScope says "范围"
 // in the language of msgs.
 //
 // MCP 服务器详情页的一行。
-func (msgs Messages) ClaudecfgMcpScope() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpScope", nil)
+func (msgs Messages) HarnesscfgMcpScope() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpScope", nil)
 }
 
-// ClaudecfgMcpValuesHidden says "值已隐藏"
+// HarnesscfgMcpValuesHidden says "值已隐藏"
 // in the language the app shows.
 //
 // MCP
 // 服务器详情页环境变量、请求头一行右边：只列键名。
-func ClaudecfgMcpValuesHidden() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpValuesHidden() })
+func HarnesscfgMcpValuesHidden() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpValuesHidden() })
 }
 
-// ClaudecfgMcpValuesHidden says "值已隐藏"
+// HarnesscfgMcpValuesHidden says "值已隐藏"
 // in the language of msgs.
 //
 // MCP
 // 服务器详情页环境变量、请求头一行右边：只列键名。
-func (msgs Messages) ClaudecfgMcpValuesHidden() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpValuesHidden", nil)
+func (msgs Messages) HarnesscfgMcpValuesHidden() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpValuesHidden", nil)
 }
 
-// ClaudecfgMcpAddress says "地址"
+// HarnesscfgMcpAddress says "地址"
 // in the language the app shows.
 //
 // MCP 服务器详情页的一行。
-func ClaudecfgMcpAddress() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpAddress() })
+func HarnesscfgMcpAddress() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpAddress() })
 }
 
-// ClaudecfgMcpAddress says "地址"
+// HarnesscfgMcpAddress says "地址"
 // in the language of msgs.
 //
 // MCP 服务器详情页的一行。
-func (msgs Messages) ClaudecfgMcpAddress() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpAddress", nil)
+func (msgs Messages) HarnesscfgMcpAddress() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpAddress", nil)
 }
 
-// ClaudecfgMcpHeaders says "其他请求头"
+// HarnesscfgMcpHeaders says "其他请求头"
 // in the language the app shows.
 //
 // MCP 服务器详情页的一行。
-func ClaudecfgMcpHeaders() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpHeaders() })
+func HarnesscfgMcpHeaders() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpHeaders() })
 }
 
-// ClaudecfgMcpHeaders says "其他请求头"
+// HarnesscfgMcpHeaders says "其他请求头"
 // in the language of msgs.
 //
 // MCP 服务器详情页的一行。
-func (msgs Messages) ClaudecfgMcpHeaders() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpHeaders", nil)
+func (msgs Messages) HarnesscfgMcpHeaders() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpHeaders", nil)
 }
 
-// ClaudecfgMcpEditInProject says "{summary} · 请在项目中修改"
+// HarnesscfgMcpEditInProject says "{summary} · 请在项目中修改"
 // in the language the app shows.
 //
 // MCP
 // 服务器详情页身份认证一行的说明：项目配置的服务器在这里改不了。
-func ClaudecfgMcpEditInProject(summary string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpEditInProject(summary) })
+func HarnesscfgMcpEditInProject(summary string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpEditInProject(summary) })
 }
 
-// ClaudecfgMcpEditInProject says "{summary} · 请在项目中修改"
+// HarnesscfgMcpEditInProject says "{summary} · 请在项目中修改"
 // in the language of msgs.
 //
 // MCP
 // 服务器详情页身份认证一行的说明：项目配置的服务器在这里改不了。
-func (msgs Messages) ClaudecfgMcpEditInProject(summary string) string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpEditInProject", map[string]any{"summary": summary})
+func (msgs Messages) HarnesscfgMcpEditInProject(summary string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpEditInProject", map[string]any{"summary": summary})
 }
 
-// ClaudecfgMcpAuth says "身份认证"
+// HarnesscfgMcpAuth says "身份认证"
 // in the language the app shows.
 //
 // MCP 服务器详情页的一行，也是换 Token 对话框的标题。
-func ClaudecfgMcpAuth() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpAuth() })
+func HarnesscfgMcpAuth() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpAuth() })
 }
 
-// ClaudecfgMcpAuth says "身份认证"
+// HarnesscfgMcpAuth says "身份认证"
 // in the language of msgs.
 //
 // MCP 服务器详情页的一行，也是换 Token 对话框的标题。
-func (msgs Messages) ClaudecfgMcpAuth() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpAuth", nil)
+func (msgs Messages) HarnesscfgMcpAuth() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpAuth", nil)
 }
 
-// ClaudecfgMcpChange says "更换"
+// HarnesscfgMcpChange says "更换"
 // in the language the app shows.
 //
 // 身份认证一行右边的按钮。
-func ClaudecfgMcpChange() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpChange() })
+func HarnesscfgMcpChange() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpChange() })
 }
 
-// ClaudecfgMcpChange says "更换"
+// HarnesscfgMcpChange says "更换"
 // in the language of msgs.
 //
 // 身份认证一行右边的按钮。
-func (msgs Messages) ClaudecfgMcpChange() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpChange", nil)
+func (msgs Messages) HarnesscfgMcpChange() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpChange", nil)
 }
 
-// ClaudecfgMcpChangeToken says "更换 Token"
+// HarnesscfgMcpChangeToken says "更换 Token"
 // in the language the app shows.
 //
 // 更换按钮的读屏名字。
-func ClaudecfgMcpChangeToken() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpChangeToken() })
+func HarnesscfgMcpChangeToken() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpChangeToken() })
 }
 
-// ClaudecfgMcpChangeToken says "更换 Token"
+// HarnesscfgMcpChangeToken says "更换 Token"
 // in the language of msgs.
 //
 // 更换按钮的读屏名字。
-func (msgs Messages) ClaudecfgMcpChangeToken() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpChangeToken", nil)
+func (msgs Messages) HarnesscfgMcpChangeToken() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpChangeToken", nil)
 }
 
-// ClaudecfgMcpDelete says "删除服务器"
+// HarnesscfgMcpDelete says "删除服务器"
 // in the language the app shows.
 //
 // MCP 服务器详情页的一行，也是删除确认框的标题。
-func ClaudecfgMcpDelete() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpDelete() })
+func HarnesscfgMcpDelete() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpDelete() })
 }
 
-// ClaudecfgMcpDelete says "删除服务器"
+// HarnesscfgMcpDelete says "删除服务器"
 // in the language of msgs.
 //
 // MCP 服务器详情页的一行，也是删除确认框的标题。
-func (msgs Messages) ClaudecfgMcpDelete() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpDelete", nil)
+func (msgs Messages) HarnesscfgMcpDelete() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpDelete", nil)
 }
 
-// ClaudecfgMcpDeleteSummary says "将从配置中移除其地址、Token 及相关设置"
+// HarnesscfgMcpDeleteSummary says "将从配置中移除其地址、Token 及相关设置"
 // in the language the app shows.
 //
 // 删除服务器一行的说明。
-func ClaudecfgMcpDeleteSummary() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpDeleteSummary() })
+func HarnesscfgMcpDeleteSummary() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpDeleteSummary() })
 }
 
-// ClaudecfgMcpDeleteSummary says "将从配置中移除其地址、Token 及相关设置"
+// HarnesscfgMcpDeleteSummary says "将从配置中移除其地址、Token 及相关设置"
 // in the language of msgs.
 //
 // 删除服务器一行的说明。
-func (msgs Messages) ClaudecfgMcpDeleteSummary() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpDeleteSummary", nil)
+func (msgs Messages) HarnesscfgMcpDeleteSummary() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpDeleteSummary", nil)
 }
 
-// ClaudecfgMcpAuthHeader says "Authorization 请求头"
+// HarnesscfgMcpAuthHeader says "Authorization 请求头"
 // in the language the app shows.
 //
 // 身份认证一行的说明：用 Authorization 请求头认证。
-func ClaudecfgMcpAuthHeader() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpAuthHeader() })
+func HarnesscfgMcpAuthHeader() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpAuthHeader() })
 }
 
-// ClaudecfgMcpAuthHeader says "Authorization 请求头"
+// HarnesscfgMcpAuthHeader says "Authorization 请求头"
 // in the language of msgs.
 //
 // 身份认证一行的说明：用 Authorization 请求头认证。
-func (msgs Messages) ClaudecfgMcpAuthHeader() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpAuthHeader", nil)
+func (msgs Messages) HarnesscfgMcpAuthHeader() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpAuthHeader", nil)
 }
 
-// ClaudecfgMcpAuthOAuth says "OAuth：请在终端中通过 {command} 的 /mcp 登录"
+// HarnesscfgMcpAuthOAuth says "OAuth：请在终端中通过 {command} 的 /mcp 登录"
 // in the language the app shows.
 //
 // 身份认证一行的说明：用 OAuth 认证；command
 // 是工具在终端里的命令。
-func ClaudecfgMcpAuthOAuth(command string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpAuthOAuth(command) })
+func HarnesscfgMcpAuthOAuth(command string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpAuthOAuth(command) })
 }
 
-// ClaudecfgMcpAuthOAuth says "OAuth：请在终端中通过 {command} 的 /mcp 登录"
+// HarnesscfgMcpAuthOAuth says "OAuth：请在终端中通过 {command} 的 /mcp 登录"
 // in the language of msgs.
 //
 // 身份认证一行的说明：用 OAuth 认证；command
 // 是工具在终端里的命令。
-func (msgs Messages) ClaudecfgMcpAuthOAuth(command string) string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpAuthOAuth", map[string]any{"command": command})
+func (msgs Messages) HarnesscfgMcpAuthOAuth(command string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpAuthOAuth", map[string]any{"command": command})
 }
 
-// ClaudecfgToolsListFailed says "无法获取工具清单"
+// HarnesscfgToolsListFailed says "无法获取工具清单"
 // in the language the app shows.
 //
 // MCP
 // 服务器详情页、工具权限的服务器页：取工具清单失败。
-func ClaudecfgToolsListFailed() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgToolsListFailed() })
+func HarnesscfgToolsListFailed() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgToolsListFailed() })
 }
 
-// ClaudecfgToolsListFailed says "无法获取工具清单"
+// HarnesscfgToolsListFailed says "无法获取工具清单"
 // in the language of msgs.
 //
 // MCP
 // 服务器详情页、工具权限的服务器页：取工具清单失败。
-func (msgs Messages) ClaudecfgToolsListFailed() string {
-	return Catalog.Format(msgs.locale, "claudecfgToolsListFailed", nil)
+func (msgs Messages) HarnesscfgToolsListFailed() string {
+	return Catalog.Format(msgs.locale, "harnesscfgToolsListFailed", nil)
 }
 
-// ClaudecfgToolsConnectHint says "连接服务器以获取工具清单"
+// HarnesscfgToolsConnectHint says "连接服务器以获取工具清单"
 // in the language the app shows.
 //
 // 列出工具一行的说明。
-func ClaudecfgToolsConnectHint() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgToolsConnectHint() })
+func HarnesscfgToolsConnectHint() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgToolsConnectHint() })
 }
 
-// ClaudecfgToolsConnectHint says "连接服务器以获取工具清单"
+// HarnesscfgToolsConnectHint says "连接服务器以获取工具清单"
 // in the language of msgs.
 //
 // 列出工具一行的说明。
-func (msgs Messages) ClaudecfgToolsConnectHint() string {
-	return Catalog.Format(msgs.locale, "claudecfgToolsConnectHint", nil)
+func (msgs Messages) HarnesscfgToolsConnectHint() string {
+	return Catalog.Format(msgs.locale, "harnesscfgToolsConnectHint", nil)
 }
 
-// ClaudecfgToolsOAuth says "无法获取 OAuth 登录服务器的工具清单"
+// HarnesscfgToolsOAuth says "无法获取 OAuth 登录服务器的工具清单"
 // in the language the app shows.
 //
 // 列出工具一行的说明：OAuth 的服务器取不了。
-func ClaudecfgToolsOAuth() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgToolsOAuth() })
+func HarnesscfgToolsOAuth() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgToolsOAuth() })
 }
 
-// ClaudecfgToolsOAuth says "无法获取 OAuth 登录服务器的工具清单"
+// HarnesscfgToolsOAuth says "无法获取 OAuth 登录服务器的工具清单"
 // in the language of msgs.
 //
 // 列出工具一行的说明：OAuth 的服务器取不了。
-func (msgs Messages) ClaudecfgToolsOAuth() string {
-	return Catalog.Format(msgs.locale, "claudecfgToolsOAuth", nil)
+func (msgs Messages) HarnesscfgToolsOAuth() string {
+	return Catalog.Format(msgs.locale, "harnesscfgToolsOAuth", nil)
 }
 
-// ClaudecfgToolsList says "列出工具"
+// HarnesscfgToolsList says "列出工具"
 // in the language the app shows.
 //
 // MCP 服务器详情页、工具权限的服务器页的一行。
-func ClaudecfgToolsList() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgToolsList() })
+func HarnesscfgToolsList() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgToolsList() })
 }
 
-// ClaudecfgToolsList says "列出工具"
+// HarnesscfgToolsList says "列出工具"
 // in the language of msgs.
 //
 // MCP 服务器详情页、工具权限的服务器页的一行。
-func (msgs Messages) ClaudecfgToolsList() string {
-	return Catalog.Format(msgs.locale, "claudecfgToolsList", nil)
+func (msgs Messages) HarnesscfgToolsList() string {
+	return Catalog.Format(msgs.locale, "harnesscfgToolsList", nil)
 }
 
-// ClaudecfgToolsListButton says "列出"
+// HarnesscfgToolsListButton says "列出"
 // in the language the app shows.
 //
 // 列出工具一行右边的按钮。
-func ClaudecfgToolsListButton() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgToolsListButton() })
+func HarnesscfgToolsListButton() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgToolsListButton() })
 }
 
-// ClaudecfgToolsListButton says "列出"
+// HarnesscfgToolsListButton says "列出"
 // in the language of msgs.
 //
 // 列出工具一行右边的按钮。
-func (msgs Messages) ClaudecfgToolsListButton() string {
-	return Catalog.Format(msgs.locale, "claudecfgToolsListButton", nil)
+func (msgs Messages) HarnesscfgToolsListButton() string {
+	return Catalog.Format(msgs.locale, "harnesscfgToolsListButton", nil)
 }
 
-// ClaudecfgToolsNone says "暂无工具"
+// HarnesscfgToolsNone says "暂无工具"
 // in the language the app shows.
 //
 // 服务器的工具清单是空的。
-func ClaudecfgToolsNone() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgToolsNone() })
+func HarnesscfgToolsNone() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgToolsNone() })
 }
 
-// ClaudecfgToolsNone says "暂无工具"
+// HarnesscfgToolsNone says "暂无工具"
 // in the language of msgs.
 //
 // 服务器的工具清单是空的。
-func (msgs Messages) ClaudecfgToolsNone() string {
-	return Catalog.Format(msgs.locale, "claudecfgToolsNone", nil)
+func (msgs Messages) HarnesscfgToolsNone() string {
+	return Catalog.Format(msgs.locale, "harnesscfgToolsNone", nil)
 }
 
-// ClaudecfgMcpTokenHint says "输入新 Token，留空将移除身份认证。原 Token 不会显示。"
+// HarnesscfgMcpTokenHint says "输入新 Token，留空将移除身份认证。原 Token 不会显示。"
 // in the language the app shows.
 //
 // 更换 Token 对话框的说明。
-func ClaudecfgMcpTokenHint() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpTokenHint() })
+func HarnesscfgMcpTokenHint() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpTokenHint() })
 }
 
-// ClaudecfgMcpTokenHint says "输入新 Token，留空将移除身份认证。原 Token 不会显示。"
+// HarnesscfgMcpTokenHint says "输入新 Token，留空将移除身份认证。原 Token 不会显示。"
 // in the language of msgs.
 //
 // 更换 Token 对话框的说明。
-func (msgs Messages) ClaudecfgMcpTokenHint() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpTokenHint", nil)
+func (msgs Messages) HarnesscfgMcpTokenHint() string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpTokenHint", nil)
 }
 
-// ClaudecfgMcpDeleteMessage says "确定删除 {name}？其地址、Token 及相关设置都将从配置中移除，且无法撤销。"
+// HarnesscfgMcpDeleteMessage says "确定删除 {name}？其地址、Token 及相关设置都将从配置中移除，且无法撤销。"
 // in the language the app shows.
 //
 // 删除 MCP 服务器的确认框说明。
-func ClaudecfgMcpDeleteMessage(name string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgMcpDeleteMessage(name) })
+func HarnesscfgMcpDeleteMessage(name string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgMcpDeleteMessage(name) })
 }
 
-// ClaudecfgMcpDeleteMessage says "确定删除 {name}？其地址、Token 及相关设置都将从配置中移除，且无法撤销。"
+// HarnesscfgMcpDeleteMessage says "确定删除 {name}？其地址、Token 及相关设置都将从配置中移除，且无法撤销。"
 // in the language of msgs.
 //
 // 删除 MCP 服务器的确认框说明。
-func (msgs Messages) ClaudecfgMcpDeleteMessage(name string) string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpDeleteMessage", map[string]any{"name": name})
+func (msgs Messages) HarnesscfgMcpDeleteMessage(name string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgMcpDeleteMessage", map[string]any{"name": name})
 }
 
-// ClaudecfgPermInherited says "跟随：{behavior}"
+// HarnesscfgPermInherited says "跟随：{behavior}"
 // in the language the app shows.
 //
 // 工具权限一行的说明：从上一级继承来的设置。
-func ClaudecfgPermInherited(behavior string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermInherited(behavior) })
+func HarnesscfgPermInherited(behavior string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPermInherited(behavior) })
 }
 
-// ClaudecfgPermInherited says "跟随：{behavior}"
+// HarnesscfgPermInherited says "跟随：{behavior}"
 // in the language of msgs.
 //
 // 工具权限一行的说明：从上一级继承来的设置。
-func (msgs Messages) ClaudecfgPermInherited(behavior string) string {
-	return Catalog.Format(msgs.locale, "claudecfgPermInherited", map[string]any{"behavior": behavior})
+func (msgs Messages) HarnesscfgPermInherited(behavior string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgPermInherited", map[string]any{"behavior": behavior})
 }
 
-// ClaudecfgPermInheritedServer says "跟随整个服务器：{behavior}"
+// HarnesscfgPermInheritedServer says "跟随整个服务器：{behavior}"
 // in the language the app shows.
 //
 // 工具权限一行的说明：从整个服务器继承来的设置。
-func ClaudecfgPermInheritedServer(behavior string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermInheritedServer(behavior) })
+func HarnesscfgPermInheritedServer(behavior string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPermInheritedServer(behavior) })
 }
 
-// ClaudecfgPermInheritedServer says "跟随整个服务器：{behavior}"
+// HarnesscfgPermInheritedServer says "跟随整个服务器：{behavior}"
 // in the language of msgs.
 //
 // 工具权限一行的说明：从整个服务器继承来的设置。
-func (msgs Messages) ClaudecfgPermInheritedServer(behavior string) string {
-	return Catalog.Format(msgs.locale, "claudecfgPermInheritedServer", map[string]any{"behavior": behavior})
+func (msgs Messages) HarnesscfgPermInheritedServer(behavior string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgPermInheritedServer", map[string]any{"behavior": behavior})
 }
 
-// ClaudecfgPermSpecific says "{count, plural, other {另有 # 条带参数的规则}}"
+// HarnesscfgPermSpecific says "{count, plural, other {另有 # 条带参数的规则}}"
 // in the language the app shows.
 //
 // 工具权限一行的说明：这个工具另有带参数的规则。
-func ClaudecfgPermSpecific(count int) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermSpecific(count) })
+func HarnesscfgPermSpecific(count int) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPermSpecific(count) })
 }
 
-// ClaudecfgPermSpecific says "{count, plural, other {另有 # 条带参数的规则}}"
+// HarnesscfgPermSpecific says "{count, plural, other {另有 # 条带参数的规则}}"
 // in the language of msgs.
 //
 // 工具权限一行的说明：这个工具另有带参数的规则。
-func (msgs Messages) ClaudecfgPermSpecific(count int) string {
-	return Catalog.Format(msgs.locale, "claudecfgPermSpecific", map[string]any{"count": count})
+func (msgs Messages) HarnesscfgPermSpecific(count int) string {
+	return Catalog.Format(msgs.locale, "harnesscfgPermSpecific", map[string]any{"count": count})
 }
 
-// ClaudecfgPermReload says "重新读取"
+// HarnesscfgPermReload says "重新读取"
 // in the language the app shows.
 //
 // 工具权限页右上角的按钮。
-func ClaudecfgPermReload() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermReload() })
+func HarnesscfgPermReload() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPermReload() })
 }
 
-// ClaudecfgPermReload says "重新读取"
+// HarnesscfgPermReload says "重新读取"
 // in the language of msgs.
 //
 // 工具权限页右上角的按钮。
-func (msgs Messages) ClaudecfgPermReload() string {
-	return Catalog.Format(msgs.locale, "claudecfgPermReload", nil)
+func (msgs Messages) HarnesscfgPermReload() string {
+	return Catalog.Format(msgs.locale, "harnesscfgPermReload", nil)
 }
 
-// ClaudecfgPermAddRule says "添加规则"
+// HarnesscfgPermAddRule says "添加规则"
 // in the language the app shows.
 //
 // 工具权限页右上角的按钮，也是添加规则对话框的标题。
-func ClaudecfgPermAddRule() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermAddRule() })
+func HarnesscfgPermAddRule() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPermAddRule() })
 }
 
-// ClaudecfgPermAddRule says "添加规则"
+// HarnesscfgPermAddRule says "添加规则"
 // in the language of msgs.
 //
 // 工具权限页右上角的按钮，也是添加规则对话框的标题。
-func (msgs Messages) ClaudecfgPermAddRule() string {
-	return Catalog.Format(msgs.locale, "claudecfgPermAddRule", nil)
+func (msgs Messages) HarnesscfgPermAddRule() string {
+	return Catalog.Format(msgs.locale, "harnesscfgPermAddRule", nil)
 }
 
-// ClaudecfgPermissionsIntro says "规则按「拒绝 > 询问 > …"
+// HarnesscfgPermissionsIntro says "规则按「拒绝 > 询问 > …"
 // in the language the app shows.
 //
 // 工具权限页顶上的说明。
-func ClaudecfgPermissionsIntro() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermissionsIntro() })
+func HarnesscfgPermissionsIntro() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPermissionsIntro() })
 }
 
-// ClaudecfgPermissionsIntro says "规则按「拒绝 > 询问 > …"
+// HarnesscfgPermissionsIntro says "规则按「拒绝 > 询问 > …"
 // in the language of msgs.
 //
 // 工具权限页顶上的说明。
-func (msgs Messages) ClaudecfgPermissionsIntro() string {
-	return Catalog.Format(msgs.locale, "claudecfgPermissionsIntro", nil)
+func (msgs Messages) HarnesscfgPermissionsIntro() string {
+	return Catalog.Format(msgs.locale, "harnesscfgPermissionsIntro", nil)
 }
 
-// ClaudecfgPermBuiltin says "内置工具"
+// HarnesscfgPermBuiltin says "内置工具"
 // in the language the app shows.
 //
 // 工具权限页的一组标题。
-func ClaudecfgPermBuiltin() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermBuiltin() })
+func HarnesscfgPermBuiltin() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPermBuiltin() })
 }
 
-// ClaudecfgPermBuiltin says "内置工具"
+// HarnesscfgPermBuiltin says "内置工具"
 // in the language of msgs.
 //
 // 工具权限页的一组标题。
-func (msgs Messages) ClaudecfgPermBuiltin() string {
-	return Catalog.Format(msgs.locale, "claudecfgPermBuiltin", nil)
+func (msgs Messages) HarnesscfgPermBuiltin() string {
+	return Catalog.Format(msgs.locale, "harnesscfgPermBuiltin", nil)
 }
 
-// ClaudecfgPermWholeServer says "整个服务器"
+// HarnesscfgPermWholeServer says "整个服务器"
 // in the language the app shows.
 //
 // 工具权限的服务器页的一行：管这个服务器的每个工具。
-func ClaudecfgPermWholeServer() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermWholeServer() })
+func HarnesscfgPermWholeServer() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPermWholeServer() })
 }
 
-// ClaudecfgPermWholeServer says "整个服务器"
+// HarnesscfgPermWholeServer says "整个服务器"
 // in the language of msgs.
 //
 // 工具权限的服务器页的一行：管这个服务器的每个工具。
-func (msgs Messages) ClaudecfgPermWholeServer() string {
-	return Catalog.Format(msgs.locale, "claudecfgPermWholeServer", nil)
+func (msgs Messages) HarnesscfgPermWholeServer() string {
+	return Catalog.Format(msgs.locale, "harnesscfgPermWholeServer", nil)
 }
 
-// ClaudecfgPermMore says "更多内置工具"
+// HarnesscfgPermMore says "更多内置工具"
 // in the language the app shows.
 //
 // 工具权限页的一行和一组标题：不常用的内置工具。
-func ClaudecfgPermMore() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermMore() })
+func HarnesscfgPermMore() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPermMore() })
 }
 
-// ClaudecfgPermMore says "更多内置工具"
+// HarnesscfgPermMore says "更多内置工具"
 // in the language of msgs.
 //
 // 工具权限页的一行和一组标题：不常用的内置工具。
-func (msgs Messages) ClaudecfgPermMore() string {
-	return Catalog.Format(msgs.locale, "claudecfgPermMore", nil)
+func (msgs Messages) HarnesscfgPermMore() string {
+	return Catalog.Format(msgs.locale, "harnesscfgPermMore", nil)
 }
 
-// ClaudecfgPermMoreCount says "{count, plural, other {# 个}}"
+// HarnesscfgPermMoreCount says "{count, plural, other {# 个}}"
 // in the language the app shows.
 //
 // 更多内置工具一行右边的个数。
-func ClaudecfgPermMoreCount(count int) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermMoreCount(count) })
+func HarnesscfgPermMoreCount(count int) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPermMoreCount(count) })
 }
 
-// ClaudecfgPermMoreCount says "{count, plural, other {# 个}}"
+// HarnesscfgPermMoreCount says "{count, plural, other {# 个}}"
 // in the language of msgs.
 //
 // 更多内置工具一行右边的个数。
-func (msgs Messages) ClaudecfgPermMoreCount(count int) string {
-	return Catalog.Format(msgs.locale, "claudecfgPermMoreCount", map[string]any{"count": count})
+func (msgs Messages) HarnesscfgPermMoreCount(count int) string {
+	return Catalog.Format(msgs.locale, "harnesscfgPermMoreCount", map[string]any{"count": count})
 }
 
-// ClaudecfgPermShowMore says "展开"
+// HarnesscfgPermShowMore says "展开"
 // in the language the app shows.
 //
 // 更多内置工具一行右边的按钮。
-func ClaudecfgPermShowMore() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermShowMore() })
+func HarnesscfgPermShowMore() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPermShowMore() })
 }
 
-// ClaudecfgPermShowMore says "展开"
+// HarnesscfgPermShowMore says "展开"
 // in the language of msgs.
 //
 // 更多内置工具一行右边的按钮。
-func (msgs Messages) ClaudecfgPermShowMore() string {
-	return Catalog.Format(msgs.locale, "claudecfgPermShowMore", nil)
+func (msgs Messages) HarnesscfgPermShowMore() string {
+	return Catalog.Format(msgs.locale, "harnesscfgPermShowMore", nil)
 }
 
-// ClaudecfgPermShowMoreLabel says "展开更多内置工具"
+// HarnesscfgPermShowMoreLabel says "展开更多内置工具"
 // in the language the app shows.
 //
 // 展开按钮的读屏名字。
-func ClaudecfgPermShowMoreLabel() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermShowMoreLabel() })
+func HarnesscfgPermShowMoreLabel() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPermShowMoreLabel() })
 }
 
-// ClaudecfgPermShowMoreLabel says "展开更多内置工具"
+// HarnesscfgPermShowMoreLabel says "展开更多内置工具"
 // in the language of msgs.
 //
 // 展开按钮的读屏名字。
-func (msgs Messages) ClaudecfgPermShowMoreLabel() string {
-	return Catalog.Format(msgs.locale, "claudecfgPermShowMoreLabel", nil)
+func (msgs Messages) HarnesscfgPermShowMoreLabel() string {
+	return Catalog.Format(msgs.locale, "harnesscfgPermShowMoreLabel", nil)
 }
 
-// ClaudecfgPermEnableAll says "全部开启"
+// HarnesscfgPermEnableAll says "全部开启"
 // in the language the app shows.
 //
 // 工具权限一组上面的按钮，也是确认框的确认按钮。
-func ClaudecfgPermEnableAll() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermEnableAll() })
+func HarnesscfgPermEnableAll() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPermEnableAll() })
 }
 
-// ClaudecfgPermEnableAll says "全部开启"
+// HarnesscfgPermEnableAll says "全部开启"
 // in the language of msgs.
 //
 // 工具权限一组上面的按钮，也是确认框的确认按钮。
-func (msgs Messages) ClaudecfgPermEnableAll() string {
-	return Catalog.Format(msgs.locale, "claudecfgPermEnableAll", nil)
+func (msgs Messages) HarnesscfgPermEnableAll() string {
+	return Catalog.Format(msgs.locale, "harnesscfgPermEnableAll", nil)
 }
 
-// ClaudecfgPermDisableAll says "全部关闭"
+// HarnesscfgPermDisableAll says "全部关闭"
 // in the language the app shows.
 //
 // 工具权限一组上面的按钮，也是确认框的确认按钮。
-func ClaudecfgPermDisableAll() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermDisableAll() })
+func HarnesscfgPermDisableAll() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPermDisableAll() })
 }
 
-// ClaudecfgPermDisableAll says "全部关闭"
+// HarnesscfgPermDisableAll says "全部关闭"
 // in the language of msgs.
 //
 // 工具权限一组上面的按钮，也是确认框的确认按钮。
-func (msgs Messages) ClaudecfgPermDisableAll() string {
-	return Catalog.Format(msgs.locale, "claudecfgPermDisableAll", nil)
+func (msgs Messages) HarnesscfgPermDisableAll() string {
+	return Catalog.Format(msgs.locale, "harnesscfgPermDisableAll", nil)
 }
 
-// ClaudecfgPermEnableAllBuiltin says "全部开启内置工具"
+// HarnesscfgPermEnableAllBuiltin says "全部开启内置工具"
 // in the language the app shows.
 //
 // 全部开启按钮的读屏名字和确认框标题（内置工具一组）。
-func ClaudecfgPermEnableAllBuiltin() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermEnableAllBuiltin() })
+func HarnesscfgPermEnableAllBuiltin() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPermEnableAllBuiltin() })
 }
 
-// ClaudecfgPermEnableAllBuiltin says "全部开启内置工具"
+// HarnesscfgPermEnableAllBuiltin says "全部开启内置工具"
 // in the language of msgs.
 //
 // 全部开启按钮的读屏名字和确认框标题（内置工具一组）。
-func (msgs Messages) ClaudecfgPermEnableAllBuiltin() string {
-	return Catalog.Format(msgs.locale, "claudecfgPermEnableAllBuiltin", nil)
+func (msgs Messages) HarnesscfgPermEnableAllBuiltin() string {
+	return Catalog.Format(msgs.locale, "harnesscfgPermEnableAllBuiltin", nil)
 }
 
-// ClaudecfgPermDisableAllBuiltin says "全部关闭内置工具"
+// HarnesscfgPermDisableAllBuiltin says "全部关闭内置工具"
 // in the language the app shows.
 //
 // 全部关闭按钮的读屏名字和确认框标题（内置工具一组）。
-func ClaudecfgPermDisableAllBuiltin() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermDisableAllBuiltin() })
+func HarnesscfgPermDisableAllBuiltin() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPermDisableAllBuiltin() })
 }
 
-// ClaudecfgPermDisableAllBuiltin says "全部关闭内置工具"
+// HarnesscfgPermDisableAllBuiltin says "全部关闭内置工具"
 // in the language of msgs.
 //
 // 全部关闭按钮的读屏名字和确认框标题（内置工具一组）。
-func (msgs Messages) ClaudecfgPermDisableAllBuiltin() string {
-	return Catalog.Format(msgs.locale, "claudecfgPermDisableAllBuiltin", nil)
+func (msgs Messages) HarnesscfgPermDisableAllBuiltin() string {
+	return Catalog.Format(msgs.locale, "harnesscfgPermDisableAllBuiltin", nil)
 }
 
-// ClaudecfgPermEnableAllServer says "全部开启{server} 的工具"
+// HarnesscfgPermEnableAllServer says "全部开启{server} 的工具"
 // in the language the app shows.
 //
 // 全部开启按钮的读屏名字和确认框标题（一个 MCP
 // 服务器）。
-func ClaudecfgPermEnableAllServer(server string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermEnableAllServer(server) })
+func HarnesscfgPermEnableAllServer(server string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPermEnableAllServer(server) })
 }
 
-// ClaudecfgPermEnableAllServer says "全部开启{server} 的工具"
+// HarnesscfgPermEnableAllServer says "全部开启{server} 的工具"
 // in the language of msgs.
 //
 // 全部开启按钮的读屏名字和确认框标题（一个 MCP
 // 服务器）。
-func (msgs Messages) ClaudecfgPermEnableAllServer(server string) string {
-	return Catalog.Format(msgs.locale, "claudecfgPermEnableAllServer", map[string]any{"server": server})
+func (msgs Messages) HarnesscfgPermEnableAllServer(server string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgPermEnableAllServer", map[string]any{"server": server})
 }
 
-// ClaudecfgPermDisableAllServer says "全部关闭{server} 的工具"
+// HarnesscfgPermDisableAllServer says "全部关闭{server} 的工具"
 // in the language the app shows.
 //
 // 全部关闭按钮的读屏名字和确认框标题（一个 MCP
 // 服务器）。
-func ClaudecfgPermDisableAllServer(server string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermDisableAllServer(server) })
+func HarnesscfgPermDisableAllServer(server string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPermDisableAllServer(server) })
 }
 
-// ClaudecfgPermDisableAllServer says "全部关闭{server} 的工具"
+// HarnesscfgPermDisableAllServer says "全部关闭{server} 的工具"
 // in the language of msgs.
 //
 // 全部关闭按钮的读屏名字和确认框标题（一个 MCP
 // 服务器）。
-func (msgs Messages) ClaudecfgPermDisableAllServer(server string) string {
-	return Catalog.Format(msgs.locale, "claudecfgPermDisableAllServer", map[string]any{"server": server})
+func (msgs Messages) HarnesscfgPermDisableAllServer(server string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgPermDisableAllServer", map[string]any{"server": server})
 }
 
-// ClaudecfgPermNoServers says "未配置 MCP 服务器"
+// HarnesscfgPermNoServers says "未配置 MCP 服务器"
 // in the language the app shows.
 //
 // 工具权限页 MCP 服务器一组是空的。
-func ClaudecfgPermNoServers() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermNoServers() })
+func HarnesscfgPermNoServers() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPermNoServers() })
 }
 
-// ClaudecfgPermNoServers says "未配置 MCP 服务器"
+// HarnesscfgPermNoServers says "未配置 MCP 服务器"
 // in the language of msgs.
 //
 // 工具权限页 MCP 服务器一组是空的。
-func (msgs Messages) ClaudecfgPermNoServers() string {
-	return Catalog.Format(msgs.locale, "claudecfgPermNoServers", nil)
+func (msgs Messages) HarnesscfgPermNoServers() string {
+	return Catalog.Format(msgs.locale, "harnesscfgPermNoServers", nil)
 }
 
-// ClaudecfgPermRulesCount says "规则 · {count}"
+// HarnesscfgPermRulesCount says "规则 · {count}"
 // in the language the app shows.
 //
 // 工具权限页规则一组的标题和条数。
-func ClaudecfgPermRulesCount(count int) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermRulesCount(count) })
+func HarnesscfgPermRulesCount(count int) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPermRulesCount(count) })
 }
 
-// ClaudecfgPermRulesCount says "规则 · {count}"
+// HarnesscfgPermRulesCount says "规则 · {count}"
 // in the language of msgs.
 //
 // 工具权限页规则一组的标题和条数。
-func (msgs Messages) ClaudecfgPermRulesCount(count int) string {
-	return Catalog.Format(msgs.locale, "claudecfgPermRulesCount", map[string]any{"count": count})
+func (msgs Messages) HarnesscfgPermRulesCount(count int) string {
+	return Catalog.Format(msgs.locale, "harnesscfgPermRulesCount", map[string]any{"count": count})
 }
 
-// ClaudecfgPermRulesFooter says "带参数的规则仅可在此修改，上方的下拉选项不会影响它们。"
+// HarnesscfgPermRulesFooter says "带参数的规则仅可在此修改，上方的下拉选项不会影响它们。"
 // in the language the app shows.
 //
 // 工具权限页规则一组下面的说明。
-func ClaudecfgPermRulesFooter() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermRulesFooter() })
+func HarnesscfgPermRulesFooter() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPermRulesFooter() })
 }
 
-// ClaudecfgPermRulesFooter says "带参数的规则仅可在此修改，上方的下拉选项不会影响它们。"
+// HarnesscfgPermRulesFooter says "带参数的规则仅可在此修改，上方的下拉选项不会影响它们。"
 // in the language of msgs.
 //
 // 工具权限页规则一组下面的说明。
-func (msgs Messages) ClaudecfgPermRulesFooter() string {
-	return Catalog.Format(msgs.locale, "claudecfgPermRulesFooter", nil)
+func (msgs Messages) HarnesscfgPermRulesFooter() string {
+	return Catalog.Format(msgs.locale, "harnesscfgPermRulesFooter", nil)
 }
 
-// ClaudecfgPermRulesEmpty says "暂无规则"
+// HarnesscfgPermRulesEmpty says "暂无规则"
 // in the language the app shows.
 //
 // 工具权限页没有规则时的一行。
-func ClaudecfgPermRulesEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermRulesEmpty() })
+func HarnesscfgPermRulesEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPermRulesEmpty() })
 }
 
-// ClaudecfgPermRulesEmpty says "暂无规则"
+// HarnesscfgPermRulesEmpty says "暂无规则"
 // in the language of msgs.
 //
 // 工具权限页没有规则时的一行。
-func (msgs Messages) ClaudecfgPermRulesEmpty() string {
-	return Catalog.Format(msgs.locale, "claudecfgPermRulesEmpty", nil)
+func (msgs Messages) HarnesscfgPermRulesEmpty() string {
+	return Catalog.Format(msgs.locale, "harnesscfgPermRulesEmpty", nil)
 }
 
-// ClaudecfgPermRulesEmptyHint says "点击右上角的「添加规则」"
+// HarnesscfgPermRulesEmptyHint says "点击右上角的「添加规则」"
 // in the language the app shows.
 //
 // 没有规则那一行的说明。
-func ClaudecfgPermRulesEmptyHint() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermRulesEmptyHint() })
+func HarnesscfgPermRulesEmptyHint() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPermRulesEmptyHint() })
 }
 
-// ClaudecfgPermRulesEmptyHint says "点击右上角的「添加规则」"
+// HarnesscfgPermRulesEmptyHint says "点击右上角的「添加规则」"
 // in the language of msgs.
 //
 // 没有规则那一行的说明。
-func (msgs Messages) ClaudecfgPermRulesEmptyHint() string {
-	return Catalog.Format(msgs.locale, "claudecfgPermRulesEmptyHint", nil)
+func (msgs Messages) HarnesscfgPermRulesEmptyHint() string {
+	return Catalog.Format(msgs.locale, "harnesscfgPermRulesEmptyHint", nil)
 }
 
-// ClaudecfgPermRuleMalformed says "{behavior} · 括号不匹配，无法识别该规则"
+// HarnesscfgPermRuleMalformed says "{behavior} · 括号不匹配，无法识别该规则"
 // in the language the app shows.
 //
 // 一条规则的说明：写法不对。
-func ClaudecfgPermRuleMalformed(behavior string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermRuleMalformed(behavior) })
+func HarnesscfgPermRuleMalformed(behavior string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPermRuleMalformed(behavior) })
 }
 
-// ClaudecfgPermRuleMalformed says "{behavior} · 括号不匹配，无法识别该规则"
+// HarnesscfgPermRuleMalformed says "{behavior} · 括号不匹配，无法识别该规则"
 // in the language of msgs.
 //
 // 一条规则的说明：写法不对。
-func (msgs Messages) ClaudecfgPermRuleMalformed(behavior string) string {
-	return Catalog.Format(msgs.locale, "claudecfgPermRuleMalformed", map[string]any{"behavior": behavior})
+func (msgs Messages) HarnesscfgPermRuleMalformed(behavior string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgPermRuleMalformed", map[string]any{"behavior": behavior})
 }
 
 // CommonEdit says "编辑"
@@ -4779,712 +4387,694 @@ func (msgs Messages) CommonEdit() string {
 	return Catalog.Format(msgs.locale, "commonEdit", nil)
 }
 
-// ClaudecfgPermEditRule says "编辑：{rule}"
+// HarnesscfgPermEditRule says "编辑：{rule}"
 // in the language the app shows.
 //
 // 编辑按钮的读屏名字。
-func ClaudecfgPermEditRule(rule string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermEditRule(rule) })
+func HarnesscfgPermEditRule(rule string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPermEditRule(rule) })
 }
 
-// ClaudecfgPermEditRule says "编辑：{rule}"
+// HarnesscfgPermEditRule says "编辑：{rule}"
 // in the language of msgs.
 //
 // 编辑按钮的读屏名字。
-func (msgs Messages) ClaudecfgPermEditRule(rule string) string {
-	return Catalog.Format(msgs.locale, "claudecfgPermEditRule", map[string]any{"rule": rule})
+func (msgs Messages) HarnesscfgPermEditRule(rule string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgPermEditRule", map[string]any{"rule": rule})
 }
 
-// ClaudecfgPermRuleEmpty says "规则不能为空"
+// HarnesscfgPermRuleEmpty says "规则不能为空"
 // in the language the app shows.
 //
 // 添加、编辑规则对话框的提示。
-func ClaudecfgPermRuleEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermRuleEmpty() })
+func HarnesscfgPermRuleEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPermRuleEmpty() })
 }
 
-// ClaudecfgPermRuleEmpty says "规则不能为空"
+// HarnesscfgPermRuleEmpty says "规则不能为空"
 // in the language of msgs.
 //
 // 添加、编辑规则对话框的提示。
-func (msgs Messages) ClaudecfgPermRuleEmpty() string {
-	return Catalog.Format(msgs.locale, "claudecfgPermRuleEmpty", nil)
+func (msgs Messages) HarnesscfgPermRuleEmpty() string {
+	return Catalog.Format(msgs.locale, "harnesscfgPermRuleEmpty", nil)
 }
 
-// ClaudecfgPermDeleteRule says "删除规则"
+// HarnesscfgPermDeleteRule says "删除规则"
 // in the language the app shows.
 //
 // 删除一条规则的确认框标题。
-func ClaudecfgPermDeleteRule() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermDeleteRule() })
+func HarnesscfgPermDeleteRule() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPermDeleteRule() })
 }
 
-// ClaudecfgPermDeleteRule says "删除规则"
+// HarnesscfgPermDeleteRule says "删除规则"
 // in the language of msgs.
 //
 // 删除一条规则的确认框标题。
-func (msgs Messages) ClaudecfgPermDeleteRule() string {
-	return Catalog.Format(msgs.locale, "claudecfgPermDeleteRule", nil)
+func (msgs Messages) HarnesscfgPermDeleteRule() string {
+	return Catalog.Format(msgs.locale, "harnesscfgPermDeleteRule", nil)
 }
 
-// ClaudecfgPermDeleteRuleMessage says "确定删除{behavior}规则 {rule}？"
+// HarnesscfgPermDeleteRuleMessage says "确定删除{behavior}规则 {rule}？"
 // in the language the app shows.
 //
 // 删除一条规则的确认框说明。
-func ClaudecfgPermDeleteRuleMessage(behavior string, rule string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermDeleteRuleMessage(behavior, rule) })
+func HarnesscfgPermDeleteRuleMessage(behavior string, rule string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPermDeleteRuleMessage(behavior, rule) })
 }
 
-// ClaudecfgPermDeleteRuleMessage says "确定删除{behavior}规则 {rule}？"
+// HarnesscfgPermDeleteRuleMessage says "确定删除{behavior}规则 {rule}？"
 // in the language of msgs.
 //
 // 删除一条规则的确认框说明。
-func (msgs Messages) ClaudecfgPermDeleteRuleMessage(behavior string, rule string) string {
-	return Catalog.Format(msgs.locale, "claudecfgPermDeleteRuleMessage", map[string]any{"behavior": behavior, "rule": rule})
+func (msgs Messages) HarnesscfgPermDeleteRuleMessage(behavior string, rule string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgPermDeleteRuleMessage", map[string]any{"behavior": behavior, "rule": rule})
 }
 
-// ClaudecfgPermEditRuleTitle says "编辑规则"
+// HarnesscfgPermEditRuleTitle says "编辑规则"
 // in the language the app shows.
 //
 // 编辑规则对话框的标题。
-func ClaudecfgPermEditRuleTitle() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermEditRuleTitle() })
+func HarnesscfgPermEditRuleTitle() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPermEditRuleTitle() })
 }
 
-// ClaudecfgPermEditRuleTitle says "编辑规则"
+// HarnesscfgPermEditRuleTitle says "编辑规则"
 // in the language of msgs.
 //
 // 编辑规则对话框的标题。
-func (msgs Messages) ClaudecfgPermEditRuleTitle() string {
-	return Catalog.Format(msgs.locale, "claudecfgPermEditRuleTitle", nil)
+func (msgs Messages) HarnesscfgPermEditRuleTitle() string {
+	return Catalog.Format(msgs.locale, "harnesscfgPermEditRuleTitle", nil)
 }
 
-// ClaudecfgPermList says "处理方式"
+// HarnesscfgPermList says "处理方式"
 // in the language the app shows.
 //
 // 添加、编辑规则对话框的下拉：这条规则是允许、询问还是拒绝。
-func ClaudecfgPermList() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermList() })
+func HarnesscfgPermList() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPermList() })
 }
 
-// ClaudecfgPermList says "处理方式"
+// HarnesscfgPermList says "处理方式"
 // in the language of msgs.
 //
 // 添加、编辑规则对话框的下拉：这条规则是允许、询问还是拒绝。
-func (msgs Messages) ClaudecfgPermList() string {
-	return Catalog.Format(msgs.locale, "claudecfgPermList", nil)
+func (msgs Messages) HarnesscfgPermList() string {
+	return Catalog.Format(msgs.locale, "harnesscfgPermList", nil)
 }
 
-// ClaudecfgPermRule says "规则"
+// HarnesscfgPermRule says "规则"
 // in the language the app shows.
 //
 // 添加、编辑规则对话框输入框的读屏名字。
-func ClaudecfgPermRule() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermRule() })
+func HarnesscfgPermRule() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPermRule() })
 }
 
-// ClaudecfgPermRule says "规则"
+// HarnesscfgPermRule says "规则"
 // in the language of msgs.
 //
 // 添加、编辑规则对话框输入框的读屏名字。
-func (msgs Messages) ClaudecfgPermRule() string {
-	return Catalog.Format(msgs.locale, "claudecfgPermRule", nil)
+func (msgs Messages) HarnesscfgPermRule() string {
+	return Catalog.Format(msgs.locale, "harnesscfgPermRule", nil)
 }
 
-// ClaudecfgPermRuleHelp says "格式为「工具名」或「工具名(参数)」，例如 {example}。"
+// HarnesscfgPermRuleHelp says "格式为「工具名」或「工具名(参数)」，例如 {example}。"
 // in the language the app shows.
 //
 // 添加工具权限规则时输入框下的说明；example
 // 是工具描述里的规则写法举例（rule_example）。
-func ClaudecfgPermRuleHelp(example string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermRuleHelp(example) })
+func HarnesscfgPermRuleHelp(example string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPermRuleHelp(example) })
 }
 
-// ClaudecfgPermRuleHelp says "格式为「工具名」或「工具名(参数)」，例如 {example}。"
+// HarnesscfgPermRuleHelp says "格式为「工具名」或「工具名(参数)」，例如 {example}。"
 // in the language of msgs.
 //
 // 添加工具权限规则时输入框下的说明；example
 // 是工具描述里的规则写法举例（rule_example）。
-func (msgs Messages) ClaudecfgPermRuleHelp(example string) string {
-	return Catalog.Format(msgs.locale, "claudecfgPermRuleHelp", map[string]any{"example": example})
+func (msgs Messages) HarnesscfgPermRuleHelp(example string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgPermRuleHelp", map[string]any{"example": example})
 }
 
-// ClaudecfgPermSaving says "正在保存…"
+// HarnesscfgPermSaving says "正在保存…"
 // in the language the app shows.
 //
 // 添加、编辑规则对话框的保存按钮正在保存时。
-func ClaudecfgPermSaving() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermSaving() })
+func HarnesscfgPermSaving() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPermSaving() })
 }
 
-// ClaudecfgPermSaving says "正在保存…"
+// HarnesscfgPermSaving says "正在保存…"
 // in the language of msgs.
 //
 // 添加、编辑规则对话框的保存按钮正在保存时。
-func (msgs Messages) ClaudecfgPermSaving() string {
-	return Catalog.Format(msgs.locale, "claudecfgPermSaving", nil)
+func (msgs Messages) HarnesscfgPermSaving() string {
+	return Catalog.Format(msgs.locale, "harnesscfgPermSaving", nil)
 }
 
-// ClaudecfgPermServerFooter says "整个服务器的设置适用于其下所有工具；若单个工具另有设置，则取更严格的一项。"
+// HarnesscfgPermServerFooter says "整个服务器的设置适用于其下所有工具；若单个工具另有设置，则取更严格的一项。"
 // in the language the app shows.
 //
 // 工具权限的服务器页顶上的说明。
-func ClaudecfgPermServerFooter() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermServerFooter() })
+func HarnesscfgPermServerFooter() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPermServerFooter() })
 }
 
-// ClaudecfgPermServerFooter says "整个服务器的设置适用于其下所有工具；若单个工具另有设置，则取更严格的一项。"
+// HarnesscfgPermServerFooter says "整个服务器的设置适用于其下所有工具；若单个工具另有设置，则取更严格的一项。"
 // in the language of msgs.
 //
 // 工具权限的服务器页顶上的说明。
-func (msgs Messages) ClaudecfgPermServerFooter() string {
-	return Catalog.Format(msgs.locale, "claudecfgPermServerFooter", nil)
+func (msgs Messages) HarnesscfgPermServerFooter() string {
+	return Catalog.Format(msgs.locale, "harnesscfgPermServerFooter", nil)
 }
 
-// ClaudecfgPermServerOAuth says "如需按工具单独设置，请在上一页的「规则」中手动添加 {rule}__工具名。"
+// HarnesscfgPermServerOAuth says "如需按工具单独设置，请在上一页的「规则」中手动添加 {rule}__工具名。"
 // in the language the app shows.
 //
 // 工具权限的服务器页：OAuth
 // 的服务器取不到工具清单时的说明。
-func ClaudecfgPermServerOAuth(rule string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermServerOAuth(rule) })
+func HarnesscfgPermServerOAuth(rule string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPermServerOAuth(rule) })
 }
 
-// ClaudecfgPermServerOAuth says "如需按工具单独设置，请在上一页的「规则」中手动添加 {rule}__工具名。"
+// HarnesscfgPermServerOAuth says "如需按工具单独设置，请在上一页的「规则」中手动添加 {rule}__工具名。"
 // in the language of msgs.
 //
 // 工具权限的服务器页：OAuth
 // 的服务器取不到工具清单时的说明。
-func (msgs Messages) ClaudecfgPermServerOAuth(rule string) string {
-	return Catalog.Format(msgs.locale, "claudecfgPermServerOAuth", map[string]any{"rule": rule})
+func (msgs Messages) HarnesscfgPermServerOAuth(rule string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgPermServerOAuth", map[string]any{"rule": rule})
 }
 
-// ClaudecfgSkillsLoadFailed says "读取 Skills 失败"
+// HarnesscfgSkillsLoadFailed says "读取 Skills 失败"
 // in the language the app shows.
 //
 // Skills 页读取失败时弹出提示的标题。
-func ClaudecfgSkillsLoadFailed() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgSkillsLoadFailed() })
+func HarnesscfgSkillsLoadFailed() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgSkillsLoadFailed() })
 }
 
-// ClaudecfgSkillsLoadFailed says "读取 Skills 失败"
+// HarnesscfgSkillsLoadFailed says "读取 Skills 失败"
 // in the language of msgs.
 //
 // Skills 页读取失败时弹出提示的标题。
-func (msgs Messages) ClaudecfgSkillsLoadFailed() string {
-	return Catalog.Format(msgs.locale, "claudecfgSkillsLoadFailed", nil)
+func (msgs Messages) HarnesscfgSkillsLoadFailed() string {
+	return Catalog.Format(msgs.locale, "harnesscfgSkillsLoadFailed", nil)
 }
 
-// ClaudecfgSkillInstallFailed says "安装失败"
+// HarnesscfgSkillInstallFailed says "安装失败"
 // in the language the app shows.
 //
 // 导入 Skill 失败时弹出提示的标题。
-func ClaudecfgSkillInstallFailed() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgSkillInstallFailed() })
+func HarnesscfgSkillInstallFailed() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgSkillInstallFailed() })
 }
 
-// ClaudecfgSkillInstallFailed says "安装失败"
+// HarnesscfgSkillInstallFailed says "安装失败"
 // in the language of msgs.
 //
 // 导入 Skill 失败时弹出提示的标题。
-func (msgs Messages) ClaudecfgSkillInstallFailed() string {
-	return Catalog.Format(msgs.locale, "claudecfgSkillInstallFailed", nil)
+func (msgs Messages) HarnesscfgSkillInstallFailed() string {
+	return Catalog.Format(msgs.locale, "harnesscfgSkillInstallFailed", nil)
 }
 
-// ClaudecfgSkillInstalled says "已安装"
+// HarnesscfgSkillInstalled says "已安装"
 // in the language the app shows.
 //
 // 导入 Skill 成功时弹出提示的标题。
-func ClaudecfgSkillInstalled() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgSkillInstalled() })
+func HarnesscfgSkillInstalled() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgSkillInstalled() })
 }
 
-// ClaudecfgSkillInstalled says "已安装"
+// HarnesscfgSkillInstalled says "已安装"
 // in the language of msgs.
 //
 // 导入 Skill 成功时弹出提示的标题。
-func (msgs Messages) ClaudecfgSkillInstalled() string {
-	return Catalog.Format(msgs.locale, "claudecfgSkillInstalled", nil)
+func (msgs Messages) HarnesscfgSkillInstalled() string {
+	return Catalog.Format(msgs.locale, "harnesscfgSkillInstalled", nil)
 }
 
-// ClaudecfgSkillReplaced says "已替换"
+// HarnesscfgSkillReplaced says "已替换"
 // in the language the app shows.
 //
 // 替换已有的 Skill 成功时弹出提示的标题。
-func ClaudecfgSkillReplaced() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgSkillReplaced() })
+func HarnesscfgSkillReplaced() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgSkillReplaced() })
 }
 
-// ClaudecfgSkillReplaced says "已替换"
+// HarnesscfgSkillReplaced says "已替换"
 // in the language of msgs.
 //
 // 替换已有的 Skill 成功时弹出提示的标题。
-func (msgs Messages) ClaudecfgSkillReplaced() string {
-	return Catalog.Format(msgs.locale, "claudecfgSkillReplaced", nil)
+func (msgs Messages) HarnesscfgSkillReplaced() string {
+	return Catalog.Format(msgs.locale, "harnesscfgSkillReplaced", nil)
 }
 
-// ClaudecfgSkillInstalledMessage says "「{name}」已安装，模型会按需调用。"
+// HarnesscfgSkillInstalledMessage says "「{name}」已安装，模型会按需调用。"
 // in the language the app shows.
 //
 // 导入 Skill 成功时弹出提示的说明。
-func ClaudecfgSkillInstalledMessage(name string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgSkillInstalledMessage(name) })
+func HarnesscfgSkillInstalledMessage(name string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgSkillInstalledMessage(name) })
 }
 
-// ClaudecfgSkillInstalledMessage says "「{name}」已安装，模型会按需调用。"
+// HarnesscfgSkillInstalledMessage says "「{name}」已安装，模型会按需调用。"
 // in the language of msgs.
 //
 // 导入 Skill 成功时弹出提示的说明。
-func (msgs Messages) ClaudecfgSkillInstalledMessage(name string) string {
-	return Catalog.Format(msgs.locale, "claudecfgSkillInstalledMessage", map[string]any{"name": name})
+func (msgs Messages) HarnesscfgSkillInstalledMessage(name string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgSkillInstalledMessage", map[string]any{"name": name})
 }
 
-// ClaudecfgSkillInstalledDisabled says "「{name}」已安装，但当前处于停用状态，开启开关后即可使用。"
+// HarnesscfgSkillInstalledDisabled says "「{name}」已安装，但当前处于停用状态，开启开关后即可使用。"
 // in the language the app shows.
 //
 // 导入的 Skill 被设成停用时弹出提示的说明。
-func ClaudecfgSkillInstalledDisabled(name string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgSkillInstalledDisabled(name) })
+func HarnesscfgSkillInstalledDisabled(name string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgSkillInstalledDisabled(name) })
 }
 
-// ClaudecfgSkillInstalledDisabled says "「{name}」已安装，但当前处于停用状态，开启开关后即可使用。"
+// HarnesscfgSkillInstalledDisabled says "「{name}」已安装，但当前处于停用状态，开启开关后即可使用。"
 // in the language of msgs.
 //
 // 导入的 Skill 被设成停用时弹出提示的说明。
-func (msgs Messages) ClaudecfgSkillInstalledDisabled(name string) string {
-	return Catalog.Format(msgs.locale, "claudecfgSkillInstalledDisabled", map[string]any{"name": name})
+func (msgs Messages) HarnesscfgSkillInstalledDisabled(name string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgSkillInstalledDisabled", map[string]any{"name": name})
 }
 
-// ClaudecfgSkillPick says "选择包含 SKILL.md 的 Skill 包"
+// HarnesscfgSkillPick says "选择包含 SKILL.md 的 Skill 包"
 // in the language the app shows.
 //
 // 从 ZIP 导入一行的说明。
-func ClaudecfgSkillPick() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgSkillPick() })
+func HarnesscfgSkillPick() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgSkillPick() })
 }
 
-// ClaudecfgSkillPick says "选择包含 SKILL.md 的 Skill 包"
+// HarnesscfgSkillPick says "选择包含 SKILL.md 的 Skill 包"
 // in the language of msgs.
 //
 // 从 ZIP 导入一行的说明。
-func (msgs Messages) ClaudecfgSkillPick() string {
-	return Catalog.Format(msgs.locale, "claudecfgSkillPick", nil)
+func (msgs Messages) HarnesscfgSkillPick() string {
+	return Catalog.Format(msgs.locale, "harnesscfgSkillPick", nil)
 }
 
-// ClaudecfgSkillInstalling says "正在检查并安装…"
+// HarnesscfgSkillInstalling says "正在检查并安装…"
 // in the language the app shows.
 //
 // 从 ZIP 导入一行的说明：正在装。
-func ClaudecfgSkillInstalling() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgSkillInstalling() })
+func HarnesscfgSkillInstalling() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgSkillInstalling() })
 }
 
-// ClaudecfgSkillInstalling says "正在检查并安装…"
+// HarnesscfgSkillInstalling says "正在检查并安装…"
 // in the language of msgs.
 //
 // 从 ZIP 导入一行的说明：正在装。
-func (msgs Messages) ClaudecfgSkillInstalling() string {
-	return Catalog.Format(msgs.locale, "claudecfgSkillInstalling", nil)
+func (msgs Messages) HarnesscfgSkillInstalling() string {
+	return Catalog.Format(msgs.locale, "harnesscfgSkillInstalling", nil)
 }
 
-// ClaudecfgSkillImport says "从 ZIP 导入"
+// HarnesscfgSkillImport says "从 ZIP 导入"
 // in the language the app shows.
 //
 // Skills 页的一行。
-func ClaudecfgSkillImport() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgSkillImport() })
+func HarnesscfgSkillImport() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgSkillImport() })
 }
 
-// ClaudecfgSkillImport says "从 ZIP 导入"
+// HarnesscfgSkillImport says "从 ZIP 导入"
 // in the language of msgs.
 //
 // Skills 页的一行。
-func (msgs Messages) ClaudecfgSkillImport() string {
-	return Catalog.Format(msgs.locale, "claudecfgSkillImport", nil)
+func (msgs Messages) HarnesscfgSkillImport() string {
+	return Catalog.Format(msgs.locale, "harnesscfgSkillImport", nil)
 }
 
-// ClaudecfgSkillChooseFile says "选择文件"
+// HarnesscfgSkillChooseFile says "选择文件"
 // in the language the app shows.
 //
 // 从 ZIP 导入一行右边的按钮。
-func ClaudecfgSkillChooseFile() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgSkillChooseFile() })
+func HarnesscfgSkillChooseFile() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgSkillChooseFile() })
 }
 
-// ClaudecfgSkillChooseFile says "选择文件"
+// HarnesscfgSkillChooseFile says "选择文件"
 // in the language of msgs.
 //
 // 从 ZIP 导入一行右边的按钮。
-func (msgs Messages) ClaudecfgSkillChooseFile() string {
-	return Catalog.Format(msgs.locale, "claudecfgSkillChooseFile", nil)
+func (msgs Messages) HarnesscfgSkillChooseFile() string {
+	return Catalog.Format(msgs.locale, "harnesscfgSkillChooseFile", nil)
 }
 
-// ClaudecfgSkillsUser says "用户安装 · {count}"
+// HarnesscfgSkillsUser says "用户安装 · {count}"
 // in the language the app shows.
 //
 // Skills 页一组的标题和个数。
-func ClaudecfgSkillsUser(count int) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgSkillsUser(count) })
+func HarnesscfgSkillsUser(count int) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgSkillsUser(count) })
 }
 
-// ClaudecfgSkillsUser says "用户安装 · {count}"
+// HarnesscfgSkillsUser says "用户安装 · {count}"
 // in the language of msgs.
 //
 // Skills 页一组的标题和个数。
-func (msgs Messages) ClaudecfgSkillsUser(count int) string {
-	return Catalog.Format(msgs.locale, "claudecfgSkillsUser", map[string]any{"count": count})
+func (msgs Messages) HarnesscfgSkillsUser(count int) string {
+	return Catalog.Format(msgs.locale, "harnesscfgSkillsUser", map[string]any{"count": count})
 }
 
-// ClaudecfgSkillsUserFooter says "安装在 {dir} 中，修改对后续新建的对话生效。{toggle}"
+// HarnesscfgSkillsUserFooter says "安装在 {dir} 中，修改对后续新建的对话生效。{toggle}"
 // in the language the app shows.
 //
 // Skills 页用户安装一组的说明；dir 是 Skill
 // 目录（工具描述的 files.skills），toggle
-// 是说启停开关的那句（claudecfgSkillsToggleNote，工具不能单独启停
+// 是说启停开关的那句（harnesscfgSkillsToggleNote，工具不能单独启停
 // Skill 时为空）。
-func ClaudecfgSkillsUserFooter(dir string, toggle string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgSkillsUserFooter(dir, toggle) })
+func HarnesscfgSkillsUserFooter(dir string, toggle string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgSkillsUserFooter(dir, toggle) })
 }
 
-// ClaudecfgSkillsUserFooter says "安装在 {dir} 中，修改对后续新建的对话生效。{toggle}"
+// HarnesscfgSkillsUserFooter says "安装在 {dir} 中，修改对后续新建的对话生效。{toggle}"
 // in the language of msgs.
 //
 // Skills 页用户安装一组的说明；dir 是 Skill
 // 目录（工具描述的 files.skills），toggle
-// 是说启停开关的那句（claudecfgSkillsToggleNote，工具不能单独启停
+// 是说启停开关的那句（harnesscfgSkillsToggleNote，工具不能单独启停
 // Skill 时为空）。
-func (msgs Messages) ClaudecfgSkillsUserFooter(dir string, toggle string) string {
-	return Catalog.Format(msgs.locale, "claudecfgSkillsUserFooter", map[string]any{"dir": dir, "toggle": toggle})
+func (msgs Messages) HarnesscfgSkillsUserFooter(dir string, toggle string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgSkillsUserFooter", map[string]any{"dir": dir, "toggle": toggle})
 }
 
-// ClaudecfgSkillsToggleNote says "停用后文件会保留，{name} 不再调用。"
+// HarnesscfgSkillsToggleNote says "停用后文件会保留，{name} 不再调用。"
 // in the language the app shows.
 //
 // Skills 页用户安装一组说明里的一句：工具能单独启停
 // Skill（工具描述的 skill_toggle）时才有；name
 // 是工具的短名。
-func ClaudecfgSkillsToggleNote(name string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgSkillsToggleNote(name) })
+func HarnesscfgSkillsToggleNote(name string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgSkillsToggleNote(name) })
 }
 
-// ClaudecfgSkillsToggleNote says "停用后文件会保留，{name} 不再调用。"
+// HarnesscfgSkillsToggleNote says "停用后文件会保留，{name} 不再调用。"
 // in the language of msgs.
 //
 // Skills 页用户安装一组说明里的一句：工具能单独启停
 // Skill（工具描述的 skill_toggle）时才有；name
 // 是工具的短名。
-func (msgs Messages) ClaudecfgSkillsToggleNote(name string) string {
-	return Catalog.Format(msgs.locale, "claudecfgSkillsToggleNote", map[string]any{"name": name})
+func (msgs Messages) HarnesscfgSkillsToggleNote(name string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgSkillsToggleNote", map[string]any{"name": name})
 }
 
-// ClaudecfgSkillsEmpty says "暂无 Skill"
+// HarnesscfgSkillsEmpty says "暂无 Skill"
 // in the language the app shows.
 //
 // Skills 页没有用户安装的 Skill 时的一行。
-func ClaudecfgSkillsEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgSkillsEmpty() })
+func HarnesscfgSkillsEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgSkillsEmpty() })
 }
 
-// ClaudecfgSkillsEmpty says "暂无 Skill"
+// HarnesscfgSkillsEmpty says "暂无 Skill"
 // in the language of msgs.
 //
 // Skills 页没有用户安装的 Skill 时的一行。
-func (msgs Messages) ClaudecfgSkillsEmpty() string {
-	return Catalog.Format(msgs.locale, "claudecfgSkillsEmpty", nil)
+func (msgs Messages) HarnesscfgSkillsEmpty() string {
+	return Catalog.Format(msgs.locale, "harnesscfgSkillsEmpty", nil)
 }
 
-// ClaudecfgSkillsEmptyHint says "从 ZIP 导入，或让模型生成一个"
+// HarnesscfgSkillsEmptyHint says "从 ZIP 导入，或让模型生成一个"
 // in the language the app shows.
 //
 // 没有 Skill 那一行的说明。
-func ClaudecfgSkillsEmptyHint() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgSkillsEmptyHint() })
+func HarnesscfgSkillsEmptyHint() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgSkillsEmptyHint() })
 }
 
-// ClaudecfgSkillsEmptyHint says "从 ZIP 导入，或让模型生成一个"
+// HarnesscfgSkillsEmptyHint says "从 ZIP 导入，或让模型生成一个"
 // in the language of msgs.
 //
 // 没有 Skill 那一行的说明。
-func (msgs Messages) ClaudecfgSkillsEmptyHint() string {
-	return Catalog.Format(msgs.locale, "claudecfgSkillsEmptyHint", nil)
+func (msgs Messages) HarnesscfgSkillsEmptyHint() string {
+	return Catalog.Format(msgs.locale, "harnesscfgSkillsEmptyHint", nil)
 }
 
-// ClaudecfgSkillsSynced says "账号同步 · {count}"
-// in the language the app shows.
-//
-// Skills
-// 页只读的那一组的标题和个数：工具描述有账号的网站（names.site）时，那一组是账号同步来的。
-func ClaudecfgSkillsSynced(count int) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgSkillsSynced(count) })
-}
-
-// ClaudecfgSkillsSynced says "账号同步 · {count}"
-// in the language of msgs.
-//
-// Skills
-// 页只读的那一组的标题和个数：工具描述有账号的网站（names.site）时，那一组是账号同步来的。
-func (msgs Messages) ClaudecfgSkillsSynced(count int) string {
-	return Catalog.Format(msgs.locale, "claudecfgSkillsSynced", map[string]any{"count": count})
-}
-
-// ClaudecfgSkillsOther says "其他目录 · {count}"
+// HarnesscfgSkillsOther says "其他目录 · {count}"
 // in the language the app shows.
 //
 // Skills
 // 页只读的那一组的标题和个数：工具描述没有账号的网站（names.site）时，那一组是别的目录里的。
-func ClaudecfgSkillsOther(count int) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgSkillsOther(count) })
+func HarnesscfgSkillsOther(count int) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgSkillsOther(count) })
 }
 
-// ClaudecfgSkillsOther says "其他目录 · {count}"
+// HarnesscfgSkillsOther says "其他目录 · {count}"
 // in the language of msgs.
 //
 // Skills
 // 页只读的那一组的标题和个数：工具描述没有账号的网站（names.site）时，那一组是别的目录里的。
-func (msgs Messages) ClaudecfgSkillsOther(count int) string {
-	return Catalog.Format(msgs.locale, "claudecfgSkillsOther", map[string]any{"count": count})
+func (msgs Messages) HarnesscfgSkillsOther(count int) string {
+	return Catalog.Format(msgs.locale, "harnesscfgSkillsOther", map[string]any{"count": count})
 }
 
-// ClaudecfgSkillDisabled says "已停用"
+// HarnesscfgSkillDisabled says "已停用"
 // in the language the app shows.
 //
 // 账号同步的 Skill 一行右边：被停用了。
-func ClaudecfgSkillDisabled() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgSkillDisabled() })
+func HarnesscfgSkillDisabled() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgSkillDisabled() })
 }
 
-// ClaudecfgSkillDisabled says "已停用"
+// HarnesscfgSkillDisabled says "已停用"
 // in the language of msgs.
 //
 // 账号同步的 Skill 一行右边：被停用了。
-func (msgs Messages) ClaudecfgSkillDisabled() string {
-	return Catalog.Format(msgs.locale, "claudecfgSkillDisabled", nil)
+func (msgs Messages) HarnesscfgSkillDisabled() string {
+	return Catalog.Format(msgs.locale, "harnesscfgSkillDisabled", nil)
 }
 
-// ClaudecfgSkillNoDescription says "无描述"
+// HarnesscfgSkillNoDescription says "无描述"
 // in the language the app shows.
 //
 // Skill 没写描述时的说明。
-func ClaudecfgSkillNoDescription() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgSkillNoDescription() })
+func HarnesscfgSkillNoDescription() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgSkillNoDescription() })
 }
 
-// ClaudecfgSkillNoDescription says "无描述"
+// HarnesscfgSkillNoDescription says "无描述"
 // in the language of msgs.
 //
 // Skill 没写描述时的说明。
-func (msgs Messages) ClaudecfgSkillNoDescription() string {
-	return Catalog.Format(msgs.locale, "claudecfgSkillNoDescription", nil)
+func (msgs Messages) HarnesscfgSkillNoDescription() string {
+	return Catalog.Format(msgs.locale, "harnesscfgSkillNoDescription", nil)
 }
 
-// ClaudecfgSkillTitle says "{title}（{name}）"
+// HarnesscfgSkillTitle says "{title}（{name}）"
 // in the language the app shows.
 //
 // Skill 一行的标题：显示名和文件夹名不同时。
-func ClaudecfgSkillTitle(title string, name string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgSkillTitle(title, name) })
+func HarnesscfgSkillTitle(title string, name string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgSkillTitle(title, name) })
 }
 
-// ClaudecfgSkillTitle says "{title}（{name}）"
+// HarnesscfgSkillTitle says "{title}（{name}）"
 // in the language of msgs.
 //
 // Skill 一行的标题：显示名和文件夹名不同时。
-func (msgs Messages) ClaudecfgSkillTitle(title string, name string) string {
-	return Catalog.Format(msgs.locale, "claudecfgSkillTitle", map[string]any{"title": title, "name": name})
+func (msgs Messages) HarnesscfgSkillTitle(title string, name string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgSkillTitle", map[string]any{"title": title, "name": name})
 }
 
-// ClaudecfgSkillMissingFile says "缺少 SKILL.md"
+// HarnesscfgSkillMissingFile says "缺少 SKILL.md"
 // in the language the app shows.
 //
 // Skill 一行的说明：文件夹里没有 SKILL.md。
-func ClaudecfgSkillMissingFile() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgSkillMissingFile() })
+func HarnesscfgSkillMissingFile() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgSkillMissingFile() })
 }
 
-// ClaudecfgSkillMissingFile says "缺少 SKILL.md"
+// HarnesscfgSkillMissingFile says "缺少 SKILL.md"
 // in the language of msgs.
 //
 // Skill 一行的说明：文件夹里没有 SKILL.md。
-func (msgs Messages) ClaudecfgSkillMissingFile() string {
-	return Catalog.Format(msgs.locale, "claudecfgSkillMissingFile", nil)
+func (msgs Messages) HarnesscfgSkillMissingFile() string {
+	return Catalog.Format(msgs.locale, "harnesscfgSkillMissingFile", nil)
 }
 
-// ClaudecfgSkillMissingFileDetail says "该文件夹中缺少 SKILL.md，不会被识别为 Skill。"
+// HarnesscfgSkillMissingFileDetail says "该文件夹中缺少 SKILL.md，不会被识别为 Skill。"
 // in the language the app shows.
 //
 // 点说明时弹出的说明：文件夹里没有 SKILL.md。
-func ClaudecfgSkillMissingFileDetail() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgSkillMissingFileDetail() })
+func HarnesscfgSkillMissingFileDetail() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgSkillMissingFileDetail() })
 }
 
-// ClaudecfgSkillMissingFileDetail says "该文件夹中缺少 SKILL.md，不会被识别为 Skill。"
+// HarnesscfgSkillMissingFileDetail says "该文件夹中缺少 SKILL.md，不会被识别为 Skill。"
 // in the language of msgs.
 //
 // 点说明时弹出的说明：文件夹里没有 SKILL.md。
-func (msgs Messages) ClaudecfgSkillMissingFileDetail() string {
-	return Catalog.Format(msgs.locale, "claudecfgSkillMissingFileDetail", nil)
+func (msgs Messages) HarnesscfgSkillMissingFileDetail() string {
+	return Catalog.Format(msgs.locale, "harnesscfgSkillMissingFileDetail", nil)
 }
 
-// ClaudecfgSkillDetails says "说明"
+// HarnesscfgSkillDetails says "说明"
 // in the language the app shows.
 //
 // Skill 一行右边的按钮：看它的描述。
-func ClaudecfgSkillDetails() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgSkillDetails() })
+func HarnesscfgSkillDetails() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgSkillDetails() })
 }
 
-// ClaudecfgSkillDetails says "说明"
+// HarnesscfgSkillDetails says "说明"
 // in the language of msgs.
 //
 // Skill 一行右边的按钮：看它的描述。
-func (msgs Messages) ClaudecfgSkillDetails() string {
-	return Catalog.Format(msgs.locale, "claudecfgSkillDetails", nil)
+func (msgs Messages) HarnesscfgSkillDetails() string {
+	return Catalog.Format(msgs.locale, "harnesscfgSkillDetails", nil)
 }
 
-// ClaudecfgSkillDetailsOf says "说明：{name}"
+// HarnesscfgSkillDetailsOf says "说明：{name}"
 // in the language the app shows.
 //
 // 说明按钮的读屏名字。
-func ClaudecfgSkillDetailsOf(name string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgSkillDetailsOf(name) })
+func HarnesscfgSkillDetailsOf(name string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgSkillDetailsOf(name) })
 }
 
-// ClaudecfgSkillDetailsOf says "说明：{name}"
+// HarnesscfgSkillDetailsOf says "说明：{name}"
 // in the language of msgs.
 //
 // 说明按钮的读屏名字。
-func (msgs Messages) ClaudecfgSkillDetailsOf(name string) string {
-	return Catalog.Format(msgs.locale, "claudecfgSkillDetailsOf", map[string]any{"name": name})
+func (msgs Messages) HarnesscfgSkillDetailsOf(name string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgSkillDetailsOf", map[string]any{"name": name})
 }
 
-// ClaudecfgEnableItem says "启用：{name}"
+// HarnesscfgEnableItem says "启用：{name}"
 // in the language the app shows.
 //
 // 一行右边开关的读屏名字（Skill、插件、Sidecar），name
 // 是这一行的名字。
-func ClaudecfgEnableItem(name string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgEnableItem(name) })
+func HarnesscfgEnableItem(name string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgEnableItem(name) })
 }
 
-// ClaudecfgEnableItem says "启用：{name}"
+// HarnesscfgEnableItem says "启用：{name}"
 // in the language of msgs.
 //
 // 一行右边开关的读屏名字（Skill、插件、Sidecar），name
 // 是这一行的名字。
-func (msgs Messages) ClaudecfgEnableItem(name string) string {
-	return Catalog.Format(msgs.locale, "claudecfgEnableItem", map[string]any{"name": name})
+func (msgs Messages) HarnesscfgEnableItem(name string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgEnableItem", map[string]any{"name": name})
 }
 
-// ClaudecfgSkillDisableFailed says "停用失败"
+// HarnesscfgSkillDisableFailed says "停用失败"
 // in the language the app shows.
 //
 // 停用 Skill 没成功时弹出提示的标题。
-func ClaudecfgSkillDisableFailed() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgSkillDisableFailed() })
+func HarnesscfgSkillDisableFailed() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgSkillDisableFailed() })
 }
 
-// ClaudecfgSkillDisableFailed says "停用失败"
+// HarnesscfgSkillDisableFailed says "停用失败"
 // in the language of msgs.
 //
 // 停用 Skill 没成功时弹出提示的标题。
-func (msgs Messages) ClaudecfgSkillDisableFailed() string {
-	return Catalog.Format(msgs.locale, "claudecfgSkillDisableFailed", nil)
+func (msgs Messages) HarnesscfgSkillDisableFailed() string {
+	return Catalog.Format(msgs.locale, "harnesscfgSkillDisableFailed", nil)
 }
 
-// ClaudecfgSkillEnableFailed says "启用失败"
+// HarnesscfgSkillEnableFailed says "启用失败"
 // in the language the app shows.
 //
 // 启用 Skill 没成功时弹出提示的标题。
-func ClaudecfgSkillEnableFailed() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgSkillEnableFailed() })
+func HarnesscfgSkillEnableFailed() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgSkillEnableFailed() })
 }
 
-// ClaudecfgSkillEnableFailed says "启用失败"
+// HarnesscfgSkillEnableFailed says "启用失败"
 // in the language of msgs.
 //
 // 启用 Skill 没成功时弹出提示的标题。
-func (msgs Messages) ClaudecfgSkillEnableFailed() string {
-	return Catalog.Format(msgs.locale, "claudecfgSkillEnableFailed", nil)
+func (msgs Messages) HarnesscfgSkillEnableFailed() string {
+	return Catalog.Format(msgs.locale, "harnesscfgSkillEnableFailed", nil)
 }
 
-// ClaudecfgSkillReplaceMessage says "已存在名为「{name}」的 Skill。替换将覆盖其现有的全部文件。"
+// HarnesscfgSkillReplaceMessage says "已存在名为「{name}」的 Skill。替换将覆盖其现有的全部文件。"
 // in the language the app shows.
 //
 // 导入同名 Skill 时确认框的说明。
-func ClaudecfgSkillReplaceMessage(name string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgSkillReplaceMessage(name) })
+func HarnesscfgSkillReplaceMessage(name string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgSkillReplaceMessage(name) })
 }
 
-// ClaudecfgSkillReplaceMessage says "已存在名为「{name}」的 Skill。替换将覆盖其现有的全部文件。"
+// HarnesscfgSkillReplaceMessage says "已存在名为「{name}」的 Skill。替换将覆盖其现有的全部文件。"
 // in the language of msgs.
 //
 // 导入同名 Skill 时确认框的说明。
-func (msgs Messages) ClaudecfgSkillReplaceMessage(name string) string {
-	return Catalog.Format(msgs.locale, "claudecfgSkillReplaceMessage", map[string]any{"name": name})
+func (msgs Messages) HarnesscfgSkillReplaceMessage(name string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgSkillReplaceMessage", map[string]any{"name": name})
 }
 
-// ClaudecfgSkillReplaceTitle says "替换 Skill？"
+// HarnesscfgSkillReplaceTitle says "替换 Skill？"
 // in the language the app shows.
 //
 // 导入同名 Skill 时确认框的标题。
-func ClaudecfgSkillReplaceTitle() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgSkillReplaceTitle() })
+func HarnesscfgSkillReplaceTitle() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgSkillReplaceTitle() })
 }
 
-// ClaudecfgSkillReplaceTitle says "替换 Skill？"
+// HarnesscfgSkillReplaceTitle says "替换 Skill？"
 // in the language of msgs.
 //
 // 导入同名 Skill 时确认框的标题。
-func (msgs Messages) ClaudecfgSkillReplaceTitle() string {
-	return Catalog.Format(msgs.locale, "claudecfgSkillReplaceTitle", nil)
+func (msgs Messages) HarnesscfgSkillReplaceTitle() string {
+	return Catalog.Format(msgs.locale, "harnesscfgSkillReplaceTitle", nil)
 }
 
-// ClaudecfgSkillReplace says "替换"
+// HarnesscfgSkillReplace says "替换"
 // in the language the app shows.
 //
 // 导入同名 Skill 时确认框的按钮。
-func ClaudecfgSkillReplace() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgSkillReplace() })
+func HarnesscfgSkillReplace() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgSkillReplace() })
 }
 
-// ClaudecfgSkillReplace says "替换"
+// HarnesscfgSkillReplace says "替换"
 // in the language of msgs.
 //
 // 导入同名 Skill 时确认框的按钮。
-func (msgs Messages) ClaudecfgSkillReplace() string {
-	return Catalog.Format(msgs.locale, "claudecfgSkillReplace", nil)
+func (msgs Messages) HarnesscfgSkillReplace() string {
+	return Catalog.Format(msgs.locale, "harnesscfgSkillReplace", nil)
 }
 
-// ClaudecfgSkillDeleteTitle says "删除 Skill"
+// HarnesscfgSkillDeleteTitle says "删除 Skill"
 // in the language the app shows.
 //
 // 删除 Skill 的确认框标题。
-func ClaudecfgSkillDeleteTitle() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgSkillDeleteTitle() })
+func HarnesscfgSkillDeleteTitle() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgSkillDeleteTitle() })
 }
 
-// ClaudecfgSkillDeleteTitle says "删除 Skill"
+// HarnesscfgSkillDeleteTitle says "删除 Skill"
 // in the language of msgs.
 //
 // 删除 Skill 的确认框标题。
-func (msgs Messages) ClaudecfgSkillDeleteTitle() string {
-	return Catalog.Format(msgs.locale, "claudecfgSkillDeleteTitle", nil)
+func (msgs Messages) HarnesscfgSkillDeleteTitle() string {
+	return Catalog.Format(msgs.locale, "harnesscfgSkillDeleteTitle", nil)
 }
 
-// ClaudecfgSkillDeleteMessage says "将删除「{name}」的整个文件夹，之后需重新导入才能恢复。"
+// HarnesscfgSkillDeleteMessage says "将删除「{name}」的整个文件夹，之后需重新导入才能恢复。"
 // in the language the app shows.
 //
 // 删除 Skill 的确认框说明。
-func ClaudecfgSkillDeleteMessage(name string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgSkillDeleteMessage(name) })
+func HarnesscfgSkillDeleteMessage(name string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgSkillDeleteMessage(name) })
 }
 
-// ClaudecfgSkillDeleteMessage says "将删除「{name}」的整个文件夹，之后需重新导入才能恢复。"
+// HarnesscfgSkillDeleteMessage says "将删除「{name}」的整个文件夹，之后需重新导入才能恢复。"
 // in the language of msgs.
 //
 // 删除 Skill 的确认框说明。
-func (msgs Messages) ClaudecfgSkillDeleteMessage(name string) string {
-	return Catalog.Format(msgs.locale, "claudecfgSkillDeleteMessage", map[string]any{"name": name})
+func (msgs Messages) HarnesscfgSkillDeleteMessage(name string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgSkillDeleteMessage", map[string]any{"name": name})
 }
 
 // CommonClose says "关闭"
@@ -5503,20 +5093,20 @@ func (msgs Messages) CommonClose() string {
 	return Catalog.Format(msgs.locale, "commonClose", nil)
 }
 
-// ClaudecfgModelsPending says "正在读取该设备的模型清单。"
+// HarnesscfgModelsPending says "正在读取该设备的模型清单。"
 // in the language the app shows.
 //
 // 新对话默认一组下面的说明：模型清单还没要到。
-func ClaudecfgModelsPending() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgModelsPending() })
+func HarnesscfgModelsPending() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgModelsPending() })
 }
 
-// ClaudecfgModelsPending says "正在读取该设备的模型清单。"
+// HarnesscfgModelsPending says "正在读取该设备的模型清单。"
 // in the language of msgs.
 //
 // 新对话默认一组下面的说明：模型清单还没要到。
-func (msgs Messages) ClaudecfgModelsPending() string {
-	return Catalog.Format(msgs.locale, "claudecfgModelsPending", nil)
+func (msgs Messages) HarnesscfgModelsPending() string {
+	return Catalog.Format(msgs.locale, "harnesscfgModelsPending", nil)
 }
 
 // CommonMoreModels says "更多模型"
@@ -5535,84 +5125,68 @@ func (msgs Messages) CommonMoreModels() string {
 	return Catalog.Format(msgs.locale, "commonMoreModels", nil)
 }
 
-// ClaudecfgDocumentMode says "预览或编辑"
+// HarnesscfgDocumentMode says "预览或编辑"
 // in the language the app shows.
 //
 // 记忆文件编辑页右上方预览、编辑切换的读屏名字。
-func ClaudecfgDocumentMode() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgDocumentMode() })
+func HarnesscfgDocumentMode() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgDocumentMode() })
 }
 
-// ClaudecfgDocumentMode says "预览或编辑"
+// HarnesscfgDocumentMode says "预览或编辑"
 // in the language of msgs.
 //
 // 记忆文件编辑页右上方预览、编辑切换的读屏名字。
-func (msgs Messages) ClaudecfgDocumentMode() string {
-	return Catalog.Format(msgs.locale, "claudecfgDocumentMode", nil)
+func (msgs Messages) HarnesscfgDocumentMode() string {
+	return Catalog.Format(msgs.locale, "harnesscfgDocumentMode", nil)
 }
 
-// ClaudecfgDocumentPreview says "预览"
+// HarnesscfgDocumentPreview says "预览"
 // in the language the app shows.
 //
 // 记忆文件编辑页的切换：看排好的样子。
-func ClaudecfgDocumentPreview() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgDocumentPreview() })
+func HarnesscfgDocumentPreview() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgDocumentPreview() })
 }
 
-// ClaudecfgDocumentPreview says "预览"
+// HarnesscfgDocumentPreview says "预览"
 // in the language of msgs.
 //
 // 记忆文件编辑页的切换：看排好的样子。
-func (msgs Messages) ClaudecfgDocumentPreview() string {
-	return Catalog.Format(msgs.locale, "claudecfgDocumentPreview", nil)
+func (msgs Messages) HarnesscfgDocumentPreview() string {
+	return Catalog.Format(msgs.locale, "harnesscfgDocumentPreview", nil)
 }
 
-// ClaudecfgDocumentEmpty says "暂无内容"
+// HarnesscfgDocumentEmpty says "暂无内容"
 // in the language the app shows.
 //
 // 记忆文件预览时正文是空的。
-func ClaudecfgDocumentEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgDocumentEmpty() })
+func HarnesscfgDocumentEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgDocumentEmpty() })
 }
 
-// ClaudecfgDocumentEmpty says "暂无内容"
+// HarnesscfgDocumentEmpty says "暂无内容"
 // in the language of msgs.
 //
 // 记忆文件预览时正文是空的。
-func (msgs Messages) ClaudecfgDocumentEmpty() string {
-	return Catalog.Format(msgs.locale, "claudecfgDocumentEmpty", nil)
+func (msgs Messages) HarnesscfgDocumentEmpty() string {
+	return Catalog.Format(msgs.locale, "harnesscfgDocumentEmpty", nil)
 }
 
-// ClaudecfgDocumentEmptyEdit says "暂无内容，点击编辑"
+// HarnesscfgDocumentEmptyEdit says "暂无内容，点击编辑"
 // in the language the app shows.
 //
 // 正文是空的那块的读屏名字：点了切到编辑。
-func ClaudecfgDocumentEmptyEdit() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgDocumentEmptyEdit() })
+func HarnesscfgDocumentEmptyEdit() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgDocumentEmptyEdit() })
 }
 
-// ClaudecfgDocumentEmptyEdit says "暂无内容，点击编辑"
+// HarnesscfgDocumentEmptyEdit says "暂无内容，点击编辑"
 // in the language of msgs.
 //
 // 正文是空的那块的读屏名字：点了切到编辑。
-func (msgs Messages) ClaudecfgDocumentEmptyEdit() string {
-	return Catalog.Format(msgs.locale, "claudecfgDocumentEmptyEdit", nil)
-}
-
-// AboutCreditClaudeCode says "Anthropic 的 Code Agent，Zeta 支持接入"
-// in the language the app shows.
-//
-// 关于页鸣谢里 Claude Code 的介绍。
-func AboutCreditClaudeCode() string {
-	return i18n.Say(func(l string) string { return In(l).AboutCreditClaudeCode() })
-}
-
-// AboutCreditClaudeCode says "Anthropic 的 Code Agent，Zeta 支持接入"
-// in the language of msgs.
-//
-// 关于页鸣谢里 Claude Code 的介绍。
-func (msgs Messages) AboutCreditClaudeCode() string {
-	return Catalog.Format(msgs.locale, "aboutCreditClaudeCode", nil)
+func (msgs Messages) HarnesscfgDocumentEmptyEdit() string {
+	return Catalog.Format(msgs.locale, "harnesscfgDocumentEmptyEdit", nil)
 }
 
 // AboutCreditAntigravity says "Google DeepMind 的 Code Agent，Zeta 支持接入"
@@ -5890,8 +5464,8 @@ func (msgs Messages) TrayOpen() string {
 // CommonDelete says "删除"
 // in the language the app shows.
 //
-// 删除东西的按钮或菜单项（确认框的确认按钮、行上的菜单、Claude
-// Code 配置各页）。
+// 删除东西的按钮或菜单项（确认框的确认按钮、行上的菜单、编程助手
+// 配置各页）。
 func CommonDelete() string {
 	return i18n.Say(func(l string) string { return In(l).CommonDelete() })
 }
@@ -5899,8 +5473,8 @@ func CommonDelete() string {
 // CommonDelete says "删除"
 // in the language of msgs.
 //
-// 删除东西的按钮或菜单项（确认框的确认按钮、行上的菜单、Claude
-// Code 配置各页）。
+// 删除东西的按钮或菜单项（确认框的确认按钮、行上的菜单、编程助手
+// 配置各页）。
 func (msgs Messages) CommonDelete() string {
 	return Catalog.Format(msgs.locale, "commonDelete", nil)
 }
@@ -6180,8 +5754,8 @@ func (msgs Messages) ComposerImageAttachment() string {
 // ComposerDefault says "默认"
 // in the language the app shows.
 //
-// 模型菜单、思考强度菜单里的「默认」一项：用 Claude
-// Code 的设置。
+// 模型菜单、思考强度菜单里的「默认」一项：用
+// 编程助手 的设置。
 func ComposerDefault() string {
 	return i18n.Say(func(l string) string { return In(l).ComposerDefault() })
 }
@@ -6189,8 +5763,8 @@ func ComposerDefault() string {
 // ComposerDefault says "默认"
 // in the language of msgs.
 //
-// 模型菜单、思考强度菜单里的「默认」一项：用 Claude
-// Code 的设置。
+// 模型菜单、思考强度菜单里的「默认」一项：用
+// 编程助手 的设置。
 func (msgs Messages) ComposerDefault() string {
 	return Catalog.Format(msgs.locale, "composerDefault", nil)
 }
@@ -6245,28 +5819,6 @@ func ComposerEffortChosen(level string) string {
 // 思考强度按钮（只画表盘图标）的悬停提示和读屏名字：这个对话选了的一档。
 func (msgs Messages) ComposerEffortChosen(level string) string {
 	return Catalog.Format(msgs.locale, "composerEffortChosen", map[string]any{"level": level})
-}
-
-// ComposerEffortUltracode says "{effort}，Ultracode 已开"
-// in the language the app shows.
-//
-// 思考强度按钮的悬停提示和读屏名字，Ultracode（Claude
-// Code 每个任务都用 Workflow
-// 编排多个子代理的模式）开着时在原来那句后面补上。Ultracode
-// 是产品名，不翻译。
-func ComposerEffortUltracode(effort string) string {
-	return i18n.Say(func(l string) string { return In(l).ComposerEffortUltracode(effort) })
-}
-
-// ComposerEffortUltracode says "{effort}，Ultracode 已开"
-// in the language of msgs.
-//
-// 思考强度按钮的悬停提示和读屏名字，Ultracode（Claude
-// Code 每个任务都用 Workflow
-// 编排多个子代理的模式）开着时在原来那句后面补上。Ultracode
-// 是产品名，不翻译。
-func (msgs Messages) ComposerEffortUltracode(effort string) string {
-	return Catalog.Format(msgs.locale, "composerEffortUltracode", map[string]any{"effort": effort})
 }
 
 // ComposerEffortSpeed says "{effort}，{speed} 速度"
@@ -6358,7 +5910,8 @@ func (msgs Messages) ComposerUsage() string {
 // ComposerCompact says "压缩上下文"
 // in the language the app shows.
 //
-// 用量弹出框底部的按钮：让 Claude Code 现在压缩上下文。
+// 用量弹出框底部的按钮：让 编程助手
+// 现在压缩上下文。
 func ComposerCompact() string {
 	return i18n.Say(func(l string) string { return In(l).ComposerCompact() })
 }
@@ -6366,7 +5919,8 @@ func ComposerCompact() string {
 // ComposerCompact says "压缩上下文"
 // in the language of msgs.
 //
-// 用量弹出框底部的按钮：让 Claude Code 现在压缩上下文。
+// 用量弹出框底部的按钮：让 编程助手
+// 现在压缩上下文。
 func (msgs Messages) ComposerCompact() string {
 	return Catalog.Format(msgs.locale, "composerCompact", nil)
 }
@@ -6563,38 +6117,6 @@ func (msgs Messages) ComposerContextNotYet() string {
 	return Catalog.Format(msgs.locale, "composerContextNotYet", nil)
 }
 
-// ComposerContextFullOff says "接近上限，请手动压缩"
-// in the language the app shows.
-//
-// 用量弹出框上下文一节的说明：快满了且自动压缩关着。
-func ComposerContextFullOff() string {
-	return i18n.Say(func(l string) string { return In(l).ComposerContextFullOff() })
-}
-
-// ComposerContextFullOff says "接近上限，请手动压缩"
-// in the language of msgs.
-//
-// 用量弹出框上下文一节的说明：快满了且自动压缩关着。
-func (msgs Messages) ComposerContextFullOff() string {
-	return Catalog.Format(msgs.locale, "composerContextFullOff", nil)
-}
-
-// ComposerContextOff says "自动压缩已关"
-// in the language the app shows.
-//
-// 用量弹出框上下文一节的说明：自动压缩关着。
-func ComposerContextOff() string {
-	return i18n.Say(func(l string) string { return In(l).ComposerContextOff() })
-}
-
-// ComposerContextOff says "自动压缩已关"
-// in the language of msgs.
-//
-// 用量弹出框上下文一节的说明：自动压缩关着。
-func (msgs Messages) ComposerContextOff() string {
-	return Catalog.Format(msgs.locale, "composerContextOff", nil)
-}
-
 // ComposerContextFull says "接近上限，即将自动压缩"
 // in the language the app shows.
 //
@@ -6614,7 +6136,7 @@ func (msgs Messages) ComposerContextFull() string {
 // ComposerContextEstimated says "估算值"
 // in the language the app shows.
 //
-// 用量弹出框上下文一节的说明：数是 Claude Code 估的。
+// 用量弹出框上下文一节的说明：数是 编程助手 估的。
 func ComposerContextEstimated() string {
 	return i18n.Say(func(l string) string { return In(l).ComposerContextEstimated() })
 }
@@ -6622,43 +6144,9 @@ func ComposerContextEstimated() string {
 // ComposerContextEstimated says "估算值"
 // in the language of msgs.
 //
-// 用量弹出框上下文一节的说明：数是 Claude Code 估的。
+// 用量弹出框上下文一节的说明：数是 编程助手 估的。
 func (msgs Messages) ComposerContextEstimated() string {
 	return Catalog.Format(msgs.locale, "composerContextEstimated", nil)
-}
-
-// ComposerCompactAt says "自动压缩 {tokens}"
-// in the language the app shows.
-//
-// 用量弹出框上下文一节的说明：用到多少 token
-// 时自动压缩。
-func ComposerCompactAt(tokens string) string {
-	return i18n.Say(func(l string) string { return In(l).ComposerCompactAt(tokens) })
-}
-
-// ComposerCompactAt says "自动压缩 {tokens}"
-// in the language of msgs.
-//
-// 用量弹出框上下文一节的说明：用到多少 token
-// 时自动压缩。
-func (msgs Messages) ComposerCompactAt(tokens string) string {
-	return Catalog.Format(msgs.locale, "composerCompactAt", map[string]any{"tokens": tokens})
-}
-
-// ComposerCompactAtPercent says "自动压缩 {tokens}（{percent}%）"
-// in the language the app shows.
-//
-// 用量弹出框上下文一节的说明：自动压缩点和它占上下文窗口的比例。
-func ComposerCompactAtPercent(tokens string, percent int) string {
-	return i18n.Say(func(l string) string { return In(l).ComposerCompactAtPercent(tokens, percent) })
-}
-
-// ComposerCompactAtPercent says "自动压缩 {tokens}（{percent}%）"
-// in the language of msgs.
-//
-// 用量弹出框上下文一节的说明：自动压缩点和它占上下文窗口的比例。
-func (msgs Messages) ComposerCompactAtPercent(tokens string, percent int) string {
-	return Catalog.Format(msgs.locale, "composerCompactAtPercent", map[string]any{"tokens": tokens, "percent": percent})
 }
 
 // ComposerCompactions says "已压缩 {count} 次"
@@ -8147,7 +7635,7 @@ func (msgs Messages) SidebarDraftLine(draft string) string {
 // in the language the app shows.
 //
 // 会话行的读屏说明和悬停卡片：这个对话已经没有在运行的
-// Claude Code 进程。
+// 编程助手 进程。
 func SidebarEnded() string {
 	return i18n.Say(func(l string) string { return In(l).SidebarEnded() })
 }
@@ -8156,7 +7644,7 @@ func SidebarEnded() string {
 // in the language of msgs.
 //
 // 会话行的读屏说明和悬停卡片：这个对话已经没有在运行的
-// Claude Code 进程。
+// 编程助手 进程。
 func (msgs Messages) SidebarEnded() string {
 	return Catalog.Format(msgs.locale, "sidebarEnded", nil)
 }
@@ -8593,22 +8081,6 @@ func (msgs Messages) ChatCollapseMessage() string {
 	return Catalog.Format(msgs.locale, "chatCollapseMessage", nil)
 }
 
-// ChatEditMessage says "编辑这条提问"
-// in the language the app shows.
-//
-// 鼠标悬停时编辑一条允许修改的提问
-func ChatEditMessage() string {
-	return i18n.Say(func(l string) string { return In(l).ChatEditMessage() })
-}
-
-// ChatEditMessage says "编辑这条提问"
-// in the language of msgs.
-//
-// 鼠标悬停时编辑一条允许修改的提问
-func (msgs Messages) ChatEditMessage() string {
-	return Catalog.Format(msgs.locale, "chatEditMessage", nil)
-}
-
 // ChatCopyMessage says "复制消息"
 // in the language the app shows.
 //
@@ -8932,7 +8404,7 @@ func (msgs Messages) SessionUnarchive() string {
 // SessionEnd says "结束对话"
 // in the language the app shows.
 //
-// 会话右键菜单：结束这个对话的 Claude Code
+// 会话右键菜单：结束这个对话的 编程助手
 // 进程（同终端里的 /exit）。
 func SessionEnd() string {
 	return i18n.Say(func(l string) string { return In(l).SessionEnd() })
@@ -8941,7 +8413,7 @@ func SessionEnd() string {
 // SessionEnd says "结束对话"
 // in the language of msgs.
 //
-// 会话右键菜单：结束这个对话的 Claude Code
+// 会话右键菜单：结束这个对话的 编程助手
 // 进程（同终端里的 /exit）。
 func (msgs Messages) SessionEnd() string {
 	return Catalog.Format(msgs.locale, "sessionEnd", nil)
@@ -11265,7 +10737,7 @@ func (msgs Messages) AppSaveImage() string {
 	return Catalog.Format(msgs.locale, "appSaveImage", nil)
 }
 
-// DevicesFooter says "使用本机的 SSH 配置和密钥连接。设备需运行 Linux（arm64 或 x86-64）并已安装 Claude Code、Ant…"
+// DevicesFooter says "使用本机的 SSH 配置和密钥连接。设备需运行 Linux（arm64 或 x86-64）并已安装 Antigravity CLI …"
 // in the language the app shows.
 //
 // 添加设备一组下面的说明，也在还没有设备时的首页上。
@@ -11273,7 +10745,7 @@ func DevicesFooter() string {
 	return i18n.Say(func(l string) string { return In(l).DevicesFooter() })
 }
 
-// DevicesFooter says "使用本机的 SSH 配置和密钥连接。设备需运行 Linux（arm64 或 x86-64）并已安装 Claude Code、Ant…"
+// DevicesFooter says "使用本机的 SSH 配置和密钥连接。设备需运行 Linux（arm64 或 x86-64）并已安装 Antigravity CLI …"
 // in the language of msgs.
 //
 // 添加设备一组下面的说明，也在还没有设备时的首页上。
@@ -11492,7 +10964,7 @@ func (msgs Messages) DevicesNotSaved(device string) string {
 // DevicesAdded says "已添加「{device}」"
 // in the language the app shows.
 //
-// 加好设备后提示框的标题；正文是 Claude Code
+// 加好设备后提示框的标题；正文是 编程助手
 // 版本、系统、私钥和主机指纹。
 func DevicesAdded(device string) string {
 	return i18n.Say(func(l string) string { return In(l).DevicesAdded(device) })
@@ -11501,7 +10973,7 @@ func DevicesAdded(device string) string {
 // DevicesAdded says "已添加「{device}」"
 // in the language of msgs.
 //
-// 加好设备后提示框的标题；正文是 Claude Code
+// 加好设备后提示框的标题；正文是 编程助手
 // 版本、系统、私钥和主机指纹。
 func (msgs Messages) DevicesAdded(device string) string {
 	return Catalog.Format(msgs.locale, "devicesAdded", map[string]any{"device": device})
@@ -11722,7 +11194,7 @@ func (msgs Messages) DeviceKeyChangeFailed(key string) string {
 // DeviceKeyChanged says "SSH 密钥已改为 {key}"
 // in the language the app shows.
 //
-// 设备页改私钥成功，提示框的标题；正文是 Claude Code
+// 设备页改私钥成功，提示框的标题；正文是 编程助手
 // 版本和系统。
 func DeviceKeyChanged(key string) string {
 	return i18n.Say(func(l string) string { return In(l).DeviceKeyChanged(key) })
@@ -11731,7 +11203,7 @@ func DeviceKeyChanged(key string) string {
 // DeviceKeyChanged says "SSH 密钥已改为 {key}"
 // in the language of msgs.
 //
-// 设备页改私钥成功，提示框的标题；正文是 Claude Code
+// 设备页改私钥成功，提示框的标题；正文是 编程助手
 // 版本和系统。
 func (msgs Messages) DeviceKeyChanged(key string) string {
 	return Catalog.Format(msgs.locale, "deviceKeyChanged", map[string]any{"key": key})
@@ -11772,7 +11244,7 @@ func (msgs Messages) DeviceCheckFailed(reason string) string {
 // DeviceCheckOk says "连接成功：{summary}"
 // in the language the app shows.
 //
-// 检查连接下面的结果：连上了，后面是 Claude Code
+// 检查连接下面的结果：连上了，后面是 编程助手
 // 版本和系统。
 func DeviceCheckOk(summary string) string {
 	return i18n.Say(func(l string) string { return In(l).DeviceCheckOk(summary) })
@@ -11781,7 +11253,7 @@ func DeviceCheckOk(summary string) string {
 // DeviceCheckOk says "连接成功：{summary}"
 // in the language of msgs.
 //
-// 检查连接下面的结果：连上了，后面是 Claude Code
+// 检查连接下面的结果：连上了，后面是 编程助手
 // 版本和系统。
 func (msgs Messages) DeviceCheckOk(summary string) string {
 	return Catalog.Format(msgs.locale, "deviceCheckOk", map[string]any{"summary": summary})
@@ -12414,7 +11886,7 @@ func (msgs Messages) PromptToolTitle() string {
 // PromptDontAskAgain says "以后不再询问"
 // in the language the app shows.
 //
-// 工具确认卡的勾选项：允许时按 Claude Code
+// 工具确认卡的勾选项：允许时按 编程助手
 // 给的建议记下规则。
 func PromptDontAskAgain() string {
 	return i18n.Say(func(l string) string { return In(l).PromptDontAskAgain() })
@@ -12423,7 +11895,7 @@ func PromptDontAskAgain() string {
 // PromptDontAskAgain says "以后不再询问"
 // in the language of msgs.
 //
-// 工具确认卡的勾选项：允许时按 Claude Code
+// 工具确认卡的勾选项：允许时按 编程助手
 // 给的建议记下规则。
 func (msgs Messages) PromptDontAskAgain() string {
 	return Catalog.Format(msgs.locale, "promptDontAskAgain", nil)
@@ -12913,22 +12385,6 @@ func (msgs Messages) MessageSaveAsPrompt() string {
 	return Catalog.Format(msgs.locale, "messageSaveAsPrompt", nil)
 }
 
-// MessageRestoreCode says "还原代码"
-// in the language the app shows.
-//
-// 自己发的消息的右键菜单项：把文件改回这条消息之前的样子。
-func MessageRestoreCode() string {
-	return i18n.Say(func(l string) string { return In(l).MessageRestoreCode() })
-}
-
-// MessageRestoreCode says "还原代码"
-// in the language of msgs.
-//
-// 自己发的消息的右键菜单项：把文件改回这条消息之前的样子。
-func (msgs Messages) MessageRestoreCode() string {
-	return Catalog.Format(msgs.locale, "messageRestoreCode", nil)
-}
-
 // MessagePromptExists says "已在常用指令中"
 // in the language the app shows.
 //
@@ -12977,38 +12433,6 @@ func (msgs Messages) MessagePromptSaved() string {
 	return Catalog.Format(msgs.locale, "messagePromptSaved", nil)
 }
 
-// MessageRegenerate says "重新生成"
-// in the language the app shows.
-//
-// 一轮对话下的操作键，也是确认框的确认键。
-func MessageRegenerate() string {
-	return i18n.Say(func(l string) string { return In(l).MessageRegenerate() })
-}
-
-// MessageRegenerate says "重新生成"
-// in the language of msgs.
-//
-// 一轮对话下的操作键，也是确认框的确认键。
-func (msgs Messages) MessageRegenerate() string {
-	return Catalog.Format(msgs.locale, "messageRegenerate", nil)
-}
-
-// MessageDeleteRound says "删除这一轮"
-// in the language the app shows.
-//
-// 一轮对话下的操作键。
-func MessageDeleteRound() string {
-	return i18n.Say(func(l string) string { return In(l).MessageDeleteRound() })
-}
-
-// MessageDeleteRound says "删除这一轮"
-// in the language of msgs.
-//
-// 一轮对话下的操作键。
-func (msgs Messages) MessageDeleteRound() string {
-	return Catalog.Format(msgs.locale, "messageDeleteRound", nil)
-}
-
 // MessageFork says "分支"
 // in the language the app shows.
 //
@@ -13023,376 +12447,6 @@ func MessageFork() string {
 // 一轮对话下的操作键：从这一轮分出一个新对话。
 func (msgs Messages) MessageFork() string {
 	return Catalog.Format(msgs.locale, "messageFork", nil)
-}
-
-// MessageImagesLost says "部分图片无法读取，未放入输入框"
-// in the language the app shows.
-//
-// 编辑消息时输入栏上方的提示：原消息里有图片取不回来。
-func MessageImagesLost() string {
-	return i18n.Say(func(l string) string { return In(l).MessageImagesLost() })
-}
-
-// MessageImagesLost says "部分图片无法读取，未放入输入框"
-// in the language of msgs.
-//
-// 编辑消息时输入栏上方的提示：原消息里有图片取不回来。
-func (msgs Messages) MessageImagesLost() string {
-	return Catalog.Format(msgs.locale, "messageImagesLost", nil)
-}
-
-// MessageWaitRound says "请等待当前回复结束后再发送"
-// in the language the app shows.
-//
-// 编辑消息后发送时的提示：这一轮还没结束。
-func MessageWaitRound() string {
-	return i18n.Say(func(l string) string { return In(l).MessageWaitRound() })
-}
-
-// MessageWaitRound says "请等待当前回复结束后再发送"
-// in the language of msgs.
-//
-// 编辑消息后发送时的提示：这一轮还没结束。
-func (msgs Messages) MessageWaitRound() string {
-	return Catalog.Format(msgs.locale, "messageWaitRound", nil)
-}
-
-// MessageEditing says "编辑消息"
-// in the language the app shows.
-//
-// 编辑消息时输入栏上方提示条的标题。
-func MessageEditing() string {
-	return i18n.Say(func(l string) string { return In(l).MessageEditing() })
-}
-
-// MessageEditing says "编辑消息"
-// in the language of msgs.
-//
-// 编辑消息时输入栏上方提示条的标题。
-func (msgs Messages) MessageEditing() string {
-	return Catalog.Format(msgs.locale, "messageEditing", nil)
-}
-
-// MessageEditHint says "发送后将替换这条消息和它的回复"
-// in the language the app shows.
-//
-// 编辑消息提示条的说明：被编辑的是最后一轮。
-func MessageEditHint() string {
-	return i18n.Say(func(l string) string { return In(l).MessageEditHint() })
-}
-
-// MessageEditHint says "发送后将替换这条消息和它的回复"
-// in the language of msgs.
-//
-// 编辑消息提示条的说明：被编辑的是最后一轮。
-func (msgs Messages) MessageEditHint() string {
-	return Catalog.Format(msgs.locale, "messageEditHint", nil)
-}
-
-// MessageEditHintLater says "发送后将替换这条消息及之后的内容"
-// in the language the app shows.
-//
-// 编辑消息提示条的说明：之后还有别的轮。
-func MessageEditHintLater() string {
-	return i18n.Say(func(l string) string { return In(l).MessageEditHintLater() })
-}
-
-// MessageEditHintLater says "发送后将替换这条消息及之后的内容"
-// in the language of msgs.
-//
-// 编辑消息提示条的说明：之后还有别的轮。
-func (msgs Messages) MessageEditHintLater() string {
-	return Catalog.Format(msgs.locale, "messageEditHintLater", nil)
-}
-
-// MessageCancelEdit says "取消编辑"
-// in the language the app shows.
-//
-// 编辑消息提示条右边 × 的读屏名字和悬停提示。
-func MessageCancelEdit() string {
-	return i18n.Say(func(l string) string { return In(l).MessageCancelEdit() })
-}
-
-// MessageCancelEdit says "取消编辑"
-// in the language of msgs.
-//
-// 编辑消息提示条右边 × 的读屏名字和悬停提示。
-func (msgs Messages) MessageCancelEdit() string {
-	return Catalog.Format(msgs.locale, "messageCancelEdit", nil)
-}
-
-// MessageAlsoDropRound says "同时删除这一轮"
-// in the language the app shows.
-//
-// 还原代码确认框的勾选项。
-func MessageAlsoDropRound() string {
-	return i18n.Say(func(l string) string { return In(l).MessageAlsoDropRound() })
-}
-
-// MessageAlsoDropRound says "同时删除这一轮"
-// in the language of msgs.
-//
-// 还原代码确认框的勾选项。
-func (msgs Messages) MessageAlsoDropRound() string {
-	return Catalog.Format(msgs.locale, "messageAlsoDropRound", nil)
-}
-
-// MessageAlsoDropLater says "同时删除这一轮及之后的对话"
-// in the language the app shows.
-//
-// 还原代码确认框的勾选项：之后还有别的轮。
-func MessageAlsoDropLater() string {
-	return i18n.Say(func(l string) string { return In(l).MessageAlsoDropLater() })
-}
-
-// MessageAlsoDropLater says "同时删除这一轮及之后的对话"
-// in the language of msgs.
-//
-// 还原代码确认框的勾选项：之后还有别的轮。
-func (msgs Messages) MessageAlsoDropLater() string {
-	return Catalog.Format(msgs.locale, "messageAlsoDropLater", nil)
-}
-
-// MessageAlsoRestoreCode says "同时还原代码"
-// in the language the app shows.
-//
-// 重新生成、删除一轮的确认框的勾选项。
-func MessageAlsoRestoreCode() string {
-	return i18n.Say(func(l string) string { return In(l).MessageAlsoRestoreCode() })
-}
-
-// MessageAlsoRestoreCode says "同时还原代码"
-// in the language of msgs.
-//
-// 重新生成、删除一轮的确认框的勾选项。
-func (msgs Messages) MessageAlsoRestoreCode() string {
-	return Catalog.Format(msgs.locale, "messageAlsoRestoreCode", nil)
-}
-
-// MessageFilesChanged says "该消息之后修改了 {count} 个文件（+{insertions} −{deletions}）。"
-// in the language the app shows.
-//
-// 确认框说明里的一句：这条消息之后改过多少文件、加减多少行。
-func MessageFilesChanged(count int, insertions int, deletions int) string {
-	return i18n.Say(func(l string) string { return In(l).MessageFilesChanged(count, insertions, deletions) })
-}
-
-// MessageFilesChanged says "该消息之后修改了 {count} 个文件（+{insertions} −{deletions}）。"
-// in the language of msgs.
-//
-// 确认框说明里的一句：这条消息之后改过多少文件、加减多少行。
-func (msgs Messages) MessageFilesChanged(count int, insertions int, deletions int) string {
-	return Catalog.Format(msgs.locale, "messageFilesChanged", map[string]any{"count": count, "insertions": insertions, "deletions": deletions})
-}
-
-// MessageRegenerateTitle says "重新生成回复？"
-// in the language the app shows.
-//
-// 重新生成确认框的标题。
-func MessageRegenerateTitle() string {
-	return i18n.Say(func(l string) string { return In(l).MessageRegenerateTitle() })
-}
-
-// MessageRegenerateTitle says "重新生成回复？"
-// in the language of msgs.
-//
-// 重新生成确认框的标题。
-func (msgs Messages) MessageRegenerateTitle() string {
-	return Catalog.Format(msgs.locale, "messageRegenerateTitle", nil)
-}
-
-// MessageRegenerateSummary says "这一轮的回复将替换为重新生成的内容。"
-// in the language the app shows.
-//
-// 重新生成确认框的说明：最后一轮。
-func MessageRegenerateSummary() string {
-	return i18n.Say(func(l string) string { return In(l).MessageRegenerateSummary() })
-}
-
-// MessageRegenerateSummary says "这一轮的回复将替换为重新生成的内容。"
-// in the language of msgs.
-//
-// 重新生成确认框的说明：最后一轮。
-func (msgs Messages) MessageRegenerateSummary() string {
-	return Catalog.Format(msgs.locale, "messageRegenerateSummary", nil)
-}
-
-// MessageRegenerateSummaryLater says "将删除之后 {count} 轮对话，并从这条消息重新生成。"
-// in the language the app shows.
-//
-// 重新生成确认框的说明：之后还有几轮。
-func MessageRegenerateSummaryLater(count int) string {
-	return i18n.Say(func(l string) string { return In(l).MessageRegenerateSummaryLater(count) })
-}
-
-// MessageRegenerateSummaryLater says "将删除之后 {count} 轮对话，并从这条消息重新生成。"
-// in the language of msgs.
-//
-// 重新生成确认框的说明：之后还有几轮。
-func (msgs Messages) MessageRegenerateSummaryLater(count int) string {
-	return Catalog.Format(msgs.locale, "messageRegenerateSummaryLater", map[string]any{"count": count})
-}
-
-// MessageDropTitle says "删除这一轮对话？"
-// in the language the app shows.
-//
-// 删除一轮的确认框标题。
-func MessageDropTitle() string {
-	return i18n.Say(func(l string) string { return In(l).MessageDropTitle() })
-}
-
-// MessageDropTitle says "删除这一轮对话？"
-// in the language of msgs.
-//
-// 删除一轮的确认框标题。
-func (msgs Messages) MessageDropTitle() string {
-	return Catalog.Format(msgs.locale, "messageDropTitle", nil)
-}
-
-// MessageDropSummary says "这条消息和它的回复将被删除。"
-// in the language the app shows.
-//
-// 删除一轮的确认框说明：最后一轮。
-func MessageDropSummary() string {
-	return i18n.Say(func(l string) string { return In(l).MessageDropSummary() })
-}
-
-// MessageDropSummary says "这条消息和它的回复将被删除。"
-// in the language of msgs.
-//
-// 删除一轮的确认框说明：最后一轮。
-func (msgs Messages) MessageDropSummary() string {
-	return Catalog.Format(msgs.locale, "messageDropSummary", nil)
-}
-
-// MessageDropSummaryLater says "这条消息及之后 {count} 轮对话将被删除。"
-// in the language the app shows.
-//
-// 删除一轮的确认框说明：之后还有几轮。
-func MessageDropSummaryLater(count int) string {
-	return i18n.Say(func(l string) string { return In(l).MessageDropSummaryLater(count) })
-}
-
-// MessageDropSummaryLater says "这条消息及之后 {count} 轮对话将被删除。"
-// in the language of msgs.
-//
-// 删除一轮的确认框说明：之后还有几轮。
-func (msgs Messages) MessageDropSummaryLater(count int) string {
-	return Catalog.Format(msgs.locale, "messageDropSummaryLater", map[string]any{"count": count})
-}
-
-// MessageRestoreTitle says "还原代码？"
-// in the language the app shows.
-//
-// 还原代码确认框的标题。
-func MessageRestoreTitle() string {
-	return i18n.Say(func(l string) string { return In(l).MessageRestoreTitle() })
-}
-
-// MessageRestoreTitle says "还原代码？"
-// in the language of msgs.
-//
-// 还原代码确认框的标题。
-func (msgs Messages) MessageRestoreTitle() string {
-	return Catalog.Format(msgs.locale, "messageRestoreTitle", nil)
-}
-
-// MessageRestore says "还原"
-// in the language the app shows.
-//
-// 还原代码确认框的确认键。
-func MessageRestore() string {
-	return i18n.Say(func(l string) string { return In(l).MessageRestore() })
-}
-
-// MessageRestore says "还原"
-// in the language of msgs.
-//
-// 还原代码确认框的确认键。
-func (msgs Messages) MessageRestore() string {
-	return Catalog.Format(msgs.locale, "messageRestore", nil)
-}
-
-// MessageRestoreCheckFailed says "无法获取已修改的文件列表：{error}"
-// in the language the app shows.
-//
-// 还原代码确认框的说明：问核心改过哪些文件失败。
-func MessageRestoreCheckFailed(error string) string {
-	return i18n.Say(func(l string) string { return In(l).MessageRestoreCheckFailed(error) })
-}
-
-// MessageRestoreCheckFailed says "无法获取已修改的文件列表：{error}"
-// in the language of msgs.
-//
-// 还原代码确认框的说明：问核心改过哪些文件失败。
-func (msgs Messages) MessageRestoreCheckFailed(error string) string {
-	return Catalog.Format(msgs.locale, "messageRestoreCheckFailed", map[string]any{"error": error})
-}
-
-// MessageRestoreChecking says "正在查询该消息之后修改的文件…"
-// in the language the app shows.
-//
-// 还原代码确认框的说明：正在问。
-func MessageRestoreChecking() string {
-	return i18n.Say(func(l string) string { return In(l).MessageRestoreChecking() })
-}
-
-// MessageRestoreChecking says "正在查询该消息之后修改的文件…"
-// in the language of msgs.
-//
-// 还原代码确认框的说明：正在问。
-func (msgs Messages) MessageRestoreChecking() string {
-	return Catalog.Format(msgs.locale, "messageRestoreChecking", nil)
-}
-
-// MessageRestoreNothing says "该消息之后没有可还原的文件改动。"
-// in the language the app shows.
-//
-// 还原代码确认框的说明：没有改过文件。
-func MessageRestoreNothing() string {
-	return i18n.Say(func(l string) string { return In(l).MessageRestoreNothing() })
-}
-
-// MessageRestoreNothing says "该消息之后没有可还原的文件改动。"
-// in the language of msgs.
-//
-// 还原代码确认框的说明：没有改过文件。
-func (msgs Messages) MessageRestoreNothing() string {
-	return Catalog.Format(msgs.locale, "messageRestoreNothing", nil)
-}
-
-// MessageRestoreSummary says "将文件还原至该消息之前的状态，对话记录保持不变。{files}"
-// in the language the app shows.
-//
-// 还原代码确认框的说明，files 是 messageFilesChanged
-// 那一句。
-func MessageRestoreSummary(files string) string {
-	return i18n.Say(func(l string) string { return In(l).MessageRestoreSummary(files) })
-}
-
-// MessageRestoreSummary says "将文件还原至该消息之前的状态，对话记录保持不变。{files}"
-// in the language of msgs.
-//
-// 还原代码确认框的说明，files 是 messageFilesChanged
-// 那一句。
-func (msgs Messages) MessageRestoreSummary(files string) string {
-	return Catalog.Format(msgs.locale, "messageRestoreSummary", map[string]any{"files": files})
-}
-
-// MessageMoreFiles says "还有 {count} 个"
-// in the language the app shows.
-//
-// 还原代码确认框的文件列表：没列出的还有几个。
-func MessageMoreFiles(count int) string {
-	return i18n.Say(func(l string) string { return In(l).MessageMoreFiles(count) })
-}
-
-// MessageMoreFiles says "还有 {count} 个"
-// in the language of msgs.
-//
-// 还原代码确认框的文件列表：没列出的还有几个。
-func (msgs Messages) MessageMoreFiles(count int) string {
-	return Catalog.Format(msgs.locale, "messageMoreFiles", map[string]any{"count": count})
 }
 
 // SubagentStateReadFailed says "读取失败"
@@ -13923,20 +12977,20 @@ func (msgs Messages) DiagNamedGroup(device string, title string) string {
 	return Catalog.Format(msgs.locale, "diagNamedGroup", map[string]any{"device": device, "title": title})
 }
 
-// DiagClaudeLogs says "CLI 日志"
+// DiagDeviceLogs says "CLI 日志"
 // in the language the app shows.
 //
 // 诊断页里一台设备的日志还没读到、读不到或连接关着时那一组的标题。
-func DiagClaudeLogs() string {
-	return i18n.Say(func(l string) string { return In(l).DiagClaudeLogs() })
+func DiagDeviceLogs() string {
+	return i18n.Say(func(l string) string { return In(l).DiagDeviceLogs() })
 }
 
-// DiagClaudeLogs says "CLI 日志"
+// DiagDeviceLogs says "CLI 日志"
 // in the language of msgs.
 //
 // 诊断页里一台设备的日志还没读到、读不到或连接关着时那一组的标题。
-func (msgs Messages) DiagClaudeLogs() string {
-	return Catalog.Format(msgs.locale, "diagClaudeLogs", nil)
+func (msgs Messages) DiagDeviceLogs() string {
+	return Catalog.Format(msgs.locale, "diagDeviceLogs", nil)
 }
 
 // DiagConnectionOff says "该设备的「连接」已关闭，开启连接后方可查看。"
@@ -13974,8 +13028,7 @@ func (msgs Messages) DiagDeviceLogsFailed() string {
 // DiagStderrGroup says "对话进程的错误输出"
 // in the language the app shows.
 //
-// 诊断页一台设备上的一组：各对话进程（Claude
-// Code）写到标准错误的内容。
+// 诊断页一台设备上的一组：各对话进程（编程助手）写到标准错误的内容。
 func DiagStderrGroup() string {
 	return i18n.Say(func(l string) string { return In(l).DiagStderrGroup() })
 }
@@ -13983,8 +13036,7 @@ func DiagStderrGroup() string {
 // DiagStderrGroup says "对话进程的错误输出"
 // in the language of msgs.
 //
-// 诊断页一台设备上的一组：各对话进程（Claude
-// Code）写到标准错误的内容。
+// 诊断页一台设备上的一组：各对话进程（编程助手）写到标准错误的内容。
 func (msgs Messages) DiagStderrGroup() string {
 	return Catalog.Format(msgs.locale, "diagStderrGroup", nil)
 }
@@ -14056,7 +13108,7 @@ func (msgs Messages) DiagHarnessDebugGroup(name string) string {
 // DiagDebugFooter says "仅在开启调试时生成，最多列出最近 {count} 个。"
 // in the language the app shows.
 //
-// 「Claude Code 调试日志」一组下面的说明。
+// 「编程助手 调试日志」一组下面的说明。
 func DiagDebugFooter(count int) string {
 	return i18n.Say(func(l string) string { return In(l).DiagDebugFooter(count) })
 }
@@ -14064,7 +13116,7 @@ func DiagDebugFooter(count int) string {
 // DiagDebugFooter says "仅在开启调试时生成，最多列出最近 {count} 个。"
 // in the language of msgs.
 //
-// 「Claude Code 调试日志」一组下面的说明。
+// 「编程助手 调试日志」一组下面的说明。
 func (msgs Messages) DiagDebugFooter(count int) string {
 	return Catalog.Format(msgs.locale, "diagDebugFooter", map[string]any{"count": count})
 }
@@ -14072,7 +13124,7 @@ func (msgs Messages) DiagDebugFooter(count int) string {
 // DiagDebugEmpty says "暂无调试日志"
 // in the language the app shows.
 //
-// 「Claude Code 调试日志」一组一个文件也没有时。
+// 「编程助手 调试日志」一组一个文件也没有时。
 func DiagDebugEmpty() string {
 	return i18n.Say(func(l string) string { return In(l).DiagDebugEmpty() })
 }
@@ -14080,7 +13132,7 @@ func DiagDebugEmpty() string {
 // DiagDebugEmpty says "暂无调试日志"
 // in the language of msgs.
 //
-// 「Claude Code 调试日志」一组一个文件也没有时。
+// 「编程助手 调试日志」一组一个文件也没有时。
 func (msgs Messages) DiagDebugEmpty() string {
 	return Catalog.Format(msgs.locale, "diagDebugEmpty", nil)
 }
@@ -16952,8 +16004,7 @@ func (msgs Messages) DeviceThisDeviceFooter() string {
 // DeviceTools says "命令行工具"
 // in the language the app shows.
 //
-// 设备设置页列出那台上默认命令行工具及各个命令行工具（Claude
-// Code、Antigravity、Codex）的一组标题。
+// 设备设置页列出那台上默认命令行工具及各个命令行工具（编程助手、Antigravity、Codex）的一组标题。
 func DeviceTools() string {
 	return i18n.Say(func(l string) string { return In(l).DeviceTools() })
 }
@@ -16961,8 +16012,7 @@ func DeviceTools() string {
 // DeviceTools says "命令行工具"
 // in the language of msgs.
 //
-// 设备设置页列出那台上默认命令行工具及各个命令行工具（Claude
-// Code、Antigravity、Codex）的一组标题。
+// 设备设置页列出那台上默认命令行工具及各个命令行工具（编程助手、Antigravity、Codex）的一组标题。
 func (msgs Messages) DeviceTools() string {
 	return Catalog.Format(msgs.locale, "deviceTools", nil)
 }
@@ -17019,212 +16069,212 @@ func (msgs Messages) DeviceToolSummary(version string, percent string) string {
 	return Catalog.Format(msgs.locale, "deviceToolSummary", map[string]any{"version": version, "percent": percent})
 }
 
-// ClaudecfgRules says "规则与指令"
+// HarnesscfgRules says "规则与指令"
 // in the language the app shows.
 //
 // 记忆页列规则文件（工具描述的
 // rule_files）时，配置入口里那一行和子页的标题。
-func ClaudecfgRules() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgRules() })
+func HarnesscfgRules() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgRules() })
 }
 
-// ClaudecfgRules says "规则与指令"
+// HarnesscfgRules says "规则与指令"
 // in the language of msgs.
 //
 // 记忆页列规则文件（工具描述的
 // rule_files）时，配置入口里那一行和子页的标题。
-func (msgs Messages) ClaudecfgRules() string {
-	return Catalog.Format(msgs.locale, "claudecfgRules", nil)
+func (msgs Messages) HarnesscfgRules() string {
+	return Catalog.Format(msgs.locale, "harnesscfgRules", nil)
 }
 
-// ClaudecfgWorkspaceRules says "工作区与规则文件"
+// HarnesscfgWorkspaceRules says "工作区与规则文件"
 // in the language the app shows.
 //
 // 记忆页列规则文件时，选择工作区或全局规则目录一组的标题。
-func ClaudecfgWorkspaceRules() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgWorkspaceRules() })
+func HarnesscfgWorkspaceRules() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgWorkspaceRules() })
 }
 
-// ClaudecfgWorkspaceRules says "工作区与规则文件"
+// HarnesscfgWorkspaceRules says "工作区与规则文件"
 // in the language of msgs.
 //
 // 记忆页列规则文件时，选择工作区或全局规则目录一组的标题。
-func (msgs Messages) ClaudecfgWorkspaceRules() string {
-	return Catalog.Format(msgs.locale, "claudecfgWorkspaceRules", nil)
+func (msgs Messages) HarnesscfgWorkspaceRules() string {
+	return Catalog.Format(msgs.locale, "harnesscfgWorkspaceRules", nil)
 }
 
-// ClaudecfgWorkspaceRulesFooter says "所选工作区中 {dir} 下的 .md 规则文件，以及 {files}。"
+// HarnesscfgWorkspaceRulesFooter says "所选工作区中 {dir} 下的 .md 规则文件，以及 {files}。"
 // in the language the app shows.
 //
 // 记忆页列规则文件（工具描述的
 // rule_files）时第二组的说明；files
 // 是项目指令文件名（files.instructions，有
-// files.instructions_alt 时用 claudecfgFileOrAlt 连上），dir
+// files.instructions_alt 时用 harnesscfgFileOrAlt 连上），dir
 // 是工作区里放规则文件的目录（files.rules_dir，没有时不显示这句）。
-func ClaudecfgWorkspaceRulesFooter(files string, dir string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgWorkspaceRulesFooter(files, dir) })
+func HarnesscfgWorkspaceRulesFooter(files string, dir string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgWorkspaceRulesFooter(files, dir) })
 }
 
-// ClaudecfgWorkspaceRulesFooter says "所选工作区中 {dir} 下的 .md 规则文件，以及 {files}。"
+// HarnesscfgWorkspaceRulesFooter says "所选工作区中 {dir} 下的 .md 规则文件，以及 {files}。"
 // in the language of msgs.
 //
 // 记忆页列规则文件（工具描述的
 // rule_files）时第二组的说明；files
 // 是项目指令文件名（files.instructions，有
-// files.instructions_alt 时用 claudecfgFileOrAlt 连上），dir
+// files.instructions_alt 时用 harnesscfgFileOrAlt 连上），dir
 // 是工作区里放规则文件的目录（files.rules_dir，没有时不显示这句）。
-func (msgs Messages) ClaudecfgWorkspaceRulesFooter(files string, dir string) string {
-	return Catalog.Format(msgs.locale, "claudecfgWorkspaceRulesFooter", map[string]any{"files": files, "dir": dir})
+func (msgs Messages) HarnesscfgWorkspaceRulesFooter(files string, dir string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgWorkspaceRulesFooter", map[string]any{"files": files, "dir": dir})
 }
 
-// ClaudecfgFileOrAlt says "{file}（或 {alt}）"
+// HarnesscfgFileOrAlt says "{file}（或 {alt}）"
 // in the language the app shows.
 //
 // 一个文件名和也认的另一个名字（工具描述的
 // files.instructions、files.instructions_alt）。
-func ClaudecfgFileOrAlt(file string, alt string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgFileOrAlt(file, alt) })
+func HarnesscfgFileOrAlt(file string, alt string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFileOrAlt(file, alt) })
 }
 
-// ClaudecfgFileOrAlt says "{file}（或 {alt}）"
+// HarnesscfgFileOrAlt says "{file}（或 {alt}）"
 // in the language of msgs.
 //
 // 一个文件名和也认的另一个名字（工具描述的
 // files.instructions、files.instructions_alt）。
-func (msgs Messages) ClaudecfgFileOrAlt(file string, alt string) string {
-	return Catalog.Format(msgs.locale, "claudecfgFileOrAlt", map[string]any{"file": file, "alt": alt})
+func (msgs Messages) HarnesscfgFileOrAlt(file string, alt string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgFileOrAlt", map[string]any{"file": file, "alt": alt})
 }
 
-// ClaudecfgRulesFiles says "规则文件 · {count}"
+// HarnesscfgRulesFiles says "规则文件 · {count}"
 // in the language the app shows.
 //
 // 记忆页列规则文件时，规则文件列表一组的标题，count
 // 是文件数。
-func ClaudecfgRulesFiles(count int) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgRulesFiles(count) })
+func HarnesscfgRulesFiles(count int) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgRulesFiles(count) })
 }
 
-// ClaudecfgRulesFiles says "规则文件 · {count}"
+// HarnesscfgRulesFiles says "规则文件 · {count}"
 // in the language of msgs.
 //
 // 记忆页列规则文件时，规则文件列表一组的标题，count
 // 是文件数。
-func (msgs Messages) ClaudecfgRulesFiles(count int) string {
-	return Catalog.Format(msgs.locale, "claudecfgRulesFiles", map[string]any{"count": count})
+func (msgs Messages) HarnesscfgRulesFiles(count int) string {
+	return Catalog.Format(msgs.locale, "harnesscfgRulesFiles", map[string]any{"count": count})
 }
 
-// ClaudecfgAgySettings says "Antigravity 高级设置"
+// HarnesscfgAgySettings says "Antigravity 高级设置"
 // in the language the app shows.
 //
 // Antigravity 专有设置页标题与入口。
-func ClaudecfgAgySettings() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgySettings() })
+func HarnesscfgAgySettings() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgySettings() })
 }
 
-// ClaudecfgAgySettings says "Antigravity 高级设置"
+// HarnesscfgAgySettings says "Antigravity 高级设置"
 // in the language of msgs.
 //
 // Antigravity 专有设置页标题与入口。
-func (msgs Messages) ClaudecfgAgySettings() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgySettings", nil)
+func (msgs Messages) HarnesscfgAgySettings() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgySettings", nil)
 }
 
-// ClaudecfgAgySettingsLoadFailed says "读取 Antigravity 设置失败"
+// HarnesscfgAgySettingsLoadFailed says "读取 Antigravity 设置失败"
 // in the language the app shows.
 //
 // 读取 Antigravity 设置失败弹窗标题。
-func ClaudecfgAgySettingsLoadFailed() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgySettingsLoadFailed() })
+func HarnesscfgAgySettingsLoadFailed() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgySettingsLoadFailed() })
 }
 
-// ClaudecfgAgySettingsLoadFailed says "读取 Antigravity 设置失败"
+// HarnesscfgAgySettingsLoadFailed says "读取 Antigravity 设置失败"
 // in the language of msgs.
 //
 // 读取 Antigravity 设置失败弹窗标题。
-func (msgs Messages) ClaudecfgAgySettingsLoadFailed() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgySettingsLoadFailed", nil)
+func (msgs Messages) HarnesscfgAgySettingsLoadFailed() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgySettingsLoadFailed", nil)
 }
 
-// ClaudecfgAgyPolicyGroup says "权限与沙箱"
+// HarnesscfgAgyPolicyGroup says "权限与沙箱"
 // in the language the app shows.
 //
 // Antigravity 设置页策略分组标题。
-func ClaudecfgAgyPolicyGroup() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyPolicyGroup() })
+func HarnesscfgAgyPolicyGroup() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgyPolicyGroup() })
 }
 
-// ClaudecfgAgyPolicyGroup says "权限与沙箱"
+// HarnesscfgAgyPolicyGroup says "权限与沙箱"
 // in the language of msgs.
 //
 // Antigravity 设置页策略分组标题。
-func (msgs Messages) ClaudecfgAgyPolicyGroup() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyPolicyGroup", nil)
+func (msgs Messages) HarnesscfgAgyPolicyGroup() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgyPolicyGroup", nil)
 }
 
-// ClaudecfgSandbox says "终端沙箱"
+// HarnesscfgSandbox says "终端沙箱"
 // in the language the app shows.
 //
 // 终端沙箱开关：启动选项弹框（工具描述的 sandbox）和
 // Antigravity 高级设置里的 enableTerminalSandbox。
-func ClaudecfgSandbox() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgSandbox() })
+func HarnesscfgSandbox() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgSandbox() })
 }
 
-// ClaudecfgSandbox says "终端沙箱"
+// HarnesscfgSandbox says "终端沙箱"
 // in the language of msgs.
 //
 // 终端沙箱开关：启动选项弹框（工具描述的 sandbox）和
 // Antigravity 高级设置里的 enableTerminalSandbox。
-func (msgs Messages) ClaudecfgSandbox() string {
-	return Catalog.Format(msgs.locale, "claudecfgSandbox", nil)
+func (msgs Messages) HarnesscfgSandbox() string {
+	return Catalog.Format(msgs.locale, "harnesscfgSandbox", nil)
 }
 
-// ClaudecfgAgyNonWorkspace says "允许访问工作区外文件"
+// HarnesscfgAgyNonWorkspace says "允许访问工作区外文件"
 // in the language the app shows.
 //
 // Antigravity allowNonWorkspaceAccess 开关。
-func ClaudecfgAgyNonWorkspace() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyNonWorkspace() })
+func HarnesscfgAgyNonWorkspace() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgyNonWorkspace() })
 }
 
-// ClaudecfgAgyNonWorkspace says "允许访问工作区外文件"
+// HarnesscfgAgyNonWorkspace says "允许访问工作区外文件"
 // in the language of msgs.
 //
 // Antigravity allowNonWorkspaceAccess 开关。
-func (msgs Messages) ClaudecfgAgyNonWorkspace() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyNonWorkspace", nil)
+func (msgs Messages) HarnesscfgAgyNonWorkspace() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgyNonWorkspace", nil)
 }
 
-// ClaudecfgAgyArtifactReview says "产物审查策略"
+// HarnesscfgAgyArtifactReview says "产物审查策略"
 // in the language the app shows.
 //
 // Antigravity artifactReviewPolicy 下拉。
-func ClaudecfgAgyArtifactReview() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyArtifactReview() })
+func HarnesscfgAgyArtifactReview() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgyArtifactReview() })
 }
 
-// ClaudecfgAgyArtifactReview says "产物审查策略"
+// HarnesscfgAgyArtifactReview says "产物审查策略"
 // in the language of msgs.
 //
 // Antigravity artifactReviewPolicy 下拉。
-func (msgs Messages) ClaudecfgAgyArtifactReview() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyArtifactReview", nil)
+func (msgs Messages) HarnesscfgAgyArtifactReview() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgyArtifactReview", nil)
 }
 
-// ClaudecfgAgyUseG1Credits says "使用 Google One AI Credits"
+// HarnesscfgAgyUseG1Credits says "使用 Google One AI Credits"
 // in the language the app shows.
 //
 // Antigravity useG1Credits 开关。
-func ClaudecfgAgyUseG1Credits() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyUseG1Credits() })
+func HarnesscfgAgyUseG1Credits() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgyUseG1Credits() })
 }
 
-// ClaudecfgAgyUseG1Credits says "使用 Google One AI Credits"
+// HarnesscfgAgyUseG1Credits says "使用 Google One AI Credits"
 // in the language of msgs.
 //
 // Antigravity useG1Credits 开关。
-func (msgs Messages) ClaudecfgAgyUseG1Credits() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyUseG1Credits", nil)
+func (msgs Messages) HarnesscfgAgyUseG1Credits() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgyUseG1Credits", nil)
 }
 
 // SettingsBusySendMode says "回复中发送新消息"
@@ -17297,882 +16347,882 @@ func (msgs Messages) SettingsBusySendAfterTurn() string {
 	return Catalog.Format(msgs.locale, "settingsBusySendAfterTurn", nil)
 }
 
-// ClaudecfgAgyOrchestratorGroup says "双模型编排（Orchestrator）"
+// HarnesscfgAgyOrchestratorGroup says "双模型编排（Orchestrator）"
 // in the language the app shows.
 //
 // Antigravity 设置页双模型编排分组标题。
-func ClaudecfgAgyOrchestratorGroup() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyOrchestratorGroup() })
+func HarnesscfgAgyOrchestratorGroup() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgyOrchestratorGroup() })
 }
 
-// ClaudecfgAgyOrchestratorGroup says "双模型编排（Orchestrator）"
+// HarnesscfgAgyOrchestratorGroup says "双模型编排（Orchestrator）"
 // in the language of msgs.
 //
 // Antigravity 设置页双模型编排分组标题。
-func (msgs Messages) ClaudecfgAgyOrchestratorGroup() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyOrchestratorGroup", nil)
+func (msgs Messages) HarnesscfgAgyOrchestratorGroup() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgyOrchestratorGroup", nil)
 }
 
-// ClaudecfgAgyOrchestratorFooter says "仅在终端 agy 使用 Orchestrator 模式时生效；当前 agy acp 仍按所选预设（Neon / Carbon / Argon…"
+// HarnesscfgAgyOrchestratorFooter says "仅在终端 agy 使用 Orchestrator 模式时生效；当前 agy acp 仍按所选预设（Neon / Carbon / Argon…"
 // in the language the app shows.
 //
 // Antigravity 双模型编排分组页脚说明。
-func ClaudecfgAgyOrchestratorFooter() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyOrchestratorFooter() })
+func HarnesscfgAgyOrchestratorFooter() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgyOrchestratorFooter() })
 }
 
-// ClaudecfgAgyOrchestratorFooter says "仅在终端 agy 使用 Orchestrator 模式时生效；当前 agy acp 仍按所选预设（Neon / Carbon / Argon…"
+// HarnesscfgAgyOrchestratorFooter says "仅在终端 agy 使用 Orchestrator 模式时生效；当前 agy acp 仍按所选预设（Neon / Carbon / Argon…"
 // in the language of msgs.
 //
 // Antigravity 双模型编排分组页脚说明。
-func (msgs Messages) ClaudecfgAgyOrchestratorFooter() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyOrchestratorFooter", nil)
+func (msgs Messages) HarnesscfgAgyOrchestratorFooter() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgyOrchestratorFooter", nil)
 }
 
-// ClaudecfgAgyPlanner says "规划模型"
+// HarnesscfgAgyPlanner says "规划模型"
 // in the language the app shows.
 //
 // Antigravity orchestrator.planner 标签。
-func ClaudecfgAgyPlanner() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyPlanner() })
+func HarnesscfgAgyPlanner() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgyPlanner() })
 }
 
-// ClaudecfgAgyPlanner says "规划模型"
+// HarnesscfgAgyPlanner says "规划模型"
 // in the language of msgs.
 //
 // Antigravity orchestrator.planner 标签。
-func (msgs Messages) ClaudecfgAgyPlanner() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyPlanner", nil)
+func (msgs Messages) HarnesscfgAgyPlanner() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgyPlanner", nil)
 }
 
-// ClaudecfgAgyPlannerEffort says "规划思考强度"
+// HarnesscfgAgyPlannerEffort says "规划思考强度"
 // in the language the app shows.
 //
 // Antigravity orchestrator.planner 思考强度标签。
-func ClaudecfgAgyPlannerEffort() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyPlannerEffort() })
+func HarnesscfgAgyPlannerEffort() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgyPlannerEffort() })
 }
 
-// ClaudecfgAgyPlannerEffort says "规划思考强度"
+// HarnesscfgAgyPlannerEffort says "规划思考强度"
 // in the language of msgs.
 //
 // Antigravity orchestrator.planner 思考强度标签。
-func (msgs Messages) ClaudecfgAgyPlannerEffort() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyPlannerEffort", nil)
+func (msgs Messages) HarnesscfgAgyPlannerEffort() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgyPlannerEffort", nil)
 }
 
-// ClaudecfgAgyExecutor says "执行模型"
+// HarnesscfgAgyExecutor says "执行模型"
 // in the language the app shows.
 //
 // Antigravity orchestrator.executor 标签。
-func ClaudecfgAgyExecutor() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyExecutor() })
+func HarnesscfgAgyExecutor() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgyExecutor() })
 }
 
-// ClaudecfgAgyExecutor says "执行模型"
+// HarnesscfgAgyExecutor says "执行模型"
 // in the language of msgs.
 //
 // Antigravity orchestrator.executor 标签。
-func (msgs Messages) ClaudecfgAgyExecutor() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyExecutor", nil)
+func (msgs Messages) HarnesscfgAgyExecutor() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgyExecutor", nil)
 }
 
-// ClaudecfgAgyExecutorEffort says "执行思考强度"
+// HarnesscfgAgyExecutorEffort says "执行思考强度"
 // in the language the app shows.
 //
 // Antigravity orchestrator.executor 思考强度标签。
-func ClaudecfgAgyExecutorEffort() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyExecutorEffort() })
+func HarnesscfgAgyExecutorEffort() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgyExecutorEffort() })
 }
 
-// ClaudecfgAgyExecutorEffort says "执行思考强度"
+// HarnesscfgAgyExecutorEffort says "执行思考强度"
 // in the language of msgs.
 //
 // Antigravity orchestrator.executor 思考强度标签。
-func (msgs Messages) ClaudecfgAgyExecutorEffort() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyExecutorEffort", nil)
+func (msgs Messages) HarnesscfgAgyExecutorEffort() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgyExecutorEffort", nil)
 }
 
-// ClaudecfgAgyOrchestratorFollowDefault says "跟随默认"
+// HarnesscfgAgyOrchestratorFollowDefault says "跟随默认"
 // in the language the app shows.
 //
 // Antigravity 双模型编排规划/执行模型未覆写时的选项。
-func ClaudecfgAgyOrchestratorFollowDefault() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyOrchestratorFollowDefault() })
+func HarnesscfgAgyOrchestratorFollowDefault() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgyOrchestratorFollowDefault() })
 }
 
-// ClaudecfgAgyOrchestratorFollowDefault says "跟随默认"
+// HarnesscfgAgyOrchestratorFollowDefault says "跟随默认"
 // in the language of msgs.
 //
 // Antigravity 双模型编排规划/执行模型未覆写时的选项。
-func (msgs Messages) ClaudecfgAgyOrchestratorFollowDefault() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyOrchestratorFollowDefault", nil)
+func (msgs Messages) HarnesscfgAgyOrchestratorFollowDefault() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgyOrchestratorFollowDefault", nil)
 }
 
-// ClaudecfgAgyModelsGCPGroup says "自定义模型与 GCP"
+// HarnesscfgAgyModelsGCPGroup says "自定义模型与 GCP"
 // in the language the app shows.
 //
 // Antigravity 设置页自定义模型与 GCP 分组标题。
-func ClaudecfgAgyModelsGCPGroup() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyModelsGCPGroup() })
+func HarnesscfgAgyModelsGCPGroup() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgyModelsGCPGroup() })
 }
 
-// ClaudecfgAgyModelsGCPGroup says "自定义模型与 GCP"
+// HarnesscfgAgyModelsGCPGroup says "自定义模型与 GCP"
 // in the language of msgs.
 //
 // Antigravity 设置页自定义模型与 GCP 分组标题。
-func (msgs Messages) ClaudecfgAgyModelsGCPGroup() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyModelsGCPGroup", nil)
+func (msgs Messages) HarnesscfgAgyModelsGCPGroup() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgyModelsGCPGroup", nil)
 }
 
-// ClaudecfgAgyCustomModels says "自定义模型配置路径"
+// HarnesscfgAgyCustomModels says "自定义模型配置路径"
 // in the language the app shows.
 //
 // Antigravity customModelsConfig 字段。
-func ClaudecfgAgyCustomModels() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyCustomModels() })
+func HarnesscfgAgyCustomModels() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgyCustomModels() })
 }
 
-// ClaudecfgAgyCustomModels says "自定义模型配置路径"
+// HarnesscfgAgyCustomModels says "自定义模型配置路径"
 // in the language of msgs.
 //
 // Antigravity customModelsConfig 字段。
-func (msgs Messages) ClaudecfgAgyCustomModels() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyCustomModels", nil)
+func (msgs Messages) HarnesscfgAgyCustomModels() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgyCustomModels", nil)
 }
 
-// ClaudecfgAgyGCPProject says "GCP 项目"
+// HarnesscfgAgyGCPProject says "GCP 项目"
 // in the language the app shows.
 //
 // Antigravity gcp.project 输入框标题。
-func ClaudecfgAgyGCPProject() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyGCPProject() })
+func HarnesscfgAgyGCPProject() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgyGCPProject() })
 }
 
-// ClaudecfgAgyGCPProject says "GCP 项目"
+// HarnesscfgAgyGCPProject says "GCP 项目"
 // in the language of msgs.
 //
 // Antigravity gcp.project 输入框标题。
-func (msgs Messages) ClaudecfgAgyGCPProject() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyGCPProject", nil)
+func (msgs Messages) HarnesscfgAgyGCPProject() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgyGCPProject", nil)
 }
 
-// ClaudecfgAgyGCPLocation says "GCP 区域"
+// HarnesscfgAgyGCPLocation says "GCP 区域"
 // in the language the app shows.
 //
 // Antigravity gcp.location 输入框标题。
-func ClaudecfgAgyGCPLocation() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyGCPLocation() })
+func HarnesscfgAgyGCPLocation() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgyGCPLocation() })
 }
 
-// ClaudecfgAgyGCPLocation says "GCP 区域"
+// HarnesscfgAgyGCPLocation says "GCP 区域"
 // in the language of msgs.
 //
 // Antigravity gcp.location 输入框标题。
-func (msgs Messages) ClaudecfgAgyGCPLocation() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyGCPLocation", nil)
+func (msgs Messages) HarnesscfgAgyGCPLocation() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgyGCPLocation", nil)
 }
 
-// ClaudecfgAgyProxyGroup says "沙箱代理"
+// HarnesscfgAgyProxyGroup says "沙箱代理"
 // in the language the app shows.
 //
 // Antigravity sandboxProxy 分组标题。
-func ClaudecfgAgyProxyGroup() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyProxyGroup() })
+func HarnesscfgAgyProxyGroup() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgyProxyGroup() })
 }
 
-// ClaudecfgAgyProxyGroup says "沙箱代理"
+// HarnesscfgAgyProxyGroup says "沙箱代理"
 // in the language of msgs.
 //
 // Antigravity sandboxProxy 分组标题。
-func (msgs Messages) ClaudecfgAgyProxyGroup() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyProxyGroup", nil)
+func (msgs Messages) HarnesscfgAgyProxyGroup() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgyProxyGroup", nil)
 }
 
-// ClaudecfgAgyProxyHTTP says "HTTP 代理"
+// HarnesscfgAgyProxyHTTP says "HTTP 代理"
 // in the language the app shows.
 //
 // 沙箱代理 http 输入框标题。
-func ClaudecfgAgyProxyHTTP() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyProxyHTTP() })
+func HarnesscfgAgyProxyHTTP() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgyProxyHTTP() })
 }
 
-// ClaudecfgAgyProxyHTTP says "HTTP 代理"
+// HarnesscfgAgyProxyHTTP says "HTTP 代理"
 // in the language of msgs.
 //
 // 沙箱代理 http 输入框标题。
-func (msgs Messages) ClaudecfgAgyProxyHTTP() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyProxyHTTP", nil)
+func (msgs Messages) HarnesscfgAgyProxyHTTP() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgyProxyHTTP", nil)
 }
 
-// ClaudecfgAgyProxyHTTPS says "HTTPS 代理"
+// HarnesscfgAgyProxyHTTPS says "HTTPS 代理"
 // in the language the app shows.
 //
 // 沙箱代理 https 输入框标题。
-func ClaudecfgAgyProxyHTTPS() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyProxyHTTPS() })
+func HarnesscfgAgyProxyHTTPS() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgyProxyHTTPS() })
 }
 
-// ClaudecfgAgyProxyHTTPS says "HTTPS 代理"
+// HarnesscfgAgyProxyHTTPS says "HTTPS 代理"
 // in the language of msgs.
 //
 // 沙箱代理 https 输入框标题。
-func (msgs Messages) ClaudecfgAgyProxyHTTPS() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyProxyHTTPS", nil)
+func (msgs Messages) HarnesscfgAgyProxyHTTPS() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgyProxyHTTPS", nil)
 }
 
-// ClaudecfgAgyProxyBypass says "不使用代理的地址"
+// HarnesscfgAgyProxyBypass says "不使用代理的地址"
 // in the language the app shows.
 //
 // 沙箱代理 noProxy 输入框标题。
-func ClaudecfgAgyProxyBypass() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyProxyBypass() })
+func HarnesscfgAgyProxyBypass() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgyProxyBypass() })
 }
 
-// ClaudecfgAgyProxyBypass says "不使用代理的地址"
+// HarnesscfgAgyProxyBypass says "不使用代理的地址"
 // in the language of msgs.
 //
 // 沙箱代理 noProxy 输入框标题。
-func (msgs Messages) ClaudecfgAgyProxyBypass() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyProxyBypass", nil)
+func (msgs Messages) HarnesscfgAgyProxyBypass() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgyProxyBypass", nil)
 }
 
-// ClaudecfgAgyProxyUser says "用户名"
+// HarnesscfgAgyProxyUser says "用户名"
 // in the language the app shows.
 //
 // 沙箱代理 username 输入框标题。
-func ClaudecfgAgyProxyUser() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyProxyUser() })
+func HarnesscfgAgyProxyUser() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgyProxyUser() })
 }
 
-// ClaudecfgAgyProxyUser says "用户名"
+// HarnesscfgAgyProxyUser says "用户名"
 // in the language of msgs.
 //
 // 沙箱代理 username 输入框标题。
-func (msgs Messages) ClaudecfgAgyProxyUser() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyProxyUser", nil)
+func (msgs Messages) HarnesscfgAgyProxyUser() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgyProxyUser", nil)
 }
 
-// ClaudecfgAgyProxyPassword says "密码"
+// HarnesscfgAgyProxyPassword says "密码"
 // in the language the app shows.
 //
 // 沙箱代理 password 输入框标题。
-func ClaudecfgAgyProxyPassword() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyProxyPassword() })
+func HarnesscfgAgyProxyPassword() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgyProxyPassword() })
 }
 
-// ClaudecfgAgyProxyPassword says "密码"
+// HarnesscfgAgyProxyPassword says "密码"
 // in the language of msgs.
 //
 // 沙箱代理 password 输入框标题。
-func (msgs Messages) ClaudecfgAgyProxyPassword() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyProxyPassword", nil)
+func (msgs Messages) HarnesscfgAgyProxyPassword() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgyProxyPassword", nil)
 }
 
-// ClaudecfgAgyProxyOptional says "可选"
+// HarnesscfgAgyProxyOptional says "可选"
 // in the language the app shows.
 //
 // 沙箱代理用户名等可选输入框的占位提示。
-func ClaudecfgAgyProxyOptional() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyProxyOptional() })
+func HarnesscfgAgyProxyOptional() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgyProxyOptional() })
 }
 
-// ClaudecfgAgyProxyOptional says "可选"
+// HarnesscfgAgyProxyOptional says "可选"
 // in the language of msgs.
 //
 // 沙箱代理用户名等可选输入框的占位提示。
-func (msgs Messages) ClaudecfgAgyProxyOptional() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyProxyOptional", nil)
+func (msgs Messages) HarnesscfgAgyProxyOptional() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgyProxyOptional", nil)
 }
 
-// ClaudecfgAgyProxyPassSet says "已设置密码（留空保持不变）"
+// HarnesscfgAgyProxyPassSet says "已设置密码（留空保持不变）"
 // in the language the app shows.
 //
 // 已配置代理密码时的占位提示。
-func ClaudecfgAgyProxyPassSet() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyProxyPassSet() })
+func HarnesscfgAgyProxyPassSet() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgyProxyPassSet() })
 }
 
-// ClaudecfgAgyProxyPassSet says "已设置密码（留空保持不变）"
+// HarnesscfgAgyProxyPassSet says "已设置密码（留空保持不变）"
 // in the language of msgs.
 //
 // 已配置代理密码时的占位提示。
-func (msgs Messages) ClaudecfgAgyProxyPassSet() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyProxyPassSet", nil)
+func (msgs Messages) HarnesscfgAgyProxyPassSet() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgyProxyPassSet", nil)
 }
 
-// ClaudecfgAgyProxyPassUnset says "可选密码"
+// HarnesscfgAgyProxyPassUnset says "可选密码"
 // in the language the app shows.
 //
 // 未配置代理密码时的占位提示。
-func ClaudecfgAgyProxyPassUnset() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyProxyPassUnset() })
+func HarnesscfgAgyProxyPassUnset() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgyProxyPassUnset() })
 }
 
-// ClaudecfgAgyProxyPassUnset says "可选密码"
+// HarnesscfgAgyProxyPassUnset says "可选密码"
 // in the language of msgs.
 //
 // 未配置代理密码时的占位提示。
-func (msgs Messages) ClaudecfgAgyProxyPassUnset() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyProxyPassUnset", nil)
+func (msgs Messages) HarnesscfgAgyProxyPassUnset() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgyProxyPassUnset", nil)
 }
 
-// ClaudecfgAgyProxyClearPass says "清除已保存的代理密码"
+// HarnesscfgAgyProxyClearPass says "清除已保存的代理密码"
 // in the language the app shows.
 //
 // 清除沙箱代理密码按钮行标题。
-func ClaudecfgAgyProxyClearPass() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyProxyClearPass() })
+func HarnesscfgAgyProxyClearPass() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgyProxyClearPass() })
 }
 
-// ClaudecfgAgyProxyClearPass says "清除已保存的代理密码"
+// HarnesscfgAgyProxyClearPass says "清除已保存的代理密码"
 // in the language of msgs.
 //
 // 清除沙箱代理密码按钮行标题。
-func (msgs Messages) ClaudecfgAgyProxyClearPass() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyProxyClearPass", nil)
+func (msgs Messages) HarnesscfgAgyProxyClearPass() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgyProxyClearPass", nil)
 }
 
-// ClaudecfgAgyProxyClearPassPending says "保存后将清除已保存的密码"
+// HarnesscfgAgyProxyClearPassPending says "保存后将清除已保存的密码"
 // in the language the app shows.
 //
 // 标记清除已保存的代理密码后的提示。
-func ClaudecfgAgyProxyClearPassPending() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyProxyClearPassPending() })
+func HarnesscfgAgyProxyClearPassPending() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgyProxyClearPassPending() })
 }
 
-// ClaudecfgAgyProxyClearPassPending says "保存后将清除已保存的密码"
+// HarnesscfgAgyProxyClearPassPending says "保存后将清除已保存的密码"
 // in the language of msgs.
 //
 // 标记清除已保存的代理密码后的提示。
-func (msgs Messages) ClaudecfgAgyProxyClearPassPending() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyProxyClearPassPending", nil)
+func (msgs Messages) HarnesscfgAgyProxyClearPassPending() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgyProxyClearPassPending", nil)
 }
 
-// ClaudecfgAgyTrustedWorkspaces says "可信工作区"
+// HarnesscfgAgyTrustedWorkspaces says "可信工作区"
 // in the language the app shows.
 //
 // Antigravity trustedWorkspaces 分组标题。
-func ClaudecfgAgyTrustedWorkspaces() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyTrustedWorkspaces() })
+func HarnesscfgAgyTrustedWorkspaces() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgyTrustedWorkspaces() })
 }
 
-// ClaudecfgAgyTrustedWorkspaces says "可信工作区"
+// HarnesscfgAgyTrustedWorkspaces says "可信工作区"
 // in the language of msgs.
 //
 // Antigravity trustedWorkspaces 分组标题。
-func (msgs Messages) ClaudecfgAgyTrustedWorkspaces() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyTrustedWorkspaces", nil)
+func (msgs Messages) HarnesscfgAgyTrustedWorkspaces() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgyTrustedWorkspaces", nil)
 }
 
-// ClaudecfgAgyTrustedWorkspacesFooter says "每行填写一个绝对目录路径。"
+// HarnesscfgAgyTrustedWorkspacesFooter says "每行填写一个绝对目录路径。"
 // in the language the app shows.
 //
 // 可信工作区输入框说明。
-func ClaudecfgAgyTrustedWorkspacesFooter() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyTrustedWorkspacesFooter() })
+func HarnesscfgAgyTrustedWorkspacesFooter() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgyTrustedWorkspacesFooter() })
 }
 
-// ClaudecfgAgyTrustedWorkspacesFooter says "每行填写一个绝对目录路径。"
+// HarnesscfgAgyTrustedWorkspacesFooter says "每行填写一个绝对目录路径。"
 // in the language of msgs.
 //
 // 可信工作区输入框说明。
-func (msgs Messages) ClaudecfgAgyTrustedWorkspacesFooter() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyTrustedWorkspacesFooter", nil)
+func (msgs Messages) HarnesscfgAgyTrustedWorkspacesFooter() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgyTrustedWorkspacesFooter", nil)
 }
 
-// ClaudecfgAgyPlugins says "插件"
+// HarnesscfgPlugins says "插件"
 // in the language the app shows.
 //
 // 插件管理页标题与入口。
-func ClaudecfgAgyPlugins() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyPlugins() })
+func HarnesscfgPlugins() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPlugins() })
 }
 
-// ClaudecfgAgyPlugins says "插件"
+// HarnesscfgPlugins says "插件"
 // in the language of msgs.
 //
 // 插件管理页标题与入口。
-func (msgs Messages) ClaudecfgAgyPlugins() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyPlugins", nil)
+func (msgs Messages) HarnesscfgPlugins() string {
+	return Catalog.Format(msgs.locale, "harnesscfgPlugins", nil)
 }
 
-// ClaudecfgAgyPluginsLoadFailed says "读取插件列表失败"
+// HarnesscfgPluginsLoadFailed says "读取插件列表失败"
 // in the language the app shows.
 //
 // 读取插件列表失败标题。
-func ClaudecfgAgyPluginsLoadFailed() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyPluginsLoadFailed() })
+func HarnesscfgPluginsLoadFailed() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPluginsLoadFailed() })
 }
 
-// ClaudecfgAgyPluginsLoadFailed says "读取插件列表失败"
+// HarnesscfgPluginsLoadFailed says "读取插件列表失败"
 // in the language of msgs.
 //
 // 读取插件列表失败标题。
-func (msgs Messages) ClaudecfgAgyPluginsLoadFailed() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyPluginsLoadFailed", nil)
+func (msgs Messages) HarnesscfgPluginsLoadFailed() string {
+	return Catalog.Format(msgs.locale, "harnesscfgPluginsLoadFailed", nil)
 }
 
-// ClaudecfgAgyPluginsFooter says "管理该设备上已安装的插件，支持启用、停用、安装、更新与卸载。"
+// HarnesscfgPluginsFooter says "管理该设备上已安装的插件，支持启用、停用、安装、更新与卸载。"
 // in the language the app shows.
 //
 // 插件页底部说明。
-func ClaudecfgAgyPluginsFooter() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyPluginsFooter() })
+func HarnesscfgPluginsFooter() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPluginsFooter() })
 }
 
-// ClaudecfgAgyPluginsFooter says "管理该设备上已安装的插件，支持启用、停用、安装、更新与卸载。"
+// HarnesscfgPluginsFooter says "管理该设备上已安装的插件，支持启用、停用、安装、更新与卸载。"
 // in the language of msgs.
 //
 // 插件页底部说明。
-func (msgs Messages) ClaudecfgAgyPluginsFooter() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyPluginsFooter", nil)
+func (msgs Messages) HarnesscfgPluginsFooter() string {
+	return Catalog.Format(msgs.locale, "harnesscfgPluginsFooter", nil)
 }
 
-// ClaudecfgAgyPluginsEmpty says "暂未安装插件"
+// HarnesscfgPluginsEmpty says "暂未安装插件"
 // in the language the app shows.
 //
 // 插件列表为空时提示。
-func ClaudecfgAgyPluginsEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyPluginsEmpty() })
+func HarnesscfgPluginsEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPluginsEmpty() })
 }
 
-// ClaudecfgAgyPluginsEmpty says "暂未安装插件"
+// HarnesscfgPluginsEmpty says "暂未安装插件"
 // in the language of msgs.
 //
 // 插件列表为空时提示。
-func (msgs Messages) ClaudecfgAgyPluginsEmpty() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyPluginsEmpty", nil)
+func (msgs Messages) HarnesscfgPluginsEmpty() string {
+	return Catalog.Format(msgs.locale, "harnesscfgPluginsEmpty", nil)
 }
 
-// ClaudecfgAgyPluginInstall says "安装插件"
+// HarnesscfgPluginInstall says "安装插件"
 // in the language the app shows.
 //
 // 安装插件按钮和弹窗标题。
-func ClaudecfgAgyPluginInstall() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyPluginInstall() })
+func HarnesscfgPluginInstall() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPluginInstall() })
 }
 
-// ClaudecfgAgyPluginInstall says "安装插件"
+// HarnesscfgPluginInstall says "安装插件"
 // in the language of msgs.
 //
 // 安装插件按钮和弹窗标题。
-func (msgs Messages) ClaudecfgAgyPluginInstall() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyPluginInstall", nil)
+func (msgs Messages) HarnesscfgPluginInstall() string {
+	return Catalog.Format(msgs.locale, "harnesscfgPluginInstall", nil)
 }
 
-// ClaudecfgAgyPluginTarget says "插件来源"
+// HarnesscfgPluginTarget says "插件来源"
 // in the language the app shows.
 //
 // 安装插件弹窗中来源输入框的标签。
-func ClaudecfgAgyPluginTarget() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyPluginTarget() })
+func HarnesscfgPluginTarget() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPluginTarget() })
 }
 
-// ClaudecfgAgyPluginTarget says "插件来源"
+// HarnesscfgPluginTarget says "插件来源"
 // in the language of msgs.
 //
 // 安装插件弹窗中来源输入框的标签。
-func (msgs Messages) ClaudecfgAgyPluginTarget() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyPluginTarget", nil)
+func (msgs Messages) HarnesscfgPluginTarget() string {
+	return Catalog.Format(msgs.locale, "harnesscfgPluginTarget", nil)
 }
 
-// ClaudecfgAgyPluginTargetHint says "插件名称、路径或链接"
+// HarnesscfgPluginTargetHint says "插件名称、路径或链接"
 // in the language the app shows.
 //
 // 安装插件弹窗中来源输入框的占位提示。
-func ClaudecfgAgyPluginTargetHint() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyPluginTargetHint() })
+func HarnesscfgPluginTargetHint() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPluginTargetHint() })
 }
 
-// ClaudecfgAgyPluginTargetHint says "插件名称、路径或链接"
+// HarnesscfgPluginTargetHint says "插件名称、路径或链接"
 // in the language of msgs.
 //
 // 安装插件弹窗中来源输入框的占位提示。
-func (msgs Messages) ClaudecfgAgyPluginTargetHint() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyPluginTargetHint", nil)
+func (msgs Messages) HarnesscfgPluginTargetHint() string {
+	return Catalog.Format(msgs.locale, "harnesscfgPluginTargetHint", nil)
 }
 
-// ClaudecfgAgyPluginUninstall says "卸载该插件？"
+// HarnesscfgPluginUninstall says "卸载该插件？"
 // in the language the app shows.
 //
 // 卸载插件确认框标题。
-func ClaudecfgAgyPluginUninstall() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyPluginUninstall() })
+func HarnesscfgPluginUninstall() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgPluginUninstall() })
 }
 
-// ClaudecfgAgyPluginUninstall says "卸载该插件？"
+// HarnesscfgPluginUninstall says "卸载该插件？"
 // in the language of msgs.
 //
 // 卸载插件确认框标题。
-func (msgs Messages) ClaudecfgAgyPluginUninstall() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyPluginUninstall", nil)
+func (msgs Messages) HarnesscfgPluginUninstall() string {
+	return Catalog.Format(msgs.locale, "harnesscfgPluginUninstall", nil)
 }
 
-// ClaudecfgAgyHooks says "Hook"
+// HarnesscfgHooks says "Hook"
 // in the language the app shows.
 //
 // Antigravity 钩子管理页标题与入口。
-func ClaudecfgAgyHooks() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyHooks() })
+func HarnesscfgHooks() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgHooks() })
 }
 
-// ClaudecfgAgyHooks says "Hook"
+// HarnesscfgHooks says "Hook"
 // in the language of msgs.
 //
 // Antigravity 钩子管理页标题与入口。
-func (msgs Messages) ClaudecfgAgyHooks() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyHooks", nil)
+func (msgs Messages) HarnesscfgHooks() string {
+	return Catalog.Format(msgs.locale, "harnesscfgHooks", nil)
 }
 
-// ClaudecfgAgyHooksLoadFailed says "读取 hook 失败"
+// HarnesscfgHooksLoadFailed says "读取 hook 失败"
 // in the language the app shows.
 //
 // 读取钩子失败标题。
-func ClaudecfgAgyHooksLoadFailed() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyHooksLoadFailed() })
+func HarnesscfgHooksLoadFailed() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgHooksLoadFailed() })
 }
 
-// ClaudecfgAgyHooksLoadFailed says "读取 hook 失败"
+// HarnesscfgHooksLoadFailed says "读取 hook 失败"
 // in the language of msgs.
 //
 // 读取钩子失败标题。
-func (msgs Messages) ClaudecfgAgyHooksLoadFailed() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyHooksLoadFailed", nil)
+func (msgs Messages) HarnesscfgHooksLoadFailed() string {
+	return Catalog.Format(msgs.locale, "harnesscfgHooksLoadFailed", nil)
 }
 
-// ClaudecfgAgyHooksFooter says "汇总显示用户级（{user}）、项目级（{project}）hook 与只读的插件 hook。"
+// HarnesscfgHooksFooter says "汇总显示用户级（{user}）、项目级（{project}）hook 与只读的插件 hook。"
 // in the language the app shows.
 //
 // 钩子页底部说明；user、project
 // 是用户级、项目级的钩子文件（工具描述的
 // files.hooks、files.project_hooks），缺一个时不显示这句。
-func ClaudecfgAgyHooksFooter(user string, project string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyHooksFooter(user, project) })
+func HarnesscfgHooksFooter(user string, project string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgHooksFooter(user, project) })
 }
 
-// ClaudecfgAgyHooksFooter says "汇总显示用户级（{user}）、项目级（{project}）hook 与只读的插件 hook。"
+// HarnesscfgHooksFooter says "汇总显示用户级（{user}）、项目级（{project}）hook 与只读的插件 hook。"
 // in the language of msgs.
 //
 // 钩子页底部说明；user、project
 // 是用户级、项目级的钩子文件（工具描述的
 // files.hooks、files.project_hooks），缺一个时不显示这句。
-func (msgs Messages) ClaudecfgAgyHooksFooter(user string, project string) string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyHooksFooter", map[string]any{"user": user, "project": project})
+func (msgs Messages) HarnesscfgHooksFooter(user string, project string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgHooksFooter", map[string]any{"user": user, "project": project})
 }
 
-// ClaudecfgAgyHooksEmpty says "暂未配置 hook"
+// HarnesscfgHooksEmpty says "暂未配置 hook"
 // in the language the app shows.
 //
 // 钩子列表为空时提示。
-func ClaudecfgAgyHooksEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyHooksEmpty() })
+func HarnesscfgHooksEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgHooksEmpty() })
 }
 
-// ClaudecfgAgyHooksEmpty says "暂未配置 hook"
+// HarnesscfgHooksEmpty says "暂未配置 hook"
 // in the language of msgs.
 //
 // 钩子列表为空时提示。
-func (msgs Messages) ClaudecfgAgyHooksEmpty() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyHooksEmpty", nil)
+func (msgs Messages) HarnesscfgHooksEmpty() string {
+	return Catalog.Format(msgs.locale, "harnesscfgHooksEmpty", nil)
 }
 
-// ClaudecfgAgyHookAdd says "添加 hook"
+// HarnesscfgHookAdd says "添加 hook"
 // in the language the app shows.
 //
 // 添加钩子按钮。
-func ClaudecfgAgyHookAdd() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyHookAdd() })
+func HarnesscfgHookAdd() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgHookAdd() })
 }
 
-// ClaudecfgAgyHookAdd says "添加 hook"
+// HarnesscfgHookAdd says "添加 hook"
 // in the language of msgs.
 //
 // 添加钩子按钮。
-func (msgs Messages) ClaudecfgAgyHookAdd() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyHookAdd", nil)
+func (msgs Messages) HarnesscfgHookAdd() string {
+	return Catalog.Format(msgs.locale, "harnesscfgHookAdd", nil)
 }
 
-// ClaudecfgAgyHookReadOnly says "只读"
+// HarnesscfgHookReadOnly says "只读"
 // in the language the app shows.
 //
 // 插件钩子的只读标记。
-func ClaudecfgAgyHookReadOnly() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyHookReadOnly() })
+func HarnesscfgHookReadOnly() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgHookReadOnly() })
 }
 
-// ClaudecfgAgyHookReadOnly says "只读"
+// HarnesscfgHookReadOnly says "只读"
 // in the language of msgs.
 //
 // 插件钩子的只读标记。
-func (msgs Messages) ClaudecfgAgyHookReadOnly() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyHookReadOnly", nil)
+func (msgs Messages) HarnesscfgHookReadOnly() string {
+	return Catalog.Format(msgs.locale, "harnesscfgHookReadOnly", nil)
 }
 
-// ClaudecfgAgyHookScopeUser says "用户级"
+// HarnesscfgHookScopeUser says "用户级"
 // in the language the app shows.
 //
 // 钩子作用域：用户级。
-func ClaudecfgAgyHookScopeUser() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyHookScopeUser() })
+func HarnesscfgHookScopeUser() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgHookScopeUser() })
 }
 
-// ClaudecfgAgyHookScopeUser says "用户级"
+// HarnesscfgHookScopeUser says "用户级"
 // in the language of msgs.
 //
 // 钩子作用域：用户级。
-func (msgs Messages) ClaudecfgAgyHookScopeUser() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyHookScopeUser", nil)
+func (msgs Messages) HarnesscfgHookScopeUser() string {
+	return Catalog.Format(msgs.locale, "harnesscfgHookScopeUser", nil)
 }
 
-// ClaudecfgAgyHookScopeProject says "项目级"
+// HarnesscfgHookScopeProject says "项目级"
 // in the language the app shows.
 //
 // 钩子作用域：项目级。
-func ClaudecfgAgyHookScopeProject() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyHookScopeProject() })
+func HarnesscfgHookScopeProject() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgHookScopeProject() })
 }
 
-// ClaudecfgAgyHookScopeProject says "项目级"
+// HarnesscfgHookScopeProject says "项目级"
 // in the language of msgs.
 //
 // 钩子作用域：项目级。
-func (msgs Messages) ClaudecfgAgyHookScopeProject() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyHookScopeProject", nil)
+func (msgs Messages) HarnesscfgHookScopeProject() string {
+	return Catalog.Format(msgs.locale, "harnesscfgHookScopeProject", nil)
 }
 
-// ClaudecfgAgyHookScopePlugin says "插件"
+// HarnesscfgHookScopePlugin says "插件"
 // in the language the app shows.
 //
 // 钩子作用域：插件。
-func ClaudecfgAgyHookScopePlugin() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyHookScopePlugin() })
+func HarnesscfgHookScopePlugin() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgHookScopePlugin() })
 }
 
-// ClaudecfgAgyHookScopePlugin says "插件"
+// HarnesscfgHookScopePlugin says "插件"
 // in the language of msgs.
 //
 // 钩子作用域：插件。
-func (msgs Messages) ClaudecfgAgyHookScopePlugin() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyHookScopePlugin", nil)
+func (msgs Messages) HarnesscfgHookScopePlugin() string {
+	return Catalog.Format(msgs.locale, "harnesscfgHookScopePlugin", nil)
 }
 
-// ClaudecfgAgyHookFieldName says "名称"
+// HarnesscfgHookFieldName says "名称"
 // in the language the app shows.
 //
 // 钩子编辑弹窗中名称字段标签。
-func ClaudecfgAgyHookFieldName() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyHookFieldName() })
+func HarnesscfgHookFieldName() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgHookFieldName() })
 }
 
-// ClaudecfgAgyHookFieldName says "名称"
+// HarnesscfgHookFieldName says "名称"
 // in the language of msgs.
 //
 // 钩子编辑弹窗中名称字段标签。
-func (msgs Messages) ClaudecfgAgyHookFieldName() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyHookFieldName", nil)
+func (msgs Messages) HarnesscfgHookFieldName() string {
+	return Catalog.Format(msgs.locale, "harnesscfgHookFieldName", nil)
 }
 
-// ClaudecfgAgyHookFieldNameHint says "例如 pre-tool-check"
+// HarnesscfgHookFieldNameHint says "例如 pre-tool-check"
 // in the language the app shows.
 //
 // 钩子编辑弹窗中名称输入框占位提示。
-func ClaudecfgAgyHookFieldNameHint() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyHookFieldNameHint() })
+func HarnesscfgHookFieldNameHint() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgHookFieldNameHint() })
 }
 
-// ClaudecfgAgyHookFieldNameHint says "例如 pre-tool-check"
+// HarnesscfgHookFieldNameHint says "例如 pre-tool-check"
 // in the language of msgs.
 //
 // 钩子编辑弹窗中名称输入框占位提示。
-func (msgs Messages) ClaudecfgAgyHookFieldNameHint() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyHookFieldNameHint", nil)
+func (msgs Messages) HarnesscfgHookFieldNameHint() string {
+	return Catalog.Format(msgs.locale, "harnesscfgHookFieldNameHint", nil)
 }
 
-// ClaudecfgAgyHookFieldScope says "作用域"
+// HarnesscfgHookFieldScope says "作用域"
 // in the language the app shows.
 //
 // 钩子编辑弹窗中作用域字段标签。
-func ClaudecfgAgyHookFieldScope() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyHookFieldScope() })
+func HarnesscfgHookFieldScope() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgHookFieldScope() })
 }
 
-// ClaudecfgAgyHookFieldScope says "作用域"
+// HarnesscfgHookFieldScope says "作用域"
 // in the language of msgs.
 //
 // 钩子编辑弹窗中作用域字段标签。
-func (msgs Messages) ClaudecfgAgyHookFieldScope() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyHookFieldScope", nil)
+func (msgs Messages) HarnesscfgHookFieldScope() string {
+	return Catalog.Format(msgs.locale, "harnesscfgHookFieldScope", nil)
 }
 
-// ClaudecfgAgyHookFieldEvent says "触发事件"
+// HarnesscfgHookFieldEvent says "触发事件"
 // in the language the app shows.
 //
 // 钩子编辑弹窗中触发事件字段标签。
-func ClaudecfgAgyHookFieldEvent() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyHookFieldEvent() })
+func HarnesscfgHookFieldEvent() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgHookFieldEvent() })
 }
 
-// ClaudecfgAgyHookFieldEvent says "触发事件"
+// HarnesscfgHookFieldEvent says "触发事件"
 // in the language of msgs.
 //
 // 钩子编辑弹窗中触发事件字段标签。
-func (msgs Messages) ClaudecfgAgyHookFieldEvent() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyHookFieldEvent", nil)
+func (msgs Messages) HarnesscfgHookFieldEvent() string {
+	return Catalog.Format(msgs.locale, "harnesscfgHookFieldEvent", nil)
 }
 
-// ClaudecfgAgyHookFieldMatcher says "匹配规则"
+// HarnesscfgHookFieldMatcher says "匹配规则"
 // in the language the app shows.
 //
 // 钩子编辑弹窗中匹配规则字段标签。
-func ClaudecfgAgyHookFieldMatcher() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyHookFieldMatcher() })
+func HarnesscfgHookFieldMatcher() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgHookFieldMatcher() })
 }
 
-// ClaudecfgAgyHookFieldMatcher says "匹配规则"
+// HarnesscfgHookFieldMatcher says "匹配规则"
 // in the language of msgs.
 //
 // 钩子编辑弹窗中匹配规则字段标签。
-func (msgs Messages) ClaudecfgAgyHookFieldMatcher() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyHookFieldMatcher", nil)
+func (msgs Messages) HarnesscfgHookFieldMatcher() string {
+	return Catalog.Format(msgs.locale, "harnesscfgHookFieldMatcher", nil)
 }
 
-// ClaudecfgAgyHookFieldCommand says "执行命令"
+// HarnesscfgHookFieldCommand says "执行命令"
 // in the language the app shows.
 //
 // 钩子编辑弹窗中执行命令字段标签。
-func ClaudecfgAgyHookFieldCommand() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyHookFieldCommand() })
+func HarnesscfgHookFieldCommand() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgHookFieldCommand() })
 }
 
-// ClaudecfgAgyHookFieldCommand says "执行命令"
+// HarnesscfgHookFieldCommand says "执行命令"
 // in the language of msgs.
 //
 // 钩子编辑弹窗中执行命令字段标签。
-func (msgs Messages) ClaudecfgAgyHookFieldCommand() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyHookFieldCommand", nil)
+func (msgs Messages) HarnesscfgHookFieldCommand() string {
+	return Catalog.Format(msgs.locale, "harnesscfgHookFieldCommand", nil)
 }
 
-// ClaudecfgAgyHookFieldCommandHint says "例如 echo ok"
+// HarnesscfgHookFieldCommandHint says "例如 echo ok"
 // in the language the app shows.
 //
 // 钩子编辑弹窗中执行命令输入框占位提示。
-func ClaudecfgAgyHookFieldCommandHint() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyHookFieldCommandHint() })
+func HarnesscfgHookFieldCommandHint() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgHookFieldCommandHint() })
 }
 
-// ClaudecfgAgyHookFieldCommandHint says "例如 echo ok"
+// HarnesscfgHookFieldCommandHint says "例如 echo ok"
 // in the language of msgs.
 //
 // 钩子编辑弹窗中执行命令输入框占位提示。
-func (msgs Messages) ClaudecfgAgyHookFieldCommandHint() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyHookFieldCommandHint", nil)
+func (msgs Messages) HarnesscfgHookFieldCommandHint() string {
+	return Catalog.Format(msgs.locale, "harnesscfgHookFieldCommandHint", nil)
 }
 
-// ClaudecfgAgyHookFieldTimeout says "超时（秒）"
+// HarnesscfgHookFieldTimeout says "超时（秒）"
 // in the language the app shows.
 //
 // 钩子编辑弹窗中超时秒数字段标签。
-func ClaudecfgAgyHookFieldTimeout() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyHookFieldTimeout() })
+func HarnesscfgHookFieldTimeout() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgHookFieldTimeout() })
 }
 
-// ClaudecfgAgyHookFieldTimeout says "超时（秒）"
+// HarnesscfgHookFieldTimeout says "超时（秒）"
 // in the language of msgs.
 //
 // 钩子编辑弹窗中超时秒数字段标签。
-func (msgs Messages) ClaudecfgAgyHookFieldTimeout() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyHookFieldTimeout", nil)
+func (msgs Messages) HarnesscfgHookFieldTimeout() string {
+	return Catalog.Format(msgs.locale, "harnesscfgHookFieldTimeout", nil)
 }
 
-// ClaudecfgAgyHookOptionalHint says "可选"
+// HarnesscfgHookOptionalHint says "可选"
 // in the language the app shows.
 //
 // 钩子编辑弹窗中选填输入框的占位提示。
-func ClaudecfgAgyHookOptionalHint() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyHookOptionalHint() })
+func HarnesscfgHookOptionalHint() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgHookOptionalHint() })
 }
 
-// ClaudecfgAgyHookOptionalHint says "可选"
+// HarnesscfgHookOptionalHint says "可选"
 // in the language of msgs.
 //
 // 钩子编辑弹窗中选填输入框的占位提示。
-func (msgs Messages) ClaudecfgAgyHookOptionalHint() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyHookOptionalHint", nil)
+func (msgs Messages) HarnesscfgHookOptionalHint() string {
+	return Catalog.Format(msgs.locale, "harnesscfgHookOptionalHint", nil)
 }
 
-// ClaudecfgAgyHookEnableOf says "启用：{name}（{scope}）"
+// HarnesscfgHookEnableOf says "启用：{name}（{scope}）"
 // in the language the app shows.
 //
 // 钩子一行开关的读屏名字：钩子名和它的本地化作用域。
-func ClaudecfgAgyHookEnableOf(name string, scope string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgyHookEnableOf(name, scope) })
+func HarnesscfgHookEnableOf(name string, scope string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgHookEnableOf(name, scope) })
 }
 
-// ClaudecfgAgyHookEnableOf says "启用：{name}（{scope}）"
+// HarnesscfgHookEnableOf says "启用：{name}（{scope}）"
 // in the language of msgs.
 //
 // 钩子一行开关的读屏名字：钩子名和它的本地化作用域。
-func (msgs Messages) ClaudecfgAgyHookEnableOf(name string, scope string) string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyHookEnableOf", map[string]any{"name": name, "scope": scope})
+func (msgs Messages) HarnesscfgHookEnableOf(name string, scope string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgHookEnableOf", map[string]any{"name": name, "scope": scope})
 }
 
-// ClaudecfgAgySidecarsLoadFailed says "读取 Sidecar 服务失败"
+// HarnesscfgAgySidecarsLoadFailed says "读取 Sidecar 服务失败"
 // in the language the app shows.
 //
 // 读取 Sidecars 失败标题。
-func ClaudecfgAgySidecarsLoadFailed() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgySidecarsLoadFailed() })
+func HarnesscfgAgySidecarsLoadFailed() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgySidecarsLoadFailed() })
 }
 
-// ClaudecfgAgySidecarsLoadFailed says "读取 Sidecar 服务失败"
+// HarnesscfgAgySidecarsLoadFailed says "读取 Sidecar 服务失败"
 // in the language of msgs.
 //
 // 读取 Sidecars 失败标题。
-func (msgs Messages) ClaudecfgAgySidecarsLoadFailed() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgySidecarsLoadFailed", nil)
+func (msgs Messages) HarnesscfgAgySidecarsLoadFailed() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgySidecarsLoadFailed", nil)
 }
 
-// ClaudecfgAgySidecarsFooter says "在 {file} 中启停已发现的用户与插件 Sidecar 服务。"
+// HarnesscfgAgySidecarsFooter says "在 {file} 中启停已发现的用户与插件 Sidecar 服务。"
 // in the language the app shows.
 //
 // Sidecars 页底部说明；file
 // 是启停写的配置文件（工具描述的
 // files.sidecars），没有时不显示这句。
-func ClaudecfgAgySidecarsFooter(file string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgySidecarsFooter(file) })
+func HarnesscfgAgySidecarsFooter(file string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgySidecarsFooter(file) })
 }
 
-// ClaudecfgAgySidecarsFooter says "在 {file} 中启停已发现的用户与插件 Sidecar 服务。"
+// HarnesscfgAgySidecarsFooter says "在 {file} 中启停已发现的用户与插件 Sidecar 服务。"
 // in the language of msgs.
 //
 // Sidecars 页底部说明；file
 // 是启停写的配置文件（工具描述的
 // files.sidecars），没有时不显示这句。
-func (msgs Messages) ClaudecfgAgySidecarsFooter(file string) string {
-	return Catalog.Format(msgs.locale, "claudecfgAgySidecarsFooter", map[string]any{"file": file})
+func (msgs Messages) HarnesscfgAgySidecarsFooter(file string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgySidecarsFooter", map[string]any{"file": file})
 }
 
-// ClaudecfgAgySidecarsEmpty says "未发现 Sidecar 服务"
+// HarnesscfgAgySidecarsEmpty says "未发现 Sidecar 服务"
 // in the language the app shows.
 //
 // Sidecars 列表为空时提示。
-func ClaudecfgAgySidecarsEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgySidecarsEmpty() })
+func HarnesscfgAgySidecarsEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgySidecarsEmpty() })
 }
 
-// ClaudecfgAgySidecarsEmpty says "未发现 Sidecar 服务"
+// HarnesscfgAgySidecarsEmpty says "未发现 Sidecar 服务"
 // in the language of msgs.
 //
 // Sidecars 列表为空时提示。
-func (msgs Messages) ClaudecfgAgySidecarsEmpty() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgySidecarsEmpty", nil)
+func (msgs Messages) HarnesscfgAgySidecarsEmpty() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgySidecarsEmpty", nil)
 }
 
 // ComposerLaunch says "启动项"
 // in the language the app shows.
 //
-// 新对话输入栏的启动项按钮（Claude Code 与 Antigravity）。
+// 新对话输入栏的启动项按钮（编程助手 与 Antigravity）。
 func ComposerLaunch() string {
 	return i18n.Say(func(l string) string { return In(l).ComposerLaunch() })
 }
@@ -18180,7 +17230,7 @@ func ComposerLaunch() string {
 // ComposerLaunch says "启动项"
 // in the language of msgs.
 //
-// 新对话输入栏的启动项按钮（Claude Code 与 Antigravity）。
+// 新对话输入栏的启动项按钮（编程助手 与 Antigravity）。
 func (msgs Messages) ComposerLaunch() string {
 	return Catalog.Format(msgs.locale, "composerLaunch", nil)
 }
@@ -18335,308 +17385,40 @@ func (msgs Messages) ChatActions() string {
 	return Catalog.Format(msgs.locale, "chatActions", nil)
 }
 
-// McpTitle says "MCP 服务器"
-// in the language the app shows.
-//
-// 对话菜单里打开 MCP
-// 面板的一项，也是面板的标题（只在 Claude Code
-// 对话里有）。
-func McpTitle() string {
-	return i18n.Say(func(l string) string { return In(l).McpTitle() })
-}
-
-// McpTitle says "MCP 服务器"
-// in the language of msgs.
-//
-// 对话菜单里打开 MCP
-// 面板的一项，也是面板的标题（只在 Claude Code
-// 对话里有）。
-func (msgs Messages) McpTitle() string {
-	return Catalog.Format(msgs.locale, "mcpTitle", nil)
-}
-
-// McpSummary says "仅对此对话生效；如需长期添加或删除服务器，请前往「设置 → {device} → MCP 服务器」。"
-// in the language the app shows.
-//
-// MCP 面板标题下的说明；device
-// 是对话所在设备的名字（设置侧栏里那一项）。
-func McpSummary(device string) string {
-	return i18n.Say(func(l string) string { return In(l).McpSummary(device) })
-}
-
-// McpSummary says "仅对此对话生效；如需长期添加或删除服务器，请前往「设置 → {device} → MCP 服务器」。"
-// in the language of msgs.
-//
-// MCP 面板标题下的说明；device
-// 是对话所在设备的名字（设置侧栏里那一项）。
-func (msgs Messages) McpSummary(device string) string {
-	return Catalog.Format(msgs.locale, "mcpSummary", map[string]any{"device": device})
-}
-
-// McpLoading says "正在读取 MCP 服务器…"
-// in the language the app shows.
-//
-// MCP 面板第一次读状态时（可能要先起 Claude
-// Code，几秒）。
-func McpLoading() string {
-	return i18n.Say(func(l string) string { return In(l).McpLoading() })
-}
-
-// McpLoading says "正在读取 MCP 服务器…"
-// in the language of msgs.
-//
-// MCP 面板第一次读状态时（可能要先起 Claude
-// Code，几秒）。
-func (msgs Messages) McpLoading() string {
-	return Catalog.Format(msgs.locale, "mcpLoading", nil)
-}
-
-// McpEmpty says "此对话未连接 MCP 服务器"
-// in the language the app shows.
-//
-// MCP 面板列表为空时。
-func McpEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).McpEmpty() })
-}
-
-// McpEmpty says "此对话未连接 MCP 服务器"
-// in the language of msgs.
-//
-// MCP 面板列表为空时。
-func (msgs Messages) McpEmpty() string {
-	return Catalog.Format(msgs.locale, "mcpEmpty", nil)
-}
-
-// McpLogin says "登录"
-// in the language the app shows.
-//
-// MCP 面板需要登录那一行右边的按钮。
-func McpLogin() string {
-	return i18n.Say(func(l string) string { return In(l).McpLogin() })
-}
-
-// McpLogin says "登录"
-// in the language of msgs.
-//
-// MCP 面板需要登录那一行右边的按钮。
-func (msgs Messages) McpLogin() string {
-	return Catalog.Format(msgs.locale, "mcpLogin", nil)
-}
-
-// McpReconnect says "重连"
-// in the language the app shows.
-//
-// MCP 面板出错那一行右边的按钮。
-func McpReconnect() string {
-	return i18n.Say(func(l string) string { return In(l).McpReconnect() })
-}
-
-// McpReconnect says "重连"
-// in the language of msgs.
-//
-// MCP 面板出错那一行右边的按钮。
-func (msgs Messages) McpReconnect() string {
-	return Catalog.Format(msgs.locale, "mcpReconnect", nil)
-}
-
-// McpLogout says "退出登录"
-// in the language the app shows.
-//
-// MCP
-// 面板已连接的远程服务器（http、sse）右键菜单里的一项。
-func McpLogout() string {
-	return i18n.Say(func(l string) string { return In(l).McpLogout() })
-}
-
-// McpLogout says "退出登录"
-// in the language of msgs.
-//
-// MCP
-// 面板已连接的远程服务器（http、sse）右键菜单里的一项。
-func (msgs Messages) McpLogout() string {
-	return Catalog.Format(msgs.locale, "mcpLogout", nil)
-}
-
-// McpLoginTitle says "登录 {name}"
-// in the language the app shows.
-//
-// MCP 面板里点「登录」后的标题。
-func McpLoginTitle(name string) string {
-	return i18n.Say(func(l string) string { return In(l).McpLoginTitle(name) })
-}
-
-// McpLoginTitle says "登录 {name}"
-// in the language of msgs.
-//
-// MCP 面板里点「登录」后的标题。
-func (msgs Messages) McpLoginTitle(name string) string {
-	return Catalog.Format(msgs.locale, "mcpLoginTitle", map[string]any{"name": name})
-}
-
-// McpLoginStepOpened says "已在浏览器中打开登录页（如未打开，请点击下方按钮）"
-// in the language the app shows.
-//
-// MCP 登录视图的第一步。
-func McpLoginStepOpened() string {
-	return i18n.Say(func(l string) string { return In(l).McpLoginStepOpened() })
-}
-
-// McpLoginStepOpened says "已在浏览器中打开登录页（如未打开，请点击下方按钮）"
-// in the language of msgs.
-//
-// MCP 登录视图的第一步。
-func (msgs Messages) McpLoginStepOpened() string {
-	return Catalog.Format(msgs.locale, "mcpLoginStepOpened", nil)
-}
-
-// McpLoginStepApprove says "登录并同意授权"
-// in the language the app shows.
-//
-// MCP 登录视图的第二步。
-func McpLoginStepApprove() string {
-	return i18n.Say(func(l string) string { return In(l).McpLoginStepApprove() })
-}
-
-// McpLoginStepApprove says "登录并同意授权"
-// in the language of msgs.
-//
-// MCP 登录视图的第二步。
-func (msgs Messages) McpLoginStepApprove() string {
-	return Catalog.Format(msgs.locale, "mcpLoginStepApprove", nil)
-}
-
-// McpLoginStepPaste says "浏览器会跳转到以 localhost …"
-// in the language the app shows.
-//
-// MCP 登录视图的第三步。
-func McpLoginStepPaste() string {
-	return i18n.Say(func(l string) string { return In(l).McpLoginStepPaste() })
-}
-
-// McpLoginStepPaste says "浏览器会跳转到以 localhost …"
-// in the language of msgs.
-//
-// MCP 登录视图的第三步。
-func (msgs Messages) McpLoginStepPaste() string {
-	return Catalog.Format(msgs.locale, "mcpLoginStepPaste", nil)
-}
-
-// McpLoginReopen says "再次打开登录页"
-// in the language the app shows.
-//
-// MCP 登录视图的按钮：再在浏览器里打开登录页。
-func McpLoginReopen() string {
-	return i18n.Say(func(l string) string { return In(l).McpLoginReopen() })
-}
-
-// McpLoginReopen says "再次打开登录页"
-// in the language of msgs.
-//
-// MCP 登录视图的按钮：再在浏览器里打开登录页。
-func (msgs Messages) McpLoginReopen() string {
-	return Catalog.Format(msgs.locale, "mcpLoginReopen", nil)
-}
-
-// McpLoginCopy says "复制登录网址"
-// in the language the app shows.
-//
-// MCP 登录视图的按钮：把登录页的网址放上剪贴板。
-func McpLoginCopy() string {
-	return i18n.Say(func(l string) string { return In(l).McpLoginCopy() })
-}
-
-// McpLoginCopy says "复制登录网址"
-// in the language of msgs.
-//
-// MCP 登录视图的按钮：把登录页的网址放上剪贴板。
-func (msgs Messages) McpLoginCopy() string {
-	return Catalog.Format(msgs.locale, "mcpLoginCopy", nil)
-}
-
-// McpLoginPlaceholder says "粘贴浏览器地址栏里的网址"
-// in the language the app shows.
-//
-// MCP 登录视图输入框的占位和读屏名字。
-func McpLoginPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).McpLoginPlaceholder() })
-}
-
-// McpLoginPlaceholder says "粘贴浏览器地址栏里的网址"
-// in the language of msgs.
-//
-// MCP 登录视图输入框的占位和读屏名字。
-func (msgs Messages) McpLoginPlaceholder() string {
-	return Catalog.Format(msgs.locale, "mcpLoginPlaceholder", nil)
-}
-
-// McpLoginSubmit says "提交"
-// in the language the app shows.
-//
-// MCP 登录视图的主按钮：交回浏览器最后的网址。
-func McpLoginSubmit() string {
-	return i18n.Say(func(l string) string { return In(l).McpLoginSubmit() })
-}
-
-// McpLoginSubmit says "提交"
-// in the language of msgs.
-//
-// MCP 登录视图的主按钮：交回浏览器最后的网址。
-func (msgs Messages) McpLoginSubmit() string {
-	return Catalog.Format(msgs.locale, "mcpLoginSubmit", nil)
-}
-
-// McpLoginNoCallback says "在浏览器中完成登录后，返回此处点击「刷新」"
-// in the language the app shows.
-//
-// MCP 登录视图：不用粘贴网址的服务器（claude.ai
-// 连接器）只说这一句。
-func McpLoginNoCallback() string {
-	return i18n.Say(func(l string) string { return In(l).McpLoginNoCallback() })
-}
-
-// McpLoginNoCallback says "在浏览器中完成登录后，返回此处点击「刷新」"
-// in the language of msgs.
-//
-// MCP 登录视图：不用粘贴网址的服务器（claude.ai
-// 连接器）只说这一句。
-func (msgs Messages) McpLoginNoCallback() string {
-	return Catalog.Format(msgs.locale, "mcpLoginNoCallback", nil)
-}
-
-// ClaudecfgDefaultModeShort says "默认模式"
+// HarnesscfgDefaultModeShort says "默认模式"
 // in the language the app shows.
 //
 // 设备页「新对话默认」组里选权限模式的那一行，工具另有「默认工具放行」（工具描述的
 // tool_permission）时用这个短名。
-func ClaudecfgDefaultModeShort() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgDefaultModeShort() })
+func HarnesscfgDefaultModeShort() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgDefaultModeShort() })
 }
 
-// ClaudecfgDefaultModeShort says "默认模式"
+// HarnesscfgDefaultModeShort says "默认模式"
 // in the language of msgs.
 //
 // 设备页「新对话默认」组里选权限模式的那一行，工具另有「默认工具放行」（工具描述的
 // tool_permission）时用这个短名。
-func (msgs Messages) ClaudecfgDefaultModeShort() string {
-	return Catalog.Format(msgs.locale, "claudecfgDefaultModeShort", nil)
+func (msgs Messages) HarnesscfgDefaultModeShort() string {
+	return Catalog.Format(msgs.locale, "harnesscfgDefaultModeShort", nil)
 }
 
-// ClaudecfgDefaultToolPerm says "默认工具放行"
+// HarnesscfgDefaultToolPerm says "默认工具放行"
 // in the language the app shows.
 //
 // 设备页「新对话默认」组里选默认工具放行的那一行（工具描述的
 // tool_permission）。
-func ClaudecfgDefaultToolPerm() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgDefaultToolPerm() })
+func HarnesscfgDefaultToolPerm() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgDefaultToolPerm() })
 }
 
-// ClaudecfgDefaultToolPerm says "默认工具放行"
+// HarnesscfgDefaultToolPerm says "默认工具放行"
 // in the language of msgs.
 //
 // 设备页「新对话默认」组里选默认工具放行的那一行（工具描述的
 // tool_permission）。
-func (msgs Messages) ClaudecfgDefaultToolPerm() string {
-	return Catalog.Format(msgs.locale, "claudecfgDefaultToolPerm", nil)
+func (msgs Messages) HarnesscfgDefaultToolPerm() string {
+	return Catalog.Format(msgs.locale, "harnesscfgDefaultToolPerm", nil)
 }
 
 // ComposerModeGroup says "模式"
@@ -19081,110 +17863,92 @@ func (msgs Messages) AccountsRelayOfficialEndpoint(protocol string) string {
 	return Catalog.Format(msgs.locale, "accountsRelayOfficialEndpoint", map[string]any{"protocol": protocol})
 }
 
-// ClaudecfgDefaultsEffortFixed says "思考强度按模型分别保存。"
-// in the language the app shows.
-//
-// 「新对话默认」说明里的一句：工具的思考强度是固定几档（工具描述的
-// effort 为 fixed）。
-func ClaudecfgDefaultsEffortFixed() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgDefaultsEffortFixed() })
-}
-
-// ClaudecfgDefaultsEffortFixed says "思考强度按模型分别保存。"
-// in the language of msgs.
-//
-// 「新对话默认」说明里的一句：工具的思考强度是固定几档（工具描述的
-// effort 为 fixed）。
-func (msgs Messages) ClaudecfgDefaultsEffortFixed() string {
-	return Catalog.Format(msgs.locale, "claudecfgDefaultsEffortFixed", nil)
-}
-
-// ClaudecfgDefaultsEffortPerModel says "默认模型和默认思考强度与终端共用同一项设置。"
+// HarnesscfgDefaultsEffortPerModel says "默认模型和默认思考强度与终端共用同一项设置。"
 // in the language the app shows.
 //
 // 「新对话默认」说明里的一句：工具的思考强度按模型分档（工具描述的
 // effort 为 per_model）。
-func ClaudecfgDefaultsEffortPerModel() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgDefaultsEffortPerModel() })
+func HarnesscfgDefaultsEffortPerModel() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgDefaultsEffortPerModel() })
 }
 
-// ClaudecfgDefaultsEffortPerModel says "默认模型和默认思考强度与终端共用同一项设置。"
+// HarnesscfgDefaultsEffortPerModel says "默认模型和默认思考强度与终端共用同一项设置。"
 // in the language of msgs.
 //
 // 「新对话默认」说明里的一句：工具的思考强度按模型分档（工具描述的
 // effort 为 per_model）。
-func (msgs Messages) ClaudecfgDefaultsEffortPerModel() string {
-	return Catalog.Format(msgs.locale, "claudecfgDefaultsEffortPerModel", nil)
+func (msgs Messages) HarnesscfgDefaultsEffortPerModel() string {
+	return Catalog.Format(msgs.locale, "harnesscfgDefaultsEffortPerModel", nil)
 }
 
-// ClaudecfgDefaultsPermissions says "审批策略、审批方和沙箱与终端共用同一项设置。"
+// HarnesscfgDefaultsPermissions says "审批策略、审批方和沙箱与终端共用同一项设置。"
 // in the language the app shows.
 //
 // 「新对话默认」说明里的一句：工具描述有逐项权限（permission_fields）时才有。
-func ClaudecfgDefaultsPermissions() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgDefaultsPermissions() })
+func HarnesscfgDefaultsPermissions() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgDefaultsPermissions() })
 }
 
-// ClaudecfgDefaultsPermissions says "审批策略、审批方和沙箱与终端共用同一项设置。"
+// HarnesscfgDefaultsPermissions says "审批策略、审批方和沙箱与终端共用同一项设置。"
 // in the language of msgs.
 //
 // 「新对话默认」说明里的一句：工具描述有逐项权限（permission_fields）时才有。
-func (msgs Messages) ClaudecfgDefaultsPermissions() string {
-	return Catalog.Format(msgs.locale, "claudecfgDefaultsPermissions", nil)
+func (msgs Messages) HarnesscfgDefaultsPermissions() string {
+	return Catalog.Format(msgs.locale, "harnesscfgDefaultsPermissions", nil)
 }
 
-// ClaudecfgDefaultsEffortSpeedPerModel says "默认模型、默认思考强度和默认速度与终端共用同一项设置。"
+// HarnesscfgDefaultsEffortSpeedPerModel says "默认模型、默认思考强度和默认速度与终端共用同一项设置。"
 // in the language the app shows.
 //
 // 同
-// claudecfgDefaultsEffortPerModel，这一组里还有「默认速度」时用。
-func ClaudecfgDefaultsEffortSpeedPerModel() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgDefaultsEffortSpeedPerModel() })
+// harnesscfgDefaultsEffortPerModel，这一组里还有「默认速度」时用。
+func HarnesscfgDefaultsEffortSpeedPerModel() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgDefaultsEffortSpeedPerModel() })
 }
 
-// ClaudecfgDefaultsEffortSpeedPerModel says "默认模型、默认思考强度和默认速度与终端共用同一项设置。"
+// HarnesscfgDefaultsEffortSpeedPerModel says "默认模型、默认思考强度和默认速度与终端共用同一项设置。"
 // in the language of msgs.
 //
 // 同
-// claudecfgDefaultsEffortPerModel，这一组里还有「默认速度」时用。
-func (msgs Messages) ClaudecfgDefaultsEffortSpeedPerModel() string {
-	return Catalog.Format(msgs.locale, "claudecfgDefaultsEffortSpeedPerModel", nil)
+// harnesscfgDefaultsEffortPerModel，这一组里还有「默认速度」时用。
+func (msgs Messages) HarnesscfgDefaultsEffortSpeedPerModel() string {
+	return Catalog.Format(msgs.locale, "harnesscfgDefaultsEffortSpeedPerModel", nil)
 }
 
-// ClaudecfgDefaultsContextWindow says "上下文窗口表示对话的 token …"
+// HarnesscfgDefaultsContextWindow says "上下文窗口表示对话的 token …"
 // in the language the app shows.
 //
 // 「上下文与压缩」说明里的一句：工具描述里能设上下文窗口（context_window）时才有。
-func ClaudecfgDefaultsContextWindow() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgDefaultsContextWindow() })
+func HarnesscfgDefaultsContextWindow() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgDefaultsContextWindow() })
 }
 
-// ClaudecfgDefaultsContextWindow says "上下文窗口表示对话的 token …"
+// HarnesscfgDefaultsContextWindow says "上下文窗口表示对话的 token …"
 // in the language of msgs.
 //
 // 「上下文与压缩」说明里的一句：工具描述里能设上下文窗口（context_window）时才有。
-func (msgs Messages) ClaudecfgDefaultsContextWindow() string {
-	return Catalog.Format(msgs.locale, "claudecfgDefaultsContextWindow", nil)
+func (msgs Messages) HarnesscfgDefaultsContextWindow() string {
+	return Catalog.Format(msgs.locale, "harnesscfgDefaultsContextWindow", nil)
 }
 
-// ClaudecfgSkillsReadonlyFooter says "来自 {dirs} 等处，此处仅可查看。"
+// HarnesscfgSkillsReadonlyFooter says "来自 {dirs} 等处，此处仅可查看。"
 // in the language the app shows.
 //
 // Skills 页只读的那一组（其他目录）的说明；dirs
-// 是工具描述的 files.readonly_skills，用 claudecfgListSeparator
+// 是工具描述的 files.readonly_skills，用 harnesscfgListSeparator
 // 连起来，没有时不显示这句。
-func ClaudecfgSkillsReadonlyFooter(dirs string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgSkillsReadonlyFooter(dirs) })
+func HarnesscfgSkillsReadonlyFooter(dirs string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgSkillsReadonlyFooter(dirs) })
 }
 
-// ClaudecfgSkillsReadonlyFooter says "来自 {dirs} 等处，此处仅可查看。"
+// HarnesscfgSkillsReadonlyFooter says "来自 {dirs} 等处，此处仅可查看。"
 // in the language of msgs.
 //
 // Skills 页只读的那一组（其他目录）的说明；dirs
-// 是工具描述的 files.readonly_skills，用 claudecfgListSeparator
+// 是工具描述的 files.readonly_skills，用 harnesscfgListSeparator
 // 连起来，没有时不显示这句。
-func (msgs Messages) ClaudecfgSkillsReadonlyFooter(dirs string) string {
-	return Catalog.Format(msgs.locale, "claudecfgSkillsReadonlyFooter", map[string]any{"dirs": dirs})
+func (msgs Messages) HarnesscfgSkillsReadonlyFooter(dirs string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgSkillsReadonlyFooter", map[string]any{"dirs": dirs})
 }
 
 // DirPickerDefaultCwdSummary says "「{device}」上新对话默认使用的目录"
@@ -19413,424 +18177,134 @@ func (msgs Messages) DirPickerOfflineHint() string {
 	return Catalog.Format(msgs.locale, "dirPickerOfflineHint", nil)
 }
 
-// ClaudecfgHooksGlobalEnable says "启用全部 hook"
+// HarnesscfgHooksGlobalEnable says "启用全部 hook"
 // in the language the app shows.
 //
 // 钩子页顶部的全局启停开关标题（仅支持全局开关的工具显示）。
-func ClaudecfgHooksGlobalEnable() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgHooksGlobalEnable() })
+func HarnesscfgHooksGlobalEnable() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgHooksGlobalEnable() })
 }
 
-// ClaudecfgHooksGlobalEnable says "启用全部 hook"
+// HarnesscfgHooksGlobalEnable says "启用全部 hook"
 // in the language of msgs.
 //
 // 钩子页顶部的全局启停开关标题（仅支持全局开关的工具显示）。
-func (msgs Messages) ClaudecfgHooksGlobalEnable() string {
-	return Catalog.Format(msgs.locale, "claudecfgHooksGlobalEnable", nil)
+func (msgs Messages) HarnesscfgHooksGlobalEnable() string {
+	return Catalog.Format(msgs.locale, "harnesscfgHooksGlobalEnable", nil)
 }
 
-// ClaudecfgHooksGlobalEnableSummary says "关闭后暂停执行所有 hook，配置条目仍保留"
+// HarnesscfgHooksGlobalEnableSummary says "关闭后暂停执行所有 hook，配置条目仍保留"
 // in the language the app shows.
 //
 // 钩子页顶部全局启停开关的说明。
-func ClaudecfgHooksGlobalEnableSummary() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgHooksGlobalEnableSummary() })
+func HarnesscfgHooksGlobalEnableSummary() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgHooksGlobalEnableSummary() })
 }
 
-// ClaudecfgHooksGlobalEnableSummary says "关闭后暂停执行所有 hook，配置条目仍保留"
+// HarnesscfgHooksGlobalEnableSummary says "关闭后暂停执行所有 hook，配置条目仍保留"
 // in the language of msgs.
 //
 // 钩子页顶部全局启停开关的说明。
-func (msgs Messages) ClaudecfgHooksGlobalEnableSummary() string {
-	return Catalog.Format(msgs.locale, "claudecfgHooksGlobalEnableSummary", nil)
+func (msgs Messages) HarnesscfgHooksGlobalEnableSummary() string {
+	return Catalog.Format(msgs.locale, "harnesscfgHooksGlobalEnableSummary", nil)
 }
 
-// ClaudecfgAutoDreamEnable says "自动整理记忆"
-// in the language the app shows.
-//
-// 记忆页「自动整理记忆」开关的标题。
-func ClaudecfgAutoDreamEnable() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAutoDreamEnable() })
-}
-
-// ClaudecfgAutoDreamEnable says "自动整理记忆"
-// in the language of msgs.
-//
-// 记忆页「自动整理记忆」开关的标题。
-func (msgs Messages) ClaudecfgAutoDreamEnable() string {
-	return Catalog.Format(msgs.locale, "claudecfgAutoDreamEnable", nil)
-}
-
-// ClaudecfgAutoDreamSummary says "定期归纳和精简已记录的自动记忆，对所有项目生效"
-// in the language the app shows.
-//
-// 记忆页「自动整理记忆」开关的说明。
-func ClaudecfgAutoDreamSummary() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAutoDreamSummary() })
-}
-
-// ClaudecfgAutoDreamSummary says "定期归纳和精简已记录的自动记忆，对所有项目生效"
-// in the language of msgs.
-//
-// 记忆页「自动整理记忆」开关的说明。
-func (msgs Messages) ClaudecfgAutoDreamSummary() string {
-	return Catalog.Format(msgs.locale, "claudecfgAutoDreamSummary", nil)
-}
-
-// ClaudecfgPermAdvanced says "高级权限设置"
-// in the language the app shows.
-//
-// 工具权限页的高级权限设置分组标题。
-func ClaudecfgPermAdvanced() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermAdvanced() })
-}
-
-// ClaudecfgPermAdvanced says "高级权限设置"
-// in the language of msgs.
-//
-// 工具权限页的高级权限设置分组标题。
-func (msgs Messages) ClaudecfgPermAdvanced() string {
-	return Catalog.Format(msgs.locale, "claudecfgPermAdvanced", nil)
-}
-
-// ClaudecfgPermDisableBypass says "禁用完全放行模式"
-// in the language the app shows.
-//
-// 工具权限页「禁用跳过权限模式」开关的标题。
-func ClaudecfgPermDisableBypass() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermDisableBypass() })
-}
-
-// ClaudecfgPermDisableBypass says "禁用完全放行模式"
-// in the language of msgs.
-//
-// 工具权限页「禁用跳过权限模式」开关的标题。
-func (msgs Messages) ClaudecfgPermDisableBypass() string {
-	return Catalog.Format(msgs.locale, "claudecfgPermDisableBypass", nil)
-}
-
-// ClaudecfgPermDisableBypassSummary says "禁止使用完全放行（bypassPermissions）模式"
-// in the language the app shows.
-//
-// 工具权限页「禁用跳过权限模式」开关的说明。
-func ClaudecfgPermDisableBypassSummary() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermDisableBypassSummary() })
-}
-
-// ClaudecfgPermDisableBypassSummary says "禁止使用完全放行（bypassPermissions）模式"
-// in the language of msgs.
-//
-// 工具权限页「禁用跳过权限模式」开关的说明。
-func (msgs Messages) ClaudecfgPermDisableBypassSummary() string {
-	return Catalog.Format(msgs.locale, "claudecfgPermDisableBypassSummary", nil)
-}
-
-// ClaudecfgPermNotConfigured says "未配置"
-// in the language the app shows.
-//
-// 高级权限设置入口行尚未配置时的摘要。
-func ClaudecfgPermNotConfigured() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermNotConfigured() })
-}
-
-// ClaudecfgPermNotConfigured says "未配置"
-// in the language of msgs.
-//
-// 高级权限设置入口行尚未配置时的摘要。
-func (msgs Messages) ClaudecfgPermNotConfigured() string {
-	return Catalog.Format(msgs.locale, "claudecfgPermNotConfigured", nil)
-}
-
-// ClaudecfgPermAdditionalDirs says "额外工作目录"
-// in the language the app shows.
-//
-// 工具权限页「额外工作目录」入口行与弹窗标题。
-func ClaudecfgPermAdditionalDirs() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermAdditionalDirs() })
-}
-
-// ClaudecfgPermAdditionalDirs says "额外工作目录"
-// in the language of msgs.
-//
-// 工具权限页「额外工作目录」入口行与弹窗标题。
-func (msgs Messages) ClaudecfgPermAdditionalDirs() string {
-	return Catalog.Format(msgs.locale, "claudecfgPermAdditionalDirs", nil)
-}
-
-// ClaudecfgPermAdditionalDirsCount says "已配置 {count} 个目录"
-// in the language the app shows.
-//
-// 工具权限页「额外工作目录」入口行的摘要；count
-// 是目录数。
-func ClaudecfgPermAdditionalDirsCount(count int) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermAdditionalDirsCount(count) })
-}
-
-// ClaudecfgPermAdditionalDirsCount says "已配置 {count} 个目录"
-// in the language of msgs.
-//
-// 工具权限页「额外工作目录」入口行的摘要；count
-// 是目录数。
-func (msgs Messages) ClaudecfgPermAdditionalDirsCount(count int) string {
-	return Catalog.Format(msgs.locale, "claudecfgPermAdditionalDirsCount", map[string]any{"count": count})
-}
-
-// ClaudecfgPermAdditionalDirsHint says "每行填写一个目录路径，留空并保存即可清空。"
-// in the language the app shows.
-//
-// 额外工作目录弹窗中输入框的说明。
-func ClaudecfgPermAdditionalDirsHint() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermAdditionalDirsHint() })
-}
-
-// ClaudecfgPermAdditionalDirsHint says "每行填写一个目录路径，留空并保存即可清空。"
-// in the language of msgs.
-//
-// 额外工作目录弹窗中输入框的说明。
-func (msgs Messages) ClaudecfgPermAdditionalDirsHint() string {
-	return Catalog.Format(msgs.locale, "claudecfgPermAdditionalDirsHint", nil)
-}
-
-// ClaudecfgPermAdditionalDirsPlaceholder says "例如 /opt/shared"
-// in the language the app shows.
-//
-// 额外工作目录弹窗中输入框的占位提示。
-func ClaudecfgPermAdditionalDirsPlaceholder() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermAdditionalDirsPlaceholder() })
-}
-
-// ClaudecfgPermAdditionalDirsPlaceholder says "例如 /opt/shared"
-// in the language of msgs.
-//
-// 额外工作目录弹窗中输入框的占位提示。
-func (msgs Messages) ClaudecfgPermAdditionalDirsPlaceholder() string {
-	return Catalog.Format(msgs.locale, "claudecfgPermAdditionalDirsPlaceholder", nil)
-}
-
-// ClaudecfgPermAutoMode says "自动放行模式规则（autoMode）"
-// in the language the app shows.
-//
-// 工具权限页「自动放行模式规则」入口行与弹窗标题。
-func ClaudecfgPermAutoMode() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermAutoMode() })
-}
-
-// ClaudecfgPermAutoMode says "自动放行模式规则（autoMode）"
-// in the language of msgs.
-//
-// 工具权限页「自动放行模式规则」入口行与弹窗标题。
-func (msgs Messages) ClaudecfgPermAutoMode() string {
-	return Catalog.Format(msgs.locale, "claudecfgPermAutoMode", nil)
-}
-
-// ClaudecfgPermAutoModeSummary says "允许 {allow} · 环境 {env} · 硬拒绝 {hard} · 软拒绝 {soft}"
-// in the language the app shows.
-//
-// 工具权限页「自动放行模式规则」入口行的四组条目数摘要。
-func ClaudecfgPermAutoModeSummary(allow int, env int, hard int, soft int) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermAutoModeSummary(allow, env, hard, soft) })
-}
-
-// ClaudecfgPermAutoModeSummary says "允许 {allow} · 环境 {env} · 硬拒绝 {hard} · 软拒绝 {soft}"
-// in the language of msgs.
-//
-// 工具权限页「自动放行模式规则」入口行的四组条目数摘要。
-func (msgs Messages) ClaudecfgPermAutoModeSummary(allow int, env int, hard int, soft int) string {
-	return Catalog.Format(msgs.locale, "claudecfgPermAutoModeSummary", map[string]any{"allow": allow, "env": env, "hard": hard, "soft": soft})
-}
-
-// ClaudecfgPermAutoModeHint says "每行填写一条规则，四项全部留空并保存将清空 autoMode 配置。"
-// in the language the app shows.
-//
-// 自动放行模式规则弹窗顶部的说明。
-func ClaudecfgPermAutoModeHint() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermAutoModeHint() })
-}
-
-// ClaudecfgPermAutoModeHint says "每行填写一条规则，四项全部留空并保存将清空 autoMode 配置。"
-// in the language of msgs.
-//
-// 自动放行模式规则弹窗顶部的说明。
-func (msgs Messages) ClaudecfgPermAutoModeHint() string {
-	return Catalog.Format(msgs.locale, "claudecfgPermAutoModeHint", nil)
-}
-
-// ClaudecfgPermAutoModeLineHint says "每行一条规则（可选）"
-// in the language the app shows.
-//
-// 自动放行模式规则弹窗中多行输入框的占位提示。
-func ClaudecfgPermAutoModeLineHint() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermAutoModeLineHint() })
-}
-
-// ClaudecfgPermAutoModeLineHint says "每行一条规则（可选）"
-// in the language of msgs.
-//
-// 自动放行模式规则弹窗中多行输入框的占位提示。
-func (msgs Messages) ClaudecfgPermAutoModeLineHint() string {
-	return Catalog.Format(msgs.locale, "claudecfgPermAutoModeLineHint", nil)
-}
-
-// ClaudecfgPermAutoModeAllow says "允许（allow）"
-// in the language the app shows.
-//
-// autoMode 规则编辑弹窗中 allow 字段的标签。
-func ClaudecfgPermAutoModeAllow() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermAutoModeAllow() })
-}
-
-// ClaudecfgPermAutoModeAllow says "允许（allow）"
-// in the language of msgs.
-//
-// autoMode 规则编辑弹窗中 allow 字段的标签。
-func (msgs Messages) ClaudecfgPermAutoModeAllow() string {
-	return Catalog.Format(msgs.locale, "claudecfgPermAutoModeAllow", nil)
-}
-
-// ClaudecfgPermAutoModeEnv says "环境（environment）"
-// in the language the app shows.
-//
-// autoMode 规则编辑弹窗中 environment 字段的标签。
-func ClaudecfgPermAutoModeEnv() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermAutoModeEnv() })
-}
-
-// ClaudecfgPermAutoModeEnv says "环境（environment）"
-// in the language of msgs.
-//
-// autoMode 规则编辑弹窗中 environment 字段的标签。
-func (msgs Messages) ClaudecfgPermAutoModeEnv() string {
-	return Catalog.Format(msgs.locale, "claudecfgPermAutoModeEnv", nil)
-}
-
-// ClaudecfgPermAutoModeHardDeny says "硬拒绝（hard_deny）"
-// in the language the app shows.
-//
-// autoMode 规则编辑弹窗中 hard_deny 字段的标签。
-func ClaudecfgPermAutoModeHardDeny() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermAutoModeHardDeny() })
-}
-
-// ClaudecfgPermAutoModeHardDeny says "硬拒绝（hard_deny）"
-// in the language of msgs.
-//
-// autoMode 规则编辑弹窗中 hard_deny 字段的标签。
-func (msgs Messages) ClaudecfgPermAutoModeHardDeny() string {
-	return Catalog.Format(msgs.locale, "claudecfgPermAutoModeHardDeny", nil)
-}
-
-// ClaudecfgPermAutoModeSoftDeny says "软拒绝（soft_deny）"
-// in the language the app shows.
-//
-// autoMode 规则编辑弹窗中 soft_deny 字段的标签。
-func ClaudecfgPermAutoModeSoftDeny() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgPermAutoModeSoftDeny() })
-}
-
-// ClaudecfgPermAutoModeSoftDeny says "软拒绝（soft_deny）"
-// in the language of msgs.
-//
-// autoMode 规则编辑弹窗中 soft_deny 字段的标签。
-func (msgs Messages) ClaudecfgPermAutoModeSoftDeny() string {
-	return Catalog.Format(msgs.locale, "claudecfgPermAutoModeSoftDeny", nil)
-}
-
-// ClaudecfgAutoCompactLimit says "自动压缩阈值"
+// HarnesscfgAutoCompactLimit says "自动压缩阈值"
 // in the language the app shows.
 //
 // 「上下文与压缩」里的自动压缩阈值下拉。
-func ClaudecfgAutoCompactLimit() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAutoCompactLimit() })
+func HarnesscfgAutoCompactLimit() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAutoCompactLimit() })
 }
 
-// ClaudecfgAutoCompactLimit says "自动压缩阈值"
+// HarnesscfgAutoCompactLimit says "自动压缩阈值"
 // in the language of msgs.
 //
 // 「上下文与压缩」里的自动压缩阈值下拉。
-func (msgs Messages) ClaudecfgAutoCompactLimit() string {
-	return Catalog.Format(msgs.locale, "claudecfgAutoCompactLimit", nil)
+func (msgs Messages) HarnesscfgAutoCompactLimit() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAutoCompactLimit", nil)
 }
 
-// ClaudecfgAutoCompactChoice says "{percent}%（{tokens}）"
+// HarnesscfgAutoCompactChoice says "{percent}%（{tokens}）"
 // in the language the app shows.
 //
 // 按上下文窗口百分比设置的自动压缩阈值，括号中显示换算后的
 // token 数。
-func ClaudecfgAutoCompactChoice(percent int, tokens string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAutoCompactChoice(percent, tokens) })
+func HarnesscfgAutoCompactChoice(percent int, tokens string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAutoCompactChoice(percent, tokens) })
 }
 
-// ClaudecfgAutoCompactChoice says "{percent}%（{tokens}）"
+// HarnesscfgAutoCompactChoice says "{percent}%（{tokens}）"
 // in the language of msgs.
 //
 // 按上下文窗口百分比设置的自动压缩阈值，括号中显示换算后的
 // token 数。
-func (msgs Messages) ClaudecfgAutoCompactChoice(percent int, tokens string) string {
-	return Catalog.Format(msgs.locale, "claudecfgAutoCompactChoice", map[string]any{"percent": percent, "tokens": tokens})
+func (msgs Messages) HarnesscfgAutoCompactChoice(percent int, tokens string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgAutoCompactChoice", map[string]any{"percent": percent, "tokens": tokens})
 }
 
-// ClaudecfgAutoCompactNeedsWindow says "请先设置上下文窗口，再选择自动压缩百分比。"
+// HarnesscfgAutoCompactNeedsWindow says "请先设置上下文窗口，再选择自动压缩百分比。"
 // in the language the app shows.
 //
 // 没有可用的上下文窗口时显示在自动压缩阈值下方。
-func ClaudecfgAutoCompactNeedsWindow() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAutoCompactNeedsWindow() })
+func HarnesscfgAutoCompactNeedsWindow() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAutoCompactNeedsWindow() })
 }
 
-// ClaudecfgAutoCompactNeedsWindow says "请先设置上下文窗口，再选择自动压缩百分比。"
+// HarnesscfgAutoCompactNeedsWindow says "请先设置上下文窗口，再选择自动压缩百分比。"
 // in the language of msgs.
 //
 // 没有可用的上下文窗口时显示在自动压缩阈值下方。
-func (msgs Messages) ClaudecfgAutoCompactNeedsWindow() string {
-	return Catalog.Format(msgs.locale, "claudecfgAutoCompactNeedsWindow", nil)
+func (msgs Messages) HarnesscfgAutoCompactNeedsWindow() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAutoCompactNeedsWindow", nil)
 }
 
-// ClaudecfgAutoCompactLimitDefault says "默认"
+// HarnesscfgAutoCompactLimitDefault says "默认"
 // in the language the app shows.
 //
 // 自动压缩阈值下拉的第一项：恢复工具默认。
-func ClaudecfgAutoCompactLimitDefault() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAutoCompactLimitDefault() })
+func HarnesscfgAutoCompactLimitDefault() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAutoCompactLimitDefault() })
 }
 
-// ClaudecfgAutoCompactLimitDefault says "默认"
+// HarnesscfgAutoCompactLimitDefault says "默认"
 // in the language of msgs.
 //
 // 自动压缩阈值下拉的第一项：恢复工具默认。
-func (msgs Messages) ClaudecfgAutoCompactLimitDefault() string {
-	return Catalog.Format(msgs.locale, "claudecfgAutoCompactLimitDefault", nil)
+func (msgs Messages) HarnesscfgAutoCompactLimitDefault() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAutoCompactLimitDefault", nil)
 }
 
-// ClaudecfgAutoCompactScope says "自动压缩计数范围"
+// HarnesscfgAutoCompactScope says "自动压缩计数范围"
 // in the language the app shows.
 //
 // 「上下文与压缩」里的自动压缩计数范围下拉。
-func ClaudecfgAutoCompactScope() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAutoCompactScope() })
+func HarnesscfgAutoCompactScope() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAutoCompactScope() })
 }
 
-// ClaudecfgAutoCompactScope says "自动压缩计数范围"
+// HarnesscfgAutoCompactScope says "自动压缩计数范围"
 // in the language of msgs.
 //
 // 「上下文与压缩」里的自动压缩计数范围下拉。
-func (msgs Messages) ClaudecfgAutoCompactScope() string {
-	return Catalog.Format(msgs.locale, "claudecfgAutoCompactScope", nil)
+func (msgs Messages) HarnesscfgAutoCompactScope() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAutoCompactScope", nil)
 }
 
-// ClaudecfgAutoCompactScopeDefault says "默认"
+// HarnesscfgAutoCompactScopeDefault says "默认"
 // in the language the app shows.
 //
 // 自动压缩计数范围下拉的第一项：恢复工具默认。
-func ClaudecfgAutoCompactScopeDefault() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAutoCompactScopeDefault() })
+func HarnesscfgAutoCompactScopeDefault() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAutoCompactScopeDefault() })
 }
 
-// ClaudecfgAutoCompactScopeDefault says "默认"
+// HarnesscfgAutoCompactScopeDefault says "默认"
 // in the language of msgs.
 //
 // 自动压缩计数范围下拉的第一项：恢复工具默认。
-func (msgs Messages) ClaudecfgAutoCompactScopeDefault() string {
-	return Catalog.Format(msgs.locale, "claudecfgAutoCompactScopeDefault", nil)
+func (msgs Messages) HarnesscfgAutoCompactScopeDefault() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAutoCompactScopeDefault", nil)
 }
 
 // SubagentStateWaiting says "等待中"
@@ -22831,74 +21305,58 @@ func (msgs Messages) WsReviewNewSide() string {
 	return Catalog.Format(msgs.locale, "wsReviewNewSide", nil)
 }
 
-// ClaudecfgAccountAndCLI says "账号与程序"
+// HarnesscfgAccountAndCLI says "账号与程序"
 // in the language the app shows.
 //
 // 工具页第一组的标题，合并账号与额度入口以及 CLI
 // 安装与版本。
-func ClaudecfgAccountAndCLI() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAccountAndCLI() })
+func HarnesscfgAccountAndCLI() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAccountAndCLI() })
 }
 
-// ClaudecfgAccountAndCLI says "账号与程序"
+// HarnesscfgAccountAndCLI says "账号与程序"
 // in the language of msgs.
 //
 // 工具页第一组的标题，合并账号与额度入口以及 CLI
 // 安装与版本。
-func (msgs Messages) ClaudecfgAccountAndCLI() string {
-	return Catalog.Format(msgs.locale, "claudecfgAccountAndCLI", nil)
+func (msgs Messages) HarnesscfgAccountAndCLI() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAccountAndCLI", nil)
 }
 
-// ClaudecfgContextTitle says "上下文与压缩"
+// HarnesscfgContextTitle says "上下文与压缩"
 // in the language the app shows.
 //
 // 工具页第三组的标题。
-func ClaudecfgContextTitle() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgContextTitle() })
+func HarnesscfgContextTitle() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgContextTitle() })
 }
 
-// ClaudecfgContextTitle says "上下文与压缩"
+// HarnesscfgContextTitle says "上下文与压缩"
 // in the language of msgs.
 //
 // 工具页第三组的标题。
-func (msgs Messages) ClaudecfgContextTitle() string {
-	return Catalog.Format(msgs.locale, "claudecfgContextTitle", nil)
+func (msgs Messages) HarnesscfgContextTitle() string {
+	return Catalog.Format(msgs.locale, "harnesscfgContextTitle", nil)
 }
 
-// ClaudecfgContextFooter says "{context}{compact}"
+// HarnesscfgContextFooter says "{context}{compact}"
 // in the language the app shows.
 //
 // 「上下文与压缩」一组的说明；context
-// 是上下文窗口那句（claudecfgDefaultsContextWindow，没有时为空），compact
-// 是自动压缩与压缩时机那句（claudecfgCompactAtFooter，没有时为空）。
-func ClaudecfgContextFooter(context string, compact string) string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgContextFooter(context, compact) })
+// 是上下文窗口那句（harnesscfgDefaultsContextWindow，没有时为空），compact
+// 是自动压缩与压缩时机那句（harnesscfgCompactAtFooter，没有时为空）。
+func HarnesscfgContextFooter(context string, compact string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgContextFooter(context, compact) })
 }
 
-// ClaudecfgContextFooter says "{context}{compact}"
+// HarnesscfgContextFooter says "{context}{compact}"
 // in the language of msgs.
 //
 // 「上下文与压缩」一组的说明；context
-// 是上下文窗口那句（claudecfgDefaultsContextWindow，没有时为空），compact
-// 是自动压缩与压缩时机那句（claudecfgCompactAtFooter，没有时为空）。
-func (msgs Messages) ClaudecfgContextFooter(context string, compact string) string {
-	return Catalog.Format(msgs.locale, "claudecfgContextFooter", map[string]any{"context": context, "compact": compact})
-}
-
-// ClaudecfgCompactAtFooter says "自动压缩开关与终端共用同一项设置；压缩时机仅作用于 Zeta …"
-// in the language the app shows.
-//
-// 「上下文与压缩」说明里的一句：工具支持自动压缩（auto_compact）时才有。
-func ClaudecfgCompactAtFooter() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgCompactAtFooter() })
-}
-
-// ClaudecfgCompactAtFooter says "自动压缩开关与终端共用同一项设置；压缩时机仅作用于 Zeta …"
-// in the language of msgs.
-//
-// 「上下文与压缩」说明里的一句：工具支持自动压缩（auto_compact）时才有。
-func (msgs Messages) ClaudecfgCompactAtFooter() string {
-	return Catalog.Format(msgs.locale, "claudecfgCompactAtFooter", nil)
+// 是上下文窗口那句（harnesscfgDefaultsContextWindow，没有时为空），compact
+// 是自动压缩与压缩时机那句（harnesscfgCompactAtFooter，没有时为空）。
+func (msgs Messages) HarnesscfgContextFooter(context string, compact string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgContextFooter", map[string]any{"context": context, "compact": compact})
 }
 
 // DeviceThisDeviceOffFooter says "开启「连接」后才能更改这台设备的设置。"
@@ -22917,38 +21375,38 @@ func (msgs Messages) DeviceThisDeviceOffFooter() string {
 	return Catalog.Format(msgs.locale, "deviceThisDeviceOffFooter", nil)
 }
 
-// ClaudecfgAgySidecars says "Sidecar 服务"
+// HarnesscfgAgySidecars says "Sidecar 服务"
 // in the language the app shows.
 //
 // Antigravity 配置里的 Sidecars
 // 入口名称，也是那一页和卡片的标题。
-func ClaudecfgAgySidecars() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgAgySidecars() })
+func HarnesscfgAgySidecars() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgySidecars() })
 }
 
-// ClaudecfgAgySidecars says "Sidecar 服务"
+// HarnesscfgAgySidecars says "Sidecar 服务"
 // in the language of msgs.
 //
 // Antigravity 配置里的 Sidecars
 // 入口名称，也是那一页和卡片的标题。
-func (msgs Messages) ClaudecfgAgySidecars() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgySidecars", nil)
+func (msgs Messages) HarnesscfgAgySidecars() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgySidecars", nil)
 }
 
-// ClaudecfgModelOrchestrator says "Orchestrator"
+// HarnesscfgModelOrchestrator says "Orchestrator"
 // in the language the app shows.
 //
 // 模型菜单里归类 Orchestrator 预设的子菜单标题。
-func ClaudecfgModelOrchestrator() string {
-	return i18n.Say(func(l string) string { return In(l).ClaudecfgModelOrchestrator() })
+func HarnesscfgModelOrchestrator() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgModelOrchestrator() })
 }
 
-// ClaudecfgModelOrchestrator says "Orchestrator"
+// HarnesscfgModelOrchestrator says "Orchestrator"
 // in the language of msgs.
 //
 // 模型菜单里归类 Orchestrator 预设的子菜单标题。
-func (msgs Messages) ClaudecfgModelOrchestrator() string {
-	return Catalog.Format(msgs.locale, "claudecfgModelOrchestrator", nil)
+func (msgs Messages) HarnesscfgModelOrchestrator() string {
+	return Catalog.Format(msgs.locale, "harnesscfgModelOrchestrator", nil)
 }
 
 // AboutCreditMermaid says "离线渲染对话与文档中的 Mermaid 图表（MIT）"
@@ -23871,4 +22329,276 @@ func ChatCompactionLoadFailed() string {
 // 懒加载压缩摘要失败时的错误标题。
 func (msgs Messages) ChatCompactionLoadFailed() string {
 	return Catalog.Format(msgs.locale, "chatCompactionLoadFailed", nil)
+}
+
+// AboutCreditSys says "系统调用与 Windows 文件锁（BSD-3-Clause）"
+// in the language the app shows.
+//
+// 关于页鸣谢里 Go x/sys 的简介。
+func AboutCreditSys() string {
+	return i18n.Say(func(l string) string { return In(l).AboutCreditSys() })
+}
+
+// AboutCreditSys says "系统调用与 Windows 文件锁（BSD-3-Clause）"
+// in the language of msgs.
+//
+// 关于页鸣谢里 Go x/sys 的简介。
+func (msgs Messages) AboutCreditSys() string {
+	return Catalog.Format(msgs.locale, "aboutCreditSys", nil)
+}
+
+// ChatThoughtTokens says "思考 {tokens} tokens"
+// in the language the app shows.
+//
+// 思考步骤结束后的独立思考 token 计数。
+func ChatThoughtTokens(tokens string) string {
+	return i18n.Say(func(l string) string { return In(l).ChatThoughtTokens(tokens) })
+}
+
+// ChatThoughtTokens says "思考 {tokens} tokens"
+// in the language of msgs.
+//
+// 思考步骤结束后的独立思考 token 计数。
+func (msgs Messages) ChatThoughtTokens(tokens string) string {
+	return Catalog.Format(msgs.locale, "chatThoughtTokens", map[string]any{"tokens": tokens})
+}
+
+// ComposerThoughtTokens says "思考"
+// in the language the app shows.
+//
+// 用量弹窗中独立思考 token 数的行标题。
+func ComposerThoughtTokens() string {
+	return i18n.Say(func(l string) string { return In(l).ComposerThoughtTokens() })
+}
+
+// ComposerThoughtTokens says "思考"
+// in the language of msgs.
+//
+// 用量弹窗中独立思考 token 数的行标题。
+func (msgs Messages) ComposerThoughtTokens() string {
+	return Catalog.Format(msgs.locale, "composerThoughtTokens", nil)
+}
+
+// UsageTurnThought says "思考 {tokens}"
+// in the language the app shows.
+//
+// 单轮用量明细中的独立思考 token 片段。
+func UsageTurnThought(tokens string) string {
+	return i18n.Say(func(l string) string { return In(l).UsageTurnThought(tokens) })
+}
+
+// UsageTurnThought says "思考 {tokens}"
+// in the language of msgs.
+//
+// 单轮用量明细中的独立思考 token 片段。
+func (msgs Messages) UsageTurnThought(tokens string) string {
+	return Catalog.Format(msgs.locale, "usageTurnThought", map[string]any{"tokens": tokens})
+}
+
+// UsageStopReason says "停止原因"
+// in the language the app shows.
+//
+// 用量或轮次详情中的本轮停止原因标签。
+func UsageStopReason() string {
+	return i18n.Say(func(l string) string { return In(l).UsageStopReason() })
+}
+
+// UsageStopReason says "停止原因"
+// in the language of msgs.
+//
+// 用量或轮次详情中的本轮停止原因标签。
+func (msgs Messages) UsageStopReason() string {
+	return Catalog.Format(msgs.locale, "usageStopReason", nil)
+}
+
+// UsageStopReasonEndTurn says "正常完成"
+// in the language the app shows.
+//
+// 停止原因 end_turn 的本地化说明。
+func UsageStopReasonEndTurn() string {
+	return i18n.Say(func(l string) string { return In(l).UsageStopReasonEndTurn() })
+}
+
+// UsageStopReasonEndTurn says "正常完成"
+// in the language of msgs.
+//
+// 停止原因 end_turn 的本地化说明。
+func (msgs Messages) UsageStopReasonEndTurn() string {
+	return Catalog.Format(msgs.locale, "usageStopReasonEndTurn", nil)
+}
+
+// UsageStopReasonMaxTokens says "达到输出上限"
+// in the language the app shows.
+//
+// 停止原因 max_tokens 的本地化说明。
+func UsageStopReasonMaxTokens() string {
+	return i18n.Say(func(l string) string { return In(l).UsageStopReasonMaxTokens() })
+}
+
+// UsageStopReasonMaxTokens says "达到输出上限"
+// in the language of msgs.
+//
+// 停止原因 max_tokens 的本地化说明。
+func (msgs Messages) UsageStopReasonMaxTokens() string {
+	return Catalog.Format(msgs.locale, "usageStopReasonMaxTokens", nil)
+}
+
+// UsageStopReasonMaxTurnRequests says "达到轮次请求上限"
+// in the language the app shows.
+//
+// 停止原因 max_turn_requests 的本地化说明。
+func UsageStopReasonMaxTurnRequests() string {
+	return i18n.Say(func(l string) string { return In(l).UsageStopReasonMaxTurnRequests() })
+}
+
+// UsageStopReasonMaxTurnRequests says "达到轮次请求上限"
+// in the language of msgs.
+//
+// 停止原因 max_turn_requests 的本地化说明。
+func (msgs Messages) UsageStopReasonMaxTurnRequests() string {
+	return Catalog.Format(msgs.locale, "usageStopReasonMaxTurnRequests", nil)
+}
+
+// UsageStopReasonRefusal says "模型拒绝"
+// in the language the app shows.
+//
+// 停止原因 refusal 的本地化说明。
+func UsageStopReasonRefusal() string {
+	return i18n.Say(func(l string) string { return In(l).UsageStopReasonRefusal() })
+}
+
+// UsageStopReasonRefusal says "模型拒绝"
+// in the language of msgs.
+//
+// 停止原因 refusal 的本地化说明。
+func (msgs Messages) UsageStopReasonRefusal() string {
+	return Catalog.Format(msgs.locale, "usageStopReasonRefusal", nil)
+}
+
+// UsageStopReasonCancelled says "已取消"
+// in the language the app shows.
+//
+// 停止原因 cancelled 的本地化说明。
+func UsageStopReasonCancelled() string {
+	return i18n.Say(func(l string) string { return In(l).UsageStopReasonCancelled() })
+}
+
+// UsageStopReasonCancelled says "已取消"
+// in the language of msgs.
+//
+// 停止原因 cancelled 的本地化说明。
+func (msgs Messages) UsageStopReasonCancelled() string {
+	return Catalog.Format(msgs.locale, "usageStopReasonCancelled", nil)
+}
+
+// TodoFailed says "失败"
+// in the language the app shows.
+//
+// 待办计划项失败状态的读屏标签。
+func TodoFailed() string {
+	return i18n.Say(func(l string) string { return In(l).TodoFailed() })
+}
+
+// TodoFailed says "失败"
+// in the language of msgs.
+//
+// 待办计划项失败状态的读屏标签。
+func (msgs Messages) TodoFailed() string {
+	return Catalog.Format(msgs.locale, "todoFailed", nil)
+}
+
+// TodoCancelled says "已取消"
+// in the language the app shows.
+//
+// 待办计划项已取消状态的读屏标签。
+func TodoCancelled() string {
+	return i18n.Say(func(l string) string { return In(l).TodoCancelled() })
+}
+
+// TodoCancelled says "已取消"
+// in the language of msgs.
+//
+// 待办计划项已取消状态的读屏标签。
+func (msgs Messages) TodoCancelled() string {
+	return Catalog.Format(msgs.locale, "todoCancelled", nil)
+}
+
+// TodoSkipped says "已跳过"
+// in the language the app shows.
+//
+// 待办计划项已跳过状态的读屏标签。
+func TodoSkipped() string {
+	return i18n.Say(func(l string) string { return In(l).TodoSkipped() })
+}
+
+// TodoSkipped says "已跳过"
+// in the language of msgs.
+//
+// 待办计划项已跳过状态的读屏标签。
+func (msgs Messages) TodoSkipped() string {
+	return Catalog.Format(msgs.locale, "todoSkipped", nil)
+}
+
+// TodoPriorityHigh says "高"
+// in the language the app shows.
+//
+// 待办计划项高优先级徽章文字。
+func TodoPriorityHigh() string {
+	return i18n.Say(func(l string) string { return In(l).TodoPriorityHigh() })
+}
+
+// TodoPriorityHigh says "高"
+// in the language of msgs.
+//
+// 待办计划项高优先级徽章文字。
+func (msgs Messages) TodoPriorityHigh() string {
+	return Catalog.Format(msgs.locale, "todoPriorityHigh", nil)
+}
+
+// TodoPriorityMedium says "中"
+// in the language the app shows.
+//
+// 待办计划项中优先级徽章文字。
+func TodoPriorityMedium() string {
+	return i18n.Say(func(l string) string { return In(l).TodoPriorityMedium() })
+}
+
+// TodoPriorityMedium says "中"
+// in the language of msgs.
+//
+// 待办计划项中优先级徽章文字。
+func (msgs Messages) TodoPriorityMedium() string {
+	return Catalog.Format(msgs.locale, "todoPriorityMedium", nil)
+}
+
+// TodoPriorityLow says "低"
+// in the language the app shows.
+//
+// 待办计划项低优先级徽章文字。
+func TodoPriorityLow() string {
+	return i18n.Say(func(l string) string { return In(l).TodoPriorityLow() })
+}
+
+// TodoPriorityLow says "低"
+// in the language of msgs.
+//
+// 待办计划项低优先级徽章文字。
+func (msgs Messages) TodoPriorityLow() string {
+	return Catalog.Format(msgs.locale, "todoPriorityLow", nil)
+}
+
+// PromptLocations says "涉及文件"
+// in the language the app shows.
+//
+// 权限确认卡片中涉及文件位置列表的标题。
+func PromptLocations() string {
+	return i18n.Say(func(l string) string { return In(l).PromptLocations() })
+}
+
+// PromptLocations says "涉及文件"
+// in the language of msgs.
+//
+// 权限确认卡片中涉及文件位置列表的标题。
+func (msgs Messages) PromptLocations() string {
+	return Catalog.Format(msgs.locale, "promptLocations", nil)
 }

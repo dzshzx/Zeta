@@ -8,6 +8,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/core"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
@@ -18,10 +19,10 @@ func TestStateRefsDedupPerConnectionAndGone(t *testing.T) {
 	modelsRaw := json.RawMessage(`[{"value":"claude-opus-4-6","displayName":"Claude Opus 4.6"},{"value":"claude-sonnet-4-6","displayName":"Claude Sonnet 4.6"}]`)
 
 	store := NewCommandStore(filepath.Join(t.TempDir(), "commands.json"))
-	store.RememberFor(sessionproto.HarnessClaude, "/w1", cmdsRaw)
-	store.RememberFor(sessionproto.HarnessClaude, "/w2", cmdsRaw)
+	store.RememberFor(sessionproto.HarnessAgy, "/w1", cmdsRaw)
+	store.RememberFor(sessionproto.HarnessAgy, "/w2", cmdsRaw)
 	h.m.deps.Store.Commands = store
-	toolOf(&h.m.deps, sessionproto.HarnessClaude).CachedModels = func() json.RawMessage { return modelsRaw }
+	toolOf(&h.m.deps, sessionproto.HarnessAgy).CachedModels = func() json.RawMessage { return modelsRaw }
 
 	stateMsgs := func(client int) []map[string]any {
 		h.mu.Lock()
@@ -118,7 +119,9 @@ func TestStateRefsDedupPerConnectionAndGone(t *testing.T) {
 	c1a := h.conv(1, "a")
 	l := h.link(0)
 	beforeUpdate := len(stateMsgs(1))
-	h.feed(c1a, l, `{"type":"system","subtype":"commands_changed","commands":[{"name":"ship","description":"Ship changes"}]}`)
+	h.feed(c1a, l, busOut(bridgeproto.HarnessAgy, bridgeproto.CommandsUpdatedBody{
+		Commands: []bridgeproto.SlashCommand{{Name: "ship", Description: "Ship changes"}},
+	}))
 	h.call(1, "conv.close", map[string]any{"conv": "a"})
 	h.call(1, "conv.close", map[string]any{"conv": "b"})
 
@@ -397,7 +400,10 @@ func TestManagerGoneReleasesBeforeClearingStateRefs(t *testing.T) {
 	})
 	c := h.conv(1, "w1")
 	h.call(1, "conv.send", map[string]any{"conv": "w1", "text": "hi"})
-	h.feed(c, h.link(0), `{"type":"system","subtype":"init","session_id":"s1","slash_commands":["review"]}`)
+	h.feed(c, h.link(0), busOutHdr(bridgeproto.Header{Harness: bridgeproto.HarnessAgy, SessionID: "s1"}, bridgeproto.SessionInitBody{
+		SessionID: "s1",
+		Commands:  []bridgeproto.SlashCommand{{Name: "review"}},
+	}))
 
 	h.m.Gone(1)
 

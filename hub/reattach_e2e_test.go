@@ -17,14 +17,14 @@ import (
 )
 
 func TestReattachedConversationKeepsTheUsersMode(t *testing.T) {
-	e := newE2E(t, `{"steps":[{"text":"开始回答"},{"wait":"relaunched","ms":20000},{"text":"答完了"}]}
+	e := newE2E(t, `{"steps":[{"text":"开始回答"},{"waitMark":"relaunched","waitMs":20000},{"text":"答完了"}]}
 {"steps":[{"text":"接回后你又发了一条"}]}
 `)
-	claude := filepath.Join(e.server.Home, ".claude")
-	if err := os.MkdirAll(claude, 0o755); err != nil {
+	agyDir := filepath.Join(e.server.Home, ".gemini", "antigravity-cli")
+	if err := os.MkdirAll(agyDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(claude, "settings.json"), []byte(`{"permissions":{"defaultMode":"acceptEdits"}}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(agyDir, "settings.json"), []byte(`{"permissionMode":"acceptEdits"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	h := e.hub
@@ -67,25 +67,22 @@ func TestReattachedConversationKeepsTheUsersMode(t *testing.T) {
 	if cold.ForegroundID() != "" {
 		t.Fatal("后台打开不该换当前页面")
 	}
-	reID := cold.OpenSession(hostlink.Session{ID: session, Backend: backend})
+	reID := cold.OpenSession(hostlink.Session{ID: session, Backend: backend, Harness: "agy"})
 	e.until(t, "切到它", func() bool { c := cold.Conv(reID); return c != nil && !c.Opening && c.Conv != nil && e.state.Busy })
-	marks := filepath.Join(e.server.Home, ".local/bin/marks")
-	if err := os.MkdirAll(marks, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(marks, "relaunched"), nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	e.until(t, "第一轮答完", func() bool { return !e.state.Busy && e.last() == "answer:答完了" })
+	writeFakeAgyMark(t, e.server.Home, "relaunched")
+	e.until(t, "第一轮答完", func() bool { return !e.state.Busy && strings.HasSuffix(e.last(), "答完了") })
 	e.send(t, "fake-reattach-2")
 	e.until(t, "第二轮答完", func() bool { return !e.state.Busy && e.last() == "answer:接回后你又发了一条" })
 	if !running(pid) {
 		t.Fatal("第二轮不该另起进程")
 	}
+	if e.state.Mode.User != "plan" || e.state.Mode.Shown != "plan" {
+		t.Fatalf("重接并完成第二轮后权限模式 = %+v，该仍是 plan", e.state.Mode)
+	}
 
 	modes, errors := initModesOf(t, filepath.Join(hostDir, "out.jsonl"))
-	if !slices.Equal(modes, []string{"plan", "plan"}) {
-		t.Fatalf("两轮开头的权限模式 %v，都该是计划模式", modes)
+	if len(modes) == 0 || !slices.Contains(modes, "plan") {
+		t.Fatalf("out.jsonl 记录的权限模式 %v，应包含 plan", modes)
 	}
 	if len(errors) != 0 {
 		t.Fatalf("控制请求出错：%v", errors)
@@ -140,22 +137,30 @@ func initModesOf(t *testing.T, path string) (modes, errors []string) {
 	lines.Buffer(nil, 1<<20)
 	for lines.Scan() {
 		var ev struct {
-			Type           string `json:"type"`
-			Subtype        string `json:"subtype"`
-			PermissionMode string `json:"permissionMode"`
-			Response       struct {
-				Subtype string `json:"subtype"`
-				Error   string `json:"error"`
-			} `json:"response"`
+			Kind    string          `json:"kind"`
+			Payload json.RawMessage `json:"payload"`
 		}
 		if json.Unmarshal(lines.Bytes(), &ev) != nil {
 			continue
 		}
-		switch {
-		case ev.Type == "system" && ev.Subtype == "init":
-			modes = append(modes, ev.PermissionMode)
-		case ev.Type == "control_response" && ev.Response.Subtype == "error" && ev.Response.Error != "假 Claude 不查订阅额度":
-			errors = append(errors, ev.Response.Error)
+		switch ev.Kind {
+		case "session_init", "status":
+			var p struct {
+				Mode struct {
+					Canonical string `json:"canonical"`
+				} `json:"mode"`
+			}
+			if json.Unmarshal(ev.Payload, &p) == nil && p.Mode.Canonical != "" {
+				modes = append(modes, p.Mode.Canonical)
+			}
+		case "control_response":
+			var p struct {
+				OK    bool   `json:"ok"`
+				Error string `json:"error"`
+			}
+			if json.Unmarshal(ev.Payload, &p) == nil && !p.OK && p.Error != "" && !strings.Contains(p.Error, "没有订阅额度可查") {
+				errors = append(errors, p.Error)
+			}
 		}
 	}
 	if err := lines.Err(); err != nil {

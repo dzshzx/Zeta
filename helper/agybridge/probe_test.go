@@ -10,6 +10,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 )
 
 func TestProbeModelsCachesAndDeletesGhostSession(t *testing.T) {
@@ -140,32 +141,41 @@ func TestBridgeSettingsDefaultEffortResetAndUnadjustableClear(t *testing.T) {
 	}()
 
 	getEffort := func(id string) string {
-		h.sendStdin(map[string]any{"type": "control_request", "request_id": id, "request": map[string]any{"subtype": "get_settings"}})
+		h.sendStdin(busControlReq(id, bridgeproto.ControlGetSettings, nil))
 		ev := h.waitControlReply(id)
 		b, _ := json.Marshal(ev)
 		return extractAppliedEffort(string(b))
 	}
 
-	h.sendStdin(map[string]any{"type": "control_request", "request_id": "init-1", "request": map[string]any{"subtype": "initialize"}})
+	h.sendStdin(busControlReq("init-1", bridgeproto.ControlInitialize, nil))
 	h.waitControlReply("init-1")
 
 	if got := getEffort("gs-init"); got != "xhigh" {
 		t.Errorf("init applied effort = %q, want xhigh", got)
 	}
-	h.sendStdin(map[string]any{"type": "control_request", "request_id": "af-low", "request": map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"effortLevel": "low"}}})
+	h.sendStdin(busControlReq("af-low", bridgeproto.ControlApplyFlagSettings, func(r *bridgeproto.ControlRequestBody) {
+		v := "low"
+		r.EffortLevel = &v
+	}))
 	h.waitControlReply("af-low")
-	h.sendStdin(map[string]any{"type": "control_request", "request_id": "af-perm", "request": map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"permissions": map[string]any{"deny": []string{"mcp__phone__tap"}}}}})
+	h.sendStdin(busControlReq("af-perm", bridgeproto.ControlApplyFlagSettings, func(r *bridgeproto.ControlRequestBody) {
+		r.DenyRules = []string{"mcp__phone__tap"}
+	}))
 	h.waitControlReply("af-perm")
 	if got := getEffort("gs-after-perm"); got != "low" {
 		t.Errorf("after-perm applied effort = %q, want low", got)
 	}
-	h.sendStdin(map[string]any{"type": "control_request", "request_id": "af-reset", "request": map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"effortLevel": nil}}})
+	h.sendStdin(busControlReq("af-reset", bridgeproto.ControlApplyFlagSettings, func(r *bridgeproto.ControlRequestBody) {
+		r.RawSettings = json.RawMessage(`{"effortLevel":null}`)
+	}))
 	h.waitControlReply("af-reset")
 	if got := getEffort("gs-reset"); got != "xhigh" {
 		t.Errorf("reset applied effort = %q, want xhigh", got)
 	}
 	// 5) 切换到 Orchestrator（configOptions 中无 thought_level）时清空 currentEffort
-	h.sendStdin(map[string]any{"type": "control_request", "request_id": "sm-orch", "request": map[string]any{"subtype": "set_model", "model": "gemini-pro-orchestrator-neon"}})
+	h.sendStdin(busControlReq("sm-orch", bridgeproto.ControlSetModel, func(r *bridgeproto.ControlRequestBody) {
+		r.Model = "gemini-pro-orchestrator-neon"
+	}))
 	h.waitControlReply("sm-orch")
 	if got := getEffort("gs-orch"); got != "" {
 		t.Errorf("orchestrator applied effort = %q, want empty", got)
@@ -249,15 +259,15 @@ func TestBridgePipelinedControlRequestsOrderAndMeta(t *testing.T) {
 	}()
 
 	replyBody := func(ev map[string]any) map[string]any {
-		resp, _ := ev["response"].(map[string]any)
-		body, _ := resp["response"].(map[string]any)
-		return body
+		payload, _ := ev["payload"].(map[string]any)
+		res, _ := payload["result"].(map[string]any)
+		return res
 	}
 
 	h.sendStdin(
-		map[string]any{"type": "control_request", "request_id": "p-init", "request": map[string]any{"subtype": "initialize"}},
-		map[string]any{"type": "control_request", "request_id": "p-cu-1", "request": map[string]any{"subtype": "get_context_usage"}},
-		map[string]any{"type": "control_request", "request_id": "p-gs-1", "request": map[string]any{"subtype": "get_settings"}},
+		busControlReq("p-init", bridgeproto.ControlInitialize, nil),
+		busControlReq("p-cu-1", bridgeproto.ControlGetContextUsage, nil),
+		busControlReq("p-gs-1", bridgeproto.ControlGetSettings, nil),
 	)
 	initBody := replyBody(h.waitControlReply("p-init"))
 	if initBody["current_model"] != "gemini-4-neon" {
@@ -273,8 +283,11 @@ func TestBridgePipelinedControlRequestsOrderAndMeta(t *testing.T) {
 	}
 
 	h.sendStdin(
-		map[string]any{"type": "control_request", "request_id": "p-af-low", "request": map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"effortLevel": "low"}}},
-		map[string]any{"type": "control_request", "request_id": "p-gs-2", "request": map[string]any{"subtype": "get_settings"}},
+		busControlReq("p-af-low", bridgeproto.ControlApplyFlagSettings, func(r *bridgeproto.ControlRequestBody) {
+			v := "low"
+			r.EffortLevel = &v
+		}),
+		busControlReq("p-gs-2", bridgeproto.ControlGetSettings, nil),
 	)
 	h.waitControlReply("p-af-low")
 	gs2Raw, _ := json.Marshal(h.waitControlReply("p-gs-2"))
@@ -283,8 +296,10 @@ func TestBridgePipelinedControlRequestsOrderAndMeta(t *testing.T) {
 	}
 
 	h.sendStdin(
-		map[string]any{"type": "control_request", "request_id": "p-af-null", "request": map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"effortLevel": nil}}},
-		map[string]any{"type": "control_request", "request_id": "p-gs-3", "request": map[string]any{"subtype": "get_settings"}},
+		busControlReq("p-af-null", bridgeproto.ControlApplyFlagSettings, func(r *bridgeproto.ControlRequestBody) {
+			r.RawSettings = json.RawMessage(`{"effortLevel":null}`)
+		}),
+		busControlReq("p-gs-3", bridgeproto.ControlGetSettings, nil),
 	)
 	h.waitControlReply("p-af-null")
 	gs3Raw, _ := json.Marshal(h.waitControlReply("p-gs-3"))
@@ -293,9 +308,11 @@ func TestBridgePipelinedControlRequestsOrderAndMeta(t *testing.T) {
 	}
 
 	h.sendStdin(
-		map[string]any{"type": "control_request", "request_id": "p-sm-orch", "request": map[string]any{"subtype": "set_model", "model": "gemini-pro-orchestrator-neon"}},
-		map[string]any{"type": "control_request", "request_id": "p-cu-4", "request": map[string]any{"subtype": "get_context_usage"}},
-		map[string]any{"type": "control_request", "request_id": "p-gs-4", "request": map[string]any{"subtype": "get_settings"}},
+		busControlReq("p-sm-orch", bridgeproto.ControlSetModel, func(r *bridgeproto.ControlRequestBody) {
+			r.Model = "gemini-pro-orchestrator-neon"
+		}),
+		busControlReq("p-cu-4", bridgeproto.ControlGetContextUsage, nil),
+		busControlReq("p-gs-4", bridgeproto.ControlGetSettings, nil),
 	)
 	h.waitControlReply("p-sm-orch")
 	cu4Body := replyBody(h.waitControlReply("p-cu-4"))
@@ -326,12 +343,12 @@ func TestBridgePipelinedControlRequestsOrderAndMeta(t *testing.T) {
 		},
 	})
 	statusEv := h.waitOut("config_option_update mode status", func(ev map[string]any) bool {
-		return ev["type"] == "system" && ev["subtype"] == "status" && ev["permissionMode"] == "plan"
+		return ev["kind"] == string(bridgeproto.KindStatusUpdate) && ev["mode"] == "plan"
 	})
-	if statusEv["permissionMode"] != "plan" {
+	if statusEv["mode"] != "plan" {
 		t.Fatalf("statusEv = %v", statusEv)
 	}
-	h.sendStdin(map[string]any{"type": "control_request", "request_id": "p-gs-5", "request": map[string]any{"subtype": "get_settings"}})
+	h.sendStdin(busControlReq("p-gs-5", bridgeproto.ControlGetSettings, nil))
 	gs5Raw, _ := json.Marshal(h.waitControlReply("p-gs-5"))
 	if got := extractAppliedEffort(string(gs5Raw)); got != "medium" {
 		t.Fatalf("after config_option_update effort = %q, want medium", got)
@@ -344,16 +361,14 @@ func TestBridgePipelinedControlRequestsOrderAndMeta(t *testing.T) {
 
 func extractAppliedEffort(line string) string {
 	var msg struct {
-		Response struct {
-			Response struct {
-				Applied struct {
-					Effort string `json:"effort"`
-				} `json:"applied"`
-			} `json:"response"`
-		} `json:"response"`
+		Payload struct {
+			Result struct {
+				Effort string `json:"effort"`
+			} `json:"result"`
+		} `json:"payload"`
 	}
 	_ = json.Unmarshal([]byte(line), &msg)
-	return msg.Response.Response.Applied.Effort
+	return msg.Payload.Result.Effort
 }
 
 func TestResolveAgyBinPrefersPath(t *testing.T) {

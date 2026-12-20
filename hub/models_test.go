@@ -45,7 +45,7 @@ func TestRemoteModels(t *testing.T) {
 	f, methods := modelsFixture(t, func(conv string) string {
 		return `{"type":"conv.state","conv":"` + conv + `","models":[{"value":"opus","resolvedModel":"claude-opus-5-5"}]}`
 	})
-	models, err := f.hub.Remote(f.id).ModelsFor(context.Background(), "/home/box/web", "")
+	models, err := f.hub.Remote(f.id).ModelsFor(context.Background(), "/home/box/web", sessionproto.HarnessAgy)
 	if err != nil || len(models) != 1 || models[0].ResolvedModel != "claude-opus-5-5" {
 		t.Fatalf("清单：%+v %v", models, err)
 	}
@@ -66,7 +66,7 @@ func TestFakeLinkAnswersModelsWithStartFailure(t *testing.T) {
 	f := newChatFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_, err := f.hub.Remote(f.id).ModelsFor(ctx, "/home/box", "")
+	_, err := f.hub.Remote(f.id).ModelsFor(ctx, "/home/box", sessionproto.HarnessAgy)
 	if err == nil || !strings.HasPrefix(err.Error(), "启动失败：") {
 		t.Fatalf("假连接没让 Models 立刻拿到启动失败的原因：%v", err)
 	}
@@ -74,10 +74,10 @@ func TestFakeLinkAnswersModelsWithStartFailure(t *testing.T) {
 
 func TestRemoteModelsStartFailure(t *testing.T) {
 	f, methods := modelsFixture(t, func(conv string) string {
-		return `{"type":"conv.items","conv":"` + conv + `","full":true,"items":[{"kind":"notice","id":"n1","text":"启动失败：没有 claude","code":"noticeStartFailed","args":{"reason":"没有 claude"}}]}`
+		return `{"type":"conv.items","conv":"` + conv + `","full":true,"items":[{"kind":"notice","id":"n1","text":"启动失败：没有 agy","code":"noticeStartFailed","args":{"reason":"没有 agy"}}]}`
 	})
-	_, err := f.hub.Remote(f.id).ModelsFor(context.Background(), "/home/box", "")
-	if err == nil || err.Error() != "启动失败：没有 claude" {
+	_, err := f.hub.Remote(f.id).ModelsFor(context.Background(), "/home/box", sessionproto.HarnessAgy)
+	if err == nil || err.Error() != "启动失败：没有 agy" {
 		t.Fatalf("原因：%v", err)
 	}
 	if !slices.Contains(*methods, "conv.close") {
@@ -87,7 +87,7 @@ func TestRemoteModelsStartFailure(t *testing.T) {
 	f2, _ := modelsFixture(t, func(conv string) string { return `{"type":"conv.state","conv":"` + conv + `","busy":false}` })
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := f2.hub.Remote(f2.id).ModelsFor(ctx, "/home/box", ""); !errors.Is(err, context.Canceled) {
+	if _, err := f2.hub.Remote(f2.id).ModelsFor(ctx, "/home/box", sessionproto.HarnessAgy); !errors.Is(err, context.Canceled) {
 		t.Fatalf("到期：%v", err)
 	}
 }
@@ -201,17 +201,18 @@ func TestModelSourceLateCatalogCannotReplaceCurrent(t *testing.T) {
 		return json.RawMessage(`{"relay":"other"}`), nil
 	})
 
+	const tool = sessionproto.HarnessCodex
 	deferPost = true
-	old := h.ModelSourceFor(x.ID, "", r, false)
-	other := h.ModelSourceFor(y.ID, "", otherRemote, false)
+	old := h.ModelSourceFor(x.ID, tool, r, false)
+	other := h.ModelSourceFor(y.ID, tool, otherRemote, false)
 	deferPost = false
-	r.AccountsFor("").SwitchRelay(coreapi.Relay{Name: "after"})
+	r.AccountsFor(tool).SwitchRelay(coreapi.Relay{Name: "after"})
 	deferPost = true
-	switched := h.ModelSourceFor(x.ID, "", r, false)
+	switched := h.ModelSourceFor(x.ID, tool, r, false)
 	deferPost = false
-	r.AccountsFor("").SaveRelay(accounts.EditRelayDraftFor("", coreapi.Relay{Name: "after", BaseURL: "https://example.com"}), nil)
+	r.AccountsFor(tool).SaveRelay(accounts.EditRelayDraftFor(tool, coreapi.Relay{Name: "after", BaseURL: "https://example.com"}), nil)
 	deferPost = true
-	current := h.ModelSourceFor(x.ID, "", r, false)
+	current := h.ModelSourceFor(x.ID, tool, r, false)
 
 	if len(apply) != 4 {
 		t.Fatalf("切换和编辑应该各启动一次新请求，两台设备共四个回包，拿到 %d 个", len(apply))
@@ -222,10 +223,10 @@ func TestModelSourceLateCatalogCannotReplaceCurrent(t *testing.T) {
 	if old.Catalog().Relay != "before" || switched.Catalog().Relay != "after" {
 		t.Fatalf("测试没有收到新旧中转的回包：old=%+v switched=%+v", old.Catalog(), switched.Catalog())
 	}
-	if got := h.ModelSourceFor(y.ID, "", otherRemote, false); got != other || got.Catalog().Relay != "other" {
+	if got := h.ModelSourceFor(y.ID, tool, otherRemote, false); got != other || got.Catalog().Relay != "other" {
 		t.Fatal("另一台设备的中转回包被覆盖")
 	}
-	if got := h.ModelSourceFor(x.ID, "", r, false); got != current || len(got.Catalog().Models) != 1 || got.Catalog().Models[0].ID != "new-id" {
+	if got := h.ModelSourceFor(x.ID, tool, r, false); got != current || len(got.Catalog().Models) != 1 || got.Catalog().Models[0].ID != "new-id" {
 		t.Fatalf("过时的中转回包污染了当前模型清单：%+v", got.Catalog())
 	}
 }
@@ -253,17 +254,18 @@ func TestModelSourceFailedCatalogRetriesOnReopenAndRetryTTL(t *testing.T) {
 		return json.RawMessage(`{"relay":"gw"}`), nil
 	})
 
-	if s := h.ModelSourceFor(x.ID, "", r, false); s.Ready() {
+	const tool = sessionproto.HarnessCodex
+	if s := h.ModelSourceFor(x.ID, tool, r, false); s.Ready() {
 		t.Fatal("RPC 失败时不能标为就绪")
 	}
-	if s := h.ModelSourceFor(x.ID, "", r, false); s.Ready() || calls != 1 {
+	if s := h.ModelSourceFor(x.ID, tool, r, false); s.Ready() || calls != 1 {
 		t.Fatalf("重试间隔内不应重复请求：ready=%v calls=%d", s.Ready(), calls)
 	}
 	clock = clock.Add(ModelsRetry)
-	if s := h.ModelSourceFor(x.ID, "", r, false); s.Ready() || calls != 2 {
+	if s := h.ModelSourceFor(x.ID, tool, r, false); s.Ready() || calls != 2 {
 		t.Fatalf("到期后应重试一次：ready=%v calls=%d", s.Ready(), calls)
 	}
-	if s := h.ModelSourceFor(x.ID, "", r, true); !s.Ready() || s.Catalog().Relay != "gw" || calls != 3 {
+	if s := h.ModelSourceFor(x.ID, tool, r, true); !s.Ready() || s.Catalog().Relay != "gw" || calls != 3 {
 		t.Fatalf("重开时应重试读取模型来源：ready=%v relay=%q calls=%d", s.Ready(), s.Catalog().Relay, calls)
 	}
 }
@@ -288,42 +290,43 @@ func TestModelSourceExpiresInPlaceAndHarnessTokenIsolation(t *testing.T) {
 		return json.RawMessage(`{"relay":"","models":[]}`), nil
 	})
 
-	first := h.ModelSourceFor(x.ID, "", r, false)
+	const tool = sessionproto.HarnessCodex
+	first := h.ModelSourceFor(x.ID, tool, r, false)
 	var oldConvToken *ModelHarness
-	first.ObserveConversation(&oldConvToken, "", []chat.ModelOption{{Value: "stale"}})
+	first.ObserveConversation(&oldConvToken, tool, []chat.ModelOption{{Value: "stale"}})
 	if len(first.HarnessModels()) != 0 {
 		t.Fatalf("中转生效时不应采纳对话自报清单：%+v", first.HarnessModels())
 	}
 
 	clock = clock.Add(ModelsTTL - time.Nanosecond)
-	if got := h.ModelSourceFor(x.ID, "", r, false); got != first || calls != 1 {
+	if got := h.ModelSourceFor(x.ID, tool, r, false); got != first || calls != 1 {
 		t.Fatalf("未过期不应重查：same=%v calls=%d", got == first, calls)
 	}
 
 	clock = clock.Add(time.Nanosecond)
-	second := h.ModelSourceFor(x.ID, "", r, false)
+	second := h.ModelSourceFor(x.ID, tool, r, false)
 	if second != first || calls != 2 || len(second.Catalog().Models) != 1 || second.Catalog().Models[0].ID != "model-2" {
 		t.Fatalf("到期应原地更新：same=%v calls=%d catalog=%+v", second == first, calls, second.Catalog())
 	}
 
 	relayOn = false
-	third := h.ModelSourceFor(x.ID, "", r, true)
+	third := h.ModelSourceFor(x.ID, tool, r, true)
 	if third != first || third.Catalog().Relay != "" {
 		t.Fatalf("回到订阅应原地更新：same=%v catalog=%+v", third == first, third.Catalog())
 	}
-	third.ObserveConversation(&oldConvToken, "", []chat.ModelOption{{Value: "stale"}})
+	third.ObserveConversation(&oldConvToken, tool, []chat.ModelOption{{Value: "stale"}})
 	if len(third.HarnessModels()) != 0 {
 		t.Fatalf("切过中转后旧对话清单不应写回：%+v", third.HarnessModels())
 	}
 
 	var newConvToken *ModelHarness
-	third.ObserveConversation(&newConvToken, "", nil)
+	third.ObserveConversation(&newConvToken, tool, nil)
 	clock = clock.Add(ModelsTTL)
-	fourth := h.ModelSourceFor(x.ID, "", r, false)
+	fourth := h.ModelSourceFor(x.ID, tool, r, false)
 	if fourth != third || calls != 4 {
 		t.Fatalf("订阅到期重查应原地更新：same=%v calls=%d", fourth == third, calls)
 	}
-	fourth.ObserveConversation(&newConvToken, "", []chat.ModelOption{{Value: "opus", ResolvedModel: "claude-opus-5-5"}})
+	fourth.ObserveConversation(&newConvToken, tool, []chat.ModelOption{{Value: "opus", ResolvedModel: "claude-opus-5-5"}})
 	if got := fourth.HarnessModels(); len(got) != 1 || got[0].Value != "opus" {
 		t.Fatalf("订阅原地重查后应仍接受活跃对话的清单：%+v", got)
 	}
@@ -340,7 +343,7 @@ func TestModelSourceCatalogStandsInForHarnessModels(t *testing.T) {
 		{sessionproto.HarnessAgy, "r", nil, nil},
 		{sessionproto.HarnessAgy, "", reported, []string{"gemini-4-neon"}},
 		{sessionproto.HarnessAgy, "empty", reported, []string{"gemini-4-flash"}},
-		{sessionproto.HarnessClaude, "", nil, nil},
+		{sessionproto.HarnessCodex, "", nil, []string{"gemini-4-neon"}},
 	} {
 		s := &ModelSource{tool: c.tool, harness: &ModelHarness{list: c.had}}
 		catalog := coreapi.ModelCatalog{Relay: c.relay, Models: []coreapi.RelayModel{{ID: "gemini-4-neon", DisplayName: "Gemini 4 Neon"}}}
@@ -357,7 +360,7 @@ func TestModelSourceCatalogStandsInForHarnessModels(t *testing.T) {
 		}
 	}
 
-	s := &ModelSource{tool: sessionproto.HarnessClaude, harness: &ModelHarness{}}
+	s := &ModelSource{tool: sessionproto.HarnessCodex, harness: &ModelHarness{}}
 	s.setCatalog(coreapi.ModelCatalog{Relay: "r", Models: []coreapi.RelayModel{
 		{ID: "gpt-x", DisplayName: "GPT X"}, {ID: "claude-opus-5-5", DisplayName: "Opus"},
 	}}, nil, time.Now())
@@ -395,34 +398,34 @@ func TestModelSourceForgetSetDefaultAndModelLists(t *testing.T) {
 		return nil, nil
 	})
 
-	sxClaude := h.ModelSourceFor(x.ID, sessionproto.HarnessClaude, rx, false)
+	sxCodex := h.ModelSourceFor(x.ID, sessionproto.HarnessCodex, rx, false)
 	h.ModelSourceFor(x.ID, sessionproto.HarnessAgy, rx, false)
-	syClaude := h.ModelSourceFor(y.ID, sessionproto.HarnessClaude, ry, false)
+	syCodex := h.ModelSourceFor(y.ID, sessionproto.HarnessCodex, ry, false)
 
-	genBefore := sxClaude.Gen()
-	h.SetDefaultModel(x.ID, sessionproto.HarnessClaude, rx, "m1")
-	if sxClaude.Gen() != genBefore {
+	genBefore := sxCodex.Gen()
+	h.SetDefaultModel(x.ID, sessionproto.HarnessCodex, rx, "m1")
+	if sxCodex.Gen() != genBefore {
 		t.Fatal("默认值未变不应递增 Gen")
 	}
-	h.SetDefaultModel(x.ID, sessionproto.HarnessClaude, rx, "m2")
-	if sxClaude.Catalog().Model != "m2" || sxClaude.Gen() != genBefore+1 {
-		t.Fatalf("SetDefaultModel 未更新：model=%q gen=%d", sxClaude.Catalog().Model, sxClaude.Gen())
+	h.SetDefaultModel(x.ID, sessionproto.HarnessCodex, rx, "m2")
+	if sxCodex.Catalog().Model != "m2" || sxCodex.Gen() != genBefore+1 {
+		t.Fatalf("SetDefaultModel 未更新：model=%q gen=%d", sxCodex.Catalog().Model, sxCodex.Gen())
 	}
-	h.SetDefaultModel(x.ID, sessionproto.HarnessClaude, ry, "m3")
-	if sxClaude.Catalog().Model != "m2" {
+	h.SetDefaultModel(x.ID, sessionproto.HarnessCodex, ry, "m3")
+	if sxCodex.Catalog().Model != "m2" {
 		t.Fatal("不匹配的 Remote 不应修改默认模型")
 	}
 
-	lists := h.ModelLists(x.ID, sessionproto.HarnessClaude, []chat.ModelOption{{Value: "conv-m", DisplayName: "Conv M"}})
+	lists := h.ModelLists(x.ID, sessionproto.HarnessCodex, []chat.ModelOption{{Value: "conv-m", DisplayName: "Conv M"}})
 	if len(lists) != 2 || lists[0][0].Value != "conv-m" || lists[1][0].Value != "m1" {
 		t.Fatalf("ModelLists = %+v", lists)
 	}
 
 	h.ForgetModels(x.ID)
-	if h.CachedModelSource(x.ID, sessionproto.HarnessClaude) != nil || h.CachedModelSource(x.ID, sessionproto.HarnessAgy) != nil {
+	if h.CachedModelSource(x.ID, sessionproto.HarnessCodex) != nil || h.CachedModelSource(x.ID, sessionproto.HarnessAgy) != nil {
 		t.Fatal("ForgetModels 应清掉该设备全部工具缓存")
 	}
-	if h.CachedModelSource(y.ID, sessionproto.HarnessClaude) != syClaude {
+	if h.CachedModelSource(y.ID, sessionproto.HarnessCodex) != syCodex {
 		t.Fatal("ForgetModels 不应影响别的设备")
 	}
 }
@@ -463,7 +466,7 @@ func TestModelSourceProbeDeduplicatesAndUpdatesHarness(t *testing.T) {
 	var s *ModelSource
 	var catWait <-chan struct{}
 	do(func() {
-		s = h.ModelSourceFor(xID, sessionproto.HarnessClaude, r, true)
+		s = h.ModelSourceFor(xID, sessionproto.HarnessCodex, r, true)
 		catWait = s.CatalogDone()
 	})
 	if catWait != nil {
@@ -632,11 +635,11 @@ func TestModelSourceCatalogListIgnoresConversationReport(t *testing.T) {
 }
 
 func TestModelSourceMenuUsesConversationOwnModels(t *testing.T) {
-	s := &ModelSource{tool: sessionproto.HarnessClaude, ready: true, harness: &ModelHarness{
+	s := &ModelSource{tool: sessionproto.HarnessCodex, ready: true, harness: &ModelHarness{
 		list: []chat.ModelOption{{Value: "claude-opus-5-5", DisplayName: "Opus 5.5"}},
 	}}
 	var got []string
-	for _, c := range s.BuildMenu(sessionproto.HarnessClaude, chat.State{
+	for _, c := range s.BuildMenu(sessionproto.HarnessCodex, chat.State{
 		Models: []chat.ModelOption{{Value: "claude-sonnet-5-5", DisplayName: "Sonnet 5.5"}},
 	}).Latest {
 		got = append(got, c.Value)
@@ -646,7 +649,7 @@ func TestModelSourceMenuUsesConversationOwnModels(t *testing.T) {
 	}
 	mine := "my-model"
 	s.harness.list = append(s.harness.list, chat.ModelOption{Value: mine, DisplayName: "我的模型"})
-	spec := s.BuildMenu(sessionproto.HarnessClaude, chat.State{
+	spec := s.BuildMenu(sessionproto.HarnessCodex, chat.State{
 		Model:  &mine,
 		Models: []chat.ModelOption{{Value: "claude-sonnet-5-5", DisplayName: "Sonnet 5.5"}},
 	})

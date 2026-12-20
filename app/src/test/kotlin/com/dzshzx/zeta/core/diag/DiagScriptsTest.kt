@@ -20,7 +20,7 @@ class DiagScriptsTest {
                     {"kind": "finished", "path": "$home/.cache/zeta-dev/stderr/20261119-095820-k0.log", "size": 100, "modified": 1795053500500},
                     {"kind": "finished", "path": "$home/.cache/zeta-dev/stderr/20261119-095950-k2.log", "size": 300, "modified": 1795053590250},
                     {"kind": "running", "path": "$home/.cache/zeta-dev/hosts/k1/err.log", "size": 2048, "modified": 1795053600000, "title": "修一下 bug"},
-                    {"kind": "debug", "path": "$home/.claude/debug/abc.txt", "size": 70000, "modified": 1795053000000, "harness": "claude"},
+                    {"kind": "debug", "path": "$home/.codex/log/abc.txt", "size": 70000, "modified": 1795053000000, "harness": "codex"},
                     {"kind": "debug", "path": "$home/.gemini/antigravity-cli/log/run.log", "size": 512, "modified": 1795053100000, "harness": "agy"},
                     {"kind": "weird", "path": "/x", "size": 1, "modified": 1},
                     {"kind": "debug", "path": "relative/bad.log", "size": 1, "modified": 1}
@@ -50,7 +50,7 @@ class DiagScriptsTest {
             files.filter { it.kind == LogKind.Debug }.map { it.name },
         )
         assertEquals(
-            listOf("agy", "claude"),
+            listOf("agy", "codex"),
             files.filter { it.kind == LogKind.Debug }.map { it.harness },
         )
         assertEquals("", files.first().harness)
@@ -80,7 +80,7 @@ class DiagScriptsTest {
                 0,
                 harness = "agy",
             )
-        val debug = LogFile(LogKind.Debug, "$home/.claude/debug/a b.txt", 10, 0, harness = "claude")
+        val debug = LogFile(LogKind.Debug, "$home/.codex/log/a b.txt", 10, 0, harness = "codex")
         val agy =
             LogFile(
                 LogKind.Debug,
@@ -113,7 +113,7 @@ class DiagScriptsTest {
                 "stderr/running/k1.log",
                 "stderr/20261119-k0.log",
                 "agy-stderr/20261119-agy.log",
-                "claude-debug/a_b.txt",
+                "codex-debug/a_b.txt",
                 "agy-debug/session.log",
                 "debug/x.log",
             ),
@@ -124,16 +124,16 @@ class DiagScriptsTest {
             files.getValue("stderr/20261119-k0.log").startsWith("# 原文件 100 KB，这里只有最后 64 KB"),
         )
         assertTrue(
-            files.getValue("claude-debug/a_b.txt").startsWith("# $home/.claude/debug/a b.txt\n"),
+            files.getValue("codex-debug/a_b.txt").startsWith("# $home/.codex/log/a b.txt\n"),
         )
     }
 
     @Test
     fun duplicateNamesGetANumber() {
-        val a = LogFile(LogKind.Debug, "$home/.claude/debug/a:b.txt", 1, 0, harness = "claude")
-        val b = LogFile(LogKind.Debug, "$home/.claude/debug/a;b.txt", 1, 0, harness = "claude")
+        val a = LogFile(LogKind.Debug, "$home/.codex/log/a:b.txt", 1, 0, harness = "codex")
+        val b = LogFile(LogKind.Debug, "$home/.codex/log/a;b.txt", 1, 0, harness = "codex")
         assertEquals(
-            listOf("claude-debug/a_b.txt", "claude-debug/a_b-2.txt"),
+            listOf("codex-debug/a_b.txt", "codex-debug/a_b-2.txt"),
             DiagBundle.files("", "", "", mapOf(a to "1", b to "2")).keys.drop(3),
         )
     }

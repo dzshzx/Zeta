@@ -5,15 +5,20 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/host"
 )
 
-// hookResponse 是 Claude Code 2.1.333 输出里的一行 hook_response（字段照真实输出，stdout 是 hook 输出的原文）。
-func hookResponse(name, stdout string) string {
-	b, _ := json.Marshal(map[string]any{"type": "system", "subtype": "hook_response", "hook_id": "h", "hook_name": name,
-		"hook_event": "SessionStart", "output": stdout, "stdout": stdout, "stderr": "", "exit_code": 0, "outcome": "success",
-		"session_id": "s1"})
-	return string(b)
+func collectHook(t *testing.T, c *Conversation, event, name, stdout string) {
+	t.Helper()
+	if _, err := c.Call(func() (any, error) {
+		if c.proc != nil {
+			c.proc.collectHookContext(event, name, stdout)
+		}
+		return nil, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func hookContextOutput(text string) string {
@@ -58,16 +63,12 @@ func TestHookContextShownAfterUserMessage(t *testing.T) {
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
 	c, l := h.conv(1, "a"), h.link(0)
-	other, _ := json.Marshal(map[string]any{"type": "system", "subtype": "hook_response", "hook_event": "UserPromptSubmit",
-		"stdout": hookContextOutput("别的事件")})
-	h.feed(c, l,
-		`{"type":"system","subtype":"hook_started","hook_id":"h","hook_name":"SessionStart:startup","hook_event":"SessionStart"}`,
-		hookResponse("SessionStart:startup", ""),
-		hookResponse("SessionStart:startup", "纯文本\n"),
-		hookResponse("SessionStart:startup", `{"systemMessage":"只有这一句"}`),
-		hookResponse("SessionStart:startup", hookContextOutput("后跑完的先到")),
-		hookResponse("SessionStart:startup", hookContextOutput("先跑完的后到")),
-		string(other))
+	collectHook(t, c, "SessionStart", "SessionStart:startup", "")
+	collectHook(t, c, "SessionStart", "SessionStart:startup", "纯文本\n")
+	collectHook(t, c, "SessionStart", "SessionStart:startup", `{"systemMessage":"只有这一句"}`)
+	collectHook(t, c, "SessionStart", "SessionStart:startup", hookContextOutput("后跑完的先到"))
+	collectHook(t, c, "SessionStart", "SessionStart:startup", hookContextOutput("先跑完的后到"))
+	collectHook(t, c, "UserPromptSubmit", "UserPromptSubmit", hookContextOutput("别的事件"))
 	h.expectShown("user:一")
 	h.feed(c, l, initLine("s1"))
 	h.expectShown("user:一", "hook:后跑完的先到\n先跑完的后到")
@@ -83,7 +84,7 @@ func TestHookContextWaitsForFirstMessage(t *testing.T) {
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
 	h.call(1, "conv.prepare", map[string]any{"conv": "a"})
 	c, l := h.conv(1, "a"), h.link(0)
-	h.feed(c, l, hookResponse("SessionStart:startup", hookContextOutput("仓库信息")))
+	collectHook(t, c, "SessionStart", "SessionStart:startup", hookContextOutput("仓库信息"))
 	h.expectShown()
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
 	h.feed(c, l, initLine("s1"))
@@ -95,30 +96,33 @@ func TestHookContextNotRepeatedOnResume(t *testing.T) {
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
 	c, l := h.conv(1, "a"), h.link(0)
-	h.feed(c, l, hookResponse("SessionStart:startup", hookContextOutput("甲")),
-		hookResponse("SessionStart:startup", hookContextOutput("固定")), initLine("s1"), resultOK)
+	collectHook(t, c, "SessionStart", "SessionStart:startup", hookContextOutput("甲"))
+	collectHook(t, c, "SessionStart", "SessionStart:startup", hookContextOutput("固定"))
+	h.feed(c, l, initLine("s1"), resultOK)
 	h.expectShown("user:一", "hook:甲\n固定")
 	l.emit(host.Exit{Code: 0})
 	h.settle(c)
 
 	h.call(1, "conv.prepare", map[string]any{"conv": "a"})
 	l = h.link(1)
-	h.feed(c, l, hookResponse("SessionStart:resume", hookContextOutput("乙")))
+	collectHook(t, c, "SessionStart", "SessionStart:resume", hookContextOutput("乙"))
 	l.emit(host.Exit{Code: 0})
 	h.settle(c)
 
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "二"})
 	l = h.link(2)
-	h.feed(c, l, hookResponse("SessionStart:resume", hookContextOutput("乙")),
-		hookResponse("SessionStart:resume", hookContextOutput("固定")), initLine("s1"), resultOK)
+	collectHook(t, c, "SessionStart", "SessionStart:resume", hookContextOutput("乙"))
+	collectHook(t, c, "SessionStart", "SessionStart:resume", hookContextOutput("固定"))
+	h.feed(c, l, initLine("s1"), resultOK)
 	h.expectShown("user:一", "hook:甲\n固定", "user:二", "hook:乙")
 	l.emit(host.Exit{Code: 0})
 	h.settle(c)
 
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "三"})
 	l = h.link(3)
-	h.feed(c, l, hookResponse("SessionStart:resume", hookContextOutput("甲")),
-		hookResponse("SessionStart:resume", hookContextOutput("固定")), initLine("s1"), resultOK)
+	collectHook(t, c, "SessionStart", "SessionStart:resume", hookContextOutput("甲"))
+	collectHook(t, c, "SessionStart", "SessionStart:resume", hookContextOutput("固定"))
+	h.feed(c, l, initLine("s1"), resultOK)
 	h.expectShown("user:一", "hook:甲\n固定", "user:二", "hook:乙", "user:三")
 }
 
@@ -138,9 +142,10 @@ func TestHookContextSeenInHistory(t *testing.T) {
 	waitLoaded(t, h, c)
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "新问题"})
 	l := h.link(0)
-	h.feed(c, l, hookResponse("SessionStart:resume", hookContextOutput("更早一页里的")),
-		hookResponse("SessionStart:resume", hookContextOutput("仓库信息")),
-		hookResponse("SessionStart:resume", hookContextOutput("这次新给的")), initLine("s1"))
+	collectHook(t, c, "SessionStart", "SessionStart:resume", hookContextOutput("更早一页里的"))
+	collectHook(t, c, "SessionStart", "SessionStart:resume", hookContextOutput("仓库信息"))
+	collectHook(t, c, "SessionStart", "SessionStart:resume", hookContextOutput("这次新给的"))
+	h.feed(c, l, initLine("s1"))
 	h.expectShown("user:旧问题", "hook:仓库信息", "user:新问题", "hook:这次新给的")
 }
 
@@ -162,8 +167,9 @@ func TestHookContextWaitsForHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitLoaded(t, h, c)
-	h.feed(c, h.link(0), hookResponse("SessionStart:resume", hookContextOutput("仓库信息")),
-		hookResponse("SessionStart:resume", hookContextOutput("这次新给的")), initLine("s1"))
+	collectHook(t, c, "SessionStart", "SessionStart:resume", hookContextOutput("仓库信息"))
+	collectHook(t, c, "SessionStart", "SessionStart:resume", hookContextOutput("这次新给的"))
+	h.feed(c, h.link(0), initLine("s1"))
 	h.expectShown("user:旧问题", "hook:仓库信息", "user:新问题", "hook:这次新给的")
 }
 
@@ -173,14 +179,16 @@ func TestHookContextSameTextInOneRun(t *testing.T) {
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
 	c, l := h.conv(1, "a"), h.link(0)
-	h.feed(c, l, hookResponse("SessionStart:startup", hookContextOutput("重复")),
-		hookResponse("SessionStart:startup", hookContextOutput("重复")), initLine("s1"), resultOK)
+	collectHook(t, c, "SessionStart", "SessionStart:startup", hookContextOutput("重复"))
+	collectHook(t, c, "SessionStart", "SessionStart:startup", hookContextOutput("重复"))
+	h.feed(c, l, initLine("s1"), resultOK)
 	h.expectShown("user:一", "hook:重复")
 	l.emit(host.Exit{Code: 0})
 	h.settle(c)
 
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "二"})
-	h.feed(c, h.link(1), hookResponse("SessionStart:resume", hookContextOutput("重复")), initLine("s1"))
+	collectHook(t, c, "SessionStart", "SessionStart:resume", hookContextOutput("重复"))
+	h.feed(c, h.link(1), initLine("s1"))
 	h.expectShown("user:一", "hook:重复", "user:二")
 }
 
@@ -189,15 +197,17 @@ func TestHookContextAfterClear(t *testing.T) {
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
 	c, l := h.conv(1, "a"), h.link(0)
-	h.feed(c, l, hookResponse("SessionStart:startup", hookContextOutput("仓库信息")), initLine("s1"), resultOK)
+	collectHook(t, c, "SessionStart", "SessionStart:startup", hookContextOutput("仓库信息"))
+	h.feed(c, l, initLine("s1"), resultOK)
 	l.emit(host.Exit{Code: 0})
 	h.settle(c)
 
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "/clear"})
 	l = h.link(1)
-	h.feed(c, l, hookResponse("SessionStart:resume", hookContextOutput("原会话里没轮到的")),
-		`{"type":"conversation_reset","new_conversation_id":"s2"}`,
-		hookResponse("SessionStart:clear", hookContextOutput("仓库信息")), initLine("s2"), resultOK)
+	collectHook(t, c, "SessionStart", "SessionStart:resume", hookContextOutput("原会话里没轮到的"))
+	h.feed(c, l, busOut("agy", bridgeproto.ConversationResetBody{NewSessionID: "s2"}))
+	collectHook(t, c, "SessionStart", "SessionStart:clear", hookContextOutput("仓库信息"))
+	h.feed(c, l, initLine("s2"), resultOK)
 	h.expectShown("user:一", "hook:仓库信息", "user:/clear", "notice:上下文已清空，下面是新的对话", "hook:仓库信息")
 }
 
@@ -208,7 +218,8 @@ func TestHookContextShownAgainAfterCompact(t *testing.T) {
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
 	c, l := h.conv(1, "a"), h.link(0)
-	h.feed(c, l, hookResponse("SessionStart:startup", hookContextOutput("仓库信息")), initLine("s1"), resultOK)
+	collectHook(t, c, "SessionStart", "SessionStart:startup", hookContextOutput("仓库信息"))
+	h.feed(c, l, initLine("s1"), resultOK)
 	hooks := func() (n int, last string) {
 		shown := h.shown()
 		for _, s := range shown {
@@ -220,10 +231,12 @@ func TestHookContextShownAgainAfterCompact(t *testing.T) {
 	}
 
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "/compact"})
-	h.feed(c, l, `{"type":"system","subtype":"status","status":"compacting"}`,
-		hookResponse("SessionStart:compact", hookContextOutput("仓库信息")),
-		`{"type":"system","subtype":"status","status":null}`, initLine("s1"),
-		`{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"manual","pre_tokens":100,"post_tokens":10}}`,
+	h.feed(c, l, busOut("agy", bridgeproto.StatusUpdateBody{Status: bridgeproto.StatusCompacting}))
+	collectHook(t, c, "SessionStart", "SessionStart:compact", hookContextOutput("仓库信息"))
+	h.feed(c, l,
+		busOut("agy", bridgeproto.StatusUpdateBody{Status: bridgeproto.StatusIdle}),
+		initLine("s1"),
+		busOut("agy", bridgeproto.CompactBoundaryBody{Trigger: "manual", PreTokens: 100, PostTokens: 10}),
 		resultOK)
 	if n, _ := hooks(); n != 1 {
 		t.Fatalf("压缩那一轮里就显示了：%v", h.shown())
@@ -241,15 +254,17 @@ func TestHookContextSeenInFork(t *testing.T) {
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
 	a, l := h.conv(1, "a"), h.link(0)
-	h.feed(a, l, hookResponse("SessionStart:startup", hookContextOutput("仓库信息")), initLine("s1"))
+	collectHook(t, a, "SessionStart", "SessionStart:startup", hookContextOutput("仓库信息"))
+	h.feed(a, l, initLine("s1"))
 	h.feed(a, l, answerLines("m1", "回答")...)
 	h.feed(a, l, resultOK)
 	items := h.client(1).items
 	b := h.forkFrom(items[len(items)-1].(map[string]any)["id"])
 	h.call(1, "conv.send", map[string]any{"conv": "b", "text": "二"})
 	lb := h.link(1)
-	h.feed(b, lb, hookResponse("SessionStart:fork", hookContextOutput("仓库信息")),
-		hookResponse("SessionStart:fork", hookContextOutput("分支后新给的")), initLine("s2"))
+	collectHook(t, b, "SessionStart", "SessionStart:fork", hookContextOutput("仓库信息"))
+	collectHook(t, b, "SessionStart", "SessionStart:fork", hookContextOutput("分支后新给的"))
+	h.feed(b, lb, initLine("s2"))
 	var hooks []string
 	_, _ = b.Call(func() (any, error) {
 		for _, it := range b.r.Items {

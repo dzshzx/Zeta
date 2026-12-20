@@ -3,7 +3,6 @@ package harness
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -17,8 +16,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/accounts/agy"
 	"github.com/dzshzx/Zeta/helper/accounts/codex"
 	"github.com/dzshzx/Zeta/helper/agystore"
-	"github.com/dzshzx/Zeta/helper/claudestore"
-	"github.com/dzshzx/Zeta/helper/clilogin"
 	"github.com/dzshzx/Zeta/helper/codexstore"
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
@@ -59,10 +56,7 @@ type EndedResult struct {
 type Env struct {
 	Home     string // 家目录，去掉末尾的斜杠（可能是空串，表示根目录）
 	Name     string // Zeta 自己的目录名（zeta 或 zeta-dev）
-	Claude   string // ~/.claude
 	Agy      string // ~/.gemini/antigravity-cli
-	Root     string // ~/.claude/projects
-	Sessions string // ~/.claude/sessions
 	Hosts    string // ~/.cache/<name>/hosts
 	Uploads  string // ~/.cache/<name>/files
 	Archive  string // ~/.config/<name>/archived
@@ -77,7 +71,6 @@ type Env struct {
 	SearchLimit int
 
 	AccountGate *accounts.Gate
-	ClaudeLogin *clilogin.Flow
 	AgyLogin    *agy.LoginFlow
 	CodexLogin  *codex.LoginFlow
 
@@ -85,9 +78,6 @@ type Env struct {
 }
 
 type envAgentTrees struct {
-	claudeOnce sync.Once
-	claude     *claudestore.AgentTreeReader
-
 	agyOnce  sync.Once
 	agyCache *agystore.SharedCache
 	agyTree  *agystore.AgentTreeReader
@@ -95,16 +85,6 @@ type envAgentTrees struct {
 	codexOnce     sync.Once
 	codex         *codexstore.AgentTreeReader
 	codexSubagent *codexstore.SubagentCache
-}
-
-func (e *Env) claudeAgentTree() *claudestore.AgentTreeReader {
-	if e == nil || e.trees == nil {
-		return claudestore.NewAgentTreeReader()
-	}
-	e.trees.claudeOnce.Do(func() {
-		e.trees.claude = claudestore.NewAgentTreeReader()
-	})
-	return e.trees.claude
 }
 
 func (e *Env) agyAgentTree() (*agystore.SharedCache, *agystore.AgentTreeReader) {
@@ -150,7 +130,6 @@ func (e *Env) ForgetSession(id string) {
 	if e == nil || id == "" || e.trees == nil {
 		return
 	}
-	e.claudeAgentTree().Forget(id)
 	_, agyTree := e.agyAgentTree()
 	agyTree.Forget(e.Agy, id)
 	e.forgetCodexSession(codexstore.Dir(e.Home), id)
@@ -166,14 +145,10 @@ func NewEnv() *Env {
 
 func NewEnvAt(home, name string) *Env {
 	home = strings.TrimRight(home, "/")
-	claudeDir := claudestore.Dir(home)
 	return &Env{
 		Home:     home,
 		Name:     name,
-		Claude:   claudeDir,
 		Agy:      agystore.Dir(home),
-		Root:     claudestore.ProjectsDir(claudeDir),
-		Sessions: claudestore.SessionsDir(claudeDir),
 		Hosts:    home + "/.cache/" + name + "/hosts",
 		Uploads:  home + "/.cache/" + name + "/files",
 		Archive:  home + "/.config/" + name + "/archived",
@@ -187,7 +162,6 @@ func NewEnvAt(home, name string) *Env {
 		SearchTime:  DefaultSearchTime,
 		SearchLimit: DefaultSearchLimit,
 		AccountGate: accounts.NewGate(),
-		ClaudeLogin: &clilogin.Flow{},
 		AgyLogin:    &agy.LoginFlow{},
 		CodexLogin:  &codex.LoginFlow{},
 		trees:       &envAgentTrees{},
@@ -254,9 +228,7 @@ func (e *Env) StorageHostPaths() storage.HostPaths {
 		Home:              e.Home,
 		Tilde:             e.Tilde(),
 		Name:              e.Name,
-		Claude:            e.Claude,
 		Agy:               e.Agy,
-		Root:              e.Root,
 		Hosts:             e.Hosts,
 		Uploads:           e.Uploads,
 		AptRoot:           e.AptRoot,
@@ -266,22 +238,18 @@ func (e *Env) StorageHostPaths() storage.HostPaths {
 		OccupancyHolders: func() []occupancy.Holder {
 			return e.OccupancyManager().Holders(occupancy.ScanOptions{WithHost: true})
 		},
-		CleanupPeriodDays: func() *json.Number {
-			return claudestore.CleanupPeriodDays(e.Claude)
-		},
 	}
 }
 
 func (e *Env) OccupancyManager() *occupancy.Manager {
 	return occupancy.New(occupancy.Config{
-		Home:              e.Home,
-		Package:           e.Name,
-		ClaudeSessionsDir: e.Sessions,
-		AgyDir:            e.Agy,
-		Host:              &occupancy.HostSocketBackend{Home: e.Home},
-		HandoffGrace:      HandoffGrace(),
-		ReleaseGrace:      ReleaseGrace,
-		EndGrace:          EndGrace,
+		Home:         e.Home,
+		Package:      e.Name,
+		AgyDir:       e.Agy,
+		Host:         &occupancy.HostSocketBackend{Home: e.Home},
+		HandoffGrace: HandoffGrace(),
+		ReleaseGrace: ReleaseGrace,
+		EndGrace:     EndGrace,
 	})
 }
 
@@ -299,17 +267,9 @@ func (e *Env) Occupancy(id string) sessionproto.Occupancy {
 	return e.OccupancyManager().Query(id)
 }
 
-func (e *Env) ResolveClaudePeer(pid int, procStart, from string) (sessionID, displayName string) {
-	return e.OccupancyManager().ResolveClaudePeer(pid, procStart, from)
-}
-
-func (e *Env) LiveClaudePeers() map[string]bool {
-	return e.OccupancyManager().LiveClaudePeers()
-}
-
-// PeerOccupancy 单次扫描本机占用，返回原生可达的在线 Claude Code 会话集合与被外部终端占用的会话集合。
-func (e *Env) PeerOccupancy() (liveClaude, external map[string]bool) {
-	return e.OccupancyManager().PeerOccupancy()
+// ExternalSessions 返回当前被外部终端或其他包占用的会话集合。
+func (e *Env) ExternalSessions() map[string]bool {
+	return e.OccupancyManager().SessionMarks().External
 }
 
 func (e *Env) HandOff(id string) sessionproto.Handoff {
@@ -390,7 +350,7 @@ func (e *Env) HostItem(snap host.Snapshot) conv.Hosted {
 		Key:        snap.Key,
 		Cwd:        cmp.Or(snap.Meta.Cwd, e.Tilde()),
 		Title:      title,
-		Harness:    sessionproto.NormalizeHarness(snap.Meta.Harness),
+		Harness:    snap.Meta.Harness,
 		Session:    session,
 		File:       file,
 		Lines:      snap.Lines,
@@ -399,7 +359,6 @@ func (e *Env) HostItem(snap host.Snapshot) conv.Hosted {
 		Mode:       snap.Mode,
 		UserMode:   snap.Meta.UserMode,
 		UserEffort: snap.Meta.UserEffort,
-		Ultracode:  snap.Meta.Ultracode,
 		AllowAll:   snap.Meta.AllowAll,
 		Tasks:      snap.Tasks,
 		TaskEvents: snap.TaskEvents,
@@ -481,9 +440,9 @@ func (e *Env) SessionFileFor(harnessName, session string) string {
 	if !fsutil.IsSessionID(session) {
 		return ""
 	}
-	if harnessName != "" {
+	if h, err := Lookup(harnessName); err == nil {
 		files := map[string][]string{session: nil}
-		For(harnessName).AppendRecordsNamed(context.Background(), e, files)
+		h.AppendRecordsNamed(context.Background(), e, files)
 		if picked := pickSessionFile(files[session]); picked != "" {
 			return picked
 		}
@@ -504,7 +463,7 @@ func pickSessionFile(files []string) string {
 	return ""
 }
 
-// DetectDefaultHarness 按 harnessdef.All 顺序（Claude Code 优先，与探测推荐一致）检测这台主机上第一个已安装的 CLI 工具；都未装时返回默认工具名。
+// DetectDefaultHarness 按 harnessdef.All 顺序（Antigravity 优先）检测这台主机上第一个已安装的 CLI 工具；都未装时返回默认新建工具名（agy）。
 // 仅检查 PATH 与 ~/.local/bin 下的可执行文件存在性，不派生子进程。
 func (e *Env) DetectDefaultHarness() string {
 	home := ""
@@ -512,7 +471,7 @@ func (e *Env) DetectDefaultHarness() string {
 		home = e.Home
 	}
 	for _, def := range harnessdef.All {
-		h := For(def.Name())
+		h := Of(def)
 		bin := strings.TrimSpace(os.Getenv("ZETA_" + strings.ToUpper(h.Name()) + "_BIN"))
 		if bin == "" {
 			if cli := h.CLI(); cli != nil {
@@ -523,23 +482,5 @@ func (e *Env) DetectDefaultHarness() string {
 			return h.Name()
 		}
 	}
-	return harnessdef.Default.Name()
-}
-
-// ClaudeAutoCompactEnabled 读取 ~/.claude/settings.json 的 autoCompactEnabled；缺失或读取失败时返回 true（与 Claude Code 默认一致）。
-func (e *Env) ClaudeAutoCompactEnabled() bool {
-	if e == nil || e.Claude == "" {
-		return true
-	}
-	data, err := os.ReadFile(filepath.Join(e.Claude, "settings.json"))
-	if err != nil {
-		return true
-	}
-	var s struct {
-		AutoCompactEnabled *bool `json:"autoCompactEnabled"`
-	}
-	if json.Unmarshal(data, &s) != nil || s.AutoCompactEnabled == nil {
-		return true
-	}
-	return *s.AutoCompactEnabled
+	return harnessdef.DefaultNew().Name()
 }

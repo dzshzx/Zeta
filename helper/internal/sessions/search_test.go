@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/codexstore"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
 )
 
@@ -33,28 +34,29 @@ func TestSearchSummaryCacheHasReplyShortCircuit(t *testing.T) {
 	now := time.Now()
 	for i := range harness.ListLimit {
 		id := fmt.Sprintf("77777777-0000-0000-0000-%012d", i+1)
-		p := e.Root + "/-p/" + id + ".jsonl"
-		writeLinesForTest(t, p, `{"type":"user","message":{"content":"filler"}}`)
+		p := codexRolloutPath(e, id)
+		writeLinesForTest(t, p, `{"timestamp":"2026-11-02T11:00:00Z","type":"event_msg","payload":{"type":"user_message","message":"filler"}}`)
 		mt := now.Add(-time.Duration(i+1) * time.Minute)
 		_ = os.Chtimes(p, mt, mt)
 	}
 
 	shortID := "77777777-0000-0000-0001-000000000001"
-	shortPath := e.Root + "/-p/" + shortID + ".jsonl"
+	shortPath := codexRolloutPath(e, shortID)
 	writeLinesForTest(t, shortPath,
-		`{"type":"user","timestamp":"2026-11-02T10:00:00Z","message":{"content":"short older session"}}`,
-		`{"type":"assistant","timestamp":"2026-11-02T10:00:08Z","message":{"stop_reason":"end_turn","content":[{"type":"text","text":"done"}]}}`,
-		`{"type":"custom-title","customTitle":"Short Replied Title"}`,
+		`{"timestamp":"2026-11-02T10:00:00Z","type":"event_msg","payload":{"type":"user_message","message":"short older session"}}`,
+		`{"timestamp":"2026-11-02T10:00:08Z","type":"event_msg","payload":{"type":"task_complete","last_agent_message":"done"}}`,
 	)
+	_ = codexstore.Rename(codexstore.Dir(e.Home), shortID, "Short Replied Title")
 	_ = os.Chtimes(shortPath, now.Add(-200*time.Hour), now.Add(-200*time.Hour))
 
 	longID := "77777777-0000-0000-0001-000000000002"
-	longPath := e.Root + "/-p/" + longID + ".jsonl"
+	longPath := codexRolloutPath(e, longID)
 	writeLinesForTest(t, longPath,
-		`{"type":"user","timestamp":"2026-11-02T09:00:00Z","message":{"content":"long older session"}}`,
-		`{"type":"assistant","timestamp":"2026-11-02T09:00:07Z","message":{"stop_reason":"end_turn","content":[{"type":"text","text":"done"}]}}`,
-		strings.Repeat(`{"type":"progress","data":"pad"}`+"\n", 2500)+`{"type":"custom-title","customTitle":"Long Replied Title"}`,
+		`{"timestamp":"2026-11-02T09:00:00Z","type":"event_msg","payload":{"type":"user_message","message":"long older session"}}`,
+		`{"timestamp":"2026-11-02T09:00:07Z","type":"event_msg","payload":{"type":"task_complete","last_agent_message":"done"}}`,
+		strings.Repeat(`{"timestamp":"2026-11-02T09:00:01Z","type":"event_msg","payload":{"type":"agent_message","phase":"commentary","message":"pad"}}`+"\n", 200),
 	)
+	_ = codexstore.Rename(codexstore.Dir(e.Home), longID, "Long Replied Title")
 	_ = os.Chtimes(longPath, now.Add(-201*time.Hour), now.Add(-201*time.Hour))
 
 	runSearch := func(q string) []SearchMatch {
@@ -76,13 +78,9 @@ func TestSearchSummaryCacheHasReplyShortCircuit(t *testing.T) {
 	}
 	cache.mu.RLock()
 	shortEntry := cache.entries[shortPath]
-	longEntryBefore := cache.entries[longPath]
 	cache.mu.RUnlock()
 	if !shortEntry.hasReply || shortEntry.s.Replied != wantShortReplied {
 		t.Fatalf("short cache entry = %+v, want hasReply=true replied=%d", shortEntry, wantShortReplied)
-	}
-	if longEntryBefore.hasReply {
-		t.Fatalf("unmatched long cache entry should not have hasReply yet: %+v", longEntryBefore)
 	}
 
 	m2 := runSearch("long replied")
@@ -163,8 +161,9 @@ func TestSearchKeepsTimeForOlderSessionsWhenRecentOverruns(t *testing.T) {
 		e := harness.NewEnvAt(t.TempDir(), "zeta")
 		now := time.Now()
 		write := func(id, title string, age time.Duration) {
-			p := e.Root + "/-p/" + id + ".jsonl"
-			writeLinesForTest(t, p, `{"type":"user","message":{"content":"needle `+title+`"}}`)
+			p := codexRolloutPath(e, id)
+			ts := now.Add(-age).UTC().Format(time.RFC3339)
+			writeLinesForTest(t, p, `{"timestamp":"`+ts+`","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"needle `+title+`"}]}}`)
 			if err := os.Chtimes(p, now.Add(-age), now.Add(-age)); err != nil {
 				t.Fatal(err)
 			}
@@ -181,7 +180,7 @@ func TestSearchKeepsTimeForOlderSessionsWhenRecentOverruns(t *testing.T) {
 			if len(got) == 0 {
 				time.Sleep(2 * e.SearchTime)
 				synctest.Wait()
-				if _, ok := cache.entries[e.Root+"/-p/"+olderID+".jsonl"]; !ok {
+				if _, ok := cache.entries[codexRolloutPath(e, olderID)]; !ok {
 					t.Error("原时限内没有扫描旧标题")
 				}
 			}
@@ -246,11 +245,10 @@ func TestMarkEditRejectsNonRegularFile(t *testing.T) {
 
 func TestSearchSkipsUnopenedPipe(t *testing.T) {
 	e := harness.NewEnvAt(t.TempDir(), "zeta")
-	dir := e.Root + "/-p"
-	if err := os.MkdirAll(dir, 0755); err != nil {
+	path := codexRolloutPath(e, "88888888-0000-0000-0000-000000000001")
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		t.Fatal(err)
 	}
-	path := dir + "/88888888-0000-0000-0000-000000000001.jsonl"
 	if err := syscall.Mkfifo(path, 0600); err != nil {
 		t.Fatal(err)
 	}

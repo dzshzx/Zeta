@@ -3,10 +3,12 @@ package conv
 import (
 	"cmp"
 	"encoding/json"
+	"errors"
 	"path"
 	"slices"
 	"strings"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/tasks"
@@ -81,8 +83,6 @@ func (c *Conversation) sendMessage(client int, m Message) error {
 		return nil
 	case c.blocked:
 		return errBlocked
-	case c.rewind != nil:
-		return errRewinding
 	}
 	// /exit（别名 /quit，同 Claude Code 2.1.330 的 exit 命令）：照终端里那样结束进程，不发给 Claude Code
 	// （它在 stream-json 下答「isn't available in this environment」），也不进会话记录。下次发消息时 --resume 接上
@@ -176,14 +176,19 @@ func (c *Conversation) authorize(runMode string, runAllowAll bool, rules json.Ra
 		c.switchMode(p, mode)
 		c.switchAllowAll(p, allow)
 	}
-	// 后台运行的权限规则走 apply_flag_settings 的 permissions：和用户 settings.json 里的规则叠加，撤时只撤这一层；
+	// 后台运行的权限规则走 apply_flag_settings 的 RawSettings：和用户设置里的规则叠加，撤时只撤这一层；
 	// 同时在核心侧同步记录手机工具拒绝表，供独立 MCP 入口实时拦截。
 	c.setPhoneDenied(rules)
-	if len(rules) == 0 {
-		rules = json.RawMessage("null")
+	rawPerms := rules
+	if len(rawPerms) == 0 {
+		rawPerms = json.RawMessage("null")
 	}
-	p.request(control("apply_flag_settings", "settings", map[string]any{"permissions": rules}), func(r controlResponse) {
-		if r.ok() || p != c.proc {
+	rawSettings, _ := json.Marshal(map[string]json.RawMessage{"permissions": rawPerms})
+	p.request(bridgeproto.ControlRequestBody{
+		Action:      bridgeproto.ControlApplyFlagSettings,
+		RawSettings: rawSettings,
+	}, func(r bridgeproto.ControlResponseBody) {
+		if r.OK || p != c.proc {
 			return
 		}
 		c.addActionError(locales.M("noticeApplyRulesFailed"), r.Error)
@@ -200,8 +205,12 @@ func (c *Conversation) switchModeWithRollback(p *process, mode string, onFail fu
 	mode = c.modes.normalize(mode)
 	prevProcess := c.modes.process
 	if c.modes.switchTo(mode) {
-		p.request(control("set_permission_mode", "mode", mode), func(r controlResponse) {
-			if r.ok() || p != c.proc {
+		p.request(bridgeproto.ControlRequestBody{
+			Action:     bridgeproto.ControlSetPermissionMode,
+			Mode:       mode,
+			NativeMode: bridgeproto.CanonicalModeToACP(mode),
+		}, func(r bridgeproto.ControlResponseBody) {
+			if r.OK || p != c.proc {
 				return
 			}
 			if c.modes.process == mode {
@@ -283,17 +292,16 @@ func (c *Conversation) transmit(p *process, m *outgoing) {
 		c.transmitPeer(p, m)
 		return
 	}
-	_ = p.link.Send(m.line())
+	_ = p.link.Send(m.line(c.harness))
 }
 
-// runShell 执行输入栏里 ! 开头的命令（stream-json 的 bash_command）。回答进行中不收，原样放回输入框。
+// runShell 执行输入栏里 ! 开头的命令（bridgeproto v2 bash_command）。回答进行中不收，原样放回输入框。
 func (c *Conversation) runShell(command, typed string) {
 	var refuse locales.Msg
 	switch {
 	case c.busy:
 		refuse = locales.M("noticeShellWhileBusy")
 	case c.shellInput != "":
-		// Claude Code 同时只跑一条 ! 命令，第二条它答「Not run」：先在这里拦下，免得两条的命令和输出配错对
 		refuse = locales.M("noticeShellRunning")
 	}
 	if refuse.Key != "" {
@@ -311,8 +319,11 @@ func (c *Conversation) runShell(command, typed string) {
 	c.interruptRequested = false
 	c.status = locales.Msg{}
 	c.setBusy()
-	b, _ := json.Marshal(map[string]string{"type": "bash_command", "uuid": id, "command": command})
-	p.link.Send(b)
+	_ = p.link.Send(encodeBusIn(c.harness, bridgeproto.BashCommandBody{
+		CommandUUID: id,
+		Command:     command,
+		Cwd:         c.cwd,
+	}))
 	c.changed()
 }
 
@@ -323,33 +334,32 @@ func (c *Conversation) interrupt() {
 	if p == nil || !c.busy {
 		return
 	}
-	if c.rewind != nil {
-		c.rewind.stop = true // 消息还在等 Claude Code 剪会话，没有可打断的：剪完交出去再停
-		return
-	}
 	if len(c.queued) > 0 && c.queued[0].phase == held {
-		// 全部排队项均尚未投递给子进程，直接按原 FIFO 顺序退回输入框（跨对话消息不并入人类草稿）
 		for _, m := range c.queued {
 			c.recallOrRequeueOutgoing(m, false)
 		}
 		clear(c.queued)
 		c.queued = nil
 	} else {
-		// 队头已投递时保留队列顺序：已投递项逐条发 cancel_async_message 并在回执或 handleResult 按序退回，
-		// 排在后面的暂扣项留在 c.queued 尾部由 handleResult（这一轮没开始就撤回时是 endWithdrawn）紧随其后按原序退回。
 		for _, m := range c.queued {
 			if m.phase == held {
 				continue
 			}
 			m.phase = recalling
 			if c.canCancelQueued(m) {
-				p.request(control("cancel_async_message", "message_uuid", m.sendUUID()), nil)
+				p.request(bridgeproto.ControlRequestBody{
+					Action:      bridgeproto.ControlCancelQueuedMessage,
+					CommandUUID: m.sendUUID(),
+				}, nil)
 			}
 		}
 	}
 	c.steeringUUID = ""
 	c.interruptRequested = true
-	p.request(control("interrupt", "cancel_queued", true, "reason", "interrupt"), nil)
+	p.request(bridgeproto.ControlRequestBody{
+		Action:       bridgeproto.ControlInterrupt,
+		CancelQueued: true,
+	}, nil)
 	c.dismissPrompts()
 	c.changed()
 }
@@ -393,13 +403,19 @@ func (c *Conversation) steer() {
 		}
 		oldWire := m.sendUUID()
 		if c.canCancelQueued(m) {
-			p.request(control("cancel_async_message", "message_uuid", oldWire), nil)
+			p.request(bridgeproto.ControlRequestBody{
+				Action:      bridgeproto.ControlCancelQueuedMessage,
+				CommandUUID: oldWire,
+			}, nil)
 		}
 		m.staleWireUUIDs = append(m.staleWireUUIDs, oldWire)
 		m.phase = held
 		m.wireUUID = newUUID()
 	}
-	p.request(control("interrupt", "cancel_queued", true, "reason", "interrupt"), nil)
+	p.request(bridgeproto.ControlRequestBody{
+		Action:       bridgeproto.ControlInterrupt,
+		CancelQueued: true,
+	}, nil)
 	c.changed()
 }
 
@@ -489,7 +505,10 @@ func (c *Conversation) cancelQueued(id string, recall bool) {
 	if recall {
 		m.phase = recalling
 	}
-	c.proc.request(control("cancel_async_message", "message_uuid", wireID), nil)
+	c.proc.request(bridgeproto.ControlRequestBody{
+		Action:      bridgeproto.ControlCancelQueuedMessage,
+		CommandUUID: wireID,
+	}, nil)
 }
 
 func (c *Conversation) takeRecalled() *messageView {
@@ -546,8 +565,11 @@ func (c *Conversation) chooseModel(value string) {
 		c.usage.ClearAppliedEffort()
 	}
 	if p := c.proc; p != nil {
-		p.request(control("set_model", "model", cmp.Or(value, defaultModel)), func(r controlResponse) {
-			if r.ok() || p != c.proc {
+		p.request(bridgeproto.ControlRequestBody{
+			Action: bridgeproto.ControlSetModel,
+			Model:  cmp.Or(value, defaultModel),
+		}, func(r bridgeproto.ControlResponseBody) {
+			if r.OK || p != c.proc {
 				return
 			}
 			if sameModel(c.model, nextModel) {
@@ -650,8 +672,6 @@ type Choices struct {
 	Sandbox   *bool     `json:"sandbox,omitempty"`
 	// AllowAll 是 Antigravity 对话的「本对话全部放行」（conv.set_allow_all）
 	AllowAll *bool `json:"allow_all,omitempty"`
-	// Ultracode 是 Claude Code 对话的 Ultracode 开关（conv.ultracode）
-	Ultracode *bool `json:"ultracode,omitempty"`
 	// Speed 是 Codex 对话的速度档（conv.speed）
 	Speed *string `json:"speed,omitempty"`
 }
@@ -660,7 +680,10 @@ func (c *Conversation) chooseHarness(value string) error {
 	if c.session != "" || len(c.r.Items) > 0 || c.proc != nil || c.busy || c.fork != nil {
 		return locales.Err("errHarnessLocked")
 	}
-	next := sessionproto.NormalizeHarness(value)
+	next, err := sessionproto.ParseHarness(value)
+	if err != nil {
+		return err
+	}
 	if next == c.harness {
 		return nil
 	}
@@ -677,10 +700,12 @@ func (c *Conversation) chooseHarness(value string) error {
 	c.effortTouched = false
 	c.usage.ClearAppliedEffort()
 	c.modes.user = ""
+	c.modes.native = ""
+	c.configOptions = nil
+	c.lastStopReason = ""
 	c.agent = ""
 	c.sandbox = false
 	c.allow.user = false
-	c.ultracode = ultracode{}
 	c.speed = speed{}
 	c.changed()
 	return nil
@@ -701,10 +726,6 @@ func (c *Conversation) restoreChoices(ch Choices) {
 	}
 	if v := ch.Mode; v != nil && *v != c.modes.user {
 		c.chooseMode(*v)
-	}
-	// 对照用户选的，不对照显示的：显示关着可能只是进程还没报来，明确选了关要盖过设置文件里默认的开
-	if v := ch.Ultracode; v != nil && (c.ultracode.picked == nil || *c.ultracode.picked != *v) {
-		_ = c.chooseUltracode(*v)
 	}
 	if v := ch.Speed; v != nil && *v != c.speed.picked {
 		_ = c.chooseSpeed(*v)
@@ -772,13 +793,13 @@ func (c *Conversation) chooseEffort(value string) {
 
 // pushSetting 把用户刚改的设置 req 当场告诉进程（没起来时不发，由起进程时带上），再问实际生效的。
 // 没改成时调 undo 退回原来的（之后又选过的由 undo 自己认出来不动），并报 failed 这句。
-func (c *Conversation) pushSetting(req map[string]any, failed locales.Msg, undo func()) {
+func (c *Conversation) pushSetting(req bridgeproto.ControlRequestBody, failed locales.Msg, undo func()) {
 	p := c.proc
 	if p == nil {
 		return
 	}
-	p.request(req, func(r controlResponse) {
-		if r.ok() || p != c.proc {
+	p.request(req, func(r bridgeproto.ControlResponseBody) {
+		if r.OK || p != c.proc {
 			return
 		}
 		undo()
@@ -788,12 +809,44 @@ func (c *Conversation) pushSetting(req map[string]any, failed locales.Msg, undo 
 	c.querySettings(p)
 }
 
-func effortSettingsControl(level string) map[string]any {
-	var v any
-	if level != "" {
-		v = level
+func effortSettingsControl(level string) bridgeproto.ControlRequestBody {
+	v := level
+	return bridgeproto.ControlRequestBody{
+		Action:      bridgeproto.ControlApplyFlagSettings,
+		EffortLevel: &v,
 	}
-	return control("apply_flag_settings", "settings", map[string]any{"effortLevel": v})
+}
+
+// setConfigOption 动态修改 ACP configOptions[] 中指定配置项（能力 1）。
+func (c *Conversation) setConfigOption(configID, val string) <-chan answer {
+	out := make(chan answer, 1)
+	if strings.TrimSpace(configID) == "" {
+		out <- answer{err: errors.New("missing config_id")}
+		return out
+	}
+	p := c.proc
+	if p == nil {
+		out <- answer{err: errNoProcess}
+		return out
+	}
+	p.requestOr(bridgeproto.ControlRequestBody{
+		Action:   bridgeproto.ControlSetConfigOption,
+		ConfigID: configID,
+		Value:    val,
+	}, func(r bridgeproto.ControlResponseBody) {
+		if !r.OK {
+			out <- answer{err: errors.New(cmp.Or(strings.TrimSpace(r.Error), "set_config_option failed"))}
+			return
+		}
+		if p == c.proc && len(r.Result) > 0 {
+			var updated bridgeproto.ConfigOptionsUpdatedBody
+			if bridgeproto.DecodeControlResult(r, &updated) == nil {
+				c.handleConfigOptionsUpdated(updated)
+			}
+		}
+		out <- answer{}
+	}, func() { out <- answer{err: errNoProcess} })
+	return out
 }
 
 func (c *Conversation) chooseMode(value string) {
@@ -817,8 +870,11 @@ func (c *Conversation) preset(model, effort, hint string) {
 		nextModel := &model
 		c.model = nextModel
 		if p := c.proc; p != nil {
-			p.request(control("set_model", "model", model), func(r controlResponse) {
-				if r.ok() || p != c.proc {
+			p.request(bridgeproto.ControlRequestBody{
+				Action: bridgeproto.ControlSetModel,
+				Model:  model,
+			}, func(r bridgeproto.ControlResponseBody) {
+				if r.OK || p != c.proc {
 					return
 				}
 				if sameModel(c.model, nextModel) {
@@ -855,31 +911,32 @@ func (c *Conversation) compact(client int) error {
 	m := &outgoing{uuid: newUUID(), text: "/compact"}
 	m.phase = awaitingStart
 	c.trackStart(m)
-	p.link.Send(userLine(m.uuid, []map[string]string{{"type": "text", "text": m.text}}))
+	_ = p.link.Send(userPromptLine(c.harness, m.uuid, m.text, nil))
 	c.changed()
 	return nil
 }
 
 // prepare 只把进程起好、不发消息，好让 commands、models 在第一次发消息前就有（输入斜杠命令、看模型清单时）。
-// 已有进程、会话被别处占着、历史还在载入、正在剪会话时什么也不做；起不来时和发消息时一样在列表里说明原因。
-// 起好的进程闲着，没人拿着时照常满 releaseAfter 断开。
 func (c *Conversation) prepare(client int) {
-	if c.proc != nil || c.blocked || c.loadingHistory || c.rewind != nil {
+	if c.proc != nil || c.blocked || c.loadingHistory {
 		return
 	}
 	c.startedBy(client)
 	c.ensureProcess(c.modes.forUser())
 }
 
-// stopTask 停掉后台任务 id；结果看随后的 task_updated、task_notification。
+// stopTask 停掉后台任务 id；结果看随后的 task_completed / background_tasks_changed。
 func (c *Conversation) stopTask(id string) {
 	p := c.proc
 	if p == nil {
 		return
 	}
 	c.tasks.StopRequested(id)
-	p.request(control("stop_task", "task_id", id), func(r controlResponse) {
-		if c.tasks.StopAnswered(id, raw(r)) {
+	p.request(bridgeproto.ControlRequestBody{
+		Action: bridgeproto.ControlStopTask,
+		TaskID: id,
+	}, func(r bridgeproto.ControlResponseBody) {
+		if c.tasks.StopAnsweredBus(id, r) {
 			c.changed()
 		}
 	})
@@ -895,8 +952,11 @@ func (c *Conversation) taskOutput(id string) <-chan answer {
 		return out
 	}
 	queryID, _ := c.resolveTaskOutputID(id)
-	p.request(control("get_task_output", "task_id", queryID), func(r controlResponse) {
-		o := tasks.ParseOutput(raw(r))
+	p.request(bridgeproto.ControlRequestBody{
+		Action: bridgeproto.ControlGetTaskOutput,
+		TaskID: queryID,
+	}, func(r bridgeproto.ControlResponseBody) {
+		o := tasks.ParseBusOutput(r)
 		o.Text = tasks.PlainTerminalText(o.Text)
 		out <- answer{v: o}
 	})
@@ -908,11 +968,11 @@ var errNoProcess = locales.Err("errNoProcess")
 // errNoSubscription 是 conv.quota 时这台主机在用中转或登录已经结束，没有订阅额度可问（出错应答的 code 是 sessionproto.CodeNoSubscription）。
 var errNoSubscription = locales.Err("errNoSubscription")
 
-// usageRequest 是问订阅额度的控制请求：skip_behaviors 让 Claude Code 不去扫本机的会话记录，只取额度。
-func usageRequest() map[string]any { return control("get_usage", "skip_behaviors", true) }
+func usageRequest() bridgeproto.ControlRequestBody {
+	return bridgeproto.ControlRequestBody{Action: bridgeproto.ControlGetUsage}
+}
 
-// queryQuota 借这个对话开着的进程问一次所在主机的订阅额度（get_usage），应答里的 response 原样交回客户端。进程没等到
-// 应答就结束时答 errNoProcess，同没有进程（客户端改请核心自己问）。
+// queryQuota 借这个对话开着的进程问一次所在主机的订阅额度（get_usage），应答里的 result 原样交回客户端。
 func (c *Conversation) queryQuota() <-chan answer {
 	out := make(chan answer, 1)
 	if q := c.quotaSink(); q != nil && !q.Subscribed() {
@@ -935,12 +995,12 @@ func (c *Conversation) queryQuota() <-chan answer {
 		out <- answer{err: errNoProcess}
 		return out
 	}
-	p.requestOr(usageRequest(), func(r controlResponse) {
-		if !r.ok() {
+	p.requestOr(usageRequest(), func(r bridgeproto.ControlResponseBody) {
+		if !r.OK {
 			out <- answer{err: locales.Err("errNoQuotaAnswer", "detail", r.Error)}
 			return
 		}
-		out <- answer{v: r.Response}
+		out <- answer{v: r.Result}
 	}, func() { out <- answer{err: errNoProcess} })
 	return out
 }

@@ -40,12 +40,12 @@ class AgyScheduleNotifyTest : ComposeUiTest() {
             migratePermissionForHarness(Harnesses.AGY, "plan", allowAll = true),
         )
         assertEquals(
-            "plan" to false,
-            migratePermissionForHarness(Harnesses.CLAUDE, "plan", allowAll = true),
+            "approval_policy=on-request,approvals_reviewer=auto_review" to false,
+            migratePermissionForHarness(Harnesses.CODEX, "plan", allowAll = true),
         )
         assertEquals(
-            "auto" to false,
-            migratePermissionForHarness(Harnesses.CLAUDE, "auto", allowAll = true),
+            "approval_policy=on-request,approvals_reviewer=auto_review" to false,
+            migratePermissionForHarness(Harnesses.CODEX, "auto", allowAll = true),
         )
     }
 
@@ -145,7 +145,7 @@ class AgyScheduleNotifyTest : ComposeUiTest() {
     }
 
     @Test
-    fun scheduleEditorShowsAgyAllowAllToggleAndHidesItForClaude() {
+    fun scheduleEditorShowsAgyAllowAllToggleAndHidesItForCodex() {
         val runtime = Fixtures.readyRuntime(app)
         ScheduleStore.update(app) {
             listOf(
@@ -160,13 +160,13 @@ class AgyScheduleNotifyTest : ComposeUiTest() {
                     allowAll = true,
                 ),
                 ScheduledTask(
-                    id = "t-claude",
+                    id = "t-codex",
                     backend = Fixtures.workstation.id,
-                    name = "claude 巡检",
+                    name = "codex 巡检",
                     prompt = "查状态",
                     rule = ScheduleRule.Daily(LocalTime.of(9, 0)),
-                    harness = Harnesses.CLAUDE,
-                    permissionMode = "auto",
+                    harness = Harnesses.CODEX,
+                    permissionMode = "config",
                 ),
             )
         }

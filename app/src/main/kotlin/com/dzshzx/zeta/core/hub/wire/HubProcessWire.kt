@@ -51,6 +51,7 @@ internal data class AwayParamsWire(
 
 @Serializable
 internal data class InitParamsWire(
+    val protocol: Int,
     val dir: String,
     val device: String,
     @SerialName("device_id") val deviceId: String = "",

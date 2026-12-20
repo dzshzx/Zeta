@@ -99,20 +99,13 @@ func TestBadArgumentsPrintUsageAndExit1(t *testing.T) {
 	}
 }
 
-func TestRenameAppendsCompactCustomTitle(t *testing.T) {
+func TestRenameUpdatesCodexTitle(t *testing.T) {
 	e := testEnv(t)
 	id := "77777777-7777-7777-7777-777777777777"
-	file := e.Root + "/-p/" + id + ".jsonl"
-	writeFile(t, file, `{"type":"user","message":{"content":"hi"}}`)
+	file := writeSession(t, e, id, "hi")
 	title, err := harness.RenameSession(file, "  新\t标题 \"q\" \\ \x01  ")
 	if err != nil || title != "新 标题 \"q\" \\ \x01" {
 		t.Errorf("title %q, err %v", title, err)
-	}
-	data, _ := os.ReadFile(file)
-	want := `{"type":"user","message":{"content":"hi"}}` + "\n" +
-		`{"type":"custom-title","customTitle":"新 标题 \"q\" \\ \u0001","sessionId":"` + id + `"}` + "\n"
-	if string(data) != want {
-		t.Errorf("file:\n%s\nwant:\n%s", data, want)
 	}
 	if _, err := harness.RenameSession(file, " \n "); err == nil {
 		t.Error("empty title accepted")
@@ -128,21 +121,21 @@ func TestDeleteRemovesSessionDirWithoutFollowingLinks(t *testing.T) {
 	outside := t.TempDir()
 	writeFile(t, outside+"/precious", "keep")
 	id := "88888888-8888-8888-8888-888888888888"
-	file := e.Root + "/-p/" + id + ".jsonl"
-	writeLines(t, file, `{"type":"user","message":{"content":"x"}}`)
-	writeFile(t, e.Root+"/-p/"+id+"/subagents/agent-a.jsonl", "{}")
-	if err := os.Symlink(outside, e.Root+"/-p/"+id+"/escape"); err != nil {
+	file := agyPath(e, id)
+	writeLines(t, file, `{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","content":"x"}`)
+	brainDir := e.Agy + "/brain/" + id
+	if err := os.Symlink(outside, brainDir+"/escape"); err != nil {
 		t.Fatal(err)
 	}
 	withDir, err := harness.DeleteRecord(e, file)
 	if err != nil {
 		t.Fatal(err)
 	}
-	without, err := harness.DeleteRecord(e, e.Root+"/-p/99999999-9999-9999-9999-999999999999.jsonl")
+	without, err := harness.DeleteRecord(e, codexPath(e, "99999999-9999-9999-9999-999999999999"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !withDir.Dir || without.Dir || lexists(file) || lexists(e.Root+"/-p/"+id) {
+	if !withDir.Dir || without.Dir || lexists(file) || lexists(brainDir) {
 		t.Errorf("delete %+v %+v", withDir, without)
 	}
 	if _, err := os.Stat(outside + "/precious"); err != nil {
@@ -153,7 +146,7 @@ func TestDeleteRemovesSessionDirWithoutFollowingLinks(t *testing.T) {
 func TestArchiveKeepsOnlyExistingSessions(t *testing.T) {
 	e := testEnv(t)
 	a, b := "aaaaaaaa-0000-0000-0000-000000000000", "bbbbbbbb-0000-0000-0000-000000000000"
-	writeLines(t, e.Root+"/-p/"+a+".jsonl", `{}`)
+	writeSession(t, e, a, "a")
 	writeFile(t, e.Archive, "stale-id\n  "+a+"  \n")
 	if err := sessions.ArchiveSessions(e, []string{b}, true); err != nil {
 		t.Fatal(err)
@@ -174,7 +167,7 @@ func TestArchiveConcurrentWritersKeepAll(t *testing.T) {
 	var ids []string
 	for i := range 20 {
 		id := fmt.Sprintf("%08d-0000-0000-0000-000000000000", i)
-		writeLines(t, e.Root+"/-p/"+id+".jsonl", `{}`)
+		writeSession(t, e, id, "x")
 		ids = append(ids, id)
 	}
 	var wg sync.WaitGroup
@@ -219,7 +212,6 @@ func TestMainSubcommandsUsageSwitchAndSessionStart(t *testing.T) {
 		tool  string
 		field string
 	}{
-		{"claude", acctlog.ToolClaude, "session_id"},
 		{"codex", acctlog.ToolCodex, "thread_id"},
 		{"agy", acctlog.ToolAgy, "conversationId"},
 	} {
@@ -249,8 +241,8 @@ func TestMainSubcommandsUsageSwitchAndSessionStart(t *testing.T) {
 	}
 
 	entries, bad, err := acctlog.ReadSessions(home+"/usage-data", "")
-	if err != nil || bad != 0 || len(entries) != 12 {
-		t.Fatalf("三家工具各 4 种 source 应登记 12 条：got %d (bad=%d err=%v)", len(entries), bad, err)
+	if err != nil || bad != 0 || len(entries) != 8 {
+		t.Fatalf("两家工具各 4 种 source 应登记 8 条：got %d (bad=%d err=%v)", len(entries), bad, err)
 	}
 
 	blocker := home + "/not-a-dir"
@@ -258,7 +250,7 @@ func TestMainSubcommandsUsageSwitchAndSessionStart(t *testing.T) {
 	t.Setenv("AGENT_USAGE_DATA_DIR", blocker)
 	stdout.Reset()
 	stderr.Reset()
-	if code := runWithIO([]string{"session-start"}, strings.NewReader(`{"session_id":"`+handoffID+`","source":"startup"}`), &stdout, &stderr); code != 0 || stdout.Len() != 0 || !strings.Contains(stderr.String(), "zeta-helper session-start:") {
+	if code := runWithIO([]string{"session-start"}, strings.NewReader(`{"conversationId":"`+handoffID+`","source":"startup"}`), &stdout, &stderr); code != 0 || stdout.Len() != 0 || !strings.Contains(stderr.String(), "zeta-helper session-start:") {
 		t.Fatalf("登记失败行为不符：code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
 }

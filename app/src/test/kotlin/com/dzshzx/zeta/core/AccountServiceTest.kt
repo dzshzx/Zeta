@@ -139,11 +139,11 @@ class AccountServiceTest {
         val waiting = login.state as LoginState.WaitingCode
         assertEquals("https://claude.ai/oauth/authorize?code=true&state=fake", waiting.url)
 
-        login.submit("only-half")
+        login.submit("   ")
         flush()
         assertTrue(transport.calls("accounts.code").isEmpty())
         assertEquals(waiting.url, (login.state as LoginState.WaitingCode).url)
-        assertTrue((login.state as LoginState.WaitingCode).notice!!.contains("授权码不完整"))
+        assertTrue((login.state as LoginState.WaitingCode).notice!!.isNotEmpty())
 
         accountsReply =
             encodeAccounts(

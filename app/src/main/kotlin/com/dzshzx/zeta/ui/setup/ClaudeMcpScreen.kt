@@ -14,16 +14,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
-import com.dzshzx.zeta.core.HarnessDesc
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.claude.ClaudeConfigCore
-import com.dzshzx.zeta.core.claude.McpConnector
-import com.dzshzx.zeta.core.claude.McpServer
-import com.dzshzx.zeta.core.claude.McpState
-import com.dzshzx.zeta.core.claude.McpStatus
-import com.dzshzx.zeta.core.claude.McpTool
-import com.dzshzx.zeta.core.claude.McpToolBudget
 import com.dzshzx.zeta.core.clipLine
+import com.dzshzx.zeta.core.harness.HarnessConfigCore
+import com.dzshzx.zeta.core.harness.McpServer
+import com.dzshzx.zeta.core.harness.McpState
+import com.dzshzx.zeta.core.harness.McpStatus
+import com.dzshzx.zeta.core.harness.McpTool
+import com.dzshzx.zeta.core.harness.McpToolBudget
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
@@ -209,10 +207,6 @@ internal fun ClaudeMcpScreen(
                     onOpen = { detail = it },
                 )
             }
-            val connectors = status?.connectors.orEmpty()
-            if (connectors.isNotEmpty()) {
-                item(key = "connectors") { ConnectorsGroup(connectors, Harnesses.desc(harness)) }
-            }
         }
 
         SlideInPage(detail, onBack = { detail = null }) { server ->
@@ -316,25 +310,7 @@ internal fun McpToolBudgetGroup(
     }
 }
 
-@Composable
-private fun ConnectorsGroup(connectors: List<McpConnector>, desc: HarnessDesc) {
-    PreferenceGroup(
-        title = Strings.setupMcpConnectors(desc.short),
-        footer = desc.site.ifEmpty { null }?.let(Strings::setupManagedOnSite),
-    ) {
-        connectors.forEach {
-            item(key = it.name) {
-                ValueRow(
-                    it.label,
-                    stateLabel(it.state),
-                    color = stateColor(it.state),
-                )
-            }
-        }
-    }
-}
-
-private fun ClaudeConfigCore.addFromDraft(draft: ServerDraft) {
+private fun HarnessConfigCore.addFromDraft(draft: ServerDraft) {
     when (draft.type) {
         "stdio" -> addStdioServerForm(draft.name, draft.command, draft.argsText, draft.envText)
         else -> addHttpServer(draft.name, draft.type, draft.url, draft.token)
@@ -712,7 +688,7 @@ internal class McpTools(
 
 @Composable
 internal fun rememberMcpTools(
-    client: ClaudeConfigCore,
+    client: HarnessConfigCore,
     serverScope: String,
     name: String,
     oauth: Boolean,

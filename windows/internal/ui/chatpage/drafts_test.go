@@ -12,7 +12,6 @@ import (
 	"github.com/dzshzx/Zeta/client/drafts"
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
-	"github.com/dzshzx/Zeta/hub/chat/items"
 	comp "github.com/dzshzx/Zeta/hub/composer"
 	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
@@ -133,30 +132,6 @@ func TestDraftsSaveAfterTypingStops(t *testing.T) {
 	}
 }
 
-func TestDraftsIgnoreMessageBeingEdited(t *testing.T) {
-	f := openedForActions(t)
-	f.click(t, "消息")
-	f.tt.Type("还没发的草稿")
-	if err := f.tt.RightClick("看看有什么文件"); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.tt.ChooseMenuItem("编辑"); err != nil {
-		t.Fatal(err)
-	}
-	f.tt.Frame()
-	f.app.pane.draft = "看看有什么 Go 文件"
-	tester.Refresh(f.tt)
-	f.tt.Advance(comp.DraftSaveDelay)
-	if saved := drafts.Decode(draftsOnDisk(t, f)); len(saved) != 1 || saved[0].Text != "还没发的草稿" {
-		t.Fatalf("编辑时存的：%+v", saved)
-	}
-	f.newChat(t)
-	f.click(t, "修登录页")
-	if f.app.pane.draft != "还没发的草稿" || f.app.pane.acts.editing != nil {
-		t.Fatalf("回来后输入栏：%q", f.app.pane.draft)
-	}
-}
-
 func TestRowDrafts(t *testing.T) {
 	f := newChatFixture(t)
 	marked := func() (bool, string) {
@@ -265,30 +240,5 @@ func TestRestoreDraftIgnoresStaleAsyncCallback(t *testing.T) {
 	}
 	if len(f.app.pane.att.Images) != 0 {
 		t.Fatalf("已发送消息后，晚到的草稿图片不应混入输入栏：%d 张", len(f.app.pane.att.Images))
-	}
-
-	// 场景 2：中途进入编辑模式后，晚到的恢复回调同样不得混入输入栏
-	f.app.post = origPost
-	f.click(t, "消息")
-	f.tt.Type("第二份带图草稿")
-	f.app.pane.att.AddImage(coreapi.Image{MediaType: "image/png", Data: jpeg}, "", nil)
-	f.tt.Frame()
-	f.tt.Advance(comp.DraftSaveDelay)
-	f.app.SaveDrafts()
-	f.newChat(t)
-	f.app.drafts = nil
-
-	f.app.post = func(fn func()) { pending = append(pending, fn) }
-	f.click(t, "修登录页")
-	f.push(`"can_rewind":true`)
-	f.app.beginEdit(f.app.pane, items.Item{ID: "u-2", Kind: items.User, Text: "编辑原文", Rewindable: true}, 1)
-	for _, fn := range pending {
-		fn()
-	}
-	if f.app.pane.att.Loading != 0 {
-		t.Fatalf("编辑态回调后 loading 应归零，实际 %d", f.app.pane.att.Loading)
-	}
-	if len(f.app.pane.att.Images) != 0 {
-		t.Fatalf("进入编辑态后，晚到的草稿图片不应混入输入栏：%d 张", len(f.app.pane.att.Images))
 	}
 }

@@ -14,9 +14,18 @@ import (
 	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/accounts/agy"
 	"github.com/dzshzx/Zeta/helper/agystore"
-	"github.com/dzshzx/Zeta/helper/claudecfg"
+	"github.com/dzshzx/Zeta/helper/harnesscfg"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 )
+
+func mustCfgHarness(t *testing.T, s *harnesscfg.Store, name string) *harnesscfg.Store {
+	t.Helper()
+	sub, err := s.ForHarness(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sub
+}
 
 func TestAgyRelayOpsProvidesWithModelLockAndNoNestingDeadlock(t *testing.T) {
 	home := t.TempDir()
@@ -26,18 +35,18 @@ func TestAgyRelayOpsProvidesWithModelLockAndNoNestingDeadlock(t *testing.T) {
 	}
 
 	// 同 goroutine 持有 WithModelLock 时调用 ensureAgySessionStartHook 与 UpdateAgySettings 不得死锁。
-	cfgStore := claudecfg.NewWithOptions(home, claudecfg.Options{
-		Relay: func(h harnessdef.Harness, targetHome string) claudecfg.RelayOps {
+	cfgStore := mustCfgHarness(t, harnesscfg.NewWithOptions(home, harnesscfg.Options{
+		Relay: func(h harnessdef.Harness, targetHome string) harnesscfg.RelayOps {
 			return Of(h).RelayOps(targetHome)
 		},
-	}).ForHarness("agy")
+	}), "agy")
 
 	sandbox := true
 	if err := ops.WithModelLock(func() error {
 		if err := ensureAgySessionStartHook(home); err != nil {
 			return err
 		}
-		_, err := cfgStore.UpdateAgySettings(context.Background(), claudecfg.AgySettingsPatch{
+		_, err := cfgStore.UpdateAgySettings(context.Background(), harnesscfg.AgySettingsPatch{
 			EnableTerminalSandbox: &sandbox,
 		})
 		return err
@@ -106,11 +115,11 @@ func TestAgyModelLockSerializesRelaySwitchAndSetDefaultModel(t *testing.T) {
 			t.Fatalf("SaveRelay: %v", err)
 		}
 
-		wiredStore := claudecfg.NewWithOptions(home, claudecfg.Options{
-			Relay: func(h harnessdef.Harness, targetHome string) claudecfg.RelayOps {
+		wiredStore := mustCfgHarness(t, harnesscfg.NewWithOptions(home, harnesscfg.Options{
+			Relay: func(h harnessdef.Harness, targetHome string) harnesscfg.RelayOps {
 				return Of(h).RelayOps(targetHome)
 			},
-		}).ForHarness("agy")
+		}), "agy")
 
 		start := make(chan struct{})
 		var wg sync.WaitGroup
@@ -126,7 +135,7 @@ func TestAgyModelLockSerializesRelaySwitchAndSetDefaultModel(t *testing.T) {
 			defer wg.Done()
 			<-start
 			_, err := wiredStore.SetDefaultModel(ctx, "local-model")
-			if err != nil && !errors.Is(err, claudecfg.ErrConflict) {
+			if err != nil && !errors.Is(err, harnesscfg.ErrConflict) {
 				t.Errorf("SetDefaultModel: %v", err)
 			}
 		}()
@@ -193,12 +202,12 @@ func TestAgySettingsConcurrentWritesAcrossAccountsClaudecfgAndHooks(t *testing.T
 		t.Fatal(err)
 	}
 
-	wiredStore := claudecfg.NewWithOptions(home, claudecfg.Options{
-		Relay: func(h harnessdef.Harness, targetHome string) claudecfg.RelayOps {
+	wiredStore := mustCfgHarness(t, harnesscfg.NewWithOptions(home, harnesscfg.Options{
+		Relay: func(h harnessdef.Harness, targetHome string) harnesscfg.RelayOps {
 			return Of(h).RelayOps(targetHome)
 		},
-	}).ForHarness("agy")
-	bareStore := claudecfg.New(home).ForHarness("agy")
+	}), "agy")
+	bareStore := mustCfgHarness(t, harnesscfg.New(home), "agy")
 
 	start := make(chan struct{})
 	var wg sync.WaitGroup
@@ -227,23 +236,23 @@ func TestAgySettingsConcurrentWritesAcrossAccountsClaudecfgAndHooks(t *testing.T
 	run("wired_update_agy_settings", func() error {
 		sandbox := true
 		ws := []string{"/w/alpha", "/w/beta"}
-		_, err := wiredStore.UpdateAgySettings(ctx, claudecfg.AgySettingsPatch{
+		_, err := wiredStore.UpdateAgySettings(ctx, harnesscfg.AgySettingsPatch{
 			EnableTerminalSandbox: &sandbox,
 			TrustedWorkspaces:     &ws,
-			GCP:                   &claudecfg.AgyGCP{Project: "gcp-proj", Location: "asia-east1"},
+			GCP:                   &harnesscfg.AgyGCP{Project: "gcp-proj", Location: "asia-east1"},
 		})
 		return err
 	})
 	run("bare_update_agy_settings", func() error {
 		policy := harnessdef.AgyReviewProceed
-		_, err := bareStore.UpdateAgySettings(ctx, claudecfg.AgySettingsPatch{
+		_, err := bareStore.UpdateAgySettings(ctx, harnesscfg.AgySettingsPatch{
 			ArtifactReviewPolicy: &policy,
 		})
 		return err
 	})
 	run("bare_add_permission_rule", func() error {
-		_, err := bareStore.AddPermissionRuleView(claudecfg.PermissionsQuery{}, claudecfg.Rule{
-			Behavior: claudecfg.Allow,
+		_, err := bareStore.AddPermissionRuleView(harnesscfg.PermissionsQuery{}, harnesscfg.Rule{
+			Behavior: harnesscfg.Allow,
 			Text:     "command(git status)",
 		})
 		return err

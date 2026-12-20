@@ -45,8 +45,8 @@ func TestSystemSettingsThroughServe(t *testing.T) {
 	if num(t, got["idle_minutes"]) != sessionproto.DefaultIdleMinutes {
 		t.Fatalf("没设时：%v", got)
 	}
-	if got := asObj(a.ok("system.set_settings", `"idle_minutes":30,"default_harness":"agy","auto_title":false,"auto_compact_percent":70,"default_cwd":"/workspace/demo"`)); num(t, got["idle_minutes"]) != 30 ||
-		got["default_harness"] != "agy" || got["auto_title"] != false || num(t, got["auto_compact_percent"]) != 70 || got["default_cwd"] != "/workspace/demo" {
+	if got := asObj(a.ok("system.set_settings", `"idle_minutes":30,"default_harness":"agy","auto_title":false,"default_cwd":"/workspace/demo"`)); num(t, got["idle_minutes"]) != 30 ||
+		got["default_harness"] != "agy" || got["auto_title"] != false || got["default_cwd"] != "/workspace/demo" {
 		t.Fatalf("批量写入后：%v", got)
 	}
 	// 客户端 B 应收到实时广播
@@ -68,7 +68,7 @@ func TestSystemSettingsThroughServe(t *testing.T) {
 	if got := host.ReadIdleLimit(e.Home, e.Name); got != 0 {
 		t.Fatalf("不自动结束：守护进程读到 %d", got)
 	}
-	for _, bad := range []string{`"idle_minutes":-1`, `"idle_minutes":1441`, `"default_harness":"unknown"`, `"auto_compact_percent":101`, `"default_cwd":"relative/path"`} {
+	for _, bad := range []string{`"idle_minutes":-1`, `"idle_minutes":1441`, `"default_harness":"unknown"`, `"default_cwd":"relative/path"`} {
 		if r := a.call("system.set_settings", bad); r["ok"] != false {
 			t.Fatalf("%s：%v", bad, r)
 		}

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 )
 
 func TestBackgroundRunCommandLifecycleAndManageTaskKill(t *testing.T) {
@@ -25,9 +26,10 @@ func TestBackgroundRunCommandLifecycleAndManageTaskKill(t *testing.T) {
 	out.Reset()
 	var sawChanged, sawStarted bool
 	for _, ev := range lines {
-		switch ev["subtype"] {
-		case "background_tasks_changed":
-			list, _ := ev["tasks"].([]any)
+		p := busEvPayload(ev)
+		switch busEvKind(ev) {
+		case bridgeproto.KindBackgroundTasksChanged:
+			list, _ := p["tasks"].([]any)
 			if len(list) == 1 {
 				item, _ := list[0].(map[string]any)
 				if item["task_id"] == "11111111-2222-3333-4444-555555555555/task-9" &&
@@ -36,12 +38,12 @@ func TestBackgroundRunCommandLifecycleAndManageTaskKill(t *testing.T) {
 					sawChanged = true
 				}
 			}
-		case "task_started":
-			if ev["task_id"] == "11111111-2222-3333-4444-555555555555/task-9" &&
-				ev["tool_use_id"] == "cmd-bg-1" &&
-				ev["task_type"] == "local_bash" &&
-				ev["is_backgrounded"] == true &&
-				ev["description"] == "Run full tests" {
+		case bridgeproto.KindTaskStarted:
+			if p["task_id"] == "11111111-2222-3333-4444-555555555555/task-9" &&
+				p["tool_use_id"] == "cmd-bg-1" &&
+				p["task_type"] == "local_bash" &&
+				p["is_backgrounded"] == true &&
+				p["description"] == "Run full tests" {
 				sawStarted = true
 			}
 		}
@@ -54,13 +56,14 @@ func TestBackgroundRunCommandLifecycleAndManageTaskKill(t *testing.T) {
 	lines = decodeLines(t, &out)
 	var sawNotif, sawEmpty bool
 	for _, ev := range lines {
-		switch ev["subtype"] {
-		case "task_notification":
-			if ev["task_id"] == "11111111-2222-3333-4444-555555555555/task-9" && ev["status"] == "stopped" {
+		p := busEvPayload(ev)
+		switch busEvKind(ev) {
+		case bridgeproto.KindTaskCompleted:
+			if p["task_id"] == "11111111-2222-3333-4444-555555555555/task-9" && p["status"] == "stopped" {
 				sawNotif = true
 			}
-		case "background_tasks_changed":
-			list, _ := ev["tasks"].([]any)
+		case bridgeproto.KindBackgroundTasksChanged:
+			list, _ := p["tasks"].([]any)
 			if len(list) == 0 {
 				sawEmpty = true
 			}
@@ -120,12 +123,13 @@ func TestBackgroundRunWorkflowLifecycleAndCompletion(t *testing.T) {
 	out.Reset()
 	var sawStarted bool
 	for _, ev := range lines {
-		if ev["subtype"] == "task_started" &&
-			ev["task_id"] == parentID+"/task-7" &&
-			ev["tool_use_id"] == "wf-bg-1" &&
-			ev["task_type"] == "local_bash" &&
-			ev["is_backgrounded"] == true &&
-			ev["description"] == "Parallel module audit" {
+		p := busEvPayload(ev)
+		if busEvKind(ev) == bridgeproto.KindTaskStarted &&
+			p["task_id"] == parentID+"/task-7" &&
+			p["tool_use_id"] == "wf-bg-1" &&
+			p["task_type"] == "local_bash" &&
+			p["is_backgrounded"] == true &&
+			p["description"] == "Parallel module audit" {
 			sawStarted = true
 		}
 	}
@@ -138,7 +142,8 @@ func TestBackgroundRunWorkflowLifecycleAndCompletion(t *testing.T) {
 	lines = decodeLines(t, &out)
 	var sawDone bool
 	for _, ev := range lines {
-		if ev["subtype"] == "task_notification" && ev["task_id"] == parentID+"/task-7" && ev["status"] == "completed" {
+		p := busEvPayload(ev)
+		if busEvKind(ev) == bridgeproto.KindTaskCompleted && p["task_id"] == parentID+"/task-7" && p["status"] == "completed" {
 			sawDone = true
 		}
 	}
@@ -313,18 +318,18 @@ func TestReconcileLocalBashWithoutAgyDirAndLogTail(t *testing.T) {
 	if len(resps) != 3 {
 		t.Fatalf("control responses = %d, want 3: %v", len(resps), resps)
 	}
-	r0, _ := resps[0]["response"].(map[string]any)
-	r0Body, _ := r0["response"].(map[string]any)
-	if r0["subtype"] != "success" || r0Body["output"] != "前导日志中文测试输出" {
+	r0 := busEvPayload(resps[0])
+	r0Body, _ := r0["result"].(map[string]any)
+	if r0["ok"] != true || r0Body["output"] != "前导日志中文测试输出" {
 		t.Fatalf("req-log = %v", resps[0])
 	}
-	r1, _ := resps[1]["response"].(map[string]any)
-	r1Body, _ := r1["response"].(map[string]any)
-	if r1["subtype"] != "success" || r1Body["output"] != "" {
+	r1 := busEvPayload(resps[1])
+	r1Body, _ := r1["result"].(map[string]any)
+	if r1["ok"] != true || r1Body["output"] != "" {
 		t.Fatalf("req-pending = %v", resps[1])
 	}
-	r2, _ := resps[2]["response"].(map[string]any)
-	if r2["subtype"] != "error" {
+	r2 := busEvPayload(resps[2])
+	if ok, _ := r2["ok"].(bool); ok {
 		t.Fatalf("req-missing = %v, want error", resps[2])
 	}
 }
@@ -463,9 +468,9 @@ func TestManageTaskCompletionOrder(t *testing.T) {
 				b.pollAsyncTasks()
 				n := 0
 				for _, e := range decodeLines(t, &out) {
-					if e["subtype"] == "task_notification" {
+					if busEvKind(e) == bridgeproto.KindTaskCompleted {
 						n++
-						if e["status"] != tc.want {
+						if busEvPayload(e)["status"] != tc.want {
 							t.Fatalf("终态 %v，期望 %s", e, tc.want)
 						}
 					}

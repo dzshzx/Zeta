@@ -5,10 +5,10 @@ import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.LocalDateSerializer
 import com.dzshzx.zeta.core.LocalTimeSerializer
 import com.dzshzx.zeta.core.RelayDraft
-import com.dzshzx.zeta.core.claude.AgyGCP
-import com.dzshzx.zeta.core.claude.AgyOrchestrator
-import com.dzshzx.zeta.core.claude.AgySandboxProxy
-import com.dzshzx.zeta.core.claude.AgySettings
+import com.dzshzx.zeta.core.harness.AgyGCP
+import com.dzshzx.zeta.core.harness.AgyOrchestrator
+import com.dzshzx.zeta.core.harness.AgySandboxProxy
+import com.dzshzx.zeta.core.harness.AgySettings
 import com.dzshzx.zeta.core.notify.RuleDraft
 import com.dzshzx.zeta.core.notify.TimeWindow
 import com.dzshzx.zeta.ui.components.jsonSaver
@@ -20,7 +20,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RunParamsAndJsonSaverTest {
@@ -34,41 +33,27 @@ class RunParamsAndJsonSaverTest {
 
     @Test
     fun runParamsWithHarnessClearsModelAndMigratesPermissionMode() {
-        val claudeBypass =
+        val agyAll =
             RunParams(
-                harness = Harnesses.CLAUDE,
+                harness = Harnesses.AGY,
                 cwd = "/workspace",
-                model = "claude-sonnet-4-6",
-                mode = "bypassPermissions",
-                allowAll = false,
+                model = "gemini-4-neon",
+                mode = "auto",
+                allowAll = true,
             )
-        assertSame(claudeBypass, claudeBypass.withHarness(Harnesses.CLAUDE))
+        assertSame(agyAll, agyAll.withHarness(Harnesses.AGY))
 
-        val toAgy = claudeBypass.withHarness(Harnesses.AGY)
-        assertEquals(Harnesses.AGY, toAgy.harness)
-        assertEquals("/workspace", toAgy.cwd)
-        assertNull(toAgy.model)
-        assertEquals("auto", toAgy.mode)
-        assertTrue(toAgy.allowAll)
+        val toCodex = agyAll.withHarness(Harnesses.CODEX)
+        assertEquals(Harnesses.CODEX, toCodex.harness)
+        assertEquals("/workspace", toCodex.cwd)
+        assertNull(toCodex.model)
+        assertFalse(toCodex.allowAll)
 
-        val backToClaude = toAgy.copy(model = "gemini-pro").withHarness(Harnesses.CLAUDE)
-        assertEquals(Harnesses.CLAUDE, backToClaude.harness)
-        assertNull(backToClaude.model)
-        assertEquals("auto", backToClaude.mode)
-        assertFalse(backToClaude.allowAll)
-
-        val claudeEdits =
-            RunParams(
-                harness = Harnesses.CLAUDE,
-                cwd = "",
-                model = "opus",
-                mode = "acceptEdits",
-                allowAll = false,
-            )
-        val agyEdits = claudeEdits.withHarness(Harnesses.AGY)
-        assertEquals("acceptEdits", agyEdits.mode)
-        assertFalse(agyEdits.allowAll)
-        assertNull(agyEdits.model)
+        val backToAgy = toCodex.copy(model = "gpt-5").withHarness(Harnesses.AGY)
+        assertEquals(Harnesses.AGY, backToAgy.harness)
+        assertNull(backToAgy.model)
+        assertEquals("auto", backToAgy.mode)
+        assertFalse(backToAgy.allowAll)
     }
 
     @Test

@@ -123,7 +123,7 @@ class BackgroundRunEventDrivenTest {
                     put("key", "k-1")
                     put("title", "后台巡检")
                     put("cwd", "/workspace/claude")
-                    put("harness", Harnesses.CLAUDE)
+                    put("harness", Harnesses.AGY)
                     put("busy", busy)
                 }
             }
@@ -156,7 +156,7 @@ class BackgroundRunEventDrivenTest {
                     put("key", "k-1")
                     put("title", "后台巡检")
                     put("cwd", "/workspace/claude")
-                    put("harness", Harnesses.CLAUDE)
+                    put("harness", Harnesses.AGY)
                     put("busy", true)
                 }
             }

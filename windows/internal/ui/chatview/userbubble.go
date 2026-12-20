@@ -7,7 +7,6 @@ import (
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
-	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
@@ -40,13 +39,6 @@ func (ch *Chat) userBubble(it items.Item, row int) {
 	line.OnHover(hover.Set).Children(func() {
 		ui.Show(func() bool { return hover.Get() || line.FocusWithin() }, func() {
 			ui.Row().Style(s.Align(s.Center), s.Margin(6, 0, 0, 0)).Children(func() {
-				ui.Show(viewstate.Bind(func() bool { return it.Rewindable && ch.EditUser != nil && line.Size().Get().Width >= 360 }), func() {
-					widget.FlatButtonTip(widget.IconEdit, locales.ChatEditMessage(), widget.FlatMD, 6).KeepFocus().OnClick(viewstate.Action(func() {
-						if ch.EditUser != nil {
-							ch.EditUser(it, ch.laterThan(row))
-						}
-					}))
-				})
 				widget.FlatCopyAction(new(time.Time), locales.ChatCopyMessage(), func() { copyMessage(it.Text, ch.FormatPrompt) }, widget.FlatMD).KeepFocus()
 			})
 		})

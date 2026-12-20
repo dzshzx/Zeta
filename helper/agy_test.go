@@ -11,9 +11,9 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
-	"github.com/dzshzx/Zeta/helper/claudecfg"
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/core"
+	"github.com/dzshzx/Zeta/helper/harnesscfg"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/configrpc"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
@@ -24,7 +24,7 @@ import (
 const (
 	agyParentID = "11111111-aaaa-4444-bbbb-222222222222"
 	agyChildID  = "33333333-cccc-4444-dddd-444444444444"
-	claudeID    = "55555555-eeee-4444-ffff-666666666666"
+	codexTestID = "55555555-eeee-4444-ffff-666666666666"
 )
 
 func seedAgySession(t *testing.T, e *env) string {
@@ -50,20 +50,21 @@ func seedAgySession(t *testing.T, e *env) string {
 func TestAgySessionListAndHistory(t *testing.T) {
 	e := testEnv(t)
 	parentPath := seedAgySession(t, e)
-	writeLines(t, e.Root+"/-demo/"+claudeID+".jsonl",
-		`{"type":"user","cwd":"/workspace/demo","message":{"content":"Claude 问题"}}`,
-		`{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"Claude 回答"}]}}`,
+	writeLines(t, codexPath(e, codexTestID),
+		`{"timestamp":"2026-11-28T07:00:00Z","type":"session_meta","payload":{"id":"`+codexTestID+`","cwd":"/workspace/demo","source":"cli"}}`,
+		`{"timestamp":"2026-11-28T07:00:01Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Codex 问题"}]}}`,
+		`{"timestamp":"2026-11-28T07:00:02Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Codex 回答"}]}}`,
 	)
 
 	listOut := sessions.Snapshot(e)
 	if len(listOut) != 2 {
-		t.Fatalf("list 应含父 agy 会话与 claude 会话（不含子代理）：%v", listOut)
+		t.Fatalf("list 应含父 agy 会话与 codex 会话（不含子代理）：%v", listOut)
 	}
 	byID := map[string]obj{}
 	for _, row := range listOut {
 		byID[asString(row["id"])] = row
 	}
-	if byID[agyParentID]["harness"] != "agy" || byID[agyParentID]["title"] != "登录修复" || byID[claudeID]["harness"] != "claude" {
+	if byID[agyParentID]["harness"] != "agy" || byID[agyParentID]["title"] != "登录修复" || byID[codexTestID]["harness"] != "codex" {
 		t.Fatalf("list harness/title 不对：%v", byID)
 	}
 
@@ -239,7 +240,7 @@ func TestAgyConfigModelsDefaultsAndCacheInvalidation(t *testing.T) {
 	}
 	t.Cleanup(func() { configrpc.ProbeAgyModels = origProbe })
 
-	store := configrpc.NewStoreFor(home, "", func(h harnessdef.Harness, home string) claudecfg.RelayOps {
+	store := configrpc.NewStoreFor(home, "", func(h harnessdef.Harness, home string) harnesscfg.RelayOps {
 		return harness.Of(h).RelayOps(home)
 	})
 	ctx := context.Background()

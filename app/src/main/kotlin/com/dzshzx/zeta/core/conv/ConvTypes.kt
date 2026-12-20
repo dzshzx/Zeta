@@ -183,6 +183,10 @@ internal fun replyJson(reply: PermissionReply): JsonObject = buildJsonObject {
             put("kind", "answer")
             putAnswers(reply.answers, reply.notes)
         }
+        is PermissionReply.SelectOption -> {
+            put("kind", "select_option")
+            put("option_id", reply.optionId)
+        }
         is PermissionReply.Clarify -> {
             put("kind", "clarify")
             putAnswers(reply.answers, reply.notes)

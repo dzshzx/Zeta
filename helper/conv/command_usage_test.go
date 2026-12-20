@@ -56,43 +56,6 @@ func TestCommandUsageAgyFrequencyAndRecency(t *testing.T) {
 	}
 }
 
-func TestCommandUsageClaudeNativeMergeReadOnly(t *testing.T) {
-	dir := t.TempDir()
-	home := filepath.Join(dir, "home")
-	if err := os.MkdirAll(home, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	now := time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
-	claudeJSON := filepath.Join(home, ".claude.json")
-	nativeBytes := []byte(`{"skillUsage":{"simplify":{"usageCount":20,"lastUsedAt":` +
-		jsonNumber(now.Add(-2*time.Hour).UnixMilli()) +
-		`},"revise":{"usageCount":2,"lastUsedAt":` +
-		jsonNumber(now.Add(-30*24*time.Hour).UnixMilli()) +
-		`}}}`)
-	if err := os.WriteFile(claudeJSON, nativeBytes, 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	store := NewCommandStore(filepath.Join(dir, "commands.json")).WithHome(home)
-	store.now = func() time.Time { return now }
-	rawCmds := json.RawMessage(`[{"name":"compact"},{"name":"revise"},{"name":"simplify"},{"name":"clear"}]`)
-
-	if !store.RecordFromMessage(sessionproto.HarnessClaude, "/compact", rawCmds) {
-		t.Fatal("应记录 /compact")
-	}
-
-	got := commandNamesFromJSON(t, store.rankFor(sessionproto.HarnessClaude, rawCmds))
-	want := []string{"simplify", "compact", "revise", "clear"}
-	if !slices.Equal(got, want) {
-		t.Fatalf("Claude 排序 = %v，要 %v", got, want)
-	}
-
-	after, err := os.ReadFile(claudeJSON)
-	if err != nil || string(after) != string(nativeBytes) {
-		t.Fatalf("~/.claude.json 被意外改写：%s", string(after))
-	}
-}
-
 func TestCommandUsageCodexNativeRoundTripAndStrip(t *testing.T) {
 	dir := t.TempDir()
 	home := filepath.Join(dir, "home")
@@ -165,8 +128,7 @@ func TestConversationReRanksOnUserSendAndIgnoresBackground(t *testing.T) {
 		t.Fatalf("initialize：%v", initReqs)
 	}
 	id := initReqs[0]["request_id"].(string)
-	h.feed(c, l, `{"type":"control_response","response":{"subtype":"success","request_id":"`+id+
-		`","response":{"commands":[{"name":"compact"},{"name":"plan"},{"name":"revise"}]}}}`)
+	h.respond(c, l, id, `{"commands":[{"name":"compact"},{"name":"plan"},{"name":"revise"}]}`, "")
 
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "/plan 定时任务", "mode": "default"})
 	h.settle(c)
@@ -199,11 +161,6 @@ func writeJSONFile(t *testing.T, path string, v any) {
 	if err := os.WriteFile(path, b, 0o600); err != nil {
 		t.Fatal(err)
 	}
-}
-
-func jsonNumber(n int64) string {
-	b, _ := json.Marshal(n)
-	return string(b)
 }
 
 func jsonString(s string) string {

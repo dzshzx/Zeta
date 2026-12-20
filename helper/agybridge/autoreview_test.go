@@ -2,6 +2,8 @@ package agybridge
 
 import (
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 )
 
 func TestFormatAutoReviewReason(t *testing.T) {
@@ -123,10 +125,10 @@ func TestPermissionAutoReviewReason(t *testing.T) {
 		},
 	})
 
-	ev := h.waitOut("确认弹出", func(ev map[string]any) bool { return ev["type"] == "control_request" })
-	req, _ := ev["request"].(map[string]any)
+	ev := h.waitOut("确认弹出", func(ev map[string]any) bool { return busEvKind(ev) == bridgeproto.KindPermissionRequest })
+	payload := busEvPayload(ev)
 	const want = "accept-edits: default fallback"
-	if got, _ := req["decision_reason"].(string); got != want {
+	if got, _ := payload["decision_reason"].(string); got != want {
 		t.Fatalf("decision_reason = %q, want %q", got, want)
 	}
 }

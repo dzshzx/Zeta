@@ -8,9 +8,9 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-// 这一组是 config.* 方法：读写那台主机上 Claude Code 自己的配置（~/.claude、~/.claude.json），
-// 逻辑在 helper/claudecfg，结果类型照它的 JSON。要按工作目录找的（记忆的默认项目、MCP 的本地配置、权限页列的 MCP 服务器）
-// 由调用方给 cwd（设备的默认工作目录），空串是那边的家目录。标「慢」的要跑 claude 或连 MCP 服务器，十几秒到一分钟。
+// 这一组是 config.* 方法：读写那台主机上各工具自己的配置（~/.gemini、~/.codex），
+// 逻辑在 helper/harnesscfg，结果类型照它的 JSON。要按工作目录找的（规则文件的默认项目、MCP 的本地配置、权限页列的 MCP 服务器）
+// 由调用方给 cwd（设备的默认工作目录），空串是那边的家目录。
 
 // ModelCatalog 是生效中转和它的默认模型、模型列表。没有生效中转时三个字段都为空。
 type ModelCatalog = sessionproto.ModelCatalog
@@ -20,16 +20,15 @@ func (cl *Client) ModelCatalog(ctx context.Context) (ModelCatalog, error) {
 	return get[ModelCatalog](ctx, cl.c, "config.models.read", nil)
 }
 
-// Defaults 是一台主机上新对话的默认值，生效中转的模型优先于 ~/.claude/settings.json 的模型。
+// Defaults 是一台主机上新对话的默认值。
 type Defaults struct {
-	Model              string        `json:"model"`                        // 空是 Claude Code 内置的默认模型
-	PermissionMode     string        `json:"permissionMode"`               // 空是逐项确认；Antigravity 是 default、acceptEdits、plan、auto 之一
-	Efforts            []ModelEffort `json:"efforts"`                      // 按模型存的思考强度
-	Effort             string        `json:"effort"`                       // 没单独设的模型用的那一档
-	CompactWindow      int64         `json:"compactWindow"`                // 上下文窗口（token 数），0 是按模型的
-	AutoCompactEnabled *bool         `json:"autoCompactEnabled,omitempty"` // settings.json 的 autoCompactEnabled；nil 表示未显式设置
+	Model          string        `json:"model"`          // 空是工具内置的默认模型
+	PermissionMode string        `json:"permissionMode"` // Antigravity 是 default、acceptEdits、plan、auto 之一
+	Efforts        []ModelEffort `json:"efforts"`        // 按模型存的思考强度
+	Effort         string        `json:"effort"`         // 没单独设的模型用的那一档
+	CompactWindow  int64         `json:"compactWindow"`  // 上下文窗口（token 数），0 是按模型的
 	// ToolPermission 只有 Antigravity 有：默认工具放行（request-review、proceed-in-sandbox、always-proceed、strict），
-	// Claude Code 为空。是 always-proceed 时各对话的「本对话全部放行」开着且关不掉
+	// 是 always-proceed 时各对话的「本对话全部放行」开着且关不掉
 	ToolPermission string `json:"toolPermission,omitempty"`
 	// AutoCompactTokenLimit 与 AutoCompactTokenLimitScope 只有 Codex CLI 有。
 	AutoCompactTokenLimit      int64  `json:"autoCompactTokenLimit,omitempty"`
@@ -51,7 +50,7 @@ type ModelEffort struct {
 	Level string `json:"level"`
 }
 
-// MinCompactWindow 是 Claude Code 肯认的最小上下文窗口，核心不写比它小的（helper/claudecfg.MinCompactWindow）。
+// MinCompactWindow 是允许写入的最小上下文窗口，核心不写比它小的（helper/harnesscfg.MinCompactWindow）。
 const MinCompactWindow = 100_000
 
 // Defaults 读新对话的默认值（config.defaults.read）。
@@ -94,11 +93,6 @@ func (cl *Client) SetCompactWindow(ctx context.Context, tokens int64) (Defaults,
 	return get[Defaults](ctx, cl.c, "config.defaults.setCompactWindow", params{"value": tokens})
 }
 
-// SetAutoCompactEnabled 写入远端 settings.json 的 autoCompactEnabled（config.defaults.setAutoCompact）。
-func (cl *Client) SetAutoCompactEnabled(ctx context.Context, enabled bool) (Defaults, error) {
-	return get[Defaults](ctx, cl.c, "config.defaults.setAutoCompact", params{"value": enabled})
-}
-
 // SetAutoCompactLimit 设置自动压缩比例，0 表示恢复默认。
 func (cl *Client) SetAutoCompactLimit(ctx context.Context, percent int) (Defaults, error) {
 	return get[Defaults](ctx, cl.c, "config.defaults.setAutoCompactLimit", params{"percent": percent})
@@ -134,12 +128,8 @@ type MemoryEntry struct {
 	Size        int64  `json:"size"`
 }
 
-// Memory 是记忆页的内容。
+// Memory 是规则/指令页的内容（AGENTS.md 与规则目录 .md）。
 type Memory struct {
-	AutoMemory   bool            `json:"autoMemory"`
-	AutoDream    bool            `json:"autoDream,omitempty"`
-	ForcedOff    bool            `json:"forcedOff"`
-	CustomDir    string          `json:"customDir"`
 	Instructions ConfigFile      `json:"instructions"`
 	Projects     []MemoryProject `json:"projects"`
 	Selected     string          `json:"selected"`
@@ -148,7 +138,7 @@ type Memory struct {
 	Files        []MemoryEntry   `json:"files"`
 }
 
-// Memory 读记忆页：cwd 是默认工作目录，project 空是它所在的项目（config.memory.read）。
+// Memory 读规则/指令页：cwd 是默认工作目录，project 空是它所在的项目（config.memory.read）。
 func (cl *Client) Memory(ctx context.Context, cwd, project string) (Memory, error) {
 	return get[Memory](ctx, cl.c, "config.memory.read", params{"cwd": cwd, "project": project})
 }
@@ -160,18 +150,18 @@ type Document struct {
 	Exists  bool   `json:"exists"`
 }
 
-// MaxMemoryFile 是记忆页上的文件能写多大，核心不写更大的（helper/claudecfg.MaxText）。
+// MaxMemoryFile 是规则页上的文件能写多大，核心不写更大的（helper/harnesscfg.MaxText）。
 const MaxMemoryFile = 1 << 20
 
-// ReadMemoryFile 读记忆页上的一个文件：只认 CLAUDE.md 和记忆目录里的 .md（config.memory.readFile）。
+// ReadMemoryFile 读规则页上的一个文件：只认 AGENTS.md / GEMINI.md 和规则目录里的 .md（config.memory.readFile）。
 func (cl *Client) ReadMemoryFile(ctx context.Context, path string) (Document, error) {
 	return get[Document](ctx, cl.c, "config.memory.readFile", params{"path": path})
 }
 
-// ErrConflict：文件在编辑期间被别人改过了（多半是 Claude 在对话里改的），这次没写。
+// ErrConflict：文件在编辑期间被别人改过了，这次没写。
 var ErrConflict = errors.New("文件在编辑期间被改过了")
 
-// WriteMemoryFile 写记忆页上的一个文件，返回新版本。sha 是读到时的版本（原来不存在时为空）；force 时不比对直接覆盖。
+// WriteMemoryFile 写规则页上的一个文件，返回新版本。sha 是读到时的版本（原来不存在时为空）；force 时不比对直接覆盖。
 // 被别人改过时返回 ErrConflict，什么都没写（config.memory.writeFile）。
 func (cl *Client) WriteMemoryFile(ctx context.Context, path, content, sha string, force bool) (string, error) {
 	r, err := get[struct {
@@ -187,19 +177,9 @@ func (cl *Client) WriteMemoryFile(ctx context.Context, path, content, sha string
 	return r.SHA, nil
 }
 
-// DeleteMemory 删一条记忆，连同 MEMORY.md 里指向它的那一行（config.memory.delete）。
+// DeleteMemory 删一条规则文件（config.memory.delete）。
 func (cl *Client) DeleteMemory(ctx context.Context, path string) error {
 	return call(ctx, cl.c, "config.memory.delete", params{"path": path})
-}
-
-// SetAutoMemory 打开或关掉自动记忆（config.memory.setAuto）。
-func (cl *Client) SetAutoMemory(ctx context.Context, on bool) error {
-	return call(ctx, cl.c, "config.memory.setAuto", params{"on": on})
-}
-
-// SetAutoDream 打开或关掉自动整理记忆（config.memory.setAutoDream）。
-func (cl *Client) SetAutoDream(ctx context.Context, on bool) error {
-	return call(ctx, cl.c, "config.memory.setAutoDream", params{"on": on})
 }
 
 // Skill 是用户装的一个 Skill。
@@ -368,26 +348,15 @@ type ServerView struct {
 	Bulk  BulkPair  `json:"bulk"`
 }
 
-// AutoModeConfig 是 Claude Code settings.json 顶层的 autoMode 规则集。
-type AutoModeConfig struct {
-	Allow       []string `json:"allow,omitempty"`
-	Environment []string `json:"environment,omitempty"`
-	HardDeny    []string `json:"hard_deny,omitempty"`
-	SoftDeny    []string `json:"soft_deny,omitempty"`
-}
-
 // Permissions 是工具权限页，由核心按规则算好。
 type Permissions struct {
-	Version                      string          `json:"version,omitempty"` // 持久化权限配置内容哈希
-	Rules                        []RuleView      `json:"rules"`
-	Builtin                      []ToolView      `json:"builtin"`
-	BuiltinBulk                  BulkPair        `json:"builtinBulk"`
-	Servers                      []ServerView    `json:"servers"`
-	ServerTools                  []ToolView      `json:"serverTools"`
-	Focus                        *ServerView     `json:"focus"` // 给了 Server 时它整体的设置；不在配置里的服务器也有
-	AutoMode                     *AutoModeConfig `json:"autoMode,omitempty"`
-	AdditionalDirectories        []string        `json:"additionalDirectories,omitempty"`
-	DisableBypassPermissionsMode string          `json:"disableBypassPermissionsMode,omitempty"`
+	Version     string       `json:"version,omitempty"` // 持久化权限配置内容哈希
+	Rules       []RuleView   `json:"rules"`
+	Builtin     []ToolView   `json:"builtin"`
+	BuiltinBulk BulkPair     `json:"builtinBulk"`
+	Servers     []ServerView `json:"servers"`
+	ServerTools []ToolView   `json:"serverTools"`
+	Focus       *ServerView  `json:"focus"` // 给了 Server 时它整体的设置；不在配置里的服务器也有
 }
 
 // PermissionGroup 是一键开关的一组：内置工具（Tools）或一个 MCP 服务器（Server）。
@@ -452,21 +421,6 @@ func (cl *Client) SetPermissionGroup(ctx context.Context, v PermissionView, g Pe
 	return get[Permissions](ctx, cl.c, "config.permissions.bulk", v.params(params{"group": g, "enable": enable}))
 }
 
-// SetAutoMode 更新 Claude Code 的 autoMode 规则集（config.permissions.setAutoMode）。
-func (cl *Client) SetAutoMode(ctx context.Context, v PermissionView, cfg *AutoModeConfig) (Permissions, error) {
-	return get[Permissions](ctx, cl.c, "config.permissions.setAutoMode", v.params(params{"autoMode": cfg}))
-}
-
-// SetAdditionalDirectories 更新 Claude Code 的 permissions.additionalDirectories（config.permissions.setAdditionalDirectories）。
-func (cl *Client) SetAdditionalDirectories(ctx context.Context, v PermissionView, dirs []string) (Permissions, error) {
-	return get[Permissions](ctx, cl.c, "config.permissions.setAdditionalDirectories", v.params(params{"directories": dirs}))
-}
-
-// SetDisableBypassPermissions 更新 Claude Code 的 permissions.disableBypassPermissionsMode（config.permissions.setDisableBypassPermissions）。
-func (cl *Client) SetDisableBypassPermissions(ctx context.Context, v PermissionView, value string) (Permissions, error) {
-	return get[Permissions](ctx, cl.c, "config.permissions.setDisableBypassPermissions", v.params(params{"value": value}))
-}
-
 // McpServer 是配置里的一个 MCP 服务器：密钥都只说有没有。
 type McpServer struct {
 	Name       string    `json:"name"`
@@ -494,17 +448,9 @@ type McpState struct {
 	Issue string `json:"issue"`
 }
 
-// McpConnector 是 Claude 账号的连接器：Name 是原名（claude.ai Gmail），Label 是给人看的（Gmail）。
-type McpConnector struct {
-	Name  string   `json:"name"`
-	Label string   `json:"label"`
-	State McpState `json:"state"`
-}
-
 // McpStatus 是健康检查的结果。
 type McpStatus struct {
-	Servers    map[string]McpState `json:"servers"`
-	Connectors []McpConnector      `json:"connectors"`
+	Servers map[string]McpState `json:"servers"`
 }
 
 // McpTool 是 MCP 服务器的一个工具。
@@ -824,8 +770,8 @@ func (cl *Client) SaveAgySettings(ctx context.Context, base AgySettings, draft A
 	return get[AgySettings](ctx, cl.c, "config.agy.settings.update", params{"base": base, "draft": draft})
 }
 
-// AgyPlugin 是一条已安装的插件摘要。
-type AgyPlugin struct {
+// Plugin 是一条已安装的插件摘要（跨工具共享：Antigravity、Codex）。
+type Plugin struct {
 	Name        string `json:"name"`
 	Version     string `json:"version,omitempty"`
 	Description string `json:"description,omitempty"`
@@ -835,37 +781,37 @@ type AgyPlugin struct {
 }
 
 // CanUpdate 报告插件是否支持更新；旧版核心未下发 updatable 字段（nil）时默认视为可更新。
-func (p AgyPlugin) CanUpdate() bool {
+func (p Plugin) CanUpdate() bool {
 	return p.Updatable == nil || *p.Updatable
 }
 
-// Plugins 列出已安装的 Antigravity 插件（config.plugins.list）。
-func (cl *Client) Plugins(ctx context.Context) ([]AgyPlugin, error) {
-	return get[[]AgyPlugin](ctx, cl.c, "config.plugins.list", nil)
+// Plugins 列出已安装的插件（config.plugins.list）。
+func (cl *Client) Plugins(ctx context.Context) ([]Plugin, error) {
+	return get[[]Plugin](ctx, cl.c, "config.plugins.list", nil)
 }
 
 // SetPluginEnabled 启停插件（config.plugins.setEnabled）。
-func (cl *Client) SetPluginEnabled(ctx context.Context, name string, enabled bool) ([]AgyPlugin, error) {
-	return get[[]AgyPlugin](ctx, cl.c, "config.plugins.setEnabled", params{"name": name, "enabled": enabled})
+func (cl *Client) SetPluginEnabled(ctx context.Context, name string, enabled bool) ([]Plugin, error) {
+	return get[[]Plugin](ctx, cl.c, "config.plugins.setEnabled", params{"name": name, "enabled": enabled})
 }
 
 // InstallPlugin 安装插件（慢；config.plugins.install）。
-func (cl *Client) InstallPlugin(ctx context.Context, target string) ([]AgyPlugin, error) {
-	return get[[]AgyPlugin](ctx, cl.c, "config.plugins.install", params{"target": target})
+func (cl *Client) InstallPlugin(ctx context.Context, target string) ([]Plugin, error) {
+	return get[[]Plugin](ctx, cl.c, "config.plugins.install", params{"target": target})
 }
 
 // UninstallPlugin 卸载插件（慢；config.plugins.uninstall）。
-func (cl *Client) UninstallPlugin(ctx context.Context, name string) ([]AgyPlugin, error) {
-	return get[[]AgyPlugin](ctx, cl.c, "config.plugins.uninstall", params{"name": name})
+func (cl *Client) UninstallPlugin(ctx context.Context, name string) ([]Plugin, error) {
+	return get[[]Plugin](ctx, cl.c, "config.plugins.uninstall", params{"name": name})
 }
 
 // UpdatePlugin 更新插件（慢；config.plugins.update）。
-func (cl *Client) UpdatePlugin(ctx context.Context, name string) ([]AgyPlugin, error) {
-	return get[[]AgyPlugin](ctx, cl.c, "config.plugins.update", params{"name": name})
+func (cl *Client) UpdatePlugin(ctx context.Context, name string) ([]Plugin, error) {
+	return get[[]Plugin](ctx, cl.c, "config.plugins.update", params{"name": name})
 }
 
-// AgyHookEntry 是 hooks.json 中的一个命名钩子条目。
-type AgyHookEntry struct {
+// HookEntry 是 hooks.json 中的一个命名钩子条目（跨工具共享）。
+type HookEntry struct {
 	Name         string   `json:"name"`
 	Scope        string   `json:"scope"`
 	Plugin       string   `json:"plugin,omitempty"`
@@ -880,8 +826,8 @@ type AgyHookEntry struct {
 	Rev          string   `json:"rev"` // 内容校验值，编辑和删除时原样带回
 }
 
-// AgyHookDraft 用于新建或更新钩子。
-type AgyHookDraft struct {
+// HookDraft 用于新建或更新钩子（跨工具共享）。
+type HookDraft struct {
 	OriginalName string `json:"originalName,omitempty"`
 	OriginalRev  string `json:"originalRev,omitempty"`
 	Name         string `json:"name"`
@@ -893,32 +839,32 @@ type AgyHookDraft struct {
 	Timeout      int    `json:"timeout,omitempty"`
 }
 
-// AgyHooksView 是聚合读取的钩子视图。
-type AgyHooksView struct {
-	UserPath    string         `json:"userPath"`
-	ProjectPath string         `json:"projectPath,omitempty"`
-	Disabled    bool           `json:"disabled,omitempty"`
-	Hooks       []AgyHookEntry `json:"hooks"`
+// HooksView 是聚合读取的钩子视图（跨工具共享）。
+type HooksView struct {
+	UserPath    string      `json:"userPath"`
+	ProjectPath string      `json:"projectPath,omitempty"`
+	Disabled    bool        `json:"disabled,omitempty"`
+	Hooks       []HookEntry `json:"hooks"`
 }
 
 // Hooks 读取用户/项目/插件钩子（config.hooks.read）。
-func (cl *Client) Hooks(ctx context.Context, cwd string) (AgyHooksView, error) {
-	return get[AgyHooksView](ctx, cl.c, "config.hooks.read", params{"cwd": cwd})
+func (cl *Client) Hooks(ctx context.Context, cwd string) (HooksView, error) {
+	return get[HooksView](ctx, cl.c, "config.hooks.read", params{"cwd": cwd})
 }
 
 // SetHookEnabled 切换钩子开关（config.hooks.setEnabled）。
-func (cl *Client) SetHookEnabled(ctx context.Context, cwd, scope, name string, enabled bool) (AgyHooksView, error) {
-	return get[AgyHooksView](ctx, cl.c, "config.hooks.setEnabled", params{"cwd": cwd, "scope": scope, "name": name, "enabled": enabled})
+func (cl *Client) SetHookEnabled(ctx context.Context, cwd, scope, name string, enabled bool) (HooksView, error) {
+	return get[HooksView](ctx, cl.c, "config.hooks.setEnabled", params{"cwd": cwd, "scope": scope, "name": name, "enabled": enabled})
 }
 
 // SaveHook 新建或修改钩子（config.hooks.save）。
-func (cl *Client) SaveHook(ctx context.Context, cwd string, draft AgyHookDraft) (AgyHooksView, error) {
-	return get[AgyHooksView](ctx, cl.c, "config.hooks.save", params{"cwd": cwd, "draft": draft})
+func (cl *Client) SaveHook(ctx context.Context, cwd string, draft HookDraft) (HooksView, error) {
+	return get[HooksView](ctx, cl.c, "config.hooks.save", params{"cwd": cwd, "draft": draft})
 }
 
-// DeleteHook 删除钩子（config.hooks.delete）；rev 是列出时的 AgyHookEntry.Rev。
-func (cl *Client) DeleteHook(ctx context.Context, cwd, scope, name, rev string) (AgyHooksView, error) {
-	return get[AgyHooksView](ctx, cl.c, "config.hooks.delete", params{"cwd": cwd, "scope": scope, "name": name, "rev": rev})
+// DeleteHook 删除钩子（config.hooks.delete）；rev 是列出时的 HookEntry.Rev。
+func (cl *Client) DeleteHook(ctx context.Context, cwd, scope, name, rev string) (HooksView, error) {
+	return get[HooksView](ctx, cl.c, "config.hooks.delete", params{"cwd": cwd, "scope": scope, "name": name, "rev": rev})
 }
 
 // AgySidecar 是一个后台 Sidecar 服务及其开关状态。

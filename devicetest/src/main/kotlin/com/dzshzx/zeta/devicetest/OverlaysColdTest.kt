@@ -1,7 +1,7 @@
 package com.dzshzx.zeta.devicetest
 
 import com.dzshzx.zeta.devicetest.kit.Device
-import com.dzshzx.zeta.devicetest.kit.FakeClaude
+import com.dzshzx.zeta.devicetest.kit.FakeAgy
 import com.dzshzx.zeta.devicetest.kit.RemoteHost
 import com.dzshzx.zeta.devicetest.kit.SETTINGS_APP
 import com.dzshzx.zeta.devicetest.kit.Step
@@ -21,7 +21,7 @@ import org.junit.Rule
 import org.junit.Test
 
 /**
- * 进程里没有任何界面时悬浮层照样出来：测试版被 force-stop 后不打开界面，以 root 直接发定时任务的到点广播，在后台跑一轮假 Claude
+ * 进程里没有任何界面时悬浮层照样出来：测试版被 force-stop 后不打开界面，以 root 直接发定时任务的到点广播，在后台跑一轮假 AGY
  * （先在主屏上开系统设置，再在后台屏幕上开，然后结束，两步后面各等测试放的标记；不写 display 时 open_app 默认开在后台屏幕上， 边缘流光只在主屏操作时出现，所以第一步写明
  * main）。期间主屏上应先后出现顶部胶囊、边缘流光（窗口标题 ZetaCapsule、ZetaEdgeGlow）， 一轮结束后有结果卡片（ZetaResultCard），全程没有 Zeta 的
  * Activity 窗口。
@@ -35,9 +35,9 @@ class OverlaysColdTest {
     @Test
     fun overlaysShowWithoutAnyActivity() {
         ZetaPrefs.set("scheduledTasks" to TASKS.toString())
-        FakeClaude.play(
+        FakeAgy.play(
             turn(
-                "假 Claude · 冷启动的悬浮层",
+                "假 AGY · 冷启动的悬浮层",
                 Step.text("先在主屏上打开设置。"),
                 Step.phone("open_app", "app" to SETTINGS_APP, "display" to "main"),
                 Step.wait("glow"),
@@ -82,8 +82,8 @@ class OverlaysColdTest {
             for (w in now.overlays.intersect(OVERLAYS) - seen) {
                 seen += w
                 when (w) {
-                    "ZetaEdgeGlow" -> FakeClaude.mark("glow")
-                    "ZetaCapsule" -> FakeClaude.mark("capsule")
+                    "ZetaEdgeGlow" -> FakeAgy.mark("glow")
+                    "ZetaCapsule" -> FakeAgy.mark("capsule")
                 }
             }
             return "ZetaResultCard" in seen
@@ -112,6 +112,7 @@ class OverlaysColdTest {
                         .put("name", "假冷启动悬浮层")
                         .put("prompt", "fake-overlays-cold")
                         .put("backend", RemoteHost.DEFAULT_ID)
+                        .put("harness", "agy")
                         .put("rule", JSONObject().put("kind", "daily").put("time", "03:00"))
                         .put("enabled", true)
                         .put("newSession", true)

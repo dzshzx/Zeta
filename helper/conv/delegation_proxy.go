@@ -10,7 +10,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
-	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
 type delegatedDenialState struct {
@@ -297,82 +296,6 @@ func (c *Conversation) recordDelegatedProgress(asyncClear bool) {
 	}
 	round, gen := c.currentDelegatedRound()
 	c.mgr.markDelegatedDenialCleared(c.delegatedTaskID, c.delegatedParentSession, round, gen, clearSeq, asyncClear)
-}
-
-func (c *Conversation) observeDelegatedStreamProgress(ev *transcript.StreamEvent) {
-	if c.delegatedTaskID == "" || !c.delegatedDenial.active || ev == nil {
-		return
-	}
-	switch ev.Type {
-	case "message_start":
-		if ev.Message != nil && ev.Message.ID != "" && ev.Message.ID == c.delegatedDenial.replyID {
-			return
-		}
-		c.noteDelegatedProgress()
-	case "content_block_start":
-		if ev.ContentBlock != nil && ev.ContentBlock.Type == "tool_use" {
-			if c.delegatedDenial.toolUseID != "" && ev.ContentBlock.ID == c.delegatedDenial.toolUseID {
-				return
-			}
-			if ev.ContentBlock.ID != "" && (c.delegatedDenial.toolUseID != "" || c.delegatedDenial.replyID == "" || c.delegatedMainReplyID != c.delegatedDenial.replyID) {
-				c.noteDelegatedProgress()
-				return
-			}
-			return
-		}
-		fallthrough
-	case "content_block_delta":
-		if c.delegatedDenial.replyID != "" && c.delegatedMainReplyID != "" && c.delegatedMainReplyID != c.delegatedDenial.replyID {
-			c.noteDelegatedProgress()
-		}
-	}
-}
-
-func (c *Conversation) observeDelegatedAssistantProgress(msg *transcript.Message) {
-	if c.delegatedTaskID == "" || !c.delegatedDenial.active || msg == nil {
-		return
-	}
-	if msg.ID != "" && msg.ID != c.delegatedDenial.replyID {
-		c.noteDelegatedProgress()
-		return
-	}
-	for _, b := range msg.Content.Blocks {
-		if b.Type == "tool_use" {
-			if msg.ID != "" && msg.ID == c.delegatedDenial.replyID && c.delegatedDenial.toolUseID == "" {
-				continue
-			}
-			if b.ID == "" || b.ID != c.delegatedDenial.toolUseID {
-				c.noteDelegatedProgress()
-				return
-			}
-		}
-		if msg.ID == "" && (strings.TrimSpace(b.Text) != "" || strings.TrimSpace(b.Thinking) != "") {
-			c.noteDelegatedProgress()
-			return
-		}
-	}
-	if msg.ID == "" && strings.TrimSpace(msg.Content.Text) != "" {
-		c.noteDelegatedProgress()
-	}
-}
-
-func (c *Conversation) observeDelegatedUserProgress(msg *transcript.Message) {
-	if c.delegatedTaskID == "" || !c.delegatedDenial.active || msg == nil {
-		return
-	}
-	for _, b := range msg.Content.Blocks {
-		if b.Type != "tool_result" {
-			continue
-		}
-		// 被拒绝那次工具调用自身的 tool_result 回执不视为后续推进
-		if c.delegatedDenial.toolUseID != "" && b.ToolUseID == c.delegatedDenial.toolUseID {
-			continue
-		}
-		if !b.IsError || (c.delegatedDenial.toolUseID != "" && b.ToolUseID != "") {
-			c.noteDelegatedProgress()
-			return
-		}
-	}
 }
 
 func (c *Conversation) observeDelegatedPromptProgress(p *prompt.Prompt) {

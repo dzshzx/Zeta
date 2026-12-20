@@ -120,14 +120,13 @@ class NoticeRowCompactionTest : ComposeUiTest() {
         assertEquals(ChatOverlay.Compaction(succeeded), state.overlay)
         assertEquals(
             ChatOverlay.Compaction(succeeded),
-            state.visibleOverlay(usable = true, hasItems = true, mcpAvailable = false),
+            state.visibleOverlay(usable = true, hasItems = true),
         )
         assertEquals(
             ChatOverlay.None,
             state.visibleOverlay(
                 usable = true,
                 hasItems = true,
-                mcpAvailable = false,
                 paneOpen = true,
             ),
         )
@@ -138,7 +137,6 @@ class NoticeRowCompactionTest : ComposeUiTest() {
             state.visibleOverlay(
                 usable = true,
                 hasItems = true,
-                mcpAvailable = false,
                 pending = prompt,
             ),
         )

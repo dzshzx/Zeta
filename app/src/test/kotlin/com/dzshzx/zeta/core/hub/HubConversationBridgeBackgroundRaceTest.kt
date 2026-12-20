@@ -69,7 +69,7 @@ class HubConversationBridgeBackgroundRaceTest {
                 put("key", "c1")
                 put("title", "待答后台")
                 put("cwd", "/workspace")
-                put("harness", Harnesses.CLAUDE)
+                put("harness", Harnesses.AGY)
                 put("busy", true)
                 put("prompts", buildJsonArray {})
             }
@@ -114,7 +114,7 @@ class HubConversationBridgeBackgroundRaceTest {
                 sessionId = "sid-1",
                 title = "待答后台",
                 backend = "r-conv0001",
-                harness = Harnesses.CLAUDE,
+                harness = Harnesses.AGY,
             )
         conversations.park(bgAnswer)
 
@@ -140,7 +140,7 @@ class HubConversationBridgeBackgroundRaceTest {
             put("connected", true)
             put("session", "sid-1")
             put("cwd", "/workspace")
-            put("harness", Harnesses.CLAUDE)
+            put("harness", Harnesses.AGY)
             put(
                 "prompts",
                 buildJsonArray {
@@ -195,7 +195,7 @@ class HubConversationBridgeBackgroundRaceTest {
             file = null,
             cwd = "/workspace",
             title = "重开对话",
-            harness = Harnesses.CLAUDE,
+            harness = Harnesses.AGY,
         )
         bridge.flush()
         assertEquals(convId, bridge.convIdOf(reopened))

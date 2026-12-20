@@ -2,7 +2,7 @@ package com.dzshzx.zeta.devicetest
 
 import com.dzshzx.zeta.devicetest.kit.ColdStart
 import com.dzshzx.zeta.devicetest.kit.Device
-import com.dzshzx.zeta.devicetest.kit.FakeClaude
+import com.dzshzx.zeta.devicetest.kit.FakeAgy
 import com.dzshzx.zeta.devicetest.kit.FakeLog
 import com.dzshzx.zeta.devicetest.kit.RemoteHost
 import com.dzshzx.zeta.devicetest.kit.Step
@@ -26,9 +26,9 @@ class RemoteNetworkChangeTest {
 
     @Test
     fun airplaneModeReconnectsDirectSession() {
-        FakeClaude.play(
-            turn("假 Claude · 断网前", Step.text("断网前的第一轮回答。")),
-            turn("假 Claude · 恢复后", Step.text("恢复后的第二轮回答。")),
+        FakeAgy.play(
+            turn("假 AGY · 断网前", Step.text("断网前的第一轮回答。")),
+            turn("假 AGY · 恢复后", Step.text("恢复后的第二轮回答。")),
         )
         RemoteHost.use("r-phonetest")
         try {
@@ -38,14 +38,18 @@ class RemoteNetworkChangeTest {
 
             Zeta.send("net-before")
             val first = log.awaitResult(1, 30_000)
-            assertFalse("断网前第一轮不该出错：$first", first.getBoolean("is_error"))
+            assertFalse("断网前第一轮不该出错：$first", first.getJSONObject("payload").optBoolean("is_error"))
 
             toggleAirplaneMode()
 
             Zeta.send("net-after")
             val second = log.awaitResult(2, 40_000)
-            assertFalse("网络恢复后第二轮不该出错：$second", second.getBoolean("is_error"))
-            assertTrue("网络恢复后第二轮回答不对：$second", second.optString("result").contains("恢复后的第二轮"))
+            assertFalse(
+                "网络恢复后第二轮不该出错：$second",
+                second.getJSONObject("payload").optBoolean("is_error"),
+            )
+            val answer = log.assistantText()
+            assertTrue("网络恢复后第二轮回答不对：$answer（结果 $second）", answer.contains("恢复后的第二轮"))
         } finally {
             RemoteHost.dropConnections()
         }

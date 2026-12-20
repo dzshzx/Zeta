@@ -1,36 +1,14 @@
 package accounts
 
-// 中转：claude-switch 的非账号目标（~/.config/claude-switch/targets/<名字>.json，一份 Claude Code 设置文件）。切到它时
-// 账号逻辑（helper/claudeswitch 包）把在用的号存档并退出登录，之后 Claude Code 照这份设置里的
-// env.ANTHROPIC_BASE_URL、apiKeyHelper 和 model 连中转，起 claude 时要带 --settings <这份文件>（Settings）。协议只有
-// Claude Code 自己会说的 Anthropic Messages，Zeta 不做协议翻译，只读写这份设置和它指向的密钥文件，另外替界面拉中转的模型列表（models.go）。
-//
-// Zeta 写的目标是 {"env":{"ANTHROPIC_BASE_URL":"<地址>"},"apiKeyHelper":"cat ~/.local/state/claude-switch/<名字>-key"}，
-// 选了默认模型时多一项 "model"；密钥文件 0600。Claude Code 用 apiKeyHelper 的密钥时 x-api-key 和 Authorization: Bearer
-// 两个头都发（2.1.330 实测；env 的 ANTHROPIC_API_KEY 只发前者，ANTHROPIC_AUTH_TOKEN 只发后者），所以只认其中一种头的中转
-// 也都能用，不用让用户选鉴权方式；拉模型列表时同样两个头都带。
-//
-// 用户自己放的目标照样列出、切换、改地址和默认模型，别的设置原样留着；它的 apiKeyHelper 是 `cat <家目录里的文件>` 时按那个
-// 文件改密钥，别的写法只读。密钥的值只写进密钥文件，拉模型列表时读一次，不回传、不进日志和出错。
-
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"io/fs"
 	"net/url"
 	"os"
-	"os/exec"
-	"path/filepath"
-	"regexp"
-	"slices"
 	"strings"
-	"time"
 	"unicode"
 
-	"github.com/dzshzx/Zeta/helper/atomicfile"
-	"github.com/dzshzx/Zeta/helper/claudeswitch/account"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
@@ -38,16 +16,15 @@ import (
 // Relay 是一个中转（非账号目标），accounts.list 的 relays 一项。没有密钥的值。
 type Relay struct {
 	Name string `json:"name"`
-	// BaseURL 是设置里的 env.ANTHROPIC_BASE_URL；没写时为空。
+	// BaseURL 是中转接口地址；没写时为空。
 	BaseURL string `json:"baseUrl"`
-	// Model 是设置里的 model（这个中转上新对话的默认模型）；没写时为空。
+	// Model 是这个中转上新对话的默认模型；没写时为空。
 	Model string `json:"model"`
-	// HasKey 是配了密钥：apiKeyHelper 是 `cat <文件>` 时看那个文件在不在、空不空；别的写法（或 env 里的
-	// ANTHROPIC_API_KEY、ANTHROPIC_AUTH_TOKEN）只看配了没有。
+	// HasKey 报告是否已配置密钥。
 	HasKey bool `json:"hasKey"`
-	// KeyEditable 是 Zeta 能改它的密钥（apiKeyHelper 是 `cat <家目录里的文件>`，或还没配密钥）。
+	// KeyEditable 报告 Zeta 能否修改其密钥。
 	KeyEditable bool `json:"keyEditable"`
-	// Current 是切换记录指着它（Claude Code 正走这个中转）。
+	// Current 报告当前是否正在使用该中转。
 	Current bool `json:"current"`
 }
 
@@ -57,7 +34,7 @@ type RelayInput struct {
 	BaseURL string
 	// Key 是新的密钥；修改时为空表示不改。
 	Key string
-	// Model 是默认模型，空是不设（删掉设置里的 model）。
+	// Model 是默认模型，空是不设。
 	Model string
 	// Create 为真是添加（名字不能已被占用），否则是修改已有的。
 	Create bool
@@ -70,113 +47,12 @@ var (
 	ErrRelayInUse = locales.Err("errRelayInUse")
 )
 
-// relayKeyHelper 认 `cat <路径>` 这种 apiKeyHelper：路径只许常见的文件名字符，可以 ~/ 开头。
-var relayKeyHelper = regexp.MustCompile(`^\s*cat\s+(~/[A-Za-z0-9._/-]+|/[A-Za-z0-9._/-]+)\s*$`)
-
-// RelayProvider 是单个引擎在中转状态与模型目录上的读写能力（供核心统一装配 claudecfg.RelayOps）。
+// RelayProvider 是单个引擎在中转状态与模型目录上的读写能力（供核心统一装配 harnesscfg.RelayOps）。
 type RelayProvider interface {
 	CurrentRelay(home string) string
 	ReadModelCatalog(ctx context.Context, home string) (ModelCatalog, error)
 	RelayDefaultModel(ctx context.Context, home string) (string, error)
 	SetRelayDefaultModel(ctx context.Context, home, model string) (bool, error)
-}
-
-// ClaudeRelayProvider 返回 Claude Code 引擎的 RelayProvider 实现。
-func ClaudeRelayProvider() RelayProvider { return claudeRelayProvider{} }
-
-type claudeRelayProvider struct{}
-
-func (claudeRelayProvider) CurrentRelay(home string) string { return CurrentRelay(home) }
-func (claudeRelayProvider) ReadModelCatalog(ctx context.Context, home string) (ModelCatalog, error) {
-	return ReadModelCatalog(ctx, home)
-}
-func (claudeRelayProvider) RelayDefaultModel(ctx context.Context, home string) (string, error) {
-	name, err := effectiveRelay(ctx, home)
-	if err != nil || name == "" {
-		return "", err
-	}
-	s, _ := readTarget(home, name)
-	return strings.TrimSpace(s.Model), nil
-}
-func (claudeRelayProvider) SetRelayDefaultModel(ctx context.Context, home, model string) (bool, error) {
-	return SetRelayDefaultModel(ctx, home, model)
-}
-
-// CurrentRelay 是切换记录指着的中转（非账号目标）名；指着账号时为空，这时才有订阅额度。只读两个小文件，快。
-func CurrentRelay(home string) string {
-	name := account.Current(home)
-	if !account.IsTarget(home, name) {
-		return ""
-	}
-	return name
-}
-
-// Settings 是起 claude 时要带的 --settings 文件（切换记录指着中转时那份设置，不带时 Claude Code 当成没登录）；不该带时为空。
-// 起对话进程前调。规则在 claude-switch 的 account.Launch 里，终端经 claude-switch settings 用的是同一份。
-//
-// 登录环境里的 ANTHROPIC_BASE_URL 和 CLAUDE_CONFIG_DIR 核心看不到：配置目录按 ~/.claude 算，环境里的地址由 host-run 自己看
-// （helper/host/env.go 的 parseLaunchArgs）。
-func Settings(home string) string {
-	return account.Launch{}.Settings(home)
-}
-
-func selectedRelay(home string) string {
-	return account.Launch{}.Target(home)
-}
-
-// effectiveRelay 和新对话启动一样：先看用户设置，再看登录 shell 传给 host-run 的环境（helper/host 的 buildSpawnCmd 经登录 shell 起它）。
-// 只取退出状态，不读取 shell 输出或地址；探测失败时不猜该改哪份配置。
-func effectiveRelay(ctx context.Context, home string) (string, error) {
-	name := selectedRelay(home)
-	if name == "" {
-		return "", nil
-	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "bash", "-lc", `exec env bash -c 'if [ -n "${ANTHROPIC_BASE_URL:-}" ]; then exit 42; fi; exit 43'`)
-	cmd.Dir = home
-	cmd.Env = append(os.Environ(), "HOME="+home)
-	var exit *exec.ExitError
-	if errors.As(cmd.Run(), &exit) {
-		switch exit.ExitCode() {
-		case 42:
-			return "", nil
-		case 43:
-			return name, nil
-		}
-	}
-	return "", locales.Err("errRelayUnknown")
-}
-
-// SetRelayDefaultModel 只改生效目标的 model。没有生效目标时返回 false，由调用方改用户级配置。
-func SetRelayDefaultModel(ctx context.Context, home, model string) (bool, error) {
-	changing.Lock()
-	defer changing.Unlock()
-	name, err := effectiveRelay(ctx, home)
-	if err != nil || name == "" {
-		return false, err
-	}
-	model = strings.TrimSpace(model)
-	if err := ValidRelayModel(model); err != nil {
-		return true, err
-	}
-	return true, withRelayFiles(home, func() error {
-		path := targetPath(home, name)
-		settings, err := readTargetObject[json.RawMessage](path)
-		if err != nil {
-			return err
-		}
-		if model == "" {
-			delete(settings, "model")
-		} else {
-			settings["model"], _ = json.Marshal(model)
-		}
-		return writeTarget(path, settings)
-	})
-}
-
-func withRelayFiles(home string, fn func() error) error {
-	return WithFileLock(filepath.Join(home, account.StateDir, "relay-files.lock"), fn)
 }
 
 // WithFileLock 拿着 path 这把跨进程文件锁运行 fn；锁拿不到时报 errRelayWrite，fn 的出错原样返回。
@@ -189,91 +65,6 @@ func WithFileLock(path string, fn func() error) error {
 	return fn()
 }
 
-func targetPath(home, name string) string {
-	return filepath.Join(home, account.TargetsDir, name+".json")
-}
-
-func defaultKeyFile(name string) string {
-	return filepath.Join(account.StateDir, name+"-key")
-}
-
-type targetSettings struct {
-	Env          map[string]any `json:"env"`
-	APIKeyHelper string         `json:"apiKeyHelper"`
-	Model        string         `json:"model"`
-}
-
-func envString(env map[string]any, name string) string {
-	v, _ := env[name].(string)
-	return v
-}
-
-func targetEnv(env map[string]any, name string) string {
-	return strings.TrimSpace(envString(env, name))
-}
-
-// envHasKey 是 env 里写了 ANTHROPIC_API_KEY 或 ANTHROPIC_AUTH_TOKEN（不是 null 就算，不看值）。列中转和改密钥都按它
-// 判断密钥写在 env 里；拉模型列表取密钥另按 targetEnv 要去空白后非空（targetModelAuth）。
-func envHasKey(env map[string]any) bool {
-	return env["ANTHROPIC_API_KEY"] != nil || env["ANTHROPIC_AUTH_TOKEN"] != nil
-}
-
-// keyFile 是 apiKeyHelper `cat <路径>` 里的文件（展开 ~/），只认家目录里的；认不出、在家目录外时为空。
-func keyFile(home, helper string) string {
-	m := relayKeyHelper.FindStringSubmatch(helper)
-	if m == nil {
-		return ""
-	}
-	path := m[1]
-	if rest, ok := strings.CutPrefix(path, "~/"); ok {
-		path = filepath.Join(home, rest)
-	}
-	path = filepath.Clean(path)
-	if rel, err := filepath.Rel(home, path); err != nil || rel == "." || strings.HasPrefix(rel, "..") {
-		return ""
-	}
-	return path
-}
-
-func readTarget(home, name string) (s targetSettings, ok bool) {
-	data, err := os.ReadFile(targetPath(home, name))
-	if err != nil || json.Unmarshal(data, &s) != nil {
-		return targetSettings{}, false
-	}
-	return s, true
-}
-
-func readRelay(home, name string, current bool) Relay {
-	r := Relay{Name: name, Current: current}
-	s, ok := readTarget(home, name)
-	if !ok {
-		return r
-	}
-	r.BaseURL = envString(s.Env, "ANTHROPIC_BASE_URL")
-	r.Model = s.Model
-	envKey := envHasKey(s.Env)
-	switch {
-	case strings.TrimSpace(s.APIKeyHelper) == "":
-		r.HasKey, r.KeyEditable = envKey, !envKey
-	default:
-		if kf := keyFile(home, s.APIKeyHelper); kf != "" {
-			info, err := os.Stat(kf)
-			r.HasKey, r.KeyEditable = err == nil && info.Mode().IsRegular() && info.Size() > 0, true
-		} else {
-			r.HasKey = true
-		}
-	}
-	return r
-}
-
-func relays(home string, names []string, current string) []Relay {
-	out := make([]Relay, 0, len(names))
-	for _, name := range names {
-		out = append(out, readRelay(home, name, name == current))
-	}
-	return out
-}
-
 // ValidBaseURL 核对中转地址：http(s)、有主机、不带用户名密码。
 func ValidBaseURL(raw string) error {
 	u, err := url.Parse(strings.TrimSpace(raw))
@@ -281,19 +72,6 @@ func ValidBaseURL(raw string) error {
 		return locales.Err("errRelayURL")
 	}
 	return nil
-}
-
-func validRelay(in RelayInput) error {
-	if !account.Valid(in.Name) || in.Name == builtin || in.Name == account.Default {
-		return locales.Err("errRelayName")
-	}
-	if err := ValidBaseURL(in.BaseURL); err != nil {
-		return err
-	}
-	if strings.ContainsAny(in.Key, " \t\r\n") {
-		return locales.Err("errRelayKey")
-	}
-	return ValidRelayModel(in.Model)
 }
 
 // ValidRelayModel 核对中转默认模型名长度与合法字符。
@@ -304,154 +82,8 @@ func ValidRelayModel(model string) error {
 	return nil
 }
 
-// SaveRelay 添加或修改一个中转（见 RelayInput）。正在用的中转改了，之后起的对话进程才用上。
-func (h *Host) SaveRelay(ctx context.Context, in RelayInput) error {
-	in.BaseURL, in.Key, in.Model = strings.TrimSpace(in.BaseURL), strings.TrimSpace(in.Key), strings.TrimSpace(in.Model)
-	if err := validRelay(in); err != nil {
-		return err
-	}
-	ctx, done, err := h.begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer done()
-	return withRelayFiles(h.Home, func() error { return h.saveRelayLocked(ctx, in) })
-}
-
-func (h *Host) saveRelayLocked(ctx context.Context, in RelayInput) error {
-	st, err := h.List(ctx)
-	if err != nil {
-		return err
-	}
-	existing := slices.IndexFunc(st.Relays, func(r Relay) bool { return r.Name == in.Name }) >= 0
-	switch {
-	case in.Create && st.taken[in.Name]:
-		return locales.Err("errRelayNameTaken")
-	case in.Create && in.Key == "":
-		return locales.Err("errRelayKeyRequired")
-	case !in.Create && !existing:
-		return ErrRelayMissing
-	}
-	path := targetPath(h.Home, in.Name)
-	settings := map[string]any{}
-	if !in.Create {
-		if settings, err = readTargetObject[any](path); err != nil {
-			return err
-		}
-	}
-	env, _ := settings["env"].(map[string]any)
-	if env == nil {
-		env = map[string]any{}
-	}
-	env["ANTHROPIC_BASE_URL"] = in.BaseURL
-	settings["env"] = env
-	if in.Model != "" {
-		settings["model"] = in.Model
-	} else {
-		delete(settings, "model")
-	}
-	if in.Key != "" {
-		if err := h.writeKey(settings, env, in.Name, in.Key); err != nil {
-			return err
-		}
-	}
-	return writeTarget(path, settings)
-}
-
-// readTargetObject 读要改写的目标设置文件：必须整份是一个 JSON 对象，否则报 errRelayUnreadable。数字按原文留着
-// （UseNumber）；V 是 json.RawMessage 时各项连原文一起留着，写回只改动过的那几项。
-func readTargetObject[V any](path string) (map[string]V, error) {
-	var settings map[string]V
-	data, err := os.ReadFile(path)
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.UseNumber()
-	if err != nil || !json.Valid(data) || dec.Decode(&settings) != nil || settings == nil {
-		return nil, locales.Err("errRelayUnreadable")
-	}
-	return settings, nil
-}
-
-func writeTarget(path string, settings any) error {
-	data, err := json.Marshal(settings)
-	if err != nil {
-		return err
-	}
-	if err := atomicfile.Write(path, data, 0o600); err != nil {
-		return locales.Err("errRelayWrite", "path", path)
-	}
-	return nil
-}
-
-// writeKey 把密钥写进中转 name 的密钥文件：apiKeyHelper 是 `cat <家目录里的文件>` 时写那个文件；还没配密钥时配上 Zeta 的
-// 默认写法（settings 里加 apiKeyHelper）；别的写法、密钥写在 env 里的不能改。
-func (h *Host) writeKey(settings, env map[string]any, name, key string) error {
-	helper, _ := settings["apiKeyHelper"].(string)
-	file := keyFile(h.Home, helper)
-	switch {
-	case strings.TrimSpace(helper) == "" && envHasKey(env):
-		return locales.Err("errRelayKeyReadOnly")
-	case strings.TrimSpace(helper) == "":
-		settings["apiKeyHelper"] = "cat ~/" + filepath.ToSlash(defaultKeyFile(name))
-		file = filepath.Join(h.Home, defaultKeyFile(name))
-	case file == "":
-		return locales.Err("errRelayKeyReadOnly")
-	}
-	if err := atomicfile.Write(file, []byte(key+"\n"), 0o600); err != nil {
-		return locales.Err("errRelayWrite", "path", file)
-	}
-	return nil
-}
-
-// RemoveRelay 删掉一个不在用的中转：它的设置文件，和 Zeta 给它写的那份密钥文件（别的中转也用着时留着）。
-func (h *Host) RemoveRelay(ctx context.Context, name string) error {
-	ctx, done, err := h.begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer done()
-	return withRelayFiles(h.Home, func() error { return h.removeRelayLocked(ctx, name) })
-}
-
-func (h *Host) removeRelayLocked(ctx context.Context, name string) error {
-	st, err := h.List(ctx)
-	if err != nil {
-		return err
-	}
-	i := slices.IndexFunc(st.Relays, func(r Relay) bool { return r.Name == name })
-	switch {
-	case i < 0:
-		return ErrRelayMissing
-	case st.Relays[i].Current:
-		return ErrRelayInUse
-	}
-	s, _ := readTarget(h.Home, name)
-	if path := targetPath(h.Home, name); !Removed(path) {
-		return locales.Err("errRelayWrite", "path", path)
-	}
-	key := keyFile(h.Home, s.APIKeyHelper)
-	if key == "" || key != filepath.Join(h.Home, defaultKeyFile(name)) || keyShared(h.Home, st.Relays, name, key) {
-		return nil
-	}
-	if !Removed(key) {
-		return locales.Err("errRelayWrite", "path", key)
-	}
-	return nil
-}
-
 // Removed 删掉 path，本来就不在也算删了。
 func Removed(path string) bool {
 	err := os.Remove(path)
 	return err == nil || errors.Is(err, fs.ErrNotExist)
-}
-
-func keyShared(home string, relays []Relay, name, key string) bool {
-	for _, r := range relays {
-		if r.Name == name {
-			continue
-		}
-		if s, ok := readTarget(home, r.Name); ok && keyFile(home, s.APIKeyHelper) == key {
-			return true
-		}
-	}
-	return false
 }

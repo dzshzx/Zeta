@@ -34,7 +34,7 @@ func TestBigRepliesDoNotHoldUpTheChat(t *testing.T) {
 	load := f.hub.ImageLoader(f.id)
 	loaded := make(chan error, 1)
 	go func() {
-		_, err := load("/home/box/.claude/projects/-w/s1.jsonl", "0.1", 0, 0)
+		_, err := load("/home/box/.gemini/antigravity/conversations/s1.pb", "0.1", 0, 0)
 		loaded <- err
 	}()
 	<-started

@@ -20,7 +20,7 @@ type Accounts struct {
 	Loaded   bool            `json:"loaded"`
 	Accounts []AccountRow    `json:"accounts"`
 	Relays   []coreapi.Relay `json:"relays"`
-	// Blocker 说别的包或终端里的 Claude Code 挡着换号；Working 是正在做的事；Problem 是上一件事为什么没做成。
+	// Blocker 说别的包或终端里的 CLI 进程挡着换号；Working 是正在做的事；Problem 是上一件事为什么没做成。
 	Blocker string `json:"blocker"`
 	Working string `json:"working"`
 	Problem string `json:"problem"`
@@ -46,7 +46,7 @@ type AccountRow struct {
 	Email   string `json:"email"`
 	Plan    string `json:"plan"`
 	Current bool   `json:"current"`
-	// Expired：这个号只能重新登录（Claude Code 结束了它的登录，或续期凭证过了期），说明行末尾标「登录已失效」；在用的号
+	// Expired：这个号只能重新登录（CLI 结束了它的登录，或续期凭证过了期），说明行末尾标「登录已失效」；在用的号
 	// （Current）是这样时右侧的「当前」换成「重新登录」（accounts.login）。
 	Expired      bool   `json:"expired"`
 	Organization string `json:"organization,omitempty"`
@@ -167,11 +167,14 @@ type remoteTarget interface {
 
 func onRemote[P remoteTarget](name string, f func(c *Core, svc *accounts.Service, q *accounts.Quota, h string, p P) error) {
 	onLoop(name, func(c *Core, p P) (any, error) {
+		h, err := sessionproto.ParseHarness(p.tool())
+		if err != nil {
+			return nil, err
+		}
 		r, err := c.loopRemote(p.device())
 		if err != nil {
 			return nil, err
 		}
-		h := sessionproto.NormalizeHarness(p.tool())
 		if err := f(c, r.AccountsFor(h), r.QuotaFor(h), h, p); err != nil {
 			return nil, err
 		}
@@ -185,11 +188,14 @@ func (p deviceParams) tool() string   { return p.Harness }
 
 func init() {
 	reading("accounts", func(c *Core, p deviceParams) (any, error) {
+		h, err := sessionproto.ParseHarness(p.Harness)
+		if err != nil {
+			return nil, err
+		}
 		r, err := c.loopRemote(p.ID)
 		if err != nil {
 			return nil, err
 		}
-		h := sessionproto.NormalizeHarness(p.Harness)
 		return c.accountsView(p.ID, h, r, c.Now()), nil
 	})
 	onRemote("accounts.open", func(_ *Core, svc *accounts.Service, q *accounts.Quota, _ string, _ deviceParams) error {
@@ -424,7 +430,10 @@ func draftView(r *relayDraft) *DraftView {
 const logoutTimeout = 130 * time.Second
 
 func logoutAccount(c *Core, p deviceParams) (any, error) {
-	h := sessionproto.NormalizeHarness(p.Harness)
+	h, err := sessionproto.ParseHarness(p.Harness)
+	if err != nil {
+		return nil, err
+	}
 	r, err := c.remote(p.ID)
 	if err != nil {
 		return nil, err

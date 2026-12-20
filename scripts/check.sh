@@ -8,7 +8,7 @@
 # 默认合入前检查（未设 ZETA_GATE_FULL=1 时）单元测试仅跑纯 JVM 测试，通过 JUnit 4 分类排除 Robolectric 测试（依据见 app/build.gradle.kts 的测试任务），
 # 且快速档使用固定占位版本号避免每提交失效配置缓存，未改动 *.kt/*.kts/scripts/check.sh/scripts/changed-files.sh 时跳过 ktfmt。
 # 构建和单元测试在改动全落在它们读不到的路径里时整个跳过（见下面的 gradle_blind）；其余静态检查、依赖与 Go 测试照跑。
-# ZETA_GATE_FULL=1 是全量：构建照跑，单元测试一个不落，Go 的测试带 -count=1 且对 helper/client/hub 开 -race，不跳过端到端与契约测试。每晚的 CI 和发版前跑的是它。
+# ZETA_GATE_FULL=1 是全量：构建照跑，单元测试一个不落，Go 的测试带 -count=1 且全部模块开 -race，不跳过端到端与契约测试。每晚的 CI 和发版前跑的是它。
 # 默认合入前检查对 Go 测试带 -short 且不开 -race，保留持久化测试缓存，跳过起真实 SSH、假 CLI/安装脚本、编译真实 zeta-helper、嵌套整包重跑与上游 CLI 端到端测试（长会话分页测试亦缩减轮数）。
 # 装到手机和真机上的体验不在此列，见 docs/testing.md 与 docs/manual-checks.md。
 set -euo pipefail
@@ -31,7 +31,7 @@ source scripts/changed-files.sh
 
 # Gradle 构建（含编进 assets 与 jniLibs 的 Go 程序）和单元测试都读不到的路径：outside_app 的那些，加上只有设备流程用的。
 # 构建读 app/、helper/、client/（zeta-hub 链接它）、hub/（zeta-hub 编进 APK）、gradle/、gradlew、根目录的 *.gradle.kts 与 gradle.properties、LICENSE、release/，
-# 经 tools/gradle、tools/java-home、tools/own-scope.sh 启动，版本号由 tools/version.sh 算；单元测试另读 tools/fake-claude/、THIRD_PARTY.md。
+# 经 tools/gradle、tools/java-home、tools/own-scope.sh 启动，版本号由 tools/version.sh 算；单元测试另读 tools/fake-agy/、THIRD_PARTY.md。
 # scripts/source-rules.sh 只搜源码文字，每次都跑。本文件不算：它决定 Gradle 怎么起。
 # 这些和拿不准的路径都不往这里加：不在这里的一律当作会影响构建。
 gradle_blind() {
@@ -319,21 +319,83 @@ check_main_deps() {
   fi
 }
 
-# 桌面版和 CLI 说话（起进程的参数、流协议、控制请求、确认的应答）都交给核心与 host-run，
-# windows/（含测试）不链接 CLI 协议桥、对话进程和托管进程的实现。
+# 界面端（windows/ 含测试）与中枢（hub/ 非测试，不含测试辅助包 hub/hubtest）都不直接导入总线协议 helper/bridgeproto，
+# 且传递依赖层面绝不链接 CLI 协议桥接、引擎实现、对话托管、引擎存储、账号与迁移包。
+# （共享纯数据结构包 helper/{transcript,prompt,usage} 允许在内部解析 bridgeproto 帧，不视为界面端/中枢违规。）
 check_desktop_no_cli_protocol() {
-  local hit
-  hit=$(GOOS=windows GOARCH=amd64 CGO_ENABLED=0 "$go_root/bin/go" list -deps -test ./windows/... |
-    sed 's/ \[.*\]$//' | grep -E "^$main_mod/helper/(bridgekit|agybridge|codexbridge|conv|host)(/|$)" | LC_ALL=C sort -u || true)
+  local forbidden_deps="^$main_mod/helper/(bridgekit|agybridge|codexbridge|conv|host|agystore|codexstore|accounts|internal/migratev2)(/|$)"
+  local forbidden_direct="^$main_mod/helper/bridgeproto(/|$)"
+  local deps direct hit fail=0
+
+  deps=$(GOOS=windows GOARCH=amd64 CGO_ENABLED=0 "$go_root/bin/go" list -deps -test ./windows/...) || return 1
+  hit=$(sed 's/ \[.*\]$//' <<<"$deps" | grep -E "$forbidden_deps" | LC_ALL=C sort -u || true)
   if [[ -n $hit ]]; then
-    printf 'check: windows/ 不直接链接 CLI 协议桥与对话、托管进程，跟 CLI 说话经核心与 host-run（docs/desktop.md）：\n%s\n' "$hit" >&2
-    return 1
+    printf 'check: windows/ 不得链接 CLI 协议桥、引擎实现、存储、账号或迁移包（docs/desktop.md）：\n%s\n' "$hit" >&2
+    fail=1
   fi
+  direct=$(GOOS=windows GOARCH=amd64 CGO_ENABLED=0 "$go_root/bin/go" list \
+    -f '{{range .Imports}}{{.}}{{"\n"}}{{end}}{{range .TestImports}}{{.}}{{"\n"}}{{end}}{{range .XTestImports}}{{.}}{{"\n"}}{{end}}' \
+    ./windows/...) || return 1
+  hit=$(grep -E "$forbidden_direct" <<<"$direct" | LC_ALL=C sort -u || true)
+  if [[ -n $hit ]]; then
+    printf 'check: windows/ 不得直接导入内部总线包 helper/bridgeproto：\n%s\n' "$hit" >&2
+    fail=1
+  fi
+
+  local goos pkg_list hub_pkgs=()
+  for goos in linux windows; do
+    pkg_list=$(GOOS=$goos GOARCH=amd64 CGO_ENABLED=0 "$go_root/bin/go" list ./hub/...) || return 1
+    mapfile -t hub_pkgs < <(grep -v -E "^$main_mod/hub/hubtest(/|$)" <<<"$pkg_list" || true)
+    if ((${#hub_pkgs[@]} == 0)); then
+      echo "check: hub/（GOOS=$goos）未找到任何非测试包" >&2
+      return 1
+    fi
+    deps=$(GOOS=$goos GOARCH=amd64 CGO_ENABLED=0 "$go_root/bin/go" list -deps "${hub_pkgs[@]}") || return 1
+    hit=$(sed 's/ \[.*\]$//' <<<"$deps" | grep -E "$forbidden_deps" | LC_ALL=C sort -u || true)
+    if [[ -n $hit ]]; then
+      printf 'check: hub/（非测试，GOOS=%s）不得链接 CLI 协议桥、引擎实现、存储、账号或迁移包：\n%s\n' "$goos" "$hit" >&2
+      fail=1
+    fi
+    direct=$(GOOS=$goos GOARCH=amd64 CGO_ENABLED=0 "$go_root/bin/go" list \
+      -f '{{range .Imports}}{{.}}{{"\n"}}{{end}}' "${hub_pkgs[@]}") || return 1
+    hit=$(grep -E "$forbidden_direct" <<<"$direct" | LC_ALL=C sort -u || true)
+    if [[ -n $hit ]]; then
+      printf 'check: hub/（非测试，GOOS=%s）不得直接导入内部总线包 helper/bridgeproto：\n%s\n' "$goos" "$hit" >&2
+      fail=1
+    fi
+  done
+
+  return "$fail"
+}
+
+# 业务运行时包严禁依赖一次性迁移包 helper/internal/migratev2（仅宿主入口 helper 根包与 migratev2 自身例外）。
+check_no_migratev2_in_runtime() {
+  local target="$main_mod/helper/internal/migratev2"
+  local raw hit fail=0
+
+  raw=$(GOOS=linux GOARCH=amd64 CGO_ENABLED=0 "$go_root/bin/go" list \
+    -f '{{$p := .ImportPath}}{{range .Deps}}{{if eq . "'"$target"'"}}{{$p}}{{"\n"}}{{end}}{{end}}' \
+    ./helper/... ./client/... ./hub/...) || return 1
+  hit=$(grep -v -x -E "^($|$main_mod/helper(/internal/migratev2)?)$" <<<"$raw" | LC_ALL=C sort -u || true)
+  if [[ -n $hit ]]; then
+    printf 'check: 业务运行时包不得导入一次性迁移包 %s（仅宿主入口 helper 根包例外）：\n%s\n' "$target" "$hit" >&2
+    fail=1
+  fi
+
+  raw=$(GOOS=windows GOARCH=amd64 CGO_ENABLED=0 "$go_root/bin/go" list \
+    -f '{{$p := .ImportPath}}{{range .Deps}}{{if eq . "'"$target"'"}}{{$p}}{{"\n"}}{{end}}{{end}}' \
+    ./client/... ./hub/... ./windows/...) || return 1
+  hit=$(grep -v -x '^$' <<<"$raw" | LC_ALL=C sort -u || true)
+  if [[ -n $hit ]]; then
+    printf 'check: Windows 侧运行时包不得导入一次性迁移包 %s：\n%s\n' "$target" "$hit" >&2
+    fail=1
+  fi
+  return "$fail"
 }
 
 # 重任务先入队以尽快占满并发槽，其余依赖资产与生成文件的检查合并到同一批并行完成。
 par_start run_go_test_tmpdir "$go_root/bin/go" test "${go_race_flags[@]}" "${go_test_flags[@]}" -timeout=3m -vet=off ./helper/... ./client/... ./hub/...
-par_start run_go_test_tmpdir "$go_root/bin/go" test "${go_test_flags[@]}" -timeout=3m -vet=off ./tools/release/... ./tools/vdisplay/... ./windows/...
+par_start run_go_test_tmpdir "$go_root/bin/go" test "${go_race_flags[@]}" "${go_test_flags[@]}" -timeout=3m -vet=off ./tools/release/... ./tools/vdisplay/... ./windows/...
 par_start env GOPROXY="$staticcheck_goproxy" "$go_root/bin/go" run "$STATICCHECK" "${main_pkgs[@]}"
 par_start env GOPROXY="$staticcheck_goproxy" "$go_root/bin/go" run -exec "env GOOS=windows GOARCH=amd64" "$STATICCHECK" ./client/... ./hub/... ./windows/...
 par_start "$go_root/bin/go" vet "${main_pkgs[@]}"
@@ -349,6 +411,7 @@ par_start check_main_deps hub linux hub client helper
 par_start check_main_deps hub windows hub client helper
 par_start check_main_deps windows windows windows hub client helper
 par_start check_desktop_no_cli_protocol
+par_start check_no_migratev2_in_runtime
 par_wait
 
 results=app/build/test-results/testDebugUnitTest

@@ -11,7 +11,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
-	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
 // 协同工作板看板订阅（conv.swarm）、慢变状态刷新（conv.state.swarm）与更早帖子分页（conv.swarm_earlier）：
@@ -178,42 +177,25 @@ func (s *swarmObserver) processEnded() {
 	s.refresh()
 }
 
-func (s *swarmObserver) observeAssistant(m *transcript.Message) {
-	if s.host.reader == nil || s.host.reader() == nil || m == nil {
+func (s *swarmObserver) observeBusToolCall(id, name string) {
+	if s.host.reader == nil || s.host.reader() == nil || !harnessdef.IsSwarmTool(name) {
 		return
 	}
-	hit := false
-	for _, b := range m.Content.Blocks {
-		if b.Type == "tool_use" && harnessdef.IsSwarmTool(b.Name) {
-			if b.ID != "" {
-				if s.toolIDs == nil {
-					s.toolIDs = map[string]bool{}
-				}
-				s.toolIDs[b.ID] = true
-			}
-			hit = true
+	if id != "" {
+		if s.toolIDs == nil {
+			s.toolIDs = map[string]bool{}
 		}
+		s.toolIDs[id] = true
 	}
-	if hit {
-		s.refresh()
-	}
+	s.refresh()
 }
 
-// observeUser 在 swarm 相关工具调用返回结果后立即刷新磁盘状态（第一次 swarm 调用完成后对应目录已存在）。
-func (s *swarmObserver) observeUser(m *transcript.Message) {
-	if s.host.reader == nil || s.host.reader() == nil || m == nil || len(s.toolIDs) == 0 {
+func (s *swarmObserver) observeBusToolResult(id string) {
+	if s.host.reader == nil || s.host.reader() == nil || id == "" || !s.toolIDs[id] {
 		return
 	}
-	hit := false
-	for _, b := range m.Content.Blocks {
-		if b.Type == "tool_result" && s.toolIDs[b.ToolUseID] {
-			delete(s.toolIDs, b.ToolUseID)
-			hit = true
-		}
-	}
-	if hit {
-		s.refresh()
-	}
+	delete(s.toolIDs, id)
+	s.refresh()
 }
 
 func (s *swarmObserver) watch(client int, watch bool) error {

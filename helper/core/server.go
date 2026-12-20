@@ -29,6 +29,26 @@ import (
 	"unicode"
 )
 
+// Protocol 是 zeta-helper core / serve / client 共享的线路协议版本。
+const Protocol = 9
+
+// CodeProtocolMismatch 是协议版本不一致时应答与 zeta_hello 携带的机器错误码。
+const CodeProtocolMismatch = "protocol_mismatch"
+
+type codedError struct {
+	code string
+	msg  string
+}
+
+func (e codedError) Error() string { return e.msg }
+func (e codedError) Code() string  { return e.code }
+
+// ErrProtocolMismatch 是客户端与核心的协议版本不一致或未完成 core.client 握手时返回的带码错误。
+var ErrProtocolMismatch error = codedError{
+	code: CodeProtocolMismatch,
+	msg:  "客户端与核心的协议版本不一致，请更新 Zeta",
+}
+
 // MaxLine 是一行请求最长多少字节（发消息时带的图片也在这一行里）。
 const MaxLine = 64 << 20
 
@@ -99,8 +119,6 @@ const handoverMethod = "core.handover"
 // ssh 由 serve 转发时按自己的环境补上（客户端经 SSH 连进来时才有，见 helper/serve.go 的 withSSHSource）。核心记在这条连接上
 // （Client.Introduced），不交给处理器；对话拿它定设备的名字、记下最近是哪台在用（别的包查别处占用时说「在哪」）。
 const clientMethod = "core.client"
-
-var errUpdateClient = errors.New("客户端与核心的协议版本不一致，请更新 Zeta")
 
 const deviceMax = 64
 
@@ -192,7 +210,7 @@ func (c *Client) introduce(raw []byte, protocol int) error {
 		return err
 	}
 	if p.Protocol != protocol {
-		return errUpdateClient
+		return ErrProtocolMismatch
 	}
 	name := strings.Join(strings.FieldsFunc(p.Device, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }), " ")
 	if r := []rune(name); len(r) > deviceMax {
@@ -389,6 +407,9 @@ type Server struct {
 // Listen 建好目录（只有本人能进）、持锁、清掉上一个核心崩溃时留下的套接字文件，在 p.Socket 上听。info 是连上时 core_hello 报的。
 // 已经有核心在听时返回 ErrRunning，调用方直接退出就好。
 func Listen(p Paths, info Info) (*Server, error) {
+	if info.Protocol == 0 {
+		info.Protocol = Protocol
+	}
 	if err := p.makeDir(); err != nil {
 		return nil, err
 	}
@@ -543,13 +564,9 @@ func (s *Server) handle(h Handler, c *Client, line []byte) {
 		c.Reply(r.ID, nil, err)
 		return
 	}
-	switch r.Method {
-	case "phone.tools", "phone.call", "phone.client_closed", "peer.call":
-	default:
-		if s.info.Protocol != 0 && !c.negotiated {
-			c.Reply(r.ID, nil, errUpdateClient)
-			return
-		}
+	if !c.negotiated {
+		c.Reply(r.ID, nil, ErrProtocolMismatch)
+		return
 	}
 	c.out.ObserveRequest(r.ID, r.Method, r.Conv, line)
 	r.Raw = line

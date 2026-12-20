@@ -269,9 +269,10 @@ func (h *harness) call(method string, params any) json.RawMessage {
 func (h *harness) initDefault(extra map[string]any) initResult {
 	h.t.Helper()
 	p := map[string]any{
-		"dir":    h.t.TempDir(),
-		"device": "Pixel-Test",
-		"lang":   "zh-Hans",
+		"protocol": Protocol,
+		"dir":      h.t.TempDir(),
+		"device":   "Pixel-Test",
+		"lang":     "zh-Hans",
 	}
 	for k, v := range extra {
 		p[k] = v
@@ -343,6 +344,67 @@ func TestRegisteredMethodsContract(t *testing.T) {
 		if !slices.Contains(methods, want) {
 			t.Fatalf("missing method %q in %v", want, methods)
 		}
+	}
+}
+
+func TestProtocolV2HandshakeAndMismatch(t *testing.T) {
+	if Protocol != 2 {
+		t.Fatalf("Protocol = %d, want 2", Protocol)
+	}
+	cases := []struct {
+		name   string
+		params map[string]any
+	}{
+		{name: "missing_protocol", params: map[string]any{"dir": t.TempDir(), "device": "Pixel-Test", "lang": "zh-Hans"}},
+		{name: "v1_rejected", params: map[string]any{"protocol": 1, "dir": t.TempDir(), "device": "Pixel-Test", "lang": "zh-Hans"}},
+		{name: "v3_rejected", params: map[string]any{"protocol": 3, "dir": t.TempDir(), "device": "Pixel-Test", "lang": "zh-Hans"}},
+		{name: "v0_rejected", params: map[string]any{"protocol": 0, "dir": t.TempDir(), "device": "Pixel-Test", "lang": "zh-Hans"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := startHarness(t)
+			if h.hello.Type != "hello" || h.hello.Protocol != 2 || h.hello.PID <= 0 {
+				t.Fatalf("unexpected hello: %+v", h.hello)
+			}
+			id := h.allocID()
+			ch := make(chan json.RawMessage, 1)
+			h.mu.Lock()
+			h.pending[id] = ch
+			h.mu.Unlock()
+			if err := h.sendRaw(map[string]any{"method": "init", "id": id, "params": tc.params}); err != nil {
+				t.Fatalf("send init: %v", err)
+			}
+			var raw json.RawMessage
+			select {
+			case raw = <-ch:
+			case <-time.After(5 * time.Second):
+				t.Fatal("timed out waiting for mismatch reply")
+			}
+			var rep replyMsg
+			if err := json.Unmarshal(raw, &rep); err != nil {
+				t.Fatalf("unmarshal reply: %v (%s)", err, raw)
+			}
+			if rep.Code != CodeProtocolMismatch || !strings.Contains(rep.Error, CodeProtocolMismatch) {
+				t.Fatalf("expected deterministic protocol_mismatch error, got code=%q err=%q raw=%s", rep.Code, rep.Error, raw)
+			}
+			// Core must remain uninitialized after rejected handshake.
+			callID := h.allocID()
+			callCh := make(chan json.RawMessage, 1)
+			h.mu.Lock()
+			h.pending[callID] = callCh
+			h.mu.Unlock()
+			if err := h.sendRaw(map[string]any{"method": "call", "id": callID, "call": "state.delta", "params": map[string]any{"since": 0}}); err != nil {
+				t.Fatalf("send call: %v", err)
+			}
+			select {
+			case callRaw := <-callCh:
+				if !strings.Contains(string(callRaw), "core not initialized") {
+					t.Fatalf("expected core not initialized after mismatch, got %s", callRaw)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("timed out waiting for call error reply")
+			}
+		})
 	}
 }
 
@@ -1143,14 +1205,14 @@ func TestBridgeInitTimeZoneFormatsQuotaReset(t *testing.T) {
 	st0, _ := h.fullState()
 	hostID := st0.Devices[0].ID
 
-	h.call("accounts.open", map[string]any{"id": hostID})
+	h.call("accounts.open", map[string]any{"id": hostID, "harness": "agy"})
 	shanghai, err := time.LoadLocation("Asia/Shanghai")
 	if err != nil {
 		t.Fatalf("load Asia/Shanghai: %v", err)
 	}
 	wantCST := resetUTC.In(shanghai).Format("15:04")
 	for {
-		acct := decodeAs[mobile.Accounts](t, h.call("accounts", map[string]any{"id": hostID}))
+		acct := decodeAs[mobile.Accounts](t, h.call("accounts", map[string]any{"id": hostID, "harness": "agy"}))
 		if acct.Quota != nil && len(acct.Quota.Windows) == 1 && !acct.Quota.Refreshing {
 			if !strings.Contains(acct.Quota.Windows[0].Reset, wantCST) {
 				t.Fatalf("init 时区 Asia/Shanghai 下重置时间应含 %s，实际 %q", wantCST, acct.Quota.Windows[0].Reset)

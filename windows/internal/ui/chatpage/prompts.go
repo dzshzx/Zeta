@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/prompt"
@@ -52,7 +53,7 @@ type peerHoldPromptState struct {
 
 type toolPromptState struct {
 	feedback string
-	// remember：勾了「以后不再询问」，允许时按 Claude Code 给的建议记下来。
+	// remember：勾了「以后不再询问」，允许时按工具给的建议记下来。
 	remember bool
 }
 
@@ -119,7 +120,7 @@ func (f *promptForm) sync(pr prompt.Prompt) {
 	case promptKindQuestion:
 		f.question = newQuestionPromptState(len(pr.Questions))
 	case promptKindElicit:
-		f.elicit = newElicitPromptState(pr.Fields)
+		f.elicit = newElicitPromptState(elicitFields(pr))
 	case promptKindPeerHold:
 		f.peerHold = &peerHoldPromptState{}
 	}
@@ -328,10 +329,40 @@ func promptButton(label string, primary bool, disabled func() bool, do func(), m
 	})
 }
 
-// toolCard 是工具确认（ToolSheet）：命令或参数；Claude Code 给了「以后不再问」的建议时可以勾「以后不再询问」；
-// 拒绝时可以写理由让 Claude 换个做法。
+func isRejectPermOptionKind(kind string) bool {
+	return kind == "reject_once" || kind == "reject_always"
+}
+
+func isAllowOncePermOptionKind(kind string) bool {
+	return kind == "allow_once"
+}
+
+func dynamicOptionReply(optionID, kind string, ts *toolPromptState) prompt.Reply {
+	if isRejectPermOptionKind(kind) && ts != nil && ts.hasFeedback() {
+		return prompt.Reply{
+			Kind:     prompt.ReplyDeny,
+			OptionID: optionID,
+			Feedback: strings.TrimSpace(ts.feedback),
+		}
+	}
+	return prompt.Reply{
+		Kind:     prompt.ReplySelectOption,
+		OptionID: optionID,
+	}
+}
+
+func formatLocationLabel(path string, line *int) string {
+	if line != nil && *line > 0 {
+		return path + ":" + strconv.Itoa(*line)
+	}
+	return path
+}
+
+// toolCard 是工具确认（ToolSheet）：命令或参数、涉及文件位置；支持 ACP 动态多选项权限审批（OptionID），
+// 静态模式下工具给了「以后不再问」建议时可勾「以后不再询问」；拒绝时可写理由让模型调整做法。
 func (a *Page) toolCard(p *chatPane, pr prompt.Prompt, ts *toolPromptState) {
 	c := ui.Current()
+	k := widget.Of()
 	detail := func() string {
 		if pr.HasDetail && (len(pr.Input) == 0 || pr.PhoneTool != "") {
 			return a.promptDetail(p, pr)
@@ -351,7 +382,34 @@ func (a *Page) toolCard(p *chatPane, pr prompt.Prompt, ts *toolPromptState) {
 	f := &p.form
 	widget.Panel(locales.PromptToolTitle(), strings.Join(summary, "\n"), 460, func() {
 		ui.DynamicOn(detail, func(text string) { detailBlock(text, a.wrapLines()) })
-		if len(pr.SuggestionLines) > 0 {
+		if len(pr.Locations) > 0 {
+			ui.Column().Key("prompt-locations").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(4, widget.DialogPadding, 0, widget.DialogPadding), mygostyle.Gap(2)).Children(func() {
+				ui.Text(locales.PromptLocations()).Style(mygostyle.FontSize(widget.SizeBodyXS), mygostyle.TextColor(k.Secondary))
+				for i, loc := range pr.Locations {
+					if strings.TrimSpace(loc.Path) == "" {
+						continue
+					}
+					locPath := loc.Path
+					locLine := 0
+					if loc.Line != nil {
+						locLine = *loc.Line
+					}
+					label := formatLocationLabel(locPath, loc.Line)
+					b := widget.Surface{Shape: widget.ShapeMicro}.PaintInteractive(ui.ButtonBase().Key("loc/"+strconv.Itoa(i)).Label(label).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(3, 6), mygostyle.Gap(6), mygostyle.Align(mygostyle.Center)))
+					b.OnClick(viewstate.Action(func() {
+						if locLine > 0 {
+							a.openFileAt(p, locPath, locLine, locLine)
+						} else {
+							a.openFileLink(p, locPath)
+						}
+					})).Children(func() {
+						ui.Icon(chatview.FileIcon(locPath)).Style(mygostyle.Width(14), mygostyle.Height(14), mygostyle.TextColor(k.Tertiary), mygostyle.NoShrink(true))
+						ui.Text(label).Style(mygostyle.Font(widget.Mono), mygostyle.FontSize(widget.SizeBodyXS), mygostyle.TextColor(k.PrimaryText), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"), mygostyle.Grow(1), mygostyle.MinWidth(0)).TruncateMiddle()
+					})
+				}
+			})
+		}
+		if len(pr.Options) == 0 && len(pr.SuggestionLines) > 0 {
 			chatBranch(func() bool { return ts.remember }, func() {
 				widget.Choice(locales.PromptDontAskAgain(), strings.Join(pr.SuggestionLinesIn(c.Locale()), "\n"), widget.MarkCheck, ts.remember).
 					OnClick(viewstate.Action(func() { ts.remember = !ts.remember }))
@@ -361,6 +419,60 @@ func (a *Page) toolCard(p *chatPane, pr prompt.Prompt, ts *toolPromptState) {
 			widget.LineInput(&ts.feedback, 4, locales.PromptDenyPlaceholder()).Label(locales.PromptDenyReason())
 		})
 	}, func() {
+		if len(pr.Options) > 0 {
+			type dynOpt struct {
+				id, label, desc, kind string
+			}
+			var rejects, allows []dynOpt
+			for _, o := range pr.Options {
+				d := dynOpt{id: o.OptionID, label: cmp.Or(strings.TrimSpace(o.Name), o.OptionID), desc: strings.TrimSpace(o.Description), kind: string(o.Kind)}
+				if isRejectPermOptionKind(d.kind) {
+					rejects = append(rejects, d)
+				} else {
+					allows = append(allows, d)
+				}
+			}
+			primaryIdx := -1
+			for i, o := range allows {
+				if isAllowOncePermOptionKind(o.kind) {
+					primaryIdx = i
+					break
+				}
+			}
+			if primaryIdx < 0 && len(allows) > 0 {
+				primaryIdx = 0
+			}
+			renderOption := func(o dynOpt, primary, bindEsc bool) {
+				style := widget.Plain
+				if primary {
+					style = widget.Recommend
+				}
+				do := func() {
+					a.answer(p, pr, dynamicOptionReply(o.id, o.kind, ts))
+				}
+				b := widget.DialogButton(o.label, style).Key("perm-option/" + o.id).Disabled(viewstate.Bind(func() bool { return f.sending })).OnClick(viewstate.Action(do))
+				if o.desc != "" {
+					b.Tooltip(o.desc)
+				}
+				if primary {
+					b.AutoFocus()
+					ui.Show(viewstate.Bind(func() bool { return !f.sending }), func() {
+						ui.Shortcut(0, ui.KeyEnter, viewstate.Action(do))
+					})
+				} else if bindEsc {
+					ui.Show(viewstate.Bind(func() bool { return !f.sending }), func() {
+						ui.Shortcut(0, ui.KeyEscape, viewstate.Action(do))
+					})
+				}
+			}
+			for i, o := range rejects {
+				renderOption(o, false, i == 0)
+			}
+			for i, o := range allows {
+				renderOption(o, i == primaryIdx, false)
+			}
+			return
+		}
 		chatBranch(ts.hasFeedback, func() {
 			deny := locales.PromptDeny()
 			if ts.hasFeedback() {
@@ -376,7 +488,7 @@ func (a *Page) toolCard(p *chatPane, pr prompt.Prompt, ts *toolPromptState) {
 	})
 }
 
-// planCard 是计划审批（PlanSheet）：计划正文；批准后自动接受改动或逐项确认；不批准就写下要改什么，Claude 接着完善计划。
+// planCard 是计划审批（PlanSheet）：计划正文；批准后自动接受改动或逐项确认；不批准就写下要改什么，模型接着完善计划。
 func (a *Page) planCard(p *chatPane, pr prompt.Prompt, ps *planPromptState) {
 	planText := strings.TrimSpace(pr.RenderedPlan)
 	if planText == "" {

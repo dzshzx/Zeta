@@ -63,8 +63,8 @@ class ScheduleSummariesTest {
         )
         assertEquals(
             "不是默认工具时前面标上",
-            line(Harnesses.shortTitle(Harnesses.AGY), rule),
-            taskSummary(task(harness = Harnesses.AGY), now, zone),
+            line(Harnesses.shortTitle(Harnesses.CODEX), rule),
+            taskSummary(task(harness = Harnesses.CODEX), now, zone),
         )
     }
 
@@ -114,10 +114,10 @@ class ScheduleSummariesTest {
         )
         assertEquals(
             "正在跑时只说在跑",
-            line(Harnesses.shortTitle(Harnesses.AGY), "X", Strings.settingsScheduleRunning()),
+            line(Harnesses.shortTitle(Harnesses.CODEX), "X", Strings.settingsScheduleRunning()),
             ruleSummary(
                 rule.copy(
-                    harness = Harnesses.AGY,
+                    harness = Harnesses.CODEX,
                     firedDay = today,
                     firedCount = 1,
                     lastRun = TaskRun(1, RunOutcome.Running),

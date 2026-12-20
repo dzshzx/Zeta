@@ -8,10 +8,13 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/atomicfile"
 )
+
+var pbtxtMu sync.Mutex
 
 // Annotation 是 ~/.gemini/antigravity-cli/annotations/<id>.pbtxt 里 Zeta 用到的用户批注字段。
 type Annotation struct {
@@ -76,6 +79,8 @@ func SetAnnotationPinned(agyDir, id string, pinned bool) error {
 }
 
 func writePbtxtField(agyDir, id, key, valueLiteral string) error {
+	pbtxtMu.Lock()
+	defer pbtxtMu.Unlock()
 	dir := filepath.Join(agyDir, "annotations")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err

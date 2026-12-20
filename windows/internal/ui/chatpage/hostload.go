@@ -17,7 +17,7 @@ import (
 // 对话里有了消息、聊天窗格开着时才问。圆里只写百分数（和底栏一样单色），悬停提示与读屏名字里写全。
 
 const (
-	hostLoadEvery = 5 * time.Second // 隔多久问一次（Claude Code 状态栏是 15 秒，这里在眼前，快一些）
+	hostLoadEvery = 5 * time.Second // 隔多久问一次
 )
 
 type hostLoad struct {

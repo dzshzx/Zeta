@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 )
 
 // agyTruncatedArg 照 agy 1.5.21 记录里的写法造一个超长的参数：值先 JSON 编码，编码串只留前 2048 字节（退到字符边界），
@@ -84,15 +85,16 @@ func TestParallelSubagentsEachResolveOwnChild(t *testing.T) {
 	started := map[string]string{}
 	var listed []any
 	for _, ev := range decodeLines(t, &out) {
-		switch ev["subtype"] {
-		case "task_started":
-			tool, _ := ev["tool_use_id"].(string)
+		p := busEvPayload(ev)
+		switch busEvKind(ev) {
+		case bridgeproto.KindTaskStarted:
+			tool, _ := p["tool_use_id"].(string)
 			if prev, dup := started[tool]; dup {
-				t.Fatalf("%s 登记了两次：%s、%v", tool, prev, ev["task_id"])
+				t.Fatalf("%s 登记了两次：%s、%v", tool, prev, p["task_id"])
 			}
-			started[tool], _ = ev["task_id"].(string)
-		case "background_tasks_changed":
-			listed, _ = ev["tasks"].([]any)
+			started[tool], _ = p["task_id"].(string)
+		case bridgeproto.KindBackgroundTasksChanged:
+			listed, _ = p["tasks"].([]any)
 		}
 	}
 	want := map[string]string{"call_a": childA, "call_b": childB, "call_c": childC}

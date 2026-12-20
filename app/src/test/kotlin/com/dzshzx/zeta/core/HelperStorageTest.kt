@@ -54,15 +54,15 @@ class HelperStorageTest {
                         """
                         {
                           "kinds": [
-                            {"key":"claude-residue","bytes":9000,"files":3,"freeable":8000,"items":2,"busy":null,"parts":[{"name":"file-history","bytes":5000,"items":1},{"name":"projects","bytes":3000,"items":1}]},
-                            {"key":"npm","bytes":100,"files":1,"freeable":100,"items":1,"busy":"npm","parts":[]},
-                            {"key":"tmp","bytes":0,"files":0,"freeable":0,"items":0,"busy":null,"parts":[],"error":true}
+                            {"key":"agy-cache","bytes":9000,"files":3,"freeable":8000,"items":2,"busy":null,"parts":[{"name":"cache","bytes":5000,"items":1},{"name":"scratch","bytes":3000,"items":1}]},
+                            {"key":"agy-orphan","bytes":4500,"files":2,"freeable":4500,"items":2,"busy":null,"parts":[{"name":"conversations","bytes":3000,"items":1},{"name":"brain","bytes":1500,"items":1}]},
+                            {"key":"agy-logs","bytes":100,"files":1,"freeable":100,"items":1,"busy":"agy","parts":[]},
+                            {"key":"codex-logs","bytes":0,"files":0,"freeable":0,"items":0,"busy":null,"parts":[],"error":true}
                           ],
                           "projects": [
-                            {"dir":"-small","bytes":10,"files":1,"sessions":1,"cwd":"/small"},
-                            {"dir":"-workspace-test","bytes":1000,"files":9,"sessions":4,"cwd":"/workspace/test"}
-                          ],
-                          "cleanupPeriodDays": 7
+                            {"dir":"__codex__","bytes":100,"files":1,"sessions":1,"cwd":"Codex"},
+                            {"dir":"__agy__","bytes":1000,"files":9,"sessions":4,"cwd":"Antigravity"}
+                          ]
                         }
                         """
                             .trimIndent()
@@ -73,16 +73,26 @@ class HelperStorageTest {
             val keep = listOf("cccccccc-1111-4222-8333-444444444444")
             val report = Storage.scan(h.bridge, "r-1", keep)
             assertNotNull(report)
-            assertEquals(7, report!!.cleanupPeriodDays)
-            assertEquals(listOf("-workspace-test", "-small"), report.projects.map { it.dir })
-            assertEquals("/workspace/test", report.projects.first().cwd)
-            assertEquals(8000L, report.linux.getValue("claude-residue").freeable)
             assertEquals(
-                listOf("file-history", "projects"),
-                report.linux.getValue("claude-residue").parts.map { it.name },
+                listOf(ProjectUsage.AGY_DIR, ProjectUsage.CODEX_DIR),
+                report!!.projects.map { it.dir },
             )
-            assertEquals("npm", report.linux.getValue("npm").busy)
-            assertTrue(report.linux.getValue("tmp").failed)
+            assertEquals(Harnesses.title(Harnesses.AGY), report.projects[0].label)
+            assertEquals("~/.gemini/antigravity-cli", report.projects[0].subtitlePath)
+            assertEquals(Harnesses.title(Harnesses.CODEX), report.projects[1].label)
+            assertEquals("~/.codex", report.projects[1].subtitlePath)
+            assertEquals(1100L, report.projectBytes)
+            assertEquals(8000L, report.linux.getValue("agy-cache").freeable)
+            assertEquals(
+                listOf("cache", "scratch"),
+                report.linux.getValue("agy-cache").parts.map { it.name },
+            )
+            assertEquals(
+                listOf("conversations", "brain"),
+                report.linux.getValue("agy-orphan").parts.map { it.name },
+            )
+            assertEquals("agy", report.linux.getValue("agy-logs").busy)
+            assertTrue(report.linux.getValue("codex-logs").failed)
 
             assertEquals(1, h.transport.calls("core").size)
             val (method, params) = h.lastCore()
@@ -113,10 +123,10 @@ class HelperStorageTest {
                         """
                         {
                           "sessions": [
-                            {"id":"$kept","file":"/p/$kept.jsonl","bytes":128,"updated":200,"live":true},
-                            {"id":"$alive","file":"/p/$alive.jsonl","bytes":20480,"updated":100,"live":false}
+                            {"id":"$kept","file":"/p/brain/$kept/.system_generated/logs/transcript.jsonl","bytes":128,"updated":200,"live":true},
+                            {"id":"$alive","file":"/p/brain/$alive/.system_generated/logs/transcript.jsonl","bytes":20480,"updated":100,"live":false}
                           ],
-                          "rest": 512
+                          "rest": 96800
                         }
                         """
                             .trimIndent()
@@ -124,18 +134,18 @@ class HelperStorageTest {
                 }
             }
 
-            val result = Storage.sessions(h.bridge, "r-1", "-workspace-test", listOf(kept))
+            val result = Storage.sessions(h.bridge, "r-1", ProjectUsage.AGY_DIR, listOf(kept))
             assertNotNull(result)
             val (sessions, rest) = result!!
             assertEquals(listOf(alive, kept), sessions.map { it.id })
             assertFalse(sessions[0].live)
             assertTrue(sessions[1].live)
-            assertEquals(512L, rest)
+            assertEquals(96800L, rest)
 
             assertEquals(1, h.transport.calls("core").size)
             val (method, params) = h.lastCore()
             assertEquals("storage.sessions", method)
-            assertEquals("-workspace-test", params.str("project"))
+            assertEquals(ProjectUsage.AGY_DIR, params.str("project"))
             assertEquals(listOf(kept), params["keep"]?.jsonArray?.map { it.jsonPrimitive.content })
 
             h.transport.onCall("core") { throw HubException("no such project") }
@@ -148,33 +158,33 @@ class HelperStorageTest {
         harness().use { h ->
             val kept = "cccccccc-1111-4222-8333-444444444444"
             h.replyCore { _, _ ->
-                """{"key":"claude-residue","freed":4096,"removed":7,"failed":1,"busy":null}"""
+                """{"key":"agy-cache","freed":4096,"removed":7,"failed":1,"busy":null}"""
             }
 
-            val outcome = Storage.clean(h.bridge, "r-1", StorageKind.ClaudeResidue, listOf(kept))
+            val outcome = Storage.clean(h.bridge, "r-1", StorageKind.AgyCache, listOf(kept))
             assertEquals(CleanOutcome(freed = 4096, removed = 7, failed = 1, busy = null), outcome)
             val (method, params) = h.lastCore()
             assertEquals("storage.clean", method)
-            assertEquals("claude-residue", params.str("kind"))
+            assertEquals("agy-cache", params.str("kind"))
             assertEquals(listOf(kept), params["keep"]?.jsonArray?.map { it.jsonPrimitive.content })
 
             h.replyCore { _, _ ->
-                """{"key":"sessions","freed":0,"removed":0,"failed":0,"busy":"claude"}"""
+                """{"key":"agy-orphan","freed":0,"removed":0,"failed":0,"busy":"agy"}"""
             }
             assertEquals(
-                "claude",
-                Storage.clean(h.bridge, "r-1", StorageKind.ClaudeResidue, emptyList()).busy,
+                "agy",
+                Storage.clean(h.bridge, "r-1", StorageKind.AgyOrphan, emptyList()).busy,
             )
 
             h.transport.onCall("core") { throw HubException("参数不合要求") }
             assertEquals(
                 "参数不合要求",
-                Storage.clean(h.bridge, "r-1", StorageKind.ClaudeResidue, emptyList()).error,
+                Storage.clean(h.bridge, "r-1", StorageKind.AgyLogs, emptyList()).error,
             )
 
             h.replyCore { _, _ -> "null" }
             assertNotNull(
-                Storage.clean(h.bridge, "r-1", StorageKind.ClaudeResidue, emptyList()).error,
+                Storage.clean(h.bridge, "r-1", StorageKind.CodexLogs, emptyList()).error,
             )
         }
     }

@@ -1,6 +1,6 @@
 # Zeta
 
-面向 Claude Code、Antigravity CLI 与 Codex CLI 的原生客户端，共用 Go 核心，主攻 SSH 远程开发。
+面向 Antigravity CLI 与 Codex CLI 的原生客户端，共用 Go 核心，主攻 SSH 远程开发。
 
 | 平台 | 界面框架 | 系统与连接 | 状态 |
 |---|---|---|---|
@@ -44,7 +44,7 @@
 ## 文档与协议
 
 - [核心](docs/core.md) · [终端交接](docs/session-handoff.md) · [计价](docs/usage-pricing.md)
-- [Claude 怪癖](docs/claude-protocol.md) · [桌面版](docs/desktop.md) · [多语言](docs/i18n.md)
+- [总线协议](docs/bridge-protocol.md) · [桌面版](docs/desktop.md) · [多语言](docs/i18n.md)
 - [界面](docs/ui.md) · [数字助理](docs/assistant.md) · [权限](docs/android-permissions.md)
 - [测试](docs/testing.md) · [真机清单](docs/manual-checks.md) · [发版](docs/release.md)
 - **参与鸣谢**：[参与](CONTRIBUTING.md) · [安全](SECURITY.md)；谢 Miuix、mygo 与各 CLI。

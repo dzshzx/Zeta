@@ -46,12 +46,7 @@ func (c *Conversation) loadEarlier(rest bool) (<-chan error, error) {
 	go func() {
 		res, err := c.deps.Store.History(req)
 		c.do(func() {
-			apply := func() { done <- c.applyEarlier(res, err, file, skipped, anchor) }
-			if c.rewind != nil {
-				c.deferredEarlier = apply
-				return
-			}
-			apply()
+			done <- c.applyEarlier(res, err, file, skipped, anchor)
 		})
 	}()
 	return done, nil

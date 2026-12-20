@@ -290,4 +290,66 @@ class SettingsBackupCoreTest {
         assertEquals("""["r-1/$legacy"]""", mixed.values["pinnedSessions"].toString())
         assertEquals(emptyList<BackupSkip>(), mixed.skipped)
     }
+
+    @Test
+    fun safV1ClaudeTasksAndRulesMigrateToArchivedReadOnlyWithoutPermissionRejection() {
+        val raw =
+            """
+            {
+              "format": "zeta-settings",
+              "version": 1,
+              "settings": {
+                "scheduledTasks": [
+                  {
+                    "name": "历史 Claude 日报",
+                    "prompt": "写日报",
+                    "rule": {"kind": "daily", "time": "08:00"},
+                    "backend": "r-1",
+                    "enabled": true,
+                    "permissionMode": "bypassPermissions"
+                  }
+                ],
+                "notifyRules": [
+                  {
+                    "name": "历史 Claude 通知",
+                    "package": "com.example.chat",
+                    "prompt": "总结通知",
+                    "backend": "r-1",
+                    "harness": "claude",
+                    "enabled": true,
+                    "permissionMode": "bypassPermissions"
+                  }
+                ]
+              }
+            }
+            """
+                .trimIndent()
+        val parsed = SettingsBackupCore.parse(raw) as ParsedBackup.Valid
+        assertEquals(SettingsBackupCore.VERSION, parsed.version)
+        assertEquals(emptyList<BackupSkip>(), parsed.skipped)
+        val writes =
+            SettingsBackupCore.writes(
+                parsed,
+                SettingsBackupCore.plan(parsed, emptyMap<String, Any?>()),
+            )
+        val task =
+            com.dzshzx.zeta.core.schedule.Schedules.decode(
+                    writes[com.dzshzx.zeta.core.schedule.Schedules.KEY] as String,
+                )
+                .single()
+        assertEquals("claude", task.harness)
+        assertTrue(task.archived)
+        assertFalse(task.enabled)
+        assertEquals("bypassPermissions", task.permissionMode)
+
+        val rule =
+            com.dzshzx.zeta.core.notify.NotifyRules.decode(
+                    writes[com.dzshzx.zeta.core.notify.NotifyRules.KEY] as String,
+                )
+                .single()
+        assertEquals("claude", rule.harness)
+        assertTrue(rule.archived)
+        assertFalse(rule.enabled)
+        assertEquals("bypassPermissions", rule.permissionMode)
+    }
 }

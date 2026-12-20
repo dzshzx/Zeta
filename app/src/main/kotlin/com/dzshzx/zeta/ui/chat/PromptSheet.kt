@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,12 +25,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ElicitationRequest
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.PeerHoldRequest
+import com.dzshzx.zeta.core.PermissionOption
 import com.dzshzx.zeta.core.PermissionReply
 import com.dzshzx.zeta.core.PermissionRequest
 import com.dzshzx.zeta.core.Question
@@ -60,8 +63,12 @@ import com.dzshzx.zeta.ui.components.miuix.LinkText
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.MonoBlock
 import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
+import com.dzshzx.zeta.ui.components.miuix.PanelRowDivider
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.rememberRetained
+import com.dzshzx.zeta.ui.components.statusColor
+import com.dzshzx.zeta.ui.components.statusTextColor
+import com.dzshzx.zeta.ui.components.tintFill
 import com.dzshzx.zeta.ui.components.tonalFill
 import com.dzshzx.zeta.ui.markdown.LazyStaticMarkdown
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
@@ -113,7 +120,7 @@ internal fun PromptCardSheet(
     visible: Boolean,
     prompt: UserPrompt,
     onMinimize: (() -> Unit)?,
-    bottomBar: @Composable () -> Unit,
+    bottomBar: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     PageBottomSheet(
@@ -288,6 +295,11 @@ private fun ToolSheet(
     onMinimize: (() -> Unit)? = null,
 ) {
     val detail = rememberPromptDetail(request, load = visible).orEmpty()
+    val dynamicOptions = request.options
+    val useInlineOptionBar =
+        dynamicOptions.isNotEmpty() &&
+            dynamicOptions.size <= 2 &&
+            dynamicOptions.all { it.description.isBlank() }
     val always = request.suggestionLinesSaid()
     var remember by remember(request.requestId) { mutableStateOf(false) }
     var feedback by remember(request.requestId) { mutableStateOf("") }
@@ -295,44 +307,184 @@ private fun ToolSheet(
         listOfNotNull(request.titleSaid(), agent?.let { Strings.composerFromSubagent(it) })
             .joinToString("\n")
             .ifEmpty { null }
+    val locationsText =
+        remember(request.locations) {
+            request.locations.joinToString("\n", transform = ::formatToolLocation)
+        }
+    val bottomBar: (@Composable () -> Unit)? =
+        when {
+            useInlineOptionBar -> ({
+                    ButtonBar(
+                        *dynamicOptions
+                            .map { opt ->
+                                ButtonBarAction(
+                                    text = opt.name,
+                                    role = permissionOptionRole(opt, dynamicOptions),
+                                    onClick = {
+                                        onReply(request, PermissionReply.SelectOption(opt.optionId))
+                                    },
+                                )
+                            }
+                            .toTypedArray(),
+                    )
+                })
+            dynamicOptions.isNotEmpty() -> null
+            else -> ({
+                    ButtonBar(
+                        ButtonBarAction(
+                            if (feedback.isBlank()) Strings.composerDeny()
+                            else denyAndTellFor(harness),
+                            onClick = { onReply(request, PermissionReply.Deny(feedback)) },
+                        ),
+                        ButtonBarAction(
+                            Strings.composerAllow(),
+                            role = ButtonRole.Primary,
+                            onClick = {
+                                onReply(
+                                    request,
+                                    if (remember) PermissionReply.AllowAlways
+                                    else PermissionReply.Allow,
+                                )
+                            },
+                        ),
+                    )
+                })
+        }
     PromptCardSheet(
         visible = visible,
         prompt = request,
         onMinimize = onMinimize,
-        bottomBar = {
-            ButtonBar(
-                ButtonBarAction(
-                    if (feedback.isBlank()) Strings.composerDeny() else denyAndTellFor(harness),
-                    onClick = { onReply(request, PermissionReply.Deny(feedback)) },
-                ),
-                ButtonBarAction(
-                    Strings.composerAllow(),
-                    role = ButtonRole.Primary,
-                    onClick = {
-                        onReply(
-                            request,
-                            if (remember) PermissionReply.AllowAlways else PermissionReply.Allow,
-                        )
-                    },
-                ),
-            )
-        },
+        bottomBar = bottomBar,
     ) {
         if (summary != null) DialogSummaryText(summary)
+        if (locationsText.isNotEmpty()) MonoBlock(locationsText)
         if (detail.isNotBlank()) MonoBlock(detail)
         request.reason?.takeIf { it.isNotBlank() }?.let { DialogSummaryText(it) }
-        if (always.isNotEmpty()) {
-            GlassSectionCard {
-                DialogOptionRow(
-                    title = Strings.composerDontAskAgain(),
-                    summary = always.joinToString("\n"),
-                    checked = remember,
-                    onCheckedChange = { remember = it },
-                    kind = DialogOptionKind.Checkbox,
+        if (dynamicOptions.isNotEmpty()) {
+            if (!useInlineOptionBar) {
+                PermissionOptionsCard(
+                    options = dynamicOptions,
+                    onSelect = { opt ->
+                        onReply(request, PermissionReply.SelectOption(opt.optionId))
+                    },
+                )
+            }
+        } else {
+            if (always.isNotEmpty()) {
+                GlassSectionCard {
+                    DialogOptionRow(
+                        title = Strings.composerDontAskAgain(),
+                        summary = always.joinToString("\n"),
+                        checked = remember,
+                        onCheckedChange = { remember = it },
+                        kind = DialogOptionKind.Checkbox,
+                    )
+                }
+            }
+            SheetTextField(feedback, { feedback = it }, denyHintFor(harness))
+        }
+    }
+}
+
+private fun permissionOptionRole(
+    option: PermissionOption,
+    options: List<PermissionOption>,
+): ButtonRole =
+    when {
+        option.isReject -> ButtonRole.Destructive
+        option.isAllow && !option.isAlways -> ButtonRole.Primary
+        option.isAlways && options.none { it.isAllow && !it.isAlways } -> ButtonRole.Primary
+        !option.isReject && options.none { it.isAllow } && option == options.first() ->
+            ButtonRole.Primary
+        else -> ButtonRole.Normal
+    }
+
+@Composable
+private fun PermissionOptionsCard(
+    options: List<PermissionOption>,
+    onSelect: (PermissionOption) -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    GlassSectionCard {
+        options.forEachIndexed { index, opt ->
+            if (index > 0) {
+                PanelRowDivider(startIndent = 14.dp, endIndent = 14.dp)
+            }
+            val tone =
+                when {
+                    opt.isReject -> StatusTone.Error
+                    opt.isAllow -> StatusTone.Running
+                    else -> null
+                }
+            val rowBg =
+                if (opt.isAlways && tone != null) {
+                    colors.tintFill(statusColor(tone), if (colors.isDark) 0.14f else 0.08f)
+                } else {
+                    Color.Transparent
+                }
+            val icon =
+                when {
+                    opt.isReject -> MiuixSymbolIcons.Close1
+                    opt.isAlways -> MiuixSymbolIcons.SelectAll
+                    else -> MiuixSymbolIcons.Ok
+                }
+            val tint =
+                when {
+                    opt.isReject -> statusTextColor(StatusTone.Error)
+                    opt.isAllow && !opt.isAlways -> colors.primary
+                    opt.isAllow && opt.isAlways -> statusTextColor(StatusTone.Running)
+                    else -> colors.onSurfaceVariantActions
+                }
+            val titleColor =
+                when {
+                    opt.isReject -> statusTextColor(StatusTone.Error)
+                    opt.isAllow && !opt.isAlways -> colors.primary
+                    else -> colors.onBackground
+                }
+            Row(
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .background(rowBg)
+                        .clickable(role = Role.Button) { onSelect(opt) }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = tint,
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = opt.name,
+                        style = MiuixTheme.textStyles.body2,
+                        fontWeight =
+                            if (opt.isAlways || opt.isAllow) ZetaFontWeight.ItemTitle
+                            else ZetaFontWeight.Body,
+                        color = titleColor,
+                    )
+                    if (opt.description.isNotBlank()) {
+                        Text(
+                            text = opt.description,
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = colors.onSurfaceVariantSummary,
+                        )
+                    }
+                }
+                Icon(
+                    imageVector = MiuixSymbolIcons.ChevronForward,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = colors.onSurfaceVariantSummary,
                 )
             }
         }
-        SheetTextField(feedback, { feedback = it }, denyHintFor(harness))
     }
 }
 

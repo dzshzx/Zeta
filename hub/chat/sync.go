@@ -46,18 +46,30 @@ func sanitizeSeedState(s State) State {
 		ReportedModel: s.ReportedModel,
 		Effort:        clonePtr(s.Effort),
 		Mode:          s.Mode,
+		ConfigOptions: cloneConfigOptions(s.ConfigOptions),
 		AllowAll:      clonePtr(s.AllowAll),
-		Ultracode:     clonePtr(s.Ultracode),
 		Speed:         clonePtr(s.Speed),
+		StopReason:    s.StopReason,
 		Agent:         clonePtr(s.Agent),
 		ExtraDirs:     slices.Clone(s.ExtraDirs),
 		Sandbox:       s.Sandbox,
 		Artifacts:     slices.Clone(s.Artifacts),
 		Commands:      slices.Clone(s.Commands),
 		Models:        slices.Clone(s.Models),
-		CanRewind:     s.CanRewind,
 		Key:           s.Key,
 	}
+}
+
+func cloneConfigOptions(src []ConfigOption) []ConfigOption {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make([]ConfigOption, len(src))
+	for i, opt := range src {
+		opt.Options = slices.Clone(opt.Options)
+		out[i] = opt
+	}
+	return out
 }
 
 func cloneItems(src []items.Item) []items.Item {
@@ -88,6 +100,29 @@ func cloneItems(src []items.Item) []items.Item {
 				st.Input = slices.Clone(st.Input)
 				st.Images = slices.Clone(st.Images)
 				st.Diff = st.Diff.Clone()
+				if len(st.Diffs) > 0 {
+					diffs := make([]items.Diff, len(st.Diffs))
+					for di := range st.Diffs {
+						diffs[di] = *st.Diffs[di].Clone()
+					}
+					st.Diffs = diffs
+				}
+				if len(st.Locations) > 0 {
+					locs := make([]items.ToolLocation, len(st.Locations))
+					for li, loc := range st.Locations {
+						loc.Line = clonePtr(loc.Line)
+						locs[li] = loc
+					}
+					st.Locations = locs
+				}
+				if len(st.Terminals) > 0 {
+					terms := make([]items.ToolTerminalBlock, len(st.Terminals))
+					for ti, term := range st.Terminals {
+						term.ExitCode = clonePtr(term.ExitCode)
+						terms[ti] = term
+					}
+					st.Terminals = terms
+				}
 				steps[j] = st
 			}
 			it.Steps = steps

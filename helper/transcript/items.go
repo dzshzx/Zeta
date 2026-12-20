@@ -1,13 +1,12 @@
-// Package transcript 把 Claude Code 的 stream-json 事件和会话记录归并成聊天列表的条目。条目的 JSON 就是
-// zeta-helper serve 推给客户端的格式（见 docs/core.md），客户端照字段名读，没写出的字段是它的零值。
-//
-// 对照用例在 ../testdata/transcript，期望结果的录法见 parity_test.go。
+// Package transcript 把中性总线事件（helper/bridgeproto）和会话记录归并成聊天列表的条目。
+// 条目的 JSON 就是 zeta-helper serve 推给客户端的格式（见 docs/core.md），客户端照字段名读，没写出的字段是它的零值。
 package transcript
 
 import (
 	"encoding/json"
 	"reflect"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
@@ -183,9 +182,10 @@ type Step struct {
 	Kind StepKind `json:"kind"`
 	ID   string   `json:"id"`
 
-	Text    string `json:"text,omitempty"`    // thinking
-	Running bool   `json:"running,omitempty"` // thinking：还在想
-	Seconds int    `json:"seconds,omitempty"` // thinking：想了几秒，只有实时看着它想完的才知道
+	Text          string `json:"text,omitempty"`           // thinking
+	Running       bool   `json:"running,omitempty"`        // thinking：还在想
+	Seconds       int    `json:"seconds,omitempty"`        // thinking：想了几秒，只有实时看着它想完的才知道
+	ThoughtTokens int64  `json:"thought_tokens,omitempty"` // thinking：独立思考 token 数（实时与磁盘一致）
 
 	Name  string          `json:"name,omitempty"`  // tool
 	Input json.RawMessage `json:"input,omitempty"` // tool：调用的参数（对象），还没收到时没有
@@ -204,6 +204,12 @@ type Step struct {
 	// Diff：tool 是改文件的工具时客户端该怎么画它改了什么，核心算好的（diff.go 的 diffOf），客户端照着画、不认工具名；
 	// 名字、参数、结果变了跟着重算，没改成（failed）时没有
 	Diff *Diff `json:"diff,omitempty"`
+	// Diffs：工具单次调用产生多份文件变更时完整保留全部 Diff（能力 3）。
+	Diffs []Diff `json:"diffs,omitempty"`
+	// Locations：工具调用涉及的完整文件与行号位置列表（能力 3）。
+	Locations []bridgeproto.ToolLocation `json:"locations,omitempty"`
+	// Terminals：工具调用携带的实时或终态终端块列表（能力 3）。
+	Terminals []bridgeproto.ToolTerminalBlock `json:"terminals,omitempty"`
 	// Subagent：tool 这一步起了子代理，客户端让它能点进子代理查看页。发起子代理的工具（Agent 一类）一开始就是；
 	// 别的工具要等 Claude Code 报了才知道，比如在子代理里跑的技能（Skill 的结果是 forked）
 	Subagent bool `json:"subagent,omitempty"`

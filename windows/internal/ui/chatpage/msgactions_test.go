@@ -2,7 +2,6 @@ package chatpage
 
 import (
 	"bytes"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"image/color"
@@ -12,10 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
-	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -25,7 +22,6 @@ func openedForActions(t *testing.T) *chatFixture {
 	f := newChatFixture(t)
 	f.tt.Resize(1280, 1100) // 后面的用例要点到第一轮和最后一轮的操作。
 	f.click(t, "修登录页")
-	f.push(`"can_rewind":true`)
 	f.link().Took()
 	return f
 }
@@ -47,323 +43,29 @@ func (f *chatFixture) failWith(method string, err error) {
 
 func TestRoundActionsUnderAnswers(t *testing.T) {
 	f := openedForActions(t)
-	// 五轮里四轮以回答结尾挂着操作排，最后一轮只有「已停止」，从用户消息的菜单操作
-	if n := len(f.buttons("重新生成")); n != 4 {
-		t.Fatalf("重新生成：%d 个", n)
+	// 已移除 Rewind（重新生成、删除这一轮、编辑、还原代码），仅保留分支与收藏为常用指令。
+	if n := len(f.buttons("分支")); n == 0 {
+		t.Fatalf("应存在分支按钮")
 	}
-	for _, name := range []string{"重新生成", "删除这一轮", "分支"} {
-		for _, b := range f.buttons(name) {
-			if b.Disabled {
-				t.Fatalf("%s 是灰的", name)
-			}
+	for _, b := range f.buttons("分支") {
+		if b.Disabled {
+			t.Fatal("空闲已连接时分支按钮不应变灰")
 		}
 	}
-	f.push(`"can_rewind":false`)
+	f.push(`"busy":true`)
 	for _, b := range f.buttons("分支") {
 		if !b.Disabled {
-			t.Fatal("不能改时分支没变灰")
+			t.Fatal("忙时分支没变灰")
 		}
 	}
-	// 用户消息的菜单：复制、收藏为常用指令、编辑、还原代码、删除；不能改时后三项灰着
+	// 用户消息的菜单：仅有复制、收藏为常用指令。
 	if err := f.tt.RightClick("说慢点"); err != nil {
 		t.Fatal(err)
 	}
-	if got := uitest.MenuItems(f.tt); !slices.Equal(got, []string{"复制", "收藏为常用指令", "编辑", "还原代码", "-", "删除"}) {
+	if got := uitest.MenuItems(f.tt); !slices.Equal(got, []string{"复制", "收藏为常用指令"}) {
 		t.Fatalf("菜单：%q", got)
 	}
-	if err := uitest.ChooseMenuItem(f.tt, "编辑"); err == nil && f.app.pane.acts.editing != nil {
-		t.Fatal("不能改时开始了编辑")
-	}
 	f.tt.CloseMenu()
-}
-
-func TestEscapeAfterFindWhileEditing(t *testing.T) {
-	f := openedForActions(t)
-	f.tt.Key(ui.Cmd, ui.KeyF)
-	uitest.Menu(t, f.tt, "说慢点", "编辑")
-	f.see(t, "编辑消息")
-	f.tt.Key(0, ui.KeyEscape)
-	f.see(t, "编辑消息")
-	f.tt.Key(0, ui.KeyEscape)
-	f.notSee(t, "编辑消息")
-}
-
-func TestEditAndResend(t *testing.T) {
-	f := openedForActions(t)
-	f.click(t, "消息")
-	f.tt.Type("还没发的草稿")
-	if err := f.tt.RightClick("看看有什么文件"); err != nil {
-		t.Fatal(err)
-	}
-	if err := uitest.ChooseMenuItem(f.tt, "编辑"); err != nil {
-		t.Fatal(err)
-	}
-	f.tt.Frame()
-	if f.app.pane.draft != "看看有什么文件" {
-		t.Fatalf("输入栏：%q", f.app.pane.draft)
-	}
-	f.see(t, "编辑消息", "发送后将替换这条消息及之后的内容")
-	f.notSee(t, "说慢点", "有一个 a.txt")
-	// 编辑时操作排都灰着
-	for _, b := range f.buttons("重新生成") {
-		if !b.Disabled {
-			t.Fatal("编辑时重新生成没变灰")
-		}
-	}
-	f.click(t, "取消编辑")
-	if f.app.pane.draft != "还没发的草稿" || !f.shows("说慢点") || f.shows("编辑消息") {
-		t.Fatalf("取消编辑后：输入栏 %q", f.app.pane.draft)
-	}
-
-	// 编辑态按 Esc 也能取消；弹出确认卡片时隐藏 editStrip
-	_ = f.tt.RightClick("看看有什么文件")
-	_ = uitest.ChooseMenuItem(f.tt, "编辑")
-	f.tt.Frame()
-	f.see(t, "编辑消息")
-	f.push(`"prompts":[{"id":"p1","kind":"tool","tool":"Bash","input":{"command":"ls"}}]`)
-	f.notSee(t, "编辑消息")
-	f.push(`"prompts":[]`)
-	f.see(t, "编辑消息")
-	f.tt.Key(0, ui.KeyEscape)
-	f.tt.Frame()
-	if f.app.pane.draft != "还没发的草稿" || f.shows("编辑消息") {
-		t.Fatalf("Esc 取消编辑后：输入栏 %q", f.app.pane.draft)
-	}
-
-	_ = f.tt.RightClick("看看有什么文件")
-	_ = uitest.ChooseMenuItem(f.tt, "编辑")
-	f.tt.Frame()
-	f.app.pane.draft = "看看有什么 Go 文件"
-	tester.Refresh(f.tt)
-	f.click(t, "发送")
-	if got := f.sent("conv.rewrite"); len(got) != 1 || got[0] != `{"conv":"w1","target":"u-2","text":"看看有什么 Go 文件"}` {
-		t.Fatalf("改写：%v", got)
-	}
-	if f.app.pane.draft != "" || f.shows("编辑消息") {
-		t.Fatalf("发出后：输入栏 %q", f.app.pane.draft)
-	}
-
-	// 这一轮还在进行时不发，字留着；核心拒绝时照它的话说、字放回输入栏
-	_ = f.tt.RightClick("说慢点")
-	_ = uitest.ChooseMenuItem(f.tt, "编辑")
-	f.tt.Frame()
-	f.push(`"can_rewind":false`)
-	f.click(t, "发送")
-	if f.sent("conv.rewrite") != nil || f.app.pane.draft != "说慢点" {
-		t.Fatalf("不能改时发出去了：%q", f.app.pane.draft)
-	}
-	f.see(t, "请等待当前回复结束后再发送")
-	f.push(`"can_rewind":true`)
-	f.failOn("conv.rewrite", "现在不能改：等这一轮结束、回应完等着的请求再试")
-	f.click(t, "发送")
-	f.see(t, "发送失败：现在不能改：等这一轮结束、回应完等着的请求再试")
-}
-
-func TestEditSubmitFailureKeepsEditingStateAndDraft(t *testing.T) {
-	f := openedForActions(t)
-	f.click(t, "消息")
-	f.tt.Type("还没发的原草稿")
-	if err := f.tt.RightClick("看看有什么文件"); err != nil {
-		t.Fatal(err)
-	}
-	if err := uitest.ChooseMenuItem(f.tt, "编辑"); err != nil {
-		t.Fatal(err)
-	}
-	f.tt.Frame()
-	f.app.pane.draft = "改后的提问"
-	tester.Refresh(f.tt)
-
-	f.failOn("conv.rewrite", "网络暂时中断")
-	f.click(t, "发送")
-	f.see(t, "发送失败：网络暂时中断", "编辑消息")
-	if f.app.pane.acts.editing == nil {
-		t.Fatal("提交失败后丢失了编辑态")
-	}
-	if f.app.pane.draft != "改后的提问" {
-		t.Fatalf("提交失败后输入栏 = %q，期望回填改后的提问", f.app.pane.draft)
-	}
-
-	f.click(t, "取消编辑")
-	if f.app.pane.draft != "还没发的原草稿" || f.app.pane.acts.editing != nil {
-		t.Fatalf("取消编辑后未还原原草稿：draft=%q editing=%v", f.app.pane.draft, f.app.pane.acts.editing)
-	}
-
-	// 再次进入编辑，先失败再重试成功：第二次发送仍应走 conv.rewrite 而非 conv.send
-	if err := f.tt.RightClick("看看有什么文件"); err != nil {
-		t.Fatal(err)
-	}
-	if err := uitest.ChooseMenuItem(f.tt, "编辑"); err != nil {
-		t.Fatal(err)
-	}
-	f.tt.Frame()
-	f.app.pane.draft = "重试后的提问"
-	tester.Refresh(f.tt)
-	f.failOn("conv.rewrite", "临时失败")
-	f.click(t, "发送")
-	f.link().Took()
-	if f.app.pane.acts.editing == nil {
-		t.Fatal("失败后应保持编辑态")
-	}
-
-	f.failWith("conv.rewrite", nil)
-	f.click(t, "发送")
-	if got := f.sent("conv.rewrite"); len(got) != 1 || got[0] != `{"conv":"w1","target":"u-2","text":"重试后的提问"}` {
-		t.Fatalf("重试应走 conv.rewrite：%v", got)
-	}
-	if got := f.sent("conv.send"); len(got) != 0 {
-		t.Fatalf("重试不应变成发新消息 conv.send：%v", got)
-	}
-	if f.app.pane.acts.editing != nil {
-		t.Fatal("重试成功后未清理编辑态")
-	}
-}
-
-func TestEditWaitsForImages(t *testing.T) {
-	for _, cancel := range []bool{false, true} {
-		name := "取回后发送"
-		if cancel {
-			name = "取回前取消"
-		}
-		t.Run(name, func(t *testing.T) {
-			f := openedForActions(t)
-			a, p := f.app, f.app.pane
-			var deliver func()
-			post := a.post
-			a.post = func(fn func()) { deliver = fn }
-			a.beginEdit(p, items.Item{ID: "u-1", Kind: items.User, Text: "有图的提问", Images: []items.Image{{Kind: items.Inline, Data: base64.StdEncoding.EncodeToString(testImagePNG(t))}}}, 0)
-			a.post = post
-			tester.Refresh(f.tt)
-			if deliver == nil {
-				t.Fatal("没有发起图片读取")
-			}
-			if sendable(p, p.draft) {
-				t.Error("取图期间发送按钮仍可用")
-			}
-			if a.submitEdit(p, p.draft, nil) {
-				t.Fatal("图片尚未取回就提交了改写")
-			}
-			if cancel {
-				p.cancelEdit()
-			}
-			post(deliver)
-			tester.Refresh(f.tt)
-			if cancel {
-				if len(p.att.Images) != 0 || p.draft != "" {
-					t.Fatal("取消编辑后旧图片进入了新草稿")
-				}
-				return
-			}
-			if !sendable(p, p.draft) || len(p.att.Images) != 1 {
-				t.Fatal("取回图片后不能带图发送")
-			}
-			f.click(t, "发送")
-			if sent := f.sent("conv.rewrite"); len(sent) != 1 || !strings.Contains(sent[0], `"media_type":"image/png"`) {
-				t.Fatal("改写没有带上图片")
-			}
-		})
-	}
-}
-
-func TestEditBringsBackImages(t *testing.T) {
-	f := openedForActions(t)
-	shot := testImagePNG(t)
-	f.devices.Handle("sessions.image", func(*hubtest.ChatLink, hubtest.Call) (json.RawMessage, error) {
-		return hubtest.PNG(shot)
-	})
-	f.link().Push(`{"type":"conv.items","conv":"w1","full":true,"items":[{"kind":"user","id":"u-1","uuid":"x1","rewindable":true,"text":"看这张图",
-		"images":[{"kind":"session","file":"/s.jsonl","ref":"3.0"}]},{"kind":"answer","id":"a1","text":"是一张渐变图"}]}`)
-	f.tt.Frame()
-	_ = f.tt.RightClick("看这张图")
-	if err := uitest.ChooseMenuItem(f.tt, "编辑"); err != nil {
-		t.Fatal(err)
-	}
-	f.tt.Frame()
-	if n := len(f.app.pane.att.Images); n != 1 {
-		t.Fatalf("输入栏里 %d 张图", n)
-	}
-	f.click(t, "发送")
-	got := f.link().Took()
-	i := slices.IndexFunc(got, func(c hubtest.Call) bool { return c.Method == "conv.rewrite" })
-	if i < 0 || !strings.Contains(got[i].JSON(), `"media_type":"image/png"`) || got[i].Str("target") != "u-1" {
-		t.Fatalf("改写：%v", got)
-	}
-}
-
-// 重新生成：先问会改到的文件，勾着「同时还原代码」时经 conv.restore_code，否则 conv.rewrite；都只带 resend，原消息由核心取。
-func TestRegenerate(t *testing.T) {
-	f := openedForActions(t)
-	f.answers["conv.code_changes"] = `{"files":["/home/zeta/a.go"],"insertions":3,"deletions":1}`
-	f.clickButton(t, "重新生成", 0)
-	f.see(t, "重新生成回复？", "将删除之后 4 轮对话，并从这条消息重新生成。\n该消息之后修改了 1 个文件（+3 −1）。", "同时还原代码")
-	if got := f.sent("conv.code_changes"); len(got) != 1 || got[0] != `{"conv":"w1","target":"u-1"}` {
-		t.Fatalf("问改动：%v", got)
-	}
-	f.clickButton(t, "重新生成", 0) // 对话框里的：开着对话框时后面的都不算
-	if got := f.sent("conv.restore_code"); len(got) != 1 || got[0] != `{"conv":"w1","resend":true,"target":"u-1"}` {
-		t.Fatalf("重新生成：%v", got)
-	}
-	f.notSee(t, "重新生成回复？")
-
-	f.clickButton(t, "重新生成", 1)
-	f.click(t, "同时还原代码")
-	f.clickButton(t, "重新生成", 0)
-	if got := f.sent("conv.rewrite"); len(got) != 1 || got[0] != `{"conv":"w1","resend":true,"target":"u-2"}` {
-		t.Fatalf("重新生成：%v", got)
-	}
-}
-
-func TestDropRound(t *testing.T) {
-	f := openedForActions(t)
-	f.clickButton(t, "删除这一轮", 2)
-	f.see(t, "删除这一轮对话？", "这条消息及之后 2 轮对话将被删除。")
-	f.notSee(t, "同时还原代码")
-	f.click(t, "删除")
-	if got := f.sent("conv.drop"); len(got) != 1 || got[0] != `{"conv":"w1","target":"u-3"}` {
-		t.Fatalf("删除：%v", got)
-	}
-	f.clickButton(t, "删除这一轮", 0)
-	f.click(t, "取消")
-	if got := f.sent("conv.drop"); got != nil {
-		t.Fatalf("取消后发了：%v", got)
-	}
-	f.failOn("conv.drop", "现在不能改：等这一轮结束、回应完等着的请求再试")
-	_ = f.tt.RightClick("先说重点")
-	if err := uitest.ChooseMenuItem(f.tt, "删除"); err != nil {
-		t.Fatal(err)
-	}
-	f.tt.Frame()
-	f.click(t, "删除")
-	f.see(t, "现在不能改：等这一轮结束、回应完等着的请求再试")
-}
-
-func TestRestoreCode(t *testing.T) {
-	f := openedForActions(t)
-	f.answers["conv.code_changes"] = `{"files":["/home/zeta/web/login.go","/etc/hosts"],"insertions":12,"deletions":4}`
-	_ = f.tt.RightClick("说慢点")
-	if err := uitest.ChooseMenuItem(f.tt, "还原代码"); err != nil {
-		t.Fatal(err)
-	}
-	f.tt.Frame()
-	f.see(t, "还原代码？", "将文件还原至该消息之前的状态，对话记录保持不变。该消息之后修改了 2 个文件（+12 −4）。", "web/login.go", "/etc/hosts",
-		"同时删除这一轮及之后的对话")
-	f.click(t, "同时删除这一轮及之后的对话")
-	f.click(t, "还原")
-	if got := f.sent("conv.restore_code"); len(got) != 1 || got[0] != `{"conv":"w1","drop":true,"target":"u-3"}` {
-		t.Fatalf("还原：%v", got)
-	}
-
-	f.answers["conv.code_changes"] = `null`
-	_ = f.tt.RightClick("说慢点")
-	_ = uitest.ChooseMenuItem(f.tt, "还原代码")
-	f.tt.Frame()
-	f.see(t, "该消息之后没有可还原的文件改动。")
-	if len(f.buttons("还原")) != 0 {
-		t.Fatal("没有改动时还能点还原")
-	}
-	f.click(t, "好")
-	if got := f.sent("conv.restore_code"); got != nil {
-		t.Fatalf("没有改动时发了：%v", got)
-	}
 }
 
 func TestForkFromAnAnswer(t *testing.T) {
@@ -372,8 +74,8 @@ func TestForkFromAnAnswer(t *testing.T) {
 	l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
 		if c.Method == "conv.fork" {
 			as := c.Str("as")
-			l.Push(`{"type":"conv.state","conv":"` + as + `","full":true,"key":"c2","title":"分支 · 假 Claude 起的标题","cwd":"/home/zeta","can_rewind":true}`)
-			l.Push(`{"type":"conv.items","conv":"` + as + `","full":true,"items":[{"kind":"user","id":"u-1","text":"你好，介绍一下自己","uuid":"x1"},{"kind":"answer","id":"a1","text":"你好，我是按剧本回话的假 Claude"}]}`)
+			l.Push(`{"type":"conv.state","conv":"` + as + `","full":true,"harness":"agy","key":"c2","title":"分支 · 新标题","cwd":"/home/zeta"}`)
+			l.Push(`{"type":"conv.items","conv":"` + as + `","full":true,"items":[{"kind":"user","id":"u-1","text":"你好，介绍一下自己","uuid":"x1"},{"kind":"answer","id":"a1","text":"你好，我是 Antigravity 助手"}]}`)
 		}
 		return nil, nil
 	})
@@ -384,7 +86,7 @@ func TestForkFromAnAnswer(t *testing.T) {
 		got[1].Method != "conv.close" {
 		t.Fatalf("分支：%v", got)
 	}
-	f.see(t, "分支 · 假 Claude 起的标题")
+	f.see(t, "分支 · 新标题")
 	f.notSee(t, "看看有什么文件")
 	// 还没有会话号：新对话上没有分支键
 	if n := len(f.buttons("分支")); n != 0 {
@@ -459,28 +161,6 @@ func TestViewAndSaveImage(t *testing.T) {
 	}
 }
 
-func TestReattach(t *testing.T) {
-	shot := testImagePNG(t)
-	list := []items.Image{
-		{Kind: items.Session, File: "/s.jsonl", Ref: "1"},
-		{Kind: items.Session, File: "/s.jsonl", Ref: "gone"},
-		{Kind: items.Inline, Data: base64.StdEncoding.EncodeToString([]byte("不是图"))},
-		{Kind: items.Inline, Data: base64.StdEncoding.EncodeToString(shot)},
-		{Kind: items.Inline, Key: "t1:0"}, // 只带 key：经 loadInline 取
-	}
-	load := func(file, ref string, maxEdge, minEdge int) ([]byte, error) {
-		if ref == "gone" {
-			return nil, errors.New("没有")
-		}
-		return shot, nil
-	}
-	inline := func(key string) ([]byte, error) { return shot, nil }
-	got, lost := reattach(list, load, inline)
-	if lost != 2 || len(got) != 3 || got[0].MediaType != "image/png" || !bytes.Equal(got[1].Data, shot) || !bytes.Equal(got[2].Data, shot) {
-		t.Fatalf("取回 %d 张，丢了 %d 张", len(got), lost)
-	}
-}
-
 func waitFor(t *testing.T, f *chatFixture, done func() bool) {
 	t.Helper()
 	for range 500 {
@@ -509,7 +189,7 @@ func testImagePNG(t *testing.T) []byte {
 
 func sleepBriefly() { time.Sleep(10 * time.Millisecond) }
 
-// 回答里写的主机上的图（Claude 回答「样图出来了」后面跟着 ![说明](路径)）：经核心的 images.file 取，画在回答下面，
+// 回答里写的主机上的图（回答「样图出来了」后面跟着 ![说明](路径)）：经核心的 images.file 取，画在回答下面，
 // 相对路径按对话的工作目录（conv.state 的 cwd）解析；点了看大图，保存的是原图。
 func TestAnswerImagesFromTheHost(t *testing.T) {
 	f := openedForActions(t)

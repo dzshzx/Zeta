@@ -38,7 +38,7 @@ func TestOutcome(t *testing.T) {
 
 // 精简推送去掉了结果原文，这一句要留着。
 func TestLeanKeepsOutcome(t *testing.T) {
-	s := &Step{Kind: StepTool, ID: "a", Name: "Bash", Input: []byte(`{"command":"make"}`), Status: ToolSuccess, Result: "x\ndone"}
+	s := &Step{Kind: StepTool, ID: "a", Name: "run_command", Input: []byte(`{"command":"make"}`), Status: ToolSuccess, Result: "x\ndone"}
 	s.derive()
 	lean := LeanStepWith(s, true, true)
 	if lean.Result != "" || lean.Outcome != "done" {
@@ -76,7 +76,7 @@ func TestExitCode(t *testing.T) {
 		}
 	}
 
-	s := &Step{Kind: StepTool, ID: "b", Name: "Bash", Input: []byte(`{"command":"false"}`), Status: ToolFailed, Result: "Exit code 2\nnope"}
+	s := &Step{Kind: StepTool, ID: "b", Name: "run_command", Input: []byte(`{"command":"false"}`), Status: ToolFailed, Result: "Exit code 2\nnope"}
 	s.derive()
 	lean := LeanStepWith(s, true, true)
 	if lean.Result != "" || lean.ExitCode == nil || *lean.ExitCode != 2 {
@@ -118,8 +118,8 @@ func TestStructuredExitCode(t *testing.T) {
 	t.Run("structured exitCode overrides text scraping and survives derive", func(t *testing.T) {
 		r := New("")
 		r.ApplyAssistant(Message{ID: "m1", Content: Content{Blocks: []Block{
-			{Type: "tool_use", ID: "c1", Name: "Bash", Input: rawJSON(`{"command":"false"}`)},
-			{Type: "tool_use", ID: "c2", Name: "Bash", Input: rawJSON(`{"command":"exit 5"}`)},
+			{Type: "tool_use", ID: "c1", Name: "run_command", Input: rawJSON(`{"command":"false"}`)},
+			{Type: "tool_use", ID: "c2", Name: "run_command", Input: rawJSON(`{"command":"exit 5"}`)},
 		}}}, false)
 		callerCode := 3
 		r.ApplyUser(Message{Content: Content{Blocks: []Block{
@@ -169,8 +169,8 @@ func TestStructuredExitCode(t *testing.T) {
 	t.Run("multiple results ignore message-level exitCode", func(t *testing.T) {
 		r := New("")
 		r.ApplyAssistant(Message{ID: "m1", Content: Content{Blocks: []Block{
-			{Type: "tool_use", ID: "c1", Name: "Bash", Input: rawJSON(`{"command":"a"}`)},
-			{Type: "tool_use", ID: "c2", Name: "Bash", Input: rawJSON(`{"command":"b"}`)},
+			{Type: "tool_use", ID: "c1", Name: "run_command", Input: rawJSON(`{"command":"a"}`)},
+			{Type: "tool_use", ID: "c2", Name: "run_command", Input: rawJSON(`{"command":"b"}`)},
 		}}}, false)
 		r.ApplyUser(Message{Content: Content{Blocks: []Block{
 			{Type: "tool_result", ToolUseID: "c1", IsError: true, Content: Content{Text: "failed a"}},

@@ -28,6 +28,7 @@ type devicetestCtl struct {
 	ctlPort   int
 	token     string
 	phoneBin  string
+	agyBin    string
 	sshdBin   string
 	readyFile string
 
@@ -56,6 +57,7 @@ func runDevicetestCtl(args []string) {
 	fs.IntVar(&c.ctlPort, "ctl-port", 0, "workstation loopback port for control HTTP server")
 	fs.StringVar(&c.token, "token", "", "bearer token for control HTTP server")
 	fs.StringVar(&c.phoneBin, "phone-bin", "", "path to test zeta-phone-use binary")
+	fs.StringVar(&c.agyBin, "agy-bin", "", "path to test fake-agy binary")
 	fs.StringVar(&c.sshdBin, "sshd", "/usr/sbin/sshd", "path to sshd binary")
 	fs.StringVar(&c.readyFile, "ready-file", "", "file to write once sshd and HTTP control server are ready")
 	if err := fs.Parse(args); err != nil {
@@ -249,14 +251,20 @@ func (c *devicetestCtl) handler() http.Handler {
 func (c *devicetestCtl) execEnv() []string {
 	var env []string
 	for _, e := range os.Environ() {
-		if strings.HasPrefix(e, "HOME=") || strings.HasPrefix(e, "ZETA_NAME=") || strings.HasPrefix(e, "FAKE_CLAUDE_PHONE_BIN=") {
+		if strings.HasPrefix(e, "HOME=") ||
+			strings.HasPrefix(e, "ZETA_NAME=") ||
+			strings.HasPrefix(e, "FAKE_AGY_MCP_BIN=") ||
+			strings.HasPrefix(e, "ZETA_AGY_BIN=") {
 			continue
 		}
 		env = append(env, e)
 	}
 	env = append(env, "HOME="+c.home, "ZETA_NAME=zeta-dev")
 	if c.phoneBin != "" {
-		env = append(env, "FAKE_CLAUDE_PHONE_BIN="+c.phoneBin)
+		env = append(env, "FAKE_AGY_MCP_BIN="+c.phoneBin)
+	}
+	if c.agyBin != "" {
+		env = append(env, "ZETA_AGY_BIN="+c.agyBin)
 	}
 	return env
 }

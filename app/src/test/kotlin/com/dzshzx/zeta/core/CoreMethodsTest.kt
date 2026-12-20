@@ -32,12 +32,12 @@ class CoreMethodsTest {
     }
 
     private fun writeSession(id: String, text: String): File =
-        File(dir, ".claude/projects/-w/$id.jsonl").apply {
+        File(dir, ".codex/sessions/2026/12/05/rollout-2026-12-05T01-00-00-$id.jsonl").apply {
             parentFile.mkdirs()
             writeText(
-                """{"type":"user","cwd":"/w","message":{"content":"$text"}}""" +
+                """{"ordinal":1,"timestamp":"2026-12-05T01:00:00.000Z","type":"session_meta","payload":{"id":"$id","session_id":"$id","cwd":"/w","timestamp":"2026-12-05T01:00:00.000Z","cli_version":"0.174.0"}}""" +
                     "\n" +
-                    """{"type":"user","message":{"content":[{"type":"text","text":"图"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"aGk="}}]}}""" +
+                    """{"ordinal":2,"timestamp":"2026-12-05T01:00:01.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"$text"},{"type":"input_image","image_url":"data:image/png;base64,aGk="}]}}""" +
                     "\n",
             )
         }
@@ -76,7 +76,7 @@ class CoreMethodsTest {
                 "sessions.image",
                 buildJsonObject {
                     put("file", file.path)
-                    put("ref", "1.1")
+                    put("ref", "1.0")
                 },
             )
                 as JsonObject

@@ -14,7 +14,6 @@ import (
 // ProbeScript 是加设备、检查连接时在那边查的几样：家目录、各 CLI 工具的版本、系统和 CPU、主机名。每样一行“zeta_<名字> <值>”，
 // 查不到的值是空的；登录 shell 打出来的别的行（欢迎语之类）跳过（同 RemoteHosts.ProbeScript）。
 const ProbeScript = `printf 'zeta_home %s\n' "$HOME"
-printf 'zeta_claude %s\n' "$(claude --version 2>/dev/null | head -n 1)"
 printf 'zeta_agy %s\n' "$(agy --version 2>/dev/null | head -n 1)"
 printf 'zeta_codex %s\n' "$(codex --version 2>/dev/null | head -n 1)"
 printf 'zeta_system %s\n' "$(uname -sm 2>/dev/null)"
@@ -23,7 +22,6 @@ printf 'zeta_hostname %s\n' "$(uname -n 2>/dev/null)"`
 // Found 是连一次查到的情况。HostKey 是对方的主机公钥（base64），加设备时记下；MatchedKey 是直连探测通过认证的私钥标识。
 type Found struct {
 	Home       string
-	Claude     string // 版本号
 	Agy        string // 版本号
 	Codex      string // 版本号
 	System     string // uname -sm
@@ -34,9 +32,8 @@ type Found struct {
 
 func (f Found) versions() map[string]string {
 	return map[string]string{
-		sessionproto.HarnessClaude: f.Claude,
-		sessionproto.HarnessAgy:    f.Agy,
-		sessionproto.HarnessCodex:  f.Codex,
+		sessionproto.HarnessAgy:   f.Agy,
+		sessionproto.HarnessCodex: f.Codex,
 	}
 }
 
@@ -48,7 +45,7 @@ func (f Found) DefaultHarness() string {
 			return h.Name()
 		}
 	}
-	return harnessdef.Default.Name()
+	return harnessdef.DefaultNew().Name()
 }
 
 // Summary 是给人看的一行：已检测到的 CLI 版本（工具描述里的名字加版本号）和系统。
@@ -109,7 +106,6 @@ func parseProbe(r sshlink.Result) (Found, error) {
 		}
 	}
 	f := Found{Home: values["home"], System: values["system"], Hostname: values["hostname"]}
-	f.Claude = cleanCLIVersion(values["claude"], "claude")
 	f.Agy = cleanCLIVersion(values["agy"], "agy", "antigravity")
 	f.Codex = cleanCLIVersion(values["codex"], "codex-cli", "codex")
 	switch {
@@ -121,7 +117,7 @@ func parseProbe(r sshlink.Result) (Found, error) {
 			reason = locales.HostProbeNotConnected()
 		}
 		return f, sshlink.Problem(reason)
-	case f.Claude == "" && f.Agy == "" && f.Codex == "":
+	case f.Agy == "" && f.Codex == "":
 		return f, sshlink.Problem(locales.HostProbeNoClaude())
 	case !hostlink.HelperRuns(f.System):
 		system := f.System

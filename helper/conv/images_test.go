@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 )
 
 func TestImageRefs(t *testing.T) {
@@ -14,10 +16,16 @@ func TestImageRefs(t *testing.T) {
 	c, l := h.conv(1, "a"), h.link(0)
 	h.feed(c, l, initLine("s1"))
 	h.call(2, "conv.open", map[string]any{"conv": "b", "session": "s1", "cwd": "/w"})
-	shot, _ := json.Marshal(map[string]any{"type": "user", "message": map[string]any{"content": []any{map[string]any{
-		"type": "tool_result", "tool_use_id": "t1", "content": []any{map[string]any{
-			"type": "image", "source": map[string]any{"type": "base64", "media_type": "image/png", "data": pngData}}}}}}})
-	h.feed(c, l, toolCall("m1", "t1", "Read", `{"file_path":"/w/a.png"}`, "", false)[0], string(shot))
+	shot := busOut(bridgeproto.HarnessAgy, bridgeproto.ToolResultBody{
+		ToolCallID: "t1",
+		Status:     bridgeproto.ToolCompleted,
+		Content: []bridgeproto.ToolContentBlock{{
+			Type:      "image",
+			MediaType: "image/png",
+			Data:      pngData,
+		}},
+	})
+	h.feed(c, l, toolCall("m1", "t1", "read_file", `{"Path":"/w/a.png"}`, "", false)[0], shot)
 	h.feed(c, l, answerLines("m2", "看到了")...)
 	h.feed(c, l, resultOK)
 
@@ -95,11 +103,15 @@ func TestAgyLiveToolImageRef(t *testing.T) {
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "agy"})
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "看图"})
 	c, l := h.conv(1, "a"), h.link(0)
-	shot, _ := json.Marshal(map[string]any{"type": "user", "message": map[string]any{"content": []any{map[string]any{
-		"type": "tool_result", "tool_use_id": "t1", "content": []any{
-			map[string]any{"type": "text", "text": "Showing binary file of type image/png"},
-			map[string]any{"type": "image", "ref": "agy-media:step_4_media_0.png"}}}}}})
-	h.feed(c, l, initLine(sid), toolCall("m1", "t1", "read_file", `{"Path":"/w/a.png"}`, "", false)[0], string(shot))
+	shot := busOut(bridgeproto.HarnessAgy, bridgeproto.ToolResultBody{
+		ToolCallID: "t1",
+		Status:     bridgeproto.ToolCompleted,
+		Content: []bridgeproto.ToolContentBlock{
+			{Type: "text", Text: "Showing binary file of type image/png"},
+			{Type: "image", Ref: "agy-media:step_4_media_0.png"},
+		},
+	})
+	h.feed(c, l, initLine(sid), toolCall("m1", "t1", "read_file", `{"Path":"/w/a.png"}`, "", false)[0], shot)
 	h.feed(c, l, resultOK)
 
 	got := images(t, h, 1)
@@ -118,19 +130,22 @@ func TestAgyToolImageArrivesInALaterResult(t *testing.T) {
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "agy"})
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "看图"})
 	c, l := h.conv(1, "a"), h.link(0)
-	result := func(content any) string {
-		b, _ := json.Marshal(map[string]any{"type": "user", "message": map[string]any{"content": []any{map[string]any{
-			"type": "tool_result", "tool_use_id": "t1", "content": content}}}})
-		return string(b)
+	result := func(blocks ...bridgeproto.ToolContentBlock) string {
+		return busOut(bridgeproto.HarnessAgy, bridgeproto.ToolResultBody{
+			ToolCallID: "t1",
+			Status:     bridgeproto.ToolCompleted,
+			Content:    blocks,
+		})
 	}
-	h.feed(c, l, initLine(sid), toolCall("m1", "t1", "read_file", `{"Path":"/w/a.png"}`, "", false)[0], result(binary))
+	h.feed(c, l, initLine(sid), toolCall("m1", "t1", "read_file", `{"Path":"/w/a.png"}`, "", false)[0], result(bridgeproto.ToolContentBlock{Type: "text", Text: binary}))
 	if got := images(t, h, 1); len(got) != 0 {
 		t.Fatalf("第一份结果不带图：%v", got)
 	}
 	h.feed(c, l, answerLines("m2", "看到了")...)
-	h.feed(c, l, result([]any{
-		map[string]any{"type": "text", "text": binary},
-		map[string]any{"type": "image", "ref": "agy-media:step_4_media_0.png"}}))
+	h.feed(c, l, result(
+		bridgeproto.ToolContentBlock{Type: "text", Text: binary},
+		bridgeproto.ToolContentBlock{Type: "image", Ref: "agy-media:step_4_media_0.png"},
+	))
 	h.feed(c, l, resultOK)
 
 	got := images(t, h, 1)

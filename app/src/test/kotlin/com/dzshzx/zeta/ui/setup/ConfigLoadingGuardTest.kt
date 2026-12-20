@@ -49,7 +49,7 @@ class ConfigLoadingGuardTest : ComposeUiTest() {
                     ZetaTheme {
                         ClaudeAgentsScreen(
                             backend = Fixtures.workstation.id,
-                            harness = Harnesses.CLAUDE,
+                            harness = Harnesses.AGY,
                             onBack = {},
                         )
                     }
@@ -170,7 +170,7 @@ class ConfigLoadingGuardTest : ComposeUiTest() {
                     ZetaTheme {
                         ClaudeSkillsScreen(
                             backend = Fixtures.workstation.id,
-                            harness = Harnesses.CLAUDE,
+                            harness = Harnesses.AGY,
                             onBack = {},
                         )
                     }
@@ -209,7 +209,7 @@ class ConfigLoadingGuardTest : ComposeUiTest() {
                     ZetaTheme {
                         ClaudeMcpScreen(
                             backend = Fixtures.workstation.id,
-                            harness = Harnesses.CLAUDE,
+                            harness = Harnesses.AGY,
                             onBack = {},
                         )
                     }
@@ -249,7 +249,7 @@ class ConfigLoadingGuardTest : ComposeUiTest() {
                     ZetaTheme {
                         ToolPermissionsScreen(
                             backend = Fixtures.workstation.id,
-                            harness = Harnesses.CLAUDE,
+                            harness = Harnesses.AGY,
                             onBack = {},
                         )
                     }

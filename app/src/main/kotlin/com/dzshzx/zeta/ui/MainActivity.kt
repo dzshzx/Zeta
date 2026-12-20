@@ -421,7 +421,7 @@ private fun ClaudeConfigPage(
                 page.backend,
                 onBack = close,
                 cwd = cwd,
-                harness = Harnesses.normalize(page.harness),
+                harness = Harnesses.resolveOrDefault(page.harness),
             )
         }
     } else {

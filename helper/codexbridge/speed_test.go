@@ -6,10 +6,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sync/atomic"
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 )
 
 // newSpeedHarness 起一个桥接：fast-only 只有 Fast，both 两档都有，plain 只有标准；thread 是 Codex 打开会话时报的速度档（空为 null）。
@@ -51,42 +51,32 @@ func newConfiguredSpeedHarness(t *testing.T, opts bridgekit.Options, model, thre
 		}
 		h.srv.reply(id, reply)
 	})
-	h.control("initialize", nil)
+	h.controlReq(bridgeproto.ControlRequestBody{Action: bridgeproto.ControlInitialize})
 	next := h.turns()
 	return h, func() any { return next().ServiceTier }
 }
 
-var controlSeq atomic.Int64
-
-func (h *testHarness) control(subtype string, fields map[string]any) map[string]any {
+func (h *testHarness) setSpeed(value string) bridgeproto.ControlResponseBody {
 	h.t.Helper()
-	id := fmt.Sprintf("%s-%d", subtype, controlSeq.Add(1))
-	request := map[string]any{"subtype": subtype}
-	for k, v := range fields {
-		request[k] = v
-	}
-	return h.controlReply(id, request)
+	return h.controlReq(bridgeproto.ControlRequestBody{
+		Action:      bridgeproto.ControlApplyFlagSettings,
+		ServiceTier: strPtr(value),
+	})
 }
 
-func (h *testHarness) setSpeed(value string) map[string]any {
+func (h *testHarness) appliedSpeed() string {
 	h.t.Helper()
-	return h.control("apply_flag_settings", map[string]any{"settings": map[string]any{"serviceTier": value}})
-}
-
-func (h *testHarness) appliedSpeed() any {
-	h.t.Helper()
-	body, _ := h.control("get_settings", nil)["response"].(map[string]any)
-	applied, _ := body["applied"].(map[string]any)
-	return applied["serviceTier"]
+	var res bridgeproto.SettingsResult
+	h.decodeControlResult(h.controlReq(bridgeproto.ControlRequestBody{
+		Action: bridgeproto.ControlGetSettings,
+	}), &res)
+	return res.ServiceTier
 }
 
 func TestModelListCarriesSpeedTiers(t *testing.T) {
 	h, _ := newSpeedHarness(t, bridgekit.Options{}, "both", "")
-	var models []struct {
-		Value      string
-		SpeedTiers []string
-	}
-	h.b.RunOnLoop(func() { _ = json.Unmarshal(h.b.models, &models) })
+	var models []bridgeproto.ModelOption
+	h.b.RunOnLoop(func() { models = slices.Clone(h.b.models) })
 	got := map[string][]string{}
 	for _, m := range models {
 		got[m.Value] = m.SpeedTiers
@@ -115,7 +105,7 @@ func TestSpeedNotSentWithoutTiers(t *testing.T) {
 func TestSpeedKeptForHiddenAndUnlistedModels(t *testing.T) {
 	h, turnSpeed := newSpeedHarness(t, bridgekit.Options{Resume: "thr-1"}, "both", "priority")
 	for _, model := range []string{"hidden", "vendor/both"} {
-		h.control("set_model", map[string]any{"model": model})
+		h.controlReq(bridgeproto.ControlRequestBody{Action: bridgeproto.ControlSetModel, Model: model})
 		if applied, sent := h.appliedSpeed(), turnSpeed(); applied != "priority" || sent != "priority" {
 			t.Fatalf("模型 %s 报的是 %v、带的是 %v", model, applied, sent)
 		}
@@ -130,7 +120,7 @@ func TestConfiguredSpeedFollowsModel(t *testing.T) {
 			for _, step := range []struct{ model, want string }{
 				{"fast-only", "priority"}, {"both", "ultrafast"}, {"plain", "default"}, {"fast-only", "priority"},
 			} {
-				h.control("set_model", map[string]any{"model": step.model})
+				h.controlReq(bridgeproto.ControlRequestBody{Action: bridgeproto.ControlSetModel, Model: step.model})
 				if applied, sent := h.appliedSpeed(), turnSpeed(); applied != step.want || sent != step.want {
 					t.Fatalf("模型 %s 报的是 %v、带的是 %v，应为 %s", step.model, applied, sent, step.want)
 				}
@@ -146,7 +136,7 @@ func TestConfiguredSpeedFollowsModel(t *testing.T) {
 	for _, step := range []struct{ model, want string }{
 		{"plain", "default"}, {"fast-only", "priority"}, {"both", "priority"},
 	} {
-		hFast.control("set_model", map[string]any{"model": step.model})
+		hFast.controlReq(bridgeproto.ControlRequestBody{Action: bridgeproto.ControlSetModel, Model: step.model})
 		if applied, sent := hFast.appliedSpeed(), turnFast(); applied != step.want || sent != step.want {
 			t.Fatalf("默认 Fast 模型 %s 报的是 %v、带的是 %v，应为 %s", step.model, applied, sent, step.want)
 		}
@@ -156,8 +146,8 @@ func TestConfiguredSpeedFollowsModel(t *testing.T) {
 func TestChosenSpeedSentEveryTurn(t *testing.T) {
 	h, turnSpeed := newSpeedHarness(t, bridgekit.Options{}, "both", "")
 	for _, want := range []string{"ultrafast", "priority", "default"} {
-		if resp := h.setSpeed(want); resp["subtype"] != "success" {
-			t.Fatalf("选 %s：%v", want, resp)
+		if resp := h.setSpeed(want); !resp.OK {
+			t.Fatalf("选 %s：%+v", want, resp)
 		}
 		if got := h.appliedSpeed(); got != want {
 			t.Fatalf("选 %s 后报的是 %v", want, got)
@@ -168,8 +158,8 @@ func TestChosenSpeedSentEveryTurn(t *testing.T) {
 			}
 		}
 	}
-	if resp := h.setSpeed("warp"); resp["subtype"] != "error" {
-		t.Fatalf("认不出的速度档应报错：%v", resp)
+	if resp := h.setSpeed("warp"); resp.OK {
+		t.Fatalf("认不出的速度档应报错：%+v", resp)
 	}
 }
 
@@ -180,19 +170,19 @@ func TestTokenUsageCarriesSpeedSentForTurn(t *testing.T) {
 		h.srv.reply(id, map[string]any{"turn": map[string]any{"id": "turn-1", "status": "inProgress"}})
 		started <- struct{}{}
 	})
-	h.sendInbound(map[string]any{"type": "user", "uuid": "u", "message": map[string]any{"content": "hi"}})
+	h.sendUserText("u", "hi")
 	<-started
 	h.setSpeed("default")
 	h.srv.notify("thread/tokenUsage/updated", map[string]any{
 		"threadId": "thr-1", "turnId": "turn-1", "tokenUsage": map[string]any{"total": map[string]any{"inputTokens": 500}},
 	})
-	event := h.waitEvent(func(m map[string]any) bool {
-		e, _ := m["event"].(map[string]any)
-		return e["codex_usage"] != nil
+	ev := h.waitBus(func(ev busEvent) bool {
+		_, ok := ev.Body.(bridgeproto.UsageUpdateBody)
+		return ok
 	})
-	sample := event["event"].(map[string]any)["codex_usage"].(map[string]any)
-	if sample["tier"] != "priority" {
-		t.Fatalf("本轮用量应按开轮时退到的 Fast 计价：%v", sample)
+	u := ev.Body.(bridgeproto.UsageUpdateBody)
+	if u.ServiceTier != "priority" {
+		t.Fatalf("本轮用量应按开轮时退到的 Fast 计价：%+v", u)
 	}
 }
 
@@ -204,19 +194,19 @@ func TestModelReroutedUpdatesActiveTurnUsageModelAndTier(t *testing.T) {
 		h.srv.reply(id, map[string]any{"turn": map[string]any{"id": "turn-r", "status": "inProgress"}})
 		started <- struct{}{}
 	})
-	h.sendInbound(map[string]any{"type": "user", "uuid": "u", "message": map[string]any{"content": "hi"}})
+	h.sendUserText("u", "hi")
 	<-started
 	h.srv.notify("model/rerouted", map[string]any{"fromModel": "both", "toModel": "plain", "reason": "capacity"})
 	h.srv.notify("thread/tokenUsage/updated", map[string]any{
 		"threadId": "thr-1", "turnId": "turn-r", "tokenUsage": map[string]any{"total": map[string]any{"inputTokens": 500}},
 	})
-	event := h.waitEvent(func(m map[string]any) bool {
-		e, _ := m["event"].(map[string]any)
-		return e["codex_usage"] != nil
+	ev := h.waitBus(func(ev busEvent) bool {
+		_, ok := ev.Body.(bridgeproto.UsageUpdateBody)
+		return ok
 	})
-	sample := event["event"].(map[string]any)["codex_usage"].(map[string]any)
-	if sample["model"] != "plain" || sample["tier"] != "default" {
-		t.Fatalf("model/rerouted 后本轮用量应同步更新为目标模型与对应档位：%v", sample)
+	u := ev.Body.(bridgeproto.UsageUpdateBody)
+	if u.Model != "plain" || u.ServiceTier != "default" {
+		t.Fatalf("model/rerouted 后本轮用量应同步更新为目标模型与对应档位：%+v", u)
 	}
 }
 
@@ -226,7 +216,7 @@ func TestResumedSpeedSurvivesUnsupportedModel(t *testing.T) {
 	for _, step := range []struct{ model, want string }{
 		{"both", "ultrafast"}, {"fast-only", "default"}, {"plain", "default"}, {"both", "ultrafast"},
 	} {
-		h.control("set_model", map[string]any{"model": step.model})
+		h.controlReq(bridgeproto.ControlRequestBody{Action: bridgeproto.ControlSetModel, Model: step.model})
 		if got := h.appliedSpeed(); got != step.want {
 			t.Fatalf("模型 %s 报的是 %v，应为 %s", step.model, got, step.want)
 		}
@@ -241,8 +231,8 @@ func TestThreadSettingsSyncedBeforeCompactAndReview(t *testing.T) {
 	for _, tc := range []struct{ command, method string }{{"/compact", "thread/compact/start"}, {"/review", "review/start"}} {
 		t.Run(tc.method, func(t *testing.T) {
 			h, _ := newSpeedHarness(t, bridgekit.Options{}, "both", "")
-			h.control("set_model", map[string]any{"model": "fast-only"})
-			h.control("apply_flag_settings", map[string]any{"settings": map[string]any{"effortLevel": "high"}})
+			h.controlReq(bridgeproto.ControlRequestBody{Action: bridgeproto.ControlSetModel, Model: "fast-only"})
+			h.controlReq(bridgeproto.ControlRequestBody{Action: bridgeproto.ControlApplyFlagSettings, EffortLevel: strPtr("high")})
 			h.setSpeed("priority")
 			calls := make(chan string, 4)
 			h.srv.on("thread/settings/update", func(id, params json.RawMessage) {
@@ -255,7 +245,7 @@ func TestThreadSettingsSyncedBeforeCompactAndReview(t *testing.T) {
 				calls <- tc.method
 				h.srv.reply(id, map[string]any{"turn": map[string]any{"id": "turn-x", "status": "completed"}})
 			})
-			h.sendInbound(map[string]any{"type": "user", "uuid": "u", "message": map[string]any{"content": tc.command}})
+			h.sendUserText("u", tc.command)
 			if first, second := <-calls, <-calls; first != "{thr-1 fast-only high priority}" || second != tc.method {
 				t.Fatalf("发出的顺序：%q、%q", first, second)
 			}
@@ -264,7 +254,7 @@ func TestThreadSettingsSyncedBeforeCompactAndReview(t *testing.T) {
 }
 
 func TestTokenUsageCarriesBillingIdentity(t *testing.T) {
-	runCase := func(t *testing.T, authJSON string, cfg map[string]any) any {
+	runCase := func(t *testing.T, authJSON string, cfg map[string]any) string {
 		t.Helper()
 		home := t.TempDir()
 		if authJSON != "" {
@@ -281,45 +271,50 @@ func TestTokenUsageCarriesBillingIdentity(t *testing.T) {
 			h.srv.reply(id, map[string]any{"turn": map[string]any{"id": "turn-b", "status": "inProgress"}})
 			started <- struct{}{}
 		})
-		h.sendInbound(map[string]any{"type": "user", "uuid": "u", "message": map[string]any{"content": "hi"}})
+		h.sendUserText("u", "hi")
 		<-started
 		h.srv.notify("thread/tokenUsage/updated", map[string]any{
 			"threadId": "thr-1", "turnId": "turn-b", "tokenUsage": map[string]any{"total": map[string]any{"inputTokens": 500}},
 		})
-		event := h.waitEvent(func(m map[string]any) bool {
-			e, _ := m["event"].(map[string]any)
-			return e["codex_usage"] != nil
+		h.waitBus(func(ev busEvent) bool {
+			_, ok := ev.Body.(bridgeproto.UsageUpdateBody)
+			return ok
 		})
-		sample := event["event"].(map[string]any)["codex_usage"].(map[string]any)
-		return sample["billing"]
+		var billing string
+		h.b.RunOnLoop(func() {
+			if h.b.activeTurn != nil {
+				billing = h.b.activeTurn.usage.Billing
+			}
+		})
+		return billing
 	}
 
 	t.Run("chatgpt_oauth", func(t *testing.T) {
 		t.Setenv("OPENAI_BASE_URL", "")
 		t.Setenv("OPENAI_API_KEY", "")
 		if got := runCase(t, `{"auth_mode":"chatgpt","tokens":{"account_id":"acct-1","access_token":"tok"}}`, nil); got != "subscription" {
-			t.Fatalf("ChatGPT OAuth billing = %v, want subscription", got)
+			t.Fatalf("ChatGPT OAuth billing = %q, want subscription", got)
 		}
 	})
 	t.Run("api_key_auth", func(t *testing.T) {
 		t.Setenv("OPENAI_BASE_URL", "")
 		t.Setenv("OPENAI_API_KEY", "")
 		if got := runCase(t, `{"auth_mode":"apikey","OPENAI_API_KEY":"sk-dummy"}`, nil); got != "api" {
-			t.Fatalf("API Key auth billing = %v, want api", got)
+			t.Fatalf("API Key auth billing = %q, want api", got)
 		}
 	})
 	t.Run("custom_model_provider", func(t *testing.T) {
 		t.Setenv("OPENAI_BASE_URL", "")
 		t.Setenv("OPENAI_API_KEY", "")
 		if got := runCase(t, `{"auth_mode":"chatgpt","tokens":{"account_id":"acct-1","access_token":"tok"}}`, map[string]any{"model_provider": "cpa"}); got != "relay" {
-			t.Fatalf("custom model_provider billing = %v, want relay", got)
+			t.Fatalf("custom model_provider billing = %q, want relay", got)
 		}
 	})
 	t.Run("third_party_base_url", func(t *testing.T) {
 		t.Setenv("OPENAI_BASE_URL", "https://cpa.example.com/v1")
 		t.Setenv("OPENAI_API_KEY", "sk-cpa")
 		if got := runCase(t, "", nil); got != "relay" {
-			t.Fatalf("third-party OPENAI_BASE_URL billing = %v, want relay", got)
+			t.Fatalf("third-party OPENAI_BASE_URL billing = %q, want relay", got)
 		}
 	})
 }

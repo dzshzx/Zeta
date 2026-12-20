@@ -313,7 +313,7 @@ func TestSidebarSortEdgeAutoScroll(t *testing.T) {
 		id := fmt.Sprintf("s%02d", i)
 		list = append(list, hostlink.Session{
 			ID:      id,
-			File:    "/home/box/.claude/projects/-w/" + id + ".jsonl",
+			File:    "/home/box/.gemini/antigravity-cli/brain/" + id + "/transcript.jsonl",
 			Title:   fmt.Sprintf("长会话 %02d", i),
 			Cwd:     "/srv/work",
 			Updated: at(14) - int64(i)*60_000,
@@ -460,7 +460,7 @@ func TestSidebarSortScrolledPastProblemBanner(t *testing.T) {
 		id := fmt.Sprintf("s%02d", i)
 		list = append(list, hostlink.Session{
 			ID:      id,
-			File:    "/home/box/.claude/projects/-w/" + id + ".jsonl",
+			File:    "/home/box/.gemini/antigravity-cli/brain/" + id + "/transcript.jsonl",
 			Title:   fmt.Sprintf("横幅会话 %02d", i),
 			Cwd:     "/srv/work",
 			Updated: at(14) - int64(i)*60_000,

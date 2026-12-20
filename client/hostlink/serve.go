@@ -22,8 +22,11 @@ import (
 	"github.com/klauspost/compress/zstd"
 )
 
-// Protocol 和 helper/serve.go 的 serveProtocol 一致。
-const Protocol = 8
+// Protocol 和 helper/core.Protocol 一致。
+const Protocol = 9
+
+// CodeProtocolMismatch 是协议版本不一致时服务端在 zeta_hello 或 zeta_reply 中返回的机器错误码。
+const CodeProtocolMismatch = "protocol_mismatch"
 
 // PingEvery 是多久发一次 ping：比那边的 90 秒短得多，丢一两次也不至于被当成走了。
 const PingEvery = 30 * time.Second
@@ -364,13 +367,17 @@ func (s *Serve) loop() {
 		}
 		log.Printf("host: serve[%s] dial attempt=%d", s.tag(), attempt)
 		kicksBefore := s.kickSeq.Load()
-		connected, why := s.connectOnce()
+		connected, why, fatal := s.connectOnce()
 		if s.isClosed() {
 			return
 		}
-		log.Printf("host: serve[%s] disconnected connected=%v why=%s", s.tag(), connected, why)
+		log.Printf("host: serve[%s] disconnected connected=%v fatal=%v why=%s", s.tag(), connected, fatal, why)
 		s.notifyProblem(why)
 		everConnected = everConnected || connected
+		if fatal {
+			s.end(why)
+			return
+		}
 		// 一次都没连上（地址不对、设备关着）：未开启 RetryInitial 时，若首拨途中收到网络切换 Kick 则在新网络上立即重拨一轮，否则报了原因就停
 		if !everConnected && !s.opts.RetryInitial {
 			if s.kickSeq.Load() != kicksBefore {
@@ -406,7 +413,7 @@ func (s *Serve) notifyMessage(kind string, line []byte) {
 	sshlink.RunSafe("hostlink.Serve.Message", func() { s.opts.Message(kind, line) })
 }
 
-func (s *Serve) connectOnce() (connected bool, why string) {
+func (s *Serve) connectOnce() (connected bool, why string, fatal bool) {
 	defer func() {
 		if r := recover(); r != nil {
 			sshlink.LogPanic("hostlink.Serve.connectOnce", r)
@@ -418,13 +425,13 @@ func (s *Serve) connectOnce() (connected bool, why string) {
 		if !s.isClosed() {
 			log.Printf("host: serve[%s] open failed: %v", s.tag(), err)
 		}
-		return false, err.Error()
+		return false, err.Error(), false
 	}
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
 		p.Close()
-		return false, ""
+		return false, "", false
 	}
 	s.current = p
 	s.mu.Unlock()
@@ -435,7 +442,7 @@ func (s *Serve) connectOnce() (connected bool, why string) {
 		sshlink.RunSafe("hostlink.Serve.stderr", func() { _, _ = io.Copy(stderr, p.Stderr) })
 	}()
 	done := make(chan struct{})
-	refused := s.read(p, done, &connected)
+	refused, fatal := s.read(p, done, &connected)
 	close(done)
 	s.disconnect(p)
 	s.mu.Lock()
@@ -448,7 +455,7 @@ func (s *Serve) connectOnce() (connected bool, why string) {
 	<-errDone
 	switch {
 	case refused != "":
-		return connected, refused
+		return connected, refused, fatal
 	case strings.TrimSpace(stderr.String()) != "":
 		why = tail(stderr.String(), 300)
 	default:
@@ -457,7 +464,7 @@ func (s *Serve) connectOnce() (connected bool, why string) {
 	if code == sshlink.ConnectionFailed {
 		why = "连接断了：" + why
 	}
-	return connected, why
+	return connected, why, false
 }
 
 const maxServeLine = 64 * 1024 * 1024
@@ -515,8 +522,9 @@ func readServeLine(br *bufio.Reader, maxLen int) ([]byte, error) {
 	}
 }
 
-// read 一行行读推来的消息：先等招呼，对上了就订阅、开始 ping，之后的交给 Message。对不上协议时返回原因。
-func (s *Serve) read(p *sshlink.Process, done <-chan struct{}, connected *bool) (refused string) {
+// read 一行行读推来的消息：先等招呼，对上了就订阅、开始 ping，之后的交给 Message。对不上协议时返回原因，
+// 遇 protocol_mismatch（含协议号不匹配与 core.client 握手拒连）时 fatal 为真以终止重连。
+func (s *Serve) read(p *sshlink.Process, done <-chan struct{}, connected *bool) (refused string, fatal bool) {
 	br := bufio.NewReaderSize(p.Stdout, 64*1024)
 	var zr *zstd.Decoder
 	defer func() {
@@ -533,9 +541,9 @@ func (s *Serve) read(p *sshlink.Process, done <-chan struct{}, connected *bool) 
 				!errors.Is(err, io.ErrUnexpectedEOF) &&
 				!errors.Is(err, io.ErrClosedPipe) &&
 				!errors.Is(err, os.ErrClosed) {
-				return "解压 serve 数据失败：" + err.Error()
+				return "解压 serve 数据失败：" + err.Error(), false
 			}
-			return ""
+			return "", false
 		}
 		var head struct {
 			Type     string          `json:"type"`
@@ -557,7 +565,7 @@ func (s *Serve) read(p *sshlink.Process, done <-chan struct{}, connected *bool) 
 			var algo string
 			_ = json.Unmarshal(head.Compress, &algo)
 			if algo != "zstd" {
-				return "不支持的 serve 流压缩方式：" + algo
+				return "不支持的 serve 流压缩方式：" + algo, false
 			}
 			if !zstdActive {
 				dec, err := zstd.NewReader(br,
@@ -565,15 +573,22 @@ func (s *Serve) read(p *sshlink.Process, done <-chan struct{}, connected *bool) 
 					zstd.WithDecoderMaxWindow(1<<20),
 				)
 				if err != nil {
-					return "初始化 zstd 解压失败：" + err.Error()
+					return "初始化 zstd 解压失败：" + err.Error(), false
 				}
 				zr = dec
 				br = bufio.NewReaderSize(zr, 64*1024)
 				zstdActive = true
 			}
 		case *connected && head.Type == "zeta_reply":
+			isMismatch := head.OK != nil && !*head.OK && head.Code == CodeProtocolMismatch
 			if s.answer(head.ID, head.OK != nil && *head.OK, head.Result, &ReplyError{Message: head.Error, Args: head.Args, code: head.Code}) {
+				if isMismatch {
+					return orDefault(head.Error, "客户端与主机的协议版本不一致，请更新 Zeta"), true
+				}
 				continue
+			}
+			if isMismatch {
+				return orDefault(head.Error, "客户端与主机的协议版本不一致，请更新 Zeta"), true
 			}
 			// 订阅、ping 不等应答：答 false 是那边不认这个方法，两边的版本对不上
 			if head.OK != nil && !*head.OK {
@@ -582,9 +597,9 @@ func (s *Serve) read(p *sshlink.Process, done <-chan struct{}, connected *bool) 
 		case *connected:
 			s.notifyMessage(head.Type, line)
 		case head.Type == "zeta_hello" && head.Error != "":
-			return head.Error
+			return head.Error, head.Code == CodeProtocolMismatch
 		case head.Type == "zeta_hello" && head.Protocol != Protocol:
-			return "客户端与主机的协议版本不一致，请更新 Zeta"
+			return "客户端与主机的协议版本不一致，请更新 Zeta", true
 		case head.Type == "zeta_hello" && head.Protocol == Protocol:
 			var methods []string
 			_ = json.Unmarshal(head.Compress, &methods)
@@ -602,7 +617,7 @@ func (s *Serve) read(p *sshlink.Process, done <-chan struct{}, connected *bool) 
 			s.notifyHello(head.Hello)
 			s.notifyProblem("")
 		default:
-			return clip("zeta-helper serve 的协议对不上："+string(line), 300)
+			return clip("zeta-helper serve 的协议对不上："+string(line), 300), false
 		}
 	}
 }

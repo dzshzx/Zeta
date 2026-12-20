@@ -37,11 +37,24 @@ FilterPillRow(nodeFilter, onSelectNode, Modifier.weight(1f)) {
 - **麦克风是单独一个键**：一直在发送键左边，草稿有字、带附件、正在回答时都能用。状态条（`ui/voice/TalkBar.kt`）放在输入框上面，录音时不换掉输入栏里的控件，换了正按着的手指就收不到松手。
 - **输入框上方的状态只占一行**（`ComposerStatusLane`）：工作流或协同队伍占主位，待办和其余代理（`background.rest`）缩成右侧的圆形标记，不往上叠第二条胶囊；主位点开后只剩它自己。单独展示的子代理点开后在输入框上方展开，底部进入完整列表。
 
+## Antigravity 原生能力与界面裁剪
+
+界面面向 **Antigravity（默认首选）与 Codex** 双工具设计，已移除 Claude-first 逻辑以及 Ultracode、Rewind、MCPPanel、autoMemory/autoDream 与 `~/.claude` 存储分组；同步展现全部 7 项 Antigravity 原生能力：
+
+1. **动态 `configOptions`**：按服务端下发的配置项动态渲染模型、思考等级、模式与扩展选项（`conv_mode.native` 无损保留原生模式名）。
+2. **独立思考用量**：轮次统计与会话汇总独立呈现 `thought_tokens` / `total_thought_tokens`，与正文输出分开展示。
+3. **富工具内容**：工具步骤支持实时 `in_progress` 状态、多份文件 `diff`、实时终端块（`terminal`，含输出流、截断标记与退出码）及精确文件行号跳转（`locations`）。
+4. **6 态计划与优先级**：计划列表原生呈现 `pending` / `in_progress` / `completed` / `failed` / `cancelled` / `skipped` 六态与 `high` / `medium` / `low` 优先级。
+5. **动态多选项权限**：权限审批卡按 ACP 下发的动态选项数组展示操作按钮，答复原样回传 `option_id`。
+6. **结构化 Elicitation**：支持 JSON-Schema 表单与 URL 交互征询，按 `accept` / `decline` / `cancel` 应答。
+7. **子代理控制**：在执行树与详情面板支持子代理查询、追问、停止与终止控制。
+
 ## 设置页信息密度
 
 - **首页分组顺序**：设备 → 手机与工具 → 通用 → 关于；每个设置项只在单一位置修改，其他页面仅指引跳转。
 - **首页行只写当前状态**：右侧值或一行状态摘要，不写功能说明、不加组下说明（仅「关于」组保留 `Strings.aboutUnofficial` 非官方声明）。
 - **子页行不放图标**：摘要最多一行，长说明放 `PreferenceGroup(footer = …)`；配置子页加载失败用 `loadPendingItem`，出错时不放顶栏刷新、读不出列表时不放添加。
+- **存储管理页（D7）**：主页分区严格按 **剩余空间 → Zeta → 对话记录（Antigravity / Codex） → Antigravity（运行缓存 / 孤立残留 / 运行日志） → Codex（运行日志）** 排布，不再包含 `~/.claude` 分组与 `cleanupPeriodDays` 清理周期行。其中「对话记录」的 Antigravity（`__agy__`）摘要汇总 `conversations` + `brain`（副路径 `~/.gemini/antigravity-cli`，二级页对 `rest > 0` 单独列出共享摘要索引行），Codex（`__codex__`）副路径 `~/.codex`；多子项清理确认框（如 `agy-cache` 的 `cache`/`scratch`/`crashes`、`agy-orphan` 的 `conversations`/`annotations`/`presence`/`brain`）分部列出各目录小计。
 
 ## 状态胶囊
 
@@ -56,7 +69,7 @@ FilterPillRow(nodeFilter, onSelectNode, Modifier.weight(1f)) {
 
 ## 内置浏览器
 
-`phone/browser/AgentBrowser.kt`，全应用一个 WebView：Claude 用时挂在屏幕外的窗口里，用户打开浏览器页时挪到手机屏幕上。
+`phone/browser/AgentBrowser.kt`，全应用一个 WebView：模型调用时挂在屏幕外的窗口里，用户打开浏览器页时挪到手机屏幕上。
 
 - **默认桌面版**，两处都按 1280 个 CSS 像素排（脚本改写页面的 viewport），所以接管前后是同一种排版。标识和客户端提示头要一起改，有的网站只看后者。
 - **换布局就换一个新的 WebView**：标识和像素密度在建好以后改不干净；旧元素编号随之失效。截图后视口变了，按坐标点按会被拒绝。

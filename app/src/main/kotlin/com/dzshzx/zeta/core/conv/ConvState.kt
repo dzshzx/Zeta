@@ -3,13 +3,13 @@ package com.dzshzx.zeta.core.conv
 import androidx.compose.runtime.Immutable
 import com.dzshzx.zeta.core.BackgroundTask
 import com.dzshzx.zeta.core.ChatItem
-import com.dzshzx.zeta.core.CodeRewind
 import com.dzshzx.zeta.core.ElicitField
 import com.dzshzx.zeta.core.ElicitationRequest
 import com.dzshzx.zeta.core.HandoffCard
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.Occupant
 import com.dzshzx.zeta.core.PeerHoldRequest
+import com.dzshzx.zeta.core.PermissionOption
 import com.dzshzx.zeta.core.PermissionRequest
 import com.dzshzx.zeta.core.Question
 import com.dzshzx.zeta.core.QuestionOption
@@ -20,6 +20,7 @@ import com.dzshzx.zeta.core.TaskKind
 import com.dzshzx.zeta.core.TaskOutput
 import com.dzshzx.zeta.core.TaskState
 import com.dzshzx.zeta.core.TodoList
+import com.dzshzx.zeta.core.ToolLocation
 import com.dzshzx.zeta.core.ToolLook
 import com.dzshzx.zeta.core.UsageView
 import com.dzshzx.zeta.core.UserPrompt
@@ -29,11 +30,33 @@ import com.dzshzx.zeta.core.double
 import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.long
 import com.dzshzx.zeta.core.obj
+import com.dzshzx.zeta.core.objects
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.core.strings
 import com.dzshzx.zeta.i18n.CoreMsg
 import com.dzshzx.zeta.i18n.coreSaid
 import kotlinx.serialization.json.JsonObject
+
+/** ACP 动态配置项的可选取值（对应 `bridgeproto.ConfigOptionChoice`）。 */
+@Immutable
+data class ConfigOptionChoice(
+    val value: String,
+    val name: String = "",
+    val description: String = "",
+    val group: String = "",
+)
+
+/** ACP 动态下发的会话配置项（对应 `bridgeproto.ConfigOption`）。 */
+@Immutable
+data class ConfigOption(
+    val id: String,
+    val category: String = "",
+    val name: String = "",
+    val description: String = "",
+    val type: String = "",
+    val currentValue: String = "",
+    val options: List<ConfigOptionChoice> = emptyList(),
+)
 
 /** 中枢算好的当前轮次占用原因摘要（对应 `hub/chat.TurnActivity`）。 */
 @Immutable
@@ -118,8 +141,6 @@ data class ConvState(
     /** 当前模型支持的思考强度档位（`composer.effort_levels`）；null 表示未推来（按全档），空列表表示不可调。 */
     val effortLevels: List<String>? = null,
     val effortModes: List<Pair<String, String>> = emptyList(),
-    /** 思考强度菜单里的 Ultracode 开关（`composer.ultracode`）：null 是不给开关（不是 Claude Code，或这个进程用不了），否则是开着没有。 */
-    val ultracode: Boolean? = null,
     /** 思考强度菜单里的速度档（`composer.speed`，Codex 才有）；没有可选的档位时 `choices` 为空。 */
     val speed: ComposerSpeed = ComposerSpeed(),
     val usage: UsageView = UsageView(),
@@ -127,10 +148,10 @@ data class ConvState(
     val canSwitchHarness: Boolean = false,
     /** 这个对话能否修改启动项（中枢 `composer.can_edit_launch`）。 */
     val canEditLaunch: Boolean = false,
-    /** 能还原到某条消息之前（核心第二批的字段，没推来时为 false）。 */
-    val canRewind: Boolean = false,
-    /** 正在等 Claude Code 剪会话或还原代码（谁发起的都算）：这期间输入栏不收字。 */
-    val rewinding: Boolean = false,
+    /** 本轮结算的原生结束原因（如 `end_turn`、`max_tokens`、`refusal`、`cancelled`）。 */
+    val stopReason: String = "",
+    /** ACP 动态下发的会话配置项列表（`config_options`）。 */
+    val configOptions: List<ConfigOption> = emptyList(),
     /** 最近一次有动静的时刻（Unix 毫秒，取整到秒，主机的时钟），界面据此显示「已等待 N 秒」；0 是还没有过。 */
     val lastActivity: Long = 0,
     /** 这个对话用的命令行工具（[Harnesses.ALL] 之一）。 */
@@ -194,7 +215,12 @@ data class ComposerModelMenu(
  * （[user]，没有时是 Claude Code 设置里的默认，核心算好的）；不知道时是空串。
  */
 @Immutable
-data class ConvMode(val user: String = "", val process: String = "", val shown: String = "")
+data class ConvMode(
+    val user: String = "",
+    val process: String = "",
+    val shown: String = "",
+    val native: String = "",
+)
 
 /**
  * Antigravity 对话的「本对话全部放行」（中枢输入栏状态和 conv.state 的 allow_all）：[on] 是开着（用户开的，或设置锁定的），[locked]
@@ -402,6 +428,25 @@ internal fun userPromptOf(o: JsonObject): UserPrompt? {
                     o.arr("suggestion_msgs").orEmpty().map {
                         (it as? JsonObject)?.let(CoreMsg::of) ?: CoreMsg("")
                     },
+                options =
+                    o.objects("options").mapNotNull { opt ->
+                        val optionId =
+                            opt.str("option_id")?.takeIf { it.isNotEmpty() }
+                                ?: return@mapNotNull null
+                        PermissionOption(
+                            optionId = optionId,
+                            name = opt.str("name").orEmpty().ifEmpty { optionId },
+                            kind = opt.str("kind").orEmpty(),
+                            description = opt.str("description").orEmpty(),
+                        )
+                    },
+                locations =
+                    o.objects("locations").mapNotNull { loc ->
+                        val path =
+                            loc.str("path")?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                        ToolLocation(path = path, line = loc.int("line"))
+                    },
+                requestedPerms = o.obj("requested_perms"),
                 reason = o.textOrNull("reason"),
                 agentLabel = o.textOrNull("agent_label"),
                 agentLabelCode = o.str("agent_label_code").orEmpty(),
@@ -425,6 +470,7 @@ internal fun userPromptOf(o: JsonObject): UserPrompt? {
                 url = o.textOrNull("url"),
                 fields =
                     o.arr("fields").orEmpty().filterIsInstance<JsonObject>().map(::elicitFieldOf),
+                requestedSchema = o.obj("requested_schema"),
                 notice = o.str("notice").orEmpty(),
                 noticeCode = o.str("notice_code").orEmpty(),
                 noticeArgs = o.obj("notice_args"),
@@ -619,9 +665,6 @@ data class SessionActivity(
                 activity == SessionStatus.Activity.Background ||
                 tasks > 0
 }
-
-internal fun codeChangesOf(o: JsonObject): CodeRewind.Changes =
-    CodeRewind.Changes(o.strings("files"), o.int("insertions") ?: 0, o.int("deletions") ?: 0)
 
 /**
  * 中枢算好的「后台与多代理」状态（对应 `hub/chat.BackgroundStatus`）：泳道、「⋮」菜单项与抽屉标题都只读它。本机后台虚拟屏由端上另行并入。 [active]

@@ -207,55 +207,6 @@ func (t Tool) called(shown locales.Msg, common bool) Tool {
 	return t
 }
 
-// Tools：Claude Code 的工具调用名。前十个是 Subagent 编辑页上逐个勾选的，按那页的先后。
-func (claude) Tools() []Tool { return claudeTools }
-
-var claudeTools = []Tool{
-	tool("Read", ToolRead, Tool{Path: []string{"file_path"}, Image: true}).called(locales.M("harnessToolRead"), true),
-	tool("Edit", ToolEdit, Tool{Path: []string{"file_path"}, Edits: [][2]string{{"old_string", "new_string"}},
-		ReplaceAll: []string{"replace_all"}}).called(locales.M("harnessToolEdit"), true),
-	tool("Write", ToolWrite, Tool{Path: []string{"file_path"}, Content: []string{"content"}}).called(locales.M("harnessToolWrite"), true),
-	tool("Glob", ToolGlob, Tool{Text: []string{"pattern"}, Path: []string{"path"}}).called(locales.M("harnessToolGlob"), true),
-	tool("Grep", ToolGrep, Tool{Text: []string{"pattern"}, Path: []string{"path"}}).called(locales.M("harnessToolGrep"), true),
-	tool("Bash", ToolCommand, Tool{Label: []string{"description"}, Text: []string{"command"}}).called(locales.M("harnessToolBash"), true),
-	tool("WebFetch", ToolWebFetch, Tool{Text: []string{"url"}, Extra: []string{"prompt"}}).called(locales.M("harnessToolWebFetch"), true),
-	tool("WebSearch", ToolWebSearch, Tool{Text: []string{"query"}}).called(locales.M("harnessToolWebSearch"), true),
-	tool("NotebookEdit", ToolEdit, Tool{Path: []string{"notebook_path"}, Content: []string{"new_source"},
-		Edits: [][2]string{{"old_source", "new_source"}, {"old_string", "new_string"}}}).called(locales.M("harnessToolNotebookEdit"), true),
-	tool("Skill", ToolSkill, Tool{Text: []string{"skill", "command"}}).called(locales.M("harnessToolSkill"), true),
-	tool("MultiEdit", ToolMultiEdit, Tool{Path: []string{"file_path"}, Chunks: []string{"edits"},
-		Edits: [][2]string{{"old_string", "new_string"}}, ReplaceAll: []string{"replace_all"}}),
-	tool("Task", ToolSubagent, claudeSubagent),
-	tool("Agent", ToolSubagent, claudeSubagent),
-	tool("TodoWrite", ToolTodos, Tool{}),
-	tool("TaskCreate", ToolTaskCreate, Tool{}),
-	tool("TaskUpdate", ToolTaskUpdate, Tool{}),
-	tool("TaskList", ToolTaskList, Tool{}),
-	tool("TaskGet", ToolTaskGet, Tool{}),
-	tool("AskUserQuestion", ToolAsk, Tool{}),
-	tool("ExitPlanMode", ToolPlan, Tool{Text: []string{"plan"}}),
-	tool("EnterPlanMode", ToolPlan, Tool{}),
-	tool("SendMessage", ToolSendMessage, Tool{Label: []string{"to", "recipient"}, Text: []string{"message", "content"}}),
-	tool("SendUserMessage", ToolSendMessage, Tool{Text: []string{"message", "content"}}),
-	tool("ToolSearch", ToolLookup, Tool{Text: []string{"query"}}),
-	tool("TaskStop", ToolManageTask, Tool{Text: []string{"task_id", "shell_id"}}),
-	tool("TaskOutput", ToolManageTask, Tool{Text: []string{"task_id"}}),
-	tool("ListAgents", ToolManageSubagent, Tool{}),
-	tool("ScheduleWakeup", ToolSchedule, Tool{Text: []string{"prompt", "reason"}}),
-	tool("CronCreate", ToolSchedule, Tool{Text: []string{"prompt"}}),
-	tool("CronDelete", ToolSchedule, Tool{Text: []string{"id"}}),
-	tool("CronList", ToolSchedule, Tool{}),
-	tool("Monitor", ToolCommand, Tool{Label: []string{"description"}, Text: []string{"command"}}),
-	tool("PowerShell", ToolCommand, Tool{Label: []string{"description"}, Text: []string{"command"}}),
-	tool("Workflow", ToolWorkflow, Tool{Text: []string{"script", "scriptPath", "name", "description"}, Path: []string{"scriptPath"}}),
-	tool("EnterWorktree", ToolManageTask, Tool{Label: []string{"name"}, Text: []string{"path"}}),
-	tool("ExitWorktree", ToolManageTask, Tool{Label: []string{"action"}}),
-	tool("LSP", ToolLookup, Tool{Text: []string{"operation"}, Path: []string{"filePath"}}),
-	tool("RemoteTrigger", ToolManageTask, Tool{Label: []string{"action"}, Text: []string{"trigger_id"}}),
-}
-
-var claudeSubagent = Tool{Label: []string{"description", "prompt"}, Text: []string{"prompt"}}
-
 // Tools：Antigravity CLI 的工具调用名。前十个是 Subagent 编辑页上逐个勾选的，按那页的先后；之后有叫法的是只用来起叫法的。
 // 读、写、改文件的几个工具参数键不全一样，这里按同一份认（agyPath 等）。
 func (agy) Tools() []Tool { return agyTools }
@@ -315,7 +266,7 @@ var (
 	agyMcpResource    = Tool{Label: []string{"ServerName", "Uri"}}
 )
 
-// Tools：Codex CLI 的工具调用名。工具名与 Claude Code、Antigravity CLI 互不重复。
+// Tools：Codex CLI 的工具调用名。工具名与 Antigravity CLI 互不重复。
 func (codex) Tools() []Tool { return codexTools }
 
 var codexTools = []Tool{

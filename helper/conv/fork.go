@@ -48,25 +48,10 @@ func (c *Conversation) forkCutDone(p *process) {
 }
 
 func (c *Conversation) deliver(p *process, m *outgoing) {
-	if !c.forkPending() || c.fork.cut == "" {
-		if c.forkPending() && c.fork.cut == "" {
-			c.forkCutDone(p)
-		}
-		c.transmit(p, m)
-		return
+	if c.forkPending() {
+		c.forkCutDone(p)
 	}
-	c.startRewind(p, rewindConversation(c.fork.cut, c.fork.lastSeen), rewindFailure,
-		func() {
-			c.forkCutDone(p)
-			c.transmit(p, m)
-		},
-		func(reason locales.Msg) {
-			if m.item != nil {
-				c.r.Remove(m.item)
-				c.epochGen++
-			}
-			c.abandon(m, locales.M("forkFailed", "reason", reason))
-		})
+	c.transmit(p, m)
 }
 
 // forkPlan 是从一个对话分支时从它那里带走的：新对话先显示的条目、要剪的、原对话还没载入的更早历史，
@@ -94,7 +79,6 @@ type forkPlan struct {
 	shownModel    string
 	effort        string
 	appliedEffort string
-	ultracode     ultracode
 	speed         speed
 	mode          string
 	agent         string
@@ -107,7 +91,12 @@ type forkPlan struct {
 var (
 	errForkNoSession = locales.Err("errForkNoSession")
 	errForkHere      = locales.Err("errForkHere")
+	errNotNow        = locales.Err("errRewindNotNow")
 )
+
+func (c *Conversation) canForkNow() bool {
+	return !c.busy && !c.blocked && !c.loadingHistory && len(c.prompts) == 0 && len(c.queued) == 0
+}
 
 func (c *Conversation) forkPlan(client int, last string) (*forkPlan, error) {
 	caps := c.def().Caps()
@@ -116,10 +105,10 @@ func (c *Conversation) forkPlan(client int, last string) (*forkPlan, error) {
 		return nil, locales.Err("errAgyNoRewind")
 	case c.session == "":
 		return nil, errForkNoSession
-	case !c.canRewind():
+	case !c.canForkNow():
 		return nil, errNotNow
 	}
-	end, cut, forkMsgID, ok := branchEnd(c.r.Items, last, caps.Rewind, caps.ForkAtTurn)
+	end, cut, forkMsgID, ok := branchEnd(c.r.Items, last, false, caps.ForkAtTurn)
 	if !ok {
 		return nil, errForkHere
 	}
@@ -139,11 +128,11 @@ func (c *Conversation) forkPlan(client int, last string) (*forkPlan, error) {
 	}
 	return &forkPlan{
 		fullUsage: full,
-		source:    c.session, cut: cut, forkMessageID: forkMsgID, lastSeen: lastSeenUser(c.r.Items), items: copyItems(c.r.Items[:end]),
+		source:    c.session, cut: cut, forkMessageID: forkMsgID, items: copyItems(c.r.Items[:end]),
 		cwd: c.cwd, title: c.displayTitle(), harness: c.harness,
 		earlier: c.earlier, earlierAnchor: c.earlierAnchor, earlierFile: cmp.Or(c.earlierFile, c.file), todoSeed: c.todoSeed,
 		hookSeen:   maps.Clone(c.hookSeen),
-		shownModel: shown, effort: c.effort, appliedEffort: appliedEffort, ultracode: c.ultracode.forFork(), speed: c.speed.forFork(), mode: c.modes.user,
+		shownModel: shown, effort: c.effort, appliedEffort: appliedEffort, speed: c.speed.forFork(), mode: c.modes.user,
 		agent: c.agent, extraDirs: slices.Clone(c.extraDirs), sandbox: c.sandbox, allowUser: c.allow.user,
 		options: c.options[client],
 	}, nil
@@ -169,7 +158,7 @@ func (c *Conversation) startFork(plan *forkPlan) {
 	c.todoSeed = plan.todoSeed
 	c.hookSeen = plan.hookSeen
 	c.reportedModel, c.effort, c.modes.user = plan.shownModel, plan.effort, plan.mode
-	c.ultracode, c.speed = plan.ultracode, plan.speed
+	c.speed = plan.speed
 	if plan.effort == "" && plan.appliedEffort != "" {
 		c.usage.SeedAppliedEffort(plan.appliedEffort)
 	}

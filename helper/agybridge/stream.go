@@ -3,12 +3,12 @@ package agybridge
 import (
 	"cmp"
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
-	"github.com/dzshzx/Zeta/helper/bridgekit"
-	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
@@ -29,31 +29,42 @@ type acpChunkUpdate struct {
 	} `json:"content"`
 }
 
+type acpToolLocation struct {
+	Path string `json:"path"`
+	Line *int   `json:"line,omitempty"`
+}
+
 type acpToolUpdate struct {
-	ToolCallID string          `json:"toolCallId"`
-	Name       string          `json:"name"`
-	Title      string          `json:"title"`
-	Kind       string          `json:"kind"`
-	Status     string          `json:"status"`
-	RawInput   json.RawMessage `json:"rawInput"`
-	RawOutput  json.RawMessage `json:"rawOutput"`
-	Content    []acpToolBlock  `json:"content"`
-	Locations  []struct {
-		Path string `json:"path"`
-	} `json:"locations"`
-	Meta map[string]any `json:"_meta"`
+	ToolCallID string            `json:"toolCallId"`
+	Name       string            `json:"name"`
+	Title      string            `json:"title"`
+	Kind       string            `json:"kind"`
+	Status     string            `json:"status"`
+	RawInput   json.RawMessage   `json:"rawInput"`
+	RawOutput  json.RawMessage   `json:"rawOutput"`
+	Content    []acpToolBlock    `json:"content"`
+	Locations  []acpToolLocation `json:"locations"`
+	Meta       map[string]any    `json:"_meta"`
 }
 
 type acpToolBlock struct {
-	Type    string `json:"type"` // "content" | "diff" | "terminal"
-	Path    string `json:"path"`
-	OldText string `json:"oldText"`
-	NewText string `json:"newText"`
-	Content struct {
+	Type       string  `json:"type"` // "content" | "diff" | "terminal"
+	Path       string  `json:"path,omitempty"`
+	OldText    *string `json:"oldText,omitempty"`
+	NewText    string  `json:"newText,omitempty"`
+	TerminalID string  `json:"terminalId,omitempty"`
+	Command    string  `json:"command,omitempty"`
+	Cwd        string  `json:"cwd,omitempty"`
+	Output     string  `json:"output,omitempty"`
+	Truncated  bool    `json:"truncated,omitempty"`
+	ExitCode   *int    `json:"exitCode,omitempty"`
+	Signal     string  `json:"signal,omitempty"`
+	Content    struct {
 		Type     string `json:"type"`
 		Text     string `json:"text"`
 		MimeType string `json:"mimeType"`
 		Data     string `json:"data"`
+		URI      string `json:"uri,omitempty"`
 	} `json:"content"`
 }
 
@@ -120,10 +131,19 @@ type bgTask struct {
 type trackedTool struct {
 	backgroundID    string
 	name            string
+	title           string
+	kind            string
+	status          bridgeproto.ToolStatus
+	callSent        bool
 	inputSent       bool
 	done            bool
 	rawInput        json.RawMessage
-	patch           map[string]any
+	rawOutput       json.RawMessage
+	meta            json.RawMessage
+	locations       []bridgeproto.ToolLocation
+	diffs           []bridgeproto.ToolDiff
+	terminals       []bridgeproto.ToolTerminalBlock
+	contentBlocks   []bridgeproto.ToolContentBlock
 	texts           []string
 	textsCleaned    bool
 	failed          bool
@@ -152,7 +172,7 @@ func (st *agyStepTimer) settleOutput(now, totalOut int64) usage.StepTiming {
 }
 
 type turnStream struct {
-	*bridgekit.TurnStream
+	*agyStreamEmitter
 	tools                 map[string]*trackedTool
 	outOfTurn             bool
 	turnUsage             *acpUsage
@@ -180,8 +200,8 @@ func (ts *turnStream) isCoordinatorWaiting() bool {
 
 func (b *bridge) newTurnStream() *turnStream {
 	return &turnStream{
-		TurnStream: bridgekit.NewTurnStream(b.ids.Next("agy-turn-"), b.Emit, func() string { return b.currentModel }),
-		tools:      map[string]*trackedTool{},
+		agyStreamEmitter: newAgyStreamEmitter(b, b.ids.Next("agy-turn-")),
+		tools:            map[string]*trackedTool{},
 	}
 }
 
@@ -239,6 +259,7 @@ func (b *bridge) onConfigOptionUpdate(raw json.RawMessage) {
 	}
 	prevMode, prevModel, prevEffort := b.effectiveMode(), b.currentModel, b.currentEffort
 	b.applyConfigOptions(cu.ConfigOptions)
+	b.emitConfigOptionsUpdatedLocked()
 	if b.effectiveMode() != prevMode {
 		b.emitModeStatus()
 	}
@@ -323,6 +344,27 @@ func isSubagentToolUpdate(raw json.RawMessage) bool {
 	return subID != ""
 }
 
+func normalizeToolStatus(raw string) bridgeproto.ToolStatus {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "pending":
+		return bridgeproto.ToolPending
+	case "in_progress", "in-progress", "running":
+		return bridgeproto.ToolInProgress
+	case "completed", "done":
+		return bridgeproto.ToolCompleted
+	case "failed", "error":
+		return bridgeproto.ToolFailed
+	case "cancelled", "canceled":
+		return bridgeproto.ToolCancelled
+	default:
+		return bridgeproto.ToolPending
+	}
+}
+
+func isTerminalToolStatus(s bridgeproto.ToolStatus) bool {
+	return s == bridgeproto.ToolCompleted || s == bridgeproto.ToolFailed || s == bridgeproto.ToolCancelled
+}
+
 func (b *bridge) onToolUpdate(raw json.RawMessage) {
 	var u acpToolUpdate
 	if json.Unmarshal(raw, &u) != nil || u.ToolCallID == "" {
@@ -353,25 +395,84 @@ func (b *bridge) onToolUpdate(raw json.RawMessage) {
 
 	if !exists {
 		ts.timing.LockEnd(b.Now().UnixMilli())
-		tr = &trackedTool{name: b.inferToolName(u)}
+		ts.CloseOpenBlock()
+		tr = &trackedTool{name: b.inferToolName(u), status: normalizeToolStatus(u.Status)}
 		ts.tools[u.ToolCallID] = tr
-		ts.StartToolBlock(u.ToolCallID, tr.name)
 	} else {
-		ts.BeginToolPrep()
+		ts.CloseOpenBlock()
 	}
-	b.mergeToolFields(ts, u.ToolCallID, tr, u)
+	b.mergeToolFields(ts, u.ToolCallID, tr, u, exists)
 }
 
-func (b *bridge) mergeToolFields(ts *turnStream, callID string, tr *trackedTool, u acpToolUpdate) {
+func (b *bridge) mergeToolFields(ts *turnStream, callID string, tr *trackedTool, u acpToolUpdate, existed bool) {
 	b.absorbToolUpdate(tr, u)
 	if agystore.IsSwarmTool(tr.name) {
 		ts.usedSwarm = true
 	}
-	finished := u.Status == "completed" || u.Status == "failed"
-	if !tr.inputSent && (len(tr.rawInput) > 0 || finished) {
-		tr.inputSent = true
-		ts.EmitToolInput(callID, tr.name, normalizeInputObj(tr.rawInput))
+	status := normalizeToolStatus(u.Status)
+	if u.Status != "" {
+		tr.status = status
 	}
+	finished := isTerminalToolStatus(status)
+
+	if !tr.callSent {
+		tr.callSent = true
+		if len(tr.rawInput) > 0 {
+			tr.inputSent = true
+		}
+		initStatus := tr.status
+		if finished {
+			initStatus = bridgeproto.ToolInProgress
+		}
+		b.emitBus(bridgeproto.Header{}, bridgeproto.ToolCallBody{
+			ToolCallID: callID,
+			Name:       tr.name,
+			Title:      tr.title,
+			Kind:       tr.kind,
+			Status:     initStatus,
+			RawInput:   normalizeInputObj(tr.rawInput),
+			Locations:  cloneLocations(tr.locations),
+			Content:    buildToolContentBlocks(tr),
+			Diffs:      cloneDiffs(tr.diffs),
+			Terminals:  cloneTerminals(tr.terminals),
+			Meta:       tr.meta,
+		})
+	} else if !finished && !tr.done {
+		if !tr.inputSent && len(tr.rawInput) > 0 {
+			tr.inputSent = true
+		}
+		b.emitBus(bridgeproto.Header{}, bridgeproto.ToolUpdateBody{
+			ToolCallID:       callID,
+			Name:             tr.name,
+			Title:            tr.title,
+			Kind:             tr.kind,
+			Status:           cmp.Or(tr.status, bridgeproto.ToolInProgress),
+			RawInput:         normalizeInputObj(tr.rawInput),
+			RawOutput:        tr.rawOutput,
+			Locations:        cloneLocations(tr.locations),
+			Content:          buildToolContentBlocks(tr),
+			Diffs:            cloneDiffs(tr.diffs),
+			Terminals:        cloneTerminals(tr.terminals),
+			SubagentID:       tr.subagentID,
+			BackgroundTaskID: tr.backgroundID,
+			Meta:             tr.meta,
+		})
+	} else if existed && !tr.inputSent && len(tr.rawInput) > 0 {
+		tr.inputSent = true
+		b.emitBus(bridgeproto.Header{}, bridgeproto.ToolUpdateBody{
+			ToolCallID:       callID,
+			Name:             tr.name,
+			Title:            tr.title,
+			Kind:             tr.kind,
+			Status:           bridgeproto.ToolInProgress,
+			RawInput:         normalizeInputObj(tr.rawInput),
+			Locations:        cloneLocations(tr.locations),
+			SubagentID:       tr.subagentID,
+			BackgroundTaskID: tr.backgroundID,
+			Meta:             tr.meta,
+		})
+	}
+
 	if tr.name == "invoke_subagent" && finished && !tr.done {
 		b.fillSubagentFromTranscript(tr, u)
 	} else if (agystore.IsSwarmTool(tr.name) || tr.name == "manage_task" || tr.name == "run_workflow") && finished && !tr.done {
@@ -407,24 +508,8 @@ func (b *bridge) mergeToolFields(ts *turnStream, callID string, tr *trackedTool,
 }
 
 func (b *bridge) emitBackgroundTasksChanged() {
-	list := make([]map[string]any, 0, len(b.activeTasks))
-	for _, t := range b.activeTasks {
-		item := map[string]any{
-			"task_id":   t.id,
-			"task_type": t.taskType,
-		}
-		if t.description != "" {
-			item["description"] = t.description
-		}
-		if t.agentType != "" {
-			item["subagent_type"] = t.agentType
-		}
-		list = append(list, item)
-	}
-	b.Emit(map[string]any{
-		"type":    "system",
-		"subtype": "background_tasks_changed",
-		"tasks":   list,
+	b.emitBus(bridgeproto.Header{}, bridgeproto.BackgroundTasksChangedBody{
+		Tasks: b.activeTaskSummariesLocked(),
 	})
 }
 
@@ -451,6 +536,23 @@ func (b *bridge) emitSubagentStarted(callID string, tr *trackedTool) {
 }
 
 func (b *bridge) absorbToolUpdate(tr *trackedTool, u acpToolUpdate) {
+	if t := strings.TrimSpace(u.Title); t != "" {
+		tr.title = t
+	}
+	if k := strings.TrimSpace(u.Kind); k != "" {
+		tr.kind = k
+	}
+	if len(u.RawOutput) > 0 && string(u.RawOutput) != "null" {
+		tr.rawOutput = slices.Clone(u.RawOutput)
+	}
+	if len(u.Meta) > 0 {
+		if rawMeta, err := json.Marshal(u.Meta); err == nil {
+			tr.meta = rawMeta
+		}
+	}
+	if len(u.Locations) > 0 {
+		mergeToolLocations(&tr.locations, u.Locations)
+	}
 	if hasNonEmptyJSONObject(u.RawInput) {
 		tr.rawInput = u.RawInput
 		if tr.name == "tool" || tr.name == "call_mcp_tool" {
@@ -463,30 +565,219 @@ func (b *bridge) absorbToolUpdate(tr *trackedTool, u acpToolUpdate) {
 			tr.rawInput = raw
 		}
 	}
+
 	var blockTexts []string
+	var newContent []bridgeproto.ToolContentBlock
 	for _, blk := range u.Content {
 		switch blk.Type {
 		case "diff":
-			if p := buildToolPatch(blk.OldText, blk.NewText); p != nil {
-				tr.patch = p
+			td := buildToolDiff(blk.Path, blk.OldText, blk.NewText)
+			upsertToolDiff(&tr.diffs, td)
+			tdCopy := td
+			newContent = append(newContent, bridgeproto.ToolContentBlock{
+				Type: "diff",
+				Diff: &tdCopy,
+			})
+		case "terminal":
+			tb := bridgeproto.ToolTerminalBlock{
+				TerminalID: blk.TerminalID,
+				Command:    blk.Command,
+				Cwd:        blk.Cwd,
+				Output:     blk.Output,
+				Truncated:  blk.Truncated,
+				ExitCode:   cloneIntPtr(blk.ExitCode),
+				Signal:     blk.Signal,
+				Running:    blk.ExitCode == nil && blk.Signal == "" && !isTerminalToolStatus(normalizeToolStatus(u.Status)),
 			}
+			upsertToolTerminal(&tr.terminals, tb)
+			tbCopy := tb
+			newContent = append(newContent, bridgeproto.ToolContentBlock{
+				Type:     "terminal",
+				Terminal: &tbCopy,
+			})
 		case "content":
-			if blk.Content.Type == "image" && blk.Content.Data != "" {
-				tr.images = append(tr.images, toolImage{
-					mediaType: cmp.Or(blk.Content.MimeType, "image/png"),
-					data:      blk.Content.Data,
+			switch blk.Content.Type {
+			case "image":
+				if blk.Content.Data != "" {
+					mt := cmp.Or(blk.Content.MimeType, "image/png")
+					tr.images = append(tr.images, toolImage{
+						mediaType: mt,
+						data:      blk.Content.Data,
+					})
+					newContent = append(newContent, bridgeproto.ToolContentBlock{
+						Type:      "image",
+						MediaType: mt,
+						Data:      blk.Content.Data,
+					})
+				}
+			case "resource", "resource_link":
+				newContent = append(newContent, bridgeproto.ToolContentBlock{
+					Type:      blk.Content.Type,
+					URI:       blk.Content.URI,
+					MediaType: blk.Content.MimeType,
+					Text:      blk.Content.Text,
 				})
-			} else if blk.Content.Text != "" {
-				blockTexts = append(blockTexts, blk.Content.Text)
+				if blk.Content.Text != "" {
+					blockTexts = append(blockTexts, blk.Content.Text)
+				}
+			default:
+				if blk.Content.Text != "" {
+					blockTexts = append(blockTexts, blk.Content.Text)
+					newContent = append(newContent, bridgeproto.ToolContentBlock{
+						Type: "text",
+						Text: blk.Content.Text,
+					})
+				}
 			}
 		}
 	}
 	if len(blockTexts) > 0 {
 		tr.texts = blockTexts
 	}
+	if len(newContent) > 0 {
+		tr.contentBlocks = newContent
+	}
 	if tr.name == "invoke_subagent" {
 		absorbSubagentInfo(tr, u)
 	}
+}
+
+func mergeToolLocations(dst *[]bridgeproto.ToolLocation, incoming []acpToolLocation) {
+	for _, loc := range incoming {
+		p := strings.TrimSpace(loc.Path)
+		if p == "" {
+			continue
+		}
+		nl := bridgeproto.ToolLocation{Path: p, Line: cloneIntPtr(loc.Line)}
+		found := false
+		for i := range *dst {
+			if (*dst)[i].Path == nl.Path && sameIntPtr((*dst)[i].Line, nl.Line) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			*dst = append(*dst, nl)
+		}
+	}
+}
+
+func upsertToolDiff(dst *[]bridgeproto.ToolDiff, td bridgeproto.ToolDiff) {
+	if td.Path != "" {
+		for i := range *dst {
+			if (*dst)[i].Path == td.Path {
+				(*dst)[i] = td
+				return
+			}
+		}
+	}
+	*dst = append(*dst, td)
+}
+
+func upsertToolTerminal(dst *[]bridgeproto.ToolTerminalBlock, tb bridgeproto.ToolTerminalBlock) {
+	if tb.TerminalID != "" {
+		for i := range *dst {
+			if (*dst)[i].TerminalID == tb.TerminalID {
+				prev := (*dst)[i]
+				if tb.Command == "" {
+					tb.Command = prev.Command
+				}
+				if tb.Cwd == "" {
+					tb.Cwd = prev.Cwd
+				}
+				(*dst)[i] = tb
+				return
+			}
+		}
+	}
+	*dst = append(*dst, tb)
+}
+
+func cloneIntPtr(p *int) *int {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+func sameIntPtr(a, b *int) bool {
+	if a == nil && b == nil {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return *a == *b
+}
+
+func cloneLocations(src []bridgeproto.ToolLocation) []bridgeproto.ToolLocation {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make([]bridgeproto.ToolLocation, len(src))
+	for i, l := range src {
+		out[i] = bridgeproto.ToolLocation{Path: l.Path, Line: cloneIntPtr(l.Line)}
+	}
+	return out
+}
+
+func cloneDiffs(src []bridgeproto.ToolDiff) []bridgeproto.ToolDiff {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make([]bridgeproto.ToolDiff, len(src))
+	for i, d := range src {
+		cp := d
+		if d.OldText != nil {
+			s := *d.OldText
+			cp.OldText = &s
+		}
+		if len(d.Hunks) > 0 {
+			cp.Hunks = slices.Clone(d.Hunks)
+		}
+		out[i] = cp
+	}
+	return out
+}
+
+func cloneTerminals(src []bridgeproto.ToolTerminalBlock) []bridgeproto.ToolTerminalBlock {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make([]bridgeproto.ToolTerminalBlock, len(src))
+	for i, t := range src {
+		cp := t
+		cp.ExitCode = cloneIntPtr(t.ExitCode)
+		out[i] = cp
+	}
+	return out
+}
+
+func buildToolContentBlocks(tr *trackedTool) []bridgeproto.ToolContentBlock {
+	out := slices.Clone(tr.contentBlocks)
+	seenRef := map[string]bool{}
+	seenData := map[string]bool{}
+	for _, blk := range out {
+		if blk.Type == "image" {
+			if blk.Ref != "" {
+				seenRef[blk.Ref] = true
+			}
+			if blk.Data != "" {
+				seenData[blk.Data] = true
+			}
+		}
+	}
+	for _, img := range tr.images {
+		if img.ref != "" && !seenRef[img.ref] {
+			seenRef[img.ref] = true
+			out = append(out, bridgeproto.ToolContentBlock{Type: "image", Ref: img.ref})
+		} else if img.data != "" && !seenData[img.data] {
+			seenData[img.data] = true
+			out = append(out, bridgeproto.ToolContentBlock{Type: "image", MediaType: img.mediaType, Data: img.data})
+		}
+	}
+	return out
 }
 
 func absorbSubagentInfo(tr *trackedTool, u acpToolUpdate) {
@@ -553,7 +844,8 @@ func (b *bridge) emitFinishedToolResult(callID string, tr *trackedTool, u acpToo
 	if !tr.textsCleaned {
 		resText = toolResultText(tr, u.RawOutput)
 	}
-	tr.texts, tr.failed = []string{resText}, u.Status == "failed"
+	tr.texts = []string{resText}
+	tr.failed = tr.status == bridgeproto.ToolFailed || u.Status == "failed"
 	b.emitToolResult("", callID, tr)
 	switch tr.name {
 	case "run_command", "run_workflow":
@@ -589,21 +881,39 @@ func (b *bridge) settleSubagentCall(tr *trackedTool, resText string) {
 }
 
 func (b *bridge) emitToolResult(parentID, callID string, tr *trackedTool) {
-	var images []any
-	for _, img := range tr.images {
-		if img.ref != "" {
-			images = append(images, map[string]any{"type": "image", "ref": img.ref})
+	status := tr.status
+	if !isTerminalToolStatus(status) {
+		if tr.failed {
+			status = bridgeproto.ToolFailed
 		} else {
-			images = append(images, bridgekit.ImageBlock(img.mediaType, img.data))
+			status = bridgeproto.ToolCompleted
 		}
 	}
-	ev := bridgekit.ToolResultEvent(parentID, callID, tr.failed, bridgekit.ResultContent(strings.Join(tr.texts, "\n"), images))
-	if tr.patch != nil {
-		ev["tool_use_result"] = tr.patch
-	} else if tr.name == "invoke_subagent" && tr.subagentID != "" {
-		ev["tool_use_result"] = map[string]any{"agentId": tr.subagentID}
+	var exitCode *int
+	for _, tb := range tr.terminals {
+		if tb.ExitCode != nil {
+			exitCode = cloneIntPtr(tb.ExitCode)
+			break
+		}
 	}
-	b.Emit(ev)
+	b.emitBus(bridgeproto.Header{ParentAgentID: parentID}, bridgeproto.ToolResultBody{
+		ToolCallID:       callID,
+		Name:             tr.name,
+		Title:            tr.title,
+		Kind:             tr.kind,
+		Status:           status,
+		IsError:          tr.failed || status == bridgeproto.ToolFailed,
+		ExitCode:         exitCode,
+		Text:             strings.Join(tr.texts, "\n"),
+		RawOutput:        tr.rawOutput,
+		Locations:        cloneLocations(tr.locations),
+		Content:          buildToolContentBlocks(tr),
+		Diffs:            cloneDiffs(tr.diffs),
+		Terminals:        cloneTerminals(tr.terminals),
+		SubagentID:       tr.subagentID,
+		BackgroundTaskID: tr.backgroundID,
+		Meta:             tr.meta,
+	})
 }
 
 func isAsyncSubagentLaunch(out string) bool {
@@ -616,20 +926,23 @@ func (b *bridge) onPlanUpdate(raw json.RawMessage) {
 	if json.Unmarshal(raw, &u) != nil || u.Entries == nil {
 		return
 	}
-	rawTodos := make([]sessionproto.Todo, len(u.Entries))
-	for i, entry := range u.Entries {
-		rawTodos[i] = sessionproto.Todo{Content: entry.Content, Status: entry.Status}
+	entries := make([]bridgeproto.PlanEntry, 0, len(u.Entries))
+	for _, entry := range u.Entries {
+		content := strings.TrimSpace(entry.Content)
+		if content == "" {
+			continue
+		}
+		entries = append(entries, bridgeproto.PlanEntry{
+			Content:  content,
+			Status:   bridgeproto.NormalizePlanStatus(entry.Status),
+			Priority: bridgeproto.PlanPriority(strings.ToLower(strings.TrimSpace(entry.Priority))),
+		})
 	}
-	todos, ok := sessionproto.NormalizePlanTodos(rawTodos)
-	if !ok {
+	if len(u.Entries) > 0 && len(entries) == 0 {
 		return
 	}
-	// ACP plan 通知不会写入 transcript.jsonl，仅经轻量系统帧走纯内存更新 conv.state.todos，
-	// 不触碰 TurnStream、不打断正文流、不伪造 TodoWrite 工具卡片。
-	b.Emit(map[string]any{
-		"type":    "system",
-		"subtype": "plan_updated",
-		"todos":   todos,
+	b.emitBus(bridgeproto.Header{}, bridgeproto.PlanUpdateBody{
+		Entries: entries,
 	})
 }
 
@@ -639,16 +952,25 @@ func (b *bridge) onUsageUpdate(raw json.RawMessage) {
 		return
 	}
 	var stepTiming usage.StepTiming
-	if ts := b.curStream; ts != nil && u.Meta.Antigravity.TurnUsage != nil {
-		tu := u.Meta.Antigravity.TurnUsage
-		// 轮外唤醒没有 session/prompt 应答。只取最后一次累计值，正常轮次仍只按应答结算。
-		if ts.outOfTurn {
-			ts.turnUsage = tu
-		}
-		_, curOut, _, _ := agystore.NormalizeUsage(
+	var turnUsage *bridgeproto.TokenUsage
+	if tu := u.Meta.Antigravity.TurnUsage; tu != nil {
+		inTok, outTok, cacheRead, cacheWrite := agystore.NormalizeUsage(
 			tu.InputTokens, tu.OutputTokens, tu.CachedReadTokens, tu.CachedWriteTokens, tu.ThoughtTokens,
 		)
-		stepTiming = ts.timing.settleOutput(b.Now().UnixMilli(), curOut)
+		turnUsage = &bridgeproto.TokenUsage{
+			InputTokens:           inTok,
+			OutputTokens:          outTok,
+			ThoughtTokens:         tu.ThoughtTokens,
+			CacheReadTokens:       cacheRead,
+			CacheWriteTokens:      cacheWrite,
+			OutputIncludesThought: true,
+		}
+		if ts := b.curStream; ts != nil {
+			if ts.outOfTurn {
+				ts.turnUsage = tu
+			}
+			stepTiming = ts.timing.settleOutput(b.Now().UnixMilli(), outTok)
+		}
 	}
 	if u.Size > 0 {
 		b.windowSize = u.Size
@@ -658,15 +980,14 @@ func (b *bridge) onUsageUpdate(raw json.RawMessage) {
 	}
 	used := b.contextTokens
 
-	if used > 0 || !stepTiming.Empty() {
-		ev := map[string]any{"type": "message_delta"}
-		if used > 0 {
-			ev["usage"] = map[string]any{"input_tokens": used}
-		}
-		if !stepTiming.Empty() {
-			ev["step_timing"] = stepTiming
-		}
-		b.Emit(bridgekit.StreamEvent(ev))
+	if used > 0 || turnUsage != nil || !stepTiming.Empty() {
+		b.emitBus(bridgeproto.Header{}, bridgeproto.UsageUpdateBody{
+			ContextUsed:   used,
+			ContextWindow: b.contextWindow(),
+			TurnUsage:     turnUsage,
+			Model:         b.currentModel,
+			Timing:        toBridgeTiming(stepTiming),
+		})
 	}
 }
 
@@ -684,7 +1005,7 @@ func (b *bridge) onSessionInfoUpdate(raw json.RawMessage) {
 	if sid != "" {
 		agystore.WriteZetaMeta(b.agyDir, sid, agystore.ZetaMeta{Title: title})
 	}
-	b.Emit(map[string]any{"type": "system", "subtype": "session_title_changed", "title": title})
+	b.emitBus(bridgeproto.Header{}, bridgeproto.SessionTitleChangedBody{Title: title})
 }
 
 func (b *bridge) onCommandsUpdate(raw json.RawMessage) {
@@ -692,30 +1013,30 @@ func (b *bridge) onCommandsUpdate(raw json.RawMessage) {
 	if json.Unmarshal(raw, &u) != nil {
 		return
 	}
-	cmds := make([]map[string]any, 0, len(u.AvailableCommands))
+	cmds := make([]bridgeproto.SlashCommand, 0, len(u.AvailableCommands))
 	for _, c := range u.AvailableCommands {
 		if c.Name == "" || strings.HasPrefix(c.Name, "__") {
 			continue
 		}
-		item := map[string]any{"name": c.Name, "description": c.Description}
+		hint := ""
 		if c.Input != nil && c.Input.Hint != "" {
-			item["argumentHint"] = c.Input.Hint
+			hint = c.Input.Hint
 		} else if c.Name == "boost" {
-			item["argumentHint"] = "<task>"
+			hint = "<task>"
 		}
-		cmds = append(cmds, item)
+		cmds = append(cmds, bridgeproto.SlashCommand{
+			Name:         c.Name,
+			Description:  c.Description,
+			ArgumentHint: hint,
+			Kind:         "command",
+		})
 	}
-	data, _ := json.Marshal(cmds)
-	b.commands = data
+	b.commands = cmds
 	select {
 	case b.commandsReady <- struct{}{}:
 	default:
 	}
-	b.Emit(map[string]any{
-		"type":     "system",
-		"subtype":  "commands_updated",
-		"commands": json.RawMessage(data),
-	})
+	b.emitBus(bridgeproto.Header{}, bridgeproto.CommandsUpdatedBody{Commands: slices.Clone(cmds)})
 }
 
 func toolResultText(tr *trackedTool, rawOutput json.RawMessage) string {
@@ -799,7 +1120,6 @@ func inferFromInputKeysFor(in map[string]any, kind, home, cwd string) string {
 	case in["Recipient"] != nil && in["Message"] != nil:
 		return "send_message"
 	case in["TaskId"] == nil && isManageSubagentsAction(in["Action"]):
-		// manage_task（管后台任务的）也有 Action，它带 TaskId
 		return "manage_subagents"
 	case in["TaskId"] != nil && in["Action"] != nil:
 		return "manage_task"
@@ -827,7 +1147,6 @@ func inferFromInputKeysFor(in map[string]any, kind, home, cwd string) string {
 	return ""
 }
 
-// isManageSubagentsAction 认 manage_subagents 的 Action 参数（list、kill、kill_all；记录里是 JSON 编码过的字符串）。
 func isManageSubagentsAction(v any) bool {
 	s, _ := v.(string)
 	switch strings.Trim(s, `"`) {
@@ -858,8 +1177,6 @@ func stringifyOutput(raw json.RawMessage) string {
 	return string(raw)
 }
 
-// fillSubagentFromTranscript：invoke_subagent 完成时 ACP 没带子代理 UUID 或结果文字（agy 1.5.20 两样都不带），
-// 按调用参数到父会话 transcript.jsonl 里补上；结果文字只在查到的就是这个子代理时采用，后台子代理是「Created the following subagent」回执。
 func (b *bridge) fillSubagentFromTranscript(tr *trackedTool, u acpToolUpdate) {
 	missingText := toolResultText(tr, u.RawOutput) == ""
 	if tr.subagentID != "" && !missingText {

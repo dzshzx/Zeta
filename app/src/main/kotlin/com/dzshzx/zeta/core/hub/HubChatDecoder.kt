@@ -24,6 +24,8 @@ import com.dzshzx.zeta.core.conv.ComposerModelChoice
 import com.dzshzx.zeta.core.conv.ComposerModelMenu
 import com.dzshzx.zeta.core.conv.ComposerPermission
 import com.dzshzx.zeta.core.conv.ComposerSpeed
+import com.dzshzx.zeta.core.conv.ConfigOption
+import com.dzshzx.zeta.core.conv.ConfigOptionChoice
 import com.dzshzx.zeta.core.conv.ConvImage
 import com.dzshzx.zeta.core.conv.ConvMessage
 import com.dzshzx.zeta.core.conv.ConvMode
@@ -54,6 +56,7 @@ import com.dzshzx.zeta.core.hub.wire.ComposerSpeedWire
 import com.dzshzx.zeta.core.hub.wire.ComposerTurnWire
 import com.dzshzx.zeta.core.hub.wire.ComposerUsageWire
 import com.dzshzx.zeta.core.hub.wire.ComposerWire
+import com.dzshzx.zeta.core.hub.wire.ConfigOptionWire
 import com.dzshzx.zeta.core.hub.wire.ConvMessageWire
 import com.dzshzx.zeta.core.hub.wire.ConvModeWire
 import com.dzshzx.zeta.core.hub.wire.HubWireJson
@@ -95,6 +98,7 @@ internal data class HubChatPatch(
 internal enum class ChatOmittedField {
     Commands,
     Composer,
+    ConfigOptions,
     Tasks,
     Todos,
     Artifacts,
@@ -139,6 +143,8 @@ internal data class HubChatState(
     private fun mergeBlockFields(cur: ConvState, prev: ConvState): ConvState =
         cur.copy(
             commands = keepOrUse(ChatOmittedField.Commands, prev.commands, cur.commands),
+            configOptions =
+                keepOrUse(ChatOmittedField.ConfigOptions, prev.configOptions, cur.configOptions),
             tasks = keepOrUse(ChatOmittedField.Tasks, prev.tasks, cur.tasks),
             todos = keepOrUse(ChatOmittedField.Todos, prev.todos, cur.todos),
             artifacts = keepOrUse(ChatOmittedField.Artifacts, prev.artifacts, cur.artifacts),
@@ -164,7 +170,6 @@ internal data class HubChatState(
             effort = prev.effort,
             appliedEffort = prev.appliedEffort,
             effortLevels = prev.effortLevels,
-            ultracode = prev.ultracode,
             speed = prev.speed,
             mode = cur.mode.copy(shown = cur.mode.shown.ifEmpty { prev.mode.shown }),
             modeLabel = prev.modeLabel,
@@ -292,6 +297,7 @@ internal object HubChatDecoder {
         EnumSet.noneOf(ChatOmittedField::class.java).apply {
             if (wire.commands.isAbsent) add(ChatOmittedField.Commands)
             if (wire.composer.isAbsent) add(ChatOmittedField.Composer)
+            if (wire.configOptions.isAbsent) add(ChatOmittedField.ConfigOptions)
             if (wire.tasks.isAbsent) add(ChatOmittedField.Tasks)
             if (wire.todos.isAbsent) add(ChatOmittedField.Todos)
             if (wire.artifacts.isAbsent) add(ChatOmittedField.Artifacts)
@@ -322,7 +328,7 @@ internal object HubChatDecoder {
             key = wire.key,
             title = wire.title,
             cwd = wire.cwd,
-            harness = Harnesses.normalize(wire.harness),
+            harness = Harnesses.resolveOrDefault(wire.harness),
             busy = wire.busy,
             prompts = wire.prompts.orEmpty().mapNotNull(::userPromptOf),
         )
@@ -376,15 +382,14 @@ internal object HubChatDecoder {
             composerModel = composerModel,
             effortLevels = composer?.effortLevels,
             effortModes = toChoicePairs(composer?.effortModes),
-            ultracode = composer?.ultracode,
             speed = composer?.speed?.let(::toSpeed) ?: ComposerSpeed(),
             usage = toUsageView(composer?.usage),
             canSwitchHarness = wire.canSwitchHarness,
             canEditLaunch = composer?.canEditLaunch == true,
-            canRewind = wire.canRewind,
-            rewinding = wire.rewinding,
+            stopReason = wire.stopReason,
+            configOptions = toConfigOptions(wire.configOptions.valueOrNull()),
             lastActivity = wire.lastActivity,
-            harness = Harnesses.normalize(wire.harness),
+            harness = Harnesses.resolveOrDefault(wire.harness),
             agent = composer?.agent?.ifEmpty { null },
             extraDirs = composer?.extraDirs.orEmpty(),
             sandbox = composer?.sandbox == true,
@@ -433,6 +438,30 @@ internal object HubChatDecoder {
                 target = wire.target,
             )
 
+    private fun toConfigOptions(list: List<ConfigOptionWire>?): List<ConfigOption> =
+        list.orEmpty().mapNotNull { opt ->
+            val id = opt.id.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            ConfigOption(
+                id = id,
+                category = opt.category,
+                name = opt.name,
+                description = opt.description,
+                type = opt.type,
+                currentValue = opt.currentValue,
+                options =
+                    opt.options.orEmpty().mapNotNull { choice ->
+                        val value =
+                            choice.value.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                        ConfigOptionChoice(
+                            value = value,
+                            name = choice.name.ifEmpty { value },
+                            description = choice.description,
+                            group = choice.group,
+                        )
+                    },
+            )
+        }
+
     private fun toUsageView(wire: ComposerUsageWire?): UsageView {
         if (wire == null) return UsageView()
         return UsageView(
@@ -441,9 +470,6 @@ internal object HubChatDecoder {
             context = wire.context,
             contextKnown = wire.contextKnown,
             contextEstimated = wire.contextEstimated,
-            autoCompactOff = wire.autoCompactOff,
-            compactAt = wire.compactAt,
-            compactPercent = wire.compactPercent,
             compactions = wire.compactions,
             model = wire.model,
             appliedEffort = wire.appliedEffort,
@@ -455,6 +481,8 @@ internal object HubChatDecoder {
             cacheRead = wire.cacheRead,
             cacheWrite = wire.cacheWrite,
             output = wire.output,
+            thoughtTokens = wire.thoughtTokens,
+            totalThoughtTokens = wire.totalThoughtTokens,
             cost = wire.cost,
             ttft = wire.ttft,
             speed = wire.speed,
@@ -475,6 +503,7 @@ internal object HubChatDecoder {
             speed = wire.speed,
             cost = wire.cost,
             detail = wire.detail,
+            thoughtTokens = wire.thoughtTokens,
         )
 
     private fun toAllowAll(wire: AllowAllWire): AllowAll =
@@ -511,7 +540,12 @@ internal object HubChatDecoder {
             composer?.mode.orEmpty().ifEmpty {
                 user.ifEmpty { rawMode?.shown.orEmpty().ifEmpty { process } }
             }
-        return ConvMode(user = user, process = process, shown = shown)
+        return ConvMode(
+            user = user,
+            process = process,
+            shown = shown,
+            native = rawMode?.native.orEmpty(),
+        )
     }
 
     private fun toChoicePairs(list: List<ComposerChoiceWire>?): List<Pair<String, String>> =
@@ -584,12 +618,8 @@ internal object HubChatDecoder {
                     key = todo.key,
                     content = todo.content,
                     activeForm = todo.activeForm,
-                    status =
-                        when (todo.status) {
-                            "in_progress" -> TodoStatus.InProgress
-                            "completed" -> TodoStatus.Completed
-                            else -> TodoStatus.Pending
-                        },
+                    status = TodoStatus.of(todo.status),
+                    priority = todo.priority,
                 )
             }
             .ifEmpty { null }

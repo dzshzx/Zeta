@@ -14,8 +14,6 @@ import com.dzshzx.zeta.core.hub.wire.ConvSendParamsWire
 import com.dzshzx.zeta.core.hub.wire.ElicitPromptParamsWire
 import com.dzshzx.zeta.core.hub.wire.HubWireJson
 import com.dzshzx.zeta.core.hub.wire.PhoneReplyParamsWire
-import com.dzshzx.zeta.core.hub.wire.RewriteImageWire
-import com.dzshzx.zeta.core.hub.wire.RewriteParamsWire
 import com.dzshzx.zeta.core.hub.wire.UnattendedWire
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -139,22 +137,6 @@ internal object HubConvParams {
         HubWireJson.encodeObject(
             ElicitPromptParamsWire.serializer(),
             ElicitPromptParamsWire(requestId, action, values),
-        )
-
-    fun rewriteParams(
-        target: String,
-        text: String,
-        images: List<ConvImage>,
-        files: List<String>,
-    ): JsonObject =
-        HubWireJson.encodeObject(
-            RewriteParamsWire.serializer(),
-            RewriteParamsWire(
-                target = target,
-                text = text,
-                images = images.map { RewriteImageWire(it.data, it.original) },
-                files = files,
-            ),
         )
 
     fun choiceParams(value: String?): JsonObject =

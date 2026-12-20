@@ -16,6 +16,10 @@ import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.core.ssh.TestSshServer
 import com.dzshzx.zeta.core.useHost
 import java.io.File
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -46,7 +50,10 @@ class InterruptedAlertTest {
         val key = SshKey.generate("zeta-interrupted-alert")
         val assetsDir = fakeHubAssets(tempDir, "interrupted-alert")
         val home = File(tempDir, "home").apply { mkdirs() }
-        installFakeClaude(home, """{"title":"进程退出","steps":[{"exit":1}]}""")
+        installFakeAgy(
+            home,
+            listOf("""{"title":"进程退出","steps":[{"text":"处理中","pauseMs":60000}]}"""),
+        )
         val server = TestSshServer(key, home).also { closers += it::close }
         val target = "zeta-test@127.0.0.1:${server.target.port}"
         val host =
@@ -101,6 +108,23 @@ class InterruptedAlertTest {
         runtime.conversations.startNew()
         val conversation = runtime.conversations.current
         conversation.send("开始")
+        fun hostedPid(): Int? =
+            File(home, ".cache")
+                .walkTopDown()
+                .firstOrNull { it.isFile && it.name == "meta.json" }
+                ?.let { file ->
+                    runCatching {
+                        Json.parseToJsonElement(file.readText())
+                            .jsonObject["pid"]
+                            ?.jsonPrimitive
+                            ?.intOrNull
+                    }
+                        .getOrNull()
+                }
+                ?.takeIf { it > 0 }
+        awaitMain(30_000L) { conversation.busy && hostedPid() != null }
+        val pid = checkNotNull(hostedPid())
+        assertEquals(0, ProcessBuilder("kill", "-9", pid.toString()).start().waitFor())
         val manager = app.getSystemService(NotificationManager::class.java)
         fun text() =
             shadowOf(manager)
@@ -112,19 +136,5 @@ class InterruptedAlertTest {
         val alert = shadowOf(manager).getNotification(Notifier.ID_ALERT)!!
         assertEquals("进程意外退出也要提醒：不进不提醒的组", null, alert.group)
         assertNull(alert.actions)
-    }
-
-    private fun installFakeClaude(home: File, scenario: String) {
-        val script = File(home, "fake-claude.sh")
-        File("../tools/fake-claude/fake-claude.sh").copyTo(script, overwrite = true)
-        script.setExecutable(true)
-        val lines = File(home, "scenario.jsonl").apply { writeText(scenario + "\n") }
-        File(home, ".local/bin").mkdirs()
-        File(home, ".local/bin/claude").apply {
-            writeText(
-                "#!/bin/bash\nexec env FAKE_CLAUDE_SCENARIO=\"${lines.path}\" \"${script.path}\" \"\$@\"\n",
-            )
-            setExecutable(true)
-        }
     }
 }

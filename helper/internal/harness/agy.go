@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"io/fs"
+	"os"
 	"regexp"
 	"strings"
 	"unicode/utf8"
@@ -11,10 +13,9 @@ import (
 	"github.com/dzshzx/Zeta/helper/accounts/agy"
 	"github.com/dzshzx/Zeta/helper/agybridge"
 	"github.com/dzshzx/Zeta/helper/agystore"
-	"github.com/dzshzx/Zeta/helper/claudecfg"
-	"github.com/dzshzx/Zeta/helper/claudestore"
 	"github.com/dzshzx/Zeta/helper/clilogin"
 	"github.com/dzshzx/Zeta/helper/conv"
+	"github.com/dzshzx/Zeta/helper/harnesscfg"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/acctrpc"
 	"github.com/dzshzx/Zeta/helper/internal/files"
@@ -23,6 +24,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/sysops"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/helper/sessionstore"
 	ctxusage "github.com/dzshzx/Zeta/helper/usage"
 )
 
@@ -59,7 +61,7 @@ func (agyHarness) Launch(e *Env, args []string, env map[string]string) ([]string
 	return launchWithRelayEnv(args, env, agy.ActiveRelayEnv(e.Tilde()))
 }
 
-func (agyHarness) RelayOps(home string) claudecfg.RelayOps {
+func (agyHarness) RelayOps(home string) harnesscfg.RelayOps {
 	return relayOpsFor(agy.RelayProvider(), home)
 }
 
@@ -69,10 +71,10 @@ func (h agyHarness) Conversation(e *Env, quotaChanged func()) *conv.Harness {
 	swarm := agystore.NewSwarmReaderWithCache(sharedCache, nil)
 	liveUsage := agystore.NewUsageReaderWithTree(agentTree)
 	settings := e.Agy + "/settings.json"
-	toolPermission := (&SettingCache[string]{Path: settings, Parse: claudecfg.AgyToolPermissionFromSettings}).Get
+	toolPermission := (&SettingCache[string]{Path: settings, Parse: harnesscfg.AgyToolPermissionFromSettings}).Get
 	quota := h.Quota(e)
 	return &conv.Harness{
-		DefaultMode:    (&SettingCache[string]{Path: settings, Parse: claudecfg.AgyDefaultModeFromSettings}).Get,
+		DefaultMode:    (&SettingCache[string]{Path: settings, Parse: harnesscfg.AgyDefaultModeFromSettings}).Get,
 		Quota:          acctrpc.NewQuotaSink(quota, quotaChanged),
 		QueryQuota:     func() (json.RawMessage, error) { return quota.FetchUsage(context.Background()) },
 		AllowAllLocked: func() bool { return toolPermission() == harnessdef.AgyToolAlwaysProceed },
@@ -180,10 +182,55 @@ func planAgyLogs(ctx *storage.Ctx) *storage.Plan {
 	return storage.PlanLogDir(ctx, fsutil.JoinPath(ctx.Paths.Agy, "log"))
 }
 
+var agyCacheDirs = []string{"cache", "scratch", "crashes"}
+
+// planAgyCache 扫描并清理 ~/.gemini/antigravity-cli/{cache,scratch,crashes} 中的非符号链接旧条目（跳过 10 分钟内新鲜文件）。
+// 严禁触碰 antigravity-oauth-token、settings.json、mcp*、plugin_data 或会话目录。
+func planAgyCache(ctx *storage.Ctx) *storage.Plan {
+	p := storage.NewPlan(ctx)
+	for _, sub := range agyCacheDirs {
+		root := fsutil.JoinPath(ctx.Paths.Agy, sub)
+		if !fsutil.IsRealDir(root) {
+			continue
+		}
+		for _, name := range fsutil.Children(root) {
+			path := fsutil.JoinPath(root, name)
+			fi, err := os.Lstat(path)
+			if err != nil || fi.Mode()&fs.ModeSymlink != 0 {
+				continue
+			}
+			u := p.Count(path)
+			if u.Special || ctx.Now-u.Newest < storage.FreshSeconds {
+				continue
+			}
+			p.Add(root, name, fi.IsDir(), u.Bytes, sub)
+		}
+	}
+	return p
+}
+
+// planAgyOrphan 双向扫描 Antigravity 残留：
+// 1. conversations / annotations / presence 中没有对应 brain/<id> 的孤立文件；
+// 2. brain/<id> 中既无 conversations/<id>.{pb,db} 又无有效 transcript.jsonl 的孤立/空目录。
+// 均跳过活跃会话（ctx.Keep）、子代理目录及 10 分钟内新鲜文件，并按来源目录拆分 parts。
 func planAgyOrphan(ctx *storage.Ctx) *storage.Plan {
 	p := storage.NewPlan(ctx)
+	brainRoot := fsutil.JoinPath(ctx.Paths.Agy, "brain")
+	convRoot := fsutil.JoinPath(ctx.Paths.Agy, "conversations")
 	hasBrain := func(id string) bool {
-		return fsutil.IsRealDir(fsutil.JoinPath(fsutil.JoinPath(ctx.Paths.Agy, "brain"), id))
+		return fsutil.IsRealDir(fsutil.JoinPath(brainRoot, id))
+	}
+	hasConv := func(id string) bool {
+		for _, ext := range []string{".pb", ".db"} {
+			if fsutil.Lexists(fsutil.JoinPath(convRoot, id+ext)) {
+				return true
+			}
+		}
+		return false
+	}
+	hasTranscript := func(id string) bool {
+		fi, err := os.Lstat(agystore.TranscriptPath(ctx.Paths.Agy, id))
+		return err == nil && fi.Mode().IsRegular() && fi.Size() > 0
 	}
 	scanDir := func(sub string, pat *regexp.Regexp) {
 		root := fsutil.JoinPath(ctx.Paths.Agy, sub)
@@ -193,21 +240,61 @@ func planAgyOrphan(ctx *storage.Ctx) *storage.Plan {
 				continue
 			}
 			path := fsutil.JoinPath(root, name)
+			fi, err := os.Lstat(path)
+			if err != nil || fi.Mode()&fs.ModeSymlink != 0 {
+				continue
+			}
 			u := p.Count(path)
 			if !ctx.Keep[m[1]] && ctx.Now-u.Newest >= storage.FreshSeconds {
-				p.Add(root, name, fsutil.IsRealDir(path), u.Bytes, sub)
+				p.Add(root, name, fi.IsDir(), u.Bytes, sub)
 			}
 		}
 	}
 	scanDir("conversations", agyConvFile)
 	scanDir("annotations", agyAnnFile)
 	scanDir("presence", agyLockFile)
+
+	subagents := agystore.SubagentSessionIDs(ctx.Paths.Agy)
+	for _, id := range fsutil.Children(brainRoot) {
+		if !agystore.IsSessionID(id) || subagents[id] {
+			continue
+		}
+		dir := fsutil.JoinPath(brainRoot, id)
+		if !fsutil.IsRealDir(dir) {
+			continue
+		}
+		if hasConv(id) || hasTranscript(id) {
+			continue
+		}
+		u := p.Count(dir)
+		if !ctx.Keep[id] && ctx.Now-u.Newest >= storage.FreshSeconds {
+			p.Add(brainRoot, id, true, u.Bytes, "brain")
+		}
+	}
 	return p
+}
+
+func agySharedIndexUsage(ctx *storage.Ctx) storage.Usage {
+	var total storage.Usage
+	candidates := []string{
+		fsutil.JoinPath(ctx.Paths.Agy, "conversation_summaries.db"),
+		fsutil.JoinPath(ctx.Paths.Agy, "conversation_summaries.db-wal"),
+		fsutil.JoinPath(ctx.Paths.Agy, "conversation_summaries.db-shm"),
+		fsutil.JoinPath(ctx.Paths.Agy, "jetbox_summaries_proto.pb"),
+		fsutil.JoinPath(fsutil.JoinPath(ctx.Paths.Agy, "conversations"), "jetbox_summaries_proto.pb"),
+	}
+	for _, path := range candidates {
+		u := storage.Measure(path, ctx.Seen)
+		total.Bytes += u.Bytes
+		total.Files += u.Files
+	}
+	return total
 }
 
 func (agyHarness) StoragePlans() []storage.PlanDef {
 	return []storage.PlanDef{
 		{Key: "agy-logs", Plan: planAgyLogs},
+		{Key: "agy-cache", Plan: planAgyCache},
 		{Key: "agy-orphan", Plan: planAgyOrphan},
 	}
 }
@@ -237,7 +324,10 @@ func (agyHarness) StorageProjects(ctx *storage.Ctx) []storage.Project {
 			}
 		}
 	}
-	if sessions == 0 {
+	shared := agySharedIndexUsage(ctx)
+	totalBytes += shared.Bytes
+	totalFiles += shared.Files
+	if sessions == 0 && totalBytes == 0 {
 		return nil
 	}
 	return []storage.Project{{Dir: AgyStorageProjectDir, Bytes: totalBytes, Files: totalFiles, Sessions: sessions, Cwd: "Antigravity"}}
@@ -277,6 +367,7 @@ func (agyHarness) StorageSessions(ctx *storage.Ctx, project string) (storage.Pro
 			Live:    ctx.Keep[id],
 		})
 	}
+	u.Rest = agySharedIndexUsage(ctx).Bytes
 	return u, true, nil
 }
 
@@ -357,14 +448,14 @@ type agyRecord struct {
 
 func (r agyRecord) Harness() Harness { return r.h }
 
-func (r agyRecord) Summarize(*claudestore.ReplyMark) (Summary, bool, error) {
+func (r agyRecord) Summarize(*sessionstore.ReplyMark) (Summary, bool, error) {
 	as, ok, err := agystore.Summarize(r.agyDir, r.path)
 	if err != nil || !ok {
 		return Summary{}, false, err
 	}
 	preview := as.Preview
 	if preview == "" && as.PreviewCode == "previewImage" {
-		preview = claudestore.ImagePreview
+		preview = sessionstore.ImagePreview
 	}
 	return Summary{
 		ID:        as.ID,
@@ -408,7 +499,7 @@ func (r agyRecord) ReadTimeline() (*Timeline, error) {
 	}, nil
 }
 
-func (r agyRecord) ExportBlocks() ([]claudestore.ExportBlock, map[string]fsutil.Obj, error) {
+func (r agyRecord) ExportBlocks() ([]sessionstore.ExportBlock, map[string]fsutil.Obj, error) {
 	tl, err := agystore.ReadTimeline(r.path)
 	if err != nil {
 		return nil, nil, err

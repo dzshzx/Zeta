@@ -3,9 +3,10 @@ package codexbridge
 import (
 	"cmp"
 	"encoding/json"
+	"slices"
 	"strings"
 
-	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/codexitem"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 )
@@ -62,7 +63,6 @@ type mcpElicitationParams struct {
 	URL             string          `json:"url"`
 	RequestedSchema json.RawMessage `json:"requestedSchema"`
 	Meta            struct {
-		// ApprovalKind 是 mcp_tool_call 时这不是服务器要用户填的表单，是 Codex 问能不能调这个 MCP 工具
 		ApprovalKind string `json:"codex_approval_kind"`
 		ToolName     string `json:"tool_name"`
 	} `json:"_meta"`
@@ -103,38 +103,36 @@ func (b *bridge) handleServerRequest(rpcID json.RawMessage, method string, param
 
 func (b *bridge) registerPermissionPrompt(rpcID, rawParams json.RawMessage, kind, toolName, itemID, reason string, input map[string]any, suggestAllow bool, perms json.RawMessage) {
 	reqID := b.ids.Next("codex-perm-")
-	reqBody := map[string]any{
-		"subtype":     "can_use_tool",
-		"tool_name":   toolName,
-		"tool_use_id": itemID,
-		"input":       input,
-	}
+	inRaw, _ := json.Marshal(input)
+	var opts []bridgeproto.PermissionOption
 	if suggestAllow {
-		reqBody["permission_suggestions"] = []any{
-			map[string]any{
-				"type":        "addRules",
-				"behavior":    "allow",
-				"destination": "session",
-				"rules":       []any{map[string]any{"toolName": toolName}},
-			},
+		opts = []bridgeproto.PermissionOption{
+			{OptionID: "accept", Name: "Allow once", Kind: bridgeproto.PermissionAllowOnce},
+			{OptionID: "acceptForSession", Name: "Allow for session", Kind: bridgeproto.PermissionAllowAlways},
+			{OptionID: "decline", Name: "Decline", Kind: bridgeproto.PermissionRejectOnce},
 		}
 	}
-	if strings.TrimSpace(reason) != "" {
-		reqBody["decision_reason"] = reason
+	body := bridgeproto.PermissionRequestBody{
+		RequestID:      reqID,
+		ToolCallID:     itemID,
+		ToolName:       toolName,
+		Input:          inRaw,
+		DecisionReason: strings.TrimSpace(reason),
+		Options:        opts,
+		RequestedPerms: slices.Clone(perms),
 	}
-	b.registerPrompt(reqID, rawParams, reqBody, pendingPrompt{rpcID: rpcID, kind: kind, permissions: perms})
-}
-
-func (b *bridge) registerPrompt(reqID string, rawParams json.RawMessage, reqBody map[string]any, pp pendingPrompt) {
+	pp := pendingPrompt{rpcID: rpcID, kind: kind, permissions: perms}
 	if agent := b.otherThread(rawParams); agent != "" {
-		reqBody["agent_id"] = agent
+		body.AgentID = agent
 		var ids struct {
 			TurnID string `json:"turnId"`
 		}
 		_ = json.Unmarshal(rawParams, &ids)
 		pp.agentID, pp.turnID = agent, ids.TurnID
 	}
-	b.prompts.Register(reqID, reqBody, pp, b.EmitRaw)
+	wire := b.encodeBusFrame(bridgeproto.Header{}, body)
+	b.prompts.Register(reqID, wire, pp)
+	b.emitBus(bridgeproto.Header{}, body)
 }
 
 func (b *bridge) onCommandApproval(rpcID json.RawMessage, rawParams json.RawMessage) {
@@ -212,14 +210,26 @@ func (b *bridge) onRequestUserInput(rpcID json.RawMessage, rawParams json.RawMes
 			"multiSelect": false,
 		})
 	}
-	reqBody := map[string]any{
-		"subtype":     "can_use_tool",
-		"tool_name":   "AskUserQuestion",
-		"tool_use_id": p.ItemID,
-		"no_clarify":  true,
-		"input":       map[string]any{"questions": qs},
+	inRaw, _ := json.Marshal(map[string]any{"questions": qs})
+	body := bridgeproto.PermissionRequestBody{
+		RequestID:  reqID,
+		ToolCallID: p.ItemID,
+		ToolName:   "AskUserQuestion",
+		NoClarify:  true,
+		Input:      inRaw,
 	}
-	b.registerPrompt(reqID, rawParams, reqBody, pendingPrompt{rpcID: rpcID, kind: "userInput", questions: p.Questions})
+	pp := pendingPrompt{rpcID: rpcID, kind: "userInput", questions: p.Questions}
+	if agent := b.otherThread(rawParams); agent != "" {
+		body.AgentID = agent
+		var ids struct {
+			TurnID string `json:"turnId"`
+		}
+		_ = json.Unmarshal(rawParams, &ids)
+		pp.agentID, pp.turnID = agent, ids.TurnID
+	}
+	wire := b.encodeBusFrame(bridgeproto.Header{}, body)
+	b.prompts.Register(reqID, wire, pp)
+	b.emitBus(bridgeproto.Header{}, body)
 }
 
 func (b *bridge) onElicitationRequest(rpcID json.RawMessage, rawParams json.RawMessage) {
@@ -237,58 +247,71 @@ func (b *bridge) onElicitationRequest(rpcID json.RawMessage, rawParams json.RawM
 		return
 	}
 	reqID := b.ids.Next("codex-elicit-")
-	reqBody := map[string]any{
-		"subtype":         "elicitation",
-		"mcp_server_name": cmp.Or(strings.TrimSpace(p.ServerName), "Codex"),
-		"message":         p.Message,
-		"mode":            p.Mode,
-		"url":             p.URL,
+	body := bridgeproto.ElicitationRequestBody{
+		RequestID:       reqID,
+		ServerName:      cmp.Or(strings.TrimSpace(p.ServerName), "Codex"),
+		Message:         p.Message,
+		Mode:            p.Mode,
+		URL:             p.URL,
+		RequestedSchema: slices.Clone(p.RequestedSchema),
+		ApprovalKind:    p.Meta.ApprovalKind,
+		ToolName:        p.Meta.ToolName,
 	}
-	if len(p.RequestedSchema) > 0 {
-		reqBody["requested_schema"] = p.RequestedSchema
+	pp := pendingPrompt{rpcID: rpcID, kind: "elicitation"}
+	if agent := b.otherThread(rawParams); agent != "" {
+		body.AgentID = agent
+		var ids struct {
+			TurnID string `json:"turnId"`
+		}
+		_ = json.Unmarshal(rawParams, &ids)
+		pp.agentID, pp.turnID = agent, ids.TurnID
 	}
-	b.registerPrompt(reqID, rawParams, reqBody, pendingPrompt{rpcID: rpcID, kind: "elicitation"})
+	wire := b.encodeBusFrame(bridgeproto.Header{}, body)
+	b.prompts.Register(reqID, wire, pp)
+	b.emitBus(bridgeproto.Header{}, body)
 }
 
-func (b *bridge) handlePromptResponse(reqID string, resp json.RawMessage) {
-	reg, ok := b.prompts.Take(reqID)
+func (b *bridge) handleElicitationResponse(resp bridgeproto.ElicitationResponseBody) {
+	reg, ok := b.prompts.Take(resp.RequestID)
 	if !ok {
-		var answer codexitem.AsyncAnswer
-		if json.Unmarshal(resp, &answer) == nil && answer.UUID != "" {
-			b.cancelAnswer(answer.UUID)
+		return
+	}
+	pp := &reg.Data
+	res := map[string]any{"action": cmp.Or(resp.Action, "cancel")}
+	if len(resp.Content) > 0 && string(resp.Content) != "null" {
+		res["content"] = resp.Content
+	}
+	_ = b.rpc.Reply(pp.rpcID, res)
+}
+
+func (b *bridge) handlePermissionResponse(resp bridgeproto.PermissionResponseBody) {
+	reg, ok := b.prompts.Take(resp.RequestID)
+	if !ok {
+		if len(resp.UpdatedInput) > 0 {
+			var answer codexitem.AsyncAnswer
+			if json.Unmarshal(resp.UpdatedInput, &answer) == nil && answer.UUID != "" {
+				b.cancelAnswer(answer.UUID)
+			}
 		}
 		return
 	}
 	pp := &reg.Data
 	switch pp.kind {
 	case "async":
-		b.EmitPromptCancel(reqID, "")
-		b.steerAnswer(pp.async, resp)
-		return
-	case "elicitation":
-		var el struct {
-			Action  string          `json:"action"`
-			Content json.RawMessage `json:"content"`
-		}
-		_ = json.Unmarshal(resp, &el)
-		res := map[string]any{"action": cmp.Or(el.Action, "cancel")}
-		if len(el.Content) > 0 {
-			res["content"] = el.Content
-		}
-		_ = b.rpc.Reply(pp.rpcID, res)
+		b.emitPromptCancel(resp.RequestID, "", pp.agentID)
+		b.steerAnswer(pp.async, resp.UpdatedInput)
 		return
 	case "userInput":
 		b.replyUserInput(pp, resp)
 		return
 	}
 
-	var perm struct {
-		Behavior           string            `json:"behavior"`
-		UpdatedPermissions []json.RawMessage `json:"updatedPermissions"`
-		Interrupt          bool              `json:"interrupt"`
+	setMode := resp.SetMode
+	hasAllowAlways := resp.Scope == "always" || resp.Scope == "session" || resp.OptionID == "acceptForSession"
+	allow := resp.Behavior == "allow" || resp.OptionID == "accept" || resp.OptionID == "acceptForSession"
+	if resp.Outcome == "cancelled" || resp.OptionID == "decline" || resp.OptionID == "cancel" {
+		allow = false
 	}
-	_ = json.Unmarshal(resp, &perm)
-	setMode, hasAllowAlways := bridgekit.ParseUpdatedPermissions(perm.UpdatedPermissions)
 	if b.readOnly.Load() {
 		setMode = ""
 		hasAllowAlways = false
@@ -301,13 +324,17 @@ func (b *bridge) handlePromptResponse(reqID string, resp json.RawMessage) {
 	}
 
 	if pp.kind == "permissions" {
-		if perm.Behavior == "allow" {
+		if allow {
 			scope := "turn"
 			if hasAllowAlways {
 				scope = "session"
 			}
-			res := map[string]any{"permissions": pp.permissions, "scope": scope}
-			if len(pp.permissions) == 0 {
+			perms := pp.permissions
+			if len(resp.GrantedPermissions) > 0 && string(resp.GrantedPermissions) != "null" {
+				perms = resp.GrantedPermissions
+			}
+			res := map[string]any{"permissions": perms, "scope": scope}
+			if len(perms) == 0 {
 				res["permissions"] = map[string]any{}
 			}
 			_ = b.rpc.Reply(pp.rpcID, res)
@@ -318,7 +345,7 @@ func (b *bridge) handlePromptResponse(reqID string, resp json.RawMessage) {
 	}
 
 	// command / fileChange
-	if perm.Behavior == "allow" {
+	if allow {
 		decision := "accept"
 		if hasAllowAlways {
 			decision = "acceptForSession"
@@ -327,24 +354,20 @@ func (b *bridge) handlePromptResponse(reqID string, resp json.RawMessage) {
 		return
 	}
 	decision := "decline"
-	if perm.Interrupt {
+	if resp.Interrupt || resp.Outcome == "cancelled" || resp.OptionID == "cancel" {
 		decision = "cancel"
 	}
 	_ = b.rpc.Reply(pp.rpcID, map[string]any{"decision": decision})
 }
 
-func (b *bridge) replyUserInput(pp *pendingPrompt, resp json.RawMessage) {
-	var perm struct {
-		Behavior     string          `json:"behavior"`
-		UpdatedInput json.RawMessage `json:"updatedInput"`
-	}
-	_ = json.Unmarshal(resp, &perm)
+func (b *bridge) replyUserInput(pp *pendingPrompt, resp bridgeproto.PermissionResponseBody) {
 	answers := map[string]any{}
-	if perm.Behavior == "allow" && len(perm.UpdatedInput) > 0 {
+	allow := resp.Behavior == "allow" || resp.Outcome == "selected"
+	if allow && len(resp.UpdatedInput) > 0 {
 		var inp struct {
 			Answers map[string]string `json:"answers"`
 		}
-		if json.Unmarshal(perm.UpdatedInput, &inp) == nil {
+		if json.Unmarshal(resp.UpdatedInput, &inp) == nil {
 			for _, q := range pp.questions {
 				val := ""
 				if v, ok := inp.Answers[q.ID]; ok {
@@ -372,17 +395,16 @@ func (b *bridge) cancelPendingPrompts() {
 	b.cancelPrompts(b.prompts.DrainAll())
 }
 
-// 子轮和主轮共用同一连接。单独结束一轮只收回对应线程的请求，不能代答另一边的审批。
 func (b *bridge) cancelAgentPrompts(agentID, turnID string) {
 	b.cancelPrompts(b.prompts.TakeWhere(func(p pendingPrompt) bool {
 		return p.agentID == agentID && (turnID == "" || p.turnID == "" || p.turnID == turnID)
 	}))
 }
 
-func (b *bridge) cancelPrompts(list []bridgekit.RegisteredPrompt[pendingPrompt]) {
+func (b *bridge) cancelPrompts(list []codexPromptEntry) {
 	for _, reg := range list {
 		pp := reg.Data
-		b.EmitPromptCancel(reg.ReqID, "")
+		b.emitPromptCancel(reg.ReqID, "", pp.agentID)
 		switch pp.kind {
 		case "async":
 			continue

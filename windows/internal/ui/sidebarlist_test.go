@@ -16,7 +16,7 @@ func TestSidebarBuildsOnlyRowsInView(t *testing.T) {
 	var list []hostlink.Session
 	for i := range n {
 		id := fmt.Sprintf("s%03d", i)
-		list = append(list, hostlink.Session{ID: id, File: "/home/box/.claude/projects/-w/" + id + ".jsonl",
+		list = append(list, hostlink.Session{ID: id, File: "/home/box/.gemini/antigravity-cli/brain/" + id + "/transcript.jsonl", Harness: "agy",
 			Title: fmt.Sprintf("会话 %03d", i), Cwd: "/srv/work", Updated: now.UnixMilli() - int64(i)*60_000})
 	}
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Upsert: list})

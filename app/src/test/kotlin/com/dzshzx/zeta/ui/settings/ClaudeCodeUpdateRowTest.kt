@@ -48,18 +48,18 @@ class ClaudeCodeUpdateRowTest {
             ),
         )
         assertEquals(
-            "claude update 执行出错",
+            "agy update 执行出错",
             cliActionNote(ClaudeUpdate(ok = false, before = null, version = null, output = "")),
         )
     }
 
     @Test
-    fun effortFooterUsesEffortCommandWhenPresentAndOmitsClauseWhenEmpty() {
-        val claudeFooter = effortFooter(waiting = false, harness = Harnesses.CLAUDE)
-        assertTrue(claudeFooter.contains("/effort"))
-        val claudePending = effortFooter(waiting = true, harness = Harnesses.CLAUDE)
-        assertTrue(claudePending.contains("/effort"))
-        assertTrue(claudePending.contains("Claude Code"))
+    fun effortFooterUsesHarnessTitleWhenWaiting() {
+        val agyFooter = effortFooter(waiting = false, harness = Harnesses.AGY)
+        assertFalse(agyFooter.contains("/effort"))
+        val agyPending = effortFooter(waiting = true, harness = Harnesses.AGY)
+        assertFalse(agyPending.contains("/effort"))
+        assertTrue(agyPending.contains("Antigravity"))
 
         val codexFooter = effortFooter(waiting = false, harness = Harnesses.CODEX)
         assertFalse(codexFooter.contains("/effort"))

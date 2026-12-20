@@ -333,10 +333,10 @@ private fun HostEntry(backend: String, onOpen: () -> Unit) {
     val host = deviceSettings.remoteHost(backend)
     val usable = deviceSettings.usable(backend)
     val harness = deviceSettings.defaultHarness(backend)
-    val defaults = deviceSettings.claudeDefaults(backend, harness)
+    val defaults = deviceSettings.harnessDefaults(backend, harness)
     LaunchedEffect(backend, harness, usable) {
-        if (usable && deviceSettings.claudeDefaults(backend, harness) == null) {
-            deviceSettings.refreshClaudeDefaults(backend, harness)
+        if (usable && deviceSettings.harnessDefaults(backend, harness) == null) {
+            deviceSettings.refreshHarnessDefaults(backend, harness)
         }
     }
     val problem = hostProblem(deviceSettings, backend)

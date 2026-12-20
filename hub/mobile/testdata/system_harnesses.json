@@ -7,7 +7,6 @@
         "short": "Antigravity",
         "cli": "Antigravity CLI",
         "command": "agy",
-        "site": "antigravity.google",
         "provider": "Google"
       },
       "files": {
@@ -15,7 +14,6 @@
         "instructions_alt": "GEMINI.md",
         "global_rules": "~/.gemini/config/rules/AGENTS.md",
         "rules_dir": ".agents/rules",
-        "memory_index": "MEMORY.md",
         "config_dir": "~/.gemini",
         "settings": "~/.gemini/settings.json",
         "agents": "~/.gemini/agents",
@@ -34,30 +32,21 @@
         "url_optional": true
       },
       "rule_example": "command(git status)",
-      "effort_command": "/effort",
       "caps": {
-        "mcp_panel": true,
         "sandbox": true,
         "allow_all": true,
-        "auto_compact": true,
         "auto_compact_limit": true,
         "context_window": true,
-        "auto_memory": true,
         "rule_files": true,
         "skill_toggle": true,
         "dollar_skill_trigger": true,
         "tool_permission": true,
         "permission_rules": true,
-        "permission_extras": true,
         "subagent_effort": true,
         "auto_title": true,
         "in_process_quota": true,
         "catalog_models": true,
         "effort": "per_model",
-        "effort_levels": [
-          "low",
-          "high"
-        ],
         "effort_standalone": true,
         "hook_toggle": "per_entry",
         "pages": [

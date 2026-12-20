@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
@@ -278,17 +279,14 @@ func TestLeanPromptsAndConvToolDetailRPC(t *testing.T) {
 		"options": map[string]any{"lean_steps": false, "step_patch": false},
 	})
 
-	call1, _ := json.Marshal(map[string]any{
-		"type": "assistant",
-		"message": map[string]any{
-			"id": "m1",
-			"content": []any{
-				map[string]any{"type": "tool_use", "id": "write-1", "name": "Write", "input": map[string]any{"file_path": "/w/main.go", "content": "package main\n"}},
-				map[string]any{"type": "tool_use", "id": "phone-1", "name": "mcp__phone__tap", "input": map[string]any{"match": "OK"}},
-			},
+	call1 := busOut(bridgeproto.HarnessAgy, bridgeproto.AssistantMessageBody{
+		MessageID: "m1",
+		Blocks: []bridgeproto.ContentBlock{
+			{Type: "tool_use", ToolID: "write-1", ToolName: "write_file", Input: json.RawMessage(`{"Path":"/w/main.go","Content":"package main\n"}`)},
+			{Type: "tool_use", ToolID: "phone-1", ToolName: "mcp__phone__tap", Input: json.RawMessage(`{"match":"OK"}`)},
 		},
 	})
-	h.feed(c, l, string(call1))
+	h.feed(c, l, call1)
 
 	_, _ = c.Call(func() (any, error) {
 		c.subagents.log("sub-call-1").t = subagentTranscript{
@@ -299,8 +297,8 @@ func TestLeanPromptsAndConvToolDetailRPC(t *testing.T) {
 					Content: transcript.Content{Blocks: []transcript.Block{{
 						Type:  "tool_use",
 						ID:    "sub-step-1",
-						Name:  "Bash",
-						Input: json.RawMessage(`{"command":"uname -a","description":"check os"}`),
+						Name:  "run_command",
+						Input: json.RawMessage(`{"CommandLine":"uname -a","Description":"check os"}`),
 					}}},
 				},
 			}},
@@ -308,21 +306,19 @@ func TestLeanPromptsAndConvToolDetailRPC(t *testing.T) {
 		return nil, nil
 	})
 
-	permWrite, _ := json.Marshal(map[string]any{
-		"type": "control_request", "request_id": "perm-write",
-		"request": map[string]any{
-			"subtype": "can_use_tool", "tool_name": "Write", "tool_use_id": "tu-pw",
-			"input": map[string]any{"file_path": "/w/p.txt", "content": "secret plan body"},
-		},
+	permWrite := busOut(bridgeproto.HarnessAgy, bridgeproto.PermissionRequestBody{
+		RequestID:  "perm-write",
+		ToolCallID: "tu-pw",
+		ToolName:   "write_file",
+		Input:      json.RawMessage(`{"Path":"/w/p.txt","Content":"secret plan body"}`),
 	})
-	permPhone, _ := json.Marshal(map[string]any{
-		"type": "control_request", "request_id": "perm-phone",
-		"request": map[string]any{
-			"subtype": "can_use_tool", "tool_name": "mcp__phone__tap", "tool_use_id": "tu-pp",
-			"input": map[string]any{"match": "同意"},
-		},
+	permPhone := busOut(bridgeproto.HarnessAgy, bridgeproto.PermissionRequestBody{
+		RequestID:  "perm-phone",
+		ToolCallID: "tu-pp",
+		ToolName:   "mcp__phone__tap",
+		Input:      json.RawMessage(`{"match":"同意"}`),
 	})
-	h.feed(c, l, string(permWrite), string(permPhone))
+	h.feed(c, l, permWrite, permPhone)
 
 	h.mu.Lock()
 	c1Prompts := h.client(1).state["prompts"].([]any)
@@ -336,7 +332,7 @@ func TestLeanPromptsAndConvToolDetailRPC(t *testing.T) {
 		t.Fatalf("lean write prompt should omit input and keep has_detail=true: %#v", p0Lean)
 	}
 	p0Full := c2Prompts[0].(map[string]any)
-	if p0FullIn, _ := p0Full["input"].(map[string]any); p0FullIn["content"] != "secret plan body" {
+	if p0FullIn, _ := p0Full["input"].(map[string]any); p0FullIn["Content"] != "secret plan body" {
 		t.Fatalf("full client should still receive full prompt input: %#v", p0Full)
 	}
 	p1Lean := c1Prompts[1].(map[string]any)
@@ -413,46 +409,40 @@ func TestToolDetailIncludesStrippedResultAndDeferredDiff(t *testing.T) {
 		bigLines[i] = fmt.Sprintf("line-%02d = %s", i+1, strings.Repeat("x", 40))
 	}
 	bigContent := strings.Join(bigLines, "\n")
-	writeCall, _ := json.Marshal(map[string]any{
-		"type": "assistant",
-		"message": map[string]any{
-			"id": "m-write",
-			"content": []any{map[string]any{
-				"type":  "tool_use",
-				"id":    "w-big",
-				"name":  "Write",
-				"input": map[string]any{"file_path": "/w/big.txt", "content": bigContent},
-			}},
-		},
+	writeInput, _ := json.Marshal(map[string]any{"Path": "/w/big.txt", "Content": bigContent})
+	writeCall := busOut(bridgeproto.HarnessAgy, bridgeproto.AssistantMessageBody{
+		MessageID: "m-write",
+		Blocks: []bridgeproto.ContentBlock{{
+			Type:     "tool_use",
+			ToolID:   "w-big",
+			ToolName: "write_file",
+			Input:    writeInput,
+		}},
 	})
 	bashDoneOutput := strings.Repeat("stdout line\n", 120)
-	bashCalls, _ := json.Marshal(map[string]any{
-		"type": "assistant",
-		"message": map[string]any{
-			"id": "m-bash",
-			"content": []any{
-				map[string]any{"type": "tool_use", "id": "b-done", "name": "Bash", "input": map[string]any{"command": "echo hi"}},
-				map[string]any{"type": "tool_use", "id": "b-run", "name": "Bash", "input": map[string]any{"command": "sleep 9"}},
-				map[string]any{"type": "tool_use", "id": "sub-call-1", "name": "Agent", "input": map[string]any{"description": "sub", "prompt": "check"}},
-			},
+	bashCalls := busOut(bridgeproto.HarnessAgy, bridgeproto.AssistantMessageBody{
+		MessageID: "m-bash",
+		Blocks: []bridgeproto.ContentBlock{
+			{Type: "tool_use", ToolID: "b-done", ToolName: "run_command", Input: json.RawMessage(`{"CommandLine":"echo hi"}`)},
+			{Type: "tool_use", ToolID: "b-run", ToolName: "run_command", Input: json.RawMessage(`{"CommandLine":"sleep 9"}`)},
+			{Type: "tool_use", ToolID: "sub-call-1", ToolName: "invoke_subagent", Input: json.RawMessage(`{"description":"sub","prompt":"check"}`)},
 		},
 	})
-	bashResults, _ := json.Marshal(map[string]any{
-		"type": "user",
-		"message": map[string]any{
-			"content": []any{
-				map[string]any{"type": "tool_result", "tool_use_id": "w-big", "content": "File created successfully at: /w/big.txt"},
-				map[string]any{"type": "tool_result", "tool_use_id": "b-done", "content": bashDoneOutput},
-				map[string]any{"type": "tool_result", "tool_use_id": "b-run", "is_error": false, "content": "partial"},
-			},
-		},
+	failCall := busOut(bridgeproto.HarnessAgy, bridgeproto.AssistantMessageBody{
+		MessageID: "m-fail",
+		Blocks:    []bridgeproto.ContentBlock{{Type: "tool_use", ToolID: "b-fail", ToolName: "run_command", Input: json.RawMessage(`{"CommandLine":"false"}`)}},
 	})
-	// Feed w-big + b-done completed, and leave b-run without tool_result? Wait: b-done has Result, w-big has Result+Diff; add a failed step with exit code too.
-	failCall := `{"type":"assistant","message":{"id":"m-fail","content":[{"type":"tool_use","id":"b-fail","name":"Bash","input":{"command":"false"}}]}}`
-	failRes := `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"b-fail","is_error":true,"content":"Exit code 2\nboom"}]}}`
 
-	// Note: in reducer, tool_result finishes b-run unless omitted; keep b-run running by not feeding tool_result for b-run (or partial only if status stays running).
-	h.feed(c, l, initLine("s1"), string(writeCall), string(bashCalls), string(bashResults), failCall, failRes)
+	h.feed(c, l,
+		initLine("s1"),
+		writeCall,
+		bashCalls,
+		busOut(bridgeproto.HarnessAgy, bridgeproto.ToolResultBody{ToolCallID: "w-big", Status: bridgeproto.ToolCompleted, Text: "File created successfully at: /w/big.txt"}),
+		busOut(bridgeproto.HarnessAgy, bridgeproto.ToolResultBody{ToolCallID: "b-done", Status: bridgeproto.ToolCompleted, Text: bashDoneOutput}),
+		busOut(bridgeproto.HarnessAgy, bridgeproto.ToolResultBody{ToolCallID: "b-run", Status: bridgeproto.ToolCompleted, Text: "partial"}),
+		failCall,
+		busOut(bridgeproto.HarnessAgy, bridgeproto.ToolResultBody{ToolCallID: "b-fail", Status: bridgeproto.ToolFailed, IsError: true, Text: "Exit code 2\nboom"}),
+	)
 
 	_, _ = c.Call(func() (any, error) {
 		c.r.ApplyShellAt("<bash-input>false</bash-input>\n<bash-stdout></bash-stdout><bash-exit-code>2</bash-exit-code>", 0)
@@ -464,8 +454,8 @@ func TestToolDetailIncludesStrippedResultAndDeferredDiff(t *testing.T) {
 					Message: transcript.Message{
 						ID: "sa-m1",
 						Content: transcript.Content{Blocks: []transcript.Block{
-							{Type: "tool_use", ID: "sub-b1", Name: "Bash", Input: json.RawMessage(`{"command":"pwd"}`)},
-							{Type: "tool_use", ID: "sub-w1", Name: "Write", Input: json.RawMessage(fmt.Sprintf(`{"file_path":"/w/sub.txt","content":%q}`, bigContent))},
+							{Type: "tool_use", ID: "sub-b1", Name: "run_command", Input: json.RawMessage(`{"CommandLine":"pwd"}`)},
+							{Type: "tool_use", ID: "sub-w1", Name: "write_file", Input: json.RawMessage(fmt.Sprintf(`{"Path":"/w/sub.txt","Content":%q}`, bigContent))},
 						}},
 					},
 				},

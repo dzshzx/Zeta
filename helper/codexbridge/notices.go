@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 )
 
 // approvedReview 是 guardianWarning 里自动审批通过的那种：每放行一条命令来一次，Codex 终端界面也不显示。
@@ -14,20 +15,16 @@ const approvedReview = "Automatic approval review approved ("
 
 func (b *bridge) onNoticeNotification(method string, raw json.RawMessage) {
 	var p struct {
-		Message string `json:"message"`
-		// configWarning
-		Summary string `json:"summary"`
-		Details string `json:"details"`
-		// model/rerouted
+		Message   string `json:"message"`
+		Summary   string `json:"summary"`
+		Details   string `json:"details"`
 		FromModel string `json:"fromModel"`
 		ToModel   string `json:"toModel"`
 		Reason    string `json:"reason"`
-		// mcpServer/startupStatus/updated
-		Name   string `json:"name"`
-		Status string `json:"status"`
-		Error  string `json:"error"`
-		// hook/completed
-		Run struct {
+		Name      string `json:"name"`
+		Status    string `json:"status"`
+		Error     string `json:"error"`
+		Run       struct {
 			Entries []struct {
 				Kind string `json:"kind"`
 				Text string `json:"text"`
@@ -55,7 +52,13 @@ func (b *bridge) onNoticeNotification(method string, raw json.RawMessage) {
 			b.activeTurn.usage.Model = p.ToModel
 			b.activeTurn.usage.Tier = b.speed.wanted(p.ToModel)
 		}
-		b.Emit(map[string]any{"type": "system", "subtype": "model_fallback", "original_model": p.FromModel, "fallback_model": p.ToModel, "trigger": p.Reason})
+		b.emitBus(bridgeproto.Header{}, bridgeproto.NoticeBody{
+			Level:         "info",
+			Subtype:       "model_fallback",
+			OriginalModel: p.FromModel,
+			FallbackModel: p.ToModel,
+			Trigger:       p.Reason,
+		})
 	case "mcpServer/startupStatus/updated":
 		if p.Status == "failed" {
 			b.notice("MCP " + p.Name + ": " + p.Error)
@@ -79,7 +82,11 @@ func (b *bridge) notice(text string) {
 		b.noticed = map[string]bool{}
 	}
 	b.noticed[text] = true
-	b.Emit(map[string]any{"type": "system", "subtype": "notice", "content": text})
+	b.emitBus(bridgeproto.Header{}, bridgeproto.NoticeBody{
+		Level:   "warning",
+		Subtype: "notice",
+		Message: text,
+	})
 }
 
 var retryAttempt = regexp.MustCompile(`(\d+)/\d+`)
@@ -89,7 +96,12 @@ func (b *bridge) emitRetrying(message string) {
 	if m := retryAttempt.FindStringSubmatch(message); m != nil {
 		attempt, _ = strconv.Atoi(m[1])
 	}
-	b.Emit(map[string]any{"type": "system", "subtype": "api_retry", "attempt": attempt})
+	b.emitBus(bridgeproto.Header{}, bridgeproto.NoticeBody{
+		Level:   "warning",
+		Subtype: "api_retry",
+		Attempt: attempt,
+		Message: message,
+	})
 }
 
 func (b *bridge) onReasoningPartAdded(raw json.RawMessage) {
@@ -115,6 +127,6 @@ func (b *bridge) onRequestResolved(raw json.RawMessage) {
 	}
 	key := bridgekit.IDKey(p.RequestID)
 	for _, reg := range b.prompts.TakeWhere(func(pp pendingPrompt) bool { return bridgekit.IDKey(pp.rpcID) == key }) {
-		b.EmitPromptCancel(reg.ReqID, "")
+		b.emitPromptCancel(reg.ReqID, "", reg.Data.agentID)
 	}
 }

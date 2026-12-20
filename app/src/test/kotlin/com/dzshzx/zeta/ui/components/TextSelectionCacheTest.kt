@@ -385,7 +385,7 @@ class TextSelectionCacheTest : ComposeUiTest() {
             }
         }
         advanceUi()
-        val showAllText = Strings.chatViewFullDiff()
+        val showAllText = Strings.chatExpand()
         compose.onNodeWithText(showAllText).performTouchInput {
             down(center)
             up()

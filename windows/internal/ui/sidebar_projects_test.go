@@ -157,7 +157,7 @@ func TestProjectViewMenuAndLiveStatus(t *testing.T) {
 	f.notSee(t, "修登录页")
 	f.click(t, "侧栏显示方式")
 	f.clickMenuItem(t, "对话列表")
-	f.see(t, "修登录页", "Claude Code")
+	f.see(t, "修登录页", "Antigravity")
 	if !f.app.canDrag() || f.hub.Settings().GroupSessionsByProject() {
 		t.Fatal("切换到平铺模式没有生效")
 	}

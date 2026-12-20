@@ -58,8 +58,8 @@ func LoadProgram(t *testing.T, name string) *hostlink.Program {
 	return hubtest.LoadProgram(t, name)
 }
 
-// FakeClaude 把假 Claude 装成设备上的 claude，见 hubtest.InstallFakeClaude。
-func (c *Core) FakeClaude(t *testing.T, script, scenario string) {
+// FakeAgy 把假 AGY 装成设备上的 agy，见 hubtest.InstallFakeAgy。
+func (c *Core) FakeAgy(t *testing.T, repoRoot, scenario string) {
 	t.Helper()
-	hubtest.InstallFakeClaude(t, script, c.Server.Home, scenario)
+	hubtest.InstallFakeAgy(t, repoRoot, c.Server.Home, scenario)
 }

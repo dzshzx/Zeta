@@ -11,6 +11,8 @@ import java.nio.file.Files
 import java.nio.file.attribute.BasicFileAttributes
 import java.nio.file.attribute.PosixFilePermissions
 import java.security.MessageDigest
+import javax.xml.parsers.DocumentBuilder
+import javax.xml.parsers.DocumentBuilderFactory
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.boolean
@@ -472,5 +474,48 @@ class ZetaPrefsMigrationTest {
             )
         assertTrue(futureInvalid is ParsedBackup.Invalid)
         assertNotEquals(SettingsBackupCore.VERSION, 1)
+    }
+
+    @Test
+    fun xmlCodecToleratesUnsupportedXIncludeFactoryLikeAndroidArt() {
+        val delegate = DocumentBuilderFactory.newInstance()
+        val artLikeFactory =
+            object : DocumentBuilderFactory() {
+                override fun newDocumentBuilder(): DocumentBuilder = delegate.newDocumentBuilder()
+
+                override fun setAttribute(name: String?, value: Any?) =
+                    delegate.setAttribute(name, value)
+
+                override fun getAttribute(name: String?): Any? = delegate.getAttribute(name)
+
+                override fun setFeature(name: String?, value: Boolean) =
+                    delegate.setFeature(name, value)
+
+                override fun getFeature(name: String?): Boolean = delegate.getFeature(name)
+
+                override fun setXIncludeAware(state: Boolean) {
+                    throw UnsupportedOperationException(
+                        "This parser does not support specification \"Unknown\" version \"0.0\"",
+                    )
+                }
+
+                override fun setExpandEntityReferences(expandEntityRef: Boolean) {
+                    throw UnsupportedOperationException("expandEntityReferences unsupported")
+                }
+            }
+        val xml =
+            """
+            |<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+            |<map>
+            |    <int name="schemaVersion" value="2" />
+            |    <string name="cwd">/workspace</string>
+            |</map>
+            """
+                .trimMargin()
+                .toByteArray(Charsets.UTF_8)
+
+        val parsed = SharedPrefsXmlCodec.parse(xml) { artLikeFactory }
+        assertEquals(PrefValue.IntVal(2), parsed["schemaVersion"])
+        assertEquals(PrefValue.Str("/workspace"), parsed["cwd"])
     }
 }

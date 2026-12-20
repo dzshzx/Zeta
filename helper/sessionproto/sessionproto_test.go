@@ -126,8 +126,6 @@ func TestKnownAndFallbackEffortLevels(t *testing.T) {
 }
 
 func TestEffortLevelsFor(t *testing.T) {
-	fixed := HarnessInfo{Caps: HarnessCaps{Effort: EffortFixed, EffortLevels: []string{"none", "low", "medium", "high"}},
-		ModelEfforts: []HarnessModelEffort{{Match: "Haiku", Levels: []string{"low", "max"}}}}
 	perModel := HarnessInfo{Caps: HarnessCaps{Effort: EffortPerModel},
 		ModelEfforts: []HarnessModelEffort{{Match: "mini", Levels: []string{"high", "low"}}, {Match: "", Levels: []string{"none", "low", "xhigh"}}}}
 	bare := HarnessInfo{Caps: HarnessCaps{Effort: EffortPerModel}}
@@ -138,9 +136,6 @@ func TestEffortLevelsFor(t *testing.T) {
 		want  []string
 	}{
 		{"不能设", HarnessInfo{}, "", []string{}},
-		{"固定分档", fixed, "opus", []string{"low", "medium", "high"}},
-		{"固定分档的工具级菜单", fixed, "", []string{"low", "medium", "high"}},
-		{"按模型限定", fixed, "claude-HAIKU-5", []string{"low", "max"}},
 		{"先对上的限定优先", perModel, "gpt-mini", []string{"low", "high"}},
 		{"空 Match 兜底", perModel, "", []string{"low", "xhigh"}},
 		{"没有限定", bare, "", FallbackEffortLevels},
@@ -224,10 +219,11 @@ func TestNormalizeStepStatus(t *testing.T) {
 	cases := map[string]string{
 		"done":        TodoCompleted,
 		"DONE":        TodoCompleted,
-		"skipped":     TodoCompleted,
-		"failed":      TodoCompleted,
-		"cancelled":   TodoCompleted,
-		"canceled":    TodoCompleted,
+		"skipped":     TodoSkipped,
+		"failed":      TodoFailed,
+		"error":       TodoFailed,
+		"cancelled":   TodoCancelled,
+		"canceled":    TodoCancelled,
 		"completed":   TodoCompleted,
 		"in_progress": TodoInProgress,
 		"in-progress": TodoInProgress,

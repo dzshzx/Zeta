@@ -4,50 +4,111 @@ import (
 	"encoding/json"
 	"slices"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 )
+
+func mustBusLine(t *testing.T, harness string, hdr bridgeproto.Header, body bridgeproto.Body) []byte {
+	t.Helper()
+	hdr.Harness = harness
+	hdr.Direction = bridgeproto.DirOut
+	b, err := bridgeproto.EncodeFrame(hdr, body)
+	if err != nil {
+		t.Fatalf("EncodeFrame: %v", err)
+	}
+	return b
+}
 
 func TestTrackerReplacesPendingQuestions(t *testing.T) {
 	tr := NewTracker("s")
 	frame := func(id, question string) []byte {
-		return []byte(`{"type":"control_request","request_id":"` + id + `","request":{"subtype":"can_use_tool","async_question":true,"input":{"questions":[{"question":"` + question + `"}]}}}`)
+		return mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{}, bridgeproto.PermissionRequestBody{
+			RequestID: id,
+			ToolName:  "AskUserQuestion",
+			Input:     json.RawMessage(`{"questions":[{"question":"` + question + `"}]}`),
+		})
 	}
 	tr.Observe(frame("q1", "原题"))
 	second := frame("q2", "第二组")
 	tr.Observe(second)
 	first := frame("q1", "剩余题")
 	tr.Observe(first)
-	got := tr.Snapshot("k", Meta{}, 0).Pending
+	snap := tr.Snapshot("k", Meta{Harness: bridgeproto.HarnessAgy}, 0)
+	if snap.BusProtocol != bridgeproto.ProtocolVersion {
+		t.Fatalf("BusProtocol = %d, want %d", snap.BusProtocol, bridgeproto.ProtocolVersion)
+	}
+	got := snap.Pending
 	if len(got) != 2 || string(got[0]) != string(first) || string(got[1]) != string(second) {
 		t.Fatal("重连快照没有原位更新问题")
 	}
 }
 
+func TestTrackerRejectsLegacyV8StreamJSON(t *testing.T) {
+	tr := NewTracker("")
+	legacyLines := []string{
+		`{"type":"system","subtype":"init","session_id":"legacy-s1","permissionMode":"acceptEdits"}`,
+		`{"type":"control_request","request_id":"req-legacy","request":{"subtype":"can_use_tool","tool_use_id":"tu-1"}}`,
+		`{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"t-1"}]}`,
+		`{"type":"conversation_reset","new_conversation_id":"legacy-s2"}`,
+	}
+	for _, line := range legacyLines {
+		if tr.Observe([]byte(line)) {
+			t.Fatalf("legacy v8 行不应触发会话变更: %s", line)
+		}
+	}
+	snap := tr.Snapshot("k", Meta{Harness: bridgeproto.HarnessAgy}, 0)
+	if snap.Busy || snap.Meta.Session != "" || snap.Mode != "" || len(snap.Pending) != 0 || snap.Tasks != 0 {
+		t.Fatalf("v9 Tracker 绝不能解析旧版 v8 stream-json: %+v", snap)
+	}
+	if snap.Lines != len(legacyLines) {
+		t.Fatalf("物理行计数应仍推进: got %d want %d", snap.Lines, len(legacyLines))
+	}
+}
+
 func TestTrackerTracksCodexTaskToolsViaHarnessdef(t *testing.T) {
 	tr := NewTracker("")
-	lines := []string{
-		`{"type":"system","subtype":"init","session_id":"codex-s1","permissionMode":"acceptEdits"}`,
-		`{"type":"assistant","timestamp":"2026-12-06T08:00:00Z","message":{"content":[` +
-			`{"type":"tool_use","id":"call_exec","name":"exec_command","input":{"cmd":"go test ./..."}},` +
-			`{"type":"tool_use","id":"call_shell","name":"shell","input":{"command":"make build"}},` +
-			`{"type":"tool_use","id":"call_agent","name":"spawn_agent","input":{"prompt":"review diff"}},` +
-			`{"type":"tool_use","id":"call_patch","name":"apply_patch","input":{"path":"a.go"}}` +
-			`]}}`,
-		`{"type":"system","subtype":"task_started","task_id":"t_exec","tool_use_id":"call_exec","task_type":"local_bash"}`,
-		`{"type":"system","subtype":"task_started","task_id":"t_shell","tool_use_id":"call_shell","task_type":"local_bash"}`,
-		`{"type":"system","subtype":"task_started","task_id":"t_agent","tool_use_id":"call_agent","task_type":"local_agent"}`,
-		`{"type":"system","subtype":"task_started","task_id":"t_patch","tool_use_id":"call_patch","task_type":"other"}`,
-		`{"type":"system","subtype":"background_tasks_changed","tasks":[` +
-			`{"task_id":"t_exec","task_type":"local_bash"},` +
-			`{"task_id":"t_shell","task_type":"local_bash"},` +
-			`{"task_id":"t_agent","task_type":"local_agent"},` +
-			`{"task_id":"t_patch","task_type":"other"}` +
-			`]}`,
+	lines := [][]byte{
+		mustBusLine(t, bridgeproto.HarnessCodex, bridgeproto.Header{SessionID: "codex-s1"}, bridgeproto.SessionInitBody{
+			Mode: bridgeproto.ModeState{Canonical: "acceptEdits"},
+		}),
+		mustBusLine(t, bridgeproto.HarnessCodex, bridgeproto.Header{TimestampMs: 1765008000000}, bridgeproto.ToolCallBody{
+			ToolCallID: "call_exec", Name: "exec_command", RawInput: json.RawMessage(`{"cmd":"go test ./..."}`),
+		}),
+		mustBusLine(t, bridgeproto.HarnessCodex, bridgeproto.Header{TimestampMs: 1765008000000}, bridgeproto.ToolCallBody{
+			ToolCallID: "call_shell", Name: "shell", RawInput: json.RawMessage(`{"command":"make build"}`),
+		}),
+		mustBusLine(t, bridgeproto.HarnessCodex, bridgeproto.Header{TimestampMs: 1765008000000}, bridgeproto.ToolCallBody{
+			ToolCallID: "call_agent", Name: "spawn_agent", RawInput: json.RawMessage(`{"prompt":"review diff"}`),
+		}),
+		mustBusLine(t, bridgeproto.HarnessCodex, bridgeproto.Header{TimestampMs: 1765008000000}, bridgeproto.ToolCallBody{
+			ToolCallID: "call_patch", Name: "apply_patch", RawInput: json.RawMessage(`{"path":"a.go"}`),
+		}),
+		mustBusLine(t, bridgeproto.HarnessCodex, bridgeproto.Header{}, bridgeproto.TaskStartedBody{
+			TaskID: "t_exec", ToolUseID: "call_exec", TaskType: bridgeproto.TaskTypeLocalBash,
+		}),
+		mustBusLine(t, bridgeproto.HarnessCodex, bridgeproto.Header{}, bridgeproto.TaskStartedBody{
+			TaskID: "t_shell", ToolUseID: "call_shell", TaskType: bridgeproto.TaskTypeLocalBash,
+		}),
+		mustBusLine(t, bridgeproto.HarnessCodex, bridgeproto.Header{}, bridgeproto.TaskStartedBody{
+			TaskID: "t_agent", ToolUseID: "call_agent", TaskType: bridgeproto.TaskTypeLocalAgent,
+		}),
+		mustBusLine(t, bridgeproto.HarnessCodex, bridgeproto.Header{}, bridgeproto.TaskStartedBody{
+			TaskID: "t_patch", ToolUseID: "call_patch", TaskType: "other",
+		}),
+		mustBusLine(t, bridgeproto.HarnessCodex, bridgeproto.Header{}, bridgeproto.BackgroundTasksChangedBody{
+			Tasks: []bridgeproto.BackgroundTaskSummary{
+				{TaskID: "t_exec", TaskType: bridgeproto.TaskTypeLocalBash},
+				{TaskID: "t_shell", TaskType: bridgeproto.TaskTypeLocalBash},
+				{TaskID: "t_agent", TaskType: bridgeproto.TaskTypeLocalAgent},
+				{TaskID: "t_patch", TaskType: "other"},
+			},
+		}),
 	}
 	for _, line := range lines {
-		tr.Observe([]byte(line))
+		tr.Observe(line)
 	}
 
-	snap := tr.Snapshot("k-codex", Meta{Harness: "codex"}, 0)
+	snap := tr.Snapshot("k-codex", Meta{Harness: bridgeproto.HarnessCodex}, 0)
 	if snap.Meta.Session != "codex-s1" || snap.Mode != "acceptEdits" || !snap.Busy || snap.Tasks != 4 {
 		t.Fatalf("snap = %+v", snap)
 	}
@@ -55,13 +116,13 @@ func TestTrackerTracksCodexTaskToolsViaHarnessdef(t *testing.T) {
 	gotTools := map[string]string{}
 	for _, raw := range snap.TaskEvents {
 		var ev struct {
-			Subtype  string `json:"subtype"`
-			TaskID   string `json:"task_id"`
+			Kind     bridgeproto.FrameKind `json:"kind"`
+			TaskID   string                `json:"task_id"`
 			ZetaTool *struct {
 				Name string `json:"name"`
 			} `json:"zeta_tool"`
 		}
-		if json.Unmarshal(raw, &ev) == nil && ev.Subtype == "task_started" && ev.ZetaTool != nil {
+		if json.Unmarshal(raw, &ev) == nil && ev.Kind == bridgeproto.KindTaskStarted && ev.ZetaTool != nil {
 			gotTools[ev.TaskID] = ev.ZetaTool.Name
 		}
 	}
@@ -82,40 +143,56 @@ func TestTrackerTracksCodexTaskToolsViaHarnessdef(t *testing.T) {
 
 func TestLifecycleFramesSessionResetStateAndElicitation(t *testing.T) {
 	tr := NewTracker("s0")
-	if tr.Observe([]byte(`{"type":"stream_event","event":{"type":"content_block_delta"}}`)) {
-		t.Fatal("stream_event 不应改变会话号")
+	if tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{}, bridgeproto.ContentDeltaBody{
+		BlockKind: "text", Delta: "delta",
+	})) {
+		t.Fatal("content_delta 不应改变会话号")
 	}
 	if tr.Lines() != 1 || tr.Active() {
-		t.Fatalf("stream_event 后状态异常：lines=%d active=%v", tr.Lines(), tr.Active())
+		t.Fatalf("content_delta 后状态异常：lines=%d active=%v", tr.Lines(), tr.Active())
 	}
 
-	tr.Observe([]byte(`{"type":"system","subtype":"session_state_changed","state":"running"}`))
+	tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{}, bridgeproto.StatusUpdateBody{
+		Status: bridgeproto.StatusRunning,
+	}))
 	if !tr.Active() {
-		t.Fatal("session_state_changed running 应置为忙")
+		t.Fatal("status_update running 应置为忙")
 	}
 
-	tr.Observe([]byte(`{"type":"control_request","request_id":"e1","request":{"subtype":"elicitation","mcp_server_name":"srv","mode":"url"}}`))
-	if len(tr.Snapshot("k", Meta{}, 0).Pending) != 1 {
+	tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{}, bridgeproto.ElicitationRequestBody{
+		RequestID: "e1", ServerName: "srv", Mode: "url",
+	}))
+	if len(tr.Snapshot("k", Meta{Harness: bridgeproto.HarnessAgy}, 0).Pending) != 1 {
 		t.Fatal("应记录待确认 elicitation")
 	}
-	tr.Observe([]byte(`{"type":"system","subtype":"elicitation_complete","mcp_server_name":"srv","elicitation_id":"e1"}`))
-	if len(tr.Snapshot("k", Meta{}, 0).Pending) != 0 {
+	tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{}, bridgeproto.ElicitationCompleteBody{
+		RequestID: "e1", ServerName: "srv",
+	}))
+	if len(tr.Snapshot("k", Meta{Harness: bridgeproto.HarnessAgy}, 0).Pending) != 0 {
 		t.Fatal("elicitation_complete 应移除待确认 elicitation")
 	}
 
-	if !tr.Observe([]byte(`{"type":"conversation_reset","new_conversation_id":"s-cleared"}`)) {
+	if !tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{}, bridgeproto.ConversationResetBody{
+		NewSessionID: "s-cleared",
+	})) {
 		t.Fatal("conversation_reset 应报告会话号变更")
 	}
 	if tr.Session() != "s-cleared" {
 		t.Fatalf("Session() = %q, want s-cleared", tr.Session())
 	}
 
-	tr.Observe([]byte(`{"type":"control_request","request_id":"m1","request":{"subtype":"can_use_tool","tool_use_id":"u1"}}`))
-	tr.Observe([]byte(`{"type":"control_request","request_id":"a1","request":{"subtype":"can_use_tool","tool_use_id":"u2","agent_id":"sub1"}}`))
-	tr.Observe([]byte(`{"type":"result","subtype":"success"}`))
-	snap := tr.Snapshot("k", Meta{}, 0)
+	tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{}, bridgeproto.PermissionRequestBody{
+		RequestID: "m1", ToolCallID: "u1", ToolName: "Bash",
+	}))
+	tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{}, bridgeproto.PermissionRequestBody{
+		RequestID: "a1", ToolCallID: "u2", ToolName: "Bash", AgentID: "sub1",
+	}))
+	tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{}, bridgeproto.TurnResultBody{
+		Outcome: bridgeproto.OutcomeCompleted,
+	}))
+	snap := tr.Snapshot("k", Meta{Harness: bridgeproto.HarnessAgy}, 0)
 	if snap.Busy {
-		t.Fatal("result 后不应继续 busy")
+		t.Fatal("turn_result 后不应继续 busy")
 	}
 	var ids []string
 	for _, raw := range snap.Pending {
@@ -126,26 +203,36 @@ func TestLifecycleFramesSessionResetStateAndElicitation(t *testing.T) {
 		ids = append(ids, o.RequestID)
 	}
 	if !slices.Equal(ids, []string{"a1"}) {
-		t.Fatalf("result 后待确认应仅保留后台子代理请求，实际：%v", ids)
+		t.Fatalf("turn_result 后待确认应仅保留后台子代理请求，实际：%v", ids)
 	}
 }
 
 func TestTrackerIgnoresContextNoteFramesMidTurn(t *testing.T) {
 	tr := NewTracker("s1")
-	tr.Observe([]byte(`{"type":"system","subtype":"init","session_id":"s1","user_message_uuids":["n1"],"zeta_context_note":true}`))
+	tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{SessionID: "s1"}, bridgeproto.SessionInitBody{
+		UserMessageUUIDs: []string{"n1"}, ContextNote: true,
+	}))
 	if tr.Active() {
 		t.Fatal("空闲时旁注 init 不应标忙")
 	}
-	tr.Observe([]byte(`{"type":"result","subtype":"success","session_id":"s1","num_turns":0,"user_message_uuids":["n1"],"zeta_context_note":true}`))
+	tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{SessionID: "s1"}, bridgeproto.TurnResultBody{
+		Outcome: bridgeproto.OutcomeCompleted, UserMessageUUIDs: []string{"n1"}, ContextNote: true,
+	}))
 	if tr.Active() {
 		t.Fatal("空闲时旁注 result 不应标忙")
 	}
 
-	tr.Observe([]byte(`{"type":"system","subtype":"init","session_id":"s1"}`))
-	tr.Observe([]byte(`{"type":"control_request","request_id":"m1","request":{"subtype":"can_use_tool","tool_use_id":"u1"}}`))
-	tr.Observe([]byte(`{"type":"system","subtype":"init","session_id":"s1","user_message_uuids":["n2"],"zeta_context_note":true}`))
-	tr.Observe([]byte(`{"type":"result","subtype":"success","session_id":"s1","num_turns":0,"user_message_uuids":["n2"],"zeta_context_note":true}`))
-	snap := tr.Snapshot("k", Meta{}, 0)
+	tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{SessionID: "s1"}, bridgeproto.SessionInitBody{}))
+	tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{}, bridgeproto.PermissionRequestBody{
+		RequestID: "m1", ToolCallID: "u1", ToolName: "Bash",
+	}))
+	tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{SessionID: "s1"}, bridgeproto.SessionInitBody{
+		UserMessageUUIDs: []string{"n2"}, ContextNote: true,
+	}))
+	tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{SessionID: "s1"}, bridgeproto.TurnResultBody{
+		Outcome: bridgeproto.OutcomeCompleted, UserMessageUUIDs: []string{"n2"}, ContextNote: true,
+	}))
+	snap := tr.Snapshot("k", Meta{Harness: bridgeproto.HarnessAgy}, 0)
 	if !snap.Busy || len(snap.Pending) != 1 {
 		t.Fatalf("旁注帧误清了进行中轮次状态：busy=%v pending=%d", snap.Busy, len(snap.Pending))
 	}

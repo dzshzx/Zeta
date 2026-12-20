@@ -105,10 +105,7 @@ internal data class PrefsPatchWire(
 )
 
 @Serializable
-internal data class ClaudeLocalWire(
-    val autoCompact: Boolean = false,
-    val compactPercent: Int = 0,
-    val compactPercents: List<Int>? = null,
+internal data class HarnessLocalWire(
     val compactWindows: List<Long>? = null,
     val idleChoices: List<Int>? = null,
     val autoTitle: Boolean = false,
@@ -116,11 +113,9 @@ internal data class ClaudeLocalWire(
 )
 
 @Serializable
-internal data class ClaudeLocalSetParamsWire(
+internal data class HarnessLocalSetParamsWire(
     val backend: String,
     val harness: String? = null,
-    val autoCompact: Boolean? = null,
-    val compactPercent: Int? = null,
     val autoTitle: Boolean? = null,
 )
 
@@ -150,7 +145,7 @@ internal data class AssistantEffortWire(
 
 @Serializable internal data class PermissionFieldPatchWire(val key: String, val value: String)
 
-/** `claudecfg.setdefaults` 的参数：一次只带一个改动字段，字段含义同 `hub/claudecfg.DefaultsPatch`。 */
+/** `harnesscfg.setdefaults` 的参数：一次只带一个改动字段，字段含义同 `hub/harnesscfg.DefaultsPatch`。 */
 @Serializable
 internal data class SetDefaultsParamsWire(
     val backend: String,
@@ -169,14 +164,13 @@ internal data class SetDefaultsParamsWire(
 @Serializable internal data class AutoCompactChoiceWire(val percent: Int, val tokens: Long)
 
 @Serializable
-internal data class ClaudeDefaultsWire(
+internal data class HarnessDefaultsWire(
     val model: String = "",
     val permissionMode: String = "",
     val efforts: List<ModelEffortWire?>? = null,
     val effort: String = "",
     val compactWindow: Long = 0L,
     val compactWindowMin: Long = 0L,
-    val autoCompactEnabled: Boolean? = null,
     val toolPermission: String = "",
     val autoCompactPercent: Int = 0,
     val autoCompactChoices: List<AutoCompactChoiceWire>? = null,
@@ -188,8 +182,8 @@ internal data class ClaudeDefaultsWire(
 
 @Serializable
 internal data class DeviceDefaultsWire(
-    val local: ClaudeLocalWire = ClaudeLocalWire(),
-    val defaults: ClaudeDefaultsWire? = null,
+    val local: HarnessLocalWire = HarnessLocalWire(),
+    val defaults: HarnessDefaultsWire? = null,
     val effort: EffortConfigWire? = null,
     val rev: Long = 0L,
 )

@@ -1,6 +1,6 @@
 // Package diag 是设置里的「诊断」：这台电脑上 Zeta 自己的运行日志（hub/runlog，能筛、能清空）和环境，各台设备上
-// Claude Code 那边的日志（核心的 diag.*，点开看尾部）；「导出诊断包」把这些和这台电脑上 Zeta 的
-// 诊断目录打成一个 zip，token、密码这类值先打码。同手机版设置里的诊断页，只是 Claude Code 的日志看的是远程设备。
+// 核心与工具那边的日志（核心的 diag.*，点开看尾部）；「导出诊断包」把这些和这台电脑上 Zeta 的
+// 诊断目录打成一个 zip，token、密码这类值先打码。同手机版设置里的诊断页，只是核心日志看的是远程设备。
 package diag
 
 import (
@@ -248,7 +248,7 @@ func (p *Page) busy() bool {
 	return false
 }
 
-// deviceGroups 是一台设备的两组：对话进程的错误输出（在跑的、结束的），Claude Code 的调试日志。几台设备时组名带设备名。
+// deviceGroups 是一台设备的两组：对话进程的错误输出（在跑的、结束的），各工具的调试日志。几台设备时组名带设备名。
 func (p *Page) deviceGroups(d Device, named bool) {
 	title := func(s string) string {
 		if named {
@@ -261,11 +261,11 @@ func (p *Page) deviceGroups(d Device, named bool) {
 	debug := locales.DiagDebugFooter(debugLimit)
 	switch {
 	case d.Core == nil:
-		widget.Group(title(locales.DiagClaudeLogs()), "", func(l *widget.List) { l.Message(locales.DiagConnectionOff()) })
+		widget.Group(title(locales.DiagDeviceLogs()), "", func(l *widget.List) { l.Message(locales.DiagConnectionOff()) })
 	case !s.loaded:
-		widget.Group(title(locales.DiagClaudeLogs()), "", func(l *widget.List) { widget.LoadingRow(l, locales.CommonLoading()) })
+		widget.Group(title(locales.DiagDeviceLogs()), "", func(l *widget.List) { widget.LoadingRow(l, locales.CommonLoading()) })
 	case s.err != nil:
-		widget.Group(title(locales.DiagClaudeLogs()), "", func(l *widget.List) {
+		widget.Group(title(locales.DiagDeviceLogs()), "", func(l *widget.List) {
 			widget.ErrorRow(l, locales.DiagDeviceLogsFailed(), s.err.Error(), func() { p.loadDevice(d) })
 		})
 	default:
@@ -288,7 +288,7 @@ type debugGroup struct {
 	files   []coreapi.DiagFile
 }
 
-// debugGroups 按工具把调试日志分组：带工具名时按 Claude Code、Antigravity 等顺序分拆，没有工具名或为空时保留单个通用分组。
+// debugGroups 按工具把调试日志分组：带工具名时按 Antigravity、Codex 等顺序分拆，没有工具名或为空时保留单个通用分组。
 func debugGroups(files []coreapi.DiagFile) []debugGroup {
 	byHarness := map[string][]coreapi.DiagFile{}
 	var order []string

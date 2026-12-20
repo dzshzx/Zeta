@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -69,7 +68,6 @@ internal fun ConversationBottomOverlay(
     conversation: Conversation,
     hasItems: Boolean,
     draft: ComposerDraft,
-    actions: MessageActions,
     follow: FollowBottom,
     prompts: PromptsUi,
     pathAttach: PathAttach,
@@ -147,7 +145,6 @@ internal fun ConversationBottomOverlay(
                         conversation = conversation,
                         hasItems = hasItems,
                         draft = draft,
-                        actions = actions,
                         follow = follow,
                         prompts = prompts,
                         pathAttach = pathAttach,
@@ -175,7 +172,6 @@ private fun ConversationInput(
     conversation: Conversation,
     hasItems: Boolean,
     draft: ComposerDraft,
-    actions: MessageActions,
     follow: FollowBottom,
     prompts: PromptsUi,
     pathAttach: PathAttach,
@@ -221,13 +217,6 @@ private fun ConversationInput(
                     Modifier.windowInsetsPadding(bottomInsets)
                         .padding(bottom = BottomBarVerticalPadding),
             ) {
-                actions.editing?.let {
-                    EditStrip(
-                        it,
-                        onCancel = actions::cancelEdit,
-                        modifier = Modifier.padding(bottom = 6.dp),
-                    )
-                }
                 QueueStrip(
                     queued = conversation.queued,
                     steering = conversation.steering,
@@ -250,7 +239,7 @@ private fun ConversationInput(
                 // 换了对话就丢掉这一场，免得话进了别的对话的草稿
                 DisposableEffect(talk, draft) { onDispose { talk?.cancel() } }
                 if (talk != null) TalkBar(talk, Modifier.padding(bottom = 6.dp))
-                val openConfig = onOpenClaudeConfig?.takeIf { actions.editing == null }
+                val openConfig = onOpenClaudeConfig
                 val slashController =
                     rememberHubSlash(
                         conversation = conversation,
@@ -261,7 +250,7 @@ private fun ConversationInput(
                 Composer(
                     state = input,
                     busy = conversation.busy,
-                    enabled = !conversation.loadingHistory && !conversation.rewinding,
+                    enabled = !conversation.loadingHistory,
                     attachments = attachments,
                     files = uploads,
                     modifier = Modifier.weight(1f, fill = false),
@@ -280,7 +269,6 @@ private fun ConversationInput(
                             drafts,
                             conversation,
                             draft,
-                            actions,
                             follow,
                             openConfig,
                             bridge,
@@ -311,8 +299,6 @@ private fun ConversationInput(
                             enabled = !conversation.loadingHistory,
                             allowed = conversation.effortLevels.orEmpty(),
                             onChange = conversation::chooseEffort,
-                            ultracode = conversation.ultracode,
-                            onUltracode = conversation::setUltracode,
                             speed = conversation.speed,
                             onSpeed = conversation::chooseSpeed,
                         )
@@ -483,7 +469,6 @@ private fun sendDraft(
     drafts: ComposerDrafts,
     conversation: Conversation,
     draft: ComposerDraft,
-    actions: MessageActions,
     follow: FollowBottom,
     openConfig: ((Conversation, ClaudeConfigCommand) -> Unit)?,
     bridge: HubBridge?,
@@ -496,7 +481,6 @@ private fun sendDraft(
             drafts = drafts,
             conversation = conversation,
             draft = draft,
-            actions = actions,
             follow = follow,
             openConfig = openConfig,
             bridge = bridge,
@@ -505,7 +489,7 @@ private fun sendDraft(
         )
         return
     }
-    dispatchSendDraft(text, drafts, conversation, draft, actions, follow, flow)
+    dispatchSendDraft(text, drafts, conversation, draft, follow, flow)
 }
 
 private fun sendSlashCandidate(
@@ -513,7 +497,6 @@ private fun sendSlashCandidate(
     drafts: ComposerDrafts,
     conversation: Conversation,
     draft: ComposerDraft,
-    actions: MessageActions,
     follow: FollowBottom,
     openConfig: (Conversation, ClaudeConfigCommand) -> Unit,
     bridge: HubBridge?,
@@ -528,7 +511,7 @@ private fun sendSlashCandidate(
             openConfig(conversation, target)
             return
         }
-        dispatchSendDraft(text, drafts, conversation, draft, actions, follow, flow)
+        dispatchSendDraft(text, drafts, conversation, draft, follow, flow)
         return
     }
     val convId = bridge.convIdOf(conversation)
@@ -585,55 +568,41 @@ private fun dispatchSendDraft(
     drafts: ComposerDrafts,
     conversation: Conversation,
     draft: ComposerDraft,
-    actions: MessageActions,
     follow: FollowBottom,
     flow: ChatFlowState,
 ) {
     val images = draft.outgoingImages()
     val files = draft.outgoingFiles()
     follow.resume()
-    if (actions.editing == null) {
-        conversation.send(
-            text = text,
-            attachments = images,
-            files = files,
-            attachmentCount = draft.attachments.size + draft.uploads.size,
-            onConfirmEnd = flow::openEndConfirm,
-        )
-    } else if (!actions.submitEdit(text, images, files)) {
-        draft.input.setTextAndPlaceCursorAtEnd(text)
-        return
-    }
+    conversation.send(
+        text = text,
+        attachments = images,
+        files = files,
+        attachmentCount = draft.attachments.size + draft.uploads.size,
+        onConfirmEnd = flow::openEndConfirm,
+    )
     draft.attachments.clear()
     draft.uploads.clear()
     drafts.save(draft, cleared = true)
 }
 
 @Composable
-internal fun SaveDraft(drafts: ComposerDrafts, draft: ComposerDraft, actions: MessageActions) {
+internal fun SaveDraft(drafts: ComposerDrafts, draft: ComposerDraft) {
     LaunchedEffect(draft) {
         snapshotFlow {
-                if (actions.editing != null) null
-                else
-                    listOf(
-                        draft.input.text.toString(),
-                        draft.attachments.map { it.id },
-                        draft.uploads.map { it.path to it.failed },
-                    )
+                listOf(
+                    draft.input.text.toString(),
+                    draft.attachments.map { it.id },
+                    draft.uploads.map { it.path to it.failed },
+                )
             }
             .drop(1)
-            .collectLatest { shape ->
-                if (shape == null) return@collectLatest
+            .collectLatest {
                 delay(DraftSaveDelayMs)
                 drafts.save(draft)
             }
     }
-    DisposableEffect(draft) {
-        onDispose {
-            actions.cancelEdit()
-            drafts.save(draft)
-        }
-    }
+    DisposableEffect(draft) { onDispose { drafts.save(draft) } }
 }
 
 fun MutableList<FileUpload>.addPath(path: String) {

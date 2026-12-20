@@ -40,11 +40,15 @@ func (b *HostSocketBackend) ListHosts() []HostedProcess {
 			if err != nil {
 				continue
 			}
+			h, err := sessionproto.ParseHarness(snap.Meta.Harness)
+			if err != nil {
+				continue
+			}
 			out = append(out, HostedProcess{
 				Dir:     dir,
 				Package: pkg.Name(),
 				PID:     snap.Meta.PID,
-				Harness: sessionproto.NormalizeHarness(snap.Meta.Harness),
+				Harness: h,
 				Session: snap.Meta.Session,
 				Device:  Device{Name: snap.Meta.Client.Name, Local: snap.Meta.Client.Local},
 			})

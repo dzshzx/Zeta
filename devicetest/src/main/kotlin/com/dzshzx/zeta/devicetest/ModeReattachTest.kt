@@ -1,6 +1,6 @@
 package com.dzshzx.zeta.devicetest
 
-import com.dzshzx.zeta.devicetest.kit.FakeClaude
+import com.dzshzx.zeta.devicetest.kit.FakeAgy
 import com.dzshzx.zeta.devicetest.kit.FakeLog
 import com.dzshzx.zeta.devicetest.kit.RemoteHost
 import com.dzshzx.zeta.devicetest.kit.Step
@@ -9,29 +9,28 @@ import com.dzshzx.zeta.devicetest.kit.ZetaRule
 import com.dzshzx.zeta.devicetest.kit.turn
 import com.dzshzx.zeta.devicetest.kit.waitFor
 import com.dzshzx.zeta.devicetest.kit.waitUntil
-import org.json.JSONObject
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
 /**
- * 强行停掉测试版不会结束远程测试主机里托管的 Claude Code 进程（force-stop 只结束应用自己的进程，原生 Android 就能代表）：测试版换用假 Claude，发一条；
- * 回答到一半（剧本在这里等标记）am force-stop 测试版，等应用进程没了，核对托管目录记的进程还在；再放标记，它照样把这一轮答完 （日志里有第二句和 result）。
+ * 强行停掉测试版不会结束远程测试主机里托管的 AGY 进程（force-stop 只结束应用自己的进程，原生 Android 就能代表）：测试版换用假 AGY，发一条；
+ * 回答到一半（剧本在这里等标记）am force-stop 测试版，等应用进程没了，核对托管目录记的进程还在；再放标记，它照样把这一轮答完 （日志里有第二句和 `turn_result`）。
  *
- * 接回以后权限模式照旧、冷启动后在后台打开还在回答的对话，由 hub 的 TestReattachedConversationKeepsTheUsersMode 测。 假 Claude
- * 不写会话记录，没有要删的测试会话； 托管的进程在测试结束时结束（撤掉剧本后它也会自己退出）。
+ * 接回以后权限模式照旧、冷启动后在后台打开还在回答的对话，由 hub 的 TestReattachedConversationKeepsTheUsersMode 测。 假 AGY
+ * 不写会话记录，没有要删的测试会话；托管的进程在测试结束时结束。
  */
 class ModeReattachTest {
     @get:Rule val zeta = ZetaRule()
 
     @Test
     fun hostedTurnFinishesWhileTheAppIsStopped() {
-        FakeClaude.play(
+        FakeAgy.play(
             turn("假接回", Step.text("开始回答。"), Step.wait("relaunched"), Step.text("答完了。")),
         )
         val log = FakeLog()
         Zeta.send("fake-reattach-1")
-        log.awaitLine("assistant", 30_000)
+        log.awaitLine("content_delta", 30_000)
         val pid = waitFor("托管目录里的进程号（日志 ${log.path}）", 5_000) { log.hostPid() }
         try {
             assertTrue("远端托管目录里的进程 $pid 不在", RemoteHost.alive(pid))
@@ -42,21 +41,13 @@ class ModeReattachTest {
             waitUntil("force-stop 后应用进程 $app 没了", 10_000, 100) { !Zeta.alive(app) }
             assertTrue("强行停掉测试版后，远端托管的进程 $pid 跟着没了", RemoteHost.alive(pid))
 
-            FakeClaude.mark("relaunched")
+            FakeAgy.mark("relaunched")
             val result = log.awaitResult(1, 30_000)
-            val answer = log.lines("assistant").joinToString(" ", transform = ::textOf)
+            val answer = log.assistantText()
             assertTrue("放标记后这一轮没答完：回答「$answer」，结果 $result", answer.contains("答完了"))
             assertTrue("答完以后远端托管的进程 $pid 没了", RemoteHost.alive(pid))
         } finally {
             RemoteHost.kill(pid)
         }
     }
-}
-
-private fun textOf(line: JSONObject): String {
-    val content = line.getJSONObject("message").optJSONArray("content") ?: return ""
-    return (0 until content.length())
-        .map { content.getJSONObject(it) }
-        .filter { it.optString("type") == "text" }
-        .joinToString(" ") { it.optString("text") }
 }

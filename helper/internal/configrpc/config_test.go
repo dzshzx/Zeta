@@ -14,19 +14,19 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/claudecfg"
 	"github.com/dzshzx/Zeta/helper/core"
+	"github.com/dzshzx/Zeta/helper/harnesscfg"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
 )
 
-func newTestConfigStore(home string) *claudecfg.Store {
-	return NewStoreFor(home, "", func(h harnessdef.Harness, home string) claudecfg.RelayOps {
+func newTestConfigStore(home string) *harnesscfg.Store {
+	return NewStoreFor(home, "", func(h harnessdef.Harness, home string) harnesscfg.RelayOps {
 		return harness.Of(h).RelayOps(home)
 	})
 }
 
-func callConfig(t *testing.T, store *claudecfg.Store, line string) (string, error) {
+func callConfig(t *testing.T, store *harnesscfg.Store, line string) (string, error) {
 	t.Helper()
 	var hdr struct {
 		Method string `json:"method"`
@@ -45,7 +45,7 @@ func callConfig(t *testing.T, store *claudecfg.Store, line string) (string, erro
 	return string(out), nil
 }
 
-func mustCallConfig(t *testing.T, store *claudecfg.Store, line string) string {
+func mustCallConfig(t *testing.T, store *harnesscfg.Store, line string) string {
 	t.Helper()
 	out, err := callConfig(t, store, line)
 	if err != nil {
@@ -77,48 +77,46 @@ func TestServeConfigMethods(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	store := newTestConfigStore(home)
-	writeConfigFile(t, filepath.Join(home, ".claude", "settings.json"), `{"theme":"dark"}`)
-	writeConfigFile(t, filepath.Join(home, ".claude", "CLAUDE.md"), "回答用中文\n")
 
-	if out := mustCallConfig(t, store, `{"id":1,"method":"config.defaults.setModel","value":"opus"}`); !strings.Contains(out, `"model":"opus"`) {
-		t.Errorf("defaults %s", out)
+	// 缺失或不支持的 harness 必须 fail-closed
+	for _, bad := range []string{
+		`{"id":1,"method":"config.defaults.read"}`,
+		`{"id":1,"method":"config.defaults.read","harness":"claude"}`,
+		`{"id":1,"method":"config.defaults.read","harness":"unknown"}`,
+	} {
+		if _, err := callConfig(t, store, bad); err == nil {
+			t.Fatalf("%s 应拒绝缺失或非法 harness", bad)
+		}
 	}
-	if out := mustCallConfig(t, store, `{"id":2,"method":"config.defaults.setEffort","model":"claude-opus-5-5","value":"max"}`); !strings.Contains(out, `"efforts":[{"model":"claude-opus-5-5","level":"max"}]`) {
-		t.Errorf("effort %s", out)
-	}
-	if out := mustCallConfig(t, store, `{"id":3,"method":"config.defaults.setPermissionMode","value":"bypassPermissions"}`); !strings.Contains(out, `"permissionMode":"bypassPermissions"`) {
-		t.Errorf("bypass: %s", out)
-	}
-	if strings.Contains(mustCallConfig(t, store, `{"id":3,"method":"config.defaults.read"}`), "toolPermission") {
-		t.Error("Claude Code 的默认值不该有 toolPermission")
-	}
-	if _, err := callConfig(t, store, `{"id":3,"method":"config.defaults.setToolPermission","value":"strict"}`); err == nil {
-		t.Error("Claude Code 设默认工具放行应出错")
-	}
-	writeConfigFile(t, filepath.Join(home, ".gemini", "antigravity-cli", "settings.json"), `{"agentMode":"plan"}`)
+
+	writeConfigFile(t, filepath.Join(home, ".gemini", "antigravity-cli", "settings.json"), `{"agentMode":"plan","theme":"dark"}`)
+	writeConfigFile(t, filepath.Join(home, ".gemini", "config", "rules", "AGENTS.md"), "回答用中文\n")
+
 	if out := mustCallConfig(t, store, `{"id":3,"method":"config.defaults.setToolPermission","harness":"agy","value":"always-proceed"}`); !strings.Contains(out, `"toolPermission":"always-proceed"`) || !strings.Contains(out, `"permissionMode":"plan"`) {
 		t.Errorf("agy 默认工具放行：%s", out)
 	}
+	if _, err := callConfig(t, store, `{"id":3,"method":"config.defaults.setToolPermission","harness":"codex","value":"strict"}`); err == nil {
+		t.Error("Codex 设默认工具放行应出错")
+	}
 
-	out := mustCallConfig(t, store, `{"id":4,"method":"config.memory.read","cwd":"`+home+`"}`)
+	out := mustCallConfig(t, store, `{"id":4,"method":"config.memory.read","harness":"agy","cwd":"`+home+`"}`)
 	var mem struct {
 		Instructions struct {
 			Path   string
 			Exists bool
 		}
-		Projects []struct{ Key string }
 	}
-	if err := json.Unmarshal([]byte(out), &mem); err != nil || !mem.Instructions.Exists || len(mem.Projects) != 1 {
+	if err := json.Unmarshal([]byte(out), &mem); err != nil || !mem.Instructions.Exists {
 		t.Fatalf("memory %s %v", out, err)
 	}
-	doc := mustCallConfig(t, store, `{"id":5,"method":"config.memory.readFile","path":"`+mem.Instructions.Path+`"}`)
+	doc := mustCallConfig(t, store, `{"id":5,"method":"config.memory.readFile","harness":"agy","path":"`+mem.Instructions.Path+`"}`)
 	var d struct{ Content, SHA string }
 	_ = json.Unmarshal([]byte(doc), &d)
 	if d.Content != "回答用中文\n" {
 		t.Fatalf("file %s", doc)
 	}
 	write := func(sha string) string {
-		line, _ := json.Marshal(map[string]any{"id": 6, "method": "config.memory.writeFile", "path": mem.Instructions.Path, "content": "新的", "sha": sha})
+		line, _ := json.Marshal(map[string]any{"id": 6, "method": "config.memory.writeFile", "harness": "agy", "path": mem.Instructions.Path, "content": "新的", "sha": sha})
 		return mustCallConfig(t, store, string(line))
 	}
 	if out := write("stale"); out != `{"conflict":true}` {
@@ -133,82 +131,60 @@ func TestServeConfigMethods(t *testing.T) {
 	f, _ := zw.Create("pdf/SKILL.md")
 	_, _ = f.Write([]byte("---\nname: pdf\ndescription: 处理 PDF\n---\n"))
 	_ = zw.Close()
-	line := `{"id":7,"method":"config.skills.import","fileName":"pdf.zip","zip":"` + base64.StdEncoding.EncodeToString(zb.Bytes()) + `"}`
+	line := `{"id":7,"method":"config.skills.import","harness":"agy","fileName":"pdf.zip","zip":"` + base64.StdEncoding.EncodeToString(zb.Bytes()) + `"}`
 	if out := mustCallConfig(t, store, line); !strings.Contains(out, `"name":"pdf"`) || !strings.Contains(out, `"enabled":true`) {
 		t.Errorf("import %s", out)
 	}
-	mustCallConfig(t, store, `{"id":8,"method":"config.skills.setEnabled","name":"pdf","enabled":false}`)
-	if out := mustCallConfig(t, store, `{"id":9,"method":"config.skills.list"}`); !strings.Contains(out, `"enabled":false`) {
+	if out := mustCallConfig(t, store, `{"id":9,"method":"config.skills.list","harness":"agy"}`); !strings.Contains(out, `"name":"pdf"`) {
 		t.Errorf("skills %s", out)
 	}
 
-	if out := mustCallConfig(t, store, `{"id":10,"method":"config.agents.save","original":null,"draft":{"name":"rev","description":"审查","tools":null,"prompt":"p"}}`); out != `{"file":"rev.md"}` {
+	if out := mustCallConfig(t, store, `{"id":10,"method":"config.agents.save","harness":"agy","original":null,"draft":{"name":"rev","description":"审查","tools":null,"prompt":"p"}}`); out != `{"file":"rev.md"}` {
 		t.Errorf("agent %s", out)
 	}
-	if out := mustCallConfig(t, store, `{"id":11,"method":"config.agents.list"}`); !strings.Contains(out, `"file":"rev.md"`) || !strings.Contains(out, `"tools":null`) {
+	if out := mustCallConfig(t, store, `{"id":11,"method":"config.agents.list","harness":"agy"}`); !strings.Contains(out, `"file":"rev.md"`) || !strings.Contains(out, `"tools":null`) {
 		t.Errorf("agents %s", out)
 	}
 
-	out = mustCallConfig(t, store, `{"id":12,"method":"config.permissions.add","behavior":"deny","rule":"Bash(rm:*)"}`)
-	if !strings.Contains(out, `"rules":[{"behavior":"deny","rule":"Bash(rm:*)","malformed":false}]`) {
+	out = mustCallConfig(t, store, `{"id":12,"method":"config.permissions.add","harness":"agy","behavior":"deny","rule":"command(rm -rf)"}`)
+	if !strings.Contains(out, `"rule":"command(rm -rf)"`) {
 		t.Errorf("permissions %s", out)
 	}
-	out = mustCallConfig(t, store, `{"id":13,"method":"config.permissions.bulk","group":{"tools":["Bash"]},"enable":true}`)
-	if !strings.Contains(out, `{"behavior":"allow","rule":"Bash","malformed":false}`) || strings.Contains(out, "rm:*") {
+	out = mustCallConfig(t, store, `{"id":13,"method":"config.permissions.bulk","harness":"agy","group":{"tools":["command"]},"enable":true}`)
+	if !strings.Contains(out, `"rule":"command(*)"`) {
 		t.Errorf("bulk %s", out)
 	}
-	if out := mustCallConfig(t, store, `{"id":14,"method":"config.mcp.list"}`); out != `[]` {
+	if out := mustCallConfig(t, store, `{"id":14,"method":"config.mcp.list","harness":"agy"}`); out != `[]` {
 		t.Errorf("mcp %s", out)
 	}
 
 	for _, bad := range []string{
-		`{"id":1,"method":"config.nope"}`,
-		`{"id":1,"method":"config.memory.readFile","path":"` + home + `/.bashrc"}`,
-		`{"id":1,"method":"config.permissions.add","behavior":"maybe","rule":"Bash"}`,
-		`{"id":1,"method":"config.defaults.setCompactWindow","value":"big"}`,
+		`{"id":1,"method":"config.nope","harness":"agy"}`,
+		`{"id":1,"method":"config.memory.readFile","harness":"agy","path":"` + home + `/.bashrc"}`,
+		`{"id":1,"method":"config.permissions.add","harness":"agy","behavior":"maybe","rule":"run_command"}`,
+		`{"id":1,"method":"config.defaults.setCompactWindow","harness":"codex","value":"big"}`,
 	} {
 		if _, err := callConfig(t, store, bad); err == nil {
 			t.Errorf("%s accepted", bad)
 		}
 	}
-	if !strings.Contains(readConfigFile(t, filepath.Join(home, ".claude", "settings.json")), `"theme": "dark"`) {
+	if !strings.Contains(readConfigFile(t, filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")), `"theme": "dark"`) {
 		t.Error("theme lost")
 	}
 }
 
-func TestConfigRPCNewMethodsAndIsolation(t *testing.T) {
+func TestConfigRPCHooksIsolation(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	store := newTestConfigStore(home)
 	writeConfigFile(t, filepath.Join(home, ".gemini", "config", "hooks.json"), `{"agy-hook":{"SessionStart":[{"type":"command","command":"echo agy"}]}}`)
 
-	if out := mustCallConfig(t, store, `{"id":1,"method":"config.hooks.read"}`); strings.Contains(out, "agy-hook") {
-		t.Fatalf("claude hooks leaked agy hook: %s", out)
+	if out := mustCallConfig(t, store, `{"id":1,"method":"config.hooks.read","harness":"codex"}`); strings.Contains(out, "agy-hook") {
+		t.Fatalf("codex hooks leaked agy hook: %s", out)
 	}
-	out := mustCallConfig(t, store, `{"id":2,"method":"config.hooks.save","draft":{"scope":"user","event":"PreToolUse","matcher":"Bash","command":"echo ok"}}`)
+	out := mustCallConfig(t, store, `{"id":2,"method":"config.hooks.save","harness":"codex","draft":{"scope":"user","event":"PreToolUse","matcher":"Bash","command":"echo ok"}}`)
 	if !strings.Contains(out, `"name":"PreToolUse#1"`) {
-		t.Fatalf("save claude hook: %s", out)
-	}
-
-	if out := mustCallConfig(t, store, `{"id":3,"method":"config.defaults.setAutoCompact","value":false}`); !strings.Contains(out, `"autoCompactEnabled":false`) {
-		t.Fatalf("setAutoCompact: %s", out)
-	}
-	mustCallConfig(t, store, `{"id":4,"method":"config.memory.setAutoDream","on":true}`)
-	if out := mustCallConfig(t, store, `{"id":5,"method":"config.memory.read"}`); !strings.Contains(out, `"autoDream":true`) {
-		t.Fatalf("memory autoDream: %s", out)
-	}
-
-	out = mustCallConfig(t, store, `{"id":6,"method":"config.permissions.setAutoMode","autoMode":{"allow":["git status"],"hard_deny":["rm -rf"]}}`)
-	if !strings.Contains(out, `"hard_deny":["rm -rf"]`) {
-		t.Fatalf("setAutoMode: %s", out)
-	}
-	out = mustCallConfig(t, store, `{"id":7,"method":"config.permissions.setAdditionalDirectories","directories":["/opt/a"]}`)
-	if !strings.Contains(out, `"additionalDirectories":["/opt/a"]`) {
-		t.Fatalf("setAdditionalDirectories: %s", out)
-	}
-	out = mustCallConfig(t, store, `{"id":8,"method":"config.permissions.setDisableBypassPermissions","value":"disable"}`)
-	if !strings.Contains(out, `"disableBypassPermissionsMode":"disable"`) {
-		t.Fatalf("setDisableBypassPermissions: %s", out)
+		t.Fatalf("save codex hook: %s", out)
 	}
 }
 
@@ -255,12 +231,12 @@ func TestConfigRPCMethodTimeoutsAndCancel(t *testing.T) {
 	})
 
 	canceled := make(chan error, 2)
-	store := NewStoreFor(t.TempDir(), "", func(harnessdef.Harness, string) claudecfg.RelayOps {
-		return claudecfg.RelayOps{
-			ReadCatalog: func(ctx context.Context) (claudecfg.ModelCatalog, error) {
+	store := NewStoreFor(t.TempDir(), "", func(harnessdef.Harness, string) harnesscfg.RelayOps {
+		return harnesscfg.RelayOps{
+			ReadCatalog: func(ctx context.Context) (harnesscfg.ModelCatalog, error) {
 				<-ctx.Done()
 				canceled <- ctx.Err()
-				return claudecfg.ModelCatalog{}, ctx.Err()
+				return harnesscfg.ModelCatalog{}, ctx.Err()
 			},
 			DefaultModel: func(ctx context.Context) (string, error) {
 				<-ctx.Done()
@@ -271,7 +247,7 @@ func TestConfigRPCMethodTimeoutsAndCancel(t *testing.T) {
 	})
 	h := Handler{Store: store}
 	for _, method := range []string{"config.models.read", "config.defaults.read"} {
-		_, err := h.Request(nil, core.Request{Method: method})
+		_, err := h.Request(nil, core.Request{Method: method, Raw: []byte(`{"harness":"codex"}`)})
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("%s err = %v, want DeadlineExceeded", method, err)
 		}
@@ -286,17 +262,30 @@ func TestConfigRPCMethodTimeoutsAndCancel(t *testing.T) {
 	}
 }
 
+func dialHandshake(t *testing.T, sock string) net.Conn {
+	t.Helper()
+	conn, err := net.Dial("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := core.Handshake(conn, core.Protocol); err != nil {
+		_ = conn.Close()
+		t.Fatal(err)
+	}
+	return conn
+}
+
 func TestConfigRPCGoneAndDrainCancelAsync(t *testing.T) {
 	started := make(chan struct{}, 2)
 	canceled := make(chan struct{}, 2)
 
-	store := NewStoreFor(t.TempDir(), "", func(harnessdef.Harness, string) claudecfg.RelayOps {
-		return claudecfg.RelayOps{
-			ReadCatalog: func(ctx context.Context) (claudecfg.ModelCatalog, error) {
+	store := NewStoreFor(t.TempDir(), "", func(harnessdef.Harness, string) harnesscfg.RelayOps {
+		return harnesscfg.RelayOps{
+			ReadCatalog: func(ctx context.Context) (harnesscfg.ModelCatalog, error) {
 				started <- struct{}{}
 				<-ctx.Done()
 				canceled <- struct{}{}
-				return claudecfg.ModelCatalog{}, ctx.Err()
+				return harnesscfg.ModelCatalog{}, ctx.Err()
 			},
 		}
 	})
@@ -319,11 +308,8 @@ func TestConfigRPCGoneAndDrainCancelAsync(t *testing.T) {
 	}()
 
 	// 1. 客户端断开触发 Gone(c)，立即取消在途请求
-	conn1, err := net.Dial("unix", sock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := conn1.Write([]byte("{\"id\":1,\"method\":\"config.models.read\"}\n")); err != nil {
+	conn1 := dialHandshake(t, sock)
+	if _, err := conn1.Write([]byte("{\"id\":1,\"method\":\"config.models.read\",\"harness\":\"codex\"}\n")); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -339,12 +325,9 @@ func TestConfigRPCGoneAndDrainCancelAsync(t *testing.T) {
 	}
 
 	// 2. Drain 时立即取消在途请求，确保 async.Drain() 不卡死
-	conn2, err := net.Dial("unix", sock)
-	if err != nil {
-		t.Fatal(err)
-	}
+	conn2 := dialHandshake(t, sock)
 	defer conn2.Close()
-	if _, err := conn2.Write([]byte("{\"id\":2,\"method\":\"config.models.read\"}\n")); err != nil {
+	if _, err := conn2.Write([]byte("{\"id\":2,\"method\":\"config.models.read\",\"harness\":\"codex\"}\n")); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -370,11 +353,11 @@ func TestConfigRPCGoneAndDrainCancelAsync(t *testing.T) {
 
 func TestHandlerCancelsImmediatelyWhenClientAlreadyClosed(t *testing.T) {
 	called := make(chan struct{}, 1)
-	store := NewStoreFor(t.TempDir(), "", func(harnessdef.Harness, string) claudecfg.RelayOps {
-		return claudecfg.RelayOps{
-			ReadCatalog: func(ctx context.Context) (claudecfg.ModelCatalog, error) {
+	store := NewStoreFor(t.TempDir(), "", func(harnessdef.Harness, string) harnesscfg.RelayOps {
+		return harnesscfg.RelayOps{
+			ReadCatalog: func(ctx context.Context) (harnesscfg.ModelCatalog, error) {
 				called <- struct{}{}
-				return claudecfg.ModelCatalog{}, ctx.Err()
+				return harnesscfg.ModelCatalog{}, ctx.Err()
 			},
 		}
 	})
@@ -403,10 +386,7 @@ func TestHandlerCancelsImmediatelyWhenClientAlreadyClosed(t *testing.T) {
 	defer cancelSrv()
 	go func() { _ = srv.Serve(ctx, probe, time.Hour) }()
 
-	conn, err := net.Dial("unix", sock)
-	if err != nil {
-		t.Fatal(err)
-	}
+	conn := dialHandshake(t, sock)
 	_, _ = conn.Write([]byte("{\"id\":1,\"method\":\"ping\"}\n"))
 	closedClient := <-gotClient
 	_ = conn.Close()
@@ -416,7 +396,7 @@ func TestHandlerCancelsImmediatelyWhenClientAlreadyClosed(t *testing.T) {
 	if closedClient.Context().Err() == nil {
 		t.Fatal("断连后的 Client.Context() 应已取消")
 	}
-	if _, err := mux.Request(closedClient, core.Request{Method: "config.models.read"}); !errors.Is(err, context.Canceled) {
+	if _, err := mux.Request(closedClient, core.Request{Method: "config.models.read", Raw: []byte(`{"harness":"codex"}`)}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("已断开客户端的请求应立即返回 context.Canceled，实得 %v", err)
 	}
 	select {

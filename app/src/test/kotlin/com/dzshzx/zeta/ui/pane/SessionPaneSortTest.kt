@@ -35,7 +35,7 @@ class SessionPaneSortTest : ComposeUiTest() {
     private fun session(title: String, pinned: Boolean = false, sessionLink: String = "") =
         SessionSummary(
             title,
-            "/home/u/.claude/projects/-w/$title.jsonl",
+            "/home/u/.codex/sessions/2026/12/05/$title.jsonl",
             "/w",
             title,
             "",

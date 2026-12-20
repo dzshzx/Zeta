@@ -8,25 +8,23 @@ import (
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
-// HarnessInfo 是一种工具（Claude Code、Antigravity CLI）的描述：叫什么、文件在哪、能做什么、各页用的表。
+// HarnessInfo 是一种工具（Antigravity CLI、Codex CLI）的描述：叫什么、文件在哪、能做什么、各页用的表。
 // 核心经 system.harnesses 下发（内容由 helper/harnessdef 给出），中枢按设备缓存，没连上时用自己编进去的那份，
 // 各端照它画，不按工具名分支。
 //
 // 前后兼容：客户端会一直连着比自己新的核心。字段只加不改；客户端忽略不认识的字段，认识的字段缺了按零值（能力为假、表为空）；
 // harnesses 里名字（Name）不认识的那一项整项忽略。
 type HarnessInfo struct {
-	// Name 是协议里的工具名（HarnessClaude、HarnessAgy）
+	// Name 是协议里的工具名（HarnessAgy、HarnessCodex）
 	Name  string       `json:"name"`
 	Names HarnessNames `json:"names"`
 	Files HarnessFiles `json:"files"`
-	// Login 是登录时粘贴的东西的格式：LoginCodeWithState 或 LoginCodeOrURL
+	// Login 是登录时粘贴的东西的格式：LoginCodeOrURL
 	Login string       `json:"login"`
 	Relay HarnessRelay `json:"relay"`
-	// RuleExample 是工具权限规则的写法举例（Bash(npm run test:*)、command(git status)）
-	RuleExample string `json:"rule_example"`
-	// EffortCommand 是终端中保存默认思考强度的斜杠命令（如 Claude Code 的 "/effort"）；没有对应命令时为空
-	EffortCommand string      `json:"effort_command,omitempty"`
-	Caps          HarnessCaps `json:"caps"`
+	// RuleExample 是工具权限规则的写法举例（command(git status)）
+	RuleExample string      `json:"rule_example"`
+	Caps        HarnessCaps `json:"caps"`
 	// PermissionModeOptions 是带叫法、说明与风险等级的结构化权限模式清单，按菜单顺序排列
 	PermissionModeOptions []HarnessOption `json:"permission_mode_options,omitempty"`
 	// DefaultMode 是没设权限模式时工具用的那个
@@ -57,37 +55,33 @@ type HarnessInfo struct {
 	// Tools 是给 Subagent 定义里的工具（tools）起叫法用的表：Common 为真的是编辑页上逐个勾选的常用工具（按这里的先后），
 	// 其余只在列出已选工具时用它的叫法；不在表里的工具照工具名显示
 	Tools []HarnessTool `json:"tools"`
-	// HookEvents 是钩子页（Caps.Pages 的 agy_hooks）支持的生命周期事件清单，按界面选择顺序；不支持钩子页时省略
+	// HookEvents 是钩子页（Caps.Pages 的 PageHooks）支持的生命周期事件清单，按界面选择顺序；不支持钩子页时省略
 	HookEvents []string `json:"hook_events,omitempty"`
 }
 
 // HarnessNames 是一种工具的几种叫法，都不分语言。
 type HarnessNames struct {
-	// Title 是界面上的名字（Claude Code、Antigravity）
+	// Title 是界面上的名字（Antigravity、Codex）
 	Title string `json:"title"`
-	// Short 是位置紧时的短名（Claude、Antigravity）
+	// Short 是位置紧时的短名（Antigravity、Codex）
 	Short string `json:"short"`
-	// CLI 是说命令行工具本身时的名字（Claude Code、Antigravity CLI）
+	// CLI 是说命令行工具本身时的名字（Antigravity CLI、Codex CLI）
 	CLI string `json:"cli"`
-	// Command 是终端里的命令（claude、agy）
+	// Command 是终端里的命令（agy、codex）
 	Command string `json:"command"`
-	// Site 是账号的网站（claude.ai）：账号同步来的 Skill、账号的 MCP 连接器在那里管；没有时省略
-	Site string `json:"site,omitempty"`
-	// Provider 是登录用的账号是哪家的（Google）：登录页说「使用 Google 账号登录」；为空时只说「要添加的账号」
+	// Provider 是登录用的账号是哪家的（Google、OpenAI）：登录页说「使用 Google 账号登录」；为空时只说「要添加的账号」
 	Provider string `json:"provider,omitempty"`
 }
 
 // HarnessFiles 是一种工具的文件和目录，给人看的写法（家目录写成 ~，工作区里的写相对路径）。
 type HarnessFiles struct {
-	// Instructions 是项目指令文件名（CLAUDE.md、AGENTS.md）；InstructionsAlt 是也认的另一个名字（GEMINI.md），没有时省略
+	// Instructions 是项目指令文件名（AGENTS.md）；InstructionsAlt 是也认的另一个名字（GEMINI.md），没有时省略
 	Instructions    string `json:"instructions"`
 	InstructionsAlt string `json:"instructions_alt,omitempty"`
-	// GlobalRules 是所有项目通用的用户级指令或规则文件（~/.claude/CLAUDE.md、~/.gemini/config/rules/AGENTS.md）
+	// GlobalRules 是所有项目通用的用户级指令或规则文件（~/.gemini/config/rules/AGENTS.md、~/.codex/AGENTS.md）
 	GlobalRules string `json:"global_rules"`
 	// RulesDir 是工作区里放规则文件（.md）的目录（.agents/rules），没有时省略
 	RulesDir string `json:"rules_dir,omitempty"`
-	// MemoryIndex 是自动记忆的索引文件名（MEMORY.md），没有自动记忆时为空
-	MemoryIndex string `json:"memory_index,omitempty"`
 	// ConfigDir、Settings、Agents、Skills：配置目录、用户设置文件、Subagent 目录、Skill 目录
 	ConfigDir string `json:"config_dir"`
 	Settings  string `json:"settings"`
@@ -95,8 +89,8 @@ type HarnessFiles struct {
 	Skills    string `json:"skills"`
 	// ReadonlySkills 是 Skills 之外这种工具也加载、Zeta 只读的 Skill 目录（.agents/skills、~/.agents/skills），没有时省略
 	ReadonlySkills []string `json:"readonly_skills,omitempty"`
-	// Hooks、ProjectHooks 是钩子页（Caps.Pages 的 agy_hooks）的用户级、项目级钩子文件；Sidecars 是 Sidecars 页
-	// （agy_sidecars）启停服务写的配置文件。没有这些页时省略
+	// Hooks、ProjectHooks 是钩子页（Caps.Pages 的 PageHooks）的用户级、项目级钩子文件；Sidecars 是 Sidecars 页
+	// （PageAgySidecars）启停服务写的配置文件。没有这些页时省略
 	Hooks        string `json:"hooks,omitempty"`
 	ProjectHooks string `json:"project_hooks,omitempty"`
 	Sidecars     string `json:"sidecars,omitempty"`
@@ -104,9 +98,9 @@ type HarnessFiles struct {
 
 // HarnessRelay 是这种工具接中转时的样子。
 type HarnessRelay struct {
-	// Protocol 是中转要讲的接口（Anthropic Messages、Gemini API）
+	// Protocol 是中转要讲的接口（Gemini API、OpenAI Responses）
 	Protocol string `json:"protocol"`
-	// KeyHint 是密钥输入框的占位（sk-…、AIza…）
+	// KeyHint 是密钥输入框的占位（AIza…、sk-…）
 	KeyHint string `json:"key_hint"`
 	// URLOptional：中转地址可以不填（不填时用官方地址）
 	URLOptional bool `json:"url_optional,omitempty"`
@@ -114,21 +108,15 @@ type HarnessRelay struct {
 
 // HarnessCaps 是一种工具能做的事，界面按它决定显示哪些入口。为假时省略。协同工作板不在这里：各端看对话状态里有没有 swarm。
 type HarnessCaps struct {
-	// MCPPanel：对话里能看和改 MCP 服务器（conv.mcp_*）
-	MCPPanel bool `json:"mcp_panel,omitempty"`
 	// Sandbox：起进程时能选沙箱（conv.set_sandbox）
 	Sandbox bool `json:"sandbox,omitempty"`
 	// AllowAll：有「本对话全部放行」（conv.set_allow_all）
 	AllowAll bool `json:"allow_all,omitempty"`
-	// AutoCompact：有自动压缩，设备设置里的自动压缩和压缩时机对它起作用
-	AutoCompact bool `json:"auto_compact,omitempty"`
 	// AutoCompactLimit：新对话默认值里能设自动压缩阈值（如 Codex 的 model_auto_compact_token_limit）
 	AutoCompactLimit bool `json:"auto_compact_limit,omitempty"`
 	// ContextWindow：新对话默认值里能设上下文窗口
 	ContextWindow bool `json:"context_window,omitempty"`
-	// AutoMemory：有自动记忆和它的开关
-	AutoMemory bool `json:"auto_memory,omitempty"`
-	// RuleFiles：记忆页列的是规则文件（规则目录里的 .md），不是自动记忆
+	// RuleFiles：记忆/规则页列的是规则文件（规则目录里的 .md）
 	RuleFiles bool `json:"rule_files,omitempty"`
 	// SkillToggle：Skill 能单独启停
 	SkillToggle bool `json:"skill_toggle,omitempty"`
@@ -138,8 +126,6 @@ type HarnessCaps struct {
 	ToolPermission bool `json:"tool_permission,omitempty"`
 	// PermissionRules：有工具权限规则表（settings 的 permissions.allow/ask/deny，配置页「工具权限」与 /permissions 入口）
 	PermissionRules bool `json:"permission_rules,omitempty"`
-	// PermissionExtras：工具权限页支持高级扩展配置（autoMode 规则集、额外工作目录、禁用跳过权限模式）
-	PermissionExtras bool `json:"permission_extras,omitempty"`
 	// SubagentEffort：Subagent 定义里能设思考强度（effort）
 	SubagentEffort bool `json:"subagent_effort,omitempty"`
 	// 子代理可在固定项之外选择设备模型，或在定义里指定工具白名单。
@@ -149,25 +135,20 @@ type HarnessCaps struct {
 	SubagentRawModel bool `json:"subagent_raw_model,omitempty"`
 	// AutoTitle：新对话一轮答完后请工具起标题（设备设置的自动标题对它起作用）
 	AutoTitle bool `json:"auto_title,omitempty"`
-	// Ultracode：有 Claude Code 的 Ultracode（每个任务都用 Workflow 工具编排多个子代理），对话里能开关（conv.ultracode）
-	Ultracode bool `json:"ultracode,omitempty"`
 	// Speed：模型清单里给了速度档（RelayModel.SpeedTiers）的模型，对话里能选快慢（conv.speed），新对话默认值里也能设
 	Speed bool `json:"speed,omitempty"`
 	// InProcessQuota：额度由核心在对话进程里问（conv.quota），客户端不自己读账号状态
 	InProcessQuota bool `json:"in_process_quota,omitempty"`
 	// CatalogModels：模型目录（config.models.read）就是工具自己的模型清单：设备设置与还没报清单的对话都用它，对话报的清单只用在该对话自己的输入栏
 	CatalogModels bool `json:"catalog_models,omitempty"`
-	// Effort 是思考强度怎么分档：EffortFixed 是固定的几档（EffortLevels），EffortPerModel 是每个模型各有几档（模型清单里给），
-	// 为空是不能设
+	// Effort 是思考强度怎么分档：EffortPerModel 是每个模型各有几档（模型清单里给），为空是不能设
 	Effort string `json:"effort,omitempty"`
-	// EffortLevels 是 Effort 为 EffortFixed 时的几档，从低到高
-	EffortLevels []string `json:"effort_levels,omitempty"`
 	// EffortStandalone 表示 EffortPerModel 工具的默认思考强度独立于默认模型存储（如 Codex 的 model_reasoning_effort），
 	// 未选具体模型、走中转或模型清单尚未声明档位时仍可配置，并支持清回工具内置默认。
 	EffortStandalone bool `json:"effort_standalone,omitempty"`
 	// HookToggle 是钩子页的启停粒度：HookTogglePerEntry（单条钩子独立开关）或 HookToggleGlobal（仅全局开关 name="*"）
 	HookToggle string `json:"hook_toggle,omitempty"`
-	// Pages 是这种工具另有的配置页（PageAgySettings），没有时省略
+	// Pages 是这种工具另有的配置页（PageAgySettings、PagePlugins、PageHooks、PageAgySidecars），没有时省略
 	Pages []string `json:"pages,omitempty"`
 }
 
@@ -209,15 +190,12 @@ type HarnessTool struct {
 
 // HarnessInfo.Login 的取值。
 const (
-	// LoginCodeWithState：粘贴浏览器里给的授权码，码里带着 #（后半是 state）
-	LoginCodeWithState = "code_with_state"
 	// LoginCodeOrURL：粘贴授权后跳转到的网址，或其中的授权码
 	LoginCodeOrURL = "code_or_url"
 )
 
 // HarnessCaps.Effort 的取值。
 const (
-	EffortFixed    = "fixed"
 	EffortPerModel = "per_model"
 )
 
@@ -225,11 +203,11 @@ const (
 const (
 	// HookTogglePerEntry：支持按单条钩子独立启停（如 Antigravity）
 	HookTogglePerEntry = "per_entry"
-	// HookToggleGlobal：仅支持全局启停（调用 name="*"，如 Claude Code、Codex）
+	// HookToggleGlobal：仅支持全局启停（调用 name="*"，如 Codex）
 	HookToggleGlobal = "global"
 )
 
-// 各工具支持的钩子生命周期事件清单（供 harnessdef 下发与 claudecfg 校验共用）。
+// 各工具支持的钩子生命周期事件清单（供 harnessdef 下发与 harnesscfg 校验共用）。
 var (
 	AgyHookEvents = []string{
 		"SessionStart",
@@ -238,33 +216,6 @@ var (
 		"PostToolUse",
 		"PostInvocation",
 		"Stop",
-	}
-	ClaudeHookEvents = []string{
-		"PreToolUse",
-		"PostToolUse",
-		"PostToolUseFailure",
-		"PermissionRequest",
-		"Notification",
-		"UserPromptSubmit",
-		"Stop",
-		"StopFailure",
-		"SubagentStart",
-		"SubagentStop",
-		"PreCompact",
-		"PostCompact",
-		"SessionStart",
-		"SessionEnd",
-		"Setup",
-		"TeammateIdle",
-		"TaskCompleted",
-		"ConfigChange",
-		"InstructionsLoaded",
-		"WorktreeCreate",
-		"WorktreeRemove",
-		"Elicitation",
-		"ElicitationResult",
-		"CwdChanged",
-		"FileChanged",
 	}
 	CodexHookEvents = []string{
 		"PreToolUse",
@@ -286,10 +237,11 @@ var (
 
 // HarnessCaps.Pages 的取值。
 const (
-	// Antigravity 的高级设置（config.agy.settings.*）、插件（config.plugins.*）、钩子（config.hooks.*）、Sidecars（config.sidecars.*）
+	// Antigravity 专属高级设置（config.agy.settings.*）与 Sidecars（config.sidecars.*），
+	// 以及跨工具共享的插件（config.plugins.*）与钩子（config.hooks.*）页。
 	PageAgySettings = "agy_settings"
-	PageAgyPlugins  = "agy_plugins"
-	PageAgyHooks    = "agy_hooks"
+	PagePlugins     = "plugins"
+	PageHooks       = "hooks"
 	PageAgySidecars = "agy_sidecars"
 )
 
@@ -419,11 +371,11 @@ func (h HarnessInfo) PermissionModeRisk(value string) string {
 	return ""
 }
 
-// FindHarness 是 list 里名字为 name 的那一项，没有时 ok 为假。不认识的名字不归成默认工具（比自己新的核心下发的工具也找得到），
-// 只规整大小写与首尾空白（不接受工具别名）；空串（旧数据里没写工具）是默认工具。
+// FindHarness 是 list 里名字为 name 的那一项，没有时 ok 为假。不认识的名字或空串一律不隐式回退。
 func FindHarness(list []HarnessInfo, name string) (HarnessInfo, bool) {
-	if name = strings.ToLower(strings.TrimSpace(name)); name == "" {
-		name = HarnessClaude
+	name = strings.ToLower(strings.TrimSpace(name))
+	if name == "" {
+		return HarnessInfo{}, false
 	}
 	for _, h := range list {
 		if h.Name == name {

@@ -1,6 +1,6 @@
 # 例外清单（app/src/test/kotlin/com/dzshzx/zeta/i18n/ChineseLiteralsTest.kt）：应用代码里可以留着的含中文字符串字面量。
 # 每行「路径 | 字面量里的一段 | 理由」；路径相对仓根，「字面量里的一段」写 * 时这个文件里含中文的字面量都算。
-# 日志调用（DiagLog、Log、xposed 的 log.info）的参数和 UiLanguage.forClaude { … } 里的字面量测试自己认，不用登记。
+# 日志调用（DiagLog、Log、xposed 的 log.info）的参数和 UiLanguage.forAgent { … } 里的字面量测试自己认，不用登记。
 # 条目对不上任何字面量时测试失败：字面量改掉了就删掉条目；界面上显示的字放进 app/src/main/locales，不加在这里。
 
 # 手机工具：结果、出错和参数说明是交给 Claude 的，固定用源语言（docs/i18n.md「不翻译的范围」）。界面上的工具名和标题已在文字表里。

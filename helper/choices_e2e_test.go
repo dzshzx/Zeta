@@ -8,9 +8,10 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/tests/contract/fakeagy"
 )
 
-// hostedArgs 是对话 view 背后托管的那个 Claude Code（这里是假 Claude）进程的命令行参数：按 conv.state 的 host_key
+// hostedArgs 是对话 view 背后托管的那个 host-run 进程的命令行参数：按 conv.state 的 host_key
 // 找托管目录，读它记的进程号，再读 /proc 里的命令行。
 func hostedArgs(t *testing.T, e *env, view *convView) []string {
 	t.Helper()
@@ -42,27 +43,27 @@ func wantModel(t *testing.T, args []string, model string) {
 
 func TestModelChoiceNotAwaitedStillPrecedesTheSend(t *testing.T) {
 	e, _ := coreEnv(t, "zeta-dev")
-	fakeClaudeIn(t, e, `{"steps":[{"text":"好"}]}`)
+	fakeAgyIn(t, e, []fakeagy.Turn{{Steps: []fakeagy.Step{{Text: "好"}}}})
 	c := startServe(t, e, testIdle)
 	view := &convView{}
-	c.send(`{"id":1,"method":"conv.open","conv":"a","cwd":` + quote(e.Home) + `}`)
+	c.send(`{"id":1,"method":"conv.open","conv":"a","harness":"agy","cwd":` + quote(e.Home) + `}`)
 	view.until(t, c, func(m obj) bool { return m["type"] == "zeta_reply" && m["id"] == json.Number("1") })
-	c.send(`{"id":2,"method":"conv.model","conv":"a","value":"sonnet"}`)
+	c.send(`{"id":2,"method":"conv.model","conv":"a","value":"gemini-flash-fake"}`)
 	c.send(`{"id":3,"method":"conv.send","conv":"a","text":"你好"}`)
 	view.until(t, c, func(m obj) bool { return m["type"] == "conv.turn" && m["phase"] == "finished" })
-	wantModel(t, hostedArgs(t, e, view), "sonnet")
+	wantModel(t, hostedArgs(t, e, view), "gemini-flash-fake")
 }
 
 func TestModelChoiceSurvivesHandover(t *testing.T) {
 	e, p := coreEnv(t, "zeta-dev")
-	fakeClaudeIn(t, e, `{"steps":[{"text":"好"}]}`)
+	fakeAgyIn(t, e, []fakeagy.Turn{{Steps: []fakeagy.Step{{Text: "好"}}}})
 
 	useBuild(t, "5")
 	a := startServe(t, e, testIdle)
 	before := &convView{}
-	a.send(`{"id":1,"method":"conv.open","conv":"a","cwd":` + quote(e.Home) + `}`)
+	a.send(`{"id":1,"method":"conv.open","conv":"a","harness":"agy","cwd":` + quote(e.Home) + `}`)
 	before.until(t, a, func(m obj) bool { return m["type"] == "zeta_reply" && m["id"] == json.Number("1") })
-	a.send(`{"id":2,"method":"conv.model","conv":"a","value":"sonnet"}`)
+	a.send(`{"id":2,"method":"conv.model","conv":"a","value":"gemini-flash-fake"}`)
 	before.until(t, a, func(m obj) bool { return m["type"] == "zeta_reply" && m["id"] == json.Number("2") })
 	key, _ := before.state["key"].(string)
 	old := corePid(p)
@@ -77,12 +78,12 @@ func TestModelChoiceSurvivesHandover(t *testing.T) {
 	if pid := corePid(p); pid == old || pid == 0 {
 		t.Fatalf("核心没换：旧 %d，现在 %d", old, pid)
 	}
-	b.send(`{"id":2,"method":"conv.open","conv":"a","cwd":` + quote(e.Home) + `,"choices":{"model":"sonnet"}}`)
+	b.send(`{"id":2,"method":"conv.open","conv":"a","harness":"agy","cwd":` + quote(e.Home) + `,"choices":{"model":"gemini-flash-fake"}}`)
 	view.until(t, b, func(m obj) bool { return m["type"] == "zeta_reply" && m["id"] == json.Number("2") })
-	if view.state["model"] != "sonnet" {
+	if view.state["model"] != "gemini-flash-fake" {
 		t.Fatalf("新开的对话的模型：%v", view.state["model"])
 	}
 	b.send(`{"id":3,"method":"conv.send","conv":"a","text":"你好"}`)
 	view.until(t, b, func(m obj) bool { return m["type"] == "conv.turn" && m["phase"] == "finished" })
-	wantModel(t, hostedArgs(t, e, view), "sonnet")
+	wantModel(t, hostedArgs(t, e, view), "gemini-flash-fake")
 }

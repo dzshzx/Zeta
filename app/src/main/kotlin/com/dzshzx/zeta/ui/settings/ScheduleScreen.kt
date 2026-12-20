@@ -27,7 +27,6 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
-import com.dzshzx.zeta.ui.components.miuix.SwitchWithDividerPreference
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -38,7 +37,7 @@ internal fun ScheduleEntry(backend: String, onOpen: () -> Unit) {
     val context = LocalContext.current
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { ScheduleStore.load(context) } }
     val tasks = ScheduleStore.observed.filter { it.backend == backend }
-    val enabled = tasks.filter { it.enabled }
+    val enabled = tasks.filter { it.enabled && !it.archived }
     val now = WallClock.instant()
     val zone = ZoneId.systemDefault()
     val next = enabled.mapNotNull { Schedules.nextTrigger(it.rule, now, zone) }.minOrNull()
@@ -140,12 +139,15 @@ private fun TaskList(
         tasks.forEach { task ->
             val summary = taskSummary(task, now, zone)
             item(key = task.id) {
-                SwitchWithDividerPreference(
+                ToggleableListRow(
                     title = task.name,
                     summary = summary,
-                    checked = task.enabled,
+                    checked = task.enabled && !task.archived,
+                    switchEnabled = !task.archived,
                     onCheckedChange = { on ->
-                        ScheduleStore.updateTask(app, task.id) { it.copy(enabled = on) }
+                        if (!task.archived) {
+                            ScheduleStore.updateTask(app, task.id) { it.copy(enabled = on) }
+                        }
                     },
                     onClick = { onEdit(task) },
                 )

@@ -9,7 +9,7 @@ import (
 )
 
 // 快照缓存命中时交回的是同一份指针，清掉后重读会换一份。
-func TestForgetSessionClearsAgyAndClaudeTrees(t *testing.T) {
+func TestForgetSessionClearsAgyTree(t *testing.T) {
 	const (
 		gone  = "60000000-0000-4000-8000-000000000001"
 		kept  = "60000000-0000-4000-8000-000000000002"
@@ -26,16 +26,12 @@ func TestForgetSessionClearsAgyAndClaudeTrees(t *testing.T) {
 		}
 	}
 	for _, id := range []string{gone, kept} {
-		sub := filepath.Join(e.Root, "-demo", id, "subagents", "agent-a9000000000000001")
-		write(sub+".meta.json", `{"agentType":"revise","description":"w","spawnDepth":1}`)
-		write(sub+".jsonl", `{"type":"user","uuid":"u1","timestamp":"2026-12-08T02:00:00Z","message":{"content":"run"}}`+"\n")
 		write(filepath.Join(e.Agy, "brain", id, ".system_generated", "subagents", child+".json"),
 			`{"conversationId":"`+child+`","subagentDescriptor":{"typeName":"worker","role":"w"},"state":"running"}`)
 	}
 	_, agyTree := e.agyAgentTree()
 	read := map[string]func(id string) *sessionproto.AgentTreeSnapshot{
-		"claude": func(id string) *sessionproto.AgentTreeSnapshot { return e.claudeAgentTree().ReadSummary(e.Root, id) },
-		"agy":    func(id string) *sessionproto.AgentTreeSnapshot { return agyTree.ReadSummary(e.Agy, id) },
+		"agy": func(id string) *sessionproto.AgentTreeSnapshot { return agyTree.ReadSummary(e.Agy, id) },
 	}
 	before := map[string]*sessionproto.AgentTreeSnapshot{}
 	for tool, f := range read {

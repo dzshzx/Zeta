@@ -50,7 +50,7 @@ kind = "设备清单解码测试里的假主机指纹（client/sshlink/host_test
 value = "bm90IGEga2V5"
 
 [[values]]
-kind = "MCP 服务器测试里的假 Token（claudecfg/mcp_test.go）"
+kind = "MCP 服务器测试里的假 Token（harnesscfg/mcp_test.go）"
 value = "tok-secret-1234567890"
 
 [[values]]

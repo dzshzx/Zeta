@@ -93,7 +93,7 @@ func TestSWRSwitchRenderAndZeroRefetchForImagesAndToolDetails(t *testing.T) {
 					l.Push(`{"type":"conv.state","conv":"` + convName + `","full":true,"session":"sA","key":"kA","title":"会话 Alpha"}`)
 					l.Push(uitest.ToolLooks(`{"type":"conv.items","conv":"` + convName + `","full":true,"at":0,"remove":0,"epoch":"eA1","digest":"dA3","prev_digest":"dA2","items":[
 						{"kind":"user","id":"uA","text":"Alpha 问题","images":[{"kind":"session","file":"/sA.jsonl","ref":"img-a"}]},
-						{"kind":"work","id":"wA","steps":[{"kind":"tool","id":"stepA","name":"Edit","input":{"file_path":"/w/a.go"},"status":"success","has_detail":true,"diff":{"path":"/w/a.go","numbered":true,"deferred":true,"added":1,"line_count":1}}]},
+						{"kind":"work","id":"wA","steps":[{"kind":"tool","id":"stepA","name":"edit_file","input":{"file_path":"/w/a.go"},"status":"success","has_detail":true,"diff":{"path":"/w/a.go","numbered":true,"deferred":true,"added":1,"line_count":1}}]},
 						{"kind":"answer","id":"aA","text":"Alpha 回答\n\n![pic](/w/pic-a.png)","answer_images":{"text":"Alpha 回答","groups":[[{"kind":"file","path":"/w/pic-a.png","version":"v1"}]]}}
 					]}`))
 				}

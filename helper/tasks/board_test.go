@@ -10,7 +10,7 @@ import (
 
 // 后台任务清单的归约。事件照 Claude Code 2.1.328 的真实输出删减。
 const (
-	bashCall = `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_0","name":"Bash",
+	bashCall = `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_0","name":"run_command",
         "input":{"command":"echo hello-bg; sleep 300","description":"ticker in background","run_in_background":true}}]},"parent_tool_use_id":null}`
 	bashListed  = `{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"bvsjk0cv8","task_type":"local_bash","description":"ticker in background"}]}`
 	bashStarted = `{"type":"system","subtype":"task_started","task_id":"bvsjk0cv8","tool_use_id":"toolu_0","description":"ticker in background","is_backgrounded":true,"task_type":"local_bash"}`
@@ -89,15 +89,15 @@ func TestStartedBeforeListedIsKeptUntilItGoesToTheBackground(t *testing.T) {
 
 func TestSubagentProgressAndReport(t *testing.T) {
 	b := New()
-	b.see(`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_0","name":"Agent","input":{"description":"look around","prompt":"look at the repo","subagent_type":"general-purpose","run_in_background":true}}]}}`, 0)
+	b.see(`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_0","name":"invoke_subagent","input":{"description":"look around","prompt":"look at the repo","subagent_type":"general-purpose","run_in_background":true}}]}}`, 0)
 	b.see(`{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"aa26421d62638ceff","task_type":"local_agent","subagent_type":"general-purpose","description":"look around"}]}`, 10)
 	b.see(`{"type":"system","subtype":"task_started","task_id":"aa26421d62638ceff","tool_use_id":"toolu_0","description":"look around","subagent_type":"general-purpose","is_backgrounded":true,"task_type":"local_agent","prompt":"look at the repo"}`, 10)
 	// 子代理自己的消息带 parent_tool_use_id，它的工具调用不算主对话的
-	b.see(`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_s0","name":"Bash","input":{"command":"echo from-sub"}}]},"parent_tool_use_id":"toolu_0"}`, 20)
+	b.see(`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_s0","name":"run_command","input":{"command":"echo from-sub"}}]},"parent_tool_use_id":"toolu_0"}`, 20)
 	if _, ok := b.calls.get("toolu_s0"); ok {
 		t.Error("子代理里的调用不该记下")
 	}
-	eq(t, "进展", b.see(`{"type":"system","subtype":"task_progress","task_id":"aa26421d62638ceff","description":"Running sub cmd","usage":{"total_tokens":23,"tool_uses":1,"duration_ms":3157},"last_tool_name":"Bash"}`, 3000), true)
+	eq(t, "进展", b.see(`{"type":"system","subtype":"task_progress","task_id":"aa26421d62638ceff","description":"Running sub cmd","usage":{"total_tokens":23,"tool_uses":1,"duration_ms":3157},"last_tool_name":"run_command"}`, 3000), true)
 	task := single(t, b)
 	eq(t, "kind", task.Kind, KindAgent)
 	eq(t, "agent type", task.AgentType, "general-purpose")
@@ -114,13 +114,13 @@ func TestSubagentProgressAndReport(t *testing.T) {
 	eq(t, "summary", task.Summary, "sub done REPORT")
 }
 
-func TestMonitorIsALocalBashTaskStartedByMonitor(t *testing.T) {
+func TestCodexExecCommandIsALocalBashTask(t *testing.T) {
 	b := New()
-	b.see(`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_1","name":"Monitor","input":{"description":"watch events","timeout_ms":60000,"command":"tail -f log"}}]}}`, 0)
+	b.see(`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_1","name":"exec_command","input":{"description":"watch events","cmd":"tail -f log"}}]}}`, 0)
 	b.see(`{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"bmql5uhd1","task_type":"local_bash","description":"watch events"}]}`, 0)
 	b.see(`{"type":"system","subtype":"task_started","task_id":"bmql5uhd1","tool_use_id":"toolu_1","description":"watch events","is_backgrounded":true,"task_type":"local_bash"}`, 0)
 	task := single(t, b)
-	eq(t, "kind", task.Kind, KindMonitor)
+	eq(t, "kind", task.Kind, KindCommand)
 	eq(t, "command", task.Command, "tail -f log")
 	eq(t, "readable", task.Readable(), true)
 }
@@ -151,7 +151,7 @@ func TestFailedCommandKeepsItsExitSummary(t *testing.T) {
 
 func TestReplayFromTheHelperCarriesTheCallAndStartTime(t *testing.T) {
 	b := New()
-	b.see(`{"type":"system","subtype":"task_started","task_id":"bvsjk0cv8","tool_use_id":"toolu_0","description":"ticker in background","task_type":"local_bash","zeta_at":1234,"zeta_tool":{"name":"Bash","input":{"command":"make test"}}}`, 9999)
+	b.see(`{"type":"system","subtype":"task_started","task_id":"bvsjk0cv8","tool_use_id":"toolu_0","description":"ticker in background","task_type":"local_bash","zeta_at":1234,"zeta_tool":{"name":"run_command","input":{"command":"make test"}}}`, 9999)
 	b.see(bashListed, 9999)
 	task := single(t, b)
 	eq(t, "started", task.StartedAt, 1234)
@@ -212,8 +212,8 @@ func TestTerminalTextAndElapsed(t *testing.T) {
 
 func TestRunningTasksAreReplayedWithTheirCallAndStartTime(t *testing.T) {
 	events := []string{
-		`{"type":"system","subtype":"task_started","task_id":"b1","tool_use_id":"toolu_0","description":"run tests","task_type":"local_bash","zeta_tool":{"name":"Bash","input":{"command":"make test","run_in_background":true}},"zeta_at":1795054409893}`,
-		`{"type":"system","subtype":"task_started","task_id":"a1","tool_use_id":"toolu_1","description":"review","task_type":"local_agent","prompt":"review it","zeta_tool":{"name":"Agent","input":{"prompt":"review it","subagent_type":"general-purpose"}},"zeta_at":1795054440000}`,
+		`{"type":"system","subtype":"task_started","task_id":"b1","tool_use_id":"toolu_0","description":"run tests","task_type":"local_bash","zeta_tool":{"name":"run_command","input":{"command":"make test","run_in_background":true}},"zeta_at":1795054409893}`,
+		`{"type":"system","subtype":"task_started","task_id":"a1","tool_use_id":"toolu_1","description":"review","task_type":"local_agent","prompt":"review it","zeta_tool":{"name":"invoke_subagent","input":{"prompt":"review it","subagent_type":"general-purpose"}},"zeta_at":1795054440000}`,
 		`{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"b1","task_type":"local_bash","description":"run tests"},{"task_id":"a1","task_type":"local_agent","subagent_type":"general-purpose","description":"review"}]}`,
 		`{"type":"system","subtype":"task_progress","task_id":"a1","description":"Running checks","usage":{"tool_uses":3}}`,
 	}
@@ -257,7 +257,7 @@ func TestRememberedCallsAreBounded(t *testing.T) {
 	calls := func(b *Board, ids ...int) {
 		var blocks []string
 		for _, i := range ids {
-			blocks = append(blocks, fmt.Sprintf(`{"type":"tool_use","id":"u%d","name":"Bash","input":{"command":"c%d"}}`, i, i))
+			blocks = append(blocks, fmt.Sprintf(`{"type":"tool_use","id":"u%d","name":"run_command","input":{"command":"c%d"}}`, i, i))
 		}
 		b.see(`{"type":"assistant","message":{"content":[`+strings.Join(blocks, ",")+`]}}`, 0)
 	}
@@ -282,8 +282,8 @@ func TestRememberedCallsAreBounded(t *testing.T) {
 // 停下的子代理被 SendMessage 续派：Claude Code 对同一个任务再发一次 task_started，带的是 SendMessage 调用（2.1.330 实测）。
 // 发起它的仍是原来的 Agent 调用，子代理查看页按它找记录。
 func TestResumedSubagentKeepsTheLaunchingCall(t *testing.T) {
-	agent := `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_agent","name":"Agent","input":{"description":"viewer","prompt":"build the viewer","subagent_type":"general-purpose","run_in_background":true}}]}}`
-	send := `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_send","name":"SendMessage","input":{"to":"a405","message":"go on"}}]}}`
+	agent := `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_agent","name":"invoke_subagent","input":{"description":"viewer","prompt":"build the viewer","subagent_type":"general-purpose","run_in_background":true}}]}}`
+	send := `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_send","name":"send_message","input":{"to":"a405","message":"go on"}}]}}`
 	listed := `{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"a405","task_type":"local_agent","subagent_type":"general-purpose","description":"viewer"}]}`
 	started := func(use, prompt string) string {
 		return `{"type":"system","subtype":"task_started","task_id":"a405","tool_use_id":"` + use + `","description":"viewer","subagent_type":"general-purpose","is_backgrounded":true,"task_type":"local_agent","prompt":"` + prompt + `"}`
@@ -318,7 +318,7 @@ func TestBoardRecognizesWorkflowAndSubagentTaskTypes(t *testing.T) {
 		}
 	}
 	b := New()
-	b.Observe([]byte(`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"wf1","name":"Workflow","input":{"prompt":"run checks"}}]}}`), 100)
+	b.Observe([]byte(`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"wf1","name":"run_workflow","input":{"prompt":"run checks"}}]}}`), 100)
 	b.Observe([]byte(`{"type":"system","subtype":"task_started","task_id":"t_wf","tool_use_id":"wf1","task_type":"workflow_subagent","description":"workflow step"}`), 110)
 	b.Observe([]byte(`{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"t_wf","task_type":"workflow_subagent","description":"workflow step"}]}`), 120)
 	task := single(t, b)

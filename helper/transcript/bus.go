@@ -1,0 +1,297 @@
+package transcript
+
+import (
+	"cmp"
+	"encoding/json"
+	"slices"
+	"strings"
+
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
+)
+
+// ApplyBusFrame 将 bridgeproto v2 中性总线帧归约进对话条目列表，无损承载实时 in_progress、
+// terminal 块、完整 locations[]、多份 diff[]、思考块与图文结果。
+func (r *Reducer) ApplyBusFrame(f bridgeproto.Frame, body bridgeproto.Body, now int64) bool {
+	return r.ApplyBusFrameForSession(f, body, now, "")
+}
+
+// ApplyBusFrameForSession 同 ApplyBusFrame，同时附带当前会话文件路径，供磁盘引用图片（Ref）定位原图。
+func (r *Reducer) ApplyBusFrameForSession(f bridgeproto.Frame, body bridgeproto.Body, now int64, sessionFile string) bool {
+	if f.ParentAgentID != "" {
+		return false
+	}
+	switch b := body.(type) {
+	case bridgeproto.MessageStartBody:
+		r.ApplyStream(StreamEvent{
+			Type:    "message_start",
+			Message: &Message{ID: b.MessageID, Model: b.Model},
+		}, now)
+		return true
+	case bridgeproto.ContentDeltaBody:
+		idx := b.BlockIndex
+		if r.message == "" {
+			r.ApplyStream(StreamEvent{
+				Type:    "message_start",
+				Message: &Message{ID: cmp.Or(b.MessageID, r.nextID("m"))},
+			}, now)
+		}
+		if _, ok := r.live[idx]; !ok {
+			if b.BlockKind == "thinking" {
+				r.ApplyStream(StreamEvent{
+					Type:         "content_block_start",
+					Index:        &idx,
+					ContentBlock: &Block{Type: "thinking", Fold: b.Fold},
+				}, now)
+			} else {
+				r.ApplyStream(StreamEvent{
+					Type:         "content_block_start",
+					Index:        &idx,
+					ContentBlock: &Block{Type: "text"},
+				}, now)
+			}
+		}
+		ev := StreamEvent{
+			Type:  "content_block_delta",
+			Index: &idx,
+			Delta: &struct {
+				Type     string `json:"type"`
+				Text     string `json:"text"`
+				Thinking string `json:"thinking"`
+			}{},
+		}
+		if b.BlockKind == "thinking" {
+			ev.Delta.Type = "thinking_delta"
+			ev.Delta.Thinking = b.Delta
+		} else {
+			ev.Delta.Type = "text_delta"
+			ev.Delta.Text = b.Delta
+		}
+		r.ApplyStream(ev, now)
+		return true
+	case bridgeproto.ContentBlockStopBody:
+		idx := b.BlockIndex
+		r.ApplyStream(StreamEvent{Type: "content_block_stop", Index: &idx}, now)
+		return true
+	case bridgeproto.AssistantMessageBody:
+		blocks := make([]Block, 0, len(b.Blocks))
+		for _, cb := range b.Blocks {
+			blocks = append(blocks, Block{
+				Type:     cb.Type,
+				Text:     cb.Text,
+				Thinking: cb.Thinking,
+				Fold:     cb.Fold,
+				ID:       cb.ToolID,
+				Name:     cb.ToolName,
+				Input:    cb.Input,
+			})
+		}
+		if len(blocks) > 0 {
+			r.ApplyAssistantAt(Message{
+				ID:      b.MessageID,
+				Model:   b.Model,
+				Content: Content{Blocks: blocks},
+			}, false, now)
+			return true
+		}
+		return false
+	case bridgeproto.ToolCallBody:
+		r.applyBusToolStart(b.ToolCallID, b.Name, b.RawInput, b.Locations, b.Diffs, b.Terminals, now)
+		return true
+	case bridgeproto.ToolUpdateBody:
+		r.applyBusToolProgress(b, now)
+		return true
+	case bridgeproto.ToolResultBody:
+		r.applyBusToolResult(b, now, sessionFile)
+		return true
+	default:
+		return false
+	}
+}
+
+func (r *Reducer) applyBusToolStart(
+	callID, name string,
+	rawInput json.RawMessage,
+	locs []bridgeproto.ToolLocation,
+	diffs []bridgeproto.ToolDiff,
+	terms []bridgeproto.ToolTerminalBlock,
+	now int64,
+) {
+	if callID == "" {
+		return
+	}
+	ref, exists := r.tools[callID]
+	if !exists {
+		s := &Step{
+			Kind:      StepTool,
+			ID:        callID,
+			Name:      cmp.Or(name, "tool"),
+			Input:     rawInput,
+			Status:    ToolRunning,
+			Subagent:  launchesSubagent(name),
+			StartedAt: now,
+		}
+		applyRichToolFields(s, locs, diffs, terms)
+		s.derive()
+		it := r.appendStep(s)
+		r.tools[callID] = stepRef{item: it, step: s}
+		return
+	}
+	s := ref.step
+	if name != "" {
+		s.Name = name
+	}
+	if len(rawInput) > 0 {
+		s.Input = rawInput
+	}
+	applyRichToolFields(s, locs, diffs, terms)
+	s.derive()
+	touchStep(ref.item, s)
+}
+
+func (r *Reducer) applyBusToolProgress(b bridgeproto.ToolUpdateBody, now int64) {
+	r.applyBusToolStart(b.ToolCallID, b.Name, b.RawInput, b.Locations, b.Diffs, b.Terminals, now)
+	ref, ok := r.tools[b.ToolCallID]
+	if !ok || ref.step == nil {
+		return
+	}
+	s := ref.step
+	if b.SubagentID != "" {
+		s.Subagent = true
+		s.agent = b.SubagentID
+	}
+	if txt := extractBusToolText(b.Content); txt != "" {
+		s.Result = txt
+	}
+	if len(b.Terminals) > 0 {
+		s.Look.LiveOutput = true
+	}
+	applyRichToolFields(s, b.Locations, b.Diffs, b.Terminals)
+	s.derive()
+	touchStep(ref.item, s)
+}
+
+func (r *Reducer) applyBusToolResult(b bridgeproto.ToolResultBody, now int64, sessionFile string) {
+	r.applyBusToolStart(b.ToolCallID, b.Name, nil, b.Locations, b.Diffs, b.Terminals, now)
+	ref, ok := r.tools[b.ToolCallID]
+	if !ok || ref.step == nil {
+		return
+	}
+	s := ref.step
+	if b.IsError || b.Status == bridgeproto.ToolFailed {
+		s.Status = ToolFailed
+	} else {
+		s.Status = ToolSuccess
+	}
+	if now > 0 {
+		s.EndedAt = now
+	}
+	if b.ExitCode != nil {
+		v := *b.ExitCode
+		s.exitCode = &v
+	}
+	text := b.Text
+	if text == "" {
+		text = extractBusToolText(b.Content)
+	}
+	s.Result = text
+	for _, blk := range b.Content {
+		if blk.Type == "image" {
+			if blk.Ref != "" {
+				s.Images = append(s.Images, Image{Kind: "session", Ref: blk.Ref, File: sessionFile})
+			} else if blk.Data != "" {
+				s.Images = append(s.Images, Image{Kind: "inline", Key: r.nextID("i"), Data: blk.Data})
+			}
+		}
+	}
+	if b.SubagentID != "" {
+		s.Subagent = true
+		s.agent = b.SubagentID
+	}
+	applyRichToolFields(s, b.Locations, b.Diffs, b.Terminals)
+	s.derive()
+	touchStep(ref.item, s)
+}
+
+func applyRichToolFields(s *Step, locs []bridgeproto.ToolLocation, diffs []bridgeproto.ToolDiff, terms []bridgeproto.ToolTerminalBlock) {
+	if len(locs) > 0 {
+		s.Locations = slices.Clone(locs)
+	}
+	if len(terms) > 0 {
+		s.Terminals = slices.Clone(terms)
+	}
+	if len(diffs) > 0 {
+		converted := make([]Diff, 0, len(diffs))
+		for _, d := range diffs {
+			converted = append(converted, busDiffToTranscriptDiff(d))
+		}
+		s.Diffs = converted
+		first := converted[0]
+		s.Diff = &first
+	}
+}
+
+func busDiffToTranscriptDiff(d bridgeproto.ToolDiff) Diff {
+	out := Diff{
+		Path:     d.Path,
+		Created:  d.OldText == nil,
+		Numbered: len(d.Hunks) > 0,
+	}
+	if len(d.Hunks) > 0 {
+		out.Hunks = make([]Hunk, 0, len(d.Hunks))
+		for _, h := range d.Hunks {
+			var lines []DiffLine
+			oldN, newN := h.OldStart, h.NewStart
+			for _, raw := range h.Lines {
+				switch {
+				case strings.HasPrefix(raw, "+"):
+					lines = append(lines, DiffLine{Kind: DiffAdded, Text: raw[1:], New: newN})
+					newN++
+				case strings.HasPrefix(raw, "-"):
+					lines = append(lines, DiffLine{Kind: DiffRemoved, Text: raw[1:], Old: oldN})
+					oldN++
+				default:
+					txt := raw
+					if strings.HasPrefix(raw, " ") {
+						txt = raw[1:]
+					}
+					lines = append(lines, DiffLine{Kind: DiffContext, Text: txt, Old: oldN, New: newN})
+					oldN++
+					newN++
+				}
+			}
+			out.Hunks = append(out.Hunks, Hunk{Lines: lines})
+		}
+	} else {
+		oldStr := ""
+		if d.OldText != nil {
+			oldStr = *d.OldText
+		}
+		oldLines := SplitDiffLines(oldStr)
+		newLines := SplitDiffLines(d.NewText)
+		edits := DiffLines(oldLines, newLines)
+		diffLines := make([]DiffLine, len(edits))
+		for i, e := range edits {
+			switch e.Op {
+			case DiffOpEqual:
+				diffLines[i] = DiffLine{Kind: DiffContext, Text: oldLines[e.OldIndex], Old: e.OldIndex + 1, New: e.NewIndex + 1}
+			case DiffOpDelete:
+				diffLines[i] = DiffLine{Kind: DiffRemoved, Text: oldLines[e.OldIndex], Old: e.OldIndex + 1}
+			case DiffOpInsert:
+				diffLines[i] = DiffLine{Kind: DiffAdded, Text: newLines[e.NewIndex], New: e.NewIndex + 1}
+			}
+		}
+		out.Hunks = GroupDiffLines(diffLines, DefaultDiffContext)
+		out.Numbered = len(out.Hunks) > 0
+	}
+	return out
+}
+
+func extractBusToolText(blocks []bridgeproto.ToolContentBlock) string {
+	var parts []string
+	for _, blk := range blocks {
+		if blk.Type == "text" && blk.Text != "" {
+			parts = append(parts, blk.Text)
+		}
+	}
+	return strings.Join(parts, "\n")
+}

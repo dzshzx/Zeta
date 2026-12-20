@@ -245,7 +245,7 @@ class ChatPolishAndStatsTest : ComposeUiTest() {
     }
 
     @Test
-    fun rememberTurnStatsDoesNotShiftDuringRewindWithEarlierHistory() {
+    fun rememberTurnStatsDoesNotShiftWithEarlierHistory() {
         val runtime = Fixtures.readyRuntime(app)
         val u1 = UserItem("u1", "一", roundLast = "a1")
         val a1 = AnswerItem("a1", "答一", streaming = false)
@@ -255,7 +255,6 @@ class ChatPolishAndStatsTest : ComposeUiTest() {
         runtime.conversations.current.core {
             it.copy(
                 busy = false,
-                rewinding = true,
                 usage =
                     UsageView(
                         earlier = true,

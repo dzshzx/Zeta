@@ -1,23 +1,47 @@
 # Go 核心约束与非显性边界
 
-RPC 方法、参数结构与状态机以源码为准（`helper/corehandlers.go`、`helper/conv/manager.go`、`helper/coreapi/`、`helper/sessionproto/`、`hub/mobile/`）；本文只记源码中读不出的跨端兼容与生命周期约束。
+RPC 方法、参数结构与状态机以源码为准（`helper/corehandlers.go`、`helper/conv/manager.go`、`helper/coreapi/`、`helper/sessionproto/`、`hub/mobile/`）；本文只记源码中读不出的架构边界、跨端兼容与生命周期约束。
+
+## 支持的工具与核心模块边界
+
+- **AGY-first & Codex 双引擎**：核心仅支持 **Antigravity CLI（`agy`，新建默认首选）** 与 **Codex CLI（`codex`）**，已彻底移除 Claude Code 运行时以及 Ultracode、Rewind、MCPPanel、autoMemory/autoDream、`claude.ai` 与原生 `cc-socks` handoff。`harnessdef.Lookup` 与 `sessionproto.ParseHarness` 严格 fail-closed 校验 `"agy"` / `"codex"`，缺失或传入 `"claude"` 一律报错；新建默认引擎经 `harnessdef.DefaultNew()` 取 `agy`，不作旧数据静默回退。
+- **核心包职责**：
+  - `helper/harnesscfg`（替代旧 `helper/claudecfg`）：管理 Antigravity 与 Codex 的配置、权限、MCP、插件、技能与默认项；其纯解析叶子包 `helper/harnesscfg/agyparse` 仅依赖 Go 标准库，隔离 Antigravity 路径、Git 工作区、MCP、模型与配置纯解析。
+  - `helper/sessionstore`（替代旧 `helper/claudestore`）：提供与具体工具无关的会话存储中性类型与通用读取/导出辅助，具体会话记录读写分别由 `helper/agystore` 与 `helper/codexstore` 提供。
+  - `helper/switchcli`（替代旧 `helper/claudeswitch`）：提供 `zeta-helper switch` 统一多工具（`agy` / `codex`）账号与中转冷切换入口。
+  - `helper/bridgeproto`：核心/托管进程与 `agybridge` / `codexbridge` 之间的强类型中性 NDJSON 总线协议（`bus_protocol: 2`），详述见 [总线协议](bridge-protocol.md)。
 
 ## 协议兼容性
 
-- **协议只往前改**：允许删除或改变字段和语义，不保留只为旧版本服务的分支。破坏性更新须在提交和发版说明中显式标明，同一版只递增一次 `helper/serve.go` 的 `serveProtocol` 和 `client/hostlink/serve.go` 的 `Protocol`。核心在 `core_hello` 报协议号，客户端在 `core.client` 报协议号，不一致或缺失时拒绝业务请求并提示更新。用户数据必须完整迁移。
+- **协议只往前改（Core v9 / AndroidBridge v2 / Bus v2）**：允许删除或改变字段和语义，不保留只为旧版本服务的分支。破坏性更新须在提交和发版说明中显式标明，同一版只递增一次 `helper/core.Protocol`（现为 `9`，`helper/serve.go` 的 `serveProtocol` 与 `client/hostlink/serve.go` 的 `Protocol` 同源对齐）。核心在 `core_hello` 报协议号，客户端必须先完成 `core.client` 握手并显式携带一致协议号，未握手或版本不一致时返回 `code: "protocol_mismatch"` 终态拒连并提示更新。Android 端与中枢 `hub/androidbridge` 同样执行双向 **Protocol v2** 握手（`hello` 与 `init` 均须携带 `protocol: 2`，失配返回 `code: "protocol_mismatch"`）。用户数据通过显式版本迁移完整承接。
 - **公共协议类型放 `helper/sessionproto`**：只放类型、常量与纯函数，不依赖核心其余包，供核心与 Go 客户端共用，不各写一份。
 - **回复中发送与排队元数据（`conv.send` / `conv.state`）**：
   - `conv.send` 的 `busy_mode` 可选值：`after_step`（默认，当前步骤完成后发送）、`interrupt`（立即打断当前轮并重开新轮）、`after_turn`（暂扣在核心会话层，整轮 `result` 后再开启新轮）。
   - `conv.interrupt` 只停核心已经收到的：客户端在消息还没送到时点停止，要在那条消息送到后再停一次。停止和消息一起到达命令行工具时，这一轮不会开始，也没有 `result`，只有这条消息的 `cancelled`；核心把它放回输入框，按已停止结束。
-  - `conv.state` 的 `queued[]` 各项携带 `wait_mode`（`after_step` / `interrupt` / `after_turn`）与 `can_cancel`（布尔值，缺失按 `true`）：声明 `step_inject_non_cancellable_v1` 能力的引擎（Codex、Antigravity）在 `after_step` 提前递入子进程后标 `can_cancel: false`，两端据此隐藏/禁用单条撤回与删除入口，仅保留 `conv.steer`（立即打断并发送）。
+  - `conv.state` 的 `queued[]` 各项携带 `wait_mode`（`after_step` / `interrupt` / `after_turn`）与 `can_cancel`（布尔值，缺失按 `true`）：声明 `step_inject_non_cancellable_v1` 能力的引擎（Antigravity、Codex）在 `after_step` 提前递入子进程后标 `can_cancel: false`，两端据此隐藏/禁用单条撤回与删除入口，仅保留 `conv.steer`（立即打断并发送）。
 - **Codex 异步提问**：`prompts[].async_question` 为真时仍可发消息，同步审批优先。按 `questions[].answer_key` 关联同名问题，`conv.answer` 只交回实际作答的项，全部跳过时只收起请求。非空回答随原提问的控制应答提交，桥接只向当前轮次插话，先于等整轮结束的消息送达。原轮已结束或插话失败时退回输入栏。同组部分问题已答时，沿用原请求号更新剩余问题。另一端已答的题和本轮结束时的待答提醒会撤回，未发送的文字留给用户自行发送。
 - **会话标题**：`conv.state.title` 只传正式标题，`preview` 单独传首句。界面显示时才用首句补空标题，重新打开会话时两者分别传回。
-- **本轮开始时刻（`conv.state.turn_started_at`）**：核心在每轮开始时（发出消息、Claude Code 自己起一轮、排队消息接着开始）按主机时钟记下，在忙时下发，闲着为 0。中枢拿它与执行树根节点的 `startedAt`（同一台主机的时钟，取自工具记录）比较，判定本轮派出的子代理，按秒取整（Antigravity 记录只精确到秒），只认核心报的忙碌。核心接回托管进程时不知道本轮何时开始，下发 0，此时只按在跑的节点算。
-- **工作流（Claude Code 的 Workflow）与协同队伍（Antigravity swarm）不混进执行树**：`conv.agent_tree` 推送仍带工作流的节点，`sessionproto.SplitWorkflowNodes` 把它们分出来，`AgentTreeState.Workflows` 单独给每次运行的进度，`Roots` 与各计数只管其余的。在跑时以后台任务的进度为准（有没开始的阶段和排队的），结束后以磁盘上的整份结果为准。
+- **本轮开始时刻（`conv.state.turn_started_at`）**：核心在每轮开始时（发出消息、引擎自行起轮、排队消息接着开始）按主机时钟记下，在忙时下发，闲着为 0。中枢拿它与执行树根节点的 `startedAt`（同一台主机的时钟，取自工具记录）比较，判定本轮派出的子代理，按秒取整（Antigravity 记录只精确到秒），只认核心报的忙碌。核心接回托管进程时不知道本轮何时开始，下发 0，此时只按在跑的节点算。
+- **工作流（Workflow）与协同队伍（Antigravity swarm）不混进执行树**：`conv.agent_tree` 推送仍带工作流的节点，`sessionproto.SplitWorkflowNodes` 把它们分出来，`AgentTreeState.Workflows` 单独给每次运行的进度，`Roots` 与各计数只管其余的。在跑时以后台任务的进度为准（有没开始的阶段和排队的），结束后以磁盘上的整份结果为准。
 - **协同成员的身份取自协调者交办的原话**（`helper/agystore/swarm_identity.go`）：`identity` 原样下发，`kind` 只决定头像画哪种；读不出时身份留空、按普通成员画，不按名字猜。
-- **主机级配置（`system.settings` / `system.set_settings` / `system.settings_watch`）**：归属某台主机的配置（`default_harness`、`auto_title`、`auto_compact_percent`、`default_cwd`、`idle_minutes`）统一存放在该主机 `~/.config/<ZETA_NAME>/settings.json`，由核心在起进程与生成标题时直接生效并经 `system.settings_watch` 实时推送给所有已连接端；修改时支持 `if_unset` 仅填未显式设过项（用于旧客户端首次上迁）。`autoCompactEnabled` 直接读写 `~/.claude/settings.json`，各端不另存副本。
-- **工具描述排序唯一来源**：`helper/harnessdef.Infos` 按 `names.title` 字母序排列并经 `system.harnesses` 下发，两端照此顺序展示；`harnessdef.All` 保持原序以决定钩子认领与默认推荐。
-- **用量计时与提示种类码**：Claude 原生流式计时仅在 `content_block_start` 直接携带正文/思考文本或首个非空 `text_delta`/`thinking_delta`/`input_json_delta` 到达时记录 TTFT（空 `tool_use` 块头不抢先计时）；`usage.turn_stats` 按稳定 `turn_id` 下发全量轮次预格式化读数，`usage.turns` 截断保留最近 50 轮结构化明细（含 `turn_id`/`ttft`/`speed`），客户端查不到对应 `turns` 项时回退展示 `turn_stats` 文本。`NoticeItem` 种类码（如 `noticeCompacted*`、`noticeHookContext`）在核心侧与 `core/ChatModels.kt` 的 `NoticeCode` 集中定义，UI 层不裸写字符串。
+- **主机级配置（`system.settings` / `system.set_settings` / `system.settings_watch`）**：归属某台主机的配置（`default_harness`、`auto_title`、`default_cwd`、`idle_minutes`）统一存放在该主机 `~/.config/<ZETA_NAME>/settings.json`，由核心在起进程与生成标题时直接生效并经 `system.settings_watch` 实时推送给所有已连接端；修改时支持 `if_unset` 仅填未显式设过项（用于旧客户端首次上迁）。Codex 自动压缩上限归各自 `config.toml` 经 `harnesscfg` 管理，核心不再维护宿主级 `~/.claude/settings.json` 副本。
+- **工具描述排序唯一来源**：`helper/harnessdef.Infos` 按 `names.title` 字母序排列并经 `system.harnesses` 下发，两端照此顺序展示；`harnessdef.All` 按默认推荐序（Antigravity 优先、Codex 次之）排列。
+- **用量计时与提示种类码**：`agybridge` 与 `codexbridge` 经 `bridgeproto` 上报步级计时（`StepTiming`）与独立 `thought_tokens`；`usage.turn_stats` 按稳定 `turn_id` 下发全量轮次预格式化读数，`usage.turns` 截断保留最近 50 轮结构化明细（含 `turn_id`/`ttft`/`speed`/`thought_tokens`），客户端查不到对应 `turns` 项时回退展示 `turn_stats` 文本。`NoticeItem` 种类码（如 `noticeCompacted*`、`noticeHookContext`）在核心侧与 `core/ChatModels.kt` 的 `NoticeCode` 集中定义，UI 层不裸写字符串。
+
+## Host 侧一次性迁移（`migratev2`）与 D7 存储管理
+
+- **Host 侧一次性事务迁移（`helper/internal/migratev2`）**：将旧 v1 主机配置无损升级至 schema v2，全部历史 `"claude"` 兼容字面量严格隔离在此包内，且不触碰 `~/.claude`：
+  - `commands.json` 升级为显式携带 `harness` 的 v2 格式（历史裸键显式标 `"claude"`，绝不静默改写为 `"agy"`）；
+  - `context-windows.json` 包装为 `{"schema_version": 2, "windows": {...}}`（裸模型键显式标 `"claude:<model>"`）；
+  - `settings.json` 吸收旧 `idle-minutes` 并清理已退出的 `"claude"` 默认引擎，仅在提交后删除 `idle-minutes`；
+  - `session-accounts.jsonl` 与 `rate-limits.jsonl` 将空 `tool` 行回填为显式 `"claude"`，保留全部历史行供只读用量统计；
+  - 经 `helper/filelock` 独占锁串行执行，落盘前全量校验（损坏/截断/高版本一律 fail-closed、零改写原文件），按 `.pre-v2.bak` 备份 → `.v2.staged` 暂存 → `helper/atomicfile` 原子替换 → `.migrate-v2.done` 提交标记推进，重复执行完全幂等。
+- **D7 存储清理项（`helper/internal/harness/`）**：已移除全部 `~/.claude` 存储项与 `cleanupPeriodDays`，主机侧保留四类按工具归组的清理计划与对话项目汇总：
+  - `agy-cache`：清理 `~/.gemini/antigravity-cli/{cache,scratch,crashes}` 中非符号链接旧条目（跳过 10 分钟内新鲜文件，严禁触碰 OAuth 凭据、`settings.json`、`mcp*`、`plugin_data` 与会话目录）。
+  - `agy-orphan`：双向扫描 `conversations`/`annotations`/`presence` 缺少对应 `brain/<id>` 的文件，以及 `brain/<id>` 既无 `conversations/<id>.{pb,db}` 又无有效 `transcript.jsonl` 的孤立/空目录（跳过活跃会话、子代理与 10 分钟内新鲜文件，按子目录拆 `parts`）。
+  - `agy-logs`：清理 `~/.gemini/antigravity-cli/log` 运行日志。
+  - `codex-logs`：清理 Codex 运行日志。
+  - 对话记录按 `__agy__`（合并 `brain/<id>`、`conversations/<id>.{db,db-wal,db-shm,pb,lock}` 及共享摘要索引 `Rest`）与 `__codex__` 汇总。
 
 ## 侧栏会话顺序
 

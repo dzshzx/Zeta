@@ -90,9 +90,9 @@ class ChatModelMenuTest : ComposeUiTest() {
             }
         }
         // 空态胶囊仅显示并切换 Agent，不含模型名与模型选项
-        compose.onNodeWithText(Harnesses.title(Harnesses.CLAUDE)).assertExists()
-        compose.tap(Harnesses.title(Harnesses.CLAUDE))
         compose.onNodeWithText(Harnesses.title(Harnesses.AGY)).assertExists()
+        compose.tap(Harnesses.title(Harnesses.AGY))
+        compose.onNodeWithText(Harnesses.title(Harnesses.CODEX)).assertExists()
         assertTrue(
             "Agent 胶囊菜单不应混入模型选项",
             compose.onAllNodesWithText(Strings.settingsModelMore()).fetchSemanticsNodes().isEmpty(),
@@ -108,7 +108,7 @@ class ChatModelMenuTest : ComposeUiTest() {
         assertTrue(
             "底栏模型菜单不应混入 Agent 选项",
             compose
-                .onAllNodesWithText(Harnesses.title(Harnesses.AGY))
+                .onAllNodesWithText(Harnesses.title(Harnesses.CODEX))
                 .fetchSemanticsNodes()
                 .isEmpty(),
         )

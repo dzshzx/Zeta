@@ -46,50 +46,49 @@ func runPresentCases(t *testing.T, cases []presentCase) {
 	}
 }
 
-func TestPresentClaudeTools(t *testing.T) {
+func TestPresentNativeTools(t *testing.T) {
 	longCmd := strings.Repeat("a", 85)
 	runPresentCases(t, []presentCase{
-		{"bash-desc", "Bash", `{"description":"跑单元测试","command":"go test ./..."}`, "zh-Hans", IconTerminal, "跑单元测试", "go test ./...", "", ""},
-		{"bash-first-line", "Bash", `{"command":"\n  ls -la\nsecond line"}`, "zh-Hans", IconTerminal, "ls -la", "\n  ls -la\nsecond line", "", ""},
-		{"bash-trunc", "Bash", `{"command":"` + longCmd + `"}`, "en", IconTerminal, strings.Repeat("a", 80) + "…", longCmd, "", ""},
-		{"bash-empty-zh", "Bash", `{}`, "zh-Hans", IconTerminal, "执行命令", "", "", ""},
-		{"bash-empty-en", "Bash", `{}`, "en", IconTerminal, "Run command", "", "", ""},
-		{"read-zh", "Read", `{"file_path":"/workspace/app/Main.kt"}`, "zh-Hans", IconCode, "读取 Main.kt", "/workspace/app/Main.kt", "", ""},
-		{"read-doc-zh", "Read", `{"file_path":"/workspace/README.md"}`, "zh-Hans", IconFile, "读取 README.md", "/workspace/README.md", "", ""},
-		{"read-video-zh", "Read", `{"file_path":"/tmp/Screenrecorder.mp4"}`, "zh-Hans", IconVideo, "读取 Screenrecorder.mp4", "/tmp/Screenrecorder.mp4", "", ""},
-		{"read-dir-en", "Read", `{"file_path":"/workspace/dir/"}`, "en", IconFile, "Read dir", "/workspace/dir/", "", ""},
-		{"read-image", "Read", `{"file_path":"/workspace/shots/Chat-Light.PNG"}`, "zh-Hans", IconImage, "读取 Chat-Light.PNG", "/workspace/shots/Chat-Light.PNG", "", ""},
-		{"write-en", "Write", `{"file_path":"/a/b.go","content":"package a"}`, "en", IconEdit, "Write b.go", "/a/b.go\n\npackage a", "", ""},
-		{"edit-zh", "Edit", `{"file_path":"/a/b.go","old_string":"old","new_string":"new"}`, "zh-Hans", IconEdit, "编辑 b.go", "/a/b.go\n\n- old\n+ new", "", ""},
-		{"notebook-en", "NotebookEdit", `{"notebook_path":"/w/demo.ipynb"}`, "en", IconEdit, "Edit demo.ipynb", "/w/demo.ipynb", "", ""},
-		{"grep-zh", "Grep", `{"pattern":"PresentTool"}`, "zh-Hans", IconSearch, "搜索 PresentTool", "", `"pattern"`, ""},
-		{"glob-en", "Glob", `{"pattern":"**/*.go"}`, "en", IconSearch, "Find files **/*.go", "", `"pattern"`, ""},
-		{"websearch-en", "WebSearch", `{"query":"golang myers diff"}`, "en", IconGlobe, "Search the web: golang myers diff", "golang myers diff", "", ""},
-		{"webfetch-zh", "WebFetch", `{"url":"https://go.dev/doc/effective_go","prompt":"summarize"}`, "zh-Hans", IconGlobe, "读取网页 go.dev", "https://go.dev/doc/effective_go\n\nsummarize", "", ""},
-		{"agent-zh", "Agent", `{"description":"审查代码","prompt":"check helper/"}`, "zh-Hans", IconAgent, "子代理：审查代码", "check helper/", "", ""},
-		{"task-en", "Task", `{"prompt":"investigate"}`, "en", IconAgent, "Subagent: investigate", "investigate", "", ""},
-		{"ask-en", "AskUserQuestion", `{"questions":[]}`, "en", IconQuestion, "Ask you a question", "", `"questions"`, ""},
-		{"plan-zh", "ExitPlanMode", `{"plan":"1. step one"}`, "zh-Hans", IconChecklist, "提交计划", "1. step one", "", ""},
-		{"plan-json-en", "ExitPlanMode", `{"other":true}`, "en", IconChecklist, "Submit plan", "", `"other": true`, ""},
-		{"workflow-script", "Workflow", `{"script":"run(() => a && b)\nnext()"}`, "zh-Hans", IconSparkle, "运行工作流", "run(() => a && b)\nnext()", "", ""},
-		{"json-not-escaped", "Skill", `{"skill":"x","args":"a => b"}`, "zh-Hans", IconSparkle, "Skill x", "", "a => b", ""},
-		{"skill-zh", "Skill", `{"skill":"code-review"}`, "zh-Hans", IconSparkle, "Skill code-review", "", `"skill"`, ""},
+		{"cmd-desc", "run_command", `{"description":"跑单元测试","command":"go test ./..."}`, "zh-Hans", IconTerminal, "跑单元测试", "go test ./...", "", ""},
+		{"cmd-first-line", "run_command", `{"command":"\n  ls -la\nsecond line"}`, "zh-Hans", IconTerminal, "ls -la", "\n  ls -la\nsecond line", "", ""},
+		{"cmd-trunc", "run_command", `{"command":"` + longCmd + `"}`, "en", IconTerminal, strings.Repeat("a", 80) + "…", longCmd, "", ""},
+		{"cmd-empty-zh", "run_command", `{}`, "zh-Hans", IconTerminal, "执行命令", "", "", ""},
+		{"cmd-empty-en", "run_command", `{}`, "en", IconTerminal, "Run command", "", "", ""},
+		{"read-zh", "read_file", `{"file_path":"/workspace/app/Main.kt"}`, "zh-Hans", IconCode, "读取 Main.kt", "/workspace/app/Main.kt", "", ""},
+		{"read-doc-zh", "read_file", `{"file_path":"/workspace/README.md"}`, "zh-Hans", IconFile, "读取 README.md", "/workspace/README.md", "", ""},
+		{"read-video-zh", "read_file", `{"file_path":"/tmp/Screenrecorder.mp4"}`, "zh-Hans", IconVideo, "读取 Screenrecorder.mp4", "/tmp/Screenrecorder.mp4", "", ""},
+		{"read-dir-en", "read_file", `{"file_path":"/workspace/dir/"}`, "en", IconFile, "Read dir", "/workspace/dir/", "", ""},
+		{"read-image", "read_file", `{"file_path":"/workspace/shots/Chat-Light.PNG"}`, "zh-Hans", IconImage, "读取 Chat-Light.PNG", "/workspace/shots/Chat-Light.PNG", "", ""},
+		{"write-en", "write_file", `{"file_path":"/a/b.go","content":"package a"}`, "en", IconEdit, "Write b.go", "/a/b.go\n\npackage a", "", ""},
+		{"edit-zh", "edit_file", `{"file_path":"/a/b.go","old_string":"old","new_string":"new"}`, "zh-Hans", IconEdit, "编辑 b.go", "/a/b.go\n\n- old\n+ new", "", ""},
+		{"patch-en", "apply_patch", `{"path":"/w/demo.go"}`, "en", IconEdit, "Edit demo.go", "/w/demo.go", "", ""},
+		{"grep-zh", "grep_search", `{"pattern":"PresentTool"}`, "zh-Hans", IconSearch, "搜索 PresentTool", "", `"pattern"`, ""},
+		{"glob-en", "find_by_name", `{"pattern":"**/*.go"}`, "en", IconSearch, "Find files **/*.go", "", `"pattern"`, ""},
+		{"websearch-en", "search_web", `{"query":"golang myers diff"}`, "en", IconGlobe, "Search the web: golang myers diff", "golang myers diff", "", ""},
+		{"webfetch-zh", "read_url_content", `{"url":"https://go.dev/doc/effective_go"}`, "zh-Hans", IconGlobe, "读取网页 go.dev", "https://go.dev/doc/effective_go", "", ""},
+		{"agent-zh", "invoke_subagent", `{"description":"审查代码","prompt":"check helper/"}`, "zh-Hans", IconAgent, "子代理：审查代码", "check helper/", "", ""},
+		{"spawn-en", "spawn_agent", `{"prompt":"investigate"}`, "en", IconAgent, "Subagent: investigate", "investigate", "", ""},
+		{"ask-en", "ask_question", `{"questions":[]}`, "en", IconQuestion, "Ask you a question", "", `"questions"`, ""},
+		{"plan-zh", "exit_plan_mode", `{"plan":"1. step one"}`, "zh-Hans", IconChecklist, "提交计划", "1. step one", "", ""},
+		{"plan-json-en", "exit_plan_mode", `{"other":true}`, "en", IconChecklist, "Submit plan", "", `"other": true`, ""},
+		{"workflow-desc", "run_workflow", `{"Description":"run(() => a && b)\nnext()"}`, "zh-Hans", IconSparkle, "运行工作流", "run(() => a && b)\nnext()", "", ""},
+		{"json-not-escaped", "mcp__demo__run", `{"skill":"x","args":"a => b"}`, "zh-Hans", IconPuzzle, "demo · run", "", "a => b", ""},
 	})
-	if got := PresentLook("Bash", rawJSON(`{}`), "zh-Hans").Title; got != "执行命令" {
+	if got := PresentLook("run_command", rawJSON(`{}`), "zh-Hans").Title; got != "执行命令" {
 		t.Fatalf("PresentLook fallback = %q", got)
 	}
 	for _, tc := range []struct {
 		name, input, want string
 	}{
-		{"Read", `{"file_path":"/workspace/app/Main.kt"}`, "/workspace/app/Main.kt"},
-		{"Write", `{"file_path":"/a/b.go","content":"package a"}`, "/a/b.go"},
-		{"Edit", `{"file_path":"/a/b.go","old_string":"old","new_string":"new"}`, "/a/b.go"},
-		{"NotebookEdit", `{"notebook_path":"/w/demo.ipynb"}`, "/w/demo.ipynb"},
+		{"read_file", `{"file_path":"/workspace/app/Main.kt"}`, "/workspace/app/Main.kt"},
+		{"write_file", `{"file_path":"/a/b.go","content":"package a"}`, "/a/b.go"},
+		{"edit_file", `{"file_path":"/a/b.go","old_string":"old","new_string":"new"}`, "/a/b.go"},
+		{"apply_patch", `{"path":"/w/demo.go"}`, "/w/demo.go"},
 		{"read_file", `{"Path":"/workspace/app/Main.kt"}`, "/workspace/app/Main.kt"},
 		{"write_file", `{"Path":"/workspace/New.kt","Content":"package app\n"}`, "/workspace/New.kt"},
 		{"edit_file", `{"Path":"/workspace/Main.kt","Target":"a","Replacement":"b"}`, "/workspace/Main.kt"},
-		{"Bash", `{"command":"ls"}`, ""},
-		{"Grep", `{"pattern":"foo","path":"/workspace"}`, ""},
+		{"run_command", `{"command":"ls"}`, ""},
+		{"grep_search", `{"pattern":"foo","path":"/workspace"}`, ""},
 	} {
 		if got := PresentLook(tc.name, rawJSON(tc.input), "zh-Hans").Path; got != tc.want {
 			t.Errorf("PresentLook(%s).Path = %q, want %q", tc.name, got, tc.want)
@@ -97,20 +96,13 @@ func TestPresentClaudeTools(t *testing.T) {
 	}
 }
 
-func TestPresentTodoTools(t *testing.T) {
+func TestPresentStepsTools(t *testing.T) {
 	runPresentCases(t, []presentCase{
-		{"create-zh", "TaskCreate", `{"subject":"补齐单测"}`, "zh-Hans", IconChecklist, "新建任务：补齐单测", "", `"subject"`, ""},
-		{"create-en", "TaskCreate", `{"title":"Add tests"}`, "en", IconChecklist, "New task: Add tests", "", `"title"`, ""},
-		{"start-zh", "TaskUpdate", `{"taskId":"3","status":"in_progress"}`, "zh-Hans", IconChecklist, "开始任务 #3", "", `"taskId"`, ""},
-		{"complete-en", "TaskUpdate", `{"task_id":"3","status":"completed"}`, "en", IconChecklist, "Complete task #3", "", `"task_id"`, ""},
-		{"delete-zh", "TaskUpdate", `{"taskId":"4","status":"deleted"}`, "zh-Hans", IconChecklist, "删除任务 #4", "", `"status"`, ""},
-		{"update-en", "TaskUpdate", `{"taskId":"5","status":"pending"}`, "en", IconChecklist, "Update task #5", "", `"status"`, ""},
-		{"list-zh", "TaskList", `{}`, "zh-Hans", IconChecklist, "查看任务清单", "", "", ""},
-		{"get-en", "TaskGet", `{"taskId":"7"}`, "en", IconChecklist, "View task #7", "", `"taskId"`, ""},
-		{"write-1-en", "TodoWrite", `{"todos":[{"content":"a"}]}`, "en", IconChecklist, "Update task list (1 item)", "", `"todos"`, ""},
-		{"write-2-en", "TodoWrite", `{"todos":[{"content":"a"},{"content":"b"}]}`, "en", IconChecklist, "Update task list (2 items)", "", `"todos"`, ""},
-		{"write-2-zh", "TodoWrite", `{"todos":[{"content":"a"},{"content":"b"}]}`, "zh-Hans", IconChecklist, "更新任务清单（2 项）", "", `"todos"`, ""},
-		{"write-empty-zh", "TodoWrite", `{}`, "zh-Hans", IconChecklist, "更新任务清单", "", "", ""},
+		{"steps-1-en", "update_steps", `{"steps":[{"title":"a"}]}`, "en", IconChecklist, "Update checklist (1)", "[ ] a", "", ""},
+		{"steps-2-en", "update_steps", `{"steps":[{"title":"a"},{"title":"b"}]}`, "en", IconChecklist, "Update checklist (2)", "[ ] a\n[ ] b", "", ""},
+		{"steps-2-zh", "update_steps", `{"steps":[{"title":"a"},{"title":"b"}]}`, "zh-Hans", IconChecklist, "更新步骤清单（2 项）", "[ ] a\n[ ] b", "", ""},
+		{"steps-empty-zh", "update_steps", `{}`, "zh-Hans", IconChecklist, "更新步骤清单", "", "", ""},
+		{"plan-2-en", "update_plan", `{"steps":[{"title":"a"},{"title":"b"}]}`, "en", IconChecklist, "Update checklist (2)", "[ ] a\n[ ] b", "", ""},
 	})
 }
 

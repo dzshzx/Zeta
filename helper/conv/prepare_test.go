@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
@@ -27,8 +28,14 @@ func TestPrepare(t *testing.T) {
 	if len(init) != 1 {
 		t.Fatalf("initialize：%v", init)
 	}
-	h.feed(c, l, `{"type":"control_response","response":{"subtype":"success","request_id":"`+init[0]["request_id"].(string)+
-		`","response":{"commands":[{"name":"review"}],"models":[{"value":"default"}]}}}`)
+	initResult, err := bridgeproto.MarshalControlResult(bridgeproto.InitializeResult{
+		Commands: []bridgeproto.SlashCommand{{Name: "review"}},
+		Models:   []bridgeproto.ModelOption{{Value: "default"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.respond(c, l, init[0]["request_id"].(string), string(initResult), "")
 	commands, _ := h.state(1, "commands").([]any)
 	models, _ := h.state(1, "models").([]any)
 	if len(commands) != 1 || len(models) != 1 {
@@ -64,11 +71,11 @@ func TestPreparedProcessReleasedWhenIdle(t *testing.T) {
 
 func TestPrepareFailsOrBlocked(t *testing.T) {
 	h := newHarness(t)
-	h.m.deps.Host.Start = func(host.StartOptions) (Link, error) { return nil, errors.New("没有 claude") }
+	h.m.deps.Host.Start = func(host.StartOptions) (Link, error) { return nil, errors.New("没有 agy") }
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
 	h.call(1, "conv.prepare", map[string]any{"conv": "a"})
 	h.settle(h.conv(1, "a"))
-	if got := h.texts(1); !reflect.DeepEqual(got, []string{"notice:启动失败：没有 claude"}) || h.state(1, "process") != false {
+	if got := h.texts(1); !reflect.DeepEqual(got, []string{"notice:启动失败：没有 agy"}) || h.state(1, "process") != false {
 		t.Fatalf("条目 %v，process %v", got, h.state(1, "process"))
 	}
 
@@ -79,7 +86,7 @@ func TestPrepareFailsOrBlocked(t *testing.T) {
 	hw.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
 	hw.call(1, "conv.prepare", map[string]any{"conv": "a"})
 	hw.settle(hw.conv(1, "a"))
-	want := "notice:" + locales.M("noticeNoWorkDir", "tool", "Claude Code", "cwd", "/w").String()
+	want := "notice:" + locales.M("noticeNoWorkDir", "tool", "Antigravity", "cwd", "/w").String()
 	if got := hw.texts(1); !reflect.DeepEqual(got, []string{want}) {
 		t.Fatalf("工作目录进不去时的条目 %v", got)
 	}

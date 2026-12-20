@@ -209,19 +209,17 @@ type configContractBundle struct {
 	McpStatus        McpStatus        `json:"mcpStatus"`
 	AgySettings      AgySettings      `json:"agySettings"`
 	AgySettingsDraft AgySettingsDraft `json:"agySettingsDraft"`
-	CLIUpdate        ClaudeUpdate     `json:"cliUpdate"`
+	CLIUpdate        CLIUpdate        `json:"cliUpdate"`
 }
 
 func TestCoreConfigContractFixtures(t *testing.T) {
-	autoCompact := true
 	sample := configContractBundle{
 		Defaults: Defaults{
-			Model:              "claude-opus-4-6",
-			PermissionMode:     "default",
-			Efforts:            []ModelEffort{{Model: "claude-opus-4-6", Level: "high"}},
-			Effort:             "medium",
-			CompactWindow:      400_000,
-			AutoCompactEnabled: &autoCompact,
+			Model:          "gemini-4-neon",
+			PermissionMode: "default",
+			Efforts:        []ModelEffort{{Model: "gemini-4-neon", Level: "high"}},
+			Effort:         "medium",
+			CompactWindow:  400_000,
 		},
 		Permissions: Permissions{
 			Version: "0123456789abcdef",
@@ -262,9 +260,6 @@ func TestCoreConfigContractFixtures(t *testing.T) {
 			Servers: map[string]McpState{
 				"user/dup": {State: "shadowed", Issue: "已被本地配置中的同名服务器覆盖"},
 			},
-			Connectors: []McpConnector{{
-				Name: "claude.ai Gmail", Label: "Gmail", State: McpState{State: "connected"},
-			}},
 		},
 		AgySettings: AgySettings{
 			ToolPermission:        "request-review",
@@ -296,7 +291,7 @@ func TestCoreConfigContractFixtures(t *testing.T) {
 			CustomModelsConfig: "/tmp/models.json",
 			GCP:                AgyGCP{Project: "p1", Location: "us-central1"},
 		},
-		CLIUpdate: ClaudeUpdate{
+		CLIUpdate: CLIUpdate{
 			OK: true, Before: "1.0.0", Version: "1.1.0", Output: "updated", Note: "已从 1.0.0 更新到 1.1.0",
 		},
 	}

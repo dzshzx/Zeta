@@ -194,7 +194,7 @@ class ClaudeAgentsScreenTest : ComposeUiTest() {
                 ZetaTheme {
                     ClaudeAgentsScreen(
                         backend = Fixtures.workstation.id,
-                        harness = Harnesses.CLAUDE,
+                        harness = Harnesses.CODEX,
                         onBack = {},
                     )
                 }
@@ -314,7 +314,7 @@ class ClaudeAgentsScreenTest : ComposeUiTest() {
     }
 
     @Test
-    fun claudeNewAgentEditorShowsFiveEffortChoices() {
+    fun codexNewAgentEditorShowsFiveEffortChoices() {
         val current = setUpEmptyAgents()
         compose.setContent {
             CompositionLocalProvider(
@@ -323,7 +323,11 @@ class ClaudeAgentsScreenTest : ComposeUiTest() {
                 LocalHubBridge provides current.bridge,
             ) {
                 ZetaTheme {
-                    ClaudeAgentsScreen(backend = Fixtures.workstation.id, onBack = {})
+                    ClaudeAgentsScreen(
+                        backend = Fixtures.workstation.id,
+                        harness = Harnesses.CODEX,
+                        onBack = {},
+                    )
                 }
             }
         }

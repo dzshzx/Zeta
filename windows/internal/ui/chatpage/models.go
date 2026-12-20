@@ -10,7 +10,7 @@ import (
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
-	"github.com/dzshzx/Zeta/windows/internal/ui/claudecfg"
+	"github.com/dzshzx/Zeta/windows/internal/ui/harnesscfg"
 	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/i18n"
@@ -36,7 +36,7 @@ func (a *Page) modelListsForHarness(p *chatPane, targetHarness string) [][]chat.
 		return nil
 	}
 	parentTool := p.tool()
-	h := sessionproto.NormalizeHarness(cmp.Or(targetHarness, parentTool))
+	h := parseHarnessOrDefault(cmp.Or(targetHarness, parentTool))
 	if h != parentTool {
 		if a != nil && a.hub != nil && p.src != nil {
 			return a.hub.ModelLists(p.src.Backend, h, nil)
@@ -55,8 +55,8 @@ type agentTooltipCtx struct {
 }
 
 func (c agentTooltipCtx) listsFor(harness string) [][]chat.ModelOption {
-	h := sessionproto.NormalizeHarness(cmp.Or(harness, c.harness))
-	if h != sessionproto.NormalizeHarness(c.harness) {
+	h := parseHarnessOrDefault(cmp.Or(harness, c.harness))
+	if h != parseHarnessOrDefault(c.harness) {
 		return c.listsByHarness[h]
 	}
 	return c.lists
@@ -67,7 +67,7 @@ func (a *Page) agentTooltipContext(p *chatPane) agentTooltipCtx {
 	if p != nil && p.src != nil && p.src.Conv != nil {
 		ctx.harnesses = p.src.Conv.SubagentHarnesses()
 		for _, rawH := range ctx.harnesses {
-			h := sessionproto.NormalizeHarness(rawH)
+			h := parseHarnessOrDefault(rawH)
 			if h != "" && h != ctx.harness {
 				if ctx.listsByHarness == nil {
 					ctx.listsByHarness = map[string][][]chat.ModelOption{}
@@ -104,8 +104,14 @@ type DeviceModels struct {
 }
 
 // SyncDeviceModels 把设备 x 上工具 tool 的模型来源（连接是 remote）交给设备页的配置页 cfg，ts 是这个工具交过的。
-func (a *Page) SyncDeviceModels(cfg *claudecfg.Page, x sshlink.Host, tool string, remote *hub.Remote, ts *DeviceModels) {
-	s := a.hub.ModelSourceFor(x.ID, tool, remote, ts.models == nil)
+// 冷启动阶段工具名尚未就绪或非法时不触发探测，避免抢发无效引擎请求。
+func (a *Page) SyncDeviceModels(cfg *harnesscfg.Page, x sshlink.Host, tool string, remote *hub.Remote, ts *DeviceModels) {
+	parsed, err := sessionproto.ParseHarness(tool)
+	if err != nil {
+		a.feedDeviceModels(cfg, nil, false, ts, x.ID)
+		return
+	}
+	s := a.hub.ModelSourceFor(x.ID, parsed, remote, ts.models == nil)
 	if ts.models != nil && ts.models != s {
 		cfg.RefreshDefaults()
 	}
@@ -122,7 +128,7 @@ func (a *Page) SyncDeviceModels(cfg *claudecfg.Page, x sshlink.Host, tool string
 	a.feedDeviceModels(cfg, s, available, ts, x.ID)
 }
 
-func (a *Page) feedDeviceModels(cfg *claudecfg.Page, s *hub.ModelSource, available bool, ts *DeviceModels, backend string) {
+func (a *Page) feedDeviceModels(cfg *harnesscfg.Page, s *hub.ModelSource, available bool, ts *DeviceModels, backend string) {
 	feed := modelFeed{source: s, available: available}
 	// 工具描述和模型清单独立到达。中枢换一份描述时也要重新计算子代理选项。
 	if descs := a.hub.Harnesses(backend); len(descs) > 0 {
@@ -137,11 +143,11 @@ func (a *Page) feedDeviceModels(cfg *claudecfg.Page, s *hub.ModelSource, availab
 	ts.fed = &feed
 	switch {
 	case !available:
-		cfg.SetModelChoices(nil, claudecfg.ModelSourceUnknown, feed.pending)
+		cfg.SetModelChoices(nil, harnesscfg.ModelSourceUnknown, feed.pending)
 	case s.Catalog().Relay != "":
-		cfg.SetModelChoices(s.BuildChoices(), claudecfg.ModelSourceRelay, feed.probe)
+		cfg.SetModelChoices(s.BuildChoices(), harnesscfg.ModelSourceRelay, feed.probe)
 	default:
-		cfg.SetModelChoices(s.BuildChoices(), claudecfg.ModelSourceHarness, feed.probe)
+		cfg.SetModelChoices(s.BuildChoices(), harnesscfg.ModelSourceHarness, feed.probe)
 	}
 }
 
@@ -151,6 +157,8 @@ type modelMenuCacheKey struct {
 	ready          bool
 	accountWorking bool
 	tool           string
+	explicitTool   bool
+	opening        bool
 	chosen         string
 	chosenSet      bool
 	reportedModel  string
@@ -158,6 +166,7 @@ type modelMenuCacheKey struct {
 	conv           *chat.Conversation
 	reported       *chat.ModelOption
 	count          int
+	configKey      string
 }
 
 type modelMenuCache struct {
@@ -165,18 +174,93 @@ type modelMenuCache struct {
 	spec chat.ModelMenuSpec
 }
 
+func configOptionsKey(opts []chat.ConfigOption) string {
+	if len(opts) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for _, o := range opts {
+		b.WriteString(o.ID)
+		b.WriteByte('=')
+		b.WriteString(o.Category)
+		b.WriteByte(':')
+		b.WriteString(o.CurrentValue)
+		b.WriteByte('[')
+		for _, ch := range o.Options {
+			b.WriteString(ch.Value)
+			b.WriteByte('|')
+			b.WriteString(ch.Name)
+			b.WriteByte('|')
+			b.WriteString(ch.Group)
+			b.WriteByte(',')
+		}
+		b.WriteString("];")
+	}
+	return b.String()
+}
+
+func findConfigOption(opts []chat.ConfigOption, category, id string) *chat.ConfigOption {
+	for i := range opts {
+		if (category != "" && strings.EqualFold(opts[i].Category, category)) || (id != "" && strings.EqualFold(opts[i].ID, id)) {
+			return &opts[i]
+		}
+	}
+	return nil
+}
+
+func applyConfigOptionModels(spec *chat.ModelMenuSpec, opts []chat.ConfigOption) {
+	opt := findConfigOption(opts, "model", "model")
+	if opt == nil || len(opt.Options) == 0 {
+		return
+	}
+	if spec.CanOpen {
+		return
+	}
+	choices := make([]chat.MenuChoice, 0, len(opt.Options))
+	chosen := cmp.Or(spec.Chosen, opt.CurrentValue)
+	chosenName := spec.ChosenName
+	for _, ch := range opt.Options {
+		name := cmp.Or(ch.Name, chat.ReadableModel(ch.Value))
+		choices = append(choices, chat.MenuChoice{Value: ch.Value, Name: name})
+		if ch.Value == chosen && chosenName == "" {
+			chosenName = name
+		}
+	}
+	spec.Available = true
+	spec.Latest = choices
+	spec.Chosen = chosen
+	spec.ChosenName = cmp.Or(chosenName, chat.ReadableModel(chosen))
+	if spec.IconKey == "" && chosen != "" {
+		spec.IconKey = chat.ModelIconKey(chosen)
+		spec.IconSymbol = chat.ModelIconSymbol(spec.IconKey)
+	}
+	spec.CanOpen = len(choices) > 0
+}
+
 // modelChoices 缓存当前设备和工具的模型菜单。对话状态中的模型切片只读，同一份清单复用同一菜单。
+// 冷启动阶段在宿主机默认引擎与会话 harness 尚未就绪前不抢发模型源探测。
 func (a *Page) modelChoices(p *chatPane) *modelMenuCache {
 	id := p.src.Backend
-	tool := p.tool()
-	s := a.hub.ModelSourceFor(id, tool, a.hub.Remote(id), p.harness == nil)
+	explicitTool, hasExplicit := p.explicitTool()
+	tool := explicitTool
+	if !hasExplicit {
+		tool = sessionproto.DefaultNewHarness()
+	}
+	opening := p.src != nil && p.src.Opening
+	var s *hub.ModelSource
+	if hasExplicit || !opening {
+		s = a.hub.ModelSourceFor(id, tool, a.hub.Remote(id), p.harness == nil)
+	}
 	cacheKey := modelMenuCacheKey{
 		source:        s,
 		tool:          tool,
+		explicitTool:  hasExplicit,
+		opening:       opening,
 		reportedModel: p.state.ReportedModel,
 		process:       p.state.Process,
 		conv:          p.conv,
 		count:         len(p.state.Models),
+		configKey:     configOptionsKey(p.state.ConfigOptions),
 	}
 	if len(p.state.Models) > 0 {
 		cacheKey.reported = &p.state.Models[0]
@@ -191,16 +275,21 @@ func (a *Page) modelChoices(p *chatPane) *modelMenuCache {
 		cacheKey.accountWorking = s.AccountWorking()
 	}
 	if p.modelMenu == nil || p.modelMenu.key != cacheKey {
-		s.ObserveConversation(&p.harness, tool, p.state.Models)
-		cacheKey.sourceGen = s.Gen()
-		p.modelMenu = &modelMenuCache{key: cacheKey, spec: s.BuildMenu(tool, p.state)}
+		var spec chat.ModelMenuSpec
+		if s != nil {
+			s.ObserveConversation(&p.harness, tool, p.state.Models)
+			cacheKey.sourceGen = s.Gen()
+			spec = s.BuildMenu(tool, p.state)
+		}
+		applyConfigOptionModels(&spec, p.state.ConfigOptions)
+		p.modelMenu = &modelMenuCache{key: cacheKey, spec: spec}
 	}
 	return p.modelMenu
 }
 
 // modelMenu 只在可选模型或当前模型改变时重新挂载。用量和队列推送期间打开的菜单仍能选择。
 func (a *Page) modelMenu(spec chat.ModelMenuSpec, showName bool) {
-	label := locales.ClaudecfgAgentModel()
+	label := locales.HarnesscfgAgentModel()
 	if spec.ChosenName != "" {
 		label = locales.ComposerModelDescription(spec.ChosenName)
 	}
@@ -213,7 +302,7 @@ func (a *Page) modelMenu(spec chat.ModelMenuSpec, showName bool) {
 		t.Disabled(!spec.CanOpen)
 		value := ""
 		if showName {
-			value = cmp.Or(spec.ChosenName, locales.ClaudecfgDefaultModel())
+			value = cmp.Or(spec.ChosenName, locales.HarnesscfgDefaultModel())
 		}
 		widget.BarChoice(t, label, value, func(ink style.Color) { widget.ModelIcon(mark, ink) })
 	}, func(m *widget.Menu) {
@@ -259,33 +348,55 @@ func (a *Page) menuChoices(m *widget.Menu, items []chat.MenuChoice, chosen strin
 func (a *Page) effortMenu(p *chatPane, m chat.ModelMenuSpec) {
 	spec := m.EffortMenu(p.state)
 	speed := chat.BuildSpeedSpec(p.state, m.Harness, m.FallbackModel, m.LatestOptions, m.OlderOptions)
-	if !spec.Visible && len(speed.Choices) == 0 {
+	var dynamicChoices []chat.ConfigOptionChoice
+	if !spec.Visible {
+		if opt := findConfigOption(p.state.ConfigOptions, "reasoning", "thought_level"); opt != nil && len(opt.Options) > 0 {
+			dynamicChoices = opt.Options
+			if spec.Active == "" {
+				spec.Active = opt.CurrentValue
+			}
+			for i, ch := range dynamicChoices {
+				if ch.Value == spec.Active {
+					spec.ActiveIndex = i + 1
+					break
+				}
+			}
+		}
+	}
+	if !spec.Visible && len(dynamicChoices) == 0 && len(speed.Choices) == 0 {
 		return
 	}
-	label := locales.ClaudecfgAgentEffort()
+	label := locales.HarnesscfgAgentEffort()
 	if spec.Active != "" {
-		name := claudecfg.EffortLabel(spec.Active)
+		name := harnesscfg.EffortLabel(spec.Active)
 		if mode := menuChoiceHint(spec.Modes, spec.Active); mode != "" {
 			name = mode
+		} else {
+			for _, ch := range dynamicChoices {
+				if ch.Value == spec.Active && ch.Name != "" {
+					name = ch.Name
+					break
+				}
+			}
 		}
 		label = locales.ComposerEffortChosen(name)
-	}
-	ultracodeOn := spec.Ultracode != nil && *spec.Ultracode
-	if ultracodeOn {
-		label = locales.ComposerEffortUltracode(label)
 	}
 	if speed.Faster() {
 		label = locales.ComposerEffortSpeed(label, speed.ActiveName())
 	}
+	steps := len(spec.Levels)
+	if steps == 0 {
+		steps = len(dynamicChoices)
+	}
 	icon := effortModeIcon(spec.Active)
 	if speed.Active == sessionproto.SpeedUltrafast {
-		icon = widget.Gauge(spec.ActiveIndex, len(spec.Levels), 2)
+		icon = widget.Gauge(spec.ActiveIndex, steps, 2)
 	} else if icon == nil {
 		bolts := 0
-		if ultracodeOn || speed.Faster() {
+		if speed.Faster() {
 			bolts = 1
 		}
-		icon = widget.Gauge(spec.ActiveIndex, len(spec.Levels), bolts)
+		icon = widget.Gauge(spec.ActiveIndex, steps, bolts)
 	}
 	widget.MenuButtonShortcut(ui.Ctrl|ui.Shift, ui.KeyM, func(t ui.Element) { widget.BarIcon(t, icon, label) }, func(m *widget.Menu) {
 		pick := func(icon *ui.SVG, name, value string) {
@@ -293,30 +404,27 @@ func (a *Page) effortMenu(p *chatPane, m chat.ModelMenuSpec) {
 				a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetEffort(ctx, &value) })
 			}))
 		}
-		for i, v := range spec.Levels {
-			pick(widget.Gauge(i+1, len(spec.Levels), 0), claudecfg.EffortLabel(v), v)
+		if len(spec.Levels) > 0 {
+			for i, v := range spec.Levels {
+				pick(widget.Gauge(i+1, len(spec.Levels), 0), harnesscfg.EffortLabel(v), v)
+			}
+		} else {
+			for i, ch := range dynamicChoices {
+				pick(widget.Gauge(i+1, len(dynamicChoices), 0), cmp.Or(ch.Name, harnesscfg.EffortLabel(ch.Value)), ch.Value)
+			}
 		}
-		if len(spec.Levels) > 0 && len(spec.Modes) > 0 {
+		if (len(spec.Levels) > 0 || len(dynamicChoices) > 0) && len(spec.Modes) > 0 {
 			m.Separator()
 		}
 		for _, mode := range spec.Modes {
 			pick(effortModeIcon(mode.Value), mode.Name, mode.Value)
 		}
-		if (spec.Ultracode != nil || len(speed.Choices) > 0) && len(spec.Levels)+len(spec.Modes) > 0 {
+		if len(speed.Choices) > 0 && len(spec.Levels)+len(dynamicChoices)+len(spec.Modes) > 0 {
 			m.Separator()
 		}
 		for _, o := range speed.Choices {
 			m.Pick(speedIcon(o.Value), o.Name, o.Value == speed.Active).OnClick(viewstate.Action(func() {
 				a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetSpeed(ctx, o.Value) })
-			}))
-		}
-		if spec.Ultracode != nil {
-			icon := widget.IconUltracodeOff
-			if ultracodeOn {
-				icon = widget.IconUltracodeOn
-			}
-			m.Toggle(icon, ultracodeName, ultracodeOn).OnClick(viewstate.Action(func() {
-				a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetUltracode(ctx, !ultracodeOn) })
 			}))
 		}
 	}).Key("effort")
@@ -325,11 +433,11 @@ func (a *Page) effortMenu(p *chatPane, m chat.ModelMenuSpec) {
 func speedIcon(value string) *ui.SVG {
 	switch value {
 	case sessionproto.SpeedStandard:
-		return widget.IconUltracodeOff
+		return widget.IconSpeedFastOff
 	case sessionproto.SpeedUltrafast:
 		return widget.IconBoltDouble
 	}
-	return widget.IconUltracodeOn
+	return widget.IconSpeedFastOn
 }
 
 func effortModeIcon(value string) *ui.SVG {
@@ -341,6 +449,3 @@ func effortModeIcon(value string) *ui.SVG {
 	}
 	return nil
 }
-
-// ultracodeName 是 Claude Code 的产品名，各语言都不翻译。
-const ultracodeName = "Ultracode"

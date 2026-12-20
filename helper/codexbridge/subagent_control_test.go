@@ -4,28 +4,31 @@ import (
 	"encoding/json"
 	"reflect"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 )
 
 func TestAgentThreadControls(t *testing.T) {
 	for _, tc := range []struct {
-		name, status, op string
-		direct           bool
-		parent           string
-		want             string
+		name, status string
+		op           bridgeproto.SubagentControlOp
+		direct       bool
+		parent       string
+		want         string
 	}{
-		{"追问空闲线程", "idle", "send", true, "thr-1", "turn/start"},
-		{"插话到孙线程", "active", "send", true, "middle", "turn/steer"},
-		{"原生限制直发", "active", "send", false, "thr-1", ""},
-		{"不能唤醒受限代理", "idle", "send", false, "thr-1", ""},
-		{"原生允许停止", "active", "stop", false, "thr-1", "turn/interrupt"},
-		{"不恢复历史", "notLoaded", "send", true, "thr-1", ""},
-		{"不是后代", "active", "stop", true, "elsewhere", ""},
-		{"循环归属", "active", "send", true, "child", ""},
-		{"空闲不发中断", "idle", "stop", true, "thr-1", ""},
+		{"追问空闲线程", "idle", bridgeproto.SubagentOpSend, true, "thr-1", "turn/start"},
+		{"插话到孙线程", "active", bridgeproto.SubagentOpSend, true, "middle", "turn/steer"},
+		{"原生限制直发", "active", bridgeproto.SubagentOpSend, false, "thr-1", ""},
+		{"不能唤醒受限代理", "idle", bridgeproto.SubagentOpSend, false, "thr-1", ""},
+		{"原生允许停止", "active", bridgeproto.SubagentOpStop, false, "thr-1", "turn/interrupt"},
+		{"不恢复历史", "notLoaded", bridgeproto.SubagentOpSend, true, "thr-1", ""},
+		{"不是后代", "active", bridgeproto.SubagentOpStop, true, "elsewhere", ""},
+		{"循环归属", "active", bridgeproto.SubagentOpSend, true, "child", ""},
+		{"空闲不发中断", "idle", bridgeproto.SubagentOpStop, true, "thr-1", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newTestHarness(t, RunOptions{})
-			h.control("initialize", nil)
+			h.controlReq(bridgeproto.ControlRequestBody{Action: bridgeproto.ControlInitialize})
 			h.srv.on("thread/read", func(id, raw json.RawMessage) {
 				var p struct {
 					ThreadID     string `json:"threadId"`
@@ -65,10 +68,17 @@ func TestAgentThreadControls(t *testing.T) {
 					h.srv.reply(id, map[string]any{"turn": agentTurn{ID: "next", Status: "inProgress"}})
 				})
 			}
-			request := map[string]any{"operation": tc.op, "subagent_id": "child", "session_id": "thr-1", "text": "hello"}
-			got := h.control("subagent_control", request)
-			if (got["subtype"] == "success") != (tc.want != "") {
-				t.Fatalf("操作应答 %v", got)
+			got := h.controlReq(bridgeproto.ControlRequestBody{
+				Action: bridgeproto.ControlSubagentControl,
+				Subagent: &bridgeproto.SubagentControlRequest{
+					Operation:  tc.op,
+					SubagentID: "child",
+					SessionID:  "thr-1",
+					Text:       "hello",
+				},
+			})
+			if got.OK != (tc.want != "") {
+				t.Fatalf("操作应答 %+v", got)
 			}
 			if tc.want == "turn/start" {
 				h.notifyRaw("turn/completed", `{"threadId":"child","turn":{"id":"old","status":"interrupted"}}`)
@@ -78,8 +88,9 @@ func TestAgentThreadControls(t *testing.T) {
 					}
 				})
 				h.notifyRaw("turn/completed", `{"threadId":"child","turn":{"id":"next","status":"completed"}}`)
-				h.waitEvent(func(m map[string]any) bool {
-					return m["subtype"] == "task_notification" && m["task_id"] == "child" && m["status"] == "completed"
+				h.waitBus(func(ev busEvent) bool {
+					tc, ok := ev.Body.(bridgeproto.TaskCompletedBody)
+					return ok && tc.TaskID == "child" && tc.Status == "completed"
 				})
 			}
 		})
@@ -88,7 +99,7 @@ func TestAgentThreadControls(t *testing.T) {
 
 func TestChildPermissionRemainsIndependent(t *testing.T) {
 	h := newTestHarness(t, RunOptions{})
-	h.control("initialize", nil)
+	h.controlReq(bridgeproto.ControlRequestBody{Action: bridgeproto.ControlInitialize})
 	h.b.RunOnLoop(func() {
 		h.b.handleServerRequest(json.RawMessage("7"), "item/fileChange/requestApproval", json.RawMessage(`{"threadId":"child","turnId":"child-turn","itemId":"edit"}`))
 		h.b.handleServerRequest(json.RawMessage("8"), "item/commandExecution/requestApproval", json.RawMessage(`{"threadId":"thr-1","turnId":"main-turn","itemId":"exec"}`))

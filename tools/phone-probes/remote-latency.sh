@@ -28,7 +28,7 @@ trap 'exit 143' TERM INT
 
 if [[ $ZETA_DEVICE == emu ]]; then
   start_remote_fixture --no-launch
-  install_fake_claude "$HERE/fake/remote.jsonl"
+  install_fake_agy "$HERE/fake/remote.jsonl"
   target="临时 sshd（127.0.0.1:$PROBE_SSH_PORT）"
   launch_on_fixture
 else

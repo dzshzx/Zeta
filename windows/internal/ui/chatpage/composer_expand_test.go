@@ -126,28 +126,6 @@ func TestExpandedEditorBlankAndFind(t *testing.T) {
 	}
 }
 
-func TestExpandedEditEscapeKeepsChanges(t *testing.T) {
-	f := openedForActions(t)
-	f.click(t, locales.ComposerMessage())
-	f.tt.Type("编辑前的草稿")
-	f.menu(t, "看看有什么文件", locales.CommonEdit())
-	f.click(t, locales.ComposerMessage())
-	f.tt.Key(ui.Cmd, ui.KeyA)
-	f.tt.Type("改成\n两行")
-	f.click(t, locales.ComposerExpand())
-	f.tt.Key(0, ui.KeyEscape)
-	f.tt.Frame()
-	p := f.app.pane
-	if p.editorExpanded || p.acts.editing == nil || p.draft != "改成\n两行" {
-		t.Fatalf("第一次 Esc 应收起并保留更改，草稿 %q，编辑 %t", p.draft, p.acts.editing != nil)
-	}
-	f.tt.Key(0, ui.KeyEscape)
-	f.tt.Frame()
-	if p.acts.editing != nil || p.draft != "编辑前的草稿" {
-		t.Fatalf("第二次 Esc 应恢复原草稿，实际 %q", p.draft)
-	}
-}
-
 func TestExpandedAsyncQuestionKeepsEnter(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)

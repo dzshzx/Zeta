@@ -315,7 +315,7 @@ func TestAsyncContextCancelOnGoneDrainAndClosedClient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _ = conn.Write([]byte("{\"id\":1,\"method\":\"ping\"}\n"))
+	_, _ = conn.Write([]byte(fmt.Sprintf("{\"id\":\"init\",\"method\":\"core.client\",\"device\":\"\",\"protocol\":%d}\n{\"id\":1,\"method\":\"ping\"}\n", Protocol)))
 	closedClient := <-gotClient
 	_ = conn.Close()
 	<-goneDone

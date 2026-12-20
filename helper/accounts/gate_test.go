@@ -2,101 +2,49 @@ package accounts
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
-	"runtime"
-	"sync"
 	"testing"
 	"time"
 )
 
-func closing(g *Gate) {
-	for {
-		_, leave, err := g.Enter(context.Background())
-		if err != nil {
-			return
-		}
-		leave()
-		runtime.Gosched()
-	}
-}
-
-func TestGateCloseWaitsForSwitchInProgress(t *testing.T) {
-	h := newHost(t)
-	host := h.host()
-	twoAccounts(t, h, host)
-
-	entered, release := make(chan struct{}), make(chan struct{})
-	var once sync.Once
-	host.writeJSON = func(path string, data any, mode os.FileMode) error {
-		if filepath.Base(path) == ".credentials.json" {
-			once.Do(func() { close(entered) })
-			<-release
-		}
-		raw, err := json.Marshal(data)
-		if err != nil {
-			return err
-		}
-		return os.WriteFile(path, raw, mode)
-	}
-	switched := make(chan error, 1)
-	go func() { switched <- host.Switch(context.Background(), "claude-b") }()
-	<-entered
-	pending := filepath.Join(h.home, ".local/state/claude-switch/pending.json")
-	if _, err := os.Stat(pending); err != nil {
-		t.Fatalf("换号中途应有 pending.json：%v", err)
+func TestGateCloseWaitsForActiveAndCancelsContext(t *testing.T) {
+	g := NewGate()
+	ctx, leave, err := g.Enter(context.Background())
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	closed := make(chan struct{})
 	go func() {
-		host.Gate.Close()
+		g.Close()
 		close(closed)
 	}()
-	closing(host.Gate)
+
+	select {
+	case <-ctx.Done():
+	case <-time.After(time.Second):
+		t.Fatal("Close 应取消已进入者的 ctx")
+	}
+	if !errors.Is(context.Cause(ctx), ErrClosing) {
+		t.Fatalf("cause = %v, want ErrClosing", context.Cause(ctx))
+	}
 	select {
 	case <-closed:
-		t.Fatal("换号还没做完 Close 就返回了")
-	default:
+		t.Fatal("未调用 leave 前 Close 不应返回")
+	case <-time.After(20 * time.Millisecond):
 	}
-	close(release)
-	<-closed
-	if err := <-switched; err != nil {
-		t.Fatalf("做到一半的换号：%v", err)
-	}
-	if _, err := os.Stat(pending); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("换号做完后 pending.json 还在：%v", err)
-	}
-	if h.liveUUID() != "uuid-b" {
-		t.Fatal("没换成")
-	}
-	host.writeJSON = nil
-	if err := host.Switch(context.Background(), "claude-a"); !errors.Is(err, ErrClosing) {
-		t.Fatalf("关上以后换号：%v", err)
-	}
-	if _, err := host.PrepareLogin(context.Background()); !errors.Is(err, ErrClosing) {
-		t.Fatalf("关上以后准备登录：%v", err)
-	}
-}
 
-func TestGateCloseStopsWaitingForProcesses(t *testing.T) {
-	h := newHost(t)
-	host := h.host()
-	host.Wait = time.Hour
-	twoAccounts(t, h, host)
-	mine := h.spawn("claude", "ZETA_HOST=zeta/host-1")
-	h.register(mine, "idle")
-	waiting := make(chan struct{})
-	host.EndIdle = func() { close(waiting) }
-	switched := make(chan error, 1)
-	go func() { switched <- host.Switch(context.Background(), "claude-b") }()
-	<-waiting
-	host.Gate.Close()
-	if err := <-switched; !errors.Is(err, ErrClosing) {
-		t.Fatalf("等进程时关上：%v", err)
+	if _, _, err := g.Enter(context.Background()); !errors.Is(err, ErrClosing) {
+		t.Fatalf("关闭中 Enter = %v, want ErrClosing", err)
 	}
-	if h.liveUUID() != "uuid-a" {
-		t.Fatal("没换成的不该动登录")
+
+	leave()
+	select {
+	case <-closed:
+	case <-time.After(time.Second):
+		t.Fatal("leave 后 Close 应返回")
+	}
+	if _, _, err := g.Enter(context.Background()); !errors.Is(err, ErrClosing) {
+		t.Fatalf("关闭后 Enter = %v, want ErrClosing", err)
 	}
 }

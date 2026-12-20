@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 )
 
@@ -12,15 +13,16 @@ const maxTrackedTaskCalls = 64
 
 // Snapshot 是 host-run 实时维护的会话状态快照。
 type Snapshot struct {
-	Key        string            `json:"key"`
-	Meta       Meta              `json:"meta"`
-	Lines      int               `json:"lines"`
-	Busy       bool              `json:"busy"`
-	Pending    []json.RawMessage `json:"pending"`
-	Mode       string            `json:"mode,omitempty"`
-	Tasks      int               `json:"tasks"`
-	TaskEvents []json.RawMessage `json:"task_events"`
-	Attachers  int               `json:"attachers"`
+	BusProtocol int               `json:"bus_protocol,omitempty"`
+	Key         string            `json:"key"`
+	Meta        Meta              `json:"meta"`
+	Lines       int               `json:"lines"`
+	Busy        bool              `json:"busy"`
+	Pending     []json.RawMessage `json:"pending"`
+	Mode        string            `json:"mode,omitempty"`
+	Tasks       int               `json:"tasks"`
+	TaskEvents  []json.RawMessage `json:"task_events"`
+	Attachers   int               `json:"attachers"`
 }
 
 // Active 报告当前会话是否在忙（回答中、等待确认或存在后台任务）。
@@ -61,7 +63,7 @@ func (c *taskCallRecord) get(key string) (map[string]any, bool) {
 	return v, ok
 }
 
-// Tracker 逐行消费 CLI 输出的 stream-json，实时维护会话的忙闲、权限模式、待确认请求与后台任务状态。
+// Tracker 逐行消费 bridgeproto v2 输出帧，直接基于帧头实时维护会话的忙闲、权限模式、待确认请求与后台任务状态。
 type Tracker struct {
 	lines   int
 	session string
@@ -90,6 +92,7 @@ func NewTracker(initialSession string) *Tracker {
 }
 
 // Observe 处理一条完整的输出行（不含末尾换行），返回会话 ID 是否发生变化。
+// 非 bridgeproto v2 行会被忽略（不改变状态，仅推进物理行计数）。
 func (t *Tracker) Observe(line []byte) bool {
 	t.lines++
 	frame, ok := ParseLifecycleFrame(line)
@@ -245,16 +248,20 @@ func (t *Tracker) Snapshot(key string, meta Meta, attachers int) Snapshot {
 		pending = append(pending, cloneRaw(w.raw))
 	}
 	meta.Session = t.session
+	if meta.BusProtocol == 0 {
+		meta.BusProtocol = bridgeproto.ProtocolVersion
+	}
 	return Snapshot{
-		Key:        key,
-		Meta:       meta,
-		Lines:      t.lines,
-		Busy:       t.busy,
-		Pending:    pending,
-		Mode:       t.mode,
-		Tasks:      t.tasks,
-		TaskEvents: t.taskEvents(),
-		Attachers:  attachers,
+		BusProtocol: bridgeproto.ProtocolVersion,
+		Key:         key,
+		Meta:        meta,
+		Lines:       t.lines,
+		Busy:        t.busy,
+		Pending:     pending,
+		Mode:        t.mode,
+		Tasks:       t.tasks,
+		TaskEvents:  t.taskEvents(),
+		Attachers:   attachers,
 	}
 }
 

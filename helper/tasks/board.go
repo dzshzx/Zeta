@@ -1,9 +1,12 @@
 package tasks
 
 import (
+	"cmp"
+	"encoding/json"
 	"slices"
 	"strings"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 )
 
@@ -186,6 +189,9 @@ type event struct {
 
 // Observe 处理一行输出事件，返回清单有没有变。now 是收到它的时间（毫秒）。
 func (b *Board) Observe(line []byte, now int64) bool {
+	if f, body, err := bridgeproto.DecodeLenient(line); err == nil {
+		return b.observeBusFrame(line, f, body, now)
+	}
 	var e event
 	if !decode(line, &e) {
 		return false
@@ -209,6 +215,137 @@ func (b *Board) Observe(line []byte, now int64) bool {
 	}
 	return false
 }
+
+func (b *Board) observeBusFrame(rawLine []byte, f bridgeproto.Frame, body bridgeproto.Body, now int64) bool {
+	ts := cmp.Or(f.TimestampMs, now)
+	switch tb := body.(type) {
+	case bridgeproto.ToolCallBody:
+		if f.ParentAgentID == "" && isTaskTool(tb.Name) && tb.ToolCallID != "" {
+			var in toolInput
+			var pin *toolInput
+			if len(tb.RawInput) > 0 && decode(tb.RawInput, &in) {
+				pin = &in
+			}
+			b.calls.put(tb.ToolCallID, call{tb.Name, pin})
+		}
+		return false
+	case bridgeproto.AssistantMessageBody:
+		if f.ParentAgentID != "" {
+			return false
+		}
+		for _, blk := range tb.Blocks {
+			if blk.Type == "tool_use" && isTaskTool(blk.ToolName) && blk.ToolID != "" {
+				var in toolInput
+				var pin *toolInput
+				if len(blk.Input) > 0 && decode(blk.Input, &in) {
+					pin = &in
+				}
+				b.calls.put(blk.ToolID, call{blk.ToolName, pin})
+			}
+		}
+		return false
+	case bridgeproto.TaskStartedBody:
+		ev := event{
+			TaskID:       tb.TaskID,
+			ToolUseID:    tb.ToolUseID,
+			TaskType:     string(tb.TaskType),
+			SubagentType: tb.SubagentType,
+		}
+		if tb.Description != "" {
+			ev.Description = ptr(tb.Description)
+		}
+		// 接回托管进程时 host.Tracker 会在外层 JSON 附加 zeta_tool / zeta_at。
+		var extra struct {
+			ZetaTool *struct {
+				Name  string     `json:"name"`
+				Input *toolInput `json:"input"`
+			} `json:"zeta_tool"`
+			ZetaAt *int64 `json:"zeta_at"`
+		}
+		if len(rawLine) > 0 && decode(rawLine, &extra) {
+			ev.ZetaTool = extra.ZetaTool
+			ev.ZetaAt = extra.ZetaAt
+		}
+		at := cmp.Or(tb.StartedAtMs, ts)
+		changed := b.taskStarted(&ev, at)
+		if tb.IsBackgrounded && tb.TaskID != "" && b.entries[tb.TaskID] == nil {
+			created := &Task{
+				ID:          tb.TaskID,
+				Type:        string(tb.TaskType),
+				Kind:        kindOf(string(tb.TaskType), ""),
+				Description: tb.Description,
+				AgentType:   tb.SubagentType,
+				ToolUseID:   tb.ToolUseID,
+				StartedAt:   at,
+				State:       StateRunning,
+			}
+			if s, ok := b.started.remove(tb.TaskID); ok {
+				created.StartedAt = s.at
+				b.enrich(created, s.event)
+			}
+			b.entries[tb.TaskID] = created
+			b.order = append(b.order, tb.TaskID)
+			return true
+		}
+		return changed
+	case bridgeproto.BackgroundTasksChangedBody:
+		ev := event{}
+		toolByID := make(map[string]string, len(tb.Tasks))
+		for _, item := range tb.Tasks {
+			ev.Tasks = append(ev.Tasks, struct {
+				TaskID       string `json:"task_id"`
+				TaskType     string `json:"task_type"`
+				Description  string `json:"description"`
+				SubagentType string `json:"subagent_type"`
+			}{
+				TaskID:       item.TaskID,
+				TaskType:     string(item.TaskType),
+				Description:  item.Description,
+				SubagentType: item.SubagentType,
+			})
+			if item.TaskID != "" && item.ToolUseID != "" {
+				toolByID[item.TaskID] = item.ToolUseID
+			}
+		}
+		changed := b.listed(&ev, ts)
+		for id, toolUseID := range toolByID {
+			if t := b.entries[id]; t != nil && t.ToolUseID == "" {
+				t.ToolUseID = toolUseID
+				changed = true
+			}
+		}
+		return changed
+	case bridgeproto.TaskProgressBody:
+		ev := event{TaskID: tb.TaskID}
+		if desc := cmp.Or(tb.Progress, tb.Description); desc != "" {
+			ev.Description = ptr(desc)
+		}
+		if tb.ToolUses > 0 {
+			ev.Usage = &struct {
+				ToolUses *int `json:"tool_uses"`
+			}{ToolUses: ptr(tb.ToolUses)}
+		}
+		return b.progressed(&ev)
+	case bridgeproto.TaskCompletedBody:
+		status := tb.Status
+		if status == "killed" {
+			status = "stopped"
+		}
+		ev := event{TaskID: tb.TaskID, Status: status}
+		if tb.Summary != "" {
+			ev.Summary = ptr(tb.Summary)
+		}
+		return b.notified(&ev, cmp.Or(tb.EndTimeMs, ts))
+	}
+	return false
+}
+
+// StopAnsweredBus 处理 bridgeproto v2 的 stop_task 响应；失败时撤回「正在停止」标记。
+func (b *Board) StopAnsweredBus(id string, resp bridgeproto.ControlResponseBody) bool {
+	return !resp.OK && b.markStopping(id, false)
+}
+
+var _ = json.RawMessage(nil)
 
 // StopRequested：发出了 stop_task，先显示「正在停止」。返回清单有没有变。
 func (b *Board) StopRequested(id string) bool { return b.markStopping(id, true) }
@@ -505,7 +642,7 @@ func kindOf(taskType, tool string) Kind {
 			return KindMonitor
 		}
 		return KindCommand
-	case "local_agent", "remote_agent", "in_process_teammate", "workflow_subagent", "workflow", "local_workflow":
+	case "local_agent", "remote_agent", "in_process_teammate", "workflow_subagent", "workflow", "local_workflow", "swarm_member":
 		return KindAgent
 	}
 	if strings.HasSuffix(taskType, "_agent") || strings.HasSuffix(taskType, "_subagent") {

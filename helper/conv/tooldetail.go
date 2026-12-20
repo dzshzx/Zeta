@@ -10,7 +10,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/prompt"
-	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
@@ -77,17 +76,7 @@ func (m *Manager) toolDetail(client int, r request) (any, error) {
 				}
 			}
 		}
-		expandedMCP := false
-		if d.expandMCP {
-			if match := savedMCP.FindStringSubmatch(result); match != nil {
-				file := cmp.Or(d.sessionFile, c.deps.Store.sessionFile(d.session))
-				if full := mcpFullResult(file, match[1], match[2]); full != "" {
-					result = match[1] + "\n\n" + full
-					expandedMCP = true
-				}
-			}
-		}
-		if r.Full && (!diskRead || expandedMCP) {
+		if r.Full && !diskRead {
 			var trunc bool
 			result, totalLines, totalBytes, trunc = fsutil.ClipFullDetail(result, fullToolDetailMaxBytes, fullToolDetailMaxLines)
 			truncated = truncated || trunc
@@ -125,11 +114,11 @@ func (m *Manager) toolDetail(client int, r request) (any, error) {
 }
 
 type toolDetail struct {
-	text, preview, session, sessionFile, stepID                        string
-	expandMCP, allowDiskFull, fileTruncated, upstreamTruncated, failed bool
-	fileKind                                                           transcript.FileActivityKind
-	startLine                                                          int
-	diff                                                               *transcript.Diff
+	text, preview, session, sessionFile, stepID             string
+	allowDiskFull, fileTruncated, upstreamTruncated, failed bool
+	fileKind                                                transcript.FileActivityKind
+	startLine                                               int
+	diff                                                    *transcript.Diff
 }
 
 func (c *Conversation) toolDetailText(stepID, subagentID, promptID, lang string) (toolDetail, error) {
@@ -175,9 +164,6 @@ func stepToolDetailFor(s *transcript.Step, harness, session, sessionFile, lang s
 	}
 	if s.Result != "" && s.ResultCode == "" && s.Status != transcript.ToolRunning {
 		d.preview = s.Result
-		if harness == sessionproto.HarnessClaude && s.ResultInDetail {
-			d.expandMCP = true
-		}
 	} else if s.Result == "" && s.ResultCode == "" && s.Status == transcript.ToolFailed && s.ExitCode != nil && *s.ExitCode != 0 {
 		d.preview = locales.In(lang).StepShellNoOutputExit(strconv.Itoa(*s.ExitCode))
 	}

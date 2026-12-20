@@ -15,7 +15,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.bool
-import com.dzshzx.zeta.core.claude.AgyHookDraft
+import com.dzshzx.zeta.core.harness.HarnessHookDraft
 import com.dzshzx.zeta.core.hub.HubException
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.str
@@ -99,9 +99,9 @@ class AgyRowBusyAndHookEditorTest : ComposeUiTest() {
 
     @Test
     fun hookEditorUsesLocalizedLabelsAndEventDropdown() {
-        var saved: AgyHookDraft? = null
+        var saved: HarnessHookDraft? = null
         val initial =
-            AgyHookDraft(
+            HarnessHookDraft(
                 originalName = "check",
                 name = "check",
                 scope = "user",
@@ -155,9 +155,9 @@ class AgyRowBusyAndHookEditorTest : ComposeUiTest() {
         var lastEnabled: Boolean? = null
         var lastName: String? = null
         val hooksJson =
-            """{"userPath":"/h/.claude/settings.json","disabled":false,"hooks":[{"name":"hook-1","scope":"user","enabled":true,"event":"PreToolUse","command":"echo 1"}]}"""
+            """{"userPath":"/h/.codex/hooks.json","disabled":false,"hooks":[{"name":"hook-1","scope":"user","enabled":true,"event":"PreToolUse","command":"echo 1"}]}"""
         val disabledJson =
-            """{"userPath":"/h/.claude/settings.json","disabled":true,"hooks":[{"name":"hook-1","scope":"user","enabled":true,"event":"PreToolUse","command":"echo 1"}]}"""
+            """{"userPath":"/h/.codex/hooks.json","disabled":true,"hooks":[{"name":"hook-1","scope":"user","enabled":true,"event":"PreToolUse","command":"echo 1"}]}"""
         val transport =
             InMemoryHubTransport()
                 .onCore("config.hooks.read") { Json.parseToJsonElement(hooksJson) }
@@ -177,7 +177,7 @@ class AgyRowBusyAndHookEditorTest : ComposeUiTest() {
                     ZetaTheme {
                         AgyHooksScreen(
                             backend = Fixtures.workstation.id,
-                            harness = Harnesses.CLAUDE,
+                            harness = Harnesses.CODEX,
                             onBack = {},
                         )
                     }
@@ -214,7 +214,7 @@ class AgyRowBusyAndHookEditorTest : ComposeUiTest() {
                     LocalHubBridge provides harness.bridge,
                 ) {
                     ZetaTheme {
-                        AgyHooksScreen(Fixtures.workstation.id, Harnesses.CLAUDE, onBack = {})
+                        AgyHooksScreen(Fixtures.workstation.id, Harnesses.CODEX, onBack = {})
                     }
                 }
             }
@@ -243,9 +243,9 @@ class AgyRowBusyAndHookEditorTest : ComposeUiTest() {
 
     @Test
     fun hookEditorWithoutNameAllowsSavingWithCommandOnlyAndCustomEvents() {
-        var saved: AgyHookDraft? = null
+        var saved: HarnessHookDraft? = null
         val initial =
-            AgyHookDraft(
+            HarnessHookDraft(
                 originalName = "",
                 name = "",
                 scope = "user",

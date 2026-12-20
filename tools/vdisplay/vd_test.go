@@ -14,7 +14,7 @@ func TestParse(t *testing.T) {
 		{"swipe", "1", "2", "3", "4"}, {"swipe", "1", "2", "3", "4", "300"}, {"text", "hi"}, {"key", "KEYCODE_BACK"},
 		{"prefs", "a", "b_c"}, {"prefs-set", "cwd=/tmp", "phoneDisplay:int=3"},
 		{"hub-prefs"}, {"hub-prefs", "backend"}, {"--release", "hub-prefs", "dark"},
-		{"hub-prefs-set", "backend=local", "dark:b=true", "updateNotified:i=905", "updateCheckedAt:l=1795000300000", `remoteClaude:set=["a=1"]`},
+		{"hub-prefs-set", "backend=local", "dark:b=true", "updateNotified:i=905", "updateCheckedAt:l=1795000300000", `pinnedTags:set=["a=1"]`},
 		{"status"}, {"stop"}, {"--release", "stop"}, {"sh", "ls"}, {"sh", "--stdin", "cat"},
 		{"nodes"}, {"nodes", "^继续$"}, {"nodes", "--main"}, {"nodes", "--main", "^图片$"}, {"tap-text", "结束"}, {"tap-text", "--main", "结束"}, {"launch", "--main"}, {"shot", "--main", "a.png"}, {"main-check"},
 		{"devicetest-ctl", "--dir", "/tmp/x"},
@@ -237,12 +237,12 @@ func TestHubPrefsSetAndFormat(t *testing.T) {
 		`paneAll:b=false`,
 		`updateNotified:i=905`,
 		`updateCheckedAt:l=1795000300000`,
-		`remoteClaude:set=["local/defaultHarness=agy","r-1/autoCompact=false"]`,
+		`pinnedTags:set=["local/defaultHarness=agy","r-1/autoTitle=true"]`,
 	})
 	if err != nil {
 		t.Fatalf("applyHubPrefsSet: %v", err)
 	}
-	wantKeys := []string{"remoteHosts", "backend", "paneAll", "updateNotified", "updateCheckedAt", "remoteClaude"}
+	wantKeys := []string{"remoteHosts", "backend", "paneAll", "updateNotified", "updateCheckedAt", "pinnedTags"}
 	if !slices.Equal(keys, wantKeys) {
 		t.Fatalf("keys = %v, want %v", keys, wantKeys)
 	}
@@ -253,7 +253,7 @@ func TestHubPrefsSetAndFormat(t *testing.T) {
 		"paneAll":         "false\n",
 		"updateNotified":  "905\n",
 		"updateCheckedAt": "1795000300000\n",
-		"remoteClaude":    "[\"local/defaultHarness=agy\",\"r-1/autoCompact=false\"]\n",
+		"pinnedTags":      "[\"local/defaultHarness=agy\",\"r-1/autoTitle=true\"]\n",
 		"keep":            "ok\n",
 		"missing":         "",
 	}
@@ -280,7 +280,7 @@ func TestHubPrefsSetAndFormat(t *testing.T) {
 	if err := json.Unmarshal(out, &raw); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	if raw["paneAll"].T != "b" || raw["updateCheckedAt"].T != "l" || raw["remoteClaude"].T != "set" {
+	if raw["paneAll"].T != "b" || raw["updateCheckedAt"].T != "l" || raw["pinnedTags"].T != "set" {
 		t.Fatalf("entry types = %+v", raw)
 	}
 }

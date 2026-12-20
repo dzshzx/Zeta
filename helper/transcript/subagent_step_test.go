@@ -20,11 +20,11 @@ func toolResult(r *Reducer, id string, result *ToolUseResult) {
 
 func TestStepMarksSubagentLaunch(t *testing.T) {
 	r := New("p")
-	toolUse(r, "m1", "agent1", "Agent")
-	toolUse(r, "m2", "skill1", "Skill")
+	toolUse(r, "m1", "agent1", "invoke_subagent")
+	toolUse(r, "m2", "skill1", "run_command")
 	agent, skill := r.tools["agent1"], r.tools["skill1"]
 	if !agent.step.Subagent || skill.step.Subagent {
-		t.Fatalf("一开始：Agent=%v（要 true），Skill=%v（要 false）", agent.step.Subagent, skill.step.Subagent)
+		t.Fatalf("一开始：invoke_subagent=%v（要 true），run_command=%v（要 false）", agent.step.Subagent, skill.step.Subagent)
 	}
 
 	rev := skill.item.Rev()

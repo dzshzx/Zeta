@@ -4,26 +4,53 @@ import (
 	"encoding/json"
 	"reflect"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 )
 
 func replayLine(text string) string {
-	b, _ := json.Marshal(map[string]any{"type": "user", "isReplay": true, "message": map[string]any{"role": "user", "content": text}})
-	return string(b)
+	return busOut(bridgeproto.HarnessAgy, bridgeproto.UserReplayBody{
+		Content:  text,
+		IsReplay: true,
+	})
 }
 
-// noteEvents 是 Claude Code（2.1.330 实测）对一条 shouldQuery 为假的用户消息依次出的：lifecycle queued、started，
-// 带它 uuid 的 init 和 result（num_turns 0），lifecycle completed。
 func noteEvents(session, id string) []string {
 	ids := []string{id}
-	initLine, _ := json.Marshal(map[string]any{"type": "system", "subtype": "init", "session_id": session, "model": "claude-fake",
-		"permissionMode": "default", "user_message_uuids": ids})
-	result, _ := json.Marshal(map[string]any{"type": "result", "subtype": "success", "num_turns": 0, "user_message_uuids": ids})
-	return []string{lifecycle(id, "queued"), lifecycle(id, "started"), string(initLine), string(result), lifecycle(id, "completed")}
+	init := busOutHdr(bridgeproto.Header{Harness: bridgeproto.HarnessAgy, SessionID: session}, bridgeproto.SessionInitBody{
+		SessionID:        session,
+		Model:            "gemini-4-neon",
+		Mode:             bridgeproto.ModeState{Canonical: "default", Native: "default"},
+		UserMessageUUIDs: ids,
+		ContextNote:      true,
+	})
+	result := busOut(bridgeproto.HarnessAgy, bridgeproto.TurnResultBody{
+		Outcome:          bridgeproto.OutcomeCompleted,
+		NumTurns:         0,
+		UserMessageUUIDs: ids,
+		ContextNote:      true,
+	})
+	return []string{lifecycle(id, "queued"), lifecycle(id, "started"), init, result, lifecycle(id, "completed")}
 }
 
 func resultFor(ids ...string) string {
-	b, _ := json.Marshal(map[string]any{"type": "result", "subtype": "success", "user_message_uuids": ids})
-	return string(b)
+	return busOut(bridgeproto.HarnessAgy, bridgeproto.TurnResultBody{
+		Outcome:          bridgeproto.OutcomeCompleted,
+		StopReason:       bridgeproto.StopReasonEndTurn,
+		UserMessageUUIDs: ids,
+	})
+}
+
+func userPromptText(m map[string]any) string {
+	rawBlocks, _ := json.Marshal(m["blocks"])
+	var blocks []bridgeproto.ContentBlock
+	_ = json.Unmarshal(rawBlocks, &blocks)
+	for _, blk := range blocks {
+		if blk.Type == "text" {
+			return blk.Text
+		}
+	}
+	return ""
 }
 
 func startShell(h *harness, command string) (*Conversation, *fakeLink, string) {
@@ -47,14 +74,13 @@ func startShellFor(h *harness, harnessName, command string) (*Conversation, *fak
 	return c, l, cmds[0]["uuid"].(string)
 }
 
-// ! 命令：Claude Code 回放出输出时，照终端版把命令和输出交回去：命令那行 shouldQuery 为假，只并进上下文，
+// ! 命令：回放出输出时，把命令和输出交回去：命令那行 shouldQuery 为假，只并进上下文，
 // 它的 lifecycle、init 和 result 不算一轮，不改忙闲、不推一轮的起止，init 报的会话号照记；
 // 输出那行是普通的用户消息，模型照它回一轮，这一轮照常开始、结束。
 func TestShellCommandJoinsContext(t *testing.T) {
 	h := newHarness(t)
 	c, l, id := startShell(h, "echo hi")
 	input, output := `<bash-input>echo hi</bash-input>`, `<bash-stdout>hi</bash-stdout><bash-stderr></bash-stderr><bash-exit-code>0</bash-exit-code>`
-	// Claude Code 收下就报 started、completed，输出之后才回放；新进程在这之前没有 init
 	h.feed(c, l, lifecycle(id, "started"), lifecycle(id, "completed"), replayLine(input))
 	if n := len(l.lines("user")); n != 0 {
 		t.Fatalf("没等到输出就交回了 %d 条", n)
@@ -92,7 +118,7 @@ func TestShellContextMergedIntoTurn(t *testing.T) {
 	}
 }
 
-// 上一条 ! 命令还没出输出时，再发 ! 由 Zeta 拦下放回输入框，不交给 Claude Code（它会答 Not run，两条的输出就配错了）。
+// 上一条 ! 命令还没出输出时，再发 ! 由 Zeta 拦下放回输入框。
 func TestSecondShellWhileRunning(t *testing.T) {
 	h := newHarness(t)
 	c, l, id := startShell(h, "sleep 5")
@@ -142,10 +168,10 @@ func requireShellFollowupUsers(t *testing.T, l *fakeLink, input, output string) 
 		t.Fatalf("交回去的：%v", users)
 	}
 	note, ask = users[0], users[1]
-	if note["shouldQuery"] != false || note["message"].(map[string]any)["content"] != input {
+	if note["shouldQuery"] != false || userPromptText(note) != input {
 		t.Fatalf("命令那行：%v", note)
 	}
-	if _, set := ask["shouldQuery"]; set || ask["message"].(map[string]any)["content"] != output {
+	if _, set := ask["shouldQuery"]; set || userPromptText(ask) != output {
 		t.Fatalf("输出那行：%v", ask)
 	}
 	return note, ask
@@ -248,24 +274,5 @@ func TestShellAndQueuedCancelledClearsBusy(t *testing.T) {
 	h.feed(c, l, lifecycle(cmdID, "cancelled"), lifecycle(queuedID, "cancelled"))
 	if h.state(1, "busy") != false {
 		t.Fatal("! 命令与排队消息都取消后仍卡在忙态")
-	}
-}
-
-func TestAbandonResetsTurnActiveBeforeShell(t *testing.T) {
-	h := newHarness(t)
-	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "agy"})
-	c := h.conv(1, "a")
-	_, _ = c.Call(func() (any, error) {
-		c.startTurn()
-		c.abandon(&outgoing{uuid: "u-fail", text: "hi"}, "boom")
-		return nil, nil
-	})
-	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "!true"})
-	l := h.link(0)
-	h.settle(c)
-	cmdID := l.lines("bash_command")[0]["uuid"].(string)
-	h.feed(c, l, lifecycle(cmdID, "started"), lifecycle(cmdID, "cancelled"))
-	if h.state(1, "busy") != false {
-		t.Fatal("abandon 后残留 turnActive 导致 ! 命令结束卡忙")
 	}
 }

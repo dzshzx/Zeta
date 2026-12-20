@@ -246,7 +246,7 @@ func TestKeyStoreResolverAndTwoStepTOFU(t *testing.T) {
 
 func runKeyStoreProfileTest(t *testing.T, prof keyStoreProfile) {
 	t.Helper()
-	const probeOutput = "zeta_home /home/zeta\nzeta_claude 2.1.330 (Claude Code)\nzeta_system Linux x86_64\nzeta_hostname devbox\n"
+	const probeOutput = "zeta_home /home/zeta\nzeta_agy agy version 1.5.32\nzeta_system Linux x86_64\nzeta_hostname devbox\n"
 
 	ownKey := sshtest.NewKey(t)
 	imp1 := sshtest.NewKey(t)
@@ -300,7 +300,7 @@ func assertTwoStepTOFU(t *testing.T, devices *Devices, srv *memProbeServer, stor
 	if err != nil {
 		t.Fatalf("ProbeVerified: %v", err)
 	}
-	if found.Home != "/home/zeta" || found.Claude != "2.1.330" || found.Hostname != "devbox" ||
+	if found.Home != "/home/zeta" || found.Agy != "1.5.32" || found.Hostname != "devbox" ||
 		found.HostKey != wantHostKey || found.MatchedKey != "k-2" {
 		t.Fatalf("Found = %+v", found)
 	}

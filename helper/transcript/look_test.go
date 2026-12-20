@@ -61,15 +61,15 @@ func TestPhoneArgsNestedInCallMcpTool(t *testing.T) {
 
 func TestTitleCodeRendersInOtherLanguage(t *testing.T) {
 	cases := []struct{ name, input string }{
-		{"Read", `{"file_path":"/a/b.go"}`},
+		{"read_file", `{"file_path":"/a/b.go"}`},
 		{"swarm", `{"title":"review"}`},
 		{"read_board", `{"since":3,"channel":"notes"}`},
 		{"post_message", `{"channel":"ops","text":"hi"}`},
 		{"list_resources", `{"ServerName":"docs"}`},
 		{"update_steps", `{"steps":[{"title":"a"},{"title":"b"}]}`},
-		{"TodoWrite", `{"todos":[{},{},{}]}`},
+		{"write_file", `{"file_path":"/a/b.go","content":"x"}`},
 		{"mcp__phone__shell", `{"command":"id"}`},
-		{"Bash", `{}`},
+		{"run_command", `{}`},
 	}
 	for _, tc := range cases {
 		src := PresentTool(tc.name, rawJSON(tc.input), "")
@@ -96,8 +96,8 @@ func TestTitleCodeRendersInOtherLanguage(t *testing.T) {
 			t.Errorf("%s：title = %q，title_code = %q", name, p.Title, p.TitleCode)
 		}
 	}
-	if p := PresentTool("Bash", rawJSON(`{"description":"跑测试"}`), ""); p.Title != "跑测试" || p.TitleCode != "" {
-		t.Errorf("Bash 的说明是原文：title = %q，title_code = %q", p.Title, p.TitleCode)
+	if p := PresentTool("run_command", rawJSON(`{"description":"跑测试"}`), ""); p.Title != "跑测试" || p.TitleCode != "" {
+		t.Errorf("run_command 的说明是原文：title = %q，title_code = %q", p.Title, p.TitleCode)
 	}
 }
 
@@ -108,7 +108,7 @@ func TestReducerFillsStepLook(t *testing.T) {
 	}}}, false)
 	r.ApplyAssistant(Message{ID: "m1", Content: Content{Blocks: []Block{
 		{Type: "tool_use", ID: "t1", Name: "run_command", Input: json.RawMessage(`{"CommandLine":"ls -la"}`)},
-		{Type: "tool_use", ID: "t2", Name: "Write", Input: json.RawMessage(`{"file_path":"/w/a.txt","content":"整个文件的内容"}`)},
+		{Type: "tool_use", ID: "t2", Name: "write_file", Input: json.RawMessage(`{"file_path":"/w/a.txt","content":"整个文件的内容"}`)},
 	}}}, false)
 	steps := r.Items[0].Steps
 	if len(steps) != 2 {

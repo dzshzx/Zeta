@@ -216,8 +216,6 @@ class LargeFontNarrowLayoutTest : ComposeUiTest() {
                         level = ContextLevel.Warning,
                         context = "214K / 400K · 53.6%",
                         contextKnown = true,
-                        compactAt = "266K",
-                        compactPercent = 66,
                     ),
             )
         }

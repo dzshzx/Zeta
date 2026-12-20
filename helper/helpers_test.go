@@ -11,7 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/conv"
+	"github.com/dzshzx/Zeta/helper/internal/acctrpc"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
 	"github.com/dzshzx/Zeta/helper/internal/sessions"
@@ -46,6 +48,80 @@ func storageSessions(e *env, project string, keep []string) (storage.ProjectUsag
 
 func cleanStorage(e *env, key string, keep []string) storage.Cleaned {
 	return storage.Clean(e.StorageHostPaths(), harness.StorageProviders(), key, keep)
+}
+
+func cleanedKeys(t *testing.T, e *env, kind string) map[string]bool {
+	t.Helper()
+	for _, d := range storage.AllPlans(harness.StorageProviders()) {
+		if d.Key == kind {
+			p := d.Plan(newStorageCtx(e, nil))
+			out := make(map[string]bool, len(p.Items))
+			for _, it := range p.Items {
+				out[it.Name] = true
+			}
+			return out
+		}
+	}
+	t.Fatalf("unknown storage plan %q", kind)
+	return nil
+}
+
+func mustAccounts(t *testing.T, e *env, method, params string) obj {
+	t.Helper()
+	v, err := acctrpc.Handle(context.Background(), harness.AccountsResolver(e), method, "zh-Hans", json.RawMessage(params))
+	if err != nil {
+		t.Fatalf("%s(%s): %v", method, params, err)
+	}
+	return jsonObj(t, v)
+}
+
+func currentName(list obj) string {
+	return asString(asObj(list["current"])["name"])
+}
+
+func codexPath(e *env, id string) string {
+	return filepath.Join(e.Home, ".codex", "sessions", "2026", "12", "01", "rollout-2026-12-01T08-00-00-"+id+".jsonl")
+}
+
+func agyPath(e *env, id string) string {
+	return agystore.TranscriptPath(e.Agy, id)
+}
+
+var agyDBBump int64
+
+// setAgyStatus 在 e.Agy/conversation_summaries.db 中写入指定会话的运行态（"idle" 或 "busy"），
+// 并推进文件修改时刻确保 agystore 缓存失效。
+func setAgyStatus(t *testing.T, e *env, session, status string) {
+	t.Helper()
+	if err := os.MkdirAll(e.Agy, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	db := filepath.Join(e.Agy, "conversation_summaries.db")
+	runStatus := "CASCADE_RUN_STATUS_IDLE"
+	notIdle := "0"
+	if status == "busy" {
+		runStatus = "CASCADE_RUN_STATUS_RUNNING"
+		notIdle = "1"
+	}
+	sql := `CREATE TABLE IF NOT EXISTS conversation_summaries (
+  conversation_id text PRIMARY KEY, title text NOT NULL DEFAULT "", preview text NOT NULL DEFAULT "",
+  step_count integer NOT NULL DEFAULT 0, last_modified_time datetime NOT NULL, workspace_uris text NOT NULL,
+  status text NOT NULL DEFAULT "", parent_conversation_id text NOT NULL DEFAULT "",
+  not_fully_idle numeric NOT NULL DEFAULT false, killed numeric NOT NULL DEFAULT false,
+  last_user_input_time datetime NOT NULL);
+INSERT OR REPLACE INTO conversation_summaries
+  (conversation_id, title, preview, step_count, last_modified_time, workspace_uris, status, parent_conversation_id, not_fully_idle, last_user_input_time)
+VALUES ('` + fsutil.QuoteSQL(session) + `', '', '', 1, '2026-12-01 08:00:00+00:00', '[]', '` + runStatus + `', '', ` + notIdle + `, '2026-12-01 08:00:00+00:00');`
+	sqliteBin, err := exec.LookPath("sqlite3")
+	if err != nil {
+		t.Fatalf("sqlite3 not found: %v", err)
+	}
+	if out, err := exec.Command(sqliteBin, db, sql).CombinedOutput(); err != nil {
+		t.Fatalf("sqlite3 %s: %v\n%s", db, err, out)
+	}
+	agyDBBump++
+	mt := time.Now().Add(time.Duration(agyDBBump) * time.Second)
+	_ = os.Chtimes(db, mt, mt)
 }
 
 func writeFile(t *testing.T, path, content string) {
@@ -83,15 +159,6 @@ func mustHistory(t *testing.T, e *env, req conv.HistoryRequest) conv.HistoryResu
 	res, err := sessions.ReadHistory(e, req)
 	if err != nil {
 		t.Fatalf("history %+v: %v", req, err)
-	}
-	return res
-}
-
-func mustSubagent(t *testing.T, e *env, req conv.SubagentRequest) conv.SubagentResult {
-	t.Helper()
-	res, err := sessions.ReadSubagent(e, req, sessions.SubagentChunk)
-	if err != nil {
-		t.Fatalf("subagent %+v: %v", req, err)
 	}
 	return res
 }
@@ -140,16 +207,17 @@ func num(t *testing.T, v any) int64 {
 	return i
 }
 
-// stub 起一个命令行里带 claude 的脚本 body（第一个参数是 dir），另加环境变量 env，返回 pid 和它退出后关闭的通道。
-// 测试本身跑在 Zeta 托管的 Claude Code 里时会继承它的记号（harness.HostMark），这里去掉，只留 env 里给的。
-func stub(t *testing.T, body, dir string, env ...string) (int, <-chan struct{}) {
+// stub 起一个命令行里带 agy 的脚本 body（第一个参数是 dir），另加环境变量 env，返回 pid 和它退出后关闭的通道。
+// 测试本身跑在 Zeta 托管进程里时会继承它的记号（harness.HostMark），这里去掉，只留 env 里给的。
+func stub(t *testing.T, body, dir string, extraArgs []string, env ...string) (int, <-chan struct{}) {
 	t.Helper()
-	script := filepath.Join(t.TempDir(), "claude")
+	script := filepath.Join(t.TempDir(), "agy")
 	writeFile(t, script, "#!/bin/bash\n"+body)
 	if err := os.Chmod(script, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(script, dir)
+	args := append([]string{dir}, extraArgs...)
+	cmd := exec.Command(script, args...)
 	// 跑测试的环境自己的 ZETA_HOST、SSH_CONNECTION 不传给假进程：要的由 env 给
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(kv, harness.HostMark+"=") && !strings.HasPrefix(kv, "SSH_CONNECTION=") {
@@ -166,23 +234,46 @@ func stub(t *testing.T, body, dir string, env ...string) (int, <-chan struct{}) 
 	return cmd.Process.Pid, done
 }
 
-// trapped 起一个设了 trap 的 stub，一直跑着；trap 设好后才返回。
-// 报告就绪后不再 exec 换程序：exec 期间 /proc/<pid>/environ 会短暂读成空，按 harness.HostMark 认托管进程的一方这时认不出它。
-func trapped(t *testing.T, trap string, env ...string) (int, <-chan struct{}) {
+// trappedLock 起一个持有 <e.Agy>/presence/<session>.lock 文件描述符、argv[0]=="agy" 的单进程假 agy，设好信号屏蔽并就绪后返回。
+func trappedLock(t *testing.T, e *env, session, status, trap string, env ...string) (int, <-chan struct{}) {
 	t.Helper()
+	presenceDir := filepath.Join(e.Agy, "presence")
+	if err := os.MkdirAll(presenceDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if status != "" {
+		setAgyStatus(t, e, session, status)
+	}
 	ready := filepath.Join(t.TempDir(), "ready")
-	pid, done := stub(t, trap+"\n: > \"$1\"\nwhile :; do sleep 0.05; done\n", ready, env...)
+	lockPath := filepath.Join(presenceDir, session+".lock")
+	body := trap + "\nexec 9> \"$2\"\n: > \"$1\"\nexec -a agy sleep 300\n"
+	pid, done := stub(t, body, ready, []string{lockPath}, env...)
 	waitFile(t, ready)
+	waitFor(t, func() bool {
+		a, _ := fsutil.ProcArgv(pid)
+		return len(a) > 0 && string(a[0]) == "agy"
+	})
 	return pid, done
 }
 
-// tui 是终端里的 Claude Code：收到 SIGINT 就退出（照 /exit），[stubborn] 时不理它；env 是另加的环境变量。
-func tui(t *testing.T, stubborn bool, env ...string) (int, <-chan struct{}) {
+// agyTerminal 起一个模拟终端里的 agy 进程：持有 presence/<session>.lock，收到 SIGINT 就退出，stubborn 为真时忽略 SIGINT。
+func agyTerminal(t *testing.T, e *env, session, status string, stubborn bool, env ...string) (int, <-chan struct{}) {
 	t.Helper()
+	trap := ":"
 	if stubborn {
-		return trapped(t, "trap '' INT", env...)
+		trap = "trap '' INT"
 	}
-	return trapped(t, "trap 'exit 0' INT", env...)
+	return trappedLock(t, e, session, status, trap, env...)
+}
+
+// agyProc 起一个持有 presence/<session>.lock 的假 agy 进程，ignoreTerm 为真时忽略 SIGTERM。
+func agyProc(t *testing.T, e *env, session, status string, ignoreTerm bool, env ...string) (int, <-chan struct{}) {
+	t.Helper()
+	trap := ":"
+	if ignoreTerm {
+		trap = "trap '' TERM"
+	}
+	return trappedLock(t, e, session, status, trap, env...)
 }
 
 func waitFile(t *testing.T, path string) {
@@ -198,19 +289,6 @@ func waitFor(t *testing.T, cond func() bool) {
 		}
 	}
 	t.Fatal("等了 30 秒没等到")
-}
-
-// registerStatus 像 Claude Code 那样登记，带上忙闲状态（空串时不写这一项）。
-func registerStatus(t *testing.T, e *env, pid int, session, status, waitingFor string) {
-	t.Helper()
-	extra := ""
-	if status != "" {
-		extra += `,"status":"` + status + `"`
-	}
-	if waitingFor != "" {
-		extra += `,"waitingFor":"` + waitingFor + `"`
-	}
-	register(t, e, pid, session, "", extra)
 }
 
 func stillUp(done <-chan struct{}) bool {

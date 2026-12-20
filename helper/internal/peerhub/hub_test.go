@@ -80,33 +80,37 @@ func TestToolDefinitionsExposeOnlyExpectedTools(t *testing.T) {
 	}
 }
 
-func TestListConversationsFiltersClaudeNativePeers(t *testing.T) {
+func TestListConversationsFiltersSelfAndMarksBlockedOffline(t *testing.T) {
 	h := New(Options{
 		ZetaName: "zeta",
 		SenderByHostKey: func(key string) (conv.PeerConvSummary, bool) {
-			if key == "hk-c1" {
+			if key == "hk-a1" {
 				return conv.PeerConvSummary{
-					SessionID: "c1",
-					Harness:   sessionproto.HarnessClaude,
-					Title:     "Claude 主对话",
+					SessionID: "a1",
+					Harness:   sessionproto.HarnessAgy,
+					Title:     "Agy 主对话",
 				}, true
 			}
 			return conv.PeerConvSummary{}, false
 		},
 		ActiveConvs: func() []conv.PeerConvSummary {
 			return []conv.PeerConvSummary{
-				{SessionID: "c1", Harness: sessionproto.HarnessClaude, Title: "Claude 主对话", State: "answering"},
-				{SessionID: "c2", Harness: sessionproto.HarnessClaude, Title: "Claude 在线对等", State: "idle"},
-				{SessionID: "a1", Harness: sessionproto.HarnessAgy, Title: "Agy 助手", State: "idle"},
+				{SessionID: "a1", Harness: sessionproto.HarnessAgy, Title: "Agy 主对话", State: "answering"},
+				{SessionID: "a2", Harness: sessionproto.HarnessAgy, Title: "Agy 在线对等", State: "idle"},
 				{SessionID: "x1", Harness: sessionproto.HarnessCodex, Title: "Codex 审查", State: "answering"},
 			}
 		},
-		LiveClaudePeers: func() map[string]bool {
-			return map[string]bool{"c1": true, "c2": true}
+		ListSessions: func(_ string, _ int) []SessionEntry {
+			return []SessionEntry{
+				{SessionID: "x2", Harness: sessionproto.HarnessCodex, Title: "Codex 离线", Cwd: "/repo"},
+			}
+		},
+		ScanOccupancy: func() map[string]bool {
+			return map[string]bool{"x2": true}
 		},
 	})
 
-	text, isErr := callTool(t, h, "zeta/hk-c1", "list_conversations", map[string]any{})
+	text, isErr := callTool(t, h, "zeta/hk-a1", "list_conversations", map[string]any{})
 	if isErr {
 		t.Fatalf("不应报错: %s", text)
 	}
@@ -116,23 +120,21 @@ func TestListConversationsFiltersClaudeNativePeers(t *testing.T) {
 	if err := json.Unmarshal([]byte(text), &listed); err != nil {
 		t.Fatalf("解析 list_conversations 结果失败: %v", err)
 	}
-	ids := map[string]bool{}
+	byID := map[string]listedPeer{}
 	for _, c := range listed.Conversations {
-		ids[c.SessionID] = true
+		byID[c.SessionID] = c
 	}
-	if ids["c1"] {
+	if _, self := byID["a1"]; self {
 		t.Fatalf("不应列出调用方自身: %s", text)
 	}
-	if ids["c2"] {
-		t.Fatalf("Claude 调用方默认应过滤原生可达的在线 Claude 会话 c2: %s", text)
+	if _, ok := byID["a2"]; !ok {
+		t.Fatalf("应包含同引擎在线对等 a2: %s", text)
 	}
-	if !ids["a1"] || !ids["x1"] {
-		t.Fatalf("应包含跨 CLI 目标 a1 与 x1: %s", text)
+	if _, ok := byID["x1"]; !ok {
+		t.Fatalf("应包含跨 CLI 目标 x1: %s", text)
 	}
-
-	textAll, isErr := callTool(t, h, "zeta/hk-c1", "list_conversations", map[string]any{"include_native_claude": true})
-	if isErr || !strings.Contains(textAll, `"c2"`) {
-		t.Fatalf("显式 include_native_claude 应返回 c2: %s", textAll)
+	if x2, ok := byID["x2"]; !ok || x2.State != "offline" || !x2.Blocked {
+		t.Fatalf("离线被外部占用会话 x2 应标 blocked: %+v", x2)
 	}
 }
 
@@ -215,7 +217,7 @@ func TestDelegatedChildBlockedFromReDelegatingAndScopeDiscovery(t *testing.T) {
 			case "hk-parent":
 				return conv.PeerConvSummary{
 					SessionID: "p1",
-					Harness:   sessionproto.HarnessClaude,
+					Harness:   sessionproto.HarnessAgy,
 					Title:     "主对话",
 					Cwd:       cwd,
 				}, true

@@ -8,14 +8,14 @@ import (
 )
 
 var imagesHint = func() string {
-	args := harnessdef.Claude.LaunchArgs(harnessdef.Launch{})
+	args := harnessdef.Agy.LaunchArgs(harnessdef.Launch{})
 	return args[len(args)-1]
 }()
 
 func TestArtifactsFollowTheTool(t *testing.T) {
 	const (
-		sid       = "61111111-1111-1111-1111-111111111111"
-		claudeSID = "62222222-2222-2222-2222-222222222222"
+		sid      = "61111111-1111-1111-1111-111111111111"
+		codexSID = "62222222-2222-2222-2222-222222222222"
 	)
 	var asked []string
 	h := newAgyHarness(t, func(d *Deps) {
@@ -29,7 +29,7 @@ func TestArtifactsFollowTheTool(t *testing.T) {
 		}
 	})
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "agy", "session": sid})
-	h.call(1, "conv.open", map[string]any{"conv": "c", "cwd": "/w", "harness": "claude", "session": claudeSID})
+	h.call(1, "conv.open", map[string]any{"conv": "c", "cwd": "/w", "harness": "codex", "session": codexSID})
 
 	list, _ := h.call(1, "conv.artifacts", map[string]any{"conv": "a"}).([]sessionproto.ArtifactInfo)
 	if len(list) != 1 || list[0].Name != "plan.md" {
@@ -43,9 +43,9 @@ func TestArtifactsFollowTheTool(t *testing.T) {
 	before := len(asked)
 	list, _ = h.call(1, "conv.artifacts", map[string]any{"conv": "c"}).([]sessionproto.ArtifactInfo)
 	if list == nil || len(list) != 0 || len(asked) != before {
-		t.Errorf("Claude Code 的对话不该有工件、也不该去问：%v，问了 %d 次", list, len(asked)-before)
+		t.Errorf("Codex 对话不该有工件、也不该去问：%v，问了 %d 次", list, len(asked)-before)
 	}
 	if _, err := h.m.Request(1, "conv.artifact_read", []byte(`{"conv":"c","name":"plan.md"}`)); err == nil {
-		t.Error("Claude Code 的对话读工件应出错")
+		t.Error("Codex 对话读工件应出错")
 	}
 }

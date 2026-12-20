@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/dzshzx/Zeta/helper/claudecfg"
+	"github.com/dzshzx/Zeta/helper/harnesscfg"
 	"github.com/dzshzx/Zeta/helper/internal/phonehub"
 )
 
@@ -29,7 +29,7 @@ func TestConfigRPCMcpToolBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	store := claudecfg.NewWithOptions(home, claudecfg.Options{ZetaName: "zeta", CoreDir: coreDir})
+	store := harnesscfg.NewWithOptions(home, harnesscfg.Options{ZetaName: "zeta", CoreDir: coreDir})
 	rawParams, _ := json.Marshal(map[string]any{
 		"harness":        "codex",
 		"cwd":            home,
@@ -40,7 +40,7 @@ func TestConfigRPCMcpToolBudget(t *testing.T) {
 	if err != nil {
 		t.Fatalf("config.mcp.tool_budget: %v", err)
 	}
-	budget, ok := res.(claudecfg.McpToolBudget)
+	budget, ok := res.(harnesscfg.McpToolBudget)
 	if !ok {
 		t.Fatalf("unexpected result type %T", res)
 	}

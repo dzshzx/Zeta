@@ -75,10 +75,6 @@ func OccupantPlace(o sessionproto.Occupancy, harnesses []sessionproto.HarnessInf
 		what = "Zeta"
 	case sessionproto.AppZetaDev:
 		what = msgs.HandoffAppZetaDev()
-	case "claude-vscode":
-		what = "VS Code"
-	case "claude-desktop":
-		what = msgs.HandoffAppClaudeDesktop()
 	default:
 		shared := o.App == sessionproto.AppShared
 		if o.App == "" || o.Harness == "" || (!shared && o.App != sessionproto.AppAgy && o.App != o.Harness) {

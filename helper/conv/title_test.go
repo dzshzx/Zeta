@@ -8,13 +8,14 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
 func TestReopenedSessionNeverNamesItselfFromAReply(t *testing.T) {
-	for _, tool := range []string{"codex", "claude", "agy"} {
+	for _, tool := range []string{"codex", "agy"} {
 		t.Run(tool, func(t *testing.T) {
 			h := newHarness(t)
 			h.history = HistoryResult{Preview: "/skill 初始任务", Events: []HistoryEvent{histUser("u1", "/skill 初始任务"), histUser("u2", "是的")}}
@@ -28,7 +29,7 @@ func TestReopenedSessionNeverNamesItselfFromAReply(t *testing.T) {
 			}
 			waitLoaded(t, h, c)
 			l := h.link(0)
-			h.feed(c, l, initLine("s1"), resultOK)
+			h.feed(c, l, initLineFor(tool, "s1"), resultOKFor(tool))
 			h.call(1, "conv.send", map[string]any{"conv": "a", "text": "/more"})
 			h.settle(c)
 			if got := h.state(1, "preview"); h.state(1, "title") != "" || got != "/skill 初始任务" || h.starts[0].Title != "" || len(l.lines("control_request/generate_session_title")) != 0 {
@@ -70,13 +71,13 @@ func TestFirstPromptIsOnlyAPreview(t *testing.T) {
 			}
 			h.call(1, "conv.send", map[string]any{"conv": "a", "text": "/skill 原始请求"})
 			c, l := h.conv(1, "a"), h.link(0)
-			h.feed(c, l, initLine("s1"), resultOK)
+			h.feed(c, l, initLineFor(tool, "s1"), resultOKFor(tool))
 			h.call(1, "conv.send", map[string]any{"conv": "a", "text": "是的"})
 			h.settle(c)
 			if got := h.state(1, "preview"); h.state(1, "title") != "" || got != "/skill 原始请求" || slices.Contains(h.starts[0].Args, "--title") || len(l.lines("control_request/rename_session")) != 0 {
 				t.Fatalf("%s 预启动 %v，标题 %q，首句只能用于预览", tool, prepare, got)
 			}
-			h.feed(c, l, `{"type":"system","subtype":"session_title_changed","title":"工具给的标题"}`)
+			h.feed(c, l, busOut(tool, bridgeproto.SessionTitleChangedBody{Title: "工具给的标题"}))
 			if got := h.state(1, "title"); got != "工具给的标题" {
 				t.Fatalf("%s 没采用原生标题 %q", tool, got)
 			}
@@ -86,14 +87,18 @@ func TestFirstPromptIsOnlyAPreview(t *testing.T) {
 
 func TestClearSeparatesTitleRequests(t *testing.T) {
 	h := newHarness(t)
-	h.call(1, "conv.open", map[string]any{"conv": "a", "options": map[string]any{"auto_title": true}})
+	h.call(1, "conv.open", map[string]any{"conv": "a", "harness": "codex", "options": map[string]any{"auto_title": true}})
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "请整理上一季度的客户回访表"})
 	c, l := h.conv(1, "a"), h.link(0)
-	h.feed(c, l, initLine("s1"), resultOK)
+	h.feed(c, l, initLineFor(bridgeproto.HarnessCodex, "s1"), resultOKFor(bridgeproto.HarnessCodex))
 	_, oldID := lastRequest(t, l, "generate_session_title")
-	h.feed(c, l, `{"type":"conversation_reset","new_conversation_id":"s2"}`, initLine("s2"), resultOK)
+	h.feed(c, l,
+		busOut(bridgeproto.HarnessCodex, bridgeproto.ConversationResetBody{NewSessionID: "s2"}),
+		initLineFor(bridgeproto.HarnessCodex, "s2"),
+		resultOKFor(bridgeproto.HarnessCodex),
+	)
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "请计算今年各门店销售总额"})
-	h.feed(c, l, initLine("s2"), resultOK)
+	h.feed(c, l, initLineFor(bridgeproto.HarnessCodex, "s2"), resultOKFor(bridgeproto.HarnessCodex))
 	req, id := lastRequest(t, l, "generate_session_title")
 	if id == oldID || strings.Contains(req["description"].(string), "回访") {
 		t.Fatalf("清空后混入旧记录 %v", req)
@@ -102,74 +107,6 @@ func TestClearSeparatesTitleRequests(t *testing.T) {
 	h.respond(c, l, id, `{"title":"销售总额"}`, "")
 	if got := h.state(1, "title"); got != "销售总额" {
 		t.Fatal(got)
-	}
-}
-
-func TestClaudeLongConversationReevaluatesAutoTitle(t *testing.T) {
-	h := newHarness(t)
-	h.call(1, "conv.open", map[string]any{"conv": "a", "options": map[string]any{"auto_title": true}})
-	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "先排查一下登录接口超时的原因"})
-	c, l := h.conv(1, "a"), h.link(0)
-	h.feed(c, l, initLine("s1"))
-	h.feed(c, l, answerLines("m1", "正在检查登录接口的超时配置")...)
-	h.feed(c, l, resultOK)
-
-	_, firstID := lastRequest(t, l, "generate_session_title")
-	h.respond(c, l, firstID, `{"title":"排查登录超时"}`, "")
-	if got := h.state(1, "title"); got != "排查登录超时" {
-		t.Fatalf("初始自动标题 = %q", got)
-	}
-
-	// 再推进 titleReevalTurns - 1 轮，不应触发重评。
-	for i := 1; i < titleReevalTurns; i++ {
-		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "现在我们转去重构订单结算导出模块"})
-		h.feed(c, l, initLine("s1"))
-		h.feed(c, l, answerLines("m-step", "已梳理订单结算导出字段和接口")...)
-		h.feed(c, l, resultOK)
-	}
-	if got := len(l.lines("control_request/generate_session_title")); got != 1 {
-		t.Fatalf("未到重评周期却发了 %d 次起标题请求", got)
-	}
-
-	// 第 titleReevalTurns 轮结束后应带 current_title 发起重评并更新标题。
-	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "继续完善订单结算导出的单元测试"})
-	h.feed(c, l, initLine("s1"))
-	h.feed(c, l, answerLines("m-reeval", "已补齐订单结算导出全部单元测试")...)
-	h.feed(c, l, resultOK)
-
-	if got := len(l.lines("control_request/generate_session_title")); got != 2 {
-		t.Fatalf("到重评周期后请求次数 = %d，应为 2", got)
-	}
-	req, reevalID := lastRequest(t, l, "generate_session_title")
-	if req["current_title"] != "排查登录超时" || req["persist"] != true {
-		t.Fatalf("重评请求参数不对：%v", req)
-	}
-	h.respond(c, l, reevalID, `{"title":"重构订单结算导出"}`, "")
-	if got := h.state(1, "title"); got != "重构订单结算导出" {
-		t.Fatalf("重评后标题 = %q，应为 重构订单结算导出", got)
-	}
-}
-
-func TestClaudeReopenedCustomTitleNeverReevaluates(t *testing.T) {
-	h := newHarness(t)
-	h.history = HistoryResult{
-		Title:       "用户自定义名",
-		TitleCustom: true,
-		Preview:     "原始问题",
-		Events:      []HistoryEvent{histUser("u1", "原始问题")},
-	}
-	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "file": "/f", "title": "用户自定义名", "options": map[string]any{"auto_title": true}})
-	c := h.conv(1, "a")
-	waitLoaded(t, h, c)
-	for i := 0; i < titleReevalTurns+1; i++ {
-		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "换个新主题讨论数据库索引优化"})
-		l := h.link(0)
-		h.feed(c, l, initLine("s1"))
-		h.feed(c, l, answerLines("m-c", "已分析索引方案")...)
-		h.feed(c, l, resultOK)
-	}
-	if n := len(h.link(0).lines("control_request/generate_session_title")); n != 0 {
-		t.Fatalf("custom-title 会话不应触发自动重评，发了 %d 次", n)
 	}
 }
 
@@ -197,9 +134,9 @@ func TestCodexAutoTitleOnceAndProcessRenameConsistency(t *testing.T) {
 	h.call(1, "conv.open", map[string]any{"conv": "a", "harness": "codex", "options": map[string]any{"auto_title": true}})
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "帮我排查 Codex 桥接的标题同步问题"})
 	c, l := h.conv(1, "a"), h.link(0)
-	h.feed(c, l, initLine("s1"))
-	h.feed(c, l, answerLines("m1", "正在检查 codexbridge")...)
-	h.feed(c, l, resultOK)
+	h.feed(c, l, initLineFor(bridgeproto.HarnessCodex, "s1"))
+	h.feed(c, l, answerLinesFor(bridgeproto.HarnessCodex, "m1", "正在检查 codexbridge")...)
+	h.feed(c, l, resultOKFor(bridgeproto.HarnessCodex))
 
 	_, genID := lastRequest(t, l, "generate_session_title")
 	h.respond(c, l, genID, `{"title":"排查 Codex 标题同步"}`, "")
@@ -210,9 +147,9 @@ func TestCodexAutoTitleOnceAndProcessRenameConsistency(t *testing.T) {
 	// Codex 不做长对话重评：继续聊满周期也不应再发 generate_session_title。
 	for i := 0; i < titleReevalTurns; i++ {
 		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "继续检查另一组问题"})
-		h.feed(c, l, initLine("s1"))
-		h.feed(c, l, answerLines("m-next", "好的")...)
-		h.feed(c, l, resultOK)
+		h.feed(c, l, initLineFor(bridgeproto.HarnessCodex, "s1"))
+		h.feed(c, l, answerLinesFor(bridgeproto.HarnessCodex, "m-next", "好的")...)
+		h.feed(c, l, resultOKFor(bridgeproto.HarnessCodex))
 	}
 	if n := len(l.lines("control_request/generate_session_title")); n != 1 {
 		t.Fatalf("Codex 不应长对话重评，请求数 = %d", n)
@@ -291,7 +228,7 @@ func TestUnblockRefreshesTitleChangedExternally(t *testing.T) {
 	}
 
 	// 场景 2：主记录文件有变动时，reloadHistory 应带 NeedTitle 刷新标题。
-	h.call(1, "conv.open", map[string]any{"conv": "b", "session": "s2", "file": rec, "title": "旧名2", "harness": "claude"})
+	h.call(1, "conv.open", map[string]any{"conv": "b", "session": "s2", "file": rec, "title": "旧名2", "harness": "agy"})
 	c2 := h.conv(1, "b")
 	waitLoaded(t, h, c2)
 	if h.state(1, "blocked") != true {
@@ -312,12 +249,12 @@ func TestUnblockRefreshesTitleChangedExternally(t *testing.T) {
 
 func TestPendingAutoTitleRecoversAfterProcessExit(t *testing.T) {
 	h := newHarness(t)
-	h.call(1, "conv.open", map[string]any{"conv": "a", "options": map[string]any{"auto_title": true}})
+	h.call(1, "conv.open", map[string]any{"conv": "a", "harness": "codex", "options": map[string]any{"auto_title": true}})
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "排查一下进程意外断开后的自动起名"})
 	c, l0 := h.conv(1, "a"), h.link(0)
-	h.feed(c, l0, initLine("s1"))
-	h.feed(c, l0, answerLines("m1", "正在排查")...)
-	h.feed(c, l0, resultOK)
+	h.feed(c, l0, initLineFor(bridgeproto.HarnessCodex, "s1"))
+	h.feed(c, l0, answerLinesFor(bridgeproto.HarnessCodex, "m1", "正在排查")...)
+	h.feed(c, l0, resultOKFor(bridgeproto.HarnessCodex))
 
 	if n := len(l0.lines("control_request/generate_session_title")); n != 1 {
 		t.Fatalf("首轮应发出 1 次起标题请求，实际 %d", n)
@@ -328,9 +265,9 @@ func TestPendingAutoTitleRecoversAfterProcessExit(t *testing.T) {
 
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "继续补充报错堆栈细节"})
 	l1 := h.link(1)
-	h.feed(c, l1, initLine("s1"))
-	h.feed(c, l1, answerLines("m2", "定位到原因了")...)
-	h.feed(c, l1, resultOK)
+	h.feed(c, l1, initLineFor(bridgeproto.HarnessCodex, "s1"))
+	h.feed(c, l1, answerLinesFor(bridgeproto.HarnessCodex, "m2", "定位到原因了")...)
+	h.feed(c, l1, resultOKFor(bridgeproto.HarnessCodex))
 
 	_, retryID := lastRequest(t, l1, "generate_session_title")
 	h.respond(c, l1, retryID, `{"title":"恢复自动起名"}`, "")

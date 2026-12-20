@@ -245,7 +245,6 @@ private fun StoragePage(
     onOpenProject: (ProjectUsage) -> Unit,
     dialogs: @Composable () -> Unit = {},
 ) {
-    val report = view.report
     MiuixPage(
         title = Strings.settingsStorageTitle(),
         onBack = onBack,
@@ -269,26 +268,6 @@ private fun StoragePage(
             }
         }
         item(key = "projects") { ProjectsGroup(view, onOpenProject, onRefresh) }
-        item(key = "claude") {
-            PreferenceGroup(
-                title = StorageGroup.Claude.title,
-                footer = Strings.settingsStorageClaudeFooter(),
-            ) {
-                kindItems(StorageGroup.Claude, view, onAsk)
-                item(key = "cleanup") {
-                    val value =
-                        report
-                            ?.takeIf { view.ready }
-                            ?.let { Storage.cleanupText(it.cleanupPeriodDays) }
-                    BasicComponent(
-                        title = Strings.settingsStorageCleanupPeriod(),
-                        endActions = {
-                            if (value != null) PreferenceValue(value)
-                        },
-                    )
-                }
-            }
-        }
         item(key = "agy") {
             PreferenceGroup(title = StorageGroup.Agy.title) {
                 kindItems(StorageGroup.Agy, view, onAsk)
@@ -393,7 +372,10 @@ private fun ProjectsGroup(
                     item(key = entry.dir) {
                         ArrowPreference(
                             title = entry.label,
-                            summary = Strings.settingsStorageSessionCount(entry.sessions),
+                            summary =
+                                if (entry.group == StorageGroup.Agy)
+                                    Strings.settingsStorageAgySessionsSummary(entry.sessions)
+                                else Strings.settingsStorageSessionCount(entry.sessions),
                             endActions = { PreferenceValue(Storage.size(entry.bytes)) },
                             onClick = { onOpenProject(entry) },
                         )
@@ -483,13 +465,20 @@ internal fun ProjectSessionsPage(
     onOpen: (SessionUsage) -> Unit,
 ) {
     val dateFormat = remember { sessionDateFormat() }
-    val path = project.label
-    MiuixPage(title = path.trimEnd('/').substringAfterLast('/').ifBlank { path }, onBack = onBack) {
+    val agy = project.group == StorageGroup.Agy
+    val label = project.label
+    val headerPath = project.subtitlePath
+    MiuixPage(
+        title = label.trimEnd('/').substringAfterLast('/').ifBlank { label },
+        onBack = onBack,
+    ) {
         item(key = "sessions") {
             PreferenceGroup(
                 title =
-                    "$path · ${Strings.settingsStorageSessionCount(project.sessions)} · ${Storage.size(project.bytes)}",
-                footer = Strings.settingsStorageProjectFooter(),
+                    "$headerPath · ${Strings.settingsStorageSessionCount(project.sessions)} · ${Storage.size(project.bytes)}",
+                footer =
+                    if (agy) Strings.settingsStorageAgyProjectFooter()
+                    else Strings.settingsStorageProjectFooter(),
             ) {
                 when {
                     failed ->
@@ -516,8 +505,18 @@ internal fun ProjectSessionsPage(
         }
         if (rest > 0) {
             item(key = "rest") {
-                PreferenceGroup(footer = Strings.settingsStorageRestFooter()) {
-                    item { ValueRow(Strings.settingsStorageOther(), Storage.size(rest)) }
+                PreferenceGroup(
+                    footer =
+                        if (agy) Strings.settingsStorageRestIndexFooter()
+                        else Strings.settingsStorageRestFooter(),
+                ) {
+                    item {
+                        ValueRow(
+                            if (agy) Strings.settingsStorageRestIndex()
+                            else Strings.settingsStorageOther(),
+                            Storage.size(rest),
+                        )
+                    }
                 }
             }
         }

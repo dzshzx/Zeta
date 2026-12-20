@@ -305,17 +305,18 @@ func convFieldMask(ch *hub.Chat, prevCC convCursor, u chat.Update, isFG, wasFG b
 		env.models ||
 		env.accounts
 	return chatFieldMask{
-		commands:    u.Revs.Commands != prevCC.Cmd,
-		tasks:       u.Revs.Tasks != prevCC.Tasks,
-		todos:       u.Revs.Todos != prevCC.Todos,
-		artifacts:   u.Revs.Artifacts != prevCC.Art,
-		swarm:       u.Revs.Swarm != prevCC.Swarm,
-		agentTree:   u.Revs.AgentTree != prevCC.AgentTree || (u.Revs.Swarm != prevCC.Swarm && u.State.AgentTree != nil),
-		crews:       u.Revs.Tasks != prevCC.Tasks || u.Revs.Swarm != prevCC.Swarm || u.Revs.AgentTree != prevCC.AgentTree,
-		recordSteps: u.Revs.RecordSteps != prevCC.RecordSteps,
-		prompts:     u.Revs.Prompts != prevCC.Prompts,
-		rawQueued:   u.Revs.Queued != prevCC.Queued,
-		composer:    (isFG != wasFG) || (isFG && composerDirty),
+		commands:      u.Revs.Commands != prevCC.Cmd,
+		tasks:         u.Revs.Tasks != prevCC.Tasks,
+		todos:         u.Revs.Todos != prevCC.Todos,
+		artifacts:     u.Revs.Artifacts != prevCC.Art,
+		swarm:         u.Revs.Swarm != prevCC.Swarm,
+		agentTree:     u.Revs.AgentTree != prevCC.AgentTree || (u.Revs.Swarm != prevCC.Swarm && u.State.AgentTree != nil),
+		crews:         u.Revs.Tasks != prevCC.Tasks || u.Revs.Swarm != prevCC.Swarm || u.Revs.AgentTree != prevCC.AgentTree,
+		recordSteps:   u.Revs.RecordSteps != prevCC.RecordSteps,
+		prompts:       u.Revs.Prompts != prevCC.Prompts,
+		rawQueued:     u.Revs.Queued != prevCC.Queued,
+		composer:      (isFG != wasFG) || (isFG && composerDirty),
+		configOptions: u.Revs.Composer != prevCC.Comp,
 	}
 }
 
@@ -467,6 +468,7 @@ func applyFullStateSnapshot(prev, full State) State {
 func copyOmittedChatFields(dst, prev *Chat) {
 	applyOptional(&dst.Commands, prev.Commands)
 	applyOptional(&dst.Composer, prev.Composer)
+	applyOptional(&dst.ConfigOptions, prev.ConfigOptions)
 	applyOptional(&dst.Tasks, prev.Tasks)
 	applyOptional(&dst.Todos, prev.Todos)
 	applyOptional(&dst.Artifacts, prev.Artifacts)

@@ -33,9 +33,9 @@ func openDiag(t *testing.T, f *settingsFixture) {
 		t.Fatal(err)
 	}
 	f.serve.Write(t, ".cache/zeta-dev/hosts/k1/err.log", "MCP 连不上：Authorization: Bearer fake-token-1\nboom\n")
-	f.serve.Write(t, ".cache/zeta-dev/hosts/k1/meta.json", `{"pid":1,"harness":"claude","title":"修登录"}`+"\n")
-	f.serve.Write(t, ".cache/zeta-dev/stderr/old.log", "# zeta: claude 退出码 1\nError: spawn npx ENOENT\n")
-	f.serve.Write(t, ".claude/debug/d1.txt", "[DEBUG] started\n")
+	f.serve.Write(t, ".cache/zeta-dev/hosts/k1/meta.json", `{"pid":1,"harness":"agy","title":"修登录"}`+"\n")
+	f.serve.Write(t, ".cache/zeta-dev/stderr/old.log", "# zeta: agy 退出码 1\nError: spawn npx ENOENT\n")
+	f.serve.Write(t, ".gemini/antigravity-cli/log/d1.log", "[DEBUG] started\n")
 	f.click(t, "诊断")
 	f.until(t, "读到日志清单", func() bool { return f.shows("修登录") })
 }
@@ -43,7 +43,7 @@ func openDiag(t *testing.T, f *settingsFixture) {
 func TestDiagnosticsPage(t *testing.T) {
 	f := newSettingsFixture(t)
 	openDiag(t, f)
-	f.see(t, "对话进程的错误输出", "Claude Code 调试日志", "old.log", "d1.txt", "导出诊断包")
+	f.see(t, "对话进程的错误输出", "Antigravity 调试日志", "old.log", "d1.log", "导出诊断包")
 	f.notSee(t, "box · 对话进程的错误输出") // 只有一台时组名不带设备名
 
 	f.click(t, "修登录")
@@ -102,7 +102,7 @@ func TestDiagnosticsExport(t *testing.T) {
 		names = append(names, name)
 	}
 	slices.Sort(names)
-	want := []string{"box/claude-debug/d1.txt", "box/finished/old.log", "box/running/k1.log", "本机/msi-install.log", "环境.txt"}
+	want := []string{"box/agy-debug/d1.log", "box/finished/old.log", "box/running/k1.log", "本机/msi-install.log", "环境.txt"}
 	if !slices.Equal(names, want) {
 		t.Fatalf("包里的文件：%q，要 %q", names, want)
 	}

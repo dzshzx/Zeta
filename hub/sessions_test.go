@@ -129,7 +129,7 @@ func TestDeletingAnActiveSessionIsRefusedByTheCore(t *testing.T) {
 	f := newChatFixture(t)
 	f.listed()
 	for _, id := range []string{"s1", "s3"} {
-		if err := f.hub.Settings().SetWorkspace(f.id, "claude", id, settings.Workspace{Docked: true}); err != nil {
+		if err := f.hub.Settings().SetWorkspace(f.id, "agy", id, settings.Workspace{Docked: true}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -157,16 +157,16 @@ func TestDeletingAnActiveSessionIsRefusedByTheCore(t *testing.T) {
 	if got := ids(f.hub.Sessions()); !reflect.DeepEqual(got, []string{"s1", "s2"}) || find(f.hub, "s1").Title != "修登录页" {
 		t.Errorf("放回去的列表 %v", f.hub.Sessions())
 	}
-	if _, ok := f.hub.Settings().Workspace(f.id, "claude", "s3"); ok {
+	if _, ok := f.hub.Settings().Workspace(f.id, "agy", "s3"); ok {
 		t.Error("删除成功的会话仍有右栏")
 	}
-	if _, ok := f.hub.Settings().Workspace(f.id, "claude", "s1"); !ok {
+	if _, ok := f.hub.Settings().Workspace(f.id, "agy", "s1"); !ok {
 		t.Error("被拒绝删除的会话丢了右栏")
 	}
 	errBySession = map[string]error{"s1": hubtest.Refuse("没有这个会话", sessionproto.CodeNoSession)}
 	why = nil
-	f.hub.Delete([]hostlink.Session{{Backend: f.id, ID: "s1"}}, nil, func(err error) { why = err })
-	if _, ok := f.hub.Settings().Workspace(f.id, "claude", "s1"); ok {
+	f.hub.Delete([]hostlink.Session{{Backend: f.id, ID: "s1", Harness: "agy"}}, nil, func(err error) { why = err })
+	if _, ok := f.hub.Settings().Workspace(f.id, "agy", "s1"); ok {
 		t.Error("不存在的会话仍有右栏")
 	}
 	if why != nil || f.hub.ForegroundID() != "" {
@@ -339,7 +339,7 @@ func TestImagesComeFromTheCore(t *testing.T) {
 	f.devices.Handle("sessions.image", func(*hubtest.ChatLink, hubtest.Call) (json.RawMessage, error) {
 		return hubtest.PNG([]byte("png!"))
 	})
-	data, err := f.hub.ImageLoader(f.id)("/home/box/.claude/projects/-w/s1.jsonl", "0.1", 0, 0)
+	data, err := f.hub.ImageLoader(f.id)("/home/box/.gemini/antigravity/conversations/s1.pb", "0.1", 0, 0)
 	if err != nil || string(data) != "png!" {
 		t.Fatalf("取到 %q、%v", data, err)
 	}

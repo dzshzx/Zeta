@@ -31,7 +31,7 @@ func TestSpawnWaitsForOwnDaemon(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = mgr.spawnDaemon(StartOptions{Key: key, Cwd: home}, "claude", time.Now().Add(startReadyLimit))
+	err = mgr.spawnDaemon(StartOptions{Key: key, Cwd: home}, "agy", time.Now().Add(startReadyLimit))
 	if said, ok := errors.AsType[*locales.Error](err); !ok || said.Key != "errHostExited" {
 		t.Fatalf("把旧套接字当成新进程就绪：%v", err)
 	}

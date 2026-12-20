@@ -148,8 +148,8 @@ func mergeSession(base, incoming hostlink.Session) hostlink.Session {
 	if incoming.Preview != "" {
 		out.Preview, out.PreviewCode = incoming.Preview, incoming.PreviewCode
 	}
-	if incoming.Harness != "" {
-		out.Harness = sessionproto.NormalizeHarness(incoming.Harness)
+	if parsed, err := sessionproto.ParseHarness(incoming.Harness); err == nil {
+		out.Harness = parsed
 	}
 	if incoming.Archived && (base.ID == "" || base.ID == incoming.ID) {
 		out.Archived = true
@@ -169,8 +169,10 @@ func (h *Hub) startOpen(req openRequest, notify func(*chat.Conversation, string,
 
 	sess := req.session
 	sess.Backend = req.backend
-	if sess.ID == "" || sess.Harness != "" {
-		sess.Harness = sessionproto.NormalizeHarness(sess.Harness)
+	if sess.ID == "" && sess.Harness == "" {
+		sess.Harness = h.DefaultHarness(req.backend)
+	} else if parsed, err := sessionproto.ParseHarness(sess.Harness); err == nil {
+		sess.Harness = parsed
 	}
 
 	convID := req.reuseConvID
@@ -535,8 +537,8 @@ func (h *Hub) reopenEntry(e *convEntry) {
 		if sid := cmp.Or(st.Session, e.conv.Session()); sid != "" {
 			s.ID = sid
 		}
-		if st.Harness != "" {
-			s.Harness = sessionproto.NormalizeHarness(st.Harness)
+		if parsed, err := sessionproto.ParseHarness(st.Harness); err == nil {
+			s.Harness = parsed
 		}
 		key = cmp.Or(e.conv.Key(), key)
 		_, prevU := h.convs.unbindConv(e.conv)
@@ -548,8 +550,10 @@ func (h *Hub) reopenEntry(e *convEntry) {
 	if prevStatus == convOpening && prevConv != nil && (e.opening == nil || e.opening.conv.Load() != prevConv) {
 		h.closeConv(prevConv, nil)
 	}
-	if s.ID == "" || s.Harness != "" {
-		s.Harness = sessionproto.NormalizeHarness(s.Harness)
+	if s.ID == "" && s.Harness == "" {
+		s.Harness = h.DefaultHarness(e.backend)
+	} else if parsed, err := sessionproto.ParseHarness(s.Harness); err == nil {
+		s.Harness = parsed
 	}
 	if s.ID != "" {
 		key = ""

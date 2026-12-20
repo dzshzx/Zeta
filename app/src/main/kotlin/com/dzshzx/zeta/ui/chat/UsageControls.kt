@@ -29,7 +29,9 @@ import com.dzshzx.zeta.core.contextNotes
 import com.dzshzx.zeta.core.conv.ComposerSpeed
 import com.dzshzx.zeta.core.effortChoices
 import com.dzshzx.zeta.core.effortLabel
+import com.dzshzx.zeta.core.formatTokens
 import com.dzshzx.zeta.core.totalsNotes
+import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.components.StatusTone
@@ -63,23 +65,18 @@ fun EffortChip(
     allowed: List<String>,
     onChange: (String) -> Unit,
     modes: List<Pair<String, String>> = emptyList(),
-    ultracode: Boolean? = null,
-    onUltracode: (Boolean) -> Unit = {},
     speed: ComposerSpeed = ComposerSpeed(),
     onSpeed: (String) -> Unit = {},
 ) {
     val lang = UiLanguage.current
     val levels = remember(allowed, lang) { effortChoices(allowed) }
     val choose by rememberUpdatedState(onChange)
-    val toggle by rememberUpdatedState(onUltracode)
     val setSpeed by rememberUpdatedState(onSpeed)
     val entries =
-        remember(effort, levels, modes, ultracode, speed, lang) {
+        remember(effort, levels, modes, speed, lang) {
             effortMenuEntries(
                 effort,
                 levels,
-                ultracode,
-                { toggle(it) },
                 speed,
                 { setSpeed(it) },
                 modes,
@@ -94,7 +91,7 @@ fun EffortChip(
     val bolts =
         when {
             speed.active == ComposerSpeed.ULTRAFAST -> 2
-            ultracode == true || faster != null -> 1
+            faster != null -> 1
             else -> 0
         }
     val icon =
@@ -105,7 +102,6 @@ fun EffortChip(
         description =
             when {
                 name == null -> Strings.chatEffort()
-                ultracode == true -> Strings.composerEffortDescriptionUltracode(name)
                 faster != null -> Strings.composerEffortDescriptionSpeed(name, faster)
                 else -> Strings.composerEffortDescription(name)
             },
@@ -126,8 +122,6 @@ private fun modeIcon(value: String) =
 internal fun effortMenuEntries(
     effort: String?,
     shownLevels: List<Pair<String, String>>,
-    ultracode: Boolean? = null,
-    onUltracode: (Boolean) -> Unit = {},
     speed: ComposerSpeed = ComposerSpeed(),
     onSpeed: (String) -> Unit = {},
     modes: List<Pair<String, String>> = emptyList(),
@@ -153,7 +147,6 @@ internal fun effortMenuEntries(
     if (modes.isNotEmpty())
         add(MenuEntry(items = modes.map { (v, label) -> choice(v, label, modeIcon(v)) }))
     if (speed.choices.isNotEmpty()) add(speedGroup(speed, onSpeed))
-    if (ultracode != null) add(ultracodeGroup(ultracode, onUltracode))
 }
 
 private fun speedGroup(speed: ComposerSpeed, onSpeed: (String) -> Unit): MenuEntry =
@@ -172,24 +165,10 @@ private fun speedGroup(speed: ComposerSpeed, onSpeed: (String) -> Unit): MenuEnt
 
 private fun speedIcon(value: String): ImageVector =
     when (value) {
-        ComposerSpeed.STANDARD -> ZetaIcons.UltracodeOff
+        ComposerSpeed.STANDARD -> ZetaIcons.SpeedOff
         ComposerSpeed.ULTRAFAST -> ZetaIcons.BoltDouble
-        else -> ZetaIcons.UltracodeOn
+        else -> ZetaIcons.SpeedOn
     }
-
-private fun ultracodeGroup(on: Boolean, onToggle: (Boolean) -> Unit): MenuEntry {
-    val toggle =
-        MenuItem(
-            text = ULTRACODE,
-            icon = if (on) ZetaIcons.UltracodeOn else ZetaIcons.UltracodeOff,
-            stateDescription =
-                if (on) Strings.composerUltracodeOn() else Strings.composerUltracodeOff(),
-            onClick = { onToggle(!on) },
-        )
-    return MenuEntry(items = listOf(toggle))
-}
-
-private const val ULTRACODE = "Ultracode"
 
 private val EffortGaugeCache = ConcurrentHashMap<Long, ImageVector>()
 
@@ -311,6 +290,13 @@ private fun TotalsLines(usage: UsageView) {
             StatLine(Strings.composerCacheWrite(), usage.cacheWrite)
         }
         StatLine(Strings.composerOutput(), usage.output)
+        val thoughtTokens =
+            usage.thoughtTokens.ifEmpty {
+                usage.totalThoughtTokens.takeIf { it > 0L }?.let(::formatTokens).orEmpty()
+            }
+        if (thoughtTokens.isNotEmpty()) {
+            StatLine(CoreStrings.exportThinking(), thoughtTokens)
+        }
         StatLine(Strings.composerCost(), usage.cost.ifEmpty { "—" })
         if (usage.ttft.isNotEmpty()) {
             StatLine(Strings.composerTTFT(), usage.ttft)
@@ -389,15 +375,20 @@ internal fun UsageSectionHeader(
 @Composable
 private fun TurnRow(turn: UsageTurnView) {
     val colors = MiuixTheme.colorScheme
+    val thoughtPart =
+        turn.thoughtTokens
+            .takeIf { it > 0L }
+            ?.let { "${CoreStrings.exportThinking()} ${formatTokens(it)}" }
+    val detailLine = listOfNotNull(turn.detail.ifEmpty { null }, thoughtPart).joinToString(" · ")
     Column(modifier = Modifier.fillMaxWidth()) {
         StatLine(
             Strings.composerTurnNumber(turn.n.toString()) +
                 if (turn.duration.isNotEmpty()) " · ${turn.duration}" else "",
             turn.cost.ifEmpty { "—" },
         )
-        if (turn.detail.isNotEmpty()) {
+        if (detailLine.isNotEmpty()) {
             Text(
-                text = turn.detail,
+                text = detailLine,
                 style =
                     MiuixTheme.textStyles.footnote1.copy(
                         fontSize = 11.5.sp,

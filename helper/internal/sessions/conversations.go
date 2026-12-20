@@ -49,7 +49,11 @@ func NewConversations(e *harness.Env, quota *acctrpc.QuotaWatch, coreSettings *s
 	h.Manager = conv.NewManager(conv.Deps{
 		Host: conv.HostRuntime{
 			Start: func(o host.StartOptions) (conv.Link, error) {
-				o.Args, o.Env = harness.For(o.Harness).Launch(e, o.Args, o.Env)
+				th, err := harness.Lookup(o.Harness)
+				if err != nil {
+					return nil, err
+				}
+				o.Args, o.Env = th.Launch(e, o.Args, o.Env)
 				return e.HostManager().Start(o)
 			},
 			Attach: func(key string, from int) (conv.Link, error) {
@@ -76,19 +80,24 @@ func NewConversations(e *harness.Env, quota *acctrpc.QuotaWatch, coreSettings *s
 			Subagent: func(req conv.SubagentRequest) (conv.SubagentResult, error) {
 				return ReadSubagent(e, req, SubagentChunk)
 			},
-			SessionFile:    func(session string) string { return e.SessionFile(session) },
-			SessionHarness: func(session, file string) string { return harness.OpenHarness(e, session, file).Name() },
-			Rename:         harness.RenameSession,
-			SessionTitle:   harness.SessionTitleInfo,
-			SessionImage:   func(file, ref string) (conv.Image, error) { return ConvImage(e, file, ref) },
-			SessionTitles:  func(cwd string) []string { return SessionTitles(e, cwd) },
-			Windows:        windows,
-			Efforts:        efforts,
-			PeerLedger:     conv.LoadPeerLedger(filepath.Join(e.Home, ".cache", e.Name, "core", "peer-ledger.json")),
-			Delegations:    conv.LoadDelegationStore(filepath.Join(e.Home, ".cache", e.Name, "core", "delegations.json")),
-			Commands:       conv.NewCommandStore(CommandsFile(e)).WithHome(e.Home),
-			Home:           e.Home,
-			FileVersion:    FileVersionOf,
+			SessionFile: func(session string) string { return e.SessionFile(session) },
+			SessionHarness: func(session, file string) string {
+				if h := harness.OpenHarness(e, session, file); h != nil {
+					return h.Name()
+				}
+				return ""
+			},
+			Rename:        harness.RenameSession,
+			SessionTitle:  harness.SessionTitleInfo,
+			SessionImage:  func(file, ref string) (conv.Image, error) { return ConvImage(e, file, ref) },
+			SessionTitles: func(cwd string) []string { return SessionTitles(e, cwd) },
+			Windows:       windows,
+			Efforts:       efforts,
+			PeerLedger:    conv.LoadPeerLedger(filepath.Join(e.Home, ".cache", e.Name, "core", "peer-ledger.json")),
+			Delegations:   conv.LoadDelegationStore(filepath.Join(e.Home, ".cache", e.Name, "core", "delegations.json")),
+			Commands:      conv.NewCommandStore(CommandsFile(e)).WithHome(e.Home),
+			Home:          e.Home,
+			FileVersion:   FileVersionOf,
 			FullToolResult: func(file, stepID string, maxBytes, maxLines int) (string, int, int, bool, bool, error) {
 				if !e.InsideRoot(file) {
 					return "", 0, 0, false, false, nil
@@ -103,12 +112,11 @@ func NewConversations(e *harness.Env, quota *acctrpc.QuotaWatch, coreSettings *s
 			},
 		},
 		Coord: conv.SessionCoord{
-			Occupant:          e.Occupancy,
-			Handoff:           e.HandOff,
-			ClientDevice:      h.device,
-			ClientLang:        h.lang,
-			PhoneCancel:       phone.Cancel,
-			ResolveClaudePeer: e.ResolveClaudePeer,
+			Occupant:     e.Occupancy,
+			Handoff:      e.HandOff,
+			ClientDevice: h.device,
+			ClientLang:   h.lang,
+			PhoneCancel:  phone.Cancel,
 		},
 		Settings: func() sessionproto.CoreSettings {
 			if coreSettings != nil {
@@ -118,8 +126,7 @@ func NewConversations(e *harness.Env, quota *acctrpc.QuotaWatch, coreSettings *s
 			}
 			return sessionproto.DefaultCoreSettings(e.DetectDefaultHarness())
 		},
-		AutoCompactEnabled: e.ClaudeAutoCompactEnabled,
-		Harnesses:          tools,
+		Harnesses: tools,
 	}, h.send)
 	go h.Manager.Adopt(e.HostedProcesses())
 	return h

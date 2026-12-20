@@ -166,7 +166,7 @@ func TestImageViewerOfToolImages(t *testing.T) {
 	ch.LoadImage = func(file, ref string, maxEdge, minEdge int) ([]byte, error) {
 		return nil, errors.New("记录里没有这张图")
 	}
-	ch.SetItems(decodeItems(t, `[{"kind":"work","id":"w","steps":[{"kind":"tool","id":"r","name":"Read","status":"success",
+	ch.SetItems(decodeItems(t, `[{"kind":"work","id":"w","steps":[{"kind":"tool","id":"r","name":"read_file","status":"success",
 		"input":{"file_path":"/a.png"},"images":[{"kind":"session","file":"/s.jsonl","ref":"2.0"}]}]}]`))
 	tt, w := viewerTester(t, ch, true, nil)
 	settleImages(ch, tt)
@@ -204,7 +204,7 @@ func TestToolImagesOfAGroup(t *testing.T) {
 	ch.LoadImage = func(file, ref string, maxEdge, minEdge int) ([]byte, error) { return shot, nil }
 	ch.SetItems(decodeItems(t, `[{"kind":"work","id":"w","steps":[
 		{"kind":"tool","id":"a","name":"view_image","icon":"image","title":"校对图片","status":"success","images":[{"kind":"session","file":"/s.jsonl","ref":"1.0"},{"kind":"session","file":"/s.jsonl","ref":"1.1"}]},
-		{"kind":"tool","id":"b","name":"Read","status":"success","input":{"file_path":"/b.png"},"images":[{"kind":"session","file":"/s.jsonl","ref":"2.0"}]}]},
+		{"kind":"tool","id":"b","name":"read_file","status":"success","input":{"file_path":"/b.png"},"images":[{"kind":"session","file":"/s.jsonl","ref":"2.0"}]}]},
 		{"kind":"answer","id":"reply","text":"核对完成","answer_images":{"text":"核对完成","groups":[[{"kind":"session","file":"/s.jsonl","ref":"3.0"}]]}}]`))
 	tt, w := viewerTester(t, ch, false, nil)
 	pictures := func(want int) []ui.Rect {

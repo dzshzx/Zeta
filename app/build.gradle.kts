@@ -514,10 +514,6 @@ tasks.withType<Test>().configureEach {
             listOf("-Dzeta.programs.zeta-hub=" + zetaHubDir.get().asFile.resolve("zeta-hub").path)
         },
     )
-    inputs
-        .dir("../tools/fake-claude")
-        .withPropertyName("fakeClaude")
-        .withPathSensitivity(PathSensitivity.RELATIVE)
     val androidAll: FileCollection = robolectricRuntime
     inputs
         .files(androidAll)

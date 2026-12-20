@@ -87,11 +87,11 @@ func demoItems(t *testing.T) []items.Item {
 	 "files":["@/work/project/config.go","@/work/project/docs/"],"uuid":"uuid-1"},
 	{"kind":"work","id":"w1","steps":[
 		{"kind":"thinking","id":"th1","text":"先看看 **config.go** 现在怎么读配置，再决定覆盖的顺序。","running":false,"seconds":4},
-		{"kind":"tool","id":"t1","name":"Read","input":{"file_path":"/work/project/config.go"},"status":"success",
+		{"kind":"tool","id":"t1","name":"read_file","input":{"file_path":"/work/project/config.go"},"status":"success",
 		 "result":"package config\n\nfunc Load(path string) (*Config, error) {\n\treturn parse(path)\n}"},
-		{"kind":"tool","id":"t2","name":"Bash","input":{"command":"go test ./config/...","description":"跑配置包的测试"},
+		{"kind":"tool","id":"t2","name":"run_command","input":{"command":"go test ./config/...","description":"跑配置包的测试"},
 		 "status":"failed","result":"--- FAIL: TestLoad (0.00s)\n    config_test.go:12: port = 0, want 8080\nFAIL"},
-		{"kind":"tool","id":"t3","name":"Edit","input":{"file_path":"/work/project/config.go","old_string":"\treturn parse(path)","new_string":"\tc, err := parse(path)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\treturn c.overrideFromEnv(), nil"},
+		{"kind":"tool","id":"t3","name":"edit_file","input":{"file_path":"/work/project/config.go","old_string":"\treturn parse(path)","new_string":"\tc, err := parse(path)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\treturn c.overrideFromEnv(), nil"},
 		 "status":"success","result":"已修改","diff":{"path":"/work/project/config.go","numbered":true,"hunks":[{"lines":[
 			{"kind":"context","text":"func Load(path string) (*Config, error) {","old":3,"new":3},
 			{"kind":"removed","text":"\treturn parse(path)","old":4},
@@ -101,17 +101,17 @@ func demoItems(t *testing.T) []items.Item {
 			{"kind":"added","text":"\t}","new":7},
 			{"kind":"added","text":"\treturn c.overrideFromEnv(), nil","new":8},
 			{"kind":"context","text":"}","old":5,"new":9}]}]}},
-		{"kind":"tool","id":"t4","name":"Write","input":{"file_path":"/work/project/env.go","content":"package config\n\nimport \"os\"\n\n// overrideFromEnv 用环境变量盖过文件里的值。\nfunc (c *Config) overrideFromEnv() *Config {\n\tif v := os.Getenv(\"APP_PORT\"); v != \"\" {\n\t\tc.Port = v\n\t}\n\treturn c\n}\n"},
+		{"kind":"tool","id":"t4","name":"write_file","input":{"file_path":"/work/project/env.go","content":"package config\n\nimport \"os\"\n\n// overrideFromEnv 用环境变量盖过文件里的值。\nfunc (c *Config) overrideFromEnv() *Config {\n\tif v := os.Getenv(\"APP_PORT\"); v != \"\" {\n\t\tc.Port = v\n\t}\n\treturn c\n}\n"},
 		 "status":"success","result":"已写入","diff":{"path":"/work/project/env.go","created":true,"numbered":true,"hunks":[{"lines":[{"kind":"added","text":"package config","new":1},{"kind":"added","text":"","new":2},{"kind":"added","text":"import \"os\"","new":3},{"kind":"added","text":"","new":4},{"kind":"added","text":"// overrideFromEnv 用环境变量盖过文件里的值。","new":5},{"kind":"added","text":"func (c *Config) overrideFromEnv() *Config {","new":6},{"kind":"added","text":"\tif v := os.Getenv(\"APP_PORT\"); v != \"\" {","new":7},{"kind":"added","text":"\t\tc.Port = v","new":8},{"kind":"added","text":"\t}","new":9},{"kind":"added","text":"\treturn c","new":10},{"kind":"added","text":"}","new":11}]}]}},
-		{"kind":"tool","id":"t5","name":"Read","input":{"file_path":"/work/project/screenshot.png"},"status":"success","result":"读到图片",
-		 "images":[{"kind":"session","file":"/home/u/.claude/projects/-work-project/s.jsonl","ref":"12.0.1","read_from":"/work/project/screenshot.png"}]}
+		{"kind":"tool","id":"t5","name":"read_file","input":{"file_path":"/work/project/screenshot.png"},"status":"success","result":"读到图片",
+		 "images":[{"kind":"session","file":"/home/u/.gemini/antigravity-cli/brain/s1/transcript.jsonl","ref":"12.0.1","read_from":"/work/project/screenshot.png"}]}
 	]},
 	{"kind":"answer","id":"a1","text":`+jsonString(demoAnswer)+`,"streaming":false},
 	{"kind":"user","id":"u2","text":"把日志级别也加上","files":[],"images":[]},
 	{"kind":"work","id":"w2","steps":[
-		{"kind":"tool","id":"t6","name":"Edit","input":{"file_path":"/work/project/env.go","old_string":"\treturn c\n}","new_string":"\tif v := os.Getenv(\"APP_LOG\"); v != \"\" {\n\t\tc.LogLevel = v\n\t}\n\treturn c\n}"},"status":"success","result":"已修改",
+		{"kind":"tool","id":"t6","name":"edit_file","input":{"file_path":"/work/project/env.go","old_string":"\treturn c\n}","new_string":"\tif v := os.Getenv(\"APP_LOG\"); v != \"\" {\n\t\tc.LogLevel = v\n\t}\n\treturn c\n}"},"status":"success","result":"已修改",
 		 "diff":{"path":"/work/project/env.go","hunks":[{"lines":[{"kind":"added","text":"\tif v := os.Getenv(\"APP_LOG\"); v != \"\" {","new":1},{"kind":"added","text":"\t\tc.LogLevel = v","new":2},{"kind":"added","text":"\t}","new":3},{"kind":"context","text":"\treturn c","old":1,"new":4},{"kind":"context","text":"}","old":2,"new":5}]}]}},
-		{"kind":"tool","id":"t7","name":"Agent","subagent":true,"input":{"description":"检查其他读取配置的地方","prompt":"找出所有直接读 config 文件的地方"},"status":"running"}
+		{"kind":"tool","id":"t7","name":"invoke_subagent","subagent":true,"input":{"description":"检查其他读取配置的地方","prompt":"找出所有直接读 config 文件的地方"},"status":"running"}
 	]},
 	{"kind":"notice","id":"n1","text":"已停止","code":"noticeStopped","error":false},
 	{"kind":"notice","id":"n2","text":"API Error: 529 服务过载，请稍后再试","error":true}
@@ -122,7 +122,7 @@ func manyEdits(t *testing.T, n int) []items.Item {
 	var steps []string
 	for k := range n {
 		name := "file" + strconv.Itoa(k) + ".go"
-		steps = append(steps, `{"kind":"tool","id":"e`+strconv.Itoa(k)+`","name":"Edit","status":"success",
+		steps = append(steps, `{"kind":"tool","id":"e`+strconv.Itoa(k)+`","name":"edit_file","status":"success",
 			"input":{"file_path":"/work/project/`+name+`","old_string":"a := 1","new_string":"a := 2"},
 			"diff":{"path":"/work/project/`+name+`","hunks":[{"lines":[{"kind":"removed","text":"a := 1","old":1},{"kind":"added","text":"a := 2","new":1}]}]}}`)
 	}

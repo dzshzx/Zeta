@@ -12,7 +12,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/appversion"
-	"github.com/dzshzx/Zeta/hub/claudecfg/cfgtest"
+	"github.com/dzshzx/Zeta/hub/harnesscfg/cfgtest"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
@@ -105,7 +105,7 @@ func (f *settingsFixture) answer(c hubtest.Call) (json.RawMessage, error) {
 	case c.Method == "system.cli", c.Method == "system.settings":
 		return deviceSystemAnswer(c), nil
 	case c.Method == "accounts.list" && f.relay != "":
-		return json.RawMessage(`{"current":null,"accounts":[{"name":"claude","email":"a@example.com","subscription":"max"}],` +
+		return json.RawMessage(`{"current":null,"accounts":[{"name":"agy","email":"a@example.com","subscription":"pro"}],` +
 			`"procs":[],"relays":[{"name":"` + f.relay + `","baseUrl":"https://relay.example.com",` +
 			`"hasKey":true,"keyEditable":true,"current":true}]}`), nil
 	case c.Method == "conv.quota" && f.relay != "":
@@ -113,9 +113,9 @@ func (f *settingsFixture) answer(c hubtest.Call) (json.RawMessage, error) {
 	case c.Method == "quota.get" && f.relay != "":
 		return json.RawMessage(`{"snapshot":null,"relay":"` + f.relay + `"}`), nil
 	case c.Method == "accounts.list":
-		return json.RawMessage(`{"current":{"name":"claude","email":"a@example.com","subscription":"max","current":true},` +
-			`"accounts":[{"name":"claude","email":"a@example.com","subscription":"max","current":true},` +
-			`{"name":"claude-b","email":"b@example.com","subscription":"pro"}],"procs":[],"blocker":""}`), nil
+		return json.RawMessage(`{"current":{"name":"agy","email":"a@example.com","subscription":"pro","current":true},` +
+			`"accounts":[{"name":"agy","email":"a@example.com","subscription":"pro","current":true},` +
+			`{"name":"agy-b","email":"b@example.com","subscription":"pro"}],"procs":[],"blocker":""}`), nil
 	case c.Method == "conv.quota":
 		return json.RawMessage(`{"rate_limits_available":true}`), nil
 	case c.Method == "quota.get", c.Method == "quota.usage":
@@ -224,13 +224,13 @@ func TestDevicePageOpensItsAccounts(t *testing.T) {
 	f.clickButton(t, "lab", 0)
 	f.see(t, "命令行工具", "默认命令行工具", "这台设备", "自动生成对话标题", "闲置超时", "连接", "检查连接")
 	f.until(t, "工具列表读到版本和额度", func() bool {
-		return f.shows("2.1.330 · 额度已用 86%") && f.shows("未安装") && f.shows("30 分钟")
+		return f.shows("1.4.2 · 额度已用 86%") && f.shows("未安装") && f.shows("30 分钟")
 	})
-	f.clickButton(t, "Claude Code", 0)
-	if f.app.edit.tool != sessionproto.HarnessClaude || f.app.cfg == nil {
-		t.Fatalf("没进 Claude Code 的工具页：%q", f.app.edit.tool)
+	f.clickButton(t, "Antigravity", 0)
+	if f.app.edit.tool != sessionproto.HarnessAgy || f.app.cfg == nil {
+		t.Fatalf("没进 Antigravity 的工具页：%q", f.app.edit.tool)
 	}
-	f.see(t, "账号与程序", "账号与额度", "新对话默认设置", "上下文与压缩", "Claude Code 配置")
+	f.see(t, "账号与程序", "账号与额度", "新对话默认设置", "Antigravity 配置")
 	f.notSee(t, "检查连接", "闲置超时", "默认命令行工具", "自动生成对话标题")
 	f.click(t, "账号与额度")
 	if f.app.page != pageDevice || f.app.acct == nil || f.app.device != hosts[1].ID {
@@ -243,7 +243,7 @@ func TestDevicePageOpensItsAccounts(t *testing.T) {
 	// 返回键和 Esc 都回到那台的工具页（工具页的状态留着，不重新读），工具页上 Esc 回设备首页，首页上再按 Esc 才回到对话
 	cfg := f.app.cfg
 	f.click(t, "返回")
-	if f.app.page != pageDevice || f.app.acct != nil || f.app.device != hosts[1].ID || f.app.edit.tool != sessionproto.HarnessClaude {
+	if f.app.page != pageDevice || f.app.acct != nil || f.app.device != hosts[1].ID || f.app.edit.tool != sessionproto.HarnessAgy {
 		t.Fatalf("返回到了 page %q, device %q, tool %q", f.app.page, f.app.device, f.app.edit.tool)
 	}
 	if f.app.cfg != cfg {
@@ -254,7 +254,7 @@ func TestDevicePageOpensItsAccounts(t *testing.T) {
 	f.click(t, "账号与额度")
 	f.tt.Key(0, ui.KeyEscape)
 	f.tt.Frame()
-	if f.app.page != pageDevice || f.app.acct != nil || f.app.edit.tool != sessionproto.HarnessClaude {
+	if f.app.page != pageDevice || f.app.acct != nil || f.app.edit.tool != sessionproto.HarnessAgy {
 		t.Fatalf("Esc 以后在 %q，账号页开着：%v，工具页 %q", f.app.page, f.app.acct != nil, f.app.edit.tool)
 	}
 	f.tt.Key(0, ui.KeyEscape)
@@ -263,7 +263,7 @@ func TestDevicePageOpensItsAccounts(t *testing.T) {
 		t.Fatalf("工具页上 Esc 以后在 %q，工具页 %q", f.app.page, f.app.edit.tool)
 	}
 	f.see(t, "检查连接", "Esc")
-	f.clickButton(t, "Claude Code", 0) // 再点进去不重建
+	f.clickButton(t, "Antigravity", 0) // 再点进去不重建
 	if f.app.cfg != cfg {
 		t.Fatal("再进工具页时重建了配置页")
 	}
@@ -275,10 +275,10 @@ func TestDevicePageOpensItsAccounts(t *testing.T) {
 	}
 }
 
-func TestDevicePageShowsClaudeConfig(t *testing.T) {
+func TestDevicePageShowsHarnessConfig(t *testing.T) {
 	f := newSettingsFixture(t)
 	f.ensureServe(t)
-	f.serve.Write(t, ".claude/settings.json", `{"model":"sonnet"}`)
+	f.serve.Write(t, ".gemini/antigravity-cli/settings.json", `{"model":"gemini-4-neon"}`)
 	x := f.withHosts(t, "box")[0]
 	f.tt.Resize(uitest.WindowWidth, 1800)
 	f.click(t, "设置")
@@ -286,34 +286,27 @@ func TestDevicePageShowsClaudeConfig(t *testing.T) {
 	if f.app.page != pageDevice || f.app.device != x.ID {
 		t.Fatalf("page %q, device %q", f.app.page, f.app.device)
 	}
-	f.see(t, "命令行工具", "默认命令行工具", "Antigravity", "Claude Code", "Codex", "这台设备", "自动生成对话标题", "闲置超时", "连接", "检查连接", "删除设备")
+	f.see(t, "命令行工具", "默认命令行工具", "Antigravity", "Codex", "这台设备", "自动生成对话标题", "闲置超时", "连接", "检查连接", "删除设备")
 	assertTextOrder(t, f.tt.Texts(), "命令行工具", "默认命令行工具", "这台设备", "自动生成对话标题", "闲置超时", "连接", "删除设备")
-	f.notSee(t, "默认模型", "Claude Code 配置")
-	f.clickButton(t, "Claude Code", 0)
-	f.until(t, "读到新对话默认", func() bool { return f.shows("Sonnet") })
-	f.see(t, "box", "账号与程序", "账号与额度", "新对话默认设置", "默认模型", "上下文与压缩", "上下文窗口", "自动压缩上下文", "压缩时机", "Claude Code 配置", "记忆", "工具权限")
-	assertTextOrder(t, f.tt.Texts(), "账号与程序", "账号与额度", "新对话默认设置", "上下文与压缩", "上下文窗口", "自动压缩上下文", "Claude Code 配置")
+	f.notSee(t, "默认模型", "Antigravity 配置")
+	f.clickButton(t, "Antigravity", 0)
+	f.until(t, "读到新对话默认", func() bool { return f.shows("新对话默认设置") })
+	f.see(t, "box", "账号与程序", "账号与额度", "新对话默认设置", "默认模型", "Antigravity 配置", "规则与指令", "工具权限")
+	assertTextOrder(t, f.tt.Texts(), "账号与程序", "账号与额度", "新对话默认设置", "Antigravity 配置")
 	f.notSee(t, "检查连接", "默认命令行工具", "自动生成对话标题", "删除设备")
 
-	f.press(t, "自动压缩上下文")
-	f.until(t, "自动压缩存上", func() bool {
-		return strings.Contains(f.serve.Read(".claude/settings.json"), `"autoCompactEnabled": false`)
-	})
-
-	f.click(t, "记忆")
-	f.until(t, "记忆页", func() bool { return f.shows("自动记忆") })
+	f.click(t, "规则与指令")
 	f.notSee(t, "Esc")
 	f.click(t, "返回")
-	f.see(t, "Claude Code 配置")
+	f.see(t, "Antigravity 配置")
 	f.notSee(t, "Esc")
-	if f.app.page != pageDevice || f.app.edit.tool != sessionproto.HarnessClaude {
+	if f.app.page != pageDevice || f.app.edit.tool != sessionproto.HarnessAgy {
 		t.Fatalf("返回到了 %q，工具页 %q", f.app.page, f.app.edit.tool)
 	}
-	f.click(t, "记忆")
-	f.until(t, "记忆页", func() bool { return f.shows("自动记忆") })
+	f.click(t, "规则与指令")
 	f.tt.Key(0, ui.KeyEscape)
 	f.tt.Frame()
-	if f.app.page != pageDevice || f.app.cfg.Open() || f.app.edit.tool != sessionproto.HarnessClaude {
+	if f.app.page != pageDevice || f.app.cfg.Open() || f.app.edit.tool != sessionproto.HarnessAgy {
 		t.Fatalf("Esc 以后 page=%q cfgOpen=%v tool=%q", f.app.page, f.app.cfg.Open(), f.app.edit.tool)
 	}
 	f.tt.Key(0, ui.KeyEscape)
@@ -420,7 +413,7 @@ func TestRelayHidesQuota(t *testing.T) {
 	f.click(t, "上下文用量：0%")
 	f.until(t, "读完", func() bool {
 		r := f.hub.Remote(x.ID)
-		return !r.QuotaFor("").Refreshing() && r.QuotaFor("").Relay() == "cpa"
+		return !r.QuotaFor(sessionproto.HarnessAgy).Refreshing() && r.QuotaFor(sessionproto.HarnessAgy).Relay() == "cpa"
 	})
 	f.see(t, "上下文", "本对话累计 · 1 轮")
 	f.notSee(t, "订阅额度", "86%", "Max")
@@ -435,9 +428,9 @@ func TestRelayHidesQuota(t *testing.T) {
 	f.until(t, "读到中转", func() bool { return f.shows("中转 cpa") })
 	f.notSee(t, "已用 86%")
 	f.click(t, "中转 cpa") // 侧栏那台：进设备页，工具列表不写额度；工具页里「账号与额度」一行写着中转
-	f.until(t, "设备页读到版本", func() bool { return f.app.page == pageDevice && f.shows("检查连接") && f.shows("2.1.330") })
+	f.until(t, "设备页读到版本", func() bool { return f.app.page == pageDevice && f.shows("检查连接") && f.shows("1.4.2") })
 	f.notSee(t, "额度已用")
-	f.clickButton(t, "Claude Code", 0)
+	f.clickButton(t, "Antigravity", 0)
 	f.see(t, "中转 cpa")
 	f.click(t, "账号与额度")
 	f.until(t, "账号页", func() bool { return f.shows("添加中转") })

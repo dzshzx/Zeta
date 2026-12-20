@@ -86,8 +86,11 @@ func TestSlashAndUTF16Rules(t *testing.T) {
 	if ResolveSettingsCommandFor("codex", "/permissions", false) != "" {
 		t.Fatal("codex should not intercept /permissions")
 	}
-	if ResolveSettingsCommandFor("claude", "/permissions", false) != chat.PermissionsCommand {
-		t.Fatal("claude should intercept /permissions")
+	if ResolveSettingsCommandFor("agy", "/config", false) != chat.ConfigCommand {
+		t.Fatal("agy should intercept /config")
+	}
+	if ResolveSettingsCommandFor("agy", "/permissions", false) != chat.PermissionsCommand {
+		t.Fatal("agy should intercept /permissions")
 	}
 	if !ShouldPrepareForSlash(false, true, true, "", chat.State{}) {
 		t.Fatal("should prepare on slash start")
@@ -112,11 +115,11 @@ func TestSlashAndUTF16Rules(t *testing.T) {
 	if !typing || slash.Prefix != "co" || len(cmds) != 2 || cmds[0].Name != "compact" {
 		t.Fatalf("emoji SuggestCommandsUTF16 = (%+v, %+v, %v)", slash, cmds, typing)
 	}
-	next, caret := CompleteUTF16For(emojiText, 6, "compact", "claude")
+	next, caret := CompleteUTF16For(emojiText, 6, "compact", "agy")
 	if next != "😀 /compact " || caret != 12 {
 		t.Fatalf("emoji CompleteUTF16For = (%q, %d), want (%q, 12)", next, caret, "😀 /compact ")
 	}
-	if unchanged, sameCaret := CompleteUTF16For("/x", 3, "compact", "claude"); unchanged != "/x" || sameCaret != 3 {
+	if unchanged, sameCaret := CompleteUTF16For("/x", 3, "compact", "agy"); unchanged != "/x" || sameCaret != 3 {
 		t.Fatalf("out-of-bounds CompleteUTF16For should keep text unchanged: (%q, %d)", unchanged, sameCaret)
 	}
 }
@@ -164,10 +167,6 @@ func TestDraftAndUsageHelpers(t *testing.T) {
 }
 
 func TestProjectModeLabelByHarness(t *testing.T) {
-	claudeUnset := Project(ProjectionInput{HasConv: true, State: chat.State{Harness: "claude"}})
-	if claudeUnset.ModeLabel != "默认权限" {
-		t.Fatalf("claude unset ModeLabel = %q, want 默认权限", claudeUnset.ModeLabel)
-	}
 	agyUnset := Project(ProjectionInput{HasConv: true, State: chat.State{Harness: "agy"}})
 	if agyUnset.ModeLabel != "默认模式" {
 		t.Fatalf("agy unset ModeLabel = %q, want 默认模式", agyUnset.ModeLabel)
@@ -180,9 +179,9 @@ func TestProjectModeLabelByHarness(t *testing.T) {
 	if agyPlan.ModeLabel != "计划模式" {
 		t.Fatalf("agy plan ModeLabel = %q, want 计划模式", agyPlan.ModeLabel)
 	}
-	claudeBypass := Project(ProjectionInput{HasConv: true, State: chat.State{Harness: "claude", Mode: chat.Mode{User: "bypassPermissions"}}})
-	if claudeBypass.ModeLabel != "完全放行" {
-		t.Fatalf("claude bypass ModeLabel = %q, want 完全放行", claudeBypass.ModeLabel)
+	codexUnset := Project(ProjectionInput{HasConv: true, State: chat.State{Harness: "codex"}})
+	if codexUnset.ModeLabel != "默认权限" {
+		t.Fatalf("codex unset ModeLabel = %q, want 默认权限", codexUnset.ModeLabel)
 	}
 	agyUnknown := Project(ProjectionInput{HasConv: true, State: chat.State{Harness: "agy", Mode: chat.Mode{User: "bypassPermissions"}}})
 	if agyUnknown.ModeLabel != "bypassPermissions" {

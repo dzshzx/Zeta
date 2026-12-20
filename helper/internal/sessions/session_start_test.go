@@ -12,12 +12,11 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/harness"
 )
 
-func TestCmdSessionStartRegistersThreeToolsAndErrorsSilently(t *testing.T) {
+func TestCmdSessionStartRegistersSupportedToolsAndErrorsSilently(t *testing.T) {
 	home := t.TempDir()
 	dataDir := filepath.Join(home, "usage-data")
 	t.Setenv("HOME", home)
 	t.Setenv("AGENT_USAGE_DATA_DIR", dataDir)
-	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	t.Setenv("OPENAI_BASE_URL", "")
 	t.Setenv("OPENAI_API_KEY", "")
 
@@ -31,24 +30,17 @@ func TestCmdSessionStartRegistersThreeToolsAndErrorsSilently(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write(".claude.json", `{"oauthAccount":{"accountUuid":"uuid-c1","emailAddress":"c1@example.com"}}`)
-	write(".local/state/claude-switch/current", "work\n")
 	write(".codex/auth.json", `{"auth_mode":"chatgpt","tokens":{"account_id":"acct-codex-1","access_token":"tok-1"}}`)
 	write(".gemini/antigravity-cli/antigravity-oauth-token", `{"id_token_email":"u@agy.example","access_token":"tok-2"}`)
 
 	e := harness.NewEnvAt(home, "zeta-test")
 
 	const (
-		sClaude = "11111111-1111-4111-8111-111111111111"
-		sCodex  = "22222222-2222-4222-8222-222222222222"
-		sAgy    = "33333333-3333-4333-8333-333333333333"
+		sCodex = "22222222-2222-4222-8222-222222222222"
+		sAgy   = "33333333-3333-4333-8333-333333333333"
 	)
 
 	inputs := []string{
-		`{"session_id":"` + sClaude + `","source":"startup"}`,
-		`{"session_id":"` + sClaude + `","source":"clear"}`,
-		`{"session_id":"` + sClaude + `","source":"compact"}`,
-		`{"session_id":"` + sClaude + `","source":"resume"}`,
 		`{"thread_id":"` + sCodex + `","source":"startup"}`,
 		`{"thread_id":"` + sCodex + `","source":"resume"}`,
 		`{"conversationId":"` + sAgy + `","source":"startup"}`,
@@ -70,14 +62,11 @@ func TestCmdSessionStartRegistersThreeToolsAndErrorsSilently(t *testing.T) {
 	if err != nil || bad != 0 || len(entries) != len(inputs) {
 		t.Fatalf("ReadSessions = %d entries (bad=%d err=%v): %+v", len(entries), bad, err, entries)
 	}
-	if entries[0].EffectiveTool() != acctlog.ToolClaude || entries[0].Account != "work" || entries[0].AccountID != "uuid-c1" || entries[0].Source != "startup" {
-		t.Fatalf("claude entry mismatch: %+v", entries[0])
+	if entries[0].Tool != acctlog.ToolCodex || entries[0].Account != "codex-a" || entries[0].AccountID == "" || entries[0].Source != "startup" {
+		t.Fatalf("codex entry mismatch: %+v", entries[0])
 	}
-	if entries[4].Tool != acctlog.ToolCodex || entries[4].Account != "codex-a" || entries[4].AccountID == "" || entries[4].Source != "startup" {
-		t.Fatalf("codex entry mismatch: %+v", entries[4])
-	}
-	if entries[6].Tool != acctlog.ToolAgy || entries[6].Account != "agy-a" || entries[6].AccountID == "" || entries[6].Source != "startup" {
-		t.Fatalf("agy entry mismatch: %+v", entries[6])
+	if entries[2].Tool != acctlog.ToolAgy || entries[2].Account != "agy-a" || entries[2].AccountID == "" || entries[2].Source != "startup" {
+		t.Fatalf("agy entry mismatch: %+v", entries[2])
 	}
 
 	blockerFile := filepath.Join(home, "not-a-dir")
@@ -87,7 +76,7 @@ func TestCmdSessionStartRegistersThreeToolsAndErrorsSilently(t *testing.T) {
 	t.Setenv("AGENT_USAGE_DATA_DIR", blockerFile)
 	var stdout, stderr bytes.Buffer
 	o := fsutil.NewEmitter(&stdout)
-	if err := CmdSessionStartWithStderr(e, o, strings.NewReader(`{"session_id":"`+sClaude+`","source":"startup"}`), &stderr); err != nil {
+	if err := CmdSessionStartWithStderr(e, o, strings.NewReader(`{"conversationId":"`+sAgy+`","source":"startup"}`), &stderr); err != nil {
 		t.Fatalf("登记失败不应返回非 nil 错误：%v", err)
 	}
 	o.Flush()
@@ -96,55 +85,6 @@ func TestCmdSessionStartRegistersThreeToolsAndErrorsSilently(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "zeta-helper session-start:") {
 		t.Fatalf("登记失败应写 stderr：%q", stderr.String())
-	}
-}
-
-func TestCmdSessionStartUsesConfigDirAccountID(t *testing.T) {
-	home := t.TempDir()
-	dataDir := filepath.Join(home, "usage-data")
-	t.Setenv("HOME", home)
-	t.Setenv("AGENT_USAGE_DATA_DIR", dataDir)
-
-	if err := os.WriteFile(filepath.Join(home, ".claude.json"), []byte(`{"oauthAccount":{"accountUuid":"uuid-main"}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	batchDir := filepath.Join(home, ".claude-batch")
-	if err := os.MkdirAll(batchDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(batchDir, ".claude.json"), []byte(`{"oauthAccount":{"accountUuid":"uuid-batch"}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	emptyDir := filepath.Join(home, ".claude-empty")
-	if err := os.MkdirAll(emptyDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-
-	e := &harness.Env{Home: home, Name: "zeta-test"}
-	s1 := "33333333-3333-3333-3333-333333333331"
-	s2 := "33333333-3333-3333-3333-333333333332"
-
-	t.Setenv("CLAUDE_CONFIG_DIR", batchDir)
-	var out, errBuf bytes.Buffer
-	o := fsutil.NewEmitter(&out)
-	if err := CmdSessionStartWithStderr(e, o, strings.NewReader(`{"session_id":"`+s1+`","source":"startup"}`), &errBuf); err != nil {
-		t.Fatalf("batch session-start err=%v", err)
-	}
-
-	t.Setenv("CLAUDE_CONFIG_DIR", emptyDir)
-	if err := CmdSessionStartWithStderr(e, o, strings.NewReader(`{"session_id":"`+s2+`","source":"startup"}`), &errBuf); err != nil {
-		t.Fatalf("empty session-start err=%v", err)
-	}
-
-	entries, bad, err := acctlog.ReadSessions(dataDir, acctlog.ToolClaude)
-	if err != nil || bad != 0 || len(entries) != 2 {
-		t.Fatalf("ReadSessions = %d (bad=%d err=%v): %+v", len(entries), bad, err, entries)
-	}
-	if entries[0].Account != "claude-batch" || entries[0].AccountID != "uuid-batch" {
-		t.Fatalf("独立目录应读自身 accountUuid：%+v", entries[0])
-	}
-	if entries[1].Account != "claude-empty" || entries[1].AccountID != "" {
-		t.Fatalf("未登录独立目录不得串用主号 accountUuid：%+v", entries[1])
 	}
 }
 

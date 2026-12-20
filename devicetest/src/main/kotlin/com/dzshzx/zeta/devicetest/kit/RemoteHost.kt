@@ -13,7 +13,8 @@ import org.json.JSONObject
  * 约定参数（`am instrument -e`）：
  * - `remoteHost`（默认 `127.0.0.1`）、`remotePort`、`remoteUser`、`remoteHome`、`remoteHostKey`（纯 base64）
  * - `remoteCtlUrl`、`remoteCtlToken`（控制端点，提供 `/exec` 与 `/restart-sshd`）
- * - `remotePhoneBin`（可选，远端测试版 `zeta-phone-use` 路径）
+ * - `remotePhoneBin`（可选，远端测试版 `zeta-phone-use` 路径，供 `FAKE_AGY_MCP_BIN`）
+ * - `remoteAgyBin`（可选，远端测试版 `fake-agy` 路径，供 `ZETA_AGY_BIN`）
  */
 object RemoteHost {
     const val DEFAULT_ID = "r-devicetest"
@@ -53,6 +54,9 @@ object RemoteHost {
 
     val phoneBin: String?
         get() = Device.arg("remotePhoneBin")?.takeIf { it.isNotBlank() }
+
+    val agyBin: String?
+        get() = Device.arg("remoteAgyBin")?.takeIf { it.isNotBlank() }
 
     private val ctlUrl: String
         get() = reqArg("remoteCtlUrl").trimEnd('/')
@@ -135,23 +139,25 @@ object RemoteHost {
     /**
      * 预检远端测试环境（每次测试运行仅执行一次）：
      * 1. 临时 `HOME` 存在且可写；
-     * 2. Bash 支持数组与 `coproc`，且存在 `jq`、`flock`（`fake-claude.sh` 依赖）；
-     * 3. 若传入 `remotePhoneBin`（`FAKE_CLAUDE_PHONE_BIN`），验证其指向可执行文件。
+     * 2. 若传入 `remotePhoneBin`（`FAKE_AGY_MCP_BIN`），验证其指向可执行文件；
+     * 3. 若传入 `remoteAgyBin`（`ZETA_AGY_BIN`），验证其指向可执行文件。
      */
     fun preflight() {
         if (preflightDone) return
         val checkPhone =
             phoneBin?.let {
-                "test -x ${Device.q(it)} || { echo 'FAKE_CLAUDE_PHONE_BIN 不可执行: '${Device.q(it)} >&2; exit 1; }"
+                "test -x ${Device.q(it)} || { echo 'FAKE_AGY_MCP_BIN 不可执行: '${Device.q(it)} >&2; exit 1; }"
+            } ?: ":"
+        val checkAgy =
+            agyBin?.let {
+                "test -x ${Device.q(it)} || { echo 'ZETA_AGY_BIN 不可执行: '${Device.q(it)} >&2; exit 1; }"
             } ?: ":"
         sh(
             """
             set -e
             [ -d ${Device.q(home)} ] && [ -w ${Device.q(home)} ] || { echo "临时 HOME 不可写: $home" >&2; exit 1; }
-            bash -c 'declare -A a=([k]=v); [ "${'$'}{a[k]}" = v ]; coproc p { echo ok; }; read -r x <&"${'$'}{p[0]}"; wait "${'$'}p_PID"; [ "${'$'}x" = ok ]'
-            command -v jq >/dev/null
-            command -v flock >/dev/null
             $checkPhone
+            $checkAgy
             """
                 .trimIndent(),
         )

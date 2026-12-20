@@ -10,14 +10,14 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub"
 	acct "github.com/dzshzx/Zeta/hub/accounts"
-	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
 	hubpicker "github.com/dzshzx/Zeta/hub/dirpicker"
+	cfg "github.com/dzshzx/Zeta/hub/harnesscfg"
 	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	uiacct "github.com/dzshzx/Zeta/windows/internal/ui/accounts"
 	"github.com/dzshzx/Zeta/windows/internal/ui/chatpage"
-	"github.com/dzshzx/Zeta/windows/internal/ui/claudecfg"
 	"github.com/dzshzx/Zeta/windows/internal/ui/dirpicker"
+	"github.com/dzshzx/Zeta/windows/internal/ui/harnesscfg"
 	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	s "github.com/egoist/mygo/style"
@@ -25,7 +25,7 @@ import (
 )
 
 type toolEditState struct {
-	cfg    *claudecfg.Page
+	cfg    *harnesscfg.Page
 	loaded bool                  // 工具页已读过新对话默认和账号额度
 	models chatpage.DeviceModels // 配置页用着的模型来源（chatpage 的 models.go）
 }
@@ -35,7 +35,7 @@ type editing struct {
 	loaded      bool                      // 已加载设备首页；直达工具页或它的子页时不读首页数据
 	tool        string                    // 点进的工具页（工具名），空时在设备首页；非空当且仅当 App.cfg 非空
 	tools       map[string]*toolEditState // 各工具的配置页状态，按工具名；那台的工具描述里本版认得的每种一份
-	host        *claudecfg.Host           // 整台主机一份的设置（跨对话互通、自动生成对话标题、闲置超时）；「连接」关着时 core 为 nil
+	host        *harnesscfg.Host          // 整台主机一份的设置（跨对话互通、自动生成对话标题、闲置超时）；「连接」关着时 core 为 nil
 	remote      *hub.Remote               // 配置页绑定的设备连接
 	name        string                    // 名称输入框
 	checking    bool                      // 正在检查连接
@@ -55,7 +55,10 @@ type editing struct {
 }
 
 func (e *editing) toolState(tool string) *toolEditState {
-	name := sessionproto.NormalizeHarness(tool)
+	name, err := sessionproto.ParseHarness(tool)
+	if err != nil {
+		return nil
+	}
 	if e.tools[name] == nil {
 		if e.tools == nil {
 			e.tools = map[string]*toolEditState{}
@@ -73,6 +76,10 @@ func (a *App) startEditing() {
 }
 
 func refreshAccounts(r *hub.Remote, tool string) {
+	tool, err := sessionproto.ParseHarness(tool)
+	if err != nil {
+		return
+	}
 	acct, q := r.AccountsFor(tool), r.QuotaFor(tool)
 	if _, ok := acct.State(); !ok && acct.Working() == "" {
 		acct.Refresh()
@@ -83,9 +90,12 @@ func refreshAccounts(r *hub.Remote, tool string) {
 }
 
 func (a *App) openDeviceTool(tool string) {
-	h := sessionproto.NormalizeHarness(tool)
+	h, err := sessionproto.ParseHarness(tool)
+	if err != nil {
+		return
+	}
 	ts := a.edit.toolState(h)
-	if ts.cfg == nil {
+	if ts == nil || ts.cfg == nil {
 		return
 	}
 	if cfg := ts.cfg.ForCwd(a.hub.DefaultCwd(a.device)); cfg != ts.cfg {
@@ -101,7 +111,7 @@ func (a *App) closeDeviceTool() {
 }
 
 func (a *App) loadDeviceTool(ts *toolEditState) {
-	if ts.loaded {
+	if ts == nil || ts.loaded {
 		return
 	}
 	ts.loaded = true
@@ -141,8 +151,8 @@ func (a *App) devicePage() {
 	type route struct {
 		id, tool                  string
 		account                   *uiacct.Page
-		config                    *claudecfg.Page
-		host                      *claudecfg.Host
+		config                    *harnesscfg.Page
+		host                      *harnesscfg.Host
 		exists, nested, connected bool
 	}
 	ui.DynamicOn(viewstate.Bind(func() route {
@@ -216,13 +226,13 @@ func (a *App) deviceToolPage(x sshlink.Host) {
 	title := chatpage.Harness(a.hub, x.ID, a.edit.tool).Names.Title
 	widget.HeaderCrumb(x.Name(), title, a.closeDeviceTool)
 	widget.Body("device-tool", func() {
-		a.cfg.Sections(func() claudecfg.AccountEntry {
+		a.cfg.Sections(func() harnesscfg.AccountEntry {
 			connected := a.hub.Remote(x.ID) != nil
 			summary := ""
 			if !connected {
 				summary = locales.DeviceOffSummary()
 			}
-			return claudecfg.AccountEntry{
+			return harnesscfg.AccountEntry{
 				Quota:    a.accountsHintFor(x, a.edit.tool),
 				Summary:  summary,
 				Disabled: !connected,
@@ -312,11 +322,15 @@ func (a *App) defaultHarnessRow(l *widget.List, x sshlink.Host) {
 			selected = i
 		}
 	}
+	value := ""
+	if cur != "" {
+		value = chatpage.Harness(a.hub, x.ID, cur).Names.Title
+	}
 	l.SelectRowWithValue("default-harness", widget.Row{
 		Title:    locales.DeviceDefaultHarness(),
 		Summary:  locales.DeviceDefaultHarnessSummary(),
-		Disabled: a.edit.remote == nil,
-	}, chatpage.Harness(a.hub, x.ID, cur).Names.Title, labels, selected, false, func(i int) {
+		Disabled: a.edit.remote == nil || len(harnesses) == 0,
+	}, value, labels, selected, false, func(i int) {
 		next := harnesses[i].Name
 		a.saveCoreSettings(x.ID, sessionproto.CoreSettingsPatch{DefaultHarness: &next})
 	})
@@ -376,7 +390,7 @@ func (a *App) connect(x sshlink.Host, on bool) {
 	a.setConnected(x.ID, on)
 }
 
-// setConnected 照做，设备页上 Claude Code 那几组跟着换（断开时没有，连上时重新读）。
+// setConnected 照做，设备页上工具配置那几组跟着换（断开时没有，连上时重新读）。
 func (a *App) setConnected(id string, on bool) {
 	if err := a.hub.SetConnected(id, on); err != nil {
 		a.say(locales.CommonSaveFailed(), err.Error())
@@ -577,7 +591,7 @@ func (a *App) syncSettingsModels() {
 		return
 	}
 	ts := a.edit.toolState(a.edit.tool)
-	if !ts.loaded {
+	if ts == nil || !ts.loaded {
 		return
 	}
 	if x, ok := a.hub.Host(a.device); ok {

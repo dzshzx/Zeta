@@ -14,8 +14,8 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/accounts/slotstore"
-	"github.com/dzshzx/Zeta/helper/claudecfg"
 	"github.com/dzshzx/Zeta/helper/codexstore"
+	"github.com/dzshzx/Zeta/helper/harnesscfg"
 	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -31,7 +31,7 @@ const (
 )
 
 var store = slotstore.New(slotstore.Spec{
-	WithRelayModel:  claudecfg.WithCodexRelayModel,
+	WithRelayModel:  harnesscfg.WithCodexRelayModel,
 	StateRelDir:     StateRelDir,
 	LockFile:        ".lock",
 	SlotsDir:        "auths",
@@ -143,7 +143,7 @@ func NewQuotaStore(home string) slotstore.QuotaStore {
 	return slotstore.QuotaStore{Store: store, Home: home}
 }
 
-// RelayProvider 返回 Codex 的中转能力提供方（供核心统一装配 claudecfg.RelayOps）。
+// RelayProvider 返回 Codex 的中转能力提供方（供核心统一装配 harnesscfg.RelayOps）。
 func RelayProvider() accounts.RelayProvider { return store }
 
 // CurrentRelay 返回当前启用的 Codex 中转名；处于官方登录或未登录时返回空串。
@@ -277,11 +277,11 @@ func scanHostedCodexProcs(home string, seenPID map[int]bool, seenMark map[string
 
 func inspectHostedCodexDir(dir, pkgName, key string, seenPID map[int]bool, seenMark map[string]bool) (accounts.Proc, bool) {
 	meta, err := host.ReadMeta(dir)
-	if err != nil || sessionproto.NormalizeHarness(meta.Harness) != sessionproto.HarnessCodex {
+	if err != nil || meta.Harness != sessionproto.HarnessCodex {
 		return accounts.Proc{}, false
 	}
 	snap, err := host.SnapshotDir(dir)
-	if err != nil || sessionproto.NormalizeHarness(snap.Meta.Harness) != sessionproto.HarnessCodex {
+	if err != nil || snap.Meta.Harness != sessionproto.HarnessCodex {
 		return accounts.Proc{}, false
 	}
 	pid := snap.Meta.PID

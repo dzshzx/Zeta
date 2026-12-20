@@ -421,7 +421,7 @@ class DetailWatchLifecycleTest : ComposeUiTest() {
                     put("mark", "running")
                 }
             }
-        val (runtime, conversation) = prepareConversation(transport, harness = Harnesses.CLAUDE)
+        val (runtime, conversation) = prepareConversation(transport, harness = Harnesses.AGY)
         transport.clearCalls()
 
         val owner = TestOwner()
@@ -504,7 +504,7 @@ class DetailWatchLifecycleTest : ComposeUiTest() {
                     }
                 }
             }
-        val (runtime, conversation) = prepareConversation(transport, harness = Harnesses.CLAUDE)
+        val (runtime, conversation) = prepareConversation(transport, harness = Harnesses.AGY)
         transport.clearCalls()
 
         val owner = TestOwner()
@@ -625,13 +625,13 @@ class DetailWatchLifecycleTest : ComposeUiTest() {
                     put("truncated", false)
                 }
             }
-        val (runtime, conversation) = prepareConversation(transport, harness = Harnesses.CLAUDE)
+        val (runtime, conversation) = prepareConversation(transport, harness = Harnesses.AGY)
         val convId = runtime.bridge.convIdOf(conversation)!!
         transport.pushChat(
             convId,
             full = true,
             backend = Fixtures.workstation.id,
-            harness = Harnesses.CLAUDE,
+            harness = Harnesses.AGY,
         ) {
             put("title", "任务输出生命周期测试")
             put("process", true)

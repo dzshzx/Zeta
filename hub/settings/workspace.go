@@ -119,14 +119,21 @@ func (s *Settings) DeleteWorkspace(backend, harness, sessionID string) error {
 	return s.filterWorkspaces(func(k workspaceKey) bool { return k != key })
 }
 
-// DeleteWorkspaces 在核心确认删除后批量清理，只写一次设置文件。旧会话的空工具名按默认工具处理。
+// DeleteWorkspaces 在核心确认删除后批量清理，只写一次设置文件。
 func (s *Settings) DeleteWorkspaces(deleted []hostlink.Session) error {
 	if len(deleted) == 0 {
 		return nil
 	}
 	gone := make(map[workspaceKey]bool, len(deleted))
 	for _, session := range deleted {
-		gone[workspaceKey{session.Backend, sessionproto.NormalizeHarness(session.Harness), session.ID}] = true
+		h, err := sessionproto.ParseHarness(session.Harness)
+		if err != nil {
+			continue
+		}
+		gone[workspaceKey{session.Backend, h, session.ID}] = true
+	}
+	if len(gone) == 0 {
+		return nil
 	}
 	return s.filterWorkspaces(func(k workspaceKey) bool { return !gone[k] })
 }

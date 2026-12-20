@@ -6,7 +6,7 @@
       {
         "kind": "tool",
         "id": "t5",
-        "name": "Edit",
+        "name": "edit_file",
         "input": {
           "file_path": "/w/a.kt"
         },
@@ -62,7 +62,7 @@
       {
         "kind": "tool",
         "id": "t6",
-        "name": "Write",
+        "name": "write_file",
         "input": {
           "file_path": "/w/b.kt"
         },
@@ -81,7 +81,7 @@
       {
         "kind": "tool",
         "id": "t7",
-        "name": "Edit",
+        "name": "edit_file",
         "status": "failed",
         "result": "失败一\n失败二",
         "icon": "edit",
@@ -102,7 +102,7 @@
       {
         "kind": "tool",
         "id": "t8",
-        "name": "Bash",
+        "name": "run_command",
         "status": "success",
         "result": "晚到的结果",
         "started_at": 200,

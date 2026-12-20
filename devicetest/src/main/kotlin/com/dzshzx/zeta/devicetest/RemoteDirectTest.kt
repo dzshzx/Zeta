@@ -4,7 +4,7 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import com.dzshzx.zeta.devicetest.kit.ColdStart
 import com.dzshzx.zeta.devicetest.kit.Device
-import com.dzshzx.zeta.devicetest.kit.FakeClaude
+import com.dzshzx.zeta.devicetest.kit.FakeAgy
 import com.dzshzx.zeta.devicetest.kit.FakeLog
 import com.dzshzx.zeta.devicetest.kit.RemoteHost
 import com.dzshzx.zeta.devicetest.kit.Step
@@ -39,8 +39,8 @@ class RemoteDirectTest {
 
     @Test
     fun importedKeyConnectsDirectly() {
-        FakeClaude.play(
-            turn("假 Claude · 远程第一轮", Step.text("远程主机上的假 Claude 答第一轮。")),
+        FakeAgy.play(
+            turn("假 AGY · 远程第一轮", Step.text("远程主机上的假 AGY 答第一轮。")),
         )
         try {
             prepareImportedKey()
@@ -111,9 +111,11 @@ class RemoteDirectTest {
         Zeta.coldStart()
 
         Zeta.send("imported-1")
-        val result = FakeLog(since = remoteMark).awaitResult(1, 40_000)
-        assertFalse("用导入密钥直连不该出错：$result", result.getBoolean("is_error"))
-        assertTrue("用导入密钥直连的回答不对：$result", result.optString("result").contains("第一轮"))
+        val log = FakeLog(since = remoteMark)
+        val result = log.awaitResult(1, 40_000)
+        assertFalse("用导入密钥直连不该出错：$result", result.getJSONObject("payload").optBoolean("is_error"))
+        val answer = log.assistantText()
+        assertTrue("用导入密钥直连的回答不对：$answer（结果 $result）", answer.contains("第一轮"))
     }
 
     private fun text(label: String): BySelector = By.pkg(Zeta.PKG).text(label)

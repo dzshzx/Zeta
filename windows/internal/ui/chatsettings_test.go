@@ -24,7 +24,7 @@ func TestChatOpensDeviceSettings(t *testing.T) {
 			f.answers["config.mcp.tools"] = `[]`
 			f.click(t, "修登录页")
 			f.link().Took()
-			if !f.app.openChatDeviceSettings(f.id, sessionproto.HarnessClaude, tc.permissions, "/home/box/this-chat") {
+			if !f.app.openChatDeviceSettings(f.id, sessionproto.HarnessAgy, tc.permissions, "/home/box/this-chat") {
 				t.Fatal("没打开设置")
 			}
 			tester.Refresh(f.tt)
@@ -33,7 +33,7 @@ func TestChatOpensDeviceSettings(t *testing.T) {
 			}
 			var requests []string
 			if tc.permissions {
-				f.see(t, locales.ClaudecfgPermReload())
+				f.see(t, locales.HarnesscfgPermReload())
 				f.click(t, "test-mcp")
 				requests = []string{"config.permissions.read", "config.mcp.tools", "config.permissions.read"}
 			}
@@ -75,7 +75,7 @@ func (f *chatFixture) checkSlashSettingsCalls(t *testing.T, want []string) {
 				t.Fatalf("直达权限页不应读取设备首页：%s", c.Method)
 			}
 		case "conv.send":
-			t.Fatal("裸命令不应发给 Claude Code")
+			t.Fatal("裸命令不应发给对话进程")
 		case "config.permissions.read", "config.mcp.tools":
 			got = append(got, c.Method)
 			if cwd := c.Str("cwd"); cwd != "/home/box/this-chat" {

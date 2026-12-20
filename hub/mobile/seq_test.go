@@ -197,9 +197,9 @@ func TestOpenNewForkImmediateConvIDAndWaitChatReady(t *testing.T) {
 		{"chat.send", `{"text":"hello"}`},
 		{"composer.model", `{"value":"opus"}`},
 		{"chat.prepare", `{}`},
-		{"codechanges", `{"target":"u1"}`},
+		{"composer.compact", `{}`},
 	}, "conv.open")
-	env.waitMethods(t, "conv.send", "conv.model", "conv.prepare", "conv.code_changes")
+	env.waitMethods(t, "conv.send", "conv.model", "conv.prepare", "conv.compact")
 
 	var origConvName string
 	env.c.Do(func() { origConvName = env.c.hub.Conv(env.c.hub.ForegroundID()).Conv.Name() })

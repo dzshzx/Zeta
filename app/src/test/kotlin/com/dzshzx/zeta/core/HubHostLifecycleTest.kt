@@ -289,7 +289,7 @@ class HubHostLifecycleTest {
             writeText(
                 """
                 #!/bin/sh
-                echo '{"type":"hello","protocol":1,"pid":'$$'}'
+                echo '{"type":"hello","protocol":2,"pid":'$$'}'
                 while IFS= read -r line; do
                   echo "${'$'}line" >> "${rpcLog.path}"
                   id=${'$'}(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')

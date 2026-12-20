@@ -299,7 +299,7 @@ internal fun assistantHarness(
     deviceSettings: DeviceSettingsStore,
     backend: String?,
     stored: String?,
-): String = Harnesses.normalize(stored ?: backend?.let(deviceSettings::defaultHarness))
+): String = Harnesses.resolveOrDefault(stored ?: backend?.let(deviceSettings::defaultHarness))
 
 /** 浮窗这一次的状态和发送：带上的屏幕、草稿、发出去以后的那个对话。只在主线程上用。 */
 @Stable

@@ -13,10 +13,8 @@ import (
 
 func TestUserBubbleActionsDoNotMoveMessage(t *testing.T) {
 	ch := New()
-	edited := ""
-	ch.EditUser = func(it items.Item, later int) { edited = it.ID }
 	const text = "测试复制 **标题**，保留格式。"
-	ch.SetItems([]items.Item{{Kind: items.User, ID: "question", Text: text, Rewindable: true}})
+	ch.SetItems([]items.Item{{Kind: items.User, ID: "question", Text: text}})
 	tt := newTester(t, ch, 950, 380, false)
 	tt.Frame()
 	r, ok := tt.Find(text)
@@ -35,13 +33,9 @@ func TestUserBubbleActionsDoNotMoveMessage(t *testing.T) {
 	if md, err := tt.ClipboardData().Read(transfer.Markdown); err != nil || string(md) != text {
 		t.Fatalf("消息粘贴到编辑器后无法还原格式 %q %v", md, err)
 	}
-	uitest.Click(t, tt, locales.ChatEditMessage())
-	if edited != "question" {
-		t.Fatalf("没有编辑正确的消息 %q", edited)
-	}
 	tt.MoveTo(ui.Point{X: 18, Y: 361})
 	tt.Frame()
-	if _, ok := tt.AccessNamed(locales.ChatEditMessage()); ok {
+	if _, ok := tt.AccessNamed(locales.ChatCopyMessage()); ok {
 		t.Fatal("指针移开后没有收起操作")
 	}
 }

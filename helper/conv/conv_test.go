@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
@@ -107,17 +108,102 @@ func (l *fakeLink) lines(kind string) []map[string]any {
 	defer l.mu.Unlock()
 	var out []map[string]any
 	for _, b := range l.sent {
-		var m map[string]any
-		_ = json.Unmarshal(b, &m)
-		t, _ := m["type"].(string)
-		if req, ok := m["request"].(map[string]any); ok {
-			t += "/" + fmt.Sprint(req["subtype"])
+		f, body, err := bridgeproto.DecodeLenient(b)
+		if err != nil {
+			continue
 		}
-		if t == kind {
-			out = append(out, m)
+		var payloadMap map[string]any
+		if len(f.Payload) > 0 {
+			_ = json.Unmarshal(f.Payload, &payloadMap)
+		}
+		if payloadMap == nil {
+			payloadMap = map[string]any{}
+		}
+		switch bdy := body.(type) {
+		case bridgeproto.UserPromptBody:
+			if kind == "user" || kind == string(bridgeproto.KindUserPrompt) {
+				m := map[string]any{
+					"kind":         string(f.Kind),
+					"harness":      f.Harness,
+					"uuid":         bdy.CommandUUID,
+					"command_uuid": bdy.CommandUUID,
+					"blocks":       payloadMap["blocks"],
+					"payload":      payloadMap,
+				}
+				if bdy.ShouldQuery != nil {
+					m["shouldQuery"] = *bdy.ShouldQuery
+					m["should_query"] = *bdy.ShouldQuery
+				}
+				out = append(out, m)
+			}
+		case bridgeproto.BashCommandBody:
+			if kind == "bash_command" {
+				out = append(out, map[string]any{
+					"kind":         string(f.Kind),
+					"harness":      f.Harness,
+					"uuid":         bdy.CommandUUID,
+					"command_uuid": bdy.CommandUUID,
+					"command":      bdy.Command,
+					"cwd":          bdy.Cwd,
+					"payload":      payloadMap,
+				})
+			}
+		case bridgeproto.ControlRequestBody:
+			want := kind
+			if want == "control_request/cancel_async_message" {
+				want = "control_request/cancel_queued_message"
+			}
+			if want == "control_request" || want == "control_request/"+string(bdy.Action) {
+				out = append(out, map[string]any{
+					"kind":       string(f.Kind),
+					"harness":    f.Harness,
+					"request_id": bdy.RequestID,
+					"action":     string(bdy.Action),
+					"request":    payloadMap,
+					"payload":    payloadMap,
+				})
+			}
+		case bridgeproto.PermissionResponseBody:
+			if kind == "permission_response" || kind == "control_response" {
+				out = append(out, map[string]any{
+					"kind":       string(f.Kind),
+					"harness":    f.Harness,
+					"request_id": bdy.RequestID,
+					"payload":    payloadMap,
+					"response":   payloadMap,
+				})
+			}
+		case bridgeproto.ElicitationResponseBody:
+			if kind == "elicitation_response" || kind == "control_response" {
+				out = append(out, map[string]any{
+					"kind":       string(f.Kind),
+					"harness":    f.Harness,
+					"request_id": bdy.RequestID,
+					"payload":    payloadMap,
+					"response":   payloadMap,
+				})
+			}
 		}
 	}
 	return out
+}
+
+func busOut(harness string, body bridgeproto.Body) string {
+	return busOutHdr(bridgeproto.Header{Harness: harness, Direction: bridgeproto.DirOut}, body)
+}
+
+func busOutHdr(hdr bridgeproto.Header, body bridgeproto.Body) string {
+	if hdr.Harness == "" {
+		hdr.Harness = bridgeproto.HarnessAgy
+	}
+	if hdr.Direction == "" {
+		hdr.Direction = bridgeproto.DirOut
+	}
+	b, err := bridgeproto.EncodeFrame(hdr, body)
+	if err != nil {
+		panic(fmt.Sprintf("busOutHdr failed: %v", err))
+	}
+	return string(b)
 }
 
 type fakeClient struct {
@@ -388,26 +474,190 @@ func (h *harness) texts(client int) []string {
 }
 
 func initLine(session string, caps ...string) string {
-	b, _ := json.Marshal(map[string]any{"type": "system", "subtype": "init", "session_id": session, "model": "claude-fake",
-		"permissionMode": "default", "capabilities": caps})
-	return string(b)
+	return initLineFor(bridgeproto.HarnessAgy, session, caps...)
+}
+
+func initLineFor(harness, session string, caps ...string) string {
+	return busOutHdr(bridgeproto.Header{Harness: harness, SessionID: session}, bridgeproto.SessionInitBody{
+		SessionID:    session,
+		Model:        "gemini-4-neon",
+		Mode:         bridgeproto.ModeState{Canonical: "default", Native: "default"},
+		Capabilities: caps,
+	})
 }
 
 func answerLines(msg, text string) []string {
-	return []string{
-		`{"type":"stream_event","event":{"type":"message_start","message":{"id":"` + msg + `"}}}`,
-		`{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}`,
-		`{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"` + text[:1] + `"}}}`,
-		`{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"` + text[1:] + `"}}}`,
-		`{"type":"assistant","message":{"id":"` + msg + `","content":[{"type":"text","text":"` + text + `"}]}}`,
-		`{"type":"stream_event","event":{"type":"content_block_stop","index":0}}`,
-	}
+	return answerLinesFor(bridgeproto.HarnessAgy, msg, text)
 }
 
-const resultOK = `{"type":"result","subtype":"success","is_error":false,"result":"ok"}`
+func answerLinesFor(harness, msg, text string) []string {
+	r := []rune(text)
+	first := ""
+	rest := ""
+	if len(r) > 0 {
+		first = string(r[:1])
+		rest = string(r[1:])
+	}
+	lines := []string{
+		busOut(harness, bridgeproto.MessageStartBody{MessageID: msg}),
+		busOut(harness, bridgeproto.ContentDeltaBody{MessageID: msg, BlockIndex: 0, BlockKind: "text", Delta: first}),
+	}
+	if rest != "" {
+		lines = append(lines, busOut(harness, bridgeproto.ContentDeltaBody{MessageID: msg, BlockIndex: 0, BlockKind: "text", Delta: rest}))
+	}
+	lines = append(lines,
+		busOut(harness, bridgeproto.ContentBlockStopBody{MessageID: msg, BlockIndex: 0, BlockKind: "text", Text: text}),
+		busOut(harness, bridgeproto.AssistantMessageBody{MessageID: msg, Blocks: []bridgeproto.ContentBlock{{Type: "text", Text: text}}}),
+	)
+	return lines
+}
+
+var resultOK = busOut(bridgeproto.HarnessAgy, bridgeproto.TurnResultBody{
+	Outcome:    bridgeproto.OutcomeCompleted,
+	StopReason: bridgeproto.StopReasonEndTurn,
+})
+
+func resultOKFor(harness string) string {
+	return busOut(harness, bridgeproto.TurnResultBody{
+		Outcome:    bridgeproto.OutcomeCompleted,
+		StopReason: bridgeproto.StopReasonEndTurn,
+	})
+}
 
 func lifecycle(uuid, state string) string {
-	return `{"type":"command_lifecycle","command_uuid":"` + uuid + `","state":"` + state + `"}`
+	return lifecycleFor(bridgeproto.HarnessAgy, uuid, state)
+}
+
+func lifecycleFor(harness, uuid, state string) string {
+	return busOut(harness, bridgeproto.CommandLifecycleBody{CommandUUID: uuid, State: state})
+}
+
+type asked struct {
+	v   any
+	err error
+}
+
+func (h *harness) ask(client int, method string, params map[string]any) <-chan asked {
+	params["method"] = method
+	b, _ := json.Marshal(params)
+	out := make(chan asked, 1)
+	go func() {
+		v, err := h.m.Request(client, method, b)
+		out <- asked{v, err}
+	}()
+	return out
+}
+
+func answerSettings(h *harness, c *Conversation, l *fakeLink, settingsJSON string) {
+	h.t.Helper()
+	_, id := lastRequest(h.t, l, "get_settings")
+	h.respond(c, l, id, settingsJSON, "")
+}
+
+func twoTurns(t *testing.T) (*harness, *Conversation, *fakeLink) {
+	t.Helper()
+	h := newHarness(t)
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "title": "问题"})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
+	c, l := h.conv(1, "a"), h.link(0)
+	h.feed(c, l, initLine("s1"))
+	h.feed(c, l, answerLines("m1", "回答一")...)
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.TurnResultBody{Outcome: bridgeproto.OutcomeCompleted, StopReason: bridgeproto.StopReasonEndTurn, ForkMessageID: "anchor-1"}))
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "二"})
+	h.feed(c, l, initLine("s1"))
+	h.feed(c, l, answerLines("m2", "回答二")...)
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.TurnResultBody{Outcome: bridgeproto.OutcomeCompleted, StopReason: bridgeproto.StopReasonEndTurn, ForkMessageID: "anchor-2"}))
+	if got := h.texts(1); !reflect.DeepEqual(got, []string{"user:一", "answer:回答一", "user:二", "answer:回答二"}) {
+		t.Fatalf("两轮的条目：%v", got)
+	}
+	return h, c, l
+}
+
+func (h *harness) item(client int, kind, text string) map[string]any {
+	h.t.Helper()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, it := range h.client(client).items {
+		m := it.(map[string]any)
+		if m["kind"] == kind && m["text"] == text {
+			return m
+		}
+	}
+	h.t.Fatalf("客户端 %d 手里没有 %s:%s", client, kind, text)
+	return nil
+}
+
+func lastRequest(t *testing.T, l *fakeLink, action string) (map[string]any, string) {
+	t.Helper()
+	reqs := l.lines("control_request/" + action)
+	if len(reqs) == 0 {
+		t.Fatalf("没有发 %s", action)
+	}
+	last := reqs[len(reqs)-1]
+	return last["request"].(map[string]any), last["request_id"].(string)
+}
+
+func waitRequest(t *testing.T, l *fakeLink, action string, n int) (map[string]any, string) {
+	t.Helper()
+	waitFor(t, fmt.Sprintf("第 %d 个 %s", n, action), func() bool { return len(l.lines("control_request/"+action)) >= n })
+	return lastRequest(t, l, action)
+}
+
+func (h *harness) respond(c *Conversation, l *fakeLink, id, resultJSON, errText string) {
+	h.t.Helper()
+	body := bridgeproto.ControlResponseBody{
+		RequestID: id,
+		OK:        errText == "",
+		Error:     errText,
+	}
+	if resultJSON != "" {
+		body.Result = json.RawMessage(resultJSON)
+	}
+	h.feed(c, l, busOut(c.harness, body))
+}
+
+func sentTexts(l *fakeLink) []string {
+	var out []string
+	for _, m := range l.lines("user") {
+		rawBlocks, _ := json.Marshal(m["blocks"])
+		var blocks []bridgeproto.ContentBlock
+		_ = json.Unmarshal(rawBlocks, &blocks)
+		for _, block := range blocks {
+			if block.Type == "text" {
+				out = append(out, block.Text)
+			}
+		}
+	}
+	return out
+}
+
+func (h *harness) forkFrom(last any) *Conversation {
+	h.t.Helper()
+	h.call(1, "conv.fork", map[string]any{"conv": "a", "as": "b", "last": last})
+	b := h.conv(1, "b")
+	if b == nil {
+		h.t.Fatal("没有叫 b 的对话")
+	}
+	h.settle(b)
+	return b
+}
+
+func (h *harness) clientState(client int, name string) map[string]any {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	state := map[string]any{}
+	for _, m := range h.client(client).msgs {
+		if m["type"] != "conv.state" || m["conv"] != name {
+			continue
+		}
+		if m["full"] == true {
+			state = map[string]any{}
+		}
+		for k, v := range m {
+			state[k] = v
+		}
+	}
+	return state
 }
 
 func TestOneTurn(t *testing.T) {
@@ -416,7 +666,7 @@ func TestOneTurn(t *testing.T) {
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "  你好  "})
 	c, l := h.conv(1, "a"), h.link(0)
 	h.settle(c)
-	if args := strings.Join(h.starts[0].Args, " "); strings.Contains(args, "--resume") || !strings.Contains(args, "--append-system-prompt "+imagesHint+" hint") {
+	if args := strings.Join(h.starts[0].Args, " "); strings.Contains(args, "--resume") || !strings.Contains(args, "--append-system-prompt") || !strings.Contains(args, "hint") {
 		t.Fatalf("新对话的参数不对：%s", args)
 	}
 	users := l.lines("user")
@@ -496,7 +746,7 @@ func TestBusySendModesUnified(t *testing.T) {
 		}
 		q0 := queued[0].(map[string]any)
 		if q0["wait_mode"] != "after_step" || q0["can_cancel"] != true {
-			t.Fatalf("Claude after_step 元数据不对：%v", q0)
+			t.Fatalf("after_step 元数据不对：%v", q0)
 		}
 		origUsers := l.lines("user")
 		if len(origUsers) != 2 {
@@ -604,17 +854,31 @@ func TestPermissionPrompt(t *testing.T) {
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "跑个命令"})
 	c, l := h.conv(1, "a"), h.link(0)
 	h.feed(c, l, initLine("s1"),
-		`{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"},"tool_use_id":"t1"}}`,
-		`{"type":"control_request","request_id":"r2","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"pwd"},"tool_use_id":"t2"}}`)
+		busOut(bridgeproto.HarnessAgy, bridgeproto.PermissionRequestBody{
+			RequestID:  "r1",
+			ToolCallID: "t1",
+			ToolName:   "run_command",
+			Input:      json.RawMessage(`{"CommandLine":"ls"}`),
+		}),
+		busOut(bridgeproto.HarnessAgy, bridgeproto.PermissionRequestBody{
+			RequestID:  "r2",
+			ToolCallID: "t2",
+			ToolName:   "run_command",
+			Input:      json.RawMessage(`{"CommandLine":"pwd"}`),
+		}))
 	if prompts, _ := h.state(1, "prompts").([]any); len(prompts) != 2 {
 		t.Fatalf("等回应的：%v", prompts)
 	}
 	h.call(1, "conv.answer", map[string]any{"conv": "a", "request_id": "r1", "reply": map[string]any{"kind": "allow"}})
-	resp := l.lines("control_response")
-	if len(resp) != 1 || !strings.Contains(fmt.Sprint(resp[0]), "updatedInput:map[command:ls]") {
+	resp := l.lines("permission_response")
+	if len(resp) != 1 || !strings.Contains(fmt.Sprint(resp[0]), "CommandLine:ls") {
 		t.Fatalf("应答：%v", resp)
 	}
-	h.feed(c, l, `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t2","content":"/"}]}}`)
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.ToolResultBody{
+		ToolCallID: "t2",
+		Status:     bridgeproto.ToolCompleted,
+		Text:       "/",
+	}))
 	if prompts, _ := h.state(1, "prompts").([]any); len(prompts) != 0 {
 		t.Fatalf("答过的还在：%v", prompts)
 	}
@@ -632,7 +896,7 @@ func TestProcessExitWhileBusy(t *testing.T) {
 	if last := turns[len(turns)-1]; last["outcome"] != "interrupted" || h.state(1, "process") != false {
 		t.Fatalf("一轮的结局：%v，process %v", last, h.state(1, "process"))
 	}
-	if got := h.texts(1); got[len(got)-1] != "notice:Claude Code 进程已被终止" {
+	if got := h.texts(1); got[len(got)-1] != "notice:Antigravity 进程已被终止" {
 		t.Fatalf("条目：%v", got)
 	}
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "二"})

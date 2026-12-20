@@ -1,9 +1,10 @@
-// Package harnessdef 是核心对每种工具（Claude Code、Antigravity CLI）不依赖主机的了解：叫什么、能做什么、对话进程怎么起。
-// 核心里用到这些的地方（helper 的 package main、helper/conv、helper/claudecfg）按工具名取（For），只调方法、不按名字分支；
-// 加一种工具只加一个实现。要读写主机的那部分（账号、额度、会话记录）在 helper/harness.go，它的实现嵌着这里的。
+// Package harnessdef 是核心对每种工具（Antigravity CLI、Codex CLI）不依赖主机的了解：叫什么、能做什么、对话进程怎么起。
+// 核心里用到这些的地方（helper 的 package main、helper/conv、helper/harnesscfg）按工具名严格查找（Lookup），只调方法、不按名字分支；
+// 加一种工具只加一个实现。要读写主机的那部分（账号、额度、会话记录）在 helper/internal/harness，它的实现嵌着这里的。
 package harnessdef
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -11,13 +12,13 @@ import (
 
 // Harness 是一种工具。实现是没有状态的值，可以在几个 goroutine 里同时用。
 type Harness interface {
-	// Name 是协议里的工具名（sessionproto.HarnessClaude、HarnessAgy）。
+	// Name 是协议里的工具名（sessionproto.HarnessAgy、HarnessCodex）。
 	Name() string
 	// DisplayName 是给人看的名字（提示、出错里说「哪个工具」）。
 	DisplayName() string
 	// Caps 是这种工具能做的事。
 	Caps() Caps
-	// LaunchArgs 是起这种工具的对话进程的参数：host-run 把它们交给 claude 命令行，或交给进程内的 agy、codex 桥接。
+	// LaunchArgs 是起这种工具的对话进程的参数：host-run 把它们交给进程内的 agy、codex 桥接。
 	LaunchArgs(Launch) []string
 	// Info 是这种工具的描述（system.harnesses 下发的一项）。
 	// 结果只读：几个调用方拿到的是同一份。
@@ -34,25 +35,15 @@ type Harness interface {
 // 各端也要知道的那些就是工具描述里的能力（sessionproto.HarnessCaps，原样下发），这里另加只有核心用的几项。
 type Caps struct {
 	sessionproto.HarnessCaps
-	// Rewind：编辑、重新生成、删一轮、还原代码
-	Rewind bool
 	// Fork：从对话分支出新会话
 	Fork bool
-	// ForkAtTurn：支持在 session/fork 时按本轮末尾消息点直接截断分叉（不走原地撤回 rewind_conversation）
+	// ForkAtTurn：支持在 session/fork 时按本轮末尾消息点直接截断分叉
 	ForkAtTurn bool
-	// CarriedUsage：会话记录里记着累计用量（cost-state），续上会话时接着累计
-	CarriedUsage bool
 	// StepInjectNonCancellable：回答进行中按单步插入（after_step）提前递入子进程后，等待期间不支持单条撤回/删除
 	StepInjectNonCancellable bool
-	// PeerDelivery：引擎原生支持 stream-json 对等消息扣留审批控制面（set_peer_delivery / decide_held_peer_message）
-	PeerDelivery bool
-	// AutoTitleReeval：长对话推进后允许重新评估并更新自动生成的标题（不覆盖用户手动改名）
-	AutoTitleReeval bool
-	// ProcessAutoTitle：底层进程自身会在后台自动推送 session_title_changed，需受 AutoTitle 设置开关门控
-	ProcessAutoTitle bool
 	// RenameViaProcess：活跃会话改名优先经子进程控制请求落盘（避免与进程双写索引，并把失败回传调用方）
 	RenameViaProcess bool
-	// ExternalTiming：步级首字延迟与解码耗时由桥接进程显式上报，核心不按 Claude 原生 stream_event 推算
+	// ExternalTiming：步级首字延迟与解码耗时由桥接进程显式上报
 	ExternalTiming bool
 }
 
@@ -69,38 +60,38 @@ type Launch struct {
 	Mode          string // 权限模式
 	Effort        string
 	// SystemPrompt 是追加的系统提示（客户端给的加上对话自己的），发图的规矩由各工具自己加在前面
-	SystemPrompt          string
-	Agent                 string
-	ExtraDirs             []string
-	Sandbox               bool
-	AllowAll              bool
-	CliDirName            string
-	DisallowedTools       []string
-	IsolateSettingSources bool
+	SystemPrompt string
+	Agent        string
+	ExtraDirs    []string
+	Sandbox      bool
+	AllowAll     bool
+	CliDirName   string
 }
 
-// Claude、Agy、Codex 是三种工具。
+// Agy、Codex 是当前支持的两种工具。
 var (
-	Claude Harness = claude{}
-	Agy    Harness = agy{}
-	Codex  Harness = codex{}
+	Agy   Harness = agy{}
+	Codex Harness = codex{}
 )
 
-// All 是全部工具。
-var All = []Harness{Claude, Agy, Codex}
+// All 是全部受支持工具（按默认推荐顺序：Antigravity 优先，Codex 次之）。
+var All = []Harness{Agy, Codex}
 
-// Default 是默认的工具：没说是哪种、名字认不出、会话记录或会话号上没有别的工具的记号时都按它。
-var Default = Claude
+// DefaultNew 返回新建对话或新配置使用的默认工具（Antigravity）；与 Lookup 严格解耦，不用于旧数据回退。
+func DefaultNew() Harness { return Agy }
 
-// For 是名字 name 的工具；空串和不认识的是 Default（sessionproto.NormalizeHarness）。
-func For(name string) Harness {
-	name = sessionproto.NormalizeHarness(name)
+// Lookup 严格按工具名查找受支持工具（仅认 "agy" / "codex"），缺失或未知一律 fail-closed 报错。
+func Lookup(name string) (Harness, error) {
+	parsed, err := sessionproto.ParseHarness(name)
+	if err != nil {
+		return nil, err
+	}
 	for _, h := range All {
-		if h.Name() == name {
-			return h
+		if h.Name() == parsed {
+			return h, nil
 		}
 	}
-	return Default
+	return nil, fmt.Errorf("%w: %q", sessionproto.ErrUnsupportedHarness, name)
 }
 
 func common(args []string, l Launch, hint string) []string {
@@ -144,54 +135,6 @@ func unaliasManual(mode string) string {
 	return mode
 }
 
-type claude struct{}
-
-func (claude) Name() string        { return sessionproto.HarnessClaude }
-func (claude) DisplayName() string { return "Claude Code" }
-
-func (claude) NormalizeMode(mode string) string { return unaliasManual(mode) }
-
-func (claude) Caps() Caps {
-	return Caps{Rewind: true, Fork: true, CarriedUsage: true, PeerDelivery: true, AutoTitleReeval: true, ProcessAutoTitle: true, HarnessCaps: sessionproto.HarnessCaps{
-		MCPPanel: true, AutoTitle: true, ContextWindow: true, AutoMemory: true, SkillToggle: true, AutoCompact: true,
-		PermissionRules: true, PermissionExtras: true, SubagentEffort: true, Effort: sessionproto.EffortFixed, EffortLevels: sessionproto.EffortLevels,
-		SubagentDeviceModels: true, SubagentTools: true, Ultracode: true, HookToggle: sessionproto.HookToggleGlobal,
-		Pages: []string{sessionproto.PageAgyPlugins, sessionproto.PageAgyHooks},
-	}}
-}
-
-// LaunchArgs：没指定模型时不带 --model，接着已有会话时 Claude Code 照记录用原来的模型。
-func (claude) LaunchArgs(l Launch) []string {
-	args := []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-		"--include-partial-messages", "--permission-prompt-tool", "stdio"}
-	// 接着原会话；分支则从原会话复制出新会话（发出第一条消息时才写出记录）
-	switch {
-	case l.Session != "":
-		args = append(args, "--resume", l.Session)
-	case l.ForkSource != "":
-		args = append(args, "--resume", l.ForkSource, "--fork-session")
-		if strings.TrimSpace(l.Title) != "" {
-			args = append(args, "--name", l.Title)
-		}
-	}
-	// 只是允许之后切到完全放行（没有它 set_permission_mode 切不过去），不放行任何东西
-	args = append(args, "--allow-dangerously-skip-permissions")
-	args = common(args, l, imagesNote("the Read tool"))
-	args = choices(args, l)
-	if l.IsolateSettingSources {
-		args = append(args, "--setting-sources", "")
-	}
-	if len(l.DisallowedTools) > 0 {
-		args = append(args, "--disallowedTools", strings.Join(l.DisallowedTools, ","))
-	}
-	return args
-}
-
-// claudeEnv 打开 Claude Code 的文件快照，「还原代码」要用。
-var claudeEnv = map[string]string{"CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "1"}
-
-func (claude) LaunchEnv() map[string]string { return claudeEnv }
-
 type agy struct{}
 
 func (agy) Name() string        { return sessionproto.HarnessAgy }
@@ -202,7 +145,7 @@ func (agy) Caps() Caps {
 		SubagentTools: true, SubagentRawModel: true,
 		Effort:     sessionproto.EffortPerModel,
 		HookToggle: sessionproto.HookTogglePerEntry,
-		Pages:      []string{sessionproto.PageAgySettings, sessionproto.PageAgyPlugins, sessionproto.PageAgyHooks, sessionproto.PageAgySidecars},
+		Pages:      []string{sessionproto.PageAgySettings, sessionproto.PagePlugins, sessionproto.PageHooks, sessionproto.PageAgySidecars},
 	}}
 }
 
@@ -255,7 +198,7 @@ func (codex) Caps() Caps {
 		Effort:           sessionproto.EffortPerModel,
 		EffortStandalone: true,
 		HookToggle:       sessionproto.HookToggleGlobal,
-		Pages:            []string{sessionproto.PageAgyPlugins, sessionproto.PageAgyHooks},
+		Pages:            []string{sessionproto.PagePlugins, sessionproto.PageHooks},
 	}}
 }
 

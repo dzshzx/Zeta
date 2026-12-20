@@ -15,36 +15,16 @@ class HarnessesTest {
 
     @Test
     fun bundledDescriptions() {
-        val claude = Harnesses.desc(Harnesses.CLAUDE)
-        assertEquals("Claude Code", claude.title)
-        assertEquals("Claude", claude.short)
-        assertEquals("Claude Code", claude.cli)
-        assertEquals("claude", claude.command)
-        assertTrue(claude.caps.mcpPanel)
-        assertTrue(claude.caps.permissionRules)
-        assertTrue(claude.caps.permissionExtras)
-        assertFalse(claude.caps.autoCompactLimit)
-        assertFalse(claude.caps.dollarSkillTrigger)
-        assertTrue(claude.autoCompactLimitScopes.isEmpty())
-        assertEquals(HarnessCaps.HOOK_TOGGLE_GLOBAL, claude.caps.hookToggle)
-        assertTrue(HarnessCaps.PAGE_AGY_PLUGINS in claude.caps.pages)
-        assertTrue(HarnessCaps.PAGE_AGY_HOOKS in claude.caps.pages)
-        assertEquals(25, claude.hookEvents.size)
-        assertTrue(claude.loginCodeHasState)
-        assertTrue("bypassPermissions" in claude.permissionModes)
-        assertEquals(claude.permissionModes, claude.permissionModeOptions.map { it.value })
-        assertTrue(claude.commonTools.isNotEmpty())
-        assertEquals("claude.ai", claude.site)
-        assertEquals("", claude.provider)
-        assertEquals("~/.claude/CLAUDE.md", claude.globalRulesFile)
-        assertEquals("", claude.rulesDir)
+        assertEquals(listOf(Harnesses.AGY, Harnesses.CODEX), Harnesses.ALL)
+        assertEquals(Harnesses.AGY, Harnesses.DEFAULT)
+        assertNull(Harnesses.parseOrNull("claude"))
+        assertNull(Harnesses.parseOrNull(""))
 
         val agy = Harnesses.desc(Harnesses.AGY)
         assertEquals("Antigravity", Harnesses.title(Harnesses.AGY))
         assertEquals("Antigravity CLI", Harnesses.cliName(Harnesses.AGY))
         assertTrue(agy.caps.allowAll)
         assertTrue(agy.caps.permissionRules)
-        assertFalse(agy.caps.permissionExtras)
         assertEquals(HarnessCaps.HOOK_TOGGLE_PER_ENTRY, agy.caps.hookToggle)
         assertEquals(6, agy.hookEvents.size)
         assertTrue(agy.caps.sandbox)
@@ -61,13 +41,14 @@ class HarnessesTest {
         )
         assertTrue(agy.artifactReviewPolicies.all { it.labelCode.isNotEmpty() })
         assertEquals("Google", agy.provider)
-        assertEquals("", agy.site)
         assertEquals("GEMINI.md", agy.instructionsAltFile)
         assertEquals(".agents/rules", agy.rulesDir)
         assertEquals(listOf(".agents/skills", "~/.agents/skills"), agy.readonlySkillDirs)
         assertEquals("~/.gemini/config/hooks.json", agy.hooksFile)
         assertEquals(".agents/hooks.json", agy.projectHooksFile)
         assertEquals("~/.gemini/config/config.json", agy.sidecarsFile)
+        assertTrue(HarnessCaps.PAGE_PLUGINS in agy.caps.pages)
+        assertTrue(HarnessCaps.PAGE_HOOKS in agy.caps.pages)
 
         val codex = Harnesses.desc(Harnesses.CODEX)
         assertEquals("Codex", Harnesses.title(Harnesses.CODEX))
@@ -81,10 +62,9 @@ class HarnessesTest {
         assertTrue(codex.caps.subagentEffort)
         assertTrue(codex.caps.ruleFiles)
         assertFalse(codex.caps.permissionRules)
-        assertFalse(codex.caps.permissionExtras)
         assertEquals(HarnessCaps.HOOK_TOGGLE_GLOBAL, codex.caps.hookToggle)
-        assertTrue(HarnessCaps.PAGE_AGY_PLUGINS in codex.caps.pages)
-        assertTrue(HarnessCaps.PAGE_AGY_HOOKS in codex.caps.pages)
+        assertTrue(HarnessCaps.PAGE_PLUGINS in codex.caps.pages)
+        assertTrue(HarnessCaps.PAGE_HOOKS in codex.caps.pages)
         assertEquals(14, codex.hookEvents.size)
         assertEquals(HarnessCaps.EFFORT_PER_MODEL, codex.caps.effort)
         assertEquals(listOf("config"), codex.permissionModes)
@@ -113,15 +93,12 @@ class HarnessesTest {
         assertEquals("~/.codex/AGENTS.md", codex.globalRulesFile)
         assertEquals(listOf(".agents/skills", "~/.agents/skills"), codex.readonlySkillDirs)
 
-        assertEquals(Harnesses.DEFAULT, Harnesses.desc("other").name)
+        assertEquals("other", Harnesses.desc("other").name)
         assertEquals(Harnesses.DEFAULT, Harnesses.desc(null).name)
     }
 
     @Test
     fun labelsSaidByCode() {
-        val read = Harnesses.desc(Harnesses.CLAUDE).tools.first { it.name == "Read" }
-        assertTrue(read.labelCode.isNotEmpty())
-        UiLanguage.within(UiLanguage.SOURCE) { assertEquals("读取文件", read.label) }
         val agyTool = Harnesses.desc(Harnesses.AGY).toolPermissionOptions.first()
         val agyReview = Harnesses.desc(Harnesses.AGY).artifactReviewPolicies.first()
         val codexScope = Harnesses.desc(Harnesses.CODEX).autoCompactLimitScopes.first()
@@ -168,19 +145,14 @@ class HarnessesTest {
         assertTrue(agy.tools.isEmpty())
         assertTrue(agy.permissionModes.isEmpty())
 
-        val bare =
-            HarnessDesc.of(JsonObject(mapOf("name" to Json.parseToJsonElement("\"claude\""))))
-        assertEquals("claude", bare?.title)
+        val bare = HarnessDesc.of(JsonObject(mapOf("name" to Json.parseToJsonElement("\"agy\""))))
+        assertEquals("agy", bare?.title)
         assertEquals(HarnessCaps(), bare?.caps)
         assertNull(HarnessDesc.of(JsonObject(emptyMap())))
     }
 
     @Test
     fun permissionByCaps() {
-        assertEquals(
-            "bypassPermissions" to false,
-            Harnesses.normalizePermission(Harnesses.CLAUDE, "bypassPermissions", true),
-        )
         assertEquals(
             "auto" to true,
             Harnesses.normalizePermission(Harnesses.AGY, "bypassPermissions", false),
@@ -203,17 +175,13 @@ class HarnessesTest {
         assertEquals(
             "没有对应那一档时取自动审核，不落到照设置（设置里可能是从不询问加完全访问）",
             autoReview to false,
-            Harnesses.normalizePermission(Harnesses.CODEX, "dontAsk", false),
+            Harnesses.normalizePermission(Harnesses.CODEX, "acceptEdits", false),
         )
         assertEquals(autoReview, Harnesses.desc(Harnesses.CODEX).autoModeOr("default"))
-        assertEquals("auto", Harnesses.desc(Harnesses.CLAUDE).autoModeOr("default"))
+        assertEquals("auto", Harnesses.desc(Harnesses.AGY).autoModeOr("default"))
         assertEquals(
             fullAccess to false,
             Harnesses.normalizePermission(Harnesses.CODEX, "bypassPermissions", true),
-        )
-        assertEquals(
-            "bypassPermissions" to false,
-            Harnesses.normalizePermission(Harnesses.CLAUDE, fullAccess, false),
         )
         assertEquals(
             HarnessOption.RISK_DANGER,
@@ -237,7 +205,7 @@ class HarnessesTest {
             )
             assertEquals(
                 "auto" to false,
-                Harnesses.normalizePermission(Harnesses.CLAUDE, old, false),
+                Harnesses.normalizePermission(Harnesses.AGY, old, false),
             )
         }
         assertEquals(
@@ -246,7 +214,7 @@ class HarnessesTest {
         )
         assertTrue(Harnesses.allowAll(Harnesses.AGY, true))
         assertFalse(Harnesses.allowAll(Harnesses.AGY, false))
-        assertFalse(Harnesses.allowAll(Harnesses.CLAUDE, true))
+        assertFalse(Harnesses.allowAll(Harnesses.CODEX, true))
     }
 
     @Test

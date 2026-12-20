@@ -12,7 +12,7 @@ import (
 type SubagentControls = sessionproto.SubagentControls
 
 func (s State) CanQuerySubagents() bool {
-	return s.Process && !s.Blocked && !s.LoadingHistory && !s.Rewinding && s.AgentControl == sessionproto.SubagentControlThread
+	return s.Process && !s.Blocked && !s.LoadingHistory && s.AgentControl == sessionproto.SubagentControlThread
 }
 
 // SubagentCandidates 供选择收件人时逐一核对权限；有记录不代表能直接输入。
@@ -25,7 +25,7 @@ func (s State) SubagentCandidates() []string {
 
 // StoppableSubagents 只给出当前对话正在运行、可单独停止的普通子代理。工作流、协同成员和后台命令不参与。
 func (s State) StoppableSubagents() []string {
-	if !s.Process || s.Blocked || s.LoadingHistory || s.Rewinding ||
+	if !s.Process || s.Blocked || s.LoadingHistory ||
 		(s.AgentControl != sessionproto.SubagentControlThread && s.AgentControl != sessionproto.SubagentControlTask) {
 		return nil
 	}

@@ -11,6 +11,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
 	"github.com/dzshzx/Zeta/helper/internal/sessions"
+	"github.com/dzshzx/Zeta/helper/tests/contract/fakeagy"
 )
 
 func TestSessionsPinKeepsFarSessionsListed(t *testing.T) {
@@ -57,7 +58,7 @@ func TestSessionsPinDropsGoneSessions(t *testing.T) {
 	c := startSessions(t, e)
 	c.ok("sessions.pin", `"session":"`+sessionA+`","pinned":true`)
 	c.ok("sessions.pin", `"session":"`+sessionB+`","pinned":true`)
-	if err := os.Remove(e.Root + "/-w/" + sessionA + ".jsonl"); err != nil {
+	if err := os.Remove(codexPath(e, sessionA)); err != nil {
 		t.Fatal(err)
 	}
 	c.ok("sessions.pin", `"session":"`+sessionB+`","pinned":true`)
@@ -77,8 +78,8 @@ func TestSessionsExportSeveral(t *testing.T) {
 	c := startSessions(t, e)
 
 	got := asObj(c.ok("sessions.export", `"sessions":["`+sessionB+`","`+gone+`","`+sessionA+`","`+sessionB+`"],"utc_offset":-720`))
-	one, _, _ := sessions.ExportSession(e.Root+"/-w/"+sessionB+".jsonl", "")
-	two, twoTitle, _ := sessions.ExportSession(e.Root+"/-w/"+sessionA+".jsonl", "")
+	one, _, _ := sessions.ExportSession(codexPath(e, sessionB), "")
+	two, twoTitle, _ := sessions.ExportSession(codexPath(e, sessionA), "")
 	want := strings.TrimRight(one, "\n") + "\n\n---\n\n" + strings.TrimRight(two, "\n") + "\n"
 	if got["markdown"] != want || got["title"] != "2个对话" {
 		t.Fatalf("合成的：%q，要 %q（%v）", got["markdown"], want, got["title"])
@@ -116,8 +117,7 @@ func TestSessionsDeleteRefusesActiveSessions(t *testing.T) {
 	record := writeSession(t, e, handoffID, "一")
 	c := startSessions(t, e)
 
-	pid, done := tui(t, false)
-	registerStatus(t, e, pid, handoffID, "idle", "")
+	_, done := agyTerminal(t, e, handoffID, "idle", false)
 	if r := c.call("sessions.delete", `"session":"`+handoffID+`"`); r["ok"] != false || r["code"] != "active" || !lexists(record) {
 		t.Fatalf("终端里开着：%v", r)
 	}
@@ -126,12 +126,12 @@ func TestSessionsDeleteRefusesActiveSessions(t *testing.T) {
 		t.Fatal("终端的进程没退")
 	}
 
-	_, hostPid, _ := hosted(t, e, e.Name, handoffID, turnOn...)
-	registerStatus(t, e, hostPid, handoffID, "busy", "")
+	_, _, _ = hosted(t, e, e.Name, handoffID, turnOn...)
+	setAgyStatus(t, e, handoffID, "busy")
 	if r := c.call("sessions.delete", `"session":"`+handoffID+`"`); r["code"] != "active" || !lexists(record) {
 		t.Fatalf("本包托管的正忙：%v", r)
 	}
-	registerStatus(t, e, hostPid, handoffID, "idle", "")
+	setAgyStatus(t, e, handoffID, "idle")
 	if d := asObj(c.ok("sessions.delete", `"session":"`+handoffID+`"`)); len(asList(d["deleted"])) != 1 || lexists(record) {
 		t.Fatalf("闲着时删：%v", d)
 	}
@@ -139,9 +139,13 @@ func TestSessionsDeleteRefusesActiveSessions(t *testing.T) {
 
 func TestSessionsDeleteWaitsForTheTurn(t *testing.T) {
 	e, _ := coreEnv(t, "zeta-dev")
-	fake := fakeClaudeIn(t, e, `{"steps":[{"text":"前半","chunk":8,"delay":1},{"wait":"go","ms":20000},{"text":"后半"}]}`)
+	fake := fakeAgyIn(t, e, []fakeagy.Turn{{Steps: []fakeagy.Step{
+		{Text: "前半", Chunk: 8, DelayMs: 1},
+		{WaitMark: "go", WaitMs: 20000},
+		{Text: "后半"},
+	}}})
 	c := startServe(t, e, testIdle)
-	c.ok("conv.open", `"conv":"a","cwd":`+quote(e.Home))
+	c.ok("conv.open", `"conv":"a","harness":"agy","cwd":`+quote(e.Home))
 	c.ok("conv.send", `"conv":"a","text":"你好"`)
 	session := asString(c.nextWhere("conv.state", func(m obj) bool { return asString(m["session"]) != "" })["session"])
 	record := writeSession(t, e, session, "你好")
@@ -178,7 +182,7 @@ func TestSessionsExportInClientLanguage(t *testing.T) {
 	writeSession(t, e, sessionA, "说说天气")
 	writeSession(t, e, sessionB, "另一个话题")
 	c := startSessions(t, e)
-	c.ok("core.client", `"protocol":8,"lang":"en"`)
+	c.ok("core.client", `"protocol":9,"lang":"en"`)
 
 	got := asObj(c.ok("sessions.export", `"sessions":["`+sessionA+`","`+sessionB+`"]`))
 	if got["title"] != "2 conversations" || !strings.Contains(asString(got["markdown"]), "## User\n\n说说天气") ||

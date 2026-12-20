@@ -2,7 +2,7 @@ package com.dzshzx.zeta.devicetest
 
 import androidx.test.uiautomator.By
 import com.dzshzx.zeta.devicetest.kit.Device
-import com.dzshzx.zeta.devicetest.kit.FakeClaude
+import com.dzshzx.zeta.devicetest.kit.FakeAgy
 import com.dzshzx.zeta.devicetest.kit.Keyboard
 import com.dzshzx.zeta.devicetest.kit.RemoteHost
 import com.dzshzx.zeta.devicetest.kit.SETTINGS_APP
@@ -19,7 +19,7 @@ import org.junit.Rule
 import org.junit.Test
 
 /**
- * 数字助理的系统接线：ASSIST 在主屏上打开浮窗（预填问题），点发送后假 Claude 答的那句显示在面板上。 清单注册、设置里单独定的模型传进对话、面板流式出字和停止键、 「在 Zeta
+ * 数字助理的系统接线：ASSIST 在主屏上打开浮窗（预填问题），点发送后假 AGY 答的那句显示在面板上。 清单注册、设置里单独定的模型传进对话、面板流式出字和停止键、 「在 Zeta
  * 中继续」由 AssistantEntryTest 管；默认助理和长按电源键在手机上手动核对（docs/assistant.md「用户手动设置步骤」）。
  */
 class AssistantTest {
@@ -29,7 +29,7 @@ class AssistantTest {
     fun assistOpensPanelAndShowsReply() {
         // 改设置会停掉测试版：唤起时进程刚起来、设备清单还没同步，发出去的问题要等得到它
         ZetaPrefs.set("assistantBackend" to RemoteHost.DEFAULT_ID)
-        FakeClaude.play(turn("假 Claude · 数字助理", Step.text("assistant-ok", chunk = 4, delay = 20)))
+        FakeAgy.play(turn("假 AGY · 数字助理", Step.text("assistant-ok", chunk = 4, delayMs = 20)))
         openAssistant(query = "hello")
         waitUntil("问题预填进浮窗的输入框", 10_000) {
             Device.ui.hasObject(By.pkg(Zeta.PKG).text("hello"))
@@ -42,7 +42,7 @@ class AssistantTest {
             (now != null && now == top).also { top = now }
         }
         waitFor("浮窗的发送键", 10_000) { Device.ui.findObject(By.pkg(Zeta.PKG).desc("发送")) }.tap("浮窗的发送")
-        waitUntil("面板上显示假 Claude 的回答 assistant-ok", 20_000) {
+        waitUntil("面板上显示假 AGY 的回答 assistant-ok", 20_000) {
             Device.ui.hasObject(By.pkg(Zeta.PKG).textContains("assistant-ok"))
         }
         waitUntil("发出去以后键盘收起", 10_000) { !Keyboard.visible() }

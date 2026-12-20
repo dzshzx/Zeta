@@ -98,7 +98,7 @@ func (m *Menu) Check(e CheckEntry) ui.Element {
 	return it
 }
 
-// Toggle 加一项开关（思考强度菜单里的 Ultracode 这种）：样子同 Add 带图标的一项，开没开只看调用方给的图标，名字后面不打勾，
+// Toggle 加一项开关：样子同 Add 带图标的一项，开没开只看调用方给的图标，名字后面不打勾，
 // 免得和同一个菜单里单选的勾混在一起；读屏看到的是勾选框菜单项，on 是勾着。选择时关闭菜单，并由 OnClick 更新设置。
 func (m *Menu) Toggle(icon *ui.SVG, label string, on bool) ui.Element {
 	return m.entry(Entry{Icon: icon, Label: label}, m.parts.CheckItem(ui.NewSignal(on)))

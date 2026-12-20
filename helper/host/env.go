@@ -53,8 +53,6 @@ func exitCode(err error) int {
 const (
 	defaultIdleStep  = 60 * time.Second
 	defaultStopGrace = 10 * time.Second
-	zetaDevName      = "zeta-dev"
-	devDefaultModel  = "claude-haiku-5-5"
 )
 
 func cacheRoot(home, name string) string {
@@ -80,16 +78,11 @@ type parsedLaunchArgs struct {
 	resume string
 	fork   bool
 	model  bool
-	relay  bool
 }
 
-// parseLaunchArgs 解析并规范化 CLI 启动参数。
-// 若环境里已配置 ANTHROPIC_BASE_URL 且参数开头是 --settings <path>，去掉这一对以用户环境为准。
-func parseLaunchArgs(raw []string, anthropicBaseURL string) parsedLaunchArgs {
+// parseLaunchArgs 解析并规范化桥接启动参数。
+func parseLaunchArgs(raw []string) parsedLaunchArgs {
 	args := append([]string(nil), raw...)
-	if anthropicBaseURL != "" && len(args) >= 2 && args[0] == "--settings" {
-		args = args[2:]
-	}
 	res := parsedLaunchArgs{args: args}
 	prev := ""
 	for _, a := range args {
@@ -101,8 +94,6 @@ func parseLaunchArgs(raw []string, anthropicBaseURL string) parsedLaunchArgs {
 			res.fork = true
 		case "--model":
 			res.model = true
-		case "--settings":
-			res.relay = true
 		}
 		prev = a
 	}
@@ -112,24 +103,7 @@ func parseLaunchArgs(raw []string, anthropicBaseURL string) parsedLaunchArgs {
 	return res
 }
 
-// resolveClaudeLaunch 决定 claude harness 要执行的程序与最终参数，应用测试版假 Claude 与 Haiku 默认模型规则。
-func resolveClaudeLaunch(home, name string, p parsedLaunchArgs) (string, []string) {
-	bin := "claude"
-	args := append([]string(nil), p.args...)
-	if name != zetaDevName {
-		return bin, args
-	}
-	scenario := filepath.Join(home, ".config", zetaDevName, "fake-claude", "scenario.jsonl")
-	if _, err := os.Stat(scenario); err == nil {
-		return filepath.Join(home, ".config", zetaDevName, "fake-claude", "fake-claude.sh"), args
-	}
-	if p.resume == "" && !p.fork && !p.model && !p.relay {
-		args = append(args, "--model", devDefaultModel)
-	}
-	return bin, args
-}
-
-// resolveHostLang 计算给托管 CLI 使用的 LANG：优先 ZETA_LANG，其次 /etc/default/locale；
+// resolveHostLang 计算给托管进程使用的 LANG：优先 ZETA_LANG，其次 /etc/default/locale；
 // 若为空、C/POSIX 或本机未安装该 locale，则回退为 C.UTF-8。
 func resolveHostLang(zetaLang, defaultLocalePath string, localeList func() ([]string, error)) string {
 	l := strings.TrimSpace(zetaLang)
@@ -241,32 +215,20 @@ func readStopGrace() time.Duration {
 	return time.Duration(sec * float64(time.Second))
 }
 
-// buildChildEnv 构造子进程环境变量：补充 PATH 中的 ~/.local/bin、LANG、ZETA_HOST，
-// 以及 claude 的 CLAUDE_CODE_ENABLE_TODO_TOOLS=1（外部未显式设置时）。
-func buildChildEnv(base []string, home, name, key, harness, lang string) []string {
-	env := make([]string, 0, len(base)+4)
-	hasTodoTools := false
+// buildChildEnv 构造子进程环境变量：补充 PATH 中的 ~/.local/bin、LANG 与 ZETA_HOST。
+func buildChildEnv(base []string, home, name, key, lang string) []string {
+	env := make([]string, 0, len(base)+3)
 	for _, kv := range harnessdef.EnvWithLocalBin(base, home) {
-		k, v, ok := strings.Cut(kv, "=")
+		k, _, ok := strings.Cut(kv, "=")
 		if !ok {
 			continue
 		}
-		switch k {
-		case "LANG", "ZETA_HOST":
+		if k == "LANG" || k == "ZETA_HOST" {
 			continue
-		case "CLAUDE_CODE_ENABLE_TODO_TOOLS":
-			if v != "" {
-				hasTodoTools = true
-			} else {
-				continue
-			}
 		}
 		env = append(env, kv)
 	}
 	env = append(env, "LANG="+lang)
 	env = append(env, "ZETA_HOST="+cmp.Or(name, "zeta")+"/"+key)
-	if sessionproto.NormalizeHarness(harness) == sessionproto.HarnessClaude && !hasTodoTools {
-		env = append(env, "CLAUDE_CODE_ENABLE_TODO_TOOLS=1")
-	}
 	return env
 }

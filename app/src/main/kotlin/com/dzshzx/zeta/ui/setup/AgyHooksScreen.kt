@@ -13,10 +13,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import com.dzshzx.zeta.core.HarnessCaps
 import com.dzshzx.zeta.core.HarnessDesc
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.claude.AgyHookDraft
-import com.dzshzx.zeta.core.claude.AgyHookEntry
-import com.dzshzx.zeta.core.claude.AgyHooksView
 import com.dzshzx.zeta.core.clipLine
+import com.dzshzx.zeta.core.harness.HarnessHookDraft
+import com.dzshzx.zeta.core.harness.HarnessHookEntry
+import com.dzshzx.zeta.core.harness.HarnessHooksView
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
@@ -52,7 +52,7 @@ internal fun AgyHooksScreen(
 ) {
     val client = rememberAgyConfigClient(backend, harness)
     val cwd = LocalDeviceSettings.current.defaultCwd(backend)
-    val state = rememberConfigState<AgyHooksView>()
+    val state = rememberConfigState<HarnessHooksView>()
     val desc = Harnesses.desc(harness)
     val isGlobalToggle = desc.caps.hookToggle == HarnessCaps.HOOK_TOGGLE_GLOBAL
     val hookEvents = desc.hookEvents
@@ -62,7 +62,7 @@ internal fun AgyHooksScreen(
         }
     val footer = hooksFooter(desc)
     val view = state.value
-    var editing by remember { mutableStateOf<AgyHookDraft?>(null) }
+    var editing by remember { mutableStateOf<HarnessHookDraft?>(null) }
     var editingKey by remember { mutableStateOf<String?>(null) }
     var editorProblem by remember { mutableStateOf<String?>(null) }
     val closeEditor: () -> Unit = {
@@ -70,7 +70,7 @@ internal fun AgyHooksScreen(
         editingKey = null
         editorProblem = null
     }
-    var deleting by remember { mutableStateOf<AgyHookEntry?>(null) }
+    var deleting by remember { mutableStateOf<HarnessHookEntry?>(null) }
 
     LaunchedEffect(backend, harness, cwd) {
         state.load(Strings.setupAgyHooksLoadFailed()) { client.hooks(cwd) }
@@ -90,7 +90,7 @@ internal fun AgyHooksScreen(
                     enabled = !creating,
                 ) {
                     editingKey = null
-                    editing = AgyHookDraft("", "", "user", true, defaultEvent, "", "", 0)
+                    editing = HarnessHookDraft("", "", "user", true, defaultEvent, "", "", 0)
                 }
             }
         },
@@ -177,7 +177,7 @@ internal fun AgyHooksScreen(
 private const val CreateHookKey = "__create__"
 private const val GlobalToggleHookKey = "__global_toggle__"
 
-private fun hookKey(hook: AgyHookEntry): String = "${hook.scope}:${hook.plugin}:${hook.name}"
+private fun hookKey(hook: HarnessHookEntry): String = "${hook.scope}:${hook.plugin}:${hook.name}"
 
 @Composable
 private fun HooksGlobalToggleGroup(
@@ -201,16 +201,16 @@ private fun HooksGlobalToggleGroup(
 
 @Composable
 private fun HooksListGroup(
-    hooks: List<AgyHookEntry>?,
+    hooks: List<HarnessHookEntry>?,
     loadError: String?,
     footer: String?,
     showRowToggle: Boolean,
     defaultEvent: String,
     isBusy: (String) -> Boolean,
     onRetry: () -> Unit,
-    onToggle: (AgyHookEntry, Boolean) -> Unit,
-    onEdit: (String, AgyHookDraft) -> Unit,
-    onDelete: (AgyHookEntry) -> Unit,
+    onToggle: (HarnessHookEntry, Boolean) -> Unit,
+    onEdit: (String, HarnessHookDraft) -> Unit,
+    onDelete: (HarnessHookEntry) -> Unit,
 ) {
     PreferenceGroup(title = Strings.setupAgyHooksTitle(), footer = footer) {
         when {
@@ -234,8 +234,8 @@ private fun HooksListGroup(
     }
 }
 
-private fun AgyHookEntry.toDraft(defaultEvent: String): AgyHookDraft =
-    AgyHookDraft(
+private fun HarnessHookEntry.toDraft(defaultEvent: String): HarnessHookDraft =
+    HarnessHookDraft(
         originalName = name,
         name = name,
         scope = scope,
@@ -249,7 +249,7 @@ private fun AgyHookEntry.toDraft(defaultEvent: String): AgyHookDraft =
 
 @Composable
 private fun HookRow(
-    hook: AgyHookEntry,
+    hook: HarnessHookEntry,
     busy: Boolean,
     showToggle: Boolean,
     onToggle: (Boolean) -> Unit,
@@ -322,10 +322,10 @@ private fun HookRowMenu(
 
 @Composable
 internal fun HookEditorDialog(
-    draft: AgyHookDraft?,
+    draft: HarnessHookDraft?,
     saving: Boolean,
     onDismiss: () -> Unit,
-    onSave: (AgyHookDraft) -> Unit,
+    onSave: (HarnessHookDraft) -> Unit,
     events: List<String> = emptyList(),
     requireName: Boolean = true,
     problem: String? = null,

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
@@ -37,35 +38,39 @@ func checkNotices(t *testing.T, cases []noticeCase) {
 
 func TestModelFallbackMsg(t *testing.T) {
 	checkNotices(t, []noticeCase{
-		{"带原因", modelFallbackMsg(event{OriginalModel: "claude-opus-5-5", FallbackModel: "claude-opus-5", Trigger: "overloaded"}), "noticeModelFallbackTrigger",
-			"模型已从 claude-opus-5-5 降级为 claude-opus-5（overloaded）", "Model fell back from claude-opus-5-5 to claude-opus-5 (overloaded)"},
-		{"两个模型", modelFallbackMsg(event{OriginalModel: "claude-opus-5-5", FallbackModel: "claude-opus-5"}), "noticeModelFallback",
-			"模型已从 claude-opus-5-5 降级为 claude-opus-5", "Model fell back from claude-opus-5-5 to claude-opus-5"},
-		{"只有新模型", modelFallbackMsg(event{FallbackModel: "claude-opus-5"}), "noticeModelFallbackTo", "模型已降级为 claude-opus-5", "Model fell back to claude-opus-5"},
-		{"只有原因", modelFallbackMsg(event{Trigger: " overloaded "}), "noticeModelFallbackTrigger", "模型已触发降级（overloaded）", "Model fallback triggered (overloaded)"},
-		{"什么都没有", modelFallbackMsg(event{}), "noticeModelFallbackUnknown", "模型已触发降级", "Model fallback triggered"},
+		{"带原因", modelFallbackNotice(bridgeproto.NoticeBody{OriginalModel: "gemini-4-neon", FallbackModel: "gemini-4-flash", Trigger: "overloaded"}), "noticeModelFallbackTrigger",
+			"模型已从 gemini-4-neon 降级为 gemini-4-flash（overloaded）", "Model fell back from gemini-4-neon to gemini-4-flash (overloaded)"},
+		{"两个模型", modelFallbackNotice(bridgeproto.NoticeBody{OriginalModel: "gemini-4-neon", FallbackModel: "gemini-4-flash"}), "noticeModelFallback",
+			"模型已从 gemini-4-neon 降级为 gemini-4-flash", "Model fell back from gemini-4-neon to gemini-4-flash"},
+		{"只有新模型", modelFallbackNotice(bridgeproto.NoticeBody{FallbackModel: "gemini-4-flash"}), "noticeModelFallbackTo", "模型已降级为 gemini-4-flash", "Model fell back to gemini-4-flash"},
+		{"只有原因", modelFallbackNotice(bridgeproto.NoticeBody{Trigger: " overloaded "}), "noticeModelFallbackTrigger", "模型已触发降级（overloaded）", "Model fallback triggered (overloaded)"},
+		{"什么都没有", modelFallbackNotice(bridgeproto.NoticeBody{}), "noticeModelFallbackUnknown", "模型已触发降级", "Model fallback triggered"},
 	})
 }
 
 func TestSessionWritesLostMsg(t *testing.T) {
 	checkNotices(t, []noticeCase{
-		{"磁盘满、两样", sessionWritesLostMsg(event{ErrorCode: "ENOSPC", Lost: []string{"transcript", "global_config"}}), "noticeWritesLostTargets",
+		{"磁盘满、两样", sessionWritesLostNotice(bridgeproto.NoticeBody{ErrorCode: "ENOSPC", Lost: []string{"transcript", "global_config"}}), "noticeWritesLostTargets",
 			"本地持久化写入丢失（磁盘空间不足）：会话记录、全局配置", "Local data was not saved (disk full): session transcript, global config"},
-		{"配额满、三样含不认得的", sessionWritesLostMsg(event{ErrorCode: "EDQUOT", Lost: []string{"transcript", "", "plans", "global_config"}}), "noticeWritesLostTargets",
+		{"配额满、三样含不认得的", sessionWritesLostNotice(bridgeproto.NoticeBody{ErrorCode: "EDQUOT", Lost: []string{"transcript", "", "plans", "global_config"}}), "noticeWritesLostTargets",
 			"本地持久化写入丢失（磁盘配额已满）：会话记录、plans、全局配置", "Local data was not saved (disk quota exceeded): session transcript, plans, global config"},
-		{"不认得的错误码", sessionWritesLostMsg(event{ErrorCode: " EIO ", Lost: []string{"plans"}}), "noticeWritesLostTargets",
+		{"不认得的错误码", sessionWritesLostNotice(bridgeproto.NoticeBody{ErrorCode: " EIO ", Lost: []string{"plans"}}), "noticeWritesLostTargets",
 			"本地持久化写入丢失（EIO）：plans", "Local data was not saved (EIO): plans"},
-		{"没有错误码与清单", sessionWritesLostMsg(event{}), "noticeWritesLost", "本地持久化写入丢失（写入失败）", "Local data was not saved (write failed)"},
+		{"没有错误码与清单", sessionWritesLostNotice(bridgeproto.NoticeBody{}), "noticeWritesLost", "本地持久化写入丢失（写入失败）", "Local data was not saved (write failed)"},
 	})
 }
 
 func TestAPIErrorNotice(t *testing.T) {
-	all := event{Error: &apiErrorDetail{Formatted: " upstream 503 "}, IsNetworkDown: true, Connection: &apiErrorConn{IsSSLError: true},
-		RateLimits: &apiRateLimits{ResetsAt: "2026-12-05T12:00:00Z"}}
-	notice := func(e event) locales.Msg {
-		m, raw := apiErrorNotice(e)
+	all := bridgeproto.NoticeBody{
+		Message:       " upstream 503 ",
+		IsNetworkDown: true,
+		IsSSLError:    true,
+		ResetsAt:      "2026-12-05T12:00:00Z",
+	}
+	notice := func(b bridgeproto.NoticeBody) locales.Msg {
+		m, raw := apiErrorFromNotice(b)
 		if raw != "" {
-			t.Fatalf("%+v：不该返回原文 %q", e, raw)
+			t.Fatalf("%+v：不该返回原文 %q", b, raw)
 		}
 		return m
 	}
@@ -73,32 +78,32 @@ func TestAPIErrorNotice(t *testing.T) {
 		{"线索加原文", notice(all), "noticeApiErrorHintsDetail",
 			"接口请求出错（网络连接断开、SSL 证书校验失败、触发限流，恢复时间 2026-12-05T12:00:00Z）：upstream 503",
 			"API request failed (network disconnected, SSL certificate verification failed, rate limited until 2026-12-05T12:00:00Z): upstream 503"},
-		{"只有线索", notice(event{IsNetworkDown: true}), "noticeApiErrorHints", "接口请求出错：网络连接断开", "API request failed: network disconnected"},
-		{"什么都没有", notice(event{}), "noticeApiError", "接口请求出错", "API request failed"},
+		{"只有线索", notice(bridgeproto.NoticeBody{IsNetworkDown: true}), "noticeApiErrorHints", "接口请求出错：网络连接断开", "API request failed: network disconnected"},
+		{"什么都没有", notice(bridgeproto.NoticeBody{}), "noticeApiError", "接口请求出错", "API request failed"},
 	})
-	if m, raw := apiErrorNotice(event{Error: &apiErrorDetail{Message: "overloaded_error"}}); m.Key != "" || raw != "overloaded_error" {
+	if m, raw := apiErrorFromNotice(bridgeproto.NoticeBody{Message: "overloaded_error"}); m.Key != "" || raw != "overloaded_error" {
 		t.Fatalf("只有原文时应原样显示：种类码 %q、原文 %q", m.Key, raw)
 	}
 }
 
 func TestPermissionDeniedMsg(t *testing.T) {
 	checkNotices(t, []noticeCase{
-		{"工具与原因", permissionDeniedMsg(event{ToolName: "Bash", DenialReason: "规则禁止"}), "noticeToolDeniedReason", "工具 Bash 已被拒绝：规则禁止", "Tool Bash was denied: 规则禁止"},
-		{"原因取 reason_code", permissionDeniedMsg(event{ToolName: "Bash", ReasonCode: "rule"}), "noticeToolDeniedReason", "工具 Bash 已被拒绝：rule", "Tool Bash was denied: rule"},
-		{"只有工具", permissionDeniedMsg(event{ToolName: "Bash"}), "noticeToolDenied", "工具 Bash 已被权限规则拒绝", "Tool Bash was denied by a permission rule"},
-		{"只有原因", permissionDeniedMsg(event{Reason: "hook"}), "noticeToolCallDeniedReason", "工具调用已被拒绝：hook", "Tool call was denied: hook"},
-		{"什么都没有", permissionDeniedMsg(event{}), "noticeToolCallDenied", "工具调用已被权限规则拒绝", "Tool call was denied by a permission rule"},
+		{"工具与原因", permissionDeniedNotice(bridgeproto.NoticeBody{ToolName: "Bash", DenialReason: "规则禁止"}), "noticeToolDeniedReason", "工具 Bash 已被拒绝：规则禁止", "Tool Bash was denied: 规则禁止"},
+		{"原因取 reason_code", permissionDeniedNotice(bridgeproto.NoticeBody{ToolName: "Bash", ReasonCode: "rule"}), "noticeToolDeniedReason", "工具 Bash 已被拒绝：rule", "Tool Bash was denied: rule"},
+		{"只有工具", permissionDeniedNotice(bridgeproto.NoticeBody{ToolName: "Bash"}), "noticeToolDenied", "工具 Bash 已被权限规则拒绝", "Tool Bash was denied by a permission rule"},
+		{"只有原因", permissionDeniedNotice(bridgeproto.NoticeBody{ReasonCode: "hook"}), "noticeToolCallDeniedReason", "工具调用已被拒绝：hook", "Tool call was denied: hook"},
+		{"什么都没有", permissionDeniedNotice(bridgeproto.NoticeBody{}), "noticeToolCallDenied", "工具调用已被权限规则拒绝", "Tool call was denied by a permission rule"},
 	})
 }
 
 func TestInstructionSizeMsg(t *testing.T) {
 	checkNotices(t, []noticeCase{
-		{"路径与字符数", instructionSizeMsg(event{FilePath: "CLAUDE.md", Size: 50000, Limit: 40000}), "noticeInstructionTooLargeSize",
-			"指令文件 CLAUDE.md 过大（50000 / 40000 字符），部分内容可能被截断",
-			"Instruction file CLAUDE.md is too large (50000 / 40000 characters); some content may be cut off"},
-		{"只有路径", instructionSizeMsg(event{FilePath: "CLAUDE.md", Size: 50000}), "noticeInstructionTooLargeFile",
-			"指令文件 CLAUDE.md 过大，部分内容可能被截断", "Instruction file CLAUDE.md is too large; some content may be cut off"},
-		{"什么都没有", instructionSizeMsg(event{}), "noticeInstructionTooLarge", "指令文件过大，部分内容可能被截断", "Instruction file is too large; some content may be cut off"},
+		{"路径与字符数", instructionSizeNotice(bridgeproto.NoticeBody{FilePath: "AGENTS.md", Size: 50000, Limit: 40000}), "noticeInstructionTooLargeSize",
+			"指令文件 AGENTS.md 过大（50000 / 40000 字符），部分内容可能被截断",
+			"Instruction file AGENTS.md is too large (50000 / 40000 characters); some content may be cut off"},
+		{"只有路径", instructionSizeNotice(bridgeproto.NoticeBody{FilePath: "AGENTS.md", Size: 50000}), "noticeInstructionTooLargeFile",
+			"指令文件 AGENTS.md 过大，部分内容可能被截断", "Instruction file AGENTS.md is too large; some content may be cut off"},
+		{"什么都没有", instructionSizeNotice(bridgeproto.NoticeBody{}), "noticeInstructionTooLarge", "指令文件过大，部分内容可能被截断", "Instruction file is too large; some content may be cut off"},
 	})
 }
 

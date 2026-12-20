@@ -327,6 +327,7 @@ class SettingsBackupTest {
                     put("prompt", "做点事")
                     put("rule", daily)
                     put("backend", "r-1")
+                    put("harness", Harnesses.AGY)
                     put("permissionMode", "yolo")
                 },
             ),
@@ -340,6 +341,7 @@ class SettingsBackupTest {
                     put("prompt", "做点事")
                     put("rule", daily)
                     put("backend", "r-1")
+                    put("harness", Harnesses.AGY)
                     put("model", "--dangerous")
                 },
             ),
@@ -353,6 +355,7 @@ class SettingsBackupTest {
                     put("prompt", "做点事")
                     put("rule", daily)
                     put("backend", "r-1")
+                    put("harness", Harnesses.AGY)
                     put("cwd", "relative")
                 },
             ),
@@ -364,6 +367,7 @@ class SettingsBackupTest {
                 buildJsonObject {
                     put("name", "坏的")
                     put("backend", "r-1")
+                    put("harness", Harnesses.AGY)
                     put("package", "not a package")
                     put("prompt", "做点事")
                 },
@@ -378,6 +382,7 @@ class SettingsBackupTest {
                     put("package", "com.dzshzx.zeta")
                     put("prompt", "做点事")
                     put("backend", "r-1")
+                    put("harness", Harnesses.AGY)
                 },
             ),
         )
@@ -395,6 +400,7 @@ class SettingsBackupTest {
                                         put("prompt", "做点事")
                                         put("rule", daily)
                                         put("backend", "r-1")
+                                        put("harness", Harnesses.AGY)
                                         put("skips", 5)
                                     },
                                 )
@@ -404,7 +410,7 @@ class SettingsBackupTest {
                 ),
             )
         assertEquals(
-            """[{"name":"早报","prompt":"做点事","rule":{"kind":"daily","time":"08:00"},"enabled":true,"backend":"r-1","harness":"claude","permissionMode":"auto","newSession":true}]""",
+            """[{"name":"早报","prompt":"做点事","rule":{"kind":"daily","time":"08:00"},"enabled":true,"backend":"r-1","harness":"agy","permissionMode":"auto","newSession":true}]""",
             stale.values.getValue("scheduledTasks").toString(),
         )
     }

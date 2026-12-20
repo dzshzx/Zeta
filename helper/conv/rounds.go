@@ -8,10 +8,7 @@ import "github.com/dzshzx/Zeta/helper/transcript"
 
 func isUser(it *transcript.Item) bool { return it.Kind == transcript.KindUser }
 
-// rewindable：Claude Code 认得这条用户消息（有 uuid），能从它剪会话、还原代码。
-func rewindable(it *transcript.Item) bool { return isUser(it) && it.UUID != "" }
-
-// cuttableAt：从下标 end 之前分支时剪得准：end 是列表末尾（最后一轮整个复制），或那里的用户消息 Claude Code 认得。
+// cuttableAt：从下标 end 之前分支时剪得准：end 是列表末尾（最后一轮整个复制），或那里的用户消息有 uuid。
 func cuttableAt(items []*transcript.Item, end int) bool {
 	return end == len(items) || items[end].UUID != ""
 }
@@ -51,9 +48,9 @@ func (c *Conversation) markRounds() {
 			continue
 		}
 		if start >= 0 {
-			_, _, canCut := roundCut(items, start, i, caps.Rewind, caps.ForkAtTurn)
+			_, _, canCut := roundCut(items, start, i, false, caps.ForkAtTurn)
 			items[start].SetRound(transcript.Round{
-				Rewindable: caps.Rewind && rewindable(items[start]),
+				Rewindable: false,
 				Forkable:   caps.Fork && c.session != "" && canCut,
 				Last:       roundLast(items[start+1 : i]),
 			})

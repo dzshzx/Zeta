@@ -13,8 +13,8 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/ui/about"
 	uiacct "github.com/dzshzx/Zeta/windows/internal/ui/accounts"
 	"github.com/dzshzx/Zeta/windows/internal/ui/chatpage"
-	"github.com/dzshzx/Zeta/windows/internal/ui/claudecfg"
 	"github.com/dzshzx/Zeta/windows/internal/ui/diag"
+	"github.com/dzshzx/Zeta/windows/internal/ui/harnesscfg"
 	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo"
@@ -29,7 +29,7 @@ const (
 	pageDevices  = "devices" // 添加远程设备
 	pageDevice   = "device"  // App.device 那一台
 	pageAbout    = "about"
-	pageDiag     = "diag"  // 诊断：Zeta 的运行日志、环境，各台设备上 Claude Code 的日志
+	pageDiag     = "diag"  // 诊断：Zeta 的运行日志、环境，各台设备上核心与工具的日志
 	pageTasks    = "tasks" // 后台任务面板（chatpage 的 alltasks.go）
 )
 
@@ -48,9 +48,9 @@ type App struct {
 	diagOpen atomic.Bool
 	mounted  bool
 
-	cfg  *claudecfg.Page // 设备页上那台的 Claude Code 配置
-	acct *uiacct.Page    // 账号与额度页
-	diag *diag.Page      // 诊断页，打开时建
+	cfg  *harnesscfg.Page // 设备页上那台的工具配置
+	acct *uiacct.Page     // 账号与额度页
+	diag *diag.Page       // 诊断页，打开时建
 	// DiagEnv 是诊断包里这台电脑的几行环境（Windows 版本），由入口给；Zeta 的版本和设备清单诊断页自己取。
 	DiagEnv func() []diag.Line
 	// DiagDir 是这台电脑上 Zeta 自己的诊断目录（设置目录的 diag：运行日志、崩溃记录、安装记录），由入口给；空是没有。

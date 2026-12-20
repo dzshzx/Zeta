@@ -223,7 +223,7 @@ func (d *Devices) HostKey() string { return d.hostKey }
 
 // Found 是名叫 name 的一台连上后查到的样子。
 func (d *Devices) Found(name string) host.Found {
-	return host.Found{Home: "/home/" + name, Claude: "2.1.330", System: "Linux x86_64", Hostname: name, HostKey: d.hostKey}
+	return host.Found{Home: "/home/" + name, Agy: "0.24.0", System: "Linux x86_64", Hostname: name, HostKey: d.hostKey}
 }
 
 func (d *Devices) FetchHostKey(_ context.Context, target string) (sshlink.HostKeyInfo, error) {
@@ -408,7 +408,11 @@ func (d *Devices) PushActivity(id string, a map[string]hostlink.Activity) {
 
 // PushSettings 替设备 id 开着的订阅推一份核心设置快照，并同步更新桩内记录。
 func (d *Devices) PushSettings(id string, s sessionproto.CoreSettings) {
-	s.DefaultHarness = sessionproto.NormalizeHarness(s.DefaultHarness)
+	if parsed, err := sessionproto.ParseHarness(s.DefaultHarness); err == nil {
+		s.DefaultHarness = parsed
+	} else {
+		s.DefaultHarness = sessionproto.DefaultNewHarness()
+	}
 	d.mu.Lock()
 	if d.coreSettings == nil {
 		d.coreSettings = map[string]sessionproto.CoreSettings{}
@@ -450,20 +454,21 @@ func (d *Devices) applyCoreSettingsPatch(id string, raw map[string]any) (session
 	if patch.DefaultHarness != nil && (!patch.IfUnset || !cur.DefaultHarnessSet) {
 		v := strings.TrimSpace(*patch.DefaultHarness)
 		if v == "" {
-			cur.DefaultHarness = sessionproto.HarnessClaude
+			cur.DefaultHarness = sessionproto.DefaultNewHarness()
 			cur.DefaultHarnessSet = false
 		} else {
-			cur.DefaultHarness = sessionproto.NormalizeHarness(v)
+			parsed, err := sessionproto.ParseHarness(v)
+			if err != nil {
+				d.mu.Unlock()
+				return sessionproto.CoreSettings{}, err
+			}
+			cur.DefaultHarness = parsed
 			cur.DefaultHarnessSet = true
 		}
 	}
 	if patch.AutoTitle != nil && (!patch.IfUnset || !cur.AutoTitleSet) {
 		cur.AutoTitle = *patch.AutoTitle
 		cur.AutoTitleSet = true
-	}
-	if patch.AutoCompactPercent != nil && (!patch.IfUnset || !cur.AutoCompactPercentSet) {
-		cur.AutoCompactPercent = *patch.AutoCompactPercent
-		cur.AutoCompactPercentSet = true
 	}
 	if patch.DefaultCwd != nil && (!patch.IfUnset || cur.DefaultCwd == "") {
 		clean, valid := sessionproto.NormalizeDefaultCwd(*patch.DefaultCwd)
@@ -511,7 +516,11 @@ func withBackend(u hostlink.SessionsUpdate, id string) hostlink.SessionsUpdate {
 	for i := range u.Upsert {
 		u.Upsert[i].Backend = id
 		s := &u.Upsert[i]
-		s.Harness = sessionproto.NormalizeHarness(s.Harness)
+		if parsed, err := sessionproto.ParseHarness(s.Harness); err == nil {
+			s.Harness = parsed
+		} else if strings.TrimSpace(s.Harness) == "" {
+			s.Harness = sessionproto.DefaultNewHarness()
+		}
 		s.Created = cmp.Or(s.Created, s.Updated)
 		s.Replied = cmp.Or(s.Replied, s.Created)
 		s.Rank = cmp.Or(s.Rank, float64(s.Created))

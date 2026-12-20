@@ -1,6 +1,11 @@
 # Windows 桌面版约定
 
-目录结构与控件规范以 `windows/` 源码及 `widget/design_lint_test.go`、`widget/colors_test.go` 为准；本文只记源码外的设计判断与发布约定。
+目录结构与控件规范以 `windows/` 源码及 `widget/design_lint_test.go`、`widget/colors_test.go` 为准；本文只记源码外的设计判断、架构边界与发布约定。
+
+## 支持的工具与架构边界
+
+- **工具范围**：桌面版支持 **Antigravity CLI（默认首选）** 与 **Codex CLI**，配置读写与异步提交经 `hub/harnesscfg` 和 `windows/internal/ui/harnesscfg` 完成；不再包含 Claude Code、Ultracode、Rewind、MCPPanel 与 autoMemory/autoDream 相关入口。
+- **编译与依赖边界**：`windows/` 与 `hub/` 严禁直接链接 `helper/bridgeproto`、CLI 协议桥/引擎（`agybridge`、`codexbridge`、`bridgekit`）、对话/托管进程（`conv`、`host`）、会话存储（`agystore`、`codexstore`、`sessionstore`）或账号实现（`accounts`）；与远程 CLI 的全部通信统一经核心协议（v9）与 `host-run` 完成（由 `scripts/check.sh` 守门）。
 
 ## 平台与安装包约束
 
@@ -41,7 +46,7 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 bash windows/installer/with-mygo.sh go t
 
 ## 桌面公共控件
 
-通用控件放在 `windows/internal/ui/widget`，交互仍交给 mygo。只在同一功能中复用的组合放在对应包里，例如 `chatview` 中的工作步骤和 `claudecfg` 中的异步提交栏。
+通用控件放在 `windows/internal/ui/widget`，交互仍交给 mygo。只在同一功能中复用的组合放在对应包里，例如 `chatview` 中的工作步骤和 `harnesscfg` 中的异步提交栏。
 
 | 场景 | 用法 |
 |---|---|

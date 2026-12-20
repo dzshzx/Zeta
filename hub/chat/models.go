@@ -14,7 +14,13 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-func harnessInfo(name string) sessionproto.HarnessInfo { return harnessdef.For(name).Info() }
+func harnessInfo(name string) sessionproto.HarnessInfo {
+	h, err := harnessdef.Lookup(name)
+	if err != nil {
+		return sessionproto.HarnessInfo{}
+	}
+	return h.Info()
+}
 
 // CatalogModelOptions 把核心目录项（config.models.read）转为界面共用的 ModelOption，保留档位声明。
 func CatalogModelOptions(models []coreapi.RelayModel) []ModelOption {
@@ -163,7 +169,11 @@ func declaredEffortLevelsIn(model string, lists ...[]ModelOption) ([]string, boo
 // FallbackModels 是工具 harness 还没报模型清单时，输入栏和设备设置共用的模型（描述的 FallbackModels），没有时是 nil。
 // 结果只读。
 func FallbackModels(harness string) []ModelOption {
-	return fallbackModels()[harnessdef.For(harness).Name()]
+	h, err := harnessdef.Lookup(harness)
+	if err != nil {
+		return nil
+	}
+	return fallbackModels()[h.Name()]
 }
 
 var fallbackModels = sync.OnceValue(func() map[string][]ModelOption {
@@ -299,7 +309,12 @@ var (
 )
 
 var knownModelNames = sync.OnceValue(func() map[string]string {
-	out := map[string]string{}
+	out := map[string]string{
+		"fable":  "Fable",
+		"opus":   "Opus",
+		"sonnet": "Sonnet",
+		"haiku":  "Haiku",
+	}
 	add := func(opts []sessionproto.HarnessOption) {
 		for _, o := range opts {
 			if o.Value == "" || o.Label == "" || o.LabelCode != "" {
@@ -828,9 +843,6 @@ type EffortSpec struct {
 	Active      string
 	ActiveIndex int
 	Levels      []string
-	// Ultracode 是思考强度菜单里的 Ultracode 开关（同 Claude Code 终端把它放在思考强度里）：nil 是不给开关
-	// （不是 Claude Code 的对话，或这个进程用不了），否则是开着没有。
-	Ultracode *bool
 }
 
 // EffortLevelIndex 返回思考强度档位在给定档位列表中的 1-based 索引，不在列表中时返回 0。
@@ -883,14 +895,8 @@ func BuildEffortSpec(s State, fallbackModel, inherited string, lists ...[]ModelO
 			break
 		}
 	}
-	var ultracode *bool
-	if u := s.Ultracode; u != nil && u.Available {
-		on := u.On
-		ultracode = &on
-	}
 	return EffortSpec{
-		Visible:     len(levels) > 0 || len(modes) > 0 || ultracode != nil,
-		Ultracode:   ultracode,
+		Visible:     len(levels) > 0 || len(modes) > 0,
 		Modes:       modes,
 		Active:      active,
 		ActiveIndex: EffortLevelIndex(active, levels),

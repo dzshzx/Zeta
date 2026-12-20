@@ -122,59 +122,54 @@ func (m *Manager) stopSweeper() {
 
 // request 是 conv.* 请求的参数，和 id、method 平级（见 docs/core.md）。
 type request struct {
-	Conv        string                 `json:"conv"`
-	Session     string                 `json:"session"`
-	File        string                 `json:"file"`
-	Cwd         string                 `json:"cwd"`
-	Title       string                 `json:"title"`
-	Preview     string                 `json:"preview"`
-	Harness     string                 `json:"harness"`
-	Options     *Options               `json:"options"`
-	Choices     *Choices               `json:"choices"` // conv.open：客户端替还没有会话号的对话记着的选择（见 Choices）
-	Sync        *sessionproto.SyncHint `json:"sync"`    // conv.open：客户端缓存游标，用于条件跳过或增量续传
-	Slot        string                 `json:"slot"`    // conv.open：可抢占槽位名（如 "fg"）
-	Fence       uint64                 `json:"fence"`   // conv.open：槽位内单调令牌
-	UUID        string                 `json:"uuid"`
-	Recall      bool                   `json:"recall"`
-	Rest        bool                   `json:"rest"`
-	Watch       bool                   `json:"watch"`
-	Key         string                 `json:"key"`   // conv.open：重新打开核心里标识为 key 的对话（conv.state 的 key）；conv.image / conv.tool_detail：在哪个对话里
-	Image       string                 `json:"image"` // conv.image：图的 key
-	StepID      string                 `json:"step_id"`
-	Operation   string                 `json:"operation"`
-	SubagentID  string                 `json:"subagent_id"`
-	PromptID    string                 `json:"prompt_id"`
-	Full        bool                   `json:"full"`
-	NoticeID    string                 `json:"notice_id"`
-	Lang        string                 `json:"lang"`
-	RequestID   string                 `json:"request_id"`
-	Reply       prompt.Reply           `json:"reply"`
-	Action      prompt.ElicitAction    `json:"action"`
-	Values      map[string][]string    `json:"values"`
-	Value       *string                `json:"value"`
-	Task        string                 `json:"task"`
-	Model       string                 `json:"model"`
-	Effort      string                 `json:"effort"`
-	Hint        string                 `json:"hint"`
-	Target      string                 `json:"target"` // 条目 id：conv.rewrite、conv.drop、conv.code_changes、conv.restore_code 指的那条用户消息
-	Drop        bool                   `json:"drop"`
-	As          string                 `json:"as"`          // conv.fork：新对话在这个客户端里的名字
-	Last        string                 `json:"last"`        // conv.fork：从这一项所在那一轮之后分支
-	ToolUseID   string                 `json:"tool_use_id"` // conv.subagent：发起这个子代理的 Agent 调用
-	Resend      bool                   `json:"resend"`      // conv.rewrite、conv.restore_code：照 target 原样重发
-	ExtraDirs   []string               `json:"extra_dirs"`  // conv.set_extra_dirs
-	Sandbox     bool                   `json:"sandbox"`     // conv.set_sandbox
-	On          bool                   `json:"on"`          // conv.ultracode
-	Name        string                 `json:"name"`        // conv.artifact_read；conv.mcp_* 的服务器名
-	Enabled     bool                   `json:"enabled"`
-	CallbackURL string                 `json:"callback_url"` // conv.mcp_login_callback：登录后浏览器最后跳到的网址
-	BeforeSeq   int                    `json:"beforeSeq"`    // conv.swarm_earlier：取严格早于该序号的帖子
-	Limit       int                    `json:"limit"`        // conv.swarm_earlier：单次条数上限
-	FromSeq     int                    `json:"fromSeq"`      // conv.swarm_earlier：定位区间起始序号
-	BoardEpoch  int                    `json:"boardEpoch"`   // conv.swarm_earlier：客户端持有的 boardEpoch 基线
-	NodeID      string                 `json:"node_id"`      // conv.agent_tree_message：消息所属节点会话号
-	MessageID   string                 `json:"message_id"`   // conv.agent_tree_message：单条消息标识
-	Message                            // conv.send / conv.adopt 等；其中的 AllowAll 也供 conv.set_allow_all 使用
+	Conv       string                 `json:"conv"`
+	Session    string                 `json:"session"`
+	File       string                 `json:"file"`
+	Cwd        string                 `json:"cwd"`
+	Title      string                 `json:"title"`
+	Preview    string                 `json:"preview"`
+	Harness    string                 `json:"harness"`
+	Options    *Options               `json:"options"`
+	Choices    *Choices               `json:"choices"` // conv.open：客户端替还没有会话号的对话记着的选择（见 Choices）
+	Sync       *sessionproto.SyncHint `json:"sync"`    // conv.open：客户端缓存游标，用于条件跳过或增量续传
+	Slot       string                 `json:"slot"`    // conv.open：可抢占槽位名（如 "fg"）
+	Fence      uint64                 `json:"fence"`   // conv.open：槽位内单调令牌
+	UUID       string                 `json:"uuid"`
+	Recall     bool                   `json:"recall"`
+	Rest       bool                   `json:"rest"`
+	Watch      bool                   `json:"watch"`
+	Key        string                 `json:"key"`   // conv.open：重新打开核心里标识为 key 的对话（conv.state 的 key）；conv.image / conv.tool_detail：在哪个对话里
+	Image      string                 `json:"image"` // conv.image：图的 key
+	StepID     string                 `json:"step_id"`
+	Operation  string                 `json:"operation"`
+	SubagentID string                 `json:"subagent_id"`
+	PromptID   string                 `json:"prompt_id"`
+	Full       bool                   `json:"full"`
+	NoticeID   string                 `json:"notice_id"`
+	Lang       string                 `json:"lang"`
+	RequestID  string                 `json:"request_id"`
+	Reply      prompt.Reply           `json:"reply"`
+	Action     prompt.ElicitAction    `json:"action"`
+	Values     map[string][]string    `json:"values"`
+	ConfigID   string                 `json:"config_id"` // conv.set_config_option
+	Value      *string                `json:"value"`
+	Task       string                 `json:"task"`
+	Model      string                 `json:"model"`
+	Effort     string                 `json:"effort"`
+	Hint       string                 `json:"hint"`
+	As         string                 `json:"as"`          // conv.fork：新对话在这个客户端里的名字
+	Last       string                 `json:"last"`        // conv.fork：从这一项所在那一轮之后分支
+	ToolUseID  string                 `json:"tool_use_id"` // conv.subagent：发起这个子代理的 Agent 调用
+	ExtraDirs  []string               `json:"extra_dirs"`  // conv.set_extra_dirs
+	Sandbox    bool                   `json:"sandbox"`     // conv.set_sandbox
+	Name       string                 `json:"name"`        // conv.artifact_read
+	BeforeSeq  int                    `json:"beforeSeq"`   // conv.swarm_earlier：取严格早于该序号的帖子
+	Limit      int                    `json:"limit"`       // conv.swarm_earlier：单次条数上限
+	FromSeq    int                    `json:"fromSeq"`     // conv.swarm_earlier：定位区间起始序号
+	BoardEpoch int                    `json:"boardEpoch"`  // conv.swarm_earlier：客户端持有的 boardEpoch 基线
+	NodeID     string                 `json:"node_id"`     // conv.agent_tree_message：消息所属节点会话号
+	MessageID  string                 `json:"message_id"`  // conv.agent_tree_message：单条消息标识
+	Message                           // conv.send / conv.adopt 等；其中的 AllowAll 也供 conv.set_allow_all 使用
 }
 
 var errUnknownConv = locales.Err("errConvNotOpen")
@@ -286,11 +281,6 @@ func (m *Manager) startSpecial(c *Conversation, client int, method string, r req
 			return nil, false, nil
 		}
 		v, err = c.Call(func() (any, error) { return nil, c.watchTaskOutput(client, r.Task, *watch) })
-	case "conv.rewrite", "conv.restore_code":
-		if !r.Resend {
-			return nil, false, nil
-		}
-		v, err = m.resend(c, client, method, r)
 	default:
 		return nil, false, nil
 	}
@@ -341,9 +331,6 @@ type askSpec struct {
 	wait time.Duration
 }
 
-// mcpWait 是管理 MCP 服务器的请求最多等多久：重连、登录后换令牌再重连要连远程服务器。
-const mcpWait = 2 * time.Minute
-
 var asks = map[string]askSpec{
 	"conv.stop_task": {ask: func(c *Conversation, _ int, r request) <-chan answer {
 		if c.harness == sessionproto.HarnessCodex {
@@ -357,26 +344,10 @@ var asks = map[string]askSpec{
 	"conv.subagent_control": {wait: 45 * time.Second, ask: func(c *Conversation, _ int, r request) <-chan answer {
 		return c.controlSubagent(r.SubagentID, r.Operation, r.Text)
 	}},
-	"conv.task_output":  {ask: func(c *Conversation, _ int, r request) <-chan answer { return c.taskOutput(r.Task) }},
-	"conv.quota":        {ask: func(c *Conversation, _ int, _ request) <-chan answer { return c.queryQuota() }},
-	"conv.code_changes": {ask: func(c *Conversation, client int, r request) <-chan answer { return c.codeChanges(client, r.Target) }},
-	"conv.mcp_status": {wait: mcpWait, ask: func(c *Conversation, client int, _ request) <-chan answer {
-		return c.mcpAsk(client, control("mcp_status"))
-	}},
-	"conv.mcp_toggle": {wait: mcpWait, ask: func(c *Conversation, client int, r request) <-chan answer {
-		return c.mcpAsk(client, control("mcp_toggle", "serverName", r.Name, "enabled", r.Enabled))
-	}},
-	"conv.mcp_reconnect": {wait: mcpWait, ask: func(c *Conversation, client int, r request) <-chan answer {
-		return c.mcpAsk(client, control("mcp_reconnect", "serverName", r.Name))
-	}},
-	"conv.mcp_logout": {wait: mcpWait, ask: func(c *Conversation, client int, r request) <-chan answer {
-		return c.mcpAsk(client, control("mcp_clear_auth", "serverName", r.Name))
-	}},
-	"conv.mcp_login": {wait: mcpWait, ask: func(c *Conversation, client int, r request) <-chan answer {
-		return c.mcpLogin(client, r.Name)
-	}},
-	"conv.mcp_login_callback": {wait: mcpWait, ask: func(c *Conversation, client int, r request) <-chan answer {
-		return c.mcpLoginCallback(client, r.Name, r.CallbackURL)
+	"conv.task_output": {ask: func(c *Conversation, _ int, r request) <-chan answer { return c.taskOutput(r.Task) }},
+	"conv.quota":       {ask: func(c *Conversation, _ int, _ request) <-chan answer { return c.queryQuota() }},
+	"conv.set_config_option": {ask: func(c *Conversation, _ int, r request) <-chan answer {
+		return c.setConfigOption(r.ConfigID, value(r))
 	}},
 }
 
@@ -420,26 +391,18 @@ var handlers = map[string]func(c *Conversation, client int, r request) (any, err
 		}
 		return nil, err
 	},
-	"conv.model":     func(c *Conversation, _ int, r request) (any, error) { c.chooseModel(value(r)); return nil, nil },
-	"conv.effort":    func(c *Conversation, _ int, r request) (any, error) { c.chooseEffort(value(r)); return nil, nil },
-	"conv.ultracode": func(c *Conversation, _ int, r request) (any, error) { return nil, c.chooseUltracode(r.On) },
-	"conv.speed":     func(c *Conversation, _ int, r request) (any, error) { return nil, c.chooseSpeed(value(r)) },
-	"conv.mode":      func(c *Conversation, _ int, r request) (any, error) { c.chooseMode(value(r)); return nil, nil },
-	"conv.harness":   func(c *Conversation, _ int, r request) (any, error) { return nil, c.chooseHarness(value(r)) },
+	"conv.model":   func(c *Conversation, _ int, r request) (any, error) { c.chooseModel(value(r)); return nil, nil },
+	"conv.effort":  func(c *Conversation, _ int, r request) (any, error) { c.chooseEffort(value(r)); return nil, nil },
+	"conv.speed":   func(c *Conversation, _ int, r request) (any, error) { return nil, c.chooseSpeed(value(r)) },
+	"conv.mode":    func(c *Conversation, _ int, r request) (any, error) { c.chooseMode(value(r)); return nil, nil },
+	"conv.harness": func(c *Conversation, _ int, r request) (any, error) { return nil, c.chooseHarness(value(r)) },
 	"conv.preset": func(c *Conversation, _ int, r request) (any, error) {
 		c.preset(r.Model, r.Effort, r.Hint)
 		return nil, nil
 	},
 	"conv.compact": func(c *Conversation, client int, _ request) (any, error) { return nil, c.compact(client) },
 	"conv.prepare": func(c *Conversation, client int, _ request) (any, error) { c.prepare(client); return nil, nil },
-	"conv.rewrite": func(c *Conversation, client int, r request) (any, error) {
-		return nil, c.rewrite(client, r.Target, r.Message)
-	},
-	"conv.drop": func(c *Conversation, client int, r request) (any, error) { return nil, c.drop(client, r.Target) },
-	"conv.restore_code": func(c *Conversation, client int, r request) (any, error) {
-		return nil, c.restoreCode(client, r.Target, r.Drop, r.Message)
-	},
-	"conv.end": func(c *Conversation, _ int, _ request) (any, error) { c.end(); return nil, nil },
+	"conv.end":     func(c *Conversation, _ int, _ request) (any, error) { c.end(); return nil, nil },
 	"conv.subagent": func(c *Conversation, client int, r request) (any, error) {
 		return nil, c.subagents.watch(client, r.ToolUseID, r.Watch)
 	},
@@ -524,7 +487,6 @@ func (m *Manager) open(client int, r request) error {
 		occupant = m.occupancy(r.Session)
 	}
 	blocked := occupant.Status != nil
-	ultracode := existing == nil && m.runningUltracode(r.Session)
 	m.mu.Lock()
 	if r.Slot != "" && r.Fence > 0 && m.isFenceStale(client, r.Slot, r.Fence) {
 		m.mu.Unlock()
@@ -554,13 +516,17 @@ func (m *Manager) open(client int, r request) error {
 			}
 			return *cs
 		}
-		harness := m.resolveOpenHarness(r, getCS)
+		harness, err := m.resolveOpenHarness(r, getCS)
+		if err != nil {
+			m.mu.Unlock()
+			return err
+		}
 		cwd := r.Cwd
 		if cwd == "" && r.Session == "" && r.File == "" {
 			cwd = getCS().DefaultCwd
 		}
 		c = m.registerConvLocked(Spec{Session: r.Session, File: r.File, Cwd: cwd, Title: r.Title, Preview: r.Preview,
-			Harness: harness, Blocked: blocked, Occupant: &occupant, Ultracode: ultracode})
+			Harness: harness, Blocked: blocked, Occupant: &occupant})
 	}
 	if m.byName[client] == nil {
 		m.byName[client] = map[string]*Conversation{}
@@ -603,14 +569,6 @@ func (m *Manager) open(client int, r request) error {
 	return nil
 }
 
-func (m *Manager) runningUltracode(session string) bool {
-	if session == "" || m.deps.Host.Running == nil {
-		return false
-	}
-	meta, ok := m.deps.Host.Running(session)
-	return ok && meta.Ultracode
-}
-
 func (m *Manager) byKeyLocked(key string) *Conversation {
 	for c := range m.all {
 		if c.ID == key {
@@ -620,14 +578,21 @@ func (m *Manager) byKeyLocked(key string) *Conversation {
 	return nil
 }
 
-func (m *Manager) resolveOpenHarness(r request, coreSettings func() sessionproto.CoreSettings) string {
+func (m *Manager) resolveOpenHarness(r request, coreSettings func() sessionproto.CoreSettings) (string, error) {
 	if r.Harness != "" {
-		return sessionproto.NormalizeHarness(r.Harness)
+		return sessionproto.ParseHarness(r.Harness)
 	}
 	if (r.Session != "" || r.File != "") && m.deps.Store.SessionHarness != nil {
-		return sessionproto.NormalizeHarness(m.deps.Store.SessionHarness(r.Session, r.File))
+		if detected := strings.TrimSpace(m.deps.Store.SessionHarness(r.Session, r.File)); detected != "" {
+			return sessionproto.ParseHarness(detected)
+		}
 	}
-	return sessionproto.NormalizeHarness(coreSettings().DefaultHarness)
+	if def := strings.TrimSpace(coreSettings().DefaultHarness); def != "" {
+		if h, err := sessionproto.ParseHarness(def); err == nil {
+			return h, nil
+		}
+	}
+	return sessionproto.DefaultNewHarness(), nil
 }
 
 func (m *Manager) find(client int, name string) *Conversation {
@@ -767,7 +732,6 @@ func (m *Manager) sweep() {
 	for _, c := range all {
 		v, err := c.Call(func() (any, error) { return c.releasable(now), nil })
 		if err != nil || v != true {
-			m.recheckUltracode(c)
 			continue
 		}
 		m.mu.Lock()

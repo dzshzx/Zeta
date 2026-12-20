@@ -238,11 +238,11 @@ internal constructor(
     fun rereadQuota() = scheduleSyncWatched()
 
     fun pauseQuota(backend: String, harness: String) {
-        paused += AccountsTargetKey(backend, Harnesses.normalize(harness))
+        paused += AccountsTargetKey(backend, Harnesses.require(harness))
     }
 
     fun resumeQuota(backend: String, harness: String) {
-        val target = AccountsTargetKey(backend, Harnesses.normalize(harness))
+        val target = AccountsTargetKey(backend, Harnesses.require(harness))
         if (paused.remove(target) && target in watched) {
             submitRpc("accounts.open", targetParams(target), target)
         }
@@ -260,7 +260,7 @@ internal constructor(
     }
 
     fun closeQuota(backend: String, harness: String) {
-        val target = AccountsTargetKey(backend, Harnesses.normalize(harness))
+        val target = AccountsTargetKey(backend, Harnesses.require(harness))
         paused.remove(target)
         watched.remove(target)
     }
@@ -284,7 +284,7 @@ internal constructor(
     }
 
     private fun track(backend: String, harness: String): AccountsTargetKey =
-        AccountsTargetKey(backend, Harnesses.normalize(harness)).also { watched += it }
+        AccountsTargetKey(backend, Harnesses.require(harness)).also { watched += it }
 
     private fun submitRpc(
         method: String,

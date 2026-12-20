@@ -33,7 +33,7 @@ class ZetaIconsTest {
                 (0..steps).flatMap { level ->
                     listOf(
                         "强度 $level/$steps" to effortGauge(level, steps),
-                        "强度 $level/$steps Ultracode" to effortGauge(level, steps, bolts = 1),
+                        "强度 $level/$steps Fast" to effortGauge(level, steps, bolts = 1),
                         "强度 $level/$steps Ultrafast" to effortGauge(level, steps, bolts = 2),
                     )
                 }

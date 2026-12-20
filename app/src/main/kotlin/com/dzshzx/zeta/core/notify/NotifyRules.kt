@@ -165,9 +165,11 @@ object NotifyRules {
     val SAFE_RISKS = setOf(HarnessOption.RISK_SAFE, HarnessOption.RISK_PLAN)
 
     /** 权限配置是不是有自动放行风险：[mode] 的风险等级不在安全档位里，或工具开着全部放行。 */
-    fun hasRisk(harness: String, mode: String, allowAll: Boolean): Boolean =
-        Harnesses.desc(harness).permissionModeRisk(mode) !in SAFE_RISKS ||
-            Harnesses.allowAll(harness, allowAll)
+    fun hasRisk(harness: String, mode: String, allowAll: Boolean): Boolean {
+        val activeHarness = Harnesses.parseOrNull(harness) ?: return false
+        return Harnesses.desc(activeHarness).permissionModeRisk(mode) !in SAFE_RISKS ||
+            Harnesses.allowAll(activeHarness, allowAll)
+    }
 
     /** 填进指令的通知内容各自最多多少字：标题、正文、应用名。 */
     const val MAX_TITLE = 300
@@ -312,7 +314,7 @@ object NotifyRules {
 
     /** 编辑保存：运行记录、冷却和今天的次数照旧。 */
     fun applyDraft(rule: NotifyRule, draft: RuleDraft): NotifyRule {
-        val nextHarness = Harnesses.normalize(draft.harness)
+        val nextHarness = Harnesses.resolveOrDefault(draft.harness)
         return rule.copy(
             name = draft.name.trim(),
             packageName = draft.packageName.trim(),
@@ -459,10 +461,22 @@ object NotifyRules {
                 val end = Schedules.parseTime(w.str("end"))
                 if (start != null && end != null && start != end) TimeWindow(start, end) else null
             }
-        val harness = Harnesses.normalize(o.str("harness"))
+        val archived = o.bool("archived") == true
+        val rawHarness = o.str("harness")?.trim().orEmpty()
+        val parsedHarness = Harnesses.parseOrNull(rawHarness)
+        val harness =
+            when {
+                parsedHarness != null -> parsedHarness
+                archived && rawHarness.isNotEmpty() -> rawHarness
+                else -> return null
+            }
         val rawMode = o.str("permissionMode")?.takeIf { it.isNotBlank() } ?: DEFAULT_MODE
         val (permissionMode, allowAll) =
-            Harnesses.normalizePermission(harness, rawMode, o.bool("allowAll") == true)
+            if (parsedHarness == null) {
+                rawMode to false
+            } else {
+                Harnesses.normalizePermission(harness, rawMode, o.bool("allowAll") == true)
+            }
         return NotifyRule(
             id = id,
             name =
@@ -479,12 +493,12 @@ object NotifyRules {
                     .distinct(),
             window = window,
             prompt = prompt,
-            enabled = o.bool("enabled") ?: true,
+            enabled = if (archived) false else (o.bool("enabled") ?: true),
             cwd = o.str("cwd")?.takeIf { it.isNotBlank() },
             model = o.str("model")?.takeIf { it.isNotBlank() },
             backend = backend,
             harness = harness,
-            archived = o.bool("archived") == true,
+            archived = archived,
             permissionMode = permissionMode,
             allowAll = allowAll,
             cooldownMinutes =

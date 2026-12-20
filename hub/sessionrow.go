@@ -78,7 +78,9 @@ func MergeCurrentSession(ch *Chat, st *chat.State) hostlink.Session {
 	}
 	s := ch.Session
 	if st == nil {
-		s.Harness = sessionproto.NormalizeHarness(s.Harness)
+		if parsed, err := sessionproto.ParseHarness(s.Harness); err == nil {
+			s.Harness = parsed
+		}
 		return s
 	}
 	if st.Session != "" {
@@ -96,7 +98,9 @@ func MergeCurrentSession(ch *Chat, st *chat.State) hostlink.Session {
 	if st.Harness != "" {
 		s.Harness = st.Harness
 	}
-	s.Harness = sessionproto.NormalizeHarness(s.Harness)
+	if parsed, err := sessionproto.ParseHarness(s.Harness); err == nil {
+		s.Harness = parsed
+	}
 	return s
 }
 
@@ -142,7 +146,9 @@ type SessionRow struct {
 
 // SessionRow 计算单行会话的展示状态，供 Windows 与 Android 核心桥共用。
 func (h *Hub) SessionRow(s, current hostlink.Session, local Local, locale, draft string) SessionRow {
-	s.Harness = sessionproto.NormalizeHarness(s.Harness)
+	if parsed, err := sessionproto.ParseHarness(s.Harness); err == nil {
+		s.Harness = parsed
+	}
 	isCurrent := IsSameSession(s, current)
 	status := h.RowStatus(s, isCurrent, local)
 	return SessionRow{

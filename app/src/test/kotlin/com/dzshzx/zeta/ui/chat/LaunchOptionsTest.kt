@@ -17,10 +17,10 @@ class LaunchOptionsTest {
     fun markCountsTheSandboxOnlyForAntigravity() {
         val cases =
             listOf(
-                Case(Harnesses.CLAUDE, "", emptyList(), sandbox = false, set = false),
-                Case(Harnesses.CLAUDE, "reviewer", emptyList(), sandbox = false, set = true),
-                Case(Harnesses.CLAUDE, " ", listOf("/srv/data"), sandbox = false, set = true),
-                Case(Harnesses.CLAUDE, "", emptyList(), sandbox = true, set = false),
+                Case(Harnesses.CODEX, "", emptyList(), sandbox = false, set = false),
+                Case(Harnesses.CODEX, "reviewer", emptyList(), sandbox = false, set = true),
+                Case(Harnesses.CODEX, " ", listOf("/srv/data"), sandbox = false, set = true),
+                Case(Harnesses.CODEX, "", emptyList(), sandbox = true, set = false),
                 Case(Harnesses.AGY, "", emptyList(), sandbox = true, set = true),
                 Case(Harnesses.AGY, "", emptyList(), sandbox = false, set = false),
             )

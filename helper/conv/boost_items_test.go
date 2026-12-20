@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 )
 
 func TestBoostSubagentToolsStayOutOfMainItems(t *testing.T) {
@@ -17,9 +19,9 @@ func TestBoostSubagentToolsStayOutOfMainItems(t *testing.T) {
 	c, l := h.conv(1, "a"), h.link(0)
 	h.feed(c, l,
 		initLine(rootID),
-		`{"type":"assistant","message":{"id":"agy-msg-1","content":[{"type":"tool_use","id":"call_boost_1","name":"invoke_subagent","input":{"Role":"Zeta Boost Adapter","TypeName":"DeepCoder","Prompt":"**Task**: /boost fix calc"}}]}}`,
-		`{"type":"assistant","parent_tool_use_id":"`+l0ID+`","message":{"id":"agy-sub-`+l0ID+`-1","content":[{"type":"tool_use","id":"`+l0ID+`:call_cmd_1","name":"run_command","input":{"CommandLine":"go test ./...","toolSummary":"Run unit tests"}}]}}`,
-		`{"type":"user","parent_tool_use_id":"`+l0ID+`","message":{"content":[{"type":"tool_result","tool_use_id":"`+l0ID+`:call_cmd_1","is_error":false,"content":"ok calc 0.01s"}]}}`,
+		busOut("agy", bridgeproto.ToolCallBody{ToolCallID: "call_boost_1", Name: "invoke_subagent", RawInput: json.RawMessage(`{"Role":"Zeta Boost Adapter","TypeName":"DeepCoder","Prompt":"**Task**: /boost fix calc"}`)}),
+		busOutHdr(bridgeproto.Header{Harness: "agy", ParentAgentID: l0ID}, bridgeproto.ToolCallBody{ToolCallID: l0ID + ":call_cmd_1", Name: "run_command", RawInput: json.RawMessage(`{"CommandLine":"go test ./...","toolSummary":"Run unit tests"}`)}),
+		busOutHdr(bridgeproto.Header{Harness: "agy", ParentAgentID: l0ID}, bridgeproto.ToolResultBody{ToolCallID: l0ID + ":call_cmd_1", Status: bridgeproto.ToolCompleted, Text: "ok calc 0.01s"}),
 	)
 	h.feed(c, l, answerLines("agy-msg-2", "Boost task completed successfully.")...)
 	h.feed(c, l, resultOK)

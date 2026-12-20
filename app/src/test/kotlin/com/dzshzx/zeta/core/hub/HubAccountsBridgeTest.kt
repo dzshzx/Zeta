@@ -11,21 +11,20 @@ import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.TestDir
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.awaitMain
-import com.dzshzx.zeta.core.claude.AgyGCP
-import com.dzshzx.zeta.core.claude.AgySandboxProxyDraft
-import com.dzshzx.zeta.core.claude.AgySettingsSaveDraft
-import com.dzshzx.zeta.core.claude.ClaudeConfigCore
-import com.dzshzx.zeta.core.claude.PermissionBehavior
-import com.dzshzx.zeta.core.claude.PermissionRule
-import com.dzshzx.zeta.core.claude.PermissionsQuery
-import com.dzshzx.zeta.core.claude.readAgySettings
-import com.dzshzx.zeta.core.claude.saveAgySettings
 import com.dzshzx.zeta.core.core
+import com.dzshzx.zeta.core.harness.AgyGCP
+import com.dzshzx.zeta.core.harness.AgySandboxProxyDraft
+import com.dzshzx.zeta.core.harness.AgySettingsSaveDraft
+import com.dzshzx.zeta.core.harness.HarnessConfigCore
+import com.dzshzx.zeta.core.harness.PermissionBehavior
+import com.dzshzx.zeta.core.harness.PermissionRule
+import com.dzshzx.zeta.core.harness.PermissionsQuery
+import com.dzshzx.zeta.core.harness.readAgySettings
+import com.dzshzx.zeta.core.harness.saveAgySettings
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.core.ssh.TestSshServer
 import java.io.File
-import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.After
@@ -85,45 +84,22 @@ class HubAccountsBridgeTest {
             )
             .also(clients::add)
 
-    private fun seedAccountAndQuota(home: File, uuid: String, email: String) {
-        val dollar = '$'
-        val fakeBin = File(home, ".local/bin/claude")
-        fakeBin.parentFile?.mkdirs()
-        fakeBin.writeText(
-            """
-            #!/bin/bash
-            while IFS= read -r line; do
-              case "${dollar}line" in
-                *'"subtype":"initialize"'*)
-                  req_id=$(echo "${dollar}line" | sed -n 's/.*"request_id":"\([^"]*\)".*/\1/p')
-                  echo "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"${dollar}req_id\",\"response\":{\"models\":[{\"value\":\"opus\",\"displayName\":\"Opus 4.6\",\"resolvedModel\":\"claude-opus-4-6\",\"effortLevels\":[\"low\",\"medium\",\"high\"]},{\"value\":\"sonnet\",\"displayName\":\"Sonnet 4.6\",\"resolvedModel\":\"claude-sonnet-4-6\"}]}}}"
-                  ;;
-              esac
-            done
-            """
-                .trimIndent() + "\n",
-        )
-        fakeBin.setExecutable(true)
-        File(home, ".claude.json")
-            .writeText("""{"oauthAccount":{"accountUuid":"$uuid","emailAddress":"$email"}}""")
-        File(home, ".claude/.credentials.json").apply {
+    private fun seedAccountAndQuota(home: File, email: String) {
+        installFakeAgy(home)
+        File(home, ".gemini/antigravity-cli/antigravity-oauth-token").apply {
             parentFile?.mkdirs()
-            writeText(
-                """{"claudeAiOauth":{"accessToken":"fake-$uuid","refreshToken":"fake-r-$uuid","subscriptionType":"max"}}""",
-            )
+            writeText("""{"id_token_email":"$email"}""")
         }
-        val digest = MessageDigest.getInstance("SHA-256").digest(uuid.toByteArray(Charsets.UTF_8))
-        val hash = digest.take(8).joinToString("") { "%02x".format(it) }
-        File(home, ".cache/zeta-quota/$hash.json").apply {
+        File(home, ".cache/zeta-quota/agy.json").apply {
             parentFile?.mkdirs()
             writeText(
                 """
                 {
-                  "subscription": "max",
-                  "plan": "Max",
+                  "subscription": "antigravity",
+                  "plan": "Antigravity",
                   "windows": [
                     {
-                      "kind": "five_hour",
+                      "kind": "session",
                       "group": "session",
                       "used": 0.42,
                       "severity": "warning",
@@ -142,7 +118,7 @@ class HubAccountsBridgeTest {
     @Test
     fun realZetaHubDrivesAccountsRelaysQuotaModelsDefaultsAndConfig() {
         val home = File(tempDir, "remote-home").apply { mkdirs() }
-        seedAccountAndQuota(home, "uuid-alpha", "alpha@example.com")
+        seedAccountAndQuota(home, "alpha@example.com")
 
         val srv = TestSshServer(key, home).also(servers::add)
         val target = "zeta-test@127.0.0.1:${srv.target.port}"
@@ -185,8 +161,8 @@ class HubAccountsBridgeTest {
             deviceSettings.devicesSynced && deviceSettings.remoteHost(host.id) != null
         }
 
-        val service = runtime.accounts.accounts(host.id, Harnesses.CLAUDE)
-        val quota = runtime.accounts.quota(host.id, Harnesses.CLAUDE)
+        val service = runtime.accounts.accounts(host.id, Harnesses.AGY)
+        val quota = runtime.accounts.quota(host.id, Harnesses.AGY)
         assertNotNull(service.bridge)
 
         val listed = AtomicReference<AccountsState?>()
@@ -215,8 +191,8 @@ class HubAccountsBridgeTest {
             RelayDraft(
                 name = "r1",
                 baseUrl = "https://relay.example.com",
-                key = "sk-test-relay-key",
-                model = "claude-sonnet-4-6",
+                key = "AIza-test-relay-key",
+                model = "gemini-3-pro",
             ),
             create = true,
         ) { err ->
@@ -248,56 +224,43 @@ class HubAccountsBridgeTest {
                 quota.relay == null
         }
 
-        deviceSettings.refreshClaudeDefaults(host.id, Harnesses.CLAUDE)
+        deviceSettings.refreshHarnessDefaults(host.id, Harnesses.AGY)
         awaitMain(30_000) {
-            deviceSettings.claudeDefaults(host.id, Harnesses.CLAUDE) != null &&
-                deviceSettings.effortConfig(host.id, Harnesses.CLAUDE) != null &&
-                !deviceSettings.modelChoices(host.id, Harnesses.CLAUDE).isUnknown &&
-                deviceSettings.modelChoices(host.id, Harnesses.CLAUDE).models.isNotEmpty()
+            deviceSettings.harnessDefaults(host.id, Harnesses.AGY) != null &&
+                deviceSettings.effortConfig(host.id, Harnesses.AGY) != null &&
+                !deviceSettings.modelChoices(host.id, Harnesses.AGY).isUnknown &&
+                deviceSettings.modelChoices(host.id, Harnesses.AGY).models.isNotEmpty()
         }
-        val configClient = ClaudeConfigCore.of(bridge, host.id, Harnesses.CLAUDE)
+        val configClient = HarnessConfigCore.of(bridge, host.id, Harnesses.AGY)
         fun setDefaults(change: HubDefaultsChange) =
-            bridge.config.setDefaults(host.id, Harnesses.CLAUDE, change)
-        val afterModel = setDefaults(HubDefaultsChange.Model("opus"))
-        assertEquals("opus", afterModel.defaults.model)
+            bridge.config.setDefaults(host.id, Harnesses.AGY, change)
+        val firstModel = deviceSettings.modelChoices(host.id, Harnesses.AGY).models.first().value
+        val afterModel = setDefaults(HubDefaultsChange.Model(firstModel))
+        assertEquals(firstModel, afterModel.defaults.model)
         val afterMode = setDefaults(HubDefaultsChange.PermissionMode("acceptEdits"))
         assertEquals("acceptEdits", afterMode.defaults.permissionMode)
-        val afterEffort = setDefaults(HubDefaultsChange.Effort("claude-opus-4-6", "high"))
-        assertEquals("high", afterEffort.defaults.efforts["claude-opus-4-6"])
-        deviceSettings.acceptDefaults(host.id, Harnesses.CLAUDE, afterEffort)
-        assertTrue(
-            deviceSettings.effortConfig(host.id, Harnesses.CLAUDE)!!.rows.any {
-                it.model == "claude-opus-4-6" && it.value == "high"
-            },
-        )
+        val afterEffort = setDefaults(HubDefaultsChange.Effort(null, "high"))
+        assertEquals("high", afterEffort.defaults.effort)
+        deviceSettings.acceptDefaults(host.id, Harnesses.AGY, afterEffort)
+        assertEquals("high", deviceSettings.effortConfig(host.id, Harnesses.AGY)?.inlineValue)
 
-        bridge.config.setLocalClaude(
+        bridge.config.setLocalHarness(
             backend = host.id,
-            autoCompact = false,
-            compactPercent = 70,
-            clearCompactPercent = false,
             autoTitle = false,
         )
-        bridge.config.setDefaultHarness(host.id, Harnesses.AGY)
+        bridge.config.setDefaultHarness(host.id, Harnesses.CODEX)
         bridge.flush()
 
         awaitMain(15_000) {
-            deviceSettings.defaultHarness(host.id) == Harnesses.AGY &&
-                deviceSettings.claudeLocal(host.id).let {
-                    !it.autoTitle && it.compactPercent == 70
-                }
+            deviceSettings.defaultHarness(host.id) == Harnesses.CODEX &&
+                !deviceSettings.harnessLocal(host.id).autoTitle
         }
-        val stored = HubJsonStore.readEntries(HubJsonStore.fileIn(hubDir))
-        assertFalse("主机配置已迁到核心，zeta.json 不应再写 remoteClaude", "remoteClaude" in stored)
         val coreSettingsText = File(home, ".config/zeta-dev/settings.json").readText()
-        assertTrue(coreSettingsText, "\"default_harness\": \"agy\"" in coreSettingsText)
+        assertTrue(coreSettingsText, "\"default_harness\": \"codex\"" in coreSettingsText)
         assertTrue(coreSettingsText, "\"auto_title\": false" in coreSettingsText)
-        assertTrue(coreSettingsText, "\"auto_compact_percent\": 70" in coreSettingsText)
-        val claudeSettingsText = File(home, ".claude/settings.json").readText()
-        assertTrue(claudeSettingsText, "\"autoCompactEnabled\": false" in claudeSettingsText)
 
         val query = PermissionsQuery(cwd = home.path)
-        val rule = PermissionRule(PermissionBehavior.Allow, "Bash(git status:*)")
+        val rule = PermissionRule(PermissionBehavior.Allow, "command(git status)")
         val updatedPerms = configClient.addPermissionRule(query, rule)
         assertTrue(rule in updatedPerms.rules)
         val rereadPerms = configClient.permissions(query)

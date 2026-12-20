@@ -43,7 +43,14 @@ class SessionStatusTest {
         Conversation(store, "/workspace/claude", sessionId = id, title = "").also(store::park)
 
     private fun summary(id: String) =
-        SessionSummary(id, "/home/u/.claude/projects/-w/$id.jsonl", "/workspace/claude", "", "", 0)
+        SessionSummary(
+            id,
+            "/home/u/.codex/sessions/2026/12/05/$id.jsonl",
+            "/workspace/claude",
+            "",
+            "",
+            0,
+        )
 
     @Test
     fun projectsHubActivityAndActiveState() {

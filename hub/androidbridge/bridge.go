@@ -1,6 +1,6 @@
 // Package androidbridge 实现 Android 端通过子进程 stdio JSON-line 管道驱动 hub/mobile 核心的协议层。
 //
-// 启动后首行输出 {"type":"hello","protocol":1,"pid":<pid>}，随后逐行读取 Android 发来的 JSON 请求
+// 启动后首行输出 {"type":"hello","protocol":2,"pid":<pid>}，随后逐行读取 Android 发来的 JSON 请求
 // （init、call、drop_all、drop_key、parse_key、answer、shutdown），
 // 并主动推送状态变更通知（changed）、结构化对话与手机工具事件（event）
 // 及反向回调请求（call: public_key/sign/resolve/list_keys/imported_key）。
@@ -36,8 +36,28 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// Protocol 是管道协议版本号，首行 hello 携带。
-const Protocol = 1
+// Protocol 是管道协议版本号，首行 hello 与 init 握手均须显式对齐。
+const Protocol = 2
+
+// CodeProtocolMismatch 是管道握手协议版本缺失或不匹配时的确定性错误码。
+const CodeProtocolMismatch = "protocol_mismatch"
+
+// ErrProtocolMismatch 表示对端未声明协议版本或版本号与 Protocol 不一致。
+var ErrProtocolMismatch = errors.New(CodeProtocolMismatch)
+
+type protocolMismatchError struct {
+	got *int
+}
+
+func (e protocolMismatchError) Error() string {
+	if e.got == nil {
+		return fmt.Sprintf("%s: missing protocol version (expected %d)", CodeProtocolMismatch, Protocol)
+	}
+	return fmt.Sprintf("%s: unsupported protocol version %d (expected %d)", CodeProtocolMismatch, *e.got, Protocol)
+}
+
+func (e protocolMismatchError) Unwrap() error { return ErrProtocolMismatch }
+func (e protocolMismatchError) Code() string  { return CodeProtocolMismatch }
 
 const callWait = 30 * time.Second
 
@@ -122,6 +142,8 @@ type request struct {
 }
 
 type initParams struct {
+	// Protocol 是客户端显式声明的管道协议版本号；缺失或不等于 Protocol 时拒绝初始化并返回 protocol_mismatch。
+	Protocol          *int              `json:"protocol"`
 	Dir               string            `json:"dir"`
 	Device            string            `json:"device"`
 	DeviceID          string            `json:"device_id"`
@@ -150,6 +172,7 @@ type (
 		ID     int64           `json:"id"`
 		Result json.RawMessage `json:"result,omitempty"`
 		Error  string          `json:"error,omitempty"`
+		Code   string          `json:"code,omitempty"`
 	}
 	initResult struct {
 		OK  bool   `json:"ok"`
@@ -250,6 +273,10 @@ func (s *server) sendReply(id int64, result any, err error) {
 	}
 	if err != nil {
 		msg.Result, msg.Error = nil, locales.ErrorText(err)
+		var coded interface{ Code() string }
+		if errors.As(err, &coded) {
+			msg.Code = coded.Code()
+		}
 	}
 	_ = s.send(msg)
 }
@@ -288,6 +315,10 @@ func (s *server) handleInit(r request) {
 			s.sendReply(r.ID, nil, fmt.Errorf("invalid init params: %w", err))
 			return
 		}
+	}
+	if p.Protocol == nil || *p.Protocol != Protocol {
+		s.sendReply(r.ID, nil, protocolMismatchError{got: p.Protocol})
+		return
 	}
 	if c := s.currentCore(); c != nil {
 		s.sendReply(r.ID, initResult{OK: true, Seq: c.Seq()}, nil)

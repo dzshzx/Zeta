@@ -179,7 +179,7 @@ class ScheduleModelTest {
         val text =
             """
             [
-              {"id":"ok","prompt":"hello world","backend":"r-1","rule":{"kind":"daily","time":"8:00"},"extra":{"future":1},"lastRun":{"at":"x"}},
+              {"id":"ok","prompt":"hello world","backend":"r-1","harness":"agy","rule":{"kind":"daily","time":"8:00"},"extra":{"future":1},"lastRun":{"at":"x"}},
               {"id":"legacy-local","prompt":"old","backend":"local","rule":{"kind":"daily","time":"8:00"}},
               {"id":"no-backend","prompt":"old","rule":{"kind":"daily","time":"8:00"}},
               {"id":"no-rule","prompt":"x","backend":"r-1"},
@@ -188,7 +188,7 @@ class ScheduleModelTest {
               {"id":"no-days","prompt":"x","backend":"r-1","rule":{"kind":"weekly","days":[],"time":"08:00"}},
               {"prompt":"no id","backend":"r-1","rule":{"kind":"daily","time":"08:00"}},
               {"id":"ok","prompt":"duplicate id","backend":"r-1","rule":{"kind":"daily","time":"09:00"}},
-              {"id":"days","prompt":"x","backend":"r-1","rule":{"kind":"weekly","days":["mon",3,"x",9],"time":"0730"},"enabled":"maybe","skips":-4},
+              {"id":"days","prompt":"x","backend":"r-1","harness":"agy","rule":{"kind":"weekly","days":["mon",3,"x",9],"time":"0730"},"enabled":"maybe","skips":-4},
               42
             ]
             """
@@ -501,23 +501,29 @@ class ScheduleModelTest {
             """
             [
               {"id":"leg","name":"旧任务","prompt":"做点事","backend":"r-1","rule":{"kind":"daily","time":"08:00"},"harness":"agy","permissionMode":"bypassPermissions"},
-              {"id":"cl","name":"Claude","prompt":"做点事","backend":"r-1","rule":{"kind":"daily","time":"08:00"},"harness":"claude","permissionMode":"bypassPermissions","allowAll":true}
+              {"id":"cl-archived","name":"Claude 归档","prompt":"做点事","backend":"r-1","rule":{"kind":"daily","time":"08:00"},"harness":"claude","archived":true,"enabled":true,"permissionMode":"bypassPermissions","allowAll":true},
+              {"id":"cl-active","name":"Claude 活跃非法","prompt":"做点事","backend":"r-1","rule":{"kind":"daily","time":"08:00"},"harness":"claude","permissionMode":"bypassPermissions"}
             ]
             """
                 .trimIndent()
         val decoded = Schedules.decode(legacyJson)
         assertEquals(2, decoded.size)
+        assertEquals("leg", decoded[0].id)
         assertEquals("auto", decoded[0].permissionMode)
         assertTrue(decoded[0].allowAll)
+        assertEquals("cl-archived", decoded[1].id)
+        assertEquals("claude", decoded[1].harness)
+        assertTrue(decoded[1].archived)
+        assertTrue(!decoded[1].enabled)
         assertEquals("bypassPermissions", decoded[1].permissionMode)
         assertTrue(!decoded[1].allowAll)
 
         val switched =
             Schedules.applyDraft(
                 agyTask,
-                Schedules.draftOf(agyTask).copy(harness = Harnesses.CLAUDE),
+                Schedules.draftOf(agyTask).copy(harness = Harnesses.CODEX),
             )
-        assertEquals(Harnesses.CLAUDE, switched.harness)
+        assertEquals(Harnesses.CODEX, switched.harness)
         assertTrue(!switched.allowAll)
     }
 }

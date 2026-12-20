@@ -70,9 +70,6 @@ internal data class ConversationSnapshot(
     val active: Boolean
         get() = busy || prompts.isNotEmpty() || backgroundTasks > 0
 
-    val rewinding: Boolean
-        get() = !released && view.state.rewinding
-
     val harness: String
         get() = if (everOpened) view.state.harness else initialHarness
 }
@@ -566,8 +563,6 @@ internal object ConversationReducer {
                 swarmBoardRev = 0L,
                 agentTreeBoardRev = 0L,
                 workflowRev = 0L,
-                rewinding = false,
-                canRewind = false,
                 canEnd = false,
                 canSwitchHarness = false,
                 canEditLaunch = false,
@@ -791,13 +786,10 @@ internal object ConversationReducer {
         val runningNow = nextState.activeTasks
         val sessionResult = attachSessionAndTitleEffects(before, after)
         val stateChanged =
-            before.busy != after.busy ||
-                before.rewinding != after.rewinding ||
-                before.view.connected != after.view.connected
+            before.busy != after.busy || before.view.connected != after.view.connected
         val activityChanged =
             linkChanged ||
                 prevState.busy != nextState.busy ||
-                prevState.rewinding != nextState.rewinding ||
                 prevState.process != nextState.process ||
                 runningBefore != runningNow
         return sessionResult.copy(

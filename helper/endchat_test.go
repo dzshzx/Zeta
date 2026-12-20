@@ -7,16 +7,17 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/conv"
+	"github.com/dzshzx/Zeta/helper/tests/contract/fakeagy"
 )
 
 func TestEndChatStopsHostedProcessNotAttached(t *testing.T) {
 	e, _ := coreEnv(t, "zeta-dev")
-	fakeClaudeIn(t, e, `{"steps":[{"text":"答完了"}]}`)
+	fakeAgyIn(t, e, []fakeagy.Turn{{Steps: []fakeagy.Step{{Text: "答完了"}}}})
 
 	useBuild(t, "5")
 	a := startServe(t, e, testIdle)
 	view := &convView{}
-	a.send(`{"id":1,"method":"conv.open","conv":"a","cwd":` + quote(e.Home) + `}`)
+	a.send(`{"id":1,"method":"conv.open","conv":"a","harness":"agy","cwd":` + quote(e.Home) + `}`)
 	view.until(t, a, func(m obj) bool { return m["type"] == "zeta_reply" && m["id"] == json.Number("1") })
 	a.send(`{"id":2,"method":"conv.send","conv":"a","text":"第一轮"}`)
 	view.until(t, a, func(m obj) bool { return m["type"] == "conv.turn" && m["phase"] == "finished" })
@@ -30,7 +31,7 @@ func TestEndChatStopsHostedProcessNotAttached(t *testing.T) {
 	useBuild(t, "9")
 	b := startServe(t, e, testIdle)
 	reopened := &convView{}
-	b.send(`{"id":1,"method":"conv.open","conv":"x","session":` + quote(session) + `,"cwd":` + quote(e.Home) + `}`)
+	b.send(`{"id":1,"method":"conv.open","conv":"x","harness":"agy","session":` + quote(session) + `,"cwd":` + quote(e.Home) + `}`)
 	reopened.until(t, b, func(m obj) bool { return m["type"] == "zeta_reply" && m["id"] == json.Number("1") })
 	if reopened.state["process"] != false || !hostedFor(e, session) {
 		t.Fatalf("前提不对：核心里的对话应当没接着进程（process %v），托管进程应当还在（%v）", reopened.state["process"], hostedFor(e, session))

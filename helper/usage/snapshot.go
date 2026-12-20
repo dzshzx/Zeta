@@ -7,8 +7,9 @@ type Turn struct {
 	// TurnID 是本轮对应的稳定轮次标识（Codex 为原生 turn_id，其余工具为对应用户消息条目 ID），供中枢按标识映射统计。
 	TurnID string `json:"turn_id,omitempty"`
 	// InFlight 为真表示这一轮仍在生成中（如 Codex 流式增量已入账但尚未收到 result / 终态）；已结算轮次为 false。
-	InFlight bool   `json:"in_flight,omitempty"`
-	Tokens   Tokens `json:"tokens"`
+	InFlight      bool   `json:"in_flight,omitempty"`
+	Tokens        Tokens `json:"tokens"`
+	ThoughtTokens int64  `json:"thought_tokens,omitempty"`
 	// CostUSD 是实际费用或按价目表折算的费用，算不出来时没有。Codex 订阅号用订阅等值美元，官方 API Key 用 API 标价，第三方中转不估价。
 	CostUSD    *float64 `json:"cost_usd,omitempty"`
 	DurationMs *int64   `json:"duration_ms,omitempty"`
@@ -54,6 +55,8 @@ type Usage struct {
 
 	// Total 是各轮 token 之和。
 	Total Tokens `json:"total"`
+	// TotalThoughtTokens 是各轮独立思考 token 之和（实时与磁盘一致）。
+	TotalThoughtTokens int64 `json:"total_thought_tokens,omitempty"`
 	// TotalCost 是已知费用之和；一轮都算不出来时没有。
 	TotalCost *float64 `json:"total_cost,omitempty"`
 	// CostPartial：有些轮次连估都估不出费用（模型不在价目表里）。
@@ -77,10 +80,12 @@ func (u *Usage) fill() {
 
 func (u *Usage) fillWithTiming(extra StepTiming) {
 	u.Total = Tokens{}
+	u.TotalThoughtTokens = 0
 	u.TotalCost = nil
 	timing := extra
 	for _, t := range u.Turns {
 		u.addTokensCost(t.Tokens, t.CostUSD, t.CostEstimated)
+		u.TotalThoughtTokens += t.ThoughtTokens
 		timing = timing.Add(t.StepTiming)
 	}
 	u.AvgTTFTMs = timing.AvgTTFTMs()

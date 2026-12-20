@@ -185,7 +185,7 @@ func TestFileActivityDialogOtherKindsAndRetry(t *testing.T) {
 	}
 
 	tester.Update(f.tt, func() { f.app.openFileActivityDialog(p, grepStep, "") })
-	f.see(t, locales.ClaudecfgReadFailed())
+	f.see(t, locales.HarnesscfgReadFailed())
 	uitest.Click(t, f.tt, locales.CommonRetry())
 	f.see(t, "/home/box/web/handler.go:42")
 

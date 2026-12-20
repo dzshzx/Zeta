@@ -26,8 +26,8 @@ func TestHarnesses(t *testing.T) {
 
 	d.OnChat = func(l *hubtest.ChatLink) {
 		l.SetHarnesses(func() (json.RawMessage, error) {
-			return json.RawMessage(`{"harnesses":[{"name":"claude","names":{"title":"Claude Code"},"future":true,
-				"tools":[{"name":"Read","label":"读取文件","label_code":"harnessToolRead","common":true}]}]}`), nil
+			return json.RawMessage(`{"harnesses":[{"name":"agy","names":{"title":"Antigravity"},"future":true,
+				"tools":[{"name":"read_file","label":"读取文件","label_code":"harnessToolRead","common":true}]}]}`), nil
 		})
 		l.Connect()
 	}

@@ -20,7 +20,6 @@ fun chatItemOf(o: JsonObject, conv: String = ""): ChatItem {
                 files = o.arr("files").orEmpty().mapNotNull { (it as? JsonPrimitive)?.content },
                 uuid = o.str("uuid")?.ifEmpty { null },
                 turnId = o.str("turn_id")?.ifEmpty { null },
-                rewindable = o.bool("rewindable") == true,
                 forkable = o.bool("forkable") == true,
                 roundLast = o.str("round_last")?.ifEmpty { null },
                 peer = o.str("peer")?.ifEmpty { null },
@@ -70,12 +69,13 @@ internal fun workStepOf(o: JsonObject, conv: String): WorkStep? {
     return when (o.str("kind")) {
         "thinking" ->
             ThinkingStep(
-                id,
-                o.str("text").orEmpty(),
-                o.bool("running") == true,
-                o.int("seconds"),
-                o.long("started_at") ?: 0L,
-                o.str("preview").orEmpty(),
+                id = id,
+                text = o.str("text").orEmpty(),
+                running = o.bool("running") == true,
+                seconds = o.int("seconds"),
+                startedAt = o.long("started_at") ?: 0L,
+                preview = o.str("preview").orEmpty(),
+                thoughtTokens = o.long("thought_tokens") ?: 0L,
             )
         "tool" ->
             ToolStep(
@@ -86,6 +86,34 @@ internal fun workStepOf(o: JsonObject, conv: String): WorkStep? {
                 result = o.str("result"),
                 images = imagesOf(o, conv),
                 diff = o.obj("diff")?.let(::fileDiffOf),
+                diffs = o.objects("diffs").map(::fileDiffOf),
+                locations =
+                    o.objects("locations").mapNotNull { loc ->
+                        val path =
+                            loc.str("path")?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                        ToolLocation(path = path, line = loc.int("line"))
+                    },
+                terminals =
+                    o.objects("terminals").mapNotNull { term ->
+                        val tid = term.str("terminal_id").orEmpty()
+                        val cmd = term.str("command").orEmpty()
+                        val out = term.str("output").orEmpty()
+                        val delta = term.str("output_delta").orEmpty()
+                        if (tid.isEmpty() && cmd.isEmpty() && out.isEmpty() && delta.isEmpty()) {
+                            return@mapNotNull null
+                        }
+                        ToolTerminalBlock(
+                            terminalId = tid,
+                            command = cmd,
+                            cwd = term.str("cwd").orEmpty(),
+                            output = out,
+                            outputDelta = delta,
+                            truncated = term.bool("truncated") == true,
+                            exitCode = term.int("exit_code"),
+                            signal = term.str("signal").orEmpty(),
+                            running = term.bool("running") == true,
+                        )
+                    },
                 clipped = o.bool("clipped") == true,
                 resultCode = o.str("result_code").orEmpty(),
                 resultArgs = o["result_args"] as? JsonObject,
@@ -101,8 +129,11 @@ internal fun workStepOf(o: JsonObject, conv: String): WorkStep? {
 
 private fun toolStatusOf(status: String?): ToolStatus =
     when (status) {
-        "success" -> ToolStatus.Success
-        "failed" -> ToolStatus.Failed
+        "success",
+        "completed" -> ToolStatus.Success
+        "failed",
+        "cancelled" -> ToolStatus.Failed
+        "in_progress" -> ToolStatus.InProgress
         else -> ToolStatus.Running
     }
 

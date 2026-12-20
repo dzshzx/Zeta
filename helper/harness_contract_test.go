@@ -35,45 +35,6 @@ type harnessContractFixture struct {
 	busyHasInject bool
 }
 
-func seedClaudeContract(t *testing.T, e *env) harnessContractFixture {
-	t.Helper()
-	pid := "11111111-1111-4111-8111-111111111111"
-	cid := "subc1"
-	parentPath := filepath.Join(e.Root, "-demo", pid+".jsonl")
-	writeLines(t, parentPath,
-		`{"type":"user","cwd":"/repo/claude","uuid":"u1","message":{"content":"Audit claude contract marker-c"}}`,
-		`{"type":"assistant","uuid":"a1","effort":"high","message":{"id":"m1","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"call-c-1","name":"Agent","input":{"description":"check"}}]}}`,
-		`{"type":"user","uuid":"u2","message":{"content":[{"type":"tool_result","tool_use_id":"call-c-1","content":"child ok"}]},"toolUseResult":{"agentId":"`+cid+`"}}`,
-		`{"type":"assistant","uuid":"a2","effort":"high","message":{"id":"m2","model":"claude-opus-5-5","content":[{"type":"text","text":"Claude audit complete"}]}}`,
-	)
-	subDir := filepath.Join(e.Root, "-demo", pid, "subagents")
-	writeLines(t, filepath.Join(subDir, "agent-"+cid+".jsonl"),
-		`{"type":"user","message":{"content":"Inspect claude child"}}`,
-		`{"type":"assistant","effort":"medium","message":{"id":"cm1","model":"claude-haiku-5-5","content":[{"type":"text","text":"Claude child done"}],"usage":{"input_tokens":400,"output_tokens":40,"cache_read_input_tokens":50}}}`,
-	)
-	writeFile(t, filepath.Join(subDir, "agent-"+cid+".meta.json"), `{"toolUseId":"call-c-1","agentType":"Explore","description":"check","finished":true}`)
-
-	debugLog := filepath.Join(e.Claude, "debug", "aaaaaaaa-1111-4111-8111-111111111111.txt")
-	writeFile(t, debugLog, "old debug log\n")
-	age(t, debugLog, 2*time.Hour)
-
-	return harnessContractFixture{
-		harness:       sessionproto.HarnessClaude,
-		parentID:      pid,
-		childID:       cid,
-		parentPath:    parentPath,
-		subCallID:     "call-c-1",
-		childModel:    "claude-haiku-5-5",
-		childReply:    "Claude child done",
-		searchNeedle:  "marker-c",
-		projectDir:    "-demo",
-		cleanKind:     "claude-debug",
-		cleanTarget:   debugLog,
-		hookInput:     obj{"session_id": pid, "source": "resume"},
-		wantResumeCmd: "claude --resume",
-	}
-}
-
 func seedAgyContract(t *testing.T, e *env) harnessContractFixture {
 	t.Helper()
 	pid := "22222222-2222-4222-8222-222222222222"
@@ -165,7 +126,6 @@ func seedCodexContract(t *testing.T, e *env) harnessContractFixture {
 func TestHarnessRecordUnifiedContract(t *testing.T) {
 	e := testEnv(t)
 	fixtures := []harnessContractFixture{
-		seedClaudeContract(t, e),
 		seedAgyContract(t, e),
 		seedCodexContract(t, e),
 	}
@@ -305,10 +265,17 @@ func TestSystemCLIParameterizedRPC(t *testing.T) {
 	if testing.Short() {
 		t.Skip("起外部假 CLI 脚本的测试仅在全量检查执行")
 	}
-	e, c := startOneShots(t)
+	_, c := startOneShots(t)
 	t.Setenv("PATH", "/usr/bin:/bin")
 
 	dir := t.TempDir()
+	fakeAgy := filepath.Join(dir, "fake-agy")
+	writeFile(t, fakeAgy, "#!/bin/bash\nif [ \"$1\" = \"--version\" ]; then echo \"agy version 1.6.1\"; fi\n")
+	if err := os.Chmod(fakeAgy, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ZETA_AGY_BIN", fakeAgy)
+
 	fakeCodex := filepath.Join(dir, "fake-codex")
 	writeFile(t, fakeCodex, "#!/bin/bash\nif [ \"$1\" = \"--version\" ]; then echo \"codex-cli 0.174.0\"; fi\n")
 	if err := os.Chmod(fakeCodex, 0o755); err != nil {
@@ -316,9 +283,11 @@ func TestSystemCLIParameterizedRPC(t *testing.T) {
 	}
 	t.Setenv("ZETA_CODEX_BIN", fakeCodex)
 
-	installFakeClaude(t, e, "2.1.335", "")
-	if v := result(c, "system.cli", ""); v["version"] != "2.1.335" {
-		t.Fatalf("system.cli default = %v", v)
+	if v := result(c, "system.cli", `"harness":"agy"`); v["version"] != "1.6.1" {
+		t.Fatalf("system.cli agy = %v", v)
+	}
+	if v := result(c, "system.agy", ""); v["version"] != "1.6.1" {
+		t.Fatalf("legacy system.agy alias = %v", v)
 	}
 	if v := result(c, "system.cli", `"harness":"codex"`); v["version"] != "0.174.0" {
 		t.Fatalf("system.cli codex = %v", v)

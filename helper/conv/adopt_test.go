@@ -10,17 +10,20 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/host"
 )
 
 func TestAdoptHosts(t *testing.T) {
 	h := newHarness(t)
 	h.history = HistoryResult{Events: []HistoryEvent{histUser("u1", "跑个后台任务")}}
-	pending := json.RawMessage(`{"type":"control_request","request_id":"p1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"}}}`)
+	pending := json.RawMessage(busOut(bridgeproto.HarnessAgy, bridgeproto.PermissionRequestBody{
+		RequestID: "p1", ToolName: "run_command", Input: json.RawMessage(`{"CommandLine":"ls"}`),
+	}))
 	h.m.Adopt([]Hosted{
-		{Key: "idle", Session: "s0", Cwd: "/w"},
-		{Key: "asking", Session: "s1", Cwd: "/w", Lines: 7, Busy: true, Pending: []json.RawMessage{pending}, Mode: "acceptEdits"},
-		{Key: "tasks", Session: "s2", File: "/s2.jsonl", Cwd: "/w", Lines: 3, Tasks: 1},
+		{Key: "idle", Session: "s0", Cwd: "/w", Harness: "agy"},
+		{Key: "asking", Session: "s1", Cwd: "/w", Harness: "agy", Lines: 7, Busy: true, Pending: []json.RawMessage{pending}, Mode: "acceptEdits"},
+		{Key: "tasks", Session: "s2", File: "/s2.jsonl", Cwd: "/w", Harness: "agy", Lines: 3, Tasks: 1},
 	})
 
 	waitAttachCount(t, h, 2)
@@ -43,7 +46,9 @@ func TestAdoptHosts(t *testing.T) {
 	if resp := l.lines("control_response"); len(resp) != 1 {
 		t.Fatalf("应答：%v", resp)
 	}
-	h.feed(c, l, `{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"好了"}]}}`, resultOK)
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.AssistantMessageBody{
+		MessageID: "m1", Blocks: []bridgeproto.ContentBlock{{Type: "text", Text: "好了"}},
+	}), resultOK)
 	if got := h.texts(1); !slices.Contains(got, "answer:好了") || h.state(1, "busy") != false {
 		t.Fatalf("条目 %v，busy %v", got, h.state(1, "busy"))
 	}
@@ -70,12 +75,13 @@ func linkOf(t *testing.T, h *harness, key string) *fakeLink {
 func TestReattachFails(t *testing.T) {
 	h := newHarness(t)
 	h.m.deps.Host.Attach = func(string, int) (Link, error) { return nil, errors.New("输出日志没了") }
-	pending := json.RawMessage(`{"type":"control_request","request_id":"p1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"}}}`)
-	h.m.Adopt([]Hosted{{Key: "asking", Session: "s1", Cwd: "/w", Lines: 7, Busy: true, Ultracode: true, Pending: []json.RawMessage{pending}}})
+	pending := json.RawMessage(busOut(bridgeproto.HarnessAgy, bridgeproto.PermissionRequestBody{
+		RequestID: "p1", ToolName: "run_command", Input: json.RawMessage(`{"CommandLine":"ls"}`),
+	}))
+	h.m.Adopt([]Hosted{{Key: "asking", Session: "s1", Cwd: "/w", Harness: "agy", Lines: 7, Busy: true, Pending: []json.RawMessage{pending}}})
 	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "cwd": "/w"})
 	c := h.conv(1, "a")
 	h.settle(c)
-	wantUltracode(t, h, false, true)
 	prompts, _ := h.state(1, "prompts").([]any)
 	if got := h.texts(1); !reflect.DeepEqual(got, []string{"notice:重新连接后台进程失败：输出日志没了"}) ||
 		h.state(1, "busy") != false || h.state(1, "process") != false || len(prompts) != 0 {
@@ -203,55 +209,63 @@ func TestHostTrackerAndConvAdoptParity(t *testing.T) {
 		lines   []string
 	}{
 		{
-			name:    "claude_active_prompts_and_tasks",
-			harness: "claude",
+			name:    "agy_active_prompts_and_tasks",
+			harness: "agy",
 			lines: []string{
-				`{"type":"system","subtype":"init","session_id":"s-claude","permissionMode":"default"}`,
-				`{"type":"system","subtype":"status","permissionMode":"acceptEdits"}`,
-				`{"type":"assistant","timestamp":"2026-12-06T08:00:00Z","message":{"id":"m1","content":[{"type":"tool_use","id":"tu_bash","name":"Bash","input":{"command":"sleep 30"}},{"type":"tool_use","id":"tu_agent","name":"Agent","input":{"description":"跑审查","prompt":"review code"}}]}}`,
-				`{"type":"system","subtype":"task_started","task_id":"b1","tool_use_id":"tu_bash","task_type":"local_bash","description":"sleep 30"}`,
-				`{"type":"system","subtype":"task_started","task_id":"ag1","tool_use_id":"tu_agent","task_type":"local_agent","description":"跑审查"}`,
-				`{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"b1","task_type":"local_bash","description":"sleep 30"},{"task_id":"ag1","task_type":"local_agent","description":"跑审查"}]}`,
-				`{"type":"control_request","request_id":"req_cancelled","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"tu_cancel","input":{"command":"rm -rf"}}}`,
-				`{"type":"control_cancel_request","request_id":"req_cancelled"}`,
-				`{"type":"control_request","request_id":"req_elicit","request":{"subtype":"elicitation","mcp_server_name":"srv","mode":"url","url":"https://example.com"}}`,
-				`{"type":"system","subtype":"elicitation_complete","mcp_server_name":"srv","elicitation_id":"req_elicit"}`,
-				`{"type":"control_request","request_id":"req_main","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"tu_main","input":{"command":"ls"}}}`,
-				`{"type":"control_request","request_id":"req_sub","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"tu_sub","agent_id":"ag1","input":{"command":"pwd"}}}`,
+				busOutHdr(bridgeproto.Header{Harness: "agy", SessionID: "s-agy"}, bridgeproto.SessionInitBody{SessionID: "s-agy", Mode: bridgeproto.ModeState{Canonical: "default"}}),
+				busOut("agy", bridgeproto.StatusUpdateBody{Mode: &bridgeproto.ModeState{Canonical: "acceptEdits", Native: "accept-edits"}}),
+				busOutHdr(bridgeproto.Header{Harness: "agy", TimestampMs: 1796544000000}, bridgeproto.ToolCallBody{ToolCallID: "tu_cmd", Name: "run_command", RawInput: json.RawMessage(`{"CommandLine":"sleep 30"}`)}),
+				busOutHdr(bridgeproto.Header{Harness: "agy", TimestampMs: 1796544000000}, bridgeproto.ToolCallBody{ToolCallID: "tu_agent", Name: "invoke_subagent", RawInput: json.RawMessage(`{"Role":"跑审查","Prompt":"review code"}`)}),
+				busOut("agy", bridgeproto.TaskStartedBody{TaskID: "b1", ToolUseID: "tu_cmd", TaskType: bridgeproto.TaskTypeLocalBash, Description: "sleep 30"}),
+				busOut("agy", bridgeproto.TaskStartedBody{TaskID: "ag1", ToolUseID: "tu_agent", TaskType: bridgeproto.TaskTypeLocalAgent, Description: "跑审查"}),
+				busOut("agy", bridgeproto.BackgroundTasksChangedBody{Tasks: []bridgeproto.BackgroundTaskSummary{
+					{TaskID: "b1", TaskType: bridgeproto.TaskTypeLocalBash, Description: "sleep 30"},
+					{TaskID: "ag1", TaskType: bridgeproto.TaskTypeLocalAgent, Description: "跑审查"},
+				}}),
+				busOut("agy", bridgeproto.PermissionRequestBody{RequestID: "req_cancelled", ToolName: "run_command", ToolCallID: "tu_cancel", Input: json.RawMessage(`{"CommandLine":"rm -rf"}`)}),
+				busOut("agy", bridgeproto.PromptCancelBody{RequestID: "req_cancelled"}),
+				busOut("agy", bridgeproto.ElicitationRequestBody{RequestID: "req_elicit", ServerName: "srv", Mode: "url", URL: "https://example.com"}),
+				busOut("agy", bridgeproto.ElicitationCompleteBody{RequestID: "req_elicit", ServerName: "srv"}),
+				busOut("agy", bridgeproto.PermissionRequestBody{RequestID: "req_main", ToolName: "run_command", ToolCallID: "tu_main", Input: json.RawMessage(`{"CommandLine":"ls"}`)}),
+				busOut("agy", bridgeproto.PermissionRequestBody{RequestID: "req_sub", ToolName: "run_command", ToolCallID: "tu_sub", AgentID: "ag1", Input: json.RawMessage(`{"CommandLine":"pwd"}`)}),
 			},
 		},
 		{
 			name:    "codex_background_tools_and_tasks",
 			harness: "codex",
 			lines: []string{
-				`{"type":"system","subtype":"init","session_id":"s-codex","permissionMode":"auto"}`,
-				`{"type":"assistant","timestamp":"2026-12-06T08:01:00Z","message":{"id":"m2","content":[{"type":"tool_use","id":"tu_exec","name":"exec_command","input":{"cmd":"go test ./helper/..."}},{"type":"tool_use","id":"tu_spawn","name":"spawn_agent","input":{"prompt":"audit tracker"}}]}}`,
-				`{"type":"system","subtype":"task_started","task_id":"cx1","tool_use_id":"tu_exec","task_type":"local_bash","description":"go test"}`,
-				`{"type":"system","subtype":"task_started","task_id":"cx2","tool_use_id":"tu_spawn","task_type":"local_agent","description":"audit"}`,
-				`{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"cx1","task_type":"local_bash","description":"go test"},{"task_id":"cx2","task_type":"local_agent","description":"audit"}]}`,
+				busOutHdr(bridgeproto.Header{Harness: "codex", SessionID: "s-codex"}, bridgeproto.SessionInitBody{SessionID: "s-codex", Mode: bridgeproto.ModeState{Canonical: "auto"}}),
+				busOutHdr(bridgeproto.Header{Harness: "codex", TimestampMs: 1796544060000}, bridgeproto.ToolCallBody{ToolCallID: "tu_exec", Name: "exec_command", RawInput: json.RawMessage(`{"cmd":"go test ./helper/..."}`)}),
+				busOutHdr(bridgeproto.Header{Harness: "codex", TimestampMs: 1796544060000}, bridgeproto.ToolCallBody{ToolCallID: "tu_spawn", Name: "spawn_agent", RawInput: json.RawMessage(`{"prompt":"audit tracker"}`)}),
+				busOut("codex", bridgeproto.TaskStartedBody{TaskID: "cx1", ToolUseID: "tu_exec", TaskType: bridgeproto.TaskTypeLocalBash, Description: "go test"}),
+				busOut("codex", bridgeproto.TaskStartedBody{TaskID: "cx2", ToolUseID: "tu_spawn", TaskType: bridgeproto.TaskTypeLocalAgent, Description: "audit"}),
+				busOut("codex", bridgeproto.BackgroundTasksChangedBody{Tasks: []bridgeproto.BackgroundTaskSummary{
+					{TaskID: "cx1", TaskType: bridgeproto.TaskTypeLocalBash, Description: "go test"},
+					{TaskID: "cx2", TaskType: bridgeproto.TaskTypeLocalAgent, Description: "audit"},
+				}}),
 			},
 		},
 		{
 			name:    "result_drops_main_prompt_keeps_subagent_and_task",
-			harness: "claude",
+			harness: "agy",
 			lines: []string{
-				`{"type":"system","subtype":"init","session_id":"s-turn-end","permissionMode":"plan"}`,
-				`{"type":"assistant","timestamp":"2026-12-06T08:02:00Z","message":{"id":"m3","content":[{"type":"tool_use","id":"tu_ag","name":"Agent","input":{"description":"后台检查","prompt":"check"}}]}}`,
-				`{"type":"system","subtype":"task_started","task_id":"ag2","tool_use_id":"tu_ag","task_type":"local_agent","description":"后台检查"}`,
-				`{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"ag2","task_type":"local_agent","description":"后台检查"}]}`,
-				`{"type":"control_request","request_id":"req_m","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"tu_m","input":{"command":"echo 1"}}}`,
-				`{"type":"control_request","request_id":"req_s","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"tu_s","agent_id":"ag2","input":{"command":"echo 2"}}}`,
-				`{"type":"result","subtype":"success"}`,
+				busOutHdr(bridgeproto.Header{Harness: "agy", SessionID: "s-turn-end"}, bridgeproto.SessionInitBody{SessionID: "s-turn-end", Mode: bridgeproto.ModeState{Canonical: "plan"}}),
+				busOutHdr(bridgeproto.Header{Harness: "agy", TimestampMs: 1796544120000}, bridgeproto.ToolCallBody{ToolCallID: "tu_ag", Name: "invoke_subagent", RawInput: json.RawMessage(`{"Role":"后台检查","Prompt":"check"}`)}),
+				busOut("agy", bridgeproto.TaskStartedBody{TaskID: "ag2", ToolUseID: "tu_ag", TaskType: bridgeproto.TaskTypeLocalAgent, Description: "后台检查"}),
+				busOut("agy", bridgeproto.BackgroundTasksChangedBody{Tasks: []bridgeproto.BackgroundTaskSummary{{TaskID: "ag2", TaskType: bridgeproto.TaskTypeLocalAgent, Description: "后台检查"}}}),
+				busOut("agy", bridgeproto.PermissionRequestBody{RequestID: "req_m", ToolName: "run_command", ToolCallID: "tu_m", Input: json.RawMessage(`{"CommandLine":"echo 1"}`)}),
+				busOut("agy", bridgeproto.PermissionRequestBody{RequestID: "req_s", ToolName: "run_command", ToolCallID: "tu_s", AgentID: "ag2", Input: json.RawMessage(`{"CommandLine":"echo 2"}`)}),
+				resultOK,
 			},
 		},
 		{
 			name:    "conversation_reset_and_session_state_running",
-			harness: "claude",
+			harness: "agy",
 			lines: []string{
-				`{"type":"system","subtype":"init","session_id":"s-before","permissionMode":"default"}`,
-				`{"type":"result","subtype":"success"}`,
-				`{"type":"conversation_reset","new_conversation_id":"s-after-clear"}`,
-				`{"type":"system","subtype":"session_state_changed","state":"running"}`,
+				busOutHdr(bridgeproto.Header{Harness: "agy", SessionID: "s-before"}, bridgeproto.SessionInitBody{SessionID: "s-before", Mode: bridgeproto.ModeState{Canonical: "default"}}),
+				resultOK,
+				busOut("agy", bridgeproto.ConversationResetBody{NewSessionID: "s-after-clear", PreviousSessionID: "s-before"}),
+				busOut("agy", bridgeproto.StatusUpdateBody{Status: bridgeproto.StatusRunning}),
 			},
 		},
 	}
@@ -302,7 +316,7 @@ func TestAdoptIgnoresHistoryEffortAndUsesInitCurrentModel(t *testing.T) {
 		t.Fatal("adopt 后未发出 initialize 请求")
 	}
 	initReqID := initReqs[0]["request_id"].(string)
-	h.feed(c, l, `{"type":"control_response","response":{"subtype":"success","request_id":"`+initReqID+`","response":{"current_model":"gemini-4-neon"}}}`)
+	h.respond(c, l, initReqID, `{"current_model":"gemini-4-neon"}`, "")
 	if got := h.state(1, "reported_model"); got != "gemini-4-neon" {
 		t.Fatalf("initialize current_model 未覆盖历史变体模型：%v", got)
 	}

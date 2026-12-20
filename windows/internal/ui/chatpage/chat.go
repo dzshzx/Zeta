@@ -64,8 +64,6 @@ type chatPane struct {
 	// att 是输入栏里待发的图和文件；insert 是要插进输入框光标处的字（常用指令），窗口收到更新时插进去。
 	att    comp.Attachments
 	insert string
-	// acts 是消息操作（编辑、确认框，msgactions.go）。
-	acts   msgActions
 	agents agentPanelState
 	ws     workspace
 	// pages 是盖在聊天窗格上的后台任务页、子代理页（taskpages.go）。
@@ -92,7 +90,7 @@ type chatPane struct {
 		failed error
 		stale  bool
 	}
-	// dialog 是聊天窗格上互斥的模态对话框状态（结束对话确认、消息确认、启动项、MCP 面板、工作目录选择，panedialog.go）。
+	// dialog 是聊天窗格上互斥的模态对话框状态（结束对话确认、启动项、工作目录选择，panedialog.go）。
 	dialog paneDialog
 }
 
@@ -167,7 +165,7 @@ func (a *Page) leavePane(p *chatPane) {
 	if p == nil {
 		return
 	}
-	if pos, key := p.list.Position(), p.readingKey(); pos.ID != "" && key.session != "" && p.acts.editing == nil {
+	if pos, key := p.list.Position(), p.readingKey(); pos.ID != "" && key.session != "" {
 		if a.reading == nil {
 			a.reading = make(map[sessionKey]chatview.ReadingPosition)
 		}
@@ -278,12 +276,8 @@ func (a *Page) Sync() {
 	p.syncAsyncForm()
 	p.list.WaitingPrompt = p.blockingPrompt()
 	p.list.Quote = nil
-	p.list.EditUser = nil
 	if p.src.CwdProblem == nil && !p.state.Blocked && !p.blockingPrompt() && !a.hub.Off(p.src.Backend) {
 		p.list.Quote = p.quoteReply
-		if p.canRewind() {
-			p.list.EditUser = func(user items.Item, later int) { a.beginEdit(p, user, later); p.focusInput() }
-		}
 	} else {
 		p.editorExpanded = false
 	}
@@ -294,7 +288,6 @@ func (a *Page) Sync() {
 	p.historyDue = (p.historyDue || p.state.LoadingHistory) && len(p.list.Items()) == 0
 	a.syncWorkspace(p)
 	a.syncAgentWatch(p)
-	a.syncMessageActions(p)
 	p.list.Earlier = chatview.Earlier{Skipped: u.State.Earlier, Loading: p.earlier.asked || u.State.EarlierLoading,
 		Failed: clientlocales.ErrorText(p.earlier.failed), Retry: !p.earlier.stale}
 	a.paneAlerts(p, u.Turns)
@@ -538,7 +531,6 @@ func (a *Page) chatBottomArea(p *chatPane) {
 			type trayState struct {
 				queued                                  uint64
 				crews                                   crewsKey
-				edit                                    *edit
 				rail, busy, blocked, prompted, steering bool
 				activity                                chat.TurnActivity
 			}
@@ -547,7 +539,7 @@ func (a *Page) chatBottomArea(p *chatPane) {
 				if len(p.state.Queued) > 0 {
 					act = p.state.TurnActivity(p.list.Items(), ui.Current().Locale())
 				}
-				return trayState{p.revs.Queued, p.crews.key, p.acts.editing, a.crewDetailsVisible(p), p.state.Busy, p.state.Blocked, p.blockingPrompt(), p.state.Steering, act}
+				return trayState{p.revs.Queued, p.crews.key, a.crewDetailsVisible(p), p.state.Busy, p.state.Blocked, p.blockingPrompt(), p.state.Steering, act}
 			}, func() {
 				if p.src.Conv != nil {
 					a.dockTray(p)
@@ -582,7 +574,7 @@ func (a *Page) inspectorAvailable(p *chatPane) bool {
 		return false
 	}
 	// 普通会话有工作目录就能从摘要打开文件和变更。空白新对话没有可供查看的会话。
-	return hasInspectorContent(p) || len(p.state.Artifacts) > 0 || !emptyChat(p) && (a.workspaceRoot(p) != "" || chat.HasLastTurnChanges(p.list.Items()))
+	return hasInspectorContent(p) || len(p.state.Artifacts) > 0 || !emptyChat(p) && (a.workspaceRoot(p) != "" || hasLastTurnChanges(p.list.Items()))
 }
 
 // backToBottom 是往上翻看历史时浮在聊天列表底边、输入栏上方居中的「回到底部」（照 ChatGPT 客户端：一圈细边的白色小圆钮，
@@ -672,14 +664,25 @@ func newChat(p *chatPane) bool {
 	return p.src.Session.ID == "" && p.state.Session == "" && !p.src.Opening
 }
 
-func (p *chatPane) tool() string {
+func (p *chatPane) explicitTool() (string, bool) {
 	if p != nil && p.state.Harness != "" {
-		return sessionproto.NormalizeHarness(p.state.Harness)
+		if h, err := sessionproto.ParseHarness(p.state.Harness); err == nil {
+			return h, true
+		}
 	}
 	if p != nil && p.src != nil {
-		return p.src.Harness()
+		if h, err := sessionproto.ParseHarness(p.src.Harness()); err == nil {
+			return h, true
+		}
 	}
-	return sessionproto.NormalizeHarness("")
+	return "", false
+}
+
+func (p *chatPane) tool() string {
+	if h, ok := p.explicitTool(); ok {
+		return h
+	}
+	return sessionproto.DefaultNewHarness()
 }
 
 func (a *Page) harness(p *chatPane) sessionproto.HarnessInfo {
@@ -715,7 +718,7 @@ func (a *Page) loadEarlier(p *chatPane, rest bool) bool {
 	return true
 }
 
-// chatMenuButton 是顶栏右边的「…」（对话菜单，同手机版聊天页右上角的「更多」）：新对话、在对话中查找，新对话还有启动项，Claude Code 对话还有 MCP 服务器，有对话产物时还有产物，有会话号时还有复制对话链接。
+// chatMenuButton 是顶栏右边的「…」（对话菜单，同手机版聊天页右上角的「更多」）：新对话、在对话中查找，新对话还有启动项，有对话产物时还有产物，有会话号时还有复制对话链接。
 func (a *Page) chatMenuButton(p *chatPane) {
 	c := ui.Current()
 	if p.src.Conv == nil || a.hub.Off(p.src.Backend) {
@@ -765,12 +768,6 @@ func (a *Page) chatMenuButton(p *chatPane) {
 			}).OnClick(viewstate.Action(func() {
 				trigger.Focus()
 				a.openLaunch(p)
-			}))
-		}
-		if a.harness(p).Caps.MCPPanel {
-			m.Add(widget.Entry{Icon: widget.IconServer, Label: locales.McpTitle()}).OnClick(viewstate.Action(func() {
-				trigger.Focus()
-				a.openMCP(p)
 			}))
 		}
 		if n := len(p.state.Artifacts); n > 0 {

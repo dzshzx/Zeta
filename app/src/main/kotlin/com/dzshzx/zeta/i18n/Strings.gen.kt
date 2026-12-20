@@ -9241,6 +9241,13 @@ object Strings {
     fun settingsStorageSessionCount(count: Int): String = catalog.say("settingsStorageSessionCount", mapOf("count" to count))
 
     /**
+     * 「{count, plural, other {{count} 个对话（含记录与工作区脑图）}}」
+     *
+     * 存储页「对话记录」中 Antigravity 一行的副标题摘要。
+     */
+    fun settingsStorageAgySessionsSummary(count: Int): String = catalog.say("settingsStorageAgySessionsSummary", mapOf("count" to count))
+
+    /**
      * 「统计失败」
      *
      * 存储页统计失败时的一行。
@@ -9262,6 +9269,13 @@ object Strings {
     fun settingsStorageProjectFooter(): String = catalog.say("settingsStorageProjectFooter")
 
     /**
+     * 「占用空间包含对话记录（conversations）与工作区脑图（brain）。如需删除对话，请在侧栏长按或多选；进行中的对话无法删除。」
+     *
+     * 存储页 Antigravity 对话列表页底部的说明。
+     */
+    fun settingsStorageAgyProjectFooter(): String = catalog.say("settingsStorageAgyProjectFooter")
+
+    /**
      * 「该项目暂无对话记录」
      *
      * 存储页一个项目里一个会话都没有时。
@@ -9269,7 +9283,7 @@ object Strings {
     fun settingsStorageProjectEmpty(): String = catalog.say("settingsStorageProjectEmpty")
 
     /**
-     * 「项目目录中不属于单个对话的文件，例如自动记忆或已删除对话残留的同名目录。」
+     * 「项目目录中不属于单个对话的文件。」
      *
      * 存储页项目里「其他」一行上面的说明。
      */
@@ -9281,6 +9295,20 @@ object Strings {
      * 存储页项目里不属于某个会话的占用。
      */
     fun settingsStorageOther(): String = catalog.say("settingsStorageOther")
+
+    /**
+     * 「摘要索引」
+     *
+     * 存储页 Antigravity 二级页中不属于单个对话的共享索引项标题。
+     */
+    fun settingsStorageRestIndex(): String = catalog.say("settingsStorageRestIndex")
+
+    /**
+     * 「不属于单个对话的共享摘要索引（如 presence 等元数据文件）。」
+     *
+     * 存储页 Antigravity 二级页中「摘要索引」一行下面的说明。
+     */
+    fun settingsStorageRestIndexFooter(): String = catalog.say("settingsStorageRestIndexFooter")
 
     /**
      * 「无对话内容」
@@ -13483,23 +13511,44 @@ object Strings {
     fun coreStorageCodexLogsKept(): String = catalog.say("coreStorageCodexLogsKept")
 
     /**
-     * 「Antigravity 孤立数据」
+     * 「Antigravity 运行缓存」
      *
-     * 存储页 Antigravity 组里孤立脑图/会话目录清理项的标题。
+     * 存储页 Antigravity 组里运行缓存清理项的标题。
+     */
+    fun coreStorageAgyCacheTitle(): String = catalog.say("coreStorageAgyCacheTitle")
+
+    /**
+     * 「Antigravity 运行期临时缓存（~/.gemini/antigravity-cli/cache、tmp、code_tracker、implicit、context_state）」
+     *
+     * 存储页清理 Antigravity 运行缓存确认框的「删什么」。
+     */
+    fun coreStorageAgyCacheWhat(): String = catalog.say("coreStorageAgyCacheWhat")
+
+    /**
+     * 「所有对话记录、工作区脑图、插件与账号配置均不受影响」
+     *
+     * 存储页清理 Antigravity 运行缓存确认框的「什么不删」。
+     */
+    fun coreStorageAgyCacheKept(): String = catalog.say("coreStorageAgyCacheKept")
+
+    /**
+     * 「Antigravity 孤立残留」
+     *
+     * 存储页 Antigravity 组里孤立残留清理项的标题。
      */
     fun coreStorageAgyOrphanTitle(): String = catalog.say("coreStorageAgyOrphanTitle")
 
     /**
-     * 「数据库里已不存在对应记录的旧对话目录（~/.gemini/antigravity-cli/brain）」
+     * 「无对应历史记录的孤立对话数据（~/.gemini/antigravity-cli 下的 brain、conversations、annotations 与 presence 残留）」
      *
-     * 存储页清理 Antigravity 孤立数据确认框的「删什么」。
+     * 存储页清理 Antigravity 孤立残留确认框的「删什么」。
      */
     fun coreStorageAgyOrphanWhat(): String = catalog.say("coreStorageAgyOrphanWhat")
 
     /**
      * 「历史列表中的有效对话以及正在运行的对话」
      *
-     * 存储页清理 Antigravity 孤立数据确认框的「什么不删」。
+     * 存储页清理 Antigravity 孤立残留确认框的「什么不删」。
      */
     fun coreStorageAgyOrphanKept(): String = catalog.say("coreStorageAgyOrphanKept")
 

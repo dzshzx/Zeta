@@ -44,17 +44,12 @@ import com.dzshzx.zeta.core.conv.ArtifactGroup
 import com.dzshzx.zeta.core.conv.ArtifactInfo
 import com.dzshzx.zeta.core.conv.ArtifactKind
 import com.dzshzx.zeta.core.conv.ConvSubagent
-import com.dzshzx.zeta.core.conv.McpLogin
-import com.dzshzx.zeta.core.conv.McpServer
 import com.dzshzx.zeta.core.conv.SubagentMeta
 import com.dzshzx.zeta.core.conv.SubagentState
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.chat.ArtifactDocumentPage
 import com.dzshzx.zeta.ui.chat.FileChangeCard
-import com.dzshzx.zeta.ui.chat.McpActions
-import com.dzshzx.zeta.ui.chat.McpPanelState
-import com.dzshzx.zeta.ui.chat.McpSheet
 import com.dzshzx.zeta.ui.chat.SubagentPage
 import com.dzshzx.zeta.ui.chat.UsageDialog
 import com.dzshzx.zeta.ui.components.ConversationSidePaneScaffold
@@ -87,8 +82,6 @@ import com.dzshzx.zeta.ui.pane.SessionRowSurface
 import com.dzshzx.zeta.ui.settings.TimeDialog
 import java.time.LocalTime
 import kotlin.math.abs
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -484,50 +477,6 @@ class UiAlignmentContractTest : ComposeUiTest() {
         assertEquals("用量面板不显示右上角关闭圆钮", 0, countByDescription(Strings.commonClose()))
         assertEquals("用量面板底部不再显示重复的关闭按钮", 0, placed(Strings.commonClose()))
         assertEquals("用量面板底部只保留压缩上下文主操作", 1, placed(Strings.composerCompact()))
-    }
-
-    @Test
-    fun mcpSheetLoginUsesTopStartBackInsteadOfCloseIcon() {
-        val actions =
-            object : McpActions {
-                override fun status() = emptyList<McpServer>()
-
-                override fun toggle(name: String, enabled: Boolean) = emptyList<McpServer>()
-
-                override fun reconnect(name: String) = emptyList<McpServer>()
-
-                override fun logout(name: String) = emptyList<McpServer>()
-
-                override fun login(name: String) = McpLogin("https://example.com/auth", true)
-
-                override fun loginCallback(name: String, callbackUrl: String) =
-                    emptyList<McpServer>()
-            }
-        val serverName = "enterprise-workspace-production-mcp-server"
-        val state = McpPanelState(actions, Dispatchers.Unconfined)
-        runBlocking { state.startLogin(serverName) }
-        var dismissed = 0
-        setThemedContent {
-            Scaffold { McpSheet(show = true, state = state, onDismissRequest = { dismissed++ }) }
-        }
-        assertEquals("MCP 登录视图顶栏应显示返回列表按钮", 1, countByDescription(Strings.commonBack()))
-        assertEquals(
-            "MCP 登录视图不再用取消/关闭图标表达退回列表",
-            0,
-            countByDescription(Strings.commonCancel()),
-        )
-        val backBounds =
-            compose.onNodeWithContentDescription(Strings.commonBack()).getUnclippedBoundsInRoot()
-        val titleBounds =
-            compose.onNodeWithText(Strings.chatMcpLoginTitle(serverName)).getUnclippedBoundsInRoot()
-        assertTrue(
-            "长服务器名标题不应覆盖左上角返回按钮：title.left=${titleBounds.left} back.right=${backBounds.right}",
-            titleBounds.left >= backBounds.right - 0.5.dp,
-        )
-        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        compose.waitForIdle()
-        assertEquals("登录子视图按系统返回应退回列表而非关闭整张面板", null, state.login)
-        assertEquals("登录子视图按系统返回不应触发整张面板关闭回调", 0, dismissed)
     }
 
     @Test

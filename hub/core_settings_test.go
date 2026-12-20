@@ -26,11 +26,9 @@ func TestLegacyHostSettingsAutoMigrateToCoreOnFirstPush(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Store().SetStrings("remoteClaude", []string{
+	if err := s.SetLegacyHostSettingsRaw([]string{
 		hostID + "/defaultHarness=agy",
 		hostID + "/autoTitle=false",
-		hostID + "/autoCompactPercent=70",
-		hostID + "/autoCompact=false",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -48,17 +46,17 @@ func TestLegacyHostSettingsAutoMigrateToCoreOnFirstPush(t *testing.T) {
 
 	// 核心首次推送空设置，中枢应以 if_unset 自动上迁旧值并清理本地键
 	d.PushSettings(hostID, sessionproto.CoreSettings{
-		DefaultHarness: sessionproto.HarnessClaude,
+		DefaultHarness: sessionproto.HarnessAgy,
 		AutoTitle:      true,
 		IdleMinutes:    10,
 	})
 
 	got := d.CoreSettings(hostID)
-	if got.DefaultHarness != sessionproto.HarnessAgy || got.AutoTitle || got.AutoCompactPercent != 70 || got.DefaultCwd != "/home/u/work" {
+	if got.DefaultHarness != sessionproto.HarnessAgy || got.AutoTitle || got.DefaultCwd != "/home/u/work" {
 		t.Fatalf("旧设置未正确上迁到核心：%+v", got)
 	}
-	if left := s.Store().StringsOr("remoteClaude", nil); len(left) != 0 {
-		t.Fatalf("迁移后本地 remoteClaude 应清空，实际 %v", left)
+	if left := s.LegacyHostSettingsRaw(); len(left) != 0 {
+		t.Fatalf("迁移后本地旧版主机设置应清空，实际 %v", left)
 	}
 	if rawHosts := s.Hosts(); len(rawHosts) != 1 || rawHosts[0].DefaultCwd != "" {
 		t.Fatalf("迁移后本地 remoteHosts[].cwd 应清空，实际 %+v", rawHosts)
@@ -85,10 +83,9 @@ func TestReceiveCoreSettingsBeforeWatchMigratesRemainingLegacyFields(t *testing.
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Store().SetStrings("remoteClaude", []string{
+	if err := s.SetLegacyHostSettingsRaw([]string{
 		hostID + "/defaultHarness=agy",
 		hostID + "/autoTitle=false",
-		hostID + "/autoCompactPercent=65",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +93,7 @@ func TestReceiveCoreSettingsBeforeWatchMigratesRemainingLegacyFields(t *testing.
 	h := New(s, testPorts(d), func(f func()) { f() }, func(f func()) { f() })
 	// 不调用 h.Start()，模拟未在侧栏监听的设备直接被打开设备页读取或单字段修改（如改了 defaultCwd）
 	d.PushSettings(hostID, sessionproto.CoreSettings{
-		DefaultHarness: sessionproto.HarnessClaude,
+		DefaultHarness: sessionproto.HarnessAgy,
 		AutoTitle:      true,
 		DefaultCwd:     "/home/u/new",
 		IdleMinutes:    10,
@@ -107,11 +104,11 @@ func TestReceiveCoreSettingsBeforeWatchMigratesRemainingLegacyFields(t *testing.
 	if got.DefaultCwd != "/home/u/new" {
 		t.Fatalf("已显式设置的 default_cwd 不应被旧值覆盖，实际 %q", got.DefaultCwd)
 	}
-	if got.DefaultHarness != sessionproto.HarnessAgy || got.AutoTitle || got.AutoCompactPercent != 65 {
+	if got.DefaultHarness != sessionproto.HarnessAgy || got.AutoTitle {
 		t.Fatalf("其余未迁旧字段应经 if_unset 补迁到核心，而非被提前擦除：%+v", got)
 	}
-	if left := s.Store().StringsOr("remoteClaude", nil); len(left) != 0 {
-		t.Fatalf("补迁完成后本地 remoteClaude 应清空，实际 %v", left)
+	if left := s.LegacyHostSettingsRaw(); len(left) != 0 {
+		t.Fatalf("补迁完成后本地旧版主机设置应清空，实际 %v", left)
 	}
 
 	// 更改主机连接目标后应失效旧主机的核心设置缓存
@@ -132,7 +129,7 @@ func TestStaleMigrationCannotClearReplacementHostSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Store().SetStrings("remoteClaude", []string{x.ID + "/autoTitle=false"}); err != nil {
+	if err := s.SetLegacyHostSettingsRaw([]string{x.ID + "/autoTitle=false"}); err != nil {
 		t.Fatal(err)
 	}
 	delete(h.coreSettings, x.ID)
@@ -151,7 +148,7 @@ func TestStaleMigrationCannotClearReplacementHostSettings(t *testing.T) {
 	for _, apply := range queued {
 		apply()
 	}
-	if _, ready := h.CoreSettings(x.ID); ready || len(s.Store().StringsOr("remoteClaude", nil)) == 0 {
+	if _, ready := h.CoreSettings(x.ID); ready || len(s.LegacyHostSettingsRaw()) == 0 {
 		t.Fatal("旧回调覆盖了新主机或清除了待迁设置")
 	}
 }
@@ -163,7 +160,7 @@ func TestConcurrentReadCannotHideMigratedSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Store().SetStrings("remoteClaude", []string{x.ID + "/autoTitle=false"}); err != nil {
+	if err := s.SetLegacyHostSettingsRaw([]string{x.ID + "/autoTitle=false"}); err != nil {
 		t.Fatal(err)
 	}
 	h.unwatch(x.ID)
@@ -188,7 +185,7 @@ func TestConcurrentReadCannotHideMigratedSettings(t *testing.T) {
 func TestOverlappingSettingsReadsPreferLatestRequest(t *testing.T) {
 	h, _ := newHub(t, hubtest.NewDevices())
 	binding := h.BindCoreSettings("r-1")
-	old, newer := sessionproto.DefaultCoreSettings("claude"), sessionproto.DefaultCoreSettings("codex")
+	old, newer := sessionproto.DefaultCoreSettings("agy"), sessionproto.DefaultCoreSettings("codex")
 	for _, oldFirst := range []bool{true, false} {
 		first, second := binding.BeginRead(), binding.BeginRead()
 		if oldFirst {

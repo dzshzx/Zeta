@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
@@ -133,7 +134,7 @@ func (m *mockHost) handle(c net.Conn) {
 	}
 }
 
-// hosted 照 host-run 在包 name 的托管目录里摆一个 Claude Code：身上带着这个目录的记号（hostMark），
+// hosted 照 host-run 在包 name 的托管目录里摆一个 agy 托管进程：身上带着这个目录的记号（hostMark）并持有 presence 锁，
 // 收到 host.sock 的 release/stop 就结束进程，同时监听 host.sock 返回实时状态快照。
 func hosted(t *testing.T, e *env, name, session string, lines ...string) (string, int, <-chan struct{}) {
 	t.Helper()
@@ -141,8 +142,7 @@ func hosted(t *testing.T, e *env, name, session string, lines ...string) (string
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	pid, done := trapped(t, ":", harness.HostMark+"="+name+"/"+filepath.Base(dir))
-	registerStatus(t, e, pid, session, "idle", "")
+	pid, done := agyProc(t, e, session, "idle", false, harness.HostMark+"="+name+"/"+filepath.Base(dir))
 	initSess := ""
 	if len(lines) > 0 {
 		tr := host.NewTracker("")
@@ -152,10 +152,11 @@ func hosted(t *testing.T, e *env, name, session string, lines ...string) (string
 		initSess = tr.Session()
 	}
 	startMockHost(t, dir, host.Meta{
-		PID:     os.Getpid(),
-		Harness: "claude",
-		Session: initSess,
-		Cwd:     e.Home,
+		PID:         pid,
+		Harness:     bridgeproto.HarnessAgy,
+		BusProtocol: bridgeproto.ProtocolVersion,
+		Session:     initSess,
+		Cwd:         e.Home,
 	}, lines, func() {
 		_ = syscall.Kill(pid, syscall.SIGTERM)
 	})
@@ -163,8 +164,13 @@ func hosted(t *testing.T, e *env, name, session string, lines ...string) (string
 }
 
 var (
-	turnDone = []string{`{"type":"system","subtype":"init","session_id":"` + handoffID + `"}`, `{"type":"result","subtype":"success"}`}
-	turnOn   = []string{`{"type":"system","subtype":"init","session_id":"` + handoffID + `"}`}
+	turnOn = []string{
+		`{"bus_protocol":2,"harness":"agy","dir":"out","kind":"session_init","session_id":"` + handoffID + `","payload":{"session_id":"` + handoffID + `"}}`,
+	}
+	turnDone = []string{
+		`{"bus_protocol":2,"harness":"agy","dir":"out","kind":"session_init","session_id":"` + handoffID + `","payload":{"session_id":"` + handoffID + `"}}`,
+		`{"bus_protocol":2,"harness":"agy","dir":"out","kind":"turn_result","session_id":"` + handoffID + `","payload":{"outcome":"completed"}}`,
+	}
 )
 
 func TestAFreshHostedProcessIsKnownByItsStartedSession(t *testing.T) {
@@ -173,9 +179,8 @@ func TestAFreshHostedProcessIsKnownByItsStartedSession(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	pid, done := trapped(t, ":", harness.HostMark+"=zeta/k-fresh")
-	registerStatus(t, e, pid, handoffID, "idle", "")
-	mh := startMockHost(t, dir, host.Meta{PID: os.Getpid(), Harness: "claude", Cwd: e.Home}, nil, func() {
+	pid, done := agyProc(t, e, handoffID, "idle", false, harness.HostMark+"=zeta/k-fresh")
+	mh := startMockHost(t, dir, host.Meta{PID: pid, Harness: bridgeproto.HarnessAgy, BusProtocol: bridgeproto.ProtocolVersion, Cwd: e.Home}, nil, func() {
 		_ = syscall.Kill(pid, syscall.SIGTERM)
 	})
 	if got := jsonObj(t, e.Occupancy(handoffID)); got["status"] != "idle" {
@@ -203,17 +208,17 @@ func TestSessionStartHookReleasesOnResume(t *testing.T) {
 		o.Flush()
 		return buf.String()
 	}
-	if out := run(`{"session_id":"` + handoffID + `","source":"startup"}`); out != "" || !stillUp(done) {
+	if out := run(`{"thread_id":"` + handoffID + `","source":"startup"}`); out != "" || !stillUp(done) {
 		t.Fatalf("a startup session touched Zeta: %q", out)
 	}
 	if out := run(`not json`); out != "" {
 		t.Fatalf("bad input printed %q", out)
 	}
-	if out := run(`{"session_id":"` + handoffID + `","source":"resume"}`); out != "" || !exited(done) {
+	if out := run(`{"thread_id":"` + handoffID + `","source":"resume"}`); out != "" || !exited(done) {
 		t.Fatalf("resume did not release the idle process: %q", out)
 	}
 	_, _, busyDone := hosted(t, e, "zeta", handoffID, turnOn...)
-	if out := run(`{"session_id":"` + handoffID + `","source":"resume"}`); !strings.Contains(out, "systemMessage") || !stillUp(busyDone) {
+	if out := run(`{"thread_id":"` + handoffID + `","source":"resume"}`); !strings.Contains(out, "systemMessage") || !stillUp(busyDone) {
 		t.Fatalf("busy: %q", out)
 	}
 }
@@ -270,8 +275,7 @@ func TestHandoffThroughCoreDoesNotHoldTheConnection(t *testing.T) {
 	t.Cleanup(func() { harness.SetHandoffGrace(old) })
 	e := testEnv(t)
 	inProcessCore(t, e, fastWatch)
-	pid, _ := tui(t, true)
-	registerStatus(t, e, pid, handoffID, "idle", "")
+	_, _ = agyTerminal(t, e, handoffID, "idle", true)
 
 	c := startServe(t, e, testIdle)
 	c.send(`{"id":1,"method":"conv.open","conv":"a","session":"` + handoffID + `","cwd":` + quote(e.Home) + `}`)

@@ -64,7 +64,32 @@ data class Question(
     val answerKey: String = question,
 )
 
-/** Claude Code 发来的 can_use_tool：等用户批准一次工具调用、审批计划，或回答 AskUserQuestion。 */
+/** ACP 动态多选项权限请求里的单个可选按钮（对应 `bridgeproto.PermissionOption`）。 */
+@Immutable
+data class PermissionOption(
+    val optionId: String,
+    val name: String,
+    val kind: String = "",
+    val description: String = "",
+) {
+    val isAllow: Boolean
+        get() = kind == KIND_ALLOW_ONCE || kind == KIND_ALLOW_ALWAYS
+
+    val isAlways: Boolean
+        get() = kind == KIND_ALLOW_ALWAYS || kind == KIND_REJECT_ALWAYS
+
+    val isReject: Boolean
+        get() = kind == KIND_REJECT_ONCE || kind == KIND_REJECT_ALWAYS
+
+    companion object {
+        const val KIND_ALLOW_ONCE = "allow_once"
+        const val KIND_ALLOW_ALWAYS = "allow_always"
+        const val KIND_REJECT_ONCE = "reject_once"
+        const val KIND_REJECT_ALWAYS = "reject_always"
+    }
+}
+
+/** 权限确认、计划审批、动态多选项审批或提问请求。 */
 @Immutable
 data class PermissionRequest(
     override val requestId: String,
@@ -75,7 +100,13 @@ data class PermissionRequest(
     val suggestionLines: List<String> = emptyList(),
     /** 同样的几句的种类码和参数（suggestion_msgs），和 [suggestionLines] 一一对应。 */
     val suggestionMsgs: List<CoreMsg> = emptyList(),
-    /** Claude Code 说明为什么要问（decision_reason），没有时为 null。 */
+    /** ACP 动态多选项权限审批的选项列表（`options`）。 */
+    val options: List<PermissionOption> = emptyList(),
+    /** 工具调用涉及的完整文件位置列表（`locations`）。 */
+    val locations: List<ToolLocation> = emptyList(),
+    /** 权限升级请求载荷（`requested_perms`）。 */
+    val requestedPerms: JsonObject? = null,
+    /** 说明为什么要问（decision_reason），没有时为 null。 */
     val reason: String? = null,
     /** 后台子代理发起的：确认框上它的叫法（核心给的 agent_label，找不到说明时是「后台子代理」）；主对话发起的为 null。 */
     val agentLabel: String? = null,
@@ -107,7 +138,7 @@ data class PermissionRequest(
     fun agentLabelSaid(): String? = agentLabel?.let { coreSaid(agentLabelCode, null, it) }
 }
 
-/** MCP 服务器的 elicitation：[url] 不为 null 时是网址模式（去网页上做），否则是表单，[fields] 是要填的各项。 */
+/** 结构化征询（elicitation）：[url] 不为 null 时是网址模式（去网页上做），否则是表单，[fields] 是要填的各项。 */
 @Immutable
 data class ElicitationRequest(
     override val requestId: String,
@@ -115,6 +146,7 @@ data class ElicitationRequest(
     val message: String,
     val url: String? = null,
     val fields: List<ElicitField> = emptyList(),
+    val requestedSchema: JsonObject? = null,
     override val notice: String = "",
     override val noticeCode: String = "",
     override val noticeArgs: JsonObject? = null,
@@ -194,7 +226,10 @@ sealed interface PermissionReply {
         val notes: Map<String, String> = emptyMap(),
     ) : PermissionReply
 
-    /** 先不回答，想和 Claude 聊聊这些问题（TUI 的 “Chat about this”）。[answers]、[notes] 是已经选了、写了的。 */
+    /** 选中 ACP 动态多选项权限审批中的某一项（回传 `option_id`）。 */
+    data class SelectOption(val optionId: String) : PermissionReply
+
+    /** 先不回答，想和助手聊聊这些问题。[answers]、[notes] 是已经选了、写了的。 */
     data class Clarify(
         val answers: Map<String, String>,
         val notes: Map<String, String> = emptyMap(),

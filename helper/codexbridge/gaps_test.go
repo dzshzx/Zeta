@@ -11,6 +11,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/accounts"
 	codexacct "github.com/dzshzx/Zeta/helper/accounts/codex"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 )
 
 func TestInProcessUsageNormalization(t *testing.T) {
@@ -39,23 +40,12 @@ func TestInProcessUsageNormalization(t *testing.T) {
 			},
 		})
 	})
-	h.sendInbound(map[string]any{
-		"type":       "control_request",
-		"request_id": "usage-1",
-		"request":    map[string]any{"subtype": "get_usage"},
+	resp := h.controlReq(bridgeproto.ControlRequestBody{
+		RequestID: "usage-1",
+		Action:    bridgeproto.ControlGetUsage,
 	})
-	ev := h.waitEvent(func(m map[string]any) bool {
-		if m["type"] != "control_response" {
-			return false
-		}
-		r, _ := m["response"].(map[string]any)
-		return r["request_id"] == "usage-1"
-	})
-	r := ev["response"].(map[string]any)
-	if r["subtype"] != "success" {
-		t.Fatalf("get_usage failed: %v", r)
-	}
-	payload := r["response"].(map[string]any)
+	var payload map[string]any
+	h.decodeControlResult(resp, &payload)
 	if payload["rate_limits_available"] != true || payload["plan_name"] != "ChatGPT Pro 200" {
 		t.Fatalf("unexpected normalized usage payload: %v", payload)
 	}
@@ -87,11 +77,7 @@ func TestInitialTitleAndReviewCommand(t *testing.T) {
 		h.srv.reply(id, map[string]any{"turn": map[string]any{"id": "rev-1", "status": "completed"}})
 	})
 
-	h.sendInbound(map[string]any{
-		"type":    "user",
-		"uuid":    "u-rev",
-		"message": map[string]any{"content": "/review"},
-	})
+	h.sendUserText("u-rev", "/review")
 
 	select {
 	case got := <-namedCh:
@@ -109,9 +95,13 @@ func TestInitialTitleAndReviewCommand(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("timeout waiting for review/start")
 	}
-	res := h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" })
-	if res["subtype"] != "success" {
-		t.Fatalf("review turn failed: %v", res)
+	resEv := h.waitBus(func(ev busEvent) bool {
+		_, ok := ev.Body.(bridgeproto.TurnResultBody)
+		return ok
+	})
+	res := resEv.Body.(bridgeproto.TurnResultBody)
+	if res.Outcome != bridgeproto.OutcomeCompleted {
+		t.Fatalf("review turn failed: %+v", res)
 	}
 }
 
@@ -158,55 +148,49 @@ func TestFileChangePatchSubagentTasksAndImagePreview(t *testing.T) {
 		h.srv.notify("turn/completed", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "t-rich", "status": "completed"}})
 	})
 
-	h.sendInbound(map[string]any{
-		"type":    "user",
-		"uuid":    "u-rich",
-		"message": map[string]any{"content": "rich items"},
+	h.sendUserText("u-rich", "rich items")
+	h.waitBus(func(ev busEvent) bool {
+		_, ok := ev.Body.(bridgeproto.TurnResultBody)
+		return ok
 	})
-	_ = h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" })
 
-	assertRichItemEvents(t, h.outBuf.Lines())
+	assertRichItemEvents(t, h.outBuf.Events(t))
 }
 
-func assertRichItemEvents(t *testing.T, lines []map[string]any) {
+func assertRichItemEvents(t *testing.T, events []busEvent) {
 	t.Helper()
 	var sawPatch, sawTaskStart, sawTaskDone, sawAgentID, sawImage bool
-	for _, m := range lines {
-		switch m["type"] {
-		case "system":
-			sawTaskStart = sawTaskStart || (m["subtype"] == "task_started" && m["task_id"] == "child-42")
-			sawTaskDone = sawTaskDone || (m["subtype"] == "task_notification" && m["task_id"] == "child-42" && m["status"] == "completed")
-		case "user":
-			if tur, ok := m["tool_use_result"].(map[string]any); ok {
-				_, hasP := tur["structuredPatch"]
-				sawPatch = sawPatch || hasP
-				sawAgentID = sawAgentID || tur["agentId"] == "child-42"
+	for _, ev := range events {
+		switch b := ev.Body.(type) {
+		case bridgeproto.TaskStartedBody:
+			sawTaskStart = sawTaskStart || b.TaskID == "child-42"
+		case bridgeproto.TaskCompletedBody:
+			sawTaskDone = sawTaskDone || (b.TaskID == "child-42" && b.Status == "completed")
+		case bridgeproto.ToolResultBody:
+			if len(b.Diffs) > 0 && len(b.Diffs[0].Hunks) > 0 {
+				sawPatch = true
+			} else if len(b.Meta) > 0 {
+				var tur map[string]any
+				if json.Unmarshal(b.Meta, &tur) == nil {
+					if _, hasP := tur["structuredPatch"]; hasP {
+						sawPatch = true
+					}
+				}
 			}
-			sawImage = sawImage || hasToolResultImage(m, "img-1")
+			sawAgentID = sawAgentID || b.SubagentID == "child-42"
+			if b.ToolCallID == "img-1" {
+				for _, blk := range b.Content {
+					if blk.Type == "image" && blk.Data != "" {
+						sawImage = true
+					}
+				}
+			}
 		}
 	}
 	if !sawPatch || !sawTaskStart || !sawTaskDone || !sawAgentID || !sawImage {
 		t.Fatalf("missing rich events: patch=%v taskStart=%v taskDone=%v agentID=%v image=%v",
 			sawPatch, sawTaskStart, sawTaskDone, sawAgentID, sawImage)
 	}
-}
-
-func hasToolResultImage(m map[string]any, toolUseID string) bool {
-	msg, _ := m["message"].(map[string]any)
-	content, _ := msg["content"].([]any)
-	for _, rawBlk := range content {
-		blk, _ := rawBlk.(map[string]any)
-		if blk["tool_use_id"] != toolUseID {
-			continue
-		}
-		arr, _ := blk["content"].([]any)
-		for _, item := range arr {
-			if im, ok := item.(map[string]any); ok && im["type"] == "image" {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 func TestCollabToolsActivityFailuresAndClearTasks(t *testing.T) {
@@ -316,39 +300,33 @@ func TestCollabToolsActivityFailuresAndClearTasks(t *testing.T) {
 		h.srv.notify("turn/completed", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "t-collab", "status": "completed"}})
 	})
 
-	h.sendInbound(map[string]any{
-		"type":    "user",
-		"uuid":    "u-collab",
-		"message": map[string]any{"content": "collab"},
+	h.sendUserText("u-collab", "collab")
+	h.waitBus(func(ev busEvent) bool {
+		_, ok := ev.Body.(bridgeproto.TurnResultBody)
+		return ok
 	})
-	_ = h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" })
 
-	h.sendInbound(map[string]any{
-		"type":    "user",
-		"uuid":    "u-clear",
-		"message": map[string]any{"content": "/clear"},
+	h.sendUserText("u-clear", "/clear")
+	h.waitBus(func(ev busEvent) bool {
+		_, ok := ev.Body.(bridgeproto.ConversationResetBody)
+		return ok
 	})
-	_ = h.waitEvent(func(m map[string]any) bool { return m["type"] == "conversation_reset" })
-	_ = h.waitEvent(func(m map[string]any) bool {
-		return m["type"] == "result" && m["session_id"] == "thr-2"
+	h.waitBus(func(ev busEvent) bool {
+		_, ok := ev.Body.(bridgeproto.TurnResultBody)
+		return ok && ev.Frame.SessionID == "thr-2"
 	})
 
 	started := map[string]bool{}
 	notified := map[string]string{}
-	for _, m := range h.outBuf.Lines() {
-		if m["type"] != "system" {
-			continue
-		}
-		switch m["subtype"] {
-		case "task_started":
-			if tid, _ := m["task_id"].(string); tid != "" {
-				started[tid] = true
+	for _, ev := range h.outBuf.Events(t) {
+		switch b := ev.Body.(type) {
+		case bridgeproto.TaskStartedBody:
+			if b.TaskID != "" {
+				started[b.TaskID] = true
 			}
-		case "task_notification":
-			tid, _ := m["task_id"].(string)
-			st, _ := m["status"].(string)
-			if tid != "" {
-				notified[tid] = st
+		case bridgeproto.TaskCompletedBody:
+			if b.TaskID != "" {
+				notified[b.TaskID] = b.Status
 			}
 		}
 	}

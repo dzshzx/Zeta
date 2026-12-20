@@ -70,7 +70,7 @@ func (h *fakeServe) Call(_ context.Context, method string, p map[string]any) (js
 		h.accounts = slices.DeleteFunc(h.accounts, func(a coreapi.Account) bool { return a.Name == name })
 	case "accounts.login_start":
 		h.current = ""
-		out = map[string]any{"url": "https://claude.ai/oauth/authorize?state=fake", "name": "claude-c", "id": "boot-7"}
+		out = map[string]any{"url": "https://auth.example.com/oauth/authorize?state=fake", "name": "claude-c", "id": "boot-7"}
 	case "accounts.login_code":
 		switch code, _ := p["code"].(string); code {
 		case "good#code":
@@ -315,16 +315,16 @@ func TestAddAccount(t *testing.T) {
 	click(t, tt, "添加")
 	f.until(t, tt, "拿到授权网址", func() bool { _, ok := f.page.Accounts.Login(); return ok && f.page.Accounts.Working() == "" })
 	hasAll(t, tt, "登录新账号", "打开授权网页", "复制网址")
-	if l, _ := f.page.Accounts.Login(); l.URL != "https://claude.ai/oauth/authorize?state=fake" {
+	if l, _ := f.page.Accounts.Login(); l.URL != "https://auth.example.com/oauth/authorize?state=fake" {
 		t.Fatalf("授权网址：%q", l.URL)
 	}
 
-	f.page.code = "abc"
+	f.page.code = "   "
 	tester.Refresh(tt)
 	click(t, tt, "登录")
-	hasAll(t, tt, "授权码不完整")
+	hasAll(t, tt, "请填写授权码")
 	if f.host.called("accounts.login_code") {
-		t.Fatal("缺 # 的码不该发")
+		t.Fatal("空的码不该发")
 	}
 
 	f.page.code = "half#"
@@ -688,6 +688,6 @@ func TestBlockerAndLogout(t *testing.T) {
 }
 
 func builtinDefault() sessionproto.HarnessInfo {
-	info, _ := sessionproto.FindHarness(hub.BuiltinHarnesses(), "")
+	info, _ := sessionproto.FindHarness(hub.BuiltinHarnesses(), sessionproto.HarnessAgy)
 	return info
 }

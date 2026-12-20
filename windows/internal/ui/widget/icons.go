@@ -37,68 +37,67 @@ var (
 
 // 通用界面与工具图标：
 var (
-	IconUltra         = icon("ultra")
-	IconPersistent    = icon("persistent")
-	IconBack          = icon("back")
-	IconMore          = icon("more")
-	IconCopy          = icon("copy")
-	IconSearch        = icon("search")
-	IconSettings      = icon("settings")
-	IconOK            = icon("ok")
-	IconDelete        = icon("delete")
-	IconRefresh       = icon("refresh")
-	IconEdit          = icon("edit")
-	IconClose         = icon("close")
-	IconFile          = icon("file")
-	IconFolder        = icon("folder")
-	IconTodo          = icon("select-all")
-	IconTimer         = icon("timer")
-	IconImage         = icon("image")
-	IconFavorites     = icon("favorites")
-	IconLink          = icon("link")
-	IconPin           = icon("pin")
-	IconTheme         = icon("theme")    // 设置里的外观
-	IconDownload      = icon("download") // 看大图的保存
-	IconBrand         = icon("brand")
-	IconAsk           = icon("reply-all")
-	IconOutline       = icon("outline")
-	IconArrowUp       = icon("arrow-up")
-	IconArrowDown     = icon("arrow-down")
-	IconChevronDown   = icon("chevron-down")
-	IconChevronUp     = icon("chevron-up")      // 查找栏「上一个」、收起
-	IconChevronBack   = icon("chevron-back")    // 看大图的上一张
-	IconForward       = icon("chevron-forward") // 行尾箭头
-	IconExpand        = icon("expand")
-	IconCollapse      = icon("collapse")
-	IconStop          = icon("stop")
-	IconPaperclip     = icon("paperclip")
-	IconSparkle       = icon("sparkle")
-	IconBolt          = icon("bolt")
-	IconWrench        = icon("wrench")
-	IconBranch        = icon("branch")
-	IconPuzzle        = icon("puzzle")
-	IconGlobe         = icon("globe")
-	IconLightbulb     = icon("lightbulb")
-	IconSearchText    = icon("search-text")
-	IconNewChat       = icon("new-chat")
-	IconPhone         = icon("phone")
-	IconSwipe         = icon("swipe")
-	IconTap           = icon("tap")
-	IconTerminal      = icon("terminal")
-	IconServer        = icon("server")
-	IconWarning       = icon("warning")
-	IconClock         = icon("clock")
-	IconInfo          = icon("info")           // 设置里的版本
-	IconArchive       = icon("archive")        // 归档：侧栏底部看归档的入口与多选归档（同 ZetaIcons.kt 的 Archive）
-	IconUnarchive     = icon("unarchive")      // 取消归档：多选底栏取消归档（同 ZetaIcons.kt 的 Unarchive）
-	IconExit          = icon("exit")           // 结束对话：多选底栏结束（同 ZetaIcons.kt 的 Exit）
-	IconHarnessClaude = icon("harness-claude") // Claude Code 工具标识
-	IconHarnessAgy    = icon("harness-agy")    // Antigravity 工具标识
-	IconHarnessCodex  = icon("harness-codex")  // Codex 工具标识
-	IconWrapText      = icon("wrap-text")      // 自动折行开关（同 ZetaIcons.kt 的 WrapText）
-	IconCode          = icon("code")           // 代码与配置（同 ZetaIcons.Code）
-	IconSheet         = icon("sheet")          // 表格文件（同 ZetaIcons.Sheet）
-	IconPlus          = icon("plus")           // 添加入口（同 ZetaIcons.Plus）
+	IconUltra        = icon("ultra")
+	IconPersistent   = icon("persistent")
+	IconBack         = icon("back")
+	IconMore         = icon("more")
+	IconCopy         = icon("copy")
+	IconSearch       = icon("search")
+	IconSettings     = icon("settings")
+	IconOK           = icon("ok")
+	IconDelete       = icon("delete")
+	IconRefresh      = icon("refresh")
+	IconEdit         = icon("edit")
+	IconClose        = icon("close")
+	IconFile         = icon("file")
+	IconFolder       = icon("folder")
+	IconTodo         = icon("select-all")
+	IconTimer        = icon("timer")
+	IconImage        = icon("image")
+	IconFavorites    = icon("favorites")
+	IconLink         = icon("link")
+	IconPin          = icon("pin")
+	IconTheme        = icon("theme")    // 设置里的外观
+	IconDownload     = icon("download") // 看大图的保存
+	IconBrand        = icon("brand")
+	IconAsk          = icon("reply-all")
+	IconOutline      = icon("outline")
+	IconArrowUp      = icon("arrow-up")
+	IconArrowDown    = icon("arrow-down")
+	IconChevronDown  = icon("chevron-down")
+	IconChevronUp    = icon("chevron-up")      // 查找栏「上一个」、收起
+	IconChevronBack  = icon("chevron-back")    // 看大图的上一张
+	IconForward      = icon("chevron-forward") // 行尾箭头
+	IconExpand       = icon("expand")
+	IconCollapse     = icon("collapse")
+	IconStop         = icon("stop")
+	IconPaperclip    = icon("paperclip")
+	IconSparkle      = icon("sparkle")
+	IconBolt         = icon("bolt")
+	IconWrench       = icon("wrench")
+	IconBranch       = icon("branch")
+	IconPuzzle       = icon("puzzle")
+	IconGlobe        = icon("globe")
+	IconLightbulb    = icon("lightbulb")
+	IconSearchText   = icon("search-text")
+	IconNewChat      = icon("new-chat")
+	IconPhone        = icon("phone")
+	IconSwipe        = icon("swipe")
+	IconTap          = icon("tap")
+	IconTerminal     = icon("terminal")
+	IconServer       = icon("server")
+	IconWarning      = icon("warning")
+	IconClock        = icon("clock")
+	IconInfo         = icon("info")          // 设置里的版本
+	IconArchive      = icon("archive")       // 归档：侧栏底部看归档的入口与多选归档（同 ZetaIcons.kt 的 Archive）
+	IconUnarchive    = icon("unarchive")     // 取消归档：多选底栏取消归档（同 ZetaIcons.kt 的 Unarchive）
+	IconExit         = icon("exit")          // 结束对话：多选底栏结束（同 ZetaIcons.kt 的 Exit）
+	IconHarnessAgy   = icon("harness-agy")   // Antigravity 工具标识
+	IconHarnessCodex = icon("harness-codex") // Codex 工具标识
+	IconWrapText     = icon("wrap-text")     // 自动折行开关（同 ZetaIcons.kt 的 WrapText）
+	IconCode         = icon("code")          // 代码与配置（同 ZetaIcons.Code）
+	IconSheet        = icon("sheet")         // 表格文件（同 ZetaIcons.Sheet）
+	IconPlus         = icon("plus")          // 添加入口（同 ZetaIcons.Plus）
 )
 
 // 文件类型图标，路径同 MiuixSymbolIcons（Apache-2.0，https://github.com/compose-miuix-ui/miuix）。
@@ -150,10 +149,10 @@ var (
 	IconShieldBypass  = icon("shield-alert")
 )
 
-// 思考强度菜单里的 Ultracode 开关（同手机版 ZetaIcons.UltracodeOn、UltracodeOff）：开着是实心闪电，关着是同一道闪电的虚线轮廓。
+// 速度档菜单里的快慢图标（标准为虚线闪电，Fast 为实心闪电，Ultrafast 为双闪电）。
 var (
-	IconUltracodeOn  = icon("ultracode-on")
-	IconUltracodeOff = icon("ultracode-off")
+	IconSpeedFastOn  = icon("bolt-on")
+	IconSpeedFastOff = icon("bolt-off")
 	// IconBoltDouble 是速度档菜单里的 Ultrafast（同 ZetaIcons.BoltDouble）；标准、Fast 用上面两个
 	IconBoltDouble = icon("bolt-double")
 )
@@ -193,9 +192,9 @@ func Gauge(level, steps, bolts int) *ui.SVG {
 	return g
 }
 
-// ultracodeUnderGauge 是表盘下面那道大闪电露出来的下半截（同手机版 ZetaIcons 的 ULTRACODE_UNDER_GAUGE）：
+// speedFastUnderGauge 是加速档（Fast）表盘下面那道大闪电露出来的下半截：
 // 左上斜边、左折角、下尖、右斜边，上端截在表盘下方开口的上沿（y 14.4），和指针的轴心隔开。线宽 1.5，比刻度细一点。
-const ultracodeUnderGauge = `<path d="M7.71 14.4L6.6 16.3L11.4 16.3L9.8 21.9L15.01 14.4" stroke-width="1.5"/>`
+const speedFastUnderGauge = `<path d="M7.71 14.4L6.6 16.3L11.4 16.3L9.8 21.9L15.01 14.4" stroke-width="1.5"/>`
 const ultrafastUnderGauge = `<path d="M10.75 15.1 6.6 19.1H9.28L8.55 22 12.7 17.87H10.04ZM15.95 14.45 12.95 17.35H14.6L13.93 20.6 17.95 16.73H15.51Z" fill="currentColor" stroke="none"/>`
 
 func gaugeSVG(level, steps, bolts int) string {
@@ -211,7 +210,7 @@ func gaugeSVG(level, steps, bolts int) string {
 	fmt.Fprintf(&b, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="%g" stroke-linecap="round" stroke-linejoin="round">`, iconStroke)
 	switch bolts {
 	case 1:
-		b.WriteString(ultracodeUnderGauge)
+		b.WriteString(speedFastUnderGauge)
 	case 2:
 		b.WriteString(ultrafastUnderGauge)
 	}

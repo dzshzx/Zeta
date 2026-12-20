@@ -15,6 +15,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
@@ -25,7 +26,7 @@ func TestBridgeEndToEndWithInProcACP(t *testing.T) {
 		Options: bridgekit.Options{Title: "测试对话"},
 	})
 
-	h.sendStdin(map[string]any{"type": "control_request", "request_id": "init-1", "request": map[string]any{"subtype": "initialize"}})
+	h.sendStdin(busControlReq("init-1", bridgeproto.ControlInitialize, nil))
 	newReq := h.waitACP("session/new", func(m bridgekit.RPCMessage) bool { return m.Method == "session/new" })
 	h.sendACP(map[string]any{
 		"jsonrpc": "2.0", "method": "session/update",
@@ -55,11 +56,7 @@ func TestBridgeEndToEndWithInProcACP(t *testing.T) {
 		t.Fatalf("init response missing model or command: %s", initLine)
 	}
 
-	h.sendStdin(map[string]any{
-		"type":    "user",
-		"uuid":    "u-1",
-		"message": map[string]any{"content": []any{map[string]any{"type": "text", "text": "修改 a.go"}}},
-	})
+	h.sendStdin(busUserText("u-1", "修改 a.go"))
 	promptReq := h.waitACP("session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
 
 	h.sendACP(map[string]any{
@@ -94,13 +91,11 @@ func TestBridgeEndToEndWithInProcACP(t *testing.T) {
 
 	tracker := usage.New()
 	var sawPerm, sawPatch, sawAnswer, sawResult bool
-	permEv := h.waitOut("can_use_tool", func(ev map[string]any) bool {
+	var answerBuf strings.Builder
+	permEv := h.waitOut("permission_request", func(ev map[string]any) bool {
 		b, _ := json.Marshal(ev)
 		tracker.Observe(b)
-		if strings.Contains(string(b), `"type":"thinking"`) && !strings.Contains(string(b), `"fold":true`) {
-			t.Fatalf("thinking event missing fold:true: %s", b)
-		}
-		return ev["type"] == "control_request"
+		return ev["kind"] == string(bridgeproto.KindPermissionRequest)
 	})
 	sawPerm = true
 	h.sendStdin(allowResponseLine(permEv["request_id"].(string)))
@@ -138,25 +133,32 @@ func TestBridgeEndToEndWithInProcACP(t *testing.T) {
 		},
 	})
 
-	h.waitOut("result", func(ev map[string]any) bool {
+	h.waitOut("turn_result", func(ev map[string]any) bool {
 		b, _ := json.Marshal(ev)
 		line := string(b)
 		tracker.Observe(b)
-		if strings.Contains(line, `"structuredPatch"`) {
+		if ev["kind"] == string(bridgeproto.KindToolResult) && strings.Contains(line, `"hunks"`) {
 			sawPatch = true
 		}
-		if ev["type"] == "assistant" && strings.Contains(line, `"[说明](file:///repo/README.md#L5) [包](out/app.zip)"`) {
+		if ev["kind"] == string(bridgeproto.KindContentDelta) {
+			if p, ok := ev["payload"].(map[string]any); ok && p["block_kind"] == "text" {
+				if d, ok := p["delta"].(string); ok {
+					answerBuf.WriteString(d)
+				}
+			}
+		}
+		if ev["kind"] == string(bridgeproto.KindContentBlockStop) && strings.Contains(line, `"[说明](file:///repo/README.md#L5) [包](out/app.zip)"`) {
 			sawAnswer = true
 		}
-		if ev["type"] == "result" {
-			sawResult = strings.Contains(line, `"contextWindow":400000`)
+		if ev["kind"] == string(bridgeproto.KindTurnResult) {
+			sawResult = strings.Contains(line, `"context_window":400000`) && strings.Contains(line, `"thought_tokens":50`)
 			return true
 		}
 		return false
 	})
 
-	if !sawPerm || !sawPatch || !sawAnswer || !sawResult {
-		t.Fatalf("missing events: perm=%v patch=%v answer=%v result=%v", sawPerm, sawPatch, sawAnswer, sawResult)
+	if !sawPerm || !sawPatch || !sawAnswer || !sawResult || answerBuf.String() != "[说明](file:///repo/README.md#L5) [包](out/app.zip)" {
+		t.Fatalf("missing events: perm=%v patch=%v answer=%v result=%v buf=%q", sawPerm, sawPatch, sawAnswer, sawResult, answerBuf.String())
 	}
 	snap := tracker.Snapshot(nil)
 	if snap.ContextTokens == nil || *snap.ContextTokens != 12000 {
@@ -178,9 +180,9 @@ func TestAccumulateUsageMatchesAgySemantics(t *testing.T) {
 		OutputTokens:      413,
 		ThoughtTokens:     95,
 	}}
-	inTok, outTok, cacheRead, cacheWrite := b.accumulateUsageLocked(pr)
-	if inTok != 9323 || outTok != 413 || cacheRead != 25247 || cacheWrite != 0 {
-		t.Fatalf("got (%d,%d,%d,%d), want (9323,413,25247,0)", inTok, outTok, cacheRead, cacheWrite)
+	inTok, outTok, thoughtTok, cacheRead, cacheWrite := b.accumulateUsageLocked(pr)
+	if inTok != 9323 || outTok != 413 || thoughtTok != 95 || cacheRead != 25247 || cacheWrite != 0 {
+		t.Fatalf("got (%d,%d,%d,%d,%d), want (9323,413,95,25247,0)", inTok, outTok, thoughtTok, cacheRead, cacheWrite)
 	}
 
 	pr2 := acpPromptResult{Usage: &acpUsage{
@@ -188,9 +190,9 @@ func TestAccumulateUsageMatchesAgySemantics(t *testing.T) {
 		OutputTokens:  0,
 		ThoughtTokens: 120,
 	}}
-	in2, out2, _, _ := b.accumulateUsageLocked(pr2)
-	if in2 != 500 || out2 != 120 {
-		t.Fatalf("fallback got (%d,%d), want (500,120)", in2, out2)
+	in2, out2, thought2, _, _ := b.accumulateUsageLocked(pr2)
+	if in2 != 500 || out2 != 120 || thought2 != 120 {
+		t.Fatalf("fallback got (%d,%d,%d), want (500,120,120)", in2, out2, thought2)
 	}
 }
 
@@ -218,11 +220,11 @@ func TestBridgeConcurrentInitAndUnpromptedCleanup(t *testing.T) {
 		}
 	}()
 	h1.sendStdin(
-		map[string]any{"type": "control_request", "request_id": "i1", "request": map[string]any{"subtype": "initialize"}},
-		map[string]any{"type": "user", "uuid": "u1", "message": map[string]any{"content": "hi"}},
+		busControlReq("i1", bridgeproto.ControlInitialize, nil),
+		busUserText("u1", "hi"),
 	)
-	h1.waitOut("result", func(ev map[string]any) bool { return ev["type"] == "result" })
-	h1.sendStdin(map[string]any{"type": "control_request", "request_id": "e1", "request": map[string]any{"subtype": "end_session"}})
+	h1.waitOut("turn_result", func(ev map[string]any) bool { return ev["kind"] == string(bridgeproto.KindTurnResult) })
+	h1.sendStdin(busControlReq("e1", bridgeproto.ControlEndSession, nil))
 	h1.waitControlReply("e1")
 	h1.close()
 
@@ -246,9 +248,9 @@ func TestBridgeConcurrentInitAndUnpromptedCleanup(t *testing.T) {
 			}
 		}
 	}()
-	h2.sendStdin(map[string]any{"type": "control_request", "request_id": "i2", "request": map[string]any{"subtype": "initialize"}})
+	h2.sendStdin(busControlReq("i2", bridgeproto.ControlInitialize, nil))
 	h2.waitControlReply("i2")
-	h2.sendStdin(map[string]any{"type": "control_request", "request_id": "e2", "request": map[string]any{"subtype": "end_session"}})
+	h2.sendStdin(busControlReq("e2", bridgeproto.ControlEndSession, nil))
 	h2.waitControlReply("e2")
 	h2.close()
 
@@ -270,7 +272,7 @@ func TestBridgeModeMappingSystemPromptEffortTierAndSubagent(t *testing.T) {
 	})
 	h.b.supportsAppendSystemPrompt = true
 
-	h.sendStdin(map[string]any{"type": "control_request", "request_id": "init-1", "request": map[string]any{"subtype": "initialize"}})
+	h.sendStdin(busControlReq("init-1", bridgeproto.ControlInitialize, nil))
 	newReq := h.waitACP("session/new", func(m bridgekit.RPCMessage) bool { return m.Method == "session/new" })
 	if !strings.Contains(string(newReq.Params), "SYS_HINT_MARKER") {
 		t.Fatalf("systemPrompt should be in session/new _meta: %s", newReq.Params)
@@ -310,9 +312,9 @@ func TestBridgeModeMappingSystemPromptEffortTierAndSubagent(t *testing.T) {
 	initEv := h.waitControlReply("init-1")
 	initLineBytes, _ := json.Marshal(initEv)
 	initLine := string(initLineBytes)
-	if !strings.Contains(initLine, `"supportedEffortLevels":["low","high","xhigh"]`) ||
-		!strings.Contains(initLine, `"supportsEffort":false`) ||
-		!strings.Contains(initLine, `"current_permission_mode":"acceptEdits"`) {
+	if !strings.Contains(initLine, `"supported_effort_levels":["low","high","xhigh"]`) ||
+		!strings.Contains(initLine, `"supports_effort":true`) ||
+		!strings.Contains(initLine, `"canonical":"acceptEdits"`) {
 		t.Fatalf("init checks failed: %s", initLine)
 	}
 	if reportedTier != "Google AI Ultra" {
@@ -320,8 +322,8 @@ func TestBridgeModeMappingSystemPromptEffortTierAndSubagent(t *testing.T) {
 	}
 
 	h.sendStdin(
-		map[string]any{"type": "control_request", "request_id": "m-1", "request": map[string]any{"subtype": "set_permission_mode", "mode": "acceptEdits"}},
-		map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "hello"}},
+		busControlReq("m-1", bridgeproto.ControlSetPermissionMode, func(r *bridgeproto.ControlRequestBody) { r.Mode = "acceptEdits" }),
+		busUserText("u-1", "hello"),
 	)
 	modeReq := h.waitACP("session/set_config_option", func(m bridgekit.RPCMessage) bool { return m.Method == "session/set_config_option" })
 	if !strings.Contains(string(modeReq.Params), `"value":"accept-edits"`) || strings.Contains(string(modeReq.Params), `"value":"acceptEdits"`) {
@@ -358,19 +360,19 @@ func TestBridgeModeMappingSystemPromptEffortTierAndSubagent(t *testing.T) {
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": promptReq.ID, "result": map[string]any{"stopReason": "end_turn"}})
 
 	var sawTaskStarted, sawAgentID, sawTaskNotif bool
-	h.waitOut("result", func(ev map[string]any) bool {
+	h.waitOut("turn_result", func(ev map[string]any) bool {
 		b, _ := json.Marshal(ev)
 		line := string(b)
-		if strings.Contains(line, `"subtype":"task_started"`) && strings.Contains(line, `"task_id":"99999999-8888-7777-6666-555555555555"`) && strings.Contains(line, `"tool_use_id":"sub-1"`) {
+		if ev["kind"] == string(bridgeproto.KindTaskStarted) && strings.Contains(line, `"task_id":"99999999-8888-7777-6666-555555555555"`) && strings.Contains(line, `"tool_use_id":"sub-1"`) {
 			sawTaskStarted = true
 		}
-		if strings.Contains(line, `"agentId":"99999999-8888-7777-6666-555555555555"`) {
+		if ev["kind"] == string(bridgeproto.KindToolResult) && strings.Contains(line, `"subagent_id":"99999999-8888-7777-6666-555555555555"`) {
 			sawAgentID = true
 		}
-		if strings.Contains(line, `"subtype":"task_notification"`) && strings.Contains(line, `"status":"completed"`) {
+		if ev["kind"] == string(bridgeproto.KindTaskCompleted) && strings.Contains(line, `"status":"completed"`) {
 			sawTaskNotif = true
 		}
-		return ev["type"] == "result"
+		return ev["kind"] == string(bridgeproto.KindTurnResult)
 	})
 	if !sawTaskStarted || !sawAgentID || !sawTaskNotif {
 		t.Fatalf("subagent checks failed: started=%v agentId=%v notif=%v", sawTaskStarted, sawAgentID, sawTaskNotif)
@@ -410,7 +412,7 @@ func TestBridgeClearDuringActiveTurnCancelsAndSerializes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	h.sendStdin(map[string]any{"type": "user", "uuid": "u1", "message": map[string]any{"content": "first turn"}})
+	h.sendStdin(busUserText("u1", "first turn"))
 	new1 := h.waitACP("first session/new", func(m bridgekit.RPCMessage) bool { return m.Method == "session/new" })
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": new1.ID, "result": map[string]any{"sessionId": sid1, "configOptions": []any{map[string]any{"id": "model", "currentValue": "gemini-4-pro"}}}})
 
@@ -419,11 +421,14 @@ func TestBridgeClearDuringActiveTurnCancelsAndSerializes(t *testing.T) {
 		"jsonrpc": "2.0", "method": "session/update",
 		"params": map[string]any{"sessionId": sid1, "update": map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "working..."}}},
 	})
-	// 消息编号在 /clear 前后不能重复：核心按它把流式片段和终稿对上，重复会把新回答写进旧条目
 	var msgIDs []string
 	noteMsg := func(ev map[string]any) {
-		if se, ok := ev["event"].(map[string]any); ok && se["type"] == "message_start" {
-			msgIDs = append(msgIDs, se["message"].(map[string]any)["id"].(string))
+		if ev["kind"] == string(bridgeproto.KindMessageStart) {
+			if p, ok := ev["payload"].(map[string]any); ok {
+				if id, ok := p["message_id"].(string); ok {
+					msgIDs = append(msgIDs, id)
+				}
+			}
 		}
 	}
 	h.waitOut("working chunk", func(ev map[string]any) bool {
@@ -432,13 +437,13 @@ func TestBridgeClearDuringActiveTurnCancelsAndSerializes(t *testing.T) {
 		return strings.Contains(string(b), `"working..."`)
 	})
 
-	h.sendStdin(map[string]any{"type": "user", "uuid": "u-queued", "message": map[string]any{"content": "should be cancelled"}})
+	h.sendStdin(busUserText("u-queued", "should be cancelled"))
 	pStep := h.waitACP("step-inject session/prompt", func(m bridgekit.RPCMessage) bool {
 		return m.Method == "session/prompt" && bridgekit.IDKey(m.ID) != bridgekit.IDKey(p1.ID)
 	})
 	h.sendStdin(
-		map[string]any{"type": "user", "uuid": "u-clear", "message": map[string]any{"content": "/clear"}},
-		map[string]any{"type": "user", "uuid": "u-after", "message": map[string]any{"content": "after clear"}},
+		busUserText("u-clear", "/clear"),
+		busUserText("u-after", "after clear"),
 	)
 
 	cancelReq := h.waitACP("session/cancel", func(m bridgekit.RPCMessage) bool { return m.Method == "session/cancel" })
@@ -489,14 +494,14 @@ func TestBridgeClearDuringActiveTurnCancelsAndSerializes(t *testing.T) {
 			sawQueuedCancel = true
 		case strings.Contains(line, `"command_uuid":"u-queued"`) && strings.Contains(line, `"state":"started"`):
 			sawQueuedFalseStart = true
-		case ev["type"] == "result" && strings.Contains(line, sid1):
+		case ev["kind"] == string(bridgeproto.KindTurnResult) && strings.Contains(line, sid1):
 			firstResultIdx = cur
-		case ev["type"] == "conversation_reset":
-			if !strings.Contains(line, `"new_conversation_id":"`+sid2+`"`) {
+		case ev["kind"] == string(bridgeproto.KindConversationReset):
+			if !strings.Contains(line, `"new_session_id":"`+sid2+`"`) {
 				t.Fatalf("unexpected reset event: %s", line)
 			}
 			resetIdx = cur
-		case resetIdx >= 0 && ev["type"] == "result" && strings.Contains(line, sid2):
+		case resetIdx >= 0 && ev["kind"] == string(bridgeproto.KindTurnResult) && strings.Contains(line, sid2):
 			sid2Results++
 			return sid2Results == 2
 		}
@@ -567,8 +572,8 @@ done
 		_ = outW.Close()
 	}()
 
-	_, _ = io.WriteString(inW, `{"type":"control_request","request_id":"i1","request":{"subtype":"initialize"}}`+"\n")
-	_, _ = io.WriteString(inW, `{"type":"control_request","request_id":"u1","request":{"subtype":"get_usage"}}`+"\n")
+	_, _ = inW.Write(append(busControlReq("i1", bridgeproto.ControlInitialize, nil), '\n'))
+	_, _ = inW.Write(append(busControlReq("u1", bridgeproto.ControlGetUsage, nil), '\n'))
 
 	sc := bufio.NewScanner(outR)
 	gotInit, gotUsage := false, false

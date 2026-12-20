@@ -20,7 +20,6 @@ import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.FileActivity
 import com.dzshzx.zeta.core.FileActivityKind
 import com.dzshzx.zeta.core.ToolDetailData
-import com.dzshzx.zeta.core.ToolStatus
 import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
@@ -61,7 +60,7 @@ internal fun FileActivitySheet(
     val context = LocalContext.current
     val filePreview = LocalFilePreviewHost.current
     val bridge = LocalHubBridge.current
-    val shouldFetchFull = show && step.status != ToolStatus.Running && step.canFetchDetail()
+    val shouldFetchFull = show && !step.running && step.canFetchDetail()
     val fullDetail = rememberToolDetailData(step, load = shouldFetchFull, full = true)
     val activeView =
         fullDetail?.fileActivityView ?: previewDetail?.fileActivityView ?: step.fileActivityPreview

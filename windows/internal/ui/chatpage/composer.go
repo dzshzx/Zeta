@@ -1,7 +1,9 @@
 package chatpage
 
 import (
+	"cmp"
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
@@ -32,7 +34,7 @@ func (a *Page) composer(p *chatPane) {
 		a.agentMentions(p)
 		chatBranch(func() slashKeyState {
 			text, caret := p.slashInput()
-			return slashKeyState{text, p.slash.dismissed, p.slash.chosen, caret, p.revs.Commands, p.acts.editing != nil, p.tool()}
+			return slashKeyState{text, p.slash.dismissed, p.slash.chosen, caret, p.revs.Commands, p.tool()}
 		}, func() { a.slashList(p) })
 		a.composerAttachments(p)
 		ui.Row().Key("editor").Style(style.Width(style.Fill), style.Align(style.Start), style.When(expanded, style.Grow(1), style.MinHeight(0))).Children(func() {
@@ -102,7 +104,6 @@ type slashKeyState struct {
 	text, dismissed string
 	selected, caret int
 	commands        uint64
-	editing         bool
 	tool            string
 }
 
@@ -114,14 +115,15 @@ func (a *Page) composerToolbar(p *chatPane, ready func() bool) {
 			ui.Show(viewstate.Bind(ready), a.attachMenu)
 			ui.Show(viewstate.Bind(func() bool { return p.src.Conv != nil }), func() {
 				type modeKey struct {
-					mode     chat.Mode
-					tool     string
-					allow    *chat.AllowAll
-					devices  uint64
-					showName bool
+					mode      chat.Mode
+					tool      string
+					allow     *chat.AllowAll
+					devices   uint64
+					showName  bool
+					configKey string
 				}
 				chatBranch(func() modeKey {
-					return modeKey{p.state.Mode, p.tool(), p.state.AllowAll, a.hub.StateRevs().Devices, a.chatStreamWidth(p) >= modeLabelWidth}
+					return modeKey{p.state.Mode, p.tool(), p.state.AllowAll, a.hub.StateRevs().Devices, a.chatStreamWidth(p) >= modeLabelWidth, configOptionsKey(p.state.ConfigOptions)}
 				}, func() { a.modeMenu(p, a.chatStreamWidth(p) >= modeLabelWidth) })
 				a.newChatHostButton(p)
 				ui.Show(viewstate.Bind(p.canSwitchHarness), func() {
@@ -139,10 +141,10 @@ func (a *Page) composerToolbar(p *chatPane, ready func() bool) {
 					model         *modelMenuCache
 					applied       string
 					effort, speed *string
-					ultracode     *chat.Ultracode
+					configKey     string
 				}
 				chatBranch(func() effortKey {
-					return effortKey{menu.Get(), p.state.Usage.AppliedEffort, p.state.Effort, p.state.Speed, p.state.Ultracode}
+					return effortKey{menu.Get(), p.state.Usage.AppliedEffort, p.state.Effort, p.state.Speed, configOptionsKey(p.state.ConfigOptions)}
 				}, func() { a.effortMenu(p, menu.Peek().spec) })
 				a.usageButton(p, func() chat.ModelMenuSpec { return menu.Peek().spec })
 				a.hostLoadChip(p)
@@ -166,7 +168,7 @@ func (a *Page) composerToolbar(p *chatPane, ready func() bool) {
 
 func sendable(p *chatPane, text string) bool {
 	at := &p.att
-	return !p.acts.editing.pending() && comp.CanSend(true, at.Uploading(), text, len(at.Images), len(at.Entries()))
+	return comp.CanSend(true, at.Uploading(), text, len(at.Images), len(at.Entries()))
 }
 
 func (a *Page) attachMenu() {
@@ -203,9 +205,6 @@ func (a *Page) sendWith(text string, clear func()) (sent bool) {
 			p.editorExpanded = false
 		}
 	}()
-	if p.acts.editing != nil {
-		return a.submitEdit(p, text, clear)
-	}
 	if cmd := settingsCommand(p, text); cmd != "" {
 		ok := a.shell.OpenDeviceSettings(p.src.Backend, p.tool(), cmd == chat.PermissionsCommand, a.chatCwd(p))
 		if ok && clear != nil {
@@ -238,24 +237,45 @@ func (a *Page) sendWith(text string, clear func()) (sent bool) {
 		return a.hub.SendUser(ctx, conv, coreapi.Outgoing{Text: m.Text, Images: m.Images, Files: m.Files})
 	}, func(err error) {
 		if err != nil {
-			a.failedSend(p, m, nil, err)
+			a.failedSend(p, m, err)
 		}
 	})
 	return true
 }
 
 // modeMenu 是权限模式（同 Composer.kt 的 PermissionModeChip）：用户在这个对话里选的，没选过时是进程此刻用的。按钮上窄窗只画盾牌，
-// 模式名写在悬停提示和读屏名字里（「权限模式：逐项确认」）。模式清单、风险等级与模式名均从工具描述读取；
+// 模式名写在悬停提示和读屏名字里（「权限模式：逐项确认」）。模式清单、风险等级与模式名优先从工具描述读取，
+// 同时无损映射 ACP 原生模式（Mode.Native）与动态下发的 configOptions[category="mode"]。
 // 工具描述里有「本对话全部放行」（caps.allow_all）的分两组，「模式」下面隔一条线是「工具放行」的「本对话全部放行」。
 // 有逐项权限（permission_fields）的每项一组，选了只管这个对话，再点一次取消，没选的照设置。
 func (a *Page) modeMenu(p *chatPane, showName bool) {
 	info := a.harness(p)
+	modeOpt := findConfigOption(p.state.ConfigOptions, "mode", "mode")
 	current := p.state.Mode.Effective()
+	if current == "" && modeOpt != nil {
+		current = modeOpt.CurrentValue
+	}
+	native := strings.TrimSpace(p.state.Mode.Native)
 	label := comp.ModeLabelForInfo(info, current)
+	if _, known := info.PermissionModeOption(current); !known && current != "" {
+		if modeOpt != nil {
+			for _, ch := range modeOpt.Options {
+				if ch.Value == current || (native != "" && ch.Value == native) {
+					label = cmp.Or(ch.Name, ch.Value)
+					break
+				}
+			}
+		} else if native != "" {
+			label = native
+		}
+	}
 	allowAll := p.state.AllowAll
 	icon := modeIcon(info.PermissionModeRisk(current), allowAll)
 	allowAllGroup := info.Caps.AllowAll
 	description := locales.ComposerPermissionMode(label)
+	if native != "" && native != current && native != label {
+		description += " (" + native + ")"
+	}
 	// 全部放行会覆盖当前模式，工具栏和读屏都要说清实际生效的权限。
 	if allowAll != nil && allowAll.On {
 		label = locales.ComposerAllowAll()
@@ -272,13 +292,43 @@ func (a *Page) modeMenu(p *chatPane, showName bool) {
 			ui.Icon(icon).Style(style.Width(widget.BarIconSize), style.Height(widget.BarIconSize), style.TextColor(ink))
 		})
 	}, func(m *widget.Menu) {
+		staticModes := info.In(i18n.Locale()).PermissionModeOptions
 		if allowAllGroup {
 			m.Heading(locales.ComposerModeGroup())
 		}
-		for _, mode := range info.In(i18n.Locale()).PermissionModeOptions {
-			m.Choice(mode.Label, mode.Value == current).OnClick(viewstate.Action(func() {
-				a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetMode(ctx, &mode.Value) })
+		for _, mode := range staticModes {
+			modeVal := mode.Value
+			m.Choice(mode.Label, modeVal == current).OnClick(viewstate.Action(func() {
+				a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetMode(ctx, &modeVal) })
 			}))
+		}
+		if modeOpt != nil && len(modeOpt.Options) > 0 {
+			var extra []chat.ConfigOptionChoice
+			for _, ch := range modeOpt.Options {
+				if !slices.ContainsFunc(staticModes, func(o sessionproto.HarnessOption) bool { return o.Value == ch.Value }) {
+					extra = append(extra, ch)
+				}
+			}
+			if len(extra) > 0 {
+				if len(staticModes) > 0 {
+					m.Separator()
+				}
+				lastGroup := ""
+				for _, ch := range extra {
+					if ch.Group != "" && ch.Group != lastGroup {
+						m.Heading(ch.Group)
+						lastGroup = ch.Group
+					}
+					val := ch.Value
+					on := val == current || (native != "" && val == native)
+					it := m.Choice(cmp.Or(ch.Name, val), on).OnClick(viewstate.Action(func() {
+						a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetMode(ctx, &val) })
+					}))
+					if ch.Description != "" {
+						it.Tooltip(ch.Description)
+					}
+				}
+			}
 		}
 		for _, f := range comp.PermissionMenus(info, current) {
 			m.Separator()
@@ -359,10 +409,13 @@ func (a *Page) harnessMenu(p *chatPane) {
 }
 
 func (a *Page) setChatHarness(p *chatPane, h string) {
-	h = sessionproto.NormalizeHarness(h)
+	parsed, err := sessionproto.ParseHarness(h)
+	if err != nil {
+		return
+	}
 	p.harness = nil
-	p.src.Session.Harness = h
-	a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetHarness(ctx, h) })
+	p.src.Session.Harness = parsed
+	a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetHarness(ctx, parsed) })
 }
 
 // 输入框的行数：空着时就有 composerMinLines 行高（桌面上地方够，一行高的框看着像单行输入、长消息也不好写），

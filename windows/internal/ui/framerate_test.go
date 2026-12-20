@@ -32,7 +32,7 @@ func TestRuntimeFrameRates(t *testing.T) {
 	hubfix.ServeChats(d, answers)
 	host := hubfix.AddHosts(t, h, d, "box")[0]
 	d.Push(host.ID, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
-		{ID: "s1", Backend: host.ID, File: "/home/box/.claude/projects/-w/s1.jsonl", Title: "帧率测试", Cwd: "/home/box/web", Updated: at(14)},
+		{ID: "s1", Backend: host.ID, File: "/home/box/.gemini/antigravity-cli/brain/s1/transcript.jsonl", Title: "帧率测试", Cwd: "/home/box/web", Harness: "agy", Updated: at(14)},
 	}})
 
 	tt := tester.New(t, app.View, 1280, 860)

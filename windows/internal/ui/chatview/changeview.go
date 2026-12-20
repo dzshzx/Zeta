@@ -29,15 +29,19 @@ type changeView struct {
 }
 
 func (ch *Chat) changeView(s items.Step) *changeView {
-	if s.Diff == nil {
+	diff := s.Diff
+	if diff == nil && len(s.Diffs) > 0 {
+		d := s.Diffs[0]
+		diff = &d
+	}
+	if diff == nil {
 		return nil
 	}
 	if v, ok := ch.changes[s.ID]; ok {
 		return v
 	}
-	diff := s.Diff
 	if diff.Deferred {
-		if cached, ok := ch.toolDetails[s.ID].readyDiff(s.Status == items.ToolRunning, s.DetailVer); ok {
+		if cached, ok := ch.toolDetails[s.ID].readyDiff(s.Running(), s.DetailVer); ok {
 			diff = cached
 		}
 	}
@@ -45,6 +49,29 @@ func (ch *Chat) changeView(s items.Step) *changeView {
 	v.added, v.removed, v.total = diff.Counts()
 	ch.changes[s.ID] = v
 	return v
+}
+
+func (ch *Chat) extraChangeViews(s items.Step) []*changeView {
+	if len(s.Diffs) <= 1 {
+		return nil
+	}
+	start := 1
+	if s.Diff != nil && s.Diffs[0].Path != s.Diff.Path {
+		start = 0
+	}
+	out := make([]*changeView, 0, len(s.Diffs)-start)
+	for i := start; i < len(s.Diffs); i++ {
+		key := s.ID + "#diff:" + strconv.Itoa(i)
+		v, ok := ch.changes[key]
+		if !ok {
+			d := s.Diffs[i]
+			v = &changeView{change: &d, expanded: ui.NewSignal(false)}
+			v.added, v.removed, v.total = d.Counts()
+			ch.changes[key] = v
+		}
+		out = append(out, v)
+	}
+	return out
 }
 
 func (v *changeView) applyDiff(d *items.Diff) {
@@ -221,7 +248,7 @@ func changeCounts(added, removed int) {
 func (ch *Chat) changeCard(s items.Step, v *changeView, header bool) {
 	c := ui.Current()
 	k := widget.Of()
-	running := s.Status == items.ToolRunning
+	running := s.Running()
 	body := func(label string) {
 		loading := false
 		if v.change.Deferred && ch.LoadToolDetail != nil && s.ID != "" {

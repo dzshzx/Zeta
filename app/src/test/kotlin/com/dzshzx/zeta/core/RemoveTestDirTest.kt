@@ -4,7 +4,6 @@ import java.io.File
 import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -101,8 +100,8 @@ class RemoveTestDirTest {
     }
 
     @Test
-    fun ruleCleansUpEvenWhenSkippedByAssumeTrue() {
-        val rule = TestDir("zeta-rule-skip")
+    fun ruleCleansUpEvenWhenTestThrows() {
+        val rule = TestDir("zeta-rule-throw")
         var created: File? = null
         val statement =
             rule.apply(
@@ -110,14 +109,14 @@ class RemoveTestDirTest {
                     override fun evaluate() {
                         created = rule.file
                         assertTrue(rule.file.isDirectory)
-                        assumeTrue("模拟条件跳过", false)
+                        error("simulated failure")
                     }
                 },
-                Description.createTestDescription(javaClass, "skip"),
+                Description.createTestDescription(javaClass, "throw"),
             )
         runCatching { statement.evaluate() }
         assertTrue("Rule 应该已创建临时目录", created != null)
-        assertFalse("assumeTrue 跳过后 Rule 仍应删掉临时目录", created!!.exists())
+        assertFalse("异常抛出后 Rule 仍应删掉临时目录", created!!.exists())
     }
 
     @Test

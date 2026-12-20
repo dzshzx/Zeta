@@ -102,23 +102,22 @@ func (s State) ConvByID(id string) *Chat {
 
 // Device 是一台设备。
 type Device struct {
-	ID                 string `json:"id"`
-	Name               string `json:"name"`
-	CustomName         string `json:"custom_name,omitempty"`
-	Hostname           string `json:"hostname,omitempty"`
-	Target             string `json:"target"`
-	Home               string `json:"home"`
-	DefaultCwd         string `json:"default_cwd,omitempty"`
-	Off                bool   `json:"off"`
-	HostKey            string `json:"host_key,omitempty"`
-	Fingerprint        string `json:"fingerprint"`
-	Key                string `json:"key,omitempty"`
-	DefaultHarness     string `json:"default_harness,omitempty"`
-	AutoTitle          bool   `json:"auto_title"`
-	AutoCompactPercent int    `json:"auto_compact_percent,omitempty"`
-	IdleMinutes        int    `json:"idle_minutes"`
-	SettingsReady      bool   `json:"settings_ready,omitempty"`
-	Unavailable        string `json:"unavailable,omitempty"`
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	CustomName     string `json:"custom_name,omitempty"`
+	Hostname       string `json:"hostname,omitempty"`
+	Target         string `json:"target"`
+	Home           string `json:"home"`
+	DefaultCwd     string `json:"default_cwd,omitempty"`
+	Off            bool   `json:"off"`
+	HostKey        string `json:"host_key,omitempty"`
+	Fingerprint    string `json:"fingerprint"`
+	Key            string `json:"key,omitempty"`
+	DefaultHarness string `json:"default_harness,omitempty"`
+	AutoTitle      bool   `json:"auto_title"`
+	IdleMinutes    int    `json:"idle_minutes"`
+	SettingsReady  bool   `json:"settings_ready,omitempty"`
+	Unavailable    string `json:"unavailable,omitempty"`
 	// Harnesses 是这台的工具描述（连上过它的核心时是它下发的，否则是中枢编进去的），叫法已按界面语言说好（harnesses.go）。
 	Harnesses *[]sessionproto.HarnessInfo `json:"harnesses"`
 }
@@ -196,8 +195,8 @@ type Chat struct {
 	Process           bool                                     `json:"process"`
 	CanEnd            bool                                     `json:"can_end,omitempty"`
 	Composer          OptionalField[*Composer]                 `json:"composer,omitzero"`
-	CanRewind         bool                                     `json:"can_rewind"`
-	Rewinding         bool                                     `json:"rewinding"`
+	ConfigOptions     OptionalField[[]chat.ConfigOption]       `json:"config_options,omitzero"`
+	StopReason        string                                   `json:"stop_reason,omitempty"`
 	EarlierLoading    bool                                     `json:"earlier_loading"`
 	Occupant          *sessionproto.Occupancy                  `json:"occupant"`
 	Handing           bool                                     `json:"handing"`
@@ -215,26 +214,27 @@ type Chat struct {
 }
 
 type chatFieldMask struct {
-	commands    bool
-	composer    bool
-	tasks       bool
-	todos       bool
-	artifacts   bool
-	swarm       bool
-	agentTree   bool
-	crews       bool
-	recordSteps bool
-	prompts     bool
-	rawQueued   bool
+	commands      bool
+	composer      bool
+	configOptions bool
+	tasks         bool
+	todos         bool
+	artifacts     bool
+	swarm         bool
+	agentTree     bool
+	crews         bool
+	recordSteps   bool
+	prompts       bool
+	rawQueued     bool
 }
 
 var allChatFields = chatFieldMask{
-	commands: true, composer: true, tasks: true, todos: true,
+	commands: true, composer: true, configOptions: true, tasks: true, todos: true,
 	artifacts: true, swarm: true, agentTree: true, crews: true, prompts: true, rawQueued: true,
 }
 
 func (m chatFieldMask) any() bool {
-	return m.commands || m.composer || m.tasks || m.todos ||
+	return m.commands || m.composer || m.configOptions || m.tasks || m.todos ||
 		m.artifacts || m.swarm || m.agentTree || m.crews || m.recordSteps || m.prompts || m.rawQueued
 }
 
@@ -242,24 +242,23 @@ func (c *Core) device(x sshlink.Host) Device {
 	h := c.hub
 	cs, ready := h.CoreSettings(x.ID)
 	return Device{
-		ID:                 x.ID,
-		Name:               x.Name(),
-		CustomName:         x.CustomName,
-		Hostname:           x.Hostname,
-		Target:             x.Target,
-		Home:               x.Home,
-		DefaultCwd:         x.DefaultCwd,
-		Off:                x.Off,
-		HostKey:            x.HostKey,
-		Fingerprint:        x.Fingerprint(),
-		Key:                x.Key,
-		DefaultHarness:     cs.DefaultHarness,
-		AutoTitle:          cs.AutoTitle,
-		AutoCompactPercent: cs.AutoCompactPercent,
-		IdleMinutes:        cs.IdleMinutes,
-		SettingsReady:      ready,
-		Unavailable:        h.Unavailable(x.ID),
-		Harnesses:          c.harnesses(x.ID),
+		ID:             x.ID,
+		Name:           x.Name(),
+		CustomName:     x.CustomName,
+		Hostname:       x.Hostname,
+		Target:         x.Target,
+		Home:           x.Home,
+		DefaultCwd:     x.DefaultCwd,
+		Off:            x.Off,
+		HostKey:        x.HostKey,
+		Fingerprint:    x.Fingerprint(),
+		Key:            x.Key,
+		DefaultHarness: cs.DefaultHarness,
+		AutoTitle:      cs.AutoTitle,
+		IdleMinutes:    cs.IdleMinutes,
+		SettingsReady:  ready,
+		Unavailable:    h.Unavailable(x.ID),
+		Harnesses:      c.harnesses(x.ID),
 	}
 }
 
@@ -344,7 +343,9 @@ func (c *Core) buildChat(ch *hub.Chat, isFG bool, u *chat.Update, mask chatField
 	s := u.State
 	out.Process = s.Process
 	out.CanEnd = s.CanEnd()
-	out.Harness = sessionproto.NormalizeHarness(s.Harness)
+	if parsed, err := sessionproto.ParseHarness(s.Harness); err == nil {
+		out.Harness = parsed
+	}
 	out.Session = cmp.Or(s.Session, out.Session)
 	out.Title = cmp.Or(s.DisplayTitle(), out.Title)
 	if out.Title == "" {
@@ -356,7 +357,7 @@ func (c *Core) buildChat(ch *hub.Chat, isFG bool, u *chat.Update, mask chatField
 	out.Status = s.StatusIn(locale)
 	out.TurnActivity = u.TurnActivity
 	out.Model = s.ReportedModel
-	out.CanRewind, out.Rewinding, out.EarlierLoading, out.Occupant = s.CanRewind, s.Rewinding, s.EarlierLoading, s.Occupant
+	out.StopReason, out.EarlierLoading, out.Occupant = s.StopReason, s.EarlierLoading, s.Occupant
 	if s.Blocked {
 		card := chat.BuildHandoffCard(s.Occupant, out.Handing, out.HandoffProblem, h.Harnesses(ch.Backend), locale)
 		out.Handoff = &card
@@ -420,6 +421,9 @@ func fillEmptyChatFields(out *Chat, mask chatFieldMask) {
 	if mask.composer {
 		out.Composer = SomeField[*Composer](nil)
 	}
+	if mask.configOptions {
+		out.ConfigOptions = SomeSlice[chat.ConfigOption](nil)
+	}
 	if mask.commands {
 		out.Commands = SomeSlice[chat.Command](nil)
 	}
@@ -472,12 +476,15 @@ func (c *Core) fillChatLargeFields(out *Chat, ch *hub.Chat, isFG bool, u *chat.U
 		}
 		out.Composer = SomeField(comp)
 	}
+	if mask.configOptions {
+		out.ConfigOptions = SomeSlice(s.ConfigOptions)
+	}
 }
 
 func projectTodos(src []sessionproto.Todo, locale string) []Todo {
 	todos := make([]Todo, 0, len(src))
 	for _, t := range src {
-		todos = append(todos, Todo{Key: t.Key, Content: t.ContentIn(locale), ActiveForm: t.ActiveFormIn(locale), Status: t.Status})
+		todos = append(todos, Todo{Key: t.Key, Content: t.ContentIn(locale), ActiveForm: t.ActiveFormIn(locale), Status: t.Status, Priority: t.Priority})
 	}
 	return todos
 }
@@ -498,7 +505,7 @@ func fillAndroidScalarFields(out *Chat, s chat.State) {
 		out.ChosenModel = *s.Model
 
 	}
-	if s.Mode.User != "" || s.Mode.Process != "" || s.Mode.Shown != "" {
+	if s.Mode.User != "" || s.Mode.Process != "" || s.Mode.Shown != "" || s.Mode.Native != "" {
 		m := s.Mode
 		out.ConvMode = &m
 	}

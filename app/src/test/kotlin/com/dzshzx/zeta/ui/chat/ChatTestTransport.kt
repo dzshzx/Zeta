@@ -106,7 +106,7 @@ internal fun InMemoryHubTransport.pushChat(
     convId: String,
     full: Boolean = true,
     backend: String = Fixtures.workstation.id,
-    harness: String = Harnesses.CLAUDE,
+    harness: String = Harnesses.DEFAULT,
     cwd: String = Fixtures.workstation.defaultCwd,
     extra: JsonObjectBuilder.() -> Unit = {},
 ) {

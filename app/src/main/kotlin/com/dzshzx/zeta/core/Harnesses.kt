@@ -4,7 +4,6 @@ import com.dzshzx.zeta.core.hub.wire.HarnessCapsWire
 import com.dzshzx.zeta.core.hub.wire.HarnessInfoWire
 import com.dzshzx.zeta.core.hub.wire.HarnessOptionWire
 import com.dzshzx.zeta.core.hub.wire.HubWireJson
-import com.dzshzx.zeta.core.migration.ZetaPrefsMigration
 import com.dzshzx.zeta.i18n.coreSaid
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -17,15 +16,14 @@ import kotlinx.serialization.json.JsonObject
  * 定时任务、通知触发在应用一起来就要按能力规整存着的设置。
  */
 object Harnesses {
-    const val CLAUDE = ZetaPrefsMigration.LEGACY_CLAUDE_HARNESS
     const val AGY = "agy"
     const val CODEX = "codex"
 
-    /** 没说是哪种工具、名字认不出时用的（同核心 `harnessdef.Default`）：协议里没写工具的旧数据都是它的。 */
-    const val DEFAULT = CLAUDE
+    /** 新建对话时的默认工具（同核心 `harnessdef.DefaultNew`）：Antigravity 首优。 */
+    const val DEFAULT = AGY
 
-    /** 这一版 Android 认得的工具（有图标、有对应的配置页），先后同核心 `harnessdef.All`；描述里别的工具忽略。 */
-    val ALL: List<String> = listOf(CLAUDE, AGY, CODEX)
+    /** 当前活跃工具清单（同核心 `harnessdef.All`）：仅 Antigravity 与 Codex。 */
+    val ALL: List<String> = listOf(AGY, CODEX)
 
     /** 界面上列工具的先后：照打包的描述（核心 `harnessdef.Infos` 按界面名排好的），同中枢给桌面版的。 */
     val DISPLAY: List<String> by lazy { descs.keys.toList() }
@@ -34,15 +32,27 @@ object Harnesses {
         known(HarnessDesc.listOf(Json.parseToJsonElement(bundled())))
     }
 
-    /** [list] 里认得的工具，按工具名，先后照 [list]；不认识的工具（比这一版新的核心加的）忽略。 */
+    /** [list] 里认得的工具，按工具名，先后照 [list]；不认识的工具忽略。 */
     internal fun known(list: List<HarnessDesc>): Map<String, HarnessDesc> =
         list.filter { it.name in ALL }.associateBy { it.name }
 
-    fun normalize(value: String?): String = value?.takeIf { it in ALL } ?: DEFAULT
+    /** 严格解析活跃工具名（仅认 `agy` / `codex`），空串、`"claude"` 或未知值返回 null。 */
+    fun parseOrNull(value: String?): String? = value?.trim()?.takeIf { it in ALL }
 
-    /** 工具 [harness] 的描述；描述里没有这种工具时是只有工具名的空描述（叫法是工具名、能力全无、表为空）。 */
-    fun desc(harness: String?): HarnessDesc =
-        normalize(harness).let { descs[it] ?: HarnessDesc(it) }
+    /** 严格校验活跃工具名，非法时抛 [IllegalArgumentException]（fail-closed）。 */
+    fun require(value: String?): String =
+        parseOrNull(value)
+            ?: throw IllegalArgumentException("unsupported harness: ${value.orEmpty()}")
+
+    /** 仅用于新对话/界面选择回落到默认新建工具 [DEFAULT]；不会静默回落到已退役工具。 */
+    fun resolveOrDefault(value: String?): String = parseOrNull(value) ?: DEFAULT
+
+    /** 工具 [harness] 的描述；非活跃工具或描述缺失时返回空描述（叫法是工具名、能力全无、表为空）。 */
+    fun desc(harness: String?): HarnessDesc {
+        val raw = harness?.trim().orEmpty()
+        val active = parseOrNull(raw) ?: return HarnessDesc(raw.ifEmpty { DEFAULT })
+        return descs[active] ?: HarnessDesc(active)
+    }
 
     fun title(harness: String): String = desc(harness).title
 
@@ -160,31 +170,27 @@ data class HarnessTool(
         get() = coreSaid(labelCode, null, text)
 }
 
-/** 工具能做的事（核心的 `sessionproto.HarnessCaps`）。描述里没有的、认不出的都按没有。 */
+/** 工具能做的事（核心的 `sessionproto.Capabilities`）。描述里没有的、认不出的都按没有。 */
 data class HarnessCaps(
-    val mcpPanel: Boolean = false,
     val sandbox: Boolean = false,
     val allowAll: Boolean = false,
-    val autoCompact: Boolean = false,
     val autoCompactLimit: Boolean = false,
     val contextWindow: Boolean = false,
-    val autoMemory: Boolean = false,
     val ruleFiles: Boolean = false,
     val skillToggle: Boolean = false,
     val dollarSkillTrigger: Boolean = false,
     val toolPermission: Boolean = false,
     val permissionRules: Boolean = false,
-    val permissionExtras: Boolean = false,
     val autoTitle: Boolean = false,
+    val speed: Boolean = false,
     /** Subagent 编辑页能设思考强度 */
     val subagentEffort: Boolean = false,
     val subagentDeviceModels: Boolean = false,
     val subagentTools: Boolean = false,
     /** 子代理面板直接保留远程返回的完整模型名，不按输入栏精简规则映射 */
     val subagentRawModel: Boolean = false,
-    /** 思考强度怎么分档：[EFFORT_FIXED]、[EFFORT_PER_MODEL]，空串是不能设 */
+    /** 思考强度怎么分档：[EFFORT_PER_MODEL]，空串是不能设 */
     val effort: String = "",
-    val effortLevels: List<String> = emptyList(),
     /** 钩子启停方式：[HOOK_TOGGLE_PER_ENTRY]、[HOOK_TOGGLE_GLOBAL]，空串是无钩子页 */
     val hookToggle: String = "",
     /** 这种工具另有的配置页（`PAGE_*`） */
@@ -194,13 +200,12 @@ data class HarnessCaps(
         get() = effort == EFFORT_PER_MODEL
 
     companion object {
-        const val EFFORT_FIXED = "fixed"
         const val EFFORT_PER_MODEL = "per_model"
         const val HOOK_TOGGLE_PER_ENTRY = "per_entry"
         const val HOOK_TOGGLE_GLOBAL = "global"
         const val PAGE_AGY_SETTINGS = "agy_settings"
-        const val PAGE_AGY_PLUGINS = "agy_plugins"
-        const val PAGE_AGY_HOOKS = "agy_hooks"
+        const val PAGE_PLUGINS = "plugins"
+        const val PAGE_HOOKS = "hooks"
         const val PAGE_AGY_SIDECARS = "agy_sidecars"
     }
 }
@@ -357,13 +362,11 @@ data class HarnessDesc(
                 short = names?.short?.ifBlank { null } ?: title,
                 cli = names?.cli?.ifBlank { null } ?: title,
                 command = names?.command?.ifBlank { null } ?: name,
-                site = names?.site.orEmpty(),
                 provider = names?.provider.orEmpty(),
                 instructionsFile = files?.instructions.orEmpty(),
                 instructionsAltFile = files?.instructionsAlt.orEmpty(),
                 globalRulesFile = files?.globalRules.orEmpty(),
                 rulesDir = files?.rulesDir.orEmpty(),
-                memoryIndexFile = files?.memoryIndex.orEmpty(),
                 configDir = files?.configDir.orEmpty(),
                 agentsDir = files?.agents.orEmpty(),
                 skillsDir = files?.skills.orEmpty(),
@@ -376,7 +379,6 @@ data class HarnessDesc(
                 relayKeyHint = relay?.keyHint.orEmpty(),
                 relayUrlOptional = relay?.urlOptional == true,
                 ruleExample = wire.ruleExample,
-                effortCommand = wire.effortCommand,
                 caps = capsOf(wire.caps),
                 permissionModeOptions = optionsOf(wire.permissionModeOptions),
                 defaultMode = wire.defaultMode,
@@ -430,26 +432,22 @@ data class HarnessDesc(
                 HarnessCaps()
             } else {
                 HarnessCaps(
-                    mcpPanel = c.mcpPanel,
                     sandbox = c.sandbox,
                     allowAll = c.allowAll,
-                    autoCompact = c.autoCompact,
                     autoCompactLimit = c.autoCompactLimit,
                     contextWindow = c.contextWindow,
-                    autoMemory = c.autoMemory,
                     ruleFiles = c.ruleFiles,
                     skillToggle = c.skillToggle,
                     dollarSkillTrigger = c.dollarSkillTrigger,
                     toolPermission = c.toolPermission,
                     permissionRules = c.permissionRules,
-                    permissionExtras = c.permissionExtras,
                     autoTitle = c.autoTitle,
+                    speed = c.speed,
                     subagentEffort = c.subagentEffort,
                     subagentDeviceModels = c.subagentDeviceModels,
                     subagentTools = c.subagentTools,
                     subagentRawModel = c.subagentRawModel,
                     effort = c.effort,
-                    effortLevels = c.effortLevels.orEmpty(),
                     hookToggle = c.hookToggle,
                     pages = c.pages.orEmpty(),
                 )

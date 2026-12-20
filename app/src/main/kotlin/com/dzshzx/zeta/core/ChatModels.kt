@@ -21,10 +21,9 @@ sealed interface ChatItem {
 /**
  * [files] 是随消息送到主机上的附件路径。[uuid] 是这条消息在会话记录里的 uuid；不知道时为 null。
  *
- * 这一轮能做什么由核心算好（docs/core.md 的 conv.items）：[rewindable] 能编辑、重新生成、删除这一轮、还原代码；[forkable]
- * 能从这一轮之后分支；[roundLast] 是这一轮的操作行挂在哪一项下面，为 null 时只能从这条消息的菜单操作。真能做还要 conv.state 的 can_rewind。
+ * [forkable] 能从这一轮之后分支；[roundLast] 是这一轮的操作行挂在哪一项下面，为 null 时只能从这条消息的菜单操作。
  *
- * [peer] 不为 null 时这条是另一个 Claude Code 会话发来的（会话互通），值是发信会话的名字，[text] 是去掉外壳的正文；聊天页画成会话消息卡片，不挂用户消息的操作。
+ * [peer] 不为 null 时这条是另一个会话发来的（会话互通），值是发信会话的名字，[text] 是去掉外壳的正文；聊天页画成会话消息卡片，不挂用户消息的操作。
  */
 @Immutable
 data class UserItem(
@@ -34,13 +33,21 @@ data class UserItem(
     val files: List<String> = emptyList(),
     val uuid: String? = null,
     val turnId: String? = null,
-    val rewindable: Boolean = false,
     val forkable: Boolean = false,
     val roundLast: String? = null,
     val peer: String? = null,
     val peerSession: String? = null,
     val peerHarness: String? = null,
 ) : ChatItem
+
+/** 聊天列表里的一轮，从用户消息 [user] 起到下一条用户消息之前；[laterTurns] 是之后还有几轮。 */
+@Immutable data class Turn(val user: UserItem, val laterTurns: Int)
+
+/** 列表里的各轮，按顺序。 */
+fun userTurns(items: List<ChatItem>): List<Turn> {
+    val users = items.filterIsInstance<UserItem>()
+    return users.mapIndexed { i, user -> Turn(user, users.size - i - 1) }
+}
 
 /** 聊天里的一张图片，显示时才载入；[key] 兼作缓存键。 */
 @Immutable
@@ -275,6 +282,8 @@ data class ThinkingStep(
     override val startedAt: Long = 0L,
     /** 还在想时折叠起来的那一行，中枢已去掉 Markdown 标记；想完了或还没有可读内容时为空。 */
     val preview: String = "",
+    /** 独立思考 token 数（实时与磁盘一致）。 */
+    val thoughtTokens: Long = 0L,
 ) : WorkStep {
     override fun elapsedMs(now: Long): Long? =
         if (running && startedAt > 0L) (now - startedAt).coerceAtLeast(0L) else null
@@ -282,9 +291,27 @@ data class ThinkingStep(
 
 enum class ToolStatus {
     Running,
+    InProgress,
     Success,
     Failed,
 }
+
+/** 工具涉及的精确文件位置（含可选 1-based 行号）。 */
+@Immutable data class ToolLocation(val path: String, val line: Int? = null)
+
+/** 工具携带的实时或终态终端输出块。 */
+@Immutable
+data class ToolTerminalBlock(
+    val terminalId: String,
+    val command: String = "",
+    val cwd: String = "",
+    val output: String = "",
+    val outputDelta: String = "",
+    val truncated: Boolean = false,
+    val exitCode: Int? = null,
+    val signal: String = "",
+    val running: Boolean = false,
+)
 
 @Immutable
 data class ToolStep(
@@ -297,6 +324,12 @@ data class ToolStep(
     val images: List<ImageRef> = emptyList(),
     /** 改文件的工具改了什么、怎么画：核心下发的 `diff`。 */
     val diff: FileDiff? = null,
+    /** 工具单次调用产生多份文件变更时完整保留的全部 Diff。 */
+    val diffs: List<FileDiff> = emptyList(),
+    /** 工具调用涉及的完整文件与行号位置列表。 */
+    val locations: List<ToolLocation> = emptyList(),
+    /** 工具调用携带的实时或终态终端块列表。 */
+    val terminals: List<ToolTerminalBlock> = emptyList(),
     /** 参数里有长字符串被核心截断了（会话记录里读来的，截断处是 "\n…"），改文件的对比只画得出一部分。 */
     val clipped: Boolean = false,
     /** [result] 是核心写的话（已中断、命令没输出）时的种类码和参数（种类码即 helper/locales/zh-Hans.json 的键），按界面语言出字用。 */
@@ -311,7 +344,7 @@ data class ToolStep(
     /** 只读文件工具在内联携带结果时由核心预解析的头尾预览（<=10 行）；精简推送时为 null。 */
     val fileActivityPreview: FileActivityView? = null,
 ) : WorkStep {
-    /** 结果用界面语言说出来：核心写的按种类码出字，Claude Code 给的原样。 */
+    /** 结果用界面语言说出来：核心写的按种类码出字，原样返回的照原文。 */
     fun resultSaid(): String? =
         if (resultCode.isEmpty()) result else coreSaid(resultCode, resultArgs, result.orEmpty())
 
@@ -322,7 +355,7 @@ data class ToolStep(
 
     /** 这一步关联的文件路径，由核心识别。 */
     val filePath: String
-        get() = look.path
+        get() = look.path.ifEmpty { locations.firstOrNull()?.path.orEmpty() }
 
     /** 工具调用的已执行或总耗时（毫秒）：还在跑时算到 [now]，已完成时算到 [endedAt]；缺少起止时刻时为 null。 */
     override fun elapsedMs(now: Long): Long? {
@@ -333,7 +366,7 @@ data class ToolStep(
     }
 
     override val running: Boolean
-        get() = status == ToolStatus.Running
+        get() = status == ToolStatus.Running || status == ToolStatus.InProgress
 }
 
 /** 历史会话的概要（来自 ~/.claude/projects 下的记录文件）。 */

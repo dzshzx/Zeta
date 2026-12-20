@@ -74,9 +74,9 @@ type Line struct {
 	DroppedFrom   *float64 `json:"dropped_from,omitempty"`
 }
 
-// EffectiveTool 返回归属工具名；历史记录省略 tool 时返回 claude。
+// EffectiveTool 返回归属工具名（零空值回退）。
 func (l Line) EffectiveTool() string {
-	return cmp.Or(strings.TrimSpace(l.Tool), ToolClaude)
+	return strings.TrimSpace(l.Tool)
 }
 
 // EffectiveLimitID 返回额度池标识；历史记录省略 limit_id 时回退 window，再回退 seven_day。
@@ -210,7 +210,7 @@ func legacyStatePath(dir, acct string) string {
 }
 
 func normalizeTool(tool string) string {
-	return cmp.Or(strings.ToLower(strings.TrimSpace(tool)), ToolClaude)
+	return strings.ToLower(strings.TrimSpace(tool))
 }
 
 func normalizeAccount(tool, acct string) string {
@@ -257,13 +257,13 @@ func CleanPercent(p float64) float64 {
 // 记的是：更晚的周期；同一周期里更高的百分比；同一周期里比上一条低 DropMin 个点以上（带 dropped_from）。
 // 更早的周期迟到了、重置时刻无效或同一周期内未变/仅小幅回落时不记。
 func Next(e Entry, now int64, last Line) (line Line, ok bool) {
-	if e.ResetsAt <= 0 || !isFinite(e.Used) || !isFinite(e.Step) || e.Step < 0 {
+	tool := normalizeTool(e.Tool)
+	if tool == "" || e.ResetsAt <= 0 || !isFinite(e.Used) || !isFinite(e.Step) || e.Step < 0 {
 		return line, false
 	}
 	if last.ResetsAt > 0 && e.ResetsAt < last.ResetsAt-ResetsJitter {
 		return line, false
 	}
-	tool := normalizeTool(e.Tool)
 	acct := normalizeAccount(tool, e.Account)
 	limitID := cmp.Or(strings.TrimSpace(e.LimitID), Window)
 	winMins := e.WindowMinutes
@@ -305,6 +305,9 @@ func Append(dir string, e Entry, now time.Time) (recorded bool, err error) {
 		return false, nil
 	}
 	tool := normalizeTool(e.Tool)
+	if tool == "" {
+		return false, errors.New("额度读数缺少 tool")
+	}
 	acct := normalizeAccount(tool, e.Account)
 	limitID := cmp.Or(strings.TrimSpace(e.LimitID), Window)
 	winMins := e.WindowMinutes

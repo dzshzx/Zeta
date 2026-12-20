@@ -11,7 +11,7 @@ func TestQuotaPushDoesNotWakeAwayOrMarkComposerDirty(t *testing.T) {
 	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && !ch.Opening })
 	dc.pull(t, c)
 	waitHarnessesFetched(t, c, changed, id)
-	waitModelCatalogReady(t, c, changed, id, "")
+	waitModelCatalogReady(t, c, changed, id, "agy")
 	dc.pull(t, c)
 
 	l := d.Chat(id)
@@ -21,7 +21,7 @@ func TestQuotaPushDoesNotWakeAwayOrMarkComposerDirty(t *testing.T) {
 	call[OKReply](t, c, "away", map[string]any{"away": true, "watching": false})
 	drainChanged(t, c, changed)
 
-	l.Push(`{"type":"quota.snapshot","harness":"claude","five_hour":{"utilization":0.25}}`)
+	l.Push(`{"type":"quota.snapshot","harness":"agy","five_hour":{"utilization":0.25}}`)
 	settle(t, c)
 	select {
 	case <-changed:

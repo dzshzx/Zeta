@@ -198,7 +198,7 @@ class ZetaHubClientTest {
             writeText(
                 """
                 #!/bin/sh
-                echo '{"type":"hello","protocol":1,"pid":'$$'}'
+                echo '{"type":"hello","protocol":2,"pid":'$$'}'
                 while IFS= read -r line; do
                   id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
                   case "${'$'}line" in
@@ -258,7 +258,7 @@ class ZetaHubClientTest {
             writeText(
                 """
                 #!/bin/sh
-                echo '{"type":"hello","protocol":1,"pid":'$$'}'
+                echo '{"type":"hello","protocol":2,"pid":'$$'}'
                 while IFS= read -r line; do
                   id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
                   case "${'$'}line" in
@@ -299,7 +299,7 @@ class ZetaHubClientTest {
                 writeText(
                     """
                     #!/bin/sh
-                    echo '{"type":"hello","protocol":1,"pid":'$$'}'
+                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
                     while IFS= read -r line; do
                       id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
                       case "${'$'}line" in
@@ -369,7 +369,7 @@ class ZetaHubClientTest {
                 writeText(
                     """
                     #!/bin/sh
-                    echo '{"type":"hello","protocol":1,"pid":'$$'}'
+                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
                     while IFS= read -r line; do
                       id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
                       case "${'$'}line" in
@@ -420,7 +420,7 @@ class ZetaHubClientTest {
                 writeText(
                     """
                     #!/bin/sh
-                    echo '{"type":"hello","protocol":1,"pid":'$$'}'
+                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
                     while IFS= read -r line; do
                       id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
                       case "${'$'}line" in
@@ -476,7 +476,7 @@ class ZetaHubClientTest {
                 writeText(
                     """
                     #!/bin/sh
-                    echo '{"type":"hello","protocol":1,"pid":'$$'}'
+                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
                     while IFS= read -r line; do
                       id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
                       case "${'$'}line" in
@@ -526,7 +526,7 @@ class ZetaHubClientTest {
                 writeText(
                     """
                     #!/bin/sh
-                    echo '{"type":"hello","protocol":1,"pid":'$$'}'
+                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
                     while IFS= read -r line; do
                       id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
                       case "${'$'}line" in
@@ -778,7 +778,7 @@ class ZetaHubClientTest {
                     """
                     #!/bin/sh
                     echo "zeta: 启动日志一行" >&2
-                    echo '{"type":"hello","pid":'$$'}'
+                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
                     read -r line
                     id=${'$'}(printf '%s' "${'$'}line" | sed -n 's/^{"method":"init","id":\([0-9]*\).*/\1/p')
                     echo '{"type":"reply","id":'${'$'}id',"result":{"seq":1}}'
@@ -816,7 +816,7 @@ class ZetaHubClientTest {
                 writeText(
                     """
                     #!/bin/sh
-                    echo '{"type":"hello","protocol":1,"pid":'$$'}'
+                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
                     snaps=0
                     while IFS= read -r line; do
                       id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
@@ -863,5 +863,274 @@ class ZetaHubClientTest {
         client.call("ping")
         assertEquals("全生命周期只应拉取 2 次（1 次失败 + 1 次成功）", listOf("1", "2"), countFile.readLines())
         assertNull("不应重复派发第二份初始快照", delivered.poll(200, TimeUnit.MILLISECONDS))
+    }
+
+    @Test
+    fun protocolV2HandshakeSendsProtocolInInitAndSucceeds() {
+        val initLog = File(tempDir, "init-v2.log")
+        val script =
+            File(tempDir, "v2-ok-hub.sh").apply {
+                writeText(
+                    """
+                    #!/bin/sh
+                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
+                    while IFS= read -r line; do
+                      id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
+                      case "${'$'}line" in
+                        *'"method":"init"'*)
+                          echo "${'$'}line" > "${initLog.path}"
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":3}}' ;;
+                        *'"call":"ping"'*)
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"pong":true}}' ;;
+                        *'"method":"shutdown"'*)
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}'
+                          exit 0 ;;
+                      esac
+                    done
+                    """
+                        .trimIndent() + "\n",
+                )
+                setExecutable(true)
+            }
+
+        val client = newClient { script }
+        val pid = client.start()
+        assertTrue(pid > 0L)
+        assertTrue(client.isRunning)
+        assertEquals(3L, client.stateSeq)
+        val initLine = initLog.readText().trim()
+        assertTrue("init 必须显式携带 protocol:2（实际：$initLine）", initLine.contains("\"protocol\":2"))
+        assertTrue(client.call("ping").jsonObject.flag("pong"))
+        assertTrue(appExits.isEmpty())
+    }
+
+    @Test
+    fun helloMissingProtocolEntersTerminalFailureWithoutExitAppOrRespawn() {
+        assertHelloProtocolMismatchTerminal(
+            name = "missing-protocol",
+            helloLine = """echo '{"type":"hello","pid":'$$'}'""",
+        )
+    }
+
+    @Test
+    fun helloNonIntegerProtocolEntersTerminalFailureWithoutExitAppOrRespawn() {
+        assertHelloProtocolMismatchTerminal(
+            name = "string-protocol",
+            helloLine = """echo '{"type":"hello","protocol":"2","pid":'$$'}'""",
+        )
+    }
+
+    @Test
+    fun helloWrongProtocolVersionV1AndV99EnterTerminalFailureWithoutExitAppOrRespawn() {
+        assertHelloProtocolMismatchTerminal(
+            name = "v1-protocol",
+            helloLine = """echo '{"type":"hello","protocol":1,"pid":'$$'}'""",
+        )
+        assertHelloProtocolMismatchTerminal(
+            name = "v99-protocol",
+            helloLine = """echo '{"type":"hello","protocol":99,"pid":'$$'}'""",
+        )
+    }
+
+    @Test
+    fun initProtocolMismatchReplyEntersTerminalFailureWithoutExitAppOrRespawn() {
+        listOf(false, true).forEach { exitImmediately ->
+            val tag = if (exitImmediately) "exit" else "stay"
+            val spawns = File(tempDir, "init-mismatch-$tag.spawns")
+            val script =
+                File(tempDir, "init-mismatch-$tag.sh").apply {
+                    writeText(
+                        """
+                        #!/bin/sh
+                        echo $$ >> "${spawns.path}"
+                        echo '{"type":"hello","protocol":2,"pid":'$$'}'
+                        read -r line
+                        id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
+                        echo '{"type":"reply","id":'${'$'}id',"code":"protocol_mismatch","error":"protocol_mismatch: expected 2"}'
+                        ${if (exitImmediately) "exit 1" else "exec sleep 30"}
+                        """
+                            .trimIndent() + "\n",
+                    )
+                    setExecutable(true)
+                }
+
+            val exits = HubExitLog()
+            val failed = LinkedBlockingQueue<Pair<HubExit, Int>>()
+            val client = newClient(exitLog = exits) { script }
+            client.addObserver(
+                object : ZetaHubClient.ChildObserver {
+                    override fun onStartFailed(exit: HubExit, failures: Int) {
+                        failed.add(exit to failures)
+                    }
+                },
+            )
+
+            val firstErr = runCatching { client.start() }.exceptionOrNull() as? HubException
+            assertNotNull("init 返回 protocol_mismatch 应抛 HubException ($tag)", firstErr)
+            assertTrue(firstErr!!.isProtocolMismatch)
+            assertEquals(ZetaHubProtocol.CODE_PROTOCOL_MISMATCH, firstErr.code)
+            assertFalse(client.isRunning)
+            assertTrue("protocol_mismatch 绝不触发 exitApp ($tag)", appExits.isEmpty())
+
+            val (exit, failures) =
+                checkNotNull(failed.poll(5, TimeUnit.SECONDS)) { "应通知 onStartFailed ($tag)" }
+            assertEquals(1, failures)
+            assertTrue(exit.reason.contains(ZetaHubProtocol.CODE_PROTOCOL_MISMATCH))
+
+            val secondStart = runCatching { client.start() }.exceptionOrNull() as? HubException
+            assertNotNull(secondStart)
+            assertTrue(secondStart!!.isProtocolMismatch)
+            assertEquals(firstErr.message, secondStart.message)
+
+            val secondCall = runCatching { client.call("ping") }.exceptionOrNull() as? HubException
+            assertNotNull(secondCall)
+            assertTrue(secondCall!!.isProtocolMismatch)
+
+            val asyncErr = runCatching {
+                client.callAsync("ping").get(5, TimeUnit.SECONDS)
+            }
+                .exceptionOrNull()
+            assertNotNull(asyncErr)
+            assertTrue(asyncErr?.cause is HubException)
+            assertTrue((asyncErr?.cause as HubException).isProtocolMismatch)
+
+            assertEquals("终态后不得再 respawn 子进程 ($tag)", 1, spawns.readLines().size)
+            assertTrue("绝不触发 exitApp ($tag)", appExits.isEmpty())
+            assertNull("只通知一次 onStartFailed ($tag)", failed.poll(100, TimeUnit.MILLISECONDS))
+        }
+    }
+
+    @Test
+    fun callProtocolMismatchReplyEntersTerminalFailureWithoutExitAppOrRespawn() {
+        val spawns = File(tempDir, "call-mismatch.spawns")
+        val script =
+            File(tempDir, "call-mismatch.sh").apply {
+                writeText(
+                    """
+                    #!/bin/sh
+                    echo $$ >> "${spawns.path}"
+                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
+                    while IFS= read -r line; do
+                      id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
+                      case "${'$'}line" in
+                        *'"method":"init"'*)
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
+                        *'"call":"boom"'*)
+                          echo '{"type":"reply","id":'${'$'}id',"code":"protocol_mismatch","error":"protocol_mismatch: runtime mismatch"}' ;;
+                      esac
+                    done
+                    """
+                        .trimIndent() + "\n",
+                )
+                setExecutable(true)
+            }
+
+        val exits = HubExitLog()
+        val failed = LinkedBlockingQueue<Pair<HubExit, Int>>()
+        val client = newClient(exitLog = exits) { script }
+        client.addObserver(
+            object : ZetaHubClient.ChildObserver {
+                override fun onStartFailed(exit: HubExit, failures: Int) {
+                    failed.add(exit to failures)
+                }
+            },
+        )
+        val pid = client.start()
+        assertTrue(pid > 0L)
+
+        val err = runCatching { client.call("boom") }.exceptionOrNull() as? HubException
+        assertNotNull(err)
+        assertTrue(err!!.isProtocolMismatch)
+        assertEquals(ZetaHubProtocol.CODE_PROTOCOL_MISMATCH, err.code)
+        assertFalse(client.isRunning)
+        assertTrue("就绪后遇到 protocol_mismatch 绝不触发 exitApp", appExits.isEmpty())
+
+        val (exit, failures) = checkNotNull(failed.poll(5, TimeUnit.SECONDS))
+        assertEquals(1, failures)
+        assertTrue(exit.reason.contains(ZetaHubProtocol.CODE_PROTOCOL_MISMATCH))
+
+        val nextStart = runCatching { client.start() }.exceptionOrNull() as? HubException
+        assertNotNull(nextStart)
+        assertTrue(nextStart!!.isProtocolMismatch)
+        val nextCall = runCatching { client.call("boom") }.exceptionOrNull() as? HubException
+        assertNotNull(nextCall)
+        assertTrue(nextCall!!.isProtocolMismatch)
+        assertEquals("终态后不得再 respawn 子进程", 1, spawns.readLines().size)
+        assertTrue("绝不触发 exitApp", appExits.isEmpty())
+    }
+
+    private fun assertHelloProtocolMismatchTerminal(name: String, helloLine: String) {
+        val spawns = File(tempDir, "$name.spawns")
+        val script =
+            File(tempDir, "$name.sh").apply {
+                writeText(
+                    """
+                    #!/bin/sh
+                    echo $$ >> "${spawns.path}"
+                    $helloLine
+                    exec sleep 30
+                    """
+                        .trimIndent() + "\n",
+                )
+                setExecutable(true)
+            }
+
+        val exits = HubExitLog()
+        val failed = LinkedBlockingQueue<Pair<HubExit, Int>>()
+        val client = newClient(exitLog = exits) { script }
+        client.addObserver(
+            object : ZetaHubClient.ChildObserver {
+                override fun onStartFailed(exit: HubExit, failures: Int) {
+                    failed.add(exit to failures)
+                }
+            },
+        )
+
+        val firstErr = runCatching { client.start() }.exceptionOrNull() as? HubException
+        assertNotNull("$name 握手应抛 HubException", firstErr)
+        assertTrue("$name 应标记为 protocol_mismatch", firstErr!!.isProtocolMismatch)
+        assertEquals(ZetaHubProtocol.CODE_PROTOCOL_MISMATCH, firstErr.code)
+        assertTrue(
+            "异常消息应包含 protocol_mismatch（实际：${firstErr.message}）",
+            firstErr.message.orEmpty().contains(ZetaHubProtocol.CODE_PROTOCOL_MISMATCH),
+        )
+        assertFalse(client.isRunning)
+        assertTrue("$name 绝不调用 exitApp", appExits.isEmpty())
+
+        val (exit, failures) =
+            checkNotNull(failed.poll(5, TimeUnit.SECONDS)) { "$name 应通知 onStartFailed" }
+        assertEquals(1, failures)
+        assertFalse(exit.started)
+        assertTrue(exit.reason.contains(ZetaHubProtocol.CODE_PROTOCOL_MISMATCH))
+
+        val spawnedPid = spawns.readLines().single().trim().toLong()
+        assertTrue(
+            "$name 拒连后应结束子进程 pid=$spawnedPid",
+            waitUntil(5) { ProcessHandle.of(spawnedPid).map { !it.isAlive }.orElse(true) },
+        )
+
+        val secondStart = runCatching { client.start() }.exceptionOrNull() as? HubException
+        assertNotNull("$name 第二次 start 应直接返回终态错误", secondStart)
+        assertTrue(secondStart!!.isProtocolMismatch)
+        assertEquals(firstErr.message, secondStart.message)
+
+        val secondCall = runCatching { client.call("ping") }.exceptionOrNull() as? HubException
+        assertNotNull("$name 后续 call 应直接返回终态错误", secondCall)
+        assertTrue(secondCall!!.isProtocolMismatch)
+        assertEquals(firstErr.message, secondCall.message)
+
+        val asyncErr = runCatching {
+            client.callAsync("ping").get(5, TimeUnit.SECONDS)
+        }
+            .exceptionOrNull()
+        assertNotNull("$name 后续 callAsync 应直接返回终态错误", asyncErr)
+        assertTrue(asyncErr?.cause is HubException)
+        assertTrue((asyncErr?.cause as HubException).isProtocolMismatch)
+
+        assertEquals("$name 终态后不得再起子进程", 1, spawns.readLines().size)
+        assertEquals(0, exits.snapshot().starts)
+        assertEquals(1, exits.snapshot().exits)
+        assertTrue("$name 绝不调用 exitApp", appExits.isEmpty())
+        assertNull("$name 只通知一次 onStartFailed", failed.poll(100, TimeUnit.MILLISECONDS))
     }
 }

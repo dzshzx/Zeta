@@ -130,7 +130,7 @@ internal object HubSessionDecoder {
             archived = item.archived,
             backend = backend,
             live = !item.ended,
-            harness = Harnesses.normalize(item.harness),
+            harness = Harnesses.resolveOrDefault(item.harness),
             pinned = item.pinned,
             sessionLink = item.sessionLink,
         )

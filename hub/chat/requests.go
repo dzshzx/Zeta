@@ -46,7 +46,7 @@ func (c *Conversation) TakeRecalled(ctx context.Context) (*coreapi.Message, erro
 }
 
 func (c *Conversation) Answer(ctx context.Context, requestID string, r prompt.Reply) error {
-	reply := coreapi.Reply{Kind: coreapi.ReplyKind(r.Kind), Feedback: r.Feedback, Mode: r.Mode, Answers: r.Answers, Notes: r.Notes}
+	reply := coreapi.Reply{Kind: coreapi.ReplyKind(r.Kind), OptionID: r.OptionID, Feedback: r.Feedback, Mode: r.Mode, Answers: r.Answers, Notes: r.Notes}
 	return c.do(func(v coreapi.Conv) error { return v.Answer(ctx, requestID, reply) })
 }
 
@@ -148,7 +148,10 @@ func (c *Conversation) SetAllowAll(ctx context.Context, on bool) error {
 
 // SetHarness 切换尚未开始的新对话所用的 CLI 工具，并记录进 Choices.Harness。
 func (c *Conversation) SetHarness(ctx context.Context, value string) error {
-	h := sessionproto.NormalizeHarness(value)
+	h, err := sessionproto.ParseHarness(value)
+	if err != nil {
+		return err
+	}
 	if err := c.do(func(v coreapi.Conv) error { return v.SetHarness(ctx, h) }); err != nil {
 		return err
 	}
@@ -161,11 +164,9 @@ func (c *Conversation) SetHarness(ctx context.Context, value string) error {
 	c.spec.Choices.AllowAll = nil
 	c.spec.Choices.Agent = nil
 	c.spec.Choices.Sandbox = nil
-	c.spec.Choices.Ultracode = nil
 	c.spec.Choices.Speed = nil
 	if c.state.Session == "" && c.state.Harness != h {
 		c.state.Harness = h
-		c.state.Ultracode = nil
 		c.state.Speed = nil
 		c.revs.Core++
 		c.revs.Composer++
@@ -200,14 +201,6 @@ func (c *Conversation) SetSandbox(ctx context.Context, sandbox bool) error {
 	c.spec.Choices.Sandbox = &sandbox
 	c.mu.Unlock()
 	return c.do(func(v coreapi.Conv) error { return v.SetSandbox(ctx, sandbox) })
-}
-
-// SetUltracode 开关 Claude Code 对话的 Ultracode，只管本次会话进程，进程结束就关；还没有会话号时也记进 Choices，重新打开时补回。
-func (c *Conversation) SetUltracode(ctx context.Context, on bool) error {
-	c.mu.Lock()
-	c.spec.Choices.Ultracode = &on
-	c.mu.Unlock()
-	return c.do(func(v coreapi.Conv) error { return v.SetUltracode(ctx, on) })
 }
 
 // Artifacts 列出 Antigravity 对话产物摘要。

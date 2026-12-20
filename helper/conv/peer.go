@@ -27,21 +27,6 @@ type peerAckOutcome struct {
 	err    error
 }
 
-type peerHoldPreview struct {
-	Text        string `json:"text"`
-	OtherBlocks int    `json:"other_blocks"`
-	IsWhole     bool   `json:"is_whole"`
-}
-
-type claudeHeldPeer struct {
-	holdID       string
-	messageUUID  string
-	alwaysScope  string
-	sessionClass string
-	peerFrom     string
-	peerSession  string
-}
-
 type coreHeldPeer struct {
 	from            sessionproto.PeerMeta
 	idempotencyKey  string
@@ -113,25 +98,12 @@ type PeerDeliveryResult struct {
 	IdleWatchRegistered bool   `json:"idle_watch_registered,omitempty"`
 }
 
-// sendPeerDeliveryConfig 在进程启动/接回或 /clear 后同步跨对话投递设置：
-// 恢复台账中本会话持久化的「始终放行」标记，并向支持原生对等扣留的进程发送 set_peer_delivery。
-func (c *Conversation) sendPeerDeliveryConfig(p *process) {
+// sendPeerDeliveryConfig 在进程启动/接回或 /clear 后恢复台账中本会话持久化的「始终放行」标记。
+func (c *Conversation) sendPeerDeliveryConfig(_ *process) {
 	rec, hasAlways := c.deps.Store.PeerLedger.AlwaysDeliver(c.session)
 	if hasAlways && rec.CoreAlways {
 		c.allowPeerAlways = true
 	}
-	if p == nil || !c.def().Caps().PeerDelivery {
-		return
-	}
-	fields := []any{"shows_held_messages", true}
-	if hasAlways && rec.Scope != "" && rec.SessionClass != "" && c.session != "" {
-		fields = append(fields, "session", map[string]any{
-			"session_id": c.session,
-			"scope":      rec.Scope,
-			"made_in":    rec.SessionClass,
-		})
-	}
-	p.request(control("set_peer_delivery", fields...), func(controlResponse) {})
 }
 
 func (c *Conversation) clearPeerAlwaysOnReset() {
@@ -149,71 +121,6 @@ func (c *Conversation) surfaceLedgerError(err error) {
 	c.changed()
 }
 
-func (c *Conversation) resolveClaudePeer(pid int, procStart, from, name string) (sessionID, displayName string) {
-	if c.deps.Coord.ResolveClaudePeer != nil {
-		sessionID, displayName = c.deps.Coord.ResolveClaudePeer(pid, procStart, from)
-	}
-	if displayName == "" {
-		displayName = strings.TrimSpace(name)
-	}
-	if displayName == "" {
-		displayName = strings.TrimSpace(from)
-	}
-	return sessionID, displayName
-}
-
-// handlePeerMessageHold 处理 Claude Code stream-json 推来的 system/peer_message_hold 帧。
-func (c *Conversation) handlePeerMessageHold(e event) bool {
-	if e.HoldID == "" {
-		return false
-	}
-	reqID := "peer:" + e.HoldID
-	if e.State == "held" {
-		sessID, fromName := c.resolveClaudePeer(e.VerifiedPID, e.VerifiedProcStart, e.From, e.FromName)
-		preview, truncated := "", false
-		if e.Preview != nil {
-			preview = e.Preview.Text
-			truncated = !e.Preview.IsWhole || e.Preview.OtherBlocks > 0
-		}
-		if c.claudeHeldPeers == nil {
-			c.claudeHeldPeers = map[string]claudeHeldPeer{}
-		}
-		c.claudeHeldPeers[reqID] = claudeHeldPeer{
-			holdID:       e.HoldID,
-			messageUUID:  e.MessageUUID,
-			alwaysScope:  e.AlwaysScope,
-			sessionClass: e.SessionClass,
-			peerFrom:     fromName,
-			peerSession:  sessID,
-		}
-		p := prompt.NewPeerHold(prompt.PeerHoldParams{
-			RequestID:  reqID,
-			From:       fromName,
-			Session:    sessID,
-			Harness:    sessionproto.HarnessClaude,
-			Cause:      e.Cause,
-			Preview:    preview,
-			Truncated:  truncated,
-			CanDeliver: e.CanDeliver,
-			CanAlways:  e.AlwaysScope != "" && e.SessionClass != "",
-		})
-		c.enqueuePrompt(p)
-		return false
-	}
-	held, existed := c.claudeHeldPeers[reqID]
-	delete(c.claudeHeldPeers, reqID)
-	dropped := c.dropPrompt(reqID)
-	if e.Outcome == "expired" && (existed || dropped) {
-		if held.messageUUID != "" {
-			_ = c.deps.Store.PeerLedger.UpdateStatus(held.messageUUID, PeerStatusExpired, "expired")
-		}
-		peerName := cmp.Or(held.peerFrom, e.FromName, e.From, locales.M("peerOtherSession").String())
-		c.r.AddNoticeMsg(locales.M("noticePeerHoldExpired", "peer", peerName), false)
-		return true
-	}
-	return false
-}
-
 func (c *Conversation) answerPeerHold(p *prompt.Prompt, reply prompt.Reply) error {
 	if reply.Kind != prompt.ReplyAllow && reply.Kind != prompt.ReplyAllowAlways && reply.Kind != prompt.ReplyDeny {
 		return errors.New("跨对话消息确认只支持放行、始终放行或丢弃")
@@ -221,65 +128,10 @@ func (c *Conversation) answerPeerHold(p *prompt.Prompt, reply prompt.Reply) erro
 	if reply.Kind != prompt.ReplyDeny && !p.PeerCanDeliver {
 		return locales.Err("errPeerDeliverForbidden")
 	}
-	if h, ok := c.claudeHeldPeers[p.RequestID]; ok {
-		return c.answerClaudePeerHold(p, h, reply)
-	}
 	if h, ok := c.coreHeldPeers[p.RequestID]; ok {
 		return c.answerCorePeerHold(p, h, reply)
 	}
 	return errNoPrompt
-}
-
-func (c *Conversation) answerClaudePeerHold(p *prompt.Prompt, h claudeHeldPeer, reply prompt.Reply) error {
-	if c.proc == nil {
-		delete(c.claudeHeldPeers, p.RequestID)
-		c.dropPrompt(p.RequestID)
-		return errClosed
-	}
-	fields := []any{"hold_id", h.holdID}
-	if reply.Kind == prompt.ReplyDeny {
-		fields = append(fields, "decision", "drop")
-		if h.messageUUID != "" {
-			_ = c.deps.Store.PeerLedger.UpdateStatus(h.messageUUID, PeerStatusRejected, "denied_by_user")
-		}
-	} else {
-		fields = append(fields, "decision", "deliver")
-		if h.messageUUID != "" && h.peerSession != "" {
-			if err := c.deps.Store.PeerLedger.Record(PeerLedgerEntry{
-				MsgID:       h.messageUUID,
-				FromSession: h.peerSession,
-				FromHarness: sessionproto.HarnessClaude,
-				FromName:    h.peerFrom,
-				ToSession:   c.session,
-				Status:      PeerStatusDelivered,
-			}); err != nil {
-				c.surfaceLedgerError(err)
-			}
-		}
-		if reply.Kind == prompt.ReplyAllowAlways && h.alwaysScope != "" && h.sessionClass != "" {
-			fields = append(fields, "always", map[string]any{
-				"scope":   h.alwaysScope,
-				"made_in": h.sessionClass,
-			})
-			rec, _ := c.deps.Store.PeerLedger.AlwaysDeliver(c.session)
-			rec.Scope = h.alwaysScope
-			rec.SessionClass = h.sessionClass
-			if err := c.deps.Store.PeerLedger.SetAlwaysDeliver(c.session, rec); err != nil {
-				c.surfaceLedgerError(err)
-			}
-		}
-	}
-	delete(c.claudeHeldPeers, p.RequestID)
-	c.dropPrompt(p.RequestID)
-	proc := c.proc
-	proc.request(control("decide_held_peer_message", fields...), func(r controlResponse) {
-		if r.ok() || proc != c.proc {
-			return
-		}
-		c.addActionError(locales.M("noticePeerHandleFailed"), r.Error)
-		c.changed()
-	})
-	return nil
 }
 
 func (c *Conversation) hasOtherPrompts(exceptRequestID string) bool {
@@ -304,9 +156,6 @@ func (c *Conversation) answerCorePeerHold(p *prompt.Prompt, h *coreHeldPeer, rep
 	}
 	if c.blocked {
 		return errBlocked
-	}
-	if c.rewind != nil {
-		return errRewinding
 	}
 	// 仅在「本对话始终放行」时重置跳数基线；「允许这一次」保留跳数，防止单次放行意外重启完整 8 跳自动额度
 	hop := min(h.fromHop+1, MaxPeerAutoHops)
@@ -348,84 +197,24 @@ func (c *Conversation) answerCorePeerHold(p *prompt.Prompt, h *coreHeldPeer, rep
 	return nil
 }
 
-// handleLivePeerUser 在实时流中识别 Claude 原生 <cross-session-message> 对等消息并直接渲染为「来自对话」卡片。
-func (c *Conversation) handleLivePeerUser(e event) bool {
-	if e.Message == nil {
-		return false
-	}
-	raw := rawMessageText(e.Message)
+// handleLivePeerText 在实时回放文本中识别 Zeta 核心注入的跨对话信封并同步台账投递态。
+func (c *Conversation) handleLivePeerText(raw string) bool {
+	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return false
 	}
-	meta, body, ok := sessionproto.ParsePeerEnvelope(raw)
-	if !ok {
+	meta, _, ok := sessionproto.ParsePeerEnvelope(raw)
+	if !ok || !meta.IsZeta {
 		return false
 	}
-	// Zeta 核心注入的信封只有在投递台账登记过且目标会话一致才视为已由 stagePeer 上屏，否则按普通用户输入处理以防伪造
-	if meta.IsZeta {
-		entry, known := c.deps.Store.PeerLedger.Lookup(meta.MsgID)
-		if known && peerEntryMatchesTarget(entry, c.session) {
-			if entry.Status == PeerStatusSending || entry.Status == PeerStatusUnverified || entry.Status == PeerStatusQueued {
-				_ = c.deps.Store.PeerLedger.UpdateStatus(meta.MsgID, PeerStatusDelivered, "")
-			}
-			return true
+	entry, known := c.deps.Store.PeerLedger.Lookup(meta.MsgID)
+	if known && peerEntryMatchesTarget(entry, c.session) {
+		if entry.Status == PeerStatusSending || entry.Status == PeerStatusUnverified || entry.Status == PeerStatusQueued {
+			_ = c.deps.Store.PeerLedger.UpdateStatus(meta.MsgID, PeerStatusDelivered, "")
 		}
-		return false
-	}
-	// 原生 <cross-session-message> 仅限 Claude Code 且来源为本地 uds: 套接字，防非 Claude 工具或手工粘贴伪造
-	fromAddr := sessionproto.ParseClaudePeerFrom(raw)
-	if c.harness != sessionproto.HarnessClaude || !strings.HasPrefix(fromAddr, "uds:") {
-		return false
-	}
-	dedupKey := cmp.Or(e.UUID, meta.Name+"\x00"+body)
-	if c.seenLivePeers[dedupKey] {
 		return true
 	}
-	if c.seenLivePeers == nil {
-		c.seenLivePeers = map[string]bool{}
-	}
-	c.seenLivePeers[dedupKey] = true
-	if meta.Session == "" {
-		sessID, resolvedName := c.resolveClaudePeer(0, "", fromAddr, meta.Name)
-		meta.Session = sessID
-		if resolvedName != "" {
-			meta.Name = resolvedName
-		}
-	}
-	if meta.Name == "" {
-		meta.Name = locales.M("peerOtherSession").String()
-	}
-	if msgID := cmp.Or(e.UUID, meta.MsgID); msgID != "" && meta.Session != "" {
-		_ = c.deps.Store.PeerLedger.Record(PeerLedgerEntry{
-			MsgID:       msgID,
-			FromSession: meta.Session,
-			FromHarness: meta.Harness,
-			FromName:    meta.Name,
-			ToSession:   c.session,
-			Status:      PeerStatusDelivered,
-		})
-	}
-	c.r.AddPeerUser(body, nil, nil, e.UUID, meta)
-	if !c.busy {
-		c.startTurn()
-	}
-	return true
-}
-
-func rawMessageText(m *transcript.Message) string {
-	if m == nil {
-		return ""
-	}
-	if m.Content.Blocks == nil {
-		return strings.TrimSpace(m.Content.Text)
-	}
-	var parts []string
-	for _, b := range m.Content.Blocks {
-		if b.Type == "text" && strings.TrimSpace(b.Text) != "" {
-			parts = append(parts, b.Text)
-		}
-	}
-	return strings.TrimSpace(strings.Join(parts, "\n"))
+	return false
 }
 
 func (c *Conversation) isAutoApproveMode() bool {
@@ -492,9 +281,8 @@ func (c *Conversation) persistPeerStateOnHandover() {
 	c.requeueHeldPeersOnExit()
 }
 
-// requeueHeldPeersOnExit 在进程退出清空 c.prompts 前清理原生扣留并把核心待审批消息回写台账，防止丢失与泄漏。
+// requeueHeldPeersOnExit 在进程退出清空 c.prompts 前把核心待审批消息回写台账，防止丢失与泄漏。
 func (c *Conversation) requeueHeldPeersOnExit() {
-	clear(c.claudeHeldPeers)
 	if len(c.coreHeldPeers) == 0 {
 		return
 	}
@@ -601,9 +389,6 @@ func (c *Conversation) receivePeerMessage(req PeerDeliveryRequest, allowStart bo
 	}
 	if c.blocked {
 		return blockedPeerResult(c.session, c.harness, c.displayTitle()), nil, nil
-	}
-	if c.rewind != nil {
-		return PeerDeliveryResult{}, nil, errRewinding
 	}
 	// 无客户端持有或历史仍在载入时不由核心自行拉起进程，写入台账等待打开后投递；用户已打开且历史已载完时直接起进程投递
 	canStart := allowStart || (len(c.holders) > 0 && !c.loadingHistory)
@@ -804,7 +589,7 @@ func (c *Conversation) transmitPeer(p *process, m *outgoing) {
 			}
 		}
 	}
-	err := p.sendTracked(m.line(), func(ackErr error) {
+	err := p.sendTracked(m.line(c.harness), func(ackErr error) {
 		switch {
 		case ackErr == nil:
 			finish(PeerStatusDelivered, "", nil)
@@ -853,7 +638,7 @@ func peerInFlightKey(sessionID, msgID string) string {
 }
 
 func (c *Conversation) drainQueuedPeers() {
-	if c.blocked || c.loadingHistory || c.rewind != nil || c.session == "" || len(c.holders) == 0 || len(c.prompts) > 0 {
+	if c.blocked || c.loadingHistory || c.session == "" || len(c.holders) == 0 || len(c.prompts) > 0 {
 		return
 	}
 	if rec, ok := c.deps.Store.PeerLedger.AlwaysDeliver(c.session); ok && rec.CoreAlways {

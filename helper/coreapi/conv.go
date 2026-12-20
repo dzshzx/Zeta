@@ -48,7 +48,7 @@ type Options struct {
 	StateRefs bool `json:"state_refs,omitempty"`
 }
 
-// Outgoing 是要发的一条消息（conv.send；conv.rewrite、conv.restore_code 带的新消息只看 Text、Images、Files）。
+// Outgoing 是要发的一条消息（conv.send）。
 type Outgoing struct {
 	Text   string
 	Images []Image
@@ -105,18 +105,21 @@ type ReplyKind string
 
 // 回应的种类。
 const (
-	ReplyAllow       ReplyKind = "allow"
-	ReplyAllowAlways ReplyKind = "allow_always"
-	ReplyDeny        ReplyKind = "deny"
-	ReplyApprovePlan ReplyKind = "approve_plan"
-	ReplyAnswer      ReplyKind = "answer"
-	ReplyClarify     ReplyKind = "clarify"
+	ReplyAllow        ReplyKind = "allow"
+	ReplyAllowAlways  ReplyKind = "allow_always"
+	ReplyDeny         ReplyKind = "deny"
+	ReplyApprovePlan  ReplyKind = "approve_plan"
+	ReplyAnswer       ReplyKind = "answer"
+	ReplyClarify      ReplyKind = "clarify"
+	ReplySelectOption ReplyKind = "select_option"
 )
 
 // Reply 是 conv.answer 的 reply（核心那边是 helper/prompt 的 Reply）。
 type Reply struct {
 	Kind ReplyKind `json:"kind"`
-	// Feedback 是 deny 的理由：不写时和终端里按 Esc 一样停下这一轮。
+	// OptionID 是 ACP 动态多选项权限请求的选定 option_id（如 allow_once / allow_always / reject_once）。
+	OptionID string `json:"option_id,omitempty"`
+	// Feedback 是 deny 的理由：不写时停下这一轮。
 	Feedback string `json:"feedback,omitempty"`
 	// Mode 是 approve_plan 批准后的权限模式。
 	Mode string `json:"mode,omitempty"`
@@ -125,7 +128,7 @@ type Reply struct {
 	Notes   map[string]string `json:"notes,omitempty"`
 }
 
-// ElicitAction 是对 MCP 表单的回应（conv.elicit 的 action）。
+// ElicitAction 是对表单询问的回应（conv.elicit 的 action）。
 type ElicitAction string
 
 // conv.elicit 的 action。
@@ -134,48 +137,6 @@ const (
 	ElicitDecline ElicitAction = "decline"
 	ElicitCancel  ElicitAction = "cancel"
 )
-
-// CodeChanges 是把文件改回某条消息之前会动到的：哪些文件、加减几行（conv.code_changes 的 result）。
-type CodeChanges struct {
-	Files      []string `json:"files"`
-	Insertions int      `json:"insertions"`
-	Deletions  int      `json:"deletions"`
-}
-
-// MCPServer 是对话的 Claude Code 进程连着的一台 MCP 服务器（conv.mcp_status 的 servers 一项；核心那边是 helper/conv 的 MCPServer）。
-type MCPServer struct {
-	Name string `json:"name"`
-	// Status 是 Claude Code 原值：connected、failed、needs-auth、pending、disabled；画状态点、定开关开没开用它。
-	Status string `json:"status"`
-	// Action 是这一行给的操作：MCPActionToggle、MCPActionLogin、MCPActionReconnect，没有操作时为空。
-	Action string `json:"action,omitempty"`
-	// CanLogout：能退出登录（MCPLogout）。
-	CanLogout bool `json:"can_logout,omitempty"`
-	// Builtin：Zeta 自己挂的（如手机工具），放在最后一组，不给操作。
-	Builtin bool `json:"builtin,omitempty"`
-	// Summary 是那一行的小字，核心已按这条连接的语言写好（出错时是 Claude Code 的原文）。
-	Summary string `json:"summary"`
-}
-
-// MCPServer.Action 的取值。
-const (
-	MCPActionToggle    = "toggle"
-	MCPActionLogin     = "login"
-	MCPActionReconnect = "reconnect"
-)
-
-// MCPStatus 是 conv.mcp_status、conv.mcp_toggle、conv.mcp_reconnect、conv.mcp_logout、conv.mcp_login_callback 的 result。
-type MCPStatus struct {
-	Servers []MCPServer `json:"servers"`
-}
-
-// MCPLogin 是 conv.mcp_login 的 result：AuthURL 不为空时要用户去登录，CallbackExpected 为真时登录后把浏览器最后的网址交给
-// MCPLoginCallback；AuthURL 为空时不用登录，核心已重连，Servers 是状态。
-type MCPLogin struct {
-	AuthURL          string      `json:"auth_url"`
-	CallbackExpected bool        `json:"callback_expected"`
-	Servers          []MCPServer `json:"servers,omitempty"`
-}
 
 // TaskOutput 是后台命令输出的最后 8 KiB（conv.task_output 的 result，也是同名推送的字段；核心那边是 helper/tasks 的 Output）。
 type TaskOutput struct {
@@ -219,7 +180,6 @@ type Choices struct {
 	ExtraDirs *[]string `json:"extra_dirs,omitempty"`
 	Sandbox   *bool     `json:"sandbox,omitempty"`
 	AllowAll  *bool     `json:"allow_all,omitempty"`
-	Ultracode *bool     `json:"ultracode,omitempty"`
 	Speed     *string   `json:"speed,omitempty"`
 }
 
@@ -304,11 +264,6 @@ func (v Conv) SetEffort(ctx context.Context, value *string) error {
 	return call(ctx, v.c, "conv.effort", v.p(params{"value": value}))
 }
 
-// SetUltracode 开关这个对话的 Ultracode（conv.ultracode）：每个任务都用 Workflow 工具编排多个子代理，只有 Claude Code 有；只管本次会话进程，进程结束就关。
-func (v Conv) SetUltracode(ctx context.Context, on bool) error {
-	return call(ctx, v.c, "conv.ultracode", v.p(params{"on": on}))
-}
-
 // SetSpeed 选这个对话的速度档（conv.speed），取值见 sessionproto.SpeedStandard 等；只有 Codex 有，下一轮起生效。
 func (v Conv) SetSpeed(ctx context.Context, value string) error {
 	return call(ctx, v.c, "conv.speed", v.p(params{"value": value}))
@@ -319,7 +274,7 @@ func (v Conv) SetMode(ctx context.Context, value *string) error {
 	return call(ctx, v.c, "conv.mode", v.p(params{"value": value}))
 }
 
-// SetHarness 切换尚未开始的新对话所用的 CLI 工具（conv.harness）："claude" 或 "agy"。已有会话号或消息时出错。
+// SetHarness 切换尚未开始的新对话所用的 CLI 工具（conv.harness）："agy" 或 "codex"。已有会话号或消息时出错。
 func (v Conv) SetHarness(ctx context.Context, value string) error {
 	return call(ctx, v.c, "conv.harness", v.p(params{"value": value}))
 }
@@ -373,51 +328,6 @@ func (v Conv) LoadEarlier(ctx context.Context, rest bool) error {
 	return call(ctx, v.c, "conv.earlier", p)
 }
 
-// Rewrite 编辑：剪掉 target（那条用户消息的条目 id）和之后的内容，再发 m（conv.rewrite）。
-func (v Conv) Rewrite(ctx context.Context, target string, m Outgoing) error {
-	return call(ctx, v.c, "conv.rewrite", m.put(v.p(params{"target": target})))
-}
-
-// Regenerate 重新生成：剪掉 target 和之后的内容，再照它原样重发（带 resend 的 conv.rewrite）。
-func (v Conv) Regenerate(ctx context.Context, target string) error {
-	return call(ctx, v.c, "conv.rewrite", v.p(params{"target": target, "resend": true}))
-}
-
-// Drop 删掉 target 开始的这一轮和之后的，只剪不发（conv.drop）。
-func (v Conv) Drop(ctx context.Context, target string) error {
-	return call(ctx, v.c, "conv.drop", v.p(params{"target": target}))
-}
-
-// CodeChanges 是把文件改回 target 之前会动到哪些（conv.code_changes，只看不改）；没有可还原的时返回 nil。
-func (v Conv) CodeChanges(ctx context.Context, target string) (*CodeChanges, error) {
-	return maybe[CodeChanges](ctx, v.c, "conv.code_changes", v.p(params{"target": target}))
-}
-
-// Restore 是 conv.restore_code 的参数：还原成了以后接着做什么。
-type Restore struct {
-	// Target 是那条用户消息的条目 id。
-	Target string
-	// Then 是还原成了再发的新消息（同 Rewrite）；为 nil 时看 Resend、Drop。
-	Then *Outgoing
-	// Resend：照 Target 原样重发（同 Regenerate）。Drop：没带新消息时删掉这一轮。
-	Resend, Drop bool
-}
-
-// RestoreCode 把文件改回 r.Target 之前，还原成了再照 r 接着做（conv.restore_code）；结果以列表里的提示告知。
-func (v Conv) RestoreCode(ctx context.Context, r Restore) error {
-	p := v.p(params{"target": r.Target})
-	if r.Then != nil {
-		r.Then.put(p)
-	}
-	if r.Resend {
-		p["resend"] = true
-	}
-	if r.Drop {
-		p["drop"] = true
-	}
-	return call(ctx, v.c, "conv.restore_code", p)
-}
-
 // ForkSpec 是 conv.fork 的参数。
 type ForkSpec struct {
 	// As 是新对话在这条连接上的名字，Last 是从这一项所在那一轮之后分支。
@@ -441,37 +351,7 @@ func (v Conv) Quota(ctx context.Context) (json.RawMessage, error) {
 	return raw(ctx, v.c, "conv.quota", v.p(nil))
 }
 
-// MCPStatus 是这个对话的 Claude Code 进程连着的 MCP 服务器（conv.mcp_status）；还没起进程时核心起一个。
-func (v Conv) MCPStatus(ctx context.Context) (MCPStatus, error) {
-	return get[MCPStatus](ctx, v.c, "conv.mcp_status", v.p(nil))
-}
-
-// MCPToggle 开（enabled 为真）或关服务器 name，只对这个进程生效（conv.mcp_toggle），返回之后的状态。
-func (v Conv) MCPToggle(ctx context.Context, name string, enabled bool) (MCPStatus, error) {
-	return get[MCPStatus](ctx, v.c, "conv.mcp_toggle", v.p(params{"name": name, "enabled": enabled}))
-}
-
-// MCPReconnect 重连服务器 name（conv.mcp_reconnect），返回之后的状态。
-func (v Conv) MCPReconnect(ctx context.Context, name string) (MCPStatus, error) {
-	return get[MCPStatus](ctx, v.c, "conv.mcp_reconnect", v.p(params{"name": name}))
-}
-
-// MCPLogout 清掉服务器 name 的登录（conv.mcp_logout），返回之后的状态。
-func (v Conv) MCPLogout(ctx context.Context, name string) (MCPStatus, error) {
-	return get[MCPStatus](ctx, v.c, "conv.mcp_logout", v.p(params{"name": name}))
-}
-
-// MCPLogin 开始登录服务器 name（conv.mcp_login）。
-func (v Conv) MCPLogin(ctx context.Context, name string) (MCPLogin, error) {
-	return get[MCPLogin](ctx, v.c, "conv.mcp_login", v.p(params{"name": name}))
-}
-
-// MCPLoginCallback 交回登录后浏览器最后跳到的网址（conv.mcp_login_callback），成了返回重连后的状态。
-func (v Conv) MCPLoginCallback(ctx context.Context, name, callbackURL string) (MCPStatus, error) {
-	return get[MCPStatus](ctx, v.c, "conv.mcp_login_callback", v.p(params{"name": name, "callback_url": callbackURL}))
-}
-
-// WatchSubagent 开始（watch 为真）或停止给这个客户端推 Agent 调用 toolUseID 发起的子代理的记录（conv.subagent）。
+// WatchSubagent 开始（watch 为真）或停止给这个客户端推子代理调用 toolUseID 的记录（conv.subagent）。
 func (v Conv) WatchSubagent(ctx context.Context, toolUseID string, watch bool) error {
 	return call(ctx, v.c, "conv.subagent", v.p(params{"tool_use_id": toolUseID, "watch": watch}))
 }
@@ -529,9 +409,14 @@ func (v Conv) SetSandbox(ctx context.Context, sandbox bool) error {
 }
 
 // SetAllowAll 开关 Antigravity 对话的「本对话全部放行」（conv.set_allow_all）：只管这个对话，不写设置文件；
-// 设置里已是全部放行时关不掉。Claude Code 的对话答出错。
+// 设置里已是全部放行时关不掉。不支持的工具答出错。
 func (v Conv) SetAllowAll(ctx context.Context, on bool) error {
 	return call(ctx, v.c, "conv.set_allow_all", v.p(params{"allow_all": on}))
+}
+
+// SetConfigOption 动态修改 ACP configOptions[] 中指定配置项的值（conv.set_config_option）。
+func (v Conv) SetConfigOption(ctx context.Context, configID, value string) error {
+	return call(ctx, v.c, "conv.set_config_option", v.p(params{"config_id": configID, "value": value}))
 }
 
 // DetachSlot 解除核心游标上绑定的可抢占前台槽位（conv.detach_slot），

@@ -57,10 +57,8 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.NoticeRow
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
-import com.dzshzx.zeta.ui.components.miuix.SwitchWithDividerPreference
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
-import com.dzshzx.zeta.ui.components.miuix.ValuePickerRow
 import com.dzshzx.zeta.ui.components.miuix.cardListGroup
 import com.dzshzx.zeta.ui.components.miuix.textBlock
 import com.dzshzx.zeta.ui.components.rememberJsonState
@@ -82,7 +80,7 @@ internal fun NotifyTriggerEntry(backend: String, onOpen: () -> Unit) {
     val context = LocalContext.current
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { NotifyRuleStore.load(context) } }
     val rules = NotifyRuleStore.observed.filter { it.backend == backend }
-    val enabled = rules.count { it.enabled }
+    val enabled = rules.count { it.enabled && !it.archived }
     ArrowPreference(
         title = Strings.settingsTitleNotifyTriggers(),
         endActions = {
@@ -190,12 +188,15 @@ private fun RulesGroup(
         rules.forEach { rule ->
             val summary = ruleSummary(rule, now, zone)
             item(key = rule.id) {
-                SwitchWithDividerPreference(
+                ToggleableListRow(
                     title = rule.name,
                     summary = summary,
-                    checked = rule.enabled,
+                    checked = rule.enabled && !rule.archived,
+                    switchEnabled = !rule.archived,
                     onCheckedChange = { on ->
-                        NotifyRuleStore.updateRule(app, rule.id) { it.copy(enabled = on) }
+                        if (!rule.archived) {
+                            NotifyRuleStore.updateRule(app, rule.id) { it.copy(enabled = on) }
+                        }
                     },
                     onClick = { onEdit(rule) },
                 )
@@ -208,13 +209,14 @@ internal fun ruleSummary(rule: NotifyRule, now: Long, zone: ZoneId): String {
     val last = rule.lastRun
     val fired = NotifyRules.firedToday(rule, now, zone)
     val state =
-        if (last?.outcome == RunOutcome.Running) {
-            listOf(Strings.settingsScheduleRunning())
-        } else {
-            listOfNotNull(
-                if (fired > 0) Strings.notifyFiredToday(fired) else null,
-                last?.let { Strings.settingsScheduleLastOutcome(outcomeWord(it.outcome)) },
-            )
+        when {
+            rule.archived -> listOf(Strings.sidebarArchivedMark())
+            last?.outcome == RunOutcome.Running -> listOf(Strings.settingsScheduleRunning())
+            else ->
+                listOfNotNull(
+                    if (fired > 0) Strings.notifyFiredToday(fired) else null,
+                    last?.let { Strings.settingsScheduleLastOutcome(outcomeWord(it.outcome)) },
+                )
         }
     val prefix =
         listOfNotNull(
@@ -245,10 +247,12 @@ private fun RuleEditor(
     val zone = ZoneId.systemDefault()
     val closing = remember { CloseOnce() }
     val original = heldWhileLeaving(current)
+    val isArchived = original?.archived == true
+    val editable = !isArchived
     val initialDraft by rememberJsonState {
         original?.let(NotifyRules::draftOf)
             ?: run {
-                val resolved = Harnesses.normalize(defaultHarness)
+                val resolved = Harnesses.resolveOrDefault(defaultHarness)
                 RuleDraft(
                     "",
                     "",
@@ -276,13 +280,14 @@ private fun RuleEditor(
     var picking by remember { mutableStateOf(false) }
     val nonce = remember { NotifyRules.nonce() }
 
-    val dirty = draft != initialDraft
+    val dirty = editable && draft != initialDraft
     val problem = NotifyRules.problem(draft)
-    val visibleProblem = problem?.takeIf { draftStarted(draft) || original != null }
+    val visibleProblem =
+        if (isArchived) null else problem?.takeIf { draftStarted(draft) || original != null }
     val defaultCwd = deviceSettings.defaultCwd(backend)
     val now = WallClock.millis()
     fun save() {
-        if (problem != null) return
+        if (isArchived || problem != null) return
         closing.run {
             saveRule(app, backend, original, draft, now)
             onBack()
@@ -292,7 +297,7 @@ private fun RuleEditor(
     EditorPage(
         title = if (original == null) Strings.notifyNewTitle() else Strings.notifyEditTitle(),
         dirty = dirty,
-        canSave = problem == null && !closing.done,
+        canSave = editable && problem == null && !closing.done,
         onSave = ::save,
         onBack = onBack,
         interceptBack = !picking,
@@ -324,6 +329,7 @@ private fun RuleEditor(
                         update { copy(name = text.clipChars(NotifyRules.MAX_NAME)) }
                     },
                     label = Strings.notifyNameExample(),
+                    enabled = editable,
                     singleLine = true,
                 )
             }
@@ -332,6 +338,7 @@ private fun RuleEditor(
             TriggerGroup(
                 draft = draft,
                 lastWindow = lastWindow,
+                enabled = editable,
                 update = update,
                 onPickApp = { picking = true },
                 onDialog = { dialog = it },
@@ -341,7 +348,9 @@ private fun RuleEditor(
             item(key = "problem") { ListNotice(text, StatusTone.Error) }
         }
         item(key = "prompt") {
-            RulePromptField(draft.prompt) { text -> update { copy(prompt = text) } }
+            RulePromptField(draft.prompt, enabled = editable) { text ->
+                update { copy(prompt = text) }
+            }
         }
         if (draft.prompt.isNotBlank()) {
             textBlock(
@@ -350,12 +359,14 @@ private fun RuleEditor(
                 title = Strings.notifyPreviewHeader(),
             )
         }
-        item(key = "limits") { RuleLimitsGroup(draft, update) }
+        item(key = "limits") { RuleLimitsGroup(draft, editable, update) }
         item(key = "run") {
-            RuleRunGroup(backend, draft, update) { dialog = RuleDialog.Cwd }
+            RuleRunGroup(backend, draft, editable, update) { dialog = RuleDialog.Cwd }
         }
         item(key = "alert") {
-            OnlyOnChangeGroup(draft.onlyOnChange) { on -> update { copy(onlyOnChange = on) } }
+            OnlyOnChangeGroup(draft.onlyOnChange, enabled = editable) { on ->
+                update { copy(onlyOnChange = on) }
+            }
         }
         if (original != null) {
             item(key = "record") { RuleRecordGroup(original, now, zone, onOpenConversation) }
@@ -471,6 +482,7 @@ private fun RuleDialogs(
 private fun TriggerGroup(
     draft: RuleDraft,
     lastWindow: TimeWindow,
+    enabled: Boolean,
     update: (RuleDraft.() -> RuleDraft) -> Unit,
     onPickApp: () -> Unit,
     onDialog: (RuleDialog) -> Unit,
@@ -488,6 +500,7 @@ private fun TriggerGroup(
                             .ifBlank { Strings.notifyChoose() },
                     )
                 },
+                enabled = enabled,
                 onClick = onPickApp,
             )
         }
@@ -495,6 +508,7 @@ private fun TriggerGroup(
             ActionRow(
                 title = Strings.notifyKeywords(),
                 summary = keywordsSummary(draft.keywords),
+                enabled = enabled,
                 onClick = { onDialog(RuleDialog.Keywords) },
             )
         }
@@ -503,19 +517,26 @@ private fun TriggerGroup(
                 title = Strings.notifyOnlyWindow(),
                 summary = window?.let(NotifyRules::windowText) ?: Strings.notifyAllDay(),
                 checked = window != null,
+                enabled = enabled,
                 onCheckedChange = { on -> update { copy(window = lastWindow.takeIf { on }) } },
             )
         }
         if (window != null) {
             item(key = "start") {
-                ValuePickerRow(Strings.notifyFrom(), Schedules.clock(window.start)) {
-                    onDialog(RuleDialog.Start)
-                }
+                ArrowPreference(
+                    title = Strings.notifyFrom(),
+                    endActions = { PreferenceValue(Schedules.clock(window.start)) },
+                    enabled = enabled,
+                    onClick = { onDialog(RuleDialog.Start) },
+                )
             }
             item(key = "end") {
-                ValuePickerRow(Strings.notifyTo(), Schedules.clock(window.end)) {
-                    onDialog(RuleDialog.End)
-                }
+                ArrowPreference(
+                    title = Strings.notifyTo(),
+                    endActions = { PreferenceValue(Schedules.clock(window.end)) },
+                    enabled = enabled,
+                    onClick = { onDialog(RuleDialog.End) },
+                )
             }
         }
     }
@@ -527,7 +548,7 @@ private fun keywordsSummary(keywords: String): String =
         ?.joinToString(Strings.notifyKeywordSeparator()) ?: Strings.notifyKeywordsAny()
 
 @Composable
-private fun RulePromptField(prompt: String, onChange: (String) -> Unit) {
+private fun RulePromptField(prompt: String, enabled: Boolean, onChange: (String) -> Unit) {
     val risky = NotifyRules.usesPlaceholders(prompt)
     Column {
         FieldGroup(
@@ -538,6 +559,7 @@ private fun RulePromptField(prompt: String, onChange: (String) -> Unit) {
                 value = prompt,
                 onValueChange = onChange,
                 label = Strings.notifyPromptExample("{text}"),
+                enabled = enabled,
                 maxLines = 10,
             )
         }
@@ -573,7 +595,11 @@ internal fun rulePromptPreview(draft: RuleDraft, now: Long, nonce: String): Stri
 }
 
 @Composable
-private fun RuleLimitsGroup(draft: RuleDraft, update: (RuleDraft.() -> RuleDraft) -> Unit) {
+private fun RuleLimitsGroup(
+    draft: RuleDraft,
+    enabled: Boolean,
+    update: (RuleDraft.() -> RuleDraft) -> Unit,
+) {
     PreferenceGroup(
         title = Strings.notifyLimits(),
         footer = Strings.notifyLimitsFooter(),
@@ -585,6 +611,7 @@ private fun RuleLimitsGroup(draft: RuleDraft, update: (RuleDraft.() -> RuleDraft
                 title = Strings.notifyCooldown(),
                 items = cooldowns.map(NotifyRules::cooldownText),
                 selectedIndex = cooldowns.indexOf(cooldown),
+                enabled = enabled,
                 onSelectedIndexChange = { index ->
                     cooldowns.getOrNull(index)?.let { minutes ->
                         update { copy(cooldownMinutes = minutes) }
@@ -599,6 +626,7 @@ private fun RuleLimitsGroup(draft: RuleDraft, update: (RuleDraft.() -> RuleDraft
                 title = Strings.notifyDailyMax(),
                 items = limits.map(Strings::notifyTimes),
                 selectedIndex = limits.indexOf(dailyLimit),
+                enabled = enabled,
                 onSelectedIndexChange = { index ->
                     limits.getOrNull(index)?.let { limit -> update { copy(dailyLimit = limit) } }
                 },
@@ -611,6 +639,7 @@ private fun RuleLimitsGroup(draft: RuleDraft, update: (RuleDraft.() -> RuleDraft
 private fun RuleRunGroup(
     backend: String,
     draft: RuleDraft,
+    enabled: Boolean,
     update: (RuleDraft.() -> RuleDraft) -> Unit,
     onPickCwd: () -> Unit,
 ) {
@@ -637,6 +666,7 @@ private fun RuleRunGroup(
             }
         },
         onPickCwd = onPickCwd,
+        enabled = enabled,
     ) {
         if (NotifyRules.hasRisk(draft.harness, draft.permissionMode, draft.allowAll)) {
             item(key = "risk") { RuleRiskRow(draft.harness, draft.permissionMode, draft.allowAll) }

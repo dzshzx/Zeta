@@ -2,29 +2,27 @@ package coreapi
 
 import (
 	"context"
-	"encoding/json"
 	"testing"
 )
 
 func TestFilesMethods(t *testing.T) {
 	ctx := context.Background()
-	busy, days := "npm", json.Number("30")
+	busy := "npm"
 	runSessionsCases(t, []sessionsCase{
 		{"scan", func(cl *Client) (any, error) { return cl.ScanStorage(ctx, []string{"s1"}) },
 			"storage.scan", `{"keep":["s1"]}`,
 			`{"kinds":[{"key":"npm","bytes":100,"files":3,"freeable":80,"items":2,"busy":"npm","parts":[{"name":"cache","bytes":80,"items":2}]},` +
 				`{"key":"pip","bytes":0,"files":0,"freeable":0,"items":0,"busy":null,"parts":[],"error":true}],` +
-				`"projects":[{"dir":"-home-u","bytes":50,"files":4,"sessions":2,"cwd":"/home/u"}],"cleanupPeriodDays":30}`,
+				`"projects":[{"dir":"__agy__","bytes":50,"files":4,"sessions":2,"cwd":""}]}`,
 			StorageReport{
 				Kinds: []StorageKind{
 					{Key: "npm", Bytes: 100, Files: 3, Freeable: 80, Items: 2, Busy: &busy, Parts: []StoragePart{{Name: "cache", Bytes: 80, Items: 2}}},
 					{Key: "pip", Parts: []StoragePart{}, Error: true},
 				},
-				Projects:          []StorageProject{{Dir: "-home-u", Bytes: 50, Files: 4, Sessions: 2, Cwd: "/home/u"}},
-				CleanupPeriodDays: &days,
+				Projects: []StorageProject{{Dir: "__agy__", Bytes: 50, Files: 4, Sessions: 2}},
 			}},
 		{"scan without keep", func(cl *Client) (any, error) { return cl.ScanStorage(ctx, nil) },
-			"storage.scan", `{"keep":null}`, `{"kinds":[],"projects":[],"cleanupPeriodDays":null}`,
+			"storage.scan", `{"keep":null}`, `{"kinds":[],"projects":[]}`,
 			StorageReport{Kinds: []StorageKind{}, Projects: []StorageProject{}}},
 		{"sessions", func(cl *Client) (any, error) { return cl.StorageSessions(ctx, "-home-u", []string{"s1"}) },
 			"storage.sessions", `{"keep":["s1"],"project":"-home-u"}`,

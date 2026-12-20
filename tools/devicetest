@@ -58,16 +58,14 @@ echo "产物目录：$OUT（设备：模拟器）"
 t() { date +%s.%N; }
 took() { awk -v a="$1" -v b="$(t)" 'BEGIN { printf "%.1f", b - a }'; }
 
-# 预检远程 SSH 夹具依赖：bash 数组与 coproc、jq、flock、ssh-keygen、sshd
-bash -c 'a=(1); coproc P { true; }; wait "$P_PID"' >/dev/null 2>&1 || { echo "远程测试夹具要求支持数组与 coproc 的 bash" >&2; exit 1; }
-for bin in jq flock ssh-keygen; do
-  command -v "$bin" >/dev/null 2>&1 || { echo "远程测试夹具缺少依赖：$bin" >&2; exit 1; }
-done
+# 预检远程 SSH 夹具依赖：ssh-keygen、sshd
+command -v ssh-keygen >/dev/null 2>&1 || { echo "远程测试夹具缺少依赖：ssh-keygen" >&2; exit 1; }
 SSHD_BIN=$(zeta_sshd_bin)
 
 REMOTE_TMP=$(mktemp -d "${TMPDIR:-/tmp}/zeta-dt-XXXXXX")
 REMOTE_HOME=$REMOTE_TMP/home
 REMOTE_PHONE_BIN=$REMOTE_TMP/bin/zeta-phone-use
+REMOTE_AGY_BIN=$REMOTE_TMP/bin/fake-agy
 remote_ctl_pid=''
 ssh_port=''
 ctl_port=''
@@ -93,11 +91,13 @@ fi
 mkdir -p "$REMOTE_TMP/bin"
 go build -o "$REMOTE_PHONE_BIN" ./helper
 [[ -x $REMOTE_PHONE_BIN ]] || { echo "测试版 zeta-phone-use 不可执行：$REMOTE_PHONE_BIN" >&2; exit 1; }
+go build -o "$REMOTE_AGY_BIN" ./tools/fake-agy
+[[ -x $REMOTE_AGY_BIN ]] || { echo "测试版 fake-agy 不可执行：$REMOTE_AGY_BIN" >&2; exit 1; }
 REMOTE_CTL_TOKEN=$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')
 ssh_port=$(zeta_pick_port)
 ctl_port=$(zeta_pick_port)
 while [[ $ctl_port == "$ssh_port" ]]; do ctl_port=$(zeta_pick_port); done
-REMOTE_HOST_KEY=$(zeta_sshd_fixture "$SSHD_BIN" "$REMOTE_TMP" "$ssh_port" "HOME=$REMOTE_HOME ZETA_NAME=zeta-dev FAKE_CLAUDE_PHONE_BIN=$REMOTE_PHONE_BIN")
+REMOTE_HOST_KEY=$(zeta_sshd_fixture "$SSHD_BIN" "$REMOTE_TMP" "$ssh_port" "HOME=$REMOTE_HOME ZETA_NAME=zeta-dev FAKE_AGY_MCP_BIN=$REMOTE_PHONE_BIN ZETA_AGY_BIN=$REMOTE_AGY_BIN")
 "$ZETA_ROOT/tools/vd" devicetest-ctl \
   --dir "$REMOTE_TMP" \
   --home "$REMOTE_HOME" \
@@ -105,6 +105,7 @@ REMOTE_HOST_KEY=$(zeta_sshd_fixture "$SSHD_BIN" "$REMOTE_TMP" "$ssh_port" "HOME=
   --ctl-port "$ctl_port" \
   --token "$REMOTE_CTL_TOKEN" \
   --phone-bin "$REMOTE_PHONE_BIN" \
+  --agy-bin "$REMOTE_AGY_BIN" \
   --sshd "$SSHD_BIN" \
   --ready-file "$REMOTE_TMP/ready" >"$OUT/remote-ctl.log" 2>&1 &
 remote_ctl_pid=$!
@@ -244,6 +245,7 @@ run_round() {
     -e remoteCtlUrl "http://127.0.0.1:$ctl_port"
     -e remoteCtlToken "$REMOTE_CTL_TOKEN"
     -e remotePhoneBin "$REMOTE_PHONE_BIN"
+    -e remoteAgyBin "$REMOTE_AGY_BIN"
     "${upgrade_args[@]}"
   )
   ((${#classes[@]} == 0)) || args+=(-e class "$(IFS=,; echo "${classes[*]}")")
@@ -278,7 +280,7 @@ run_round() {
     echo "一个测试都没跑到" >&2
     return 1
   fi
-  awk -F'\t' -v r="$round" '$5 == r && $3 == "失败" { bad = 1 } END { exit bad }' "$OUT/summary.tsv" || return 1
+  awk -F'\t' -v r="$round" '$5 == r && $3 != "通过" { bad = 1 } END { exit bad }' "$OUT/summary.tsv" || return 1
   grep -q '^OK (' "$raw" || { echo "am instrument 没有正常结束" >&2; return 1; }
 }
 

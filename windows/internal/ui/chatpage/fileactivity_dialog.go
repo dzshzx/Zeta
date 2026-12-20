@@ -49,7 +49,7 @@ func (a *Page) loadFileActivityFull(p *chatPane, dlg *fileActivityDialogState) {
 	}
 	step := dlg.step
 	locale := i18n.Locale()
-	running := step.Status == items.ToolRunning
+	running := step.Running()
 
 	var scope string
 	if p.src != nil && !running {
@@ -190,7 +190,7 @@ func (a *Page) fileActivityDialogContent(p *chatPane, dlg *fileActivityDialogSta
 		case dlg.loading:
 			widget.LoadingCenter(locales.CommonLoading())
 		case dlg.err != nil:
-			widget.ScrollMessage(locales.ClaudecfgReadFailed(), clientlocales.ErrorText(dlg.err), locales.CommonRetry(), func() {
+			widget.ScrollMessage(locales.HarnesscfgReadFailed(), clientlocales.ErrorText(dlg.err), locales.CommonRetry(), func() {
 				a.loadFileActivityFull(p, dlg)
 			})
 		default:
@@ -232,6 +232,59 @@ func (a *Page) renderFileActivityDialogBody(p *chatPane, dlg *fileActivityDialog
 			ui.Text(copyText).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.LineHeight(1.4), style.TextColor(k.Error), style.Width(style.Fill))
 		})
 		return
+	}
+
+	if len(step.Locations) > 0 {
+		ui.Column().Key("file-activity-locations").Style(style.Width(style.Fill), style.Gap(2), style.Padding(0, 0, 8, 0)).Children(func() {
+			ui.Text(locales.PromptLocations()).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary))
+			for i, loc := range step.Locations {
+				if loc.Path == "" {
+					continue
+				}
+				locPath := loc.Path
+				locLine := 0
+				if loc.Line != nil {
+					locLine = *loc.Line
+				}
+				label := formatLocationLabel(locPath, loc.Line)
+				b := widget.Surface{Shape: widget.ShapeMicro}.PaintInteractive(ui.ButtonBase().Key("step-loc/"+strconv.Itoa(i)).Label(label).Style(style.Width(style.Fill), style.Padding(3, 6), style.Gap(8), style.Align(style.Center)))
+				b.OnClick(viewstate.Action(func() {
+					p.dialog.close()
+					if locLine > 0 {
+						a.openFileAt(p, locPath, locLine, locLine)
+					} else {
+						a.openFileLink(p, locPath)
+					}
+				})).Children(func() {
+					ui.Icon(chatview.FileIcon(locPath)).Style(style.Width(14), style.Height(14), style.TextColor(k.Tertiary), style.NoShrink(true))
+					ui.Text(label).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.TextColor(k.PrimaryText), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0)).TruncateMiddle()
+				})
+			}
+		})
+	}
+	if len(step.Terminals) > 0 {
+		ui.Column().Key("file-activity-terminals").Style(style.Width(style.Fill), style.Gap(6), style.Padding(0, 0, 8, 0)).Children(func() {
+			for i, term := range step.Terminals {
+				head := cmp.Or(term.Command, term.TerminalID)
+				if term.ExitCode != nil && *term.ExitCode != 0 {
+					head += " (" + strconv.Itoa(*term.ExitCode) + ")"
+				} else if term.Signal != "" {
+					head += " (" + term.Signal + ")"
+				}
+				widget.Surface{Shape: widget.ShapeBlock, Fill: k.DialogBlock, Edge: k.Divider}.Paint(ui.Column().Key("step-term/"+strconv.Itoa(i))).
+					Style(style.Width(style.Fill), style.Padding(8, 10), style.Gap(4)).Selectable().Children(func() {
+					if head != "" {
+						ui.Text(head).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.FontWeight(style.Weight(widget.WeightItemTitle)), style.TextColor(k.Text), style.Width(style.Fill))
+					}
+					if term.Output != "" {
+						out := ui.Text(term.Output).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.LineHeight(1.35), style.TextColor(k.Secondary), style.Width(style.Fill))
+						if !wrap {
+							out.Style(style.NoWrap(true))
+						}
+					}
+				})
+			}
+		})
 	}
 
 	view := dlg.detail.FileActivityView

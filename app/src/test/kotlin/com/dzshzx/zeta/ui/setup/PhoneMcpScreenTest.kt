@@ -64,7 +64,6 @@ class PhoneMcpScreenTest : ComposeUiTest() {
 
             awaitUi { present(hasText(Strings.setupPhoneMcpReady())) }
             assertTrue(present(hasText(Strings.setupPhoneMcpCachedToolsCount(28))))
-            assertTrue(present(hasText(Strings.setupPhoneMcpInstalledLatest())))
             assertTrue(present(hasText(Strings.setupPhoneMcpNeedsUpdate())))
             assertTrue(present(hasText(Strings.setupPhoneMcpCliMissing())))
             compose.onAllNodesWithText(Strings.commonNotInstalled()).assertCountEquals(0)
@@ -74,11 +73,12 @@ class PhoneMcpScreenTest : ComposeUiTest() {
                 rpcCalls.isNotEmpty() && !present(hasText(Strings.setupPhoneMcpNeedsUpdate()))
             }
             assertEquals("install" to listOf(Harnesses.AGY), rpcCalls.single())
+            assertTrue(present(hasText(Strings.setupPhoneMcpInstalledLatest())))
 
             compose.scrollListTo(Strings.setupPhoneMcpGoPermissions())
             assertTrue(present(hasText(Strings.setupPhoneMcpLegacySummary(2))))
             compose.tapNode(compose.onNodeWithText(Strings.setupPhoneMcpGoPermissions()))
-            assertEquals(Harnesses.CLAUDE, openedPermHarness.get())
+            assertEquals(Harnesses.AGY, openedPermHarness.get())
         }
     }
 
@@ -122,12 +122,12 @@ class PhoneMcpScreenTest : ComposeUiTest() {
         val removed = CopyOnWriteArrayList<List<String>>()
         val transport =
             InMemoryHubTransport()
-                .onCore("$method.status") { Json.parseToJsonElement(INITIAL_STATUS) }
+                .onCore("$method.status") { Json.parseToJsonElement(UPDATED_STATUS) }
                 .onCore("$method.uninstall") { params ->
                     removed.add(
                         params["harnesses"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty(),
                     )
-                    Json.parseToJsonElement(INITIAL_STATUS)
+                    Json.parseToJsonElement(UPDATED_STATUS)
                 }
         testDeviceHarness(app, transport = transport).use { harness ->
             harness.deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation))
@@ -142,7 +142,7 @@ class PhoneMcpScreenTest : ComposeUiTest() {
                 }
             }
             val uninstall = Strings.setupPhoneMcpUninstall()
-            val name = Harnesses.shortTitle(Harnesses.CLAUDE)
+            val name = Harnesses.shortTitle(Harnesses.AGY)
             val one =
                 if (peer) Strings.setupPeerMcpUninstallOneTitle(name)
                 else Strings.setupPhoneMcpUninstallOneTitle(name)
@@ -162,7 +162,7 @@ class PhoneMcpScreenTest : ComposeUiTest() {
             awaitNodes(hasText(oneSummary))
             compose.onAllNodes(hasText(uninstall)).onLast().performClick()
             awaitUi { removed.size == 1 && !present(hasText(one)) && present(ready) }
-            assertEquals(listOf(Harnesses.CLAUDE), removed.single())
+            assertEquals(listOf(Harnesses.AGY), removed.single())
             compose.tap(Strings.setupPhoneMcpUninstallAll())
             awaitNodes(hasText(all))
             awaitNodes(hasText(allSummary))
@@ -186,8 +186,7 @@ class PhoneMcpScreenTest : ComposeUiTest() {
               "binaryReady": true,
               "cachedTools": 28,
               "harnesses": [
-                {"harness": "claude", "cliInstalled": true, "configured": true, "command": "/home/u/.cache/zeta/bin/zeta-phone-use", "upToDate": true, "legacyRulesCount": 2},
-                {"harness": "agy", "cliInstalled": true, "configured": true, "command": "/old/path", "upToDate": false},
+                {"harness": "agy", "cliInstalled": true, "configured": true, "command": "/old/path", "upToDate": false, "legacyRulesCount": 2},
                 {"harness": "codex", "cliInstalled": false, "configured": false, "upToDate": false}
               ]
             }
@@ -199,8 +198,7 @@ class PhoneMcpScreenTest : ComposeUiTest() {
               "binaryReady": true,
               "cachedTools": 28,
               "harnesses": [
-                {"harness": "claude", "cliInstalled": true, "configured": true, "command": "/home/u/.cache/zeta/bin/zeta-phone-use", "upToDate": true, "legacyRulesCount": 2},
-                {"harness": "agy", "cliInstalled": true, "configured": true, "command": "/home/u/.cache/zeta/bin/zeta-phone-use", "upToDate": true, "action": "installed"},
+                {"harness": "agy", "cliInstalled": true, "configured": true, "command": "/home/u/.cache/zeta/bin/zeta-phone-use", "upToDate": true, "action": "installed", "legacyRulesCount": 2},
                 {"harness": "codex", "cliInstalled": false, "configured": false, "upToDate": false}
               ]
             }

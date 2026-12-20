@@ -482,15 +482,24 @@ internal sealed interface PrefValue {
 
 /** 严格解析与确定性输出 Android `SharedPreferences` XML（`<map>...</map>`）。 */
 internal object SharedPrefsXmlCodec {
-    fun parse(bytes: ByteArray): LinkedHashMap<String, PrefValue> {
+    fun parse(
+        bytes: ByteArray,
+        factoryProvider: () -> DocumentBuilderFactory = { DocumentBuilderFactory.newInstance() },
+    ): LinkedHashMap<String, PrefValue> {
         if (bytes.isEmpty()) throw MigrationException("zeta.xml is empty")
         val doc =
             try {
                 val factory =
-                    DocumentBuilderFactory.newInstance().apply {
+                    factoryProvider().apply {
                         isNamespaceAware = false
-                        isXIncludeAware = false
-                        isExpandEntityReferences = false
+                        // Android ART 内置 Expat 解析器未覆写 setXIncludeAware，直接调用会抛
+                        // UnsupportedOperationException。
+                        try {
+                            isXIncludeAware = false
+                        } catch (_: UnsupportedOperationException) {}
+                        try {
+                            isExpandEntityReferences = false
+                        } catch (_: UnsupportedOperationException) {}
                         trySetFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
                         trySetFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
                         trySetFeature(

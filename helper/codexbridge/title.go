@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -73,7 +74,7 @@ func (b *bridge) controlGenerateSessionTitle(reqID, description string, persist 
 	sid := b.SessionID()
 	desc := strings.TrimSpace(description)
 	if sid == "" || desc == "" || strings.TrimSpace(b.title) != "" {
-		b.ReplyControlSuccess(reqID, map[string]any{"title": strings.TrimSpace(b.title)})
+		b.replyControlSuccess(reqID, bridgeproto.SessionTitleResult{Title: strings.TrimSpace(b.title)})
 		return
 	}
 	model, effort := b.titleModelLocked()
@@ -117,7 +118,7 @@ func (b *bridge) runTitleGeneration(ctx context.Context, cancel context.CancelFu
 		if title != "" {
 			b.title = title
 		}
-		b.ReplyControlSuccess(reqID, map[string]any{"title": title})
+		b.replyControlSuccess(reqID, bridgeproto.SessionTitleResult{Title: title})
 	})
 }
 

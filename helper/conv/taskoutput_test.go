@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
@@ -21,7 +22,10 @@ func TestTaskOutputWatchForRunningToolStep(t *testing.T) {
 	c, l := h.conv(1, "a"), h.link(0)
 	h.feed(c, l, initLine("s1"))
 	// 发起一个普通前台命令步骤（不进 background_tasks_changed）
-	h.feed(c, l, `{"type":"assistant","message":{"id":"m1","role":"assistant","content":[{"type":"tool_use","id":"cmd-1","name":"exec_command","input":{"command":"go test ./..."}}]}}`)
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.AssistantMessageBody{
+		MessageID: "m1",
+		Blocks:    []bridgeproto.ContentBlock{{Type: "tool_use", ToolID: "cmd-1", ToolName: "exec_command", Input: json.RawMessage(`{"command":"go test ./..."}`)}},
+	}))
 
 	// 普通前台命令不得伪装进后台任务列表
 	if list, _ := h.state(1, "tasks").([]any); len(list) != 0 {
@@ -37,7 +41,7 @@ func TestTaskOutputWatchForRunningToolStep(t *testing.T) {
 		if req["task_id"] != "cmd-1" {
 			t.Fatalf("第 %d 次 task_id = %v，应为 cmd-1", n, req["task_id"])
 		}
-		b, _ := json.Marshal(map[string]any{"output": text, "total_bytes": len(text), "truncated": false})
+		b, _ := json.Marshal(bridgeproto.TaskOutputResult{Output: text, TotalBytes: int64(len(text)), Truncated: false})
 		h.respond(c, l, id, string(b), "")
 	}
 
@@ -67,7 +71,7 @@ func TestTaskOutputWatchForRunningToolStep(t *testing.T) {
 	}
 
 	// 3. 步骤结束后做最后一次刷新并自然停表
-	h.feed(c, l, `{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"cmd-1","content":"done"}]}}`)
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.ToolResultBody{ToolCallID: "cmd-1", Status: bridgeproto.ToolCompleted, Text: "done"}))
 	if !tickTaskOutput(c, "cmd-1") {
 		t.Fatal("步骤刚结束应做最后一次刷新")
 	}
@@ -92,12 +96,32 @@ func TestTaskOutputWatchByToolUseIDResolvesBackgroundTask(t *testing.T) {
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "后台跑命令"})
 	c, l := h.conv(1, "a"), h.link(0)
-	h.feed(c, l, initLine("s1"))
-	h.feed(c, l, `{"type":"assistant","message":{"id":"m1","role":"assistant","content":[{"type":"tool_use","id":"toolu_bg1","name":"Bash","input":{"command":"npm run dev","run_in_background":true}}]}}`)
-	h.feed(c, l, `{"type":"system","subtype":"task_started","task_id":"b1","tool_use_id":"toolu_bg1","task_type":"local_bash","description":"dev server"}`)
-	h.feed(c, l, `{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"b1","task_type":"local_bash","description":"dev server"}]}`)
-	// Claude/Agy 转后台后工具步骤自身返回已转后台结果，但后台任务仍在运行
-	h.feed(c, l, `{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_bg1","content":"Command running in background with ID: b1"}]}}`)
+	h.feed(c, l,
+		initLine("s1"),
+		busOut(bridgeproto.HarnessAgy, bridgeproto.AssistantMessageBody{
+			MessageID: "m1",
+			Blocks:    []bridgeproto.ContentBlock{{Type: "tool_use", ToolID: "toolu_bg1", ToolName: "Bash", Input: json.RawMessage(`{"command":"npm run dev","run_in_background":true}`)}},
+		}),
+		busOut(bridgeproto.HarnessAgy, bridgeproto.TaskStartedBody{
+			TaskID:      "b1",
+			ToolUseID:   "toolu_bg1",
+			TaskType:    bridgeproto.TaskTypeLocalBash,
+			Description: "dev server",
+		}),
+		busOut(bridgeproto.HarnessAgy, bridgeproto.BackgroundTasksChangedBody{
+			Tasks: []bridgeproto.BackgroundTaskSummary{{
+				TaskID:      "b1",
+				TaskType:    bridgeproto.TaskTypeLocalBash,
+				Description: "dev server",
+			}},
+		}),
+		// 转后台后工具步骤自身返回已转后台结果，但后台任务仍在运行
+		busOut(bridgeproto.HarnessAgy, bridgeproto.ToolResultBody{
+			ToolCallID: "toolu_bg1",
+			Status:     bridgeproto.ToolCompleted,
+			Text:       "Command running in background with ID: b1",
+		}),
+	)
 
 	h.call(1, "conv.task_output", map[string]any{"conv": "a", "task": "toolu_bg1", "watch": true})
 	req1, id1 := waitRequest(t, l, "get_task_output", 1)
@@ -119,7 +143,11 @@ func TestTaskOutputWatchByToolUseIDResolvesBackgroundTask(t *testing.T) {
 	h.respond(c, l, id2, `{"output":"listening :3000\nready\n","total_bytes":22,"truncated":false}`, "")
 
 	// 后台任务结束后停表
-	h.feed(c, l, `{"type":"system","subtype":"task_notification","task_id":"b1","status":"completed","summary":"exit 0"}`)
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.TaskCompletedBody{
+		TaskID:  "b1",
+		Status:  "completed",
+		Summary: "exit 0",
+	}))
 	if !tickTaskOutput(c, "toolu_bg1") {
 		t.Fatal("任务刚结束应做最后一次刷新")
 	}
@@ -149,43 +177,69 @@ func TestSyncLiveOutputFlagLifecycle(t *testing.T) {
 		return got
 	}
 
-	// 1. 运行中主机命令（Bash）置 LiveOutput=true；手机工具 shell 与普通 Read 保持 false。
-	h.feed(c, l, `{"type":"assistant","message":{"id":"m1","role":"assistant","content":[`+
-		`{"type":"tool_use","id":"cmd-1","name":"Bash","input":{"command":"go test ./..."}},`+
-		`{"type":"tool_use","id":"phone-1","name":"mcp__phone__shell","input":{"command":"id"}},`+
-		`{"type":"tool_use","id":"read-1","name":"Read","input":{"file_path":"/a.go"}}`+
-		`]}}`)
+	// 1. 运行中主机命令（run_command）置 LiveOutput=true；手机工具 shell 与普通 read_file 保持 false。
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.AssistantMessageBody{
+		MessageID: "m1",
+		Blocks: []bridgeproto.ContentBlock{
+			{Type: "tool_use", ToolID: "cmd-1", ToolName: "run_command", Input: json.RawMessage(`{"CommandLine":"go test ./..."}`)},
+			{Type: "tool_use", ToolID: "phone-1", ToolName: "mcp__phone__shell", Input: json.RawMessage(`{"command":"id"}`)},
+			{Type: "tool_use", ToolID: "read-1", ToolName: "read_file", Input: json.RawMessage(`{"Path":"/a.go"}`)},
+		},
+	}))
 	if !stepLive("cmd-1") {
-		t.Fatal("运行中 Bash 步骤的 Look.LiveOutput 应为 true")
+		t.Fatal("运行中 run_command 步骤的 Look.LiveOutput 应为 true")
 	}
 	if stepLive("phone-1") {
 		t.Fatal("手机工具 mcp__phone__shell 的 Look.LiveOutput 应为 false")
 	}
 	if stepLive("read-1") {
-		t.Fatal("Read 步骤的 Look.LiveOutput 应为 false")
+		t.Fatal("read_file 步骤的 Look.LiveOutput 应为 false")
 	}
 
 	// 2. 非后台命令结束：LiveOutput 变为 false。
-	h.feed(c, l, `{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"cmd-1","content":"PASS"}]}}`)
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.ToolResultBody{ToolCallID: "cmd-1", Status: bridgeproto.ToolCompleted, Text: "PASS"}))
 	if stepLive("cmd-1") {
 		t.Fatal("已结束非后台命令的 Look.LiveOutput 应为 false")
 	}
 
 	// 3. 转后台命令：步骤返回 Success 后仍因关联运行中可读后台任务保持 LiveOutput=true；后台任务结束后变 false。
-	h.feed(c, l, `{"type":"assistant","message":{"id":"m2","role":"assistant","content":[{"type":"tool_use","id":"bg-1","name":"Bash","input":{"command":"npm run dev","run_in_background":true}}]}}`)
-	h.feed(c, l, `{"type":"system","subtype":"task_started","task_id":"b1","tool_use_id":"bg-1","task_type":"local_bash","description":"dev server"}`)
-	h.feed(c, l, `{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"b1","task_type":"local_bash","description":"dev server"}]}`)
-	h.feed(c, l, `{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"bg-1","content":"running in background"}]}}`)
+	h.feed(c, l,
+		busOut(bridgeproto.HarnessAgy, bridgeproto.AssistantMessageBody{
+			MessageID: "m2",
+			Blocks:    []bridgeproto.ContentBlock{{Type: "tool_use", ToolID: "bg-1", ToolName: "run_command", Input: json.RawMessage(`{"CommandLine":"npm run dev"}`)}},
+		}),
+		busOut(bridgeproto.HarnessAgy, bridgeproto.TaskStartedBody{
+			TaskID:      "b1",
+			ToolUseID:   "bg-1",
+			TaskType:    bridgeproto.TaskTypeLocalBash,
+			Description: "dev server",
+		}),
+		busOut(bridgeproto.HarnessAgy, bridgeproto.BackgroundTasksChangedBody{
+			Tasks: []bridgeproto.BackgroundTaskSummary{{
+				TaskID:      "b1",
+				TaskType:    bridgeproto.TaskTypeLocalBash,
+				Description: "dev server",
+			}},
+		}),
+		busOut(bridgeproto.HarnessAgy, bridgeproto.ToolResultBody{ToolCallID: "bg-1", Status: bridgeproto.ToolCompleted, Text: "running in background"}),
+	)
 	if !stepLive("bg-1") {
 		t.Fatal("关联运行中可读后台任务的步骤 Look.LiveOutput 应保持 true")
 	}
-	h.feed(c, l, `{"type":"system","subtype":"task_notification","task_id":"b1","status":"completed","summary":"exit 0"}`)
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.TaskCompletedBody{
+		TaskID:  "b1",
+		Status:  "completed",
+		Summary: "exit 0",
+	}))
 	if stepLive("bg-1") {
 		t.Fatal("后台任务结束后步骤 Look.LiveOutput 应置为 false")
 	}
 
 	// 4. 运行中命令遇到进程退出：LiveOutput 自动清为 false。
-	h.feed(c, l, `{"type":"assistant","message":{"id":"m3","role":"assistant","content":[{"type":"tool_use","id":"cmd-exit","name":"exec_command","input":{"command":"sleep 99"}}]}}`)
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.AssistantMessageBody{
+		MessageID: "m3",
+		Blocks:    []bridgeproto.ContentBlock{{Type: "tool_use", ToolID: "cmd-exit", ToolName: "exec_command", Input: json.RawMessage(`{"command":"sleep 99"}`)}},
+	}))
 	if !stepLive("cmd-exit") {
 		t.Fatal("运行中 exec_command 步骤的 Look.LiveOutput 应为 true")
 	}

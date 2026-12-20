@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
@@ -42,17 +43,16 @@ func TestLiveAnswerImagesAsyncStatAndOverwrite(t *testing.T) {
 	h.feed(c, l, initLine("s1"))
 
 	h.feed(c, l,
-		`{"type":"stream_event","event":{"type":"message_start","message":{"id":"m1"}}}`,
-		`{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}`,
-		`{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"红图如下：\n\n![红](square.png)"}}}`,
+		busOut("agy", bridgeproto.MessageStartBody{MessageID: "m1"}),
+		busOut("agy", bridgeproto.ContentDeltaBody{MessageID: "m1", BlockIndex: 0, BlockKind: "text", Delta: "红图如下：\n\n![红](square.png)"}),
 	)
 	if n := statCount.Load(); n != 0 {
 		t.Fatalf("流式期间不应调用 Stat，实际调用 %d 次", n)
 	}
 
 	h.feed(c, l,
-		`{"type":"stream_event","event":{"type":"content_block_stop","index":0}}`,
-		`{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"红图如下：\n\n![红](square.png)"}]}}`,
+		busOut("agy", bridgeproto.ContentBlockStopBody{MessageID: "m1", BlockIndex: 0, BlockKind: "text", Text: "红图如下：\n\n![红](square.png)"}),
+		busOut("agy", bridgeproto.AssistantMessageBody{MessageID: "m1", Blocks: []bridgeproto.ContentBlock{{Type: "text", Text: "红图如下：\n\n![红](square.png)"}}}),
 		resultOK,
 	)
 	waitFor(t, "异步 Stat 启动", func() bool { return statCount.Load() == 1 })
@@ -81,7 +81,7 @@ func TestLiveAnswerImagesAsyncStatAndOverwrite(t *testing.T) {
 
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "改成蓝图"})
 	h.feed(c, l,
-		`{"type":"assistant","message":{"id":"m2","content":[{"type":"text","text":"蓝图如下：\n\n![蓝](~/square.png)"}]}}`,
+		busOut("agy", bridgeproto.AssistantMessageBody{MessageID: "m2", Blocks: []bridgeproto.ContentBlock{{Type: "text", Text: "蓝图如下：\n\n![蓝](~/square.png)"}}}),
 		resultOK,
 	)
 	c.bg.Wait()
@@ -180,7 +180,9 @@ func TestSubagentAnswerImagesFileAndLive(t *testing.T) {
 		t.Fatalf("子代理读盘版本不对：%q", got)
 	}
 
-	h.feed(c, l, `{"type":"assistant","parent_tool_use_id":"toolu_1","message":{"id":"sm2","content":[{"type":"text","text":"实时图：\n\n![实时](live.png)"}]}}`)
+	h.feed(c, l, busOutHdr(bridgeproto.Header{Harness: "agy", ParentAgentID: "toolu_1"}, bridgeproto.AssistantMessageBody{
+		MessageID: "sm2", Blocks: []bridgeproto.ContentBlock{{Type: "text", Text: "实时图：\n\n![实时](live.png)"}},
+	}))
 	c.bg.Wait()
 	waitFor(t, "子代理实时回答异步回写版本", func() bool {
 		items, _ := h.subagentView(1, "toolu_1")

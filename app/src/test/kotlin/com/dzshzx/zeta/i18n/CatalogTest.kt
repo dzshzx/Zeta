@@ -149,14 +149,14 @@ class CatalogTest {
     }
 
     @Test
-    fun forClaudeSaysTheSourceLanguageOnThisThreadOnly() {
+    fun forAgentSaysTheSourceLanguageOnThisThreadOnly() {
         UiLanguage.current = UiLanguage.ENGLISH
         var other: String? = null
-        val inside = UiLanguage.forClaude {
+        val inside = UiLanguage.forAgent {
             val t = Thread { other = Strings.settingsLanguage() }
             t.start()
             t.join()
-            UiLanguage.forClaude { Strings.settingsLanguage() } + Strings.settingsLanguage()
+            UiLanguage.forAgent { Strings.settingsLanguage() } + Strings.settingsLanguage()
         }
         assertEquals("语言语言", inside)
         assertEquals("Language", other)

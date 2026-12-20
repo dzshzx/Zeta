@@ -39,7 +39,7 @@ class SessionPaneSearchBackTest : ComposeUiTest(motionScale = 1f) {
         listOf(
             SessionSummary(
                 id = "s1",
-                file = "/home/u/.claude/projects/-w/s1.jsonl",
+                file = "/home/u/.codex/sessions/2026/12/05/s1.jsonl",
                 cwd = "/w",
                 title = "编译报错排查",
                 preview = "",
@@ -142,7 +142,7 @@ class SessionPaneSearchBackTest : ComposeUiTest(motionScale = 1f) {
             sessions +
                 SessionSummary(
                     id = "s3",
-                    file = "/home/u/.claude/projects/-w/s3.jsonl",
+                    file = "/home/u/.codex/sessions/2026/12/05/s3.jsonl",
                     cwd = "/w",
                     title = "第二条会话",
                     preview = "",
@@ -201,7 +201,7 @@ class SessionPaneSearchBackTest : ComposeUiTest(motionScale = 1f) {
         sessions +
             SessionSummary(
                 id = "s2",
-                file = "/home/u/.claude/projects/-w/s2.jsonl",
+                file = "/home/u/.codex/sessions/2026/12/05/s2.jsonl",
                 cwd = "/w",
                 title = "已归档会话",
                 preview = "",

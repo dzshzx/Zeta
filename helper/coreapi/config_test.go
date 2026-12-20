@@ -105,10 +105,10 @@ func TestConfigMethods(t *testing.T) {
 
 		{"Memory", func(cl *Client) (any, error) { return cl.Memory(ctx, "/w", "p") },
 			"config.memory.read", `{"cwd":"/w","project":"p"}`,
-			`{"autoMemory":true,"forcedOff":false,"customDir":"","instructions":{"path":"/h/.claude/CLAUDE.md","exists":true,"size":3},` +
+			`{"instructions":{"path":"/h/.gemini/config/rules/AGENTS.md","exists":true,"size":3},` +
 				`"projects":[{"key":"p","label":"w","count":1,"default":true}],"selected":"p","dir":"/m","index":null,` +
 				`"files":[{"path":"/m/a.md","fileName":"a.md","name":"a","description":"d","type":"user","size":9}]}`,
-			Memory{AutoMemory: true, Instructions: ConfigFile{"/h/.claude/CLAUDE.md", true, 3},
+			Memory{Instructions: ConfigFile{"/h/.gemini/config/rules/AGENTS.md", true, 3},
 				Projects: []MemoryProject{{"p", "w", 1, true}}, Selected: "p", Dir: "/m",
 				Files: []MemoryEntry{{"/m/a.md", "a.md", "a", "d", "user", 9}}}},
 		{"ReadMemoryFile", func(cl *Client) (any, error) { return cl.ReadMemoryFile(ctx, "/m/a.md") },
@@ -117,8 +117,6 @@ func TestConfigMethods(t *testing.T) {
 			"config.memory.writeFile", `{"content":"y","force":true,"path":"/m/a.md","sha":"s"}`, `{"sha":"s2"}`, "s2"},
 		{"DeleteMemory", func(cl *Client) (any, error) { return nil, cl.DeleteMemory(ctx, "/m/a.md") },
 			"config.memory.delete", `{"path":"/m/a.md"}`, `null`, nil},
-		{"SetAutoMemory", func(cl *Client) (any, error) { return nil, cl.SetAutoMemory(ctx, false) },
-			"config.memory.setAuto", `{"on":false}`, `null`, nil},
 
 		{"Skills", func(cl *Client) (any, error) { return cl.Skills(ctx) },
 			"config.skills.list", `{}`,
@@ -175,8 +173,8 @@ func TestConfigMethods(t *testing.T) {
 			[]McpServer{{Name: "gh", Scope: "local", Type: "http", URL: "https://x", HeaderKeys: []string{"X-Key"}, Bearer: true, ShadowedBy: "user"}}},
 		{"McpStatus", func(cl *Client) (any, error) { return cl.McpStatus(ctx, "/w") },
 			"config.mcp.status", `{"cwd":"/w"}`,
-			`{"servers":{"local/gh":{"state":"connected","issue":""}},"connectors":[{"name":"Gmail","state":{"state":"needs-auth","issue":"x"}}]}`,
-			McpStatus{Servers: map[string]McpState{"local/gh": {"connected", ""}}, Connectors: []McpConnector{{Name: "Gmail", State: McpState{"needs-auth", "x"}}}}},
+			`{"servers":{"local/gh":{"state":"connected","issue":""}}}`,
+			McpStatus{Servers: map[string]McpState{"local/gh": {"connected", ""}}}},
 		{"McpTools", func(cl *Client) (any, error) { return cl.McpTools(ctx, "/w", gh) },
 			"config.mcp.tools", `{"cwd":"/w","name":"gh","scope":"local"}`, `[{"name":"issue","description":"d"}]`, []McpTool{{"issue", "d"}}},
 		{"AddHTTPMcp", func(cl *Client) (any, error) {

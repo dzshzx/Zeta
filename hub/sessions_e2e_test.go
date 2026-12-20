@@ -47,36 +47,23 @@ type sessionsE2E struct {
 	*e2e
 	h        *Hub
 	id       string
-	dir      string
 	failures []string
 	marks    int
 }
 
 func newSessionsE2E(t *testing.T) *sessionsE2E {
 	e := newE2E(t, `{"steps":[{"text":"好"}]}`+"\n"+`{"steps":[{"text":"又好"}]}`+"\n")
-	s := &sessionsE2E{e2e: e, h: e.hub, id: e.hub.Hosts()[0].ID, dir: filepath.Join(e.server.Home, ".claude/projects/-w")}
-	if err := os.MkdirAll(s.dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	s.transcript(t, e2eLogin, `{"type":"user","cwd":"/w/proj","sessionId":"`+e2eLogin+`","message":{"role":"user","content":[`+
-		`{"type":"text","text":"改一下登录页的 NEEDLE 校验"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"cG5nIQ=="}}]}}`)
-	s.transcript(t, e2eOther, `{"type":"user","cwd":"/w/proj","sessionId":"`+e2eOther+`","message":{"role":"user","content":"别的事"}}`)
-	s.transcript(t, e2eHeld, `{"type":"user","cwd":"`+e.server.Home+`","sessionId":"`+e2eHeld+`","message":{"role":"user","content":"终端里开着的"}}`)
+	s := &sessionsE2E{e2e: e, h: e.hub, id: e.hub.Hosts()[0].ID}
+	seedAgySession(t, e.server.Home, e2eLogin, "/w/proj", "", "改一下登录页的 NEEDLE 校验")
+	seedAgyImage(t, e.server.Home, e2eLogin, []byte("png!"))
+	seedAgySession(t, e.server.Home, e2eOther, "/w/proj", "", "别的事")
+	seedAgySession(t, e.server.Home, e2eHeld, e.server.Home, "", "终端里开着的")
 	if err := s.h.SyncPins([]string{settings.PinKey(s.id, e2eOther), settings.PinKey(s.id, e2eGone)}); err != nil {
 		t.Fatal(err)
 	}
 	s.h.Start()
 	s.until(t, "列出两个会话", func() bool { return s.byID(e2eLogin).ID != "" && s.byID(e2eOther).ID != "" })
 	return s
-}
-
-func (s *sessionsE2E) transcript(t *testing.T, id, line string) string {
-	t.Helper()
-	path := filepath.Join(s.dir, id+".jsonl")
-	if err := os.WriteFile(path, []byte(line+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return path
 }
 
 func (s *sessionsE2E) byID(id string) hostlink.Session { return find(s.h, id) }
@@ -111,7 +98,7 @@ func (s *sessionsE2E) settle(t *testing.T) {
 	t.Helper()
 	s.marks++
 	id := "aaaaaaaa-0000-4000-8000-1000000000" + strconv.Itoa(10+s.marks)
-	s.transcript(t, id, `{"type":"user","cwd":"/w/proj","sessionId":"`+id+`","message":{"role":"user","content":"记号"}}`)
+	seedAgySession(t, s.server.Home, id, "/w/proj", "", "记号")
 	s.until(t, "列表推来记号", func() bool { return s.byID(id).ID != "" })
 }
 
@@ -132,7 +119,7 @@ func (s *sessionsE2E) image(t *testing.T) {
 	var imageErr error
 	load := s.h.ImageLoader(s.id)
 	done := make(chan struct{})
-	go func() { image, imageErr = load(s.byID(e2eLogin).File, "0.1", 0, 0); close(done) }()
+	go func() { image, imageErr = load(s.byID(e2eLogin).File, "agy:t0-0.png", 0, 0); close(done) }()
 	s.until(t, "取到图", func() bool {
 		select {
 		case <-done:
@@ -149,8 +136,9 @@ func (s *sessionsE2E) image(t *testing.T) {
 func (s *sessionsE2E) renameAndArchive(t *testing.T) {
 	s.h.Rename(s.byID(e2eOther), "  新的   名字 ", s.failed)
 	s.h.SetArchived([]hostlink.Session{s.byID(e2eOther)}, true, s.failed)
+	metaPath := filepath.Join(s.server.Home, ".gemini", "antigravity-cli", "brain", e2eOther, ".zeta_meta.json")
 	s.until(t, "改名、归档推回来", func() bool {
-		data, _ := os.ReadFile(filepath.Join(s.dir, e2eOther+".jsonl"))
+		data, _ := os.ReadFile(metaPath)
 		x := s.byID(e2eOther)
 		return strings.Contains(string(data), "新的 名字") && x.Archived && x.Title == "新的 名字"
 	})
@@ -187,18 +175,19 @@ func (s *sessionsE2E) deletes(t *testing.T) {
 	s.until(t, "答完", func() bool { return s.finished(t, chat.OutcomeDone) && s.state.Process && s.state.Session != "" })
 	live := s.state.Session
 	pid := hostedPID(t, s.server.Home)
-	s.transcript(t, live, `{"type":"user","cwd":"`+s.server.Home+`","sessionId":"`+live+`","message":{"role":"user","content":"你好"}}`)
+	seedAgySession(t, s.server.Home, live, s.server.Home, "", "你好")
 	s.until(t, "列表里有它", func() bool { return s.byID(live).ID != "" })
 	h.Delete([]hostlink.Session{s.byID(live)}, nil, s.failed)
+	liveDir := filepath.Join(s.server.Home, ".gemini", "antigravity-cli", "brain", live)
 	s.until(t, "进程结束、记录删掉、聊天窗格关掉", func() bool {
-		files, _ := filepath.Glob(filepath.Join(s.server.Home, ".claude/projects/*", live+".jsonl"))
-		return len(files) == 0 && !running(pid) && s.byID(live).ID == "" && h.ForegroundID() == ""
+		_, err := os.Stat(liveDir)
+		return os.IsNotExist(err) && !running(pid) && s.byID(live).ID == "" && h.ForegroundID() == ""
 	})
 }
 
 func (s *sessionsE2E) handOver(t *testing.T) {
 	h := s.h
-	outside, outsideDone := terminalClaude(t, s.server.Home, e2eHeld)
+	outside, outsideDone := terminalAgy(t, s.server.Home, e2eHeld)
 	s.until(t, "列表里它被别处占着", func() bool { return s.byID(e2eHeld).External })
 	var refused error
 	h.Delete([]hostlink.Session{s.byID(e2eHeld)}, nil, func(err error) { refused = err })
@@ -280,15 +269,41 @@ func hostedPID(t *testing.T, home string) int {
 	return meta.PID
 }
 
-func terminalClaude(t *testing.T, home, session string) (int, <-chan struct{}) {
+func terminalAgy(t *testing.T, home, session string) (int, <-chan struct{}) {
 	t.Helper()
-	dir := t.TempDir()
-	script := filepath.Join(dir, "claude")
-	ready := filepath.Join(dir, "ready")
-	if err := os.WriteFile(script, []byte("#!/bin/bash\ntrap 'exit 0' INT\n: > \"$1\"\nwhile :; do sleep 0.05; done\n"), 0o755); err != nil {
+	agyDir := filepath.Join(home, ".gemini", "antigravity-cli")
+	presenceDir := filepath.Join(agyDir, "presence")
+	if err := os.MkdirAll(presenceDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(script, ready)
+	if sqliteBin, err := exec.LookPath("sqlite3"); err == nil {
+		dbPath := filepath.Join(agyDir, "conversation_summaries.db")
+		sql := `
+CREATE TABLE IF NOT EXISTS conversation_summaries (
+  conversation_id text PRIMARY KEY,
+  title text NOT NULL DEFAULT "",
+  preview text NOT NULL DEFAULT "",
+  step_count integer NOT NULL DEFAULT 0,
+  last_modified_time datetime NOT NULL DEFAULT "",
+  workspace_uris text NOT NULL DEFAULT "[]",
+  status text NOT NULL DEFAULT "",
+  parent_conversation_id text NOT NULL DEFAULT "",
+  not_fully_idle numeric NOT NULL DEFAULT false,
+  killed numeric NOT NULL DEFAULT false,
+  last_user_input_time datetime NOT NULL DEFAULT ""
+);
+INSERT OR REPLACE INTO conversation_summaries (conversation_id, preview, step_count, last_modified_time, workspace_uris, status, not_fully_idle)
+VALUES ('` + session + `', '终端里开着的', 1, '2026-12-01 00:00:00+00:00', '["file://` + home + `"]', 'CASCADE_RUN_STATUS_IDLE', 0);
+`
+		if out, err := exec.Command(sqliteBin, dbPath, sql).CombinedOutput(); err != nil {
+			t.Fatalf("seed conversation_summaries.db: %v %s", err, out)
+		}
+	}
+	lockPath := filepath.Join(presenceDir, session+".lock")
+	dir := t.TempDir()
+	ready := filepath.Join(dir, "ready")
+	cmd := exec.Command("/bin/bash", "-c", "trap 'exit 0' INT TERM\nexec 3>\"$2\"\n: > \"$1\"\nwhile :; do sleep 0.05 3>&-; done\n", "agy", ready, lockPath)
+	cmd.Args[0] = "agy"
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -296,21 +311,7 @@ func terminalClaude(t *testing.T, home, session string) (int, <-chan struct{}) {
 	go func() { _ = cmd.Wait(); close(done) }()
 	t.Cleanup(func() { _ = cmd.Process.Kill(); <-done })
 	waitUntil(t, 10*time.Second, "终端里的进程起来", func() bool { _, err := os.Stat(ready); return err == nil })
-	pid := cmd.Process.Pid
-	stat, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
-	if err != nil {
-		t.Fatal(err)
-	}
-	fields := strings.Fields(string(stat[strings.LastIndexByte(string(stat), ')')+1:]))
-	sessions := filepath.Join(home, ".claude", "sessions")
-	if err := os.MkdirAll(sessions, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	entry := `{"pid":` + strconv.Itoa(pid) + `,"sessionId":"` + session + `","procStart":"` + fields[19] + `","kind":"interactive","status":"idle"}`
-	if err := os.WriteFile(filepath.Join(sessions, strconv.Itoa(pid)+".json"), []byte(entry), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return pid, done
+	return cmd.Process.Pid, done
 }
 
 func running(pid int) bool {
@@ -325,35 +326,20 @@ func TestSearchBeyondLimitThroughCore(t *testing.T) {
 	now := time.Now()
 	for i := range 98 {
 		id := fmt.Sprintf("aaaaaaaa-0000-4000-8000-10000000%04d", i+1)
-		p := s.transcript(t, id, fmt.Sprintf(`{"type":"user","cwd":"/w/proj","sessionId":%q,"message":{"role":"user","content":"填充 %d"}}`, id, i))
+		p := seedAgySession(t, s.server.Home, id, "/w/proj", "", fmt.Sprintf("填充 %d", i))
 		mt := now.Add(-time.Duration(i+1) * time.Minute)
 		_ = os.Chtimes(p, mt, mt)
 	}
-	olderClaudeID := "aaaaaaaa-0000-4000-8000-200000000001"
-	olderClaudePath := filepath.Join(s.dir, olderClaudeID+".jsonl")
-	claudeData := `{"type":"user","cwd":"/w/proj","sessionId":"` + olderClaudeID + `","message":{"role":"user","content":"旧话题首句"}}` + "\n" +
-		`{"type":"custom-title","customTitle":"E2E 超限旧对话"}` + "\n"
-	if err := os.WriteFile(olderClaudePath, []byte(claudeData), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	_ = os.Chtimes(olderClaudePath, now.Add(-200*time.Hour), now.Add(-200*time.Hour))
+	olderFirstID := "aaaaaaaa-0000-4000-8000-200000000001"
+	olderFirstPath := seedAgySession(t, s.server.Home, olderFirstID, "/w/proj", "E2E 超限旧对话", "旧话题首句")
+	_ = os.Chtimes(olderFirstPath, now.Add(-200*time.Hour), now.Add(-200*time.Hour))
 
 	olderAgyID := "bbbbbbbb-0000-4000-8000-200000000002"
 	olderAgyBrainDir := filepath.Join(s.server.Home, ".gemini", "antigravity-cli", "brain", olderAgyID)
-	olderAgyPath := filepath.Join(olderAgyBrainDir, ".system_generated", "logs", "transcript.jsonl")
-	if err := os.MkdirAll(filepath.Dir(olderAgyPath), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	agyData := `{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-11-01T08:00:00Z","content":"<USER_REQUEST>\nAgy 超限请求\n</USER_REQUEST>"}` + "\n"
-	if err := os.WriteFile(olderAgyPath, []byte(agyData), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(olderAgyBrainDir, ".zeta_meta.json"), []byte(`{"cwd":"/w/proj","title":"E2E 超限 Agy"}`+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	olderAgyPath := seedAgySession(t, s.server.Home, olderAgyID, "/w/proj", "E2E 超限 Agy", "Agy 超限请求")
 	_ = os.Chtimes(olderAgyPath, now.Add(-201*time.Hour), now.Add(-201*time.Hour))
 
-	if s.byID(olderClaudeID).ID != "" || s.byID(olderAgyID).ID != "" {
+	if s.byID(olderFirstID).ID != "" || s.byID(olderAgyID).ID != "" {
 		t.Fatal("older sessions should not be in listed top 100")
 	}
 
@@ -368,7 +354,7 @@ func TestSearchBeyondLimitThroughCore(t *testing.T) {
 		s.mu.Unlock()
 		t.Fatalf("progress=%v results=%+v lines=%q", h.SearchProgress(), results, lines)
 	}
-	if !slices.Equal(ids(results), []string{olderClaudeID, olderAgyID}) {
+	if !slices.Equal(ids(results), []string{olderFirstID, olderAgyID}) {
 		t.Fatalf("results = %v", ids(results))
 	}
 
@@ -390,10 +376,10 @@ func TestSearchBeyondLimitThroughCore(t *testing.T) {
 		t.Fatal("older agy hit unexpectedly appeared in top-100 list")
 	}
 
-	oldID := h.OpenSession(hostlink.Session{Backend: s.id, ID: olderClaudeID})
+	oldID := h.OpenSession(hostlink.Session{Backend: s.id, ID: olderFirstID, Harness: "agy"})
 	s.until(t, "打开超限会话", func() bool {
 		ch := h.Conv(oldID)
-		return ch != nil && !ch.Opening && ch.Conv != nil && ch.Session.ID == olderClaudeID
+		return ch != nil && !ch.Opening && ch.Conv != nil && ch.Session.ID == olderFirstID
 	})
 	if len(s.failures) != 0 {
 		t.Fatalf("failures = %q", s.failures)

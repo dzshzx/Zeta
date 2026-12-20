@@ -14,7 +14,6 @@ import com.dzshzx.zeta.ui.Fixtures
 import java.time.LocalTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.experimental.categories.Category
@@ -61,36 +60,26 @@ class HostClaudeTest {
         )
 
     @Test
-    fun perHostClaudeLocalSettingsAreIsolated() {
+    fun perHostHarnessLocalSettingsAreIsolated() {
         testDeviceHarness(app).use { h ->
             h.deviceSettings.updateRemoteHosts(listOf(hostA, hostB))
-            h.deviceSettings.setLocalClaude(
+            h.deviceSettings.setLocalHarness(
                 backendA,
-                autoCompact = false,
-                compactPercent = 70,
                 autoTitle = false,
             )
-            assertFalse(h.deviceSettings.claudeLocal(backendA).autoCompact)
-            assertEquals(70, h.deviceSettings.claudeLocal(backendA).compactPercent)
-            assertFalse(h.deviceSettings.claudeLocal(backendA).autoTitle)
+            assertFalse(h.deviceSettings.harnessLocal(backendA).autoTitle)
 
-            h.deviceSettings.setLocalClaude(
+            h.deviceSettings.setLocalHarness(
                 backendB,
-                autoCompact = true,
-                clearCompactPercent = true,
                 autoTitle = true,
             )
-            assertTrue(h.deviceSettings.claudeLocal(backendB).autoCompact)
-            assertNull(h.deviceSettings.claudeLocal(backendB).compactPercent)
-            assertTrue(h.deviceSettings.claudeLocal(backendB).autoTitle)
-            assertFalse(h.deviceSettings.claudeLocal(backendA).autoCompact)
-            assertEquals(70, h.deviceSettings.claudeLocal(backendA).compactPercent)
-            assertFalse(h.deviceSettings.claudeLocal(backendA).autoTitle)
+            assertTrue(h.deviceSettings.harnessLocal(backendB).autoTitle)
+            assertFalse(h.deviceSettings.harnessLocal(backendA).autoTitle)
 
-            h.deviceSettings.setLocalClaude(backendA, autoCompact = true)
-            h.deviceSettings.setLocalClaude(backendB, autoCompact = false)
-            assertTrue(h.deviceSettings.claudeLocal(backendA).autoCompact)
-            assertFalse(h.deviceSettings.claudeLocal(backendB).autoCompact)
+            h.deviceSettings.setLocalHarness(backendA, autoTitle = true)
+            h.deviceSettings.setLocalHarness(backendB, autoTitle = false)
+            assertTrue(h.deviceSettings.harnessLocal(backendA).autoTitle)
+            assertFalse(h.deviceSettings.harnessLocal(backendB).autoTitle)
         }
     }
 
@@ -98,8 +87,8 @@ class HostClaudeTest {
     fun removingAHostDropsWhatBelongsToIt() {
         val runtime = newRuntime()
         try {
-            runtime.deviceSettings.setLocalClaude(backendB, autoTitle = false)
-            runtime.deviceSettings.setDefaultHarness(backendB, Harnesses.AGY)
+            runtime.deviceSettings.setLocalHarness(backendB, autoTitle = false)
+            runtime.deviceSettings.setDefaultHarness(backendB, Harnesses.CODEX)
             ScheduleStore.update(app) {
                 listOf(task("a", backendA), task("b", backendB))
             }
@@ -107,8 +96,8 @@ class HostClaudeTest {
                 listOf(rule("a", backendA), rule("b", backendB))
             }
             runtime.deviceSettings.updateRemoteHosts(listOf(hostA))
-            assertTrue(runtime.deviceSettings.claudeLocal(backendB).autoTitle)
-            assertEquals(Harnesses.CLAUDE, runtime.deviceSettings.defaultHarness(backendB))
+            assertTrue(runtime.deviceSettings.harnessLocal(backendB).autoTitle)
+            assertEquals(Harnesses.DEFAULT, runtime.deviceSettings.defaultHarness(backendB))
             assertEquals(listOf("a"), ScheduleStore.load(app).map { it.id })
             assertEquals(listOf("a"), NotifyRuleStore.load(app).map { it.id })
         } finally {

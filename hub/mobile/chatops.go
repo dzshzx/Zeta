@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
@@ -23,20 +22,6 @@ import (
 )
 
 type (
-	roundParams struct {
-		ConvID string   `json:"conv_id,omitempty"`
-		Target string   `json:"target"`
-		Text   string   `json:"text"`
-		Files  []string `json:"files"`
-		// Images：改写时带回去的原消息里的图（界面经 image 取来的原始数据；Original 同 items.Image，是 Files 里那一项的缩小图）。
-		Images []struct {
-			Data     []byte `json:"data"`
-			Original string `json:"original"`
-		} `json:"images"`
-		// Code：重新生成时先还原代码；Drop：还原代码后再删这一轮。
-		Code bool `json:"code"`
-		Drop bool `json:"drop"`
-	}
 	forkParams struct {
 		ConvID string `json:"conv_id,omitempty"`
 		Last   string `json:"last"`
@@ -96,45 +81,6 @@ type Picture struct {
 const chatOpTimeout = 60 * time.Second
 
 func init() {
-	blocking("rewrite", func(c *Core, p roundParams) (any, error) {
-		return c.runConvBlocking(p.ConvID, chat.OpenTimeout, false, nil, func(ctx context.Context, conv *chat.Conversation) (any, error) {
-			if err := c.hub.RewriteUser(ctx, conv, p.Target, coreapi.Outgoing{Text: p.Text, Images: p.pictures(), Files: p.Files}); err != nil {
-				return nil, err
-			}
-			return ok, nil
-		})
-	})
-	blocking("regenerate", func(c *Core, p roundParams) (any, error) {
-		return c.runConvBlocking(p.ConvID, chat.OpenTimeout, false, nil, func(ctx context.Context, conv *chat.Conversation) (any, error) {
-			if err := c.hub.RegenerateUser(ctx, conv, p.Target, p.Code); err != nil {
-				return nil, err
-			}
-			return ok, nil
-		})
-	})
-	inChat("drop", func(p roundParams) (convDo, error) {
-		return func(ctx context.Context, conv *chat.Conversation) error {
-			if p.Code {
-				return conv.RestoreCode(ctx, p.Target, true)
-			}
-			return conv.Drop(ctx, p.Target)
-		}, nil
-	})
-	inChat("restorecode", func(p roundParams) (convDo, error) {
-		return func(ctx context.Context, conv *chat.Conversation) error {
-			return conv.RestoreCode(ctx, p.Target, p.Drop)
-		}, nil
-	})
-	convBlocking("codechanges", chatOpTimeout, func(ctx context.Context, conv *chat.Conversation, p roundParams) (any, error) {
-		changes, err := conv.CodeChanges(ctx, p.Target)
-		if err != nil {
-			return nil, err
-		}
-		if changes == nil {
-			return nil, nil
-		}
-		return changes, nil
-	})
 	blockingDeliver("fork", func(c *Core, p forkParams, deliver func(any, error)) {
 		c.runFork(p, deliver)
 	})
@@ -371,16 +317,6 @@ func promptsSaid(list []prompt.Prompt, locale string) []prompt.Prompt {
 		p.AgentLabel = p.AgentLabelIn(locale)
 		p.Notice = p.NoticeIn(locale)
 		p.Title = p.TitleIn(locale)
-	}
-	return out
-}
-
-func (p roundParams) pictures() []coreapi.Image {
-	var out []coreapi.Image
-	for _, im := range p.Images {
-		if kind := http.DetectContentType(im.Data); strings.HasPrefix(kind, "image/") {
-			out = append(out, coreapi.Image{MediaType: kind, Data: im.Data, Original: im.Original})
-		}
 	}
 	return out
 }

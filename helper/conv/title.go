@@ -2,7 +2,6 @@ package conv
 
 import (
 	"cmp"
-	"encoding/json"
 	"errors"
 	"regexp"
 	"slices"
@@ -10,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
@@ -35,11 +35,9 @@ func (c *Conversation) initTitle(text string, m Message, client int) {
 // 对支持长对话重评的工具（Caps.AutoTitleReeval），首次起名或载入已有自动标题后每经过 titleReevalTurns 轮正常完成对话，
 // 带上 current_title 与首尾窗口上下文再次评估；用户手动改名或清空对话后停止重评。
 type autoTitle struct {
-	attempts   int
-	pending    bool
-	titled     bool
-	turnsSince int
-	lastDesc   string
+	attempts int
+	pending  bool
+	titled   bool
 }
 
 const (
@@ -194,85 +192,47 @@ func (c *Conversation) requestTitle() {
 		}
 		return
 	}
-	reeval := t.titled
-	if reeval {
-		if !c.def().Caps().AutoTitleReeval {
-			c.autoName = nil
-			return
-		}
-		t.turnsSince++
-		if t.turnsSince < titleReevalTurns {
-			return
-		}
-	} else if t.attempts >= titleAttempts {
+	if t.titled || t.attempts >= titleAttempts {
 		c.autoName = nil
 		return
 	}
 	description := describe(c.r.Items)
-	if reeval {
-		description = describeWindow(c.r.Items)
-		if description == t.lastDesc {
-			return
-		}
-	}
 	if utf8.RuneCountInString(description) < titleMinDescription {
 		return
 	}
-	if reeval {
-		t.turnsSince = 0
-	} else {
-		t.attempts++
-	}
-	c.sendTitleGen(t, p, description, reeval)
+	t.attempts++
+	c.sendTitleGen(t, p, description)
 }
 
-func (c *Conversation) sendTitleGen(t *autoTitle, p *process, description string, reeval bool) {
+func (c *Conversation) sendTitleGen(t *autoTitle, p *process, description string) {
 	t.pending = true
-	fields := []any{"description", description, "persist", true}
-	if reeval {
-		fields = append(fields, "current_title", c.title)
-	}
-	p.requestOr(control("generate_session_title", fields...), func(r controlResponse) {
+	p.requestOr(bridgeproto.ControlRequestBody{
+		Action:      bridgeproto.ControlGenerateSessionTitle,
+		Description: description,
+		Persist:     true,
+	}, func(r bridgeproto.ControlResponseBody) {
 		if c.autoName != t {
 			return
 		}
 		t.pending = false
-		if !r.ok() {
-			if !reeval {
-				c.autoName = nil
-			}
+		if !r.OK {
+			c.autoName = nil
 			return
 		}
 		if c.userRenamed {
 			c.autoName = nil
 			return
 		}
-		var body struct {
-			Title string `json:"title"`
-		}
-		if json.Unmarshal(r.Response, &body) != nil {
+		var body bridgeproto.SessionTitleResult
+		if len(r.Result) == 0 || bridgeproto.DecodeControlResult(r, &body) != nil {
 			return
 		}
 		next := strings.TrimSpace(body.Title)
-		if reeval {
-			t.lastDesc = description
-			if next != "" && next != c.title {
-				c.title = next
-				c.changed()
-			}
-			return
-		}
 		if next == "" {
 			return
 		}
 		c.title = next
-		if c.def().Caps().AutoTitleReeval {
-			t.titled = true
-			t.turnsSince = 0
-			t.lastDesc = description
-		} else {
-			c.autoName = nil
-		}
+		c.autoName = nil
 		c.changed()
 	}, func() {
 		if c.autoName == t {
@@ -319,16 +279,12 @@ func (c *Conversation) applyUserTitle(written string) {
 
 // applyProcessTitle 统一收口底层进程推送的 session_title_changed。
 func (c *Conversation) applyProcessTitle(title string) {
-	if c.def().Caps().AutoTitleReeval {
-		c.autoName = &autoTitle{titled: true}
-	} else {
-		c.autoName = nil
-	}
+	c.autoName = nil
 	c.title = title
 	c.changed()
 }
 
-// applyLoadedTitle 在首次历史载入完成时恢复标题、预览与自动重评资格。
+// applyLoadedTitle 在首次历史载入完成时恢复标题与预览。
 func (c *Conversation) applyLoadedTitle(title string, custom bool, preview string) {
 	clean := strings.TrimSpace(title)
 	if c.title == "" {
@@ -340,11 +296,7 @@ func (c *Conversation) applyLoadedTitle(title string, custom bool, preview strin
 		return
 	}
 	if clean != "" {
-		if !c.userRenamed && c.def().Caps().AutoTitleReeval {
-			c.autoName = &autoTitle{titled: true}
-		} else {
-			c.autoName = nil
-		}
+		c.autoName = nil
 	}
 }
 
@@ -360,12 +312,8 @@ func (c *Conversation) applyExternalTitle(title string, custom bool, preview str
 	c.title = clean
 	if custom {
 		c.userRenamed = true
-		c.autoName = nil
-	} else if !c.userRenamed && c.def().Caps().AutoTitleReeval {
-		c.autoName = &autoTitle{titled: true}
-	} else {
-		c.autoName = nil
 	}
+	c.autoName = nil
 }
 
 // startRename 在对话 goroutine 上准备改名：
@@ -383,9 +331,13 @@ func (c *Conversation) startRename(title string) (renamePlan, error) {
 		}
 		ch := make(chan renameProcessResult, 1)
 		p.requestOr(
-			control("rename_session", "title", clean, "source", "host", "session_id", c.session),
-			func(r controlResponse) {
-				if r.ok() {
+			bridgeproto.ControlRequestBody{
+				Action:          bridgeproto.ControlRenameSession,
+				Title:           clean,
+				TargetSessionID: c.session,
+			},
+			func(r bridgeproto.ControlResponseBody) {
+				if r.OK {
 					ch <- renameProcessResult{}
 					return
 				}
@@ -426,7 +378,11 @@ func (c *Conversation) renameDiskAt(file, title string) (string, error) {
 		return "", err
 	}
 	if p := c.proc; p != nil {
-		p.request(control("rename_session", "title", written, "source", "host", "session_id", c.session), nil)
+		p.request(bridgeproto.ControlRequestBody{
+			Action:          bridgeproto.ControlRenameSession,
+			Title:           written,
+			TargetSessionID: c.session,
+		}, nil)
 	}
 	c.applyUserTitle(written)
 	return written, nil

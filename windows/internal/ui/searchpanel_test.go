@@ -135,7 +135,7 @@ func TestSearchPanelArrowKeepsResults(t *testing.T) {
 		t.Fatal("移动高亮不应重建搜索结果")
 	}
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Upsert: []hostlink.Session{
-		{ID: "s2", File: "/home/box/.claude/projects/-w/s2.jsonl", Title: "更新文档", Cwd: "/home/box/web", Updated: at(15)},
+		{ID: "s2", File: "/home/box/.gemini/antigravity-cli/brain/s2/transcript.jsonl", Title: "更新文档", Cwd: "/home/box/web", Harness: "agy", Updated: at(15)},
 	}})
 	tester.Refresh(f.tt)
 	if row, ok := uitest.Option(f.tt, "修登录页"); !ok || !row.Selected || p.index.Peek() != 2 {

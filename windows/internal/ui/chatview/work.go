@@ -1,6 +1,8 @@
 package chatview
 
 import (
+	"cmp"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -376,10 +378,18 @@ func (ch *Chat) stepRow(s items.Step, row int, place stepPlace, card ui.Element)
 		}
 		panel.Style(style.Width(style.Fill), style.Padding(2, 0, 8, left))
 		if change != nil {
+			panel.Style(style.Gap(6))
 			ch.changeCard(s, change, false)
+			for _, extra := range ch.extraChangeViews(s) {
+				ch.changeCard(s, extra, false)
+			}
+			ch.stepLocations(s)
+			ch.stepTerminals(s)
 		} else if s.FileActivity != nil && s.Kind == items.Tool {
 			panel.Style(style.Gap(4))
 			ch.fileActivityCard(s, locale)
+			ch.stepLocations(s)
+			ch.stepTerminals(s)
 			if s.ID != "" && s.LiveOutput && ch.StepOutput != nil {
 				ch.liveStepOutputView(s)
 			}
@@ -435,7 +445,7 @@ func stepLabel(s items.Step, title string, change *changeView, place stepPlace, 
 }
 
 func stepText(s items.Step, locale string) (title string, expandable bool) {
-	if s.Diff != nil {
+	if s.Diff != nil || len(s.Diffs) > 0 {
 		return lookOf(s, locale).title, true
 	}
 	if s.Kind == items.Thinking {
@@ -449,7 +459,7 @@ func stepText(s items.Step, locale string) (title string, expandable bool) {
 		}
 		return title, strings.TrimSpace(s.Text) != ""
 	}
-	return lookOf(s, locale).title, s.HasDetail || s.HasInput() || len(s.Images) > 0 || strings.TrimSpace(s.ResultSaid(locale)) != "" || s.Path != "" || s.LiveOutput || (s.FileActivity != nil && s.Status != items.ToolRunning)
+	return lookOf(s, locale).title, s.HasDetail || s.HasInput() || len(s.Images) > 0 || len(s.Locations) > 0 || len(s.Terminals) > 0 || strings.TrimSpace(s.ResultSaid(locale)) != "" || s.Path != "" || s.LiveOutput || (s.FileActivity != nil && !s.Running())
 }
 
 func (ch *Chat) liveStepOutputView(s items.Step) {
@@ -913,7 +923,7 @@ func (ch *Chat) asyncStepDetailEntry(stepID, locale string, running, resultInDet
 }
 
 func (ch *Chat) asyncToolDetail(s items.Step, locale string) string {
-	text, _, _ := ch.asyncStepDetailEntry(s.ID, locale, s.Status == items.ToolRunning, s.ResultInDetail, s.Diff != nil && s.Diff.Deferred, s.DetailVer)
+	text, _, _ := ch.asyncStepDetailEntry(s.ID, locale, s.Running(), s.ResultInDetail, s.Diff != nil && s.Diff.Deferred, s.DetailVer)
 	return text
 }
 
@@ -939,10 +949,92 @@ func (ch *Chat) stepDetailView(s items.Step, detail string) {
 	if path := s.Path; path != "" {
 		filePathBar(path, "", ch.OnOpenFile)
 	}
+	ch.stepLocations(s)
 	if detail != "" {
 		ch.stepDetailText(detail)
 	}
+	ch.stepTerminals(s)
 	ch.stepImages(s.Images)
+}
+
+func (ch *Chat) stepLocations(s items.Step) {
+	for _, loc := range s.Locations {
+		p := strings.TrimSpace(loc.Path)
+		if p == "" {
+			continue
+		}
+		if loc.Line == nil && p == s.Path && len(s.Locations) == 1 {
+			continue
+		}
+		display := p
+		var open func(string)
+		if loc.Line != nil && *loc.Line > 0 {
+			line := *loc.Line
+			display = fmt.Sprintf("%s:%d", p, line)
+			if ch.OnOpenFileAt != nil {
+				open = func(string) { ch.OnOpenFileAt(p, line, line) }
+			} else if ch.OnOpenFile != nil {
+				open = func(string) { ch.OnOpenFile(p) }
+			}
+		} else {
+			open = ch.OnOpenFile
+		}
+		filePathBar(display, "", open)
+	}
+}
+
+func (ch *Chat) stepTerminals(s items.Step) {
+	if len(s.Terminals) == 0 {
+		return
+	}
+	k := widget.Of()
+	for i, tb := range s.Terminals {
+		var meta []string
+		if tb.Cwd != "" {
+			meta = append(meta, tb.Cwd)
+		}
+		if tb.Running {
+			meta = append(meta, locales.TasksStateRunning())
+		} else if tb.ExitCode != nil && *tb.ExitCode != 0 {
+			meta = append(meta, locales.ChatStepExitCode(*tb.ExitCode))
+		} else if tb.Signal != "" {
+			meta = append(meta, tb.Signal)
+		}
+		if tb.Truncated {
+			meta = append(meta, locales.DiagTailTruncated())
+		}
+		title := strings.TrimSpace(tb.Command)
+		if title == "" {
+			title = locales.TasksOutput()
+		}
+		out := strings.TrimRight(cmp.Or(tb.Output, tb.OutputDelta), " \t\r\n")
+		ui.Column().Key("step-term/"+strconv.Itoa(i)).Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+				ui.Text(title).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Text), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
+				if len(meta) > 0 {
+					metaColor := k.Tertiary
+					if !tb.Running && tb.ExitCode != nil && *tb.ExitCode != 0 {
+						metaColor = k.Error
+					}
+					ui.Text(strings.Join(meta, " · ")).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(metaColor), style.SingleLine(true), style.NoShrink(true))
+				}
+			})
+			if out != "" {
+				ch.stepDetailText(out)
+			}
+		})
+	}
+}
+
+func formatCompactTokens(n int64) string {
+	switch {
+	case n >= 1_000_000:
+		return fmt.Sprintf("%.1fM", float64(n)/1_000_000)
+	case n >= 1_000:
+		return fmt.Sprintf("%.1fk", float64(n)/1_000)
+	default:
+		return strconv.FormatInt(n, 10)
+	}
 }
 
 func (ch *Chat) stepDetailText(detail string) {
@@ -955,6 +1047,12 @@ func (ch *Chat) stepDetailText(detail string) {
 func (ch *Chat) statusMark(s items.Step) {
 	if s.Running() {
 		ch.runningStepElapsed(&s)
+		return
+	}
+	if s.Kind == items.Thinking {
+		if s.ThoughtTokens > 0 {
+			widget.NumericMeta(locales.ChatThoughtTokens(formatCompactTokens(s.ThoughtTokens)), widget.Of().Secondary)
+		}
 		return
 	}
 	if s.Kind != items.Tool {

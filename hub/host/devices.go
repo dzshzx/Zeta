@@ -182,9 +182,16 @@ func parseNormalizedSessions(line []byte, backend string) (hostlink.SessionsUpda
 	if err != nil {
 		return u, err
 	}
-	for i := range u.Upsert {
-		u.Upsert[i].Harness = sessionproto.NormalizeHarness(u.Upsert[i].Harness)
+	valid := u.Upsert[:0]
+	for _, s := range u.Upsert {
+		h, err := sessionproto.ParseHarness(s.Harness)
+		if err != nil {
+			continue
+		}
+		s.Harness = h
+		valid = append(valid, s)
 	}
+	u.Upsert = valid
 	return u, nil
 }
 

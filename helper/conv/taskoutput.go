@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
@@ -229,9 +230,9 @@ func (c *Conversation) readTaskOutput(id string, w *taskOutputWatch) {
 	}
 	queryID, running := c.resolveTaskOutputID(id)
 	w.reading = true
-	p.request(control("get_task_output", "task_id", queryID), func(r controlResponse) {
+	p.request(bridgeproto.ControlRequestBody{Action: bridgeproto.ControlGetTaskOutput, TaskID: queryID}, func(r bridgeproto.ControlResponseBody) {
 		w.reading = false
-		o := tasks.ParseOutput(raw(r))
+		o := tasks.ParseBusOutput(r)
 		o.Text = tasks.PlainTerminalText(o.Text)
 		c.publishTaskOutput(id, w, o)
 		if !running {

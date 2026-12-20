@@ -5,7 +5,7 @@
 //
 //	session-start        终端 CLI 的 SessionStart hook：登记会话归属并在终端接回时让 Zeta 放手
 //	usage [...]          多工具用量统计、周期估算与跨机同步
-//	switch [...]         统一管理 claude / codex / agy 账号与中转冷切换
+//	switch [...]         统一管理 agy / codex 账号与中转冷切换
 //	file-asset <文档> <资源>  仅在文档目录内打开 HTML 资源，直接输出原始字节
 //	archive-entry <压缩包> <条目> [<上限>] 流式解压压缩包内的单个常规文件条目，直接输出原始字节
 //	phone-mcp <包名> [<标识>] 把标准输入输出接到这个包的 Zeta 手机工具（MCP），要 root
@@ -42,6 +42,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/files"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
+	"github.com/dzshzx/Zeta/helper/internal/migratev2"
 	"github.com/dzshzx/Zeta/helper/internal/peerhub"
 	"github.com/dzshzx/Zeta/helper/internal/peeruse"
 	"github.com/dzshzx/Zeta/helper/internal/phonehub"
@@ -49,6 +50,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/phoneuse"
 	"github.com/dzshzx/Zeta/helper/internal/ready"
 	"github.com/dzshzx/Zeta/helper/internal/sessions"
+	"github.com/dzshzx/Zeta/helper/reading"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/switchcli"
 	"github.com/dzshzx/Zeta/helper/usagestats"
@@ -138,11 +140,34 @@ func runHostDaemon(args []string) int {
 
 const coreIdle = 60 * time.Second
 
+func runHostMigration(e *harness.Env, coreDir string) error {
+	if e == nil || e.Home == "" || e.Name == "" {
+		return nil
+	}
+	configDir := filepath.Join(e.Home, ".config", e.Name)
+	if coreDir == "" {
+		if p, err := core.Locate(e.Home, e.Name); err == nil {
+			coreDir = filepath.Dir(p.Socket)
+		} else {
+			coreDir = filepath.Join(e.Home, ".cache", e.Name, "core")
+		}
+	}
+	return migratev2.MigrateHost(configDir, migratev2.Options{
+		ConfigDir: configDir,
+		CacheDir:  coreDir,
+		DataDir:   reading.Dir(e.Home),
+	})
+}
+
 func runCore(e *harness.Env, newHandler func(*harness.Env) core.Handler, idle time.Duration) int {
 	log.SetPrefix(fmt.Sprintf("core[%d] ", os.Getpid()))
 	p, err := core.Locate(e.Home, e.Name)
 	if err != nil {
 		log.Print(err)
+		return 1
+	}
+	if err := runHostMigration(e, filepath.Dir(p.Socket)); err != nil {
+		log.Printf("host v2 migration failed: %v", err)
 		return 1
 	}
 	notify, err := ready.Take()
@@ -210,8 +235,16 @@ func runWithIO(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			}
 			return 0
 		case "usage":
+			if err := runHostMigration(harness.NewEnv(), ""); err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
 			return usagestats.Run(args[1:], buildInfo().Version, stdin, stdout, stderr)
 		case "switch":
+			if err := runHostMigration(harness.NewEnv(), ""); err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
 			return switchcli.Run(args[1:], stdout, stderr)
 		case "session-start":
 			if len(args) == 1 {

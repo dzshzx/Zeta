@@ -22,7 +22,7 @@ func (r *Reducer) ApplyShellAt(text string, at int64) bool {
 		first, _, _ := strings.Cut(strings.ReplaceAll(command, "\r", "\n"), "\n")
 		input, _ := json.Marshal(map[string]string{"command": command, "description": "! " + first})
 		id := r.nextID("sh")
-		s := &Step{Kind: StepTool, ID: id, Name: "Bash", Status: ToolRunning, Input: input, StartedAt: max(at, 0)}
+		s := &Step{Kind: StepTool, ID: id, Name: "run_command", Status: ToolRunning, Input: input, StartedAt: max(at, 0)}
 		s.derive()
 		it := &Item{Kind: KindWork, ID: "w:" + id, Steps: []*Step{s}}
 		r.Items = append(r.Items, it)

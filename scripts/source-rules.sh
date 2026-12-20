@@ -95,12 +95,48 @@ ban_code '别用 remember(colorScheme)（换主题就地修改同一对象会缓
 ban_code '别调 setRequestPromotedOngoing（HyperOS 前台通知栏会空白并覆盖 miui.focus.* 参数）' \
   'setRequestPromotedOngoing' app/src/main/kotlin
 
-# Claude Code 隐藏参数 --resume-session-at 不写裁剪标记，回退统一用 rewind_conversation。
-ban_code '别用 --resume-session-at（不写裁剪标记），回退对话统一走 rewind_conversation' \
-  '--resume-session-at' helper
-
 # Windows 端界面测试经 uitest/tester 建 ui.Tester，它先固定 Linux 上排字用的字体（原因见该包文档）。
 ban_code '界面测试用 tester.New / tester.NewWith（windows/internal/ui/uitest/tester）建 Tester，别直接调 ui.NewTester：要先固定排字用的字体' \
   'ui\.NewTester(With)?\(' windows ':!windows/internal/ui/uitest/tester'
+
+# ── 去 Claude 运行时静态防回潮禁令（仅隔离迁移包与历史只读夹具白名单例外） ──
+
+# 1. 禁绝已移除的遗留包名、协议/工具符号与假 Claude 替身引用。
+ban_api '禁止回潮已移除的遗留 Claude 包/符号/替身（claudecfg/claudeswitch/claudestore/cc-socks/cc-plugin-diff/remoteClaude/forClaude/fake-claude/FakeClaude/FAKE_CLAUDE_PHONE_BIN）' \
+  '(^|[^[:alnum:]_])(claudecfg|claudeswitch|claudestore|cc-socks|cc-plugin-diff|remoteClaude|forClaude|fake-claude|FakeClaude|FAKE_CLAUDE_PHONE_BIN)([^[:alnum:]_]|$)' \
+  helper hub windows client app devicetest tools .github \
+  ':!helper/internal/migratev2/*' \
+  ':!hub/settings/legacy.go' \
+  ':!hub/settings/legacy_migrate_test.go' \
+  ':!app/src/main/kotlin/com/dzshzx/zeta/core/migration/*' \
+  ':!app/src/test/kotlin/com/dzshzx/zeta/core/migration/*' \
+  ':!*/testdata/*' \
+  ':!app/src/test/resources/upgrade-*'
+
+# 2. 禁绝运行时 NormalizeHarness 与 HarnessClaude 回退符号。
+ban_api '运行时禁止使用已废弃的 NormalizeHarness 或 HarnessClaude，统一用严格 fail-closed ParseHarness / Lookup 与显式 harness' \
+  '(^|[^[:alnum:]_])(NormalizeHarness|HarnessClaude)([^[:alnum:]_]|$)' \
+  helper hub windows client app devicetest tools \
+  ':!helper/internal/migratev2/*' \
+  ':!hub/settings/legacy.go' \
+  ':!hub/settings/legacy_migrate_test.go' \
+  ':!app/src/main/kotlin/com/dzshzx/zeta/core/migration/*' \
+  ':!app/src/test/kotlin/com/dzshzx/zeta/core/migration/*'
+
+# 3. 禁绝在测试代码中使用 ~/.claude/ 或 .claude/ 路径（仅迁移包、历史只读用量回归测试与历史只读夹具例外）。
+ban_code '测试代码禁止使用 .claude/ 路径，请改用 Antigravity / Codex 原生目录或 fake-agy 夹具' \
+  '(^|[^[:alnum:]_])\.claude/' \
+  app/src/test devicetest/src 'helper/*_test.go' 'hub/*_test.go' 'windows/*_test.go' 'client/*_test.go' \
+  ':!helper/internal/migratev2/*' \
+  ':!helper/usagestats/*_test.go' \
+  ':!hub/settings/legacy_migrate_test.go' \
+  ':!app/src/test/kotlin/com/dzshzx/zeta/core/migration/*' \
+  ':!*/testdata/*' \
+  ':!app/src/test/resources/upgrade-*'
+
+# 4. 禁绝 Kotlin 测试里未登记的 @Ignore / Assume.* / AssumptionViolatedException（缺失环境须显式失败而非静默跳过）。
+ban_api 'Kotlin 测试禁止未登记的 @Ignore / Assume.* / AssumptionViolatedException，缺失前置条件应直接失败' \
+  '(@Ignore([^[:alnum:]_]|$)|(^|[^[:alnum:]_])Assume\.[[:alnum:]_]+|org\.junit\.Assume([^[:alnum:]_]|$)|AssumptionViolatedException)' \
+  app/src/test devicetest/src
 
 exit "$fail"

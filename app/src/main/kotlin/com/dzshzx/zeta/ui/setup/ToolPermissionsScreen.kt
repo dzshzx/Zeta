@@ -11,20 +11,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.claude.AutoModeConfig
-import com.dzshzx.zeta.core.claude.BulkChange
-import com.dzshzx.zeta.core.claude.BulkPair
-import com.dzshzx.zeta.core.claude.ClaudeConfigCore
-import com.dzshzx.zeta.core.claude.McpNames
-import com.dzshzx.zeta.core.claude.PermissionBehavior
-import com.dzshzx.zeta.core.claude.PermissionGroup
-import com.dzshzx.zeta.core.claude.PermissionRule
-import com.dzshzx.zeta.core.claude.PermissionsQuery
-import com.dzshzx.zeta.core.claude.PermissionsView
-import com.dzshzx.zeta.core.claude.ServerView
-import com.dzshzx.zeta.core.claude.ToolState
-import com.dzshzx.zeta.core.claude.ToolView
 import com.dzshzx.zeta.core.clipLine
+import com.dzshzx.zeta.core.harness.BulkChange
+import com.dzshzx.zeta.core.harness.BulkPair
+import com.dzshzx.zeta.core.harness.HarnessConfigCore
+import com.dzshzx.zeta.core.harness.McpNames
+import com.dzshzx.zeta.core.harness.PermissionBehavior
+import com.dzshzx.zeta.core.harness.PermissionGroup
+import com.dzshzx.zeta.core.harness.PermissionRule
+import com.dzshzx.zeta.core.harness.PermissionsQuery
+import com.dzshzx.zeta.core.harness.PermissionsView
+import com.dzshzx.zeta.core.harness.ServerView
+import com.dzshzx.zeta.core.harness.ToolState
+import com.dzshzx.zeta.core.harness.ToolView
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.PhoneToolCatalog
 import com.dzshzx.zeta.phone.PhoneTools
@@ -53,7 +52,6 @@ import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.ValueRow
 import com.dzshzx.zeta.ui.components.rememberRetained
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.SwitchPreference
 
 /**
  * 用临时 HOME 和假的 API 实测出来的语义（helper/tests/contract/code 固定），页面上照这句话告诉用户：拒绝压过询问、询问压过允许，和规则写得细不细无关（比如允许
@@ -75,7 +73,7 @@ private fun behaviorLabel(b: PermissionBehavior): String =
         PermissionBehavior.Deny -> Strings.setupToolPermDeny()
     }
 
-private typealias ApplyRules = (ClaudeConfigCore.(PermissionsQuery) -> PermissionsView) -> Unit
+private typealias ApplyRules = (HarnessConfigCore.(PermissionsQuery) -> PermissionsView) -> Unit
 
 private fun toolSummary(
     label: String?,
@@ -133,9 +131,6 @@ internal fun ToolPermissionsScreen(
     var deleting by remember { mutableStateOf<PermissionRule?>(null) }
     var detail by remember { mutableStateOf<ServerView?>(null) }
     var bulk by remember { mutableStateOf<BulkRequest?>(null) }
-    var editingDirs by remember { mutableStateOf(false) }
-    var editingAutoMode by remember { mutableStateOf(false) }
-    val showExtras = Harnesses.desc(harness).caps.permissionExtras
 
     LaunchedEffect(harness) {
         state.load(Strings.setupToolPermCantRead()) { client.permissions(query) }
@@ -147,9 +142,6 @@ internal fun ToolPermissionsScreen(
     val editable = current != null && !working
 
     val shownDelete = rememberRetained(deleting)
-    val toggleDisableBypass: (Boolean) -> Unit = { disable ->
-        apply { setDisableBypassPermissions(it, if (disable) "disable" else "") }
-    }
     MiuixPage(
         title = Strings.setupToolPermTitle(),
         onBack = onBack,
@@ -188,38 +180,6 @@ internal fun ToolPermissionsScreen(
                     apply { removePermissionRule(it, rule) }
                 },
                 onDismiss = { deleting = null },
-            )
-            AdditionalDirsDialog(
-                show = editingDirs,
-                initial = current?.additionalDirectories.orEmpty(),
-                onDismiss = { editingDirs = false },
-                onSave = { dirs, done ->
-                    state.change(
-                        done = {
-                            editingDirs = false
-                            done(null)
-                        },
-                        onError = done,
-                    ) {
-                        client.setAdditionalDirectories(writeQuery(), dirs)
-                    }
-                },
-            )
-            AutoModeDialog(
-                show = editingAutoMode,
-                initial = current?.autoMode,
-                onDismiss = { editingAutoMode = false },
-                onSave = { cfg, done ->
-                    state.change(
-                        done = {
-                            editingAutoMode = false
-                            done(null)
-                        },
-                        onError = done,
-                    ) {
-                        client.setAutoMode(writeQuery(), cfg)
-                    }
-                },
             )
         },
     ) {
@@ -272,17 +232,6 @@ internal fun ToolPermissionsScreen(
                 onDelete = { rule -> deleting = rule },
             )
         }
-        if (showExtras) {
-            item(key = "extras") {
-                PermissionExtrasGroup(
-                    view = current,
-                    editable = editable,
-                    onToggleDisableBypass = toggleDisableBypass,
-                    onEditDirs = { editingDirs = true },
-                    onEditAutoMode = { editingAutoMode = true },
-                )
-            }
-        }
     }
 
     val closeDetail: () -> Unit = {
@@ -296,7 +245,7 @@ internal fun ToolPermissionsScreen(
     }
 }
 
-private fun ClaudeConfigCore.saveRule(query: PermissionsQuery, draft: RuleDraft): PermissionsView {
+private fun HarnessConfigCore.saveRule(query: PermissionsQuery, draft: RuleDraft): PermissionsView {
     val rule = PermissionRule(draft.behavior, draft.rule)
     val original = draft.original
     return if (original == null) addPermissionRule(query, rule)
@@ -687,7 +636,7 @@ private fun RuleEditorBody(
 
 @Composable
 private fun McpPermissionDetail(
-    client: ClaudeConfigCore,
+    client: HarnessConfigCore,
     cwd: String,
     server: ServerView,
     onBack: () -> Unit,
@@ -846,196 +795,4 @@ private fun BulkConfirmDialog(
         },
         onDismissRequest = onDismiss,
     )
-}
-
-private fun parseLines(text: String): List<String> =
-    text.lines().map(String::trim).filter(String::isNotEmpty)
-
-private fun additionalDirsSummary(dirs: List<String>): String =
-    if (dirs.isEmpty()) Strings.setupToolPermAdditionalDirsSummary()
-    else dirs.joinToString(", ").clipLine(100)
-
-private fun additionalDirsValue(dirs: List<String>): String =
-    if (dirs.isEmpty()) Strings.setupToolPermUnset() else Strings.setupToolPermDirCount(dirs.size)
-
-private fun autoModeSummary(cfg: AutoModeConfig?): String {
-    if (cfg == null || cfg.isEmpty) return Strings.setupToolPermAutoModeSummary()
-    return listOfNotNull(
-            cfg.allow
-                .takeIf { it.isNotEmpty() }
-                ?.let { Strings.setupToolPermAutoModeStatAllow(it.size) },
-            cfg.environment
-                .takeIf { it.isNotEmpty() }
-                ?.let { Strings.setupToolPermAutoModeStatEnv(it.size) },
-            cfg.hardDeny
-                .takeIf { it.isNotEmpty() }
-                ?.let { Strings.setupToolPermAutoModeStatHardDeny(it.size) },
-            cfg.softDeny
-                .takeIf { it.isNotEmpty() }
-                ?.let { Strings.setupToolPermAutoModeStatSoftDeny(it.size) },
-        )
-        .joinToString(" · ")
-}
-
-@Composable
-private fun PermissionExtrasGroup(
-    view: PermissionsView?,
-    editable: Boolean,
-    onToggleDisableBypass: (Boolean) -> Unit,
-    onEditDirs: () -> Unit,
-    onEditAutoMode: () -> Unit,
-) {
-    PreferenceGroup(title = Strings.setupToolPermExtrasTitle()) {
-        if (view == null) {
-            item { LoadingRow() }
-            return@PreferenceGroup
-        }
-        item(key = "disable-bypass") {
-            SwitchPreference(
-                checked = view.disableBypassPermissionsMode == "disable",
-                onCheckedChange = onToggleDisableBypass,
-                title = Strings.setupToolPermDisableBypassTitle(),
-                summary = Strings.setupToolPermDisableBypassSummary(),
-                enabled = editable,
-            )
-        }
-        item(key = "additional-dirs") {
-            ArrowPreference(
-                title = Strings.setupToolPermAdditionalDirsTitle(),
-                summary = additionalDirsSummary(view.additionalDirectories),
-                endActions = { PreferenceValue(additionalDirsValue(view.additionalDirectories)) },
-                enabled = editable,
-                onClick = onEditDirs,
-            )
-        }
-        item(key = "auto-mode") {
-            val configured = view.autoMode != null && !view.autoMode.isEmpty
-            ArrowPreference(
-                title = Strings.setupToolPermAutoModeTitle(),
-                summary = autoModeSummary(view.autoMode),
-                endActions = {
-                    PreferenceValue(
-                        if (configured) Strings.setupToolPermConfigured()
-                        else Strings.setupToolPermUnset(),
-                    )
-                },
-                enabled = editable,
-                onClick = onEditAutoMode,
-            )
-        }
-    }
-}
-
-@Composable
-private fun AdditionalDirsDialog(
-    show: Boolean,
-    initial: List<String>,
-    onDismiss: () -> Unit,
-    onSave: (List<String>, (String?) -> Unit) -> Unit,
-) {
-    var text by remember { mutableStateOf("") }
-    LaunchedEffect(show) {
-        if (show) {
-            text = initial.joinToString("\n")
-        }
-    }
-    PermissionEditorSheet(
-        show = show,
-        title = Strings.setupToolPermAdditionalDirsTitle(),
-        onDismiss = onDismiss,
-        onSave = { done -> onSave(parseLines(text), done) },
-    ) { saving ->
-        DialogTextField(
-            value = text,
-            onValueChange = { text = it },
-            hint = Strings.setupToolPermAdditionalDirsHint(),
-            enabled = !saving,
-            singleLine = false,
-            minLines = 4,
-            maxLines = 8,
-        )
-        SmallNote(Strings.setupToolPermAdditionalDirsSummary())
-    }
-}
-
-@Composable
-private fun AutoModeDialog(
-    show: Boolean,
-    initial: AutoModeConfig?,
-    onDismiss: () -> Unit,
-    onSave: (AutoModeConfig?, (String?) -> Unit) -> Unit,
-) {
-    var allowText by remember { mutableStateOf("") }
-    var envText by remember { mutableStateOf("") }
-    var hardDenyText by remember { mutableStateOf("") }
-    var softDenyText by remember { mutableStateOf("") }
-    LaunchedEffect(show) {
-        if (show) {
-            allowText = initial?.allow.orEmpty().joinToString("\n")
-            envText = initial?.environment.orEmpty().joinToString("\n")
-            hardDenyText = initial?.hardDeny.orEmpty().joinToString("\n")
-            softDenyText = initial?.softDeny.orEmpty().joinToString("\n")
-        }
-    }
-    PermissionEditorSheet(
-        show = show,
-        title = Strings.setupToolPermAutoModeTitle(),
-        onDismiss = onDismiss,
-        onSave = { done ->
-            val cfg =
-                AutoModeConfig(
-                        allow = parseLines(allowText),
-                        environment = parseLines(envText),
-                        hardDeny = parseLines(hardDenyText),
-                        softDeny = parseLines(softDenyText),
-                    )
-                    .takeUnless { it.isEmpty }
-            onSave(cfg, done)
-        },
-    ) { saving ->
-        AutoModeDialogBody(
-            allowText = allowText,
-            onAllowChange = { allowText = it },
-            envText = envText,
-            onEnvChange = { envText = it },
-            hardDenyText = hardDenyText,
-            onHardDenyChange = { hardDenyText = it },
-            softDenyText = softDenyText,
-            onSoftDenyChange = { softDenyText = it },
-            saving = saving,
-        )
-    }
-}
-
-@Composable
-private fun AutoModeDialogBody(
-    allowText: String,
-    onAllowChange: (String) -> Unit,
-    envText: String,
-    onEnvChange: (String) -> Unit,
-    hardDenyText: String,
-    onHardDenyChange: (String) -> Unit,
-    softDenyText: String,
-    onSoftDenyChange: (String) -> Unit,
-    saving: Boolean,
-) {
-    val fields =
-        listOf(
-            Triple(allowText, onAllowChange, Strings.setupToolPermAutoModeAllow()),
-            Triple(envText, onEnvChange, Strings.setupToolPermAutoModeEnvironment()),
-            Triple(hardDenyText, onHardDenyChange, Strings.setupToolPermAutoModeHardDeny()),
-            Triple(softDenyText, onSoftDenyChange, Strings.setupToolPermAutoModeSoftDeny()),
-        )
-    fields.forEach { (value, onChange, title) ->
-        DialogTextField(
-            value = value,
-            onValueChange = onChange,
-            title = title,
-            hint = Strings.setupToolPermAutoModeHint(),
-            enabled = !saving,
-            singleLine = false,
-            minLines = 2,
-            maxLines = 6,
-        )
-    }
 }

@@ -81,7 +81,11 @@ data class HubEvent(
 )
 
 /** `zeta-hub` 调用失败、握手失败或子进程不可用时抛出的异常。 */
-class HubException(message: String, cause: Throwable? = null) : IOException(message, cause)
+class HubException(message: String, cause: Throwable? = null, val code: String = "") :
+    IOException(message, cause) {
+    val isProtocolMismatch: Boolean
+        get() = ZetaHubProtocol.isProtocolMismatch(code, message)
+}
 
 /**
  * `zeta-hub` 的应答或推送里有字段格式不对（有这个字段，但类型和约定的不一样）：两边对不上了。 和新旧版本间可选字段缺失（没有这个字段，按缺省处理）不同，
@@ -91,9 +95,14 @@ class HubFormatException(field: String, expected: String) :
     IllegalStateException("zeta-hub field \"$field\" is not $expected")
 
 internal object ZetaHubProtocol {
-    const val PROTOCOL_VERSION = 1
+    const val PROTOCOL_VERSION = 2
+    const val CODE_PROTOCOL_MISMATCH = "protocol_mismatch"
 
     val json: Json = HubWireJson.json
+
+    fun isProtocolMismatch(code: String?, message: String?): Boolean =
+        code == CODE_PROTOCOL_MISMATCH ||
+            message?.contains(CODE_PROTOCOL_MISMATCH, ignoreCase = true) == true
 
     fun parseObject(line: String): JsonObject = HubWireJson.parseObject(line)
 
@@ -105,6 +114,7 @@ internal object ZetaHubProtocol {
                 id = id,
                 params =
                     InitParamsWire(
+                        protocol = PROTOCOL_VERSION,
                         dir = config.dir,
                         device = config.device,
                         deviceId =

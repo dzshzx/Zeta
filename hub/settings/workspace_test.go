@@ -57,7 +57,7 @@ func TestWorkspaceIsolationAndCleanup(t *testing.T) {
 	}
 	keys := []workspaceKey{
 		{"remote", "codex", "a"},
-		{"remote", "claude", "a"},
+		{"remote", "agy", "a"},
 		{"remote", "codex", "b"},
 		{"another", "codex", "a"},
 		{"local", "agy", "a"},

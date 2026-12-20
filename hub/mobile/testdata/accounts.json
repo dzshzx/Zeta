@@ -17,7 +17,7 @@
     {
       "name": "gw",
       "baseUrl": "https://relay.example.com",
-      "model": "claude-opus-5-5",
+      "model": "gemini-4-neon",
       "hasKey": true,
       "keyEditable": true,
       "current": false
@@ -27,7 +27,7 @@
   "working": "",
   "problem": "",
   "login": {
-    "url": "https://claude.ai/login",
+    "url": "https://accounts.google.com/o/oauth2/v2/auth",
     "notice": "请粘贴授权码"
   },
   "relay": "",

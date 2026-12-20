@@ -2,7 +2,7 @@ package com.dzshzx.zeta.devicetest
 
 import androidx.test.uiautomator.By
 import com.dzshzx.zeta.devicetest.kit.Device
-import com.dzshzx.zeta.devicetest.kit.FakeClaude
+import com.dzshzx.zeta.devicetest.kit.FakeAgy
 import com.dzshzx.zeta.devicetest.kit.FakeLog
 import com.dzshzx.zeta.devicetest.kit.RemoteHost
 import com.dzshzx.zeta.devicetest.kit.Step
@@ -14,16 +14,15 @@ import com.dzshzx.zeta.devicetest.kit.waitUntil
 import java.time.Instant
 import java.util.UUID
 import java.util.regex.Pattern
-import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
 /**
- * 强行停掉测试版，远程主机上托管的 Claude Code 进程照样在：它的去留只看主机的闲置超时，和 Zeta 在不在无关（托管进程不在本应用的进程组里）。 在远程测试主机的临时 HOME
- * 里摆一份测试会话，测试版换用假 Claude，按会话号打开它发一轮、等它答完，记下托管的进程，am force-stop 测试版、等应用进程没了，核对远程托管进程还在。 假 Claude
- * 不写会话记录：会话要先摆好，核心才按它带 --resume 起进程。
+ * 强行停掉测试版，远程主机上托管的 AGY 进程照样在：它的去留只看主机的闲置超时，和 Zeta 在不在无关（托管进程不在本应用的进程组里）。 在远程测试主机的临时 HOME 里摆一份 AGY
+ * 测试会话，测试版换用假 AGY，按会话号打开它发一轮、等它答完，记下托管的进程，am force-stop 测试版、等应用进程没了，核对远程托管进程还在。 假 AGY
+ * 不写会话记录：会话要先摆好，核心才按它恢复会话起进程。
  *
  * 离开屏幕后前台服务停下由 ForegroundServiceReleaseTest 管，当前对话放开由 IdleRetireTest 管，核心不再接着、回来接上同一个进程由 Go 的
  * helper/conv TestReleaseWhenIdle 与 helper/hosttest 管。测试会话、它的工作目录和托管的进程在测试结束时收掉。
@@ -34,7 +33,7 @@ class ReleaseWhenUnwatchedTest {
     @Test
     fun hostedProcessOutlivesForceStop() {
         val id = UUID.randomUUID().toString()
-        FakeClaude.play(turn("假 Claude · 远程第一轮", Step.text("远程主机上的假 Claude 答第一轮。")))
+        FakeAgy.play(turn("假 AGY · 远程第一轮", Step.text("远程主机上的假 AGY 答第一轮。")))
         val log = FakeLog()
         var pid: Int? = null
         try {
@@ -58,33 +57,40 @@ class ReleaseWhenUnwatchedTest {
     private val cwd: String
         get() = "${RemoteHost.home}/zeta-release-unwatched"
 
-    private val project: String
-        get() = "${RemoteHost.home}/.claude/projects/${cwd.replace('/', '-')}"
+    private val agyDir: String
+        get() = "${RemoteHost.home}/.gemini/antigravity-cli"
+
+    private fun brainDir(id: String): String = "$agyDir/brain/$id"
+
+    private fun transcriptPath(id: String): String =
+        "${brainDir(id)}/.system_generated/logs/transcript.jsonl"
 
     private fun seedSession(id: String) {
         val ts = Instant.now().toString()
-        fun line(type: String, uuid: String, message: JSONObject) =
-            JSONObject()
-                .put("type", type)
-                .put("cwd", cwd)
-                .put("sessionId", id)
-                .put("uuid", uuid)
-                .put("timestamp", ts)
-                .put("message", message)
         val user =
-            line("user", "u1", JSONObject().put("role", "user").put("content", "release probe"))
-        val text = JSONObject().put("type", "text").put("text", "probe reply")
+            JSONObject()
+                .put("step_index", 0)
+                .put("source", "USER_EXPLICIT")
+                .put("type", "USER_INPUT")
+                .put("status", "DONE")
+                .put("created_at", ts)
+                .put(
+                    "content",
+                    "<user_information>\nCommand Working Directory: $cwd\n</user_information>\n<USER_REQUEST>release probe</USER_REQUEST>",
+                )
         val assistant =
-            line(
-                "assistant",
-                "a1",
-                JSONObject()
-                    .put("role", "assistant")
-                    .put("model", "claude-sonnet-5-5")
-                    .put("content", JSONArray().put(text)),
-            )
-        RemoteHost.sh("mkdir -p ${Device.q(project)} ${Device.q(cwd)}")
-        RemoteHost.writeFile("$project/$id.jsonl", "$user\n$assistant\n".toByteArray())
+            JSONObject()
+                .put("step_index", 1)
+                .put("source", "MODEL")
+                .put("type", "PLANNER_RESPONSE")
+                .put("status", "DONE")
+                .put("created_at", ts)
+                .put("model", "gemini-pro-fake")
+                .put("content", "probe reply")
+        val meta = JSONObject().put("cwd", cwd)
+        RemoteHost.sh("mkdir -p ${Device.q(cwd)}")
+        RemoteHost.writeFile(transcriptPath(id), "$user\n$assistant\n".toByteArray())
+        RemoteHost.writeFile("${brainDir(id)}/.zeta_meta.json", "$meta\n".toByteArray())
     }
 
     private fun openConversation(id: String) {
@@ -96,15 +102,15 @@ class ReleaseWhenUnwatchedTest {
 
     private fun dropSession(id: String, pid: Int?) {
         if (!RemoteHost.configured) return
-        val sessionsQ = Device.q("${RemoteHost.home}/.claude/sessions")
+        val brainQ = Device.q(brainDir(id))
+        val presenceQ = Device.q("$agyDir/presence/$id.lock")
+        val annotationQ = Device.q("$agyDir/annotations/$id.pbtxt")
+        val convDbQ = Device.q("$agyDir/conversations/$id.db")
+        val convPbQ = Device.q("$agyDir/conversations/$id.pb")
         RemoteHost.run(
             """
             ${if (pid != null) "kill $pid 2>/dev/null || true" else ":"}
-            for f in $sessionsQ/*.json; do
-              grep -qs ${Device.q(id)} "${'$'}f" 2>/dev/null || continue
-              p=${'$'}{f##*/}; kill ${'$'}{p%.json} 2>/dev/null; rm -f "${'$'}f"
-            done
-            rm -rf ${Device.q(project)} ${Device.q(cwd)}
+            rm -rf $brainQ $presenceQ $annotationQ $convDbQ $convPbQ ${Device.q(cwd)}
             """
                 .trimIndent(),
         )

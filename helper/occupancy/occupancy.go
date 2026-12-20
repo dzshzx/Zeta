@@ -1,4 +1,4 @@
-// Package occupancy 统一管理 Claude Code、Antigravity 与 Codex 三种引擎的会话占用探测、
+// Package occupancy 统一管理 Antigravity 与 Codex 引擎的会话占用探测、
 // 设备归属识别、会话交接、托管释放与外部进程强杀。
 package occupancy
 
@@ -34,18 +34,15 @@ const (
 
 // Holder 表示一个正在占用某个会话的存活进程。
 type Holder struct {
-	PID             int
-	Start           string
-	Session         string
-	Name            string
-	MessagingSocket string
-	PeerProtocol    int
-	Status          string
-	WaitingFor      string
-	HostDir         string
-	Entrypoint      string
-	Harness         string
-	OwnHost         bool
+	PID        int
+	Start      string
+	Session    string
+	Status     string
+	WaitingFor string
+	HostDir    string
+	Entrypoint string
+	Harness    string
+	OwnHost    bool
 	// Delegated 表示该进程是 Zeta 核心托管的无头跨工具委派子会话（ZETA_DELEGATED=1），不得泄漏进顶层对等发现。
 	Delegated bool
 	// Shared：占着会话的是一个进程托管多个会话的服务：agy 的共享 server（见 agystore.SharedServerCommand），
@@ -83,15 +80,14 @@ type HostBackend interface {
 
 // Config 是创建 Manager 所需的目录、托管后端与超时参数。
 type Config struct {
-	Home              string
-	Package           string
-	ClaudeSessionsDir string
-	AgyDir            string
-	Host              HostBackend
-	Tailscale         *TailscaleResolver
-	HandoffGrace      time.Duration
-	ReleaseGrace      time.Duration
-	EndGrace          time.Duration
+	Home         string
+	Package      string
+	AgyDir       string
+	Host         HostBackend
+	Tailscale    *TailscaleResolver
+	HandoffGrace time.Duration
+	ReleaseGrace time.Duration
+	EndGrace     time.Duration
 }
 
 // Manager 是会话占用探测与交接模块的单一入口。
@@ -217,7 +213,7 @@ func (m *Manager) Query(session string) sessionproto.Occupancy {
 	}
 	status := statusOf(top)
 	where := m.DeviceOf(top)
-	harness := sessionproto.NormalizeHarness(top.Harness)
+	harness := top.Harness
 	sharedIdx := slices.IndexFunc(holders, isShared)
 	shared := sharedIdx >= 0
 	res := sessionproto.Occupancy{
@@ -363,7 +359,7 @@ func isShared(h Holder) bool { return h.Shared }
 
 // sharedServer 是占着会话的共享服务属于 harness 时，给界面看的说明（helper/locales 的文案键）与结束会话时的报错。
 func sharedServer(harness string) (note string, err error) {
-	switch sessionproto.NormalizeHarness(harness) {
+	switch harness {
 	case sessionproto.HarnessCodex:
 		return "occupancySharedCodex", ErrCodexSharedServer
 	case sessionproto.HarnessAgy:

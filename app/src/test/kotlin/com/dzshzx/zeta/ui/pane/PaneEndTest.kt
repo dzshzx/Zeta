@@ -30,7 +30,7 @@ class PaneEndTest : ComposeUiTest() {
     private fun session(id: String, title: String) =
         SessionSummary(
             id,
-            "/home/dzshzx/.claude/projects/-w/$id.jsonl",
+            "/home/dzshzx/.codex/sessions/2026/12/05/$id.jsonl",
             Fixtures.workstation.defaultCwd,
             title,
             "",

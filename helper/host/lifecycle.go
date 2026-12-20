@@ -5,11 +5,11 @@ import (
 	"cmp"
 	"encoding/json"
 	"strings"
-	"time"
-	"unicode/utf8"
+
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 )
 
-// LifecycleKind 是 CLI 输出（stream-json）中影响进程与对话生命周期的帧种类。
+// LifecycleKind 是强类型中性总线（bus_protocol: 2）中影响进程与对话生命周期的帧种类。
 type LifecycleKind uint8
 
 const (
@@ -30,30 +30,32 @@ const (
 	LifecycleUser
 )
 
-// LifecycleToolUse 是 assistant 消息里的一次工具调用，用于跟踪后台任务调用与 MCP 服务器映射。
+// LifecycleToolUse 是一次工具调用摘要，用于跟踪后台任务调用与 MCP 服务器映射。
 type LifecycleToolUse struct {
 	ID    string          `json:"id"`
 	Name  string          `json:"name"`
 	Input json.RawMessage `json:"input,omitempty"`
 }
 
-// LifecycleFrame 是单行 CLI stream-json 的纯内存生命周期解析结果。
-// host.Tracker（托管进程快照）与 helper/conv（实时对话状态机）共用同一解析规则，保证实时消费与交班 Adopt 恢复语义同源。
+// LifecycleFrame 是单行 bridgeproto v2 总线帧的纯内存生命周期解析结果。
+// host.Tracker（托管进程快照）与 helper/conv（实时对话状态机）共用同一解析规则，保证实时消费与交班恢复语义同源。
 type LifecycleFrame struct {
 	Kind LifecycleKind
 
-	// SessionID 是这一帧带回的新会话号（普通帧的 session_id，或 conversation_reset 的 new_conversation_id）。
+	// Harness 是显式工具标识（agy / codex）。
+	Harness string
+	// SessionID 是这一帧带回的新会话号（session_id 或 conversation_reset 的 new_session_id）。
 	SessionID string
-	// PermissionMode 是 system 帧带回的权限模式（init、status 等）。
+	// PermissionMode 是帧头带回的权限模式（session_init、config_options_updated、status_update 等）。
 	PermissionMode string
 
-	// CommandUUID 与 State：command_lifecycle（started/completed/cancelled）或 system/session_state_changed（running/idle/requires_action）。
+	// CommandUUID 与 State：command_lifecycle（started/completed/cancelled）或 status_update（running/idle/requires_action 等）。
 	CommandUUID string
 	State       string
 
-	// UserMessageUUIDs：init / result / session_state_changed 关联的用户消息 UUID（用于识别仅进上下文的 ! 命令）。
+	// UserMessageUUIDs：session_init / turn_result / status_update 关联的用户消息 UUID。
 	UserMessageUUIDs []string
-	// ContextNote 标志该 init / result 属于桥接仅进上下文的旁注帧（shouldQuery=false），不算模型回答轮。
+	// ContextNote 标志该帧属于桥接仅进上下文的旁注帧，不算模型回答轮。
 	ContextNote bool
 
 	// 后台任务字段：background_tasks_changed 的任务数与 ID 列表，task_started 的 TaskID/ToolUseID，task_progress 的 TaskID。
@@ -62,14 +64,14 @@ type LifecycleFrame struct {
 	ToolUseID string
 	TaskIDs   []string
 
-	// 待确认控制请求（control_request 的 can_use_tool / elicitation）、撤回（control_cancel_request）与完成（elicitation_complete）。
+	// 待确认交互请求（permission_request / elicitation_request）、撤回（prompt_cancel）与完成（elicitation_complete）。
 	RequestID     string
 	RequestSub    string
 	MCPServerName string
 	AgentID       string
 	CancelReason  string
 
-	// assistant / user 消息里与生命周期相关的摘要。
+	// 工具调用与工具结果摘要。
 	ParentToolUseID string
 	TimestampMillis int64
 	ToolUses        []LifecycleToolUse
@@ -85,24 +87,24 @@ func (f LifecycleFrame) StartsTurn(onlyContextNotes bool) bool {
 	case LifecycleInit:
 		return true
 	case LifecycleSessionState:
-		return f.State == "running"
+		return f.State == bridgeproto.StatusRunning
 	case LifecycleCommand:
-		return f.State == "started"
+		return f.State == bridgeproto.LifecycleStarted
 	}
 	return false
 }
 
-// EndsTurn 报告这一帧是否标志一轮回答结束；onlyContextNotes 为真表示仅进上下文的 ! 命令，不算结束一轮。
+// EndsTurn 报告这一帧是否标志一轮回答结束；onlyContextNotes 为真表示该帧只对应仅进上下文的 ! 命令，不算结束一轮。
 func (f LifecycleFrame) EndsTurn(onlyContextNotes bool) bool {
 	return f.Kind == LifecycleResult && !onlyContextNotes
 }
 
-// IsPromptRequest 报告这一帧是否为需要用户回应的控制请求（can_use_tool 或 elicitation）。
+// IsPromptRequest 报告这一帧是否为需要用户回应的交互请求（permission 或 elicitation）。
 func (f LifecycleFrame) IsPromptRequest() bool {
-	return f.Kind == LifecycleControlRequest && (f.RequestSub == "can_use_tool" || f.RequestSub == "elicitation")
+	return f.Kind == LifecycleControlRequest && (f.RequestSub == "permission" || f.RequestSub == "elicitation")
 }
 
-// DropsPromptID 返回这一帧按请求号直接收起的待确认请求 ID（control_cancel_request 或 elicitation_complete）。
+// DropsPromptID 返回这一帧按请求号直接收起的待确认请求 ID（prompt_cancel 或 elicitation_complete）。
 func (f LifecycleFrame) DropsPromptID() string {
 	switch f.Kind {
 	case LifecycleControlCancel, LifecycleElicitationComplete:
@@ -111,186 +113,163 @@ func (f LifecycleFrame) DropsPromptID() string {
 	return ""
 }
 
-type rawLifecycleLine struct {
-	Type              string               `json:"type"`
-	Subtype           string               `json:"subtype"`
-	SessionID         string               `json:"session_id"`
-	NewConversationID string               `json:"new_conversation_id"`
-	PermissionMode    string               `json:"permissionMode"`
-	CommandUUID       string               `json:"command_uuid"`
-	State             string               `json:"state"`
-	UserMessageUUIDs  []string             `json:"user_message_uuids"`
-	ContextNote       bool                 `json:"zeta_context_note"`
-	TaskID            string               `json:"task_id"`
-	ToolUseID         string               `json:"tool_use_id"`
-	Tasks             []json.RawMessage    `json:"tasks"`
-	RequestID         string               `json:"request_id"`
-	Reason            string               `json:"reason"`
-	ElicitationID     string               `json:"elicitation_id"`
-	MCPServerName     string               `json:"mcp_server_name"`
-	Request           json.RawMessage      `json:"request"`
-	ParentToolUseID   string               `json:"parent_tool_use_id"`
-	Timestamp         any                  `json:"timestamp"`
-	Message           *rawLifecycleMessage `json:"message"`
-}
-
-type rawLifecycleMessage struct {
-	Content json.RawMessage `json:"content"`
-}
-
-type rawLifecycleBlock struct {
-	Type      string          `json:"type"`
-	ID        string          `json:"id"`
-	Name      string          `json:"name"`
-	Input     json.RawMessage `json:"input"`
-	ToolUseID string          `json:"tool_use_id"`
-}
-
-type rawLifecycleControlReq struct {
-	Subtype       string `json:"subtype"`
-	ToolUseID     string `json:"tool_use_id"`
-	MCPServerName string `json:"mcp_server_name"`
-	AgentID       string `json:"agent_id"`
-}
-
-// ParseLifecycleFrame 纯内存解析单行 stream-json 中的生命周期字段。
-// 高频 stream_event 行在前缀阶段即快速跳过；非 JSON 对象或不含生命周期信息的行返回 false。
+// ParseLifecycleFrame 严格按 bridgeproto v2 帧头解析单行总线输出中的生命周期字段。
+// 拒绝一切非 v2 帧（含旧版 v8 stream-json）；高频 content_delta 帧在帧头阶段即快速跳过。
 func ParseLifecycleFrame(line []byte) (LifecycleFrame, bool) {
-	if isStreamEventPrefix(line) {
-		return LifecycleFrame{}, false
-	}
 	trimmed := bytes.TrimSpace(line)
 	if len(trimmed) == 0 || trimmed[0] != '{' {
 		return LifecycleFrame{}, false
 	}
-	var raw rawLifecycleLine
-	if err := json.Unmarshal(trimmed, &raw); err != nil {
+	hdr, err := bridgeproto.ParseHeader(trimmed)
+	if err != nil {
 		return LifecycleFrame{}, false
 	}
-	f := LifecycleFrame{SessionID: raw.SessionID, ContextNote: raw.ContextNote}
-	switch raw.Type {
-	case "system":
-		parseSystemLifecycle(&f, &raw)
-	case "command_lifecycle":
-		f.Kind = LifecycleCommand
-		f.CommandUUID = raw.CommandUUID
-		f.State = raw.State
-	case "result":
-		f.Kind = LifecycleResult
-		f.UserMessageUUIDs = raw.UserMessageUUIDs
-	case "control_request":
-		parseControlRequestLifecycle(&f, &raw)
-	case "control_cancel_request":
-		f.Kind = LifecycleControlCancel
-		f.RequestID = raw.RequestID
-		f.CancelReason = raw.Reason
-	case "conversation_reset":
-		f.Kind = LifecycleConversationReset
-		f.SessionID = cmp.Or(raw.NewConversationID, raw.SessionID)
-	case "assistant":
-		f.Kind = LifecycleAssistant
-		parseMessageLifecycle(&f, &raw, true)
-	case "user":
-		f.Kind = LifecycleUser
-		parseMessageLifecycle(&f, &raw, false)
+	if hdr.IsHighFrequencyDelta() {
+		return LifecycleFrame{}, false
 	}
+
+	f := LifecycleFrame{
+		Harness:         hdr.Harness,
+		SessionID:       hdr.SessionID,
+		PermissionMode:  hdr.Mode,
+		CommandUUID:     hdr.CommandUUID,
+		State:           hdr.LifecycleState,
+		ContextNote:     hdr.ContextNote,
+		TaskID:          hdr.TaskID,
+		ToolUseID:       hdr.ToolCallID,
+		RequestID:       hdr.RequestID,
+		MCPServerName:   hdr.MCPServer,
+		AgentID:         hdr.PromptAgentID,
+		CancelReason:    hdr.CancelReason,
+		ParentToolUseID: hdr.ParentAgentID,
+		TimestampMillis: hdr.TimestampMs,
+	}
+
+	switch hdr.Kind {
+	case bridgeproto.KindSessionInit:
+		f.Kind = LifecycleInit
+		if _, body, decErr := bridgeproto.Decode(trimmed); decErr == nil {
+			if b, ok := body.(bridgeproto.SessionInitBody); ok {
+				f.UserMessageUUIDs = b.UserMessageUUIDs
+				if f.PermissionMode == "" {
+					f.PermissionMode = cmp.Or(b.Mode.Canonical, b.Mode.Native)
+				}
+			}
+		}
+	case bridgeproto.KindConfigOptionsUpdated:
+		f.Kind = LifecycleSystemStatus
+	case bridgeproto.KindStatusUpdate:
+		if hdr.LifecycleState != "" {
+			f.Kind = LifecycleSessionState
+		} else {
+			f.Kind = LifecycleSystemStatus
+		}
+		if _, body, decErr := bridgeproto.Decode(trimmed); decErr == nil {
+			if b, ok := body.(bridgeproto.StatusUpdateBody); ok {
+				f.UserMessageUUIDs = b.UserMessageUUIDs
+				if f.State == "" && b.Status != "" {
+					f.State = b.Status
+					f.Kind = LifecycleSessionState
+				}
+			}
+		}
+	case bridgeproto.KindCommandLifecycle:
+		f.Kind = LifecycleCommand
+	case bridgeproto.KindTurnResult:
+		f.Kind = LifecycleResult
+		if _, body, decErr := bridgeproto.Decode(trimmed); decErr == nil {
+			if b, ok := body.(bridgeproto.TurnResultBody); ok {
+				f.UserMessageUUIDs = b.UserMessageUUIDs
+			}
+		}
+	case bridgeproto.KindPermissionRequest:
+		f.Kind = LifecycleControlRequest
+		f.RequestSub = "permission"
+	case bridgeproto.KindElicitationRequest:
+		f.Kind = LifecycleControlRequest
+		f.RequestSub = "elicitation"
+	case bridgeproto.KindElicitationComplete:
+		f.Kind = LifecycleElicitationComplete
+	case bridgeproto.KindPromptCancel:
+		f.Kind = LifecycleControlCancel
+	case bridgeproto.KindConversationReset:
+		f.Kind = LifecycleConversationReset
+		if f.SessionID == "" {
+			if _, body, decErr := bridgeproto.Decode(trimmed); decErr == nil {
+				if b, ok := body.(bridgeproto.ConversationResetBody); ok {
+					f.SessionID = b.NewSessionID
+				}
+			}
+		}
+	case bridgeproto.KindBackgroundTasksChanged:
+		f.Kind = LifecycleTasksChanged
+		if hdr.TaskCount != nil {
+			f.TaskCount = *hdr.TaskCount
+		}
+		if _, body, decErr := bridgeproto.Decode(trimmed); decErr == nil {
+			if b, ok := body.(bridgeproto.BackgroundTasksChangedBody); ok {
+				f.TaskCount = len(b.Tasks)
+				ids := make([]string, 0, len(b.Tasks))
+				for _, item := range b.Tasks {
+					if item.TaskID != "" {
+						ids = append(ids, item.TaskID)
+					}
+				}
+				f.TaskIDs = ids
+			}
+		}
+	case bridgeproto.KindTaskStarted:
+		f.Kind = LifecycleTaskStarted
+	case bridgeproto.KindTaskProgress:
+		f.Kind = LifecycleTaskProgress
+	case bridgeproto.KindToolCall:
+		f.Kind = LifecycleAssistant
+		if _, body, decErr := bridgeproto.Decode(trimmed); decErr == nil {
+			if b, ok := body.(bridgeproto.ToolCallBody); ok {
+				f.ToolUses = []LifecycleToolUse{{
+					ID:    b.ToolCallID,
+					Name:  b.Name,
+					Input: cloneRawOrNil(b.RawInput),
+				}}
+			}
+		}
+	case bridgeproto.KindAssistantMessage:
+		f.Kind = LifecycleAssistant
+		if _, body, decErr := bridgeproto.Decode(trimmed); decErr == nil {
+			if b, ok := body.(bridgeproto.AssistantMessageBody); ok {
+				for _, blk := range b.Blocks {
+					if blk.Type == "tool_use" && blk.ToolID != "" {
+						f.ToolUses = append(f.ToolUses, LifecycleToolUse{
+							ID:    blk.ToolID,
+							Name:  blk.ToolName,
+							Input: cloneRawOrNil(blk.Input),
+						})
+					}
+				}
+			}
+		}
+	case bridgeproto.KindToolResult:
+		f.Kind = LifecycleUser
+		if hdr.ToolCallID != "" {
+			f.ToolResultIDs = []string{hdr.ToolCallID}
+		}
+	case bridgeproto.KindUserReplay:
+		f.Kind = LifecycleUser
+		if _, body, decErr := bridgeproto.Decode(trimmed); decErr == nil {
+			if b, ok := body.(bridgeproto.UserReplayBody); ok {
+				for _, blk := range b.Blocks {
+					if blk.Type == "tool_result" && blk.ToolID != "" {
+						f.ToolResultIDs = append(f.ToolResultIDs, blk.ToolID)
+					}
+				}
+			}
+		}
+	}
+
 	if f.Kind == LifecycleNone && f.SessionID == "" && f.PermissionMode == "" {
 		return LifecycleFrame{}, false
 	}
 	return f, true
-}
-
-func parseSystemLifecycle(f *LifecycleFrame, raw *rawLifecycleLine) {
-	f.PermissionMode = raw.PermissionMode
-	switch raw.Subtype {
-	case "init":
-		f.Kind = LifecycleInit
-		f.UserMessageUUIDs = raw.UserMessageUUIDs
-	case "status":
-		f.Kind = LifecycleSystemStatus
-	case "session_state_changed":
-		f.Kind = LifecycleSessionState
-		f.State = raw.State
-		f.UserMessageUUIDs = raw.UserMessageUUIDs
-	case "background_tasks_changed":
-		f.Kind = LifecycleTasksChanged
-		f.TaskCount = len(raw.Tasks)
-		f.TaskIDs = extractTaskIDs(raw.Tasks)
-	case "task_started":
-		f.Kind = LifecycleTaskStarted
-		f.TaskID = raw.TaskID
-		f.ToolUseID = raw.ToolUseID
-	case "task_progress":
-		f.Kind = LifecycleTaskProgress
-		f.TaskID = raw.TaskID
-	case "elicitation_complete":
-		f.Kind = LifecycleElicitationComplete
-		f.RequestID = raw.ElicitationID
-		f.MCPServerName = raw.MCPServerName
-	}
-}
-
-func parseControlRequestLifecycle(f *LifecycleFrame, raw *rawLifecycleLine) {
-	f.Kind = LifecycleControlRequest
-	f.RequestID = raw.RequestID
-	var req rawLifecycleControlReq
-	if len(raw.Request) > 0 && json.Unmarshal(raw.Request, &req) == nil {
-		f.RequestSub = req.Subtype
-		f.ToolUseID = req.ToolUseID
-		f.MCPServerName = req.MCPServerName
-		f.AgentID = req.AgentID
-	}
-}
-
-func parseMessageLifecycle(f *LifecycleFrame, raw *rawLifecycleLine, assistant bool) {
-	f.ParentToolUseID = raw.ParentToolUseID
-	if ms, ok := parseEpochMillis(raw.Timestamp); ok && ms != 0 {
-		f.TimestampMillis = ms
-	}
-	if raw.Message == nil {
-		return
-	}
-	content := bytes.TrimSpace(raw.Message.Content)
-	if len(content) == 0 || content[0] != '[' {
-		return
-	}
-	var blocks []rawLifecycleBlock
-	if json.Unmarshal(content, &blocks) != nil {
-		return
-	}
-	for _, b := range blocks {
-		if assistant && b.Type == "tool_use" {
-			f.ToolUses = append(f.ToolUses, LifecycleToolUse{ID: b.ID, Name: b.Name, Input: cloneRawOrNil(b.Input)})
-		} else if !assistant && b.Type == "tool_result" && b.ToolUseID != "" {
-			f.ToolResultIDs = append(f.ToolResultIDs, b.ToolUseID)
-		}
-	}
-}
-
-func extractTaskIDs(items []json.RawMessage) []string {
-	ids := make([]string, 0, len(items))
-	for _, raw := range items {
-		var item struct {
-			TaskID string `json:"task_id"`
-		}
-		if json.Unmarshal(raw, &item) == nil && item.TaskID != "" {
-			ids = append(ids, item.TaskID)
-		}
-	}
-	return ids
-}
-
-func isStreamEventPrefix(line []byte) bool {
-	i := 0
-	for k := 0; k < 40 && i < len(line); k++ {
-		if line[i] < utf8.RuneSelf {
-			i++
-			continue
-		}
-		_, size := utf8.DecodeRune(line[i:])
-		i += size
-	}
-	return bytes.Contains(line[:i], []byte(`"stream_event"`))
 }
 
 func mcpServerPrefix(server string) string {
@@ -300,25 +279,6 @@ func mcpServerPrefix(server string) string {
 		}
 		return '_'
 	}, server)
-}
-
-func parseEpochMillis(v any) (int64, bool) {
-	s, ok := v.(string)
-	if !ok {
-		return 0, false
-	}
-	s = strings.ReplaceAll(s, "Z", "+00:00")
-	for _, layout := range []string{"2006-01-02T15:04:05.999999999Z07:00", "2006-01-02 15:04:05.999999999Z07:00"} {
-		if tm, err := time.Parse(layout, s); err == nil {
-			return tm.UnixMilli(), true
-		}
-	}
-	for _, layout := range []string{"2006-01-02T15:04:05.999999999", "2006-01-02 15:04:05.999999999", "2006-01-02T15:04", "2006-01-02"} {
-		if tm, err := time.ParseInLocation(layout, s, time.Local); err == nil {
-			return tm.UnixMilli(), true
-		}
-	}
-	return 0, false
 }
 
 func cloneRawOrNil(b []byte) json.RawMessage {

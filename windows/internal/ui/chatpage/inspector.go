@@ -167,7 +167,9 @@ func inspectorPillSummary(s chat.State, agents int) inspectorPillInfo {
 	tone := widget.StatusRunning
 	if hasInspectorAlert(s) {
 		tone = widget.StatusWarning
-	} else if active == 0 && hasTodos && todosDone(s.Todos) == len(s.Todos) {
+	} else if active == 0 && hasTodos && todoAt(s.Todos, sessionproto.TodoFailed) >= 0 {
+		tone = widget.StatusError
+	} else if active == 0 && hasTodos && todosAllTerminal(s.Todos) && todosDone(s.Todos) > 0 {
 		tone = widget.StatusSuccess
 	}
 	return inspectorPillInfo{
@@ -422,7 +424,10 @@ func inspectorSection(lead func(), title, count string, countColor style.Color, 
 func inspectorTodoCard(todos []sessionproto.Todo) {
 	k := widget.Of()
 	countColor := widget.StatusTextColor(k, widget.StatusRunning)
-	if todosDone(todos) == len(todos) {
+	switch {
+	case todoAt(todos, sessionproto.TodoFailed) >= 0:
+		countColor = widget.StatusTextColor(k, widget.StatusError)
+	case todosAllTerminal(todos) && todosDone(todos) > 0:
 		countColor = widget.StatusTextColor(k, widget.StatusSuccess)
 	}
 	dividerSection("", func() {
@@ -435,11 +440,28 @@ func inspectorTodoCard(todos []sessionproto.Todo) {
 }
 
 func inspectorTodoRing(todos []sessionproto.Todo) {
+	if todoAt(todos, sessionproto.TodoFailed) >= 0 && todosAllTerminal(todos) {
+		inspectorTodoMark(sessionproto.TodoFailed)
+		return
+	}
 	if todosDone(todos) == len(todos) {
 		inspectorTodoMark(sessionproto.TodoCompleted)
 		return
 	}
 	widget.RingArc(16, todoRingFraction(todos), widget.StatusColor(widget.Of(), widget.StatusRunning)).Style(style.NoShrink(true))
+}
+
+func todoPriorityBadge(priority string) (string, widget.StatusTone, bool) {
+	switch strings.ToLower(strings.TrimSpace(priority)) {
+	case "high":
+		return locales.TodoPriorityHigh(), widget.StatusError, true
+	case "medium":
+		return locales.TodoPriorityMedium(), widget.StatusWarning, true
+	case "low":
+		return locales.TodoPriorityLow(), widget.StatusNeutral, true
+	default:
+		return "", widget.StatusNeutral, false
+	}
 }
 
 func inspectorTodoRow(t sessionproto.Todo) {
@@ -459,8 +481,17 @@ func inspectorTodoRow(t sessionproto.Todo) {
 			text.Style(style.TextColor(k.Tertiary), style.Strikethrough(true))
 		case sessionproto.TodoInProgress:
 			text.Style(style.TextColor(k.Text), style.FontWeight(style.Weight(widget.WeightSelected)))
+		case sessionproto.TodoFailed:
+			text.Style(style.TextColor(k.Error))
+		case sessionproto.TodoCancelled:
+			text.Style(style.TextColor(k.Tertiary), style.Strikethrough(true))
+		case sessionproto.TodoSkipped:
+			text.Style(style.TextColor(k.Tertiary))
 		default:
 			text.Style(style.TextColor(k.Secondary))
+		}
+		if label, tone, ok := todoPriorityBadge(t.Priority); ok {
+			widget.Tag(label, tone).Style(style.NoShrink(true))
 		}
 	})
 }
@@ -476,6 +507,18 @@ func inspectorTodoMark(s string) {
 		running := widget.StatusColor(k, widget.StatusRunning)
 		ui.Box().Style(style.Width(15), style.Height(15), style.Radius(7.5), style.BorderWidth(1.5), style.BorderColor(running), style.Align(style.Center), style.Justify(style.Center)).Label(locales.TodoInProgress()).Children(func() {
 			ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(running))
+		})
+	case sessionproto.TodoFailed:
+		ui.Box().Style(style.Width(15), style.Height(15), style.Radius(7.5), style.Background(widget.StatusFill(k, widget.StatusError)), style.Align(style.Center), style.Justify(style.Center)).Label(locales.TodoFailed()).Children(func() {
+			ui.Icon(widget.IconClose).Style(style.Width(10), style.Height(10), style.TextColor(widget.StatusColor(k, widget.StatusError)))
+		})
+	case sessionproto.TodoCancelled:
+		ui.Box().Style(style.Width(15), style.Height(15), style.Radius(7.5), style.Background(widget.StatusFill(k, widget.StatusDisabled)), style.Align(style.Center), style.Justify(style.Center)).Label(locales.TodoCancelled()).Children(func() {
+			ui.Icon(widget.IconClose).Style(style.Width(10), style.Height(10), style.TextColor(k.Tertiary))
+		})
+	case sessionproto.TodoSkipped:
+		ui.Box().Style(style.Width(15), style.Height(15), style.Radius(7.5), style.BorderWidth(1.2), style.BorderColor(k.Tertiary), style.Align(style.Center), style.Justify(style.Center)).Label(locales.TodoSkipped()).Children(func() {
+			ui.Icon(widget.IconForward).Style(style.Width(10), style.Height(10), style.TextColor(k.Tertiary))
 		})
 	default:
 		ui.Box().Style(style.Width(15), style.Height(15), style.Radius(7.5), style.BorderWidth(1.2), style.BorderColor(k.Tertiary)).Label(locales.TodoPending())
@@ -616,6 +659,20 @@ func todosDone(l []sessionproto.Todo) int {
 		}
 	}
 	return n
+}
+
+func todosAllTerminal(l []sessionproto.Todo) bool {
+	if len(l) == 0 {
+		return false
+	}
+	for _, t := range l {
+		switch t.Status {
+		case sessionproto.TodoCompleted, sessionproto.TodoFailed, sessionproto.TodoCancelled, sessionproto.TodoSkipped:
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 func todoAt(l []sessionproto.Todo, status string) int {

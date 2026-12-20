@@ -11,6 +11,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
@@ -129,8 +130,8 @@ func TestAgentTreeDirectOpenAndCanonicalMerge(t *testing.T) {
 	})
 
 	h.feed(c, l,
-		`{"type":"assistant","parent_tool_use_id":"`+l2ID+`","message":{"id":"agy-sub-1","content":[{"type":"tool_use","id":"`+l2ID+`:raw-call-1","name":"read_file","input":{"Path":"/tmp/foo.go"}}]}}`,
-		`{"type":"user","parent_tool_use_id":"`+l2ID+`","message":{"content":[{"type":"tool_result","tool_use_id":"`+l2ID+`:raw-call-1","content":"ok"}]}}`,
+		busOutHdr(bridgeproto.Header{Harness: "agy", ParentAgentID: l2ID}, bridgeproto.ToolCallBody{ToolCallID: l2ID + ":raw-call-1", Name: "read_file", RawInput: json.RawMessage(`{"Path":"/tmp/foo.go"}`)}),
+		busOutHdr(bridgeproto.Header{Harness: "agy", ParentAgentID: l2ID}, bridgeproto.ToolResultBody{ToolCallID: l2ID + ":raw-call-1", Status: bridgeproto.ToolCompleted, Text: "ok"}),
 	)
 	items1, _ := h.subagentView(1, "call-l2")
 	items2, _ := h.subagentView(2, l2ID)
@@ -216,10 +217,14 @@ func TestActiveBackgroundCountDeduplicatedByAgentID(t *testing.T) {
 	}
 	h, c, l := newAgentTreeTestConv(t, rootSID, deps)
 	h.feed(c, l,
-		`{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"bash-1","task_type":"local_bash","description":"build"},{"task_id":"`+coordID+`","task_type":"local_agent","description":"DeepCoder"},{"task_id":"`+swarmW1+`","task_type":"local_agent","description":"Swarm w1"}]}`,
-		`{"type":"system","subtype":"task_started","task_id":"bash-1","task_type":"local_bash","description":"build"}`,
-		`{"type":"system","subtype":"task_started","task_id":"`+coordID+`","task_type":"local_agent","description":"DeepCoder"}`,
-		`{"type":"system","subtype":"task_started","task_id":"`+swarmW1+`","task_type":"local_agent","description":"Swarm w1"}`,
+		busOut("agy", bridgeproto.BackgroundTasksChangedBody{Tasks: []bridgeproto.BackgroundTaskSummary{
+			{TaskID: "bash-1", TaskType: bridgeproto.TaskTypeLocalBash, Description: "build"},
+			{TaskID: coordID, TaskType: bridgeproto.TaskTypeLocalAgent, Description: "DeepCoder"},
+			{TaskID: swarmW1, TaskType: bridgeproto.TaskTypeLocalAgent, Description: "Swarm w1"},
+		}}),
+		busOut("agy", bridgeproto.TaskStartedBody{TaskID: "bash-1", TaskType: bridgeproto.TaskTypeLocalBash, Description: "build"}),
+		busOut("agy", bridgeproto.TaskStartedBody{TaskID: coordID, TaskType: bridgeproto.TaskTypeLocalAgent, Description: "DeepCoder"}),
+		busOut("agy", bridgeproto.TaskStartedBody{TaskID: swarmW1, TaskType: bridgeproto.TaskTypeLocalAgent, Description: "Swarm w1"}),
 	)
 	waitFor(t, "执行树与 swarm 同步并去重计数", func() bool {
 		v, _ := c.Call(func() (any, error) {
@@ -373,7 +378,7 @@ func TestAgentTreeDirectOpenClaudeNonUUIDNode(t *testing.T) {
 			},
 		},
 		Harnesses: map[string]*Harness{
-			sessionproto.HarnessClaude: {
+			sessionproto.HarnessCodex: {
 				AgentTree: func(string, bool) *sessionproto.AgentTreeSnapshot {
 					return &sessionproto.AgentTreeSnapshot{
 						SessionID: rootSID,
@@ -389,7 +394,7 @@ func TestAgentTreeDirectOpenClaudeNonUUIDNode(t *testing.T) {
 	}
 
 	h := newAgentTreeHarness(t, deps)
-	h.call(1, "conv.open", map[string]any{"conv": "a", "session": rootSID, "harness": sessionproto.HarnessClaude})
+	h.call(1, "conv.open", map[string]any{"conv": "a", "session": rootSID, "harness": sessionproto.HarnessCodex})
 	c := h.conv(1, "a")
 	waitFor(t, "首读完成", func() bool {
 		v, _ := c.Call(func() (any, error) { return c.agentTree.loadedOnce, nil })
@@ -581,8 +586,8 @@ func TestAgentTreeHealsStaleEndedAndMetaDeadlock(t *testing.T) {
 
 		h, c, l := newAgentTreeTestConv(t, rootSID, deps)
 		h.feed(c, l,
-			`{"type":"system","subtype":"task_started","task_id":"`+nodeID+`","tool_use_id":"call-1","task_type":"local_agent"}`,
-			`{"type":"system","subtype":"task_notification","task_id":"`+nodeID+`","status":"failed","summary":"瞬时报错"}`,
+			busOut("agy", bridgeproto.TaskStartedBody{TaskID: nodeID, ToolUseID: "call-1", TaskType: bridgeproto.TaskTypeLocalAgent}),
+			busOut("agy", bridgeproto.TaskCompletedBody{TaskID: nodeID, Status: "failed", Summary: "瞬时报错"}),
 		)
 		h.call(1, "conv.subagent", map[string]any{"conv": "a", "tool_use_id": "call-1", "watch": true})
 		waitFor(t, "初始呈 failed 且带 error", func() bool {
@@ -765,7 +770,7 @@ func TestLaggingTreeSnapshotPreservesFreshTaskNotification(t *testing.T) {
 
 	h, c, l := newAgentTreeTestConv(t, rootSID, deps)
 	h.feed(c, l,
-		`{"type":"system","subtype":"task_started","task_id":"`+nodeID+`","tool_use_id":"call-lag","task_type":"local_agent"}`,
+		busOut("agy", bridgeproto.TaskStartedBody{TaskID: nodeID, ToolUseID: "call-lag", TaskType: bridgeproto.TaskTypeLocalAgent}),
 	)
 	h.call(1, "conv.subagent", map[string]any{"conv": "a", "tool_use_id": "call-lag", "watch": true})
 	_, _ = c.Call(func() (any, error) {
@@ -778,7 +783,7 @@ func TestLaggingTreeSnapshotPreservesFreshTaskNotification(t *testing.T) {
 	})
 
 	h.feed(c, l,
-		`{"type":"system","subtype":"task_notification","task_id":"`+nodeID+`","status":"failed","summary":"上游 429 额度用完"}`,
+		busOut("agy", bridgeproto.TaskCompletedBody{TaskID: nodeID, Status: "failed", Summary: "上游 429 额度用完"}),
 	)
 	waitFor(t, "滞后快照下保留实时 failed 与摘要", func() bool {
 		_, last := h.subagentView(1, "call-lag")
@@ -846,8 +851,8 @@ func TestAgentTreeCompletedCacheDoesNotOverrideNewerLiveFailure(t *testing.T) {
 
 	h, c, l := newAgentTreeTestConv(t, rootSID, deps)
 	h.feed(c, l,
-		`{"type":"system","subtype":"task_started","task_id":"`+nodeID+`","tool_use_id":"call-t2","task_type":"local_agent"}`,
-		`{"type":"system","subtype":"task_notification","task_id":"`+nodeID+`","status":"completed"}`,
+		busOut("agy", bridgeproto.TaskStartedBody{TaskID: nodeID, ToolUseID: "call-t2", TaskType: bridgeproto.TaskTypeLocalAgent}),
+		busOut("agy", bridgeproto.TaskCompletedBody{TaskID: nodeID, Status: "completed"}),
 	)
 	h.call(1, "conv.subagent", map[string]any{"conv": "a", "tool_use_id": "call-t2", "watch": true})
 	_, _ = c.Call(func() (any, error) {
@@ -859,7 +864,7 @@ func TestAgentTreeCompletedCacheDoesNotOverrideNewerLiveFailure(t *testing.T) {
 		return last["loaded"] == true && last["state"] == sessionproto.SubagentCompleted
 	})
 
-	h.feed(c, l, `{"type":"system","subtype":"task_notification","task_id":"`+nodeID+`","status":"failed","summary":"额度不足"}`)
+	h.feed(c, l, busOut("agy", bridgeproto.TaskCompletedBody{TaskID: nodeID, Status: "failed", Summary: "额度不足"}))
 	waitFor(t, "实时 failed 优先于旧 completed 缓存", func() bool {
 		_, last := h.subagentView(1, "call-t2")
 		return last["state"] == sessionproto.SubagentFailed && last["error"] == "额度不足"
@@ -946,11 +951,13 @@ func TestSubagentResultWhileFileCatchesUp(t *testing.T) {
 			t.Fatal(err)
 		}
 		now = 110
-		image := transcript.Block{Type: "image"}
-		image.Source.Data = "AAAA"
-		for _, ev := range []SubagentEvent{use("child:new"), result("child:new", image)} {
-			s.observe(event{Type: ev.Type, ParentToolUseID: "child", Message: &ev.Message}, nil)
-		}
+		s.observeBus(bridgeproto.Frame{Header: bridgeproto.Header{Harness: "agy", ParentAgentID: "child"}}, bridgeproto.ToolCallBody{
+			ToolCallID: "child:new", Name: "read_file", RawInput: json.RawMessage(`{"Path":"a.png"}`),
+		})
+		s.observeBus(bridgeproto.Frame{Header: bridgeproto.Header{Harness: "agy", ParentAgentID: "child"}}, bridgeproto.ToolResultBody{
+			ToolCallID: "child:new", Status: bridgeproto.ToolCompleted,
+			Content: []bridgeproto.ToolContentBlock{{Type: "image", Data: "AAAA"}},
+		})
 		tr := &s.logs["child"].t
 		read := func(id string, at int64) {
 			done := result(id, transcript.Block{Type: "text", Text: "done"})

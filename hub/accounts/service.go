@@ -6,8 +6,6 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
-	"github.com/dzshzx/Zeta/helper/harnessdef"
-	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/locales"
 )
 
@@ -24,11 +22,10 @@ var errBusy = locales.Err(locales.AccountsBusy)
 //
 // 方法和读状态都在界面线程上；后台的事（loop.Run）做完经 loop.Post 回到界面线程改状态。
 type Service struct {
-	core        *coreapi.Client
-	convs       Conversations
-	quota       *Quota
-	loop        Loop
-	requireHash bool
+	core  *coreapi.Client
+	convs Conversations
+	quota *Quota
+	loop  Loop
 
 	state         *coreapi.AccountList
 	login         *Login
@@ -44,12 +41,11 @@ type Service struct {
 	readGen       uint64
 }
 
-// NewServiceFor 返回一台主机上工具 harness（空串是默认工具）的账号状态，core 是对这种工具发请求的（coreapi.Client.WithHarness）；
-// 登录时粘贴的码要不要带 # 照工具描述。convs 是本客户端在那台上的对话；quota 是那台的额度（换号后重取，可以为 nil，
+// NewServiceFor 返回一台主机上指定工具 harness 的账号状态，core 是对这种工具发请求的（coreapi.Client.WithHarness）；
+// convs 是本客户端在那台上的对话；quota 是那台的额度（换号后重取，可以为 nil，
 // 读到的在用中转也告诉它）；loop 是界面线程的两头（见 Loop）。
-func NewServiceFor(harness string, core *coreapi.Client, convs Conversations, quota *Quota, loop Loop) *Service {
-	requireHash := harnessdef.For(harness).Info().Login == sessionproto.LoginCodeWithState
-	s := &Service{core: core, convs: convs, quota: quota, loop: loop, requireHash: requireHash}
+func NewServiceFor(_ string, core *coreapi.Client, convs Conversations, quota *Quota, loop Loop) *Service {
+	s := &Service{core: core, convs: convs, quota: quota, loop: loop}
 	if quota != nil {
 		quota.refreshAccounts = s.Refresh
 	}

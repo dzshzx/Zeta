@@ -1,5 +1,5 @@
 // Package peeruse 实现独立跨对话互通 MCP 服务器（zeta-peers / zeta-helper peers-mcp）：
-// 通过 stdio JSON-RPC 服务 Antigravity、Claude Code、Codex 客户端；
+// 通过 stdio JSON-RPC 服务 Antigravity、Codex 客户端；
 // 本地无阻塞应答 initialize / tools/list / ping，对未实现方法返回 -32601，
 // 仅在 tools/call 时按需短连 zeta-helper core 走 peer.call 路由。
 package peeruse
@@ -348,7 +348,7 @@ func (s *server) dialCoreWithRetry(ac *activeCall) (net.Conn, error) {
 		if ac.isCanceled() {
 			return nil, errors.New("canceled")
 		}
-		conn, _, err := core.DialExisting(s.paths)
+		conn, _, err := core.DialAndHandshake(s.paths)
 		if err == nil {
 			if !ac.setConn(conn) {
 				_ = conn.Close()
@@ -357,6 +357,9 @@ func (s *server) dialCoreWithRetry(ac *activeCall) (net.Conn, error) {
 			return conn, nil
 		}
 		lastErr = err
+		if errors.Is(err, core.ErrProtocolMismatch) {
+			return nil, lastErr
+		}
 		if attempt == 0 {
 			time.Sleep(s.opts.HandoverRetryDelay)
 		}

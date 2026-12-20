@@ -7,8 +7,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/dzshzx/Zeta/helper/bridgekit"
-	"github.com/dzshzx/Zeta/helper/claudecfg"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
+	"github.com/dzshzx/Zeta/helper/harnesscfg"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
@@ -20,9 +20,10 @@ type acpPermParams struct {
 }
 
 type acpPermOpt struct {
-	OptionID string `json:"optionId"`
-	Name     string `json:"name"`
-	Kind     string `json:"kind"` // allow_once, allow_always, reject_once, reject_always
+	OptionID    string `json:"optionId"`
+	Name        string `json:"name"`
+	Kind        string `json:"kind"` // allow_once, allow_always, reject_once, reject_always
+	Description string `json:"description,omitempty"`
 }
 
 type acpElicitParams struct {
@@ -52,6 +53,35 @@ func (b *bridge) handleACPRequest(rpcID json.RawMessage, method string, params j
 	default:
 		_ = b.acp.ReplyError(rpcID, -32601, "Method not found: "+method)
 	}
+}
+
+func toBridgePermissionOptions(opts []acpPermOpt) []bridgeproto.PermissionOption {
+	if len(opts) == 0 {
+		return nil
+	}
+	out := make([]bridgeproto.PermissionOption, 0, len(opts))
+	for _, o := range opts {
+		out = append(out, bridgeproto.PermissionOption{
+			OptionID:    o.OptionID,
+			Name:        o.Name,
+			Kind:        bridgeproto.PermissionOptionKind(o.Kind),
+			Description: o.Description,
+		})
+	}
+	return out
+}
+
+func toBridgeLocations(locs []acpToolLocation) []bridgeproto.ToolLocation {
+	if len(locs) == 0 {
+		return nil
+	}
+	out := make([]bridgeproto.ToolLocation, 0, len(locs))
+	for _, l := range locs {
+		if p := strings.TrimSpace(l.Path); p != "" {
+			out = append(out, bridgeproto.ToolLocation{Path: p, Line: cloneIntPtr(l.Line)})
+		}
+	}
+	return out
 }
 
 func (b *bridge) onPermissionRequest(rpcID json.RawMessage, rawParams json.RawMessage) {
@@ -90,50 +120,55 @@ func (b *bridge) onPermissionRequest(rpcID json.RawMessage, rawParams json.RawMe
 		}
 	}
 
-	reqBody := map[string]any{
-		"subtype":     "can_use_tool",
-		"tool_name":   toolName,
-		"tool_use_id": p.ToolCall.ToolCallID,
-		"input":       input,
-	}
 	aid := metaAgentID(p.ToolCall.Meta)
 	if aid == "" {
 		aid, _ = splitSubagentToolCallID(p.ToolCall.ToolCallID)
 	}
+	agentLabel := ""
 	if aid != "" {
-		reqBody["agent_id"] = aid
-		if label := b.resolveSubagentLabel(aid); label != "" {
-			reqBody["agent_label"] = label
-		}
+		agentLabel = b.resolveSubagentLabel(aid)
 	}
+
+	decisionReason := ""
 	if reason := formatAutoReviewReason(p.Meta); reason != "" {
-		reqBody["decision_reason"] = reason
+		decisionReason = reason
 	} else if reason := formatAutoReviewReason(p.ToolCall.Meta); reason != "" {
-		reqBody["decision_reason"] = reason
+		decisionReason = reason
 	} else if p.ToolCall.Title != "" && p.ToolCall.Title != toolName {
-		reqBody["decision_reason"] = p.ToolCall.Title
+		decisionReason = p.ToolCall.Title
+	} else if alwaysOpt := findPermOption(p.Options, "allow_always"); alwaysOpt != nil && alwaysOpt.Name != "" {
+		decisionReason = alwaysOpt.Name
 	}
-	if alwaysOpt := findPermOption(p.Options, "allow_always"); alwaysOpt != nil {
-		if _, hasReason := reqBody["decision_reason"]; !hasReason && alwaysOpt.Name != "" {
-			reqBody["decision_reason"] = alwaysOpt.Name
-		}
-		reqBody["permission_suggestions"] = []any{
-			map[string]any{
-				"type":        "addRules",
-				"behavior":    "allow",
-				"destination": "session",
-				"rules":       []any{map[string]any{"toolName": toolName}},
-			},
-		}
+
+	var rawMeta json.RawMessage
+	if len(p.Meta) > 0 {
+		rawMeta, _ = json.Marshal(p.Meta)
 	}
-	b.prompts.Register(reqID, reqBody, pendingPrompt{
+
+	body := bridgeproto.PermissionRequestBody{
+		RequestID:      reqID,
+		ToolCallID:     p.ToolCall.ToolCallID,
+		ToolName:       toolName,
+		Title:          p.ToolCall.Title,
+		Kind:           p.ToolCall.Kind,
+		Input:          slices.Clone(input),
+		Locations:      toBridgeLocations(p.ToolCall.Locations),
+		DecisionReason: decisionReason,
+		AgentID:        aid,
+		AgentLabel:     agentLabel,
+		Options:        toBridgePermissionOptions(p.Options),
+		Meta:           rawMeta,
+	}
+	wire := b.encodeBusFrame(bridgeproto.Header{}, body)
+	b.prompts.Register(reqID, wire, pendingPrompt{
 		rpcID:        rpcID,
 		kind:         "permission",
 		agentID:      aid,
 		options:      p.Options,
 		origRawInput: slices.Clone(p.ToolCall.RawInput),
 		normInput:    slices.Clone(input),
-	}, b.EmitRaw)
+	})
+	b.emitBus(bridgeproto.Header{}, body)
 }
 
 func (b *bridge) onElicitationRequest(rpcID json.RawMessage, rawParams json.RawMessage) {
@@ -154,46 +189,41 @@ func (b *bridge) onElicitationRequest(rpcID json.RawMessage, rawParams json.RawM
 	reqID := b.ids.Next("agy-elicit-")
 
 	if askInput, mapped := parseAgyQuestionElicitation(p); mapped != nil {
-		reqBody := map[string]any{
-			"subtype":    "can_use_tool",
-			"tool_name":  "ask_question",
-			"no_clarify": true,
-			"input":      askInput,
+		rawInput, _ := json.Marshal(askInput)
+		body := bridgeproto.PermissionRequestBody{
+			RequestID: reqID,
+			ToolName:  "ask_question",
+			NoClarify: true,
+			Input:     rawInput,
 		}
-		b.registerPromptWithElicitMap(reqID, "permission", rpcID, nil, mapped, reqBody)
+		wire := b.encodeBusFrame(bridgeproto.Header{}, body)
+		b.prompts.Register(reqID, wire, pendingPrompt{
+			rpcID:           rpcID,
+			kind:            "permission",
+			elicitQuestions: mapped,
+		})
+		b.emitBus(bridgeproto.Header{}, body)
 		return
 	}
 
-	reqBody := map[string]any{
-		"subtype":         "elicitation",
-		"mcp_server_name": cmp.Or(strings.TrimSpace(p.ServerName), "Antigravity"),
-		"message":         p.Message,
-		"mode":            p.Mode,
-		"url":             p.URL,
+	body := bridgeproto.ElicitationRequestBody{
+		RequestID:       reqID,
+		ServerName:      cmp.Or(strings.TrimSpace(p.ServerName), "Antigravity"),
+		Message:         p.Message,
+		Mode:            p.Mode,
+		URL:             p.URL,
+		RequestedSchema: slices.Clone(p.RequestedSchema),
 	}
-	if len(p.RequestedSchema) > 0 {
-		reqBody["requested_schema"] = p.RequestedSchema
-	}
-	b.registerPrompt(reqID, "elicitation", rpcID, nil, reqBody)
+	wire := b.encodeBusFrame(bridgeproto.Header{}, body)
+	b.prompts.Register(reqID, wire, pendingPrompt{
+		rpcID: rpcID,
+		kind:  "elicitation",
+	})
+	b.emitBus(bridgeproto.Header{}, body)
 }
 
-func (b *bridge) registerPrompt(reqID, kind string, rpcID json.RawMessage, opts []acpPermOpt, reqBody map[string]any) {
-	b.registerPromptWithElicitMap(reqID, kind, rpcID, opts, nil, reqBody)
-}
-
-func (b *bridge) registerPromptWithElicitMap(reqID, kind string, rpcID json.RawMessage, opts []acpPermOpt, mapped *elicitQuestionMap, reqBody map[string]any) {
-	aid, _ := reqBody["agent_id"].(string)
-	b.prompts.Register(reqID, reqBody, pendingPrompt{
-		rpcID:           rpcID,
-		kind:            kind,
-		agentID:         aid,
-		options:         opts,
-		elicitQuestions: mapped,
-	}, b.EmitRaw)
-}
-
-func (b *bridge) handlePromptResponse(reqID string, resp json.RawMessage) {
-	reg, ok := b.prompts.Take(reqID)
+func (b *bridge) handleElicitationResponse(resp bridgeproto.ElicitationResponseBody) {
+	reg, ok := b.prompts.Take(resp.RequestID)
 	if !ok {
 		return
 	}
@@ -201,68 +231,79 @@ func (b *bridge) handlePromptResponse(reqID string, resp json.RawMessage) {
 	if pp.agentID == "" && b.curStream != nil && b.curStream.outOfTurn {
 		b.touchOutOfTurnLocked()
 	}
-	if pp.kind == "elicitation" {
-		var el struct {
-			Action  string          `json:"action"`
-			Content json.RawMessage `json:"content"`
-		}
-		_ = json.Unmarshal(resp, &el)
-		res := map[string]any{"action": cmp.Or(el.Action, "cancel")}
-		if len(el.Content) > 0 {
-			res["content"] = el.Content
-		}
-		_ = b.acp.Reply(pp.rpcID, res)
+	res := map[string]any{"action": cmp.Or(resp.Action, "cancel")}
+	if len(resp.Content) > 0 && string(resp.Content) != "null" {
+		res["content"] = resp.Content
+	}
+	_ = b.acp.Reply(pp.rpcID, res)
+}
+
+func (b *bridge) handlePermissionResponse(resp bridgeproto.PermissionResponseBody) {
+	reg, ok := b.prompts.Take(resp.RequestID)
+	if !ok {
 		return
 	}
-
-	var perm struct {
-		Behavior           string            `json:"behavior"`
-		UpdatedPermissions []json.RawMessage `json:"updatedPermissions"`
-		UpdatedInput       json.RawMessage   `json:"updatedInput"`
-		Message            string            `json:"message"`
-		Interrupt          bool              `json:"interrupt"`
+	pp := &reg.Data
+	if pp.agentID == "" && b.curStream != nil && b.curStream.outOfTurn {
+		b.touchOutOfTurnLocked()
 	}
-	_ = json.Unmarshal(resp, &perm)
 	if pp.elicitQuestions != nil {
-		if perm.Behavior == "allow" {
-			content := pp.elicitQuestions.buildContent(perm.UpdatedInput)
+		if resp.Behavior == "allow" || resp.Outcome == "selected" {
+			content := pp.elicitQuestions.buildContent(resp.UpdatedInput)
 			_ = b.acp.Reply(pp.rpcID, map[string]any{"action": "accept", "content": content})
 			return
 		}
 		action := "decline"
-		if perm.Interrupt {
+		if resp.Interrupt || resp.Outcome == "cancelled" {
 			action = "cancel"
 		}
 		_ = b.acp.Reply(pp.rpcID, map[string]any{"action": action})
 		return
 	}
-	if perm.Behavior == "allow" {
-		b.replyPermissionAllow(pp, perm.UpdatedPermissions, perm.UpdatedInput)
+
+	// 动态多选项直接透传 option_id（能力 5）
+	if resp.Outcome == "cancelled" {
+		b.replyPermissionDeny(pp, true, resp.Message)
 		return
 	}
-	b.replyPermissionDeny(pp, perm.Interrupt, perm.Message)
+	if resp.OptionID != "" {
+		b.replyPermissionWithOptionID(pp, resp.OptionID, resp.SetMode, resp.UpdatedInput, resp.Message)
+		return
+	}
+	if resp.Behavior == "allow" {
+		hasAllowAlways := resp.Scope == "always" || resp.Scope == "session"
+		optID := matchAnswerOption(pp.options, resp.UpdatedInput)
+		if optID == "" {
+			if hasAllowAlways {
+				optID = pickPermOption(pp.options, "allow_always", "allow_once")
+			} else {
+				optID = pickPermOption(pp.options, "allow_once", "allow_always")
+			}
+		}
+		if optID == "" && len(pp.options) > 0 {
+			optID = pp.options[0].OptionID
+		}
+		b.replyPermissionWithOptionID(pp, optID, resp.SetMode, resp.UpdatedInput, resp.Message)
+		return
+	}
+	b.replyPermissionDeny(pp, resp.Interrupt, resp.Message)
 }
 
-func (b *bridge) replyPermissionAllow(pp *pendingPrompt, updatedPerms []json.RawMessage, updatedInput json.RawMessage) {
-	setMode, hasAllowAlways := bridgekit.ParseUpdatedPermissions(updatedPerms)
-	optID := matchAnswerOption(pp.options, updatedInput)
-	if optID == "" {
-		if hasAllowAlways {
-			optID = pickPermOption(pp.options, "allow_always", "allow_once")
-		} else {
-			optID = pickPermOption(pp.options, "allow_once", "allow_always")
-		}
-	}
-	if optID == "" && len(pp.options) > 0 {
-		optID = pp.options[0].OptionID
-	}
+func (b *bridge) replyPermissionWithOptionID(pp *pendingPrompt, optID, setMode string, updatedInput json.RawMessage, message string) {
 	reply := map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": optID}}
+	meta := map[string]any{}
 	if len(updatedInput) > 0 && string(updatedInput) != "null" {
 		wireInput := updatedInput
 		if len(pp.origRawInput) > 0 && jsonValueEqual(updatedInput, pp.normInput) {
 			wireInput = pp.origRawInput
 		}
-		reply["_meta"] = map[string]any{"updatedInput": wireInput}
+		meta["updatedInput"] = wireInput
+	}
+	if msg := strings.TrimSpace(message); msg != "" {
+		meta["message"] = msg
+	}
+	if len(meta) > 0 {
+		reply["_meta"] = meta
 	}
 	if setMode != "" {
 		b.PostConfigRPC(func() {
@@ -333,7 +374,6 @@ func metaAgentID(meta map[string]any) string {
 	return firstMetaString(meta, "agentId", "agent_id", "subagentId", "subagent_id")
 }
 
-// isUserDecisionTool：提问与计划审批必须交由用户决定，本对话全部放行（allowAll）时也照常弹出。
 func isUserDecisionTool(toolName string) bool {
 	switch toolName {
 	case "AskUserQuestion", "ask_question", "ExitPlanMode", "exit_plan_mode":
@@ -385,7 +425,6 @@ func parsePermRules(rules []string) []permRule {
 	return out
 }
 
-// matchesPermRules 判断某次工具调用是否命中权限规则表（支持裸工具名、Tool(参数模式) 与 agy 原生 action(target) 语法）。
 func matchesPermRules(toolName string, rawInput json.RawMessage, rules []string) bool {
 	if len(rules) == 0 {
 		return false
@@ -408,7 +447,6 @@ func matchParsedPermRule(rule permRule, toolName string, inCache *lazyPermInput)
 		if toolName == rule.name {
 			return true
 		}
-		// MCP 服务器级简写（mcp__<server>）匹配该服务器下的全部工具
 		if strings.HasPrefix(rule.name, "mcp__") && strings.Count(rule.name, "__") == 1 && strings.HasPrefix(toolName, rule.name+"__") {
 			return true
 		}
@@ -427,7 +465,7 @@ func matchParsedPermRule(rule permRule, toolName string, inCache *lazyPermInput)
 }
 
 func isAgyPermAction(name string) bool {
-	return slices.Contains(claudecfg.AgyPermActions, name)
+	return slices.Contains(harnesscfg.AgyPermActions, name)
 }
 
 func matchAgyActionRule(action, target, toolName string, inCache *lazyPermInput) bool {
@@ -550,7 +588,6 @@ func matchMCPActionTarget(target, toolName string, input map[string]any) bool {
 	if srv != "" {
 		return wildcardMatch(wantSrv, srv) && wildcardMatch(wantTool, tool)
 	}
-	// 未经服务器列表归一化成双下划线的 mcp_<server>_<tool> 兜底按通配匹配
 	rest, ok := strings.CutPrefix(toolName, "mcp_")
 	if !ok {
 		return false
@@ -604,9 +641,8 @@ func matchGlobInput(pattern, val string) bool {
 	return wildcardMatch(pattern, val)
 }
 
-// parsePermRule 解析权限规则：Tool 或 Tool(pattern)，括号未配对或格式非法时返回 ok=false。
 func parsePermRule(rule string) (name, pattern string, hasPattern, ok bool) {
-	return claudecfg.SplitRulePattern(strings.TrimSpace(rule))
+	return harnesscfg.SplitRulePattern(strings.TrimSpace(rule))
 }
 
 func wildcardMatch(pattern, s string) bool {
@@ -635,7 +671,7 @@ func wildcardMatch(pattern, s string) bool {
 	return pi == len(pattern)
 }
 
-const cancelReasonNewMessage = "new_message"
+const cancelReasonNewMessage = bridgeproto.CancelReasonNewMessage
 
 func (b *bridge) cancelPendingPrompts(all bool) {
 	b.cancelPendingPromptsFor(all, "")
@@ -652,7 +688,7 @@ func (b *bridge) cancelPendingPromptsFor(all bool, reason string) {
 		} else {
 			_ = b.acp.Reply(pp.rpcID, map[string]any{"outcome": map[string]any{"outcome": "cancelled"}})
 		}
-		b.EmitPromptCancel(reg.ReqID, reason)
+		b.emitPromptCancel(reg.ReqID, reason, pp.agentID)
 	}
 }
 
@@ -708,7 +744,6 @@ func jsonValueEqual(a, b json.RawMessage) bool {
 	return okA && okB && fsutil.SameValue(va, vb)
 }
 
-// formatAutoReviewReason 从 agy 1.5.25+ 的 _meta.antigravity.autoReview 中提取升级确认原因。
 func formatAutoReviewReason(meta map[string]any) string {
 	ag, _ := meta["antigravity"].(map[string]any)
 	ar, _ := ag["autoReview"].(map[string]any)

@@ -20,9 +20,8 @@ type PeerMeta struct {
 }
 
 var (
-	zetaPeerEnvelopeRe   = regexp.MustCompile(`(?s)^<zeta-peer-message([^>]*)>\s*(.*?)\s*</zeta-peer-message>$`)
-	claudePeerEnvelopeRe = regexp.MustCompile(`(?s)^<cross-session-message([^>]*)>\s*(.*?)\s*</cross-session-message>$`)
-	peerAttrRe           = regexp.MustCompile(`([A-Za-z0-9_-]+)="([^"]*)"`)
+	zetaPeerEnvelopeRe = regexp.MustCompile(`(?s)^<zeta-peer-message([^>]*)>\s*(.*?)\s*</zeta-peer-message>$`)
+	peerAttrRe         = regexp.MustCompile(`([A-Za-z0-9_-]+)="([^"]*)"`)
 
 	peerAttrEscaper = strings.NewReplacer(
 		"&", "&amp;",
@@ -38,10 +37,9 @@ var (
 		"&gt;", ">",
 		"&amp;", "&",
 	)
-	peerBodyTagRe     = regexp.MustCompile(`(?i)</?(?:zeta-peer-message|cross-session-message|zeta-delegation-result)\b`)
+	peerBodyTagRe     = regexp.MustCompile(`(?i)</?(?:zeta-peer-message|zeta-delegation-result)\b`)
 	peerBodyUnescaper = strings.NewReplacer(
 		"&lt;/zeta-peer-message", "</zeta-peer-message",
-		"&lt;/cross-session-message", "</cross-session-message",
 		"&lt;/zeta-delegation-result", "</zeta-delegation-result",
 	)
 )
@@ -105,43 +103,10 @@ func ParseZetaPeerEnvelope(text string) (meta PeerMeta, body string, ok bool) {
 	return meta, strings.TrimSpace(peerBodyUnescaper.Replace(m[2])), true
 }
 
-// ParsePeerEnvelope 解析 Zeta 跨对话信封（<zeta-peer-message>）或 Claude Code 原生信封（<cross-session-message>）。
+// ParsePeerEnvelope 解析 Zeta 跨对话信封（<zeta-peer-message>）。
 // 命中时返回来源元数据与去掉外壳的正文；否则 ok 为假。
 func ParsePeerEnvelope(text string) (meta PeerMeta, body string, ok bool) {
-	if meta, body, ok := ParseZetaPeerEnvelope(text); ok {
-		return meta, body, true
-	}
-	trimmed := strings.TrimSpace(text)
-	if !strings.HasPrefix(trimmed, "<cross-session-message") {
-		return PeerMeta{}, "", false
-	}
-	m := claudePeerEnvelopeRe.FindStringSubmatch(trimmed)
-	if m == nil {
-		return PeerMeta{}, "", false
-	}
-	attrs := parsePeerAttrs(m[1])
-	meta = PeerMeta{
-		Name:    attrs["from-name"],
-		Session: attrs["from-session"],
-		Harness: HarnessClaude,
-	}
-	if meta.Name == "" {
-		meta.Name = attrs["from"]
-	}
-	return meta, strings.TrimSpace(peerBodyUnescaper.Replace(m[2])), true
-}
-
-// ParseClaudePeerFrom 解析 Claude Code 原生 <cross-session-message> 的 from 属性（如 uds:/run/.../123.sock）。
-func ParseClaudePeerFrom(text string) string {
-	trimmed := strings.TrimSpace(text)
-	if !strings.HasPrefix(trimmed, "<cross-session-message") {
-		return ""
-	}
-	m := claudePeerEnvelopeRe.FindStringSubmatch(trimmed)
-	if m == nil {
-		return ""
-	}
-	return parsePeerAttrs(m[1])["from"]
+	return ParseZetaPeerEnvelope(text)
 }
 
 func parsePeerAttrs(raw string) map[string]string {

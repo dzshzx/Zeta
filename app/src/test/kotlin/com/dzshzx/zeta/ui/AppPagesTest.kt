@@ -23,7 +23,7 @@ import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.awaitMain
-import com.dzshzx.zeta.core.claude.ClaudeDefaults
+import com.dzshzx.zeta.core.harness.HarnessDefaults
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
@@ -73,16 +73,16 @@ class AppPagesTest {
                                 }
                             buildJsonObject { put("command", cmd) }
                         }
-                        .failCall("claudecfg.models", "offline")
-                        .failCall("claudecfg.defaults", "offline")
+                        .failCall("harnesscfg.models", "offline")
+                        .failCall("harnesscfg.defaults", "offline")
                 runtime = Fixtures.readyRuntime(app, transport = transport)
                 runtime.deviceSettings.updateModelChoices(
                     Fixtures.workstation.id,
                     Fixtures.modelChoices,
                 )
-                runtime.deviceSettings.updateClaudeDefaults(
+                runtime.deviceSettings.updateHarnessDefaults(
                     Fixtures.workstation.id,
-                    ClaudeDefaults("opus", null, mapOf("claude-opus-5-5" to "high"), null),
+                    HarnessDefaults("gemini-4-neon", null, mapOf("gemini-4-neon" to "high"), null),
                 )
             }
 
@@ -176,11 +176,10 @@ class AppPagesTest {
     }
 
     @Test
-    fun hostEffortIsASubPageAndBackUnwinds() {
+    fun hostSubPageUnwindsOnBack() {
         val hostPage = Strings.settingsHostHarnesses()
         val toolPage = Strings.settingsHostDefaults()
-        val effortPage =
-            com.dzshzx.zeta.ui.settings.effortFooter(waiting = false, harness = Harnesses.CLAUDE)
+        val subPageRow = Strings.settingsAccountsTitle()
         await(greeting)
         link("Phone")
         on(Strings.settingsPhoneTools())
@@ -191,12 +190,12 @@ class AppPagesTest {
             .onLast()
             .performClick()
         on(hostPage)
-        harnessRow(Harnesses.CLAUDE).performClick()
+        harnessRow(Harnesses.AGY).performClick()
         on(toolPage)
-        compose.onNodeWithText(Strings.settingsDefaultsEffort()).performClick()
-        on(effortPage)
+        compose.onNodeWithText(subPageRow).performClick()
+        on(Strings.settingsAccountsGroup())
         back()
-        on(toolPage, effortPage)
+        on(toolPage)
         back()
         on(hostPage, toolPage)
         back()
@@ -208,10 +207,10 @@ class AppPagesTest {
     @Test
     fun hostDefaultsFailureShowsErrorAndRetriesInPlace() {
         val hostPage = Strings.settingsHostDefaultHarness()
-        val notRead = Strings.settingsDefaultsNotRead(Harnesses.title(Harnesses.CLAUDE))
+        val notRead = Strings.settingsDefaultsNotRead(Harnesses.title(Harnesses.AGY))
         await(greeting)
         compose.runOnIdle {
-            runtime.deviceSettings.resetModels(Fixtures.workstation.id, Harnesses.CLAUDE)
+            runtime.deviceSettings.resetModels(Fixtures.workstation.id, Harnesses.AGY)
         }
         link("Phone")
         back()
@@ -221,7 +220,7 @@ class AppPagesTest {
             .onLast()
             .performClick()
         on(hostPage)
-        harnessRow(Harnesses.CLAUDE).performClick()
+        harnessRow(Harnesses.AGY).performClick()
         on(Strings.settingsHostDefaults())
 
         await(notRead)
@@ -232,9 +231,9 @@ class AppPagesTest {
                 .isNotEmpty(),
         )
 
-        transport.onCall("claudecfg.defaults") {
+        transport.onCall("harnesscfg.defaults") {
             Json.parseToJsonElement(
-                """{"defaults":{"model":"opus","permissionMode":"default","efforts":[],"effort":"high","compactWindow":0},"local":{"autoCompact":true,"compactPercent":0,"compactPercents":[0,50,70,90],"autoTitle":true,"cwd":"/work"}}""",
+                """{"defaults":{"model":"gemini-4-neon","permissionMode":"default","efforts":[],"effort":"high","compactWindow":0},"effort":{"inlineValue":"high","inlineLevels":["low","high"]},"local":{"autoTitle":true,"cwd":"/work"}}""",
             )
         }
         compose

@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/bridgekit"
-	"github.com/dzshzx/Zeta/helper/conv"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 )
 
 func TestOutOfTurnPromptCancelledByNewMessage(t *testing.T) {
@@ -18,11 +18,11 @@ func TestOutOfTurnPromptCancelledByNewMessage(t *testing.T) {
 		},
 	})
 	h.sendACP(permRequestMsg(6001, testQueueSID, "tc-woke", "run_command"))
-	h.waitOut("确认弹出", func(ev map[string]any) bool { return ev["type"] == "control_request" })
+	h.waitOut("确认弹出", func(ev map[string]any) bool { return busEvKind(ev) == bridgeproto.KindPermissionRequest })
 
-	h.sendStdin(map[string]any{"type": "user", "uuid": "u-new", "message": map[string]any{"content": "先停一下"}})
+	h.sendStdin(busUserText("u-new", "先停一下"))
 	h.waitOut("撤回确认", func(ev map[string]any) bool {
-		return ev["type"] == "control_cancel_request" && ev["reason"] == conv.CancelReasonNewMessage
+		return busEvKind(ev) == bridgeproto.KindPromptCancel && busEvPayload(ev)["reason"] == bridgeproto.CancelReasonNewMessage
 	})
 	reply := h.waitACP("确认答复为取消", func(m bridgekit.RPCMessage) bool { return bridgekit.IDKey(m.ID) == "6001" })
 	if !strings.Contains(string(reply.Result), `"cancelled"`) {

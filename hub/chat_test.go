@@ -148,7 +148,7 @@ func TestParkedPreviewReopensWithoutTitle(t *testing.T) {
 
 func TestOpeningASessionAndSwitching(t *testing.T) {
 	f := newChatFixture(t)
-	s := hostlink.Session{ID: "s1", File: "/home/zeta/.claude/projects/-w/s1.jsonl", Cwd: "/w", Title: "修 bug", Backend: f.id}
+	s := hostlink.Session{ID: "s1", File: "/home/zeta/.gemini/antigravity/conversations/s1.pb", Cwd: "/w", Title: "修 bug", Backend: f.id}
 	f.hub.OpenSession(s)
 	c := f.hub.Conv(f.hub.ForegroundID())
 	if c == nil || c.Opening || c.Conv == nil || c.Problem != nil {
@@ -156,7 +156,7 @@ func TestOpeningASessionAndSwitching(t *testing.T) {
 	}
 	calls := f.link().Took()
 	if len(calls) != 1 || calls[0].Method != "conv.open" ||
-		calls[0].JSON() != `{"conv":"w1","cwd":"/w","fence":1,"file":"/home/zeta/.claude/projects/-w/s1.jsonl","options":{"image_refs":true,"lean_steps":true,"state_refs":true},"session":"s1","slot":"fg","title":"修 bug"}` {
+		calls[0].JSON() != `{"conv":"w1","cwd":"/w","fence":1,"file":"/home/zeta/.gemini/antigravity/conversations/s1.pb","options":{"image_refs":true,"lean_steps":true,"state_refs":true},"session":"s1","slot":"fg","title":"修 bug"}` {
 		t.Fatalf("打开的请求：%+v", calls)
 	}
 	if len(f.devices.Checked()) != 0 {
@@ -188,11 +188,11 @@ func TestNewChatChecksTheWorkingDirectory(t *testing.T) {
 	if c == nil || !c.Fresh() || c.Conv == nil || c.CwdProblem != nil || !slices.Equal(f.devices.Checked(), []string{x.Home}) {
 		t.Fatalf("新对话：%+v，查过 %v", c, f.devices.Checked())
 	}
-	if calls := f.link().Took(); len(calls) != 1 || calls[0].JSON() != `{"conv":"w1","cwd":"`+x.Home+`","fence":1,"harness":"claude","options":{"image_refs":true,"lean_steps":true,"state_refs":true},"slot":"fg"}` {
+	if calls := f.link().Took(); len(calls) != 1 || calls[0].JSON() != `{"conv":"w1","cwd":"`+x.Home+`","fence":1,"harness":"agy","options":{"image_refs":true,"lean_steps":true,"state_refs":true},"slot":"fg"}` {
 		t.Fatalf("新对话的打开：%+v", calls)
 	}
 	f.hub.ApplyCoreSettings(f.id, sessionproto.CoreSettings{
-		DefaultHarness: sessionproto.HarnessClaude,
+		DefaultHarness: sessionproto.HarnessAgy,
 		AutoTitle:      true,
 		DefaultCwd:     "/srv/gone",
 		IdleMinutes:    10,
@@ -218,7 +218,7 @@ func TestNewChatOnAnotherDevice(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.ApplyCoreSettings(lab.ID, sessionproto.CoreSettings{
-		DefaultHarness: sessionproto.HarnessClaude,
+		DefaultHarness: sessionproto.HarnessAgy,
 		AutoTitle:      true,
 		DefaultCwd:     "/srv/lab",
 		IdleMinutes:    10,
@@ -569,23 +569,6 @@ func TestSendUserUnarchivesArchivedSession(t *testing.T) {
 	}
 	if !find(f.hub, "s2").Archived || len(f.devices.TakeCallStrings("sessions.")) != 0 {
 		t.Fatalf("/exit 或空白不应取消归档：%+v", find(f.hub, "s2"))
-	}
-
-	if err := f.hub.RewriteUser(context.Background(), f.hub.Conv(s2ID).Conv, "u1", coreapi.Outgoing{Text: "改写"}); err != nil {
-		t.Fatalf("RewriteUser: %v", err)
-	}
-	if find(f.hub, "s2").Archived {
-		t.Fatal("RewriteUser 后 s2 仍为 Archived")
-	}
-	f.devices.TakeCallStrings("sessions.")
-	f.hub.SetArchived([]hostlink.Session{find(f.hub, "s2")}, true, func(err error) { t.Fatal(err) })
-	f.devices.TakeCallStrings("sessions.")
-	s2ID = f.hub.OpenSession(find(f.hub, "s2"))
-	if err := f.hub.RegenerateUser(context.Background(), f.hub.Conv(s2ID).Conv, "u1", false); err != nil {
-		t.Fatalf("RegenerateUser: %v", err)
-	}
-	if find(f.hub, "s2").Archived {
-		t.Fatal("RegenerateUser 后 s2 仍为 Archived")
 	}
 }
 

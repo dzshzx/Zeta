@@ -12,6 +12,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 )
 
 const (
@@ -36,9 +37,10 @@ func taskNotifications(t *testing.T, out *bytes.Buffer) map[string]map[string]an
 	t.Helper()
 	got := map[string]map[string]any{}
 	for _, ev := range decodeLines(t, out) {
-		if ev["subtype"] == "task_notification" {
-			id, _ := ev["task_id"].(string)
-			got[id] = ev
+		if busEvKind(ev) == bridgeproto.KindTaskCompleted {
+			p := busEvPayload(ev)
+			id, _ := p["task_id"].(string)
+			got[id] = p
 		}
 	}
 	return got
@@ -196,7 +198,7 @@ func TestSendMessageRevivesCompletedAndFailedSubagent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	h.sendStdin(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "run"}})
+	h.sendStdin(busUserText("u-1", "run"))
 	p1 := h.waitACP("p1", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
 	h.sendACP(acpUpdateMsg(coordID, map[string]any{
 		"sessionUpdate": "tool_call", "toolCallId": "sub-invoke-1", "name": "invoke_subagent",
@@ -209,7 +211,7 @@ func TestSendMessageRevivesCompletedAndFailedSubagent(t *testing.T) {
 		"content": []any{map[string]any{"type": "content", "content": map[string]any{"type": "text", "text": "Created the following subagent:\n{\"conversationId\":\"" + childID + "\"}"}}},
 	}))
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p1.ID, "result": map[string]any{"stopReason": "end_turn"}})
-	h.waitOut("p1 result", func(ev map[string]any) bool { return ev["type"] == "result" })
+	h.waitOut("p1 result", func(ev map[string]any) bool { return busEvKind(ev) == bridgeproto.KindTurnResult })
 
 	var activeAfterTurn1 int
 	h.b.RunOnLoop(func() { activeAfterTurn1 = len(h.b.activeTasks) })
@@ -218,7 +220,7 @@ func TestSendMessageRevivesCompletedAndFailedSubagent(t *testing.T) {
 	}
 
 	now = now.Add(5 * time.Second)
-	h.sendStdin(map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "wake"}})
+	h.sendStdin(busUserText("u-2", "wake"))
 	p2 := h.waitACP("p2", func(m bridgekit.RPCMessage) bool {
 		return m.Method == "session/prompt" && bridgekit.IDKey(m.ID) != bridgekit.IDKey(p1.ID)
 	})
@@ -238,13 +240,14 @@ func TestSendMessageRevivesCompletedAndFailedSubagent(t *testing.T) {
 	h.waitOut("p2 result", func(ev map[string]any) bool {
 		b, _ := json.Marshal(ev)
 		line := string(b)
-		if ev["subtype"] == "background_tasks_changed" && strings.Contains(line, childID) {
+		p := busEvPayload(ev)
+		if busEvKind(ev) == bridgeproto.KindBackgroundTasksChanged && strings.Contains(line, childID) {
 			sawRevivedChanged = true
 		}
-		if ev["subtype"] == "task_started" && ev["task_id"] == childID && ev["tool_use_id"] == "sub-invoke-1" {
+		if busEvKind(ev) == bridgeproto.KindTaskStarted && p["task_id"] == childID && p["tool_use_id"] == "sub-invoke-1" {
 			sawRevivedStarted = true
 		}
-		return ev["type"] == "result"
+		return busEvKind(ev) == bridgeproto.KindTurnResult
 	})
 	if !sawRevivedChanged || !sawRevivedStarted {
 		t.Fatalf("send_message 唤醒后应补发 background_tasks_changed 与沿用原 tool_use_id 的 task_started: changed=%v started=%v", sawRevivedChanged, sawRevivedStarted)
@@ -276,7 +279,8 @@ func TestSendMessageRevivesCompletedAndFailedSubagent(t *testing.T) {
 		})
 	})
 	h.waitOut("revive grace expired failed", func(ev map[string]any) bool {
-		return ev["subtype"] == "task_notification" && ev["task_id"] == childID && ev["status"] == "failed"
+		p := busEvPayload(ev)
+		return busEvKind(ev) == bridgeproto.KindTaskCompleted && p["task_id"] == childID && p["status"] == "failed"
 	})
 }
 
@@ -487,10 +491,10 @@ func TestSubagentToolResultIncludesImages(t *testing.T) {
 	const child = "11111111-1111-4111-8111-111111111111"
 	b.onToolUpdate(json.RawMessage(`{"toolCallId":"` + child + `:call","kind":"read","status":"completed","name":"read_file","rawInput":{"Path":"file.png"},"content":[{"type":"content","content":{"type":"text","text":"done"}},{"type":"content","content":{"type":"image","mimeType":"image/png","data":"iVBORw0KGgo="}}]}`))
 	events := decodeLines(t, &out)
-	if len(events) != 2 || events[1]["parent_tool_use_id"] != child || events[1]["type"] != "user" {
+	if len(events) != 2 || events[1]["parent_agent_id"] != child || busEvKind(events[1]) != bridgeproto.KindToolResult {
 		t.Fatalf("子代理结果归属错误：%v", events)
 	}
-	body, _ := json.Marshal(events[1]["message"])
+	body, _ := json.Marshal(events[1]["payload"])
 	if !bytes.Contains(body, []byte("iVBORw0KGgo=")) || !bytes.Contains(body, []byte("done")) {
 		t.Fatalf("缺少图片或文字：%s", body)
 	}

@@ -45,65 +45,6 @@ func (e *Emitter) EmitRaw(data []byte) {
 	_ = e.out.Flush()
 }
 
-// ReplyControlSuccess 写出成功的 control_response 帧。
-func (e *Emitter) ReplyControlSuccess(sessionID, reqID string, resp any) {
-	e.Emit(sessionID, map[string]any{
-		"type": "control_response",
-		"response": map[string]any{
-			"subtype":    "success",
-			"request_id": reqID,
-			"response":   resp,
-		},
-	})
-}
-
-// ReplyControlError 写出失败的 control_response 帧。
-func (e *Emitter) ReplyControlError(sessionID, reqID, errMsg string) {
-	e.Emit(sessionID, map[string]any{
-		"type": "control_response",
-		"response": map[string]any{
-			"subtype":    "error",
-			"request_id": reqID,
-			"error":      errMsg,
-		},
-	})
-}
-
-// InboundFrame 是桥接从标准输入收到的顶层 stream-json 帧。
-type InboundFrame struct {
-	Type        string          `json:"type"`
-	UUID        string          `json:"uuid"`
-	Command     string          `json:"command"`
-	ShouldQuery *bool           `json:"shouldQuery"`
-	RequestID   string          `json:"request_id"`
-	Request     json.RawMessage `json:"request"`
-	Response    json.RawMessage `json:"response"`
-	Message     struct {
-		Content json.RawMessage `json:"content"`
-	} `json:"message"`
-}
-
-// ParseInboundFrame 解析一条入站 JSON 帧。
-func ParseInboundFrame(line []byte) (InboundFrame, bool) {
-	var f InboundFrame
-	if json.Unmarshal(line, &f) != nil {
-		return InboundFrame{}, false
-	}
-	return f, true
-}
-
-// ParseControlResponse 解析 control_response.response 中的 request_id 与载荷。
-func ParseControlResponse(raw json.RawMessage) (reqID string, resp json.RawMessage, ok bool) {
-	var r struct {
-		RequestID string          `json:"request_id"`
-		Response  json.RawMessage `json:"response"`
-	}
-	if json.Unmarshal(raw, &r) != nil || r.RequestID == "" {
-		return "", nil, false
-	}
-	return r.RequestID, r.Response, true
-}
-
 // ReadLines 按行读取 r，去除空白后把非空行交给 onLine；遇到 EOF 或错误后调用 onEOF 返回。
 func ReadLines(r io.Reader, onLine func([]byte), onEOF func()) {
 	br := bufio.NewReaderSize(r, 256*1024)

@@ -66,7 +66,7 @@ internal fun IdleEndPreference(backend: String, ready: Boolean, problem: String?
         )
         return
     }
-    val base = deviceSettings.claudeLocal(backend).effectiveIdleChoices()
+    val base = deviceSettings.harnessLocal(backend).effectiveIdleChoices()
     val choices = base + listOfNotNull(current?.takeIf { it !in base })
     DropdownPreference(
         title = Strings.settingsIdleTimeout(),

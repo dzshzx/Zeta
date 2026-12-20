@@ -55,7 +55,10 @@ func (h *Hub) Fork(ctx context.Context, srcConvID, last string, done func(convID
 		startGen := h.convs.focusGen
 		newConvID := h.convs.allocID(backend)
 		cwd := cmp.Or(srcConv.State().Cwd, srcEntry.session.Cwd)
-		harness := sessionproto.NormalizeHarness(cmp.Or(srcConv.State().Harness, srcEntry.harness()))
+		harness := cmp.Or(srcConv.State().Harness, srcEntry.harness())
+		if parsed, err := sessionproto.ParseHarness(harness); err == nil {
+			harness = parsed
+		}
 		pendingEntry := &convEntry{
 			id:      newConvID,
 			backend: backend,
@@ -115,8 +118,8 @@ func (h *Hub) finishFork(
 	st := fork.State()
 	entry.conv = fork
 	entry.session.Cwd = cmp.Or(st.Cwd, entry.session.Cwd)
-	if st.Harness != "" {
-		entry.session.Harness = sessionproto.NormalizeHarness(st.Harness)
+	if parsed, err := sessionproto.ParseHarness(st.Harness); err == nil {
+		entry.session.Harness = parsed
 	}
 	entry.key = cmp.Or(fork.Key(), st.Key, entry.key)
 	h.convs.add(entry)

@@ -1,8 +1,11 @@
 package conv
 
 import (
+	"encoding/json"
 	"reflect"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 )
 
 func (h *harness) activityOf(client int) map[string]any {
@@ -33,7 +36,9 @@ func TestActivity(t *testing.T) {
 	if got := h.activityOf(9); !reflect.DeepEqual(got, map[string]any{"s1": map[string]any{"activity": "answering"}}) {
 		t.Fatalf("回答中：%v", got)
 	}
-	h.feed(c, l, `{"type":"control_request","request_id":"p1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"}}}`)
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.PermissionRequestBody{
+		RequestID: "p1", ToolName: "run_command", Input: json.RawMessage(`{"CommandLine":"ls"}`),
+	}))
 	if got := h.activityOf(9)["s1"].(map[string]any)["activity"]; got != "waiting" {
 		t.Fatalf("等确认：%v", got)
 	}

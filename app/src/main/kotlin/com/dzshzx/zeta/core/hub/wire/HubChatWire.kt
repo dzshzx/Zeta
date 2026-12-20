@@ -38,9 +38,10 @@ internal data class ChatWire(
     val earlier: Int = 0,
     val process: Boolean = false,
     @SerialName("can_end") val canEnd: Boolean = false,
-    @SerialName("can_rewind") val canRewind: Boolean = false,
-    val rewinding: Boolean = false,
     @SerialName("earlier_loading") val earlierLoading: Boolean = false,
+    @SerialName("stop_reason") val stopReason: String = "",
+    @SerialName("config_options")
+    val configOptions: OptionalField<List<ConfigOptionWire>?> = OptionalField.Absent,
     val occupant: JsonObject? = null,
     val handing: Boolean = false,
     @SerialName("handoff_problem") val handoffProblem: String = "",
@@ -138,10 +139,30 @@ internal data class ChatAgentTreeWire(
 )
 
 @Serializable
+internal data class ConfigOptionChoiceWire(
+    val value: String = "",
+    val name: String = "",
+    val description: String = "",
+    val group: String = "",
+)
+
+@Serializable
+internal data class ConfigOptionWire(
+    val id: String = "",
+    val category: String = "",
+    val name: String = "",
+    val description: String = "",
+    val type: String = "",
+    @SerialName("current_value") val currentValue: String = "",
+    val options: List<ConfigOptionChoiceWire>? = null,
+)
+
+@Serializable
 internal data class ConvModeWire(
     val user: String = "",
     val process: String = "",
     val shown: String = "",
+    val native: String = "",
 )
 
 @Serializable
@@ -158,6 +179,7 @@ internal data class TodoWire(
     val content: String = "",
     @SerialName("active_form") val activeForm: String = "",
     val status: String = "",
+    val priority: String = "",
 )
 
 @Serializable
@@ -203,6 +225,7 @@ internal data class ComposerTurnWire(
     val speed: String = "",
     val cost: String = "",
     val detail: String = "",
+    @SerialName("thought_tokens") val thoughtTokens: Long = 0L,
 )
 
 @Serializable
@@ -212,9 +235,6 @@ internal data class ComposerUsageWire(
     val context: String = "",
     @SerialName("context_known") val contextKnown: Boolean = false,
     @SerialName("context_estimated") val contextEstimated: Boolean = false,
-    @SerialName("auto_compact_off") val autoCompactOff: Boolean = false,
-    @SerialName("compact_at") val compactAt: String = "",
-    @SerialName("compact_percent") val compactPercent: Int? = null,
     val compactions: Int = 0,
     val model: String = "",
     @SerialName("applied_effort") val appliedEffort: String = "",
@@ -226,6 +246,8 @@ internal data class ComposerUsageWire(
     @SerialName("cache_read") val cacheRead: String = "",
     @SerialName("cache_write") val cacheWrite: String = "",
     val output: String = "",
+    @SerialName("thought_tokens") val thoughtTokens: String = "",
+    @SerialName("total_thought_tokens") val totalThoughtTokens: Long = 0L,
     val cost: String = "",
     val ttft: String = "",
     val speed: String = "",
@@ -266,8 +288,6 @@ internal data class ComposerWire(
     @SerialName("applied_effort") val appliedEffort: String = "",
     @SerialName("effort_modes") val effortModes: List<ComposerChoiceWire>? = null,
     @SerialName("effort_levels") val effortLevels: List<String>? = null,
-    /** 思考强度菜单里的 Ultracode 开关：null 是不给开关，否则是开着没有。 */
-    val ultracode: Boolean? = null,
     /** 思考强度菜单里的速度档（Codex）：choices 为空时不列。 */
     val speed: ComposerSpeedWire? = null,
     val mode: String = "",
@@ -406,16 +426,6 @@ internal data class ElicitPromptParamsWire(
     @SerialName("request_id") val requestId: String,
     val action: String,
     val values: Map<String, List<String>>? = null,
-)
-
-@Serializable internal data class RewriteImageWire(val data: String, val original: String = "")
-
-@Serializable
-internal data class RewriteParamsWire(
-    val target: String,
-    val text: String,
-    val images: List<RewriteImageWire> = emptyList(),
-    val files: List<String> = emptyList(),
 )
 
 /** `composer.model` / `composer.effort` / `composer.mode` 参数（显式写出 `null` 表示恢复默认）。 */

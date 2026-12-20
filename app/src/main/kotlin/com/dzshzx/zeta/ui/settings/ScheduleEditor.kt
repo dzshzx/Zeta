@@ -41,10 +41,10 @@ import com.dzshzx.zeta.ui.components.miuix.DangerRow
 import com.dzshzx.zeta.ui.components.miuix.EditorPage
 import com.dzshzx.zeta.ui.components.miuix.FieldGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
+import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
 import com.dzshzx.zeta.ui.components.miuix.SelectPill
 import com.dzshzx.zeta.ui.components.miuix.TextField
-import com.dzshzx.zeta.ui.components.miuix.ValuePickerRow
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -53,6 +53,7 @@ import java.time.ZoneId
 import kotlinx.serialization.Serializable
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
+import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -93,6 +94,8 @@ internal fun TaskEditor(
     val closing = remember { CloseOnce() }
     val original =
         heldWhileLeaving(taskId?.let { id -> ScheduleStore.observed.firstOrNull { it.id == id } })
+    val isArchived = original?.archived == true
+    val editable = !isArchived
     val form = rememberSaveable(saver = TaskFormSaver) { TaskForm(original, defaultHarness) }
     var dialog by remember { mutableStateOf<EditorDialog?>(null) }
     var runMessage by remember { mutableStateOf<String?>(null) }
@@ -101,12 +104,13 @@ internal fun TaskEditor(
     val rule = form.rule()
     val edited = Schedules.edit(original, form.draft(rule), enabled = null, now, zone)
     val problem = edited.problem
-    val visibleProblem = problem?.takeIf { form.started() || original != null }
+    val visibleProblem =
+        if (isArchived) null else problem?.takeIf { form.started() || original != null }
     val footer =
-        if (visibleProblem != null) null
+        if (isArchived || visibleProblem != null) null
         else timeFooter(null, Schedules.nextTrigger(rule, now, zone), now, zone)
     fun save() {
-        if (problem != null) return
+        if (isArchived || problem != null) return
         closing.run {
             saveTask(app, backend, original, edited.draft, now)
             onBack()
@@ -116,8 +120,8 @@ internal fun TaskEditor(
     EditorPage(
         title =
             if (original == null) Strings.settingsScheduleNew() else Strings.settingsScheduleEdit(),
-        dirty = form.dirty,
-        canSave = problem == null && !closing.done,
+        dirty = editable && form.dirty,
+        canSave = editable && problem == null && !closing.done,
         onSave = ::save,
         onBack = onBack,
         dialogs = {
@@ -137,17 +141,17 @@ internal fun TaskEditor(
             )
         },
     ) {
-        item(key = "name") { NameField(form) }
-        item(key = "prompt") { PromptField(form) }
-        item(key = "time") { TimeGroup(form, footer) { dialog = it } }
+        item(key = "name") { NameField(form, editable) }
+        item(key = "prompt") { PromptField(form, editable) }
+        item(key = "time") { TimeGroup(form, footer, editable) { dialog = it } }
         visibleProblem?.let { text ->
             item(key = "problem") { ListNotice(text, StatusTone.Error) }
         }
         item(key = "run") {
-            RunGroup(backend, form) { dialog = EditorDialog.Cwd }
+            RunGroup(backend, form, editable) { dialog = EditorDialog.Cwd }
         }
         item(key = "alert") {
-            OnlyOnChangeGroup(form.onlyOnChange) { form.onlyOnChange = it }
+            OnlyOnChangeGroup(form.onlyOnChange, enabled = editable) { form.onlyOnChange = it }
         }
         if (original != null) {
             item(key = "record") {
@@ -190,32 +194,39 @@ private fun deleteTask(app: Application, task: ScheduledTask) {
 }
 
 @Composable
-private fun NameField(form: TaskForm) {
+private fun NameField(form: TaskForm, enabled: Boolean) {
     FieldGroup(title = Strings.settingsScheduleName()) {
         TextField(
             value = form.name,
             onValueChange = { form.name = it.clipChars(Schedules.MAX_NAME) },
             label = Strings.settingsScheduleNameHint(),
-            showClearButton = true,
+            enabled = enabled,
+            showClearButton = enabled,
             singleLine = true,
         )
     }
 }
 
 @Composable
-private fun PromptField(form: TaskForm) {
+private fun PromptField(form: TaskForm, enabled: Boolean) {
     FieldGroup(title = Strings.settingsSchedulePrompt()) {
         TextField(
             value = form.prompt,
             onValueChange = { form.prompt = it },
             label = Strings.settingsSchedulePromptHint(),
+            enabled = enabled,
             maxLines = PromptMaxLines,
         )
     }
 }
 
 @Composable
-private fun TimeGroup(form: TaskForm, footer: String?, onDialog: (EditorDialog) -> Unit) {
+private fun TimeGroup(
+    form: TaskForm,
+    footer: String?,
+    enabled: Boolean,
+    onDialog: (EditorDialog) -> Unit,
+) {
     val today = WallClock.today()
     val kind = form.kind
     PreferenceGroup(title = Strings.settingsScheduleTime(), footer = footer) {
@@ -225,54 +236,63 @@ private fun TimeGroup(form: TaskForm, footer: String?, onDialog: (EditorDialog) 
                 selectedIndex = kind.ordinal,
                 onSelect = { form.kind = RuleKind.entries[it] },
                 modifier = Modifier.fillMaxWidth().padding(CardRowPadding),
+                enabled = enabled,
             )
         }
         when (kind) {
             RuleKind.Once ->
                 item(key = "date") {
-                    ValuePickerRow(
-                        Strings.settingsScheduleDate(),
-                        scheduleDateText(form.date, today),
-                    ) {
-                        onDialog(EditorDialog.Date)
-                    }
+                    ArrowPreference(
+                        title = Strings.settingsScheduleDate(),
+                        endActions = { PreferenceValue(scheduleDateText(form.date, today)) },
+                        enabled = enabled,
+                        onClick = { onDialog(EditorDialog.Date) },
+                    )
                 }
             RuleKind.Daily -> Unit
-            RuleKind.Weekly -> item(key = "days") { DayPills({ form.days }) { form.days = it } }
+            RuleKind.Weekly ->
+                item(key = "days") {
+                    DayPills({ form.days }, enabled = enabled) { form.days = it }
+                }
             RuleKind.Interval -> {
                 item(key = "every") {
-                    ValuePickerRow(
-                        Strings.settingsScheduleEvery(),
-                        Strings.settingsScheduleHours(form.hours),
-                    ) {
-                        onDialog(EditorDialog.Hours)
-                    }
+                    ArrowPreference(
+                        title = Strings.settingsScheduleEvery(),
+                        endActions = { PreferenceValue(Strings.settingsScheduleHours(form.hours)) },
+                        enabled = enabled,
+                        onClick = { onDialog(EditorDialog.Hours) },
+                    )
                 }
                 item(key = "start") {
-                    ValuePickerRow(
-                        Strings.settingsScheduleStartDate(),
-                        scheduleDateText(form.date, today),
-                    ) {
-                        onDialog(EditorDialog.Date)
-                    }
+                    ArrowPreference(
+                        title = Strings.settingsScheduleStartDate(),
+                        endActions = { PreferenceValue(scheduleDateText(form.date, today)) },
+                        enabled = enabled,
+                        onClick = { onDialog(EditorDialog.Date) },
+                    )
                 }
             }
         }
         item(key = "clock") {
-            ValuePickerRow(
-                if (kind == RuleKind.Interval) Strings.settingsScheduleStartTime()
-                else Strings.settingsScheduleTime(),
-                Schedules.clock(form.time),
-            ) {
-                onDialog(EditorDialog.Time)
-            }
+            ArrowPreference(
+                title =
+                    if (kind == RuleKind.Interval) Strings.settingsScheduleStartTime()
+                    else Strings.settingsScheduleTime(),
+                endActions = { PreferenceValue(Schedules.clock(form.time)) },
+                enabled = enabled,
+                onClick = { onDialog(EditorDialog.Time) },
+            )
         }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun DayPills(selectedDays: () -> Set<DayOfWeek>, onChange: (Set<DayOfWeek>) -> Unit) {
+internal fun DayPills(
+    selectedDays: () -> Set<DayOfWeek>,
+    enabled: Boolean = true,
+    onChange: (Set<DayOfWeek>) -> Unit,
+) {
     FlowRow(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -284,6 +304,7 @@ internal fun DayPills(selectedDays: () -> Set<DayOfWeek>, onChange: (Set<DayOfWe
                 text = Schedules.dayShort(day),
                 selected = day in days,
                 onClick = {
+                    if (!enabled) return@SelectPill
                     // 两次点按之间可能还没重组，按这一刻的选择切换。
                     val current = selectedDays()
                     onChange(if (day in current) current - day else current + day)
@@ -297,6 +318,7 @@ internal fun DayPills(selectedDays: () -> Set<DayOfWeek>, onChange: (Set<DayOfWe
 private fun RunGroup(
     backend: String,
     form: TaskForm,
+    enabled: Boolean,
     onPickCwd: () -> Unit,
 ) {
     UnattendedRunGroup(
@@ -305,6 +327,7 @@ private fun RunGroup(
         footer = Strings.settingsScheduleRunFooter(),
         onChange = form::applyRunParams,
         onPickCwd = onPickCwd,
+        enabled = enabled,
     ) {
         item(key = "session") {
             SwitchPreference(
@@ -313,6 +336,7 @@ private fun RunGroup(
                     if (form.newSession) Strings.settingsScheduleNewSessionOn()
                     else Strings.settingsScheduleNewSessionOff(),
                 checked = form.newSession,
+                enabled = enabled,
                 onCheckedChange = { form.newSession = it },
             )
         }
@@ -351,7 +375,7 @@ private fun RecordGroup(
                 titleColor =
                     BasicComponentDefaults.titleColor(color = MiuixTheme.colorScheme.primary),
                 summary = runNowSummary(running, task.onlyOnChange, runMessage),
-                enabled = !running,
+                enabled = !running && !task.archived,
                 onClick = onRunNow,
             )
         }
@@ -436,9 +460,21 @@ private data class TaskFormSnapshot(
     companion object {
         fun initialOf(original: ScheduledTask?, defaultHarness: String): TaskFormSnapshot {
             val rule = original?.rule
-            val resolvedHarness = Harnesses.normalize(original?.harness ?: defaultHarness)
+            val rawHarness = original?.harness ?: defaultHarness
+            val resolvedHarness =
+                if (original?.archived == true) {
+                    Harnesses.parseOrNull(rawHarness)
+                        ?: rawHarness.trim().ifEmpty { Harnesses.DEFAULT }
+                } else {
+                    Harnesses.resolveOrDefault(rawHarness)
+                }
             val defaultMode =
-                Harnesses.normalizePermission(resolvedHarness, Schedules.DEFAULT_MODE, false).first
+                if (Harnesses.parseOrNull(resolvedHarness) != null) {
+                    Harnesses.normalizePermission(resolvedHarness, Schedules.DEFAULT_MODE, false)
+                        .first
+                } else {
+                    Schedules.DEFAULT_MODE
+                }
             return TaskFormSnapshot(
                 name = original?.name.orEmpty(),
                 prompt = original?.prompt.orEmpty(),

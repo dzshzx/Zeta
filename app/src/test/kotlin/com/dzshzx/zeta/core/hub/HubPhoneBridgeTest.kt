@@ -483,7 +483,7 @@ class HubPhoneBridgeTest {
                     sessionId = "s-main",
                     title = "主线程注册对话",
                     backend = "r-1",
-                    harness = Harnesses.CLAUDE,
+                    harness = Harnesses.AGY,
                 )
             val main = MainHandler()
             val registered = AtomicReference<Conversation?>()
@@ -509,7 +509,7 @@ class HubPhoneBridgeTest {
                 ),
             )
             awaitMain(5_000L) { latch.count == 0L }
-            assertEquals(listOf("tools/call" to Harnesses.CLAUDE), localSession.handled)
+            assertEquals(listOf("tools/call" to Harnesses.AGY), localSession.handled)
             assertTrue("主线程注册完成后不得回退 openBridged", registry.opened.isEmpty())
             assertTrue("主线程注册完成后不得触发外部胶囊", registry.calls.isEmpty())
         } finally {

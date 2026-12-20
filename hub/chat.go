@@ -52,17 +52,20 @@ type Chat struct {
 // Fresh：新对话（不是接着已有的会话打开的）。
 func (c *Chat) Fresh() bool { return c.Session.ID == "" }
 
-// Harness 是这个对话当前用的 CLI 工具（"claude"、"agy" 或 "codex"）。
+// Harness 是这个对话当前用的 CLI 工具（"agy" 或 "codex"）。
 func (c *Chat) Harness() string {
 	if c == nil {
-		return harnessdef.Default.Name()
+		return harnessdef.DefaultNew().Name()
 	}
 	if c.Conv != nil {
-		if h := c.Conv.State().Harness; h != "" {
-			return sessionproto.NormalizeHarness(h)
+		if h, err := sessionproto.ParseHarness(c.Conv.State().Harness); err == nil {
+			return h
 		}
 	}
-	return sessionproto.NormalizeHarness(c.Session.Harness)
+	if h, err := sessionproto.ParseHarness(c.Session.Harness); err == nil {
+		return h
+	}
+	return c.Session.Harness
 }
 
 type chatConn struct {
@@ -346,8 +349,10 @@ func (h *Hub) OpenSession(s hostlink.Session) string {
 	if s.Harness == "" && s.ID != "" {
 		s.Harness = h.listed(s.Backend, s.ID).Harness
 	}
-	if s.ID == "" || s.Harness != "" {
-		s.Harness = sessionproto.NormalizeHarness(s.Harness)
+	if s.ID == "" && s.Harness == "" {
+		s.Harness = h.DefaultHarness(s.Backend)
+	} else if parsed, err := sessionproto.ParseHarness(s.Harness); err == nil {
+		s.Harness = parsed
 	}
 	h.seen(s)
 	return h.openConv(openRequest{
@@ -412,7 +417,11 @@ func (h *Hub) ReopenChat(backend, key, cwd, harness string) string {
 	if !ok {
 		return ""
 	}
-	harness = sessionproto.NormalizeHarness(cmp.Or(harness, h.DefaultHarness(backend)))
+	if parsed, err := sessionproto.ParseHarness(cmp.Or(harness, h.DefaultHarness(backend))); err == nil {
+		harness = parsed
+	} else {
+		harness = h.DefaultHarness(backend)
+	}
 	cwd = cmp.Or(cwd, x.DefaultCwd, x.Home)
 	return h.openConv(openRequest{
 		foreground: true,
@@ -499,24 +508,6 @@ func (h *Hub) SendUser(ctx context.Context, conv *chat.Conversation, m coreapi.O
 	if shouldUnarchiveOnSend(m) {
 		h.post(func() { h.unarchiveOnSend(conv) })
 	}
-	return nil
-}
-
-// RewriteUser 改写一条历史用户消息并重发；成功后若该会话已归档则自动取消归档。
-func (h *Hub) RewriteUser(ctx context.Context, conv *chat.Conversation, target string, m coreapi.Outgoing) error {
-	if err := conv.Rewrite(ctx, target, m); err != nil {
-		return err
-	}
-	h.post(func() { h.unarchiveOnSend(conv) })
-	return nil
-}
-
-// RegenerateUser 重新生成指定轮次的回答；成功后若该会话已归档则自动取消归档。
-func (h *Hub) RegenerateUser(ctx context.Context, conv *chat.Conversation, target string, withCode bool) error {
-	if err := conv.Regenerate(ctx, target, withCode); err != nil {
-		return err
-	}
-	h.post(func() { h.unarchiveOnSend(conv) })
 	return nil
 }
 

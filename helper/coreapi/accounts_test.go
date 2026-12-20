@@ -54,7 +54,7 @@ func TestAccountsMethods(t *testing.T) {
 					{Name: "claude", Email: "a@example.com", Subscription: "max", Plan: "Ultra", Current: true, Parked: true},
 					{Name: "claude-b", RefreshExpiresAt: 1700000000000, LoginEnded: true, Parked: true},
 				},
-				Procs:   []ClaudeProcess{{PID: 42, Owner: "zeta", Status: "idle", Kind: "interactive"}},
+				Procs:   []HarnessProcess{{PID: 42, Owner: "zeta", Status: "idle", Kind: "interactive"}},
 				Blocker: "终端里有 Claude Code 开着",
 			},
 		},

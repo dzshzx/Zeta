@@ -4,9 +4,9 @@ import (
 	"cmp"
 	"path/filepath"
 
-	"github.com/dzshzx/Zeta/helper/claudecfg"
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/core"
+	"github.com/dzshzx/Zeta/helper/harnesscfg"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/acctrpc"
 	"github.com/dzshzx/Zeta/helper/internal/configrpc"
@@ -25,7 +25,12 @@ func coreHandler(e *harness.Env) core.Handler {
 
 func newCoreHandler(e *harness.Env, watch sessions.WatchOptions) core.Handler {
 	var m core.Mux
-	quota := acctrpc.NewQuotaWatch(harness.QuotaBackends(e), func(name string) string { return harness.For(name).Name() })
+	quota := acctrpc.NewQuotaWatch(harness.QuotaBackends(e), func(name string) string {
+		if h, err := harness.Lookup(name); err == nil {
+			return h.Name()
+		}
+		return ""
+	})
 	logins := acctrpc.NewLoginWatch(harness.LoginSources(e))
 	harness.WatchLogins(e, logins.Saved, quota.ChangedFor)
 
@@ -75,7 +80,7 @@ func newCoreHandler(e *harness.Env, watch sessions.WatchOptions) core.Handler {
 	m.Handle("quota.watch", accts)
 	m.HandleAsync("quota.", accts)
 
-	cfgStore := configrpc.NewStoreFor(e.Home, e.Name, func(h harnessdef.Harness, home string) claudecfg.RelayOps {
+	cfgStore := configrpc.NewStoreFor(e.Home, e.Name, func(h harnessdef.Harness, home string) harnesscfg.RelayOps {
 		return harness.Of(h).RelayOps(home)
 	})
 	m.HandleAsync("config.", configrpc.Handler{Store: cfgStore})
@@ -100,7 +105,7 @@ func newPeerHub(e *harness.Env, mgr *conv.Manager) *peerhub.Hub {
 		SenderByHostKey: mgr.PeerSenderByHostKey,
 		ActiveConvs:     mgr.PeerSnapshots,
 		LookupActive:    mgr.PeerLookupActive,
-		ScanOccupancy:   e.PeerOccupancy,
+		ScanOccupancy:   e.ExternalSessions,
 		ListSessions: func(wantHarness string, limit int) []peerhub.SessionEntry {
 			files := sessions.ListedFiles(e)
 			out := make([]peerhub.SessionEntry, 0, min(len(files), limit))
@@ -108,8 +113,10 @@ func newPeerHub(e *harness.Env, mgr *conv.Manager) *peerhub.Hub {
 				if len(out) >= limit {
 					break
 				}
-				if wantHarness != "" && harness.RecordHarness(f).Name() != wantHarness {
-					continue
+				if wantHarness != "" {
+					if rh := harness.RecordHarness(f); rh == nil || rh.Name() != wantHarness {
+						continue
+					}
 				}
 				if s, ok, err := harness.Summarize(f); err == nil && ok {
 					if mgr.IsDelegatedSession(s.ID) {

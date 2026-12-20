@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 )
 
 // 停止紧跟着消息一起被 Claude Code 读到时（新进程还在启动，两行都在 stdin 里等着），它只报这条 cancelled，不开始这一轮，
@@ -138,7 +140,11 @@ func TestInterruptWhileClaudeRunsItsOwnTurn(t *testing.T) {
 		id := l.lines("user")[2]["uuid"].(string)
 		h.feed(c, l, initLine("s1"), lifecycle(id, "queued"))
 		h.call(1, "conv.interrupt", map[string]any{"conv": "a"})
-		aborted := `{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["Request was aborted."]}`
+		aborted := busOut(bridgeproto.HarnessAgy, bridgeproto.TurnResultBody{
+			Outcome: bridgeproto.OutcomeFailed,
+			IsError: true,
+			Errors:  []string{"Request was aborted."},
+		})
 		if cancelledFirst {
 			h.feed(c, l, lifecycle(id, "cancelled"))
 			if h.state(1, "busy") != true {

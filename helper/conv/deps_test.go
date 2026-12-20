@@ -4,6 +4,7 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -51,6 +52,60 @@ func TestConvDoesNotImportEngineStores(t *testing.T) {
 	}
 	if checked == 0 {
 		t.Fatal("未扫描到任何 Go 文件")
+	}
+}
+
+func TestArchitectureDependencyBoundaries(t *testing.T) {
+	repoRoot, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	protected := []string{
+		"./helper/conv",
+		"./helper/host",
+		"./helper/coreapi",
+		"./helper/sessionproto",
+		"./helper/harnessdef",
+	}
+	forbidden := []string{
+		"github.com/dzshzx/Zeta/helper/agybridge",
+		"github.com/dzshzx/Zeta/helper/codexbridge",
+		"github.com/dzshzx/Zeta/helper/agystore",
+		"github.com/dzshzx/Zeta/helper/codexstore",
+		"github.com/dzshzx/Zeta/helper/internal/migratev2",
+	}
+	args := append([]string{"list", "-f", "{{.ImportPath}}\t{{join .Deps \" \"}}"}, protected...)
+	cmd := exec.Command("go", args...)
+	cmd.Dir = repoRoot
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("go list deps failed: %v\n%s", err, out)
+	}
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if line == "" {
+			continue
+		}
+		pkg, depsRaw, _ := strings.Cut(line, "\t")
+		for _, dep := range strings.Fields(depsRaw) {
+			for _, bad := range forbidden {
+				if dep == bad || strings.HasPrefix(dep, bad+"/") {
+					t.Errorf("architecture boundary violated: %s transitively depends on forbidden package %s", pkg, dep)
+				}
+			}
+		}
+	}
+
+	// Ensure zero *claude* packages remain under ./helper/... and ./client/...
+	cmd2 := exec.Command("go", "list", "./helper/...", "./client/...")
+	cmd2.Dir = repoRoot
+	out2, err := cmd2.CombinedOutput()
+	if err != nil {
+		t.Fatalf("go list packages failed: %v\n%s", err, out2)
+	}
+	for _, pkg := range strings.Fields(string(out2)) {
+		if strings.Contains(strings.ToLower(pkg), "claude") {
+			t.Errorf("forbidden claude package still present: %s", pkg)
+		}
 	}
 }
 

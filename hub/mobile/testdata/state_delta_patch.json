@@ -6,7 +6,7 @@
     {
       "backend": "dev-1",
       "id": "s1",
-      "harness": "claude",
+      "harness": "agy",
       "title": "新标题",
       "place": "proj",
       "updated": 1700000001000,

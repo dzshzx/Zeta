@@ -89,7 +89,7 @@ class ScheduleRunnerTest {
                     val cwd = (params["cwd"] as? JsonPrimitive)?.content.orEmpty()
                     val harness =
                         (params["harness"] as? JsonPrimitive)?.content?.ifEmpty { null }
-                            ?: Harnesses.CLAUDE
+                            ?: Harnesses.AGY
                     buildJsonObject {
                         put("conv_id", convId)
                         put("backend", testHostId)

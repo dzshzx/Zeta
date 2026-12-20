@@ -349,7 +349,7 @@ class ScreenOffThreeStateTest {
                 initialCwd = "/w",
                 initialSession = "s-1",
                 initialTitle = "会话",
-                initialHarness = Harnesses.CLAUDE,
+                initialHarness = Harnesses.AGY,
                 view =
                     ConvView(
                         state = ConvState(session = "s-1", busy = true),
@@ -386,7 +386,7 @@ class ScreenOffThreeStateTest {
                 initialCwd = "/w",
                 initialSession = null,
                 initialTitle = "",
-                initialHarness = Harnesses.CLAUDE,
+                initialHarness = Harnesses.AGY,
                 view = ConvView(state = ConvState(session = null, busy = false), connected = true),
                 openPhase = ConversationOpenPhase.Attached,
                 everOpened = true,

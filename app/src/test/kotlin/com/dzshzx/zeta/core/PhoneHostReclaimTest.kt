@@ -131,7 +131,7 @@ class PhoneHostReclaimTest {
                 sessionId = session,
                 title = session,
                 backend = backend,
-                harness = Harnesses.CLAUDE,
+                harness = Harnesses.AGY,
             )
             .also {
                 it.core { state -> state.copy(session = session, busy = true) }
@@ -411,7 +411,7 @@ class PhoneHostReclaimTest {
     /** 从当前对话分叉，返回（源对话，子对话的手机工具）。 */
     private fun branch(): Pair<Conversation, PhoneTools> {
         val source = rt.conversations.current
-        source.core { it.copy(session = "s-src", canRewind = true) }
+        source.core { it.copy(session = "s-src") }
         val before = created.size
         rt.conversations.branch("a1")
         assertEquals("子对话一建好就登记了手机工具", before + 1, created.size)

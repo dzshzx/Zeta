@@ -1,15 +1,10 @@
 package occupancy
 
 import (
-	"bytes"
-	"encoding/json"
-	"math"
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/codexstore"
@@ -22,78 +17,7 @@ import (
 const HostMark = fsutil.HostMark
 
 func (m *Manager) scanHolders(opts ScanOptions) []Holder {
-	var out []Holder
-	out = append(out, m.scanClaude(opts)...)
-	out = append(out, m.scanProcAndHosted(opts)...)
-	return out
-}
-
-func (m *Manager) scanClaude(opts ScanOptions) []Holder {
-	if m.cfg.ClaudeSessionsDir == "" {
-		return nil
-	}
-	entries, err := os.ReadDir(m.cfg.ClaudeSessionsDir)
-	if err != nil {
-		return nil
-	}
-	var out []Holder
-	for _, ent := range entries {
-		if ent.IsDir() || !strings.HasSuffix(ent.Name(), ".json") {
-			continue
-		}
-		h, ok := m.parseClaudeRegistration(filepath.Join(m.cfg.ClaudeSessionsDir, ent.Name()), opts)
-		if ok {
-			out = append(out, h)
-		}
-	}
-	return out
-}
-
-func (m *Manager) parseClaudeRegistration(path string, opts ScanOptions) (Holder, bool) {
-	info := readJSONObject(path)
-	if info == nil {
-		return Holder{}, false
-	}
-	pid, ok := jsonInt(info["pid"])
-	if !ok || pid <= 0 {
-		return Holder{}, false
-	}
-	st, ok := m.proc.Stat(pid)
-	if !ok || !st.alive() {
-		return Holder{}, false
-	}
-	if mark := info["procStart"]; truthy(mark) && plainText(mark) != st.Start {
-		return Holder{}, false
-	}
-	session, _ := info["sessionId"].(string)
-	var hostDir string
-	var delegated bool
-	if opts.WithHost && m.cfg.Host != nil && session != "" {
-		envs := m.proc.Envs(pid, HostMark, sessionproto.DelegatedMark)
-		delegated = envs[sessionproto.DelegatedMark] == "1"
-		if dir, ok := m.hostDirFromMark(envs[HostMark]); ok && m.cfg.Host.SessionOf(dir) == session {
-			hostDir = dir
-		}
-	} else {
-		v, _ := m.proc.Env(pid, sessionproto.DelegatedMark)
-		delegated = v == "1"
-	}
-	peerProto, _ := jsonInt(info["peerProtocol"])
-	return Holder{
-		PID:             pid,
-		Start:           st.Start,
-		Session:         session,
-		Name:            fsutil.AsString(info["name"]),
-		MessagingSocket: fsutil.AsString(info["messagingSocketPath"]),
-		PeerProtocol:    peerProto,
-		Status:          fsutil.AsString(info["status"]),
-		WaitingFor:      fsutil.AsString(info["waitingFor"]),
-		HostDir:         hostDir,
-		Entrypoint:      fsutil.AsString(info["entrypoint"]),
-		Harness:         sessionproto.HarnessClaude,
-		OwnHost:         m.isOwnHost(hostDir),
-		Delegated:       delegated,
-	}, true
+	return m.scanProcAndHosted(opts)
 }
 
 func (m *Manager) scanProcAndHosted(opts ScanOptions) []Holder {
@@ -452,7 +376,7 @@ func (m *Manager) hostsCodex(pid, ppid int, loadHosts func() []HostedProcess) bo
 	}
 	var hostPID int
 	for _, hp := range loadHosts() {
-		if hp.Dir == dir && sessionproto.NormalizeHarness(hp.Harness) == sessionproto.HarnessCodex {
+		if hp.Dir == dir && hp.Harness == sessionproto.HarnessCodex {
 			hostPID = hp.PID
 			break
 		}
@@ -528,74 +452,14 @@ func statusRank(status string) int {
 }
 
 func handsOver(harness, status string) bool {
-	switch sessionproto.NormalizeHarness(harness) {
+	switch harness {
 	case sessionproto.HarnessAgy, sessionproto.HarnessCodex:
 		return status == sessionproto.StatusIdle || status == sessionproto.StatusWaiting
 	default:
-		return status == sessionproto.StatusIdle || status == sessionproto.StatusWaiting || status == sessionproto.StatusUnknown
+		return false
 	}
 }
 
 func busyStatus(status string) bool {
 	return status == sessionproto.StatusBusy || status == sessionproto.StatusShell || status == sessionproto.StatusWaiting
-}
-
-func readJSONObject(path string) map[string]any {
-	data, err := os.ReadFile(path)
-	if err != nil || !utf8.Valid(data) {
-		return nil
-	}
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.UseNumber()
-	var m map[string]any
-	if err := dec.Decode(&m); err != nil {
-		return nil
-	}
-	return m
-}
-
-func jsonInt(v any) (int, bool) {
-	switch t := v.(type) {
-	case string:
-		n, err := strconv.Atoi(strings.TrimSpace(t))
-		return n, err == nil
-	case json.Number:
-		if n, err := t.Int64(); err == nil {
-			return int(n), true
-		}
-		f, err := t.Float64()
-		if err != nil || math.Abs(f) > 1<<62 {
-			return 0, false
-		}
-		return int(f), true
-	default:
-		return 0, false
-	}
-}
-
-func truthy(v any) bool {
-	switch t := v.(type) {
-	case nil:
-		return false
-	case bool:
-		return t
-	case string:
-		return t != ""
-	case json.Number:
-		f, err := t.Float64()
-		return err == nil && f != 0
-	default:
-		return true
-	}
-}
-
-func plainText(v any) string {
-	switch t := v.(type) {
-	case string:
-		return t
-	case json.Number:
-		return t.String()
-	default:
-		return ""
-	}
 }

@@ -25,8 +25,8 @@ func (f *coreFixture) until(t *testing.T, what string, done func() bool) {
 	uitest.Until(t, f.tt, f.core.Posts, what, 90*time.Second, done)
 }
 
-// fakeClaude 把假 Claude（tools/fake-claude）装成设备上的 claude，按 scenario 一行一轮回话。
-func (f *coreFixture) fakeClaude(t *testing.T, scenario string) {
+// fakeAgy 把假 AGY（tools/fake-agy）装成设备上的 agy，按 scenario 一行一轮回话。
+func (f *coreFixture) fakeAgy(t *testing.T, scenario string) {
 	t.Helper()
-	f.core.FakeClaude(t, "../../../../tools/fake-claude/fake-claude.sh", scenario)
+	f.core.FakeAgy(t, "../../../..", scenario)
 }

@@ -58,7 +58,7 @@ func (s *System) Got() (opened, revealed []string) {
 	return slices.Clone(s.opened), slices.Clone(s.revealed)
 }
 
-// ReportedModels 是假核心在 conv.prepare 后推来的模型清单（Claude Code 2.1.329 报的样子，同 chat 包测试里的）。
+// ReportedModels 是假核心在 conv.prepare 后推来的模型清单（中性模型列表，含多品牌模型名）。
 const ReportedModels = `[{"value":"default","displayName":"Default (recommended)","resolvedModel":"claude-opus-5-5"},` +
 	`{"value":"opus","displayName":"Opus 5.5","resolvedModel":"claude-opus-5-5"},` +
 	`{"value":"sonnet","displayName":"Sonnet 5.5","resolvedModel":"claude-sonnet-5-5"},` +

@@ -83,20 +83,16 @@ func TestAgyModeMenuAllowAllLocked(t *testing.T) {
 	}
 }
 
-// Claude Code 对话的菜单不变：六项，没有分组标题和勾选项。
-func TestClaudeModeMenuUnchanged(t *testing.T) {
-	f := newChatFixture(t)
-	f.newChat(t)
-	f.replay("turn")
-	f.click(t, "权限模式：逐项确认")
-	if n := len(f.itemsByRole(ui.RoleMenuItemRadio)); n != 6 {
-		t.Fatalf("模式 %d 项", n)
+// AGY 动态 configOptions[category="mode"] 与无损 Mode.Native 映射。
+func TestAgyDynamicConfigOptionsAndNativeMode(t *testing.T) {
+	f := agyChat(t, `{"on":false,"locked":false}`)
+	f.push(`"mode":{"user":"auto","process":"auto","shown":"auto","native":"reviewOnly"},"config_options":[{"id":"mode","category":"mode","name":"Mode","current_value":"reviewOnly","options":[{"value":"auto","name":"Auto"},{"value":"reviewOnly","name":"Review Only","description":"Read-only review mode","group":"Custom"}]}]`)
+	f.click(t, "权限模式：自动判断 (reviewOnly)")
+	f.see(t, "Custom", "Review Only")
+	f.clickMenuItem(t, "Review Only")
+	if got := f.sent("conv.mode"); !slices.Equal(got, []string{`{"conv":"w1","value":"reviewOnly"}`}) {
+		t.Fatalf("选择动态模式：%v", got)
 	}
-	if items := f.itemsByRole(ui.RoleMenuItemCheckBox); len(items) != 0 {
-		t.Fatalf("勾选项：%+v", items)
-	}
-	f.see(t, "完全放行")
-	f.notSee(t, "工具放行")
 }
 
 func TestModeIconAllowAll(t *testing.T) {
@@ -121,12 +117,12 @@ func TestModeIconAllowAll(t *testing.T) {
 	}
 }
 
-// 还没选过模式时按钮上的字由中枢按工具给：Claude Code 是「默认权限」，Antigravity 是「默认模式」。
+// 还没选过模式时按钮上的字由中枢按工具给：Antigravity 是「默认模式」，Codex 是「照设置」。
 func TestUnsetModeLabelByHarness(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
-	f.see(t, "默认权限")
 	f.push(`"harness":"agy","mode":{"user":"","process":""},"allow_all":{"on":false,"locked":false}`)
 	f.see(t, "默认模式")
-	f.notSee(t, "默认权限")
+	f.push(`"harness":"codex","mode":{"user":"","process":""},"allow_all":null`)
+	f.notSee(t, "默认模式")
 }

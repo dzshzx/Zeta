@@ -1,0 +1,431 @@
+package harnesscfg
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/async"
+	"github.com/dzshzx/Zeta/windows/internal/ui/chatview"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
+	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+// 规则与指令：一是所有项目通用的用户级指令文件（工具描述的 files.global_rules，如 ~/.gemini/config/rules/AGENTS.md、
+// ~/.codex/AGENTS.md），每次对话都载入；二是所选工作区或全局规则目录里的指令与规则文件（files.instructions、
+// files.instructions_alt、files.rules_dir）。
+
+type rulesState struct {
+	data    *coreapi.Memory
+	project string // 选着的工作区或全局作用域，空是默认工作目录所在的
+	load    loadState
+}
+
+type rulesKey struct {
+	data    *coreapi.Memory
+	project string
+	load    loadKey
+}
+
+func (r *rulesState) key() rulesKey {
+	return rulesKey{r.data, r.project, r.load.key()}
+}
+
+func (p *Page) openRules() {
+	p.rules = rulesState{project: p.rules.project}
+	p.rules.load.bind(p.topScope())
+	p.reloadRules()
+}
+
+func (p *Page) reloadRules() {
+	project := p.rules.project
+	p.rules.load.goLoad(func(ctx context.Context) func() {
+		m, err := p.opts.Core.Memory(ctx, p.opts.Cwd, project)
+		return func() {
+			if err != nil {
+				p.rules.load.fail(p, locales.HarnesscfgMemoryLoadFailed, err)
+				return
+			}
+			p.rules.data = &m
+			p.rules.load.succeed()
+		}
+	})
+}
+
+func fileLabel(path, def string) string {
+	path = strings.TrimRight(path, "/")
+	if i := strings.LastIndexByte(path, '/'); i >= 0 && path[i+1:] != "" {
+		return path[i+1:]
+	}
+	return def
+}
+
+// rulesHeaders 是规则与指令页的标题、两组说明与第二组标题：说明里要用的文件在描述里没有时不显示那句。
+func rulesHeaders(h sessionproto.HarnessInfo) (title, instFooter, secondTitle, secondFooter string) {
+	if h.Files.GlobalRules != "" {
+		instFooter = locales.HarnesscfgMemoryInstructionsFooter(h.Files.GlobalRules, h.Names.Short)
+	}
+	return locales.HarnesscfgRules(), instFooter, locales.HarnesscfgWorkspaceRules(), workspaceRulesFooter(h.Files)
+}
+
+func workspaceRulesFooter(f sessionproto.HarnessFiles) string {
+	if f.RulesDir == "" {
+		return ""
+	}
+	files := f.Instructions
+	if f.InstructionsAlt != "" {
+		files = locales.HarnesscfgFileOrAlt(f.Instructions, f.InstructionsAlt)
+	}
+	return locales.HarnesscfgWorkspaceRulesFooter(files, f.RulesDir)
+}
+
+func (p *Page) rulesPage() {
+	m := p.rules.data
+	h := p.harness()
+	title, instFooter, secondTitle, secondFooter := rulesHeaders(h)
+	widget.Header(title, p.back)
+	widget.Body("rules", func() {
+		widget.Group(locales.HarnesscfgMemoryInstructions(), instFooter, func(l *widget.List) {
+			if p.rules.load.render(l, locales.HarnesscfgMemoryLoadFailed(), p.reloadRules) || m == nil {
+				return
+			}
+			summary := locales.HarnesscfgMemoryInstructionsMissing()
+			if m.Instructions.Exists {
+				summary = sizeText(m.Instructions.Size)
+			}
+			docFile := fileLabel(m.Instructions.Path, h.Files.Instructions)
+			entry(l, docFile, docFile, summary, "", true, func() {
+				p.openDocument(document{
+					path: m.Instructions.Path, title: locales.HarnesscfgMemoryInstructions(), file: docFile,
+					placeholder: locales.HarnesscfgMemoryInstructionsPlaceholder(),
+				})
+			})
+		})
+		if p.rules.load.hasError() {
+			return
+		}
+		widget.Group(secondTitle, secondFooter, func(l *widget.List) {
+			if m == nil {
+				widget.LoadingRow(l, locales.CommonLoading())
+				return
+			}
+			p.workspaceRuleRows(l, *m, h)
+		})
+		if m != nil && (m.Index != nil || h.Caps.RuleFiles) {
+			p.ruleFiles(*m)
+		}
+	})
+}
+
+func (p *Page) workspaceRuleRows(l *widget.List, m coreapi.Memory, h sessionproto.HarnessInfo) {
+	p.rulesProjectRow(l, m)
+	if idx := m.Index; idx != nil {
+		idxName := fileLabel(idx.Path, h.Files.Instructions)
+		summary, value := locales.HarnesscfgMemoryIndexMissing(), ""
+		if idx.Exists {
+			summary, value = locales.HarnesscfgMemoryIndex(), sizeText(idx.Size)
+		}
+		entry(l, idxName, idxName, summary, value, true, func() {
+			p.openDocument(document{path: idx.Path, title: idxName, file: idxName, placeholder: locales.HarnesscfgMemoryIndexPlaceholder()})
+		})
+	}
+}
+
+func (p *Page) rulesProjectRow(l *widget.List, m coreapi.Memory) {
+	if len(m.Projects) == 0 {
+		return
+	}
+	var labels []string
+	selected := 0
+	for i, pr := range m.Projects {
+		label := pr.Label
+		if pr.Default {
+			label = locales.HarnesscfgMemoryDefaultProject(label)
+		}
+		labels = append(labels, label)
+		if pr.Key == m.Selected {
+			selected = i
+		}
+	}
+	l.SelectRow("project", widget.Row{Title: locales.HarnesscfgMemoryProject()}, labels, selected, false, func(i int) {
+		p.rules.project = m.Projects[i].Key
+		p.reloadRules()
+	})
+}
+
+func (p *Page) ruleFiles(m coreapi.Memory) {
+	widget.Group(locales.HarnesscfgRulesFiles(len(m.Files)), "", func(l *widget.List) {
+		if len(m.Files) == 0 {
+			emptyRow(l, locales.HarnesscfgMemoryFilesEmpty(), locales.HarnesscfgMemoryFilesEmptyHint())
+		}
+		for _, f := range m.Files {
+			name := f.Name
+			if name == "" {
+				name = f.FileName
+			}
+			summary := f.Description
+			if summary == "" {
+				summary = f.FileName
+			}
+			ui.Column().Key(f.Path).Children(func() {
+				entry(l, f.Path, name, clipLine(summary, 90), f.Type, true, func() {
+					p.openDocument(document{path: f.Path, title: name, file: f.FileName, deletable: true})
+				})
+			})
+		}
+	})
+}
+
+type document struct {
+	path, title, file, placeholder string
+	deletable                      bool // 一条规则文件：可以删
+}
+
+type documentState struct {
+	doc      document
+	loading  bool
+	saved    string // 读到或存下的内容
+	sha      string // 写回时比对的版本；原来不存在时是空串
+	draft    string
+	saving   bool
+	conflict bool // 正问着：文件在编辑期间被改过了，覆盖不覆盖
+	leaving  bool // 正问着：放弃未保存的更改吗
+	deleting bool
+	preview  bool // 在看排好的样子（预览），不是在编辑；有内容的打开时先预览
+	copiedAt time.Time
+	md       *chatview.Document
+	scope    *async.Scope // 这次打开的作用域：离开再打开就换一个新的
+	readSlot *async.Slot
+}
+
+func (p *Page) openDocument(d document) {
+	sc := p.push(viewDocument)
+	md := chatview.NewDocument()
+	md.WrapLines = p.wrapLines
+	md.SetWrapLines = p.setWrapLines
+	p.doc = documentState{doc: d, loading: true, md: md, scope: sc, readSlot: sc.Slot()}
+	p.doc.readSlot.GoTimeout(timeout, func(ctx context.Context) func() {
+		got, err := p.opts.Core.ReadMemoryFile(ctx, d.path)
+		return func() {
+			p.doc.loading = false
+			if err != nil {
+				p.backScope(sc)
+				p.failed(locales.HarnesscfgReadFailed, err)
+				return
+			}
+			p.doc.saved, p.doc.draft = got.Content, got.Content
+			p.doc.preview = strings.TrimSpace(got.Content) != ""
+			if got.Exists {
+				p.doc.sha = got.SHA
+			}
+		}
+	})
+}
+
+func (p *Page) saveDocument(force bool) {
+	s := &p.doc
+	s.saving = true
+	path, content, sha, stay := s.doc.path, s.draft, s.sha, s.scope
+	p.async(func(ctx context.Context) func() {
+		newSHA, err := p.opts.Core.WriteMemoryFile(ctx, path, content, sha, force)
+		return func() {
+			if err == nil {
+				p.reloadRules()
+			}
+			if !stay.Alive() { // 存的时候已经离开了这份文件，现在的页面是另一次打开的
+				return
+			}
+			s.saving = false
+			switch {
+			case errors.Is(err, coreapi.ErrConflict):
+				s.conflict = true
+			case err != nil:
+				p.failed(locales.HarnesscfgSaveError, err)
+			default:
+				s.saved, s.sha = content, newSHA
+			}
+		}
+	})
+}
+
+func (p *Page) leaveDocument() {
+	s := &p.doc
+	if !s.loading && s.draft != s.saved {
+		s.leaving = true
+		return
+	}
+	p.back()
+}
+
+// documentPage 是整页的文件编辑（同手机版的 DocumentEditorScreen）：上面一行文件名和大小，右边「预览 / 编辑」切换；中间是正文，
+// 预览时照聊天里回答的样子排（去掉开头的 --- 前言块），编辑时是输入框；有改动时底下是保存、放弃。保存时文件在编辑期间被改过先问一声。
+func (p *Page) documentPage() {
+	s := &p.doc
+	k := widget.Of()
+	widget.HeaderWith(s.doc.title, p.leaveDocument, func() { p.documentTitleActions() })
+	widget.PageColumn().Style(style.Grow(1), style.MinHeight(0), style.Padding(8, 16, 16, 16), style.Gap(8)).
+		Children(func() {
+			p.documentHeaderRow()
+			if s.loading {
+				// 外层 Column 已有 16 DIP 左右留白，直接用无外边距 Card 避免 widget.Group 叠加 16 DIP 导致加载态窄 32 DIP。
+				widget.Card(func(l *widget.List) {
+					widget.LoadingRow(l, locales.CommonLoading())
+				}).Key("loading").
+					Style(style.Width(style.Fill))
+				return
+			}
+			if s.preview {
+				ui.DynamicOn(viewstate.Bind(func() string { return s.draft }), p.documentPreview)
+			} else {
+				// 正文在一张白卡片里，占满剩下的高
+				editor := widget.TextArea(&s.draft, 0, 0).Placeholder(s.doc.placeholder).Key("document").Label(s.doc.file).
+					Disabled(s.saving).Style(style.Grow(1), style.Width(style.Fill), style.Padding(14, 16), style.FontSize(widget.SizeBodyL), style.LineHeight(1.55), style.PlaceholderColor(k.Tertiary), style.TextColor(k.Text)).FocusRing(false)
+				if !p.wrapLines() {
+					editor.Style(style.NoWrap(true))
+				}
+				widget.CardSurface(k).Paint(editor)
+			}
+			ui.Show(viewstate.Bind(func() bool { return s.draft != s.saved || s.saving }), func() {
+				ui.DynamicOn(viewstate.Bind(func() bool { return int64(len(s.draft)) > coreapi.MaxMemoryFile }), func(over bool) { p.saveBar(over) })
+			})
+		})
+	p.documentDialogs()
+}
+
+func (p *Page) documentTitleActions() {
+	s := &p.doc
+	wrapped := p.wrapLines()
+	widget.WrapLinesButton(wrapped, p.setWrapLines).Disabled(s.loading)
+	widget.CopyIconButton(&s.copiedAt, locales.ChatCopyAll(), func() string { return s.draft }).
+		Disabled(viewstate.Bind(func() bool { return s.loading || s.draft == "" }))
+	ui.Show(viewstate.Bind(func() bool { return s.doc.deletable }), func() {
+		widget.SmallDangerButton(locales.CommonDelete(), widget.ButtonHeight(widget.ControlMD)).Disabled(s.loading || s.saving).OnClick(viewstate.Action(func() { s.deleting = true }))
+	})
+}
+
+func (p *Page) documentHeaderRow() {
+	s := &p.doc
+	k := widget.Of()
+	info := viewstate.Bind(func() string {
+		size := int64(len(s.draft))
+		text := s.doc.file + " · " + sizeText(size) + " / " + sizeLimitText(coreapi.MaxMemoryFile)
+		if size > coreapi.MaxMemoryFile {
+			text += " · " + locales.HarnesscfgDocumentOverLimit()
+		}
+		return text
+	})
+	ui.Row().Style(style.Width(style.Fill), style.Padding(0, 0, 0, 16), style.Align(style.Center)).Children(func() {
+		ui.Text(info).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.Grow(1))
+		if !s.loading {
+			mode := 1
+			if s.preview {
+				mode = 0
+			}
+			widget.Segmented("document-mode", locales.HarnesscfgDocumentMode(), &mode, locales.HarnesscfgDocumentPreview(),
+				locales.CommonEdit()).OnChange(viewstate.Action(func() {
+				s.preview = mode == 0
+			}))
+		}
+	})
+}
+
+func (p *Page) documentPreview(draft string) {
+	s := &p.doc
+	k := widget.Of()
+	body := stripFrontmatter(draft)
+	if strings.TrimSpace(body) == "" {
+		empty := ui.ButtonBase().Key("empty").Label(locales.HarnesscfgDocumentEmptyEdit()).Style(style.Grow(1), style.Width(style.Fill), widget.TextCursor(), style.Padding(24))
+		widget.CardSurface(k).Paint(empty)
+		empty.OnClick(viewstate.Action(func() { s.preview = false }))
+		empty.Children(func() {
+			ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(6)).Children(func() {
+				ui.Text(locales.HarnesscfgDocumentEmpty()).Style(style.FontSize(widget.SizeBodyXL), style.FontWeight(style.Weight(widget.WeightSectionTitle)), style.TextColor(k.Text))
+				ui.Text(s.doc.placeholder).Style(style.FontSize(widget.SizeBodyM), style.TextColor(k.Secondary))
+			})
+		})
+		return
+	}
+	box := widget.ScrollPage().Key("preview")
+	widget.CardSurface(k).Paint(box)
+	box.Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Padding(14, 16)).Children(func() { s.md.View(body).Style(style.Width(style.Fill)) })
+	})
+}
+
+func (p *Page) saveBar(over bool) {
+	s := &p.doc
+	k := widget.Of()
+	ui.Row().Style(style.Gap(8), style.Padding(4, 0, 0, 16), style.Align(style.Center)).Children(func() {
+		if over {
+			ui.Box().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+				widget.InlineError(locales.HarnesscfgDocumentTooLarge())
+			})
+		} else {
+			ui.Text(locales.HarnesscfgDocumentUnsaved()).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary))
+			ui.Spacer()
+		}
+		widget.SmallButton(locales.HarnesscfgDiscard()).Disabled(s.saving).OnClick(viewstate.Action(func() { s.draft = s.saved }))
+		label := locales.CommonSave()
+		if s.saving {
+			label = locales.HarnesscfgSaving()
+		}
+		widget.SmallPrimaryButton(label).Disabled(s.saving || over).OnClick(viewstate.Action(func() { p.saveDocument(false) }))
+	})
+}
+
+// stripFrontmatter 去掉正文开头的 --- 前言块（规则文件的 name、description、type 等）：预览时不显示，Markdown 会把它排成分隔线和标题
+// （同手机版的 stripFrontmatter）。没有收尾的 --- 时原样。
+func stripFrontmatter(text string) string {
+	if !strings.HasPrefix(text, "---") {
+		return text
+	}
+	lines := strings.Split(text, "\n")
+	if strings.TrimSpace(lines[0]) != "---" {
+		return text
+	}
+	for i := 1; i < len(lines); i++ {
+		if strings.TrimSpace(lines[i]) == "---" {
+			return strings.TrimLeft(strings.Join(lines[i+1:], "\n"), "\n")
+		}
+	}
+	return text
+}
+
+func (p *Page) documentDialogs() {
+	s := &p.doc
+	widget.Confirm(&s.conflict, locales.HarnesscfgConflictTitle(), locales.HarnesscfgConflictMessage(),
+		widget.Action{Label: locales.CommonSaveAnyway(), Style: widget.Destructive, Run: func() {
+			p.saveDocument(true)
+		}})
+	widget.Confirm(&s.leaving, locales.HarnesscfgDiscardTitle(), "",
+		widget.Action{Label: locales.HarnesscfgDiscard(), Style: widget.Destructive, Run: func() {
+			p.back()
+		}})
+
+	message := locales.HarnesscfgMemoryDeleteMessage(s.doc.file)
+	widget.Confirm(&s.deleting, locales.HarnesscfgMemoryDeleteTitle(), message,
+		widget.Action{Label: locales.CommonDelete(), Style: widget.Destructive, Run: func() {
+			path, stay := s.doc.path, s.scope
+			s.saving = true
+			p.async(func(ctx context.Context) func() {
+				err := p.opts.Core.DeleteMemory(ctx, path)
+				return func() {
+					if stay.Alive() {
+						p.doc.saving = false
+					}
+					if err != nil {
+						p.failed(locales.HarnesscfgDeleteFailed, err)
+					} else {
+						p.backScope(stay)
+					}
+					p.reloadRules()
+				}
+			})
+		}})
+}

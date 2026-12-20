@@ -30,7 +30,7 @@ func newChatFixture(t *testing.T) *chatFixture {
 	hubfix.ServeChats(f.devices, f.answers)
 	f.id = f.withHosts(t, "box")[0].ID
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
-		{ID: "s1", File: "/home/box/.claude/projects/-w/s1.jsonl", Title: "修登录页", Cwd: "/home/box/web", Updated: at(14)},
+		{ID: "s1", File: "/home/box/.gemini/antigravity-cli/brain/s1/transcript.jsonl", Title: "修登录页", Cwd: "/home/box/web", Harness: "agy", Updated: at(14)},
 	}})
 	tester.Refresh(f.tt)
 	return f

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -30,12 +31,8 @@ func TestQuota(t *testing.T) {
 		v, err := h.m.Request(1, "conv.quota", []byte(`{"conv":"a"}`))
 		done <- result{v, err}
 	}()
-	req, id := waitRequest(t, l, "get_usage", 1)
-	if req["skip_behaviors"] != true {
-		t.Fatalf("请求：%v", req)
-	}
-	h.feed(c, l, `{"type":"control_response","response":{"subtype":"success","request_id":"`+id+
-		`","response":{"five_hour":{"utilization":42}}}}`)
+	_, id := waitRequest(t, l, "get_usage", 1)
+	h.respond(c, l, id, `{"five_hour":{"utilization":42}}`, "")
 	r := <-done
 	b, _ := json.Marshal(r.v)
 	if r.err != nil || string(b) != `{"five_hour":{"utilization":42}}` {
@@ -87,15 +84,15 @@ func (q *fakeQuota) got() (infos, usages []string) {
 func TestRateLimitEventToQuota(t *testing.T) {
 	h := newHarness(t)
 	q := &fakeQuota{}
-	toolOf(&h.m.deps, sessionproto.HarnessClaude).Quota = q
+	toolOf(&h.m.deps, sessionproto.HarnessAgy).Quota = q
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
 	c, l := h.conv(1, "a"), h.link(0)
 	info := `{"status":"allowed_warning","unifiedWindows":{"five_hour":{"utilization":0.81,"resetsAt":1795057510,"status":"allowed_warning"}}}`
 	h.feed(c, l, initLine("s1"),
-		`{"type":"rate_limit_event","rate_limit_info":`+info+`,"uuid":"u1","session_id":"s1"}`,
-		`{"type":"rate_limit_event","rate_limit_info":{"status":"allowed"},"parent_tool_use_id":"toolu_1","session_id":"s1"}`,
-		`{"type":"rate_limit_event","session_id":"s1"}`)
+		busOutHdr(bridgeproto.Header{Harness: bridgeproto.HarnessAgy, SessionID: "s1"}, bridgeproto.RateLimitBody{Info: json.RawMessage(info)}),
+		busOutHdr(bridgeproto.Header{Harness: bridgeproto.HarnessAgy, SessionID: "s1", ParentAgentID: "toolu_1"}, bridgeproto.RateLimitBody{Info: json.RawMessage(`{"status":"allowed"}`)}),
+		busOutHdr(bridgeproto.Header{Harness: bridgeproto.HarnessAgy, SessionID: "s1"}, bridgeproto.RateLimitBody{}))
 	h.feed(c, l, answerLines("m1", "回答")...)
 	infos, usages := q.got()
 	if !reflect.DeepEqual(infos, []string{info, `{"status":"allowed"}`}) || usages != nil {
@@ -106,21 +103,20 @@ func TestRateLimitEventToQuota(t *testing.T) {
 func TestQuotaAskedWhenProcessStarts(t *testing.T) {
 	h := newHarness(t)
 	q := &fakeQuota{allow: 1}
-	toolOf(&h.m.deps, sessionproto.HarnessClaude).Quota = q
+	toolOf(&h.m.deps, sessionproto.HarnessAgy).Quota = q
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
 	c, l := h.conv(1, "a"), h.link(0)
 	h.settle(c)
 	asks := l.lines("control_request/get_usage")
-	if len(asks) != 1 || asks[0]["request"].(map[string]any)["skip_behaviors"] != true {
+	if len(asks) != 1 {
 		t.Fatalf("问额度的请求：%v", asks)
 	}
 	if order := requestOrder(l); slices.Index(order, "initialize") > slices.Index(order, "get_usage") {
 		t.Fatalf("请求的先后：%v", order)
 	}
 	usage := `{"subscription_type":"max","rate_limits_available":true,"rate_limits":null}`
-	h.feed(c, l, `{"type":"control_response","response":{"subtype":"success","request_id":"`+asks[0]["request_id"].(string)+
-		`","response":`+usage+`}}`)
+	h.respond(c, l, asks[0]["request_id"].(string), usage, "")
 	if _, usages := q.got(); !reflect.DeepEqual(usages, []string{usage}) {
 		t.Fatalf("交给额度存储的应答：%q", usages)
 	}
@@ -140,8 +136,7 @@ func TestQuotaAskedWhenProcessStarts(t *testing.T) {
 	l = h.link(2)
 	h.settle(c)
 	ask := l.lines("control_request/get_usage")[0]
-	h.feed(c, l, `{"type":"control_response","response":{"subtype":"error","request_id":"`+ask["request_id"].(string)+
-		`","error":"no subscription"}}`)
+	h.respond(c, l, ask["request_id"].(string), "", "no subscription")
 	if _, usages := q.got(); len(usages) != 1 {
 		t.Fatalf("出错的应答也交了：%q", usages)
 	}
@@ -152,13 +147,12 @@ func requestOrder(l *fakeLink) []string {
 	defer l.mu.Unlock()
 	var out []string
 	for _, b := range l.sent {
-		var m struct {
-			Request struct {
-				Subtype string `json:"subtype"`
-			} `json:"request"`
+		_, body, err := bridgeproto.DecodeLenient(b)
+		if err != nil {
+			continue
 		}
-		if json.Unmarshal(b, &m) == nil && m.Request.Subtype != "" {
-			out = append(out, m.Request.Subtype)
+		if req, ok := body.(bridgeproto.ControlRequestBody); ok && req.Action != "" {
+			out = append(out, string(req.Action))
 		}
 	}
 	return out
@@ -173,7 +167,7 @@ func (q *fakeQuota) claimed() int {
 func TestQuotaNotAskedOnRelay(t *testing.T) {
 	h := newHarness(t)
 	q := &fakeQuota{relay: true}
-	toolOf(&h.m.deps, sessionproto.HarnessClaude).Quota = q
+	toolOf(&h.m.deps, sessionproto.HarnessAgy).Quota = q
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
 	c, l := h.conv(1, "a"), h.link(0)
@@ -222,7 +216,7 @@ func (q *fakeQuota) droppedCount() int {
 func TestQuotaAskDroppedWhenProcessEndsUnanswered(t *testing.T) {
 	h := newHarness(t)
 	q := &fakeQuota{allow: 2}
-	toolOf(&h.m.deps, sessionproto.HarnessClaude).Quota = q
+	toolOf(&h.m.deps, sessionproto.HarnessAgy).Quota = q
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
 	c := h.conv(1, "a")
@@ -239,8 +233,7 @@ func TestQuotaAskDroppedWhenProcessEndsUnanswered(t *testing.T) {
 	l := h.link(1)
 	h.settle(c)
 	ask := l.lines("control_request/get_usage")[0]
-	h.feed(c, l, `{"type":"control_response","response":{"subtype":"success","request_id":"`+ask["request_id"].(string)+
-		`","response":{"subscription_type":"max","rate_limits_available":true,"rate_limits":null}}}`)
+	h.respond(c, l, ask["request_id"].(string), `{"subscription_type":"max","rate_limits_available":true,"rate_limits":null}`, "")
 	h.call(1, "conv.end", map[string]any{"conv": "a"})
 	if n := q.droppedCount(); n != 1 {
 		t.Fatalf("答过以后结束也报了没问成：%d 次", n)

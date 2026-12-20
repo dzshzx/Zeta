@@ -1,91 +1,160 @@
 package agybridge
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
-	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/tasks"
 )
 
-func (b *bridge) inboundHandler() bridgekit.InboundHandler {
-	return bridgekit.InboundHandler{
-		Cwd:               b.opts.Cwd,
-		OnControlRequest:  b.handleControlRequest,
-		OnPromptResponse:  b.handlePromptResponse,
-		BeforeBashCommand: func() { b.prompted = true },
-		OnUserMessage:     b.handleUserMessage,
-	}
-}
-
-func (b *bridge) handleControlRequest(reqID string, rawReq json.RawMessage) {
-	var req struct {
-		Subtype      string          `json:"subtype"`
-		Model        string          `json:"model"`
-		Mode         string          `json:"mode"`
-		Title        string          `json:"title"`
-		TaskID       string          `json:"task_id"`
-		MessageUUID  string          `json:"message_uuid"`
-		CancelQueued bool            `json:"cancel_queued"`
-		Settings     json.RawMessage `json:"settings"`
-		AllowAll     bool            `json:"allow_all"`
-	}
-	if json.Unmarshal(rawReq, &req) != nil {
-		b.ReplyControlError(reqID, "invalid control request")
-		return
-	}
-	switch req.Subtype {
-	case "initialize":
+func (b *bridge) handleControlRequest(req bridgeproto.ControlRequestBody) {
+	reqID := req.RequestID
+	switch req.Action {
+	case bridgeproto.ControlInitialize:
 		b.PostConfigRPC(func() { b.controlInitialize(reqID) })
-	case "get_context_usage":
+	case bridgeproto.ControlGetContextUsage:
 		b.AfterConfigOnLoop(func() {
-			b.ReplyContextUsage(reqID, b.currentModel, b.contextWindow(), b.contextTokens)
+			b.replyContextUsage(reqID, b.currentModel, b.contextWindow(), b.contextTokens)
 		})
-	case "get_settings":
+	case bridgeproto.ControlGetSettings:
 		b.AfterConfigOnLoop(func() {
-			b.ReplyControlSuccess(reqID, map[string]any{"applied": map[string]any{"effort": b.currentEffort}})
+			b.replyControlSuccess(reqID, bridgeproto.SettingsResult{
+				Model:  b.currentModel,
+				Effort: b.currentEffort,
+			})
 		})
-	case "get_usage":
+	case bridgeproto.ControlGetUsage:
 		if b.opts.UsageQuery == nil {
-			b.ReplyControlError(reqID, "quota query unavailable")
+			b.replyControlError(reqID, "quota query unavailable")
 			return
 		}
 		go b.controlGetUsage(reqID)
-	case "set_model":
+	case bridgeproto.ControlSetConfigOption:
+		b.PostConfigRPC(func() { b.controlSetConfigOptionRPC(reqID, req.ConfigID, req.Value) })
+	case bridgeproto.ControlSetModel:
 		b.PostConfigRPC(func() { b.controlSetModelRPC(reqID, req.Model) })
-	case "set_permission_mode":
-		b.PostConfigRPC(func() { b.controlSetPermissionModeRPC(reqID, req.Mode) })
-	case "set_allow_all":
-		b.controlSetAllowAll(reqID, req.AllowAll)
-	case "apply_flag_settings":
-		b.controlApplyFlagSettings(reqID, req.Settings)
-	case "interrupt":
+	case bridgeproto.ControlSetPermissionMode:
+		b.PostConfigRPC(func() { b.controlSetPermissionModeRPC(reqID, req.Mode, req.NativeMode) })
+	case bridgeproto.ControlSetAllowAll:
+		on := req.AllowAll != nil && *req.AllowAll
+		b.controlSetAllowAll(reqID, on)
+	case bridgeproto.ControlApplyFlagSettings:
+		b.controlApplyFlagSettings(reqID, req)
+	case bridgeproto.ControlInterrupt:
 		b.controlInterrupt(reqID, req.CancelQueued)
-	case "cancel_async_message":
-		b.queue.Cancel(req.MessageUUID, b.Emit)
-		b.ReplyControlSuccess(reqID, map[string]any{})
-	case "rename_session":
+	case bridgeproto.ControlCancelQueuedMessage:
+		b.cancelQueueItem(req.CommandUUID)
+		b.replyControlSuccess(reqID, nil)
+	case bridgeproto.ControlRenameSession:
 		b.controlRename(reqID, req.Title)
-	case "stop_task":
-		b.ReplyControlError(reqID, locales.M("errAgyStopTaskUnsupported").String())
-	case "get_task_output":
+	case bridgeproto.ControlSubagentControl:
+		b.controlSubagent(reqID, req.Subagent)
+	case bridgeproto.ControlStopTask:
+		b.replyControlError(reqID, locales.M("errAgyStopTaskUnsupported").String())
+	case bridgeproto.ControlGetTaskOutput:
 		go b.controlGetTaskOutput(reqID, req.TaskID)
-	case "end_session":
+	case bridgeproto.ControlEndSession:
 		b.controlEndSession(reqID)
 	default:
-		b.ReplyControlSuccess(reqID, map[string]any{})
+		b.replyControlSuccess(reqID, nil)
 	}
 }
 
+func (b *bridge) controlSetConfigOptionRPC(reqID, configID, value string) {
+	if strings.TrimSpace(configID) == "" {
+		b.RunOnLoop(func() { b.replyControlError(reqID, "missing config_id") })
+		return
+	}
+	if err := b.ensureSession(); err != nil {
+		if !b.Closing.Load() {
+			b.RunOnLoop(func() { b.replyControlError(reqID, err.Error()) })
+		}
+		return
+	}
+	if err := b.setConfigOption(configID, value); err != nil {
+		if !b.Closing.Load() {
+			b.RunOnLoop(func() { b.replyControlError(reqID, err.Error()) })
+		}
+		return
+	}
+	if b.Closing.Load() {
+		return
+	}
+	b.RunOnLoop(func() {
+		b.emitConfigOptionsUpdatedLocked()
+		b.replyControlSuccess(reqID, bridgeproto.ConfigOptionsUpdatedBody{
+			ConfigOptions: slices.Clone(b.configOptions),
+			Mode:          ptrModeState(b.currentModeState()),
+			CurrentModel:  b.currentModel,
+			CurrentEffort: b.currentEffort,
+			Models:        slices.Clone(b.models),
+		})
+	})
+}
+
+func ptrModeState(m bridgeproto.ModeState) *bridgeproto.ModeState { return &m }
+
+func (b *bridge) controlSubagent(reqID string, req *bridgeproto.SubagentControlRequest) {
+	if req == nil {
+		b.replyControlError(reqID, "missing subagent control request")
+		return
+	}
+	list := b.activeTaskSummariesLocked()
+	switch req.Operation {
+	case bridgeproto.SubagentOpList:
+		b.replyControlSuccess(reqID, bridgeproto.SubagentControls{
+			Model:  b.currentModel,
+			Effort: b.currentEffort,
+			Tasks:  list,
+		})
+	case bridgeproto.SubagentOpQuery:
+		id := cmp.Or(req.SubagentID, req.SessionID)
+		t := b.activeTasks[id]
+		status := "idle"
+		if t != nil {
+			status = "running"
+		}
+		b.replyControlSuccess(reqID, bridgeproto.SubagentControls{
+			CanSend: false,
+			CanStop: false,
+			CanKill: false,
+			Model:   b.currentModel,
+			Effort:  b.currentEffort,
+			Status:  status,
+			Tasks:   list,
+		})
+	default:
+		b.replyControlError(reqID, locales.M("errAgyStopTaskUnsupported").String())
+	}
+}
+
+func (b *bridge) activeTaskSummariesLocked() []bridgeproto.BackgroundTaskSummary {
+	list := make([]bridgeproto.BackgroundTaskSummary, 0, len(b.activeTasks))
+	for _, t := range b.activeTasks {
+		list = append(list, bridgeproto.BackgroundTaskSummary{
+			TaskID:       t.id,
+			TaskType:     bridgeproto.TaskType(activeTaskType(t)),
+			Description:  t.description,
+			SubagentType: t.agentType,
+			Status:       "running",
+		})
+	}
+	slices.SortFunc(list, func(a, b bridgeproto.BackgroundTaskSummary) int {
+		return cmp.Compare(a.TaskID, b.TaskID)
+	})
+	return list
+}
+
 // controlSetAllowAll 开关「本对话全部放行」（set_allow_all）：只管这个对话，不写设置文件；锁定时关了也照样开着。
-// 会话已就绪且前面没有排队中的开关时就在事件循环上立即生效，确保紧随其后的确认请求立即可见；
-// 否则先在 configRPC 上建好会话再回到事件循环生效。
 func (b *bridge) controlSetAllowAll(reqID string, on bool) {
 	if b.sessionReady && b.pendingAllowAll == 0 {
 		b.applyAllowAllAndReply(reqID, on)
@@ -108,7 +177,7 @@ func (b *bridge) applyAllowAllAndReply(reqID string, on bool) {
 	b.allowAll = on
 	b.emitModeStatus()
 	curOn, locked := b.allowAllState()
-	b.ReplyControlSuccess(reqID, map[string]any{"allow_all": curOn, "allow_all_locked": locked})
+	b.replyControlSuccess(reqID, map[string]any{"allow_all": curOn, "allow_all_locked": locked})
 }
 
 func (b *bridge) controlGetTaskOutput(reqID, taskID string) {
@@ -118,18 +187,18 @@ func (b *bridge) controlGetTaskOutput(reqID, taskID string) {
 		return
 	}
 	if !agystore.IsSessionID(taskID) {
-		b.PostToLoop(func() { b.ReplyControlError(reqID, locales.M("errAgyTaskOutputMissing").String()) })
+		b.PostToLoop(func() { b.replyControlError(reqID, locales.M("errAgyTaskOutputMissing").String()) })
 		return
 	}
 	path := agystore.TranscriptPath(b.agyDir, taskID)
 	text, err := agystore.ReadAssistantText(path)
 	if err != nil {
-		b.PostToLoop(func() { b.ReplyControlError(reqID, locales.M("errAgyTaskOutputMissing").String()) })
+		b.PostToLoop(func() { b.replyControlError(reqID, locales.M("errAgyTaskOutputMissing").String()) })
 		return
 	}
 	tail, total, truncated := tasks.TailUTF8(text, int64(len(text)), maxOut)
 	b.PostToLoop(func() {
-		b.ReplyTaskOutput(reqID, tail, total, truncated)
+		b.replyTaskOutput(reqID, tail, total, truncated)
 	})
 }
 
@@ -137,7 +206,7 @@ func (b *bridge) controlGetBgCommandOutput(reqID, taskID string, maxOut int) {
 	text, total, truncated, err := agystore.ReadBgCommandLogTail(b.agyDir, taskID, maxOut)
 	if err == nil {
 		b.PostToLoop(func() {
-			b.ReplyTaskOutput(reqID, text, int64(total), truncated)
+			b.replyTaskOutput(reqID, text, int64(total), truncated)
 		})
 		return
 	}
@@ -148,18 +217,18 @@ func (b *bridge) controlGetBgCommandOutput(reqID, taskID string, maxOut int) {
 		}
 		if active {
 			b.PostToLoop(func() {
-				b.ReplyTaskOutput(reqID, "", 0, false)
+				b.replyTaskOutput(reqID, "", 0, false)
 			})
 			return
 		}
 	}
-	b.PostToLoop(func() { b.ReplyControlError(reqID, locales.M("errAgyTaskOutputMissing").String()) })
+	b.PostToLoop(func() { b.replyControlError(reqID, locales.M("errAgyTaskOutputMissing").String()) })
 }
 
 func (b *bridge) controlInitialize(reqID string) {
 	if err := b.ensureSession(); err != nil {
 		if !b.Closing.Load() {
-			b.PostToLoop(func() { b.ReplyControlError(reqID, err.Error()) })
+			b.PostToLoop(func() { b.replyControlError(reqID, err.Error()) })
 		}
 		return
 	}
@@ -184,26 +253,25 @@ func (b *bridge) controlInitialize(reqID string) {
 			return
 		}
 		models := b.models
+		if models == nil {
+			models = []bridgeproto.ModelOption{}
+		}
 		cmds := b.commands
-		if len(models) == 0 {
-			models = json.RawMessage(`[]`)
+		if cmds == nil {
+			cmds = []bridgeproto.SlashCommand{}
 		}
-		if len(cmds) == 0 {
-			cmds = json.RawMessage(`[]`)
+		res := bridgeproto.InitializeResult{
+			SessionID:     b.SessionID(),
+			CurrentModel:  b.currentModel,
+			CurrentEffort: b.currentEffort,
+			Mode:          b.currentModeState(),
+			ConfigOptions: slices.Clone(b.configOptions),
+			Models:        models,
+			Commands:      cmds,
+			Capabilities:  slices.Clone(bridgeCapabilities),
+			TierName:      b.tierName,
 		}
-		allowAll, allowAllLocked := b.allowAllState()
-		resp := map[string]any{
-			"models":                  models,
-			"commands":                cmds,
-			"current_permission_mode": b.effectiveMode(),
-			"allow_all":               allowAll,
-			"allow_all_locked":        allowAllLocked,
-			"capabilities":            bridgeCapabilities,
-		}
-		if b.currentModel != "" {
-			resp["current_model"] = b.currentModel
-		}
-		b.ReplyInitializeSuccess(reqID, resp, b.prompts.Snapshot())
+		b.replyInitializeSuccess(reqID, res, b.prompts.Snapshot())
 	})
 }
 
@@ -212,10 +280,10 @@ func (b *bridge) controlGetUsage(reqID string) {
 	defer cancel()
 	raw, err := b.opts.UsageQuery(ctx, b.home)
 	if err != nil {
-		b.PostToLoop(func() { b.ReplyControlError(reqID, err.Error()) })
+		b.PostToLoop(func() { b.replyControlError(reqID, err.Error()) })
 		return
 	}
-	b.PostToLoop(func() { b.ReplyControlSuccess(reqID, raw) })
+	b.PostToLoop(func() { b.replyControlSuccess(reqID, raw) })
 }
 
 func (b *bridge) controlSetModelRPC(reqID, model string) {
@@ -225,17 +293,28 @@ func (b *bridge) controlSetModelRPC(reqID, model string) {
 	if b.Closing.Load() {
 		return
 	}
-	b.RunOnLoop(func() { b.ReplyControlSuccess(reqID, map[string]any{}) })
+	b.RunOnLoop(func() {
+		b.emitConfigOptionsUpdatedLocked()
+		b.replyControlSuccess(reqID, nil)
+	})
 }
 
-func (b *bridge) controlSetPermissionModeRPC(reqID, mode string) {
-	if _, ok := zetaModeToACP(mode); !ok {
-		b.RunOnLoop(func() { b.ReplyControlError(reqID, "unknown permission mode: "+mode) })
+func (b *bridge) controlSetPermissionModeRPC(reqID, mode, nativeMode string) {
+	applied := b.ensureSession() == nil
+	var acp string
+	var ok bool
+	if !b.RunOnLoop(func() {
+		acp, ok = b.resolveModeForACP(mode, nativeMode)
+	}) {
 		return
 	}
-	applied := b.ensureSession() == nil
+	if !ok {
+		b.RunOnLoop(func() { b.replyControlError(reqID, "unknown permission mode: "+mode) })
+		return
+	}
 	if applied {
-		b.applyPermissionModeRPC(mode)
+		b.RunOnLoop(func() { b.userMode = bridgeproto.ACPModeToCanonical(acp) })
+		_ = b.setConfigOption("mode", acp)
 	}
 	if b.Closing.Load() {
 		return
@@ -243,8 +322,9 @@ func (b *bridge) controlSetPermissionModeRPC(reqID, mode string) {
 	b.RunOnLoop(func() {
 		if applied {
 			b.emitModeStatus()
+			b.emitConfigOptionsUpdatedLocked()
 		}
-		b.ReplyControlSuccess(reqID, map[string]any{})
+		b.replyControlSuccess(reqID, nil)
 	})
 }
 
@@ -263,55 +343,72 @@ func (b *bridge) controlSetModel(model string) {
 	if val == "" {
 		return
 	}
-	b.setConfigOption("model", val)
+	_ = b.setConfigOption("model", val)
 	if isDefault && defEffort != "" {
 		var curEffort string
 		b.RunOnLoop(func() { curEffort = b.currentEffort })
 		if curEffort != defEffort {
-			b.setConfigOption("thought_level", defEffort)
+			_ = b.setConfigOption("thought_level", defEffort)
 		}
 	}
 }
 
-func (b *bridge) controlApplyFlagSettings(reqID string, rawSettings json.RawMessage) {
-	var fields map[string]json.RawMessage
-	var rawEffort json.RawMessage
-	var hasEffort bool
-	if json.Unmarshal(rawSettings, &fields) == nil {
-		rawEffort, hasEffort = fields["effortLevel"]
-		if rawPerms, ok := fields["permissions"]; ok {
-			var p struct {
-				Allow []string `json:"allow"`
-				Deny  []string `json:"deny"`
+func (b *bridge) controlApplyFlagSettings(reqID string, req bridgeproto.ControlRequestBody) {
+	var rawEffort string
+	hasEffort := false
+
+	if req.EffortLevel != nil {
+		hasEffort = true
+		rawEffort = strings.TrimSpace(*req.EffortLevel)
+	}
+	if req.AllowRules != nil || req.DenyRules != nil {
+		b.deniedTools = parsePermRules(req.DenyRules)
+		b.allowedTools = parsePermRules(req.AllowRules)
+	}
+	if len(req.RawSettings) > 0 {
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(req.RawSettings, &fields) == nil {
+			if re, ok := fields["effortLevel"]; ok && !hasEffort {
+				hasEffort = true
+				var lv string
+				_ = json.Unmarshal(re, &lv)
+				rawEffort = strings.TrimSpace(lv)
 			}
-			if json.Unmarshal(rawPerms, &p) == nil {
-				b.deniedTools = parsePermRules(p.Deny)
-				b.allowedTools = parsePermRules(p.Allow)
+			if rawPerms, ok := fields["permissions"]; ok && req.AllowRules == nil && req.DenyRules == nil {
+				var p struct {
+					Allow []string `json:"allow"`
+					Deny  []string `json:"deny"`
+				}
+				if json.Unmarshal(rawPerms, &p) == nil {
+					b.deniedTools = parsePermRules(p.Deny)
+					b.allowedTools = parsePermRules(p.Allow)
+				}
 			}
 		}
 	}
+
 	if hasEffort {
 		b.PostConfigRPC(func() {
-			b.applyEffortFlag(rawEffort)
+			b.applyEffortValue(rawEffort)
 			if b.Closing.Load() {
 				return
 			}
-			b.RunOnLoop(func() { b.ReplyControlSuccess(reqID, map[string]any{}) })
+			b.RunOnLoop(func() {
+				b.emitConfigOptionsUpdatedLocked()
+				b.replyControlSuccess(reqID, nil)
+			})
 		})
 		return
 	}
-	b.ReplyControlSuccess(reqID, map[string]any{})
+	b.replyControlSuccess(reqID, nil)
 }
 
-func (b *bridge) applyEffortFlag(rawEffort json.RawMessage) {
+func (b *bridge) applyEffortValue(lv string) {
 	if err := b.ensureSession(); err != nil {
 		return
 	}
-	var lv string
-	_ = json.Unmarshal(rawEffort, &lv)
-	lv = strings.TrimSpace(lv)
 	if lv != "" {
-		b.setConfigOption("thought_level", lv)
+		_ = b.setConfigOption("thought_level", lv)
 		return
 	}
 	b.restoreDefaultEffort()
@@ -334,13 +431,13 @@ func (b *bridge) restoreDefaultEffort() {
 		target = m.DefaultEffort
 	}
 	if target != "" && target != curEffort {
-		b.setConfigOption("thought_level", target)
+		_ = b.setConfigOption("thought_level", target)
 	}
 }
 
 func (b *bridge) controlInterrupt(reqID string, cancelQueued bool) {
 	if cancelQueued {
-		b.queue.CancelAll(b.Emit)
+		b.cancelAllQueue()
 		b.cancelPendingStepSteersLocked()
 	}
 	if b.activeTurn != nil {
@@ -348,23 +445,23 @@ func (b *bridge) controlInterrupt(reqID string, cancelQueued bool) {
 	}
 	b.cancelPendingPrompts(true)
 	if b.curStream != nil && b.curStream.outOfTurn {
-		b.finishOutOfTurnLocked("cancelled")
+		b.finishOutOfTurnLocked(bridgeproto.StopReasonCancelled)
 	}
 	sid := b.SessionID()
 	if sid == "" {
-		b.ReplyControlSuccess(reqID, map[string]any{})
+		b.replyControlSuccess(reqID, nil)
 		return
 	}
 	go func() {
 		_ = b.acp.Notify("session/cancel", map[string]any{"sessionId": sid})
-		b.PostToLoop(func() { b.ReplyControlSuccess(reqID, map[string]any{}) })
+		b.PostToLoop(func() { b.replyControlSuccess(reqID, nil) })
 	}()
 }
 
-// controlRename 同步改名到桥接内存态（磁盘持久化已由核心 conv.renameDisk 单点写入 agystore.Rename；agy acp 无重命名 RPC）。
+// controlRename 同步改名到桥接内存态（磁盘持久化已由核心单点写入 agystore.Rename；agy acp 无重命名 RPC）。
 func (b *bridge) controlRename(reqID, title string) {
 	b.title = strings.TrimSpace(title)
-	b.ReplyControlSuccess(reqID, map[string]any{})
+	b.replyControlSuccess(reqID, nil)
 }
 
 func (b *bridge) controlEndSession(reqID string) {
@@ -373,7 +470,7 @@ func (b *bridge) controlEndSession(reqID string) {
 	b.cancelPendingPrompts(true)
 	go func() {
 		b.cleanupSession(true)
-		b.RunOnLoop(func() { b.ReplyControlSuccess(reqID, map[string]any{}) })
+		b.RunOnLoop(func() { b.replyControlSuccess(reqID, nil) })
 		b.RequestExit(0)
 	}()
 }

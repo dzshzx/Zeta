@@ -3,7 +3,7 @@ package com.dzshzx.zeta.core
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.dzshzx.zeta.core.claude.ClaudeConfigCore
+import com.dzshzx.zeta.core.harness.HarnessConfigCore
 import com.dzshzx.zeta.core.hub.HubAccountsOps
 import com.dzshzx.zeta.core.hub.HubAccountsPatch
 import com.dzshzx.zeta.core.hub.HubBridge
@@ -28,8 +28,8 @@ class AccountService(
         get() = bridgeProvider()?.accounts
 
     /** 这台设备的模型来源、清单和新对话默认。 */
-    var config: ClaudeConfigCore =
-        ClaudeConfigCore(Harnesses.normalize(harness)) { method, params, timeoutMs ->
+    var config: HarnessConfigCore =
+        HarnessConfigCore(Harnesses.require(harness)) { method, params, timeoutMs ->
             val active =
                 bridgeProvider() ?: throw ServeError(deviceSettings.unavailableReason(backend))
             active.callCore(backend, method, params, timeoutMs)

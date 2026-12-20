@@ -81,7 +81,7 @@ func opened(t *testing.T) (*fakeLink, *Client, *Conversation, *int) {
 			client.Handle(line(`{"type":"conv.items","conv":"` + name + `","full":true,"at":0,"remove":0,"items":[{"kind":"user","id":"a"},{"kind":"answer","id":"b"}]}`))
 		}
 	}
-	conv, err := client.Open(context.Background(), Spec{Session: "s1", File: "/h/.claude/projects/p/s1.jsonl", Cwd: "/h/p",
+	conv, err := client.Open(context.Background(), Spec{Session: "s1", File: "/h/.gemini/antigravity/conversations/s1.pb", Cwd: "/h/p",
 		Options: coreapi.Options{ImageRefs: true}})
 	if err != nil {
 		t.Fatal(err)

@@ -31,7 +31,13 @@ type remoteTool struct {
 	quota    *accounts.Quota
 }
 
-func (r *Remote) tool(harness string) remoteTool { return r.tools[harnessdef.For(harness).Name()] }
+func (r *Remote) tool(harness string) remoteTool {
+	parsed, err := sessionproto.ParseHarness(harness)
+	if err != nil {
+		return remoteTool{}
+	}
+	return r.tools[parsed]
+}
 
 // CoreFor 是这台设备上对工具 harness 发请求的核心。
 func (r *Remote) CoreFor(harness string) *coreapi.Client { return r.tool(harness).core }
@@ -114,10 +120,13 @@ type usageSource struct {
 }
 
 func (s usageSource) Usage(ctx context.Context) (json.RawMessage, error) {
-	target := sessionproto.NormalizeHarness(s.harness)
+	target, err := sessionproto.ParseHarness(s.harness)
+	if err != nil {
+		return nil, nil
+	}
 	for _, conv := range s.conn.client.Conversations() {
 		st := conv.State()
-		if st.Process && sessionproto.NormalizeHarness(st.Harness) == target {
+		if h, herr := sessionproto.ParseHarness(st.Harness); st.Process && herr == nil && h == target {
 			raw, err := conv.Quota(ctx)
 			if code, _ := hostlink.ReplyCode(err); code == coreapi.CodeNoProcess {
 				return nil, nil
@@ -138,7 +147,9 @@ func (d deviceConvs) matches(st chat.State) bool {
 	if d.harness == "" {
 		return true
 	}
-	return sessionproto.NormalizeHarness(st.Harness) == sessionproto.NormalizeHarness(d.harness)
+	h1, err1 := sessionproto.ParseHarness(st.Harness)
+	h2, err2 := sessionproto.ParseHarness(d.harness)
+	return err1 == nil && err2 == nil && h1 == h2
 }
 
 func (d deviceConvs) Busy() bool {

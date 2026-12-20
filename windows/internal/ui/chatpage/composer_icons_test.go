@@ -114,13 +114,13 @@ func TestCompactComposerToolbarIconsOnly(t *testing.T) {
 	f.newChat(t)
 	f.checkIconsOnly(t, []string{
 		locales.ComposerAddAttachment(),
-		locales.ComposerPermissionMode("默认权限"),
+		locales.ComposerPermissionMode("默认模式"),
 		locales.EmptyChatHostLabel("box"),
-		locales.ComposerHarness("Claude Code"),
-		locales.ClaudecfgAgentModel(),
-		locales.ClaudecfgAgentEffort(),
+		locales.ComposerHarness("Antigravity"),
+		locales.HarnesscfgAgentModel(),
+		locales.HarnesscfgAgentEffort(),
 		locales.ComposerContextUsage(),
-	}, nil, []string{"默认权限", "默认", "思考：默认", "上下文"})
+	}, nil, []string{"默认模式", "默认", "思考：默认", "上下文"})
 
 	f.replay("turn")
 	f.tt.Frame()
@@ -134,7 +134,7 @@ func TestCompactComposerToolbarIconsOnly(t *testing.T) {
 		locales.ComposerContextPercent(0),
 		tip,
 	}, []string{"93"}, []string{"逐项确认", "claude-fake", "思考：默认（中）", "上下文 0%", "CPU 93%"})
-	if f.shows(locales.ComposerHarness("Claude Code")) || f.shows(locales.EmptyChatHostLabel("box")) {
+	if f.shows(locales.ComposerHarness("Antigravity")) || f.shows(locales.EmptyChatHostLabel("box")) {
 		t.Errorf("有了消息还能换设备或工具：%q", f.tt.Texts())
 	}
 
@@ -194,8 +194,9 @@ func darkestLuma(img *image.RGBA, r ui.Rect) int {
 
 func TestComposerModelButtonGraysWhenLocked(t *testing.T) {
 	f := newChatFixture(t)
+	f.answers["config.models.read"] = `{"relay":"","model":"","models":[{"id":"gemini-4-neon","displayName":"Gemini 4 Neon"}]}`
 	f.newChat(t)
-	open := f.toolbarButtons(t, locales.ClaudecfgAgentModel())[0]
+	open := f.toolbarButtons(t, locales.HarnesscfgAgentModel())[0]
 	if open.Disabled {
 		t.Fatalf("能切换时模型按钮点不了：%+v", open)
 	}
@@ -204,7 +205,7 @@ func TestComposerModelButtonGraysWhenLocked(t *testing.T) {
 	f = newChatFixture(t)
 	f.answers["config.models.read"] = `{"relay":"gw","models":[]}`
 	f.newChat(t)
-	locked := f.toolbarButtons(t, locales.ClaudecfgAgentModel())[0]
+	locked := f.toolbarButtons(t, locales.HarnesscfgAgentModel())[0]
 	if !locked.Disabled {
 		t.Fatalf("中转没有模型时模型按钮还能点：%+v", locked)
 	}
