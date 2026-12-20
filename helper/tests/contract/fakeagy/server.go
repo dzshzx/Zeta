@@ -81,6 +81,7 @@ type Server struct {
 	nextRevID     int64
 	pendingRev    map[string]*pendingReverse
 	activeCancel  context.CancelFunc
+	activeTurnGen uint64
 	turnWG        sync.WaitGroup
 
 	// 观测字段，供测试核验客户端发来的握手、分叉参数与反向应答。
@@ -186,18 +187,49 @@ func (s *Server) Serve(ctx context.Context) error {
 		s.turnWG.Wait()
 	}()
 
-	br := bufio.NewReaderSize(s.in, 256*1024)
-	for {
-		line, err := br.ReadBytes('\n')
-		trimmed := bytes.TrimSpace(line)
-		if len(trimmed) > 0 {
-			s.handleLine(serveCtx, trimmed)
+	type readResult struct {
+		line []byte
+		err  error
+	}
+	lines := make(chan readResult)
+	go func() {
+		defer close(lines)
+		br := bufio.NewReaderSize(s.in, 256*1024)
+		for {
+			line, err := br.ReadBytes('\n')
+			trimmed := bytes.TrimSpace(line)
+			var cp []byte
+			if len(trimmed) > 0 {
+				cp = append([]byte(nil), trimmed...)
+			}
+			select {
+			case lines <- readResult{line: cp, err: err}:
+			case <-serveCtx.Done():
+				return
+			}
+			if err != nil {
+				return
+			}
 		}
-		if err != nil {
-			if errors.Is(err, io.EOF) {
+	}()
+
+	for {
+		select {
+		case <-serveCtx.Done():
+			return serveCtx.Err()
+		case item, ok := <-lines:
+			if !ok {
 				return nil
 			}
-			return err
+			if len(item.line) > 0 {
+				s.handleLine(serveCtx, item.line)
+			}
+			if item.err != nil {
+				if errors.Is(item.err, io.EOF) {
+					return nil
+				}
+				return item.err
+			}
 		}
 	}
 }
@@ -396,13 +428,17 @@ func (s *Server) handlePrompt(parentCtx context.Context, msg rpcEnvelope) {
 	if s.activeCancel != nil {
 		s.activeCancel()
 	}
+	s.activeTurnGen++
+	myGen := s.activeTurnGen
 	s.activeCancel = cancelTurn
 	sid := cmp.Or(params.SessionID, s.sessionID)
 	s.mu.Unlock()
 	defer func() {
 		cancelTurn()
 		s.mu.Lock()
-		s.activeCancel = nil
+		if s.activeTurnGen == myGen {
+			s.activeCancel = nil
+		}
 		s.mu.Unlock()
 	}()
 

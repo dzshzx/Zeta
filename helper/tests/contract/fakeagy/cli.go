@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 )
 
 // 支持通过环境变量控制独立 fakeagy 二进制的行为（供 agybridge / devicetest / acceptance 调用）。
@@ -97,7 +98,7 @@ func runACPCommand(home, version string, args []string, stdin io.Reader, stdout,
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	exitCode := 0
+	var exitCode atomic.Int32
 	srv := NewServer(Config{
 		Version:       version,
 		TierName:      strings.TrimSpace(os.Getenv(EnvTier)),
@@ -107,7 +108,7 @@ func runACPCommand(home, version string, args []string, stdin io.Reader, stdout,
 		DefaultPreset: strings.TrimSpace(os.Getenv(EnvPreset)),
 		DefaultMCPBin: strings.TrimSpace(os.Getenv(EnvMCPBin)),
 		OnProcessExitReq: func(code int) {
-			exitCode = code
+			exitCode.Store(int32(code))
 			cancel()
 		},
 	}, stdin, stdout)
@@ -116,5 +117,5 @@ func runACPCommand(home, version string, args []string, stdin io.Reader, stdout,
 		_, _ = fmt.Fprintf(stderr, "fakeagy acp: %v\n", err)
 		return 1
 	}
-	return exitCode
+	return int(exitCode.Load())
 }

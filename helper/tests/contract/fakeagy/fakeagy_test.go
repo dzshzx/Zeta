@@ -774,3 +774,167 @@ func TestFakeAgyCancelMidTurnAndWaitMark(t *testing.T) {
 		t.Fatal("timed out waiting for cancelled prompt")
 	}
 }
+
+func TestFakeAgyExitStepWithOpenStdin(t *testing.T) {
+	home, _ := isolatedEnv(t)
+	exit42 := 42
+	scenarioPath := filepath.Join(home, "exit-scenario.jsonl")
+	if err := fakeagy.WriteScenarioFile(scenarioPath, []fakeagy.Turn{
+		{
+			Steps: []fakeagy.Step{
+				{Text: "about-to-crash"},
+				{ExitCode: &exit42},
+			},
+		},
+	}); err != nil {
+		t.Fatalf("WriteScenarioFile: %v", err)
+	}
+	t.Setenv(fakeagy.EnvScenario, scenarioPath)
+
+	cliToSrvR, cliToSrvW := io.Pipe()
+	srvToCliR, srvToCliW := io.Pipe()
+	var stderrBuf bytes.Buffer
+
+	cliExitCh := make(chan int, 1)
+	go func() {
+		cliExitCh <- fakeagy.RunCLI([]string{"acp", "--process-per-session"}, cliToSrvR, srvToCliW, &stderrBuf)
+		_ = srvToCliW.Close()
+	}()
+	t.Cleanup(func() {
+		_ = cliToSrvW.Close()
+		_ = cliToSrvR.Close()
+		_ = srvToCliR.Close()
+	})
+
+	client := newTestRPCClient(cliToSrvW, srvToCliR, nil, nil)
+	if _, err := client.Call("initialize", map[string]any{"protocolVersion": 1}); err != nil {
+		t.Fatalf("initialize: %v", err)
+	}
+	newRaw, err := client.Call("session/new", map[string]any{"cwd": home, "mcpServers": []any{}})
+	if err != nil {
+		t.Fatalf("session/new: %v", err)
+	}
+	var sess struct {
+		SessionID string `json:"sessionId"`
+	}
+	_ = json.Unmarshal(newRaw, &sess)
+
+	// 故意保持 stdin（cliToSrvW）打开，验证 step.ExitCode 会立即结束 RunCLI 并返回指定退出码。
+	go func() {
+		_, _ = client.Call("session/prompt", map[string]any{
+			"sessionId": sess.SessionID,
+			"prompt":    []map[string]any{{"type": "text", "text": "crash now"}},
+		})
+	}()
+
+	select {
+	case code := <-cliExitCh:
+		if code != 42 {
+			t.Fatalf("RunCLI exit code = %d, want 42 (stderr=%s)", code, stderrBuf.String())
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatalf("RunCLI hung on step.ExitCode while stdin stayed open (stderr=%s)", stderrBuf.String())
+	}
+}
+
+func TestFakeAgyOverlappingPromptCancelPreservesActiveTurn(t *testing.T) {
+	home, _ := isolatedEnv(t)
+	cliToSrvR, cliToSrvW := io.Pipe()
+	srvToCliR, srvToCliW := io.Pipe()
+
+	srv := fakeagy.NewServer(fakeagy.Config{
+		Home: home,
+		Cwd:  home,
+		Turns: []fakeagy.Turn{
+			{Steps: []fakeagy.Step{{Text: "turn1-started"}, {PauseMs: 5000}}},
+			{Steps: []fakeagy.Step{{Text: "turn2-started"}, {PauseMs: 5000}}},
+		},
+	}, cliToSrvR, srvToCliW)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	srvDone := make(chan error, 1)
+	go func() {
+		srvDone <- srv.Serve(ctx)
+		_ = srvToCliW.Close()
+	}()
+	t.Cleanup(func() {
+		cancel()
+		_ = cliToSrvW.Close()
+		_ = cliToSrvR.Close()
+		_ = srvToCliR.Close()
+		<-srvDone
+	})
+
+	t1Started := make(chan struct{}, 1)
+	t2Started := make(chan struct{}, 1)
+	client := newTestRPCClient(cliToSrvW, srvToCliR, func(method string, params json.RawMessage) {
+		s := string(params)
+		if strings.Contains(s, "turn1-started") {
+			select {
+			case t1Started <- struct{}{}:
+			default:
+			}
+		}
+		if strings.Contains(s, "turn2-started") {
+			select {
+			case t2Started <- struct{}{}:
+			default:
+			}
+		}
+	}, nil)
+
+	if _, err := client.Call("initialize", map[string]any{"protocolVersion": 1}); err != nil {
+		t.Fatal(err)
+	}
+	newRaw, err := client.Call("session/new", map[string]any{"cwd": home, "mcpServers": []any{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sess struct {
+		SessionID string `json:"sessionId"`
+	}
+	_ = json.Unmarshal(newRaw, &sess)
+
+	// 1. 发起第 1 轮并等其进入 pause。
+	turn1Done := make(chan json.RawMessage, 1)
+	go func() {
+		raw, _ := client.Call("session/prompt", map[string]any{
+			"sessionId": sess.SessionID,
+			"prompt":    []map[string]any{{"type": "text", "text": "t1"}},
+		})
+		turn1Done <- raw
+	}()
+	<-t1Started
+
+	// 2. 重叠发起第 2 轮，应自动取消第 1 轮；等第 1 轮返回且第 2 轮进入 pause（确保第 1 轮 defer 已执行）。
+	turn2Done := make(chan json.RawMessage, 1)
+	go func() {
+		raw, _ := client.Call("session/prompt", map[string]any{
+			"sessionId": sess.SessionID,
+			"prompt":    []map[string]any{{"type": "text", "text": "t2"}},
+		})
+		turn2Done <- raw
+	}()
+	select {
+	case raw := <-turn1Done:
+		if !strings.Contains(string(raw), `"cancelled"`) {
+			t.Fatalf("turn 1 should be cancelled by overlapping prompt, got %s", raw)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for turn 1 cancellation")
+	}
+	<-t2Started
+
+	// 3. 发送 session/cancel，必须仍能取消第 2 轮（验证第 1 轮 defer 未误清第 2 轮 activeCancel）。
+	if err := client.Notify("session/cancel", map[string]any{"sessionId": sess.SessionID}); err != nil {
+		t.Fatalf("session/cancel: %v", err)
+	}
+	select {
+	case raw := <-turn2Done:
+		if !strings.Contains(string(raw), `"cancelled"`) {
+			t.Fatalf("turn 2 should be cancelled by session/cancel, got %s", raw)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for turn 2 cancellation: activeCancel was clobbered")
+	}
+}
