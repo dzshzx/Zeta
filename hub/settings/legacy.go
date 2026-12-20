@@ -513,6 +513,7 @@ func migrateAutomationListEntry(raw json.RawMessage) (json.RawMessage, error) {
 			obj["harness"] = json.RawMessage(hb)
 			obj["enabled"] = json.RawMessage("false")
 			obj["archived"] = json.RawMessage("true")
+			delete(obj, "allowAll")
 		} else {
 			hb, err := marshal(norm)
 			if err != nil {

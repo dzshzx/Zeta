@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"encoding/json"
 	"testing"
 )
 
@@ -64,5 +65,44 @@ func TestArchivedScheduledTasksAndNotifyRulesSkipCorruptEntries(t *testing.T) {
 	rules := s.ArchivedNotifyRules()
 	if len(rules) != 1 || rules[0].ID != "r1" || rules[0].Enabled || !rules[0].Archived {
 		t.Fatalf("ArchivedNotifyRules = %+v", rules)
+	}
+}
+
+func TestMigrateAutomationListEntryStripsAllowAllOnArchivedClaude(t *testing.T) {
+	list := `[
+		{"id":"old-implicit","name":"Implicit","prompt":"p1","enabled":true,"allowAll":true},
+		{"id":"old-explicit","name":"Explicit","prompt":"p2","harness":"CLAUDE","enabled":true,"allowAll":true},
+		{"id":"active-agy","name":"Agy","prompt":"p3","harness":"agy","enabled":true,"allowAll":true}
+	]`
+	rawEntry, err := encodeTypedEntry(typeString, list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	upgraded, err := migrateAutomationListEntry(rawEntry)
+	if err != nil {
+		t.Fatalf("migrateAutomationListEntry: %v", err)
+	}
+	var outText string
+	if err := decodeTypedEntry(upgraded, typeString, &outText); err != nil {
+		t.Fatal(err)
+	}
+	var items []map[string]any
+	if err := json.Unmarshal([]byte(outText), &items); err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 3 {
+		t.Fatalf("len(items) = %d, want 3: %+v", len(items), items)
+	}
+	for _, i := range []int{0, 1} {
+		it := items[i]
+		if it["harness"] != "claude" || it["enabled"] != false || it["archived"] != true {
+			t.Fatalf("archived item[%d] unexpected: %+v", i, it)
+		}
+		if _, exists := it["allowAll"]; exists {
+			t.Fatalf("archived item[%d] must strip allowAll: %+v", i, it)
+		}
+	}
+	if items[2]["harness"] != "agy" || items[2]["enabled"] != true || items[2]["allowAll"] != true {
+		t.Fatalf("active agy item must remain intact: %+v", items[2])
 	}
 }

@@ -1,6 +1,7 @@
 package conv
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -260,4 +261,43 @@ func TestCommandStoreV2RejectsLegacyAndSkipsArchivedHistoricalHarness(t *testing
 			t.Fatalf("expected archived cwd backfilled to /work/auto, got %+v", got)
 		}
 	})
+}
+
+func TestCommandStoreRememberForDoesNotOverwriteOnLoadErr(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body string
+	}{
+		{
+			name: "future_schema_v99",
+			body: `{"schema_version":99,"entries":{"agy\u0000/work/keep":{"harness":"agy","cwd":"/work/keep","commands":[{"name":"keep"}],"seq":7}}}`,
+		},
+		{
+			name: "corrupt_json",
+			body: `{"schema_version":2,"entries":{truncated`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "commands.json")
+			if err := os.WriteFile(path, []byte(tc.body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			beforeSum := sha256.Sum256([]byte(tc.body))
+
+			s := NewCommandStore(path)
+			s.RememberFor(sessionproto.HarnessAgy, "/work/new", json.RawMessage(`[{"name":"plan"}]`))
+			if s.LoadErr() == nil {
+				t.Fatalf("expected LoadErr for %s", tc.name)
+			}
+
+			afterBytes, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			afterSum := sha256.Sum256(afterBytes)
+			if afterSum != beforeSum {
+				t.Fatalf("commands.json was modified on disk: before=%x after=%x body=%q", beforeSum, afterSum, string(afterBytes))
+			}
+		})
+	}
 }

@@ -261,9 +261,17 @@ func (b *bridge) handlePermissionResponse(resp bridgeproto.PermissionResponseBod
 		return
 	}
 
-	// 动态多选项直接透传 option_id（能力 5）
+	// 动态多选项直接透传 option_id（能力 5）；拒绝应答严禁透传非拒绝类 option_id。
 	if resp.Outcome == "cancelled" {
 		b.replyPermissionDeny(pp, true, resp.Message)
+		return
+	}
+	if resp.Behavior == "deny" {
+		if resp.OptionID != "" && isRejectACPOption(pp.options, resp.OptionID) {
+			b.replyPermissionWithOptionID(pp, resp.OptionID, "", nil, resp.Message)
+			return
+		}
+		b.replyPermissionDeny(pp, resp.Interrupt, resp.Message)
 		return
 	}
 	if resp.OptionID != "" {
@@ -332,6 +340,31 @@ func (b *bridge) replyPermissionDeny(pp *pendingPrompt, interrupt bool, message 
 		reply["_meta"] = map[string]any{"message": msg}
 	}
 	_ = b.acp.Reply(pp.rpcID, reply)
+}
+
+func isRejectACPOption(opts []acpPermOpt, optionID string) bool {
+	optID := strings.TrimSpace(optionID)
+	if optID == "" {
+		return false
+	}
+	var (
+		found bool
+		kind  string
+	)
+	for _, o := range opts {
+		if strings.TrimSpace(o.OptionID) != optID {
+			continue
+		}
+		if !found {
+			found = true
+			kind = o.Kind
+			continue
+		}
+		if o.Kind != kind {
+			return false
+		}
+	}
+	return found && (kind == "reject_once" || kind == "reject_always")
 }
 
 func matchAnswerOption(opts []acpPermOpt, updatedInput json.RawMessage) string {

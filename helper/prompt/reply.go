@@ -112,6 +112,9 @@ type Response struct {
 	DecisionClassification string            `json:"decisionClassification,omitempty"`
 }
 
+// RejectNoFeedback 是未填写理由直接拒绝工具调用时的默认说明。
+const RejectNoFeedback = "User rejected tool use"
+
 // RejectWithFeedback 是 TUI 拒绝并写了理由时交给模型的话，后面接用户写的。
 const RejectWithFeedback = "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). To tell you how to proceed, the user said:\n"
 
@@ -136,7 +139,7 @@ func (p *Prompt) Respond(r Reply) (Response, error) {
 		feedback := strings.TrimSpace(r.Feedback)
 		if feedback == "" {
 			// 带 interrupt 时 Claude Code 用它自己的那句（STOP … wait for the user），message 不交给模型
-			return Response{Behavior: "deny", Message: "User rejected tool use", Interrupt: true, DecisionClassification: "user_reject"}, nil
+			return Response{Behavior: "deny", Message: RejectNoFeedback, Interrupt: true, DecisionClassification: "user_reject"}, nil
 		}
 		return Response{Behavior: "deny", Message: RejectWithFeedback + feedback, DecisionClassification: "user_reject"}, nil
 	case ReplyClarify:
@@ -161,17 +164,31 @@ func (p *Prompt) RespondBus(r Reply) (bridgeproto.PermissionResponseBody, error)
 		base.Outcome = "selected"
 		base.OptionID = optID
 		base.Behavior = "allow"
-		if kind, ok := p.SelectedOptionKind(r); ok {
+		if kind, ok := p.OptionKindByID(optID); ok {
 			switch kind {
 			case bridgeproto.PermissionAllowAlways:
 				base.Scope = "always"
+				base.UpdatedInput = p.Input
 			case bridgeproto.PermissionAllowOnce:
 				base.Scope = "once"
+				base.UpdatedInput = p.Input
 			case bridgeproto.PermissionRejectOnce, bridgeproto.PermissionRejectAlways:
 				base.Behavior = "deny"
+				base.UpdatedInput = nil
+				if feedback := strings.TrimSpace(r.Feedback); feedback == "" {
+					base.Interrupt = true
+					base.Message = RejectNoFeedback
+				} else {
+					base.Message = RejectWithFeedback + feedback
+				}
+			default:
+				base.UpdatedInput = p.Input
 			}
+		} else if len(p.Options) > 0 {
+			return bridgeproto.PermissionResponseBody{}, fmt.Errorf("unknown or conflicting option_id %q", optID)
+		} else {
+			base.UpdatedInput = p.Input
 		}
-		base.UpdatedInput = p.Input
 		return base, nil
 	case ReplyAllow:
 		base.Outcome = "selected"
@@ -225,7 +242,10 @@ func (p *Prompt) RespondBus(r Reply) (bridgeproto.PermissionResponseBody, error)
 	case ReplyDeny:
 		feedback := strings.TrimSpace(r.Feedback)
 		base.Behavior = "deny"
-		optID := strings.TrimSpace(r.OptionID)
+		optID, err := p.validatedDenyOptionID(r.OptionID)
+		if err != nil {
+			return bridgeproto.PermissionResponseBody{}, err
+		}
 		if feedback == "" {
 			if optID != "" {
 				base.Outcome = "selected"
@@ -234,7 +254,7 @@ func (p *Prompt) RespondBus(r Reply) (bridgeproto.PermissionResponseBody, error)
 				base.Outcome = "cancelled"
 			}
 			base.Interrupt = true
-			base.Message = "User rejected tool use"
+			base.Message = RejectNoFeedback
 		} else {
 			if optID != "" {
 				base.Outcome = "selected"
@@ -250,7 +270,11 @@ func (p *Prompt) RespondBus(r Reply) (bridgeproto.PermissionResponseBody, error)
 		return base, nil
 	case ReplyClarify:
 		base.Behavior = "deny"
-		if optID := strings.TrimSpace(r.OptionID); optID != "" {
+		optID, err := p.validatedDenyOptionID(r.OptionID)
+		if err != nil {
+			return bridgeproto.PermissionResponseBody{}, err
+		}
+		if optID != "" {
 			base.Outcome = "selected"
 			base.OptionID = optID
 		} else if rejID := pickBusPermOption(p.Options, bridgeproto.PermissionRejectOnce, bridgeproto.PermissionRejectAlways); rejID != "" {
@@ -264,6 +288,22 @@ func (p *Prompt) RespondBus(r Reply) (bridgeproto.PermissionResponseBody, error)
 	default:
 		return bridgeproto.PermissionResponseBody{}, fmt.Errorf("认不出的回应 %q", r.Kind)
 	}
+}
+
+func isRejectOptionKind(kind bridgeproto.PermissionOptionKind) bool {
+	return kind == bridgeproto.PermissionRejectOnce || kind == bridgeproto.PermissionRejectAlways
+}
+
+func (p *Prompt) validatedDenyOptionID(rawOptID string) (string, error) {
+	optID := strings.TrimSpace(rawOptID)
+	if optID == "" {
+		return "", nil
+	}
+	kind, ok := p.OptionKindByID(optID)
+	if !ok || !isRejectOptionKind(kind) {
+		return "", fmt.Errorf("deny reply cannot select non-reject option_id %q", optID)
+	}
+	return optID, nil
 }
 
 func pickBusPermOption(opts []bridgeproto.PermissionOption, kinds ...bridgeproto.PermissionOptionKind) string {

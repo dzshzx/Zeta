@@ -369,3 +369,76 @@ func TestAgy161PermissionAndInferenceParity(t *testing.T) {
 		t.Errorf("大写 Query search_web 推断 = %q, want search_web", got)
 	}
 }
+
+func TestHandlePermissionResponseDenyIgnoresNonRejectOptionID(t *testing.T) {
+	opts := []acpPermOpt{
+		{OptionID: "allow_once", Name: "Allow once", Kind: "allow_once"},
+		{OptionID: "allow_always", Name: "Allow always", Kind: "allow_always"},
+		{OptionID: "reject_once", Name: "Reject once", Kind: "reject_once"},
+		{OptionID: "conflict", Name: "Conflict A", Kind: "allow_once"},
+		{OptionID: "conflict", Name: "Conflict B", Kind: "reject_once"},
+	}
+	for _, tc := range []struct {
+		name        string
+		resp        bridgeproto.PermissionResponseBody
+		wantOutcome string
+		wantOptID   string
+	}{
+		{
+			name:        "deny_ignores_allow_always",
+			resp:        bridgeproto.PermissionResponseBody{RequestID: "r1", Behavior: "deny", OptionID: "allow_always", Message: "no"},
+			wantOutcome: "selected",
+			wantOptID:   "reject_once",
+		},
+		{
+			name:        "deny_ignores_allow_once_with_interrupt",
+			resp:        bridgeproto.PermissionResponseBody{RequestID: "r2", Behavior: "deny", OptionID: "allow_once", Interrupt: true},
+			wantOutcome: "cancelled",
+		},
+		{
+			name:        "deny_ignores_conflicting_option_id",
+			resp:        bridgeproto.PermissionResponseBody{RequestID: "r3", Behavior: "deny", OptionID: "conflict"},
+			wantOutcome: "selected",
+			wantOptID:   "reject_once",
+		},
+		{
+			name:        "deny_allows_valid_reject_option_id_without_updated_input",
+			resp:        bridgeproto.PermissionResponseBody{RequestID: "r4", Behavior: "deny", OptionID: "reject_once", UpdatedInput: json.RawMessage(`{"x":1}`), SetMode: "bypassPermissions"},
+			wantOutcome: "selected",
+			wantOptID:   "reject_once",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out, acpOut bytes.Buffer
+			b := newTestBridge(&out, &acpOut)
+			b.prompts.Register(tc.resp.RequestID, nil, pendingPrompt{
+				rpcID:   json.RawMessage("99"),
+				kind:    "permission",
+				options: opts,
+			})
+			b.handlePermissionResponse(tc.resp)
+			replies := decodeLines(t, &acpOut)
+			if len(replies) != 1 {
+				t.Fatalf("got %d ACP replies, want 1", len(replies))
+			}
+			res := replies[0]["result"].(map[string]any)
+			outcome := res["outcome"].(map[string]any)
+			if outcome["outcome"] != tc.wantOutcome {
+				t.Fatalf("outcome = %v, want %q", outcome, tc.wantOutcome)
+			}
+			if tc.wantOptID != "" && outcome["optionId"] != tc.wantOptID {
+				t.Fatalf("optionId = %v, want %q", outcome["optionId"], tc.wantOptID)
+			}
+			if tc.wantOptID == "" {
+				if _, exists := outcome["optionId"]; exists {
+					t.Fatalf("cancelled outcome must not include optionId: %v", outcome)
+				}
+			}
+			if meta, ok := res["_meta"].(map[string]any); ok {
+				if _, leaked := meta["updatedInput"]; leaked {
+					t.Fatalf("deny reply must not forward updatedInput: %v", meta)
+				}
+			}
+		})
+	}
+}

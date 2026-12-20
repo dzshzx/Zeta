@@ -58,6 +58,66 @@ func TestParseAndRespondBusMultiOptionPermission(t *testing.T) {
 	}
 }
 
+func TestRespondBusFailClosedAndRejectSemantics(t *testing.T) {
+	p := &Prompt{
+		Kind:      KindPermission,
+		RequestID: "req-fc-1",
+		Input:     json.RawMessage(`{"CommandLine":"rm -rf /tmp/x"}`),
+		Options: []bridgeproto.PermissionOption{
+			{OptionID: "allow_once", Name: "Allow once", Kind: bridgeproto.PermissionAllowOnce},
+			{OptionID: "allow_always", Name: "Allow always", Kind: bridgeproto.PermissionAllowAlways},
+			{OptionID: "reject_once", Name: "Reject once", Kind: bridgeproto.PermissionRejectOnce},
+			{OptionID: "conflict", Name: "A", Kind: bridgeproto.PermissionAllowOnce},
+			{OptionID: "conflict", Name: "B", Kind: bridgeproto.PermissionRejectOnce},
+		},
+	}
+
+	// 1. ReplySelectOption 未知或冲突 option_id 必须 fail-closed 报错，不得默认 allow。
+	for _, id := range []string{"unknown_id", "conflict"} {
+		if _, err := p.RespondBus(Reply{Kind: ReplySelectOption, OptionID: id}); err == nil {
+			t.Fatalf("ReplySelectOption(%q) must fail closed", id)
+		}
+	}
+
+	// 2. ReplySelectOption 选中拒绝选项必须清空 UpdatedInput，并按 ReplyDeny 口径写 Message / Interrupt。
+	rejNoFb, err := p.RespondBus(Reply{Kind: ReplySelectOption, OptionID: "reject_once"})
+	if err != nil {
+		t.Fatalf("select reject_once without feedback: %v", err)
+	}
+	if rejNoFb.Behavior != "deny" || rejNoFb.OptionID != "reject_once" || rejNoFb.UpdatedInput != nil || !rejNoFb.Interrupt || rejNoFb.Message != RejectNoFeedback {
+		t.Fatalf("unexpected reject_once (no feedback) response: %+v", rejNoFb)
+	}
+
+	rejWithFb, err := p.RespondBus(Reply{Kind: ReplySelectOption, OptionID: "reject_once", Feedback: "  use ls instead  "})
+	if err != nil {
+		t.Fatalf("select reject_once with feedback: %v", err)
+	}
+	if rejWithFb.Behavior != "deny" || rejWithFb.OptionID != "reject_once" || rejWithFb.UpdatedInput != nil || rejWithFb.Interrupt || rejWithFb.Message != RejectWithFeedback+"use ls instead" {
+		t.Fatalf("unexpected reject_once (with feedback) response: %+v", rejWithFb)
+	}
+
+	// 3. ReplyDeny / ReplyClarify 严禁发出指向 allow_once / allow_always / 未知 / 冲突 的 OptionID。
+	for _, kind := range []ReplyKind{ReplyDeny, ReplyClarify} {
+		for _, optID := range []string{"allow_once", "allow_always", "unknown_id", "conflict"} {
+			if _, err := p.RespondBus(Reply{Kind: kind, OptionID: optID}); err == nil {
+				t.Fatalf("%s with non-reject option_id %q must fail", kind, optID)
+			}
+		}
+	}
+	// ReplyDeny 指定合法 reject_once 应正常编码。
+	okDeny, err := p.RespondBus(Reply{Kind: ReplyDeny, OptionID: "reject_once"})
+	if err != nil || okDeny.Outcome != "selected" || okDeny.OptionID != "reject_once" || okDeny.Behavior != "deny" || !okDeny.Interrupt || okDeny.Message != RejectNoFeedback {
+		t.Fatalf("unexpected valid deny response: resp=%+v err=%v", okDeny, err)
+	}
+	// p.Options 为空时 ReplyDeny / ReplyClarify 携带任意 OptionID 也必须拒绝。
+	emptyOpts := &Prompt{Kind: KindPermission, RequestID: "req-empty"}
+	for _, kind := range []ReplyKind{ReplyDeny, ReplyClarify} {
+		if _, err := emptyOpts.RespondBus(Reply{Kind: kind, OptionID: "allow_once"}); err == nil {
+			t.Fatalf("%s with option_id on empty options must fail", kind)
+		}
+	}
+}
+
 func TestParseAndRespondBusStructuredElicitation(t *testing.T) {
 	schema := json.RawMessage(`{"type":"object","required":["env"],"properties":{"env":{"type":"string","enum":["staging","prod"],"title":"Env"},"dryRun":{"type":"boolean","title":"Dry Run"}}}`)
 	raw, err := bridgeproto.EncodeFrame(

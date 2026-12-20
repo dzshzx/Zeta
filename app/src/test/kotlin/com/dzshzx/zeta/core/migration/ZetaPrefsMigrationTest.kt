@@ -15,6 +15,7 @@ import javax.xml.parsers.DocumentBuilder
 import javax.xml.parsers.DocumentBuilderFactory
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
@@ -853,5 +854,188 @@ class ZetaPrefsMigrationTest {
         assertThrows(MigrationException::class.java) {
             ZetaPrefsMigration.migratePrefsFile(badTarget)
         }
+    }
+
+    @Test
+    fun normalizesActiveHarnessCaseAndStripsAllowAllFromArchivedClaudeItems() {
+        val prefsDir = File(dir, "normalize-and-strip-allow-all").apply { mkdirs() }
+        val tasks =
+            """[{"id":"t-agy","name":"AGY大写","prompt":"p","rule":{"kind":"daily","time":"08:00"},"enabled":true,"harness":"AGY","allowAll":true,"newSession":true,"created":1767225600000,"backend":"r-direct"},{"id":"t-codex","name":"Codex带空格","prompt":"p","rule":{"kind":"daily","time":"09:00"},"enabled":true,"harness":" Codex ","newSession":true,"created":1767225600000,"backend":"r-direct"},{"id":"t-claude-implicit","name":"旧隐式带allowAll","prompt":"p","rule":{"kind":"daily","time":"10:00"},"enabled":true,"allowAll":true,"newSession":true,"created":1767225600000,"backend":"r-direct"},{"id":"t-claude-upper","name":"旧显式CLAUDE带allowAll","prompt":"p","rule":{"kind":"daily","time":"11:00"},"enabled":true,"harness":"CLAUDE","allowAll":true,"newSession":true,"created":1767225600000,"backend":"r-direct"}]"""
+        val rules =
+            """[{"id":"n-agy","name":"AGY规则大写","package":"com.example.a","appLabel":"A","prompt":"{text}","enabled":true,"harness":"AGY","allowAll":true,"created":1767225600000,"backend":"r-direct"},{"id":"n-codex","name":"Codex规则带空格","package":"com.example.b","appLabel":"B","prompt":"{text}","enabled":true,"harness":" Codex ","created":1767225600000,"backend":"r-direct"},{"id":"n-claude","name":"旧规则带allowAll","package":"com.example.c","appLabel":"C","prompt":"{text}","enabled":true,"allowAll":true,"created":1767225600000,"backend":"r-direct"}]"""
+        val target = File(prefsDir, "zeta.xml")
+        target.writeBytes(
+            SharedPrefsXmlCodec.encode(
+                linkedMapOf(
+                    "assistantHarness" to PrefValue.Str(" AGY "),
+                    "scheduledTasks" to PrefValue.Str(tasks),
+                    "notifyRules" to PrefValue.Str(rules),
+                ),
+            ),
+        )
+
+        assertEquals(MigrationResult.Migrated, ZetaPrefsMigration.migratePrefsFile(target))
+        val parsed = SharedPrefsXmlCodec.parse(target.readBytes())
+        assertEquals(PrefValue.Str("agy"), parsed["assistantHarness"])
+
+        val rawTasksJson = (parsed["scheduledTasks"] as PrefValue.Str).value
+        val rawTasksById =
+            Json.parseToJsonElement(rawTasksJson).jsonArray.associateBy {
+                it.jsonObject["id"]!!.jsonPrimitive.content
+            }
+        assertEquals(
+            "agy",
+            rawTasksById.getValue("t-agy").jsonObject["harness"]!!.jsonPrimitive.content,
+        )
+        assertTrue(rawTasksById.getValue("t-agy").jsonObject["allowAll"]!!.jsonPrimitive.boolean)
+        assertEquals(
+            "codex",
+            rawTasksById.getValue("t-codex").jsonObject["harness"]!!.jsonPrimitive.content,
+        )
+        for (id in listOf("t-claude-implicit", "t-claude-upper")) {
+            val obj = rawTasksById.getValue(id).jsonObject
+            assertFalse("归档旧 Claude 任务 $id 必须剥离 allowAll", "allowAll" in obj)
+            assertEquals("claude", obj["harness"]!!.jsonPrimitive.content)
+            assertFalse(obj["enabled"]!!.jsonPrimitive.boolean)
+            assertTrue(obj["archived"]!!.jsonPrimitive.boolean)
+        }
+
+        val activeTasks = Schedules.decode(rawTasksJson).associateBy { it.id }
+        assertEquals(setOf("t-agy", "t-codex"), activeTasks.keys)
+        assertEquals(Harnesses.AGY, activeTasks.getValue("t-agy").harness)
+        assertEquals(Harnesses.CODEX, activeTasks.getValue("t-codex").harness)
+        val archivedTasks = Schedules.decodeArchivedTasks(rawTasksJson).associateBy { it.id }
+        assertEquals(setOf("t-claude-implicit", "t-claude-upper"), archivedTasks.keys)
+
+        val rawRulesJson = (parsed["notifyRules"] as PrefValue.Str).value
+        val rawRulesById =
+            Json.parseToJsonElement(rawRulesJson).jsonArray.associateBy {
+                it.jsonObject["id"]!!.jsonPrimitive.content
+            }
+        assertEquals(
+            "agy",
+            rawRulesById.getValue("n-agy").jsonObject["harness"]!!.jsonPrimitive.content,
+        )
+        assertTrue(rawRulesById.getValue("n-agy").jsonObject["allowAll"]!!.jsonPrimitive.boolean)
+        assertEquals(
+            "codex",
+            rawRulesById.getValue("n-codex").jsonObject["harness"]!!.jsonPrimitive.content,
+        )
+        val archivedRuleObj = rawRulesById.getValue("n-claude").jsonObject
+        assertFalse("归档旧 Claude 通知规则必须剥离 allowAll", "allowAll" in archivedRuleObj)
+        assertEquals("claude", archivedRuleObj["harness"]!!.jsonPrimitive.content)
+        assertFalse(archivedRuleObj["enabled"]!!.jsonPrimitive.boolean)
+        assertTrue(archivedRuleObj["archived"]!!.jsonPrimitive.boolean)
+
+        val activeRules = NotifyRules.decode(rawRulesJson).associateBy { it.id }
+        assertEquals(setOf("n-agy", "n-codex"), activeRules.keys)
+        assertEquals(Harnesses.AGY, activeRules.getValue("n-agy").harness)
+        assertEquals(Harnesses.CODEX, activeRules.getValue("n-codex").harness)
+        val archivedRules = NotifyRules.decodeArchivedRules(rawRulesJson).associateBy { it.id }
+        assertEquals(setOf("n-claude"), archivedRules.keys)
+
+        // 磁盘 v1→v2 assistantHarness 空白/空串删键，混写大写规整为小写
+        for ((name, rawValue, expected) in
+            listOf(
+                Triple("blank", "   \t ", null),
+                Triple("empty", "", null),
+                Triple("mixed-codex", "Codex", PrefValue.Str("codex")),
+            )) {
+            val caseDir = File(dir, "assistant-harness-$name").apply { mkdirs() }
+            val caseFile = File(caseDir, "zeta.xml")
+            caseFile.writeBytes(
+                SharedPrefsXmlCodec.encode(
+                    linkedMapOf("assistantHarness" to PrefValue.Str(rawValue)),
+                ),
+            )
+            assertEquals(MigrationResult.Migrated, ZetaPrefsMigration.migratePrefsFile(caseFile))
+            val caseParsed = SharedPrefsXmlCodec.parse(caseFile.readBytes())
+            if (expected == null) {
+                assertFalse("assistantHarness=$name 应删除键", "assistantHarness" in caseParsed)
+            } else {
+                assertEquals(expected, caseParsed["assistantHarness"])
+            }
+        }
+
+        // 备份转换同步规整活跃项、剥离归档 allowAll，并兼容 SettingsBackupCore
+        val backupObj =
+            Json.parseToJsonElement(
+                    """{"assistantHarness":" AGY ","scheduledTasks":[{"id":"b1","name":"AGY任务","prompt":"p","rule":{"kind":"daily","time":"08:00"},"enabled":true,"backend":"r-1","harness":"AGY","permissionMode":"auto","newSession":true},{"id":"b2","name":"Codex任务","prompt":"p","rule":{"kind":"daily","time":"09:00"},"enabled":true,"backend":"r-1","harness":" Codex ","permissionMode":"auto","newSession":true},{"id":"b3","name":"旧Claude","prompt":"p","rule":{"kind":"daily","time":"10:00"},"enabled":true,"backend":"r-1","harness":"CLAUDE","allowAll":true,"permissionMode":"auto","newSession":true}],"notifyRules":[{"id":"r1","name":"AGY规则","package":"com.example.a","appLabel":"A","prompt":"{text}","enabled":true,"backend":"r-1","harness":"AGY","permissionMode":"default","cooldown":5,"dailyLimit":10},{"id":"r2","name":"Codex规则","package":"com.example.b","appLabel":"B","prompt":"{text}","enabled":true,"backend":"r-1","harness":" Codex ","permissionMode":"default","cooldown":5,"dailyLimit":10},{"id":"r3","name":"旧规则","package":"com.example.c","appLabel":"C","prompt":"{text}","enabled":true,"backend":"r-1","allowAll":true,"permissionMode":"default","cooldown":5,"dailyLimit":10}]}""",
+                )
+                .jsonObject
+        val migratedBackup = ZetaPrefsMigration.migrateBackupSettingsV1ToV2(backupObj)
+        assertEquals(JsonPrimitive("agy"), migratedBackup["assistantHarness"])
+        assertEquals(
+            "agy",
+            migratedBackup["scheduledTasks"]!!
+                .jsonArray[0]
+                .jsonObject["harness"]!!
+                .jsonPrimitive
+                .content,
+        )
+        assertEquals(
+            "codex",
+            migratedBackup["scheduledTasks"]!!
+                .jsonArray[1]
+                .jsonObject["harness"]!!
+                .jsonPrimitive
+                .content,
+        )
+        assertFalse("allowAll" in migratedBackup["scheduledTasks"]!!.jsonArray[2].jsonObject)
+        assertEquals(
+            "agy",
+            migratedBackup["notifyRules"]!!
+                .jsonArray[0]
+                .jsonObject["harness"]!!
+                .jsonPrimitive
+                .content,
+        )
+        assertEquals(
+            "codex",
+            migratedBackup["notifyRules"]!!
+                .jsonArray[1]
+                .jsonObject["harness"]!!
+                .jsonPrimitive
+                .content,
+        )
+        assertFalse("allowAll" in migratedBackup["notifyRules"]!!.jsonArray[2].jsonObject)
+
+        val backupJson =
+            """{"format":"zeta-settings","version":1,"app":"0.8.35","exportedAt":"2026-12-01T08:00:00+08:00","settings":$backupObj}"""
+        val parsedBackup = SettingsBackupCore.parse(backupJson) as ParsedBackup.Valid
+        assertTrue("规整后合法 v1 备份不应有跳过项：${parsedBackup.skipped}", parsedBackup.skipped.isEmpty())
+        assertEquals(JsonPrimitive("agy"), parsedBackup.values["assistantHarness"])
+
+        val writes =
+            SettingsBackupCore.writes(
+                parsedBackup,
+                SettingsBackupCore.plan(parsedBackup, emptyMap<String, Any?>()),
+            )
+        assertEquals(Harnesses.AGY, writes["assistantHarness"])
+        assertEquals(
+            setOf("AGY任务", "Codex任务"),
+            Schedules.decode(writes[Schedules.KEY] as String).map { it.name }.toSet(),
+        )
+        assertEquals(
+            setOf("AGY规则", "Codex规则"),
+            NotifyRules.decode(writes[NotifyRules.KEY] as String).map { it.name }.toSet(),
+        )
+
+        val blankBackup =
+            ZetaPrefsMigration.migrateBackupSettingsV1ToV2(
+                Json.parseToJsonElement("""{"assistantHarness":"   "}""").jsonObject,
+            )
+        assertEquals(JsonNull, blankBackup["assistantHarness"])
+        val emptyBackup =
+            ZetaPrefsMigration.migrateBackupSettingsV1ToV2(
+                Json.parseToJsonElement("""{"assistantHarness":""}""").jsonObject,
+            )
+        assertEquals(JsonNull, emptyBackup["assistantHarness"])
+        val blankParsed =
+            SettingsBackupCore.parse(
+                """{"format":"zeta-settings","version":1,"settings":{"assistantHarness":"   "}}""",
+            ) as ParsedBackup.Valid
+        assertTrue(blankParsed.skipped.isEmpty())
+        assertEquals(JsonNull, blankParsed.values["assistantHarness"])
     }
 }

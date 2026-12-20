@@ -22,33 +22,101 @@ type delegatedDenialState struct {
 }
 
 type proxyApprovalEntry struct {
-	taskID         string
-	round          int
-	generation     int
-	parentSession  string
-	childConv      *Conversation
-	origReqID      string
-	prompt         *prompt.Prompt
-	allowAlwaysIDs map[string]bool
+	taskID          string
+	round           int
+	generation      int
+	parentSession   string
+	childConv       *Conversation
+	origReqID       string
+	prompt          *prompt.Prompt
+	allowAlwaysIDs  map[string]bool
+	allowAlwaysOpts []bridgeproto.PermissionOption
 }
 
 func makeProxyReqID(taskID string, round int, origReqID string) string {
 	return fmt.Sprintf("del:%s:r%d:%s", taskID, round, origReqID)
 }
 
-func collectAllowAlwaysOptionIDs(opts []bridgeproto.PermissionOption) map[string]bool {
-	var ids map[string]bool
+func collectAllowAlwaysOptions(opts []bridgeproto.PermissionOption) (map[string]bool, []bridgeproto.PermissionOption) {
+	var (
+		ids    map[string]bool
+		copied []bridgeproto.PermissionOption
+	)
 	for _, o := range opts {
-		if o.Kind == bridgeproto.PermissionAllowAlways {
-			if id := strings.TrimSpace(o.OptionID); id != "" {
-				if ids == nil {
-					ids = map[string]bool{}
-				}
-				ids[id] = true
+		if o.Kind != bridgeproto.PermissionAllowAlways {
+			continue
+		}
+		copied = append(copied, o)
+		if id := strings.TrimSpace(o.OptionID); id != "" {
+			if ids == nil {
+				ids = map[string]bool{}
+			}
+			ids[id] = true
+		}
+	}
+	return ids, copied
+}
+
+func (e *proxyApprovalEntry) pickSafeAllowOnceID() string {
+	if e == nil || e.prompt == nil {
+		return ""
+	}
+	for _, o := range e.prompt.Options {
+		if o.Kind != bridgeproto.PermissionAllowOnce {
+			continue
+		}
+		id := strings.TrimSpace(o.OptionID)
+		if id == "" || e.allowAlwaysIDs[id] {
+			continue
+		}
+		if kind, ok := e.prompt.OptionKindByID(id); ok && kind == bridgeproto.PermissionAllowOnce {
+			return id
+		}
+	}
+	return ""
+}
+
+func (e *proxyApprovalEntry) matchesAllowAlwaysAnswer(answers map[string]string) bool {
+	if e == nil || len(e.allowAlwaysOpts) == 0 {
+		return false
+	}
+	for _, v := range answers {
+		ans := strings.TrimSpace(v)
+		if ans == "" {
+			continue
+		}
+		for _, o := range e.allowAlwaysOpts {
+			if id := strings.TrimSpace(o.OptionID); id != "" && strings.EqualFold(id, ans) {
+				return true
+			}
+			if name := strings.TrimSpace(o.Name); name != "" && strings.EqualFold(name, ans) {
+				return true
 			}
 		}
 	}
-	return ids
+	return false
+}
+
+func (e *proxyApprovalEntry) hasAllowedOptionMatch(answers map[string]string) bool {
+	if e == nil || e.prompt == nil || len(e.prompt.Options) == 0 || len(answers) != 1 {
+		return false
+	}
+	var ans string
+	for _, v := range answers {
+		ans = strings.TrimSpace(v)
+	}
+	if ans == "" {
+		return false
+	}
+	for _, o := range e.prompt.Options {
+		if id := strings.TrimSpace(o.OptionID); id != "" && strings.EqualFold(id, ans) {
+			return true
+		}
+		if name := strings.TrimSpace(o.Name); name != "" && strings.EqualFold(name, ans) {
+			return true
+		}
+	}
+	return false
 }
 
 func clonePromptForProxy(src *prompt.Prompt, proxyReqID, taskID, harness, session, title string, round int) *prompt.Prompt {
@@ -107,15 +175,17 @@ func (m *Manager) syncChildPromptsToParent(child *Conversation, taskID string, r
 			continue
 		}
 		pid := makeProxyReqID(taskID, round, p.RequestID)
+		alwaysIDs, alwaysOpts := collectAllowAlwaysOptions(p.Options)
 		prepared[pid] = &proxyApprovalEntry{
-			taskID:         taskID,
-			round:          round,
-			generation:     generation,
-			parentSession:  parentSession,
-			childConv:      child,
-			origReqID:      p.RequestID,
-			prompt:         clonePromptForProxy(p, pid, taskID, childHarness, childSession, childTitle, round),
-			allowAlwaysIDs: collectAllowAlwaysOptionIDs(p.Options),
+			taskID:          taskID,
+			round:           round,
+			generation:      generation,
+			parentSession:   parentSession,
+			childConv:       child,
+			origReqID:       p.RequestID,
+			prompt:          clonePromptForProxy(p, pid, taskID, childHarness, childSession, childTitle, round),
+			allowAlwaysIDs:  alwaysIDs,
+			allowAlwaysOpts: alwaysOpts,
 		}
 	}
 
@@ -439,6 +509,26 @@ func (m *Manager) tryAnswerProxyPrompt(parentConv *Conversation, requestID strin
 				return true, fmt.Errorf("delegated allow reply cannot select reject option_id %q", optID)
 			}
 			isReject = true
+		}
+	}
+	if len(entry.allowAlwaysOpts) > 0 {
+		switch reply.Kind {
+		case prompt.ReplyAllow:
+			if strings.TrimSpace(reply.OptionID) == "" {
+				allowOnceID := entry.pickSafeAllowOnceID()
+				if allowOnceID == "" {
+					return true, locales.Err("errDelegatedElevationDenied")
+				}
+				reply.OptionID = allowOnceID
+			}
+		case prompt.ReplyAnswer:
+			// RespondBus(ReplyAnswer) 不透传 OptionID，始终需拦截命中 allow_always 或会默认回退到 allow_always 的答案。
+			if entry.matchesAllowAlwaysAnswer(reply.Answers) {
+				return true, locales.Err("errDelegatedElevationDenied")
+			}
+			if !entry.hasAllowedOptionMatch(reply.Answers) && entry.pickSafeAllowOnceID() == "" {
+				return true, locales.Err("errDelegatedElevationDenied")
+			}
 		}
 	}
 	var denialSeq uint64

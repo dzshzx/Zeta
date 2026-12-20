@@ -265,6 +265,10 @@ func (s *CommandStore) RememberFor(harness, cwd string, list json.RawMessage) {
 		}
 		delete(s.byKey, oldest)
 	}
+	if s.loadErr != nil {
+		log.Print("commands.json load failed, skipping save to preserve file: ", s.loadErr)
+		return
+	}
 	if err := s.save(); err != nil {
 		log.Print("记下斜杠命令：", err)
 	}

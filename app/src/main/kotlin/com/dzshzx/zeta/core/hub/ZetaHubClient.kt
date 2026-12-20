@@ -1198,7 +1198,10 @@ class ZetaHubClient(
         private fun awaitLostDone() {
             if (Thread.currentThread() === readThread) return
             runCatching {
-                lostDone.await(EXIT_WAIT_MS + STDERR_WAIT_MS + 500L, TimeUnit.MILLISECONDS)
+                lostDone.await(
+                    EXIT_WAIT_MS + 2 * DESTROY_WAIT_MS + STDERR_WAIT_MS + 500L,
+                    TimeUnit.MILLISECONDS,
+                )
             }
         }
 

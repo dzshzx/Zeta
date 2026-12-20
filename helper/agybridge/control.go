@@ -362,7 +362,9 @@ func (b *bridge) controlSetModel(model string) error {
 	}
 	if isDefault && defEffort != "" {
 		var curEffort string
-		b.RunOnLoop(func() { curEffort = b.currentEffort })
+		if !b.RunOnLoop(func() { curEffort = b.currentEffort }) {
+			return nil
+		}
 		if curEffort != defEffort {
 			if err := b.setConfigOption("thought_level", defEffort); err != nil {
 				return err

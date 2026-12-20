@@ -2,6 +2,8 @@ package usagestats
 
 import (
 	"bytes"
+	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -603,5 +605,47 @@ func TestDBTxRollsBackAndResetsOnPanic(t *testing.T) {
 		return err
 	}); err != nil {
 		t.Fatalf("panic 后后续事务失败: %v", err)
+	}
+}
+
+func TestEnableWALRejectsNonWALForFileDB(t *testing.T) {
+	t.Parallel()
+	mem, err := openSQLite(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mem.Close()
+	if err := mem.enableWAL(":memory:"); err != nil {
+		t.Fatalf(":memory: 应允许返回 memory 模式，实际报错: %v", err)
+	}
+
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "usage.db")
+	initDB, err := openSQLite(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := createSchema(initDB); err != nil {
+		initDB.Close()
+		t.Fatal(err)
+	}
+	if err := initDB.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// immutable=1 下的文件库无法切换到 WAL，PRAGMA journal_mode=WAL 返回非 wal，enableWAL 必须显式报错。
+	rawSQL, err := sql.Open("sqlite", "file:"+sqliteURIPathEscaper.Replace(filepath.ToSlash(dbPath))+"?immutable=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rawSQL.Close()
+	conn, err := rawSQL.Conn(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	ro := &DB{conn: conn, db: rawSQL, stmts: map[string]*sql.Stmt{}}
+	if err := ro.enableWAL(dbPath); err == nil {
+		t.Fatal("非 :memory: 文件库未能进入 WAL 模式时 enableWAL 必须返回错误")
 	}
 }

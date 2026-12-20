@@ -122,7 +122,7 @@ func openDB(dataDir string) (*DB, error) {
 			return nil, merr
 		}
 		if !strings.EqualFold(mode, "wal") {
-			if _, err := db.Exec("PRAGMA journal_mode=WAL"); err != nil {
+			if err := db.enableWAL(path); err != nil {
 				db.Close()
 				return nil, err
 			}
@@ -153,7 +153,7 @@ func openDB(dataDir string) (*DB, error) {
 		return nil, fmt.Errorf("usage.db schema version %d 不受支持，拒绝打开", ver)
 	}
 
-	if _, err := db.Exec("PRAGMA journal_mode=WAL"); err != nil {
+	if err := db.enableWAL(path); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -307,6 +307,21 @@ func (d *DB) journalMode() (string, error) {
 		return "", err
 	}
 	return jsonText(v), nil
+}
+
+func (d *DB) enableWAL(path string) error {
+	v, err := d.Scalar("PRAGMA journal_mode=WAL")
+	if err != nil {
+		return err
+	}
+	mode := ""
+	if v != nil {
+		mode = strings.ToLower(strings.TrimSpace(jsonText(v)))
+	}
+	if path != ":memory:" && mode != "wal" {
+		return fmt.Errorf("无法为 %s 启用 WAL 模式（实际返回 %q）", path, mode)
+	}
+	return nil
 }
 
 func (d *DB) hasUserTables() (bool, error) {

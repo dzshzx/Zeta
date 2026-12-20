@@ -27,7 +27,6 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 import org.w3c.dom.Element
 import org.w3c.dom.Node
 import org.xml.sax.Attributes
@@ -248,9 +247,10 @@ internal object ZetaPrefsMigration {
     /**
      * SAF v1 备份与 `zeta.xml` 共用的核心字段转换：
      * - `scheduledTasks` 与 `notifyRules` 中缺失或为 `"claude"` 的项显式补 `"harness":"claude"`，并置
-     *   `enabled=false` + `archived=true`（绝不静默改写为 `"agy"`）；
-     * - `assistantHarness` 为 `"claude"` 时清空为跟随主机默认（`null`）；
-     * - 显式指定其他工具（如 `"agy"` / `"codex"`）的任务与规则原样保留。
+     *   `enabled=false` + `archived=true`、移除 `"allowAll"`（绝不静默改写为 `"agy"`）；
+     * - `assistantHarness` 经 `trim().lowercase(Locale.ROOT)` 规整：空串/空白或 `"claude"` 时清空为
+     *   跟随主机默认（`null`），其余值写回小写；
+     * - 显式指定其他工具（如 `"agy"` / `"codex"`）的任务与规则保留，并将 `"harness"` 规整为小写。
      */
     fun migrateBackupSettingsV1ToV2(settings: JsonObject): JsonObject {
         val out = LinkedHashMap<String, JsonElement>(settings.size)
@@ -262,13 +262,13 @@ internal object ZetaPrefsMigration {
                         if (value is JsonArray) migrateLegacyHarnessArray(value, strict = false)
                         else value
                     KEY_ASSISTANT_HARNESS -> {
-                        val text =
-                            (value as? JsonPrimitive)
-                                ?.takeIf { it.isString }
-                                ?.contentOrNull
-                                ?.trim()
-                                ?.lowercase(Locale.ROOT)
-                        if (text == LEGACY_CLAUDE_HARNESS) JsonNull else value
+                        if (value is JsonPrimitive && value.isString) {
+                            val text = value.content.trim().lowercase(Locale.ROOT)
+                            if (text.isEmpty() || text == LEGACY_CLAUDE_HARNESS) JsonNull
+                            else JsonPrimitive(text)
+                        } else {
+                            value
+                        }
                     }
                     else -> value
                 }
@@ -317,11 +317,21 @@ internal object ZetaPrefsMigration {
                     return item
                 }
             }
-        if (harnessValue != null && harnessValue.lowercase(Locale.ROOT) != LEGACY_CLAUDE_HARNESS) {
-            return item
+        if (harnessValue != null) {
+            val normalized = harnessValue.lowercase(Locale.ROOT)
+            if (normalized != LEGACY_CLAUDE_HARNESS) {
+                if (harnessElement is JsonPrimitive && harnessElement.content == normalized) {
+                    return item
+                }
+                val out = LinkedHashMap<String, JsonElement>(item.size)
+                out.putAll(item)
+                out["harness"] = JsonPrimitive(normalized)
+                return JsonObject(out)
+            }
         }
         val out = LinkedHashMap<String, JsonElement>(item.size + 2)
         out.putAll(item)
+        out.remove("allowAll")
         out["harness"] = JsonPrimitive(LEGACY_CLAUDE_HARNESS)
         out["enabled"] = JsonPrimitive(false)
         out["archived"] = JsonPrimitive(true)
@@ -343,8 +353,12 @@ internal object ZetaPrefsMigration {
                     out[key] = PrefValue.Str(migrated)
                 }
                 KEY_ASSISTANT_HARNESS -> {
-                    val text = (value as? PrefValue.Str)?.value?.trim()?.lowercase(Locale.ROOT)
-                    if (text != LEGACY_CLAUDE_HARNESS) {
+                    if (value is PrefValue.Str) {
+                        val text = value.value.trim().lowercase(Locale.ROOT)
+                        if (text.isNotEmpty() && text != LEGACY_CLAUDE_HARNESS) {
+                            out[key] = PrefValue.Str(text)
+                        }
+                    } else {
                         out[key] = value
                     }
                 }

@@ -1694,4 +1694,73 @@ func TestDelegationFailurePrecedenceAfterDenialProgressAndQuota(t *testing.T) {
 		t.Fatalf("ReplyAllow 带首尾空白合法 allow_once 应成功: handled=%v err=%v", handled, err)
 	}
 	link10.emit(host.Exit{Code: 0})
+
+	// 11. 仅有 allow_always 的委派子权限卡：必须拒绝空 OptionID ReplyAllow、匹配 allow_always ID/Name 的 ReplyAnswer 及会默认回退到 allow_always 的 ReplyAnswer。
+	taskAlwaysOnly, link11 := startTask("验证仅有 allow_always 时阻断隐式提权")
+	link11.emit(host.Line{N: 1, Data: []byte(busOut("agy", bridgeproto.PermissionRequestBody{
+		RequestID:  "req-always-only",
+		ToolName:   "run_command",
+		ToolCallID: "tu-always-only",
+		Options: []bridgeproto.PermissionOption{
+			{OptionID: "opt-only-always", Name: "Always allow command", Kind: bridgeproto.PermissionAllowAlways},
+		},
+	}))})
+	proxyAlwaysOnlyID := waitDelegatedProxyID(t, m, parentSid, taskAlwaysOnly.TaskID)
+	for _, tc := range []struct {
+		name  string
+		reply prompt.Reply
+	}{
+		{"allow_empty_option", prompt.Reply{Kind: prompt.ReplyAllow}},
+		{"answer_match_id_fold", prompt.Reply{Kind: prompt.ReplyAnswer, Answers: map[string]string{"q": "OPT-ONLY-ALWAYS"}}},
+		{"answer_match_name_fold", prompt.Reply{Kind: prompt.ReplyAnswer, Answers: map[string]string{"q": "always allow command"}}},
+		{"answer_fallback_always", prompt.Reply{Kind: prompt.ReplyAnswer, Answers: map[string]string{"q": "unrelated answer"}}},
+	} {
+		var locErr *locales.Error
+		if handled, err := m.tryAnswerProxyPrompt(parentConv, proxyAlwaysOnlyID, tc.reply); !handled || !errors.As(err, &locErr) || locErr.Key != "errDelegatedElevationDenied" {
+			t.Fatalf("用例 %s 必须返回 errDelegatedElevationDenied: handled=%v err=%v", tc.name, handled, err)
+		}
+	}
+	if ps := m.delegatedPromptsForParent(parentSid); len(ps) != 1 || ps[0].RequestID != proxyAlwaysOnlyID {
+		t.Fatalf("被拒后代理审批卡应仍保留等待用户拒绝: %+v", ps)
+	}
+	link11.emit(host.Exit{Code: 1, Stderr: "stopped"})
+
+	// 12. 同时有 allow_once + allow_always 时：空 OptionID ReplyAllow 钉死发 allow_once；匹配 allow_always 名称/ID 的 ReplyAnswer 仍被拒绝。
+	taskPinOnce, link12 := startTask("验证同时有 allow_once 与 allow_always 时钉死 allow_once")
+	link12.emit(host.Line{N: 1, Data: []byte(busOut("agy", bridgeproto.PermissionRequestBody{
+		RequestID:  "req-pin-once",
+		ToolName:   "run_command",
+		ToolCallID: "tu-pin-once",
+		Options: []bridgeproto.PermissionOption{
+			{OptionID: "opt-always-2", Name: "Always trust", Kind: bridgeproto.PermissionAllowAlways},
+			{OptionID: "opt-once-2", Name: "Allow once", Kind: bridgeproto.PermissionAllowOnce},
+			{OptionID: "opt-reject-2", Name: "Reject", Kind: bridgeproto.PermissionRejectOnce},
+		},
+	}))})
+	proxyPinID := waitDelegatedProxyID(t, m, parentSid, taskPinOnce.TaskID)
+	var locErr *locales.Error
+	if handled, err := m.tryAnswerProxyPrompt(parentConv, proxyPinID, prompt.Reply{Kind: prompt.ReplyAnswer, Answers: map[string]string{"q": "always trust"}}); !handled || !errors.As(err, &locErr) || locErr.Key != "errDelegatedElevationDenied" {
+		t.Fatalf("匹配 allow_always Name 的 ReplyAnswer 必须被拒绝: handled=%v err=%v", handled, err)
+	}
+	if handled, err := m.tryAnswerProxyPrompt(parentConv, proxyPinID, prompt.Reply{Kind: prompt.ReplyAllow}); !handled || err != nil {
+		t.Fatalf("空 OptionID ReplyAllow 应钉死为 allow_once 并放行: handled=%v err=%v", handled, err)
+	}
+	var sawPinnedOnce, sawAlways bool
+	link12.mu.Lock()
+	for _, b := range link12.sent {
+		s := string(b)
+		if strings.Contains(s, `"req-pin-once"`) {
+			if strings.Contains(s, `"opt-once-2"`) {
+				sawPinnedOnce = true
+			}
+			if strings.Contains(s, `"opt-always-2"`) {
+				sawAlways = true
+			}
+		}
+	}
+	link12.mu.Unlock()
+	if !sawPinnedOnce || sawAlways {
+		t.Fatalf("子进程应收到显式钉死的 opt-once-2 且绝不收到 opt-always-2: sawPinnedOnce=%v sawAlways=%v", sawPinnedOnce, sawAlways)
+	}
+	link12.emit(host.Exit{Code: 0})
 }
