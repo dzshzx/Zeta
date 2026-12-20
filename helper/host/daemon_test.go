@@ -1028,10 +1028,9 @@ func TestDirAliveProtectsLiveV8MetaPID(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	mark := testName + "/" + liveKey
 	cmd := exec.Command("bash", "-c", "echo ready; exec sleep 60")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Env = append(os.Environ(), "ZETA_HOST="+mark)
+	cmd.Env = buildChildEnv(os.Environ(), home, testName, liveKey, "")
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)

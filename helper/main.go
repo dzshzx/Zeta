@@ -9,6 +9,7 @@
 //	file-asset <文档> <资源>  仅在文档目录内打开 HTML 资源，直接输出原始字节
 //	archive-entry <压缩包> <条目> [<上限>] 流式解压压缩包内的单个常规文件条目，直接输出原始字节
 //	phone-mcp <包名> [<标识>] 把标准输入输出接到这个包的 Zeta 手机工具（MCP），要 root
+//	phone-wake <hub|agent|send> 极轻量手机按需唤醒通道（主机常驻监听、手机 root 出站长连、本机回环触发）
 //	host-run [参数] -- [CLI 参数] 独立托管守护进程，负责管理单个 CLI 或进程内桥接的生命周期与 host.sock，见 helper/host
 //	serve                常驻连接：一行一个 JSON 的请求和推送，除 ping 外都转给核心，见 serve.go
 //	core                 常驻的核心进程：在 ~/.cache/<ZETA_NAME>/core/core.sock 上听，管对话、会话列表、配置、账号与额度（见 helper/core、corehandlers.go）；
@@ -48,6 +49,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/phonehub"
 	"github.com/dzshzx/Zeta/helper/internal/phonemcp"
 	"github.com/dzshzx/Zeta/helper/internal/phoneuse"
+	"github.com/dzshzx/Zeta/helper/internal/phonewake"
 	"github.com/dzshzx/Zeta/helper/internal/ready"
 	"github.com/dzshzx/Zeta/helper/internal/sessions"
 	"github.com/dzshzx/Zeta/helper/reading"
@@ -58,7 +60,7 @@ import (
 
 const usageText = "usage: session-start | file-asset <document> <asset> | archive-entry <archive> <entry> [<limit>]" +
 	" | usage [...] | switch [...]" +
-	" | phone-mcp <package> [<client key>] | phone-use | host-run [flags] -- [args] | serve | core"
+	" | phone-mcp <package> [<client key>] | phone-use | phone-wake <hub|agent|send> | host-run [flags] -- [args] | serve | core"
 
 var errUsage = errors.New(usageText)
 
@@ -79,6 +81,9 @@ func main() {
 	}
 	if len(os.Args) > 1 && os.Args[1] == "phone-mcp" {
 		os.Exit(phonemcp.Run(phonemcp.RealBridge, os.Args[2:], relayFile(os.Stdin, os.O_RDONLY), os.Stdout, os.Stderr))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "phone-wake" {
+		os.Exit(phonewake.Run(os.Args[2:], os.Stdout, os.Stderr))
 	}
 	if len(os.Args) > 1 && os.Args[1] == "host-run" {
 		os.Exit(runHostDaemon(os.Args[2:]))
