@@ -28,7 +28,7 @@ func TestRegisteredMethodsIncludesCoreProtocol(t *testing.T) {
 	}
 	for _, mustHave := range []string{
 		"state.delta", "app.set_timezone",
-		"probe", "add", "remove", "open", "new", "close", "list", "backend",
+		"hostkey.fetch", "probe", "add", "remove", "open", "new", "close", "list", "backend",
 		"device.setkey", "device.trust_hostkey", "device.clear_key", "device.check",
 		"dirpicker.open", "dirpicker.go", "dirpicker.set", "dirpicker.confirm", "dirpicker.close", "device.setcwd",
 		"prefs", "prefs.set", "pins.list", "pins.import",

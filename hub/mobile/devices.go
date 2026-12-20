@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
@@ -50,12 +51,28 @@ type (
 	pinsImportParams struct {
 		Pins []string `json:"pins"`
 	}
+	hostKeyFetchParams struct {
+		Target string `json:"target"`
+	}
 	probeParams struct {
 		Target   string `json:"target"`
 		Expected string `json:"expected,omitempty"`
 		Key      string `json:"key,omitempty"`
 	}
 )
+
+const (
+	probeTokenTTL  = 10 * time.Minute
+	maxProbeTokens = 32
+)
+
+// HostKeyReply 是 hostkey.fetch（两步 TOFU 第一步）的应答，仅包含远端主机公钥与 SHA-256 指纹，不触发认证。
+type HostKeyReply struct {
+	Target      string `json:"target"`
+	HostKey     string `json:"host_key"`
+	Fingerprint string `json:"fingerprint"`
+	Algorithm   string `json:"algorithm"`
+}
 
 type optBool struct {
 	set bool
@@ -133,6 +150,7 @@ func init() {
 		}
 		return ok, c.hub.RenameHost(p.ID, p.Name)
 	})
+	blocking("hostkey.fetch", func(c *Core, p hostKeyFetchParams) (any, error) { return c.fetchHostKey(p) })
 	blocking("probe", func(c *Core, p probeParams) (any, error) { return c.probe(p) })
 	blocking("device.setkey", func(c *Core, p deviceKeyParams) (any, error) { return c.setDeviceKey(p) })
 	onLoop("device.trust_hostkey", func(c *Core, p deviceHostKeyParams) (any, error) { return c.trustDeviceHostKey(p) })
@@ -209,16 +227,77 @@ func (c *Core) clearHostsKey(key string) error {
 	return updateErr
 }
 
+func (c *Core) fetchHostKey(p hostKeyFetchParams) (HostKeyReply, error) {
+	target := strings.TrimSpace(p.Target)
+	if target == "" {
+		return HostKeyReply{}, &sshlink.Error{Code: sshlink.CodeBadDirectTarget}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), sshlink.ProbeTimeout)
+	defer cancel()
+	info, err := c.hub.FetchHostKey(ctx, target)
+	if err != nil {
+		return HostKeyReply{}, err
+	}
+	return HostKeyReply{
+		Target:      target,
+		HostKey:     info.HostKey,
+		Fingerprint: info.Fingerprint,
+		Algorithm:   info.Algorithm,
+	}, nil
+}
+
+func (c *Core) probeVerified(target, expected, key string) (host.Found, error) {
+	expected = strings.TrimSpace(expected)
+	if expected == "" {
+		return host.Found{}, &sshlink.Error{Code: sshlink.CodeMissingHostKey, Arg: sshlink.DisplayTarget(target)}
+	}
+	if sshlink.ParseHostKey(expected) == nil {
+		return host.Found{}, &sshlink.Error{Code: sshlink.CodeCorruptHostKey}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), sshlink.ProbeTimeout)
+	defer cancel()
+	return c.hub.ProbeVerified(ctx, target, expected, key)
+}
+
+func (c *Core) pruneProbesLocked(now time.Time) {
+	for tok, p := range c.probes {
+		if p.at.IsZero() || !now.Before(p.at.Add(probeTokenTTL)) {
+			delete(c.probes, tok)
+		}
+	}
+}
+
+func (c *Core) storeProbeLocked(token string, p probed, now time.Time) {
+	c.pruneProbesLocked(now)
+	for len(c.probes) >= maxProbeTokens {
+		var oldestTok string
+		var oldestAt time.Time
+		for tok, cur := range c.probes {
+			if oldestTok == "" || cur.at.Before(oldestAt) || (cur.at.Equal(oldestAt) && tok < oldestTok) {
+				oldestTok = tok
+				oldestAt = cur.at
+			}
+		}
+		delete(c.probes, oldestTok)
+	}
+	p.at = now
+	c.probes[token] = p
+}
+
 func (c *Core) probe(p probeParams) (Probed, error) {
 	target := strings.TrimSpace(p.Target)
-	f, err := c.hub.Probe(target, p.Expected, p.Key)
+	if target == "" {
+		return Probed{}, &sshlink.Error{Code: sshlink.CodeBadDirectTarget}
+	}
+	f, err := c.probeVerified(target, p.Expected, p.Key)
 	if err != nil {
 		return probeError(err)
 	}
 	matched := cmp.Or(strings.TrimSpace(p.Key), f.MatchedKey)
 	token := sshlink.NewID()
+	now := time.Now()
 	c.mu.Lock()
-	c.probes[token] = probed{target: target, key: matched, found: f}
+	c.storeProbeLocked(token, probed{target: target, key: matched, found: f}, now)
 	c.mu.Unlock()
 	return probedFromFound(f, token, matched, nil), nil
 }
@@ -299,7 +378,7 @@ func (c *Core) checkDevice(id string) (Probed, error) {
 	if !found {
 		return Probed{}, locales.Err(locales.MobileDeviceGone)
 	}
-	f, err := c.hub.Probe(x.Target, x.HostKey, x.Key)
+	f, err := c.probeVerified(x.Target, x.HostKey, x.Key)
 	if err != nil {
 		return probeError(err)
 	}

@@ -618,6 +618,44 @@ class HubWireTest {
     }
 
     @Test
+    fun hostKeyFetchAndProbeParamsWireFollowPinnedTofuContract() {
+        val fetchParams =
+            HubWireJson.encodeObject(
+                FetchHostKeyParamsWire.serializer(),
+                FetchHostKeyParamsWire(target = "me@example.com:2222"),
+            )
+        assertEquals(JsonPrimitive("me@example.com:2222"), fetchParams["target"])
+        assertEquals(1, fetchParams.size)
+
+        val hostKeyInfo =
+            HubWireJson.strictContractJson.decodeFromString(
+                HostKeyInfoWire.serializer(),
+                """{"target":"me@example.com:2222","host_key":"hk-b64","fingerprint":"SHA256:abc","algorithm":"ssh-ed25519"}""",
+            )
+        assertEquals("me@example.com:2222", hostKeyInfo.target)
+        assertEquals("hk-b64", hostKeyInfo.hostKey)
+        assertEquals("SHA256:abc", hostKeyInfo.fingerprint)
+        assertEquals("ssh-ed25519", hostKeyInfo.algorithm)
+
+        val probeWithoutKey =
+            HubWireJson.encodeObject(
+                ProbeParamsWire.serializer(),
+                ProbeParamsWire(target = "me@example.com", expected = "hk-b64"),
+            )
+        assertEquals(JsonPrimitive("me@example.com"), probeWithoutKey["target"])
+        assertEquals(JsonPrimitive("hk-b64"), probeWithoutKey["expected"])
+        assertFalse("key 为 null 时应省略", "key" in probeWithoutKey)
+
+        val probeWithKey =
+            HubWireJson.encodeObject(
+                ProbeParamsWire.serializer(),
+                ProbeParamsWire(target = "me@example.com", expected = "hk-b64", key = "k-1"),
+            )
+        assertEquals(JsonPrimitive("hk-b64"), probeWithKey["expected"])
+        assertEquals(JsonPrimitive("k-1"), probeWithKey["key"])
+    }
+
+    @Test
     fun decodeBase64ValidatesAndWrapsInvalidInputInHubFormatException() {
         assertArrayEquals(ByteArray(0), HubWireJson.decodeBase64(null))
         assertArrayEquals(ByteArray(0), HubWireJson.decodeBase64(""))

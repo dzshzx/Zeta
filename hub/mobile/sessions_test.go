@@ -22,7 +22,7 @@ func addDevice(t *testing.T, c *Core, d *hubtest.Devices, list ...hostlink.Sessi
 	if d.OnChat == nil {
 		d.OnChat = func(l *hubtest.ChatLink) { l.Connect() }
 	}
-	p := call[Probed](t, c, "probe", map[string]string{"target": "me@box"})
+	p := probeDevice(t, c, "me@box", "")
 	call[AddReply](t, c, "add", map[string]string{"token": p.Token})
 	id := fullState(t, c).Devices[0].ID
 	d.Push(id, hostlink.SessionsUpdate{Full: true, Upsert: list})
@@ -381,9 +381,9 @@ func TestLookupAnyParallelCancelsSlowHost(t *testing.T) {
 	c, d := newCore(t)
 	d.OnChat = func(l *hubtest.ChatLink) { l.Connect() }
 
-	p1 := call[Probed](t, c, "probe", map[string]string{"target": "me@slow"})
+	p1 := probeDevice(t, c, "me@slow", "")
 	call[AddReply](t, c, "add", map[string]string{"token": p1.Token})
-	p2 := call[Probed](t, c, "probe", map[string]string{"target": "me@fast"})
+	p2 := probeDevice(t, c, "me@fast", "")
 	call[AddReply](t, c, "add", map[string]string{"token": p2.Token})
 	devs := fullState(t, c).Devices
 	if len(devs) != 2 {
@@ -446,7 +446,7 @@ func TestBrokenSettingsMarksDevicesDegraded(t *testing.T) {
 		t.Fatalf("broken settings full state should mark devices_degraded=true: %+v", dc.state)
 	}
 
-	p := call[Probed](t, c, "probe", map[string]string{"target": "me@recovered"})
+	p := probeDevice(t, c, "me@recovered", "")
 	call[AddReply](t, c, "add", map[string]string{"token": p.Token})
 	dc.pull(t, c)
 	if dc.state.DevicesDegraded || len(dc.state.Devices) != 1 {
@@ -458,7 +458,7 @@ func TestLookupAnyRemoteSharedSetsCanEndFalse(t *testing.T) {
 	c, d := newCore(t)
 	d.OnChat = func(l *hubtest.ChatLink) { l.Connect() }
 
-	p := call[Probed](t, c, "probe", map[string]string{"target": "me@box"})
+	p := probeDevice(t, c, "me@box", "")
 	call[AddReply](t, c, "add", map[string]string{"token": p.Token})
 	devID := fullState(t, c).Devices[0].ID
 
@@ -514,7 +514,7 @@ func TestLookupSingleBackendProjectionAndErrors(t *testing.T) {
 	c, d := newCore(t)
 	d.OnChat = func(l *hubtest.ChatLink) { l.Connect() }
 
-	p := call[Probed](t, c, "probe", map[string]string{"target": "me@box"})
+	p := probeDevice(t, c, "me@box", "")
 	call[AddReply](t, c, "add", map[string]string{"token": p.Token})
 	devID := fullState(t, c).Devices[0].ID
 

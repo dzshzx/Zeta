@@ -183,9 +183,11 @@ internal constructor(
             override fun parseKey(keyText: String, passphrase: String) =
                 zetaHub.parseKey(keyText, passphrase)
 
+            override suspend fun fetchHostKey(target: String) = zetaHub.fetchHostKey(target)
+
             override fun probe(
                 target: String,
-                expectedHostKey: String?,
+                expectedHostKey: String,
                 key: String?,
             ) = zetaHub.probe(target, expectedHostKey, key)
 

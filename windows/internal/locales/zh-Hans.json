@@ -3806,6 +3806,70 @@
       }
     }
   },
+  "devicesFetchingFingerprint": "正在获取指纹…",
+  "@devicesFetchingFingerprint": {
+    "description": "添加设备第一步：正在握手获取主机公钥指纹时按钮或状态文字。"
+  },
+  "devicesVerifyTitle": "确认主机指纹",
+  "@devicesVerifyTitle": {
+    "description": "首次添加远程设备时，确认主机指纹弹窗的标题。"
+  },
+  "devicesVerifyMessage": "地址：{target}\n算法：{algorithm}\n指纹：{fingerprint}\n\n确认此指纹属于你要连接的设备后，再继续完成身份认证并添加。",
+  "@devicesVerifyMessage": {
+    "description": "首次添加远程设备时，确认主机指纹弹窗的正文（尚未发送私钥或认证）。",
+    "placeholders": {
+      "target": {
+        "type": "String",
+        "example": "me@box"
+      },
+      "algorithm": {
+        "type": "String",
+        "example": "ssh-ed25519"
+      },
+      "fingerprint": {
+        "type": "String",
+        "example": "SHA256:AbCd…"
+      }
+    }
+  },
+  "devicesTrustAndAdd": "信任并添加",
+  "@devicesTrustAndAdd": {
+    "description": "确认主机指纹弹窗里的主按钮：钉扎当前指纹并继续认证添加设备。"
+  },
+  "devicesVerifyChangedTitle": "主机指纹已变更",
+  "@devicesVerifyChangedTitle": {
+    "description": "添加设备第 1 步到第 2 步之间主机公钥发生变化时，警告弹窗的标题。"
+  },
+  "devicesVerifyChangedMessage": "已拒绝添加「{target}」。在确认指纹后，对方返回了不同的主机密钥。\n\n原指纹：{previous}\n新算法：{algorithm}\n新指纹：{fingerprint}\n\n请确认该设备确实更换了密钥后再基于新指纹重新确认；若无法确认，请取消。",
+  "@devicesVerifyChangedMessage": {
+    "description": "添加设备两步握手期间主机指纹变化时的警告正文，尚未将设备加入列表。",
+    "placeholders": {
+      "target": {
+        "type": "String",
+        "example": "me@box"
+      },
+      "previous": {
+        "type": "String",
+        "example": "SHA256:AbCd…"
+      },
+      "algorithm": {
+        "type": "String",
+        "example": "ssh-ed25519"
+      },
+      "fingerprint": {
+        "type": "String",
+        "example": "SHA256:XyZw…"
+      }
+    }
+  },
+  "devicesTrustNewAndAdd": "信任新指纹并添加",
+  "@devicesTrustNewAndAdd": {
+    "description": "两步握手期间主机指纹变更后，用户基于新指纹重新确认并继续认证添加的主按钮。"
+  },
+  "devicesHostKeyMissing": "未获取到有效的主机公钥",
+  "@devicesHostKeyMissing": {
+    "description": "添加设备第 1 步握手未返回有效主机公钥时的错误说明。"
+  },
   "deviceCheck": "检查连接",
   "@deviceCheck": {
     "description": "设备页的一行：点了照记下的指纹和私钥连一次。"

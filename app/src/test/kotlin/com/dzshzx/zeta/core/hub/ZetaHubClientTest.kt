@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.core.hub
 
+import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.TestDir
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.HubExit
@@ -24,6 +25,7 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -757,7 +759,17 @@ class ZetaHubClientTest {
                 )
             val targetHost = "zeta-hub-cb.invalid"
             val target = "zeta-test@$targetHost:${server.target.port}"
-            sshClient.probe(target = target)
+            val fetched =
+                runBlocking { sshClient.fetchHostKey(target) } as RemoteHosts.HostKeyFetch.Ok
+            assertEquals(target, fetched.info.target)
+            assertEquals(SshKey.ALGORITHM, fetched.info.algorithm)
+            assertEquals(server.hostKey, fetched.info.hostKey)
+            assertEquals(RemoteHosts.fingerprint(server.hostKey), fetched.info.fingerprint)
+            assertFalse("fetchHostKey 零认证不应触发 list_keys 反向回调", listKeysCalled.get())
+            assertFalse("fetchHostKey 零认证不应触发 imported_key 反向回调", importedKeyCalled.get())
+            assertEquals("应触发 resolve 反向回调", targetHost, resolvedHost.get())
+
+            sshClient.probe(target = target, expectedHostKey = fetched.info.hostKey)
             assertTrue("应触发 list_keys 反向回调", listKeysCalled.get())
             assertTrue("应触发 imported_key 反向回调", importedKeyCalled.get())
             assertEquals("应触发 resolve 反向回调", targetHost, resolvedHost.get())

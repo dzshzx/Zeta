@@ -31,6 +31,7 @@ import com.dzshzx.zeta.core.ssh.TestSshServer
 import com.dzshzx.zeta.core.str
 import java.io.File
 import java.time.LocalTime
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -297,7 +298,11 @@ class HubSessionBridgeTest {
         val deviceSettings = runtime.deviceSettings
         assertTrue(runtime.host.zetaHub.start() > 0L)
 
-        val probed = runtime.host.ssh.probe(target) as RemoteHosts.Probe.Ok
+        val fetched =
+            runBlocking { runtime.host.ssh.fetchHostKey(target) } as RemoteHosts.HostKeyFetch.Ok
+        val probed =
+            runtime.host.ssh.probe(target, expectedHostKey = fetched.info.hostKey)
+                as RemoteHosts.Probe.Ok
         val added =
             deviceSettings
                 .addRemoteHost(probed.token)

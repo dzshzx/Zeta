@@ -88,11 +88,20 @@ func TestFirstRunAddsADeviceFromTheSSHConfig(t *testing.T) {
 	if err := f.tt.Click("添加"); err != nil {
 		t.Fatal(err)
 	}
+	fp := sshlink.Fingerprint(f.devices.HostKey())
+	f.see(t, "确认主机指纹", "box", "ssh-ed25519", fp, "信任并添加", "取消")
+	if len(f.hub.Hosts()) != 0 || len(f.devices.Probed()) != 0 {
+		t.Fatalf("added or authenticated before confirm: hosts=%v probed=%v", f.hub.Hosts(), f.devices.Probed())
+	}
+	f.click(t, "信任并添加")
 	f.see(t, "已添加「box」", f.devices.Found("box").Summary()+" · SSH 密钥 work", "主机指纹 SHA256:")
 	f.click(t, "好")
 	x := f.hub.Hosts()[0]
 	if x.Target != "box" || x.Key != "~/.ssh/work" || f.hub.Backend() != x.ID {
 		t.Errorf("host %+v", x)
+	}
+	if len(f.devices.Probed()) != 1 || f.devices.Probed()[0] != "box" || f.devices.ProbedKeys()[0] != "~/.ssh/work" {
+		t.Errorf("probed %v keys %v", f.devices.Probed(), f.devices.ProbedKeys())
 	}
 	f.see(t, "已添加", "lab")
 	if f.tt.HasText("暂无设备") {
@@ -120,8 +129,124 @@ func TestManualAddExplainsWhatWentWrong(t *testing.T) {
 	tester.Refresh(f.tt)
 	f.click(t, "添加")
 	f.see(t, "无法添加「zeta@lab:2222」", "连接被拒绝（该端口未运行 SSH 服务）")
-	if len(f.hub.Hosts()) != 0 || f.devices.Probed()[0] != "zeta@lab:2222" {
+	if len(f.hub.Hosts()) != 0 || len(f.devices.Probed()) != 0 {
 		t.Errorf("hosts %v, probed %v", f.hub.Hosts(), f.devices.Probed())
+	}
+}
+
+func TestAddDeviceCancelBeforeConfirmDoesNotProbeOrAdd(t *testing.T) {
+	f := newFixture(t)
+	f.devices.Config = []string{"box"}
+	f.app.open(pageDevices)
+	tester.Refresh(f.tt)
+	f.click(t, "添加")
+	fp := sshlink.Fingerprint(f.devices.HostKey())
+	f.see(t, "确认主机指纹", "box", "ssh-ed25519", fp, "信任并添加", "取消")
+	f.click(t, "取消")
+	f.notSee(t, "确认主机指纹")
+	if len(f.devices.Probed()) != 0 || len(f.hub.Hosts()) != 0 {
+		t.Fatalf("cancel must not probe or add: probed=%v hosts=%v", f.devices.Probed(), f.hub.Hosts())
+	}
+	if f.app.add.pendingTarget != "" || f.app.add.pendingKey != "" || f.app.add.pendingHostKey != "" ||
+		f.app.add.pendingFingerprint != "" || f.app.add.pendingAlgorithm != "" {
+		t.Fatalf("pending state not cleared: %+v", f.app.add)
+	}
+}
+
+func TestAddDeviceRejectsHostKeyChangeBetweenSteps(t *testing.T) {
+	f := newFixture(t)
+	f.devices.Config = []string{"box"}
+	f.app.open(pageDevices)
+	tester.Refresh(f.tt)
+	oldFP := sshlink.Fingerprint(f.devices.HostKey())
+	fresh := hubtest.NewDevices().HostKey()
+	newFP := sshlink.Fingerprint(fresh)
+	moved := f.devices.Found("box")
+	moved.HostKey = fresh
+
+	// 第 1 次：确认后密钥变更，点取消不入库且不再探测。
+	f.click(t, "添加")
+	f.see(t, "确认主机指纹", oldFP)
+	f.devices.Probes["box"] = hubtest.Probe{Found: moved}
+	f.click(t, "信任并添加")
+	if len(f.hub.Hosts()) != 0 || len(f.devices.Probed()) != 1 {
+		t.Fatalf("changed key must be rejected: hosts=%v probed=%v", f.hub.Hosts(), f.devices.Probed())
+	}
+	f.see(t, "主机指纹已变更", oldFP, "ssh-ed25519", newFP, "信任新指纹并添加", "取消")
+	f.click(t, "取消")
+	f.notSee(t, "主机指纹已变更")
+	if len(f.hub.Hosts()) != 0 || len(f.devices.Probed()) != 1 {
+		t.Fatalf("cancel after change must not add or reprobe: hosts=%v probed=%v", f.hub.Hosts(), f.devices.Probed())
+	}
+
+	// 第 2 次：再次触发变更提示后，用户显式基于新指纹重新确认，钉扎新密钥认证通过后才入库。
+	delete(f.devices.Probes, "box")
+	f.click(t, "添加")
+	f.see(t, "确认主机指纹", oldFP)
+	f.devices.Probes["box"] = hubtest.Probe{Found: moved}
+	f.click(t, "信任并添加")
+	f.see(t, "主机指纹已变更", newFP)
+	f.click(t, "信任新指纹并添加")
+	f.see(t, "已添加「box」")
+	hosts := f.hub.Hosts()
+	if len(hosts) != 1 || hosts[0].HostKey != fresh {
+		t.Fatalf("expected added host pinned to new key, got %+v", hosts)
+	}
+}
+
+func TestLateHostKeyFetchIgnoredAfterLeaveOrSwitch(t *testing.T) {
+	f := newFixture(t)
+	f.devices.Config = []string{"box", "lab"}
+	labKey := hubtest.NewDevices().HostKey()
+	labFound := f.devices.Found("lab")
+	labFound.HostKey = labKey
+	f.devices.Probes["lab"] = hubtest.Probe{Found: labFound}
+	f.app.open(pageDevices)
+	tester.Refresh(f.tt)
+
+	// 场景 1：离开页面后，迟到的指纹结果被忽略。
+	var finishBox func()
+	run := f.app.run
+	f.app.run = func(fn func()) { finishBox = fn }
+	f.click(t, "添加")
+	f.app.run = run
+	if finishBox == nil {
+		t.Fatal("未发出取指纹请求")
+	}
+	f.see(t, "正在获取指纹…")
+	f.app.open(pageSettings)
+	tester.Refresh(f.tt)
+	finishBox()
+	tester.Refresh(f.tt)
+	f.notSee(t, "确认主机指纹")
+	if f.app.add.confirming || f.app.add.pendingHostKey != "" || len(f.devices.Probed()) != 0 || len(f.hub.Hosts()) != 0 {
+		t.Fatalf("late fetch leaked after leaving page: %+v probed=%v hosts=%v", f.app.add, f.devices.Probed(), f.hub.Hosts())
+	}
+
+	// 场景 2：切换目标后，旧目标迟到的指纹结果不覆盖新目标状态。
+	f.app.open(pageDevices)
+	tester.Refresh(f.tt)
+	var finishLab func()
+	finishBox = nil
+	f.app.run = func(fn func()) { finishBox = fn }
+	f.app.fetchHostKey("box", "")
+	f.app.run = func(fn func()) { finishLab = fn }
+	f.app.fetchHostKey("lab", "")
+	f.app.run = run
+	if finishBox == nil || finishLab == nil {
+		t.Fatal("未发出两个取指纹请求")
+	}
+	finishBox()
+	tester.Refresh(f.tt)
+	f.notSee(t, "确认主机指纹")
+	if f.app.add.confirming || f.app.add.fetching != "lab" {
+		t.Fatalf("stale target overwrote active fetch: %+v", f.app.add)
+	}
+	finishLab()
+	tester.Refresh(f.tt)
+	f.see(t, "确认主机指纹", "lab", sshlink.Fingerprint(labKey))
+	if f.app.add.pendingTarget != "lab" || f.app.add.pendingHostKey != labKey {
+		t.Fatalf("unexpected pending state: %+v", f.app.add)
 	}
 }
 
@@ -271,6 +396,7 @@ func TestCheckingFindsAChangedHostKey(t *testing.T) {
 	// 连上了：家目录变了就跟着改
 	moved := f.devices.Found("box")
 	moved.Home = "/srv/box"
+	moved.HostKey = fresh
 	f.devices.Probes["box"] = hubtest.Probe{Found: moved}
 	f.click(t, "检查连接")
 	f.see(t, "连接成功："+moved.Summary())

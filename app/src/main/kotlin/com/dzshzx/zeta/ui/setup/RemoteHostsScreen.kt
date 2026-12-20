@@ -3,6 +3,7 @@ package com.dzshzx.zeta.ui.setup
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -37,6 +38,7 @@ import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
+import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.ValueRow
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.settings.DeviceNameDialog
@@ -45,6 +47,7 @@ import com.dzshzx.zeta.ui.settings.OwnKeyDialog
 import com.dzshzx.zeta.ui.settings.OwnKeyGroup
 import com.dzshzx.zeta.ui.settings.shortFingerprint
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -67,6 +70,11 @@ fun RemoteHostsScreen(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var key by remember { mutableStateOf<Result<SshKey>?>(null) }
+    var fetchingTarget by remember { mutableStateOf<String?>(null) }
+    var fetchJob by remember { mutableStateOf<Job?>(null) }
+    var fetchGeneration by remember { mutableIntStateOf(0) }
+    var pendingHostKey by remember { mutableStateOf<RemoteHosts.HostKeyInfo?>(null) }
+    val lastPendingHostKey = rememberRetained(pendingHostKey)
     var probing by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<ProbeNotice?>(null) }
     val lastNotice = rememberRetained(notice)
@@ -74,7 +82,15 @@ fun RemoteHostsScreen(
     var showingKey by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
 
+    fun cancelFetch() {
+        fetchGeneration++
+        fetchJob?.cancel()
+        fetchJob = null
+        fetchingTarget = null
+    }
+
     LaunchedEffect(ssh) { key = withContext(Dispatchers.IO) { runCatching { ssh.key } } }
+    DisposableEffect(Unit) { onDispose { cancelFetch() } }
 
     suspend fun finishAdd(
         target: String,
@@ -96,27 +112,70 @@ fun RemoteHostsScreen(
         )
     }
 
-    fun add(target: String) {
-        if (probing != null) return
-        probing = target
+    fun fetchFingerprint(target: String) {
+        if (fetchingTarget != null || probing != null) return
+        val generation = ++fetchGeneration
+        fetchingTarget = target
         val shownTarget = RemoteHosts.displayTarget(target)
+        fetchJob = scope.launch {
+            val fetched = ssh.fetchHostKey(target)
+            if (generation != fetchGeneration) return@launch
+            fetchJob = null
+            fetchingTarget = null
+            when (fetched) {
+                is RemoteHosts.HostKeyFetch.Failed ->
+                    notice =
+                        ProbeNotice(
+                            Strings.setupRemoteAddFailed(shownTarget),
+                            fetched.message,
+                        )
+                is RemoteHosts.HostKeyFetch.Ok ->
+                    pendingHostKey =
+                        fetched.info.copy(target = fetched.info.target.ifBlank { target })
+            }
+        }
+    }
+
+    fun confirmAndAdd(info: RemoteHosts.HostKeyInfo) {
+        if (probing != null || key?.isSuccess != true) return
+        pendingHostKey = null
+        probing = info.target
+        val shownTarget = RemoteHosts.displayTarget(info.target)
         scope.launch {
-            val probe = withContext(Dispatchers.IO) { ssh.probe(target) }
+            val probe = withContext(Dispatchers.IO) { ssh.probe(info.target, info.hostKey) }
             val resultNotice =
                 when (probe) {
                     is RemoteHosts.Probe.Failed ->
                         ProbeNotice(Strings.setupRemoteAddFailed(shownTarget), probe.reason)
-                    is RemoteHosts.Probe.HostKeyChanged ->
-                        ProbeNotice(
-                            Strings.setupRemoteAddFailed(shownTarget),
-                            Strings.setupRemoteFingerprintMismatch(),
-                        )
-                    is RemoteHosts.Probe.Ok -> finishAdd(target, probe)
+                    is RemoteHosts.Probe.HostKeyChanged -> {
+                        val newFingerprint = RemoteHosts.fingerprint(probe.hostKey)
+                        val detail =
+                            if (newFingerprint != null) {
+                                Strings.setupRemoteAddFingerprintChanged(
+                                    info.fingerprint,
+                                    newFingerprint,
+                                )
+                            } else {
+                                Strings.setupRemoteFingerprintMismatch()
+                            }
+                        ProbeNotice(Strings.setupRemoteFingerprintChanged(), detail)
+                    }
+                    is RemoteHosts.Probe.Ok -> finishAdd(info.target, probe)
                 }
             probing = null
             notice = resultNotice
         }
     }
+
+    val keyReady = key?.isSuccess == true
+    val keyFailed = key?.isFailure == true
+    val statusSummary =
+        when {
+            fetchingTarget != null ->
+                Strings.setupRemoteFetchingFingerprint(RemoteHosts.displayTarget(fetchingTarget!!))
+            probing != null -> Strings.setupRemoteConnectingTo(RemoteHosts.displayTarget(probing!!))
+            else -> null
+        }
 
     MiuixPage(
         title = Strings.setupRemoteAddTitle(),
@@ -124,15 +183,26 @@ fun RemoteHostsScreen(
         dialogs = {
             TypeAddressDialog(
                 show = typing,
-                keyReady = key?.isSuccess == true,
+                keyFailed = keyFailed,
                 draft = draft,
                 onDraftChange = { draft = it },
-                idle = probing == null,
+                idle = fetchingTarget == null && probing == null,
                 onConfirm = { target ->
                     typing = false
-                    target?.let(::add)
+                    target?.let(::fetchFingerprint)
                 },
-                onDismiss = { typing = false },
+                onDismiss = {
+                    typing = false
+                    cancelFetch()
+                },
+            )
+            ConfirmHostKeyDialog(
+                show = pendingHostKey != null,
+                info = lastPendingHostKey,
+                keyState = key,
+                confirmEnabled = keyReady && probing == null,
+                onConfirm = { pendingHostKey?.let(::confirmAndAdd) },
+                onDismiss = { pendingHostKey = null },
             )
             val authorized = key?.getOrNull()?.authorizedKey
             OwnKeyDialog(
@@ -154,7 +224,7 @@ fun RemoteHostsScreen(
     ) {
         item(key = "add") {
             AddHostGroup(
-                adding = probing,
+                statusSummary = statusSummary,
                 onType = {
                     draft = ""
                     typing = true
@@ -182,7 +252,7 @@ private fun addedNotice(
 @Composable
 private fun TypeAddressDialog(
     show: Boolean,
-    keyReady: Boolean,
+    keyFailed: Boolean,
     draft: String,
     onDraftChange: (String) -> Unit,
     idle: Boolean,
@@ -191,14 +261,14 @@ private fun TypeAddressDialog(
 ) {
     val target = RemoteHosts.directTarget(draft)
     val summary =
-        if (keyReady) Strings.setupRemoteTypeDirect(RemoteHosts.DIRECT_TARGET_HINT)
-        else Strings.setupRemoteNoKey()
+        if (keyFailed) Strings.setupRemoteNoKey()
+        else Strings.setupRemoteTypeDirect(RemoteHosts.DIRECT_TARGET_HINT)
     ConfirmSheet(
         show = show,
         onDismissRequest = onDismiss,
         title = Strings.setupRemoteTypeAddress(),
-        confirmText = Strings.setupRemoteConnectAndAdd(),
-        confirmEnabled = target != null && idle && keyReady,
+        confirmText = Strings.setupRemoteFetchFingerprint(),
+        confirmEnabled = target != null && idle,
         onConfirm = { onConfirm(target) },
     ) {
         DialogSummaryText(summary)
@@ -212,8 +282,46 @@ private fun TypeAddressDialog(
 }
 
 @Composable
+private fun ConfirmHostKeyDialog(
+    show: Boolean,
+    info: RemoteHosts.HostKeyInfo?,
+    keyState: Result<SshKey>?,
+    confirmEnabled: Boolean,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val summary = info?.let {
+        Strings.setupRemoteConfirmFingerprintSummary(
+            RemoteHosts.displayTarget(it.target),
+            it.algorithm.ifBlank { "—" },
+            it.fingerprint,
+        )
+    }
+    val keyNote: (@Composable () -> Unit)? =
+        when {
+            keyState == null -> {
+                { SmallNote(Strings.setupRemoteReading()) }
+            }
+            keyState.isFailure -> {
+                { SmallNote(Strings.setupRemoteNoKey(), error = true) }
+            }
+            else -> null
+        }
+    ConfirmDialog(
+        show = show,
+        title = Strings.setupRemoteConfirmFingerprintTitle(),
+        summary = summary,
+        confirmText = Strings.setupRemoteTrustAndConnect(),
+        confirmEnabled = confirmEnabled,
+        onConfirm = onConfirm,
+        onDismissRequest = onDismiss,
+        content = keyNote,
+    )
+}
+
+@Composable
 private fun AddHostGroup(
-    adding: String?,
+    statusSummary: String?,
     onType: () -> Unit,
 ) {
     PreferenceGroup(
@@ -223,9 +331,8 @@ private fun AddHostGroup(
         item {
             ArrowPreference(
                 title = Strings.setupRemoteTypeAddress(),
-                summary =
-                    adding?.let { Strings.setupRemoteConnectingTo(RemoteHosts.displayTarget(it)) },
-                enabled = adding == null,
+                summary = statusSummary,
+                enabled = statusSummary == null,
                 onClick = onType,
             )
         }

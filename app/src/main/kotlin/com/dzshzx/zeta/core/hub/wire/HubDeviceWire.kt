@@ -3,10 +3,21 @@ package com.dzshzx.zeta.core.hub.wire
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
+@Serializable internal data class FetchHostKeyParamsWire(val target: String)
+
+/** `hostkey.fetch` 的应答。 */
+@Serializable
+internal data class HostKeyInfoWire(
+    val target: String = "",
+    @SerialName("host_key") val hostKey: String = "",
+    val fingerprint: String = "",
+    val algorithm: String = "",
+)
+
 @Serializable
 internal data class ProbeParamsWire(
     val target: String,
-    val expected: String? = null,
+    val expected: String,
     val key: String? = null,
 )
 

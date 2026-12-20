@@ -46,6 +46,21 @@ object RemoteHosts {
     val OFF_NOTE: String
         get() = Strings.coreHostOffNote()
 
+    /** 首次连接前获取到的主机公钥信息（零认证）。 */
+    data class HostKeyInfo(
+        val target: String,
+        val hostKey: String,
+        val fingerprint: String,
+        val algorithm: String,
+    )
+
+    /** 首次获取主机指纹的结果。 */
+    sealed interface HostKeyFetch {
+        data class Ok(val info: HostKeyInfo) : HostKeyFetch
+
+        data class Failed(val message: String) : HostKeyFetch
+    }
+
     /** 连一次主机查到的情况。 */
     sealed interface Probe {
         /** 能加的主机：中枢记着查到的内容，凭 [token] 加进清单；[summary] 是一行版本与系统信息。 */

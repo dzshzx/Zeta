@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/hub/hubtest"
-	"github.com/dzshzx/Zeta/hub/mobile"
 )
 
 func TestBridgeInitPhoneKeepAliveAndSetConfig(t *testing.T) {
@@ -20,7 +19,7 @@ func TestBridgeInitPhoneKeepAliveAndSetConfig(t *testing.T) {
 		"phone_instructions": "keep alive",
 	})
 
-	p := decodeAs[mobile.Probed](t, h.call("probe", map[string]any{"target": "me@box"}))
+	p := h.probe("me@box")
 	h.call("add", map[string]any{"token": p.Token})
 	st, _ := h.fullState()
 	hostID := st.Devices[0].ID

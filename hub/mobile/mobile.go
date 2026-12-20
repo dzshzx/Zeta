@@ -110,6 +110,7 @@ type probed struct {
 	target string
 	key    string
 	found  host.Found
+	at     time.Time
 }
 
 // Start 起核心：读设置，订阅列着的设备的会话列表。
@@ -686,6 +687,7 @@ type AddReply struct {
 
 func (c *Core) add(token string) (any, error) {
 	c.mu.Lock()
+	c.pruneProbesLocked(time.Now())
 	p, found := c.probes[token]
 	delete(c.probes, token)
 	c.mu.Unlock()

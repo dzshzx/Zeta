@@ -54,10 +54,6 @@
 - [ ] **将 `DocumentBuilder`、`MarkdownBlocks`、`ParserSession` 中的重型块语言判定收口至 `MarkdownFences`，并减少 `ThinkingTailWindow` 单行重复引用前缀扫描。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/MarkdownFences.kt`）
 - [ ] **在 `FollowBottom` 内建显式收尾贴底信号取代数字助理 260ms 定时窗口，并将 `CompactionSheet` 双模滚动收敛为单层虚拟化列表。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/chat/FollowBottom.kt`）
 
-### 安全、配置与远端连接
-
-- [ ] **两端添加远程主机统一改为先确认指纹再认证的两步 TOFU。**（起点 `hub/mobile/devices.go`）
-
 ### CI、测试与文档
 
 - [ ] **只为定位控件或核对固定提示的测试改为调用取字函数断言，测试里的中文字面量只留给协议录音、格式拼装和文字表对照，并加检查防回退。**（起点 `windows/internal/locales/literals_test.go`）

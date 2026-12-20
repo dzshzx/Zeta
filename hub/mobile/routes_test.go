@@ -25,7 +25,7 @@ func TestCoreForwardsOnlyListedGroups(t *testing.T) {
 			return nil, nil
 		})
 	}
-	p := call[Probed](t, c, "probe", map[string]string{"target": "me@box"})
+	p := probeDevice(t, c, "me@box", "")
 	call[AddReply](t, c, "add", map[string]string{"token": p.Token})
 	id := fullState(t, c).Devices[0].ID
 
@@ -109,7 +109,7 @@ func setupReadyChat(t *testing.T) (*Core, *hubtest.Devices, string) {
 			return nil, nil
 		})
 	}
-	p := call[Probed](t, c, "probe", map[string]string{"target": "me@box"})
+	p := probeDevice(t, c, "me@box", "")
 	call[AddReply](t, c, "add", map[string]string{"token": p.Token})
 	id := fullState(t, c).Devices[0].ID
 	rep := call[OpenReply](t, c, "new", map[string]string{"backend": id})
@@ -144,7 +144,7 @@ func TestRunConvCallWhileWaitReadyClosedConcurrently(t *testing.T) {
 	c, d := newCore(t)
 	openEntered := setupBlockingOpenChat(t, d)
 
-	p := call[Probed](t, c, "probe", map[string]string{"target": "me@box"})
+	p := probeDevice(t, c, "me@box", "")
 	call[AddReply](t, c, "add", map[string]string{"token": p.Token})
 	id := fullState(t, c).Devices[0].ID
 	convID := call[OpenReply](t, c, "new", map[string]string{"backend": id}).ConvID

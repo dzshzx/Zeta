@@ -266,6 +266,12 @@ func (h *harness) call(method string, params any) json.RawMessage {
 	return h.request(req)
 }
 
+func (h *harness) probe(target string) mobile.Probed {
+	h.t.Helper()
+	hk := decodeAs[mobile.HostKeyReply](h.t, h.call("hostkey.fetch", map[string]any{"target": target}))
+	return decodeAs[mobile.Probed](h.t, h.call("probe", map[string]any{"target": target, "expected": hk.HostKey}))
+}
+
 func (h *harness) initDefault(extra map[string]any) initResult {
 	h.t.Helper()
 	p := map[string]any{
@@ -445,7 +451,7 @@ func TestBridgeInitCallDeltaAndSnapshot(t *testing.T) {
 		t.Fatalf("tz=%q", h.dev.TimeZone())
 	}
 
-	p := decodeAs[mobile.Probed](t, h.call("probe", map[string]any{"target": "me@box"}))
+	p := h.probe("me@box")
 	h.call("add", map[string]any{"token": p.Token})
 	snap, cursor := h.fullState()
 	if len(snap.Devices) != 1 || snap.Devices[0].Target != "me@box" {
@@ -481,7 +487,7 @@ func TestBridgePhoneEventsAndPhoneReply(t *testing.T) {
 		"phone_instructions": "Use phone",
 	})
 
-	p := decodeAs[mobile.Probed](t, h.call("probe", map[string]any{"target": "me@box"}))
+	p := h.probe("me@box")
 	h.call("add", map[string]any{"token": p.Token})
 	st0, _ := h.fullState()
 	hostID := st0.Devices[0].ID
@@ -578,7 +584,7 @@ func TestBridgeBackgroundUnattendedEventsOnTheWire(t *testing.T) {
 	h := startHarness(t)
 	h.initDefault(nil)
 
-	p := decodeAs[mobile.Probed](t, h.call("probe", map[string]any{"target": "me@box"}))
+	p := h.probe("me@box")
 	h.call("add", map[string]any{"token": p.Token})
 	st0, _ := h.fullState()
 	hostID := st0.Devices[0].ID
@@ -705,7 +711,7 @@ func TestBridgeSSHCallbacksAndHelpers(t *testing.T) {
 		t.Fatalf("expected re-fetched imported key: err=%v calls=%d", err, importedCalls.Load())
 	}
 
-	p := decodeAs[mobile.Probed](t, h.call("probe", map[string]any{"target": "alice@example.com"}))
+	p := h.probe("alice@example.com")
 	added := decodeAs[mobile.AddReply](t, h.call("add", map[string]any{"token": p.Token}))
 	snapBefore, _ := h.fullState()
 	openedBefore := h.dev.Opened(added.ID)
@@ -774,7 +780,7 @@ func TestBridgeDropAllDoesNotBlockCoreLoop(t *testing.T) {
 	})
 	h.initDefault(nil)
 
-	p := decodeAs[mobile.Probed](t, h.call("probe", map[string]any{"target": "me@box"}))
+	p := h.probe("me@box")
 	h.call("add", map[string]any{"token": p.Token})
 
 	dropDone := make(chan struct{})
@@ -1086,7 +1092,7 @@ func TestBridgeUnifiedSeqAndOpenReplyOrder(t *testing.T) {
 	h.initDefault(nil)
 	gate := attachSeqOrderGate(h.dev)
 
-	p := decodeAs[mobile.Probed](t, h.call("probe", map[string]any{"target": "me@box"}))
+	p := h.probe("me@box")
 	h.call("add", map[string]any{"token": p.Token})
 	snap, _ := h.fullState()
 	hostID := snap.Devices[0].ID
@@ -1147,7 +1153,7 @@ func TestBridgeUnifiedSeqAndOpenReplyOrder(t *testing.T) {
 func TestBridgeDraftsOwnedByUI(t *testing.T) {
 	h := startHarness(t)
 	h.initDefault(nil)
-	p := decodeAs[mobile.Probed](t, h.call("probe", map[string]any{"target": "me@box"}))
+	p := h.probe("me@box")
 	h.call("add", map[string]any{"token": p.Token})
 	st0, _ := h.fullState()
 	hostID := st0.Devices[0].ID
@@ -1200,7 +1206,7 @@ func TestBridgeInitTimeZoneFormatsQuotaReset(t *testing.T) {
 		})
 	}
 	h.initDefault(map[string]any{"timezone": "Asia/Shanghai"})
-	p := decodeAs[mobile.Probed](t, h.call("probe", map[string]any{"target": "me@box"}))
+	p := h.probe("me@box")
 	h.call("add", map[string]any{"token": p.Token})
 	st0, _ := h.fullState()
 	hostID := st0.Devices[0].ID
@@ -1241,7 +1247,7 @@ func TestBridgeCallValuePreservesPayloadErrorFieldAndLocalizesReplyError(t *test
 		})
 	}
 	h.initDefault(nil)
-	p := decodeAs[mobile.Probed](t, h.call("probe", map[string]any{"target": "me@box"}))
+	p := h.probe("me@box")
 	h.call("add", map[string]any{"token": p.Token})
 	st0, _ := h.fullState()
 	hostID := st0.Devices[0].ID
@@ -1456,9 +1462,7 @@ func TestBridgePendingMatchedFlushedAfterInit(t *testing.T) {
 
 	h1 := startHarness(t)
 	h1.initDefault(map[string]any{"dir": dir})
-	p := decodeAs[mobile.Probed](t, h1.call("probe", map[string]any{
-		"target": "alice@example.com",
-	}))
+	p := h1.probe("alice@example.com")
 	added := decodeAs[mobile.AddReply](t, h1.call("add", map[string]any{"token": p.Token}))
 	hostID := added.ID
 	_ = h1.request(map[string]any{"method": "shutdown"})

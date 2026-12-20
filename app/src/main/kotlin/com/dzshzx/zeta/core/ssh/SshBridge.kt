@@ -30,10 +30,13 @@ interface SshBridge {
     /** 校验并解开导入的 SSH 私钥（支持口令），绝不把私钥或口令写进日志。 */
     fun parseKey(keyText: String, passphrase: String = ""): KeyParseResult
 
-    /** 探测直连远程主机 [target]。 */
+    /** 仅完成 SSH 握手获取直连远程主机 [target] 的主机公钥与指纹（不做认证）。 */
+    suspend fun fetchHostKey(target: String): RemoteHosts.HostKeyFetch
+
+    /** 探测直连远程主机 [target]，须钉扎确认过的主机公钥 [expectedHostKey]。 */
     fun probe(
         target: String,
-        expectedHostKey: String? = null,
+        expectedHostKey: String,
         key: String? = null,
     ): RemoteHosts.Probe
 

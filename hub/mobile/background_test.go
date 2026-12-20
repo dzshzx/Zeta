@@ -323,7 +323,7 @@ func TestOpenAndSendCarriesImagesAndPreset(t *testing.T) {
 func TestBackgroundOpenEndsWhenTheCoreCloses(t *testing.T) {
 	c, d, _ := newWatchedCore(t)
 	opening := setupBlockingOpenChat(t, d)
-	p := call[Probed](t, c, "probe", map[string]string{"target": "me@box"})
+	p := probeDevice(t, c, "me@box", "")
 	call[AddReply](t, c, "add", map[string]string{"token": p.Token})
 	raw, _ := json.Marshal(map[string]string{"backend": fullState(t, c).Devices[0].ID, "text": "hi"})
 	got := make(chan error, 1)

@@ -6154,6 +6154,48 @@ object Strings {
     fun setupRemoteConnectAndAdd(): String = catalog.say("setupRemoteConnectAndAdd")
 
     /**
+     * 「获取指纹」
+     *
+     * 输入地址对话框的确认按钮：先获取远程主机指纹再确认连接。
+     */
+    fun setupRemoteFetchFingerprint(): String = catalog.say("setupRemoteFetchFingerprint")
+
+    /**
+     * 「正在获取 {target} 的主机指纹…」
+     *
+     * 添加远程设备页正在获取主机指纹时那一行的说明。
+     */
+    fun setupRemoteFetchingFingerprint(target: String): String = catalog.say("setupRemoteFetchingFingerprint", mapOf("target" to target))
+
+    /**
+     * 「确认主机指纹」
+     *
+     * 首次添加远程设备时核对主机指纹的确认框标题。
+     */
+    fun setupRemoteConfirmFingerprintTitle(): String = catalog.say("setupRemoteConfirmFingerprintTitle")
+
+    /**
+     * 「目标地址：{target} 公钥算法：{algorithm} 指纹：{fingerprint} 请先确认这是你要连接的设备，再继续认证并添加。」
+     *
+     * 首次添加远程设备时核对主机指纹的确认框正文。
+     */
+    fun setupRemoteConfirmFingerprintSummary(target: String, algorithm: String, fingerprint: String): String = catalog.say("setupRemoteConfirmFingerprintSummary", mapOf("target" to target, "algorithm" to algorithm, "fingerprint" to fingerprint))
+
+    /**
+     * 「信任并连接」
+     *
+     * 首次添加远程设备时确认主机指纹弹窗的确认按钮。
+     */
+    fun setupRemoteTrustAndConnect(): String = catalog.say("setupRemoteTrustAndConnect")
+
+    /**
+     * 「刚才确认的主机指纹与现在连接时收到的不一致，已取消添加且未保存该设备。 已确认：{expected} 当前：{actual} 请重新核对主机指纹后再试。」
+     *
+     * 添加远程设备两步核对期间主机指纹发生变化时的提示框正文。
+     */
+    fun setupRemoteAddFingerprintChanged(expected: String, actual: String): String = catalog.say("setupRemoteAddFingerprintChanged", mapOf("expected" to expected, "actual" to actual))
+
+    /**
      * 「添加设备」
      *
      * 添加远程设备页的一组标题。

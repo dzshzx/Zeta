@@ -4724,6 +4724,54 @@
   "@setupRemoteConnectAndAdd": {
     "description": "输入地址对话框的确认按钮。"
   },
+  "setupRemoteFetchFingerprint": "获取指纹",
+  "@setupRemoteFetchFingerprint": {
+    "description": "输入地址对话框的确认按钮：先获取远程主机指纹再确认连接。"
+  },
+  "setupRemoteFetchingFingerprint": "正在获取 {target} 的主机指纹…",
+  "@setupRemoteFetchingFingerprint": {
+    "description": "添加远程设备页正在获取主机指纹时那一行的说明。",
+    "placeholders": {
+      "target": {
+        "type": "String"
+      }
+    }
+  },
+  "setupRemoteConfirmFingerprintTitle": "确认主机指纹",
+  "@setupRemoteConfirmFingerprintTitle": {
+    "description": "首次添加远程设备时核对主机指纹的确认框标题。"
+  },
+  "setupRemoteConfirmFingerprintSummary": "目标地址：{target}\n公钥算法：{algorithm}\n指纹：{fingerprint}\n\n请先确认这是你要连接的设备，再继续认证并添加。",
+  "@setupRemoteConfirmFingerprintSummary": {
+    "description": "首次添加远程设备时核对主机指纹的确认框正文。",
+    "placeholders": {
+      "target": {
+        "type": "String"
+      },
+      "algorithm": {
+        "type": "String"
+      },
+      "fingerprint": {
+        "type": "String"
+      }
+    }
+  },
+  "setupRemoteTrustAndConnect": "信任并连接",
+  "@setupRemoteTrustAndConnect": {
+    "description": "首次添加远程设备时确认主机指纹弹窗的确认按钮。"
+  },
+  "setupRemoteAddFingerprintChanged": "刚才确认的主机指纹与现在连接时收到的不一致，已取消添加且未保存该设备。\n\n已确认：{expected}\n当前：{actual}\n\n请重新核对主机指纹后再试。",
+  "@setupRemoteAddFingerprintChanged": {
+    "description": "添加远程设备两步核对期间主机指纹发生变化时的提示框正文。",
+    "placeholders": {
+      "expected": {
+        "type": "String"
+      },
+      "actual": {
+        "type": "String"
+      }
+    }
+  },
   "setupRemoteAddGroup": "添加设备",
   "@setupRemoteAddGroup": {
     "description": "添加远程设备页的一组标题。"

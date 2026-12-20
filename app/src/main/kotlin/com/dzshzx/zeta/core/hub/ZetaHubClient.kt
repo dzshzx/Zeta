@@ -11,6 +11,8 @@ import com.dzshzx.zeta.core.diag.HubExitLog
 import com.dzshzx.zeta.core.diag.HubExits
 import com.dzshzx.zeta.core.exitsWithin
 import com.dzshzx.zeta.core.hub.wire.AwayParamsWire
+import com.dzshzx.zeta.core.hub.wire.FetchHostKeyParamsWire
+import com.dzshzx.zeta.core.hub.wire.HostKeyInfoWire
 import com.dzshzx.zeta.core.hub.wire.HubWireJson
 import com.dzshzx.zeta.core.hub.wire.ProbeParamsWire
 import com.dzshzx.zeta.core.hub.wire.ProbeReplyWire
@@ -42,6 +44,9 @@ import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -269,17 +274,57 @@ class ZetaHubClient(
         }
     }
 
+    override suspend fun fetchHostKey(target: String): RemoteHosts.HostKeyFetch {
+        val params =
+            HubWireJson.encodeObject(
+                FetchHostKeyParamsWire.serializer(),
+                FetchHostKeyParamsWire(target = target),
+            )
+        val reply =
+            try {
+                val raw =
+                    withContext(Dispatchers.IO) {
+                        call("hostkey.fetch", params, timeoutMs = FETCH_HOST_KEY_TIMEOUT_MS)
+                            .jsonObject
+                    }
+                HubWireJson.decode(HostKeyInfoWire.serializer(), raw, "hostkey.fetch")
+            } catch (err: CancellationException) {
+                throw err
+            } catch (err: Throwable) {
+                return RemoteHosts.HostKeyFetch.Failed(err.message ?: Strings.coreNotConnected())
+            }
+        if (reply.hostKey.isBlank() || reply.fingerprint.isBlank()) {
+            return RemoteHosts.HostKeyFetch.Failed(Strings.coreNotConnected())
+        }
+        val algorithm =
+            reply.algorithm.ifBlank {
+                RemoteHosts.decodeKey(reply.hostKey)?.let(SshKey::hostKeyType).orEmpty()
+            }
+        return RemoteHosts.HostKeyFetch.Ok(
+            RemoteHosts.HostKeyInfo(
+                target = reply.target.ifBlank { target },
+                hostKey = reply.hostKey,
+                fingerprint = reply.fingerprint,
+                algorithm = algorithm,
+            ),
+        )
+    }
+
     override fun probe(
         target: String,
-        expectedHostKey: String?,
+        expectedHostKey: String,
         key: String?,
     ): RemoteHosts.Probe {
+        val expected = expectedHostKey.trim()
+        if (expected.isEmpty()) {
+            return RemoteHosts.Probe.Failed(Strings.setupRemoteFingerprintMismatch())
+        }
         val params =
             HubWireJson.encodeObject(
                 ProbeParamsWire.serializer(),
                 ProbeParamsWire(
                     target = target,
-                    expected = expectedHostKey?.ifEmpty { null },
+                    expected = expected,
                     key = key?.ifEmpty { null },
                 ),
             )
@@ -1423,6 +1468,9 @@ class ZetaHubClient(
 
         /** 默认控制命令（`drop_all`/`drop_key`/`parse_key`）超时时间（毫秒）。 */
         const val DEFAULT_CONTROL_TIMEOUT_MS = 15_000L
+
+        /** 获取主机公钥（`hostkey.fetch`）最多等多久：仅完成 DNS 与 SSH 握手，不认证、不跑探测脚本。 */
+        const val FETCH_HOST_KEY_TIMEOUT_MS = DEFAULT_CALL_TIMEOUT_MS
 
         /**
          * 探测（probe）最多等多久：中枢那边每批私钥拨号最多 15 秒（client/sshlink 的 dialTimeout），连上后探测脚本再跑最多 45 秒 （hub/host

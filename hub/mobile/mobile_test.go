@@ -138,10 +138,20 @@ func (dc *deltaClient) pullRaw(t *testing.T, c *Core) ([]byte, StateDelta) {
 	return raw, d
 }
 
+func probeDevice(t *testing.T, c *Core, target, key string) Probed {
+	t.Helper()
+	hk := call[HostKeyReply](t, c, "hostkey.fetch", map[string]string{"target": target})
+	params := map[string]string{"target": target, "expected": hk.HostKey}
+	if key != "" {
+		params["key"] = key
+	}
+	return call[Probed](t, c, "probe", params)
+}
+
 func TestProbeAddListOpen(t *testing.T) {
 	c, d := newCore(t)
-	p := call[Probed](t, c, "probe", map[string]string{"target": " me@box "})
-	if p.Token == "" || p.Fingerprint == "" || p.Hostname != "me@box" {
+	p := probeDevice(t, c, " me@box ", "")
+	if p.Token == "" || p.Fingerprint == "" || p.Hostname != "me@box" || p.HostKey == "" {
 		t.Fatalf("探测 %+v", p)
 	}
 	added := call[AddReply](t, c, "add", map[string]string{"token": p.Token})

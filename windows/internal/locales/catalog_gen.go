@@ -11013,6 +11013,140 @@ func (msgs Messages) DevicesSummaryFingerprint(fingerprint string) string {
 	return Catalog.Format(msgs.locale, "devicesSummaryFingerprint", map[string]any{"fingerprint": fingerprint})
 }
 
+// DevicesFetchingFingerprint says "正在获取指纹…"
+// in the language the app shows.
+//
+// 添加设备第一步：正在握手获取主机公钥指纹时按钮或状态文字。
+func DevicesFetchingFingerprint() string {
+	return i18n.Say(func(l string) string { return In(l).DevicesFetchingFingerprint() })
+}
+
+// DevicesFetchingFingerprint says "正在获取指纹…"
+// in the language of msgs.
+//
+// 添加设备第一步：正在握手获取主机公钥指纹时按钮或状态文字。
+func (msgs Messages) DevicesFetchingFingerprint() string {
+	return Catalog.Format(msgs.locale, "devicesFetchingFingerprint", nil)
+}
+
+// DevicesVerifyTitle says "确认主机指纹"
+// in the language the app shows.
+//
+// 首次添加远程设备时，确认主机指纹弹窗的标题。
+func DevicesVerifyTitle() string {
+	return i18n.Say(func(l string) string { return In(l).DevicesVerifyTitle() })
+}
+
+// DevicesVerifyTitle says "确认主机指纹"
+// in the language of msgs.
+//
+// 首次添加远程设备时，确认主机指纹弹窗的标题。
+func (msgs Messages) DevicesVerifyTitle() string {
+	return Catalog.Format(msgs.locale, "devicesVerifyTitle", nil)
+}
+
+// DevicesVerifyMessage says "地址：{target}\n算法：{algorithm}\n指纹：{fingerprint}\n\n…"
+// in the language the app shows.
+//
+// 首次添加远程设备时，确认主机指纹弹窗的正文（尚未发送私钥或认证）。
+func DevicesVerifyMessage(target string, algorithm string, fingerprint string) string {
+	return i18n.Say(func(l string) string { return In(l).DevicesVerifyMessage(target, algorithm, fingerprint) })
+}
+
+// DevicesVerifyMessage says "地址：{target}\n算法：{algorithm}\n指纹：{fingerprint}\n\n…"
+// in the language of msgs.
+//
+// 首次添加远程设备时，确认主机指纹弹窗的正文（尚未发送私钥或认证）。
+func (msgs Messages) DevicesVerifyMessage(target string, algorithm string, fingerprint string) string {
+	return Catalog.Format(msgs.locale, "devicesVerifyMessage", map[string]any{"target": target, "algorithm": algorithm, "fingerprint": fingerprint})
+}
+
+// DevicesTrustAndAdd says "信任并添加"
+// in the language the app shows.
+//
+// 确认主机指纹弹窗里的主按钮：钉扎当前指纹并继续认证添加设备。
+func DevicesTrustAndAdd() string {
+	return i18n.Say(func(l string) string { return In(l).DevicesTrustAndAdd() })
+}
+
+// DevicesTrustAndAdd says "信任并添加"
+// in the language of msgs.
+//
+// 确认主机指纹弹窗里的主按钮：钉扎当前指纹并继续认证添加设备。
+func (msgs Messages) DevicesTrustAndAdd() string {
+	return Catalog.Format(msgs.locale, "devicesTrustAndAdd", nil)
+}
+
+// DevicesVerifyChangedTitle says "主机指纹已变更"
+// in the language the app shows.
+//
+// 添加设备第 1 步到第 2
+// 步之间主机公钥发生变化时，警告弹窗的标题。
+func DevicesVerifyChangedTitle() string {
+	return i18n.Say(func(l string) string { return In(l).DevicesVerifyChangedTitle() })
+}
+
+// DevicesVerifyChangedTitle says "主机指纹已变更"
+// in the language of msgs.
+//
+// 添加设备第 1 步到第 2
+// 步之间主机公钥发生变化时，警告弹窗的标题。
+func (msgs Messages) DevicesVerifyChangedTitle() string {
+	return Catalog.Format(msgs.locale, "devicesVerifyChangedTitle", nil)
+}
+
+// DevicesVerifyChangedMessage says "已拒绝添加「{target}」。在确认指纹后，对方返回了不同的主机密钥。\n\n原指纹：{previous}\n…"
+// in the language the app shows.
+//
+// 添加设备两步握手期间主机指纹变化时的警告正文，尚未将设备加入列表。
+func DevicesVerifyChangedMessage(target string, previous string, algorithm string, fingerprint string) string {
+	return i18n.Say(func(l string) string {
+		return In(l).DevicesVerifyChangedMessage(target, previous, algorithm, fingerprint)
+	})
+}
+
+// DevicesVerifyChangedMessage says "已拒绝添加「{target}」。在确认指纹后，对方返回了不同的主机密钥。\n\n原指纹：{previous}\n…"
+// in the language of msgs.
+//
+// 添加设备两步握手期间主机指纹变化时的警告正文，尚未将设备加入列表。
+func (msgs Messages) DevicesVerifyChangedMessage(target string, previous string, algorithm string, fingerprint string) string {
+	return Catalog.Format(msgs.locale, "devicesVerifyChangedMessage", map[string]any{"target": target, "previous": previous, "algorithm": algorithm, "fingerprint": fingerprint})
+}
+
+// DevicesTrustNewAndAdd says "信任新指纹并添加"
+// in the language the app shows.
+//
+// 两步握手期间主机指纹变更后，用户基于新指纹重新确认并继续认证添加的主按钮。
+func DevicesTrustNewAndAdd() string {
+	return i18n.Say(func(l string) string { return In(l).DevicesTrustNewAndAdd() })
+}
+
+// DevicesTrustNewAndAdd says "信任新指纹并添加"
+// in the language of msgs.
+//
+// 两步握手期间主机指纹变更后，用户基于新指纹重新确认并继续认证添加的主按钮。
+func (msgs Messages) DevicesTrustNewAndAdd() string {
+	return Catalog.Format(msgs.locale, "devicesTrustNewAndAdd", nil)
+}
+
+// DevicesHostKeyMissing says "未获取到有效的主机公钥"
+// in the language the app shows.
+//
+// 添加设备第 1
+// 步握手未返回有效主机公钥时的错误说明。
+func DevicesHostKeyMissing() string {
+	return i18n.Say(func(l string) string { return In(l).DevicesHostKeyMissing() })
+}
+
+// DevicesHostKeyMissing says "未获取到有效的主机公钥"
+// in the language of msgs.
+//
+// 添加设备第 1
+// 步握手未返回有效主机公钥时的错误说明。
+func (msgs Messages) DevicesHostKeyMissing() string {
+	return Catalog.Format(msgs.locale, "devicesHostKeyMissing", nil)
+}
+
 // DeviceCheck says "检查连接"
 // in the language the app shows.
 //

@@ -31,7 +31,7 @@ func TestHarnesses(t *testing.T) {
 		})
 		l.Connect()
 	}
-	p := call[Probed](t, c, "probe", map[string]string{"target": "me@box"})
+	p := probeDevice(t, c, "me@box", "")
 	id := call[AddReply](t, c, "add", map[string]string{"token": p.Token}).ID
 	call[OKReply](t, c, "settings.open", nil)
 	var first *[]sessionproto.HarnessInfo

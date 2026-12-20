@@ -74,7 +74,7 @@ func openComposer(t *testing.T, dir string) *composerChat {
 			return nil, nil
 		})
 	}
-	p := call[Probed](t, x.c, "probe", map[string]string{"target": "me@box"})
+	p := probeDevice(t, x.c, "me@box", "")
 	call[AddReply](t, x.c, "add", map[string]string{"token": p.Token})
 	id := fullState(t, x.c).Devices[0].ID
 	call[OpenReply](t, x.c, "new", map[string]string{"backend": id})

@@ -416,7 +416,7 @@ func (a *App) changeKey(x sshlink.Host, key string) {
 	a.edit.changing = true
 	name := keyLabel(key)
 	a.async(func() func() {
-		f, err := a.hub.Probe(x.Target, x.HostKey, key)
+		f, err := a.hub.ProbeVerified(context.Background(), x.Target, x.HostKey, key)
 		return func() {
 			if a.edit.generation == generation {
 				a.edit.changing = false
@@ -442,7 +442,7 @@ func (a *App) checkHost(x sshlink.Host) {
 	a.edit.check = nil
 	a.edit.checkFailed = false
 	a.async(func() func() {
-		f, err := a.hub.Probe(x.Target, x.HostKey, x.Key)
+		f, err := a.hub.ProbeVerified(context.Background(), x.Target, x.HostKey, x.Key)
 		return func() {
 			if a.edit.generation != generation || a.device != x.ID || a.page != pageDevice {
 				return
