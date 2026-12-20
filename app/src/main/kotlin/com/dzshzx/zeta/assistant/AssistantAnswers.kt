@@ -152,8 +152,10 @@ internal fun ReplyArea(
                 translationY = (1f - appear.value) * 14.dp.toPx()
             },
     ) {
+        val listPadding = PaddingValues(top = 2.dp, bottom = 8.dp)
         ProvideVirtualizedMarkdownHost(
             scrollable = listState,
+            contentPadding = listPadding,
             edgeZone = 36.dp,
             onSelectionChange = { active ->
                 selecting = active
@@ -171,7 +173,7 @@ internal fun ReplyArea(
                             .onSizeChanged { sheet.viewport = it.height }
                             .sheetDrag(sheet, listState, onRelease)
                             .followBottom(follow, listState),
-                    contentPadding = PaddingValues(top = 2.dp, bottom = 8.dp),
+                    contentPadding = listPadding,
                     overscrollEffect = null,
                 ) {
                     prepared.forEach { item ->
