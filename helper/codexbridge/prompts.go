@@ -313,6 +313,10 @@ func (b *bridge) handlePermissionResponse(resp bridgeproto.PermissionResponseBod
 	if resp.Outcome == "cancelled" || resp.OptionID == "decline" || resp.OptionID == "cancel" {
 		allow = false
 	}
+	if resp.Behavior == "deny" {
+		allow = false
+		hasAllowAlways = false
+	}
 	if b.readOnly.Load() {
 		setMode = ""
 		hasAllowAlways = false

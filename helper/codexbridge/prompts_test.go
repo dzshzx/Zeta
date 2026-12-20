@@ -1,0 +1,128 @@
+package codexbridge
+
+import (
+	"encoding/json"
+	"fmt"
+	"testing"
+
+	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
+)
+
+func TestHandlePermissionResponseDenyOverridesAllowOptionID(t *testing.T) {
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})
+
+	cases := []struct {
+		name     string
+		method   string
+		toolName string
+		optionID string
+		scope    string
+	}{
+		{
+			name:     "command_deny_with_accept",
+			method:   "item/commandExecution/requestApproval",
+			toolName: "exec_command",
+			optionID: "accept",
+		},
+		{
+			name:     "command_deny_with_acceptForSession",
+			method:   "item/commandExecution/requestApproval",
+			toolName: "exec_command",
+			optionID: "acceptForSession",
+			scope:    "session",
+		},
+		{
+			name:     "fileChange_deny_with_accept",
+			method:   "item/fileChange/requestApproval",
+			toolName: "file_change",
+			optionID: "accept",
+		},
+		{
+			name:     "fileChange_deny_with_acceptForSession",
+			method:   "item/fileChange/requestApproval",
+			toolName: "file_change",
+			optionID: "acceptForSession",
+			scope:    "always",
+		},
+	}
+
+	for i, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			itemID := fmt.Sprintf("item-deny-override-%d", i)
+			rpcID := fmt.Sprintf("rpc-deny-override-%d", i)
+			params := map[string]any{
+				"threadId": "thr-1",
+				"turnId":   "t-1",
+				"itemId":   itemID,
+			}
+			if tc.toolName == "exec_command" {
+				params["command"] = "echo test"
+			}
+
+			replyCh := make(chan bridgekit.RPCMessage, 1)
+			go func() {
+				replyCh <- h.srv.request(rpcID, tc.method, params)
+			}()
+			ev := h.waitBus(func(ev busEvent) bool {
+				req, ok := ev.Body.(bridgeproto.PermissionRequestBody)
+				return ok && req.ToolCallID == itemID
+			})
+			req := ev.Body.(bridgeproto.PermissionRequestBody)
+
+			h.sendPermissionResp(bridgeproto.PermissionResponseBody{
+				RequestID: req.RequestID,
+				Outcome:   "selected",
+				OptionID:  tc.optionID,
+				Behavior:  "deny",
+				Scope:     tc.scope,
+			})
+
+			reply := <-replyCh
+			var res map[string]any
+			if err := json.Unmarshal(reply.Result, &res); err != nil {
+				t.Fatalf("unmarshal reply failed: %v; raw=%s", err, string(reply.Result))
+			}
+			if res["decision"] != "decline" {
+				t.Fatalf("expected decision=decline for %s, got %s", tc.name, string(reply.Result))
+			}
+		})
+	}
+
+	t.Run("permissions_deny_with_acceptForSession", func(t *testing.T) {
+		replyCh := make(chan bridgekit.RPCMessage, 1)
+		go func() {
+			replyCh <- h.srv.request("rpc-perm-deny-override", "item/permissions/requestApproval", map[string]any{
+				"threadId":    "thr-1",
+				"turnId":      "t-1",
+				"itemId":      "item-perm-deny-override",
+				"permissions": map[string]any{"network": true},
+			})
+		}()
+		ev := h.waitBus(func(ev busEvent) bool {
+			req, ok := ev.Body.(bridgeproto.PermissionRequestBody)
+			return ok && req.ToolCallID == "item-perm-deny-override"
+		})
+		req := ev.Body.(bridgeproto.PermissionRequestBody)
+
+		h.sendPermissionResp(bridgeproto.PermissionResponseBody{
+			RequestID: req.RequestID,
+			Outcome:   "selected",
+			OptionID:  "acceptForSession",
+			Behavior:  "deny",
+			Scope:     "session",
+		})
+
+		reply := <-replyCh
+		var res struct {
+			Permissions map[string]any `json:"permissions"`
+			Scope       string         `json:"scope"`
+		}
+		if err := json.Unmarshal(reply.Result, &res); err != nil {
+			t.Fatalf("unmarshal permissions reply failed: %v; raw=%s", err, string(reply.Result))
+		}
+		if len(res.Permissions) != 0 || res.Scope != "" {
+			t.Fatalf("expected empty permissions and no scope, got %s", string(reply.Result))
+		}
+	})
+}

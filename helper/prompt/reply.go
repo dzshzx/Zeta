@@ -167,10 +167,14 @@ func (p *Prompt) RespondBus(r Reply) (bridgeproto.PermissionResponseBody, error)
 		}
 		return base, nil
 	case ReplyAllow:
+		optID, err := p.validatedAllowOptionID(r.OptionID)
+		if err != nil {
+			return bridgeproto.PermissionResponseBody{}, err
+		}
 		base.Outcome = "selected"
 		base.Behavior = "allow"
 		base.Scope = "once"
-		if optID := strings.TrimSpace(r.OptionID); optID != "" {
+		if optID != "" {
 			base.OptionID = optID
 		} else {
 			base.OptionID = pickBusPermOption(p.Options, bridgeproto.PermissionAllowOnce, bridgeproto.PermissionAllowAlways)
@@ -179,10 +183,14 @@ func (p *Prompt) RespondBus(r Reply) (bridgeproto.PermissionResponseBody, error)
 		base.GrantedPermissions = p.RequestedPerms
 		return base, nil
 	case ReplyAllowAlways:
+		optID, err := p.validatedAllowOptionID(r.OptionID)
+		if err != nil {
+			return bridgeproto.PermissionResponseBody{}, err
+		}
 		base.Outcome = "selected"
 		base.Behavior = "allow"
 		base.Scope = "session"
-		if optID := strings.TrimSpace(r.OptionID); optID != "" {
+		if optID != "" {
 			base.OptionID = optID
 		} else {
 			base.OptionID = pickBusPermOption(p.Options, bridgeproto.PermissionAllowAlways, bridgeproto.PermissionAllowOnce)
@@ -194,11 +202,15 @@ func (p *Prompt) RespondBus(r Reply) (bridgeproto.PermissionResponseBody, error)
 		if r.Mode == "" {
 			return bridgeproto.PermissionResponseBody{}, errors.New("批准计划要带 mode")
 		}
+		optID, err := p.validatedAllowOptionID(r.OptionID)
+		if err != nil {
+			return bridgeproto.PermissionResponseBody{}, err
+		}
 		base.Outcome = "selected"
 		base.Behavior = "allow"
 		base.Scope = "session"
 		base.SetMode = r.Mode
-		if optID := strings.TrimSpace(r.OptionID); optID != "" {
+		if optID != "" {
 			base.OptionID = optID
 		} else {
 			base.OptionID = pickBusPermOption(p.Options, bridgeproto.PermissionAllowAlways, bridgeproto.PermissionAllowOnce)
@@ -260,6 +272,21 @@ func (p *Prompt) applyDenyOption(base *bridgeproto.PermissionResponseBody, optID
 	} else {
 		base.Outcome = "cancelled"
 	}
+}
+
+func (p *Prompt) validatedAllowOptionID(rawOptID string) (string, error) {
+	optID := strings.TrimSpace(rawOptID)
+	if optID == "" || len(p.Options) == 0 {
+		return optID, nil
+	}
+	kind, ok := p.OptionKindByID(optID)
+	if !ok {
+		return "", fmt.Errorf("unknown or conflicting option_id %q", optID)
+	}
+	if bridgeproto.IsRejectOptionKind(kind) {
+		return "", fmt.Errorf("allow reply cannot select reject option_id %q", optID)
+	}
+	return optID, nil
 }
 
 func (p *Prompt) validatedDenyOptionID(rawOptID string) (string, error) {

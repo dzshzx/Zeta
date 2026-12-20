@@ -118,6 +118,74 @@ func TestRespondBusFailClosedAndRejectSemantics(t *testing.T) {
 	}
 }
 
+func TestRespondBusAllowOptionValidation(t *testing.T) {
+	p := &Prompt{
+		Kind:      KindPermission,
+		RequestID: "req-allow-1",
+		Input:     json.RawMessage(`{"CommandLine":"echo ok"}`),
+		Options: []bridgeproto.PermissionOption{
+			{OptionID: "allow_once", Name: "Allow once", Kind: bridgeproto.PermissionAllowOnce},
+			{OptionID: "allow_always", Name: "Allow always", Kind: bridgeproto.PermissionAllowAlways},
+			{OptionID: "reject_once", Name: "Reject once", Kind: bridgeproto.PermissionRejectOnce},
+			{OptionID: "reject_always", Name: "Reject always", Kind: bridgeproto.PermissionRejectAlways},
+			{OptionID: "conflict", Name: "A", Kind: bridgeproto.PermissionAllowOnce},
+			{OptionID: "conflict", Name: "B", Kind: bridgeproto.PermissionRejectOnce},
+		},
+	}
+
+	cases := []struct {
+		name  string
+		reply Reply
+		want  string
+	}{
+		{name: "allow_trimmed_once", reply: Reply{Kind: ReplyAllow, OptionID: "  allow_once  "}, want: "allow_once"},
+		{name: "allow_trimmed_always", reply: Reply{Kind: ReplyAllow, OptionID: "  allow_always  "}, want: "allow_always"},
+		{name: "allow_always_trimmed", reply: Reply{Kind: ReplyAllowAlways, OptionID: "  allow_always  "}, want: "allow_always"},
+		{name: "approve_plan_trimmed", reply: Reply{Kind: ReplyApprovePlan, Mode: "acceptEdits", OptionID: "  allow_always  "}, want: "allow_always"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			resp, err := p.RespondBus(tc.reply)
+			if err != nil {
+				t.Fatalf("expected valid allow reply, got err=%v", err)
+			}
+			if resp.Behavior != "allow" || resp.Outcome != "selected" || resp.OptionID != tc.want {
+				t.Fatalf("unexpected response: %+v", resp)
+			}
+		})
+	}
+
+	invalidReplies := []Reply{
+		{Kind: ReplyAllow},
+		{Kind: ReplyAllowAlways},
+		{Kind: ReplyApprovePlan, Mode: "acceptEdits"},
+	}
+	for _, base := range invalidReplies {
+		for _, optID := range []string{"unknown_id", "conflict", "reject_once", "reject_always", "  reject_once  "} {
+			r := base
+			r.OptionID = optID
+			if _, err := p.RespondBus(r); err == nil {
+				t.Fatalf("%s with option_id %q must fail closed", r.Kind, optID)
+			}
+		}
+	}
+
+	// p.Options 为空时允许透传裁剪后的自定义 OptionID。
+	emptyOpts := &Prompt{Kind: KindPermission, RequestID: "req-allow-empty"}
+	for _, base := range invalidReplies {
+		r := base
+		r.OptionID = "  custom_allow  "
+		resp, err := emptyOpts.RespondBus(r)
+		if err != nil {
+			t.Fatalf("%s with empty options should pass through, got err=%v", r.Kind, err)
+		}
+		if resp.OptionID != "custom_allow" {
+			t.Fatalf("%s expected trimmed option_id %q, got %q", r.Kind, "custom_allow", resp.OptionID)
+		}
+	}
+}
+
 func TestParseAndRespondBusStructuredElicitation(t *testing.T) {
 	schema := json.RawMessage(`{"type":"object","required":["env"],"properties":{"env":{"type":"string","enum":["staging","prod"],"title":"Env"},"dryRun":{"type":"boolean","title":"Dry Run"}}}`)
 	raw, err := bridgeproto.EncodeFrame(
