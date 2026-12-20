@@ -42,6 +42,7 @@ import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.str
+import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
@@ -795,11 +796,13 @@ class PromptSheetTest : ComposeUiTest() {
             }
         }
         compose.waitForIdle()
+        compose.onNodeWithText(CoreStrings.chatSummaryTools(1)).performClick()
+        compose.waitForIdle()
         compose.onNodeWithText("+17").assertIsDisplayed()
         compose.onNodeWithText("−9").assertIsDisplayed()
         assertEquals("折叠时不应请求 tool.detail", 0, detailCalls.get())
 
-        compose.onNodeWithText("big.kt").performClick()
+        compose.onNodeWithText("big.kt", substring = true).performClick()
         awaitUi(5_000) { detailCalls.get() == 1 }
         awaitUi(5_000) {
             compose.onAllNodesWithText("val hydrated = true").fetchSemanticsNodes().isNotEmpty()

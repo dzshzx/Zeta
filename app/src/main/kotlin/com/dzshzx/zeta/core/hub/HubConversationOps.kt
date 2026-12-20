@@ -883,8 +883,9 @@ internal constructor(
     ) {
         var released = false
         var boundOrOpening = false
+        var generation = 0L
         synchronized(mapLock) {
-            refresher.setWatched(conversation, id, watching)
+            generation = refresher.setWatched(conversation, id, watching)
             released = updateDetailWatchLocked(conversation, "$detailPrefix:$id", watching)
             boundOrOpening =
                 idByConv.containsKey(conversation) || pendingOpenIds.containsKey(conversation)
@@ -896,7 +897,8 @@ internal constructor(
         submitConvWrite(conversation, awaitControl = true) { client ->
             val convId = optionalConvId(conversation) ?: return@submitConvWrite
             if (watching) {
-                if (!refresher.markSentIfWatched(conversation, id)) return@submitConvWrite
+                if (!refresher.markSentIfWatched(conversation, id, generation))
+                    return@submitConvWrite
                 sendWatch(client, convId, kind, true, id)
                 if (refresher.isWatched(conversation, id)) fetch(client)
             } else if (refresher.consumeUnwatch(conversation, id)) {
@@ -1564,15 +1566,20 @@ internal constructor(
         private val fetchItem: (HubTransport, Conversation, String) -> Unit,
     ) {
         private val lock = Any()
+        private var seq = 0L
         private val states = IdentityHashMap<Conversation, WatchedSetState>()
         private val sentItems = IdentityHashMap<Conversation, MutableSet<String>>()
+        private val generations = IdentityHashMap<Conversation, MutableMap<String, Long>>()
 
         fun isWatched(conversation: Conversation, id: String): Boolean =
             synchronized(lock) { states[conversation]?.items?.contains(id) == true }
 
-        fun markSentIfWatched(conversation: Conversation, id: String): Boolean =
+        fun markSentIfWatched(conversation: Conversation, id: String, generation: Long): Boolean =
             synchronized(lock) {
-                if (states[conversation]?.items?.contains(id) != true) {
+                if (
+                    states[conversation]?.items?.contains(id) != true ||
+                        generations[conversation]?.get(id) != generation
+                ) {
                     false
                 } else {
                     sentItems.getOrPut(conversation) { HashSet() }.add(id)
@@ -1582,35 +1589,36 @@ internal constructor(
 
         fun consumeUnwatch(conversation: Conversation, id: String): Boolean =
             synchronized(lock) {
-                if (states[conversation]?.items?.contains(id) == true) {
-                    false
-                } else {
-                    val set = sentItems[conversation]
-                    val removed = set?.remove(id) == true
-                    if (set != null && set.isEmpty()) sentItems.remove(conversation)
-                    removed
-                }
+                val set = sentItems[conversation]
+                val removed = set?.remove(id) == true
+                if (set != null && set.isEmpty()) sentItems.remove(conversation)
+                removed
             }
 
-        fun setWatched(conversation: Conversation, id: String, watching: Boolean) {
+        fun setWatched(conversation: Conversation, id: String, watching: Boolean): Long =
             synchronized(lock) {
+                val next = ++seq
+                generations.getOrPut(conversation) { HashMap() }[id] = next
                 if (watching) {
                     states.getOrPut(conversation) { WatchedSetState() }.items.add(id)
                 } else {
-                    val state = states[conversation] ?: return
-                    state.items.remove(id)
-                    if (state.items.isEmpty()) {
-                        state.pending = false
-                        if (!state.running) states.remove(conversation)
+                    val state = states[conversation]
+                    if (state != null) {
+                        state.items.remove(id)
+                        if (state.items.isEmpty()) {
+                            state.pending = false
+                            if (!state.running) states.remove(conversation)
+                        }
                     }
                 }
+                next
             }
-        }
 
         fun clear(conversation: Conversation) {
             synchronized(lock) {
                 states.remove(conversation)
                 sentItems.remove(conversation)
+                generations.remove(conversation)
             }
         }
 
@@ -1618,6 +1626,7 @@ internal constructor(
             synchronized(lock) {
                 states.keys.removeIf(predicate)
                 sentItems.keys.removeIf(predicate)
+                generations.keys.removeIf(predicate)
             }
         }
 

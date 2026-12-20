@@ -283,7 +283,7 @@ internal fun BarAction(text: String, primary: Boolean, onClick: () -> Unit) {
     val ink = if (primary) colors.primary else colors.onSurfaceVariantSummary
     Box(
         modifier =
-            Modifier.heightIn(min = 32.dp)
+            Modifier.heightIn(min = IconButtonSize.Small.box)
                 .clip(CircleShape)
                 .background(
                     if (primary) ink.copy(alpha = if (colors.isDark) 0.22f else 0.12f)
