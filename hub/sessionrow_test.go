@@ -21,18 +21,7 @@ func TestSessionRowAndGroupsRules(t *testing.T) {
 	h := New(s, testPorts(d), func(f func()) { f() }, func(f func()) { f() })
 	h.Start()
 
-	info, err := h.FetchHostKey(t.Context(), "me@box")
-	if err != nil {
-		t.Fatal(err)
-	}
-	found, err := h.ProbeVerified(t.Context(), "me@box", info.HostKey, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	host, err := h.AddHost("me@box", "", found)
-	if err != nil {
-		t.Fatal(err)
-	}
+	host := mustAddHost(t, h, "me@box")
 	now := time.Date(2026, 6, 15, 14, 0, 0, 0, time.UTC)
 	todayMS := now.Add(-time.Hour).UnixMilli()
 	earlierMS := now.Add(-48 * time.Hour).UnixMilli()

@@ -124,11 +124,7 @@ func TestProbeReportsTheDevice(t *testing.T) {
 
 func TestProbeExplainsAMissingCLI(t *testing.T) {
 	b := newBox(t)
-	info, err := b.links.FetchHostKey(t.Context(), b.host.Target)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = ProbeVerifiedWithTZ(t.Context(), b.links, b.host.Target, info.HostKey, "", "")
+	_, err := ProbeVerifiedWithTZ(t.Context(), b.links, b.host.Target, b.host.HostKey, "", "")
 	if err == nil {
 		t.Errorf("missing CLI should fail")
 	}
@@ -137,11 +133,7 @@ func TestProbeExplainsAMissingCLI(t *testing.T) {
 func TestProbeSupportsAntigravityAndCodex(t *testing.T) {
 	b := newBox(t)
 	b.fakeCodex(t)
-	info, err := b.links.FetchHostKey(t.Context(), b.host.Target)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f, err := ProbeVerifiedWithTZ(t.Context(), b.links, b.host.Target, info.HostKey, "", "")
+	f, err := ProbeVerifiedWithTZ(t.Context(), b.links, b.host.Target, b.host.HostKey, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +144,7 @@ func TestProbeSupportsAntigravityAndCodex(t *testing.T) {
 		t.Errorf("summary %q", f.Summary())
 	}
 	b.fakeAgy(t)
-	f, err = ProbeVerifiedWithTZ(t.Context(), b.links, b.host.Target, info.HostKey, "", "")
+	f, err = ProbeVerifiedWithTZ(t.Context(), b.links, b.host.Target, b.host.HostKey, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}

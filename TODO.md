@@ -38,6 +38,7 @@
 - [ ] **合并 `peerhub` 与 `harnesscfg/agyparse` 重复的 `.git` 工作区与 `HEAD` 探测实现为共用内部包。**（起点 `helper/internal/peerhub/scope.go` 的 `findGitDir`）
 - [ ] **将 `codexbridge` 与 `agybridge` 重复的禁用工具及 MCP 表单匹配逻辑收口至 `helper/bridgekit`。**（起点 `helper/codexbridge/prompts.go` 的 `isElicitationDenied`）
 - [ ] **将 `helper/internal/fsutil` 中的网络回环、子进程清理、环境变量工具及 `helper/internal/phonemcp` 中的纯设备标识校验拆入各自无副作用内部包。**（起点 `helper/internal/fsutil/net.go`）
+- [ ] **将 `client/sshlink` 旧测试中剩余的无钉扎 `Links.ProbeWithKey` 调用迁移至 `ProbePinnedKey`，并下线 `ProbeWithKey` 及空主机公钥放行分支。**（起点 `client/sshlink/links.go`）
 
 ### 跨端界面、侧栏与交互
 

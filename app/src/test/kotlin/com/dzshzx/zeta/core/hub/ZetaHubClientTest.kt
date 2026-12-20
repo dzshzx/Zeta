@@ -2036,6 +2036,7 @@ class ZetaHubClientTest {
     fun callAsyncCancelRemovesPendingImmediatelyAndLateReplyIsIgnored() {
         val seen = File(tempDir, "slow-seen")
         val release = File(tempDir, "slow-release")
+        val lateSent = File(tempDir, "slow-late-sent")
         val script =
             File(tempDir, "cancel-async-hub.sh").apply {
                 writeText(
@@ -2050,8 +2051,10 @@ class ZetaHubClientTest {
                         *'"call":"slow"'*)
                           echo "${'$'}id" > "${seen.path}"
                           (
-                            while [ ! -f "${release.path}" ]; do sleep 0.02; done
+                            while [ ! -f "${release.path}" ] && kill -0 "${'$'}${'$'}" 2>/dev/null; do sleep 0.02; done
+                            [ -f "${release.path}" ] || exit 0
                             echo '{"type":"reply","id":'${'$'}id',"result":{"late":true}}'
+                            echo 1 > "${lateSent.path}"
                           ) & ;;
                         *'"call":"ping"'*)
                           echo '{"type":"reply","id":'${'$'}id',"result":{"pong":true}}' ;;
@@ -2066,18 +2069,23 @@ class ZetaHubClientTest {
         val client = newClient { script }
         assertTrue(client.start() > 0L)
 
-        val future = client.callAsync("slow", timeoutMs = 30_000L)
-        assertTrue("应发出 slow 请求", waitUntil(5) { seen.isFile })
-        assertEquals(1, client.pendingRequestCount())
+        try {
+            val future = client.callAsync("slow", timeoutMs = 30_000L)
+            assertTrue("应发出 slow 请求", waitUntil(5) { seen.isFile })
+            assertEquals(1, client.pendingRequestCount())
 
-        assertTrue(future.cancel(true))
-        assertTrue(future.isCancelled)
-        assertEquals("取消 callAsync 应立即清理 pending", 0, client.pendingRequestCount())
+            assertTrue(future.cancel(true))
+            assertTrue(future.isCancelled)
+            assertEquals("取消 callAsync 应立即清理 pending", 0, client.pendingRequestCount())
 
-        release.writeText("go")
-        val pong = client.call("ping", timeoutMs = 5_000L).jsonObject
-        assertEquals(true, pong.flag("pong"))
-        assertEquals(0, client.pendingRequestCount())
+            release.writeText("go")
+            assertTrue("迟到应答未按预期写出", waitUntil(5) { lateSent.isFile })
+            val pong = client.call("ping", timeoutMs = 5_000L).jsonObject
+            assertEquals(true, pong.flag("pong"))
+            assertEquals(0, client.pendingRequestCount())
+        } finally {
+            if (!release.exists()) runCatching { release.writeText("go") }
+        }
     }
 
     @Test
@@ -2146,7 +2154,8 @@ class ZetaHubClientTest {
                         *'"call":"slow"'*)
                           echo "${'$'}id" > "${seen.path}"
                           (
-                            while [ ! -f "${release.path}" ]; do sleep 0.02; done
+                            while [ ! -f "${release.path}" ] && kill -0 "${'$'}${'$'}" 2>/dev/null; do sleep 0.02; done
+                            [ -f "${release.path}" ] || exit 0
                             echo '{"type":"reply","id":'${'$'}id',"code":"protocol_mismatch","error":"protocol_mismatch: cancelled late reply"}'
                           ) & ;;
                       esac
@@ -2169,25 +2178,29 @@ class ZetaHubClientTest {
         val pid = client.start()
         assertTrue(pid > 0L)
 
-        val future = client.callAsync("slow", timeoutMs = 30_000L)
-        assertTrue(waitUntil(5) { seen.isFile })
-        assertEquals(1, client.pendingRequestCount())
-        assertTrue(future.cancel(true))
-        assertEquals(0, client.pendingRequestCount())
+        try {
+            val future = client.callAsync("slow", timeoutMs = 30_000L)
+            assertTrue(waitUntil(5) { seen.isFile })
+            assertEquals(1, client.pendingRequestCount())
+            assertTrue(future.cancel(true))
+            assertEquals(0, client.pendingRequestCount())
 
-        release.writeText("go")
-        val (exit, failures) =
-            checkNotNull(failed.poll(5, TimeUnit.SECONDS)) {
-                "取消后迟到的 protocol_mismatch 仍应通知 onStartFailed"
-            }
-        assertEquals(1, failures)
-        assertEquals("protocol_mismatch: cancelled late reply", exit.reason)
-        assertFalse(client.isRunning)
-        assertTrue(
-            waitUntil(5) { ProcessHandle.of(pid).map { !it.isAlive }.orElse(true) },
-        )
-        assertEquals(1, spawns.readLines().size)
-        assertTrue(appExits.isEmpty())
+            release.writeText("go")
+            val (exit, failures) =
+                checkNotNull(failed.poll(5, TimeUnit.SECONDS)) {
+                    "取消后迟到的 protocol_mismatch 仍应通知 onStartFailed"
+                }
+            assertEquals(1, failures)
+            assertEquals("protocol_mismatch: cancelled late reply", exit.reason)
+            assertFalse(client.isRunning)
+            assertTrue(
+                waitUntil(5) { ProcessHandle.of(pid).map { !it.isAlive }.orElse(true) },
+            )
+            assertEquals(1, spawns.readLines().size)
+            assertTrue(appExits.isEmpty())
+        } finally {
+            if (!release.exists()) runCatching { release.writeText("go") }
+        }
     }
 
     @Test

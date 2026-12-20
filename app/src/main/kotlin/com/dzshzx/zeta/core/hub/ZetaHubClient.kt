@@ -49,9 +49,11 @@ import kotlin.concurrent.thread
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -216,34 +218,31 @@ class ZetaHubClient(
         }
         try {
             callbackPool.execute {
-                if (result.isCancelled) return@execute
-                val started =
-                    try {
-                        ensureRunning()
-                    } catch (err: Throwable) {
-                        result.completeExceptionally(err)
+                try {
+                    if (result.isCancelled) return@execute
+                    val started = ensureRunning()
+                    if (result.isCancelled) return@execute
+                    val inner =
+                        dispatchCallAsync(
+                            started,
+                            method,
+                            params,
+                            timeoutMs,
+                            isCancelled = { result.isCancelled },
+                        )
+                    activeRequest.set(inner)
+                    if (result.isCancelled) {
+                        activeRequest.getAndSet(null)?.cancel(false)
                         return@execute
                     }
-                if (result.isCancelled) return@execute
-                val inner = dispatchCallAsync(started, method, params, timeoutMs)
-                activeRequest.set(inner)
-                if (result.isCancelled) {
-                    activeRequest.getAndSet(null)?.cancel(false)
-                    return@execute
-                }
-                inner.whenComplete { value, err ->
-                    activeRequest.compareAndSet(inner, null)
-                    if (result.isCancelled) return@whenComplete
-                    if (err == null) {
-                        result.complete(value)
-                    } else {
-                        val cause = unwrapCompletionError(err)
-                        if (cause is CancellationException) {
-                            result.cancel(false)
-                        } else {
-                            result.completeExceptionally(cause)
-                        }
+                    inner.whenComplete { value, err ->
+                        activeRequest.compareAndSet(inner, null)
+                        if (result.isCancelled) return@whenComplete
+                        if (err == null) result.complete(value) else result.failOrCancel(err)
                     }
+                } catch (err: Throwable) {
+                    activeRequest.getAndSet(null)?.cancel(false)
+                    if (!result.isCancelled) result.failOrCancel(err)
                 }
             }
         } catch (err: RejectedExecutionException) {
@@ -257,34 +256,25 @@ class ZetaHubClient(
         method: String,
         params: JsonObject,
         timeoutMs: Long,
+        isCancelled: () -> Boolean = { false },
     ): CompletableFuture<JsonElement> {
         val id = ids.incrementAndGet()
-        val reqFuture =
-            active.requestAsync(id, ZetaHubProtocol.encodeCall(id, method, params), timeoutMs)
-        val result = CompletableFuture<JsonElement>()
-        result.whenComplete { _, _ ->
-            if (result.isCancelled) {
-                reqFuture.cancel(false)
-            }
+        return active.requestAsync(
+            id,
+            ZetaHubProtocol.encodeCall(id, method, params),
+            timeoutMs,
+            isCancelled,
+            ::extractCallResult,
+        )
+    }
+
+    private fun CompletableFuture<*>.failOrCancel(err: Throwable) {
+        val cause = unwrapCompletionError(err)
+        if (cause is CancellationException) {
+            cancel(false)
+        } else {
+            completeExceptionally(cause)
         }
-        reqFuture.whenComplete { reply, err ->
-            if (result.isCancelled) return@whenComplete
-            if (err != null) {
-                val cause = unwrapCompletionError(err)
-                if (cause is CancellationException) {
-                    result.cancel(false)
-                } else {
-                    result.completeExceptionally(cause)
-                }
-                return@whenComplete
-            }
-            try {
-                result.complete(extractCallResult(reply))
-            } catch (extractErr: Throwable) {
-                result.completeExceptionally(extractErr)
-            }
-        }
-        return result
     }
 
     private suspend fun <T> CompletableFuture<T>.awaitCancellable(): T {
@@ -387,11 +377,13 @@ class ZetaHubClient(
             )
         val reply =
             try {
-                val raw =
-                    callAsync("hostkey.fetch", params, timeoutMs = FETCH_HOST_KEY_TIMEOUT_MS)
-                        .awaitCancellable()
-                        .jsonObject
-                HubWireJson.decode(HostKeyInfoWire.serializer(), raw, "hostkey.fetch")
+                withContext(Dispatchers.IO) {
+                    val raw =
+                        callAsync("hostkey.fetch", params, timeoutMs = FETCH_HOST_KEY_TIMEOUT_MS)
+                            .awaitCancellable()
+                            .jsonObject
+                    HubWireJson.decode(HostKeyInfoWire.serializer(), raw, "hostkey.fetch")
+                }
             } catch (err: CancellationException) {
                 throw err
             } catch (err: Throwable) {
@@ -1172,22 +1164,38 @@ class ZetaHubClient(
             return reply
         }
 
-        fun requestAsync(
+        fun <T> requestAsync(
             id: Long,
             message: JsonObject,
             timeoutMs: Long,
-            onResult: ((JsonElement) -> Unit)? = null,
-        ): CompletableFuture<JsonObject> {
-            val future = enqueueRequest(id, message, onResult)
+            isCancelled: () -> Boolean = { false },
+            transform: (JsonObject) -> T,
+        ): CompletableFuture<T> {
+            val result = CompletableFuture<T>()
+            if (isCancelled()) {
+                result.cancel(false)
+                return result
+            }
+            val future =
+                enqueueRequest(
+                    id,
+                    message,
+                    onResult = null,
+                    isCancelled = { result.isCancelled || isCancelled() },
+                )
             if (timeoutMs > 0L) {
                 future.orTimeout(timeoutMs, TimeUnit.MILLISECONDS)
             }
-            val result = CompletableFuture<JsonObject>()
             result.whenComplete { _, _ ->
                 if (result.isCancelled) {
                     pending.remove(id)
                     future.cancel(false)
                 }
+            }
+            if (future.isCancelled || result.isCancelled) {
+                pending.remove(id)
+                result.cancel(false)
+                return result
             }
             future.whenComplete { value, err ->
                 if (result.isCancelled) {
@@ -1200,9 +1208,9 @@ class ZetaHubClient(
                     } else if (err == null) {
                         try {
                             interceptProtocolMismatch(value)
-                            result.complete(value)
-                        } catch (mismatchErr: Throwable) {
-                            result.completeExceptionally(mismatchErr)
+                            result.complete(transform(value))
+                        } catch (transformErr: Throwable) {
+                            result.completeExceptionally(transformErr)
                         }
                     } else {
                         pending.remove(id)
@@ -1246,8 +1254,13 @@ class ZetaHubClient(
             id: Long,
             message: JsonObject,
             onResult: ((JsonElement) -> Unit)?,
+            isCancelled: () -> Boolean = { false },
         ): CompletableFuture<JsonObject> {
             val future = CompletableFuture<JsonObject>()
+            if (isCancelled()) {
+                future.cancel(false)
+                return future
+            }
             pending[id] = PendingRequest(future, onResult)
             val precheckError =
                 when {
@@ -1259,6 +1272,9 @@ class ZetaHubClient(
                 }
             if (precheckError != null) {
                 pending.remove(id)?.future?.completeExceptionally(precheckError)
+            } else if (isCancelled()) {
+                pending.remove(id)
+                future.cancel(false)
             } else if (!send(message)) {
                 markLost()
             }
