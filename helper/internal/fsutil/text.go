@@ -91,8 +91,6 @@ func FirstInvalidUTF8(b []byte) int {
 	return -1
 }
 
-func ValidUTF8(b []byte) bool { return FirstInvalidUTF8(b) < 0 }
-
 func DecodeString(b []byte) string {
 	if utf8.Valid(b) {
 		return string(b)

@@ -230,7 +230,7 @@ func (t *Tracker) Observe(line []byte) bool {
 
 // ObserveAt 处理一行实时输出事件，now 为宿主机收到该行的 Unix 毫秒时刻，返回用量有没有变化。
 func (t *Tracker) ObserveAt(line []byte, now int64) bool {
-	if f, body, err := bridgeproto.DecodeLenient(line); err == nil {
+	if f, body, err := bridgeproto.DecodeLenientNoPayload(line); err == nil {
 		return t.ObserveBusFrame(f, body, now)
 	}
 	var e event

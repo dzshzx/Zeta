@@ -41,6 +41,14 @@ val LocalTextFinder = staticCompositionLocalOf<TextFinder?> { null }
 
 val LocalFindItem = staticCompositionLocalOf<String?> { null }
 
+/** 当前是否处于针对某条消息的非空页面内查找中；是则返回活跃 [TextFinder]，否则为 null。 */
+@Composable
+internal fun activeTextFinder(): TextFinder? {
+    val finder = LocalTextFinder.current ?: return null
+    if (LocalFindItem.current == null || finder.query.isEmpty()) return null
+    return finder
+}
+
 /** [text] 里 [query] 出现的区间：不分大小写，从前往后，互不重叠。[query] 为空时没有。 */
 fun findOccurrences(text: String, query: String): List<IntRange> {
     if (query.isEmpty() || text.length < query.length) return emptyList()

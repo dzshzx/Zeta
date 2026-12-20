@@ -21,7 +21,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/accounts/slotstore"
 	"github.com/dzshzx/Zeta/helper/coreapi"
-	"github.com/dzshzx/Zeta/helper/internal/agycfg"
+	"github.com/dzshzx/Zeta/helper/harnesscfg/agyparse"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/proctest"
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -71,7 +71,7 @@ func loggedInAgy(t *testing.T) (string, *Host) {
 
 func writeAgySettings(t *testing.T, home, content string) {
 	t.Helper()
-	p := agycfg.SettingsPath(home)
+	p := agyparse.SettingsPath(home)
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func writeAgySettings(t *testing.T, home, content string) {
 
 func readAgySettings(t *testing.T, home string) map[string]any {
 	t.Helper()
-	data, err := os.ReadFile(agycfg.SettingsPath(home))
+	data, err := os.ReadFile(agyparse.SettingsPath(home))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,7 @@ func TestRelaySettingsPreservesSymlink(t *testing.T) {
 	if err := os.WriteFile(target, []byte(`{"model":"user-model","ui":{"theme":"dark"}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	linkPath := agycfg.SettingsPath(home)
+	linkPath := agyparse.SettingsPath(home)
 	if err := os.MkdirAll(filepath.Dir(linkPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -248,7 +248,7 @@ func TestRelayRefusedWhenAgySettingsInvalidOrUnreadable(t *testing.T) {
 		if !errors.As(err, &coded) || coded.Code() != "cfgSettingsInvalid" {
 			t.Fatalf("%s：%v", what, err)
 		}
-		if data, _ := os.ReadFile(agycfg.SettingsPath(home)); string(data) != "{broken" {
+		if data, _ := os.ReadFile(agyparse.SettingsPath(home)); string(data) != "{broken" {
 			t.Fatalf("%s 后 settings.json 被改写：%s", what, data)
 		}
 	}
@@ -274,7 +274,7 @@ func TestRelayRefusedWhenAgySettingsInvalidOrUnreadable(t *testing.T) {
 
 	home2, h2 := loggedInAgy(t)
 	saveRelays(t, h2, accounts.RelayInput{Name: "r1", Model: "gemini-2.5-pro"})
-	if err := os.MkdirAll(agycfg.SettingsPath(home2), 0o755); err != nil {
+	if err := os.MkdirAll(agyparse.SettingsPath(home2), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := h2.Switch(ctx, "r1"); err == nil {
@@ -520,7 +520,7 @@ func TestScanAgyProcsFiltersAndBlocks(t *testing.T) {
 func TestActiveRelayModelSyncAndRestore(t *testing.T) {
 	home, h := loggedInAgy(t)
 	ctx := context.Background()
-	settingsPath := agycfg.SettingsPath(home)
+	settingsPath := agyparse.SettingsPath(home)
 	if err := os.MkdirAll(filepath.Dir(settingsPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -910,7 +910,7 @@ func TestWithModelLockAndSettingsLockNoDeadlockAndConcurrentWrite(t *testing.T) 
 	writeAgySettings(t, home, `{"model":"orig-model","keep":"base"}`)
 	saveRelays(t, h, accounts.RelayInput{Name: "r1", Model: "gemini-2.5-pro"})
 
-	// 1. 验证同一 goroutine 在 WithModelLock 内调用 updateAgySettings 与 agycfg.EditSettings 不会嵌套死锁。
+	// 1. 验证同一 goroutine 在 WithModelLock 内调用 updateAgySettings 与 agyparse.EditSettings 不会嵌套死锁。
 	if err := store.WithModelLock(home, func() error {
 		if err := updateAgySettings(home, func(obj map[string]json.RawMessage, _ bool) bool {
 			obj["insideModelLock"], _ = json.Marshal(true)
@@ -918,12 +918,12 @@ func TestWithModelLockAndSettingsLockNoDeadlockAndConcurrentWrite(t *testing.T) 
 		}); err != nil {
 			return err
 		}
-		return agycfg.EditSettings(home, func([]byte, bool) ([]byte, error) { return nil, nil })
+		return agyparse.EditSettings(home, func([]byte, bool) ([]byte, error) { return nil, nil })
 	}); err != nil {
 		t.Fatalf("WithModelLock 内嵌套 settings 锁不应死锁：%v", err)
 	}
 
-	// 2. 验证 SetRelayDefaultModel / Switch 与外部经 agycfg.EditSettings 改不同字段并发时互不覆盖。
+	// 2. 验证 SetRelayDefaultModel / Switch 与外部经 agyparse.EditSettings 改不同字段并发时互不覆盖。
 	if err := h.Switch(ctx, "r1"); err != nil {
 		t.Fatalf("Switch r1: %v", err)
 	}
@@ -944,7 +944,7 @@ func TestWithModelLockAndSettingsLockNoDeadlockAndConcurrentWrite(t *testing.T) 
 	go func() {
 		defer wg.Done()
 		for i := range iterations {
-			err := agycfg.EditSettings(home, func(raw []byte, _ bool) ([]byte, error) {
+			err := agyparse.EditSettings(home, func(raw []byte, _ bool) ([]byte, error) {
 				m := map[string]any{}
 				if err := json.Unmarshal(raw, &m); err != nil {
 					return nil, err

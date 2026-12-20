@@ -132,11 +132,14 @@ func (p *Program) installScript(linuxName string, binary []byte, source string) 
 	file := p.file(linuxName)
 	build := max(int64(0), p.Build)
 
+	waitCmd := func(cmd string) string {
+		return `step=0.1; max=600; sleep 0.1 2>/dev/null || { step=1; max=60; }; i=0; while ! ` + cmd + ` 2>/dev/null; do i=$((i + 1)); [ "$i" -ge "$max" ] && exit 1; sleep "$step"; done;`
+	}
 	lockAcquire := `if command -v flock >/dev/null 2>&1; then ` +
 		`exec 9>"$lf" || exit 1; ` +
 		`if flock --version >/dev/null 2>&1; then flock -w 60 9 || exit 1; ` +
-		`else step=0.1; max=600; sleep 0.1 2>/dev/null || { step=1; max=60; }; i=0; while ! flock -n 9 2>/dev/null; do i=$((i + 1)); [ "$i" -ge "$max" ] && exit 1; sleep "$step"; done; fi; ` +
-		`else step=0.1; max=600; sleep 0.1 2>/dev/null || { step=1; max=60; }; i=0; while ! mkdir "$ld" 2>/dev/null; do i=$((i + 1)); [ "$i" -ge "$max" ] && exit 1; sleep "$step"; done; hl=1; fi; `
+		`else ` + waitCmd("flock -n 9") + ` fi; ` +
+		`else ` + waitCmd(`mkdir "$ld"`) + ` hl=1; fi; `
 
 	linkAndProtect := `keep=":"; `
 	if p.Name == ZetaHelper {

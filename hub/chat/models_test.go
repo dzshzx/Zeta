@@ -245,20 +245,20 @@ func TestSplitModelsAndEffortForAgy(t *testing.T) {
 	if ModelName("gemini-helium", latest) != "Helium" {
 		t.Errorf("helium display name: %q", ModelName("gemini-helium", latest))
 	}
-	if got := effortLevelsIn(harnessInfo(sessionproto.HarnessAgy), "gemini-4-neon", agyModels); !slices.Equal(got, []string{"low", "medium", "high", "xhigh"}) {
+	if got := effortLevelsIn(HarnessInfo(sessionproto.HarnessAgy), "gemini-4-neon", agyModels); !slices.Equal(got, []string{"low", "medium", "high", "xhigh"}) {
 		t.Errorf("neon effort levels = %v", got)
 	}
-	if got := effortLevelsIn(harnessInfo(sessionproto.HarnessAgy), "claude-opus-5-5", agyModels); !slices.Equal(got, []string{"low", "medium", "high"}) {
+	if got := effortLevelsIn(HarnessInfo(sessionproto.HarnessAgy), "claude-opus-5-5", agyModels); !slices.Equal(got, []string{"low", "medium", "high"}) {
 		t.Errorf("claude effort levels = %v", got)
 	}
-	if got := effortLevelsIn(harnessInfo(sessionproto.HarnessAgy), "gemini-pro-orchestrator-neon", agyModels); got == nil || len(got) != 0 {
+	if got := effortLevelsIn(HarnessInfo(sessionproto.HarnessAgy), "gemini-pro-orchestrator-neon", agyModels); got == nil || len(got) != 0 {
 		t.Errorf("unadjustable model should return non-nil empty slice, got %#v", got)
 	}
-	if len(harnessInfo("").EffortLevelsFor("gemini-4-neon")) != 0 {
+	if len(HarnessInfo("").EffortLevelsFor("gemini-4-neon")) != 0 {
 		t.Error("empty harness must not silently fall back to effort levels")
 	}
 	agyHas := func(model, level string) bool {
-		return slices.Contains(harnessInfo(sessionproto.HarnessAgy).EffortLevelsFor(model), level)
+		return slices.Contains(HarnessInfo(sessionproto.HarnessAgy).EffortLevelsFor(model), level)
 	}
 	if !agyHas("gemini-4-neon-high", "xhigh") || !agyHas("claude-opus-4-6-thinking", "xhigh") {
 		t.Error("xhigh should be supported on AGY models")
@@ -270,10 +270,10 @@ func TestSplitModelsAndEffortForAgy(t *testing.T) {
 		t.Errorf("NormalizeEffortLevels with none = %v", got)
 	}
 	noneModels := []ModelOption{{Value: "gemini-4-neon", SupportedEffortLevels: []string{"low", "none"}}}
-	if got := effortLevelsIn(harnessInfo(sessionproto.HarnessAgy), "gemini-4-neon-none", noneModels); !slices.Equal(got, []string{"none", "low"}) {
+	if got := effortLevelsIn(HarnessInfo(sessionproto.HarnessAgy), "gemini-4-neon-none", noneModels); !slices.Equal(got, []string{"none", "low"}) {
 		t.Errorf("none variant effort levels = %v", got)
 	}
-	if got := harnessInfo(sessionproto.HarnessCodex).EffortLevelsFor("gpt-6-future"); slices.Contains(got, "none") {
+	if got := HarnessInfo(sessionproto.HarnessCodex).EffortLevelsFor("gpt-6-future"); slices.Contains(got, "none") {
 		t.Errorf("fallback should not offer none: %v", got)
 	}
 }

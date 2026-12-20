@@ -1,7 +1,6 @@
 package harnesscfg
 
 import (
-	"regexp"
 	"slices"
 	"strings"
 
@@ -43,31 +42,6 @@ func (rs Rules) Of(b Behavior) []string {
 	return out
 }
 
-// toolAliases 是 Claude Code 工具的旧名字，规则里写哪个都一样。
-var toolAliases = map[string]string{
-	"Task": "Agent", "KillShell": "TaskStop", "KillBash": "TaskStop", "ListPeers": "ListAgents", "Brief": "SendUserMessage",
-}
-
-func canonicalTool(name string) string {
-	if a, ok := toolAliases[name]; ok {
-		return a
-	}
-	return name
-}
-
-// parsedRule 是一条规则按 Claude Code 的写法拆开：工具 或 工具(参数)；括号不配对时 malformed，Claude Code 也不认。
-type parsedRule struct {
-	tool       string
-	content    string
-	hasContent bool
-	malformed  bool
-}
-
-// whole：工具、工具()、工具(*) 都是整个工具（读写文件那几个工具在允许表里例外，见 wholeTool）。
-func (p parsedRule) whole() bool {
-	return !p.malformed && (!p.hasContent || p.content == "" || p.content == "*")
-}
-
 var rulePatternUnescaper = strings.NewReplacer(`\(`, "(", `\)`, ")", `\\`, `\`)
 
 // SplitRulePattern 按工具权限规则语法拆解 `Tool` 或 `Tool(pattern)`：找第一个未转义的 `(` 与最后一个未转义的 `)`，
@@ -88,15 +62,6 @@ func SplitRulePattern(rule string) (name, pattern string, hasPattern, ok bool) {
 	}
 	content := rulePatternUnescaper.Replace(rule[open+1 : closeIdx])
 	return rule[:open], content, true, true
-}
-
-// parseRule 和 Claude Code 一样拆：第一个没转义的 ( 和最后一个没转义的 )，) 要在末尾，工具名里不能再有括号。
-func parseRule(rule string) parsedRule {
-	name, content, hasPattern, ok := SplitRulePattern(rule)
-	if !ok {
-		return parsedRule{tool: rule, malformed: true}
-	}
-	return parsedRule{tool: canonicalTool(name), content: content, hasContent: hasPattern}
 }
 
 func escapedAt(s string, i int) bool {
@@ -124,24 +89,6 @@ func lastUnescaped(s string, c byte) int {
 	}
 	return -1
 }
-
-// RuleProblem 是用户输入的一条规则有什么问题；没问题时为 nil。
-func RuleProblem(rule string) error {
-	switch {
-	case strings.TrimSpace(rule) == "":
-		return locales.Err("cfgRuleEmpty")
-	case rule != strings.TrimSpace(rule):
-		return locales.Err("cfgRuleSpaces")
-	case strings.ContainsAny(rule, "\n\r\t"):
-		return locales.Err("cfgRuleNewline")
-	case parseRule(rule).malformed:
-		return locales.Err("cfgRuleMalformed")
-	}
-	return nil
-}
-
-// RuleMalformed：括号不配对，Claude Code 认不出这条。
-func RuleMalformed(rule string) bool { return parseRule(rule).malformed }
 
 var errInvalidPermissions = locales.Err("cfgPermissionsInvalid", "path", harnessdef.Agy.Info().Files.Settings)
 
@@ -187,80 +134,12 @@ func strongest(bs []Behavior) Behavior {
 	return ""
 }
 
-// workingDirStar：允许表里这几个读写文件的工具写成 工具(*) 或 工具() 时，Claude Code 只在工作目录里放行，不算整个工具；
-// 拒绝、询问表里照样是整个工具。
-var workingDirStar = []string{"Read", "Edit", "Write", "NotebookEdit", "Glob", "Grep", "LSP", "SendUserFile"}
-
-func wholeTool(b Behavior, p parsedRule) bool {
-	return p.whole() && !(b == Allow && p.hasContent && slices.Contains(workingDirStar, p.tool))
-}
-
-func matchesWhole(b Behavior, rule string, names []string) bool {
-	p := parseRule(rule)
-	return wholeTool(b, p) && slices.Contains(names, p.tool)
-}
-
 // ToolState 是一个工具（或一个 MCP 服务器）在权限页上的状态。
 type ToolState struct {
 	Behavior  Behavior `json:"behavior"`  // 整个工具的规则定下的结果；空是没写，按权限模式走
 	Inherited bool     `json:"inherited"` // Behavior 来自整个 MCP 服务器的规则，不是这个工具自己的
 	Specific  []Rule   `json:"specific"`  // 这个工具带参数的规则（比如 Bash(git push:*)）
 }
-
-// Tool 是一个内置工具（或 mcp__服务器__工具、整个服务器 mcp__服务器）整体的规则和它带参数的规则。
-func (rs Rules) Tool(tool string) ToolState {
-	names := []string{canonicalTool(tool)}
-	var st ToolState
-	var whole []Behavior
-	for _, r := range rs {
-		p := parseRule(r.Text)
-		switch {
-		case wholeTool(r.Behavior, p) && slices.Contains(names, p.tool):
-			whole = append(whole, r.Behavior)
-		case !p.malformed && !wholeTool(r.Behavior, p) && slices.Contains(names, p.tool):
-			st.Specific = append(st.Specific, r)
-		}
-	}
-	st.Behavior = strongest(whole)
-	return st
-}
-
-// Server 是 MCP 服务器整体：mcp__服务器 和 mcp__服务器__* 是一回事。
-func (rs Rules) Server(server string) ToolState {
-	names := serverNames(server)
-	var whole []Behavior
-	for _, r := range rs {
-		if matchesWhole(r.Behavior, r.Text, names) {
-			whole = append(whole, r.Behavior)
-		}
-	}
-	return ToolState{Behavior: strongest(whole)}
-}
-
-// McpTool 是 MCP 的一个工具：它自己的规则和整个服务器的规则一起算，取最严的。
-func (rs Rules) McpTool(server, tool string) ToolState {
-	own := rs.Tool(McpToolName(server, tool))
-	whole := rs.Server(server).Behavior
-	combined := strongest([]Behavior{own.Behavior, whole})
-	own.Inherited = combined != "" && combined != own.Behavior
-	own.Behavior = combined
-	return own
-}
-
-func serverNames(server string) []string {
-	n := McpServerName(server)
-	return []string{n, n + "__*"}
-}
-
-var nonServerChars = regexp.MustCompile(`[^a-zA-Z0-9_-]`)
-
-// McpServerName 是 MCP 服务器规范化前缀：mcp__服务器，服务器名里字母、数字、_、- 以外的字符换成 _。
-func McpServerName(name string) string {
-	return "mcp__" + nonServerChars.ReplaceAllString(name, "_")
-}
-
-// McpToolName 是 mcp__服务器__工具。
-func McpToolName(server, tool string) string { return McpServerName(server) + "__" + tool }
 
 // editTables 改 permissions 里的三张表：edit 拿到每张表（没有就是空的），返回新表；表没变就不动它。原来没有的表只在加了
 // 规则时才建；原来有的表删空了留着 []，和 Claude Code 自己写的一样。

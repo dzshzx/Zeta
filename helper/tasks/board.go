@@ -189,7 +189,7 @@ type event struct {
 
 // Observe 处理一行输出事件，返回清单有没有变。now 是收到它的时间（毫秒）。
 func (b *Board) Observe(line []byte, now int64) bool {
-	if f, body, err := bridgeproto.DecodeLenient(line); err == nil {
+	if f, body, err := bridgeproto.DecodeLenientNoPayload(line); err == nil {
 		return b.observeBusFrame(line, f, body, now)
 	}
 	var e event

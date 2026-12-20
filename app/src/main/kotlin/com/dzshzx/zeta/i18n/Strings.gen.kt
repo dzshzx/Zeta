@@ -1128,20 +1128,6 @@ object Strings {
     fun composerWaitTurnEnd(): String = catalog.say("composerWaitTurnEnd")
 
     /**
-     * 「重新生成」
-     *
-     * 消息下方的按钮和确认框的按钮：重新生成这一轮的回复。
-     */
-    fun composerRegenerate(): String = catalog.say("composerRegenerate")
-
-    /**
-     * 「删除这一轮」
-     *
-     * 消息下方的按钮：删除这条消息和它的回复。
-     */
-    fun composerDeleteTurn(): String = catalog.say("composerDeleteTurn")
-
-    /**
      * 「从这里分支到新对话」
      *
      * 消息下方的按钮：从这条消息分出一个新对话。
@@ -1149,123 +1135,11 @@ object Strings {
     fun composerBranch(): String = catalog.say("composerBranch")
 
     /**
-     * 「编辑消息」
-     *
-     * 改写旧消息时输入框上方那条的标题。
-     */
-    fun composerEditing(): String = catalog.say("composerEditing")
-
-    /**
-     * 「发送后将替换这条消息及之后的内容」
-     *
-     * 改写旧消息时的说明：后面还有别的轮次。
-     */
-    fun composerEditReplacesLater(): String = catalog.say("composerEditReplacesLater")
-
-    /**
-     * 「发送后将替换这条消息和它的回复」
-     *
-     * 改写旧消息时的说明：这是最后一轮。
-     */
-    fun composerEditReplacesReply(): String = catalog.say("composerEditReplacesReply")
-
-    /**
-     * 「取消编辑」
-     *
-     * 改写旧消息那条右边叉的无障碍说明。
-     */
-    fun composerCancelEdit(): String = catalog.say("composerCancelEdit")
-
-    /**
-     * 「重新生成回复？」
-     *
-     * 重新生成前确认框的标题。
-     */
-    fun composerRegenerateTitle(): String = catalog.say("composerRegenerateTitle")
-
-    /**
-     * 「删除这一轮对话？」
-     *
-     * 删除一轮前确认框的标题。
-     */
-    fun composerDeleteTurnTitle(): String = catalog.say("composerDeleteTurnTitle")
-
-    /**
-     * 「还原代码」
-     *
-     * 删除确认框里选了「只还原代码」时的确认按钮。
-     */
-    fun composerRestoreCode(): String = catalog.say("composerRestoreCode")
-
-    /**
      * 「删除」
      *
      * 确认框的删除按钮。
      */
     fun composerDelete(): String = catalog.say("composerDelete")
-
-    /**
-     * 「将删除之后 {count} 轮对话，并从这条消息重新生成。」
-     *
-     * 重新生成确认框的说明：后面还有几轮。
-     */
-    fun composerRegenerateLater(count: Int): String = catalog.say("composerRegenerateLater", mapOf("count" to count))
-
-    /**
-     * 「重新生成的内容将替换本轮回复。」
-     *
-     * 重新生成确认框的说明：这是最后一轮。
-     */
-    fun composerRegenerateOnly(): String = catalog.say("composerRegenerateOnly")
-
-    /**
-     * 「这条消息及之后 {count} 轮对话将被删除。」
-     *
-     * 删除确认框的说明：后面还有几轮。
-     */
-    fun composerDeleteLater(count: Int): String = catalog.say("composerDeleteLater", mapOf("count" to count))
-
-    /**
-     * 「这条消息和它的回复将被删除。」
-     *
-     * 删除确认框的说明：这是最后一轮。
-     */
-    fun composerDeleteOnly(): String = catalog.say("composerDeleteOnly")
-
-    /**
-     * 「此消息之后共修改了 {count} 个文件（+{insertions} −{deletions}）。」
-     *
-     * 确认框说明的第二行：这条消息之后改过几个文件、加减了几行。
-     */
-    fun composerFilesChangedSince(count: Int, insertions: String, deletions: String): String = catalog.say("composerFilesChangedSince", mapOf("count" to count, "insertions" to insertions, "deletions" to deletions))
-
-    /**
-     * 「同时还原代码」
-     *
-     * 重新生成确认框里的勾选项：把文件也还原到这条消息之前。
-     */
-    fun composerRestoreCodeToo(): String = catalog.say("composerRestoreCodeToo")
-
-    /**
-     * 「删除并还原代码」
-     *
-     * 删除确认框的选项：删对话，文件也还原。
-     */
-    fun composerDeleteAndRestore(): String = catalog.say("composerDeleteAndRestore")
-
-    /**
-     * 「只删除对话」
-     *
-     * 删除确认框的选项：只删对话，文件不动。
-     */
-    fun composerDeleteConversationOnly(): String = catalog.say("composerDeleteConversationOnly")
-
-    /**
-     * 「仅还原代码，保留对话」
-     *
-     * 删除确认框的选项：只还原文件。
-     */
-    fun composerRestoreCodeOnly(): String = catalog.say("composerRestoreCodeOnly")
 
     /**
      * 「允许这次操作？」
@@ -3501,20 +3375,6 @@ object Strings {
     fun coreStorageClaudeTelemetryWhat(): String = catalog.say("coreStorageClaudeTelemetryWhat")
 
     /**
-     * 「项目中的同名目录」
-     *
-     * 存储页确认框「其中：」列的一个来源：项目目录里和已删会话同名的目录。
-     */
-    fun coreStoragePartProjects(): String = catalog.say("coreStoragePartProjects")
-
-    /**
-     * 「Claude Code 的临时目录」
-     *
-     * 存储页确认框「其中：」列的一个来源：/tmp 里 Claude Code 的目录。
-     */
-    fun coreStoragePartClaude(): String = catalog.say("coreStoragePartClaude")
-
-    /**
      * 「其他」
      *
      * 存储页确认框「其中：」列的一个来源：别的。
@@ -3625,20 +3485,6 @@ object Strings {
      * 存储页清理后的提示：腾出了多少。
      */
     fun coreStorageFreed(size: String): String = catalog.say("coreStorageFreed", mapOf("size" to size))
-
-    /**
-     * 「{days} 天（默认）」
-     *
-     * 存储页「会话记录保留」的值：没设时 Claude Code 默认保留的天数。
-     */
-    fun coreStorageCleanupDaysDefault(days: Int): String = catalog.say("coreStorageCleanupDaysDefault", mapOf("days" to days))
-
-    /**
-     * 「{days} 天」
-     *
-     * 存储页「会话记录保留」的值：设了的天数。
-     */
-    fun coreStorageCleanupDays(days: Int): String = catalog.say("coreStorageCleanupDays", mapOf("days" to days))
 
     /**
      * 「清理失败」
@@ -5069,13 +4915,6 @@ object Strings {
     fun setupSkillsNoneSummary(tool: String): String = catalog.say("setupSkillsNoneSummary", mapOf("tool" to tool))
 
     /**
-     * 「账号同步 · {count}」
-     *
-     * Skills 页「账号同步」一组的标题（工具有账号网站时）：从账号同步下来的 Skill，带个数。
-     */
-    fun setupSkillsSynced(count: Int): String = catalog.say("setupSkillsSynced", mapOf("count" to count))
-
-    /**
      * 「在 {site} 上管理，此处仅支持查看。」
      *
      * 账号同步的 Skill、账号的连接器这些组下面的说明。{site} 为工具账号的网站（如 claude.ai）。
@@ -5522,13 +5361,6 @@ object Strings {
      * 空列表一行的说明（MCP 服务器、工具权限规则）。
      */
     fun setupClaudeTapPlusToAdd(): String = catalog.say("setupClaudeTapPlusToAdd")
-
-    /**
-     * 「{tool} 账号的连接器」
-     *
-     * MCP 页账号连接器一组的标题。{tool} 为命令行工具简称。
-     */
-    fun setupMcpConnectors(tool: String): String = catalog.say("setupMcpConnectors", mapOf("tool" to tool))
 
     /**
      * 「请输入服务器名称」
@@ -12307,39 +12139,11 @@ object Strings {
     fun settingsFollowAgyAllowAllSummary(): String = catalog.say("settingsFollowAgyAllowAllSummary")
 
     /**
-     * 「默认（快满时）」
-     *
-     * 「压缩时机」的选项：按 Claude Code 默认，快满时压缩。
-     */
-    fun settingsCompactDefault(): String = catalog.say("settingsCompactDefault")
-
-    /**
-     * 「达到 {percent}% 时」
-     *
-     * 「压缩时机」的选项：上下文用到百分之几时压缩。
-     */
-    fun settingsCompactAtPercent(percent: Int): String = catalog.say("settingsCompactAtPercent", mapOf("percent" to percent))
-
-    /**
-     * 「自动压缩上下文」
-     *
-     * 设备页的开关：让 Claude Code 自动压缩上下文。
-     */
-    fun settingsCompactAuto(): String = catalog.say("settingsCompactAuto")
-
-    /**
      * 「自动生成对话标题」
      *
      * 设备页的开关：第一轮回答后由 Claude Code 起个简短标题。
      */
     fun settingsCompactAutoTitle(): String = catalog.say("settingsCompactAutoTitle")
-
-    /**
-     * 「压缩时机」
-     *
-     * 设备页的一行：上下文用到多少时自动压缩。
-     */
-    fun settingsCompactTiming(): String = catalog.say("settingsCompactTiming")
 
     /**
      * 「不自动结束」
@@ -14631,13 +14435,6 @@ object Strings {
     fun commonFollowTool(tool: String): String = catalog.say("commonFollowTool", mapOf("tool" to tool))
 
     /**
-     * 「由插件、扩展或在线账号提供，此处仅支持查看。」
-     *
-     * Skills 页用户安装以外那一组下面的说明（工具既没有账号网站、也没说只读目录时）。
-     */
-    fun setupSkillsSyncedFooter(): String = catalog.say("setupSkillsSyncedFooter")
-
-    /**
      * 「粘贴回调网址或授权码」
      *
      * 登录页第二步输入框的占位提示，用于粘贴回调网址或授权码的工具。
@@ -15121,13 +14918,6 @@ object Strings {
     fun setupAgyHooksGlobalEnableSummary(): String = catalog.say("setupAgyHooksGlobalEnableSummary")
 
     /**
-     * 「高级权限设置」
-     *
-     * 工具权限页里展示额外权限设置（禁用完全放行、额外工作目录、自动判断规则集）的分组标题。
-     */
-    fun setupToolPermExtrasTitle(): String = catalog.say("setupToolPermExtrasTitle")
-
-    /**
      * 「禁用完全放行模式」
      *
      * 禁用 bypassPermissions 模式的开关标题。
@@ -15142,116 +14932,11 @@ object Strings {
     fun setupToolPermDisableBypassSummary(): String = catalog.say("setupToolPermDisableBypassSummary")
 
     /**
-     * 「额外工作目录」
-     *
-     * 配置 permissions.additionalDirectories 的设置项标题与编辑弹窗标题。
-     */
-    fun setupToolPermAdditionalDirsTitle(): String = catalog.say("setupToolPermAdditionalDirsTitle")
-
-    /**
-     * 「允许工具在当前项目之外访问的目录列表」
-     *
-     * 尚未配置额外工作目录时的说明文字。
-     */
-    fun setupToolPermAdditionalDirsSummary(): String = catalog.say("setupToolPermAdditionalDirsSummary")
-
-    /**
-     * 「每行输入一个目录路径」
-     *
-     * 额外工作目录多行输入框的占位提示。
-     */
-    fun setupToolPermAdditionalDirsHint(): String = catalog.say("setupToolPermAdditionalDirsHint")
-
-    /**
      * 「{count, plural, other {# 个目录}}」
      *
      * 额外工作目录行右侧展示的已配置目录数量。
      */
     fun setupToolPermDirCount(count: Int): String = catalog.say("setupToolPermDirCount", mapOf("count" to count))
-
-    /**
-     * 「自动判断规则集」
-     *
-     * 配置顶层 autoMode 规则集的设置项标题与编辑弹窗标题。
-     */
-    fun setupToolPermAutoModeTitle(): String = catalog.say("setupToolPermAutoModeTitle")
-
-    /**
-     * 「配置自动判断模式（autoMode）的允许、环境与拒绝规则」
-     *
-     * 尚未配置 autoMode 规则集时的说明文字。
-     */
-    fun setupToolPermAutoModeSummary(): String = catalog.say("setupToolPermAutoModeSummary")
-
-    /**
-     * 「已配置」
-     *
-     * 配置项已有值时在行尾显示的简短状态。
-     */
-    fun setupToolPermConfigured(): String = catalog.say("setupToolPermConfigured")
-
-    /**
-     * 「允许规则（allow）」
-     *
-     * autoMode 编辑弹窗里 allow 规则列表的字段名。
-     */
-    fun setupToolPermAutoModeAllow(): String = catalog.say("setupToolPermAutoModeAllow")
-
-    /**
-     * 「环境规则（environment）」
-     *
-     * autoMode 编辑弹窗里 environment 规则列表的字段名。
-     */
-    fun setupToolPermAutoModeEnvironment(): String = catalog.say("setupToolPermAutoModeEnvironment")
-
-    /**
-     * 「强制拒绝（hard_deny）」
-     *
-     * autoMode 编辑弹窗里 hard_deny 规则列表的字段名。
-     */
-    fun setupToolPermAutoModeHardDeny(): String = catalog.say("setupToolPermAutoModeHardDeny")
-
-    /**
-     * 「软拒绝（soft_deny）」
-     *
-     * autoMode 编辑弹窗里 soft_deny 规则列表的字段名。
-     */
-    fun setupToolPermAutoModeSoftDeny(): String = catalog.say("setupToolPermAutoModeSoftDeny")
-
-    /**
-     * 「每行输入一条规则，全部留空可清除配置」
-     *
-     * autoMode 编辑弹窗里各规则多行输入框的占位提示。
-     */
-    fun setupToolPermAutoModeHint(): String = catalog.say("setupToolPermAutoModeHint")
-
-    /**
-     * 「允许 {count}」
-     *
-     * autoMode 行摘要里 allow 规则条数的分段。
-     */
-    fun setupToolPermAutoModeStatAllow(count: Int): String = catalog.say("setupToolPermAutoModeStatAllow", mapOf("count" to count))
-
-    /**
-     * 「环境 {count}」
-     *
-     * autoMode 行摘要里 environment 规则条数的分段。
-     */
-    fun setupToolPermAutoModeStatEnv(count: Int): String = catalog.say("setupToolPermAutoModeStatEnv", mapOf("count" to count))
-
-    /**
-     * 「强制拒绝 {count}」
-     *
-     * autoMode 行摘要里 hard_deny 规则条数的分段。
-     */
-    fun setupToolPermAutoModeStatHardDeny(count: Int): String = catalog.say("setupToolPermAutoModeStatHardDeny", mapOf("count" to count))
-
-    /**
-     * 「软拒绝 {count}」
-     *
-     * autoMode 行摘要里 soft_deny 规则条数的分段。
-     */
-    fun setupToolPermAutoModeStatSoftDeny(count: Int): String = catalog.say("setupToolPermAutoModeStatSoftDeny", mapOf("count" to count))
 
     /**
      * 「自动整理记忆」

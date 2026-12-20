@@ -88,7 +88,7 @@ func (h *Hub) Remote(id string) *Remote {
 		name := d.Name()
 		c := core.WithHarness(name)
 		q := accounts.NewQuota(c, usageSource{conn: conn, harness: name}, loop, nil)
-		r.tools[name] = remoteTool{core: c, accounts: accounts.NewServiceFor(name, c, deviceConvs{conn, h.run, name}, q, loop), quota: q}
+		r.tools[name] = remoteTool{core: c, accounts: accounts.NewServiceFor(c, deviceConvs{conn, h.run, name}, q, loop), quota: q}
 	}
 	h.remotes[id] = r
 	return r

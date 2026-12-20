@@ -254,13 +254,25 @@ func stepDiffs(s *items.Step) []*items.Diff {
 	return nil
 }
 
-func hasLastTurnChanges(list []items.Item) bool {
-	if chat.HasLastTurnChanges(list) {
+func hasStepDiff(s *items.Step) bool {
+	if s.Status != items.ToolSuccess {
+		return false
+	}
+	if s.Diff != nil && strings.TrimSpace(cmp.Or(s.Diff.Path, s.Path)) != "" {
 		return true
 	}
+	for i := range s.Diffs {
+		if strings.TrimSpace(cmp.Or(s.Diffs[i].Path, s.Path)) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func hasLastTurnChanges(list []items.Item) bool {
 	for i := len(list) - 1; i >= 0 && list[i].Kind != items.User; i-- {
 		for j := range list[i].Steps {
-			if len(stepDiffs(&list[i].Steps[j])) > 0 {
+			if hasStepDiff(&list[i].Steps[j]) {
 				return true
 			}
 		}

@@ -32,6 +32,8 @@ type toolEditState struct {
 
 type editing struct {
 	generation  uint64                    // 每次进入设备页都换一代，拒绝上次检查连接的回包。
+	probeSeq    uint64                    // 每次发起探测递增，避免被取消的旧探测清掉新探测的 cancel。
+	cancel      context.CancelFunc        // 在途探测（换私钥 / 检查连接）的取消函数。
 	loaded      bool                      // 已加载设备首页；直达工具页或它的子页时不读首页数据
 	tool        string                    // 点进的工具页（工具名），空时在设备首页；非空当且仅当 App.cfg 非空
 	tools       map[string]*toolEditState // 各工具的配置页状态，按工具名；那台的工具描述里本版认得的每种一份
@@ -68,7 +70,17 @@ func (e *editing) toolState(tool string) *toolEditState {
 	return e.tools[name]
 }
 
+func (a *App) cancelDeviceProbe() {
+	a.edit.probeSeq++
+	if a.edit.cancel != nil {
+		cancel := a.edit.cancel
+		a.edit.cancel = nil
+		cancel()
+	}
+}
+
 func (a *App) startEditing() {
+	a.cancelDeviceProbe()
 	x, _ := a.hub.Host(a.device)
 	a.edit = editing{generation: a.edit.generation + 1, name: x.CustomName}
 	a.acct = nil
@@ -412,12 +424,20 @@ func (a *App) save(x sshlink.Host) {
 }
 
 func (a *App) changeKey(x sshlink.Host, key string) {
+	a.cancelDeviceProbe()
 	generation := a.edit.generation
+	probeSeq := a.edit.probeSeq
+	ctx, cancel := context.WithCancel(context.Background())
+	a.edit.cancel = cancel
 	a.edit.changing = true
 	name := keyLabel(key)
 	a.async(func() func() {
-		f, err := a.hub.ProbeVerified(context.Background(), x.Target, x.HostKey, key)
+		defer cancel()
+		f, err := a.hub.ProbeVerified(ctx, x.Target, x.HostKey, key)
 		return func() {
+			if a.edit.generation == generation && a.edit.probeSeq == probeSeq {
+				a.edit.cancel = nil
+			}
 			if a.edit.generation == generation {
 				a.edit.changing = false
 			}
@@ -437,15 +457,23 @@ func (a *App) changeKey(x sshlink.Host, key string) {
 }
 
 func (a *App) checkHost(x sshlink.Host) {
+	a.cancelDeviceProbe()
 	generation := a.edit.generation
+	probeSeq := a.edit.probeSeq
+	ctx, cancel := context.WithCancel(context.Background())
+	a.edit.cancel = cancel
 	a.edit.checking = true
 	a.edit.check = nil
 	a.edit.checkFailed = false
 	a.async(func() func() {
-		f, err := a.hub.ProbeVerified(context.Background(), x.Target, x.HostKey, x.Key)
+		defer cancel()
+		f, err := a.hub.ProbeVerified(ctx, x.Target, x.HostKey, x.Key)
 		return func() {
 			if a.edit.generation != generation || a.device != x.ID || a.page != pageDevice {
 				return
+			}
+			if a.edit.probeSeq == probeSeq {
+				a.edit.cancel = nil
 			}
 			a.edit.checking = false
 			var changed *sshlink.HostKeyChangedError

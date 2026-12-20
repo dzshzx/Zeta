@@ -16,7 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/conv"
-	"github.com/dzshzx/Zeta/helper/internal/agycfg"
+	"github.com/dzshzx/Zeta/helper/harnesscfg/agyparse"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
@@ -29,17 +29,17 @@ const (
 
 // Dir 返回家目录 home 下的 agy 数据根目录 ~/.gemini/antigravity-cli。
 func Dir(home string) string {
-	return agycfg.Dir(home)
+	return agyparse.Dir(home)
 }
 
 // ConfigDir 返回家目录 home 下 agy 的全局定制目录 ~/.gemini/config（规则、技能、MCP 配置等）。
 func ConfigDir(home string) string {
-	return agycfg.ConfigDir(home)
+	return agyparse.ConfigDir(home)
 }
 
 // MCPConfigPath 是 agy 用户级 MCP 配置 mcp_config.json 的路径。
 func MCPConfigPath(home string) string {
-	return agycfg.MCPConfigPath(home)
+	return agyparse.MCPConfigPath(home)
 }
 
 // SettingsPath 是 agy 用户设置文件 settings.json 的路径。

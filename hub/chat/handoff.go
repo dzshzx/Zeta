@@ -63,7 +63,7 @@ func BuildHandoffCard(o *sessionproto.Occupancy, handing bool, problem string, h
 
 // OccupantPlace 是占着会话的进程在哪，接在「对话正在」后面：
 // 本机的是「本机终端中」「本机的 Zeta 测试版中」，有设备名的是「work-pc 的终端中」，
-// 不知道设备时只说应用（「终端中」）；VS Code、Claude 桌面版同样。占着的是某工具自己的应用（AppAgy 或 app == harness）时，
+// 不知道设备时只说应用（「终端中」）；VS Code 同样。占着的是某工具自己的应用（AppAgy 或 app == harness）时，
 // 说 harnesses 里对应工具的命令行名；占着的是工具的共享服务（AppShared）时说「Codex 共享服务中」。说不出是什么应用时返回空串，由调用方说「别处」。
 func OccupantPlace(o sessionproto.Occupancy, harnesses []sessionproto.HarnessInfo, locale string) string {
 	msgs := locales.In(locale)

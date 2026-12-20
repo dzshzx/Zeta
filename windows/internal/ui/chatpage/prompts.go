@@ -351,18 +351,50 @@ func dynamicOptionReply(optionID, kind string, ts *toolPromptState) prompt.Reply
 	}
 }
 
-func formatLocationLabel(path string, line *int) string {
-	if line != nil && *line > 0 {
-		return path + ":" + strconv.Itoa(*line)
+type locationEntry struct {
+	path string
+	line *int
+}
+
+func (a *Page) locationList(p *chatPane, listKey, itemKeyPrefix string, locs []locationEntry, pad [4]float32, itemGap float32, beforeOpen func()) {
+	if len(locs) == 0 {
+		return
 	}
-	return path
+	k := widget.Of()
+	ui.Column().Key(listKey).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(pad[0], pad[1], pad[2], pad[3]), mygostyle.Gap(2)).Children(func() {
+		ui.Text(locales.PromptLocations()).Style(mygostyle.FontSize(widget.SizeBodyXS), mygostyle.TextColor(k.Secondary))
+		for i, loc := range locs {
+			if strings.TrimSpace(loc.path) == "" {
+				continue
+			}
+			locPath := loc.path
+			locLine := 0
+			if loc.line != nil {
+				locLine = *loc.line
+			}
+			label := chatview.FormatLocationLabel(locPath, loc.line)
+			b := widget.Surface{Shape: widget.ShapeMicro}.PaintInteractive(ui.ButtonBase().Key(itemKeyPrefix+strconv.Itoa(i)).Label(label).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(3, 6), mygostyle.Gap(itemGap), mygostyle.Align(mygostyle.Center)))
+			b.OnClick(viewstate.Action(func() {
+				if beforeOpen != nil {
+					beforeOpen()
+				}
+				if locLine > 0 {
+					a.openFileAt(p, locPath, locLine, locLine)
+				} else {
+					a.openFileLink(p, locPath)
+				}
+			})).Children(func() {
+				ui.Icon(chatview.FileIcon(locPath)).Style(mygostyle.Width(14), mygostyle.Height(14), mygostyle.TextColor(k.Tertiary), mygostyle.NoShrink(true))
+				ui.Text(label).Style(mygostyle.Font(widget.Mono), mygostyle.FontSize(widget.SizeBodyXS), mygostyle.TextColor(k.PrimaryText), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"), mygostyle.Grow(1), mygostyle.MinWidth(0)).TruncateMiddle()
+			})
+		}
+	})
 }
 
 // toolCard 是工具确认（ToolSheet）：命令或参数、涉及文件位置；支持 ACP 动态多选项权限审批（OptionID），
 // 静态模式下工具给了「以后不再问」建议时可勾「以后不再询问」；拒绝时可写理由让模型调整做法。
 func (a *Page) toolCard(p *chatPane, pr prompt.Prompt, ts *toolPromptState) {
 	c := ui.Current()
-	k := widget.Of()
 	detail := func() string {
 		if pr.HasDetail && (len(pr.Input) == 0 || pr.PhoneTool != "") {
 			return a.promptDetail(p, pr)
@@ -383,31 +415,11 @@ func (a *Page) toolCard(p *chatPane, pr prompt.Prompt, ts *toolPromptState) {
 	widget.Panel(locales.PromptToolTitle(), strings.Join(summary, "\n"), 460, func() {
 		ui.DynamicOn(detail, func(text string) { detailBlock(text, a.wrapLines()) })
 		if len(pr.Locations) > 0 {
-			ui.Column().Key("prompt-locations").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(4, widget.DialogPadding, 0, widget.DialogPadding), mygostyle.Gap(2)).Children(func() {
-				ui.Text(locales.PromptLocations()).Style(mygostyle.FontSize(widget.SizeBodyXS), mygostyle.TextColor(k.Secondary))
-				for i, loc := range pr.Locations {
-					if strings.TrimSpace(loc.Path) == "" {
-						continue
-					}
-					locPath := loc.Path
-					locLine := 0
-					if loc.Line != nil {
-						locLine = *loc.Line
-					}
-					label := formatLocationLabel(locPath, loc.Line)
-					b := widget.Surface{Shape: widget.ShapeMicro}.PaintInteractive(ui.ButtonBase().Key("loc/"+strconv.Itoa(i)).Label(label).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(3, 6), mygostyle.Gap(6), mygostyle.Align(mygostyle.Center)))
-					b.OnClick(viewstate.Action(func() {
-						if locLine > 0 {
-							a.openFileAt(p, locPath, locLine, locLine)
-						} else {
-							a.openFileLink(p, locPath)
-						}
-					})).Children(func() {
-						ui.Icon(chatview.FileIcon(locPath)).Style(mygostyle.Width(14), mygostyle.Height(14), mygostyle.TextColor(k.Tertiary), mygostyle.NoShrink(true))
-						ui.Text(label).Style(mygostyle.Font(widget.Mono), mygostyle.FontSize(widget.SizeBodyXS), mygostyle.TextColor(k.PrimaryText), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"), mygostyle.Grow(1), mygostyle.MinWidth(0)).TruncateMiddle()
-					})
-				}
-			})
+			locs := make([]locationEntry, len(pr.Locations))
+			for i, loc := range pr.Locations {
+				locs[i] = locationEntry{path: loc.Path, line: loc.Line}
+			}
+			a.locationList(p, "prompt-locations", "loc/", locs, [4]float32{4, widget.DialogPadding, 0, widget.DialogPadding}, 6, nil)
 		}
 		if len(pr.Options) == 0 && len(pr.SuggestionLines) > 0 {
 			chatBranch(func() bool { return ts.remember }, func() {

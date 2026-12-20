@@ -18,8 +18,8 @@ import (
 	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/accounts/slotstore"
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/harnesscfg/agyparse"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
-	"github.com/dzshzx/Zeta/helper/internal/agycfg"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -280,7 +280,7 @@ func parseGeminiOrOpenAIModels(body []byte) ([]accounts.RelayModel, error) {
 var errAgySettingsInvalid = locales.Err("cfgSettingsInvalid", "path", harnessdef.Agy.Info().Files.Settings)
 
 func checkAgySettings(home string) error {
-	data, err := os.ReadFile(agycfg.SettingsPath(home))
+	data, err := os.ReadFile(agyparse.SettingsPath(home))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -335,14 +335,14 @@ func clearRelaySettings(home string, clearProvider, clearModel bool, prevModel s
 }
 
 func updateAgySettings(home string, mutate func(obj map[string]json.RawMessage, existed bool) bool) error {
-	err := agycfg.EditSettings(home, func(raw []byte, existed bool) ([]byte, error) {
+	err := agyparse.EditSettings(home, func(raw []byte, existed bool) ([]byte, error) {
 		obj, err := parseAgySettingsMap(raw)
 		if err != nil || !mutate(obj, existed) {
 			return nil, err
 		}
 		return fsutil.MarshalIndentJSON(obj)
 	})
-	switch name := filepath.Base(agycfg.SettingsPath(home)); {
+	switch name := filepath.Base(agyparse.SettingsPath(home)); {
 	case errors.Is(err, fsutil.ErrEditBusy):
 		return locales.Err("cfgSettingsBusy", "name", name)
 	case errors.Is(err, fsutil.ErrEditRead):

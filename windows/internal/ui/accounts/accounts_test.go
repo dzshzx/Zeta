@@ -192,7 +192,7 @@ func newFixtureWith(host *fakeServe, caller coreapi.Caller) *fixture {
 	}
 	loop := acct.Loop{Run: func(fn func()) { go fn() }, Post: func(fn func()) { f.posts <- fn }}
 	q := acct.NewQuota(coreapi.New(caller), f.src, loop, func() time.Time { return fixtureTime })
-	f.page = &Page{Accounts: acct.NewServiceFor("", coreapi.New(caller), f.convs, q, loop), Quota: q, Harness: builtinDefault()}
+	f.page = &Page{Accounts: acct.NewServiceFor(coreapi.New(caller), f.convs, q, loop), Quota: q, Harness: builtinDefault()}
 	return f
 }
 

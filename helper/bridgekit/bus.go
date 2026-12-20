@@ -1,6 +1,7 @@
 package bridgekit
 
 import (
+	"cmp"
 	"encoding/json"
 	"io"
 	"slices"
@@ -439,6 +440,30 @@ func emitQueueCancelled(bus *BusRuntime, ev any) {
 			bus.EmitCommandLifecycle(id, bridgeproto.LifecycleCancelled)
 		}
 	}
+}
+
+// ReplyElicitationResponse 从 PromptStore 取出挂起的征询请求，可选执行 onTaken 回调，
+// 再向 RPC 客户端回写 action（默认 cancel）与非 null 的 content。
+func ReplyElicitationResponse[T any](
+	prompts *PromptStore[T],
+	client *Client,
+	rpcIDOf func(*T) json.RawMessage,
+	resp bridgeproto.ElicitationResponseBody,
+	onTaken func(*T),
+) {
+	reg, ok := prompts.Take(resp.RequestID)
+	if !ok {
+		return
+	}
+	item := &reg.Data
+	if onTaken != nil {
+		onTaken(item)
+	}
+	res := map[string]any{"action": cmp.Or(resp.Action, "cancel")}
+	if len(resp.Content) > 0 && string(resp.Content) != "null" {
+		res["content"] = resp.Content
+	}
+	_ = client.Reply(rpcIDOf(item), res)
 }
 
 // CancelQueueItem 取消队列中指定 uuid 的项并发出 cancelled 生命周期。

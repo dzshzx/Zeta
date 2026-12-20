@@ -26,16 +26,7 @@ object Clean {
 
     private fun fakeCheckSnippet(): String {
         val bin = RemoteHost.agyBin ?: return "fake_running=0"
-        val target = Device.q(bin)
-        // 只核对 argv[0]：devicetest-ctl 命令行参数里带 --agy-bin <path>，不能按全参数匹配
-        return """
-            fake_running=0
-            for f in /proc/[0-9]*/cmdline; do
-              IFS= read -r -d '' arg0 < "${'$'}f" 2>/dev/null || continue
-              if [ "${'$'}arg0" = $target ]; then fake_running=1; break; fi
-            done
-            """
-            .trimIndent()
+        return "fake_running=0\n" + FakeAgy.matchAgyArgv0Loop(bin, "fake_running=1; break")
     }
 
     fun fakeAgyRunning(): Boolean {

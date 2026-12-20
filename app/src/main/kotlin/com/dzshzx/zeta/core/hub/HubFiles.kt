@@ -6,6 +6,7 @@ import java.io.IOException
 import java.io.OutputStream
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
+import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.util.UUID
 
@@ -24,7 +25,7 @@ internal fun writeFileAtomic(file: File, write: (OutputStream) -> Unit) {
             write(out)
             out.fd.sync()
         }
-        moveReplacing(temp, file)
+        moveReplacing(temp.toPath(), file.toPath())
     } finally {
         if (temp.exists()) temp.delete()
     }
@@ -34,15 +35,16 @@ internal fun writeFileAtomic(file: File, write: (OutputStream) -> Unit) {
 internal fun writeFileAtomic(file: File, bytes: ByteArray) =
     writeFileAtomic(file) { it.write(bytes) }
 
-private fun moveReplacing(source: File, target: File) {
+/** 优先原子替换移动 [source] 到 [target]；底层文件系统不支持原子移动时降级为 `REPLACE_EXISTING`。 */
+internal fun moveReplacing(source: Path, target: Path) {
     try {
         Files.move(
-            source.toPath(),
-            target.toPath(),
+            source,
+            target,
             StandardCopyOption.REPLACE_EXISTING,
             StandardCopyOption.ATOMIC_MOVE,
         )
     } catch (_: AtomicMoveNotSupportedException) {
-        Files.move(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        Files.move(source, target, StandardCopyOption.REPLACE_EXISTING)
     }
 }

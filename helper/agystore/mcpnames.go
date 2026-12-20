@@ -4,7 +4,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/dzshzx/Zeta/helper/internal/agycfg"
+	"github.com/dzshzx/Zeta/helper/harnesscfg/agyparse"
 )
 
 // Antigravity 给直接调的 MCP 工具起名是 mcp_<服务器>_<工具>，服务器名照原样拼进去（它的程序里是 "mcp_%s_%s"），
@@ -21,7 +21,7 @@ func configuredMCPServers(home, cwd string) []string {
 			return nil
 		}
 	}
-	return agycfg.MCPServerNames(home, cwd)
+	return agyparse.MCPServerNames(home, cwd)
 }
 
 type mcpNameResolver struct {

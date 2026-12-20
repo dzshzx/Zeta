@@ -273,16 +273,9 @@ func (b *bridge) onElicitationRequest(rpcID json.RawMessage, rawParams json.RawM
 }
 
 func (b *bridge) handleElicitationResponse(resp bridgeproto.ElicitationResponseBody) {
-	reg, ok := b.prompts.Take(resp.RequestID)
-	if !ok {
-		return
-	}
-	pp := &reg.Data
-	res := map[string]any{"action": cmp.Or(resp.Action, "cancel")}
-	if len(resp.Content) > 0 && string(resp.Content) != "null" {
-		res["content"] = resp.Content
-	}
-	_ = b.rpc.Reply(pp.rpcID, res)
+	bridgekit.ReplyElicitationResponse(&b.prompts, b.rpc, func(pp *pendingPrompt) json.RawMessage {
+		return pp.rpcID
+	}, resp, nil)
 }
 
 func (b *bridge) handlePermissionResponse(resp bridgeproto.PermissionResponseBody) {

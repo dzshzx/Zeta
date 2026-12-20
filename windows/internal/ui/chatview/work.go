@@ -957,6 +957,35 @@ func (ch *Chat) stepDetailView(s items.Step, detail string) {
 	ch.stepImages(s.Images)
 }
 
+// FormatLocationLabel 格式化工具文件位置标签（带正行号时显示 path:line）。
+func FormatLocationLabel(path string, line *int) string {
+	if line != nil && *line > 0 {
+		return path + ":" + strconv.Itoa(*line)
+	}
+	return path
+}
+
+// TerminalBlockText 提取终端块的显示标题、元数据片段、失败态与去除尾随空白的输出文本。
+func TerminalBlockText(tb items.ToolTerminalBlock) (title string, meta []string, failed bool, output string) {
+	if tb.Cwd != "" {
+		meta = append(meta, tb.Cwd)
+	}
+	if tb.Running {
+		meta = append(meta, locales.TasksStateRunning())
+	} else if tb.ExitCode != nil && *tb.ExitCode != 0 {
+		meta = append(meta, locales.ChatStepExitCode(*tb.ExitCode))
+		failed = true
+	} else if tb.Signal != "" {
+		meta = append(meta, tb.Signal)
+	}
+	if tb.Truncated {
+		meta = append(meta, locales.DiagTailTruncated())
+	}
+	title = strings.TrimSpace(tb.Command)
+	output = strings.TrimRight(cmp.Or(tb.Output, tb.OutputDelta), " \t\r\n")
+	return title, meta, failed, output
+}
+
 func (ch *Chat) stepLocations(s items.Step) {
 	for _, loc := range s.Locations {
 		p := strings.TrimSpace(loc.Path)
@@ -966,11 +995,10 @@ func (ch *Chat) stepLocations(s items.Step) {
 		if loc.Line == nil && p == s.Path && len(s.Locations) == 1 {
 			continue
 		}
-		display := p
+		display := FormatLocationLabel(p, loc.Line)
 		var open func(string)
 		if loc.Line != nil && *loc.Line > 0 {
 			line := *loc.Line
-			display = fmt.Sprintf("%s:%d", p, line)
 			if ch.OnOpenFileAt != nil {
 				open = func(string) { ch.OnOpenFileAt(p, line, line) }
 			} else if ch.OnOpenFile != nil {
@@ -989,31 +1017,16 @@ func (ch *Chat) stepTerminals(s items.Step) {
 	}
 	k := widget.Of()
 	for i, tb := range s.Terminals {
-		var meta []string
-		if tb.Cwd != "" {
-			meta = append(meta, tb.Cwd)
-		}
-		if tb.Running {
-			meta = append(meta, locales.TasksStateRunning())
-		} else if tb.ExitCode != nil && *tb.ExitCode != 0 {
-			meta = append(meta, locales.ChatStepExitCode(*tb.ExitCode))
-		} else if tb.Signal != "" {
-			meta = append(meta, tb.Signal)
-		}
-		if tb.Truncated {
-			meta = append(meta, locales.DiagTailTruncated())
-		}
-		title := strings.TrimSpace(tb.Command)
+		title, meta, failed, out := TerminalBlockText(tb)
 		if title == "" {
 			title = locales.TasksOutput()
 		}
-		out := strings.TrimRight(cmp.Or(tb.Output, tb.OutputDelta), " \t\r\n")
 		ui.Column().Key("step-term/"+strconv.Itoa(i)).Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
 			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 				ui.Text(title).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Text), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
 				if len(meta) > 0 {
 					metaColor := k.Tertiary
-					if !tb.Running && tb.ExitCode != nil && *tb.ExitCode != 0 {
+					if failed {
 						metaColor = k.Error
 					}
 					ui.Text(strings.Join(meta, " · ")).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(metaColor), style.SingleLine(true), style.NoShrink(true))

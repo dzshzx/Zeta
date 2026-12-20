@@ -41,10 +41,10 @@ type Service struct {
 	readGen       uint64
 }
 
-// NewServiceFor 返回一台主机上指定工具 harness 的账号状态，core 是对这种工具发请求的（coreapi.Client.WithHarness）；
+// NewServiceFor 返回一台主机上某个工具的账号状态，core 是对这种工具发请求的（coreapi.Client.WithHarness）；
 // convs 是本客户端在那台上的对话；quota 是那台的额度（换号后重取，可以为 nil，
 // 读到的在用中转也告诉它）；loop 是界面线程的两头（见 Loop）。
-func NewServiceFor(_ string, core *coreapi.Client, convs Conversations, quota *Quota, loop Loop) *Service {
+func NewServiceFor(core *coreapi.Client, convs Conversations, quota *Quota, loop Loop) *Service {
 	s := &Service{core: core, convs: convs, quota: quota, loop: loop}
 	if quota != nil {
 		quota.refreshAccounts = s.Refresh

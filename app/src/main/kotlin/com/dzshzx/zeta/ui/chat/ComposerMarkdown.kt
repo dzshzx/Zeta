@@ -293,6 +293,29 @@ private inline fun resolveMarkers(
     }
 }
 
+private inline fun classifyAndResolveSpans(
+    spans: List<ComposerSpan>,
+    palette: ComposerStylePalette,
+    onCode: (start: Int, end: Int) -> Unit,
+    onStyle: (style: SpanStyle, start: Int, end: Int) -> Unit,
+    onMarker: (start: Int, end: Int, inStrong: Boolean) -> Unit,
+) {
+    val strongRanges = ArrayList<ComposerSpan>()
+    val markers = ArrayList<ComposerSpan>()
+    for (span in spans) {
+        if (span.start >= span.end) continue
+        when (span.mark) {
+            ComposerMark.Marker -> markers += span
+            ComposerMark.Code -> onCode(span.start, span.end)
+            else -> {
+                if (isStrongMark(span.mark)) strongRanges += span
+                palette.styleFor(span.mark)?.let { onStyle(it, span.start, span.end) }
+            }
+        }
+    }
+    resolveMarkers(markers, strongRanges, onMarker)
+}
+
 /**
  * 把原文 [text] 按输入框里的样子着色：文字还是原文，只加样式。输入框（[ComposerMarkdownStyle]）和用户自己的消息气泡都用它， 发出去以后看到的和打字时一样。
  *
@@ -307,24 +330,17 @@ fun markdownSourceText(
 ): AnnotatedString {
     val palette = ComposerStylePalette(answer)
     val spans = composerMarkdownSpans(text, initialFence)
-    val strongRanges = ArrayList<ComposerSpan>()
-    val markers = ArrayList<ComposerSpan>()
     return buildAnnotatedString {
         append(text)
-        for (span in spans) {
-            if (span.start >= span.end) continue
-            when (span.mark) {
-                ComposerMark.Marker -> markers += span
-                ComposerMark.Code -> markInlineCode(span.start, span.end)
-                else -> {
-                    if (isStrongMark(span.mark)) strongRanges += span
-                    palette.styleFor(span.mark)?.let { addStyle(it, span.start, span.end) }
-                }
-            }
-        }
-        resolveMarkers(markers, strongRanges) { start, end, inStrong ->
-            addStyle(palette.markerStyle(inStrong), start, end)
-        }
+        classifyAndResolveSpans(
+            spans = spans,
+            palette = palette,
+            onCode = { start, end -> markInlineCode(start, end) },
+            onStyle = { style, start, end -> addStyle(style, start, end) },
+            onMarker = { start, end, inStrong ->
+                addStyle(palette.markerStyle(inStrong), start, end)
+            },
+        )
     }
 }
 
@@ -428,10 +444,10 @@ class ComposerMarkdownStyle(private val answer: MarkdownStyle) : OutputTransform
             }
         recomputedLinesForTest = 0
         if (text.length > MAX_STYLED_DRAFT_CHARS) return fallbackPlain(text)
-        val lineCount = countLines(text)
-        val starts = IntArray(lineCount)
-        val ends = IntArray(lineCount)
-        fillLineRanges(text, starts, ends)
+        val ranges = scanLineRanges(text)
+        val lineCount = ranges.count
+        val starts = ranges.starts
+        val ends = ranges.ends
 
         val prev = cachedLines
         val minLen = minOf(prev.size, lineCount)
@@ -549,38 +565,22 @@ class ComposerMarkdownStyle(private val answer: MarkdownStyle) : OutputTransform
             )
         }
         val contentSpans = ArrayList<RelativeSpan>()
-        val rawMarkers = ArrayList<ComposerSpan>()
-        val strongRanges = ArrayList<ComposerSpan>()
-        for (span in raw) {
-            if (span.start >= span.end) continue
-            when (span.mark) {
-                ComposerMark.Marker -> rawMarkers += span
-                ComposerMark.Code ->
-                    contentSpans += RelativeSpan(null, span.start, span.end, isCode = true)
-                else -> {
-                    if (isStrongMark(span.mark)) strongRanges += span
-                    palette.styleFor(span.mark)?.let {
-                        contentSpans += RelativeSpan(it, span.start, span.end)
-                    }
-                }
-            }
-        }
-        val markers =
-            if (rawMarkers.isEmpty()) {
-                emptyList()
-            } else {
-                ArrayList<RelativeMarker>(rawMarkers.size).apply {
-                    resolveMarkers(rawMarkers, strongRanges) { start, end, inStrong ->
-                        add(RelativeMarker(start, end, inStrong))
-                    }
-                }
-            }
+        val markers = ArrayList<RelativeMarker>()
+        classifyAndResolveSpans(
+            spans = raw,
+            palette = palette,
+            onCode = { start, end ->
+                contentSpans += RelativeSpan(null, start, end, isCode = true)
+            },
+            onStyle = { style, start, end -> contentSpans += RelativeSpan(style, start, end) },
+            onMarker = { start, end, inStrong -> markers += RelativeMarker(start, end, inStrong) },
+        )
         return StyledLine(
             text = line,
             fenceIn = null,
             fenceOut = null,
             contentSpans = contentSpans,
-            markers = markers,
+            markers = if (markers.isEmpty()) emptyList() else markers,
         )
     }
 
@@ -616,30 +616,28 @@ class ComposerMarkdownStyle(private val answer: MarkdownStyle) : OutputTransform
         }
 }
 
-private fun countLines(text: String): Int {
-    var count = 1
-    var pos = 0
-    while (true) {
-        val nl = text.indexOf('\n', pos)
-        if (nl < 0) return count
-        count++
-        pos = nl + 1
-    }
-}
+private class LineRanges(val starts: IntArray, val ends: IntArray, val count: Int)
 
-private fun fillLineRanges(text: String, starts: IntArray, ends: IntArray) {
-    var idx = 0
+private fun scanLineRanges(text: String): LineRanges {
+    var capacity = 16
+    var starts = IntArray(capacity)
+    var ends = IntArray(capacity)
+    var count = 0
     var pos = 0
     while (true) {
-        val nl = text.indexOf('\n', pos)
-        if (nl < 0) {
-            starts[idx] = pos
-            ends[idx] = text.length
-            return
+        if (count == capacity) {
+            capacity *= 2
+            starts = starts.copyOf(capacity)
+            ends = ends.copyOf(capacity)
         }
-        starts[idx] = pos
-        ends[idx] = nl
-        idx++
+        val nl = text.indexOf('\n', pos)
+        starts[count] = pos
+        if (nl < 0) {
+            ends[count] = text.length
+            return LineRanges(starts, ends, count + 1)
+        }
+        ends[count] = nl
+        count++
         pos = nl + 1
     }
 }

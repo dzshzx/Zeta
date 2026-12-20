@@ -166,7 +166,7 @@ type modelMenuCacheKey struct {
 	conv           *chat.Conversation
 	reported       *chat.ModelOption
 	count          int
-	configKey      string
+	configOptions  configOptionsRef
 }
 
 type modelMenuCache struct {
@@ -174,29 +174,16 @@ type modelMenuCache struct {
 	spec chat.ModelMenuSpec
 }
 
-func configOptionsKey(opts []chat.ConfigOption) string {
+type configOptionsRef struct {
+	head  *chat.ConfigOption
+	count int
+}
+
+func makeConfigOptionsRef(opts []chat.ConfigOption) configOptionsRef {
 	if len(opts) == 0 {
-		return ""
+		return configOptionsRef{}
 	}
-	var b strings.Builder
-	for _, o := range opts {
-		b.WriteString(o.ID)
-		b.WriteByte('=')
-		b.WriteString(o.Category)
-		b.WriteByte(':')
-		b.WriteString(o.CurrentValue)
-		b.WriteByte('[')
-		for _, ch := range o.Options {
-			b.WriteString(ch.Value)
-			b.WriteByte('|')
-			b.WriteString(ch.Name)
-			b.WriteByte('|')
-			b.WriteString(ch.Group)
-			b.WriteByte(',')
-		}
-		b.WriteString("];")
-	}
-	return b.String()
+	return configOptionsRef{head: &opts[0], count: len(opts)}
 }
 
 func findConfigOption(opts []chat.ConfigOption, category, id string) *chat.ConfigOption {
@@ -260,7 +247,7 @@ func (a *Page) modelChoices(p *chatPane) *modelMenuCache {
 		process:       p.state.Process,
 		conv:          p.conv,
 		count:         len(p.state.Models),
-		configKey:     configOptionsKey(p.state.ConfigOptions),
+		configOptions: makeConfigOptionsRef(p.state.ConfigOptions),
 	}
 	if len(p.state.Models) > 0 {
 		cacheKey.reported = &p.state.Models[0]

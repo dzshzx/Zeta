@@ -600,17 +600,16 @@ func (h *Hub) received(id string, u hostlink.SessionsUpdate) {
 			}
 		}
 	}
-	upsert := make([]hostlink.Session, 0, len(u.Upsert))
+	next := make([]hostlink.Session, 0, capacity)
 	for _, s := range u.Upsert {
 		parsed, err := sessionproto.ParseHarness(s.Harness)
 		if err != nil {
 			continue
 		}
 		s.Harness = parsed
-		upsert = append(upsert, s)
+		next = append(next, s)
 	}
-	next := make([]hostlink.Session, len(upsert), len(upsert)+len(h.sessions))
-	copy(next, upsert)
+	upsertLen := len(next)
 	for i, s := range h.sessions {
 		if s.Backend == id {
 			if _, ok := replaced[s.ID]; ok {
@@ -623,7 +622,7 @@ func (h *Hub) received(id string, u hostlink.SessionsUpdate) {
 		}
 		next = append(next, s)
 	}
-	for i := range upsert {
+	for i := range upsertLen {
 		var previous hostlink.Session
 		if pos := replaced[next[i].ID]; pos > 0 {
 			previous = h.sessions[pos-1]

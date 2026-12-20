@@ -53,7 +53,7 @@ func SlashAtFor(text string, caret int, harness string) (s Slash, ok bool) {
 		return Slash{}, false
 	}
 	trigger := r[start]
-	allowDollar := harnessInfo(harness).Caps.DollarSkillTrigger
+	allowDollar := HarnessInfo(harness).Caps.DollarSkillTrigger
 	if trigger != '/' && (!allowDollar || trigger != '$') {
 		return Slash{}, false
 	}
@@ -157,7 +157,7 @@ const (
 
 // SettingsCommandsFor 是对话所用工具 harness 的本地设置命令说明；仅工具支持工具权限表（Caps.PermissionRules）时包含 /permissions。
 func SettingsCommandsFor(harness string) []Command {
-	info := harnessInfo(harness)
+	info := HarnessInfo(harness)
 	cmds := []Command{
 		{Name: ConfigCommand, Description: locales.ChatSlashConfig(info.Names.Title)},
 	}
@@ -179,7 +179,7 @@ func SettingsCommand(text string) string {
 // SettingsCommandFor 是 text 在工具 harness 下单独对应的本地设置命令；工具不支持工具权限表时不拦截 /permissions。
 func SettingsCommandFor(harness, text string) string {
 	cmd := SettingsCommand(text)
-	if cmd == PermissionsCommand && !harnessInfo(harness).Caps.PermissionRules {
+	if cmd == PermissionsCommand && !HarnessInfo(harness).Caps.PermissionRules {
 		return ""
 	}
 	return cmd

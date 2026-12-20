@@ -9,7 +9,7 @@ import (
 	"maps"
 	"strings"
 
-	"github.com/dzshzx/Zeta/helper/internal/agycfg"
+	"github.com/dzshzx/Zeta/helper/harnesscfg/agyparse"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
@@ -22,8 +22,8 @@ func ensureAgySessionStartHook(home string) error {
 	if strings.TrimSpace(home) == "" {
 		return nil
 	}
-	if err := agycfg.EditSettings(home, mergeAgySessionStartHook); err != nil {
-		return fmt.Errorf("merge %s: %w", agycfg.SettingsPath(home), err)
+	if err := agyparse.EditSettings(home, mergeAgySessionStartHook); err != nil {
+		return fmt.Errorf("merge %s: %w", agyparse.SettingsPath(home), err)
 	}
 	return nil
 }

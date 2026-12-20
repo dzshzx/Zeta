@@ -17,7 +17,6 @@ type matcherHooksSpec struct {
 	events       []string
 	userPath     func(home string) string
 	projectPath  func(cwd, home string) string
-	useFileFlag  bool
 	readDisabled func(s *Store) bool
 }
 
@@ -49,16 +48,13 @@ func (s *Store) readMatcherHooks(spec matcherHooksSpec, cwd string, disabledOver
 	}
 	out.Disabled = globalDisabled
 
-	userHooks, userFileDisabled, err := s.loadMatcherHooksFile(userPath, "user", spec, !globalDisabled)
+	userHooks, err := s.loadMatcherHooksFile(userPath, "user", spec, !globalDisabled)
 	if err != nil {
 		return out, err
 	}
-	if spec.useFileFlag {
-		out.Disabled = userFileDisabled
-	}
 	out.Hooks = append(out.Hooks, userHooks...)
 	if projectPath != "" {
-		projHooks, _, err := s.loadMatcherHooksFile(projectPath, "project", spec, !globalDisabled)
+		projHooks, err := s.loadMatcherHooksFile(projectPath, "project", spec, !globalDisabled)
 		if err != nil {
 			return out, err
 		}
@@ -86,27 +82,21 @@ func orderedHookEvents(hooksObj *object, standard []string) []string {
 	return append(events, extra...)
 }
 
-func (s *Store) loadMatcherHooksFile(path, scope string, spec matcherHooksSpec, defaultEnabled bool) ([]HookEntry, bool, error) {
+func (s *Store) loadMatcherHooksFile(path, scope string, spec matcherHooksSpec, enabled bool) ([]HookEntry, error) {
 	doc, err := load(path, MaxText)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	if !doc.Exists || len(strings.TrimSpace(doc.Content)) == 0 {
-		return nil, false, nil
+		return nil, nil
 	}
 	root, err := parseSettingsFor([]byte(doc.Content), doc.Exists, path)
 	if err != nil {
-		return nil, false, err
-	}
-	fileDisabled := false
-	enabled := defaultEnabled
-	if spec.useFileFlag {
-		fileDisabled, _ = root.vals["disableAllHooks"].(bool)
-		enabled = !fileDisabled
+		return nil, err
 	}
 	hooksObj := root.obj("hooks")
 	if hooksObj == nil {
-		return nil, fileDisabled, nil
+		return nil, nil
 	}
 	var out []HookEntry
 	for _, ev := range orderedHookEvents(hooksObj, spec.events) {
@@ -120,7 +110,7 @@ func (s *Store) loadMatcherHooksFile(path, scope string, spec matcherHooksSpec, 
 			}
 		}
 	}
-	return out, fileDisabled, nil
+	return out, nil
 }
 
 func parseMatcherHookItem(event string, idx int, scope string, enabled bool, item any) (HookEntry, bool) {

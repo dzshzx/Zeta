@@ -79,8 +79,7 @@ internal fun TableView(table: MarkdownTable, scope: MarkdownScope, modifier: Mod
         } else {
             0
         }
-    val finder = LocalTextFinder.current
-    val findActive = finder != null && LocalFindItem.current != null && finder.query.isNotEmpty()
+    val findActive = activeTextFinder() != null
     // 仅检查隐藏行是否命中查找，避免命中表头或前 8 行时误展开；未开启查找时不构造包装表
     val foundInHidden =
         if (collapsible && findActive) {

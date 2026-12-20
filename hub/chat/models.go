@@ -14,7 +14,8 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-func harnessInfo(name string) sessionproto.HarnessInfo {
+// HarnessInfo 返回工具 name 的描述信息；未知或非法工具名返回零值。
+func HarnessInfo(name string) sessionproto.HarnessInfo {
 	h, err := harnessdef.Lookup(name)
 	if err != nil {
 		return sessionproto.HarnessInfo{}
@@ -113,7 +114,7 @@ func (s State) activeModel(fallbackModel string) string {
 // EffortLevels 按对话状态与后备清单（空白对话尚未收到 initialize 时）计算当前生效模型支持的思考强度档位。
 func (s State) EffortLevels(fallbackModel string, fallbackLists ...[]ModelOption) []string {
 	active := s.activeModel(fallbackModel)
-	info := harnessInfo(s.Harness)
+	info := HarnessInfo(s.Harness)
 	if len(s.Models) == 0 {
 		return effortLevelsIn(info, active, fallbackLists...)
 	}
@@ -169,11 +170,11 @@ func declaredEffortLevelsIn(model string, lists ...[]ModelOption) ([]string, boo
 // FallbackModels 是工具 harness 还没报模型清单时，输入栏和设备设置共用的模型（描述的 FallbackModels），没有时是 nil。
 // 结果只读。
 func FallbackModels(harness string) []ModelOption {
-	h, err := harnessdef.Lookup(harness)
-	if err != nil {
+	name := HarnessInfo(harness).Name
+	if name == "" {
 		return nil
 	}
-	return fallbackModels()[h.Name()]
+	return fallbackModels()[name]
 }
 
 var fallbackModels = sync.OnceValue(func() map[string][]ModelOption {
@@ -187,7 +188,7 @@ var fallbackModels = sync.OnceValue(func() map[string][]ModelOption {
 })
 
 // CatalogIsList 报告工具 harness 的模型目录是否就是它自己的模型清单（描述的 Caps.CatalogModels）。
-func CatalogIsList(harness string) bool { return harnessInfo(harness).Caps.CatalogModels }
+func CatalogIsList(harness string) bool { return HarnessInfo(harness).Caps.CatalogModels }
 
 // CatalogModels 是工具 harness 的模型目录 catalog 当作它自己的模型清单时的那份（描述的 Caps.CatalogModels，设备设置与还没报清单的
 // 对话都用它）；不是这样的工具、在用中转时是 nil。
@@ -533,7 +534,7 @@ func ModelShowsEffort(model string) bool {
 func SubagentModelParts(harness, model, effort string, lists ...[]ModelOption) (modelName, extraEffort string) {
 	id := strings.TrimSpace(model)
 	if id != "" {
-		if harness != "" && harnessInfo(harness).Caps.SubagentRawModel {
+		if harness != "" && HarnessInfo(harness).Caps.SubagentRawModel {
 			modelName = id
 		} else {
 			modelName = ModelName(id, lists...)

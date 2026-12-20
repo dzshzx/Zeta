@@ -406,7 +406,7 @@ func (b *bridge) onToolUpdate(raw json.RawMessage) {
 }
 
 func (b *bridge) mergeToolFields(ts *turnStream, callID string, tr *trackedTool, u acpToolUpdate, existed bool) {
-	b.absorbToolUpdate(tr, u)
+	dirty := b.absorbToolUpdate(tr, u)
 	if agystore.IsSwarmTool(tr.name) {
 		ts.usedSwarm = true
 	}
@@ -442,7 +442,7 @@ func (b *bridge) mergeToolFields(ts *turnStream, callID string, tr *trackedTool,
 		if !tr.inputSent && len(tr.rawInput) > 0 {
 			tr.inputSent = true
 		}
-		b.emitBus(bridgeproto.Header{}, bridgeproto.ToolUpdateBody{
+		body := bridgeproto.ToolUpdateBody{
 			ToolCallID:       callID,
 			Name:             tr.name,
 			Title:            tr.title,
@@ -450,28 +450,40 @@ func (b *bridge) mergeToolFields(ts *turnStream, callID string, tr *trackedTool,
 			Status:           cmp.Or(tr.status, bridgeproto.ToolInProgress),
 			RawInput:         normalizeInputObj(tr.rawInput),
 			RawOutput:        tr.rawOutput,
-			Locations:        cloneLocations(tr.locations),
-			Content:          buildToolContentBlocks(tr),
-			Diffs:            cloneDiffs(tr.diffs),
-			Terminals:        cloneTerminals(tr.terminals),
 			SubagentID:       tr.subagentID,
 			BackgroundTaskID: tr.backgroundID,
 			Meta:             tr.meta,
-		})
+		}
+		if dirty.locations {
+			body.Locations = cloneLocations(tr.locations)
+		}
+		if dirty.content {
+			body.Content = buildToolContentBlocks(tr)
+		}
+		if dirty.diffs {
+			body.Diffs = cloneDiffs(tr.diffs)
+		}
+		if dirty.terminals {
+			body.Terminals = cloneTerminals(tr.terminals)
+		}
+		b.emitBus(bridgeproto.Header{}, body)
 	} else if existed && !tr.inputSent && len(tr.rawInput) > 0 {
 		tr.inputSent = true
-		b.emitBus(bridgeproto.Header{}, bridgeproto.ToolUpdateBody{
+		body := bridgeproto.ToolUpdateBody{
 			ToolCallID:       callID,
 			Name:             tr.name,
 			Title:            tr.title,
 			Kind:             tr.kind,
 			Status:           bridgeproto.ToolInProgress,
 			RawInput:         normalizeInputObj(tr.rawInput),
-			Locations:        cloneLocations(tr.locations),
 			SubagentID:       tr.subagentID,
 			BackgroundTaskID: tr.backgroundID,
 			Meta:             tr.meta,
-		})
+		}
+		if dirty.locations {
+			body.Locations = cloneLocations(tr.locations)
+		}
+		b.emitBus(bridgeproto.Header{}, body)
 	}
 
 	if tr.name == "invoke_subagent" && finished && !tr.done {
@@ -536,7 +548,30 @@ func (b *bridge) emitSubagentStarted(callID string, tr *trackedTool) {
 	}, callID, false)
 }
 
-func (b *bridge) absorbToolUpdate(tr *trackedTool, u acpToolUpdate) {
+type toolUpdateDirty struct {
+	locations bool
+	content   bool
+	diffs     bool
+	terminals bool
+}
+
+func hasToolImage(imgs []toolImage, ref, mediaType, data string) bool {
+	for _, img := range imgs {
+		if ref != "" {
+			if img.ref == ref {
+				return true
+			}
+			continue
+		}
+		if img.ref == "" && img.mediaType == mediaType && img.data == data {
+			return true
+		}
+	}
+	return false
+}
+
+func (b *bridge) absorbToolUpdate(tr *trackedTool, u acpToolUpdate) toolUpdateDirty {
+	var dirty toolUpdateDirty
 	if t := strings.TrimSpace(u.Title); t != "" {
 		tr.title = t
 	}
@@ -551,8 +586,8 @@ func (b *bridge) absorbToolUpdate(tr *trackedTool, u acpToolUpdate) {
 			tr.meta = rawMeta
 		}
 	}
-	if len(u.Locations) > 0 {
-		mergeToolLocations(&tr.locations, u.Locations)
+	if len(u.Locations) > 0 && mergeToolLocations(&tr.locations, u.Locations) {
+		dirty.locations = true
 	}
 	if hasNonEmptyJSONObject(u.RawInput) {
 		tr.rawInput = u.RawInput
@@ -574,6 +609,7 @@ func (b *bridge) absorbToolUpdate(tr *trackedTool, u acpToolUpdate) {
 		case "diff":
 			td := buildToolDiff(blk.Path, blk.OldText, blk.NewText)
 			upsertToolDiff(&tr.diffs, td)
+			dirty.diffs = true
 			tdCopy := td
 			newContent = append(newContent, bridgeproto.ToolContentBlock{
 				Type: "diff",
@@ -591,6 +627,7 @@ func (b *bridge) absorbToolUpdate(tr *trackedTool, u acpToolUpdate) {
 				Running:    blk.ExitCode == nil && blk.Signal == "" && !isTerminalToolStatus(normalizeToolStatus(u.Status)),
 			}
 			upsertToolTerminal(&tr.terminals, tb)
+			dirty.terminals = true
 			tbCopy := tb
 			newContent = append(newContent, bridgeproto.ToolContentBlock{
 				Type:     "terminal",
@@ -601,10 +638,12 @@ func (b *bridge) absorbToolUpdate(tr *trackedTool, u acpToolUpdate) {
 			case "image":
 				if blk.Content.Data != "" {
 					mt := cmp.Or(blk.Content.MimeType, "image/png")
-					tr.images = append(tr.images, toolImage{
-						mediaType: mt,
-						data:      blk.Content.Data,
-					})
+					if !hasToolImage(tr.images, "", mt, blk.Content.Data) {
+						tr.images = append(tr.images, toolImage{
+							mediaType: mt,
+							data:      blk.Content.Data,
+						})
+					}
 					newContent = append(newContent, bridgeproto.ToolContentBlock{
 						Type:      "image",
 						MediaType: mt,
@@ -637,13 +676,16 @@ func (b *bridge) absorbToolUpdate(tr *trackedTool, u acpToolUpdate) {
 	}
 	if len(newContent) > 0 {
 		tr.contentBlocks = newContent
+		dirty.content = true
 	}
 	if tr.name == "invoke_subagent" {
 		absorbSubagentInfo(tr, u)
 	}
+	return dirty
 }
 
-func mergeToolLocations(dst *[]bridgeproto.ToolLocation, incoming []acpToolLocation) {
+func mergeToolLocations(dst *[]bridgeproto.ToolLocation, incoming []acpToolLocation) bool {
+	changed := false
 	for _, loc := range incoming {
 		p := strings.TrimSpace(loc.Path)
 		if p == "" {
@@ -659,8 +701,10 @@ func mergeToolLocations(dst *[]bridgeproto.ToolLocation, incoming []acpToolLocat
 		}
 		if !found {
 			*dst = append(*dst, nl)
+			changed = true
 		}
 	}
+	return changed
 }
 
 func upsertToolDiff(dst *[]bridgeproto.ToolDiff, td bridgeproto.ToolDiff) {

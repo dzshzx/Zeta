@@ -115,15 +115,15 @@ func (a *Page) composerToolbar(p *chatPane, ready func() bool) {
 			ui.Show(viewstate.Bind(ready), a.attachMenu)
 			ui.Show(viewstate.Bind(func() bool { return p.src.Conv != nil }), func() {
 				type modeKey struct {
-					mode      chat.Mode
-					tool      string
-					allow     *chat.AllowAll
-					devices   uint64
-					showName  bool
-					configKey string
+					mode          chat.Mode
+					tool          string
+					allow         *chat.AllowAll
+					devices       uint64
+					showName      bool
+					configOptions configOptionsRef
 				}
 				chatBranch(func() modeKey {
-					return modeKey{p.state.Mode, p.tool(), p.state.AllowAll, a.hub.StateRevs().Devices, a.chatStreamWidth(p) >= modeLabelWidth, configOptionsKey(p.state.ConfigOptions)}
+					return modeKey{p.state.Mode, p.tool(), p.state.AllowAll, a.hub.StateRevs().Devices, a.chatStreamWidth(p) >= modeLabelWidth, makeConfigOptionsRef(p.state.ConfigOptions)}
 				}, func() { a.modeMenu(p, a.chatStreamWidth(p) >= modeLabelWidth) })
 				a.newChatHostButton(p)
 				ui.Show(viewstate.Bind(p.canSwitchHarness), func() {
@@ -141,10 +141,10 @@ func (a *Page) composerToolbar(p *chatPane, ready func() bool) {
 					model         *modelMenuCache
 					applied       string
 					effort, speed *string
-					configKey     string
+					configOptions configOptionsRef
 				}
 				chatBranch(func() effortKey {
-					return effortKey{menu.Get(), p.state.Usage.AppliedEffort, p.state.Effort, p.state.Speed, configOptionsKey(p.state.ConfigOptions)}
+					return effortKey{menu.Get(), p.state.Usage.AppliedEffort, p.state.Effort, p.state.Speed, makeConfigOptionsRef(p.state.ConfigOptions)}
 				}, func() { a.effortMenu(p, menu.Peek().spec) })
 				a.usageButton(p, func() chat.ModelMenuSpec { return menu.Peek().spec })
 				a.hostLoadChip(p)

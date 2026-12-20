@@ -56,9 +56,9 @@
   "@hostProbeNotConnected": {
     "description": "添加设备、检查连接时的结果：没连上，SSH 也没说原因。"
   },
-  "hostProbeNoClaude": "在该设备登录 shell 的 PATH 与 ~/.local/bin 中均未找到 Claude Code（claude）、Antigravity CLI（agy）或 Codex CLI（codex）",
+  "hostProbeNoClaude": "在该设备登录 shell 的 PATH 与 ~/.local/bin 中均未找到 Antigravity CLI（agy）或 Codex CLI（codex）",
   "@hostProbeNoClaude": {
-    "description": "添加设备、检查连接时的结果：那边既没装 Claude Code 也没装 Antigravity CLI。"
+    "description": "添加设备、检查连接时的结果：那边既没装 Antigravity CLI 也没装 Codex CLI。"
   },
   "hostProbeUnknownSystem": "未知系统",
   "@hostProbeUnknownSystem": {
@@ -73,10 +73,6 @@
         "example": "Darwin arm64"
       }
     }
-  },
-  "hostProbeBadTarget": "地址格式不正确",
-  "@hostProbeBadTarget": {
-    "description": "添加设备、检查连接时的结果：填的地址不是 用户@主机[:端口] 或 ~/.ssh/config 里的别名。"
   },
   "attachNotImage": "无法读取该图片",
   "@attachNotImage": {
@@ -347,10 +343,6 @@
   "accountsCodeEmpty": "请填写授权码",
   "@accountsCodeEmpty": {
     "description": "账号页添加账号：提交了空的授权码。"
-  },
-  "accountsCodeIncomplete": "授权码不完整：请连同中间的 # 及后面的部分一起复制",
-  "@accountsCodeIncomplete": {
-    "description": "账号页添加账号：贴的授权码少了 # 和后半段。"
   },
   "accountsPreparingLogin": "正在准备登录",
   "@accountsPreparingLogin": {
@@ -1285,10 +1277,6 @@
   "handoffAppZetaDev": "Zeta 测试版",
   "@handoffAppZetaDev": {
     "description": "占着会话的应用：Zeta 测试版，填进 handoffPlace… 的 app。"
-  },
-  "handoffAppClaudeDesktop": "Claude 桌面版",
-  "@handoffAppClaudeDesktop": {
-    "description": "占着会话的应用：Claude 桌面版，填进 handoffPlace… 的 app。"
   },
   "handoffAppShared": "{tool} 共享服务",
   "@handoffAppShared": {

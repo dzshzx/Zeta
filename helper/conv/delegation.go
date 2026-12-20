@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/harnesscfg/agyparse"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
-	"github.com/dzshzx/Zeta/helper/internal/agycfg"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
@@ -190,7 +190,7 @@ func (m *Manager) ensureAgyReadOnlySettings() error {
 		// 纯内存/无 HOME 单测环境跳过磁盘配置写入
 		return nil
 	}
-	return agycfg.EnsureReadOnlySettings(home, delegationAgyROCliDir)
+	return agyparse.EnsureReadOnlySettings(home, delegationAgyROCliDir)
 }
 
 // DelegateTask 由父会话派发一个单层只读跨工具委派子会话；先落盘保存任务号与去重键，再启动独立子会话并立即返回。

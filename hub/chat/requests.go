@@ -129,7 +129,7 @@ func (c *Conversation) TogglePermission(ctx context.Context, key, value string) 
 	c.toggling.Lock()
 	defer c.toggling.Unlock()
 	s := c.State()
-	info := harnessInfo(s.Harness)
+	info := HarnessInfo(s.Harness)
 	if !info.HasPermission(key, value) {
 		return fmt.Errorf("unknown permission: %s=%s", key, value)
 	}

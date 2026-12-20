@@ -101,11 +101,10 @@ internal fun CodeBlockView(
             if (collapsible) codePreviewEnd(block.code).coerceAtMost(block.text.length)
             else block.text.length
         }
-    val finder = LocalTextFinder.current
-    val findActive = finder != null && LocalFindItem.current != null && finder.query.isNotEmpty()
+    val finder = activeTextFinder()
     // 仅当查找命中落入或跨越折叠尾部时自动展开，避免可见预览区命中导致隐藏收起入口
     val foundInHidden =
-        if (collapsible && findActive) {
+        if (collapsible && finder != null) {
             val loc = currentFindLocation(remember(block) { listOf(listOf(block)) })
             loc != null && loc.start + finder.query.length > previewEnd
         } else {

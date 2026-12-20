@@ -1198,31 +1198,28 @@ class ZetaHubClient(
                 return result
             }
             future.whenComplete { value, err ->
-                if (result.isCancelled) {
-                    pending.remove(id)
-                    return@whenComplete
-                }
+                if (err != null || result.isCancelled) pending.remove(id)
+                if (result.isCancelled) return@whenComplete
                 val finish: () -> Unit = {
-                    if (result.isCancelled) {
-                        pending.remove(id)
-                    } else if (err == null) {
-                        try {
-                            interceptProtocolMismatch(value)
-                            result.complete(transform(value))
-                        } catch (transformErr: Throwable) {
-                            result.completeExceptionally(transformErr)
-                        }
-                    } else {
-                        pending.remove(id)
-                        val cause = unwrapCompletionError(err)
-                        if (cause is CancellationException) {
-                            result.cancel(false)
-                        } else {
+                    if (!result.isCancelled) {
+                        if (err == null) {
                             try {
-                                throwIfProtocolMismatch(this)
-                                result.completeExceptionally(translateRequestError(cause))
-                            } catch (mismatchErr: Throwable) {
-                                result.completeExceptionally(mismatchErr)
+                                interceptProtocolMismatch(value)
+                                result.complete(transform(value))
+                            } catch (transformErr: Throwable) {
+                                result.completeExceptionally(transformErr)
+                            }
+                        } else {
+                            val cause = unwrapCompletionError(err)
+                            if (cause is CancellationException) {
+                                result.cancel(false)
+                            } else {
+                                try {
+                                    throwIfProtocolMismatch(this)
+                                    result.completeExceptionally(translateRequestError(cause))
+                                } catch (mismatchErr: Throwable) {
+                                    result.completeExceptionally(mismatchErr)
+                                }
                             }
                         }
                     }
@@ -1460,17 +1457,36 @@ class ZetaHubClient(
             }
         }
 
-        /** 启动没成（握手超时、`init` 出错、关闭中）：结束进程并记一条启动中退出；已经记过（进程自己先退出了）时返回 null。 */
-        fun abandon(): HubExit? {
+        private fun stopAndCollect(
+            useReadyAsStarted: Boolean,
+            overrideReason: String? = null,
+            afterCollect: (HubExit) -> Unit,
+        ): HubExit? {
             if (!dead.compareAndSet(false, true)) {
                 awaitLostDone()
                 return null
             }
             try {
+                val wasReady = ready
                 ready = false
                 val alive = process.isAlive
                 stopProcess()
-                val exit = collectExit(started = false, killedByZeta = alive)
+                val exit =
+                    collectExit(
+                        started = if (useReadyAsStarted) wasReady else false,
+                        killedByZeta = alive,
+                        overrideReason = overrideReason,
+                    )
+                afterCollect(exit)
+                return exit
+            } finally {
+                lostDone.countDown()
+            }
+        }
+
+        /** 启动没成（握手超时、`init` 出错、关闭中）：结束进程并记一条启动中退出；已经记过（进程自己先退出了）时返回 null。 */
+        fun abandon(): HubExit? =
+            stopAndCollect(useReadyAsStarted = false) { exit ->
                 val recordedMismatch = if (closed.get()) null else protocolMismatchMessage()
                 val mismatch =
                     recordedMismatch
@@ -1484,35 +1500,14 @@ class ZetaHubClient(
                     failAllPending(exit.reason.ifEmpty { "zeta-hub exited" })
                     if (!closed.get()) startFailed(exit)
                 }
-                return exit
-            } finally {
-                lostDone.countDown()
             }
-        }
 
         /** 协议版本不匹配：结束进程并经外层单一终态入口定型通知（绝不调用 [exitApp]）。 */
         fun cleanupForProtocolMismatch(detail: String): HubExit? {
             val mismatch = detail.ifEmpty { ZetaHubProtocol.CODE_PROTOCOL_MISMATCH }
-            if (!dead.compareAndSet(false, true)) {
-                awaitLostDone()
-                return null
-            }
-            try {
-                val wasReady = ready
-                ready = false
-                val alive = process.isAlive
-                stopProcess()
-                val exit =
-                    collectExit(
-                        started = wasReady,
-                        killedByZeta = alive,
-                        overrideReason = mismatch,
-                    )
+            return stopAndCollect(useReadyAsStarted = true, overrideReason = mismatch) { exit ->
                 failAllPending(mismatch, ZetaHubProtocol.CODE_PROTOCOL_MISMATCH)
                 if (!closed.get()) completeProtocolMismatch(exit, mismatch)
-                return exit
-            } finally {
-                lostDone.countDown()
             }
         }
 

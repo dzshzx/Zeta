@@ -265,7 +265,7 @@ type Choice struct {
 
 // Parse 读一行中性总线帧（bus_protocol: 2）或历史控制请求帧，不是要用户回应的返回 nil。
 func Parse(line []byte) *Prompt {
-	if f, body, err := bridgeproto.DecodeLenient(line); err == nil {
+	if f, body, err := bridgeproto.DecodeLenientNoPayload(line); err == nil {
 		return ParseBusFrame(f, body)
 	}
 	var event controlRequest

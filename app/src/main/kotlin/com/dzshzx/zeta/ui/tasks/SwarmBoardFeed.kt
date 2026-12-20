@@ -14,9 +14,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -47,12 +45,12 @@ import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FilterPillRow
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
-import com.dzshzx.zeta.ui.components.miuix.TextOverflowFoldState
 import com.dzshzx.zeta.ui.components.miuix.TextOverflowFoldToggle
 import com.dzshzx.zeta.ui.components.miuix.TextTag
 import com.dzshzx.zeta.ui.components.miuix.cardListGroup
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
+import com.dzshzx.zeta.ui.components.miuix.rememberTextOverflowFoldState
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.withInlineBlock
 import com.dzshzx.zeta.ui.components.withInlineCode
@@ -261,10 +259,15 @@ private fun SwarmMessageBody(msg: SwarmMessage, onLocateSeq: (Int) -> Unit) {
     val textLen = msg.text.length
     val textHash = msg.text.hashCode()
     val saveKey = if (msg.seq > 0) msg.seq else textHash
-    val expandedState = rememberSaveable(saveKey, textLen, textHash) { mutableStateOf(false) }
-    val visualOverflowState =
-        remember(saveKey, textLen, textHash, msg.tokens) { mutableStateOf(false) }
-    val expanded = expandedState.value
+    val baseFold =
+        rememberTextOverflowFoldState(
+            saveKey,
+            textLen,
+            textHash,
+            truncated = false,
+            visualResetKey = msg.tokens,
+        )
+    val expanded = baseFold.expanded
     // 折叠态流式截断构建预览，展开态跳过预览直接构建全文，避免双份构建与 O(T) 哈希
     val (annotated, truncated) =
         remember(msg.tokens, msg.text, colors.primary, onLocateSeq, expanded) {
@@ -284,15 +287,7 @@ private fun SwarmMessageBody(msg: SwarmMessage, onLocateSeq: (Int) -> Unit) {
                 )
             }
         }
-    val fold =
-        remember(expandedState, visualOverflowState, truncated) {
-            TextOverflowFoldState(
-                expandedState = expandedState,
-                visualOverflowState = visualOverflowState,
-                truncated = truncated,
-                forcedOpen = false,
-            )
-        }
+    val fold = remember(baseFold, truncated) { baseFold.withTruncated(truncated) }
     val backdrop = rememberInlineCodeBackdrop(annotated)
     val bodyModifier = Modifier.fillMaxWidth().inlineCodeBackdrop(backdrop)
     Column(Modifier.fillMaxWidth()) {

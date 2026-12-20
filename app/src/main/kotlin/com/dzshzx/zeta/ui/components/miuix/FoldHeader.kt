@@ -505,6 +505,10 @@ internal constructor(
         if (!expanded) onExpand?.invoke()
         expandedState.value = !expanded
     }
+
+    internal fun withTruncated(truncated: Boolean): TextOverflowFoldState =
+        if (this.truncated == truncated) this
+        else TextOverflowFoldState(expandedState, visualOverflowState, truncated, forcedOpen)
 }
 
 @Composable
@@ -512,9 +516,12 @@ fun rememberTextOverflowFoldState(
     key1: Any?,
     truncated: Boolean,
     forcedOpen: Boolean = false,
+    visualResetKey: Any? = null,
 ): TextOverflowFoldState {
     val expandedState = rememberSaveable(key1) { mutableStateOf(false) }
-    val visualOverflowState = remember(key1) { mutableStateOf(false) }
+    val visualOverflowState =
+        if (visualResetKey == null) remember(key1) { mutableStateOf(false) }
+        else remember(key1, visualResetKey) { mutableStateOf(false) }
     return remember(expandedState, visualOverflowState, truncated, forcedOpen) {
         TextOverflowFoldState(expandedState, visualOverflowState, truncated, forcedOpen)
     }
@@ -527,9 +534,12 @@ fun rememberTextOverflowFoldState(
     key3: Any?,
     truncated: Boolean,
     forcedOpen: Boolean = false,
+    visualResetKey: Any? = null,
 ): TextOverflowFoldState {
     val expandedState = rememberSaveable(key1, key2, key3) { mutableStateOf(false) }
-    val visualOverflowState = remember(key1, key2, key3) { mutableStateOf(false) }
+    val visualOverflowState =
+        if (visualResetKey == null) remember(key1, key2, key3) { mutableStateOf(false) }
+        else remember(key1, key2, key3, visualResetKey) { mutableStateOf(false) }
     return remember(expandedState, visualOverflowState, truncated, forcedOpen) {
         TextOverflowFoldState(expandedState, visualOverflowState, truncated, forcedOpen)
     }
@@ -543,9 +553,12 @@ fun rememberTextOverflowFoldState(
     key4: Any?,
     truncated: Boolean,
     forcedOpen: Boolean = false,
+    visualResetKey: Any? = null,
 ): TextOverflowFoldState {
     val expandedState = rememberSaveable(key1, key2, key3, key4) { mutableStateOf(false) }
-    val visualOverflowState = remember(key1, key2, key3, key4) { mutableStateOf(false) }
+    val visualOverflowState =
+        if (visualResetKey == null) remember(key1, key2, key3, key4) { mutableStateOf(false) }
+        else remember(key1, key2, key3, key4, visualResetKey) { mutableStateOf(false) }
     return remember(expandedState, visualOverflowState, truncated, forcedOpen) {
         TextOverflowFoldState(expandedState, visualOverflowState, truncated, forcedOpen)
     }

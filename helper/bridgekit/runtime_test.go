@@ -2,33 +2,10 @@ package bridgekit
 
 import (
 	"context"
-	"encoding/json"
 	"io"
-	"strings"
 	"testing"
 	"time"
 )
-
-func TestParseInboundUserContent(t *testing.T) {
-	blocks, text := ParseInboundUserContent(json.RawMessage(`"hello world"`))
-	if len(blocks) != 1 || blocks[0].Kind != "text" || blocks[0].Text != "hello world" || text != "hello world" {
-		t.Fatalf("plain parse mismatch: blocks=%+v text=%q", blocks, text)
-	}
-
-	raw := json.RawMessage(`[
-		{"type":"text","text":"first"},
-		{"type":"image","source":{"media_type":"","data":"QUJD"}},
-		{"type":"image","source":{"media_type":"image/jpeg","data":""}},
-		{"type":"text","text":"second"}
-	]`)
-	blocks, text = ParseInboundUserContent(raw)
-	if len(blocks) != 3 || text != "first\nsecond" {
-		t.Fatalf("array parse mismatch: blocks=%+v text=%q", blocks, text)
-	}
-	if blocks[1].Kind != "image" || blocks[1].MediaType != "image/png" || blocks[1].Data != "QUJD" {
-		t.Fatalf("image block mismatch: %+v", blocks[1])
-	}
-}
 
 type samplePrompt struct {
 	PromptMeta
@@ -63,61 +40,6 @@ func TestPromptQueueCancelAndClear(t *testing.T) {
 	top, ok := q.Pop()
 	if !ok || !top.IsClear() || top.PromptUUID() != "u-clear" {
 		t.Fatalf("Pop got %+v ok=%v", top, ok)
-	}
-}
-
-func TestPromptRegistrySnapshotTakeAndWhere(t *testing.T) {
-	var rawLines []json.RawMessage
-	emitRaw := func(b []byte) { rawLines = append(rawLines, append(json.RawMessage(nil), b...)) }
-
-	type item struct {
-		agentID string
-	}
-	var reg PromptRegistry[item]
-	if snap := reg.Snapshot(); snap == nil || len(snap) != 0 {
-		t.Fatalf("empty snapshot must be non-nil empty slice, got %#v", snap)
-	}
-
-	var ids IDSource
-	id1 := ids.Next("p-")
-	id2 := ids.Next("p-")
-	id3 := ids.Next("p-")
-	reg.Register(id1, map[string]any{"subtype": "can_use_tool", "tool_name": "a"}, item{}, emitRaw)
-	reg.Register(id2, map[string]any{"subtype": "can_use_tool", "tool_name": "b"}, item{agentID: "sub-1"}, emitRaw)
-	reg.Register(id3, map[string]any{"subtype": "can_use_tool", "tool_name": "c"}, item{}, emitRaw)
-
-	snap := reg.Snapshot()
-	if len(snap) != 3 || len(rawLines) != 3 {
-		t.Fatalf("snapshot len=%d rawLines=%d", len(snap), len(rawLines))
-	}
-	if !strings.Contains(string(snap[0]), `"request_id":"`+id1+`"`) {
-		t.Fatalf("snap[0] = %s", snap[0])
-	}
-
-	got, ok := reg.Take(id1)
-	if !ok || got.ReqID != id1 {
-		t.Fatalf("Take(id1) = %+v, %v", got, ok)
-	}
-
-	removed := reg.TakeWhere(func(d item) bool { return d.agentID == "" })
-	if len(removed) != 1 || removed[0].ReqID != id3 {
-		t.Fatalf("TakeWhere removed = %+v", removed)
-	}
-	if !reg.Any(func(d item) bool { return d.agentID == "sub-1" }) {
-		t.Fatal("sub-1 prompt should remain")
-	}
-	if len(reg.DrainAll()) != 1 || len(reg.Snapshot()) != 0 {
-		t.Fatal("DrainAll should clear remaining prompts")
-	}
-}
-
-func TestParseUpdatedPermissions(t *testing.T) {
-	mode, always := ParseUpdatedPermissions([]json.RawMessage{
-		json.RawMessage(`{"type":"addRules","behavior":"allow"}`),
-		json.RawMessage(`{"type":"setMode","mode":"acceptEdits"}`),
-	})
-	if mode != "acceptEdits" || !always {
-		t.Fatalf("got mode=%q always=%v", mode, always)
 	}
 }
 

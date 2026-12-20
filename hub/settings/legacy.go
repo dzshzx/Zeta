@@ -479,6 +479,26 @@ func migrateRemoteHostsEntry(raw json.RawMessage, legacyHostHarness map[string]s
 	return encodeTypedEntry(typeString, string(encoded))
 }
 
+func normalizeLegacyHarnessField(obj map[string]json.RawMessage) (isLegacy bool, badType bool, err error) {
+	var rawHarness string
+	if hRaw, ok := obj["harness"]; ok && !isJSONNull(hRaw) {
+		if err := json.Unmarshal(hRaw, &rawHarness); err != nil {
+			return false, true, nil
+		}
+	}
+	norm := strings.ToLower(strings.TrimSpace(rawHarness))
+	isLegacy = norm == "" || norm == legacyV1Tool
+	if isLegacy {
+		norm = legacyV1Tool
+	}
+	hb, err := marshal(norm)
+	if err != nil {
+		return false, false, err
+	}
+	obj["harness"] = json.RawMessage(hb)
+	return isLegacy, false, nil
+}
+
 func migrateAutomationListEntry(raw json.RawMessage) (json.RawMessage, error) {
 	var text string
 	if err := decodeTypedEntry(raw, typeString, &text); err != nil {
@@ -498,28 +518,17 @@ func migrateAutomationListEntry(raw json.RawMessage) (json.RawMessage, error) {
 		if err := unmarshalStrict(item, &obj); err != nil || obj == nil {
 			return nil, ErrCorruptSettings
 		}
-		var rawHarness string
-		if hRaw, ok := obj["harness"]; ok && !isJSONNull(hRaw) {
-			if err := json.Unmarshal(hRaw, &rawHarness); err != nil {
-				return nil, fmt.Errorf("%w: 任务/规则 harness 字段类型非法", ErrCorruptSettings)
-			}
+		isLegacy, badType, err := normalizeLegacyHarnessField(obj)
+		if err != nil {
+			return nil, err
 		}
-		norm := strings.ToLower(strings.TrimSpace(rawHarness))
-		if norm == "" || norm == legacyV1Tool {
-			hb, err := marshal(legacyV1Tool)
-			if err != nil {
-				return nil, err
-			}
-			obj["harness"] = json.RawMessage(hb)
+		if badType {
+			return nil, fmt.Errorf("%w: 任务/规则 harness 字段类型非法", ErrCorruptSettings)
+		}
+		if isLegacy {
 			obj["enabled"] = json.RawMessage("false")
 			obj["archived"] = json.RawMessage("true")
 			delete(obj, "allowAll")
-		} else {
-			hb, err := marshal(norm)
-			if err != nil {
-				return nil, err
-			}
-			obj["harness"] = json.RawMessage(hb)
 		}
 		upgraded = append(upgraded, obj)
 	}
@@ -542,26 +551,13 @@ func migrateWorkspacesEntry(raw json.RawMessage) (json.RawMessage, error) {
 			out = append(out, line)
 			continue
 		}
-		var h string
-		if hRaw, ok := obj["harness"]; ok && !isJSONNull(hRaw) {
-			if err := json.Unmarshal(hRaw, &h); err != nil {
-				out = append(out, line)
-				continue
-			}
+		_, badType, err := normalizeLegacyHarnessField(obj)
+		if err != nil {
+			return nil, err
 		}
-		norm := strings.ToLower(strings.TrimSpace(h))
-		if norm == "" || norm == legacyV1Tool {
-			hb, err := marshal(legacyV1Tool)
-			if err != nil {
-				return nil, err
-			}
-			obj["harness"] = json.RawMessage(hb)
-		} else {
-			hb, err := marshal(norm)
-			if err != nil {
-				return nil, err
-			}
-			obj["harness"] = json.RawMessage(hb)
+		if badType {
+			out = append(out, line)
+			continue
 		}
 		encoded, err := marshal(obj)
 		if err != nil {

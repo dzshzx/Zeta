@@ -20,7 +20,7 @@ func (c *Conversation) receive(p *process, line []byte) {
 	if p != c.proc {
 		return
 	}
-	f, body, err := bridgeproto.DecodeLenient(line)
+	f, body, err := bridgeproto.DecodeLenientNoPayload(line)
 	if err != nil {
 		return
 	}

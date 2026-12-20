@@ -26,7 +26,7 @@ func CompactNoticeMeta(trigger string, preTokens *int64) locales.Msg {
 
 // CompactNoticeAndMeta 一次反序列化 compact_boundary 行（兼容 bridgeproto v2 与历史记录格式），同时返回提示消息与压缩元信息。
 func CompactNoticeAndMeta(line []byte) (locales.Msg, CompactMetadata) {
-	if _, body, err := bridgeproto.DecodeLenient(line); err == nil {
+	if _, body, err := bridgeproto.DecodeLenientNoPayload(line); err == nil {
 		if cb, ok := body.(bridgeproto.CompactBoundaryBody); ok {
 			meta := CompactMetadata{Trigger: cb.Trigger}
 			if cb.PreTokens > 0 {

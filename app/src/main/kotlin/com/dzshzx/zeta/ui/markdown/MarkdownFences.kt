@@ -62,8 +62,8 @@ internal fun fenceAfterRange(open: FenceToken, text: String, start: Int, end: In
     return if (isBlankRange(text, lead + token.length, end)) FenceToken.NONE else open
 }
 
-/** 扫描行首 CommonMark 引用前缀（`>`），返回 `(前缀结束下标, 引用深度)`。 */
-internal fun scanQuotePrefix(text: String, start: Int, end: Int): Pair<Int, Int> {
+/** 扫描行首 CommonMark 引用前缀（`>`），返回打包 `Long`（高 32 位为前缀结束下标，低 32 位为引用深度）。 */
+internal fun scanQuotePrefix(text: String, start: Int, end: Int): Long {
     var i = start
     var depth = 0
     while (i < end) {
@@ -74,8 +74,12 @@ internal fun scanQuotePrefix(text: String, start: Int, end: Int): Pair<Int, Int>
         if (next < end && text[next] == ' ') next++
         i = next
     }
-    return i to depth
+    return (i.toLong() shl 32) or (depth.toLong() and 0xFFFFFFFFL)
 }
+
+internal fun unpackQuoteEnd(packed: Long): Int = (packed ushr 32).toInt()
+
+internal fun unpackQuoteDepth(packed: Long): Int = packed.toInt()
 
 /** 预览场景（如流式思考尾窗）需降级为纯围栏的重型渲染块语言名，统一归口在 `ui/markdown` 内维护。 */
 internal fun isHeavyFenceLanguage(lang: String): Boolean =

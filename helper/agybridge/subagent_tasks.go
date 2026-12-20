@@ -126,7 +126,7 @@ func (b *bridge) onSubagentToolUpdate(subagentID string, u acpToolUpdate) (toolN
 		tr = &trackedTool{name: b.inferToolName(u), status: normalizeToolStatus(u.Status)}
 		b.subTools[u.ToolCallID] = tr
 	}
-	b.absorbToolUpdate(tr, u)
+	dirty := b.absorbToolUpdate(tr, u)
 	status := normalizeToolStatus(u.Status)
 	if u.Status != "" {
 		tr.status = status
@@ -161,7 +161,7 @@ func (b *bridge) onSubagentToolUpdate(subagentID string, u acpToolUpdate) (toolN
 			tr.inputSent = true
 			shouldBump = true
 		}
-		b.emitBus(bridgeproto.Header{ParentAgentID: subagentID}, bridgeproto.ToolUpdateBody{
+		body := bridgeproto.ToolUpdateBody{
 			ToolCallID: u.ToolCallID,
 			Name:       tr.name,
 			Title:      tr.title,
@@ -169,25 +169,37 @@ func (b *bridge) onSubagentToolUpdate(subagentID string, u acpToolUpdate) (toolN
 			Status:     cmp.Or(tr.status, bridgeproto.ToolInProgress),
 			RawInput:   normalizeInputObj(tr.rawInput),
 			RawOutput:  tr.rawOutput,
-			Locations:  cloneLocations(tr.locations),
-			Content:    buildToolContentBlocks(tr),
-			Diffs:      cloneDiffs(tr.diffs),
-			Terminals:  cloneTerminals(tr.terminals),
 			Meta:       tr.meta,
-		})
+		}
+		if dirty.locations {
+			body.Locations = cloneLocations(tr.locations)
+		}
+		if dirty.content {
+			body.Content = buildToolContentBlocks(tr)
+		}
+		if dirty.diffs {
+			body.Diffs = cloneDiffs(tr.diffs)
+		}
+		if dirty.terminals {
+			body.Terminals = cloneTerminals(tr.terminals)
+		}
+		b.emitBus(bridgeproto.Header{ParentAgentID: subagentID}, body)
 	} else if exists && !tr.inputSent && len(tr.rawInput) > 0 {
 		tr.inputSent = true
 		shouldBump = true
-		b.emitBus(bridgeproto.Header{ParentAgentID: subagentID}, bridgeproto.ToolUpdateBody{
+		body := bridgeproto.ToolUpdateBody{
 			ToolCallID: u.ToolCallID,
 			Name:       tr.name,
 			Title:      tr.title,
 			Kind:       tr.kind,
 			Status:     bridgeproto.ToolInProgress,
 			RawInput:   normalizeInputObj(tr.rawInput),
-			Locations:  cloneLocations(tr.locations),
 			Meta:       tr.meta,
-		})
+		}
+		if dirty.locations {
+			body.Locations = cloneLocations(tr.locations)
+		}
+		b.emitBus(bridgeproto.Header{ParentAgentID: subagentID}, body)
 	}
 	if !finished || tr.done {
 		return tr.name, shouldBump
@@ -196,7 +208,7 @@ func (b *bridge) onSubagentToolUpdate(subagentID string, u acpToolUpdate) (toolN
 	tr.texts = []string{toolResultText(tr, u.RawOutput)}
 	tr.failed = status == bridgeproto.ToolFailed
 	b.emitToolResult(subagentID, u.ToolCallID, tr)
-	tr.rawInput, tr.rawOutput, tr.texts, tr.images, tr.diffs, tr.terminals, tr.locations, tr.contentBlocks = nil, nil, nil, nil, nil, nil, nil, nil
+	tr.rawInput, tr.rawOutput, tr.texts, tr.images, tr.diffs, tr.terminals, tr.locations, tr.contentBlocks, tr.meta = nil, nil, nil, nil, nil, nil, nil, nil, nil
 	return tr.name, shouldBump
 }
 

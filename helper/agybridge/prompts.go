@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dzshzx/Zeta/helper/bridgekit"
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/harnesscfg"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
@@ -223,19 +224,13 @@ func (b *bridge) onElicitationRequest(rpcID json.RawMessage, rawParams json.RawM
 }
 
 func (b *bridge) handleElicitationResponse(resp bridgeproto.ElicitationResponseBody) {
-	reg, ok := b.prompts.Take(resp.RequestID)
-	if !ok {
-		return
-	}
-	pp := &reg.Data
-	if pp.agentID == "" && b.curStream != nil && b.curStream.outOfTurn {
-		b.touchOutOfTurnLocked()
-	}
-	res := map[string]any{"action": cmp.Or(resp.Action, "cancel")}
-	if len(resp.Content) > 0 && string(resp.Content) != "null" {
-		res["content"] = resp.Content
-	}
-	_ = b.acp.Reply(pp.rpcID, res)
+	bridgekit.ReplyElicitationResponse(&b.prompts, b.acp, func(pp *pendingPrompt) json.RawMessage {
+		return pp.rpcID
+	}, resp, func(pp *pendingPrompt) {
+		if pp.agentID == "" && b.curStream != nil && b.curStream.outOfTurn {
+			b.touchOutOfTurnLocked()
+		}
+	})
 }
 
 func (b *bridge) handlePermissionResponse(resp bridgeproto.PermissionResponseBody) {

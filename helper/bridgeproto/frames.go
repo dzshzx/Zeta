@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"sync"
 )
 
@@ -823,16 +824,22 @@ func parseHeaderBeforeBadPayload(trimmed []byte) (Header, error) {
 // Decode 严格解码单行 NDJSON 帧为 Frame 与对应的强类型 Body。
 // 遇到未登记的 Kind 时返回 (frame, nil, *UnknownKindError)，调用方可通过 errors.Is(err, ErrUnknownFrameKind) 识别。
 func Decode(line []byte) (Frame, Body, error) {
-	return decodeFrame(line, false)
+	return decodeFrame(line, false, true)
 }
 
 // DecodeLenient 解码单行 NDJSON 帧；遇到未知 FrameKind 时不报错，而是返回 UnknownBody 以支持前向兼容跳过。
 // 帧头非法（错误 JSON、错误 bus_protocol、缺失/非法 harness、缺失 kind）或已知帧的 Payload 损坏仍返回错误。
 func DecodeLenient(line []byte) (Frame, Body, error) {
-	return decodeFrame(line, true)
+	return decodeFrame(line, true, true)
 }
 
-func decodeFrame(line []byte, lenient bool) (Frame, Body, error) {
+// DecodeLenientNoPayload 同 DecodeLenient，但不为已知帧克隆 Frame.Payload（Frame.Payload 保持 nil），
+// 供仅读取帧头与强类型 Body 的调用方避免整段载荷拷贝。
+func DecodeLenientNoPayload(line []byte) (Frame, Body, error) {
+	return decodeFrame(line, true, false)
+}
+
+func decodeFrame(line []byte, lenient, keepPayload bool) (Frame, Body, error) {
 	trimmed := bytes.TrimSpace(line)
 	if len(trimmed) == 0 || trimmed[0] != '{' {
 		return Frame{}, nil, ErrInvalidJSON
@@ -848,7 +855,11 @@ func decodeFrame(line []byte, lenient bool) (Frame, Body, error) {
 	if err != nil {
 		if unk, ok := err.(*UnknownKindError); ok {
 			payload := cloneRaw(env.Payload)
-			f := Frame{Header: env.Header, Payload: payload}
+			var framePayload json.RawMessage
+			if keepPayload {
+				framePayload = payload
+			}
+			f := Frame{Header: env.Header, Payload: framePayload}
 			if lenient {
 				return f, UnknownBody{Kind: unk.Kind, Raw: payload}, nil
 			}
@@ -858,6 +869,9 @@ func decodeFrame(line []byte, lenient bool) (Frame, Body, error) {
 			return Frame{}, nil, err
 		}
 		return Frame{Header: env.Header, Payload: cloneRaw(env.Payload)}, nil, err
+	}
+	if !keepPayload {
+		return Frame{Header: env.Header}, body, nil
 	}
 	return Frame{Header: env.Header, Payload: cloneRaw(env.Payload)}, body, nil
 }
@@ -885,259 +899,220 @@ func DecodeControlResult(resp ControlResponseBody, dst any) error {
 	return nil
 }
 
+type headerSyncer interface {
+	syncHeader(*Header)
+}
+
+func (b UserPromptBody) syncHeader(hdr *Header) {
+	if hdr.CommandUUID == "" {
+		hdr.CommandUUID = b.CommandUUID
+	}
+	if b.ShouldQuery != nil && !*b.ShouldQuery {
+		hdr.ContextNote = true
+	}
+}
+
+func (b BashCommandBody) syncHeader(hdr *Header) {
+	if hdr.CommandUUID == "" {
+		hdr.CommandUUID = b.CommandUUID
+	}
+}
+
+func (b ControlRequestBody) syncHeader(hdr *Header) {
+	if hdr.RequestID == "" {
+		hdr.RequestID = b.RequestID
+	}
+	if hdr.TaskID == "" {
+		hdr.TaskID = b.TaskID
+	}
+	if hdr.CommandUUID == "" {
+		hdr.CommandUUID = b.CommandUUID
+	}
+}
+
+func (b PermissionResponseBody) syncHeader(hdr *Header) {
+	if hdr.RequestID == "" {
+		hdr.RequestID = b.RequestID
+	}
+}
+
+func (b ElicitationResponseBody) syncHeader(hdr *Header) {
+	if hdr.RequestID == "" {
+		hdr.RequestID = b.RequestID
+	}
+}
+
+func (b SessionInitBody) syncHeader(hdr *Header) {
+	if hdr.SessionID == "" {
+		hdr.SessionID = b.SessionID
+	}
+	if hdr.Mode == "" {
+		hdr.Mode = pickModeLabel(b.Mode)
+	}
+	if b.ContextNote {
+		hdr.ContextNote = true
+	}
+}
+
+func (b ConfigOptionsUpdatedBody) syncHeader(hdr *Header) {
+	if hdr.Mode == "" && b.Mode != nil {
+		hdr.Mode = pickModeLabel(*b.Mode)
+	}
+}
+
+func (b StatusUpdateBody) syncHeader(hdr *Header) {
+	if hdr.LifecycleState == "" {
+		hdr.LifecycleState = b.Status
+	}
+	if hdr.Mode == "" && b.Mode != nil {
+		hdr.Mode = pickModeLabel(*b.Mode)
+	}
+}
+
+func (b CommandLifecycleBody) syncHeader(hdr *Header) {
+	if hdr.CommandUUID == "" {
+		hdr.CommandUUID = b.CommandUUID
+	}
+	if hdr.LifecycleState == "" {
+		hdr.LifecycleState = b.State
+	}
+}
+
+func (b TurnBoundBody) syncHeader(hdr *Header) {
+	if hdr.TurnID == "" {
+		hdr.TurnID = b.TurnID
+	}
+	if hdr.CommandUUID == "" {
+		hdr.CommandUUID = b.CommandUUID
+	}
+}
+
+func (b ToolCallBody) syncHeader(hdr *Header) {
+	if hdr.ToolCallID == "" {
+		hdr.ToolCallID = b.ToolCallID
+	}
+}
+
+func (b ToolUpdateBody) syncHeader(hdr *Header) {
+	if hdr.ToolCallID == "" {
+		hdr.ToolCallID = b.ToolCallID
+	}
+	if hdr.TaskID == "" {
+		hdr.TaskID = b.BackgroundTaskID
+	}
+}
+
+func (b ToolResultBody) syncHeader(hdr *Header) {
+	if hdr.ToolCallID == "" {
+		hdr.ToolCallID = b.ToolCallID
+	}
+	if hdr.TaskID == "" {
+		hdr.TaskID = b.BackgroundTaskID
+	}
+}
+
+func (b TurnResultBody) syncHeader(hdr *Header) {
+	if b.ContextNote {
+		hdr.ContextNote = true
+	}
+	if hdr.LifecycleState == "" {
+		hdr.LifecycleState = b.Outcome
+	}
+}
+
+func (b PermissionRequestBody) syncHeader(hdr *Header) {
+	if hdr.RequestID == "" {
+		hdr.RequestID = b.RequestID
+	}
+	if hdr.ToolCallID == "" {
+		hdr.ToolCallID = b.ToolCallID
+	}
+	if hdr.PromptAgentID == "" {
+		hdr.PromptAgentID = b.AgentID
+	}
+}
+
+func (b ElicitationRequestBody) syncHeader(hdr *Header) {
+	if hdr.RequestID == "" {
+		hdr.RequestID = b.RequestID
+	}
+	if hdr.MCPServer == "" {
+		hdr.MCPServer = b.ServerName
+	}
+	if hdr.PromptAgentID == "" {
+		hdr.PromptAgentID = b.AgentID
+	}
+}
+
+func (b ElicitationCompleteBody) syncHeader(hdr *Header) {
+	if hdr.RequestID == "" {
+		hdr.RequestID = b.RequestID
+	}
+	if hdr.MCPServer == "" {
+		hdr.MCPServer = b.ServerName
+	}
+}
+
+func (b PromptCancelBody) syncHeader(hdr *Header) {
+	if hdr.RequestID == "" {
+		hdr.RequestID = b.RequestID
+	}
+	if hdr.CancelReason == "" {
+		hdr.CancelReason = b.Reason
+	}
+	if hdr.PromptAgentID == "" {
+		hdr.PromptAgentID = b.AgentID
+	}
+}
+
+func (b ControlResponseBody) syncHeader(hdr *Header) {
+	if hdr.RequestID == "" {
+		hdr.RequestID = b.RequestID
+	}
+}
+
+func (b TaskStartedBody) syncHeader(hdr *Header) {
+	if hdr.TaskID == "" {
+		hdr.TaskID = b.TaskID
+	}
+	if hdr.ToolCallID == "" {
+		hdr.ToolCallID = b.ToolUseID
+	}
+}
+
+func (b TaskProgressBody) syncHeader(hdr *Header) {
+	if hdr.TaskID == "" {
+		hdr.TaskID = b.TaskID
+	}
+}
+
+func (b TaskCompletedBody) syncHeader(hdr *Header) {
+	if hdr.TaskID == "" {
+		hdr.TaskID = b.TaskID
+	}
+	if hdr.LifecycleState == "" {
+		hdr.LifecycleState = b.Status
+	}
+}
+
+func (b BackgroundTasksChangedBody) syncHeader(hdr *Header) {
+	n := len(b.Tasks)
+	hdr.TaskCount = &n
+}
+
+func (b ConversationResetBody) syncHeader(hdr *Header) {
+	if b.NewSessionID != "" {
+		hdr.SessionID = b.NewSessionID
+	}
+}
+
 func syncHeaderFromBody(hdr *Header, body Body) {
-	switch b := body.(type) {
-	case UserPromptBody:
-		if hdr.CommandUUID == "" {
-			hdr.CommandUUID = b.CommandUUID
-		}
-		if b.ShouldQuery != nil && !*b.ShouldQuery {
-			hdr.ContextNote = true
-		}
-	case *UserPromptBody:
-		if b != nil {
-			syncHeaderFromBody(hdr, *b)
-		}
-	case BashCommandBody:
-		if hdr.CommandUUID == "" {
-			hdr.CommandUUID = b.CommandUUID
-		}
-	case *BashCommandBody:
-		if b != nil {
-			syncHeaderFromBody(hdr, *b)
-		}
-	case ControlRequestBody:
-		if hdr.RequestID == "" {
-			hdr.RequestID = b.RequestID
-		}
-		if hdr.TaskID == "" {
-			hdr.TaskID = b.TaskID
-		}
-		if hdr.CommandUUID == "" {
-			hdr.CommandUUID = b.CommandUUID
-		}
-	case *ControlRequestBody:
-		if b != nil {
-			syncHeaderFromBody(hdr, *b)
-		}
-	case PermissionResponseBody:
-		if hdr.RequestID == "" {
-			hdr.RequestID = b.RequestID
-		}
-	case *PermissionResponseBody:
-		if b != nil {
-			syncHeaderFromBody(hdr, *b)
-		}
-	case ElicitationResponseBody:
-		if hdr.RequestID == "" {
-			hdr.RequestID = b.RequestID
-		}
-	case *ElicitationResponseBody:
-		if b != nil {
-			syncHeaderFromBody(hdr, *b)
-		}
-	case SessionInitBody:
-		if hdr.SessionID == "" {
-			hdr.SessionID = b.SessionID
-		}
-		if hdr.Mode == "" {
-			hdr.Mode = pickModeLabel(b.Mode)
-		}
-		if b.ContextNote {
-			hdr.ContextNote = true
-		}
-	case *SessionInitBody:
-		if b != nil {
-			syncHeaderFromBody(hdr, *b)
-		}
-	case ConfigOptionsUpdatedBody:
-		if hdr.Mode == "" && b.Mode != nil {
-			hdr.Mode = pickModeLabel(*b.Mode)
-		}
-	case *ConfigOptionsUpdatedBody:
-		if b != nil {
-			syncHeaderFromBody(hdr, *b)
-		}
-	case StatusUpdateBody:
-		if hdr.LifecycleState == "" {
-			hdr.LifecycleState = b.Status
-		}
-		if hdr.Mode == "" && b.Mode != nil {
-			hdr.Mode = pickModeLabel(*b.Mode)
-		}
-	case *StatusUpdateBody:
-		if b != nil {
-			syncHeaderFromBody(hdr, *b)
-		}
-	case CommandLifecycleBody:
-		if hdr.CommandUUID == "" {
-			hdr.CommandUUID = b.CommandUUID
-		}
-		if hdr.LifecycleState == "" {
-			hdr.LifecycleState = b.State
-		}
-	case *CommandLifecycleBody:
-		if b != nil {
-			syncHeaderFromBody(hdr, *b)
-		}
-	case TurnBoundBody:
-		if hdr.TurnID == "" {
-			hdr.TurnID = b.TurnID
-		}
-		if hdr.CommandUUID == "" {
-			hdr.CommandUUID = b.CommandUUID
-		}
-	case *TurnBoundBody:
-		if b != nil {
-			syncHeaderFromBody(hdr, *b)
-		}
-	case ToolCallBody:
-		if hdr.ToolCallID == "" {
-			hdr.ToolCallID = b.ToolCallID
-		}
-	case *ToolCallBody:
-		if b != nil {
-			syncHeaderFromBody(hdr, *b)
-		}
-	case ToolUpdateBody:
-		if hdr.ToolCallID == "" {
-			hdr.ToolCallID = b.ToolCallID
-		}
-		if hdr.TaskID == "" {
-			hdr.TaskID = b.BackgroundTaskID
-		}
-	case *ToolUpdateBody:
-		if b != nil {
-			syncHeaderFromBody(hdr, *b)
-		}
-	case ToolResultBody:
-		if hdr.ToolCallID == "" {
-			hdr.ToolCallID = b.ToolCallID
-		}
-		if hdr.TaskID == "" {
-			hdr.TaskID = b.BackgroundTaskID
-		}
-	case *ToolResultBody:
-		if b != nil {
-			syncHeaderFromBody(hdr, *b)
-		}
-	case TurnResultBody:
-		if b.ContextNote {
-			hdr.ContextNote = true
-		}
-		if hdr.LifecycleState == "" {
-			hdr.LifecycleState = b.Outcome
-		}
-	case *TurnResultBody:
-		if b != nil {
-			syncHeaderFromBody(hdr, *b)
-		}
-	case PermissionRequestBody:
-		if hdr.RequestID == "" {
-			hdr.RequestID = b.RequestID
-		}
-		if hdr.ToolCallID == "" {
-			hdr.ToolCallID = b.ToolCallID
-		}
-		if hdr.PromptAgentID == "" {
-			hdr.PromptAgentID = b.AgentID
-		}
-	case *PermissionRequestBody:
-		if b != nil {
-			syncHeaderFromBody(hdr, *b)
-		}
-	case ElicitationRequestBody:
-		if hdr.RequestID == "" {
-			hdr.RequestID = b.RequestID
-		}
-		if hdr.MCPServer == "" {
-			hdr.MCPServer = b.ServerName
-		}
-		if hdr.PromptAgentID == "" {
-			hdr.PromptAgentID = b.AgentID
-		}
-	case *ElicitationRequestBody:
-		if b != nil {
-			syncHeaderFromBody(hdr, *b)
-		}
-	case ElicitationCompleteBody:
-		if hdr.RequestID == "" {
-			hdr.RequestID = b.RequestID
-		}
-		if hdr.MCPServer == "" {
-			hdr.MCPServer = b.ServerName
-		}
-	case *ElicitationCompleteBody:
-		if b != nil {
-			syncHeaderFromBody(hdr, *b)
-		}
-	case PromptCancelBody:
-		if hdr.RequestID == "" {
-			hdr.RequestID = b.RequestID
-		}
-		if hdr.CancelReason == "" {
-			hdr.CancelReason = b.Reason
-		}
-		if hdr.PromptAgentID == "" {
-			hdr.PromptAgentID = b.AgentID
-		}
-	case *PromptCancelBody:
-		if b != nil {
-			syncHeaderFromBody(hdr, *b)
-		}
-	case ControlResponseBody:
-		if hdr.RequestID == "" {
-			hdr.RequestID = b.RequestID
-		}
-	case *ControlResponseBody:
-		if b != nil {
-			syncHeaderFromBody(hdr, *b)
-		}
-	case TaskStartedBody:
-		if hdr.TaskID == "" {
-			hdr.TaskID = b.TaskID
-		}
-		if hdr.ToolCallID == "" {
-			hdr.ToolCallID = b.ToolUseID
-		}
-	case *TaskStartedBody:
-		if b != nil {
-			syncHeaderFromBody(hdr, *b)
-		}
-	case TaskProgressBody:
-		if hdr.TaskID == "" {
-			hdr.TaskID = b.TaskID
-		}
-	case *TaskProgressBody:
-		if b != nil {
-			syncHeaderFromBody(hdr, *b)
-		}
-	case TaskCompletedBody:
-		if hdr.TaskID == "" {
-			hdr.TaskID = b.TaskID
-		}
-		if hdr.LifecycleState == "" {
-			hdr.LifecycleState = b.Status
-		}
-	case *TaskCompletedBody:
-		if b != nil {
-			syncHeaderFromBody(hdr, *b)
-		}
-	case BackgroundTasksChangedBody:
-		n := len(b.Tasks)
-		hdr.TaskCount = &n
-	case *BackgroundTasksChangedBody:
-		if b != nil {
-			syncHeaderFromBody(hdr, *b)
-		}
-	case ConversationResetBody:
-		if b.NewSessionID != "" {
-			hdr.SessionID = b.NewSessionID
-		}
-	case *ConversationResetBody:
-		if b != nil {
-			syncHeaderFromBody(hdr, *b)
-		}
+	rv := reflect.ValueOf(body)
+	if !rv.IsValid() || (rv.Kind() == reflect.Pointer && rv.IsNil()) {
+		return
+	}
+	if s, ok := body.(headerSyncer); ok {
+		s.syncHeader(hdr)
 	}
 }
 

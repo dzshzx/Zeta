@@ -162,6 +162,7 @@ func (a *App) DiagOpen() bool { return a.diagOpen.Load() }
 // Close 退出窗口时清理聊天页和看大图持有的预览资源。
 func (a *App) Close() {
 	a.cancelAdding()
+	a.cancelDeviceProbe()
 	if a.chat != nil {
 		a.chat.Close()
 	}
@@ -233,6 +234,9 @@ func (a *App) syncModel() {
 	}
 	if a.shown == pageDevices && a.page != pageDevices {
 		a.cancelAdding()
+	}
+	if a.shown == pageDevice && a.page != pageDevice {
+		a.cancelDeviceProbe()
 	}
 	a.shown = a.page
 }
@@ -311,6 +315,9 @@ func (a *App) open(page string) {
 	a.clearSelection()
 	if a.page == pageDevices && page != pageDevices {
 		a.cancelAdding()
+	}
+	if a.page == pageDevice && page != pageDevice {
+		a.cancelDeviceProbe()
 	}
 	a.page = page
 	a.diagOpen.Store(page == pageDiag)

@@ -108,16 +108,9 @@ func (r *Reducer) ApplyBusFrameForSession(f bridgeproto.Frame, body bridgeproto.
 	}
 }
 
-func (r *Reducer) applyBusToolStart(
-	callID, name string,
-	rawInput json.RawMessage,
-	locs []bridgeproto.ToolLocation,
-	diffs []bridgeproto.ToolDiff,
-	terms []bridgeproto.ToolTerminalBlock,
-	now int64,
-) {
+func (r *Reducer) ensureBusToolStep(callID, name string, rawInput json.RawMessage, now int64) (stepRef, bool) {
 	if callID == "" {
-		return
+		return stepRef{}, false
 	}
 	ref, exists := r.tools[callID]
 	if !exists {
@@ -130,11 +123,7 @@ func (r *Reducer) applyBusToolStart(
 			Subagent:  launchesSubagent(name),
 			StartedAt: now,
 		}
-		applyRichToolFields(s, locs, diffs, terms)
-		s.derive()
-		it := r.appendStep(s)
-		r.tools[callID] = stepRef{item: it, step: s}
-		return
+		return stepRef{step: s}, true
 	}
 	s := ref.step
 	if name != "" {
@@ -143,15 +132,45 @@ func (r *Reducer) applyBusToolStart(
 	if len(rawInput) > 0 {
 		s.Input = rawInput
 	}
+	return ref, false
+}
+
+func (r *Reducer) commitBusToolStep(
+	ref stepRef,
+	created bool,
+	locs []bridgeproto.ToolLocation,
+	diffs []bridgeproto.ToolDiff,
+	terms []bridgeproto.ToolTerminalBlock,
+) {
+	s := ref.step
 	applyRichToolFields(s, locs, diffs, terms)
 	s.derive()
+	if created {
+		it := r.appendStep(s)
+		r.tools[s.ID] = stepRef{item: it, step: s}
+		return
+	}
 	touchStep(ref.item, s)
 }
 
+func (r *Reducer) applyBusToolStart(
+	callID, name string,
+	rawInput json.RawMessage,
+	locs []bridgeproto.ToolLocation,
+	diffs []bridgeproto.ToolDiff,
+	terms []bridgeproto.ToolTerminalBlock,
+	now int64,
+) {
+	ref, created := r.ensureBusToolStep(callID, name, rawInput, now)
+	if ref.step == nil {
+		return
+	}
+	r.commitBusToolStep(ref, created, locs, diffs, terms)
+}
+
 func (r *Reducer) applyBusToolProgress(b bridgeproto.ToolUpdateBody, now int64) {
-	r.applyBusToolStart(b.ToolCallID, b.Name, b.RawInput, b.Locations, b.Diffs, b.Terminals, now)
-	ref, ok := r.tools[b.ToolCallID]
-	if !ok || ref.step == nil {
+	ref, created := r.ensureBusToolStep(b.ToolCallID, b.Name, b.RawInput, now)
+	if ref.step == nil {
 		return
 	}
 	s := ref.step
@@ -165,15 +184,12 @@ func (r *Reducer) applyBusToolProgress(b bridgeproto.ToolUpdateBody, now int64) 
 	if len(b.Terminals) > 0 {
 		s.Look.LiveOutput = true
 	}
-	applyRichToolFields(s, b.Locations, b.Diffs, b.Terminals)
-	s.derive()
-	touchStep(ref.item, s)
+	r.commitBusToolStep(ref, created, b.Locations, b.Diffs, b.Terminals)
 }
 
 func (r *Reducer) applyBusToolResult(b bridgeproto.ToolResultBody, now int64, sessionFile string) {
-	r.applyBusToolStart(b.ToolCallID, b.Name, nil, b.Locations, b.Diffs, b.Terminals, now)
-	ref, ok := r.tools[b.ToolCallID]
-	if !ok || ref.step == nil {
+	ref, created := r.ensureBusToolStep(b.ToolCallID, b.Name, nil, now)
+	if ref.step == nil {
 		return
 	}
 	s := ref.step
@@ -207,9 +223,7 @@ func (r *Reducer) applyBusToolResult(b bridgeproto.ToolResultBody, now int64, se
 		s.Subagent = true
 		s.agent = b.SubagentID
 	}
-	applyRichToolFields(s, b.Locations, b.Diffs, b.Terminals)
-	s.derive()
-	touchStep(ref.item, s)
+	r.commitBusToolStep(ref, created, b.Locations, b.Diffs, b.Terminals)
 }
 
 func applyRichToolFields(s *Step, locs []bridgeproto.ToolLocation, diffs []bridgeproto.ToolDiff, terms []bridgeproto.ToolTerminalBlock) {

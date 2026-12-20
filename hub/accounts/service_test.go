@@ -234,7 +234,7 @@ func newFixture() *fixture {
 func newFixtureWith(serve *fakeServe, caller coreapi.Caller) *fixture {
 	f := &fixture{serve: serve, convs: &fakeConvs{}, src: &source{serve: serve}, loop: newLoop()}
 	f.quota = NewQuota(coreapi.New(caller), f.src, f.loop.accounts(), nil)
-	f.svc = NewServiceFor("", coreapi.New(caller), f.convs, f.quota, f.loop.accounts())
+	f.svc = NewServiceFor(coreapi.New(caller), f.convs, f.quota, f.loop.accounts())
 	return f
 }
 
@@ -314,7 +314,7 @@ func TestSaveAndRemove(t *testing.T) {
 
 func TestUnreachableHost(t *testing.T) {
 	l := newLoop()
-	svc := NewServiceFor("", coreapi.New(callerFunc(func() error { return errors.New("连不上") })), &fakeConvs{}, nil, l.accounts())
+	svc := NewServiceFor(coreapi.New(callerFunc(func() error { return errors.New("连不上") })), &fakeConvs{}, nil, l.accounts())
 	svc.Refresh()
 	l.until(t, "读完", func() bool { return svc.Problem() != "" })
 	if svc.Problem() != "无法读取账号：连不上" {
@@ -335,7 +335,7 @@ func TestReadingUntilRefreshAnswered(t *testing.T) {
 	}
 
 	l := newLoop()
-	svc := NewServiceFor("", coreapi.New(callerFunc(func() error { return errors.New("连不上") })), &fakeConvs{}, nil, l.accounts())
+	svc := NewServiceFor(coreapi.New(callerFunc(func() error { return errors.New("连不上") })), &fakeConvs{}, nil, l.accounts())
 	svc.Refresh()
 	l.until(t, "读失败", func() bool { return !svc.Reading() })
 	if svc.Problem() == "" {

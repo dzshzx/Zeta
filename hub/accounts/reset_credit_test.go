@@ -55,7 +55,7 @@ func TestFirstQuotaReadCannotUndoRemoteSwitch(t *testing.T) {
 	var posts []func()
 	loop := Loop{Run: func(f func()) { f() }, Post: func(f func()) { posts = append(posts, f) }}
 	q := NewQuota(coreapi.New(c).WithHarness("codex"), nil, loop, nil)
-	s := NewServiceFor("codex", q.core, nil, q, loop)
+	s := NewServiceFor(q.core, nil, q, loop)
 	s.setState(coreapi.AccountList{Current: &coreapi.Account{AccountKey: "a"}})
 	q.Refresh(false)
 	c.account = "b"
@@ -76,7 +76,7 @@ func TestResetCreditFollowsRemoteAccountSwitch(t *testing.T) {
 	var runs, posts []func()
 	loop := Loop{Run: func(f func()) { runs = append(runs, f) }, Post: func(f func()) { posts = append(posts, f) }}
 	q := NewQuota(coreapi.New(c).WithHarness("codex"), nil, loop, nil)
-	s := NewServiceFor("codex", q.core, nil, q, loop)
+	s := NewServiceFor(q.core, nil, q, loop)
 	s.setState(coreapi.AccountList{Current: &coreapi.Account{Name: "a", AccountKey: "a"}})
 	n := 2
 	push := func(account, key string) {
@@ -122,7 +122,7 @@ func TestResetCreditRequiresConfirmationAndRefreshes(t *testing.T) {
 				var run func()
 				loop := Loop{Run: func(f func()) { run = f }, Post: func(f func()) { f() }}
 				q := NewQuota(coreapi.New(c).WithHarness("codex"), nil, loop, nil)
-				NewServiceFor("codex", q.core, nil, q, loop).setState(coreapi.AccountList{Current: &coreapi.Account{AccountKey: "a", Name: "a"}})
+				NewServiceFor(q.core, nil, q, loop).setState(coreapi.AccountList{Current: &coreapi.Account{AccountKey: "a", Name: "a"}})
 				n := 2
 				q.ApplyState(coreapi.QuotaState{Snapshot: &coreapi.QuotaSnapshot{Subscription: "codex", AccountKey: "a", ResetCredits: &n, ResetKey: "first", Windows: []coreapi.QuotaWindow{{Used: 1}}}})
 				q.lastAsked = time.Now()

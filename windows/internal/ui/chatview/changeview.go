@@ -59,19 +59,29 @@ func (ch *Chat) extraChangeViews(s items.Step) []*changeView {
 	if s.Diff != nil && s.Diffs[0].Path != s.Diff.Path {
 		start = 0
 	}
-	out := make([]*changeView, 0, len(s.Diffs)-start)
-	for i := start; i < len(s.Diffs); i++ {
-		key := s.ID + "#diff:" + strconv.Itoa(i)
-		v, ok := ch.changes[key]
-		if !ok {
-			d := s.Diffs[i]
-			v = &changeView{change: &d, expanded: ui.NewSignal(false)}
-			v.added, v.removed, v.total = d.Counts()
-			ch.changes[key] = v
-		}
-		out = append(out, v)
+	need := len(s.Diffs) - start
+	cached := ch.extraChanges[s.ID]
+	if cap(cached) < need {
+		grown := make([]*changeView, len(cached), need)
+		copy(grown, cached)
+		cached = grown
+	} else if len(cached) > need {
+		clear(cached[need:])
+		cached = cached[:need]
 	}
-	return out
+	for i := range need {
+		if i >= len(cached) {
+			cached = append(cached, nil)
+		}
+		if cached[i] == nil {
+			d := s.Diffs[start+i]
+			v := &changeView{change: &d, expanded: ui.NewSignal(false)}
+			v.added, v.removed, v.total = d.Counts()
+			cached[i] = v
+		}
+	}
+	ch.extraChanges[s.ID] = cached
+	return cached
 }
 
 func (v *changeView) applyDiff(d *items.Diff) {

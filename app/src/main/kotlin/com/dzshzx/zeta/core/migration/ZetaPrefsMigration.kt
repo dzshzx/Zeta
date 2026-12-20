@@ -4,18 +4,20 @@ import android.content.Context
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
+import com.dzshzx.zeta.core.hub.moveReplacing
 import com.dzshzx.zeta.core.notify.NotifyRuleStore
 import com.dzshzx.zeta.core.schedule.ScheduleStore
+import java.io.BufferedInputStream
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
-import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.Path
-import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
 import java.util.Locale
 import javax.xml.XMLConstants
@@ -144,8 +146,7 @@ internal object ZetaPrefsMigration {
             return MigrationResult.NoFile
         }
         if (prefsFile.isFile && !tempFile.exists() && isCommitLogV2(commitFile)) {
-            val bytes = readBytesStrict(prefsFile)
-            if (SharedPrefsXmlCodec.scanSchemaVersionFast(bytes) == SCHEMA_VERSION_V2) {
+            if (SharedPrefsXmlCodec.scanSchemaVersionFast(prefsFile) == SCHEMA_VERSION_V2) {
                 return MigrationResult.AlreadyUpToDate
             }
         }
@@ -331,13 +332,10 @@ internal object ZetaPrefsMigration {
                 return JsonObject(out)
             }
         }
-        val out = LinkedHashMap<String, JsonElement>(item.size + 2)
+        val out = LinkedHashMap<String, JsonElement>(item.size + 1)
         out.putAll(item)
-        out.remove("allowAll")
         out["harness"] = JsonPrimitive(LEGACY_CLAUDE_HARNESS)
-        out["enabled"] = JsonPrimitive(false)
-        out["archived"] = JsonPrimitive(true)
-        return JsonObject(out)
+        return normalizeArchivedJson(JsonObject(out))
     }
 
     private fun normalizeAssistantHarness(raw: String): String? =
@@ -470,18 +468,7 @@ internal object ZetaPrefsMigration {
 
     private fun atomicMove(from: Path, to: Path) {
         try {
-            Files.move(
-                from,
-                to,
-                StandardCopyOption.ATOMIC_MOVE,
-                StandardCopyOption.REPLACE_EXISTING,
-            )
-        } catch (_: AtomicMoveNotSupportedException) {
-            try {
-                Files.move(from, to, StandardCopyOption.REPLACE_EXISTING)
-            } catch (err: IOException) {
-                throw MigrationException("failed to move $from -> $to: ${err.message}", err)
-            }
+            moveReplacing(from, to)
         } catch (err: IOException) {
             throw MigrationException(
                 "failed to atomically commit $from -> $to: ${err.message}",
@@ -554,6 +541,27 @@ internal object SharedPrefsXmlCodec {
         override fun comment(ch: CharArray?, start: Int, length: Int) {}
     }
 
+    private class CachedSaxFactory(val factory: SAXParserFactory, val disallowDoctypeSet: Boolean)
+
+    private val cachedSecureSaxFactory = ThreadLocal<CachedSaxFactory>()
+
+    private fun resolveSecureSaxFactory(
+        factoryProvider: (() -> SAXParserFactory)?,
+    ): CachedSaxFactory {
+        if (factoryProvider == null) {
+            cachedSecureSaxFactory.get()?.let {
+                return it
+            }
+        }
+        val factory = (factoryProvider?.invoke() ?: SAXParserFactory.newInstance())
+        val disallowDoctypeSet = configureSecureSaxFactory(factory)
+        val cached = CachedSaxFactory(factory, disallowDoctypeSet)
+        if (factoryProvider == null) {
+            cachedSecureSaxFactory.set(cached)
+        }
+        return cached
+    }
+
     private fun configureSecureSaxFactory(factory: SAXParserFactory): Boolean {
         factory.isNamespaceAware = false
         // Android ART 内置 Expat 解析器未覆写 setXIncludeAware，直接调用会抛
@@ -581,18 +589,54 @@ internal object SharedPrefsXmlCodec {
         }
 
     /**
+     * 稳态冷启动轻量流式校验：基于 [BufferedInputStream] 直接流式扫描 [file]，避免整文件读入字节数组与 DOM 分配。
+     * 仅对非符号链接常规文件生效；若文件不可读或读取中出现 I/O 错误，按 fail-closed 抛出 [MigrationException]。
+     */
+    fun scanSchemaVersionFast(
+        file: File,
+        factoryProvider: (() -> SAXParserFactory)? = null,
+    ): Int? {
+        val path = file.toPath()
+        if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) return null
+        val input =
+            try {
+                Files.newInputStream(path)
+            } catch (err: IOException) {
+                throw MigrationException("failed to read prefs file: ${file.path}", err)
+            }
+        return try {
+            BufferedInputStream(input).use { stream ->
+                stream.mark(1)
+                val first = stream.read()
+                if (first < 0) return@use null
+                stream.reset()
+                scanSchemaVersionFastStream(stream, factoryProvider)
+            }
+        } catch (err: IOException) {
+            throw MigrationException("failed to read prefs file: ${file.path}", err)
+        }
+    }
+
+    /**
      * 稳态冷启动轻量流式校验：只用 [SAXParserFactory] 扫描事件流（零 DOM 树、零值字符串与条目 Map 分配），同时保留 fail-closed 严格检查（禁
      * DOCTYPE/外部实体、核验 `<map>` 根与子节点结构及 `name`/`value` 属性）。返回 `null` 表示损坏、截断、缺失 `schemaVersion`
      * 或类型不符，由调用方回退严格 DOM 解析/报错。
      */
     fun scanSchemaVersionFast(
         bytes: ByteArray,
-        factoryProvider: () -> SAXParserFactory = { SAXParserFactory.newInstance() },
+        factoryProvider: (() -> SAXParserFactory)? = null,
     ): Int? {
         if (bytes.isEmpty()) return null
-        val factory =
+        return scanSchemaVersionFastStream(ByteArrayInputStream(bytes), factoryProvider)
+    }
+
+    private fun scanSchemaVersionFastStream(
+        stream: InputStream,
+        factoryProvider: (() -> SAXParserFactory)?,
+    ): Int? {
+        val cached =
             try {
-                factoryProvider().also(::configureSecureSaxFactory)
+                resolveSecureSaxFactory(factoryProvider)
             } catch (_: Exception) {
                 return null
             }
@@ -719,9 +763,9 @@ internal object SharedPrefsXmlCodec {
                 }
             }
         return try {
-            val parser = factory.newSAXParser()
+            val parser = cached.factory.newSAXParser()
             if (!setLexicalHandler(parser, handler)) return null
-            parser.parse(ByteArrayInputStream(bytes), handler)
+            parser.parse(stream, handler)
             if (seenRoot && depth == 0) schemaVersion else null
         } catch (_: Exception) {
             null
@@ -742,28 +786,22 @@ internal object SharedPrefsXmlCodec {
      */
     private fun rejectDoctypeWithSax(
         bytes: ByteArray,
-        saxFactoryProvider: () -> SAXParserFactory,
+        saxFactoryProvider: (() -> SAXParserFactory)?,
     ) {
-        val saxFactory =
+        val cached =
             try {
-                saxFactoryProvider()
+                resolveSecureSaxFactory(saxFactoryProvider)
             } catch (err: Exception) {
                 throw MigrationException(
                     "zeta.xml DTD precheck unavailable: ${err.message}",
                     err,
                 )
             }
-        val disallowDoctypeSet =
-            try {
-                configureSecureSaxFactory(saxFactory)
-            } catch (err: Exception) {
-                throw MigrationException("zeta.xml DTD precheck setup failed: ${err.message}", err)
-            }
         val handler = FailClosedXmlHandler("DOCTYPE is disallowed")
         try {
-            val parser = saxFactory.newSAXParser()
+            val parser = cached.factory.newSAXParser()
             val lexicalHandlerSet = setLexicalHandler(parser, handler)
-            if (!disallowDoctypeSet && !lexicalHandlerSet) {
+            if (!cached.disallowDoctypeSet && !lexicalHandlerSet) {
                 throw MigrationException(
                     "zeta.xml parser cannot enforce DOCTYPE rejection (disallow-doctype-decl and lexical-handler unsupported)",
                 )
@@ -779,7 +817,7 @@ internal object SharedPrefsXmlCodec {
     fun parse(
         bytes: ByteArray,
         factoryProvider: () -> DocumentBuilderFactory = { DocumentBuilderFactory.newInstance() },
-        saxFactoryProvider: () -> SAXParserFactory = { SAXParserFactory.newInstance() },
+        saxFactoryProvider: (() -> SAXParserFactory)? = null,
     ): LinkedHashMap<String, PrefValue> {
         if (bytes.isEmpty()) throw MigrationException("zeta.xml is empty")
         val doc =

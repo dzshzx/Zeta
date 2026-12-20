@@ -22,12 +22,6 @@ var ErrHandshakeFailed = errors.New("core handshake rejected")
 
 const maxLog = 1 << 20
 
-// DialExisting 连上已在运行的 p 那个核心，读掉它的 core_hello，返回连接和它报的 Info。
-// 没人在听时直接返回错误，不拉起新核心进程。
-func DialExisting(p Paths) (net.Conn, Info, error) {
-	return dialBefore(p, time.Now().Add(StartWait))
-}
-
 // Handshake 在已建立的核心连接上发送 core.client（空 device + 指定协议号）完成准入握手并校验应答。
 func Handshake(conn net.Conn, protocol int) error {
 	req, err := json.Marshal(map[string]any{

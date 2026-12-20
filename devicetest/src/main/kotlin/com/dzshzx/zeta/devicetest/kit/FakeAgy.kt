@@ -33,22 +33,30 @@ object FakeAgy {
         RemoteHost.sh("[ -d $d/marks ] && touch $m")
     }
 
+    /** 生成精确匹配 [bin] 进程 `argv[0]`（遍历 proc 数字目录的 cmdline）的 shell 循环，匹配时执行 [onMatch]。 */
+    internal fun matchAgyArgv0Loop(bin: String, onMatch: String): String {
+        val binQ = Device.q(bin)
+        // 只核对 argv[0]：devicetest-ctl 命令行参数里带 --agy-bin <path>，不能按全参数匹配
+        return """
+            for f in /proc/[0-9]*/cmdline; do
+              IFS= read -r -d '' arg0 < "${'$'}f" 2>/dev/null || continue
+              if [ "${'$'}arg0" = $binQ ]; then
+                $onMatch
+              fi
+            done
+            """
+            .trimIndent()
+    }
+
     /** 撤下假 AGY 剧本并结束本次夹具拉起的残留 fake-agy 进程。 */
     fun off() {
         if (!RemoteHost.configured) return
         val stopAgy =
             RemoteHost.agyBin?.let { bin ->
-                val binQ = Device.q(bin)
-                """
-                for f in /proc/[0-9]*/cmdline; do
-                  IFS= read -r -d '' arg0 < "${'$'}f" 2>/dev/null || continue
-                  if [ "${'$'}arg0" = $binQ ]; then
-                    p=${'$'}{f#/proc/}; p=${'$'}{p%/cmdline}
-                    kill "${'$'}p" 2>/dev/null || true
-                  fi
-                done
-                """
-                    .trimIndent()
+                matchAgyArgv0Loop(
+                    bin,
+                    "p=${'$'}{f#/proc/}; p=${'$'}{p%/cmdline}; kill \"${'$'}p\" 2>/dev/null || true",
+                )
             } ?: ":"
         RemoteHost.sh("rm -rf ${Device.q(dir)}\n$stopAgy\ntrue")
     }

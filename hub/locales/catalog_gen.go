@@ -133,20 +133,20 @@ func (msgs Messages) HostProbeNotConnected() string {
 	return Catalog.Format(msgs.locale, "hostProbeNotConnected", nil)
 }
 
-// HostProbeNoClaude says "在该设备登录 shell 的 PATH 与 ~/.local/bin 中均未找到 Claude Code（claude）、Antigravity CLI（agy…"
+// HostProbeNoClaude says "在该设备登录 shell 的 PATH 与 ~/.local/bin 中均未找到 Antigravity CLI（agy）或 Codex CLI（codex）"
 // in the language the app shows.
 //
-// 添加设备、检查连接时的结果：那边既没装 Claude Code
-// 也没装 Antigravity CLI。
+// 添加设备、检查连接时的结果：那边既没装 Antigravity CLI
+// 也没装 Codex CLI。
 func HostProbeNoClaude() string {
 	return i18n.Say(func(l string) string { return In(l).HostProbeNoClaude() })
 }
 
-// HostProbeNoClaude says "在该设备登录 shell 的 PATH 与 ~/.local/bin 中均未找到 Claude Code（claude）、Antigravity CLI（agy…"
+// HostProbeNoClaude says "在该设备登录 shell 的 PATH 与 ~/.local/bin 中均未找到 Antigravity CLI（agy）或 Codex CLI（codex）"
 // in the language of msgs.
 //
-// 添加设备、检查连接时的结果：那边既没装 Claude Code
-// 也没装 Antigravity CLI。
+// 添加设备、检查连接时的结果：那边既没装 Antigravity CLI
+// 也没装 Codex CLI。
 func (msgs Messages) HostProbeNoClaude() string {
 	return Catalog.Format(msgs.locale, "hostProbeNoClaude", nil)
 }
@@ -185,24 +185,6 @@ func HostProbeUnsupported(system string) string {
 // 不支持。
 func (msgs Messages) HostProbeUnsupported(system string) string {
 	return Catalog.Format(msgs.locale, "hostProbeUnsupported", map[string]any{"system": system})
-}
-
-// HostProbeBadTarget says "地址格式不正确"
-// in the language the app shows.
-//
-// 添加设备、检查连接时的结果：填的地址不是
-// 用户@主机[:端口] 或 ~/.ssh/config 里的别名。
-func HostProbeBadTarget() string {
-	return i18n.Say(func(l string) string { return In(l).HostProbeBadTarget() })
-}
-
-// HostProbeBadTarget says "地址格式不正确"
-// in the language of msgs.
-//
-// 添加设备、检查连接时的结果：填的地址不是
-// 用户@主机[:端口] 或 ~/.ssh/config 里的别名。
-func (msgs Messages) HostProbeBadTarget() string {
-	return Catalog.Format(msgs.locale, "hostProbeBadTarget", nil)
 }
 
 // AttachNotImage says "无法读取该图片"
@@ -849,22 +831,6 @@ func AccountsCodeEmpty() string {
 // 账号页添加账号：提交了空的授权码。
 func (msgs Messages) AccountsCodeEmpty() string {
 	return Catalog.Format(msgs.locale, "accountsCodeEmpty", nil)
-}
-
-// AccountsCodeIncomplete says "授权码不完整：请连同中间的 # 及后面的部分一起复制"
-// in the language the app shows.
-//
-// 账号页添加账号：贴的授权码少了 # 和后半段。
-func AccountsCodeIncomplete() string {
-	return i18n.Say(func(l string) string { return In(l).AccountsCodeIncomplete() })
-}
-
-// AccountsCodeIncomplete says "授权码不完整：请连同中间的 # 及后面的部分一起复制"
-// in the language of msgs.
-//
-// 账号页添加账号：贴的授权码少了 # 和后半段。
-func (msgs Messages) AccountsCodeIncomplete() string {
-	return Catalog.Format(msgs.locale, "accountsCodeIncomplete", nil)
 }
 
 // AccountsPreparingLogin says "正在准备登录"
@@ -3123,24 +3089,6 @@ func HandoffAppZetaDev() string {
 // app。
 func (msgs Messages) HandoffAppZetaDev() string {
 	return Catalog.Format(msgs.locale, "handoffAppZetaDev", nil)
-}
-
-// HandoffAppClaudeDesktop says "Claude 桌面版"
-// in the language the app shows.
-//
-// 占着会话的应用：Claude 桌面版，填进 handoffPlace… 的
-// app。
-func HandoffAppClaudeDesktop() string {
-	return i18n.Say(func(l string) string { return In(l).HandoffAppClaudeDesktop() })
-}
-
-// HandoffAppClaudeDesktop says "Claude 桌面版"
-// in the language of msgs.
-//
-// 占着会话的应用：Claude 桌面版，填进 handoffPlace… 的
-// app。
-func (msgs Messages) HandoffAppClaudeDesktop() string {
-	return Catalog.Format(msgs.locale, "handoffAppClaudeDesktop", nil)
 }
 
 // HandoffAppShared says "{tool} 共享服务"

@@ -57,21 +57,6 @@ func ParseObject(data []byte) (Obj, bool) {
 	return m, ok && isObj
 }
 
-// ReadJSONObject 读一个 JSON 对象文件；读不了、不是合法 UTF-8、不是对象时为 nil。
-func ReadJSONObject(path string) Obj {
-	f, err := OpenFile(path)
-	if err != nil {
-		return nil
-	}
-	defer f.Close()
-	data, err := io.ReadAll(f)
-	if err != nil || !utf8.Valid(data) {
-		return nil
-	}
-	m, _ := ParseObject(data)
-	return m
-}
-
 // Truthy：JSON 值算不算“有”：null、false、0、空串、空数组、空对象都不算。
 func Truthy(v any) bool {
 	switch t := v.(type) {
@@ -107,27 +92,6 @@ func AsList(v any) []any {
 func AsString(v any) string {
 	s, _ := v.(string)
 	return s
-}
-
-// OrValue：v 算“有”时返回它，否则返回 fallback。
-func OrValue(v any, fallback any) any {
-	if Truthy(v) {
-		return v
-	}
-	return fallback
-}
-
-// SizeOf 是数组、对象的项数或字符串的字符数，别的算 0。
-func SizeOf(v any) int {
-	switch t := v.(type) {
-	case []any:
-		return len(t)
-	case Obj:
-		return len(t)
-	case string:
-		return utf8.RuneCountInString(t)
-	}
-	return 0
 }
 
 // SameValue：两个 JSON 值相等（数字按数值比）。
@@ -175,9 +139,6 @@ func numberKey(n json.Number) string {
 	}
 	return string(n)
 }
-
-// IsIntegerLiteral：JSON 数字写成整数（没有小数点和指数）。
-func IsIntegerLiteral(n json.Number) bool { return !strings.ContainsAny(string(n), ".eE") }
 
 const (
 	MaxText = 6000
@@ -363,22 +324,6 @@ func MarshalRaw(v any) json.RawMessage {
 		return nil
 	}
 	return bytes.TrimSuffix(buf.Bytes(), []byte("\n"))
-}
-
-// ToInt64 从常见 JSON 数值类型读取 int64。
-func ToInt64(v any) int64 {
-	switch n := v.(type) {
-	case int64:
-		return n
-	case int:
-		return int64(n)
-	case float64:
-		return int64(n)
-	case json.Number:
-		i, _ := n.Int64()
-		return i
-	}
-	return 0
 }
 
 // EpochMillis 把记录里的 ISO 8601 时刻（2026-11-20T08:00:00.123Z，或带时区偏移，或不带时区按本地时间）换成毫秒。

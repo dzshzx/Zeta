@@ -107,8 +107,7 @@ private fun CollapsibleStaticMarkdownBlocks(
     contentKey: Int,
     modifier: Modifier,
 ) {
-    val finder = LocalTextFinder.current
-    val findActive = finder != null && LocalFindItem.current != null && finder.query.isNotEmpty()
+    val findActive = activeTextFinder() != null
     val foundInHidden =
         if (findActive) {
             val hidden =

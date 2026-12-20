@@ -345,6 +345,27 @@ func TestSpliceRecomputesChanges(t *testing.T) {
 	}
 }
 
+func TestExtraChangeViewsClearedByForgetStep(t *testing.T) {
+	ch := New()
+	d1 := items.Diff{Path: "a.go", Hunks: []items.Hunk{{Lines: []items.Line{{Kind: items.Added, Text: "a", New: 1}}}}}
+	d2 := items.Diff{Path: "b.go", Hunks: []items.Hunk{{Lines: []items.Line{{Kind: items.Added, Text: "b", New: 1}}}}}
+	s := items.Step{ID: "multi", Diff: &d1, Diffs: []items.Diff{d1, d2}}
+	views := ch.extraChangeViews(s)
+	if len(views) != 1 || views[0].change.Path != "b.go" {
+		t.Fatalf("期望 1 个附加差异视图指向 b.go，得到 %d", len(views))
+	}
+	if len(ch.changes) != 0 || len(ch.extraChanges["multi"]) != 1 {
+		t.Fatalf("附加差异视图不应写入 ch.changes：changes=%d extra=%d", len(ch.changes), len(ch.extraChanges["multi"]))
+	}
+	if again := ch.extraChangeViews(s); again[0] != views[0] {
+		t.Fatal("同一版本应复用已缓存的附加差异视图")
+	}
+	ch.forgetStep(s)
+	if _, ok := ch.extraChanges["multi"]; ok {
+		t.Fatal("forgetStep 后应清理 extraChanges")
+	}
+}
+
 func TestExpandedStepFollowsSplice(t *testing.T) {
 	ch := New()
 	ch.SetItems(demoItems(t))

@@ -81,15 +81,6 @@ func NormPath(p string) string {
 	return c
 }
 
-func AbsPath(p string) string {
-	if !strings.HasPrefix(p, "/") {
-		if wd, err := os.Getwd(); err == nil {
-			p = JoinPath(wd, p)
-		}
-	}
-	return NormPath(p)
-}
-
 // RealPath 求真实路径：逐段解开符号链接；不存在的部分、读不了的链接和链接成环的地方按字面接上，不报错。
 // 安全检查（会话记录在不在存储根目录里、要删的东西是不是在预期的那一层）都靠它。
 func RealPath(name string) string {
@@ -204,11 +195,6 @@ func IsRealDir(p string) bool {
 func IsLink(p string) bool {
 	fi, err := os.Lstat(p)
 	return err == nil && fi.Mode()&fs.ModeSymlink != 0
-}
-
-func IsRegularFollow(p string) bool {
-	fi, err := os.Stat(p)
-	return err == nil && fi.Mode().IsRegular()
 }
 
 // ReadNames 按目录本身的顺序列出名字（不排序）；出错时给出已读到的部分和错误。

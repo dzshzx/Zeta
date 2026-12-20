@@ -7,11 +7,13 @@ package com.dzshzx.zeta.ui.markdown
  * 按思考步骤 id 持有实例时，流式单调追加只增量扫描新增的 `\n` 完整行；若文本缩短或抽样指纹不匹配则自动重置重扫。
  */
 internal class ThinkingTailWindow {
-    private var lineStarts = IntArray(64)
-    private var lineEnds = IntArray(64)
-    private var fenceAtStart = arrayOfNulls<FenceState>(64)
-    private var mathAtStart = ByteArray(64)
-    private var mathOpenLineAtStart = IntArray(64)
+    // 固定 64 槽环形缓冲：buildWindow 最多回看 WINDOW_TARGET_LINES(16) - 1 + MATH_BACKTRACK_MAX_LINES(24) = 39
+    // 行 < 64
+    private val lineStarts = IntArray(RING_CAPACITY)
+    private val lineEnds = IntArray(RING_CAPACITY)
+    private val fenceAtStart = arrayOfNulls<FenceState>(RING_CAPACITY)
+    private val mathAtStart = ByteArray(RING_CAPACITY)
+    private val mathOpenLineAtStart = IntArray(RING_CAPACITY)
     private var completedLines = 0
 
     // 已提交进数组的前缀终点（若 > 0，其前一个字符必为 '\n'）
@@ -64,6 +66,7 @@ internal class ThinkingTailWindow {
         prevScannedEnd = 0
         anchorCount = 0
         anchorSnippets.fill(null)
+        fenceAtStart.fill(null)
     }
 
     private fun matchesSnapshot(text: String): Boolean {
@@ -130,16 +133,6 @@ internal class ThinkingTailWindow {
         anchorCount++
     }
 
-    private fun ensureCapacity(needed: Int) {
-        if (needed <= lineStarts.size) return
-        val newCap = maxOf(lineStarts.size * 2, needed)
-        lineStarts = lineStarts.copyOf(newCap)
-        lineEnds = lineEnds.copyOf(newCap)
-        fenceAtStart = fenceAtStart.copyOf(newCap)
-        mathAtStart = mathAtStart.copyOf(newCap)
-        mathOpenLineAtStart = mathOpenLineAtStart.copyOf(newCap)
-    }
-
     private fun advanceCompletedLines(text: String) {
         var pos = scannedEnd
         var searchFrom = if (tailMatchesCheckpoint(text)) tailScannedOffset else pos
@@ -150,16 +143,18 @@ internal class ThinkingTailWindow {
                 break
             }
             val idx = completedLines
-            ensureCapacity(idx + 1)
-            lineStarts[idx] = pos
-            lineEnds[idx] = nl
-            fenceAtStart[idx] = currentFence
-            mathAtStart[idx] = currentMath
-            mathOpenLineAtStart[idx] = currentMathOpenLine
+            val slot = idx and RING_MASK
+            lineStarts[slot] = pos
+            lineEnds[slot] = nl
+            fenceAtStart[slot] = currentFence
+            mathAtStart[slot] = currentMath
+            mathOpenLineAtStart[slot] = currentMathOpenLine
+            val quote = scanQuotePrefix(text, pos, nl)
             val brokenQuoteFence =
-                currentFence != null && isQuotedFenceBroken(text, pos, nl, currentFence!!)
-            val nextFence = nextFenceState(text, pos, nl, currentFence)
-            val (nextMath, nextMathOpen) =
+                currentFence != null && isQuotedFenceBroken(currentFence!!, unpackQuoteDepth(quote))
+            val nextFence = nextFenceState(text, pos, nl, currentFence, quote)
+            val fenceActive = (!brokenQuoteFence && currentFence != null) || nextFence != null
+            val packedMath =
                 nextMathState(
                     text,
                     pos,
@@ -167,11 +162,12 @@ internal class ThinkingTailWindow {
                     currentMath,
                     currentMathOpenLine,
                     idx,
-                    fenceActive = (!brokenQuoteFence && currentFence != null) || nextFence != null,
+                    fenceActive = fenceActive,
+                    quoteEnd = unpackQuoteEnd(quote),
                 )
             currentFence = nextFence
-            currentMath = nextMath
-            currentMathOpenLine = nextMathOpen
+            currentMath = unpackMathKind(packedMath)
+            currentMathOpenLine = unpackMathOpenLine(packedMath)
             completedLines = idx + 1
             pos = nl + 1
             searchFrom = pos
@@ -192,13 +188,17 @@ internal class ThinkingTailWindow {
         val totalLines = completedLines + 1
         val lastLine = completedLines
 
-        fun startOf(line: Int): Int = if (line < completedLines) lineStarts[line] else tailStart
-        fun endOf(line: Int): Int = if (line < completedLines) lineEnds[line] else tailEnd
+        fun startOf(line: Int): Int =
+            if (line < completedLines) lineStarts[line and RING_MASK] else tailStart
+        fun endOf(line: Int): Int =
+            if (line < completedLines) lineEnds[line and RING_MASK] else tailEnd
         fun fenceIn(line: Int): FenceState? =
-            if (line < completedLines) fenceAtStart[line] else currentFence
-        fun mathIn(line: Int): Byte = if (line < completedLines) mathAtStart[line] else currentMath
+            if (line < completedLines) fenceAtStart[line and RING_MASK] else currentFence
+        fun mathIn(line: Int): Byte =
+            if (line < completedLines) mathAtStart[line and RING_MASK] else currentMath
         fun mathOpenIn(line: Int): Int =
-            if (line < completedLines) mathOpenLineAtStart[line] else currentMathOpenLine
+            if (line < completedLines) mathOpenLineAtStart[line and RING_MASK]
+            else currentMathOpenLine
 
         // 单行超长（无换行）直接做代理对安全的尾部截断
         if (tailEnd - tailStart > WINDOW_MAX_CHARS) {
@@ -305,12 +305,8 @@ internal class ThinkingTailWindow {
         for (line in fromLine..lastLine) {
             val s = startOf(line)
             val e = endOf(line)
-            val openFence = fenceIn(line)
-            val brokenQuoteFence = openFence != null && isQuotedFenceBroken(text, s, e, openFence)
-            val activeFence =
-                (!brokenQuoteFence && openFence != null) ||
-                    ((openFence == null || brokenQuoteFence) && parseFenceOpen(text, s, e) != null)
-            if (activeFence) continue
+            val quote = scanQuotePrefix(text, s, e)
+            if (isFenceActiveOnLine(text, s, e, fenceIn(line), quote)) continue
             if (hasUnescapedToken(text, s, e, token)) return line
         }
         return null
@@ -337,11 +333,12 @@ internal class ThinkingTailWindow {
         for (line in cutLine until totalLines) {
             val s = startOf(line)
             val e = endOf(line)
-            if (current != null && isQuotedFenceBroken(text, s, e, current)) {
+            val quote = scanQuotePrefix(text, s, e)
+            if (current != null && isQuotedFenceBroken(current, unpackQuoteDepth(quote))) {
                 current = null
             }
             if (current == null) {
-                val opened = parseFenceOpen(text, s, e)
+                val opened = parseFenceOpen(text, s, e, quote)
                 if (opened != null) {
                     if (isHeavyFenceLanguage(opened.language)) {
                         val out =
@@ -359,7 +356,7 @@ internal class ThinkingTailWindow {
                 }
             } else {
                 sb?.append(text, s, e)
-                if (closesFence(text, s, e, current)) {
+                if (closesFence(text, s, e, current, quote)) {
                     current = null
                 }
             }
@@ -393,6 +390,8 @@ internal class ThinkingTailWindow {
     }
 
     private companion object {
+        const val RING_CAPACITY = 64
+        const val RING_MASK = RING_CAPACITY - 1
         const val SHORT_MAX_LINES = 16
         const val SHORT_MAX_CHARS = 1_600
         const val WINDOW_TARGET_LINES = 16
@@ -450,23 +449,39 @@ private fun safeTailOffset(text: String, minStart: Int, end: Int, maxChars: Int)
     return cut
 }
 
-private fun isQuotedFenceBroken(text: String, start: Int, end: Int, open: FenceState): Boolean {
-    if (open.quoteDepth <= 0) return false
-    val (_, quoteDepth) = scanQuotePrefix(text, start, end)
-    return quoteDepth < open.quoteDepth
+private fun isQuotedFenceBroken(open: FenceState, quoteDepth: Int): Boolean =
+    open.quoteDepth > 0 && quoteDepth < open.quoteDepth
+
+private fun isFenceActiveOnLine(
+    text: String,
+    start: Int,
+    end: Int,
+    openFence: FenceState?,
+    quote: Long,
+): Boolean {
+    val broken = openFence != null && isQuotedFenceBroken(openFence, unpackQuoteDepth(quote))
+    return (!broken && openFence != null) || parseFenceOpen(text, start, end, quote) != null
 }
 
-private fun nextFenceState(text: String, start: Int, end: Int, open: FenceState?): FenceState? =
+private fun nextFenceState(
+    text: String,
+    start: Int,
+    end: Int,
+    open: FenceState?,
+    quote: Long,
+): FenceState? =
     when {
-        open == null -> parseFenceOpen(text, start, end)
+        open == null -> parseFenceOpen(text, start, end, quote)
         // CommonMark §5.1：引用块内围栏遇到较浅引用行即在此行之前终止，随后此行按新围栏重新解析
-        isQuotedFenceBroken(text, start, end, open) -> parseFenceOpen(text, start, end)
-        closesFence(text, start, end, open) -> null
+        isQuotedFenceBroken(open, unpackQuoteDepth(quote)) ->
+            parseFenceOpen(text, start, end, quote)
+        closesFence(text, start, end, open, quote) -> null
         else -> open
     }
 
-private fun parseFenceOpen(text: String, start: Int, end: Int): FenceState? {
-    val (quoteEnd, quoteDepth) = scanQuotePrefix(text, start, end)
+private fun parseFenceOpen(text: String, start: Int, end: Int, quote: Long): FenceState? {
+    val quoteEnd = unpackQuoteEnd(quote)
+    val quoteDepth = unpackQuoteDepth(quote)
     val lead = scanFenceIndent(text, quoteEnd, end)
     val token = scanFenceTokenAt(text, lead, end)
     if (!token.isOpen) return null
@@ -492,8 +507,15 @@ private fun parseFenceOpen(text: String, start: Int, end: Int): FenceState? {
     )
 }
 
-private fun closesFence(text: String, start: Int, end: Int, open: FenceState): Boolean {
-    val (quoteEnd, quoteDepth) = scanQuotePrefix(text, start, end)
+private fun closesFence(
+    text: String,
+    start: Int,
+    end: Int,
+    open: FenceState,
+    quote: Long,
+): Boolean {
+    val quoteEnd = unpackQuoteEnd(quote)
+    val quoteDepth = unpackQuoteDepth(quote)
     // 引用块内围栏遇到较浅引用的空行时随引用块一起结束
     if (open.quoteDepth > 0 && quoteDepth < open.quoteDepth) {
         return isBlankRange(text, quoteEnd, end)
@@ -514,6 +536,13 @@ private fun extractFenceLang(info: String): String {
     return info.substring(0, end)
 }
 
+private fun packMathState(kind: Byte, openLine: Int): Long =
+    (kind.toLong() shl 32) or (openLine.toLong() and 0xFFFFFFFFL)
+
+private fun unpackMathKind(packed: Long): Byte = (packed ushr 32).toByte()
+
+private fun unpackMathOpenLine(packed: Long): Int = packed.toInt()
+
 private fun nextMathState(
     text: String,
     start: Int,
@@ -522,38 +551,38 @@ private fun nextMathState(
     currentOpenLine: Int,
     lineIndex: Int,
     fenceActive: Boolean,
-): Pair<Byte, Int> {
-    if (fenceActive) return current to currentOpenLine
-    val (quoteEnd, _) = scanQuotePrefix(text, start, end)
+    quoteEnd: Int,
+): Long {
+    if (fenceActive) return packMathState(current, currentOpenLine)
     var s = quoteEnd
     var e = end
     while (s < e && text[s].isWhitespace()) s++
     while (e > s && text[e - 1].isWhitespace()) e--
-    if (s == e) return current to currentOpenLine
+    if (s == e) return packMathState(current, currentOpenLine)
     return when (current) {
         MATH_NONE ->
             when {
                 startsWithToken(text, s, e, "$$") ->
                     if (e - s == 2 || !hasUnescapedToken(text, s + 2, e, "$$")) {
-                        MATH_DOLLAR to lineIndex
+                        packMathState(MATH_DOLLAR, lineIndex)
                     } else {
-                        MATH_NONE to -1
+                        packMathState(MATH_NONE, -1)
                     }
                 startsWithToken(text, s, e, "\\[") ->
                     if (e - s == 2 || !hasUnescapedToken(text, s + 2, e, "\\]")) {
-                        MATH_BRACKET to lineIndex
+                        packMathState(MATH_BRACKET, lineIndex)
                     } else {
-                        MATH_NONE to -1
+                        packMathState(MATH_NONE, -1)
                     }
-                else -> MATH_NONE to -1
+                else -> packMathState(MATH_NONE, -1)
             }
         MATH_DOLLAR ->
-            if (hasUnescapedToken(text, s, e, "$$")) MATH_NONE to -1
-            else MATH_DOLLAR to currentOpenLine
+            if (hasUnescapedToken(text, s, e, "$$")) packMathState(MATH_NONE, -1)
+            else packMathState(MATH_DOLLAR, currentOpenLine)
         MATH_BRACKET ->
-            if (hasUnescapedToken(text, s, e, "\\]")) MATH_NONE to -1
-            else MATH_BRACKET to currentOpenLine
-        else -> MATH_NONE to -1
+            if (hasUnescapedToken(text, s, e, "\\]")) packMathState(MATH_NONE, -1)
+            else packMathState(MATH_BRACKET, currentOpenLine)
+        else -> packMathState(MATH_NONE, -1)
     }
 }
 

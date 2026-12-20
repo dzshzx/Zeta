@@ -147,8 +147,9 @@ type Chat struct {
 	answerTheme, thinkingTheme markdown.Theme
 	// open 记着各张折叠卡展开没有（按「种类:id」），条目换掉后照样留着。
 	open map[string]*ui.Signal[bool]
-	// changes 是各步文件改动的对比（按步骤的 id），条目换掉时丢掉对应的。
-	changes map[string]*changeView
+	// changes 是各步文件改动的对比（按步骤的 id），extraChanges 是同一步附加的多文件差异视图（按步骤的 id），条目换掉时丢掉对应的。
+	changes      map[string]*changeView
+	extraChanges map[string][]*changeView
 	// details 是展开过的各步工具调用展开后的文字（按步骤的 id），条目换掉时丢掉对应的，界面语言变了时重算。
 	details map[string]detailText
 	// toolDetails 按步骤编号缓存经 LoadToolDetail 异步取回的工具核心详情，在同一会话内复用。
@@ -185,7 +186,7 @@ const loadAhead = 3
 // New 返回一个空的聊天列表：一打开就在底部，跟着新内容走。每个对话用一个，换对话时换一个新的
 // （列表的位置、折叠卡的展开与否、取过的图都跟着对话走）。
 func New() *Chat {
-	ch := &Chat{open: map[string]*ui.Signal[bool]{}, changes: map[string]*changeView{}, rounds: map[string]int{}, allowed: map[string]bool{},
+	ch := &Chat{open: map[string]*ui.Signal[bool]{}, changes: map[string]*changeView{}, extraChanges: map[string][]*changeView{}, rounds: map[string]int{}, allowed: map[string]bool{},
 		details: map[string]detailText{}, toolDetails: map[string]*DetailEntry{}, outputWatchRefs: map[string]int{}, outputWatchActive: map[string]bool{},
 		marks: map[string]*widget.MarkdownCache{}, MermaidCache: NewMermaidCache(0), fallbackImages: NewImageStore(0),
 		saved: map[string]string{}, thumbnails: map[string]ui.Element{}, workLen: map[string]int{}, workRunning: map[int]ui.Element{},
@@ -345,6 +346,7 @@ func (ch *Chat) SetItems(list []items.Item) {
 	ch.indexRounds()
 	ch.find.dirty = true
 	clear(ch.changes)
+	clear(ch.extraChanges)
 	clear(ch.details)
 	clear(ch.marks)
 	clear(ch.turns.titles)
@@ -415,6 +417,7 @@ func (ch *Chat) forget(it items.Item) {
 
 func (ch *Chat) forgetStep(s items.Step) {
 	delete(ch.changes, s.ID)
+	delete(ch.extraChanges, s.ID)
 	delete(ch.details, s.ID)
 	if e := ch.toolDetails[s.ID]; e != nil && e.staleWhenUpdated() {
 		delete(ch.toolDetails, s.ID)
