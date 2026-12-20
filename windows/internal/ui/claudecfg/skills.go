@@ -28,6 +28,20 @@ type skillsState struct {
 	showing   *notice // 看说明
 }
 
+type skillsKey struct {
+	data      *coreapi.Skills
+	load      loadKey
+	importing bool
+	working   bool
+	pending   *pendingZip
+	deleting  *coreapi.Skill
+	deleteAsk bool
+}
+
+func (s *skillsState) key() skillsKey {
+	return skillsKey{s.data, s.load.key(), s.importing, s.working, s.pending, s.deleting, s.deleteAsk}
+}
+
 type pendingZip struct {
 	name, existing string
 	file           string

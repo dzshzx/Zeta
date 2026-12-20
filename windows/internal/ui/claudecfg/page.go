@@ -432,6 +432,13 @@ func (p *Page) SubPage() {
 	p.noticeDialog()
 }
 
+func errorTextIf(cond bool, err error) string {
+	if !cond {
+		return ""
+	}
+	return clientlocales.ErrorText(err)
+}
+
 // pageControls 返回会改变当前页面结构和菜单内容的状态。输入框自己的文字由信号保持。
 func (p *Page) pageControls() any {
 	switch p.top() {
@@ -443,13 +450,7 @@ func (p *Page) pageControls() any {
 			busy     bool
 		}{p.defaults, clientlocales.ErrorText(p.defaultsErr), p.modelsGen, p.working}
 	case viewMemory:
-		m := &p.memory
-		return struct {
-			data    *coreapi.Memory
-			project string
-			load    loadKey
-			working bool
-		}{m.data, m.project, m.load.key(), m.working}
+		return p.memory.key()
 	case viewDocument:
 		d := &p.doc
 		return struct {
@@ -457,29 +458,26 @@ func (p *Page) pageControls() any {
 			preview, loading, saving, conflict, leaving, deleting, wrapped bool
 		}{d.sha, d.preview, d.loading, d.saving, d.conflict, d.leaving, d.deleting, p.wrapLines()}
 	case viewSkills:
-		s := &p.skills
-		return struct {
-			data      *coreapi.Skills
-			load      loadKey
-			importing bool
-			working   bool
-			scope     *async.Scope
-			pending   *pendingZip
-			deleting  *coreapi.Skill
-			deleteAsk bool
-			showing   *notice
-		}{s.data, s.load.key(), s.importing, s.working, s.scope, s.pending, s.deleting, s.deleteAsk, s.showing}
-	case viewMcp, viewMcpServer:
+		return p.skills.key()
+	case viewMcp:
 		m := &p.mcp
 		return struct {
-			load                                                                               loadKey
-			status                                                                             *coreapi.McpStatus
-			budget                                                                             *coreapi.McpToolBudget
-			tools                                                                              uint64
-			kind, problem, statusErr, toolsErr                                                 string
-			adding, editingToken, removing, busy, formBusy, checking, toolsBusy, budgetLoading bool
-		}{m.load.key(), m.status, m.budget, m.toolsRead, m.form.typ, clientlocales.ErrorText(m.form.problem), clientlocales.ErrorText(m.statusErr), clientlocales.ErrorText(m.toolsErr),
-			m.adding, m.tokenOpen, m.removing, m.working, m.form.working, m.checking, m.toolsBusy, m.budgetLoading}
+			load                                      loadKey
+			status                                    *coreapi.McpStatus
+			budget                                    *coreapi.McpToolBudget
+			kind, problem, statusErr                  string
+			adding, formBusy, checking, budgetLoading bool
+		}{m.load.key(), m.status, m.budget, m.form.typ, errorTextIf(m.adding, m.form.problem), clientlocales.ErrorText(m.statusErr),
+			m.adding, m.form.working, m.checking, m.budgetLoading}
+	case viewMcpServer:
+		m := &p.mcp
+		return struct {
+			status                                                *coreapi.McpStatus
+			tools                                                 uint64
+			toolsErr                                              string
+			statusFailed, editingToken, removing, busy, toolsBusy bool
+		}{m.status, m.toolsRead, clientlocales.ErrorText(m.toolsErr), m.statusErr != nil,
+			m.tokenOpen, m.removing, m.working, m.toolsBusy}
 	case viewAgents:
 		return p.agents.load.key()
 	case viewAgent:
@@ -514,7 +512,7 @@ func (p *Page) pageControls() any {
 			working, adding, deleting bool
 			problem                   string
 			target                    *coreapi.AgyPlugin
-		}{s.load.key(), s.working, s.addOpen, s.removeAsk, clientlocales.ErrorText(s.addProblem), s.removing}
+		}{s.load.key(), s.working, s.addOpen, s.removeAsk, errorTextIf(s.addOpen, s.addProblem), s.removing}
 	case viewHooks:
 		h := &p.hooks
 		return struct {
@@ -523,7 +521,7 @@ func (p *Page) pageControls() any {
 			event, scope, problem      string
 			target                     *coreapi.AgyHookEntry
 		}{
-			h.load.key(), h.working, h.editOpen, h.deleteAsk, h.draft.Event, h.draft.Scope, clientlocales.ErrorText(h.editProblem), h.deleting,
+			h.load.key(), h.working, h.editOpen, h.deleteAsk, h.draft.Event, h.draft.Scope, errorTextIf(h.editOpen, h.editProblem), h.deleting,
 		}
 	case viewSidecars:
 		return struct {

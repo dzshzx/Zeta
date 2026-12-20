@@ -29,6 +29,17 @@ type memoryState struct {
 	working bool
 }
 
+type memoryKey struct {
+	data    *coreapi.Memory
+	project string
+	load    loadKey
+	working bool
+}
+
+func (m *memoryState) key() memoryKey {
+	return memoryKey{m.data, m.project, m.load.key(), m.working}
+}
+
 func (p *Page) openMemory() {
 	p.memory = memoryState{project: p.memory.project}
 	p.memory.load.bind(p.topScope())

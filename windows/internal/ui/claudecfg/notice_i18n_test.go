@@ -114,6 +114,33 @@ type uncomparableLocalizedErr []string
 
 func (uncomparableLocalizedErr) Error() string { return corelocales.ErrConvClosed() }
 
+func assertLocaleSwitch(t *testing.T, f *fixture, zhWant, enWant string) {
+	t.Helper()
+	f.see(zhWant)
+	f.tt.SetLocale("en")
+	f.tt.Frame()
+	f.see(enWant)
+	if f.tt.HasText(zhWant) {
+		t.Fatalf("切到英文后仍保留中文 %q：%q", zhWant, f.tt.Texts())
+	}
+	f.tt.SetLocale("zh-Hans")
+	f.tt.Frame()
+	f.see(zhWant)
+}
+
+func setupZhFixture(t *testing.T, f *fixture, answer func(method string, params map[string]any) (any, bool, error)) *fixture {
+	t.Helper()
+	t.Cleanup(func() { f.tt.SetLocale("") })
+	f.script(answer)
+	f.tt.SetLocale("zh-Hans")
+	return f
+}
+
+func newMemZhFixture(t *testing.T, answer func(method string, params map[string]any) (any, bool, error)) *fixture {
+	t.Helper()
+	return setupZhFixture(t, newMemFixture(t, Options{}), answer)
+}
+
 func TestInlineAndFormErrorsUpdateOnLocaleChange(t *testing.T) {
 	zh := locales.In("zh-Hans")
 	en := locales.In("en")
@@ -122,54 +149,32 @@ func TestInlineAndFormErrorsUpdateOnLocaleChange(t *testing.T) {
 	errLocalized := clientlocales.Err(corelocales.ErrConvClosed)
 	errSlice := uncomparableLocalizedErr{"non-comparable"}
 
-	assertLocaleSwitch := func(t *testing.T, f *fixture, zhWant, enWant string) {
-		t.Helper()
-		f.see(zhWant)
-		f.tt.SetLocale("en")
-		f.tt.Frame()
-		f.see(enWant)
-		if f.tt.HasText(zhWant) {
-			t.Fatalf("切到英文后仍保留中文 %q：%q", zhWant, f.tt.Texts())
-		}
-		f.tt.SetLocale("zh-Hans")
-		f.tt.Frame()
-		f.see(zhWant)
-	}
-
 	t.Run("defaultsErr", func(t *testing.T) {
-		f := newMemFixture(t, Options{})
-		t.Cleanup(func() { f.tt.SetLocale("") })
-		f.script(func(method string, _ map[string]any) (any, bool, error) {
+		f := newMemZhFixture(t, func(method string, _ map[string]any) (any, bool, error) {
 			if method == "config.defaults.read" {
 				return nil, true, errSlice
 			}
 			return nil, false, nil
 		})
-		f.tt.SetLocale("zh-Hans")
 		f.page.RefreshDefaults()
 		f.refresh()
 		assertLocaleSwitch(t, f, coreZh.ErrConvClosed(), coreEn.ErrConvClosed())
 	})
 
 	t.Run("loadStateErr", func(t *testing.T) {
-		f := newMemFixture(t, Options{})
-		t.Cleanup(func() { f.tt.SetLocale("") })
-		f.script(func(method string, _ map[string]any) (any, bool, error) {
+		f := newMemZhFixture(t, func(method string, _ map[string]any) (any, bool, error) {
 			if method == "config.mcp.list" {
 				return nil, true, errSlice
 			}
 			return nil, false, nil
 		})
-		f.tt.SetLocale("zh-Hans")
 		f.refresh()
 		f.press(zh.ClaudecfgOpenEntry(zh.ClaudecfgMcpServers()))
 		assertLocaleSwitch(t, f, coreZh.ErrConvClosed(), coreEn.ErrConvClosed())
 	})
 
 	t.Run("mcpStatusFormAndToolsErr", func(t *testing.T) {
-		f := newMemFixture(t, Options{})
-		t.Cleanup(func() { f.tt.SetLocale("") })
-		f.script(func(method string, _ map[string]any) (any, bool, error) {
+		f := newMemZhFixture(t, func(method string, _ map[string]any) (any, bool, error) {
 			switch method {
 			case "config.mcp.list":
 				return []coreapi.McpServer{{Name: "alpha", Scope: "user", Type: "http", URL: "https://alpha.invalid/mcp"}}, true, nil
@@ -182,7 +187,6 @@ func TestInlineAndFormErrorsUpdateOnLocaleChange(t *testing.T) {
 			}
 			return nil, false, nil
 		})
-		f.tt.SetLocale("zh-Hans")
 		f.refresh()
 		f.press(zh.ClaudecfgOpenEntry(zh.ClaudecfgMcpServers()))
 
@@ -205,9 +209,7 @@ func TestInlineAndFormErrorsUpdateOnLocaleChange(t *testing.T) {
 	})
 
 	t.Run("agentProblem", func(t *testing.T) {
-		f := newMemFixture(t, Options{})
-		t.Cleanup(func() { f.tt.SetLocale("") })
-		f.script(func(method string, _ map[string]any) (any, bool, error) {
+		f := newMemZhFixture(t, func(method string, _ map[string]any) (any, bool, error) {
 			switch method {
 			case "config.agents.list":
 				return []coreapi.Subagent{}, true, nil
@@ -216,7 +218,6 @@ func TestInlineAndFormErrorsUpdateOnLocaleChange(t *testing.T) {
 			}
 			return nil, false, nil
 		})
-		f.tt.SetLocale("zh-Hans")
 		f.refresh()
 		f.press(zh.ClaudecfgOpenEntry(zh.ClaudecfgSubagents()))
 		f.press(zh.ClaudecfgAgentNew())
@@ -227,10 +228,8 @@ func TestInlineAndFormErrorsUpdateOnLocaleChange(t *testing.T) {
 	})
 
 	t.Run("permissionsLoadFormAndToolsErr", func(t *testing.T) {
-		f := newMemFixture(t, Options{})
-		t.Cleanup(func() { f.tt.SetLocale("") })
 		failLoad := true
-		f.script(func(method string, _ map[string]any) (any, bool, error) {
+		f := newMemZhFixture(t, func(method string, _ map[string]any) (any, bool, error) {
 			switch method {
 			case "config.permissions.read":
 				if failLoad {
@@ -247,7 +246,6 @@ func TestInlineAndFormErrorsUpdateOnLocaleChange(t *testing.T) {
 			}
 			return nil, false, nil
 		})
-		f.tt.SetLocale("zh-Hans")
 		f.refresh()
 		f.press(zh.ClaudecfgOpenEntry(zh.ClaudecfgPermissions()))
 
@@ -287,15 +285,12 @@ func TestInlineAndFormErrorsUpdateOnLocaleChange(t *testing.T) {
 
 	t.Run("agyHooksAndPluginsProblem", func(t *testing.T) {
 		a := &fakeAgy{}
-		f := newAgyFixture(t, a)
-		t.Cleanup(func() { f.tt.SetLocale("") })
-		f.script(func(method string, params map[string]any) (any, bool, error) {
+		f := setupZhFixture(t, newAgyFixture(t, a), func(method string, params map[string]any) (any, bool, error) {
 			if method == "config.hooks.save" || method == "config.plugins.install" {
 				return nil, true, errLocalized
 			}
 			return a.answer(method, params)
 		})
-		f.tt.SetLocale("zh-Hans")
 		f.refresh()
 
 		// hooksState.editProblem

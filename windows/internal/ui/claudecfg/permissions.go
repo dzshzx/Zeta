@@ -76,6 +76,7 @@ type autoModeEdit struct {
 // permissionControls 保留规则编辑框，只在打开、选择规则类型、保存或校验结果变化时更新表单。
 func (p *Page) permissionControls() any {
 	st := &p.perm
+	top := p.top()
 	type formState struct {
 		open, busy bool
 		problem    string
@@ -83,13 +84,13 @@ func (p *Page) permissionControls() any {
 	var rule, dirs, auto formState
 	var behavior coreapi.Behavior
 	if e := st.edit; e != nil {
-		rule, behavior = formState{e.open, e.saving, clientlocales.ErrorText(e.problem)}, e.behavior
+		rule, behavior = formState{e.open, e.saving, errorTextIf(e.open, e.problem)}, e.behavior
 	}
 	if e := st.dirsEdit; e != nil {
-		dirs = formState{e.open, e.saving, clientlocales.ErrorText(e.problem)}
+		dirs = formState{e.open, e.saving, errorTextIf(e.open, e.problem)}
 	}
 	if e := st.autoModeEdit; e != nil {
-		auto = formState{e.open, e.saving, clientlocales.ErrorText(e.problem)}
+		auto = formState{e.open, e.saving, errorTextIf(e.open, e.problem)}
 	}
 	return struct {
 		data                                 *coreapi.Permissions
@@ -100,7 +101,7 @@ func (p *Page) permissionControls() any {
 		busy, more, confirmDelete, toolsBusy bool
 		bulk                                 *bulkRequest
 		deleting                             *coreapi.Rule
-	}{st.data, clientlocales.ErrorText(st.loadErr), clientlocales.ErrorText(st.toolsErr), st.toolsRead, rule, dirs, auto, behavior, st.working, st.showMore, st.deleteAsk, st.toolsBusy, st.bulk, st.deleting}
+	}{st.data, errorTextIf(top == viewPermissions, st.loadErr), errorTextIf(top == viewPermServer, st.toolsErr), st.toolsRead, rule, dirs, auto, behavior, st.working, st.showMore, st.deleteAsk, st.toolsBusy, st.bulk, st.deleting}
 }
 
 var choiceValues = append([]coreapi.Behavior{""}, behaviors...)

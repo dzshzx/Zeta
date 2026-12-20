@@ -20,13 +20,12 @@ type loadState struct {
 
 type loadKey struct {
 	received uint64
-	slot     *async.Slot
-	writeGen uint64
+	hasErr   bool
 	err      string
 }
 
 func (s *loadState) key() loadKey {
-	return loadKey{s.received, s.slot, s.writeGen, clientlocales.ErrorText(s.err)}
+	return loadKey{s.received, s.err != nil, clientlocales.ErrorText(s.err)}
 }
 
 func (s *loadState) bind(sc *async.Scope) {
