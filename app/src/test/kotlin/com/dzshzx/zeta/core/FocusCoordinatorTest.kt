@@ -1015,5 +1015,14 @@ class FocusCoordinatorTest {
         val calling = coordinator.reconcile(keepAliveIdle.copy(phoneCallRunning = true))
         assertTrue(calling.service.active)
         assertTrue(calling.service.wakeLock)
+
+        // 关闭保活且无活跃工作时，即便 phoneCallRunning 为 true 也不应保持服务或申请 WakeLock
+        val inactiveCalling =
+            coordinator.reconcile(
+                keepAliveIdle.copy(phoneKeepAlive = false, phoneCallRunning = true),
+            )
+        assertFalse(inactiveCalling.service.active)
+        assertFalse(inactiveCalling.service.wakeLock)
+        assertFalse(inactiveCalling.service.phoneKeepAlive)
     }
 }

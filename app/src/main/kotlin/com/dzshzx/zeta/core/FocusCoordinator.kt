@@ -97,10 +97,7 @@ internal class FocusCoordinator {
     /** 根据当前快照归约出前台服务、唯一超级岛焦点、完成通知清理与调度间隔。 */
     fun reconcile(snapshot: FocusSnapshot): FocusDecision {
         prunePendingState(snapshot.conversations)
-        if (!hasActiveWork(snapshot)) {
-            return if (snapshot.phoneKeepAlive) reconcileKeepAliveOnly(snapshot)
-            else reconcileInactive(snapshot)
-        }
+        if (!hasActiveWork(snapshot)) return reconcileInactive(snapshot)
         val completed = clearCompletedOnActive()
         val hasAnswering = syncTurnStarts(snapshot)
         val outcome = resolveFocus(snapshot)
@@ -177,24 +174,14 @@ internal class FocusCoordinator {
     private fun reconcileInactive(snapshot: FocusSnapshot): FocusDecision {
         clearActiveFocusState()
         val completed = clearWatchedCompleted(snapshot)
-        val base =
-            StatusNotice(active = false, busy = false, running = emptyList(), wakeLock = false)
-        lastBaseStatus = base
-        lastEmittedStatus = base
-        return FocusDecision(service = base, completed = completed)
-    }
-
-    private fun reconcileKeepAliveOnly(snapshot: FocusSnapshot): FocusDecision {
-        clearActiveFocusState()
-        val completed = clearWatchedCompleted(snapshot)
+        val keepAlive = snapshot.phoneKeepAlive
         val base =
             StatusNotice(
-                active = true,
+                active = keepAlive,
                 busy = false,
                 running = emptyList(),
-                wakeLock = needsWakeLock(snapshot),
-                focus = null,
-                phoneKeepAlive = true,
+                wakeLock = keepAlive && needsWakeLock(snapshot),
+                phoneKeepAlive = keepAlive,
             )
         lastBaseStatus = base
         lastEmittedStatus = base

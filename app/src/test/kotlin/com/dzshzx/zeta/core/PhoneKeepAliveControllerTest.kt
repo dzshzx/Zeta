@@ -36,9 +36,13 @@ class PhoneKeepAliveControllerTest {
         var chargingPref = false
         var wifiPref = false
         val changes = mutableListOf<Boolean>()
+        var phoneToolsReads = 0
         val controller =
             PhoneKeepAliveController(
-                phoneToolsEnabled = { phoneTools },
+                phoneToolsEnabled = {
+                    phoneToolsReads += 1
+                    phoneTools
+                },
                 chargingEnabled = { chargingPref },
                 wifiEnabled = { wifiPref },
                 clock = { 1_000L },
@@ -48,6 +52,11 @@ class PhoneKeepAliveControllerTest {
         assertFalse(controller.isActive)
         controller.setCharging(true)
         assertFalse(controller.isActive)
+        assertEquals(emptyList<Boolean>(), changes)
+        val readsAfterCharge = phoneToolsReads
+        // 同值短路：重复置位不得再触发 refresh() 与回调
+        controller.setCharging(true)
+        assertEquals(readsAfterCharge, phoneToolsReads)
         assertEquals(emptyList<Boolean>(), changes)
 
         chargingPref = true
@@ -59,6 +68,10 @@ class PhoneKeepAliveControllerTest {
         wifiPref = true
         controller.setWifi(true)
         assertTrue(controller.isActive)
+        assertEquals(listOf(true), changes)
+        val readsAfterWifi = phoneToolsReads
+        controller.setWifi(true)
+        assertEquals(readsAfterWifi, phoneToolsReads)
         assertEquals(listOf(true), changes)
 
         // 拔电但仍有 WiFi，保持在线
@@ -87,28 +100,40 @@ class PhoneKeepAliveControllerTest {
                 onChanged = { changes += it },
             )
 
+        assertEquals(0L, controller.temporaryDurationMs)
         controller.enableTemporary(PhoneKeepAliveController.TEMP_30_MIN_MS)
         assertTrue(controller.isActive)
         assertEquals(PhoneKeepAliveController.TEMP_30_MIN_MS, controller.temporaryRemainingMs())
+        assertEquals(PhoneKeepAliveController.TEMP_30_MIN_MS, controller.temporaryDurationMs)
         assertEquals(listOf(true), changes)
         assertEquals(1, scheduler.pendingCount())
 
         now += 10 * 60_000L
         assertEquals(20 * 60_000L, controller.temporaryRemainingMs())
+        assertEquals(PhoneKeepAliveController.TEMP_30_MIN_MS, controller.temporaryDurationMs)
         scheduler.runDue()
         assertTrue(controller.isActive)
 
         now += 20 * 60_000L
+        // 到期即使尚未执行 refresh，temporaryDurationMs 也应返回 0
+        assertEquals(0L, controller.temporaryDurationMs)
         scheduler.runDue()
         assertFalse(controller.isActive)
         assertEquals(0L, controller.temporaryRemainingMs())
+        assertEquals(0L, controller.temporaryDurationMs)
         assertEquals(listOf(true, false), changes)
 
         controller.enableTemporary(PhoneKeepAliveController.TEMP_2_HOUR_MS)
         assertTrue(controller.isActive)
+        assertEquals(PhoneKeepAliveController.TEMP_2_HOUR_MS, controller.temporaryDurationMs)
+        // 剩余不足 30 分钟时，档位仍应保持 2 小时而非跳成 30 分钟
+        now += 100 * 60_000L
+        assertEquals(20 * 60_000L, controller.temporaryRemainingMs())
+        assertEquals(PhoneKeepAliveController.TEMP_2_HOUR_MS, controller.temporaryDurationMs)
         controller.clearTemporary()
         assertFalse(controller.isActive)
         assertEquals(0L, controller.temporaryRemainingMs())
+        assertEquals(0L, controller.temporaryDurationMs)
         assertEquals(listOf(true, false, true, false), changes)
     }
 
@@ -133,15 +158,20 @@ class PhoneKeepAliveControllerTest {
         assertFalse(controller.isWakeLeaseActive)
         assertEquals(emptyList<Boolean>(), changes)
 
-        // 激活 120s 唤醒租约
-        controller.activateWakeLease(120_000L)
+        // 非正数时长不应激活唤醒
+        assertFalse(controller.activateWakeLease(0L))
+        assertFalse(controller.activateWakeLease(-1_000L))
+        assertFalse(controller.isActive)
+
+        // 激活 120s 唤醒租约：发生翻转时返回 true
+        assertTrue(controller.activateWakeLease(120_000L))
         assertTrue(controller.isActive)
         assertTrue(controller.isWakeLeaseActive)
         assertEquals(listOf(true), changes)
 
-        // 较短的 activate 不会缩短已有更长租约
+        // 较短的 activate 不会缩短已有更长租约，且未发生翻转时返回 false
         now += 10_000L
-        controller.activateWakeLease(30_000L)
+        assertFalse(controller.activateWakeLease(30_000L))
         now += 100_000L
         scheduler.runDue()
         assertTrue("不应被较短唤醒缩短租期", controller.isActive)
@@ -158,6 +188,40 @@ class PhoneKeepAliveControllerTest {
         assertFalse(controller.isActive)
         assertFalse(controller.isWakeLeaseActive)
         assertEquals(listOf(true, false), changes)
+    }
+
+    @Test
+    fun wakeLeaseClampsDurationToMinAndMaxBounds() {
+        var now = 1_000L
+        val scheduler = FakeScheduler { now }
+        val controller =
+            PhoneKeepAliveController(
+                phoneToolsEnabled = { true },
+                chargingEnabled = { false },
+                wifiEnabled = { false },
+                clock = { now },
+                scheduler = scheduler,
+            )
+
+        // 小于最小值的正数钳位到 MIN_WAKE_LEASE_MS（15s）
+        assertTrue(controller.activateWakeLease(1_000L))
+        now += PhoneKeepAliveController.MIN_WAKE_LEASE_MS - 1L
+        scheduler.runDue()
+        assertTrue("小于最小时长应钳位到 MIN_WAKE_LEASE_MS", controller.isWakeLeaseActive)
+        now += 1L
+        scheduler.runDue()
+        assertFalse(controller.isWakeLeaseActive)
+
+        // 大于最大值的时长钳位到 MAX_WAKE_LEASE_MS（600s）
+        assertTrue(
+            controller.activateWakeLease(PhoneKeepAliveController.MAX_WAKE_LEASE_MS + 60_000L),
+        )
+        now += PhoneKeepAliveController.MAX_WAKE_LEASE_MS - 1L
+        scheduler.runDue()
+        assertTrue(controller.isWakeLeaseActive)
+        now += 1L
+        scheduler.runDue()
+        assertFalse("大于最大时长应钳位到 MAX_WAKE_LEASE_MS", controller.isWakeLeaseActive)
     }
 
     @Test

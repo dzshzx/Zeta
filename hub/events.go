@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -105,9 +106,25 @@ func (h *Hub) PhoneProvider() PhoneProviderConfig {
 
 func (h *Hub) phoneKeepAliveEnabled() bool {
 	h.phoneMu.RLock()
-	on := h.phoneProvider.Enabled && h.phoneProvider.KeepAlive
+	on := h.phoneProvider.KeepAlive
 	h.phoneMu.RUnlock()
 	return on
+}
+
+func phoneRegEqual(a, b PhoneProviderConfig) bool {
+	if a.Enabled != b.Enabled ||
+		a.Instructions != b.Instructions ||
+		a.Device != b.Device ||
+		a.DeviceID != b.DeviceID ||
+		len(a.Tools) != len(b.Tools) {
+		return false
+	}
+	for i := range a.Tools {
+		if !bytes.Equal(a.Tools[i], b.Tools[i]) {
+			return false
+		}
+	}
+	return true
 }
 
 func (h *Hub) ensurePhoneKeepAliveConns() {
@@ -130,20 +147,22 @@ func (h *Hub) SetPhoneProvider(cfg PhoneProviderConfig) {
 	cfg.Tools = tools
 	cfg.KeepAlive = cfg.Enabled && cfg.KeepAlive
 	h.phoneMu.Lock()
-	wasKeepAlive := h.phoneProvider.Enabled && h.phoneProvider.KeepAlive
+	prev := h.phoneProvider
 	h.phoneProvider = cfg
 	h.phoneMu.Unlock()
-	h.phoneGen.Add(1)
 
-	for _, c := range h.conns {
-		conn := c
-		h.run(func() {
-			conn.syncPhoneProvider(context.Background(), h, closeTimeout)
-		})
+	if !phoneRegEqual(prev, cfg) {
+		h.phoneGen.Add(1)
+		for _, c := range h.conns {
+			conn := c
+			h.run(func() {
+				conn.syncPhoneProvider(context.Background(), h, closeTimeout)
+			})
+		}
 	}
-	if cfg.Enabled && cfg.KeepAlive {
+	if cfg.KeepAlive {
 		h.ensurePhoneKeepAliveConns()
-	} else if wasKeepAlive {
+	} else if prev.KeepAlive {
 		h.reconcileAllHosts()
 	}
 }

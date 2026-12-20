@@ -99,7 +99,6 @@ internal constructor(
         private set
 
     @Volatile private var notificationSync: NotificationSyncController? = null
-    @Volatile private var wakeOverrideSwipeAway: Boolean = false
 
     /** 手机工具后台保活控制器（充电 / WiFi / 临时在线 / 外部唤醒租约）。 */
     val keepAlive: PhoneKeepAliveController =
@@ -229,9 +228,7 @@ internal constructor(
         settings.observePhoneTools {
             if (!keepAlive.refresh()) hubBridge?.conversations?.syncPhoneConfig()
         }
-        settings.observePhoneKeepAlive {
-            if (!keepAlive.refresh()) hubBridge?.conversations?.syncPhoneConfig()
-        }
+        settings.observePhoneKeepAlive { keepAlive.refresh() }
         HubExitLog.shared.attach(File(app.filesDir, "diag/hub-exits.json"))
         DiagLog.init(File(app.filesDir, "diag/events.jsonl")) { level, text ->
             when (level) {
@@ -256,19 +253,11 @@ internal constructor(
         }
     }
 
-    /** 外部显式唤醒手机工具：绕过划掉抑制允许拉起 `zeta-hub` 并激活临时唤醒租约。 */
+    /** 外部显式唤醒手机工具：激活临时唤醒租约并在未发生状态翻转时主动同步中枢（租约期内绕过划掉抑制）。 */
     fun wakePhoneTools(durationMs: Long = PhoneKeepAliveController.DEFAULT_WAKE_LEASE_MS) {
-        if (!settings.phoneTools) return
-        wakeOverrideSwipeAway = true
-        val wasActive = keepAlive.isActive
-        keepAlive.activateWakeLease(durationMs)
-        if (wasActive) {
-            hubBridge
-                ?.conversations
-                ?.syncPhoneConfig(
-                    startIfStopped = shouldStartHubForPhoneKeepAlive(),
-                )
-            platformProvider().turnEvents.activityChanged()
+        if (!settings.phoneTools || durationMs <= 0L) return
+        if (!keepAlive.activateWakeLease(durationMs)) {
+            onPhoneKeepAliveChanged(active = keepAlive.isActive)
         }
     }
 
@@ -276,7 +265,7 @@ internal constructor(
         val shouldStartHub =
             active &&
                 shouldStartHubForPhoneKeepAlive() &&
-                (wakeOverrideSwipeAway || !SwipedAway.lastExit(app))
+                (keepAlive.isWakeLeaseActive || !SwipedAway.lastExit(app))
         hubBridge?.conversations?.syncPhoneConfig(startIfStopped = shouldStartHub)
         platformProvider().turnEvents.activityChanged()
     }

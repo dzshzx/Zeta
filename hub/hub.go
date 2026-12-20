@@ -498,6 +498,7 @@ func (h *Hub) Refresh() {
 		h.unwatch(id)
 		h.watch(id)
 	}
+	h.ensurePhoneKeepAliveConns()
 	if h.Problem() != prevProb {
 		h.revs.Problem++
 	}
@@ -981,9 +982,6 @@ func (h *Hub) AddHost(target, key string, f host.Found) (sshlink.Host, error) {
 		h.revs.Backend++
 	}
 	h.Refresh()
-	if h.phoneKeepAliveEnabled() {
-		h.chatConn(x.ID)
-	}
 	return h.decorateHost(x), saveErr
 }
 

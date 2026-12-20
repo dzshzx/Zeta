@@ -134,7 +134,11 @@ func defaultWakeRunner(ctx context.Context, cmd string, env []string) error {
 		if c.Process == nil {
 			return nil
 		}
-		return syscall.Kill(-c.Process.Pid, syscall.SIGKILL)
+		err := syscall.Kill(-c.Process.Pid, syscall.SIGKILL)
+		if errors.Is(err, syscall.ESRCH) {
+			return nil
+		}
+		return err
 	}
 	c.WaitDelay = time.Second
 	out, err := c.CombinedOutput()
@@ -150,6 +154,31 @@ func defaultWakeRunner(ctx context.Context, cmd string, env []string) error {
 
 func (w *wakeWaiter) matchesSlot(slotKey string) bool {
 	return w.wantDeviceID == "" || memoryDeviceKey(w.wantDeviceID) == slotKey
+}
+
+// tryEnqueueWake 在提供端仍离线时挂入唤醒等待队列并单飞触发唤醒；若期间提供端已上线则返回 false。
+func (h *Hub) tryEnqueueWake(c *core.Client, replyID json.RawMessage, hostEnv, clientKey, wantDeviceID string, message json.RawMessage, wakeCfg WakeConfig) bool {
+	h.mu.Lock()
+	if h.resolveClientLocked(wantDeviceID) != nil {
+		h.mu.Unlock()
+		return false
+	}
+	flightKey := memoryDeviceKey(wantDeviceID)
+	w := &wakeWaiter{
+		caller:       c,
+		replyID:      replyID,
+		wantDeviceID: wantDeviceID,
+		flightKey:    flightKey,
+		host:         hostEnv,
+		clientKey:    clientKey,
+		message:      slices.Clone(message),
+	}
+	startWake, flight, cmdTimeout := h.enqueueWakeLocked(w, wakeCfg)
+	h.mu.Unlock()
+	if startWake {
+		go h.runWake(flightKey, wantDeviceID, wakeCfg.Command, cmdTimeout, flight)
+	}
+	return true
 }
 
 // enqueueWakeLocked 将调用方挂入唤醒等待队列，并对同一 flightKey 单飞去重触发唤醒命令。调用前必须持有 h.mu。

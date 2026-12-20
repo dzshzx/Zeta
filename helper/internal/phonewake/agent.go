@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
 // AgentOptions 配置 Android root 侧极轻量唤醒客户端。
@@ -52,7 +54,7 @@ func RunAgent(ctx context.Context, opts AgentOptions) error {
 	dial := opts.Dial
 	if dial == nil {
 		dial = func(dctx context.Context, addr string) (net.Conn, error) {
-			d := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 60 * time.Second}
+			d := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: -1}
 			return d.DialContext(dctx, "tcp", addr)
 		}
 	}
@@ -141,14 +143,7 @@ func runAgentSession(
 	_ = conn.SetDeadline(time.Time{})
 	logger.Printf("phonewake agent: connected server=%s device_id=%s", serverAddr, devID)
 
-	var writeMu sync.Mutex
-	writeLine := func(s string) error {
-		writeMu.Lock()
-		defer writeMu.Unlock()
-		_ = conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
-		_, err := io.WriteString(conn, s+"\n")
-		return err
-	}
+	lw := &lineWriter{conn: conn}
 
 	sessCtx, cancelSess := context.WithCancel(ctx)
 	defer cancelSess()
@@ -164,7 +159,7 @@ func runAgentSession(
 			case <-sessCtx.Done():
 				return
 			case <-ticker.C:
-				if err := writeLine("PING"); err != nil {
+				if err := lw.writeLine("PING"); err != nil {
 					_ = conn.Close()
 					return
 				}
@@ -196,14 +191,14 @@ func runAgentSession(
 			wcancel()
 			if werr != nil {
 				logger.Printf("phonewake agent: wake failed: %v", werr)
-				if err := writeLine("ERR " + singleLine(werr.Error())); err != nil {
+				if err := lw.writeLine("ERR " + fsutil.OneLine(werr.Error(), 200)); err != nil {
 					cancelSess()
 					return err
 				}
 				continue
 			}
 			logger.Printf("phonewake agent: woke %s for %ds", pkg, sec)
-			if err := writeLine("ACK"); err != nil {
+			if err := lw.writeLine("ACK"); err != nil {
 				cancelSess()
 				return err
 			}
@@ -230,14 +225,4 @@ func broadcastWakeZeta(ctx context.Context, pkg string, durationSec int) error {
 		return err
 	}
 	return nil
-}
-
-func singleLine(s string) string {
-	s = strings.ReplaceAll(s, "\r", " ")
-	s = strings.ReplaceAll(s, "\n", " ")
-	s = strings.TrimSpace(s)
-	if len(s) > 200 {
-		return s[:200]
-	}
-	return s
 }

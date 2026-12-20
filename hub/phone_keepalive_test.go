@@ -137,4 +137,64 @@ func TestPhoneKeepAliveOnlyEffectiveWhenEnabledAndOnNewHosts(t *testing.T) {
 	if d.Chat(added.ID) == nil || d.Chat(added.ID).Closed() {
 		t.Fatal("AddHost 后在 keepAlive 模式下应自动拉起 chatConn")
 	}
+
+	// UpdateHost 更换目标后在 keepAlive 模式下应自动重建 chatConn。
+	oldLink := d.Chat(added.ID)
+	cur, _ := h.Host(added.ID)
+	cur.Target = "second-box-renamed"
+	if err := h.UpdateHost(cur); err != nil {
+		t.Fatal(err)
+	}
+	newLink := d.Chat(added.ID)
+	if newLink == nil || newLink == oldLink || newLink.Closed() {
+		t.Fatal("UpdateHost 更换目标后在 keepAlive 模式下应自动重建 chatConn")
+	}
+}
+
+func TestSetPhoneProviderKeepAliveFlipDoesNotReregister(t *testing.T) {
+	f := newChatFixture(t)
+	h := f.hub
+	h.Start()
+	h.OpenSession(hostlink.Session{Backend: f.id, ID: "s-flip", Cwd: "/w"})
+
+	cfg := PhoneProviderConfig{
+		Enabled:      true,
+		KeepAlive:    false,
+		Tools:        []json.RawMessage{json.RawMessage(`{"name":"screen"}`)},
+		Instructions: "same instructions",
+		Device:       "Phone",
+		DeviceID:     "dev-flip",
+	}
+	h.SetPhoneProvider(cfg)
+	link := f.link()
+	if link == nil {
+		t.Fatal("expected connected chatConn")
+	}
+	var registers int
+	countRegisters := func() int {
+		for _, c := range link.Took() {
+			if c.Method == "phone.register" {
+				registers++
+			}
+		}
+		return registers
+	}
+	waitUntil(t, 5*time.Second, "initial phone.register sent", func() bool {
+		return countRegisters() == 1
+	})
+
+	// 仅翻转 KeepAlive（注册字段未变）不应重复发送 phone.register。
+	cfg.KeepAlive = true
+	h.SetPhoneProvider(cfg)
+	time.Sleep(50 * time.Millisecond)
+	if got := countRegisters(); got != 1 {
+		t.Fatalf("KeepAlive false->true sent %d phone.register calls, want 1", got)
+	}
+
+	cfg.KeepAlive = false
+	h.SetPhoneProvider(cfg)
+	time.Sleep(50 * time.Millisecond)
+	if got := countRegisters(); got != 1 {
+		t.Fatalf("KeepAlive true->false sent %d phone.register calls, want 1", got)
+	}
 }

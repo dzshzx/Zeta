@@ -37,9 +37,6 @@ func (h *Hub) SetConnected(id string, on bool) error {
 	}
 	h.dropLinks(id)
 	h.Refresh()
-	if on && h.phoneKeepAliveEnabled() && h.Usable(id) {
-		h.chatConn(id)
-	}
 	if here && on {
 		h.reopenEntry(fg)
 	}

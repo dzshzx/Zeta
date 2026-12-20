@@ -8,8 +8,6 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
-import android.os.Handler
-import android.os.Looper
 
 /** 到期重算的可取消句柄（供纯 JVM 单测注入假时钟与假调度器）。 */
 fun interface KeepAliveCancellable {
@@ -45,6 +43,7 @@ class PhoneKeepAliveController(
     private var isCharging: Boolean = initialCharging
     private var isWifi: Boolean = initialWifi
     private var temporaryUntilMs: Long = 0L
+    private var _temporaryDurationMs: Long = 0L
     private var wakeUntilMs: Long = 0L
     private var lastActive: Boolean = computeActiveLocked(clock())
     private var scheduledTask: KeepAliveCancellable? = null
@@ -61,6 +60,10 @@ class PhoneKeepAliveController(
     val isWakeLeaseActive: Boolean
         get() = synchronized(lock) { wakeUntilMs > clock() }
 
+    /** 当前选择的临时保持在线档位毫秒数（如 30 分钟 / 2 小时）；未开启或已到期返回 0。 */
+    val temporaryDurationMs: Long
+        get() = synchronized(lock) { if (temporaryUntilMs > clock()) _temporaryDurationMs else 0L }
+
     /** 启动 Android 系统监听（充电广播、默认网络 WiFi 状态及初始状态读取）。 */
     fun start(context: Context) {
         val appContext = context.applicationContext
@@ -76,13 +79,10 @@ class PhoneKeepAliveController(
         }
             .getOrDefault(false)
         val connectivity = appContext.getSystemService(ConnectivityManager::class.java)
-        val initialHasWifi = runCatching {
-            connectivity
-                ?.activeNetwork
-                ?.let(connectivity::getNetworkCapabilities)
-                ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
-        }
-            .getOrDefault(false)
+        val initialHasWifi =
+            connectivity?.let { cm ->
+                runCatching { cm.hasWifi(cm.activeNetwork) }.getOrDefault(false)
+            } == true
         synchronized(lock) {
             isCharging = initialBatteryCharging
             isWifi = initialHasWifi
@@ -122,13 +122,19 @@ class PhoneKeepAliveController(
 
     /** 更新充电状态并重算。 */
     fun setCharging(charging: Boolean) {
-        synchronized(lock) { isCharging = charging }
+        synchronized(lock) {
+            if (isCharging == charging) return
+            isCharging = charging
+        }
         refresh()
     }
 
     /** 更新 WiFi 连接状态并重算。 */
     fun setWifi(wifi: Boolean) {
-        synchronized(lock) { isWifi = wifi }
+        synchronized(lock) {
+            if (isWifi == wifi) return
+            isWifi = wifi
+        }
         refresh()
     }
 
@@ -138,13 +144,19 @@ class PhoneKeepAliveController(
             clearTemporary()
             return
         }
-        synchronized(lock) { temporaryUntilMs = clock() + durationMs }
+        synchronized(lock) {
+            temporaryUntilMs = clock() + durationMs
+            _temporaryDurationMs = durationMs
+        }
         refresh()
     }
 
     /** 关闭临时保持在线。 */
     fun clearTemporary() {
-        synchronized(lock) { temporaryUntilMs = 0L }
+        synchronized(lock) {
+            temporaryUntilMs = 0L
+            _temporaryDurationMs = 0L
+        }
         refresh()
     }
 
@@ -152,30 +164,29 @@ class PhoneKeepAliveController(
     fun temporaryRemainingMs(): Long =
         synchronized(lock) { (temporaryUntilMs - clock()).coerceAtLeast(0L) }
 
-    /** 激活外部唤醒宽限租约（单调延长，不缩短更长的已有租约）。 */
-    fun activateWakeLease(durationMs: Long = DEFAULT_WAKE_LEASE_MS) {
-        if (durationMs <= 0L) return
-        synchronized(lock) {
-            val now = clock()
-            wakeUntilMs = maxOf(wakeUntilMs, now + durationMs)
-        }
-        refresh()
-    }
+    /** 激活外部唤醒宽限租约（单调延长，不缩短更长的已有租约）；返回本次是否发生保活状态翻转。 */
+    fun activateWakeLease(durationMs: Long = DEFAULT_WAKE_LEASE_MS): Boolean =
+        updateWakeLease(durationMs, requireActive = false)
 
     /** 若当前处于外部唤醒宽限窗口内则续期；非唤醒状态下不做任何改动。 */
     fun extendWakeLeaseIfActive(durationMs: Long = DEFAULT_WAKE_LEASE_MS) {
-        if (durationMs <= 0L) return
+        updateWakeLease(durationMs, requireActive = true)
+    }
+
+    private fun updateWakeLease(durationMs: Long, requireActive: Boolean): Boolean {
+        if (durationMs <= 0L) return false
+        val clamped = durationMs.coerceIn(MIN_WAKE_LEASE_MS, MAX_WAKE_LEASE_MS)
         val shouldRefresh =
             synchronized(lock) {
                 val now = clock()
-                if (wakeUntilMs <= now) {
+                if (requireActive && wakeUntilMs <= now) {
                     false
                 } else {
-                    wakeUntilMs = maxOf(wakeUntilMs, now + durationMs)
+                    wakeUntilMs = maxOf(wakeUntilMs, now + clamped)
                     true
                 }
             }
-        if (shouldRefresh) refresh()
+        return if (shouldRefresh) refresh() else false
     }
 
     /** 按当前时间与设置开关重算保活状态并重排到期定时器；状态翻转时回调 [onChanged]，返回本次是否发生翻转。 */
@@ -187,21 +198,22 @@ class PhoneKeepAliveController(
         val previousTask: KeepAliveCancellable?
         synchronized(lock) {
             val now = clock()
-            if (temporaryUntilMs <= now) temporaryUntilMs = 0L
+            if (temporaryUntilMs <= now) {
+                temporaryUntilMs = 0L
+                _temporaryDurationMs = 0L
+            }
             if (wakeUntilMs <= now) wakeUntilMs = 0L
             nextActive = computeActiveLocked(now)
             changed = nextActive != lastActive
             lastActive = nextActive
             previousTask = scheduledTask
             scheduledTask = null
-            val nextDeadline =
-                listOfNotNull(
-                        temporaryUntilMs.takeIf { it > now },
-                        wakeUntilMs.takeIf { it > now },
-                    )
-                    .minOrNull()
+            val tempDeadline = if (temporaryUntilMs > now) temporaryUntilMs else Long.MAX_VALUE
+            val wakeDeadline = if (wakeUntilMs > now) wakeUntilMs else Long.MAX_VALUE
+            val nextDeadline = minOf(tempDeadline, wakeDeadline)
             schedulerToUse = activeScheduler
-            delayMs = nextDeadline?.let { (it - now).coerceAtLeast(1L) }
+            delayMs =
+                if (nextDeadline < Long.MAX_VALUE) (nextDeadline - now).coerceAtLeast(1L) else null
         }
         previousTask?.cancel()
         if (schedulerToUse != null && delayMs != null) {
@@ -255,13 +267,7 @@ class PhoneKeepAliveController(
         val callback =
             object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
-                    val hasWifi = runCatching {
-                        connectivity
-                            .getNetworkCapabilities(network)
-                            ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
-                    }
-                        .getOrDefault(false)
-                    setWifi(hasWifi)
+                    setWifi(connectivity.hasWifi(network))
                 }
 
                 override fun onCapabilitiesChanged(
@@ -284,18 +290,26 @@ class PhoneKeepAliveController(
         }
     }
 
-    private fun mainLooperScheduler(): KeepAliveScheduler {
-        val handler = Handler(Looper.getMainLooper())
-        return object : KeepAliveScheduler {
+    private fun ConnectivityManager.hasWifi(network: Network?): Boolean =
+        network != null &&
+            runCatching {
+                    getNetworkCapabilities(network)
+                        ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+                }
+                .getOrDefault(false)
+
+    private fun mainLooperScheduler(): KeepAliveScheduler =
+        object : KeepAliveScheduler {
             override fun schedule(delayMs: Long, action: () -> Unit): KeepAliveCancellable {
                 val runnable = Runnable(action)
-                handler.postDelayed(runnable, delayMs)
-                return KeepAliveCancellable { handler.removeCallbacks(runnable) }
+                MainLoop.postDelayed(runnable, delayMs)
+                return KeepAliveCancellable { MainLoop.removeCallbacks(runnable) }
             }
         }
-    }
 
     companion object {
+        const val MIN_WAKE_LEASE_MS = 15_000L
+        const val MAX_WAKE_LEASE_MS = 600_000L
         const val DEFAULT_WAKE_LEASE_MS = 120_000L
         const val TEMP_30_MIN_MS = 30L * 60_000L
         const val TEMP_2_HOUR_MS = 120L * 60_000L

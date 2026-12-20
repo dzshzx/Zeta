@@ -38,14 +38,16 @@ internal fun PhoneScreen(
     val context = LocalContext.current
     val keepAlive = remember { ZetaRuntime.ifCreated()?.keepAlive }
     var connected by remember { mutableStateOf(AccessibilityGuard.connected) }
-    var tempRemainingMs by remember { mutableStateOf(keepAlive?.temporaryRemainingMs() ?: 0L) }
+    var tempRemainingMin by remember { mutableStateOf(remainingMinutes(keepAlive)) }
+    var tempSelectedDurationMs by remember { mutableStateOf(keepAlive?.temporaryDurationMs ?: 0L) }
     var working by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var autoRestore by remember { mutableStateOf(AccessibilityGuard.autoRestore(context)) }
     LaunchedEffect(Unit) {
         while (true) {
             connected = AccessibilityGuard.connected
-            tempRemainingMs = keepAlive?.temporaryRemainingMs() ?: 0L
+            tempRemainingMin = remainingMinutes(keepAlive)
+            tempSelectedDurationMs = keepAlive?.temporaryDurationMs ?: 0L
             delay(700)
         }
     }
@@ -73,45 +75,42 @@ internal fun PhoneScreen(
             }
         }
         item(key = "phone-keep-alive") {
-            val remainingMinutes = ((tempRemainingMs + 59_999L) / 60_000L).toInt().coerceAtLeast(1)
             val tempValue =
-                if (tempRemainingMs > 0L) {
-                    Strings.settingsPhoneKeepAliveTempRemaining(remainingMinutes)
+                if (tempRemainingMin > 0) {
+                    Strings.settingsPhoneKeepAliveTempRemaining(tempRemainingMin)
                 } else {
                     Strings.settingsPhoneKeepAliveTempOff()
                 }
+            fun selectTemporary(durationMs: Long) {
+                keepAlive?.enableTemporary(durationMs)
+                tempRemainingMin = remainingMinutes(keepAlive)
+                tempSelectedDurationMs = keepAlive?.temporaryDurationMs ?: 0L
+            }
             val tempEntries =
                 listOf(
                     MenuEntry(
                         listOf(
                             MenuItem(
                                 Strings.settingsPhoneKeepAliveTempOff(),
-                                selected = tempRemainingMs <= 0L,
-                                onClick = {
-                                    keepAlive?.clearTemporary()
-                                    tempRemainingMs = keepAlive?.temporaryRemainingMs() ?: 0L
-                                },
+                                selected = tempSelectedDurationMs == 0L,
+                                onClick = { selectTemporary(0L) },
                             ),
                             MenuItem(
                                 Strings.settingsPhoneKeepAliveTemp30m(),
                                 selected =
-                                    tempRemainingMs in 1L..PhoneKeepAliveController.TEMP_30_MIN_MS,
-                                onClick = {
-                                    keepAlive?.enableTemporary(
+                                    tempSelectedDurationMs ==
                                         PhoneKeepAliveController.TEMP_30_MIN_MS,
-                                    )
-                                    tempRemainingMs = keepAlive?.temporaryRemainingMs() ?: 0L
+                                onClick = {
+                                    selectTemporary(PhoneKeepAliveController.TEMP_30_MIN_MS)
                                 },
                             ),
                             MenuItem(
                                 Strings.settingsPhoneKeepAliveTemp2h(),
                                 selected =
-                                    tempRemainingMs > PhoneKeepAliveController.TEMP_30_MIN_MS,
-                                onClick = {
-                                    keepAlive?.enableTemporary(
+                                    tempSelectedDurationMs ==
                                         PhoneKeepAliveController.TEMP_2_HOUR_MS,
-                                    )
-                                    tempRemainingMs = keepAlive?.temporaryRemainingMs() ?: 0L
+                                onClick = {
+                                    selectTemporary(PhoneKeepAliveController.TEMP_2_HOUR_MS)
                                 },
                             ),
                         ),
@@ -265,6 +264,11 @@ private fun PhoneMcpHostsGroup(
             }
         }
     }
+}
+
+private fun remainingMinutes(controller: PhoneKeepAliveController?): Int {
+    val ms = controller?.temporaryRemainingMs() ?: 0L
+    return if (ms > 0L) ((ms + 59_999L) / 60_000L).toInt().coerceAtLeast(1) else 0
 }
 
 private fun accessibilityState(connected: Boolean, working: Boolean, failed: Boolean): String =

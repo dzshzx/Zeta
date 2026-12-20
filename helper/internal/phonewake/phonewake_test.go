@@ -305,3 +305,125 @@ func TestValidationHelpers(t *testing.T) {
 		t.Fatalf("ConnectedDevices = %v, want [same-dev]", devs)
 	}
 }
+
+func TestHubWakeHTTPStatusMapping(t *testing.T) {
+	postWake := func(t *testing.T, addr, deviceID string) int {
+		t.Helper()
+		body := `{"device_id":"` + deviceID + `","duration_sec":60}`
+		req, err := http.NewRequest(http.MethodPost, "http://"+addr+"/wake", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+testToken)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+
+	hub, err := StartHub(HubOptions{
+		ListenAddr:     "127.0.0.1:0",
+		ControlAddr:    "127.0.0.1:0",
+		Token:          testToken,
+		WakeAckTimeout: 80 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hub.Close()
+
+	// 1. 未连接 -> ErrAgentNotConnected / 503。
+	if _, err := hub.Wake(context.Background(), "offline", 60); !errors.Is(err, ErrAgentNotConnected) {
+		t.Fatalf("offline Wake err = %v, want errors.Is(ErrAgentNotConnected)", err)
+	}
+	if status := postWake(t, hub.ControlAddr(), "offline"); status != http.StatusServiceUnavailable {
+		t.Fatalf("offline status = %d, want 503", status)
+	}
+
+	// 2. 远端 ERR 含 "not connected" / "timed out" 字样 -> 仍透传为 502，不得误判 503/504。
+	var errMsg atomic.Value
+	errMsg.Store("downstream service not connected")
+	ctxErr, cancelErr := context.WithCancel(context.Background())
+	doneErr := make(chan error, 1)
+	go func() {
+		doneErr <- RunAgent(ctxErr, AgentOptions{
+			ServerAddr: hub.ListenAddr(),
+			Token:      testToken,
+			DeviceID:   "dev-msg",
+			Package:    "com.dzshzx.zeta",
+			Wake: func(context.Context, string, int) error {
+				return errors.New(errMsg.Load().(string))
+			},
+		})
+	}()
+	defer func() {
+		cancelErr()
+		<-doneErr
+	}()
+	waitUntil(t, 2*time.Second, "dev-msg connected", func() bool {
+		return len(hub.ConnectedDevices()) == 1
+	})
+	if status := postWake(t, hub.ControlAddr(), "dev-msg"); status != http.StatusBadGateway {
+		t.Fatalf("remote err containing 'not connected' status = %d, want 502", status)
+	}
+	errMsg.Store("downstream request timed out")
+	if status := postWake(t, hub.ControlAddr(), "dev-msg"); status != http.StatusBadGateway {
+		t.Fatalf("remote err containing 'timed out' status = %d, want 502", status)
+	}
+
+	// 3. 在途并发唤醒 -> ErrWakeInProgress / 409；等待 ACK 超时 -> ErrWakeAckTimeout / 504。
+	releaseSlow := make(chan struct{})
+	defer close(releaseSlow)
+	slowStarted := make(chan struct{})
+	var startOnce sync.Once
+	ctxSlow, cancelSlow := context.WithCancel(context.Background())
+	doneSlow := make(chan error, 1)
+	go func() {
+		doneSlow <- RunAgent(ctxSlow, AgentOptions{
+			ServerAddr: hub.ListenAddr(),
+			Token:      testToken,
+			DeviceID:   "dev-slow",
+			Package:    "com.dzshzx.zeta",
+			Wake: func(wctx context.Context, _ string, _ int) error {
+				startOnce.Do(func() { close(slowStarted) })
+				select {
+				case <-releaseSlow:
+				case <-wctx.Done():
+				}
+				return nil
+			},
+		})
+	}()
+	defer func() {
+		cancelSlow()
+		<-doneSlow
+	}()
+	waitUntil(t, 2*time.Second, "dev-slow connected", func() bool {
+		return len(hub.ConnectedDevices()) == 2
+	})
+
+	slowDone := make(chan error, 1)
+	go func() {
+		_, werr := hub.Wake(context.Background(), "dev-slow", 60)
+		slowDone <- werr
+	}()
+	select {
+	case <-slowStarted:
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for dev-slow wake to start")
+	}
+	if _, werr := hub.Wake(context.Background(), "dev-slow", 60); !errors.Is(werr, ErrWakeInProgress) {
+		t.Fatalf("concurrent Wake err = %v, want errors.Is(ErrWakeInProgress)", werr)
+	}
+	if status := postWake(t, hub.ControlAddr(), "dev-slow"); status != http.StatusConflict {
+		t.Fatalf("in-progress status = %d, want 409", status)
+	}
+	if werr := <-slowDone; !errors.Is(werr, ErrWakeAckTimeout) {
+		t.Fatalf("slow Wake err = %v, want errors.Is(ErrWakeAckTimeout)", werr)
+	}
+	if status := postWake(t, hub.ControlAddr(), "dev-slow"); status != http.StatusGatewayTimeout {
+		t.Fatalf("ack timeout status = %d, want 504", status)
+	}
+}

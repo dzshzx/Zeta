@@ -538,25 +538,14 @@ func (h *Hub) dispatchCall(c *core.Client, replyID json.RawMessage, hostEnv, cli
 		if wakeCfg.Command == "" {
 			return nil, offlineErr()
 		}
+		if h.tryEnqueueWake(c, replyID, hostEnv, clientKey, wantDeviceID, message, wakeCfg) {
+			return core.Later, nil
+		}
 		h.mu.Lock()
 		prov = h.resolveClientLocked(wantDeviceID)
 		if prov == nil {
-			flightKey := memoryDeviceKey(wantDeviceID)
-			w := &wakeWaiter{
-				caller:       c,
-				replyID:      replyID,
-				wantDeviceID: wantDeviceID,
-				flightKey:    flightKey,
-				host:         hostEnv,
-				clientKey:    clientKey,
-				message:      slices.Clone(message),
-			}
-			startWake, flight, cmdTimeout := h.enqueueWakeLocked(w, wakeCfg)
 			h.mu.Unlock()
-			if startWake {
-				go h.runWake(flightKey, wantDeviceID, wakeCfg.Command, cmdTimeout, flight)
-			}
-			return core.Later, nil
+			return nil, offlineErr()
 		}
 	}
 	// 如果在 lookup 之后恰好换了提供端，重算一次 conv 字段即可

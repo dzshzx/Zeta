@@ -80,7 +80,6 @@ type chatConn struct {
 	phoneRegistered   bool
 	phoneRetryMu      sync.Mutex
 	phoneRetryEpoch   uint64
-	phoneSyncSeq      uint64
 	phoneRetryTimer   *time.Timer
 	phoneSyncCancel   context.CancelFunc
 	phoneDisconnected bool
@@ -187,8 +186,6 @@ func (c *chatConn) beginPhoneSync(parent context.Context) (context.Context, uint
 	c.phoneRetryTimer = nil
 	epoch := c.phoneRetryEpoch
 	ctx, cancel := context.WithCancel(parent)
-	c.phoneSyncSeq++
-	seq := c.phoneSyncSeq
 	c.phoneSyncCancel = cancel
 	c.phoneRetryMu.Unlock()
 	if timer != nil {
@@ -197,9 +194,7 @@ func (c *chatConn) beginPhoneSync(parent context.Context) (context.Context, uint
 	cleanup := func() {
 		cancel()
 		c.phoneRetryMu.Lock()
-		if c.phoneSyncSeq == seq {
-			c.phoneSyncCancel = nil
-		}
+		c.phoneSyncCancel = nil
 		c.phoneRetryMu.Unlock()
 	}
 	return ctx, epoch, cleanup, true
@@ -248,18 +243,23 @@ func (c *chatConn) schedulePhoneRetry(h *Hub, epoch uint64, attempt int, timeout
 	}
 }
 
+func (c *chatConn) takePhoneSyncLocked() (*time.Timer, context.CancelFunc) {
+	c.phoneRetryEpoch++
+	timer := c.phoneRetryTimer
+	c.phoneRetryTimer = nil
+	cancel := c.phoneSyncCancel
+	c.phoneSyncCancel = nil
+	return timer, cancel
+}
+
 func (c *chatConn) stopPhoneSync(closed bool) {
 	c.phoneRetryMu.Lock()
-	c.phoneRetryEpoch++
 	if closed {
 		c.phoneClosed = true
 	} else {
 		c.phoneDisconnected = true
 	}
-	timer := c.phoneRetryTimer
-	c.phoneRetryTimer = nil
-	cancel := c.phoneSyncCancel
-	c.phoneSyncCancel = nil
+	timer, cancel := c.takePhoneSyncLocked()
 	c.phoneRetryMu.Unlock()
 	if timer != nil {
 		timer.Stop()
@@ -276,11 +276,7 @@ func (c *chatConn) markPhoneConnected() {
 		return
 	}
 	c.phoneDisconnected = false
-	c.phoneRetryEpoch++
-	timer := c.phoneRetryTimer
-	c.phoneRetryTimer = nil
-	cancel := c.phoneSyncCancel
-	c.phoneSyncCancel = nil
+	timer, cancel := c.takePhoneSyncLocked()
 	c.phoneRetryMu.Unlock()
 	if timer != nil {
 		timer.Stop()

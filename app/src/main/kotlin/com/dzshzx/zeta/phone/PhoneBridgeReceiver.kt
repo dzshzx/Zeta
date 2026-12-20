@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.dzshzx.zeta.core.PhoneKeepAliveController
 import com.dzshzx.zeta.core.ZetaRuntime
 
 /**
@@ -14,19 +15,17 @@ class PhoneBridgeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val runtime = ZetaRuntime.get(context.applicationContext as Application)
         if (intent.action == ACTION_WAKE_PHONE_TOOLS) {
+            val defaultSec = (PhoneKeepAliveController.DEFAULT_WAKE_LEASE_MS / 1_000L).toInt()
+            val minSec = (PhoneKeepAliveController.MIN_WAKE_LEASE_MS / 1_000L).toInt()
+            val maxSec = (PhoneKeepAliveController.MAX_WAKE_LEASE_MS / 1_000L).toInt()
             val durationSec =
-                intent
-                    .getIntExtra(EXTRA_DURATION_SEC, DEFAULT_DURATION_SEC)
-                    .coerceIn(MIN_DURATION_SEC, MAX_DURATION_SEC)
-            runtime.host.wakePhoneTools(durationSec * 1000L)
+                intent.getIntExtra(EXTRA_DURATION_SEC, defaultSec).coerceIn(minSec, maxSec)
+            runtime.host.wakePhoneTools(durationSec * 1_000L)
         }
     }
 
     companion object {
         const val ACTION_WAKE_PHONE_TOOLS = "com.dzshzx.zeta.action.WAKE_PHONE_TOOLS"
         const val EXTRA_DURATION_SEC = "duration_sec"
-        const val DEFAULT_DURATION_SEC = 120
-        const val MIN_DURATION_SEC = 15
-        const val MAX_DURATION_SEC = 600
     }
 }

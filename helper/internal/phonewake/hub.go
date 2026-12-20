@@ -26,33 +26,37 @@ type HubOptions struct {
 	Logger         *log.Logger
 }
 
+var (
+	// ErrAgentNotConnected 表示目标或默认手机唤醒客户端当前未在线。
+	ErrAgentNotConnected = errors.New("wake agent not connected")
+	// ErrWakeAckTimeout 表示等待手机唤醒客户端确认（ACK）超时。
+	ErrWakeAckTimeout = errors.New("wake ack timed out")
+	// ErrWakeInProgress 表示同一设备已有在途唤醒请求。
+	ErrWakeInProgress = errors.New("wake already in progress")
+)
+
 type agentSession struct {
 	deviceID string
 	key      string
-	conn     net.Conn
+	writer   lineWriter
 
-	writeMu sync.Mutex
-	ackMu   sync.Mutex
-	ackCh   chan error
-	closed  bool
+	ackMu  sync.Mutex
+	ackCh  chan error
+	closed bool
 }
 
 func (s *agentSession) writeLine(line string) error {
-	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
-	_ = s.conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
-	_, err := io.WriteString(s.conn, line+"\n")
-	return err
+	return s.writer.writeLine(line)
 }
 
 func (s *agentSession) beginWake() (chan error, error) {
 	s.ackMu.Lock()
 	defer s.ackMu.Unlock()
 	if s.closed {
-		return nil, errors.New("agent disconnected")
+		return nil, fmt.Errorf("agent disconnected: %w", ErrAgentNotConnected)
 	}
 	if s.ackCh != nil {
-		return nil, errors.New("wake already in progress")
+		return nil, ErrWakeInProgress
 	}
 	ch := make(chan error, 1)
 	s.ackCh = ch
@@ -67,12 +71,14 @@ func (s *agentSession) finishWake(ch chan error) {
 	s.ackMu.Unlock()
 }
 
-func (s *agentSession) resolveWake(err error) {
-	s.ackMu.Lock()
+func (s *agentSession) takeAckChLocked() chan error {
 	ch := s.ackCh
 	s.ackCh = nil
-	s.ackMu.Unlock()
-	if ch != nil {
+	return ch
+}
+
+func (s *agentSession) resolveWakeLocked(err error) {
+	if ch := s.takeAckChLocked(); ch != nil {
 		select {
 		case ch <- err:
 		default:
@@ -80,19 +86,18 @@ func (s *agentSession) resolveWake(err error) {
 	}
 }
 
+func (s *agentSession) resolveWake(err error) {
+	s.ackMu.Lock()
+	s.resolveWakeLocked(err)
+	s.ackMu.Unlock()
+}
+
 func (s *agentSession) close() {
 	s.ackMu.Lock()
 	s.closed = true
-	ch := s.ackCh
-	s.ackCh = nil
+	s.resolveWakeLocked(fmt.Errorf("agent disconnected: %w", ErrAgentNotConnected))
 	s.ackMu.Unlock()
-	if ch != nil {
-		select {
-		case ch <- errors.New("agent disconnected"):
-		default:
-		}
-	}
-	_ = s.conn.Close()
+	_ = s.writer.conn.Close()
 }
 
 // Hub 在远程主机侧维护手机唤醒长连并暴露仅限回环的 HTTP 控制口。
@@ -204,9 +209,9 @@ func (h *Hub) Wake(ctx context.Context, wantDeviceID string, durationSec int) (s
 	sess := h.resolveAgent(wantDeviceID)
 	if sess == nil {
 		if strings.TrimSpace(wantDeviceID) != "" {
-			return "", fmt.Errorf("wake agent %s is not connected", wantDeviceID)
+			return "", fmt.Errorf("wake agent %s is not connected: %w", wantDeviceID, ErrAgentNotConnected)
 		}
-		return "", errors.New("no wake agent connected")
+		return "", fmt.Errorf("no wake agent connected: %w", ErrAgentNotConnected)
 	}
 
 	ackCh, err := sess.beginWake()
@@ -224,12 +229,9 @@ func (h *Hub) Wake(ctx context.Context, wantDeviceID string, durationSec int) (s
 	defer timer.Stop()
 	select {
 	case err := <-ackCh:
-		if err != nil {
-			return sess.deviceID, err
-		}
-		return sess.deviceID, nil
+		return sess.deviceID, err
 	case <-timer.C:
-		return sess.deviceID, fmt.Errorf("wake agent %s ack timed out", sess.deviceID)
+		return sess.deviceID, fmt.Errorf("wake agent %s ack timed out: %w", sess.deviceID, ErrWakeAckTimeout)
 	case <-ctx.Done():
 		return sess.deviceID, ctx.Err()
 	}
@@ -298,11 +300,6 @@ func (h *Hub) serveConn(conn net.Conn) {
 	}
 	defer releaseSem()
 
-	if tc, ok := conn.(*net.TCPConn); ok {
-		_ = tc.SetKeepAlive(true)
-		_ = tc.SetKeepAlivePeriod(60 * time.Second)
-	}
-
 	nonce, err := newNonce()
 	if err != nil {
 		_ = conn.Close()
@@ -336,7 +333,7 @@ func (h *Hub) serveConn(conn net.Conn) {
 	sess := &agentSession{
 		deviceID: devID,
 		key:      deviceKey(devID),
-		conn:     conn,
+		writer:   lineWriter{conn: conn},
 	}
 	if _, err := io.WriteString(conn, "OK\n"); err != nil {
 		_ = conn.Close()
@@ -378,6 +375,12 @@ func (h *Hub) serveConn(conn net.Conn) {
 	}
 }
 
+func (h *Hub) removeRegOrderLocked(key string) {
+	if i := slices.Index(h.regOrder, key); i >= 0 {
+		h.regOrder = slices.Delete(h.regOrder, i, i+1)
+	}
+}
+
 func (h *Hub) registerAgent(sess *agentSession) *agentSession {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -386,9 +389,7 @@ func (h *Hub) registerAgent(sess *agentSession) *agentSession {
 	}
 	prev := h.agents[sess.key]
 	h.agents[sess.key] = sess
-	if i := slices.Index(h.regOrder, sess.key); i >= 0 {
-		h.regOrder = slices.Delete(h.regOrder, i, i+1)
-	}
+	h.removeRegOrderLocked(sess.key)
 	h.regOrder = append(h.regOrder, sess.key)
 	return prev
 }
@@ -398,9 +399,7 @@ func (h *Hub) unregisterAgent(sess *agentSession) {
 	defer h.mu.Unlock()
 	if h.agents[sess.key] == sess {
 		delete(h.agents, sess.key)
-		if i := slices.Index(h.regOrder, sess.key); i >= 0 {
-			h.regOrder = slices.Delete(h.regOrder, i, i+1)
-		}
+		h.removeRegOrderLocked(sess.key)
 	}
 }
 
@@ -454,14 +453,15 @@ func (h *Hub) handleWakeHTTP(w http.ResponseWriter, r *http.Request) {
 	devID, err := h.Wake(r.Context(), req.DeviceID, req.DurationSec)
 	if err != nil {
 		status := http.StatusBadGateway
-		msg := err.Error()
 		switch {
-		case strings.Contains(msg, "not connected"):
+		case errors.Is(err, ErrAgentNotConnected):
 			status = http.StatusServiceUnavailable
-		case strings.Contains(msg, "timed out"):
+		case errors.Is(err, ErrWakeAckTimeout):
 			status = http.StatusGatewayTimeout
+		case errors.Is(err, ErrWakeInProgress):
+			status = http.StatusConflict
 		}
-		writeJSON(w, status, map[string]any{"ok": false, "error": msg, "device_id": devID})
+		writeJSON(w, status, map[string]any{"ok": false, "error": err.Error(), "device_id": devID})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "device_id": devID})

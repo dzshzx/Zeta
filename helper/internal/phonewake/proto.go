@@ -13,11 +13,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -25,8 +27,6 @@ const (
 	// DefaultHeartbeat 是手机唤醒长连的默认低频心跳间隔（3 分钟），
 	// 在蜂窝射频尾态耗电与连接存活之间取平衡。
 	DefaultHeartbeat = 180 * time.Second
-	MinHeartbeat     = 15 * time.Second
-	MaxHeartbeat     = 10 * time.Minute
 
 	DefaultWakeDurationSec = 120
 	MinWakeDurationSec     = 15
@@ -148,6 +148,19 @@ func IsLoopbackAddr(addr string) bool {
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
+}
+
+type lineWriter struct {
+	mu   sync.Mutex
+	conn net.Conn
+}
+
+func (w *lineWriter) writeLine(line string) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	_ = w.conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
+	_, err := io.WriteString(w.conn, line+"\n")
+	return err
 }
 
 func readBoundedLine(r *bufio.Reader) (string, error) {
