@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -762,17 +763,54 @@ func TestSessionIDVectorsMatchUnifiedPattern(t *testing.T) {
 }
 
 func TestStrictInt64AndContextWindowsValidation(t *testing.T) {
-	for _, bad := range []any{
-		json.Number("1e20"),
-		json.Number("1e30"),
-		json.Number("-1e20"),
-		float64(1e20),
-		float64(1e30),
-		float64(-1e20),
-	} {
-		if got, err := strictInt64(bad); err == nil {
-			t.Errorf("strictInt64(%v) = %d, 期望溢出报错", bad, got)
-		}
+	cases := []struct {
+		name    string
+		in      any
+		want    int64
+		wantErr bool
+	}{
+		{name: "frac_large_reject", in: json.Number("1000000000000000000.4"), wantErr: true},
+		{name: "frac_tiny_reject", in: json.Number("2.00000000000000001"), wantErr: true},
+		{name: "exact_2p53_plus_1", in: json.Number("9007199254740993.0"), want: 9007199254740993},
+		{name: "exact_max_int64", in: json.Number("9223372036854775807.0"), want: math.MaxInt64},
+		{name: "overflow_max_int64_plus_1", in: json.Number("9223372036854775808.0"), wantErr: true},
+		{name: "exact_min_int64", in: json.Number("-9223372036854775808.0"), want: math.MinInt64},
+		{name: "underflow_min_int64_minus_1", in: json.Number("-9223372036854775809.0"), wantErr: true},
+		{name: "sci_1e18", in: json.Number("1e18"), want: 1000000000000000000},
+		{name: "sci_1_5e1", in: json.Number("1.5e1"), want: 15},
+		{name: "sci_huge_exp_reject", in: json.Number("1e99999999"), wantErr: true},
+		{name: "sci_huge_neg_exp_reject", in: json.Number("1e-99999999"), wantErr: true},
+		{name: "sci_1e20_overflow", in: json.Number("1e20"), wantErr: true},
+		{name: "sci_1e30_overflow", in: json.Number("1e30"), wantErr: true},
+		{name: "sci_neg_1e20_overflow", in: json.Number("-1e20"), wantErr: true},
+		{name: "overlong_digits_reject", in: json.Number("1." + strings.Repeat("0", 63)), wantErr: true},
+		{name: "rational_slash_reject", in: json.Number("4/2"), wantErr: true},
+		{name: "hex_reject", in: json.Number("0x10"), wantErr: true},
+		{name: "underscore_reject", in: json.Number("1_000"), wantErr: true},
+		{name: "float_1e20_overflow", in: float64(1e20), wantErr: true},
+		{name: "float_1e30_overflow", in: float64(1e30), wantErr: true},
+		{name: "float_neg_1e20_overflow", in: float64(-1e20), wantErr: true},
+		{name: "float_nan_reject", in: math.NaN(), wantErr: true},
+		{name: "float_inf_reject", in: math.Inf(1), wantErr: true},
+		{name: "float_frac_reject", in: float64(1.5), wantErr: true},
+		{name: "float_ok", in: float64(42), want: 42},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := strictInt64(tc.in)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("strictInt64(%v) = %d, 期望报错", tc.in, got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("strictInt64(%v) 意外报错: %v", tc.in, err)
+			}
+			if got != tc.want {
+				t.Fatalf("strictInt64(%v) = %d, want %d", tc.in, got, tc.want)
+			}
+		})
 	}
 	if _, _, err := parseSchemaVersionField(map[string]any{"schema_version": json.Number("3000000000")}, "test"); err == nil {
 		t.Fatal("超出 int32 的 schema_version 应报错")

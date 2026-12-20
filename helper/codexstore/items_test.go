@@ -475,6 +475,10 @@ func TestPlanExplanationAndOutputNormalization(t *testing.T) {
 		model(`{"type":"function_call_output","call_id":"c2","output":"error: invalid plan"}`),
 		model(`{"type":"function_call","call_id":"c3","name":"update_plan","arguments":"{\"plan\":[{\"step\":\"收尾\",\"status\":\"completed\"}]}"}`),
 		model(`{"type":"function_call_output","call_id":"c3","output":"Plan updated"}`),
+		model(`{"type":"function_call","call_id":"c4","name":"update_plan","arguments":"{\"plan\":[{\"step\":\"甲\",\"status\":\"inProgress\"},{\"step\":\"乙\",\"status\":\"in-progress\"},{\"step\":\"丙\",\"status\":\"DONE\"},{\"step\":\"丁\",\"status\":\"canceled\"}]}"}`),
+		model(`{"type":"function_call_output","call_id":"c4","output":""}`),
+		model(`{"type":"function_call","call_id":"c5","name":"update_plan","arguments":"{\"plan\":[]}"}`),
+		model(`{"type":"function_call_output","call_id":"c5","output":""}`),
 	}
 	for _, tc := range []struct {
 		name string
@@ -495,6 +499,10 @@ func TestPlanExplanationAndOutputNormalization(t *testing.T) {
 				`调用 update_plan {"explanation":"失败说明","steps":[{"status":"pending","title":"验"}]}`,
 				`结果 error: invalid plan`,
 				`调用 update_plan {"steps":[{"status":"completed","title":"收尾"}]}`,
+				`结果 plan updated`,
+				`调用 update_plan {"steps":[{"status":"in_progress","title":"甲"},{"status":"in_progress","title":"乙"},{"status":"completed","title":"丙"},{"status":"cancelled","title":"丁"}]}`,
+				`结果 plan updated`,
+				`调用 update_plan {"steps":[]}`,
 				`结果 plan updated`,
 			)
 		})

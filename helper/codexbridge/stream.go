@@ -672,7 +672,8 @@ func (b *bridge) onTurnPlanUpdated(raw json.RawMessage) {
 		Explanation string               `json:"explanation"`
 		Plan        []codexitem.PlanStep `json:"plan"`
 	}
-	if json.Unmarshal(raw, &p) != nil || len(p.Plan) == 0 {
+	// 仅忽略缺少 plan 字段或显式 null 的通知；显式空切片 plan: [] 需与 codexstore 重载一致保留以支持清空计划。
+	if json.Unmarshal(raw, &p) != nil || p.Plan == nil {
 		return
 	}
 	ts := b.streamFor(p.TurnID)

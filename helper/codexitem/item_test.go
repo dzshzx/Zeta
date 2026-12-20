@@ -290,3 +290,31 @@ func TestParseToolCallPreservesBigIntegers(t *testing.T) {
 		t.Fatalf("Codex mcpToolCall 参数丢失大整数精度：%s", s)
 	}
 }
+
+func TestPlanInputNormalizesStatusAndEmptyPlan(t *testing.T) {
+	got := PlanInput([]PlanStep{
+		{Step: "a", Status: "inProgress"},
+		{Step: "b", Status: "in-progress"},
+		{Step: "c", Status: "DONE"},
+		{Step: "d", Status: "canceled"},
+		{Step: "e", Status: ""},
+	})
+	want := map[string]any{
+		"steps": []any{
+			map[string]any{"title": "a", "status": "in_progress"},
+			map[string]any{"title": "b", "status": "in_progress"},
+			map[string]any{"title": "c", "status": "completed"},
+			map[string]any{"title": "d", "status": "cancelled"},
+			map[string]any{"title": "e", "status": "pending"},
+		},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("PlanInput 归一化不一致：\ngot:  %#v\nwant: %#v", got, want)
+	}
+
+	empty := PlanInput([]PlanStep{})
+	steps, ok := empty["steps"].([]any)
+	if !ok || steps == nil || len(steps) != 0 {
+		t.Fatalf("空计划应保留非 nil 空 steps 切片：%#v", empty)
+	}
+}

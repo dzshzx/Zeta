@@ -36,9 +36,14 @@ func tryLockOSHandle(f *os.File) error {
 	return err
 }
 
+// openLockFile 打开或创建锁文件。
+func openLockFile(path string) (*os.File, error) {
+	return os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+}
+
 // lockOSFile 打开 path 并经 LockFileEx 加跨进程独占字节范围锁；blocking 为 false 且被占用时返回 ErrBusy。
 func lockOSFile(path string, blocking bool) (func(), error) {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	f, err := openLockFile(path)
 	if err != nil {
 		return nil, err
 	}

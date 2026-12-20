@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
@@ -243,11 +244,10 @@ const DefaultPlanResultText = "plan updated"
 func PlanInput(plan []PlanStep) map[string]any {
 	steps := make([]any, 0, len(plan))
 	for _, p := range plan {
-		status := p.Status
-		if status == "inProgress" {
-			status = "in_progress"
-		}
-		steps = append(steps, map[string]any{"title": p.Step, "status": status})
+		steps = append(steps, map[string]any{
+			"title":  p.Step,
+			"status": string(bridgeproto.NormalizePlanStatus(p.Status)),
+		})
 	}
 	return map[string]any{"steps": steps}
 }

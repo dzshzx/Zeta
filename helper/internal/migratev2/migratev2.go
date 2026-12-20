@@ -22,6 +22,7 @@ import (
 	"io/fs"
 	"maps"
 	"math"
+	"math/big"
 	"os"
 	"path/filepath"
 	"slices"
@@ -1092,16 +1093,82 @@ func parseSchemaVersionField(obj map[string]any, label string) (ver int, present
 	return int(n), true, nil
 }
 
-func floatToInt64(f float64, raw any) (int64, error) {
-	label := fmt.Sprintf("%v", raw)
-	if s, ok := raw.(json.Number); ok {
-		label = strconv.Quote(s.String())
+const (
+	maxStrictNumberLen = 64
+	maxStrictNumberExp = 30
+)
+
+func isDecimalNumberLiteral(s string) bool {
+	if s == "" {
+		return false
 	}
+	i := 0
+	if s[i] == '+' || s[i] == '-' {
+		i++
+	}
+	digits := 0
+	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+		i++
+		digits++
+	}
+	if i < len(s) && s[i] == '.' {
+		i++
+		for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+			i++
+			digits++
+		}
+	}
+	if digits == 0 {
+		return false
+	}
+	if i < len(s) && (s[i] == 'e' || s[i] == 'E') {
+		i++
+		if i < len(s) && (s[i] == '+' || s[i] == '-') {
+			i++
+		}
+		expDigits := 0
+		for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+			i++
+			expDigits++
+		}
+		if expDigits == 0 {
+			return false
+		}
+	}
+	return i == len(s)
+}
+
+func parseExactNumberInt64(s string) (int64, error) {
+	if n, err := strconv.ParseInt(s, 10, 64); err == nil {
+		return n, nil
+	}
+	// 防 DoS：先限制字面量长度、字符格式与指数范围，避免分数写法（如 "4/2"）或 1e99999999 触发 big.Rat 异常分配。
+	if len(s) > maxStrictNumberLen || !isDecimalNumberLiteral(s) {
+		return 0, fmt.Errorf("值 %q 不是整数", s)
+	}
+	if idx := strings.IndexAny(s, "eE"); idx >= 0 {
+		exp, err := strconv.Atoi(s[idx+1:])
+		if err != nil || exp > maxStrictNumberExp || exp < -maxStrictNumberExp {
+			return 0, fmt.Errorf("值 %q 超出可解析指数范围", s)
+		}
+	}
+	r, ok := new(big.Rat).SetString(s)
+	if !ok || !r.IsInt() {
+		return 0, fmt.Errorf("值 %q 不是整数", s)
+	}
+	if !r.Num().IsInt64() {
+		return 0, fmt.Errorf("值 %q 超出 int64 范围", s)
+	}
+	return r.Num().Int64(), nil
+}
+
+// floatToInt64 仅用于调用方直接传入 Go float64 的情形（超过 2^53 的精确整数须经 json.Number 承载）。
+func floatToInt64(f float64) (int64, error) {
 	if math.IsNaN(f) || math.IsInf(f, 0) || math.Trunc(f) != f {
-		return 0, fmt.Errorf("值 %s 不是整数", label)
+		return 0, fmt.Errorf("值 %v 不是整数", f)
 	}
 	if f < -0x1p63 || f >= 0x1p63 {
-		return 0, fmt.Errorf("值 %s 超出 int64 范围", label)
+		return 0, fmt.Errorf("值 %v 超出 int64 范围", f)
 	}
 	return int64(f), nil
 }
@@ -1109,17 +1176,9 @@ func floatToInt64(f float64, raw any) (int64, error) {
 func strictInt64(v any) (int64, error) {
 	switch x := v.(type) {
 	case json.Number:
-		s := x.String()
-		if n, err := strconv.ParseInt(s, 10, 64); err == nil {
-			return n, nil
-		}
-		f, err := strconv.ParseFloat(s, 64)
-		if err != nil {
-			return 0, fmt.Errorf("值 %q 不是整数", s)
-		}
-		return floatToInt64(f, x)
+		return parseExactNumberInt64(x.String())
 	case float64:
-		return floatToInt64(x, x)
+		return floatToInt64(x)
 	case int64:
 		return x, nil
 	case int:

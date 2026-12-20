@@ -13,6 +13,9 @@ import java.nio.file.attribute.PosixFilePermissions
 import java.security.MessageDigest
 import javax.xml.parsers.DocumentBuilder
 import javax.xml.parsers.DocumentBuilderFactory
+import javax.xml.parsers.ParserConfigurationException
+import javax.xml.parsers.SAXParser
+import javax.xml.parsers.SAXParserFactory
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
@@ -30,6 +33,11 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.xml.sax.EntityResolver
+import org.xml.sax.InputSource
+import org.xml.sax.SAXNotRecognizedException
+import org.xml.sax.SAXNotSupportedException
+import org.xml.sax.helpers.DefaultHandler
 
 class ZetaPrefsMigrationTest {
     @get:Rule val tempDirRule = TestDir("zeta-prefs-migration-test")
@@ -520,9 +528,288 @@ class ZetaPrefsMigrationTest {
                 .trimMargin()
                 .toByteArray(Charsets.UTF_8)
 
-        val parsed = SharedPrefsXmlCodec.parse(xml) { artLikeFactory }
+        val parsed = SharedPrefsXmlCodec.parse(xml, factoryProvider = { artLikeFactory })
         assertEquals(PrefValue.IntVal(2), parsed["schemaVersion"])
         assertEquals(PrefValue.Str("/workspace"), parsed["cwd"])
+    }
+
+    @Test
+    fun parseRejectsDoctypeAndExternalEntitiesWithAndWithoutDisallowDoctypeFeature() {
+        val validXml =
+            """
+            |<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+            |<map>
+            |    <!-- <!DOCTYPE comment should be allowed -->
+            |    <int name="schemaVersion" value="2" />
+            |    <string name="note">&lt;!DOCTYPE html&gt; &amp; 中文</string>
+            |</map>
+            """
+                .trimMargin()
+                .toByteArray(Charsets.UTF_8)
+
+        val doctypeCases =
+            listOf(
+                "internal-dtd-unused" to
+                    """<!DOCTYPE map [ <!ENTITY xxe "pwn"> ]><map><int name="schemaVersion" value="2" /></map>""",
+                "internal-dtd-expanded" to
+                    """<!DOCTYPE map [ <!ENTITY xxe "pwn"> ]><map><int name="schemaVersion" value="2" /><string name="leak">&xxe;</string></map>""",
+                "external-dtd-system" to
+                    """<!DOCTYPE map SYSTEM "file:///etc/hosts"><map><int name="schemaVersion" value="2" /></map>""",
+                "external-entity-ref" to
+                    """<!DOCTYPE map [ <!ENTITY ext SYSTEM "file:///etc/hosts"> ]><map><int name="schemaVersion" value="2" /><string name="leak">&ext;</string></map>""",
+                "external-param-entity" to
+                    """<!DOCTYPE map [ <!ENTITY % pe SYSTEM "file:///etc/hosts"> %pe; ]><map><int name="schemaVersion" value="2" /></map>""",
+                "comment-prefixed-doctype" to
+                    "\n<!-- leading -->\n<!DOCTYPE map SYSTEM \"file:///etc/hosts\"><map><int name=\"schemaVersion\" value=\"2\" /></map>",
+            )
+
+        // 1. 支持 disallow-doctype-decl 的 DOM 工厂（JVM 默认 Xerces）
+        val validDefault = SharedPrefsXmlCodec.parse(validXml)
+        assertEquals(PrefValue.IntVal(2), validDefault["schemaVersion"])
+        assertEquals(PrefValue.Str("<!DOCTYPE html> & 中文"), validDefault["note"])
+        assertEquals(2, SharedPrefsXmlCodec.scanSchemaVersionFast(validXml))
+        for ((name, xml) in doctypeCases) {
+            val bytes = xml.toByteArray(Charsets.UTF_8)
+            assertThrows(
+                "受支持 disallow-doctype-decl 时 $name 必须抛 MigrationException",
+                MigrationException::class.java,
+            ) {
+                SharedPrefsXmlCodec.parse(bytes)
+            }
+            assertNull(
+                "快路径扫描器对 $name 必须返回 null",
+                SharedPrefsXmlCodec.scanSchemaVersionFast(bytes),
+            )
+        }
+
+        // 2. 不支持 disallow-doctype-decl / load-external-dtd / external-*-entities 的 DOM 工厂
+        // （模拟 Android ART org.apache.harmony.xml.parsers.DocumentBuilderFactoryImpl）
+        fun artLikeDomFactory(): DocumentBuilderFactory {
+            val delegate = DocumentBuilderFactory.newInstance()
+            return object : DocumentBuilderFactory() {
+                override fun newDocumentBuilder(): DocumentBuilder = delegate.newDocumentBuilder()
+
+                override fun setAttribute(name: String?, value: Any?) =
+                    delegate.setAttribute(name, value)
+
+                override fun getAttribute(name: String?): Any? = delegate.getAttribute(name)
+
+                override fun setFeature(name: String?, value: Boolean) {
+                    if (
+                        name in
+                            setOf(
+                                javax.xml.XMLConstants.FEATURE_SECURE_PROCESSING,
+                                "http://apache.org/xml/features/disallow-doctype-decl",
+                                "http://apache.org/xml/features/nonvalidating/load-external-dtd",
+                                "http://xml.org/sax/features/external-general-entities",
+                                "http://xml.org/sax/features/external-parameter-entities",
+                            )
+                    ) {
+                        throw ParserConfigurationException(name)
+                    }
+                    delegate.setFeature(name, value)
+                }
+
+                override fun getFeature(name: String?): Boolean = delegate.getFeature(name)
+
+                override fun setXIncludeAware(state: Boolean) {
+                    throw UnsupportedOperationException("xinclude unsupported on ART")
+                }
+            }
+        }
+
+        fun artLikeSaxFactory(): SAXParserFactory {
+            val delegate = SAXParserFactory.newInstance()
+            return object : SAXParserFactory() {
+                override fun newSAXParser(): SAXParser = delegate.newSAXParser()
+
+                override fun setFeature(name: String?, value: Boolean) {
+                    if (
+                        name in
+                            setOf(
+                                javax.xml.XMLConstants.FEATURE_SECURE_PROCESSING,
+                                "http://apache.org/xml/features/disallow-doctype-decl",
+                                "http://apache.org/xml/features/nonvalidating/load-external-dtd",
+                            )
+                    ) {
+                        throw SAXNotRecognizedException(name)
+                    }
+                    delegate.setFeature(name, value)
+                }
+
+                override fun getFeature(name: String?): Boolean = delegate.getFeature(name)
+
+                override fun setXIncludeAware(state: Boolean) {
+                    throw UnsupportedOperationException("xinclude unsupported on ART")
+                }
+            }
+        }
+
+        val validArt =
+            SharedPrefsXmlCodec.parse(
+                validXml,
+                factoryProvider = ::artLikeDomFactory,
+                saxFactoryProvider = ::artLikeSaxFactory,
+            )
+        assertEquals(PrefValue.IntVal(2), validArt["schemaVersion"])
+        assertEquals(PrefValue.Str("<!DOCTYPE html> & 中文"), validArt["note"])
+
+        for ((name, xml) in doctypeCases) {
+            val bytes = xml.toByteArray(Charsets.UTF_8)
+            assertThrows(
+                "不支持 disallow-doctype-decl 的 ART 工厂对 $name 必须 fail-closed",
+                MigrationException::class.java,
+            ) {
+                SharedPrefsXmlCodec.parse(
+                    bytes,
+                    factoryProvider = ::artLikeDomFactory,
+                    saxFactoryProvider = ::artLikeSaxFactory,
+                )
+            }
+        }
+
+        // 3. DOM 不支持 disallow-doctype-decl 且 SAX 同时不支持 disallow-doctype-decl 与 lexical-handler 时直接
+        // fail-closed
+        fun blindSaxFactory(): SAXParserFactory {
+            val delegate = SAXParserFactory.newInstance()
+            return object : SAXParserFactory() {
+                override fun newSAXParser(): SAXParser {
+                    val inner = delegate.newSAXParser()
+                    return object : SAXParser() {
+                        @Deprecated("Deprecated in Java") override fun getParser() = inner.parser
+
+                        override fun getXMLReader() = inner.xmlReader
+
+                        override fun isNamespaceAware() = inner.isNamespaceAware
+
+                        override fun isValidating() = inner.isValidating
+
+                        override fun setProperty(name: String?, value: Any?) {
+                            if (name == "http://xml.org/sax/properties/lexical-handler") {
+                                throw SAXNotRecognizedException(name)
+                            }
+                            inner.setProperty(name, value)
+                        }
+
+                        override fun getProperty(name: String?) = inner.getProperty(name)
+                    }
+                }
+
+                override fun setFeature(name: String?, value: Boolean) {
+                    if (name == "http://apache.org/xml/features/disallow-doctype-decl") {
+                        throw SAXNotSupportedException(name)
+                    }
+                    delegate.setFeature(name, value)
+                }
+
+                override fun getFeature(name: String?): Boolean = delegate.getFeature(name)
+            }
+        }
+        assertThrows(
+            "DOM 无 disallow-doctype-decl 且 SAX 无 DTD 防护时必须 fail-closed 拒绝",
+            MigrationException::class.java,
+        ) {
+            SharedPrefsXmlCodec.parse(
+                validXml,
+                factoryProvider = ::artLikeDomFactory,
+                saxFactoryProvider = ::blindSaxFactory,
+            )
+        }
+
+        // 4. 即使前置 SAX 被绕过/放行，DOM 解析后的 doc.doctype != null 检查仍须独立拦截
+        fun noopSaxFactory(): SAXParserFactory {
+            val delegate = SAXParserFactory.newInstance()
+            return object : SAXParserFactory() {
+                override fun newSAXParser(): SAXParser {
+                    val inner = delegate.newSAXParser()
+                    return object : SAXParser() {
+                        @Deprecated("Deprecated in Java") override fun getParser() = inner.parser
+
+                        override fun getXMLReader() = inner.xmlReader
+
+                        override fun isNamespaceAware() = inner.isNamespaceAware
+
+                        override fun isValidating() = inner.isValidating
+
+                        override fun setProperty(name: String?, value: Any?) {}
+
+                        override fun getProperty(name: String?) = inner.getProperty(name)
+
+                        override fun parse(isInput: java.io.InputStream?, dh: DefaultHandler?) {
+                            // 模拟异常/损坏的 SAX 预检未抛出异常
+                        }
+                    }
+                }
+
+                override fun setFeature(name: String?, value: Boolean) = Unit
+
+                override fun getFeature(name: String?): Boolean = true
+            }
+        }
+        assertThrows(
+            "SAX 预检放行时 doc.doctype != null 防线仍必须独立拒绝内部 DTD",
+            MigrationException::class.java,
+        ) {
+            SharedPrefsXmlCodec.parse(
+                doctypeCases.first().second.toByteArray(Charsets.UTF_8),
+                factoryProvider = ::artLikeDomFactory,
+                saxFactoryProvider = ::noopSaxFactory,
+            )
+        }
+
+        // 5. EntityResolver 必须始终挂载并阻断任何外部实体解析回调
+        var resolverInvoked = false
+        val resolverTriggeringFactory =
+            object : DocumentBuilderFactory() {
+                private val delegate = DocumentBuilderFactory.newInstance()
+
+                override fun newDocumentBuilder(): DocumentBuilder {
+                    val inner = delegate.newDocumentBuilder()
+                    return object : DocumentBuilder() {
+                        private var resolver: EntityResolver? = null
+
+                        override fun parse(input: InputSource?): org.w3c.dom.Document {
+                            resolverInvoked = true
+                            val r = resolver ?: error("EntityResolver 未挂载")
+                            r.resolveEntity(null, "file:///etc/hosts")
+                            error("EntityResolver 必须抛异常阻断外部实体")
+                        }
+
+                        override fun isNamespaceAware() = inner.isNamespaceAware
+
+                        override fun isValidating() = inner.isValidating
+
+                        override fun setEntityResolver(er: EntityResolver?) {
+                            resolver = er
+                            inner.setEntityResolver(er)
+                        }
+
+                        override fun setErrorHandler(eh: org.xml.sax.ErrorHandler?) =
+                            inner.setErrorHandler(eh)
+
+                        override fun newDocument() = inner.newDocument()
+
+                        override fun getDOMImplementation() = inner.domImplementation
+                    }
+                }
+
+                override fun setAttribute(name: String?, value: Any?) =
+                    delegate.setAttribute(name, value)
+
+                override fun getAttribute(name: String?): Any? = delegate.getAttribute(name)
+
+                override fun setFeature(name: String?, value: Boolean) =
+                    delegate.setFeature(name, value)
+
+                override fun getFeature(name: String?): Boolean = delegate.getFeature(name)
+            }
+        assertThrows(
+            "触发 EntityResolver 时必须抛 MigrationException 阻断外部 I/O",
+            MigrationException::class.java,
+        ) {
+            SharedPrefsXmlCodec.parse(validXml, factoryProvider = { resolverTriggeringFactory })
+        }
+        assertTrue("DocumentBuilder 必须已挂载并触发 fail-closed EntityResolver", resolverInvoked)
     }
 
     @Test

@@ -73,14 +73,29 @@ func prepareLockTarget(lockPath string) (string, error) {
 	if lockPath == "" {
 		return "", os.ErrInvalid
 	}
-	target, err := ResolveWritePath(lockPath)
+	abs := lockPath
+	if !filepath.IsAbs(abs) {
+		wd, err := os.Getwd()
+		if err != nil {
+			return "", err
+		}
+		abs = filepath.Join(wd, abs)
+	}
+	abs = filepath.Clean(abs)
+	// 先解析父目录中的符号链接（如 macOS /var -> /private/var 或软链数据目录），
+	// 保留最终锁文件名交由 openLockFile（Unix 携带 O_NOFOLLOW）打开，拒绝符号链接锁文件。
+	parent, base := filepath.Dir(abs), filepath.Base(abs)
+	if base == "." || base == ".." || base == string(filepath.Separator) || (runtime.GOOS == "windows" && base == `\`) {
+		return ResolveWritePath(abs)
+	}
+	realDir, err := ResolveWritePath(parent)
 	if err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+	if err := os.MkdirAll(realDir, 0o700); err != nil {
 		return "", err
 	}
-	return target, nil
+	return filepath.Join(realDir, base), nil
 }
 
 func acquireFileLock(lockPath string, blocking bool) (func(), error) {
@@ -110,7 +125,8 @@ func acquireFileLock(lockPath string, blocking bool) (func(), error) {
 
 // LockFile 拿住 lockPath 这把锁（进程内互斥锁 + 跨进程文件锁：Unix 为 flock，Windows 为 LockFileEx），
 // 拿到前一直等，返回放开锁的回调。
-// 进程内按解析符号链接后的锁文件路径键控互斥锁，避免进程内锁与跨进程文件锁割裂。锁不可重入。
+// 进程内按解析父目录符号链接后的锁文件路径键控互斥锁，避免进程内锁与跨进程文件锁割裂。
+// 最终锁文件本身不应为符号链接（Unix 平台打开时使用 O_NOFOLLOW 拒绝）。锁不可重入。
 // 锁要跨函数拿着、或拿锁的出错要另外报时用它，其余用 WithFileLock。
 func LockFile(lockPath string) (func(), error) {
 	return acquireFileLock(lockPath, true)
@@ -196,7 +212,7 @@ func lockFileContext(ctx context.Context, lockPath string) (func(), error) {
 			procLocked = true
 		}
 		if file == nil {
-			f, err := os.OpenFile(target, os.O_CREATE|os.O_RDWR, 0o600)
+			f, err := openLockFile(target)
 			if err != nil {
 				return nil, err
 			}

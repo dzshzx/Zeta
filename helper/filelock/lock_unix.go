@@ -36,9 +36,14 @@ func tryLockOSHandle(f *os.File) error {
 	return err
 }
 
+// openLockFile 以不跟随符号链接的方式打开或创建锁文件，防止符号链接跟随与 TOCTOU 绕过。
+func openLockFile(path string) (*os.File, error) {
+	return os.OpenFile(path, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0o600)
+}
+
 // lockOSFile 打开 path 并加跨进程独占 flock（处理 EINTR 重试）；blocking 为 false 且被占用时返回 ErrBusy。
 func lockOSFile(path string, blocking bool) (func(), error) {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	f, err := openLockFile(path)
 	if err != nil {
 		return nil, err
 	}

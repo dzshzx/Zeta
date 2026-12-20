@@ -107,11 +107,11 @@ func TestWithFileLockSerializesGoroutinesAndCleansEntries(t *testing.T) {
 	lockPath := filepath.Join(dir, "state", "settings.lock")
 	altPath := lockPath
 	if runtime.GOOS != "windows" {
-		linkLock := filepath.Join(dir, "link.lock")
-		if err := os.Symlink(lockPath, linkLock); err != nil {
+		linkDir := filepath.Join(dir, "link-state")
+		if err := os.Symlink(filepath.Dir(lockPath), linkDir); err != nil {
 			t.Fatal(err)
 		}
-		altPath = linkLock
+		altPath = filepath.Join(linkDir, "settings.lock")
 	}
 
 	const workers = 12
@@ -528,5 +528,165 @@ func TestResolveWritePathPreservesBackslashOnUnix(t *testing.T) {
 	}
 	if !strings.HasSuffix(got, `/a\b.lock`) {
 		t.Fatalf("Unix 含反斜杠文件名不应被拆分: got %q, want suffix /a\\b.lock", got)
+	}
+}
+
+func TestSymlinkParentDirLockWorks(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlink creation requires elevated privilege on windows")
+	}
+	dir := t.TempDir()
+	realDir := filepath.Join(dir, "real-state")
+	if err := os.MkdirAll(realDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	aliasDir := filepath.Join(dir, "alias-state")
+	if err := os.Symlink(realDir, aliasDir); err != nil {
+		t.Fatal(err)
+	}
+	realLock := filepath.Join(realDir, "app.lock")
+	aliasLock := filepath.Join(aliasDir, "app.lock")
+
+	unlock, err := LockFile(aliasLock)
+	if err != nil {
+		t.Fatalf("LockFile(aliasLock) err = %v", err)
+	}
+	if _, err := TryLock(realLock); !errors.Is(err, ErrBusy) {
+		unlock()
+		t.Fatalf("TryLock(realLock) while aliasLock held err = %v, want ErrBusy", err)
+	}
+	unlock()
+
+	if err := WithFileLockContext(context.Background(), aliasLock, func() error { return nil }); err != nil {
+		t.Fatalf("WithFileLockContext(aliasLock) err = %v", err)
+	}
+
+	// 符号链接父目录指向尚不存在的真实目录时，应创建真实目录并正常加锁。
+	missingRealDir := filepath.Join(dir, "missing-real-state")
+	missingAliasDir := filepath.Join(dir, "missing-alias-state")
+	if err := os.Symlink(missingRealDir, missingAliasDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := WithFileLock(filepath.Join(missingAliasDir, "new.lock"), func() error { return nil }); err != nil {
+		t.Fatalf("WithFileLock(missingAliasDir/new.lock) err = %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(missingRealDir, "new.lock")); err != nil {
+		t.Fatalf("真实父目录下的锁文件应已创建：%v", err)
+	}
+
+	key, err := prepareLockTarget(realLock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fileLocks.mu.Lock()
+	_, leftover := fileLocks.m[key]
+	fileLocks.mu.Unlock()
+	if leftover {
+		t.Fatalf("符号链接父目录锁释放后仍残留条目：%q", key)
+	}
+}
+
+func TestLockRejectsSymlinkLockFileAndCleansState(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("O_NOFOLLOW symlink rejection is Unix-only")
+	}
+	dir := t.TempDir()
+	existingTarget := filepath.Join(dir, "target.txt")
+	if err := os.WriteFile(existingTarget, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	existingLink := filepath.Join(dir, "existing.lock")
+	if err := os.Symlink(existingTarget, existingLink); err != nil {
+		t.Fatal(err)
+	}
+
+	missingTargetDir := filepath.Join(dir, "missing-dir")
+	danglingTarget := filepath.Join(missingTargetDir, "created.lock")
+	danglingLink := filepath.Join(dir, "dangling.lock")
+	if err := os.Symlink(danglingTarget, danglingLink); err != nil {
+		t.Fatal(err)
+	}
+
+	realDir := filepath.Join(dir, "real-dir")
+	if err := os.Mkdir(realDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dirLink := filepath.Join(dir, "dir-link")
+	if err := os.Symlink(realDir, dirLink); err != nil {
+		t.Fatal(err)
+	}
+
+	apis := []struct {
+		name string
+		fn   func(string) error
+	}{
+		{"LockFile", func(p string) error {
+			u, err := LockFile(p)
+			if err == nil {
+				u()
+			}
+			return err
+		}},
+		{"TryLock", func(p string) error {
+			u, err := TryLock(p)
+			if err == nil {
+				u()
+			}
+			return err
+		}},
+		{"WithFileLock", func(p string) error {
+			return WithFileLock(p, func() error { return nil })
+		}},
+		{"WithFileLockContext", func(p string) error {
+			return WithFileLockContext(context.Background(), p, func() error { return nil })
+		}},
+	}
+
+	for _, tc := range []struct {
+		name string
+		path string
+	}{
+		{"existing_target_symlink", existingLink},
+		{"dangling_symlink", danglingLink},
+		{"trailing_sep_dir_symlink", dirLink + string(filepath.Separator)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			key, err := prepareLockTarget(tc.path)
+			if err != nil {
+				t.Fatalf("prepareLockTarget(%q) err = %v", tc.path, err)
+			}
+			for _, api := range apis {
+				if err := api.fn(tc.path); !errors.Is(err, lockLoopErr) {
+					t.Errorf("%s(%q) err = %v, want %v", api.name, tc.path, err, lockLoopErr)
+				}
+				fileLocks.mu.Lock()
+				_, leftover := fileLocks.m[key]
+				fileLocks.mu.Unlock()
+				if leftover {
+					t.Errorf("%s(%q) 失败后 fileLocks.m 仍残留条目：%q", api.name, tc.path, key)
+				}
+
+				entry := acquireEntry(key)
+				if err := api.fn(tc.path); !errors.Is(err, lockLoopErr) {
+					t.Errorf("%s(%q) with extra ref err = %v, want %v", api.name, tc.path, err, lockLoopErr)
+				}
+				if !entry.mu.TryLock() {
+					releaseEntryRef(key, entry)
+					t.Fatalf("%s(%q) 失败后 entry.mu 未解锁", api.name, tc.path)
+				}
+				entry.mu.Unlock()
+				releaseEntryRef(key, entry)
+			}
+		})
+	}
+
+	if _, err := os.Lstat(danglingTarget); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("悬空符号链接目标不应被创建：err = %v", err)
+	}
+	if _, err := os.Lstat(missingTargetDir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("悬空符号链接目标父目录不应被创建：err = %v", err)
+	}
+	if got, err := os.ReadFile(existingTarget); err != nil || string(got) != "keep" {
+		t.Fatalf("已存在符号链接目标内容不应被改动：got=%q err=%v", got, err)
 	}
 }
