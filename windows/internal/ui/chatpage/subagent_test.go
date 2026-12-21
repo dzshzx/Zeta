@@ -91,7 +91,7 @@ func TestSubagentPageFromATask(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
 	f.push(`"busy":true,` + twoTasks)
-	f.click(t, "后台任务")
+	tester.Update(f.tt, f.app.pane.openTasks)
 	f.click(t, "查找读配置的地方")
 	f.see(t, "查找读配置的地方", "Explore", "6 秒", "所属对话", "找出所有直接读 config 文件的地方")
 	f.notSee(t, "停止这个任务")
@@ -139,7 +139,7 @@ func TestSubagentPageStopsATask(t *testing.T) {
 	f.push(`"busy":true,"process":true,"agent_control":"task","tasks":[
 {"id":"a1","type":"local_agent","kind":"agent","description":"查找读配置的地方","command":"找出所有直接读 config 文件的地方","agent_type":"Explore",
  "tool_use_id":"toolu_a1","started_at":` + ms(now.Add(-65*time.Second)) + `,"state":"running","running":true,"readable":false}]`)
-	f.click(t, "后台任务")
+	tester.Update(f.tt, f.app.pane.openTasks)
 	f.click(t, "查找读配置的地方")
 	f.see(t, "1 分 05 秒", "停止这个任务")
 	f.click(t, "停止这个任务")

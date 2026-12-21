@@ -187,6 +187,97 @@ func TestBackgroundChatsAreRunningSessionsOtherThanTheOpenOne(t *testing.T) {
 	}
 }
 
+func TestActiveChatsStaysConstantAcrossConversationSwitches(t *testing.T) {
+	d := hubtest.NewDevices()
+	h, _ := newHub(t, d)
+	a, _ := h.AddHost("a", "", d.Found("a"))
+	b, _ := h.AddHost("b", "", d.Found("b"))
+	h.ListOnly(a.ID)
+	d.Push(a.ID, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
+		{ID: "bg", Title: "后台", Updated: 10},
+		{ID: "wait", Title: "待确认", Updated: 30},
+		{ID: "ans", Title: "回答中", Updated: 20},
+		{ID: "idle", Title: "闲置", Updated: 40},
+	}})
+	d.PushActivity(a.ID, map[string]hostlink.Activity{
+		"bg":   {State: "background", Tasks: 3},
+		"wait": {State: "waiting"},
+		"ans":  {State: "answering"},
+		"idle": {State: "idle"},
+	})
+	d.PushActivity(b.ID, map[string]hostlink.Activity{"b1": {State: "answering"}})
+
+	wantOrder := []string{"wait", "ans", "bg"}
+	checkOrder := func(name string, got []ActiveChat, wantCurrent string) {
+		t.Helper()
+		var ids []string
+		var currentID string
+		for _, c := range got {
+			ids = append(ids, c.Session.ID)
+			if c.Current {
+				if currentID != "" {
+					t.Fatalf("%s: 多个 Current 标记：%+v", name, got)
+				}
+				currentID = c.Session.ID
+			}
+		}
+		if !reflect.DeepEqual(ids, wantOrder) || currentID != wantCurrent {
+			t.Fatalf("%s: ids=%v (want %v), current=%q (want %q)", name, ids, wantOrder, currentID, wantCurrent)
+		}
+	}
+
+	// 无前台会话
+	checkOrder("none", h.ActiveChats(hostlink.Session{}, Local{}), "")
+	// 切到各活跃会话（含刚 OpenSession 尚未拿到 local 状态）
+	h.OpenSession(hostlink.Session{ID: "ans", Backend: a.ID})
+	checkOrder("ans-no-local", h.ActiveChats(hostlink.Session{ID: "ans", Backend: a.ID}, Local{}), "ans")
+	checkOrder("ans-with-local", h.ActiveChats(hostlink.Session{ID: "ans", Backend: a.ID}, Local{Busy: true, Tasks: 2}), "ans")
+	// 列表里已有最新标题时不被 current 的旧标题覆盖
+	renamed := h.ActiveChats(hostlink.Session{ID: "ans", Backend: a.ID, Title: "旧标题"}, Local{})
+	if renamed[1].Session.Title != "回答中" {
+		t.Fatalf("应保留列表最新标题：%q", renamed[1].Session.Title)
+	}
+	// 切到后台会话、闲置会话与空白新会话：数量和顺序保持恒定
+	h.OpenSession(hostlink.Session{ID: "bg", Backend: a.ID})
+	checkOrder("bg", h.ActiveChats(hostlink.Session{ID: "bg", Backend: a.ID}, Local{Tasks: 3}), "bg")
+	h.OpenSession(hostlink.Session{ID: "idle", Backend: a.ID})
+	checkOrder("idle", h.ActiveChats(hostlink.Session{ID: "idle", Backend: a.ID}, Local{}), "")
+	h.OpenSession(hostlink.Session{Backend: a.ID})
+	checkOrder("blank", h.ActiveChats(hostlink.Session{Backend: a.ID}, Local{}), "")
+
+	// 尚未分配 Session.ID 的新对话开始回答/跑任务时立即计入，拿到 ID 且收到 activity 后合并去重
+	fresh := hostlink.Session{Backend: a.ID, Title: "新对话标题"}
+	gotFresh := h.ActiveChats(fresh, Local{Busy: true})
+	if len(gotFresh) != 4 || !gotFresh[3].Current || gotFresh[3].Session.Title != "新对话标题" || gotFresh[3].Activity.State != "answering" {
+		t.Fatalf("新对话回答中应计入：%+v", gotFresh)
+	}
+	gotFreshTasks := h.ActiveChats(fresh, Local{Tasks: 1})
+	if len(gotFreshTasks) != 4 || !gotFreshTasks[3].Current || gotFreshTasks[3].Activity.State != "background" || gotFreshTasks[3].Activity.Tasks != 1 {
+		t.Fatalf("新对话跑后台任务应计入：%+v", gotFreshTasks)
+	}
+	d.PushActivity(a.ID, map[string]hostlink.Activity{
+		"bg":   {State: "background", Tasks: 3},
+		"wait": {State: "waiting"},
+		"ans":  {State: "answering"},
+		"idle": {State: "idle"},
+		"new1": {State: "answering"},
+	})
+	assigned := hostlink.Session{Backend: a.ID, ID: "new1", Title: "新对话标题"}
+	gotAssigned := h.ActiveChats(assigned, Local{Busy: true})
+	if len(gotAssigned) != 4 || !gotAssigned[3].Current || gotAssigned[3].Session.ID != "new1" {
+		t.Fatalf("拿到会话号后应合并去重：%+v", gotAssigned)
+	}
+
+	// 设备范围过滤：ListOnly(a.ID) 时即使 current 在 b.ID 上也只返回 a.ID 的活跃对话
+	if got := h.ActiveChats(hostlink.Session{Backend: b.ID, ID: "b1"}, Local{Busy: true}); len(got) != 4 {
+		t.Fatalf("ListOnly(a.ID) 不应包含 b.ID：%d %+v", len(got), got)
+	}
+	h.ListAll()
+	if got := h.ActiveChats(hostlink.Session{Backend: b.ID, ID: "b1"}, Local{Busy: true}); len(got) != 5 {
+		t.Fatalf("ListAll() 应包含 b.ID：%d %+v", len(got), got)
+	}
+}
+
 func TestSearchMergesOlderExtraHitsAndLookup(t *testing.T) {
 	d := hubtest.NewDevices()
 	d.OnChat = func(l *hubtest.ChatLink) { l.Connect() }

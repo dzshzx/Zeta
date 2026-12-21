@@ -48,8 +48,8 @@ func TestSwarmEntryAndNoEmptyGroup(t *testing.T) {
 	f.newChat(t)
 	f.push(`"process":true,` + sampleSwarmStateJSON)
 
-	// 侧栏「后台任务」计数包含 Swarm.WorkingCount（1），且无重复计数。
-	if count, tip := f.entry(t); count != "1" || tip != "1 个任务在运行" {
+	// 侧栏「进行中」计入当前对话（Swarm.WorkingCount=1）。
+	if count, tip := f.entry(t); count != "1" || tip != "1 个运行后台任务" {
 		t.Fatalf("侧栏入口：count=%q tip=%q", count, tip)
 	}
 	f.see(t, "协同 1", "Sample Swarm", "alpha", "打开消息板与分工")
@@ -69,7 +69,7 @@ func TestSwarmEntryAndNoEmptyGroup(t *testing.T) {
 	}
 	f.see(t, "消息")
 
-	f.click(t, "后台任务")
+	tester.Update(f.tt, func() { f.app.openWorkspace(f.app.pane, wsTasks) })
 	f.see(t, "协同工作板", "Sample Swarm", "1 工作中 · 2 等待 · 1 已终止", "1 条告警")
 	f.notSee(t, "暂无后台任务", "Gemini 4 Neon (High)")
 
@@ -87,8 +87,8 @@ func TestSwarmWithOrdinaryTasks(t *testing.T) {
 	f.devices.PushActivity(f.id, map[string]hostlink.Activity{"s1": {State: "answering", Tasks: 1}})
 	f.push(twoTasks + `,` + sampleSwarmStateJSON)
 
-	// 侧栏：1 个后台对话 + 1 个普通运行任务 + 1 个 swarm 工作中成员 = 3。
-	if count, tip := f.entry(t); count != "3" || tip != "1 个对话 · 2 个任务在运行" {
+	// 侧栏：s1 正在回答 + 当前对话跑后台任务/协同成员 = 2 个进行中对话。
+	if count, tip := f.entry(t); count != "2" || tip != "1 个正在回答 · 1 个运行后台任务" {
 		t.Fatalf("侧栏计数：count=%q tip=%q", count, tip)
 	}
 	f.see(t, "后台 2", "后台运行", "1 运行中", "alpha", "监听构建日志", "查看后台任务")
@@ -276,7 +276,7 @@ func TestSwarmRemoteUnsupportedAndReadError(t *testing.T) {
 	f := newWideChatFixture(t)
 	f.newChat(t)
 	f.push(`"process":true,"swarm":{"title":"Cloud Swarm","remoteUnsupported":true,"backend":"cloud-vm","members":[]}`)
-	f.click(t, "后台任务")
+	tester.Update(f.tt, func() { f.app.openWorkspace(f.app.pane, wsTasks) })
 	f.click(t, "Cloud Swarm")
 	f.pushEvent(`{"type":"conv.swarm","conv":"w1","full":true,"title":"Cloud Swarm","backend":"cloud-vm","remoteUnsupported":true,"members":[],"messages":[]}`)
 	f.see(t, "Cloud Swarm", "这个协同工作板的成员在远端环境 cloud-vm 上，Zeta 暂时只能查看本机的协同工作板")

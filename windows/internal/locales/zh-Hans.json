@@ -3166,25 +3166,15 @@
   },
   "tasksTitle": "后台任务",
   "@tasksTitle": {
-    "description": "侧栏的后台任务入口、后台任务面板和任务列表页的标题。"
+    "description": "当前对话后台任务列表页与任务详情回退标题。"
   },
-  "tasksBackgroundChatsFooter": "侧栏所列设备中，正在回答、等待确认或运行后台任务的其他对话（含手机端发起的对话）。点击即可切换。",
-  "@tasksBackgroundChatsFooter": {
-    "description": "后台任务面板里「后台对话」一组下面的说明。"
+  "activeChatsTitle": "进行中",
+  "@activeChatsTitle": {
+    "description": "侧栏顶部的全局进行中对话入口、菜单项及面板标题。"
   },
-  "tasksCurrentChat": "{title}（当前对话）",
-  "@tasksCurrentChat": {
-    "description": "后台任务面板里当前对话的任务一组的标题。",
-    "placeholders": {
-      "title": {
-        "type": "String",
-        "example": "修登录页"
-      }
-    }
-  },
-  "tasksBackgroundChats": "后台对话 · {count}",
-  "@tasksBackgroundChats": {
-    "description": "后台任务面板里「后台对话」一组的标题，count 是个数。",
+  "activeChatsGroup": "进行中的对话 · {count}",
+  "@activeChatsGroup": {
+    "description": "进行中面板里进行中对话一组的标题，count 是个数。",
     "placeholders": {
       "count": {
         "type": "int",
@@ -3192,9 +3182,53 @@
       }
     }
   },
-  "tasksNoBackgroundChats": "暂无后台运行的对话",
-  "@tasksNoBackgroundChats": {
-    "description": "「后台对话」一组里一个都没有时的一行。"
+  "activeChatsFooter": "侧栏所列设备中，正在回答、等待确认或运行后台任务的全部对话（含当前对话与手机端发起的对话）。点击即可切换；单个对话内的子代理与后台任务可在对话右侧「摘要」或「工作区」查看。",
+  "@activeChatsFooter": {
+    "description": "进行中面板里对话一组下面的说明。"
+  },
+  "activeChatsNone": "暂无进行中的对话",
+  "@activeChatsNone": {
+    "description": "进行中面板里没有进行中对话时的一行。"
+  },
+  "activeChatsSummaryWaiting": "{count, plural, other {# 个待确认}}",
+  "@activeChatsSummaryWaiting": {
+    "description": "侧栏进行中入口的悬停说明里的一段：几个对话在等确认。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "activeChatsSummaryAnswering": "{count, plural, other {# 个正在回答}}",
+  "@activeChatsSummaryAnswering": {
+    "description": "侧栏进行中入口的悬停说明里的一段：几个对话正在回答。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "activeChatsSummaryBackground": "{count, plural, other {# 个运行后台任务}}",
+  "@activeChatsSummaryBackground": {
+    "description": "侧栏进行中入口的悬停说明里的一段：几个对话正在运行后台任务。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "tasksCurrentChat": "{title}（当前对话）",
+  "@tasksCurrentChat": {
+    "description": "进行中面板里当前前台对话一行的标题。",
+    "placeholders": {
+      "title": {
+        "type": "String",
+        "example": "修登录页"
+      }
+    }
   },
   "tasksNone": "暂无后台任务",
   "@tasksNone": {
@@ -3451,26 +3485,6 @@
   "tasksChatEnding": "已结束，稍后收起",
   "@tasksChatEnding": {
     "description": "后台对话一行的状态：都结束了，过一会儿从列表里收起。"
-  },
-  "tasksSummaryChats": "{count, plural, other {# 个对话}}",
-  "@tasksSummaryChats": {
-    "description": "侧栏后台任务入口的悬停说明里的一段：几个后台对话。",
-    "placeholders": {
-      "count": {
-        "type": "int",
-        "example": "2"
-      }
-    }
-  },
-  "tasksSummaryRunningTasks": "{count, plural, other {# 个任务在运行}}",
-  "@tasksSummaryRunningTasks": {
-    "description": "侧栏后台任务入口的悬停说明里的一段：几个任务在运行。",
-    "placeholders": {
-      "count": {
-        "type": "int",
-        "example": "3"
-      }
-    }
   },
   "tasksSummaryFinishedTasks": "{count, plural, other {# 个任务已结束}}",
   "@tasksSummaryFinishedTasks": {

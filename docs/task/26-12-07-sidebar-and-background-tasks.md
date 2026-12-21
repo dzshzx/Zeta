@@ -13,7 +13,7 @@
 
 ## 后台任务入口统一
 
-- **现状**：单对话的 `BackgroundStatus`（含 `Extra`、`Order` 与 `swarmBoards` 汇总）已在 `hub/chat/background.go` 统一并经 `hub/mobile/state.go` 下发；剩余缺口为侧栏顶部跨对话「后台任务」全局入口汇总仍分散在各端统计（Android `BackgroundTasksScreen.kt` 与 Windows `windows/internal/ui/chatpage/alltasks.go`），且 `hub/mobile/state.go`、`hub/mobile/sessions.go` 仍调用 `hub.SessionLabel` 未统一改用 `SessionTitle`。
+- **现状**：单对话的 `BackgroundStatus`（含 `Extra`、`Order` 与 `swarmBoards` 汇总）已在 `hub/chat/background.go` 统一并经 `hub/mobile/state.go` 下发；桌面端侧栏顶部入口已拆分为与主窗口所选对话无关的全局「进行中」对话入口（`hub.ActiveChats` + `windows/internal/ui/chatpage/alltasks.go`），单对话任务统一归右侧摘要与工作区；剩余缺口聚焦 `hub/mobile` 与 Android 侧栏入口汇总（Android `BackgroundTasksScreen.kt`），且 `hub/mobile/state.go`、`hub/mobile/sessions.go` 仍调用 `hub.SessionLabel` 未统一改用 `SessionTitle`。
 - **验收**：中枢与双端单元测试覆盖跨对话入口计数和显隐，两端均消费统一字段。
 
 ## Android 侧栏切 pinKey 与导出迁中枢

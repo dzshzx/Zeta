@@ -323,7 +323,7 @@ func TestNarrowNavigationReturnsToChat(t *testing.T) {
 		t.Fatalf("退出窄窗口搜索后草稿为 %q", in.Value)
 	}
 	f.tt.Key(ui.Cmd, ui.KeyB)
-	f.click(t, locales.TasksTitle())
+	f.click(t, locales.ActiveChatsTitle())
 	f.tt.Frame()
 	toggle, hasToggle := f.tt.Find(locales.LayoutShowSidebar())
 	back, hasBack := f.tt.Find(locales.WidgetBack())

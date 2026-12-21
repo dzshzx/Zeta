@@ -117,7 +117,7 @@ func (a *App) searchActions() []searchAction {
 		}
 	}
 	return append(actions,
-		searchAction{locales.TasksTitle(), "", "", widget.IconTimer, a.chat.OpenAllTasks},
+		searchAction{locales.ActiveChatsTitle(), "", "", widget.IconTimer, a.chat.OpenAllTasks},
 		searchAction{locales.ShortcutToggleSidebar(), "Ctrl+B", "Ctrl+Shift+S", widget.IconSidebar, func() { a.leaveSettings(); a.toggleSidebar() }},
 		searchAction{locales.SidebarManageDevices(), "", "", widget.IconServer, func() { a.open(pageSettings) }},
 		searchAction{locales.CommonSettings(), "Ctrl+,", "", widget.IconSettings, func() { a.open(pageSettings) }})

@@ -8,6 +8,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -128,7 +129,7 @@ func TestWorkflowRunInRailAndStream(t *testing.T) {
 	f.push(cleanupEnded)
 	f.notSee(t, "查看每个子代理", "工作流 2")
 	f.see(t, "10 个子代理 · 1 个失败 · 5 分 20 秒")
-	f.click(t, "后台任务")
+	tester.Update(f.tt, func() { f.app.openWorkspace(f.app.pane, wsTasks) })
 	f.see(t, "工作流", "10 个子代理 · 1 个失败 · 5 分 20 秒", "已完成")
 	f.notSee(t, "暂无后台任务")
 	f.clickRole(t, ui.RoleButton, "按清单清理四个仓并审查返修")
@@ -261,11 +262,13 @@ func TestWorkflowListRowsStoppingAndPrefixDedup(t *testing.T) {
 		`],"agent_tree":{"roots":[],"workflows":[` +
 		`{"id":"wf-fail","title":"挂掉的流","status":"failed","workflow":{"name":"fail-wf","phases":[{"title":"核对","total":2,"done":1,"failed":1}]}}` +
 		`]}`)
-	f.click(t, "后台任务")
+	tester.Update(f.tt, func() { f.app.openWorkspace(f.app.pane, wsTasks) })
 	f.see(t, "正在停下的流", "正在停止", "刚发起的流", "运行中", "挂掉的流", "失败", "2 个子代理 · 1 个失败")
 	for _, dup := range []string{"进行中", "失败 · 2 个子代理 · 1 个失败"} {
-		if slices.Contains(f.tt.Texts(), dup) {
-			t.Fatalf("工作流入口行副标题不应与行尾状态重复 %q：%q", dup, f.tt.Texts())
+		for _, info := range f.tt.AccessAll() {
+			if info.Bounds.X >= f.shell.width && info.Name == dup {
+				t.Fatalf("工作流入口行副标题不应与行尾状态重复 %q：%q", dup, f.tt.Texts())
+			}
 		}
 	}
 }

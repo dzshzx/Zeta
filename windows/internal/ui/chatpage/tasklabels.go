@@ -100,8 +100,14 @@ func clipRunes(s string, limit int) string {
 func conversationState(waiting, busy bool, tasks int) string {
 	switch {
 	case waiting:
+		if tasks > 0 {
+			return locales.TasksChatWaiting() + " · " + locales.TasksChatTasks(tasks)
+		}
 		return locales.TasksChatWaiting()
 	case busy:
+		if tasks > 0 {
+			return locales.TasksChatAnswering() + " · " + locales.TasksChatTasks(tasks)
+		}
 		return locales.TasksChatAnswering()
 	case tasks > 0:
 		return locales.TasksChatTasks(tasks)
@@ -109,18 +115,17 @@ func conversationState(waiting, busy bool, tasks int) string {
 	return locales.TasksChatEnding()
 }
 
-// backgroundSummary 是侧栏「后台任务」入口的说明（同手机版 BackgroundTasksEntry 那一行字）：几个后台对话、几个任务在运行，
-// 没有在运行的任务时说有几个结束了的；都没有时是空。
-func backgroundSummary(conversations, running, finished int) string {
+// activeChatsSummary 是侧栏「进行中」入口的悬停说明：按对话状态拆成待确认、正在回答与运行后台任务三段。
+func activeChatsSummary(waiting, answering, background int) string {
 	var parts []string
-	if conversations > 0 {
-		parts = append(parts, locales.TasksSummaryChats(conversations))
+	if waiting > 0 {
+		parts = append(parts, locales.ActiveChatsSummaryWaiting(waiting))
 	}
-	if running > 0 {
-		parts = append(parts, locales.TasksSummaryRunningTasks(running))
+	if answering > 0 {
+		parts = append(parts, locales.ActiveChatsSummaryAnswering(answering))
 	}
-	if finished > 0 && running == 0 {
-		parts = append(parts, locales.TasksSummaryFinishedTasks(finished))
+	if background > 0 {
+		parts = append(parts, locales.ActiveChatsSummaryBackground(background))
 	}
 	return strings.Join(parts, " · ")
 }

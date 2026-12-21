@@ -277,7 +277,7 @@ func (a *App) desktopViewMenu(m *widget.Menu) {
 	if a.chatVisible() {
 		a.chat.DesktopViewMenu(m)
 	}
-	desktopAction(m, locales.TasksTitle(), "", a.hub.HostCount() > 0, a.chat.OpenAllTasks)
+	desktopAction(m, locales.ActiveChatsTitle(), "", a.hub.HostCount() > 0, a.chat.OpenAllTasks)
 	m.Separator()
 	desktopAction(m, locales.ShortcutZoomIn(), "Ctrl++", a.zoom != zoomStep(a.zoom, 1), func() { a.setZoom(zoomStep(a.zoom, 1)) })
 	desktopAction(m, locales.ShortcutZoomOut(), "Ctrl+-", a.zoom != zoomStep(a.zoom, -1), func() { a.setZoom(zoomStep(a.zoom, -1)) })

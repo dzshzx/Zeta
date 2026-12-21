@@ -151,7 +151,14 @@ func TestInspectorRailToggleAndGeometry(t *testing.T) {
 
 	// 校验任务卡内三行状态图标中心水平对齐（误差 <= 1 DIP）。
 	doneMark, ok1 := f.tt.Find("已完成")
-	progMark, ok2 := f.tt.Find("进行中")
+	var progMark ui.Rect
+	ok2 := false
+	for _, info := range f.tt.AccessAll() {
+		if info.Name == "进行中" && info.Bounds.X >= f.shell.width {
+			progMark, ok2 = info.Bounds, true
+			break
+		}
+	}
 	pendMark, ok3 := f.tt.Find("待处理")
 	if !ok1 || !ok2 || !ok3 {
 		t.Fatalf("缺少待办状态图标：done=%v prog=%v pend=%v texts=%q", ok1, ok2, ok3, f.tt.Texts())

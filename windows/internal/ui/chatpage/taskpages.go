@@ -292,6 +292,12 @@ func (a *Page) chatTasksBody(p *chatPane, groupTitle string) (running bool) {
 	return running
 }
 
+func noTasks() {
+	widget.Group("", locales.TasksListFooter(), func(l *widget.List) {
+		l.Row(widget.Row{Title: locales.TasksNone(), Summary: locales.TasksNoneSummary()})
+	})
+}
+
 // taskRows 是一个对话的后台任务，一行一个，点一个看详情（这个对话的列表页和后台任务面板共用）；返回有没有在跑的。
 // 子代理单独在 agentPanelList 中列出。
 func (a *Page) taskRows(l *widget.List, p *chatPane, list []tasks.Task) (running bool) {

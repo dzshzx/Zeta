@@ -64,8 +64,11 @@ func TestAgentTreeOnlyDirectAndHistoryReview(t *testing.T) {
 		{"id":"dc-1","type":"local_agent","kind":"agent","description":"多代理执行树可视化改造","agent_type":"DeepCoder","tool_use_id":"dc-1","started_at":` + ms(now.Add(-90*time.Second)) + `,"state":"running","running":true,"readable":false}
 	]`)
 
-	if count, tip := f.entry(t); count != "1" || tip != "1 个任务在运行" {
-		t.Fatalf("侧栏入口应去重计数：count=%q tip=%q", count, tip)
+	if got := f.app.pane.state.ActiveBackgroundCount(); got != 1 {
+		t.Fatalf("去重活跃数应为 1，实际 %d", got)
+	}
+	if count, tip := f.entry(t); count != "1" || tip != "1 个运行后台任务" {
+		t.Fatalf("侧栏入口应为 1 个进行中对话：count=%q tip=%q", count, tip)
 	}
 	f.agentList(t)
 	f.see(t, "子代理", "进行中 · 1", "1 个等待中", "多代理执行树可视化改造", "等待中 · 1 分 30 秒", "运行单元测试：go test ./windows/internal/ui/chatpage", "查看多代理执行树")
@@ -99,7 +102,7 @@ func TestAgentTreeOnlyDirectAndHistoryReview(t *testing.T) {
 	f.tt.Frame()
 	f.sent(coreapi.MethodConvAgentTree)
 
-	f.click(t, "后台任务")
+	tester.Update(f.tt, func() { f.app.openWorkspace(f.app.pane, wsTasks) })
 	f.see(t, "深度编码", "多代理执行树可视化改造", "共 4 个节点 · 多代理执行树可视化改造")
 	f.notSee(t, "暂无后台任务")
 }
@@ -113,14 +116,17 @@ func TestAgentTreeCoexistStripAndTasksHub(t *testing.T) {
 	]`)
 
 	// 去重活跃数：b1(1) + treeActive(1) + swarm alpha(1) = 3（waiting 的 dc-1 不重复计数）。
-	if count, tip := f.entry(t); count != "3" || tip != "3 个任务在运行" {
-		t.Fatalf("共存侧栏计数应为 3：count=%q tip=%q", count, tip)
+	if got := f.app.pane.state.ActiveBackgroundCount(); got != 3 {
+		t.Fatalf("共存去重活跃数应为 3，实际 %d", got)
+	}
+	if count, tip := f.entry(t); count != "1" || tip != "1 个运行后台任务" {
+		t.Fatalf("共存侧栏入口应为 1 个进行中对话：count=%q tip=%q", count, tip)
 	}
 	if !f.shows("查看所有子代理") {
 		f.click(t, "显示摘要")
 	}
 	f.see(t, "子代理", "1 个等待中", "alpha", "Sample Swarm", "监听构建日志")
-	f.click(t, "后台任务")
+	tester.Update(f.tt, func() { f.app.openWorkspace(f.app.pane, wsTasks) })
 	f.see(t, "深度编码", "协同工作板", "Sample Swarm", "监听构建日志")
 	f.notSee(t, "暂无后台任务", "子代理 · DeepCoder")
 
@@ -131,14 +137,12 @@ func TestAgentTreeCoexistStripAndTasksHub(t *testing.T) {
 	f.tt.Key(0, ui.KeyEscape)
 	f.tt.Frame()
 	f.sent(coreapi.MethodConvAgentTree)
-	f.tt.Key(0, ui.KeyEscape)
-	f.tt.Frame()
 
 	f.push(`"process":false,"tasks":[],"agent_tree":{"totalNodes":4,"activeCount":0,"roots":[{"id":"dc-1","typeName":"DeepCoder","role":"多代理执行树可视化改造","status":"completed"}]},"swarm":{"title":"Sample Swarm","workingCount":0,"members":[{"name":"alpha","role":"worker","status":"killed","conversationId":"conv_alpha"}]}`)
 	f.agentList(t)
 	f.see(t, "子代理", "已结束 · 1", "多代理执行树可视化改造", "查看多代理执行树")
 	f.notSee(t, "Sample Swarm")
-	f.click(t, "后台任务")
+	tester.Update(f.tt, func() { f.app.openWorkspace(f.app.pane, wsTasks) })
 	f.see(t, "深度编码", "协同工作板", "Sample Swarm")
 }
 
@@ -318,7 +322,7 @@ func TestAgentTreeEntryRowFallsBackToConversationName(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
 	f.push(`"title":"修登录页","process":true,"agent_tree":{"totalNodes":2,"roots":[{"id":"a","status":"completed"},{"id":"b","status":"completed"}]},"tasks":[]`)
-	f.click(t, "后台任务")
+	tester.Update(f.tt, func() { f.app.openWorkspace(f.app.pane, wsTasks) })
 	f.see(t, "多代理执行树", "共 2 个节点")
 	n := 0
 	for _, s := range f.tt.Texts() {

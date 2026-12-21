@@ -80,10 +80,6 @@ func (f *fixture) view() {
 	viewstate.BeforeRefresh(func() {
 		a.Sync()
 		a.SaveDraftsWhenDue()
-		if s.shown && !s.tasks {
-			a.LeftTasks()
-		}
-		s.shown = s.tasks
 	})
 	width := ui.NewSignal(s.width)
 	ui.Split(width, func() {
@@ -164,9 +160,9 @@ type testShell struct {
 	width  float32 // 侧栏宽度（同真窗口没拖过时）
 	hidden bool    // 侧栏收起了
 
-	tasks, shown bool // 主区域在看后台任务面板；上一帧在看
-	said         []string
-	saying       bool
+	tasks  bool // 主区域在看全局「进行中」面板
+	said   []string
+	saying bool
 	// settings 是打开过的设备设置：设备、工具、是不是直接进权限、工作目录，各一行。
 	settings []settingsOpened
 	// buttonsOverDark 是上次交代给窗口的系统按钮深浅（同 App.viewImages）。

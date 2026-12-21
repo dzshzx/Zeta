@@ -229,9 +229,6 @@ func (a *App) syncModel() {
 	a.syncDesktopHistory()
 	a.syncSettingsModels()
 	a.chat.SaveDraftsWhenDue()
-	if a.shown == pageTasks && a.page != pageTasks {
-		a.chat.LeftTasks()
-	}
 	if a.shown == pageDevices && a.page != pageDevices {
 		a.cancelAdding()
 	}

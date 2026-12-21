@@ -9082,7 +9082,7 @@ func (msgs Messages) SearchStatusIdle() string {
 // TasksTitle says "后台任务"
 // in the language the app shows.
 //
-// 侧栏的后台任务入口、后台任务面板和任务列表页的标题。
+// 当前对话后台任务列表页与任务详情回退标题。
 func TasksTitle() string {
 	return i18n.Say(func(l string) string { return In(l).TasksTitle() })
 }
@@ -9090,31 +9090,127 @@ func TasksTitle() string {
 // TasksTitle says "后台任务"
 // in the language of msgs.
 //
-// 侧栏的后台任务入口、后台任务面板和任务列表页的标题。
+// 当前对话后台任务列表页与任务详情回退标题。
 func (msgs Messages) TasksTitle() string {
 	return Catalog.Format(msgs.locale, "tasksTitle", nil)
 }
 
-// TasksBackgroundChatsFooter says "…"
+// ActiveChatsTitle says "进行中"
 // in the language the app shows.
 //
-// 后台任务面板里「后台对话」一组下面的说明。
-func TasksBackgroundChatsFooter() string {
-	return i18n.Say(func(l string) string { return In(l).TasksBackgroundChatsFooter() })
+// 侧栏顶部的全局进行中对话入口、菜单项及面板标题。
+func ActiveChatsTitle() string {
+	return i18n.Say(func(l string) string { return In(l).ActiveChatsTitle() })
 }
 
-// TasksBackgroundChatsFooter says "…"
+// ActiveChatsTitle says "进行中"
 // in the language of msgs.
 //
-// 后台任务面板里「后台对话」一组下面的说明。
-func (msgs Messages) TasksBackgroundChatsFooter() string {
-	return Catalog.Format(msgs.locale, "tasksBackgroundChatsFooter", nil)
+// 侧栏顶部的全局进行中对话入口、菜单项及面板标题。
+func (msgs Messages) ActiveChatsTitle() string {
+	return Catalog.Format(msgs.locale, "activeChatsTitle", nil)
+}
+
+// ActiveChatsGroup says "进行中的对话 · {count}"
+// in the language the app shows.
+//
+// 进行中面板里进行中对话一组的标题，count 是个数。
+func ActiveChatsGroup(count int) string {
+	return i18n.Say(func(l string) string { return In(l).ActiveChatsGroup(count) })
+}
+
+// ActiveChatsGroup says "进行中的对话 · {count}"
+// in the language of msgs.
+//
+// 进行中面板里进行中对话一组的标题，count 是个数。
+func (msgs Messages) ActiveChatsGroup(count int) string {
+	return Catalog.Format(msgs.locale, "activeChatsGroup", map[string]any{"count": count})
+}
+
+// ActiveChatsFooter says "…"
+// in the language the app shows.
+//
+// 进行中面板里对话一组下面的说明。
+func ActiveChatsFooter() string {
+	return i18n.Say(func(l string) string { return In(l).ActiveChatsFooter() })
+}
+
+// ActiveChatsFooter says "…"
+// in the language of msgs.
+//
+// 进行中面板里对话一组下面的说明。
+func (msgs Messages) ActiveChatsFooter() string {
+	return Catalog.Format(msgs.locale, "activeChatsFooter", nil)
+}
+
+// ActiveChatsNone says "暂无进行中的对话"
+// in the language the app shows.
+//
+// 进行中面板里没有进行中对话时的一行。
+func ActiveChatsNone() string {
+	return i18n.Say(func(l string) string { return In(l).ActiveChatsNone() })
+}
+
+// ActiveChatsNone says "暂无进行中的对话"
+// in the language of msgs.
+//
+// 进行中面板里没有进行中对话时的一行。
+func (msgs Messages) ActiveChatsNone() string {
+	return Catalog.Format(msgs.locale, "activeChatsNone", nil)
+}
+
+// ActiveChatsSummaryWaiting says "{count, plural, other {# 个待确认}}"
+// in the language the app shows.
+//
+// 侧栏进行中入口的悬停说明里的一段：几个对话在等确认。
+func ActiveChatsSummaryWaiting(count int) string {
+	return i18n.Say(func(l string) string { return In(l).ActiveChatsSummaryWaiting(count) })
+}
+
+// ActiveChatsSummaryWaiting says "{count, plural, other {# 个待确认}}"
+// in the language of msgs.
+//
+// 侧栏进行中入口的悬停说明里的一段：几个对话在等确认。
+func (msgs Messages) ActiveChatsSummaryWaiting(count int) string {
+	return Catalog.Format(msgs.locale, "activeChatsSummaryWaiting", map[string]any{"count": count})
+}
+
+// ActiveChatsSummaryAnswering says "{count, plural, other {# 个正在回答}}"
+// in the language the app shows.
+//
+// 侧栏进行中入口的悬停说明里的一段：几个对话正在回答。
+func ActiveChatsSummaryAnswering(count int) string {
+	return i18n.Say(func(l string) string { return In(l).ActiveChatsSummaryAnswering(count) })
+}
+
+// ActiveChatsSummaryAnswering says "{count, plural, other {# 个正在回答}}"
+// in the language of msgs.
+//
+// 侧栏进行中入口的悬停说明里的一段：几个对话正在回答。
+func (msgs Messages) ActiveChatsSummaryAnswering(count int) string {
+	return Catalog.Format(msgs.locale, "activeChatsSummaryAnswering", map[string]any{"count": count})
+}
+
+// ActiveChatsSummaryBackground says "{count, plural, other {# 个运行后台任务}}"
+// in the language the app shows.
+//
+// 侧栏进行中入口的悬停说明里的一段：几个对话正在运行后台任务。
+func ActiveChatsSummaryBackground(count int) string {
+	return i18n.Say(func(l string) string { return In(l).ActiveChatsSummaryBackground(count) })
+}
+
+// ActiveChatsSummaryBackground says "{count, plural, other {# 个运行后台任务}}"
+// in the language of msgs.
+//
+// 侧栏进行中入口的悬停说明里的一段：几个对话正在运行后台任务。
+func (msgs Messages) ActiveChatsSummaryBackground(count int) string {
+	return Catalog.Format(msgs.locale, "activeChatsSummaryBackground", map[string]any{"count": count})
 }
 
 // TasksCurrentChat says "{title}（当前对话）"
 // in the language the app shows.
 //
-// 后台任务面板里当前对话的任务一组的标题。
+// 进行中面板里当前前台对话一行的标题。
 func TasksCurrentChat(title string) string {
 	return i18n.Say(func(l string) string { return In(l).TasksCurrentChat(title) })
 }
@@ -9122,43 +9218,9 @@ func TasksCurrentChat(title string) string {
 // TasksCurrentChat says "{title}（当前对话）"
 // in the language of msgs.
 //
-// 后台任务面板里当前对话的任务一组的标题。
+// 进行中面板里当前前台对话一行的标题。
 func (msgs Messages) TasksCurrentChat(title string) string {
 	return Catalog.Format(msgs.locale, "tasksCurrentChat", map[string]any{"title": title})
-}
-
-// TasksBackgroundChats says "后台对话 · {count}"
-// in the language the app shows.
-//
-// 后台任务面板里「后台对话」一组的标题，count
-// 是个数。
-func TasksBackgroundChats(count int) string {
-	return i18n.Say(func(l string) string { return In(l).TasksBackgroundChats(count) })
-}
-
-// TasksBackgroundChats says "后台对话 · {count}"
-// in the language of msgs.
-//
-// 后台任务面板里「后台对话」一组的标题，count
-// 是个数。
-func (msgs Messages) TasksBackgroundChats(count int) string {
-	return Catalog.Format(msgs.locale, "tasksBackgroundChats", map[string]any{"count": count})
-}
-
-// TasksNoBackgroundChats says "暂无后台运行的对话"
-// in the language the app shows.
-//
-// 「后台对话」一组里一个都没有时的一行。
-func TasksNoBackgroundChats() string {
-	return i18n.Say(func(l string) string { return In(l).TasksNoBackgroundChats() })
-}
-
-// TasksNoBackgroundChats says "暂无后台运行的对话"
-// in the language of msgs.
-//
-// 「后台对话」一组里一个都没有时的一行。
-func (msgs Messages) TasksNoBackgroundChats() string {
-	return Catalog.Format(msgs.locale, "tasksNoBackgroundChats", nil)
 }
 
 // TasksNone says "暂无后台任务"
@@ -9895,38 +9957,6 @@ func TasksChatEnding() string {
 // 后台对话一行的状态：都结束了，过一会儿从列表里收起。
 func (msgs Messages) TasksChatEnding() string {
 	return Catalog.Format(msgs.locale, "tasksChatEnding", nil)
-}
-
-// TasksSummaryChats says "{count, plural, other {# 个对话}}"
-// in the language the app shows.
-//
-// 侧栏后台任务入口的悬停说明里的一段：几个后台对话。
-func TasksSummaryChats(count int) string {
-	return i18n.Say(func(l string) string { return In(l).TasksSummaryChats(count) })
-}
-
-// TasksSummaryChats says "{count, plural, other {# 个对话}}"
-// in the language of msgs.
-//
-// 侧栏后台任务入口的悬停说明里的一段：几个后台对话。
-func (msgs Messages) TasksSummaryChats(count int) string {
-	return Catalog.Format(msgs.locale, "tasksSummaryChats", map[string]any{"count": count})
-}
-
-// TasksSummaryRunningTasks says "{count, plural, other {# 个任务在运行}}"
-// in the language the app shows.
-//
-// 侧栏后台任务入口的悬停说明里的一段：几个任务在运行。
-func TasksSummaryRunningTasks(count int) string {
-	return i18n.Say(func(l string) string { return In(l).TasksSummaryRunningTasks(count) })
-}
-
-// TasksSummaryRunningTasks says "{count, plural, other {# 个任务在运行}}"
-// in the language of msgs.
-//
-// 侧栏后台任务入口的悬停说明里的一段：几个任务在运行。
-func (msgs Messages) TasksSummaryRunningTasks(count int) string {
-	return Catalog.Format(msgs.locale, "tasksSummaryRunningTasks", map[string]any{"count": count})
 }
 
 // TasksSummaryFinishedTasks says "{count, plural, other {# 个任务已结束}}"

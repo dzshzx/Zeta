@@ -109,7 +109,7 @@ func TestSearchTasksExitsNarrowSelection(t *testing.T) {
 		t.Fatal("窄窗口没有进入会话多选")
 	}
 	f.tt.Key(ui.Cmd, ui.KeyK)
-	f.tt.Type(locales.TasksTitle())
+	f.tt.Type(locales.ActiveChatsTitle())
 	f.tt.Key(0, ui.KeyEnter)
 	f.tt.Frame()
 	f.tt.Key(0, ui.KeyDelete)

@@ -154,3 +154,92 @@ func (h *Hub) listed(backend, id string) hostlink.Session {
 	}
 	return hostlink.Session{Backend: backend, ID: id}
 }
+
+// ActiveChat 是「进行中」列表里的一条会话：会话（列表里还没有它时只有会话号和设备）、
+// 核心与当前前台窗格合成后的运行态，以及是否正是聊天窗格当前看着的对话。
+type ActiveChat struct {
+	Session  hostlink.Session
+	Activity hostlink.Activity
+	Current  bool
+}
+
+func mergeLocalActivity(core hostlink.Activity, local Local) hostlink.Activity {
+	tasks := max(core.Tasks, local.Tasks)
+	state := core.State
+	switch {
+	case local.Waiting || core.State == "waiting":
+		state = "waiting"
+	case local.Busy || core.State == "answering":
+		state = "answering"
+	case tasks > 0:
+		state = "background"
+	}
+	return hostlink.Activity{
+		State:       state,
+		Tasks:       tasks,
+		TurnEnd:     core.TurnEnd,
+		TurnOutcome: core.TurnOutcome,
+		TurnPreview: core.TurnPreview,
+	}
+}
+
+func fillMissingSession(base, fallback hostlink.Session) hostlink.Session {
+	if base.ID == "" {
+		base.ID = fallback.ID
+	}
+	if base.File == "" {
+		base.File = fallback.File
+	}
+	if base.Cwd == "" {
+		base.Cwd = fallback.Cwd
+	}
+	if base.Title == "" {
+		base.Title = fallback.Title
+	}
+	if base.Preview == "" {
+		base.Preview, base.PreviewCode = fallback.Preview, fallback.PreviewCode
+	}
+	if base.Harness == "" {
+		base.Harness = fallback.Harness
+	}
+	return base
+}
+
+// ActiveChats 返回侧栏所列各台上全部正在回答、等确认或仍有后台任务的会话（含当前前台对话与尚未分配会话号的新对话）。
+// 排序只按 Updated 与会话键，不随当前前台对话变化。
+func (h *Hub) ActiveChats(current hostlink.Session, local Local) []ActiveChat {
+	listed := h.Listed()
+	seenCurrent := false
+	var out []ActiveChat
+	for _, id := range listed {
+		for session, a := range h.activity[id] {
+			isCurrent := (current.Backend == id && current.ID != "" && current.ID == session) || h.showing(id, session)
+			if isCurrent {
+				seenCurrent = true
+				a = mergeLocalActivity(a, local)
+			}
+			if !inProgress(a) {
+				continue
+			}
+			s := h.listed(id, session)
+			if isCurrent {
+				s = fillMissingSession(s, current)
+			}
+			out = append(out, ActiveChat{Session: s, Activity: a, Current: isCurrent})
+		}
+	}
+	if !seenCurrent && current.Backend != "" && slices.Contains(listed, current.Backend) {
+		a := mergeLocalActivity(hostlink.Activity{}, local)
+		if inProgress(a) {
+			s := current
+			if current.ID != "" {
+				s = fillMissingSession(h.listed(current.Backend, current.ID), current)
+			}
+			out = append(out, ActiveChat{Session: s, Activity: a, Current: true})
+		}
+	}
+	slices.SortStableFunc(out, func(x, y ActiveChat) int {
+		return cmp.Or(cmp.Compare(y.Session.Updated, x.Session.Updated), cmp.Compare(Key(x.Session), Key(y.Session)))
+	})
+	return out
+}

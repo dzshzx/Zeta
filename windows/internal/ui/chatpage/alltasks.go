@@ -1,22 +1,21 @@
 package chatpage
 
 import (
-	"time"
+	"strings"
 
+	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 )
 
-// 后台任务面板（同手机版 BackgroundTasksScreen 的 AllConversations）：侧栏「后台任务」点进来，一次列出后台对话和
-// 聊天窗格里这个对话的后台任务。桌面版只拿着眼前这一个对话（切走就交还核心，见 hub.open），所以「后台对话」是侧栏列着的
-// 设备上核心报还在进行的别的会话（hub.BackgroundChats），后台任务只有当前对话的：别的会话的任务清单要打开它才拿得到，
-// 后台对话一行里写着它有几个任务在跑。面板占右边主区域；点一个任务看详情，详情和子代理页就是聊天窗格那几页
-// （taskpages.go，压在窗格的页栈上），返回回到面板；点一个对话切过去，回到聊天。
+// 全局「进行中」对话入口与面板：列出侧栏所列设备上全部正在回答、待确认或仍有后台任务的对话（含当前对话），
+// 切换主窗口所选对话时角标数与列表顺序保持恒定。单个对话内的子代理、工作流、协同工作板与后台命令在右侧摘要与工作区查看。
 
-// OpenAllTasks 返回后台任务列表。
+// OpenAllTasks 打开全局「进行中」对话面板。
 func (a *Page) OpenAllTasks() {
 	if p := a.pane; p != nil {
 		a.closePages(p)
@@ -26,78 +25,94 @@ func (a *Page) OpenAllTasks() {
 
 func (a *Page) leaveAllTasks() { a.shell.ShowTasks(false) }
 
-// TasksEntry 是侧栏顶上的「后台任务」：有后台对话或任务在运行时行尾是个数（同手机版侧栏入口那一行，它把两样分开写，
-// 这里合成一个数，分开的说法在悬停提示里）。数的是面板里列着、还在跑的行：后台对话和当前对话在跑的任务；
-// 后台对话自己的任务面板里不列（见上），也不另算，免得个数和面板对不上。
+func (a *Page) currentActiveSource() (hostlink.Session, hub.Local) {
+	c := a.hub.Conv(a.hub.ForegroundID())
+	if c == nil {
+		return hostlink.Session{}, hub.Local{}
+	}
+	if p := a.pane; p != nil && p.src != nil && p.src.ConvID == c.ConvID {
+		return hub.MergeCurrentSession(c, &p.state), hub.LocalFromState(p.state)
+	}
+	if c.Conv != nil {
+		st := c.Conv.State()
+		return hub.MergeCurrentSession(c, &st), hub.LocalFromState(st)
+	}
+	return hub.MergeCurrentSession(c, nil), hub.Local{}
+}
+
+func (a *Page) activeChats() []hub.ActiveChat {
+	current, local := a.currentActiveSource()
+	return a.hub.ActiveChats(current, local)
+}
+
+// TasksEntry 是侧栏顶上的「进行中」入口：角标固定统计全部进行中的对话总数（含当前对话），悬停说明按状态拆分。
 func (a *Page) TasksEntry() {
 	type entry struct {
-		chats, running, finished int
-		shown                    bool
+		total, waiting, answering, background int
+		shown                                 bool
 	}
 	ui.DynamicOn(viewstate.Bind(func() entry {
-		result := entry{chats: len(a.hub.BackgroundChats()), shown: a.shell.TasksShown()}
-		if p := a.pane; p != nil {
-			result.running = p.state.ActiveBackgroundCount()
-			result.finished = p.state.FinishedExtraTasksCount()
+		result := entry{shown: a.shell.TasksShown()}
+		for _, c := range a.activeChats() {
+			result.total++
+			switch c.Activity.State {
+			case "waiting":
+				result.waiting++
+			case "answering":
+				result.answering++
+			default:
+				result.background++
+			}
 		}
 		return result
 	}), func(s entry) {
-		widget.NavCount(widget.IconTimer, locales.TasksTitle(), s.chats+s.running, backgroundSummary(s.chats, s.running, s.finished), s.shown).OnClick(viewstate.Action(a.OpenAllTasks))
+		widget.NavCount(widget.IconTimer, locales.ActiveChatsTitle(), s.total, activeChatsSummary(s.waiting, s.answering, s.background), s.shown).OnClick(viewstate.Action(a.OpenAllTasks))
 	})
 }
 
-// TasksPanel 是后台任务面板；从它点开了任务时画那一页（聊天窗格的页栈）。
+// TasksPanel 是全局「进行中」对话面板，只列出全部进行中的对话，点击当前对话直接返回聊天窗格。
 func (a *Page) TasksPanel() {
-	ui.DynamicOn(viewstate.Bind(a.location), func(r chatLocation) {
-		p := r.pane
-		if p != nil && a.chatSubpage(p) {
-			return
-		}
-		ui.Shortcut(0, ui.KeyEscape, viewstate.Action(a.leaveAllTasks))
-		widget.Header(locales.TasksTitle(), a.leaveAllTasks)
-		c := ui.Current()
-		widget.Body("all-tasks", func() {
-			ui.DynamicOn(viewstate.Changes(), func(uint64) {
-				a.backgroundChats()
-				var groupTitle string
-				if p != nil {
-					groupTitle = locales.TasksCurrentChat(a.chatTitle(p))
-				}
-				if a.chatTasksBody(p, groupTitle) {
-					ui.OnCleanup(c.After(time.Second, viewstate.Refresh))
-				}
-			})
+	ui.Shortcut(0, ui.KeyEscape, viewstate.Action(a.leaveAllTasks))
+	widget.Header(locales.ActiveChatsTitle(), a.leaveAllTasks)
+	widget.Body("active-chats", func() {
+		ui.DynamicOn(viewstate.Changes(), func(uint64) {
+			a.activeChatsGroup()
 		})
 	})
 }
 
-func (a *Page) backgroundChats() {
-	chats := a.hub.BackgroundChats()
-	widget.Group(locales.TasksBackgroundChats(len(chats)), locales.TasksBackgroundChatsFooter(), func(l *widget.List) {
+func (a *Page) activeChatsGroup() {
+	chats := a.activeChats()
+	widget.Group(locales.ActiveChatsGroup(len(chats)), locales.ActiveChatsFooter(), func(l *widget.List) {
 		if len(chats) == 0 {
-			l.Row(widget.Row{Title: locales.TasksNoBackgroundChats()})
+			l.Row(widget.Row{Title: locales.ActiveChatsNone()})
 		}
 		for _, b := range chats {
 			s := b.Session
+			title := RowTitle(s)
+			if b.Current && strings.TrimSpace(hub.SessionLabel(s, i18n.Locale())) == "" && a.pane != nil {
+				title = a.chatTitle(a.pane)
+			}
+			if b.Current {
+				title = locales.TasksCurrentChat(title)
+			}
 			summary := Harness(a.hub, s.Backend, s.Harness).Names.Title + " · " + conversationState(b.Activity.State == "waiting", b.Activity.State == "answering", b.Activity.Tasks)
 			if a.hub.AllHosts() {
 				summary = locales.TasksDeviceAndState(a.hub.Name(s.Backend), summary)
 			}
-			l.Row(widget.Row{Key: hub.Key(s), Title: RowTitle(s), Summary: summary, Arrow: true, OnClick: func() { a.shell.OpenSession(s) }})
+			key := hub.Key(s)
+			if s.ID == "" {
+				key = "current:" + s.Backend
+			}
+			current := b.Current
+			target := s
+			l.Row(widget.Row{Key: key, Title: title, Summary: summary, Arrow: true, OnClick: func() {
+				if current {
+					a.leaveAllTasks()
+					return
+				}
+				a.shell.OpenSession(target)
+			}})
 		}
 	})
-}
-
-func noTasks() {
-	widget.Group("", locales.TasksListFooter(), func(l *widget.List) {
-		l.Row(widget.Row{Title: locales.TasksNone(), Summary: locales.TasksNoneSummary()})
-	})
-}
-
-// LeftTasks 是主区域上一帧还在面板、这一帧离开了（返回、点了对话、进了设置……）：面板里点开的任务页一起关掉，
-// 回到聊天时不会还压着它们。
-func (a *Page) LeftTasks() {
-	if a.pane != nil {
-		a.closePages(a.pane)
-	}
 }

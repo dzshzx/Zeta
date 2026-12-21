@@ -71,7 +71,7 @@ func (a *Page) newSubagentView(p *chatPane, toolUseID string) *subagentView {
 }
 
 func (a *Page) usesPageStack(p *chatPane) bool {
-	return a.showSubpage(p) || a.shell != nil && a.shell.TasksShown()
+	return a.showSubpage(p)
 }
 
 func (a *Page) openSubagent(p *chatPane, toolUseID string) {
