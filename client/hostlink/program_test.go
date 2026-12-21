@@ -523,7 +523,7 @@ func TestInstallReadlinkTargetProtection(t *testing.T) {
 	}
 }
 
-func buildNoFlockPath(t *testing.T) string {
+func buildNoFlockPath(t *testing.T, exclude ...string) string {
 	t.Helper()
 	binDir := t.TempDir()
 	tools := []string{
@@ -531,6 +531,9 @@ func buildNoFlockPath(t *testing.T) string {
 		"gzip", "sha256sum", "ls", "tail", "cat", "ln", "readlink", "sleep", "uname",
 	}
 	for _, name := range tools {
+		if slices.Contains(exclude, name) {
+			continue
+		}
 		p, err := exec.LookPath(name)
 		if err != nil {
 			t.Fatalf("缺少基础工具 %s：%v", name, err)
@@ -540,6 +543,24 @@ func buildNoFlockPath(t *testing.T) string {
 		}
 	}
 	return binDir
+}
+
+func seedLegacyHelperLinks(t *testing.T, home string, legacy *Program) string {
+	t.Helper()
+	binDir := filepath.Join(home, ".cache", testName, "bin")
+	target := ZetaHelper + "-" + legacy.Version
+	legacyPath := filepath.Join(binDir, target)
+	if err := os.WriteFile(legacyPath, installBinary, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range HelperLinks {
+		p := filepath.Join(binDir, name)
+		_ = os.Remove(p)
+		if err := os.Symlink(target, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return legacyPath
 }
 
 func TestInstallPOSIXMkdirFallbackLockAndConcurrentMixedBuilds(t *testing.T) {
@@ -717,17 +738,7 @@ func TestEnsureSelfHealsDowngradedAndBrokenSymlinks(t *testing.T) {
 
 	// 模拟无防降级守卫的旧版客户端落地并覆写全部 HelperLinks，但未改写 .zeta-helper.build（仍是 10）。
 	binDir := filepath.Join(b.server.Home, ".cache", testName, "bin")
-	legacyFile := filepath.Join(binDir, ZetaHelper+"-"+vOld.Version)
-	if err := os.WriteFile(legacyFile, installBinary, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range HelperLinks {
-		p := filepath.Join(binDir, name)
-		_ = os.Remove(p)
-		if err := os.Symlink(ZetaHelper+"-"+vOld.Version, p); err != nil {
-			t.Fatal(err)
-		}
-	}
+	seedLegacyHelperLinks(t, b.server.Home, vOld)
 	v10Path := filepath.Join(b.server.Home, v10.RelativePath(testName))
 	before := time.Now().Add(-time.Hour).Truncate(time.Second)
 	if err := os.Chtimes(v10Path, before, before); err != nil {
@@ -859,23 +870,12 @@ func TestEnsureCheckConcurrentSelfHealWithHigherBuild(t *testing.T) {
 			home := t.TempDir()
 			runInstallInHome(t, home, v9)
 			binDir := filepath.Join(home, ".cache", testName, "bin")
-			oldPath := filepath.Join(binDir, ZetaHelper+"-"+vOld.Version)
-			if err := os.WriteFile(oldPath, installBinary, 0o755); err != nil {
-				t.Fatal(err)
-			}
-			// 让遗留旧版 mtime 早于 v9，使 v10 清理（KeptVersions=2）优先删掉 vOld、保留 v9，
-			// 从而所有 v9 自愈协程都在 v9 仍在盘上时与 v10 升级正面并发竞争。
+			// 模拟旧客户端落地并降级全部软链（.build 仍是 9），再将其 mtime 调早于 v9，
+			// 使 v10 清理（KeptVersions=2）优先删掉 vOld、保留 v9，从而让全部 v9 自愈协程与 v10 升级正面并发竞争。
+			oldPath := seedLegacyHelperLinks(t, home, vOld)
 			oldAt := time.Now().Add(-time.Hour)
 			if err := os.Chtimes(oldPath, oldAt, oldAt); err != nil {
 				t.Fatal(err)
-			}
-			// 模拟旧客户端降级了全部软链（.build 仍是 9）。
-			for _, name := range HelperLinks {
-				p := filepath.Join(binDir, name)
-				_ = os.Remove(p)
-				if err := os.Symlink(ZetaHelper+"-"+vOld.Version, p); err != nil {
-					t.Fatal(err)
-				}
 			}
 
 			healV9Cmd := v9.ensureCheck(testName)
@@ -933,16 +933,7 @@ func TestEnsureCheckConcurrentSelfHealWithHigherBuild(t *testing.T) {
 }
 
 func TestEnsureCheckReturnsMissingIfPrunedWhileWaitingForLock(t *testing.T) {
-	binDir := t.TempDir()
-	for _, name := range []string{"sh", "mkdir", "rmdir", "mktemp", "rm", "mv", "chmod", "gzip", "sha256sum", "ls", "tail", "cat", "ln", "readlink", "uname"} {
-		p, err := exec.LookPath(name)
-		if err != nil {
-			t.Fatalf("缺少基础工具 %s：%v", name, err)
-		}
-		if err := os.Symlink(p, filepath.Join(binDir, name)); err != nil {
-			t.Fatal(err)
-		}
-	}
+	binDir := buildNoFlockPath(t, "sleep")
 	realSleep, err := exec.LookPath("sleep")
 	if err != nil {
 		t.Fatalf("缺少基础工具 sleep：%v", err)
@@ -965,17 +956,7 @@ func TestEnsureCheckReturnsMissingIfPrunedWhileWaitingForLock(t *testing.T) {
 	vOld := NewProgram(ZetaHelper, map[string][]byte{"amd64": []byte("toctou-old")})
 
 	runInstallInHome(t, home, v9)
-	helperBinDir := filepath.Join(home, ".cache", testName, "bin")
-	if err := os.WriteFile(filepath.Join(helperBinDir, ZetaHelper+"-"+vOld.Version), installBinary, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range HelperLinks {
-		p := filepath.Join(helperBinDir, name)
-		_ = os.Remove(p)
-		if err := os.Symlink(ZetaHelper+"-"+vOld.Version, p); err != nil {
-			t.Fatal(err)
-		}
-	}
+	seedLegacyHelperLinks(t, home, vOld)
 
 	// 先占住锁目录让 ensureCheck 阻塞在拿锁循环中，确认其已进入等锁后再删掉 v9 目标文件并放锁，
 	// 验证持锁二次检查能发现文件已消失并返回 Missing（97），不把软链指向已被清理的文件。

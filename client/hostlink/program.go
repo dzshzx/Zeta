@@ -107,24 +107,28 @@ func (p *Program) ensureCheck(linuxName string) string {
 	}
 	target := p.Name + "-" + p.Version
 	build := max(int64(0), p.Build)
+	buildStr := fmt.Sprint(build)
 	missing := p.missingCheck()
-	checkLinks := linksMatchSnippet(target)
-	needRepair := `[ ! -e "$d/` + ZetaHelper + `" ] || { [ ` + fmt.Sprint(build) + ` -ge "$cb" ] && { [ "$ok" -eq 0 ] || [ ! -r "$b" ] || [ ` + fmt.Sprint(build) + ` -gt "$cb" ]; }; }`
+	probe := readBuildSnippet() +
+		`if [ -e "$d/` + ZetaHelper + `" ] && [ ` + buildStr + ` -eq "$cb" ] && [ -r "$b" ]; then ` + linksMatchSnippet(target) + `fi; `
+	needRepair := `[ ! -e "$d/` + ZetaHelper + `" ] || [ ` + buildStr + ` -gt "$cb" ] || { [ ` + buildStr + ` -eq "$cb" ] && { [ ! -r "$b" ] || [ "$ok" -eq 0 ]; }; }`
 	return "f=" + p.file(linuxName) + `; [ -x "$f" ] || ` + missing + `; ` +
 		`p=` + p.baseDir(linuxName) + `; d="$p/bin"; b="$p/.` + p.Name + `.build"; ` +
-		readBuildSnippet() +
-		checkLinks +
+		probe +
 		`if ` + needRepair + `; then ` +
-		`lf="$p/.` + p.Name + `.lock"; ld="$p/.` + p.Name + `.lock.d"; hl=""; l=""; bt=""; ` +
-		`trap '[ -n "$l" ] && rm -f "$l"; [ -n "$bt" ] && rm -f "$bt"; [ -n "$hl" ] && rmdir "$ld" 2>/dev/null || true' EXIT; ` +
-		`trap 'exit 1' HUP INT TERM; ` +
+		remoteLockPrelude(p.Name, "") +
 		remoteLockAcquire() +
 		`[ -x "$f" ] || ` + missing + `; ` +
-		readBuildSnippet() +
-		checkLinks +
+		probe +
 		`if ` + needRepair + `; then ` +
 		updateHelperLinksSnippet(p.Name, target, build) +
 		`fi; fi`
+}
+
+func remoteLockPrelude(name, extraCleanup string) string {
+	return `lf="$p/.` + name + `.lock"; ld="$p/.` + name + `.lock.d"; hl=""; l=""; bt=""; ` +
+		`trap '` + extraCleanup + `[ -n "$l" ] && rm -f "$l"; [ -n "$bt" ] && rm -f "$bt"; [ -n "$hl" ] && rmdir "$ld" 2>/dev/null || true' EXIT; ` +
+		`trap 'exit 1' HUP INT TERM; `
 }
 
 func remoteLockAcquire() string {
@@ -209,8 +213,7 @@ func (p *Program) installScript(linuxName string, binary []byte, source string) 
 		` | while IFS= read -r o; do [ "$o" = ` + file + ` ] && continue; case "$keep" in *":${o##*/}:"*) continue ;; esac; rm -f "$o"; done; `
 
 	return "p=" + p.baseDir(linuxName) + `; d="$p/bin"; mkdir -p "$d" && t=$(mktemp "$d/.` + p.Name + `.XXXXXX") || exit 1; ` +
-		`lf="$p/.` + p.Name + `.lock"; ld="$p/.` + p.Name + `.lock.d"; hl=""; l=""; bt=""; ` +
-		`trap '[ -n "$t" ] && rm -f "$t"; [ -n "$l" ] && rm -f "$l"; [ -n "$bt" ] && rm -f "$bt"; [ -n "$hl" ] && rmdir "$ld" 2>/dev/null || true' EXIT; trap 'exit 1' HUP INT TERM; ` +
+		remoteLockPrelude(p.Name, `[ -n "$t" ] && rm -f "$t"; `) +
 		"if " + source + `gzip -dc > "$t" && [ "$(sha256sum < "$t")" = "` + hex.EncodeToString(sum[:]) + `  -" ] && chmod 755 "$t"; then ` +
 		lockAcquire +
 		`mv -f "$t" ` + file + ` || exit 1; t=""; ` +
