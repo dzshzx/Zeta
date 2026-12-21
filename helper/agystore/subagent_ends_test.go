@@ -1,6 +1,7 @@
 package agystore
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -319,10 +320,133 @@ func TestBgCommandExitStatusEdgeCases(t *testing.T) {
 		{"双句号不匹配", "Command exited with code 1..\n", ""},
 		{"非数字不匹配", "Command exited with code abc.\n", ""},
 		{"输出区同名行不算", "Command output:\nCommand exited with code 1.\n", ""},
+		{"日志区同名行不算", "Log output:\nCommand exited with code 1.\n", ""},
 	}
 	for _, c := range cases {
 		if got := BgCommandExitStatus(c.out); got != c.want {
 			t.Errorf("%s: got %q want %q", c.name, got, c.want)
+		}
+	}
+}
+
+func TestDecodeToolArgsDigitLeadingAndTrailingTokens(t *testing.T) {
+	args := DecodeToolArgs(map[string]any{
+		"uuidZero":   "0d7c230e-0283-44cb-966b-f59b29d08afe/task-354",
+		"uuidOne":    "11111111-2222-3333-4444-555555555555/task-1",
+		"boolPrefix": "true/foo",
+		"dateSlash":  "2026/12/21",
+		"numAlpha":   "123abc",
+		"quotedUUID": `"0d7c230e-0283-44cb-966b-f59b29d08afe/task-354"`,
+		"numOnly":    "300",
+		"boolOnly":   "true",
+		"jsonArray":  `["a","b"]`,
+		"jsonTrail":  `{"a":1} extra`,
+	})
+	for k, want := range map[string]string{
+		"uuidZero":   "0d7c230e-0283-44cb-966b-f59b29d08afe/task-354",
+		"uuidOne":    "11111111-2222-3333-4444-555555555555/task-1",
+		"boolPrefix": "true/foo",
+		"dateSlash":  "2026/12/21",
+		"numAlpha":   "123abc",
+		"quotedUUID": "0d7c230e-0283-44cb-966b-f59b29d08afe/task-354",
+		"jsonTrail":  `{"a":1} extra`,
+	} {
+		got, ok := args[k].(string)
+		if !ok || got != want {
+			t.Errorf("%s = %#v (%T), want string %q", k, args[k], args[k], want)
+		}
+	}
+	if n, ok := args["numOnly"].(json.Number); !ok || n != "300" {
+		t.Errorf("numOnly = %#v (%T), want json.Number(300)", args["numOnly"], args["numOnly"])
+	}
+	if b, ok := args["boolOnly"].(bool); !ok || !b {
+		t.Errorf("boolOnly = %#v (%T), want true", args["boolOnly"], args["boolOnly"])
+	}
+	if arr, ok := args["jsonArray"].([]any); !ok || len(arr) != 2 {
+		t.Errorf("jsonArray = %#v (%T), want len 2 slice", args["jsonArray"], args["jsonArray"])
+	}
+}
+
+func TestScheduleTimerConditionAndManageTaskEnds(t *testing.T) {
+	const parentID = "0d7c230e-0283-44cb-966b-f59b29d08afe"
+	tCmd := parentID + "/task-302"
+	tCmd2 := parentID + "/task-361"
+	tCondSpecific := parentID + "/task-354"
+	tCondNotice := parentID + "/task-438"
+	tCondAny := parentID + "/task-450"
+	tCondNever := parentID + "/task-526"
+	tCron := parentID + "/task-530"
+	tListStale := parentID + "/task-531"
+	tListParallel := parentID + "/task-532"
+	tCmdStillRunning := parentID + "/task-533"
+
+	agyDir := t.TempDir()
+	tp := TranscriptPath(agyDir, parentID)
+	writeTestTranscript(t, agyDir, parentID,
+		// 发起 4 个一次性定时器（指定 sender、600s 通知 sender、any、never）+ 1 个 cron + 1 个供 list 收尾的 timer + 1 个普通命令
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[`+
+			`{"name":"schedule","args":{"DurationSeconds":"300","Prompt":"\"wait 302\"","TimerCondition":"\"`+tCmd+`\""}},`+
+			`{"name":"schedule","args":{"DurationSeconds":"300","Prompt":"\"wait 361\"","TimerCondition":"\"`+tCmd2+`\""}},`+
+			`{"name":"schedule","args":{"DurationSeconds":"300","Prompt":"\"wait any\"","TimerCondition":"\"any\""}},`+
+			`{"name":"schedule","args":{"DurationSeconds":"480","Prompt":"\"watchdog\"","TimerCondition":"\"never\""}},`+
+			`{"name":"schedule","args":{"CronExpression":"\"*/5 * * * *\"","Prompt":"\"cron\""}},`+
+			`{"name":"schedule","args":{"DurationSeconds":"600","Prompt":"\"stale timer\"","TimerCondition":"\"never\""}},`+
+			`{"name":"run_command","args":{"CommandLine":"\"sleep 60\""}}]}`,
+		`{"step_index":2,"source":"MODEL","type":"GENERIC","status":"RUNNING","content":"Tool is running as a background task with task id: `+tCondSpecific+`\nTask Description: Timer: 5m"}`,
+		`{"step_index":3,"source":"MODEL","type":"GENERIC","status":"RUNNING","content":"Tool is running as a background task with task id: `+tCondNotice+`\nTask Description: Timer: 5m"}`,
+		`{"step_index":4,"source":"MODEL","type":"GENERIC","status":"RUNNING","content":"Tool is running as a background task with task id: `+tCondAny+`\nTask Description: Timer: 5m"}`,
+		`{"step_index":5,"source":"MODEL","type":"GENERIC","status":"RUNNING","content":"Tool is running as a background task with task id: `+tCondNever+`\nTask Description: Timer: 8m"}`,
+		`{"step_index":6,"source":"MODEL","type":"GENERIC","status":"RUNNING","content":"Tool is running as a background task with task id: `+tCron+`\nTask Description: Cron: */5 * * * *"}`,
+		`{"step_index":7,"source":"MODEL","type":"GENERIC","status":"RUNNING","content":"Tool is running as a background task with task id: `+tListStale+`\nTask Description: Timer: 10m"}`,
+		`{"step_index":8,"source":"MODEL","type":"GENERIC","status":"RUNNING","content":"Tool is running as a background task with task id: `+tCmdStillRunning+`"}`,
+	)
+	// 先扫一次，验证增量 append 时 timerConds 跨 cloneForAppend 不丢
+	before := ParentBgCommandEnds(agyDir, parentID, []string{tCondSpecific, tCondNotice, tCondAny, tCondNever, tCron, tListStale, tCmdStillRunning})
+	if len(before) != 0 {
+		t.Fatalf("启动时不应有已结束任务：%v", before)
+	}
+
+	f, err := os.OpenFile(tp, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	appendLines := []string{
+		// task-302 结束通知 -> 提前取消 tCondSpecific 与 tCondAny，不动 tCondNotice / tCondNever
+		`{"step_index":9,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","content":"<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-21T04:43:31Z sender=` + tCmd + ` priority=MESSAGE_PRIORITY_HIGH content=Task id \"` + tCmd + `\" finished with result:\nCommand exited with code 0.\n</SYSTEM_MESSAGE>"}`,
+		// task-361 600s 仍在运行提醒（不含 finished with result:）-> 提前取消 tCondNotice
+		`{"step_index":10,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","content":"<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-21T04:54:07Z sender=` + tCmd2 + ` priority=MESSAGE_PRIORITY_HIGH content=Background command is still running after 600s: sync\n</SYSTEM_MESSAGE>"}`,
+		// manage_task(status) 对 cron 返回 DONE（收尾）、对普通命令无退出码 DONE（继续等退出通知）
+		`{"step_index":11,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"manage_task","args":{"Action":"\"status\"","TaskId":"\"` + tCron + `\""}},{"name":"manage_task","args":{"Action":"\"status\"","TaskId":"\"` + tCmdStillRunning + `\""}}]}`,
+		`{"step_index":12,"source":"MODEL","type":"GENERIC","status":"DONE","content":"Created At: now\nTask: ` + tCron + `\nStatus: DONE\nLog: file:///tmp/cron.log"}`,
+		`{"step_index":13,"source":"MODEL","type":"GENERIC","status":"DONE","content":"Created At: now\nTask: ` + tCmdStillRunning + `\nStatus: DONE\nLog: file:///tmp/cmd.log"}`,
+		// manage_task(list) 与新起定时器同轮并行：list 仅包含 tCondNever，应收尾旧的 tListStale，但不得误收同轮新起的 tListParallel 和普通命令 tCmdStillRunning
+		`{"step_index":14,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"schedule","args":{"DurationSeconds":"300","Prompt":"\"parallel\"","TimerCondition":"\"never\""}},{"name":"manage_task","args":{"Action":"\"list\""}}]}`,
+		`{"step_index":15,"source":"MODEL","type":"GENERIC","status":"RUNNING","content":"Tool is running as a background task with task id: ` + tListParallel + `\nTask Description: Timer: 5m"}`,
+		`{"step_index":16,"source":"MODEL","type":"GENERIC","status":"DONE","content":"Created At: now\nYou have 1 background task(s) currently running:\n[{\"taskId\":\"` + tCondNever + `\",\"toolName\":\"schedule\"}]"}`,
+	}
+	for _, l := range appendLines {
+		if _, err := f.WriteString(l + "\n"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.Close()
+
+	got := ParentBgCommandEnds(agyDir, parentID, []string{
+		tCondSpecific, tCondNotice, tCondAny, tCondNever, tCron, tListStale, tListParallel, tCmdStillRunning,
+	})
+	want := map[string]string{
+		tCondSpecific:    "stopped",
+		tCondNotice:      "stopped",
+		tCondAny:         "stopped",
+		tCondNever:       "",
+		tCron:            "completed",
+		tListStale:       "completed",
+		tListParallel:    "",
+		tCmdStillRunning: "",
+	}
+	for id, w := range want {
+		if got[id] != w {
+			t.Errorf("%s = %q, want %q (all=%v)", id, got[id], w, got)
 		}
 	}
 }

@@ -240,16 +240,19 @@ func TestBgCommandParsingAndTranscriptEdgeCases(t *testing.T) {
 }
 
 func TestManageTaskStatusInferSubagentIsolationAndClear(t *testing.T) {
-	if st, done := parseManageTaskStatus("Status: RUNNING\nOutput:\nStatus: DONE\n", false); done || st != "" {
+	if st, done := agystore.ParseManageTaskStatus("Status: RUNNING\nOutput:\nStatus: DONE\n", false); done || st != "" {
 		t.Fatalf("RUNNING header with stdout DONE = (%q, %v), want empty/false", st, done)
 	}
-	if st, done := parseManageTaskStatus("Status: DONE\nCommand exited with code 2.\n", false); !done || st != "failed" {
+	if st, done := agystore.ParseManageTaskStatus("Status: RUNNING\nLog output:\nStatus: DONE\n", true); done || st != "" {
+		t.Fatalf("RUNNING header with log output DONE = (%q, %v), want empty/false", st, done)
+	}
+	if st, done := agystore.ParseManageTaskStatus("Status: DONE\nCommand exited with code 2.\n", false); !done || st != "failed" {
 		t.Fatalf("DONE with code 2 = (%q, %v), want failed/true", st, done)
 	}
-	if st, done := parseManageTaskStatus("Status: DONE\nLog: file:///tmp/task.log", false); done || st != "" {
+	if st, done := agystore.ParseManageTaskStatus("Status: DONE\nLog: file:///tmp/task.log", false); done || st != "" {
 		t.Fatalf("缺退出码不应判成功: %q", st)
 	}
-	if st, done := parseManageTaskStatus("Status: DONE\nLog: file:///tmp/task.log", true); !done || st != "completed" {
+	if st, done := agystore.ParseManageTaskStatus("Status: DONE\nLog: file:///tmp/task.log", true); !done || st != "completed" {
 		t.Fatalf("workflow DONE 应判成功: (%q, %v)", st, done)
 	}
 	if got := inferFromInputKeysFor(map[string]any{"Action": "kill", "TaskId": "s/task-1"}, "other", "", ""); got != "manage_task" {
@@ -654,6 +657,76 @@ func TestScheduleBackgroundTaskAndClaimSwarmOutputs(t *testing.T) {
 		b.onToolUpdate(json.RawMessage(`{"toolCallId":"cmd-cancel","name":"run_command","status":"cancelled","rawOutput":{"output":"Tool is running as a background task with task id: ` + cancelledID + `"}}`))
 		if b.activeTasks[cancelledID] != nil {
 			t.Fatal("cancelled 调用不应登记为运行中后台任务")
+		}
+	})
+
+	t.Run("oneshot_timer_acp_completed_and_digit_leading_uuid_manage_task", func(t *testing.T) {
+		const sid = "0d7c230e-0283-44cb-966b-f59b29d08afe"
+		agyDir := t.TempDir()
+		var out, acp bytes.Buffer
+		b := newTestBridge(&out, &acp)
+		b.agyDir = agyDir
+		b.SetSessionID(sid)
+		b.curStream = b.newTurnStream()
+
+		timerACP := sid + "/task-354"
+		timerStatus := sid + "/task-438"
+		timerKill := sid + "/task-549"
+		tp := agystore.TranscriptPath(agyDir, sid)
+		if err := os.MkdirAll(filepath.Dir(tp), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		lines := []string{
+			`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[` +
+				`{"name":"schedule","args":{"DurationSeconds":"300","Prompt":"\"wait 302\"","TimerCondition":"\"` + sid + `/task-302\""}},` +
+				`{"name":"schedule","args":{"DurationSeconds":"300","Prompt":"\"wait 361\"","TimerCondition":"\"` + sid + `/task-361\""}},` +
+				`{"name":"schedule","args":{"DurationSeconds":"480","Prompt":"\"watchdog\"","TimerCondition":"\"never\""}}]}`,
+			`{"step_index":2,"source":"MODEL","type":"GENERIC","status":"RUNNING","content":"Tool is running as a background task with task id: ` + timerACP + `\nTask Description: Timer: 5m"}`,
+			`{"step_index":3,"source":"MODEL","type":"GENERIC","status":"RUNNING","content":"Tool is running as a background task with task id: ` + timerStatus + `\nTask Description: Timer: 5m"}`,
+			`{"step_index":4,"source":"MODEL","type":"GENERIC","status":"RUNNING","content":"Tool is running as a background task with task id: ` + timerKill + `\nTask Description: Timer: 8m"}`,
+		}
+		if err := os.WriteFile(tp, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		b.onToolUpdate(json.RawMessage(`{"toolCallId":"s-acp","name":"schedule","status":"in_progress","rawInput":{"DurationSeconds":300,"Prompt":"wait 302","TimerCondition":"` + sid + `/task-302"}}`))
+		b.onToolUpdate(json.RawMessage(`{"toolCallId":"s-st","name":"schedule","status":"in_progress","rawInput":{"DurationSeconds":300,"Prompt":"wait 361","TimerCondition":"` + sid + `/task-361"}}`))
+		b.onToolUpdate(json.RawMessage(`{"toolCallId":"s-kill","name":"schedule","status":"in_progress","rawInput":{"DurationSeconds":480,"Prompt":"watchdog","TimerCondition":"never"}}`))
+		b.discoverBackgroundCommands()
+		if b.activeTasks[timerACP] == nil || b.activeTasks[timerStatus] == nil || b.activeTasks[timerKill] == nil {
+			t.Fatalf("三个一次性定时器应全部登记：active=%v", b.activeTasks)
+		}
+
+		// 1) TimerCondition 提前取消时 ACP 推空输出 completed，应立刻收尾
+		b.onToolUpdate(json.RawMessage(`{"toolCallId":"s-acp","name":"schedule","status":"completed"}`))
+		if b.activeTasks[timerACP] != nil {
+			t.Fatal("一次性 schedule 收到空输出 completed 后应立刻从 activeTasks 结束")
+		}
+
+		// 2) 数字开头 UUID（0d7c...）调用 manage_task(status=DONE) 应立刻收尾，不被 DecodeToolArgs 截成 json.Number(0)
+		b.onToolUpdate(json.RawMessage(`{"toolCallId":"mt-st","name":"manage_task","status":"completed","rawInput":{"Action":"status","TaskId":"` + timerStatus + `"},"rawOutput":{"output":"Created At: now\nTask: ` + timerStatus + `\nStatus: DONE\nLog: file:///tmp/t.log"}}`))
+		if b.activeTasks[timerStatus] != nil {
+			t.Fatal("数字开头 UUID 的 manage_task(status=DONE) 应立刻结束定时器")
+		}
+
+		// 3) 数字开头 UUID 调用 manage_task(kill) 应立刻以 stopped 收尾，后续 schedule completed 不重复发通知
+		out.Reset()
+		b.onToolUpdate(json.RawMessage(`{"toolCallId":"mt-kill","name":"manage_task","status":"completed","rawInput":{"Action":"kill","TaskId":"` + timerKill + `"},"rawOutput":{"output":"Created At: now\nTask \"` + timerKill + `\" cancelled."}}`))
+		b.onToolUpdate(json.RawMessage(`{"toolCallId":"s-kill","name":"schedule","status":"completed"}`))
+		if b.activeTasks[timerKill] != nil {
+			t.Fatal("数字开头 UUID 的 manage_task(kill) 应立刻结束定时器")
+		}
+		var killNotifs int
+		for _, ev := range decodeLines(t, &out) {
+			if busEvKind(ev) == bridgeproto.KindTaskCompleted && busEvPayload(ev)["task_id"] == timerKill {
+				killNotifs++
+				if busEvPayload(ev)["status"] != "stopped" {
+					t.Fatalf("kill 后终态 = %v, want stopped", busEvPayload(ev)["status"])
+				}
+			}
+		}
+		if killNotifs != 1 {
+			t.Fatalf("kill + schedule completed 应只发 1 次 stopped 通知，实际 %d", killNotifs)
 		}
 	})
 

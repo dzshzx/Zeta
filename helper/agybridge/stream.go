@@ -118,6 +118,7 @@ type bgTask struct {
 	id            string
 	taskType      string
 	noExitCode    bool
+	oneShotTimer  bool
 	description   string
 	agentType     string
 	async         bool

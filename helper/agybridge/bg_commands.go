@@ -89,6 +89,15 @@ func (b *bridge) registerActiveTask(task *bgTask, toolUseID string, isBackground
 	})
 }
 
+func isOneShotSchedule(raw json.RawMessage) bool {
+	args := decodeRawToolArgs(raw)
+	if args == nil {
+		return false
+	}
+	cron, _ := args["CronExpression"].(string)
+	return args["DurationSeconds"] != nil && strings.TrimSpace(cron) == ""
+}
+
 func (b *bridge) settleBackgroundCommand(callID string, tr *trackedTool, taskID string) {
 	if tr.failed || tr.status == bridgeproto.ToolCancelled || taskID == "" || taskID == tr.backgroundID {
 		return
@@ -104,11 +113,12 @@ func (b *bridge) settleBackgroundCommand(callID string, tr *trackedTool, taskID 
 	s.commandIDs[taskID] = true
 	tr.backgroundID = taskID
 	b.registerActiveTask(&bgTask{
-		id:          taskID,
-		taskType:    "local_bash",
-		noExitCode:  tr.name == "run_workflow" || tr.name == "schedule",
-		description: bgTaskDescription(tr.name, tr.rawInput),
-		async:       true,
+		id:           taskID,
+		taskType:     "local_bash",
+		noExitCode:   tr.name == "run_workflow" || tr.name == "schedule",
+		oneShotTimer: tr.name == "schedule" && isOneShotSchedule(tr.rawInput),
+		description:  bgTaskDescription(tr.name, tr.rawInput),
+		async:        true,
 	}, callID, true)
 	b.ensureAsyncWatch()
 }
@@ -138,14 +148,18 @@ func (b *bridge) applyManageTaskUpdate(tr *trackedTool, resText string) {
 			b.finishActiveTask(taskID, "stopped", "")
 		}
 	case "status":
-		if st, done := parseManageTaskStatus(resText, t.noExitCode); done {
+		if st, done := agystore.ParseManageTaskStatus(resText, t.noExitCode); done {
 			b.finishActiveTask(taskID, st, "")
 		}
 	}
 }
 
 func (b *bridge) finishCommandFromToolResult(tr *trackedTool, resText string) {
-	if tr.backgroundID == "" || b.activeTasks[tr.backgroundID] == nil {
+	if tr.backgroundID == "" {
+		return
+	}
+	t := b.activeTasks[tr.backgroundID]
+	if t == nil {
 		return
 	}
 	if st := agystore.BgCommandExitStatus(resText); st != "" {
@@ -157,6 +171,9 @@ func (b *bridge) finishCommandFromToolResult(tr *trackedTool, resText string) {
 		b.finishActiveTask(tr.backgroundID, "stopped", "")
 	case tr.failed:
 		b.finishActiveTask(tr.backgroundID, "failed", "")
+	case t.oneShotTimer && tr.status == bridgeproto.ToolCompleted && strings.TrimSpace(resText) == "":
+		// AGY ACP 对一次性 schedule 定时器保持 in_progress，触发、kill 或 TimerCondition 提前取消时发空输出 completed。
+		b.finishActiveTask(tr.backgroundID, "completed", "")
 	}
 }
 
@@ -174,36 +191,6 @@ func (b *bridge) emitBackgroundableToolResult(callID string, tr *trackedTool, re
 func (b *bridge) invalidateBgDiscoverLocked() {
 	b.hasBgDiscoverStat = false
 	b.bgDiscoverGen++
-}
-
-func parseManageTaskStatus(out string, isWorkflow bool) (string, bool) {
-	for _, line := range strings.Split(out, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "Output:" || line == "Command output:" {
-			break
-		}
-		rest, ok := strings.CutPrefix(line, "Status:")
-		if !ok {
-			continue
-		}
-		switch strings.ToUpper(strings.TrimSpace(rest)) {
-		case "DONE", "COMPLETED":
-			if st := agystore.BgCommandExitStatus(out); st != "" {
-				return st, true
-			}
-			if isWorkflow {
-				return "completed", true
-			}
-			return "", false
-		case "FAILED", "ERROR":
-			return "failed", true
-		case "KILLED", "STOPPED", "CANCELLED":
-			return "stopped", true
-		default:
-			return "", false
-		}
-	}
-	return "", false
 }
 
 func activeTaskType(t *bgTask) string {

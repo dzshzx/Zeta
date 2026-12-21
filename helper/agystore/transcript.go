@@ -219,7 +219,7 @@ func decodeArgValue(v any) any {
 		return s
 	}
 	var trailing any
-	if dec.Decode(&trailing) == nil {
+	if dec.Decode(&trailing) != io.EOF {
 		return s
 	}
 	return parsed
