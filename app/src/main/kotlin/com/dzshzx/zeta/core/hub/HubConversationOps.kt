@@ -90,20 +90,20 @@ internal constructor(
         WatchedBoard(
             "swarm",
             fetch = ::fetchSwarmNow,
-            onError = { conv, msg -> conv.coreSwarmBoardError(msg) },
+            onError = { conv, _, msg -> conv.coreSwarmBoardError(msg) },
         )
     private val agentTreeBoard =
         WatchedBoard(
             "agent_tree",
             fetch = ::fetchAgentTreeNow,
-            onError = { conv, msg -> conv.coreAgentTreeBoardError(msg) },
+            onError = { conv, _, msg -> conv.coreAgentTreeBoardError(msg) },
         )
     private val workflowBoard =
         WatchedBoard(
             "workflow",
             perItem = true,
             fetch = ::fetchWorkflowNow,
-            onError = { conv, msg -> conv.coreWorkflowPageError(msg) },
+            onError = { conv, runId, msg -> conv.coreWorkflowPageError(runId, msg) },
         )
     private val watchedBoards = listOf(swarmBoard, agentTreeBoard, workflowBoard)
 
@@ -884,25 +884,31 @@ internal constructor(
         private val kind: String,
         /** 每个条目各订各的；否则一个对话只有一份，选中的节点或成员不进订阅。 */
         private val perItem: Boolean = false,
-        private val fetch: (HubTransport, Conversation, String) -> Unit,
-        private val onError: (Conversation, String?) -> Unit,
+        private val fetch: (HubTransport, Conversation, String, () -> Boolean) -> Unit,
+        private val onError: (Conversation, String, String?) -> Unit,
     ) {
         private val lock = Any()
         private var target: Conversation? = null
         private var selected: String = ""
+        private var generation: Long = 0L
         private val sentItems = IdentityHashMap<Conversation, MutableSet<String>>()
         private val refreshPending = AtomicBoolean(false)
 
         private fun isWatchedLocked(conversation: Conversation, watchId: String): Boolean =
             target === conversation && (watchId.isEmpty() || selected == watchId)
 
+        private fun isCurrentGen(gen: Long, conversation: Conversation, watchId: String): Boolean =
+            synchronized(lock) { gen == generation && isWatchedLocked(conversation, watchId) }
+
         fun watch(conversation: Conversation, on: Boolean, id: String) {
             val watchId = if (perItem) id else ""
             var released = false
             var boundOrOpening = false
+            var gen = 0L
             synchronized(mapLock) {
                 released = updateDetailWatchLocked(conversation, "$kind:$watchId", on)
                 synchronized(lock) {
+                    gen = ++generation
                     if (on) {
                         target = conversation
                         selected = id
@@ -918,20 +924,24 @@ internal constructor(
                 conversations?.onWatchOrOverlayReleased(conversation)
             }
             if (on) {
-                onError(conversation, null)
+                onError(conversation, id, null)
+                val isStale = { !isCurrentGen(gen, conversation, watchId) }
                 submitConvWrite(
                     conversation,
                     awaitControl = true,
-                    onUnavailable = { onError(conversation, Strings.coreConvHostLost()) },
+                    onUnavailable = {
+                        if (!isStale()) onError(conversation, id, Strings.coreConvHostLost())
+                    },
                 ) { client ->
+                    if (isStale()) return@submitConvWrite
                     val convId = optionalConvId(conversation)
                     if (convId == null) {
-                        onError(conversation, Strings.coreFailedGeneric())
+                        if (!isStale()) onError(conversation, id, Strings.coreFailedGeneric())
                         return@submitConvWrite
                     }
                     val shouldSend =
                         synchronized(lock) {
-                            if (!isWatchedLocked(conversation, watchId)) {
+                            if (gen != generation || !isWatchedLocked(conversation, watchId)) {
                                 false
                             } else {
                                 sentItems.getOrPut(conversation) { HashSet() }.add(watchId)
@@ -951,17 +961,18 @@ internal constructor(
                             DiagTopic.App,
                             "zeta-hub 订阅 $kind 失败：${err.message ?: err.javaClass.simpleName}",
                         )
-                        onError(
-                            conversation,
-                            err.message?.takeIf { it.isNotBlank() } ?: Strings.coreFailedGeneric(),
-                        )
+                        if (!isStale()) onError(conversation, id, errorDetail(err))
                         return@submitConvWrite
                     }
                     val snap =
                         synchronized(lock) {
-                            if (isWatchedLocked(conversation, watchId)) selected else null
+                            if (gen == generation && isWatchedLocked(conversation, watchId)) {
+                                selected
+                            } else {
+                                null
+                            }
                         }
-                    if (snap != null) fetch(client, conversation, snap)
+                    if (snap != null) fetch(client, conversation, snap, isStale)
                 }
                 return
             }
@@ -986,15 +997,54 @@ internal constructor(
         }
 
         fun select(conversation: Conversation, id: String) {
-            synchronized(lock) {
-                if (target === conversation) selected = id
-            }
-            onError(conversation, null)
+            val watchId = if (perItem) id else ""
+            val gen =
+                synchronized(lock) {
+                    if (target !== conversation) return
+                    selected = id
+                    ++generation
+                }
+            val isStale = { !isCurrentGen(gen, conversation, watchId) }
             submitConvWrite(
                 conversation,
-                onUnavailable = { onError(conversation, Strings.coreConvHostLost()) },
+                awaitControl = true,
+                onUnavailable = {
+                    if (!isStale()) onError(conversation, id, Strings.coreConvHostLost())
+                },
             ) { client ->
-                fetch(client, conversation, id)
+                if (isStale()) return@submitConvWrite
+                val convId = optionalConvId(conversation)
+                if (convId == null) {
+                    if (!isStale()) onError(conversation, id, Strings.coreFailedGeneric())
+                    return@submitConvWrite
+                }
+                val needsWatch =
+                    synchronized(lock) {
+                        if (gen != generation || !isWatchedLocked(conversation, watchId)) {
+                            return@submitConvWrite
+                        }
+                        sentItems[conversation]?.contains(watchId) != true
+                    }
+                if (needsWatch) {
+                    try {
+                        sendWatch(client, convId, kind, true, watchId)
+                        synchronized(lock) {
+                            if (gen == generation && isWatchedLocked(conversation, watchId)) {
+                                sentItems.getOrPut(conversation) { HashSet() }.add(watchId)
+                            }
+                        }
+                    } catch (err: Throwable) {
+                        DiagLog.warn(
+                            DiagTopic.App,
+                            "zeta-hub 订阅 $kind 失败：${err.message ?: err.javaClass.simpleName}",
+                        )
+                        if (!isStale()) onError(conversation, id, errorDetail(err))
+                        return@submitConvWrite
+                    }
+                }
+                if (isStale()) return@submitConvWrite
+                onError(conversation, id, null)
+                fetch(client, conversation, id, isStale)
             }
         }
 
@@ -1002,6 +1052,7 @@ internal constructor(
             synchronized(lock) {
                 sentItems.remove(conversation)
                 if (target === conversation) {
+                    generation++
                     target = null
                     selected = ""
                 }
@@ -1012,6 +1063,7 @@ internal constructor(
             synchronized(lock) {
                 sentItems.keys.removeIf(predicate)
                 if (target?.let(predicate) == true) {
+                    generation++
                     target = null
                     selected = ""
                 }
@@ -1036,10 +1088,12 @@ internal constructor(
                     if (runtime.closed.get()) return@executeTracked
                     val active = runtime.binding.running ?: return@executeTracked
                     val snap =
-                        synchronized(lock) { target?.let { it to selected } }
+                        synchronized(lock) { target?.let { Triple(it, selected, generation) } }
                             ?: return@executeTracked
+                    val watchId = if (perItem) snap.second else ""
+                    val isStale = { !isCurrentGen(snap.third, snap.first, watchId) }
                     if (snap.first === conversations?.current) {
-                        fetch(active, snap.first, snap.second)
+                        fetch(active, snap.first, snap.second, isStale)
                     }
                 }
             if (!queued) refreshPending.set(false)
@@ -1748,67 +1802,96 @@ internal constructor(
         runtime.main.post { conv.coreSubagent(sub) }
     }
 
-    private fun fetchSwarmNow(client: HubTransport, conv: Conversation, member: String) {
+    private fun errorDetail(err: Throwable): String =
+        err.message?.takeIf { it.isNotBlank() } ?: Strings.coreFailedGeneric()
+
+    private fun <T> fetchBoardNow(
+        kind: String,
+        params: JsonObject,
+        client: HubTransport,
+        conv: Conversation,
+        isStale: () -> Boolean,
+        decode: (JsonObject) -> T,
+        deliver: (Conversation, T) -> Unit,
+        onError: (Conversation, String?) -> Unit,
+    ) {
+        try {
+            val res =
+                client.call(kind, params) as? JsonObject
+                    ?: throw IllegalStateException(Strings.coreFailedGeneric())
+            if (isStale()) return
+            deliver(conv, decode(res))
+        } catch (err: Throwable) {
+            DiagLog.warn(
+                DiagTopic.App,
+                "zeta-hub 拉取 $kind 看板失败：${err.message ?: err.javaClass.simpleName}",
+            )
+            if (!isStale()) onError(conv, errorDetail(err))
+        }
+    }
+
+    private fun fetchSwarmNow(
+        client: HubTransport,
+        conv: Conversation,
+        member: String,
+        isStale: () -> Boolean,
+    ) {
         val params = buildJsonObject {
             if (member.isNotEmpty()) put("member", member)
         }
             .onConv(optionalConvId(conv))
-        try {
-            val res =
-                client.call("swarm", params) as? JsonObject
-                    ?: throw IllegalStateException(Strings.coreFailedGeneric())
-            val page = HubChatDecoder.decodeSwarmPage(res)
-            conv.coreSwarmBoard(page)
-        } catch (err: Throwable) {
-            DiagLog.warn(
-                DiagTopic.App,
-                "zeta-hub 拉取 swarm 看板失败：${err.message ?: err.javaClass.simpleName}",
-            )
-            conv.coreSwarmBoardError(
-                err.message?.takeIf { it.isNotBlank() } ?: Strings.coreFailedGeneric(),
-            )
-        }
+        fetchBoardNow(
+            kind = "swarm",
+            params = params,
+            client = client,
+            conv = conv,
+            isStale = isStale,
+            decode = HubChatDecoder::decodeSwarmPage,
+            deliver = Conversation::coreSwarmBoard,
+            onError = Conversation::coreSwarmBoardError,
+        )
     }
 
-    private fun fetchAgentTreeNow(client: HubTransport, conv: Conversation, nodeId: String) {
+    private fun fetchAgentTreeNow(
+        client: HubTransport,
+        conv: Conversation,
+        nodeId: String,
+        isStale: () -> Boolean,
+    ) {
         val params = buildJsonObject {
             if (nodeId.isNotEmpty()) put("node_id", nodeId)
         }
             .onConv(optionalConvId(conv))
-        try {
-            val res =
-                client.call("agent_tree", params) as? JsonObject
-                    ?: throw IllegalStateException(Strings.coreFailedGeneric())
-            val page = HubChatDecoder.decodeAgentTreePage(res)
-            conv.coreAgentTreeBoard(page)
-        } catch (err: Throwable) {
-            DiagLog.warn(
-                DiagTopic.App,
-                "zeta-hub 拉取 agent_tree 看板失败：${err.message ?: err.javaClass.simpleName}",
-            )
-            conv.coreAgentTreeBoardError(
-                err.message?.takeIf { it.isNotBlank() } ?: Strings.coreFailedGeneric(),
-            )
-        }
+        fetchBoardNow(
+            kind = "agent_tree",
+            params = params,
+            client = client,
+            conv = conv,
+            isStale = isStale,
+            decode = HubChatDecoder::decodeAgentTreePage,
+            deliver = Conversation::coreAgentTreeBoard,
+            onError = Conversation::coreAgentTreeBoardError,
+        )
     }
 
-    private fun fetchWorkflowNow(client: HubTransport, conv: Conversation, runId: String) {
+    private fun fetchWorkflowNow(
+        client: HubTransport,
+        conv: Conversation,
+        runId: String,
+        isStale: () -> Boolean,
+    ) {
         if (runId.isEmpty()) return
         val params = buildJsonObject { put("task", runId) }.onConv(optionalConvId(conv))
-        try {
-            val res =
-                client.call("workflow", params) as? JsonObject
-                    ?: throw IllegalStateException(Strings.coreFailedGeneric())
-            conv.coreWorkflowPage(HubChatDecoder.decodeWorkflowPage(res))
-        } catch (err: Throwable) {
-            DiagLog.warn(
-                DiagTopic.App,
-                "zeta-hub 拉取 workflow 看板失败：${err.message ?: err.javaClass.simpleName}",
-            )
-            conv.coreWorkflowPageError(
-                err.message?.takeIf { it.isNotBlank() } ?: Strings.coreFailedGeneric(),
-            )
-        }
+        fetchBoardNow(
+            kind = "workflow",
+            params = params,
+            client = client,
+            conv = conv,
+            isStale = isStale,
+            decode = HubChatDecoder::decodeWorkflowPage,
+            deliver = Conversation::coreWorkflowPage,
+            onError = { c, msg -> c.coreWorkflowPageError(runId, msg) },
+        )
     }
 
     private class OpenTicket(val token: Long, val future: CompletableFuture<Unit>)

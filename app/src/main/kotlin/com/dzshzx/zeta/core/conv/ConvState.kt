@@ -168,8 +168,8 @@ data class ConvState(
     val swarmCrew: SwarmCrew? = null,
     /** 中枢去重后的活跃后台任务数（非代理任务 + 去重后的在跑代理/协同/执行树节点）。 */
     val activeTasks: Int = 0,
-    /** 核心上报的子代理控制模式（如 `thread`、`task` 或空串）。 */
-    val agentControl: String = "",
+    /** 后端是否声明支持单停子代理能力（`agent_control` 非空）。 */
+    val hasAgentControl: Boolean = false,
     /** 中枢判定支持单停的运行中子代理任务 ID 集合。 */
     val stoppableSubagents: Set<String> = emptySet(),
     /** 中枢算好的「后台与多代理」状态（泳道、「⋮」菜单项与抽屉标题共用）。 */
@@ -461,6 +461,7 @@ internal fun userPromptOf(o: JsonObject): UserPrompt? {
                 noticeArgs = o.obj("notice_args"),
                 asksInput = o.bool("asks_input") == true,
                 delegatedTaskId = o.str("delegated_task_id").orEmpty(),
+                delegatedSession = o.str("delegated_session").orEmpty(),
             )
         "elicitation" ->
             ElicitationRequest(
@@ -475,7 +476,9 @@ internal fun userPromptOf(o: JsonObject): UserPrompt? {
                 noticeCode = o.str("notice_code").orEmpty(),
                 noticeArgs = o.obj("notice_args"),
                 asksInput = o.bool("asks_input") != false,
+                agentId = o.str("agent_id").orEmpty(),
                 delegatedTaskId = o.str("delegated_task_id").orEmpty(),
+                delegatedSession = o.str("delegated_session").orEmpty(),
             )
         "peer_hold" ->
             PeerHoldRequest(

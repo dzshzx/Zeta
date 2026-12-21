@@ -35,7 +35,6 @@ import com.dzshzx.zeta.core.conv.WorkflowRun
 import com.dzshzx.zeta.core.formatElapsed
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.SubagentOverlay
-import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.WatchWhileStarted
@@ -84,7 +83,7 @@ fun WorkflowScreen(
     DisposableEffect(conversation, runId) { onDispose { conversation.clearWorkflowPage() } }
 
     val live = whileStarted { conversation.workflowPage }?.takeIf { it.run.id == runId }
-    val watchError = whileStarted { conversation.workflowPageError }
+    val watchError = whileStarted { conversation.workflowPageErrorFor(runId) }
     val page = live ?: conversation.workflows.firstOrNull { it.id == runId }?.let(::workflowPageOf)
     if (page == null) {
         UnavailablePage(Strings.workflowTitle(), Strings.workflowGone(), onBack)
@@ -166,16 +165,12 @@ internal fun WorkflowPageView(
         },
     ) {
         item(key = "summary") { WorkflowSummaryCard(run) }
-        if (!watchError.isNullOrBlank()) {
-            item(key = "workflow-watch-error") {
-                ListNotice(
-                    text = Strings.workflowWatchFailed(watchError),
-                    tone = StatusTone.Error,
-                    summary = if (onRetry != null) Strings.commonRetry() else null,
-                    onClick = onRetry,
-                )
-            }
-        }
+        watchErrorNoticeItem(
+            key = "workflow-watch-error",
+            watchError = watchError,
+            text = Strings::workflowWatchFailed,
+            onRetry = onRetry,
+        )
         val loadingAgents = !page.loaded && watchError.isNullOrBlank()
         page.groups.forEach { group ->
             val key = "phase:${group.key}"

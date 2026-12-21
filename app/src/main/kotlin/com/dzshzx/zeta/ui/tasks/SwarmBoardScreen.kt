@@ -231,7 +231,7 @@ fun SwarmBoardPage(
     val tabMotion = rememberTabSwitchMotion()
     val pageTitle = board.title.ifBlank { Strings.tasksSwarmTitle() }
     val pageSubtitle = if (!board.loaded && !watchError.isNullOrBlank()) "" else board.subtitle
-    val canShowDashboard = !board.remoteUnsupported && board.dashboardJson.isNotBlank()
+    val canShowDashboard = !board.remoteUnsupported && board.hasDashboard
     val showDashboard = ui.showDashboard && canShowDashboard
 
     if (showDashboard) {
@@ -248,15 +248,13 @@ fun SwarmBoardPage(
         ) { scope ->
             Column(modifier = Modifier.fillMaxSize().padding(scope.contentPadding)) {
                 if (!watchError.isNullOrBlank()) {
-                    ListNotice(
+                    WatchErrorNotice(
                         text = Strings.swarmWatchFailed(watchError),
-                        tone = StatusTone.Error,
-                        summary = if (onRetry != null) Strings.commonRetry() else null,
-                        onClick = onRetry,
+                        onRetry = onRetry,
                     )
                 }
                 SwarmDashboardWebView(
-                    dashboardJson = board.dashboardJson,
+                    dashboardJson = board.resolveDashboardJson(),
                     onOpenMember = onOpenMember,
                     onFallbackToNative = { ui.showDashboard = false },
                     modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -384,6 +382,27 @@ private fun triggerLocateSeq(
     }
 }
 
+@Composable
+internal fun WatchErrorNotice(text: String, onRetry: (() -> Unit)?) {
+    ListNotice(
+        text = text,
+        tone = StatusTone.Error,
+        summary = if (onRetry != null) Strings.commonRetry() else null,
+        onClick = onRetry,
+    )
+}
+
+internal fun LazyListScope.watchErrorNoticeItem(
+    key: String,
+    watchError: String?,
+    text: (String) -> String,
+    onRetry: (() -> Unit)?,
+) {
+    if (!watchError.isNullOrBlank()) {
+        item(key = key) { WatchErrorNotice(text = text(watchError), onRetry = onRetry) }
+    }
+}
+
 private fun LazyListScope.swarmPageItems(
     board: SwarmPage,
     ui: SwarmBoardUiState,
@@ -395,16 +414,12 @@ private fun LazyListScope.swarmPageItems(
     onOpenMember: (String) -> Unit,
     onOpenConversation: () -> Unit,
 ) {
-    if (!watchError.isNullOrBlank()) {
-        item(key = "swarm-watch-error") {
-            ListNotice(
-                text = Strings.swarmWatchFailed(watchError),
-                tone = StatusTone.Error,
-                summary = if (onRetry != null) Strings.commonRetry() else null,
-                onClick = onRetry,
-            )
-        }
-    }
+    watchErrorNoticeItem(
+        key = "swarm-watch-error",
+        watchError = watchError,
+        text = Strings::swarmWatchFailed,
+        onRetry = onRetry,
+    )
     if (board.remoteUnsupported) {
         if (board.readError.isNotBlank()) {
             item(key = "swarm-read-error") {

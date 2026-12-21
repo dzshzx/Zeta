@@ -91,6 +91,9 @@ func (h *Hub) updateCopies(s hostlink.Session, change func(x *hostlink.Session),
 		}
 	}
 	if notify {
+		if _, isUnread := h.unread[key]; isUnread || h.activity[s.Backend][s.ID].State != "" || h.showing(s.Backend, s.ID) {
+			h.revs.Side++
+		}
 		h.changed()
 	}
 }
@@ -110,7 +113,10 @@ func (h *Hub) forget(s hostlink.Session) (restore func()) {
 	if hadExtra {
 		delete(h.search.extra, key)
 	}
-	delete(h.unread, key)
+	if hadUnread {
+		delete(h.unread, key)
+		h.revs.Side++
+	}
 	h.changed()
 	return func() {
 		restored := false
@@ -118,6 +124,7 @@ func (h *Hub) forget(s hostlink.Session) (restore func()) {
 			h.sessions = slices.Insert(h.sessions, min(at, len(h.sessions)), old)
 			if hadUnread {
 				h.unread[key] = unread
+				h.revs.Side++
 			}
 			restored = true
 		}

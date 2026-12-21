@@ -413,8 +413,11 @@ func (a *Page) ownerAndStopRows(l *widget.List, p *chatPane, t tasks.Task) {
 	if !t.Running() {
 		return
 	}
-	if t.Kind == tasks.KindAgent && !t.Stopping && !slices.Contains(p.state.StoppableSubagents(), t.ID) {
-		return
+	if t.Kind == tasks.KindAgent && !t.Stopping {
+		stoppable := p.state.StoppableSubagents()
+		if !slices.Contains(stoppable, t.ID) && (t.ToolUseID == "" || !slices.Contains(stoppable, t.ToolUseID)) {
+			return
+		}
 	}
 	label := locales.TasksStop()
 	if t.Stopping {

@@ -7,6 +7,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/chat/items"
@@ -70,12 +71,14 @@ type convCursor struct {
 }
 
 type fgActiveSnap struct {
-	Session string `json:"s,omitempty"`
-	Wait    bool   `json:"w,omitempty"`
-	Pending int    `json:"p,omitempty"`
-	Busy    bool   `json:"b,omitempty"`
-	Tasks   int    `json:"t,omitempty"`
-	Swarm   string `json:"sw,omitempty"`
+	Session        string `json:"s,omitempty"`
+	Wait           bool   `json:"w,omitempty"`
+	Pending        int    `json:"p,omitempty"`
+	PendingSummary string `json:"ps,omitempty"`
+	Busy           bool   `json:"b,omitempty"`
+	Tasks          int    `json:"t,omitempty"`
+	Swarm          string `json:"sw,omitempty"`
+	SwarmDetail    string `json:"sd,omitempty"`
 }
 
 type deltaCursor struct {
@@ -133,12 +136,14 @@ func (c *Core) stateDelta(since uint64, rawCursor string) StateDelta {
 	var fgActive fgActiveSnap
 	if curLocal.Waiting || curLocal.PendingCount > 0 || curLocal.Busy || curLocal.Tasks > 0 || curLocal.SwarmAlertKind != "" {
 		fgActive = fgActiveSnap{
-			Session: curSess.ID,
-			Wait:    curLocal.Waiting,
-			Pending: curLocal.PendingCount,
-			Busy:    curLocal.Busy,
-			Tasks:   curLocal.Tasks,
-			Swarm:   curLocal.SwarmAlertKind,
+			Session:        curSess.ID,
+			Wait:           curLocal.Waiting,
+			Pending:        curLocal.PendingCount,
+			PendingSummary: curLocal.PendingSummary,
+			Busy:           curLocal.Busy,
+			Tasks:          curLocal.Tasks,
+			Swarm:          curLocal.SwarmAlertKind,
+			SwarmDetail:    curLocal.SwarmAlertDetail,
 		}
 	}
 	nextCur := deltaCursor{
@@ -172,7 +177,7 @@ func (c *Core) stateDelta(since uint64, rawCursor string) StateDelta {
 	}
 
 	if !canIncremental {
-		st := c.buildFullState(seq, fgID, convs, locale, nextCur.Convs)
+		st := c.buildFullState(seq, fgID, convs, locale, nextCur.Convs, curSess, curLocal)
 		return StateDelta{
 			Seq:     seq,
 			BaseSeq: since,
@@ -186,7 +191,7 @@ func (c *Core) stateDelta(since uint64, rawCursor string) StateDelta {
 		Seq:     seq,
 		BaseSeq: since,
 	}
-	c.fillTopLevelDelta(&d, prevCur, nextCur, removed, locale)
+	c.fillTopLevelDelta(&d, prevCur, nextCur, removed, locale, curSess, curLocal)
 
 	env := deltaEnvFlags{
 		devices:  hubRevs.Devices != prevCur.Hub.Devices,
@@ -199,7 +204,7 @@ func (c *Core) stateDelta(since uint64, rawCursor string) StateDelta {
 		}
 	}
 	if d.Side == nil && fgActiveChanged(prevCur, nextCur) {
-		side := c.sideSince(prevCur.Side, false)
+		side := c.sideSince(prevCur.Side, false, curSess, curLocal)
 		d.Side = &side
 	}
 
@@ -221,7 +226,7 @@ func (e deltaEnvFlags) any() bool {
 	return e.devices || e.models || e.accounts
 }
 
-func (c *Core) fillTopLevelDelta(d *StateDelta, prev, next deltaCursor, removed []string, locale string) {
+func (c *Core) fillTopLevelDelta(d *StateDelta, prev, next deltaCursor, removed []string, locale string, curSess hostlink.Session, curLocal hub.Local) {
 	h := c.hub
 	if next.Hub.Devices != prev.Hub.Devices {
 		devices := c.buildDevices()
@@ -256,7 +261,7 @@ func (c *Core) fillTopLevelDelta(d *StateDelta, prev, next deltaCursor, removed 
 		d.ForegroundConvID = &fg
 	}
 	if next.Hub.Side != prev.Hub.Side || c.sidebar.hasSince(prev.Side) {
-		side := c.sideSince(prev.Side, false)
+		side := c.sideSince(prev.Side, false, curSess, curLocal)
 		d.Side = &side
 	}
 	if len(removed) > 0 {
@@ -382,7 +387,7 @@ func convCursorFromRevs(gen, meta, connProb uint64, r chat.Revs, itemSeq uint64)
 	}
 }
 
-func (c *Core) buildFullState(seq uint64, fgID string, convs []*hub.Chat, locale string, cursors map[string]convCursor) State {
+func (c *Core) buildFullState(seq uint64, fgID string, convs []*hub.Chat, locale string, cursors map[string]convCursor, curSess hostlink.Session, curLocal hub.Local) State {
 	h := c.hub
 	st := State{
 		Seq:              seq,
@@ -394,7 +399,7 @@ func (c *Core) buildFullState(seq uint64, fgID string, convs []*hub.Chat, locale
 		Sessions:         c.buildSessions(locale),
 		ForegroundConvID: fgID,
 		Conversations:    make([]Chat, 0, len(convs)),
-		Side:             c.sideSince(0, true),
+		Side:             c.sideSince(0, true, curSess, curLocal),
 	}
 	if !h.AllHosts() {
 		st.Listed = h.Backend()

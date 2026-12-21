@@ -558,7 +558,7 @@ internal object ConversationReducer {
                 crewRecords = records,
                 swarmCrew = null,
                 activeTasks = 0,
-                agentControl = "",
+                hasAgentControl = false,
                 stoppableSubagents = emptySet(),
                 taskOutputRev = 0L,
                 subagentRev = 0L,

@@ -270,6 +270,18 @@ private fun LazyListScope.backgroundTaskPageItems(
                 onBack = onBack,
                 onOpenConversation = onOpenConversation,
             )
+            val extraParked =
+                conversations.parkedConversations.filterNot { c ->
+                    activeChats.any {
+                        it.backend == c.backend &&
+                            (it.id == c.openKey || (c.sessionId != null && it.id == c.sessionId))
+                    }
+                }
+            if (extraParked.isNotEmpty()) {
+                item(key = "conversations") {
+                    ParkedConversationsGroup(onOpenConversation, extraParked)
+                }
+            }
         } else {
             item(key = "conversations") { ParkedConversationsGroup(onOpenConversation) }
         }
@@ -397,6 +409,20 @@ private fun BackgroundTaskOverlays(
     }
 }
 
+private fun todoItemSummary(
+    entry: ActiveChatItem,
+    label: String,
+    detail: String? = null,
+): String =
+    listOfNotNull(
+            entry.device.takeIf { it.isNotBlank() },
+            Harnesses.title(entry.harness),
+            label,
+            detail?.takeIf { it.isNotBlank() },
+        )
+        .joinToString(" · ")
+        .singleLine()
+
 private fun LazyListScope.todoCenterItems(
     activeChats: List<ActiveChatItem>,
     conversations: ConversationStore,
@@ -405,10 +431,18 @@ private fun LazyListScope.todoCenterItems(
     onBack: () -> Unit,
     onOpenConversation: (String) -> Unit,
 ) {
-    val pending = activeChats.filter { it.needsApproval }
-    val swarmAlerts = activeChats.filter { !it.needsApproval && it.hasSwarmAlert }
-    val running = activeChats.filter { !it.needsApproval && !it.hasSwarmAlert && !it.unread }
-    val unread = activeChats.filter { it.unread }
+    val pending = ArrayList<ActiveChatItem>()
+    val swarmAlerts = ArrayList<ActiveChatItem>()
+    val running = ArrayList<ActiveChatItem>()
+    val unread = ArrayList<ActiveChatItem>()
+    for (item in activeChats) {
+        when {
+            item.needsApproval -> pending.add(item)
+            item.hasSwarmAlert -> swarmAlerts.add(item)
+            item.unread -> unread.add(item)
+            else -> running.add(item)
+        }
+    }
 
     fun openItem(item: ActiveChatItem, openSwarmIfCurrent: Boolean = false) {
         if (item.unread) {
@@ -427,110 +461,100 @@ private fun LazyListScope.todoCenterItems(
         if (listed != null) {
             conversations.open(listed)
             onBack()
-        } else if (item.id.isNotEmpty()) {
+            return
+        }
+        val parked =
+            conversations.parkedConversations.firstOrNull {
+                it.backend == item.backend &&
+                    (it.openKey == item.id || (it.sessionId != null && it.sessionId == item.id))
+            }
+        if (parked != null) {
+            conversations.openConversation(parked.openKey)
+            onBack()
+            return
+        }
+        if (item.backend.isNotEmpty() && item.id.isNotEmpty()) {
+            val started =
+                sessionList.lookup(item.id, backend = item.backend) { found ->
+                    conversations.open(found)
+                    onBack()
+                }
+            if (started) return
+        }
+        if (item.id.isNotEmpty()) {
             onOpenConversation(item.id)
         } else {
             onBack()
         }
     }
 
-    if (pending.isNotEmpty()) {
-        item(key = "todo-pending") {
-            PreferenceGroup(title = Strings.todoCenterPendingGroup(pending.size)) {
-                pending.forEach { entry ->
-                    item(key = "pending:${entry.key}") {
-                        val title =
+    fun todoListGroup(
+        key: String,
+        title: String,
+        rowKeyPrefix: String,
+        entries: List<ActiveChatItem>,
+        footer: String? = null,
+        openSwarmIfCurrent: Boolean = false,
+        summaryOf: (ActiveChatItem) -> String,
+    ) {
+        if (entries.isEmpty()) return
+        item(key = key) {
+            PreferenceGroup(title = title, footer = footer) {
+                entries.forEach { entry ->
+                    item(key = "$rowKeyPrefix:${entry.key}") {
+                        val rowTitle =
                             if (entry.current) Strings.tasksCurrentConversation(entry.title)
                             else entry.title
-                        val state =
-                            TaskLabels.conversation(
-                                busy = entry.activity == SessionStatus.Activity.Answering,
-                                waiting = true,
-                                tasks = entry.tasks,
-                                schedule = null,
-                            )
-                        val summary =
-                            listOfNotNull(
-                                    entry.device.takeIf { it.isNotBlank() },
-                                    Harnesses.title(entry.harness),
-                                    state,
-                                    entry.pendingSummary.takeIf { it.isNotBlank() },
-                                )
-                                .joinToString(" · ")
-                                .singleLine()
                         ListRow(
-                            title = title.singleLine(),
-                            summary = summary,
-                            onClick = { openItem(entry) },
+                            title = rowTitle.singleLine(),
+                            summary = summaryOf(entry),
+                            onClick = { openItem(entry, openSwarmIfCurrent) },
                         )
                     }
                 }
             }
         }
     }
-    if (swarmAlerts.isNotEmpty()) {
-        item(key = "todo-swarm") {
-            PreferenceGroup(title = Strings.todoCenterSwarmGroup(swarmAlerts.size)) {
-                swarmAlerts.forEach { entry ->
-                    item(key = "swarm:${entry.key}") {
-                        val title =
-                            if (entry.current) Strings.tasksCurrentConversation(entry.title)
-                            else entry.title
-                        val label = swarmAlertLabel(entry.swarmAlertKind)
-                        val summary =
-                            listOfNotNull(
-                                    entry.device.takeIf { it.isNotBlank() },
-                                    Harnesses.title(entry.harness),
-                                    label,
-                                    entry.swarmAlertDetail.takeIf { it.isNotBlank() },
-                                )
-                                .joinToString(" · ")
-                                .singleLine()
-                        ListRow(
-                            title = title.singleLine(),
-                            summary = summary,
-                            onClick = { openItem(entry, openSwarmIfCurrent = true) },
-                        )
-                    }
-                }
-            }
-        }
+
+    todoListGroup(
+        key = "todo-pending",
+        title = Strings.todoCenterPendingGroup(pending.size),
+        rowKeyPrefix = "pending",
+        entries = pending,
+    ) { entry ->
+        val state =
+            TaskLabels.conversation(
+                busy = entry.activity == SessionStatus.Activity.Answering,
+                waiting = true,
+                tasks = entry.tasks,
+                schedule = null,
+            )
+        todoItemSummary(entry, state, entry.pendingSummary)
     }
-    if (running.isNotEmpty()) {
-        item(key = "todo-active") {
-            PreferenceGroup(
-                title = Strings.todoCenterActiveGroup(running.size),
-                footer = if (unread.isEmpty()) Strings.tasksConversationsFooter() else null,
-            ) {
-                running.forEach { entry ->
-                    item(key = "active:${entry.key}") {
-                        val title =
-                            if (entry.current) Strings.tasksCurrentConversation(entry.title)
-                            else entry.title
-                        val state =
-                            TaskLabels.conversation(
-                                busy = entry.activity == SessionStatus.Activity.Answering,
-                                waiting = false,
-                                tasks = entry.tasks,
-                                schedule = null,
-                            )
-                        val summary =
-                            listOfNotNull(
-                                    entry.device.takeIf { it.isNotBlank() },
-                                    Harnesses.title(entry.harness),
-                                    state,
-                                )
-                                .joinToString(" · ")
-                                .singleLine()
-                        ListRow(
-                            title = title.singleLine(),
-                            summary = summary,
-                            onClick = { openItem(entry) },
-                        )
-                    }
-                }
-            }
-        }
+    todoListGroup(
+        key = "todo-swarm",
+        title = Strings.todoCenterSwarmGroup(swarmAlerts.size),
+        rowKeyPrefix = "swarm",
+        entries = swarmAlerts,
+        openSwarmIfCurrent = true,
+    ) { entry ->
+        todoItemSummary(entry, swarmAlertLabel(entry.swarmAlertKind), entry.swarmAlertDetail)
+    }
+    todoListGroup(
+        key = "todo-active",
+        title = Strings.todoCenterActiveGroup(running.size),
+        rowKeyPrefix = "active",
+        entries = running,
+        footer = if (unread.isEmpty()) Strings.tasksConversationsFooter() else null,
+    ) { entry ->
+        val state =
+            TaskLabels.conversation(
+                busy = entry.activity == SessionStatus.Activity.Answering,
+                waiting = false,
+                tasks = entry.tasks,
+                schedule = null,
+            )
+        todoItemSummary(entry, state)
     }
     if (unread.isNotEmpty()) {
         item(key = "todo-unread") {
@@ -544,16 +568,11 @@ private fun LazyListScope.todoCenterItems(
                             if (entry.isUnreadFailed) Strings.todoCenterUnreadFailed()
                             else Strings.todoCenterUnreadDone()
                         val summary =
-                            listOfNotNull(
-                                    entry.device.takeIf { it.isNotBlank() },
-                                    Harnesses.title(entry.harness),
-                                    statusLabel,
-                                    entry.unreadPreview
-                                        .takeIf { it.isNotBlank() }
-                                        ?.clipChars(80, "…"),
-                                )
-                                .joinToString(" · ")
-                                .singleLine()
+                            todoItemSummary(
+                                entry,
+                                statusLabel,
+                                entry.unreadPreview.takeIf { it.isNotBlank() }?.clipChars(80, "…"),
+                            )
                         Row(
                             modifier =
                                 Modifier.fillMaxWidth()
@@ -561,13 +580,13 @@ private fun LazyListScope.todoCenterItems(
                                     .padding(
                                         start = CardRowHorizontalPadding,
                                         end = 8.dp,
-                                        top = 10.dp,
-                                        bottom = 10.dp,
+                                        top = 12.dp,
+                                        bottom = 12.dp,
                                     ),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             StatusDot(
-                                if (entry.isUnreadFailed) StatusTone.Error else StatusTone.Running,
+                                if (entry.isUnreadFailed) StatusTone.Error else StatusTone.Success,
                             )
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
@@ -587,7 +606,7 @@ private fun LazyListScope.todoCenterItems(
                                 )
                             }
                             IconActionButton(
-                                icon = MiuixSymbolIcons.Clear,
+                                icon = MiuixSymbolIcons.Ok,
                                 contentDescription = Strings.todoCenterMarkRead(),
                                 onClick = { sessionList.markSeen(entry.backend, entry.id) },
                             )
@@ -608,10 +627,13 @@ private fun swarmAlertLabel(kind: String): String =
     }
 
 @Composable
-private fun ParkedConversationsGroup(onOpenConversation: (String) -> Unit) {
+private fun ParkedConversationsGroup(
+    onOpenConversation: (String) -> Unit,
+    overrideOthers: List<Conversation>? = null,
+) {
     val conversations = LocalConversations.current
     val platform = LocalPlatform.current
-    val others = conversations.parkedConversations
+    val others = overrideOthers ?: conversations.parkedConversations
     PreferenceGroup(
         title = Strings.tasksParkedGroup(others.size),
         footer = Strings.tasksConversationsFooter(),
@@ -850,11 +872,15 @@ private fun TaskInfoGroup(
             task.running &&
                 (task.kind != TaskKind.Agent ||
                     task.stopping ||
-                    conversation.canStopSubagent(task.id))
+                    conversation.canStopSubagent(task.id, task.toolUseId) ||
+                    conversation.hasAgentControl)
         ) {
             val stopEnabled =
-                if (task.kind == TaskKind.Agent) conversation.canStopSubagent(task.id)
-                else conversation.isProcessAlive
+                if (task.kind == TaskKind.Agent) {
+                    conversation.canStopSubagent(task.id, task.toolUseId)
+                } else {
+                    conversation.isProcessAlive
+                }
             item(key = "stop") { StopTaskRow(task, stopEnabled, onStop) }
         }
     }
@@ -969,11 +995,10 @@ internal fun hasBackgroundTasksEntry(
 
 @Composable
 fun BackgroundTasksEntry(onOpen: () -> Unit, modifier: Modifier = Modifier) {
-    val conversationsStore = LocalConversations.current
     val sessionList = LocalSessionList.current
+    val conversationsStore = LocalConversations.current
     val counts = sessionList.activeChatCounts
     val hubActiveTotal = counts.total
-    val conversations = conversationsStore.parkedConversations.size
     val live = conversationsStore.liveConversations
     val runningTasks = live.sumOf { it.backgroundTasks }
     val finishedTasks = live.sumOf { c ->
@@ -982,31 +1007,67 @@ fun BackgroundTasksEntry(onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val swarmBoards = live.count { it.swarm?.hasBoard == true }
     val treeBoards = live.count { it.agentTree?.hasNonSwarm == true }
     val workflows = live.sumOf { it.workflows.size }
-    if (
-        hubActiveTotal == 0 &&
-            conversations == 0 &&
-            runningTasks == 0 &&
-            finishedTasks == 0 &&
-            swarmBoards == 0 &&
-            workflows == 0 &&
-            treeBoards == 0
-    ) {
-        return
-    }
-    val text =
-        if (hubActiveTotal > 0) {
-            val activeCount = counts.answering + counts.background
+    val text: String
+    val dotTone: StatusTone
+    if (hubActiveTotal > 0) {
+        val activeCount = counts.answering + counts.background
+        val activeChats = sessionList.activeChats
+        val extraParked =
+            conversationsStore.parkedConversations.count { c ->
+                activeChats.none {
+                    it.backend == c.backend &&
+                        (it.id == c.openKey || (c.sessionId != null && it.id == c.sessionId))
+                }
+            }
+        val showLocalRunning = activeCount == 0 && runningTasks > 0
+        val showLocalIdle = activeCount == 0 && runningTasks == 0
+        text =
             listOfNotNull(
                     counts.waiting.takeIf { it > 0 }?.let { Strings.todoCenterEntryWaiting(it) },
                     counts.swarmAlerts.takeIf { it > 0 }?.let { Strings.todoCenterEntrySwarm(it) },
-                    activeCount.takeIf { it > 0 }?.let { Strings.tasksEntryConversations(it) },
+                    (activeCount + extraParked)
+                        .takeIf { it > 0 }
+                        ?.let { Strings.tasksEntryConversations(it) },
+                    runningTasks.takeIf { showLocalRunning }?.let { Strings.tasksEntryRunning(it) },
+                    workflows
+                        .takeIf { showLocalIdle && it > 0 }
+                        ?.let { Strings.tasksEntryWorkflow(it) },
+                    treeBoards
+                        .takeIf { showLocalIdle && it > 0 }
+                        ?.let { Strings.tasksEntryAgentTree(it) },
+                    swarmBoards
+                        .takeIf { showLocalIdle && it > 0 }
+                        ?.let { Strings.tasksEntrySwarm(it) },
+                    finishedTasks
+                        .takeIf { showLocalIdle && it > 0 }
+                        ?.let { Strings.tasksEntryFinished(it) },
                     counts.unreadFailed
                         .takeIf { it > 0 }
                         ?.let { Strings.todoCenterEntryUnreadError(it) },
                     counts.unreadDone.takeIf { it > 0 }?.let { Strings.todoCenterEntryUnread(it) },
                 )
                 .joinToString(" · ")
-        } else {
+        dotTone =
+            when {
+                counts.unreadFailed > 0 -> StatusTone.Error
+                counts.waiting > 0 || counts.swarmAlerts > 0 -> StatusTone.Warning
+                activeCount > 0 || extraParked > 0 || runningTasks > 0 -> StatusTone.Running
+                counts.unreadDone > 0 -> StatusTone.Success
+                else -> StatusTone.Neutral
+            }
+    } else {
+        val conversations = conversationsStore.parkedConversations.size
+        if (
+            conversations == 0 &&
+                runningTasks == 0 &&
+                finishedTasks == 0 &&
+                swarmBoards == 0 &&
+                workflows == 0 &&
+                treeBoards == 0
+        ) {
+            return
+        }
+        text =
             listOfNotNull(
                     conversations.takeIf { it > 0 }?.let { Strings.tasksEntryConversations(it) },
                     runningTasks.takeIf { it > 0 }?.let { Strings.tasksEntryRunning(it) },
@@ -1024,15 +1085,10 @@ fun BackgroundTasksEntry(onOpen: () -> Unit, modifier: Modifier = Modifier) {
                         ?.let { Strings.tasksEntryFinished(it) },
                 )
                 .joinToString(" · ")
-        }
+        dotTone =
+            if (conversations > 0 || runningTasks > 0) StatusTone.Running else StatusTone.Neutral
+    }
     val colors = MiuixTheme.colorScheme
-    val dotTone =
-        when {
-            counts.unreadFailed > 0 -> StatusTone.Error
-            counts.waiting > 0 || counts.swarmAlerts > 0 -> StatusTone.Warning
-            hubActiveTotal > 0 || conversations > 0 || runningTasks > 0 -> StatusTone.Running
-            else -> StatusTone.Neutral
-        }
     Row(
         modifier =
             modifier

@@ -132,7 +132,7 @@ func (a *Page) swarmPage(p *chatPane, v *swarmView) {
 		}
 		title := cmp.Or(strings.TrimSpace(b.Title), swarmStateTitle(p.state.Swarm), locales.TasksSwarmTitle())
 		var right func()
-		if !head.RemoteUnsupported {
+		if !head.RemoteUnsupported || v.dashboard {
 			right = func() {
 				label := locales.SwarmModeDashboard()
 				if v.dashboard {

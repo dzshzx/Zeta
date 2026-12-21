@@ -287,6 +287,7 @@ internal constructor(
         submitRpc(
             "session.seen",
             HubWireJson.encodeObject(SessionRefWire.serializer(), SessionRefWire(backend, id)),
+            resyncOnError = true,
         )
 
     fun addProbed(token: String): Result<AddedHost> =

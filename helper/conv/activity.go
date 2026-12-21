@@ -120,7 +120,7 @@ func (c *Conversation) activity() Activity {
 	pendingCount := len(c.prompts) + len(c.delegatedPrompts)
 	pendingSummary := ""
 	if p := firstPendingPrompt(c.prompts, c.delegatedPrompts); p != nil {
-		pendingSummary = summarizePendingPrompt(p)
+		pendingSummary = p.Summary(80)
 	}
 	swarmKind, swarmDetail := c.swarmAlertSummary()
 	a := Activity{
@@ -156,48 +156,11 @@ func firstPendingPrompt(primary, delegated []*prompt.Prompt) *prompt.Prompt {
 	return nil
 }
 
-func summarizePendingPrompt(p *prompt.Prompt) string {
-	if p == nil {
-		return ""
-	}
-	var body string
-	if len(p.Questions) > 0 {
-		body = strings.TrimSpace(p.Questions[0].Question)
-	}
-	if body == "" {
-		body = cmp.Or(
-			strings.TrimSpace(p.Notice),
-			strings.TrimSpace(p.Title),
-			strings.TrimSpace(p.ToolName),
-			strings.TrimSpace(p.Message),
-		)
-	}
-	prefix := cmp.Or(strings.TrimSpace(p.DelegatedTitle), strings.TrimSpace(p.AgentLabel))
-	if prefix != "" && body != "" && !strings.HasPrefix(body, prefix) {
-		body = prefix + ": " + body
-	} else if body == "" {
-		body = prefix
-	}
-	return clipActivityText(body, 80)
-}
-
 func (c *Conversation) swarmAlertSummary() (string, string) {
-	priority := func(kind string) int {
-		switch kind {
-		case "stuck":
-			return 3
-		case "error":
-			return 2
-		case "quota":
-			return 1
-		default:
-			return 0
-		}
-	}
 	bestKind, bestDetail, bestPri := "", "", 0
 	if c.swarm.snap != nil {
 		for _, al := range c.swarm.snap.Alerts {
-			if p := priority(al.Kind); p > bestPri {
+			if p := sessionproto.SwarmAlertPriority(al.Kind); p > bestPri {
 				bestPri = p
 				bestKind = al.Kind
 				detail := strings.TrimSpace(al.Detail)
@@ -214,12 +177,9 @@ func (c *Conversation) swarmAlertSummary() (string, string) {
 		}
 	}
 	if bestKind == "" && c.swarm.state != nil {
-		for _, m := range c.swarm.state.Members {
-			if p := priority(m.AlertKind); p > bestPri {
-				bestPri = p
-				bestKind = m.AlertKind
-				bestDetail = clipActivityText(strings.TrimSpace(m.Name), 80)
-			}
+		if kind, member := c.swarm.state.TopAlert(); kind != "" {
+			bestKind = kind
+			bestDetail = clipActivityText(member, 80)
 		}
 	}
 	if bestKind != "" {
@@ -232,7 +192,7 @@ func (c *Conversation) swarmAlertSummary() (string, string) {
 	for _, list := range [][]*prompt.Prompt{c.prompts, c.delegatedPrompts} {
 		for _, p := range list {
 			if p != nil && p.AsksInput {
-				return "question", summarizePendingPrompt(p)
+				return "question", p.Summary(80)
 			}
 		}
 	}

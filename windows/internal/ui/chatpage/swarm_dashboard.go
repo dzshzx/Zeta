@@ -2,10 +2,6 @@ package chatpage
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
-	"net/url"
-	"strings"
 	"sync"
 	"time"
 
@@ -19,29 +15,34 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-const (
-	swarmDashActionScheme = "zeta-action"
-	swarmDashOpenHost     = "open-member"
-	swarmDashEvalTimeout  = 5 * time.Second
-)
+const swarmDashEvalTimeout = 5 * time.Second
+
+type swarmDashSnapshot struct {
+	board chat.SwarmBoard
+	lang  string
+	dark  bool
+}
 
 // swarmDashSession 持有协同工作板 WebView2 仪表盘实例与增量推送去重状态。
 type swarmDashSession struct {
-	sess  *previewSession
-	err   error
-	ready bool
+	sess    *previewSession
+	err     error
+	ready   bool
+	loadSeq uint64
 
 	pushedHasPayload bool
-	pushedRev        int
 	pushedLoaded     bool
-	pushedTotal      int
-	pushedAlertCount int
+	pushedBoardRev   int
+	pushedStateRev   uint64
 	pushedLang       string
 	pushedDark       bool
+	knownConvIDs     map[string]bool
 
-	pushMu    sync.Mutex
-	pendingJS string
-	pushing   bool
+	onEvalFailed func()
+
+	pushMu  sync.Mutex
+	pending *swarmDashSnapshot
+	pushing bool
 }
 
 func (ds *swarmDashSession) close() {
@@ -49,7 +50,7 @@ func (ds *swarmDashSession) close() {
 		return
 	}
 	ds.pushMu.Lock()
-	ds.pendingJS = ""
+	ds.pending = nil
 	ds.pushMu.Unlock()
 	if ds.sess != nil {
 		ds.sess.Destroy()
@@ -57,15 +58,16 @@ func (ds *swarmDashSession) close() {
 	}
 	ds.ready = false
 	ds.pushedHasPayload = false
+	ds.knownConvIDs = nil
 }
 
-// enqueueEval 将仪表盘更新脚本串行合并后投递到沙箱 WebView，避免阻塞界面线程并丢弃过时的中间快照。
-func (ds *swarmDashSession) enqueueEval(script string) {
-	if ds == nil || ds.sess == nil || script == "" {
+// enqueueSnapshot 将最新只读看板快照合并入队，在后台线程执行投影、JSON 序列化并投递到沙箱 WebView。
+func (ds *swarmDashSession) enqueueSnapshot(snap swarmDashSnapshot) {
+	if ds == nil || ds.sess == nil {
 		return
 	}
 	ds.pushMu.Lock()
-	ds.pendingJS = script
+	ds.pending = &snap
 	if ds.pushing {
 		ds.pushMu.Unlock()
 		return
@@ -77,47 +79,61 @@ func (ds *swarmDashSession) enqueueEval(script string) {
 	go func() {
 		for {
 			ds.pushMu.Lock()
-			code := ds.pendingJS
-			ds.pendingJS = ""
-			if code == "" || sess.ctx.Err() != nil {
+			next := ds.pending
+			ds.pending = nil
+			if next == nil || sess.ctx.Err() != nil {
 				ds.pushing = false
 				ds.pushMu.Unlock()
 				return
 			}
 			ds.pushMu.Unlock()
 
+			dash := chat.BuildSwarmDashboard(next.board, next.lang, time.Local)
+			code, err := chat.BuildSwarmDashboardUpdateScript(dash, next.dark)
+			if err != nil {
+				if sess.ctx.Err() == nil && ds.onEvalFailed != nil {
+					ds.onEvalFailed()
+				}
+				continue
+			}
+			if sess.ctx.Err() != nil {
+				continue
+			}
 			ctx, cancel := context.WithTimeout(sess.ctx, swarmDashEvalTimeout)
-			_, _ = sess.EvalContext(ctx, code)
+			_, evalErr := sess.EvalContext(ctx, code)
 			cancel()
+			if evalErr != nil && sess.ctx.Err() == nil && ds.onEvalFailed != nil {
+				ds.onEvalFailed()
+			}
 		}
 	}()
 }
 
-// parseSwarmDashOpenMember 解析仪表盘回跳原生子对话的自定义动作链接 `zeta-action://open-member?id=<convID>`。
-func parseSwarmDashOpenMember(rawURL string) (string, bool) {
-	u, err := url.Parse(strings.TrimSpace(rawURL))
-	if err != nil {
-		return "", false
+func swarmHasConversationID(p *chatPane, convID string) bool {
+	if p == nil || convID == "" {
+		return false
 	}
-	if !strings.EqualFold(u.Scheme, swarmDashActionScheme) || !strings.EqualFold(u.Host, swarmDashOpenHost) {
-		return "", false
+	if p.src != nil && p.src.Conv != nil {
+		b := p.src.Conv.SwarmBoard()
+		for _, m := range b.Members {
+			if m.ConversationID == convID {
+				return true
+			}
+		}
+		for _, al := range b.Alerts {
+			if al.ConversationID == convID {
+				return true
+			}
+		}
 	}
-	id := strings.TrimSpace(u.Query().Get("id"))
-	return id, id != ""
-}
-
-// buildSwarmDashUpdateScript 构造向沙箱 WebView 推送最新协同仪表盘状态与深浅色主题的脚本。
-func buildSwarmDashUpdateScript(dash chat.SwarmDashboard, dark bool) (string, error) {
-	raw, err := json.Marshal(dash)
-	if err != nil {
-		return "", err
+	if p.state.Swarm != nil {
+		for _, m := range p.state.Swarm.Members {
+			if m.ConversationID == convID {
+				return true
+			}
+		}
 	}
-	safe := strings.NewReplacer(
-		"\u2028", `\u2028`,
-		"\u2029", `\u2029`,
-		"</", `<\/`,
-	).Replace(string(raw))
-	return fmt.Sprintf("window.__zetaSwarmUpdate && window.__zetaSwarmUpdate(%s, %t);", safe, dark), nil
+	return false
 }
 
 func (a *Page) ensureSwarmDashboard(p *chatPane, v *swarmView) {
@@ -125,69 +141,70 @@ func (a *Page) ensureSwarmDashboard(p *chatPane, v *swarmView) {
 		return
 	}
 	ds := &swarmDashSession{}
-	v.dash = ds
-	if err := registerPreviewProtocol(); err != nil {
-		ds.err = err
-		return
+	ds.onEvalFailed = func() {
+		a.post(func() {
+			if v.dash == ds {
+				ds.pushedHasPayload = false
+			}
+		})
 	}
-	wv, err := a.createWebView(mygo.WebViewOptions{
-		Page: mygo.PageOptions{
-			Untrusted:   true,
-			Session:     mygo.NewEphemeralSession(),
-			ZoomControl: true,
-			PinchZoom:   true,
-		},
+	v.dash = ds
+	sess, err := a.openPreviewSession(previewDocument{kind: previewKindSwarmDash}, false, true, func(sess *previewSession) {
+		sess.OnWillNavigate(func(e *mygo.NavigateEvent) {
+			if e == nil || sess.sameSessionURL(e.URL) {
+				return
+			}
+			e.PreventDefault()
+			// 仪表盘成员点击由脚本赋值 location.href 触发，不可依赖 e.UserInitiated。
+			if convID, ok := chat.ParseSwarmDashboardOpenMember(e.URL); ok {
+				a.post(func() {
+					if p != a.pane || !v.dashboard || v.dash != ds {
+						return
+					}
+					if len(p.pages.stack) == 0 || p.pages.stack[len(p.pages.stack)-1].swarm != v {
+						return
+					}
+					if !swarmHasConversationID(p, convID) && !ds.knownConvIDs[convID] {
+						return
+					}
+					a.openSubagent(p, convID)
+				})
+			}
+		})
+		sess.SetWindowOpenHandler(func(mygo.WindowOpenRequest) *mygo.WindowOptions {
+			return nil
+		})
+		sess.OnDidFinishLoad(func() {
+			a.post(func() {
+				if v.dash == ds && ds.sess != nil {
+					ds.err = nil
+					ds.ready = true
+					ds.loadSeq++
+					ds.pushedHasPayload = false
+					viewstate.Refresh()
+				}
+			})
+		})
+		sess.OnDidFailLoad(func(err *mygo.LoadError) {
+			if err != nil && (err.URL == "" || sess.sameSessionURL(err.URL)) {
+				a.post(func() {
+					if v.dash == ds {
+						ds.close()
+						ds.err = err
+						viewstate.Refresh()
+					}
+				})
+			}
+		})
 	})
 	if err != nil {
 		ds.err = err
 		return
 	}
-	sess := newPreviewSession(wv, previewDocument{kind: previewKindSwarmDash}, false)
 	ds.sess = sess
-
-	sess.OnWillNavigate(func(e *mygo.NavigateEvent) {
-		if e == nil || sess.sameSessionURL(e.URL) {
-			return
-		}
-		e.PreventDefault()
-		if convID, ok := parseSwarmDashOpenMember(e.URL); ok {
-			a.post(func() {
-				if p == a.pane {
-					a.openSubagent(p, convID)
-				}
-			})
-		}
-	})
-	sess.SetWindowOpenHandler(func(mygo.WindowOpenRequest) *mygo.WindowOptions {
-		return nil
-	})
-	sess.OnDidFinishLoad(func() {
-		a.post(func() {
-			if v.dash == ds {
-				ds.ready = true
-				ds.pushedHasPayload = false
-				viewstate.Refresh()
-			}
-		})
-	})
-	sess.OnDidFailLoad(func(err *mygo.LoadError) {
-		if err != nil && (err.URL == "" || sess.sameSessionURL(err.URL)) {
-			a.post(func() {
-				if v.dash == ds {
-					ds.err = err
-					viewstate.Refresh()
-				}
-			})
-		}
-	})
-	if err := wv.LoadURL(sess.url); err != nil {
-		sess.Destroy()
-		ds.sess = nil
-		ds.err = err
-	}
 }
 
-func (a *Page) syncSwarmDashboard(v *swarmView, board chat.SwarmBoard, lang string, dark bool) {
+func (a *Page) syncSwarmDashboard(v *swarmView, board chat.SwarmBoard, stateRev uint64, lang string, dark bool) {
 	if v == nil || v.dash == nil {
 		return
 	}
@@ -195,54 +212,142 @@ func (a *Page) syncSwarmDashboard(v *swarmView, board chat.SwarmBoard, lang stri
 	if ds.sess == nil || ds.err != nil || !ds.ready {
 		return
 	}
-	if ds.pushedHasPayload &&
-		ds.pushedRev == board.Rev &&
-		ds.pushedLoaded == board.Loaded &&
-		ds.pushedTotal == board.Total &&
-		ds.pushedAlertCount == board.AlertCount &&
-		ds.pushedLang == lang &&
-		ds.pushedDark == dark {
-		return
-	}
-	dash := chat.BuildSwarmDashboard(board, lang, time.Local)
-	script, err := buildSwarmDashUpdateScript(dash, dark)
-	if err != nil {
+	sameData := ds.pushedLoaded == board.Loaded &&
+		((board.Loaded && ds.pushedBoardRev == board.Rev) || (!board.Loaded && ds.pushedStateRev == stateRev))
+	if ds.pushedHasPayload && sameData && ds.pushedLang == lang && ds.pushedDark == dark {
 		return
 	}
 	ds.pushedHasPayload = true
-	ds.pushedRev = board.Rev
 	ds.pushedLoaded = board.Loaded
-	ds.pushedTotal = board.Total
-	ds.pushedAlertCount = board.AlertCount
+	ds.pushedBoardRev = board.Rev
+	ds.pushedStateRev = stateRev
 	ds.pushedLang = lang
 	ds.pushedDark = dark
-	ds.enqueueEval(script)
+	known := make(map[string]bool, len(board.Members)+len(board.Alerts))
+	for _, m := range board.Members {
+		if m.ConversationID != "" {
+			known[m.ConversationID] = true
+		}
+	}
+	for _, al := range board.Alerts {
+		if al.ConversationID != "" {
+			known[al.ConversationID] = true
+		}
+	}
+	ds.knownConvIDs = known
+	ds.enqueueSnapshot(swarmDashSnapshot{board: board, lang: lang, dark: dark})
 }
 
 func (a *Page) swarmDashboardBody(p *chatPane, v *swarmView, current func() chat.SwarmBoard) {
 	c := ui.Current()
 	ui.Divider().Style(style.NoShrink(true))
-	ui.DynamicOn(viewstate.Changes(), func(uint64) {
-		board := current()
-		if !board.Loaded && p.state.Swarm != nil {
-			board = chat.SwarmBoardFromState(p.state.Swarm)
+
+	effectiveBoard := func() chat.SwarmBoard {
+		b := current()
+		if !b.Loaded && p.state.Swarm != nil {
+			return chat.SwarmBoardFromState(p.state.Swarm)
 		}
-		if board.RemoteUnsupported {
+		return b
+	}
+	pushLatest := func() {
+		a.syncSwarmDashboard(v, effectiveBoard(), p.revs.Swarm, c.Locale(), widget.Of().Dark)
+	}
+
+	isRemote := func() bool {
+		remote := p.state.Swarm != nil && p.state.Swarm.RemoteUnsupported
+		if p.src.Conv != nil {
+			if b := p.src.Conv.SwarmBoard(); b.Loaded {
+				remote = b.RemoteUnsupported
+			}
+		}
+		return remote
+	}
+	if isRemote() {
+		v.closeDashboard()
+	} else {
+		a.ensureSwarmDashboard(p, v)
+	}
+	ui.Watch(viewstate.Bind(isRemote), func(remote, _ bool) {
+		if remote {
+			v.closeDashboard()
+		} else if v.dash == nil {
+			a.ensureSwarmDashboard(p, v)
+			viewstate.Refresh()
+		}
+	})
+
+	type syncKey struct {
+		boardRev uint64
+		stateRev uint64
+		loadSeq  uint64
+		ready    bool
+		lang     string
+		dark     bool
+	}
+	ui.Watch(viewstate.Bind(func() syncKey {
+		ds := v.dash
+		ready := ds != nil && ds.ready && ds.sess != nil && ds.err == nil
+		var loadSeq uint64
+		if ds != nil {
+			loadSeq = ds.loadSeq
+		}
+		return syncKey{
+			boardRev: p.revs.SwarmBoard,
+			stateRev: p.revs.Swarm,
+			loadSeq:  loadSeq,
+			ready:    ready,
+			lang:     c.Locale(),
+			dark:     widget.Of().Dark,
+		}
+	}), func(k, _ syncKey) {
+		if k.ready {
+			pushLatest()
+		}
+	})
+
+	type viewKey struct {
+		remote         bool
+		hasSess        bool
+		errText        string
+		watchFailed    string
+		noticeBoardRev uint64
+		noticeStateRev uint64
+		lang           string
+	}
+	ui.DynamicOn(viewstate.Bind(func() viewKey {
+		remote := isRemote()
+		ds := v.dash
+		errText := ""
+		if ds != nil && ds.err != nil {
+			errText = clientlocales.ErrorText(ds.err)
+		}
+		hasSess := !remote && ds != nil && ds.sess != nil && ds.err == nil
+		var noticeBoardRev, noticeStateRev uint64
+		if !hasSess {
+			noticeBoardRev = p.revs.SwarmBoard
+			noticeStateRev = p.revs.Swarm
+		}
+		return viewKey{
+			remote:         remote,
+			hasSess:        hasSess,
+			errText:        errText,
+			watchFailed:    v.watchFailed,
+			noticeBoardRev: noticeBoardRev,
+			noticeStateRev: noticeStateRev,
+			lang:           c.Locale(),
+		}
+	}), func(k viewKey) {
+		if k.remote {
 			widget.Body("swarm/dashboard-remote", func() {
-				swarmBoardNotices(v, board)
+				swarmBoardNotices(v, effectiveBoard())
 			})
 			return
 		}
-		a.ensureSwarmDashboard(p, v)
 		ds := v.dash
-		if ds == nil || ds.err != nil || ds.sess == nil {
-			errText := ""
-			if ds != nil && ds.err != nil {
-				errText = clientlocales.ErrorText(ds.err)
-			}
+		if !k.hasSess || ds == nil || ds.sess == nil {
 			widget.Body("swarm/dashboard-fallback", func() {
-				swarmBoardNotices(v, board)
-				boardNoticeBox(locales.SwarmDashboardUnavailable(errText), widget.Failure)
+				swarmBoardNotices(v, effectiveBoard())
+				boardNoticeBox(locales.SwarmDashboardUnavailable(k.errText), widget.Failure)
 				ui.Row().Style(style.Padding(8, 16), style.Gap(8)).Children(func() {
 					widget.SmallButton(locales.SwarmModeNative()).OnClick(viewstate.Action(func() {
 						v.dashboard = false
@@ -252,7 +357,9 @@ func (a *Page) swarmDashboardBody(p *chatPane, v *swarmView, current func() chat
 			})
 			return
 		}
-		a.syncSwarmDashboard(v, board, c.Locale(), widget.Of().Dark)
+		if ds.ready {
+			pushLatest()
+		}
 		ui.Box().Key("swarm-dashboard-webview").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
 			ui.WebView(ds.sess.Native()).Style(style.Width(style.Fill), style.Height(style.Fill))
 		})

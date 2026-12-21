@@ -56,6 +56,28 @@ data class ActiveChatCounts(
 ) {
     val total: Int
         get() = waiting + swarmAlerts + answering + background + unreadDone + unreadFailed
+
+    companion object {
+        internal fun fromItems(items: List<ActiveChatItem>): ActiveChatCounts {
+            if (items.isEmpty()) return ActiveChatCounts()
+            var waiting = 0
+            var swarm = 0
+            var answering = 0
+            var background = 0
+            var unreadDone = 0
+            var unreadFailed = 0
+            for (item in items) {
+                when {
+                    item.needsApproval -> waiting++
+                    item.hasSwarmAlert -> swarm++
+                    item.unread -> if (item.isUnreadFailed) unreadFailed++ else unreadDone++
+                    item.activity == SessionStatus.Activity.Answering -> answering++
+                    else -> background++
+                }
+            }
+            return ActiveChatCounts(waiting, swarm, answering, background, unreadDone, unreadFailed)
+        }
+    }
 }
 
 /** 会话全文搜索进行到哪一步（对齐 `hub/mobile.Side.Search`）。 */
@@ -276,28 +298,9 @@ class SessionList(
         val next = activeChats.filterNot { it.unread && it.backend == backend && it.id == id }
         if (next.size != activeChats.size) {
             activeChats = next
-            activeChatCounts = recountActiveChats(next)
+            activeChatCounts = ActiveChatCounts.fromItems(next)
         }
         sessionOps?.markSeen(backend, id)
-    }
-
-    private fun recountActiveChats(list: List<ActiveChatItem>): ActiveChatCounts {
-        var waiting = 0
-        var swarm = 0
-        var answering = 0
-        var background = 0
-        var unreadDone = 0
-        var unreadFailed = 0
-        for (item in list) {
-            when {
-                item.needsApproval -> waiting++
-                item.hasSwarmAlert -> swarm++
-                item.unread -> if (item.isUnreadFailed) unreadFailed++ else unreadDone++
-                item.activity == SessionStatus.Activity.Answering -> answering++
-                else -> background++
-            }
-        }
-        return ActiveChatCounts(waiting, swarm, answering, background, unreadDone, unreadFailed)
     }
 
     private fun applyHubSide(patch: HubSessionPatch) {

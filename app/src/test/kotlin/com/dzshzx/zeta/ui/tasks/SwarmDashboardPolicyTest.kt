@@ -53,6 +53,19 @@ class SwarmDashboardPolicyTest {
                 "ZETA-ACTION://OPEN-MEMBER?foo=1&id=sub%2F42",
             ),
         )
+        assertEquals(
+            "agent+1",
+            SwarmDashboardPolicy.parseOpenMemberAction("zeta-action://open-member?id=agent+1"),
+        )
+        assertNull(
+            SwarmDashboardPolicy.parseOpenMemberAction("zeta-action://open-member:8080?id=conv-1"),
+        )
+        assertNull(
+            SwarmDashboardPolicy.parseOpenMemberAction("zeta-action://user@open-member?id=conv-1"),
+        )
+        assertNull(
+            SwarmDashboardPolicy.parseOpenMemberAction("zeta-action://open-member/extra?id=conv-1"),
+        )
         assertNull(SwarmDashboardPolicy.parseOpenMemberAction("zeta-action://open-member?id="))
         assertNull(SwarmDashboardPolicy.parseOpenMemberAction("zeta-action://other?id=conv-1"))
         assertNull(SwarmDashboardPolicy.parseOpenMemberAction("https://example.com/?id=conv-1"))
@@ -74,7 +87,7 @@ class SwarmDashboardPolicyTest {
     }
 
     @Test
-    fun hubSwarmDecoderExtractsMemberMetadataAndDashboardJson() {
+    fun hubSwarmDecoderExtractsDashboardJsonLazily() {
         val raw =
             """
             {
@@ -82,39 +95,30 @@ class SwarmDashboardPolicyTest {
               "loaded": true,
               "rev": 3,
               "title": "Mobile Swarm",
-              "members": [
-                {
-                  "name": "alpha",
-                  "role": "worker",
-                  "model": "gemini-neon",
-                  "workspaceMode": "share",
-                  "workspace": "/repo/alpha",
-                  "channels": ["main", "review"],
-                  "posts": 9,
-                  "unread": 2,
-                  "steps": 14,
-                  "status": "working",
-                  "conversationId": "conv-alpha"
-                }
-              ],
               "dashboard": {
                 "locale": "zh-Hans",
                 "loaded": true,
-                "progress": {"total": 1, "working": 1, "percent": 50}
+                "progress": {"total": 1, "working": 1, "percent": 50},
+                "members": [
+                  {
+                    "name": "alpha",
+                    "model": "gemini-neon",
+                    "workspaceMode": "share",
+                    "workspace": "/repo/alpha",
+                    "channels": ["main", "review"],
+                    "posts": 9,
+                    "conversationId": "conv-alpha"
+                  }
+                ]
               }
             }
             """
                 .trimIndent()
         val page = HubSwarmDecoder.decodeSwarmPage(Json.parseToJsonElement(raw).jsonObject)
-        assertEquals(1, page.members.size)
-        val alpha = page.members.single()
-        assertEquals("gemini-neon", alpha.model)
-        assertEquals("share", alpha.workspaceMode)
-        assertEquals("/repo/alpha", alpha.workspace)
-        assertEquals(listOf("main", "review"), alpha.channels)
-        assertEquals(9, alpha.posts)
-        assertEquals(2, alpha.unread)
-        assertEquals("conv-alpha", alpha.conversationId)
-        assertTrue(page.dashboardJson.contains("\"progress\""))
+        assertTrue(page.hasDashboard)
+        val dashJson = page.resolveDashboardJson()
+        assertTrue(dashJson.contains("\"progress\""))
+        assertTrue(dashJson.contains("gemini-neon"))
+        assertTrue(dashJson.contains("/repo/alpha"))
     }
 }

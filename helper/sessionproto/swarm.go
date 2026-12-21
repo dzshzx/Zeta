@@ -132,6 +132,38 @@ type SwarmAlert struct {
 	Since          int64  `json:"since,omitempty"`
 }
 
+// SwarmAlertPriority 返回协同待办提醒种类优先级（stuck > error > quota > question）。
+func SwarmAlertPriority(kind string) int {
+	switch kind {
+	case "stuck":
+		return 4
+	case "error":
+		return 3
+	case "quota":
+		return 2
+	case "question":
+		return 1
+	default:
+		return 0
+	}
+}
+
+// TopAlert 返回慢变成员摘要中优先级最高的告警种类及成员名。
+func (s *SwarmState) TopAlert() (kind, member string) {
+	if s == nil {
+		return "", ""
+	}
+	bestPri := 0
+	for _, m := range s.Members {
+		if p := SwarmAlertPriority(m.AlertKind); p > bestPri {
+			bestPri = p
+			kind = m.AlertKind
+			member = strings.TrimSpace(m.Name)
+		}
+	}
+	return kind, member
+}
+
 // SwarmBoardMember 是 conv.swarm 推送中单个成员的动态视图。
 type SwarmBoardMember struct {
 	Name               string        `json:"name"`
@@ -211,49 +243,8 @@ type SwarmEarlier struct {
 	Stale      bool           `json:"stale,omitempty"`
 }
 
-// SwarmMemberDetail 是单个 swarm 成员的完整动态视图（供核心侧看板投影与成员查看页使用）。
-type SwarmMemberDetail struct {
-	Name               string        `json:"name"`
-	ConversationID     string        `json:"conversationId,omitempty"`
-	Role               string        `json:"role,omitempty"`
-	Identity           string        `json:"identity,omitempty"`
-	Kind               string        `json:"kind,omitempty"`
-	Model              string        `json:"model,omitempty"`
-	DesiredModel       string        `json:"desiredModel,omitempty"`
-	AppliedModel       string        `json:"appliedModel,omitempty"`
-	Phase              string        `json:"phase,omitempty"`
-	DesiredState       string        `json:"desiredState,omitempty"`
-	WorkspaceMode      string        `json:"workspaceMode,omitempty"`
-	Workspace          string        `json:"workspace,omitempty"`
-	WakeMode           string        `json:"wakeMode,omitempty"`
-	Status             string        `json:"status"` // "working" | "waiting" | "killed"
-	Killed             bool          `json:"killed,omitempty"`
-	IsRoleWorker       bool          `json:"isRoleWorker,omitempty"`
-	WaitSince          int           `json:"waitSince,omitempty"`
-	LastReadSeq        int           `json:"lastReadSeq,omitempty"`
-	LastNudgedSeq      int           `json:"lastNudgedSeq,omitempty"`
-	LastParkBlockedSeq int           `json:"lastParkBlockedSeq,omitempty"`
-	Channels           []string      `json:"channels,omitempty"`
-	Steps              int           `json:"steps,omitempty"`
-	Activity           string        `json:"activity,omitempty"`
-	ActivityKind       string        `json:"activityKind,omitempty"`
-	ActivityMsg        *locales.Msg  `json:"activityMsg,omitempty"`
-	Posts              int           `json:"posts,omitempty"`
-	LastPostSeq        int           `json:"lastPostSeq,omitempty"`
-	LastPostTime       string        `json:"lastPostTime,omitempty"`
-	LastPostTs         int64         `json:"lastPostTs,omitempty"`
-	Unread             int           `json:"unread,omitempty"`
-	Failure            *SwarmFailure `json:"failure,omitempty"`
-	TranscriptMtime    int64         `json:"transcriptMtime,omitempty"`
-}
-
-// ActivityIn 返回成员当前动作在界面语言 lang 下的展示文案；无种类码时原样返回 Activity。
-func (m SwarmMemberDetail) ActivityIn(lang string) string {
-	if m.ActivityMsg == nil {
-		return m.Activity
-	}
-	return m.ActivityMsg.InOr(lang, m.Activity)
-}
+// SwarmMemberDetail 是单个 swarm 成员的完整动态视图，与 SwarmBoardMember 共享同一结构定义。
+type SwarmMemberDetail = SwarmBoardMember
 
 // SwarmSnapshot 是单个 swarm 从磁盘读取的完整快照（供看板订阅与慢变状态投影复用）。
 // 快照及其内部切片、映射与指针均为只读不可变数据，调用方不得就地修改。
@@ -295,7 +286,9 @@ func (s *SwarmSnapshot) State() *SwarmState {
 	}
 	for _, a := range s.Alerts {
 		if i := slices.IndexFunc(members, func(m SwarmMember) bool { return m.Name == a.Member }); i >= 0 {
-			members[i].AlertKind = a.Kind
+			if SwarmAlertPriority(a.Kind) > SwarmAlertPriority(members[i].AlertKind) {
+				members[i].AlertKind = a.Kind
+			}
 		}
 	}
 	return &SwarmState{

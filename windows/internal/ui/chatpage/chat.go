@@ -60,6 +60,7 @@ type chatPane struct {
 	took      string
 	form      promptForm
 	asyncForm promptForm
+	answering map[string]bool
 	usage     bool // 用量弹出框开着
 	// att 是输入栏里待发的图和文件；insert 是要插进输入框光标处的字（常用指令），窗口收到更新时插进去。
 	att    comp.Attachments
@@ -273,6 +274,7 @@ func (a *Page) Sync() {
 		p.waitSince = time.Time{}
 	}
 	p.state, p.connected = u.State, u.Connected
+	p.pruneAnswering()
 	p.syncAsyncForm()
 	p.list.WaitingPrompt = p.blockingPrompt()
 	p.list.Quote = nil

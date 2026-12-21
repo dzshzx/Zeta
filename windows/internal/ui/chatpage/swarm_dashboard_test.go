@@ -26,8 +26,8 @@ func TestServePreviewSwarmDashboardSandboxAndCSP(t *testing.T) {
 	if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "text/html") {
 		t.Fatalf("Content-Type = %q", ct)
 	}
-	if csp := rec.Header().Get("Content-Security-Policy"); csp != strictSwarmDashCSP {
-		t.Fatalf("CSP = %q, want %q", csp, strictSwarmDashCSP)
+	if csp := rec.Header().Get("Content-Security-Policy"); csp != chat.SwarmDashboardCSP {
+		t.Fatalf("CSP = %q, want %q", csp, chat.SwarmDashboardCSP)
 	}
 	if !strings.Contains(rec.Body.String(), "__zetaSwarmUpdate") {
 		t.Fatalf("dashboard HTML missing __zetaSwarmUpdate hook")
@@ -57,15 +57,19 @@ func TestParseSwarmDashOpenMember(t *testing.T) {
 	}{
 		{"zeta-action://open-member?id=conv-alpha-1", "conv-alpha-1", true},
 		{"ZETA-ACTION://OPEN-MEMBER?id=sub%2F42", "sub/42", true},
+		{"zeta-action://open-member?id=agent+1", "agent+1", true},
+		{"zeta-action://open-member:8080?id=conv-1", "", false},
+		{"zeta-action://user@open-member?id=conv-1", "", false},
+		{"zeta-action://open-member/extra?id=conv-1", "", false},
 		{"zeta-action://open-member?id=", "", false},
 		{"zeta-action://other?id=conv-1", "", false},
 		{"https://example.com/?id=conv-1", "", false},
 		{"javascript:alert(1)", "", false},
 	}
 	for _, tc := range cases {
-		id, ok := parseSwarmDashOpenMember(tc.raw)
+		id, ok := chat.ParseSwarmDashboardOpenMember(tc.raw)
 		if ok != tc.wantOK || id != tc.wantID {
-			t.Errorf("parseSwarmDashOpenMember(%q) = (%q, %v), want (%q, %v)", tc.raw, id, ok, tc.wantID, tc.wantOK)
+			t.Errorf("ParseSwarmDashboardOpenMember(%q) = (%q, %v), want (%q, %v)", tc.raw, id, ok, tc.wantID, tc.wantOK)
 		}
 	}
 }
@@ -116,14 +120,14 @@ func TestSwarmDashboardLifecyclePushAndMemberNavigation(t *testing.T) {
 			},
 		}},
 	}
-	f.app.syncSwarmDashboard(v, board, "zh-Hans", true)
+	f.app.syncSwarmDashboard(v, board, 0, "zh-Hans", true)
 	if len(created.evalCalls()) != 0 {
 		t.Fatalf("eval should wait until OnDidFinishLoad")
 	}
 
 	created.triggerFinishLoad()
 	f.tt.Frame()
-	f.app.syncSwarmDashboard(v, board, "zh-Hans", true)
+	f.app.syncSwarmDashboard(v, board, 0, "zh-Hans", true)
 	deadline := time.After(2 * time.Second)
 	var matched string
 	for matched == "" {
@@ -138,6 +142,16 @@ func TestSwarmDashboardLifecyclePushAndMemberNavigation(t *testing.T) {
 	}
 	if !strings.Contains(matched, "window.__zetaSwarmUpdate") || !strings.Contains(matched, "gemini-neon") || !strings.Contains(matched, ", true);") {
 		t.Fatalf("unexpected eval script: %s", matched)
+	}
+
+	// 非当前协同成员的 convID 必须被拦截，不能越权打开任意子对话
+	foreignNav := created.triggerNavigate("zeta-action://open-member?id=conv-foreign", true)
+	if !foreignNav.DefaultPrevented() {
+		t.Fatal("foreign member navigation should call PreventDefault")
+	}
+	f.tt.Frame()
+	if top := p.pages.stack[len(p.pages.stack)-1]; top.swarm != v {
+		t.Fatalf("foreign member id should not navigate away from swarm, got stack top %+v", top)
 	}
 
 	// 点击成员触发 zeta-action://open-member?id=conv-worker-1 拦截跳转并打开原生子对话

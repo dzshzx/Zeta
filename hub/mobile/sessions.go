@@ -139,7 +139,7 @@ func (c *Core) currentActiveSource() (hostlink.Session, hub.Local) {
 	return hub.MergeCurrentSession(ch, nil), hub.Local{}
 }
 
-func (c *Core) sideSince(since uint64, full bool) Side {
+func (c *Core) sideSince(since uint64, full bool, current hostlink.Session, local hub.Local) Side {
 	h := c.hub
 	locale := i18n.Locale()
 	out := Side{
@@ -171,8 +171,8 @@ func (c *Core) sideSince(since uint64, full bool) Side {
 			Harness:  s.Harness,
 		})
 	}
-	current, local := c.currentActiveSource()
-	counts := h.ActiveTodoCounts(current, local)
+	active := h.ActiveChats(current, local)
+	counts := hub.TodoCountsOf(active)
 	if counts.Total() > 0 {
 		out.ActiveCounts = &ActiveChatCounts{
 			Waiting:      counts.Waiting,
@@ -183,7 +183,7 @@ func (c *Core) sideSince(since uint64, full bool) Side {
 			UnreadFailed: counts.UnreadFailed,
 		}
 	}
-	for _, a := range h.ActiveChats(current, local) {
+	for _, a := range active {
 		s := a.Session
 		title := hub.SessionTitle(s, locale, locales.In(locale).ChatNewTitle())
 		device := ""

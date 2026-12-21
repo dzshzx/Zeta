@@ -33,7 +33,7 @@ import com.dzshzx.zeta.ui.components.WatchWhileStarted
 import com.dzshzx.zeta.ui.components.mappedJsonSaver
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
-import com.dzshzx.zeta.ui.components.miuix.StatusTag
+import com.dzshzx.zeta.ui.components.miuix.TextTag
 import com.dzshzx.zeta.ui.components.miuix.UnavailablePage
 import com.dzshzx.zeta.ui.components.rememberTabSwitchMotion
 import com.dzshzx.zeta.ui.components.whileStarted
@@ -200,7 +200,10 @@ fun AgentTreeBoardPage(
     val activeListState = if (ui.tab == AgentTreeTab.Overview) overviewState else messagesState
     val pageTitle = board.title.ifBlank { Strings.tasksAgentTreeTitle() }
     val showSubtitle =
-        (!board.loaded && watchError.isNullOrBlank()) || board.mode == "boost" || board.setback
+        (!board.loaded && watchError.isNullOrBlank()) ||
+            board.mode == "boost" ||
+            board.pipelines.isNotEmpty() ||
+            board.setback
     val pageSubtitle = if (showSubtitle) board.subtitle else ""
     val boostBadge =
         if (board.mode == "boost") {
@@ -216,7 +219,7 @@ fun AgentTreeBoardPage(
         onBack = onBack,
         actions = {
             if (boostBadge != null) {
-                StatusTag(boostBadge, StatusTone.Running, Modifier.padding(end = 12.dp))
+                TextTag(boostBadge, Modifier.padding(end = 12.dp))
             }
         },
         listState = activeListState,
@@ -344,16 +347,12 @@ private fun LazyListScope.agentTreePageItems(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
         )
     }
-    if (!watchError.isNullOrBlank()) {
-        item(key = "tree-watch-error") {
-            ListNotice(
-                text = Strings.agentTreeWatchFailed(watchError),
-                tone = StatusTone.Error,
-                summary = if (onRetry != null) Strings.commonRetry() else null,
-                onClick = onRetry,
-            )
-        }
-    }
+    watchErrorNoticeItem(
+        key = "tree-watch-error",
+        watchError = watchError,
+        text = Strings::agentTreeWatchFailed,
+        onRetry = onRetry,
+    )
     if (board.readError.isNotBlank()) {
         item(key = "tree-read-error") {
             ListNotice(

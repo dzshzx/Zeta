@@ -131,6 +131,44 @@ func (p *chatPane) blockingPrompt() bool {
 	return len(p.state.Prompts) > 0 && !p.state.Prompts[0].AsyncQuestion
 }
 
+func (p *chatPane) isAnswering(id string) bool {
+	return id != "" && p.answering[id]
+}
+
+func (p *chatPane) setAnswering(id string, on bool) {
+	if id == "" {
+		return
+	}
+	if on {
+		if p.answering == nil {
+			p.answering = map[string]bool{}
+		}
+		p.answering[id] = true
+		return
+	}
+	delete(p.answering, id)
+}
+
+func (p *chatPane) pruneAnswering() {
+	if len(p.answering) == 0 {
+		return
+	}
+	eff := p.state.EffectivePrompts()
+	if len(eff) == 0 {
+		clear(p.answering)
+		return
+	}
+	keep := make(map[string]bool, len(eff))
+	for _, pr := range eff {
+		keep[pr.RequestID] = true
+	}
+	for id := range p.answering {
+		if !keep[id] {
+			delete(p.answering, id)
+		}
+	}
+}
+
 func (p *chatPane) formFor(pr prompt.Prompt) *promptForm {
 	if pr.AsyncQuestion {
 		return &p.asyncForm
@@ -216,7 +254,7 @@ func (a *Page) promptCardView(p *chatPane) {
 		if pr.AsyncQuestion {
 			height = ui.Current().Size().Get().Height
 		}
-		return cardState{pr.RequestID, p.revs.Prompts, step, f.minimized || pr.AsyncQuestion && p.editorExpanded, f.sending, height}
+		return cardState{pr.RequestID, p.revs.Prompts, step, f.minimized || pr.AsyncQuestion && p.editorExpanded, f.sending || p.isAnswering(pr.RequestID), height}
 	}, func() { a.promptCard(p) })
 }
 
@@ -227,6 +265,9 @@ func (a *Page) promptCard(p *chatPane) {
 	}
 	f := p.formFor(pr)
 	f.sync(pr)
+	if !f.sending && p.isAnswering(pr.RequestID) {
+		f.sending = true
+	}
 	switch f.kind {
 	case promptKindPeerHold:
 		a.peerHoldCard(p, pr, f.peerHold)
@@ -242,15 +283,22 @@ func (a *Page) promptCard(p *chatPane) {
 }
 
 func (a *Page) answer(p *chatPane, pr prompt.Prompt, reply prompt.Reply) {
-	f := p.formFor(pr)
-	f.sending = true
-	p.failed = nil
 	id := pr.RequestID
+	if p.isAnswering(id) {
+		return
+	}
+	f := p.formFor(pr)
+	p.setAnswering(id, true)
+	if f.id == id {
+		f.sending = true
+	}
+	p.failed = nil
 	sent := *f
 	key := p.questionKey()
 	a.runOnPane(p, func(ctx context.Context, conv *chat.Conversation) error {
 		return conv.Answer(ctx, id, reply)
 	}, func(err error) {
+		p.setAnswering(id, false)
 		if pr.AsyncQuestion {
 			a.failedAnswer(key, sent, err)
 			return
@@ -330,7 +378,7 @@ func promptButton(label string, primary bool, disabled func() bool, do func(), m
 }
 
 func isRejectPermOptionKind(kind string) bool {
-	return kind == "reject_once" || kind == "reject_always"
+	return prompt.IsRejectOptionKind(kind)
 }
 
 func isAllowOncePermOptionKind(kind string) bool {

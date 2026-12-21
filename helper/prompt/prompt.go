@@ -9,6 +9,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -113,6 +114,46 @@ type Prompt struct {
 
 // IsDelegated 报告该请求是否来自跨工具委派子会话的代理审批（双端通知不得提供快捷同意/拒绝按钮）。
 func (p *Prompt) IsDelegated() bool { return p != nil && p.DelegatedTaskID != "" }
+
+// IsRejectOptionKind 报告动态权限选项种类是否属于拒绝类（供界面端在不直接导入 helper/bridgeproto 时复用）。
+func IsRejectOptionKind(kind string) bool {
+	return bridgeproto.IsRejectOptionKind(bridgeproto.PermissionOptionKind(kind))
+}
+
+// IsAllowAlwaysOptionKind 报告动态权限选项种类是否为永久放行（allow_always）。
+func IsAllowAlwaysOptionKind(kind string) bool {
+	return bridgeproto.PermissionOptionKind(kind) == bridgeproto.PermissionAllowAlways
+}
+
+// Summary 返回待审批/提问请求的简短单行摘要，空白折叠并按 rune 上限截断。
+func (p *Prompt) Summary(maxRunes int) string {
+	if p == nil {
+		return ""
+	}
+	var body string
+	if len(p.Questions) > 0 {
+		body = strings.TrimSpace(p.Questions[0].Question)
+	}
+	if body == "" {
+		body = cmp.Or(
+			strings.TrimSpace(p.Notice),
+			strings.TrimSpace(p.Title),
+			strings.TrimSpace(p.ToolName),
+			strings.TrimSpace(p.Message),
+		)
+	}
+	prefix := cmp.Or(strings.TrimSpace(p.DelegatedTitle), strings.TrimSpace(p.AgentLabel))
+	if prefix != "" && body != "" && !strings.HasPrefix(body, prefix) {
+		body = prefix + ": " + body
+	} else if body == "" {
+		body = prefix
+	}
+	body = strings.Join(strings.Fields(body), " ")
+	if body == "" || maxRunes <= 0 || utf8.RuneCountInString(body) <= maxRunes {
+		return body
+	}
+	return string([]rune(body)[:maxRunes]) + "…"
+}
 
 // Clone 返回 Prompt 的深拷贝，不经 JSON 反射编解码。
 func (p *Prompt) Clone() *Prompt {

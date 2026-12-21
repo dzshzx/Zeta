@@ -8,8 +8,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/egoist/mygo"
 )
 
 const mermaidRenderTimeout = 15 * time.Second
@@ -110,28 +108,13 @@ func (r *mermaidRenderer) ensureSession(a *Page, baseCtx context.Context) (*prev
 			initErr = context.Canceled
 			return
 		}
-		if err := registerPreviewProtocol(); err != nil {
-			initErr = err
-			return
-		}
-		wv, err := a.createWebView(mygo.WebViewOptions{
-			Page: mygo.PageOptions{
-				Untrusted: true,
-				Session:   mygo.NewEphemeralSession(),
-			},
-		})
-		if err != nil {
-			initErr = err
-			return
-		}
-		doc := previewDocument{kind: previewKindMermaid}
-		s := newPreviewSession(wv, doc, false)
 		var once sync.Once
 		finish := func(err error) { once.Do(func() { ready <- err }) }
-		s.wireEvents(func(string) {}, finish)
-		s.OnDidFinishLoad(func() { finish(nil) })
-		if err := wv.LoadURL(s.url); err != nil {
-			s.Destroy()
+		s, err := a.openPreviewSession(previewDocument{kind: previewKindMermaid}, false, false, func(sess *previewSession) {
+			sess.wireEvents(func(string) {}, finish)
+			sess.OnDidFinishLoad(func() { finish(nil) })
+		})
+		if err != nil {
 			initErr = err
 			return
 		}

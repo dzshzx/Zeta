@@ -1,10 +1,8 @@
 package hub
 
 import (
-	"cmp"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/prompt"
@@ -70,7 +68,7 @@ func LocalFromState(st chat.State) Local {
 	eff := st.EffectivePrompts()
 	pendingSummary := ""
 	if len(eff) > 0 {
-		pendingSummary = summarizePromptForHub(&eff[0])
+		pendingSummary = eff[0].Summary(80)
 	}
 	swarmKind, swarmDetail := swarmAlertFromState(st, eff)
 	return Local{
@@ -84,66 +82,17 @@ func LocalFromState(st chat.State) Local {
 	}
 }
 
-func summarizePromptForHub(p *prompt.Prompt) string {
-	if p == nil {
-		return ""
-	}
-	var body string
-	if len(p.Questions) > 0 {
-		body = strings.TrimSpace(p.Questions[0].Question)
-	}
-	if body == "" {
-		body = cmp.Or(
-			strings.TrimSpace(p.Notice),
-			strings.TrimSpace(p.Title),
-			strings.TrimSpace(p.ToolName),
-			strings.TrimSpace(p.Message),
-		)
-	}
-	prefix := cmp.Or(strings.TrimSpace(p.DelegatedTitle), strings.TrimSpace(p.AgentLabel))
-	if prefix != "" && body != "" && !strings.HasPrefix(body, prefix) {
-		body = prefix + ": " + body
-	} else if body == "" {
-		body = prefix
-	}
-	body = strings.Join(strings.Fields(body), " ")
-	if utf8.RuneCountInString(body) > 80 {
-		body = string([]rune(body)[:80]) + "…"
-	}
-	return body
-}
-
 func swarmAlertFromState(st chat.State, eff []prompt.Prompt) (string, string) {
 	if st.Swarm == nil {
 		return "", ""
 	}
-	priority := func(kind string) int {
-		switch kind {
-		case "stuck":
-			return 3
-		case "error":
-			return 2
-		case "quota":
-			return 1
-		default:
-			return 0
-		}
-	}
-	bestKind, bestDetail, bestPri := "", "", 0
-	for _, m := range st.Swarm.Members {
-		if p := priority(m.AlertKind); p > bestPri {
-			bestPri = p
-			bestKind = m.AlertKind
-			bestDetail = strings.TrimSpace(m.Name)
-		}
-	}
-	if bestKind != "" {
-		return bestKind, bestDetail
+	if kind, member := st.Swarm.TopAlert(); kind != "" {
+		return kind, member
 	}
 	if len(st.Swarm.Members) > 0 {
 		for i := range eff {
 			if eff[i].AsksInput {
-				return "question", summarizePromptForHub(&eff[i])
+				return "question", eff[i].Summary(80)
 			}
 		}
 	}

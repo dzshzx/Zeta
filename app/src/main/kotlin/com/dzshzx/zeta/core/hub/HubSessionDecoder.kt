@@ -208,23 +208,7 @@ internal object HubSessionDecoder {
                 unreadFailed = wire.unreadFailed,
             )
         }
-        if (chats.isEmpty()) return ActiveChatCounts()
-        var waiting = 0
-        var swarm = 0
-        var answering = 0
-        var background = 0
-        var unreadDone = 0
-        var unreadFailed = 0
-        for (item in chats) {
-            when {
-                item.needsApproval -> waiting++
-                item.hasSwarmAlert -> swarm++
-                item.unread -> if (item.isUnreadFailed) unreadFailed++ else unreadDone++
-                item.activity == SessionStatus.Activity.Answering -> answering++
-                else -> background++
-            }
-        }
-        return ActiveChatCounts(waiting, swarm, answering, background, unreadDone, unreadFailed)
+        return ActiveChatCounts.fromItems(chats)
     }
 
     private fun decodeBackground(

@@ -72,6 +72,7 @@ data class ChatAgentTree(
 @Immutable
 data class AgentTreeNode(
     val id: String,
+    val sessionId: String = "",
     val parentId: String = "",
     val depth: Int = 0,
     val typeName: String = "",

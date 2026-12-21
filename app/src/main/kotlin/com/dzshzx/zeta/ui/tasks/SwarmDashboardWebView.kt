@@ -1,6 +1,9 @@
 package com.dzshzx.zeta.ui.tasks
 
+import android.os.Handler
+import android.os.Looper
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -19,6 +22,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.dzshzx.zeta.core.diag.DiagLog
+import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.StatusTone
@@ -87,6 +92,9 @@ object SwarmDashboardPolicy {
             }
         if (!uri.scheme.equals(ACTION_SCHEME, ignoreCase = true)) return null
         if (!uri.host.equals(OPEN_MEMBER_HOST, ignoreCase = true)) return null
+        if (uri.port != -1 || uri.rawUserInfo != null) return null
+        val path = uri.rawPath.orEmpty()
+        if (path.isNotEmpty() && path != "/") return null
         val query = uri.rawQuery ?: return null
         for (pair in query.split('&')) {
             val idx = pair.indexOf('=')
@@ -95,7 +103,10 @@ object SwarmDashboardPolicy {
             if (key == "id") {
                 val decoded =
                     try {
-                        URLDecoder.decode(pair.substring(idx + 1), StandardCharsets.UTF_8.name())
+                        URLDecoder.decode(
+                            pair.substring(idx + 1).replace("+", "%2B"),
+                            StandardCharsets.UTF_8.name(),
+                        )
                     } catch (_: Exception) {
                         return null
                     }
@@ -124,30 +135,9 @@ internal fun SwarmDashboardWebView(
     modifier: Modifier = Modifier,
 ) {
     val dark = MiuixTheme.colorScheme.isDark
-    val latestJson by rememberUpdatedState(dashboardJson)
-    val latestDark by rememberUpdatedState(dark)
-    val latestOpenMember by rememberUpdatedState(onOpenMember)
-    var pageReady by remember { mutableStateOf(false) }
-    var rendererGone by remember { mutableStateOf(false) }
-    val webViewHolder = remember { arrayOfNulls<WebView>(1) }
+    var unavailable by remember { mutableStateOf(false) }
 
-    DisposableEffect(Unit) {
-        onDispose {
-            val wv = webViewHolder[0]
-            webViewHolder[0] = null
-            destroySandboxedWebView(wv)
-        }
-    }
-
-    LaunchedEffect(pageReady, dashboardJson, dark, rendererGone) {
-        if (!pageReady || rendererGone || dashboardJson.isBlank()) return@LaunchedEffect
-        webViewHolder[0]?.evaluateJavascript(
-            SwarmDashboardPolicy.buildUpdateScript(dashboardJson, dark),
-            null,
-        )
-    }
-
-    if (rendererGone) {
+    if (unavailable) {
         Box(modifier = modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
             ListNotice(
                 text = Strings.swarmDashboardUnavailable(),
@@ -157,6 +147,45 @@ internal fun SwarmDashboardWebView(
             )
         }
         return
+    }
+
+    SandboxedSwarmWebView(
+        dashboardJson = dashboardJson,
+        dark = dark,
+        onOpenMember = onOpenMember,
+        onUnavailable = { unavailable = true },
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun SandboxedSwarmWebView(
+    dashboardJson: String,
+    dark: Boolean,
+    onOpenMember: (String) -> Unit,
+    onUnavailable: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val latestOpenMember by rememberUpdatedState(onOpenMember)
+    val latestUnavailable by rememberUpdatedState(onUnavailable)
+    var pageReady by remember { mutableStateOf(false) }
+    val webViewHolder = remember { arrayOfNulls<WebView>(1) }
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            val wv = webViewHolder[0]
+            webViewHolder[0] = null
+            destroySandboxedWebView(wv)
+        }
+    }
+
+    LaunchedEffect(pageReady, dashboardJson, dark) {
+        if (!pageReady || dashboardJson.isBlank()) return@LaunchedEffect
+        webViewHolder[0]?.evaluateJavascript(
+            SwarmDashboardPolicy.buildUpdateScript(dashboardJson, dark),
+            null,
+        )
     }
 
     AndroidView(
@@ -175,18 +204,41 @@ internal fun SwarmDashboardWebView(
                             view: WebView,
                             detail: RenderProcessGoneDetail,
                         ): Boolean {
-                            rendererGone = true
+                            if (webViewHolder[0] === view) {
+                                webViewHolder[0] = null
+                            }
+                            destroySandboxedWebView(view)
+                            latestUnavailable()
                             return true
                         }
 
                         override fun onPageFinished(view: WebView, url: String?) {
-                            pageReady = true
-                            val payload = latestJson
-                            if (payload.isNotBlank()) {
-                                view.evaluateJavascript(
-                                    SwarmDashboardPolicy.buildUpdateScript(payload, latestDark),
-                                    null,
-                                )
+                            if (
+                                url != null &&
+                                    SwarmDashboardPolicy.decideRequest(url, "GET") ==
+                                        SwarmDashboardPolicy.RequestDecision.ServeDashboard
+                            ) {
+                                pageReady = true
+                            }
+                        }
+
+                        override fun onReceivedError(
+                            view: WebView?,
+                            request: WebResourceRequest?,
+                            error: WebResourceError?,
+                        ) {
+                            if (request?.isForMainFrame == true) {
+                                latestUnavailable()
+                            }
+                        }
+
+                        override fun onReceivedHttpError(
+                            view: WebView?,
+                            request: WebResourceRequest?,
+                            errorResponse: WebResourceResponse?,
+                        ) {
+                            if (request?.isForMainFrame == true) {
+                                latestUnavailable()
                             }
                         }
 
@@ -211,7 +263,12 @@ internal fun SwarmDashboardWebView(
                                             SwarmDashboardPolicy.responseHeaders(),
                                             ctx.assets.open(SwarmDashboardPolicy.ASSET_PATH),
                                         )
-                                    } catch (_: Throwable) {
+                                    } catch (err: Throwable) {
+                                        DiagLog.warn(
+                                            DiagTopic.App,
+                                            "读取协同仪表盘内置页失败：${err.message ?: err.javaClass.simpleName}",
+                                        )
+                                        mainHandler.post { latestUnavailable() }
                                         forbiddenWebResponse()
                                     }
                                 SwarmDashboardPolicy.RequestDecision.BlockForbidden ->
@@ -223,9 +280,11 @@ internal fun SwarmDashboardWebView(
                             view: WebView?,
                             request: WebResourceRequest?,
                         ): Boolean {
-                            val url = request?.url?.toString().orEmpty()
-                            SwarmDashboardPolicy.parseOpenMemberAction(url)?.let {
-                                latestOpenMember(it)
+                            if (request?.isForMainFrame == true) {
+                                val url = request.url?.toString().orEmpty()
+                                SwarmDashboardPolicy.parseOpenMemberAction(url)?.let {
+                                    latestOpenMember(it)
+                                }
                             }
                             return true
                         }

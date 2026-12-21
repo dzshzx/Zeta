@@ -228,39 +228,39 @@ html, body {
   const I18N = {
     zh: {
       overview: "总览", board: "留言板", members: "成员",
-      progress: "执行进度", working: "工作中", waiting: "等待中", blocked: "受阻/告警", ended: "已结束",
-      posts: "帖子", head: "最新序号", stalledBanner: "检测到成员停滞",
+      progress: "执行进度", working: "工作中", waiting: "等待中", blocked: "受阻/告警", ended: "已终止",
+      head: "最新序号", stalledBanner: "检测到成员无进展",
       blockTitle: "阻塞归因", noBlocked: "当前无受阻或告警成员",
-      memberFilter: "成员过滤", all: "全部", activeOnly: "仅活跃",
+      memberFilter: "成员过滤", all: "全部",
       goalTitle: "协同目标与分工", searchPlaceholder: "本地搜索正文、#序号、成员或频道…",
       fromAll: "发送者：全部", toAll: "接收者：全部",
       allChannels: "全部频道", archived: "已归档", showArchived: "含归档频道",
       model: "模型", workspace: "工作区", channels: "频道", postCount: "发帖数",
-      unread: "未读", steps: "步骤", openConv: "打开原生子对话 ›", coordinator: "协调者",
+      unread: "未读", steps: "步骤", openConv: "打开原生子对话 ›",
       noData: "正在读取协同仪表盘…", emptyPosts: "没有符合筛选条件的留言",
       emptyMembers: "没有符合筛选条件的成员", matchCount: "条匹配",
       allMention: "@全体", controlOp: "频道操作", lastPost: "最近发帖",
-      statusWorking: "工作中", statusWaiting: "等待中", statusKilled: "已结束",
-      block_stuck: "停滞", block_error: "出错", block_quota: "额度耗尽",
+      statusWorking: "工作中", statusWaiting: "等待中", statusKilled: "已终止",
+      block_stuck: "无进展", block_error: "出错", block_quota: "额度用完",
       block_park_blocked: "停靠受阻", block_unread_wait: "未读待唤醒", block_nudge_wait: "提醒待唤醒",
       omittedNote: "更早消息已省略"
     },
     en: {
       overview: "Overview", board: "Board", members: "Members",
-      progress: "Progress", working: "Working", waiting: "Waiting", blocked: "Blocked", ended: "Ended",
-      posts: "Posts", head: "Head", stalledBanner: "Stalled members detected",
+      progress: "Progress", working: "Working", waiting: "Waiting", blocked: "Blocked", ended: "Terminated",
+      head: "Head", stalledBanner: "No progress detected",
       blockTitle: "Blocking attribution", noBlocked: "No blocked or alerted members",
-      memberFilter: "Member filter", all: "All", activeOnly: "Active",
+      memberFilter: "Member filter", all: "All",
       goalTitle: "Goal & threads", searchPlaceholder: "Search messages, #seq, member, or channel…",
       fromAll: "From: All", toAll: "To: All",
       allChannels: "All channels", archived: "Archived", showArchived: "Include archived",
       model: "Model", workspace: "Workspace", channels: "Channels", postCount: "Posts",
-      unread: "Unread", steps: "Steps", openConv: "Open native subagent ›", coordinator: "Coordinator",
+      unread: "Unread", steps: "Steps", openConv: "Open native subagent ›",
       noData: "Loading swarm dashboard…", emptyPosts: "No messages match the current filters",
       emptyMembers: "No members match the current filter", matchCount: "matches",
       allMention: "@all", controlOp: "Control", lastPost: "Last post",
-      statusWorking: "Working", statusWaiting: "Waiting", statusKilled: "Ended",
-      block_stuck: "Stalled", block_error: "Error", block_quota: "Quota",
+      statusWorking: "Working", statusWaiting: "Waiting", statusKilled: "Terminated",
+      block_stuck: "No progress", block_error: "Error", block_quota: "Out of quota",
       block_park_blocked: "Park blocked", block_unread_wait: "Unread wait", block_nudge_wait: "Nudged",
       omittedNote: "earlier posts omitted"
     }
@@ -268,6 +268,7 @@ html, body {
 
   const state = {
     data: null,
+    derived: null,
     dark: false,
     tab: "overview",
     overviewStatus: "all",
@@ -278,8 +279,45 @@ html, body {
     channelFilter: "",
     includeArchived: true,
     memberStatus: "all",
-    highlightSeq: 0
+    highlightSeq: 0,
+    composing: false
   };
+
+  function buildDerived(d) {
+    const channels = (d && d.channels) || [];
+    const msgs = (d && d.messages) || [];
+    const members = (d && d.members) || [];
+    const archivedSet = new Set(channels.filter(c => c.archived).map(c => c.name.toLowerCase()));
+    const senders = Array.from(new Set(msgs.map(m => m.agent).filter(Boolean))).sort();
+    const recipients = Array.from(new Set(
+      members.map(m => m.name).concat(
+        msgs.flatMap(m => (m.mentions || []).concat(m.channelMentions || []))
+      ).filter(Boolean)
+    )).sort();
+    const memberConvMap = Object.create(null);
+    members.forEach(m => { if (m.conversationId) memberConvMap[m.name.toLowerCase()] = m.conversationId; });
+    return { archivedSet, senders, recipients, memberConvMap };
+  }
+  function reconcileFilters(d, derived) {
+    const members = (d && d.members) || [];
+    const channels = (d && d.channels) || [];
+    if (state.overviewMember && !members.some(m => m.name === state.overviewMember)) {
+      state.overviewMember = "";
+    }
+    if (state.channelFilter && !channels.some(c => c.name.toLowerCase() === state.channelFilter.toLowerCase())) {
+      state.channelFilter = "";
+    }
+    if (state.fromFilter && !derived.senders.includes(state.fromFilter)) {
+      state.fromFilter = "";
+    }
+    if (state.toFilter && state.toFilter !== "@all" && !derived.recipients.includes(state.toFilter)) {
+      state.toFilter = "";
+    }
+  }
+  function getDerived(d) {
+    if (!state.derived) state.derived = buildDerived(d);
+    return state.derived;
+  }
 
   function isEn() {
     const loc = (state.data && state.data.locale || "").toLowerCase();
@@ -308,7 +346,7 @@ html, body {
   }
   function matchMemberStatus(m, filter) {
     if (filter === "all") return true;
-    if (filter === "working") return !m.killed && m.status === "working";
+    if (filter === "working") return !m.killed && m.status === "working" && !m.blockKind;
     if (filter === "waiting") return !m.killed && m.status !== "working" && !m.blockKind;
     if (filter === "blocked") return !m.killed && !!m.blockKind;
     if (filter === "ended") return !!m.killed;
@@ -360,10 +398,25 @@ html, body {
     }
     return html;
   }
+  function renderStatusPills(members, activeKey, dataAttr, withCounts) {
+    const defs = [
+      ["all", t("all")],
+      ["working", t("working")],
+      ["waiting", t("waiting")],
+      ["blocked", t("blocked")],
+      ["ended", t("ended")]
+    ];
+    return defs.map(([k, name]) => {
+      const label = (withCounts || k === "all")
+        ? name + " (" + members.filter(m => matchMemberStatus(m, k)).length + ")"
+        : name;
+      return '<button class="pill ' + (activeKey === k ? "active" : "") + '" ' + dataAttr + '="' + k + '">' + esc(label) + '</button>';
+    }).join("");
+  }
   function renderOverview(d) {
     const prog = d.progress || { total: 0, working: 0, waiting: 0, blocked: 0, ended: 0, percent: 0 };
     const members = d.members || [];
-    const blocked = members.filter(m => m.blockKind || m.alertText);
+    const blocked = members.filter(m => !m.killed && (m.blockKind || m.alertText));
     const filteredMembers = members.filter(m => {
       if (!matchMemberStatus(m, state.overviewStatus)) return false;
       if (state.overviewMember && m.name !== state.overviewMember) return false;
@@ -378,7 +431,7 @@ html, body {
         '<div class="thread-row"><div class="thread-title">' + esc(th.title || th.id) + '</div>' +
         (th.goal ? '<div class="thread-goal">' + esc(th.goal) + '</div>' : '') +
         '<div class="chan-tags">' + (Array.isArray(th.tasks) ? th.tasks : []).map(name => {
-          const desc = planTasks[name] || "";
+          const desc = Object.prototype.hasOwnProperty.call(planTasks, name) ? planTasks[name] : "";
           return '<span class="chan-tag"><strong>' + esc(name) + '</strong>' + (desc ? ': ' + esc(desc) : '') + '</span>';
         }).join("") + '</div></div>'
       ).join("");
@@ -395,15 +448,7 @@ html, body {
       ? '<div class="card"><div class="card-h"><span>' + esc(t("blockTitle")) + '</span><span>' + blocked.length + '</span></div>' + renderBlockList(blocked) + '</div>'
       : "";
 
-    const statusPills = [
-      ["all", t("all") + " (" + members.length + ")"],
-      ["working", t("working") + " (" + members.filter(m => !m.killed && m.status === "working").length + ")"],
-      ["waiting", t("waiting") + " (" + members.filter(m => !m.killed && m.status !== "working" && !m.blockKind).length + ")"],
-      ["blocked", t("blocked") + " (" + members.filter(m => !m.killed && !!m.blockKind).length + ")"],
-      ["ended", t("ended") + " (" + members.filter(m => !!m.killed).length + ")"]
-    ].map(([k, label]) =>
-      '<button class="pill ' + (state.overviewStatus === k ? "active" : "") + '" data-ov-status="' + k + '">' + esc(label) + '</button>'
-    ).join("");
+    const statusPills = renderStatusPills(members, state.overviewStatus, "data-ov-status", true);
 
     const namePills = ['<button class="pill ' + (state.overviewMember === "" ? "active" : "") + '" data-ov-member="">' + esc(t("all")) + '</button>']
       .concat(members.map(m =>
@@ -428,8 +473,8 @@ html, body {
   function renderBlockList(blocked) {
     if (!blocked.length) return '<div class="empty">' + esc(t("noBlocked")) + '</div>';
     return '<div class="block-list">' + blocked.map(m => {
-      const click = m.conversationId ? ' clickable" data-open="' + esc(m.conversationId) : '"';
-      return '<div class="block-item' + click + '><div class="block-top"><span class="block-name">' + esc(m.name) + '</span>' +
+      const attrs = m.conversationId ? ' clickable" data-open="' + esc(m.conversationId) + '"' : '"';
+      return '<div class="block-item' + attrs + '><div class="block-top"><span class="block-name">' + esc(m.name) + '</span>' +
         memberStatusBadge(m) + '</div><div class="block-reason">' + esc(m.blockReason || m.alertText || m.failureText) + '</div></div>';
     }).join("") + '</div>';
   }
@@ -437,7 +482,8 @@ html, body {
     const clickable = !!m.conversationId;
     const ws = [m.workspaceMode, m.workspace].filter(Boolean).join(" · ") || "—";
     const chs = (m.channels && m.channels.length) ? m.channels : [];
-    return '<div class="member-card' + (clickable ? ' clickable" data-open="' + esc(m.conversationId) : '"') + '>' +
+    const attrs = clickable ? ' clickable" data-open="' + esc(m.conversationId) + '"' : '"';
+    return '<div class="member-card' + attrs + '>' +
       '<div class="member-head"><div><div class="member-name">' + esc(m.name) + '</div>' +
       (m.identity || m.role ? '<div class="member-ident">' + esc(m.identity || m.role) + (m.phase ? ' · ' + esc(m.phase) : '') + '</div>' : '') +
       '</div>' + memberStatusBadge(m) + '</div>' +
@@ -453,16 +499,29 @@ html, body {
       (clickable ? '<div class="member-foot"><span>' + esc(m.lastPostTime ? t("lastPost") + ' ' + m.lastPostTime : '') + '</span><span>' + esc(t("openConv")) + '</span></div>' : '') +
       '</div>';
   }
-  function renderBoard(d) {
+  function formatPostBody(rawText, seqRefs) {
+    const allowed = Array.isArray(seqRefs) && seqRefs.length ? new Set(seqRefs.map(Number)) : null;
+    const re = /(^|[\s(\[{,;:：，。！？、])#(\d+)\b/g;
+    let out = "";
+    let last = 0;
+    let match;
+    while ((match = re.exec(rawText)) !== null) {
+      const lead = match[1];
+      const numStr = match[2];
+      const num = Number(numStr);
+      if (allowed && !allowed.has(num)) continue;
+      out += esc(rawText.slice(last, match.index + lead.length));
+      out += '<button class="seq-ref" data-seq="' + num + '">#' + esc(numStr) + '</button>';
+      last = match.index + match[0].length;
+    }
+    out += esc(rawText.slice(last));
+    return out;
+  }
+  function computeBoardFeedParts(d) {
     const channels = d.channels || [];
-    const archivedSet = new Set(channels.filter(c => c.archived).map(c => c.name.toLowerCase()));
     const msgs = d.messages || [];
-    const senders = Array.from(new Set(msgs.map(m => m.agent).filter(Boolean))).sort();
-    const recipients = Array.from(new Set(
-      (d.members || []).map(m => m.name).concat(
-        msgs.flatMap(m => (m.mentions || []).concat(m.channelMentions || []))
-      ).filter(Boolean)
-    )).sort();
+    const derived = getDerived(d);
+    const archivedSet = derived.archivedSet;
 
     const q = state.search.trim().toLowerCase();
     const filtered = msgs.filter(m => {
@@ -493,20 +552,13 @@ html, body {
       }
     }
 
-    const fromOpts = '<option value="">' + esc(t("fromAll")) + '</option>' +
-      senders.map(s => '<option value="' + esc(s) + '"' + (state.fromFilter === s ? ' selected' : '') + '>' + esc(s) + '</option>').join("");
-    const toOpts = '<option value="">' + esc(t("toAll")) + '</option><option value="@all"' + (state.toFilter === "@all" ? ' selected' : '') + '>' + esc(t("allMention")) + '</option>' +
-      recipients.map(r => '<option value="' + esc(r) + '"' + (state.toFilter === r ? ' selected' : '') + '>@' + esc(r) + '</option>').join("");
-
-    const memberConvMap = {};
-    (d.members || []).forEach(m => { if (m.conversationId) memberConvMap[m.name.toLowerCase()] = m.conversationId; });
-
+    const memberConvMap = derived.memberConvMap;
     const feedHtml = filtered.length ? filtered.map(m => {
       const ch = m.channel || "main";
       const isArch = archivedSet.has(ch.toLowerCase());
       const convId = memberConvMap[(m.agent || "").toLowerCase()] || "";
-      const bodyHtml = esc(m.text || (m.control ? "[" + (m.control.op || t("controlOp")) + " #" + (m.control.channel || ch) + "]" : ""))
-        .replace(/#(\d+)\b/g, '<button class="seq-ref" data-seq="$1">#$1</button>');
+      const rawBody = m.text || (m.control ? "[" + (m.control.op || t("controlOp")) + " #" + (m.control.channel || ch) + "]" : "");
+      const bodyHtml = formatPostBody(rawBody, m.seqRefs);
       return '<div class="post' + (state.highlightSeq === m.seq ? ' hl' : '') + '" id="post-' + m.seq + '">' +
         '<div class="post-head">' +
         '<span class="post-seq">#' + m.seq + '</span>' +
@@ -519,44 +571,87 @@ html, body {
         '<div class="post-body">' + bodyHtml + '</div></div>';
     }).join("") : '<div class="empty">' + esc(t("emptyPosts")) + '</div>';
 
+    const countText = filtered.length + ' ' + esc(t("matchCount")) + (d.omitted > 0 ? ' · +' + d.omitted + ' ' + esc(t("omittedNote")) : '');
+    return { chanPills, feedHtml, countText };
+  }
+  function updateBoardFeed() {
+    const d = state.data;
+    if (!d || state.tab !== "board") return false;
+    const feedEl = document.getElementById("board-feed");
+    const chansEl = document.getElementById("board-chans");
+    const countEl = document.getElementById("board-count");
+    if (!feedEl || !chansEl || !countEl) return false;
+    const parts = computeBoardFeedParts(d);
+    chansEl.innerHTML = parts.chanPills;
+    feedEl.innerHTML = parts.feedHtml;
+    countEl.innerHTML = parts.countText;
+    const clearBtn = document.getElementById("board-clear-btn");
+    if (clearBtn) clearBtn.style.display = state.search ? "" : "none";
+    return true;
+  }
+  function renderBoard(d) {
+    const derived = getDerived(d);
+    const fromOpts = '<option value="">' + esc(t("fromAll")) + '</option>' +
+      derived.senders.map(s => '<option value="' + esc(s) + '"' + (state.fromFilter === s ? ' selected' : '') + '>' + esc(s) + '</option>').join("");
+    const toOpts = '<option value="">' + esc(t("toAll")) + '</option><option value="@all"' + (state.toFilter === "@all" ? ' selected' : '') + '>' + esc(t("allMention")) + '</option>' +
+      derived.recipients.map(r => '<option value="' + esc(r) + '"' + (state.toFilter === r ? ' selected' : '') + '>@' + esc(r) + '</option>').join("");
+    const parts = computeBoardFeedParts(d);
+
     return '<div class="toolbar">' +
       '<div class="search-box"><input id="board-search" type="search" value="' + esc(state.search) + '" placeholder="' + esc(t("searchPlaceholder")) + '">' +
-      (state.search ? '<button class="clear-btn" data-clear-search="1">✕</button>' : '') + '</div>' +
+      '<button class="clear-btn" id="board-clear-btn" data-clear-search="1" style="' + (state.search ? '' : 'display:none') + '">✕</button></div>' +
       '<select class="sel" id="from-sel">' + fromOpts + '</select>' +
       '<select class="sel" id="to-sel">' + toOpts + '</select>' +
-      '<span class="meta-strip">' + filtered.length + ' ' + esc(t("matchCount")) + (d.omitted > 0 ? ' · +' + d.omitted + ' ' + esc(t("omittedNote")) : '') + '</span>' +
-      '</div><div class="pills">' + chanPills + '</div><div class="feed-list">' + feedHtml + '</div>';
+      '<span class="meta-strip" id="board-count">' + parts.countText + '</span>' +
+      '</div><div class="pills" id="board-chans">' + parts.chanPills + '</div><div class="feed-list" id="board-feed">' + parts.feedHtml + '</div>';
   }
   function renderMembersTab(d) {
     const members = d.members || [];
     const shown = members.filter(m => matchMemberStatus(m, state.memberStatus));
-    const pills = [
-      ["all", t("all") + " (" + members.length + ")"],
-      ["working", t("working")],
-      ["waiting", t("waiting")],
-      ["blocked", t("blocked")],
-      ["ended", t("ended")]
-    ].map(([k, label]) =>
-      '<button class="pill ' + (state.memberStatus === k ? "active" : "") + '" data-mem-status="' + k + '">' + esc(label) + '</button>'
-    ).join("");
+    const pills = renderStatusPills(members, state.memberStatus, "data-mem-status", false);
     return '<div class="pills">' + pills + '</div>' +
       (shown.length ? '<div class="member-grid">' + shown.map(renderMemberCard).join("") + '</div>' : '<div class="empty">' + esc(t("emptyMembers")) + '</div>');
   }
 
-  function render() {
+  function render(inPlaceBoardOnly) {
     document.documentElement.setAttribute("data-theme", state.dark ? "dark" : "light");
+    document.documentElement.setAttribute("lang", isEn() ? "en" : "zh-Hans");
     const root = document.getElementById("app");
     const d = state.data;
     if (!d) {
       root.innerHTML = '<div class="empty">' + esc(t("noData")) + '</div>';
       return;
     }
+    const msgTotal = Math.max(d.total || 0, (d.messages || []).length);
+    const memTotal = (d.members || []).length;
+    if (inPlaceBoardOnly && state.tab === "board" && document.getElementById("board-search")) {
+      const bTab = document.getElementById("tab-board-btn");
+      const mTab = document.getElementById("tab-members-btn");
+      const metaEl = document.getElementById("topbar-meta");
+      const banEl = document.getElementById("banners");
+      const fromSel = document.getElementById("from-sel");
+      const toSel = document.getElementById("to-sel");
+      const derived = getDerived(d);
+      if (bTab) bTab.textContent = t("board") + " (" + msgTotal + ")";
+      if (mTab) mTab.textContent = t("members") + " (" + memTotal + ")";
+      if (metaEl) metaEl.textContent = d.subtitle || "";
+      if (banEl) banEl.innerHTML = renderBanners(d);
+      if (fromSel) {
+        fromSel.innerHTML = '<option value="">' + esc(t("fromAll")) + '</option>' +
+          derived.senders.map(s => '<option value="' + esc(s) + '"' + (state.fromFilter === s ? ' selected' : '') + '>' + esc(s) + '</option>').join("");
+      }
+      if (toSel) {
+        toSel.innerHTML = '<option value="">' + esc(t("toAll")) + '</option><option value="@all"' + (state.toFilter === "@all" ? ' selected' : '') + '>' + esc(t("allMention")) + '</option>' +
+          derived.recipients.map(r => '<option value="' + esc(r) + '"' + (state.toFilter === r ? ' selected' : '') + '>@' + esc(r) + '</option>').join("");
+      }
+      if (updateBoardFeed()) return;
+    }
+
     const activeEl = document.activeElement;
     const focusSearch = activeEl && activeEl.id === "board-search";
     const selStart = focusSearch ? activeEl.selectionStart : null;
+    const selEnd = focusSearch ? activeEl.selectionEnd : null;
 
-    const msgTotal = Math.max(d.total || 0, (d.messages || []).length);
-    const memTotal = (d.members || []).length;
     const body = state.tab === "overview" ? renderOverview(d)
       : state.tab === "board" ? renderBoard(d)
       : renderMembersTab(d);
@@ -565,19 +660,19 @@ html, body {
       '<div class="topbar">' +
       '<div class="tabs">' +
       '<button class="tab ' + (state.tab === "overview" ? "active" : "") + '" data-tab="overview">' + esc(t("overview")) + '</button>' +
-      '<button class="tab ' + (state.tab === "board" ? "active" : "") + '" data-tab="board">' + esc(t("board")) + ' (' + msgTotal + ')</button>' +
-      '<button class="tab ' + (state.tab === "members" ? "active" : "") + '" data-tab="members">' + esc(t("members")) + ' (' + memTotal + ')</button>' +
+      '<button class="tab ' + (state.tab === "board" ? "active" : "") + '" id="tab-board-btn" data-tab="board">' + esc(t("board")) + ' (' + msgTotal + ')</button>' +
+      '<button class="tab ' + (state.tab === "members" ? "active" : "") + '" id="tab-members-btn" data-tab="members">' + esc(t("members")) + ' (' + memTotal + ')</button>' +
       '</div>' +
-      '<div class="meta-strip"><span>' + esc(d.subtitle || "") + '</span></div>' +
+      '<div class="meta-strip"><span id="topbar-meta">' + esc(d.subtitle || "") + '</span></div>' +
       '</div>' +
-      renderBanners(d) +
+      '<div id="banners">' + renderBanners(d) + '</div>' +
       body;
 
     if (focusSearch) {
       const inp = document.getElementById("board-search");
       if (inp) {
         inp.focus();
-        if (selStart != null) inp.setSelectionRange(selStart, selStart);
+        if (selStart != null) inp.setSelectionRange(selStart, selEnd != null ? selEnd : selStart);
       }
     }
   }
@@ -593,12 +688,19 @@ html, body {
     if (el.dataset.toggleArch) {
       state.includeArchived = !state.includeArchived;
       if (!state.includeArchived) state.channelFilter = "";
-      render(); return;
+      if (!updateBoardFeed()) render(); return;
     }
-    if (el.dataset.ch !== undefined) { state.channelFilter = el.dataset.ch; render(); return; }
-    if (el.dataset.clearSearch) { state.search = ""; render(); return; }
+    if (el.dataset.ch !== undefined) { state.channelFilter = el.dataset.ch; if (!updateBoardFeed()) render(); return; }
+    if (el.dataset.clearSearch) {
+      state.search = "";
+      const inp = document.getElementById("board-search");
+      if (inp) inp.value = "";
+      if (!updateBoardFeed()) render(); return;
+    }
     if (el.dataset.seq) {
       const seq = Number(el.dataset.seq);
+      const msgs = (state.data && state.data.messages) || [];
+      if (!msgs.some(m => m.seq === seq)) return;
       state.highlightSeq = seq;
       state.search = "";
       state.fromFilter = "";
@@ -610,22 +712,38 @@ html, body {
       if (target) target.scrollIntoView({ behavior: "smooth", block: "center" });
     }
   });
-  document.addEventListener("input", function (ev) {
+  document.addEventListener("compositionstart", function (ev) {
+    if (ev.target && ev.target.id === "board-search") state.composing = true;
+  });
+  document.addEventListener("compositionend", function (ev) {
     if (ev.target && ev.target.id === "board-search") {
+      state.composing = false;
       state.search = ev.target.value;
-      render();
+      if (!updateBoardFeed()) render();
+    }
+  });
+  document.addEventListener("input", function (ev) {
+    if (ev.target && ev.target.id === "board-search" && !state.composing) {
+      state.search = ev.target.value;
+      if (!updateBoardFeed()) render();
     }
   });
   document.addEventListener("change", function (ev) {
     if (!ev.target) return;
-    if (ev.target.id === "from-sel") { state.fromFilter = ev.target.value; render(); }
-    if (ev.target.id === "to-sel") { state.toFilter = ev.target.value; render(); }
+    if (ev.target.id === "from-sel") { state.fromFilter = ev.target.value; if (!updateBoardFeed()) render(); }
+    if (ev.target.id === "to-sel") { state.toFilter = ev.target.value; if (!updateBoardFeed()) render(); }
   });
 
   window.__zetaSwarmUpdate = function (payload, dark) {
-    if (payload && typeof payload === "object") state.data = payload;
+    const prevEn = isEn();
+    if (payload && typeof payload === "object") {
+      state.data = payload;
+      state.derived = buildDerived(payload);
+      reconcileFilters(payload, state.derived);
+    }
     if (typeof dark === "boolean") state.dark = dark;
-    render();
+    const langChanged = isEn() !== prevEn;
+    render(!langChanged);
   };
   render();
 })();

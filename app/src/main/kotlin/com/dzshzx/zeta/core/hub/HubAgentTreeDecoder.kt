@@ -140,6 +140,7 @@ internal object HubAgentTreeDecoder {
     private fun decodeNode(obj: JsonObject): AgentTreeNode =
         AgentTreeNode(
             id = obj.str("id").orEmpty(),
+            sessionId = obj.str("sessionId").orEmpty(),
             parentId = obj.str("parentId").orEmpty(),
             depth = obj.int("depth") ?: 0,
             typeName = obj.str("typeName").orEmpty(),

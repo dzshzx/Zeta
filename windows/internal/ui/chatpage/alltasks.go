@@ -120,64 +120,69 @@ func (a *Page) activeChatsGroup() {
 			running = append(running, b)
 		}
 	}
-	lastSection := 0
-	if len(unread) > 0 {
-		lastSection = 4
-	} else if len(running) > 0 {
-		lastSection = 3
-	} else if len(swarmAlerts) > 0 {
-		lastSection = 2
-	} else if len(pending) > 0 {
-		lastSection = 1
+	type sectionKind int
+	const (
+		secPending sectionKind = iota
+		secSwarm
+		secRunning
+		secUnread
+	)
+	type section struct {
+		kind      sectionKind
+		title     string
+		keyPrefix string
+		items     []hub.ActiveChat
 	}
-	footerFor := func(sec int) string {
-		if sec == lastSection {
-			return locales.ActiveChatsFooter()
-		}
-		return ""
-	}
+	var sections []section
 	if len(pending) > 0 {
-		widget.Group(locales.ActiveChatsPendingGroup(len(pending)), footerFor(1), func(l *widget.List) {
-			for _, b := range pending {
+		sections = append(sections, section{secPending, locales.ActiveChatsPendingGroup(len(pending)), "pending", pending})
+	}
+	if len(swarmAlerts) > 0 {
+		sections = append(sections, section{secSwarm, locales.ActiveChatsSwarmGroup(len(swarmAlerts)), "swarm", swarmAlerts})
+	}
+	if len(running) > 0 {
+		sections = append(sections, section{secRunning, locales.ActiveChatsGroup(len(running)), "active", running})
+	}
+	if len(unread) > 0 {
+		sections = append(sections, section{secUnread, locales.ActiveChatsUnreadGroup(len(unread)), "unread", unread})
+	}
+
+	for i, sec := range sections {
+		footer := ""
+		if i == len(sections)-1 {
+			footer = locales.ActiveChatsFooter()
+		}
+		widget.Group(sec.title, footer, func(l *widget.List) {
+			for _, b := range sec.items {
 				s := b.Session
-				state := conversationState(true, b.Activity.State == "answering", b.Activity.Tasks)
-				if b.Activity.PendingSummary != "" {
-					state += " · " + b.Activity.PendingSummary
-				}
-				current := b.Current
 				target := s
-				l.Row(widget.Row{
-					Key:     a.activeChatKey("pending", s),
-					Title:   a.activeChatTitle(b),
-					Summary: a.activeChatPrefix(s, state),
-					Arrow:   true,
-					OnClick: func() {
+				current := b.Current
+				row := widget.Row{
+					Key:   a.activeChatKey(sec.keyPrefix, s),
+					Title: a.activeChatTitle(b),
+				}
+				var state string
+				switch sec.kind {
+				case secPending:
+					state = conversationState(true, b.Activity.State == "answering", b.Activity.Tasks)
+					if b.Activity.PendingSummary != "" {
+						state += " · " + b.Activity.PendingSummary
+					}
+					row.Arrow = true
+					row.OnClick = func() {
 						if current {
 							a.leaveAllTasks()
 							return
 						}
 						a.shell.OpenSession(target)
-					},
-				})
-			}
-		})
-	}
-	if len(swarmAlerts) > 0 {
-		widget.Group(locales.ActiveChatsSwarmGroup(len(swarmAlerts)), footerFor(2), func(l *widget.List) {
-			for _, b := range swarmAlerts {
-				s := b.Session
-				state := swarmAlertStateLabel(b.Activity.SwarmAlertKind)
-				if b.Activity.SwarmAlertDetail != "" {
-					state += " · " + b.Activity.SwarmAlertDetail
-				}
-				current := b.Current
-				target := s
-				l.Row(widget.Row{
-					Key:     a.activeChatKey("swarm", s),
-					Title:   a.activeChatTitle(b),
-					Summary: a.activeChatPrefix(s, state),
-					Arrow:   true,
-					OnClick: func() {
+					}
+				case secSwarm:
+					state = swarmAlertStateLabel(b.Activity.SwarmAlertKind)
+					if b.Activity.SwarmAlertDetail != "" {
+						state += " · " + b.Activity.SwarmAlertDetail
+					}
+					row.Arrow = true
+					row.OnClick = func() {
 						if current {
 							a.leaveAllTasks()
 							if a.pane != nil {
@@ -186,59 +191,36 @@ func (a *Page) activeChatsGroup() {
 							return
 						}
 						a.shell.OpenSession(target)
-					},
-				})
-			}
-		})
-	}
-	if len(running) > 0 {
-		widget.Group(locales.ActiveChatsGroup(len(running)), footerFor(3), func(l *widget.List) {
-			for _, b := range running {
-				s := b.Session
-				state := conversationState(false, b.Activity.State == "answering", b.Activity.Tasks)
-				current := b.Current
-				target := s
-				l.Row(widget.Row{
-					Key:     a.activeChatKey("active", s),
-					Title:   a.activeChatTitle(b),
-					Summary: a.activeChatPrefix(s, state),
-					Arrow:   true,
-					OnClick: func() {
+					}
+				case secRunning:
+					state = conversationState(false, b.Activity.State == "answering", b.Activity.Tasks)
+					row.Arrow = true
+					row.OnClick = func() {
 						if current {
 							a.leaveAllTasks()
 							return
 						}
 						a.shell.OpenSession(target)
-					},
-				})
-			}
-		})
-	}
-	if len(unread) > 0 {
-		widget.Group(locales.ActiveChatsUnreadGroup(len(unread)), footerFor(4), func(l *widget.List) {
-			for _, b := range unread {
-				s := b.Session
-				state := locales.ActiveChatsUnreadDone()
-				if b.IsUnreadFailed() {
-					state = locales.ActiveChatsUnreadFailed()
-				}
-				if b.UnreadPreview != "" {
-					state += " · " + clipRunes(b.UnreadPreview, 80)
-				}
-				target := s
-				l.Row(widget.Row{
-					Key:     a.activeChatKey("unread", s),
-					Title:   a.activeChatTitle(b),
-					Summary: a.activeChatPrefix(s, state),
-					End: func() {
+					}
+				case secUnread:
+					state = locales.ActiveChatsUnreadDone()
+					if b.IsUnreadFailed() {
+						state = locales.ActiveChatsUnreadFailed()
+					}
+					if b.UnreadPreview != "" {
+						state += " · " + clipRunes(b.UnreadPreview, 80)
+					}
+					row.End = func() {
 						widget.FlatButton(widget.IconClose, locales.ActiveChatsMarkRead(), widget.FlatSM).OnClick(viewstate.Action(func() {
 							a.hub.MarkSeen(target)
 						}))
-					},
-					OnClick: func() {
+					}
+					row.OnClick = func() {
 						a.shell.OpenSession(target)
-					},
-				})
+					}
+				}
+				row.Summary = a.activeChatPrefix(s, state)
+				l.Row(row)
 			}
 		})
 	}

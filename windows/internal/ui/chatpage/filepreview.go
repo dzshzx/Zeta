@@ -132,8 +132,8 @@ func (a *Page) enqueueToast(t ui.Toast) {
 	})
 }
 
-// startPreview 先建立页面和预览会话的对应关系，再发起首次导航，首个请求也受相同的访问限制。
-func (a *Page) startPreview(doc previewDocument, allowExternal bool, onFail func(error)) (*previewSession, error) {
+// openPreviewSession 先注册协议、建立页面与预览会话的映射并在首次导航前绑定事件，失败时销毁会话。
+func (a *Page) openPreviewSession(doc previewDocument, allowExternal, zoom bool, wire func(*previewSession)) (*previewSession, error) {
 	if err := registerPreviewProtocol(); err != nil {
 		return nil, err
 	}
@@ -141,20 +141,29 @@ func (a *Page) startPreview(doc previewDocument, allowExternal bool, onFail func
 		Page: mygo.PageOptions{
 			Untrusted:   true,
 			Session:     mygo.NewEphemeralSession(),
-			ZoomControl: true,
-			PinchZoom:   true,
+			ZoomControl: zoom,
+			PinchZoom:   zoom,
 		},
 	})
 	if err != nil {
 		return nil, err
 	}
 	sess := newPreviewSession(wv, doc, allowExternal)
-	sess.wireEvents(a.enqueueOpenURL, onFail)
+	if wire != nil {
+		wire(sess)
+	}
 	if err := wv.LoadURL(sess.url); err != nil {
 		sess.Destroy()
 		return nil, err
 	}
 	return sess, nil
+}
+
+// startPreview 先建立页面和预览会话的对应关系，再发起首次导航，首个请求也受相同的访问限制。
+func (a *Page) startPreview(doc previewDocument, allowExternal bool, onFail func(error)) (*previewSession, error) {
+	return a.openPreviewSession(doc, allowExternal, true, func(sess *previewSession) {
+		sess.wireEvents(a.enqueueOpenURL, onFail)
+	})
 }
 
 func (sess *previewSession) wireEvents(onOpenExternal func(string), onFail func(error)) {

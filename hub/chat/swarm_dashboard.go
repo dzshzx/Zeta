@@ -2,13 +2,67 @@ package chat
 
 import (
 	"cmp"
+	"encoding/json"
+	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/locales"
 )
+
+const (
+	// SwarmDashboardCSP 是双端协同仪表盘沙箱 WebView 共用的无外网内容安全策略。
+	SwarmDashboardCSP = "default-src 'none'; " +
+		"script-src 'unsafe-inline'; " +
+		"style-src 'unsafe-inline'; " +
+		"img-src data:; " +
+		"base-uri 'none'; " +
+		"form-action 'none'; " +
+		"frame-ancestors 'none'"
+
+	// SwarmDashboardActionScheme / SwarmDashboardOpenMemberHost 定义仪表盘回跳原生子对话的动作链接契约。
+	SwarmDashboardActionScheme   = "zeta-action"
+	SwarmDashboardOpenMemberHost = "open-member"
+)
+
+var swarmDashJSReplacer = strings.NewReplacer(
+	"\u2028", `\u2028`,
+	"\u2029", `\u2029`,
+	"</", `<\/`,
+)
+
+// ParseSwarmDashboardOpenMember 解析仪表盘回跳原生子对话的自定义动作链接 `zeta-action://open-member?id=<convID>`。
+func ParseSwarmDashboardOpenMember(rawURL string) (string, bool) {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil {
+		return "", false
+	}
+	if !strings.EqualFold(u.Scheme, SwarmDashboardActionScheme) ||
+		!strings.EqualFold(u.Host, SwarmDashboardOpenMemberHost) ||
+		u.User != nil || u.Port() != "" || (u.Path != "" && u.Path != "/") {
+		return "", false
+	}
+	q, err := url.ParseQuery(strings.ReplaceAll(u.RawQuery, "+", "%2B"))
+	if err != nil {
+		return "", false
+	}
+	id := strings.TrimSpace(q.Get("id"))
+	return id, id != ""
+}
+
+// BuildSwarmDashboardUpdateScript 构造向沙箱 WebView 推送协同仪表盘快照与深浅色主题的脚本。
+func BuildSwarmDashboardUpdateScript(dash SwarmDashboard, dark bool) (string, error) {
+	raw, err := json.Marshal(dash)
+	if err != nil {
+		return "", err
+	}
+	safe := swarmDashJSReplacer.Replace(string(raw))
+	return fmt.Sprintf("window.__zetaSwarmUpdate && window.__zetaSwarmUpdate(%s, %t);", safe, dark), nil
+}
 
 // SwarmDashboardProgress 汇总协同队伍在仪表盘进度环上展示的数量与占比。
 type SwarmDashboardProgress struct {
@@ -151,7 +205,7 @@ func BuildSwarmDashboard(b SwarmBoard, locale string, zone *time.Location) Swarm
 		}
 		key := strings.ToLower(strings.TrimSpace(a.Member))
 		if key != "" {
-			if _, exists := alertByMember[key]; !exists || a.Kind == "stuck" || a.Kind == "error" {
+			if prev, exists := alertByMember[key]; !exists || sessionproto.SwarmAlertPriority(a.Kind) > sessionproto.SwarmAlertPriority(prev.Kind) {
 				alertByMember[key] = item
 			}
 		}
@@ -166,7 +220,11 @@ func BuildSwarmDashboard(b SwarmBoard, locale string, zone *time.Location) Swarm
 
 	msgCountByChannel := map[string]int{}
 	msgs := make([]SwarmDashboardMessage, len(b.Messages))
+	var latestPostTs int64
 	for i, m := range b.Messages {
+		if m.Timestamp > latestPostTs {
+			latestPostTs = m.Timestamp
+		}
 		ch := strings.TrimSpace(m.Channel)
 		if ch == "" {
 			ch = "main"
@@ -222,8 +280,13 @@ func BuildSwarmDashboard(b SwarmBoard, locale string, zone *time.Location) Swarm
 	var prog SwarmDashboardProgress
 	for _, m := range b.Members {
 		lk := strings.ToLower(strings.TrimSpace(m.Name))
+		killed := m.Killed || m.Terminated
 		al, hasAlert := alertByMember[lk]
-		blockKind, blockReason := swarmBlockAttribution(m, al, hasAlert, msgsLoc)
+		blockKind, blockReason, alertText := "", "", ""
+		if !killed && !m.IsRoleWorker {
+			blockKind, blockReason = swarmBlockAttribution(m, al, hasAlert, msgsLoc)
+			alertText = al.Text
+		}
 		chList := slices.Clone(m.Channels)
 		if chList == nil {
 			chList = []string{}
@@ -246,12 +309,12 @@ func BuildSwarmDashboard(b SwarmBoard, locale string, zone *time.Location) Swarm
 			WorkspaceMode:      m.WorkspaceMode,
 			Workspace:          m.Workspace,
 			WakeMode:           m.WakeMode,
-			Killed:             m.Killed || m.Terminated,
+			Killed:             killed,
 			IsRoleWorker:       m.IsRoleWorker,
 			Channels:           chList,
 			Posts:              m.Posts,
 			LastPostSeq:        m.LastPostSeq,
-			LastPostTime:       m.LastPostTime,
+			LastPostTime:       BoardShortTime(m.LastPostTs, m.LastPostTime, zone),
 			Unread:             m.Unread,
 			Steps:              m.Steps,
 			WaitSince:          m.WaitSince,
@@ -265,7 +328,7 @@ func BuildSwarmDashboard(b SwarmBoard, locale string, zone *time.Location) Swarm
 			FailureKind:        failureKind,
 			FailureText:        failureText,
 			AlertSeverity:      m.AlertSeverity,
-			AlertText:          al.Text,
+			AlertText:          alertText,
 			BlockKind:          blockKind,
 			BlockReason:        blockReason,
 		}
@@ -306,7 +369,7 @@ func BuildSwarmDashboard(b SwarmBoard, locale string, zone *time.Location) Swarm
 		Stale:         b.Stale,
 		ReadError:     b.ReadError,
 		ReadNotice:    b.ReadNotice(locale),
-		LastPostTime:  b.LastPostTime,
+		LastPostTime:  BoardShortTime(latestPostTs, b.LastPostTime, zone),
 		Plan:          b.Plan,
 		Progress:      prog,
 		StalledAlerts: stalled,
@@ -318,16 +381,26 @@ func BuildSwarmDashboard(b SwarmBoard, locale string, zone *time.Location) Swarm
 }
 
 func swarmBlockAttribution(m SwarmBoardMember, al SwarmDashboardAlert, hasAlert bool, msgs locales.Messages) (kind, reason string) {
+	if m.Killed || m.Terminated || m.IsRoleWorker {
+		return "", ""
+	}
 	if m.Failure != nil {
 		if m.Failure.Kind == "quota" {
 			return "quota", cmp.Or(strings.TrimSpace(m.Failure.Text), msgs.SwarmBlockQuota())
 		}
 		return "error", cmp.Or(strings.TrimSpace(m.Failure.Text), msgs.SwarmBlockError())
 	}
-	if hasAlert && al.Kind == "stuck" {
-		return "stuck", cmp.Or(al.Text, al.Detail)
+	if hasAlert {
+		switch al.Kind {
+		case "stuck":
+			return "stuck", cmp.Or(al.Text, al.Detail)
+		case "quota":
+			return "quota", cmp.Or(al.Text, al.Detail, msgs.SwarmBlockQuota())
+		case "error":
+			return "error", cmp.Or(al.Text, al.Detail, msgs.SwarmBlockError())
+		}
 	}
-	if m.LastParkBlockedSeq > 0 {
+	if m.Status == "waiting" && m.LastParkBlockedSeq > 0 {
 		return "park_blocked", msgs.SwarmBlockPark(m.LastParkBlockedSeq)
 	}
 	if m.Status == "waiting" && m.Unread > 0 {

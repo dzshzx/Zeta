@@ -90,11 +90,13 @@ type swarmHost struct {
 // swarmObserver 管一个对话的协同工作板慢变状态、看板订阅者与统一的磁盘轮询定时器，只在对话的 goroutine 里读写。
 type swarmObserver struct {
 	diskPoller
-	host     swarmHost
-	state    *sessionproto.SwarmState
-	snap     *sessionproto.SwarmSnapshot
-	toolIDs  map[string]bool
-	watchers map[int]*swarmWatcher
+	host        swarmHost
+	state       *sessionproto.SwarmState
+	snap        *sessionproto.SwarmSnapshot
+	alertKind   string
+	alertDetail string
+	toolIDs     map[string]bool
+	watchers    map[int]*swarmWatcher
 }
 
 func newSwarmObserver(h swarmHost) swarmObserver {
@@ -333,12 +335,48 @@ func (s *swarmObserver) readAsync() {
 	)
 }
 
+func swarmSnapAlertSig(snap *sessionproto.SwarmSnapshot) (string, string) {
+	if snap == nil {
+		return "", ""
+	}
+	bestKind, bestDetail, bestPri := "", "", 0
+	for _, al := range snap.Alerts {
+		if p := sessionproto.SwarmAlertPriority(al.Kind); p > bestPri {
+			bestPri = p
+			bestKind = al.Kind
+			bestDetail = strings.TrimSpace(al.Member) + "\x00" + strings.TrimSpace(al.Detail)
+		}
+	}
+	if bestKind != "" {
+		return bestKind, bestDetail
+	}
+	if len(snap.Members) == 0 {
+		return "", ""
+	}
+	for i := len(snap.Messages) - 1; i >= 0; i-- {
+		m := snap.Messages[i]
+		if m.Control != nil {
+			continue
+		}
+		if m.Kind == "question" {
+			return "question", strings.TrimSpace(m.Agent) + "\x00" + strings.TrimSpace(m.Text)
+		}
+		break
+	}
+	return "", ""
+}
+
 func (s *swarmObserver) applySnapshot(snap *sessionproto.SwarmSnapshot) bool {
 	s.snap = snap
 	next := snap.State()
 	stateChanged := !swarmStateEqual(s.state, next)
 	if stateChanged {
 		s.state = next
+	}
+	ak, ad := swarmSnapAlertSig(snap)
+	alertChanged := ak != s.alertKind || ad != s.alertDetail
+	if alertChanged {
+		s.alertKind, s.alertDetail = ak, ad
 	}
 	s.publishWatch(snap)
 	if s.host.onSnapshot != nil {
@@ -347,7 +385,7 @@ func (s *swarmObserver) applySnapshot(snap *sessionproto.SwarmSnapshot) bool {
 	if s.host.onLiveUsage != nil {
 		s.host.onLiveUsage(stateChanged)
 	}
-	return stateChanged
+	return stateChanged || alertChanged
 }
 
 func swarmStateEqual(a, b *sessionproto.SwarmState) bool {
@@ -472,40 +510,10 @@ func buildSwarmBoardMeta(snap *sessionproto.SwarmSnapshot) swarmBoardMeta {
 	}
 	members := make([]sessionproto.SwarmBoardMember, len(snap.Members))
 	for i, m := range snap.Members {
-		members[i] = sessionproto.SwarmBoardMember{
-			Name:               m.Name,
-			Role:               m.Role,
-			Identity:           m.Identity,
-			Kind:               m.Kind,
-			Model:              m.Model,
-			DesiredModel:       m.DesiredModel,
-			AppliedModel:       m.AppliedModel,
-			Phase:              m.Phase,
-			DesiredState:       m.DesiredState,
-			WorkspaceMode:      m.WorkspaceMode,
-			Workspace:          m.Workspace,
-			WakeMode:           m.WakeMode,
-			Status:             m.Status,
-			Killed:             m.Killed,
-			IsRoleWorker:       m.IsRoleWorker,
-			WaitSince:          m.WaitSince,
-			LastReadSeq:        m.LastReadSeq,
-			LastNudgedSeq:      m.LastNudgedSeq,
-			LastParkBlockedSeq: m.LastParkBlockedSeq,
-			Channels:           slices.Clone(m.Channels),
-			Steps:              m.Steps,
-			ConversationID:     m.ConversationID,
-			Activity:           m.Activity,
-			ActivityKind:       m.ActivityKind,
-			ActivityMsg:        m.ActivityMsg.Clone(),
-			Posts:              m.Posts,
-			LastPostSeq:        m.LastPostSeq,
-			LastPostTime:       m.LastPostTime,
-			LastPostTs:         m.LastPostTs,
-			Unread:             m.Unread,
-			Failure:            m.Failure,
-			TranscriptMtime:    m.TranscriptMtime,
-		}
+		m.TranscriptMtime = 0
+		m.Channels = slices.Clone(m.Channels)
+		m.ActivityMsg = m.ActivityMsg.Clone()
+		members[i] = m
 	}
 	return swarmBoardMeta{
 		ID:                cmp.Or(snap.SwarmID, snap.SessionID),

@@ -118,6 +118,12 @@ fun SubagentScreen(
                 (it.toolUseId == toolUseId || it.id == toolUseId || it.id == agentId)
         }
     }
+    val canStopTask = whileStarted {
+        task != null && conversation.canStopSubagent(task.id, task.toolUseId)
+    }
+    val showStopTask = whileStarted {
+        task != null && (task.stopping || canStopTask || conversation.hasAgentControl)
+    }
     val liveThinking =
         remember(conversation, toolUseId) {
             { workId: String, step: ThinkingStep ->
@@ -165,7 +171,8 @@ fun SubagentScreen(
                     task?.let {
                         SubagentTask(
                             task = it,
-                            canStop = conversation.canStopSubagent(it.id),
+                            canStop = canStopTask,
+                            showStop = showStopTask,
                             onStop = { conversation.stopTask(it.id) },
                         )
                     },
@@ -195,8 +202,13 @@ internal fun SubagentOverlay(
     }
 }
 
-/** 子代理在后台任务清单里的那一项：[canStop] 是对话的进程还在（停得了），[onStop] 停掉它。 */
-class SubagentTask(val task: BackgroundTask, val canStop: Boolean, val onStop: () -> Unit)
+/** 子代理在后台任务清单里的那一项：[canStop] 是对话的进程还在且允许单停，[showStop] 决定是否展示停止行，[onStop] 停掉它。 */
+class SubagentTask(
+    val task: BackgroundTask,
+    val canStop: Boolean,
+    val showStop: Boolean = canStop,
+    val onStop: () -> Unit,
+)
 
 class SubagentOwner(val label: String, val onOpen: () -> Unit)
 
@@ -483,7 +495,7 @@ private fun SubagentSummary(
         val uses = log.toolUses.takeIf { it > 0 } ?: entry?.toolUses
         if (uses != null) ValueRow(Strings.chatToolCalls(), Strings.chatTimes(uses))
         owner?.let { ValuePickerRow(Strings.tasksConversation(), it.label, it.onOpen) }
-        if (entry?.running == true && (entry.stopping || task.canStop)) {
+        if (entry?.running == true && (entry.stopping || task.showStop)) {
             StopTaskRow(entry, task.canStop, onStop)
         }
     }

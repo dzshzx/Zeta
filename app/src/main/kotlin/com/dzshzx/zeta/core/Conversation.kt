@@ -189,9 +189,16 @@ class Conversation(
     val background: BackgroundStatus
         get() = if (slots.released) BackgroundStatus() else slots.background
 
-    /** 子代理 [id] 是否允许单停（以核心 `agent_control` 与中枢 `stoppable_subagents` 为准）。 */
-    fun canStopSubagent(id: String): Boolean =
-        !slots.released && isProcessAlive && id.isNotEmpty() && id in slots.stoppableSubagents
+    /** 后端是否声明支持单停子代理能力（`agent_control` 非空）。 */
+    val hasAgentControl: Boolean
+        get() = !slots.released && slots.hasAgentControl
+
+    /** 子代理 [id]（或对应 [toolUseId]）是否允许单停（以核心 `agent_control` 与中枢 `stoppable_subagents` 为准）。 */
+    fun canStopSubagent(id: String, toolUseId: String? = null): Boolean =
+        !slots.released &&
+            isProcessAlive &&
+            ((id.isNotEmpty() && id in slots.stoppableSubagents) ||
+                (!toolUseId.isNullOrEmpty() && toolUseId in slots.stoppableSubagents))
 
     /** 对话还没有标题（[title] 是占位字或空串）：顶栏标题位改写「工具 · 模型」。 */
     val untitled: Boolean
@@ -439,9 +446,15 @@ class Conversation(
     var workflowPage by mutableStateOf<WorkflowPage?>(null)
         private set
 
+    private var workflowPageErrorState by mutableStateOf<Pair<String, String>?>(null)
+
     /** 工作流页订阅或拉取失败时的报错文字；成功拿到快照或清空时复位。 */
-    var workflowPageError by mutableStateOf<String?>(null)
-        private set
+    val workflowPageError: String?
+        get() = workflowPageErrorState?.second
+
+    /** 指定 [runId] 的工作流页报错文字；只匹配同一工作流，避免切换工作流时串显旧错。 */
+    fun workflowPageErrorFor(runId: String): String? =
+        workflowPageErrorState?.takeIf { it.first == runId || it.first.isEmpty() }?.second
 
     private val main = MainHandler()
 
@@ -909,7 +922,7 @@ class Conversation(
     /** 离开工作流页时清理本地缓存快照。 */
     fun clearWorkflowPage() {
         workflowPage = null
-        workflowPageError = null
+        workflowPageErrorState = null
     }
 
     /** 按节点筛选刷新多代理执行树看板快照（空串表示全部）。 */
@@ -1017,12 +1030,14 @@ class Conversation(
     internal fun coreWorkflowPage(page: WorkflowPage) {
         main.post {
             workflowPage = page
-            workflowPageError = null
+            workflowPageErrorState = null
         }
     }
 
-    internal fun coreWorkflowPageError(message: String?) {
-        main.post { workflowPageError = message?.takeIf { it.isNotBlank() } }
+    internal fun coreWorkflowPageError(runId: String, message: String?) {
+        main.post {
+            workflowPageErrorState = message?.takeIf { it.isNotBlank() }?.let { runId to it }
+        }
     }
 
     internal fun coreTaskOutput(task: String, output: TaskOutput) {
@@ -1200,7 +1215,7 @@ class Conversation(
         var crewRecords by mutableStateOf(initial.view.state.crewRecords)
         var swarmCrew by mutableStateOf(initial.view.state.swarmCrew)
         var activeTasks by mutableStateOf(initial.view.state.activeTasks)
-        var agentControl by mutableStateOf(initial.view.state.agentControl)
+        var hasAgentControl by mutableStateOf(initial.view.state.hasAgentControl)
         var stoppableSubagents by mutableStateOf(initial.view.state.stoppableSubagents)
         var background by mutableStateOf(initial.view.state.background)
         var untitled by mutableStateOf(initial.view.state.untitled)
@@ -1293,7 +1308,7 @@ class Conversation(
             setIfChanged(crewRecords, st.crewRecords) { crewRecords = it }
             setIfChanged(swarmCrew, st.swarmCrew) { swarmCrew = it }
             setIfChanged(activeTasks, st.activeTasks) { activeTasks = it }
-            setIfChanged(agentControl, st.agentControl) { agentControl = it }
+            setIfChanged(hasAgentControl, st.hasAgentControl) { hasAgentControl = it }
             setIfChanged(stoppableSubagents, st.stoppableSubagents) { stoppableSubagents = it }
             setIfChanged(background, st.background) { background = it }
             setIfChanged(untitled, st.untitled) { untitled = it }

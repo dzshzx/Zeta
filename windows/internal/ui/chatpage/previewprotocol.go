@@ -21,6 +21,7 @@ import (
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/assets"
 	"github.com/dzshzx/Zeta/hub/assets/swarmdash"
+	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/egoist/mygo"
 )
 
@@ -95,14 +96,6 @@ const (
 		"font-src 'self' data:; " +
 		"object-src 'none'; " +
 		"base-uri 'self'"
-
-	strictSwarmDashCSP = "default-src 'none'; " +
-		"script-src 'unsafe-inline'; " +
-		"style-src 'unsafe-inline'; " +
-		"img-src data:; " +
-		"base-uri 'none'; " +
-		"form-action 'none'; " +
-		"frame-ancestors 'none'"
 
 	previewAssetTimeout  = 30 * time.Second
 	previewMaxAssetCache = 64 << 20 // 每个 HTML 预览会话最多缓存 64 MiB 静态资源
@@ -294,7 +287,7 @@ func servePreview(page *mygo.Page, w http.ResponseWriter, req *http.Request) {
 			return
 		}
 		h.Set("Content-Type", "text/html; charset=utf-8")
-		h.Set("Content-Security-Policy", strictSwarmDashCSP)
+		h.Set("Content-Security-Policy", chat.SwarmDashboardCSP)
 		_, _ = w.Write(swarmdash.HTML)
 		return
 	default:

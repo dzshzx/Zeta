@@ -115,21 +115,6 @@ func conversationState(waiting, busy bool, tasks int) string {
 	return locales.TasksChatEnding()
 }
 
-// activeChatsSummary 是侧栏「进行中」入口的悬停说明：按对话状态拆成待确认、正在回答与运行后台任务三段。
-func activeChatsSummary(waiting, answering, background int) string {
-	var parts []string
-	if waiting > 0 {
-		parts = append(parts, locales.ActiveChatsSummaryWaiting(waiting))
-	}
-	if answering > 0 {
-		parts = append(parts, locales.ActiveChatsSummaryAnswering(answering))
-	}
-	if background > 0 {
-		parts = append(parts, locales.ActiveChatsSummaryBackground(background))
-	}
-	return strings.Join(parts, " · ")
-}
-
 func activeTodoSummary(waiting, swarmAlerts, answering, background, unreadFailed, unreadDone int) string {
 	var parts []string
 	if waiting > 0 {

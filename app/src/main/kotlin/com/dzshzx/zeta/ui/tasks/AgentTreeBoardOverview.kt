@@ -280,9 +280,16 @@ internal fun boardRelevantPrompts(
 ): List<UserPrompt> {
     if (all.isEmpty()) return emptyList()
     if (board.mode == "boost") return all
-    val nodeIds = board.nodes.mapNotNull { it.id.takeIf(String::isNotBlank) }.toHashSet()
+    val nodeIds = buildSet {
+        for (n in board.nodes) {
+            if (n.id.isNotBlank()) add(n.id)
+            if (n.sessionId.isNotBlank()) add(n.sessionId)
+        }
+    }
+    if (nodeIds.isEmpty()) return emptyList()
     return all.filter { prompt ->
-        prompt is PermissionRequest && prompt.agentId.isNotEmpty() && prompt.agentId in nodeIds
+        (prompt.agentId.isNotEmpty() && prompt.agentId in nodeIds) ||
+            (prompt.delegatedSession.isNotEmpty() && prompt.delegatedSession in nodeIds)
     }
 }
 
@@ -296,22 +303,22 @@ private fun AgentTreeApprovalsCard(
 ) {
     val nodeTitles =
         remember(board.nodes) {
-            board.nodes
-                .filter { it.id.isNotBlank() }
-                .associate {
-                    it.id to it.displayTitle.ifBlank { it.primaryTitle.ifBlank { it.id } }
+            buildMap {
+                for (n in board.nodes) {
+                    val label = n.displayTitle.ifBlank { n.primaryTitle.ifBlank { n.id } }
+                    if (n.id.isNotBlank()) put(n.id, label)
+                    if (n.sessionId.isNotBlank()) putIfAbsent(n.sessionId, label)
                 }
+            }
         }
     PreferenceGroup(title = Strings.agentTreeApprovalsGroup(prompts.size)) {
         prompts.forEach { prompt ->
             item(key = "approval:${prompt.requestId}") {
                 val perm = prompt as? PermissionRequest
                 val agent =
-                    perm
-                        ?.let {
-                            nodeTitles[it.agentId] ?: it.agentLabelSaid().orEmpty()
-                        }
-                        .orEmpty()
+                    nodeTitles[prompt.agentId]
+                        ?: nodeTitles[prompt.delegatedSession]
+                        ?: perm?.agentLabelSaid().orEmpty()
                 val rawTitle =
                     perm?.look?.title?.takeIf { it.isNotBlank() }
                         ?: perm?.toolName?.takeIf { it.isNotBlank() }
@@ -353,26 +360,50 @@ private fun AgentTreeApprovalsCard(
                     ) {
                         if (inlinePerm) {
                             if (perm.options.isNotEmpty()) {
-                                val allowedOpts =
-                                    perm.options
-                                        .filterNot {
-                                            perm.delegatedTaskId.isNotEmpty() && it.isAlways
-                                        }
-                                        .take(3)
-                                allowedOpts.forEachIndexed { idx, opt ->
-                                    ActionPill(
-                                        text = opt.name,
-                                        primary = idx == 0 && opt.isAllow,
-                                        onClick = {
-                                            val reply =
-                                                if (opt.isReject) {
-                                                    PermissionReply.Deny(null, opt.optionId)
-                                                } else {
-                                                    PermissionReply.SelectOption(opt.optionId)
-                                                }
-                                            onReplyPrompt(perm, reply)
-                                        },
-                                    )
+                                val filtered =
+                                    perm.options.filterNot {
+                                        perm.delegatedTaskId.isNotEmpty() &&
+                                            it.isAllow &&
+                                            it.isAlways
+                                    }
+                                val (rejects, allows) = filtered.partition { it.isReject }
+                                val picked =
+                                    if (rejects.isNotEmpty()) {
+                                        val a = allows.take(2)
+                                        a + rejects.take((3 - a.size).coerceAtLeast(1))
+                                    } else {
+                                        allows.take(3)
+                                    }
+                                if (picked.isEmpty()) {
+                                    if (onOpenApprovalInChat != null) {
+                                        ActionPill(
+                                            text = Strings.agentTreeOpenApproval(),
+                                            onClick = onOpenApprovalInChat,
+                                        )
+                                    }
+                                } else {
+                                    picked.forEachIndexed { idx, opt ->
+                                        val optId = opt.optionId.trim()
+                                        ActionPill(
+                                            text = opt.name.ifBlank { optId },
+                                            primary = idx == 0 && !opt.isReject,
+                                            onClick = {
+                                                val reply =
+                                                    when {
+                                                        opt.isReject ->
+                                                            PermissionReply.Deny(
+                                                                null,
+                                                                optId.ifEmpty { null },
+                                                            )
+                                                        optId.isNotEmpty() ->
+                                                            PermissionReply.SelectOption(optId)
+                                                        opt.isAlways -> PermissionReply.AllowAlways
+                                                        else -> PermissionReply.Allow
+                                                    }
+                                                onReplyPrompt(perm, reply)
+                                            },
+                                        )
+                                    }
                                 }
                             } else {
                                 ActionPill(

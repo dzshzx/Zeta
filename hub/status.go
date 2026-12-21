@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat"
 )
 
@@ -130,25 +131,22 @@ func (h *Hub) showing(backend, session string) bool {
 	return e != nil && e.backend == backend && holds(e.session, e.conv, session)
 }
 
-func (h *Hub) seen(s hostlink.Session) {
-	key := Key(s)
-	if _, ok := h.unread[key]; ok {
-		delete(h.unread, key)
-		h.revs.Sessions++
-		h.revs.Side++
-	}
-}
-
-// MarkSeen 手动将某条未读会话标记为已读，并触发侧栏与待办中心刷新。
-func (h *Hub) MarkSeen(s hostlink.Session) {
+func (h *Hub) seen(s hostlink.Session) bool {
 	key := Key(s)
 	if _, ok := h.unread[key]; !ok {
-		return
+		return false
 	}
 	delete(h.unread, key)
 	h.revs.Sessions++
 	h.revs.Side++
-	h.changed()
+	return true
+}
+
+// MarkSeen 手动将某条未读会话标记为已读，并触发侧栏与待办中心刷新。
+func (h *Hub) MarkSeen(s hostlink.Session) {
+	if h.seen(s) {
+		h.changed()
+	}
 }
 
 // BackgroundChat 是后台任务面板「后台对话」里的一个：会话（列表里还没有它时只有会话号和设备）和它所在设备的核心报的样子。
@@ -252,8 +250,7 @@ func mergeLocalActivity(core hostlink.Activity, local Local) hostlink.Activity {
 		pendingCount = 1
 	}
 	pendingSummary := cmp.Or(local.PendingSummary, core.PendingSummary)
-	swarmKind := cmp.Or(local.SwarmAlertKind, core.SwarmAlertKind)
-	swarmDetail := cmp.Or(local.SwarmAlertDetail, core.SwarmAlertDetail)
+	swarmKind, swarmDetail := mergeSwarmAlertPair(local.SwarmAlertKind, local.SwarmAlertDetail, core.SwarmAlertKind, core.SwarmAlertDetail)
 	return hostlink.Activity{
 		State:            state,
 		Tasks:            st.Tasks,
@@ -265,6 +262,25 @@ func mergeLocalActivity(core hostlink.Activity, local Local) hostlink.Activity {
 		SwarmAlertKind:   swarmKind,
 		SwarmAlertDetail: swarmDetail,
 	}
+}
+
+func mergeSwarmAlertPair(localKind, localDetail, coreKind, coreDetail string) (string, string) {
+	switch {
+	case localKind == "" && coreKind == "":
+		return "", ""
+	case localKind == "":
+		return coreKind, coreDetail
+	case coreKind == "":
+		return localKind, localDetail
+	case localKind == coreKind:
+		return coreKind, cmp.Or(coreDetail, localDetail)
+	}
+	lp := sessionproto.SwarmAlertPriority(localKind)
+	cp := sessionproto.SwarmAlertPriority(coreKind)
+	if cp > lp || (cp == lp && coreDetail != "") {
+		return coreKind, coreDetail
+	}
+	return localKind, localDetail
 }
 
 func fillMissingSession(base, fallback hostlink.Session) hostlink.Session {
@@ -289,13 +305,17 @@ func fillMissingSession(base, fallback hostlink.Session) hostlink.Session {
 	return base
 }
 
-func (h *Hub) forEachActiveChat(current hostlink.Session, local Local, fn func(item ActiveChat)) {
+func (h *Hub) forEachActiveChat(current hostlink.Session, local Local, needSession bool, fn func(item ActiveChat)) {
 	listed := h.Listed()
 	listedSet := make(map[string]bool, len(listed))
 	for _, id := range listed {
 		listedSet[id] = true
 	}
-	seenKeys := map[string]bool{}
+	hasUnread := len(h.unread) > 0
+	var seenKeys map[string]bool
+	if hasUnread {
+		seenKeys = make(map[string]bool)
+	}
 	seenCurrent := false
 	for _, id := range listed {
 		for session, a := range h.activity[id] {
@@ -310,18 +330,25 @@ func (h *Hub) forEachActiveChat(current hostlink.Session, local Local, fn func(i
 			if !inProgress(a) && !hasSwarmAlert(a) {
 				continue
 			}
-			s := h.listed(id, session)
-			if isCurrent {
-				s = fillMissingSession(s, current)
+			var s hostlink.Session
+			if needSession {
+				s = h.listed(id, session)
+				if isCurrent {
+					s = fillMissingSession(s, current)
+				}
+			} else {
+				s = hostlink.Session{Backend: id, ID: session}
 			}
-			seenKeys[Key(s)] = true
+			if hasUnread {
+				seenKeys[Key(s)] = true
+			}
 			fn(ActiveChat{Session: s, Activity: a, Current: isCurrent})
 		}
 	}
 	if !seenCurrent && current.Backend != "" && listedSet[current.Backend] {
 		a := mergeLocalActivity(hostlink.Activity{}, local)
 		if inProgress(a) || hasSwarmAlert(a) {
-			if current.ID != "" {
+			if hasUnread && current.ID != "" {
 				seenKeys[Key(current)] = true
 			}
 			fn(ActiveChat{Session: current, Activity: a, Current: true})
@@ -334,7 +361,12 @@ func (h *Hub) forEachActiveChat(current hostlink.Session, local Local, fn func(i
 		if u.Backend == "" || u.Session == "" || !listedSet[u.Backend] || h.showing(u.Backend, u.Session) {
 			continue
 		}
-		s := h.listed(u.Backend, u.Session)
+		var s hostlink.Session
+		if needSession {
+			s = h.listed(u.Backend, u.Session)
+		} else {
+			s = hostlink.Session{Backend: u.Backend, ID: u.Session}
+		}
 		fn(ActiveChat{
 			Session:       s,
 			Unread:        true,
@@ -345,33 +377,54 @@ func (h *Hub) forEachActiveChat(current hostlink.Session, local Local, fn func(i
 	}
 }
 
+func addTodoCount(c *TodoCounts, item ActiveChat) {
+	switch {
+	case item.NeedsApproval():
+		c.Waiting++
+	case item.HasSwarmAlert():
+		c.SwarmAlerts++
+	case item.Unread:
+		if item.IsUnreadFailed() {
+			c.UnreadFailed++
+		} else {
+			c.UnreadDone++
+		}
+	case item.Activity.State == "answering":
+		c.Answering++
+	default:
+		c.Background++
+	}
+}
+
+// TodoCountsOf 基于已计算的 ActiveChats 列表直接汇总各分类数量，避免重复遍历。
+func TodoCountsOf(items []ActiveChat) (c TodoCounts) {
+	for _, item := range items {
+		addTodoCount(&c, item)
+	}
+	return c
+}
+
 // ActiveTodoCounts 统计侧栏所列各台上待办中心各分类数量。
 func (h *Hub) ActiveTodoCounts(current hostlink.Session, local Local) (c TodoCounts) {
-	h.forEachActiveChat(current, local, func(item ActiveChat) {
-		switch {
-		case item.NeedsApproval():
-			c.Waiting++
-		case item.HasSwarmAlert():
-			c.SwarmAlerts++
-		case item.Unread:
-			if item.IsUnreadFailed() {
-				c.UnreadFailed++
-			} else {
-				c.UnreadDone++
-			}
-		case item.Activity.State == "answering":
-			c.Answering++
-		default:
-			c.Background++
-		}
+	h.forEachActiveChat(current, local, false, func(item ActiveChat) {
+		addTodoCount(&c, item)
 	})
 	return c
 }
 
 // ActiveChatCounts 统计侧栏所列各台上进行中对话的各状态数量，避免为角标构造并排序完整列表。
 func (h *Hub) ActiveChatCounts(current hostlink.Session, local Local) (waiting, answering, background int) {
-	c := h.ActiveTodoCounts(current, local)
-	return c.Waiting, c.Answering, c.Background + c.SwarmAlerts
+	h.forEachActiveChat(current, local, false, func(item ActiveChat) {
+		switch {
+		case item.NeedsApproval():
+			waiting++
+		case item.Activity.State == "answering":
+			answering++
+		case !item.Unread:
+			background++
+		}
+	})
+	return waiting, answering, background
 }
 
 func activeChatBucket(x ActiveChat) int {
@@ -392,7 +445,7 @@ func activeChatBucket(x ActiveChat) int {
 // ActiveChats 返回侧栏所列各台上全部待审批（置顶）、协同提醒、进行中与未读完工/报错会话。
 func (h *Hub) ActiveChats(current hostlink.Session, local Local) []ActiveChat {
 	var out []ActiveChat
-	h.forEachActiveChat(current, local, func(item ActiveChat) {
+	h.forEachActiveChat(current, local, true, func(item ActiveChat) {
 		out = append(out, item)
 	})
 	slices.SortStableFunc(out, func(x, y ActiveChat) int {

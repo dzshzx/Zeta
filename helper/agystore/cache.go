@@ -398,6 +398,15 @@ var (
 	markThoughtTokens   = []byte(`"thought_tokens"`)
 )
 
+type plannerMetaStep struct {
+	Type            string `json:"type"`
+	CreatedAt       string `json:"created_at"`
+	InputTokens     int64  `json:"input_tokens"`
+	OutputTokens    int64  `json:"output_tokens"`
+	CacheReadTokens int64  `json:"cache_read_tokens"`
+	ThoughtTokens   int64  `json:"thought_tokens"`
+}
+
 func applyIncrementalScanLine(agyDir, sessionID string, line []byte, state *transcriptScanSnapshot) {
 	needFirst := state.firstStepAt == ""
 	isUser := bytes.Contains(line, markUserInput)
@@ -406,12 +415,26 @@ func applyIncrementalScanLine(agyDir, sessionID string, line []byte, state *tran
 	if !needFirst && !isUser && !isPlanner && !(isGeneric && len(state.pending) > 0) {
 		return
 	}
-	if !needFirst && isPlanner &&
-		!bytes.Contains(line, markToolCalls) &&
-		!bytes.Contains(line, markInputTokens) &&
-		!bytes.Contains(line, markOutputTokens) &&
-		!bytes.Contains(line, markCacheReadTokens) &&
-		!bytes.Contains(line, markThoughtTokens) {
+	hasToolCalls := isPlanner && bytes.Contains(line, markToolCalls)
+	if isPlanner && !hasToolCalls && !isUser && !(isGeneric && len(state.pending) > 0) {
+		hasTokens := bytes.Contains(line, markInputTokens) ||
+			bytes.Contains(line, markOutputTokens) ||
+			bytes.Contains(line, markCacheReadTokens) ||
+			bytes.Contains(line, markThoughtTokens)
+		if !needFirst && !hasTokens {
+			return
+		}
+		var meta plannerMetaStep
+		if json.Unmarshal(bytes.TrimSpace(line), &meta) != nil {
+			return
+		}
+		if state.firstStepAt == "" && meta.CreatedAt != "" {
+			state.firstStepAt = meta.CreatedAt
+		}
+		if meta.Type == "PLANNER_RESPONSE" {
+			inTok, outTok, cacheRead, _ := NormalizeUsage(meta.InputTokens, meta.OutputTokens, meta.CacheReadTokens, 0, meta.ThoughtTokens)
+			state.tokens += inTok + outTok + cacheRead
+		}
 		return
 	}
 	var st rawStep

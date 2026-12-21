@@ -139,16 +139,18 @@ func TestBackgroundLabels(t *testing.T) {
 		}
 	}
 	for _, c := range []struct {
-		waiting, answering, background int
-		want                           string
+		waiting, swarm, answering, background, unreadFailed, unreadDone int
+		want                                                            string
 	}{
-		{0, 0, 0, ""},
-		{1, 2, 3, "1 个待确认 · 2 个正在回答 · 3 个运行后台任务"},
-		{0, 0, 4, "4 个运行后台任务"},
-		{1, 0, 2, "1 个待确认 · 2 个运行后台任务"},
+		{0, 0, 0, 0, 0, 0, ""},
+		{1, 0, 2, 3, 0, 0, "1 个待确认 · 2 个正在回答 · 3 个运行后台任务"},
+		{0, 0, 0, 4, 0, 0, "4 个运行后台任务"},
+		{1, 0, 0, 2, 0, 0, "1 个待确认 · 2 个运行后台任务"},
+		{1, 2, 0, 0, 1, 3, "1 个待确认 · 2 条协同提醒 · 1 条未读报错 · 3 条未读完工"},
 	} {
-		if got := activeChatsSummary(c.waiting, c.answering, c.background); got != c.want {
-			t.Errorf("activeChatsSummary(%d, %d, %d) = %q，应为 %q", c.waiting, c.answering, c.background, got, c.want)
+		if got := activeTodoSummary(c.waiting, c.swarm, c.answering, c.background, c.unreadFailed, c.unreadDone); got != c.want {
+			t.Errorf("activeTodoSummary(%d, %d, %d, %d, %d, %d) = %q，应为 %q",
+				c.waiting, c.swarm, c.answering, c.background, c.unreadFailed, c.unreadDone, got, c.want)
 		}
 	}
 }

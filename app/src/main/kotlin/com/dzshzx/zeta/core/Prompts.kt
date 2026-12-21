@@ -22,6 +22,14 @@ sealed interface UserPrompt {
     val delegatedTaskId: String
         get() = ""
 
+    /** 发起该请求的后台子代理 ID（主对话发起的为空）。 */
+    val agentId: String
+        get() = ""
+
+    /** 跨工具委派子会话的会话 ID（非委派请求为空）。 */
+    val delegatedSession: String
+        get() = ""
+
     /** 通知里的一句：在等什么（源语言；有 [noticeCode] 时按它出字，见 [noticeSaid]）。 */
     val notice: String
 
@@ -109,7 +117,7 @@ data class PermissionRequest(
     /** 说明为什么要问（decision_reason），没有时为 null。 */
     val reason: String? = null,
     /** 发起该请求的后台子代理 ID（主对话发起的为空）。 */
-    val agentId: String = "",
+    override val agentId: String = "",
     /** 后台子代理发起的：确认框上它的叫法（核心给的 agent_label，找不到说明时是「后台子代理」）；主对话发起的为 null。 */
     val agentLabel: String? = null,
     /** [agentLabel] 用的是兜底叫法时它的种类码；用的是 Agent 调用的说明（原文）时为空。 */
@@ -130,6 +138,7 @@ data class PermissionRequest(
     override val noticeArgs: JsonObject? = null,
     override val asksInput: Boolean = false,
     override val delegatedTaskId: String = "",
+    override val delegatedSession: String = "",
 ) : UserPrompt {
     /** “以后不再问”的几句用界面语言说出来；种类码和文字对不上条数时照文字。 */
     fun suggestionLinesSaid(): List<String> =
@@ -153,7 +162,9 @@ data class ElicitationRequest(
     override val noticeCode: String = "",
     override val noticeArgs: JsonObject? = null,
     override val asksInput: Boolean = true,
+    override val agentId: String = "",
     override val delegatedTaskId: String = "",
+    override val delegatedSession: String = "",
 ) : UserPrompt
 
 /** 跨对话入站消息被扣留（Claude 原生 peer_message_hold 与 Zeta 核心权限对等扣留共用），等待用户放行或丢弃。 */

@@ -69,11 +69,7 @@ type SwarmPage struct {
 	Messages          []chat.SwarmBoardMessage `json:"messages"`
 	// Lineup 是总览：协调者和按计划分好组的成员。
 	Lineup chat.SwarmLineup `json:"lineup"`
-	// Members 保留含模型、工作区、频道与发帖数在内的完整成员元数据。
-	Members []chat.SwarmBoardMember `json:"members,omitempty"`
-	// Plan 保留协同计划目标与线程分工原结构。
-	Plan *coreapi.SwarmPlan `json:"plan,omitempty"`
-	// Dashboard 是双端共用 WebView 仪表盘的结构化快照。
+	// Dashboard 是双端共用 WebView 仪表盘的结构化快照（包含完整成员元数据与计划）。
 	Dashboard *chat.SwarmDashboard `json:"dashboard,omitempty"`
 }
 
@@ -179,7 +175,6 @@ func buildSwarmPage(b chat.SwarmBoard, member, locale string, zone *time.Locatio
 		}
 	}
 	dash := chat.BuildSwarmDashboard(b, locale, zone)
-	members := slices.Clone(b.Members)
 	return SwarmPage{
 		Watched:           b.Watched,
 		Loaded:            b.Loaded,
@@ -207,8 +202,6 @@ func buildSwarmPage(b chat.SwarmBoard, member, locale string, zone *time.Locatio
 		Alerts:            alerts,
 		Messages:          msgs,
 		Lineup:            b.Lineup(locale),
-		Members:           members,
-		Plan:              b.Plan,
 		Dashboard:         &dash,
 	}
 }

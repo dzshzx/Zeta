@@ -262,50 +262,85 @@ func (a *Page) agentTreeApprovalsCard(p *chatPane, board chat.AgentTreeBoard) {
 						ui.Text(summary).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Secondary))
 					}
 					ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
-						inlinePerm := pr.Kind == prompt.KindPermission && !pr.IsPlan && len(pr.Questions) == 0 && !pr.AsksInput
-						if inlinePerm {
-							if len(pr.Options) > 0 {
-								shown := 0
-								for _, opt := range pr.Options {
-									if pr.IsDelegated() && opt.Kind == "allow_always" {
-										continue
-									}
-									opt := opt
-									replyKind := prompt.ReplyAllow
-									if opt.Kind == "reject_once" || opt.Kind == "reject_always" {
-										replyKind = prompt.ReplyDeny
-									}
-									run := viewstate.Action(func() {
-										a.answer(p, pr, prompt.Reply{Kind: replyKind, OptionID: opt.OptionID})
-									})
-									if shown == 0 && replyKind == prompt.ReplyAllow {
-										widget.SmallPrimaryButton(opt.Name).OnClick(run)
-									} else {
-										widget.SmallButton(opt.Name).OnClick(run)
-									}
-									shown++
-									if shown >= 3 {
-										break
-									}
-								}
-							} else {
-								widget.SmallPrimaryButton(locales.PromptAllow()).OnClick(viewstate.Action(func() {
-									a.answer(p, pr, prompt.Reply{Kind: prompt.ReplyAllow})
-								}))
-								widget.SmallButton(locales.PromptDeny()).OnClick(viewstate.Action(func() {
-									a.answer(p, pr, prompt.Reply{Kind: prompt.ReplyDeny})
-								}))
-							}
-						} else {
-							widget.SmallButton(locales.AgentTreeOpenApproval()).OnClick(viewstate.Action(func() {
-								a.back(p)
-							}))
-						}
+						a.agentTreeApprovalActions(p, pr)
 					})
 				})
 			})
 		}
 	})
+}
+
+func (a *Page) agentTreeApprovalActions(p *chatPane, pr prompt.Prompt) {
+	inlinePerm := pr.Kind == prompt.KindPermission && !pr.IsPlan && len(pr.Questions) == 0 && !pr.AsksInput
+	if !inlinePerm {
+		widget.SmallButton(locales.AgentTreeOpenApproval()).OnClick(viewstate.Action(func() {
+			a.closePages(p)
+		}))
+		return
+	}
+	disabled := viewstate.Bind(func() bool { return p.isAnswering(pr.RequestID) })
+	if len(pr.Options) == 0 {
+		widget.SmallPrimaryButton(locales.PromptAllow()).Disabled(disabled).OnClick(viewstate.Action(func() {
+			a.answer(p, pr, prompt.Reply{Kind: prompt.ReplyAllow})
+		}))
+		widget.SmallButton(locales.PromptDeny()).Disabled(disabled).OnClick(viewstate.Action(func() {
+			a.answer(p, pr, prompt.Reply{Kind: prompt.ReplyDeny})
+		}))
+		return
+	}
+	var allowIdx, rejectIdx []int
+	for i, opt := range pr.Options {
+		kind := string(opt.Kind)
+		if pr.IsDelegated() && prompt.IsAllowAlwaysOptionKind(kind) {
+			continue
+		}
+		if prompt.IsRejectOptionKind(kind) {
+			rejectIdx = append(rejectIdx, i)
+		} else {
+			allowIdx = append(allowIdx, i)
+		}
+	}
+	var picked []int
+	if len(rejectIdx) > 0 {
+		allowMax := min(2, len(allowIdx))
+		picked = append(picked, allowIdx[:allowMax]...)
+		rejectMax := min(3-len(picked), len(rejectIdx))
+		picked = append(picked, rejectIdx[:rejectMax]...)
+	} else {
+		picked = append(picked, allowIdx[:min(3, len(allowIdx))]...)
+	}
+	if len(picked) == 0 {
+		widget.SmallButton(locales.AgentTreeOpenApproval()).OnClick(viewstate.Action(func() {
+			a.closePages(p)
+		}))
+		return
+	}
+	for i, idx := range picked {
+		opt := pr.Options[idx]
+		kind := string(opt.Kind)
+		isReject := prompt.IsRejectOptionKind(kind)
+		optID := strings.TrimSpace(opt.OptionID)
+		var reply prompt.Reply
+		switch {
+		case optID != "":
+			reply = dynamicOptionReply(optID, kind, nil)
+		case isReject:
+			reply = prompt.Reply{Kind: prompt.ReplyDeny}
+		case prompt.IsAllowAlwaysOptionKind(kind):
+			reply = prompt.Reply{Kind: prompt.ReplyAllowAlways}
+		default:
+			reply = prompt.Reply{Kind: prompt.ReplyAllow}
+		}
+		label := cmp.Or(strings.TrimSpace(opt.Name), optID)
+		run := viewstate.Action(func() {
+			a.answer(p, pr, reply)
+		})
+		if i == 0 && !isReject {
+			widget.SmallPrimaryButton(label).Disabled(disabled).OnClick(run)
+		} else {
+			widget.SmallButton(label).Disabled(disabled).OnClick(run)
+		}
+	}
 }
 
 func boardRelevantPrompts(all []prompt.Prompt, board chat.AgentTreeBoard) []prompt.Prompt {
