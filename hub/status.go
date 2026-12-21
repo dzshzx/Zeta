@@ -164,19 +164,20 @@ type ActiveChat struct {
 }
 
 func mergeLocalActivity(core hostlink.Activity, local Local) hostlink.Activity {
-	tasks := max(core.Tasks, local.Tasks)
+	st := StatusOf(
+		local.Waiting || core.State == "waiting",
+		local.Busy || core.State == "answering",
+		max(core.Tasks, local.Tasks),
+		false,
+		false,
+	)
 	state := core.State
-	switch {
-	case local.Waiting || core.State == "waiting":
-		state = "waiting"
-	case local.Busy || core.State == "answering":
-		state = "answering"
-	case tasks > 0:
-		state = "background"
+	if st.Activity != Quiet {
+		state = st.Activity.String()
 	}
 	return hostlink.Activity{
 		State:       state,
-		Tasks:       tasks,
+		Tasks:       st.Tasks,
 		TurnEnd:     core.TurnEnd,
 		TurnOutcome: core.TurnOutcome,
 		TurnPreview: core.TurnPreview,
@@ -205,12 +206,9 @@ func fillMissingSession(base, fallback hostlink.Session) hostlink.Session {
 	return base
 }
 
-// ActiveChats 返回侧栏所列各台上全部正在回答、等确认或仍有后台任务的会话（含当前前台对话与尚未分配会话号的新对话）。
-// 排序只按 Updated 与会话键，不随当前前台对话变化。
-func (h *Hub) ActiveChats(current hostlink.Session, local Local) []ActiveChat {
+func (h *Hub) forEachActiveChat(current hostlink.Session, local Local, fn func(backend, session string, a hostlink.Activity, isCurrent bool)) {
 	listed := h.Listed()
 	seenCurrent := false
-	var out []ActiveChat
 	for _, id := range listed {
 		for session, a := range h.activity[id] {
 			isCurrent := (current.Backend == id && current.ID != "" && current.ID == session) || h.showing(id, session)
@@ -221,23 +219,48 @@ func (h *Hub) ActiveChats(current hostlink.Session, local Local) []ActiveChat {
 			if !inProgress(a) {
 				continue
 			}
-			s := h.listed(id, session)
-			if isCurrent {
-				s = fillMissingSession(s, current)
-			}
-			out = append(out, ActiveChat{Session: s, Activity: a, Current: isCurrent})
+			fn(id, session, a, isCurrent)
 		}
 	}
 	if !seenCurrent && current.Backend != "" && slices.Contains(listed, current.Backend) {
 		a := mergeLocalActivity(hostlink.Activity{}, local)
 		if inProgress(a) {
-			s := current
-			if current.ID != "" {
-				s = fillMissingSession(h.listed(current.Backend, current.ID), current)
-			}
-			out = append(out, ActiveChat{Session: s, Activity: a, Current: true})
+			fn(current.Backend, current.ID, a, true)
 		}
 	}
+}
+
+// ActiveChatCounts 统计侧栏所列各台上进行中对话的各状态数量，避免为角标构造并排序完整列表。
+func (h *Hub) ActiveChatCounts(current hostlink.Session, local Local) (waiting, answering, background int) {
+	h.forEachActiveChat(current, local, func(_, _ string, a hostlink.Activity, _ bool) {
+		switch a.State {
+		case "waiting":
+			waiting++
+		case "answering":
+			answering++
+		default:
+			background++
+		}
+	})
+	return waiting, answering, background
+}
+
+// ActiveChats 返回侧栏所列各台上全部正在回答、等确认或仍有后台任务的会话（含当前前台对话与尚未分配会话号的新对话）。
+// 排序只按 Updated 与会话键，不随当前前台对话变化。
+func (h *Hub) ActiveChats(current hostlink.Session, local Local) []ActiveChat {
+	var out []ActiveChat
+	h.forEachActiveChat(current, local, func(backend, session string, a hostlink.Activity, isCurrent bool) {
+		var s hostlink.Session
+		if session != "" {
+			s = h.listed(backend, session)
+			if isCurrent {
+				s = fillMissingSession(s, current)
+			}
+		} else {
+			s = current
+		}
+		out = append(out, ActiveChat{Session: s, Activity: a, Current: isCurrent})
+	})
 	slices.SortStableFunc(out, func(x, y ActiveChat) int {
 		return cmp.Or(cmp.Compare(y.Session.Updated, x.Session.Updated), cmp.Compare(Key(x.Session), Key(y.Session)))
 	})

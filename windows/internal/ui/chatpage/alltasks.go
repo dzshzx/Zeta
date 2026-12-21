@@ -1,10 +1,9 @@
 package chatpage
 
 import (
-	"strings"
-
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/hub"
+	clientlocales "github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
@@ -48,25 +47,16 @@ func (a *Page) activeChats() []hub.ActiveChat {
 // TasksEntry 是侧栏顶上的「进行中」入口：角标固定统计全部进行中的对话总数（含当前对话），悬停说明按状态拆分。
 func (a *Page) TasksEntry() {
 	type entry struct {
-		total, waiting, answering, background int
-		shown                                 bool
+		waiting, answering, background int
+		shown                          bool
 	}
 	ui.DynamicOn(viewstate.Bind(func() entry {
-		result := entry{shown: a.shell.TasksShown()}
-		for _, c := range a.activeChats() {
-			result.total++
-			switch c.Activity.State {
-			case "waiting":
-				result.waiting++
-			case "answering":
-				result.answering++
-			default:
-				result.background++
-			}
-		}
-		return result
+		current, local := a.currentActiveSource()
+		waiting, answering, background := a.hub.ActiveChatCounts(current, local)
+		return entry{waiting: waiting, answering: answering, background: background, shown: a.shell.TasksShown()}
 	}), func(s entry) {
-		widget.NavCount(widget.IconTimer, locales.ActiveChatsTitle(), s.total, activeChatsSummary(s.waiting, s.answering, s.background), s.shown).OnClick(viewstate.Action(a.OpenAllTasks))
+		total := s.waiting + s.answering + s.background
+		widget.NavCount(widget.IconTimer, locales.ActiveChatsTitle(), total, activeChatsSummary(s.waiting, s.answering, s.background), s.shown).OnClick(viewstate.Action(a.OpenAllTasks))
 	})
 }
 
@@ -89,12 +79,11 @@ func (a *Page) activeChatsGroup() {
 		}
 		for _, b := range chats {
 			s := b.Session
-			title := RowTitle(s)
-			if b.Current && strings.TrimSpace(hub.SessionLabel(s, i18n.Locale())) == "" && a.pane != nil {
-				title = a.chatTitle(a.pane)
-			}
+			var title string
 			if b.Current {
-				title = locales.TasksCurrentChat(title)
+				title = locales.TasksCurrentChat(hub.SessionTitle(s, i18n.Locale(), clientlocales.ChatNewTitle()))
+			} else {
+				title = RowTitle(s)
 			}
 			summary := Harness(a.hub, s.Backend, s.Harness).Names.Title + " · " + conversationState(b.Activity.State == "waiting", b.Activity.State == "answering", b.Activity.Tasks)
 			if a.hub.AllHosts() {
