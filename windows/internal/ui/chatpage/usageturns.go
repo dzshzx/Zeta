@@ -119,7 +119,7 @@ func (a *Page) usageDetails(p *chatPane, spec chat.ModelMenuSpec) {
 	if reason := strings.TrimSpace(p.state.StopReason); reason != "" {
 		widget.StatLine(locales.UsageStopReason(), stopReasonLabel(reason))
 	}
-	if comp.ShowUsageTotals(u, p.state.Earlier) || u.TotalThoughtTokens > 0 {
+	if comp.ShowUsageTotals(u, p.state.Earlier) {
 		ui.Divider()
 		totalsTitle := locales.ComposerTotalsNoTurns()
 		if len(u.Turns) > 0 {

@@ -165,3 +165,13 @@ func TestUsageViewCacheDropAttribution(t *testing.T) {
 		t.Fatalf("same display name fallback = %q", v.Turns[0].CacheDrop)
 	}
 }
+
+func TestUsageViewShowTotalsIncludesThoughtOnly(t *testing.T) {
+	v := usageView(usage.Usage{TotalThoughtTokens: 120}, 0, false, "zh-Hans")
+	if !v.ShowTotals {
+		t.Fatalf("仅有 TotalThoughtTokens 增量时 ShowTotals 应为 true: %+v", v)
+	}
+	if v.ThoughtTokens != "120" {
+		t.Fatalf("ThoughtTokens = %q, want 120", v.ThoughtTokens)
+	}
+}
