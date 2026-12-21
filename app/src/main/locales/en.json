@@ -2317,5 +2317,6 @@
   "settingsArchivedDeleteSummary": "Deleting “{name}” cannot be undone.",
   "settingsArchivedDetailHarness": "Original tool: {harness}",
   "settingsArchivedDetailPrompt": "Original instructions",
-  "settingsArchivedDetailBadge": "Archived (read-only)"
+  "settingsArchivedDetailBadge": "Archived (read-only)",
+  "chatWaitingReply": "Waiting"
 }

@@ -824,6 +824,9 @@ fun WorkGroup(
             running != null ||
             item.steps.any { it is ThinkingStep && it.text.isNotBlank() }
     val open = expandable && expanded
+    val mainConversation =
+        LocalToolDetailContext.current.takeIf { it.subagentId.isEmpty() }?.conversation
+    val thinkingPaused = mainConversation?.let { !it.isProcessAlive || it.pending != null } ?: true
     Column(modifier = modifier.fillMaxWidth().padding(horizontal = inset, vertical = 2.dp)) {
         WorkSummaryRow(
             title =
@@ -839,6 +842,8 @@ fun WorkGroup(
             running = running,
             expanded = expanded.takeIf { expandable },
             onToggle = { expanded = !expanded },
+            liveThinking = liveThinking,
+            thinkingPaused = thinkingPaused,
         )
         AnimatedVisibility(visible = open, enter = FoldEnter, exit = FoldExit) {
             if (singleFinishedThinking != null && singleFinishedThinking.text.isNotBlank()) {
@@ -870,19 +875,71 @@ private fun WorkSummaryRow(
     running: WorkStep?,
     expanded: Boolean?,
     onToggle: () -> Unit,
+    liveThinking: ((ThinkingStep) -> ThinkingStep)?,
+    thinkingPaused: Boolean,
 ) {
+    val thinking = running as? ThinkingStep
+    val stalledSec =
+        if (thinking != null) {
+            val liveText = { (liveThinking?.invoke(thinking) ?: thinking).text }
+            rememberThinkingStalled(thinking, liveText, thinkingPaused)
+        } else null
+    val hasThinkingText =
+        if (thinking != null && stalledSec != null) {
+            whileStarted { (liveThinking?.invoke(thinking) ?: thinking).text.isNotBlank() }
+        } else false
+    val shownTitle =
+        if (thinking != null && stalledSec != null && !hasThinkingText) {
+            thinkingStalledLabel(stalledSec, hasText = false)
+        } else {
+            title
+        }
     FoldHeaderRow(
         icon = icon,
-        title = title,
+        title = shownTitle,
         expanded = expanded,
         onClick = if (expanded != null) onToggle else null,
         level = FoldHeaderLevel.Step,
         active = running != null,
         fillTitle = false,
     ) {
-        if (running != null) StepElapsedLabel(running)
+        if (thinking != null && stalledSec != null) {
+            if (hasThinkingText) ElapsedText(thinkingStalledLabel(stalledSec, hasText = true))
+        } else if (running != null) {
+            StepElapsedLabel(running)
+        }
     }
 }
+
+internal const val ThinkingStallMs = 20_000L
+
+private class ThinkingProgressTracker(var lastLen: Int, var lastAdvanceMs: Long)
+
+/** 追踪进行中思考步骤的正文长度推进；连续静止达到 [ThinkingStallMs] 时返回停顿秒数，未停顿或暂停时返回 null。 */
+@Composable
+internal fun rememberThinkingStalled(
+    step: ThinkingStep,
+    liveText: () -> String,
+    paused: Boolean,
+): Int? {
+    if (!step.running || paused) return null
+    val textLen = whileStarted { liveText().trim().length }
+    val now = rememberNow()
+    val tracker = remember(step.id) { ThinkingProgressTracker(textLen, now) }
+    if (textLen != tracker.lastLen) {
+        tracker.lastLen = textLen
+        tracker.lastAdvanceMs = now
+    }
+    val stalledMs = now - tracker.lastAdvanceMs
+    return if (stalledMs >= ThinkingStallMs) (stalledMs / 1_000L).toInt() else null
+}
+
+internal fun thinkingStalledLabel(stalledSeconds: Int, hasText: Boolean): String =
+    if (hasText) {
+        Strings.chatWaitedSeconds(stalledSeconds)
+    } else {
+        "${Strings.chatWaitingReply()} · ${formatElapsed(stalledSeconds * 1_000L)}"
+    }
 
 @Composable
 private fun rememberWorkGroupTitle(
@@ -1023,6 +1080,7 @@ internal fun WorkStepRow(
                     expanded = expanded,
                     subagent = subagent.takeIf { images.isEmpty() },
                     place = place,
+                    liveThinking = liveThinking,
                     onToggle = { onExpandedChange(!expanded) },
                 )
             }
@@ -1263,13 +1321,35 @@ private fun WorkStepHeaderRow(
     expanded: Boolean,
     subagent: ((String) -> Unit)?,
     place: StepPlace,
+    liveThinking: ((ThinkingStep) -> ThinkingStep)? = null,
     onToggle: () -> Unit,
 ) {
     val tool = step as? ToolStep
     val outcome = tool?.outcomeSaid().orEmpty()
+    val thinking = (step as? ThinkingStep)?.takeIf { it.running }
+    val mainConversation =
+        if (thinking != null) {
+            LocalToolDetailContext.current.takeIf { it.subagentId.isEmpty() }?.conversation
+        } else null
+    val thinkingPaused = mainConversation?.let { !it.isProcessAlive || it.pending != null } ?: true
+    val stalledSec =
+        if (thinking != null) {
+            val liveText = { (liveThinking?.invoke(thinking) ?: thinking).text }
+            rememberThinkingStalled(thinking, liveText, thinkingPaused)
+        } else null
+    val hasThinkingText =
+        if (thinking != null && stalledSec != null) {
+            whileStarted { (liveThinking?.invoke(thinking) ?: thinking).text.isNotBlank() }
+        } else false
+    val shownTitle =
+        if (thinking != null && stalledSec != null && !hasThinkingText) {
+            thinkingStalledLabel(stalledSec, hasText = false)
+        } else {
+            place.stepTitle(summary.title, tool?.filePath.orEmpty())
+        }
     FoldHeaderRow(
         icon = summary.icon.takeIf { place != StepPlace.Nested },
-        title = place.stepTitle(summary.title, tool?.filePath.orEmpty()),
+        title = shownTitle,
         hint = tool?.let(place::stepHint).orEmpty(),
         hintFromEnd = outcome.isEmpty() && !tool?.filePath.isNullOrEmpty(),
         hintMono = tool?.look?.act == "run" && tool.resultCode.isEmpty(),
@@ -1304,7 +1384,11 @@ private fun WorkStepHeaderRow(
             }
             FileActivityBadge(step)
         }
-        ToolStatusTrail(step, place)
+        if (thinking != null && stalledSec != null) {
+            if (hasThinkingText) ElapsedText(thinkingStalledLabel(stalledSec, hasText = true))
+        } else {
+            ToolStatusTrail(step, place)
+        }
         if (step is ToolStep && step.look.phoneTool == BrowserTools.NAME) BrowserStepButton()
         if (subagent != null) SubagentOpener()
     }

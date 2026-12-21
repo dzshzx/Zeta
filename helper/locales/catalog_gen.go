@@ -10277,3 +10277,21 @@ func EffortMax() string {
 func (msgs Messages) EffortMax() string {
 	return Catalog.Format(msgs.locale, "effortMax", nil)
 }
+
+// SubagentPreparingOutput says "整理结果中"
+// in the language the app shows.
+//
+// 子代理或协同成员仍在运行中、思考内容连续 20
+// 秒以上没有新增时的状态提示。
+func SubagentPreparingOutput() string {
+	return i18n.Say(func(l string) string { return In(l).SubagentPreparingOutput() })
+}
+
+// SubagentPreparingOutput says "整理结果中"
+// in the language of msgs.
+//
+// 子代理或协同成员仍在运行中、思考内容连续 20
+// 秒以上没有新增时的状态提示。
+func (msgs Messages) SubagentPreparingOutput() string {
+	return Catalog.Format(msgs.locale, "subagentPreparingOutput", nil)
+}

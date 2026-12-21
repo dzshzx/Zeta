@@ -16232,4 +16232,11 @@ object Strings {
      * 历史归档自动化只读详情弹窗中的只读状态说明。
      */
     fun settingsArchivedDetailBadge(): String = catalog.say("settingsArchivedDetailBadge")
+
+    /**
+     * 「等待回复」
+     *
+     * 思考步骤还没收到首字、已连续等待 20 秒以上时的提示词。
+     */
+    fun chatWaitingReply(): String = catalog.say("chatWaitingReply")
 }

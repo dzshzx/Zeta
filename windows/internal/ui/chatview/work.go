@@ -1106,28 +1106,84 @@ func (ch *Chat) statusMark(s items.Step) {
 	}
 }
 
+const thinkingStallMs = 20_000
+
+func formatClockElapsed(ms int64) string {
+	sec := max(ms/1000, 0)
+	h, m, s := sec/3600, (sec%3600)/60, sec%60
+	if h > 0 {
+		return fmt.Sprintf("%d:%02d:%02d", h, m, s)
+	}
+	return fmt.Sprintf("%d:%02d", m, s)
+}
+
+func (ch *Chat) trackThinkingProgress(step *items.Step, nowMs int64) (stalledMs int64, empty bool) {
+	if step == nil || step.Kind != items.Thinking || !step.Running() {
+		return 0, false
+	}
+	if ch.thinkingProgress == nil {
+		ch.thinkingProgress = map[string]thinkingProgressState{}
+	}
+	curLen := len(strings.TrimSpace(step.Text))
+	st, ok := ch.thinkingProgress[step.ID]
+	if !ok || ch.WaitingPrompt || curLen != st.lastLen {
+		st = thinkingProgressState{lastLen: curLen, lastAdvanceMs: nowMs}
+		ch.thinkingProgress[step.ID] = st
+	}
+	return max(nowMs-st.lastAdvanceMs, 0), curLen == 0
+}
+
+func (ch *Chat) thinkingStalledMs(stepID string, nowMs int64) int64 {
+	st, ok := ch.thinkingProgress[stepID]
+	if !ok || ch.WaitingPrompt {
+		return 0
+	}
+	return max(nowMs-st.lastAdvanceMs, 0)
+}
+
+func (ch *Chat) runningStepElapsedText(locale string, isThinking bool, elapsedMs, stalledMs int64, empty bool) string {
+	if isThinking && !ch.WaitingPrompt && stalledMs >= thinkingStallMs {
+		if empty {
+			return locales.In(locale).ChatWaitingReply(formatClockElapsed(elapsedMs))
+		}
+		return locales.In(locale).ChatThinkingWaited(int(stalledMs / 1000))
+	}
+	return tasks.FormatElapsedIn(locale, elapsedMs)
+}
+
 func (ch *Chat) runningStepElapsed(running *items.Step) {
 	c := ui.Current()
 	if running == nil || running.StartedAt <= 0 {
 		return
 	}
-	ms, ok := running.ElapsedMs(ch.nowMs())
+	now := ch.nowMs()
+	ms, ok := running.ElapsedMs(now)
 	if !ok {
 		return
 	}
+	isThinking := running.Kind == items.Thinking
+	stepID := running.ID
+	stalled, empty := ch.trackThinkingProgress(running, now)
 	elapsed := ui.NewSignal(ms)
+	stalledSig := ui.NewSignal(stalled)
 	if !ch.WaitingPrompt {
 		var cancel func()
 		var tick func()
 		tick = func() {
-			value, _ := running.ElapsedMs(ch.nowMs())
+			curNow := ch.nowMs()
+			value, _ := running.ElapsedMs(curNow)
 			elapsed.Set(value)
+			if isThinking {
+				stalledSig.Set(ch.thinkingStalledMs(stepID, curNow))
+			}
 			cancel = c.After(time.Second-time.Duration(value%1000)*time.Millisecond, tick)
 		}
 		cancel = c.After(time.Second-time.Duration(ms%1000)*time.Millisecond, tick)
 		ui.OnCleanup(func() { cancel() })
 	}
-	widget.NumericMeta(func() string { return tasks.FormatElapsedIn(c.Locale(), elapsed.Get()) }, widget.Of().Secondary)
+	widget.NumericMeta(func() string {
+		return ch.runningStepElapsedText(c.Locale(), isThinking, elapsed.Get(), stalledSig.Get(), empty)
+	}, widget.Of().Secondary)
 }
 
 func (ch *Chat) nowMs() int64 {

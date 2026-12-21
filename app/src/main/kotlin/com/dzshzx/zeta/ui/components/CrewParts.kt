@@ -168,11 +168,12 @@ private fun avatarFill(kind: SwarmKind): Color {
     }
 }
 
-/** 将中枢归并好的告警严重度（`"error"` / `"warning"` / `""`）映射到界面语义色。 */
+/** 将中枢归并好的告警严重度（`"error"` / `"warning"` / `"stuck"` / `""`）映射到界面语义色。 */
 internal fun alertSeverityTone(severity: String): StatusTone? =
     when (severity) {
         "error" -> StatusTone.Error
-        "warning" -> StatusTone.Warning
+        "warning",
+        "stuck" -> StatusTone.Warning
         else -> null
     }
 

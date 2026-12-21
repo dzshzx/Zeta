@@ -69,6 +69,9 @@ type SharedCache struct {
 
 	msgMu    sync.Mutex
 	msgNodes map[string]*nodeMessagesCache
+
+	convDBMu sync.Mutex
+	convDBs  map[string]*convDBCacheEntry
 }
 
 // NewSharedCache 构造供多个读取器共享的底层缓存组件。
@@ -80,6 +83,7 @@ func NewSharedCache() *SharedCache {
 		dirs:        map[string]*dirListEntry{},
 		scans:       map[string]*scanCacheEntry{},
 		msgNodes:    map[string]*nodeMessagesCache{},
+		convDBs:     map[string]*convDBCacheEntry{},
 	}
 }
 
@@ -260,7 +264,7 @@ func readTranscriptFullEntry(path string, st fsutil.FileStat) *transcriptCacheEn
 	}
 }
 
-// DeleteTranscript 移除 transcript 摘要与增量扫描缓存项。
+// DeleteTranscript 移除 transcript 摘要、增量扫描与实时 convDB 缓存项。
 func (c *SharedCache) DeleteTranscript(path string) {
 	c.transcriptMu.Lock()
 	delete(c.transcripts, path)
@@ -268,6 +272,9 @@ func (c *SharedCache) DeleteTranscript(path string) {
 	c.scanMu.Lock()
 	delete(c.scans, path)
 	c.scanMu.Unlock()
+	if agyDir, convID, ok := ParseTranscriptPath(path); ok {
+		c.deleteConvDB(convDBPath(agyDir, convID))
+	}
 }
 
 // ReadIncrementalScan 按字节偏移增量扫描 transcript.jsonl，返回累计工具数、首步时间与 invoke_subagent 调用边。

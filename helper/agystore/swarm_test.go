@@ -858,3 +858,26 @@ func TestSwarmReaderMessagesSignalsAndRetryableErrors(t *testing.T) {
 		t.Fatalf("仅 retry-w 仍在工作中，WorkingCount = %d, want 1", snap.WorkingCount)
 	}
 }
+
+func TestExtractThinkingHeadingFallback(t *testing.T) {
+	// 优先提取加粗标题
+	if got := extractThinkingHeading("先看上下文。\n**检查缓存键**\n再看并发锁。"); got != "检查缓存键" {
+		t.Fatalf("expected bold heading, got %q", got)
+	}
+	// 无 **标题** 时回退自然语言思考最新句
+	if got := extractThinkingHeading("First inspect the WAL path. Then verify the read-only DSN parameters."); got != "Then verify the read-only DSN parameters." {
+		t.Fatalf("expected prose fallback, got %q", got)
+	}
+	// 超过 96 字符截断
+	longLine := strings.Repeat("长思考句子", 30)
+	gotLong := extractThinkingHeading(longLine)
+	if utf8 := len([]rune(gotLong)); utf8 > 96 || !strings.HasSuffix(gotLong, "…") {
+		t.Fatalf("expected <=96 rune clipped line with ellipsis, got len=%d %q", utf8, gotLong)
+	}
+	// 纯空白与仅代码围栏返回空串
+	for _, blank := range []string{"", "   \n\t  ", "```\n```", "```go\n```"} {
+		if got := extractThinkingHeading(blank); got != "" {
+			t.Fatalf("expected empty heading for %q, got %q", blank, got)
+		}
+	}
+}

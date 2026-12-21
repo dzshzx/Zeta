@@ -22878,3 +22878,39 @@ func SettingsArchivedNotifyRule(harness string) string {
 func (msgs Messages) SettingsArchivedNotifyRule(harness string) string {
 	return Catalog.Format(msgs.locale, "settingsArchivedNotifyRule", map[string]any{"harness": harness})
 }
+
+// ChatWaitingReply says "等待回复 · {elapsed}"
+// in the language the app shows.
+//
+// 思考步骤还没收到首字、已连续等待 20
+// 秒以上时的提示：elapsed 是已等耗时。
+func ChatWaitingReply(elapsed string) string {
+	return i18n.Say(func(l string) string { return In(l).ChatWaitingReply(elapsed) })
+}
+
+// ChatWaitingReply says "等待回复 · {elapsed}"
+// in the language of msgs.
+//
+// 思考步骤还没收到首字、已连续等待 20
+// 秒以上时的提示：elapsed 是已等耗时。
+func (msgs Messages) ChatWaitingReply(elapsed string) string {
+	return Catalog.Format(msgs.locale, "chatWaitingReply", map[string]any{"elapsed": elapsed})
+}
+
+// ChatThinkingWaited says "已等待 {seconds} 秒"
+// in the language the app shows.
+//
+// 思考步骤已有正文后连续 20
+// 秒以上没有新字时的提示：seconds 是静止秒数。
+func ChatThinkingWaited(seconds int) string {
+	return i18n.Say(func(l string) string { return In(l).ChatThinkingWaited(seconds) })
+}
+
+// ChatThinkingWaited says "已等待 {seconds} 秒"
+// in the language of msgs.
+//
+// 思考步骤已有正文后连续 20
+// 秒以上没有新字时的提示：seconds 是静止秒数。
+func (msgs Messages) ChatThinkingWaited(seconds int) string {
+	return Catalog.Format(msgs.locale, "chatThinkingWaited", map[string]any{"seconds": seconds})
+}

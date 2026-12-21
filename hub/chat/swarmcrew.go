@@ -68,9 +68,6 @@ func (s State) SwarmCrew(lang string) *SwarmCrew {
 		out.Live = out.Live || (s.Process && !nonWorker)
 		member := SwarmCrewMember{Name: m.Name, Identity: m.Identity, Kind: m.Kind, ID: m.ConversationID,
 			Working: s.Process && m.Status == "working", Activity: activity[m.ConversationID], AlertSeverity: SwarmAlertSeverity(m.AlertKind)}.said(m.Role, lang)
-		if m.AlertKind == "stuck" {
-			member.Alert, member.AlertSeverity = msgs.SwarmMemberStuck(), SwarmAlertSeverityWarning
-		}
 		out.Members = append(out.Members, member)
 	}
 	slices.SortStableFunc(out.Members, func(a, b SwarmCrewMember) int { return cmp.Compare(swarmCrewRank(a.Kind), swarmCrewRank(b.Kind)) })
@@ -114,6 +111,8 @@ func swarmSeverityText(severity string, msgs locales.Messages) string {
 		return msgs.SwarmMemberErrored()
 	case SwarmAlertSeverityWarning:
 		return msgs.SwarmMemberOutOfQuota()
+	case SwarmAlertSeverityStuck:
+		return msgs.SwarmMemberStuck()
 	}
 	return ""
 }

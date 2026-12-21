@@ -735,6 +735,14 @@ func TestAgentTreeStateNonSwarmCoexistAndSwarmDescendants(t *testing.T) {
 	if tone := node.Tone(); tone != "warning" {
 		t.Fatalf("额度耗尽失败节点语义色应为 warning：tone=%q", tone)
 	}
+	stuckNode := AgentTreeBoardNode{
+		AgentTreeNode: coreapi.AgentTreeNode{ID: "n-stuck", Role: "长任务", Status: sessionproto.AgentNodeRunning},
+		State:         AgentStateRunning,
+		AlertSeverity: SwarmAlertSeverityStuck,
+	}
+	if stuckNode.Tone() != "warning" || stuckNode.DisplayStatusText("zh-Hans") != "无进展" {
+		t.Fatalf("stuck 节点应映射 warning 色与「无进展」文案：tone=%q text=%q", stuckNode.Tone(), stuckNode.DisplayStatusText("zh-Hans"))
+	}
 	if AgentTreeMessageTone("delegate") != "running" || AgentTreeMessageTone("report") != "success" {
 		t.Fatalf("AgentTreeMessageTone 结果不对")
 	}

@@ -113,11 +113,16 @@ internal fun AgentDock(
     rows: () -> List<SheetRow>,
 ) {
     val pages = LocalCrewPages.current
+    val showActivity = !expanded && summary.activity.isNotBlank()
+    val description =
+        Strings.chatLaneAgentsA11y(
+            if (showActivity) "${summary.label} ${summary.activity}" else summary.label,
+        )
     DockPanel(modifier, "agent-dock") {
         DockHeader(
             icon = ZetaIcons.Ultra,
             expanded = expanded,
-            description = Strings.chatLaneAgentsA11y(summary.label),
+            description = description,
             onToggle = onToggle,
         ) {
             Text(
@@ -127,9 +132,21 @@ internal fun AgentDock(
                     if (summary.tone == StatusTone.Warning) statusTextColor(summary.tone)
                     else MiuixTheme.colorScheme.onBackground,
                 maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
+                modifier = if (showActivity) Modifier else Modifier.weight(1f),
             )
+            if (showActivity) {
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    summary.activity,
+                    style = MiuixTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum"),
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
         if (expanded) {
             val all = whileStarted(rows)
@@ -154,21 +171,34 @@ internal fun AgentDock(
                     ) {
                         AgentAvatar(agent.id, DockIconSize)
                         Spacer(Modifier.width(DockGap))
-                        DockTitle(row.title, Modifier.weight(1f, fill = false))
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            row.fullStatus.ifBlank {
-                                if (agent.active) Strings.chatWorking()
-                                else Strings.tasksStateEnded()
-                            },
-                            style = dockTextStyle(),
-                            color =
-                                if (row.statusTone == StatusTone.Error)
-                                    statusTextColor(row.statusTone)
-                                else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Column(Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                DockTitle(row.title, Modifier.weight(1f, fill = false))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    row.fullStatus.ifBlank {
+                                        if (agent.active) Strings.chatWorking()
+                                        else Strings.tasksStateEnded()
+                                    },
+                                    style = dockTextStyle(),
+                                    color =
+                                        if (row.statusTone == StatusTone.Error)
+                                            statusTextColor(row.statusTone)
+                                        else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (row.detail.isNotBlank()) {
+                                Text(
+                                    row.detail,
+                                    style = MiuixTheme.textStyles.footnote1,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                     }
                 }
             }

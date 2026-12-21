@@ -364,8 +364,13 @@ func TestSwarmRosterGroupingAlertsSubtitleAndTokens(t *testing.T) {
 	if byName["gamma"].AlertSeverity != SwarmAlertSeverityWarning {
 		t.Fatalf("gamma 严重度不对：%+v", byName["gamma"])
 	}
-	if byName["alpha"].AlertSeverity != "" {
-		t.Fatalf("alpha stuck 不应标为成员告警：%+v", byName["alpha"])
+	if byName["alpha"].AlertSeverity != SwarmAlertSeverityStuck {
+		t.Fatalf("alpha stuck 严重度应为 stuck：%+v", byName["alpha"])
+	}
+	if mergeSwarmSeverity(SwarmAlertSeverityStuck, SwarmAlertSeverityWarning) != SwarmAlertSeverityWarning ||
+		mergeSwarmSeverity(SwarmAlertSeverityWarning, SwarmAlertSeverityError) != SwarmAlertSeverityError ||
+		mergeSwarmSeverity("", SwarmAlertSeverityStuck) != SwarmAlertSeverityStuck {
+		t.Fatal("mergeSwarmSeverity 优先级应为 error > warning > stuck > empty")
 	}
 	if board.Alerts[4].ConversationID != "c-alpha" || board.Alerts[1].Severity != SwarmAlertSeverityError {
 		t.Fatalf("告警解析不对：%+v", board.Alerts)

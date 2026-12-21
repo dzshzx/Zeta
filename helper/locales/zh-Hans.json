@@ -2667,5 +2667,9 @@
   "effortMax": "最高",
   "@effortMax": {
     "description": "思考强度的一档。"
+  },
+  "subagentPreparingOutput": "整理结果中",
+  "@subagentPreparingOutput": {
+    "description": "子代理或协同成员仍在运行中、思考内容连续 20 秒以上没有新增时的状态提示。"
   }
 }

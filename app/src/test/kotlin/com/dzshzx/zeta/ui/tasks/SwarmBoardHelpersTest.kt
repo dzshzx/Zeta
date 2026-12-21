@@ -37,8 +37,8 @@ class SwarmBoardHelpersTest {
     fun alertSeverityMapsToStatusTone() {
         assertEquals(StatusTone.Error, alertSeverityTone("error"))
         assertEquals(StatusTone.Warning, alertSeverityTone("warning"))
+        assertEquals(StatusTone.Warning, alertSeverityTone("stuck"))
         assertNull(alertSeverityTone(""))
-        assertNull(alertSeverityTone("stuck"))
     }
 
     @Test

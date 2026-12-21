@@ -99,6 +99,7 @@ type agentTreeSnapEntry struct {
 	readMapStats    map[string]fsutil.FileStat
 	swarmStat       fsutil.FileStat
 	transcriptStats map[string]fsutil.FileStat
+	liveConvDBStats map[string]fsutil.FileStat
 	lastNow         time.Time
 	nextAlertAt     time.Time
 	snap            *sessionproto.AgentTreeSnapshot
@@ -166,6 +167,7 @@ func (r *AgentTreeReader) Forget(agyDir, sessionID string) {
 		subDir := subagentsDirPath(agyDir, nid)
 		r.cache.DeleteDir(subDir)
 		r.cache.DeleteTranscript(TranscriptPath(agyDir, nid))
+		r.cache.deleteConvDB(convDBPath(agyDir, nid))
 		r.cache.deleteSwarmSession(agyDir, nid)
 
 		prefix := subDir + string(os.PathSeparator)
@@ -261,7 +263,8 @@ func snapFSStatsMatch(prev *agentTreeSnapEntry) bool {
 		fileStatsMatch(prev.subagentFiles) &&
 		dirStatsMatch(prev.msgDirs) &&
 		fileStatsMatch(prev.readMapStats) &&
-		fileStatsMatch(prev.transcriptStats)
+		fileStatsMatch(prev.transcriptStats) &&
+		fileStatsMatch(prev.liveConvDBStats)
 }
 
 func dirStatsMatch(m map[string]fsutil.FileStat) bool {
@@ -349,7 +352,7 @@ func (r *AgentTreeReader) buildSessionTree(
 	stops := propagateTreeStops(sessionID, tree, db.rows, parentEndsMap, signals.stopAllByOwner)
 
 	builtByID, alerts, nextAlertAt := evaluateTreeNodes(
-		agyDir, tree, db.rows, trByID, tree.scans,
+		agyDir, r.cache, tree, db.rows, trByID, entry.transcriptStats, entry.liveConvDBStats, tree.scans,
 		swarmMembers, parentEndsMap, signals.msgErrors, signals.nodeSignals, stops, now,
 	)
 
@@ -369,6 +372,7 @@ func newAgentTreeSnapEntry(agyDir, sessionID string, now time.Time) *agentTreeSn
 		readMapStats:    map[string]fsutil.FileStat{},
 		swarmStat:       fsutil.StatFile(swarmMembersPath(agyDir, sessionID)),
 		transcriptStats: map[string]fsutil.FileStat{},
+		liveConvDBStats: map[string]fsutil.FileStat{},
 		lastNow:         now,
 	}
 }
@@ -621,9 +625,12 @@ func propagateTreeStops(
 
 func evaluateTreeNodes(
 	agyDir string,
+	cache *SharedCache,
 	tree agyDiscoveredTree,
 	rows map[string]dbSummaryRow,
 	trByID map[string]*transcriptSummary,
+	trStats map[string]fsutil.FileStat,
+	liveConvDBStats map[string]fsutil.FileStat,
 	scans map[string]*transcriptScanSnapshot,
 	swarmMembers map[string]bool,
 	parentEndsMap map[string]subagentEnds,
@@ -660,6 +667,11 @@ func evaluateTreeNodes(
 			stops.killed[nid], stops.ancestorKilled[nid], stops.effectiveStopAll[nid],
 			hasRunningDesc[nid], hasWaitingDesc[nid], hasStoppedDesc[nid], now,
 		)
+		if cache != nil && res.status == sessionproto.AgentNodeRunning && !stops.killed[nid] && !stops.ancestorKilled[nid] {
+			var convDBNextAt time.Time
+			tr, convDBNextAt = cache.overlayLiveConvDB(agyDir, nid, tr, trStats[TranscriptPath(agyDir, nid)], now, liveConvDBStats)
+			recordNext(convDBNextAt)
+		}
 		recordNext(res.failNextAt)
 		propagateDescendantFlags(pid, nid, res.status, hasRunningDesc, hasWaitingDesc, hasStoppedDesc)
 
@@ -995,7 +1007,7 @@ func assembleTreeNode(
 	failure *sessionproto.AgentFailure,
 ) sessionproto.AgentTreeNode {
 	typeName, role, label, model, effort := resolveNodeIdentity(agyDir, dn, row, hasRow, tr)
-	steps, activity, activityKind, summary, trMtimeMs, updatedAt := nodeTranscriptMetrics(row, hasRow, tr, status)
+	steps, activity, activityKind, activityMsg, summary, trMtimeMs, updatedAt := nodeTranscriptMetrics(row, hasRow, tr, status)
 	if status == sessionproto.AgentNodeCompleted {
 		if summary == "" && nodeSig.replySummary != "" {
 			summary = nodeSig.replySummary
@@ -1032,6 +1044,7 @@ func assembleTreeNode(
 		ToolUses:        toolUses,
 		Activity:        activity,
 		ActivityKind:    activityKind,
+		ActivityMsg:     activityMsg,
 		Summary:         summary,
 		Failure:         failure,
 		SpawnStepIndex:  dn.spawnStepIndex,
@@ -1046,7 +1059,7 @@ func nodeTranscriptMetrics(
 	hasRow bool,
 	tr *transcriptSummary,
 	status string,
-) (steps int, activity, activityKind, summary string, trMtimeMs, updatedAt int64) {
+) (steps int, activity, activityKind string, activityMsg *locales.Msg, summary string, trMtimeMs, updatedAt int64) {
 	if tr != nil {
 		steps = tr.Steps
 		trMtimeMs = tr.MtimeNs / int64(time.Millisecond)
@@ -1054,6 +1067,7 @@ func nodeTranscriptMetrics(
 		if status == sessionproto.AgentNodeRunning {
 			activity = tr.Activity
 			activityKind = tr.ActivityKind
+			activityMsg = tr.ActivityMsg.Clone()
 		}
 		if tr.LastAnswer != "" {
 			summary = fsutil.TruncateRunes(strings.TrimSpace(tr.LastAnswer), sessionproto.AgentNodeSummaryMaxRunes)
@@ -1065,7 +1079,7 @@ func nodeTranscriptMetrics(
 	if updatedAt == 0 && hasRow {
 		updatedAt = parseISOMillis(row.LastModifiedTime)
 	}
-	return steps, activity, activityKind, summary, trMtimeMs, updatedAt
+	return steps, activity, activityKind, activityMsg, summary, trMtimeMs, updatedAt
 }
 
 func (r *AgentTreeReader) loadSubagentRegs(subDir string, names []string, statOut map[string]fsutil.FileStat) []subagentRegLoaded {
@@ -1540,18 +1554,24 @@ func (r *AgentTreeReader) inspectStandaloneRoot(agyDir, parentID, rootID string)
 	}
 
 	childSnap := r.ReadSummary(agyDir, rootID)
+	trPath := TranscriptPath(agyDir, rootID)
+	trStat := fsutil.StatFile(trPath)
 	tr, _ := r.cache.ReadTranscriptSummary(agyDir, rootID)
 	scan := r.cache.ReadIncrementalScan(agyDir, rootID)
 
 	lastStepAt := nodeEffectiveLastStepAt(tr, row, hasRow, nodeSig)
 	isKilled := (reg != nil && reg.State == "SUBAGENT_STATE_KILLED") || (hasRow && bool(row.Killed)) || pEnds.killed[rootID]
 	descendants, hasRunningDesc, hasWaitingDesc, hasStoppedDesc := summarizeChildSnapStatuses(childSnap)
+	now := r.now()
 	res := evaluateSingleNode(
 		rootID, lastStepAt, regMtimeNs, "",
 		db.rows, row, hasRow, tr, pEnds, msgErr, nodeSig,
 		isKilled, false, stopAllAt,
-		hasRunningDesc, hasWaitingDesc, hasStoppedDesc, r.now(),
+		hasRunningDesc, hasWaitingDesc, hasStoppedDesc, now,
 	)
+	if res.status == sessionproto.AgentNodeRunning && !isKilled {
+		tr, _ = r.cache.overlayLiveConvDB(agyDir, rootID, tr, trStat, now, nil)
+	}
 
 	dn := &discoveredNode{id: rootID, parentID: parentID, depth: 1, reg: reg}
 	rootNode := assembleTreeNode(agyDir, dn, row, hasRow, tr, scan, false, nodeSig, res.status, res.waitReason, isKilled, res.failure)

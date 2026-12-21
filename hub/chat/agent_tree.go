@@ -386,10 +386,13 @@ func AgentTreeTitle(mode, boostKind, fallbackTitle, lang string) string {
 	return msgs.AgentTreeDefaultTitle()
 }
 
-// DisplayStatusText 返回节点在卡片上展示的状态词：额度耗尽时优先说「额度用完」，否则按展示态出字，认不出的状态码照原样。
+// DisplayStatusText 返回节点在卡片上展示的状态词：额度耗尽或无进展时优先展示对应告警词，否则按展示态出字，认不出的状态码照原样。
 func (n AgentTreeBoardNode) DisplayStatusText(lang string) string {
-	if n.AlertSeverity == SwarmAlertSeverityWarning {
+	switch n.AlertSeverity {
+	case SwarmAlertSeverityWarning:
 		return locales.In(lang).SwarmMemberOutOfQuota()
+	case SwarmAlertSeverityStuck:
+		return locales.In(lang).SwarmMemberStuck()
 	}
 	return cmp.Or(n.State.Text(lang), strings.TrimSpace(n.Status))
 }
@@ -444,7 +447,7 @@ func (n AgentTreeBoardNode) Tone() string {
 	switch {
 	case n.AlertSeverity == SwarmAlertSeverityError:
 		return "error"
-	case n.AlertSeverity == SwarmAlertSeverityWarning:
+	case n.AlertSeverity == SwarmAlertSeverityWarning, n.AlertSeverity == SwarmAlertSeverityStuck:
 		return "warning"
 	case n.State == AgentStateFailed:
 		return "error"
@@ -1003,8 +1006,8 @@ func projectAgentTreeAlerts(raw []coreapi.AgentTreeAlert) ([]AgentTreeBoardAlert
 			AgentTreeAlert: a,
 			Severity:       sev,
 		})
-		if a.NodeID != "" && sev != "" && sevByNode[a.NodeID] != SwarmAlertSeverityError {
-			sevByNode[a.NodeID] = sev
+		if a.NodeID != "" && sev != "" {
+			sevByNode[a.NodeID] = mergeSwarmSeverity(sevByNode[a.NodeID], sev)
 		}
 	}
 	return alerts, sevByNode

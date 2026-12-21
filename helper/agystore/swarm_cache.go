@@ -13,6 +13,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 const (
@@ -290,6 +292,7 @@ type transcriptSummary struct {
 	Steps        int
 	Activity     string
 	ActivityKind string
+	ActivityMsg  *locales.Msg
 	Model        string
 	Effort       string
 	LastAnswer   string
@@ -432,10 +435,10 @@ func extractThinkingHeading(thinking string) string {
 		return ""
 	}
 	matches := thinkingHeadingRe.FindAllStringSubmatch(thinking, -1)
-	if len(matches) == 0 {
-		return ""
+	if len(matches) > 0 {
+		return oneLineText(matches[len(matches)-1][1], 96)
 	}
-	return oneLineText(matches[len(matches)-1][1], 96)
+	return sessionproto.ClipRunes(sessionproto.ThinkingPreviewLine(thinking), 96)
 }
 
 // evalPlannerTurnEnded 判定在倒序扫描中遇到的首条 PLANNER_RESPONSE 是否代表本轮已停止（main.mjs turnEnded），

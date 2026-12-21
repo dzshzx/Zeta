@@ -107,3 +107,56 @@ func TestWorkStepExitCodeDisplay(t *testing.T) {
 		t.Fatalf("英文界面退出码为 0 的失败步骤应回退显示 Failed，实际文字：%q", tt.Texts())
 	}
 }
+
+func TestThinkingStallHints(t *testing.T) {
+	now := time.UnixMilli(100_000)
+	ch := New()
+	ch.Now = func() time.Time { return now }
+
+	// 1. 0 字首包等待 >= 20s 显示「等待回复 · 0:25」
+	emptyThink := items.Item{
+		ID:   "w-empty",
+		Kind: items.Work,
+		Steps: []items.Step{
+			{ID: "t-empty", Kind: items.Thinking, Thinking: true, StartedAt: 100_000, Text: ""},
+		},
+	}
+	ch.SetItems([]items.Item{emptyThink})
+	tt := tester.New(t, func() { ch.View() }, 900, 600)
+	tt.Frame()
+	if tt.HasText("等待回复") {
+		t.Fatalf("未满 20s 不应显示等待回复：%q", tt.Texts())
+	}
+	now = time.UnixMilli(125_000)
+	tt.Advance(25 * time.Second)
+	if !tt.HasText("等待回复 · 0:25") {
+		t.Fatalf("0 字停顿 25s 应显示「等待回复 · 0:25」，实际文字：%q", tt.Texts())
+	}
+
+	// 2. 已有正文后停顿 >= 20s 显示「已等待 X 秒」
+	ch.WaitingPrompt = false
+	ch.SetItems([]items.Item{
+		{
+			ID:   "w-text",
+			Kind: items.Work,
+			Steps: []items.Step{
+				{ID: "t-text", Kind: items.Thinking, Thinking: true, StartedAt: 100_000, Text: "分析索引结构"},
+			},
+		},
+	})
+	tt.Frame()
+	now = time.UnixMilli(170_000)
+	tt.Advance(45 * time.Second)
+	if !tt.HasText("已等待 45 秒") {
+		t.Fatalf("有字停顿 45s 应显示「已等待 45 秒」，实际文字：%q", tt.Texts())
+	}
+
+	// 3. WaitingPrompt 时不显示停顿提示并重置追踪
+	ch.WaitingPrompt = true
+	if got := ch.runningStepElapsedText("zh-Hans", true, 70_000, 45_000, false); got != "1 分 10 秒" {
+		t.Fatalf("WaitingPrompt 时应回退普通耗时，got=%q", got)
+	}
+	if st, _ := ch.trackThinkingProgress(&items.Step{ID: "t-text", Kind: items.Thinking, Thinking: true, Text: "分析索引结构"}, 170_000); st != 0 {
+		t.Fatalf("WaitingPrompt 时应重置停顿计时，got=%d", st)
+	}
+}

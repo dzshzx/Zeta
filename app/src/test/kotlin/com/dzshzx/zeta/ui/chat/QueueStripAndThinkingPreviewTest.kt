@@ -11,11 +11,14 @@ import com.dzshzx.zeta.core.ThinkingStep
 import com.dzshzx.zeta.core.ToolLook
 import com.dzshzx.zeta.core.ToolStatus
 import com.dzshzx.zeta.core.ToolStep
+import com.dzshzx.zeta.core.WallClock
 import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.conv.ConvMessage
+import com.dzshzx.zeta.core.formatElapsed
 import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.TestNow
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.markdown.MarkdownInlineStyle
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
@@ -494,5 +497,47 @@ class QueueStripAndThinkingPreviewTest : ComposeUiTest() {
             }
                 .isSuccess
         }
+    }
+
+    @Test
+    fun thinkingStalledTracksProgressPausesAndFormatsLabels() {
+        var now = TestNow
+        WallClock.source = { now }
+        var stepText by mutableStateOf("")
+        var paused by mutableStateOf(false)
+        var stalled: Int? = null
+        val step = ThinkingStep("th-stall", "", running = true, seconds = null)
+        compose.setContent {
+            ZetaTheme {
+                stalled = rememberThinkingStalled(step, { stepText }, paused)
+            }
+        }
+        compose.waitForIdle()
+        assertNull(stalled)
+
+        // 推进 25 秒，0 字首包等待触发
+        now = TestNow + 25_000L
+        advanceUi(25_000L)
+        assertEquals(25, stalled)
+        assertEquals(
+            "${Strings.chatWaitingReply()} · ${formatElapsed(25_000L)}",
+            thinkingStalledLabel(25, hasText = false),
+        )
+        assertEquals(Strings.chatWaitedSeconds(45), thinkingStalledLabel(45, hasText = true))
+
+        // 新字推进后清零停顿
+        stepText = "正在核对索引"
+        advanceUi(1_000L)
+        assertNull(stalled)
+
+        // 再停顿 20 秒触发已等待提示
+        now += 20_000L
+        advanceUi(20_000L)
+        assertEquals(20, stalled)
+
+        // paused 时返回 null
+        paused = true
+        compose.waitForIdle()
+        assertNull(stalled)
     }
 }

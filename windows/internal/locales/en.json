@@ -1409,5 +1409,7 @@
   "settingsArchivedAutomations": "Archived automations",
   "settingsArchivedAutomationsFooter": "Historical scheduled tasks and notification rules migrated from an older version. They are disabled, read-only, and never run.",
   "settingsArchivedScheduledTask": "Scheduled task · {harness}",
-  "settingsArchivedNotifyRule": "Notification rule · {harness}"
+  "settingsArchivedNotifyRule": "Notification rule · {harness}",
+  "chatWaitingReply": "Waiting · {elapsed}",
+  "chatThinkingWaited": "{seconds, plural, one {Waited # second} other {Waited # seconds}}"
 }

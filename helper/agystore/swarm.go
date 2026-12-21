@@ -134,6 +134,7 @@ type swarmCacheEntry struct {
 	lastGoodExternalStat swarmExternalStat
 	lastGoodDerived      *derivedBoardState
 	lastGoodTranscripts  []*transcriptSummary
+	lastGoodConvDBStats  map[string]fsutil.FileStat
 	lastGoodNow          time.Time
 	nextAlertAt          time.Time
 }
@@ -153,6 +154,9 @@ func (e *swarmCacheEntry) canReuseLastGood(
 		return false
 	}
 	if !slices.Equal(e.lastGoodTranscripts, trs) {
+		return false
+	}
+	if !fileStatsMatch(e.lastGoodConvDBStats) {
 		return false
 	}
 	if now.Before(e.lastGoodNow) {
@@ -304,7 +308,8 @@ func (r *SwarmReader) Read(agyDir, sessionID string) *SwarmSnapshot {
 	parentEnds := parentSubagentEnds(agyDir, sessionID)
 	msgErrors, stopAllAt := r.readParentMessageSignals(agyDir, sessionID)
 	head := boardHeadSeq(rawMsgs)
-	members, alerts, workingCount, nextAlertAt := buildMemberDetails(agyDir, sessionID, roster, names, rawMsgs, derived, trs, rows, parentEnds, msgErrors, stopAllAt, head, now)
+	convDBStats := map[string]fsutil.FileStat{}
+	members, alerts, workingCount, nextAlertAt := buildMemberDetails(agyDir, sessionID, r.cache, roster, names, rawMsgs, derived, trs, convDBStats, rows, parentEnds, msgErrors, stopAllAt, head, now)
 
 	snap := &SwarmSnapshot{
 		SessionID:    sessionID,
@@ -337,6 +342,7 @@ func (r *SwarmReader) Read(agyDir, sessionID string) *SwarmSnapshot {
 	entry.lastGoodExternalStat = extStat
 	entry.lastGoodDerived = derived
 	entry.lastGoodTranscripts = trs
+	entry.lastGoodConvDBStats = convDBStats
 	entry.lastGoodNow = now
 	entry.nextAlertAt = nextAlertAt
 	return snap
@@ -489,11 +495,13 @@ func (r *SwarmReader) readParentMessageSignals(agyDir, sessionID string) (map[st
 
 func buildMemberDetails(
 	agyDir, sessionID string,
+	cache *SharedCache,
 	roster rawSwarmRoster,
 	names []string,
 	rawMsgs []rawBoardMsg,
 	derived *derivedBoardState,
 	trs []*transcriptSummary,
+	convDBStats map[string]fsutil.FileStat,
 	rows map[string]dbSummaryRow,
 	parentEnds subagentEnds,
 	msgErrors map[string]subagentError,
@@ -516,7 +524,7 @@ func buildMemberDetails(
 			continue
 		}
 		tr := trs[i]
-		detail, trMtimeNs, failNextAt := buildMemberDetail(agyDir, sessionID, name, m, tr, rows, parentEnds, msgErrors, stopAllAt, rawMsgs, derived, head, now)
+		detail, trMtimeNs, failNextAt := buildMemberDetail(agyDir, sessionID, cache, name, m, tr, convDBStats, rows, parentEnds, msgErrors, stopAllAt, rawMsgs, derived, head, now)
 		members = append(members, detail)
 		if !detail.Killed && !detail.IsRoleWorker && detail.Role != "coordinator" && detail.Status == "working" {
 			workingCount++
@@ -540,9 +548,12 @@ func buildMemberDetails(
 }
 
 func buildMemberDetail(
-	agyDir, sessionID, name string,
+	agyDir, sessionID string,
+	cache *SharedCache,
+	name string,
 	m *rawSwarmMember,
 	tr *transcriptSummary,
+	convDBStats map[string]fsutil.FileStat,
 	rows map[string]dbSummaryRow,
 	parentEnds subagentEnds,
 	msgErrors map[string]subagentError,
@@ -570,6 +581,14 @@ func buildMemberDetail(
 		!stopAllAt.IsZero() && !isResumedAfterStopAll(lastStepAt, regMtimeNs, "", time.Time{}, stopAllAt)
 	status := memberStatusOf(killed, stop.stopped, m.WakeMode, tr, stoppedByNotice)
 
+	var convDBNextAt time.Time
+	if cache != nil && status == "working" && !killed && !stoppedByNotice &&
+		stop.stopped != SubagentFailed && stop.stopped != SubagentStopped &&
+		!hasTerminalTranscriptError(tr) && IsSessionID(m.ConversationID) {
+		trStat := fsutil.StatFile(TranscriptPath(agyDir, m.ConversationID))
+		tr, convDBNextAt = cache.overlayLiveConvDB(agyDir, m.ConversationID, tr, trStat, now, convDBStats)
+	}
+
 	unread := max(0, head-m.LastReadSeq)
 	var effChannels []string
 	if len(derived.channels) > 0 {
@@ -592,6 +611,9 @@ func buildMemberDetail(
 
 	ps := derived.posts[name]
 	failure, failNextAt := resolveMemberFailure(tr, stop, killed, now)
+	if !convDBNextAt.IsZero() && (failNextAt.IsZero() || convDBNextAt.Before(failNextAt)) {
+		failNextAt = convDBNextAt
+	}
 	return SwarmMemberDetail{
 		Name:               name,
 		ConversationID:     m.ConversationID,

@@ -116,6 +116,63 @@ class ComposerStatusLaneTest : ComposeUiTest() {
     }
 
     @Test
+    fun agentDockShowsCollapsedActivityAndExpandedDetail() {
+        val runtime = Fixtures.readyRuntime(app)
+        var expanded by mutableStateOf(false)
+        val rows =
+            listOf(
+                SheetRow(
+                    title = "调研子代理",
+                    detail = "正在排查 SQLite WAL 读取",
+                    status = "运行中",
+                    statusTone = StatusTone.Running,
+                    target = SheetTarget.Subagent("s1"),
+                    agent =
+                        AgentTiming(
+                            "s1",
+                            active = true,
+                            waiting = false,
+                            startedAt = TestNow,
+                            endedAt = 0L,
+                        ),
+                    fullStatus = "运行中",
+                ),
+            )
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme {
+                    AgentDock(
+                        LaneAgentSummary(
+                            "1 个代理",
+                            "读取 convdb.go",
+                            StatusTone.Running,
+                            false,
+                            1,
+                            true,
+                        ),
+                        expanded,
+                        onToggle = { expanded = !expanded },
+                        onAll = {},
+                        modifier = Modifier,
+                    ) {
+                        rows
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("1 个代理").assertIsDisplayed()
+        compose.onNodeWithText("读取 convdb.go").assertIsDisplayed()
+        compose.onAllNodesWithText("正在排查 SQLite WAL 读取").assertCountEquals(0)
+
+        compose.runOnIdle { expanded = true }
+        compose.waitForIdle()
+        compose.onNodeWithText("调研子代理").assertIsDisplayed()
+        compose.onNodeWithText("正在排查 SQLite WAL 读取").assertIsDisplayed()
+        compose.onAllNodesWithText("读取 convdb.go").assertCountEquals(0)
+    }
+
+    @Test
     fun todoProgressFractionMatchesPositionOverTotal() {
         assertEquals(0f, todoProgressFraction(0, 0), 0.0001f)
         assertEquals(0.2f, todoProgressFraction(1, 5), 0.0001f)

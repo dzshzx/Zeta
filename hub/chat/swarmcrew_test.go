@@ -34,7 +34,7 @@ func TestSwarmCrew(t *testing.T) {
 		t.Errorf("队伍\n%+v\n要\n%+v", got, want)
 	}
 	s.Swarm.Members[2].AlertKind = "stuck"
-	if m := s.SwarmCrew("zh-Hans").Members[1]; !m.Working || m.Alert != "无进展" || m.AlertSeverity != SwarmAlertSeverityWarning {
+	if m := s.SwarmCrew("zh-Hans").Members[1]; !m.Working || m.Alert != "无进展" || m.AlertSeverity != SwarmAlertSeverityStuck {
 		t.Errorf("卡住的成员：%+v", m)
 	}
 	if bg := s.BackgroundStatus(false); bg.Kind != BackgroundKindSwarm || bg.Running != 1 || bg.Rest != 0 {

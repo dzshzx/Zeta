@@ -4325,4 +4325,11 @@ object CoreStrings {
      * 思考强度的一档。
      */
     fun effortMax(): String = catalog.say("effortMax")
+
+    /**
+     * 「整理结果中」
+     *
+     * 子代理或协同成员仍在运行中、思考内容连续 20 秒以上没有新增时的状态提示。
+     */
+    fun subagentPreparingOutput(): String = catalog.say("subagentPreparingOutput")
 }

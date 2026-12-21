@@ -169,9 +169,11 @@ type Chat struct {
 	// thumbnails 是仍挂在虚拟列表里的缩略图，打开或收起看图器时读取它当前的窗口坐标。
 	thumbnails map[string]ui.Element
 	// workLen 记录各工作组最近一次渲染时的步数，用于在流式 1→2 步增长时迁移展开状态键；
-	// workRunning 保留当前工作组的运行区元素，查询时读取它在窗口中的位置。
-	workLen     map[string]int
-	workRunning map[int]ui.Element
+	// workRunning 保留当前工作组的运行区元素，查询时读取它在窗口中的位置；
+	// thinkingProgress 追踪运行中思考步骤上次正文长度推进的时间，用于停顿提示。
+	workLen          map[string]int
+	workRunning      map[int]ui.Element
+	thinkingProgress map[string]thinkingProgressState
 	// hidden 是看图器正在从中放大或缩回去的缩略图。
 	hidden *ui.Signal[string]
 	// marks 是各条用户消息按 Markdown 着色的区间（按条目 id，usertext.go），原文或配色变了时重算。
@@ -182,6 +184,11 @@ type Chat struct {
 	wrapFallback bool
 }
 
+type thinkingProgressState struct {
+	lastLen       int
+	lastAdvanceMs int64
+}
+
 const loadAhead = 3
 
 // New 返回一个空的聊天列表：一打开就在底部，跟着新内容走。每个对话用一个，换对话时换一个新的
@@ -190,7 +197,7 @@ func New() *Chat {
 	ch := &Chat{open: map[string]*ui.Signal[bool]{}, changes: map[string]*changeView{}, extraChanges: map[string][]*changeView{}, rounds: map[string]int{}, allowed: map[string]bool{},
 		details: map[string]detailText{}, toolDetails: map[string]*DetailEntry{}, toolDetailsFull: map[string]*DetailEntry{}, outputWatchRefs: map[string]int{}, outputWatchActive: map[string]bool{},
 		marks: map[string]*widget.MarkdownCache{}, MermaidCache: NewMermaidCache(0), fallbackImages: NewImageStore(0),
-		saved: map[string]string{}, thumbnails: map[string]ui.Element{}, workLen: map[string]int{}, workRunning: map[int]ui.Element{},
+		saved: map[string]string{}, thumbnails: map[string]ui.Element{}, workLen: map[string]int{}, workRunning: map[int]ui.Element{}, thinkingProgress: map[string]thinkingProgressState{},
 		wrapFallback: true, scroll: ui.NewScrollState(), streams: map[string]*ui.Signal[string]{}, revision: ui.NewSignal(uint64(0)), hidden: ui.NewSignal(""), pendingRow: -1}
 	ch.turns.dialog = ui.NewSignal[*outline](nil)
 	ch.reading.rows = make(map[string]ui.Element)
@@ -420,6 +427,9 @@ func (ch *Chat) forgetStep(s items.Step) {
 	delete(ch.changes, s.ID)
 	delete(ch.extraChanges, s.ID)
 	delete(ch.details, s.ID)
+	if !s.Running() {
+		delete(ch.thinkingProgress, s.ID)
+	}
 	if e := ch.toolDetails[s.ID]; e != nil && e.staleWhenUpdated() {
 		delete(ch.toolDetails, s.ID)
 	}

@@ -616,5 +616,6 @@
   "effortMedium": "Medium",
   "effortHigh": "High",
   "effortXHigh": "Extra high",
-  "effortMax": "Max"
+  "effortMax": "Max",
+  "subagentPreparingOutput": "Preparing output"
 }

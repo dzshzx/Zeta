@@ -1,0 +1,402 @@
+package agystore
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
+	_ "modernc.org/sqlite"
+)
+
+const (
+	convDBCacheMaxEntries    = 1024
+	convDBQueryTimeout       = 120 * time.Millisecond
+	convDBMaxPayloadBytes    = 4 * 1024 * 1024
+	convDBThinkingStallAfter = 20 * time.Second
+
+	convDBStepTypePlanner  = 15
+	convDBStepStatusActive = 8
+	convDBStepFormatProto  = 0
+
+	convDBTailQuery = `SELECT idx, step_type, status, step_format, CASE WHEN LENGTH(step_payload) <= 4194304 THEN step_payload ELSE NULL END FROM steps ORDER BY idx DESC LIMIT 1`
+)
+
+var convDBURIPathEscaper = strings.NewReplacer("%", "%25", "?", "%3f", "#", "%23")
+
+func convDBPath(agyDir, convID string) string {
+	return filepath.Join(agyDir, "conversations", convID+".db")
+}
+
+func convDBReadOnlyDSN(path string) string {
+	escaped := convDBURIPathEscaper.Replace(filepath.ToSlash(path))
+	// Windows UNC 路径（//server/share/...）需显式使用空 authority（file:////server/share/...）。
+	if strings.HasPrefix(escaped, "//") && !strings.HasPrefix(escaped, "///") {
+		return fmt.Sprintf("file://%s?mode=ro&_pragma=busy_timeout(80)&_pragma=query_only(1)", escaped)
+	}
+	return fmt.Sprintf("file:%s?mode=ro&_pragma=busy_timeout(80)&_pragma=query_only(1)", escaped)
+}
+
+type liveToolCall struct {
+	id   string
+	name string
+	args string
+}
+
+type livePlannerStep struct {
+	idx       int64
+	thinking  string
+	response  string
+	toolCalls []liveToolCall
+}
+
+type convDBSig struct {
+	idx       int64
+	thinkLen  int
+	respLen   int
+	toolCount int
+}
+
+func (s livePlannerStep) sig() convDBSig {
+	return convDBSig{
+		idx:       s.idx,
+		thinkLen:  len(s.thinking),
+		respLen:   len(s.response),
+		toolCount: len(s.toolCalls),
+	}
+}
+
+type convDBCacheEntry struct {
+	dbStat           fsutil.FileStat
+	walStat          fsutil.FileStat
+	ok               bool
+	step             livePlannerStep
+	sig              convDBSig
+	contentChangedAt time.Time
+}
+
+func readVarint(b []byte) (val uint64, rest []byte, ok bool) {
+	var shift uint
+	for i := 0; i < len(b); i++ {
+		if shift >= 64 {
+			return 0, nil, false
+		}
+		c := b[i]
+		if shift == 63 && c > 1 {
+			return 0, nil, false
+		}
+		val |= uint64(c&0x7f) << shift
+		if c < 0x80 {
+			return val, b[i+1:], true
+		}
+		shift += 7
+	}
+	return 0, nil, false
+}
+
+func consumeProtoField(b []byte) (fieldNum uint64, wireType uint64, data []byte, rest []byte, ok bool) {
+	tag, rem, ok := readVarint(b)
+	if !ok {
+		return 0, 0, nil, nil, false
+	}
+	fieldNum = tag >> 3
+	wireType = tag & 0x7
+	if fieldNum == 0 {
+		return 0, 0, nil, nil, false
+	}
+	switch wireType {
+	case 0: // varint
+		_, next, ok := readVarint(rem)
+		if !ok {
+			return 0, 0, nil, nil, false
+		}
+		return fieldNum, wireType, nil, next, true
+	case 1: // 64-bit
+		if len(rem) < 8 {
+			return 0, 0, nil, nil, false
+		}
+		return fieldNum, wireType, rem[:8], rem[8:], true
+	case 2: // length-delimited
+		n, body, ok := readVarint(rem)
+		if !ok || n > uint64(len(body)) {
+			return 0, 0, nil, nil, false
+		}
+		sz := int(n)
+		return fieldNum, wireType, body[:sz], body[sz:], true
+	case 5: // 32-bit
+		if len(rem) < 4 {
+			return 0, 0, nil, nil, false
+		}
+		return fieldNum, wireType, rem[:4], rem[4:], true
+	default:
+		return 0, 0, nil, nil, false
+	}
+}
+
+func parseLiveToolCall(b []byte) (liveToolCall, bool) {
+	var tc liveToolCall
+	for len(b) > 0 {
+		num, wire, data, rem, ok := consumeProtoField(b)
+		if !ok {
+			return liveToolCall{}, false
+		}
+		b = rem
+		if wire != 2 {
+			continue
+		}
+		switch num {
+		case 1:
+			tc.id = strings.ToValidUTF8(string(data), "")
+		case 2:
+			tc.name = strings.ToValidUTF8(string(data), "")
+		case 3:
+			tc.args = strings.ToValidUTF8(string(data), "")
+		}
+	}
+	return tc, true
+}
+
+func parseLivePlannerBody(b []byte) (livePlannerStep, bool) {
+	var step livePlannerStep
+	for len(b) > 0 {
+		num, wire, data, rem, ok := consumeProtoField(b)
+		if !ok {
+			return livePlannerStep{}, false
+		}
+		b = rem
+		if wire != 2 {
+			continue
+		}
+		switch num {
+		case 1:
+			step.response = strings.ToValidUTF8(string(data), "")
+		case 3:
+			step.thinking = strings.ToValidUTF8(string(data), "")
+		case 7:
+			tc, ok := parseLiveToolCall(data)
+			if !ok {
+				return livePlannerStep{}, false
+			}
+			step.toolCalls = append(step.toolCalls, tc)
+		}
+	}
+	return step, true
+}
+
+// parseLivePlannerStep 以零外部依赖、无 panic 的最小 Protobuf wire 解析器读取顶层 field 20。
+// 任何畸形字段或未知 wire type 均静默返回 false（fail-open）。
+func parseLivePlannerStep(payload []byte) (livePlannerStep, bool) {
+	if len(payload) == 0 || len(payload) > convDBMaxPayloadBytes {
+		return livePlannerStep{}, false
+	}
+	var (
+		found bool
+		out   livePlannerStep
+	)
+	rem := payload
+	for len(rem) > 0 {
+		num, wire, data, next, ok := consumeProtoField(rem)
+		if !ok {
+			return livePlannerStep{}, false
+		}
+		rem = next
+		if num == 20 && wire == 2 {
+			body, ok := parseLivePlannerBody(data)
+			if !ok {
+				return livePlannerStep{}, false
+			}
+			out = body
+			found = true
+		}
+	}
+	if !found {
+		return livePlannerStep{}, false
+	}
+	return out, true
+}
+
+func readLivePlannerStepSQLite(dbPath string) (livePlannerStep, bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), convDBQueryTimeout)
+	defer cancel()
+
+	sqlDB, err := sql.Open("sqlite", convDBReadOnlyDSN(dbPath))
+	if err != nil {
+		return livePlannerStep{}, false
+	}
+	sqlDB.SetMaxOpenConns(1)
+	sqlDB.SetMaxIdleConns(0)
+	defer sqlDB.Close()
+
+	var (
+		idx, stepType, status, stepFormat int64
+		payload                           []byte
+	)
+	if err := sqlDB.QueryRowContext(ctx, convDBTailQuery).Scan(&idx, &stepType, &status, &stepFormat, &payload); err != nil {
+		return livePlannerStep{}, false
+	}
+	if stepType != convDBStepTypePlanner || status != convDBStepStatusActive || stepFormat != convDBStepFormatProto || len(payload) == 0 {
+		return livePlannerStep{}, false
+	}
+	parsed, ok := parseLivePlannerStep(payload)
+	if !ok {
+		return livePlannerStep{}, false
+	}
+	parsed.idx = idx
+	return parsed, true
+}
+
+func (c *SharedCache) deleteConvDB(dbPath string) {
+	c.convDBMu.Lock()
+	delete(c.convDBs, dbPath)
+	c.convDBMu.Unlock()
+}
+
+func (c *SharedCache) readLiveConvDB(dbPath string, dbStat, walStat fsutil.FileStat, now time.Time) (step livePlannerStep, contentChangedAt time.Time, ok bool) {
+	c.convDBMu.Lock()
+	hit := c.convDBs[dbPath]
+	if hit != nil && hit.dbStat == dbStat && hit.walStat == walStat {
+		step, contentChangedAt, ok = hit.step, hit.contentChangedAt, hit.ok
+		c.convDBMu.Unlock()
+		return step, contentChangedAt, ok
+	}
+	c.convDBMu.Unlock()
+
+	parsed, parsedOK := readLivePlannerStepSQLite(dbPath)
+	sig := parsed.sig()
+
+	c.convDBMu.Lock()
+	if prev := c.convDBs[dbPath]; parsedOK && prev != nil && prev.ok && prev.sig == sig && !prev.contentChangedAt.IsZero() {
+		contentChangedAt = prev.contentChangedAt
+	} else if parsedOK {
+		contentChangedAt = now
+	}
+	if len(c.convDBs) >= convDBCacheMaxEntries {
+		clear(c.convDBs)
+	}
+	c.convDBs[dbPath] = &convDBCacheEntry{
+		dbStat:           dbStat,
+		walStat:          walStat,
+		ok:               parsedOK,
+		step:             parsed,
+		sig:              sig,
+		contentChangedAt: contentChangedAt,
+	}
+	c.convDBMu.Unlock()
+	return parsed, contentChangedAt, parsedOK
+}
+
+func describeLiveToolCalls(calls []liveToolCall) string {
+	label := ""
+	for _, tc := range calls {
+		if tc.name == "swarm_wait" {
+			return ""
+		}
+		var args map[string]json.RawMessage
+		if trimmed := strings.TrimSpace(tc.args); trimmed != "" {
+			_ = json.Unmarshal([]byte(trimmed), &args)
+		}
+		if d := describeSwarmToolCall(swarmTranscriptCall{Name: tc.name, Args: args}); d != "" {
+			label = d
+		}
+	}
+	return label
+}
+
+func statConvDBPair(agyDir, convID string) (dbPath string, dbStat, walStat fsutil.FileStat) {
+	dbPath = convDBPath(agyDir, convID)
+	dbStat = fsutil.StatFile(dbPath)
+	walStat = fsutil.StatFile(dbPath + "-wal")
+	return dbPath, dbStat, walStat
+}
+
+func convDBNewerThanTranscript(dbStat, walStat, trStat fsutil.FileStat) bool {
+	if !dbStat.Exists || !dbStat.Regular || dbStat.Size <= 0 {
+		return false
+	}
+	if !trStat.Exists {
+		return true
+	}
+	return max(dbStat.MtimeNs, walStat.MtimeNs) > trStat.MtimeNs
+}
+
+func applyLivePlannerStep(base *transcriptSummary, step livePlannerStep, contentChangedAt, now time.Time) (out *transcriptSummary, nextAt time.Time) {
+	if base != nil {
+		cp := *base
+		out = &cp
+	} else {
+		out = &transcriptSummary{}
+	}
+	if step.idx >= 0 {
+		out.Steps = max(out.Steps, int(step.idx)+1)
+	}
+	out.Idle = false
+	// 仅在 WAL 内容签名推进时更新有效活跃时间，消除正常长思考 >10m 的假 stuck 告警。
+	if !contentChangedAt.IsZero() && contentChangedAt.UnixNano() > out.MtimeNs {
+		out.MtimeNs = contentChangedAt.UnixNano()
+	}
+	switch {
+	case len(step.toolCalls) > 0:
+		if label := describeLiveToolCalls(step.toolCalls); label != "" {
+			out.Activity = label
+			out.ActivityKind = "tool"
+			out.ActivityMsg = nil
+		}
+	case step.response != "":
+		if resp := sessionproto.ClipRunes(sessionproto.ThinkingPreviewLine(step.response), 96); resp != "" {
+			out.Activity = resp
+			out.ActivityKind = "responding"
+			out.ActivityMsg = nil
+		}
+	case step.thinking != "":
+		if !contentChangedAt.IsZero() && now.Sub(contentChangedAt) >= convDBThinkingStallAfter {
+			msg := locales.M("subagentPreparingOutput")
+			out.Activity = msg.String()
+			out.ActivityMsg = &msg
+			out.ActivityKind = "thinking"
+			return out, time.Time{}
+		}
+		if line := extractThinkingHeading(step.thinking); line != "" {
+			out.Activity = line
+			out.ActivityKind = "thinking"
+			out.ActivityMsg = nil
+		}
+		if !contentChangedAt.IsZero() {
+			nextAt = contentChangedAt.Add(convDBThinkingStallAfter)
+		}
+	}
+	return out, nextAt
+}
+
+// overlayLiveConvDB 对活跃未终结子代理按只读 WAL 叠加实时思考/工具/输出状态。
+// 调用方可在 statsOut 非 nil 时收集 .db 与 -wal 的 FileStat 以穿透快照缓存。
+// 绝不原地修改缓存中的 *transcriptSummary；任何失败均 fail-open 返回原指针。
+func (c *SharedCache) overlayLiveConvDB(
+	agyDir, convID string,
+	tr *transcriptSummary,
+	trStat fsutil.FileStat,
+	now time.Time,
+	statsOut map[string]fsutil.FileStat,
+) (*transcriptSummary, time.Time) {
+	if agyDir == "" || !IsSessionID(convID) {
+		return tr, time.Time{}
+	}
+	dbPath, dbStat, walStat := statConvDBPair(agyDir, convID)
+	if statsOut != nil {
+		statsOut[dbPath] = dbStat
+		statsOut[dbPath+"-wal"] = walStat
+	}
+	if !convDBNewerThanTranscript(dbStat, walStat, trStat) {
+		return tr, time.Time{}
+	}
+	step, contentChangedAt, ok := c.readLiveConvDB(dbPath, dbStat, walStat, now)
+	if !ok {
+		return tr, time.Time{}
+	}
+	return applyLivePlannerStep(tr, step, contentChangedAt, now)
+}

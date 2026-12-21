@@ -16,10 +16,11 @@ import (
 	"github.com/dzshzx/Zeta/hub/locales"
 )
 
-// 协同工作板告警严重度取值（供两端统一着色与状态归类；空串表示卡住等非错误/额度类提示）。
+// 协同工作板告警严重度取值（供两端统一着色与状态归类；stuck 表示长时间无进展，橙点提示但不计入额度用完）。
 const (
 	SwarmAlertSeverityError   = "error"
 	SwarmAlertSeverityWarning = "warning"
+	SwarmAlertSeverityStuck   = "stuck"
 )
 
 // 协同工作板消息正文词法片段种类（行内代码、@提及、有效 #序号引用、普通文本）。
@@ -83,13 +84,15 @@ type SwarmBoard struct {
 	Messages          []SwarmBoardMessage    `json:"messages"`
 }
 
-// SwarmAlertSeverity 把告警种类归并为成员告警严重度：error -> error，quota -> warning，其余（如 stuck）为空串。
+// SwarmAlertSeverity 把告警种类归并为成员告警严重度：error -> error，quota -> warning，stuck -> stuck，其余为空串。
 func SwarmAlertSeverity(kind string) string {
 	switch strings.ToLower(strings.TrimSpace(kind)) {
 	case "error":
 		return SwarmAlertSeverityError
 	case "quota":
 		return SwarmAlertSeverityWarning
+	case "stuck":
+		return SwarmAlertSeverityStuck
 	default:
 		return ""
 	}
@@ -700,6 +703,9 @@ func mergeSwarmSeverity(cur, next string) string {
 	}
 	if cur == SwarmAlertSeverityWarning || next == SwarmAlertSeverityWarning {
 		return SwarmAlertSeverityWarning
+	}
+	if cur == SwarmAlertSeverityStuck || next == SwarmAlertSeverityStuck {
+		return SwarmAlertSeverityStuck
 	}
 	return ""
 }
