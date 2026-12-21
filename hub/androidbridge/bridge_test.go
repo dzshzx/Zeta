@@ -508,15 +508,23 @@ func TestBridgePhoneEventsAndPhoneReply(t *testing.T) {
 	}
 	link := h.dev.Chat(hostID)
 
+	// triggerPhoneProviderSync 异步发起 phone.register，与 conv.open 并发执行，须轮询等待两项都落到 link 上。
 	var openCall hubtest.Call
 	var sawRegister bool
-	for _, c := range link.Took() {
-		switch c.Method {
-		case "conv.open":
-			openCall = c
-		case "phone.register":
-			sawRegister = true
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		for _, c := range link.Took() {
+			switch c.Method {
+			case "conv.open":
+				openCall = c
+			case "phone.register":
+				sawRegister = true
+			}
 		}
+		if sawRegister && openCall.Method == "conv.open" {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 	convName := openCall.Conv()
 	if !sawRegister {
