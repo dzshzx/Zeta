@@ -489,6 +489,7 @@ class ScheduleRunnerTest {
         expectedTextPart: String,
     ) {
         assertNotNull("应发出定时任务通知", notification)
+        assertTrue("断言正文片段不能为空", expectedTextPart.isNotBlank())
         assertNull("不再附带脱敏 publicVersion", notification!!.publicVersion)
         val title = notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString()
         val text = notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
@@ -540,11 +541,12 @@ class ScheduleRunnerTest {
                     sessionId = null,
                     hint = "",
                 )
-            assertNotNull(runner.start(records, missingHostSpec, manual = false))
+            val reason = runner.start(records, missingHostSpec, manual = false)
+            assertNotNull(reason)
             val failNote =
                 shadowOf(app.getSystemService(NotificationManager::class.java))
                     .getNotification("test:t-fail", Notifier.ID_SCHEDULE)
-            assertSchedulePlaintext(failNote, taskName, "")
+            assertSchedulePlaintext(failNote, taskName, reason!!)
 
             // 2. syncPending() 锁屏仍保留任务名与待确认详情
             val runSpec =
