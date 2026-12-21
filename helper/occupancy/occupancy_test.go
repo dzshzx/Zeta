@@ -1030,3 +1030,42 @@ func TestListOwnersUseHostedCLIAndNativeCodexWriter(t *testing.T) {
 		t.Fatal("写锁消失后仍算活跃")
 	}
 }
+
+func TestEndElsewhereAndHandOffCancelOnContext(t *testing.T) {
+	rig := newTestRig(t, "zeta")
+	// 启用真实计时器路径，设置长宽限期，验证取消 ctx 后立即中止等待。
+	rig.mgr.sleep = nil
+	rig.mgr.now = time.Now
+	rig.mgr.cfg.EndGrace = 10 * time.Second
+	rig.mgr.cfg.HandoffGrace = 10 * time.Second
+	rig.mgr.pollInterval = 20 * time.Millisecond
+
+	rig.proc.add(401, &fakeProcEntry{
+		cmdline: []string{"codex", "resume", testSessA},
+	})
+	rig.proc.add(402, &fakeProcEntry{
+		cmdline:   []string{"agy"},
+		fdTargets: []string{rig.presenceLock(testSessB)},
+	})
+	rig.agyStatus[testSessB] = sessionproto.StatusIdle
+
+	ctx1, cancel1 := context.WithTimeout(context.Background(), 40*time.Millisecond)
+	defer cancel1()
+	start := time.Now()
+	if _, err := rig.mgr.EndElsewhereContext(ctx1, testSessA); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("EndElsewhereContext 取消返回 = %v，期望 DeadlineExceeded", err)
+	}
+	if elapsed := time.Since(start); elapsed >= 2*time.Second {
+		t.Fatalf("EndElsewhereContext 未及时响应取消，耗时 %v", elapsed)
+	}
+
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 40*time.Millisecond)
+	defer cancel2()
+	start = time.Now()
+	if _, err := rig.mgr.HandOffContext(ctx2, testSessB); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("HandOffContext 取消返回 = %v，期望 DeadlineExceeded", err)
+	}
+	if elapsed := time.Since(start); elapsed >= 2*time.Second {
+		t.Fatalf("HandOffContext 未及时响应取消，耗时 %v", elapsed)
+	}
+}

@@ -112,11 +112,12 @@ func NewConversations(e *harness.Env, quota *acctrpc.QuotaWatch, coreSettings *s
 			},
 		},
 		Coord: conv.SessionCoord{
-			Occupant:     e.Occupancy,
-			Handoff:      e.HandOff,
-			ClientDevice: h.device,
-			ClientLang:   h.lang,
-			PhoneCancel:  phone.Cancel,
+			Occupant:       e.Occupancy,
+			Handoff:        e.HandOff,
+			HandoffContext: e.HandOffContext,
+			ClientDevice:   h.device,
+			ClientLang:     h.lang,
+			PhoneCancel:    phone.Cancel,
 		},
 		Settings: func() sessionproto.CoreSettings {
 			if coreSettings != nil {

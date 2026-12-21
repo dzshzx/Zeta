@@ -5,10 +5,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/core"
@@ -24,7 +26,7 @@ const (
 	serveProtocol    = core.Protocol
 	serveIdle        = 90 * time.Second
 	coreWriteTimeout = 30 * time.Second
-	handoverWait     = 10 * time.Second
+	handoverWait     = 30 * time.Second
 )
 
 type serveRequest struct {
@@ -392,6 +394,13 @@ func dialCore(e *harness.Env, o *serveOut) (*coreLink, error) {
 	mine := buildInfo().Build
 	deadline := time.Now().Add(handoverWait + core.StartWait)
 	for range 3 {
+		// 另一条 serve 若刚触发旧核心交班，core.sock 已摘除但旧核心仍在排空持锁；
+		// 先按交班预算等锁释放或新核心听上，避免 ConnectBefore 按 5s StartWait 提前超时。
+		if _, err := os.Lstat(p.Socket); errors.Is(err, os.ErrNotExist) {
+			if err := p.WaitForHandover(deadline.Add(-core.StartWait)); err != nil {
+				return nil, err
+			}
+		}
 		conn, theirs, err := core.ConnectBefore(p, exe, deadline)
 		if err != nil {
 			return nil, err
@@ -416,13 +425,22 @@ func handOver(conn net.Conn, p core.Paths, deadline time.Time) error {
 	defer conn.Close()
 	_ = conn.SetDeadline(deadline)
 	if _, err := conn.Write([]byte(`{"id":0,"method":"core.handover"}` + "\n")); err != nil {
-		return err
+		if !isPeerClosed(err) {
+			return fmt.Errorf("发送核心交班请求失败：%w", err)
+		}
+		return p.WaitForHandover(deadline)
 	}
 	if _, err := io.Copy(io.Discard, conn); err != nil {
-		return err
+		if !isPeerClosed(err) {
+			return fmt.Errorf("等待旧核心交班失败：%w", err)
+		}
 	}
 	// 断开连接后旧核心还要等待每个客户端收尾，锁释放后才能接班。
 	return p.WaitForHandover(deadline)
+}
+
+func isPeerClosed(err error) bool {
+	return errors.Is(err, syscall.EPIPE) || errors.Is(err, syscall.ECONNRESET)
 }
 
 func (l *coreLink) relay(o *serveOut) {

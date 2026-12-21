@@ -1,7 +1,9 @@
 package peerhub
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -271,5 +273,25 @@ func TestDelegatedChildBlockedFromReDelegatingAndScopeDiscovery(t *testing.T) {
 	})
 	if isErr || !strings.Contains(delTxt, `"del-1"`) {
 		t.Fatalf("父会话 delegate_task 失败: isErr=%v txt=%s", isErr, delTxt)
+	}
+}
+
+func TestPeerHubRejectsCanceledContext(t *testing.T) {
+	called := false
+	h := New(Options{
+		ZetaName: "zeta",
+		SenderByHostKey: func(string) (conv.PeerConvSummary, bool) {
+			called = true
+			return conv.PeerConvSummary{SessionID: "s1", Harness: sessionproto.HarnessAgy}, true
+		},
+	})
+	var _ core.ContextHandler = h
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := h.RequestContext(ctx, nil, core.Request{Method: "peer.call", Raw: json.RawMessage(`{}`)}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("已取消 ctx 应返回 context.Canceled，实际 %v", err)
+	}
+	if called {
+		t.Fatal("已取消 ctx 不应继续执行 peer.call")
 	}
 }

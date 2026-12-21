@@ -3,6 +3,7 @@ package peerhub
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -63,9 +64,17 @@ func New(opts Options) *Hub {
 }
 
 // Request 处理 core.Mux 分发来的 peer.* 请求。
-func (h *Hub) Request(_ *core.Client, r core.Request) (any, error) {
+func (h *Hub) Request(c *core.Client, r core.Request) (any, error) {
+	return h.RequestContext(context.Background(), c, r)
+}
+
+// RequestContext 实现 core.ContextHandler，在客户端断开或核心排空时取消在途 peer.* 请求。
+func (h *Hub) RequestContext(ctx context.Context, _ *core.Client, r core.Request) (any, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if r.Method == "peer.call" {
-		return h.handleCall(r.Raw)
+		return h.handleCall(ctx, r.Raw)
 	}
 	return nil, fmt.Errorf("unknown method %s", r.Method)
 }
@@ -85,7 +94,10 @@ type mcpRequest struct {
 	} `json:"params"`
 }
 
-func (h *Hub) handleCall(raw []byte) (any, error) {
+func (h *Hub) handleCall(ctx context.Context, raw []byte) (any, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	var p struct {
 		Host    string          `json:"host"`
 		Message json.RawMessage `json:"message"`
@@ -110,8 +122,11 @@ func (h *Hub) handleCall(raw []byte) (any, error) {
 	if sender.IsPeerDenied(req.Params.Name) {
 		return map[string]any{"response": json.RawMessage(toolError(req.ID, "当前回合权限规则已禁用该跨对话工具"))}, nil
 	}
-	result, err := h.dispatchTool(sender, req.Params.Name, req.Params.Arguments)
+	result, err := h.dispatchTool(ctx, sender, req.Params.Name, req.Params.Arguments)
 	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return nil, err
+		}
 		return map[string]any{"response": json.RawMessage(toolError(req.ID, err.Error()))}, nil
 	}
 	return map[string]any{"response": json.RawMessage(toolSuccess(req.ID, result))}, nil
@@ -134,14 +149,17 @@ func (h *Hub) extractHostKey(hostEnv string) string {
 	return key
 }
 
-func (h *Hub) dispatchTool(sender conv.PeerConvSummary, name string, args json.RawMessage) (any, error) {
+func (h *Hub) dispatchTool(ctx context.Context, sender conv.PeerConvSummary, name string, args json.RawMessage) (any, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	// 单层委派（depth=1）强制边界：委派子会话禁止再委派、禁止跨对话操控或发信
 	if sender.Delegated {
 		return nil, errors.New("单层委派子会话（depth=1）禁止调用跨对话或再委派工具")
 	}
 	switch name {
 	case "list_conversations":
-		return h.listConversations(sender, args)
+		return h.listConversations(ctx, sender, args)
 	case "send_to_conversation":
 		return h.sendToConversation(sender, args)
 	case "delegate_task":
@@ -170,7 +188,10 @@ type listedPeer struct {
 	Blocked     bool      `json:"blocked,omitempty"`
 }
 
-func (h *Hub) listConversations(sender conv.PeerConvSummary, raw json.RawMessage) (any, error) {
+func (h *Hub) listConversations(ctx context.Context, sender conv.PeerConvSummary, raw json.RawMessage) (any, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	var p struct {
 		Harness        string `json:"harness"`
 		IncludeOffline *bool  `json:"include_offline"`
@@ -187,6 +208,9 @@ func (h *Hub) listConversations(sender conv.PeerConvSummary, raw json.RawMessage
 	if includeOffline && h.opts.ScanOccupancy != nil {
 		blockedSet = h.opts.ScanOccupancy()
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	filter := listFilter{
 		selfSid:     sender.SessionID,
 		wantHarness: strings.TrimSpace(p.Harness),
@@ -196,7 +220,13 @@ func (h *Hub) listConversations(sender conv.PeerConvSummary, raw json.RawMessage
 	scopeCache := map[string]resolvedScope{}
 	out := h.collectActivePeers(filter, seen, scopeCache)
 	if includeOffline && len(out) < limit {
-		out = h.appendOfflinePeers(out, filter, seen, blockedSet, scopeCache, limit)
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		out = h.appendOfflinePeers(ctx, out, filter, seen, blockedSet, scopeCache, limit)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	if len(out) > limit {
 		out = out[:limit]
@@ -271,12 +301,12 @@ func (h *Hub) collectActivePeers(f listFilter, seen map[string]bool, cache map[s
 	return out
 }
 
-func (h *Hub) appendOfflinePeers(out []listedPeer, f listFilter, seen, blocked map[string]bool, cache map[string]resolvedScope, limit int) []listedPeer {
-	if h.opts.ListSessions == nil {
+func (h *Hub) appendOfflinePeers(ctx context.Context, out []listedPeer, f listFilter, seen, blocked map[string]bool, cache map[string]resolvedScope, limit int) []listedPeer {
+	if h.opts.ListSessions == nil || ctx.Err() != nil {
 		return out
 	}
 	for _, s := range h.opts.ListSessions(f.wantHarness, limit*2) {
-		if len(out) >= limit {
+		if len(out) >= limit || ctx.Err() != nil {
 			break
 		}
 		if seen[s.SessionID] || !f.accept(s.SessionID, s.Harness) {

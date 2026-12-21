@@ -38,6 +38,14 @@ type sessionParams struct {
 	UTCOffset *int     `json:"utc_offset"`
 
 	lang string
+	ctx  context.Context
+}
+
+func (p sessionParams) context() context.Context {
+	if p.ctx != nil {
+		return p.ctx
+	}
+	return context.Background()
 }
 
 type sessionMethod struct {
@@ -66,6 +74,13 @@ var (
 )
 
 func (h SessionOps) Request(c *core.Client, r core.Request) (any, error) {
+	return h.RequestContext(context.Background(), c, r)
+}
+
+func (h SessionOps) RequestContext(ctx context.Context, c *core.Client, r core.Request) (any, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	m, ok := sessionMethods[r.Method]
 	if !ok {
 		return nil, errors.New("unknown method: " + r.Method)
@@ -77,7 +92,10 @@ func (h SessionOps) Request(c *core.Client, r core.Request) (any, error) {
 	if m.session && !fsutil.IsSessionID(p.Session) {
 		return nil, ErrBadSession
 	}
-	p.lang = c.Lang()
+	if c != nil {
+		p.lang = c.Lang()
+	}
+	p.ctx = ctx
 	result, err := m.run(h, p)
 	if err == nil && m.push {
 		h.Lists.Push(p.Session)
@@ -186,7 +204,14 @@ func (*SessionSearches) Idle() bool { return true }
 // EndElsewhereHandler 做 sessions.end_elsewhere {session}。
 type EndElsewhereHandler struct{ Env *harness.Env }
 
-func (h EndElsewhereHandler) Request(_ *core.Client, r core.Request) (any, error) {
+func (h EndElsewhereHandler) Request(c *core.Client, r core.Request) (any, error) {
+	return h.RequestContext(context.Background(), c, r)
+}
+
+func (h EndElsewhereHandler) RequestContext(ctx context.Context, _ *core.Client, r core.Request) (any, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	var p struct {
 		Session string `json:"session"`
 	}
@@ -196,7 +221,7 @@ func (h EndElsewhereHandler) Request(_ *core.Client, r core.Request) (any, error
 	if !fsutil.IsSessionID(p.Session) {
 		return nil, ErrBadSession
 	}
-	ended, err := h.Env.EndElsewhere(p.Session)
+	ended, err := h.Env.EndElsewhereContext(ctx, p.Session)
 	if err != nil {
 		return nil, err
 	}
@@ -257,10 +282,16 @@ func (h SessionOps) order(q sessionParams) (any, error) {
 }
 
 func (h SessionOps) deleteSession(q sessionParams) (any, error) {
+	ctx := q.context()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if h.activeSession(q.Session) {
 		return nil, ErrActive
 	}
-	h.endOwn(q.Session)
+	if _, err := h.endOwn(ctx, q.Session); err != nil {
+		return nil, err
+	}
 	deleted := []harness.DeletedRecord{}
 	for _, path := range h.Env.SessionFilesNamed(q.Session) {
 		if !h.Env.InsideRoot(path) {
@@ -287,15 +318,25 @@ func (h SessionOps) deleteSession(q sessionParams) (any, error) {
 }
 
 func (h SessionOps) end(q sessionParams) (any, error) {
-	return harness.EndedResult{Ended: h.endOwn(q.Session)}, nil
+	ended, err := h.endOwn(q.context(), q.Session)
+	if err != nil {
+		return nil, err
+	}
+	return harness.EndedResult{Ended: ended}, nil
 }
 
-func (h SessionOps) endOwn(session string) int {
+func (h SessionOps) endOwn(ctx context.Context, session string) (int, error) {
 	if h.Convs.EndSession(session) {
-		h.Env.WaitOwnHostGone(session, harness.ReleaseGrace+6*time.Second)
-		return 1
+		if err := h.Env.WaitOwnHostGoneContext(ctx, session, harness.ReleaseGrace+6*time.Second); err != nil {
+			return 1, err
+		}
+		return 1, nil
 	}
-	return h.Env.OccupancyManager().EndOwnHosted(session)
+	ended := h.Env.OccupancyManager().EndOwnHostedContext(ctx, session)
+	if err := ctx.Err(); err != nil {
+		return ended, err
+	}
+	return ended, nil
 }
 
 func (h SessionOps) activeSession(session string) bool {
@@ -314,7 +355,7 @@ func (h SessionOps) export(q sessionParams) (any, error) {
 		if !fsutil.AllOf(q.Sessions, fsutil.IsSessionID) {
 			return nil, ErrBadSession
 		}
-		return h.exportMany(q.Sessions, at, q.lang)
+		return h.exportMany(q.context(), q.Sessions, at, q.lang)
 	}
 	if !fsutil.IsSessionID(q.Session) {
 		return nil, ErrBadSession
@@ -341,12 +382,15 @@ func (h SessionOps) exportOne(session, lang string) (sessionproto.ExportPart, er
 	return sessionproto.ExportPart{Session: session, Title: title, Markdown: markdown}, nil
 }
 
-func (h SessionOps) exportMany(sessions []string, at time.Time, lang string) (any, error) {
+func (h SessionOps) exportMany(ctx context.Context, sessions []string, at time.Time, lang string) (any, error) {
 	var parts []sessionproto.ExportPart
 	done, failed := []string{}, []string{}
 	var problem error
 	seen := map[string]bool{}
 	for _, id := range sessions {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if seen[id] {
 			continue
 		}
@@ -400,5 +444,5 @@ func (h SessionOps) image(q sessionParams) (any, error) {
 }
 
 func (h SessionOps) handoff(q sessionParams) (any, error) {
-	return h.Convs.HandOffSession(q.Session)
+	return h.Convs.HandOffSessionContext(q.context(), q.Session)
 }

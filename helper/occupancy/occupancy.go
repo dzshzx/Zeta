@@ -4,6 +4,7 @@ package occupancy
 
 import (
 	"cmp"
+	"context"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -131,7 +132,6 @@ func New(cfg Config) *Manager {
 		proc:           osProc{},
 		agyStatus:      agystore.SessionRunStatus,
 		now:            time.Now,
-		sleep:          time.Sleep,
 		pollInterval:   defaultPollInterval,
 		sigtermWait:    defaultSigtermWait,
 		sigkillWait:    defaultSigkillWait,
@@ -239,13 +239,22 @@ func (m *Manager) Query(session string) sessionproto.Occupancy {
 
 // HandOff 将会话 session 从本包之外接管到当前包：空闲或等确认时通知退出并等待，忙时不动，开在共享服务（agy 共享 server、Codex app-server）里时也不动。
 func (m *Manager) HandOff(session string) sessionproto.Handoff {
+	res, _ := m.HandOffContext(context.Background(), session)
+	return res
+}
+
+// HandOffContext 同 HandOff，等待期间响应 ctx 取消，避免核心交班排空被外部进程退出的宽限期阻塞。
+func (m *Manager) HandOffContext(ctx context.Context, session string) (sessionproto.Handoff, error) {
+	if err := ctx.Err(); err != nil {
+		return sessionproto.Handoff{}, err
+	}
 	holders, top := m.occupied(session)
 	if len(holders) == 0 {
-		return sessionproto.Handoff{Handed: true}
+		return sessionproto.Handoff{Handed: true}, nil
 	}
 	status := statusOf(top)
 	if !canHandOver(holders, top) {
-		return sessionproto.Handoff{Status: &status}
+		return sessionproto.Handoff{Status: &status}, nil
 	}
 	var terminal, hosted []Holder
 	for _, h := range holders {
@@ -256,17 +265,31 @@ func (m *Manager) HandOff(session string) sessionproto.Handoff {
 		}
 	}
 	signaled := m.signalHolders(terminal, syscall.SIGINT)
-	m.endHosted(hosted)
-	if len(m.waitGone(signaled, m.cfg.HandoffGrace)) > 0 {
-		stuck := sessionproto.StatusStuck
-		return sessionproto.Handoff{Status: &stuck}
+	m.endHostedContext(ctx, hosted)
+	if err := ctx.Err(); err != nil {
+		return sessionproto.Handoff{}, err
 	}
-	return sessionproto.Handoff{Handed: true}
+	if len(m.waitGoneContext(ctx, signaled, m.cfg.HandoffGrace)) > 0 {
+		if err := ctx.Err(); err != nil {
+			return sessionproto.Handoff{}, err
+		}
+		stuck := sessionproto.StatusStuck
+		return sessionproto.Handoff{Status: &stuck}, nil
+	}
+	return sessionproto.Handoff{Handed: true}, nil
 }
 
 // EndElsewhere 强制结束本包之外占着会话 session 的进程（先 SIGTERM，超时后 SIGKILL），返回发出信号的进程数。
 // 会话开在 agy 共享 server 里时不动它，返回 ErrSharedServer；开在 Codex 的 app-server 里时返回 ErrCodexSharedServer。
 func (m *Manager) EndElsewhere(session string) (int, error) {
+	return m.EndElsewhereContext(context.Background(), session)
+}
+
+// EndElsewhereContext 同 EndElsewhere，等待进程退出期间响应 ctx 取消。
+func (m *Manager) EndElsewhereContext(ctx context.Context, session string) (int, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
 	var holders []Holder
 	for _, h := range m.OutsideHolders(false) {
 		if h.Session != session {
@@ -279,7 +302,10 @@ func (m *Manager) EndElsewhere(session string) (int, error) {
 		holders = append(holders, h)
 	}
 	signaled := m.signalHolders(holders, syscall.SIGTERM)
-	m.escalate(signaled, m.cfg.EndGrace, syscall.SIGKILL)
+	m.escalateContext(ctx, signaled, m.cfg.EndGrace, syscall.SIGKILL)
+	if err := ctx.Err(); err != nil {
+		return len(signaled), err
+	}
 	return len(signaled), nil
 }
 
@@ -309,8 +335,16 @@ func (m *Manager) releasableHolders(session string, skip map[int]bool) []Holder 
 
 // EndOwnHosted 结束本包托管、占着会话 session 的进程并等待退出，返回结束的进程数。
 func (m *Manager) EndOwnHosted(session string) int {
+	return m.EndOwnHostedContext(context.Background(), session)
+}
+
+// EndOwnHostedContext 同 EndOwnHosted，等待退出期间响应 ctx 取消。
+func (m *Manager) EndOwnHostedContext(ctx context.Context, session string) int {
+	if ctx != nil && ctx.Err() != nil {
+		return 0
+	}
 	own := slices.DeleteFunc(m.HostedHolders(session), func(h Holder) bool { return !h.OwnHost })
-	m.endHosted(own)
+	m.endHostedContext(ctx, own)
 	return len(own)
 }
 
@@ -383,6 +417,10 @@ func (m *Manager) occupied(session string) (holders []Holder, top Holder) {
 }
 
 func (m *Manager) endHosted(holders []Holder) {
+	m.endHostedContext(context.Background(), holders)
+}
+
+func (m *Manager) endHostedContext(ctx context.Context, holders []Holder) {
 	if len(holders) == 0 {
 		return
 	}
@@ -397,7 +435,7 @@ func (m *Manager) endHosted(holders []Holder) {
 		}
 		procs[h.PID] = cmp.Or(h.Start, m.currentStart(h.PID))
 	}
-	m.escalate(procs, m.cfg.ReleaseGrace, syscall.SIGTERM, syscall.SIGKILL)
+	m.escalateContext(ctx, procs, m.cfg.ReleaseGrace, syscall.SIGTERM, syscall.SIGKILL)
 }
 
 func (m *Manager) currentStart(pid int) string {

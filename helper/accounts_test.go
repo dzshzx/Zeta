@@ -132,3 +132,97 @@ func TestCoreHandlerDrainClosesAccountGate(t *testing.T) {
 		t.Fatalf("关上以后读账号：%v", err)
 	}
 }
+
+func TestAccountsAndQuotaCancelOnCoreHandover(t *testing.T) {
+	e := testEnv(t)
+	dir, err := os.MkdirTemp("", "zp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	t.Setenv(core.DirEnv, dir+"/core")
+	p, err := core.Locate(e.Home, e.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := core.Listen(p, buildInfo())
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan struct{}, 1)
+	canceled := make(chan struct{}, 1)
+	var m core.Mux
+	h := acctrpc.Handler{
+		Resolver: harness.AccountsResolver(e),
+		HandleFn: func(ctx context.Context, method, lang string, params json.RawMessage) (any, error) {
+			started <- struct{}{}
+			<-ctx.Done()
+			canceled <- struct{}{}
+			return nil, ctx.Err()
+		},
+	}
+	if _, ok := any(h).(core.ContextHandler); !ok {
+		t.Fatal("acctrpc.Handler 未实现 core.ContextHandler")
+	}
+	m.HandleAsync("accounts.", h)
+	m.HandleAsync("quota.", h)
+
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	var serveErr error
+	go func() {
+		defer close(done)
+		serveErr = s.Serve(ctx, &m, time.Hour)
+	}()
+	t.Cleanup(func() {
+		stop()
+		<-done
+	})
+
+	conn, err := net.Dial("unix", p.Socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	lines := bufio.NewScanner(conn)
+	if _, err := io.WriteString(conn, fmt.Sprintf(`{"id":0,"method":"core.client","protocol":%d}`+"\n", core.Protocol)); err != nil {
+		t.Fatal(err)
+	}
+	for lines.Scan() {
+		var rep obj
+		if json.Unmarshal(lines.Bytes(), &rep) == nil && rep["type"] == "zeta_reply" {
+			break
+		}
+	}
+	if _, err := io.WriteString(conn, `{"id":1,"method":"quota.usage","harness":"agy"}`+"\n"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("quota.usage 未进入处理器")
+	}
+
+	// 新版本 serve 发起 core.handover 时，在途 quota.usage 必须立刻收到取消，核心不得被 25s 外部查询卡住交班。
+	handoverConn, err := net.Dial("unix", p.Socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer handoverConn.Close()
+	if _, err := io.WriteString(handoverConn, `{"id":0,"method":"core.handover"}`+"\n"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-canceled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("core.handover 未取消在途 quota.usage 请求")
+	}
+	select {
+	case <-done:
+		if serveErr != nil {
+			t.Fatalf("Serve 交班返回错误：%v", serveErr)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("core.handover 后核心未能及时退出")
+	}
+}

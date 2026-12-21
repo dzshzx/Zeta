@@ -583,7 +583,13 @@ func readAppServerResp(ctx context.Context, scanner *bufio.Scanner, wantID int) 
 		return env.Result, nil
 	}
 	if err := scanner.Err(); err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return nil, err
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
 	}
 	return nil, io.ErrUnexpectedEOF
 }

@@ -1,6 +1,7 @@
 package conv
 
 import (
+	"context"
 	"encoding/json"
 	"time"
 
@@ -88,6 +89,8 @@ type SessionCoord struct {
 	Occupant func(session string) sessionproto.Occupancy
 	// Handoff 把会话 session 从别处接过来，要等那边退出；可以是 nil，那时当已交出来。
 	Handoff func(session string) sessionproto.Handoff
+	// HandoffContext 同 Handoff，支持随 ctx 取消中断等待；未提供时回退到 Handoff。
+	HandoffContext func(ctx context.Context, session string) (sessionproto.Handoff, error)
 	// ClientDevice 是客户端 client 是哪台设备（按它的 core.client 定），没报过时是零值；可以是 nil。
 	ClientDevice func(client int) Device
 	// ClientLang 是客户端 client 界面的语言（core.client 报的 lang，没报过时为空）：会存下来的字（分支标题、新对话的临时标题）

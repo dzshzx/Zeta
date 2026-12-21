@@ -399,7 +399,8 @@ func (q *QuotaSink) Usage(response json.RawMessage) {
 	q.stored()
 }
 
-// Handler 做核心的 accounts.* 和 quota.* 请求。
+// Handler 做核心的 accounts.* 和 quota.* 请求。实现 core.ContextHandler，经 core.Mux.HandleAsync 挂载后
+// 随客户端断开或核心排空取消在途外部查询与账号操作。
 type Handler struct {
 	Resolver Resolver
 	Quota    *QuotaWatch
@@ -415,13 +416,20 @@ var changesQuota = map[string]bool{
 	"accounts.logout": true, "accounts.relay_save": true,
 }
 
-func (h Handler) Request(c *core.Client, r core.Request) (result any, err error) {
+func (h Handler) Request(c *core.Client, r core.Request) (any, error) {
+	return h.RequestContext(context.Background(), c, r)
+}
+
+func (h Handler) RequestContext(ctx context.Context, c *core.Client, r core.Request) (result any, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			log.Printf("%s panic: %v\n%s", r.Method, p, debug.Stack())
 			result, err = nil, locales.Err("errAccountsInternal", "detail", fmt.Sprint(p))
 		}
 	}()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	var hdr struct {
 		Watch   *bool  `json:"watch"`
 		Harness string `json:"harness"`
@@ -440,11 +448,15 @@ func (h Handler) Request(c *core.Client, r core.Request) (result any, err error)
 		h.Logins.Watch(c, on)
 		return nil, nil
 	}
+	lang := ""
+	if c != nil {
+		lang = c.Lang()
+	}
 	var v any
 	if h.HandleFn != nil {
-		v, err = h.HandleFn(context.Background(), r.Method, c.Lang(), r.Raw)
+		v, err = h.HandleFn(ctx, r.Method, lang, r.Raw)
 	} else {
-		v, err = Handle(context.Background(), h.Resolver, r.Method, c.Lang(), r.Raw)
+		v, err = Handle(ctx, h.Resolver, r.Method, lang, r.Raw)
 	}
 	if h.Quota != nil && err == nil && changesQuota[r.Method] {
 		h.Quota.ChangedFor(hdr.Harness)

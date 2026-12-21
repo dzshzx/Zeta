@@ -1,6 +1,10 @@
 package conv
 
-import "github.com/dzshzx/Zeta/helper/sessionproto"
+import (
+	"context"
+
+	"github.com/dzshzx/Zeta/helper/sessionproto"
+)
 
 // 别处占用与接管的结果（sessionproto.Occupancy、sessionproto.Handoff）是协议的一部分，客户端也用，所以放在 helper/sessionproto。
 
@@ -17,15 +21,27 @@ func (m *Manager) handOff(c *Conversation) (any, error) {
 		return nil, err
 	}
 	session := v.(string)
-	return Pending(func() (any, error) { return m.handOffWith(session, c) }), nil
+	return Pending(func() (any, error) { return m.handOffWith(context.Background(), session, c) }), nil
 }
 
 // handOffWith 把会话 session 从别处接过来，没人占着也算交出来了。交出来了、核心里又开着它的对话 c（可以是 nil）时
 // 解开 c 的输入栏（blocked），推给拿着它的客户端。conv.handoff 和 sessions.handoff（HandOffSession）都走这里。
-func (m *Manager) handOffWith(session string, c *Conversation) (sessionproto.Handoff, error) {
+func (m *Manager) handOffWith(ctx context.Context, session string, c *Conversation) (sessionproto.Handoff, error) {
+	if ctx != nil && ctx.Err() != nil {
+		return sessionproto.Handoff{}, ctx.Err()
+	}
 	result := sessionproto.Handoff{Handed: true}
-	if session != "" && m.deps.Coord.Handoff != nil {
-		result = m.deps.Coord.Handoff(session)
+	if session != "" {
+		switch {
+		case m.deps.Coord.HandoffContext != nil:
+			var err error
+			result, err = m.deps.Coord.HandoffContext(ctx, session)
+			if err != nil {
+				return result, err
+			}
+		case m.deps.Coord.Handoff != nil:
+			result = m.deps.Coord.Handoff(session)
+		}
 	}
 	if result.Handed && c != nil {
 		fresh := c.recordAfterBlock()

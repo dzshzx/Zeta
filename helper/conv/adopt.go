@@ -2,6 +2,7 @@ package conv
 
 import (
 	"encoding/json"
+	"sync"
 
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -143,6 +144,12 @@ func (m *Manager) Release() {
 	m.released.Store(true)
 	m.bgClosing = true
 	m.bgMu.Unlock()
+	// 先关闭 releaseCh，让在途 m.runBg 等待（如 DeliverPeer 等待投递回执）立即退出，无需等所有对话逐个收尾。
+	m.releaseOnce.Do(func() {
+		if m.releaseCh != nil {
+			close(m.releaseCh)
+		}
+	})
 	m.stopSweeper()
 	m.delegMu.Lock()
 	for _, ad := range m.activeDelegations {
@@ -162,23 +169,25 @@ func (m *Manager) Release() {
 	clear(m.bySession)
 	clear(m.idleWatches)
 	m.mu.Unlock()
+	// 并发释放各对话及其后台读取协程，避免多对话同时打开时等待时间按对话数线性叠加。
+	var releaseWG sync.WaitGroup
 	for _, c := range all {
-		_, _ = c.Call(func() (any, error) {
-			c.persistPeerStateOnHandover()
-			if c.proc != nil {
-				c.proc.failUnacked(errPeerDeliveryUnverified)
-				c.proc.link.Leave()
-				c.proc = nil
-			}
-			return nil, nil
-		})
-		c.close()
-		c.bg.Wait()
+		releaseWG.Add(1)
+		go func(conv *Conversation) {
+			defer releaseWG.Done()
+			_, _ = conv.Call(func() (any, error) {
+				conv.persistPeerStateOnHandover()
+				if conv.proc != nil {
+					conv.proc.failUnacked(errPeerDeliveryUnverified)
+					conv.proc.link.Leave()
+					conv.proc = nil
+				}
+				return nil, nil
+			})
+			conv.close()
+			conv.bg.Wait()
+		}(c)
 	}
-	m.releaseOnce.Do(func() {
-		if m.releaseCh != nil {
-			close(m.releaseCh)
-		}
-	})
+	releaseWG.Wait()
 	m.bgWG.Wait()
 }

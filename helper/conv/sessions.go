@@ -1,6 +1,7 @@
 package conv
 
 import (
+	"context"
 	"errors"
 	"time"
 
@@ -79,7 +80,12 @@ func (m *Manager) RenameSession(session, title string) (written string, open boo
 // HandOffSession 把会话 session 从别处接过来（同 conv.handoff）：核心里开着这个会话时，交出来了就解开它的输入栏。
 // 要等那边退出，最多十几秒。
 func (m *Manager) HandOffSession(session string) (sessionproto.Handoff, error) {
-	result, err := m.handOffWith(session, m.openSession(session))
+	return m.HandOffSessionContext(context.Background(), session)
+}
+
+// HandOffSessionContext 同 HandOffSession，支持响应 ctx 取消，避免核心交班排空长时间阻塞。
+func (m *Manager) HandOffSessionContext(ctx context.Context, session string) (sessionproto.Handoff, error) {
+	result, err := m.handOffWith(ctx, session, m.openSession(session))
 	if errors.Is(err, errClosed) {
 		return result, nil
 	}

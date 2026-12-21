@@ -2,6 +2,7 @@ package occupancy
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"strconv"
 	"strings"
@@ -206,10 +207,10 @@ func (m *Manager) signalHolders(holders []Holder, sig syscall.Signal) map[int]st
 	return signaled
 }
 
-func (m *Manager) escalate(procs map[int]string, grace time.Duration, signals ...syscall.Signal) {
-	left := m.waitGone(procs, grace)
+func (m *Manager) escalateContext(ctx context.Context, procs map[int]string, grace time.Duration, signals ...syscall.Signal) {
+	left := m.waitGoneContext(ctx, procs, grace)
 	for _, sig := range signals {
-		if len(left) == 0 {
+		if len(left) == 0 || (ctx != nil && ctx.Err() != nil) {
 			return
 		}
 		for pid, start := range left {
@@ -221,11 +222,11 @@ func (m *Manager) escalate(procs map[int]string, grace time.Duration, signals ..
 		if sig == syscall.SIGKILL {
 			wait = m.sigkillWait
 		}
-		left = m.waitGone(left, wait)
+		left = m.waitGoneContext(ctx, left, wait)
 	}
 }
 
-func (m *Manager) waitGone(procs map[int]string, limit time.Duration) map[int]string {
+func (m *Manager) waitGoneContext(ctx context.Context, procs map[int]string, limit time.Duration) map[int]string {
 	left := make(map[int]string, len(procs))
 	for pid, start := range procs {
 		left[pid] = start
@@ -237,9 +238,30 @@ func (m *Manager) waitGone(procs map[int]string, limit time.Duration) map[int]st
 				delete(left, pid)
 			}
 		}
-		if len(left) == 0 || !m.now().Before(deadline) {
+		if len(left) == 0 || !m.now().Before(deadline) || !m.sleepContext(ctx, m.pollInterval) {
 			return left
 		}
-		m.sleep(m.pollInterval)
+	}
+}
+
+func (m *Manager) sleepContext(ctx context.Context, d time.Duration) bool {
+	if ctx != nil && ctx.Err() != nil {
+		return false
+	}
+	if m.sleep != nil {
+		m.sleep(d)
+		return ctx == nil || ctx.Err() == nil
+	}
+	if ctx == nil || ctx.Done() == nil {
+		time.Sleep(d)
+		return true
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
 	}
 }

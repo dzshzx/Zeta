@@ -990,6 +990,44 @@ func TestManagerReleaseStopsSweeper(t *testing.T) {
 	m.Release()
 }
 
+func TestManagerReleaseClosesConversationsConcurrently(t *testing.T) {
+	m := NewManager(Deps{}, func(int, any) {})
+	const n = 3
+	allQuit := make(chan struct{}, n)
+	unblock := make(chan struct{})
+	for i := range n {
+		c := New(fmt.Sprintf("c%d", i), Spec{Cwd: fmt.Sprintf("/tmp/c%d", i)}, Deps{}, func(int, any) {})
+		m.mu.Lock()
+		m.all[c] = true
+		m.mu.Unlock()
+		// 每个对话挂一个后台协程：必须等全部对话的 c.quit 都关闭后才放行，若 Release 串行等待则会死锁。
+		c.bg.Add(1)
+		go func(conv *Conversation) {
+			defer conv.bg.Done()
+			<-conv.quit
+			allQuit <- struct{}{}
+			<-unblock
+		}(c)
+	}
+	go func() {
+		for range n {
+			<-allQuit
+		}
+		close(unblock)
+	}()
+
+	done := make(chan struct{})
+	go func() {
+		m.Release()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Manager.Release 未并发释放对话，发生串行阻塞")
+	}
+}
+
 func histUser(uuid, text string) HistoryEvent {
 	return HistoryEvent{
 		Type: "user",
