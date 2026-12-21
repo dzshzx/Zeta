@@ -1028,13 +1028,11 @@ func TestDirAliveProtectsLiveV8MetaPID(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cmd := exec.Command("bash", "-c", "echo ready; exec sleep 60")
+	// 直接启动 sleep 60：cmd.Start 返回时 execve 已完成，/proc/<pid>/environ 已稳定，
+	// 避免 bash 在输出 ready 后二次 exec sleep 期间出现 /proc/<pid>/environ 短暂不可读竞态。
+	cmd := exec.Command("sleep", "60")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Env = buildChildEnv(os.Environ(), home, testName, liveKey, "")
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -1042,9 +1040,6 @@ func TestDirAliveProtectsLiveV8MetaPID(t *testing.T) {
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		_ = cmd.Wait()
 	})
-	if line, err := bufio.NewReader(stdout).ReadString('\n'); err != nil || line != "ready\n" {
-		t.Fatalf("等待测试子进程就绪失败: line=%q err=%v", line, err)
-	}
 
 	// 写入不含 bus_protocol 且无 host.sock 的旧版 v8 meta.json，模拟升级窗口期仍在运行的旧版托管目录。
 	v8Meta := fmt.Sprintf(`{"pid":%d,"harness":"claude","session":"v8-sess-1","cwd":%q,"ultracode":true}`+"\n", cmd.Process.Pid, home)
