@@ -72,10 +72,19 @@ class UpgradeFixtureTest : ComposeUiTest() {
             deviceSettings.remoteHosts.map { it.id },
         )
         assertEquals(
-            "只丢旧版手机 Linux 里的定时任务",
-            listOf("upgrade-remote"),
+            "旧版无 harness 定时任务迁移后不得进入活跃调度列表",
+            emptyList<String>(),
             ScheduleStore.load(app).map { it.id },
         )
+        val archivedTasks = ScheduleStore.archivedTasks(app)
+        assertEquals(
+            "只丢旧版手机 Linux 里的定时任务，直连主机旧任务只读归档为 claude",
+            listOf("upgrade-remote"),
+            archivedTasks.map { it.id },
+        )
+        assertEquals("claude", archivedTasks.single().harness)
+        assertFalse(archivedTasks.single().enabled)
+        assertTrue(archivedTasks.single().archived)
         assertTrue(deviceSettings.autoLoadRemoteImages)
 
         assertEquals(

@@ -1306,6 +1306,53 @@ class HubConversationBridgeTest {
         }
         assertTrue(env.transport.snapshotRequests > snapshotsBefore)
     }
+
+    @Test
+    fun turnFinishedAfterCoalescedRemovedDeltaStillTargetsOriginalConversation() {
+        val env = buildInMemoryEnv()
+        env.transport.ensureInitialSnapshot()
+        env.transport.pushConversationsDelta(
+            conversations =
+                listOf(
+                    ZetaHubProtocol.parseObject(
+                        """{"conv_id":"c-race","backend":"r-conv0001","session":"s-race","title":"刚答完即关","cwd":"/w","harness":"agy","connected":true,"busy":true,"prompts":[],"tasks":[],"todos":[],"artifacts":[],"swarm":null,"agent_tree":null,"workflows":[],"swarm_crew":null,"crew_records":null,"composer":null,"commands":[],"config_options":[],"raw_queued":[],"items":[{"full":true,"at":0,"remove":0,"items":[{"kind":"answer","id":"a-race","text":"完成前输出"}]}]}""",
+                    ),
+                ),
+            deltaSeq = 2L,
+        )
+        awaitMain(10_000L) {
+            env.runtime.conversations.parkedConversations.any { it.sessionId == "s-race" }
+        }
+        val original =
+            env.runtime.conversations.parkedConversations.single { it.sessionId == "s-race" }
+
+        // 模拟合并增量（seq=4）先带 removed_conv_ids 关闭对话，随后同批次早期 seq=3 的 turnFinished 才投递到主线程
+        env.transport.pushConversationsDelta(
+            conversations = emptyList(),
+            removedConvIds = listOf("c-race"),
+            deltaSeq = 4L,
+        )
+        awaitMain(10_000L) { env.bridge.convIdOf(original) == null }
+
+        env.transport.pushEvent(
+            ZetaHubProtocol.parseObject(
+                """{"type":"turnFinished","conv_id":"c-race","backend":"r-conv0001","session":"s-race","title":"刚答完即关","outcome":"done","answer":"最终结论"}""",
+            ),
+            eventSeq = 3L,
+        )
+        awaitMain(10_000L) { env.alerts.events.any { it.kind == "finished" } }
+
+        val finished = env.alerts.events.single { it.kind == "finished" }
+        assertSame(
+            "晚于合并 removed_conv_ids 到达的 turnFinished 应命中原对话对象",
+            original,
+            finished.conversation,
+        )
+        assertTrue(
+            "不得因晚到 turnFinished 懒建孤儿对话进入 parked",
+            env.runtime.conversations.parkedConversations.none { it.sessionId == "s-race" },
+        )
+    }
 }
 
 private val fakeAgyBinary: File by lazy {

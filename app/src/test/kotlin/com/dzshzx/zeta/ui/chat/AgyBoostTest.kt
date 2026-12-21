@@ -118,11 +118,13 @@ class AgyBoostTest : ComposeUiTest() {
         compose.waitForIdle()
         compose.onNodeWithText("Zeta Boost Adapter").assertExists()
         compose.onNodeWithText(Strings.tasksStateRunning()).assertExists()
+        compose.onNodeWithText("Layer 0 Coding Worker · Run unit tests").assertExists()
         compose.onNodeWithText("Zeta Boost Adapter").performClick()
         assertEquals("call_boost_1", opened)
         compose.onNodeWithText(Strings.chatStatusTabAgents(1)).performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("Layer 0 Coding Worker · Run unit tests").assertExists()
+        // 展开态 AgentDock 与叠层 ComposerStatusSheet 均展示该进度文案，打开面板后语义树中应同见两处
+        compose.onAllNodesWithText("Layer 0 Coding Worker · Run unit tests").assertCountEquals(2)
 
         transport.pushChat(conv, full = false, harness = Harnesses.AGY) {
             put("title", "Boost Calc Fix")

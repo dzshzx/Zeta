@@ -69,8 +69,11 @@ internal constructor(
     private val detailLane = runtime.newLane()
     private val resyncPending = AtomicBoolean(false)
 
+    private data class RecentlyClosedConv(val conv: Conversation, val closedSeq: Long)
+
     private val convById = HashMap<String, Conversation>()
     private val idByConv = IdentityHashMap<Conversation, String>()
+    private val recentlyClosedById = LinkedHashMap<String, RecentlyClosedConv>()
     private val knownServerConvIds = HashSet<String>()
     private val awaitingFullSyncConvs: MutableSet<Conversation> =
         Collections.newSetFromMap(IdentityHashMap())
@@ -167,6 +170,7 @@ internal constructor(
     fun onClosed() {
         val futures =
             synchronized(mapLock) {
+                recentlyClosedById.clear()
                 pendingOpenFutures.values.toList().also { pendingOpenFutures.clear() }
             }
         futures.forEach { it.complete(Unit) }
@@ -908,11 +912,12 @@ internal constructor(
             synchronized(mapLock) {
                 released = updateDetailWatchLocked(conversation, "$kind:$watchId", on)
                 synchronized(lock) {
-                    gen = ++generation
                     if (on) {
+                        gen = ++generation
                         target = conversation
                         selected = id
                     } else if (isWatchedLocked(conversation, watchId)) {
+                        gen = ++generation
                         target = null
                         selected = ""
                     }
@@ -1319,6 +1324,7 @@ internal constructor(
                 if (hubForegroundConvId == id) hubForegroundConvId = ""
             }
             pendingOpenIds.keys.filter(predicate).forEach(pendingOpenIds::remove)
+            recentlyClosedById.entries.removeIf { predicate(it.value.conv) }
             pendingOpenFutures.keys.filter(predicate).forEach { conv ->
                 pendingOpenFutures.remove(conv)?.let(droppedFutures::add)
             }
@@ -1379,7 +1385,7 @@ internal constructor(
             reconcileRemovedOnFull(seq, patch.conversations.mapTo(HashSet()) { it.convId })
         }
         if (patch.removedConvIds.isNotEmpty()) {
-            handleRemovedConvIds(patch.removedConvIds)
+            handleRemovedConvIds(seq, patch.removedConvIds)
         }
         val current = conversations?.current
         var taskOutputChanged = false
@@ -1514,12 +1520,12 @@ internal constructor(
                     }
                     .map { (id, _) -> id }
             }
-        if (staleIds.isNotEmpty()) handleRemovedConvIds(staleIds)
+        if (staleIds.isNotEmpty()) handleRemovedConvIds(seq, staleIds)
     }
 
-    private fun handleRemovedConvIds(removedIds: List<String>) {
+    private fun handleRemovedConvIds(seq: Long, removedIds: List<String>) {
         for (convId in removedIds) {
-            val conv = unregisterConvId(convId) ?: continue
+            val conv = unregisterConvId(convId, closedSeq = seq) ?: continue
             conv.applyHubClosed()
             if (conv !== conversations?.current) {
                 conversations?.unpark(conv)
@@ -1749,8 +1755,23 @@ internal constructor(
         return synchronized(mapLock) { convById[event.convId] }
     }
 
+    private fun resolveRecentlyClosedForEvent(event: HubEvent): Conversation? {
+        if (event.convId.isEmpty()) return null
+        return synchronized(mapLock) {
+            val closed = recentlyClosedById[event.convId] ?: return null
+            if (closed.closedSeq == 0L || event.seq == 0L || event.seq <= closed.closedSeq) {
+                closed.conv
+            } else {
+                null
+            }
+        }
+    }
+
     private fun ensureConversationForEvent(event: HubEvent): Conversation? {
         resolveConversationForEvent(event)?.let {
+            return it
+        }
+        resolveRecentlyClosedForEvent(event)?.let {
             return it
         }
         if (event.backend.isEmpty()) return null
@@ -2116,6 +2137,7 @@ internal constructor(
         conversation === conversations?.current
 
     private fun bindConvLocked(convId: String, conversation: Conversation): Conversation? {
+        recentlyClosedById.remove(convId)
         val prevId = idByConv.put(conversation, convId)
         if (prevId != null && prevId != convId) {
             convById.remove(prevId, conversation)
@@ -2147,7 +2169,7 @@ internal constructor(
         return id
     }
 
-    private fun unregisterConvId(convId: String): Conversation? {
+    private fun unregisterConvId(convId: String, closedSeq: Long = 0L): Conversation? {
         if (convId.isEmpty()) return null
         return synchronized(mapLock) {
             val conv = convById.remove(convId)
@@ -2157,8 +2179,20 @@ internal constructor(
                 awaitingFullSyncConvs.remove(conv)
                 clearDetailWatches(conv)
             }
+            if (conv != null) {
+                recordRecentlyClosedLocked(convId, conv, closedSeq)
+            }
             if (hubForegroundConvId == convId) hubForegroundConvId = ""
             conv
+        }
+    }
+
+    private fun recordRecentlyClosedLocked(convId: String, conv: Conversation, closedSeq: Long) {
+        recentlyClosedById.remove(convId)
+        recentlyClosedById[convId] = RecentlyClosedConv(conv, closedSeq)
+        while (recentlyClosedById.size > MAX_RECENTLY_CLOSED_CONVS) {
+            val oldest = recentlyClosedById.keys.firstOrNull() ?: break
+            recentlyClosedById.remove(oldest)
         }
     }
 
@@ -2255,5 +2289,6 @@ internal constructor(
         private const val LONG_CALL_TIMEOUT_MS = 60_000L
         private const val MCP_CALL_TIMEOUT_MS = 150_000L
         private const val REST_EARLIER_TIMEOUT_MS = 10 * 60_000L
+        private const val MAX_RECENTLY_CLOSED_CONVS = 32
     }
 }

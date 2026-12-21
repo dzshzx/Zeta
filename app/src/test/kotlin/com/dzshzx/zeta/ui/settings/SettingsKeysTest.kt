@@ -44,6 +44,8 @@ class SettingsKeysTest {
     private val samples: Map<String, Any?> =
         mapOf(
             "setPhoneTools" to false,
+            "setPhoneKeepAliveCharging" to true,
+            "setPhoneKeepAliveWifi" to true,
             "setAgentDisplay" to false,
             "setBrowserDesktop" to false,
             "setCapsuleSpot" to "1.0,0.4,true",
