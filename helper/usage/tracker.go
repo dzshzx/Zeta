@@ -50,10 +50,18 @@ type Tracker struct {
 	baseTokens        *Tokens
 	baseCost          *float64
 
-	historyTurn     []historyMessage
-	historyIndex    map[string]int
-	historyDuration *int64
-	historyTurnID   string
+	historyTurn        []historyMessage
+	historyIndex       map[string]int
+	historyDuration    *int64
+	historyTurnID      string
+	historyTurnModel   string
+	historyTurnEffort  string
+	historyTurnStartMs int64
+	historyTurnEndMs   int64
+
+	pendingCompact  bool
+	pendingError    bool
+	liveTurnStartMs int64
 
 	liveMsgs map[string]liveMessage
 
@@ -218,6 +226,8 @@ type event struct {
 	Usage        *apiUsage             `json:"usage"`
 	DurationMs   *int64                `json:"duration_ms"`
 	Timing       *StepTiming           `json:"timing"`
+	TimestampMs  int64                 `json:"timestamp_ms"`
+	Effort       string                `json:"effort"`
 	// subagent_usage 行（核心读历史时跟在发起子代理的回答后面的，见 helper/subagent_usage.go）
 	ToolUseID string          `json:"tool_use_id"`
 	Models    []subagentModel `json:"models"`
@@ -258,14 +268,22 @@ func (t *Tracker) ObserveBusFrame(f bridgeproto.Frame, body bridgeproto.Body, no
 		if b.Model != "" {
 			t.model = b.Model
 		}
+		if b.Effort != "" && t.appliedEffort == "" {
+			t.appliedEffort = b.Effort
+		}
 		return false
 	case bridgeproto.UsageUpdateBody:
 		t.externalTiming = true
 		changed := false
+		atMs := cmp.Or(f.TimestampMs, now)
+		if atMs > 0 && t.liveTurnStartMs == 0 {
+			t.liveTurnStartMs = atMs
+		}
 		if b.Model != "" && b.Model != t.model {
 			t.model = b.Model
 			changed = t.changed()
 		}
+		effort := cmp.Or(b.Effort, t.appliedEffort)
 		if b.ContextWindow > 0 && (t.modelWindow == nil || *t.modelWindow != b.ContextWindow) {
 			t.modelWindow = ptr(b.ContextWindow)
 			if t.model != "" {
@@ -277,9 +295,10 @@ func (t *Tracker) ObserveBusFrame(f bridgeproto.Frame, body bridgeproto.Body, no
 			cu := CodexUsage{
 				TurnID: cmp.Or(f.TurnID, t.liveTurnID),
 				Model:  cmp.Or(b.Model, t.model),
+				Effort: effort,
 				Tier:   b.ServiceTier,
 				Window: b.ContextWindow,
-				AtMs:   cmp.Or(f.TimestampMs, now),
+				AtMs:   atMs,
 			}
 			if b.LastUsage != nil {
 				cu.Last = busTokensPtr(b.LastUsage)
@@ -354,33 +373,61 @@ func (t *Tracker) ObserveBusFrame(f bridgeproto.Frame, body bridgeproto.Body, no
 		if b.DurationMs > 0 {
 			dur = ptr(b.DurationMs)
 		}
+		endMs := cmp.Or(f.TimestampMs, now)
+		effort := cmp.Or(b.Effort, t.appliedEffort)
 		if f.Harness == bridgeproto.HarnessCodex && (t.codexTurn != "" || f.TurnID != "") {
-			return t.settleCodexTurn(cmp.Or(f.TurnID, t.codexTurn), dur)
+			settled := t.settleCodexTurn(cmp.Or(f.TurnID, t.codexTurn), dur, b.IsError, endMs, effort)
+			t.liveTurnStartMs = 0
+			if !settled && b.IsError {
+				t.pendingError = true
+			}
+			return settled
 		}
 		if own.Total() > 0 || thought > 0 {
+			turnModel := cmp.Or(t.model, singleModelKey(models))
 			var cost *float64
 			estimated := false
-			if usd, ok := estimateTokensCost(t.model, own); ok {
+			if usd, ok := estimateTokensCost(turnModel, own); ok {
 				cost, estimated = ptr(usd), true
 			}
+			startMs := t.liveTurnStartMs
+			if startMs <= 0 && endMs > 0 {
+				startMs = endMs
+				if dur != nil && *dur > 0 && *dur < startMs {
+					startMs -= *dur
+				}
+			}
 			turn := Turn{
-				TurnID:        cmp.Or(t.liveTurnID, f.TurnID),
-				Tokens:        own,
-				ThoughtTokens: thought,
-				CostUSD:       cost,
-				DurationMs:    dur,
-				CostEstimated: estimated,
+				TurnID:          cmp.Or(t.liveTurnID, f.TurnID),
+				Tokens:          own,
+				ThoughtTokens:   thought,
+				CostUSD:         cost,
+				DurationMs:      dur,
+				CostEstimated:   estimated,
+				Model:           turnModel,
+				Effort:          effort,
+				StartedAtMs:     startMs,
+				EndedAtMs:       endMs,
+				CompactedBefore: t.pendingCompact,
+				PrevError:       t.pendingError,
+				IsError:         b.IsError,
 			}
 			turn.addTiming(t.liveTiming)
 			t.turns = append(t.turns, turn)
 			t.mainSettled = t.mainSettled.Add(own)
 			t.liveTiming = StepTiming{}
+			t.pendingCompact = false
+			t.pendingError = false
+			t.liveTurnStartMs = 0
 		} else if b.IsError {
 			t.liveTiming = StepTiming{}
+			t.pendingError = true
+			t.liveTurnStartMs = 0
 		}
 		return t.changed()
 	case bridgeproto.CompactBoundaryBody:
 		t.compactions++
+		t.pendingCompact = true
 		if b.PostTokens > 0 {
 			t.contextTokens = ptr(b.PostTokens)
 		} else {
@@ -397,6 +444,9 @@ func (t *Tracker) ObserveBusFrame(f bridgeproto.Frame, body bridgeproto.Body, no
 		}
 		t.codexTotal, t.codexTurn, t.legacyResumeTurn = Tokens{}, "", ""
 		t.liveTurnID = ""
+		t.pendingCompact = false
+		t.pendingError = false
+		t.liveTurnStartMs = 0
 		clear(t.liveMsgs)
 		t.liveTiming = StepTiming{}
 		t.resetClaudeTurn()
@@ -499,6 +549,7 @@ func (t *Tracker) observeEvent(e event, now int64) bool {
 		}
 		t.claudeStep.clock.ClearRequestStart()
 		t.compactions++
+		t.pendingCompact = true
 		t.contextTokens = postTokens(e.CompactMetadata)
 		t.estimated = true
 		return t.changed()
@@ -512,6 +563,9 @@ func (t *Tracker) observeEvent(e event, now int64) bool {
 		}
 		t.codexTotal, t.codexTurn, t.legacyResumeTurn = Tokens{}, "", ""
 		t.liveTurnID = ""
+		t.pendingCompact = false
+		t.pendingError = false
+		t.liveTurnStartMs = 0
 		clear(t.liveMsgs)
 		t.liveTiming = StepTiming{}
 		t.resetClaudeTurn()
@@ -744,7 +798,20 @@ func (t *Tracker) observeResult(e *event) bool {
 	}
 	// 斜杠命令（/context 之类）也会出一个 result，但没有请求模型
 	if tokens.Total() > 0 || (turnCost != nil && *turnCost > 0) {
-		turn := Turn{TurnID: t.liveTurnID, Tokens: tokens, CostUSD: turnCost, DurationMs: e.DurationMs, CostEstimated: estimated}
+		turn := Turn{
+			TurnID:          t.liveTurnID,
+			Tokens:          tokens,
+			CostUSD:         turnCost,
+			DurationMs:      e.DurationMs,
+			CostEstimated:   estimated,
+			Model:           cmp.Or(t.model, singleModelKey(e.ModelUsage)),
+			Effort:          cmp.Or(e.Effort, t.appliedEffort),
+			StartedAtMs:     t.liveTurnStartMs,
+			EndedAtMs:       e.TimestampMs,
+			CompactedBefore: t.pendingCompact,
+			PrevError:       t.pendingError,
+			IsError:         e.IsError,
+		}
 		turn.addTiming(t.liveTiming)
 		t.turns = append(t.turns, turn)
 		if tokens.Total() > 0 {
@@ -752,10 +819,17 @@ func (t *Tracker) observeResult(e *event) bool {
 		}
 		t.clearSettledLiveMsgs(baseKnown)
 		t.liveTiming = StepTiming{}
+		t.pendingCompact = false
+		t.pendingError = false
+		t.liveTurnStartMs = 0
 	} else if !t.externalTiming || e.IsError {
 		// 外部桥接抢占提前收尾时会发出无用量的空 result，其实际 token 随下一轮累计入账，保留 liveTiming 不清零；
 		// 错误结束或 Claude 本地命令则清空本轮未落账计时。
 		t.liveTiming = StepTiming{}
+		if e.IsError {
+			t.pendingError = true
+			t.liveTurnStartMs = 0
+		}
 	}
 	t.resetClaudeTurn()
 	return t.changed()
@@ -952,15 +1026,34 @@ func (t *Tracker) ObserveHistory(line []byte) {
 			t.historyTurnID = ""
 		}
 	case "assistant":
+		if e.Message != nil && e.Message.Model != "" {
+			t.historyTurnModel = e.Message.Model
+		}
+		if e.Effort != "" {
+			t.historyTurnEffort = e.Effort
+		}
+		if e.TimestampMs > 0 {
+			if t.historyTurnStartMs == 0 || e.TimestampMs < t.historyTurnStartMs {
+				t.historyTurnStartMs = e.TimestampMs
+			}
+			if e.TimestampMs > t.historyTurnEndMs {
+				t.historyTurnEndMs = e.TimestampMs
+			}
+		}
 		t.historyMessage(e.Message)
 	case "subagent_usage":
 		t.historySubagent(e.ToolUseID, e.Models)
 	case "system":
 		switch e.Subtype {
 		case "compact_boundary":
+			t.flushHistoryTurn()
 			t.compactions++
+			t.pendingCompact = true
 			t.contextTokens = postTokens(e.CompactMetadata)
 			t.estimated = true
+		case "usage_compact_boundary":
+			t.flushHistoryTurn()
+			t.pendingCompact = true
 		case "turn_duration":
 			if e.DurationMs != nil && *e.DurationMs > 0 {
 				t.observeHistoryDuration(*e.DurationMs)
@@ -1059,6 +1152,10 @@ func (t *Tracker) observeHistoryDuration(ms int64) {
 func (t *Tracker) flushHistoryTurn() {
 	if len(t.historyTurn) == 0 {
 		t.historyDuration = nil
+		t.historyTurnModel = ""
+		t.historyTurnEffort = ""
+		t.historyTurnStartMs = 0
+		t.historyTurnEndMs = 0
 		return
 	}
 	var tokens Tokens
@@ -1073,11 +1170,33 @@ func (t *Tracker) flushHistoryTurn() {
 	}
 	dur := t.historyDuration
 	turnID := t.historyTurnID
+	model := cmp.Or(t.historyTurnModel, t.model)
+	effort := t.historyTurnEffort
+	startMs := t.historyTurnStartMs
+	endMs := t.historyTurnEndMs
 	t.historyTurn = t.historyTurn[:0]
 	t.historyDuration = nil
+	t.historyTurnModel = ""
+	t.historyTurnEffort = ""
+	t.historyTurnStartMs = 0
+	t.historyTurnEndMs = 0
 	clear(t.historyIndex)
 	if tokens.Total() > 0 {
-		t.turns = append(t.turns, Turn{TurnID: turnID, Tokens: tokens, CostUSD: cost, DurationMs: dur, CostEstimated: cost != nil})
+		t.turns = append(t.turns, Turn{
+			TurnID:          turnID,
+			Tokens:          tokens,
+			CostUSD:         cost,
+			DurationMs:      dur,
+			CostEstimated:   cost != nil,
+			Model:           model,
+			Effort:          effort,
+			StartedAtMs:     startMs,
+			EndedAtMs:       endMs,
+			CompactedBefore: t.pendingCompact,
+			PrevError:       t.pendingError,
+		})
+		t.pendingCompact = false
+		t.pendingError = false
 	}
 }
 
@@ -1089,6 +1208,20 @@ func (t *Tracker) PrependHistory(history *Tracker) {
 	}
 	if t.modelWindow == nil {
 		t.modelWindow = history.modelWindow
+	}
+	if history.pendingCompact {
+		if len(t.turns) > 0 {
+			t.turns[0].CompactedBefore = true
+		} else {
+			t.pendingCompact = true
+		}
+	}
+	if history.pendingError {
+		if len(t.turns) > 0 {
+			t.turns[0].PrevError = true
+		} else {
+			t.pendingError = true
+		}
 	}
 	t.turns = append(append([]Turn(nil), history.turns...), t.turns...)
 	if t.contextTokens == nil {

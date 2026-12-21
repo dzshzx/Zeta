@@ -532,6 +532,7 @@ internal object HubChatDecoder {
             cost = wire.cost,
             detail = wire.detail,
             thoughtTokens = wire.thoughtTokens,
+            cacheDrop = wire.cacheDrop,
         )
 
     private fun toAllowAll(wire: AllowAllWire): AllowAll =

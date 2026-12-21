@@ -2961,6 +2961,120 @@ func (msgs Messages) UsageTurnTTFT(ttft string) string {
 	return Catalog.Format(msgs.locale, "usageTurnTTFT", map[string]any{"ttft": ttft})
 }
 
+// UsageTurnCacheDropModelSwitch says "缓存掉底 · 切换模型（{from} → {to}）"
+// in the language the app shows.
+//
+// 用量弹窗各轮明细里的缓存掉底归因：切换主对话模型导致前缀缓存重建。
+func UsageTurnCacheDropModelSwitch(from string, to string) string {
+	return i18n.Say(func(l string) string { return In(l).UsageTurnCacheDropModelSwitch(from, to) })
+}
+
+// UsageTurnCacheDropModelSwitch says "缓存掉底 · 切换模型（{from} → {to}）"
+// in the language of msgs.
+//
+// 用量弹窗各轮明细里的缓存掉底归因：切换主对话模型导致前缀缓存重建。
+func (msgs Messages) UsageTurnCacheDropModelSwitch(from string, to string) string {
+	return Catalog.Format(msgs.locale, "usageTurnCacheDropModelSwitch", map[string]any{"from": from, "to": to})
+}
+
+// UsageTurnCacheDropCompactReset says "缓存掉底 · 上下文已压缩"
+// in the language the app shows.
+//
+// 用量弹窗各轮明细里的缓存掉底归因：两轮之间执行了上下文压缩，前缀已重建。
+func UsageTurnCacheDropCompactReset() string {
+	return i18n.Say(func(l string) string { return In(l).UsageTurnCacheDropCompactReset() })
+}
+
+// UsageTurnCacheDropCompactReset says "缓存掉底 · 上下文已压缩"
+// in the language of msgs.
+//
+// 用量弹窗各轮明细里的缓存掉底归因：两轮之间执行了上下文压缩，前缀已重建。
+func (msgs Messages) UsageTurnCacheDropCompactReset() string {
+	return Catalog.Format(msgs.locale, "usageTurnCacheDropCompactReset", nil)
+}
+
+// UsageTurnCacheDropEffortSwitch says "缓存掉底 · 切换思考强度（{from} → {to}）"
+// in the language the app shows.
+//
+// 用量弹窗各轮明细里的缓存掉底归因：同模型切换思考强度档位导致缓存池不互通。
+func UsageTurnCacheDropEffortSwitch(from string, to string) string {
+	return i18n.Say(func(l string) string { return In(l).UsageTurnCacheDropEffortSwitch(from, to) })
+}
+
+// UsageTurnCacheDropEffortSwitch says "缓存掉底 · 切换思考强度（{from} → {to}）"
+// in the language of msgs.
+//
+// 用量弹窗各轮明细里的缓存掉底归因：同模型切换思考强度档位导致缓存池不互通。
+func (msgs Messages) UsageTurnCacheDropEffortSwitch(from string, to string) string {
+	return Catalog.Format(msgs.locale, "usageTurnCacheDropEffortSwitch", map[string]any{"from": from, "to": to})
+}
+
+// UsageTurnCacheDropErrorRetry says "缓存掉底 · 异常后重试"
+// in the language the app shows.
+//
+// 用量弹窗各轮明细里的缓存掉底归因：上轮或本轮异常后重试导致缓存未命中。
+func UsageTurnCacheDropErrorRetry() string {
+	return i18n.Say(func(l string) string { return In(l).UsageTurnCacheDropErrorRetry() })
+}
+
+// UsageTurnCacheDropErrorRetry says "缓存掉底 · 异常后重试"
+// in the language of msgs.
+//
+// 用量弹窗各轮明细里的缓存掉底归因：上轮或本轮异常后重试导致缓存未命中。
+func (msgs Messages) UsageTurnCacheDropErrorRetry() string {
+	return Catalog.Format(msgs.locale, "usageTurnCacheDropErrorRetry", nil)
+}
+
+// UsageTurnCacheDropIdleTTL says "缓存掉底 · 空闲 {gap}，超过服务端保活期"
+// in the language the app shows.
+//
+// 用量弹窗各轮明细里的缓存掉底归因：两轮空闲间隔超过服务端缓存保活窗口。
+func UsageTurnCacheDropIdleTTL(gap string) string {
+	return i18n.Say(func(l string) string { return In(l).UsageTurnCacheDropIdleTTL(gap) })
+}
+
+// UsageTurnCacheDropIdleTTL says "缓存掉底 · 空闲 {gap}，超过服务端保活期"
+// in the language of msgs.
+//
+// 用量弹窗各轮明细里的缓存掉底归因：两轮空闲间隔超过服务端缓存保活窗口。
+func (msgs Messages) UsageTurnCacheDropIdleTTL(gap string) string {
+	return Catalog.Format(msgs.locale, "usageTurnCacheDropIdleTTL", map[string]any{"gap": gap})
+}
+
+// UsageTurnCacheDropPrefixBreak says "缓存掉底 · 部分前缀失效"
+// in the language the app shows.
+//
+// 用量弹窗各轮明细里的缓存掉底归因：本轮仅命中前段缓存，后续历史前缀失效或被驱逐。
+func UsageTurnCacheDropPrefixBreak() string {
+	return i18n.Say(func(l string) string { return In(l).UsageTurnCacheDropPrefixBreak() })
+}
+
+// UsageTurnCacheDropPrefixBreak says "缓存掉底 · 部分前缀失效"
+// in the language of msgs.
+//
+// 用量弹窗各轮明细里的缓存掉底归因：本轮仅命中前段缓存，后续历史前缀失效或被驱逐。
+func (msgs Messages) UsageTurnCacheDropPrefixBreak() string {
+	return Catalog.Format(msgs.locale, "usageTurnCacheDropPrefixBreak", nil)
+}
+
+// UsageTurnCacheDropEvicted says "缓存掉底 · 服务端驱逐或前缀变更"
+// in the language the app shows.
+//
+// 用量弹窗各轮明细里的缓存掉底归因：活跃期内缓存归零，通常为服务端切节点、KV
+// 驱逐或规则变更。
+func UsageTurnCacheDropEvicted() string {
+	return i18n.Say(func(l string) string { return In(l).UsageTurnCacheDropEvicted() })
+}
+
+// UsageTurnCacheDropEvicted says "缓存掉底 · 服务端驱逐或前缀变更"
+// in the language of msgs.
+//
+// 用量弹窗各轮明细里的缓存掉底归因：活跃期内缓存归零，通常为服务端切节点、KV
+// 驱逐或规则变更。
+func (msgs Messages) UsageTurnCacheDropEvicted() string {
+	return Catalog.Format(msgs.locale, "usageTurnCacheDropEvicted", nil)
+}
+
 // HandoffTitle says "对话正在别处运行"
 // in the language the app shows.
 //

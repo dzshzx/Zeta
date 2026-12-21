@@ -322,6 +322,43 @@ class ChatPolishAndStatsTest : ComposeUiTest() {
     }
 
     @Test
+    fun usageDialogShowsTurnCacheDrop() {
+        val dropText = "缓存掉底 · 空闲 6 分钟，超过服务端保活期"
+        compose.setContent {
+            ZetaTheme {
+                Scaffold {
+                    UsageDialog(
+                        visible = true,
+                        usage =
+                            UsageView(
+                                turnCount = 2,
+                                turns =
+                                    listOf(
+                                        UsageTurnView(
+                                            n = 2,
+                                            duration = "4 秒",
+                                            detail = "输入 82K · 输出 300",
+                                            cacheDrop = dropText,
+                                        ),
+                                        UsageTurnView(
+                                            n = 1,
+                                            duration = "3 秒",
+                                            detail = "输入 2K · 缓存读 80K（97.6%） · 输出 200",
+                                        ),
+                                    ),
+                            ),
+                        canCompact = true,
+                        onCompact = {},
+                        onDismissRequest = {},
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText(dropText).assertExists()
+    }
+
+    @Test
     fun composerActionRowDynamicSecondaryToolsAndWidthThresholds() {
         val widthState = mutableStateOf(240.dp)
         val secondaryCount = mutableStateOf(1)

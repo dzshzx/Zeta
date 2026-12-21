@@ -1034,6 +1034,7 @@ func (b *bridge) onUsageUpdate(raw json.RawMessage) {
 			ContextWindow: b.contextWindow(),
 			TurnUsage:     turnUsage,
 			Model:         b.currentModel,
+			Effort:        b.currentEffort,
 			Timing:        toBridgeTiming(stepTiming),
 		})
 	}

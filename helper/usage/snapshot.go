@@ -19,6 +19,16 @@ type Turn struct {
 
 	// StepTiming 是本轮主对话模型步的原始计时累计量（历史旧记录无数据时为空）。
 	StepTiming
+
+	// 以下可选元信息用于计算相邻轮次的 Prompt Cache 掉底归因（omitempty 保持兼容）。
+	Model           string     `json:"model,omitempty"`
+	Effort          string     `json:"effort,omitempty"`
+	StartedAtMs     int64      `json:"started_at_ms,omitempty"`
+	EndedAtMs       int64      `json:"ended_at_ms,omitempty"`
+	CompactedBefore bool       `json:"compacted_before,omitempty"`
+	PrevError       bool       `json:"prev_error,omitempty"`
+	IsError         bool       `json:"is_error,omitempty"`
+	CacheDrop       *CacheDrop `json:"cache_drop,omitempty"`
 }
 
 func (t *Turn) addTiming(st StepTiming) {
@@ -88,6 +98,7 @@ func (u *Usage) fillWithTiming(extra StepTiming) {
 		u.TotalThoughtTokens += t.ThoughtTokens
 		timing = timing.Add(t.StepTiming)
 	}
+	fillCacheDrops(u.Turns)
 	u.AvgTTFTMs = timing.AvgTTFTMs()
 	u.TokensPerSecond = timing.TokensPerSecond()
 	u.Fraction = ratio(u.ContextTokens, u.ContextWindow)

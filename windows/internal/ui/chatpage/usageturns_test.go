@@ -208,6 +208,18 @@ func TestUsagePopoverShowsTTFTAndOutputSpeed(t *testing.T) {
 		f.see(t, "本对话累计 · 1 轮", "输入 1K · 输出 200")
 		f.notSee(t, "首字延迟", "输出速度", "tok/s", "首字 ")
 	})
+
+	t.Run("发生缓存掉底时在对应轮次下展示归因", func(t *testing.T) {
+		f := newChatFixture(t)
+		f.newChat(t)
+		f.push(`"usage":{"level":"normal",` +
+			`"turns":[` +
+			`{"tokens":{"input":2000,"cache_read":80000,"output":200}},` +
+			`{"tokens":{"input":82000,"output":300},"cache_drop":{"reason":"idle_ttl","gap_sec":360}}` +
+			`],"total":{"input":84000,"cache_read":80000,"output":500}}`)
+		f.click(t, "上下文用量")
+		f.see(t, "缓存掉底 · 空闲 6 分 00 秒，超过服务端保活期")
+	})
 }
 
 // 新对话的输入框在窗口中间，浮层空间比整个窗口矮得多。展开后再缩放窗口，

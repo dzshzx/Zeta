@@ -218,6 +218,7 @@ type TurnView struct {
 	ThoughtTokens int64  `json:"thought_tokens,omitempty"`
 	Cost          string `json:"cost"`
 	Detail        string `json:"detail"`
+	CacheDrop     string `json:"cache_drop,omitempty"`
 }
 
 func usageView(u usage.Usage, earlier int, busy bool, locale string, modelLists ...[]chat.ModelOption) UsageView {
@@ -274,6 +275,7 @@ func usageView(u usage.Usage, earlier int, busy bool, locale string, modelLists 
 				ThoughtTokens: t.ThoughtTokens,
 				Cost:          comp.FormatCost(t.CostUSD, t.CostEstimated),
 				Detail:        comp.FormatTurnDetail(locale, t, showCacheRead, showCacheWrite),
+				CacheDrop:     comp.FormatTurnCacheDrop(locale, t.CacheDrop, modelLists...),
 			})
 		}
 	}

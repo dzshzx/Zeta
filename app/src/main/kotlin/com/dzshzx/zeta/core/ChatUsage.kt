@@ -30,6 +30,7 @@ data class UsageTurnView(
     val cost: String = "",
     val detail: String = "",
     val thoughtTokens: Long = 0L,
+    val cacheDrop: String = "",
 )
 
 /** 界面直接消费的对话用量视图（中枢 `hub/mobile.UsageView`）：数值与明细已由中枢按当前界面语言格式化好。 */

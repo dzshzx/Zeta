@@ -869,6 +869,7 @@ func (b *bridge) onTokenUsageUpdated(raw json.RawMessage) {
 		LastUsage:     t.lastBusUsage,
 		TotalUsage:    t.totalBusUsage,
 		Model:         t.usage.Model,
+		Effort:        b.effectiveEffort(),
 		ServiceTier:   t.usage.Tier,
 		Timing:        toBridgeTiming(t.usage.Timing),
 	})

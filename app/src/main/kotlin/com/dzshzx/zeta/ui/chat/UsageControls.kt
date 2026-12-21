@@ -398,6 +398,17 @@ private fun TurnRow(turn: UsageTurnView) {
                 color = colors.onSurfaceVariantSummary,
             )
         }
+        if (turn.cacheDrop.isNotEmpty()) {
+            Text(
+                text = turn.cacheDrop,
+                style =
+                    MiuixTheme.textStyles.footnote1.copy(
+                        fontSize = 11.5.sp,
+                        lineHeight = 16.sp,
+                    ),
+                color = statusColor(StatusTone.Warning),
+            )
+        }
     }
 }
 

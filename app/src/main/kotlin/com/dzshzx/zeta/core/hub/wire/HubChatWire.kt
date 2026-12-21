@@ -228,6 +228,7 @@ internal data class ComposerTurnWire(
     val cost: String = "",
     val detail: String = "",
     @SerialName("thought_tokens") val thoughtTokens: Long = 0L,
+    @SerialName("cache_drop") val cacheDrop: String = "",
 )
 
 @Serializable

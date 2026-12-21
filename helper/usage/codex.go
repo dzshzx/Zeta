@@ -11,6 +11,7 @@ import (
 type CodexUsage struct {
 	TurnID       string      `json:"turn_id"`
 	Model        string      `json:"model"`
+	Effort       string      `json:"effort,omitempty"`
 	Tier         string      `json:"tier,omitempty"`
 	Billing      string      `json:"billing,omitempty"`
 	AtMs         int64       `json:"at_ms,omitempty"`
@@ -49,7 +50,7 @@ func (t *Tracker) lastTurn() *Turn {
 	return &t.turns[len(t.turns)-1]
 }
 
-func (t *Tracker) settleCodexTurn(id string, durationMs *int64) bool {
+func (t *Tracker) settleCodexTurn(id string, durationMs *int64, isError bool, endedAtMs int64, effort string) bool {
 	turn := t.lastTurn()
 	if turn == nil || (id != "" && id != t.codexTurn) {
 		return false
@@ -61,6 +62,18 @@ func (t *Tracker) settleCodexTurn(id string, durationMs *int64) bool {
 	}
 	if durationMs != nil {
 		turn.DurationMs = durationMs
+		changed = true
+	}
+	if isError && !turn.IsError {
+		turn.IsError = true
+		changed = true
+	}
+	if endedAtMs > turn.EndedAtMs {
+		turn.EndedAtMs = endedAtMs
+		changed = true
+	}
+	if effort != "" && turn.Effort == "" {
+		turn.Effort = effort
 		changed = true
 	}
 	if !changed {
@@ -83,7 +96,7 @@ func (t *Tracker) observeCodexEvent(e event) bool {
 	if e.CodexTurnID == "" && e.Type != "result" {
 		return false
 	}
-	return t.settleCodexTurn(e.CodexTurnID, e.DurationMs)
+	return t.settleCodexTurn(e.CodexTurnID, e.DurationMs, e.IsError, e.TimestampMs, e.Effort)
 }
 
 // ResumeCodexTurn 标记记录末尾仍在运行的轮次。可能已经开轮，但还没收到第一笔用量。
@@ -115,7 +128,7 @@ func (t *Tracker) observeLegacyCodexResult(e event) bool {
 		s.Last = &last
 	}
 	changed := t.ObserveCodex(s)
-	if t.settleCodexTurn(id, e.DurationMs) {
+	if t.settleCodexTurn(id, e.DurationMs, e.IsError, e.TimestampMs, e.Effort) {
 		changed = true
 	}
 	t.legacyResumeTurn = ""
@@ -174,13 +187,41 @@ func (t *Tracker) AddCodexChild(s CodexUsage, tokens Tokens) {
 
 func (t *Tracker) addCodexTokens(s CodexUsage, tokens Tokens) {
 	turn := t.lastTurn()
+	effort := cmp.Or(s.Effort, t.appliedEffort)
 	if turn == nil || t.codexTurn != s.TurnID {
 		if turn != nil {
 			turn.InFlight = false
 		}
-		t.turns = append(t.turns, Turn{TurnID: s.TurnID, CostUSD: ptr(0.0), CostEstimated: true})
+		t.turns = append(t.turns, Turn{
+			TurnID:          s.TurnID,
+			CostUSD:         ptr(0.0),
+			CostEstimated:   true,
+			Model:           s.Model,
+			Effort:          effort,
+			StartedAtMs:     s.AtMs,
+			EndedAtMs:       s.AtMs,
+			CompactedBefore: t.pendingCompact,
+			PrevError:       t.pendingError,
+		})
 		t.codexTurn = s.TurnID
+		t.pendingCompact = false
+		t.pendingError = false
 		turn = &t.turns[len(t.turns)-1]
+	} else {
+		if s.Model != "" {
+			turn.Model = s.Model
+		}
+		if effort != "" {
+			turn.Effort = effort
+		}
+		if s.AtMs > 0 {
+			if turn.StartedAtMs == 0 || s.AtMs < turn.StartedAtMs {
+				turn.StartedAtMs = s.AtMs
+			}
+			if s.AtMs > turn.EndedAtMs {
+				turn.EndedAtMs = s.AtMs
+			}
+		}
 	}
 	turn.Tokens = turn.Tokens.Add(tokens)
 	at := time.Time{}

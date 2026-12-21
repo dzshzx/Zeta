@@ -314,6 +314,7 @@ type UsageUpdateBody struct {
 	LastUsage     *TokenUsage `json:"last_usage,omitempty"`
 	TotalUsage    *TokenUsage `json:"total_usage,omitempty"`
 	Model         string      `json:"model,omitempty"`
+	Effort        string      `json:"effort,omitempty"`
 	ServiceTier   string      `json:"service_tier,omitempty"`
 	Timing        *StepTiming `json:"timing,omitempty"`
 }
@@ -330,6 +331,7 @@ type TurnResultBody struct {
 	Errors           []string                   `json:"errors,omitempty"`
 	DurationMs       int64                      `json:"duration_ms,omitempty"`
 	NumTurns         int                        `json:"num_turns,omitempty"`
+	Effort           string                     `json:"effort,omitempty"`
 	Usage            *TokenUsage                `json:"usage,omitempty"`
 	ModelUsage       map[string]ModelUsageEntry `json:"model_usage,omitempty"`
 	Timing           *StepTiming                `json:"timing,omitempty"`

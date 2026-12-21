@@ -1155,6 +1155,7 @@ func (b *bridge) finishActiveTurnLocked(status, errMsg string, durationMs int64)
 		StopReason: stopReason,
 		IsError:    isErr,
 		DurationMs: durationMs,
+		Effort:     b.effectiveEffort(),
 	}
 	if isErr && errMsg != "" {
 		res.ErrorMessage = errMsg

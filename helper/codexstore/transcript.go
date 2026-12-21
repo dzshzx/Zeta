@@ -609,7 +609,7 @@ func (b *timelineBuilder) consumeTokenCount(ts int64, raw json.RawMessage) {
 		return
 	}
 	sample := usage.CodexUsage{
-		TurnID: cmp.Or(ev.TurnID, b.turnID), Model: b.tl.Model, Window: ev.Info.ModelContextWindow,
+		TurnID: cmp.Or(ev.TurnID, b.turnID), Model: b.tl.Model, Effort: b.tl.Effort, Window: ev.Info.ModelContextWindow,
 		Tier: b.tl.Speed, AtMs: ts, AutoApproved: b.autoReview,
 		Last: ev.Info.LastTokenUsage.tokens(), Total: ev.Info.TotalTokenUsage.tokens(),
 	}

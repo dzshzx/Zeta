@@ -288,6 +288,39 @@ class HubStateFixturesTest {
     }
 
     @Test
+    fun composerTurnWireDecodesCacheDrop() {
+        val raw =
+            kotlinx.serialization.json.Json.parseToJsonElement(
+                """
+                {
+                  "conversations": [
+                    {
+                      "conv_id": "c-drop",
+                      "composer": {
+                        "usage": {
+                          "turn_count": 2,
+                          "turns": [
+                            {
+                              "n": 2,
+                              "turn_id": "t2",
+                              "detail": "输入 82K · 输出 300",
+                              "cache_drop": "缓存掉底 · 空闲 6 分 00 秒，超过服务端保活期"
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+                """
+                    .trimIndent(),
+            ) as kotlinx.serialization.json.JsonObject
+        val patch = HubChatDecoder.decodeSnapshot(raw)
+        val turn = patch.conversation("c-drop")!!.state.usage.turns.single()
+        assertEquals("缓存掉底 · 空闲 6 分 00 秒，超过服务端保活期", turn.cacheDrop)
+    }
+
+    @Test
     fun harnessConfigFixtures() {
         val defaults = HubConfigDecoder.decodeDeviceDefaults(fixture("harnesscfg_defaults.json"))
         assertEquals(7L, defaults.rev)

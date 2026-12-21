@@ -427,3 +427,34 @@ func FormatTurnDetail(locale string, turn usage.Turn, showCacheRead, showCacheWr
 	}
 	return strings.Join(parts, " · ")
 }
+
+// FormatTurnCacheDrop 按界面语言格式化单轮的 Prompt Cache 掉底归因；无掉底时返回空串。
+func FormatTurnCacheDrop(locale string, drop *usage.CacheDrop, modelLists ...[]chat.ModelOption) string {
+	if drop == nil {
+		return ""
+	}
+	m := hublocales.In(locale)
+	switch drop.Reason {
+	case usage.CacheDropModelSwitch:
+		from := chat.ModelName(drop.FromModel, modelLists...)
+		to := chat.ModelName(drop.ToModel, modelLists...)
+		return m.UsageTurnCacheDropModelSwitch(from, to)
+	case usage.CacheDropCompactReset:
+		return m.UsageTurnCacheDropCompactReset()
+	case usage.CacheDropEffortSwitch:
+		from := chat.EffortLabelIn(drop.FromValue, locale)
+		to := chat.EffortLabelIn(drop.ToValue, locale)
+		return m.UsageTurnCacheDropEffortSwitch(from, to)
+	case usage.CacheDropErrorRetry:
+		return m.UsageTurnCacheDropErrorRetry()
+	case usage.CacheDropIdleTTL:
+		gap := tasks.FormatElapsedIn(locale, max(int64(1), drop.GapSec)*1000)
+		return m.UsageTurnCacheDropIdleTTL(gap)
+	case usage.CacheDropPrefixBreak:
+		return m.UsageTurnCacheDropPrefixBreak()
+	case usage.CacheDropEvicted:
+		return m.UsageTurnCacheDropEvicted()
+	default:
+		return ""
+	}
+}

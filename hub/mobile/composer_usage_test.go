@@ -93,3 +93,59 @@ func TestUsageViewTurnStatsStableWithEarlierAndCodexInFlight(t *testing.T) {
 		t.Fatalf("busy=false 时 turn-3 统计 = %q, want 0.5 秒", idleView.TurnStats["turn-3"])
 	}
 }
+
+func TestUsageViewCacheDropAttribution(t *testing.T) {
+	u := usage.Usage{
+		Total: usage.Tokens{Input: 90_000, CacheRead: 80_000, Output: 500},
+		Turns: []usage.Turn{
+			{
+				TurnID: "t-ok",
+				Tokens: usage.Tokens{Input: 2_000, CacheRead: 80_000, Output: 200},
+			},
+			{
+				TurnID:    "t-model",
+				Tokens:    usage.Tokens{Input: 88_000, Output: 300},
+				CacheDrop: &usage.CacheDrop{Reason: usage.CacheDropModelSwitch, FromModel: "gemini-4-neon", ToModel: "gemini-4-helium"},
+			},
+			{
+				TurnID:    "t-effort",
+				Tokens:    usage.Tokens{Input: 88_000, Output: 300},
+				CacheDrop: &usage.CacheDrop{Reason: usage.CacheDropEffortSwitch, FromValue: "high", ToValue: "xhigh"},
+			},
+			{
+				TurnID:    "t-idle",
+				Tokens:    usage.Tokens{Input: 88_000, Output: 300},
+				CacheDrop: &usage.CacheDrop{Reason: usage.CacheDropIdleTTL, GapSec: 380},
+			},
+		},
+	}
+
+	zh := usageView(u, 0, false, "zh-Hans")
+	if len(zh.Turns) != 4 {
+		t.Fatalf("len(zh.Turns) = %d, want 4", len(zh.Turns))
+	}
+	// usageView 按新在前排序
+	if zh.Turns[0].CacheDrop != "缓存掉底 · 空闲 6 分 20 秒，超过服务端保活期" {
+		t.Fatalf("zh idle CacheDrop = %q", zh.Turns[0].CacheDrop)
+	}
+	if zh.Turns[1].CacheDrop != "缓存掉底 · 切换思考强度（高 → 超高）" {
+		t.Fatalf("zh effort CacheDrop = %q", zh.Turns[1].CacheDrop)
+	}
+	if zh.Turns[2].CacheDrop != "缓存掉底 · 切换模型（Neon → Helium）" {
+		t.Fatalf("zh model CacheDrop = %q", zh.Turns[2].CacheDrop)
+	}
+	if zh.Turns[3].CacheDrop != "" {
+		t.Fatalf("正常轮 CacheDrop 应为空，实际 %q", zh.Turns[3].CacheDrop)
+	}
+
+	en := usageView(u, 0, false, "en")
+	if en.Turns[0].CacheDrop != "Cache drop · idle 6 min 20 s, past cache TTL" {
+		t.Fatalf("en idle CacheDrop = %q", en.Turns[0].CacheDrop)
+	}
+	if en.Turns[1].CacheDrop != "Cache drop · effort switched (High → Extra high)" {
+		t.Fatalf("en effort CacheDrop = %q", en.Turns[1].CacheDrop)
+	}
+	if en.Turns[2].CacheDrop != "Cache drop · model switched (Neon → Helium)" {
+		t.Fatalf("en model CacheDrop = %q", en.Turns[2].CacheDrop)
+	}
+}

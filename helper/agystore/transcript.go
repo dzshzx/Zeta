@@ -342,6 +342,12 @@ func (tb *timelineBuilder) apply(st rawStep) {
 		tb.applyPlanner(st, owner)
 	case "GENERIC":
 		tb.applyGeneric(st, owner)
+	case "CHECKPOINT":
+		tb.tl.add(conv.HistoryEvent{
+			Type:    "system",
+			Subtype: "usage_compact_boundary",
+			Raw:     json.RawMessage(`{"type":"system","subtype":"usage_compact_boundary"}`),
+		}, owner)
 	}
 }
 
@@ -574,14 +580,21 @@ func plannerEventFor(st rawStep, sessionID string, mcp *mcpNameResolver) (conv.H
 		Effort:    effort,
 	}
 	if msg.Model != "" || usage != nil {
-		ev.Raw = fsutil.MarshalRaw(map[string]any{
+		raw := map[string]any{
 			"type": "assistant",
 			"message": map[string]any{
 				"id":    msg.ID,
 				"model": msg.Model,
 				"usage": usage,
 			},
-		})
+		}
+		if effort != "" {
+			raw["effort"] = effort
+		}
+		if stepTS := parseISOMillis(st.CreatedAt); stepTS > 0 {
+			raw["timestamp_ms"] = stepTS
+		}
+		ev.Raw = fsutil.MarshalRaw(raw)
 	}
 	return ev, true
 }

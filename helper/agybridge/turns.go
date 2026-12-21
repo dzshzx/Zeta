@@ -574,6 +574,7 @@ func (b *bridge) emitPromptResultWithTiming(sid string, pr acpPromptResult, dura
 		StopReason:    pr.StopReason,
 		IsError:       isErr,
 		DurationMs:    durationMs,
+		Effort:        b.currentEffort,
 		Timing:        toBridgeTiming(remTiming),
 		ForkMessageID: forkMsgID,
 	}
@@ -591,6 +592,7 @@ func (b *bridge) emitPromptResultWithTiming(sid string, pr acpPromptResult, dura
 				ContextUsed:   used,
 				ContextWindow: win,
 				Model:         model,
+				Effort:        b.currentEffort,
 			})
 		}
 		res.ModelUsage = map[string]bridgeproto.ModelUsageEntry{

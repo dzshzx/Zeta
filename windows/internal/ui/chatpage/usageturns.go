@@ -63,8 +63,9 @@ func (a *Page) usageButton(p *chatPane, spec func() chat.ModelMenuSpec) {
 				ui.DynamicOn(viewstate.Changes(), func(uint64) { a.usageDetails(p, spec()) })
 				chatBranch(func() summaryKey { return p.summaryKey(p.revs.Usage) }, func() {
 					if u := p.state.Usage; len(u.Turns) > 0 {
+						sp := spec()
 						ui.Divider()
-						usageTurns(u.Turns, u.Total.CacheRead > 0, u.Total.CacheWrite > 0)
+						usageTurns(u.Turns, u.Total.CacheRead > 0, u.Total.CacheWrite > 0, p.state.Models, sp.LatestOptions, sp.OlderOptions)
 					}
 				})
 			})
@@ -209,24 +210,27 @@ func totalsNote(u usage.Usage, earlier int) string {
 const usageTurnsShown = 50
 
 // usageTurns 是用量弹出框里的各轮明细（同手机版用量弹框的「各轮」）：新的在上，每轮一行「第 N 轮 · 用时」和费用，
-// 下面一行按本对话是否产生缓存动态展示的 token 明细（全 0 轮次省略明细行）。不单独滚动：整个弹出框的内容一起滚。
-func usageTurns(turns []usage.Turn, showCacheRead, showCacheWrite bool) {
+// 下面一行按本对话是否产生缓存动态展示的 token 明细（全 0 轮次省略明细行）；发生缓存掉底时再附一行归因说明。不单独滚动：整个弹出框的内容一起滚。
+func usageTurns(turns []usage.Turn, showCacheRead, showCacheWrite bool, modelLists ...[]chat.ModelOption) {
 	k := widget.Of()
 	ui.Text(locales.UsageTurns()).Style(s.FontSize(widget.SizeBodyS), s.FontWeight(s.Weight(widget.WeightSectionTitle)))
 	ui.Column().Key("usage-turns").Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 		for i := len(turns) - 1; i >= max(0, len(turns)-usageTurnsShown); i-- {
-			head, cost, detail := turnLines(i+1, turns[i], showCacheRead, showCacheWrite)
+			head, cost, detail, cacheDrop := turnLines(i+1, turns[i], showCacheRead, showCacheWrite, modelLists...)
 			ui.Column().Key(fmt.Sprint("turn", i)).Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
 				widget.StatLine(head, cost)
 				if detail != "" {
 					ui.Text(detail).Style(s.FontSize(widget.SizeBodyXS), s.FontFeatures("tnum"), s.TextColor(k.Secondary))
+				}
+				if cacheDrop != "" {
+					ui.Text(cacheDrop).Style(s.FontSize(widget.SizeBodyXS), s.TextColor(k.Warning))
 				}
 			})
 		}
 	})
 }
 
-func turnLines(n int, turn usage.Turn, showCacheRead, showCacheWrite bool) (head, cost, detail string) {
+func turnLines(n int, turn usage.Turn, showCacheRead, showCacheWrite bool, modelLists ...[]chat.ModelOption) (head, cost, detail, cacheDrop string) {
 	head = locales.UsageTurn(n)
 	if turn.DurationMs != nil {
 		head += " · " + tasks.FormatElapsedIn(i18n.Locale(), *turn.DurationMs)
@@ -241,5 +245,6 @@ func turnLines(n int, turn usage.Turn, showCacheRead, showCacheWrite bool) (head
 			detail = thought
 		}
 	}
-	return head, cost, detail
+	cacheDrop = comp.FormatTurnCacheDrop(i18n.Locale(), turn.CacheDrop, modelLists...)
+	return head, cost, detail, cacheDrop
 }

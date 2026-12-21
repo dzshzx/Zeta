@@ -49,7 +49,7 @@ func TestAgyNativeUsageThoughtTokensAndStopReason(t *testing.T) {
 		Tokens:        usage.Tokens{Input: 1000, Output: 500},
 		ThoughtTokens: 320,
 	}
-	_, _, detail := turnLines(1, turn, false, false)
+	_, _, detail, _ := turnLines(1, turn, false, false)
 	wantThought := locales.UsageTurnThought(usage.FormatTokens(320))
 	if !strings.Contains(detail, wantThought) {
 		t.Fatalf("单轮明细缺少独立思考 token %q：%q", wantThought, detail)
