@@ -354,6 +354,7 @@ func TestInstallScriptSyntaxPOSIXAndBash(t *testing.T) {
 	}{
 		{"install", p.InstallCommand(testName, installBinary)},
 		{"download", p.DownloadCommand(testName, installBinary, "https://example.invalid/zeta-helper.gz")},
+		{"ensureCheck", p.ensureCheck(testName)},
 	}
 	for _, shell := range []string{"sh", "bash"} {
 		if _, err := exec.LookPath(shell); err != nil {
@@ -527,7 +528,7 @@ func buildNoFlockPath(t *testing.T) string {
 	binDir := t.TempDir()
 	tools := []string{
 		"sh", "mkdir", "rmdir", "mktemp", "rm", "mv", "chmod",
-		"gzip", "sha256sum", "ls", "tail", "cat", "ln", "readlink", "sleep",
+		"gzip", "sha256sum", "ls", "tail", "cat", "ln", "readlink", "sleep", "uname",
 	}
 	for _, name := range tools {
 		p, err := exec.LookPath(name)
@@ -665,5 +666,360 @@ func TestInstallLockIntegerSleepCapsAt60(t *testing.T) {
 	}
 	if len(raw) != 59 {
 		t.Fatalf("整数秒 sleep 宿主机应最多等 59 次间隔后在第 60 次退出（上限 60 秒），实际 sleep 次数=%d", len(raw))
+	}
+}
+
+func runEnsureCheckInHome(t *testing.T, home string, p *Program, envExtra ...string) (int, string) {
+	t.Helper()
+	c := exec.Command("sh", "-c", p.ensureCheck(testName))
+	env := append(os.Environ(), "HOME="+home)
+	env = append(env, envExtra...)
+	c.Env = env
+	out, err := c.CombinedOutput()
+	if err == nil {
+		return 0, string(out)
+	}
+	ee, ok := err.(*exec.ExitError)
+	if !ok {
+		t.Fatalf("执行 ensureCheck 失败：%v: %s", err, out)
+	}
+	return ee.ExitCode(), string(out)
+}
+
+func TestEnsureSelfHealsDowngradedAndBrokenSymlinks(t *testing.T) {
+	b := newBox(t)
+	link := &counting{Transport: b.shell.Transport}
+	shell := NewShellWithTransport(link, testName)
+	newVer := func(tag string, build int64) *Program {
+		p := NewProgram(ZetaHelper, map[string][]byte{"arm64": installBinary, "amd64": []byte("#!/bin/sh\necho " + tag + "\n")})
+		p.Build = build
+		return p
+	}
+	v10 := newVer("v10", 10)
+	v9 := newVer("v9", 9)
+	vDev0 := newVer("v0", 0)
+	vOld := newVer("v5-legacy", 0)
+
+	// 1. 先安装 v10（build=10）与 v9（build=9），最终软链指向 v10，build=10。
+	if r, err := v10.Ensure(shell); err != nil || r.Code != 0 {
+		t.Fatalf("ensure v10: %v %+v", err, r)
+	}
+	if r, err := v9.Ensure(shell); err != nil || r.Code != 0 {
+		t.Fatalf("ensure v9: %v %+v", err, r)
+	}
+	if r, err := vDev0.Ensure(shell); err != nil || r.Code != 0 {
+		t.Fatalf("ensure vDev0: %v %+v", err, r)
+	}
+	assertHelperLinksTarget(t, b.server.Home, ZetaHelper+"-"+v10.Version)
+	if got := readBuildFile(t, b.server.Home); got != "10" {
+		t.Fatalf("build = %q, want 10", got)
+	}
+
+	// 模拟无防降级守卫的旧版客户端落地并覆写全部 HelperLinks，但未改写 .zeta-helper.build（仍是 10）。
+	binDir := filepath.Join(b.server.Home, ".cache", testName, "bin")
+	legacyFile := filepath.Join(binDir, ZetaHelper+"-"+vOld.Version)
+	if err := os.WriteFile(legacyFile, installBinary, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range HelperLinks {
+		p := filepath.Join(binDir, name)
+		_ = os.Remove(p)
+		if err := os.Symlink(ZetaHelper+"-"+vOld.Version, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	v10Path := filepath.Join(b.server.Home, v10.RelativePath(testName))
+	before := time.Now().Add(-time.Hour).Truncate(time.Second)
+	if err := os.Chtimes(v10Path, before, before); err != nil {
+		t.Fatal(err)
+	}
+
+	// 2. 新版 v10 重连调用 Ensure：无需重传二进制，直接原子自愈全部软链回 v10。
+	sentBefore := link.sent.Load()
+	if r, err := v10.Ensure(shell); err != nil || r.Code != 0 {
+		t.Fatalf("self-heal v10: %v %+v", err, r)
+	}
+	if link.sent.Load() != sentBefore {
+		t.Fatalf("目标二进制已存在时不应重传：新增上传 %d 字节", link.sent.Load()-sentBefore)
+	}
+	if after, err := os.Stat(v10Path); err != nil || !after.ModTime().Equal(before) {
+		t.Fatalf("目标二进制 mtime 不应被改写：%v %v", after, err)
+	}
+	assertHelperLinksTarget(t, b.server.Home, ZetaHelper+"-"+v10.Version)
+	if got := readBuildFile(t, b.server.Home); got != "10" {
+		t.Fatalf("自愈后 build = %q, want 10", got)
+	}
+
+	// 3. 仅单条软链（zeta-phone-use）被删或被改指向旧版时，v10.Ensure 也能零重传修复。
+	phoneLink := filepath.Join(binDir, ZetaPhoneUse)
+	if err := os.Remove(phoneLink); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(ZetaHelper+"-"+vOld.Version, phoneLink); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := v10.Ensure(shell); err != nil || r.Code != 0 {
+		t.Fatalf("self-heal single link: %v %+v", err, r)
+	}
+	if link.sent.Load() != sentBefore {
+		t.Fatalf("单链自愈不应重传：新增上传 %d 字节", link.sent.Load()-sentBefore)
+	}
+	assertHelperLinksTarget(t, b.server.Home, ZetaHelper+"-"+v10.Version)
+
+	// 4. .zeta-helper.build 丢失时，v10.Ensure 会补写回 10。
+	buildFile := filepath.Join(b.server.Home, ".cache", testName, "."+ZetaHelper+".build")
+	if err := os.Remove(buildFile); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := v10.Ensure(shell); err != nil || r.Code != 0 {
+		t.Fatalf("restore build file: %v %+v", err, r)
+	}
+	if got := readBuildFile(t, b.server.Home); got != "10" {
+		t.Fatalf("重建后 build = %q, want 10", got)
+	}
+
+	// 5. 旧构建号 v9 与未声明构建号 vDev0 调用 Ensure 时绝不降级软链或 build。
+	for _, older := range []*Program{v9, vDev0} {
+		if r, err := older.Ensure(shell); err != nil || r.Code != 0 {
+			t.Fatalf("older ensure (%d): %v %+v", older.Build, err, r)
+		}
+		assertHelperLinksTarget(t, b.server.Home, ZetaHelper+"-"+v10.Version)
+		if got := readBuildFile(t, b.server.Home); got != "10" {
+			t.Fatalf("旧构建号(%d)不应降级 build=%q", older.Build, got)
+		}
+	}
+
+	// 6. 主软链指向的目标被删导致悬空时，较旧的 v9 也可自愈接管，避免永久断链。
+	if err := os.Remove(v10Path); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := v9.Ensure(shell); err != nil || r.Code != 0 {
+		t.Fatalf("dangling heal v9: %v %+v", err, r)
+	}
+	assertHelperLinksTarget(t, b.server.Home, ZetaHelper+"-"+v9.Version)
+	if got := readBuildFile(t, b.server.Home); got != "9" {
+		t.Fatalf("悬空自愈后 build = %q, want 9", got)
+	}
+}
+
+func TestEnsureCheckFastPathSkipsLockWhenHealthyOrOlderBuild(t *testing.T) {
+	noFlockPath := buildNoFlockPath(t)
+	home := t.TempDir()
+	v10 := NewProgram(ZetaHelper, map[string][]byte{"amd64": []byte("fast-v10")})
+	v10.Build = 10
+	v9 := NewProgram(ZetaHelper, map[string][]byte{"amd64": []byte("fast-v9")})
+	v9.Build = 9
+
+	runInstallInHome(t, home, v10)
+	runInstallInHome(t, home, v9)
+
+	// 预先占住 POSIX mkdir 锁目录：若 ensureCheck 进入慢路径加锁会阻塞超时失败，借此严格证明快路径零加锁。
+	lockDir := filepath.Join(home, ".cache", testName, "."+ZetaHelper+".lock.d")
+	if err := os.MkdirAll(lockDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name string
+		p    *Program
+	}{
+		{"healthy_same_build", v10},
+		{"older_build_no_downgrade", v9},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code, out := runEnsureCheckInHome(t, home, tc.p, "PATH="+noFlockPath)
+			if code != 0 {
+				t.Fatalf("快路径不应加锁，退出码=%d 输出=%q", code, out)
+			}
+		})
+	}
+	assertHelperLinksTarget(t, home, ZetaHelper+"-"+v10.Version)
+	if got := readBuildFile(t, home); got != "10" {
+		t.Fatalf("build = %q, want 10", got)
+	}
+}
+
+func TestEnsureCheckConcurrentSelfHealWithHigherBuild(t *testing.T) {
+	noFlockPath := buildNoFlockPath(t)
+	v9 := NewProgram(ZetaHelper, map[string][]byte{"amd64": []byte("heal-race-v9")})
+	v9.Build = 9
+	v10 := NewProgram(ZetaHelper, map[string][]byte{"amd64": []byte("heal-race-v10")})
+	v10.Build = 10
+	vOld := NewProgram(ZetaHelper, map[string][]byte{"amd64": []byte("heal-race-old")})
+
+	for _, tc := range []struct {
+		name     string
+		envExtra []string
+		workers  int
+	}{
+		{name: "flock", envExtra: nil, workers: 16},
+		{name: "posix_mkdir_fallback", envExtra: []string{"PATH=" + noFlockPath}, workers: 8},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			runInstallInHome(t, home, v9)
+			binDir := filepath.Join(home, ".cache", testName, "bin")
+			oldPath := filepath.Join(binDir, ZetaHelper+"-"+vOld.Version)
+			if err := os.WriteFile(oldPath, installBinary, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			// 让遗留旧版 mtime 早于 v9，使 v10 清理（KeptVersions=2）优先删掉 vOld、保留 v9，
+			// 从而所有 v9 自愈协程都在 v9 仍在盘上时与 v10 升级正面并发竞争。
+			oldAt := time.Now().Add(-time.Hour)
+			if err := os.Chtimes(oldPath, oldAt, oldAt); err != nil {
+				t.Fatal(err)
+			}
+			// 模拟旧客户端降级了全部软链（.build 仍是 9）。
+			for _, name := range HelperLinks {
+				p := filepath.Join(binDir, name)
+				_ = os.Remove(p)
+				if err := os.Symlink(ZetaHelper+"-"+vOld.Version, p); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			healV9Cmd := v9.ensureCheck(testName)
+			installV10Cmd := v10.InstallCommand(testName, installBinary)
+			payload := packed(t, installBinary)
+
+			start := make(chan struct{})
+			errs := make(chan error, tc.workers)
+			var wg sync.WaitGroup
+			for i := range tc.workers {
+				runV10 := i%2 == 0
+				wg.Go(func() {
+					<-start
+					cmdStr := healV9Cmd
+					if runV10 {
+						cmdStr = installV10Cmd
+					}
+					c := exec.Command("sh", "-c", cmdStr)
+					env := append(os.Environ(), "HOME="+home)
+					env = append(env, tc.envExtra...)
+					c.Env = env
+					if runV10 {
+						c.Stdin = bytes.NewReader(payload)
+					}
+					if out, err := c.CombinedOutput(); err != nil {
+						errs <- fmt.Errorf("runV10=%v: %v: %s", runV10, err, out)
+					}
+				})
+			}
+			close(start)
+			wg.Wait()
+			close(errs)
+			for err := range errs {
+				t.Fatal(err)
+			}
+
+			assertHelperLinksTarget(t, home, ZetaHelper+"-"+v10.Version)
+			if got := readBuildFile(t, home); got != "10" {
+				t.Fatalf("并发自愈与升级后 build = %q, want 10", got)
+			}
+			if _, err := os.Stat(filepath.Join(home, ".cache", testName, "."+ZetaHelper+".lock.d")); !os.IsNotExist(err) {
+				t.Fatalf("POSIX mkdir 锁目录未清理：%v", err)
+			}
+			entries, err := os.ReadDir(binDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, e := range entries {
+				if strings.HasPrefix(e.Name(), ".") {
+					t.Errorf("bin/ 中残留隐藏临时文件：%s", e.Name())
+				}
+			}
+		})
+	}
+}
+
+func TestEnsureCheckReturnsMissingIfPrunedWhileWaitingForLock(t *testing.T) {
+	binDir := t.TempDir()
+	for _, name := range []string{"sh", "mkdir", "rmdir", "mktemp", "rm", "mv", "chmod", "gzip", "sha256sum", "ls", "tail", "cat", "ln", "readlink", "uname"} {
+		p, err := exec.LookPath(name)
+		if err != nil {
+			t.Fatalf("缺少基础工具 %s：%v", name, err)
+		}
+		if err := os.Symlink(p, filepath.Join(binDir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	realSleep, err := exec.LookPath("sleep")
+	if err != nil {
+		t.Fatalf("缺少基础工具 sleep：%v", err)
+	}
+	waitingFile := filepath.Join(t.TempDir(), "waiting")
+	sleepShim := filepath.Join(binDir, "sleep")
+	// 首次探测 sleep 0.1 时写标记并立即进入下一次轮询，之后按真实 0.05s 退避，避免固定等待竞态。
+	shimBody := "#!/bin/sh\n" +
+		"if [ ! -e " + Quote(waitingFile) + " ]; then\n" +
+		"  : > " + Quote(waitingFile) + "\n" +
+		"fi\n" +
+		"exec " + Quote(realSleep) + " 0.05\n"
+	if err := os.WriteFile(sleepShim, []byte(shimBody), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	home := t.TempDir()
+	v9 := NewProgram(ZetaHelper, map[string][]byte{"amd64": []byte("toctou-v9")})
+	v9.Build = 9
+	vOld := NewProgram(ZetaHelper, map[string][]byte{"amd64": []byte("toctou-old")})
+
+	runInstallInHome(t, home, v9)
+	helperBinDir := filepath.Join(home, ".cache", testName, "bin")
+	if err := os.WriteFile(filepath.Join(helperBinDir, ZetaHelper+"-"+vOld.Version), installBinary, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range HelperLinks {
+		p := filepath.Join(helperBinDir, name)
+		_ = os.Remove(p)
+		if err := os.Symlink(ZetaHelper+"-"+vOld.Version, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// 先占住锁目录让 ensureCheck 阻塞在拿锁循环中，确认其已进入等锁后再删掉 v9 目标文件并放锁，
+	// 验证持锁二次检查能发现文件已消失并返回 Missing（97），不把软链指向已被清理的文件。
+	lockDir := filepath.Join(home, ".cache", testName, "."+ZetaHelper+".lock.d")
+	if err := os.MkdirAll(lockDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	c := exec.Command("sh", "-c", v9.ensureCheck(testName))
+	c.Env = []string{"HOME=" + home, "PATH=" + binDir}
+	var out bytes.Buffer
+	c.Stdout = &out
+	c.Stderr = &out
+	if err := c.Start(); err != nil {
+		t.Fatal(err)
+	}
+
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if _, err := os.Stat(waitingFile); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			_ = c.Process.Kill()
+			t.Fatalf("ensureCheck 未按预期进入等锁循环，输出=%q", out.String())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := os.Remove(filepath.Join(home, v9.RelativePath(testName))); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(lockDir); err != nil {
+		t.Fatal(err)
+	}
+
+	err = c.Wait()
+	ee, ok := err.(*exec.ExitError)
+	if !ok || ee.ExitCode() != Missing {
+		t.Fatalf("被清理后应返回 Missing(%d)，实际 err=%v out=%q", Missing, err, out.String())
+	}
+	if !strings.Contains(out.String(), ZetaHelper+"-missing ") {
+		t.Fatalf("应输出 missing 标记，实际 %q", out.String())
+	}
+	assertHelperLinksTarget(t, home, ZetaHelper+"-"+vOld.Version)
+	if _, err := os.Stat(lockDir); !os.IsNotExist(err) {
+		t.Fatalf("EXIT trap 应释放锁目录：%v", err)
 	}
 }

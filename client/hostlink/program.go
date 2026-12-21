@@ -90,7 +90,67 @@ func (p *Program) file(linuxName string) string {
 }
 
 func (p *Program) check(linuxName string) string {
-	return "f=" + p.file(linuxName) + `; [ -x "$f" ] || { echo "` + p.Name + `-missing $(uname -m)" >&2; exit ` + fmt.Sprint(Missing) + "; }"
+	return "f=" + p.file(linuxName) + `; [ -x "$f" ] || ` + p.missingCheck()
+}
+
+func (p *Program) missingCheck() string {
+	return `{ echo "` + p.Name + `-missing $(uname -m)" >&2; exit ` + fmt.Sprint(Missing) + "; }"
+}
+
+// ensureCheck 是 EnsureContext 用的远端检查命令：目标版本不存在或不可执行时仍返回 Missing；
+// 对 zeta-helper，若目标版本已存在但 HelperLinks 软链被旧客户端降级覆盖、缺失或 .zeta-helper.build 落后，
+// 且满足单调构建号守卫（Build >= 已记录构建号或主软链目标失效），则在跨进程锁保护下原子自愈软链与构建号；
+// 正常已对齐或当前客户端构建号更旧时走无锁无写入快路径。
+func (p *Program) ensureCheck(linuxName string) string {
+	if p.Name != ZetaHelper {
+		return p.check(linuxName)
+	}
+	target := p.Name + "-" + p.Version
+	build := max(int64(0), p.Build)
+	missing := p.missingCheck()
+	checkLinks := linksMatchSnippet(target)
+	needRepair := `[ ! -e "$d/` + ZetaHelper + `" ] || { [ ` + fmt.Sprint(build) + ` -ge "$cb" ] && { [ "$ok" -eq 0 ] || [ ! -r "$b" ] || [ ` + fmt.Sprint(build) + ` -gt "$cb" ]; }; }`
+	return "f=" + p.file(linuxName) + `; [ -x "$f" ] || ` + missing + `; ` +
+		`p=` + p.baseDir(linuxName) + `; d="$p/bin"; b="$p/.` + p.Name + `.build"; ` +
+		readBuildSnippet() +
+		checkLinks +
+		`if ` + needRepair + `; then ` +
+		`lf="$p/.` + p.Name + `.lock"; ld="$p/.` + p.Name + `.lock.d"; hl=""; l=""; bt=""; ` +
+		`trap '[ -n "$l" ] && rm -f "$l"; [ -n "$bt" ] && rm -f "$bt"; [ -n "$hl" ] && rmdir "$ld" 2>/dev/null || true' EXIT; ` +
+		`trap 'exit 1' HUP INT TERM; ` +
+		remoteLockAcquire() +
+		`[ -x "$f" ] || ` + missing + `; ` +
+		readBuildSnippet() +
+		checkLinks +
+		`if ` + needRepair + `; then ` +
+		updateHelperLinksSnippet(p.Name, target, build) +
+		`fi; fi`
+}
+
+func remoteLockAcquire() string {
+	waitCmd := func(cmd string) string {
+		return `step=0.1; max=600; sleep 0.1 2>/dev/null || { step=1; max=60; }; i=0; while ! ` + cmd + ` 2>/dev/null; do i=$((i + 1)); [ "$i" -ge "$max" ] && exit 1; sleep "$step"; done;`
+	}
+	return `if command -v flock >/dev/null 2>&1; then ` +
+		`exec 9>"$lf" || exit 1; ` +
+		`if flock --version >/dev/null 2>&1; then flock -w 60 9 || exit 1; ` +
+		`else ` + waitCmd("flock -n 9") + ` fi; ` +
+		`else ` + waitCmd(`mkdir "$ld"`) + ` hl=1; fi; `
+}
+
+func readBuildSnippet() string {
+	return `cb=0; if [ -r "$b" ]; then rb=$(cat "$b" 2>/dev/null || true); case "$rb" in ''|*[!0-9]*) ;; *) cb=$rb ;; esac; fi; `
+}
+
+func linksMatchSnippet(target string) string {
+	links := strings.Join(HelperLinks, " ")
+	return `ok=1; for n in ` + links + `; do [ "$(readlink "$d/$n" 2>/dev/null || true)" = "` + target + `" ] || { ok=0; break; }; done; `
+}
+
+func updateHelperLinksSnippet(name, target string, build int64) string {
+	links := strings.Join(HelperLinks, " ")
+	return `for n in ` + links + `; do l="$d/.$n.link.$$"; ln -sfn "` + target + `" "$l" && mv -f "$l" "$d/$n" || exit 1; l=""; done; ` +
+		`bt=$(mktemp "$p/.` + name + `.build.XXXXXX") && printf '%s\n' "` + fmt.Sprint(build) + `" > "$bt" && mv -f "$bt" "$b" || exit 1; bt=""; `
 }
 
 // Command 是跑子命令 sub 的那一行，参数逐个加引号：装好了就执行，没装就报架构、以 Missing 退出。linuxName 同 RelativePath。
@@ -131,25 +191,16 @@ func (p *Program) installScript(linuxName string, binary []byte, source string) 
 	sum := sha256.Sum256(binary)
 	file := p.file(linuxName)
 	build := max(int64(0), p.Build)
-
-	waitCmd := func(cmd string) string {
-		return `step=0.1; max=600; sleep 0.1 2>/dev/null || { step=1; max=60; }; i=0; while ! ` + cmd + ` 2>/dev/null; do i=$((i + 1)); [ "$i" -ge "$max" ] && exit 1; sleep "$step"; done;`
-	}
-	lockAcquire := `if command -v flock >/dev/null 2>&1; then ` +
-		`exec 9>"$lf" || exit 1; ` +
-		`if flock --version >/dev/null 2>&1; then flock -w 60 9 || exit 1; ` +
-		`else ` + waitCmd("flock -n 9") + ` fi; ` +
-		`else ` + waitCmd(`mkdir "$ld"`) + ` hl=1; fi; `
+	lockAcquire := remoteLockAcquire()
 
 	linkAndProtect := `keep=":"; `
 	if p.Name == ZetaHelper {
 		target := p.Name + "-" + p.Version
 		links := strings.Join(HelperLinks, " ")
-		linkAndProtect = `b="$p/.` + p.Name + `.build"; cb=0; ` +
-			`if [ -r "$b" ]; then rb=$(cat "$b" 2>/dev/null || true); case "$rb" in ''|*[!0-9]*) ;; *) cb=$rb ;; esac; fi; ` +
+		linkAndProtect = `b="$p/.` + p.Name + `.build"; ` +
+			readBuildSnippet() +
 			`if [ ! -e "$d/` + ZetaHelper + `" ] || [ ` + fmt.Sprint(build) + ` -ge "$cb" ]; then ` +
-			`for n in ` + links + `; do l="$d/.$n.link.$$"; ln -sfn "` + target + `" "$l" && mv -f "$l" "$d/$n" || exit 1; l=""; done; ` +
-			`bt=$(mktemp "$p/.` + p.Name + `.build.XXXXXX") && printf '%s\n' "` + fmt.Sprint(build) + `" > "$bt" && mv -f "$bt" "$b" || exit 1; bt=""; ` +
+			updateHelperLinksSnippet(p.Name, target, build) +
 			`fi; ` +
 			`keep=":"; for n in ` + links + `; do rt=$(readlink "$d/$n" 2>/dev/null || true); [ -n "$rt" ] && keep="$keep${rt##*/}:"; done; `
 	}
@@ -189,7 +240,7 @@ func (p *Program) Ensure(s Shell) (sshlink.Result, error) {
 
 // EnsureContext 同 Ensure，ctx 取消时中止在途探测与安装。
 func (p *Program) EnsureContext(ctx context.Context, s Shell) (sshlink.Result, error) {
-	check := func() (sshlink.Result, error) { return s.Run(ctx, p.check(s.Name), nil, checkLimit, true) }
+	check := func() (sshlink.Result, error) { return s.Run(ctx, p.ensureCheck(s.Name), nil, checkLimit, true) }
 	first, err := check()
 	if err != nil {
 		return first, err
