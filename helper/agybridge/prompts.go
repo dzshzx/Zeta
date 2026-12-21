@@ -224,10 +224,9 @@ func (b *bridge) onElicitationRequest(rpcID json.RawMessage, rawParams json.RawM
 }
 
 func (b *bridge) handleElicitationResponse(resp bridgeproto.ElicitationResponseBody) {
-	bridgekit.ReplyElicitationResponse(&b.prompts, b.acp, func(pp *pendingPrompt) json.RawMessage {
-		return pp.rpcID
+	bridgekit.ReplyElicitationResponse(&b.prompts, &b.bus, b.acp, func(pp *pendingPrompt) (json.RawMessage, string) {
+		return pp.rpcID, pp.agentID
 	}, resp, func(pp *pendingPrompt) {
-		b.emitPromptCancel(resp.RequestID, "", pp.agentID)
 		if pp.agentID == "" && b.curStream != nil && b.curStream.outOfTurn {
 			b.touchOutOfTurnLocked()
 		}

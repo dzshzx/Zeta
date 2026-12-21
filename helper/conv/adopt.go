@@ -116,7 +116,6 @@ func (c *Conversation) adopt(h *Hosted) {
 
 func (c *Conversation) attach(h *Hosted) {
 	p := newProcess(c.harness)
-	p.adopted = true
 	link, err := c.deps.Host.Attach(h.Key, h.Lines+1)
 	if err != nil {
 		c.endTurnState()

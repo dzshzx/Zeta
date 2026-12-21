@@ -236,7 +236,7 @@ func TestPendingPromptsReconcile(t *testing.T) {
 	}
 
 	// 空切片（经 wire 序列化保留 "pending_prompts":[]）应清掉全部已滞留弹窗。
-	c.proc.request(initializeRequest(), func(r bridgeproto.ControlResponseBody) { c.initialized(c.proc, r) })
+	c.proc.request(initializeRequest(), func(r bridgeproto.ControlResponseBody) { c.initialized(r) })
 	_, initID2 := lastRequest(t, l, "initialize")
 	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.ControlResponseBody{
 		RequestID:      initID2,

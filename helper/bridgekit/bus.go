@@ -443,12 +443,13 @@ func emitQueueCancelled(bus *BusRuntime, ev any) {
 	}
 }
 
-// ReplyElicitationResponse 从 PromptStore 取出挂起的征询请求，可选执行 onTaken 回调，
-// 再向 RPC 客户端回写 action（默认 cancel）与非 null 的 content。
+// ReplyElicitationResponse 从 PromptStore 取出挂起的征询请求，发出 prompt_cancel 消单，
+// 可选执行 onTaken 回调，再向 RPC 客户端回写 action（默认 cancel）与非 null 的 content。
 func ReplyElicitationResponse[T any](
 	prompts *PromptStore[T],
+	bus *BusRuntime,
 	client *Client,
-	rpcIDOf func(*T) json.RawMessage,
+	metaOf func(*T) (rpcID json.RawMessage, agentID string),
 	resp bridgeproto.ElicitationResponseBody,
 	onTaken func(*T),
 ) {
@@ -457,6 +458,10 @@ func ReplyElicitationResponse[T any](
 		return
 	}
 	item := &reg.Data
+	rpcID, agentID := metaOf(item)
+	if bus != nil {
+		bus.EmitPromptCancel(resp.RequestID, "", agentID)
+	}
 	if onTaken != nil {
 		onTaken(item)
 	}
@@ -464,7 +469,7 @@ func ReplyElicitationResponse[T any](
 	if trimmed := bytes.TrimSpace(resp.Content); len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null")) {
 		res["content"] = json.RawMessage(trimmed)
 	}
-	_ = client.Reply(rpcIDOf(item), res)
+	_ = client.Reply(rpcID, res)
 }
 
 // CancelQueueItem 取消队列中指定 uuid 的项并发出 cancelled 生命周期。
