@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"path/filepath"
 
 	"github.com/dzshzx/Zeta/helper/conv"
@@ -107,11 +108,11 @@ func newPeerHub(e *harness.Env, mgr *conv.Manager) *peerhub.Hub {
 		ActiveConvs:     mgr.PeerSnapshots,
 		LookupActive:    mgr.PeerLookupActive,
 		ScanOccupancy:   e.ExternalSessions,
-		ListSessions: func(wantHarness string, limit int) []peerhub.SessionEntry {
+		ListSessionsContext: func(ctx context.Context, wantHarness string, limit int) []peerhub.SessionEntry {
 			files := sessions.ListedFiles(e)
 			out := make([]peerhub.SessionEntry, 0, min(len(files), limit))
 			for _, f := range files {
-				if len(out) >= limit {
+				if len(out) >= limit || ctx.Err() != nil {
 					break
 				}
 				if wantHarness != "" {
@@ -143,6 +144,7 @@ func newPeerHub(e *harness.Env, mgr *conv.Manager) *peerhub.Hub {
 			return summaryToPeerEntry(s), true
 		},
 		Deliver:         mgr.DeliverPeer,
+		DeliverContext:  mgr.DeliverPeerContext,
 		Delegate:        mgr.DelegateTask,
 		DelegationState: mgr.GetDelegationStatus,
 		Followup:        mgr.FollowupDelegation,

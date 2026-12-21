@@ -31,7 +31,13 @@ const (
 // 而旧 server 自己认得出登录没了；登录完成后会再走到这里。
 //
 // 不带 --force：还有会话在回答时 agy 拒绝重启，宁可让它继续用旧登录也不打断（扫描进程时已经把这种情况算作阻碍，这里只剩竞态）。
-func restartSharedServer(home string) {
+func restartSharedServer(ctx context.Context, home string) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if ctx.Err() != nil {
+		return
+	}
 	if _, err := os.Stat(oauthTokenPath(home)); err != nil {
 		return
 	}
@@ -43,9 +49,9 @@ func restartSharedServer(home string) {
 	if !ok {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), serverRestartTimeout)
+	rctx, cancel := context.WithTimeout(ctx, serverRestartTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, accounts.ServiceBinary(pid, "agy", home), serverRestartArgs(globals)...)
+	cmd := exec.CommandContext(rctx, accounts.ServiceBinary(pid, "agy", home), serverRestartArgs(globals)...)
 	cmd.Env = env
 	// 新 server 也继承执行 restart 的进程的工作目录；原目录已被删除（带 " (deleted)" 或不存在）时留空回退当前目录
 	if cwd, err := os.Readlink("/proc/" + strconv.Itoa(pid) + "/cwd"); err == nil && !strings.HasSuffix(cwd, fsutil.DeletedProcSuffix) {
@@ -53,8 +59,8 @@ func restartSharedServer(home string) {
 			cmd.Dir = cwd
 		}
 	}
-	cmd.WaitDelay = time.Second
-	if out, err := cmd.CombinedOutput(); err != nil {
+	fsutil.SetProcessGroupKill(cmd, time.Second)
+	if out, err := cmd.CombinedOutput(); err != nil && ctx.Err() == nil {
 		log.Printf("agy: 换登录后重启共享 server 失败: %v: %s", err, accounts.LastLine(string(out)))
 	}
 }

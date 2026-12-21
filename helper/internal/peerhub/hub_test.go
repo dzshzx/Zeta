@@ -295,3 +295,36 @@ func TestPeerHubRejectsCanceledContext(t *testing.T) {
 		t.Fatal("已取消 ctx 不应继续执行 peer.call")
 	}
 }
+
+func TestPeerHubDeliverContextPropagatesCancel(t *testing.T) {
+	started := make(chan struct{})
+	h := New(Options{
+		ZetaName: "zeta",
+		SenderByHostKey: func(string) (conv.PeerConvSummary, bool) {
+			return conv.PeerConvSummary{SessionID: "s1", Harness: sessionproto.HarnessAgy}, true
+		},
+		LookupActive: func(sid string) (conv.PeerConvSummary, bool) {
+			if sid == "s2" {
+				return conv.PeerConvSummary{SessionID: "s2", Harness: sessionproto.HarnessCodex, Title: "目标"}, true
+			}
+			return conv.PeerConvSummary{}, false
+		},
+		DeliverContext: func(ctx context.Context, _, _, _ string, _ conv.PeerDeliveryRequest) (conv.PeerDeliveryResult, error) {
+			close(started)
+			<-ctx.Done()
+			return conv.PeerDeliveryResult{}, ctx.Err()
+		},
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	raw := json.RawMessage(`{"host":"zeta/hk","message":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"send_to_conversation","arguments":{"target_session_id":"s2","message":"hi"}}}}`)
+	errCh := make(chan error, 1)
+	go func() {
+		_, err := h.RequestContext(ctx, nil, core.Request{Method: "peer.call", Raw: raw})
+		errCh <- err
+	}()
+	<-started
+	cancel()
+	if err := <-errCh; !errors.Is(err, context.Canceled) {
+		t.Fatalf("DeliverContext 取消应返回 context.Canceled，实际 %v", err)
+	}
+}

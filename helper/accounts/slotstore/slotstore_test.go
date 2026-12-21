@@ -1316,7 +1316,7 @@ func TestAfterAuthChangedRunsOutsideLock(t *testing.T) {
 	var rig *testRig
 	rig = newTestRig(t, func(s *Spec) {
 		s.OnAuthChanged = func(string) { calls = append(calls, "in-lock") }
-		s.AfterAuthChanged = func(home string) {
+		s.AfterAuthChanged = func(_ context.Context, home string) {
 			if !rig.store.changing.TryLock() {
 				t.Error("AfterAuthChanged 时换号锁还没放开")
 			} else {
@@ -1382,7 +1382,7 @@ func TestAfterAuthChangedOrdersLoginChanges(t *testing.T) {
 	release := make(chan struct{})
 	rig := newTestRig(t, func(s *Spec) {
 		s.OnAuthChanged = func(string) { inLock <- struct{}{} }
-		s.AfterAuthChanged = func(string) {
+		s.AfterAuthChanged = func(context.Context, string) {
 			after <- struct{}{}
 			<-release
 		}
@@ -1448,5 +1448,51 @@ func TestAfterAuthChangedOrdersLoginChanges(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Fatal("等换号返回超时")
 		}
+	}
+}
+
+func TestAfterAuthChangedCancelsOnGateClose(t *testing.T) {
+	started := make(chan struct{})
+	canceled := make(chan struct{})
+	rig := newTestRig(t, func(s *Spec) {
+		s.AfterAuthChanged = func(ctx context.Context, _ string) {
+			close(started)
+			<-ctx.Done()
+			close(canceled)
+		}
+	})
+	rig.host.Gate = accounts.NewGate()
+	ctx := context.Background()
+	rig.writeCred(t, "a1")
+	if _, err := rig.host.Save(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.host.SaveRelay(ctx, accounts.RelayInput{Name: "r1", Key: "k1", Create: true}); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- rig.host.Switch(ctx, "r1") }()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("AfterAuthChanged 未启动")
+	}
+	gateClosed := make(chan struct{})
+	go func() {
+		rig.host.Gate.Close()
+		close(gateClosed)
+	}()
+	select {
+	case <-canceled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Gate.Close 未取消正在执行的 AfterAuthChanged")
+	}
+	select {
+	case <-gateClosed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("AfterAuthChanged 取消后 Gate.Close 未及时返回")
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("Switch 返回错误：%v", err)
 	}
 }

@@ -393,16 +393,25 @@ func dialCore(e *harness.Env, o *serveOut) (*coreLink, error) {
 	}
 	mine := buildInfo().Build
 	deadline := time.Now().Add(handoverWait + core.StartWait)
-	for range 3 {
+	handoverDeadline := deadline.Add(-core.StartWait)
+	for range 4 {
 		// 另一条 serve 若刚触发旧核心交班，core.sock 已摘除但旧核心仍在排空持锁；
 		// 先按交班预算等锁释放或新核心听上，避免 ConnectBefore 按 5s StartWait 提前超时。
 		if _, err := os.Lstat(p.Socket); errors.Is(err, os.ErrNotExist) {
-			if err := p.WaitForHandover(deadline.Add(-core.StartWait)); err != nil {
+			if err := p.WaitForHandover(handoverDeadline); err != nil {
 				return nil, err
 			}
 		}
 		conn, theirs, err := core.ConnectBefore(p, exe, deadline)
 		if err != nil {
+			// Lstat 与 Dial 之间若旧核心刚摘除 core.sock 且仍在持锁排空，ConnectBefore 可能在 StartWait 内超时；
+			// 只要仍在交班预算内且核心锁仍被占用，改走交班等锁再重试一次。
+			if time.Now().Before(handoverDeadline) && p.HandoverInProgress() {
+				if werr := p.WaitForHandover(handoverDeadline); werr != nil {
+					return nil, werr
+				}
+				continue
+			}
 			return nil, err
 		}
 		if theirs.Build >= mine {
@@ -414,7 +423,7 @@ func dialCore(e *harness.Env, o *serveOut) (*coreLink, error) {
 			go l.relay(o)
 			return l, nil
 		}
-		if err := handOver(conn, p, deadline.Add(-core.StartWait)); err != nil {
+		if err := handOver(conn, p, handoverDeadline); err != nil {
 			return nil, err
 		}
 	}

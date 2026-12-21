@@ -99,8 +99,8 @@ type Spec struct {
 	// OnAuthChanged 在账号锁里、登录或中转变动后调用，做必须和变动一起完成的事（清缓存）。
 	OnAuthChanged func(home string)
 	// AfterAuthChanged 在同一次操作放开账号锁之后调用，做耗时的收尾（重启常驻服务），免得挡住别的账号操作；
-	// 改登录的操作仍等它做完才开始（见 lockRestart）。
-	AfterAuthChanged func(home string)
+	// 改登录的操作仍等它做完才开始（见 lockRestart）。期间若 ctx 取消（如核心热交班排空），应立即中止等待。
+	AfterAuthChanged func(ctx context.Context, home string)
 
 	ScanProcs func(home string) []accounts.Proc
 }
@@ -359,7 +359,7 @@ func (s *Store) withFileLock(home string, fn func() error) error {
 
 func (s *Store) withStateLock(home string, fn func() error) error {
 	s.changing.Lock()
-	defer s.unlockChanging()
+	defer s.unlockChanging(context.Background())
 	return s.withFileLock(home, fn)
 }
 
@@ -377,12 +377,15 @@ func (s *Store) authChanged(home string) {
 
 // unlockChanging 放开 changing；这次持锁期间登录变动过的，放开之后再做 AfterAuthChanged，耗时的重启不挡住别的账号操作。
 // 调用方拿着 lockRestart，各次重启依次执行，最后一次总在最后一次变动之后。
-func (s *Store) unlockChanging() {
+func (s *Store) unlockChanging(ctx context.Context) {
 	pending := s.afterAuth
 	s.afterAuth = ""
 	s.changing.Unlock()
 	if pending != "" {
-		s.spec.AfterAuthChanged(pending)
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		s.spec.AfterAuthChanged(ctx, pending)
 	}
 }
 
@@ -395,7 +398,7 @@ func (h *Host) begin(ctx context.Context) (context.Context, func(), error) {
 	h.Store.changing.Lock()
 	return ctx, func() {
 		defer leave()
-		h.Store.unlockChanging()
+		h.Store.unlockChanging(ctx)
 	}, nil
 }
 
@@ -414,7 +417,7 @@ func (h *Host) beginAuthChange(ctx context.Context) (context.Context, func(), er
 	return ctx, func() {
 		defer leave()
 		defer unlockRestart()
-		h.Store.unlockChanging()
+		h.Store.unlockChanging(ctx)
 	}, nil
 }
 

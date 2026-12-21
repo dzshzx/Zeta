@@ -108,25 +108,25 @@ func (OneShotHandler) Idle() bool        { return true }
 
 func keepIDs(ids []string) bool { return fsutil.AllOf(ids, fsutil.IsSessionID) }
 
-func storageScanMethod(_ context.Context, e *harness.Env, p OneShotParams) (any, error) {
+func storageScanMethod(ctx context.Context, e *harness.Env, p OneShotParams) (any, error) {
 	if !keepIDs(p.Keep) {
 		return nil, ErrBadRequest
 	}
-	return storage.Scan(e.StorageHostPaths(), harness.StorageProviders(), p.Keep), nil
+	return storage.ScanContext(ctx, e.StorageHostPaths(), harness.StorageProviders(), p.Keep)
 }
 
-func storageSessionsMethod(_ context.Context, e *harness.Env, p OneShotParams) (any, error) {
+func storageSessionsMethod(ctx context.Context, e *harness.Env, p OneShotParams) (any, error) {
 	if p.Project == "" || !keepIDs(p.Keep) {
 		return nil, ErrBadRequest
 	}
-	return storage.Sessions(e.StorageHostPaths(), harness.StorageProviders(), p.Project, p.Keep)
+	return storage.SessionsContext(ctx, e.StorageHostPaths(), harness.StorageProviders(), p.Project, p.Keep)
 }
 
-func storageCleanMethod(_ context.Context, e *harness.Env, p OneShotParams) (any, error) {
+func storageCleanMethod(ctx context.Context, e *harness.Env, p OneShotParams) (any, error) {
 	if !storage.Cleanable(harness.StorageProviders(), p.Kind) || !keepIDs(p.Keep) {
 		return nil, ErrBadRequest
 	}
-	return storage.Clean(e.StorageHostPaths(), harness.StorageProviders(), p.Kind, p.Keep), nil
+	return storage.CleanContext(ctx, e.StorageHostPaths(), harness.StorageProviders(), p.Kind, p.Keep)
 }
 
 func lsMethod(_ context.Context, _ *harness.Env, p OneShotParams) (any, error) {

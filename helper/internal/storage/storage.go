@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"context"
 	"errors"
 	"io"
 	"io/fs"
@@ -362,15 +363,33 @@ type Cleaned struct {
 
 // Scan 统计各类和各工具的项目。
 func Scan(paths HostPaths, providers []Provider, keep []string) Report {
-	ctx := NewCtx(paths, keep)
+	r, _ := ScanContext(context.Background(), paths, providers, keep)
+	return r
+}
+
+// ScanContext 同 Scan，在各分类与工具间响应 ctx 取消。
+func ScanContext(ctx context.Context, paths HostPaths, providers []Provider, keep []string) (Report, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return Report{}, err
+	}
+	sctx := NewCtx(paths, keep)
 	r := Report{Kinds: []Kind{}, Projects: []Project{}}
 	for _, p := range AllPlans(providers) {
-		r.Kinds = append(r.Kinds, safeReport(ctx, p.Key, p.Plan))
+		if err := ctx.Err(); err != nil {
+			return Report{}, err
+		}
+		r.Kinds = append(r.Kinds, safeReport(sctx, p.Key, p.Plan))
 	}
 	for _, pr := range providers {
-		r.Projects = append(r.Projects, pr.StorageProjects(ctx)...)
+		if err := ctx.Err(); err != nil {
+			return Report{}, err
+		}
+		r.Projects = append(r.Projects, pr.StorageProjects(sctx)...)
 	}
-	return r
+	return r, nil
 }
 
 func safeReport(ctx *Ctx, key string, planOf func(*Ctx) *Plan) (report Kind) {
@@ -384,9 +403,23 @@ func safeReport(ctx *Ctx, key string, planOf func(*Ctx) *Plan) (report Kind) {
 
 // Sessions 遍历各工具的 Provider，量对应项目 project 里每个会话的占用。
 func Sessions(paths HostPaths, providers []Provider, project string, keep []string) (ProjectUsage, error) {
-	ctx := NewCtx(paths, keep)
+	return SessionsContext(context.Background(), paths, providers, project, keep)
+}
+
+// SessionsContext 同 Sessions，在遍历各工具 Provider 时响应 ctx 取消。
+func SessionsContext(ctx context.Context, paths HostPaths, providers []Provider, project string, keep []string) (ProjectUsage, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return ProjectUsage{}, err
+	}
+	sctx := NewCtx(paths, keep)
 	for _, pr := range providers {
-		u, ok, err := pr.StorageSessions(ctx, project)
+		if err := ctx.Err(); err != nil {
+			return ProjectUsage{}, err
+		}
+		u, ok, err := pr.StorageSessions(sctx, project)
 		if err != nil {
 			return ProjectUsage{}, err
 		}
@@ -399,12 +432,27 @@ func Sessions(paths HostPaths, providers []Provider, project string, keep []stri
 
 // Clean 清掉一类（key 要是 Cleanable 的）里能安全删的。
 func Clean(paths HostPaths, providers []Provider, key string, keep []string) Cleaned {
+	r, _ := CleanContext(context.Background(), paths, providers, key, keep)
+	return r
+}
+
+// CleanContext 同 Clean，在逐项清理前响应 ctx 取消。
+func CleanContext(ctx context.Context, paths HostPaths, providers []Provider, key string, keep []string) (Cleaned, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return Cleaned{}, err
+	}
 	p := FindPlan(providers, key)(NewCtx(paths, keep))
 	r := Cleaned{Key: key, Busy: nonEmpty(p.Busy)}
 	if p.Busy != "" {
-		return r
+		return r, nil
 	}
 	for _, c := range p.Items {
+		if err := ctx.Err(); err != nil {
+			return r, err
+		}
 		if done, ok := removeCandidate(c); ok {
 			r.Freed += done
 			r.Removed++
@@ -413,9 +461,12 @@ func Clean(paths HostPaths, providers []Provider, key string, keep []string) Cle
 		}
 	}
 	for _, pr := range p.Prune {
+		if err := ctx.Err(); err != nil {
+			return r, err
+		}
 		if _, ok := fsutil.SafeChild(pr[0], pr[1], true); ok && len(fsutil.Children(fsutil.JoinPath(pr[0], pr[1]))) == 0 {
 			_ = syscall.Rmdir(fsutil.JoinPath(pr[0], pr[1]))
 		}
 	}
-	return r
+	return r, nil
 }

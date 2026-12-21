@@ -2,6 +2,7 @@ package conv
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -918,6 +919,17 @@ func (m *Manager) registerIdleWatchForResult(sessionID, harness, title string, r
 
 // DeliverPeer 向指定本机会话投递一条跨对话消息；目标进程未运行且无客户端持有时不由核心自行拉起，改为写入台账排队等待用户打开后投递。
 func (m *Manager) DeliverPeer(sessionID, harness, title string, req PeerDeliveryRequest) (PeerDeliveryResult, error) {
+	return m.DeliverPeerContext(context.Background(), sessionID, harness, title, req)
+}
+
+// DeliverPeerContext 同 DeliverPeer，在等待投递回执期间额外响应 ctx 取消。
+func (m *Manager) DeliverPeerContext(ctx context.Context, sessionID, harness, title string, req PeerDeliveryRequest) (PeerDeliveryResult, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return PeerDeliveryResult{}, err
+	}
 	if strings.TrimSpace(sessionID) == "" {
 		return PeerDeliveryResult{}, errors.New("缺目标会话号")
 	}
@@ -981,6 +993,18 @@ func (m *Manager) DeliverPeer(sessionID, harness, title string, req PeerDelivery
 					default:
 						res.Status = PeerStatusUnverified
 						res.Detail = "core handover before stdin confirmation"
+					}
+				case <-ctx.Done():
+					select {
+					case out := <-cr.ackCh:
+						if out.err != nil {
+							res.Status = out.status
+							res.Detail = out.err.Error()
+							return res, out.err
+						}
+						res.Status = out.status
+					default:
+						return PeerDeliveryResult{}, ctx.Err()
 					}
 				case <-time.After(peerAckTimeout):
 					res.Status = PeerStatusUnverified

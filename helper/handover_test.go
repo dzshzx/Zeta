@@ -183,6 +183,32 @@ func TestHandoverPeerResetStillWaitsForLock(t *testing.T) {
 	}
 }
 
+func TestHandoverInProgressDetectsHeldLock(t *testing.T) {
+	dir := t.TempDir()
+	p := core.Paths{Lock: dir + "/lock", Socket: dir + "/s"}
+	if p.HandoverInProgress() {
+		t.Fatal("锁文件不存在时不应报交班中")
+	}
+	lock, err := os.Create(p.Lock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if p.HandoverInProgress() {
+		t.Fatal("未持锁时不应报交班中")
+	}
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	if !p.HandoverInProgress() {
+		t.Fatal("持排他锁时应识别为交班中")
+	}
+	_ = lock.Close()
+	if p.HandoverInProgress() {
+		t.Fatal("放锁后不应再报交班中")
+	}
+}
+
 func TestUninstalledHelperLeavesRunningCoreAlone(t *testing.T) {
 	e, p := coreEnv(t, "zeta")
 	if e.Name != "zeta" {

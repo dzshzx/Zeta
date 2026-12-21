@@ -444,10 +444,13 @@ func Listen(p Paths, info Info) (*Server, error) {
 // 接不了连接时返回那个错误。套接字文件丢了、锁文件还在时，新客户端连不上，新核心又被锁挡住，所以返回 errSocketLost 退出。
 // 锁文件也丢了就挡不住新核心，照常跑到闲置：托管目录多半一起没了，进行中的对话只剩这个核心手里的连接，新核心接不回来。
 func (s *Server) Serve(ctx context.Context, h Handler, idle time.Duration) error {
+	drained := false
 	defer func() {
 		s.stopAccepting()
-		if d, ok := h.(Drainer); ok {
-			d.Drain()
+		if !drained {
+			if d, ok := h.(Drainer); ok {
+				d.Drain()
+			}
 		}
 		s.shutdown()
 	}()
@@ -467,9 +470,20 @@ func (s *Server) Serve(ctx context.Context, h Handler, idle time.Duration) error
 			return err
 		case <-s.handover:
 			s.stopAccepting()
+			// 交班时并发执行 Release（释放托管对话）与 Drain（取消在途异步请求并等其收尾），避免两段耗时串行叠加。
+			var wg sync.WaitGroup
 			if r, ok := h.(Releaser); ok {
-				r.Release()
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					r.Release()
+				}()
 			}
+			if d, ok := h.(Drainer); ok {
+				drained = true
+				d.Drain()
+			}
+			wg.Wait()
 			return nil
 		case <-tick.C:
 			if s.socketLost() && s.holdsLockFile() {

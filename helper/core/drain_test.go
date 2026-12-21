@@ -93,3 +93,53 @@ func TestMuxDrainsEveryHandler(t *testing.T) {
 		}
 	}
 }
+
+type concurrentHandoverHandler struct {
+	*fakeHandler
+	releasing    chan struct{}
+	allowRelease chan struct{}
+	draining     chan struct{}
+	allowDrain   chan struct{}
+}
+
+func (h *concurrentHandoverHandler) Release() {
+	close(h.releasing)
+	<-h.allowRelease
+}
+
+func (h *concurrentHandoverHandler) Drain() {
+	close(h.draining)
+	<-h.allowDrain
+}
+
+func TestHandoverRunsReleaseAndDrainConcurrently(t *testing.T) {
+	p := testPaths(t)
+	h := &concurrentHandoverHandler{
+		fakeHandler:  newFakeHandler(),
+		releasing:    make(chan struct{}),
+		allowRelease: make(chan struct{}),
+		draining:     make(chan struct{}),
+		allowDrain:   make(chan struct{}),
+	}
+	r := serve(t, p, h, time.Minute)
+	c := dial(t, p)
+	if rep := c.call(`{"id":1,"method":"core.handover"}`); rep["ok"] != true {
+		t.Fatalf("交班应答：%v", rep)
+	}
+	select {
+	case <-h.releasing:
+	case <-time.After(2 * time.Second):
+		t.Fatal("未进入 Release")
+	}
+	// Release 尚未返回前，Drain 必须已并发触发。
+	select {
+	case <-h.draining:
+	case <-time.After(2 * time.Second):
+		close(h.allowRelease)
+		close(h.allowDrain)
+		t.Fatal("Release 未返回时 Drain 被串行阻塞")
+	}
+	close(h.allowDrain)
+	close(h.allowRelease)
+	r.exited()
+}
