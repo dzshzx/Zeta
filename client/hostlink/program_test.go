@@ -652,16 +652,7 @@ func TestInstallCorruptPayloadFailsCleanly(t *testing.T) {
 }
 
 func TestInstallLockIntegerSleepCapsAt60(t *testing.T) {
-	binDir := t.TempDir()
-	for _, name := range []string{"sh", "mkdir", "rmdir", "mktemp", "rm", "mv", "chmod", "gzip", "sha256sum", "ls", "tail", "cat", "ln", "readlink"} {
-		p, err := exec.LookPath(name)
-		if err != nil {
-			t.Fatalf("缺少基础工具 %s：%v", name, err)
-		}
-		if err := os.Symlink(p, filepath.Join(binDir, name)); err != nil {
-			t.Fatal(err)
-		}
-	}
+	binDir := buildNoFlockPath(t, "sleep")
 	// 模拟仅支持整数秒的 sleep：拒绝小数秒，对整数秒立即返回并计数。
 	countFile := filepath.Join(t.TempDir(), "sleep-count")
 	sleepShim := filepath.Join(binDir, "sleep")
