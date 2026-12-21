@@ -2,9 +2,7 @@ package codex
 
 import (
 	"context"
-	"log"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"time"
 
@@ -20,9 +18,6 @@ const daemonRestartTimeout = 30 * time.Second
 // 让它丢掉内存里的旧登录、按新的 auth.json 重新启动；没有在跑的服务时不做事，避免替用户拉起本未开启的服务。
 // 服务由 Codex 自己的看门进程续命，切换账号时不把它当作需要用户退出的会话，改由这里重启。
 func restartManagedDaemon(ctx context.Context, home string) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
 	if ctx.Err() != nil {
 		return
 	}
@@ -30,19 +25,14 @@ func restartManagedDaemon(ctx context.Context, home string) {
 	if pid <= 0 {
 		return
 	}
-	rctx, cancel := context.WithTimeout(ctx, daemonRestartTimeout)
-	defer cancel()
-	cmd := exec.CommandContext(rctx, accounts.ServiceBinary(pid, "codex", home), "app-server", "daemon", "restart")
 	// 去掉 ZETA_HOST：在 Zeta 托管的会话里运行 zeta switch 时带着那个会话的标记，新服务继承了也不算那个会话的进程。
 	// CODEX_HOME 只用服务自己的：本进程环境里的那个指向的未必是这个服务
-	cmd.Env = append(accounts.WithoutEnv(os.Environ(), "CODEX_HOME"), "HOME="+home)
+	env := append(accounts.WithoutEnv(os.Environ(), "CODEX_HOME"), "HOME="+home)
 	if codexHome := accounts.ReadProcEnv(pid, "CODEX_HOME"); codexHome != "" {
-		cmd.Env = append(cmd.Env, "CODEX_HOME="+codexHome)
+		env = append(env, "CODEX_HOME="+codexHome)
 	}
-	fsutil.SetProcessGroupKill(cmd, time.Second)
-	if out, err := cmd.CombinedOutput(); err != nil && ctx.Err() == nil {
-		log.Printf("codex: 换登录后重启常驻后台服务失败: %v: %s", err, accounts.LastLine(string(out)))
-	}
+	accounts.RunServiceRestart(ctx, daemonRestartTimeout, "codex: 换登录后重启常驻后台服务失败",
+		accounts.ServiceBinary(pid, "codex", home), []string{"app-server", "daemon", "restart"}, env, "")
 }
 
 func findManagedDaemon(home string) int {

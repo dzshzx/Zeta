@@ -272,10 +272,6 @@ func (e *Env) ExternalSessions() map[string]bool {
 	return e.OccupancyManager().SessionMarks().External
 }
 
-func (e *Env) HandOff(id string) sessionproto.Handoff {
-	return e.OccupancyManager().HandOff(id)
-}
-
 func (e *Env) HandOffContext(ctx context.Context, id string) (sessionproto.Handoff, error) {
 	return e.OccupancyManager().HandOffContext(ctx, id)
 }
@@ -292,33 +288,18 @@ func (e *Env) EndElsewhereContext(ctx context.Context, id string) (int, error) {
 	return e.OccupancyManager().EndElsewhereContext(ctx, id)
 }
 
-func (e *Env) WaitOwnHostGone(id string, wait time.Duration) {
-	_ = e.WaitOwnHostGoneContext(context.Background(), id, wait)
-}
-
 func (e *Env) WaitOwnHostGoneContext(ctx context.Context, id string, wait time.Duration) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	m := e.OccupancyManager()
 	deadline := time.Now().Add(wait)
 	for (slices.ContainsFunc(m.HostedHolders(id), func(h occupancy.Holder) bool { return h.OwnHost }) || len(e.OwnHostKeys(id)) > 0) && time.Now().Before(deadline) {
-		if ctx != nil && ctx.Err() != nil {
+		if !occupancy.SleepContext(ctx, 100*time.Millisecond) {
 			return ctx.Err()
 		}
-		timer := time.NewTimer(100 * time.Millisecond)
-		if ctx == nil || ctx.Done() == nil {
-			<-timer.C
-			continue
-		}
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return ctx.Err()
-		case <-timer.C:
-		}
 	}
-	if ctx != nil {
-		return ctx.Err()
-	}
-	return nil
+	return ctx.Err()
 }
 
 func (e *Env) OwnHostKeys(session string) []string {

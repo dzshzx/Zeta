@@ -358,8 +358,12 @@ func (s *Store) withFileLock(home string, fn func() error) error {
 }
 
 func (s *Store) withStateLock(home string, fn func() error) error {
+	return s.withStateLockContext(context.Background(), home, fn)
+}
+
+func (s *Store) withStateLockContext(ctx context.Context, home string, fn func() error) error {
 	s.changing.Lock()
-	defer s.unlockChanging(context.Background())
+	defer s.unlockChanging(ctx)
 	return s.withFileLock(home, fn)
 }
 
@@ -1275,7 +1279,7 @@ func (h *Host) RestorePendingLogin() {
 		return
 	}
 	defer unlockRestart()
-	_ = h.Store.withStateLock(h.Home, func() error {
+	_ = h.Store.withStateLockContext(h.Gate.StopContext(), h.Home, func() error {
 		snap := h.Store.readStateLocked(h.Home)
 		if snap.ds.PendingLogin == "" {
 			return nil

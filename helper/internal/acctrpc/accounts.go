@@ -127,7 +127,8 @@ func Handle(ctx context.Context, r Resolver, method, lang string, params json.Ra
 		if b.ConsumeResetCredit == nil || p.Key == "" || b.CurrentRelay() != "" || b.isLoginEnded() {
 			return nil, locales.Err("errNoSubscription")
 		}
-		ctx, leave, err := r.Gate.Enter(ctx)
+		// 写操作不随单客户端断连中途打断，仅在 Gate.Close() 时以 accounts.ErrClosing 取消。
+		ctx, leave, err := r.Gate.Enter(context.WithoutCancel(ctx))
 		if err != nil {
 			return nil, err
 		}
@@ -148,9 +149,24 @@ func Handle(ctx context.Context, r Resolver, method, lang string, params json.Ra
 	if h == nil {
 		return nil, sessionproto.ErrUnsupportedHarness
 	}
-	ctx, cancel := context.WithTimeout(ctx, accountsTimeout)
+	baseCtx := ctx
+	// 会进入 accounts.Gate 的写操作仅由 Gate.Close()（accounts.ErrClosing）与 accountsTimeout 约束，
+	// 避免单客户端断连中途打断凭据写入后的 AfterAuthChanged，也避免 async.Drain() 的 a.stop() 覆盖 ErrClosing。
+	if isGatedAccountWrite(method) {
+		baseCtx = context.WithoutCancel(ctx)
+	}
+	ctx, cancel := context.WithTimeout(baseCtx, accountsTimeout)
 	defer cancel()
 	return dispatchAccounts(ctx, r.Home, method, p, h)
+}
+
+func isGatedAccountWrite(method string) bool {
+	switch method {
+	case "accounts.switch", "accounts.save", "accounts.prepare_login", "accounts.remove",
+		"accounts.logout", "accounts.relay_save", "accounts.relay_remove":
+		return true
+	}
+	return false
 }
 
 func dispatchAccounts(ctx context.Context, home, method string, p accountsParams, h Host) (any, error) {

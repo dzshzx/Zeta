@@ -1,10 +1,14 @@
 package accounts
 
 import (
+	"context"
+	"log"
 	"os"
+	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
@@ -83,4 +87,31 @@ func WithoutEnv(env []string, extra ...string) []string {
 		}
 		return false
 	})
+}
+
+// RunServiceRestart 在 ctx 与 timeout 双重约束下执行常驻服务重启命令。
+// 不使用整组 SIGKILL，避免中断重启 CLI 时误杀已拉起但尚未脱离进程组的新常驻服务；取消时记录告警日志。
+func RunServiceRestart(ctx context.Context, timeout time.Duration, logLabel, bin string, args, env []string, dir string) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if ctx.Err() != nil {
+		log.Printf("%s（已跳过，上下文已取消）: %v", logLabel, ctx.Err())
+		return
+	}
+	rctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	cmd := exec.CommandContext(rctx, bin, args...)
+	cmd.Env = env
+	if dir != "" {
+		cmd.Dir = dir
+	}
+	cmd.WaitDelay = time.Second
+	if out, err := cmd.CombinedOutput(); err != nil {
+		if ctx.Err() != nil {
+			log.Printf("%s（因核心退出/上下文取消中止）: %v", logLabel, ctx.Err())
+			return
+		}
+		log.Printf("%s: %v: %s", logLabel, err, LastLine(string(out)))
+	}
 }

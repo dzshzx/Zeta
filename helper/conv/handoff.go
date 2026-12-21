@@ -27,8 +27,11 @@ func (m *Manager) handOff(c *Conversation) (any, error) {
 // handOffWith 把会话 session 从别处接过来，没人占着也算交出来了。交出来了、核心里又开着它的对话 c（可以是 nil）时
 // 解开 c 的输入栏（blocked），推给拿着它的客户端。conv.handoff 和 sessions.handoff（HandOffSession）都走这里。
 func (m *Manager) handOffWith(ctx context.Context, session string, c *Conversation) (sessionproto.Handoff, error) {
-	if ctx != nil && ctx.Err() != nil {
-		return sessionproto.Handoff{}, ctx.Err()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return sessionproto.Handoff{}, err
 	}
 	result := sessionproto.Handoff{Handed: true}
 	if session != "" {

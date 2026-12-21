@@ -183,29 +183,108 @@ func TestHandoverPeerResetStillWaitsForLock(t *testing.T) {
 	}
 }
 
-func TestHandoverInProgressDetectsHeldLock(t *testing.T) {
+func TestConnectBeforeWaitsForHandoverLockBeyondStartWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		p := core.Paths{Lock: dir + "/lock", Socket: dir + "/s"}
+		lock, err := os.Create(p.Lock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer lock.Close()
+		if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() {
+			conn, _, err := core.ConnectBefore(p, "/nonexistent-core-exe", time.Now().Add(handoverWait+core.StartWait))
+			if conn != nil {
+				_ = conn.Close()
+			}
+			done <- err
+		}()
+		time.Sleep(core.StartWait + time.Second)
+		synctest.Wait()
+		select {
+		case err := <-done:
+			t.Fatalf("旧核心仍在交班持锁时不应在 StartWait 内提前失败：%v", err)
+		default:
+		}
+		// 放锁后才进入拉起新核心阶段（此处用不存在的路径确认此前一直在等锁而非提前拉起）。
+		_ = lock.Close()
+		if err := <-done; err == nil || !strings.Contains(err.Error(), "start core") {
+			t.Fatalf("放锁后应进入启动新核心阶段，实际：%v", err)
+		}
+	})
+
+	// 非 synctest 场景验证：持锁期间接班核心听上后，ConnectBefore 直接连上而不拉起新进程。
 	dir := t.TempDir()
 	p := core.Paths{Lock: dir + "/lock", Socket: dir + "/s"}
-	if p.HandoverInProgress() {
-		t.Fatal("锁文件不存在时不应报交班中")
-	}
 	lock, err := os.Create(p.Lock)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer lock.Close()
-	if p.HandoverInProgress() {
-		t.Fatal("未持锁时不应报交班中")
-	}
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
 		t.Fatal(err)
 	}
-	if !p.HandoverInProgress() {
-		t.Fatal("持排他锁时应识别为交班中")
+	done := make(chan error, 1)
+	go func() {
+		conn, _, err := core.ConnectBefore(p, "/nonexistent-core-exe", time.Now().Add(handoverWait+core.StartWait))
+		if conn != nil {
+			_ = conn.Close()
+		}
+		done <- err
+	}()
+	time.Sleep(80 * time.Millisecond)
+	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: p.Socket, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
 	}
+	acceptDone := make(chan struct{})
+	go func() {
+		defer close(acceptDone)
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = c.Write([]byte(`{"type":"core_hello","build":9,"protocol":1}` + "\n"))
+			_ = c.Close()
+		}
+	}()
 	_ = lock.Close()
-	if p.HandoverInProgress() {
-		t.Fatal("放锁后不应再报交班中")
+	err = <-done
+	_ = ln.Close()
+	<-acceptDone
+	if err != nil {
+		t.Fatalf("新核心监听后 ConnectBefore 应直接接上：%v", err)
+	}
+}
+
+func TestConnectBeforeFailsFastOnNonRetryableDialError(t *testing.T) {
+	dir := t.TempDir()
+	// 让 Socket 指向非目录子路径（ENOTDIR），即使目录锁被持有也应立即报错，不得空等 handoverWait。
+	blocker := dir + "/not-a-dir"
+	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := core.Paths{Lock: dir + "/lock", Socket: blocker + "/core.sock"}
+	lock, err := os.Create(p.Lock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	_, _, err = core.ConnectBefore(p, "/nonexistent-core-exe", time.Now().Add(handoverWait+core.StartWait))
+	if err == nil {
+		t.Fatal("非瞬态拨号错误应失败")
+	}
+	if elapsed := time.Since(start); elapsed >= time.Second {
+		t.Fatalf("非瞬态拨号错误不应阻塞等待交班锁，实际耗时 %v，err=%v", elapsed, err)
 	}
 }
 

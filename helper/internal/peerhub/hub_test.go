@@ -102,7 +102,7 @@ func TestListConversationsFiltersSelfAndMarksBlockedOffline(t *testing.T) {
 				{SessionID: "x1", Harness: sessionproto.HarnessCodex, Title: "Codex 审查", State: "answering"},
 			}
 		},
-		ListSessions: func(_ string, _ int) []SessionEntry {
+		ListSessions: func(_ context.Context, _ string, _ int) []SessionEntry {
 			return []SessionEntry{
 				{SessionID: "x2", Harness: sessionproto.HarnessCodex, Title: "Codex 离线", Cwd: "/repo"},
 			}
@@ -170,7 +170,7 @@ func TestSendAndRulesDeny(t *testing.T) {
 			}
 			return SessionEntry{}, false
 		},
-		Deliver: func(sid, harness, title string, req conv.PeerDeliveryRequest) (conv.PeerDeliveryResult, error) {
+		Deliver: func(_ context.Context, sid, harness, title string, req conv.PeerDeliveryRequest) (conv.PeerDeliveryResult, error) {
 			deliveredTo = sid
 			delivered = req
 			return conv.PeerDeliveryResult{Status: "queued_for_open", SessionID: sid, Harness: harness, Title: title}, nil
@@ -309,7 +309,7 @@ func TestPeerHubDeliverContextPropagatesCancel(t *testing.T) {
 			}
 			return conv.PeerConvSummary{}, false
 		},
-		DeliverContext: func(ctx context.Context, _, _, _ string, _ conv.PeerDeliveryRequest) (conv.PeerDeliveryResult, error) {
+		Deliver: func(ctx context.Context, _, _, _ string, _ conv.PeerDeliveryRequest) (conv.PeerDeliveryResult, error) {
 			close(started)
 			<-ctx.Done()
 			return conv.PeerDeliveryResult{}, ctx.Err()

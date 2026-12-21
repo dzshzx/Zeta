@@ -135,21 +135,42 @@ func Connect(p Paths, exe string) (net.Conn, Info, error) {
 	return ConnectBefore(p, exe, time.Now().Add(StartWait))
 }
 
-// ConnectBefore 供交班流程传入统一期限，单次连接仍以 StartWait 为上限。
+// ConnectBefore 供交班流程传入统一期限：首次拨号与拉起启动各自以 StartWait 为上限，
+// 若拨号失败且旧核心仍在持锁排空，先在交班预算内等锁释放或新核心监听，再决定是否拉起新核心。
 func ConnectBefore(p Paths, exe string, deadline time.Time) (net.Conn, Info, error) {
-	if limit := time.Now().Add(StartWait); deadline.After(limit) {
-		deadline = limit
+	dialDeadline := deadline
+	if limit := time.Now().Add(StartWait); dialDeadline.After(limit) {
+		dialDeadline = limit
 	}
-	d := net.Dialer{Deadline: deadline}
+	d := net.Dialer{Deadline: dialDeadline}
+	c, err := d.Dial("unix", p.Socket)
+	if err == nil {
+		return greeted(c, dialDeadline)
+	}
+	if !isDialRetryable(err) {
+		return nil, Info{}, err
+	}
+	waitUntil := deadline
+	if time.Until(deadline) > StartWait {
+		waitUntil = deadline.Add(-StartWait)
+	}
+	if err := p.WaitForHandover(waitUntil); err != nil {
+		return nil, Info{}, err
+	}
+	startDeadline := deadline
+	if limit := time.Now().Add(StartWait); startDeadline.After(limit) {
+		startDeadline = limit
+	}
+	d = net.Dialer{Deadline: startDeadline}
 	if c, err := d.Dial("unix", p.Socket); err == nil {
-		return greeted(c, deadline)
+		return greeted(c, startDeadline)
 	}
 	// 为重连和读取 core_hello 留出四分之一的时间。
-	remaining := time.Until(deadline)
+	remaining := time.Until(startDeadline)
 	if remaining <= 0 {
 		return nil, Info{}, os.ErrDeadlineExceeded
 	}
-	if err := start(p, exe, deadline.Add(-remaining/4)); err != nil {
+	if err := start(p, exe, startDeadline.Add(-remaining/4)); err != nil {
 		exit, ok := errors.AsType[*exec.ExitError](err)
 		if !ok {
 			return nil, Info{}, fmt.Errorf("start core (see %s): %w", p.Log, err)
@@ -159,7 +180,11 @@ func ConnectBefore(p Paths, exe string, deadline time.Time) (net.Conn, Info, err
 		}
 		// 已有核心先拿到锁并监听。
 	}
-	return dialBefore(p, deadline)
+	return dialBefore(p, startDeadline)
+}
+
+func isDialRetryable(err error) bool {
+	return errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.EAGAIN)
 }
 
 func greeted(c net.Conn, deadline time.Time) (net.Conn, Info, error) {

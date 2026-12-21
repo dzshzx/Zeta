@@ -2,7 +2,6 @@ package peerhub
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,10 +10,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/conv"
 )
 
-func (h *Hub) delegateTask(ctx context.Context, sender conv.PeerConvSummary, raw json.RawMessage) (any, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
+func (h *Hub) delegateTask(sender conv.PeerConvSummary, raw json.RawMessage) (any, error) {
 	if h.opts.Delegate == nil {
 		return nil, errors.New("核心未启用跨工具委派")
 	}
@@ -60,10 +56,7 @@ func (h *Hub) delegateTask(ctx context.Context, sender conv.PeerConvSummary, raw
 	}, nil
 }
 
-func (h *Hub) getDelegationStatus(ctx context.Context, sender conv.PeerConvSummary, raw json.RawMessage) (any, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
+func (h *Hub) getDelegationStatus(sender conv.PeerConvSummary, raw json.RawMessage) (any, error) {
 	if h.opts.DelegationState == nil {
 		return nil, errors.New("核心未启用跨工具委派状态查询")
 	}
@@ -78,10 +71,7 @@ func (h *Hub) getDelegationStatus(ctx context.Context, sender conv.PeerConvSumma
 	return h.opts.DelegationState(sender.SessionID, strings.TrimSpace(p.TaskID))
 }
 
-func (h *Hub) followupDelegation(ctx context.Context, sender conv.PeerConvSummary, raw json.RawMessage) (any, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
+func (h *Hub) followupDelegation(sender conv.PeerConvSummary, raw json.RawMessage) (any, error) {
 	if h.opts.Followup == nil {
 		return nil, errors.New("核心未启用跨工具委派追问")
 	}
@@ -114,10 +104,7 @@ func (h *Hub) followupDelegation(ctx context.Context, sender conv.PeerConvSummar
 	}, nil
 }
 
-func (h *Hub) cancelDelegation(ctx context.Context, sender conv.PeerConvSummary, raw json.RawMessage) (any, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
+func (h *Hub) cancelDelegation(sender conv.PeerConvSummary, raw json.RawMessage) (any, error) {
 	if h.opts.Cancel == nil {
 		return nil, errors.New("核心未启用跨工具委派取消")
 	}

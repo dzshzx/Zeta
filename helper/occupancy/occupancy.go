@@ -245,6 +245,9 @@ func (m *Manager) HandOff(session string) sessionproto.Handoff {
 
 // HandOffContext 同 HandOff，等待期间响应 ctx 取消，避免核心交班排空被外部进程退出的宽限期阻塞。
 func (m *Manager) HandOffContext(ctx context.Context, session string) (sessionproto.Handoff, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if err := ctx.Err(); err != nil {
 		return sessionproto.Handoff{}, err
 	}
@@ -287,6 +290,9 @@ func (m *Manager) EndElsewhere(session string) (int, error) {
 
 // EndElsewhereContext 同 EndElsewhere，等待进程退出期间响应 ctx 取消。
 func (m *Manager) EndElsewhereContext(ctx context.Context, session string) (int, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}

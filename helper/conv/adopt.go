@@ -144,7 +144,17 @@ func (m *Manager) Release() {
 	m.released.Store(true)
 	m.bgClosing = true
 	m.bgMu.Unlock()
-	// 先关闭 releaseCh，让在途 m.runBg 等待（如 DeliverPeer 等待投递回执）立即退出，无需等所有对话逐个收尾。
+	m.mu.Lock()
+	all := make([]*Conversation, 0, len(m.all))
+	for c := range m.all {
+		all = append(all, c)
+	}
+	clear(m.all)
+	clear(m.bySession)
+	clear(m.idleWatches)
+	m.mu.Unlock()
+	// 摘除活跃索引后立即关闭 releaseCh，让在途 m.runBg 等待（如 DeliverPeer 等待投递回执）立刻退出，
+	// 且不再有并发调用通过 bySession 向即将关闭的对话派发新消息或回写 idleWatches。
 	m.releaseOnce.Do(func() {
 		if m.releaseCh != nil {
 			close(m.releaseCh)
@@ -160,15 +170,6 @@ func (m *Manager) Release() {
 	}
 	clear(m.activeDelegations)
 	m.delegMu.Unlock()
-	m.mu.Lock()
-	all := make([]*Conversation, 0, len(m.all))
-	for c := range m.all {
-		all = append(all, c)
-	}
-	clear(m.all)
-	clear(m.bySession)
-	clear(m.idleWatches)
-	m.mu.Unlock()
 	// 并发释放各对话及其后台读取协程，避免多对话同时打开时等待时间按对话数线性叠加。
 	var releaseWG sync.WaitGroup
 	for _, c := range all {

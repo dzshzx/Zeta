@@ -3,9 +3,7 @@ package agy
 import (
 	"bytes"
 	"context"
-	"log"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -32,9 +30,6 @@ const (
 //
 // 不带 --force：还有会话在回答时 agy 拒绝重启，宁可让它继续用旧登录也不打断（扫描进程时已经把这种情况算作阻碍，这里只剩竞态）。
 func restartSharedServer(ctx context.Context, home string) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
 	if ctx.Err() != nil {
 		return
 	}
@@ -49,20 +44,15 @@ func restartSharedServer(ctx context.Context, home string) {
 	if !ok {
 		return
 	}
-	rctx, cancel := context.WithTimeout(ctx, serverRestartTimeout)
-	defer cancel()
-	cmd := exec.CommandContext(rctx, accounts.ServiceBinary(pid, "agy", home), serverRestartArgs(globals)...)
-	cmd.Env = env
 	// 新 server 也继承执行 restart 的进程的工作目录；原目录已被删除（带 " (deleted)" 或不存在）时留空回退当前目录
+	dir := ""
 	if cwd, err := os.Readlink("/proc/" + strconv.Itoa(pid) + "/cwd"); err == nil && !strings.HasSuffix(cwd, fsutil.DeletedProcSuffix) {
 		if st, err := os.Stat(cwd); err == nil && st.IsDir() {
-			cmd.Dir = cwd
+			dir = cwd
 		}
 	}
-	fsutil.SetProcessGroupKill(cmd, time.Second)
-	if out, err := cmd.CombinedOutput(); err != nil && ctx.Err() == nil {
-		log.Printf("agy: 换登录后重启共享 server 失败: %v: %s", err, accounts.LastLine(string(out)))
-	}
+	accounts.RunServiceRestart(ctx, serverRestartTimeout, "agy: 换登录后重启共享 server 失败",
+		accounts.ServiceBinary(pid, "agy", home), serverRestartArgs(globals), env, dir)
 }
 
 // findSharedServer 找属于该家目录的共享 server，返回其进程号及子命令前的参数（含 argv[0]）。

@@ -108,7 +108,7 @@ func newPeerHub(e *harness.Env, mgr *conv.Manager) *peerhub.Hub {
 		ActiveConvs:     mgr.PeerSnapshots,
 		LookupActive:    mgr.PeerLookupActive,
 		ScanOccupancy:   e.ExternalSessions,
-		ListSessionsContext: func(ctx context.Context, wantHarness string, limit int) []peerhub.SessionEntry {
+		ListSessions: func(ctx context.Context, wantHarness string, limit int) []peerhub.SessionEntry {
 			files := sessions.ListedFiles(e)
 			out := make([]peerhub.SessionEntry, 0, min(len(files), limit))
 			for _, f := range files {
@@ -143,8 +143,7 @@ func newPeerHub(e *harness.Env, mgr *conv.Manager) *peerhub.Hub {
 			}
 			return summaryToPeerEntry(s), true
 		},
-		Deliver:         mgr.DeliverPeer,
-		DeliverContext:  mgr.DeliverPeerContext,
+		Deliver:         mgr.DeliverPeerContext,
 		Delegate:        mgr.DelegateTask,
 		DelegationState: mgr.GetDelegationStatus,
 		Followup:        mgr.FollowupDelegation,

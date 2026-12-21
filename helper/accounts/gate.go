@@ -47,6 +47,15 @@ func (g *Gate) Enter(ctx context.Context) (_ context.Context, leave func(), _ er
 	}, nil
 }
 
+// StopContext 返回仅在 Gate.Close() 时取消的上下文（g 为 nil 时返回 context.Background()），
+// 供不受单客户端断连影响的收尾/回滚逻辑在核心退出时提前中止耗时等待。
+func (g *Gate) StopContext() context.Context {
+	if g == nil {
+		return context.Background()
+	}
+	return g.stop
+}
+
 // Close 关上闸门，等手上的操作都做完再返回。可以调多次。
 func (g *Gate) Close() {
 	g.mu.Lock()

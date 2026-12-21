@@ -244,13 +244,10 @@ func (m *Manager) waitGoneContext(ctx context.Context, procs map[int]string, lim
 	}
 }
 
-func (m *Manager) sleepContext(ctx context.Context, d time.Duration) bool {
+// SleepContext 休眠 d 或在 ctx 取消时提前返回 false。
+func SleepContext(ctx context.Context, d time.Duration) bool {
 	if ctx != nil && ctx.Err() != nil {
 		return false
-	}
-	if m.sleep != nil {
-		m.sleep(d)
-		return ctx == nil || ctx.Err() == nil
 	}
 	if ctx == nil || ctx.Done() == nil {
 		time.Sleep(d)
@@ -264,4 +261,15 @@ func (m *Manager) sleepContext(ctx context.Context, d time.Duration) bool {
 	case <-timer.C:
 		return true
 	}
+}
+
+func (m *Manager) sleepContext(ctx context.Context, d time.Duration) bool {
+	if ctx != nil && ctx.Err() != nil {
+		return false
+	}
+	if m.sleep != nil {
+		m.sleep(d)
+		return ctx == nil || ctx.Err() == nil
+	}
+	return SleepContext(ctx, d)
 }

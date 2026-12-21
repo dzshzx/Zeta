@@ -1496,3 +1496,50 @@ func TestAfterAuthChangedCancelsOnGateClose(t *testing.T) {
 		t.Fatalf("Switch 返回错误：%v", err)
 	}
 }
+
+func TestRestorePendingLoginCancelsAfterAuthChangedOnGateClose(t *testing.T) {
+	started := make(chan struct{})
+	canceled := make(chan struct{})
+	armed := false
+	rig := newTestRig(t, func(s *Spec) {
+		s.AfterAuthChanged = func(ctx context.Context, _ string) {
+			if !armed {
+				return
+			}
+			close(started)
+			<-ctx.Done()
+			close(canceled)
+		}
+	})
+	rig.host.Gate = accounts.NewGate()
+	ctx := context.Background()
+	rig.writeCred(t, "a1")
+	if _, err := rig.host.Save(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rig.host.PrepareLogin(ctx); err != nil {
+		t.Fatal(err)
+	}
+	armed = true
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		rig.host.RestorePendingLogin()
+	}()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("RestorePendingLogin 未触发 AfterAuthChanged")
+	}
+	rig.host.Gate.Close()
+	select {
+	case <-canceled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Gate.Close 未取消 RestorePendingLogin 中的 AfterAuthChanged")
+	}
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("RestorePendingLogin 未及时退出")
+	}
+}

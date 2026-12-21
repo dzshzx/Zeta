@@ -26,21 +26,19 @@ type SessionEntry struct {
 
 // Options 是建 Hub 时的依赖注入配置。
 type Options struct {
-	ZetaName            string
-	HostName            string
-	SenderByHostKey     func(hostKey string) (conv.PeerConvSummary, bool)
-	ActiveConvs         func() []conv.PeerConvSummary
-	LookupActive        func(sessionID string) (conv.PeerConvSummary, bool)
-	ListSessions        func(wantHarness string, limit int) []SessionEntry
-	ListSessionsContext func(ctx context.Context, wantHarness string, limit int) []SessionEntry
-	LookupSession       func(sessionID string) (SessionEntry, bool)
-	ScanOccupancy       func() map[string]bool
-	Deliver             func(sessionID, harness, title string, req conv.PeerDeliveryRequest) (conv.PeerDeliveryResult, error)
-	DeliverContext      func(ctx context.Context, sessionID, harness, title string, req conv.PeerDeliveryRequest) (conv.PeerDeliveryResult, error)
-	Delegate            func(req conv.DelegationRequest) (conv.DelegationTask, bool, error)
-	DelegationState     func(parentSession, taskID string) (any, error)
-	Followup            func(req conv.DelegationFollowupRequest) (conv.DelegationTask, bool, error)
-	Cancel              func(req conv.DelegationCancelRequest) (conv.DelegationTask, error)
+	ZetaName        string
+	HostName        string
+	SenderByHostKey func(hostKey string) (conv.PeerConvSummary, bool)
+	ActiveConvs     func() []conv.PeerConvSummary
+	LookupActive    func(sessionID string) (conv.PeerConvSummary, bool)
+	ListSessions    func(ctx context.Context, wantHarness string, limit int) []SessionEntry
+	LookupSession   func(sessionID string) (SessionEntry, bool)
+	ScanOccupancy   func() map[string]bool
+	Deliver         func(ctx context.Context, sessionID, harness, title string, req conv.PeerDeliveryRequest) (conv.PeerDeliveryResult, error)
+	Delegate        func(req conv.DelegationRequest) (conv.DelegationTask, bool, error)
+	DelegationState func(parentSession, taskID string) (any, error)
+	Followup        func(req conv.DelegationFollowupRequest) (conv.DelegationTask, bool, error)
+	Cancel          func(req conv.DelegationCancelRequest) (conv.DelegationTask, error)
 }
 
 // Hub 挂在 core.Mux 的 "peer." 前缀上，处理 zeta-peers 发来的 peer.call。
@@ -97,9 +95,6 @@ type mcpRequest struct {
 }
 
 func (h *Hub) handleCall(ctx context.Context, raw []byte) (any, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
 	var p struct {
 		Host    string          `json:"host"`
 		Message json.RawMessage `json:"message"`
@@ -126,7 +121,7 @@ func (h *Hub) handleCall(ctx context.Context, raw []byte) (any, error) {
 	}
 	result, err := h.dispatchTool(ctx, sender, req.Params.Name, req.Params.Arguments)
 	if err != nil {
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		if ctx.Err() != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
 			return nil, err
 		}
 		return map[string]any{"response": json.RawMessage(toolError(req.ID, err.Error()))}, nil
@@ -152,9 +147,6 @@ func (h *Hub) extractHostKey(hostEnv string) string {
 }
 
 func (h *Hub) dispatchTool(ctx context.Context, sender conv.PeerConvSummary, name string, args json.RawMessage) (any, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
 	// 单层委派（depth=1）强制边界：委派子会话禁止再委派、禁止跨对话操控或发信
 	if sender.Delegated {
 		return nil, errors.New("单层委派子会话（depth=1）禁止调用跨对话或再委派工具")
@@ -165,13 +157,13 @@ func (h *Hub) dispatchTool(ctx context.Context, sender conv.PeerConvSummary, nam
 	case "send_to_conversation":
 		return h.sendToConversation(ctx, sender, args)
 	case "delegate_task":
-		return h.delegateTask(ctx, sender, args)
+		return h.delegateTask(sender, args)
 	case "get_delegation_status":
-		return h.getDelegationStatus(ctx, sender, args)
+		return h.getDelegationStatus(sender, args)
 	case "followup_delegation":
-		return h.followupDelegation(ctx, sender, args)
+		return h.followupDelegation(sender, args)
 	case "cancel_delegation":
-		return h.cancelDelegation(ctx, sender, args)
+		return h.cancelDelegation(sender, args)
 	default:
 		return nil, fmt.Errorf("未知跨对话工具 %q", name)
 	}
@@ -191,9 +183,6 @@ type listedPeer struct {
 }
 
 func (h *Hub) listConversations(ctx context.Context, sender conv.PeerConvSummary, raw json.RawMessage) (any, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
 	var p struct {
 		Harness        string `json:"harness"`
 		IncludeOffline *bool  `json:"include_offline"`
@@ -304,16 +293,10 @@ func (h *Hub) collectActivePeers(f listFilter, seen map[string]bool, cache map[s
 }
 
 func (h *Hub) appendOfflinePeers(ctx context.Context, out []listedPeer, f listFilter, seen, blocked map[string]bool, cache map[string]resolvedScope, limit int) []listedPeer {
-	if (h.opts.ListSessionsContext == nil && h.opts.ListSessions == nil) || ctx.Err() != nil {
+	if h.opts.ListSessions == nil {
 		return out
 	}
-	var listed []SessionEntry
-	if h.opts.ListSessionsContext != nil {
-		listed = h.opts.ListSessionsContext(ctx, f.wantHarness, limit*2)
-	} else {
-		listed = h.opts.ListSessions(f.wantHarness, limit*2)
-	}
-	for _, s := range listed {
+	for _, s := range h.opts.ListSessions(ctx, f.wantHarness, limit*2) {
 		if len(out) >= limit || ctx.Err() != nil {
 			break
 		}
@@ -338,9 +321,6 @@ func (h *Hub) appendOfflinePeers(ctx context.Context, out []listedPeer, f listFi
 }
 
 func (h *Hub) sendToConversation(ctx context.Context, sender conv.PeerConvSummary, raw json.RawMessage) (any, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
 	var p struct {
 		TargetSessionID string `json:"target_session_id"`
 		Message         string `json:"message"`
@@ -361,7 +341,7 @@ func (h *Hub) sendToConversation(ctx context.Context, sender conv.PeerConvSummar
 	if target == sender.SessionID {
 		return nil, errors.New("不能向当前对话自身发消息")
 	}
-	if h.opts.DeliverContext == nil && h.opts.Deliver == nil {
+	if h.opts.Deliver == nil {
 		return nil, errors.New("核心未启用跨对话投递")
 	}
 	busyMode := sessionproto.BusySendAfterTurn
@@ -376,7 +356,7 @@ func (h *Hub) sendToConversation(ctx context.Context, sender conv.PeerConvSummar
 		return nil, err
 	}
 	fromName := cmp.Or(strings.TrimSpace(sender.Title), sessionproto.ShortConversationID(sender.SessionID), sender.Harness)
-	req := conv.PeerDeliveryRequest{
+	return h.opts.Deliver(ctx, entry.SessionID, entry.Harness, entry.Title, conv.PeerDeliveryRequest{
 		From: sessionproto.PeerMeta{
 			MsgID:   strings.TrimSpace(p.MsgID),
 			ReplyTo: strings.TrimSpace(p.ReplyTo),
@@ -390,11 +370,7 @@ func (h *Hub) sendToConversation(ctx context.Context, sender conv.PeerConvSummar
 		FromHop:         sender.HopCount,
 		Text:            msg,
 		BusyMode:        busyMode,
-	}
-	if h.opts.DeliverContext != nil {
-		return h.opts.DeliverContext(ctx, entry.SessionID, entry.Harness, entry.Title, req)
-	}
-	return h.opts.Deliver(entry.SessionID, entry.Harness, entry.Title, req)
+	})
 }
 
 func (h *Hub) findTargetMeta(sessionID string) SessionEntry {

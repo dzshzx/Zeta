@@ -113,7 +113,6 @@ func NewConversations(e *harness.Env, quota *acctrpc.QuotaWatch, coreSettings *s
 		},
 		Coord: conv.SessionCoord{
 			Occupant:       e.Occupancy,
-			Handoff:        e.HandOff,
 			HandoffContext: e.HandOffContext,
 			ClientDevice:   h.device,
 			ClientLang:     h.lang,

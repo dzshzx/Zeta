@@ -79,21 +79,6 @@ func (p Paths) acquire() (*os.File, error) {
 	return f, nil
 }
 
-// HandoverInProgress 报告目录锁正被某个核心进程排他持有（如旧核心摘除套接字后仍在排空，或新核心刚接手）。
-func (p Paths) HandoverInProgress() bool {
-	f, err := os.Open(p.Lock)
-	if err != nil {
-		return false
-	}
-	defer f.Close()
-	err = syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB)
-	if err == nil {
-		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
-		return false
-	}
-	return errors.Is(err, syscall.EWOULDBLOCK)
-}
-
 // WaitForHandover 等旧核心释放锁，或另一位接班者已监听，不改锁文件里的进程号。
 func (p Paths) WaitForHandover(deadline time.Time) error {
 	f, err := os.Open(p.Lock)

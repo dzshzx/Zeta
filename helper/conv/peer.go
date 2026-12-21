@@ -775,7 +775,10 @@ func (m *Manager) PeerLookupActive(sessionID string) (PeerConvSummary, bool) {
 		return PeerConvSummary{}, false
 	}
 	m.mu.Lock()
-	c := m.bySession[sessionID]
+	var c *Conversation
+	if !m.isReleased() {
+		c = m.bySession[sessionID]
+	}
 	m.mu.Unlock()
 	if c == nil {
 		return PeerConvSummary{}, false
@@ -820,6 +823,9 @@ func (m *Manager) registerIdleWatch(w peerIdleWatch) bool {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.isReleased() {
+		return false
+	}
 	if m.idleWatches == nil {
 		m.idleWatches = map[string][]peerIdleWatch{}
 	}
@@ -954,7 +960,10 @@ func (m *Manager) DeliverPeerContext(ctx context.Context, sessionID, harness, ti
 		return blockedPeerResult(sessionID, harness, title), nil
 	}
 	m.mu.Lock()
-	c := m.bySession[sessionID]
+	var c *Conversation
+	if !m.isReleased() {
+		c = m.bySession[sessionID]
+	}
 	m.mu.Unlock()
 	if c != nil {
 		type callRes struct {
@@ -973,44 +982,52 @@ func (m *Manager) DeliverPeerContext(ctx context.Context, sessionID, harness, ti
 			}
 			res := cr.res
 			if cr.ackCh != nil {
+				var out peerAckOutcome
+				haveAck := false
 				select {
-				case out := <-cr.ackCh:
-					if out.err != nil {
-						res.Status = out.status
-						res.Detail = out.err.Error()
-						return res, out.err
-					}
-					res.Status = out.status
+				case out = <-cr.ackCh:
+					haveAck = true
 				case <-m.releaseCh:
 					select {
-					case out := <-cr.ackCh:
-						if out.err != nil {
-							res.Status = out.status
-							res.Detail = out.err.Error()
-							return res, out.err
-						}
-						res.Status = out.status
+					case out = <-cr.ackCh:
+						haveAck = true
 					default:
 						res.Status = PeerStatusUnverified
 						res.Detail = "core handover before stdin confirmation"
+						return res, nil
 					}
 				case <-ctx.Done():
 					select {
-					case out := <-cr.ackCh:
-						if out.err != nil {
-							res.Status = out.status
-							res.Detail = out.err.Error()
-							return res, out.err
-						}
-						res.Status = out.status
+					case out = <-cr.ackCh:
+						haveAck = true
 					default:
-						return PeerDeliveryResult{}, ctx.Err()
+						// 并发交班时 Release() 与 Drain() 同时就绪，优先按交班语义返回未确认结果。
+						select {
+						case <-m.releaseCh:
+							res.Status = PeerStatusUnverified
+							res.Detail = "core handover before stdin confirmation"
+							return res, nil
+						default:
+						}
+						res.Status = PeerStatusUnverified
+						res.Detail = "caller canceled before stdin confirmation"
+						if uerr := m.deps.Store.PeerLedger.UpdateStatus(res.MsgID, PeerStatusUnverified, res.Detail); uerr != nil {
+							res.Detail += "; ledger update failed: " + uerr.Error()
+						}
+						return res, ctx.Err()
 					}
 				case <-time.After(peerAckTimeout):
 					res.Status = PeerStatusUnverified
 					res.Detail = "timed out waiting for stdin confirmation"
 					if uerr := m.deps.Store.PeerLedger.UpdateStatus(res.MsgID, PeerStatusUnverified, res.Detail); uerr != nil {
 						res.Detail += "; ledger update failed: " + uerr.Error()
+					}
+				}
+				if haveAck {
+					res.Status = out.status
+					if out.err != nil {
+						res.Detail = out.err.Error()
+						return res, out.err
 					}
 				}
 			}
