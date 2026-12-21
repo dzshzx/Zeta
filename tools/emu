@@ -66,6 +66,9 @@ check_zeta_root() { # check_zeta_root [包名]
       [ -x \"\$b\" ] && bb=\$b && break
     done
     [ -n \"\$bb\" ] || { echo NO_BUSYBOX; exit 0; }
+    # SukiSU/KernelSU v3（Tracepoint Syscall Redirect）仅对已标记进程触发 su 钩子；
+    # Zygote 派生的真实应用进程默认已标记，而 adbd 派生的探针子 shell 未标记，须先标记自身再按目标 uid 测 su。
+    [ -x /data/adb/ksud ] && /data/adb/ksud debug mark mark \$\$ >/dev/null 2>&1 || true
     \"\$bb\" nsenter -t 1 -m -S $uid -G $uid -- /system/bin/sh -c 'su -c \"id -u\"' 2>/dev/null || true
   " </dev/null | tr -d '\r' | tr -d '[:space:]') || out=''
   [[ $out == 0 ]] && return 0
