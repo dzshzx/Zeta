@@ -70,8 +70,10 @@ type SharedCache struct {
 	msgMu    sync.Mutex
 	msgNodes map[string]*nodeMessagesCache
 
-	convDBMu sync.Mutex
-	convDBs  map[string]*convDBCacheEntry
+	convDBMu           sync.Mutex
+	convDBs            map[string]*convDBCacheEntry
+	convDBGen          map[string]uint64
+	readLiveConvDBStep func(dbPath string) (livePlannerStep, liveStepOutcome)
 }
 
 // NewSharedCache 构造供多个读取器共享的底层缓存组件。
@@ -84,6 +86,7 @@ func NewSharedCache() *SharedCache {
 		scans:       map[string]*scanCacheEntry{},
 		msgNodes:    map[string]*nodeMessagesCache{},
 		convDBs:     map[string]*convDBCacheEntry{},
+		convDBGen:   map[string]uint64{},
 	}
 }
 
@@ -200,7 +203,8 @@ func (c *SharedCache) ReadTranscriptSummary(agyDir, convID string) (*transcriptS
 	path := TranscriptPath(agyDir, convID)
 	st := fsutil.StatFile(path)
 	if !st.Exists || !st.Regular {
-		c.DeleteTranscript(path)
+		// 仅清理 transcript 缓存，避免在 transcript.jsonl 尚未落盘时误删实时 convDBs 缓存及停顿计时。
+		c.deleteTranscriptOnly(path)
 		return nil, false
 	}
 
@@ -264,11 +268,15 @@ func readTranscriptFullEntry(path string, st fsutil.FileStat) *transcriptCacheEn
 	}
 }
 
-// DeleteTranscript 移除 transcript 摘要、增量扫描与实时 convDB 缓存项。
-func (c *SharedCache) DeleteTranscript(path string) {
+func (c *SharedCache) deleteTranscriptOnly(path string) {
 	c.transcriptMu.Lock()
 	delete(c.transcripts, path)
 	c.transcriptMu.Unlock()
+}
+
+// DeleteTranscript 移除 transcript 摘要、增量扫描与实时 convDB 缓存项。
+func (c *SharedCache) DeleteTranscript(path string) {
+	c.deleteTranscriptOnly(path)
 	c.scanMu.Lock()
 	delete(c.scans, path)
 	c.scanMu.Unlock()

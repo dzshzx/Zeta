@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -880,4 +881,45 @@ func TestExtractThinkingHeadingFallback(t *testing.T) {
 			t.Fatalf("expected empty heading for %q, got %q", blank, got)
 		}
 	}
+}
+
+func TestSwarmReaderConcurrentReadAndForgetRaceFree(t *testing.T) {
+	const (
+		coordID  = "86000000-0000-4000-8000-000000000001"
+		memberID = "86000000-0000-4000-8000-000000000002"
+	)
+	agyDir := t.TempDir()
+	base := time.Date(2026, 12, 21, 5, 50, 0, 0, time.UTC)
+	writeTestFile(t, filepath.Join(swarmDirPath(agyDir, coordID), "swarm.json"), `{"version":1,"backend":"local","swarm_id":"sw-race"}`)
+	writeTestFile(t, filepath.Join(swarmDirPath(agyDir, coordID), "members.json"), `{
+		"title":"并发读测试",
+		"members":{
+			"coordinator":{"conversation_id":"`+coordID+`","role":"coordinator","phase":"RUNNING","wake_mode":"mentions"},
+			"worker":{"conversation_id":"`+memberID+`","role":"worker","phase":"RUNNING","wake_mode":"none"}
+		}
+	}`)
+	dbPath := convDBPath(agyDir, memberID)
+	writer := openTestConvWAL(t, dbPath)
+	insertConvStep(t, writer, 1, convDBStepTypePlanner, convDBStepStatusActive, convDBStepFormatProto,
+		buildPlannerPayload("正在并发读取", ""))
+
+	r := NewSwarmReader(func() time.Time { return base })
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range 20 {
+				_ = r.Read(agyDir, coordID)
+			}
+		}()
+	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for range 10 {
+			r.Forget(agyDir, coordID)
+		}
+	}()
+	wg.Wait()
 }

@@ -73,6 +73,8 @@ func chatAgentTree(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState, harness
 	for i, r := range newest {
 		n := chat.AgentTreeRootNode(r, processAlive)
 		ongoing := n.State.Ongoing()
+		r.Activity = r.ActivityIn(locale)
+		r.ActivityMsg = nil
 		roots[i] = ChatAgentTreeRoot{
 			AgentTreeRootSummary: r,
 			StatusText:           n.DisplayStatusText(locale),
@@ -109,7 +111,7 @@ func chatAgentTree(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState, harness
 		ActiveCount:  activeCount,
 		AlertCount:   s.AlertCount,
 		ActiveLabel:  s.ActiveLabel,
-		ActiveAction: s.ActiveAction,
+		ActiveAction: s.ActiveActionIn(locale),
 		Roots:        roots,
 		Entry:        entry,
 		Fallback:     fallback,

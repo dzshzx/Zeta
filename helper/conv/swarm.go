@@ -481,6 +481,7 @@ func buildSwarmBoardMeta(snap *sessionproto.SwarmSnapshot) swarmBoardMeta {
 			Status:         m.Status,
 			ConversationID: m.ConversationID,
 			Activity:       m.Activity,
+			ActivityMsg:    m.ActivityMsg.Clone(),
 			Failure:        m.Failure,
 		}
 	}

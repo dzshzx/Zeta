@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -352,5 +353,225 @@ func TestAgentTreeLiveConvDBPenetratesSnapCacheAndWakesAt20s(t *testing.T) {
 	n4, _ := snap4.NodeByID(childID)
 	if n4.Status != sessionproto.AgentNodeKilled || n4.Activity != "" {
 		t.Fatalf("killed node must not overlay convDB: %+v", n4)
+	}
+}
+
+func TestMissingTranscriptPreservesConvDBCacheStallAndStuck(t *testing.T) {
+	const (
+		rootID  = "83000000-0000-4000-8000-000000000001"
+		childID = "83000000-0000-4000-8000-000000000002"
+	)
+	agyDir := t.TempDir()
+	base := time.Date(2026, 12, 21, 5, 20, 0, 0, time.UTC)
+	clk := &fakeClock{now: base}
+
+	writeSubagentReg(t, agyDir, rootID, childID, "DeepCoder", "No Transcript Worker", "SUBAGENT_STATE_ALIVE", 1)
+	dbPath := convDBPath(agyDir, childID)
+	writer := openTestConvWAL(t, dbPath)
+	insertConvStep(t, writer, 1, convDBStepTypePlanner, convDBStepStatusActive, convDBStepFormatProto,
+		buildPlannerPayload("正在初始化执行计划", ""))
+	if err := os.Chtimes(dbPath, base, base); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dbPath + "-wal"); err == nil {
+		_ = os.Chtimes(dbPath+"-wal", base, base)
+	}
+
+	cache := NewSharedCache()
+	r := NewAgentTreeReader(cache, clk.Now)
+
+	snap1 := r.ReadSummary(agyDir, rootID)
+	n1, ok := snap1.NodeByID(childID)
+	if !ok || n1.Activity != "正在初始化执行计划" {
+		t.Fatalf("initial snap unexpected: ok=%v node=%+v", ok, n1)
+	}
+	cache.convDBMu.Lock()
+	entry1 := cache.convDBs[dbPath]
+	if entry1 == nil || !entry1.contentChangedAt.Equal(base) {
+		cache.convDBMu.Unlock()
+		t.Fatalf("expected cached convDB entry at base, got %+v", entry1)
+	}
+	cache.convDBMu.Unlock()
+
+	// 反复轮询且 transcript.jsonl 仍不存在：convDBs 与 contentChangedAt 不可被清空。
+	clk.Advance(10 * time.Second)
+	snap2 := r.ReadSummary(agyDir, rootID)
+	n2, _ := snap2.NodeByID(childID)
+	if n2.Activity != "正在初始化执行计划" {
+		t.Fatalf("at 10s expected thinking activity, got %+v", n2)
+	}
+	cache.convDBMu.Lock()
+	entry2 := cache.convDBs[dbPath]
+	cache.convDBMu.Unlock()
+	if entry2 == nil || !entry2.contentChangedAt.Equal(base) {
+		t.Fatalf("contentChangedAt should stay %v when transcript missing, got %+v", base, entry2)
+	}
+
+	// 20s 触发「整理结果中」/「Preparing output」。
+	clk.Advance(10 * time.Second)
+	snap3 := r.ReadSummary(agyDir, rootID)
+	n3, _ := snap3.NodeByID(childID)
+	if n3.Activity != "整理结果中" || n3.ActivityIn("en") != "Preparing output" {
+		t.Fatalf("at 20s expected stall hint, got activity=%q en=%q", n3.Activity, n3.ActivityIn("en"))
+	}
+	if st := snap3.State(); st == nil || st.ActiveActionIn("en") != "Preparing output" {
+		t.Fatalf("AgentTreeState.ActiveActionIn(en) = %v, want Preparing output", st)
+	}
+
+	// >10m 且内容签名未推进触发 stuck 告警。
+	clk.Advance(10*time.Minute + time.Second)
+	snap4 := r.ReadSummary(agyDir, rootID)
+	foundStuck := false
+	for _, a := range snap4.Alerts {
+		if a.NodeID == childID && a.Kind == "stuck" {
+			foundStuck = true
+			break
+		}
+	}
+	if !foundStuck {
+		t.Fatalf("expected stuck alert after >10m without transcript.jsonl, alerts=%+v", snap4.Alerts)
+	}
+}
+
+func TestConvDBTransientErrorAndDeleteTOCTOU(t *testing.T) {
+	const convID = "84000000-0000-4000-8000-000000000001"
+	agyDir := t.TempDir()
+	dbPath := convDBPath(agyDir, convID)
+	base := time.Date(2026, 12, 21, 5, 30, 0, 0, time.UTC)
+
+	dbStat1 := fsutil.FileStat{Exists: true, Regular: true, Size: 100, MtimeNs: base.UnixNano()}
+	dbStat2 := fsutil.FileStat{Exists: true, Regular: true, Size: 200, MtimeNs: base.Add(10 * time.Second).UnixNano()}
+
+	t.Run("瞬时错误不覆写已有缓存也不写入负缓存", func(t *testing.T) {
+		cache := NewSharedCache()
+		cache.readLiveConvDBStep = func(string) (livePlannerStep, liveStepOutcome) {
+			return livePlannerStep{idx: 1, thinking: "正在核对事务锁"}, liveStepOK
+		}
+		sum1, changed1, ok1 := cache.readLiveConvDB(dbPath, dbStat1, fsutil.FileStat{}, base)
+		if !ok1 || sum1.activity != "正在核对事务锁" || !changed1.Equal(base) {
+			t.Fatalf("initial read unexpected: ok=%v sum=%+v changed=%v", ok1, sum1, changed1)
+		}
+
+		// mtime 变化但 SQLite 返回瞬时错误（如 SQLITE_BUSY / timeout）：保留旧缓存与 contentChangedAt。
+		cache.readLiveConvDBStep = func(string) (livePlannerStep, liveStepOutcome) {
+			return livePlannerStep{}, liveStepTransientErr
+		}
+		sum2, changed2, ok2 := cache.readLiveConvDB(dbPath, dbStat2, fsutil.FileStat{}, base.Add(15*time.Second))
+		if !ok2 || sum2.activity != "正在核对事务锁" || !changed2.Equal(base) {
+			t.Fatalf("transient error must preserve previous cache: ok=%v sum=%+v changed=%v", ok2, sum2, changed2)
+		}
+		cache.convDBMu.Lock()
+		got := cache.convDBs[dbPath]
+		cache.convDBMu.Unlock()
+		if got == nil || !got.ok || !got.contentChangedAt.Equal(base) || got.dbStat != dbStat1 {
+			t.Fatalf("transient error must not overwrite convDB cache entry: %+v", got)
+		}
+
+		// 首次读取即遇到瞬时错误：不得写入负缓存。
+		freshPath := dbPath + ".fresh"
+		cache.readLiveConvDB(freshPath, dbStat1, fsutil.FileStat{}, base)
+		cache.convDBMu.Lock()
+		_, negCached := cache.convDBs[freshPath]
+		cache.convDBMu.Unlock()
+		if negCached {
+			t.Fatal("transient error on cold path must not negatively cache")
+		}
+	})
+
+	t.Run("deleteConvDB 与并发读取交错不会复活已删除缓存项", func(t *testing.T) {
+		cache := NewSharedCache()
+		entered := make(chan struct{})
+		release := make(chan struct{})
+		cache.readLiveConvDBStep = func(string) (livePlannerStep, liveStepOutcome) {
+			close(entered)
+			<-release
+			return livePlannerStep{idx: 2, thinking: "过期读取"}, liveStepOK
+		}
+
+		var wg sync.WaitGroup
+		var gotOK bool
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, _, gotOK = cache.readLiveConvDB(dbPath, dbStat1, fsutil.FileStat{}, base)
+		}()
+
+		<-entered
+		cache.deleteConvDB(dbPath)
+		close(release)
+		wg.Wait()
+
+		if gotOK {
+			t.Fatal("in-flight read aborted by deleteConvDB must not report ok=true")
+		}
+		cache.convDBMu.Lock()
+		_, resurrected := cache.convDBs[dbPath]
+		cache.convDBMu.Unlock()
+		if resurrected {
+			t.Fatal("aborted in-flight read must not resurrect deleted convDB cache entry")
+		}
+	})
+}
+
+func TestSwarmReaderActivityMsgAndForgetEvictsConvDB(t *testing.T) {
+	const (
+		coordID  = "85000000-0000-4000-8000-000000000001"
+		memberID = "85000000-0000-4000-8000-000000000002"
+	)
+	agyDir := t.TempDir()
+	base := time.Date(2026, 12, 21, 5, 40, 0, 0, time.UTC)
+	clk := &fakeClock{now: base}
+
+	writeTestFile(t, filepath.Join(swarmDirPath(agyDir, coordID), "swarm.json"), `{"version":1,"backend":"local","swarm_id":"sw-c4"}`)
+	writeTestFile(t, filepath.Join(swarmDirPath(agyDir, coordID), "members.json"), `{
+		"title":"WAL测试",
+		"members":{
+			"coordinator":{"conversation_id":"`+coordID+`","role":"coordinator","phase":"RUNNING","wake_mode":"mentions"},
+			"worker":{"conversation_id":"`+memberID+`","role":"worker","phase":"RUNNING","wake_mode":"none"}
+		}
+	}`)
+	dbPath := convDBPath(agyDir, memberID)
+	writer := openTestConvWAL(t, dbPath)
+	insertConvStep(t, writer, 1, convDBStepTypePlanner, convDBStepStatusActive, convDBStepFormatProto,
+		buildPlannerPayload("正在核对队伍状态", ""))
+	if err := os.Chtimes(dbPath, base, base); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dbPath + "-wal"); err == nil {
+		_ = os.Chtimes(dbPath+"-wal", base, base)
+	}
+
+	cache := NewSharedCache()
+	r := NewSwarmReaderWithCache(cache, clk.Now)
+
+	snap1 := r.Read(agyDir, coordID)
+	if snap1 == nil || len(snap1.Members) != 2 {
+		t.Fatalf("unexpected swarm snap: %+v", snap1)
+	}
+	clk.Advance(20 * time.Second)
+	snap2 := r.Read(agyDir, coordID)
+	var worker SwarmMemberDetail
+	for _, m := range snap2.Members {
+		if m.Name == "worker" {
+			worker = m
+		}
+	}
+	if worker.Activity != "整理结果中" || worker.ActivityIn("en") != "Preparing output" {
+		t.Fatalf("SwarmReader member should carry ActivityMsg: activity=%q en=%q", worker.Activity, worker.ActivityIn("en"))
+	}
+
+	cache.convDBMu.Lock()
+	_, beforeForget := cache.convDBs[dbPath]
+	cache.convDBMu.Unlock()
+	if !beforeForget {
+		t.Fatal("expected member convDB cache entry before Forget")
+	}
+
+	r.Forget(agyDir, coordID)
+	cache.convDBMu.Lock()
+	_, afterForget := cache.convDBs[dbPath]
+	cache.convDBMu.Unlock()
+	if afterForget {
+		t.Fatal("SwarmReader.Forget must evict member convDB cache entry")
 	}
 }

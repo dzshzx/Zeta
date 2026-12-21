@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/tasks"
@@ -1042,5 +1043,42 @@ func TestDelegatedAgentTreeStaysLiveWithoutParentProcess(t *testing.T) {
 	failedSub, _ := conv.Subagent("delegation:del-1")
 	if failedSub.ErrorIn("zh-Hans") != "已拒绝工具请求（Bash）" || failedSub.ErrorIn("en") != "Denied tool request (Bash)" {
 		t.Fatalf("Subagent.ErrorIn 多语言渲染异常: zh=%q en=%q", failedSub.ErrorIn("zh-Hans"), failedSub.ErrorIn("en"))
+	}
+}
+
+func TestAgentTreeActivityMsgEnglishAndFailureSeverityMerge(t *testing.T) {
+	prepMsg := locales.M("subagentPreparingOutput")
+	st := &coreapi.AgentTreeState{
+		TotalNodes:      1,
+		ActiveCount:     1,
+		ActiveLabel:     "Worker",
+		ActiveAction:    prepMsg.String(),
+		ActiveActionMsg: &prepMsg,
+		Roots: []coreapi.AgentTreeRootSummary{
+			{
+				ID:          "w1",
+				Role:        "Worker",
+				Status:      sessionproto.AgentNodeRunning,
+				ActiveCount: 1,
+				Activity:    prepMsg.String(),
+				ActivityMsg: &prepMsg,
+			},
+		},
+	}
+	entry := AgentTreeEntry(st, nil, true, "en")
+	if entry == nil || !strings.Contains(entry.ActiveDetail, "Preparing output") || strings.Contains(entry.ActiveDetail, "整理结果中") {
+		t.Fatalf("AgentTreeEntry(en) should render Preparing output, got %+v", entry)
+	}
+	bg := State{Process: true, AgentTree: st}.BackgroundStatusIn(true, "en")
+	if !strings.Contains(bg.Activity, "Preparing output") || strings.Contains(bg.Activity, "整理结果中") {
+		t.Fatalf("BackgroundStatusIn(en) should render Preparing output, got %+v", bg)
+	}
+	nodes, _ := projectAgentTreeNodes(
+		[]coreapi.AgentTreeNode{{ID: "n1", Status: sessionproto.AgentNodeFailed, Failure: &sessionproto.AgentFailure{Kind: "error", Text: "boom"}}},
+		map[string]string{"n1": SwarmAlertSeverityStuck},
+		true,
+	)
+	if len(nodes) != 1 || nodes[0].AlertSeverity != SwarmAlertSeverityError {
+		t.Fatalf("node with stuck alert and error failure should merge to error severity, got %+v", nodes)
 	}
 }

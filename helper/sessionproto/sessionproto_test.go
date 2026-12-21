@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/locales"
 )
 
 func TestExportFileName(t *testing.T) {
@@ -212,6 +214,27 @@ func TestAgentTreeSharedHelpers(t *testing.T) {
 	}, nil, nil, 0)
 	if upgradeEmpty.ActiveLabel != "L1-Act" || upgradeEmpty.ActiveAction != "real work" {
 		t.Fatalf("非空动作应优先于空动作节点：got (%q, %q)", upgradeEmpty.ActiveLabel, upgradeEmpty.ActiveAction)
+	}
+
+	prepMsg := locales.M("subagentPreparingOutput")
+	msgSnap := NewAgentTreeSnapshot("root", []AgentTreeNode{
+		{ID: "w1", Depth: 1, Label: "Worker", Status: AgentNodeRunning, Activity: prepMsg.String(), ActivityMsg: &prepMsg},
+	}, nil, nil, 0)
+	if msgSnap.ActiveActionIn("en") != "Preparing output" || msgSnap.ActiveActionIn("zh-Hans") != "整理结果中" {
+		t.Fatalf("snap.ActiveActionIn unexpected: en=%q zh=%q", msgSnap.ActiveActionIn("en"), msgSnap.ActiveActionIn("zh-Hans"))
+	}
+	st := msgSnap.State()
+	if st == nil || st.ActiveActionIn("en") != "Preparing output" || len(st.Roots) != 1 || st.Roots[0].ActivityIn("en") != "Preparing output" {
+		t.Fatalf("state ActivityMsg propagation unexpected: %+v", st)
+	}
+	cloned := CloneAgentTreeState(st)
+	cloned.ActiveActionMsg.Key = "mutated"
+	cloned.Roots[0].ActivityMsg.Key = "mutated"
+	if st.ActiveActionMsg.Key != "subagentPreparingOutput" || st.Roots[0].ActivityMsg.Key != "subagentPreparingOutput" {
+		t.Fatal("CloneAgentTreeState must deep-clone ActivityMsg and ActiveActionMsg")
+	}
+	if !st.Roots[0].Same(st.Roots[0]) || st.Roots[0].Same(cloned.Roots[0]) {
+		t.Fatal("AgentTreeRootSummary.Same should compare ActivityMsg by value")
 	}
 }
 

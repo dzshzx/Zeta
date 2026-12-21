@@ -535,6 +535,14 @@ class QueueStripAndThinkingPreviewTest : ComposeUiTest() {
         advanceUi(20_000L)
         assertEquals(ThinkingStall(seconds = 20, hasText = true), stalled)
 
+        // 时钟回拨到 lastAdvanceMs 之前后从新基准重新计时
+        now -= 30_000L
+        advanceUi(1_000L)
+        assertNull(stalled)
+        now += 20_000L
+        advanceUi(20_000L)
+        assertEquals(ThinkingStall(seconds = 20, hasText = true), stalled)
+
         // paused 时返回 null
         paused = true
         compose.waitForIdle()

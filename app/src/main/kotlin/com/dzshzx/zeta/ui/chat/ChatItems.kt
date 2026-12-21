@@ -51,6 +51,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.AttachedPaths
 import com.dzshzx.zeta.core.ChatItem
@@ -66,6 +69,7 @@ import com.dzshzx.zeta.core.ToolStatus
 import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.ToolTerminalBlock
 import com.dzshzx.zeta.core.UserItem
+import com.dzshzx.zeta.core.WallClock
 import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.WorkStep
 import com.dzshzx.zeta.core.collapsedTextPreview
@@ -78,6 +82,7 @@ import com.dzshzx.zeta.ui.components.EditorialLineHeightStyle
 import com.dzshzx.zeta.ui.components.FoldEnter
 import com.dzshzx.zeta.ui.components.FoldExit
 import com.dzshzx.zeta.ui.components.FoldResize
+import com.dzshzx.zeta.ui.components.LocalIndicatorsActive
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.NoticeBlock
 import com.dzshzx.zeta.ui.components.StatusDotLabel
@@ -112,6 +117,7 @@ import com.dzshzx.zeta.ui.components.miuix.nestedBlock
 import com.dzshzx.zeta.ui.components.miuix.pageBlock
 import com.dzshzx.zeta.ui.components.miuix.rememberTextOverflowFoldState
 import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
+import com.dzshzx.zeta.ui.components.nextSecondDelayMs
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.rememberNow
 import com.dzshzx.zeta.ui.components.statusTextColor
@@ -130,6 +136,7 @@ import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import com.dzshzx.zeta.ui.markdown.ThinkingTailWindow
 import com.dzshzx.zeta.ui.markdown.rememberMarkdownStyle
 import com.dzshzx.zeta.ui.tasks.TaskLabels
+import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -916,7 +923,11 @@ private fun rememberRunningThinkingStall(
     val mainConversation =
         LocalToolDetailContext.current.takeIf { it.subagentId.isEmpty() }?.conversation
     val paused = mainConversation?.let { !it.isProcessAlive || it.pending != null } ?: true
-    val liveText = { (liveThinking?.invoke(thinking) ?: thinking).text }
+    val latestThinking by rememberUpdatedState(thinking)
+    val latestLiveThinking by rememberUpdatedState(liveThinking)
+    val liveText = remember {
+        { (latestLiveThinking?.invoke(latestThinking) ?: latestThinking).text }
+    }
     return rememberThinkingStalled(thinking, liveText, paused)
 }
 
@@ -927,6 +938,29 @@ private fun resolveThinkingStallTitle(stall: ThinkingStall?, fallback: String): 
         fallback
     }
 
+private fun computeThinkingStall(
+    tracker: ThinkingProgressTracker,
+    textLen: Int,
+    now: Long,
+): ThinkingStall? {
+    if (now < tracker.lastAdvanceMs) {
+        tracker.lastAdvanceMs = now
+    }
+    if (textLen != tracker.lastLen) {
+        tracker.lastLen = textLen
+        tracker.lastAdvanceMs = now
+    }
+    val stalledMs = (now - tracker.lastAdvanceMs).coerceAtLeast(0L)
+    return if (stalledMs >= ThinkingStallMs) {
+        ThinkingStall(
+            seconds = (stalledMs / 1_000L).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
+            hasText = textLen > 0,
+        )
+    } else {
+        null
+    }
+}
+
 /** 追踪进行中思考步骤的正文长度推进；连续静止达到 [ThinkingStallMs] 时返回停顿秒数与是否已有非空白正文，未停顿或暂停时返回 null。 */
 @Composable
 internal fun rememberThinkingStalled(
@@ -935,19 +969,32 @@ internal fun rememberThinkingStalled(
     paused: Boolean,
 ): ThinkingStall? {
     if (!step.running || paused) return null
-    val textLen = whileStarted { trimmedLength(liveText()) }
-    val now = rememberNow()
-    val tracker = remember(step.id) { ThinkingProgressTracker(textLen, now) }
-    if (textLen != tracker.lastLen) {
-        tracker.lastLen = textLen
-        tracker.lastAdvanceMs = now
+    val currentLiveText by rememberUpdatedState(liveText)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val active = LocalIndicatorsActive.current
+    val tracker =
+        remember(step.id) {
+            ThinkingProgressTracker(trimmedLength(currentLiveText()), WallClock.millis())
+        }
+    var stall by remember(step.id) { mutableStateOf<ThinkingStall?>(null) }
+    LaunchedEffect(step.id, lifecycle, active) {
+        if (!active) {
+            stall = null
+            return@LaunchedEffect
+        }
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            val initNow = WallClock.millis()
+            stall = computeThinkingStall(tracker, trimmedLength(currentLiveText()), initNow)
+            var lastTickNow = initNow
+            while (true) {
+                delay(nextSecondDelayMs(lastTickNow))
+                val now = WallClock.millis()
+                lastTickNow = now
+                stall = computeThinkingStall(tracker, trimmedLength(currentLiveText()), now)
+            }
+        }
     }
-    val stalledMs = now - tracker.lastAdvanceMs
-    return if (stalledMs >= ThinkingStallMs) {
-        ThinkingStall(seconds = (stalledMs / 1_000L).toInt(), hasText = textLen > 0)
-    } else {
-        null
-    }
+    return stall
 }
 
 internal fun thinkingStalledLabel(stalledSeconds: Int, hasText: Boolean): String =

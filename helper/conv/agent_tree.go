@@ -351,7 +351,8 @@ func agentTreeStateEqual(a, b *sessionproto.AgentTreeState) bool {
 		a.AlertCount == b.AlertCount &&
 		a.ActiveLabel == b.ActiveLabel &&
 		a.ActiveAction == b.ActiveAction &&
-		slices.Equal(a.Roots, b.Roots) &&
+		a.ActiveActionMsg.Equal(b.ActiveActionMsg) &&
+		slices.EqualFunc(a.Roots, b.Roots, sessionproto.AgentTreeRootSummary.Same) &&
 		slices.EqualFunc(a.Workflows, b.Workflows, sessionproto.WorkflowRunSummary.Same)
 }
 

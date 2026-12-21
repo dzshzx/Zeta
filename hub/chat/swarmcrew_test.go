@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -83,5 +84,38 @@ func TestSwarmLineup(t *testing.T) {
 	b.Plan = nil
 	if want := []string{": bg-power verifier a-monitor", "已结束 · 1: old"}; !reflect.DeepEqual(shape(b.Lineup("zh-Hans")), want) {
 		t.Errorf("没有计划就是一份名单：%q", shape(b.Lineup("zh-Hans")))
+	}
+}
+
+func TestSwarmCrewAndLineupActivityMsgEnglish(t *testing.T) {
+	prepMsg := locales.M("subagentPreparingOutput")
+	s := State{
+		Process: true,
+		Session: "s",
+		Swarm: &coreapi.SwarmState{
+			Title:        "test",
+			WorkingCount: 1,
+			Members: []coreapi.SwarmMember{
+				{Name: "w1", Role: "worker", Status: "working", ConversationID: "c1"},
+			},
+		},
+		AgentTree: &coreapi.AgentTreeState{
+			Roots: []coreapi.AgentTreeRootSummary{
+				{ID: "c1", Swarm: true, Status: sessionproto.AgentNodeRunning, Activity: prepMsg.String(), ActivityMsg: &prepMsg},
+			},
+		},
+	}
+	crew := s.SwarmCrew("en")
+	if crew == nil || len(crew.Members) != 1 || crew.Members[0].Activity != "Preparing output" {
+		t.Fatalf("SwarmCrew(en) should render Preparing output, got %+v", crew)
+	}
+	board := SwarmBoard{
+		Members: []SwarmBoardMember{
+			{SwarmBoardMember: coreapi.SwarmBoardMember{Name: "w1", Role: "worker", Status: "working", ConversationID: "c1", Activity: prepMsg.String(), ActivityMsg: &prepMsg}},
+		},
+	}
+	lineup := board.Lineup("en")
+	if len(lineup.Groups) != 1 || len(lineup.Groups[0].Members) != 1 || lineup.Groups[0].Members[0].Activity != "Preparing output" {
+		t.Fatalf("SwarmBoard.Lineup(en) should render Preparing output, got %+v", lineup)
 	}
 }

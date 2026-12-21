@@ -196,3 +196,59 @@ func TestThinkingProgressEvictionOnPatchAndSetItems(t *testing.T) {
 		t.Fatalf("SetItems(nil) 后 thinkingProgress 应为空，got=%v", ch.thinkingProgress)
 	}
 }
+
+func TestThinkingProgressSpliceRollbackDynamicEmptyAndParity(t *testing.T) {
+	ch := New()
+	running1 := items.Step{ID: "t1", Kind: items.Thinking, Thinking: true, StartedAt: 100_000, Text: ""}
+	running2 := items.Step{ID: "t2", Kind: items.Thinking, Thinking: true, StartedAt: 100_000, Text: "keep"}
+	ch.SetItems([]items.Item{{ID: "w1", Kind: items.Work, Steps: []items.Step{running1, running2}}})
+	ch.trackThinkingProgress(&running1, 100_000)
+	ch.trackThinkingProgress(&running2, 100_000)
+
+	// 1. Splice 删除仍在运行的 t1，但 add 中保留了 t2：t1 必须被回收，t2 应保留。
+	if err := ch.Splice(0, 1, []items.Item{{ID: "w1", Kind: items.Work, Steps: []items.Step{running2}}}); err != nil {
+		t.Fatalf("Splice failed: %v", err)
+	}
+	if _, ok := ch.thinkingProgress["t1"]; ok {
+		t.Fatal("Splice 删除运行中的思考步骤 t1 后应回收其 thinkingProgress")
+	}
+	if _, ok := ch.thinkingProgress["t2"]; !ok {
+		t.Fatal("Splice add 中仍运行的 t2 应保留 thinkingProgress")
+	}
+
+	// 2. 时钟回拨时夹住 lastAdvanceMs，不产生负停顿也不阻塞后续正常计时。
+	ch.trackThinkingProgress(&running2, 90_000)
+	if got := ch.thinkingStalledMs("t2", 110_000); got != 20_000 {
+		t.Fatalf("时钟回拨后应从 90s 重新计时，20s 后 stalledMs=%d want=20000", got)
+	}
+
+	// 3. C9 跨端一致性：0 字等待 >20s 与有字等待一样使用 stalledMs（而非 total elapsedMs）。
+	if got := ch.runningStepElapsedText("zh-Hans", true, 90_000, 25_000, true); got != "等待回复 · 25 秒" {
+		t.Fatalf("0 字停顿应按停顿秒数显示「等待回复 · 25 秒」，got=%q", got)
+	}
+
+	// 4. runningStepElapsed 每次 tick 动态重新评估 empty（0 字 -> 有字）。
+	now := time.UnixMilli(100_000)
+	ch.Now = func() time.Time { return now }
+	emptyStep := items.Step{ID: "t-dyn", Kind: items.Thinking, Thinking: true, StartedAt: 100_000, Text: ""}
+	ch.SetItems([]items.Item{{ID: "w-dyn", Kind: items.Work, Steps: []items.Step{emptyStep}}})
+	tt := tester.New(t, func() { ch.View() }, 900, 600)
+	tt.Frame()
+	now = time.UnixMilli(125_000)
+	tt.Advance(25 * time.Second)
+	if !tt.HasText("等待回复 · 25 秒") {
+		t.Fatalf("0 字停顿 25s 应显示「等待回复 · 25 秒」，实际文字：%q", tt.Texts())
+	}
+	nonEmpty := emptyStep
+	nonEmpty.Text = "开始推导"
+	if err := ch.PatchSteps(0, items.StepPatch{ID: "w-dyn", Updates: []items.StepPatchUpdate{{Index: 0, Step: nonEmpty}}}); err != nil {
+		t.Fatalf("PatchSteps failed: %v", err)
+	}
+	// 先在 t=125s 渲染一帧以记录新正文起点，再推进 21s。
+	tt.Frame()
+	now = time.UnixMilli(146_000)
+	tt.Advance(21 * time.Second)
+	if !tt.HasText("已等待 21 秒") {
+		t.Fatalf("动态变为有字并再停顿 21s 后应显示「已等待 21 秒」，实际文字：%q", tt.Texts())
+	}
+}

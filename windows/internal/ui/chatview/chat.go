@@ -386,8 +386,28 @@ func (ch *Chat) Splice(at, remove int, add []items.Item) error {
 	if err != nil {
 		return err
 	}
+	var keepRunning map[string]struct{}
+	for _, it := range add {
+		for _, s := range it.Steps {
+			if s.Kind == items.Thinking && s.Running() {
+				if keepRunning == nil {
+					keepRunning = make(map[string]struct{})
+				}
+				keepRunning[s.ID] = struct{}{}
+			}
+		}
+	}
 	for _, it := range ch.items[at : at+remove] {
 		ch.forget(it)
+		if len(ch.thinkingProgress) > 0 {
+			for _, s := range it.Steps {
+				if s.Kind == items.Thinking {
+					if _, keep := keepRunning[s.ID]; !keep {
+						delete(ch.thinkingProgress, s.ID)
+					}
+				}
+			}
+		}
 	}
 	for _, it := range add {
 		ch.syncWorkExpandState(it)

@@ -64,6 +64,11 @@ type BackgroundStatus struct {
 
 // BackgroundStatus 按对话状态算出后台状态投影；busy 是本轮是否仍在进行（含中枢这边已知开始、核心状态还没到的那一会儿）。
 func (s State) BackgroundStatus(busy bool) BackgroundStatus {
+	return s.BackgroundStatusIn(busy, "")
+}
+
+// BackgroundStatusIn 按对话状态和界面语言 lang 算出后台状态投影。
+func (s State) BackgroundStatusIn(busy bool, lang string) BackgroundStatus {
 	roots := NonSwarmAgentTreeRoots(s.AgentTree, s.Swarm)
 	hasTree := len(roots) > 0
 	hasSwarm := HasSwarmBoard(s.Swarm)
@@ -113,7 +118,7 @@ func (s State) BackgroundStatus(busy bool) BackgroundStatus {
 		AgentsOnly: agentsOnly,
 		Kind:       s.backgroundKind(workflows.running > 0, restActive, extra),
 		Tone:       BackgroundToneNeutral,
-		Activity:   s.backgroundActivity(roots, extra),
+		Activity:   s.backgroundActivity(roots, extra, lang),
 		Order:      s.backgroundOrder(workflows.latest, hasTree, hasSwarm, extra),
 	}
 	for _, t := range extra {
@@ -221,7 +226,7 @@ func (s State) waitingRoots(roots []coreapi.AgentTreeRootSummary) int {
 
 func isNonAgentTask(t tasks.Task) bool { return t.Kind != tasks.KindAgent && t.Type != "local_agent" }
 
-func (s State) backgroundActivity(roots []coreapi.AgentTreeRootSummary, extra []tasks.Task) string {
+func (s State) backgroundActivity(roots []coreapi.AgentTreeRootSummary, extra []tasks.Task, lang string) string {
 	for _, r := range roots {
 		if !s.Process && !r.Delegated {
 			continue
@@ -230,7 +235,7 @@ func (s State) backgroundActivity(roots []coreapi.AgentTreeRootSummary, extra []
 			continue
 		}
 		name := tasks.SingleLine(cmp.Or(r.Role, r.Label))
-		act := tasks.SingleLine(r.Activity)
+		act := tasks.SingleLine(r.ActivityIn(lang))
 		switch {
 		case name != "" && act != "" && act != name:
 			return name + " · " + act
@@ -268,9 +273,9 @@ func (s State) hasFailedAgent(roots []coreapi.AgentTreeRootSummary) bool {
 func (c *Conversation) Background() BackgroundStatus {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.backgroundLocked()
+	return c.backgroundLocked("")
 }
 
-func (c *Conversation) backgroundLocked() BackgroundStatus {
-	return c.state.BackgroundStatus(c.state.Busy || c.turnRunning)
+func (c *Conversation) backgroundLocked(lang string) BackgroundStatus {
+	return c.state.BackgroundStatusIn(c.state.Busy || c.turnRunning, lang)
 }

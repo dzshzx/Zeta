@@ -15,6 +15,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -225,17 +226,30 @@ func (r *SwarmReader) stats() swarmReaderMetrics {
 	return r.metrics
 }
 
-// Forget 清理指定会话在读取器中的缓存。
+// Forget 清理指定会话及其成员在读取器与共享缓存中的状态（含实时 convDBs）。
 func (r *SwarmReader) Forget(agyDir, sessionID string) {
 	if agyDir == "" || !IsSessionID(sessionID) {
 		return
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	key := filepath.Clean(agyDir) + "\x00" + sessionID
+	convIDs := []string{sessionID}
+	r.mu.Lock()
+	if entry := r.swarms[key]; entry != nil && entry.membersValid {
+		for _, m := range entry.roster.Members {
+			if m != nil && m.ConversationID != "" && m.ConversationID != sessionID {
+				convIDs = append(convIDs, m.ConversationID)
+			}
+		}
+	}
 	delete(r.swarms, key)
-	r.cache.deleteSwarmSession(agyDir, sessionID)
 	delete(r.boards, filepath.Join(swarmDirPath(agyDir, sessionID), "board.jsonl"))
+	r.mu.Unlock()
+	if r.cache != nil {
+		r.cache.deleteSwarmSession(agyDir, sessionID)
+		for _, id := range convIDs {
+			r.cache.deleteConvDB(convDBPath(agyDir, id))
+		}
+	}
 }
 
 // State 读取会话 sessionID 的慢变 SwarmState（供 conv.state.swarm）；无 swarm 时返回 nil。
@@ -249,7 +263,6 @@ func (r *SwarmReader) Read(agyDir, sessionID string) *SwarmSnapshot {
 		return nil
 	}
 	r.mu.Lock()
-	defer r.mu.Unlock()
 
 	key := filepath.Clean(agyDir) + "\x00" + sessionID
 	dir := swarmDirPath(agyDir, sessionID)
@@ -258,6 +271,7 @@ func (r *SwarmReader) Read(agyDir, sessionID string) *SwarmSnapshot {
 
 	if !anchorRes.stat.Exists && !membersRes.stat.Exists {
 		r.clearSwarmEntry(key, dir)
+		r.mu.Unlock()
 		return nil
 	}
 	entry := r.ensureEntry(key)
@@ -272,21 +286,28 @@ func (r *SwarmReader) Read(agyDir, sessionID string) *SwarmSnapshot {
 	anchor, anchorErr := r.loadAnchor(entry, anchorRes)
 	addErr(anchorErr)
 	if anchor.Backend != "" && anchor.Backend != "local" {
-		return buildRemoteSnapshot(entry, sessionID, anchor, errs)
+		snap := buildRemoteSnapshot(entry, sessionID, anchor, errs)
+		r.mu.Unlock()
+		return snap
 	}
 
 	if !membersRes.stat.Exists {
 		if len(errs) > 0 {
-			return staleSnapshot(entry.lastGood, sessionID, anchor, strings.Join(errs, "; "))
+			snap := staleSnapshot(entry.lastGood, sessionID, anchor, strings.Join(errs, "; "))
+			r.mu.Unlock()
+			return snap
 		}
 		r.clearSwarmEntry(key, dir)
+		r.mu.Unlock()
 		return nil
 	}
 
 	roster, rosterErr := r.loadRoster(entry, membersRes)
 	if rosterErr != "" {
 		addErr(rosterErr)
-		return staleSnapshot(entry.lastGood, sessionID, anchor, strings.Join(errs, "; "))
+		snap := staleSnapshot(entry.lastGood, sessionID, anchor, strings.Join(errs, "; "))
+		r.mu.Unlock()
+		return snap
 	}
 
 	rawMsgs, boardStat, boardEpoch, boardErr := r.loadBoard(entry, filepath.Join(dir, "board.jsonl"))
@@ -299,11 +320,16 @@ func (r *SwarmReader) Read(agyDir, sessionID string) *SwarmSnapshot {
 	derived := r.computeDerivedBoard(entry, roster, names, rawMsgs, boardStat, boardEpoch)
 	trs := r.readMemberTranscripts(agyDir, roster, names)
 	extStat := readSwarmExternalStat(agyDir, sessionID)
+	planStat := entry.planStat
 	now := r.now()
-	if len(errs) == 0 && entry.canReuseLastGood(anchorRes.stat, membersRes.stat, entry.planStat, extStat, derived, trs, now) {
-		return entry.lastGood
+	if len(errs) == 0 && entry.canReuseLastGood(anchorRes.stat, membersRes.stat, planStat, extStat, derived, trs, now) {
+		snap := entry.lastGood
+		r.mu.Unlock()
+		return snap
 	}
+	r.mu.Unlock()
 
+	// 成员 SQLite WAL 叠加及外部摘要/消息信号读取均在 r.mu 之外执行，避免阻塞并发读与 Forget。
 	rows := readDBRows(agyDir)
 	parentEnds := parentSubagentEnds(agyDir, sessionID)
 	msgErrors, stopAllAt := r.readParentMessageSignals(agyDir, sessionID)
@@ -335,16 +361,20 @@ func (r *SwarmReader) Read(agyDir, sessionID string) *SwarmSnapshot {
 		snap.Stale = true
 		return snap
 	}
-	entry.lastGood = snap
-	entry.lastGoodAnchorStat = anchorRes.stat
-	entry.lastGoodMembersStat = membersRes.stat
-	entry.lastGoodPlanStat = entry.planStat
-	entry.lastGoodExternalStat = extStat
-	entry.lastGoodDerived = derived
-	entry.lastGoodTranscripts = trs
-	entry.lastGoodConvDBStats = convDBStats
-	entry.lastGoodNow = now
-	entry.nextAlertAt = nextAlertAt
+	r.mu.Lock()
+	if r.swarms[key] == entry && !now.Before(entry.lastGoodNow) {
+		entry.lastGood = snap
+		entry.lastGoodAnchorStat = anchorRes.stat
+		entry.lastGoodMembersStat = membersRes.stat
+		entry.lastGoodPlanStat = planStat
+		entry.lastGoodExternalStat = extStat
+		entry.lastGoodDerived = derived
+		entry.lastGoodTranscripts = trs
+		entry.lastGoodConvDBStats = convDBStats
+		entry.lastGoodNow = now
+		entry.nextAlertAt = nextAlertAt
+	}
+	r.mu.Unlock()
 	return snap
 }
 
@@ -597,6 +627,7 @@ func buildMemberDetail(
 
 	steps, trMtimeNs, trMtimeMs := 0, int64(0), int64(0)
 	activity, activityKind := "", ""
+	var activityMsg *locales.Msg
 	if tr != nil {
 		steps = tr.Steps
 		trMtimeNs = tr.MtimeNs
@@ -604,6 +635,7 @@ func buildMemberDetail(
 		if status == "working" {
 			activity = tr.Activity
 			activityKind = tr.ActivityKind
+			activityMsg = tr.ActivityMsg.Clone()
 		}
 	}
 
@@ -635,6 +667,7 @@ func buildMemberDetail(
 		Steps:              steps,
 		Activity:           activity,
 		ActivityKind:       activityKind,
+		ActivityMsg:        activityMsg,
 		Posts:              ps.posts,
 		LastPostSeq:        ps.lastPostSeq,
 		LastPostTime:       ps.lastPostTime,

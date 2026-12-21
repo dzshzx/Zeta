@@ -52,7 +52,7 @@ func (s State) SwarmCrew(lang string) *SwarmCrew {
 	if s.AgentTree != nil {
 		for _, r := range s.AgentTree.Roots {
 			if _, found := activity[r.ID]; !found && r.ID != "" {
-				activity[r.ID] = r.Activity
+				activity[r.ID] = r.ActivityIn(lang)
 			}
 		}
 	}
@@ -221,5 +221,5 @@ func (b SwarmBoard) crewOrder() []SwarmBoardMember {
 
 func (m SwarmBoardMember) crewMember(lang string) SwarmCrewMember {
 	return SwarmCrewMember{Name: m.Name, Identity: m.Identity, Kind: m.Kind, ID: m.ConversationID,
-		Working: !m.Terminated && m.Status == "working", Activity: m.Activity, AlertSeverity: m.AlertSeverity}.said(m.Role, lang)
+		Working: !m.Terminated && m.Status == "working", Activity: m.ActivityIn(lang), AlertSeverity: m.AlertSeverity}.said(m.Role, lang)
 }

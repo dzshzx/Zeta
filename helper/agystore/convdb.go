@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"strings"
 	"time"
@@ -233,13 +234,21 @@ func parseLivePlannerStep(payload []byte) (livePlannerStep, bool) {
 	return out, true
 }
 
-func readLivePlannerStepSQLite(dbPath string) (livePlannerStep, bool) {
+type liveStepOutcome uint8
+
+const (
+	liveStepNonOverlay liveStepOutcome = iota
+	liveStepOK
+	liveStepTransientErr
+)
+
+func readLivePlannerStepSQLite(dbPath string) (livePlannerStep, liveStepOutcome) {
 	ctx, cancel := context.WithTimeout(context.Background(), convDBQueryTimeout)
 	defer cancel()
 
 	sqlDB, err := sql.Open("sqlite", convDBReadOnlyDSN(dbPath))
 	if err != nil {
-		return livePlannerStep{}, false
+		return livePlannerStep{}, liveStepTransientErr
 	}
 	sqlDB.SetMaxOpenConns(1)
 	sqlDB.SetMaxIdleConns(0)
@@ -250,22 +259,29 @@ func readLivePlannerStepSQLite(dbPath string) (livePlannerStep, bool) {
 		payload                           []byte
 	)
 	if err := sqlDB.QueryRowContext(ctx, convDBTailQuery).Scan(&idx, &stepType, &status, &stepFormat, &payload); err != nil {
-		return livePlannerStep{}, false
+		if errors.Is(err, sql.ErrNoRows) {
+			return livePlannerStep{}, liveStepNonOverlay
+		}
+		return livePlannerStep{}, liveStepTransientErr
 	}
 	if stepType != convDBStepTypePlanner || status != convDBStepStatusActive || stepFormat != convDBStepFormatProto || len(payload) == 0 {
-		return livePlannerStep{}, false
+		return livePlannerStep{}, liveStepNonOverlay
 	}
 	parsed, ok := parseLivePlannerStep(payload)
 	if !ok {
-		return livePlannerStep{}, false
+		return livePlannerStep{}, liveStepNonOverlay
 	}
 	parsed.idx = idx
-	return parsed, true
+	return parsed, liveStepOK
 }
 
 func (c *SharedCache) deleteConvDB(dbPath string) {
 	c.convDBMu.Lock()
 	delete(c.convDBs, dbPath)
+	if c.convDBGen == nil {
+		c.convDBGen = map[string]uint64{}
+	}
+	c.convDBGen[dbPath]++
 	c.convDBMu.Unlock()
 }
 
@@ -277,20 +293,51 @@ func (c *SharedCache) readLiveConvDB(dbPath string, dbStat, walStat fsutil.FileS
 		c.convDBMu.Unlock()
 		return summary, contentChangedAt, ok
 	}
+	startGen := c.convDBGen[dbPath]
+	readFn := c.readLiveConvDBStep
 	c.convDBMu.Unlock()
 
-	parsed, parsedOK := readLivePlannerStepSQLite(dbPath)
+	if readFn == nil {
+		readFn = readLivePlannerStepSQLite
+	}
+	parsed, outcome := readFn(dbPath)
 	var sig convDBSig
-	if parsedOK {
+	if outcome == liveStepOK {
 		sig = parsed.sig()
 		summary = summarizeLivePlannerStep(parsed)
 	}
 
+	readMtime := max(dbStat.MtimeNs, walStat.MtimeNs)
 	c.convDBMu.Lock()
-	if prev := c.convDBs[dbPath]; parsedOK && prev != nil && prev.ok && prev.sig == sig && !prev.contentChangedAt.IsZero() {
+	defer c.convDBMu.Unlock()
+
+	prev := c.convDBs[dbPath]
+	// 瞬时错误不覆写已有缓存项，也不写入负缓存，避免重置 contentChangedAt。
+	if outcome == liveStepTransientErr {
+		if prev != nil && prev.ok {
+			return prev.summary, prev.contentChangedAt, true
+		}
+		return livePlannerSummary{}, time.Time{}, false
+	}
+	// 若读取期间发生删除或更新，丢弃本次过期回写，防止复活已删除项或覆盖新结果。
+	if c.convDBGen[dbPath] != startGen {
+		if prev != nil {
+			return prev.summary, prev.contentChangedAt, prev.ok
+		}
+		return livePlannerSummary{}, time.Time{}, false
+	}
+	if prev != nil && max(prev.dbStat.MtimeNs, prev.walStat.MtimeNs) > readMtime {
+		return prev.summary, prev.contentChangedAt, prev.ok
+	}
+
+	parsedOK := outcome == liveStepOK
+	if parsedOK && prev != nil && prev.ok && prev.sig == sig && !prev.contentChangedAt.IsZero() {
 		contentChangedAt = prev.contentChangedAt
 	} else if parsedOK {
 		contentChangedAt = now
+	}
+	if c.convDBs == nil {
+		c.convDBs = map[string]*convDBCacheEntry{}
 	}
 	if len(c.convDBs) >= convDBCacheMaxEntries {
 		clear(c.convDBs)
@@ -303,7 +350,10 @@ func (c *SharedCache) readLiveConvDB(dbPath string, dbStat, walStat fsutil.FileS
 		sig:              sig,
 		contentChangedAt: contentChangedAt,
 	}
-	c.convDBMu.Unlock()
+	if c.convDBGen == nil {
+		c.convDBGen = map[string]uint64{}
+	}
+	c.convDBGen[dbPath]++
 	return summary, contentChangedAt, parsedOK
 }
 

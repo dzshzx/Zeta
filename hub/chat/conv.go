@@ -282,7 +282,7 @@ func (c *Conversation) readSince(itemCursor, turnCursor uint64, forceFull, withA
 		ItemSeq:          c.itemSeq,
 		TurnSeq:          c.turnSeq,
 	}
-	u.Background = c.backgroundLocked()
+	u.Background = c.backgroundLocked(locale)
 	u.CrewRecords = c.recordsLocked()
 	if withActivity && busy {
 		s := c.state

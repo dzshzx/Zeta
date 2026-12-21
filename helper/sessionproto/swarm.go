@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/dzshzx/Zeta/helper/locales"
 )
 
 // SwarmKind* 是成员身份的归类，给头像用；按交办里写明的身份归，没写明的是普通成员。
@@ -140,7 +142,16 @@ type SwarmBoardMember struct {
 	Status         string        `json:"status"`
 	ConversationID string        `json:"conversationId,omitempty"`
 	Activity       string        `json:"activity,omitempty"`
+	ActivityMsg    *locales.Msg  `json:"activityMsg,omitempty"`
 	Failure        *SwarmFailure `json:"failure,omitempty"`
+}
+
+// ActivityIn 返回成员当前动作在界面语言 lang 下的展示文案；无种类码时原样返回 Activity。
+func (m SwarmBoardMember) ActivityIn(lang string) string {
+	if m.ActivityMsg == nil {
+		return m.Activity
+	}
+	return m.ActivityMsg.InOr(lang, m.Activity)
 }
 
 // SwarmPush 是 conv.swarm 推送负载：Full 为真时整份替换帖子窗口与 Omitted；
@@ -204,6 +215,7 @@ type SwarmMemberDetail struct {
 	Steps              int           `json:"steps,omitempty"`
 	Activity           string        `json:"activity,omitempty"`
 	ActivityKind       string        `json:"activityKind,omitempty"`
+	ActivityMsg        *locales.Msg  `json:"activityMsg,omitempty"`
 	Posts              int           `json:"posts,omitempty"`
 	LastPostSeq        int           `json:"lastPostSeq,omitempty"`
 	LastPostTime       string        `json:"lastPostTime,omitempty"`
@@ -211,6 +223,14 @@ type SwarmMemberDetail struct {
 	Unread             int           `json:"unread,omitempty"`
 	Failure            *SwarmFailure `json:"failure,omitempty"`
 	TranscriptMtime    int64         `json:"transcriptMtime,omitempty"`
+}
+
+// ActivityIn 返回成员当前动作在界面语言 lang 下的展示文案；无种类码时原样返回 Activity。
+func (m SwarmMemberDetail) ActivityIn(lang string) string {
+	if m.ActivityMsg == nil {
+		return m.Activity
+	}
+	return m.ActivityMsg.InOr(lang, m.Activity)
 }
 
 // SwarmSnapshot 是单个 swarm 从磁盘读取的完整快照（供看板订阅与慢变状态投影复用）。

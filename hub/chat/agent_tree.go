@@ -242,6 +242,7 @@ func AgentTreeRootNode(r coreapi.AgentTreeRootSummary, processAlive bool) AgentT
 			StartedAt:   r.StartedAt,
 			UpdatedAt:   r.EndedAt,
 			Activity:    r.Activity,
+			ActivityMsg: r.ActivityMsg,
 		},
 		StageKind:    BoostStageKindOf(r.TypeName),
 		State:        state,
@@ -646,11 +647,16 @@ func (b AgentTreeBoard) filterChoiceNodes() []*AgentTreeBoardNode {
 
 // AgentTreeActiveDetail 返回单行化并去重后的当前活跃标签与动作（无则返回空串）。
 func AgentTreeActiveDetail(s *coreapi.AgentTreeState) string {
+	return AgentTreeActiveDetailIn(s, "")
+}
+
+// AgentTreeActiveDetailIn 返回按界面语言 lang 本地化、单行化并去重后的当前活跃标签与动作（无则返回空串）。
+func AgentTreeActiveDetailIn(s *coreapi.AgentTreeState, lang string) string {
 	if s == nil {
 		return ""
 	}
 	label := tasks.SingleLine(s.ActiveLabel)
-	action := tasks.SingleLine(s.ActiveAction)
+	action := tasks.SingleLine(s.ActiveActionIn(lang))
 	var parts []string
 	if label != "" {
 		parts = append(parts, label)
@@ -701,7 +707,7 @@ func AgentTreeEntryFromRoots(s *coreapi.AgentTreeState, roots []coreapi.AgentTre
 	if len(rootNames) > 0 {
 		primaryRoot = rootNames[0]
 	}
-	activeDetail := AgentTreeActiveDetail(s)
+	activeDetail := AgentTreeActiveDetailIn(s, lang)
 	idleDetail := strings.Join(rootNames, " · ")
 	if idleDetail == "" {
 		idleDetail = msgs.AgentTreeHistoryHint()
@@ -1023,8 +1029,8 @@ func projectAgentTreeNodes(raw []coreapi.AgentTreeNode, alertSevByNode map[strin
 			dur = n.UpdatedAt - n.StartedAt
 		}
 		sev := alertSevByNode[n.ID]
-		if sev == "" && n.Failure != nil {
-			sev = SwarmAlertSeverity(n.Failure.Kind)
+		if n.Failure != nil {
+			sev = mergeSwarmSeverity(sev, SwarmAlertSeverity(n.Failure.Kind))
 		}
 		bn := AgentTreeBoardNode{
 			AgentTreeNode: n,

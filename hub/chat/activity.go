@@ -152,7 +152,7 @@ func activeListTurnActivity(list []items.Item, locale string, msgs locales.Messa
 
 func waitingBackgroundTurnActivity(s State, locale string, msgs locales.Messages) (TurnActivity, bool) {
 	if HasNonSwarmAgentTree(s.AgentTree, s.Swarm) && s.AgentTree.ActiveCount > 0 {
-		detail := AgentTreeActiveDetail(s.AgentTree)
+		detail := AgentTreeActiveDetailIn(s.AgentTree, locale)
 		text := msgs.TurnActivityWaitingSubagentPlain()
 		if detail != "" {
 			text = msgs.TurnActivityWaitingSubagent(detail)

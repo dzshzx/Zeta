@@ -77,12 +77,13 @@ func agentObjective(t tasks.Task, name string) string {
 // 根节点与中枢去重后剩下的后台子代理合成一份列表。普通命令仍走后台任务页。
 func buildAgentPanel(s chat.State) agentPanel {
 	var m agentPanel
+	lang := i18n.Locale()
 	roots := chat.NonSwarmAgentTreeRoots(s.AgentTree, s.Swarm)
 	for _, root := range roots {
 		t, _ := s.AgentTask(root.ID)
 		node := chat.AgentTreeRootNode(root, s.SessionAlive())
 		active := node.State.Ongoing()
-		status, tone := agentNodeStatusAndTone(node, i18n.Locale())
+		status, tone := agentNodeStatusAndTone(node, lang)
 		ended := int64(0)
 		if !active {
 			ended = root.EndedAt
@@ -94,7 +95,7 @@ func buildAgentPanel(s chat.State) agentPanel {
 			id: root.ID, root: true, role: root.TypeName, model: root.Model, effort: root.Effort, taskID: t.ID,
 			name:          tasks.SingleLine(cmp.Or(root.Role, root.Label, t.Description, root.TypeName, locales.SubagentTitle())),
 			status:        status,
-			displayStatus: node.GroupStatusText(active, i18n.Locale()),
+			displayStatus: node.GroupStatusText(active, lang),
 			tone:          tone,
 			active:        active,
 			waiting:       node.State == chat.AgentStateWaiting,
@@ -102,9 +103,9 @@ func buildAgentPanel(s chat.State) agentPanel {
 			ended:         ended,
 		}
 		if r.active {
-			r.preview = cmp.Or(agentObjective(t, r.name), root.Activity, t.Progress)
+			r.preview = cmp.Or(agentObjective(t, r.name), root.ActivityIn(lang), t.Progress)
 			if len(roots) == 1 && r.preview == "" {
-				r.preview = s.AgentTree.ActiveAction
+				r.preview = s.AgentTree.ActiveActionIn(lang)
 			}
 		}
 		m.add(r)

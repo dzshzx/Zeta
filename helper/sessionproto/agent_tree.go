@@ -195,13 +195,31 @@ type AgentTreeRootSummary struct {
 	Swarm            bool   `json:"swarm,omitempty"`
 	HasNonSwarmChild bool   `json:"hasNonSwarmChild,omitempty"`
 	// Activity 是该根子树里最深一层运行中节点的当前动作（同 AgentTreeState.ActiveAction 的取法，限本子树），无运行节点时为空。
-	Activity string `json:"activity,omitempty"`
+	Activity    string       `json:"activity,omitempty"`
+	ActivityMsg *locales.Msg `json:"activityMsg,omitempty"`
 	// ActiveCount 是该根子树（含根本身）里运行中且未被结束的节点数。
 	ActiveCount int `json:"activeCount,omitempty"`
 	// StartedAt 是根节点的开始时刻（主机 Unix 毫秒，取自工具记录），未知时为 0。
 	StartedAt int64 `json:"startedAt,omitempty"`
 	// 仅在终态下报告最后活动时刻，避免运行中每一步都更新摘要。
 	EndedAt int64 `json:"endedAt,omitempty"`
+}
+
+// ActivityIn 返回根子树当前动作在界面语言 lang 下的展示文案；无种类码时原样返回 Activity。
+func (r AgentTreeRootSummary) ActivityIn(lang string) string {
+	if r.ActivityMsg == nil {
+		return r.Activity
+	}
+	return r.ActivityMsg.InOr(lang, r.Activity)
+}
+
+// Same 报告两份根节点摘要在全部字段（含 ActivityMsg 内容）上是否一致。
+func (r AgentTreeRootSummary) Same(o AgentTreeRootSummary) bool {
+	if !r.ActivityMsg.Equal(o.ActivityMsg) {
+		return false
+	}
+	r.ActivityMsg, o.ActivityMsg = nil, nil
+	return r == o
 }
 
 // WorkflowRunSummary 是执行树里一次工作流的摘要：它单列，不算在 AgentTreeState 的根节点和计数里。
@@ -227,13 +245,25 @@ func (r WorkflowRunSummary) Same(o WorkflowRunSummary) bool {
 
 // AgentTreeState 是随 conv.state.agent_tree 推送的引擎无关慢变摘要。
 type AgentTreeState struct {
-	Roots        []AgentTreeRootSummary `json:"roots"` // 按产生先后，旧的在前（见 AgentSpawnOrder）
-	TotalNodes   int                    `json:"totalNodes"`
-	ActiveCount  int                    `json:"activeCount,omitempty"`
-	AlertCount   int                    `json:"alertCount,omitempty"`
-	ActiveLabel  string                 `json:"activeLabel,omitempty"`
-	ActiveAction string                 `json:"activeAction,omitempty"`
-	Workflows    []WorkflowRunSummary   `json:"workflows,omitempty"`
+	Roots           []AgentTreeRootSummary `json:"roots"` // 按产生先后，旧的在前（见 AgentSpawnOrder）
+	TotalNodes      int                    `json:"totalNodes"`
+	ActiveCount     int                    `json:"activeCount,omitempty"`
+	AlertCount      int                    `json:"alertCount,omitempty"`
+	ActiveLabel     string                 `json:"activeLabel,omitempty"`
+	ActiveAction    string                 `json:"activeAction,omitempty"`
+	ActiveActionMsg *locales.Msg           `json:"activeActionMsg,omitempty"`
+	Workflows       []WorkflowRunSummary   `json:"workflows,omitempty"`
+}
+
+// ActiveActionIn 返回活跃动作在界面语言 lang 下的展示文案；无种类码时原样返回 ActiveAction。
+func (s *AgentTreeState) ActiveActionIn(lang string) string {
+	if s == nil {
+		return ""
+	}
+	if s.ActiveActionMsg == nil {
+		return s.ActiveAction
+	}
+	return s.ActiveActionMsg.InOr(lang, s.ActiveAction)
 }
 
 // CloneAgentTreeState 深拷贝 AgentTreeState，避免对外发布时发生并发修改。
@@ -241,35 +271,52 @@ func CloneAgentTreeState(s *AgentTreeState) *AgentTreeState {
 	if s == nil {
 		return nil
 	}
+	roots := slices.Clone(s.Roots)
+	for i := range roots {
+		roots[i].ActivityMsg = roots[i].ActivityMsg.Clone()
+	}
 	return &AgentTreeState{
-		Roots:        slices.Clone(s.Roots),
-		TotalNodes:   s.TotalNodes,
-		ActiveCount:  s.ActiveCount,
-		AlertCount:   s.AlertCount,
-		ActiveLabel:  s.ActiveLabel,
-		ActiveAction: s.ActiveAction,
-		Workflows:    slices.Clone(s.Workflows),
+		Roots:           roots,
+		TotalNodes:      s.TotalNodes,
+		ActiveCount:     s.ActiveCount,
+		AlertCount:      s.AlertCount,
+		ActiveLabel:     s.ActiveLabel,
+		ActiveAction:    s.ActiveAction,
+		ActiveActionMsg: s.ActiveActionMsg.Clone(),
+		Workflows:       slices.Clone(s.Workflows),
 	}
 }
 
 // AgentTreeSnapshot 是单个会话的多代理执行树完整只读快照。
 // 快照及其内部切片、指针均为只读不可变数据，调用方不得就地修改。
 type AgentTreeSnapshot struct {
-	SessionID     string             `json:"sessionId"`
-	Nodes         []AgentTreeNode    `json:"nodes"`
-	Messages      []AgentTreeMessage `json:"messages,omitempty"`
-	Alerts        []AgentTreeAlert   `json:"alerts,omitempty"`
-	TotalNodes    int                `json:"totalNodes"`
-	ActiveCount   int                `json:"activeCount,omitempty"`
-	AlertCount    int                `json:"alertCount,omitempty"`
-	TotalMessages int                `json:"totalMessages,omitempty"`
-	ActiveLabel   string             `json:"activeLabel,omitempty"`
-	ActiveAction  string             `json:"activeAction,omitempty"`
-	ReadError     string             `json:"readError,omitempty"`
-	Stale         bool               `json:"stale,omitempty"`
+	SessionID       string             `json:"sessionId"`
+	Nodes           []AgentTreeNode    `json:"nodes"`
+	Messages        []AgentTreeMessage `json:"messages,omitempty"`
+	Alerts          []AgentTreeAlert   `json:"alerts,omitempty"`
+	TotalNodes      int                `json:"totalNodes"`
+	ActiveCount     int                `json:"activeCount,omitempty"`
+	AlertCount      int                `json:"alertCount,omitempty"`
+	TotalMessages   int                `json:"totalMessages,omitempty"`
+	ActiveLabel     string             `json:"activeLabel,omitempty"`
+	ActiveAction    string             `json:"activeAction,omitempty"`
+	ActiveActionMsg *locales.Msg       `json:"activeActionMsg,omitempty"`
+	ReadError       string             `json:"readError,omitempty"`
+	Stale           bool               `json:"stale,omitempty"`
 }
 
-func summarizeActiveAgentNodes(nodes []AgentTreeNode) (activeCount int, activeLabel, activeAction string) {
+// ActiveActionIn 返回活跃动作在界面语言 lang 下的展示文案；无种类码时原样返回 ActiveAction。
+func (s *AgentTreeSnapshot) ActiveActionIn(lang string) string {
+	if s == nil {
+		return ""
+	}
+	if s.ActiveActionMsg == nil {
+		return s.ActiveAction
+	}
+	return s.ActiveActionMsg.InOr(lang, s.ActiveAction)
+}
+
+func summarizeActiveAgentNodes(nodes []AgentTreeNode) (activeCount int, activeLabel, activeAction string, activeActionMsg *locales.Msg) {
 	activeDepth := 0
 	for _, n := range nodes {
 		if n.Status != AgentNodeRunning || n.Killed {
@@ -279,10 +326,11 @@ func summarizeActiveAgentNodes(nodes []AgentTreeNode) (activeCount int, activeLa
 		if (activeAction == "" && n.Activity != "") || (n.Depth >= activeDepth && (n.Activity != "" || activeAction == "")) {
 			activeLabel = n.Label
 			activeAction = n.Activity
+			activeActionMsg = n.ActivityMsg.Clone()
 			activeDepth = n.Depth
 		}
 	}
-	return activeCount, activeLabel, activeAction
+	return activeCount, activeLabel, activeAction, activeActionMsg
 }
 
 // NewAgentTreeSnapshot 汇总节点、消息与告警，构造统一的只读执行树快照。
@@ -293,21 +341,22 @@ func NewAgentTreeSnapshot(
 	alerts []AgentTreeAlert,
 	totalMsgs int,
 ) *AgentTreeSnapshot {
-	activeCount, activeLabel, activeAction := summarizeActiveAgentNodes(nodes)
+	activeCount, activeLabel, activeAction, activeActionMsg := summarizeActiveAgentNodes(nodes)
 	if totalMsgs < len(msgs) {
 		totalMsgs = len(msgs)
 	}
 	return &AgentTreeSnapshot{
-		SessionID:     sessionID,
-		Nodes:         nodes,
-		Messages:      msgs,
-		Alerts:        alerts,
-		TotalNodes:    len(nodes),
-		ActiveCount:   activeCount,
-		AlertCount:    len(alerts),
-		TotalMessages: totalMsgs,
-		ActiveLabel:   activeLabel,
-		ActiveAction:  activeAction,
+		SessionID:       sessionID,
+		Nodes:           nodes,
+		Messages:        msgs,
+		Alerts:          alerts,
+		TotalNodes:      len(nodes),
+		ActiveCount:     activeCount,
+		AlertCount:      len(alerts),
+		TotalMessages:   totalMsgs,
+		ActiveLabel:     activeLabel,
+		ActiveAction:    activeAction,
+		ActiveActionMsg: activeActionMsg,
 	}
 }
 
@@ -464,7 +513,7 @@ func (s *AgentTreeSnapshot) State() *AgentTreeState {
 	}
 	nodes, workflows := SplitWorkflowNodes(s.Nodes)
 	nonSwarmNodes, hasNonSwarmChild := FilterNonSwarmAgentTreeNodes(nodes)
-	activeCount, activeLabel, activeAction := summarizeActiveAgentNodes(nonSwarmNodes)
+	activeCount, activeLabel, activeAction, activeActionMsg := summarizeActiveAgentNodes(nonSwarmNodes)
 	alertCount := 0
 	if len(s.Alerts) > 0 {
 		nonSwarmIDs := make(map[string]bool, len(nonSwarmNodes))
@@ -486,7 +535,7 @@ func (s *AgentTreeSnapshot) State() *AgentTreeState {
 	subtrees := groupNodesByRoot(nodes, rootIDs)
 	for _, n := range ordered {
 		id := strings.TrimSpace(n.ID)
-		count, _, action := summarizeActiveAgentNodes(subtrees[id])
+		count, _, action, actionMsg := summarizeActiveAgentNodes(subtrees[id])
 		var endedAt int64
 		if IsAgentNodeTerminal(n.Status) {
 			endedAt = n.UpdatedAt
@@ -506,6 +555,7 @@ func (s *AgentTreeSnapshot) State() *AgentTreeState {
 			Swarm:            n.SwarmMember,
 			HasNonSwarmChild: hasNonSwarmChild[id],
 			Activity:         action,
+			ActivityMsg:      actionMsg,
 			ActiveCount:      count,
 			StartedAt:        n.StartedAt,
 		})
@@ -515,13 +565,14 @@ func (s *AgentTreeSnapshot) State() *AgentTreeState {
 		runs[i] = w.summary()
 	}
 	return &AgentTreeState{
-		Roots:        roots,
-		TotalNodes:   len(nonSwarmNodes),
-		ActiveCount:  activeCount,
-		AlertCount:   alertCount,
-		ActiveLabel:  activeLabel,
-		ActiveAction: activeAction,
-		Workflows:    runs,
+		Roots:           roots,
+		TotalNodes:      len(nonSwarmNodes),
+		ActiveCount:     activeCount,
+		AlertCount:      alertCount,
+		ActiveLabel:     activeLabel,
+		ActiveAction:    activeAction,
+		ActiveActionMsg: activeActionMsg,
+		Workflows:       runs,
 	}
 }
 

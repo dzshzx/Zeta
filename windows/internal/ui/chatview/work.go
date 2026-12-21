@@ -3,6 +3,7 @@ package chatview
 import (
 	"cmp"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -1108,6 +1109,31 @@ func (ch *Chat) statusMark(s items.Step) {
 
 const thinkingStallMs = 20_000
 
+func clampStalledSeconds(stalledMs int64) int {
+	if stalledMs <= 0 {
+		return 0
+	}
+	sec := stalledMs / 1000
+	if sec > math.MaxInt {
+		return math.MaxInt
+	}
+	return int(sec)
+}
+
+func (ch *Chat) findStep(stepID string) (items.Step, bool) {
+	for _, it := range ch.items {
+		if it.Kind != items.Work {
+			continue
+		}
+		for _, s := range it.Steps {
+			if s.ID == stepID {
+				return s, true
+			}
+		}
+	}
+	return items.Step{}, false
+}
+
 func (ch *Chat) trackThinkingProgress(step *items.Step, nowMs int64) (stalledMs int64, empty bool) {
 	if step == nil || step.Kind != items.Thinking || !step.Running() {
 		return 0, false
@@ -1120,6 +1146,9 @@ func (ch *Chat) trackThinkingProgress(step *items.Step, nowMs int64) (stalledMs 
 	if !ok || ch.WaitingPrompt || curLen != st.lastLen {
 		st = thinkingProgressState{lastLen: curLen, lastAdvanceMs: nowMs}
 		ch.thinkingProgress[step.ID] = st
+	} else if nowMs < st.lastAdvanceMs {
+		st.lastAdvanceMs = nowMs
+		ch.thinkingProgress[step.ID] = st
 	}
 	return max(nowMs-st.lastAdvanceMs, 0), curLen == 0
 }
@@ -1129,15 +1158,21 @@ func (ch *Chat) thinkingStalledMs(stepID string, nowMs int64) int64 {
 	if !ok || ch.WaitingPrompt {
 		return 0
 	}
+	if nowMs < st.lastAdvanceMs {
+		st.lastAdvanceMs = nowMs
+		ch.thinkingProgress[stepID] = st
+	}
 	return max(nowMs-st.lastAdvanceMs, 0)
 }
 
 func (ch *Chat) runningStepElapsedText(locale string, isThinking bool, elapsedMs, stalledMs int64, empty bool) string {
 	if isThinking && !ch.WaitingPrompt && stalledMs >= thinkingStallMs {
+		sec := clampStalledSeconds(stalledMs)
 		if empty {
-			return locales.In(locale).ChatWaitingReply(tasks.FormatElapsedIn(locale, elapsedMs))
+			// 与 Android thinkingStalledLabel 同口径：0 字等待与有字等待均按停顿时长计时。
+			return locales.In(locale).ChatWaitingReply(tasks.FormatElapsedIn(locale, int64(sec)*1000))
 		}
-		return locales.In(locale).ChatThinkingWaited(int(stalledMs / 1000))
+		return locales.In(locale).ChatThinkingWaited(sec)
 	}
 	return tasks.FormatElapsedIn(locale, elapsedMs)
 }
@@ -1157,23 +1192,30 @@ func (ch *Chat) runningStepElapsed(running *items.Step) {
 	stalled, empty := ch.trackThinkingProgress(running, now)
 	elapsed := ui.NewSignal(ms)
 	stalledSig := ui.NewSignal(stalled)
+	emptySig := ui.NewSignal(empty)
 	if !ch.WaitingPrompt {
 		var cancel func()
 		var tick func()
 		tick = func() {
 			curNow := ch.nowMs()
-			value, _ := running.ElapsedMs(curNow)
+			step := *running
+			if found, ok := ch.findStep(stepID); ok {
+				step = found
+			}
+			value, _ := step.ElapsedMs(curNow)
 			elapsed.Set(value)
 			if isThinking {
-				stalledSig.Set(ch.thinkingStalledMs(stepID, curNow))
+				curStalled, curEmpty := ch.trackThinkingProgress(&step, curNow)
+				stalledSig.Set(curStalled)
+				emptySig.Set(curEmpty)
 			}
-			cancel = c.After(time.Second-time.Duration(value%1000)*time.Millisecond, tick)
+			cancel = c.After(time.Second-time.Duration(max(value, 0)%1000)*time.Millisecond, tick)
 		}
-		cancel = c.After(time.Second-time.Duration(ms%1000)*time.Millisecond, tick)
+		cancel = c.After(time.Second-time.Duration(max(ms, 0)%1000)*time.Millisecond, tick)
 		ui.OnCleanup(func() { cancel() })
 	}
 	widget.NumericMeta(func() string {
-		return ch.runningStepElapsedText(c.Locale(), isThinking, elapsed.Get(), stalledSig.Get(), empty)
+		return ch.runningStepElapsedText(c.Locale(), isThinking, elapsed.Get(), stalledSig.Get(), emptySig.Get())
 	}, widget.Of().Secondary)
 }
 
