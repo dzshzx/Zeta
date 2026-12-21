@@ -3,6 +3,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 )
@@ -53,15 +54,28 @@ func publishRelease(repo, tag, sha string, files []string, body string) error {
 	if err := deleteDrafts(repo, tag); err != nil {
 		return err
 	}
+	notes, err := os.CreateTemp("", "zeta-release-notes-*.md")
+	if err != nil {
+		return err
+	}
+	notesPath := notes.Name()
+	defer os.Remove(notesPath)
+	if _, err := notes.WriteString(body); err != nil {
+		_ = notes.Close()
+		return err
+	}
+	if err := notes.Close(); err != nil {
+		return err
+	}
 	create := append([]string{"release", "create", tag}, files...)
-	create = append(create, "--repo", repo, "--draft", "--target", sha, "--title", "Zeta "+strings.TrimPrefix(tag, "v"), "--notes", body)
+	create = append(create, "--repo", repo, "--draft", "--target", sha, "--title", "Zeta "+strings.TrimPrefix(tag, "v"), "--notes-file", notesPath)
 	if _, err := gh(create...); err != nil {
 		return err
 	}
 	if err := tagCommit(repo, tag, sha); err != nil {
 		return err
 	}
-	_, err := gh("release", "edit", tag, "--repo", repo, "--verify-tag", "--draft=false", "--latest")
+	_, err = gh("release", "edit", tag, "--repo", repo, "--verify-tag", "--draft=false", "--latest")
 	return err
 }
 

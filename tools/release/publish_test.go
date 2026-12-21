@@ -57,13 +57,18 @@ func TestPublishOrder(t *testing.T) {
 	}
 	steps := []string{
 		"gh api -X DELETE repos/o/r/releases/11",
-		"gh release create v0.7.1 /a/Zeta-v0.7.1.apk /a/update.json --repo o/r --draft --target c0ffee --title Zeta 0.7.1 --notes body",
+		"gh release create v0.7.1 /a/Zeta-v0.7.1.apk /a/update.json --repo o/r --draft --target c0ffee --title Zeta 0.7.1 --notes-file ",
 		"gh api repos/o/r/git/refs -f ref=refs/tags/v0.7.1 -f sha=7a9 --silent",
 		"gh release edit v0.7.1 --repo o/r --verify-tag --draft=false --latest",
 	}
 	at := -1
 	for _, step := range steps {
-		i := slices.Index(*calls, step)
+		i := slices.IndexFunc(*calls, func(c string) bool {
+			if strings.HasSuffix(step, " ") {
+				return strings.HasPrefix(c, step)
+			}
+			return c == step
+		})
 		if i <= at {
 			t.Fatalf("%q missing or out of order in %q", step, *calls)
 		}
