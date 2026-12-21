@@ -372,3 +372,186 @@ func TestDelegationSubagentWatchLifecycleAndIsolation(t *testing.T) {
 		t.Fatal("stop via native subagent_control on delegated node should fail")
 	}
 }
+
+// TestSubagentSyncAgentTreeRereadsOnCompletedRoundAdvanceAndInFlightRead 验证两条追问竞态防线：
+//  1. 委派追问轮次在父执行树异步刷新前就已完成（Status 同为 completed、Steps 未变、仅 Round 递增）时，
+//     syncAgentTreeLog 仍触发补读并推送新轮内容；
+//  2. 上一次读盘仍在途（l.reading=true）时收到新的补读信号，旧读盘带 settled 返回后必须立即再补读一次。
+func TestSubagentSyncAgentTreeRereadsOnCompletedRoundAdvanceAndInFlightRead(t *testing.T) {
+	const nodeID = "delegation:del-fast-round"
+	var (
+		mu      sync.Mutex
+		evs     []SubagentEvent
+		blockCh chan struct{}
+		inRead  = make(chan struct{}, 4)
+		doneCh  = make(chan subagentMsg, 16)
+	)
+	evs = []SubagentEvent{{
+		Type: "assistant",
+		Message: transcript.Message{
+			ID:      "r1",
+			Content: transcript.Content{Blocks: []transcript.Block{{Type: "text", Text: "第 1 轮结论"}}},
+		},
+	}}
+
+	actCh := make(chan func(), 64)
+	stopAct := make(chan struct{})
+	go func() {
+		for {
+			select {
+			case fn := <-actCh:
+				fn()
+			case <-stopAct:
+				return
+			}
+		}
+	}()
+	defer close(stopAct)
+	doSync := func(fn func()) {
+		done := make(chan struct{})
+		actCh <- func() {
+			defer close(done)
+			fn()
+		}
+		<-done
+	}
+
+	curSnap := &sessionproto.AgentTreeSnapshot{
+		Nodes: []sessionproto.AgentTreeNode{
+			{ID: nodeID, Delegated: true, Status: sessionproto.AgentNodeCompleted, Round: 1},
+		},
+	}
+
+	obs := newSubagentObserver(subagentHost{
+		do: func(fn func()) { actCh <- fn },
+		lookupAgentTree: func(id string) (sessionproto.AgentTreeNode, bool) {
+			return curSnap.NodeByID(id)
+		},
+		reader: func() func(SubagentRequest) (SubagentResult, error) {
+			return func(req SubagentRequest) (SubagentResult, error) {
+				mu.Lock()
+				ch := blockCh
+				blockCh = nil
+				mu.Unlock()
+				if ch != nil {
+					inRead <- struct{}{}
+					<-ch
+				}
+				mu.Lock()
+				cur := append([]SubagentEvent(nil), evs...)
+				mu.Unlock()
+				start := min(int(req.Offset), len(cur))
+				return SubagentResult{
+					File:   "/tmp/del-fast-round.jsonl",
+					Meta:   SubagentMeta{AgentID: nodeID},
+					Offset: int64(len(cur)),
+					Line:   int64(len(cur)),
+					IdleMs: subagentSettleMs,
+					Events: cur[start:],
+				}, nil
+			}
+		},
+		lookupDelegated: func(id string) (delegatedSubagentTarget, bool) {
+			if id != nodeID {
+				return delegatedSubagentTarget{}, false
+			}
+			return delegatedSubagentTarget{
+				harness: sessionproto.HarnessAgy,
+				session: "child-fast-sid",
+				cwd:     "/tmp/sub",
+				meta:    SubagentMeta{AgentID: nodeID},
+			}, true
+		},
+		holderName: func(int) (string, bool) { return "p", true },
+		send: func(_ int, msg any) {
+			if sm, ok := msg.(*subagentMsg); ok && sm != nil {
+				doneCh <- *sm
+			}
+		},
+	})
+
+	waitText := func(want string) {
+		t.Helper()
+		deadline := time.After(2 * time.Second)
+		for {
+			select {
+			case sm := <-doneCh:
+				rawItems, _ := json.Marshal(sm.Items)
+				if strings.Contains(string(rawItems), want) {
+					return
+				}
+			case <-deadline:
+				t.Fatalf("timeout waiting for subagent item containing %q", want)
+			}
+		}
+	}
+
+	// 第 1 轮完成并建立订阅
+	doSync(func() {
+		if err := obs.watch(1, nodeID, true); err != nil {
+			t.Errorf("watch failed: %v", err)
+		}
+	})
+	waitText("第 1 轮结论")
+
+	// 场景 1：跳变 (Round=1, completed) -> (Round=2, completed)，未经过 running 快照，仍应补读第 2 轮
+	mu.Lock()
+	evs = append(evs, SubagentEvent{
+		Type: "assistant",
+		Message: transcript.Message{
+			ID:      "r2",
+			Content: transcript.Content{Blocks: []transcript.Block{{Type: "text", Text: "第 2 轮极速完成"}}},
+		},
+	})
+	mu.Unlock()
+	doSync(func() {
+		curSnap = &sessionproto.AgentTreeSnapshot{
+			Nodes: []sessionproto.AgentTreeNode{
+				{ID: nodeID, Delegated: true, Status: sessionproto.AgentNodeCompleted, Round: 2},
+			},
+		}
+		obs.syncAgentTree(curSnap)
+	})
+	waitText("第 2 轮极速完成")
+
+	// 场景 2：第 3 轮读盘在途（阻塞）时第 4 轮已写入并触发 syncAgentTree，旧读盘返回 settled 后必须立即补读第 4 轮
+	gate := make(chan struct{})
+	mu.Lock()
+	blockCh = gate
+	evs = append(evs, SubagentEvent{
+		Type: "assistant",
+		Message: transcript.Message{
+			ID:      "r3",
+			Content: transcript.Content{Blocks: []transcript.Block{{Type: "text", Text: "第 3 轮在途"}}},
+		},
+	})
+	mu.Unlock()
+	doSync(func() {
+		curSnap = &sessionproto.AgentTreeSnapshot{
+			Nodes: []sessionproto.AgentTreeNode{
+				{ID: nodeID, Delegated: true, Status: sessionproto.AgentNodeCompleted, Round: 3},
+			},
+		}
+		obs.syncAgentTree(curSnap)
+	})
+	<-inRead // 确认第 3 轮读盘已在途（l.reading == true）
+	mu.Lock()
+	evs = append(evs, SubagentEvent{
+		Type: "assistant",
+		Message: transcript.Message{
+			ID:      "r4",
+			Content: transcript.Content{Blocks: []transcript.Block{{Type: "text", Text: "第 4 轮并发补读"}}},
+		},
+	})
+	mu.Unlock()
+	doSync(func() {
+		curSnap = &sessionproto.AgentTreeSnapshot{
+			Nodes: []sessionproto.AgentTreeNode{
+				{ID: nodeID, Delegated: true, Status: sessionproto.AgentNodeCompleted, Round: 4},
+			},
+		}
+		obs.syncAgentTree(curSnap)
+	})
+	close(gate)
+	waitText("第 4 轮并发补读")
+}

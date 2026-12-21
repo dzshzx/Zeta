@@ -107,12 +107,13 @@ type subagentLog struct {
 	watchers   map[int]*subagentWatcher
 	watchStart int64 // 首个客户端开始看这份日志的时间
 
-	reading  bool // 正在读：同一个子代理不同时读两份，偏移才接得上
-	timer    *time.Timer
-	idle     int
-	items    []json.RawMessage
-	readSeen []json.RawMessage
-	call     *agentCall
+	reading       bool // 正在读：同一个子代理不同时读两份，偏移才接得上
+	rereadPending bool // 正在读期间收到新的补读请求，当前读完后立即再补读一次
+	timer         *time.Timer
+	idle          int
+	items         []json.RawMessage
+	readSeen      []json.RawMessage
+	call          *agentCall
 
 	swarmMember  bool
 	swarm        swarmMemberView
@@ -663,14 +664,15 @@ func (s *subagentObserver) syncAgentTree(snap *sessionproto.AgentTreeSnapshot) {
 }
 
 func (s *subagentObserver) syncAgentTreeLog(l *subagentLog, aid string, n sessionproto.AgentTreeNode) {
-	var prevSteps int
+	var prevSteps, prevRound int
 	var prevStatus string
 	if l.treeNode != nil {
 		prevSteps = l.treeNode.Steps
+		prevRound = l.treeNode.Round
 		prevStatus = l.treeNode.Status
 	}
 	changed := treeNodeChanged(l.treeNode, n)
-	if s.reconcileTreeEnded(l, aid, prevStatus, n) {
+	if s.reconcileTreeEnded(l, aid, prevStatus, prevRound, n) {
 		changed = true
 	}
 	cp := n
@@ -681,8 +683,8 @@ func (s *subagentObserver) syncAgentTreeLog(l *subagentLog, aid string, n sessio
 	s.publish(l)
 	if l.running {
 		s.follow(l)
-	} else if n.Steps > prevSteps || prevStatus != n.Status {
-		// 节点已处于非运行态但执行树报告了新步骤或状态迁移（如从旧终态自愈），主动补读一次增量条目与 meta
+	} else if n.Steps > prevSteps || n.Round > prevRound || prevStatus != n.Status {
+		// 节点已处于非运行态但执行树报告了新步骤、新轮次或状态迁移（如追问轮次在树刷新前已完成或从旧终态自愈），主动补读一次增量条目与 meta
 		s.readNow(l)
 	}
 }
@@ -701,7 +703,7 @@ func treeNodeChanged(prev *sessionproto.AgentTreeNode, next sessionproto.AgentTr
 		!prev.Failure.Equal(next.Failure)
 }
 
-func (s *subagentObserver) reconcileTreeEnded(l *subagentLog, aid, prevStatus string, n sessionproto.AgentTreeNode) bool {
+func (s *subagentObserver) reconcileTreeEnded(l *subagentLog, aid, prevStatus string, prevRound int, n sessionproto.AgentTreeNode) bool {
 	ended := s.ended.get(aid)
 	if ended == "" {
 		l.treeSyncSeq = s.nextSeq()
@@ -712,15 +714,15 @@ func (s *subagentObserver) reconcileTreeEnded(l *subagentLog, aid, prevStatus st
 			l.treeSyncSeq = s.nextSeq()
 			return false
 		}
-		if n.Steps > s.endedSteps[aid] || prevStatus != n.Status {
+		if n.Steps > s.endedSteps[aid] || n.Round > prevRound || prevStatus != n.Status {
 			l.treeSyncSeq = s.nextSeq()
 			s.clearEnded(aid)
 			return true
 		}
 		return false
 	}
-	if n.Steps > s.endedSteps[aid] || (prevStatus != "" && treeNodeTerminalOutcome(prevStatus) != "") {
-		// 执行树在实时终态之后推进了新步骤或从终态恢复，清除过时的 ended 以便自愈
+	if n.Steps > s.endedSteps[aid] || n.Round > prevRound || (prevStatus != "" && treeNodeTerminalOutcome(prevStatus) != "") {
+		// 执行树在实时终态之后推进了新步骤、新轮次或从终态恢复，清除过时的 ended 以便自愈
 		s.clearEnded(aid)
 		l.treeSyncSeq = s.nextSeq()
 		return true
@@ -817,6 +819,7 @@ func (s *subagentObserver) readNow(l *subagentLog) {
 		return
 	}
 	if l.reading {
+		l.rereadPending = true
 		return
 	}
 	if l.timer != nil {
@@ -941,6 +944,8 @@ func (s *subagentObserver) readDelegated(l *subagentLog, nodeID, fallbackCwd str
 
 func (s *subagentObserver) handleReadDone(l *subagentLog, reqOffset int64, res SubagentResult, err error) {
 	l.reading = false
+	reread := l.rereadPending
+	l.rereadPending = false
 	if s.logs[l.key] != l || !s.hasNonSilentWatcher(l) {
 		stopSubagentTimer(l)
 		return
@@ -959,6 +964,11 @@ func (s *subagentObserver) handleReadDone(l *subagentLog, reqOffset int64, res S
 		applySubagentReadResult(l, reqOffset, res)
 	}
 	s.publish(l)
+	if reread || l.rereadPending {
+		l.rereadPending = false
+		s.read(l)
+		return
+	}
 	s.schedule(l)
 }
 
