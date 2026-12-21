@@ -110,14 +110,14 @@ func (p *Program) ensureCheck(linuxName string) string {
 	buildStr := fmt.Sprint(build)
 	missing := p.missingCheck()
 	probe := readBuildSnippet() +
-		`if [ -e "$d/` + ZetaHelper + `" ] && [ ` + buildStr + ` -eq "$cb" ] && [ -r "$b" ]; then ` + linksMatchSnippet(target) + `fi; `
+		`ok=0; if [ -e "$d/` + ZetaHelper + `" ] && [ ` + buildStr + ` -eq "$cb" ] && [ -r "$b" ]; then ` + linksMatchSnippet(target) + `fi; `
 	needRepair := `[ ! -e "$d/` + ZetaHelper + `" ] || [ ` + buildStr + ` -gt "$cb" ] || { [ ` + buildStr + ` -eq "$cb" ] && { [ ! -r "$b" ] || [ "$ok" -eq 0 ]; }; }`
 	return "f=" + p.file(linuxName) + `; [ -x "$f" ] || ` + missing + `; ` +
 		`p=` + p.baseDir(linuxName) + `; d="$p/bin"; b="$p/.` + p.Name + `.build"; ` +
 		probe +
 		`if ` + needRepair + `; then ` +
 		remoteLockPrelude(p.Name, "") +
-		remoteLockAcquire() +
+		remoteLockAcquire(ensureLockWaitSecs, `echo '`+p.Name+` 等待锁超时' >&2; `) +
 		`[ -x "$f" ] || ` + missing + `; ` +
 		probe +
 		`if ` + needRepair + `; then ` +
@@ -131,13 +131,17 @@ func remoteLockPrelude(name, extraCleanup string) string {
 		`trap 'exit 1' HUP INT TERM; `
 }
 
-func remoteLockAcquire() string {
+func remoteLockAcquire(waitSecs int, onTimeout string) string {
+	fail := "exit 1"
+	if onTimeout != "" {
+		fail = "{ " + onTimeout + "exit 1; }"
+	}
 	waitCmd := func(cmd string) string {
-		return `step=0.1; max=600; sleep 0.1 2>/dev/null || { step=1; max=60; }; i=0; while ! ` + cmd + ` 2>/dev/null; do i=$((i + 1)); [ "$i" -ge "$max" ] && exit 1; sleep "$step"; done;`
+		return `step=0.1; max=` + fmt.Sprint(waitSecs*10) + `; sleep 0.1 2>/dev/null || { step=1; max=` + fmt.Sprint(waitSecs) + `; }; i=0; while ! ` + cmd + ` 2>/dev/null; do i=$((i + 1)); [ "$i" -ge "$max" ] && ` + fail + `; sleep "$step"; done;`
 	}
 	return `if command -v flock >/dev/null 2>&1; then ` +
 		`exec 9>"$lf" || exit 1; ` +
-		`if flock --version >/dev/null 2>&1; then flock -w 60 9 || exit 1; ` +
+		`if flock --version >/dev/null 2>&1; then flock -w ` + fmt.Sprint(waitSecs) + ` 9 || ` + fail + `; ` +
 		`else ` + waitCmd("flock -n 9") + ` fi; ` +
 		`else ` + waitCmd(`mkdir "$ld"`) + ` hl=1; fi; `
 }
@@ -195,7 +199,7 @@ func (p *Program) installScript(linuxName string, binary []byte, source string) 
 	sum := sha256.Sum256(binary)
 	file := p.file(linuxName)
 	build := max(int64(0), p.Build)
-	lockAcquire := remoteLockAcquire()
+	lockAcquire := remoteLockAcquire(installLockWaitSecs, "")
 
 	linkAndProtect := `keep=":"; `
 	if p.Name == ZetaHelper {
@@ -223,7 +227,9 @@ func (p *Program) installScript(linuxName string, binary []byte, source string) 
 }
 
 const (
-	checkLimit = time.Minute
+	checkLimit          = time.Minute
+	installLockWaitSecs = 60
+	ensureLockWaitSecs  = 15
 	// slowestDownload 是那边自己下载时最低的速度（字节每秒），curl 连着十秒低于它就放弃，改由这一头传。
 	slowestDownload = 64 << 10
 	// downloadSetup 是那边自己下载时除了收内容以外的工夫：起登录 shell、连下载站（curl 最多等十秒）、解开核对。

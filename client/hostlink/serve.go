@@ -721,6 +721,9 @@ func ensureProgram(ctx context.Context, shell Shell, program *Program) error {
 	if problem := shell.LinkProblem(r); problem != "" {
 		return errors.New(problem)
 	}
+	if r.TimedOut {
+		return errors.New(orDefault(tail(r.Stderr, 300), program.Name+" 检查超时"))
+	}
 	if r.Code != 0 {
 		return errors.New(orDefault(tail(r.Stderr, 300), program.Name+" 没装上"))
 	}

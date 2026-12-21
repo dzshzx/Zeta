@@ -971,6 +971,7 @@ func TestEnsureCheckReturnsMissingIfPrunedWhileWaitingForLock(t *testing.T) {
 		}
 		if time.Now().After(deadline) {
 			_ = c.Process.Kill()
+			_ = c.Wait()
 			t.Fatalf("ensureCheck 未按预期进入等锁循环，输出=%q", out.String())
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -993,5 +994,57 @@ func TestEnsureCheckReturnsMissingIfPrunedWhileWaitingForLock(t *testing.T) {
 	assertHelperLinksTarget(t, home, ZetaHelper+"-"+vOld.Version)
 	if _, err := os.Stat(lockDir); !os.IsNotExist(err) {
 		t.Fatalf("EXIT trap 应释放锁目录：%v", err)
+	}
+}
+
+func TestEnsureCheckIgnoresInheritedOkEnvAndReportsLockTimeout(t *testing.T) {
+	home := t.TempDir()
+	v10 := NewProgram(ZetaHelper, map[string][]byte{"amd64": []byte("env-ok-v10")})
+	v10.Build = 10
+	vOld := NewProgram(ZetaHelper, map[string][]byte{"amd64": []byte("env-ok-old")})
+	runInstallInHome(t, home, v10)
+	seedLegacyHelperLinks(t, home, vOld)
+
+	// 1. 远端环境预先导出 ok=1 或非数字 ok=bad 时，ensureCheck 不受污染，仍正常自愈软链且无报错输出。
+	for _, envVal := range []string{"ok=1", "ok=bad"} {
+		seedLegacyHelperLinks(t, home, vOld)
+		code, out := runEnsureCheckInHome(t, home, v10, envVal)
+		if code != 0 || strings.TrimSpace(out) != "" {
+			t.Fatalf("导出 %s 时 ensureCheck 应成功且无杂输出，code=%d out=%q", envVal, code, out)
+		}
+		assertHelperLinksTarget(t, home, ZetaHelper+"-"+v10.Version)
+	}
+
+	// 2. 持锁超时应以短于 checkLimit 的上限（ensureLockWaitSecs）退出 1 并输出明确 stderr，而不是静默退出。
+	seedLegacyHelperLinks(t, home, vOld)
+	binDir := buildNoFlockPath(t, "sleep")
+	countFile := filepath.Join(t.TempDir(), "sleep-count")
+	sleepShim := filepath.Join(binDir, "sleep")
+	shimBody := "#!/bin/sh\ncase \"$1\" in *.*) exit 1 ;; esac\nprintf 'x' >> " + Quote(countFile) + "\nexit 0\n"
+	if err := os.WriteFile(sleepShim, []byte(shimBody), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	lockDir := filepath.Join(home, ".cache", testName, "."+ZetaHelper+".lock.d")
+	if err := os.MkdirAll(lockDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	code, out := runEnsureCheckInHome(t, home, v10, "PATH="+binDir)
+	if code != 1 || !strings.Contains(out, "等待锁超时") {
+		t.Fatalf("等锁超时应返回退出码 1 且含等待锁超时提示，实际 code=%d out=%q", code, out)
+	}
+	raw, err := os.ReadFile(countFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(raw) != ensureLockWaitSecs-1 {
+		t.Fatalf("ensureCheck 整数秒退避次数 = %d，要 %d", len(raw), ensureLockWaitSecs-1)
+	}
+
+	// 3. ensureProgram 遇空 stderr 超时应报告“检查超时”而非“没装上”。
+	host := &scripted{answer: func(scriptedRun) sshlink.Result {
+		return sshlink.Result{Code: sshlink.ConnectionFailed, TimedOut: true}
+	}}
+	if err := ensureProgram(t.Context(), NewShellWithTransport(host, testName), v10); err == nil || !strings.Contains(err.Error(), "检查超时") {
+		t.Fatalf("ensureProgram 超时错误 = %v，要包含“检查超时”", err)
 	}
 }
