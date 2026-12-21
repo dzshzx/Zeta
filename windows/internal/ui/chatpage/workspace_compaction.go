@@ -90,24 +90,8 @@ func (a *Page) openCompaction(p *chatPane, it items.Item) {
 		s.postTokensExcludesSystem = it.Compaction.PostTokensExcludesSystem
 		s.coveredTurns = it.Compaction.CoveredTurns
 	}
-	if a.usesPageStack(p) {
-		p.pages.stack = append(p.pages.stack, subpage{compaction: s})
-	} else {
-		tabID := wsCompaction + ":" + cmp.Or(it.ID, "compaction")
-		if existing := p.ws.byID(tabID); existing != nil {
-			existing.stack = []subpage{{compaction: s}}
-			a.workspaceSelect(p, existing.id)
-		} else {
-			t := &workspaceTab{
-				kind:    wsCompaction,
-				id:      tabID,
-				title:   locales.ChatCompactionTitle(),
-				preview: true,
-				stack:   []subpage{{compaction: s}},
-			}
-			a.workspaceShow(p, t)
-		}
-	}
+	tabID := wsCompaction + ":" + cmp.Or(it.ID, "compaction")
+	a.openTransientPage(p, subpage{compaction: s}, tabID, wsCompaction, locales.ChatCompactionTitle(), "")
 	if it.Compaction == nil || it.ID == "" {
 		return
 	}
@@ -200,16 +184,11 @@ func (a *Page) compactionPageContent(p *chatPane, t *workspaceTab, s *compaction
 	locale := ui.Current().Locale()
 
 	ui.Column().Key("compaction-page").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
-		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(6, 10), style.Gap(6), style.BorderWidth(0, 0, 1, 0), style.BorderColor(k.Divider), style.NoShrink(true)).Children(func() {
-			if !inWorkspace {
-				ui.Shortcut(0, ui.KeyEscape, viewstate.Action(func() { a.back(p) }))
-				widget.FlatButton(widget.IconBack, locales.WidgetBack(), widget.FlatToolbar).OnClick(viewstate.Action(func() { a.back(p) }))
-				ui.Text(locales.ChatCompactionTitle()).Style(style.FontSize(widget.SizeBodyS), style.FontWeight(style.Weight(widget.WeightItemTitle)), style.TextColor(k.Text), style.SingleLine(true), style.NoShrink(true))
-			}
+		a.transientToolbar(p, inWorkspace, locales.ChatCompactionTitle(), func() {
 			if subtitle := s.notice.Said(locale); subtitle != "" {
 				widget.Footnote(subtitle).Style(style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
 			}
-			ui.Spacer()
+		}, func() {
 			if s.available && s.summary != "" {
 				summary := s.summary
 				widget.FlatCopyButton(&s.copiedAt, locales.ChatCopyDiffContent(), func() string { return summary }, widget.FlatToolbar)
@@ -234,7 +213,7 @@ func (a *Page) compactionPageContent(p *chatPane, t *workspaceTab, s *compaction
 							}))
 						})
 					case s.available && s.summary != "":
-						widget.Surface{Shape: widget.ShapeControl, Fill: k.NestedBlock}.Paint(ui.Column()).
+						widget.OutputSurface(k).Paint(ui.Column()).
 							Style(style.Width(style.Fill), style.Padding(12, 14), style.Gap(8)).
 							Children(func() {
 								s.doc.View(s.summary).Style(style.Width(style.Fill))

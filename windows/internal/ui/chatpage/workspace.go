@@ -44,6 +44,54 @@ func (t *workspaceTab) top() subpage {
 	return t.stack[len(t.stack)-1]
 }
 
+// transient 表示只存在于当前会话内存中的临时阅读标签（不落盘、不进撤销关闭栈、离线也可查看）。
+func (t *workspaceTab) transient() bool {
+	return t != nil && (t.kind == wsFileActivity || t.kind == wsCompaction)
+}
+
+func (a *Page) openTransientPage(p *chatPane, page subpage, tabID, kind, title, path string) {
+	if a.usesPageStack(p) {
+		p.pages.stack = append(p.pages.stack, page)
+		return
+	}
+	if existing := p.ws.byID(tabID); existing != nil {
+		existing.title = title
+		existing.path = path
+		existing.stack = []subpage{page}
+		a.workspaceSelect(p, existing.id)
+		return
+	}
+	t := &workspaceTab{
+		kind:    kind,
+		id:      tabID,
+		title:   title,
+		path:    path,
+		preview: true,
+		stack:   []subpage{page},
+	}
+	a.workspaceShow(p, t)
+}
+
+func (a *Page) transientToolbar(p *chatPane, inWorkspace bool, title string, left, right func()) {
+	k := widget.Of()
+	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(6, 10), style.Gap(6), style.BorderWidth(0, 0, 1, 0), style.BorderColor(k.Divider), style.NoShrink(true)).Children(func() {
+		if !inWorkspace {
+			ui.Shortcut(0, ui.KeyEscape, viewstate.Action(func() { a.back(p) }))
+			widget.FlatButton(widget.IconBack, locales.WidgetBack(), widget.FlatToolbar).OnClick(viewstate.Action(func() { a.back(p) }))
+			if title != "" {
+				ui.Text(title).Style(style.FontSize(widget.SizeBodyS), style.FontWeight(style.Weight(widget.WeightItemTitle)), style.TextColor(k.Text), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
+			}
+		}
+		if left != nil {
+			left()
+		}
+		ui.Spacer()
+		if right != nil {
+			right()
+		}
+	})
+}
+
 type workspace struct {
 	tabs                 []*workspaceTab
 	closed               []settings.WorkspaceTab
@@ -226,7 +274,7 @@ func (a *Page) workspaceClose(p *chatPane, id string) {
 	}
 	idx := slices.Index(w.tabs, t)
 	w.tabs = slices.Delete(w.tabs, idx, idx+1)
-	if !t.preview && t.kind != wsFileActivity && t.kind != wsCompaction {
+	if !t.preview && !t.transient() {
 		// 撤销关闭只留路由，不持有旧网页、文件正文或订阅。
 		w.closed = append(w.closed, workspaceRoute(t))
 		if len(w.closed) > 12 {

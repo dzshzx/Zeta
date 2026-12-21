@@ -71,7 +71,11 @@ internal data class FileActivityLine(
     val targetPath: String? = null,
     val targetLine: Int? = null,
     val isDirectory: Boolean = false,
-)
+) {
+    fun toFileLinkTarget(): FileLinkTarget? = targetPath?.let { p ->
+        FileLinkTarget(path = p, startLine = targetLine, endLine = targetLine)
+    }
+}
 
 @Immutable
 internal data class FileActivityPreview(
@@ -320,9 +324,10 @@ internal fun fileActivityLinesFromView(
             ArrayList<FileActivityLine>(count).apply {
                 for (i in 0 until count) {
                     val entry = view.dirEntries[i]
+                    val hasRawWithMeta = entry.raw.isNotEmpty() && entry.meta.isNotEmpty()
                     val label =
                         when {
-                            entry.raw.isNotEmpty() && entry.meta.isNotEmpty() -> entry.raw
+                            hasRawWithMeta -> entry.raw
                             entry.name.isNotEmpty() ->
                                 if (entry.isDir) "${entry.name}/" else entry.name
                             else -> entry.raw
@@ -336,7 +341,8 @@ internal fun fileActivityLinesFromView(
                     add(
                         FileActivityLine(
                             primary = displayLine(label, maxLineChars),
-                            secondary = entry.meta.takeIf { it.isNotEmpty() },
+                            secondary =
+                                if (hasRawWithMeta) null else entry.meta.takeIf { it.isNotEmpty() },
                             targetPath = targetPath,
                             isDirectory = entry.isDir,
                         ),
@@ -575,8 +581,7 @@ internal fun FileActivityCard(
             (baseView?.omitted ?: 0) > 0 &&
             step.canFetchDetail() &&
             bridge != null
-    val inlineFullDetail =
-        if (fetchInlineFull) rememberToolDetailData(step, load = true, full = true) else null
+    val inlineFullDetail = rememberToolDetailData(step, load = fetchInlineFull, full = true)
     val effectiveDetail =
         if (fetchInlineFull && inlineFullDetail != null) inlineFullDetail else detail
     val activeView = effectiveDetail?.fileActivityView ?: step.fileActivityPreview
@@ -585,14 +590,24 @@ internal fun FileActivityCard(
             canInlineExpand &&
             (activeView == null ||
                 (activeView.omitted > 0 && !(fetchInlineFull && inlineFullDetail == null)))
+    val canOpenFile =
+        activity.kind == FileActivityKind.Read && step.filePath.isNotBlank() && filePreview != null
+    val needCopyText = needExpandedFallback || !canOpenFile
     val copyText =
         remember(
+            effectiveDetail === detail && baseView == null,
+            baseFallbackText,
+            needCopyText,
             stepResult,
             step.status,
             step.look.resultInDetail,
             effectiveDetail,
         ) {
-            fileActivityCopyText(step, effectiveDetail)
+            when {
+                effectiveDetail === detail && baseView == null -> baseFallbackText
+                needCopyText -> fileActivityCopyText(step, effectiveDetail)
+                else -> ""
+            }
         }
     val preview =
         remember(
@@ -642,8 +657,6 @@ internal fun FileActivityCard(
             step.look.resultInDetail &&
             !step.running
     val isTruncated = activity.truncated || effectiveDetail?.truncated == true
-    val canOpenFile =
-        activity.kind == FileActivityKind.Read && step.filePath.isNotBlank() && filePreview != null
     val extraLines =
         when {
             preview.omitted > 0 -> preview.omitted
@@ -678,6 +691,7 @@ internal fun FileActivityCard(
                 fileActivityNumberWidth(activity.kind, preview.tail),
             )
         }
+    val expandingFull = fetchInlineFull && inlineFullDetail == null
     val showInlineFooter = !loading && canInlineExpand && (preview.omitted > 0 || inlineExpanded)
     val showPageFooter =
         !loading && !canInlineExpand && (preview.omitted > 0 || isTruncated || extraLines > 0)
@@ -719,12 +733,13 @@ internal fun FileActivityCard(
             FoldToggleRow(
                 text =
                     when {
+                        expandingFull -> Strings.commonReading()
                         inlineExpanded -> Strings.chatCollapse()
                         filePreview != null && baseTotalCount > 0 ->
                             fileActivityExpandAllText(activity.kind, baseTotalCount)
                         else -> Strings.chatExpand()
                     },
-                expanded = inlineExpanded,
+                expanded = inlineExpanded && !expandingFull,
                 contentPadding = WorkCardFooterPadding,
                 onToggle = { inlineExpanded = !inlineExpanded },
                 minHeight = WorkCardFooterMinHeight,
@@ -740,6 +755,14 @@ internal fun FileActivityCard(
                         null
                     },
                 onClick = openFullPage,
+            )
+        }
+        if (
+            !loading && isTruncated && !showPageFooter && (preview.omitted == 0 || inlineExpanded)
+        ) {
+            SmallNote(
+                Strings.fileActivityTruncatedNote(),
+                Modifier.padding(horizontal = 10.dp).padding(bottom = 8.dp),
             )
         }
     }
@@ -903,10 +926,7 @@ internal fun FileActivityLineRow(
     modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
-    val link =
-        line.targetPath?.let { p ->
-            FileLinkTarget(path = p, startLine = line.targetLine, endLine = line.targetLine)
-        }
+    val link = line.toFileLinkTarget()
     val rowClick =
         if (link != null && onOpenLink != null) {
             Modifier.clickable(role = Role.Button) { onOpenLink(link) }

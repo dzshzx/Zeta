@@ -122,14 +122,14 @@ func (a *Page) workspaceLayout(p *chatPane, main func()) {
 			a.workspaceBar(p)
 			type focus struct {
 				tab     *workspaceTab
-				agent   *subagentView
+				top     subpage
 				offline bool
 			}
 			chatBranch(func() focus {
 				t := w.current()
-				return focus{t, t.top().agent, a.hub.Off(p.src.Backend)}
+				return focus{t, t.top(), a.hub.Off(p.src.Backend)}
 			}, func() {
-				if a.hub.Off(p.src.Backend) && (w.current() == nil || (w.current().kind != wsFileActivity && w.current().kind != wsCompaction)) {
+				if a.hub.Off(p.src.Backend) && !w.current().transient() {
 					widget.PageMessage(locales.WsOffline(), "", "", nil)
 					return
 				}

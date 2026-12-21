@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -31,14 +32,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.FileActivityKind
@@ -54,8 +52,6 @@ import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.fill8
-import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
-import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageContentScope
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
@@ -74,7 +70,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private const val MaxPageLineChars = 4_000
-private const val MaxNoWrapPx = 100_000
 
 /**
  * 只读文件工具 L3 全屏阅读页（对齐 [DiffPreviewPage] 与 [ArtifactDocumentPage]）：
@@ -147,7 +142,6 @@ internal fun FileActivityPage(
 
     val openSourceFile = {
         if (canOpenFile) {
-            onBack()
             filePreview.openFileLink(activity.fileLinkTarget(step.filePath))
         }
     }
@@ -187,13 +181,20 @@ internal fun FileActivityPage(
                 )
             }
             lines.isEmpty() -> {
-                Box(
-                    modifier =
-                        Modifier.fillMaxSize()
-                            .padding(scope.contentPadding)
-                            .padding(horizontal = 16.dp, vertical = 20.dp),
+                FileActivityPageList(
+                    path = step.filePath,
+                    isTruncated = isTruncated,
+                    totalLines = totalLines,
+                    listState = listState,
+                    scope = scope,
+                    onOpenSourceFile = if (canOpenFile) openSourceFile else null,
                 ) {
-                    SmallNote(fileActivityEmptyText(activity.kind))
+                    item(key = "empty") {
+                        SmallNote(
+                            fileActivityEmptyText(activity.kind),
+                            Modifier.padding(horizontal = 16.dp, vertical = 20.dp),
+                        )
+                    }
                 }
             }
             activity.kind == FileActivityKind.Read -> {
@@ -222,10 +223,65 @@ internal fun FileActivityPage(
                 )
             }
         }
+        if (filePreview != null && filePreview.pendingDownload != null) {
+            FilePreviewDialogs(filePreview)
+        }
     }
 }
 
-private class ReadNoWrapMetrics(val width: Dp, val maxColumns: Int)
+@Composable
+private fun FileActivityPageList(
+    path: String,
+    isTruncated: Boolean,
+    totalLines: Int,
+    listState: LazyListState,
+    scope: MiuixPageContentScope,
+    onOpenSourceFile: (() -> Unit)? = null,
+    content: LazyListScope.() -> Unit,
+) {
+    val direction = LocalLayoutDirection.current
+    val contentPadding =
+        PaddingValues(
+            top = scope.contentPadding.calculateTopPadding(),
+            bottom = scope.contentPadding.calculateBottomPadding() + 20.dp,
+        )
+    val sideMod =
+        Modifier.padding(
+            start = scope.contentPadding.calculateStartPadding(direction),
+            end = scope.contentPadding.calculateEndPadding(direction),
+        )
+
+    ProvideSelectionScrollViewport(
+        scrollable = listState,
+        contentPadding = contentPadding,
+        modifier = Modifier.fillMaxSize().then(sideMod),
+    ) {
+        TextSelectionContainer(Modifier.fillMaxSize(), scrollsInternally = true) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize().miuixPageScroll(),
+                contentPadding = contentPadding,
+            ) {
+                if (path.isNotBlank()) {
+                    item(key = "path-strip") {
+                        FilePathBar(
+                            path = path,
+                            inset = 16.dp,
+                            showDivider = true,
+                            linkPathByDefault = false,
+                        )
+                    }
+                }
+                if (isTruncated) {
+                    item(key = "truncated-banner") {
+                        FileActivityPageTruncatedBanner(totalLines, onOpenSourceFile)
+                    }
+                }
+                content()
+            }
+        }
+    }
+}
 
 @Composable
 private fun FileActivityReadPageBody(
@@ -261,147 +317,76 @@ private fun FileActivityReadPageBody(
     val gutterWidth = remember(gutterDigits) { (gutterDigits * 8 + 18).dp }
     val dividerColor = colors.fill8
     val horizontalScrollState = rememberScrollState()
-    val density = LocalDensity.current
-    val textMeasurer = rememberTextMeasurer()
-    val noWrapMetrics =
-        remember(rawTexts, mono, density, wrapLines) {
-            if (wrapLines || rawTexts.isEmpty()) {
-                ReadNoWrapMetrics(0.dp, Int.MAX_VALUE)
-            } else {
-                val charWidthPx =
-                    textMeasurer
-                        .measure("M", style = mono, maxLines = 1)
-                        .size
-                        .width
-                        .coerceAtLeast(1)
-                val maxColumns = (MaxNoWrapPx / (charWidthPx * 1.1f)).toInt()
-                var widest = ""
-                var widestCols = -1
-                var longest = ""
-                var hasOverflow = false
-                for (line in rawTexts) {
-                    val cols = estimateVisualColumns(line)
-                    if (cols > maxColumns) {
-                        hasOverflow = true
-                        continue
-                    }
-                    if (cols > widestCols) {
-                        widestCols = cols
-                        widest = line
-                    }
-                    if (line.length > longest.length) {
-                        longest = line
-                    }
-                }
-                val measuredPx =
-                    setOf(widest, longest).maxOf {
-                        textMeasurer
-                            .measure(it, style = mono, softWrap = false, maxLines = 1)
-                            .size
-                            .width
-                    }
-                val estimatedPx = (widestCols.coerceAtLeast(0) * charWidthPx * 1.05f).toInt()
-                val maxPx =
-                    if (hasOverflow) MaxNoWrapPx
-                    else maxOf(estimatedPx, measuredPx).coerceAtMost(MaxNoWrapPx)
-                ReadNoWrapMetrics(with(density) { maxPx.toDp() } + 32.dp, maxColumns)
-            }
-        }
+    val noWrapLayout = rememberNoWrapLayout(lines = rawTexts, style = mono, wrapLines = wrapLines)
 
-    val direction = LocalLayoutDirection.current
-    val contentPadding =
-        PaddingValues(
-            top = scope.contentPadding.calculateTopPadding(),
-            bottom = scope.contentPadding.calculateBottomPadding() + 20.dp,
-        )
-    val sideMod =
-        Modifier.padding(
-            start = scope.contentPadding.calculateStartPadding(direction),
-            end = scope.contentPadding.calculateEndPadding(direction),
-        )
-
-    ProvideSelectionScrollViewport(
-        scrollable = listState,
-        contentPadding = contentPadding,
-        modifier = Modifier.fillMaxSize().then(sideMod),
+    FileActivityPageList(
+        path = path,
+        isTruncated = isTruncated,
+        totalLines = totalLines,
+        listState = listState,
+        scope = scope,
+        onOpenSourceFile = onOpenSourceFile,
     ) {
-        TextSelectionContainer(Modifier.fillMaxSize(), scrollsInternally = true) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize().miuixPageScroll(),
-                contentPadding = contentPadding,
+        itemsIndexed(highlighted, key = { index, _ -> index }) { index, annotated ->
+            val lineNumber = lines[index].lineNumber
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp),
+                verticalAlignment = Alignment.Top,
             ) {
-                if (path.isNotBlank()) {
-                    item(key = "path-strip") { FileActivityPagePathStrip(path) }
-                }
-                if (isTruncated) {
-                    item(key = "truncated-banner") {
-                        FileActivityPageTruncatedBanner(totalLines, onOpenSourceFile)
+                if (hasNumbers) {
+                    DisableSelection {
+                        Text(
+                            text = lineNumber.orEmpty(),
+                            style = numberStyle,
+                            color = colors.onBackgroundVariant,
+                            textAlign = TextAlign.End,
+                            maxLines = 1,
+                            modifier =
+                                Modifier.width(gutterWidth)
+                                    .drawBehind {
+                                        val x = size.width - 0.5.dp.toPx()
+                                        drawLine(
+                                            color = dividerColor,
+                                            start = Offset(x, 0f),
+                                            end = Offset(x, size.height),
+                                            strokeWidth = 0.5.dp.toPx(),
+                                        )
+                                    }
+                                    .padding(end = 8.dp),
+                        )
                     }
                 }
-                itemsIndexed(highlighted, key = { index, _ -> index }) { index, annotated ->
-                    val lineNumber = lines[index].lineNumber
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp),
-                        verticalAlignment = Alignment.Top,
+                if (wrapLines) {
+                    SelectableText(
+                        text = annotated,
+                        style = mono,
+                        color = colors.onBackground,
+                        softWrap = true,
+                        modifier =
+                            Modifier.weight(1f)
+                                .padding(
+                                    start = if (hasNumbers) 10.dp else 16.dp,
+                                    end = 12.dp,
+                                ),
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier.weight(1f).horizontalScroll(horizontalScrollState),
                     ) {
-                        if (hasNumbers) {
-                            DisableSelection {
-                                Text(
-                                    text = lineNumber.orEmpty(),
-                                    style = numberStyle,
-                                    color = colors.onBackgroundVariant,
-                                    textAlign = TextAlign.End,
-                                    maxLines = 1,
-                                    modifier =
-                                        Modifier.width(gutterWidth)
-                                            .drawBehind {
-                                                val x = size.width - 0.5.dp.toPx()
-                                                drawLine(
-                                                    color = dividerColor,
-                                                    start = Offset(x, 0f),
-                                                    end = Offset(x, size.height),
-                                                    strokeWidth = 0.5.dp.toPx(),
-                                                )
-                                            }
-                                            .padding(end = 8.dp),
-                                )
-                            }
-                        }
-                        if (wrapLines) {
-                            SelectableText(
-                                text = annotated,
-                                style = mono,
-                                color = colors.onBackground,
-                                softWrap = true,
-                                modifier =
-                                    Modifier.weight(1f)
-                                        .padding(
-                                            start = if (hasNumbers) 10.dp else 16.dp,
-                                            end = 12.dp,
-                                        ),
-                            )
-                        } else {
-                            Box(
-                                modifier =
-                                    Modifier.weight(1f).horizontalScroll(horizontalScrollState),
-                            ) {
-                                SelectableText(
-                                    text = annotated,
-                                    style = mono,
-                                    color = colors.onBackground,
-                                    softWrap =
-                                        estimateVisualColumns(annotated.text) >
-                                            noWrapMetrics.maxColumns,
-                                    modifier =
-                                        Modifier.width(noWrapMetrics.width)
-                                            .padding(
-                                                start = if (hasNumbers) 10.dp else 16.dp,
-                                                end = 16.dp,
-                                            ),
-                                )
-                            }
-                        }
+                        SelectableText(
+                            text = annotated,
+                            style = mono,
+                            color = colors.onBackground,
+                            softWrap =
+                                noWrapLayout.hasOverflow &&
+                                    estimateVisualColumns(annotated.text) > noWrapLayout.maxColumns,
+                            modifier =
+                                Modifier.width(noWrapLayout.width)
+                                    .padding(
+                                        start = if (hasNumbers) 10.dp else 16.dp,
+                                        end = 16.dp,
+                                    ),
+                        )
                     }
                 }
             }
@@ -424,201 +409,134 @@ private fun FileActivityListPageBody(
     val colors = MiuixTheme.colorScheme
     val mono = MiuixTheme.textStyles.footnote1.mono()
     val numberStyle = remember(mono) { mono.copy(fontFeatureSettings = "tnum") }
-    val direction = LocalLayoutDirection.current
-    val contentPadding =
-        PaddingValues(
-            top = scope.contentPadding.calculateTopPadding(),
-            bottom = scope.contentPadding.calculateBottomPadding() + 20.dp,
-        )
-    val sideMod =
-        Modifier.padding(
-            start = scope.contentPadding.calculateStartPadding(direction),
-            end = scope.contentPadding.calculateEndPadding(direction),
-        )
-
-    ProvideSelectionScrollViewport(
-        scrollable = listState,
-        contentPadding = contentPadding,
-        modifier = Modifier.fillMaxSize().then(sideMod),
-    ) {
-        TextSelectionContainer(Modifier.fillMaxSize(), scrollsInternally = true) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize().miuixPageScroll(),
-                contentPadding = contentPadding,
-            ) {
-                if (path.isNotBlank()) {
-                    item(key = "path-strip") { FileActivityPagePathStrip(path) }
-                }
-                if (isTruncated) {
-                    item(key = "truncated-banner") {
-                        FileActivityPageTruncatedBanner(totalLines)
-                    }
-                }
-                itemsIndexed(lines, key = { index, _ -> index }) { index, line ->
-                    val link =
-                        line.targetPath?.let { p ->
-                            FileLinkTarget(
-                                path = p,
-                                startLine = line.targetLine,
-                                endLine = line.targetLine,
-                            )
-                        }
-                    val clickableMod =
-                        if (link != null && onOpenLink != null) {
-                            Modifier.clickable(role = Role.Button) { onOpenLink(link) }
-                        } else {
-                            Modifier
-                        }
-                    when (kind) {
-                        FileActivityKind.Grep -> {
-                            Column(
-                                modifier =
-                                    Modifier.fillMaxWidth()
-                                        .then(clickableMod)
-                                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                Text(
-                                    text = line.primary,
-                                    style = numberStyle,
-                                    color =
-                                        if (link != null && onOpenLink != null) colors.primary
-                                        else colors.onSurfaceVariantSummary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.MiddleEllipsis,
-                                )
-                                if (line.secondary != null) {
-                                    SelectableText(
-                                        text = line.secondary,
-                                        style = mono,
-                                        color = colors.onBackground,
-                                        softWrap = wrapLines,
-                                        maxLines = if (wrapLines) Int.MAX_VALUE else 1,
-                                        overflow =
-                                            if (wrapLines) TextOverflow.Clip
-                                            else TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-                            if (index < lines.lastIndex) {
-                                Box(Modifier.padding(horizontal = 16.dp)) { WorkCardDivider() }
-                            }
-                        }
-                        FileActivityKind.Glob,
-                        FileActivityKind.ListDirectory -> {
-                            Row(
-                                modifier =
-                                    Modifier.fillMaxWidth()
-                                        .then(clickableMod)
-                                        .padding(horizontal = 16.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Icon(
-                                    imageVector =
-                                        if (line.isDirectory) MiuixSymbolIcons.Folder
-                                        else MiuixSymbolIcons.File,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                    tint = colors.onSurfaceVariantSummary,
-                                )
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(1.dp),
-                                ) {
-                                    Text(
-                                        text = line.primary,
-                                        style = mono,
-                                        color = colors.onBackground,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.MiddleEllipsis,
-                                    )
-                                    if (line.secondary != null) {
-                                        Text(
-                                            text = line.secondary,
-                                            style =
-                                                MiuixTheme.textStyles.footnote2.copy(
-                                                    fontFamily = MonoFont,
-                                                    fontSize = 11.sp,
-                                                    fontFeatureSettings = "tnum",
-                                                ),
-                                            color = colors.onSurfaceVariantSummary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
-                                if (link != null && onOpenLink != null) {
-                                    Icon(
-                                        imageVector = MiuixSymbolIcons.ChevronForward,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(14.dp),
-                                        tint = colors.onBackgroundVariant,
-                                    )
-                                }
-                            }
-                            if (index < lines.lastIndex) {
-                                Box(Modifier.padding(horizontal = 16.dp)) { WorkCardDivider() }
-                            }
-                        }
-                        else -> {
-                            Row(
-                                modifier =
-                                    Modifier.fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.Top,
-                            ) {
-                                SelectableText(
-                                    text = line.primary,
-                                    style = mono,
-                                    color = colors.onBackground,
-                                    softWrap = true,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun FileActivityPagePathStrip(path: String) {
-    val colors = MiuixTheme.colorScheme
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier =
-                Modifier.fillMaxWidth()
-                    .padding(start = 16.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            CopyPathMenu(path = path, modifier = Modifier.weight(1f)) {
-                Text(
-                    text = path,
-                    style =
-                        MiuixTheme.textStyles.footnote2.copy(
-                            fontFamily = MonoFont,
-                            fontSize = 11.5.sp,
-                        ),
-                    color = colors.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.MiddleEllipsis,
-                )
-            }
-            CopyIconButton(
-                text = path,
-                size = IconButtonSize.Mini,
-                tint = colors.onSurfaceVariantSummary,
-                contentDescription = Strings.chatCopyFilePath(),
-                icon = copyPathButtonIcon,
-                clipLabel = "path",
+    val footnote2 = MiuixTheme.textStyles.footnote2
+    val metaStyle =
+        remember(footnote2) {
+            footnote2.copy(
+                fontFamily = MonoFont,
+                fontSize = 11.sp,
+                fontFeatureSettings = "tnum",
             )
         }
-        WorkCardDivider()
+
+    FileActivityPageList(
+        path = path,
+        isTruncated = isTruncated,
+        totalLines = totalLines,
+        listState = listState,
+        scope = scope,
+    ) {
+        itemsIndexed(lines, key = { index, _ -> index }) { index, line ->
+            val link = line.toFileLinkTarget()
+            val clickableMod =
+                if (link != null && onOpenLink != null) {
+                    Modifier.clickable(role = Role.Button) { onOpenLink(link) }
+                } else {
+                    Modifier
+                }
+            when (kind) {
+                FileActivityKind.Grep -> {
+                    Column(
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .then(clickableMod)
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = line.primary,
+                            style = numberStyle,
+                            color =
+                                if (link != null && onOpenLink != null) colors.primary
+                                else colors.onSurfaceVariantSummary,
+                            maxLines = 1,
+                            overflow = TextOverflow.MiddleEllipsis,
+                        )
+                        if (line.secondary != null) {
+                            SelectableText(
+                                text = line.secondary,
+                                style = mono,
+                                color = colors.onBackground,
+                                softWrap = wrapLines,
+                                maxLines = if (wrapLines) Int.MAX_VALUE else 1,
+                                overflow =
+                                    if (wrapLines) TextOverflow.Clip else TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    if (index < lines.lastIndex) {
+                        Box(Modifier.padding(horizontal = 16.dp)) { WorkCardDivider() }
+                    }
+                }
+                FileActivityKind.Glob,
+                FileActivityKind.ListDirectory -> {
+                    Row(
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .then(clickableMod)
+                                .padding(horizontal = 16.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            imageVector =
+                                if (line.isDirectory) MiuixSymbolIcons.Folder
+                                else MiuixSymbolIcons.File,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = colors.onSurfaceVariantSummary,
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(1.dp),
+                        ) {
+                            Text(
+                                text = line.primary,
+                                style = mono,
+                                color = colors.onBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.MiddleEllipsis,
+                            )
+                            if (line.secondary != null) {
+                                Text(
+                                    text = line.secondary,
+                                    style = metaStyle,
+                                    color = colors.onSurfaceVariantSummary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        if (link != null && onOpenLink != null) {
+                            Icon(
+                                imageVector = MiuixSymbolIcons.ChevronForward,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp),
+                                tint = colors.onBackgroundVariant,
+                            )
+                        }
+                    }
+                    if (index < lines.lastIndex) {
+                        Box(Modifier.padding(horizontal = 16.dp)) { WorkCardDivider() }
+                    }
+                }
+                else -> {
+                    Row(
+                        modifier =
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        SelectableText(
+                            text = line.primary,
+                            style = mono,
+                            color = colors.onBackground,
+                            softWrap = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

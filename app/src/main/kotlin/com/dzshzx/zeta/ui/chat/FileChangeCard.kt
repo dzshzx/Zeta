@@ -150,6 +150,7 @@ internal fun FilePathBar(
     label: String? = null,
     inset: Dp = 8.dp,
     showDivider: Boolean = false,
+    linkPathByDefault: Boolean = true,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val hasPath = path.isNotBlank()
@@ -178,7 +179,7 @@ internal fun FilePathBar(
                 )
             }
             if (hasPath) {
-                val openFileLink = LocalOpenFileLink.current
+                val openFileLink = if (linkPathByDefault) LocalOpenFileLink.current else null
                 CopyPathMenu(path = path, modifier = Modifier.weight(1f)) {
                     Text(
                         text = path,

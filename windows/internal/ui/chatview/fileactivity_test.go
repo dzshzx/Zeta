@@ -672,3 +672,87 @@ func TestFileActivityThreeTierThresholds(t *testing.T) {
 		t.Fatalf("长结果底栏应触发 OpenFileActivity(st-long)，实际 %q", inspectedID)
 	}
 }
+
+func TestFileActivityDegradedInlineExpandAndTruncatedNoInspectFallback(t *testing.T) {
+	// 1. 仅接旧版 LoadToolDetail（full=true 返回 Degraded=true 且无 Result/View）时，原位展开绝不能把已有预览清空。
+	ch := New()
+	ch.LoadToolDetail = func(stepID, locale string) (string, *items.Diff, error) {
+		return `{"path":"/w/deg.go"}`, nil, nil
+	}
+	ch.OpenFileActivity = func(items.Step) {}
+	ch.SetItems([]items.Item{{
+		Kind: items.Work,
+		ID:   "wk-deg-inline",
+		Steps: []items.Step{{
+			Kind:           items.Tool,
+			ID:             "st-deg-mid",
+			Name:           "Read",
+			Title:          "读 deg.go",
+			Icon:           "code",
+			Path:           "/w/deg.go",
+			Status:         items.ToolSuccess,
+			HasDetail:      true,
+			ResultInDetail: true,
+			FileActivity:   &items.FileActivity{Kind: items.FileActivityRead, StartLine: 1, EndLine: 20, TotalLines: 20},
+		}},
+	}})
+	// 预置 L2 预览在 toolDetails 缓存里，模拟仅 full=true 走旧适配器降级。
+	ch.toolDetails["st-deg-mid"] = &DetailEntry{
+		id:             "st-deg-mid",
+		resultInDetail: true,
+		done:           true,
+		val: ToolDetailValue{
+			FileActivityView: &items.FileActivityView{
+				Kind: items.FileActivityRead,
+				ReadLines: []items.FileActivityReadLine{
+					{Num: 1, Text: "keep-head-line"},
+					{Num: 20, Text: "keep-tail-line"},
+				},
+				HeadCount: 1,
+				Omitted:   18,
+			},
+		},
+	}
+	ch.flag("work:wk-deg-inline", false).Set(true)
+	ch.flag("step:st-deg-mid", false).Set(true)
+	tt := tester.New(t, func() {
+		ui.Box().Style().Children(func() { ch.View() })
+	}, 900, 800)
+	tt.Frame()
+	uitest.Click(t, tt, locales.ChatFileActExpandAllLines(20))
+	ch.detailPending.Wait()
+	tt.Frame()
+	if !tt.HasText("keep-head-line") || !tt.HasText("keep-tail-line") {
+		t.Fatalf("降级 full=true 不应清空已有预览：%q", tt.Texts())
+	}
+
+	// 2. 未接线 OpenFileActivity 且 Truncated=true 时，底栏仍须给出纯文本截断提示。
+	ch2 := New()
+	ch2.SetItems([]items.Item{{
+		Kind: items.Work,
+		ID:   "wk-trunc-noinspect",
+		Steps: []items.Step{{
+			Kind:         items.Tool,
+			ID:           "st-trunc",
+			Name:         "Read",
+			Title:        "读 trunc.go",
+			Icon:         "code",
+			Path:         "/w/trunc.go",
+			Status:       items.ToolSuccess,
+			FileActivity: &items.FileActivity{Kind: items.FileActivityRead, StartLine: 1, EndLine: 3, TotalLines: 100, Truncated: true},
+			FileActivityPreview: &items.FileActivityView{
+				Kind:      items.FileActivityRead,
+				ReadLines: []items.FileActivityReadLine{{Num: 1, Text: "trunc-head"}},
+			},
+		}},
+	}})
+	ch2.flag("work:wk-trunc-noinspect", false).Set(true)
+	ch2.flag("step:st-trunc", false).Set(true)
+	tt2 := tester.New(t, func() {
+		ui.Box().Style().Children(func() { ch2.View() })
+	}, 900, 600)
+	tt2.Frame()
+	if !tt2.HasText(locales.ChatFileActFullTruncatedSimple()) {
+		t.Fatalf("无 OpenFileActivity 且截断时应展示截断提示：%q", tt2.Texts())
+	}
+}

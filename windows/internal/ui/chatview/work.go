@@ -847,15 +847,22 @@ func (ch *Chat) asyncStepDetailValue(stepID, locale string, running, resultInDet
 	return ch.asyncStepDetailValueWithFull(stepID, locale, running, resultInDetail, needDiff, false, detailVer)
 }
 
-func (ch *Chat) asyncStepDetailValueWithFull(stepID, locale string, running, resultInDetail, needDiff, full bool, detailVer string) (ToolDetailValue, bool) {
+func (ch *Chat) detailEntryMap(full bool) map[string]*DetailEntry {
+	if full {
+		if ch.toolDetailsFull == nil {
+			ch.toolDetailsFull = map[string]*DetailEntry{}
+		}
+		return ch.toolDetailsFull
+	}
 	if ch.toolDetails == nil {
 		ch.toolDetails = map[string]*DetailEntry{}
 	}
-	cacheKey := stepID
-	if full {
-		cacheKey = "full:" + stepID
-	}
-	prev := ch.toolDetails[cacheKey]
+	return ch.toolDetails
+}
+
+func (ch *Chat) asyncStepDetailValueWithFull(stepID, locale string, running, resultInDetail, needDiff, full bool, detailVer string) (ToolDetailValue, bool) {
+	entries := ch.detailEntryMap(full)
+	prev := entries[stepID]
 	if prev != nil && (prev.resultInDetail != resultInDetail || !prev.compatible(detailVer, running)) {
 		prev = nil
 	}
@@ -881,7 +888,7 @@ func (ch *Chat) asyncStepDetailValueWithFull(stepID, locale string, running, res
 	}
 	if prev == nil && useStore {
 		if cached, ok := ch.ToolDetails.Get(key); ok {
-			ch.toolDetails[cacheKey] = &DetailEntry{
+			entries[stepID] = &DetailEntry{
 				resultInDetail: resultInDetail,
 				detailVer:      detailVer,
 				id:             stepID,
@@ -921,7 +928,7 @@ func (ch *Chat) asyncStepDetailValueWithFull(stepID, locale string, running, res
 	}
 	entry := startDetailValue(stepID, locale, detailVer, running, ch.Now, &ch.detailPending, load)
 	entry.resultInDetail = resultInDetail
-	ch.toolDetails[cacheKey] = entry
+	entries[stepID] = entry
 	return ToolDetailValue{}, true
 }
 

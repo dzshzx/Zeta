@@ -930,53 +930,7 @@ internal fun ArtifactPlainTextBody(
     val highlightBg = colors.codeLineHighlight
     val highlightBar = colors.codeLineHighlightBar
     val dividerColor = colors.fill8
-    val density = LocalDensity.current
-    val textMeasurer = rememberTextMeasurer()
-    val noWrapLayout =
-        remember(lines, mono, density, wrapLines) {
-            if (wrapLines || lines.isEmpty()) {
-                NoWrapLayout(0.dp, Int.MAX_VALUE)
-            } else {
-                val charWidthPx =
-                    textMeasurer
-                        .measure("M", style = mono, maxLines = 1)
-                        .size
-                        .width
-                        .coerceAtLeast(1)
-                // 压缩过的代码一行能有几十万字，超过的行按最大宽度折行，也不拿去量
-                val maxColumns = (MAX_NO_WRAP_WIDTH_PX / (charWidthPx * 1.1f)).toInt()
-                var widest = ""
-                var widestCols = -1
-                var longest = ""
-                var hasOverflow = false
-                for (line in lines) {
-                    val cols = estimateVisualColumns(line)
-                    if (cols > maxColumns) {
-                        hasOverflow = true
-                        continue
-                    }
-                    if (cols > widestCols) {
-                        widestCols = cols
-                        widest = line
-                    }
-                    if (line.length > longest.length) {
-                        longest = line
-                    }
-                }
-                val measuredPx =
-                    setOf(widest, longest).maxOf {
-                        textMeasurer
-                            .measure(it, style = mono, softWrap = false, maxLines = 1)
-                            .size
-                            .width
-                    }
-                val estimatedPx = (widestCols.coerceAtLeast(0) * charWidthPx * 1.05f).toInt()
-                val maxPx =
-                    if (hasOverflow) MAX_NO_WRAP_WIDTH_PX
-                    else maxOf(estimatedPx, measuredPx).coerceAtMost(MAX_NO_WRAP_WIDTH_PX)
-                NoWrapLayout(with(density) { maxPx.toDp() } + 32.dp, maxColumns)
-            }
-        }
+    val noWrapLayout = rememberNoWrapLayout(lines = lines, style = mono, wrapLines = wrapLines)
 
     var viewportHeightPx by remember { mutableIntStateOf(0) }
     // 只在打开时跳一次：旋转屏幕或切换折行会改变高度，不能把滚走的用户拉回来
@@ -1066,8 +1020,9 @@ internal fun ArtifactPlainTextBody(
                                         style = mono,
                                         color = colors.onBackground,
                                         softWrap =
-                                            estimateVisualColumns(annotatedLine.text) >
-                                                noWrapLayout.maxColumns,
+                                            noWrapLayout.hasOverflow &&
+                                                estimateVisualColumns(annotatedLine.text) >
+                                                    noWrapLayout.maxColumns,
                                         modifier =
                                             Modifier.width(noWrapLayout.width)
                                                 .padding(start = 10.dp, end = 12.dp),
@@ -1108,10 +1063,60 @@ internal fun ArtifactPlainTextBody(
 }
 
 /** 不折行时的排版：每行共用的宽度 [width]，超过 [maxColumns] 列的行仍然折行。 */
-private class NoWrapLayout(val width: Dp, val maxColumns: Int)
+internal class NoWrapLayout(val width: Dp, val maxColumns: Int, val hasOverflow: Boolean)
 
 /** Compose 的固定宽度到 262143 px 会直接抛异常，留足余量。 */
-private const val MAX_NO_WRAP_WIDTH_PX = 100_000
+internal const val MAX_NO_WRAP_WIDTH_PX = 100_000
+
+@Composable
+internal fun rememberNoWrapLayout(
+    lines: List<String>,
+    style: androidx.compose.ui.text.TextStyle,
+    wrapLines: Boolean,
+): NoWrapLayout {
+    val density = LocalDensity.current
+    val textMeasurer = rememberTextMeasurer()
+    return remember(lines, style, density, wrapLines) {
+        if (wrapLines || lines.isEmpty()) {
+            NoWrapLayout(0.dp, Int.MAX_VALUE, hasOverflow = false)
+        } else {
+            val charWidthPx =
+                textMeasurer.measure("M", style = style, maxLines = 1).size.width.coerceAtLeast(1)
+            // 压缩过的代码一行能有几十万字，超过的行按最大宽度折行，也不拿去量
+            val maxColumns = (MAX_NO_WRAP_WIDTH_PX / (charWidthPx * 1.1f)).toInt()
+            var widest = ""
+            var widestCols = -1
+            var longest = ""
+            var hasOverflow = false
+            for (line in lines) {
+                val cols = estimateVisualColumns(line)
+                if (cols > maxColumns) {
+                    hasOverflow = true
+                    continue
+                }
+                if (cols > widestCols) {
+                    widestCols = cols
+                    widest = line
+                }
+                if (line.length > longest.length) {
+                    longest = line
+                }
+            }
+            val measuredPx =
+                setOf(widest, longest).maxOf {
+                    textMeasurer
+                        .measure(it, style = style, softWrap = false, maxLines = 1)
+                        .size
+                        .width
+                }
+            val estimatedPx = (widestCols.coerceAtLeast(0) * charWidthPx * 1.05f).toInt()
+            val maxPx =
+                if (hasOverflow) MAX_NO_WRAP_WIDTH_PX
+                else maxOf(estimatedPx, measuredPx).coerceAtMost(MAX_NO_WRAP_WIDTH_PX)
+            NoWrapLayout(with(density) { maxPx.toDp() } + 32.dp, maxColumns, hasOverflow)
+        }
+    }
+}
 
 internal fun estimateVisualColumns(line: String, maxChars: Int = line.length): Int {
     val limit = minOf(line.length, maxChars)

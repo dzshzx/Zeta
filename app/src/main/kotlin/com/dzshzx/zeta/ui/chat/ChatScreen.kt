@@ -112,14 +112,21 @@ fun ChatScreen(
                 },
         ) {
             Box(Modifier.fillMaxSize()) {
+                val visibleCompaction =
+                    (flow.visibleOverlay(
+                            usable = usable,
+                            hasItems = conversation.hasItems,
+                            paneOpen = paneOpen,
+                            pending = conversation.pending,
+                        ) as? ChatOverlay.Compaction)
+                        ?.notice
                 ProvidePageOcclusion(
                     occluded = {
                         (flow.overlay is ChatOverlay.RemoteDirPicker &&
                             remoteDirTransition.isSettledVisible) ||
                             (flow.overlay is ChatOverlay.Relogin &&
                                 reloginTransition.isSettledVisible) ||
-                            (flow.overlay is ChatOverlay.Compaction &&
-                                compactionTransition.isSettledVisible) ||
+                            (visibleCompaction != null && compactionTransition.isSettledVisible) ||
                             filePreview.hasOverlayOpen
                     },
                 ) {
@@ -225,6 +232,7 @@ fun ChatScreen(
                 )
                 ChatCompactionOverlay(
                     conversation = conversation,
+                    notice = visibleCompaction,
                     flow = flow,
                     state = compactionTransition,
                 )

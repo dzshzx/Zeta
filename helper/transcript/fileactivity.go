@@ -170,9 +170,12 @@ func deriveFileActivity(s *Step, in map[string]any) *FileActivity {
 	if clipped {
 		fa.Truncated = true
 	}
-	switch kind {
-	case FileActivityRead:
+	if kind == FileActivityRead {
 		fillReadActivity(fa, raw, clipped, s.fileMeta)
+		return fa
+	}
+	raw = stripAgyTimestampHeader(raw)
+	switch kind {
 	case FileActivityGrep:
 		fillGrepActivity(fa, raw, s.fileMeta)
 	case FileActivityGlob:
@@ -330,7 +333,7 @@ func fillGrepActivity(fa *FileActivity, raw string, meta *ToolUseResult) {
 		}
 		return
 	}
-	clean := strings.TrimSpace(stripAgyTimestampHeader(raw))
+	clean := strings.TrimSpace(raw)
 	if clean == "" || isEmptySearchText(clean) {
 		return
 	}
@@ -365,7 +368,7 @@ func fillGlobActivity(fa *FileActivity, raw string, meta *ToolUseResult) {
 		}
 		return
 	}
-	clean := strings.TrimSpace(stripAgyTimestampHeader(raw))
+	clean := strings.TrimSpace(raw)
 	if clean == "" || isEmptySearchText(clean) {
 		return
 	}
@@ -381,7 +384,7 @@ func fillGlobActivity(fa *FileActivity, raw string, meta *ToolUseResult) {
 }
 
 func fillListDirActivity(fa *FileActivity, raw string) {
-	clean := strings.TrimSpace(stripAgyTimestampHeader(raw))
+	clean := strings.TrimSpace(raw)
 	if clean == "" {
 		return
 	}
@@ -434,9 +437,11 @@ func deriveFileActivityPreview(s *Step) *FileActivityView {
 func ParseFileActivityView(kind FileActivityKind, body string, startLine int, previewOnly bool) *FileActivityView {
 	raw, _ := strings.CutSuffix(body, fsutil.TruncMark)
 	raw = strings.TrimRight(raw, "\r\n")
-	switch kind {
-	case FileActivityRead:
+	if kind == FileActivityRead {
 		return parseReadView(raw, startLine, previewOnly)
+	}
+	raw = stripAgyTimestampHeader(raw)
+	switch kind {
 	case FileActivityGrep:
 		return parseGrepView(raw, previewOnly)
 	case FileActivityGlob:
@@ -461,23 +466,13 @@ type indexedViewLine struct {
 }
 
 // sampleViewLines 流式遍历文本并可选头尾采样：总行数 <= FileActivityPreviewMax 或非 previewOnly 时保留全部。
-func sampleViewLines(body string, previewOnly bool, skipFirst func(string) bool, keep func(string) bool) (head, tail []indexedViewLine, omitted int) {
-	first := true
+func sampleViewLines(body string, previewOnly bool) (head, tail []indexedViewLine, omitted int) {
 	idx := 0
 	keepAll := true
 	var all []indexedViewLine
 	var ring [FileActivityPreviewTail]indexedViewLine
 	ringPos := 0
 	forEachLine(body, func(raw string) {
-		if first {
-			first = false
-			if skipFirst != nil && skipFirst(raw) {
-				return
-			}
-		}
-		if keep != nil && !keep(raw) {
-			return
-		}
 		entry := indexedViewLine{idx: idx, text: raw}
 		idx++
 		if keepAll {
@@ -582,32 +577,25 @@ func stripAgyTimestampHeader(raw string) string {
 }
 
 func stripAgyReadPreamble(raw string) (body string, start, end, total int, partial, ok bool) {
-	rest := raw
-	for step := range 3 {
-		line := rest
-		after := ""
-		if nl := strings.IndexByte(rest, '\n'); nl >= 0 {
-			line = rest[:nl]
-			after = rest[nl+1:]
-		}
-		trimmed := strings.TrimSpace(line)
-		if m := agyShowingLinesRe.FindStringSubmatch(trimmed); len(m) == 4 {
-			a, _ := strconv.Atoi(m[1])
-			b, _ := strconv.Atoi(m[2])
-			c, _ := strconv.Atoi(m[3])
-			return after, a, b, c, false, true
-		}
-		if m := agyPartialReadRe.FindStringSubmatch(trimmed); len(m) == 4 {
-			a, _ := strconv.Atoi(m[1])
-			b, _ := strconv.Atoi(m[2])
-			c, _ := strconv.Atoi(m[3])
-			return after, a, b, c, true, true
-		}
-		if step < 2 && (strings.HasPrefix(trimmed, "Created At:") || strings.HasPrefix(trimmed, "Completed At:")) && after != "" {
-			rest = after
-			continue
-		}
-		break
+	rest := stripAgyTimestampHeader(raw)
+	line := rest
+	after := ""
+	if nl := strings.IndexByte(rest, '\n'); nl >= 0 {
+		line = rest[:nl]
+		after = rest[nl+1:]
+	}
+	trimmed := strings.TrimSpace(line)
+	if m := agyShowingLinesRe.FindStringSubmatch(trimmed); len(m) == 4 {
+		a, _ := strconv.Atoi(m[1])
+		b, _ := strconv.Atoi(m[2])
+		c, _ := strconv.Atoi(m[3])
+		return after, a, b, c, false, true
+	}
+	if m := agyPartialReadRe.FindStringSubmatch(trimmed); len(m) == 4 {
+		a, _ := strconv.Atoi(m[1])
+		b, _ := strconv.Atoi(m[2])
+		c, _ := strconv.Atoi(m[3])
+		return after, a, b, c, true, true
 	}
 	return raw, 0, 0, 0, false, false
 }
@@ -633,7 +621,7 @@ func parseReadView(raw string, startLine int, previewOnly bool) *FileActivityVie
 			return &FileActivityView{Kind: FileActivityRead, Empty: true}
 		}
 	}
-	headRaw, tailRaw, omitted := sampleViewLines(raw, previewOnly, nil, nil)
+	headRaw, tailRaw, omitted := sampleViewLines(raw, previewOnly)
 	if len(headRaw) == 0 && len(tailRaw) == 0 {
 		return &FileActivityView{Kind: FileActivityRead, Empty: true}
 	}
@@ -685,7 +673,6 @@ func parseGrepLine(line string, previewOnly bool) (FileActivityGrepEntry, bool) 
 }
 
 func parseGrepView(raw string, previewOnly bool) *FileActivityView {
-	raw = stripAgyTimestampHeader(raw)
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" || isEmptySearchText(trimmed) {
 		return &FileActivityView{Kind: FileActivityGrep, Empty: true}
@@ -701,7 +688,6 @@ func parseGrepView(raw string, previewOnly bool) *FileActivityView {
 }
 
 func parseGlobView(raw string, previewOnly bool) *FileActivityView {
-	raw = stripAgyTimestampHeader(raw)
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" || isEmptySearchText(trimmed) {
 		return &FileActivityView{Kind: FileActivityGlob, Empty: true}
@@ -747,7 +733,6 @@ func parseDirViewLine(ln string, previewOnly bool) FileActivityDirEntry {
 }
 
 func parseListDirView(raw string, previewOnly bool) *FileActivityView {
-	raw = stripAgyTimestampHeader(raw)
 	if strings.TrimSpace(raw) == "" {
 		return &FileActivityView{Kind: FileActivityListDir, Empty: true}
 	}
@@ -776,7 +761,6 @@ func parseStatViewLine(ln string, previewOnly bool) FileActivityStatField {
 }
 
 func parseStatViewWithKind(kind FileActivityKind, raw string, previewOnly bool) *FileActivityView {
-	raw = stripAgyTimestampHeader(raw)
 	if strings.TrimSpace(raw) == "" {
 		return &FileActivityView{Kind: kind, Empty: true}
 	}

@@ -22215,22 +22215,6 @@ func (msgs Messages) ChatFileActOpenInWorkspace() string {
 	return Catalog.Format(msgs.locale, "chatFileActOpenInWorkspace", nil)
 }
 
-// ChatFileActTruncatedHint says "预览已截断，可查看完整内容"
-// in the language the app shows.
-//
-// 文件活动 L2 预览卡底部的截断提示。
-func ChatFileActTruncatedHint() string {
-	return i18n.Say(func(l string) string { return In(l).ChatFileActTruncatedHint() })
-}
-
-// ChatFileActTruncatedHint says "预览已截断，可查看完整内容"
-// in the language of msgs.
-//
-// 文件活动 L2 预览卡底部的截断提示。
-func (msgs Messages) ChatFileActTruncatedHint() string {
-	return Catalog.Format(msgs.locale, "chatFileActTruncatedHint", nil)
-}
-
 // ChatFileActFullTruncated says "内容较长，仅展示前段（共 {lines} 行，{size}）"
 // in the language the app shows.
 //

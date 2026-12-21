@@ -152,8 +152,9 @@ type Chat struct {
 	extraChanges map[string][]*changeView
 	// details 是展开过的各步工具调用展开后的文字（按步骤的 id），条目换掉时丢掉对应的，界面语言变了时重算。
 	details map[string]detailText
-	// toolDetails 按步骤编号缓存经 LoadToolDetail 异步取回的工具核心详情，在同一会话内复用。
+	// toolDetails / toolDetailsFull 按步骤编号分别缓存预览与全量工具核心详情，在同一会话内复用。
 	toolDetails       map[string]*DetailEntry
+	toolDetailsFull   map[string]*DetailEntry
 	detailPending     sync.WaitGroup
 	outputWatchRefs   map[string]int
 	outputWatchActive map[string]bool
@@ -187,7 +188,7 @@ const loadAhead = 3
 // （列表的位置、折叠卡的展开与否、取过的图都跟着对话走）。
 func New() *Chat {
 	ch := &Chat{open: map[string]*ui.Signal[bool]{}, changes: map[string]*changeView{}, extraChanges: map[string][]*changeView{}, rounds: map[string]int{}, allowed: map[string]bool{},
-		details: map[string]detailText{}, toolDetails: map[string]*DetailEntry{}, outputWatchRefs: map[string]int{}, outputWatchActive: map[string]bool{},
+		details: map[string]detailText{}, toolDetails: map[string]*DetailEntry{}, toolDetailsFull: map[string]*DetailEntry{}, outputWatchRefs: map[string]int{}, outputWatchActive: map[string]bool{},
 		marks: map[string]*widget.MarkdownCache{}, MermaidCache: NewMermaidCache(0), fallbackImages: NewImageStore(0),
 		saved: map[string]string{}, thumbnails: map[string]ui.Element{}, workLen: map[string]int{}, workRunning: map[int]ui.Element{},
 		wrapFallback: true, scroll: ui.NewScrollState(), streams: map[string]*ui.Signal[string]{}, revision: ui.NewSignal(uint64(0)), hidden: ui.NewSignal(""), pendingRow: -1}
@@ -421,6 +422,9 @@ func (ch *Chat) forgetStep(s items.Step) {
 	delete(ch.details, s.ID)
 	if e := ch.toolDetails[s.ID]; e != nil && e.staleWhenUpdated() {
 		delete(ch.toolDetails, s.ID)
+	}
+	if e := ch.toolDetailsFull[s.ID]; e != nil && e.staleWhenUpdated() {
+		delete(ch.toolDetailsFull, s.ID)
 	}
 }
 

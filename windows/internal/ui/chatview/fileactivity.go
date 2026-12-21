@@ -193,6 +193,35 @@ func FileActivityPlainLines(text string) []string {
 	return out
 }
 
+func countPlainLines(text string) int {
+	trimmed := strings.TrimRight(text, "\r\n")
+	if trimmed == "" {
+		return 0
+	}
+	return strings.Count(trimmed, "\n") + 1
+}
+
+type fileActivityParseCache struct {
+	text      string
+	kind      items.FileActivityKind
+	startLine int
+	view      *items.FileActivityView
+}
+
+func (c *fileActivityParseCache) parse(kind items.FileActivityKind, text string, startLine int) *items.FileActivityView {
+	if c != nil && c.view != nil && c.text == text && c.kind == kind && c.startLine == startLine {
+		return c.view
+	}
+	parsed := items.ParseFileActivityView(kind, text, startLine, false)
+	if c != nil {
+		c.text = text
+		c.kind = kind
+		c.startLine = startLine
+		c.view = parsed
+	}
+	return parsed
+}
+
 func fileActivityViewTotal(view *items.FileActivityView) (visible, omitted, total int) {
 	if view == nil || view.Empty {
 		return 0, 0, 0
@@ -229,6 +258,8 @@ type fileActivitySnap struct {
 	copyText        string
 	errText         string
 	pending         bool
+	expandPending   bool
+	expandFallback  bool
 	truncated       bool
 	omitted         int
 	totalCount      int
@@ -237,7 +268,7 @@ type fileActivitySnap struct {
 	wrap            bool
 }
 
-func (ch *Chat) fileActivitySnapshot(s items.Step, locale string, inlineExpanded bool) fileActivitySnap {
+func (ch *Chat) fileActivitySnapshot(s items.Step, locale string, inlineExpanded bool, parseCache *fileActivityParseCache) fileActivitySnap {
 	fa := s.FileActivity
 	truncated := fa != nil && fa.Truncated
 	var val ToolDetailValue
@@ -250,14 +281,22 @@ func (ch *Chat) fileActivitySnapshot(s items.Step, locale string, inlineExpanded
 	if view == nil && (!s.ResultInDetail || !ch.hasToolDetailLoader()) {
 		view = s.FileActivityPreview
 	}
+	var basePlain string
+	basePlainComputed := false
+	getBasePlain := func() string {
+		if !basePlainComputed {
+			basePlain = FileActivityPlainText(s, val, locale)
+			basePlainComputed = true
+		}
+		return basePlain
+	}
 	var fallbackText string
 	if view == nil && !pending {
-		fallbackText = FileActivityPlainText(s, val, locale)
+		fallbackText = getBasePlain()
 	}
 	_, omitted, totalCount := fileActivityViewTotal(view)
 	if view == nil && fallbackText != "" {
-		lines := FileActivityPlainLines(fallbackText)
-		totalCount = len(lines)
+		totalCount = countPlainLines(fallbackText)
 		if totalCount > fileActivityPlainPreviewMax {
 			omitted = totalCount - fileActivityPlainPreviewHead - fileActivityPlainPreviewTail
 		}
@@ -266,21 +305,41 @@ func (ch *Chat) fileActivitySnapshot(s items.Step, locale string, inlineExpanded
 	activeView := view
 	activeVal := val
 	activeFallback := fallbackText
+	valReplaced := false
+	expandPending := false
+	expandFallback := false
 	if inlineExpanded && canInlineExpand && omitted > 0 {
 		if ch.hasToolDetailLoader() && s.ID != "" && s.HasDetail && s.ResultInDetail && s.Status != items.ToolRunning {
 			fullVal, fullPending := ch.asyncStepDetailValueWithFull(s.ID, locale, false, s.ResultInDetail, false, true, s.DetailVer)
-			if !fullPending && (fullVal.FileActivityView != nil || fullVal.Result != "" || fullVal.Text != "") {
-				activeVal = fullVal
-				activeView = fullVal.FileActivityView
-				if activeView == nil {
-					activeFallback = FileActivityPlainText(s, fullVal, locale)
+			expandPending = fullPending
+			if !fullPending {
+				if fullVal.Truncated {
+					truncated = true
+					canInlineExpand = false
+				}
+				switch {
+				case fullVal.FileActivityView != nil:
+					activeVal = fullVal
+					activeView = fullVal.FileActivityView
+					valReplaced = true
+				case !fullVal.Degraded:
+					if plain := FileActivityPlainText(s, fullVal, locale); plain != "" {
+						activeVal = fullVal
+						activeView = nil
+						activeFallback = plain
+						valReplaced = true
+					} else {
+						expandFallback = true
+					}
+				default:
+					expandFallback = true
 				}
 			}
 		} else if activeView != nil && activeView.Omitted > 0 {
-			// 嵌入式结果或离线视图曾被采样：优先按核心同款解析器原位还原完整结构化视图，否则回退纯正文。
-			if text := FileActivityPlainText(s, activeVal, locale); text != "" {
+			// 嵌入式结果或离线视图曾被采样：优先按核心同款解析器原位还原完整结构化视图（按正文缓存以稳定 DynamicOn 键），否则回退纯正文。
+			if text := getBasePlain(); text != "" {
 				if fa != nil {
-					if parsed := items.ParseFileActivityView(fa.Kind, text, fa.StartLine, false); parsed != nil {
+					if parsed := parseCache.parse(fa.Kind, text, fa.StartLine); parsed != nil {
 						activeView = parsed
 					} else {
 						activeView = nil
@@ -290,6 +349,8 @@ func (ch *Chat) fileActivitySnapshot(s items.Step, locale string, inlineExpanded
 					activeView = nil
 					activeFallback = text
 				}
+			} else {
+				expandFallback = true
 			}
 		}
 	}
@@ -297,9 +358,16 @@ func (ch *Chat) fileActivitySnapshot(s items.Step, locale string, inlineExpanded
 	if s.Status == items.ToolFailed {
 		errText = cmp.Or(activeVal.Result, s.ResultSaid(locale))
 	}
+	canOpenRead := fa != nil && fa.Kind == items.FileActivityRead && s.Path != "" && ch.canOpenWorkspaceFile()
 	copyText := ""
-	if !pending {
-		copyText = FileActivityPlainText(s, activeVal, locale)
+	if !pending && !canOpenRead {
+		if !valReplaced {
+			copyText = getBasePlain()
+		} else if activeFallback != "" {
+			copyText = activeFallback
+		} else {
+			copyText = FileActivityPlainText(s, activeVal, locale)
+		}
 	}
 	return fileActivitySnap{
 		view:            activeView,
@@ -307,11 +375,13 @@ func (ch *Chat) fileActivitySnapshot(s items.Step, locale string, inlineExpanded
 		copyText:        copyText,
 		errText:         errText,
 		pending:         pending,
+		expandPending:   expandPending,
+		expandFallback:  expandFallback,
 		truncated:       truncated,
 		omitted:         omitted,
 		totalCount:      totalCount,
 		canInlineExpand: canInlineExpand,
-		inlineExpanded:  inlineExpanded && canInlineExpand,
+		inlineExpanded:  inlineExpanded && canInlineExpand && !expandPending && !expandFallback,
 	}
 }
 
@@ -347,9 +417,10 @@ func (ch *Chat) fileActivityCard(s items.Step, locale string) {
 	}
 	expanded := ch.flag("fa-inline:"+s.ID, false)
 	var copiedAt time.Time
+	var parseCache fileActivityParseCache
 	wrap := viewstate.Bind(ch.wrapLines)
 	ui.DynamicOn(func() fileActivitySnap {
-		snap := ch.fileActivitySnapshot(s, locale, expanded.Get())
+		snap := ch.fileActivitySnapshot(s, locale, expanded.Get(), &parseCache)
 		snap.wrap = wrap()
 		return snap
 	}, func(snap fileActivitySnap) {
@@ -412,12 +483,14 @@ func (ch *Chat) renderFileActivityCard(s items.Step, fa *items.FileActivity, sna
 		})
 
 		// 底栏：整卡唯一展开/查看完整内容入口；已完整展示时不显示底栏
-		showInline := !snap.pending && snap.canInlineExpand && (snap.omitted > 0 || snap.inlineExpanded)
-		showWorkspace := !snap.pending && !snap.canInlineExpand && canInspect && (snap.omitted > 0 || snap.truncated)
+		showInline := !snap.pending && snap.canInlineExpand && !snap.expandFallback && (snap.omitted > 0 || snap.inlineExpanded || snap.expandPending)
+		showWorkspace := !snap.pending && canInspect && ((!snap.canInlineExpand && (snap.omitted > 0 || snap.truncated)) || snap.expandFallback)
 		if showInline {
 			ui.Divider()
 			label := locales.ChatCollapse()
-			if !snap.inlineExpanded {
+			if snap.expandPending {
+				label = locales.CommonLoading()
+			} else if !snap.inlineExpanded {
 				if fa.Kind == items.FileActivityRead {
 					label = locales.ChatFileActExpandAllLines(snap.totalCount)
 				} else {
@@ -426,8 +499,13 @@ func (ch *Chat) renderFileActivityCard(s items.Step, fa *items.FileActivity, sna
 			}
 			b := ui.ButtonBase().Style(style.Width(style.Fill), style.Padding(7, 10), style.Gap(6), style.Align(style.Center), style.TextColor(k.Secondary), style.Hover(style.TextColor(k.Text)), widget.PointerCursor()).Label(label).FocusRingOffset(-2)
 			b.Children(func() {
+				if snap.expandPending {
+					widget.Spinner().Style(style.Width(widget.SpinnerXS), style.Height(widget.SpinnerXS))
+				}
 				ui.Text(label).Style(style.FontSize(widget.SizeBodyXS), style.FontWeight(style.Weight(widget.WeightAction)), style.Grow(1))
-				widget.VerticalChevron(func() bool { return snap.inlineExpanded }, 16)
+				if !snap.expandPending {
+					widget.VerticalChevron(func() bool { return snap.inlineExpanded }, 16)
+				}
 			})
 			b.OnClick(func() {
 				expanded.Set(!expanded.Peek())
@@ -447,6 +525,11 @@ func (ch *Chat) renderFileActivityCard(s items.Step, fa *items.FileActivity, sna
 			b.OnClick(viewstate.Action(func() {
 				ch.OpenFileActivity(s)
 			}))
+		} else if !snap.pending && snap.truncated {
+			ui.Divider()
+			ui.Row().Style(style.Width(style.Fill), style.Padding(7, 10), style.Align(style.Center)).Children(func() {
+				ui.Text(locales.ChatFileActFullTruncatedSimple()).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Tertiary), style.Grow(1))
+			})
 		}
 	})
 }

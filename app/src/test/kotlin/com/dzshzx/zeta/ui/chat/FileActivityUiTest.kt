@@ -169,6 +169,10 @@ class FileActivityLogicTest {
             listOf("README.md", "src/", "lrwxrwxrwx 1 u g 5 Dec 19 10:00 link -> src"),
             dirLines.map { it.primary },
         )
+        assertNull(
+            "ls -l raw primary must not duplicate meta into secondary",
+            dirLines[2].secondary,
+        )
 
         val statLines =
             fileActivityLinesFromView(
@@ -921,6 +925,52 @@ class FileActivityUiTest : ComposeUiTest() {
     }
 
     @Test
+    fun floatingCardWithoutFilePreviewHostKeepsTruncatedNoteWhenNoOmittedLines() {
+        val step =
+            ToolStep(
+                id = "read-float-trunc",
+                name = "Read",
+                input = null,
+                status = ToolStatus.Success,
+                result = "line 1\nline 2",
+                look =
+                    ToolLook(
+                        icon = "code",
+                        title = "Read Trunc.kt",
+                        path = "/workspace/Trunc.kt",
+                        fileActivity =
+                            FileActivity(
+                                kind = FileActivityKind.Read,
+                                startLine = 1,
+                                endLine = 2,
+                                totalLines = 500,
+                                truncated = true,
+                            ),
+                    ),
+                fileActivityPreview =
+                    FileActivityView(
+                        kind = FileActivityKind.Read,
+                        readLines =
+                            listOf(
+                                FileActivityReadLine(1, "line 1"),
+                                FileActivityReadLine(2, "line 2"),
+                            ),
+                    ),
+            )
+        compose.setContent {
+            ZetaTheme {
+                FileActivityCard(
+                    step = step,
+                    activity = step.look.fileActivity!!,
+                    detail = null,
+                    place = StepPlace.Flat,
+                )
+            }
+        }
+        compose.onNodeWithText(Strings.fileActivityTruncatedNote()).assertExists()
+    }
+
+    @Test
     fun degradedToolDetailFromHubIsDecodedAndNotCachedByLoop() {
         val transport =
             InMemoryHubTransport().installDefaultConvHandlers().onCall("tool.detail") {
@@ -1120,35 +1170,44 @@ class FileActivityUiTest : ComposeUiTest() {
             }
         }
 
-        // Inline expand while full=true is blocked must NOT flash raw fallback text and must keep
-        // head-line-1 -> gap -> tail-line-20 ordering.
-        compose.onNodeWithText(Strings.chatExpand()).performClick()
-        assertEquals(
-            "raw fallback must not flash while full=true is loading",
-            0,
-            compose
-                .onAllNodesWithText("raw-fallback-should-not-flash", substring = true)
-                .fetchSemanticsNodes()
-                .size,
-        )
-        val headNode = compose.onNodeWithText("head-line-1").fetchSemanticsNode()
-        val tailNode = compose.onNodeWithText("tail-line-20").fetchSemanticsNode()
-        assertTrue(
-            "tail line must stay below head line",
-            tailNode.boundsInRoot.top > headNode.boundsInRoot.top,
-        )
+        try {
+            // Inline expand while full=true is blocked must NOT flash raw fallback text and must
+            // keep head-line-1 -> gap -> tail-line-20 ordering, showing reading feedback instead of
+            // premature collapse.
+            compose.onNodeWithText(Strings.chatExpand()).performClick()
+            assertEquals(
+                "raw fallback must not flash while full=true is loading",
+                0,
+                compose
+                    .onAllNodesWithText("raw-fallback-should-not-flash", substring = true)
+                    .fetchSemanticsNodes()
+                    .size,
+            )
+            compose.onNodeWithText(Strings.commonReading()).assertExists()
+            val headNode = compose.onNodeWithText("head-line-1").fetchSemanticsNode()
+            val tailNode = compose.onNodeWithText("tail-line-20").fetchSemanticsNode()
+            assertTrue(
+                "tail line must stay below head line",
+                tailNode.boundsInRoot.top > headNode.boundsInRoot.top,
+            )
 
-        // Open full page while full=true is still blocked: must stay in loading state without
-        // rendering glued truncated preview lines.
-        compose.runOnIdle { showPageState.value = true }
-        compose.waitForIdle()
-        assertEquals(
-            "page must not show truncated lines while full=true is loading over omitted preview",
-            0,
-            compose.onAllNodesWithText("loaded line 2").fetchSemanticsNodes().size,
-        )
-
-        gate.countDown()
+            // Open full page while full=true is still blocked: must stay in loading state without
+            // rendering glued truncated preview lines (count stays 1, only from underlying card).
+            compose.runOnIdle { showPageState.value = true }
+            compose.waitForIdle()
+            assertEquals(
+                "page must not render truncated preview head while full=true is loading",
+                1,
+                compose.onAllNodesWithText("head-line-1").fetchSemanticsNodes().size,
+            )
+            assertEquals(
+                "page must not render truncated preview tail while full=true is loading",
+                1,
+                compose.onAllNodesWithText("tail-line-20").fetchSemanticsNodes().size,
+            )
+        } finally {
+            gate.countDown()
+        }
         awaitUi(5_000) {
             compose.onAllNodesWithText("loaded line 2").fetchSemanticsNodes().size >= 2
         }

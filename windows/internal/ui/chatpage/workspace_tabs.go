@@ -61,7 +61,10 @@ func workspaceTabIcon(kind, path string) *ui.SVG {
 }
 
 func workspaceTabIconFor(t *workspaceTab) *ui.SVG {
-	if t != nil && t.kind == wsFileActivity {
+	if t == nil {
+		return nil
+	}
+	if t.kind == wsFileActivity {
 		if fa := t.top().fileActivity; fa != nil && fa.step.FileActivity != nil {
 			switch fa.step.FileActivity.Kind {
 			case items.FileActivityRead:

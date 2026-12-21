@@ -128,22 +128,22 @@ internal fun ChatScreenSheets(
 @Composable
 internal fun ChatCompactionOverlay(
     conversation: Conversation,
+    notice: NoticeItem?,
     flow: ChatFlowState,
     state: MutableTransitionState<Boolean>,
     onDismiss: () -> Unit = { flow.dismissIf<ChatOverlay.Compaction>() },
 ) {
-    val clicked = (flow.overlay as? ChatOverlay.Compaction)?.notice
-    state.targetState = clicked != null
-    val shown = rememberRetained(clicked)
+    state.targetState = notice != null
+    val shown = rememberRetained(notice)
     SlideInPage(state, onBack = onDismiss) {
         shown?.let { target ->
-            val notice = whileStarted {
+            val currentNotice = whileStarted {
                 conversation.messageRows.firstOrNull { row ->
                     row is NoticeItem && row.id == target.id
                 } as? NoticeItem ?: target
             }
             CompactionPage(
-                notice = notice,
+                notice = currentNotice,
                 conversation = conversation,
                 onBack = onDismiss,
             )

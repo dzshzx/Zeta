@@ -8,12 +8,23 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
+	clientlocales "github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/chatview"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/egoist/mygo/i18n"
 )
+
+func closeFileActivityTab(a *Page, p *chatPane, stepID string) {
+	if tab := p.ws.byID(wsFileActivity + ":" + stepID); tab != nil {
+		a.workspaceClose(p, tab.id)
+		return
+	}
+	if n := len(p.pages.stack); n > 0 && p.pages.stack[n-1].fileActivity != nil {
+		p.pages.stack = p.pages.stack[:n-1]
+	}
+}
 
 func activeFileActivityView(p *chatPane) *fileActivityView {
 	if p == nil {
@@ -133,7 +144,7 @@ func TestFileActivityDialogFullFetchCacheIsolationAndWorkspaceJump(t *testing.T)
 	}
 
 	// 2. 关闭后再次打开同一 read 步骤：命中 Full=true 缓存，0 次额外请求。
-	tester.Update(f.tt, func() { p.dialog.close() })
+	tester.Update(f.tt, func() { closeFileActivityTab(f.app, p, readStep.ID) })
 	tester.Update(f.tt, func() { f.app.openFileActivity(p, readStep, "") })
 	f.see(t, "full-line-30-payload")
 
@@ -141,20 +152,17 @@ func TestFileActivityDialogFullFetchCacheIsolationAndWorkspaceJump(t *testing.T)
 	callsAfterReopen := len(fullCalls)
 	mu.Unlock()
 	if callsAfterReopen != 1 {
-		t.Fatalf("再次打开同一 L3 弹窗应命中 Full=true 缓存，期望 1 次拉取，实际 %d", callsAfterReopen)
+		t.Fatalf("再次打开同一 L3 标签应命中 Full=true 缓存，期望 1 次拉取，实际 %d", callsAfterReopen)
 	}
 
-	// 切换界面语言后，已打开的 L3 弹窗应立即重建文案。
+	// 切换界面语言后，已打开的 L3 标签应立即重建文案。
 	t.Cleanup(func() { f.tt.SetLocale("") })
 	f.tt.SetLocale("en")
 	f.see(t, "Open in workspace")
 	f.tt.SetLocale("")
 
-	// 3. 点击「在工作区打开」：关闭 L3 弹窗并直接打开右侧工作区标签页（U9=A）。
+	// 3. 点击「在工作区打开」：直接打开右侧工作区目标文件标签页。
 	uitest.Click(t, f.tt, locales.ChatFileActOpenInWorkspace())
-	if p.dialog.active() != paneDialogNone {
-		t.Fatalf("点击在工作区打开后 L3 弹窗未关闭：active=%v", p.dialog.active())
-	}
 	tab := p.ws.current()
 	if tab == nil || tab.path != "/home/box/web/server.go" {
 		t.Fatalf("read 一键跳转未打开右侧工作区目标文件标签：tab=%+v", tab)
@@ -291,7 +299,7 @@ func TestFileActivityDialogOtherKindsAndRetry(t *testing.T) {
 	} {
 		tester.Update(f.tt, func() { f.app.openFileActivity(p, tc.step, "") })
 		f.see(t, tc.want)
-		tester.Update(f.tt, func() { p.dialog.close() })
+		tester.Update(f.tt, func() { closeFileActivityTab(f.app, p, tc.step.ID) })
 	}
 }
 
@@ -323,7 +331,7 @@ func TestFileActivityDialogRunningSkipsRPCAndSubagentWiring(t *testing.T) {
 		t.Fatalf("running 且 ResultInDetail=false 不应触发 L3 RPC，实际 calls=%d", calls)
 	}
 	f.see(t, locales.ChatFileActEmpty())
-	tester.Update(f.tt, func() { p.dialog.close() })
+	tester.Update(f.tt, func() { closeFileActivityTab(f.app, p, runningStep.ID) })
 
 	// 2. 子代理视图必须接线 LoadToolDetailFull 与 OpenFileActivity，并在非分栏整页子代理里正常挂载 L3 弹窗。
 	sub := f.app.newSubagentView(p, "sub-tool-1")
@@ -396,7 +404,7 @@ func TestFileActivityDialogSkipsCacheWhenDegradedOrLegacyFallback(t *testing.T) 
 	if _, ok := f.app.toolDetailStore.Get(degradedKey); ok {
 		t.Fatalf("Degraded=true 结果不应写入 ToolDetailStore")
 	}
-	tester.Update(f.tt, func() { p.dialog.close() })
+	tester.Update(f.tt, func() { closeFileActivityTab(f.app, p, degradedStep.ID) })
 
 	// 2. 离线/无 loader 回退时不把 step.ResultSaid 冻结到 dlg.detail.Text/Result，并回退渲染 FileActivityPreview。
 	p.list.LoadToolDetailFull = nil
@@ -426,7 +434,7 @@ func TestFileActivityDialogSkipsCacheWhenDegradedOrLegacyFallback(t *testing.T) 
 	}
 	f.see(t, "offline-result")
 	tester.Update(f.tt, func() {
-		p.dialog.close()
+		closeFileActivityTab(f.app, p, offlineStep.ID)
 		p.src = savedSrc
 	})
 
@@ -469,7 +477,7 @@ func TestFileActivityDialogSkipsCacheWhenDegradedOrLegacyFallback(t *testing.T) 
 		t.Fatalf("旧版 LoadToolDetail 降级结果不应写入 ToolDetailStore")
 	}
 	tester.Update(f.tt, func() {
-		p.dialog.close()
+		closeFileActivityTab(f.app, p, legacyStep.ID)
 		p.src = savedSrc
 	})
 
@@ -498,5 +506,102 @@ func TestFileActivityDialogSkipsCacheWhenDegradedOrLegacyFallback(t *testing.T) 
 	if f.tt.HasText(`{"path":"/home/box/web/raw.txt"}`) {
 		t.Fatalf("L3 纯文本兜底不应泄漏 Head：%q", f.tt.Texts())
 	}
-	tester.Update(f.tt, func() { p.dialog.close() })
+	tester.Update(f.tt, func() { closeFileActivityTab(f.app, p, rawStep.ID) })
+}
+
+func TestFileActivityTransientTabReopenSubagentIsolationSaveAndOfflineGuard(t *testing.T) {
+	f := newChatFixture(t)
+	f.click(t, "修登录页")
+	p := f.app.pane
+
+	// 1. 当前激活的临时标签被再次打开（内容/标题更新）应重建页面，不再卡在旧视图。
+	stepV1 := items.Step{
+		Kind:         items.Tool,
+		ID:           "shared-step",
+		Name:         "Read",
+		Title:        "读 v1.go",
+		Icon:         "code",
+		Path:         "/home/box/web/v1.go",
+		Status:       items.ToolSuccess,
+		FileActivity: &items.FileActivity{Kind: items.FileActivityRead, StartLine: 1, EndLine: 1},
+		FileActivityPreview: &items.FileActivityView{
+			Kind:      items.FileActivityRead,
+			ReadLines: []items.FileActivityReadLine{{Num: 1, Text: "content-version-one"}},
+		},
+	}
+	stepV2 := stepV1
+	stepV2.Path = "/home/box/web/v2.go"
+	stepV2.FileActivityPreview = &items.FileActivityView{
+		Kind:      items.FileActivityRead,
+		ReadLines: []items.FileActivityReadLine{{Num: 1, Text: "content-version-two"}},
+	}
+	tester.Update(f.tt, func() { f.app.openFileActivity(p, stepV1, "") })
+	f.see(t, "content-version-one")
+	tester.Update(f.tt, func() { f.app.openFileActivity(p, stepV2, "") })
+	f.see(t, "content-version-two")
+	if cur := p.ws.current(); cur == nil || cur.title != "v2.go" || cur.path != "/home/box/web/v2.go" {
+		t.Fatalf("复用临时标签应刷新 title 与 path：cur=%+v", cur)
+	}
+
+	// 2. 钉住主对话标签后，同 step.ID 的子代理步骤必须使用独立 tabID，不覆盖主对话标签。
+	subStep := stepV1
+	subStep.FileActivityPreview = &items.FileActivityView{
+		Kind:      items.FileActivityRead,
+		ReadLines: []items.FileActivityReadLine{{Num: 1, Text: "subagent-version"}},
+	}
+	tester.Update(f.tt, func() {
+		f.app.workspaceKeep(p, wsFileActivity+":shared-step")
+		f.app.openFileActivity(p, subStep, "sub-a")
+	})
+	f.see(t, "subagent-version")
+	if p.ws.byID(wsFileActivity+":shared-step") == nil || p.ws.byID(wsFileActivity+":sub-a:shared-step") == nil {
+		t.Fatalf("主对话与子代理的同 ID 文件活动应独立建标签：tabs=%d", len(p.ws.tabs))
+	}
+
+	// 3. 持久化保存遇到「常驻标签 -> 临时标签(opener=常驻) -> 预览文件(opener=临时)」时，Active 必须回溯到常驻标签而非悬空临时 ID。
+	tester.Update(f.tt, func() {
+		p.ws.tabs = []*workspaceTab{
+			{kind: wsDoc, id: "doc:/home/box/web/keep.go", title: "keep.go", path: "/home/box/web/keep.go"},
+			{kind: wsFileActivity, id: "fileactivity:g1", title: "搜 foo", preview: false, opener: "doc:/home/box/web/keep.go"},
+			{kind: wsDoc, id: "doc:/home/box/web/hit.go", title: "hit.go", path: "/home/box/web/hit.go", preview: true, opener: "fileactivity:g1"},
+		}
+		p.ws.active = "doc:/home/box/web/hit.go"
+		p.ws.open = true
+		f.app.workspaceSave(p)
+	})
+	saved, ok := f.app.hub.Settings().Workspace(p.ws.key.backend, p.ws.key.tool, p.ws.key.session)
+	if !ok {
+		t.Fatalf("未读取到已保存的工作区状态")
+	}
+	if saved.Active != "doc:/home/box/web/keep.go" {
+		t.Fatalf("workspaceSave Active 应回溯到常驻标签，实际 %q (tabs=%+v)", saved.Active, saved.Tabs)
+	}
+
+	// 4. 离线时在临时 grep 标签点击命中项：保持留在缓存列表并弹离线提示，不钉住标签也不切去离线占位页。
+	grepStep := items.Step{
+		Kind:         items.Tool,
+		ID:           "grep-off",
+		Name:         "Grep",
+		Title:        "搜 offline",
+		Icon:         "search",
+		Status:       items.ToolSuccess,
+		FileActivity: &items.FileActivity{Kind: items.FileActivityGrep, MatchCount: 1, FileCount: 1},
+		FileActivityPreview: &items.FileActivityView{
+			Kind:        items.FileActivityGrep,
+			GrepEntries: []items.FileActivityGrepEntry{{Path: "/home/box/web/off.go", Line: 9, Text: "offlineHit()"}},
+		},
+	}
+	tester.Update(f.tt, func() { f.app.openFileActivity(p, grepStep, "") })
+	f.see(t, "/home/box/web/off.go:9")
+	tester.Update(f.tt, func() { f.app.hub.SetConnected(p.src.Backend, false) })
+	t.Cleanup(func() { f.app.hub.SetConnected(p.src.Backend, true) })
+	uitest.Click(t, f.tt, "/home/box/web/off.go:9")
+	f.see(t, "/home/box/web/off.go:9")
+	if cur := p.ws.current(); cur == nil || cur.id != wsFileActivity+":grep-off" {
+		t.Fatalf("离线点击命中不应切离原临时标签：cur=%+v", cur)
+	}
+	if docTab := p.ws.byID("doc:/home/box/web/off.go"); docTab != nil {
+		t.Fatalf("离线点击命中不应新建离线文档标签：docTab=%+v", docTab)
+	}
+	f.see(t, clientlocales.HubOffline(f.app.hub.Name(p.src.Backend)))
 }

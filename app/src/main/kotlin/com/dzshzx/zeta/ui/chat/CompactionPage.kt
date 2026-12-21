@@ -180,7 +180,6 @@ internal fun CompactionPage(
                 if (metadata.hasAnyStat) {
                     item(key = "compaction-stats") {
                         CompactionStatsCard(
-                            notice = notice,
                             metadata = metadata,
                             modifier = Modifier.padding(bottom = 14.dp),
                         )
@@ -221,15 +220,10 @@ internal fun CompactionPage(
 
 @Composable
 private fun CompactionStatsCard(
-    notice: NoticeItem,
     metadata: CompactionMetadata,
     modifier: Modifier = Modifier,
 ) {
     Card(modifier = modifier.fillMaxWidth(), insideMargin = CompactionCardPadding) {
-        if (!metadata.hasAnyStat) {
-            SmallNote(notice.said())
-            return@Card
-        }
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             compactionTriggerLabel(metadata.trigger)?.let { triggerLabel ->
                 StatLine(Strings.compactionTrigger(), triggerLabel)

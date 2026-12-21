@@ -46,11 +46,31 @@ func (a *Page) workspaceSave(p *chatPane) {
 		return
 	}
 	state := settings.Workspace{Open: w.open, Collapsed: !w.open, Full: w.full, Width: w.ratio, SummaryWidth: w.summarySize, Active: w.active, Docked: w.docked}
+	savedIDs := make(map[string]bool, len(w.tabs))
 	for _, t := range w.tabs {
-		if !t.preview && t.kind != wsFileActivity && t.kind != wsCompaction {
+		if !t.preview && !t.transient() {
 			state.Tabs = append(state.Tabs, workspaceRoute(t))
-		} else if w.active == t.id {
-			state.Active = t.opener
+			savedIDs[t.id] = true
+		}
+	}
+	if state.Active != "" && !savedIDs[state.Active] {
+		seen := map[string]bool{}
+		cur := state.Active
+		state.Active = ""
+		for cur != "" && !seen[cur] {
+			seen[cur] = true
+			t := w.byID(cur)
+			if t == nil {
+				break
+			}
+			if savedIDs[t.opener] {
+				state.Active = t.opener
+				break
+			}
+			cur = t.opener
+		}
+		if state.Active == "" && len(state.Tabs) > 0 {
+			state.Active = state.Tabs[0].ID
 		}
 	}
 	if err := a.hub.Settings().SetWorkspace(k.backend, k.tool, k.session, state); err != nil {
@@ -118,6 +138,9 @@ func (a *Page) syncWorkspace(p *chatPane) {
 		w.tabs = append(w.tabs, a.workspaceFromRoute(p, r))
 	}
 	w.active = s.Active
+	if w.byID(w.active) == nil && len(w.tabs) > 0 {
+		w.active = w.tabs[0].id
+	}
 	w.open = s.Open && !s.Collapsed && len(w.tabs) > 0
 	// 打开旧会话时也先看窗口能不能放下，避免在窄窗里抢走聊天区或白订阅一次。
 	w.autoHidden = w.open && a.workspaceNarrow()

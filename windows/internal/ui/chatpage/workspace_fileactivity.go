@@ -36,18 +36,6 @@ func (a *Page) openFileActivity(p *chatPane, step items.Step, subagentID string)
 		step:       step,
 		subagentID: subagentID,
 	}
-	if a.usesPageStack(p) {
-		p.pages.stack = append(p.pages.stack, subpage{fileActivity: v})
-		a.loadFileActivityFull(p, v)
-		return
-	}
-	tabID := wsFileActivity + ":" + cmp.Or(step.ID, step.Path, step.Name)
-	if existing := p.ws.byID(tabID); existing != nil {
-		existing.stack = []subpage{{fileActivity: v}}
-		a.workspaceSelect(p, existing.id)
-		a.loadFileActivityFull(p, v)
-		return
-	}
 	kind := ""
 	if step.FileActivity != nil {
 		kind = string(step.FileActivity.Kind)
@@ -58,15 +46,12 @@ func (a *Page) openFileActivity(p *chatPane, step items.Step, subagentID string)
 	} else {
 		title = cmp.Or(step.TitleSaid(i18n.Locale()), locales.ChatFileActKindLabel(kind), items.BaseName(step.Path))
 	}
-	t := &workspaceTab{
-		kind:    wsFileActivity,
-		id:      tabID,
-		title:   title,
-		path:    step.Path,
-		preview: true,
-		stack:   []subpage{{fileActivity: v}},
+	rawID := cmp.Or(step.ID, step.Path, step.Name)
+	tabID := wsFileActivity + ":" + rawID
+	if subagentID != "" {
+		tabID = wsFileActivity + ":" + subagentID + ":" + rawID
 	}
-	a.workspaceShow(p, t)
+	a.openTransientPage(p, subpage{fileActivity: v}, tabID, wsFileActivity, title, step.Path)
 	a.loadFileActivityFull(p, v)
 }
 
@@ -180,6 +165,13 @@ func (a *Page) fileActivityPageContent(p *chatPane, t *workspaceTab, v *fileActi
 	wrap := a.wrapLines()
 
 	openHit := func(filePath string, startLine, endLine int) {
+		if p == nil || p.src == nil || a.hub == nil || strings.TrimSpace(filePath) == "" || p.src.Backend == "" {
+			return
+		}
+		if a.hub.Off(p.src.Backend) {
+			a.toast = clientlocales.HubOffline(a.hub.Name(p.src.Backend))
+			return
+		}
 		if t != nil && t.preview {
 			// 点击搜索/目录命中前先把当前结果标签钉住，打开的文件落到旁边的预览标签里，避免覆盖结果列表。
 			a.workspaceKeep(p, t.id)
@@ -192,19 +184,14 @@ func (a *Page) fileActivityPageContent(p *chatPane, t *workspaceTab, v *fileActi
 	}
 
 	ui.Column().Key("file-activity-page").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
-		// 顶栏工具条：对齐 fileToolbar，无遮罩模态框、无笨重底栏；工作区标签栏已显示标题，仅子页模式在工具条展示标题。
-		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(6, 10), style.Gap(6), style.BorderWidth(0, 0, 1, 0), style.BorderColor(k.Divider), style.NoShrink(true)).Children(func() {
-			if !inWorkspace {
-				ui.Shortcut(0, ui.KeyEscape, viewstate.Action(func() { a.back(p) }))
-				widget.FlatButton(widget.IconBack, locales.WidgetBack(), widget.FlatToolbar).OnClick(viewstate.Action(func() { a.back(p) }))
-				title := cmp.Or(items.BaseName(step.Path), step.TitleSaid(locale), step.Name)
-				if fa != nil && fa.Kind != items.FileActivityRead {
-					title = cmp.Or(step.TitleSaid(locale), locales.ChatFileActKindLabel(string(fa.Kind)), title)
-				}
-				ui.Text(title).Style(style.FontSize(widget.SizeBodyS), style.FontWeight(style.Weight(widget.WeightItemTitle)), style.TextColor(k.Text), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
-			}
+		// 顶栏工具条：工作区标签栏已显示标题，仅子页模式在工具条展示标题。
+		pageTitle := cmp.Or(items.BaseName(step.Path), step.TitleSaid(locale), step.Name)
+		if fa != nil && fa.Kind != items.FileActivityRead {
+			pageTitle = cmp.Or(step.TitleSaid(locale), locales.ChatFileActKindLabel(string(fa.Kind)), pageTitle)
+		}
+		a.transientToolbar(p, inWorkspace, pageTitle, func() {
 			chatview.FileActivityCountBadge(badge)
-			ui.Spacer()
+		}, func() {
 			wrapLabel := locales.ChatWrapLines()
 			if wrap {
 				wrapLabel = locales.ChatUnwrapLines()
@@ -288,7 +275,7 @@ func (a *Page) renderFileActivityPageBody(p *chatPane, v *fileActivityView, copy
 			for i, term := range step.Terminals {
 				title, meta, failed, output := chatview.TerminalBlockText(term)
 				head := cmp.Or(title, term.TerminalID)
-				widget.Surface{Shape: widget.ShapeBlock, Fill: k.DialogBlock, Edge: k.Divider}.Paint(ui.Column().Key("step-term/"+strconv.Itoa(i))).
+				widget.OutputSurface(k).Paint(ui.Column().Key("step-term/"+strconv.Itoa(i))).
 					Style(style.Width(style.Fill), style.Padding(8, 10), style.Gap(4)).Selectable().Children(func() {
 					if head != "" || len(meta) > 0 {
 						ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {

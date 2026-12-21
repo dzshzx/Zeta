@@ -7697,10 +7697,6 @@
   "@chatFileActOpenInWorkspace": {
     "description": "读取文件活动卡片与全量弹窗的按钮：一键在右侧工作区标签打开原文件。"
   },
-  "chatFileActTruncatedHint": "预览已截断，可查看完整内容",
-  "@chatFileActTruncatedHint": {
-    "description": "文件活动 L2 预览卡底部的截断提示。"
-  },
   "chatFileActFullTruncated": "内容较长，仅展示前段（共 {lines} 行，{size}）",
   "@chatFileActFullTruncated": {
     "description": "文件活动 L3 全量弹窗在 256 KiB / 2000 行上限截断时的提示（带总行数与总大小）。",

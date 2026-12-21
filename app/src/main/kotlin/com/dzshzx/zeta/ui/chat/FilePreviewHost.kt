@@ -409,6 +409,15 @@ internal fun FilePreviewDialogs(state: FilePreviewHostState) {
 @Composable
 internal fun FilePreviewOverlays(state: FilePreviewHostState) {
     CompositionLocalProvider(LocalBackend provides state.backend) {
+        SlideInPage(state.openFileActivity, onBack = { state.openFileActivity = null }) { target ->
+            androidx.compose.runtime.key(
+                target.step.id,
+                target.step.filePath,
+                target.activity.kind,
+            ) {
+                FileActivityPage(target = target, onBack = { state.openFileActivity = null })
+            }
+        }
         state.viewingImage?.let { ref ->
             ImageViewer(listOf(ref), 0) { state.viewingImage = null }
         }
@@ -432,9 +441,6 @@ internal fun FilePreviewOverlays(state: FilePreviewHostState) {
         }
         SlideInPage(state.openDiff, onBack = { state.openDiff = null }) { diff ->
             DiffPreviewPage(diff = diff, onBack = { state.openDiff = null })
-        }
-        SlideInPage(state.openFileActivity, onBack = { state.openFileActivity = null }) { target ->
-            FileActivityPage(target = target, onBack = { state.openFileActivity = null })
         }
     }
 }
