@@ -46,6 +46,7 @@ type previewWebView interface {
 	LoadURL(string) error
 	Native() ui.NativeWebView
 	ReloadIgnoringCache()
+	EvalContext(ctx context.Context, code string) (any, error)
 	OnWillNavigate(fn func(e *mygo.NavigateEvent)) (off func())
 	SetWindowOpenHandler(fn func(req mygo.WindowOpenRequest) *mygo.WindowOptions)
 	OnDidFinishLoad(fn func()) (off func())

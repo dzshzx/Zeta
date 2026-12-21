@@ -160,6 +160,26 @@ internal data class HubChatState(
                 } else {
                     cur.activeTasks
                 },
+            agentControl =
+                if (
+                    backgroundMissing &&
+                        ChatOmittedField.Tasks in omittedFields &&
+                        cur.agentControl.isEmpty()
+                ) {
+                    prev.agentControl
+                } else {
+                    cur.agentControl
+                },
+            stoppableSubagents =
+                if (
+                    backgroundMissing &&
+                        ChatOmittedField.Tasks in omittedFields &&
+                        cur.stoppableSubagents.isEmpty()
+                ) {
+                    prev.stoppableSubagents
+                } else {
+                    cur.stoppableSubagents
+                },
             background =
                 if (backgroundMissing && ChatOmittedField.Tasks in omittedFields) {
                     prev.background
@@ -406,6 +426,8 @@ internal object HubChatDecoder {
             crewRecords = wire.crewRecords.valueOrNull().orEmpty(),
             swarmCrew = wire.swarmCrew.valueOrNull(),
             activeTasks = wire.activeTasks,
+            agentControl = wire.agentControl,
+            stoppableSubagents = wire.stoppableSubagents.orEmpty().toSet(),
             background = wire.background?.let(::toBackgroundStatus) ?: BackgroundStatus(),
             untitled = wire.untitled,
             taskOutputRev = wire.taskOutputRev,

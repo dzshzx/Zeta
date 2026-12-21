@@ -24,6 +24,8 @@ const (
 
 type swarmView struct {
 	tab                 int
+	dashboard           bool
+	dash                *swarmDashSession
 	watchFailed         string
 	endedOpen           bool // 「已结束」那组展开着
 	filterMember        string
@@ -50,6 +52,14 @@ type swarmView struct {
 
 func newSwarmView(sc *async.Scope) *swarmView {
 	return &swarmView{scope: sc, locate: sc.Slot()}
+}
+
+func (v *swarmView) closeDashboard() {
+	if v == nil || v.dash == nil {
+		return
+	}
+	v.dash.close()
+	v.dash = nil
 }
 
 func (a *Page) openSwarm(p *chatPane) {
@@ -121,32 +131,53 @@ func (a *Page) swarmPage(p *chatPane, v *swarmView) {
 			head = chat.SwarmBoardFromState(p.state.Swarm)
 		}
 		title := cmp.Or(strings.TrimSpace(b.Title), swarmStateTitle(p.state.Swarm), locales.TasksSwarmTitle())
-		widget.HeaderSubtitle(title, head.Subtitle(c.Locale()), func() { a.back(p) }, nil)
+		var right func()
+		if !head.RemoteUnsupported {
+			right = func() {
+				label := locales.SwarmModeDashboard()
+				if v.dashboard {
+					label = locales.SwarmModeNative()
+				}
+				widget.SmallButton(label).OnClick(viewstate.Action(func() {
+					v.dashboard = !v.dashboard
+					if !v.dashboard {
+						v.closeDashboard()
+					}
+				}))
+			}
+		}
+		widget.HeaderSubtitle(title, head.Subtitle(c.Locale()), func() { a.back(p) }, right)
 		if v.highlightSeq > 0 && a.now().Before(v.highlightUntil) {
 			ui.OnCleanup(c.After(v.highlightUntil.Sub(a.now()), viewstate.Refresh))
 		}
 	})
 	k := widget.Of()
-	ui.DynamicOn(viewstate.Bind(func() bool { return a.chatPageWidth() >= swarmSplitMinWidth }), func(split bool) {
-		if split {
-			ui.Divider().Style(style.NoShrink(true))
-			ui.Row().Key("swarm-split").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
-				ui.Column().Style(style.Width(viewstate.Bind(func() style.Length { return style.Px(min(a.chatPageWidth()*0.43, swarmLineupMaxWidth)) })), style.Height(style.Fill), style.NoShrink(true), style.BorderColor(k.Divider), style.BorderWidth(0, 1, 0, 0)).Children(func() { a.swarmOverviewBody(p, v, board) })
-				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill)).Children(func() { a.swarmMessagesBody(p, v, board, false) })
-			})
+	ui.DynamicOn(viewstate.Bind(func() bool { return v.dashboard }), func(showDash bool) {
+		if showDash {
+			a.swarmDashboardBody(p, v, board)
 			return
 		}
-		type tabs struct{ active, count int }
-		ui.DynamicOn(viewstate.Bind(func() tabs {
-			b := board()
-			return tabs{v.tab, max(b.Total, len(b.Messages))}
-		}), func(t tabs) { swarmTabBar(v, t.count) })
-		ui.DynamicOn(viewstate.Bind(func() int { return v.tab }), func(tab int) {
-			if tab == swarmTabMessages {
-				a.swarmMessagesBody(p, v, board, true)
-			} else {
-				a.swarmOverviewBody(p, v, board)
+		ui.DynamicOn(viewstate.Bind(func() bool { return a.chatPageWidth() >= swarmSplitMinWidth }), func(split bool) {
+			if split {
+				ui.Divider().Style(style.NoShrink(true))
+				ui.Row().Key("swarm-split").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
+					ui.Column().Style(style.Width(viewstate.Bind(func() style.Length { return style.Px(min(a.chatPageWidth()*0.43, swarmLineupMaxWidth)) })), style.Height(style.Fill), style.NoShrink(true), style.BorderColor(k.Divider), style.BorderWidth(0, 1, 0, 0)).Children(func() { a.swarmOverviewBody(p, v, board) })
+					ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill)).Children(func() { a.swarmMessagesBody(p, v, board, false) })
+				})
+				return
 			}
+			type tabs struct{ active, count int }
+			ui.DynamicOn(viewstate.Bind(func() tabs {
+				b := board()
+				return tabs{v.tab, max(b.Total, len(b.Messages))}
+			}), func(t tabs) { swarmTabBar(v, t.count) })
+			ui.DynamicOn(viewstate.Bind(func() int { return v.tab }), func(tab int) {
+				if tab == swarmTabMessages {
+					a.swarmMessagesBody(p, v, board, true)
+				} else {
+					a.swarmOverviewBody(p, v, board)
+				}
+			})
 		})
 	})
 }

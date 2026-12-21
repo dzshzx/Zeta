@@ -2087,5 +2087,47 @@
   "turnQueueWaitFullTurn": "等待整轮回复完成后发送",
   "@turnQueueWaitFullTurn": {
     "description": "排队条副说明：排队消息设置为等待整轮回复彻底完成后再发送。"
+  },
+  "swarmBlockQuota": "调用额度耗尽",
+  "@swarmBlockQuota": {
+    "description": "Swarm 仪表盘阻塞归因：成员额度耗尽且无更详细说明时的文案。"
+  },
+  "swarmBlockError": "执行出错",
+  "@swarmBlockError": {
+    "description": "Swarm 仪表盘阻塞归因：成员报错且无更详细说明时的文案。"
+  },
+  "swarmBlockPark": "停靠受阻于留言板 #{seq}",
+  "@swarmBlockPark": {
+    "description": "Swarm 仪表盘阻塞归因：成员因留言板新帖而停靠受阻。",
+    "placeholders": {
+      "seq": {
+        "type": "int",
+        "example": "12"
+      }
+    }
+  },
+  "swarmBlockUnread": "等待唤醒，尚有 {count} 条未读帖子（已读至 #{seq}）",
+  "@swarmBlockUnread": {
+    "description": "Swarm 仪表盘阻塞归因：等待态成员仍有未读留言板帖子。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "3"
+      },
+      "seq": {
+        "type": "int",
+        "example": "10"
+      }
+    }
+  },
+  "swarmBlockNudged": "已在 #{seq} 提醒，等待恢复",
+  "@swarmBlockNudged": {
+    "description": "Swarm 仪表盘阻塞归因：成员已被提醒但尚未恢复执行。",
+    "placeholders": {
+      "seq": {
+        "type": "int",
+        "example": "15"
+      }
+    }
   }
 }

@@ -32,6 +32,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 internal fun LazyListScope.swarmOverviewItems(
     board: SwarmPage,
     endedExpanded: Boolean,
+    suppressLoading: Boolean = false,
     onToggleEnded: () -> Unit,
     onOpenMember: (String) -> Unit,
     onOpenConversation: () -> Unit,
@@ -53,6 +54,7 @@ internal fun LazyListScope.swarmOverviewItems(
     }
     val lineup = board.lineup
     if (lineup.coordinator == null && lineup.groups.isEmpty()) {
+        if (!board.loaded && suppressLoading) return
         item(key = "swarm-empty") {
             PreferenceGroup {
                 item {

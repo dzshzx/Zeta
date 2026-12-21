@@ -122,6 +122,8 @@ internal object HubAgentTreeDecoder {
         BoostPipeline(
             kind = obj.str("kind").orEmpty(),
             title = obj.str("title").orEmpty(),
+            tokens = obj.long("tokens") ?: 0L,
+            tokensText = obj.str("tokensText").orEmpty(),
             coordinator = obj.obj("coordinator")?.let(::decodeNode) ?: AgentTreeNode(id = ""),
             rounds = obj.objectArray("rounds").map(::decodeRound),
         )
@@ -130,6 +132,8 @@ internal object HubAgentTreeDecoder {
         BoostRound(
             index = obj.int("index") ?: 0,
             label = obj.str("label").orEmpty(),
+            tokens = obj.long("tokens") ?: 0L,
+            tokensText = obj.str("tokensText").orEmpty(),
             stages = obj.objectArray("stages").map(::decodeNode),
         )
 
@@ -160,6 +164,8 @@ internal object HubAgentTreeDecoder {
             tone = obj.str("tone").orEmpty(),
             steps = obj.int("steps") ?: 0,
             toolUses = obj.int("toolUses") ?: 0,
+            tokens = obj.long("tokens") ?: 0L,
+            tokensText = obj.str("tokensText").orEmpty(),
             activity = obj.str("activity").orEmpty(),
             activityKind = obj.str("activityKind").orEmpty(),
             summary = obj.str("summary").orEmpty(),

@@ -66,6 +66,7 @@ internal data class SwarmFeedCallbacks(
     val loadingEarlier: Boolean,
     val highlightedSeq: Int?,
     val statusHint: String?,
+    val statusHintIsError: Boolean = false,
     val earlierError: String?,
     val onSelectMember: (String) -> Unit,
     val onSelectChannel: (String) -> Unit,
@@ -76,6 +77,7 @@ internal data class SwarmFeedCallbacks(
 internal fun LazyListScope.swarmFeedItems(
     board: SwarmPage,
     displayedMessages: List<SwarmMessage>,
+    suppressLoading: Boolean = false,
     callbacks: SwarmFeedCallbacks,
 ) {
     val channels = board.visibleChannels
@@ -93,11 +95,12 @@ internal fun LazyListScope.swarmFeedItems(
         item(key = "feed-hint") {
             ListNotice(
                 text = callbacks.statusHint,
-                tone = StatusTone.Neutral,
+                tone = if (callbacks.statusHintIsError) StatusTone.Error else StatusTone.Neutral,
             )
         }
     }
     if (displayedMessages.isEmpty()) {
+        if (!board.loaded && suppressLoading) return
         val filtered = callbacks.memberFilter.isNotEmpty() || callbacks.channelFilter.isNotEmpty()
         cardListGroup(key = "feed-empty") {
             item(key = "state") {
@@ -138,7 +141,7 @@ private fun LazyListScope.swarmEarlierItems(board: SwarmPage, callbacks: SwarmFe
     }
     if (!callbacks.earlierError.isNullOrBlank()) {
         item(key = "feed-earlier-error") {
-            ListNotice(text = callbacks.earlierError, tone = StatusTone.Neutral)
+            ListNotice(text = callbacks.earlierError, tone = StatusTone.Error)
         }
     }
 }

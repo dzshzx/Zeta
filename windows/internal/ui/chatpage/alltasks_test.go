@@ -50,8 +50,23 @@ func TestAllTasksPanel(t *testing.T) {
 	}
 
 	f.click(t, "进行中")
-	f.see(t, "进行中的对话 · 3", "修登录页", "正在回答 · 1 个后台任务运行中", "审批脚本", "等你确认", "新对话（当前对话）", "1 个后台任务运行中")
+	f.see(t, "待审批 · 1", "进行中的对话 · 2", "修登录页", "正在回答 · 1 个后台任务运行中", "审批脚本", "等你确认", "新对话（当前对话）", "1 个后台任务运行中")
 	f.notSee(t, "消息", "返回应用", "监听构建日志") // 仅展示全局进行中对话，不混入单对话任务行
+
+	// 待审批必须置顶于进行中对话之前（主面板内，避开左侧栏同名项）
+	findInMain := func(text string) (ui.Rect, bool) {
+		for _, info := range f.tt.AccessAll() {
+			if info.Bounds.X >= f.shell.width && strings.Contains(info.Name, text) {
+				return info.Bounds, true
+			}
+		}
+		return ui.Rect{}, false
+	}
+	pendingRect, ok1 := findInMain("审批脚本")
+	runningRect, ok2 := findInMain("修登录页")
+	if !ok1 || !ok2 || pendingRect.Y >= runningRect.Y {
+		t.Fatalf("待审批应置顶于普通进行中对话之前：审批=%v 进行中=%v", pendingRect, runningRect)
+	}
 
 	// 点击当前前台对话直接返回聊天窗格，不发 conv.open
 	f.click(t, "新对话（当前对话）")
@@ -66,7 +81,7 @@ func TestAllTasksPanel(t *testing.T) {
 	if got := f.sent("conv.open"); len(got) != 1 || !strings.Contains(got[0], `"session":"s1"`) {
 		t.Fatalf("切到进行中对话：%v", got)
 	}
-	f.notSee(t, "进行中的对话 · 3")
+	f.notSee(t, "进行中的对话 · 2")
 	if count, tip := f.entry(t); count != "2" || tip != "1 个待确认 · 1 个正在回答" {
 		t.Fatalf("切到 s1 后入口：%q %q", count, tip)
 	}
@@ -97,7 +112,7 @@ func TestAllTasksWithoutAChat(t *testing.T) {
 		t.Fatalf("入口：%q %q", count, tip)
 	}
 	f.click(t, "进行中")
-	f.see(t, "进行中的对话 · 1", "修登录页", "box · Antigravity · 等你确认")
+	f.see(t, "待审批 · 1", "修登录页", "box · Antigravity · 等你确认")
 	f.notSee(t, "暂无后台任务")
 	f.devices.PushActivity(f.id, map[string]hostlink.Activity{})
 	f.tt.Frame()
@@ -152,4 +167,66 @@ func TestActiveChatsUntitledExistingSessionTitle(t *testing.T) {
 	f.click(t, "进行中")
 	f.see(t, "未命名对话（当前对话）")
 	f.notSee(t, "新对话（当前对话）")
+}
+
+func TestTodoCenterPinnedApprovalsSwarmAlertsAndUnreadSummary(t *testing.T) {
+	f := newChatFixture(t)
+	f.devices.Push(f.id, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
+		{ID: "s-codex", Harness: "codex", File: "/home/box/.codex/s-codex.jsonl", Title: "Codex 审批", Cwd: "/home/box/web", Updated: at(10)},
+		{ID: "s-swarm", Harness: "agy", File: "/home/box/.gemini/antigravity-cli/conversations/s-swarm.pb", Title: "协同重构", Cwd: "/home/box/web", Updated: at(14)},
+		{ID: "s-done", Harness: "agy", File: "/home/box/.gemini/antigravity-cli/conversations/s-done.pb", Title: "后端单测", Cwd: "/home/box/web", Updated: at(12)},
+		{ID: "s-fail", Harness: "codex", File: "/home/box/.codex/s-fail.jsonl", Title: "发版脚本", Cwd: "/home/box/web", Updated: at(13)},
+	}})
+	f.newChat(t)
+	// 先建基线
+	f.devices.PushActivity(f.id, map[string]hostlink.Activity{
+		"s-codex": {State: "waiting", PendingCount: 1, PendingSummary: "exec_command: git push"},
+		"s-swarm": {State: "background", Tasks: 2, SwarmAlertKind: "stuck", SwarmAlertDetail: "worker-a: 超过 10 分钟无进展"},
+		"s-done":  {State: "answering", TurnEnd: 100},
+		"s-fail":  {State: "answering", TurnEnd: 100},
+	})
+	// s-done 完工，s-fail 报错，形成带摘要的未读项
+	f.devices.PushActivity(f.id, map[string]hostlink.Activity{
+		"s-codex": {State: "waiting", PendingCount: 1, PendingSummary: "exec_command: git push"},
+		"s-swarm": {State: "background", Tasks: 2, SwarmAlertKind: "stuck", SwarmAlertDetail: "worker-a: 超过 10 分钟无进展"},
+		"s-done":  {State: "idle", TurnEnd: 200, TurnOutcome: "done", TurnPreview: "全部 42 项单测已通过"},
+		"s-fail":  {State: "idle", TurnEnd: 210, TurnOutcome: "failed", TurnPreview: "权限校验失败：token 过期"},
+	})
+	f.tt.Frame()
+	if count, tip := f.entry(t); count != "4" || !strings.Contains(tip, "1 个待确认") || !strings.Contains(tip, "1 条协同提醒") || !strings.Contains(tip, "1 条未读报错") || !strings.Contains(tip, "1 条未读完工") {
+		t.Fatalf("待办中心角标与提示异常：%q %q", count, tip)
+	}
+	f.click(t, "进行中")
+	f.see(t,
+		"待审批 · 1", "Codex 审批", "exec_command: git push",
+		"协同提醒 · 1", "协同重构", "协同停滞", "worker-a: 超过 10 分钟无进展",
+		"未读完工与报错 · 2",
+		"发版脚本", "出错 · 权限校验失败：token 过期",
+		"后端单测", "已完成 · 全部 42 项单测已通过",
+	)
+	// 置顶顺序校验（主面板内）：待审批 < 协同提醒 < 未读报错 < 未读完工
+	findMain := func(text string) ui.Rect {
+		for _, info := range f.tt.AccessAll() {
+			if info.Bounds.X >= f.shell.width && strings.Contains(info.Name, text) {
+				return info.Bounds
+			}
+		}
+		t.Fatalf("主面板未找到 %q：%q", text, f.tt.Texts())
+		return ui.Rect{}
+	}
+	rPending := findMain("Codex 审批")
+	rSwarm := findMain("协同重构")
+	rFail := findMain("发版脚本")
+	rDone := findMain("后端单测")
+	if !(rPending.Y < rSwarm.Y && rSwarm.Y < rFail.Y && rFail.Y < rDone.Y) {
+		t.Fatalf("待办中心排序错误：pending=%v swarm=%v fail=%v done=%v", rPending.Y, rSwarm.Y, rFail.Y, rDone.Y)
+	}
+	// 点击第一条未读项的标为已读后条目从待办中心消失（左侧栏仍保留历史会话）
+	f.click(t, "标为已读")
+	f.see(t, "未读完工与报错 · 1", "后端单测")
+	for _, info := range f.tt.AccessAll() {
+		if info.Bounds.X >= f.shell.width && strings.Contains(info.Name, "发版脚本") {
+			t.Fatalf("标为已读后主面板不应再显示发版脚本：%v", info)
+		}
+	}
 }

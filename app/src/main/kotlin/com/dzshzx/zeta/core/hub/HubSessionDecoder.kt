@@ -1,10 +1,14 @@
 package com.dzshzx.zeta.core.hub
 
+import com.dzshzx.zeta.core.ActiveChatCounts
+import com.dzshzx.zeta.core.ActiveChatItem
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.SessionSearchProgress
 import com.dzshzx.zeta.core.SessionStatus
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.core.conv.SessionActivity
+import com.dzshzx.zeta.core.hub.wire.ActiveChatCountsWire
+import com.dzshzx.zeta.core.hub.wire.ActiveChatWire
 import com.dzshzx.zeta.core.hub.wire.BackgroundChatWire
 import com.dzshzx.zeta.core.hub.wire.HubWireJson
 import com.dzshzx.zeta.core.hub.wire.SessionWire
@@ -29,6 +33,8 @@ internal data class HubSessionPatch(
     val searching: Boolean? = null,
     val searchProgress: SessionSearchProgress? = null,
     val backgroundActivities: Map<String, Map<String, SessionActivity>>? = null,
+    val activeChats: List<ActiveChatItem>? = null,
+    val activeChatCounts: ActiveChatCounts? = null,
     val failedMessage: String? = null,
 )
 
@@ -60,6 +66,8 @@ internal object HubSessionDecoder {
             searching = side?.searching,
             searchProgress = side?.searchProgress,
             backgroundActivities = side?.backgroundActivities,
+            activeChats = side?.activeChats,
+            activeChatCounts = side?.activeChatCounts,
             failedMessage = side?.failed,
         )
     }
@@ -80,6 +88,8 @@ internal object HubSessionDecoder {
             searching = side.searching,
             searchProgress = side.searchProgress,
             backgroundActivities = side.backgroundActivities,
+            activeChats = side.activeChats,
+            activeChatCounts = side.activeChatCounts,
             failedMessage = side.failed,
         )
     }
@@ -95,6 +105,8 @@ internal object HubSessionDecoder {
         val searching: Boolean,
         val searchProgress: SessionSearchProgress,
         val backgroundActivities: Map<String, Map<String, SessionActivity>>,
+        val activeChats: List<ActiveChatItem>,
+        val activeChatCounts: ActiveChatCounts,
         val failed: String?,
     )
 
@@ -146,13 +158,74 @@ internal object HubSessionDecoder {
             SessionActivity(activity = act, tasks = item.tasks)
     }
 
-    private fun decodeSide(side: SideWire?): DecodedSide =
-        DecodedSide(
+    private fun decodeSide(side: SideWire?): DecodedSide {
+        val activeChats = decodeActiveChats(side?.activeChats)
+        val counts = decodeActiveCounts(side?.activeCounts, activeChats)
+        return DecodedSide(
             searching = side?.searching == true,
             searchProgress = decodeSearchProgress(side?.search),
             backgroundActivities = decodeBackground(side?.background),
+            activeChats = activeChats,
+            activeChatCounts = counts,
             failed = side?.failed?.ifEmpty { null },
         )
+    }
+
+    private fun decodeActiveChats(list: List<ActiveChatWire>?): List<ActiveChatItem> =
+        list.orEmpty().mapNotNull { item ->
+            if (item.backend.isEmpty()) return@mapNotNull null
+            ActiveChatItem(
+                backend = item.backend,
+                id = item.id,
+                title = item.title,
+                device = item.device,
+                harness = Harnesses.resolveOrDefault(item.harness),
+                activity = decodeActivity(item.activity),
+                tasks = item.tasks,
+                current = item.current,
+                pendingCount = item.pendingCount,
+                pendingSummary = item.pendingSummary,
+                swarmAlertKind = item.swarmAlertKind,
+                swarmAlertDetail = item.swarmAlertDetail,
+                unread = item.unread,
+                unreadOutcome = item.unreadOutcome,
+                unreadPreview = item.unreadPreview,
+                unreadTurnEnd = item.unreadTurnEnd,
+            )
+        }
+
+    private fun decodeActiveCounts(
+        wire: ActiveChatCountsWire?,
+        chats: List<ActiveChatItem>,
+    ): ActiveChatCounts {
+        if (wire != null) {
+            return ActiveChatCounts(
+                waiting = wire.waiting,
+                swarmAlerts = wire.swarmAlerts,
+                answering = wire.answering,
+                background = wire.background,
+                unreadDone = wire.unreadDone,
+                unreadFailed = wire.unreadFailed,
+            )
+        }
+        if (chats.isEmpty()) return ActiveChatCounts()
+        var waiting = 0
+        var swarm = 0
+        var answering = 0
+        var background = 0
+        var unreadDone = 0
+        var unreadFailed = 0
+        for (item in chats) {
+            when {
+                item.needsApproval -> waiting++
+                item.hasSwarmAlert -> swarm++
+                item.unread -> if (item.isUnreadFailed) unreadFailed++ else unreadDone++
+                item.activity == SessionStatus.Activity.Answering -> answering++
+                else -> background++
+            }
+        }
+        return ActiveChatCounts(waiting, swarm, answering, background, unreadDone, unreadFailed)
+    }
 
     private fun decodeBackground(
         list: List<BackgroundChatWire>?,

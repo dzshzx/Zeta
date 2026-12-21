@@ -1,0 +1,634 @@
+<!DOCTYPE html>
+<html lang="zh-Hans" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Swarm Dashboard</title>
+<style>
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --surface-2: #f0f2f6;
+  --border: rgba(15, 23, 42, 0.09);
+  --text: #111827;
+  --muted: #5b6474;
+  --subtle: #8892a4;
+  --accent: #2563eb;
+  --accent-soft: rgba(37, 99, 235, 0.11);
+  --ok: #16a34a;
+  --ok-soft: rgba(22, 163, 74, 0.12);
+  --warn: #d97706;
+  --warn-soft: rgba(217, 119, 6, 0.13);
+  --err: #dc2626;
+  --err-soft: rgba(220, 38, 38, 0.12);
+  --ended: #6b7280;
+  --ended-soft: rgba(107, 114, 128, 0.14);
+  --ring-track: rgba(15, 23, 42, 0.08);
+  --radius: 14px;
+  --radius-sm: 9px;
+  --shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+}
+html[data-theme="dark"] {
+  --bg: #111318;
+  --surface: #191d24;
+  --surface-2: #222731;
+  --border: rgba(255, 255, 255, 0.09);
+  --text: #f3f4f6;
+  --muted: #9ca3af;
+  --subtle: #717987;
+  --accent: #60a5fa;
+  --accent-soft: rgba(96, 165, 250, 0.16);
+  --ok: #4ade80;
+  --ok-soft: rgba(74, 222, 128, 0.15);
+  --warn: #fbbf24;
+  --warn-soft: rgba(251, 191, 36, 0.16);
+  --err: #f87171;
+  --err-soft: rgba(248, 113, 113, 0.16);
+  --ended: #9ca3af;
+  --ended-soft: rgba(156, 163, 175, 0.16);
+  --ring-track: rgba(255, 255, 255, 0.1);
+  --shadow: none;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body {
+  margin: 0; padding: 0; background: var(--bg); color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "MiSans", "PingFang SC", "Noto Sans SC", system-ui, sans-serif;
+  font-size: 14px; line-height: 1.48;
+  font-variant-numeric: tabular-nums;
+}
+.app { max-width: 1120px; margin: 0 auto; padding: 12px 14px 36px; }
+.topbar {
+  position: sticky; top: 0; z-index: 10;
+  background: var(--bg); padding: 4px 0 10px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px; justify-content: space-between;
+}
+.tabs {
+  display: inline-flex; gap: 4px; padding: 3px;
+  background: var(--surface-2); border-radius: 999px; border: 1px solid var(--border);
+}
+.tab {
+  border: 0; background: transparent; color: var(--muted);
+  padding: 6px 14px; border-radius: 999px; font-size: 13px; font-weight: 600;
+  cursor: pointer; transition: background 0.15s, color 0.15s;
+}
+.tab.active { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+.meta-strip { font-size: 12px; color: var(--muted); display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.banner {
+  border-radius: var(--radius); padding: 12px 14px; margin-bottom: 12px;
+  border: 1px solid transparent; display: flex; flex-direction: column; gap: 8px;
+}
+.banner.warn { background: var(--warn-soft); border-color: rgba(217, 119, 6, 0.28); }
+.banner.err { background: var(--err-soft); border-color: rgba(220, 38, 38, 0.28); }
+.banner-title { font-weight: 700; font-size: 13px; display: flex; align-items: center; gap: 6px; }
+.banner.warn .banner-title { color: var(--warn); }
+.banner.err .banner-title { color: var(--err); }
+.banner-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip-btn {
+  border: 1px solid var(--border); background: var(--surface); color: var(--text);
+  border-radius: 999px; padding: 4px 10px; font-size: 12px; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.chip-btn:hover { border-color: var(--accent); }
+.grid-overview { display: grid; grid-template-columns: minmax(260px, 340px) 1fr; gap: 12px; margin-bottom: 12px; }
+@media (max-width: 740px) { .grid-overview { grid-template-columns: 1fr; } }
+.card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 14px; box-shadow: var(--shadow);
+  margin-bottom: 12px;
+}
+.grid-overview .card { margin-bottom: 0; }
+.card-h {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin: 0 0 10px; font-size: 13px; font-weight: 700; color: var(--muted);
+}
+.ring-wrap { display: flex; align-items: center; gap: 16px; }
+.ring-box { position: relative; width: 108px; height: 108px; flex: 0 0 108px; }
+.ring-box svg { width: 108px; height: 108px; transform: rotate(-90deg); }
+.ring-center {
+  position: absolute; inset: 0; display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+}
+.ring-pct { font-size: 22px; font-weight: 800; line-height: 1.1; }
+.ring-sub { font-size: 11px; color: var(--muted); }
+.kpis { flex: 1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.kpi { background: var(--surface-2); border-radius: var(--radius-sm); padding: 8px 10px; }
+.kpi-v { font-size: 16px; font-weight: 700; line-height: 1.15; }
+.kpi-l { font-size: 11px; color: var(--muted); }
+.c-work { color: var(--accent); }
+.c-wait { color: var(--muted); }
+.c-block { color: var(--err); }
+.c-end { color: var(--ok); }
+.goal-title { font-weight: 700; font-size: 15px; margin: 0 0 4px; }
+.goal-line { color: var(--muted); font-size: 13px; margin: 0 0 10px; }
+.pills { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.pill {
+  border: 1px solid var(--border); background: var(--surface-2); color: var(--muted);
+  border-radius: 999px; padding: 4px 11px; font-size: 12px; font-weight: 600;
+  cursor: pointer; transition: all 0.14s;
+}
+.pill.active { background: var(--accent); color: #fff; border-color: transparent; }
+.pill.archived { border-style: dashed; }
+.badge {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 999px;
+  white-space: nowrap;
+}
+.b-working { background: var(--accent-soft); color: var(--accent); }
+.b-waiting { background: var(--surface-2); color: var(--muted); }
+.b-blocked, .b-error { background: var(--err-soft); color: var(--err); }
+.b-warn, .b-stuck, .b-quota { background: var(--warn-soft); color: var(--warn); }
+.b-ended { background: var(--ended-soft); color: var(--ended); }
+.b-ok { background: var(--ok-soft); color: var(--ok); }
+.b-arch { background: var(--surface-2); color: var(--subtle); border: 1px dashed var(--border); }
+.block-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
+.block-item {
+  border: 1px solid var(--border); background: var(--surface-2);
+  border-radius: var(--radius-sm); padding: 10px 12px;
+  display: flex; flex-direction: column; gap: 5px;
+}
+.block-item.clickable { cursor: pointer; }
+.block-item.clickable:hover { border-color: var(--accent); }
+.block-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.block-name { font-weight: 700; font-size: 13px; }
+.block-reason { font-size: 12px; color: var(--muted); word-break: break-word; }
+.member-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 10px; }
+.member-card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 12px 14px;
+  display: flex; flex-direction: column; gap: 8px;
+  transition: border-color 0.14s, transform 0.1s;
+}
+.member-card.clickable { cursor: pointer; }
+.member-card.clickable:hover { border-color: var(--accent); }
+.member-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.member-name { font-weight: 700; font-size: 14px; }
+.member-ident { font-size: 12px; color: var(--muted); margin-top: 1px; }
+.member-act { font-size: 12px; color: var(--accent); }
+.member-task { font-size: 12px; color: var(--text); opacity: 0.88; }
+.kv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; font-size: 12px; }
+.kv { min-width: 0; }
+.kv-k { color: var(--subtle); font-size: 11px; }
+.kv-v { color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kv-full { grid-column: 1 / -1; }
+.chan-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.chan-tag { font-size: 11px; padding: 1px 6px; border-radius: 6px; background: var(--surface-2); color: var(--muted); }
+.member-foot {
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 12px; color: var(--accent); padding-top: 4px; border-top: 1px solid var(--border);
+}
+.toolbar {
+  display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; align-items: center;
+}
+.search-box {
+  flex: 1 1 200px; display: flex; align-items: center; gap: 6px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 999px;
+  padding: 6px 12px;
+}
+.search-box input {
+  flex: 1; border: 0; outline: 0; background: transparent; color: var(--text); font-size: 13px; min-width: 0;
+}
+.clear-btn {
+  border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: 14px; padding: 0 2px;
+}
+.sel {
+  background: var(--surface); color: var(--text); border: 1px solid var(--border);
+  border-radius: 999px; padding: 6px 11px; font-size: 12px; outline: 0; max-width: 180px;
+}
+.feed-list { display: flex; flex-direction: column; gap: 8px; }
+.post {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 11px 13px;
+  transition: border-color 0.2s, background 0.2s;
+}
+.post.hl { border-color: var(--accent); background: var(--accent-soft); }
+.post-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 6px; font-size: 12px; }
+.post-seq { font-weight: 700; color: var(--subtle); }
+.post-agent { font-weight: 700; color: var(--text); cursor: pointer; }
+.post-agent:hover { color: var(--accent); }
+.post-time { margin-left: auto; color: var(--subtle); }
+.post-body {
+  font-size: 13px; white-space: pre-wrap; word-break: break-word; color: var(--text);
+}
+.seq-ref {
+  border: 0; background: var(--accent-soft); color: var(--accent);
+  border-radius: 5px; padding: 0 5px; font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.empty { text-align: center; padding: 28px 14px; color: var(--muted); font-size: 13px; }
+.thread-row {
+  padding: 8px 10px; border-radius: var(--radius-sm); background: var(--surface-2); margin-bottom: 6px;
+}
+.thread-title { font-weight: 700; font-size: 13px; margin-bottom: 3px; }
+.thread-goal { font-size: 12px; color: var(--muted); margin-bottom: 5px; }
+</style>
+</head>
+<body>
+<div class="app" id="app"></div>
+<script>
+(function () {
+  const I18N = {
+    zh: {
+      overview: "总览", board: "留言板", members: "成员",
+      progress: "执行进度", working: "工作中", waiting: "等待中", blocked: "受阻/告警", ended: "已结束",
+      posts: "帖子", head: "最新序号", stalledBanner: "检测到成员停滞",
+      blockTitle: "阻塞归因", noBlocked: "当前无受阻或告警成员",
+      memberFilter: "成员过滤", all: "全部", activeOnly: "仅活跃",
+      goalTitle: "协同目标与分工", searchPlaceholder: "本地搜索正文、#序号、成员或频道…",
+      fromAll: "发送者：全部", toAll: "接收者：全部",
+      allChannels: "全部频道", archived: "已归档", showArchived: "含归档频道",
+      model: "模型", workspace: "工作区", channels: "频道", postCount: "发帖数",
+      unread: "未读", steps: "步骤", openConv: "打开原生子对话 ›", coordinator: "协调者",
+      noData: "正在读取协同仪表盘…", emptyPosts: "没有符合筛选条件的留言",
+      emptyMembers: "没有符合筛选条件的成员", matchCount: "条匹配",
+      allMention: "@全体", controlOp: "频道操作", lastPost: "最近发帖",
+      statusWorking: "工作中", statusWaiting: "等待中", statusKilled: "已结束",
+      block_stuck: "停滞", block_error: "出错", block_quota: "额度耗尽",
+      block_park_blocked: "停靠受阻", block_unread_wait: "未读待唤醒", block_nudge_wait: "提醒待唤醒",
+      omittedNote: "更早消息已省略"
+    },
+    en: {
+      overview: "Overview", board: "Board", members: "Members",
+      progress: "Progress", working: "Working", waiting: "Waiting", blocked: "Blocked", ended: "Ended",
+      posts: "Posts", head: "Head", stalledBanner: "Stalled members detected",
+      blockTitle: "Blocking attribution", noBlocked: "No blocked or alerted members",
+      memberFilter: "Member filter", all: "All", activeOnly: "Active",
+      goalTitle: "Goal & threads", searchPlaceholder: "Search messages, #seq, member, or channel…",
+      fromAll: "From: All", toAll: "To: All",
+      allChannels: "All channels", archived: "Archived", showArchived: "Include archived",
+      model: "Model", workspace: "Workspace", channels: "Channels", postCount: "Posts",
+      unread: "Unread", steps: "Steps", openConv: "Open native subagent ›", coordinator: "Coordinator",
+      noData: "Loading swarm dashboard…", emptyPosts: "No messages match the current filters",
+      emptyMembers: "No members match the current filter", matchCount: "matches",
+      allMention: "@all", controlOp: "Control", lastPost: "Last post",
+      statusWorking: "Working", statusWaiting: "Waiting", statusKilled: "Ended",
+      block_stuck: "Stalled", block_error: "Error", block_quota: "Quota",
+      block_park_blocked: "Park blocked", block_unread_wait: "Unread wait", block_nudge_wait: "Nudged",
+      omittedNote: "earlier posts omitted"
+    }
+  };
+
+  const state = {
+    data: null,
+    dark: false,
+    tab: "overview",
+    overviewStatus: "all",
+    overviewMember: "",
+    search: "",
+    fromFilter: "",
+    toFilter: "",
+    channelFilter: "",
+    includeArchived: true,
+    memberStatus: "all",
+    highlightSeq: 0
+  };
+
+  function isEn() {
+    const loc = (state.data && state.data.locale || "").toLowerCase();
+    return loc.startsWith("en");
+  }
+  function t(key) {
+    return (isEn() ? I18N.en : I18N.zh)[key] || key;
+  }
+  function esc(v) {
+    return String(v == null ? "" : v)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  function openNativeMember(convId) {
+    if (!convId) return;
+    window.location.href = "zeta-action://open-member?id=" + encodeURIComponent(convId);
+  }
+  function memberStatusBadge(m) {
+    if (m.killed) return '<span class="badge b-ended">' + esc(t("statusKilled")) + '</span>';
+    if (m.blockKind) {
+      const cls = (m.blockKind === "error") ? "b-blocked" : "b-warn";
+      return '<span class="badge ' + cls + '">' + esc(t("block_" + m.blockKind) || m.blockKind) + '</span>';
+    }
+    if (m.status === "working") return '<span class="badge b-working">' + esc(t("statusWorking")) + '</span>';
+    return '<span class="badge b-waiting">' + esc(t("statusWaiting")) + '</span>';
+  }
+  function matchMemberStatus(m, filter) {
+    if (filter === "all") return true;
+    if (filter === "working") return !m.killed && m.status === "working";
+    if (filter === "waiting") return !m.killed && m.status !== "working" && !m.blockKind;
+    if (filter === "blocked") return !m.killed && !!m.blockKind;
+    if (filter === "ended") return !!m.killed;
+    return true;
+  }
+  function matchRecipient(msg, target) {
+    if (!target) return true;
+    const low = target.toLowerCase();
+    if (low === "@all") return !!msg.all;
+    if (msg.all) return true;
+    if (Array.isArray(msg.mentions) && msg.mentions.some(x => String(x).toLowerCase() === low)) return true;
+    if (Array.isArray(msg.channelMentions) && msg.channelMentions.some(x => String(x).toLowerCase() === low)) return true;
+    return false;
+  }
+  function renderProgressRing(prog) {
+    const r = 44, c = 2 * Math.PI * r;
+    const total = Math.max(prog.total || 0, 1);
+    const segs = [
+      { n: prog.ended || 0, color: "var(--ok)" },
+      { n: prog.working || 0, color: "var(--accent)" },
+      { n: prog.blocked || 0, color: "var(--err)" },
+      { n: prog.waiting || 0, color: "var(--subtle)" }
+    ];
+    let offset = 0;
+    const arcs = segs.filter(s => s.n > 0).map(s => {
+      const len = (s.n / total) * c;
+      const svg = '<circle cx="54" cy="54" r="' + r + '" fill="none" stroke="' + s.color +
+        '" stroke-width="10" stroke-linecap="butt" stroke-dasharray="' + len.toFixed(2) + ' ' + (c - len).toFixed(2) +
+        '" stroke-dashoffset="' + (-offset).toFixed(2) + '"/>';
+      offset += len;
+      return svg;
+    }).join("");
+    return '<div class="ring-box"><svg viewBox="0 0 108 108">' +
+      '<circle cx="54" cy="54" r="' + r + '" fill="none" stroke="var(--ring-track)" stroke-width="10"/>' +
+      arcs + '</svg><div class="ring-center"><div class="ring-pct">' + (prog.percent || 0) + '%</div>' +
+      '<div class="ring-sub">' + (prog.total || 0) + ' ' + esc(t("members")) + '</div></div></div>';
+  }
+  function renderBanners(d) {
+    let html = "";
+    if (d.readError) {
+      html += '<div class="banner err"><div class="banner-title">! ' + esc(d.readNotice || d.readError) + '</div></div>';
+    }
+    const stalled = d.stalledAlerts || [];
+    if (stalled.length > 0) {
+      html += '<div class="banner warn"><div class="banner-title">⏱ ' + esc(t("stalledBanner")) + ' (' + stalled.length + ')</div><div class="banner-chips">' +
+        stalled.map(a =>
+          '<button class="chip-btn" data-open="' + esc(a.conversationId || "") + '"><strong>' + esc(a.member) + '</strong><span>' + esc(a.text || a.detail) + '</span></button>'
+        ).join("") + '</div></div>';
+    }
+    return html;
+  }
+  function renderOverview(d) {
+    const prog = d.progress || { total: 0, working: 0, waiting: 0, blocked: 0, ended: 0, percent: 0 };
+    const members = d.members || [];
+    const blocked = members.filter(m => m.blockKind || m.alertText);
+    const filteredMembers = members.filter(m => {
+      if (!matchMemberStatus(m, state.overviewStatus)) return false;
+      if (state.overviewMember && m.name !== state.overviewMember) return false;
+      return true;
+    });
+
+    let goalHtml = "";
+    if (d.plan && (d.plan.goal || (d.plan.threads && d.plan.threads.length))) {
+      const g = d.plan.goal || {};
+      const planTasks = d.plan.tasks || {};
+      const threads = (d.plan.threads || []).map(th =>
+        '<div class="thread-row"><div class="thread-title">' + esc(th.title || th.id) + '</div>' +
+        (th.goal ? '<div class="thread-goal">' + esc(th.goal) + '</div>' : '') +
+        '<div class="chan-tags">' + (Array.isArray(th.tasks) ? th.tasks : []).map(name => {
+          const desc = planTasks[name] || "";
+          return '<span class="chan-tag"><strong>' + esc(name) + '</strong>' + (desc ? ': ' + esc(desc) : '') + '</span>';
+        }).join("") + '</div></div>'
+      ).join("");
+      goalHtml = '<div class="card"><div class="card-h"><span>' + esc(t("goalTitle")) + '</span></div>' +
+        (g.title ? '<div class="goal-title">' + esc(g.title) + '</div>' : '') +
+        (g.line ? '<div class="goal-line">' + esc(g.line) + '</div>' : '') +
+        threads + '</div>';
+    } else {
+      goalHtml = '<div class="card"><div class="card-h"><span>' + esc(t("blockTitle")) + '</span><span>' + blocked.length + '</span></div>' +
+        renderBlockList(blocked) + '</div>';
+    }
+
+    const blockCard = (d.plan && (d.plan.goal || (d.plan.threads && d.plan.threads.length)))
+      ? '<div class="card"><div class="card-h"><span>' + esc(t("blockTitle")) + '</span><span>' + blocked.length + '</span></div>' + renderBlockList(blocked) + '</div>'
+      : "";
+
+    const statusPills = [
+      ["all", t("all") + " (" + members.length + ")"],
+      ["working", t("working") + " (" + members.filter(m => !m.killed && m.status === "working").length + ")"],
+      ["waiting", t("waiting") + " (" + members.filter(m => !m.killed && m.status !== "working" && !m.blockKind).length + ")"],
+      ["blocked", t("blocked") + " (" + members.filter(m => !m.killed && !!m.blockKind).length + ")"],
+      ["ended", t("ended") + " (" + members.filter(m => !!m.killed).length + ")"]
+    ].map(([k, label]) =>
+      '<button class="pill ' + (state.overviewStatus === k ? "active" : "") + '" data-ov-status="' + k + '">' + esc(label) + '</button>'
+    ).join("");
+
+    const namePills = ['<button class="pill ' + (state.overviewMember === "" ? "active" : "") + '" data-ov-member="">' + esc(t("all")) + '</button>']
+      .concat(members.map(m =>
+        '<button class="pill ' + (state.overviewMember === m.name ? "active" : "") + '" data-ov-member="' + esc(m.name) + '">' + esc(m.name) + '</button>'
+      )).join("");
+
+    return '<div class="grid-overview">' +
+      '<div class="card"><div class="card-h"><span>' + esc(t("progress")) + '</span><span>' + esc(t("head")) + ' #' + (d.head || 0) + '</span></div>' +
+      '<div class="ring-wrap">' + renderProgressRing(prog) + '<div class="kpis">' +
+      '<div class="kpi"><div class="kpi-v c-work">' + (prog.working || 0) + '</div><div class="kpi-l">' + esc(t("working")) + '</div></div>' +
+      '<div class="kpi"><div class="kpi-v c-wait">' + (prog.waiting || 0) + '</div><div class="kpi-l">' + esc(t("waiting")) + '</div></div>' +
+      '<div class="kpi"><div class="kpi-v c-block">' + (prog.blocked || 0) + '</div><div class="kpi-l">' + esc(t("blocked")) + '</div></div>' +
+      '<div class="kpi"><div class="kpi-v c-end">' + (prog.ended || 0) + '</div><div class="kpi-l">' + esc(t("ended")) + '</div></div>' +
+      '</div></div></div>' + goalHtml + '</div>' +
+      blockCard +
+      '<div class="card"><div class="card-h"><span>' + esc(t("memberFilter")) + '</span><span>' + filteredMembers.length + ' / ' + members.length + '</span></div>' +
+      '<div class="pills">' + statusPills + '</div>' +
+      '<div class="pills">' + namePills + '</div>' +
+      (filteredMembers.length ? '<div class="member-grid">' + filteredMembers.map(renderMemberCard).join("") + '</div>' : '<div class="empty">' + esc(t("emptyMembers")) + '</div>') +
+      '</div>';
+  }
+  function renderBlockList(blocked) {
+    if (!blocked.length) return '<div class="empty">' + esc(t("noBlocked")) + '</div>';
+    return '<div class="block-list">' + blocked.map(m => {
+      const click = m.conversationId ? ' clickable" data-open="' + esc(m.conversationId) : '"';
+      return '<div class="block-item' + click + '><div class="block-top"><span class="block-name">' + esc(m.name) + '</span>' +
+        memberStatusBadge(m) + '</div><div class="block-reason">' + esc(m.blockReason || m.alertText || m.failureText) + '</div></div>';
+    }).join("") + '</div>';
+  }
+  function renderMemberCard(m) {
+    const clickable = !!m.conversationId;
+    const ws = [m.workspaceMode, m.workspace].filter(Boolean).join(" · ") || "—";
+    const chs = (m.channels && m.channels.length) ? m.channels : [];
+    return '<div class="member-card' + (clickable ? ' clickable" data-open="' + esc(m.conversationId) : '"') + '>' +
+      '<div class="member-head"><div><div class="member-name">' + esc(m.name) + '</div>' +
+      (m.identity || m.role ? '<div class="member-ident">' + esc(m.identity || m.role) + (m.phase ? ' · ' + esc(m.phase) : '') + '</div>' : '') +
+      '</div>' + memberStatusBadge(m) + '</div>' +
+      (m.activity ? '<div class="member-act">' + esc(m.activity) + '</div>' : '') +
+      (m.task ? '<div class="member-task">' + esc(m.task) + '</div>' : '') +
+      (m.blockReason ? '<div class="block-reason">⚠ ' + esc(m.blockReason) + '</div>' : '') +
+      '<div class="kv-grid">' +
+      '<div class="kv"><div class="kv-k">' + esc(t("model")) + '</div><div class="kv-v" title="' + esc(m.model || "") + '">' + esc(m.model || "—") + '</div></div>' +
+      '<div class="kv"><div class="kv-k">' + esc(t("postCount")) + '</div><div class="kv-v">' + (m.posts || 0) + (m.unread ? ' · ' + esc(t("unread")) + ' ' + m.unread : '') + (m.steps ? ' · ' + m.steps + ' ' + esc(t("steps")) : '') + '</div></div>' +
+      '<div class="kv kv-full"><div class="kv-k">' + esc(t("workspace")) + '</div><div class="kv-v" title="' + esc(ws) + '">' + esc(ws) + '</div></div>' +
+      (chs.length ? '<div class="kv kv-full"><div class="kv-k">' + esc(t("channels")) + '</div><div class="chan-tags">' + chs.map(c => '<span class="chan-tag">#' + esc(c) + '</span>').join("") + '</div></div>' : '') +
+      '</div>' +
+      (clickable ? '<div class="member-foot"><span>' + esc(m.lastPostTime ? t("lastPost") + ' ' + m.lastPostTime : '') + '</span><span>' + esc(t("openConv")) + '</span></div>' : '') +
+      '</div>';
+  }
+  function renderBoard(d) {
+    const channels = d.channels || [];
+    const archivedSet = new Set(channels.filter(c => c.archived).map(c => c.name.toLowerCase()));
+    const msgs = d.messages || [];
+    const senders = Array.from(new Set(msgs.map(m => m.agent).filter(Boolean))).sort();
+    const recipients = Array.from(new Set(
+      (d.members || []).map(m => m.name).concat(
+        msgs.flatMap(m => (m.mentions || []).concat(m.channelMentions || []))
+      ).filter(Boolean)
+    )).sort();
+
+    const q = state.search.trim().toLowerCase();
+    const filtered = msgs.filter(m => {
+      const ch = (m.channel || "main").toLowerCase();
+      if (!state.includeArchived && archivedSet.has(ch)) return false;
+      if (state.channelFilter && ch !== state.channelFilter.toLowerCase()) return false;
+      if (state.fromFilter && (m.agent || "").toLowerCase() !== state.fromFilter.toLowerCase()) return false;
+      if (!matchRecipient(m, state.toFilter)) return false;
+      if (q) {
+        const hay = ("#" + m.seq + " " + (m.agent || "") + " " + (m.channel || "") + " " + (m.text || "") + " " + (m.mentions || []).join(" ")).toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    }).slice().reverse();
+
+    const activeChans = channels.filter(c => !c.archived);
+    const archivedChans = channels.filter(c => c.archived);
+    let chanPills = '<button class="pill ' + (state.channelFilter === "" ? "active" : "") + '" data-ch="">' + esc(t("allChannels")) + ' (' + msgs.length + ')</button>';
+    activeChans.forEach(c => {
+      chanPills += '<button class="pill ' + (state.channelFilter.toLowerCase() === c.name.toLowerCase() ? "active" : "") + '" data-ch="' + esc(c.name) + '">#' + esc(c.name) + ' (' + c.messageCount + ')</button>';
+    });
+    if (archivedChans.length) {
+      chanPills += '<button class="pill archived ' + (state.includeArchived ? "active" : "") + '" data-toggle-arch="1">' + esc(t("showArchived")) + ' (' + archivedChans.length + ')</button>';
+      if (state.includeArchived) {
+        archivedChans.forEach(c => {
+          chanPills += '<button class="pill archived ' + (state.channelFilter.toLowerCase() === c.name.toLowerCase() ? "active" : "") + '" data-ch="' + esc(c.name) + '">#' + esc(c.name) + ' [' + esc(t("archived")) + ' · ' + c.messageCount + ']</button>';
+        });
+      }
+    }
+
+    const fromOpts = '<option value="">' + esc(t("fromAll")) + '</option>' +
+      senders.map(s => '<option value="' + esc(s) + '"' + (state.fromFilter === s ? ' selected' : '') + '>' + esc(s) + '</option>').join("");
+    const toOpts = '<option value="">' + esc(t("toAll")) + '</option><option value="@all"' + (state.toFilter === "@all" ? ' selected' : '') + '>' + esc(t("allMention")) + '</option>' +
+      recipients.map(r => '<option value="' + esc(r) + '"' + (state.toFilter === r ? ' selected' : '') + '>@' + esc(r) + '</option>').join("");
+
+    const memberConvMap = {};
+    (d.members || []).forEach(m => { if (m.conversationId) memberConvMap[m.name.toLowerCase()] = m.conversationId; });
+
+    const feedHtml = filtered.length ? filtered.map(m => {
+      const ch = m.channel || "main";
+      const isArch = archivedSet.has(ch.toLowerCase());
+      const convId = memberConvMap[(m.agent || "").toLowerCase()] || "";
+      const bodyHtml = esc(m.text || (m.control ? "[" + (m.control.op || t("controlOp")) + " #" + (m.control.channel || ch) + "]" : ""))
+        .replace(/#(\d+)\b/g, '<button class="seq-ref" data-seq="$1">#$1</button>');
+      return '<div class="post' + (state.highlightSeq === m.seq ? ' hl' : '') + '" id="post-' + m.seq + '">' +
+        '<div class="post-head">' +
+        '<span class="post-seq">#' + m.seq + '</span>' +
+        '<span class="post-agent"' + (convId ? ' data-open="' + esc(convId) + '"' : '') + '>' + esc(m.agent || "system") + '</span>' +
+        '<span class="chan-tag">#' + esc(ch) + '</span>' +
+        (isArch ? '<span class="badge b-arch">' + esc(t("archived")) + '</span>' : '') +
+        (m.all ? '<span class="badge b-working">' + esc(t("allMention")) + '</span>' : '') +
+        (m.mentions || []).map(x => '<span class="chan-tag">@' + esc(x) + '</span>').join("") +
+        '<span class="post-time">' + esc(m.shortTime || m.time || "") + '</span></div>' +
+        '<div class="post-body">' + bodyHtml + '</div></div>';
+    }).join("") : '<div class="empty">' + esc(t("emptyPosts")) + '</div>';
+
+    return '<div class="toolbar">' +
+      '<div class="search-box"><input id="board-search" type="search" value="' + esc(state.search) + '" placeholder="' + esc(t("searchPlaceholder")) + '">' +
+      (state.search ? '<button class="clear-btn" data-clear-search="1">✕</button>' : '') + '</div>' +
+      '<select class="sel" id="from-sel">' + fromOpts + '</select>' +
+      '<select class="sel" id="to-sel">' + toOpts + '</select>' +
+      '<span class="meta-strip">' + filtered.length + ' ' + esc(t("matchCount")) + (d.omitted > 0 ? ' · +' + d.omitted + ' ' + esc(t("omittedNote")) : '') + '</span>' +
+      '</div><div class="pills">' + chanPills + '</div><div class="feed-list">' + feedHtml + '</div>';
+  }
+  function renderMembersTab(d) {
+    const members = d.members || [];
+    const shown = members.filter(m => matchMemberStatus(m, state.memberStatus));
+    const pills = [
+      ["all", t("all") + " (" + members.length + ")"],
+      ["working", t("working")],
+      ["waiting", t("waiting")],
+      ["blocked", t("blocked")],
+      ["ended", t("ended")]
+    ].map(([k, label]) =>
+      '<button class="pill ' + (state.memberStatus === k ? "active" : "") + '" data-mem-status="' + k + '">' + esc(label) + '</button>'
+    ).join("");
+    return '<div class="pills">' + pills + '</div>' +
+      (shown.length ? '<div class="member-grid">' + shown.map(renderMemberCard).join("") + '</div>' : '<div class="empty">' + esc(t("emptyMembers")) + '</div>');
+  }
+
+  function render() {
+    document.documentElement.setAttribute("data-theme", state.dark ? "dark" : "light");
+    const root = document.getElementById("app");
+    const d = state.data;
+    if (!d) {
+      root.innerHTML = '<div class="empty">' + esc(t("noData")) + '</div>';
+      return;
+    }
+    const activeEl = document.activeElement;
+    const focusSearch = activeEl && activeEl.id === "board-search";
+    const selStart = focusSearch ? activeEl.selectionStart : null;
+
+    const msgTotal = Math.max(d.total || 0, (d.messages || []).length);
+    const memTotal = (d.members || []).length;
+    const body = state.tab === "overview" ? renderOverview(d)
+      : state.tab === "board" ? renderBoard(d)
+      : renderMembersTab(d);
+
+    root.innerHTML =
+      '<div class="topbar">' +
+      '<div class="tabs">' +
+      '<button class="tab ' + (state.tab === "overview" ? "active" : "") + '" data-tab="overview">' + esc(t("overview")) + '</button>' +
+      '<button class="tab ' + (state.tab === "board" ? "active" : "") + '" data-tab="board">' + esc(t("board")) + ' (' + msgTotal + ')</button>' +
+      '<button class="tab ' + (state.tab === "members" ? "active" : "") + '" data-tab="members">' + esc(t("members")) + ' (' + memTotal + ')</button>' +
+      '</div>' +
+      '<div class="meta-strip"><span>' + esc(d.subtitle || "") + '</span></div>' +
+      '</div>' +
+      renderBanners(d) +
+      body;
+
+    if (focusSearch) {
+      const inp = document.getElementById("board-search");
+      if (inp) {
+        inp.focus();
+        if (selStart != null) inp.setSelectionRange(selStart, selStart);
+      }
+    }
+  }
+
+  document.addEventListener("click", function (ev) {
+    const el = ev.target.closest("[data-tab],[data-open],[data-ov-status],[data-ov-member],[data-mem-status],[data-ch],[data-toggle-arch],[data-clear-search],[data-seq]");
+    if (!el) return;
+    if (el.dataset.tab) { state.tab = el.dataset.tab; render(); return; }
+    if (el.dataset.open) { openNativeMember(el.dataset.open); return; }
+    if (el.dataset.ovStatus) { state.overviewStatus = el.dataset.ovStatus; render(); return; }
+    if (el.dataset.ovMember !== undefined) { state.overviewMember = el.dataset.ovMember; render(); return; }
+    if (el.dataset.memStatus) { state.memberStatus = el.dataset.memStatus; render(); return; }
+    if (el.dataset.toggleArch) {
+      state.includeArchived = !state.includeArchived;
+      if (!state.includeArchived) state.channelFilter = "";
+      render(); return;
+    }
+    if (el.dataset.ch !== undefined) { state.channelFilter = el.dataset.ch; render(); return; }
+    if (el.dataset.clearSearch) { state.search = ""; render(); return; }
+    if (el.dataset.seq) {
+      const seq = Number(el.dataset.seq);
+      state.highlightSeq = seq;
+      state.search = "";
+      state.fromFilter = "";
+      state.toFilter = "";
+      state.channelFilter = "";
+      state.includeArchived = true;
+      render();
+      const target = document.getElementById("post-" + seq);
+      if (target) target.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  });
+  document.addEventListener("input", function (ev) {
+    if (ev.target && ev.target.id === "board-search") {
+      state.search = ev.target.value;
+      render();
+    }
+  });
+  document.addEventListener("change", function (ev) {
+    if (!ev.target) return;
+    if (ev.target.id === "from-sel") { state.fromFilter = ev.target.value; render(); }
+    if (ev.target.id === "to-sel") { state.toFilter = ev.target.value; render(); }
+  });
+
+  window.__zetaSwarmUpdate = function (payload, dark) {
+    if (payload && typeof payload === "object") state.data = payload;
+    if (typeof dark === "boolean") state.dark = dark;
+    render();
+  };
+  render();
+})();
+</script>
+</body>
+</html>

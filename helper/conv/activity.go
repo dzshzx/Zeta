@@ -1,6 +1,11 @@
 package conv
 
 import (
+	"cmp"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/tasks"
 )
@@ -20,6 +25,14 @@ type Activity struct {
 	TurnOutcome string `json:"turn_outcome,omitempty"`
 	// TurnPreview 是最后一轮回答（或失败提示）的纯文本开头预览，用于后台完成通知
 	TurnPreview string `json:"turn_preview,omitempty"`
+	// PendingCount 是本对话及跨工具委派子会话累计待用户确认/回答的请求数。
+	PendingCount int `json:"pending_count,omitempty"`
+	// PendingSummary 是队首待审批/提问请求的简短单行摘要。
+	PendingSummary string `json:"pending_summary,omitempty"`
+	// SwarmAlertKind 是协同工作板最高优先级提醒种类（stuck / question / error / quota）。
+	SwarmAlertKind string `json:"swarm_alert_kind,omitempty"`
+	// SwarmAlertDetail 是协同工作板提醒的简短说明（成员与原因）。
+	SwarmAlertDetail string `json:"swarm_alert_detail,omitempty"`
 }
 
 func (c *Conversation) activeBackgroundCount() int {
@@ -104,11 +117,21 @@ func (c *Conversation) isKnownAgentID(id string) bool {
 
 func (c *Conversation) activity() Activity {
 	n := c.activeBackgroundCount()
+	pendingCount := len(c.prompts) + len(c.delegatedPrompts)
+	pendingSummary := ""
+	if p := firstPendingPrompt(c.prompts, c.delegatedPrompts); p != nil {
+		pendingSummary = summarizePendingPrompt(p)
+	}
+	swarmKind, swarmDetail := c.swarmAlertSummary()
 	a := Activity{
-		Tasks:       n,
-		TurnEnd:     c.turnEnd,
-		TurnOutcome: c.turnOutcome,
-		TurnPreview: c.turnPreview,
+		Tasks:            n,
+		TurnEnd:          c.turnEnd,
+		TurnOutcome:      c.turnOutcome,
+		TurnPreview:      c.turnPreview,
+		PendingCount:     pendingCount,
+		PendingSummary:   pendingSummary,
+		SwarmAlertKind:   swarmKind,
+		SwarmAlertDetail: swarmDetail,
 	}
 	switch {
 	case len(c.prompts) > 0:
@@ -121,6 +144,124 @@ func (c *Conversation) activity() Activity {
 		a.State = "idle"
 	}
 	return a
+}
+
+func firstPendingPrompt(primary, delegated []*prompt.Prompt) *prompt.Prompt {
+	if len(primary) > 0 {
+		return primary[0]
+	}
+	if len(delegated) > 0 {
+		return delegated[0]
+	}
+	return nil
+}
+
+func summarizePendingPrompt(p *prompt.Prompt) string {
+	if p == nil {
+		return ""
+	}
+	var body string
+	if len(p.Questions) > 0 {
+		body = strings.TrimSpace(p.Questions[0].Question)
+	}
+	if body == "" {
+		body = cmp.Or(
+			strings.TrimSpace(p.Notice),
+			strings.TrimSpace(p.Title),
+			strings.TrimSpace(p.ToolName),
+			strings.TrimSpace(p.Message),
+		)
+	}
+	prefix := cmp.Or(strings.TrimSpace(p.DelegatedTitle), strings.TrimSpace(p.AgentLabel))
+	if prefix != "" && body != "" && !strings.HasPrefix(body, prefix) {
+		body = prefix + ": " + body
+	} else if body == "" {
+		body = prefix
+	}
+	return clipActivityText(body, 80)
+}
+
+func (c *Conversation) swarmAlertSummary() (string, string) {
+	priority := func(kind string) int {
+		switch kind {
+		case "stuck":
+			return 3
+		case "error":
+			return 2
+		case "quota":
+			return 1
+		default:
+			return 0
+		}
+	}
+	bestKind, bestDetail, bestPri := "", "", 0
+	if c.swarm.snap != nil {
+		for _, al := range c.swarm.snap.Alerts {
+			if p := priority(al.Kind); p > bestPri {
+				bestPri = p
+				bestKind = al.Kind
+				detail := strings.TrimSpace(al.Detail)
+				member := strings.TrimSpace(al.Member)
+				switch {
+				case member != "" && detail != "":
+					bestDetail = clipActivityText(member+": "+detail, 80)
+				case detail != "":
+					bestDetail = clipActivityText(detail, 80)
+				default:
+					bestDetail = clipActivityText(member, 80)
+				}
+			}
+		}
+	}
+	if bestKind == "" && c.swarm.state != nil {
+		for _, m := range c.swarm.state.Members {
+			if p := priority(m.AlertKind); p > bestPri {
+				bestPri = p
+				bestKind = m.AlertKind
+				bestDetail = clipActivityText(strings.TrimSpace(m.Name), 80)
+			}
+		}
+	}
+	if bestKind != "" {
+		return bestKind, bestDetail
+	}
+	hasSwarm := c.swarm.state != nil && len(c.swarm.state.Members) > 0
+	if !hasSwarm {
+		return "", ""
+	}
+	for _, list := range [][]*prompt.Prompt{c.prompts, c.delegatedPrompts} {
+		for _, p := range list {
+			if p != nil && p.AsksInput {
+				return "question", summarizePendingPrompt(p)
+			}
+		}
+	}
+	if c.swarm.snap != nil {
+		for i := len(c.swarm.snap.Messages) - 1; i >= 0; i-- {
+			m := c.swarm.snap.Messages[i]
+			if m.Control != nil {
+				continue
+			}
+			if m.Kind == "question" {
+				text := strings.TrimSpace(m.Text)
+				agent := strings.TrimSpace(m.Agent)
+				if agent != "" && text != "" {
+					return "question", clipActivityText(agent+": "+text, 80)
+				}
+				return "question", clipActivityText(cmp.Or(text, agent), 80)
+			}
+			break
+		}
+	}
+	return "", ""
+}
+
+func clipActivityText(s string, maxRunes int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if s == "" || maxRunes <= 0 || utf8.RuneCountInString(s) <= maxRunes {
+		return s
+	}
+	return string([]rune(s)[:maxRunes]) + "…"
 }
 
 func (c *Conversation) reportActivity() {

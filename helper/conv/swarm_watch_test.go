@@ -94,7 +94,7 @@ func assertInitialSwarmSnapshot(t *testing.T, first coreapi.SwarmPush, sid, alph
 			alpha = &first.Members[i]
 		}
 	}
-	if alpha == nil || alpha.Activity == "" || alpha.ConversationID != alphaID {
+	if alpha == nil || alpha.Activity == "" || alpha.ConversationID != alphaID || alpha.Model != "gemini-4-neon-high" || alpha.WorkspaceMode != "share" || alpha.Workspace != "/w/alpha" || alpha.Posts != 117 || alpha.Unread != 5 || !slices.Equal(alpha.Channels, []string{"main", "review"}) {
 		t.Fatalf("alpha 快变成员字段不对：%+v", alpha)
 	}
 }
@@ -120,7 +120,7 @@ func TestConvSwarmWatchSnapshotTruncates200AndDeltaAppend(t *testing.T) {
 		},
 		Members: []sessionproto.SwarmMemberDetail{
 			{Name: "coordinator", Role: "coordinator", Model: "gemini-4-pro", Status: "waiting", ConversationID: sid},
-			{Name: "alpha", Role: "worker", Model: "gemini-4-neon-high", Status: "working", ConversationID: alphaID, Steps: 1, Activity: "Run tests", Posts: 117, Unread: 5},
+			{Name: "alpha", Role: "worker", Model: "gemini-4-neon-high", WorkspaceMode: "share", Workspace: "/w/alpha", Channels: []string{"main", "review"}, Status: "working", ConversationID: alphaID, Steps: 1, Activity: "Run tests", Posts: 117, Unread: 5},
 		},
 		Messages: buildSwarmMessages(1, 235),
 	}

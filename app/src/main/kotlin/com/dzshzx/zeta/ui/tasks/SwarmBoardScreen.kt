@@ -1,5 +1,7 @@
 package com.dzshzx.zeta.ui.tasks
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
@@ -27,7 +29,9 @@ import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.TabSwitchMotion
 import com.dzshzx.zeta.ui.components.WatchWhileStarted
 import com.dzshzx.zeta.ui.components.mappedJsonSaver
+import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
+import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
 import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
 import com.dzshzx.zeta.ui.components.miuix.UnavailablePage
 import com.dzshzx.zeta.ui.components.rememberTabSwitchMotion
@@ -62,11 +66,14 @@ fun SwarmBoardScreen(
     DisposableEffect(conversation) { onDispose { conversation.clearSwarmBoard() } }
 
     val liveBoard = whileStarted { conversation.swarmBoard }
+    val watchError = whileStarted { conversation.swarmBoardError }
     val board = liveBoard ?: fallbackSwarmPage(conversation.swarm, conversation.swarmCrew)
 
     SwarmBoardPage(
         board = board,
         onBack = onBack,
+        watchError = watchError,
+        onRetry = { conversation.watchSwarm(true, member = memberFilter) },
         memberFilter = memberFilter,
         onSelectMember = { next ->
             memberFilter = next
@@ -116,14 +123,17 @@ internal class SwarmBoardUiState(
     initialTab: SwarmTab,
     endedExpanded: Boolean = false,
     channelFilter: String = "",
+    showDashboard: Boolean = false,
 ) {
     var tab by mutableStateOf(initialTab)
     var endedExpanded by mutableStateOf(endedExpanded)
     var channelFilter by mutableStateOf(channelFilter)
+    var showDashboard by mutableStateOf(showDashboard)
     var loadingEarlier by mutableStateOf(false)
     var highlightedSeq by mutableStateOf<Int?>(null)
     var pendingLocateSeq by mutableStateOf<Int?>(null)
     var statusHint by mutableStateOf<String?>(null)
+    var statusHintIsError by mutableStateOf(false)
     var earlierError by mutableStateOf<String?>(null)
 
     companion object {
@@ -132,11 +142,14 @@ internal class SwarmBoardUiState(
             val tab: String = SwarmTab.Overview.name,
             val endedExpanded: Boolean = false,
             val channelFilter: String = "",
+            val showDashboard: Boolean = false,
         )
 
         val Saver =
             mappedJsonSaver<SwarmBoardUiState, Saved>(
-                toSaved = { Saved(it.tab.name, it.endedExpanded, it.channelFilter) },
+                toSaved = {
+                    Saved(it.tab.name, it.endedExpanded, it.channelFilter, it.showDashboard)
+                },
                 fromSaved = { saved ->
                     val tab =
                         SwarmTab.entries.firstOrNull { it.name == saved.tab } ?: SwarmTab.Overview
@@ -144,6 +157,7 @@ internal class SwarmBoardUiState(
                         initialTab = tab,
                         endedExpanded = saved.endedExpanded,
                         channelFilter = saved.channelFilter,
+                        showDashboard = saved.showDashboard,
                     )
                 },
             )
@@ -155,6 +169,8 @@ fun SwarmBoardPage(
     board: SwarmPage,
     onBack: () -> Unit,
     initialTab: SwarmTab = SwarmTab.Overview,
+    watchError: String? = null,
+    onRetry: (() -> Unit)? = null,
     memberFilter: String = board.memberFilter,
     onSelectMember: (String) -> Unit = {},
     onLoadEarlier: (onDone: (error: String?) -> Unit) -> Unit = { it(null) },
@@ -193,7 +209,7 @@ fun SwarmBoardPage(
         displayedMessages = displayedMessages,
         pendingLocateSeq = ui.pendingLocateSeq,
         highlightedSeq = ui.highlightedSeq,
-        headerCount = feedHeaderCount(board, ui.statusHint),
+        headerCount = feedHeaderCount(board, watchError, ui.statusHint),
         onLocated = { seq ->
             ui.pendingLocateSeq = null
             ui.highlightedSeq = seq
@@ -213,15 +229,62 @@ fun SwarmBoardPage(
 
     val activeListState = if (ui.tab == SwarmTab.Overview) overviewState else feedState
     val tabMotion = rememberTabSwitchMotion()
+    val pageTitle = board.title.ifBlank { Strings.tasksSwarmTitle() }
+    val pageSubtitle = if (!board.loaded && !watchError.isNullOrBlank()) "" else board.subtitle
+    val canShowDashboard = !board.remoteUnsupported && board.dashboardJson.isNotBlank()
+    val showDashboard = ui.showDashboard && canShowDashboard
+
+    if (showDashboard) {
+        MiuixPageScaffold(
+            title = pageTitle,
+            subtitle = pageSubtitle,
+            onBack = onBack,
+            actions = {
+                ActionPill(
+                    text = Strings.swarmModeNative(),
+                    onClick = { ui.showDashboard = false },
+                )
+            },
+        ) { scope ->
+            Column(modifier = Modifier.fillMaxSize().padding(scope.contentPadding)) {
+                if (!watchError.isNullOrBlank()) {
+                    ListNotice(
+                        text = Strings.swarmWatchFailed(watchError),
+                        tone = StatusTone.Error,
+                        summary = if (onRetry != null) Strings.commonRetry() else null,
+                        onClick = onRetry,
+                    )
+                }
+                SwarmDashboardWebView(
+                    dashboardJson = board.dashboardJson,
+                    onOpenMember = onOpenMember,
+                    onFallbackToNative = { ui.showDashboard = false },
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                )
+            }
+        }
+        return
+    }
+
     MiuixPage(
-        title = board.title.ifBlank { Strings.tasksSwarmTitle() },
-        subtitle = board.subtitle,
+        title = pageTitle,
+        subtitle = pageSubtitle,
         onBack = onBack,
+        actions = {
+            if (canShowDashboard) {
+                ActionPill(
+                    text = Strings.swarmModeDashboard(),
+                    onClick = { ui.showDashboard = true },
+                )
+            }
+        },
         listState = activeListState,
     ) {
         swarmPageItems(
             board = board,
             ui = ui,
+            watchError = watchError,
+            onRetry = onRetry,
             tabMotion = tabMotion,
             displayedMessages = displayedMessages,
             feedCallbacks = feedCallbacks,
@@ -248,6 +311,7 @@ private fun rememberFeedCallbacks(
         remember(ui) {
             { next: String ->
                 ui.statusHint = null
+                ui.statusHintIsError = false
                 currentSelectMember(next)
             }
         }
@@ -255,6 +319,7 @@ private fun rememberFeedCallbacks(
         remember(ui) {
             { next: String ->
                 ui.statusHint = null
+                ui.statusHintIsError = false
                 ui.channelFilter = next
             }
         }
@@ -269,6 +334,7 @@ private fun rememberFeedCallbacks(
         loadingEarlier = ui.loadingEarlier,
         highlightedSeq = ui.highlightedSeq,
         statusHint = ui.statusHint,
+        statusHintIsError = ui.statusHintIsError,
         earlierError = ui.earlierError,
         onSelectMember = selectMember,
         onSelectChannel = selectChannel,
@@ -298,10 +364,17 @@ private fun triggerLocateSeq(
         (seq: Int, onDone: (found: Boolean, clearFilter: Boolean, error: String?) -> Unit) -> Unit,
 ) {
     ui.statusHint = null
+    ui.statusHintIsError = false
     onLocateSeq(seq) { found, clearFilter, err ->
         when {
-            !err.isNullOrBlank() -> ui.statusHint = Strings.swarmEarlierFailed(err)
-            !found -> ui.statusHint = Strings.swarmLocateNotFound(seq)
+            !err.isNullOrBlank() -> {
+                ui.statusHint = Strings.swarmEarlierFailed(err)
+                ui.statusHintIsError = true
+            }
+            !found -> {
+                ui.statusHint = Strings.swarmLocateNotFound(seq)
+                ui.statusHintIsError = false
+            }
             else -> {
                 if (clearFilter) onSelectMember("")
                 ui.channelFilter = ""
@@ -314,13 +387,33 @@ private fun triggerLocateSeq(
 private fun LazyListScope.swarmPageItems(
     board: SwarmPage,
     ui: SwarmBoardUiState,
+    watchError: String?,
+    onRetry: (() -> Unit)?,
     tabMotion: TabSwitchMotion,
     displayedMessages: List<SwarmMessage>,
     feedCallbacks: SwarmFeedCallbacks,
     onOpenMember: (String) -> Unit,
     onOpenConversation: () -> Unit,
 ) {
+    if (!watchError.isNullOrBlank()) {
+        item(key = "swarm-watch-error") {
+            ListNotice(
+                text = Strings.swarmWatchFailed(watchError),
+                tone = StatusTone.Error,
+                summary = if (onRetry != null) Strings.commonRetry() else null,
+                onClick = onRetry,
+            )
+        }
+    }
     if (board.remoteUnsupported) {
+        if (board.readError.isNotBlank()) {
+            item(key = "swarm-read-error") {
+                ListNotice(
+                    text = board.readNotice.ifBlank { board.readError },
+                    tone = StatusTone.Error,
+                )
+            }
+        }
         item(key = "swarm-remote-unsupported") {
             ListNotice(
                 text = board.remoteNotice.ifBlank { Strings.swarmRemoteFallback() },
@@ -355,12 +448,14 @@ private fun LazyListScope.swarmPageItems(
             )
         }
     }
+    val suppressLoading = !watchError.isNullOrBlank()
     tabMotion.enter(this) {
         when (ui.tab) {
             SwarmTab.Overview ->
                 swarmOverviewItems(
                     board = board,
                     endedExpanded = ui.endedExpanded,
+                    suppressLoading = suppressLoading,
                     onToggleEnded = { ui.endedExpanded = !ui.endedExpanded },
                     onOpenMember = onOpenMember,
                     onOpenConversation = onOpenConversation,
@@ -369,14 +464,16 @@ private fun LazyListScope.swarmPageItems(
                 swarmFeedItems(
                     board = board,
                     displayedMessages = displayedMessages,
+                    suppressLoading = suppressLoading,
                     callbacks = feedCallbacks,
                 )
         }
     }
 }
 
-private fun feedHeaderCount(board: SwarmPage, statusHint: String?): Int {
+private fun feedHeaderCount(board: SwarmPage, watchError: String?, statusHint: String?): Int {
     var count = 2
+    if (!watchError.isNullOrBlank()) count++
     if (board.readError.isNotBlank()) count++
     if (!statusHint.isNullOrBlank()) count++
     return count

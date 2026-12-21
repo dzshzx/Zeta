@@ -156,6 +156,7 @@ func (a *Page) back(p *chatPane) {
 	top := s[len(s)-1]
 	p.pages.stack = s[:len(s)-1]
 	if top.swarm != nil {
+		top.swarm.closeDashboard()
 		top.swarm.scope.Close()
 	}
 	if top.agentTree != nil {
@@ -410,6 +411,9 @@ func (a *Page) elapsedRow(l *widget.List, t tasks.Task) {
 func (a *Page) ownerAndStopRows(l *widget.List, p *chatPane, t tasks.Task) {
 	l.Row(widget.Row{Title: locales.TasksOwner(), Value: a.chatTitle(p), Arrow: true, OnClick: func() { a.closePages(p); a.shell.ShowTasks(false) }})
 	if !t.Running() {
+		return
+	}
+	if t.Kind == tasks.KindAgent && !t.Stopping && !slices.Contains(p.state.StoppableSubagents(), t.ID) {
 		return
 	}
 	label := locales.TasksStop()

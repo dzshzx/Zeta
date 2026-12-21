@@ -115,6 +115,14 @@ type Activity struct {
 	TurnOutcome string `json:"turn_outcome,omitempty"`
 	// TurnPreview 是最后一轮回答（或失败提示）的纯文本开头预览。
 	TurnPreview string `json:"turn_preview,omitempty"`
+	// PendingCount 是本对话及委派子会话待审批/提问的总数。
+	PendingCount int `json:"pending_count,omitempty"`
+	// PendingSummary 是队首待审批/提问请求的简短单行摘要。
+	PendingSummary string `json:"pending_summary,omitempty"`
+	// SwarmAlertKind 是协同工作板提醒种类（stuck / question / error / quota）。
+	SwarmAlertKind string `json:"swarm_alert_kind,omitempty"`
+	// SwarmAlertDetail 是协同工作板提醒简短说明。
+	SwarmAlertDetail string `json:"swarm_alert_detail,omitempty"`
 }
 
 // ParseActivity 解一行 conv.activity：整份的会话号 → 样子。

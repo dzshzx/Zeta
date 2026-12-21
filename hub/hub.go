@@ -122,7 +122,7 @@ type Hub struct {
 	problems          map[string]func() string
 	activity          map[string]map[string]hostlink.Activity
 	lastKnownActivity map[string]map[string]hostlink.Activity
-	unread            map[string]bool
+	unread            map[string]UnreadInfo
 	search            search
 	view              view
 	archiveGen        map[string]uint64
@@ -191,7 +191,7 @@ func New(s *settings.Settings, p Ports, run, post func(func())) *Hub {
 		modelLists:        map[modelKey]*ModelSource{},
 		activity:          map[string]map[string]hostlink.Activity{},
 		lastKnownActivity: map[string]map[string]hostlink.Activity{},
-		unread:            map[string]bool{},
+		unread:            map[string]UnreadInfo{},
 		convCache:         newConvSnapshotCache(defaultConvCacheBudget),
 		archiveGen:        map[string]uint64{},
 		unarchiving:       map[string]int{},

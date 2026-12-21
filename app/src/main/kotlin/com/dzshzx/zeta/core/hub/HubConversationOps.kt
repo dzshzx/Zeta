@@ -86,9 +86,25 @@ internal constructor(
 
     private val taskOutputRefresher = WatchedSetRefresher(fetchItem = ::fetchTaskOutput)
     private val subagentRefresher = WatchedSetRefresher(fetchItem = ::fetchSubagent)
-    private val swarmBoard = WatchedBoard("swarm", fetch = ::fetchSwarmNow)
-    private val agentTreeBoard = WatchedBoard("agent_tree", fetch = ::fetchAgentTreeNow)
-    private val workflowBoard = WatchedBoard("workflow", perItem = true, fetch = ::fetchWorkflowNow)
+    private val swarmBoard =
+        WatchedBoard(
+            "swarm",
+            fetch = ::fetchSwarmNow,
+            onError = { conv, msg -> conv.coreSwarmBoardError(msg) },
+        )
+    private val agentTreeBoard =
+        WatchedBoard(
+            "agent_tree",
+            fetch = ::fetchAgentTreeNow,
+            onError = { conv, msg -> conv.coreAgentTreeBoardError(msg) },
+        )
+    private val workflowBoard =
+        WatchedBoard(
+            "workflow",
+            perItem = true,
+            fetch = ::fetchWorkflowNow,
+            onError = { conv, msg -> conv.coreWorkflowPageError(msg) },
+        )
     private val watchedBoards = listOf(swarmBoard, agentTreeBoard, workflowBoard)
 
     private var watchingCount: Int = 0
@@ -869,6 +885,7 @@ internal constructor(
         /** 每个条目各订各的；否则一个对话只有一份，选中的节点或成员不进订阅。 */
         private val perItem: Boolean = false,
         private val fetch: (HubTransport, Conversation, String) -> Unit,
+        private val onError: (Conversation, String?) -> Unit,
     ) {
         private val lock = Any()
         private var target: Conversation? = null
@@ -901,8 +918,17 @@ internal constructor(
                 conversations?.onWatchOrOverlayReleased(conversation)
             }
             if (on) {
-                submitConvWrite(conversation, awaitControl = true) { client ->
-                    val convId = optionalConvId(conversation) ?: return@submitConvWrite
+                onError(conversation, null)
+                submitConvWrite(
+                    conversation,
+                    awaitControl = true,
+                    onUnavailable = { onError(conversation, Strings.coreConvHostLost()) },
+                ) { client ->
+                    val convId = optionalConvId(conversation)
+                    if (convId == null) {
+                        onError(conversation, Strings.coreFailedGeneric())
+                        return@submitConvWrite
+                    }
                     val shouldSend =
                         synchronized(lock) {
                             if (!isWatchedLocked(conversation, watchId)) {
@@ -913,7 +939,24 @@ internal constructor(
                             }
                         }
                     if (!shouldSend) return@submitConvWrite
-                    sendWatch(client, convId, kind, true, watchId)
+                    try {
+                        sendWatch(client, convId, kind, true, watchId)
+                    } catch (err: Throwable) {
+                        synchronized(lock) {
+                            val set = sentItems[conversation]
+                            set?.remove(watchId)
+                            if (set != null && set.isEmpty()) sentItems.remove(conversation)
+                        }
+                        DiagLog.warn(
+                            DiagTopic.App,
+                            "zeta-hub 订阅 $kind 失败：${err.message ?: err.javaClass.simpleName}",
+                        )
+                        onError(
+                            conversation,
+                            err.message?.takeIf { it.isNotBlank() } ?: Strings.coreFailedGeneric(),
+                        )
+                        return@submitConvWrite
+                    }
                     val snap =
                         synchronized(lock) {
                             if (isWatchedLocked(conversation, watchId)) selected else null
@@ -946,7 +989,13 @@ internal constructor(
             synchronized(lock) {
                 if (target === conversation) selected = id
             }
-            submitConvWrite(conversation) { client -> fetch(client, conversation, id) }
+            onError(conversation, null)
+            submitConvWrite(
+                conversation,
+                onUnavailable = { onError(conversation, Strings.coreConvHostLost()) },
+            ) { client ->
+                fetch(client, conversation, id)
+            }
         }
 
         fun clear(conversation: Conversation) {
@@ -1704,9 +1753,21 @@ internal constructor(
             if (member.isNotEmpty()) put("member", member)
         }
             .onConv(optionalConvId(conv))
-        val res = runCatching { client.call("swarm", params) as? JsonObject }.getOrNull() ?: return
-        val page = HubChatDecoder.decodeSwarmPage(res)
-        conv.coreSwarmBoard(page)
+        try {
+            val res =
+                client.call("swarm", params) as? JsonObject
+                    ?: throw IllegalStateException(Strings.coreFailedGeneric())
+            val page = HubChatDecoder.decodeSwarmPage(res)
+            conv.coreSwarmBoard(page)
+        } catch (err: Throwable) {
+            DiagLog.warn(
+                DiagTopic.App,
+                "zeta-hub 拉取 swarm 看板失败：${err.message ?: err.javaClass.simpleName}",
+            )
+            conv.coreSwarmBoardError(
+                err.message?.takeIf { it.isNotBlank() } ?: Strings.coreFailedGeneric(),
+            )
+        }
     }
 
     private fun fetchAgentTreeNow(client: HubTransport, conv: Conversation, nodeId: String) {
@@ -1714,18 +1775,40 @@ internal constructor(
             if (nodeId.isNotEmpty()) put("node_id", nodeId)
         }
             .onConv(optionalConvId(conv))
-        val res =
-            runCatching { client.call("agent_tree", params) as? JsonObject }.getOrNull() ?: return
-        val page = HubChatDecoder.decodeAgentTreePage(res)
-        conv.coreAgentTreeBoard(page)
+        try {
+            val res =
+                client.call("agent_tree", params) as? JsonObject
+                    ?: throw IllegalStateException(Strings.coreFailedGeneric())
+            val page = HubChatDecoder.decodeAgentTreePage(res)
+            conv.coreAgentTreeBoard(page)
+        } catch (err: Throwable) {
+            DiagLog.warn(
+                DiagTopic.App,
+                "zeta-hub 拉取 agent_tree 看板失败：${err.message ?: err.javaClass.simpleName}",
+            )
+            conv.coreAgentTreeBoardError(
+                err.message?.takeIf { it.isNotBlank() } ?: Strings.coreFailedGeneric(),
+            )
+        }
     }
 
     private fun fetchWorkflowNow(client: HubTransport, conv: Conversation, runId: String) {
         if (runId.isEmpty()) return
         val params = buildJsonObject { put("task", runId) }.onConv(optionalConvId(conv))
-        val res =
-            runCatching { client.call("workflow", params) as? JsonObject }.getOrNull() ?: return
-        conv.coreWorkflowPage(HubChatDecoder.decodeWorkflowPage(res))
+        try {
+            val res =
+                client.call("workflow", params) as? JsonObject
+                    ?: throw IllegalStateException(Strings.coreFailedGeneric())
+            conv.coreWorkflowPage(HubChatDecoder.decodeWorkflowPage(res))
+        } catch (err: Throwable) {
+            DiagLog.warn(
+                DiagTopic.App,
+                "zeta-hub 拉取 workflow 看板失败：${err.message ?: err.javaClass.simpleName}",
+            )
+            conv.coreWorkflowPageError(
+                err.message?.takeIf { it.isNotBlank() } ?: Strings.coreFailedGeneric(),
+            )
+        }
     }
 
     private class OpenTicket(val token: Long, val future: CompletableFuture<Unit>)

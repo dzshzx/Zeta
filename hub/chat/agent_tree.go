@@ -13,6 +13,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/tasks"
+	"github.com/dzshzx/Zeta/helper/usage"
 	"github.com/dzshzx/Zeta/hub/locales"
 )
 
@@ -97,6 +98,7 @@ type AgentTreeBoardNode struct {
 // BoostRound 表示单个 /boost 协调者的一轮执行阶段（支持多轮重入分组）。
 type BoostRound struct {
 	Index  int                  `json:"index"`
+	Tokens int64                `json:"tokens,omitempty"`
 	Stages []AgentTreeBoardNode `json:"stages"`
 }
 
@@ -104,8 +106,17 @@ type BoostRound struct {
 type BoostPipeline struct {
 	Kind        string             `json:"kind"` // coding | investigate
 	Title       string             `json:"title,omitempty"`
+	Tokens      int64              `json:"tokens,omitempty"`
 	Coordinator AgentTreeBoardNode `json:"coordinator"`
 	Rounds      []BoostRound       `json:"rounds"`
+}
+
+// FormatAgentTokens 将执行树节点或 /boost 轮次 Token 累计按界面语言格式化为简短读数；<=0 返回空串。
+func FormatAgentTokens(tokens int64, locale string) string {
+	if tokens <= 0 {
+		return ""
+	}
+	return locales.In(locale).WorkflowAgentTokens(usage.FormatTokens(tokens))
 }
 
 // AgentTreeFilterChoice 是汇报流节点筛选芯片项，同角色重名节点已追加 "#1"/"#2" 消歧。
@@ -1216,12 +1227,20 @@ func buildBoostPipelines(nodes []AgentTreeBoardNode) []BoostPipeline {
 		kind := BoostKindOf(coord.TypeName)
 		children := sortBoostChildrenAsc(childrenByParent[coord.ID])
 		rounds := groupBoostRounds(children)
+		var pipelineTokens int64 = coord.Tokens
 		for ri := range rounds {
 			rounds[ri].Stages = expandStageDescendants(rounds[ri].Stages, childrenByParent)
+			var roundTokens int64
+			for _, st := range rounds[ri].Stages {
+				roundTokens += st.Tokens
+			}
+			rounds[ri].Tokens = roundTokens
+			pipelineTokens += roundTokens
 		}
 		pipelines = append(pipelines, BoostPipeline{
 			Kind:        kind,
 			Title:       cmp.Or(coord.Role, coord.Label),
+			Tokens:      pipelineTokens,
 			Coordinator: coord,
 			Rounds:      rounds,
 		})

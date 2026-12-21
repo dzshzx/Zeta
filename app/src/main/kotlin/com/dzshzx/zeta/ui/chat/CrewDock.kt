@@ -216,8 +216,11 @@ internal fun CrewDock(
 ) {
     val pages = LocalCrewPages.current
     val crew = content.crew
-    if (crew != null) SwarmDock(crew, expanded, onToggle, pages.openSwarm, modifier)
-    else WorkflowDock(content.runs, expanded, onToggle, pages.openWorkflow, modifier)
+    if (crew != null) {
+        SwarmDock(crew, expanded, onToggle, pages.openSwarm, pages.openSubagent, modifier)
+    } else {
+        WorkflowDock(content.runs, expanded, onToggle, pages.openWorkflow, modifier)
+    }
 }
 
 @Composable
@@ -479,6 +482,7 @@ private fun SwarmDock(
     expanded: Boolean,
     onToggle: () -> Unit,
     onOpen: () -> Unit,
+    onOpenMember: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     DockPanel(modifier, SwarmDockTag) {
@@ -497,7 +501,7 @@ private fun SwarmDock(
             DockTitle(crew.title)
         }
         DockBody {
-            crew.members.forEach { DockMemberRow(it) }
+            crew.members.forEach { DockMemberRow(it, onOpenMember) }
         }
         DockFooter(Strings.swarmOpenBoard(), onClick = onOpen)
     }
@@ -538,11 +542,19 @@ private fun AvatarRow(members: List<SwarmCrewMember>, modifier: Modifier) {
 }
 
 @Composable
-private fun DockMemberRow(member: SwarmCrewMember) {
+private fun DockMemberRow(member: SwarmCrewMember, onOpenMember: (String) -> Unit) {
+    val clickable = member.id.isNotEmpty()
     Row(
         modifier =
             Modifier.fillMaxWidth()
                 .heightIn(min = 40.dp)
+                .then(
+                    if (clickable) {
+                        Modifier.clickable(role = Role.Button) { onOpenMember(member.id) }
+                    } else {
+                        Modifier
+                    },
+                )
                 .padding(horizontal = DockPadding, vertical = 4.dp)
                 .semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.CenterVertically,
@@ -552,6 +564,10 @@ private fun DockMemberRow(member: SwarmCrewMember) {
         Column(Modifier.weight(1f)) {
             SwarmMemberName(member)
             SwarmMemberNow(member)
+        }
+        if (clickable) {
+            Spacer(Modifier.width(8.dp))
+            RowArrow()
         }
     }
 }

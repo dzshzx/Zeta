@@ -79,6 +79,7 @@ class CrewDockTest : ComposeUiTest() {
                         onOpenSettings = {},
                         onOpenWorkflow = { _, run -> opened += run },
                         onOpenSwarm = { opened += "swarm" },
+                        onOpenSubagent = { _, id -> opened += "agent:$id" },
                     )
                 }
             }
@@ -171,8 +172,10 @@ class CrewDockTest : ComposeUiTest() {
         compose.onNodeWithText("后台耗电治理作者").assertIsDisplayed()
         compose.onNodeWithText("正在运行 go test ./helper/conv").assertIsDisplayed()
         compose.onNodeWithText("额度用完").assertIsDisplayed()
+        compose.onNodeWithText("hub-delta").performClick()
+        assertEquals(listOf("agent:c-hub"), opened)
         compose.onNodeWithText(Strings.swarmOpenBoard()).performClick()
-        assertEquals(listOf("swarm"), opened)
+        assertEquals(listOf("agent:c-hub", "swarm"), opened)
     }
 
     @Test

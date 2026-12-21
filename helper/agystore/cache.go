@@ -34,6 +34,7 @@ type transcriptScanSnapshot struct {
 	anchors      fsutil.FileAnchors
 	firstStepAt  string
 	toolUses     int
+	tokens       int64
 	pending      callQueue
 	invokedCalls []subagentCall
 }
@@ -389,7 +390,13 @@ func scanTranscriptIncrementalFrom(agyDir, sessionID, path string, base transcri
 	return &base, &base
 }
 
-var markToolCalls = []byte(`"tool_calls"`)
+var (
+	markToolCalls       = []byte(`"tool_calls"`)
+	markInputTokens     = []byte(`"input_tokens"`)
+	markOutputTokens    = []byte(`"output_tokens"`)
+	markCacheReadTokens = []byte(`"cache_read_tokens"`)
+	markThoughtTokens   = []byte(`"thought_tokens"`)
+)
 
 func applyIncrementalScanLine(agyDir, sessionID string, line []byte, state *transcriptScanSnapshot) {
 	needFirst := state.firstStepAt == ""
@@ -399,7 +406,12 @@ func applyIncrementalScanLine(agyDir, sessionID string, line []byte, state *tran
 	if !needFirst && !isUser && !isPlanner && !(isGeneric && len(state.pending) > 0) {
 		return
 	}
-	if !needFirst && isPlanner && !bytes.Contains(line, markToolCalls) {
+	if !needFirst && isPlanner &&
+		!bytes.Contains(line, markToolCalls) &&
+		!bytes.Contains(line, markInputTokens) &&
+		!bytes.Contains(line, markOutputTokens) &&
+		!bytes.Contains(line, markCacheReadTokens) &&
+		!bytes.Contains(line, markThoughtTokens) {
 		return
 	}
 	var st rawStep
@@ -414,6 +426,8 @@ func applyIncrementalScanLine(agyDir, sessionID string, line []byte, state *tran
 		state.pending = nil
 	case "PLANNER_RESPONSE":
 		state.toolUses += len(st.ToolCalls)
+		inTok, outTok, cacheRead, _ := NormalizeUsage(st.InputTokens, st.OutputTokens, st.CacheReadTokens, 0, st.ThoughtTokens)
+		state.tokens += inTok + outTok + cacheRead
 		if len(st.ToolCalls) > 0 {
 			state.pending.push(sessionID, st)
 		}

@@ -108,6 +108,8 @@ data class PermissionRequest(
     val requestedPerms: JsonObject? = null,
     /** 说明为什么要问（decision_reason），没有时为 null。 */
     val reason: String? = null,
+    /** 发起该请求的后台子代理 ID（主对话发起的为空）。 */
+    val agentId: String = "",
     /** 后台子代理发起的：确认框上它的叫法（核心给的 agent_label，找不到说明时是「后台子代理」）；主对话发起的为 null。 */
     val agentLabel: String? = null,
     /** [agentLabel] 用的是兜底叫法时它的种类码；用的是 Agent 调用的说明（原文）时为空。 */

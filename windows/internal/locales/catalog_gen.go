@@ -9207,6 +9207,214 @@ func (msgs Messages) ActiveChatsSummaryBackground(count int) string {
 	return Catalog.Format(msgs.locale, "activeChatsSummaryBackground", map[string]any{"count": count})
 }
 
+// ActiveChatsPendingGroup says "待审批 · {count}"
+// in the language the app shows.
+//
+// 进行中面板顶部置顶的待审批分组标题。
+func ActiveChatsPendingGroup(count int) string {
+	return i18n.Say(func(l string) string { return In(l).ActiveChatsPendingGroup(count) })
+}
+
+// ActiveChatsPendingGroup says "待审批 · {count}"
+// in the language of msgs.
+//
+// 进行中面板顶部置顶的待审批分组标题。
+func (msgs Messages) ActiveChatsPendingGroup(count int) string {
+	return Catalog.Format(msgs.locale, "activeChatsPendingGroup", map[string]any{"count": count})
+}
+
+// ActiveChatsSwarmGroup says "协同提醒 · {count}"
+// in the language the app shows.
+//
+// 进行中面板里协同工作板停滞或提问提醒分组标题。
+func ActiveChatsSwarmGroup(count int) string {
+	return i18n.Say(func(l string) string { return In(l).ActiveChatsSwarmGroup(count) })
+}
+
+// ActiveChatsSwarmGroup says "协同提醒 · {count}"
+// in the language of msgs.
+//
+// 进行中面板里协同工作板停滞或提问提醒分组标题。
+func (msgs Messages) ActiveChatsSwarmGroup(count int) string {
+	return Catalog.Format(msgs.locale, "activeChatsSwarmGroup", map[string]any{"count": count})
+}
+
+// ActiveChatsUnreadGroup says "未读完工与报错 · {count}"
+// in the language the app shows.
+//
+// 进行中面板里未读完工和报错会话分组标题。
+func ActiveChatsUnreadGroup(count int) string {
+	return i18n.Say(func(l string) string { return In(l).ActiveChatsUnreadGroup(count) })
+}
+
+// ActiveChatsUnreadGroup says "未读完工与报错 · {count}"
+// in the language of msgs.
+//
+// 进行中面板里未读完工和报错会话分组标题。
+func (msgs Messages) ActiveChatsUnreadGroup(count int) string {
+	return Catalog.Format(msgs.locale, "activeChatsUnreadGroup", map[string]any{"count": count})
+}
+
+// ActiveChatsSummarySwarm says "{count} 条协同提醒"
+// in the language the app shows.
+//
+// 侧栏进行中入口悬停说明：协同提醒数。
+func ActiveChatsSummarySwarm(count int) string {
+	return i18n.Say(func(l string) string { return In(l).ActiveChatsSummarySwarm(count) })
+}
+
+// ActiveChatsSummarySwarm says "{count} 条协同提醒"
+// in the language of msgs.
+//
+// 侧栏进行中入口悬停说明：协同提醒数。
+func (msgs Messages) ActiveChatsSummarySwarm(count int) string {
+	return Catalog.Format(msgs.locale, "activeChatsSummarySwarm", map[string]any{"count": count})
+}
+
+// ActiveChatsSummaryUnreadDone says "{count} 条未读完工"
+// in the language the app shows.
+//
+// 侧栏进行中入口悬停说明：未读完工数。
+func ActiveChatsSummaryUnreadDone(count int) string {
+	return i18n.Say(func(l string) string { return In(l).ActiveChatsSummaryUnreadDone(count) })
+}
+
+// ActiveChatsSummaryUnreadDone says "{count} 条未读完工"
+// in the language of msgs.
+//
+// 侧栏进行中入口悬停说明：未读完工数。
+func (msgs Messages) ActiveChatsSummaryUnreadDone(count int) string {
+	return Catalog.Format(msgs.locale, "activeChatsSummaryUnreadDone", map[string]any{"count": count})
+}
+
+// ActiveChatsSummaryUnreadFailed says "{count} 条未读报错"
+// in the language the app shows.
+//
+// 侧栏进行中入口悬停说明：未读报错数。
+func ActiveChatsSummaryUnreadFailed(count int) string {
+	return i18n.Say(func(l string) string { return In(l).ActiveChatsSummaryUnreadFailed(count) })
+}
+
+// ActiveChatsSummaryUnreadFailed says "{count} 条未读报错"
+// in the language of msgs.
+//
+// 侧栏进行中入口悬停说明：未读报错数。
+func (msgs Messages) ActiveChatsSummaryUnreadFailed(count int) string {
+	return Catalog.Format(msgs.locale, "activeChatsSummaryUnreadFailed", map[string]any{"count": count})
+}
+
+// ActiveChatsSwarmStuck says "协同停滞"
+// in the language the app shows.
+//
+// 待办中心里 Swarm 停滞告警的状态词。
+func ActiveChatsSwarmStuck() string {
+	return i18n.Say(func(l string) string { return In(l).ActiveChatsSwarmStuck() })
+}
+
+// ActiveChatsSwarmStuck says "协同停滞"
+// in the language of msgs.
+//
+// 待办中心里 Swarm 停滞告警的状态词。
+func (msgs Messages) ActiveChatsSwarmStuck() string {
+	return Catalog.Format(msgs.locale, "activeChatsSwarmStuck", nil)
+}
+
+// ActiveChatsSwarmQuestion says "协同提问"
+// in the language the app shows.
+//
+// 待办中心里 Swarm 提问提醒的状态词。
+func ActiveChatsSwarmQuestion() string {
+	return i18n.Say(func(l string) string { return In(l).ActiveChatsSwarmQuestion() })
+}
+
+// ActiveChatsSwarmQuestion says "协同提问"
+// in the language of msgs.
+//
+// 待办中心里 Swarm 提问提醒的状态词。
+func (msgs Messages) ActiveChatsSwarmQuestion() string {
+	return Catalog.Format(msgs.locale, "activeChatsSwarmQuestion", nil)
+}
+
+// ActiveChatsSwarmError says "协同出错"
+// in the language the app shows.
+//
+// 待办中心里 Swarm 报错提醒的状态词。
+func ActiveChatsSwarmError() string {
+	return i18n.Say(func(l string) string { return In(l).ActiveChatsSwarmError() })
+}
+
+// ActiveChatsSwarmError says "协同出错"
+// in the language of msgs.
+//
+// 待办中心里 Swarm 报错提醒的状态词。
+func (msgs Messages) ActiveChatsSwarmError() string {
+	return Catalog.Format(msgs.locale, "activeChatsSwarmError", nil)
+}
+
+// ActiveChatsSwarmQuota says "协同额度用完"
+// in the language the app shows.
+//
+// 待办中心里 Swarm 额度耗尽提醒的状态词。
+func ActiveChatsSwarmQuota() string {
+	return i18n.Say(func(l string) string { return In(l).ActiveChatsSwarmQuota() })
+}
+
+// ActiveChatsSwarmQuota says "协同额度用完"
+// in the language of msgs.
+//
+// 待办中心里 Swarm 额度耗尽提醒的状态词。
+func (msgs Messages) ActiveChatsSwarmQuota() string {
+	return Catalog.Format(msgs.locale, "activeChatsSwarmQuota", nil)
+}
+
+// ActiveChatsUnreadDone says "已完成"
+// in the language the app shows.
+//
+// 待办中心未读完工项的状态词。
+func ActiveChatsUnreadDone() string {
+	return i18n.Say(func(l string) string { return In(l).ActiveChatsUnreadDone() })
+}
+
+// ActiveChatsUnreadDone says "已完成"
+// in the language of msgs.
+//
+// 待办中心未读完工项的状态词。
+func (msgs Messages) ActiveChatsUnreadDone() string {
+	return Catalog.Format(msgs.locale, "activeChatsUnreadDone", nil)
+}
+
+// ActiveChatsUnreadFailed says "出错"
+// in the language the app shows.
+//
+// 待办中心未读报错项的状态词。
+func ActiveChatsUnreadFailed() string {
+	return i18n.Say(func(l string) string { return In(l).ActiveChatsUnreadFailed() })
+}
+
+// ActiveChatsUnreadFailed says "出错"
+// in the language of msgs.
+//
+// 待办中心未读报错项的状态词。
+func (msgs Messages) ActiveChatsUnreadFailed() string {
+	return Catalog.Format(msgs.locale, "activeChatsUnreadFailed", nil)
+}
+
+// ActiveChatsMarkRead says "标为已读"
+// in the language the app shows.
+//
+// 待办中心未读项行尾标为已读按钮的提示词。
+func ActiveChatsMarkRead() string {
+	return i18n.Say(func(l string) string { return In(l).ActiveChatsMarkRead() })
+}
+
+// ActiveChatsMarkRead says "标为已读"
+// in the language of msgs.
+//
+// 待办中心未读项行尾标为已读按钮的提示词。
+func (msgs Messages) ActiveChatsMarkRead() string {
+	return Catalog.Format(msgs.locale, "activeChatsMarkRead", nil)
+}
+
 // TasksCurrentChat says "{title}（当前对话）"
 // in the language the app shows.
 //
@@ -18599,6 +18807,40 @@ func (msgs Messages) AgentTreeBoostInvestigateBadge() string {
 	return Catalog.Format(msgs.locale, "agentTreeBoostInvestigateBadge", nil)
 }
 
+// AgentTreeApprovalsGroup says "待处理审批 · {count}"
+// in the language the app shows.
+//
+// /boost 或执行树看板顶部内联待审批分组标题。
+func AgentTreeApprovalsGroup(count int) string {
+	return i18n.Say(func(l string) string { return In(l).AgentTreeApprovalsGroup(count) })
+}
+
+// AgentTreeApprovalsGroup says "待处理审批 · {count}"
+// in the language of msgs.
+//
+// /boost 或执行树看板顶部内联待审批分组标题。
+func (msgs Messages) AgentTreeApprovalsGroup(count int) string {
+	return Catalog.Format(msgs.locale, "agentTreeApprovalsGroup", map[string]any{"count": count})
+}
+
+// AgentTreeOpenApproval says "前往处理"
+// in the language the app shows.
+//
+// /boost
+// 看板内联审批卡片跳转回对话处理复杂表单/计划/提问的按钮文案。
+func AgentTreeOpenApproval() string {
+	return i18n.Say(func(l string) string { return In(l).AgentTreeOpenApproval() })
+}
+
+// AgentTreeOpenApproval says "前往处理"
+// in the language of msgs.
+//
+// /boost
+// 看板内联审批卡片跳转回对话处理复杂表单/计划/提问的按钮文案。
+func (msgs Messages) AgentTreeOpenApproval() string {
+	return Catalog.Format(msgs.locale, "agentTreeOpenApproval", nil)
+}
+
 // AgentTreeCoordinatorGroup says "协调调度"
 // in the language the app shows.
 //
@@ -22913,4 +23155,56 @@ func ChatThinkingWaited(seconds int) string {
 // 秒以上没有新字时的提示：seconds 是静止秒数。
 func (msgs Messages) ChatThinkingWaited(seconds int) string {
 	return Catalog.Format(msgs.locale, "chatThinkingWaited", map[string]any{"seconds": seconds})
+}
+
+// SwarmModeDashboard says "仪表盘"
+// in the language the app shows.
+//
+// 协同工作板顶栏切换到 WebView 仪表盘模式的按钮文案。
+func SwarmModeDashboard() string {
+	return i18n.Say(func(l string) string { return In(l).SwarmModeDashboard() })
+}
+
+// SwarmModeDashboard says "仪表盘"
+// in the language of msgs.
+//
+// 协同工作板顶栏切换到 WebView 仪表盘模式的按钮文案。
+func (msgs Messages) SwarmModeDashboard() string {
+	return Catalog.Format(msgs.locale, "swarmModeDashboard", nil)
+}
+
+// SwarmModeNative says "原生视图"
+// in the language the app shows.
+//
+// 协同工作板顶栏从 WebView
+// 仪表盘切回原生视图的按钮文案。
+func SwarmModeNative() string {
+	return i18n.Say(func(l string) string { return In(l).SwarmModeNative() })
+}
+
+// SwarmModeNative says "原生视图"
+// in the language of msgs.
+//
+// 协同工作板顶栏从 WebView
+// 仪表盘切回原生视图的按钮文案。
+func (msgs Messages) SwarmModeNative() string {
+	return Catalog.Format(msgs.locale, "swarmModeNative", nil)
+}
+
+// SwarmDashboardUnavailable says "无法初始化 WebView 仪表盘：{error}"
+// in the language the app shows.
+//
+// 桌面端无法创建或加载协同仪表盘 WebView
+// 时的回退提示。
+func SwarmDashboardUnavailable(error string) string {
+	return i18n.Say(func(l string) string { return In(l).SwarmDashboardUnavailable(error) })
+}
+
+// SwarmDashboardUnavailable says "无法初始化 WebView 仪表盘：{error}"
+// in the language of msgs.
+//
+// 桌面端无法创建或加载协同仪表盘 WebView
+// 时的回退提示。
+func (msgs Messages) SwarmDashboardUnavailable(error string) string {
+	return Catalog.Format(msgs.locale, "swarmDashboardUnavailable", map[string]any{"error": error})
 }

@@ -312,5 +312,10 @@
   "turnQueueWaitTask": "Will send after background task finishes",
   "turnQueueWaitReply": "Will send after this reply",
   "speedStandard": "Standard",
-  "turnQueueWaitFullTurn": "Waiting for full reply to finish"
+  "turnQueueWaitFullTurn": "Waiting for full reply to finish",
+  "swarmBlockQuota": "Quota exhausted",
+  "swarmBlockError": "Execution error",
+  "swarmBlockPark": "Park blocked at board #{seq}",
+  "swarmBlockUnread": "Waiting with {count, plural, one {# unread post} other {# unread posts}} (read #{seq})",
+  "swarmBlockNudged": "Nudged at #{seq}, awaiting wake"
 }

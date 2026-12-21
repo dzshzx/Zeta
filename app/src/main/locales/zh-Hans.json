@@ -1789,6 +1789,106 @@
   "@tasksEntry": {
     "description": "侧栏里「后台运行」入口的名字。"
   },
+  "todoCenterPendingGroup": "待审批 · {count}",
+  "@todoCenterPendingGroup": {
+    "description": "跨 Agent 待办中心置顶的待审批分组标题。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "todoCenterSwarmGroup": "协同提醒 · {count}",
+  "@todoCenterSwarmGroup": {
+    "description": "跨 Agent 待办中心协同工作板停滞或提问提醒分组标题。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "todoCenterActiveGroup": "进行中的对话 · {count}",
+  "@todoCenterActiveGroup": {
+    "description": "跨 Agent 待办中心进行中对话分组标题。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "todoCenterUnreadGroup": "未读完工与报错 · {count}",
+  "@todoCenterUnreadGroup": {
+    "description": "跨 Agent 待办中心未读完工与报错分组标题。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "todoCenterEntryWaiting": "{count} 个待审批",
+  "@todoCenterEntryWaiting": {
+    "description": "侧栏入口待审批数量摘要。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "todoCenterEntrySwarm": "{count} 条协同提醒",
+  "@todoCenterEntrySwarm": {
+    "description": "侧栏入口协同提醒数量摘要。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "todoCenterEntryUnread": "{count} 条未读",
+  "@todoCenterEntryUnread": {
+    "description": "侧栏入口未读完工数量摘要。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "todoCenterEntryUnreadError": "{count} 条报错",
+  "@todoCenterEntryUnreadError": {
+    "description": "侧栏入口未读报错数量摘要。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "todoCenterSwarmStuck": "协同停滞",
+  "@todoCenterSwarmStuck": {
+    "description": "待办中心 Swarm 停滞状态词。"
+  },
+  "todoCenterSwarmQuestion": "协同提问",
+  "@todoCenterSwarmQuestion": {
+    "description": "待办中心 Swarm 提问状态词。"
+  },
+  "todoCenterSwarmError": "协同出错",
+  "@todoCenterSwarmError": {
+    "description": "待办中心 Swarm 出错状态词。"
+  },
+  "todoCenterSwarmQuota": "协同额度用完",
+  "@todoCenterSwarmQuota": {
+    "description": "待办中心 Swarm 额度耗尽状态词。"
+  },
+  "todoCenterUnreadDone": "已完成",
+  "@todoCenterUnreadDone": {
+    "description": "待办中心未读完工状态词。"
+  },
+  "todoCenterUnreadFailed": "出错",
+  "@todoCenterUnreadFailed": {
+    "description": "待办中心未读报错状态词。"
+  },
+  "todoCenterMarkRead": "标为已读",
+  "@todoCenterMarkRead": {
+    "description": "待办中心标为已读按钮说明。"
+  },
   "sidebarStatusWaiting": "等待确认",
   "@sidebarStatusWaiting": {
     "description": "侧栏会话一行行尾的状态（两三个字）：在等用户确认。"
@@ -10483,6 +10583,15 @@
       }
     }
   },
+  "swarmWatchFailed": "无法订阅协同工作板：{error}",
+  "@swarmWatchFailed": {
+    "description": "协同工作板订阅或拉取失败时的错误提示。",
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "swarmRemoteFallback": "这个协同工作板的成员分布在多台设备上，Zeta 只能读本机的协同工作板",
   "@swarmRemoteFallback": {
     "description": "多机协同工作板未携带中枢说明时的后备提示。"
@@ -10904,9 +11013,44 @@
       }
     }
   },
-  "agentTreeTabOverview": "总览与阶段",
+  "agentTreeTabOverview": "总览与阶段（{count}）",
   "@agentTreeTabOverview": {
-    "description": "多代理执行树看板第一个页签标题：总览与阶段。"
+    "description": "多代理执行树看板第一个页签标题：总览与阶段（带节点总数）。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "agentTreeWatchFailed": "无法订阅执行树：{error}",
+  "@agentTreeWatchFailed": {
+    "description": "多代理执行树看板订阅或拉取失败时的错误提示。",
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "agentTreeBoostCodingBadge": "编码",
+  "@agentTreeBoostCodingBadge": {
+    "description": "/boost 编码模式顶栏徽章文案。"
+  },
+  "agentTreeBoostInvestigateBadge": "调查",
+  "@agentTreeBoostInvestigateBadge": {
+    "description": "/boost 调查模式顶栏徽章文案。"
+  },
+  "agentTreeApprovalsGroup": "待处理审批 · {count}",
+  "@agentTreeApprovalsGroup": {
+    "description": "/boost 或执行树看板顶部内联待审批分组标题。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "agentTreeOpenApproval": "前往处理",
+  "@agentTreeOpenApproval": {
+    "description": "/boost 看板内联审批卡片跳转回对话处理复杂表单/计划/提问的按钮文案。"
   },
   "agentTreeTabMessages": "汇报与交接（{count}）",
   "@agentTreeTabMessages": {
@@ -11118,6 +11262,15 @@
   "workflowLoading": "正在读取工作流…",
   "@workflowLoading": {
     "description": "工作流页正在读取。"
+  },
+  "workflowWatchFailed": "无法读取子代理明细：{error}",
+  "@workflowWatchFailed": {
+    "description": "工作流页订阅或拉取明细失败时的错误提示。",
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
   },
   "workflowGone": "找不到这次工作流了",
   "@workflowGone": {
@@ -11916,5 +12069,17 @@
   "chatWaitingReply": "等待回复",
   "@chatWaitingReply": {
     "description": "思考步骤还没收到首字、已连续等待 20 秒以上时的提示词。"
+  },
+  "swarmModeDashboard": "仪表盘",
+  "@swarmModeDashboard": {
+    "description": "协同工作板顶栏切换到 WebView 仪表盘模式的按钮文案。"
+  },
+  "swarmModeNative": "原生视图",
+  "@swarmModeNative": {
+    "description": "协同工作板顶栏从 WebView 仪表盘切回原生视图的按钮文案。"
+  },
+  "swarmDashboardUnavailable": "WebView 仪表盘暂时不可用，请切回原生视图。",
+  "@swarmDashboardUnavailable": {
+    "description": "移动端 WebView 仪表盘渲染进程异常退出时的回退提示。"
   }
 }

@@ -160,6 +160,57 @@ class SubagentScreenTest : ComposeUiTest() {
     }
 
     @Test
+    fun hidesStopWhenSubagentIsNotStoppable() {
+        val transport = InMemoryHubTransport().installDefaultConvHandlers()
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        val conversation = runtime.conversations.current
+        conversation.prepare()
+        transport.awaitCall("new")
+        runtime.bridge.flush()
+        val convId = runtime.bridge.convIdOf(conversation)!!
+
+        transport.pushChat(convId, full = true, harness = Harnesses.AGY) {
+            put("title", "Agy Subagent")
+            put("process", true)
+            put("agent_control", "")
+            put(
+                "tasks",
+                JsonArray(
+                    listOf(
+                        buildJsonObject {
+                            put("id", "agy-agent-1")
+                            put("type", "local_agent")
+                            put("kind", "agent")
+                            put("description", "代码调研")
+                            put("started_at", 1700000000000L)
+                            put("state", "running")
+                            put("running", true)
+                        },
+                    ),
+                ),
+            )
+        }
+        awaitCore { conversation.tasks.list.isNotEmpty() }
+
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme {
+                    SubagentScreen(
+                        conversationKey = conversation.key,
+                        toolUseId = "agy-agent-1",
+                        onBack = {},
+                    )
+                }
+            }
+        }
+        settleSubagentWatch(runtime, transport)
+        compose.onNodeWithContentDescription(Strings.componentsMore()).performClick()
+        advanceUi()
+        compose.onAllNodesWithText(Strings.tasksStopThis()).assertCountEquals(0)
+        assertEquals(false, conversation.canStopSubagent("agy-agent-1"))
+    }
+
+    @Test
     fun matchesTaskByIdAndDisplaysErrorText() {
         val transport = InMemoryHubTransport().installDefaultConvHandlers()
         val runtime = Fixtures.readyRuntime(app, transport = transport)

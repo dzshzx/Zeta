@@ -2,6 +2,7 @@ package com.dzshzx.zeta.core.hub
 
 import com.dzshzx.zeta.core.arr
 import com.dzshzx.zeta.core.conv.SwarmAlertView
+import com.dzshzx.zeta.core.conv.SwarmBoardMemberMeta
 import com.dzshzx.zeta.core.conv.SwarmChannel
 import com.dzshzx.zeta.core.conv.SwarmControl
 import com.dzshzx.zeta.core.conv.SwarmEarlierReply
@@ -18,8 +19,11 @@ import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.long
 import com.dzshzx.zeta.core.obj
 import com.dzshzx.zeta.core.str
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 
 internal object HubSwarmDecoder {
@@ -65,6 +69,8 @@ internal object HubSwarmDecoder {
                 obj.obj("lineup")?.let {
                     HubWireJson.decode(SwarmLineup.serializer(), it, "swarm.lineup")
                 } ?: SwarmLineup(),
+            members = obj.objectArray("members").map(::decodeMemberMeta),
+            dashboardJson = obj.obj("dashboard")?.toString().orEmpty(),
         )
 
     fun decodeSwarmEarlier(obj: JsonObject): SwarmEarlierReply =
@@ -109,6 +115,49 @@ internal object HubSwarmDecoder {
             channel = obj.str("channel").orEmpty(),
             topic = obj.str("topic").orEmpty(),
             members = obj.stringList("members"),
+            prev = decodeControlMembershipMap(obj.obj("prev")),
+            next = decodeControlMembershipMap(obj.obj("next")),
+        )
+
+    private fun decodeControlMembershipMap(obj: JsonObject?): Map<String, List<String>?> {
+        if (obj == null) return emptyMap()
+        return buildMap {
+            for ((k, v) in obj) {
+                when (v) {
+                    is JsonNull -> put(k, null)
+                    is JsonArray -> put(k, v.mapNotNull { (it as? JsonPrimitive)?.contentOrNull })
+                    else -> Unit
+                }
+            }
+        }
+    }
+
+    private fun decodeMemberMeta(obj: JsonObject): SwarmBoardMemberMeta =
+        SwarmBoardMemberMeta(
+            name = obj.str("name").orEmpty(),
+            role = obj.str("role").orEmpty(),
+            identity = obj.str("identity").orEmpty(),
+            kind = obj.str("kind").orEmpty(),
+            model = obj.str("model").orEmpty(),
+            desiredModel = obj.str("desiredModel").orEmpty(),
+            appliedModel = obj.str("appliedModel").orEmpty(),
+            status = obj.str("status").orEmpty(),
+            phase = obj.str("phase").orEmpty(),
+            desiredState = obj.str("desiredState").orEmpty(),
+            workspaceMode = obj.str("workspaceMode").orEmpty(),
+            workspace = obj.str("workspace").orEmpty(),
+            wakeMode = obj.str("wakeMode").orEmpty(),
+            killed = obj.flag("killed") || obj.flag("terminated"),
+            isRoleWorker = obj.flag("isRoleWorker"),
+            channels = obj.stringList("channels"),
+            posts = obj.int("posts") ?: 0,
+            lastPostSeq = obj.int("lastPostSeq") ?: 0,
+            lastPostTime = obj.str("lastPostTime").orEmpty(),
+            unread = obj.int("unread") ?: 0,
+            steps = obj.int("steps") ?: 0,
+            conversationId = obj.str("conversationId").orEmpty(),
+            activity = obj.str("activity").orEmpty(),
+            activityKind = obj.str("activityKind").orEmpty(),
         )
 
     private fun decodeToken(obj: JsonObject): SwarmTextToken =

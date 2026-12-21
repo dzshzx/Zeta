@@ -189,6 +189,10 @@ class Conversation(
     val background: BackgroundStatus
         get() = if (slots.released) BackgroundStatus() else slots.background
 
+    /** 子代理 [id] 是否允许单停（以核心 `agent_control` 与中枢 `stoppable_subagents` 为准）。 */
+    fun canStopSubagent(id: String): Boolean =
+        !slots.released && isProcessAlive && id.isNotEmpty() && id in slots.stoppableSubagents
+
     /** 对话还没有标题（[title] 是占位字或空串）：顶栏标题位改写「工具 · 模型」。 */
     val untitled: Boolean
         get() = slots.untitled || title.isBlank()
@@ -419,12 +423,24 @@ class Conversation(
     var swarmBoard by mutableStateOf<SwarmPage?>(null)
         private set
 
+    /** 协同工作板订阅或拉取失败时的报错文字；成功拿到快照或清空时复位。 */
+    var swarmBoardError by mutableStateOf<String?>(null)
+        private set
+
     /** 看着的多代理执行树看板快照（中枢 `agent_tree` 返回的投影并本地化好的只读快照）。 */
     var agentTreeBoard by mutableStateOf<AgentTreePage?>(null)
         private set
 
+    /** 多代理执行树订阅或拉取失败时的报错文字；成功拿到快照或清空时复位。 */
+    var agentTreeBoardError by mutableStateOf<String?>(null)
+        private set
+
     /** 看着的那次工作流的页面（中枢 `workflow`）。 */
     var workflowPage by mutableStateOf<WorkflowPage?>(null)
+        private set
+
+    /** 工作流页订阅或拉取失败时的报错文字；成功拿到快照或清空时复位。 */
+    var workflowPageError by mutableStateOf<String?>(null)
         private set
 
     private val main = MainHandler()
@@ -871,6 +887,7 @@ class Conversation(
     /** 离开协同工作板页面时清理本地缓存快照。 */
     fun clearSwarmBoard() {
         swarmBoard = null
+        swarmBoardError = null
     }
 
     /** 看板可见（[on]）时订阅或暂停多代理执行树远端推送；离开页面再调用 [clearAgentTreeBoard] 清理本地缓存。 */
@@ -881,6 +898,7 @@ class Conversation(
     /** 离开多代理执行树页面时清理本地缓存快照。 */
     fun clearAgentTreeBoard() {
         agentTreeBoard = null
+        agentTreeBoardError = null
     }
 
     /** 工作流页可见（[on]）时订阅或暂停 [runId] 这一次的进展；离开页面再调用 [clearWorkflowPage] 清理本地缓存。 */
@@ -891,6 +909,7 @@ class Conversation(
     /** 离开工作流页时清理本地缓存快照。 */
     fun clearWorkflowPage() {
         workflowPage = null
+        workflowPageError = null
     }
 
     /** 按节点筛选刷新多代理执行树看板快照（空串表示全部）。 */
@@ -968,20 +987,42 @@ class Conversation(
     }
 
     internal fun coreSwarmBoard(page: SwarmPage) {
-        main.post { swarmBoard = page }
+        main.post {
+            swarmBoard = page
+            swarmBoardError = null
+        }
+    }
+
+    internal fun coreSwarmBoardError(message: String?) {
+        main.post { swarmBoardError = message?.takeIf { it.isNotBlank() } }
     }
 
     /** 直接设置协同工作板快照（供测试和截图使用）。 */
     fun mirrorSwarmBoard(page: SwarmPage?) {
         swarmBoard = page
+        swarmBoardError = null
     }
 
     internal fun coreAgentTreeBoard(page: AgentTreePage) {
-        main.post { agentTreeBoard = page }
+        main.post {
+            agentTreeBoard = page
+            agentTreeBoardError = null
+        }
+    }
+
+    internal fun coreAgentTreeBoardError(message: String?) {
+        main.post { agentTreeBoardError = message?.takeIf { it.isNotBlank() } }
     }
 
     internal fun coreWorkflowPage(page: WorkflowPage) {
-        main.post { workflowPage = page }
+        main.post {
+            workflowPage = page
+            workflowPageError = null
+        }
+    }
+
+    internal fun coreWorkflowPageError(message: String?) {
+        main.post { workflowPageError = message?.takeIf { it.isNotBlank() } }
     }
 
     internal fun coreTaskOutput(task: String, output: TaskOutput) {
@@ -1159,6 +1200,8 @@ class Conversation(
         var crewRecords by mutableStateOf(initial.view.state.crewRecords)
         var swarmCrew by mutableStateOf(initial.view.state.swarmCrew)
         var activeTasks by mutableStateOf(initial.view.state.activeTasks)
+        var agentControl by mutableStateOf(initial.view.state.agentControl)
+        var stoppableSubagents by mutableStateOf(initial.view.state.stoppableSubagents)
         var background by mutableStateOf(initial.view.state.background)
         var untitled by mutableStateOf(initial.view.state.untitled)
 
@@ -1250,6 +1293,8 @@ class Conversation(
             setIfChanged(crewRecords, st.crewRecords) { crewRecords = it }
             setIfChanged(swarmCrew, st.swarmCrew) { swarmCrew = it }
             setIfChanged(activeTasks, st.activeTasks) { activeTasks = it }
+            setIfChanged(agentControl, st.agentControl) { agentControl = it }
+            setIfChanged(stoppableSubagents, st.stoppableSubagents) { stoppableSubagents = it }
             setIfChanged(background, st.background) { background = it }
             setIfChanged(untitled, st.untitled) { untitled = it }
         }

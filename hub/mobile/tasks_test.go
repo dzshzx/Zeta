@@ -77,6 +77,45 @@ func TestTasks(t *testing.T) {
 	until(t, c, changed, func() bool { return took(l, "conv.stop_task") })
 }
 
+func TestStoppableSubagentsProjectedInMobileChat(t *testing.T) {
+	c, d, changed := newWatchedCore(t)
+	d.OnChat = func(l *hubtest.ChatLink) {
+		l.Connect()
+		l.OnCall(func(call hubtest.Call) (json.RawMessage, error) {
+			if call.Method == "conv.open" {
+				l.PushAll(hubtest.OpenEmpty(call))
+			}
+			return nil, nil
+		})
+	}
+	id := addDevice(t, c, d)
+	call[OpenReply](t, c, "new", map[string]string{"backend": id})
+	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && !ch.Opening && ch.Conv != nil })
+	convName := c.hub.Conv(c.hub.ForegroundID()).Conv.Name()
+	l := d.Chat(id)
+
+	// 无 agent_control（例如 Antigravity）：StoppableSubagents 必须为空。
+	l.Push(`{"type":"conv.state","conv":"` + convName + `","process":true,"agent_control":"","tasks":[{"id":"a1","type":"local_agent","kind":"agent","description":"排查","started_at":1,"state":"running"}]}`)
+	var fg *Chat
+	until(t, c, changed, func() bool {
+		fg = c.stateDelta(0, "").State.ForegroundChat()
+		return fg != nil && len(fg.Tasks.Value) == 1
+	})
+	if fg.AgentControl != "" || len(fg.StoppableSubagents) != 0 {
+		t.Fatalf("无 agent_control 时不应标为可停：control=%q stoppable=%v", fg.AgentControl, fg.StoppableSubagents)
+	}
+
+	// 有 thread 级控制能力（例如 Codex）：StoppableSubagents 包含运行中的子代理。
+	l.Push(`{"type":"conv.state","conv":"` + convName + `","process":true,"agent_control":"thread","tasks":[{"id":"a1","type":"local_agent","kind":"agent","description":"排查","started_at":1,"state":"running"}]}`)
+	until(t, c, changed, func() bool {
+		fg = c.stateDelta(0, "").State.ForegroundChat()
+		return fg != nil && fg.AgentControl == "thread"
+	})
+	if len(fg.StoppableSubagents) != 1 || fg.StoppableSubagents[0] != "a1" {
+		t.Fatalf("thread 控制模式下应透传可停子代理：%v", fg.StoppableSubagents)
+	}
+}
+
 func TestWatchedExtrasPushViaWatchedRevDelta(t *testing.T) {
 	c, d, changed := newWatchedCore(t)
 	d.OnChat = func(l *hubtest.ChatLink) {

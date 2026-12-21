@@ -150,6 +150,19 @@ func TestSubagentPageStopsATask(t *testing.T) {
 	}
 }
 
+func TestSubagentPageHidesStopWithoutAgentControl(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.push(`"busy":true,"process":true,"agent_control":"","tasks":[
+{"id":"a1","type":"local_agent","kind":"agent","description":"只读排查子代理","command":"排查子代理","agent_type":"Explore",
+ "tool_use_id":"toolu_a1","started_at":` + ms(now.Add(-65*time.Second)) + `,"state":"running","running":true,"readable":false}]`)
+	f.notSee(t, "全部停止")
+	tester.Update(f.tt, f.app.pane.openTasks)
+	f.click(t, "只读排查子代理")
+	f.see(t, "1 分 05 秒")
+	f.notSee(t, "停止这个任务")
+}
+
 func TestSubagentPageSplicesPushes(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)

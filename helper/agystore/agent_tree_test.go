@@ -1138,3 +1138,27 @@ func TestAgentTreePropagatesModelAndEffort(t *testing.T) {
 		t.Fatalf("内部 worker 步骤的 effort 不应覆盖真实模型思考强度：%+v", snap2)
 	}
 }
+
+func TestAgentTreeSnapshotPopulatesNodeTokens(t *testing.T) {
+	agyDir := t.TempDir()
+	rootID := "77000000-0000-4000-8000-000000000001"
+	childID := "77000000-0000-4000-8000-000000000002"
+
+	writeTestTranscript(t, agyDir, rootID,
+		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T08:00:00Z","tool_calls":[{"id":"c1","name":"invoke_subagent","args":{"TypeName":"\"research\"","Role":"\"Token Worker\""}}]}`,
+		`{"step_index":1,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-12-08T08:00:01Z","content":"Created the following subagent:\n{\"conversationId\":\"`+childID+`\"}"}`,
+	)
+	writeTestTranscript(t, agyDir, childID,
+		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T08:00:02Z","model":"gemini-4-neon","input_tokens":1700,"output_tokens":300,"cache_read_tokens":500,"content":"step 1"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T08:00:03Z","model":"gemini-4-neon","input_tokens":800,"output_tokens":200,"content":"done"}`,
+	)
+
+	r := NewAgentTreeReader(nil, nil)
+	snap := r.ReadSummary(agyDir, rootID)
+	if snap == nil || len(snap.Nodes) != 1 {
+		t.Fatalf("snap = %+v", snap)
+	}
+	if got := snap.Nodes[0].Tokens; got != 3500 {
+		t.Fatalf("node.Tokens = %d, want 3500", got)
+	}
+}

@@ -101,6 +101,8 @@ data class AgentTreeNode(
     val tone: String = "",
     val steps: Int = 0,
     val toolUses: Int = 0,
+    val tokens: Long = 0L,
+    val tokensText: String = "",
     val activity: String = "",
     val activityKind: String = "",
     val summary: String = "",
@@ -117,6 +119,8 @@ data class AgentTreeNode(
 data class BoostRound(
     val index: Int,
     val label: String = "",
+    val tokens: Long = 0L,
+    val tokensText: String = "",
     val stages: List<AgentTreeNode> = emptyList(),
 )
 
@@ -125,6 +129,8 @@ data class BoostRound(
 data class BoostPipeline(
     val kind: String = "",
     val title: String = "",
+    val tokens: Long = 0L,
+    val tokensText: String = "",
     val coordinator: AgentTreeNode,
     val rounds: List<BoostRound> = emptyList(),
 )

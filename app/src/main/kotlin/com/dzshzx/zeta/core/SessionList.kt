@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.core
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -9,6 +10,53 @@ import com.dzshzx.zeta.core.hub.HubSessionOps
 import com.dzshzx.zeta.core.hub.HubSessionPatch
 import com.dzshzx.zeta.core.hub.SessionRef
 import kotlin.concurrent.thread
+
+/** 中枢统一投影的跨 Agent 待办中心条目（对齐 `hub/mobile.ActiveChat`）。 */
+@Immutable
+data class ActiveChatItem(
+    val backend: String,
+    val id: String,
+    val title: String,
+    val device: String = "",
+    val harness: String = Harnesses.DEFAULT,
+    val activity: SessionStatus.Activity? = null,
+    val tasks: Int = 0,
+    val current: Boolean = false,
+    val pendingCount: Int = 0,
+    val pendingSummary: String = "",
+    val swarmAlertKind: String = "",
+    val swarmAlertDetail: String = "",
+    val unread: Boolean = false,
+    val unreadOutcome: String = "",
+    val unreadPreview: String = "",
+    val unreadTurnEnd: Long = 0L,
+) {
+    val needsApproval: Boolean
+        get() = activity == SessionStatus.Activity.Waiting || pendingCount > 0
+
+    val hasSwarmAlert: Boolean
+        get() = swarmAlertKind.isNotEmpty()
+
+    val isUnreadFailed: Boolean
+        get() = unread && (unreadOutcome == "failed" || unreadOutcome == "interrupted")
+
+    val key: String
+        get() = if (id.isNotEmpty()) "$backend/$id" else "current:$backend"
+}
+
+/** 中枢统一计算的待办中心分类计数（对齐 `hub/mobile.ActiveChatCounts`）。 */
+@Immutable
+data class ActiveChatCounts(
+    val waiting: Int = 0,
+    val swarmAlerts: Int = 0,
+    val answering: Int = 0,
+    val background: Int = 0,
+    val unreadDone: Int = 0,
+    val unreadFailed: Int = 0,
+) {
+    val total: Int
+        get() = waiting + swarmAlerts + answering + background + unreadDone + unreadFailed
+}
 
 /** 会话全文搜索进行到哪一步（对齐 `hub/mobile.Side.Search`）。 */
 enum class SessionSearchProgress {
@@ -53,6 +101,14 @@ class SessionList(
 
     /** 没读成的原因，都读成了是 null；列着几台主机时每条前面注明是哪台（由中枢拼好）。可观察。 */
     var problem by mutableStateOf<String?>(null)
+        private set
+
+    /** 中枢统一的跨 Agent 待办中心列表（待审批置顶、协同提醒、进行中与未读完工/报错）。可观察。 */
+    var activeChats by mutableStateOf<List<ActiveChatItem>>(emptyList())
+        private set
+
+    /** 中枢统一的待办中心各分类计数。可观察。 */
+    var activeChatCounts by mutableStateOf(ActiveChatCounts())
         private set
 
     private var hubPinnedKeys by mutableStateOf<Set<String>>(emptySet())
@@ -214,6 +270,36 @@ class SessionList(
         applyHubActivities(patch)
     }
 
+    /** 标记某条未读会话为已读，并通知共用中枢同步清除。在主线程上调用。 */
+    fun markSeen(backend: String, id: String) {
+        if (backend.isEmpty() || id.isEmpty()) return
+        val next = activeChats.filterNot { it.unread && it.backend == backend && it.id == id }
+        if (next.size != activeChats.size) {
+            activeChats = next
+            activeChatCounts = recountActiveChats(next)
+        }
+        sessionOps?.markSeen(backend, id)
+    }
+
+    private fun recountActiveChats(list: List<ActiveChatItem>): ActiveChatCounts {
+        var waiting = 0
+        var swarm = 0
+        var answering = 0
+        var background = 0
+        var unreadDone = 0
+        var unreadFailed = 0
+        for (item in list) {
+            when {
+                item.needsApproval -> waiting++
+                item.hasSwarmAlert -> swarm++
+                item.unread -> if (item.isUnreadFailed) unreadFailed++ else unreadDone++
+                item.activity == SessionStatus.Activity.Answering -> answering++
+                else -> background++
+            }
+        }
+        return ActiveChatCounts(waiting, swarm, answering, background, unreadDone, unreadFailed)
+    }
+
     private fun applyHubSide(patch: HubSessionPatch) {
         val nowSearching = patch.searching == true
         searching = nowSearching
@@ -222,6 +308,8 @@ class SessionList(
             searchResults = emptyList()
             searchSnippets = emptyMap()
         }
+        patch.activeChats?.let { activeChats = it }
+        patch.activeChatCounts?.let { activeChatCounts = it }
     }
 
     private fun applyHubSessions(patch: HubSessionPatch) {

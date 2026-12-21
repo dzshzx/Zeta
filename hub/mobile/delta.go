@@ -69,10 +69,20 @@ type convCursor struct {
 	Comp           uint64 `json:"cp,omitempty"`
 }
 
+type fgActiveSnap struct {
+	Session string `json:"s,omitempty"`
+	Wait    bool   `json:"w,omitempty"`
+	Pending int    `json:"p,omitempty"`
+	Busy    bool   `json:"b,omitempty"`
+	Tasks   int    `json:"t,omitempty"`
+	Swarm   string `json:"sw,omitempty"`
+}
+
 type deltaCursor struct {
 	Seq       uint64                `json:"s"`
 	Locale    string                `json:"l"`
 	FGID      string                `json:"f,omitempty"`
+	FGActive  fgActiveSnap          `json:"fa,omitzero"`
 	Hub       hub.StateRevs         `json:"h"`
 	BusySend  uint64                `json:"bs,omitempty"`
 	Tomb      uint64                `json:"tb,omitempty"`
@@ -119,10 +129,23 @@ func (c *Core) stateDelta(since uint64, rawCursor string) StateDelta {
 	busySend := c.busySendRev
 	draftsRow := c.draftsRowRev
 
+	curSess, curLocal := c.currentActiveSource()
+	var fgActive fgActiveSnap
+	if curLocal.Waiting || curLocal.PendingCount > 0 || curLocal.Busy || curLocal.Tasks > 0 || curLocal.SwarmAlertKind != "" {
+		fgActive = fgActiveSnap{
+			Session: curSess.ID,
+			Wait:    curLocal.Waiting,
+			Pending: curLocal.PendingCount,
+			Busy:    curLocal.Busy,
+			Tasks:   curLocal.Tasks,
+			Swarm:   curLocal.SwarmAlertKind,
+		}
+	}
 	nextCur := deltaCursor{
 		Seq:       seq,
 		Locale:    locale,
 		FGID:      fgID,
+		FGActive:  fgActive,
 		Hub:       hubRevs,
 		BusySend:  busySend,
 		Tomb:      tombHead,
@@ -175,9 +198,17 @@ func (c *Core) stateDelta(since uint64, rawCursor string) StateDelta {
 			d.Conversations = append(d.Conversations, patch)
 		}
 	}
+	if d.Side == nil && fgActiveChanged(prevCur, nextCur) {
+		side := c.sideSince(prevCur.Side, false)
+		d.Side = &side
+	}
 
 	d.Cursor = encodeCursor(nextCur)
 	return d
+}
+
+func fgActiveChanged(prev, next deltaCursor) bool {
+	return prev.FGActive != next.FGActive
 }
 
 type deltaEnvFlags struct {

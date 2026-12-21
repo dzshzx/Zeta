@@ -260,7 +260,8 @@ private fun LazyListScope.groupItems(
         }
     } else if (groups.visible.isEmpty() && !groups.showArchived) {
         item(key = "empty") {
-            val hasBackgroundEntry = !rows.selecting && hasBackgroundTasksEntry(rows.conversations)
+            val hasBackgroundEntry =
+                !rows.selecting && hasBackgroundTasksEntry(rows.conversations, rows.sessionList)
             val emptyModifier =
                 if (hasBackgroundEntry) Modifier.fillMaxWidth().padding(top = 80.dp, bottom = 24.dp)
                 else Modifier.fillParentMaxSize()

@@ -16,6 +16,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.core.PermissionReply
+import com.dzshzx.zeta.core.PermissionRequest
+import com.dzshzx.zeta.core.UserPrompt
 import com.dzshzx.zeta.core.conv.AgentTreeMessage
 import com.dzshzx.zeta.core.conv.AgentTreeMessageContent
 import com.dzshzx.zeta.core.conv.AgentTreePage
@@ -28,9 +31,9 @@ import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.TabSwitchMotion
 import com.dzshzx.zeta.ui.components.WatchWhileStarted
 import com.dzshzx.zeta.ui.components.mappedJsonSaver
-import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
+import com.dzshzx.zeta.ui.components.miuix.StatusTag
 import com.dzshzx.zeta.ui.components.miuix.UnavailablePage
 import com.dzshzx.zeta.ui.components.rememberTabSwitchMotion
 import com.dzshzx.zeta.ui.components.whileStarted
@@ -64,6 +67,8 @@ fun AgentTreeBoardScreen(
     DisposableEffect(conversation) { onDispose { conversation.clearAgentTreeBoard() } }
 
     val liveBoard = whileStarted { conversation.agentTreeBoard }
+    val watchError = whileStarted { conversation.agentTreeBoardError }
+    val prompts = whileStarted { conversation.prompts }
     val board =
         liveBoard
             ?: conversation.agentTree?.fallback
@@ -75,6 +80,13 @@ fun AgentTreeBoardScreen(
     AgentTreeBoardPage(
         board = board,
         onBack = onBack,
+        watchError = watchError,
+        onRetry = { conversation.watchAgentTree(true, nodeId = nodeFilter) },
+        prompts = prompts,
+        onReplyPrompt = { req, reply -> conversation.reply(req, reply) },
+        onOpenApprovalInChat = {
+            onOpenConversation?.invoke(conversation.openKey) ?: onBack()
+        },
         nodeFilter = nodeFilter,
         onSelectNode = { next ->
             nodeFilter = next
@@ -132,6 +144,11 @@ fun AgentTreeBoardPage(
     onBack: () -> Unit,
     initialTab: AgentTreeTab = AgentTreeTab.Overview,
     initialFollowingLatest: Boolean = true,
+    watchError: String? = null,
+    onRetry: (() -> Unit)? = null,
+    prompts: List<UserPrompt> = emptyList(),
+    onReplyPrompt: ((PermissionRequest, PermissionReply) -> Unit)? = null,
+    onOpenApprovalInChat: (() -> Unit)? = null,
     nodeFilter: String = board.nodeFilter,
     onSelectNode: (String) -> Unit = {},
     onLoadMessage:
@@ -182,10 +199,26 @@ fun AgentTreeBoardPage(
     val unpipelined = remember(board.nodes, board.pipelines) { partitionUnpipelinedNodes(board) }
     val activeListState = if (ui.tab == AgentTreeTab.Overview) overviewState else messagesState
     val pageTitle = board.title.ifBlank { Strings.tasksAgentTreeTitle() }
+    val showSubtitle =
+        (!board.loaded && watchError.isNullOrBlank()) || board.mode == "boost" || board.setback
+    val pageSubtitle = if (showSubtitle) board.subtitle else ""
+    val boostBadge =
+        if (board.mode == "boost") {
+            if (board.boostKind == "investigate") Strings.agentTreeBoostInvestigateBadge()
+            else Strings.agentTreeBoostCodingBadge()
+        } else {
+            null
+        }
     val tabMotion = rememberTabSwitchMotion()
     MiuixPage(
         title = pageTitle,
+        subtitle = pageSubtitle,
         onBack = onBack,
+        actions = {
+            if (boostBadge != null) {
+                StatusTag(boostBadge, StatusTone.Running, Modifier.padding(end = 12.dp))
+            }
+        },
         listState = activeListState,
         onSelectionChange = {
             if (it && ui.tab == AgentTreeTab.Messages) ui.followingLatest = false
@@ -195,6 +228,11 @@ fun AgentTreeBoardPage(
             board = board,
             unpipelined = unpipelined,
             ui = ui,
+            watchError = watchError,
+            onRetry = onRetry,
+            prompts = prompts,
+            onReplyPrompt = onReplyPrompt,
+            onOpenApprovalInChat = onOpenApprovalInChat,
             tabMotion = tabMotion,
             callbacks = callbacks,
             onOpenNode = onOpenNode,
@@ -270,6 +308,8 @@ private fun triggerExpandMessage(
             ui.errorByKey = ui.errorByKey + (key to (err.message ?: Strings.coreFailedGeneric()))
         } else if (content != null) {
             ui.expandedContents = ui.expandedContents + (key to content)
+        } else {
+            ui.errorByKey = ui.errorByKey + (key to Strings.coreFailedGeneric())
         }
     }
 }
@@ -278,22 +318,22 @@ private fun LazyListScope.agentTreePageItems(
     board: AgentTreePage,
     unpipelined: Pair<List<com.dzshzx.zeta.core.conv.AgentTreeNode>, Boolean>,
     ui: AgentTreeBoardUiState,
+    watchError: String?,
+    onRetry: (() -> Unit)?,
+    prompts: List<UserPrompt>,
+    onReplyPrompt: ((PermissionRequest, PermissionReply) -> Unit)?,
+    onOpenApprovalInChat: (() -> Unit)?,
     tabMotion: TabSwitchMotion,
     callbacks: AgentTreeMessagesCallbacks,
     onOpenNode: (String) -> Unit,
 ) {
-    // 普通树已有分组计数；摘要不算等待中的节点，只在加载、异常或分阶段展示时另列。
-    val showSummary =
-        board.pipelines.isNotEmpty() || (!board.loaded && board.nodes.isNotEmpty()) || board.setback
-    if (showSummary && board.subtitle.isNotEmpty()) {
-        item(key = "tree-subtitle") { FooterHint(board.subtitle) }
-    }
+    val nodeCount = maxOf(board.totalNodes, board.nodes.size)
     val messageCount = maxOf(board.totalMessages, board.messages.size)
     item(key = "tree-tabs") {
         SegmentedTabs(
             tabs =
                 listOf(
-                    Strings.agentTreeTabOverview(),
+                    Strings.agentTreeTabOverview(nodeCount),
                     Strings.agentTreeTabMessages(messageCount),
                 ),
             selectedIndex = ui.tab.ordinal,
@@ -304,6 +344,16 @@ private fun LazyListScope.agentTreePageItems(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
         )
     }
+    if (!watchError.isNullOrBlank()) {
+        item(key = "tree-watch-error") {
+            ListNotice(
+                text = Strings.agentTreeWatchFailed(watchError),
+                tone = StatusTone.Error,
+                summary = if (onRetry != null) Strings.commonRetry() else null,
+                onClick = onRetry,
+            )
+        }
+    }
     if (board.readError.isNotBlank()) {
         item(key = "tree-read-error") {
             ListNotice(
@@ -312,17 +362,23 @@ private fun LazyListScope.agentTreePageItems(
             )
         }
     }
+    val suppressLoading = !watchError.isNullOrBlank()
     tabMotion.enter(this) {
         when (ui.tab) {
             AgentTreeTab.Overview ->
                 agentTreeOverviewItems(
                     board = board,
                     unpipelined = unpipelined,
+                    suppressLoading = suppressLoading,
+                    prompts = prompts,
+                    onReplyPrompt = onReplyPrompt,
+                    onOpenApprovalInChat = onOpenApprovalInChat,
                     onOpenNode = onOpenNode,
                 )
             AgentTreeTab.Messages ->
                 agentTreeMessageItems(
                     board = board,
+                    suppressLoading = suppressLoading,
                     callbacks = callbacks,
                 )
         }

@@ -80,6 +80,7 @@ class SwarmBoardSaveStateTest : ComposeUiTest() {
                 initialTab = SwarmTab.Feed,
                 endedExpanded = true,
                 channelFilter = "design",
+                showDashboard = true,
             )
         val saved =
             with(SwarmBoardUiState.Saver) {
@@ -89,6 +90,19 @@ class SwarmBoardSaveStateTest : ComposeUiTest() {
         assertEquals(SwarmTab.Feed, restored.tab)
         assertEquals(true, restored.endedExpanded)
         assertEquals("design", restored.channelFilter)
+        assertEquals(true, restored.showDashboard)
+    }
+
+    @Test
+    fun dashboardToggleVisibleWhenDashboardJsonPresent() {
+        val board = sampleBoard().copy(dashboardJson = """{"loaded":true,"members":[]}""")
+        compose.setContent {
+            ZetaTheme {
+                SwarmBoardPage(board = board, onBack = {})
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText(Strings.swarmModeDashboard()).assertIsDisplayed()
     }
 
     @Test

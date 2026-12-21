@@ -283,6 +283,12 @@ internal constructor(
 
     fun clearSearch() = submitRpc("search.clear")
 
+    fun markSeen(backend: String, id: String) =
+        submitRpc(
+            "session.seen",
+            HubWireJson.encodeObject(SessionRefWire.serializer(), SessionRefWire(backend, id)),
+        )
+
     fun addProbed(token: String): Result<AddedHost> =
         callAddHost("add", buildJsonObject { put("token", token) })
 

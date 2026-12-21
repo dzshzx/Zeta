@@ -439,3 +439,36 @@ func TestAgentTreeGroupedDeduplicatesStatusAndShowsEndedAge(t *testing.T) {
 		t.Fatalf("已完成再被级联标记的根不应误标已终止：%+v", panel.done[1])
 	}
 }
+
+func TestAgentTreeBoostInlineApprovalsAndRoundTokens(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.push(`"process":true,"key":"k-boost","agent_tree":{"totalNodes":3,"activeCount":1,"roots":[{"id":"dc-1","typeName":"DeepCoder","role":"深度编码改造","label":"DeepCoder","status":"waiting"}]},"prompts":[{"kind":"permission","request_id":"req-boost-1","tool_name":"run_command","agent_id":"l0-1","agent_label":"首轮实现","title":"执行测试命令","notice":"请求执行 go test ./..."}]`)
+	f.agentList(t)
+	f.click(t, "查看多代理执行树")
+	f.pushEvent(`{"type":"conv.agent_tree","conv":"w1","sessionId":"s1","totalNodes":3,"activeCount":1,"totalMessages":0,
+		"nodes":[
+			{"id":"dc-1","parentId":"s1","depth":1,"typeName":"DeepCoder","role":"深度编码改造","label":"DeepCoder","status":"waiting","tokens":12000,"spawnStepIndex":1,"startedAt":1000},
+			{"id":"l0-1","parentId":"dc-1","depth":2,"typeName":"DeepCoderWorkerL0","role":"首轮实现","label":"L0","status":"running","tokens":38000,"spawnStepIndex":2,"startedAt":1100},
+			{"id":"imp-1","parentId":"dc-1","depth":2,"typeName":"DeepCoderImprovementWorker","role":"二轮优化","label":"Improve","status":"completed","tokens":22000,"spawnStepIndex":5,"startedAt":1200}
+		],"messages":[]}`)
+
+	// 轮次与协调者组头展示累计 Token（12K + 38K + 22K = 72K；第 1 轮 = 38K + 22K = 60K）
+	f.see(t, "协调调度 · 72K Token", "第 1 轮 · 60K Token", "待处理审批 · 1", "请求执行 go test ./...")
+	// 在右侧 /boost 看板内联点击「允许」直接发送 conv.answer（取 X 最靠右即右侧工作区内的按钮）
+	var allowBtn ui.Rect
+	for _, info := range f.tt.AccessAll() {
+		if info.Role == ui.RoleButton && info.Name == "允许" && info.Bounds.X > allowBtn.X {
+			allowBtn = info.Bounds
+		}
+	}
+	if allowBtn.W == 0 {
+		t.Fatalf("未找到 /boost 看板内联允许按钮：%q", f.tt.Texts())
+	}
+	f.tt.ClickAt(ui.Point{X: allowBtn.X + allowBtn.W/2, Y: allowBtn.Y + allowBtn.H/2})
+	f.tt.Frame()
+	got := f.sent("conv.answer")
+	if len(got) != 1 || !strings.Contains(got[0], `"request_id":"req-boost-1"`) || !strings.Contains(got[0], `"kind":"allow"`) {
+		t.Fatalf("/boost 看板内联审批未发送允许应答：%v", got)
+	}
+}

@@ -37,6 +37,9 @@ type fakePreviewWebView struct {
 	loadErr   error
 	reloaded  int
 	destroyed int
+	evals     []string
+	evalErr   error
+	evalCh    chan string
 
 	willNav    func(*mygo.NavigateEvent)
 	winOpen    func(mygo.WindowOpenRequest) *mygo.WindowOptions
@@ -65,6 +68,36 @@ func (f *fakePreviewWebView) ReloadIgnoringCache() {
 	f.mu.Lock()
 	f.reloaded++
 	f.mu.Unlock()
+}
+
+func (f *fakePreviewWebView) EvalContext(_ context.Context, code string) (any, error) {
+	f.mu.Lock()
+	f.evals = append(f.evals, code)
+	err := f.evalErr
+	ch := f.evalCh
+	f.mu.Unlock()
+	if ch != nil {
+		select {
+		case ch <- code:
+		default:
+		}
+	}
+	return nil, err
+}
+
+func (f *fakePreviewWebView) evalCalls() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.evals)
+}
+
+func (f *fakePreviewWebView) triggerFinishLoad() {
+	f.mu.Lock()
+	fn := f.finishLoad
+	f.mu.Unlock()
+	if fn != nil {
+		fn()
+	}
 }
 
 func (f *fakePreviewWebView) OnWillNavigate(fn func(e *mygo.NavigateEvent)) func() {

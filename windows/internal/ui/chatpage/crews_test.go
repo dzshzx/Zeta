@@ -238,6 +238,11 @@ func TestCrewDockWhenRailDoesNotFit(t *testing.T) {
 	f.notSee(t, "查看每个子代理")
 	f.clickRole(t, ui.RoleButton, "前后台耗电治理与渲染优化")
 	f.see(t, "bg-power", "打开消息板与分工")
+	f.clickRole(t, ui.RoleButton, "bg-power")
+	if got := f.sent("conv.subagent"); len(got) != 1 || !strings.Contains(got[0], `"watch":true`) {
+		t.Fatalf("展开态 SwarmDock 点成员应直达成员子对话：%v", got)
+	}
+	f.click(t, "返回")
 	f.clickRole(t, ui.RoleButton, "前后台耗电治理与渲染优化")
 
 	// 同时在跑几个工作流时收起成一行，展开各是各的

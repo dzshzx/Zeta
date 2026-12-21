@@ -672,6 +672,11 @@ val assetFiles: List<TaskProvider<AssetFileTask>> =
             target.set("licenses/Apache-2.0.txt")
             outputDir.set(layout.buildDirectory.dir("generated/zeta-license"))
         },
+        tasks.register<AssetFileTask>("zetaSwarmDash") {
+            source.set(rootProject.layout.projectDirectory.file("hub/assets/swarmdash/index.html"))
+            target.set("swarmdash/index.html")
+            outputDir.set(layout.buildDirectory.dir("generated/zeta-swarmdash"))
+        },
     )
 
 androidComponents {

@@ -135,23 +135,28 @@ type AgentTreeNodeView struct {
 	Tone              string `json:"tone,omitempty"`
 	ModelName         string `json:"modelName,omitempty"`
 	// BranchActive 是整棵根子树还有没完的（分组用），Ongoing 是节点自己还没完（计时用），Waiting 是其中在等的。
-	BranchActive bool  `json:"branchActive,omitempty"`
-	Ongoing      bool  `json:"ongoing,omitempty"`
-	Waiting      bool  `json:"waiting,omitempty"`
-	DurationMs   int64 `json:"durationMs,omitempty"`
+	BranchActive bool   `json:"branchActive,omitempty"`
+	Ongoing      bool   `json:"ongoing,omitempty"`
+	Waiting      bool   `json:"waiting,omitempty"`
+	DurationMs   int64  `json:"durationMs,omitempty"`
+	TokensText   string `json:"tokensText,omitempty"`
 }
 
 // BoostRoundView 是移动端 /boost 流水线的单个执行轮次视图。
 type BoostRoundView struct {
-	Index  int                 `json:"index"`
-	Label  string              `json:"label"`
-	Stages []AgentTreeNodeView `json:"stages"`
+	Index      int                 `json:"index"`
+	Label      string              `json:"label"`
+	Tokens     int64               `json:"tokens,omitempty"`
+	TokensText string              `json:"tokensText,omitempty"`
+	Stages     []AgentTreeNodeView `json:"stages"`
 }
 
 // BoostPipelineView 是移动端按协调者投影出的 /boost 流水线视图。
 type BoostPipelineView struct {
 	Kind        string            `json:"kind"`
 	Title       string            `json:"title,omitempty"`
+	Tokens      int64             `json:"tokens,omitempty"`
+	TokensText  string            `json:"tokensText,omitempty"`
 	Coordinator AgentTreeNodeView `json:"coordinator"`
 	Rounds      []BoostRoundView  `json:"rounds"`
 }
@@ -253,6 +258,7 @@ func projectAgentTreeNode(n chat.AgentTreeBoardNode, harness, boostKind, locale 
 		Ongoing:           n.State.Ongoing(),
 		Waiting:           n.State == chat.AgentStateWaiting,
 		DurationMs:        n.DurationMs,
+		TokensText:        chat.FormatAgentTokens(n.Tokens, locale),
 	}
 }
 
@@ -288,14 +294,18 @@ func buildAgentTreePageWithModels(b chat.AgentTreeBoard, harness, nodeID, locale
 				stages[k] = resolvePipelineNode(st, pl.Kind)
 			}
 			rounds[j] = BoostRoundView{
-				Index:  r.Index,
-				Label:  msgs.AgentTreeRoundLabel(r.Index),
-				Stages: stages,
+				Index:      r.Index,
+				Label:      msgs.AgentTreeRoundLabel(r.Index),
+				Tokens:     r.Tokens,
+				TokensText: chat.FormatAgentTokens(r.Tokens, locale),
+				Stages:     stages,
 			}
 		}
 		pipelines[i] = BoostPipelineView{
 			Kind:        pl.Kind,
 			Title:       chat.AgentTreeTitle(chat.AgentTreeModeBoost, pl.Kind, pl.Title, locale),
+			Tokens:      pl.Tokens,
+			TokensText:  chat.FormatAgentTokens(pl.Tokens, locale),
 			Coordinator: resolvePipelineNode(pl.Coordinator, pl.Kind),
 			Rounds:      rounds,
 		}

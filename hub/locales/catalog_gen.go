@@ -5116,3 +5116,89 @@ func TurnQueueWaitFullTurn() string {
 func (msgs Messages) TurnQueueWaitFullTurn() string {
 	return Catalog.Format(msgs.locale, "turnQueueWaitFullTurn", nil)
 }
+
+// SwarmBlockQuota says "调用额度耗尽"
+// in the language the app shows.
+//
+// Swarm
+// 仪表盘阻塞归因：成员额度耗尽且无更详细说明时的文案。
+func SwarmBlockQuota() string {
+	return i18n.Say(func(l string) string { return In(l).SwarmBlockQuota() })
+}
+
+// SwarmBlockQuota says "调用额度耗尽"
+// in the language of msgs.
+//
+// Swarm
+// 仪表盘阻塞归因：成员额度耗尽且无更详细说明时的文案。
+func (msgs Messages) SwarmBlockQuota() string {
+	return Catalog.Format(msgs.locale, "swarmBlockQuota", nil)
+}
+
+// SwarmBlockError says "执行出错"
+// in the language the app shows.
+//
+// Swarm
+// 仪表盘阻塞归因：成员报错且无更详细说明时的文案。
+func SwarmBlockError() string {
+	return i18n.Say(func(l string) string { return In(l).SwarmBlockError() })
+}
+
+// SwarmBlockError says "执行出错"
+// in the language of msgs.
+//
+// Swarm
+// 仪表盘阻塞归因：成员报错且无更详细说明时的文案。
+func (msgs Messages) SwarmBlockError() string {
+	return Catalog.Format(msgs.locale, "swarmBlockError", nil)
+}
+
+// SwarmBlockPark says "停靠受阻于留言板 #{seq}"
+// in the language the app shows.
+//
+// Swarm 仪表盘阻塞归因：成员因留言板新帖而停靠受阻。
+func SwarmBlockPark(seq int) string {
+	return i18n.Say(func(l string) string { return In(l).SwarmBlockPark(seq) })
+}
+
+// SwarmBlockPark says "停靠受阻于留言板 #{seq}"
+// in the language of msgs.
+//
+// Swarm 仪表盘阻塞归因：成员因留言板新帖而停靠受阻。
+func (msgs Messages) SwarmBlockPark(seq int) string {
+	return Catalog.Format(msgs.locale, "swarmBlockPark", map[string]any{"seq": seq})
+}
+
+// SwarmBlockUnread says "等待唤醒，尚有 {count} 条未读帖子（已读至 #{seq}）"
+// in the language the app shows.
+//
+// Swarm
+// 仪表盘阻塞归因：等待态成员仍有未读留言板帖子。
+func SwarmBlockUnread(count int, seq int) string {
+	return i18n.Say(func(l string) string { return In(l).SwarmBlockUnread(count, seq) })
+}
+
+// SwarmBlockUnread says "等待唤醒，尚有 {count} 条未读帖子（已读至 #{seq}）"
+// in the language of msgs.
+//
+// Swarm
+// 仪表盘阻塞归因：等待态成员仍有未读留言板帖子。
+func (msgs Messages) SwarmBlockUnread(count int, seq int) string {
+	return Catalog.Format(msgs.locale, "swarmBlockUnread", map[string]any{"count": count, "seq": seq})
+}
+
+// SwarmBlockNudged says "已在 #{seq} 提醒，等待恢复"
+// in the language the app shows.
+//
+// Swarm 仪表盘阻塞归因：成员已被提醒但尚未恢复执行。
+func SwarmBlockNudged(seq int) string {
+	return i18n.Say(func(l string) string { return In(l).SwarmBlockNudged(seq) })
+}
+
+// SwarmBlockNudged says "已在 #{seq} 提醒，等待恢复"
+// in the language of msgs.
+//
+// Swarm 仪表盘阻塞归因：成员已被提醒但尚未恢复执行。
+func (msgs Messages) SwarmBlockNudged(seq int) string {
+	return Catalog.Format(msgs.locale, "swarmBlockNudged", map[string]any{"seq": seq})
+}

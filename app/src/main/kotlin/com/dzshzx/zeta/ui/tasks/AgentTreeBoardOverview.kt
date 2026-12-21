@@ -1,6 +1,12 @@
 package com.dzshzx.zeta.ui.tasks
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -8,6 +14,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.core.PermissionReply
+import com.dzshzx.zeta.core.PermissionRequest
+import com.dzshzx.zeta.core.UserPrompt
 import com.dzshzx.zeta.core.conv.AgentTreeNode
 import com.dzshzx.zeta.core.conv.AgentTreePage
 import com.dzshzx.zeta.core.conv.BoostPipeline
@@ -15,17 +24,37 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.AgentEmptyActiveNote
 import com.dzshzx.zeta.ui.components.AgentListRow
 import com.dzshzx.zeta.ui.components.AgentSectionTitle
+import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.agentTimeText
+import com.dzshzx.zeta.ui.components.miuix.ActionPill
+import com.dzshzx.zeta.ui.components.miuix.CardRowPadding
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal fun LazyListScope.agentTreeOverviewItems(
     board: AgentTreePage,
     unpipelined: Pair<List<AgentTreeNode>, Boolean>,
+    suppressLoading: Boolean = false,
+    prompts: List<UserPrompt> = emptyList(),
+    onReplyPrompt: ((PermissionRequest, PermissionReply) -> Unit)? = null,
+    onOpenApprovalInChat: (() -> Unit)? = null,
     onOpenNode: (String) -> Unit,
 ) {
+    val relevantPrompts = boardRelevantPrompts(prompts, board)
+    if (relevantPrompts.isNotEmpty()) {
+        item(key = "tree-inline-approvals") {
+            AgentTreeApprovalsCard(
+                board = board,
+                prompts = relevantPrompts,
+                onReplyPrompt = onReplyPrompt,
+                onOpenApprovalInChat = onOpenApprovalInChat,
+            )
+        }
+    }
     if (board.alerts.isNotEmpty()) {
         item(key = "tree-alerts") {
             val items =
@@ -48,7 +77,7 @@ internal fun LazyListScope.agentTreeOverviewItems(
         val (extraNodes, extraFirst) = unpipelined
         fun emitExtra(showFooter: Boolean) {
             if (extraNodes.isEmpty()) return
-            genericTreeNodes(extraNodes, board.loaded, showFooter, onOpenNode)
+            genericTreeNodes(extraNodes, board.loaded, showFooter, suppressLoading, onOpenNode)
         }
         if (extraFirst) emitExtra(showFooter = false)
         boostPipelinesItems(
@@ -59,7 +88,7 @@ internal fun LazyListScope.agentTreeOverviewItems(
         if (!extraFirst) emitExtra(showFooter = true)
         return
     }
-    genericTreeNodes(board.nodes, board.loaded, showFooter = false, onOpenNode)
+    genericTreeNodes(board.nodes, board.loaded, showFooter = false, suppressLoading, onOpenNode)
 }
 
 internal fun partitionUnpipelinedNodes(board: AgentTreePage): Pair<List<AgentTreeNode>, Boolean> {
@@ -85,13 +114,12 @@ private fun LazyListScope.boostPipelinesItems(
     pipelines.forEachIndexed { pIdx, pipeline ->
         val isLastPipeline = showFooter && pIdx == pipelines.lastIndex
         val coordTitle =
-            if (pipelines.size == 1) {
-                Strings.agentTreeCoordinatorSection()
-            } else {
-                listOf(Strings.agentTreeCoordinatorSection(), pipeline.title)
-                    .filter { it.isNotBlank() }
-                    .joinToString(" · ")
-            }
+            listOfNotNull(
+                    Strings.agentTreeCoordinatorSection(),
+                    pipeline.title.takeIf { pipelines.size > 1 && it.isNotBlank() },
+                    pipeline.tokensText.takeIf { it.isNotBlank() },
+                )
+                .joinToString(" · ")
         item(key = "coord:$pIdx:${pipeline.coordinator.id}") {
             val footer =
                 if (isLastPipeline && pipeline.rounds.isEmpty()) Strings.agentTreeNodesFooter()
@@ -110,9 +138,15 @@ private fun LazyListScope.boostPipelinesItems(
         val stageBaseDepth = pipeline.coordinator.depth + 1
         pipeline.rounds.forEachIndexed { rIdx, round ->
             val isLastGroup = isLastPipeline && rIdx == pipeline.rounds.lastIndex
+            val roundTitle =
+                listOfNotNull(
+                        round.label.takeIf { it.isNotBlank() },
+                        round.tokensText.takeIf { it.isNotBlank() },
+                    )
+                    .joinToString(" · ")
             item(key = "round:$pIdx:${round.index}") {
                 PreferenceGroup(
-                    title = round.label,
+                    title = roundTitle,
                     footer = if (isLastGroup) Strings.agentTreeNodesFooter() else null,
                 ) {
                     round.stages.forEach { stage ->
@@ -137,9 +171,11 @@ private fun LazyListScope.genericTreeNodes(
     nodes: List<AgentTreeNode>,
     loaded: Boolean,
     showFooter: Boolean,
+    suppressLoading: Boolean,
     onOpenNode: (String) -> Unit,
 ) {
     if (nodes.isEmpty()) {
+        if (!loaded && suppressLoading) return
         item(key = "tree-empty") {
             if (loaded) EmptyRow(Strings.agentTreeNodesEmpty())
             else LoadingRow(Strings.agentTreeLoading())
@@ -236,4 +272,128 @@ private fun resolveNodeTitleParts(
         else node.secondaryTitle.ifBlank { node.label.takeIf { node.role.isNotBlank() }.orEmpty() }
     val secondaryText = rawSecondary.takeIf { it.isNotBlank() && it != titleText }.orEmpty()
     return Triple(pillText.takeIf { it != titleText }.orEmpty(), titleText, secondaryText)
+}
+
+internal fun boardRelevantPrompts(
+    all: List<UserPrompt>,
+    board: AgentTreePage,
+): List<UserPrompt> {
+    if (all.isEmpty()) return emptyList()
+    if (board.mode == "boost") return all
+    val nodeIds = board.nodes.mapNotNull { it.id.takeIf(String::isNotBlank) }.toHashSet()
+    return all.filter { prompt ->
+        prompt is PermissionRequest && prompt.agentId.isNotEmpty() && prompt.agentId in nodeIds
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AgentTreeApprovalsCard(
+    board: AgentTreePage,
+    prompts: List<UserPrompt>,
+    onReplyPrompt: ((PermissionRequest, PermissionReply) -> Unit)?,
+    onOpenApprovalInChat: (() -> Unit)?,
+) {
+    val nodeTitles =
+        remember(board.nodes) {
+            board.nodes
+                .filter { it.id.isNotBlank() }
+                .associate {
+                    it.id to it.displayTitle.ifBlank { it.primaryTitle.ifBlank { it.id } }
+                }
+        }
+    PreferenceGroup(title = Strings.agentTreeApprovalsGroup(prompts.size)) {
+        prompts.forEach { prompt ->
+            item(key = "approval:${prompt.requestId}") {
+                val perm = prompt as? PermissionRequest
+                val agent =
+                    perm
+                        ?.let {
+                            nodeTitles[it.agentId] ?: it.agentLabelSaid().orEmpty()
+                        }
+                        .orEmpty()
+                val rawTitle =
+                    perm?.look?.title?.takeIf { it.isNotBlank() }
+                        ?: perm?.toolName?.takeIf { it.isNotBlank() }
+                        ?: prompt.noticeSaid()
+                val title =
+                    if (
+                        agent.isNotBlank() && rawTitle.isNotBlank() && !rawTitle.startsWith(agent)
+                    ) {
+                        "$agent · $rawTitle"
+                    } else {
+                        rawTitle.ifBlank { agent }
+                    }
+                val summary = prompt.noticeSaid().takeIf { it.isNotBlank() && it != title }
+                val inlinePerm =
+                    perm != null &&
+                        onReplyPrompt != null &&
+                        !perm.isPlan &&
+                        perm.questions.isEmpty() &&
+                        !perm.asksInput
+                Column(Modifier.fillMaxWidth().padding(CardRowPadding)) {
+                    Text(
+                        text = title,
+                        style = MiuixTheme.textStyles.body1,
+                        fontWeight = ZetaFontWeight.ItemTitle,
+                        color = MiuixTheme.colorScheme.onBackground,
+                    )
+                    if (summary != null) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = summary,
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (inlinePerm) {
+                            if (perm.options.isNotEmpty()) {
+                                val allowedOpts =
+                                    perm.options
+                                        .filterNot {
+                                            perm.delegatedTaskId.isNotEmpty() && it.isAlways
+                                        }
+                                        .take(3)
+                                allowedOpts.forEachIndexed { idx, opt ->
+                                    ActionPill(
+                                        text = opt.name,
+                                        primary = idx == 0 && opt.isAllow,
+                                        onClick = {
+                                            val reply =
+                                                if (opt.isReject) {
+                                                    PermissionReply.Deny(null, opt.optionId)
+                                                } else {
+                                                    PermissionReply.SelectOption(opt.optionId)
+                                                }
+                                            onReplyPrompt(perm, reply)
+                                        },
+                                    )
+                                }
+                            } else {
+                                ActionPill(
+                                    text = Strings.composerAllow(),
+                                    primary = true,
+                                    onClick = { onReplyPrompt(perm, PermissionReply.Allow) },
+                                )
+                                ActionPill(
+                                    text = Strings.composerDeny(),
+                                    onClick = { onReplyPrompt(perm, PermissionReply.Deny(null)) },
+                                )
+                            }
+                        } else if (onOpenApprovalInChat != null) {
+                            ActionPill(
+                                text = Strings.agentTreeOpenApproval(),
+                                onClick = onOpenApprovalInChat,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

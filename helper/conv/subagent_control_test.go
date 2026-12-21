@@ -71,7 +71,7 @@ func TestSubagentControlRequiresLiveBridgeAndKnownAgent(t *testing.T) {
 	}
 }
 
-func TestStopSubagentOnlyAgentTasks(t *testing.T) {
+func TestAgyDoesNotExposeTaskSubagentStop(t *testing.T) {
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
 	h.call(1, "conv.prepare", map[string]any{"conv": "a"})
@@ -85,23 +85,25 @@ func TestStopSubagentOnlyAgentTasks(t *testing.T) {
 			},
 		}),
 	)
+	if mode, _ := h.state(1, "agent_control").(string); mode != "" {
+		t.Fatalf("Antigravity 不支持单停子代理，agent_control 应为空，实际 %q", mode)
+	}
 	action := func(id, op string) <-chan asked {
 		return h.ask(1, "conv.subagent_control", map[string]any{"conv": "a", "operation": op, "subagent_id": id, "text": "hello"})
 	}
-	if r := <-action("shell", "stop"); r.err == nil {
-		t.Fatal("误停了命令")
+	for _, tc := range []struct{ id, op string }{
+		{"child", "query"},
+		{"child", "stop"},
+		{"child", "send"},
+		{"shell", "stop"},
+	} {
+		if r := <-action(tc.id, tc.op); r.err == nil {
+			t.Errorf("Antigravity 未声明子代理控制能力时，(%q, %q) 应被拒绝", tc.id, tc.op)
+		}
 	}
-	if r := <-action("child", "send"); r.err == nil {
-		t.Fatal("不支持发消息的任务收到了请求")
-	}
-	done := action("child", "stop")
-	req, rid := waitRequest(t, l, "stop_task", 1)
-	if req["task_id"] != "child" {
-		t.Fatalf("停止 %v", req)
-	}
-	h.respond(c, l, rid, "", "")
-	if r := <-done; r.err != nil {
-		t.Fatal(r.err)
+	if len(l.lines("control_request/stop_task")) != 0 || len(l.lines("control_request/subagent_control")) != 0 {
+		t.Fatalf("Antigravity 不应下发 stop_task 或 subagent_control 控制请求：%v %v",
+			l.lines("control_request/stop_task"), l.lines("control_request/subagent_control"))
 	}
 }
 

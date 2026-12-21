@@ -134,16 +134,38 @@ type SwarmAlert struct {
 
 // SwarmBoardMember 是 conv.swarm 推送中单个成员的动态视图。
 type SwarmBoardMember struct {
-	Name           string        `json:"name"`
-	Role           string        `json:"role,omitempty"`
-	Identity       string        `json:"identity,omitempty"`
-	Kind           string        `json:"kind,omitempty"`
-	Model          string        `json:"model,omitempty"`
-	Status         string        `json:"status"`
-	ConversationID string        `json:"conversationId,omitempty"`
-	Activity       string        `json:"activity,omitempty"`
-	ActivityMsg    *locales.Msg  `json:"activityMsg,omitempty"`
-	Failure        *SwarmFailure `json:"failure,omitempty"`
+	Name               string        `json:"name"`
+	Role               string        `json:"role,omitempty"`
+	Identity           string        `json:"identity,omitempty"`
+	Kind               string        `json:"kind,omitempty"`
+	Model              string        `json:"model,omitempty"`
+	DesiredModel       string        `json:"desiredModel,omitempty"`
+	AppliedModel       string        `json:"appliedModel,omitempty"`
+	Phase              string        `json:"phase,omitempty"`
+	DesiredState       string        `json:"desiredState,omitempty"`
+	WorkspaceMode      string        `json:"workspaceMode,omitempty"`
+	Workspace          string        `json:"workspace,omitempty"`
+	WakeMode           string        `json:"wakeMode,omitempty"`
+	Status             string        `json:"status"`
+	Killed             bool          `json:"killed,omitempty"`
+	IsRoleWorker       bool          `json:"isRoleWorker,omitempty"`
+	WaitSince          int           `json:"waitSince,omitempty"`
+	LastReadSeq        int           `json:"lastReadSeq,omitempty"`
+	LastNudgedSeq      int           `json:"lastNudgedSeq,omitempty"`
+	LastParkBlockedSeq int           `json:"lastParkBlockedSeq,omitempty"`
+	Channels           []string      `json:"channels,omitempty"`
+	Steps              int           `json:"steps,omitempty"`
+	ConversationID     string        `json:"conversationId,omitempty"`
+	Activity           string        `json:"activity,omitempty"`
+	ActivityKind       string        `json:"activityKind,omitempty"`
+	ActivityMsg        *locales.Msg  `json:"activityMsg,omitempty"`
+	Posts              int           `json:"posts,omitempty"`
+	LastPostSeq        int           `json:"lastPostSeq,omitempty"`
+	LastPostTime       string        `json:"lastPostTime,omitempty"`
+	LastPostTs         int64         `json:"lastPostTs,omitempty"`
+	Unread             int           `json:"unread,omitempty"`
+	Failure            *SwarmFailure `json:"failure,omitempty"`
+	TranscriptMtime    int64         `json:"transcriptMtime,omitempty"`
 }
 
 // ActivityIn 返回成员当前动作在界面语言 lang 下的展示文案；无种类码时原样返回 Activity。

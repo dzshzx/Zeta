@@ -67,6 +67,8 @@ internal data class ChatWire(
     val crewRecords: OptionalField<Map<String, CrewGroup>?> = OptionalField.Absent,
     @SerialName("swarm_crew") val swarmCrew: OptionalField<SwarmCrew?> = OptionalField.Absent,
     @SerialName("active_tasks") val activeTasks: Int = 0,
+    @SerialName("agent_control") val agentControl: String = "",
+    @SerialName("stoppable_subagents") val stoppableSubagents: List<String>? = null,
     val background: BackgroundStatusWire? = null,
     val untitled: Boolean = false,
     @SerialName("task_output_rev") val taskOutputRev: Long = 0L,

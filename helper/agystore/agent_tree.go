@@ -1017,9 +1017,11 @@ func assembleTreeNode(
 	}
 
 	toolUses := 0
+	var tokens int64
 	var startedAt int64
 	if scan != nil {
 		toolUses = scan.toolUses
+		tokens = scan.tokens
 		startedAt = parseISOMillis(scan.firstStepAt)
 	}
 	if startedAt == 0 {
@@ -1033,6 +1035,7 @@ func assembleTreeNode(
 		TypeName:        typeName,
 		Role:            role,
 		Label:           label,
+		Tokens:          tokens,
 		Model:           model,
 		Effort:          effort,
 		Status:          status,

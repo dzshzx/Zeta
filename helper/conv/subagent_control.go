@@ -20,9 +20,6 @@ func (c *Conversation) agentControlMode() string {
 	if c.proc.subagentControl {
 		return sessionproto.SubagentControlThread
 	}
-	if c.harness == sessionproto.HarnessAgy {
-		return sessionproto.SubagentControlTask
-	}
 	return ""
 }
 

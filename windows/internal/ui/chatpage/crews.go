@@ -99,7 +99,7 @@ func (a *Page) crewCards(p *chatPane) {
 	if crew := p.crews.live(); crew != nil {
 		dividerSection("swarm", func() {
 			crewHeader(widget.IconTeam, crew.Title, "", nil)
-			crewMembers(crew.Members, widget.Of().Card, false)
+			crewMembers(crew.Members, widget.Of().Card, false, func(id string) { a.openSubagent(p, id) })
 			a.swarmJump(p)
 		})
 	}
@@ -173,7 +173,9 @@ func (a *Page) swarmDock(p *chatPane, crew *chat.SwarmCrew) {
 	if *open {
 		crewHeader(widget.IconTeam, crew.Title, "", open)
 		// 名单最多占窗口的四成，再多在里面滚，上面总还看得见对话
-		widget.ScrollBody().Key("dock-crew-list").Style(style.MaxHeight(func() style.Length { return style.Px(c.Size().Get().Height * 0.4) })).Children(func() { crewMembers(crew.Members, widget.Of().DockTray, true) })
+		widget.ScrollBody().Key("dock-crew-list").Style(style.MaxHeight(func() style.Length { return style.Px(c.Size().Get().Height * 0.4) })).Children(func() {
+			crewMembers(crew.Members, widget.Of().DockTray, true, func(id string) { a.openSubagent(p, id) })
+		})
 		a.swarmJump(p)
 		return
 	}
@@ -313,11 +315,11 @@ func stepMark(m chat.WorkflowMark) widget.StepMark {
 	return widget.MarkPending
 }
 
-func crewMembers(members []chat.SwarmCrewMember, behind style.Color, wide bool) {
+func crewMembers(members []chat.SwarmCrewMember, behind style.Color, wide bool, onOpen func(id string)) {
 	k := widget.Of()
-	ui.Column().Style(style.Width(style.Fill), style.Padding(0, stripContentX, 10, stripContentX), style.Gap(10)).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.Padding(0, stripContentX, 10, stripContentX), style.Gap(4)).Children(func() {
 		for _, m := range members {
-			ui.Row().Key("crew/"+m.Name).Style(style.Width(style.Fill), style.Gap(10), style.Align(style.Center)).Children(func() {
+			body := func() {
 				crewAvatar(m, 30, behind)
 				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
 					if wide {
@@ -333,7 +335,19 @@ func crewMembers(members []chat.SwarmCrewMember, behind style.Color, wide bool) 
 					}
 					crewActivity(m, widget.SizeBodyXS)
 				})
-			})
+			}
+			if m.ID != "" && onOpen != nil {
+				id := m.ID
+				b := ui.ButtonBase().Key("crew/"+m.Name).Label(m.Name).
+					Style(style.Width(style.Fill), style.Padding(5, 6), style.Gap(10), style.Align(style.Center)).FocusRingOffset(-2)
+				widget.Surface{Shape: widget.ShapeControl}.PaintInteractive(b)
+				b.OnClick(viewstate.Action(func() { onOpen(id) })).Children(func() {
+					body()
+					ui.Icon(widget.IconForward).Style(style.Width(16), style.Height(16), style.TextColor(k.Tertiary), style.NoShrink(true))
+				})
+				continue
+			}
+			ui.Row().Key("crew/"+m.Name).Style(style.Width(style.Fill), style.Padding(5, 6), style.Gap(10), style.Align(style.Center)).Children(body)
 		}
 	})
 }

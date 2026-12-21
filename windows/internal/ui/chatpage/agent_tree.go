@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/hub/chat"
 	clientlocales "github.com/dzshzx/Zeta/hub/locales"
@@ -175,13 +176,15 @@ func agentTreeBoardNotices(v *agentTreeView, board chat.AgentTreeBoard) {
 func (a *Page) agentTreeOverviewBody(p *chatPane, v *agentTreeView, current func() chat.AgentTreeBoard) {
 	widget.Body("agent-tree/overview", func() {
 		type overview struct {
-			board  int
-			models uint64
-			failed string
+			board   int
+			models  uint64
+			prompts uint64
+			failed  string
 		}
-		chatBranch(func() overview { return overview{current().Rev, p.revs.Composer, v.watchFailed} }, func() {
+		chatBranch(func() overview { return overview{current().Rev, p.revs.Composer, p.revs.Prompts, v.watchFailed} }, func() {
 			board := current()
 			agentTreeBoardNotices(v, board)
+			a.agentTreeApprovalsCard(p, board)
 			if !board.Loaded && v.watchFailed == "" {
 				boardLoadingGroup()
 				return
@@ -224,6 +227,112 @@ func (a *Page) agentTreeAlertsCard(p *chatPane, board chat.AgentTreeBoard) {
 	boardAlertsCard("tree-alert/", items, func(nodeID string) { a.openSubagent(p, nodeID) })
 }
 
+func (a *Page) agentTreeApprovalsCard(p *chatPane, board chat.AgentTreeBoard) {
+	prompts := boardRelevantPrompts(p.state.EffectivePrompts(), board)
+	if len(prompts) == 0 {
+		return
+	}
+	c := ui.Current()
+	k := widget.Of()
+	lang := c.Locale()
+	nodeLabel := make(map[string]string, len(board.Nodes))
+	for _, n := range board.Nodes {
+		if n.ID != "" {
+			nodeLabel[n.ID] = n.DisplayTitle()
+		}
+	}
+	widget.Group(locales.AgentTreeApprovalsGroup(len(prompts)), "", func(l *widget.List) {
+		for _, pr := range prompts {
+			pr := pr
+			agent := cmp.Or(nodeLabel[pr.AgentID], pr.DelegatedTitle, pr.AgentLabelIn(lang))
+			title := cmp.Or(pr.TitleIn(lang), pr.ToolName, pr.NoticeIn(lang))
+			if agent != "" && title != "" && !strings.HasPrefix(title, agent) {
+				title = agent + " · " + title
+			} else if title == "" {
+				title = agent
+			}
+			summary := pr.NoticeIn(lang)
+			if summary == title {
+				summary = ""
+			}
+			l.CustomRow("approval/"+pr.RequestID, title, 0, nil, func() {
+				ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
+					ui.Text(title).Style(style.FontSize(widget.SizeBodyM), style.FontWeight(style.Weight(widget.WeightItemTitle)), style.TextColor(k.Text))
+					if summary != "" {
+						ui.Text(summary).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Secondary))
+					}
+					ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+						inlinePerm := pr.Kind == prompt.KindPermission && !pr.IsPlan && len(pr.Questions) == 0 && !pr.AsksInput
+						if inlinePerm {
+							if len(pr.Options) > 0 {
+								shown := 0
+								for _, opt := range pr.Options {
+									if pr.IsDelegated() && opt.Kind == "allow_always" {
+										continue
+									}
+									opt := opt
+									replyKind := prompt.ReplyAllow
+									if opt.Kind == "reject_once" || opt.Kind == "reject_always" {
+										replyKind = prompt.ReplyDeny
+									}
+									run := viewstate.Action(func() {
+										a.answer(p, pr, prompt.Reply{Kind: replyKind, OptionID: opt.OptionID})
+									})
+									if shown == 0 && replyKind == prompt.ReplyAllow {
+										widget.SmallPrimaryButton(opt.Name).OnClick(run)
+									} else {
+										widget.SmallButton(opt.Name).OnClick(run)
+									}
+									shown++
+									if shown >= 3 {
+										break
+									}
+								}
+							} else {
+								widget.SmallPrimaryButton(locales.PromptAllow()).OnClick(viewstate.Action(func() {
+									a.answer(p, pr, prompt.Reply{Kind: prompt.ReplyAllow})
+								}))
+								widget.SmallButton(locales.PromptDeny()).OnClick(viewstate.Action(func() {
+									a.answer(p, pr, prompt.Reply{Kind: prompt.ReplyDeny})
+								}))
+							}
+						} else {
+							widget.SmallButton(locales.AgentTreeOpenApproval()).OnClick(viewstate.Action(func() {
+								a.back(p)
+							}))
+						}
+					})
+				})
+			})
+		}
+	})
+}
+
+func boardRelevantPrompts(all []prompt.Prompt, board chat.AgentTreeBoard) []prompt.Prompt {
+	if len(all) == 0 {
+		return nil
+	}
+	if board.Mode == chat.AgentTreeModeBoost {
+		return all
+	}
+	nodeIDs := make(map[string]bool, len(board.Nodes))
+	for _, n := range board.Nodes {
+		if n.ID != "" {
+			nodeIDs[n.ID] = true
+		}
+		if n.SessionID != "" {
+			nodeIDs[n.SessionID] = true
+		}
+	}
+	var out []prompt.Prompt
+	for _, pr := range all {
+		if (pr.AgentID != "" && nodeIDs[pr.AgentID]) || (pr.DelegatedSession != "" && nodeIDs[pr.DelegatedSession]) {
+			out = append(out, pr)
+		}
+	}
+	return out
+}
+
 func (a *Page) agentTreePipelines(p *chatPane, board chat.AgentTreeBoard, showFooter bool) {
 	c := ui.Current()
 	lang := c.Locale()
@@ -233,7 +342,14 @@ func (a *Page) agentTreePipelines(p *chatPane, board chat.AgentTreeBoard, showFo
 		if lastPipeline && len(pl.Rounds) == 0 {
 			coordFooter = locales.AgentTreeNodesFooter()
 		}
-		widget.Group(locales.AgentTreeCoordinatorGroup(), coordFooter, func(l *widget.List) {
+		coordTitle := locales.AgentTreeCoordinatorGroup()
+		if len(board.Pipelines) > 1 && pl.Title != "" {
+			coordTitle += " · " + pl.Title
+		}
+		if tok := chat.FormatAgentTokens(pl.Tokens, lang); tok != "" {
+			coordTitle += " · " + tok
+		}
+		widget.Group(coordTitle, coordFooter, func(l *widget.List) {
 			a.agentTreeNodeRow(l, p, pl.Coordinator, "", 0)
 		})
 		stageBaseDepth := pl.Coordinator.Depth + 1
@@ -242,7 +358,11 @@ func (a *Page) agentTreePipelines(p *chatPane, board chat.AgentTreeBoard, showFo
 			if lastPipeline && ri == len(pl.Rounds)-1 {
 				footer = locales.AgentTreeNodesFooter()
 			}
-			widget.Group(clientlocales.In(lang).AgentTreeRoundLabel(round.Index), footer, func(l *widget.List) {
+			roundTitle := clientlocales.In(lang).AgentTreeRoundLabel(round.Index)
+			if tok := chat.FormatAgentTokens(round.Tokens, lang); tok != "" {
+				roundTitle += " · " + tok
+			}
+			widget.Group(roundTitle, footer, func(l *widget.List) {
 				for _, stage := range round.Stages {
 					extraDepth := max(stage.Depth-stageBaseDepth, 0)
 					stageLabel := ""

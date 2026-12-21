@@ -27,6 +27,9 @@ import com.dzshzx.zeta.core.conv.SubagentState
 import com.dzshzx.zeta.core.conv.SwarmChannel
 import com.dzshzx.zeta.core.conv.SwarmMessage
 import com.dzshzx.zeta.core.conv.SwarmPage
+import com.dzshzx.zeta.core.conv.WorkflowMark
+import com.dzshzx.zeta.core.conv.WorkflowRun
+import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
@@ -706,5 +709,108 @@ class DetailWatchLifecycleTest : ComposeUiTest() {
         compose.runOnUiThread { visible = false }
         settle(runtime)
         assertEquals(listOf(WatchEvent("output", false, "t-cmd")), watchEvents(transport, "output"))
+    }
+
+    @Test
+    fun boardWatchAndFetchFailuresSurfaceErrorBarsAndRetry() {
+        val failSwarm = AtomicBoolean(true)
+        val failTree = AtomicBoolean(true)
+        val failWorkflow = AtomicBoolean(true)
+        val transport =
+            InMemoryHubTransport()
+                .installDefaultConvHandlers()
+                .onCall("swarm") {
+                    if (failSwarm.get()) throw IllegalStateException("swarm boom")
+                    buildJsonObject {
+                        put("watched", true)
+                        put("loaded", true)
+                        put("title", "协同恢复成功")
+                    }
+                }
+                .onCall("agent_tree") {
+                    if (failTree.get()) throw IllegalStateException("tree boom")
+                    buildJsonObject {
+                        put("watched", true)
+                        put("loaded", true)
+                        put("mode", "boost")
+                        put("boostKind", "coding")
+                        put("title", "深度编码任务")
+                        put("subtitle", "1 个节点运行中")
+                        put("totalNodes", 4)
+                    }
+                }
+                .onCall("workflow") { params ->
+                    if (failWorkflow.get()) throw IllegalStateException("workflow boom")
+                    buildJsonObject {
+                        put("loaded", true)
+                        put("id", params.str("task").orEmpty())
+                        put("title", "工作流恢复成功")
+                        put("mark", "running")
+                    }
+                }
+        val (runtime, conversation) = prepareConversation(transport, harness = Harnesses.AGY)
+        compose.runOnUiThread {
+            conversation.core {
+                it.copy(
+                    workflows =
+                        listOf(
+                            WorkflowRun(
+                                id = "wf-err",
+                                title = "失败工作流",
+                                name = "wf-err",
+                                mark = WorkflowMark.Running,
+                            ),
+                        ),
+                )
+            }
+        }
+        settle(runtime)
+
+        // 1. Swarm 失败出错误条，点重试恢复
+        var pageMode by mutableStateOf("swarm")
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme {
+                    when (pageMode) {
+                        "swarm" -> SwarmBoardScreen(conversationKey = conversation.key, onBack = {})
+                        "tree" ->
+                            AgentTreeBoardScreen(conversationKey = conversation.key, onBack = {})
+                        "workflow" -> WorkflowScreen(conversation.key, "wf-err", onBack = {})
+                    }
+                }
+            }
+        }
+        settle(runtime)
+        compose.onNodeWithText(Strings.swarmWatchFailed("swarm boom")).assertExists()
+        assertTrue(
+            compose.onAllNodesWithText(Strings.swarmLoading()).fetchSemanticsNodes().isEmpty(),
+        )
+        failSwarm.set(false)
+        compose.onNodeWithText(Strings.commonRetry()).performClick()
+        settle(runtime)
+        compose.onNodeWithText("协同恢复成功").assertExists()
+
+        // 2. AgentTree /boost 失败出错误条，重试后呈现编码徽章、节点数与副标题
+        compose.runOnUiThread { pageMode = "tree" }
+        settle(runtime)
+        compose.onNodeWithText(Strings.agentTreeWatchFailed("tree boom")).assertExists()
+        assertTrue(
+            compose.onAllNodesWithText(Strings.agentTreeLoading()).fetchSemanticsNodes().isEmpty(),
+        )
+        failTree.set(false)
+        compose.onNodeWithText(Strings.commonRetry()).performClick()
+        settle(runtime)
+        compose.onNodeWithText(Strings.agentTreeBoostCodingBadge()).assertExists()
+        compose.onNodeWithText(Strings.agentTreeTabOverview(4)).assertExists()
+        compose.onNodeWithText("1 个节点运行中").assertExists()
+
+        // 3. Workflow 失败出错误条，点重试恢复
+        compose.runOnUiThread { pageMode = "workflow" }
+        settle(runtime)
+        compose.onNodeWithText(Strings.workflowWatchFailed("workflow boom")).assertExists()
+        failWorkflow.set(false)
+        compose.onNodeWithText(Strings.commonRetry()).performClick()
+        settle(runtime)
+        compose.onNodeWithText("工作流恢复成功").assertExists()
     }
 }

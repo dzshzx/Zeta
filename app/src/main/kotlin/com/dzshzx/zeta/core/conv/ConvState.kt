@@ -168,6 +168,10 @@ data class ConvState(
     val swarmCrew: SwarmCrew? = null,
     /** 中枢去重后的活跃后台任务数（非代理任务 + 去重后的在跑代理/协同/执行树节点）。 */
     val activeTasks: Int = 0,
+    /** 核心上报的子代理控制模式（如 `thread`、`task` 或空串）。 */
+    val agentControl: String = "",
+    /** 中枢判定支持单停的运行中子代理任务 ID 集合。 */
+    val stoppableSubagents: Set<String> = emptySet(),
     /** 中枢算好的「后台与多代理」状态（泳道、「⋮」菜单项与抽屉标题共用）。 */
     val background: BackgroundStatus = BackgroundStatus(),
     /** 对话还没有标题：[title] 是中枢补的占位字（「新对话」），顶栏改写「工具 · 模型」。 */
@@ -443,6 +447,7 @@ internal fun userPromptOf(o: JsonObject): UserPrompt? {
                 locations = toolLocationsOf(o),
                 requestedPerms = o.obj("requested_perms"),
                 reason = o.textOrNull("reason"),
+                agentId = o.str("agent_id").orEmpty(),
                 agentLabel = o.textOrNull("agent_label"),
                 agentLabelCode = o.str("agent_label_code").orEmpty(),
                 toolUseId = o.textOrNull("tool_use_id"),

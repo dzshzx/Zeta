@@ -88,6 +88,8 @@ internal data class SideWire(
     val searching: Boolean = false,
     val search: String = "",
     val background: List<BackgroundChatWire>? = null,
+    @SerialName("active_chats") val activeChats: List<ActiveChatWire>? = null,
+    @SerialName("active_counts") val activeCounts: ActiveChatCountsWire? = null,
     val failed: String = "",
     @SerialName("drafts_forgotten") val draftsForgotten: List<String>? = null,
 )
@@ -100,6 +102,36 @@ internal data class BackgroundChatWire(
     val activity: String = "",
     val tasks: Int = 0,
     val harness: String = "",
+)
+
+@Serializable
+internal data class ActiveChatWire(
+    val backend: String = "",
+    val id: String = "",
+    val title: String = "",
+    val device: String = "",
+    val harness: String = "",
+    val activity: String = "",
+    val tasks: Int = 0,
+    val current: Boolean = false,
+    @SerialName("pending_count") val pendingCount: Int = 0,
+    @SerialName("pending_summary") val pendingSummary: String = "",
+    @SerialName("swarm_alert_kind") val swarmAlertKind: String = "",
+    @SerialName("swarm_alert_detail") val swarmAlertDetail: String = "",
+    val unread: Boolean = false,
+    @SerialName("unread_outcome") val unreadOutcome: String = "",
+    @SerialName("unread_preview") val unreadPreview: String = "",
+    @SerialName("unread_turn_end") val unreadTurnEnd: Long = 0L,
+)
+
+@Serializable
+internal data class ActiveChatCountsWire(
+    val waiting: Int = 0,
+    @SerialName("swarm_alerts") val swarmAlerts: Int = 0,
+    val answering: Int = 0,
+    val background: Int = 0,
+    @SerialName("unread_done") val unreadDone: Int = 0,
+    @SerialName("unread_failed") val unreadFailed: Int = 0,
 )
 
 @Serializable internal data class SessionRefWire(val backend: String, val id: String)

@@ -17,9 +17,13 @@ type Side struct {
 	// Searching：在搜，sessions 换成了搜索结果；Search 是对话内容搜到哪了：running、done、partial、failed，不在搜时为空。
 	Searching bool   `json:"searching"`
 	Search    string `json:"search"`
-	// Background 是后台任务面板的「后台对话」（hub.BackgroundChats）。
+	// Background 是后台任务面板的「后台对话」（hub.BackgroundChats），保留用于侧栏未列出对话的活动徽标。
 	Background []BackgroundChat `json:"background"`
-	Failed     string           `json:"failed"`
+	// ActiveChats 是中枢统一的跨 Agent 待办中心列表（hub.ActiveChats）：待审批置顶、协同提醒、进行中与未读完工/报错。
+	ActiveChats []ActiveChat `json:"active_chats,omitempty"`
+	// ActiveCounts 是待办中心各分类数量，供侧栏入口直接展示。
+	ActiveCounts *ActiveChatCounts `json:"active_counts,omitempty"`
+	Failed       string            `json:"failed"`
 	// DraftsForgotten 是刚被删掉会话、已由中枢清掉草稿的会话号，交出去一次就清掉，供界面同步清理内存草稿。
 	DraftsForgotten []string `json:"drafts_forgotten,omitempty"`
 }
@@ -32,6 +36,36 @@ type BackgroundChat struct {
 	Activity string `json:"activity"`
 	Tasks    int    `json:"tasks"`
 	Harness  string `json:"harness,omitempty"`
+}
+
+// ActiveChat 是中枢统一推送给移动端的跨 Agent 待办/进行中条目。
+type ActiveChat struct {
+	Backend          string `json:"backend"`
+	ID               string `json:"id"`
+	Title            string `json:"title"`
+	Device           string `json:"device,omitempty"`
+	Harness          string `json:"harness,omitempty"`
+	Activity         string `json:"activity,omitempty"`
+	Tasks            int    `json:"tasks,omitempty"`
+	Current          bool   `json:"current,omitempty"`
+	PendingCount     int    `json:"pending_count,omitempty"`
+	PendingSummary   string `json:"pending_summary,omitempty"`
+	SwarmAlertKind   string `json:"swarm_alert_kind,omitempty"`
+	SwarmAlertDetail string `json:"swarm_alert_detail,omitempty"`
+	Unread           bool   `json:"unread,omitempty"`
+	UnreadOutcome    string `json:"unread_outcome,omitempty"`
+	UnreadPreview    string `json:"unread_preview,omitempty"`
+	UnreadTurnEnd    int64  `json:"unread_turn_end,omitempty"`
+}
+
+// ActiveChatCounts 是中枢统一计算的侧栏待办入口计数。
+type ActiveChatCounts struct {
+	Waiting      int `json:"waiting,omitempty"`
+	SwarmAlerts  int `json:"swarm_alerts,omitempty"`
+	Answering    int `json:"answering,omitempty"`
+	Background   int `json:"background,omitempty"`
+	UnreadDone   int `json:"unread_done,omitempty"`
+	UnreadFailed int `json:"unread_failed,omitempty"`
 }
 
 const maxSideLogEntries = 128
@@ -93,8 +127,21 @@ func (s *sidebar) recordForgotten(ids []string) {
 	}
 }
 
+func (c *Core) currentActiveSource() (hostlink.Session, hub.Local) {
+	ch := c.hub.Conv(c.hub.ForegroundID())
+	if ch == nil {
+		return hostlink.Session{}, hub.Local{}
+	}
+	if ch.Conv != nil {
+		s := ch.Conv.State()
+		return hub.MergeCurrentSession(ch, &s), hub.LocalFromState(s)
+	}
+	return hub.MergeCurrentSession(ch, nil), hub.Local{}
+}
+
 func (c *Core) sideSince(since uint64, full bool) Side {
 	h := c.hub
+	locale := i18n.Locale()
 	out := Side{
 		Searching:  h.Searching(),
 		Search:     h.SearchProgress().String(),
@@ -115,8 +162,52 @@ func (c *Core) sideSince(since uint64, full bool) Side {
 	}
 	for _, b := range h.BackgroundChats() {
 		s := b.Session
-		out.Background = append(out.Background, BackgroundChat{Backend: s.Backend, ID: s.ID, Title: hub.SessionLabel(s, i18n.Locale()),
-			Activity: b.Activity.State, Tasks: b.Activity.Tasks, Harness: s.Harness})
+		out.Background = append(out.Background, BackgroundChat{
+			Backend:  s.Backend,
+			ID:       s.ID,
+			Title:    hub.SessionTitle(s, locale, locales.In(locale).ChatNewTitle()),
+			Activity: b.Activity.State,
+			Tasks:    b.Activity.Tasks,
+			Harness:  s.Harness,
+		})
+	}
+	current, local := c.currentActiveSource()
+	counts := h.ActiveTodoCounts(current, local)
+	if counts.Total() > 0 {
+		out.ActiveCounts = &ActiveChatCounts{
+			Waiting:      counts.Waiting,
+			SwarmAlerts:  counts.SwarmAlerts,
+			Answering:    counts.Answering,
+			Background:   counts.Background,
+			UnreadDone:   counts.UnreadDone,
+			UnreadFailed: counts.UnreadFailed,
+		}
+	}
+	for _, a := range h.ActiveChats(current, local) {
+		s := a.Session
+		title := hub.SessionTitle(s, locale, locales.In(locale).ChatNewTitle())
+		device := ""
+		if h.AllHosts() {
+			device = h.Name(s.Backend)
+		}
+		out.ActiveChats = append(out.ActiveChats, ActiveChat{
+			Backend:          s.Backend,
+			ID:               s.ID,
+			Title:            title,
+			Device:           device,
+			Harness:          s.Harness,
+			Activity:         a.Activity.State,
+			Tasks:            a.Activity.Tasks,
+			Current:          a.Current,
+			PendingCount:     a.Activity.PendingCount,
+			PendingSummary:   a.Activity.PendingSummary,
+			SwarmAlertKind:   a.Activity.SwarmAlertKind,
+			SwarmAlertDetail: a.Activity.SwarmAlertDetail,
+			Unread:           a.Unread,
+			UnreadOutcome:    a.UnreadOutcome,
+			UnreadPreview:    a.UnreadPreview,
+			UnreadTurnEnd:    a.UnreadTurnEnd,
+		})
 	}
 	return out
 }
@@ -255,6 +346,12 @@ func init() {
 	})
 	onLoop("search.clear", func(c *Core, _ none) (any, error) {
 		c.hub.SetQuery("")
+		return ok, nil
+	})
+	onLoop("session.seen", func(c *Core, p sessionRef) (any, error) {
+		if p.Backend != "" && p.ID != "" {
+			c.hub.MarkSeen(hostlink.Session{Backend: p.Backend, ID: p.ID})
+		}
 		return ok, nil
 	})
 	onLoop("move", func(c *Core, p moveParams) (any, error) {

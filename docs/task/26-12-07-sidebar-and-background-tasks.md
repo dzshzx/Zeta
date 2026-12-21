@@ -6,7 +6,7 @@
 
 ## 进度
 
-- [ ] 补齐 `hub/mobile` 与 Android 侧栏跨对话入口汇总，并统一 `hub/mobile` 的 `SessionTitle`（见「后台任务入口统一」）
+- [x] 补齐 `hub/mobile` 与 Android 侧栏跨对话入口汇总，并统一 `hub/mobile` 的 `SessionTitle`（见「后台任务入口统一」）
 - [ ] Android 侧栏会话操作全面切复合键 `pinKey`、清理本地镜像与提前关闭，并迁移导出至 `hub/mobile` `export` RPC（见「Android 侧栏切 pinKey 与导出迁中枢」）
 - [x] 清理 Android 端后台扩展状态盲刷、字段嗅探与 1 秒延迟兜底（见「清理 Android 后台扩展状态兜底」）
 - [ ] 两端侧栏与后台任务文案表收敛（见「侧栏与后台任务文案表收敛」）
@@ -14,9 +14,7 @@
 ## 后台任务入口统一
 
 - **现状**：
-  - 单对话的 `BackgroundStatus`（含 `Extra`、`Order` 与 `swarmBoards` 汇总）已在 `hub/chat/background.go` 统一并经 `hub/mobile/state.go` 下发。
-  - 桌面端侧栏顶部入口已改为与主窗口所选对话无关的全局「进行中」对话入口（`hub/status.go` 的 `ActiveChats` / `ActiveChatCounts` + `windows/internal/ui/chatpage/alltasks.go`，提交 `7b70ef91a`～`7c0deda4c`），单对话任务统一归右侧摘要与工作区。
-  - 剩余缺口聚焦 `hub/mobile` 与 Android：`hub/mobile/sessions.go` 的 `Side.Background` 仍调用 `h.BackgroundChats()`，Android `app/src/main/kotlin/com/dzshzx/zeta/ui/tasks/BackgroundTasksScreen.kt`（`hasBackgroundTasksEntry` / `BackgroundTasksEntry`）仍在端侧自行汇总 `parkedConversations`、`liveConversations` 的任务与看板计数；此外 `hub/mobile/sessions.go`（`sideSince`）、`hub/mobile/state.go`（`buildChat`）与 `hub/sessionrow.go`（`SessionRow`）仍调用 `hub.SessionLabel` 而非 `hub.SessionTitle`。
+  - 已完成：中枢已在 `hub/status.go`、`hub/mobile/sessions.go` 与 `hub/mobile/state.go` 统一提供跨 Agent `ActiveChats` / `ActiveChatCounts`（含待审批置顶、协同提醒与未读完工/报错摘要）及 `session.seen` 已读同步，并统一 `hub/mobile` 的 `SessionTitle`；Android 端 `SessionList`、`BackgroundTasksEntry` 与 `BackgroundTasksScreen` 已直接消费中枢统一字段（保留单对话实时任务/看板的本地补充入口）。`hub/sessionrow.go` 的 `SessionRow.Title` 保留与下文侧栏重命名 40 字截断项一并收敛。
 - **验收**：中枢与双端单元测试覆盖跨对话入口计数、显隐与标题兜底，Android 端直接消费中枢统一字段。
 
 ## Android 侧栏切 pinKey 与导出迁中枢

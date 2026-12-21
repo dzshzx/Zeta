@@ -165,7 +165,7 @@ fun SubagentScreen(
                     task?.let {
                         SubagentTask(
                             task = it,
-                            canStop = conversation.isProcessAlive,
+                            canStop = conversation.canStopSubagent(it.id),
                             onStop = { conversation.stopTask(it.id) },
                         )
                     },
@@ -483,7 +483,9 @@ private fun SubagentSummary(
         val uses = log.toolUses.takeIf { it > 0 } ?: entry?.toolUses
         if (uses != null) ValueRow(Strings.chatToolCalls(), Strings.chatTimes(uses))
         owner?.let { ValuePickerRow(Strings.tasksConversation(), it.label, it.onOpen) }
-        if (entry?.running == true) StopTaskRow(entry, task.canStop, onStop)
+        if (entry?.running == true && (entry.stopping || task.canStop)) {
+            StopTaskRow(entry, task.canStop, onStop)
+        }
     }
 }
 

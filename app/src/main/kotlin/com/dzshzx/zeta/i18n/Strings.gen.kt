@@ -2311,6 +2311,111 @@ object Strings {
     fun tasksEntry(): String = catalog.say("tasksEntry")
 
     /**
+     * 「待审批 · {count}」
+     *
+     * 跨 Agent 待办中心置顶的待审批分组标题。
+     */
+    fun todoCenterPendingGroup(count: Int): String = catalog.say("todoCenterPendingGroup", mapOf("count" to count))
+
+    /**
+     * 「协同提醒 · {count}」
+     *
+     * 跨 Agent 待办中心协同工作板停滞或提问提醒分组标题。
+     */
+    fun todoCenterSwarmGroup(count: Int): String = catalog.say("todoCenterSwarmGroup", mapOf("count" to count))
+
+    /**
+     * 「进行中的对话 · {count}」
+     *
+     * 跨 Agent 待办中心进行中对话分组标题。
+     */
+    fun todoCenterActiveGroup(count: Int): String = catalog.say("todoCenterActiveGroup", mapOf("count" to count))
+
+    /**
+     * 「未读完工与报错 · {count}」
+     *
+     * 跨 Agent 待办中心未读完工与报错分组标题。
+     */
+    fun todoCenterUnreadGroup(count: Int): String = catalog.say("todoCenterUnreadGroup", mapOf("count" to count))
+
+    /**
+     * 「{count} 个待审批」
+     *
+     * 侧栏入口待审批数量摘要。
+     */
+    fun todoCenterEntryWaiting(count: Int): String = catalog.say("todoCenterEntryWaiting", mapOf("count" to count))
+
+    /**
+     * 「{count} 条协同提醒」
+     *
+     * 侧栏入口协同提醒数量摘要。
+     */
+    fun todoCenterEntrySwarm(count: Int): String = catalog.say("todoCenterEntrySwarm", mapOf("count" to count))
+
+    /**
+     * 「{count} 条未读」
+     *
+     * 侧栏入口未读完工数量摘要。
+     */
+    fun todoCenterEntryUnread(count: Int): String = catalog.say("todoCenterEntryUnread", mapOf("count" to count))
+
+    /**
+     * 「{count} 条报错」
+     *
+     * 侧栏入口未读报错数量摘要。
+     */
+    fun todoCenterEntryUnreadError(count: Int): String = catalog.say("todoCenterEntryUnreadError", mapOf("count" to count))
+
+    /**
+     * 「协同停滞」
+     *
+     * 待办中心 Swarm 停滞状态词。
+     */
+    fun todoCenterSwarmStuck(): String = catalog.say("todoCenterSwarmStuck")
+
+    /**
+     * 「协同提问」
+     *
+     * 待办中心 Swarm 提问状态词。
+     */
+    fun todoCenterSwarmQuestion(): String = catalog.say("todoCenterSwarmQuestion")
+
+    /**
+     * 「协同出错」
+     *
+     * 待办中心 Swarm 出错状态词。
+     */
+    fun todoCenterSwarmError(): String = catalog.say("todoCenterSwarmError")
+
+    /**
+     * 「协同额度用完」
+     *
+     * 待办中心 Swarm 额度耗尽状态词。
+     */
+    fun todoCenterSwarmQuota(): String = catalog.say("todoCenterSwarmQuota")
+
+    /**
+     * 「已完成」
+     *
+     * 待办中心未读完工状态词。
+     */
+    fun todoCenterUnreadDone(): String = catalog.say("todoCenterUnreadDone")
+
+    /**
+     * 「出错」
+     *
+     * 待办中心未读报错状态词。
+     */
+    fun todoCenterUnreadFailed(): String = catalog.say("todoCenterUnreadFailed")
+
+    /**
+     * 「标为已读」
+     *
+     * 待办中心标为已读按钮说明。
+     */
+    fun todoCenterMarkRead(): String = catalog.say("todoCenterMarkRead")
+
+    /**
      * 「等待确认」
      *
      * 侧栏会话一行行尾的状态（两三个字）：在等用户确认。
@@ -14414,6 +14519,13 @@ object Strings {
     fun swarmEarlierFailed(reason: String): String = catalog.say("swarmEarlierFailed", mapOf("reason" to reason))
 
     /**
+     * 「无法订阅协同工作板：{error}」
+     *
+     * 协同工作板订阅或拉取失败时的错误提示。
+     */
+    fun swarmWatchFailed(error: String): String = catalog.say("swarmWatchFailed", mapOf("error" to error))
+
+    /**
      * 「这个协同工作板的成员分布在多台设备上，Zeta 只能读本机的协同工作板」
      *
      * 多机协同工作板未携带中枢说明时的后备提示。
@@ -15009,11 +15121,46 @@ object Strings {
     fun tasksEntryAgentTree(count: Int): String = catalog.say("tasksEntryAgentTree", mapOf("count" to count))
 
     /**
-     * 「总览与阶段」
+     * 「总览与阶段（{count}）」
      *
-     * 多代理执行树看板第一个页签标题：总览与阶段。
+     * 多代理执行树看板第一个页签标题：总览与阶段（带节点总数）。
      */
-    fun agentTreeTabOverview(): String = catalog.say("agentTreeTabOverview")
+    fun agentTreeTabOverview(count: Int): String = catalog.say("agentTreeTabOverview", mapOf("count" to count))
+
+    /**
+     * 「无法订阅执行树：{error}」
+     *
+     * 多代理执行树看板订阅或拉取失败时的错误提示。
+     */
+    fun agentTreeWatchFailed(error: String): String = catalog.say("agentTreeWatchFailed", mapOf("error" to error))
+
+    /**
+     * 「编码」
+     *
+     * /boost 编码模式顶栏徽章文案。
+     */
+    fun agentTreeBoostCodingBadge(): String = catalog.say("agentTreeBoostCodingBadge")
+
+    /**
+     * 「调查」
+     *
+     * /boost 调查模式顶栏徽章文案。
+     */
+    fun agentTreeBoostInvestigateBadge(): String = catalog.say("agentTreeBoostInvestigateBadge")
+
+    /**
+     * 「待处理审批 · {count}」
+     *
+     * /boost 或执行树看板顶部内联待审批分组标题。
+     */
+    fun agentTreeApprovalsGroup(count: Int): String = catalog.say("agentTreeApprovalsGroup", mapOf("count" to count))
+
+    /**
+     * 「前往处理」
+     *
+     * /boost 看板内联审批卡片跳转回对话处理复杂表单/计划/提问的按钮文案。
+     */
+    fun agentTreeOpenApproval(): String = catalog.say("agentTreeOpenApproval")
 
     /**
      * 「汇报与交接（{count}）」
@@ -15266,6 +15413,13 @@ object Strings {
      * 工作流页正在读取。
      */
     fun workflowLoading(): String = catalog.say("workflowLoading")
+
+    /**
+     * 「无法读取子代理明细：{error}」
+     *
+     * 工作流页订阅或拉取明细失败时的错误提示。
+     */
+    fun workflowWatchFailed(error: String): String = catalog.say("workflowWatchFailed", mapOf("error" to error))
 
     /**
      * 「找不到这次工作流了」
@@ -16239,4 +16393,25 @@ object Strings {
      * 思考步骤还没收到首字、已连续等待 20 秒以上时的提示词。
      */
     fun chatWaitingReply(): String = catalog.say("chatWaitingReply")
+
+    /**
+     * 「仪表盘」
+     *
+     * 协同工作板顶栏切换到 WebView 仪表盘模式的按钮文案。
+     */
+    fun swarmModeDashboard(): String = catalog.say("swarmModeDashboard")
+
+    /**
+     * 「原生视图」
+     *
+     * 协同工作板顶栏从 WebView 仪表盘切回原生视图的按钮文案。
+     */
+    fun swarmModeNative(): String = catalog.say("swarmModeNative")
+
+    /**
+     * 「WebView 仪表盘暂时不可用，请切回原生视图。」
+     *
+     * 移动端 WebView 仪表盘渲染进程异常退出时的回退提示。
+     */
+    fun swarmDashboardUnavailable(): String = catalog.say("swarmDashboardUnavailable")
 }

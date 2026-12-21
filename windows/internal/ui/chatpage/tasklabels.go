@@ -129,3 +129,39 @@ func activeChatsSummary(waiting, answering, background int) string {
 	}
 	return strings.Join(parts, " · ")
 }
+
+func activeTodoSummary(waiting, swarmAlerts, answering, background, unreadFailed, unreadDone int) string {
+	var parts []string
+	if waiting > 0 {
+		parts = append(parts, locales.ActiveChatsSummaryWaiting(waiting))
+	}
+	if swarmAlerts > 0 {
+		parts = append(parts, locales.ActiveChatsSummarySwarm(swarmAlerts))
+	}
+	if answering > 0 {
+		parts = append(parts, locales.ActiveChatsSummaryAnswering(answering))
+	}
+	if background > 0 {
+		parts = append(parts, locales.ActiveChatsSummaryBackground(background))
+	}
+	if unreadFailed > 0 {
+		parts = append(parts, locales.ActiveChatsSummaryUnreadFailed(unreadFailed))
+	}
+	if unreadDone > 0 {
+		parts = append(parts, locales.ActiveChatsSummaryUnreadDone(unreadDone))
+	}
+	return strings.Join(parts, " · ")
+}
+
+func swarmAlertStateLabel(kind string) string {
+	switch kind {
+	case "stuck":
+		return locales.ActiveChatsSwarmStuck()
+	case "question":
+		return locales.ActiveChatsSwarmQuestion()
+	case "quota":
+		return locales.ActiveChatsSwarmQuota()
+	default:
+		return locales.ActiveChatsSwarmError()
+	}
+}

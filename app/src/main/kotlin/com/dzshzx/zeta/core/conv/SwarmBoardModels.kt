@@ -9,6 +9,8 @@ data class SwarmControl(
     val channel: String = "",
     val topic: String = "",
     val members: List<String> = emptyList(),
+    val prev: Map<String, List<String>?> = emptyMap(),
+    val next: Map<String, List<String>?> = emptyMap(),
 )
 
 /** 协同工作板消息正文的单个词法片段（对应 `hub/chat.SwarmTextToken`）。 */
@@ -69,6 +71,35 @@ data class SwarmAlertView(
     val severity: String = "",
 )
 
+/** 协同工作板单个成员的完整元数据（对应 `hub/chat.SwarmBoardMember`）。 */
+@Immutable
+data class SwarmBoardMemberMeta(
+    val name: String,
+    val role: String = "",
+    val identity: String = "",
+    val kind: String = "",
+    val model: String = "",
+    val desiredModel: String = "",
+    val appliedModel: String = "",
+    val status: String = "",
+    val phase: String = "",
+    val desiredState: String = "",
+    val workspaceMode: String = "",
+    val workspace: String = "",
+    val wakeMode: String = "",
+    val killed: Boolean = false,
+    val isRoleWorker: Boolean = false,
+    val channels: List<String> = emptyList(),
+    val posts: Int = 0,
+    val lastPostSeq: Int = 0,
+    val lastPostTime: String = "",
+    val unread: Int = 0,
+    val steps: Int = 0,
+    val conversationId: String = "",
+    val activity: String = "",
+    val activityKind: String = "",
+)
+
 /** 移动端只读协同工作板快照（对应 `hub/mobile.SwarmPage`），已由中枢完成副摘要、频道过滤、成员分组与正文词法切分。 */
 @Immutable
 data class SwarmPage(
@@ -99,6 +130,10 @@ data class SwarmPage(
     val messages: List<SwarmMessage> = emptyList(),
     /** 总览：协调者和按计划分好组的成员。 */
     val lineup: SwarmLineup = SwarmLineup(),
+    /** 透传的成员完整元数据（模型、工作区、频道、发帖数等）。 */
+    val members: List<SwarmBoardMemberMeta> = emptyList(),
+    /** 中枢投影好的仪表盘 JSON 原文，直接灌入沙箱 WebView。 */
+    val dashboardJson: String = "",
 )
 
 /** 协同工作板更早帖子分页或 `#序号` 定位结果（对应 `hub/mobile.SwarmEarlierReply`）。 */

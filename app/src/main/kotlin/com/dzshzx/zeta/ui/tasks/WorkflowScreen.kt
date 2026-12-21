@@ -35,6 +35,7 @@ import com.dzshzx.zeta.core.conv.WorkflowRun
 import com.dzshzx.zeta.core.formatElapsed
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.SubagentOverlay
+import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.WatchWhileStarted
@@ -83,6 +84,7 @@ fun WorkflowScreen(
     DisposableEffect(conversation, runId) { onDispose { conversation.clearWorkflowPage() } }
 
     val live = whileStarted { conversation.workflowPage }?.takeIf { it.run.id == runId }
+    val watchError = whileStarted { conversation.workflowPageError }
     val page = live ?: conversation.workflows.firstOrNull { it.id == runId }?.let(::workflowPageOf)
     if (page == null) {
         UnavailablePage(Strings.workflowTitle(), Strings.workflowGone(), onBack)
@@ -91,6 +93,8 @@ fun WorkflowScreen(
     WorkflowPageView(
         page = page,
         onBack = onBack,
+        watchError = watchError,
+        onRetry = { conversation.watchWorkflow(runId, true) },
         canStop = conversation.isProcessAlive,
         onStop = { conversation.stopTask(runId) },
         onOpenAgent = { openedAgent = it },
@@ -122,6 +126,8 @@ internal fun workflowPageOf(run: WorkflowRun): WorkflowPage =
 internal fun WorkflowPageView(
     page: WorkflowPage,
     onBack: () -> Unit,
+    watchError: String? = null,
+    onRetry: (() -> Unit)? = null,
     canStop: Boolean = true,
     onStop: () -> Unit = {},
     onOpenAgent: (String) -> Unit = {},
@@ -160,6 +166,17 @@ internal fun WorkflowPageView(
         },
     ) {
         item(key = "summary") { WorkflowSummaryCard(run) }
+        if (!watchError.isNullOrBlank()) {
+            item(key = "workflow-watch-error") {
+                ListNotice(
+                    text = Strings.workflowWatchFailed(watchError),
+                    tone = StatusTone.Error,
+                    summary = if (onRetry != null) Strings.commonRetry() else null,
+                    onClick = onRetry,
+                )
+            }
+        }
+        val loadingAgents = !page.loaded && watchError.isNullOrBlank()
         page.groups.forEach { group ->
             val key = "phase:${group.key}"
             val expanded = toggled[group.key] ?: group.expanded
@@ -170,7 +187,7 @@ internal fun WorkflowPageView(
                     onToggle = { toggled = toggled + (group.key to !expanded) },
                 )
             }
-            if (expanded) workflowAgentItems(key, page.loaded, group, onOpenAgent)
+            if (expanded) workflowAgentItems(key, loadingAgents, group, onOpenAgent)
         }
     }
 }
@@ -301,13 +318,13 @@ private fun WorkflowGroupHeader(
 
 private fun LazyListScope.workflowAgentItems(
     key: String,
-    loaded: Boolean,
+    loading: Boolean,
     group: WorkflowPageGroup,
     onOpenAgent: (String) -> Unit,
 ) {
     cardListGroup(key = "$key:agents") {
         if (group.agents.isEmpty()) {
-            if (!loaded) item(key = "loading") { LoadingRow(Strings.workflowLoading()) }
+            if (loading) item(key = "loading") { LoadingRow(Strings.workflowLoading()) }
             return@cardListGroup
         }
         items(

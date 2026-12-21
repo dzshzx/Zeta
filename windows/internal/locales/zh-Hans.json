@@ -3220,6 +3220,94 @@
       }
     }
   },
+  "activeChatsPendingGroup": "待审批 · {count}",
+  "@activeChatsPendingGroup": {
+    "description": "进行中面板顶部置顶的待审批分组标题。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "activeChatsSwarmGroup": "协同提醒 · {count}",
+  "@activeChatsSwarmGroup": {
+    "description": "进行中面板里协同工作板停滞或提问提醒分组标题。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "activeChatsUnreadGroup": "未读完工与报错 · {count}",
+  "@activeChatsUnreadGroup": {
+    "description": "进行中面板里未读完工和报错会话分组标题。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "activeChatsSummarySwarm": "{count} 条协同提醒",
+  "@activeChatsSummarySwarm": {
+    "description": "侧栏进行中入口悬停说明：协同提醒数。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "activeChatsSummaryUnreadDone": "{count} 条未读完工",
+  "@activeChatsSummaryUnreadDone": {
+    "description": "侧栏进行中入口悬停说明：未读完工数。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "activeChatsSummaryUnreadFailed": "{count} 条未读报错",
+  "@activeChatsSummaryUnreadFailed": {
+    "description": "侧栏进行中入口悬停说明：未读报错数。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "activeChatsSwarmStuck": "协同停滞",
+  "@activeChatsSwarmStuck": {
+    "description": "待办中心里 Swarm 停滞告警的状态词。"
+  },
+  "activeChatsSwarmQuestion": "协同提问",
+  "@activeChatsSwarmQuestion": {
+    "description": "待办中心里 Swarm 提问提醒的状态词。"
+  },
+  "activeChatsSwarmError": "协同出错",
+  "@activeChatsSwarmError": {
+    "description": "待办中心里 Swarm 报错提醒的状态词。"
+  },
+  "activeChatsSwarmQuota": "协同额度用完",
+  "@activeChatsSwarmQuota": {
+    "description": "待办中心里 Swarm 额度耗尽提醒的状态词。"
+  },
+  "activeChatsUnreadDone": "已完成",
+  "@activeChatsUnreadDone": {
+    "description": "待办中心未读完工项的状态词。"
+  },
+  "activeChatsUnreadFailed": "出错",
+  "@activeChatsUnreadFailed": {
+    "description": "待办中心未读报错项的状态词。"
+  },
+  "activeChatsMarkRead": "标为已读",
+  "@activeChatsMarkRead": {
+    "description": "待办中心未读项行尾标为已读按钮的提示词。"
+  },
   "tasksCurrentChat": "{title}（当前对话）",
   "@tasksCurrentChat": {
     "description": "进行中面板里当前前台对话一行的标题。",
@@ -6430,6 +6518,20 @@
   "@agentTreeBoostInvestigateBadge": {
     "description": "深度调查流水线看板顶栏右侧的委托类型徽章。"
   },
+  "agentTreeApprovalsGroup": "待处理审批 · {count}",
+  "@agentTreeApprovalsGroup": {
+    "description": "/boost 或执行树看板顶部内联待审批分组标题。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "agentTreeOpenApproval": "前往处理",
+  "@agentTreeOpenApproval": {
+    "description": "/boost 看板内联审批卡片跳转回对话处理复杂表单/计划/提问的按钮文案。"
+  },
   "agentTreeCoordinatorGroup": "协调调度",
   "@agentTreeCoordinatorGroup": {
     "description": "执行树看板中 /boost 协调者卡片的分组标题。"
@@ -7932,6 +8034,23 @@
     "placeholders": {
       "seconds": {
         "type": "int"
+      }
+    }
+  },
+  "swarmModeDashboard": "仪表盘",
+  "@swarmModeDashboard": {
+    "description": "协同工作板顶栏切换到 WebView 仪表盘模式的按钮文案。"
+  },
+  "swarmModeNative": "原生视图",
+  "@swarmModeNative": {
+    "description": "协同工作板顶栏从 WebView 仪表盘切回原生视图的按钮文案。"
+  },
+  "swarmDashboardUnavailable": "无法初始化 WebView 仪表盘：{error}",
+  "@swarmDashboardUnavailable": {
+    "description": "桌面端无法创建或加载协同仪表盘 WebView 时的回退提示。",
+    "placeholders": {
+      "error": {
+        "type": "String"
       }
     }
   }

@@ -32,11 +32,24 @@ type Status struct {
 	Tasks    int
 }
 
+// UnreadInfo 记录不在前台时结束一轮的未读结局与摘要。
+type UnreadInfo struct {
+	Backend string
+	Session string
+	TurnEnd int64
+	Outcome string
+	Preview string
+}
+
 // Local 是这边聊天窗格里开着的那个对话的样子（从它的 conv.state 来）；别的会话是零值。
 type Local struct {
-	Waiting bool // 有等用户回应的请求
-	Busy    bool // 在回答
-	Tasks   int  // 还在跑的后台任务
+	Waiting          bool   // 有等用户回应的请求
+	PendingCount     int    // 待审批/提问总数（含委派代理审批）
+	PendingSummary   string // 队首待审批摘要
+	Busy             bool   // 在回答
+	Tasks            int    // 还在跑的后台任务
+	SwarmAlertKind   string // 协同工作板提醒种类（stuck / question / error / quota）
+	SwarmAlertDetail string // 协同工作板提醒简短说明
 }
 
 // StatusOf 把几样合成一个：几样同时成立时只报最要紧的一样——等确认、在回答、后台任务、有新回答、闲着。
@@ -59,11 +72,12 @@ func StatusOf(waiting, busy bool, tasks int, unread, alive bool) Status {
 // Status 是会话 s 行尾标的状态：这边开着的对话的样子 local，加上它所在设备的核心报的（conv.activity），和有没有没看的新回答。
 func (h *Hub) Status(s hostlink.Session, local Local) Status {
 	core, known := h.activity[s.Backend][s.ID]
+	_, unread := h.unread[Key(s)]
 	return StatusOf(
-		local.Waiting || core.State == "waiting",
+		local.Waiting || local.PendingCount > 0 || core.State == "waiting" || core.PendingCount > 0,
 		local.Busy || core.State == "answering",
 		max(local.Tasks, core.Tasks),
-		h.unread[Key(s)],
+		unread,
 		known && core.State != "",
 	)
 }
@@ -83,7 +97,13 @@ func (h *Hub) activityReceived(id string, sessions map[string]hostlink.Activity)
 			continue
 		}
 		if now.TurnEnd > was.TurnEnd && now.TurnOutcome != chat.OutcomeStopped {
-			h.unread[Key(hostlink.Session{Backend: id, ID: session})] = true
+			h.unread[Key(hostlink.Session{Backend: id, ID: session})] = UnreadInfo{
+				Backend: id,
+				Session: session,
+				TurnEnd: now.TurnEnd,
+				Outcome: now.TurnOutcome,
+				Preview: now.TurnPreview,
+			}
 		}
 		if kind, ok := alertOf(was, now); ok {
 			h.alert(id, session, kind, now.TurnOutcome, now.TurnPreview)
@@ -112,10 +132,23 @@ func (h *Hub) showing(backend, session string) bool {
 
 func (h *Hub) seen(s hostlink.Session) {
 	key := Key(s)
-	if h.unread[key] {
+	if _, ok := h.unread[key]; ok {
 		delete(h.unread, key)
 		h.revs.Sessions++
+		h.revs.Side++
 	}
+}
+
+// MarkSeen 手动将某条未读会话标记为已读，并触发侧栏与待办中心刷新。
+func (h *Hub) MarkSeen(s hostlink.Session) {
+	key := Key(s)
+	if _, ok := h.unread[key]; !ok {
+		return
+	}
+	delete(h.unread, key)
+	h.revs.Sessions++
+	h.revs.Side++
+	h.changed()
 }
 
 // BackgroundChat 是后台任务面板「后台对话」里的一个：会话（列表里还没有它时只有会话号和设备）和它所在设备的核心报的样子。
@@ -145,7 +178,11 @@ func (h *Hub) BackgroundChats() []BackgroundChat {
 }
 
 func inProgress(a hostlink.Activity) bool {
-	return a.State == "waiting" || a.State == "answering" || a.State == "background" || a.Tasks > 0
+	return a.State == "waiting" || a.PendingCount > 0 || a.State == "answering" || a.State == "background" || a.Tasks > 0
+}
+
+func hasSwarmAlert(a hostlink.Activity) bool {
+	return a.SwarmAlertKind != ""
 }
 
 func (h *Hub) listed(backend, id string) hostlink.Session {
@@ -155,17 +192,52 @@ func (h *Hub) listed(backend, id string) hostlink.Session {
 	return hostlink.Session{Backend: backend, ID: id}
 }
 
-// ActiveChat 是「进行中」列表里的一条会话：会话（列表里还没有它时只有会话号和设备）、
-// 核心与当前前台窗格合成后的运行态，以及是否正是聊天窗格当前看着的对话。
+// ActiveChat 是「进行中 / 跨 Agent 待办中心」列表里的一条会话：
+// 覆盖待审批（置顶）、协同停滞/提问提醒、正在回答/后台任务以及未读完工/报错项。
 type ActiveChat struct {
-	Session  hostlink.Session
-	Activity hostlink.Activity
-	Current  bool
+	Session       hostlink.Session
+	Activity      hostlink.Activity
+	Current       bool
+	Unread        bool
+	UnreadOutcome string
+	UnreadPreview string
+	UnreadTurnEnd int64
+}
+
+// NeedsApproval 报告该会话是否存在待用户确认/回答的请求（含跨工具委派子审批）。
+func (a ActiveChat) NeedsApproval() bool {
+	return a.Activity.State == "waiting" || a.Activity.PendingCount > 0
+}
+
+// HasSwarmAlert 报告该会话是否存在协同工作板停滞/提问/告警提醒。
+func (a ActiveChat) HasSwarmAlert() bool {
+	return a.Activity.SwarmAlertKind != ""
+}
+
+// IsUnreadFailed 报告该未读项是否为报错/异常中断结局。
+func (a ActiveChat) IsUnreadFailed() bool {
+	return a.Unread && (a.UnreadOutcome == chat.OutcomeFailed || a.UnreadOutcome == chat.OutcomeInterrupted)
+}
+
+// TodoCounts 汇总跨 Agent 待办中心各分类条数。
+type TodoCounts struct {
+	Waiting      int
+	SwarmAlerts  int
+	Answering    int
+	Background   int
+	UnreadDone   int
+	UnreadFailed int
+}
+
+// Total 返回待办中心总条数（用于侧栏角标）。
+func (c TodoCounts) Total() int {
+	return c.Waiting + c.SwarmAlerts + c.Answering + c.Background + c.UnreadDone + c.UnreadFailed
 }
 
 func mergeLocalActivity(core hostlink.Activity, local Local) hostlink.Activity {
+	waiting := local.Waiting || local.PendingCount > 0 || core.State == "waiting" || core.PendingCount > 0
 	st := StatusOf(
-		local.Waiting || core.State == "waiting",
+		waiting,
 		local.Busy || core.State == "answering",
 		max(core.Tasks, local.Tasks),
 		false,
@@ -175,12 +247,23 @@ func mergeLocalActivity(core hostlink.Activity, local Local) hostlink.Activity {
 	if st.Activity != Quiet {
 		state = st.Activity.String()
 	}
+	pendingCount := max(core.PendingCount, local.PendingCount)
+	if pendingCount == 0 && waiting {
+		pendingCount = 1
+	}
+	pendingSummary := cmp.Or(local.PendingSummary, core.PendingSummary)
+	swarmKind := cmp.Or(local.SwarmAlertKind, core.SwarmAlertKind)
+	swarmDetail := cmp.Or(local.SwarmAlertDetail, core.SwarmAlertDetail)
 	return hostlink.Activity{
-		State:       state,
-		Tasks:       st.Tasks,
-		TurnEnd:     core.TurnEnd,
-		TurnOutcome: core.TurnOutcome,
-		TurnPreview: core.TurnPreview,
+		State:            state,
+		Tasks:            st.Tasks,
+		TurnEnd:          core.TurnEnd,
+		TurnOutcome:      core.TurnOutcome,
+		TurnPreview:      core.TurnPreview,
+		PendingCount:     pendingCount,
+		PendingSummary:   pendingSummary,
+		SwarmAlertKind:   swarmKind,
+		SwarmAlertDetail: swarmDetail,
 	}
 }
 
@@ -206,8 +289,13 @@ func fillMissingSession(base, fallback hostlink.Session) hostlink.Session {
 	return base
 }
 
-func (h *Hub) forEachActiveChat(current hostlink.Session, local Local, fn func(backend, session string, a hostlink.Activity, isCurrent bool)) {
+func (h *Hub) forEachActiveChat(current hostlink.Session, local Local, fn func(item ActiveChat)) {
 	listed := h.Listed()
+	listedSet := make(map[string]bool, len(listed))
+	for _, id := range listed {
+		listedSet[id] = true
+	}
+	seenKeys := map[string]bool{}
 	seenCurrent := false
 	for _, id := range listed {
 		for session, a := range h.activity[id] {
@@ -219,53 +307,101 @@ func (h *Hub) forEachActiveChat(current hostlink.Session, local Local, fn func(b
 				seenCurrent = true
 				a = mergeLocalActivity(a, local)
 			}
-			if !inProgress(a) {
+			if !inProgress(a) && !hasSwarmAlert(a) {
 				continue
 			}
-			fn(id, session, a, isCurrent)
+			s := h.listed(id, session)
+			if isCurrent {
+				s = fillMissingSession(s, current)
+			}
+			seenKeys[Key(s)] = true
+			fn(ActiveChat{Session: s, Activity: a, Current: isCurrent})
 		}
 	}
-	if !seenCurrent && current.Backend != "" && slices.Contains(listed, current.Backend) {
+	if !seenCurrent && current.Backend != "" && listedSet[current.Backend] {
 		a := mergeLocalActivity(hostlink.Activity{}, local)
-		if inProgress(a) {
-			fn(current.Backend, current.ID, a, true)
+		if inProgress(a) || hasSwarmAlert(a) {
+			if current.ID != "" {
+				seenKeys[Key(current)] = true
+			}
+			fn(ActiveChat{Session: current, Activity: a, Current: true})
 		}
 	}
+	for key, u := range h.unread {
+		if seenKeys[key] {
+			continue
+		}
+		if u.Backend == "" || u.Session == "" || !listedSet[u.Backend] || h.showing(u.Backend, u.Session) {
+			continue
+		}
+		s := h.listed(u.Backend, u.Session)
+		fn(ActiveChat{
+			Session:       s,
+			Unread:        true,
+			UnreadOutcome: u.Outcome,
+			UnreadPreview: u.Preview,
+			UnreadTurnEnd: u.TurnEnd,
+		})
+	}
+}
+
+// ActiveTodoCounts 统计侧栏所列各台上待办中心各分类数量。
+func (h *Hub) ActiveTodoCounts(current hostlink.Session, local Local) (c TodoCounts) {
+	h.forEachActiveChat(current, local, func(item ActiveChat) {
+		switch {
+		case item.NeedsApproval():
+			c.Waiting++
+		case item.HasSwarmAlert():
+			c.SwarmAlerts++
+		case item.Unread:
+			if item.IsUnreadFailed() {
+				c.UnreadFailed++
+			} else {
+				c.UnreadDone++
+			}
+		case item.Activity.State == "answering":
+			c.Answering++
+		default:
+			c.Background++
+		}
+	})
+	return c
 }
 
 // ActiveChatCounts 统计侧栏所列各台上进行中对话的各状态数量，避免为角标构造并排序完整列表。
 func (h *Hub) ActiveChatCounts(current hostlink.Session, local Local) (waiting, answering, background int) {
-	h.forEachActiveChat(current, local, func(_, _ string, a hostlink.Activity, _ bool) {
-		switch a.State {
-		case "waiting":
-			waiting++
-		case "answering":
-			answering++
-		default:
-			background++
-		}
-	})
-	return waiting, answering, background
+	c := h.ActiveTodoCounts(current, local)
+	return c.Waiting, c.Answering, c.Background + c.SwarmAlerts
 }
 
-// ActiveChats 返回侧栏所列各台上全部正在回答、等确认或仍有后台任务的会话（含当前前台对话与尚未分配会话号的新对话）。
-// 排序只按 Updated 与会话键，不随当前前台对话变化。
+func activeChatBucket(x ActiveChat) int {
+	switch {
+	case x.NeedsApproval():
+		return 0
+	case x.HasSwarmAlert():
+		return 1
+	case !x.Unread:
+		return 2
+	case x.IsUnreadFailed():
+		return 3
+	default:
+		return 4
+	}
+}
+
+// ActiveChats 返回侧栏所列各台上全部待审批（置顶）、协同提醒、进行中与未读完工/报错会话。
 func (h *Hub) ActiveChats(current hostlink.Session, local Local) []ActiveChat {
 	var out []ActiveChat
-	h.forEachActiveChat(current, local, func(backend, session string, a hostlink.Activity, isCurrent bool) {
-		var s hostlink.Session
-		if session != "" {
-			s = h.listed(backend, session)
-			if isCurrent {
-				s = fillMissingSession(s, current)
-			}
-		} else {
-			s = current
-		}
-		out = append(out, ActiveChat{Session: s, Activity: a, Current: isCurrent})
+	h.forEachActiveChat(current, local, func(item ActiveChat) {
+		out = append(out, item)
 	})
 	slices.SortStableFunc(out, func(x, y ActiveChat) int {
-		return cmp.Or(cmp.Compare(y.Session.Updated, x.Session.Updated), cmp.Compare(Key(x.Session), Key(y.Session)))
+		if b := cmp.Compare(activeChatBucket(x), activeChatBucket(y)); b != 0 {
+			return b
+		}
+		xTime := max(x.Session.Updated, x.UnreadTurnEnd)
+		yTime := max(y.Session.Updated, y.UnreadTurnEnd)
+		return cmp.Or(cmp.Compare(yTime, xTime), cmp.Compare(Key(x.Session), Key(y.Session)))
 	})
 	return out
 }

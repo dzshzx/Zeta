@@ -1,10 +1,13 @@
 package hub
 
 import (
+	"cmp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat"
 )
@@ -62,13 +65,89 @@ func IsSameSession(a, b hostlink.Session) bool {
 	return a.ID != "" && sameSession(a, b)
 }
 
-// LocalFromState 从对话实时状态提取会话行角标所需的本地运行信息。
+// LocalFromState 从对话实时状态提取会话行角标与跨 Agent 待办中心所需的本地运行信息。
 func LocalFromState(st chat.State) Local {
-	return Local{
-		Waiting: len(st.Prompts) > 0,
-		Busy:    st.Busy,
-		Tasks:   st.ActiveBackgroundCount(),
+	eff := st.EffectivePrompts()
+	pendingSummary := ""
+	if len(eff) > 0 {
+		pendingSummary = summarizePromptForHub(&eff[0])
 	}
+	swarmKind, swarmDetail := swarmAlertFromState(st, eff)
+	return Local{
+		Waiting:          len(eff) > 0,
+		PendingCount:     len(eff),
+		PendingSummary:   pendingSummary,
+		Busy:             st.Busy,
+		Tasks:            st.ActiveBackgroundCount(),
+		SwarmAlertKind:   swarmKind,
+		SwarmAlertDetail: swarmDetail,
+	}
+}
+
+func summarizePromptForHub(p *prompt.Prompt) string {
+	if p == nil {
+		return ""
+	}
+	var body string
+	if len(p.Questions) > 0 {
+		body = strings.TrimSpace(p.Questions[0].Question)
+	}
+	if body == "" {
+		body = cmp.Or(
+			strings.TrimSpace(p.Notice),
+			strings.TrimSpace(p.Title),
+			strings.TrimSpace(p.ToolName),
+			strings.TrimSpace(p.Message),
+		)
+	}
+	prefix := cmp.Or(strings.TrimSpace(p.DelegatedTitle), strings.TrimSpace(p.AgentLabel))
+	if prefix != "" && body != "" && !strings.HasPrefix(body, prefix) {
+		body = prefix + ": " + body
+	} else if body == "" {
+		body = prefix
+	}
+	body = strings.Join(strings.Fields(body), " ")
+	if utf8.RuneCountInString(body) > 80 {
+		body = string([]rune(body)[:80]) + "…"
+	}
+	return body
+}
+
+func swarmAlertFromState(st chat.State, eff []prompt.Prompt) (string, string) {
+	if st.Swarm == nil {
+		return "", ""
+	}
+	priority := func(kind string) int {
+		switch kind {
+		case "stuck":
+			return 3
+		case "error":
+			return 2
+		case "quota":
+			return 1
+		default:
+			return 0
+		}
+	}
+	bestKind, bestDetail, bestPri := "", "", 0
+	for _, m := range st.Swarm.Members {
+		if p := priority(m.AlertKind); p > bestPri {
+			bestPri = p
+			bestKind = m.AlertKind
+			bestDetail = strings.TrimSpace(m.Name)
+		}
+	}
+	if bestKind != "" {
+		return bestKind, bestDetail
+	}
+	if len(st.Swarm.Members) > 0 {
+		for i := range eff {
+			if eff[i].AsksInput {
+				return "question", summarizePromptForHub(&eff[i])
+			}
+		}
+	}
+	return "", ""
 }
 
 // MergeCurrentSession 合并聊天页上的会话与实时对话状态（新对话拿到会话号、标题、工作目录或工具后立即体现到侧栏）。

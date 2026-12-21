@@ -54,6 +54,7 @@ internal data class AgentTreeMessagesCallbacks(
 
 internal fun LazyListScope.agentTreeMessageItems(
     board: AgentTreePage,
+    suppressLoading: Boolean = false,
     callbacks: AgentTreeMessagesCallbacks,
 ) {
     item(key = "msg-filters") {
@@ -66,6 +67,7 @@ internal fun LazyListScope.agentTreeMessageItems(
         )
     }
     if (board.messages.isEmpty()) {
+        if (!board.loaded && suppressLoading) return
         cardListGroup(key = "msg-empty") {
             item(key = "state") {
                 when {

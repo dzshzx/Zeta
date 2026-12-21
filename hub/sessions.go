@@ -99,7 +99,7 @@ func (h *Hub) forget(s hostlink.Session) (restore func()) {
 	same := func(x hostlink.Session) bool { return sameSession(x, s) }
 	at := slices.IndexFunc(h.sessions, same)
 	key := Key(s)
-	unread := h.unread[key]
+	unread, hadUnread := h.unread[key]
 	query := h.needle()
 	var old hostlink.Session
 	if at >= 0 {
@@ -116,8 +116,8 @@ func (h *Hub) forget(s hostlink.Session) (restore func()) {
 		restored := false
 		if at >= 0 && !slices.ContainsFunc(h.sessions, same) {
 			h.sessions = slices.Insert(h.sessions, min(at, len(h.sessions)), old)
-			if unread {
-				h.unread[key] = true
+			if hadUnread {
+				h.unread[key] = unread
 			}
 			restored = true
 		}
