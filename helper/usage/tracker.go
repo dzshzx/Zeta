@@ -1003,8 +1003,12 @@ func (t *Tracker) ObserveHistory(line []byte) {
 			if t.historyTurnStartMs == 0 || e.TimestampMs < t.historyTurnStartMs {
 				t.historyTurnStartMs = e.TimestampMs
 			}
-			if e.TimestampMs > t.historyTurnEndMs {
-				t.historyTurnEndMs = e.TimestampMs
+			endMs := e.TimestampMs
+			if e.Timing != nil && e.Timing.DecodeMs > 0 {
+				endMs += e.Timing.DecodeMs
+			}
+			if endMs > t.historyTurnEndMs {
+				t.historyTurnEndMs = endMs
 			}
 		}
 		if e.Timing != nil && !e.Timing.Empty() {

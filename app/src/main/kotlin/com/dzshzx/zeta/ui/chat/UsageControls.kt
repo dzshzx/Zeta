@@ -20,7 +20,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.ContextLevel
@@ -405,11 +408,27 @@ private fun TurnRow(turn: UsageTurnView, detailStyle: TextStyle) {
             )
         }
         if (turn.cacheDrop.isNotEmpty()) {
-            Text(
-                text = turn.cacheDrop,
-                style = detailStyle,
-                color = statusTextColor(StatusTone.Warning),
-            )
+            val sepIdx = turn.cacheDrop.indexOf(" · ")
+            if (sepIdx > 0) {
+                val warningColor = statusTextColor(StatusTone.Warning)
+                Text(
+                    text =
+                        buildAnnotatedString {
+                            withStyle(SpanStyle(color = warningColor)) {
+                                append(turn.cacheDrop.substring(0, sepIdx))
+                            }
+                            append(turn.cacheDrop.substring(sepIdx))
+                        },
+                    style = detailStyle,
+                    color = colors.onSurfaceVariantSummary,
+                )
+            } else {
+                Text(
+                    text = turn.cacheDrop,
+                    style = detailStyle,
+                    color = colors.onSurfaceVariantSummary,
+                )
+            }
         }
     }
 }

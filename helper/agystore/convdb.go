@@ -296,6 +296,10 @@ func (c *SharedCache) deleteConvDB(dbPath string) {
 		c.convDBGen = map[string]uint64{}
 	}
 	c.convDBGen[dbPath]++
+	if c.convDBTelemetryGen == nil {
+		c.convDBTelemetryGen = map[string]uint64{}
+	}
+	c.convDBTelemetryGen[dbPath]++
 	c.convDBMu.Unlock()
 }
 

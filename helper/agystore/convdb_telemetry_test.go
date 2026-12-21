@@ -216,7 +216,75 @@ func TestConvDBTelemetryCorruptFailOpen(t *testing.T) {
 	if err := os.WriteFile(dbPath, []byte("not-a-sqlite-db"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := readConvDBTelemetry(agyDir, sid); got != nil {
-		t.Fatalf("损坏数据库应 fail-open 返回 nil，实际 %+v", got)
+	if got, ok := readConvDBTelemetry(agyDir, sid); got != nil || !ok {
+		t.Fatalf("损坏数据库应 fail-open 返回 (nil, true)，实际 (%+v, %v)", got, ok)
+	}
+}
+
+func TestConvDBTelemetryTransientLockSkipsCacheAndCursorAdvance(t *testing.T) {
+	agyDir := t.TempDir()
+	parentID := "dddddddd-1111-2222-3333-444444444444"
+	childID := "eeeeeeee-1111-2222-3333-444444444444"
+	writeTestConvTelemetryDB(t, agyDir, childID, map[int64][]byte{
+		1: protoGenMeta("gemini-4-neon", "", nil),
+	}, map[int64][]byte{
+		1: protoStepMeta(1_700_000_000_000, 1_700_000_001_000, 1_700_000_004_000, protoUsage(5000, 800, 20000, 200, 600), 1, parentID),
+		3: protoStepMeta(1_700_000_010_000, 1_700_000_011_500, 1_700_000_015_000, protoUsage(4000, 1000, 60000, 300, 700), 1, ""),
+	})
+	trPath := TranscriptPath(agyDir, childID)
+	if err := os.MkdirAll(filepath.Dir(trPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	content := `{"step_index":1,"type":"PLANNER_RESPONSE","model":"gemini-default","input_tokens":5000,"output_tokens":800,"cache_read_tokens":20000,"created_at":"2026-04-01T10:00:00Z"}` + "\n" +
+		`{"step_index":3,"type":"PLANNER_RESPONSE","model":"gemini-default","input_tokens":4000,"output_tokens":1000,"cache_read_tokens":60000,"created_at":"2026-04-01T10:00:10Z"}` + "\n"
+	if err := os.WriteFile(trPath, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// 持有排他锁模拟 Antigravity 正在写 conv.db 造成 SQLITE_BUSY 瞬时失败。
+	lockDB, err := sql.Open("sqlite", convDBPath(agyDir, childID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lockDB.Close()
+	if _, err := lockDB.Exec(`BEGIN EXCLUSIVE`); err != nil {
+		t.Fatal(err)
+	}
+
+	ur := NewUsageReader()
+	degraded := ur.ReadSession(agyDir, childID)
+	if degraded == nil || degraded.MainTotal != [3]int64{9000, 1800, 80000} {
+		t.Fatalf("持锁期应返回未去重降级读数，实际 %+v", degraded)
+	}
+	if _, err := ScanTranscriptUsage(agyDir, trPath, TranscriptUsageState{}); err == nil {
+		t.Fatal("持锁期 ScanTranscriptUsage 应返回瞬时错误以阻止推进游标")
+	}
+
+	// 释放排他锁后（文件 stat 未变），UsageReader 不得命中降级缓存，ScanTranscriptUsage 可正常去重补齐。
+	if _, err := lockDB.Exec(`ROLLBACK`); err != nil {
+		t.Fatal(err)
+	}
+	recovered := ur.ReadSession(agyDir, childID)
+	if recovered == nil || recovered.MainTotal != [3]int64{4000, 1000, 60000} || recovered.MainThoughtTokens != 300 {
+		t.Fatalf("解锁后 UsageReader 仍命中降级缓存或未去重: %+v", recovered)
+	}
+	res, err := ScanTranscriptUsage(agyDir, trPath, TranscriptUsageState{})
+	if err != nil {
+		t.Fatalf("解锁后 ScanTranscriptUsage 应成功，实际 %v", err)
+	}
+	if len(res.Steps) != 1 || res.Steps[0].StepIndex != 3 || res.Steps[0].ReasoningTokens != 300 || !res.State.Scanned {
+		t.Fatalf("解锁后 ScanTranscriptUsage 应去重并推进游标: %+v", res)
+	}
+}
+
+func TestParseProtoTimestampMsBounds(t *testing.T) {
+	if got := parseProtoTimestampMs(append(protoVarintField(1, uint64(math.MaxInt64/1000)+1), protoVarintField(2, 0)...)); got != 0 {
+		t.Fatalf("溢出 sec 应返回 0，实际 %d", got)
+	}
+	if got := parseProtoTimestampMs(append(protoVarintField(1, 1_700_000_000), protoVarintField(2, 1_000_000_000)...)); got != 0 {
+		t.Fatalf("越界 nanos 应返回 0，实际 %d", got)
+	}
+	if got := parseProtoTimestampMs(append(protoVarintField(1, 1_700_000_000), protoVarintField(2, 500_000_000)...)); got != 1_700_000_000_500 {
+		t.Fatalf("合法时间戳解析不符: got %d", got)
 	}
 }

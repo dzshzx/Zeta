@@ -3,6 +3,8 @@ package usage
 import (
 	"cmp"
 	"strings"
+
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 // CacheDropReason 是相邻轮次 Prompt Cache 命中率骤降的归因种类码。
@@ -112,10 +114,23 @@ func isSharpCacheDrop(prevPct, curPct float64) bool {
 		(prevPct-curPct >= cacheDropMinDeltaPct)
 }
 
+func splitModelEffort(raw string) (base, effort string) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", ""
+	}
+	if b, lv, ok := sessionproto.SplitEffortVariant(strings.ToLower(raw)); ok {
+		return b, lv
+	}
+	return raw, ""
+}
+
 func classifyCacheDrop(prev, cur Turn, sawCompact, sawError bool) *CacheDrop {
 	prevModel := strings.TrimSpace(prev.Model)
 	curModel := strings.TrimSpace(cur.Model)
-	if prevModel != "" && curModel != "" && !strings.EqualFold(prevModel, curModel) {
+	prevBase, prevVarEffort := splitModelEffort(prevModel)
+	curBase, curVarEffort := splitModelEffort(curModel)
+	if prevBase != "" && curBase != "" && !strings.EqualFold(prevBase, curBase) {
 		return &CacheDrop{
 			Reason:    CacheDropModelSwitch,
 			FromModel: prevModel,
@@ -125,8 +140,8 @@ func classifyCacheDrop(prev, cur Turn, sawCompact, sawError bool) *CacheDrop {
 	if sawCompact {
 		return &CacheDrop{Reason: CacheDropCompactReset}
 	}
-	prevEffort := strings.TrimSpace(prev.Effort)
-	curEffort := strings.TrimSpace(cur.Effort)
+	prevEffort := cmp.Or(strings.TrimSpace(prev.Effort), prevVarEffort)
+	curEffort := cmp.Or(strings.TrimSpace(cur.Effort), curVarEffort)
 	if prevEffort != "" && curEffort != "" && !strings.EqualFold(prevEffort, curEffort) {
 		return &CacheDrop{
 			Reason:    CacheDropEffortSwitch,

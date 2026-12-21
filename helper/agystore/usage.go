@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -18,6 +19,8 @@ import (
 )
 
 const usageCacheMaxEntries = 1024
+
+var errConvDBTelemetryUnavailable = errors.New("agystore: conv.db telemetry temporarily unavailable")
 
 // SessionUsage 是某个 agy 会话磁盘记录里的主会话与全部后代子会话（invoke_subagent、/swarm 成员及嵌套子代理）累计用量。
 // 每个 [3]int64 依次为未缓存输入、输出、缓存读取。
@@ -119,7 +122,10 @@ func (r *UsageReader) readTranscript(agyDir, sessionID string) *transcriptUsageE
 	if err != nil {
 		return nil
 	}
-	entry := summarizeTranscriptUsage(r.tree.cache, agyDir, sessionID, realStat, dbStat, walStat, steps, false)
+	entry, dbOK := summarizeTranscriptUsage(r.tree.cache, agyDir, sessionID, realStat, dbStat, walStat, steps, false)
+	if !dbOK {
+		return entry
+	}
 	_, curDBStat, curWALStat := statConvDBPair(agyDir, sessionID)
 	r.mu.Lock()
 	if fsutil.StatFile(path) == realStat && curDBStat == dbStat && curWALStat == walStat {
@@ -132,7 +138,7 @@ func (r *UsageReader) readTranscript(agyDir, sessionID string) *transcriptUsageE
 	return entry
 }
 
-func summarizeTranscriptUsage(cache *SharedCache, agyDir, sessionID string, st, dbStat, walStat fsutil.FileStat, steps []rawStep, withCalls bool) *transcriptUsageEntry {
+func summarizeTranscriptUsage(cache *SharedCache, agyDir, sessionID string, st, dbStat, walStat fsutil.FileStat, steps []rawStep, withCalls bool) (*transcriptUsageEntry, bool) {
 	entry := &transcriptUsageEntry{
 		stat:    st,
 		dbStat:  dbStat,
@@ -147,6 +153,7 @@ func summarizeTranscriptUsage(cache *SharedCache, agyDir, sessionID string, st, 
 	var (
 		dbTel     *convDBTelemetry
 		dbTelDone bool
+		dbOK      = true
 	)
 	for _, step := range steps {
 		if step.Type != "PLANNER_RESPONSE" {
@@ -154,7 +161,7 @@ func summarizeTranscriptUsage(cache *SharedCache, agyDir, sessionID string, st, 
 		}
 		if !dbTelDone {
 			dbTelDone = true
-			dbTel = cache.readConvDBTelemetry(agyDir, sessionID)
+			dbTel, dbOK = cache.readConvDBTelemetry(agyDir, sessionID)
 		}
 		if dbStep, ok := dbTel.Step(step.StepIndex); ok {
 			if dbStep.ClonedFromParent {
@@ -189,7 +196,7 @@ func summarizeTranscriptUsage(cache *SharedCache, agyDir, sessionID string, st, 
 			}
 		}
 	}
-	return entry
+	return entry, dbOK
 }
 
 func swarmMembersPath(agyDir, sessionID string) string {
@@ -240,7 +247,7 @@ func historyUsageFromSteps(agyDir, parentTranscript string, steps []rawStep) con
 	_, sid, _ := ParseTranscriptPath(parentTranscript)
 	claimed := map[string]bool{sid: true}
 
-	parent := summarizeTranscriptUsage(defaultAgentTreeReader.cache, agyDir, sid, fsutil.FileStat{}, fsutil.FileStat{}, fsutil.FileStat{}, steps, true)
+	parent, _ := summarizeTranscriptUsage(defaultAgentTreeReader.cache, agyDir, sid, fsutil.FileStat{}, fsutil.FileStat{}, fsutil.FileStat{}, steps, true)
 	out.MainTotal = parent.total
 	out.MainCacheWrite = parent.cacheWrite
 	out.MainThought = parent.thought
@@ -287,7 +294,7 @@ func sumDescendantTree(agyDir, rootID string, claimed map[string]bool) (map[stri
 		if err != nil {
 			continue
 		}
-		entry := summarizeTranscriptUsage(defaultAgentTreeReader.cache, agyDir, cid, fsutil.FileStat{}, fsutil.FileStat{}, fsutil.FileStat{}, steps, false)
+		entry, _ := summarizeTranscriptUsage(defaultAgentTreeReader.cache, agyDir, cid, fsutil.FileStat{}, fsutil.FileStat{}, fsutil.FileStat{}, steps, false)
 		mergeModelTokens(totals, entry.byModel)
 		thought += entry.thought
 	}
@@ -442,7 +449,10 @@ func ScanTranscriptUsage(agyDir, path string, state TranscriptUsageState) (Trans
 	if !ok {
 		return TranscriptUsageResult{State: state}, io.ErrUnexpectedEOF
 	}
-	res := extractStepsUsage(agyDir, sid, path, steps, state)
+	res, dbOK := extractStepsUsage(agyDir, sid, path, steps, state)
+	if !dbOK {
+		return TranscriptUsageResult{State: state}, errConvDBTelemetryUnavailable
+	}
 	res.State.Offset = nextOffset
 	res.State.Scanned = true
 	res.State.Ino = realStat.Ino
@@ -503,7 +513,7 @@ func readTranscriptSteps(f *os.File, offset, size int64) ([]rawStep, int64, erro
 	return steps, nextOffset, nil
 }
 
-func extractStepsUsage(agyDir, sid, path string, steps []rawStep, state TranscriptUsageState) TranscriptUsageResult {
+func extractStepsUsage(agyDir, sid, path string, steps []rawStep, state TranscriptUsageState) (TranscriptUsageResult, bool) {
 	seedZetaMetaState(agyDir, sid, &state)
 	pending := restorePendingCalls(state.PendingCalls)
 	childSeen := make(map[string]bool, len(state.InvokedChildren))
@@ -515,6 +525,7 @@ func extractStepsUsage(agyDir, sid, path string, steps []rawStep, state Transcri
 		out       []StepUsage
 		dbTel     *convDBTelemetry
 		dbTelDone bool
+		dbOK      = true
 	)
 	fileKey := StableFileKey(path)
 	for _, st := range steps {
@@ -525,7 +536,7 @@ func extractStepsUsage(agyDir, sid, path string, steps []rawStep, state Transcri
 			pending.push(sid, st)
 			if !dbTelDone {
 				dbTelDone = true
-				dbTel = readConvDBTelemetry(agyDir, sid)
+				dbTel, dbOK = readConvDBTelemetry(agyDir, sid)
 			}
 			if dbStep, ok := dbTel.Step(st.StepIndex); ok {
 				if dbStep.ClonedFromParent {
@@ -552,7 +563,7 @@ func extractStepsUsage(agyDir, sid, path string, steps []rawStep, state Transcri
 		}
 	}
 	state.PendingCalls = savePendingCalls(pending)
-	return TranscriptUsageResult{Steps: out, State: state}
+	return TranscriptUsageResult{Steps: out, State: state}, dbOK
 }
 
 func seedZetaMetaState(agyDir, sid string, state *TranscriptUsageState) {

@@ -309,4 +309,40 @@ func TestSilentToolStepBusThresholdAndHistoryTimingThought(t *testing.T) {
 			t.Fatalf("新增思考后 TotalThoughtTokens = %d, want 260", got)
 		}
 	})
+
+	t.Run("静默工具锁尾清 reqStartMs 且压缩 ClearRequestStart 保留已锁步起点", func(t *testing.T) {
+		var st StepTimer
+		st.MarkRequestStart(1_000)
+		// 静默直调首个工具步并提前结算
+		st.LockEnd(16_000)
+		settled := st.Settle(16_050, 1500)
+		if settled.DecodeMs != 15_000 {
+			t.Fatalf("首次静默步耗时 = %d, want 15000", settled.DecodeMs)
+		}
+		// 下一次 MarkRequestStart 前若又到并行工具调用，不得复用已消费的 reqStartMs=1000
+		st.LockEnd(16_100)
+		if dup := st.Settle(16_150, 0); dup.DecodeMs != 0 {
+			t.Fatalf("并行工具调用误复用旧 reqStartMs: %+v", dup)
+		}
+
+		// contextCompaction 在 LockEnd 后立即调用 ClearRequestStart，不得抹掉已锁步骤的 stepStartMs
+		var compactTimer StepTimer
+		compactTimer.MarkRequestStart(2_000)
+		compactTimer.RecordToken(3_500) // TTFT = 1500ms
+		compactTimer.LockEnd(6_000)     // 端到端 4000ms
+		compactTimer.ClearRequestStart()
+		got := compactTimer.Settle(9_000, 400)
+		if got.DecodeMs != 4_000 {
+			t.Fatalf("ClearRequestStart 后流式步耗时 = %d, want 4000", got.DecodeMs)
+		}
+
+		var silentCompact StepTimer
+		silentCompact.MarkRequestStart(2_000)
+		silentCompact.LockEnd(5_000) // 静默步端到端 3000ms
+		silentCompact.ClearRequestStart()
+		gotSilent := silentCompact.Settle(9_000, 300)
+		if gotSilent.DecodeMs != 3_000 {
+			t.Fatalf("ClearRequestStart 后静默步耗时 = %d, want 3000", gotSilent.DecodeMs)
+		}
+	})
 }

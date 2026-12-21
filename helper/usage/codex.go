@@ -147,9 +147,11 @@ func (t *Tracker) ObserveCodex(s CodexUsage) bool {
 		}
 		delta = s.Total.Sub(t.codexTotal)
 		t.codexTotal = *s.Total
-		if s.TotalThoughtTokens != nil && *s.TotalThoughtTokens >= t.codexThoughtTotal {
-			thoughtDelta = *s.TotalThoughtTokens - t.codexThoughtTotal
-			t.codexThoughtTotal = *s.TotalThoughtTokens
+		if s.TotalThoughtTokens != nil {
+			if *s.TotalThoughtTokens >= t.codexThoughtTotal {
+				thoughtDelta = *s.TotalThoughtTokens - t.codexThoughtTotal
+				t.codexThoughtTotal = *s.TotalThoughtTokens
+			}
 		} else if s.ThoughtTokens > 0 {
 			thoughtDelta = s.ThoughtTokens
 			t.codexThoughtTotal += thoughtDelta
@@ -181,7 +183,7 @@ func (t *Tracker) ObserveCodex(s CodexUsage) bool {
 	}
 	t.setContext(last.Total() - last.Output)
 	s.Model = t.model
-	t.addCodexTokens(s, delta, thoughtDelta)
+	t.addCodexTokens(s, delta, thoughtDelta, false)
 	if s.Timing != nil && !s.Timing.Empty() {
 		if turn := t.lastTurn(); turn != nil {
 			turn.addTiming(*s.Timing)
@@ -191,32 +193,35 @@ func (t *Tracker) ObserveCodex(s CodexUsage) bool {
 	return t.changed()
 }
 
-// AddCodexChild 把子代理用量记在发起调用的轮次，不改变主会话累计基线和上下文。
+// AddCodexChild 把子代理用量记在发起调用的轮次，不改变主会话累计基线、上下文与主轮次元数据。
 func (t *Tracker) AddCodexChild(s CodexUsage, tokens Tokens) {
 	if tokens.Total() > 0 {
-		t.addCodexTokens(s, tokens, max(int64(0), s.ThoughtTokens))
+		t.addCodexTokens(s, tokens, max(int64(0), s.ThoughtTokens), true)
 		t.changed()
 	}
 }
 
-func (t *Tracker) addCodexTokens(s CodexUsage, tokens Tokens, thought int64) {
+func (t *Tracker) addCodexTokens(s CodexUsage, tokens Tokens, thought int64, isChild bool) {
 	turn := t.lastTurn()
 	effort := cmp.Or(s.Effort, t.appliedEffort)
 	if turn == nil || t.codexTurn != s.TurnID {
 		if turn != nil {
 			turn.InFlight = false
 		}
-		turn = t.appendTurn(Turn{
+		newTurn := Turn{
 			TurnID:        s.TurnID,
 			CostUSD:       ptr(0.0),
 			CostEstimated: true,
-			Model:         s.Model,
-			Effort:        effort,
-			StartedAtMs:   s.AtMs,
-			EndedAtMs:     s.AtMs,
-		})
+		}
+		if !isChild {
+			newTurn.Model = s.Model
+			newTurn.Effort = effort
+			newTurn.StartedAtMs = s.AtMs
+			newTurn.EndedAtMs = s.AtMs
+		}
+		turn = t.appendTurn(newTurn)
 		t.codexTurn = s.TurnID
-	} else {
+	} else if !isChild {
 		if s.Model != "" {
 			turn.Model = s.Model
 		}

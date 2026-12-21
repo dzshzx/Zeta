@@ -227,7 +227,14 @@ func usageTurns(turns []usage.Turn, showCacheRead, showCacheWrite bool, modelLis
 					ui.Text(detail).Style(s.FontSize(widget.SizeBodyXS), s.FontFeatures("tnum"), s.TextColor(k.Secondary))
 				}
 				if cacheDrop != "" {
-					ui.Text(cacheDrop).Style(s.FontSize(widget.SizeBodyXS), s.TextColor(k.Warning))
+					if prefix, rest, ok := strings.Cut(cacheDrop, " · "); ok && prefix != "" {
+						ui.Spans([]ui.Span{
+							{Text: prefix, Style: s.Of(s.TextColor(k.Warning))},
+							{Text: " · " + rest, Style: s.Of(s.TextColor(k.Secondary))},
+						}).Style(s.FontSize(widget.SizeBodyXS))
+					} else {
+						ui.Text(cacheDrop).Style(s.FontSize(widget.SizeBodyXS), s.TextColor(k.Secondary))
+					}
 				}
 			})
 		}

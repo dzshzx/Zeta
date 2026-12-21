@@ -301,4 +301,83 @@ func TestCacheDropEndToEndBusAndHistoryPrepend(t *testing.T) {
 	if csnap.Turns[1].CacheDrop.FromValue != "medium" || csnap.Turns[1].CacheDrop.ToValue != "high" {
 		t.Fatalf("Codex effort 值不符: %+v", csnap.Turns[1].CacheDrop)
 	}
+
+	// 3. Antigravity 同基础模型带思考强度后缀切档归类为 effort_switch，而非 model_switch
+	agyEffort := New()
+	agyEffort.BeginHistoryTurn("u1")
+	agyEffort.ObserveHistory([]byte(`{"type":"assistant","timestamp_ms":3000000,"message":{"id":"m1","model":"gemini-4-neon-high","usage":{"input_tokens":2000,"cache_read_input_tokens":80000,"output_tokens":200}}}`))
+	agyEffort.BeginHistoryTurn("u2")
+	agyEffort.ObserveHistory([]byte(`{"type":"assistant","timestamp_ms":3020000,"message":{"id":"m2","model":"gemini-4-neon-xhigh","usage":{"input_tokens":82000,"cache_read_input_tokens":0,"output_tokens":200}}}`))
+	agyEffort.FinishHistory()
+	esnap := agyEffort.Snapshot(nil)
+	if len(esnap.Turns) != 2 || esnap.Turns[1].CacheDrop == nil || esnap.Turns[1].CacheDrop.Reason != CacheDropEffortSwitch {
+		t.Fatalf("同基础模型切档应归类为 effort_switch，实际 %+v", esnap.Turns)
+	}
+	if esnap.Turns[1].CacheDrop.FromValue != "high" || esnap.Turns[1].CacheDrop.ToValue != "xhigh" {
+		t.Fatalf("effort 变体值不符: %+v", esnap.Turns[1].CacheDrop)
+	}
+
+	// 4. Codex AddCodexChild 不得覆写主轮次模型/时间，ObserveCodex TotalThoughtTokens 回退不得双算思考 token
+	codexChild := New()
+	codexChild.ObserveCodex(CodexUsage{
+		TurnID:             "t1",
+		Model:              "gpt-5.3-codex",
+		Effort:             "high",
+		AtMs:               4_000_000,
+		Total:              &Tokens{Input: 2_000, CacheRead: 80_000, Output: 200},
+		Last:               &Tokens{Input: 2_000, CacheRead: 80_000, Output: 200},
+		TotalThoughtTokens: ptr(int64(300)),
+		ThoughtTokens:      300,
+	})
+	codexChild.AddCodexChild(CodexUsage{
+		TurnID: "t1",
+		Model:  "gpt-5.4-mini",
+		AtMs:   1_000_000, // 模拟 UTC 零点定价桶早于主轮次
+	}, Tokens{Input: 1_000, Output: 100})
+	// 随后收到较小 TotalThoughtTokens（同时带非零 ThoughtTokens），不得回退再累加
+	codexChild.ObserveCodex(CodexUsage{
+		TurnID:             "t1",
+		Model:              "gpt-5.3-codex",
+		Effort:             "high",
+		AtMs:               4_005_000,
+		Total:              &Tokens{Input: 3_000, CacheRead: 80_000, Output: 300},
+		Last:               &Tokens{Input: 1_000, Output: 100},
+		TotalThoughtTokens: ptr(int64(250)),
+		ThoughtTokens:      120,
+	})
+	codexChild.FinishLiveTurn()
+	codexChild.ObserveCodex(CodexUsage{
+		TurnID: "t2",
+		Model:  "gpt-5.3-codex",
+		Effort: "high",
+		AtMs:   4_400_000, // 空闲 > 5min 触发 idle_ttl（而非被子代理模型误导成 model_switch）
+		Total:  &Tokens{Input: 85_000, CacheRead: 80_000, Output: 500},
+		Last:   &Tokens{Input: 82_000, CacheRead: 0, Output: 200},
+	})
+	codexChild.FinishLiveTurn()
+	ccSnap := codexChild.Snapshot(nil)
+	if len(ccSnap.Turns) != 2 {
+		t.Fatalf("len(Turns) = %d, want 2", len(ccSnap.Turns))
+	}
+	if ccSnap.Turns[0].Model != "gpt-5.3-codex" || ccSnap.Turns[0].StartedAtMs != 4_000_000 {
+		t.Fatalf("AddCodexChild 污染了主轮次元数据: %+v", ccSnap.Turns[0])
+	}
+	if ccSnap.TotalThoughtTokens != 300 {
+		t.Fatalf("TotalThoughtTokens 回退时误双算: got %d, want 300", ccSnap.TotalThoughtTokens)
+	}
+	if ccSnap.Turns[1].CacheDrop == nil || ccSnap.Turns[1].CacheDrop.Reason != CacheDropIdleTTL {
+		t.Fatalf("第 2 轮应归因为 idle_ttl 而非 model_switch: %+v", ccSnap.Turns[1].CacheDrop)
+	}
+
+	// 5. 历史末步耗时应计入 EndedAtMs，避免长耗时步骤被算进下一轮空闲间隔
+	histDur := New()
+	histDur.BeginHistoryTurn("u1")
+	histDur.ObserveHistory([]byte(`{"type":"assistant","timestamp_ms":5000000,"timing":{"decode_ms":120000,"decode_tokens":1000},"message":{"id":"m1","model":"gemini-3-flash","usage":{"input_tokens":2000,"cache_read_input_tokens":80000,"output_tokens":1000}}}`))
+	histDur.BeginHistoryTurn("u2")
+	histDur.ObserveHistory([]byte(`{"type":"assistant","timestamp_ms":5150000,"message":{"id":"m2","model":"gemini-3-flash","usage":{"input_tokens":82000,"cache_read_input_tokens":0,"output_tokens":200}}}`))
+	histDur.FinishHistory()
+	hdSnap := histDur.Snapshot(nil)
+	if len(hdSnap.Turns) != 2 || hdSnap.Turns[1].CacheDrop == nil || hdSnap.Turns[1].CacheDrop.Reason != CacheDropEvicted {
+		t.Fatalf("扣除 120s 步耗时后空闲仅 30s，不应误判为 idle_ttl，实际 %+v", hdSnap.Turns)
+	}
 }

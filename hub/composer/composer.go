@@ -436,8 +436,12 @@ func FormatTurnCacheDrop(locale string, drop *usage.CacheDrop, modelLists ...[]c
 	m := hublocales.In(locale)
 	switch drop.Reason {
 	case usage.CacheDropModelSwitch:
-		from := chat.ModelName(drop.FromModel, modelLists...)
-		to := chat.ModelName(drop.ToModel, modelLists...)
+		from := cmp.Or(chat.ModelName(drop.FromModel, modelLists...), strings.TrimSpace(drop.FromModel))
+		to := cmp.Or(chat.ModelName(drop.ToModel, modelLists...), strings.TrimSpace(drop.ToModel))
+		if from == to && !strings.EqualFold(strings.TrimSpace(drop.FromModel), strings.TrimSpace(drop.ToModel)) {
+			from = strings.TrimSpace(drop.FromModel)
+			to = strings.TrimSpace(drop.ToModel)
+		}
 		return m.UsageTurnCacheDropModelSwitch(from, to)
 	case usage.CacheDropCompactReset:
 		return m.UsageTurnCacheDropCompactReset()

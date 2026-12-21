@@ -95,10 +95,12 @@ func (c *StepClock) SetRequestStart(now int64) {
 	c.stepStartMs = now
 }
 
-// ClearRequestStart 清空待匹配首字的请求起点（如进入压缩期间）。
+// ClearRequestStart 清空待匹配首字的请求起点（如进入压缩期间），但保留已启动或已锁尾步骤的起点。
 func (c *StepClock) ClearRequestStart() {
 	c.reqStartMs = 0
-	c.stepStartMs = 0
+	if !c.Active() && !c.Ended() {
+		c.stepStartMs = 0
+	}
 }
 
 // Active 报告当前步是否已收到首个输出分片。
@@ -134,13 +136,14 @@ func (c *StepClock) RecordToken(now int64) StepTiming {
 }
 
 // LockEnd 锁定当前模型步的结束时刻（例如工具调用开始或 message_stop 时），防止后续工具等待混入耗时。
-// 静默直调工具步（未收到流式文本/思考分片但已有 stepStartMs）同样允许锁定。
+// 静默直调工具步（未收到流式文本/思考分片但已有 stepStartMs）同样允许锁定，并同步清空已消费的 reqStartMs。
 func (c *StepClock) LockEnd(now int64) {
 	if c.stepStartMs <= 0 && c.reqStartMs > 0 {
 		c.stepStartMs = c.reqStartMs
 	}
 	if (c.firstTokenMs > 0 || c.stepStartMs > 0) && c.streamEndMs == 0 && now > 0 {
 		c.streamEndMs = max(c.lastTokenMs, now)
+		c.reqStartMs = 0
 	}
 }
 

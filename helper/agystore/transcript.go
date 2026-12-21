@@ -383,7 +383,7 @@ func (tb *timelineBuilder) applyUserInput(st rawStep, owner string) {
 func (tb *timelineBuilder) plannerTelemetry(stepIndex int) (convDBStepTelemetry, bool) {
 	if !tb.dbTelemetryDone {
 		tb.dbTelemetryDone = true
-		tb.dbTelemetry = readConvDBTelemetry(tb.agyDir, tb.sessionID)
+		tb.dbTelemetry, _ = readConvDBTelemetry(tb.agyDir, tb.sessionID)
 	}
 	return tb.dbTelemetry.Step(stepIndex)
 }

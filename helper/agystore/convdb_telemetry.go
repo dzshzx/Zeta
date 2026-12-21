@@ -2,6 +2,8 @@ package agystore
 
 import (
 	"context"
+	"errors"
+	"math"
 	"strings"
 	"time"
 
@@ -43,13 +45,41 @@ func (t *convDBTelemetry) Step(stepIndex int) (convDBStepTelemetry, bool) {
 	return v, ok
 }
 
-func readConvDBTelemetry(agyDir, sessionID string) *convDBTelemetry {
+type convDBTelemetryOutcome uint8
+
+const (
+	convDBTelemetryOK convDBTelemetryOutcome = iota
+	convDBTelemetryTransientErr
+	convDBTelemetryPermanentErr
+)
+
+func isTransientSQLiteErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "busy") || strings.Contains(msg, "locked")
+}
+
+func classifyConvDBTelemetryErr(err error) convDBTelemetryOutcome {
+	if isTransientSQLiteErr(err) {
+		return convDBTelemetryTransientErr
+	}
+	return convDBTelemetryPermanentErr
+}
+
+func readConvDBTelemetry(agyDir, sessionID string) (*convDBTelemetry, bool) {
 	return defaultAgentTreeReader.cache.readConvDBTelemetry(agyDir, sessionID)
 }
 
-func (c *SharedCache) readConvDBTelemetry(agyDir, sessionID string) *convDBTelemetry {
+// readConvDBTelemetry 读取指定会话的 conv.db 遥测缓存。
+// 返回的 ok 为 false 表示 conv.db 存在但本次遇到瞬时锁冲突/超时，调用方不应缓存降级结果或推进扫描游标。
+func (c *SharedCache) readConvDBTelemetry(agyDir, sessionID string) (*convDBTelemetry, bool) {
 	if agyDir == "" || !IsSessionID(sessionID) {
-		return nil
+		return nil, true
 	}
 	if c == nil {
 		c = defaultAgentTreeReader.cache
@@ -59,20 +89,20 @@ func (c *SharedCache) readConvDBTelemetry(agyDir, sessionID string) *convDBTelem
 		c.convDBMu.Lock()
 		delete(c.convDBTelemetry, dbPath)
 		c.convDBMu.Unlock()
-		return nil
+		return nil, true
 	}
 
 	c.convDBMu.Lock()
 	if hit := c.convDBTelemetry[dbPath]; hit != nil && hit.dbStat == dbStat && hit.walStat == walStat {
 		c.convDBMu.Unlock()
-		return hit
+		return hit, true
 	}
-	startGen := c.convDBGen[dbPath]
+	startGen := c.convDBTelemetryGen[dbPath]
 	c.convDBMu.Unlock()
 
-	steps, ok := loadConvDBTelemetrySQLite(dbPath, sessionID)
-	if !ok {
-		return nil
+	steps, outcome := loadConvDBTelemetrySQLite(dbPath, sessionID)
+	if outcome != convDBTelemetryOK {
+		return nil, outcome != convDBTelemetryTransientErr
 	}
 	entry := &convDBTelemetry{
 		dbStat:  dbStat,
@@ -80,11 +110,11 @@ func (c *SharedCache) readConvDBTelemetry(agyDir, sessionID string) *convDBTelem
 		steps:   steps,
 	}
 
-	// 读取结束后核对文件指纹与缓存代数，避免把读取中途变更或已删会话的过期快照写回缓存。
+	// 读取结束后核对文件指纹与删除代数，避免把读取中途变更或已删会话的过期快照写回缓存。
 	_, curDBStat, curWALStat := statConvDBPair(agyDir, sessionID)
 	if curDBStat == dbStat && curWALStat == walStat {
 		c.convDBMu.Lock()
-		if c.convDBGen[dbPath] == startGen {
+		if c.convDBTelemetryGen[dbPath] == startGen {
 			if c.convDBTelemetry == nil {
 				c.convDBTelemetry = map[string]*convDBTelemetry{}
 			}
@@ -95,7 +125,7 @@ func (c *SharedCache) readConvDBTelemetry(agyDir, sessionID string) *convDBTelem
 		}
 		c.convDBMu.Unlock()
 	}
-	return entry
+	return entry, true
 }
 
 type convDBProtoUsage struct {
@@ -115,13 +145,13 @@ type convDBGenMeta struct {
 	usage         convDBProtoUsage
 }
 
-func loadConvDBTelemetrySQLite(dbPath, sessionID string) (map[int]convDBStepTelemetry, bool) {
+func loadConvDBTelemetrySQLite(dbPath, sessionID string) (map[int]convDBStepTelemetry, convDBTelemetryOutcome) {
 	ctx, cancel := context.WithTimeout(context.Background(), convDBTelemetryQueryTimeout)
 	defer cancel()
 
 	sqlDB, err := openConvDBReadOnly(dbPath)
 	if err != nil {
-		return nil, false
+		return nil, classifyConvDBTelemetryErr(err)
 	}
 	defer sqlDB.Close()
 
@@ -136,12 +166,18 @@ func loadConvDBTelemetrySQLite(dbPath, sessionID string) (map[int]convDBStepTele
 				}
 			}
 		}
+		rerr := rows.Err()
 		_ = rows.Close()
+		if rerr != nil {
+			return nil, classifyConvDBTelemetryErr(rerr)
+		}
+	} else if !strings.Contains(strings.ToLower(gerr.Error()), "no such table") {
+		return nil, classifyConvDBTelemetryErr(gerr)
 	}
 
 	rows, err := sqlDB.QueryContext(ctx, `SELECT idx, CASE WHEN LENGTH(metadata) <= 4194304 THEN metadata ELSE NULL END FROM steps WHERE step_type = 15`)
 	if err != nil {
-		return nil, false
+		return nil, classifyConvDBTelemetryErr(err)
 	}
 	defer rows.Close()
 
@@ -159,9 +195,9 @@ func loadConvDBTelemetrySQLite(dbPath, sessionID string) (map[int]convDBStepTele
 		out[int(idx)] = st
 	}
 	if err := rows.Err(); err != nil {
-		return nil, false
+		return nil, classifyConvDBTelemetryErr(err)
 	}
-	return out, true
+	return out, convDBTelemetryOK
 }
 
 func parseProtoTimestampMs(b []byte) int64 {
@@ -182,10 +218,14 @@ func parseProtoTimestampMs(b []byte) int64 {
 			nanos = int64(v)
 		}
 	}
-	if sec <= 0 {
+	if sec <= 0 || sec > math.MaxInt64/1000 || nanos < 0 || nanos >= 1_000_000_000 {
 		return 0
 	}
-	return sec*1000 + nanos/1_000_000
+	ms := nanos / 1_000_000
+	if sec == math.MaxInt64/1000 && ms > math.MaxInt64%1000 {
+		return 0
+	}
+	return sec*1000 + ms
 }
 
 func parseProtoUsage(b []byte) (convDBProtoUsage, bool) {

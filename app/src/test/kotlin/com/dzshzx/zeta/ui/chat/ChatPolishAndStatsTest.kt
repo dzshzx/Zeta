@@ -323,7 +323,7 @@ class ChatPolishAndStatsTest : ComposeUiTest() {
 
     @Test
     fun usageDialogShowsTurnCacheDrop() {
-        val dropText = "缓存掉底 · 空闲 6 分钟，超过服务端保活期"
+        val dropText = "缓存掉底 · 空闲 6 分 00 秒，超过服务端保活期"
         compose.setContent {
             ZetaTheme {
                 Scaffold {

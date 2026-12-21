@@ -75,21 +75,23 @@ type SharedCache struct {
 	convDBs            map[string]*convDBCacheEntry
 	convDBTelemetry    map[string]*convDBTelemetry
 	convDBGen          map[string]uint64
+	convDBTelemetryGen map[string]uint64
 	readLiveConvDBStep func(dbPath string) (livePlannerStep, liveStepOutcome)
 }
 
 // NewSharedCache 构造供多个读取器共享的底层缓存组件。
 func NewSharedCache() *SharedCache {
 	return &SharedCache{
-		smallFiles:      map[string]*smallFileEntry{},
-		rosters:         map[string]*swarmRosterCacheEntry{},
-		transcripts:     map[string]*transcriptCacheEntry{},
-		dirs:            map[string]*dirListEntry{},
-		scans:           map[string]*scanCacheEntry{},
-		msgNodes:        map[string]*nodeMessagesCache{},
-		convDBs:         map[string]*convDBCacheEntry{},
-		convDBTelemetry: map[string]*convDBTelemetry{},
-		convDBGen:       map[string]uint64{},
+		smallFiles:         map[string]*smallFileEntry{},
+		rosters:            map[string]*swarmRosterCacheEntry{},
+		transcripts:        map[string]*transcriptCacheEntry{},
+		dirs:               map[string]*dirListEntry{},
+		scans:              map[string]*scanCacheEntry{},
+		msgNodes:           map[string]*nodeMessagesCache{},
+		convDBs:            map[string]*convDBCacheEntry{},
+		convDBTelemetry:    map[string]*convDBTelemetry{},
+		convDBGen:          map[string]uint64{},
+		convDBTelemetryGen: map[string]uint64{},
 	}
 }
 

@@ -148,4 +148,20 @@ func TestUsageViewCacheDropAttribution(t *testing.T) {
 	if en.Turns[2].CacheDrop != "Cache drop · model switched (Neon → Helium)" {
 		t.Fatalf("en model CacheDrop = %q", en.Turns[2].CacheDrop)
 	}
+
+	// 同展示名不同原始模型变体（如 -tiered）回退展示原始标识，不输出 "Neon → Neon"
+	sameDisp := usage.Usage{
+		Total: usage.Tokens{Input: 88_000, Output: 300},
+		Turns: []usage.Turn{
+			{
+				TurnID:    "t-variant",
+				Tokens:    usage.Tokens{Input: 88_000, Output: 300},
+				CacheDrop: &usage.CacheDrop{Reason: usage.CacheDropModelSwitch, FromModel: "gemini-4-neon", ToModel: "gemini-4-neon-tiered"},
+			},
+		},
+	}
+	v := usageView(sameDisp, 0, false, "zh-Hans")
+	if v.Turns[0].CacheDrop != "缓存掉底 · 切换模型（gemini-4-neon → gemini-4-neon-tiered）" {
+		t.Fatalf("same display name fallback = %q", v.Turns[0].CacheDrop)
+	}
 }
