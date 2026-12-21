@@ -289,7 +289,10 @@ func TestSilentToolStepBusThresholdAndHistoryTimingThought(t *testing.T) {
 		}
 
 		// 磁盘基线包含已结算 thought 后，外部轮询同值不得双算，增量才累加
-		tr.SetExternalBaselineWithThought(Tokens{Input: 5000, CacheRead: 20000, Output: 400}, 160, nil, 0)
+		tr.SetExternalBaseline(ExternalUsage{
+			MainTotal:         Tokens{Input: 5000, CacheRead: 20000, Output: 400},
+			MainThoughtTokens: 160,
+		})
 		tr.SetExternalUsage(ExternalUsage{
 			MainTotal:         Tokens{Input: 5000, CacheRead: 20000, Output: 400},
 			MainThoughtTokens: 160,

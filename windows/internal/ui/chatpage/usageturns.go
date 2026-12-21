@@ -23,7 +23,7 @@ import (
 // usageButton 是用量：按钮上是上下文用了多少的单色圆环（同手机版 UsageButton，百分比在悬停提示和读屏名字里，还不知道时是空环），
 // 点开是这台的订阅额度（同手机版的用量弹框，打开时数不够新就问一次）、
 // 上下文、本对话累计、各轮明细（usageTurns）和压缩上下文；弹出框限高，内容多了在里面滚动，右边给滚动条留出位置。
-func (a *Page) usageButton(p *chatPane, spec func() chat.ModelMenuSpec) {
+func (a *Page) usageButton(p *chatPane, modelKey func() *modelMenuCache, spec func() chat.ModelMenuSpec) {
 	c := ui.Current()
 	fraction := func() float32 {
 		if f := p.state.Usage.Fraction; f != nil {
@@ -61,7 +61,11 @@ func (a *Page) usageButton(p *chatPane, spec func() chat.ModelMenuSpec) {
 			// 上下留 3 DIP 保护刷新按钮的焦点环。
 			ui.Column().Style(s.Width(s.Fill), s.Padding(3, inset), s.Gap(10)).Children(func() {
 				ui.DynamicOn(viewstate.Changes(), func(uint64) { a.usageDetails(p, spec()) })
-				chatBranch(func() summaryKey { return p.summaryKey(p.revs.Usage) }, func() {
+				type usageTurnsKey struct {
+					summary summaryKey
+					model   *modelMenuCache
+				}
+				chatBranch(func() usageTurnsKey { return usageTurnsKey{p.summaryKey(p.revs.Usage), modelKey()} }, func() {
 					if u := p.state.Usage; len(u.Turns) > 0 {
 						sp := spec()
 						ui.Divider()

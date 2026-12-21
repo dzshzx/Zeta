@@ -2,13 +2,10 @@ package agystore
 
 import (
 	"context"
-	"database/sql"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
-	_ "modernc.org/sqlite"
 )
 
 const (
@@ -25,13 +22,10 @@ type convDBStepTelemetry struct {
 	OutputTokens     int64
 	CacheReadTokens  int64
 	ThinkingTokens   int64
-	VisibleOutTokens int64
 	CreatedAtMs      int64
 	TTFTMs           int64
 	DurationMs       int64
 	ResponseModel    string
-	DisplayLabel     string
-	OriginCascadeID  string
 	ClonedFromParent bool
 }
 
@@ -49,33 +43,32 @@ func (t *convDBTelemetry) Step(stepIndex int) (convDBStepTelemetry, bool) {
 	return v, ok
 }
 
-type convDBTelemetryCache struct {
-	mu      sync.Mutex
-	entries map[string]*convDBTelemetry
-}
-
-var sharedConvDBTelemetryCache = &convDBTelemetryCache{
-	entries: map[string]*convDBTelemetry{},
-}
-
 func readConvDBTelemetry(agyDir, sessionID string) *convDBTelemetry {
+	return defaultAgentTreeReader.cache.readConvDBTelemetry(agyDir, sessionID)
+}
+
+func (c *SharedCache) readConvDBTelemetry(agyDir, sessionID string) *convDBTelemetry {
 	if agyDir == "" || !IsSessionID(sessionID) {
 		return nil
 	}
+	if c == nil {
+		c = defaultAgentTreeReader.cache
+	}
 	dbPath, dbStat, walStat := statConvDBPair(agyDir, sessionID)
 	if !dbStat.Exists || !dbStat.Regular || dbStat.Size <= 0 {
-		sharedConvDBTelemetryCache.mu.Lock()
-		delete(sharedConvDBTelemetryCache.entries, dbPath)
-		sharedConvDBTelemetryCache.mu.Unlock()
+		c.convDBMu.Lock()
+		delete(c.convDBTelemetry, dbPath)
+		c.convDBMu.Unlock()
 		return nil
 	}
 
-	sharedConvDBTelemetryCache.mu.Lock()
-	if hit := sharedConvDBTelemetryCache.entries[dbPath]; hit != nil && hit.dbStat == dbStat && hit.walStat == walStat {
-		sharedConvDBTelemetryCache.mu.Unlock()
+	c.convDBMu.Lock()
+	if hit := c.convDBTelemetry[dbPath]; hit != nil && hit.dbStat == dbStat && hit.walStat == walStat {
+		c.convDBMu.Unlock()
 		return hit
 	}
-	sharedConvDBTelemetryCache.mu.Unlock()
+	startGen := c.convDBGen[dbPath]
+	c.convDBMu.Unlock()
 
 	steps, ok := loadConvDBTelemetrySQLite(dbPath, sessionID)
 	if !ok {
@@ -87,15 +80,20 @@ func readConvDBTelemetry(agyDir, sessionID string) *convDBTelemetry {
 		steps:   steps,
 	}
 
-	// 读取结束后再次核对文件指纹，避免把读取中途变更的过期快照写入缓存。
+	// 读取结束后核对文件指纹与缓存代数，避免把读取中途变更或已删会话的过期快照写回缓存。
 	_, curDBStat, curWALStat := statConvDBPair(agyDir, sessionID)
 	if curDBStat == dbStat && curWALStat == walStat {
-		sharedConvDBTelemetryCache.mu.Lock()
-		if len(sharedConvDBTelemetryCache.entries) >= convDBTelemetryCacheMaxEntries {
-			clear(sharedConvDBTelemetryCache.entries)
+		c.convDBMu.Lock()
+		if c.convDBGen[dbPath] == startGen {
+			if c.convDBTelemetry == nil {
+				c.convDBTelemetry = map[string]*convDBTelemetry{}
+			}
+			if len(c.convDBTelemetry) >= convDBTelemetryCacheMaxEntries {
+				clear(c.convDBTelemetry)
+			}
+			c.convDBTelemetry[dbPath] = entry
 		}
-		sharedConvDBTelemetryCache.entries[dbPath] = entry
-		sharedConvDBTelemetryCache.mu.Unlock()
+		c.convDBMu.Unlock()
 	}
 	return entry
 }
@@ -114,7 +112,6 @@ func (u convDBProtoUsage) nonZero() bool {
 
 type convDBGenMeta struct {
 	responseModel string
-	displayLabel  string
 	usage         convDBProtoUsage
 }
 
@@ -122,12 +119,10 @@ func loadConvDBTelemetrySQLite(dbPath, sessionID string) (map[int]convDBStepTele
 	ctx, cancel := context.WithTimeout(context.Background(), convDBTelemetryQueryTimeout)
 	defer cancel()
 
-	sqlDB, err := sql.Open("sqlite", convDBReadOnlyDSN(dbPath))
+	sqlDB, err := openConvDBReadOnly(dbPath)
 	if err != nil {
 		return nil, false
 	}
-	sqlDB.SetMaxOpenConns(1)
-	sqlDB.SetMaxIdleConns(0)
 	defer sqlDB.Close()
 
 	genMap := map[int64]convDBGenMeta{}
@@ -167,45 +162,6 @@ func loadConvDBTelemetrySQLite(dbPath, sessionID string) (map[int]convDBStepTele
 		return nil, false
 	}
 	return out, true
-}
-
-func consumeProtoFieldVarint(b []byte) (fieldNum uint64, wireType uint64, varintVal uint64, data []byte, rest []byte, ok bool) {
-	tag, rem, ok := readVarint(b)
-	if !ok {
-		return 0, 0, 0, nil, nil, false
-	}
-	fieldNum = tag >> 3
-	wireType = tag & 0x7
-	if fieldNum == 0 {
-		return 0, 0, 0, nil, nil, false
-	}
-	switch wireType {
-	case 0:
-		v, next, ok := readVarint(rem)
-		if !ok {
-			return 0, 0, 0, nil, nil, false
-		}
-		return fieldNum, wireType, v, nil, next, true
-	case 1:
-		if len(rem) < 8 {
-			return 0, 0, 0, nil, nil, false
-		}
-		return fieldNum, wireType, 0, rem[:8], rem[8:], true
-	case 2:
-		n, body, ok := readVarint(rem)
-		if !ok || n > uint64(len(body)) {
-			return 0, 0, 0, nil, nil, false
-		}
-		sz := int(n)
-		return fieldNum, wireType, 0, body[:sz], body[sz:], true
-	case 5:
-		if len(rem) < 4 {
-			return 0, 0, 0, nil, nil, false
-		}
-		return fieldNum, wireType, 0, rem[:4], rem[4:], true
-	default:
-		return 0, 0, 0, nil, nil, false
-	}
 }
 
 func parseProtoTimestampMs(b []byte) int64 {
@@ -295,12 +251,10 @@ func parseConvDBGenMetadata(raw []byte) (convDBGenMeta, bool) {
 				}
 			case 19:
 				out.responseModel = strings.TrimSpace(strings.ToValidUTF8(string(sdata), ""))
-			case 21:
-				out.displayLabel = strings.TrimSpace(strings.ToValidUTF8(string(sdata), ""))
 			}
 		}
 	}
-	return out, out.responseModel != "" || out.displayLabel != "" || out.usage.nonZero()
+	return out, out.responseModel != "" || out.usage.nonZero()
 }
 
 func parseConvDBStepMetadata(raw []byte, sessionID string, genMap map[int64]convDBGenMeta) (convDBStepTelemetry, bool) {
@@ -354,11 +308,10 @@ func parseConvDBStepMetadata(raw []byte, sessionID string, genMap map[int64]conv
 		}
 	}
 
-	var responseModel, displayLabel string
+	var responseModel string
 	if genIdx >= 0 {
 		if gm, ok := genMap[genIdx]; ok {
 			responseModel = gm.responseModel
-			displayLabel = gm.displayLabel
 			if !u.nonZero() && gm.usage.nonZero() {
 				u = gm.usage
 			}
@@ -393,13 +346,10 @@ func parseConvDBStepMetadata(raw []byte, sessionID string, genMap map[int64]conv
 		OutputTokens:     outTok,
 		CacheReadTokens:  u.cache,
 		ThinkingTokens:   u.thinking,
-		VisibleOutTokens: u.visible,
 		CreatedAtMs:      createdMs,
 		TTFTMs:           ttftMs,
 		DurationMs:       durMs,
 		ResponseModel:    responseModel,
-		DisplayLabel:     displayLabel,
-		OriginCascadeID:  originID,
 		ClonedFromParent: cloned,
 	}, true
 }

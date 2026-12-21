@@ -206,21 +206,16 @@ func (t *Tracker) addCodexTokens(s CodexUsage, tokens Tokens, thought int64) {
 		if turn != nil {
 			turn.InFlight = false
 		}
-		t.turns = append(t.turns, Turn{
-			TurnID:          s.TurnID,
-			CostUSD:         ptr(0.0),
-			CostEstimated:   true,
-			Model:           s.Model,
-			Effort:          effort,
-			StartedAtMs:     s.AtMs,
-			EndedAtMs:       s.AtMs,
-			CompactedBefore: t.pendingCompact,
-			PrevError:       t.pendingError,
+		turn = t.appendTurn(Turn{
+			TurnID:        s.TurnID,
+			CostUSD:       ptr(0.0),
+			CostEstimated: true,
+			Model:         s.Model,
+			Effort:        effort,
+			StartedAtMs:   s.AtMs,
+			EndedAtMs:     s.AtMs,
 		})
 		t.codexTurn = s.TurnID
-		t.pendingCompact = false
-		t.pendingError = false
-		turn = &t.turns[len(t.turns)-1]
 	} else {
 		if s.Model != "" {
 			turn.Model = s.Model

@@ -37,6 +37,16 @@ func convDBReadOnlyDSN(path string) string {
 	return fsutil.SQLiteFileURI(path, "mode=ro&_pragma=busy_timeout(80)&_pragma=query_only(1)&_pragma=temp_store(MEMORY)")
 }
 
+func openConvDBReadOnly(dbPath string) (*sql.DB, error) {
+	sqlDB, err := sql.Open("sqlite", convDBReadOnlyDSN(dbPath))
+	if err != nil {
+		return nil, err
+	}
+	sqlDB.SetMaxOpenConns(1)
+	sqlDB.SetMaxIdleConns(0)
+	return sqlDB, nil
+}
+
 type liveToolCall struct {
 	id   string
 	name string
@@ -113,43 +123,48 @@ func readVarint(b []byte) (val uint64, rest []byte, ok bool) {
 	return v, b[n:], true
 }
 
-func consumeProtoField(b []byte) (fieldNum uint64, wireType uint64, data []byte, rest []byte, ok bool) {
+func consumeProtoFieldVarint(b []byte) (fieldNum uint64, wireType uint64, varintVal uint64, data []byte, rest []byte, ok bool) {
 	tag, rem, ok := readVarint(b)
 	if !ok {
-		return 0, 0, nil, nil, false
+		return 0, 0, 0, nil, nil, false
 	}
 	fieldNum = tag >> 3
 	wireType = tag & 0x7
 	if fieldNum == 0 {
-		return 0, 0, nil, nil, false
+		return 0, 0, 0, nil, nil, false
 	}
 	switch wireType {
 	case 0: // varint
-		_, next, ok := readVarint(rem)
+		v, next, ok := readVarint(rem)
 		if !ok {
-			return 0, 0, nil, nil, false
+			return 0, 0, 0, nil, nil, false
 		}
-		return fieldNum, wireType, nil, next, true
+		return fieldNum, wireType, v, nil, next, true
 	case 1: // 64-bit
 		if len(rem) < 8 {
-			return 0, 0, nil, nil, false
+			return 0, 0, 0, nil, nil, false
 		}
-		return fieldNum, wireType, rem[:8], rem[8:], true
+		return fieldNum, wireType, 0, rem[:8], rem[8:], true
 	case 2: // length-delimited
 		n, body, ok := readVarint(rem)
 		if !ok || n > uint64(len(body)) {
-			return 0, 0, nil, nil, false
+			return 0, 0, 0, nil, nil, false
 		}
 		sz := int(n)
-		return fieldNum, wireType, body[:sz], body[sz:], true
+		return fieldNum, wireType, 0, body[:sz], body[sz:], true
 	case 5: // 32-bit
 		if len(rem) < 4 {
-			return 0, 0, nil, nil, false
+			return 0, 0, 0, nil, nil, false
 		}
-		return fieldNum, wireType, rem[:4], rem[4:], true
+		return fieldNum, wireType, 0, rem[:4], rem[4:], true
 	default:
-		return 0, 0, nil, nil, false
+		return 0, 0, 0, nil, nil, false
 	}
+}
+
+func consumeProtoField(b []byte) (fieldNum uint64, wireType uint64, data []byte, rest []byte, ok bool) {
+	fieldNum, wireType, _, data, rest, ok = consumeProtoFieldVarint(b)
+	return fieldNum, wireType, data, rest, ok
 }
 
 func parseLiveToolCall(b []byte) (liveToolCall, bool) {
@@ -246,12 +261,10 @@ func readLivePlannerStepSQLite(dbPath string) (livePlannerStep, liveStepOutcome)
 	ctx, cancel := context.WithTimeout(context.Background(), convDBQueryTimeout)
 	defer cancel()
 
-	sqlDB, err := sql.Open("sqlite", convDBReadOnlyDSN(dbPath))
+	sqlDB, err := openConvDBReadOnly(dbPath)
 	if err != nil {
 		return livePlannerStep{}, liveStepTransientErr
 	}
-	sqlDB.SetMaxOpenConns(1)
-	sqlDB.SetMaxIdleConns(0)
 	defer sqlDB.Close()
 
 	var (
@@ -278,6 +291,7 @@ func readLivePlannerStepSQLite(dbPath string) (livePlannerStep, liveStepOutcome)
 func (c *SharedCache) deleteConvDB(dbPath string) {
 	c.convDBMu.Lock()
 	delete(c.convDBs, dbPath)
+	delete(c.convDBTelemetry, dbPath)
 	if c.convDBGen == nil {
 		c.convDBGen = map[string]uint64{}
 	}

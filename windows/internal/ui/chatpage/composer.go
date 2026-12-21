@@ -146,7 +146,7 @@ func (a *Page) composerToolbar(p *chatPane, ready func() bool) {
 				chatBranch(func() effortKey {
 					return effortKey{menu.Get(), p.state.Usage.AppliedEffort, p.state.Effort, p.state.Speed, makeConfigOptionsRef(p.state.ConfigOptions)}
 				}, func() { a.effortMenu(p, menu.Peek().spec) })
-				a.usageButton(p, func() chat.ModelMenuSpec { return menu.Peek().spec })
+				a.usageButton(p, menu.Get, func() chat.ModelMenuSpec { return menu.Peek().spec })
 				a.hostLoadChip(p)
 			})
 		})

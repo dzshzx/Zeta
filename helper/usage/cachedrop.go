@@ -67,7 +67,7 @@ func fillCacheDrops(turns []Turn) {
 			continue
 		}
 
-		curIn := turnTotalInput(cur.Tokens)
+		curIn := cur.Tokens.totalInput()
 		if curIn < cacheDropMinTotalInput {
 			if cur.IsError {
 				sawError = true
@@ -75,7 +75,7 @@ func fillCacheDrops(turns []Turn) {
 			continue
 		}
 
-		curPct := turnCacheHitPct(cur.Tokens)
+		curPct, _ := cur.Tokens.CacheHitRate()
 		curUncached := turnUncachedInput(cur.Tokens)
 
 		if prev != nil && curUncached >= cacheDropMinUncached && isSharpCacheDrop(prevPct, curPct) {
@@ -89,20 +89,22 @@ func fillCacheDrops(turns []Turn) {
 	}
 }
 
-func turnTotalInput(t Tokens) int64 {
-	return max(t.Input, 0) + max(t.CacheRead, 0) + max(t.CacheWrite, 0)
-}
-
 func turnUncachedInput(t Tokens) int64 {
 	return max(t.Input, 0) + max(t.CacheWrite, 0)
 }
 
-func turnCacheHitPct(t Tokens) float64 {
-	total := turnTotalInput(t)
-	if total <= 0 {
+func turnStartMs(startMs, endMs int64, dur *int64) int64 {
+	if startMs > 0 {
+		return startMs
+	}
+	if endMs <= 0 {
 		return 0
 	}
-	return float64(max(t.CacheRead, 0)) * 100 / float64(total)
+	start := endMs
+	if dur != nil && *dur > 0 && *dur < start {
+		start -= *dur
+	}
+	return start
 }
 
 func isSharpCacheDrop(prevPct, curPct float64) bool {
@@ -152,13 +154,7 @@ func idleGapMs(prev, cur Turn) int64 {
 	if prev.EndedAtMs <= 0 {
 		return 0
 	}
-	start := cur.StartedAtMs
-	if start <= 0 && cur.EndedAtMs > 0 {
-		start = cur.EndedAtMs
-		if cur.DurationMs != nil && *cur.DurationMs > 0 && *cur.DurationMs < start {
-			start -= *cur.DurationMs
-		}
-	}
+	start := turnStartMs(cur.StartedAtMs, cur.EndedAtMs, cur.DurationMs)
 	if start <= prev.EndedAtMs {
 		return 0
 	}

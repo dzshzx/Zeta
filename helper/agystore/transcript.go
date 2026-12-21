@@ -273,7 +273,6 @@ func ReadTimeline(path string) (*Timeline, error) {
 	if agyDir, sid, ok := ParseTranscriptPath(path); ok {
 		tb.agyDir = agyDir
 		tb.sessionID = sid
-		tb.dbTelemetry = readConvDBTelemetry(agyDir, sid)
 		zmeta := ReadZetaMeta(agyDir, sid)
 		tb.tl.Model = zmeta.Model
 		tb.tl.Effort = zmeta.Effort
@@ -292,16 +291,17 @@ func ReadTimeline(path string) (*Timeline, error) {
 }
 
 type timelineBuilder struct {
-	agyDir       string
-	sessionID    string
-	dbTelemetry  *convDBTelemetry
-	mcp          *mcpNameResolver
-	tl           *Timeline
-	imagesByIdx  map[int][]SavedImage
-	userTurn     int
-	curUserIdx   int
-	pendingCalls callQueue
-	hookSeen     map[string]bool
+	agyDir          string
+	sessionID       string
+	dbTelemetry     *convDBTelemetry
+	dbTelemetryDone bool
+	mcp             *mcpNameResolver
+	tl              *Timeline
+	imagesByIdx     map[int][]SavedImage
+	userTurn        int
+	curUserIdx      int
+	pendingCalls    callQueue
+	hookSeen        map[string]bool
 }
 
 // FormatStepID 将 transcript.jsonl 的非负 step_index 格式化为 ACP messageId（"step-<N>"）。
@@ -380,8 +380,16 @@ func (tb *timelineBuilder) applyUserInput(st rawStep, owner string) {
 	tb.tl.add(userEvent(text, imgRefs, owner), owner)
 }
 
+func (tb *timelineBuilder) plannerTelemetry(stepIndex int) (convDBStepTelemetry, bool) {
+	if !tb.dbTelemetryDone {
+		tb.dbTelemetryDone = true
+		tb.dbTelemetry = readConvDBTelemetry(tb.agyDir, tb.sessionID)
+	}
+	return tb.dbTelemetry.Step(stepIndex)
+}
+
 func (tb *timelineBuilder) applyPlanner(st rawStep, owner string) {
-	dbStep, hasDB := tb.dbTelemetry.Step(st.StepIndex)
+	dbStep, hasDB := tb.plannerTelemetry(st.StepIndex)
 	if hasDB {
 		st = mergeConvDBStep(st, dbStep)
 	}

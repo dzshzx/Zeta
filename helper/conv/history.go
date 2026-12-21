@@ -337,7 +337,12 @@ func (c *Conversation) loadHistory(file string, needTitle bool) {
 func (c *Conversation) takeHistory(read historyRead, file string, withBaseline bool) {
 	c.usage.PrependHistory(read.usage())
 	if b := read.res.UsageBaseline; b != nil && withBaseline {
-		c.usage.SetExternalBaselineWithThought(b.Main, b.MainThought, b.Children, b.ChildThought)
+		c.usage.SetExternalBaseline(usage.ExternalUsage{
+			MainTotal:          b.Main,
+			MainThoughtTokens:  b.MainThought,
+			Children:           b.Children,
+			ChildThoughtTokens: b.ChildThought,
+		})
 	}
 	c.earlier, c.earlierAnchor, c.earlierFile = read.res.Skipped, read.res.Anchor, file
 	c.todoSeed = read.res.TodoSeed

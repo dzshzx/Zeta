@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.ContextLevel
@@ -50,6 +51,7 @@ import com.dzshzx.zeta.ui.components.miuix.StatLine
 import com.dzshzx.zeta.ui.components.miuix.UsageBar
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.statusColor
+import com.dzshzx.zeta.ui.components.statusTextColor
 import java.util.concurrent.ConcurrentHashMap
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
@@ -310,9 +312,18 @@ private fun TotalsLines(usage: UsageView) {
 @Composable
 private fun TurnsSection(usage: UsageView) {
     UsageSectionHeader(Strings.composerPerTurn(), null)
+    val baseFootnote = MiuixTheme.textStyles.footnote1
+    val detailStyle =
+        remember(baseFootnote) {
+            baseFootnote.copy(
+                fontSize = 11.5.sp,
+                lineHeight = 16.sp,
+                fontFeatureSettings = "tnum",
+            )
+        }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         for (turn in usage.turns) {
-            key(turn.n) { TurnRow(turn) }
+            key(turn.n) { TurnRow(turn, detailStyle) }
         }
     }
 }
@@ -373,7 +384,7 @@ internal fun UsageSectionHeader(
 }
 
 @Composable
-private fun TurnRow(turn: UsageTurnView) {
+private fun TurnRow(turn: UsageTurnView, detailStyle: TextStyle) {
     val colors = MiuixTheme.colorScheme
     val thoughtPart =
         turn.thoughtTokens
@@ -389,24 +400,15 @@ private fun TurnRow(turn: UsageTurnView) {
         if (detailLine.isNotEmpty()) {
             Text(
                 text = detailLine,
-                style =
-                    MiuixTheme.textStyles.footnote1.copy(
-                        fontSize = 11.5.sp,
-                        lineHeight = 16.sp,
-                        fontFeatureSettings = "tnum",
-                    ),
+                style = detailStyle,
                 color = colors.onSurfaceVariantSummary,
             )
         }
         if (turn.cacheDrop.isNotEmpty()) {
             Text(
                 text = turn.cacheDrop,
-                style =
-                    MiuixTheme.textStyles.footnote1.copy(
-                        fontSize = 11.5.sp,
-                        lineHeight = 16.sp,
-                    ),
-                color = statusColor(StatusTone.Warning),
+                style = detailStyle,
+                color = statusTextColor(StatusTone.Warning),
             )
         }
     }

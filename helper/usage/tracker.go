@@ -405,35 +405,24 @@ func (t *Tracker) ObserveBusFrame(f bridgeproto.Frame, body bridgeproto.Body, no
 			if usd, ok := estimateTokensCost(turnModel, own); ok {
 				cost, estimated = ptr(usd), true
 			}
-			startMs := t.liveTurnStartMs
-			if startMs <= 0 && endMs > 0 {
-				startMs = endMs
-				if dur != nil && *dur > 0 && *dur < startMs {
-					startMs -= *dur
-				}
-			}
 			turn := Turn{
-				TurnID:          cmp.Or(t.liveTurnID, f.TurnID),
-				Tokens:          own,
-				ThoughtTokens:   thought,
-				CostUSD:         cost,
-				DurationMs:      dur,
-				CostEstimated:   estimated,
-				Model:           turnModel,
-				Effort:          effort,
-				StartedAtMs:     startMs,
-				EndedAtMs:       endMs,
-				CompactedBefore: t.pendingCompact,
-				PrevError:       t.pendingError,
-				IsError:         b.IsError,
+				TurnID:        cmp.Or(t.liveTurnID, f.TurnID),
+				Tokens:        own,
+				ThoughtTokens: thought,
+				CostUSD:       cost,
+				DurationMs:    dur,
+				CostEstimated: estimated,
+				Model:         turnModel,
+				Effort:        effort,
+				StartedAtMs:   turnStartMs(t.liveTurnStartMs, endMs, dur),
+				EndedAtMs:     endMs,
+				IsError:       b.IsError,
 			}
 			turn.addTiming(t.liveTiming)
-			t.turns = append(t.turns, turn)
+			t.appendTurn(turn)
 			t.mainSettled = t.mainSettled.Add(own)
 			t.mainSettledThought += thought
 			t.liveTiming = StepTiming{}
-			t.pendingCompact = false
-			t.pendingError = false
 			t.liveTurnStartMs = 0
 		} else if b.IsError || b.Outcome == bridgeproto.OutcomeCancelled {
 			t.liveTiming = StepTiming{}
@@ -454,26 +443,7 @@ func (t *Tracker) ObserveBusFrame(f bridgeproto.Frame, body bridgeproto.Body, no
 		t.estimated = true
 		return t.changed()
 	case bridgeproto.ConversationResetBody:
-		t.contextTokens = nil
-		t.estimated = true
-		t.baseTokens, t.baseCost = nil, nil
-		if t.codexTotal.Total() > 0 {
-			t.modelWindow = nil
-		}
-		t.codexTotal, t.codexThoughtTotal, t.codexTurn, t.legacyResumeTurn = Tokens{}, 0, "", ""
-		t.liveTurnID = ""
-		t.pendingCompact = false
-		t.pendingError = false
-		t.liveTurnStartMs = 0
-		clear(t.liveMsgs)
-		t.liveTiming = StepTiming{}
-		t.resetClaudeTurn()
-		t.mainSettled, t.mainSettledThought, t.extMainTotal, t.extMainThought, t.extMainModel = Tokens{}, 0, Tokens{}, 0, ""
-		clear(t.childBase)
-		t.childThoughtBase = 0
-		clear(t.extChildren)
-		t.extChildThought = 0
-		return t.changed()
+		return t.resetConversation()
 	}
 	return false
 }
@@ -573,26 +543,7 @@ func (t *Tracker) observeEvent(e event, now int64) bool {
 		return t.changed()
 	case "conversation_reset":
 		// /clear 换了新会话，之前的上下文都不在了；Claude Code 的累计也可能跟着清零，下一轮的基线算未知
-		t.contextTokens = nil
-		t.estimated = true
-		t.baseTokens, t.baseCost = nil, nil
-		if t.codexTotal.Total() > 0 {
-			t.modelWindow = nil
-		}
-		t.codexTotal, t.codexThoughtTotal, t.codexTurn, t.legacyResumeTurn = Tokens{}, 0, "", ""
-		t.liveTurnID = ""
-		t.pendingCompact = false
-		t.pendingError = false
-		t.liveTurnStartMs = 0
-		clear(t.liveMsgs)
-		t.liveTiming = StepTiming{}
-		t.resetClaudeTurn()
-		t.mainSettled, t.mainSettledThought, t.extMainTotal, t.extMainThought, t.extMainModel = Tokens{}, 0, Tokens{}, 0, ""
-		clear(t.childBase)
-		t.childThoughtBase = 0
-		clear(t.extChildren)
-		t.extChildThought = 0
-		return t.changed()
+		return t.resetConversation()
 	}
 	return false
 }
@@ -819,28 +770,24 @@ func (t *Tracker) observeResult(e *event) bool {
 	// 斜杠命令（/context 之类）也会出一个 result，但没有请求模型
 	if tokens.Total() > 0 || (turnCost != nil && *turnCost > 0) {
 		turn := Turn{
-			TurnID:          t.liveTurnID,
-			Tokens:          tokens,
-			CostUSD:         turnCost,
-			DurationMs:      e.DurationMs,
-			CostEstimated:   estimated,
-			Model:           cmp.Or(t.model, singleModelKey(e.ModelUsage)),
-			Effort:          cmp.Or(e.Effort, t.appliedEffort),
-			StartedAtMs:     t.liveTurnStartMs,
-			EndedAtMs:       e.TimestampMs,
-			CompactedBefore: t.pendingCompact,
-			PrevError:       t.pendingError,
-			IsError:         e.IsError,
+			TurnID:        t.liveTurnID,
+			Tokens:        tokens,
+			CostUSD:       turnCost,
+			DurationMs:    e.DurationMs,
+			CostEstimated: estimated,
+			Model:         cmp.Or(t.model, singleModelKey(e.ModelUsage)),
+			Effort:        cmp.Or(e.Effort, t.appliedEffort),
+			StartedAtMs:   t.liveTurnStartMs,
+			EndedAtMs:     e.TimestampMs,
+			IsError:       e.IsError,
 		}
 		turn.addTiming(t.liveTiming)
-		t.turns = append(t.turns, turn)
+		t.appendTurn(turn)
 		if tokens.Total() > 0 {
 			t.mainSettled = t.mainSettled.Add(tokens)
 		}
 		t.clearSettledLiveMsgs(baseKnown)
 		t.liveTiming = StepTiming{}
-		t.pendingCompact = false
-		t.pendingError = false
 		t.liveTurnStartMs = 0
 	} else if !t.externalTiming || e.IsError {
 		// 外部桥接抢占提前收尾时会发出无用量的空 result，其实际 token 随下一轮累计入账，保留 liveTiming 不清零；
@@ -1172,14 +1119,56 @@ func (t *Tracker) observeHistoryDuration(ms int64) {
 	}
 }
 
+func (t *Tracker) resetConversation() bool {
+	t.contextTokens = nil
+	t.estimated = true
+	t.baseTokens, t.baseCost = nil, nil
+	if t.codexTotal.Total() > 0 {
+		t.modelWindow = nil
+	}
+	t.codexTotal, t.codexThoughtTotal, t.codexTurn, t.legacyResumeTurn = Tokens{}, 0, "", ""
+	t.liveTurnID = ""
+	t.pendingCompact = false
+	t.pendingError = false
+	t.liveTurnStartMs = 0
+	clear(t.liveMsgs)
+	t.liveTiming = StepTiming{}
+	t.resetClaudeTurn()
+	t.mainSettled, t.mainSettledThought, t.extMainTotal, t.extMainThought, t.extMainModel = Tokens{}, 0, Tokens{}, 0, ""
+	clear(t.childBase)
+	t.childThoughtBase = 0
+	clear(t.extChildren)
+	t.extChildThought = 0
+	return t.changed()
+}
+
+func (t *Tracker) appendTurn(turn Turn) *Turn {
+	if t.pendingCompact {
+		turn.CompactedBefore = true
+		t.pendingCompact = false
+	}
+	if t.pendingError {
+		turn.PrevError = true
+		t.pendingError = false
+	}
+	t.turns = append(t.turns, turn)
+	return &t.turns[len(t.turns)-1]
+}
+
+func (t *Tracker) resetHistoryTurn() {
+	t.historyTurn = t.historyTurn[:0]
+	t.historyDuration = nil
+	t.historyTiming = StepTiming{}
+	t.historyTurnModel = ""
+	t.historyTurnEffort = ""
+	t.historyTurnStartMs = 0
+	t.historyTurnEndMs = 0
+	clear(t.historyIndex)
+}
+
 func (t *Tracker) flushHistoryTurn() {
 	if len(t.historyTurn) == 0 {
-		t.historyDuration = nil
-		t.historyTiming = StepTiming{}
-		t.historyTurnModel = ""
-		t.historyTurnEffort = ""
-		t.historyTurnStartMs = 0
-		t.historyTurnEndMs = 0
+		t.resetHistoryTurn()
 		return
 	}
 	var tokens Tokens
@@ -1201,33 +1190,22 @@ func (t *Tracker) flushHistoryTurn() {
 	effort := t.historyTurnEffort
 	startMs := t.historyTurnStartMs
 	endMs := t.historyTurnEndMs
-	t.historyTurn = t.historyTurn[:0]
-	t.historyDuration = nil
-	t.historyTiming = StepTiming{}
-	t.historyTurnModel = ""
-	t.historyTurnEffort = ""
-	t.historyTurnStartMs = 0
-	t.historyTurnEndMs = 0
-	clear(t.historyIndex)
+	t.resetHistoryTurn()
 	if tokens.Total() > 0 || thought > 0 {
 		turn := Turn{
-			TurnID:          turnID,
-			Tokens:          tokens,
-			ThoughtTokens:   thought,
-			CostUSD:         cost,
-			DurationMs:      dur,
-			CostEstimated:   cost != nil,
-			Model:           model,
-			Effort:          effort,
-			StartedAtMs:     startMs,
-			EndedAtMs:       endMs,
-			CompactedBefore: t.pendingCompact,
-			PrevError:       t.pendingError,
+			TurnID:        turnID,
+			Tokens:        tokens,
+			ThoughtTokens: thought,
+			CostUSD:       cost,
+			DurationMs:    dur,
+			CostEstimated: cost != nil,
+			Model:         model,
+			Effort:        effort,
+			StartedAtMs:   startMs,
+			EndedAtMs:     endMs,
 		}
 		turn.addTiming(timing)
-		t.turns = append(t.turns, turn)
-		t.pendingCompact = false
-		t.pendingError = false
+		t.appendTurn(turn)
 	}
 }
 
@@ -1273,24 +1251,19 @@ func (t *Tracker) PrependHistory(history *Tracker) {
 	t.changed()
 }
 
-// SetExternalBaseline 记下首次载入历史时磁盘主会话与子会话已存在的累计基线，防止实时轮询与历史重复计算。
-func (t *Tracker) SetExternalBaseline(mainTotal Tokens, children map[string]Tokens) {
-	t.SetExternalBaselineWithThought(mainTotal, 0, children, 0)
-}
-
-// SetExternalBaselineWithThought 记下首次载入历史时磁盘主会话与子会话的累计基线（含思考 token），防止实时轮询重复计算。
-func (t *Tracker) SetExternalBaselineWithThought(mainTotal Tokens, mainThought int64, children map[string]Tokens, childThought int64) {
-	if mainTotal.Total() > 0 {
-		t.mainSettled = t.mainSettled.Add(mainTotal)
+// SetExternalBaseline 记下首次载入历史时磁盘主会话与子会话已存在的累计基线（含思考 token），防止实时轮询与历史重复计算。
+func (t *Tracker) SetExternalBaseline(base ExternalUsage) {
+	if base.MainTotal.Total() > 0 {
+		t.mainSettled = t.mainSettled.Add(base.MainTotal)
 	}
-	if mainThought > 0 {
-		t.mainSettledThought += mainThought
+	if base.MainThoughtTokens > 0 {
+		t.mainSettledThought += base.MainThoughtTokens
 	}
-	if len(children) > 0 {
-		t.childBase = maps.Clone(children)
+	if len(base.Children) > 0 {
+		t.childBase = maps.Clone(base.Children)
 	}
-	if childThought > 0 {
-		t.childThoughtBase = childThought
+	if base.ChildThoughtTokens > 0 {
+		t.childThoughtBase = base.ChildThoughtTokens
 	}
 	if t.extMainTotal.Total() > 0 || t.extMainThought > 0 || len(t.extChildren) > 0 || t.extChildThought > 0 {
 		t.changed()

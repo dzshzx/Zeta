@@ -37,6 +37,8 @@ type invokedChildCall struct {
 
 type transcriptUsageEntry struct {
 	stat         fsutil.FileStat
+	dbStat       fsutil.FileStat
+	walStat      fsutil.FileStat
 	total        [3]int64
 	cacheWrite   int64
 	thought      int64
@@ -97,66 +99,44 @@ func (r *UsageReader) ReadSession(agyDir, sessionID string) *SessionUsage {
 	return out
 }
 
-func readCachedByStat[T any](
-	mu *sync.Mutex,
-	cache map[string]T,
-	path string,
-	statOf func(T) fsutil.FileStat,
-	load func(string) (T, fsutil.FileStat, bool),
-) (T, bool) {
-	var zero T
-	st := fsutil.StatFile(path)
-	mu.Lock()
-	if !st.Exists || !st.Regular {
-		delete(cache, path)
-		mu.Unlock()
-		return zero, false
-	}
-	if hit, ok := cache[path]; ok && statOf(hit) == st {
-		mu.Unlock()
-		return hit, true
-	}
-	mu.Unlock()
-
-	val, realStat, ok := load(path)
-	if !ok {
-		return zero, false
-	}
-	mu.Lock()
-	if fsutil.StatFile(path) == realStat {
-		if len(cache) >= usageCacheMaxEntries {
-			clear(cache)
-		}
-		cache[path] = val
-	}
-	mu.Unlock()
-	return val, true
-}
-
 func (r *UsageReader) readTranscript(agyDir, sessionID string) *transcriptUsageEntry {
 	path := TranscriptPath(agyDir, sessionID)
-	entry, ok := readCachedByStat(
-		&r.mu,
-		r.files,
-		path,
-		func(e *transcriptUsageEntry) fsutil.FileStat { return e.stat },
-		func(p string) (*transcriptUsageEntry, fsutil.FileStat, bool) {
-			realStat, steps, err := readStepsWithStat(p)
-			if err != nil {
-				return nil, fsutil.FileStat{}, false
-			}
-			return summarizeTranscriptUsage(agyDir, sessionID, realStat, steps, false), realStat, true
-		},
-	)
-	if !ok {
+	st := fsutil.StatFile(path)
+	_, dbStat, walStat := statConvDBPair(agyDir, sessionID)
+	r.mu.Lock()
+	if !st.Exists || !st.Regular {
+		delete(r.files, path)
+		r.mu.Unlock()
 		return nil
 	}
+	if hit := r.files[path]; hit != nil && hit.stat == st && hit.dbStat == dbStat && hit.walStat == walStat {
+		r.mu.Unlock()
+		return hit
+	}
+	r.mu.Unlock()
+
+	realStat, steps, err := readStepsWithStat(path)
+	if err != nil {
+		return nil
+	}
+	entry := summarizeTranscriptUsage(r.tree.cache, agyDir, sessionID, realStat, dbStat, walStat, steps, false)
+	_, curDBStat, curWALStat := statConvDBPair(agyDir, sessionID)
+	r.mu.Lock()
+	if fsutil.StatFile(path) == realStat && curDBStat == dbStat && curWALStat == walStat {
+		if len(r.files) >= usageCacheMaxEntries {
+			clear(r.files)
+		}
+		r.files[path] = entry
+	}
+	r.mu.Unlock()
 	return entry
 }
 
-func summarizeTranscriptUsage(agyDir, sessionID string, st fsutil.FileStat, steps []rawStep, withCalls bool) *transcriptUsageEntry {
+func summarizeTranscriptUsage(cache *SharedCache, agyDir, sessionID string, st, dbStat, walStat fsutil.FileStat, steps []rawStep, withCalls bool) *transcriptUsageEntry {
 	entry := &transcriptUsageEntry{
 		stat:    st,
+		dbStat:  dbStat,
+		walStat: walStat,
 		byModel: map[string][3]int64{},
 	}
 	var realModel string
@@ -164,10 +144,17 @@ func summarizeTranscriptUsage(agyDir, sessionID string, st fsutil.FileStat, step
 		realModel = m
 		entry.latestModel = m
 	}
-	dbTel := readConvDBTelemetry(agyDir, sessionID)
+	var (
+		dbTel     *convDBTelemetry
+		dbTelDone bool
+	)
 	for _, step := range steps {
 		if step.Type != "PLANNER_RESPONSE" {
 			continue
+		}
+		if !dbTelDone {
+			dbTelDone = true
+			dbTel = cache.readConvDBTelemetry(agyDir, sessionID)
 		}
 		if dbStep, ok := dbTel.Step(step.StepIndex); ok {
 			if dbStep.ClonedFromParent {
@@ -253,7 +240,7 @@ func historyUsageFromSteps(agyDir, parentTranscript string, steps []rawStep) con
 	_, sid, _ := ParseTranscriptPath(parentTranscript)
 	claimed := map[string]bool{sid: true}
 
-	parent := summarizeTranscriptUsage(agyDir, sid, fsutil.FileStat{}, steps, true)
+	parent := summarizeTranscriptUsage(defaultAgentTreeReader.cache, agyDir, sid, fsutil.FileStat{}, fsutil.FileStat{}, fsutil.FileStat{}, steps, true)
 	out.MainTotal = parent.total
 	out.MainCacheWrite = parent.cacheWrite
 	out.MainThought = parent.thought
@@ -300,7 +287,7 @@ func sumDescendantTree(agyDir, rootID string, claimed map[string]bool) (map[stri
 		if err != nil {
 			continue
 		}
-		entry := summarizeTranscriptUsage(agyDir, cid, fsutil.FileStat{}, steps, false)
+		entry := summarizeTranscriptUsage(defaultAgentTreeReader.cache, agyDir, cid, fsutil.FileStat{}, fsutil.FileStat{}, fsutil.FileStat{}, steps, false)
 		mergeModelTokens(totals, entry.byModel)
 		thought += entry.thought
 	}
@@ -524,15 +511,22 @@ func extractStepsUsage(agyDir, sid, path string, steps []rawStep, state Transcri
 		childSeen[c.ChildID] = true
 	}
 
-	var out []StepUsage
+	var (
+		out       []StepUsage
+		dbTel     *convDBTelemetry
+		dbTelDone bool
+	)
 	fileKey := StableFileKey(path)
-	dbTel := readConvDBTelemetry(agyDir, sid)
 	for _, st := range steps {
 		switch st.Type {
 		case "USER_INPUT":
 			pending = nil
 		case "PLANNER_RESPONSE":
 			pending.push(sid, st)
+			if !dbTelDone {
+				dbTelDone = true
+				dbTel = readConvDBTelemetry(agyDir, sid)
+			}
 			if dbStep, ok := dbTel.Step(st.StepIndex); ok {
 				if dbStep.ClonedFromParent {
 					continue

@@ -486,10 +486,10 @@ func TestExternalUsageBaselineAndLiveDelta(t *testing.T) {
 		`{"type":"subagent_usage","tool_use_id":"agy-children","models":[{"model":"gemini-4-hydrogen-high","usage":{"input_tokens":2000,"output_tokens":200,"cache_read_input_tokens":8000,"cache_creation_input_tokens":0}}]}`,
 	})
 	meter.PrependHistory(h)
-	meter.SetExternalBaseline(
-		Tokens{Input: 1000, Output: 100, CacheRead: 5000},
-		map[string]Tokens{"gemini-4-hydrogen-high": {Input: 2000, Output: 200, CacheRead: 8000}},
-	)
+	meter.SetExternalBaseline(ExternalUsage{
+		MainTotal: Tokens{Input: 1000, Output: 100, CacheRead: 5000},
+		Children:  map[string]Tokens{"gemini-4-hydrogen-high": {Input: 2000, Output: 200, CacheRead: 8000}},
+	})
 	baseSnap := meter.Snapshot(nil)
 
 	meter.SetExternalUsage(ExternalUsage{
