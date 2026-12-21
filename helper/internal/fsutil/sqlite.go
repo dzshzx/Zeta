@@ -5,15 +5,31 @@ import (
 	"context"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 )
 
 var (
-	sqliteBinOnce sync.Once
-	sqliteBinPath string
+	sqliteBinOnce        sync.Once
+	sqliteBinPath        string
+	sqliteURIPathEscaper = strings.NewReplacer("%", "%25", "?", "%3f", "#", "%23")
 )
+
+// SQLiteFileURI 将本地或 Windows UNC 文件路径转义为 SQLite file: URI，并可选附加查询参数（不带前导 '?'）。
+func SQLiteFileURI(path, query string) string {
+	escaped := sqliteURIPathEscaper.Replace(filepath.ToSlash(path))
+	// Windows UNC 路径（//server/share/...）需显式使用空 authority（file:////server/share/...）。
+	prefix := "file:"
+	if strings.HasPrefix(escaped, "//") && !strings.HasPrefix(escaped, "///") {
+		prefix = "file://"
+	}
+	if query = strings.TrimPrefix(query, "?"); query != "" {
+		return prefix + escaped + "?" + query
+	}
+	return prefix + escaped
+}
 
 // SQLite3Path 返回宿主机 PATH 中的 sqlite3 可执行文件路径，不存在时为空串。
 func SQLite3Path() string {

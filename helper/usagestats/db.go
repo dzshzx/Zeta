@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/acctlog"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	_ "modernc.org/sqlite"
 )
 
@@ -29,15 +30,8 @@ var (
 	testHookAfterRepair func(*DB) error
 )
 
-var sqliteURIPathEscaper = strings.NewReplacer("%", "%25", "?", "%3f", "#", "%23")
-
 func sqliteURI(path string) string {
-	escaped := sqliteURIPathEscaper.Replace(filepath.ToSlash(path))
-	// Windows UNC 路径（//server/share/...）需显式使用空 authority（file:////server/share/...）。
-	if strings.HasPrefix(escaped, "//") && !strings.HasPrefix(escaped, "///") {
-		return fmt.Sprintf("file://%s?_pragma=busy_timeout(%d)", escaped, sqliteBusyTimeoutMs)
-	}
-	return fmt.Sprintf("file:%s?_pragma=busy_timeout(%d)", escaped, sqliteBusyTimeoutMs)
+	return fsutil.SQLiteFileURI(path, fmt.Sprintf("_pragma=busy_timeout(%d)", sqliteBusyTimeoutMs))
 }
 
 func openSQLite(path string) (*DB, error) {

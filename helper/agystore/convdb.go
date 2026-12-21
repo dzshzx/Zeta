@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/binary"
 	"encoding/json"
-	"fmt"
 	"path/filepath"
 	"strings"
 	"time"
@@ -29,19 +28,12 @@ const (
 	convDBTailQuery = `SELECT idx, step_type, status, step_format, CASE WHEN LENGTH(step_payload) <= 4194304 THEN step_payload ELSE NULL END FROM steps ORDER BY idx DESC LIMIT 1`
 )
 
-var convDBURIPathEscaper = strings.NewReplacer("%", "%25", "?", "%3f", "#", "%23")
-
 func convDBPath(agyDir, convID string) string {
 	return filepath.Join(agyDir, "conversations", convID+".db")
 }
 
 func convDBReadOnlyDSN(path string) string {
-	escaped := convDBURIPathEscaper.Replace(filepath.ToSlash(path))
-	// Windows UNC 路径（//server/share/...）需显式使用空 authority（file:////server/share/...）。
-	if strings.HasPrefix(escaped, "//") && !strings.HasPrefix(escaped, "///") {
-		return fmt.Sprintf("file://%s?mode=ro&_pragma=busy_timeout(80)&_pragma=query_only(1)", escaped)
-	}
-	return fmt.Sprintf("file:%s?mode=ro&_pragma=busy_timeout(80)&_pragma=query_only(1)", escaped)
+	return fsutil.SQLiteFileURI(path, "mode=ro&_pragma=busy_timeout(80)&_pragma=query_only(1)")
 }
 
 type liveToolCall struct {

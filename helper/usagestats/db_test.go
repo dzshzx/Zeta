@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
 func TestTxCommitsOrRollsBack(t *testing.T) {
@@ -634,7 +636,7 @@ func TestEnableWALRejectsNonWALForFileDB(t *testing.T) {
 	}
 
 	// immutable=1 下的文件库无法切换到 WAL，PRAGMA journal_mode=WAL 返回非 wal，enableWAL 必须显式报错。
-	rawSQL, err := sql.Open("sqlite", "file:"+sqliteURIPathEscaper.Replace(filepath.ToSlash(dbPath))+"?immutable=1")
+	rawSQL, err := sql.Open("sqlite", fsutil.SQLiteFileURI(dbPath, "immutable=1"))
 	if err != nil {
 		t.Fatal(err)
 	}
