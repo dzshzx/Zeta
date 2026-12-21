@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -47,28 +49,40 @@ func TestDeleteDrafts(t *testing.T) {
 }
 
 func TestPublishOrder(t *testing.T) {
-	calls := fakeCommands(t, map[string]string{
+	const createPrefix = "gh release create v0.7.1 /a/Zeta-v0.7.1.apk /a/update.json --repo o/r --draft --target c0ffee --title Zeta 0.7.1 --notes-file "
+	answers := map[string]string{
 		"gh api repos/o/r/releases?":                     "11\tv0.7.1",
 		"gh api repos/o/r/git/matching-refs/tags/v0.7.1": "",
 		"gh api repos/o/r/git/tags -f":                   "7a9",
+	}
+	var notesPath string
+	calls := fakeWith(t, func(call string) string {
+		if path, ok := strings.CutPrefix(call, createPrefix); ok {
+			notesPath = path
+			if got, err := os.ReadFile(path); err != nil || string(got) != "body" {
+				t.Errorf("notes file %q = %q, err %v", path, got, err)
+			}
+		}
+		return answers[longestPrefix(call, answers)]
 	})
 	if err := publishRelease("o/r", "v0.7.1", "c0ffee", []string{"/a/Zeta-v0.7.1.apk", "/a/update.json"}, "body"); err != nil {
 		t.Fatal(err)
 	}
+	if notesPath == "" {
+		t.Fatal("gh release create did not pass --notes-file")
+	}
+	if _, err := os.Stat(notesPath); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("notes file %q not removed: %v", notesPath, err)
+	}
 	steps := []string{
 		"gh api -X DELETE repos/o/r/releases/11",
-		"gh release create v0.7.1 /a/Zeta-v0.7.1.apk /a/update.json --repo o/r --draft --target c0ffee --title Zeta 0.7.1 --notes-file ",
+		createPrefix + notesPath,
 		"gh api repos/o/r/git/refs -f ref=refs/tags/v0.7.1 -f sha=7a9 --silent",
 		"gh release edit v0.7.1 --repo o/r --verify-tag --draft=false --latest",
 	}
 	at := -1
 	for _, step := range steps {
-		i := slices.IndexFunc(*calls, func(c string) bool {
-			if strings.HasSuffix(step, " ") {
-				return strings.HasPrefix(c, step)
-			}
-			return c == step
-		})
+		i := slices.Index(*calls, step)
 		if i <= at {
 			t.Fatalf("%q missing or out of order in %q", step, *calls)
 		}
