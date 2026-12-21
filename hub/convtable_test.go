@@ -84,8 +84,12 @@ func TestConvTableKeepAliveSurvivesFocusAndDefocus(t *testing.T) {
 	link.Push(`{"type":"conv.state","conv":"` + bgConv.Name() + `","full":true,"session":"s-sched","busy":false}`)
 	link.Took()
 
+	h.unread[Key(hostlink.Session{Backend: remote.ID, ID: "s-sched"})] = UnreadInfo{}
 	if !h.Focus(bgID) {
 		t.Fatal("Focus(bgID) failed")
+	}
+	if _, stillUnread := h.unread[Key(hostlink.Session{Backend: remote.ID, ID: "s-sched"})]; stillUnread {
+		t.Fatal("Focus(bgID) should clear unread state for the focused session")
 	}
 	if h.ForegroundID() != bgID {
 		t.Fatalf("ForegroundID = %q, want %q", h.ForegroundID(), bgID)

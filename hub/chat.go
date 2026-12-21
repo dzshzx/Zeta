@@ -460,11 +460,27 @@ func (h *Hub) Focus(convID string) bool {
 	if e == nil {
 		return false
 	}
+	seenConv := func() {
+		sid := e.session.ID
+		if sid == "" && e.conv != nil {
+			sid = e.conv.Session()
+		}
+		if sid != "" {
+			s := e.session
+			s.Backend = cmp.Or(s.Backend, e.backend)
+			s.ID = sid
+			if h.seen(s) {
+				h.changed()
+			}
+		}
+	}
 	if h.convs.foregroundID == convID {
+		seenConv()
 		return true
 	}
 	h.defocusCurrent()
 	h.setForeground(convID)
+	seenConv()
 	if h.effectiveAway() {
 		h.scheduleAwayParkForeground()
 	}

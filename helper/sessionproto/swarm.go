@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/locales"
 )
@@ -338,8 +339,11 @@ func cutMentionPrefix(text, name string) (string, bool) {
 		return text, false
 	}
 	rest := text[len(tag):]
-	if rest != "" && !unicode.IsSpace(rune(rest[0])) {
-		return text, false
+	if rest != "" {
+		r, _ := utf8.DecodeRuneInString(rest)
+		if !unicode.IsSpace(r) {
+			return text, false
+		}
 	}
 	return strings.TrimSpace(rest), true
 }

@@ -159,7 +159,7 @@ func SwarmBoardFromState(s *coreapi.SwarmState) SwarmBoard {
 			ConversationID: m.ConversationID,
 		}
 	}
-	members, _ := organizeSwarmRoster(rawMembers, alerts)
+	members, boardAlerts := organizeSwarmRoster(rawMembers, alerts)
 	return SwarmBoard{
 		Title:             s.Title,
 		Backend:           s.Backend,
@@ -167,6 +167,7 @@ func SwarmBoardFromState(s *coreapi.SwarmState) SwarmBoard {
 		WorkingCount:      s.WorkingCount,
 		AlertCount:        s.AlertCount,
 		ReadError:         s.ReadError,
+		Alerts:            boardAlerts,
 		Members:           members,
 	}
 }

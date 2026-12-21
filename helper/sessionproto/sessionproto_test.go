@@ -261,3 +261,15 @@ func TestNormalizeStepStatus(t *testing.T) {
 		}
 	}
 }
+
+func TestSwarmMemberBriefFullwidthSpace(t *testing.T) {
+	snap := &SwarmSnapshot{
+		Messages: []SwarmMessage{
+			{Seq: 1, Kind: "brief", Text: "@alpha\u3000请检查登录流程"},
+			{Seq: 2, Kind: "brief", Text: "@alpha2 其他人的交办"},
+		},
+	}
+	if got := snap.MemberBrief("alpha"); got != "请检查登录流程" {
+		t.Fatalf("MemberBrief(alpha) = %q, want 请检查登录流程", got)
+	}
+}

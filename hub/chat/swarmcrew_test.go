@@ -59,6 +59,9 @@ func TestSwarmCrew(t *testing.T) {
 
 func TestSwarmLineup(t *testing.T) {
 	b := SwarmBoardFromState(crewState().Swarm)
+	if len(b.Alerts) != 1 || b.Alerts[0].Kind != "quota" || b.Alerts[0].Member != "verifier" {
+		t.Fatalf("回退看板应保留归并后的 Alerts：%+v", b.Alerts)
+	}
 	if got := b.Subtitle("zh-Hans"); got != "1 工作中 · 2 等待 · 1 额度用完 · 1 已终止" {
 		t.Errorf("看板还没推来时也要数出告警：%q", got)
 	}
