@@ -125,12 +125,20 @@ func (a APITokens) Add(o APITokens) APITokens {
 type apiUsage struct {
 	InputTokens              *int64 `json:"input_tokens"`
 	OutputTokens             *int64 `json:"output_tokens"`
+	ThoughtTokens            *int64 `json:"thought_tokens"`
 	CacheReadInputTokens     *int64 `json:"cache_read_input_tokens"`
 	CacheCreationInputTokens *int64 `json:"cache_creation_input_tokens"`
 	CacheCreation            *struct {
 		Ephemeral5m *int64 `json:"ephemeral_5m_input_tokens"`
 	} `json:"cache_creation"`
 	Speed string `json:"speed"`
+}
+
+func (u *apiUsage) thoughtTokens() int64 {
+	if u == nil || u.ThoughtTokens == nil || *u.ThoughtTokens <= 0 {
+		return 0
+	}
+	return *u.ThoughtTokens
 }
 
 func (u *apiUsage) tokens() (t Tokens, ok bool) {

@@ -97,10 +97,14 @@ func (h agyHarness) Conversation(e *Env, quotaChanged func()) *conv.Harness {
 			if u == nil {
 				return nil
 			}
+			mainTok := AgyTokens(u.MainTotal)
+			mainTok.CacheWrite = max(int64(0), u.MainCacheWrite)
 			return &ctxusage.ExternalUsage{
-				MainTotal:       AgyTokens(u.MainTotal),
-				MainLatestModel: u.MainLatestModel,
-				Children:        AgyModelTokens(u.ChildModels),
+				MainTotal:          mainTok,
+				MainThoughtTokens:  u.MainThoughtTokens,
+				MainLatestModel:    u.MainLatestModel,
+				Children:           AgyModelTokens(u.ChildModels),
+				ChildThoughtTokens: u.ChildThoughtTokens,
 			}
 		},
 		CachedModels: func() json.RawMessage { return agyCachedModelsJSON(e.Home) },

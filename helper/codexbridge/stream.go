@@ -855,9 +855,6 @@ func (b *bridge) onTokenUsageUpdated(raw json.RawMessage) {
 		b.lastTotalOut += stepOut
 		hasNewOutput = true
 	}
-	if hasNewOutput && p.TokenUsage.Last != nil && p.TokenUsage.Last.OutputTokens > 0 {
-		stepOut = p.TokenUsage.Last.OutputTokens
-	}
 	if ts := b.curStream; ts != nil && hasNewOutput {
 		if timing := ts.timing.Settle(b.Now().UnixMilli(), stepOut); !timing.Empty() {
 			t.usage.Timing = &timing

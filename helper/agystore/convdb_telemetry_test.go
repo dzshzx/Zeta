@@ -1,0 +1,222 @@
+package agystore
+
+import (
+	"database/sql"
+	"encoding/binary"
+	"math"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/dzshzx/Zeta/helper/usage"
+	_ "modernc.org/sqlite"
+)
+
+func protoVarintField(num uint64, val uint64) []byte {
+	var out []byte
+	out = binary.AppendUvarint(out, num<<3)
+	out = binary.AppendUvarint(out, val)
+	return out
+}
+
+func protoBytesField(num uint64, payload []byte) []byte {
+	var out []byte
+	out = binary.AppendUvarint(out, (num<<3)|2)
+	out = binary.AppendUvarint(out, uint64(len(payload)))
+	out = append(out, payload...)
+	return out
+}
+
+func protoTimestamp(ms int64) []byte {
+	sec := uint64(ms / 1000)
+	nanos := uint64((ms % 1000) * 1_000_000)
+	var out []byte
+	out = append(out, protoVarintField(1, sec)...)
+	if nanos > 0 {
+		out = append(out, protoVarintField(2, nanos)...)
+	}
+	return out
+}
+
+func protoUsage(inTok, outTok, cacheRead, thinking, visible int64) []byte {
+	var out []byte
+	if inTok > 0 {
+		out = append(out, protoVarintField(2, uint64(inTok))...)
+	}
+	if outTok > 0 {
+		out = append(out, protoVarintField(3, uint64(outTok))...)
+	}
+	if cacheRead > 0 {
+		out = append(out, protoVarintField(5, uint64(cacheRead))...)
+	}
+	if thinking > 0 {
+		out = append(out, protoVarintField(9, uint64(thinking))...)
+	}
+	if visible > 0 {
+		out = append(out, protoVarintField(10, uint64(visible))...)
+	}
+	return out
+}
+
+func protoStepMeta(createdMs, firstTokMs, completedMs int64, u []byte, genIdx int64, originID string) []byte {
+	var out []byte
+	if createdMs > 0 {
+		out = append(out, protoBytesField(1, protoTimestamp(createdMs))...)
+	}
+	if firstTokMs > 0 {
+		out = append(out, protoBytesField(6, protoTimestamp(firstTokMs))...)
+	}
+	if completedMs > 0 {
+		out = append(out, protoBytesField(7, protoTimestamp(completedMs))...)
+	}
+	if len(u) > 0 {
+		out = append(out, protoBytesField(9, u)...)
+	}
+	var link []byte
+	if genIdx >= 0 {
+		link = append(link, protoVarintField(3, uint64(genIdx))...)
+	}
+	if originID != "" {
+		link = append(link, protoBytesField(4, []byte(originID))...)
+	}
+	if len(link) > 0 {
+		out = append(out, protoBytesField(20, link)...)
+	}
+	return out
+}
+
+func protoGenMeta(respModel, displayLabel string, u []byte) []byte {
+	var f1 []byte
+	if len(u) > 0 {
+		f1 = append(f1, protoBytesField(4, u)...)
+	}
+	if respModel != "" {
+		f1 = append(f1, protoBytesField(19, []byte(respModel))...)
+	}
+	if displayLabel != "" {
+		f1 = append(f1, protoBytesField(21, []byte(displayLabel))...)
+	}
+	return protoBytesField(1, f1)
+}
+
+func writeTestConvTelemetryDB(t *testing.T, agyDir, sid string, gens map[int64][]byte, steps map[int64][]byte) {
+	t.Helper()
+	dbPath := convDBPath(agyDir, sid)
+	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB);
+		CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, step_format INTEGER, metadata BLOB, step_payload BLOB);`); err != nil {
+		t.Fatal(err)
+	}
+	for idx, data := range gens {
+		if _, err := db.Exec(`INSERT INTO gen_metadata(idx, data) VALUES (?, ?)`, idx, data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for idx, meta := range steps {
+		if _, err := db.Exec(`INSERT INTO steps(idx, step_type, status, step_format, metadata) VALUES (?, 15, 3, 0, ?)`, idx, meta); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestConvDBTelemetryEnrichesHistoryAndDeduplicatesFork(t *testing.T) {
+	agyDir := t.TempDir()
+	parentID := "aaaaaaaa-1111-2222-3333-444444444444"
+	childID := "bbbbbbbb-1111-2222-3333-444444444444"
+
+	// step 1 属于分叉克隆自 parentID；step 3 属于本会话（含精确 TTFT 2s、端到端 10s、思考 300、可见 700、真实上游模型 gemini-4-neon）
+	writeTestConvTelemetryDB(t, agyDir, childID,
+		map[int64][]byte{
+			0: protoGenMeta("gemini-4-neon", "Gemini Neon (XHigh)", nil),
+		},
+		map[int64][]byte{
+			1: protoStepMeta(1_700_000_000_000, 1_700_000_001_000, 1_700_000_005_000,
+				protoUsage(5000, 200, 50000, 50, 150), 0, parentID),
+			3: protoStepMeta(1_700_000_010_000, 1_700_000_012_000, 1_700_000_020_000,
+				protoUsage(4000, 1000, 60000, 300, 700), 0, childID),
+		},
+	)
+
+	trPath := writeTestTranscript(t, agyDir, childID,
+		`{"step_index":0,"source":"USER","type":"USER_INPUT","status":"DONE","created_at":"2026-12-20T10:00:00Z","content":"父问题"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-20T10:00:01Z","model":"gemini-4-neon","input_tokens":5000,"cache_read_tokens":50000,"output_tokens":200,"thought_tokens":50,"content":"父答复"}`,
+		`{"step_index":2,"source":"USER","type":"USER_INPUT","status":"DONE","created_at":"2026-12-20T10:00:10Z","content":"新分支问题"}`,
+		// 故意省略 thought_tokens 和真实模型（写内部 worker 别名），验证由 conv.db 补齐
+		`{"step_index":3,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-20T10:00:10Z","model":"gemini-default","input_tokens":4000,"cache_read_tokens":60000,"cache_write_5m_tokens":150,"output_tokens":1000,"content":"新分支答复"}`,
+	)
+
+	// 1. ReadTimeline + usage.Tracker 恢复历史 TTFT、端到端 tok/s、ThoughtTokens 与 CacheWrite
+	tl, err := ReadTimeline(trPath)
+	if err != nil {
+		t.Fatalf("ReadTimeline err: %v", err)
+	}
+	meter := usage.New()
+	for _, ev := range tl.Events {
+		if len(ev.Raw) > 0 {
+			meter.ObserveHistory(ev.Raw)
+		} else if ev.Type == "user" {
+			meter.BeginHistoryTurn(ev.UUID)
+		}
+	}
+	meter.FinishHistory()
+	snap := meter.Snapshot(nil)
+	if len(snap.Turns) != 2 {
+		t.Fatalf("len(Turns) = %d, want 2", len(snap.Turns))
+	}
+	t2 := snap.Turns[1]
+	if t2.Model != "gemini-4-neon" {
+		t.Fatalf("t2.Model = %q, want gemini-4-neon", t2.Model)
+	}
+	if t2.ThoughtTokens != 300 || t2.Tokens.CacheWrite != 150 {
+		t.Fatalf("t2 thought/cacheWrite = (%d, %d), want (300, 150)", t2.ThoughtTokens, t2.Tokens.CacheWrite)
+	}
+	if ttft := t2.AvgTTFTMs(); ttft == nil || *ttft != 2000 {
+		t.Fatalf("t2 TTFT = %v, want 2000", ttft)
+	}
+	// 1000 tokens / 10.0s = 100 tok/s
+	if tps := t2.TokensPerSecond(); tps == nil || math.Abs(*tps-100.0) > 0.01 {
+		t.Fatalf("t2 tok/s = %v, want 100.0", tps)
+	}
+
+	// 2. ReadSession（磁盘累计）与 ExtractStepsUsage（全局账单）必须按 originCascadeId 跳过 step 1，避免 fork 重复计费
+	su := NewUsageReader().ReadSession(agyDir, childID)
+	if su == nil {
+		t.Fatal("ReadSession returned nil")
+	}
+	if su.MainTotal != [3]int64{4000, 1000, 60000} || su.MainCacheWrite != 150 || su.MainThoughtTokens != 300 {
+		t.Fatalf("ReadSession fork dedup mismatch: %+v", su)
+	}
+
+	res, err := ScanTranscriptUsage(agyDir, trPath, TranscriptUsageState{})
+	if err != nil {
+		t.Fatalf("ScanTranscriptUsage err: %v", err)
+	}
+	if len(res.Steps) != 1 || res.Steps[0].StepIndex != 3 {
+		t.Fatalf("ScanTranscriptUsage 应过滤克隆父步 step 1，实际: %+v", res.Steps)
+	}
+	if res.Steps[0].Model != "gemini-4-neon" || res.Steps[0].ReasoningTokens != 300 || res.Steps[0].CacheWrite5mTokens != 150 {
+		t.Fatalf("ScanTranscriptUsage 补全不符: %+v", res.Steps[0])
+	}
+}
+
+func TestConvDBTelemetryCorruptFailOpen(t *testing.T) {
+	agyDir := t.TempDir()
+	sid := "cccccccc-1111-2222-3333-444444444444"
+	dbPath := convDBPath(agyDir, sid)
+	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dbPath, []byte("not-a-sqlite-db"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := readConvDBTelemetry(agyDir, sid); got != nil {
+		t.Fatalf("损坏数据库应 fail-open 返回 nil，实际 %+v", got)
+	}
+}

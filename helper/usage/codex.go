@@ -9,17 +9,19 @@ import (
 
 // CodexUsage 是同一次请求的会话累计和最近用量。历史记录和实时通知共用同一套分轮与计价逻辑。
 type CodexUsage struct {
-	TurnID       string      `json:"turn_id"`
-	Model        string      `json:"model"`
-	Effort       string      `json:"effort,omitempty"`
-	Tier         string      `json:"tier,omitempty"`
-	Billing      string      `json:"billing,omitempty"`
-	AtMs         int64       `json:"at_ms,omitempty"`
-	AutoApproved bool        `json:"auto_approved,omitempty"`
-	Window       int64       `json:"window,omitempty"`
-	Last         *Tokens     `json:"last,omitempty"`
-	Total        *Tokens     `json:"total,omitempty"`
-	Timing       *StepTiming `json:"timing,omitempty"`
+	TurnID             string      `json:"turn_id"`
+	Model              string      `json:"model"`
+	Effort             string      `json:"effort,omitempty"`
+	Tier               string      `json:"tier,omitempty"`
+	Billing            string      `json:"billing,omitempty"`
+	AtMs               int64       `json:"at_ms,omitempty"`
+	AutoApproved       bool        `json:"auto_approved,omitempty"`
+	Window             int64       `json:"window,omitempty"`
+	Last               *Tokens     `json:"last,omitempty"`
+	Total              *Tokens     `json:"total,omitempty"`
+	ThoughtTokens      int64       `json:"thought_tokens,omitempty"`
+	TotalThoughtTokens *int64      `json:"total_thought_tokens,omitempty"`
+	Timing             *StepTiming `json:"timing,omitempty"`
 }
 
 // IsCodexRelayModel 判断 Codex 模型名是否带第三方 provider 前缀（含 "/"）。
@@ -138,15 +140,27 @@ func (t *Tracker) observeLegacyCodexResult(e event) bool {
 // ObserveCodex 按累计差额入账。中断和恢复时 Codex 会重复发送上一次请求的读数。
 func (t *Tracker) ObserveCodex(s CodexUsage) bool {
 	var delta Tokens
+	var thoughtDelta int64
 	if s.Total != nil {
 		if !s.Total.Covers(t.codexTotal) || *s.Total == t.codexTotal {
 			return false
 		}
 		delta = s.Total.Sub(t.codexTotal)
 		t.codexTotal = *s.Total
+		if s.TotalThoughtTokens != nil && *s.TotalThoughtTokens >= t.codexThoughtTotal {
+			thoughtDelta = *s.TotalThoughtTokens - t.codexThoughtTotal
+			t.codexThoughtTotal = *s.TotalThoughtTokens
+		} else if s.ThoughtTokens > 0 {
+			thoughtDelta = s.ThoughtTokens
+			t.codexThoughtTotal += thoughtDelta
+		}
 	} else if s.Last != nil {
 		delta = *s.Last
 		t.codexTotal = t.codexTotal.Add(delta)
+		if s.ThoughtTokens > 0 {
+			thoughtDelta = s.ThoughtTokens
+			t.codexThoughtTotal += thoughtDelta
+		}
 	}
 	if delta.Total() <= 0 {
 		return false
@@ -167,7 +181,7 @@ func (t *Tracker) ObserveCodex(s CodexUsage) bool {
 	}
 	t.setContext(last.Total() - last.Output)
 	s.Model = t.model
-	t.addCodexTokens(s, delta)
+	t.addCodexTokens(s, delta, thoughtDelta)
 	if s.Timing != nil && !s.Timing.Empty() {
 		if turn := t.lastTurn(); turn != nil {
 			turn.addTiming(*s.Timing)
@@ -180,12 +194,12 @@ func (t *Tracker) ObserveCodex(s CodexUsage) bool {
 // AddCodexChild 把子代理用量记在发起调用的轮次，不改变主会话累计基线和上下文。
 func (t *Tracker) AddCodexChild(s CodexUsage, tokens Tokens) {
 	if tokens.Total() > 0 {
-		t.addCodexTokens(s, tokens)
+		t.addCodexTokens(s, tokens, max(int64(0), s.ThoughtTokens))
 		t.changed()
 	}
 }
 
-func (t *Tracker) addCodexTokens(s CodexUsage, tokens Tokens) {
+func (t *Tracker) addCodexTokens(s CodexUsage, tokens Tokens, thought int64) {
 	turn := t.lastTurn()
 	effort := cmp.Or(s.Effort, t.appliedEffort)
 	if turn == nil || t.codexTurn != s.TurnID {
@@ -224,6 +238,9 @@ func (t *Tracker) addCodexTokens(s CodexUsage, tokens Tokens) {
 		}
 	}
 	turn.Tokens = turn.Tokens.Add(tokens)
+	if thought > 0 {
+		turn.ThoughtTokens += thought
+	}
 	at := time.Time{}
 	if s.AtMs != 0 {
 		at = time.UnixMilli(s.AtMs)

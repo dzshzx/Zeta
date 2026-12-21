@@ -34,7 +34,7 @@ func convDBPath(agyDir, convID string) string {
 }
 
 func convDBReadOnlyDSN(path string) string {
-	return fsutil.SQLiteFileURI(path, "mode=ro&_pragma=busy_timeout(80)&_pragma=query_only(1)")
+	return fsutil.SQLiteFileURI(path, "mode=ro&_pragma=busy_timeout(80)&_pragma=query_only(1)&_pragma=temp_store(MEMORY)")
 }
 
 type liveToolCall struct {

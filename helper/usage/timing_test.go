@@ -3,27 +3,33 @@ package usage
 import (
 	"math"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 )
 
 func TestStepTimerSpansStreamsUntilUsageArrives(t *testing.T) {
 	var timer StepTimer
+	// 第 1 段：100→380（280ms，含 120ms TTFT），随后 380→500 为段间等待不计入
 	timer.MarkRequestStart(100)
-	timer.RecordToken(120)
-	timer.RecordToken(180)
+	timer.RecordToken(220)
+	timer.RecordToken(380)
 	timer.LockLastToken()
-	if got := timer.TakeTTFT(); got != NewTTFTStep(20) {
+	if got := timer.TakeTTFT(); got != NewTTFTStep(120) {
 		t.Fatalf("首字延迟 = %+v", got)
 	}
+	// 第 2 段：无 reqStart，500→720（220ms）
 	timer.RecordToken(500)
-	timer.LockEnd(580)
-	timer.MarkRequestStart(700)
-	timer.RecordToken(730)
-	timer.RecordToken(800)
-	want := NewTTFTStep(30).Add(NewDecodeStep(210, 42))
-	if got := timer.Settle(800, 42); got != want {
+	timer.LockEnd(720)
+	// 第 3 段：1000→1500（500ms，含 200ms TTFT）
+	timer.MarkRequestStart(1000)
+	timer.RecordToken(1200)
+	timer.RecordToken(1500)
+	// 端到端累计耗时：280 + 220 + 500 = 1000ms
+	want := NewTTFTStep(200).Add(StepTiming{DecodeMs: 1000, DecodeTokens: 100})
+	if got := timer.Settle(1500, 100); got != want {
 		t.Fatalf("跨段计时 = %+v，期望 %+v", got, want)
 	}
-	if got := timer.Settle(900, 0); got != (StepTiming{}) {
+	if got := timer.Settle(1600, 0); got != (StepTiming{}) {
 		t.Fatalf("重复结算 = %+v", got)
 	}
 }
@@ -111,17 +117,17 @@ func TestClaudeStreamTimingSingleAndMultiStep(t *testing.T) {
 	tr.ObserveAt([]byte(`{"type":"assistant","message":{"id":"m1","model":"claude-opus-5-5","usage":{"input_tokens":1000,"output_tokens":100}}}`), 2820)
 
 	// 中间工具跑了 10 秒（2800ms -> 12800ms），有两个并行工具结果先后返回（10000ms 和 12800ms）
-	// 在工具执行期间打开用量弹窗，本对话累计应已实时显示第 1 步的 TTFT 与 tok/s
+	// 在工具执行期间打开用量弹窗，本对话累计应已实时显示第 1 步的 TTFT 与端到端 tok/s（100 / 1.8s）
 	mid := tr.Snapshot(nil)
 	eqPtr(t, "mid ttft", mid.AvgTTFTMs, 800)
-	if mid.TokensPerSecond == nil || math.Abs(*mid.TokensPerSecond-100) > 0.01 {
-		t.Fatalf("mid tps = %v, want 100", mid.TokensPerSecond)
+	if mid.TokensPerSecond == nil || math.Abs(*mid.TokensPerSecond-100.0/1.8) > 0.01 {
+		t.Fatalf("mid tps = %v, want ~55.56", mid.TokensPerSecond)
 	}
 
 	tr.ObserveAt([]byte(`{"type":"user","message":{"content":[{"type":"tool_result"}]}}`), 10000)
 	tr.ObserveAt([]byte(`{"type":"user","message":{"content":[{"type":"tool_result"}]}}`), 12800)
 
-	// 第 2 步：以最后一个 tool_result（12800ms）为起点，14000ms 吐首字（TTFT 1200ms），16000ms 结算 100 tokens（2000ms -> 50 tok/s）
+	// 第 2 步：以最后一个 tool_result（12800ms）为起点，14000ms 吐首字（TTFT 1200ms），16000ms 结算 100 tokens（端到端 3200ms）
 	tr.ObserveAt([]byte(`{"type":"stream_event","event":{"type":"message_start","message":{"id":"m2","model":"claude-opus-5-5","usage":{"input_tokens":2000}}}}`), 13950)
 	tr.ObserveAt([]byte(`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"完成"}}}`), 14000)
 	tr.ObserveAt([]byte(`{"type":"stream_event","event":{"type":"message_delta","usage":{"output_tokens":100}}}`), 16000)
@@ -135,12 +141,12 @@ func TestClaudeStreamTimingSingleAndMultiStep(t *testing.T) {
 	// 两步 TTFT 800 + 1200 -> 均值 1000ms
 	eqPtr(t, "turn avg ttft", turn.AvgTTFTMs(), 1000)
 	eqPtr(t, "total avg ttft", snap.AvgTTFTMs, 1000)
-	// 两步 decode 加权平均：(100 + 100) / (1.0s + 2.0s) = 66.6667 tok/s（绝不能把 10s 工具时间算进去）
-	if turn.TokensPerSecond() == nil || math.Abs(*turn.TokensPerSecond()-200.0/3.0) > 0.01 {
-		t.Fatalf("turn tps = %v, want ~66.67", turn.TokensPerSecond())
+	// 两步端到端加权平均：(100 + 100) / (1.8s + 3.2s) = 40.0 tok/s（含两步 TTFT，绝不含 10s 工具等待）
+	if turn.TokensPerSecond() == nil || math.Abs(*turn.TokensPerSecond()-40.0) > 0.01 {
+		t.Fatalf("turn tps = %v, want 40.0", turn.TokensPerSecond())
 	}
-	if snap.TokensPerSecond == nil || math.Abs(*snap.TokensPerSecond-200.0/3.0) > 0.01 {
-		t.Fatalf("total tps = %v, want ~66.67", snap.TokensPerSecond)
+	if snap.TokensPerSecond == nil || math.Abs(*snap.TokensPerSecond-40.0) > 0.01 {
+		t.Fatalf("total tps = %v, want 40.0", snap.TokensPerSecond)
 	}
 }
 
@@ -152,8 +158,8 @@ func TestClaudeStreamTimingFiltersSubagentsCompactionAndShortDecode(t *testing.T
 	tr.ObserveAt([]byte(`{"type":"system","subtype":"status","status":"compacting"}`), 2000)
 	tr.ObserveAt([]byte(`{"type":"stream_event","event":{"type":"message_start","message":{"id":"m1"}}}`), 9000)
 	tr.ObserveAt([]byte(`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"hi"}}}`), 9100)
-	// 低于 50ms 的极短解码（20ms）应被过滤，避免单包落盘算出异常高的 tok/s
-	tr.ObserveAt([]byte(`{"type":"stream_event","event":{"type":"message_delta","usage":{"output_tokens":30}}}`), 9120)
+	// 低于 500ms 的极短解码（400ms）应被过滤，避免单包落盘算出异常高的 tok/s
+	tr.ObserveAt([]byte(`{"type":"stream_event","event":{"type":"message_delta","usage":{"output_tokens":30}}}`), 9500)
 	// 子代理流式事件不应污染主对话计时
 	tr.ObserveAt([]byte(`{"type":"stream_event","parent_tool_use_id":"tool-1","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"sub"}}}`), 9200)
 	tr.ObserveAt([]byte(`{"type":"stream_event","parent_tool_use_id":"tool-1","event":{"type":"message_delta","usage":{"output_tokens":500}}}`), 10200)
@@ -231,4 +237,73 @@ func TestClaudeEmptyToolUseStartWaitsForFirstTokenDelta(t *testing.T) {
 		t.Fatal("首个非空 input_json_delta 应触发首字延迟记录")
 	}
 	eqPtr(t, "tool input delta ttft", tr.Snapshot(nil).AvgTTFTMs, 900)
+}
+
+func TestSilentToolStepBusThresholdAndHistoryTimingThought(t *testing.T) {
+	t.Run("静默直调工具步不丢失端到端耗时且不因并发刷起点误算", func(t *testing.T) {
+		var timer StepTimer
+		timer.MarkRequestStart(1000)
+		// 并发工具结果刷新起点，不应产生虚假空等
+		timer.MarkRequestStart(2000)
+		// 静默直调工具（无文本/思考分片），15s 后锁尾
+		timer.LockEnd(17000)
+		got := timer.Settle(17200, 1500)
+		if got.DecodeMs != 15000 || got.DecodeTokens != 1500 {
+			t.Fatalf("静默工具步端到端计时 = %+v, want DecodeMs=15000 DecodeTokens=1500", got)
+		}
+		if tps, ok := got.TokensPerSecondValue(); !ok || math.Abs(tps-100) > 0.01 {
+			t.Fatalf("静默工具步速率 = (%v, %v), want 100", tps, ok)
+		}
+	})
+
+	t.Run("busStepTiming 严格遵守 500ms 下限", func(t *testing.T) {
+		tr := New()
+		tr.SetExternalTiming(true)
+		tr.ObserveBusFrame(
+			bridgeproto.Frame{Header: bridgeproto.Header{Harness: bridgeproto.HarnessAgy}},
+			bridgeproto.UsageUpdateBody{
+				Model:  "gemini-4-neon",
+				Timing: &bridgeproto.StepTiming{TTFTMs: 900, DurationMs: 300, OutputTokens: 400},
+			},
+			0,
+		)
+		snap := tr.Snapshot(nil)
+		eqPtr(t, "short bus step keeps ttft", snap.AvgTTFTMs, 900)
+		if snap.TokensPerSecond != nil {
+			t.Fatalf("300ms 短步应被 500ms 下限过滤，实际 %v", *snap.TokensPerSecond)
+		}
+	})
+
+	t.Run("历史回放恢复 ThoughtTokens、TTFT 与端到端 tok/s", func(t *testing.T) {
+		tr := New()
+		tr.BeginHistoryTurn("u1")
+		tr.ObserveHistory([]byte(`{"type":"assistant","timing":{"ttft_ms":1200,"ttft_steps":1,"decode_ms":4000,"decode_tokens":400},"message":{"id":"m1","model":"gemini-4-neon","usage":{"input_tokens":5000,"cache_read_input_tokens":20000,"output_tokens":400,"thought_tokens":160}}}`))
+		tr.FinishHistory()
+		snap := tr.Snapshot(nil)
+		if snap.TotalThoughtTokens != 160 || len(snap.Turns) != 1 || snap.Turns[0].ThoughtTokens != 160 {
+			t.Fatalf("历史 ThoughtTokens 未恢复: total=%d turns=%+v", snap.TotalThoughtTokens, snap.Turns)
+		}
+		eqPtr(t, "history ttft", snap.AvgTTFTMs, 1200)
+		if snap.TokensPerSecond == nil || math.Abs(*snap.TokensPerSecond-100) > 0.01 {
+			t.Fatalf("history tps = %v, want 100", snap.TokensPerSecond)
+		}
+
+		// 磁盘基线包含已结算 thought 后，外部轮询同值不得双算，增量才累加
+		tr.SetExternalBaselineWithThought(Tokens{Input: 5000, CacheRead: 20000, Output: 400}, 160, nil, 0)
+		tr.SetExternalUsage(ExternalUsage{
+			MainTotal:         Tokens{Input: 5000, CacheRead: 20000, Output: 400},
+			MainThoughtTokens: 160,
+		})
+		if got := tr.Snapshot(nil).TotalThoughtTokens; got != 160 {
+			t.Fatalf("同基线外部轮询后 TotalThoughtTokens = %d, want 160", got)
+		}
+		tr.SetExternalUsage(ExternalUsage{
+			MainTotal:          Tokens{Input: 6000, CacheRead: 20000, Output: 500},
+			MainThoughtTokens:  220,
+			ChildThoughtTokens: 40,
+		})
+		if got := tr.Snapshot(nil).TotalThoughtTokens; got != 260 {
+			t.Fatalf("新增思考后 TotalThoughtTokens = %d, want 260", got)
+		}
+	})
 }

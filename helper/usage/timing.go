@@ -2,11 +2,11 @@ package usage
 
 import "math"
 
-// minDecodeMs 是单步纯解码计时的最低门槛（毫秒）：低于此值通常是单包/非流式瞬间落盘，不计入 tok/s。
-const minDecodeMs = 50
+// minDecodeMs 是单步端到端模型计时的最低门槛（毫秒）：低于此值通常是极短单包/非流式瞬间落盘，不计入 tok/s。
+const minDecodeMs = 500
 
 // StepTiming 是一次或多次主对话模型生成步的原始计时累计量。
-// 跨步、跨轮一律合并原始量再求均：TTFT 按步数算术平均，tok/s 按总输出 token 除以总解码耗时加权平均。
+// 跨步、跨轮一律合并原始量再求均：TTFT 按步数算术平均，tok/s 按总输出 token 除以总端到端模型步耗时（含 TTFT，不含工具等待）加权平均。
 type StepTiming struct {
 	TTFTMs       int64 `json:"ttft_ms,omitempty"`
 	TTFTSteps    int   `json:"ttft_steps,omitempty"`
@@ -80,6 +80,7 @@ func NewDecodeStep(decodeMs, outputTokens int64) StepTiming {
 // StepClock 追踪单次主对话模型步的请求起点、首字时刻、末包时刻与锁尾时刻（Unix 毫秒）。
 type StepClock struct {
 	reqStartMs   int64
+	stepStartMs  int64
 	firstTokenMs int64
 	lastTokenMs  int64
 	streamEndMs  int64
@@ -91,11 +92,13 @@ func (c *StepClock) SetRequestStart(now int64) {
 		return
 	}
 	c.reqStartMs = now
+	c.stepStartMs = now
 }
 
 // ClearRequestStart 清空待匹配首字的请求起点（如进入压缩期间）。
 func (c *StepClock) ClearRequestStart() {
 	c.reqStartMs = 0
+	c.stepStartMs = 0
 }
 
 // Active 报告当前步是否已收到首个输出分片。
@@ -104,7 +107,7 @@ func (c *StepClock) Active() bool { return c.firstTokenMs > 0 }
 // Ended 报告当前步是否已锁定流式结束时刻。
 func (c *StepClock) Ended() bool { return c.streamEndMs > 0 }
 
-// RecordToken 记录一次内容分片到达；首个分片若匹配到 reqStartMs 则返回该步 TTFT 样本并清空起点。
+// RecordToken 记录一次内容分片到达；首个分片若匹配到 reqStartMs 则返回该步 TTFT 样本并清空待匹配起点（stepStartMs 保留供端到端步耗时计算）。
 func (c *StepClock) RecordToken(now int64) StepTiming {
 	if now <= 0 {
 		return StepTiming{}
@@ -114,9 +117,13 @@ func (c *StepClock) RecordToken(now int64) StepTiming {
 		c.lastTokenMs = now
 		c.streamEndMs = 0
 		if c.reqStartMs > 0 && now >= c.reqStartMs {
+			c.stepStartMs = c.reqStartMs
 			ttft := NewTTFTStep(now - c.reqStartMs)
 			c.reqStartMs = 0
 			return ttft
+		}
+		if c.stepStartMs <= 0 {
+			c.stepStartMs = now
 		}
 		return StepTiming{}
 	}
@@ -126,34 +133,47 @@ func (c *StepClock) RecordToken(now int64) StepTiming {
 	return StepTiming{}
 }
 
-// LockEnd 锁定当前流式解码的结束时刻（例如工具调用开始或 message_stop 时），防止后续等待混入解码耗时。
+// LockEnd 锁定当前模型步的结束时刻（例如工具调用开始或 message_stop 时），防止后续工具等待混入耗时。
+// 静默直调工具步（未收到流式文本/思考分片但已有 stepStartMs）同样允许锁定。
 func (c *StepClock) LockEnd(now int64) {
-	if c.firstTokenMs > 0 && c.streamEndMs == 0 && now > 0 {
+	if c.stepStartMs <= 0 && c.reqStartMs > 0 {
+		c.stepStartMs = c.reqStartMs
+	}
+	if (c.firstTokenMs > 0 || c.stepStartMs > 0) && c.streamEndMs == 0 && now > 0 {
 		c.streamEndMs = max(c.lastTokenMs, now)
 	}
 }
 
-// LockLastToken 以最后一次分片到达时刻锁定流式解码结束时刻（用于空闲超时收尾，避免把空闲等待计入解码耗时）。
+// LockLastToken 以最后一次分片到达时刻锁定结束时刻（用于空闲超时收尾，避免把空闲等待计入耗时）。
 func (c *StepClock) LockLastToken() {
 	if c.firstTokenMs > 0 && c.streamEndMs == 0 && c.lastTokenMs > 0 {
 		c.streamEndMs = c.lastTokenMs
 	}
 }
 
-// DecodeMs 返回当前步截至 now（或已锁定的 streamEndMs）的纯解码毫秒数；尚未吐字时返回 0。
+// DecodeMs 返回当前模型步截至 now（或已锁定的 streamEndMs）的端到端毫秒数（含 TTFT，不含工具等待）；
+// 既无输出分片也未锁尾时返回 0，避免并发刷新请求起点时误算空等。
 func (c *StepClock) DecodeMs(now int64) int64 {
-	if c.firstTokenMs <= 0 {
+	if c.firstTokenMs <= 0 && c.streamEndMs <= 0 {
+		return 0
+	}
+	start := c.stepStartMs
+	if start <= 0 {
+		start = c.firstTokenMs
+	}
+	if start <= 0 {
 		return 0
 	}
 	end := c.streamEndMs
 	if end <= 0 {
 		end = max(c.lastTokenMs, now)
 	}
-	return max(end-c.firstTokenMs, 0)
+	return max(end-start, 0)
 }
 
-// ResetStream 重置当前步的流式时间戳，保留 reqStartMs。
+// ResetStream 重置当前步的流式时间戳与步起点，保留未消费的 reqStartMs。
 func (c *StepClock) ResetStream() {
+	c.stepStartMs = 0
 	c.firstTokenMs = 0
 	c.lastTokenMs = 0
 	c.streamEndMs = 0
@@ -208,8 +228,18 @@ func (t *StepTimer) TakeTTFT() StepTiming {
 }
 
 // Settle 结算本次上报覆盖的所有片段，包括输出为零的情况。
+// 若模型静默产出输出 token 且期间未推任何流片或工具锁尾，回退用 now - stepStartMs 兜底端到端耗时。
 func (t *StepTimer) Settle(now, outputTokens int64) StepTiming {
-	t.finishStream(now)
+	start := t.clock.stepStartMs
+	if start <= 0 {
+		start = t.clock.reqStartMs
+	}
+	if outputTokens > 0 && t.decodeMs == 0 && !t.clock.Active() && !t.clock.Ended() && start > 0 && now > start {
+		t.decodeMs += now - start
+		t.clock.Reset()
+	} else {
+		t.finishStream(now)
+	}
 	out := t.TakeTTFT().Add(NewDecodeStep(t.decodeMs, outputTokens))
 	t.decodeMs = 0
 	return out

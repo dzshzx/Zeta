@@ -613,6 +613,13 @@ func (b *timelineBuilder) consumeTokenCount(ts int64, raw json.RawMessage) {
 		Tier: b.tl.Speed, AtMs: ts, AutoApproved: b.autoReview,
 		Last: ev.Info.LastTokenUsage.tokens(), Total: ev.Info.TotalTokenUsage.tokens(),
 	}
+	if ev.Info.LastTokenUsage != nil && ev.Info.LastTokenUsage.ReasoningOutputTokens > 0 {
+		sample.ThoughtTokens = ev.Info.LastTokenUsage.ReasoningOutputTokens
+	}
+	if ev.Info.TotalTokenUsage != nil && ev.Info.TotalTokenUsage.ReasoningOutputTokens > 0 {
+		v := ev.Info.TotalTokenUsage.ReasoningOutputTokens
+		sample.TotalThoughtTokens = &v
+	}
 	if sample.Last != nil && sample.Last.Total() > 0 {
 		b.lastContextTokens = sample.Last.Total()
 	} else if sample.Total != nil && sample.Total.Total() > 0 && b.lastContextTokens == 0 {

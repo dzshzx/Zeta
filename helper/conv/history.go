@@ -27,17 +27,22 @@ type HistoryRequest struct {
 
 // HistoryUsageBaseline 是历史载入时刻磁盘主会话与子会话的全量基线，用于避免实时轮询与历史重复计算。
 type HistoryUsageBaseline struct {
-	Main     usage.Tokens
-	Children map[string]usage.Tokens
+	Main         usage.Tokens
+	MainThought  int64
+	Children     map[string]usage.Tokens
+	ChildThought int64
 }
 
 // SessionHistoryUsage 是历史回放时按子会话统计出的用量及主会话基线（agy 与 Codex 共用）。
 // ByCall 按调用标识、Unmatched 与 ChildModels 按模型名归集；每个 [3]int64 依次为未缓存输入、输出、缓存读取。
 type SessionHistoryUsage struct {
-	ByCall      map[string]map[string][3]int64
-	Unmatched   map[string][3]int64
-	MainTotal   [3]int64
-	ChildModels map[string][3]int64
+	ByCall         map[string]map[string][3]int64
+	Unmatched      map[string][3]int64
+	MainTotal      [3]int64
+	MainCacheWrite int64
+	MainThought    int64
+	ChildModels    map[string][3]int64
+	ChildThought   int64
 }
 
 // SubagentUsageModel 是子代理历史用量里单个模型的 token 计数。
@@ -332,7 +337,7 @@ func (c *Conversation) loadHistory(file string, needTitle bool) {
 func (c *Conversation) takeHistory(read historyRead, file string, withBaseline bool) {
 	c.usage.PrependHistory(read.usage())
 	if b := read.res.UsageBaseline; b != nil && withBaseline {
-		c.usage.SetExternalBaseline(b.Main, b.Children)
+		c.usage.SetExternalBaselineWithThought(b.Main, b.MainThought, b.Children, b.ChildThought)
 	}
 	c.earlier, c.earlierAnchor, c.earlierFile = read.res.Skipped, read.res.Anchor, file
 	c.todoSeed = read.res.TodoSeed

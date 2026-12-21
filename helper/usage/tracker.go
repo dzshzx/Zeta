@@ -37,6 +37,7 @@ type Tracker struct {
 	model             string
 	turns             []Turn
 	codexTotal        Tokens
+	codexThoughtTotal int64
 	codexTurn         string
 	liveTurnID        string
 	codexBilling      string
@@ -53,6 +54,7 @@ type Tracker struct {
 	historyTurn        []historyMessage
 	historyIndex       map[string]int
 	historyDuration    *int64
+	historyTiming      StepTiming
 	historyTurnID      string
 	historyTurnModel   string
 	historyTurnEffort  string
@@ -73,11 +75,15 @@ type Tracker struct {
 	// 外部磁盘用量账本（Antigravity 主会话进行中步数与全部子代理 / swarm 成员）：
 	// mainSettled 是已结算进历史或已完成实时轮次的主会话累计，extMainTotal/extMainModel 是最近从磁盘读取的结果；
 	// childBase 是打开会话加载历史时已覆盖的子会话按模型基线，extChildren 是最近从磁盘读取的全部子会话按模型累计。
-	mainSettled  Tokens
-	extMainTotal Tokens
-	extMainModel string
-	childBase    map[string]Tokens
-	extChildren  map[string]Tokens
+	mainSettled        Tokens
+	mainSettledThought int64
+	extMainTotal       Tokens
+	extMainThought     int64
+	extMainModel       string
+	childBase          map[string]Tokens
+	childThoughtBase   int64
+	extChildren        map[string]Tokens
+	extChildThought    int64
 
 	version       int
 	learnedModel  string
@@ -86,14 +92,17 @@ type Tracker struct {
 
 // ExternalUsage 是从磁盘会话记录实时汇总出的主会话与全部子会话（子代理、/swarm 成员及嵌套子代理）累计 token。
 type ExternalUsage struct {
-	MainTotal       Tokens
-	MainLatestModel string
-	Children        map[string]Tokens
+	MainTotal          Tokens
+	MainThoughtTokens  int64
+	MainLatestModel    string
+	Children           map[string]Tokens
+	ChildThoughtTokens int64
 }
 
 type historyMessage struct {
-	tokens Tokens
-	cost   *float64
+	tokens  Tokens
+	thought int64
+	cost    *float64
 }
 
 type liveMessage struct {
@@ -302,9 +311,15 @@ func (t *Tracker) ObserveBusFrame(f bridgeproto.Frame, body bridgeproto.Body, no
 			}
 			if b.LastUsage != nil {
 				cu.Last = busTokensPtr(b.LastUsage)
+				if b.LastUsage.ThoughtTokens > 0 {
+					cu.ThoughtTokens = b.LastUsage.ThoughtTokens
+				}
 			}
 			if b.TotalUsage != nil {
 				cu.Total = busTokensPtr(b.TotalUsage)
+				if b.TotalUsage.ThoughtTokens > 0 {
+					cu.TotalThoughtTokens = ptr(b.TotalUsage.ThoughtTokens)
+				}
 			}
 			if b.Timing != nil {
 				st := busStepTiming(*b.Timing)
@@ -415,14 +430,17 @@ func (t *Tracker) ObserveBusFrame(f bridgeproto.Frame, body bridgeproto.Body, no
 			turn.addTiming(t.liveTiming)
 			t.turns = append(t.turns, turn)
 			t.mainSettled = t.mainSettled.Add(own)
+			t.mainSettledThought += thought
 			t.liveTiming = StepTiming{}
 			t.pendingCompact = false
 			t.pendingError = false
 			t.liveTurnStartMs = 0
-		} else if b.IsError {
+		} else if b.IsError || b.Outcome == bridgeproto.OutcomeCancelled {
 			t.liveTiming = StepTiming{}
-			t.pendingError = true
 			t.liveTurnStartMs = 0
+			if b.IsError {
+				t.pendingError = true
+			}
 		}
 		return t.changed()
 	case bridgeproto.CompactBoundaryBody:
@@ -442,7 +460,7 @@ func (t *Tracker) ObserveBusFrame(f bridgeproto.Frame, body bridgeproto.Body, no
 		if t.codexTotal.Total() > 0 {
 			t.modelWindow = nil
 		}
-		t.codexTotal, t.codexTurn, t.legacyResumeTurn = Tokens{}, "", ""
+		t.codexTotal, t.codexThoughtTotal, t.codexTurn, t.legacyResumeTurn = Tokens{}, 0, "", ""
 		t.liveTurnID = ""
 		t.pendingCompact = false
 		t.pendingError = false
@@ -450,9 +468,11 @@ func (t *Tracker) ObserveBusFrame(f bridgeproto.Frame, body bridgeproto.Body, no
 		clear(t.liveMsgs)
 		t.liveTiming = StepTiming{}
 		t.resetClaudeTurn()
-		t.mainSettled, t.extMainTotal, t.extMainModel = Tokens{}, Tokens{}, ""
+		t.mainSettled, t.mainSettledThought, t.extMainTotal, t.extMainThought, t.extMainModel = Tokens{}, 0, Tokens{}, 0, ""
 		clear(t.childBase)
+		t.childThoughtBase = 0
 		clear(t.extChildren)
+		t.extChildThought = 0
 		return t.changed()
 	}
 	return false
@@ -482,12 +502,10 @@ func busTokensPtr(u *bridgeproto.TokenUsage) *Tokens {
 func busStepTiming(st bridgeproto.StepTiming) StepTiming {
 	var out StepTiming
 	if st.TTFTMs > 0 {
-		out.TTFTMs = st.TTFTMs
-		out.TTFTSteps = 1
+		out = out.Add(NewTTFTStep(st.TTFTMs))
 	}
 	if st.DurationMs > 0 && st.OutputTokens > 0 {
-		out.DecodeMs = st.DurationMs
-		out.DecodeTokens = st.OutputTokens
+		out = out.Add(NewDecodeStep(st.DurationMs, st.OutputTokens))
 	}
 	return out
 }
@@ -561,7 +579,7 @@ func (t *Tracker) observeEvent(e event, now int64) bool {
 		if t.codexTotal.Total() > 0 {
 			t.modelWindow = nil
 		}
-		t.codexTotal, t.codexTurn, t.legacyResumeTurn = Tokens{}, "", ""
+		t.codexTotal, t.codexThoughtTotal, t.codexTurn, t.legacyResumeTurn = Tokens{}, 0, "", ""
 		t.liveTurnID = ""
 		t.pendingCompact = false
 		t.pendingError = false
@@ -569,9 +587,11 @@ func (t *Tracker) observeEvent(e event, now int64) bool {
 		clear(t.liveMsgs)
 		t.liveTiming = StepTiming{}
 		t.resetClaudeTurn()
-		t.mainSettled, t.extMainTotal, t.extMainModel = Tokens{}, Tokens{}, ""
+		t.mainSettled, t.mainSettledThought, t.extMainTotal, t.extMainThought, t.extMainModel = Tokens{}, 0, Tokens{}, 0, ""
 		clear(t.childBase)
+		t.childThoughtBase = 0
 		clear(t.extChildren)
+		t.extChildThought = 0
 		return t.changed()
 	}
 	return false
@@ -1040,6 +1060,9 @@ func (t *Tracker) ObserveHistory(line []byte) {
 				t.historyTurnEndMs = e.TimestampMs
 			}
 		}
+		if e.Timing != nil && !e.Timing.Empty() {
+			t.historyTiming = t.historyTiming.Add(*e.Timing)
+		}
 		t.historyMessage(e.Message)
 	case "subagent_usage":
 		t.historySubagent(e.ToolUseID, e.Models)
@@ -1090,7 +1113,7 @@ func (t *Tracker) historyMessage(m *message) {
 	if id == "" {
 		id = "m" + strconv.Itoa(len(t.historyTurn))
 	}
-	t.addHistoryMessage(id, historyMessage{tokens, cost})
+	t.addHistoryMessage(id, historyMessage{tokens: tokens, thought: m.Usage.thoughtTokens(), cost: cost})
 	if tokens.Total() > 0 {
 		t.contextTokens = ptr(tokens.Total())
 		t.estimated = false
@@ -1116,7 +1139,7 @@ func (t *Tracker) historySubagent(toolUseID string, models []subagentModel) {
 		if m.Usage != nil && m.Usage.Speed != "" {
 			key += ":" + m.Usage.Speed
 		}
-		t.addHistoryMessage(key, historyMessage{tokens, cost})
+		t.addHistoryMessage(key, historyMessage{tokens: tokens, thought: m.Usage.thoughtTokens(), cost: cost})
 	}
 }
 
@@ -1152,6 +1175,7 @@ func (t *Tracker) observeHistoryDuration(ms int64) {
 func (t *Tracker) flushHistoryTurn() {
 	if len(t.historyTurn) == 0 {
 		t.historyDuration = nil
+		t.historyTiming = StepTiming{}
 		t.historyTurnModel = ""
 		t.historyTurnEffort = ""
 		t.historyTurnStartMs = 0
@@ -1159,9 +1183,11 @@ func (t *Tracker) flushHistoryTurn() {
 		return
 	}
 	var tokens Tokens
+	var thought int64
 	cost := ptr(0.0)
 	for _, m := range t.historyTurn {
 		tokens = tokens.Add(m.tokens)
+		thought += m.thought
 		if m.cost == nil || cost == nil {
 			cost = nil
 		} else {
@@ -1169,6 +1195,7 @@ func (t *Tracker) flushHistoryTurn() {
 		}
 	}
 	dur := t.historyDuration
+	timing := t.historyTiming
 	turnID := t.historyTurnID
 	model := cmp.Or(t.historyTurnModel, t.model)
 	effort := t.historyTurnEffort
@@ -1176,15 +1203,17 @@ func (t *Tracker) flushHistoryTurn() {
 	endMs := t.historyTurnEndMs
 	t.historyTurn = t.historyTurn[:0]
 	t.historyDuration = nil
+	t.historyTiming = StepTiming{}
 	t.historyTurnModel = ""
 	t.historyTurnEffort = ""
 	t.historyTurnStartMs = 0
 	t.historyTurnEndMs = 0
 	clear(t.historyIndex)
-	if tokens.Total() > 0 {
-		t.turns = append(t.turns, Turn{
+	if tokens.Total() > 0 || thought > 0 {
+		turn := Turn{
 			TurnID:          turnID,
 			Tokens:          tokens,
+			ThoughtTokens:   thought,
 			CostUSD:         cost,
 			DurationMs:      dur,
 			CostEstimated:   cost != nil,
@@ -1194,7 +1223,9 @@ func (t *Tracker) flushHistoryTurn() {
 			EndedAtMs:       endMs,
 			CompactedBefore: t.pendingCompact,
 			PrevError:       t.pendingError,
-		})
+		}
+		turn.addTiming(timing)
+		t.turns = append(t.turns, turn)
 		t.pendingCompact = false
 		t.pendingError = false
 	}
@@ -1203,7 +1234,7 @@ func (t *Tracker) flushHistoryTurn() {
 // PrependHistory 把载入的历史接到前面：历史的轮次在前；上下文占用、模型以已经收到的实时数据为准。
 func (t *Tracker) PrependHistory(history *Tracker) {
 	if t.codexTurn == "" && history.codexTotal.Total() > 0 {
-		t.codexTotal, t.codexTurn = history.codexTotal, history.codexTurn
+		t.codexTotal, t.codexThoughtTotal, t.codexTurn = history.codexTotal, history.codexThoughtTotal, history.codexTurn
 		t.legacyResumeTurn = history.legacyResumeTurn
 	}
 	if t.modelWindow == nil {
@@ -1244,24 +1275,41 @@ func (t *Tracker) PrependHistory(history *Tracker) {
 
 // SetExternalBaseline 记下首次载入历史时磁盘主会话与子会话已存在的累计基线，防止实时轮询与历史重复计算。
 func (t *Tracker) SetExternalBaseline(mainTotal Tokens, children map[string]Tokens) {
+	t.SetExternalBaselineWithThought(mainTotal, 0, children, 0)
+}
+
+// SetExternalBaselineWithThought 记下首次载入历史时磁盘主会话与子会话的累计基线（含思考 token），防止实时轮询重复计算。
+func (t *Tracker) SetExternalBaselineWithThought(mainTotal Tokens, mainThought int64, children map[string]Tokens, childThought int64) {
 	if mainTotal.Total() > 0 {
 		t.mainSettled = t.mainSettled.Add(mainTotal)
+	}
+	if mainThought > 0 {
+		t.mainSettledThought += mainThought
 	}
 	if len(children) > 0 {
 		t.childBase = maps.Clone(children)
 	}
-	if t.extMainTotal.Total() > 0 || len(t.extChildren) > 0 {
+	if childThought > 0 {
+		t.childThoughtBase = childThought
+	}
+	if t.extMainTotal.Total() > 0 || t.extMainThought > 0 || len(t.extChildren) > 0 || t.extChildThought > 0 {
 		t.changed()
 	}
 }
 
 // SetExternalUsage 更新外部磁盘记录实时统计到的主会话与子会话累计用量；无变化时返回 false。
 func (t *Tracker) SetExternalUsage(u ExternalUsage) bool {
-	if u.MainTotal == t.extMainTotal && u.MainLatestModel == t.extMainModel && maps.Equal(u.Children, t.extChildren) {
+	if u.MainTotal == t.extMainTotal &&
+		u.MainThoughtTokens == t.extMainThought &&
+		u.MainLatestModel == t.extMainModel &&
+		u.ChildThoughtTokens == t.extChildThought &&
+		maps.Equal(u.Children, t.extChildren) {
 		return false
 	}
 	t.extMainTotal = u.MainTotal
+	t.extMainThought = max(int64(0), u.MainThoughtTokens)
 	t.extMainModel = u.MainLatestModel
+	t.extChildThought = max(int64(0), u.ChildThoughtTokens)
 	if len(u.Children) == 0 {
 		t.extChildren = nil
 	} else {
@@ -1309,6 +1357,12 @@ func (t *Tracker) addLiveExtras(u *Usage) {
 	addEstimatedExtra(u, cmp.Or(t.extMainModel, t.model), t.extMainTotal.Sub(t.mainSettled))
 	for model, cur := range t.extChildren {
 		addEstimatedExtra(u, model, cur.Sub(t.childBase[model]))
+	}
+	if d := t.extMainThought - t.mainSettledThought; d > 0 {
+		u.TotalThoughtTokens += d
+	}
+	if d := t.extChildThought - t.childThoughtBase; d > 0 {
+		u.TotalThoughtTokens += d
 	}
 }
 

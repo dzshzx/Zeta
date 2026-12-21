@@ -273,6 +273,7 @@ func ReadTimeline(path string) (*Timeline, error) {
 	if agyDir, sid, ok := ParseTranscriptPath(path); ok {
 		tb.agyDir = agyDir
 		tb.sessionID = sid
+		tb.dbTelemetry = readConvDBTelemetry(agyDir, sid)
 		zmeta := ReadZetaMeta(agyDir, sid)
 		tb.tl.Model = zmeta.Model
 		tb.tl.Effort = zmeta.Effort
@@ -293,6 +294,7 @@ func ReadTimeline(path string) (*Timeline, error) {
 type timelineBuilder struct {
 	agyDir       string
 	sessionID    string
+	dbTelemetry  *convDBTelemetry
 	mcp          *mcpNameResolver
 	tl           *Timeline
 	imagesByIdx  map[int][]SavedImage
@@ -379,6 +381,10 @@ func (tb *timelineBuilder) applyUserInput(st rawStep, owner string) {
 }
 
 func (tb *timelineBuilder) applyPlanner(st rawStep, owner string) {
+	dbStep, hasDB := tb.dbTelemetry.Step(st.StepIndex)
+	if hasDB {
+		st = mergeConvDBStep(st, dbStep)
+	}
 	worker := isInternalWorkerModel(st.Model)
 	if worker {
 		st.Effort = ""
@@ -387,7 +393,7 @@ func (tb *timelineBuilder) applyPlanner(st rawStep, owner string) {
 		}
 	}
 	tb.pendingCalls.push(tb.sessionID, st)
-	ev, ok := plannerEventFor(st, tb.sessionID, tb.mcp)
+	ev, ok := plannerEventFor(st, tb.sessionID, tb.mcp, dbStep, hasDB)
 	if !ok {
 		return
 	}
@@ -563,9 +569,9 @@ func plannerMessageFor(st rawStep, sessionID string, mcp *mcpNameResolver) (tran
 	}, ts
 }
 
-func plannerEventFor(st rawStep, sessionID string, mcp *mcpNameResolver) (conv.HistoryEvent, bool) {
+func plannerEventFor(st rawStep, sessionID string, mcp *mcpNameResolver, dbStep convDBStepTelemetry, hasDB bool) (conv.HistoryEvent, bool) {
 	msg, ts := plannerMessageFor(st, sessionID, mcp)
-	usage := stepUsage(st)
+	usage, outTok := stepUsage(st)
 	if len(msg.Content.Blocks) == 0 && usage == nil {
 		return conv.HistoryEvent{}, false
 	}
@@ -591,8 +597,26 @@ func plannerEventFor(st rawStep, sessionID string, mcp *mcpNameResolver) (conv.H
 		if effort != "" {
 			raw["effort"] = effort
 		}
-		if stepTS := parseISOMillis(st.CreatedAt); stepTS > 0 {
+		stepTS := parseISOMillis(st.CreatedAt)
+		if stepTS <= 0 && hasDB && dbStep.CreatedAtMs > 0 {
+			stepTS = dbStep.CreatedAtMs
+		}
+		if stepTS > 0 {
 			raw["timestamp_ms"] = stepTS
+		}
+		if hasDB {
+			timing := map[string]any{}
+			if dbStep.TTFTMs > 0 {
+				timing["ttft_ms"] = dbStep.TTFTMs
+				timing["ttft_steps"] = 1
+			}
+			if dbStep.DurationMs >= 500 && outTok > 0 {
+				timing["decode_ms"] = dbStep.DurationMs
+				timing["decode_tokens"] = outTok
+			}
+			if len(timing) > 0 {
+				raw["timing"] = timing
+			}
 		}
 		ev.Raw = fsutil.MarshalRaw(raw)
 	}
@@ -667,17 +691,54 @@ func NormalizeUsage(input, output, cacheRead, cacheWrite, thought int64) (inTok,
 	return inTok, outTok, cRead, cWrite
 }
 
-func stepUsage(st rawStep) map[string]any {
-	inTok, outTok, cacheRead, cacheWrite := NormalizeUsage(st.InputTokens, st.OutputTokens, st.CacheReadTokens, 0, st.ThoughtTokens)
-	if inTok <= 0 && outTok <= 0 && cacheRead <= 0 {
-		return nil
+func rawStepCacheWrite(st rawStep) int64 {
+	cw := max(int64(0), st.CacheWriteTokens)
+	if cw == 0 {
+		cw = max(int64(0), st.CacheWrite5mTokens) + max(int64(0), st.CacheWrite1hTokens)
 	}
-	return map[string]any{
+	return cw
+}
+
+func isAliasOrMissingModel(model string) bool {
+	m := strings.ToLower(strings.TrimSpace(model))
+	return m == "" || m == "auto" || strings.HasSuffix(m, "-default") || isInternalWorkerModel(model)
+}
+
+func mergeConvDBStep(st rawStep, dbStep convDBStepTelemetry) rawStep {
+	if st.InputTokens <= 0 && dbStep.InputTokens > 0 {
+		st.InputTokens = dbStep.InputTokens
+	}
+	if st.OutputTokens <= 0 && dbStep.OutputTokens > 0 {
+		st.OutputTokens = dbStep.OutputTokens
+	}
+	if st.CacheReadTokens <= 0 && dbStep.CacheReadTokens > 0 {
+		st.CacheReadTokens = dbStep.CacheReadTokens
+	}
+	if st.ThoughtTokens <= 0 && dbStep.ThinkingTokens > 0 {
+		st.ThoughtTokens = dbStep.ThinkingTokens
+	}
+	if isAliasOrMissingModel(st.Model) && realModelName(dbStep.ResponseModel) && !isInternalWorkerModel(dbStep.ResponseModel) {
+		st.Model = dbStep.ResponseModel
+	}
+	return st
+}
+
+func stepUsage(st rawStep) (map[string]any, int64) {
+	inTok, outTok, cacheRead, cacheWrite := NormalizeUsage(st.InputTokens, st.OutputTokens, st.CacheReadTokens, rawStepCacheWrite(st), st.ThoughtTokens)
+	thought := max(int64(0), st.ThoughtTokens)
+	if inTok <= 0 && outTok <= 0 && cacheRead <= 0 && cacheWrite <= 0 && thought <= 0 {
+		return nil, 0
+	}
+	out := map[string]any{
 		"input_tokens":                inTok,
 		"output_tokens":               outTok,
 		"cache_read_input_tokens":     cacheRead,
 		"cache_creation_input_tokens": cacheWrite,
 	}
+	if thought > 0 {
+		out["thought_tokens"] = thought
+	}
+	return out, outTok
 }
 
 func genericToolResultMessage(callID, status, output string, images []string) transcript.Message {

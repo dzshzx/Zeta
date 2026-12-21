@@ -56,9 +56,41 @@ func TestAgyBridgeStepTimingPerStepUsageUpdateAndFallback(t *testing.T) {
 	if snap.AvgTTFTMs == nil || *snap.AvgTTFTMs != 1000 {
 		t.Fatalf("AvgTTFTMs = %v, want 1000", snap.AvgTTFTMs)
 	}
-	// tok/s: (100 + 100) / (1.0s + 2.0s) = 66.67 tok/s（不含 5s 工具耗时）
-	if snap.TokensPerSecond == nil || math.Abs(*snap.TokensPerSecond-200.0/3.0) > 0.01 {
-		t.Fatalf("TokensPerSecond = %v, want ~66.67", snap.TokensPerSecond)
+	// 端到端 tok/s: (100 + 100) / ((0.6+1.0)s + (1.4+2.0)s) = 200 / 5.0s = 40.0 tok/s（含 TTFT，不含 5s 工具耗时）
+	if snap.TokensPerSecond == nil || math.Abs(*snap.TokensPerSecond-40.0) > 0.01 {
+		t.Fatalf("TokensPerSecond = %v, want 40.0", snap.TokensPerSecond)
+	}
+}
+
+func TestAgyBridgeSilentBufferedToolCallE2E(t *testing.T) {
+	now := time.Unix(1700000000, 0)
+	var out, acp bytes.Buffer
+	b := newTestBridge(&out, &acp)
+	b.SetNowFunc(func() time.Time { return now })
+	b.SetSessionID("s-silent")
+	b.currentModel = "gemini-4-neon"
+
+	ts := b.newTurnStream()
+	b.curStream = ts
+	// 模拟整块缓冲 tool call：发请求后 15s 才一次性收到工具调用，无文本/思考流片，输出 1500 tokens -> 100 tok/s（不飙千级）
+	ts.timing.MarkRequestStart(now.UnixMilli())
+	now = now.Add(15 * time.Second)
+	b.onToolUpdate(json.RawMessage(`{"toolCallId":"tc-edit","title":"edit_file","status":"in_progress"}`))
+	now = now.Add(50 * time.Millisecond)
+	b.onUsageUpdate(json.RawMessage(`{"used":20000,"size":1000000,"_meta":{"antigravity":{"turnUsage":{"inputTokens":2000,"outputTokens":1500,"cachedReadTokens":18000,"thoughtTokens":40}}}}`))
+	b.emitPromptResultWithTiming("s-silent", acpPromptResult{
+		StopReason: "end_turn",
+		Usage:      &acpUsage{InputTokens: 2000, OutputTokens: 1500, CachedReadTokens: 18000, ThoughtTokens: 40},
+	}, 15050, "", ts)
+
+	tracker := usage.New()
+	tracker.SetExternalTiming(true)
+	for _, line := range bytes.Split(bytes.TrimSpace(out.Bytes()), []byte("\n")) {
+		tracker.Observe(line)
+	}
+	snap := tracker.Snapshot(nil)
+	if snap.TokensPerSecond == nil || math.Abs(*snap.TokensPerSecond-100.0) > 0.01 {
+		t.Fatalf("整块工具调用端到端 tok/s = %v, want 100.0", snap.TokensPerSecond)
 	}
 }
 

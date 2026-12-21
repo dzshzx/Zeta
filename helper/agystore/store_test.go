@@ -133,19 +133,20 @@ func TestSummarizeTimelineRenameDeleteAndSubagent(t *testing.T) {
 }
 
 func TestStepUsageKeepsUncachedInputAndAvoidsDoubleCountingThought(t *testing.T) {
-	got := stepUsage(rawStep{
-		InputTokens:     9323,
-		CacheReadTokens: 25247,
-		OutputTokens:    413,
-		ThoughtTokens:   95,
+	got, outTok := stepUsage(rawStep{
+		InputTokens:        9323,
+		CacheReadTokens:    25247,
+		CacheWrite5mTokens: 120,
+		OutputTokens:       413,
+		ThoughtTokens:      95,
 	})
-	if got["input_tokens"] != int64(9323) || got["cache_read_input_tokens"] != int64(25247) ||
-		got["output_tokens"] != int64(413) || got["cache_creation_input_tokens"] != int64(0) {
-		t.Fatalf("stepUsage = %+v, want input=9323 cache_read=25247 output=413 cache_write=0", got)
+	if outTok != 413 || got["input_tokens"] != int64(9323) || got["cache_read_input_tokens"] != int64(25247) ||
+		got["output_tokens"] != int64(413) || got["cache_creation_input_tokens"] != int64(120) || got["thought_tokens"] != int64(95) {
+		t.Fatalf("stepUsage = (%+v, %d), want input=9323 cache_read=25247 cache_write=120 output=413 thought=95", got, outTok)
 	}
-	fallback := stepUsage(rawStep{InputTokens: 100, OutputTokens: 0, ThoughtTokens: 80})
-	if fallback["output_tokens"] != int64(80) {
-		t.Fatalf("stepUsage fallback = %+v, want output=80", fallback)
+	fallback, fbOut := stepUsage(rawStep{InputTokens: 100, OutputTokens: 0, ThoughtTokens: 80})
+	if fbOut != 80 || fallback["output_tokens"] != int64(80) || fallback["thought_tokens"] != int64(80) {
+		t.Fatalf("stepUsage fallback = (%+v, %d), want output=80 thought=80", fallback, fbOut)
 	}
 
 	agyDir := t.TempDir()
@@ -153,9 +154,9 @@ func TestStepUsageKeepsUncachedInputAndAvoidsDoubleCountingThought(t *testing.T)
 	writeTestTranscript(t, agyDir, childID,
 		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-28T07:00:01Z","model":"gemini-4-neon-high","input_tokens":-10,"cache_read_tokens":500,"output_tokens":0,"thought_tokens":80}`,
 	)
-	totals := sumDescendantTree(agyDir, childID, map[string]bool{})
-	if gotChild := totals["gemini-4-neon-high"]; gotChild != [3]int64{0, 80, 500} {
-		t.Fatalf("sumDescendantTree = %v, want [0 80 500]", gotChild)
+	totals, thought := sumDescendantTree(agyDir, childID, map[string]bool{})
+	if gotChild := totals["gemini-4-neon-high"]; gotChild != [3]int64{0, 80, 500} || thought != 80 {
+		t.Fatalf("sumDescendantTree = (%v, %d), want ([0 80 500], 80)", gotChild, thought)
 	}
 }
 

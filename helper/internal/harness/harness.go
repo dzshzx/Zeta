@@ -582,21 +582,27 @@ func SubagentUsageEvent(toolUse string, models map[sessionstore.UsageBucket]ctxu
 }
 
 type ModelSubagents struct {
-	unmatchedID string
-	byCall      map[string]map[string][3]int64
-	unmatched   map[string][3]int64
-	mainTotal   [3]int64
-	childModels map[string][3]int64
+	unmatchedID    string
+	byCall         map[string]map[string][3]int64
+	unmatched      map[string][3]int64
+	mainTotal      [3]int64
+	mainCacheWrite int64
+	mainThought    int64
+	childModels    map[string][3]int64
+	childThought   int64
 }
 
 // NewModelSubagents 把 agy 或 Codex 的历史子会话用量包装成统计接口，unmatchedID 是对不上调用的子会话用量事件所挂的标识。
 func NewModelSubagents(unmatchedID string, u conv.SessionHistoryUsage) ModelSubagents {
 	return ModelSubagents{
-		unmatchedID: unmatchedID,
-		byCall:      u.ByCall,
-		unmatched:   u.Unmatched,
-		mainTotal:   u.MainTotal,
-		childModels: u.ChildModels,
+		unmatchedID:    unmatchedID,
+		byCall:         u.ByCall,
+		unmatched:      u.Unmatched,
+		mainTotal:      u.MainTotal,
+		mainCacheWrite: u.MainCacheWrite,
+		mainThought:    u.MainThought,
+		childModels:    u.ChildModels,
+		childThought:   u.ChildThought,
 	}
 }
 
@@ -648,12 +654,15 @@ func (s ModelSubagents) UnmatchedEvent() *conv.HistoryEvent {
 
 func (s ModelSubagents) Baseline() *conv.HistoryUsageBaseline {
 	mainTok := AgyTokens(s.mainTotal)
-	if mainTok.Total() <= 0 && len(s.childModels) == 0 {
+	mainTok.CacheWrite = max(int64(0), s.mainCacheWrite)
+	if mainTok.Total() <= 0 && s.mainThought <= 0 && len(s.childModels) == 0 && s.childThought <= 0 {
 		return nil
 	}
 	return &conv.HistoryUsageBaseline{
-		Main:     mainTok,
-		Children: AgyModelTokens(s.childModels),
+		Main:         mainTok,
+		MainThought:  max(int64(0), s.mainThought),
+		Children:     AgyModelTokens(s.childModels),
+		ChildThought: max(int64(0), s.childThought),
 	}
 }
 

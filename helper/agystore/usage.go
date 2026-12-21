@@ -22,9 +22,12 @@ const usageCacheMaxEntries = 1024
 // SessionUsage 是某个 agy 会话磁盘记录里的主会话与全部后代子会话（invoke_subagent、/swarm 成员及嵌套子代理）累计用量。
 // 每个 [3]int64 依次为未缓存输入、输出、缓存读取。
 type SessionUsage struct {
-	MainTotal       [3]int64
-	MainLatestModel string
-	ChildModels     map[string][3]int64
+	MainTotal          [3]int64
+	MainCacheWrite     int64
+	MainThoughtTokens  int64
+	MainLatestModel    string
+	ChildModels        map[string][3]int64
+	ChildThoughtTokens int64
 }
 
 type invokedChildCall struct {
@@ -35,6 +38,8 @@ type invokedChildCall struct {
 type transcriptUsageEntry struct {
 	stat         fsutil.FileStat
 	total        [3]int64
+	cacheWrite   int64
+	thought      int64
 	byModel      map[string][3]int64
 	latestModel  string
 	invokedCalls []invokedChildCall
@@ -71,15 +76,22 @@ func (r *UsageReader) ReadSession(agyDir, sessionID string) *SessionUsage {
 
 	mainEntry := r.readTranscript(agyDir, sessionID)
 	childModels := map[string][3]int64{}
+	var childThought int64
 	for _, cid := range r.tree.DiscoverDescendantIDs(agyDir, sessionID) {
 		if entry := r.readTranscript(agyDir, cid); entry != nil {
 			mergeModelTokens(childModels, entry.byModel)
+			childThought += entry.thought
 		}
 	}
 
-	out := &SessionUsage{ChildModels: childModels}
+	out := &SessionUsage{
+		ChildModels:        childModels,
+		ChildThoughtTokens: childThought,
+	}
 	if mainEntry != nil {
 		out.MainTotal = mainEntry.total
+		out.MainCacheWrite = mainEntry.cacheWrite
+		out.MainThoughtTokens = mainEntry.thought
 		out.MainLatestModel = mainEntry.latestModel
 	}
 	return out
@@ -152,15 +164,24 @@ func summarizeTranscriptUsage(agyDir, sessionID string, st fsutil.FileStat, step
 		realModel = m
 		entry.latestModel = m
 	}
+	dbTel := readConvDBTelemetry(agyDir, sessionID)
 	for _, step := range steps {
 		if step.Type != "PLANNER_RESPONSE" {
 			continue
 		}
-		inTok, outTok, cacheRead, _ := NormalizeUsage(step.InputTokens, step.OutputTokens, step.CacheReadTokens, 0, step.ThoughtTokens)
+		if dbStep, ok := dbTel.Step(step.StepIndex); ok {
+			if dbStep.ClonedFromParent {
+				continue
+			}
+			step = mergeConvDBStep(step, dbStep)
+		}
+		inTok, outTok, cacheRead, cacheWrite := NormalizeUsage(step.InputTokens, step.OutputTokens, step.CacheReadTokens, rawStepCacheWrite(step), step.ThoughtTokens)
 		tok := [3]int64{inTok, outTok, cacheRead}
 		entry.total[0] += tok[0]
 		entry.total[1] += tok[1]
 		entry.total[2] += tok[2]
+		entry.cacheWrite += cacheWrite
+		entry.thought += max(int64(0), step.ThoughtTokens)
 		worker := isInternalWorkerModel(step.Model)
 		model := step.Model
 		if worker && realModel != "" {
@@ -234,15 +255,18 @@ func historyUsageFromSteps(agyDir, parentTranscript string, steps []rawStep) con
 
 	parent := summarizeTranscriptUsage(agyDir, sid, fsutil.FileStat{}, steps, true)
 	out.MainTotal = parent.total
+	out.MainCacheWrite = parent.cacheWrite
+	out.MainThought = parent.thought
 	for _, call := range parent.invokedCalls {
 		if claimed[call.childID] {
 			continue
 		}
-		totals := sumDescendantTree(agyDir, call.childID, claimed)
+		totals, thought := sumDescendantTree(agyDir, call.childID, claimed)
 		if len(totals) > 0 {
 			out.ByCall[call.callID] = totals
 			mergeModelTokens(out.ChildModels, totals)
 		}
+		out.ChildThought += thought
 	}
 
 	// 经 AgentTreeReader 公共底座补齐 /swarm 成员、subagents/*.json 与数据库里未挂在 invoke_subagent 调用上的后代子会话。
@@ -250,19 +274,21 @@ func historyUsageFromSteps(agyDir, parentTranscript string, steps []rawStep) con
 		if !IsSessionID(cid) || claimed[cid] {
 			continue
 		}
-		totals := sumDescendantTree(agyDir, cid, claimed)
+		totals, thought := sumDescendantTree(agyDir, cid, claimed)
 		if len(totals) > 0 {
 			mergeModelTokens(out.Unmatched, totals)
 			mergeModelTokens(out.ChildModels, totals)
 		}
+		out.ChildThought += thought
 	}
 	return out
 }
 
-func sumDescendantTree(agyDir, rootID string, claimed map[string]bool) map[string][3]int64 {
+func sumDescendantTree(agyDir, rootID string, claimed map[string]bool) (map[string][3]int64, int64) {
 	totals := map[string][3]int64{}
+	var thought int64
 	if !IsSessionID(rootID) || claimed[rootID] {
-		return totals
+		return totals, 0
 	}
 	ids := append([]string{rootID}, defaultAgentTreeReader.DiscoverDescendantIDs(agyDir, rootID)...)
 	for _, cid := range ids {
@@ -276,8 +302,9 @@ func sumDescendantTree(agyDir, rootID string, claimed map[string]bool) map[strin
 		}
 		entry := summarizeTranscriptUsage(agyDir, cid, fsutil.FileStat{}, steps, false)
 		mergeModelTokens(totals, entry.byModel)
+		thought += entry.thought
 	}
-	return totals
+	return totals, thought
 }
 
 // StepUsage 是从 Antigravity transcript.jsonl 的单步 PLANNER_RESPONSE 提取的正交 token 用量。
@@ -499,12 +526,19 @@ func extractStepsUsage(agyDir, sid, path string, steps []rawStep, state Transcri
 
 	var out []StepUsage
 	fileKey := StableFileKey(path)
+	dbTel := readConvDBTelemetry(agyDir, sid)
 	for _, st := range steps {
 		switch st.Type {
 		case "USER_INPUT":
 			pending = nil
 		case "PLANNER_RESPONSE":
 			pending.push(sid, st)
+			if dbStep, ok := dbTel.Step(st.StepIndex); ok {
+				if dbStep.ClonedFromParent {
+					continue
+				}
+				st = mergeConvDBStep(st, dbStep)
+			}
 			if su, ok := stepToUsage(sid, fileKey, st, &state); ok {
 				out = append(out, su)
 			}
