@@ -298,7 +298,7 @@ func noTasks() {
 	})
 }
 
-// taskRows 是一个对话的后台任务，一行一个，点一个看详情（这个对话的列表页和后台任务面板共用）；返回有没有在跑的。
+// taskRows 是一个对话的后台任务，一行一个，点一个看详情（这个对话的列表页与工作区任务页共用）；返回有没有在跑的。
 // 子代理单独在 agentPanelList 中列出。
 func (a *Page) taskRows(l *widget.List, p *chatPane, list []tasks.Task) (running bool) {
 	now := a.now().UnixMilli()

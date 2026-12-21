@@ -137,3 +137,19 @@ func TestBackgroundLabels(t *testing.T) {
 		}
 	}
 }
+
+func TestActiveChatsUntitledExistingSessionTitle(t *testing.T) {
+	f := newChatFixture(t)
+	f.devices.Push(f.id, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
+		{ID: "s9", Harness: "agy", File: "/home/box/.gemini/antigravity-cli/conversations/s9.pb", Cwd: "/home/box/web", Updated: at(15)},
+	}})
+	f.devices.PushActivity(f.id, map[string]hostlink.Activity{"s9": {State: "answering"}})
+	f.tt.Frame()
+	f.click(t, "进行中")
+	f.see(t, "未命名对话")
+	f.click(t, "未命名对话")
+	f.push(`"session":"s9","title":"","preview":""`)
+	f.click(t, "进行中")
+	f.see(t, "未命名对话（当前对话）")
+	f.notSee(t, "新对话（当前对话）")
+}

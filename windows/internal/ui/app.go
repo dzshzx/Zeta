@@ -30,7 +30,7 @@ const (
 	pageDevice   = "device"  // App.device 那一台
 	pageAbout    = "about"
 	pageDiag     = "diag"  // 诊断：Zeta 的运行日志、环境，各台设备上核心与工具的日志
-	pageTasks    = "tasks" // 后台任务面板（chatpage 的 alltasks.go）
+	pageTasks    = "tasks" // 全局「进行中」对话面板（chatpage 的 alltasks.go）
 )
 
 // App 是窗口的状态：中枢，和界面自己的（在看哪一页、对话框、输入框里的字）。
@@ -44,7 +44,7 @@ type App struct {
 
 	page     string
 	device   string // pageDevice 时看的那台
-	shown    string // 离开任务面板时收起任务详情
+	shown    string // 上一帧显示的主区域页面，离开设备添加/探测页时取消异步操作
 	diagOpen atomic.Bool
 	mounted  bool
 
@@ -65,7 +65,7 @@ type App struct {
 	notice   *notice // 弹出的结果
 	add      adding
 	edit     editing
-	chat     *chatpage.Page                  // 聊天页：聊天窗格、后台任务面板、草稿、看大图（chatpage）
+	chat     *chatpage.Page                  // 聊天页：聊天窗格、进行中对话面板、草稿、看大图（chatpage）
 	query    string                          // 侧栏搜索框里的字
 	ops      sessionOps                      // 侧栏的会话操作（sessionops.go）
 	sideList *ui.ListElement[string, string] // 侧栏的会话列表
@@ -292,7 +292,7 @@ func (a *App) mainPage() {
 			case pageDiag:
 				a.diagPage()
 			case pageTasks:
-				a.chat.TasksPanel() // 后台任务面板（chatpage 的 alltasks.go）
+				a.chat.TasksPanel() // 全局「进行中」对话面板（chatpage 的 alltasks.go）
 			default:
 				if r.chat {
 					a.chat.View()

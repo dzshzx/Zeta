@@ -268,6 +268,45 @@ func TestActiveChatsStaysConstantAcrossConversationSwitches(t *testing.T) {
 		t.Fatalf("拿到会话号后应合并去重：%+v", gotAssigned)
 	}
 
+	// 显式传入不同 current 或空 current 时，不被 h.showing() 污染；同时忽略 h.activity 中的空键
+	h.OpenSession(hostlink.Session{ID: "idle", Backend: a.ID})
+	d.PushActivity(a.ID, map[string]hostlink.Activity{
+		"":     {State: "answering"},
+		"bg":   {State: "background", Tasks: 3},
+		"wait": {State: "waiting"},
+		"ans":  {State: "answering"},
+		"idle": {State: "idle"},
+		"new1": {State: "answering"},
+	})
+	if got := h.ActiveChats(hostlink.Session{}, Local{Busy: true}); len(got) != 4 {
+		t.Fatalf("空 current 且含空键时不应误混入 foreground 或空键：%d %+v", len(got), got)
+	} else {
+		for _, c := range got {
+			if c.Current {
+				t.Fatalf("空 current 不应标记任何 Current：%+v", got)
+			}
+		}
+	}
+	if w, ans, bg := h.ActiveChatCounts(hostlink.Session{}, Local{Busy: true}); w != 1 || ans != 2 || bg != 1 {
+		t.Fatalf("空 current 计数异常：w=%d ans=%d bg=%d", w, ans, bg)
+	}
+	gotMismatch := h.ActiveChats(hostlink.Session{Backend: a.ID, ID: "bg"}, Local{Busy: true})
+	if len(gotMismatch) != 4 {
+		t.Fatalf("foreground=idle 且传入 current=bg 时不应污染 idle：%d %+v", len(gotMismatch), gotMismatch)
+	}
+	currentCount := 0
+	for _, c := range gotMismatch {
+		if c.Current {
+			currentCount++
+			if c.Session.ID != "bg" || c.Activity.State != "answering" {
+				t.Fatalf("应仅标记并合并 bg：%+v", c)
+			}
+		}
+	}
+	if currentCount != 1 {
+		t.Fatalf("应恰好有 1 个 Current，实际 %d：%+v", currentCount, gotMismatch)
+	}
+
 	// 设备范围过滤：ListOnly(a.ID) 时即使 current 在 b.ID 上也只返回 a.ID 的活跃对话
 	if got := h.ActiveChats(hostlink.Session{Backend: b.ID, ID: "b1"}, Local{Busy: true}); len(got) != 4 {
 		t.Fatalf("ListOnly(a.ID) 不应包含 b.ID：%d %+v", len(got), got)

@@ -211,7 +211,10 @@ func (h *Hub) forEachActiveChat(current hostlink.Session, local Local, fn func(b
 	seenCurrent := false
 	for _, id := range listed {
 		for session, a := range h.activity[id] {
-			isCurrent := (current.Backend == id && current.ID != "" && current.ID == session) || h.showing(id, session)
+			if session == "" {
+				continue
+			}
+			isCurrent := current.Backend == id && ((current.ID != "" && current.ID == session) || (current.ID == "" && h.showing(id, session)))
 			if isCurrent {
 				seenCurrent = true
 				a = mergeLocalActivity(a, local)

@@ -1,5 +1,5 @@
 // Package chatpage 是桌面版的聊天页：聊天窗格（标题栏、聊天列表、输入栏、确认卡片）、盖在窗格上的后台任务页与子代理页、
-// 后台任务面板、各对话没发的输入、输入栏的模型来源和聊天里的系统通知。窗口外壳（侧栏、设置、设备页）在上一层的 ui 包，
+// 进行中对话面板、各对话没发的输入、输入栏的模型来源和聊天里的系统通知。窗口外壳（侧栏、设置、设备页）在上一层的 ui 包，
 // 经 Shell 交给它做的事；这里只画中枢（hub）的对话、把操作交给它，要等设备的事放到后台跑，结果经 post 回到主线程再改状态。
 package chatpage
 
@@ -43,7 +43,7 @@ type Shell interface {
 	Search()
 	// SidebarWidth 报告侧栏当前展开时的目标宽度（DIP）。
 	SidebarWidth() float32
-	// ShowTasks 让主区域换成后台任务面板（true）或回到聊天（false）；TasksShown 报告它这一帧在不在显示。
+	// ShowTasks 让主区域换成全局「进行中」对话面板（true）或回到聊天（false）；TasksShown 报告它这一帧在不在显示。
 	ShowTasks(on bool)
 	TasksShown() bool
 }

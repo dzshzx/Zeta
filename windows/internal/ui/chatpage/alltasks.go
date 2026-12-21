@@ -79,11 +79,13 @@ func (a *Page) activeChatsGroup() {
 		}
 		for _, b := range chats {
 			s := b.Session
-			var title string
+			fallback := locales.SidebarUntitled()
+			if s.ID == "" {
+				fallback = clientlocales.ChatNewTitle()
+			}
+			title := hub.SessionTitle(s, i18n.Locale(), fallback)
 			if b.Current {
-				title = locales.TasksCurrentChat(hub.SessionTitle(s, i18n.Locale(), clientlocales.ChatNewTitle()))
-			} else {
-				title = RowTitle(s)
+				title = locales.TasksCurrentChat(title)
 			}
 			summary := Harness(a.hub, s.Backend, s.Harness).Names.Title + " · " + conversationState(b.Activity.State == "waiting", b.Activity.State == "answering", b.Activity.Tasks)
 			if a.hub.AllHosts() {
