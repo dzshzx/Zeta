@@ -80,7 +80,8 @@ class LiveNotificationTest {
                 StatusNotice(
                     active = true,
                     busy = true,
-                    running = listOf(live.title),
+                    runningText = live.title,
+                    runningCount = live.runningCount,
                     focus = AgentFocus.Progress(live),
                 ),
             )
@@ -146,7 +147,8 @@ class LiveNotificationTest {
             StatusNotice(
                 active = true,
                 busy = true,
-                running = listOf("修 bug"),
+                runningText = "修 bug",
+                runningCount = 1,
                 focus = AgentFocus.Progress(live()),
             )
         val lockedProgress = svc.notification(runningState)
@@ -185,7 +187,8 @@ class LiveNotificationTest {
                 StatusNotice(
                     active = true,
                     busy = true,
-                    running = listOf("排查构建超时"),
+                    runningText = "排查构建超时",
+                    runningCount = 1,
                     focus = AgentFocus.Progress(pausedLive),
                 ),
             )
@@ -255,7 +258,12 @@ class LiveNotificationTest {
 
         val lockedService =
             svc.notification(
-                StatusNotice(active = true, busy = true, running = listOf("修 bug", "写文档")),
+                StatusNotice(
+                    active = true,
+                    busy = true,
+                    runningText = "修 bug · 共 2 个进行中",
+                    runningCount = 2,
+                ),
             )
         assertNull(lockedService.publicVersion)
         assertEquals(
@@ -337,7 +345,8 @@ class LiveNotificationTest {
             StatusNotice(
                 active = true,
                 busy = true,
-                running = listOf("修 bug"),
+                runningText = "修 bug",
+                runningCount = 1,
                 focus = AgentFocus.Progress(live()),
             )
         val oldController =
@@ -379,7 +388,12 @@ class LiveNotificationTest {
         val n =
             service()
                 .notification(
-                    StatusNotice(active = true, busy = true, running = listOf("修 bug")),
+                    StatusNotice(
+                        active = true,
+                        busy = true,
+                        runningText = "修 bug",
+                        runningCount = 1,
+                    ),
                 )
         assertEquals(Notifier.CHANNEL_SERVICE, n.channelId)
         assertFalse(n.extras.getBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING))
@@ -399,7 +413,12 @@ class LiveNotificationTest {
         val multi =
             service()
                 .notification(
-                    StatusNotice(active = true, busy = true, running = listOf("修 bug", "写文档")),
+                    StatusNotice(
+                        active = true,
+                        busy = true,
+                        runningText = "修 bug · 共 2 个进行中",
+                        runningCount = 2,
+                    ),
                 )
         assertEquals(
             "修 bug · 共 2 个进行中",
@@ -407,8 +426,7 @@ class LiveNotificationTest {
         )
         assertEquals(listOf("全部停止", "截屏"), multi.actions.map { it.title.toString() })
 
-        val idle =
-            service().notification(StatusNotice(active = true, busy = false, running = emptyList()))
+        val idle = service().notification(StatusNotice(active = true, busy = false))
         assertEquals(
             AppVariant.current.notificationTitle("Zeta 正在保持对话"),
             idle.extras.getCharSequence(Notification.EXTRA_TITLE).toString(),
@@ -419,7 +437,8 @@ class LiveNotificationTest {
                     StatusNotice(
                         active = true,
                         busy = true,
-                        running = listOf("等确认"),
+                        runningText = "等确认",
+                        runningCount = 1,
                         wakeLock = false,
                     ),
                 )

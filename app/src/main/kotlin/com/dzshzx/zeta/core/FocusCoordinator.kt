@@ -98,12 +98,14 @@ internal class FocusCoordinator {
         val hasAnswering = syncTurnStarts(snapshot)
         val outcome = resolveFocus(snapshot)
         val liveTickDelayMs = liveTickDelay(snapshot, hasAnswering, outcome.focus)
-        val running = if (outcome.focus == null) runningLabels(snapshot) else emptyList()
+        val (runningText, runningCount) =
+            if (outcome.focus == null) runningSummary(snapshot) else null to 0
         val base =
             StatusNotice(
                 active = true,
                 busy = isBusy(snapshot),
-                running = running,
+                runningText = runningText,
+                runningCount = runningCount,
                 wakeLock = needsWakeLock(snapshot),
                 focus = outcome.focus,
             )
@@ -175,7 +177,6 @@ internal class FocusCoordinator {
             StatusNotice(
                 active = keepAlive,
                 busy = false,
-                running = emptyList(),
                 wakeLock = keepAlive && needsWakeLock(snapshot),
                 phoneKeepAlive = keepAlive,
             )
@@ -362,18 +363,20 @@ internal class FocusCoordinator {
 
     private fun needsWakeLock(snapshot: FocusSnapshot): Boolean = snapshot.phoneCallRunning
 
-    private fun runningLabels(snapshot: FocusSnapshot): List<String> =
-        snapshot.conversations
-            .filter { it.busy }
-            .map { conv ->
-                val title =
-                    LiveUpdate.resolveRunTitle(
-                        title = conv.title,
-                        scheduleName = conv.scheduleName,
-                    )
-                conv.agentDisplayApp?.let { Strings.coreStatusRunningInBackground(title, it) }
+    private fun runningSummary(snapshot: FocusSnapshot): Pair<String?, Int> {
+        val busy = snapshot.conversations.filter { it.busy }
+        val lead = busy.firstOrNull() ?: return null to 0
+        val text =
+            LiveUpdate.formatRunTitle(
+                title = lead.title,
+                scheduleName = lead.scheduleName,
+                runningCount = busy.size,
+            ) { title ->
+                lead.agentDisplayApp?.let { Strings.coreStatusRunningInBackground(title, it) }
                     ?: title
             }
+        return text to busy.size
+    }
 
     internal companion object {
         /** 悬浮胶囊显示时多久看一次当前步骤，以便退场时及时由通知接上。 */

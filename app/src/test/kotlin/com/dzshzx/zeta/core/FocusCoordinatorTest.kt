@@ -90,7 +90,8 @@ class FocusCoordinatorTest {
         assertTrue(progress.service.active)
         assertTrue(progress.service.busy)
         assertFalse(progress.service.wakeLock)
-        assertEquals("焦点态不构造普通保活 running 列表", emptyList<String>(), progress.service.running)
+        assertNull("焦点态不构造普通保活 running 文案", progress.service.runningText)
+        assertEquals(0, progress.service.runningCount)
         val live = (progress.service.focus as AgentFocus.Progress).live
         assertEquals("c1", live.key)
         assertEquals(2, live.runningCount)
@@ -132,7 +133,33 @@ class FocusCoordinatorTest {
             )
         assertTrue(quietDecision.service.active)
         assertNull(quietDecision.service.focus)
-        assertEquals(listOf("对话一 · 在后台操作设置"), quietDecision.service.running)
+        assertEquals("对话一 · 在后台操作设置", quietDecision.service.runningText)
+        assertEquals(1, quietDecision.service.runningCount)
+
+        val multiQuiet =
+            coordinator.reconcile(
+                FocusSnapshot(
+                    conversations =
+                        listOf(
+                            conv(
+                                key = "c1",
+                                title = "这是一段超过十六个字的很长很长的对话标题测试",
+                                quiet = true,
+                                agentDisplayApp = "高德地图",
+                            ),
+                            conv(key = "c2", title = "对话二", quiet = true),
+                        ),
+                    watchingKey = "c1",
+                    monoNowMs = 4_000L,
+                    wallNowMs = 13_000L,
+                ),
+            )
+        assertNull(multiQuiet.service.focus)
+        assertEquals(2, multiQuiet.service.runningCount)
+        assertEquals(
+            "这是一段超过十六个字的很长很长… · 在后台操作高德地图 · 共 2 个进行中",
+            multiQuiet.service.runningText,
+        )
     }
 
     @Test
@@ -984,7 +1011,8 @@ class FocusCoordinatorTest {
         assertFalse(decision.service.wakeLock)
         assertTrue(decision.service.phoneKeepAlive)
         assertNull(decision.service.focus)
-        assertEquals(emptyList<String>(), decision.service.running)
+        assertNull(decision.service.runningText)
+        assertEquals(0, decision.service.runningCount)
 
         val posted =
             coordinator.onTurnFinished(

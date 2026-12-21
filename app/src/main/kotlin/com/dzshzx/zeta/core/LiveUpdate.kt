@@ -97,6 +97,24 @@ internal object LiveUpdate {
         return Strings.coreUntitledConversation()
     }
 
+    /** 格式化单/多任务展示标题：多任务时先按 [MAX_MULTI_TITLE_CHARS] 截断原始标题，再附加可选后缀与总数说明，避免裁断后缀。 */
+    fun formatRunTitle(
+        title: String = "",
+        scheduleName: String? = null,
+        runningCount: Int = 1,
+        decorate: (String) -> String = { it },
+    ): String {
+        val resolved =
+            resolveRunTitle(
+                title = title,
+                scheduleName = scheduleName,
+                maxChars = if (runningCount > 1) MAX_MULTI_TITLE_CHARS else MAX_TITLE_CHARS,
+            )
+        val labeled = decorate(resolved)
+        return if (runningCount > 1) Strings.coreRunningWithCount(labeled, runningCount)
+        else labeled
+    }
+
     /** 对话 [key] 这一轮从 [startedAt] 开始、当前步骤是 [step] 时通知上的样子。多任务并行时保留主对话标题并附加总数说明。 */
     fun status(
         key: String,
@@ -109,18 +127,11 @@ internal object LiveUpdate {
         LiveStatus(
             key = key,
             title =
-                if (runningCount > 1) {
-                    Strings.coreRunningWithCount(
-                        resolveRunTitle(
-                            title = title,
-                            scheduleName = scheduleName,
-                            maxChars = MAX_MULTI_TITLE_CHARS,
-                        ),
-                        runningCount,
-                    )
-                } else {
-                    resolveRunTitle(title = title, scheduleName = scheduleName)
-                },
+                formatRunTitle(
+                    title = title,
+                    scheduleName = scheduleName,
+                    runningCount = runningCount,
+                ),
             text = safeTruncate(step.text, MAX_TEXT_CHARS),
             kind = step.kind,
             startedAt = startedAt,
@@ -164,12 +175,13 @@ internal sealed interface AgentFocus {
 
 /**
  * 前台服务那唯一一条通知要显示的状态：有事要保活时常驻，[focus] 非空时直接用这条通知承接超级岛（等你确认或回答进行中）， 为空时退回安静的普通保活通知；[busy]
- * 决定普通保活时的标题，[wakeLock] 决定是否持有唤醒锁，[running] 是正在回答的对话。
+ * 决定普通保活时的标题，[wakeLock] 决定是否持有唤醒锁，[runningText] 与 [runningCount] 是普通保活通知的进行中正文与对话数。
  */
 internal data class StatusNotice(
     val active: Boolean,
     val busy: Boolean,
-    val running: List<String>,
+    val runningText: String? = null,
+    val runningCount: Int = 0,
     val wakeLock: Boolean = busy,
     val focus: AgentFocus? = null,
     val phoneKeepAlive: Boolean = false,

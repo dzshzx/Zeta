@@ -242,7 +242,6 @@ class AgentService : Service() {
                 ?: StatusNotice(
                     active = !SwipedAway.lastExit(this),
                     busy = false,
-                    running = emptyList(),
                 )
         // 叫起服务以后、到这里以前对话又都结束了（比如远程主机连不上，进程一起来就退出）：
         // 系统要求 startForegroundService 叫起的服务先进前台，所以照样进一下前台再停掉
@@ -354,7 +353,6 @@ class AgentService : Service() {
         }
 
     private fun serviceNotification(state: StatusNotice): Notification {
-        val running = state.running
         val open = Notifier.openAppIntent(this)
         val builder =
             Notification.Builder(this, Notifier.CHANNEL_SERVICE)
@@ -365,25 +363,15 @@ class AgentService : Service() {
                     AppVariant.current.notificationTitle(
                         when {
                             state.busy -> Strings.coreStatusWorking()
-                            state.phoneKeepAlive && running.isEmpty() ->
+                            state.phoneKeepAlive && state.runningCount == 0 ->
                                 Strings.coreStatusPhoneKeepAlive()
                             else -> Strings.coreStatusHolding()
                         },
                     ),
                 )
                 .setContentIntent(open)
-        when (running.size) {
-            0 -> Unit
-            1 -> builder.setContentText(running.first())
-            else ->
-                builder.setContentText(
-                    Strings.coreRunningWithCount(
-                        LiveUpdate.safeTruncate(running.first(), LiveUpdate.MAX_MULTI_TITLE_CHARS),
-                        running.size,
-                    ),
-                )
-        }
-        if (running.isNotEmpty()) {
+        state.runningText?.let(builder::setContentText)
+        if (state.runningCount > 0) {
             val stop =
                 PendingIntent.getService(
                     this,
@@ -394,7 +382,7 @@ class AgentService : Service() {
             builder.addAction(
                 Notification.Action.Builder(
                         Icon.createWithResource(this, R.drawable.ic_stat_zeta),
-                        if (running.size > 1) Strings.coreStatusStopAll()
+                        if (state.runningCount > 1) Strings.coreStatusStopAll()
                         else Strings.coreStatusStop(),
                         stop,
                     )
