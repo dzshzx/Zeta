@@ -364,17 +364,14 @@ func (c *Conversation) reconcileBusPrompts(lines []json.RawMessage) {
 		}
 	}
 	prevLen := len(c.prompts)
-	kept := c.prompts[:0]
-	for _, p := range c.prompts {
-		if p.Kind == prompt.KindPeerHold || listed[p.RequestID] {
-			kept = append(kept, p)
-		}
-	}
-	c.prompts = kept
+	c.prompts = slices.DeleteFunc(c.prompts, func(p *prompt.Prompt) bool {
+		return p.Kind != prompt.KindPeerHold && !listed[p.RequestID]
+	})
+	keptLen := len(c.prompts)
 	for _, p := range waiting {
 		c.enqueuePrompt(p)
 	}
-	if len(kept) < prevLen && len(c.prompts) == len(kept) {
+	if keptLen < prevLen && len(c.prompts) == keptLen {
 		c.afterPromptsDropped()
 	}
 }
