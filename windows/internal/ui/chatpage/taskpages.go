@@ -23,15 +23,17 @@ import (
 // subpage 是盖着的一页：agent 是子代理页看着的子代理，task 是任务详情页，swarm 是协同工作板看板，
 // agentTree 是多代理执行树与 /boost 流水线看板，workflow 是工作流页，artifacts 是对话产物页，doc 是点开的一份文档产物；都没有时是任务列表。
 type subpage struct {
-	task      *taskView
-	agent     *subagentView
-	swarm     *swarmView
-	agentTree *agentTreeView
-	workflow  *workflowView
-	artifacts bool
-	doc       *artifactDoc
-	web       *webPreview
-	archive   *archivePreview
+	task         *taskView
+	agent        *subagentView
+	swarm        *swarmView
+	agentTree    *agentTreeView
+	workflow     *workflowView
+	artifacts    bool
+	doc          *artifactDoc
+	web          *webPreview
+	archive      *archivePreview
+	fileActivity *fileActivityView
+	compaction   *compactionView
 }
 
 type taskView struct {
@@ -225,6 +227,10 @@ func (a *Page) chatSubpage(p *chatPane) bool {
 			a.workflowPage(p, top.workflow)
 		case top.doc != nil || top.web != nil || top.archive != nil:
 			a.fileSubpageBody(p, func() subpage { return top })
+		case top.fileActivity != nil:
+			a.fileActivityPage(p, top.fileActivity, false)
+		case top.compaction != nil:
+			a.compactionPage(p, top.compaction, false)
 		case top.artifacts:
 			a.artifactsPage(p)
 		default:

@@ -95,9 +95,9 @@ type Chat struct {
 	LoadToolDetail func(stepID, locale string) (string, *items.Diff, error)
 	// LoadToolDetailFull 支持显式传入 full=true 触发 256 KiB / 2000 行全量回读并返回结构化详情（头段、截断标记、总行数字节数）。
 	LoadToolDetailFull func(stepID, locale string, full bool) (ToolDetailValue, error)
-	// OpenFileActivity 在文件活动 L2 预览卡点击「查看完整内容」或折叠省略行时调，用于打开 L3 全量检视弹窗。
+	// OpenFileActivity 在文件活动 L2 预览卡底栏点击「在工作区查看完整内容」时调，用于在右侧工作区标签（或子页）打开完整内容。
 	OpenFileActivity func(step items.Step)
-	// OpenCompaction 在聊天中点击上下文压缩成功胶囊时调，用于打开压缩详情弹窗。
+	// OpenCompaction 在聊天中点击上下文压缩成功胶囊时调，用于在右侧工作区标签（或子页）展示压缩摘要。
 	OpenCompaction func(items.Item)
 	// WatchStepOutput 在展开态运行中命令步骤（或关联运行中可读后台命令的步骤）开始或停止看尾日志时调；没给时不订阅实时输出。
 	WatchStepOutput func(stepID string, watch bool)

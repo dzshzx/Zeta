@@ -9,6 +9,87 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
+func TestFileActivityAgyPreambleAndTimestampStripping(t *testing.T) {
+	// 1. AGY read_file with Created At / Completed At + Showing lines header
+	readRaw := "Created At: 2026-12-21T08:09:51+08:00\nCompleted At: 2026-12-21T08:09:55+08:00\nShowing lines 45-47 of 143\n-rw------- 1 ubuntu ubuntu 3264 Dec 20 11:07 .env\n-rw-r--r-- 1 ubuntu ubuntu 276 Dec 20 10:58 Dockerfile\nREADME.md"
+	readStep := &Step{
+		Kind:   StepTool,
+		ID:     "agy-ts-read",
+		Name:   "read_file",
+		Input:  rawJSON(`{"Path":"/tmp/output.txt","StartLine":45}`),
+		Status: ToolSuccess,
+		Result: readRaw,
+	}
+	readStep.derive()
+	if readStep.FileActivity == nil || readStep.FileActivity.StartLine != 45 || readStep.FileActivity.EndLine != 47 || readStep.FileActivity.TotalLines != 143 || !readStep.FileActivity.Truncated {
+		t.Fatalf("agy read with timestamps FileActivity = %+v", readStep.FileActivity)
+	}
+	rv := ParseFileActivityView(FileActivityRead, readRaw, 45, false)
+	if rv == nil || len(rv.ReadLines) != 3 || rv.ReadLines[0].Num != 45 || !strings.Contains(rv.ReadLines[0].Text, ".env") {
+		t.Fatalf("agy read view leaked preamble: %+v", rv)
+	}
+
+	// 2. AGY byte-truncated Partial read header
+	partialRaw := "Partial read (lines 1-780 of 780). Showing bytes 0-46080 of 115056 in /tmp/SKILL.md\nline-a\nline-b"
+	partialStep := &Step{
+		Kind:   StepTool,
+		ID:     "agy-partial-read",
+		Name:   "read_file",
+		Input:  rawJSON(`{"Path":"/tmp/SKILL.md"}`),
+		Status: ToolSuccess,
+		Result: partialRaw,
+	}
+	partialStep.derive()
+	if partialStep.FileActivity == nil || partialStep.FileActivity.StartLine != 1 || partialStep.FileActivity.EndLine != 2 || partialStep.FileActivity.TotalLines != 780 || !partialStep.FileActivity.Truncated {
+		t.Fatalf("agy partial read FileActivity = %+v", partialStep.FileActivity)
+	}
+	pv := ParseFileActivityView(FileActivityRead, partialRaw, 1, false)
+	if pv == nil || len(pv.ReadLines) != 2 || pv.ReadLines[0].Num != 1 || pv.ReadLines[0].Text != "line-a" {
+		t.Fatalf("agy partial read view leaked header: %+v", pv)
+	}
+
+	// 3. Ordinary user file starting with "Created At:" without Showing lines must NOT be stripped
+	userFileRaw := "Created At: 2026-12-21T08:09:51+08:00\nhello world"
+	uv := ParseFileActivityView(FileActivityRead, userFileRaw, 1, false)
+	if uv == nil || len(uv.ReadLines) != 2 || !strings.HasPrefix(uv.ReadLines[0].Text, "Created At:") {
+		t.Fatalf("ordinary user file should keep Created At line: %+v", uv)
+	}
+
+	// 4. Non-read tools (grep, glob, list_directory, stat) strip AGY ISO timestamp headers cleanly
+	grepRaw := "Created At: 2026-12-21T08:09:51+08:00\nCompleted At: 2026-12-21T08:09:55+08:00\nsrc/a.go:12:match one\nsrc/b.go:34:match two\n"
+	grepStep := &Step{Kind: StepTool, ID: "agy-ts-grep", Name: "grep_search", Input: rawJSON(`{"query":"match"}`), Status: ToolSuccess, Result: grepRaw}
+	grepStep.derive()
+	if grepStep.FileActivity == nil || grepStep.FileActivity.MatchCount != 2 || grepStep.FileActivity.FileCount != 2 {
+		t.Fatalf("grep with timestamps = %+v", grepStep.FileActivity)
+	}
+	gv := ParseFileActivityView(FileActivityGrep, grepRaw, 0, false)
+	if gv == nil || len(gv.GrepEntries) != 2 || gv.GrepEntries[0].Path != "src/a.go" {
+		t.Fatalf("grep view leaked timestamps: %+v", gv)
+	}
+
+	globRaw := "Created At: 2026-12-21T08:09:51+08:00\nCompleted At: 2026-12-21T08:09:55+08:00\na.go\nb.go\n"
+	globStep := &Step{Kind: StepTool, ID: "agy-ts-glob", Name: "find_by_name", Input: rawJSON(`{"pattern":"*.go"}`), Status: ToolSuccess, Result: globRaw}
+	globStep.derive()
+	if globStep.FileActivity == nil || globStep.FileActivity.FileCount != 2 {
+		t.Fatalf("glob with timestamps = %+v", globStep.FileActivity)
+	}
+	glv := ParseFileActivityView(FileActivityGlob, globRaw, 0, false)
+	if glv == nil || len(glv.GlobPaths) != 2 || glv.GlobPaths[0] != "a.go" {
+		t.Fatalf("glob view leaked timestamps: %+v", glv)
+	}
+
+	lsRaw := "Created At: 2026-12-21T08:09:51+08:00\nCompleted At: 2026-12-21T08:09:55+08:00\nREADME.md\nsrc/\n"
+	lsStep := &Step{Kind: StepTool, ID: "agy-ts-ls", Name: "list_dir", Input: rawJSON(`{"DirectoryPath":"/repo"}`), Status: ToolSuccess, Result: lsRaw}
+	lsStep.derive()
+	if lsStep.FileActivity == nil || lsStep.FileActivity.EntryCount != 2 {
+		t.Fatalf("list_dir with timestamps = %+v", lsStep.FileActivity)
+	}
+	lsv := ParseFileActivityView(FileActivityListDir, lsRaw, 0, false)
+	if lsv == nil || len(lsv.DirEntries) != 2 || lsv.DirEntries[0].Name != "README.md" {
+		t.Fatalf("list_dir view leaked timestamps: %+v", lsv)
+	}
+}
+
 func TestFileActivityKindsAndSizeUnder120B(t *testing.T) {
 	// 1. read_file with toolUseResult rich counts (even when Result is clipped at 6000 chars)
 	clipped := strings.Repeat("x\n", 100) + fsutil.TruncMark

@@ -15,6 +15,19 @@ import (
 	"github.com/egoist/mygo/i18n"
 )
 
+func activeFileActivityView(p *chatPane) *fileActivityView {
+	if p == nil {
+		return nil
+	}
+	if n := len(p.pages.stack); n > 0 && p.pages.stack[n-1].fileActivity != nil {
+		return p.pages.stack[n-1].fileActivity
+	}
+	if t := p.ws.current(); t != nil {
+		return t.top().fileActivity
+	}
+	return nil
+}
+
 func TestFileActivityDialogFullFetchCacheIsolationAndWorkspaceJump(t *testing.T) {
 	f := newChatFixture(t)
 	f.click(t, "修登录页")
@@ -92,7 +105,7 @@ func TestFileActivityDialogFullFetchCacheIsolationAndWorkspaceJump(t *testing.T)
 
 	// 1. 打开 L3 弹窗：必须以 full=true 请求，展示完整内容与截断说明，且不污染 L2 缓存。
 	tester.Update(f.tt, func() {
-		f.app.openFileActivityDialog(p, readStep, "")
+		f.app.openFileActivity(p, readStep, "")
 	})
 	f.see(t, "full-line-01-payload")
 	f.see(t, "full-line-30-payload")
@@ -114,14 +127,14 @@ func TestFileActivityDialogFullFetchCacheIsolationAndWorkspaceJump(t *testing.T)
 	}
 
 	// 复制按钮应复制纯 Result，不混入 Head。
-	uitest.Click(t, f.tt, locales.CommonCopy())
+	uitest.Click(t, f.tt, locales.ChatCopyDiffContent())
 	if clip := f.tt.Clipboard(); clip != fullResult.String() {
 		t.Fatalf("复制内容应为纯 Result，实际 %q", clip)
 	}
 
 	// 2. 关闭后再次打开同一 read 步骤：命中 Full=true 缓存，0 次额外请求。
 	tester.Update(f.tt, func() { p.dialog.close() })
-	tester.Update(f.tt, func() { f.app.openFileActivityDialog(p, readStep, "") })
+	tester.Update(f.tt, func() { f.app.openFileActivity(p, readStep, "") })
 	f.see(t, "full-line-30-payload")
 
 	mu.Lock()
@@ -184,18 +197,18 @@ func TestFileActivityDialogOtherKindsAndRetry(t *testing.T) {
 		FileActivity:   &items.FileActivity{Kind: items.FileActivityGrep, MatchCount: 1, FileCount: 1},
 	}
 
-	tester.Update(f.tt, func() { f.app.openFileActivityDialog(p, grepStep, "") })
+	tester.Update(f.tt, func() { f.app.openFileActivity(p, grepStep, "") })
 	f.see(t, locales.HarnesscfgReadFailed())
 	uitest.Click(t, f.tt, locales.CommonRetry())
 	f.see(t, "/home/box/web/handler.go:42")
 
-	// 点击 grep 命中行关闭弹窗并跳到右侧工作区标签。
+	// 点击 grep 命中行在右侧工作区预览标签打开目标文件，同时自动钉住并保留原搜索结果标签。
 	uitest.Click(t, f.tt, "/home/box/web/handler.go:42")
-	if p.dialog.active() != paneDialogNone {
-		t.Fatalf("点击 grep 命中行后弹窗未关闭：active=%v", p.dialog.active())
-	}
 	if tab := p.ws.current(); tab == nil || tab.path != "/home/box/web/handler.go" {
 		t.Fatalf("点击 grep 命中行未打开右侧工作区标签：tab=%+v", tab)
+	}
+	if grepTab := p.ws.byID(wsFileActivity + ":grep-1"); grepTab == nil || grepTab.preview {
+		t.Fatalf("点击 grep 命中行后原搜索结果标签应保持钉住不关闭：grepTab=%+v", grepTab)
 	}
 
 	// 2. glob / list_directory / stat / Empty 在 L3 弹窗中均能干净渲染。
@@ -276,7 +289,7 @@ func TestFileActivityDialogOtherKindsAndRetry(t *testing.T) {
 			want: locales.ChatFileActEmpty(),
 		},
 	} {
-		tester.Update(f.tt, func() { f.app.openFileActivityDialog(p, tc.step, "") })
+		tester.Update(f.tt, func() { f.app.openFileActivity(p, tc.step, "") })
 		f.see(t, tc.want)
 		tester.Update(f.tt, func() { p.dialog.close() })
 	}
@@ -305,7 +318,7 @@ func TestFileActivityDialogRunningSkipsRPCAndSubagentWiring(t *testing.T) {
 		ResultInDetail: false,
 		FileActivity:   &items.FileActivity{Kind: items.FileActivityRead},
 	}
-	tester.Update(f.tt, func() { f.app.openFileActivityDialog(p, runningStep, "") })
+	tester.Update(f.tt, func() { f.app.openFileActivity(p, runningStep, "") })
 	if calls != 0 {
 		t.Fatalf("running 且 ResultInDetail=false 不应触发 L3 RPC，实际 calls=%d", calls)
 	}
@@ -334,7 +347,7 @@ func TestFileActivityDialogRunningSkipsRPCAndSubagentWiring(t *testing.T) {
 		},
 	}
 	tester.Update(f.tt, func() { sub.list.OpenFileActivity(subStep) })
-	if dlg := p.dialog.fileActivityState(); dlg == nil || dlg.subagentID != "sub-tool-1" {
+	if dlg := activeFileActivityView(p); dlg == nil || dlg.subagentID != "sub-tool-1" {
 		t.Fatalf("子代理触发的 L3 弹窗未携带 subagentID：dlg=%+v", dlg)
 	}
 	f.see(t, "subagent-file-body")
@@ -371,7 +384,7 @@ func TestFileActivityDialogSkipsCacheWhenDegradedOrLegacyFallback(t *testing.T) 
 		ResultInDetail: true,
 		FileActivity:   &items.FileActivity{Kind: items.FileActivityRead, StartLine: 1, EndLine: 1},
 	}
-	tester.Update(f.tt, func() { f.app.openFileActivityDialog(p, degradedStep, "") })
+	tester.Update(f.tt, func() { f.app.openFileActivity(p, degradedStep, "") })
 	f.see(t, "degraded-body")
 	degradedKey := chatview.ToolDetailKey{
 		Scope:          scope,
@@ -406,9 +419,9 @@ func TestFileActivityDialogSkipsCacheWhenDegradedOrLegacyFallback(t *testing.T) 
 	}
 	tester.Update(f.tt, func() {
 		p.src = nil
-		f.app.openFileActivityDialog(p, offlineStep, "")
+		f.app.openFileActivity(p, offlineStep, "")
 	})
-	if dlg := p.dialog.fileActivityState(); dlg == nil || dlg.detail.Text != "" || dlg.detail.Result != "" {
+	if dlg := activeFileActivityView(p); dlg == nil || dlg.detail.Text != "" || dlg.detail.Result != "" {
 		t.Fatalf("离线回退不应冻结 step.ResultSaid 到 dlg.detail：dlg=%+v", dlg)
 	}
 	f.see(t, "offline-result")
@@ -436,9 +449,9 @@ func TestFileActivityDialogSkipsCacheWhenDegradedOrLegacyFallback(t *testing.T) 
 	}
 	tester.Update(f.tt, func() {
 		p.src = nil
-		f.app.openFileActivityDialog(p, legacyStep, "")
+		f.app.openFileActivity(p, legacyStep, "")
 	})
-	if dlg := p.dialog.fileActivityState(); dlg == nil || !dlg.detail.Degraded {
+	if dlg := activeFileActivityView(p); dlg == nil || !dlg.detail.Degraded {
 		t.Fatalf("旧版 LoadToolDetail 适配器应将结果标记为 Degraded=true：dlg=%+v", dlg)
 	}
 	f.see(t, locales.ChatFileActEmpty())
@@ -479,7 +492,7 @@ func TestFileActivityDialogSkipsCacheWhenDegradedOrLegacyFallback(t *testing.T) 
 		ResultInDetail: true,
 		FileActivity:   &items.FileActivity{Kind: items.FileActivityRead},
 	}
-	tester.Update(f.tt, func() { f.app.openFileActivityDialog(p, rawStep, "") })
+	tester.Update(f.tt, func() { f.app.openFileActivity(p, rawStep, "") })
 	f.see(t, "raw-fallback-line-1")
 	f.see(t, "raw-fallback-line-2")
 	if f.tt.HasText(`{"path":"/home/box/web/raw.txt"}`) {

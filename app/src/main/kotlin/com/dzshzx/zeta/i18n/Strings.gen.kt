@@ -16047,9 +16047,30 @@ object Strings {
     /**
      * 「查看完整内容」
      *
-     * 文件工具 L2 预览卡片底部打开 L3 全量检视面板的入口。
+     * 文件工具 L2 预览卡片底部打开 L3 全屏阅读页的入口。
      */
     fun fileActivityViewFull(): String = catalog.say("fileActivityViewFull")
+
+    /**
+     * 「省略中间 {count} 项」
+     *
+     * 非读取文件工具 L2 头尾预览卡片中缝省略条的计数文案。
+     */
+    fun fileActivityOmittedEntries(count: Int): String = catalog.say("fileActivityOmittedEntries", mapOf("count" to count))
+
+    /**
+     * 「展开全部 {count} 行」
+     *
+     * 读取文件工具 L2 预览卡片中短结果原位展开底栏文案。
+     */
+    fun fileActivityExpandAllLines(count: Int): String = catalog.say("fileActivityExpandAllLines", mapOf("count" to count))
+
+    /**
+     * 「展开全部 {count} 项」
+     *
+     * 非读取文件工具 L2 预览卡片中短结果原位展开底栏文案。
+     */
+    fun fileActivityExpandAllEntries(count: Int): String = catalog.say("fileActivityExpandAllEntries", mapOf("count" to count))
 
     /**
      * 「打开原文件」

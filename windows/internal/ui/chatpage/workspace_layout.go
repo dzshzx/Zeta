@@ -129,7 +129,7 @@ func (a *Page) workspaceLayout(p *chatPane, main func()) {
 				t := w.current()
 				return focus{t, t.top().agent, a.hub.Off(p.src.Backend)}
 			}, func() {
-				if a.hub.Off(p.src.Backend) {
+				if a.hub.Off(p.src.Backend) && (w.current() == nil || (w.current().kind != wsFileActivity && w.current().kind != wsCompaction)) {
 					widget.PageMessage(locales.WsOffline(), "", "", nil)
 					return
 				}

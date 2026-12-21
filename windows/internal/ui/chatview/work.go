@@ -844,10 +844,18 @@ func (ch *Chat) toolDetailScope() string {
 }
 
 func (ch *Chat) asyncStepDetailValue(stepID, locale string, running, resultInDetail, needDiff bool, detailVer string) (ToolDetailValue, bool) {
+	return ch.asyncStepDetailValueWithFull(stepID, locale, running, resultInDetail, needDiff, false, detailVer)
+}
+
+func (ch *Chat) asyncStepDetailValueWithFull(stepID, locale string, running, resultInDetail, needDiff, full bool, detailVer string) (ToolDetailValue, bool) {
 	if ch.toolDetails == nil {
 		ch.toolDetails = map[string]*DetailEntry{}
 	}
-	prev := ch.toolDetails[stepID]
+	cacheKey := stepID
+	if full {
+		cacheKey = "full:" + stepID
+	}
+	prev := ch.toolDetails[cacheKey]
 	if prev != nil && (prev.resultInDetail != resultInDetail || !prev.compatible(detailVer, running)) {
 		prev = nil
 	}
@@ -868,12 +876,12 @@ func (ch *Chat) asyncStepDetailValue(stepID, locale string, running, resultInDet
 			ResultInDetail: resultInDetail,
 			WantDiff:       needDiff,
 			DetailVer:      detailVer,
-			Full:           false,
+			Full:           full,
 		}
 	}
 	if prev == nil && useStore {
 		if cached, ok := ch.ToolDetails.Get(key); ok {
-			ch.toolDetails[stepID] = &DetailEntry{
+			ch.toolDetails[cacheKey] = &DetailEntry{
 				resultInDetail: resultInDetail,
 				detailVer:      detailVer,
 				id:             stepID,
@@ -888,13 +896,13 @@ func (ch *Chat) asyncStepDetailValue(stepID, locale string, running, resultInDet
 	if ch.LoadToolDetailFull != nil {
 		base := ch.LoadToolDetailFull
 		load = func(id, loc string) (ToolDetailValue, error) {
-			return base(id, loc, false)
+			return base(id, loc, full)
 		}
 	} else if ch.LoadToolDetail != nil {
 		base := ch.LoadToolDetail
 		load = func(id, loc string) (ToolDetailValue, error) {
 			text, diff, err := base(id, loc)
-			return ToolDetailValue{Text: text, Diff: diff}, err
+			return ToolDetailValue{Text: text, Diff: diff, Degraded: full}, err
 		}
 	}
 	if load == nil {
@@ -913,7 +921,7 @@ func (ch *Chat) asyncStepDetailValue(stepID, locale string, running, resultInDet
 	}
 	entry := startDetailValue(stepID, locale, detailVer, running, ch.Now, &ch.detailPending, load)
 	entry.resultInDetail = resultInDetail
-	ch.toolDetails[stepID] = entry
+	ch.toolDetails[cacheKey] = entry
 	return ToolDetailValue{}, true
 }
 

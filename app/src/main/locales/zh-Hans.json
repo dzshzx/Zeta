@@ -11762,7 +11762,34 @@
   },
   "fileActivityViewFull": "查看完整内容",
   "@fileActivityViewFull": {
-    "description": "文件工具 L2 预览卡片底部打开 L3 全量检视面板的入口。"
+    "description": "文件工具 L2 预览卡片底部打开 L3 全屏阅读页的入口。"
+  },
+  "fileActivityOmittedEntries": "省略中间 {count} 项",
+  "@fileActivityOmittedEntries": {
+    "description": "非读取文件工具 L2 头尾预览卡片中缝省略条的计数文案。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "fileActivityExpandAllLines": "展开全部 {count} 行",
+  "@fileActivityExpandAllLines": {
+    "description": "读取文件工具 L2 预览卡片中短结果原位展开底栏文案。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "fileActivityExpandAllEntries": "展开全部 {count} 项",
+  "@fileActivityExpandAllEntries": {
+    "description": "非读取文件工具 L2 预览卡片中短结果原位展开底栏文案。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   },
   "fileActivityOpenFile": "打开原文件",
   "@fileActivityOpenFile": {

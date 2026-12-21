@@ -1,6 +1,7 @@
 package chatpage
 
 import (
+	"cmp"
 	"strings"
 	"time"
 
@@ -18,9 +19,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-const compactionDialogWidth float32 = 680
-
-type compactionDialogState struct {
+type compactionView struct {
 	noticeID                 string
 	notice                   items.Item
 	trigger                  string
@@ -46,11 +45,11 @@ func cloneInt64Ptr(p *int64) *int64 {
 	return &v
 }
 
-func (s *compactionDialogState) hasStats() bool {
+func (s *compactionView) hasStats() bool {
 	return s.trigger != "" || s.coveredTurns > 0 || s.preTokens != nil || s.postTokens != nil
 }
 
-func (s *compactionDialogState) triggerLabel() string {
+func (s *compactionView) triggerLabel() string {
 	switch strings.ToLower(strings.TrimSpace(s.trigger)) {
 	case "auto":
 		return locales.ChatCompactionTriggerAuto()
@@ -73,13 +72,13 @@ func (a *Page) newCompactionDocument(p *chatPane) *chatview.Document {
 	return doc
 }
 
-// openCompactionDialog 打开纯成功态上下文压缩摘要弹窗：先展示轻量元信息，再按需经 conv.notice_detail 懒加载 Markdown 摘要。
-// 历史记录缺失锚点或 Compaction 元信息时平滑降级；全过程绝不修改 p.state.Usage 或误清底栏上下文圆环。
-func (a *Page) openCompactionDialog(p *chatPane, it items.Item) {
+// openCompaction 在右侧工作区标签（无工作区时进页栈子页）展示上下文压缩摘要，取代居中模态弹窗：
+// 先展示轻量元信息，再按需经 conv.notice_detail 懒加载 Markdown 摘要；绝不修改 p.state.Usage。
+func (a *Page) openCompaction(p *chatPane, it items.Item) {
 	if p == nil || !chatview.IsCompactionNotice(it) {
 		return
 	}
-	s := &compactionDialogState{
+	s := &compactionView{
 		noticeID: it.ID,
 		notice:   it,
 		doc:      a.newCompactionDocument(p),
@@ -91,20 +90,35 @@ func (a *Page) openCompactionDialog(p *chatPane, it items.Item) {
 		s.postTokensExcludesSystem = it.Compaction.PostTokensExcludesSystem
 		s.coveredTurns = it.Compaction.CoveredTurns
 	}
-	p.prepareModal()
-	p.dialog.openCompaction(s)
-	// 旧记录或旧核心未携带 Compaction 元信息时直接平滑降级，不发出必然失败的 RPC。
+	if a.usesPageStack(p) {
+		p.pages.stack = append(p.pages.stack, subpage{compaction: s})
+	} else {
+		tabID := wsCompaction + ":" + cmp.Or(it.ID, "compaction")
+		if existing := p.ws.byID(tabID); existing != nil {
+			existing.stack = []subpage{{compaction: s}}
+			a.workspaceSelect(p, existing.id)
+		} else {
+			t := &workspaceTab{
+				kind:    wsCompaction,
+				id:      tabID,
+				title:   locales.ChatCompactionTitle(),
+				preview: true,
+				stack:   []subpage{{compaction: s}},
+			}
+			a.workspaceShow(p, t)
+		}
+	}
 	if it.Compaction == nil || it.ID == "" {
 		return
 	}
 	a.loadCompactionDetail(p, s)
 }
 
-func (a *Page) loadCompactionDetail(p *chatPane, s *compactionDialogState) {
+func (a *Page) loadCompactionDetail(p *chatPane, s *compactionView) {
 	if p == nil || s == nil || s.noticeID == "" {
 		return
 	}
-	if p.src.Conv == nil || a.hub.Off(p.src.Backend) {
+	if p.src == nil || p.src.Conv == nil || a.hub.Off(p.src.Backend) {
 		s.loading = false
 		s.available = false
 		s.rev++
@@ -125,7 +139,7 @@ func (a *Page) loadCompactionDetail(p *chatPane, s *compactionDialogState) {
 	a.async(func() func() {
 		res, err := loader(noticeID, locale)
 		return func() {
-			if a.pane != p || p.dialog.compactionState() != s {
+			if a.pane != p || !paneHasSubpage(p, subpage{compaction: s}) {
 				return
 			}
 			s.loading = false
@@ -166,73 +180,80 @@ func isLegacyNoticeDetailError(err error) bool {
 	return ok && code == sessionproto.CodeNoNoticeDetail
 }
 
-func (a *Page) compactionDialog(p *chatPane) {
-	s := p.dialog.compactionState()
+func (a *Page) compactionPage(p *chatPane, s *compactionView, inWorkspace bool) {
 	if s == nil {
+		widget.PageMessage(locales.WsMissing(), "", "", nil)
 		return
 	}
-	open := true
-	widget.WideDialog(&open, compactionDialogWidth, func() {
-		type dlgKey struct {
-			rev    uint64
-			locale string
-		}
-		chatBranch(func() dlgKey { return dlgKey{s.rev, ui.Current().Locale()} }, func() {
-			a.compactionDialogView(p, s)
-		})
-	}, func() {
-		p.dialog.close()
-	})
-}
-
-func (a *Page) compactionDialogView(p *chatPane, s *compactionDialogState) {
-	k := widget.Of()
-	var right func()
-	if s.available && s.summary != "" {
-		summary := s.summary
-		right = func() {
-			widget.CopyButton(&s.copiedAt, locales.CommonCopy(), summary)
-		}
+	t := p.subpageTab(subpage{compaction: s})
+	type viewKey struct {
+		rev    uint64
+		locale string
 	}
-	widget.DialogTitleWith(locales.ChatCompactionTitle(), s.notice.Said(ui.Current().Locale()), right)
-	widget.ScrollBody().Key("compaction-body").Style(widget.ScrollHeightLimit(480, 0.6)).Children(func() {
-		ui.Column().Style(style.Width(style.Fill), style.Padding(3, widget.DialogPadding, 8, widget.DialogPadding), style.Gap(12)).Children(func() {
-			if s.hasStats() {
-				compactionStatsBlock(s)
-			}
-			switch {
-			case s.loading:
-				widget.Card(func(l *widget.List) {
-					widget.LoadingRow(l, locales.CommonLoading())
-				})
-			case s.err != nil:
-				widget.Card(func(l *widget.List) {
-					widget.ErrorRow(l, locales.ChatCompactionLoadFailed(), clientlocales.ErrorText(s.err), func() {
-						a.loadCompactionDetail(p, s)
-					})
-				})
-			case s.available && s.summary != "":
-				widget.Surface{Shape: widget.ShapeControl, Fill: k.NestedBlock}.Paint(ui.Column()).
-					Style(style.Width(style.Fill), style.Padding(12, 14), style.Gap(8)).
-					Children(func() {
-						s.doc.View(s.summary).Style(style.Width(style.Fill))
-						if s.truncated {
-							ui.Text(locales.ChatCompactionTruncated()).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary))
-						}
-					})
-			default:
-				widget.Card(func(l *widget.List) {
-					widget.EmptyRow(l, locales.ChatCompactionUnavailable())
-				})
-			}
-		})
-	})
-	widget.ButtonBar(func() {
-		widget.DialogButton(locales.CommonClose(), widget.Plain).OnClick(viewstate.Action(p.dialog.close))
+	chatBranch(func() viewKey { return viewKey{s.rev, ui.Current().Locale()} }, func() {
+		a.compactionPageContent(p, t, s, inWorkspace)
 	})
 }
 
-func compactionStatsBlock(s *compactionDialogState) {
+func (a *Page) compactionPageContent(p *chatPane, t *workspaceTab, s *compactionView, inWorkspace bool) {
+	k := widget.Of()
+	locale := ui.Current().Locale()
+
+	ui.Column().Key("compaction-page").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(6, 10), style.Gap(6), style.BorderWidth(0, 0, 1, 0), style.BorderColor(k.Divider), style.NoShrink(true)).Children(func() {
+			if !inWorkspace {
+				ui.Shortcut(0, ui.KeyEscape, viewstate.Action(func() { a.back(p) }))
+				widget.FlatButton(widget.IconBack, locales.WidgetBack(), widget.FlatToolbar).OnClick(viewstate.Action(func() { a.back(p) }))
+				ui.Text(locales.ChatCompactionTitle()).Style(style.FontSize(widget.SizeBodyS), style.FontWeight(style.Weight(widget.WeightItemTitle)), style.TextColor(k.Text), style.SingleLine(true), style.NoShrink(true))
+			}
+			if subtitle := s.notice.Said(locale); subtitle != "" {
+				widget.Footnote(subtitle).Style(style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
+			}
+			ui.Spacer()
+			if s.available && s.summary != "" {
+				summary := s.summary
+				widget.FlatCopyButton(&s.copiedAt, locales.ChatCopyDiffContent(), func() string { return summary }, widget.FlatToolbar)
+			}
+		})
+
+		a.fileContent(p, t, func() {
+			widget.ScrollBody().Key("compaction-body").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Padding(12, 16, 20, 16), style.Gap(12)).Children(func() {
+					if s.hasStats() {
+						compactionStatsBlock(s)
+					}
+					switch {
+					case s.loading:
+						widget.Card(func(l *widget.List) {
+							widget.LoadingRow(l, locales.CommonLoading())
+						})
+					case s.err != nil:
+						widget.Card(func(l *widget.List) {
+							widget.ErrorRow(l, locales.ChatCompactionLoadFailed(), clientlocales.ErrorText(s.err), viewstate.Action(func() {
+								a.loadCompactionDetail(p, s)
+							}))
+						})
+					case s.available && s.summary != "":
+						widget.Surface{Shape: widget.ShapeControl, Fill: k.NestedBlock}.Paint(ui.Column()).
+							Style(style.Width(style.Fill), style.Padding(12, 14), style.Gap(8)).
+							Children(func() {
+								s.doc.View(s.summary).Style(style.Width(style.Fill))
+								if s.truncated {
+									ui.Text(locales.ChatCompactionTruncated()).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary))
+								}
+							})
+					default:
+						widget.Card(func(l *widget.List) {
+							widget.EmptyRow(l, locales.ChatCompactionUnavailable())
+						})
+					}
+				})
+			})
+		})
+	})
+}
+
+func compactionStatsBlock(s *compactionView) {
 	k := widget.Of()
 	ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
 		widget.Card(func(l *widget.List) {
@@ -253,8 +274,8 @@ func compactionStatsBlock(s *compactionDialogState) {
 				})
 			})
 		})
-		if s.postTokens != nil && s.postTokensExcludesSystem {
-			ui.Text(locales.ChatCompactionPostExcludesSystem()).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary))
+		if s.postTokensExcludesSystem && s.postTokens != nil {
+			ui.Text(locales.ChatCompactionPostExcludesSystem()).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.Padding(0, 4))
 		}
 	})
 }

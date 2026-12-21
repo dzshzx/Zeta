@@ -70,15 +70,15 @@ func TestCompactionDialogLazyLoadsSummaryAndPreservesContextRing(t *testing.T) {
 		locales.ChatCompactionTruncated(),
 	)
 
-	// 弹窗顶部复制按钮复制 Markdown 摘要原文。
+	// 工作区页顶部复制按钮复制 Markdown 摘要原文。
 	f.tt.SetClipboard("")
-	f.click(t, locales.CommonCopy())
+	f.click(t, locales.ChatCopyDiffContent())
 	if got := f.tt.Clipboard(); !strings.Contains(got, "## 压缩要点") || !strings.Contains(got, "已完成登录页重构") {
 		t.Fatalf("复制压缩摘要剪贴板 = %q", got)
 	}
 
-	// 关闭弹窗后，底栏上下文圆环保持 42%，绝不被误清。
-	f.click(t, locales.CommonClose())
+	// 关闭工作区标签后，底栏上下文圆环保持 42%，绝不被误清。
+	f.click(t, locales.WsTabCloseNamed(locales.ChatCompactionTitle()))
 	f.notSee(t, "已完成登录页重构")
 	if _, ok := f.tt.AccessNamed(locales.ComposerContextPercent(42)); !ok {
 		t.Fatalf("打开并关闭压缩摘要弹窗后上下文圆环被误清：%v", f.tt.AccessAll())
@@ -122,7 +122,7 @@ func TestCompactionDialogLegacyDegradationWithoutAnchor(t *testing.T) {
 		locales.ChatCompactionUnavailable(),
 	)
 	f.notSee(t, locales.ChatCompactionLoadFailed(), locales.ChatCompactionPostExcludesSystem())
-	f.click(t, locales.CommonClose())
+	f.click(t, locales.WsTabCloseNamed(locales.ChatCompactionTitle()))
 
 	// 场景 B：旧协议记录无 compaction 字段 -> 不发 RPC 直接平滑降级，也不误清上下文圆环。
 	f.click(t, "上下文已压缩")
@@ -131,7 +131,7 @@ func TestCompactionDialogLegacyDegradationWithoutAnchor(t *testing.T) {
 	}
 	f.see(t, locales.ChatCompactionTitle(), locales.ChatCompactionUnavailable())
 	f.notSee(t, locales.ChatCompactionLoadFailed())
-	f.click(t, locales.CommonClose())
+	f.click(t, locales.WsTabCloseNamed(locales.ChatCompactionTitle()))
 
 	if _, ok := f.tt.AccessNamed(locales.ComposerContextPercent(30)); !ok {
 		t.Fatalf("旧记录降级后上下文圆环应保持 30%%：%v", f.tt.AccessAll())

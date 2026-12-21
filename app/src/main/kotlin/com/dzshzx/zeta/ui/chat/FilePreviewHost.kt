@@ -15,12 +15,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.dzshzx.zeta.core.BoundedTextRead
 import com.dzshzx.zeta.core.Conversation
+import com.dzshzx.zeta.core.FileActivity
 import com.dzshzx.zeta.core.FileDiff
 import com.dzshzx.zeta.core.FileExport
 import com.dzshzx.zeta.core.FileImage
 import com.dzshzx.zeta.core.FileLinkTarget
 import com.dzshzx.zeta.core.FileOpenAction
 import com.dzshzx.zeta.core.ImageRef
+import com.dzshzx.zeta.core.ToolDetailData
+import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.classifyFileClickAction
 import com.dzshzx.zeta.core.errorReason
 import com.dzshzx.zeta.core.fileBaseName
@@ -78,6 +81,12 @@ internal class PreviewSource(
     val fallbackReadText: (() -> BoundedTextRead?)? = null,
 )
 
+internal data class FileActivityPageTarget(
+    val step: ToolStep,
+    val activity: FileActivity,
+    val previewDetail: ToolDetailData? = null,
+)
+
 @Stable
 internal class FilePreviewHostState(
     val backend: String,
@@ -94,6 +103,7 @@ internal class FilePreviewHostState(
     var openCsv: CsvPreviewTarget? by mutableStateOf(null)
     var openArchive: ArchivePreviewTarget? by mutableStateOf(null)
     var openDiff: FileDiff? by mutableStateOf(null)
+    var openFileActivity: FileActivityPageTarget? by mutableStateOf(null)
     var pendingDownload: PendingDownloadTarget? by mutableStateOf(null)
 
     private var probeJob: Job? = null
@@ -107,7 +117,8 @@ internal class FilePreviewHostState(
                 openMedia != null ||
                 openCsv != null ||
                 openArchive != null ||
-                openDiff != null
+                openDiff != null ||
+                openFileActivity != null
 
     fun openFileLink(target: FileLinkTarget) {
         if (hub == null || backend.isBlank()) {
@@ -421,6 +432,9 @@ internal fun FilePreviewOverlays(state: FilePreviewHostState) {
         }
         SlideInPage(state.openDiff, onBack = { state.openDiff = null }) { diff ->
             DiffPreviewPage(diff = diff, onBack = { state.openDiff = null })
+        }
+        SlideInPage(state.openFileActivity, onBack = { state.openFileActivity = null }) { target ->
+            FileActivityPage(target = target, onBack = { state.openFileActivity = null })
         }
     }
 }

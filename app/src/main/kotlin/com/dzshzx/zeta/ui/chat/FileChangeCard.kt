@@ -413,15 +413,14 @@ private fun ChangeBody(diff: FileDiff, expanded: Boolean, onToggleExpanded: () -
     val numberWidth = remember(diff) { numberWidth(diff) }
     val showAll = { if (page != null) page.openDiff = diff else onToggleExpanded() }
     if (diff.hunks.isEmpty()) NoLinesNote(diff)
-    HunkList(preview, diff.numbered, numberWidth, palette, showAll)
+    HunkList(preview, diff.numbered, numberWidth, palette)
     val hidden = diff.lineCount - MaxShownLines
     if (long) {
         WorkCardDivider()
         if (page != null) {
             WorkCardFooter(
                 text = Strings.chatViewFullDiff(),
-                countLabel =
-                    if (preview.omitted > 0) Strings.chatOmittedLines(preview.omitted) else null,
+                countLabel = null,
                 onClick = showAll,
             )
         } else {
@@ -436,9 +435,6 @@ private fun ChangeBody(diff: FileDiff, expanded: Boolean, onToggleExpanded: () -
                 contentPadding = WorkCardFooterPadding,
                 onToggle = showAll,
                 minHeight = WorkCardFooterMinHeight,
-                trailing =
-                    if (!inPlace && preview.omitted > 0) Strings.chatOmittedLines(preview.omitted)
-                    else null,
             )
         }
     }
@@ -467,7 +463,6 @@ private fun HunkList(
     numbered: Boolean,
     numberWidth: Int,
     palette: DiffPalette,
-    onShowAll: () -> Unit,
 ) {
     TextSelectionContainer(Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
@@ -479,17 +474,7 @@ private fun HunkList(
                 HunkText(hunk.lines, numbered, numberWidth, palette)
             }
             if (preview.omitted > 0) {
-                val clickLabel =
-                    if (LocalFilePreviewHost.current != null) Strings.chatViewFullDiff()
-                    else Strings.chatExpand()
-                HunkGap(
-                    palette,
-                    modifier =
-                        Modifier.clickable(
-                            onClickLabel = clickLabel,
-                            onClick = onShowAll,
-                        ),
-                )
+                HunkGap(palette, Strings.chatOmittedLines(preview.omitted))
             }
             preview.tail.forEachIndexed { index, hunk ->
                 if (index > 0) {

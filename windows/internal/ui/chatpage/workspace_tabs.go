@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/chatview"
 	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
@@ -51,8 +52,28 @@ func workspaceTabIcon(kind, path string) *ui.SVG {
 		return widget.IconGlobe
 	case wsArchive:
 		return widget.IconFileArchive
+	case wsFileActivity:
+		return widget.IconSearch
+	case wsCompaction:
+		return widget.IconSummary
 	}
 	return chatview.FileIcon(path)
+}
+
+func workspaceTabIconFor(t *workspaceTab) *ui.SVG {
+	if t != nil && t.kind == wsFileActivity {
+		if fa := t.top().fileActivity; fa != nil && fa.step.FileActivity != nil {
+			switch fa.step.FileActivity.Kind {
+			case items.FileActivityRead:
+				return chatview.FileIcon(t.path)
+			case items.FileActivityListDir:
+				return widget.IconFolder
+			default:
+				return widget.IconSearch
+			}
+		}
+	}
+	return workspaceTabIcon(t.kind, t.path)
 }
 
 func workspaceLabel(t *workspaceTab) string {
@@ -211,7 +232,7 @@ func (a *Page) workspaceTabButton(p *chatPane, t *workspaceTab, strip ui.Element
 			if t.kind == wsAgent {
 				agentAvatar(strings.TrimPrefix(t.id, wsAgent+":"), 16)
 			} else {
-				ui.Icon(workspaceTabIcon(t.kind, t.path)).Style(style.Width(16), style.Height(16), style.TextColor(k.Secondary), style.NoShrink(true))
+				ui.Icon(workspaceTabIconFor(t)).Style(style.Width(16), style.Height(16), style.TextColor(k.Secondary), style.NoShrink(true))
 			}
 			ui.Text(label).Style(style.MinWidth(0), style.Shrink(1), style.SingleLine(true), style.Ellipsis("…"), style.FontSize(widget.SizeBodyS), style.TextColor(k.Text), style.Italic(viewstate.Bind(func() bool { return t.preview }))).TruncateMiddle()
 		})

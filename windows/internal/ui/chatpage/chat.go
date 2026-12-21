@@ -223,8 +223,8 @@ func (a *Page) Sync() {
 		p.list.OnOpenFile = func(path string) { a.openFileLink(p, path) }
 		p.list.OnOpenFileAt = func(path string, startLine, endLine int) { a.openFileAt(p, path, startLine, endLine) }
 		p.list.OnOpenEmbed = func(embed sessionproto.WebEmbed) { a.openWebEmbed(p, embed) }
-		p.list.OpenFileActivity = func(step items.Step) { a.openFileActivityDialog(p, step, "") }
-		p.list.OpenCompaction = func(it items.Item) { a.openCompactionDialog(p, it) }
+		p.list.OpenFileActivity = func(step items.Step) { a.openFileActivity(p, step, "") }
+		p.list.OpenCompaction = func(it items.Item) { a.openCompaction(p, it) }
 		p.list.ResolveBase = func() (string, string) { return a.resolveBaseDirs(p) }
 		p.list.RenderMermaid = a.renderMermaidDiagram
 		p.list.NewSVGWebView = a.newSVGWebView

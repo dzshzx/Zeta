@@ -14,16 +14,18 @@ import (
 )
 
 const (
-	wsAgents    = "agents"
-	wsAgent     = "agent"
-	wsTasks     = "tasks"
-	wsPlan      = "plan"
-	wsFiles     = "files"
-	wsReview    = "review"
-	wsArtifacts = "artifacts"
-	wsDoc       = "doc"
-	wsWeb       = "web"
-	wsArchive   = "archive"
+	wsAgents       = "agents"
+	wsAgent        = "agent"
+	wsTasks        = "tasks"
+	wsPlan         = "plan"
+	wsFiles        = "files"
+	wsReview       = "review"
+	wsArtifacts    = "artifacts"
+	wsDoc          = "doc"
+	wsWeb          = "web"
+	wsArchive      = "archive"
+	wsFileActivity = "fileactivity"
+	wsCompaction   = "compaction"
 )
 
 // 标签的身份与内容分开；同一个资源重新定位不重建页面，名单标签在自己的栈中打开详情。
@@ -224,7 +226,7 @@ func (a *Page) workspaceClose(p *chatPane, id string) {
 	}
 	idx := slices.Index(w.tabs, t)
 	w.tabs = slices.Delete(w.tabs, idx, idx+1)
-	if !t.preview {
+	if !t.preview && t.kind != wsFileActivity && t.kind != wsCompaction {
 		// 撤销关闭只留路由，不持有旧网页、文件正文或订阅。
 		w.closed = append(w.closed, workspaceRoute(t))
 		if len(w.closed) > 12 {
@@ -354,6 +356,10 @@ func (a *Page) workspaceBody(p *chatPane, t *workspaceTab) {
 		a.workspaceFilesBody(p, t)
 	case wsDoc, wsWeb, wsArchive, wsArtifacts:
 		a.workspaceFileBody(p, t)
+	case wsFileActivity:
+		a.fileActivityPage(p, t.top().fileActivity, true)
+	case wsCompaction:
+		a.compactionPage(p, t.top().compaction, true)
 	default:
 		widget.PageMessage(locales.WsMissing(), "", "", nil)
 	}

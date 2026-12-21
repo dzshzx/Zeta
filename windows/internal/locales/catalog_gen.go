@@ -14005,6 +14005,22 @@ func (msgs Messages) ChatOmittedLines(lines int) string {
 	return Catalog.Format(msgs.locale, "chatOmittedLines", map[string]any{"lines": lines})
 }
 
+// ChatUnchangedLines says "未改动 {lines} 行"
+// in the language the app shows.
+//
+// 同一份文件改动相邻两段之间省略的未改动行数。
+func ChatUnchangedLines(lines int) string {
+	return i18n.Say(func(l string) string { return In(l).ChatUnchangedLines(lines) })
+}
+
+// ChatUnchangedLines says "未改动 {lines} 行"
+// in the language of msgs.
+//
+// 同一份文件改动相邻两段之间省略的未改动行数。
+func (msgs Messages) ChatUnchangedLines(lines int) string {
+	return Catalog.Format(msgs.locale, "chatUnchangedLines", map[string]any{"lines": lines})
+}
+
 // ChatMoreChanges says "还有 {count} 处改动，展开查看"
 // in the language the app shows.
 //
@@ -22122,7 +22138,7 @@ func (msgs Messages) ChatFileActEmpty() string {
 // ChatFileActInspectFull says "查看完整内容"
 // in the language the app shows.
 //
-// 文件活动预览卡按钮：打开 L3 全量检视弹窗。
+// 文件活动预览卡底栏按钮：打开完整内容视图。
 func ChatFileActInspectFull() string {
 	return i18n.Say(func(l string) string { return In(l).ChatFileActInspectFull() })
 }
@@ -22130,9 +22146,57 @@ func ChatFileActInspectFull() string {
 // ChatFileActInspectFull says "查看完整内容"
 // in the language of msgs.
 //
-// 文件活动预览卡按钮：打开 L3 全量检视弹窗。
+// 文件活动预览卡底栏按钮：打开完整内容视图。
 func (msgs Messages) ChatFileActInspectFull() string {
 	return Catalog.Format(msgs.locale, "chatFileActInspectFull", nil)
+}
+
+// ChatFileActInspectInWorkspace says "在工作区查看完整内容"
+// in the language the app shows.
+//
+// 文件活动预览卡底栏按钮：在右侧工作区标签打开完整内容。
+func ChatFileActInspectInWorkspace() string {
+	return i18n.Say(func(l string) string { return In(l).ChatFileActInspectInWorkspace() })
+}
+
+// ChatFileActInspectInWorkspace says "在工作区查看完整内容"
+// in the language of msgs.
+//
+// 文件活动预览卡底栏按钮：在右侧工作区标签打开完整内容。
+func (msgs Messages) ChatFileActInspectInWorkspace() string {
+	return Catalog.Format(msgs.locale, "chatFileActInspectInWorkspace", nil)
+}
+
+// ChatFileActExpandAllLines says "展开全部 {count} 行"
+// in the language the app shows.
+//
+// 读取文件预览卡中短结果原位展开底栏文案。
+func ChatFileActExpandAllLines(count int) string {
+	return i18n.Say(func(l string) string { return In(l).ChatFileActExpandAllLines(count) })
+}
+
+// ChatFileActExpandAllLines says "展开全部 {count} 行"
+// in the language of msgs.
+//
+// 读取文件预览卡中短结果原位展开底栏文案。
+func (msgs Messages) ChatFileActExpandAllLines(count int) string {
+	return Catalog.Format(msgs.locale, "chatFileActExpandAllLines", map[string]any{"count": count})
+}
+
+// ChatFileActExpandAllEntries says "展开全部 {count} 项"
+// in the language the app shows.
+//
+// 非读取文件活动预览卡中短结果原位展开底栏文案。
+func ChatFileActExpandAllEntries(count int) string {
+	return i18n.Say(func(l string) string { return In(l).ChatFileActExpandAllEntries(count) })
+}
+
+// ChatFileActExpandAllEntries says "展开全部 {count} 项"
+// in the language of msgs.
+//
+// 非读取文件活动预览卡中短结果原位展开底栏文案。
+func (msgs Messages) ChatFileActExpandAllEntries(count int) string {
+	return Catalog.Format(msgs.locale, "chatFileActExpandAllEntries", map[string]any{"count": count})
 }
 
 // ChatFileActOpenInWorkspace says "在工作区打开"
@@ -22203,7 +22267,7 @@ func (msgs Messages) ChatFileActFullTruncatedSimple() string {
 	return Catalog.Format(msgs.locale, "chatFileActFullTruncatedSimple", nil)
 }
 
-// ChatFileActOmittedEntries says "{count, plural, other {⋯  省略 # 项}}"
+// ChatFileActOmittedEntries says "{count, plural, other {省略中间 # 项}}"
 // in the language the app shows.
 //
 // 文件活动 L2 头尾预览卡中折叠隐藏的匹配或条目数。
@@ -22211,7 +22275,7 @@ func ChatFileActOmittedEntries(count int) string {
 	return i18n.Say(func(l string) string { return In(l).ChatFileActOmittedEntries(count) })
 }
 
-// ChatFileActOmittedEntries says "{count, plural, other {⋯  省略 # 项}}"
+// ChatFileActOmittedEntries says "{count, plural, other {省略中间 # 项}}"
 // in the language of msgs.
 //
 // 文件活动 L2 头尾预览卡中折叠隐藏的匹配或条目数。

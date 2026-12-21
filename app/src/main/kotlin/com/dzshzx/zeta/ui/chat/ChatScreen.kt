@@ -91,6 +91,7 @@ fun ChatScreen(
     val currentOpenWorkflow by rememberUpdatedState(onOpenWorkflow)
     val currentOpenSwarm by rememberUpdatedState(onOpenSwarm)
     val reloginTransition = remember(conversation) { MutableTransitionState(false) }
+    val compactionTransition = remember(conversation) { MutableTransitionState(false) }
     val filePreview = rememberFilePreviewHost(conversation.backend, conversation)
     val linkBase = rememberFileLinkBase(conversation)
     ProvideFilePreviewMarkdownLocals(filePreview = filePreview, linkBase = linkBase) {
@@ -117,6 +118,8 @@ fun ChatScreen(
                             remoteDirTransition.isSettledVisible) ||
                             (flow.overlay is ChatOverlay.Relogin &&
                                 reloginTransition.isSettledVisible) ||
+                            (flow.overlay is ChatOverlay.Compaction &&
+                                compactionTransition.isSettledVisible) ||
                             filePreview.hasOverlayOpen
                     },
                 ) {
@@ -219,6 +222,11 @@ fun ChatScreen(
                     conversation = conversation,
                     flow = flow,
                     state = reloginTransition,
+                )
+                ChatCompactionOverlay(
+                    conversation = conversation,
+                    flow = flow,
+                    state = compactionTransition,
                 )
                 FilePreviewOverlays(filePreview)
             }

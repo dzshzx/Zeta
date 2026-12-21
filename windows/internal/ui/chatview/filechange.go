@@ -186,7 +186,7 @@ func hunkSeparatorText(shown []items.Hunk, idx int, numbered bool, firstOmitted 
 	}
 	if idx > 0 && idx < len(shown) {
 		if gap := items.HunkGapLines(shown[idx-1], shown[idx], numbered); gap > 0 {
-			return locales.ChatOmittedLines(gap)
+			return locales.ChatUnchangedLines(gap)
 		}
 	}
 	if !numbered {

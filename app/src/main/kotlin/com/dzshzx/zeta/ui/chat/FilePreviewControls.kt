@@ -26,6 +26,10 @@ internal class FilePreviewMenuScope(
     private val clipboardContext: Context,
     private val items: MutableList<MenuItem>,
 ) {
+    fun action(text: String, icon: ImageVector, onClick: () -> Unit) {
+        items += MenuItem(text, icon, onClick = onClick)
+    }
+
     fun copyPath(path: String) {
         if (path.isBlank()) return
         items +=

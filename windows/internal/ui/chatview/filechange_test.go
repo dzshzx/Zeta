@@ -221,7 +221,7 @@ func TestFileChangeDualIconButtonsSideBySide(t *testing.T) {
 }
 
 func TestHunkGapLinesIntegration(t *testing.T) {
-	// 1. 带真实行号的两个相邻 hunk，中间跳过 12 行 -> 使用 items.HunkGapLines 输出「省略中间 12 行」。
+	// 1. 带真实行号的两个相邻 hunk，中间跳过 12 行 -> 使用 items.HunkGapLines 输出「未改动 12 行」。
 	normalHunks := []items.Hunk{
 		{Lines: []items.Line{
 			{Kind: items.Context, Text: "a", Old: 10, New: 10},
@@ -237,8 +237,8 @@ func TestHunkGapLinesIntegration(t *testing.T) {
 	if got := hunkSeparatorText(normalHunks, 0, true, 0); got != locales.ChatHunkLine(10) {
 		t.Fatalf("hunk[0] numbered = %q, want %q", got, locales.ChatHunkLine(10))
 	}
-	if got := hunkSeparatorText(normalHunks, 1, true, 0); got != locales.ChatOmittedLines(12) {
-		t.Fatalf("hunk[1] gap = %q, want %q", got, locales.ChatOmittedLines(12))
+	if got := hunkSeparatorText(normalHunks, 1, true, 0); got != locales.ChatUnchangedLines(12) {
+		t.Fatalf("hunk[1] gap = %q, want %q", got, locales.ChatUnchangedLines(12))
 	}
 	// Numbered=false 守卫：绝不算出假行号或假省略行。
 	if got := hunkSeparatorText(normalHunks, 1, false, 0); got != "⋯" {
@@ -258,8 +258,8 @@ func TestHunkGapLinesIntegration(t *testing.T) {
 	if got := hunkSeparatorText(pureDeleteHunks, 0, true, 0); got != locales.ChatHunkLine(10) {
 		t.Fatalf("pure-delete hunk[0] = %q, want %q", got, locales.ChatHunkLine(10))
 	}
-	if got := hunkSeparatorText(pureDeleteHunks, 1, true, 0); got != locales.ChatOmittedLines(8) {
-		t.Fatalf("pure-delete hunk[1] gap = %q, want %q", got, locales.ChatOmittedLines(8))
+	if got := hunkSeparatorText(pureDeleteHunks, 1, true, 0); got != locales.ChatUnchangedLines(8) {
+		t.Fatalf("pure-delete hunk[1] gap = %q, want %q", got, locales.ChatUnchangedLines(8))
 	}
 	if got := hunkGapText("@@ -20,1 +0,0 @@", true); got != locales.ChatHunkLine(20) {
 		t.Fatalf("hunkGapText pure-delete = %q, want %q", got, locales.ChatHunkLine(20))
@@ -268,7 +268,7 @@ func TestHunkGapLinesIntegration(t *testing.T) {
 		t.Fatalf("hunkGapText unnumbered = %q, want ⋯", got)
 	}
 
-	// 3. 端到端渲染：验证纯删除 hunk 与常规 hunk 之间在界面上实际画出「省略中间 12 行」。
+	// 3. 端到端渲染：验证纯删除 hunk 与常规 hunk 之间在界面上实际画出「未改动 12 行」。
 	ch := New()
 	ch.SetItems([]items.Item{{
 		Kind: items.Work,
@@ -302,8 +302,8 @@ func TestHunkGapLinesIntegration(t *testing.T) {
 	tt.Frame()
 	uitest.Click(t, tt, "编辑 gap.go")
 	tt.Frame()
-	if !tt.HasText(locales.ChatOmittedLines(12)) {
-		t.Fatalf("界面应显示纯删除 hunk 间距 %q，实际文本：%q", locales.ChatOmittedLines(12), tt.Texts())
+	if !tt.HasText(locales.ChatUnchangedLines(12)) {
+		t.Fatalf("界面应显示纯删除 hunk 间距 %q，实际文本：%q", locales.ChatUnchangedLines(12), tt.Texts())
 	}
 }
 

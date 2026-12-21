@@ -10,10 +10,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Compaction
 import com.dzshzx.zeta.core.NoticeCode
 import com.dzshzx.zeta.core.NoticeDetailData
@@ -28,7 +25,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
-import top.yukonga.miuix.kmp.basic.Scaffold
 
 class CompactionSheetTest : ComposeUiTest() {
     @Test
@@ -94,17 +90,15 @@ class CompactionSheetTest : ComposeUiTest() {
 
         compose.setContent {
             ZetaTheme {
-                Scaffold {
-                    CompactionSheet(
-                        notice = notice,
-                        loadDetail = { id ->
-                            assertEquals("n-1", id)
-                            calls.incrementAndGet()
-                            gate.await()
-                        },
-                        onDismissRequest = {},
-                    )
-                }
+                CompactionPage(
+                    notice = notice,
+                    loadDetail = { id ->
+                        assertEquals("n-1", id)
+                        calls.incrementAndGet()
+                        gate.await()
+                    },
+                    onBack = {},
+                )
             }
         }
         compose.waitForIdle()
@@ -157,16 +151,14 @@ class CompactionSheetTest : ComposeUiTest() {
 
         compose.setContent {
             ZetaTheme {
-                Scaffold {
-                    CompactionSheet(
-                        notice = legacyNotice,
-                        loadDetail = {
-                            calls.incrementAndGet()
-                            null
-                        },
-                        onDismissRequest = {},
-                    )
-                }
+                CompactionPage(
+                    notice = legacyNotice,
+                    loadDetail = {
+                        calls.incrementAndGet()
+                        null
+                    },
+                    onBack = {},
+                )
             }
         }
         compose.waitForIdle()
@@ -197,22 +189,20 @@ class CompactionSheetTest : ComposeUiTest() {
 
         compose.setContent {
             ZetaTheme {
-                Scaffold {
-                    CompactionSheet(
-                        notice = notice,
-                        loadDetail = {
-                            calls.incrementAndGet()
-                            NoticeDetailData(
-                                summary = "",
-                                available = false,
-                                trigger = "auto",
-                                preTokens = 84_000L,
-                                coveredTurns = 2,
-                            )
-                        },
-                        onDismissRequest = {},
-                    )
-                }
+                CompactionPage(
+                    notice = notice,
+                    loadDetail = {
+                        calls.incrementAndGet()
+                        NoticeDetailData(
+                            summary = "",
+                            available = false,
+                            trigger = "auto",
+                            preTokens = 84_000L,
+                            coveredTurns = 2,
+                        )
+                    },
+                    onBack = {},
+                )
             }
         }
 
@@ -248,20 +238,18 @@ class CompactionSheetTest : ComposeUiTest() {
 
         compose.setContent {
             ZetaTheme {
-                Scaffold {
-                    CompactionSheet(
-                        notice = notice,
-                        loadDetail = {
-                            if (calls.incrementAndGet() == 1) null
-                            else
-                                NoticeDetailData(
-                                    summary = "Recovered summary body",
-                                    available = true,
-                                )
-                        },
-                        onDismissRequest = {},
-                    )
-                }
+                CompactionPage(
+                    notice = notice,
+                    loadDetail = {
+                        if (calls.incrementAndGet() == 1) null
+                        else
+                            NoticeDetailData(
+                                summary = "Recovered summary body",
+                                available = true,
+                            )
+                    },
+                    onBack = {},
+                )
             }
         }
 
@@ -301,24 +289,22 @@ class CompactionSheetTest : ComposeUiTest() {
                 code = NoticeCode.COMPACTED,
                 compaction = Compaction(trigger = "manual", coveredTurns = 5, hasSummary = true),
             )
-        var current by mutableStateOf<NoticeItem?>(firstNotice)
+        var current by mutableStateOf(firstNotice)
 
         compose.setContent {
             ZetaTheme {
-                Scaffold {
-                    CompactionSheet(
-                        notice = current,
-                        loadDetail = { id ->
-                            if (id == "n-first") firstGate.await()
-                            else
-                                NoticeDetailData(
-                                    summary = "Second compaction summary only",
-                                    available = true,
-                                )
-                        },
-                        onDismissRequest = {},
-                    )
-                }
+                CompactionPage(
+                    notice = current,
+                    loadDetail = { id ->
+                        if (id == "n-first") firstGate.await()
+                        else
+                            NoticeDetailData(
+                                summary = "Second compaction summary only",
+                                available = true,
+                            )
+                    },
+                    onBack = {},
+                )
             }
         }
         compose.waitForIdle()
@@ -364,23 +350,21 @@ class CompactionSheetTest : ComposeUiTest() {
 
         compose.setContent {
             ZetaTheme {
-                Scaffold {
-                    CompactionSheet(
-                        notice = notice,
-                        loadDetail = {
-                            NoticeDetailData(
-                                summary = longSummary,
-                                available = true,
-                                truncated = true,
-                                trigger = "manual",
-                                preTokens = 120_000L,
-                                postTokens = 24_000L,
-                                coveredTurns = 6,
-                            )
-                        },
-                        onDismissRequest = {},
-                    )
-                }
+                CompactionPage(
+                    notice = notice,
+                    loadDetail = {
+                        NoticeDetailData(
+                            summary = longSummary,
+                            available = true,
+                            truncated = true,
+                            trigger = "manual",
+                            preTokens = 120_000L,
+                            postTokens = 24_000L,
+                            coveredTurns = 6,
+                        )
+                    },
+                    onBack = {},
+                )
             }
         }
 
@@ -391,7 +375,6 @@ class CompactionSheetTest : ComposeUiTest() {
                 .isNotEmpty()
         }
         compose.onNodeWithText(Strings.compactionTriggerManual()).assertIsDisplayed()
-        compose.onNodeWithText(Strings.compactionSummaryTruncated()).assertIsDisplayed()
         compose.onNodeWithText("Section 80", substring = true).assertDoesNotExist()
 
         compose
@@ -399,50 +382,16 @@ class CompactionSheetTest : ComposeUiTest() {
             .performScrollToNode(hasText("Section 80", substring = true))
         compose.waitForIdle()
         compose.onNodeWithText("Section 80", substring = true).assertIsDisplayed()
+        compose
+            .onNode(hasScrollToIndexAction())
+            .performScrollToNode(hasText(Strings.compactionSummaryTruncated()))
+        compose.waitForIdle()
         compose.onNodeWithText(Strings.compactionSummaryTruncated()).assertIsDisplayed()
     }
 
     @Test
-    fun outerScrollDecisionHandlesCompactViewportLargeFontAndMissingSummary() {
-        // 正常竖屏且摘要区空间充足：走内层虚拟化滚动，不启外层滚动
-        assertFalse(
-            shouldUseCompactionOuterScroll(
-                hasSummaryBody = true,
-                availableHeight = 590.dp,
-                statsHeight = 140.dp,
-            ),
-        )
-        // 无摘要正文（加载/失败/不可用）：始终允许外层滚动防裁切
-        assertTrue(
-            shouldUseCompactionOuterScroll(
-                hasSummaryBody = false,
-                availableHeight = 590.dp,
-                statsHeight = 140.dp,
-            ),
-        )
-        // 横屏短视口：启用外层滚动并给摘要区有界高度
-        assertTrue(
-            shouldUseCompactionOuterScroll(
-                hasSummaryBody = true,
-                availableHeight = 320.dp,
-                statsHeight = 110.dp,
-            ),
-        )
-        assertEquals(208.dp, compactionBoundedSummaryMaxHeight(320.dp))
-        // 竖屏大字体把统计卡撑高，剩余不足 200dp：切换外层滚动
-        assertTrue(
-            shouldUseCompactionOuterScroll(
-                hasSummaryBody = true,
-                availableHeight = 520.dp,
-                statsHeight = 340.dp,
-            ),
-        )
-        assertEquals(260.dp, compactionBoundedSummaryMaxHeight(Dp.Infinity))
-    }
-
-    @Test
     @Config(qualifiers = "w817dp-h360dp-land-520dpi")
-    fun landscapeCompactViewportScrollsOuterSheetAndKeepsLongSummaryAccessible() {
+    fun landscapeCompactViewportScrollsFullPageAndKeepsLongSummaryAccessible() {
         val longSummary =
             (1..40).joinToString("\n\n") { "### LandSection $it\n\nLandscape summary item $it." }
         val notice =
@@ -463,24 +412,22 @@ class CompactionSheetTest : ComposeUiTest() {
             )
         compose.setContent {
             ZetaTheme {
-                Scaffold {
-                    CompactionSheet(
-                        notice = notice,
-                        loadDetail = {
-                            NoticeDetailData(
-                                summary = longSummary,
-                                available = true,
-                                truncated = true,
-                                trigger = "auto",
-                                preTokens = 100_000L,
-                                postTokens = 20_000L,
-                                postTokensExcludesSystem = true,
-                                coveredTurns = 8,
-                            )
-                        },
-                        onDismissRequest = {},
-                    )
-                }
+                CompactionPage(
+                    notice = notice,
+                    loadDetail = {
+                        NoticeDetailData(
+                            summary = longSummary,
+                            available = true,
+                            truncated = true,
+                            trigger = "auto",
+                            preTokens = 100_000L,
+                            postTokens = 20_000L,
+                            postTokensExcludesSystem = true,
+                            coveredTurns = 8,
+                        )
+                    },
+                    onBack = {},
+                )
             }
         }
         awaitUi(5_000) {
@@ -489,14 +436,16 @@ class CompactionSheetTest : ComposeUiTest() {
                 .fetchSemanticsNodes()
                 .isNotEmpty()
         }
-        // 外层可滚到摘要截断提示，内层 LazyColumn 可虚拟化滚到末段而不崩不裁切
+        // 整页单层 LazyColumn 可虚拟化滚到末段与截断提示而不崩不裁切
         compose.onNodeWithText("LandSection 40", substring = true).assertDoesNotExist()
         compose
             .onNode(hasScrollToIndexAction())
             .performScrollToNode(hasText("LandSection 40", substring = true))
         compose.waitForIdle()
         compose.onNodeWithText("LandSection 40", substring = true).assertExists()
-        compose.onNodeWithText(Strings.compactionSummaryTruncated()).performScrollTo()
+        compose
+            .onNode(hasScrollToIndexAction())
+            .performScrollToNode(hasText(Strings.compactionSummaryTruncated()))
         compose.waitForIdle()
         compose.onNodeWithText(Strings.compactionSummaryTruncated()).assertIsDisplayed()
     }

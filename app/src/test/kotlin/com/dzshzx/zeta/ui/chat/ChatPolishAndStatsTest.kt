@@ -210,13 +210,15 @@ class ChatPolishAndStatsTest : ComposeUiTest() {
             }
         }
 
-        // 无预览宿主时（如数字助理浮窗）统一走中性灰 FoldToggleRow 原位展开，不出现「查看完整 Diff」蓝字。
+        // 无预览宿主时（如数字助理浮窗）统一走中性灰 FoldToggleRow 原位展开，不出现「查看完整 Diff」蓝字；
+        // 省略行数标注落在中缝纯视觉分割条，不再重复塞进底栏。
         compose.onNodeWithText(Strings.chatViewFullDiff()).assertDoesNotExist()
         compose.onNodeWithText(Strings.chatExpand()).assertIsDisplayed()
-        compose.onNodeWithText(Strings.chatOmittedLines(4)).assertIsDisplayed()
+        compose
+            .onNodeWithText(Strings.chatOmittedLines(4))
+            .assertIsDisplayed()
+            .assertHasNoClickAction()
         val collapsedColor = resolvedTextColor(Strings.chatExpand())
-        val omittedColor = resolvedTextColor(Strings.chatOmittedLines(4))
-        assertEquals(omittedColor, collapsedColor)
         val collapsedHeight =
             compose.onNodeWithText(Strings.chatExpand()).getUnclippedBoundsInRoot().height
         assertTrue("折叠底栏高度应不低于 40dp：actual=$collapsedHeight", collapsedHeight >= 39.dp)

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
@@ -12,6 +13,10 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
+
+// FileActivityInlineExpandMax 是中短结果在卡片内原位展开的上限（与 Android 端保持一致）；
+// 超出上限或服务端截断时改为进入右侧工作区标签（或子页）全量阅读。
+const FileActivityInlineExpandMax = 40
 
 // FileActivityBadge 返回 5 类只读文件工具在 L1 折叠行尾显示的计数徽标文案；无有效计数时返回空串。
 func FileActivityBadge(fa *items.FileActivity, status items.ToolStatus) string {
@@ -188,6 +193,26 @@ func FileActivityPlainLines(text string) []string {
 	return out
 }
 
+func fileActivityViewTotal(view *items.FileActivityView) (visible, omitted, total int) {
+	if view == nil || view.Empty {
+		return 0, 0, 0
+	}
+	switch view.Kind {
+	case items.FileActivityRead:
+		visible = len(view.ReadLines)
+	case items.FileActivityGrep:
+		visible = len(view.GrepEntries)
+	case items.FileActivityGlob:
+		visible = len(view.GlobPaths)
+	case items.FileActivityListDir:
+		visible = len(view.DirEntries)
+	default:
+		visible = len(view.StatFields)
+	}
+	omitted = max(view.Omitted, 0)
+	return visible, omitted, visible + omitted
+}
+
 func fileActivityItemRow(clickable bool, label string, padY, padX, gap float32, onClick func(), draw func()) {
 	if clickable && onClick != nil {
 		widget.Surface{Shape: widget.ShapeMicro}.PaintInteractive(
@@ -199,48 +224,94 @@ func fileActivityItemRow(clickable bool, label string, padY, padX, gap float32, 
 }
 
 type fileActivitySnap struct {
-	view         *items.FileActivityView
-	fallbackText string
-	errText      string
-	pending      bool
-	truncated    bool
-	wrap         bool
+	view            *items.FileActivityView
+	fallbackText    string
+	copyText        string
+	errText         string
+	pending         bool
+	truncated       bool
+	omitted         int
+	totalCount      int
+	canInlineExpand bool
+	inlineExpanded  bool
+	wrap            bool
 }
 
-func (ch *Chat) fileActivitySnapshot(s items.Step, locale string) fileActivitySnap {
+func (ch *Chat) fileActivitySnapshot(s items.Step, locale string, inlineExpanded bool) fileActivitySnap {
 	fa := s.FileActivity
 	truncated := fa != nil && fa.Truncated
+	var val ToolDetailValue
+	var pending bool
 	if ch.hasToolDetailLoader() && s.ID != "" && s.HasDetail && s.ResultInDetail {
-		val, pending := ch.asyncStepDetailValue(s.ID, locale, s.Status == items.ToolRunning, s.ResultInDetail, false, s.DetailVer)
-		var errText string
-		if s.Status == items.ToolFailed {
-			errText = cmp.Or(val.Result, s.ResultSaid(locale))
+		val, pending = ch.asyncStepDetailValue(s.ID, locale, s.Status == items.ToolRunning, s.ResultInDetail, false, s.DetailVer)
+		truncated = truncated || val.Truncated
+	}
+	view := val.FileActivityView
+	if view == nil && (!s.ResultInDetail || !ch.hasToolDetailLoader()) {
+		view = s.FileActivityPreview
+	}
+	var fallbackText string
+	if view == nil && !pending {
+		fallbackText = FileActivityPlainText(s, val, locale)
+	}
+	_, omitted, totalCount := fileActivityViewTotal(view)
+	if view == nil && fallbackText != "" {
+		lines := FileActivityPlainLines(fallbackText)
+		totalCount = len(lines)
+		if totalCount > fileActivityPlainPreviewMax {
+			omitted = totalCount - fileActivityPlainPreviewHead - fileActivityPlainPreviewTail
 		}
-		var fallbackText string
-		if val.FileActivityView == nil && !pending {
-			fallbackText = FileActivityPlainText(s, val, locale)
-		}
-		return fileActivitySnap{
-			view:         val.FileActivityView,
-			fallbackText: fallbackText,
-			errText:      errText,
-			pending:      pending,
-			truncated:    truncated || val.Truncated,
+	}
+	canInlineExpand := !truncated && totalCount > 0 && totalCount <= FileActivityInlineExpandMax
+	activeView := view
+	activeVal := val
+	activeFallback := fallbackText
+	if inlineExpanded && canInlineExpand && omitted > 0 {
+		if ch.hasToolDetailLoader() && s.ID != "" && s.HasDetail && s.ResultInDetail && s.Status != items.ToolRunning {
+			fullVal, fullPending := ch.asyncStepDetailValueWithFull(s.ID, locale, false, s.ResultInDetail, false, true, s.DetailVer)
+			if !fullPending && (fullVal.FileActivityView != nil || fullVal.Result != "" || fullVal.Text != "") {
+				activeVal = fullVal
+				activeView = fullVal.FileActivityView
+				if activeView == nil {
+					activeFallback = FileActivityPlainText(s, fullVal, locale)
+				}
+			}
+		} else if activeView != nil && activeView.Omitted > 0 {
+			// 嵌入式结果或离线视图曾被采样：优先按核心同款解析器原位还原完整结构化视图，否则回退纯正文。
+			if text := FileActivityPlainText(s, activeVal, locale); text != "" {
+				if fa != nil {
+					if parsed := items.ParseFileActivityView(fa.Kind, text, fa.StartLine, false); parsed != nil {
+						activeView = parsed
+					} else {
+						activeView = nil
+						activeFallback = text
+					}
+				} else {
+					activeView = nil
+					activeFallback = text
+				}
+			}
 		}
 	}
 	var errText string
 	if s.Status == items.ToolFailed {
-		errText = s.ResultSaid(locale)
+		errText = cmp.Or(activeVal.Result, s.ResultSaid(locale))
 	}
-	var fallbackText string
-	if s.FileActivityPreview == nil {
-		fallbackText = FileActivityPlainText(s, ToolDetailValue{}, locale)
+	copyText := ""
+	if !pending {
+		copyText = FileActivityPlainText(s, activeVal, locale)
 	}
 	return fileActivitySnap{
-		view:         s.FileActivityPreview,
-		fallbackText: fallbackText,
-		errText:      errText,
-		truncated:    truncated,
+		view:            activeView,
+		fallbackText:    activeFallback,
+		copyText:        copyText,
+		errText:         errText,
+		pending:         pending,
+		truncated:       truncated,
+		omitted:         omitted,
+		totalCount:      totalCount,
+		canInlineExpand: canInlineExpand,
+		inlineExpanded:  inlineExpanded && canInlineExpand,
 	}
 }
 
@@ -265,33 +336,43 @@ func (ch *Chat) canOpenWorkspaceFile() bool {
 	return ch.OnOpenFileAt != nil || ch.OnOpenFile != nil
 }
 
-// fileActivityCard 画 5 类只读文件工具的 L2 头尾结构化预览卡（直接消费核心下发的 FileActivityView，无嵌套纵向滚动）。
+// fileActivityCard 画 5 类只读文件工具的 L2 结构化头尾预览卡（零模态弹窗）：
+// - ≤10 行/项且未截断：全显，无中缝无底栏；
+// - 11–40 行/项且未截断：中缝纯提示，底栏单一「展开全部 N 行/项」原位展开；
+// - >40 行/项或已截断：中缝纯提示，底栏单一「在工作区查看完整内容」在右侧工作区标签打开。
 func (ch *Chat) fileActivityCard(s items.Step, locale string) {
 	fa := s.FileActivity
 	if fa == nil {
 		return
 	}
+	expanded := ch.flag("fa-inline:"+s.ID, false)
+	var copiedAt time.Time
 	wrap := viewstate.Bind(ch.wrapLines)
 	ui.DynamicOn(func() fileActivitySnap {
-		snap := ch.fileActivitySnapshot(s, locale)
+		snap := ch.fileActivitySnapshot(s, locale, expanded.Get())
 		snap.wrap = wrap()
 		return snap
 	}, func(snap fileActivitySnap) {
-		ch.renderFileActivityCard(s, fa, snap)
+		ch.renderFileActivityCard(s, fa, snap, expanded, &copiedAt)
 	})
 }
 
-func (ch *Chat) renderFileActivityCard(s items.Step, fa *items.FileActivity, snap fileActivitySnap) {
+func (ch *Chat) renderFileActivityCard(s items.Step, fa *items.FileActivity, snap fileActivitySnap, expanded *ui.Signal[bool], copiedAt *time.Time) {
 	k := widget.Of()
 	canOpenRead := fa.Kind == items.FileActivityRead && s.Path != "" && ch.canOpenWorkspaceFile()
 	canInspect := ch.OpenFileActivity != nil
 
 	widget.OutputSurface(k).Paint(ui.Column()).
 		Style(style.Width(style.Fill), style.Overflow(style.Clip)).Children(func() {
-		// 顶栏：路径或类别 + 快捷操作键
-		ui.Row().Style(style.Width(style.Fill), style.Padding(6, 10), style.Gap(6), style.Align(style.Center)).Children(func() {
+		// 顶栏：路径（读文件可直接点开）或类别 + 最多两个不重复的轻操作图标
+		ui.Row().Style(style.Width(style.Fill), style.Padding(5, 8, 5, 10), style.Gap(6), style.Align(style.Center)).Children(func() {
 			if s.Path != "" {
-				widget.PathLabel(s.Path, widget.SizeBodyXS, k.Secondary).Style(style.Font(widget.Mono)).Tooltip(s.Path)
+				pl := widget.PathLabel(s.Path, widget.SizeBodyXS, k.Secondary).Style(style.Font(widget.Mono)).Tooltip(s.Path)
+				if canOpenRead {
+					pl.Style(widget.PointerCursor()).OnClick(viewstate.Action(func() {
+						ch.openFileActivityPath(s.Path, fa.StartLine, fa.EndLine)
+					}))
+				}
 			} else {
 				ui.Text(locales.ChatFileActKindLabel(string(fa.Kind))).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.SingleLine(true))
 				if badge := FileActivityBadge(fa, s.Status); badge != "" {
@@ -300,7 +381,7 @@ func (ch *Chat) renderFileActivityCard(s items.Step, fa *items.FileActivity, sna
 				ui.Spacer()
 			}
 			if s.Path != "" {
-				widget.FlatButton(widget.IconCopy, locales.ChatCopyFilePath(), widget.FlatSM).OnClick(func() {
+				widget.FlatButton(widget.IconLink, locales.ChatCopyFilePath(), widget.FlatSM).OnClick(func() {
 					CopyFilePath(s.Path)
 				})
 			}
@@ -308,16 +389,14 @@ func (ch *Chat) renderFileActivityCard(s items.Step, fa *items.FileActivity, sna
 				widget.FlatButton(widget.IconExternal, locales.ChatFileActOpenInWorkspace(), widget.FlatSM).OnClick(viewstate.Action(func() {
 					ch.openFileActivityPath(s.Path, fa.StartLine, fa.EndLine)
 				}))
-			}
-			if canInspect {
-				widget.FlatButton(widget.IconExpand, locales.ChatFileActInspectFull(), widget.FlatSM).OnClick(viewstate.Action(func() {
-					ch.OpenFileActivity(s)
-				}))
+			} else if !snap.pending && snap.copyText != "" {
+				text := snap.copyText
+				widget.FlatCopyButton(copiedAt, locales.ChatCopyDiffContent(), func() string { return text }, widget.FlatSM)
 			}
 		})
 		ui.Divider()
 
-		// 正文区：纯流式列布局，头尾折叠，零嵌套纵向滚动
+		// 正文区：纯流式列布局，头尾折叠，零嵌套纵向滚动；中缝省略条仅作视觉指示，不重复触发跳转
 		ui.Column().Style(style.Width(style.Fill), style.Padding(6, 10), style.Gap(2)).Children(func() {
 			switch {
 			case snap.pending && snap.view == nil && snap.errText == "":
@@ -328,27 +407,52 @@ func (ch *Chat) renderFileActivityCard(s items.Step, fa *items.FileActivity, sna
 			case s.Status == items.ToolFailed && snap.errText != "":
 				ui.Text(snap.errText).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.LineHeight(1.35), style.TextColor(k.Error))
 			default:
-				ch.fileActivityPreviewBody(s, fa, snap.view, snap.fallbackText, snap.wrap)
+				ch.fileActivityPreviewBody(s, fa, snap.view, snap.fallbackText, snap.inlineExpanded, snap.wrap)
 			}
 		})
 
-		// 底栏：仅保留截断提示（在工作区打开与查看完整内容已在顶栏提供）
-		if snap.truncated {
+		// 底栏：整卡唯一展开/查看完整内容入口；已完整展示时不显示底栏
+		showInline := !snap.pending && snap.canInlineExpand && (snap.omitted > 0 || snap.inlineExpanded)
+		showWorkspace := !snap.pending && !snap.canInlineExpand && canInspect && (snap.omitted > 0 || snap.truncated)
+		if showInline {
 			ui.Divider()
-			ui.Row().Style(style.Width(style.Fill), style.Padding(6, 10), style.Gap(8), style.Align(style.Center)).Children(func() {
-				ui.Text(locales.ChatFileActTruncatedHint()).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Tertiary), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
+			label := locales.ChatCollapse()
+			if !snap.inlineExpanded {
+				if fa.Kind == items.FileActivityRead {
+					label = locales.ChatFileActExpandAllLines(snap.totalCount)
+				} else {
+					label = locales.ChatFileActExpandAllEntries(snap.totalCount)
+				}
+			}
+			b := ui.ButtonBase().Style(style.Width(style.Fill), style.Padding(7, 10), style.Gap(6), style.Align(style.Center), style.TextColor(k.Secondary), style.Hover(style.TextColor(k.Text)), widget.PointerCursor()).Label(label).FocusRingOffset(-2)
+			b.Children(func() {
+				ui.Text(label).Style(style.FontSize(widget.SizeBodyXS), style.FontWeight(style.Weight(widget.WeightAction)), style.Grow(1))
+				widget.VerticalChevron(func() bool { return snap.inlineExpanded }, 16)
 			})
+			b.OnClick(func() {
+				expanded.Set(!expanded.Peek())
+				ch.list.HoldPlace()
+			})
+		} else if showWorkspace {
+			ui.Divider()
+			label := locales.ChatFileActInspectFull()
+			if ch.canOpenWorkspaceFile() {
+				label = locales.ChatFileActInspectInWorkspace()
+			}
+			b := ui.ButtonBase().Style(style.Width(style.Fill), style.Padding(7, 10), style.Gap(6), style.Align(style.Center), style.TextColor(k.PrimaryText), widget.PointerCursor()).Label(label).FocusRingOffset(-2)
+			b.Children(func() {
+				ui.Text(label).Style(style.FontSize(widget.SizeBodyXS), style.FontWeight(style.Weight(widget.WeightAction)), style.TextColor(k.PrimaryText), style.Grow(1))
+				ui.Icon(iconForward).Style(style.Width(14), style.Height(14), style.TextColor(k.Secondary), style.NoShrink(true))
+			})
+			b.OnClick(viewstate.Action(func() {
+				ch.OpenFileActivity(s)
+			}))
 		}
 	})
 }
 
-func (ch *Chat) fileActivityPreviewBody(s items.Step, fa *items.FileActivity, view *items.FileActivityView, fallbackText string, wrap bool) {
+func (ch *Chat) fileActivityPreviewBody(s items.Step, fa *items.FileActivity, view *items.FileActivityView, fallbackText string, inlineExpanded, wrap bool) {
 	k := widget.Of()
-	openFull := func() {
-		if ch.OpenFileActivity != nil {
-			ch.OpenFileActivity(s)
-		}
-	}
 	if view == nil {
 		lines := FileActivityPlainLines(fallbackText)
 		if len(lines) == 0 {
@@ -357,7 +461,7 @@ func (ch *Chat) fileActivityPreviewBody(s items.Step, fa *items.FileActivity, vi
 		}
 		headCount, omitted := len(lines), 0
 		display := lines
-		if len(lines) > fileActivityPlainPreviewMax {
+		if !inlineExpanded && len(lines) > fileActivityPlainPreviewMax {
 			headCount = fileActivityPlainPreviewHead
 			omitted = len(lines) - fileActivityPlainPreviewHead - fileActivityPlainPreviewTail
 			display = make([]string, 0, fileActivityPlainPreviewHead+fileActivityPlainPreviewTail)
@@ -370,7 +474,7 @@ func (ch *Chat) fileActivityPreviewBody(s items.Step, fa *items.FileActivity, vi
 				t.Style(style.SingleLine(true), style.Ellipsis("…"))
 			}
 		}, func(n int) {
-			fileActivityOmittedRow(locales.ChatOmittedLines(n), ch.OpenFileActivity != nil, openFull)
+			fileActivityOmittedDivider(locales.ChatOmittedLines(n))
 		})
 		return
 	}
@@ -387,7 +491,7 @@ func (ch *Chat) fileActivityPreviewBody(s items.Step, fa *items.FileActivity, vi
 		if kind == items.FileActivityRead {
 			label = locales.ChatOmittedLines(omitted)
 		}
-		fileActivityOmittedRow(label, ch.OpenFileActivity != nil, openFull)
+		fileActivityOmittedDivider(label)
 	}
 	switch kind {
 	case items.FileActivityRead:
@@ -473,7 +577,7 @@ func (ch *Chat) fileActivityPreviewBody(s items.Step, fa *items.FileActivity, vi
 		}
 		RenderViewWindow(view.DirEntries, view.HeadCount, view.Omitted, renderDir, omittedRow)
 
-	default: // FileActivityStat 或未来扩展类型
+	default:
 		if len(view.StatFields) == 0 {
 			fileActivityEmptyLine()
 			return
@@ -507,17 +611,14 @@ func RenderViewWindow[T any](list []T, headCount, omitted int, draw func(T), dra
 	}
 }
 
-func fileActivityOmittedRow(label string, clickable bool, onClick func()) {
+// fileActivityOmittedDivider 仅作中缝视觉省略提示（对齐 changeview.go 的 hunkGap），不再充当重复点击入口。
+func fileActivityOmittedDivider(label string) {
 	k := widget.Of()
-	ui.Row().Style(style.Width(style.Fill), style.Padding(3, 0), style.Justify(style.Center)).Children(func() {
-		if clickable && onClick != nil {
-			b := widget.Surface{Shape: widget.ShapeMicro}.PaintInteractive(ui.ButtonBase().Label(label).Style(style.Padding(1, 8)))
-			b.OnClick(viewstate.Action(onClick)).Children(func() {
-				ui.Text(label).Style(style.FontSize(widget.SizeBodyXS), style.FontFeatures("tnum"), style.TextColor(k.PrimaryText), style.SingleLine(true))
-			})
-			return
-		}
-		ui.Text(label).Style(style.FontSize(widget.SizeBodyXS), style.FontFeatures("tnum"), style.TextColor(k.Tertiary), style.SingleLine(true))
+	ui.Box().Style(style.Width(style.Fill), style.Padding(3, 0)).Children(func() {
+		widget.Surface{Shape: widget.ShapeCompact, Fill: k.Tint}.Paint(ui.Row()).
+			Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(2, 10)).Children(func() {
+			ui.Text(label).Style(style.FontSize(widget.SizeBodyXS), style.FontFeatures("tnum"), style.TextColor(k.Secondary), style.SingleLine(true))
+		})
 	})
 }
 
@@ -525,7 +626,7 @@ func fileActivityEmptyLine() {
 	ui.Text(locales.ChatFileActEmpty()).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(widget.Of().Tertiary), style.Padding(4, 0))
 }
 
-// ReadGutterWidth 计算 read 文件活动行号列宽度，供 L2 预览卡与 L3 全量弹窗复用。
+// ReadGutterWidth 计算 read 文件活动行号列宽度，供 L2 预览卡与 L3 工作区视图复用。
 func ReadGutterWidth(lines []items.FileActivityReadLine, pad float32) float32 {
 	maxNum := 0
 	for _, ln := range lines {

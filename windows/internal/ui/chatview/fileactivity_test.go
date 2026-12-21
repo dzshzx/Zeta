@@ -260,8 +260,8 @@ func TestFileActivityL1BadgeL2HeadTailAndCallbacks(t *testing.T) {
 		t.Fatalf("read 跳转工作区参数不对：path=%q start=%d end=%d", jumpedPath, jumpedStart, jumpedEnd)
 	}
 
-	// 点「查看完整内容」应触发 L3 弹窗回调
-	uitest.Click(t, tt, locales.ChatFileActInspectFull())
+	// 点「在工作区查看完整内容」应触发工作区检视回调（中缝省略条仅作纯提示，不再充当重复点击入口）
+	uitest.Click(t, tt, locales.ChatFileActInspectInWorkspace())
 	if inspected.ID != "st-read" {
 		t.Fatalf("L3 全量检视回调未收到 st-read，实际 %q", inspected.ID)
 	}
@@ -523,5 +523,152 @@ func TestFileActivityPlainTextFallbackAndDegradedSafety(t *testing.T) {
 	}
 	if !tt.HasText(locales.ChatFileActEmpty()) {
 		t.Fatalf("降级且无正文时应展示空态提示：%q", tt.Texts())
+	}
+}
+
+func TestFileActivityThreeTierThresholds(t *testing.T) {
+	makeLines := func(prefix string, from, to int) []items.FileActivityReadLine {
+		out := make([]items.FileActivityReadLine, 0, to-from+1)
+		for i := from; i <= to; i++ {
+			out = append(out, items.FileActivityReadLine{Num: i, Text: fmt.Sprintf("%s-%02d", prefix, i)})
+		}
+		return out
+	}
+
+	ch := New()
+	var fullCalls int
+	ch.LoadToolDetailFull = func(stepID, locale string, full bool) (ToolDetailValue, error) {
+		if stepID == "st-mid" {
+			if full {
+				fullCalls++
+				return ToolDetailValue{
+					FileActivityView: &items.FileActivityView{
+						Kind:      items.FileActivityRead,
+						ReadLines: makeLines("mid", 1, 25),
+					},
+				}, nil
+			}
+			return ToolDetailValue{
+				FileActivityView: &items.FileActivityView{
+					Kind:      items.FileActivityRead,
+					ReadLines: append(makeLines("mid", 1, 6), makeLines("mid", 23, 25)...),
+					HeadCount: 6,
+					Omitted:   16,
+				},
+			}, nil
+		}
+		return ToolDetailValue{}, nil
+	}
+	var inspectedID string
+	ch.OnOpenFileAt = func(string, int, int) {}
+	ch.OpenFileActivity = func(s items.Step) { inspectedID = s.ID }
+
+	longSample := append(makeLines("long", 1, 6), makeLines("long", 58, 60)...)
+
+	ch.SetItems([]items.Item{{
+		Kind: items.Work,
+		ID:   "wk-tiers",
+		Steps: []items.Step{
+			{
+				Kind:         items.Tool,
+				ID:           "st-short",
+				Name:         "Read",
+				Title:        "读 short.go",
+				Icon:         "code",
+				Path:         "/w/short.go",
+				Status:       items.ToolSuccess,
+				FileActivity: &items.FileActivity{Kind: items.FileActivityRead, StartLine: 1, EndLine: 5, TotalLines: 5},
+				FileActivityPreview: &items.FileActivityView{
+					Kind:      items.FileActivityRead,
+					ReadLines: makeLines("short", 1, 5),
+				},
+			},
+			{
+				Kind:           items.Tool,
+				ID:             "st-mid",
+				Name:           "Read",
+				Title:          "读 mid.go",
+				Icon:           "code",
+				Path:           "/w/mid.go",
+				Status:         items.ToolSuccess,
+				HasDetail:      true,
+				ResultInDetail: true,
+				FileActivity:   &items.FileActivity{Kind: items.FileActivityRead, StartLine: 1, EndLine: 25, TotalLines: 25},
+			},
+			{
+				Kind:         items.Tool,
+				ID:           "st-long",
+				Name:         "Read",
+				Title:        "读 long.go",
+				Icon:         "code",
+				Path:         "/w/long.go",
+				Status:       items.ToolSuccess,
+				FileActivity: &items.FileActivity{Kind: items.FileActivityRead, StartLine: 1, EndLine: 60, TotalLines: 60},
+				FileActivityPreview: &items.FileActivityView{
+					Kind:      items.FileActivityRead,
+					ReadLines: longSample,
+					HeadCount: 6,
+					Omitted:   51,
+				},
+			},
+		},
+	}})
+
+	ch.flag("work:wk-tiers", false).Set(true)
+	// 1. 短结果（≤10 行且未截断）：完整展示，无省略条，无展开/工作区底栏。
+	ch.flag("step:st-short", false).Set(true)
+	tt := tester.New(t, func() {
+		ui.Box().Style().Children(func() { ch.View() })
+	}, 900, 1200)
+	tt.Frame()
+	if !tt.HasText("short-01") || !tt.HasText("short-05") {
+		t.Fatalf("短结果未完整展示：%q", tt.Texts())
+	}
+	if tt.HasText(locales.ChatFileActInspectInWorkspace()) || tt.HasText(locales.ChatFileActExpandAllLines(5)) {
+		t.Fatalf("短结果不应展示多余底栏：%q", tt.Texts())
+	}
+
+	// 2. 中短结果（11-40 行且未截断）：中缝纯视觉标注省略 16 行（非按钮），底栏原位展开 25 行。
+	ch.flag("step:st-short", false).Set(false)
+	ch.flag("step:st-mid", false).Set(true)
+	tester.Refresh(tt)
+	ch.detailPending.Wait()
+	tt.Frame()
+	if !tt.HasText(locales.ChatOmittedLines(16)) {
+		t.Fatalf("中短结果缺少中缝省略提示：%q", tt.Texts())
+	}
+	if _, isBtn := tt.AccessByRole(ui.RoleButton, locales.ChatOmittedLines(16)); isBtn {
+		t.Fatalf("中缝省略提示应为纯视觉分割线，不应渲染为按钮")
+	}
+	if tt.HasText(locales.ChatFileActInspectInWorkspace()) {
+		t.Fatalf("中短结果不应直接跳工作区底栏：%q", tt.Texts())
+	}
+	uitest.Click(t, tt, locales.ChatFileActExpandAllLines(25))
+	ch.detailPending.Wait()
+	tt.Frame()
+	if fullCalls != 1 {
+		t.Fatalf("中短结果原位展开应拉取一次 full=true，实际 %d", fullCalls)
+	}
+	if !tt.HasText("mid-13") || !tt.HasText(locales.ChatCollapse()) {
+		t.Fatalf("原位展开后应展示中间行与收起按钮：%q", tt.Texts())
+	}
+	uitest.Click(t, tt, locales.ChatCollapse())
+	if tt.HasText("mid-13") || !tt.HasText(locales.ChatFileActExpandAllLines(25)) {
+		t.Fatalf("收起后应恢复头尾预览与展开底栏：%q", tt.Texts())
+	}
+
+	// 3. 长结果（>40 行）：中缝纯视觉省略 51 行，底栏单一「在工作区查看完整内容」入口。
+	ch.flag("step:st-mid", false).Set(false)
+	ch.flag("step:st-long", false).Set(true)
+	tester.Refresh(tt)
+	if !tt.HasText(locales.ChatOmittedLines(51)) {
+		t.Fatalf("长结果缺少中缝省略提示：%q", tt.Texts())
+	}
+	if tt.HasText(locales.ChatFileActExpandAllLines(60)) {
+		t.Fatalf("长结果不应出现原位展开按钮：%q", tt.Texts())
+	}
+	uitest.Click(t, tt, locales.ChatFileActInspectInWorkspace())
+	if inspectedID != "st-long" {
+		t.Fatalf("长结果底栏应触发 OpenFileActivity(st-long)，实际 %q", inspectedID)
 	}
 }

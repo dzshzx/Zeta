@@ -51,7 +51,7 @@ func (a *Page) newSubagentView(p *chatPane, toolUseID string) *subagentView {
 	}
 	v.list.LoadToolDetail = a.toolDetailLoader(p.src.Backend, p.src.Conv, toolUseID)
 	v.list.LoadToolDetailFull = a.toolDetailFullLoader(p.src.Backend, p.src.Conv, toolUseID)
-	v.list.OpenFileActivity = func(step items.Step) { a.openFileActivityDialog(p, step, toolUseID) }
+	v.list.OpenFileActivity = func(step items.Step) { a.openFileActivity(p, step, toolUseID) }
 	v.list.OpenLink = p.list.OpenLink
 	v.list.AutoLoadRemote = p.list.AutoLoadRemote
 	v.list.WrapLines = p.list.WrapLines

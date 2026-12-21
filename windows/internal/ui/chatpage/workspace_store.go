@@ -47,7 +47,7 @@ func (a *Page) workspaceSave(p *chatPane) {
 	}
 	state := settings.Workspace{Open: w.open, Collapsed: !w.open, Full: w.full, Width: w.ratio, SummaryWidth: w.summarySize, Active: w.active, Docked: w.docked}
 	for _, t := range w.tabs {
-		if !t.preview {
+		if !t.preview && t.kind != wsFileActivity && t.kind != wsCompaction {
 			state.Tabs = append(state.Tabs, workspaceRoute(t))
 		} else if w.active == t.id {
 			state.Active = t.opener

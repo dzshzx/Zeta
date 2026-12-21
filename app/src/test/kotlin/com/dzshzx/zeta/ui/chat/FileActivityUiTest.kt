@@ -2,7 +2,10 @@ package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.dzshzx.zeta.core.FileActivity
@@ -533,6 +536,7 @@ class FileActivityUiTest : ComposeUiTest() {
                 ),
             )
             .assertExists()
+            .assertHasNoClickAction()
 
         // Verify NO nested verticalScroll container inside L2 FileActivityCard (only the outer chat
         // LazyColumn scrolls vertically).
@@ -570,7 +574,7 @@ class FileActivityUiTest : ComposeUiTest() {
             conv.toolDetailCache.get(l3Key),
         )
 
-        // Open L3 FileActivitySheet -> fetches tool.detail(full=true) and renders middle line in
+        // Open L3 FileActivityPage -> fetches tool.detail(full=true) and renders middle line in
         // LazyColumn.
         compose.onNodeWithText(Strings.fileActivityViewFull()).performClick()
         awaitUi(5_000) {
@@ -591,8 +595,15 @@ class FileActivityUiTest : ComposeUiTest() {
             conv.toolDetailCache.get(l2Key)?.text,
         )
 
-        // One-click jump from L3 read sheet directly to FilePreviewHost.
-        compose.onNodeWithText(Strings.fileActivityOpenFile()).performClick()
+        // One-click jump from L3 read page overflow menu directly to FilePreviewHost.
+        compose.onAllNodesWithContentDescription(Strings.componentsMore()).onLast().performClick()
+        awaitUi(5_000) {
+            compose
+                .onAllNodesWithText(Strings.fileActivityOpenFile())
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        compose.onAllNodesWithText(Strings.fileActivityOpenFile()).onLast().performClick()
         awaitUi(5_000) { statPath.get() == "/workspace/Sample.kt" }
         assertEquals("/workspace/Sample.kt", statPath.get())
     }
@@ -1071,7 +1082,7 @@ class FileActivityUiTest : ComposeUiTest() {
                 fileActivityPreview = truncatedView,
             )
 
-        val showSheetState = androidx.compose.runtime.mutableStateOf(false)
+        val showPageState = androidx.compose.runtime.mutableStateOf(false)
         compose.setContent {
             ProvideAppModules(runtime) {
                 androidx.compose.runtime.CompositionLocalProvider(
@@ -1079,25 +1090,29 @@ class FileActivityUiTest : ComposeUiTest() {
                 ) {
                     ZetaTheme {
                         top.yukonga.miuix.kmp.basic.Scaffold {
-                            androidx.compose.foundation.layout.Column {
+                            androidx.compose.foundation.layout.Box {
                                 FileActivityCard(
                                     step = step,
                                     activity = activityForTest,
                                     detail = null,
                                     place = StepPlace.Flat,
                                 )
-                                FileActivitySheet(
-                                    show = showSheetState.value,
-                                    step = step,
-                                    activity = activityForTest,
-                                    previewDetail =
-                                        ToolDetailData(
-                                            text = "head-line-1\ntail-line-20",
-                                            result = "head-line-1\ntail-line-20",
-                                            fileActivityView = truncatedView,
-                                        ),
-                                    onDismissRequest = {},
-                                )
+                                if (showPageState.value) {
+                                    FileActivityPage(
+                                        target =
+                                            FileActivityPageTarget(
+                                                step = step,
+                                                activity = activityForTest,
+                                                previewDetail =
+                                                    ToolDetailData(
+                                                        text = "head-line-1\ntail-line-20",
+                                                        result = "head-line-1\ntail-line-20",
+                                                        fileActivityView = truncatedView,
+                                                    ),
+                                            ),
+                                        onBack = { showPageState.value = false },
+                                    )
+                                }
                             }
                         }
                     }
@@ -1123,27 +1138,271 @@ class FileActivityUiTest : ComposeUiTest() {
             tailNode.boundsInRoot.top > headNode.boundsInRoot.top,
         )
 
-        // Open sheet while full=true is still blocked: must stay in loading state without
-        // rendering glued truncated preview lines or Copy action.
-        compose.runOnIdle { showSheetState.value = true }
+        // Open full page while full=true is still blocked: must stay in loading state without
+        // rendering glued truncated preview lines.
+        compose.runOnIdle { showPageState.value = true }
         compose.waitForIdle()
         assertEquals(
-            "sheet must not show copy button while full=true is loading over omitted preview",
+            "page must not show truncated lines while full=true is loading over omitted preview",
             0,
-            compose
-                .onAllNodesWithText(Strings.fileActivityCopyContent())
-                .fetchSemanticsNodes()
-                .size,
+            compose.onAllNodesWithText("loaded line 2").fetchSemanticsNodes().size,
         )
 
         gate.countDown()
         awaitUi(5_000) {
-            compose.onAllNodesWithText("loaded line 2").fetchSemanticsNodes().isNotEmpty() &&
-                compose
-                    .onAllNodesWithText(Strings.fileActivityCopyContent())
-                    .fetchSemanticsNodes()
-                    .isNotEmpty()
+            compose.onAllNodesWithText("loaded line 2").fetchSemanticsNodes().size >= 2
         }
-        compose.onNodeWithText(Strings.fileActivityCopyContent()).assertExists()
+        compose.onAllNodesWithText("loaded line 2").onLast().assertExists()
+    }
+
+    @Test
+    fun fileActivityCardAppliesThreeTierThresholdsAndClickableGrepRows() {
+        val statPath = AtomicReference<String?>(null)
+        val transport =
+            InMemoryHubTransport()
+                .installDefaultConvHandlers()
+                .onCall("tool.detail") { params ->
+                    val stepId = params.str("step_id")
+                    val isFull = params.bool("full") == true
+                    val total = if (stepId == "read-mid") 25 else 60
+                    val lines =
+                        if (isFull) (1..total).toList()
+                        else (1..6).toList() + ((total - 2)..total).toList()
+                    buildJsonObject {
+                        put("text", lines.joinToString("\n") { "$stepId-line-$it" })
+                        put("result", lines.joinToString("\n") { "$stepId-line-$it" })
+                        put(
+                            "file_activity_view",
+                            buildJsonObject {
+                                put("kind", "read")
+                                put(
+                                    "read_lines",
+                                    JsonArray(
+                                        lines.map { i ->
+                                            buildJsonObject {
+                                                put("num", i)
+                                                put("text", "$stepId-line-$i")
+                                            }
+                                        },
+                                    ),
+                                )
+                                if (!isFull) {
+                                    put("head_count", 6)
+                                    put("omitted", total - 9)
+                                }
+                            },
+                        )
+                        put("truncated", false)
+                        put("total_lines", total)
+                    }
+                }
+                .onCall("files.stat") { params ->
+                    statPath.set(params.str("path"))
+                    buildJsonObject {
+                        put("path", params.str("path").orEmpty())
+                        put("name", "Hit.kt")
+                        put("kind", "text")
+                        put("size", 256L)
+                        put("mime", "text/plain")
+                        put("mtime", 1_700_000_000L)
+                    }
+                }
+                .onCall("files.read") {
+                    buildJsonObject {
+                        put("text", "fun hit() {}")
+                        put("size", 12L)
+                        put("truncated", false)
+                    }
+                }
+
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        val conv = runtime.conversations.current
+        conv.ensureOpened()
+        runtime.bridge.flush()
+        awaitMain { runtime.bridge.convIdOf(conv) != null }
+
+        val shortStep =
+            ToolStep(
+                id = "read-short",
+                name = "Read",
+                input = null,
+                status = ToolStatus.Success,
+                result = (1..5).joinToString("\n") { "short-line-$it" },
+                look =
+                    ToolLook(
+                        icon = "code",
+                        title = "Read Short.kt",
+                        path = "/workspace/Short.kt",
+                        fileActivity =
+                            FileActivity(
+                                kind = FileActivityKind.Read,
+                                startLine = 1,
+                                endLine = 5,
+                                totalLines = 5,
+                            ),
+                    ),
+                fileActivityPreview =
+                    FileActivityView(
+                        kind = FileActivityKind.Read,
+                        readLines = (1..5).map { FileActivityReadLine(it, "short-line-$it") },
+                    ),
+            )
+        val midStep =
+            ToolStep(
+                id = "read-mid",
+                name = "Read",
+                input = null,
+                status = ToolStatus.Success,
+                result = null,
+                look =
+                    ToolLook(
+                        icon = "code",
+                        title = "Read Mid.kt",
+                        path = "/workspace/Mid.kt",
+                        hasDetail = true,
+                        resultInDetail = true,
+                        fileActivity =
+                            FileActivity(
+                                kind = FileActivityKind.Read,
+                                startLine = 1,
+                                endLine = 25,
+                                totalLines = 25,
+                            ),
+                    ),
+            )
+        val longStep =
+            ToolStep(
+                id = "read-long",
+                name = "Read",
+                input = null,
+                status = ToolStatus.Success,
+                result = null,
+                look =
+                    ToolLook(
+                        icon = "code",
+                        title = "Read Long.kt",
+                        path = "/workspace/Long.kt",
+                        hasDetail = true,
+                        resultInDetail = true,
+                        fileActivity =
+                            FileActivity(
+                                kind = FileActivityKind.Read,
+                                startLine = 1,
+                                endLine = 60,
+                                totalLines = 60,
+                            ),
+                    ),
+            )
+        val grepStep =
+            ToolStep(
+                id = "grep-hit",
+                name = "Grep",
+                input = null,
+                status = ToolStatus.Success,
+                result = "/workspace/Hit.kt:12:fun hit()",
+                look =
+                    ToolLook(
+                        icon = "search",
+                        title = "Grep hit",
+                        fileActivity =
+                            FileActivity(FileActivityKind.Grep, matchCount = 1, fileCount = 1),
+                    ),
+                fileActivityPreview =
+                    FileActivityView(
+                        kind = FileActivityKind.Grep,
+                        grepEntries =
+                            listOf(FileActivityGrepEntry("/workspace/Hit.kt", 12, 0, "fun hit()")),
+                    ),
+            )
+
+        runtime.showChat(
+            "FileActivity Three Tiers",
+            listOf(
+                UserItem("u1", "check tiers"),
+                WorkItem("w1", listOf(shortStep, midStep, longStep, grepStep)),
+            ),
+        )
+
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme {
+                    ChatScreen(onOpenPane = {}, onOpenSettings = {})
+                }
+            }
+        }
+
+        val groupHeader = CoreStrings.chatSummaryTools(4)
+        awaitUi(5_000) {
+            compose.onAllNodesWithText(groupHeader).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(groupHeader).performClick()
+
+        // 1. Short (<=10 lines): full inline without gap or footer.
+        awaitUi(5_000) {
+            compose.onAllNodesWithText("Read Short.kt").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Read Short.kt").performClick()
+        awaitUi(5_000) {
+            compose.onAllNodesWithText("short-line-5").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(
+            0,
+            compose.onAllNodesWithText(Strings.fileActivityViewFull()).fetchSemanticsNodes().size,
+        )
+        assertEquals(
+            0,
+            compose
+                .onAllNodesWithText(Strings.fileActivityExpandAllLines(5))
+                .fetchSemanticsNodes()
+                .size,
+        )
+        compose.onNodeWithText("Read Short.kt").performClick()
+
+        // 2. Medium (11-40 lines, not truncated): non-clickable omitted gap + inline expand footer.
+        compose.onNodeWithText("Read Mid.kt").performClick()
+        awaitUi(5_000) {
+            compose
+                .onAllNodesWithText(Strings.fileActivityExpandAllLines(25))
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        compose.onNodeWithText(Strings.chatOmittedLines(16)).assertHasNoClickAction()
+        assertEquals(
+            0,
+            compose.onAllNodesWithText(Strings.fileActivityViewFull()).fetchSemanticsNodes().size,
+        )
+        compose.onNodeWithText(Strings.fileActivityExpandAllLines(25)).performClick()
+        awaitUi(5_000) {
+            compose.onAllNodesWithText("read-mid-line-13").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(Strings.chatCollapse()).assertExists()
+        compose.onNodeWithText("Read Mid.kt").performClick()
+
+        // 3. Long (>40 lines): non-clickable omitted gap + single full-page footer.
+        compose.onNodeWithText("Read Long.kt").performClick()
+        awaitUi(5_000) {
+            compose
+                .onAllNodesWithText(Strings.fileActivityViewFull())
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        compose.onNodeWithText(Strings.chatOmittedLines(51)).assertHasNoClickAction()
+        assertEquals(
+            0,
+            compose
+                .onAllNodesWithText(Strings.fileActivityExpandAllLines(60))
+                .fetchSemanticsNodes()
+                .size,
+        )
+        compose.onNodeWithText("Read Long.kt").performClick()
+
+        // 4. Clickable Grep row jumps straight to FilePreviewHost.
+        compose.onNodeWithText("Grep hit").performClick()
+        awaitUi(5_000) {
+            compose.onAllNodesWithText("/workspace/Hit.kt:12").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("/workspace/Hit.kt:12").performClick()
+        awaitUi(5_000) { statPath.get() == "/workspace/Hit.kt" }
+        assertEquals("/workspace/Hit.kt", statPath.get())
     }
 }

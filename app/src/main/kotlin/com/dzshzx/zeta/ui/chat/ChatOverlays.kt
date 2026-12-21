@@ -113,11 +113,6 @@ internal fun ChatScreenSheets(
         },
         onDismissRequest = { flow.dismissIf<ChatOverlay.StatusSheet>() },
     )
-    CompactionNoticeSheet(
-        clicked = (visible as? ChatOverlay.Compaction)?.notice,
-        conversation = conversation,
-        onDismissRequest = { flow.dismissIf<ChatOverlay.Compaction>() },
-    )
     val phoneTools = conversation.phoneTools
     if (visible is ChatOverlay.AgentDisplayViewer && phoneTools != null) {
         AgentDisplayViewer(phoneTools) { flow.dismissIf<ChatOverlay.AgentDisplayViewer>() }
@@ -131,22 +126,29 @@ internal fun ChatScreenSheets(
 }
 
 @Composable
-private fun CompactionNoticeSheet(
-    clicked: NoticeItem?,
+internal fun ChatCompactionOverlay(
     conversation: Conversation,
-    onDismissRequest: () -> Unit,
+    flow: ChatFlowState,
+    state: MutableTransitionState<Boolean>,
+    onDismiss: () -> Unit = { flow.dismissIf<ChatOverlay.Compaction>() },
 ) {
-    val notice = clicked?.let {
-        whileStarted {
-            conversation.messageRows.firstOrNull { row -> row is NoticeItem && row.id == it.id }
-                as? NoticeItem ?: it
+    val clicked = (flow.overlay as? ChatOverlay.Compaction)?.notice
+    state.targetState = clicked != null
+    val shown = rememberRetained(clicked)
+    SlideInPage(state, onBack = onDismiss) {
+        shown?.let { target ->
+            val notice = whileStarted {
+                conversation.messageRows.firstOrNull { row ->
+                    row is NoticeItem && row.id == target.id
+                } as? NoticeItem ?: target
+            }
+            CompactionPage(
+                notice = notice,
+                conversation = conversation,
+                onBack = onDismiss,
+            )
         }
     }
-    CompactionSheet(
-        notice = notice,
-        conversation = conversation,
-        onDismissRequest = onDismissRequest,
-    )
 }
 
 @Composable

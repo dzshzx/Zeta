@@ -4904,6 +4904,15 @@
       }
     }
   },
+  "chatUnchangedLines": "未改动 {lines} 行",
+  "@chatUnchangedLines": {
+    "description": "同一份文件改动相邻两段之间省略的未改动行数。",
+    "placeholders": {
+      "lines": {
+        "type": "int"
+      }
+    }
+  },
   "chatMoreChanges": "还有 {count} 处改动，展开查看",
   "@chatMoreChanges": {
     "description": "一轮里改了很多文件、改动卡片收着一部分时，底下点开看其余的一行。",
@@ -7658,7 +7667,31 @@
   },
   "chatFileActInspectFull": "查看完整内容",
   "@chatFileActInspectFull": {
-    "description": "文件活动预览卡按钮：打开 L3 全量检视弹窗。"
+    "description": "文件活动预览卡底栏按钮：打开完整内容视图。"
+  },
+  "chatFileActInspectInWorkspace": "在工作区查看完整内容",
+  "@chatFileActInspectInWorkspace": {
+    "description": "文件活动预览卡底栏按钮：在右侧工作区标签打开完整内容。"
+  },
+  "chatFileActExpandAllLines": "展开全部 {count} 行",
+  "@chatFileActExpandAllLines": {
+    "description": "读取文件预览卡中短结果原位展开底栏文案。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "28"
+      }
+    }
+  },
+  "chatFileActExpandAllEntries": "展开全部 {count} 项",
+  "@chatFileActExpandAllEntries": {
+    "description": "非读取文件活动预览卡中短结果原位展开底栏文案。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "24"
+      }
+    }
   },
   "chatFileActOpenInWorkspace": "在工作区打开",
   "@chatFileActOpenInWorkspace": {
@@ -7686,7 +7719,7 @@
   "@chatFileActFullTruncatedSimple": {
     "description": "文件活动 L3 全量弹窗截断但缺少总行数或总大小时的兜底提示。"
   },
-  "chatFileActOmittedEntries": "{count, plural, other {⋯  省略 # 项}}",
+  "chatFileActOmittedEntries": "{count, plural, other {省略中间 # 项}}",
   "@chatFileActOmittedEntries": {
     "description": "文件活动 L2 头尾预览卡中折叠隐藏的匹配或条目数。",
     "placeholders": {
