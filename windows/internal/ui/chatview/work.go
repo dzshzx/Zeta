@@ -1108,15 +1108,6 @@ func (ch *Chat) statusMark(s items.Step) {
 
 const thinkingStallMs = 20_000
 
-func formatClockElapsed(ms int64) string {
-	sec := max(ms/1000, 0)
-	h, m, s := sec/3600, (sec%3600)/60, sec%60
-	if h > 0 {
-		return fmt.Sprintf("%d:%02d:%02d", h, m, s)
-	}
-	return fmt.Sprintf("%d:%02d", m, s)
-}
-
 func (ch *Chat) trackThinkingProgress(step *items.Step, nowMs int64) (stalledMs int64, empty bool) {
 	if step == nil || step.Kind != items.Thinking || !step.Running() {
 		return 0, false
@@ -1144,7 +1135,7 @@ func (ch *Chat) thinkingStalledMs(stepID string, nowMs int64) int64 {
 func (ch *Chat) runningStepElapsedText(locale string, isThinking bool, elapsedMs, stalledMs int64, empty bool) string {
 	if isThinking && !ch.WaitingPrompt && stalledMs >= thinkingStallMs {
 		if empty {
-			return locales.In(locale).ChatWaitingReply(formatClockElapsed(elapsedMs))
+			return locales.In(locale).ChatWaitingReply(tasks.FormatElapsedIn(locale, elapsedMs))
 		}
 		return locales.In(locale).ChatThinkingWaited(int(stalledMs / 1000))
 	}

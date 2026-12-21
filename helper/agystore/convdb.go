@@ -3,6 +3,7 @@ package agystore
 import (
 	"context"
 	"database/sql"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -56,6 +57,13 @@ type livePlannerStep struct {
 	toolCalls []liveToolCall
 }
 
+type livePlannerSummary struct {
+	idx          int64
+	activity     string
+	activityKind string
+	canStall     bool
+}
+
 type convDBSig struct {
 	idx       int64
 	thinkLen  int
@@ -72,32 +80,44 @@ func (s livePlannerStep) sig() convDBSig {
 	}
 }
 
+func summarizeLivePlannerStep(step livePlannerStep) livePlannerSummary {
+	sum := livePlannerSummary{idx: step.idx}
+	switch {
+	case len(step.toolCalls) > 0:
+		if label := describeLiveToolCalls(step.toolCalls); label != "" {
+			sum.activity = label
+			sum.activityKind = "tool"
+		}
+	case step.response != "":
+		if resp := sessionproto.ClipRunes(sessionproto.ThinkingPreviewLine(step.response), 96); resp != "" {
+			sum.activity = resp
+			sum.activityKind = "responding"
+		}
+	case step.thinking != "":
+		sum.canStall = true
+		if line := extractThinkingHeading(step.thinking); line != "" {
+			sum.activity = line
+			sum.activityKind = "thinking"
+		}
+	}
+	return sum
+}
+
 type convDBCacheEntry struct {
 	dbStat           fsutil.FileStat
 	walStat          fsutil.FileStat
 	ok               bool
-	step             livePlannerStep
+	summary          livePlannerSummary
 	sig              convDBSig
 	contentChangedAt time.Time
 }
 
 func readVarint(b []byte) (val uint64, rest []byte, ok bool) {
-	var shift uint
-	for i := 0; i < len(b); i++ {
-		if shift >= 64 {
-			return 0, nil, false
-		}
-		c := b[i]
-		if shift == 63 && c > 1 {
-			return 0, nil, false
-		}
-		val |= uint64(c&0x7f) << shift
-		if c < 0x80 {
-			return val, b[i+1:], true
-		}
-		shift += 7
+	v, n := binary.Uvarint(b)
+	if n <= 0 {
+		return 0, nil, false
 	}
-	return 0, nil, false
+	return v, b[n:], true
 }
 
 func consumeProtoField(b []byte) (fieldNum uint64, wireType uint64, data []byte, rest []byte, ok bool) {
@@ -257,18 +277,22 @@ func (c *SharedCache) deleteConvDB(dbPath string) {
 	c.convDBMu.Unlock()
 }
 
-func (c *SharedCache) readLiveConvDB(dbPath string, dbStat, walStat fsutil.FileStat, now time.Time) (step livePlannerStep, contentChangedAt time.Time, ok bool) {
+func (c *SharedCache) readLiveConvDB(dbPath string, dbStat, walStat fsutil.FileStat, now time.Time) (summary livePlannerSummary, contentChangedAt time.Time, ok bool) {
 	c.convDBMu.Lock()
 	hit := c.convDBs[dbPath]
 	if hit != nil && hit.dbStat == dbStat && hit.walStat == walStat {
-		step, contentChangedAt, ok = hit.step, hit.contentChangedAt, hit.ok
+		summary, contentChangedAt, ok = hit.summary, hit.contentChangedAt, hit.ok
 		c.convDBMu.Unlock()
-		return step, contentChangedAt, ok
+		return summary, contentChangedAt, ok
 	}
 	c.convDBMu.Unlock()
 
 	parsed, parsedOK := readLivePlannerStepSQLite(dbPath)
-	sig := parsed.sig()
+	var sig convDBSig
+	if parsedOK {
+		sig = parsed.sig()
+		summary = summarizeLivePlannerStep(parsed)
+	}
 
 	c.convDBMu.Lock()
 	if prev := c.convDBs[dbPath]; parsedOK && prev != nil && prev.ok && prev.sig == sig && !prev.contentChangedAt.IsZero() {
@@ -283,12 +307,12 @@ func (c *SharedCache) readLiveConvDB(dbPath string, dbStat, walStat fsutil.FileS
 		dbStat:           dbStat,
 		walStat:          walStat,
 		ok:               parsedOK,
-		step:             parsed,
+		summary:          summary,
 		sig:              sig,
 		contentChangedAt: contentChangedAt,
 	}
 	c.convDBMu.Unlock()
-	return parsed, contentChangedAt, parsedOK
+	return summary, contentChangedAt, parsedOK
 }
 
 func describeLiveToolCalls(calls []liveToolCall) string {
@@ -325,50 +349,35 @@ func convDBNewerThanTranscript(dbStat, walStat, trStat fsutil.FileStat) bool {
 	return max(dbStat.MtimeNs, walStat.MtimeNs) > trStat.MtimeNs
 }
 
-func applyLivePlannerStep(base *transcriptSummary, step livePlannerStep, contentChangedAt, now time.Time) (out *transcriptSummary, nextAt time.Time) {
+func applyLivePlannerStep(base *transcriptSummary, sum livePlannerSummary, contentChangedAt, now time.Time) (out *transcriptSummary, nextAt time.Time) {
 	if base != nil {
 		cp := *base
 		out = &cp
 	} else {
 		out = &transcriptSummary{}
 	}
-	if step.idx >= 0 {
-		out.Steps = max(out.Steps, int(step.idx)+1)
+	if sum.idx >= 0 {
+		out.Steps = max(out.Steps, int(sum.idx)+1)
 	}
 	out.Idle = false
 	// 仅在 WAL 内容签名推进时更新有效活跃时间，消除正常长思考 >10m 的假 stuck 告警。
 	if !contentChangedAt.IsZero() && contentChangedAt.UnixNano() > out.MtimeNs {
 		out.MtimeNs = contentChangedAt.UnixNano()
 	}
-	switch {
-	case len(step.toolCalls) > 0:
-		if label := describeLiveToolCalls(step.toolCalls); label != "" {
-			out.Activity = label
-			out.ActivityKind = "tool"
-			out.ActivityMsg = nil
-		}
-	case step.response != "":
-		if resp := sessionproto.ClipRunes(sessionproto.ThinkingPreviewLine(step.response), 96); resp != "" {
-			out.Activity = resp
-			out.ActivityKind = "responding"
-			out.ActivityMsg = nil
-		}
-	case step.thinking != "":
-		if !contentChangedAt.IsZero() && now.Sub(contentChangedAt) >= convDBThinkingStallAfter {
-			msg := locales.M("subagentPreparingOutput")
-			out.Activity = msg.String()
-			out.ActivityMsg = &msg
-			out.ActivityKind = "thinking"
-			return out, time.Time{}
-		}
-		if line := extractThinkingHeading(step.thinking); line != "" {
-			out.Activity = line
-			out.ActivityKind = "thinking"
-			out.ActivityMsg = nil
-		}
-		if !contentChangedAt.IsZero() {
-			nextAt = contentChangedAt.Add(convDBThinkingStallAfter)
-		}
+	if sum.canStall && !contentChangedAt.IsZero() && now.Sub(contentChangedAt) >= convDBThinkingStallAfter {
+		msg := locales.M("subagentPreparingOutput")
+		out.Activity = msg.String()
+		out.ActivityMsg = &msg
+		out.ActivityKind = "thinking"
+		return out, time.Time{}
+	}
+	if sum.activity != "" {
+		out.Activity = sum.activity
+		out.ActivityKind = sum.activityKind
+		out.ActivityMsg = nil
+	}
+	if sum.canStall && !contentChangedAt.IsZero() {
+		nextAt = contentChangedAt.Add(convDBThinkingStallAfter)
 	}
 	return out, nextAt
 }
@@ -394,9 +403,9 @@ func (c *SharedCache) overlayLiveConvDB(
 	if !convDBNewerThanTranscript(dbStat, walStat, trStat) {
 		return tr, time.Time{}
 	}
-	step, contentChangedAt, ok := c.readLiveConvDB(dbPath, dbStat, walStat, now)
+	sum, contentChangedAt, ok := c.readLiveConvDB(dbPath, dbStat, walStat, now)
 	if !ok {
 		return tr, time.Time{}
 	}
-	return applyLivePlannerStep(tr, step, contentChangedAt, now)
+	return applyLivePlannerStep(tr, sum, contentChangedAt, now)
 }

@@ -505,7 +505,7 @@ class QueueStripAndThinkingPreviewTest : ComposeUiTest() {
         WallClock.source = { now }
         var stepText by mutableStateOf("")
         var paused by mutableStateOf(false)
-        var stalled: Int? = null
+        var stalled: ThinkingStall? = null
         val step = ThinkingStep("th-stall", "", running = true, seconds = null)
         compose.setContent {
             ZetaTheme {
@@ -518,7 +518,7 @@ class QueueStripAndThinkingPreviewTest : ComposeUiTest() {
         // 推进 25 秒，0 字首包等待触发
         now = TestNow + 25_000L
         advanceUi(25_000L)
-        assertEquals(25, stalled)
+        assertEquals(ThinkingStall(seconds = 25, hasText = false), stalled)
         assertEquals(
             "${Strings.chatWaitingReply()} · ${formatElapsed(25_000L)}",
             thinkingStalledLabel(25, hasText = false),
@@ -533,7 +533,7 @@ class QueueStripAndThinkingPreviewTest : ComposeUiTest() {
         // 再停顿 20 秒触发已等待提示
         now += 20_000L
         advanceUi(20_000L)
-        assertEquals(20, stalled)
+        assertEquals(ThinkingStall(seconds = 20, hasText = true), stalled)
 
         // paused 时返回 null
         paused = true

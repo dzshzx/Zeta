@@ -351,6 +351,24 @@ func (ch *Chat) SetItems(list []items.Item) {
 	for _, it := range list {
 		ch.syncWorkExpandState(it)
 	}
+	if len(ch.thinkingProgress) > 0 {
+		var keep map[string]struct{}
+		for _, it := range list {
+			for _, s := range it.Steps {
+				if s.Kind == items.Thinking && s.Running() {
+					if keep == nil {
+						keep = make(map[string]struct{})
+					}
+					keep[s.ID] = struct{}{}
+				}
+			}
+		}
+		for id := range ch.thinkingProgress {
+			if _, ok := keep[id]; !ok {
+				delete(ch.thinkingProgress, id)
+			}
+		}
+	}
 	ch.indexRounds()
 	ch.find.dirty = true
 	clear(ch.changes)
@@ -407,6 +425,9 @@ func (ch *Chat) PatchSteps(at int, sp items.StepPatch) error {
 	}
 	for _, u := range sp.Updates {
 		ch.forgetStep(ch.items[at].Steps[u.Index])
+		if s := next[at].Steps[u.Index]; !s.Running() {
+			delete(ch.thinkingProgress, s.ID)
+		}
 	}
 	ch.syncWorkExpandState(next[at])
 	ch.find.dirty = true

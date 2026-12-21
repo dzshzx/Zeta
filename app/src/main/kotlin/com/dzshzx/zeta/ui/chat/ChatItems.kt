@@ -824,9 +824,6 @@ fun WorkGroup(
             running != null ||
             item.steps.any { it is ThinkingStep && it.text.isNotBlank() }
     val open = expandable && expanded
-    val mainConversation =
-        LocalToolDetailContext.current.takeIf { it.subagentId.isEmpty() }?.conversation
-    val thinkingPaused = mainConversation?.let { !it.isProcessAlive || it.pending != null } ?: true
     Column(modifier = modifier.fillMaxWidth().padding(horizontal = inset, vertical = 2.dp)) {
         WorkSummaryRow(
             title =
@@ -843,7 +840,6 @@ fun WorkGroup(
             expanded = expanded.takeIf { expandable },
             onToggle = { expanded = !expanded },
             liveThinking = liveThinking,
-            thinkingPaused = thinkingPaused,
         )
         AnimatedVisibility(visible = open, enter = FoldEnter, exit = FoldExit) {
             if (singleFinishedThinking != null && singleFinishedThinking.text.isNotBlank()) {
@@ -876,24 +872,9 @@ private fun WorkSummaryRow(
     expanded: Boolean?,
     onToggle: () -> Unit,
     liveThinking: ((ThinkingStep) -> ThinkingStep)?,
-    thinkingPaused: Boolean,
 ) {
-    val thinking = running as? ThinkingStep
-    val stalledSec =
-        if (thinking != null) {
-            val liveText = { (liveThinking?.invoke(thinking) ?: thinking).text }
-            rememberThinkingStalled(thinking, liveText, thinkingPaused)
-        } else null
-    val hasThinkingText =
-        if (thinking != null && stalledSec != null) {
-            whileStarted { (liveThinking?.invoke(thinking) ?: thinking).text.isNotBlank() }
-        } else false
-    val shownTitle =
-        if (thinking != null && stalledSec != null && !hasThinkingText) {
-            thinkingStalledLabel(stalledSec, hasText = false)
-        } else {
-            title
-        }
+    val stall = rememberRunningThinkingStall(running, liveThinking)
+    val shownTitle = resolveThinkingStallTitle(stall, title)
     FoldHeaderRow(
         icon = icon,
         title = shownTitle,
@@ -903,8 +884,8 @@ private fun WorkSummaryRow(
         active = running != null,
         fillTitle = false,
     ) {
-        if (thinking != null && stalledSec != null) {
-            if (hasThinkingText) ElapsedText(thinkingStalledLabel(stalledSec, hasText = true))
+        if (stall != null) {
+            if (stall.hasText) ElapsedText(thinkingStalledLabel(stall.seconds, hasText = true))
         } else if (running != null) {
             StepElapsedLabel(running)
         }
@@ -913,17 +894,48 @@ private fun WorkSummaryRow(
 
 internal const val ThinkingStallMs = 20_000L
 
+internal data class ThinkingStall(val seconds: Int, val hasText: Boolean)
+
 private class ThinkingProgressTracker(var lastLen: Int, var lastAdvanceMs: Long)
 
-/** 追踪进行中思考步骤的正文长度推进；连续静止达到 [ThinkingStallMs] 时返回停顿秒数，未停顿或暂停时返回 null。 */
+private fun trimmedLength(s: String): Int {
+    var start = 0
+    var end = s.length
+    while (start < end && s[start].isWhitespace()) start++
+    while (end > start && s[end - 1].isWhitespace()) end--
+    return end - start
+}
+
+/** 仅在步骤为进行中的思考时读取对话上下文并订阅停顿状态，避免非思考工作组无谓重组。 */
+@Composable
+private fun rememberRunningThinkingStall(
+    step: WorkStep?,
+    liveThinking: ((ThinkingStep) -> ThinkingStep)?,
+): ThinkingStall? {
+    val thinking = (step as? ThinkingStep)?.takeIf { it.running } ?: return null
+    val mainConversation =
+        LocalToolDetailContext.current.takeIf { it.subagentId.isEmpty() }?.conversation
+    val paused = mainConversation?.let { !it.isProcessAlive || it.pending != null } ?: true
+    val liveText = { (liveThinking?.invoke(thinking) ?: thinking).text }
+    return rememberThinkingStalled(thinking, liveText, paused)
+}
+
+private fun resolveThinkingStallTitle(stall: ThinkingStall?, fallback: String): String =
+    if (stall != null && !stall.hasText) {
+        thinkingStalledLabel(stall.seconds, hasText = false)
+    } else {
+        fallback
+    }
+
+/** 追踪进行中思考步骤的正文长度推进；连续静止达到 [ThinkingStallMs] 时返回停顿秒数与是否已有非空白正文，未停顿或暂停时返回 null。 */
 @Composable
 internal fun rememberThinkingStalled(
     step: ThinkingStep,
     liveText: () -> String,
     paused: Boolean,
-): Int? {
+): ThinkingStall? {
     if (!step.running || paused) return null
-    val textLen = whileStarted { liveText().trim().length }
+    val textLen = whileStarted { trimmedLength(liveText()) }
     val now = rememberNow()
     val tracker = remember(step.id) { ThinkingProgressTracker(textLen, now) }
     if (textLen != tracker.lastLen) {
@@ -931,7 +943,11 @@ internal fun rememberThinkingStalled(
         tracker.lastAdvanceMs = now
     }
     val stalledMs = now - tracker.lastAdvanceMs
-    return if (stalledMs >= ThinkingStallMs) (stalledMs / 1_000L).toInt() else null
+    return if (stalledMs >= ThinkingStallMs) {
+        ThinkingStall(seconds = (stalledMs / 1_000L).toInt(), hasText = textLen > 0)
+    } else {
+        null
+    }
 }
 
 internal fun thinkingStalledLabel(stalledSeconds: Int, hasText: Boolean): String =
@@ -1326,27 +1342,9 @@ private fun WorkStepHeaderRow(
 ) {
     val tool = step as? ToolStep
     val outcome = tool?.outcomeSaid().orEmpty()
-    val thinking = (step as? ThinkingStep)?.takeIf { it.running }
-    val mainConversation =
-        if (thinking != null) {
-            LocalToolDetailContext.current.takeIf { it.subagentId.isEmpty() }?.conversation
-        } else null
-    val thinkingPaused = mainConversation?.let { !it.isProcessAlive || it.pending != null } ?: true
-    val stalledSec =
-        if (thinking != null) {
-            val liveText = { (liveThinking?.invoke(thinking) ?: thinking).text }
-            rememberThinkingStalled(thinking, liveText, thinkingPaused)
-        } else null
-    val hasThinkingText =
-        if (thinking != null && stalledSec != null) {
-            whileStarted { (liveThinking?.invoke(thinking) ?: thinking).text.isNotBlank() }
-        } else false
+    val stall = rememberRunningThinkingStall(step, liveThinking)
     val shownTitle =
-        if (thinking != null && stalledSec != null && !hasThinkingText) {
-            thinkingStalledLabel(stalledSec, hasText = false)
-        } else {
-            place.stepTitle(summary.title, tool?.filePath.orEmpty())
-        }
+        resolveThinkingStallTitle(stall, place.stepTitle(summary.title, tool?.filePath.orEmpty()))
     FoldHeaderRow(
         icon = summary.icon.takeIf { place != StepPlace.Nested },
         title = shownTitle,
@@ -1384,8 +1382,8 @@ private fun WorkStepHeaderRow(
             }
             FileActivityBadge(step)
         }
-        if (thinking != null && stalledSec != null) {
-            if (hasThinkingText) ElapsedText(thinkingStalledLabel(stalledSec, hasText = true))
+        if (stall != null) {
+            if (stall.hasText) ElapsedText(thinkingStalledLabel(stall.seconds, hasText = true))
         } else {
             ToolStatusTrail(step, place)
         }

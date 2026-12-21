@@ -167,7 +167,6 @@ func (r *AgentTreeReader) Forget(agyDir, sessionID string) {
 		subDir := subagentsDirPath(agyDir, nid)
 		r.cache.DeleteDir(subDir)
 		r.cache.DeleteTranscript(TranscriptPath(agyDir, nid))
-		r.cache.deleteConvDB(convDBPath(agyDir, nid))
 		r.cache.deleteSwarmSession(agyDir, nid)
 
 		prefix := subDir + string(os.PathSeparator)
@@ -667,7 +666,7 @@ func evaluateTreeNodes(
 			stops.killed[nid], stops.ancestorKilled[nid], stops.effectiveStopAll[nid],
 			hasRunningDesc[nid], hasWaitingDesc[nid], hasStoppedDesc[nid], now,
 		)
-		if cache != nil && res.status == sessionproto.AgentNodeRunning && !stops.killed[nid] && !stops.ancestorKilled[nid] {
+		if cache != nil && res.status == sessionproto.AgentNodeRunning {
 			var convDBNextAt time.Time
 			tr, convDBNextAt = cache.overlayLiveConvDB(agyDir, nid, tr, trStats[TranscriptPath(agyDir, nid)], now, liveConvDBStats)
 			recordNext(convDBNextAt)
@@ -1569,7 +1568,7 @@ func (r *AgentTreeReader) inspectStandaloneRoot(agyDir, parentID, rootID string)
 		isKilled, false, stopAllAt,
 		hasRunningDesc, hasWaitingDesc, hasStoppedDesc, now,
 	)
-	if res.status == sessionproto.AgentNodeRunning && !isKilled {
+	if r.cache != nil && res.status == sessionproto.AgentNodeRunning {
 		tr, _ = r.cache.overlayLiveConvDB(agyDir, rootID, tr, trStat, now, nil)
 	}
 

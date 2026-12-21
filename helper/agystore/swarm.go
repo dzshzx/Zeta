@@ -582,9 +582,7 @@ func buildMemberDetail(
 	status := memberStatusOf(killed, stop.stopped, m.WakeMode, tr, stoppedByNotice)
 
 	var convDBNextAt time.Time
-	if cache != nil && status == "working" && !killed && !stoppedByNotice &&
-		stop.stopped != SubagentFailed && stop.stopped != SubagentStopped &&
-		!hasTerminalTranscriptError(tr) && IsSessionID(m.ConversationID) {
+	if cache != nil && status == "working" && IsSessionID(m.ConversationID) {
 		trStat := fsutil.StatFile(TranscriptPath(agyDir, m.ConversationID))
 		tr, convDBNextAt = cache.overlayLiveConvDB(agyDir, m.ConversationID, tr, trStat, now, convDBStats)
 	}

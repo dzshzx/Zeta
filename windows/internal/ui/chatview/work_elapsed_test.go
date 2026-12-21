@@ -113,7 +113,7 @@ func TestThinkingStallHints(t *testing.T) {
 	ch := New()
 	ch.Now = func() time.Time { return now }
 
-	// 1. 0 字首包等待 >= 20s 显示「等待回复 · 0:25」
+	// 1. 0 字首包等待 >= 20s 显示「等待回复 · 25 秒」
 	emptyThink := items.Item{
 		ID:   "w-empty",
 		Kind: items.Work,
@@ -129,8 +129,8 @@ func TestThinkingStallHints(t *testing.T) {
 	}
 	now = time.UnixMilli(125_000)
 	tt.Advance(25 * time.Second)
-	if !tt.HasText("等待回复 · 0:25") {
-		t.Fatalf("0 字停顿 25s 应显示「等待回复 · 0:25」，实际文字：%q", tt.Texts())
+	if !tt.HasText("等待回复 · 25 秒") {
+		t.Fatalf("0 字停顿 25s 应显示「等待回复 · 25 秒」，实际文字：%q", tt.Texts())
 	}
 
 	// 2. 已有正文后停顿 >= 20s 显示「已等待 X 秒」
@@ -158,5 +158,41 @@ func TestThinkingStallHints(t *testing.T) {
 	}
 	if st, _ := ch.trackThinkingProgress(&items.Step{ID: "t-text", Kind: items.Thinking, Thinking: true, Text: "分析索引结构"}, 170_000); st != 0 {
 		t.Fatalf("WaitingPrompt 时应重置停顿计时，got=%d", st)
+	}
+}
+
+func TestThinkingProgressEvictionOnPatchAndSetItems(t *testing.T) {
+	ch := New()
+	running1 := items.Step{ID: "t1", Kind: items.Thinking, Thinking: true, Text: "a"}
+	running2 := items.Step{ID: "t2", Kind: items.Thinking, Thinking: true, Text: "b"}
+	ch.SetItems([]items.Item{{ID: "w1", Kind: items.Work, Steps: []items.Step{running1, running2}}})
+	ch.trackThinkingProgress(&running1, 1000)
+	ch.trackThinkingProgress(&running2, 1000)
+
+	// PatchSteps 结束 t1 时立即回收，保留仍在运行的 t2。
+	finished1 := running1
+	finished1.Thinking = false
+	if err := ch.PatchSteps(0, items.StepPatch{ID: "w1", Updates: []items.StepPatchUpdate{{Index: 0, Step: finished1}}}); err != nil {
+		t.Fatalf("PatchSteps failed: %v", err)
+	}
+	if _, ok := ch.thinkingProgress["t1"]; ok {
+		t.Fatal("PatchSteps 结束思考步骤后应回收 t1 的 thinkingProgress")
+	}
+	if _, ok := ch.thinkingProgress["t2"]; !ok {
+		t.Fatal("仍在运行的 t2 不应被误删")
+	}
+
+	// SetItems 仅保留新列表中仍为运行中的思考步骤 ID。
+	ch.trackThinkingProgress(&items.Step{ID: "t-stale", Kind: items.Thinking, Thinking: true, Text: "c"}, 1000)
+	ch.SetItems([]items.Item{{ID: "w1", Kind: items.Work, Steps: []items.Step{running2}}})
+	if _, ok := ch.thinkingProgress["t-stale"]; ok {
+		t.Fatal("SetItems 后应回收不在新列表中的 t-stale")
+	}
+	if _, ok := ch.thinkingProgress["t2"]; !ok {
+		t.Fatal("SetItems 后仍应保留运行中的 t2")
+	}
+	ch.SetItems(nil)
+	if len(ch.thinkingProgress) != 0 {
+		t.Fatalf("SetItems(nil) 后 thinkingProgress 应为空，got=%v", ch.thinkingProgress)
 	}
 }
