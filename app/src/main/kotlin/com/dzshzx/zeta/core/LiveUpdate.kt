@@ -60,10 +60,11 @@ internal object LiveUpdate {
     /** 超级岛与运行态通知主标题最大字符数（按 Unicode 码点安全截断，不拆代理对）。 */
     const val MAX_TITLE_CHARS = 24
 
+    /** 多任务并行时主对话标题截断上限，为「· 共 N 个进行中」留足展示空间。 */
+    const val MAX_MULTI_TITLE_CHARS = 16
+
     /** 超级岛与运行态通知步骤正文最大字符数。 */
     const val MAX_TEXT_CHARS = 64
-
-    private val DATE_SUFFIX = Regex("-20\\d{6}$")
 
     /** 按 Unicode 码点安全截断至 [maxChars] 个字符以内，合并空白且不破坏 emoji/代理对。 */
     fun safeTruncate(text: String, maxChars: Int): String {
@@ -83,60 +84,24 @@ internal object LiveUpdate {
         return if (index >= clean.length) clean else clean.substring(0, cut).trimEnd() + "…"
     }
 
-    /** 提炼精简模型名：优先中枢算好的 `composerModel.chosenName`，其次精简 `reportedModel`/`model`，过滤 `default`。 */
-    fun compactModelLabel(
-        chosenName: String,
-        reportedModel: String? = null,
-        model: String? = null,
-    ): String {
-        val chosen = chosenName.trim()
-        if (chosen.isNotEmpty() && !chosen.equals("default", ignoreCase = true)) {
-            return safeTruncate(chosen, MAX_TITLE_CHARS)
-        }
-        val raw =
-            (reportedModel ?: model)?.trim()?.takeIf {
-                it.isNotEmpty() && !it.equals("default", ignoreCase = true)
-            } ?: return ""
-        val stripped = raw.replace(DATE_SUFFIX, "")
-        return safeTruncate(stripped, MAX_TITLE_CHARS)
-    }
-
-    /**
-     * 运行态四级精简标题（绝不暴露用户提问原文）：
-     * 1. 定时任务/通知触发名 [scheduleName]
-     * 2. 当前模型精简名 [modelLabel]
-     * 3. 工具短名 [Harnesses.shortTitle]
-     * 4. 兜底 `"Zeta"`
-     */
+    /** 运行态标题：定时任务/通知触发优先任务名，否则展示对话标题，均为空时回退「新对话」。 */
     fun resolveRunTitle(
+        title: String = "",
         scheduleName: String? = null,
-        modelLabel: String = "",
-        harness: String = "",
+        maxChars: Int = MAX_TITLE_CHARS,
     ): String {
         val scheduled = scheduleName?.trim()?.takeIf { it.isNotEmpty() }
-        if (scheduled != null) return safeTruncate(scheduled, MAX_TITLE_CHARS)
-        val model = modelLabel.trim().takeIf { it.isNotEmpty() }
-        if (model != null) return safeTruncate(model, MAX_TITLE_CHARS)
-        val tool =
-            harness
-                .trim()
-                .takeIf { it.isNotEmpty() }
-                ?.let { runCatching { Harnesses.shortTitle(it) }.getOrNull() }
-                ?.trim()
-                ?.takeIf { it.isNotEmpty() }
-        if (tool != null) return safeTruncate(tool, MAX_TITLE_CHARS)
-        return "Zeta"
+        if (scheduled != null) return safeTruncate(scheduled, maxChars)
+        val cleanTitle = title.trim().takeIf { it.isNotEmpty() }
+        if (cleanTitle != null) return safeTruncate(cleanTitle, maxChars)
+        return Strings.coreUntitledConversation()
     }
 
-    /**
-     * 对话 [key] 这一轮从 [startedAt] 开始、当前步骤是 [step] 时通知上的样子。 U7a=B：并行任务 >1 时主标题直接展示 `{count}
-     * 个任务运行中`；单任务走四级精简标题，绝不泄漏用户提问。
-     */
+    /** 对话 [key] 这一轮从 [startedAt] 开始、当前步骤是 [step] 时通知上的样子。多任务并行时保留主对话标题并附加总数说明。 */
     fun status(
         key: String,
+        title: String = "",
         scheduleName: String? = null,
-        modelLabel: String = "",
-        harness: String = "",
         step: Step,
         startedAt: Long,
         runningCount: Int = 1,
@@ -144,8 +109,18 @@ internal object LiveUpdate {
         LiveStatus(
             key = key,
             title =
-                if (runningCount > 1) Strings.coreLiveRunningTasks(runningCount)
-                else resolveRunTitle(scheduleName, modelLabel, harness),
+                if (runningCount > 1) {
+                    Strings.coreRunningWithCount(
+                        resolveRunTitle(
+                            title = title,
+                            scheduleName = scheduleName,
+                            maxChars = MAX_MULTI_TITLE_CHARS,
+                        ),
+                        runningCount,
+                    )
+                } else {
+                    resolveRunTitle(title = title, scheduleName = scheduleName)
+                },
             text = safeTruncate(step.text, MAX_TEXT_CHARS),
             kind = step.kind,
             startedAt = startedAt,

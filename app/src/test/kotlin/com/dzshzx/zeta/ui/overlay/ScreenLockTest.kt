@@ -169,7 +169,7 @@ class ScreenLockTest {
     @Test
     fun screenOffRaceLocksImmediatelyAndNotifiesListeners() {
         val events = mutableListOf<String>()
-        ScreenLock.attach(app, ScreenLock.OWNER_AGENT_SERVICE, recorder(events))
+        ScreenLock.attach(app, ScreenLock.OWNER_HUB_HOST, recorder(events))
         assertFalse(ScreenLock.locked.value)
         assertEquals("附着时只同步状态，不触发回调", emptyList<String>(), events)
 
@@ -185,7 +185,7 @@ class ScreenLockTest {
         assertFalse(ScreenLock.locked.value)
         assertEquals(listOf("locked=false", "unlocked/false"), events)
 
-        ScreenLock.detach(ScreenLock.OWNER_AGENT_SERVICE)
+        ScreenLock.detach(ScreenLock.OWNER_HUB_HOST)
         events.clear()
         app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
         idle()
@@ -268,7 +268,7 @@ class ScreenLockTest {
 
     @Test
     fun screenOffGuardSurvivesRefreshWhileScreenReportedDark() {
-        ScreenLock.attach(app, ScreenLock.OWNER_AGENT_SERVICE)
+        ScreenLock.attach(app, ScreenLock.OWNER_HUB_HOST)
         app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
         idle()
         assertTrue(ScreenLock.refresh(app, interactive = false))
@@ -277,7 +277,7 @@ class ScreenLockTest {
 
     @Test
     fun multipleOwnersKeepReceiverAliveUntilLastOwnerDetaches() {
-        ScreenLock.attach(app, ScreenLock.OWNER_AGENT_SERVICE)
+        ScreenLock.attach(app, ScreenLock.OWNER_HUB_HOST)
         ScreenLock.attach(app, ScreenLock.OWNER_ACCESSIBILITY)
         assertEquals(1, screenReceiverCount())
 
@@ -301,7 +301,7 @@ class ScreenLockTest {
         assertTrue(ScreenLock.locked.value)
 
         // 最后一个 owner 断开后才注销接收器并复位状态
-        ScreenLock.detach(ScreenLock.OWNER_AGENT_SERVICE)
+        ScreenLock.detach(ScreenLock.OWNER_HUB_HOST)
         assertEquals(0, screenReceiverCount())
         assertFalse(ScreenLock.locked.value)
     }
@@ -329,11 +329,11 @@ class ScreenLockTest {
         ScreenLock.attach(app, ScreenLock.OWNER_ACCESSIBILITY)
         assertEquals(1, screenReceiverCount())
 
-        ScreenLock.attach(otherApp, ScreenLock.OWNER_AGENT_SERVICE)
+        ScreenLock.attach(otherApp, ScreenLock.OWNER_HUB_HOST)
         assertEquals(0, screenReceiverCount())
         assertEquals(1, otherReceiverCount)
 
-        ScreenLock.detach(ScreenLock.OWNER_AGENT_SERVICE)
+        ScreenLock.detach(ScreenLock.OWNER_HUB_HOST)
         assertEquals(0, otherReceiverCount)
     }
 
@@ -369,7 +369,7 @@ class ScreenLockTest {
 
     @Test
     fun screenOnPreservesMainActivityResumedAndDetachKeepsFlag() {
-        ScreenLock.attach(app, ScreenLock.OWNER_AGENT_SERVICE)
+        ScreenLock.attach(app, ScreenLock.OWNER_HUB_HOST)
         shadowOf(keyguardManager).setKeyguardLocked(true)
         shadowOf(powerManager).setIsInteractive(true)
 
@@ -378,10 +378,10 @@ class ScreenLockTest {
         assertFalse(ScreenLock.locked.value)
 
         // detach 只移除接收器持有者，不得清除由 HubHost 维护的 mainActivityResumed
-        ScreenLock.detach(ScreenLock.OWNER_AGENT_SERVICE)
+        ScreenLock.detach(ScreenLock.OWNER_HUB_HOST)
 
         // 重新附着与迟到的 ACTION_SCREEN_ON 都须保留前台 MainActivity 已确立的解锁态
-        ScreenLock.attach(app, ScreenLock.OWNER_AGENT_SERVICE)
+        ScreenLock.attach(app, ScreenLock.OWNER_HUB_HOST)
         assertFalse(ScreenLock.locked.value)
         app.sendBroadcast(Intent(Intent.ACTION_SCREEN_ON))
         idle()

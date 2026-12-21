@@ -2859,19 +2859,13 @@
   "@coreStatusPhoneKeepAlive": {
     "description": "常驻通知的标题：没有活跃对话，但手机工具处于后台保持在线模式。"
   },
-  "coreStatusRunningCount": "{count} 个对话进行中",
-  "@coreStatusRunningCount": {
-    "description": "常驻通知的正文：同时有几个对话在跑。",
+  "coreRunningWithCount": "{title} · 共 {count} 个进行中",
+  "@coreRunningWithCount": {
+    "description": "多个对话同时进行时，超级岛主标题与常驻通知正文展示主对话标题并附总数。",
     "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "coreLiveRunningTasks": "{count} 个任务运行中",
-  "@coreLiveRunningTasks": {
-    "description": "超级岛与实时通知在多任务并行时的主标题。",
-    "placeholders": {
+      "title": {
+        "type": "String"
+      },
       "count": {
         "type": "int"
       }
@@ -7581,22 +7575,6 @@
   "notifyListenerIdle": "供通知触发使用，当前无需开启",
   "@notifyListenerIdle": {
     "description": "权限页「通知使用权」未允许、也没有开着的规则时的说明。"
-  },
-  "notifyLockedRunningTitle": "Zeta 正在处理任务",
-  "@notifyLockedRunningTitle": {
-    "description": "锁屏时运行中前台通知的脱敏标题。"
-  },
-  "notifyLockedRunningBody": "解锁查看进度",
-  "@notifyLockedRunningBody": {
-    "description": "锁屏时运行中前台通知的脱敏正文。"
-  },
-  "notifyLockedAlertTitle": "Zeta 有新动态",
-  "@notifyLockedAlertTitle": {
-    "description": "锁屏时完成或待确认通知的脱敏标题。"
-  },
-  "notifyLockedAlertBody": "解锁查看详情",
-  "@notifyLockedAlertBody": {
-    "description": "锁屏时完成或待确认通知的脱敏正文。"
   },
   "notifyOnCount": "{count, plural, other {已开启 {count} 条}}",
   "@notifyOnCount": {

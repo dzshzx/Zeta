@@ -18,13 +18,12 @@ class LiveUpdateTest {
         val status =
             LiveUpdate.status(
                 key = "s1",
-                modelLabel = "Claude Sonnet 4.5",
-                harness = Harnesses.AGY,
+                title = "修复登录页崩溃",
                 step = Step("运行 ls", StepKind.TOOL),
                 startedAt = 42,
             )
         assertEquals("s1", status.key)
-        assertEquals("Claude Sonnet 4.5", status.title)
+        assertEquals("修复登录页崩溃", status.title)
         assertEquals("运行 ls", status.text)
         assertEquals("执行中", status.short)
         assertEquals(42L, status.startedAt)
@@ -32,47 +31,47 @@ class LiveUpdateTest {
         val multi =
             LiveUpdate.status(
                 key = "s1",
-                modelLabel = "Claude Sonnet 4.5",
+                title = "修复登录页崩溃",
                 step = Step("运行 ls", StepKind.TOOL),
                 startedAt = 42,
                 runningCount = 3,
             )
-        assertEquals("3 个任务运行中", multi.title)
+        assertEquals("修复登录页崩溃 · 共 3 个进行中", multi.title)
         assertEquals("运行 ls", multi.text)
+
+        val longMulti =
+            LiveUpdate.status(
+                key = "s2",
+                title = "这是一段超过十六个字的很长很长的对话标题测试",
+                step = Step("运行 ls", StepKind.TOOL),
+                startedAt = 42,
+                runningCount = 2,
+            )
+        assertTrue(longMulti.title.endsWith(" · 共 2 个进行中"))
+        assertTrue(longMulti.title.startsWith("这是一段超过十六个字的很长很长…"))
     }
 
     @Test
-    fun resolveRunTitleFollowsFourTierHierarchyAndSafeTruncates() {
+    fun resolveRunTitlePrefersScheduleThenConversationTitleAndSafeTruncates() {
         assertEquals(
             "每日早报",
             LiveUpdate.resolveRunTitle(
+                title = "随便问问",
                 scheduleName = "每日早报",
-                modelLabel = "Claude Sonnet 4.5",
-                harness = Harnesses.AGY,
             ),
         )
         assertEquals(
-            "Opus 4.6",
+            "排查构建超时",
             LiveUpdate.resolveRunTitle(
+                title = "排查构建超时",
                 scheduleName = null,
-                modelLabel = "Opus 4.6",
-                harness = Harnesses.AGY,
             ),
         )
         assertEquals(
-            "Antigravity",
+            "新对话",
             LiveUpdate.resolveRunTitle(
+                title = "   ",
                 scheduleName = null,
-                modelLabel = "",
-                harness = Harnesses.AGY,
-            ),
-        )
-        assertEquals(
-            "Zeta",
-            LiveUpdate.resolveRunTitle(
-                scheduleName = null,
-                modelLabel = "",
-                harness = "",
             ),
         )
 
@@ -80,12 +79,6 @@ class LiveUpdateTest {
         val truncated = LiveUpdate.safeTruncate(longEmoji, LiveUpdate.MAX_TITLE_CHARS)
         assertEquals(LiveUpdate.MAX_TITLE_CHARS, truncated.codePointCount(0, truncated.length))
         assertTrue(truncated.endsWith("…"))
-
-        assertEquals(
-            "claude-sonnet-4-5",
-            LiveUpdate.compactModelLabel("", reportedModel = "claude-sonnet-4-5-20250929"),
-        )
-        assertEquals("", LiveUpdate.compactModelLabel("default", reportedModel = "default"))
     }
 
     @Test

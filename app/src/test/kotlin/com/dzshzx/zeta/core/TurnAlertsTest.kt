@@ -228,21 +228,18 @@ class TurnAlertsTest {
         rt.conversations.foreground = false
         val other = conversation(rt.conversations, "别的")
         rt.conversations.park(other)
-        rt.conversations.current.core { it.copy(busy = true) }
+        rt.conversations.current.core { it.copy(busy = true, title = "主对话") }
         other.core { it.copy(busy = true) }
         rt.platform.alerts.sync()
         assertEquals("全应用最多 1 条", 1, allNotifications().size)
         val multiNotice = statusNotification()!!
-        assertTrue(
-            "U7a=B：多任务主标题显示 N 个任务运行中",
-            multiNotice.extras
-                .getCharSequence(Notification.EXTRA_TITLE)
-                .toString()
-                .contains("2 个任务运行中"),
+        assertEquals(
+            AppVariant.current.notificationTitle("主对话 · 共 2 个进行中"),
+            multiNotice.extras.getCharSequence(Notification.EXTRA_TITLE).toString(),
         )
         assertFalse(
-            "U7a=B：正文不再重复拼接人数后缀",
-            text(multiNotice)!!.contains("2 个对话进行中"),
+            "正文只保留当前步骤，不重复拼接人数后缀",
+            text(multiNotice)!!.contains("2 个进行中"),
         )
 
         other.ask(bash("multi-r1"))
@@ -729,7 +726,7 @@ class TurnAlertsTest {
                 restored.extras
                     .getCharSequence(Notification.EXTRA_TITLE)
                     .toString()
-                    .contains("claude-opus-4-6"),
+                    .contains("后台编译任务"),
             )
         } finally {
             OverlayBridge.capsuleBounds = null
@@ -749,7 +746,7 @@ class TurnAlertsTest {
         serviceField.set(null, Robolectric.buildService(ZetaAccessibilityService::class.java).get())
         try {
             val chat = rt.conversations.current
-            chat.core { it.copy(busy = true, reportedModel = "claude-sonnet-4-5") }
+            chat.core { it.copy(busy = true, title = "整理截图") }
             chat.usePhone()
             assertTrue(chat.phone.engagedThisTurn)
             assertTrue(chat.phone.usedPhoneInTurn)
@@ -768,19 +765,19 @@ class TurnAlertsTest {
             assertTrue("release_gui 应保留 usedPhoneInTurn", chat.phone.usedPhoneInTurn)
             assertNull("release_gui 后胶囊焦点应清空", rt.platform.alerts.overlayFocus)
 
-            // 2. 胶囊退场边沿触发 sync，U7c=B 超级岛自然回弹显示「模型名 · 思考中」
+            // 2. 胶囊退场边沿触发 sync，超级岛回弹显示对话标题与当前步骤
             OverlayBridge.capsuleBounds = null
             rt.platform.alerts.activityChanged()
             val rebounded = statusNotification()!!
             assertNotNull(
-                "U7c=B：release_gui 后后台纯文本思考应回弹超级岛",
+                "release_gui 后后台纯文本思考应回弹超级岛",
                 rebounded.extras.getString(FocusParam.EXTRA),
             )
             assertTrue(
                 rebounded.extras
                     .getCharSequence(Notification.EXTRA_TITLE)
                     .toString()
-                    .contains("claude-sonnet-4-5"),
+                    .contains("整理截图"),
             )
             assertEquals("正在思考", text(rebounded))
 

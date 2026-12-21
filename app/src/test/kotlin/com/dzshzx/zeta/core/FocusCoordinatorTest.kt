@@ -54,9 +54,7 @@ class FocusCoordinatorTest {
         pending: UserPrompt? = null,
         step: Step = Step("正在思考", StepKind.THINKING),
         agentDisplayApp: String? = null,
-        modelLabel: String = "",
         scheduleName: String? = null,
-        harness: String = "",
     ) =
         ConversationStatus(
             key = key,
@@ -70,9 +68,7 @@ class FocusCoordinatorTest {
             pending = pending,
             step = step,
             agentDisplayApp = agentDisplayApp,
-            modelLabel = modelLabel,
             scheduleName = scheduleName,
-            harness = harness,
         )
 
     @Test
@@ -136,7 +132,7 @@ class FocusCoordinatorTest {
             )
         assertTrue(quietDecision.service.active)
         assertNull(quietDecision.service.focus)
-        assertEquals(listOf("Zeta · 在后台操作设置"), quietDecision.service.running)
+        assertEquals(listOf("对话一 · 在后台操作设置"), quietDecision.service.running)
     }
 
     @Test
@@ -778,7 +774,7 @@ class FocusCoordinatorTest {
     }
 
     @Test
-    fun u7aMultiTaskTitleShowsCountWithoutPromptLeakAndU7bWaitingKeepsConversationTitle() {
+    fun runningTitleShowsConversationTitleAndMultiTaskShowsLeadWithCount() {
         val coordinator = FocusCoordinator()
 
         val single =
@@ -788,9 +784,7 @@ class FocusCoordinatorTest {
                         listOf(
                             conv(
                                 key = "c1",
-                                title = "帮我查一下老板昨晚发的机密合同",
-                                modelLabel = "Claude Sonnet 4.5",
-                                harness = Harnesses.AGY,
+                                title = "排查构建超时原因",
                                 step = Step("正在思考", StepKind.THINKING),
                             ),
                         ),
@@ -799,8 +793,29 @@ class FocusCoordinatorTest {
                 ),
             )
         val singleLive = (single.service.focus as AgentFocus.Progress).live
-        assertEquals("单任务运行态标题应为精简模型名、不含用户提问", "Claude Sonnet 4.5", singleLive.title)
-        assertFalse(singleLive.title.contains("机密合同"))
+        assertEquals("单任务运行态标题应展示对话标题", "排查构建超时原因", singleLive.title)
+
+        val scheduled =
+            coordinator.reconcile(
+                FocusSnapshot(
+                    conversations =
+                        listOf(
+                            conv(
+                                key = "c-sch",
+                                title = "自动会话标题",
+                                scheduleName = "每日早报",
+                                step = Step("正在思考", StepKind.THINKING),
+                            ),
+                        ),
+                    monoNowMs = 1_500L,
+                    wallNowMs = 10_500L,
+                ),
+            )
+        assertEquals(
+            "定时任务运行态标题优先任务名",
+            "每日早报",
+            (scheduled.service.focus as AgentFocus.Progress).live.title,
+        )
 
         val multi =
             coordinator.reconcile(
@@ -809,14 +824,12 @@ class FocusCoordinatorTest {
                         listOf(
                             conv(
                                 key = "c1",
-                                title = "私密提问一",
-                                modelLabel = "Claude Sonnet 4.5",
+                                title = "修复通知脱敏",
                                 step = Step("正在思考", StepKind.THINKING),
                             ),
                             conv(
                                 key = "c2",
-                                title = "私密提问二",
-                                modelLabel = "Opus 4.6",
+                                title = "整理周报",
                                 step = Step("运行 ls", StepKind.TOOL),
                             ),
                         ),
@@ -825,7 +838,7 @@ class FocusCoordinatorTest {
                 ),
             )
         val multiLive = (multi.service.focus as AgentFocus.Progress).live
-        assertEquals("U7a=B：多任务主标题显示 N 个任务运行中", "2 个任务运行中", multiLive.title)
+        assertEquals("多任务主标题应保留主对话标题并附总数", "修复通知脱敏 · 共 2 个进行中", multiLive.title)
         assertEquals(2, multiLive.runningCount)
 
         val waiting =
@@ -836,7 +849,6 @@ class FocusCoordinatorTest {
                             conv(
                                 key = "c1",
                                 title = "删除生产数据库备份",
-                                modelLabel = "Claude Sonnet 4.5",
                                 pending = questionPrompt("q-u7b"),
                             ),
                         ),
@@ -845,11 +857,11 @@ class FocusCoordinatorTest {
                 ),
             )
         val waitingFocus = waiting.service.focus as AgentFocus.Waiting
-        assertEquals("U7b=A：Waiting 审批态必须保留对话标题防盲批", "删除生产数据库备份", waitingFocus.title)
+        assertEquals("Waiting 审批态保留对话标题", "删除生产数据库备份", waitingFocus.title)
     }
 
     @Test
-    fun u7cReleaseGuiReboundsIslandToModelAndThinkingAndResultCardNeverSuppressesWaiting() {
+    fun releaseGuiReboundsIslandWithConversationTitleAndResultCardNeverSuppressesWaiting() {
         val coordinator = FocusCoordinator()
 
         // 1. 胶囊可见期间隐藏该对话的进行中超级岛
@@ -861,7 +873,6 @@ class FocusCoordinatorTest {
                             conv(
                                 key = "c1",
                                 title = "整理截图",
-                                modelLabel = "Claude Sonnet 4.5",
                                 step = Step("正在思考", StepKind.THINKING),
                             ),
                         ),
@@ -873,7 +884,7 @@ class FocusCoordinatorTest {
             )
         assertNull(withCapsule.service.focus)
 
-        // 2. U7c=B：release_gui 收起胶囊后仍处于纯文本思考，无 usedGuiOverlay 封杀，自然回弹「模型名 · 思考中」
+        // 2. release_gui 收起胶囊后仍处于纯文本思考，回弹超级岛并展示对话标题与步骤
         val rebounded =
             coordinator.reconcile(
                 FocusSnapshot(
@@ -882,7 +893,6 @@ class FocusCoordinatorTest {
                             conv(
                                 key = "c1",
                                 title = "整理截图",
-                                modelLabel = "Claude Sonnet 4.5",
                                 step = Step("正在思考", StepKind.THINKING),
                             ),
                         ),
@@ -893,7 +903,7 @@ class FocusCoordinatorTest {
                 ),
             )
         val reboundedLive = (rebounded.service.focus as AgentFocus.Progress).live
-        assertEquals("Claude Sonnet 4.5", reboundedLive.title)
+        assertEquals("整理截图", reboundedLive.title)
         assertEquals("思考中", reboundedLive.short)
         assertEquals("正在思考", reboundedLive.text)
 
@@ -906,7 +916,6 @@ class FocusCoordinatorTest {
                             conv(
                                 key = "c2",
                                 title = "并发任务",
-                                modelLabel = "Opus 4.6",
                                 step = Step("编译中", StepKind.TOOL),
                             ),
                         ),
@@ -947,7 +956,6 @@ class FocusCoordinatorTest {
                             conv(
                                 key = "c2",
                                 title = "并发任务",
-                                modelLabel = "Opus 4.6",
                                 step = Step("编译中", StepKind.TOOL),
                             ),
                         ),
@@ -958,7 +966,7 @@ class FocusCoordinatorTest {
             )
         val restored = (cardDismissed.service.focus as AgentFocus.Progress).live
         assertEquals("c2", restored.key)
-        assertEquals("Opus 4.6", restored.title)
+        assertEquals("并发任务", restored.title)
     }
 
     @Test

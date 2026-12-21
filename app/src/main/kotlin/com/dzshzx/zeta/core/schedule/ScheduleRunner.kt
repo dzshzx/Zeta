@@ -10,7 +10,6 @@ import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationStore
 import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.LockPrivacy
 import com.dzshzx.zeta.core.MainHandler
 import com.dzshzx.zeta.core.Notifier
 import com.dzshzx.zeta.core.SessionList
@@ -578,7 +577,6 @@ class ScheduleRunner(
             open,
             bigText = text,
             silent = silent,
-            lockPrivacy = LockPrivacy.alert(),
         )
     }
 

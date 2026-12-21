@@ -71,10 +71,6 @@ internal object FocusParam {
             float = !silent,
         )
 
-    /** 锁屏脱敏后的超级岛内容：只保留通用标题与提示，不泄露步骤短词、右侧摘要或回复按钮。 */
-    fun redacted(title: String, text: String, float: Boolean) =
-        IslandContent(title = title, text = text, short = title, right = text, float = float)
-
     /** [content] 的焦点参数 JSON，放进 [EXTRA]；按钮的键是 [actionKey]，顺序同 [IslandContent.replies]。 */
     fun build(content: IslandContent): String {
         val param = buildJsonObject {

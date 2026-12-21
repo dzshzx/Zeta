@@ -269,7 +269,7 @@ internal constructor(
             clearCompleted = clearCompleted || decision.completed == CompletedNoticeAction.Clear
         }
         if (clearCompleted) Notifier.clearAlerts(app)
-        applyServiceDecision(decision, snap.interactive)
+        applyServiceDecision(decision)
     }
 
     private fun fetchToolDetailSync(fetch: ToolDetailFetch): Boolean {
@@ -320,15 +320,8 @@ internal constructor(
                     pending = conv.pending,
                     step = conv.overlay?.stepInfo ?: Step("", StepKind.THINKING),
                     agentDisplayApp = conv.phoneSession?.agentDisplayApp,
-                    modelLabel =
-                        LiveUpdate.compactModelLabel(
-                            chosenName = conv.composerModel.chosenName,
-                            reportedModel = conv.reportedModel,
-                            model = conv.model,
-                        ),
                     scheduleName =
                         if (conv.unattended != null) scheduleNameProvider(conv) else null,
-                    harness = conv.harness,
                 )
             }
         val phoneHost = phoneHostProvider()
@@ -348,12 +341,12 @@ internal constructor(
         )
     }
 
-    private fun applyServiceDecision(decision: FocusDecision, interactive: Boolean) {
+    private fun applyServiceDecision(decision: FocusDecision) {
         main.removeCallbacks(liveTick)
         decision.liveTickDelayMs?.let { main.postDelayed(liveTick, it) }
         main.removeCallbacks(flushProgress)
         decision.progressFlushDelayMs?.let { main.postDelayed(flushProgress, it) }
-        AgentService.update(app, decision.service, interactive)
+        AgentService.update(app, decision.service)
     }
 
     private fun applyCompleted(action: CompletedNoticeAction) {

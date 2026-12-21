@@ -8,7 +8,6 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.provider.Settings
 import com.dzshzx.zeta.core.AppVariant
-import com.dzshzx.zeta.core.LockPrivacy
 import com.dzshzx.zeta.core.Notifier
 import com.dzshzx.zeta.core.RootExec
 import com.dzshzx.zeta.core.Settings as ZetaSettings
@@ -462,7 +461,6 @@ object AccessibilityGuard {
                 title,
                 text,
                 pending,
-                lockPrivacy = LockPrivacy.alert(),
             )
         }
     }

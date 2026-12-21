@@ -18,12 +18,8 @@ internal data class ConversationStatus(
     val pending: UserPrompt? = null,
     val step: Step = Step("", StepKind.THINKING),
     val agentDisplayApp: String? = null,
-    /** U7c：精简模型名，用于运行态超级岛无提问原文标题与 `release_gui` 后回弹展示。 */
-    val modelLabel: String = "",
-    /** 定时任务/通知触发名（优先级高于模型名）。 */
+    /** 定时任务/通知触发名（优先级高于对话标题）。 */
     val scheduleName: String? = null,
-    /** 对话所用命令行工具标识（如 `claude`、`agy`、`codex`），无模型名时回退短名。 */
-    val harness: String = "",
 )
 
 internal data class FocusSnapshot(
@@ -324,9 +320,8 @@ internal class FocusCoordinator {
         val status =
             LiveUpdate.status(
                 key = lead.key,
+                title = lead.title,
                 scheduleName = lead.scheduleName,
-                modelLabel = lead.modelLabel,
-                harness = lead.harness,
                 step = lead.step,
                 startedAt = turnStarts.getValue(lead.key),
                 runningCount = running.size,
@@ -373,9 +368,8 @@ internal class FocusCoordinator {
             .map { conv ->
                 val title =
                     LiveUpdate.resolveRunTitle(
+                        title = conv.title,
                         scheduleName = conv.scheduleName,
-                        modelLabel = conv.modelLabel,
-                        harness = conv.harness,
                     )
                 conv.agentDisplayApp?.let { Strings.coreStatusRunningInBackground(title, it) }
                     ?: title

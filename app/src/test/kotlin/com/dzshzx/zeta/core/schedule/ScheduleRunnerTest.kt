@@ -9,7 +9,6 @@ import android.content.Context
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
-import com.dzshzx.zeta.core.AppVariant
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.Notifier
 import com.dzshzx.zeta.core.ZetaRuntime
@@ -484,113 +483,122 @@ class ScheduleRunnerTest {
         )
     }
 
-    private fun assertScheduleRedacted(notification: Notification?, vararg secrets: String) {
+    private fun assertSchedulePlaintext(
+        notification: Notification?,
+        expectedTitlePart: String,
+        expectedTextPart: String,
+    ) {
         assertNotNull("应发出定时任务通知", notification)
-        assertEquals(Notification.VISIBILITY_PRIVATE, notification!!.visibility)
-        val public = notification.publicVersion
-        assertNotNull("锁屏公开版本不可为空", public)
-        assertEquals(Notification.VISIBILITY_PUBLIC, public!!.visibility)
-        val publicTitle = public.extras.getCharSequence(Notification.EXTRA_TITLE).toString()
-        val publicText = public.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
-        assertEquals(
-            AppVariant.current.notificationTitle(Strings.notifyLockedAlertTitle()),
-            publicTitle,
-        )
-        assertEquals(Strings.notifyLockedAlertBody(), publicText)
-        assertNull(public.extras.getCharSequence(Notification.EXTRA_BIG_TEXT))
-        secrets.forEach { secret ->
-            assertFalse("公开版本标题泄露 $secret", publicTitle.contains(secret))
-            assertFalse("公开版本正文泄露 $secret", publicText.contains(secret))
-        }
+        assertNull("不再附带脱敏 publicVersion", notification!!.publicVersion)
+        val title = notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString()
+        val text = notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
+        assertTrue("标题应保留原文（实得：$title）", title.contains(expectedTitlePart))
+        assertTrue("正文应保留原文（实得：$text）", text.contains(expectedTextPart))
     }
 
     @Test
-    fun failSyncPendingAndFinishNotificationsAreRedactedOnLockScreen() {
-        val (runtime, transport) = setupRuntime()
-        val runner = runtime.platform.scheduleRunner
-        val secretName = "机密财务巡检"
-        val secretDetail = "sudo cat /etc/shadow"
-        val secretAnswer = "季度营收机密数据 9876"
-        val records =
-            object : RunRecords {
-                var record = RunRecord(lastRun = null, skips = 0, lastSkip = null, sessionId = null)
-                override val kind = "test"
-                override val fallbackName = "测试任务"
+    fun failSyncPendingAndFinishNotificationsKeepPlaintextWhenLocked() {
+        val keyguard = shadowOf(app.getSystemService(android.app.KeyguardManager::class.java))
+        val power = shadowOf(app.getSystemService(android.os.PowerManager::class.java))
+        keyguard.setKeyguardLocked(true)
+        power.setIsInteractive(false)
+        try {
+            val (runtime, transport) = setupRuntime()
+            val runner = runtime.platform.scheduleRunner
+            val taskName = "每日账单巡检"
+            val promptDetail = "ls -la /tmp/reports"
+            val answerSummary = "今日巡检正常 9876"
+            val records =
+                object : RunRecords {
+                    var record =
+                        RunRecord(lastRun = null, skips = 0, lastSkip = null, sessionId = null)
+                    override val kind = "test"
+                    override val fallbackName = "测试任务"
 
-                override fun name(context: Context, id: String) = secretName
+                    override fun name(context: Context, id: String) = taskName
 
-                override fun update(
-                    context: Context,
-                    id: String,
-                    change: (RunRecord) -> RunRecord,
-                ) {
-                    record = change(record)
-                }
-            }
-
-        // 1. fail() 通知脱敏
-        val missingHostSpec =
-            RunSpec(
-                id = "t-fail",
-                name = secretName,
-                prompt = "检查",
-                backend = "r-missing",
-                cwd = null,
-                model = null,
-                permissionMode = "default",
-                newSession = true,
-                sessionId = null,
-                hint = "",
-            )
-        assertNotNull(runner.start(records, missingHostSpec, manual = false))
-        val failNote =
-            shadowOf(app.getSystemService(NotificationManager::class.java))
-                .getNotification("test:t-fail", Notifier.ID_SCHEDULE)
-        assertScheduleRedacted(failNote, secretName)
-
-        // 2. syncPending() 通知脱敏
-        val runSpec =
-            RunSpec(
-                id = "t",
-                name = secretName,
-                prompt = "看一下",
-                backend = testHostId,
-                cwd = null,
-                model = null,
-                permissionMode = "default",
-                newSession = false,
-                sessionId = null,
-                hint = "",
-            )
-        assertNull(runner.start(records, runSpec, manual = false))
-        val (convId, _) = awaitBgOpen(runtime, transport)
-        val promptArr = buildJsonArray {
-            add(
-                buildJsonObject {
-                    put("kind", "permission")
-                    put("request_id", "r-secret")
-                    put("tool_name", "Bash")
-                    put("notice", secretDetail)
-                    putJsonObject("look") {
-                        put("icon", "terminal")
-                        put("title", secretDetail)
+                    override fun update(
+                        context: Context,
+                        id: String,
+                        change: (RunRecord) -> RunRecord,
+                    ) {
+                        record = change(record)
                     }
-                },
-            )
-        }
-        pushConvState(transport, convId, busy = true, session = "s-secret", prompts = promptArr)
-        assertScheduleRedacted(confirmation(), secretName, secretDetail)
+                }
 
-        // 3. finish() 通知脱敏（先清空 pending 确认，会话才满足 idle 收尾）
-        app.getSystemService(NotificationManager::class.java).cancelAll()
-        pushConvState(
-            transport,
-            convId,
-            busy = true,
-            session = "s-secret",
-            prompts = buildJsonArray {},
-        )
-        answered(transport, convId, secretAnswer)
-        assertScheduleRedacted(confirmation(), secretName, secretAnswer)
+            // 1. fail() 锁屏仍保留任务名与报错原文
+            val missingHostSpec =
+                RunSpec(
+                    id = "t-fail",
+                    name = taskName,
+                    prompt = "检查",
+                    backend = "r-missing",
+                    cwd = null,
+                    model = null,
+                    permissionMode = "default",
+                    newSession = true,
+                    sessionId = null,
+                    hint = "",
+                )
+            assertNotNull(runner.start(records, missingHostSpec, manual = false))
+            val failNote =
+                shadowOf(app.getSystemService(NotificationManager::class.java))
+                    .getNotification("test:t-fail", Notifier.ID_SCHEDULE)
+            assertSchedulePlaintext(failNote, taskName, "")
+
+            // 2. syncPending() 锁屏仍保留任务名与待确认详情
+            val runSpec =
+                RunSpec(
+                    id = "t",
+                    name = taskName,
+                    prompt = "看一下",
+                    backend = testHostId,
+                    cwd = null,
+                    model = null,
+                    permissionMode = "default",
+                    newSession = false,
+                    sessionId = null,
+                    hint = "",
+                )
+            assertNull(runner.start(records, runSpec, manual = false))
+            val (convId, _) = awaitBgOpen(runtime, transport)
+            val promptArr = buildJsonArray {
+                add(
+                    buildJsonObject {
+                        put("kind", "permission")
+                        put("request_id", "r-plain")
+                        put("tool_name", "Bash")
+                        put("notice", promptDetail)
+                        putJsonObject("look") {
+                            put("icon", "terminal")
+                            put("title", promptDetail)
+                        }
+                    },
+                )
+            }
+            pushConvState(
+                transport,
+                convId,
+                busy = true,
+                session = "s-plain",
+                prompts = promptArr,
+            )
+            assertSchedulePlaintext(confirmation(), taskName, promptDetail)
+
+            // 3. finish() 锁屏仍保留任务名与回答正文
+            app.getSystemService(NotificationManager::class.java).cancelAll()
+            pushConvState(
+                transport,
+                convId,
+                busy = true,
+                session = "s-plain",
+                prompts = buildJsonArray {},
+            )
+            answered(transport, convId, answerSummary)
+            assertSchedulePlaintext(confirmation(), taskName, answerSummary)
+        } finally {
+            keyguard.setKeyguardLocked(false)
+            power.setIsInteractive(true)
+        }
     }
 }

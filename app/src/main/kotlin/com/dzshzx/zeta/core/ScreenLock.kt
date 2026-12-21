@@ -13,21 +13,18 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * 全应用唯一的锁屏、亮息屏状态源与派发口：无障碍悬浮层（顶部胶囊、边缘光、结果卡片）读 [locked]，[HubHost] 的息屏宽限与 [AgentService] 的通知脱敏随
- * [attach] 登记 [Listener]。
+ * 全应用唯一的锁屏、亮息屏状态源与派发口：无障碍悬浮层（顶部胶囊、边缘光、结果卡片）读 [locked]，[HubHost] 的息屏宽限随 [attach] 登记 [Listener]。
  *
  * 按持有者（owner）引用计数管理广播接收器：无障碍服务断开时不会误停别的持有者的监听，无障碍未开启时其他持有者仍能收到广播。每条广播都先更新 [locked]
  * 再派发事件，监听方里读到的状态已是最新。收到 `ACTION_SCREEN_OFF` 时直接当作锁上，避免息屏瞬间 `isInteractive == true &&
- * isKeyguardLocked == false` 的竞态漏掉脱敏。
+ * isKeyguardLocked == false` 的竞态。
  *
  * 调试构建的 [hides] 只管 0 号屏（测试时悬浮层在虚拟屏上，和手机锁没锁无关）；正式版一律随锁屏收起。
  */
 internal object ScreenLock {
     const val OWNER_DEFAULT = "default"
     const val OWNER_ACCESSIBILITY = "accessibility"
-    const val OWNER_AGENT_SERVICE = "agent-service"
     const val OWNER_HUB_HOST = "hub-host"
-    const val OWNER_LOCK_REDACTED = "lock-redacted-notices"
 
     /** 亮息屏与解锁事件，在触发它的线程（广播与界面回调都是主线程）上同步调用。 */
     interface Listener {
@@ -226,7 +223,7 @@ internal object ScreenLock {
 
     /**
      * 有窗口切换时，锁上之后还没确认过解锁就按系统当前状态重读一次：HyperOS 不给冻结过的应用派发
-     * `ACTION_USER_PRESENT`，只靠广播会在解锁后一直收着悬浮层和结果卡片、 通知一直脱敏、中枢一直静默。读的是系统真值，锁屏上不会因此放出悬浮层。
+     * `ACTION_USER_PRESENT`，只靠广播会在解锁后一直收着悬浮层和结果卡片、中枢一直静默。读的是系统真值，锁屏上不会因此放出悬浮层。
      */
     fun onWindowChanged() {
         val context = synchronized(lock) { appContext.takeIf { unlockPending } } ?: return

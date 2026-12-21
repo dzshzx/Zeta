@@ -3641,18 +3641,11 @@ object Strings {
     fun coreStatusPhoneKeepAlive(): String = catalog.say("coreStatusPhoneKeepAlive")
 
     /**
-     * 「{count} 个对话进行中」
+     * 「{title} · 共 {count} 个进行中」
      *
-     * 常驻通知的正文：同时有几个对话在跑。
+     * 多个对话同时进行时，超级岛主标题与常驻通知正文展示主对话标题并附总数。
      */
-    fun coreStatusRunningCount(count: Int): String = catalog.say("coreStatusRunningCount", mapOf("count" to count))
-
-    /**
-     * 「{count} 个任务运行中」
-     *
-     * 超级岛与实时通知在多任务并行时的主标题。
-     */
-    fun coreLiveRunningTasks(count: Int): String = catalog.say("coreLiveRunningTasks", mapOf("count" to count))
+    fun coreRunningWithCount(title: String, count: Int): String = catalog.say("coreRunningWithCount", mapOf("title" to title, "count" to count))
 
     /**
      * 「全部停止」
@@ -10100,34 +10093,6 @@ object Strings {
      * 权限页「通知使用权」未允许、也没有开着的规则时的说明。
      */
     fun notifyListenerIdle(): String = catalog.say("notifyListenerIdle")
-
-    /**
-     * 「Zeta 正在处理任务」
-     *
-     * 锁屏时运行中前台通知的脱敏标题。
-     */
-    fun notifyLockedRunningTitle(): String = catalog.say("notifyLockedRunningTitle")
-
-    /**
-     * 「解锁查看进度」
-     *
-     * 锁屏时运行中前台通知的脱敏正文。
-     */
-    fun notifyLockedRunningBody(): String = catalog.say("notifyLockedRunningBody")
-
-    /**
-     * 「Zeta 有新动态」
-     *
-     * 锁屏时完成或待确认通知的脱敏标题。
-     */
-    fun notifyLockedAlertTitle(): String = catalog.say("notifyLockedAlertTitle")
-
-    /**
-     * 「解锁查看详情」
-     *
-     * 锁屏时完成或待确认通知的脱敏正文。
-     */
-    fun notifyLockedAlertBody(): String = catalog.say("notifyLockedAlertBody")
 
     /**
      * 「{count, plural, other {已开启 {count} 条}}」
