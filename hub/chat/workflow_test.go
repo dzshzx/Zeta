@@ -44,7 +44,7 @@ func TestWorkflowRunWhileRunning(t *testing.T) {
 	if n := s.ActiveBackgroundCount(); n != 2 {
 		t.Errorf("在跑的后台数 %d，要 2", n)
 	}
-	if got := s.ExtraTasks(); len(got) != 0 || s.HasExtraTasks() || s.FinishedExtraTasksCount() != 0 {
+	if got := s.ExtraTasks(); len(got) != 0 || s.HasExtraTasks() {
 		t.Errorf("工作流不再作为普通后台任务列出：%+v", got)
 	}
 	bg := s.BackgroundStatus(false)

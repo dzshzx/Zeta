@@ -270,17 +270,6 @@ func (s State) HasExtraTasks() bool {
 	return slices.ContainsFunc(s.Tasks, func(t tasks.Task) bool { return !s.taskCovered(t) })
 }
 
-// FinishedExtraTasksCount 统计 s.Tasks 中已结束且未被工作流、执行树根节点或协同工作板成员覆盖的普通任务数，无额外堆分配。
-func (s State) FinishedExtraTasksCount() int {
-	n := 0
-	for _, t := range s.Tasks {
-		if !t.Running() && !s.taskCovered(t) {
-			n++
-		}
-	}
-	return n
-}
-
 func (s State) taskCovered(t tasks.Task) bool {
 	if isWorkflowTask(t) {
 		return true
