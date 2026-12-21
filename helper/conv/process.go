@@ -22,6 +22,7 @@ var errClosed = locales.Err("errConvClosed")
 type process struct {
 	harness         string
 	subagentControl bool
+	adopted         bool
 	link            Link
 	events          <-chan host.Event
 	prefix          string
@@ -264,7 +265,7 @@ func (c *Conversation) onHostEvent(p *process, ev host.Event) {
 func (c *Conversation) processStarted(p *process) {
 	c.stepInjectNonCancellable = false
 	c.inited = false
-	p.request(initializeRequest(), func(r bridgeproto.ControlResponseBody) { c.initialized(r) })
+	p.request(initializeRequest(), func(r bridgeproto.ControlResponseBody) { c.initialized(p, r) })
 	c.sendPeerDeliveryConfig(p)
 	c.applySpeed(p)
 	c.usage.ProcessStarted(0)
@@ -306,7 +307,7 @@ func (c *Conversation) applyModeState(ms bridgeproto.ModeState, atStart bool) {
 	}
 }
 
-func (c *Conversation) initialized(r bridgeproto.ControlResponseBody) {
+func (c *Conversation) initialized(p *process, r bridgeproto.ControlResponseBody) {
 	var body bridgeproto.InitializeResult
 	if r.OK && len(r.Result) > 0 && bridgeproto.DecodeControlResult(r, &body) == nil {
 		if body.SessionID != "" {
@@ -341,9 +342,13 @@ func (c *Conversation) initialized(r bridgeproto.ControlResponseBody) {
 		}
 	}
 	c.inited = true
-	// 接回进程时：还在等的工具确认与表单征询以桥接报的 PendingPrompts 为准
+	// 接回进程时：还在等的工具确认与表单征询以桥接报的 PendingPrompts 为准。
+	// 旧版桥接在空表时受 omitempty 影响会漏发 pending_prompts，adopt 接回且 initialize 成功时按空表收口，
+	// 避免升级热交班时滞留已回答的旧弹窗。
 	if r.PendingPrompts != nil {
 		c.reconcileBusPrompts(r.PendingPrompts)
+	} else if r.OK && p.adopted {
+		c.reconcileBusPrompts(nil)
 	}
 	c.changed()
 }
@@ -361,6 +366,7 @@ func (c *Conversation) reconcileBusPrompts(lines []json.RawMessage) {
 			waiting = append(waiting, p)
 		}
 	}
+	prevLen := len(c.prompts)
 	kept := c.prompts[:0]
 	for _, p := range c.prompts {
 		if p.Kind == prompt.KindPeerHold || listed[p.RequestID] {
@@ -370,6 +376,9 @@ func (c *Conversation) reconcileBusPrompts(lines []json.RawMessage) {
 	c.prompts = kept
 	for _, p := range waiting {
 		c.enqueuePrompt(p)
+	}
+	if len(kept) < prevLen {
+		c.afterPromptsDropped()
 	}
 }
 

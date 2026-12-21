@@ -321,3 +321,52 @@ func TestAdoptIgnoresHistoryEffortAndUsesInitCurrentModel(t *testing.T) {
 		t.Fatalf("initialize current_model 未覆盖历史变体模型：%v", got)
 	}
 }
+
+func TestAdoptClearsStalePendingPromptsOnInitialize(t *testing.T) {
+	staleQuestion := json.RawMessage(busOut(bridgeproto.HarnessAgy, bridgeproto.PermissionRequestBody{
+		RequestID: "agy-elicit-stale-1",
+		ToolName:  "ask_question",
+		NoClarify: true,
+		Input:     json.RawMessage(`{"questions":[{"question":"采用哪一档？","options":["A","B"]}]}`),
+	}))
+
+	cases := []struct {
+		name           string
+		pendingPrompts []json.RawMessage
+	}{
+		{name: "new_bridge_empty_slice", pendingPrompts: []json.RawMessage{}},
+		{name: "legacy_bridge_omitted_field", pendingPrompts: nil},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.m.Adopt([]Hosted{{
+				Key:     "agy-stale-" + tc.name,
+				Session: "s-stale-" + tc.name,
+				Cwd:     "/w",
+				Harness: "agy",
+				Lines:   10,
+				Busy:    true,
+				Pending: []json.RawMessage{staleQuestion},
+			}})
+			waitAttachCount(t, h, 1)
+
+			h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s-stale-" + tc.name, "cwd": "/w", "harness": "agy"})
+			c := h.conv(1, "a")
+			h.settle(c)
+
+			l := linkOf(t, h, "agy-stale-"+tc.name)
+			_, initID := lastRequest(t, l, "initialize")
+			h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.ControlResponseBody{
+				RequestID:      initID,
+				OK:             true,
+				PendingPrompts: tc.pendingPrompts,
+				Result:         json.RawMessage(`{"session_id":"s-stale-` + tc.name + `"}`),
+			}))
+			if prompts, _ := h.state(1, "prompts").([]any); len(prompts) != 0 {
+				t.Fatalf("initialize 对账后滞留弹窗未清空：%v", prompts)
+			}
+		})
+	}
+}

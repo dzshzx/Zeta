@@ -275,7 +275,9 @@ func (b *bridge) onElicitationRequest(rpcID json.RawMessage, rawParams json.RawM
 func (b *bridge) handleElicitationResponse(resp bridgeproto.ElicitationResponseBody) {
 	bridgekit.ReplyElicitationResponse(&b.prompts, b.rpc, func(pp *pendingPrompt) json.RawMessage {
 		return pp.rpcID
-	}, resp, nil)
+	}, resp, func(pp *pendingPrompt) {
+		b.emitPromptCancel(resp.RequestID, "", pp.agentID)
+	})
 }
 
 func (b *bridge) handlePermissionResponse(resp bridgeproto.PermissionResponseBody) {
@@ -290,9 +292,9 @@ func (b *bridge) handlePermissionResponse(resp bridgeproto.PermissionResponseBod
 		return
 	}
 	pp := &reg.Data
+	b.emitPromptCancel(resp.RequestID, "", pp.agentID)
 	switch pp.kind {
 	case "async":
-		b.emitPromptCancel(resp.RequestID, "", pp.agentID)
 		b.steerAnswer(pp.async, resp.UpdatedInput)
 		return
 	case "userInput":

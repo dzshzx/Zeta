@@ -227,6 +227,7 @@ func (b *bridge) handleElicitationResponse(resp bridgeproto.ElicitationResponseB
 	bridgekit.ReplyElicitationResponse(&b.prompts, b.acp, func(pp *pendingPrompt) json.RawMessage {
 		return pp.rpcID
 	}, resp, func(pp *pendingPrompt) {
+		b.emitPromptCancel(resp.RequestID, "", pp.agentID)
 		if pp.agentID == "" && b.curStream != nil && b.curStream.outOfTurn {
 			b.touchOutOfTurnLocked()
 		}
@@ -239,6 +240,7 @@ func (b *bridge) handlePermissionResponse(resp bridgeproto.PermissionResponseBod
 		return
 	}
 	pp := &reg.Data
+	b.emitPromptCancel(resp.RequestID, "", pp.agentID)
 	if pp.agentID == "" && b.curStream != nil && b.curStream.outOfTurn {
 		b.touchOutOfTurnLocked()
 	}

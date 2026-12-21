@@ -165,3 +165,83 @@ func TestReplyUserInputDenyWithSelectedReturnsEmptyAnswers(t *testing.T) {
 		t.Fatalf("Behavior=deny 且 Outcome=selected 不应提交答案，got %s", string(reply.Result))
 	}
 }
+
+func TestAnsweredPromptsEmitPromptCancel(t *testing.T) {
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})
+
+	// 1. userInput 提问
+	uiReply := make(chan bridgekit.RPCMessage, 1)
+	go func() {
+		uiReply <- h.srv.request("rpc-ui-cancel", "item/tool/requestUserInput", map[string]any{
+			"threadId":  "thr-1",
+			"turnId":    "t-1",
+			"itemId":    "item-ui-cancel",
+			"questions": []map[string]any{{"id": "q1", "question": "Continue?"}},
+		})
+	}()
+	uiReq := h.waitBus(func(ev busEvent) bool {
+		req, ok := ev.Body.(bridgeproto.PermissionRequestBody)
+		return ok && req.ToolCallID == "item-ui-cancel"
+	}).Body.(bridgeproto.PermissionRequestBody)
+	h.sendPermissionResp(bridgeproto.PermissionResponseBody{
+		RequestID:    uiReq.RequestID,
+		Outcome:      "selected",
+		Behavior:     "allow",
+		UpdatedInput: json.RawMessage(`{"answers":{"q1":"yes"}}`),
+	})
+	<-uiReply
+	h.waitBus(func(ev busEvent) bool {
+		c, ok := ev.Body.(bridgeproto.PromptCancelBody)
+		return ok && c.RequestID == uiReq.RequestID
+	})
+
+	// 2. command 审批
+	cmdReply := make(chan bridgekit.RPCMessage, 1)
+	go func() {
+		cmdReply <- h.srv.request("rpc-cmd-cancel", "item/commandExecution/requestApproval", map[string]any{
+			"threadId": "thr-1",
+			"turnId":   "t-1",
+			"itemId":   "item-cmd-cancel",
+			"command":  "sleep 30",
+		})
+	}()
+	cmdReq := h.waitBus(func(ev busEvent) bool {
+		req, ok := ev.Body.(bridgeproto.PermissionRequestBody)
+		return ok && req.ToolCallID == "item-cmd-cancel"
+	}).Body.(bridgeproto.PermissionRequestBody)
+	h.sendPermissionResp(bridgeproto.PermissionResponseBody{
+		RequestID: cmdReq.RequestID,
+		Outcome:   "selected",
+		OptionID:  "accept",
+		Behavior:  "allow",
+	})
+	<-cmdReply
+	h.waitBus(func(ev busEvent) bool {
+		c, ok := ev.Body.(bridgeproto.PromptCancelBody)
+		return ok && c.RequestID == cmdReq.RequestID
+	})
+
+	// 3. MCP elicitation
+	elReply := make(chan bridgekit.RPCMessage, 1)
+	go func() {
+		elReply <- h.srv.request("rpc-el-cancel", "mcpServer/elicitation/request", map[string]any{
+			"serverName": "srv",
+			"message":    "Need confirm",
+			"mode":       "form",
+		})
+	}()
+	elReq := h.waitBus(func(ev busEvent) bool {
+		req, ok := ev.Body.(bridgeproto.ElicitationRequestBody)
+		return ok && req.ServerName == "srv"
+	}).Body.(bridgeproto.ElicitationRequestBody)
+	h.sendElicitationResp(bridgeproto.ElicitationResponseBody{
+		RequestID: elReq.RequestID,
+		Action:    "accept",
+		Content:   json.RawMessage(`{"ok":true}`),
+	})
+	<-elReply
+	h.waitBus(func(ev busEvent) bool {
+		c, ok := ev.Body.(bridgeproto.PromptCancelBody)
+		return ok && c.RequestID == elReq.RequestID
+	})
+}

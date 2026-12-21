@@ -1203,6 +1203,46 @@ func TestPoolConcurrentEncodeDecodeRace(t *testing.T) {
 	wg.Wait()
 }
 
+func TestControlResponsePendingPromptsEmptySlicePreserved(t *testing.T) {
+	emptyRaw, err := EncodeFrame(Header{Harness: HarnessAgy, SessionID: "s1"}, ControlResponseBody{
+		RequestID:      "init-1",
+		OK:             true,
+		PendingPrompts: []json.RawMessage{},
+	})
+	if err != nil {
+		t.Fatalf("EncodeFrame empty PendingPrompts: %v", err)
+	}
+	if !bytes.Contains(emptyRaw, []byte(`"pending_prompts":[]`)) {
+		t.Fatalf("empty PendingPrompts slice must encode as []: %s", string(emptyRaw))
+	}
+	_, decEmpty, err := Decode(emptyRaw)
+	if err != nil {
+		t.Fatalf("Decode empty PendingPrompts: %v", err)
+	}
+	respEmpty := decEmpty.(ControlResponseBody)
+	if respEmpty.PendingPrompts == nil || len(respEmpty.PendingPrompts) != 0 {
+		t.Fatalf("decoded PendingPrompts = %#v, want non-nil empty slice", respEmpty.PendingPrompts)
+	}
+
+	nilRaw, err := EncodeFrame(Header{Harness: HarnessAgy, SessionID: "s1"}, ControlResponseBody{
+		RequestID: "ctrl-1",
+		OK:        true,
+	})
+	if err != nil {
+		t.Fatalf("EncodeFrame nil PendingPrompts: %v", err)
+	}
+	if bytes.Contains(nilRaw, []byte(`"pending_prompts"`)) {
+		t.Fatalf("nil PendingPrompts must be omitted: %s", string(nilRaw))
+	}
+	_, decNil, err := Decode(nilRaw)
+	if err != nil {
+		t.Fatalf("Decode nil PendingPrompts: %v", err)
+	}
+	if got := decNil.(ControlResponseBody).PendingPrompts; got != nil {
+		t.Fatalf("decoded nil PendingPrompts = %#v, want nil", got)
+	}
+}
+
 func BenchmarkEncodeFrame(b *testing.B) {
 	hdr := Header{Harness: HarnessAgy, SessionID: "s-bench", Seq: 100}
 	body := ContentDeltaBody{MessageID: "msg-1", BlockIndex: 0, BlockKind: "text", Delta: "streaming delta payload chunk <ok>"}

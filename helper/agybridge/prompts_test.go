@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
+	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/prompt"
 )
 
@@ -601,5 +602,92 @@ func TestElicitationServerLevelMCPDenyRules(t *testing.T) {
 				t.Fatalf("rule %v must not decline server-level elicitation for %q, got replies=%v", tc.rules, tc.server, replies)
 			}
 		})
+	}
+}
+
+func TestAnsweredPromptsEmitCancelAndClearTracker(t *testing.T) {
+	var out, acpOut bytes.Buffer
+	b := newTestBridge(&out, &acpOut)
+
+	// 1. 问答型 elicitation（无 tool_call_id 的 ask_question）
+	qParams, _ := json.Marshal(map[string]any{
+		"mode": "form",
+		"requestedSchema": map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"q1": map[string]any{
+					"type":  "string",
+					"title": "采用哪一档？",
+					"oneOf": []map[string]any{{"const": "a", "title": "方案 A"}},
+				},
+			},
+		},
+	})
+	b.onElicitationRequest(json.RawMessage("1"), qParams)
+
+	// 2. 普通权限确认（带子代理 agentID，且工具尚未结束无 tool_result）
+	const subAgentID = "11111111-1111-1111-1111-111111111111"
+	pParams, _ := json.Marshal(map[string]any{
+		"sessionId": "s1",
+		"toolCall": map[string]any{
+			"toolCallId": subAgentID + ":call-1",
+			"title":      "run_command",
+			"rawInput":   map[string]any{"CommandLine": "sleep 60"},
+		},
+		"options": []map[string]any{{"optionId": "allow_once", "name": "Allow", "kind": "allow_once"}},
+	})
+	b.onPermissionRequest(json.RawMessage("2"), pParams)
+
+	// 3. 普通表单 elicitation
+	eParams, _ := json.Marshal(map[string]any{
+		"serverName": "srv",
+		"message":    "确认参数",
+		"mode":       "form",
+	})
+	b.onElicitationRequest(json.RawMessage("3"), eParams)
+
+	pending := b.prompts.Pending()
+	if len(pending) != 3 {
+		t.Fatalf("pending = %d, want 3", len(pending))
+	}
+	qID, pID, eID := pending[0].ReqID, pending[1].ReqID, pending[2].ReqID
+
+	b.handlePermissionResponse(bridgeproto.PermissionResponseBody{
+		RequestID:    qID,
+		Behavior:     "allow",
+		UpdatedInput: json.RawMessage(`{"answers":{"采用哪一档？":"方案 A"}}`),
+	})
+	b.handlePermissionResponse(bridgeproto.PermissionResponseBody{
+		RequestID: pID,
+		Behavior:  "allow",
+		OptionID:  "allow_once",
+	})
+	b.handleElicitationResponse(bridgeproto.ElicitationResponseBody{
+		RequestID: eID,
+		Action:    "accept",
+		Content:   json.RawMessage(`{"ok":true}`),
+	})
+
+	tr := host.NewTracker("s1")
+	cancelled := map[string]string{}
+	for _, raw := range bytes.Split(bytes.TrimSpace(out.Bytes()), []byte("\n")) {
+		if len(raw) == 0 {
+			continue
+		}
+		tr.Observe(raw)
+		if _, body, err := bridgeproto.Decode(raw); err == nil {
+			if c, ok := body.(bridgeproto.PromptCancelBody); ok {
+				cancelled[c.RequestID] = c.AgentID
+			}
+		}
+	}
+	for id, wantAgent := range map[string]string{qID: "", pID: subAgentID, eID: ""} {
+		gotAgent, ok := cancelled[id]
+		if !ok || gotAgent != wantAgent {
+			t.Fatalf("prompt_cancel[%s] = (%q, %v), want (%q, true); all=%v", id, gotAgent, ok, wantAgent, cancelled)
+		}
+	}
+	if snap := tr.Snapshot("k", host.Meta{Harness: bridgeproto.HarnessAgy}, 0); len(snap.Pending) != 0 {
+		t.Fatalf("全部回答后 host.Tracker 不应滞留 Pending，实际 %d 条", len(snap.Pending))
 	}
 }

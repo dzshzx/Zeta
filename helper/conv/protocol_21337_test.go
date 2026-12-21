@@ -234,6 +234,18 @@ func TestPendingPromptsReconcile(t *testing.T) {
 	if !slices.Equal(ids, []string{"p-keep", "e-new"}) {
 		t.Fatalf("pending_prompts 对齐错误：%v", ids)
 	}
+
+	// 空切片（经 wire 序列化保留 "pending_prompts":[]）应清掉全部已滞留弹窗。
+	c.proc.request(initializeRequest(), func(r bridgeproto.ControlResponseBody) { c.initialized(c.proc, r) })
+	_, initID2 := lastRequest(t, l, "initialize")
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.ControlResponseBody{
+		RequestID:      initID2,
+		OK:             true,
+		PendingPrompts: []json.RawMessage{},
+	}))
+	if left, _ := h.state(1, "prompts").([]any); len(left) != 0 {
+		t.Fatalf("空 pending_prompts 应清空全部挂起弹窗，实际：%v", left)
+	}
 }
 
 func TestInterruptPayload(t *testing.T) {

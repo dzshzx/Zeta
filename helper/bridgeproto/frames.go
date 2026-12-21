@@ -406,7 +406,7 @@ type ControlResponseBody struct {
 	OK             bool              `json:"ok"`
 	Error          string            `json:"error,omitempty"`
 	ErrorCode      string            `json:"error_code,omitempty"`
-	PendingPrompts []json.RawMessage `json:"pending_prompts,omitempty"`
+	PendingPrompts []json.RawMessage `json:"pending_prompts,omitzero"`
 	Result         json.RawMessage   `json:"result,omitempty"`
 }
 
