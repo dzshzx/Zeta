@@ -379,11 +379,12 @@ func TestScheduleTimerConditionAndManageTaskEnds(t *testing.T) {
 	tListStale := parentID + "/task-531"
 	tListParallel := parentID + "/task-532"
 	tCmdStillRunning := parentID + "/task-533"
+	tWfStillRunning := parentID + "/task-534"
 
 	agyDir := t.TempDir()
 	tp := TranscriptPath(agyDir, parentID)
 	writeTestTranscript(t, agyDir, parentID,
-		// 发起 4 个一次性定时器（指定 sender、600s 通知 sender、any、never）+ 1 个 cron + 1 个供 list 收尾的 timer + 1 个普通命令
+		// 发起 4 个一次性定时器（指定 sender、600s 通知 sender、any、never）+ 1 个 cron + 1 个供 list 收尾的 timer + 1 个普通命令 + 1 个 workflow
 		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[`+
 			`{"name":"schedule","args":{"DurationSeconds":"300","Prompt":"\"wait 302\"","TimerCondition":"\"`+tCmd+`\""}},`+
 			`{"name":"schedule","args":{"DurationSeconds":"300","Prompt":"\"wait 361\"","TimerCondition":"\"`+tCmd2+`\""}},`+
@@ -391,7 +392,8 @@ func TestScheduleTimerConditionAndManageTaskEnds(t *testing.T) {
 			`{"name":"schedule","args":{"DurationSeconds":"480","Prompt":"\"watchdog\"","TimerCondition":"\"never\""}},`+
 			`{"name":"schedule","args":{"CronExpression":"\"*/5 * * * *\"","Prompt":"\"cron\""}},`+
 			`{"name":"schedule","args":{"DurationSeconds":"600","Prompt":"\"stale timer\"","TimerCondition":"\"never\""}},`+
-			`{"name":"run_command","args":{"CommandLine":"\"sleep 60\""}}]}`,
+			`{"name":"run_command","args":{"CommandLine":"\"sleep 60\""}},`+
+			`{"name":"run_workflow","args":{"Description":"\"audit\""}}]}`,
 		`{"step_index":2,"source":"MODEL","type":"GENERIC","status":"RUNNING","content":"Tool is running as a background task with task id: `+tCondSpecific+`\nTask Description: Timer: 5m"}`,
 		`{"step_index":3,"source":"MODEL","type":"GENERIC","status":"RUNNING","content":"Tool is running as a background task with task id: `+tCondNotice+`\nTask Description: Timer: 5m"}`,
 		`{"step_index":4,"source":"MODEL","type":"GENERIC","status":"RUNNING","content":"Tool is running as a background task with task id: `+tCondAny+`\nTask Description: Timer: 5m"}`,
@@ -399,9 +401,10 @@ func TestScheduleTimerConditionAndManageTaskEnds(t *testing.T) {
 		`{"step_index":6,"source":"MODEL","type":"GENERIC","status":"RUNNING","content":"Tool is running as a background task with task id: `+tCron+`\nTask Description: Cron: */5 * * * *"}`,
 		`{"step_index":7,"source":"MODEL","type":"GENERIC","status":"RUNNING","content":"Tool is running as a background task with task id: `+tListStale+`\nTask Description: Timer: 10m"}`,
 		`{"step_index":8,"source":"MODEL","type":"GENERIC","status":"RUNNING","content":"Tool is running as a background task with task id: `+tCmdStillRunning+`"}`,
+		`{"step_index":9,"source":"MODEL","type":"GENERIC","status":"RUNNING","content":"Tool is running as a background task with task id: `+tWfStillRunning+`"}`,
 	)
 	// 先扫一次，验证增量 append 时 timerConds 跨 cloneForAppend 不丢
-	before := ParentBgCommandEnds(agyDir, parentID, []string{tCondSpecific, tCondNotice, tCondAny, tCondNever, tCron, tListStale, tCmdStillRunning})
+	before := ParentBgCommandEnds(agyDir, parentID, []string{tCondSpecific, tCondNotice, tCondAny, tCondNever, tCron, tListStale, tCmdStillRunning, tWfStillRunning})
 	if len(before) != 0 {
 		t.Fatalf("启动时不应有已结束任务：%v", before)
 	}
@@ -410,29 +413,32 @@ func TestScheduleTimerConditionAndManageTaskEnds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer f.Close()
 	appendLines := []string{
-		// task-302 结束通知 -> 提前取消 tCondSpecific 与 tCondAny，不动 tCondNotice / tCondNever
-		`{"step_index":9,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","content":"<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-21T04:43:31Z sender=` + tCmd + ` priority=MESSAGE_PRIORITY_HIGH content=Task id \"` + tCmd + `\" finished with result:\nCommand exited with code 0.\n</SYSTEM_MESSAGE>"}`,
+		// content 正文里带 sender=tCondNever 与 foo_sender=tCondNever 不得误触发 tCondNever 结束
+		`{"step_index":10,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","content":"<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-21T04:43:31Z sender=` + tCmd + ` foo_sender=` + tCondNever + ` priority=MESSAGE_PRIORITY_HIGH content=log: sender=` + tCondNever + ` Task id \"` + tCmd + `\" finished with result:\nCommand exited with code 0.\n</SYSTEM_MESSAGE>"}`,
 		// task-361 600s 仍在运行提醒（不含 finished with result:）-> 提前取消 tCondNotice
-		`{"step_index":10,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","content":"<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-21T04:54:07Z sender=` + tCmd2 + ` priority=MESSAGE_PRIORITY_HIGH content=Background command is still running after 600s: sync\n</SYSTEM_MESSAGE>"}`,
+		`{"step_index":11,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","content":"<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-21T04:54:07Z sender=` + tCmd2 + ` priority=MESSAGE_PRIORITY_HIGH content=Background command is still running after 600s: sync\n</SYSTEM_MESSAGE>"}`,
 		// manage_task(status) 对 cron 返回 DONE（收尾）、对普通命令无退出码 DONE（继续等退出通知）
-		`{"step_index":11,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"manage_task","args":{"Action":"\"status\"","TaskId":"\"` + tCron + `\""}},{"name":"manage_task","args":{"Action":"\"status\"","TaskId":"\"` + tCmdStillRunning + `\""}}]}`,
-		`{"step_index":12,"source":"MODEL","type":"GENERIC","status":"DONE","content":"Created At: now\nTask: ` + tCron + `\nStatus: DONE\nLog: file:///tmp/cron.log"}`,
-		`{"step_index":13,"source":"MODEL","type":"GENERIC","status":"DONE","content":"Created At: now\nTask: ` + tCmdStillRunning + `\nStatus: DONE\nLog: file:///tmp/cmd.log"}`,
-		// manage_task(list) 与新起定时器同轮并行：list 仅包含 tCondNever，应收尾旧的 tListStale，但不得误收同轮新起的 tListParallel 和普通命令 tCmdStillRunning
-		`{"step_index":14,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"schedule","args":{"DurationSeconds":"300","Prompt":"\"parallel\"","TimerCondition":"\"never\""}},{"name":"manage_task","args":{"Action":"\"list\""}}]}`,
-		`{"step_index":15,"source":"MODEL","type":"GENERIC","status":"RUNNING","content":"Tool is running as a background task with task id: ` + tListParallel + `\nTask Description: Timer: 5m"}`,
-		`{"step_index":16,"source":"MODEL","type":"GENERIC","status":"DONE","content":"Created At: now\nYou have 1 background task(s) currently running:\n[{\"taskId\":\"` + tCondNever + `\",\"toolName\":\"schedule\"}]"}`,
+		`{"step_index":12,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"manage_task","args":{"Action":"\"status\"","TaskId":"\"` + tCron + `\""}},{"name":"manage_task","args":{"Action":"\"status\"","TaskId":"\"` + tCmdStillRunning + `\""}}]}`,
+		`{"step_index":13,"source":"MODEL","type":"GENERIC","status":"DONE","content":"Created At: now\nTask: ` + tCron + `\nStatus: DONE\nLog: file:///tmp/cron.log"}`,
+		`{"step_index":14,"source":"MODEL","type":"GENERIC","status":"DONE","content":"Created At: now\nTask: ` + tCmdStillRunning + `\nStatus: DONE\nLog: file:///tmp/cmd.log"}`,
+		// manage_task(list) 与新起定时器同轮并行：list 仅包含 tCondNever，应收尾旧的 tListStale，但不得误收同轮新起的 tListParallel、普通命令 tCmdStillRunning 与 workflow tWfStillRunning
+		`{"step_index":15,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"schedule","args":{"DurationSeconds":"300","Prompt":"\"parallel\"","TimerCondition":"\"never\""}},{"name":"manage_task","args":{"Action":"\"list\""}}]}`,
+		`{"step_index":16,"source":"MODEL","type":"GENERIC","status":"RUNNING","content":"Tool is running as a background task with task id: ` + tListParallel + `\nTask Description: Timer: 5m"}`,
+		`{"step_index":17,"source":"MODEL","type":"GENERIC","status":"DONE","content":"Created At: now\nYou have 1 background task(s) currently running:\n[{\"taskId\":\"` + tCondNever + `\",\"toolName\":\"schedule\"}]"}`,
 	}
 	for _, l := range appendLines {
 		if _, err := f.WriteString(l + "\n"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	f.Close()
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
 
 	got := ParentBgCommandEnds(agyDir, parentID, []string{
-		tCondSpecific, tCondNotice, tCondAny, tCondNever, tCron, tListStale, tListParallel, tCmdStillRunning,
+		tCondSpecific, tCondNotice, tCondAny, tCondNever, tCron, tListStale, tListParallel, tCmdStillRunning, tWfStillRunning,
 	})
 	want := map[string]string{
 		tCondSpecific:    "stopped",
@@ -443,10 +449,51 @@ func TestScheduleTimerConditionAndManageTaskEnds(t *testing.T) {
 		tListStale:       "completed",
 		tListParallel:    "",
 		tCmdStillRunning: "",
+		tWfStillRunning:  "",
 	}
 	for id, w := range want {
 		if got[id] != w {
 			t.Errorf("%s = %q, want %q (all=%v)", id, got[id], w, got)
 		}
 	}
+}
+
+func TestScheduleHelpersEdgeCases(t *testing.T) {
+	t.Run("IsOneShotSchedule_validates_positive_duration", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			args map[string]any
+			want bool
+		}{
+			{"json_number_pos", map[string]any{"DurationSeconds": json.Number("300")}, true},
+			{"float_pos", map[string]any{"DurationSeconds": 45.0}, true},
+			{"string_pos", map[string]any{"DurationSeconds": "60"}, true},
+			{"zero", map[string]any{"DurationSeconds": json.Number("0")}, false},
+			{"negative", map[string]any{"DurationSeconds": -5}, false},
+			{"empty_string", map[string]any{"DurationSeconds": ""}, false},
+			{"bool_false", map[string]any{"DurationSeconds": false}, false},
+			{"with_cron", map[string]any{"DurationSeconds": 60, "CronExpression": "*/5 * * * *"}, false},
+		} {
+			if got := IsOneShotSchedule(tc.args); got != tc.want {
+				t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+			}
+		}
+	})
+
+	t.Run("ParseManageTaskListRunning_fail_closed", func(t *testing.T) {
+		if running, ok := ParseManageTaskListRunning("Created At: now\nNo background tasks are currently running."); !ok || len(running) != 0 {
+			t.Fatalf("empty list = (%v, %v), want empty/true", running, ok)
+		}
+		for _, bad := range []string{
+			"You have 1 background task(s) currently running:\n[{\"task_id\":\"s/task-1\"}]",
+			"You have 1 background task(s) currently running:\n[]",
+			"You have 2 background task(s) currently running:\n[{\"taskId\":\"s/task-1\"}]",
+			"You have 1 background task(s) currently running:\n[{\"taskId\":\"\"}]",
+			"You have -1 background task(s) currently running:\n[]",
+		} {
+			if running, ok := ParseManageTaskListRunning(bad); ok {
+				t.Errorf("malformed list %q should fail-closed, got (%v, true)", bad, running)
+			}
+		}
+	})
 }

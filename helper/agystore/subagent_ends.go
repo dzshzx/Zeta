@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -214,12 +215,53 @@ var (
 
 var bgTaskFinishedRe = regexp.MustCompile(`\[Message\][^\n]*?content=Task id "([^"]+)" finished with result:`)
 
+func isBgOutputHeader(line string) bool {
+	return line == "Command output:" || line == "Output:" || line == "Log output:"
+}
+
+// IsOneShotSchedule 判断已解码的 schedule 参数是否为一次性定时器（正数 DurationSeconds 且无 CronExpression）。
+func IsOneShotSchedule(args map[string]any) bool {
+	if len(args) == 0 {
+		return false
+	}
+	cron, _ := args["CronExpression"].(string)
+	if strings.TrimSpace(cron) != "" {
+		return false
+	}
+	return positiveDurationArg(args["DurationSeconds"])
+}
+
+func positiveDurationArg(v any) bool {
+	switch x := v.(type) {
+	case json.Number:
+		f, err := strconv.ParseFloat(string(x), 64)
+		return err == nil && f > 0
+	case float64:
+		return x > 0
+	case float32:
+		return x > 0
+	case int:
+		return x > 0
+	case int64:
+		return x > 0
+	case uint:
+		return x > 0
+	case uint64:
+		return x > 0
+	case string:
+		f, err := strconv.ParseFloat(strings.TrimSpace(x), 64)
+		return err == nil && f > 0
+	default:
+		return false
+	}
+}
+
 // BgCommandExitStatus 只认回执里的退出码，命令输出中出现的同名行不算。
 // manage_task 的 DONE 可能只附日志路径，须等父会话报告退出码。
 func BgCommandExitStatus(out string) string {
 	for line := range strings.Lines(out) {
 		line = strings.TrimSpace(line)
-		if line == "Command output:" || line == "Output:" || line == "Log output:" {
+		if isBgOutputHeader(line) {
 			break
 		}
 		rest, ok := strings.CutPrefix(line, "Command exited with code ")
@@ -256,7 +298,7 @@ func BgCommandCancelled(id, out string) bool {
 func ParseManageTaskStatus(out string, noExitCode bool) (string, bool) {
 	for line := range strings.Lines(out) {
 		line = strings.TrimSpace(line)
-		if line == "Output:" || line == "Command output:" || line == "Log output:" {
+		if isBgOutputHeader(line) {
 			break
 		}
 		rest, ok := strings.CutPrefix(line, "Status:")
@@ -284,12 +326,26 @@ func ParseManageTaskStatus(out string, noExitCode bool) (string, bool) {
 }
 
 // ParseManageTaskListRunning 解析 manage_task(Action="list") 返回的运行中任务集合。
+// 数量头与 JSON 数组长度不一致，或存在空 taskId 时 fail-closed 返回 false，避免误收尾运行中任务。
 func ParseManageTaskListRunning(out string) (map[string]bool, bool) {
+	const (
+		prefix = "You have "
+		suffix = " background task(s) currently running:"
+	)
 	line := firstBgCommandBodyLine(out)
 	if line == "No background tasks are currently running." {
 		return nil, true
 	}
-	if !strings.HasPrefix(line, "You have ") || !strings.Contains(line, " background task(s) currently running:") {
+	afterPrefix, ok := strings.CutPrefix(line, prefix)
+	if !ok {
+		return nil, false
+	}
+	countStr, ok := strings.CutSuffix(afterPrefix, suffix)
+	if !ok {
+		return nil, false
+	}
+	count, err := strconv.Atoi(strings.TrimSpace(countStr))
+	if err != nil || count < 0 {
 		return nil, false
 	}
 	_, rest, ok := strings.Cut(out, line)
@@ -303,14 +359,16 @@ func ParseManageTaskListRunning(out string) (map[string]bool, bool) {
 	var items []struct {
 		TaskID string `json:"taskId"`
 	}
-	if json.Unmarshal([]byte(strings.TrimSpace(rest[start:])), &items) != nil {
+	if json.Unmarshal([]byte(strings.TrimSpace(rest[start:])), &items) != nil || len(items) != count {
 		return nil, false
 	}
 	running := make(map[string]bool, len(items))
 	for _, it := range items {
-		if id := strings.TrimSpace(it.TaskID); id != "" {
-			running[id] = true
+		id := strings.TrimSpace(it.TaskID)
+		if id == "" {
+			return nil, false
 		}
+		running[id] = true
 	}
 	return running, true
 }
@@ -444,7 +502,7 @@ func (sc *endsScan) applyPlanner(line []byte) {
 		case "schedule":
 			args := DecodeToolArgs(tc.Args)
 			cron, _ := args["CronExpression"].(string)
-			if args["DurationSeconds"] != nil && strings.TrimSpace(cron) == "" {
+			if IsOneShotSchedule(args) {
 				kind = bgKindOneShotTimer
 				if cond, _ := args["TimerCondition"].(string); cond != "" {
 					cond = strings.TrimSpace(cond)
@@ -473,7 +531,12 @@ func (sc *endsScan) applyPlanner(line []byte) {
 				}
 			case "list":
 				call.taskAction = manageTaskList
-				call.listSnap = slices.Clone(sc.bgTasks)
+				// 仅快照 schedule 定时器/cron，排除自带 finished with result 失败通知的 run_workflow 与 run_command。
+				for id, k := range sc.bgKinds {
+					if (k == bgKindOneShotTimer || k == bgKindCron) && sc.ends.bgEnded[id] == "" {
+						call.listSnap = append(call.listSnap, id)
+					}
+				}
 			}
 		}
 		sc.calls = append(sc.calls, call)
@@ -573,28 +636,26 @@ func (sc *endsScan) applySystemNotices(st rawStep) {
 		}
 	}
 	if sc.hasActiveOneShotTimers() && strings.Contains(st.Content, "sender=") {
-		for id, kind := range sc.bgKinds {
-			if kind != bgKindOneShotTimer {
-				continue
-			}
-			cur := sc.ends.bgEnded[id]
-			if ended != nil {
-				cur = ended[id]
-			}
-			if cur != "" {
-				continue
-			}
-			if hasSystemMessageSender(st.Content, id) {
-				ensureEnded()[id] = "completed"
-				continue
-			}
-			if cond := sc.timerConds[id]; cond != "" {
-				if strings.EqualFold(cond, "any") {
-					if hasAnySystemMessageSender(st.Content) {
+		if senders := systemMessageSenders(st.Content); len(senders) > 0 {
+			for id, kind := range sc.bgKinds {
+				if kind != bgKindOneShotTimer {
+					continue
+				}
+				cur := sc.ends.bgEnded[id]
+				if ended != nil {
+					cur = ended[id]
+				}
+				if cur != "" {
+					continue
+				}
+				if senders[id] {
+					ensureEnded()[id] = "completed"
+					continue
+				}
+				if cond := sc.timerConds[id]; cond != "" {
+					if strings.EqualFold(cond, "any") || senders[cond] {
 						ensureEnded()[id] = "stopped"
 					}
-				} else if hasSystemMessageSender(st.Content, cond) {
-					ensureEnded()[id] = "stopped"
 				}
 			}
 		}
@@ -604,42 +665,25 @@ func (sc *endsScan) applySystemNotices(st rawStep) {
 	}
 }
 
-func hasSystemMessageSender(content, id string) bool {
-	needle := "sender=" + id
-	for pos := 0; pos < len(content); {
-		rel := strings.Index(content[pos:], needle)
-		if rel < 0 {
-			return false
+func systemMessageSenders(content string) map[string]bool {
+	var senders map[string]bool
+	for line := range strings.Lines(content) {
+		rest, ok := strings.CutPrefix(strings.TrimSpace(line), "[Message] ")
+		if !ok || strings.HasPrefix(rest, "content=") {
+			continue
 		}
-		idx := pos + rel
-		after := idx + len(needle)
-		validEnd := after == len(content) || content[after] == ' ' || content[after] == '\t' || content[after] == '\r' || content[after] == '\n'
-		lineStart := strings.LastIndexByte(content[:idx], '\n') + 1
-		if validEnd && strings.HasPrefix(strings.TrimSpace(content[lineStart:idx]), "[Message]") {
-			return true
+		header, _, _ := strings.Cut(rest, " content=")
+		for field := range strings.FieldsSeq(header) {
+			if id, ok := strings.CutPrefix(field, "sender="); ok && id != "" {
+				if senders == nil {
+					senders = map[string]bool{}
+				}
+				senders[id] = true
+				break
+			}
 		}
-		pos = after
 	}
-	return false
-}
-
-func hasAnySystemMessageSender(content string) bool {
-	const needle = "sender="
-	for pos := 0; pos < len(content); {
-		rel := strings.Index(content[pos:], needle)
-		if rel < 0 {
-			return false
-		}
-		idx := pos + rel
-		after := idx + len(needle)
-		lineStart := strings.LastIndexByte(content[:idx], '\n') + 1
-		if after < len(content) && !strings.ContainsRune(" \t\r\n", rune(content[after])) &&
-			strings.HasPrefix(strings.TrimSpace(content[lineStart:idx]), "[Message]") {
-			return true
-		}
-		pos = after
-	}
-	return false
+	return senders
 }
 
 func workflowFinishedStatus(seg string) string {
@@ -687,14 +731,22 @@ func (sc *endsScan) consumeGenericCall(st rawStep, out string) (bgTaskKind, stri
 		case manageTaskList:
 			if len(call.listSnap) > 0 {
 				if running, ok := ParseManageTaskListRunning(out); ok {
+					var ended map[string]string
 					for _, id := range call.listSnap {
-						if sc.ends.bgEnded[id] != "" || running[id] {
+						k := sc.bgKinds[id]
+						if sc.ends.bgEnded[id] != "" || running[id] || (k != bgKindOneShotTimer && k != bgKindCron) {
 							continue
 						}
-						// 仅对无退出码任务用 list 兜底收尾，避免抢在 run_command 退出通知前丢失非零失败态。
-						if sc.bgKinds[id] != bgKindCommand {
-							sc.setBgEnded(id, "completed")
+						if ended == nil {
+							ended = maps.Clone(sc.ends.bgEnded)
+							if ended == nil {
+								ended = map[string]string{}
+							}
 						}
+						ended[id] = "completed"
+					}
+					if ended != nil {
+						sc.ends.bgEnded = ended
 					}
 				}
 			}

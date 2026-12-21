@@ -37,8 +37,7 @@ func decodeRawToolArgs(raw json.RawMessage) map[string]any {
 	return agystore.DecodeToolArgs(in)
 }
 
-func bgTaskDescription(name string, raw json.RawMessage) string {
-	decoded := decodeRawToolArgs(raw)
+func bgTaskDescription(name string, decoded map[string]any) string {
 	if decoded == nil {
 		return ""
 	}
@@ -89,15 +88,6 @@ func (b *bridge) registerActiveTask(task *bgTask, toolUseID string, isBackground
 	})
 }
 
-func isOneShotSchedule(raw json.RawMessage) bool {
-	args := decodeRawToolArgs(raw)
-	if args == nil {
-		return false
-	}
-	cron, _ := args["CronExpression"].(string)
-	return args["DurationSeconds"] != nil && strings.TrimSpace(cron) == ""
-}
-
 func (b *bridge) settleBackgroundCommand(callID string, tr *trackedTool, taskID string) {
 	if tr.failed || tr.status == bridgeproto.ToolCancelled || taskID == "" || taskID == tr.backgroundID {
 		return
@@ -112,12 +102,13 @@ func (b *bridge) settleBackgroundCommand(callID string, tr *trackedTool, taskID 
 	}
 	s.commandIDs[taskID] = true
 	tr.backgroundID = taskID
+	args := decodeRawToolArgs(tr.rawInput)
 	b.registerActiveTask(&bgTask{
 		id:           taskID,
 		taskType:     "local_bash",
 		noExitCode:   tr.name == "run_workflow" || tr.name == "schedule",
-		oneShotTimer: tr.name == "schedule" && isOneShotSchedule(tr.rawInput),
-		description:  bgTaskDescription(tr.name, tr.rawInput),
+		oneShotTimer: tr.name == "schedule" && agystore.IsOneShotSchedule(args),
+		description:  bgTaskDescription(tr.name, args),
 		async:        true,
 	}, callID, true)
 	b.ensureAsyncWatch()
