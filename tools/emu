@@ -3,17 +3,21 @@
 # 用的人先登记，最后一份登记结束满 ZETA_EMU_GRACE_SEC（默认 300）秒还没人再登记，就存快照关机，下次从快照恢复。
 # 用法：tools/emu [start|hold|release|status|stop]
 #   start [--hold-pid <进程号>]
-#           登记并开机：没开就开（AVD 取 ZETA_AVD 或 git config zeta.avd，没配时用本机唯一的那个；窗口开在 ZETA_EMU_DISPLAY
-#           或 zeta.emuDisplay 这个 X 显示上，没配时不开窗口；联网经宿主的代理，用 -http-proxy 交给模拟器），等开机完成，
-#           再把 adbd 切成 root；若已安装 Zeta 测试版（com.dzshzx.zeta.dev），一并核对 SukiSU root 授权。登记记到 15 分钟后，再调一次就顺延；--hold-pid 时改为记这个进程，进程结束登记就失效
+#           登记并开机：没开就开（AVD 取 ZETA_AVD 或 git config zeta.avd，没配时用本机唯一的那个；默认走硬件 GPU
+#           加速 `-gpu host`，WSL 自动设 GALLIUM_DRIVER=d3d12，未配 ZETA_EMU_DISPLAY / zeta.emuDisplay 时按需
+#           自动拉起独立后台 Xvfb 并在关机时回收，不弹出桌面窗；检测不到可用硬件 GL 时自动回退 swangle_indirect，
+#           也可设 ZETA_EMU_GPU / zeta.emuGpu=swangle_indirect 显式回退；联网经宿主的代理，用 -http-proxy 交给模拟器），
+#           等开机完成，再把 adbd 切成 root；若已安装 Zeta 测试版（com.dzshzx.zeta.dev），一并核对 SukiSU root 授权。
+#           登记记到 15 分钟后，再调一次就顺延；--hold-pid 时改为记这个进程，进程结束登记就失效
 #           （phone-run 用）。phone-run 里的调用（有 ZETA_PHONE_TICKET）不另登记，用 phone-run 那一份。
 #   hold [-- <命令…>]
-#           登记本进程并开机，带命令时跑完命令就撤登记，不带时一直等到 Ctrl-C（人看着模拟器、扫码登录时用）
+#           登记本进程并开机，带命令时跑完命令就撤登记，不带时一直等到 Ctrl-C（人看着模拟器、扫码登录时用；
+#           需要可见窗口时加 ZETA_EMU_DISPLAY=:0）
 #   release [--pid <进程号>]
 #           撤掉登记（--pid 撤 start --hold-pid 记的那份），并安排到点关机。tools/phone-lock --release 会顺带撤掉同名的登记
-#   status  开着没有、谁登记着、什么时候关机
+#   status  开着没有、渲染器、谁登记着、什么时候关机
 #   stop [--force]
-#           马上关机（先存快照）。还有别人登记着时拒绝，加 --force 照关
+#           马上关机（先存快照，并回收自动拉起的后台 Xvfb）。还有别人登记着时拒绝，加 --force 照关
 # 登记的名字取 ZETA_EMU_FOR，没设时取 ZETA_PHONE_OWNER（Zeta 的会话），再没有就取当前 git 仓的目录名。
 # 别的项目用别的代理（比如抓包）开着的模拟器不归这里管：不按登记关机，也不替它关。
 set -euo pipefail
@@ -22,6 +26,7 @@ source "$(dirname "$0")/config.sh"
 source "$(dirname "$0")/own-scope.sh"
 PORT=${EMU_SERIAL#emulator-}
 WINDOW=$(zeta_config ZETA_EMU_DISPLAY emuDisplay)
+GPU_MODE=$(zeta_config ZETA_EMU_GPU emuGpu auto)
 # 不把 start 的锁（9 号描述符）带进 adb：第一次调用会拉起常驻的 adb 后台服务，它会一直攥着锁
 adb() { "$ADB" -s "$EMU_SERIAL" "$@" 9>&-; }
 dir=${XDG_RUNTIME_DIR:-/tmp}
@@ -31,6 +36,7 @@ pid_poll=30 # 关机进程隔多少秒看一次登记的进程还在不在
 holds=$dir/zeta-emu.holds       # 登记：一人一个文件，内容是「pid <进程号> <启动时刻>」或「until <到期时刻>」
 ended=$dir/zeta-emu.ended       # 最近一次有登记结束的时刻（秒）
 stop_at=$dir/zeta-emu.stop-at   # 安排好的关机时刻：关机进程在等时才有
+xvfb_state=$dir/zeta-emu-xvfb.state # 自动拉起的后台 Xvfb：「<pid> <启动时刻> <display>」
 lock=$dir/zeta-emu.lock
 stopper_lock=$dir/zeta-emu.stopper.lock
 stop_log=$dir/zeta-emu-stop.log # 到点关机的记录
@@ -79,7 +85,7 @@ check_zeta_root() { # check_zeta_root [包名]
   fi
   cat >&2 <<'EOF'
 恢复方法：
-  1. 在配好显示（zeta.emuDisplay）的环境运行 tools/emu hold（无命令模式会保留模拟器不退出）
+  1. 若模拟器已在后台运行，先执行 tools/emu stop；再用 ZETA_EMU_DISPLAY=:0 tools/emu hold 打开可见窗口（无命令模式会保留模拟器不退出）
   2. 在模拟器窗口打开「SukiSU Nova」，为「Zeta 测试」重新开启超级用户授权
   3. 回到终端按 Ctrl-C 结束 hold，再执行 tools/emu stop 保存新快照
 EOF
@@ -93,6 +99,12 @@ running_proxy() {
   [[ -n $pid ]] || pid=$(emu_pid)
   [[ -n $pid ]] && tr '\0' '\n' 2>/dev/null <"/proc/$pid/cmdline" | grep -A1 -x -- -http-proxy | tail -n +2 || true
 }
+# 开着的模拟器带的渲染模式（-gpu <mode>）
+running_gpu() {
+  local pid=${1:-}
+  [[ -n $pid ]] || pid=$(emu_pid)
+  [[ -n $pid ]] && tr '\0' '\n' 2>/dev/null <"/proc/$pid/cmdline" | grep -A1 -x -- -gpu | tail -n +2 || true
+}
 # 开着的是不是这里按本机配置开的（带宿主代理）：只有这样的才按登记关机
 ours() {
   local pid=${1:-}
@@ -100,12 +112,136 @@ ours() {
   [[ -n $pid && -r /proc/$pid/cmdline ]] && [[ $(running_proxy "$pid") == "$host_proxy" ]]
 }
 
-# 关机：模拟器自己先存快照，最多等 90 秒（存 4G 内存的快照约 20 秒）
-stop_emu() {
-  local pid=$1 i
-  adb emu kill >/dev/null || true
-  for ((i = 0; i < 90; i++)); do kill -0 "$pid" 2>/dev/null || return 0; sleep 1; done
+# 回收由本脚本自动拉起的后台 Xvfb（按精确 PID 与启动时刻核对，绝不误杀用户或其他工具的显示服务）
+stop_managed_xvfb() {
+  local xpid='' xst='' i
+  [[ -f $xvfb_state ]] || return 0
+  read -r xpid xst _ 2>/dev/null <"$xvfb_state" || true
+  if [[ -n $xpid && -n $xst && $(zeta_proc_start "$xpid") == "$xst" ]]; then
+    kill "$xpid" 2>/dev/null || true
+    for ((i = 0; i < 20; i++)); do
+      kill -0 "$xpid" 2>/dev/null || break
+      sleep 0.1
+    done
+    if [[ $(zeta_proc_start "$xpid") == "$xst" ]]; then
+      kill -9 "$xpid" 2>/dev/null || true
+    fi
+  fi
+  rm -f "$xvfb_state"
+}
+
+# 挑一个空闲的 X 显示号（从 :98 起，避开 :0 与常见 :99）；同时检查锁文件、路径 socket 与 WSLg 抽象 Unix socket
+pick_xvfb_display() {
+  local n sockets
+  sockets=$(ss -Hxl 2>/dev/null || true)
+  for n in $(seq 98 150); do
+    [[ -e /tmp/.X${n}-lock || -S /tmp/.X11-unix/X${n} ]] && continue
+    grep -Eq "(^|[[:space:]])@?/tmp/\.X11-unix/X${n}([[:space:]]|$)" <<<"$sockets" && continue
+    printf '%s' "$n"
+    return 0
+  done
   return 1
+}
+
+# 按需在独立分组中拉起后台无窗 Xvfb（WSLg 下 /tmp/.X11-unix 为只读 tmpfs，必须显式传显示号让 Xvfb 回退抽象 socket；不能用 -displayfd）
+managed_display=''
+start_managed_xvfb() {
+  managed_display=''
+  command -v Xvfb >/dev/null 2>&1 || return 1
+  local dnum pid_file xpid='' xst='' i sockets
+  dnum=$(pick_xvfb_display) || return 1
+  pid_file="$dir/zeta-emu-xvfb.pid.$$"
+  rm -f "$pid_file" "$pid_file.tmp"
+  own_scope zeta-emu-xvfb 512M
+  (cd / || exit 1
+    exec "${OWN_SCOPE[@]}" setsid bash -c 'printf "%s\n" "$$" >"$1.tmp" && mv -f "$1.tmp" "$1"; shift; exec "$@"' _ "$pid_file" \
+      Xvfb ":$dnum" -nolisten tcp -screen 0 1280x800x24 +extension GLX
+  ) >"$dir/zeta-emu-xvfb.log" 2>&1 </dev/null 9>&- &
+  for ((i = 0; i < 50; i++)); do
+    if [[ -s $pid_file ]]; then
+      xpid=$(<"$pid_file")
+      if [[ ! $xpid =~ ^[0-9]+$ ]] || ! kill -0 "$xpid" 2>/dev/null; then
+        rm -f "$pid_file" "$pid_file.tmp"
+        return 1
+      fi
+      sockets=$(ss -Hxl 2>/dev/null || true)
+      if [[ -S /tmp/.X11-unix/X${dnum} ]] ||
+        grep -Eq "(^|[[:space:]])@?/tmp/\.X11-unix/X${dnum}([[:space:]]|$)" <<<"$sockets"; then
+        xst=$(zeta_proc_start "$xpid")
+        rm -f "$pid_file" "$pid_file.tmp"
+        if [[ -n $xst ]] && kill -0 "$xpid" 2>/dev/null; then
+          echo "$xpid $xst :$dnum" >"$xvfb_state"
+          managed_display=":$dnum"
+          return 0
+        fi
+        return 1
+      fi
+    fi
+    sleep 0.1
+  done
+  [[ $xpid =~ ^[0-9]+$ ]] && kill "$xpid" 2>/dev/null || true
+  rm -f "$pid_file" "$pid_file.tmp"
+  return 1
+}
+
+# 探测指定 X 显示与 Gallium 驱动下宿主硬件 OpenGL 是否可用（拒绝 llvmpipe/softpipe/swrast 软光栅）
+hw_gl_renderer=''
+probe_hw_gl() {
+  local disp=$1 gallium=$2 is_xvfb=${3:-0} out renderer dev
+  hw_gl_renderer=''
+  if command -v glxinfo >/dev/null 2>&1; then
+    if [[ -n $gallium ]]; then
+      out=$(DISPLAY=$disp GALLIUM_DRIVER=$gallium timeout 5 glxinfo -B 2>/dev/null || true)
+    else
+      out=$(DISPLAY=$disp timeout 5 glxinfo -B 2>/dev/null || true)
+    fi
+    grep -Eq '^[[:space:]]*Accelerated:[[:space:]]*yes([[:space:]]|$)' <<<"$out" || return 1
+    renderer=$(sed -n 's/^[[:space:]]*OpenGL renderer string:[[:space:]]*//p' <<<"$out" | head -n 1)
+    [[ -n $renderer ]] || return 1
+    grep -qiE 'llvmpipe|softpipe|swrast' <<<"$renderer" && return 1
+    hw_gl_renderer=$renderer
+    return 0
+  fi
+  [[ -e /dev/dxg ]] && return 0
+  ((is_xvfb)) && return 1
+  for dev in /dev/dri/renderD*; do
+    [[ -r $dev ]] && return 0
+  done
+  return 1
+}
+
+host_cores() {
+  local n
+  n=$(nproc 2>/dev/null || echo 6)
+  ((n > 6)) && n=6
+  ((n < 2)) && n=2
+  printf '%s' "$n"
+}
+
+# 校验 ZETA_EMU_GPU / zeta.emuGpu 取值；无效时立即退出，不留下空登记
+validate_gpu_mode() {
+  case $GPU_MODE in
+    auto | host | swangle_indirect | swangle | swiftshader_indirect | swiftshader | software | lavapipe) ;;
+    *)
+      echo "不支持的模拟器渲染器 ZETA_EMU_GPU / zeta.emuGpu：$GPU_MODE（可选 auto、host、swangle_indirect 等）" >&2
+      exit 2
+      ;;
+  esac
+}
+
+# 关机：模拟器自己先存快照，最多等 90 秒（存 4G 内存的快照约 20 秒），退出后再回收后台 Xvfb
+stop_emu() {
+  local pid=$1 i rc=1
+  adb emu kill >/dev/null || true
+  for ((i = 0; i < 90; i++)); do
+    if ! kill -0 "$pid" 2>/dev/null; then
+      rc=0
+      break
+    fi
+    sleep 1
+  done
+  ((rc == 0)) && stop_managed_xvfb
+  return "$rc"
 }
 
 
@@ -187,6 +323,7 @@ stop_later() {
     pid=$(emu_pid)
     if [[ -z $pid ]] || ! ours "$pid"; then
       rm -f "$stop_at"
+      [[ -n $pid ]] || stop_managed_xvfb
       emu_unlock
       return 0
     fi
@@ -237,52 +374,135 @@ avd() {
   printf '%s' "$name"
 }
 
+# 按 GPU_MODE、WINDOW 与宿主硬件能力解析启动参数（在 emu_lock 内调用）
+resolve_render_plan() {
+  emu_gpu_args=()
+  emu_window_args=()
+  emu_display=$WINDOW
+  emu_gallium=${GALLIUM_DRIVER:-}
+  emu_render_desc=''
+  local used_managed_xvfb=0 cores
+
+  if [[ $GPU_MODE != auto && $GPU_MODE != host ]]; then
+    emu_gpu_args=(-gpu "$GPU_MODE")
+    [[ -n $WINDOW ]] || emu_window_args=(-no-window)
+    emu_render_desc="$GPU_MODE，窗口${WINDOW:+在 $WINDOW}$([[ -n $WINDOW ]] || echo 不开)"
+    return 0
+  fi
+
+  # WSL 下 Mesa 默认是软件渲染（llvmpipe），存在 /dev/dxg 时自动设 GALLIUM_DRIVER=d3d12 走 Windows 物理显卡。
+  if [[ -z $emu_gallium && -e /dev/dxg ]]; then
+    emu_gallium=d3d12
+  fi
+
+  # -gpu host 不可配 -no-window（headless 二进制卡在开机前）；未显式指定显示时自动拉起后台 Xvfb，零桌面弹窗。
+  if [[ -z $emu_display ]]; then
+    if start_managed_xvfb; then
+      emu_display=$managed_display
+      used_managed_xvfb=1
+    elif [[ $GPU_MODE == host ]]; then
+      echo "强制 -gpu host 失败：未配置 ZETA_EMU_DISPLAY / zeta.emuDisplay 且无法拉起后台 Xvfb（请安装 xvfb 或指定显示）" >&2
+      return 1
+    fi
+  fi
+
+  if [[ -n $emu_display ]] && probe_hw_gl "$emu_display" "$emu_gallium" "$used_managed_xvfb"; then
+    cores=$(host_cores)
+    emu_gpu_args=(-gpu host -cores "$cores")
+    emu_window_args=()
+    local disp_desc="窗口在 $emu_display"
+    ((used_managed_xvfb)) && disp_desc="虚拟显示 $emu_display"
+    emu_render_desc="host${hw_gl_renderer:+ [$hw_gl_renderer]}，${cores} 核，$disp_desc"
+    return 0
+  fi
+
+  if [[ $GPU_MODE == host ]]; then
+    ((used_managed_xvfb)) && stop_managed_xvfb
+    echo "强制 -gpu host 失败：在显示 ${emu_display:-（无）} 上未检测到可用硬件 OpenGL 加速（GALLIUM_DRIVER=${emu_gallium:-默认}）" >&2
+    return 1
+  fi
+
+  # auto 模式安全回退软件渲染 swangle_indirect（swiftshader_indirect 画助理浮窗入场光效会段错误）。
+  ((used_managed_xvfb)) && stop_managed_xvfb
+  emu_display=$WINDOW
+  emu_gallium=${GALLIUM_DRIVER:-}
+  emu_gpu_args=(-gpu swangle_indirect)
+  [[ -n $WINDOW ]] || emu_window_args=(-no-window)
+  emu_render_desc="swangle_indirect（未检测到可用硬件 GL，已回退），窗口${WINDOW:+在 $WINDOW}$([[ -n $WINDOW ]] || echo 不开)"
+  return 0
+}
+
 start() { # start [<登记的名字> <进程号>]
+  validate_gpu_mode
   # adb 服务先在 / 下起好：由后面的调用顺带拉起的话，它的工作目录会留在调用方的工作树里，那棵树就回收不了
   (cd / && exec "$ANDROID_HOME/platform-tools/adb" start-server) >/dev/null 2>&1 </dev/null
   emu_lock # 几个同时来时只开一次；正在到点关机时等它关完再开
+  if [[ -n ${2:-} && -z $(zeta_proc_start "$2") ]]; then
+    emu_unlock
+    echo "登记的进程 $2 已退出，不开模拟器" >&2
+    return 1
+  fi
+  local need_launch=0 name='' hold_key=''
+  if [[ -z $(emu_pid) ]]; then
+    need_launch=1
+    stop_managed_xvfb
+    name=$(avd)
+    if ! resolve_render_plan; then
+      emu_unlock
+      return 1
+    fi
+  fi
   if [[ -n ${2:-} ]]; then
     if ! hold_pid "$1" "$2"; then
+      ((need_launch)) && stop_managed_xvfb
       emu_unlock
       echo "登记的进程 $2 已退出，不开模拟器" >&2
       return 1
     fi
+    hold_key=$1
   elif [[ -z ${ZETA_PHONE_TICKET:-} ]]; then
-    hold_until "$(hold_name)"
+    hold_key=$(hold_name)
+    hold_until "$hold_key"
   fi
-  if [[ -z $(emu_pid) ]]; then
-    local name window=(-no-window)
-    name=$(avd)
-    [[ -z $WINDOW ]] || window=()
-    echo "开模拟器 $name（窗口${WINDOW:+在 $WINDOW}$([[ -n $WINDOW ]] || echo 不开)，代理 ${host_proxy:-无}，日志 $dir/zeta-emu.log）"
+  if ((need_launch)); then
+    echo "开模拟器 $name（渲染 $emu_render_desc，代理 ${host_proxy:-无}，日志 $dir/zeta-emu.log）"
     # 在 / 下开（当前目录留在工作树里，那棵树回收不了）；重定向放在子 shell 上、子 shell 里 exec，
     # 不留中间进程（它会一直攥着锁和调用方的输出管道，后来的 start 和调用方都等着）。
     # 它各项目共用，单独一个分组（见 tools/own-scope.sh），不记在开它的会话头上；上限按 AVD 的 4G 内存加模拟器自身留够。
-    # 有窗口时用宿主显卡渲染、6 核：WSL 里 Mesa 默认是软件渲染（llvmpipe），设 GALLIUM_DRIVER=d3d12 才走 Windows 的显卡。
-    # 不开窗口时 -gpu host 卡在开机前（实测 3 分钟 adb 都没连上），只能软件渲染。软件渲染用 swangle：
-    # swiftshader_indirect 画助理浮窗的入场光效时渲染线程段错误，整个模拟器退出。
-    local gpu=(-gpu swangle_indirect)
-    [[ -z $WINDOW ]] || gpu=(-gpu host -cores 6)
     own_scope zeta-emu 8G
     (cd / || exit 1
-      [[ -z $WINDOW ]] || export GALLIUM_DRIVER=d3d12
-      DISPLAY=$WINDOW exec "${OWN_SCOPE[@]}" setsid "$ANDROID_HOME/emulator/emulator" -avd "$name" -port "$PORT" -no-audio -no-boot-anim \
-      "${gpu[@]}" "${window[@]}" ${host_proxy:+-http-proxy "$host_proxy"}) >"$dir/zeta-emu.log" 2>&1 </dev/null 9>&- &
-    local launcher=$! w
+      [[ -z $emu_gallium ]] || export GALLIUM_DRIVER=$emu_gallium
+      DISPLAY=$emu_display exec "${OWN_SCOPE[@]}" setsid "$ANDROID_HOME/emulator/emulator" -avd "$name" -port "$PORT" -no-audio -no-boot-anim \
+      "${emu_gpu_args[@]}" "${emu_window_args[@]}" ${host_proxy:+-http-proxy "$host_proxy"}) >"$dir/zeta-emu.log" 2>&1 </dev/null 9>&- &
+    local launcher=$! w launch_failed=0
     # 等模拟器监听控制台端口（或拉起进程异常退出）后再放锁，避免并发调用拉起两个同 AVD 模拟器
     for ((w = 0; w < 30; w++)); do
       [[ -z $(emu_pid) ]] || break
       if [[ -n $launcher ]] && ! kill -0 "$launcher" 2>/dev/null; then
-        wait "$launcher" 2>/dev/null || break
+        wait "$launcher" 2>/dev/null || launch_failed=1
         launcher=''
+        ((launch_failed)) && break
       fi
       sleep 0.5
     done
+    if ((launch_failed)) && [[ -z $(emu_pid) ]]; then
+      stop_managed_xvfb
+      [[ -z $hold_key ]] || rm -f "$holds/$hold_key"
+      emu_unlock
+      echo "启动模拟器失败，看 $dir/zeta-emu.log" >&2
+      return 1
+    fi
   fi
   emu_unlock
   local i
   for ((i = 0; i < 180; i++)); do booted && break; sleep 1; done
-  booted || { echo "模拟器 3 分钟没开机完成，看 $dir/zeta-emu.log" >&2; exit 1; }
+  if ! booted; then
+    emu_lock
+    [[ -n $(emu_pid) ]] || stop_managed_xvfb
+    emu_unlock
+    echo "模拟器 3 分钟没开机完成，看 $dir/zeta-emu.log" >&2
+    exit 1
+  fi
   if ! is_root; then
     # 刚开机时 adbd 切 root 要重启自己，adb root 常以「unable to connect for root: closed」非零退出，其实已经在切了；
     # 不看它的退出码，以下面的 is_root 为准
@@ -293,6 +513,12 @@ start() { # start [<登记的名字> <进程号>]
   schedule_stop
   if ! check_zeta_root; then
     ((emu_root_warn_only)) || return 1
+  fi
+  if [[ $GPU_MODE != auto ]]; then
+    local rg
+    rg=$(running_gpu)
+    [[ -z $rg || $rg == "$GPU_MODE" ]] ||
+      echo "注意：模拟器开机时带的渲染器是「$rg」，不是要求的「$GPU_MODE」；要切换先 tools/emu stop 再开" >&2
   fi
   ours ||
     echo "注意：模拟器开机时带的代理是「$(running_proxy)」，不是宿主的「${host_proxy:-无}」（多半是别的项目开的）；Zeta 要正常联网先 tools/emu stop 再开" >&2
@@ -321,7 +547,9 @@ status() {
   [[ -n $pid ]] || { echo "模拟器没开"; return 0; }
   # 正在关：进程退出途中读不到它的启动参数，下面的判断都不准
   [[ $(read_stop_at) == stopping ]] && { echo "模拟器正在存快照关机（进程 $pid）"; return 0; }
-  local s="模拟器开着（进程 $pid）"
+  local s="模拟器开着（进程 $pid）" g
+  g=$(running_gpu "$pid")
+  [[ -z $g ]] || s+="，渲染 $g"
   booted && s+="，已开机" || s+="，还在开机"
   is_root && s+="，adbd 是 root"
   ours "$pid" || s+="，代理是「$(running_proxy "$pid")」（别的项目开的，这里不管关机）"
@@ -358,6 +586,7 @@ stop() { # stop [--force]
   emu_lock
   pid=$(emu_pid)
   if [[ -z $pid ]]; then
+    stop_managed_xvfb
     emu_unlock
     echo "模拟器没开"
     return 0

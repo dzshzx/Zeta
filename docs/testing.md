@@ -19,7 +19,8 @@
 |---|---|---|---|
 | `ZETA_PHONE_SERIAL` | `zeta.phoneSerial` | 真机的 adb 序列号（`ZETA_DEVICE=phone` 或 `--release` 时必须显式指定） | 无（用到时缺失报错） |
 | `ZETA_AVD` | `zeta.avd` | `tools/emu` 启动的模拟器 | 本机唯一 AVD |
-| `ZETA_EMU_DISPLAY` | `zeta.emuDisplay` | 模拟器使用的 X 显示 | 无窗口（`-no-window`） |
+| `ZETA_EMU_DISPLAY` | `zeta.emuDisplay` | 模拟器使用的 X 显示（需桌面可见窗时设为 `:0`） | 按需自动拉起后台 `Xvfb`（无弹窗；仅软件渲染时 `-no-window`） |
+| `ZETA_EMU_GPU` | `zeta.emuGpu` | 模拟器渲染器（`auto` / `host` / `swangle_indirect` 等） | `auto`（优先宿主硬件 GPU `-gpu host`，WSL 自动设 `GALLIUM_DRIVER=d3d12`，无可用硬件 GL 时回退 `swangle_indirect`） |
 | `LATENCY_ALIAS` | `zeta.latencyAlias` | `remote-latency.sh` 真机测速用的工作站 SSH 别名 | 无 |
 | `ZETA_PROBE_SSH` | `zeta.probeSsh` | 实测远端真实 CLI（Antigravity / Codex）用的工作站 SSH 别名 | 无 |
 
@@ -27,7 +28,7 @@
 
 ## 模拟器环境与坑
 
-- **规格**：Android 17 x86_64（`android-37.0;google_apis;x86_64`，`1220×2656`、`520 dpi`）；需开启开发者选项（否则系统跟踪立即退出）并授予测试版 `POST_NOTIFICATIONS`。
+- **规格**：Android 17 x86_64（`android-37.0;google_apis;x86_64`，`1220×2656`、`520 dpi`）；默认走宿主硬件 GPU 加速（`-gpu host`，WSL 下经 Mesa `d3d12` 驱动与自动拉起/回收的后台 `Xvfb`，无可用硬件 GL 时自动回退 `swangle_indirect`，也可设 `ZETA_EMU_GPU=swangle_indirect` 显式回退）；需开启开发者选项（否则系统跟踪立即退出）并授予测试版 `POST_NOTIFICATIONS`。
 - **SukiSU Root**：始终以原始 `ramdisk.img.stock` 为输入 `ksud boot-patch --ramdisk` 覆盖 `ramdisk.img`；换管理器/版本前删模拟器内 `/data/adb/ksud` 与旧 `default_boot` 快照，冷启验证后 `tools/emu stop` 存快照。
 - **MiSans 字体模块**：`/data` 大小写不敏感不能做 overlayfs 下层，须先拷到 `/dev` 再叠挂 `/system/fonts`；`zh-Hans` 字重 `wght` 比手机加 50，且同族同字重不可重复（否则 `FontManagerService` 令 `system_server` 启动失败）。
 - **测试版共享与隔离**：正式版与测试版连同一远程主机时共用该主机的 CLI 登录态（测完须删测试会话），但 `~/.cache/<ZETA_NAME>` 与 `~/.config/<ZETA_NAME>` 按包隔离。严禁对真机正式版 `com.dzshzx.zeta` 执行 `am force-stop`（会触发 AOSP `onPackagesForceStoppedLocked` 吊销无障碍权限）。
