@@ -1205,7 +1205,13 @@ object OverlayHost {
 
             override fun onMorphSettled() {
                 morphSettled = true
-                shrinkIfReady()
+                if (pendingShrink) {
+                    shrinkIfReady()
+                } else if (
+                    !state.expanded && !windowExpanded && drag == null && !state.spot.docked
+                ) {
+                    applyWindow()
+                }
             }
 
             override fun onExitSettled() {

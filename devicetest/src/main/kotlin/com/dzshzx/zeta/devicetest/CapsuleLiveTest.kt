@@ -54,11 +54,13 @@ class CapsuleLiveTest {
             Zeta.displaysWith("com.android.settings/").any { it != 0 }
         }
 
-        // 离开 Zeta 前台后，非持久化前台退避应平滑自动回到顶部正中 Home
+        // 离开 Zeta 前台后，非持久化前台退避应平滑自动回到顶部正中 Home（且窗口高度从 SideMini PiP 收回折叠胶囊高度）
         Zeta.background()
         val home =
             settled("离开 Zeta 前台后胶囊自动回到顶部正中 Home", 15_000) {
-                it.centerX == width / 2 && it.width > retreated.width
+                it.centerX == width / 2 &&
+                    it.width > retreated.width &&
+                    it.height < retreated.height
             }
 
         Device.ui.swipe(home.centerX, home.centerY, width - 1, Device.ui.displayHeight / 3, 60)
@@ -94,8 +96,14 @@ class CapsuleLiveTest {
                 it.width in docked.width + 1 until open.width && it.centerX > width * 3 / 4
             }
 
-        Device.ui.swipe(mini.centerX, mini.centerY, home.centerX, home.centerY, 60)
-        assertEquals("拖回顶部正中后归位", home, settled("从侧边拖出来", 10_000) { it.width == home.width })
+        Device.ui.swipe(mini.centerX, mini.centerY, home.centerX, home.top + 48, 60)
+        assertEquals(
+            "拖回顶部正中后归位",
+            home,
+            settled("从侧边拖出来", 10_000) {
+                it.centerX == width / 2 && it.top == home.top && it.width == home.width
+            },
+        )
         Zeta.launch()
         FakeAgy.mark("capsule")
         FakeLog().awaitResult(1, 20_000)

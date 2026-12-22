@@ -1432,11 +1432,16 @@ class OverlayHostTest : ComposeUiTest(motionScale = 1f) {
                 "Zeta 前台带后台虚拟屏时应自动退避至右侧 SideMini",
                 params().x > 0 && runtime.platform.overlayState.value.capsuleDocked,
             )
+            val sideMiniHeight = params().height
 
             OverlayHost.onForegroundChangedForTest(false)
             settleMotion()
             assertEquals("离开 Zeta 前台后应回到顶中 Home", 0, params().x)
             assertFalse(runtime.platform.overlayState.value.capsuleDocked)
+            assertTrue(
+                "从带虚拟屏 SideMini 回位 Home 后窗口高度必须收回折叠胶囊高度：${params().height} vs $sideMiniHeight",
+                params().height < sideMiniHeight,
+            )
 
             // 超过 1.6s autoDock 延迟后，必须稳态留在 Home，不得乒乓拉回 SideMini
             idle(CapsuleLayout.AUTO_DOCK_DELAY_MS + 500L)
