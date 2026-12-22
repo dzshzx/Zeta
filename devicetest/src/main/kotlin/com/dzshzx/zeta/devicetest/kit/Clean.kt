@@ -22,7 +22,14 @@ annotation class ColdStart
  * 下一个测试冷启动。每个测试开跑前再核对一遍。
  */
 object Clean {
-    val OVERLAYS = listOf("ZetaCapsule", "ZetaResultCard", "ZetaEdgeGlow", "ZetaGestureIndicator")
+    val OVERLAYS =
+        listOf(
+            "ZetaCapsule",
+            "ZetaResultCard",
+            "ZetaEdgeGlow",
+            "ZetaGestureIndicator",
+            "ZetaDragTargets",
+        )
 
     private fun fakeCheckSnippet(): String {
         val bin = RemoteHost.agyBin ?: return "fake_running=0"
@@ -151,6 +158,17 @@ object Clean {
     }
 
     /**
+     * 若前序测试中途失败被强杀并回滚 zeta.xml（清空 mutedApps），系统设置可能残留 TAKE_AUDIO_FOCUS: ignore；此处按需复位防止污染后续
+     * PhoneGateTest。
+     */
+    internal fun restoreSettingsAudioFocus() {
+        val current = Device.sh("cmd appops get --user 0 $SETTINGS_APP TAKE_AUDIO_FOCUS").trim()
+        if ("TAKE_AUDIO_FOCUS: ignore" in current) {
+            Device.run("cmd appops set --user 0 $SETTINGS_APP TAKE_AUDIO_FOCUS foreground")
+        }
+    }
+
+    /**
      * 把状态收回干净，只收拾不干净的那几样（先读一遍状态）：撤下假 AGY 并等它退出，改回设置，恢复被改权限的 libzeta_hub*.so 与直连测试的远端
      * authorized_keys 备份，移走主屏以外的任务；测试版在跑、没停在空的新对话上时
      * 开一个新对话（顺带拉回前台）；悬浮窗口还挂着时等它收起。改回设置会结束测试版（改设置都是先停再写），这时下一个测试冷启动。 [ui] 为 false
@@ -173,6 +191,7 @@ object Clean {
         }
         // 移走是异步的：任务里的 Activity 要等退场做完才从列表里消失
         if (s.tasks.isNotEmpty()) within("主屏以外的任务移走", 5_000) { foreignTasks().isEmpty() }
+        restoreSettingsAudioFocus()
         if (!ui || Zeta.pid() == null) return false
         if (!(s.resumed && emptyChatShown())) Zeta.newChat()
         if (s.overlays.isNotEmpty()) within("悬浮窗口收起", 5_000) { overlays().isEmpty() }

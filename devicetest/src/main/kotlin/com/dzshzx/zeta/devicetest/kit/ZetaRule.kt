@@ -70,6 +70,7 @@ class ZetaRule(private val timeoutSec: Long = 120) : TestRule {
         if (failed) {
             Clean.reset(ui = false)
             Zeta.forceStop()
+            Clean.restoreSettingsAudioFocus()
             return
         }
         val left =

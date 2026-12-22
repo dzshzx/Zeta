@@ -19,8 +19,9 @@ import org.junit.Rule
 import org.junit.Test
 
 /**
- * 调手机工具以后顶部胶囊的窗口真的挂出来、能挪开（悬浮窗挂在无障碍服务上，原生 Android 就能代表）：假 AGY 经 Zeta 真调一次手机工具在后台屏幕上开系统设置，主屏上应出现标题
- * ZetaCapsule 的窗口；推到右边收成贴边的耳标，按 U6=A 轻点耳标先弹出带后台实时画面的侧边画中画挂件，再次点按后展开，在画面上划是操作后台屏幕、窗口不跟着走，
+ * 调手机工具以后顶部胶囊的窗口真的挂出来、按前后台智能退避并能挪开（悬浮窗挂在无障碍服务上，原生 Android 就能代表）：假 AGY 经 Zeta 真调一次手机工具在后台屏幕上开系统设置，
+ * Zeta 前台查看同会话且存在活跃后台虚拟屏时胶囊应自动退避至右侧 SideMini（零压顶栏且外缘贴物理屏边）；压到后台后应自动回位顶部正中 Home； 推到右边收成贴边的耳标，按 U6=A
+ * 轻点耳标先弹出带后台实时画面的侧边画中画挂件，再次点按后展开，在画面上划是操作后台屏幕、窗口不跟着走，
  * 划过就算接管，收起后探出成侧边的画中画挂件，再拖回顶部正中。剧本等标记，测试做完再放。胶囊显示着这个对话时那条通知撤掉、不上岛由 ConversationNoticeTest
  * 管，超级岛上不重复出现要在手机上看。
  */
@@ -44,10 +45,21 @@ class CapsuleLiveTest {
         Zeta.coldStart()
         Zeta.send("capsule-live")
         val width = Device.ui.displayWidth
-        val home = settled("调过手机工具后胶囊窗口（ZetaCapsule）挂在顶部正中", 30_000) { it.centerX == width / 2 }
+        // PR-15 B-4：Zeta 前台查看同会话且存在活跃后台虚拟屏时，胶囊自动退避至右侧 SideMini（零压顶栏且贴物理右缘）
+        val retreated =
+            settled("Zeta 前台有后台虚拟屏时胶囊窗口（ZetaCapsule）自动退避至右侧 SideMini", 30_000) {
+                it.centerX > width * 3 / 4 && it.right == width
+            }
         waitUntil("设置开在后台屏幕上", 20_000) {
             Zeta.displaysWith("com.android.settings/").any { it != 0 }
         }
+
+        // 离开 Zeta 前台后，非持久化前台退避应平滑自动回到顶部正中 Home
+        Zeta.background()
+        val home =
+            settled("离开 Zeta 前台后胶囊自动回到顶部正中 Home", 15_000) {
+                it.centerX == width / 2 && it.width > retreated.width
+            }
 
         Device.ui.swipe(home.centerX, home.centerY, width - 1, Device.ui.displayHeight / 3, 60)
         val docked =
@@ -58,7 +70,9 @@ class CapsuleLiveTest {
         Device.ui.click(docked.centerX, docked.centerY)
         val sideMini =
             settled("轻点贴边耳标后先弹出侧边画中画挂件", 10_000) {
-                it.width in docked.width + 1 until home.width && it.centerX > width * 3 / 4
+                it.width in docked.width + 1 until home.width &&
+                    it.centerX > width * 3 / 4 &&
+                    it.right == width
             }
         waitUntil(
             "侧边画中画挂件渲染出后台实时画面（非转圈占位）",
@@ -82,6 +96,7 @@ class CapsuleLiveTest {
 
         Device.ui.swipe(mini.centerX, mini.centerY, home.centerX, home.centerY, 60)
         assertEquals("拖回顶部正中后归位", home, settled("从侧边拖出来", 10_000) { it.width == home.width })
+        Zeta.launch()
         FakeAgy.mark("capsule")
         FakeLog().awaitResult(1, 20_000)
     }
